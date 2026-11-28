@@ -331,6 +331,23 @@ A group is answered the way it serves:
 4. Otherwise the first member in order that has the version decides, also when it holds the version back: that member's refusal reaches the client, and later members are not tried.
 5. A proxy member that cannot tell makes the answer `unknown`.
 
+#### Vulnerabilities
+
+Add `"vulnerabilities": true` to the body to also match every package version against the server's [local OSV mirror](../security/osv-mirror.md). The server never asks api.osv.dev for this. Each result then lists the advisories that affect its version:
+
+```json
+{"package": "lodash", "version": "4.17.20", "status": "available", "repository": "npm-proxy", "...": "...",
+ "vulnerabilities": [{"id": "GHSA-29mw-wpgm-hmr9", "aliases": ["CVE-2020-28500"], "severity": "MEDIUM",
+                      "summary": "Regular Expression Denial of Service (ReDoS) in lodash", "fixed_in": "4.17.21"}]}
+```
+
+The answer's `vulnerabilities` says whether the match happened:
+
+- `checked`: every version was matched. A result without `vulnerabilities` has no known advisory.
+- `unavailable`: the mirror is off, has not finished its first import of the ecosystem, or does not cover the format. It covers cargo, Go, Maven, npm, NuGet, PyPI and RubyGems. The results say nothing about vulnerabilities: they were not checked.
+
+A version is matched as you spell it, whatever member decides its availability. An advisory never changes `status`: a version is held for a vulnerability only when a scan quarantined it (`quarantine`). VEX decisions are not applied, because they are recorded on stored artifacts and most versions you check are not stored.
+
 A curation rule can decide without the cache. A proxy of a format that refuses a curated version from the request path alone (apk, Composer, Conan, Debian, Ivy, Maven, pacman, PyPI, RPM, sbt) answers `403` whether or not its upstream has the version, so such a version is `held` at that proxy even when the package was never fetched, and in a group even when a later member has it. The other formats (npm, Helm and the rest) apply their rules once the version is found in the cached metadata; for a package they have not fetched the answer stays `unknown`.
 
 A `version_pattern` is matched against the version as you send it, while these proxies match it against the version spelled in the file name. Send the version in that form when a rule has a version pattern: Debian and RPM file names leave out the epoch (`2.0-1`, not `1:2.0-1`), RPM and pacman versions include the release (`2.0-1`). PyPI is the exception: it matches any PEP 440 spelling of the release (see the curation rules above), and the single and batch checks judge the version as the cached project page spells it.

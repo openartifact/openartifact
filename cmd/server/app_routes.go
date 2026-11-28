@@ -23,6 +23,7 @@ import (
 	"github.com/openartifact/openartifact/internal/search"
 	"github.com/openartifact/openartifact/internal/secrets"
 	"github.com/openartifact/openartifact/internal/storage"
+	"github.com/openartifact/openartifact/internal/vuln"
 )
 
 // publicHandlers are the handlers that register on both the bare router
@@ -318,7 +319,12 @@ func (a *app) registerRepositoryRoutes() {
 
 	api.NewCleanupHandler(db, log, evaluator, w.cleanup).RegisterAuthed(authedAPI)
 
-	api.NewCurationHandler(db, log, evaluator, w.proxySvc).RegisterAuthed(authedAPI)
+	curationHandler := api.NewCurationHandler(db, log, evaluator, w.proxySvc)
+	if a.cfg.OSVMirror.Enabled {
+		curationHandler.WithOSVMirror(vuln.NewMirror(db))
+	}
+
+	curationHandler.RegisterAuthed(authedAPI)
 
 	api.NewDockerGCHandler(db, log, evaluator, w.dockerGC).RegisterAuthed(authedAPI)
 

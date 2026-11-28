@@ -17,6 +17,7 @@ import (
 	aimcp "github.com/openartifact/openartifact/internal/mcp"
 	"github.com/openartifact/openartifact/internal/middleware"
 	"github.com/openartifact/openartifact/internal/search"
+	"github.com/openartifact/openartifact/internal/vuln"
 )
 
 // mcpFeature is what the MCP server adds to the features struct.
@@ -47,6 +48,11 @@ func (a *app) setupMCP() {
 	a.feat.mcpServer.SetExploit(a.workers.exploit)
 	a.feat.mcpServer.SetBlobStore(a.store.blobs)
 	a.feat.mcpServer.SetProxyService(a.workers.proxySvc)
+
+	if cfg.OSVMirror.Enabled {
+		a.feat.mcpServer.SetOSVMirror(vuln.NewMirror(a.db))
+	}
+
 	a.log.Infow("MCP server enabled", "path", cfg.MCP.HTTPPath)
 }
 

@@ -185,11 +185,22 @@ What an audit event acted on, resolved server-side. `name` is null when the subj
 | `repository` | string | no | Name of the repository the event belongs to. |
 | `version` | string | no | Package version, for `package` subjects that record one. |
 
+### AvailabilityAdvisory
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `aliases` | array of string | no | The other ids of the advisory (CVE, GHSA, ...). |
+| `fixed_in` | string | no | The first version that fixes it, when the advisory names one. |
+| `id` | string | yes | - |
+| `severity` | string | yes | One of: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `UNKNOWN`. |
+| `summary` | string | no | - |
+
 ### AvailabilityBatchRequest
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `packages` | array of [AvailabilityQuery](#availabilityquery) | yes | - |
+| `vulnerabilities` | boolean | no | Also match every package version against the server's local OSV mirror (never api.osv.dev) and list the advisories that affect it. |
 
 ### AvailabilityBatchResponse
 
@@ -197,6 +208,7 @@ What an audit event acted on, resolved server-side. `name` is null when the subj
 |---|---|---|---|
 | `repository` | string | yes | - |
 | `results` | array of [AvailabilityBatchResult](#availabilitybatchresult) | yes | - |
+| `vulnerabilities` | string | no | Present when the request asked for vulnerabilities. checked: every package version was matched against the local OSV mirror. unavailable: the mirror is off, does not cover the repository's format, or has not finished importing its ecosystem, so the results say nothing about vulnerabilities (not checked, not none). One of: `checked`, `unavailable`. |
 
 ### AvailabilityBatchResult
 
@@ -212,6 +224,7 @@ Includes all fields of [AvailabilityResponse](#availabilityresponse).
 | `repository` | string | yes | The repository that decided: the repository asked, or for a group the member that decides (the group itself when no member has the version or the group is blocked). |
 | `status` | string | yes | available: the version can be installed. held: it exists but a hold applies (see reasons). not_found: no repository consulted has it. unknown: a proxy has not cached the package's metadata, so whether it has the version cannot be told. One of: `available`, `held`, `not_found`, `unknown`. |
 | `version` | string | yes | - |
+| `vulnerabilities` | array of [AvailabilityAdvisory](#availabilityadvisory) | no | The advisories of the local OSV mirror that affect the version, sorted by id. Absent when none does, or when the response's `vulnerabilities` is not `checked`. |
 
 ### AvailabilityQuery
 
