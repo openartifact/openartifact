@@ -34,6 +34,10 @@ type checkServer struct {
 	gets   []string
 	bodies []string
 	status int // non-zero: answer every request with this status and an error; set before serving
+	// vulns is the vulnerabilities answer to a request that asks for them:
+	// "checked" (vuln/* is affected), "unavailable", or "" (a server that
+	// ignores the field); set before serving.
+	vulns string
 }
 
 // checkRepos are the repositories the check server knows.
@@ -82,7 +86,8 @@ func (s *checkServer) serve(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct {
-		Packages []struct{ Package, Version string } `json:"packages"`
+		Packages        []struct{ Package, Version string } `json:"packages"`
+		Vulnerabilities bool                                `json:"vulnerabilities"`
 	}
 
 	raw, _ := io.ReadAll(r.Body)
@@ -117,6 +122,14 @@ func (s *checkServer) serve(w http.ResponseWriter, r *http.Request) {
 			res["reasons"] = []any{map[string]any{"source": "unknown", "detail": "the proxy has not cached the metadata"}}
 		}
 
+		if body.Vulnerabilities && s.vulns == "checked" && strings.HasPrefix(p.Package, "vuln/") {
+			res["vulnerabilities"] = []any{
+				map[string]any{"id": "GHSA-0001", "severity": "HIGH", "fixed_in": "1.0.1"},
+				map[string]any{"id": "GHSA-0002", "severity": "CRITICAL", "fixed_in": "1.2.0"},
+				map[string]any{"id": "GHSA-0003", "severity": "LOW", "fixed_in": "1.0.1"},
+			}
+		}
+
 		results[i] = res
 	}
 
@@ -128,8 +141,13 @@ func (s *checkServer) serve(w http.ResponseWriter, r *http.Request) {
 	s.requests = append(s.requests, names)
 	s.mu.Unlock()
 
+	resp := map[string]any{"repository": "php", "results": results}
+	if body.Vulnerabilities && s.vulns != "" {
+		resp["vulnerabilities"] = s.vulns
+	}
+
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]any{"repository": "php", "results": results})
+	_ = json.NewEncoder(w).Encode(resp)
 }
 
 // composerLock writes a composer.lock of the given packages (version 1.0.0)
@@ -213,6 +231,74 @@ func TestCheck(t *testing.T) {
 
 			if tc.wantNames != nil && (len(srv.requests) != 1 || strings.Join(srv.requests[0], ",") != strings.Join(tc.wantNames, ",")) {
 				t.Errorf("requests = %v, want one asking for %v", srv.requests, tc.wantNames)
+			}
+		})
+	}
+}
+
+// TestCheckVulnerabilities: --vulnerabilities asks the server and lists the
+// affected dependencies; --fail-on-vulnerable exits 1 when one is affected or
+// when the server did not check (its mirror is off, or it ignores the field).
+func TestCheckVulnerabilities(t *testing.T) {
+	for _, tc := range []struct {
+		name, vulns string
+		pkgs        []string
+		flags       []string
+		wantCode    int
+		wantOut     []string
+		wantAsked   bool
+	}{
+		{
+			name: "not asked", vulns: "checked", pkgs: []string{"vuln/a"},
+			wantOut: []string{"All 1 dependency of"},
+		},
+		{
+			name: "listed, highest severity first", vulns: "checked", pkgs: []string{"vuln/a", "ok/b"}, flags: []string{"--vulnerabilities"},
+			wantAsked: true,
+			wantOut: []string{
+				"All 2 dependencies of", "CRITICAL  vuln/a", "GHSA-0001, GHSA-0002, GHSA-0003", "1.0.1, 1.2.0",
+				"1 of 2 dependencies affected",
+			},
+		},
+		{
+			name: "affected fails with --fail-on-vulnerable", vulns: "checked", pkgs: []string{"vuln/a"},
+			flags: []string{"--fail-on-vulnerable"}, wantAsked: true, wantCode: 1, wantOut: []string{"CRITICAL  vuln/a"},
+		},
+		{
+			name: "none affected passes", vulns: "checked", pkgs: []string{"ok/b"}, flags: []string{"--fail-on-vulnerable"},
+			wantAsked: true, wantOut: []string{"No dependency is affected"},
+		},
+		{
+			name: "unavailable is reported", vulns: "unavailable", pkgs: []string{"vuln/a"}, flags: []string{"--vulnerabilities"},
+			wantAsked: true, wantOut: []string{"Vulnerabilities were not checked"},
+		},
+		{
+			name: "unavailable fails with --fail-on-vulnerable", vulns: "unavailable", pkgs: []string{"ok/b"},
+			flags: []string{"--fail-on-vulnerable"}, wantAsked: true, wantCode: 1, wantOut: []string{"Vulnerabilities were not checked"},
+		},
+		{
+			name: "a server that ignores the field did not check", pkgs: []string{"ok/b"},
+			flags: []string{"--fail-on-vulnerable"}, wantAsked: true, wantCode: 1, wantOut: []string{"Vulnerabilities were not checked"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newCheckServer(t, 0)
+			srv.vulns = tc.vulns
+			args := append([]string{"check", "php", "--lockfile", composerLock(t, tc.pkgs, nil)}, tc.flags...)
+
+			res := runOA(t, srv.Server, "", args...)
+			if res.code != tc.wantCode {
+				t.Fatalf("exit %d, want %d (stdout %q, stderr %q)", res.code, tc.wantCode, res.stdout, res.stderr)
+			}
+
+			for _, want := range tc.wantOut {
+				if !strings.Contains(res.stdout, want) {
+					t.Errorf("stdout lacks %q:\n%s", want, res.stdout)
+				}
+			}
+
+			if asked := strings.Contains(srv.bodies[0], `"vulnerabilities":true`); asked != tc.wantAsked {
+				t.Errorf("request %s, asked for vulnerabilities %v, want %v", srv.bodies[0], asked, tc.wantAsked)
 			}
 		})
 	}

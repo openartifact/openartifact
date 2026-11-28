@@ -987,6 +987,10 @@ export type AvailabilityQuery = {
 
 export type AvailabilityBatchRequest = {
     packages: Array<AvailabilityQuery>;
+    /**
+     * Also match every package version against the server's local OSV mirror (never api.osv.dev) and list the advisories that affect it.
+     */
+    vulnerabilities?: boolean;
 };
 
 export type AvailabilityBatchResult = AvailabilityResponse & {
@@ -1000,11 +1004,33 @@ export type AvailabilityBatchResult = AvailabilityResponse & {
      * The repository that decided: the repository asked, or for a group the member that decides (the group itself when no member has the version or the group is blocked).
      */
     repository: string;
+    /**
+     * The advisories of the local OSV mirror that affect the version, sorted by id. Absent when none does, or when the response's `vulnerabilities` is not `checked`.
+     */
+    vulnerabilities?: Array<AvailabilityAdvisory>;
 };
 
 export type AvailabilityBatchResponse = {
     repository: string;
     results: Array<AvailabilityBatchResult>;
+    /**
+     * Present when the request asked for vulnerabilities. checked: every package version was matched against the local OSV mirror. unavailable: the mirror is off, does not cover the repository's format, or has not finished importing its ecosystem, so the results say nothing about vulnerabilities (not checked, not none).
+     */
+    vulnerabilities?: 'checked' | 'unavailable';
+};
+
+export type AvailabilityAdvisory = {
+    id: string;
+    /**
+     * The other ids of the advisory (CVE, GHSA, ...).
+     */
+    aliases?: Array<string>;
+    severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN';
+    summary?: string;
+    /**
+     * The first version that fixes it, when the advisory names one.
+     */
+    fixed_in?: string;
 };
 
 export type CleanupPolicy = {

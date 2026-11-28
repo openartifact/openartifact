@@ -216,6 +216,8 @@ type availabilityIn struct {
 type dependenciesIn struct {
 	Repository string                        `json:"repository" jsonschema:"Repository name: hosted, proxy or group"`
 	Packages   []responses.AvailabilityQuery `json:"packages"   jsonschema:"Package versions to check, 1 to 1000 (package and version each)"`
+	//nolint:lll // struct tag
+	Vulnerabilities bool `json:"vulnerabilities,omitempty" jsonschema:"Also list the advisories of the server's local OSV mirror that affect each version"`
 }
 
 // upstreamPackageIn is the input of the tools that list the upstream versions

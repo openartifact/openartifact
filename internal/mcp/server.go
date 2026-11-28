@@ -195,6 +195,7 @@ type Server struct {
 	repoAdmin  RepoAdminFunc         // nil: nobody administers a repository
 	blobs      BlobReader            // nil: stored SBOM documents cannot be read
 	upstream   api.PublishTimeSource // nil: no proxy service (publish times unknown, no upstream versions)
+	osvMirror  api.AdvisoryMirror    // nil: the OSV mirror is off (check_dependencies vulnerabilities are unavailable)
 	mcpServer  *sdk.Server
 	db         ServerStore
 	analyzer   AIAnalyzer
@@ -276,6 +277,10 @@ func (s *Server) SetBlobStore(b BlobReader) { s.blobs = b }
 // and list_proxy_versions). Without it the minimum age of a proxy version is
 // reported as unknown and the two version listings refuse every repository.
 func (s *Server) SetProxyService(p api.PublishTimeSource) { s.upstream = p }
+
+// SetOSVMirror installs the local OSV mirror check_dependencies matches against
+// when asked for vulnerabilities. Without it they are "unavailable".
+func (s *Server) SetOSVMirror(m api.AdvisoryMirror) { s.osvMirror = m }
 
 // SetExploit installs the enricher that adds the CISA KEV and FIRST EPSS signals
 // to the vulnerabilities the tools return. Without it only the severity
