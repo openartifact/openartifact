@@ -15,8 +15,8 @@
 # Targets are compiled in parallel, at most min(nproc, available memory / 1.5 GiB)
 # at a time (FUZZ_BUILD_JOBS overrides). Each target builds into its own scratch
 # directory and the results are merged into $OUT in sorted order, so the output
-# does not depend on scheduling. The first failure stops the remaining
-# targets from starting and fails the build.
+# does not depend on scheduling. All workers finish before a failure is
+# reported and scratch files are removed.
 #
 # Next to every fuzzer binary the build also writes, when present:
 #   <name>_seed_corpus.zip   from <pkg>/testdata/fuzz/<FuzzX>/ (Go corpus files

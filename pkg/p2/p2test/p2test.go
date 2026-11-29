@@ -57,13 +57,13 @@ const Composite = `<?xml version='1.0' encoding='UTF-8'?>
 </repository>
 `
 
-// Jar packs name and body into a jar the way p2 does: one deflated entry.
 // TB is the part of testing.TB shared by Go tests and OSS-Fuzz.
 type TB interface {
 	Helper()
 	Fatal(args ...any)
 }
 
+// Jar packs name and body into a jar the way p2 does: one deflated entry.
 func Jar(tb TB, name, body string) []byte {
 	tb.Helper()
 
