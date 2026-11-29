@@ -26,7 +26,7 @@ Proxy and group repositories use the same client URLs as hosted ones.
 
 ## Type and format support
 
-Every format can be a proxy or a group, and every format except huggingface can be hosted (a hosted huggingface repository is refused with `400 validation_failed`). Proxy and group repositories are read-only: uploads and deletes answer `405`.
+Every format except gitlfs can be a proxy, every format except cocoapods, gitlfs and p2 can be a group, and every format except cocoapods, huggingface and p2 can be hosted (a hosted cocoapods, huggingface or p2 repository, a group cocoapods or p2 repository and a proxy or group gitlfs repository are refused with `400 validation_failed`). Proxy repositories are read-only: uploads and deletes answer `405`. So are groups, unless a [deploy target](#publishing-through-a-group-deploy-target) is set: then a publish sent to the group is stored in that hosted member (deletes still answer `405`).
 
 A proxy needs an `upstream_url`. These formats have a default, so you may leave it out:
 
@@ -34,12 +34,15 @@ A proxy needs an `upstream_url`. These formats have a default, so you may leave 
 |---|---|
 | ansible | `https://galaxy.ansible.com` |
 | cargo | `https://index.crates.io` |
+| cocoapods | `https://cdn.cocoapods.org` |
 | composer | `https://repo.packagist.org` |
 | conan | `https://center2.conan.io` |
+| cran | `https://cloud.r-project.org` |
 | docker | `https://registry-1.docker.io` |
 | go | `https://proxy.golang.org` |
 | huggingface | `https://huggingface.co` |
 | nix | `https://cache.nixos.org` |
+| pub | `https://pub.dev` |
 | nuget | `https://api.nuget.org/v3/index.json` |
 | pacman | `https://geo.mirror.pkgbuild.com` |
 | pypi | `https://pypi.org/simple` |
@@ -91,6 +94,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 | `min_age_hours` | proxy | Default `0` (off), max 87600 (10 y). See [Minimum age](#minimum-age). |
 | `curation_mode` | proxy | `off` (default), `denylist` or `allowlist`; the [curation rules](#package-curation) take effect only in the last two. Any other value: `400`. |
 | `member_repos` | group | Member repository names in priority order, at most 200. |
+| `deploy_target` | group | Name of a hosted member (so of the group's format, and one of `member_repos`) that serves the publishes sent to the group. Absent or `""`: none, and the group is read-only. On update, `""` clears it and absent leaves it. `400 validation_failed` for a proxy, a non-member, a group, a non-supporting format or a non-group repository. See [Publishing through a group](#publishing-through-a-group-deploy-target). |
 | `trash_retention_days` | all | Days deleted items stay in the [trash](../operations/trash.md). Integer `>= 0`, or `null`/omitted for the server default (`OPENARTIFACT_TRASH_RETENTION`, 7); `0` deletes permanently and immediately. Negative is `400`. |
 | `immutable_releases` | all | Default `false`. When `true`, deleting or overwriting a released version is `409` unless an admin passes `?force=true` ([per format](../operations/trash.md#immutable-releases)). |
 | `merge_proxy_versions` | group | Default `false`: for a package name held by a readable hosted member, the group hides what proxy members offer under that name (hosted members win, see [hosted wins](#hosted-members-win-a-package-name)). `true` merges proxy versions with the hosted ones. Global admins only: a delegated project maintainer sending it gets `403`. Ignored/refused on other repository types. |
@@ -125,7 +129,7 @@ A proxy repository mirrors an upstream registry. A file is fetched on the first 
 - Paths with empty segments, `.`, `..`, backslashes, control characters or a trailing `/` answer `404`.
 - Requests to the upstream ask for `Accept-Encoding: identity`, so bytes are mirrored unchanged.
 
-Format-specific proxy behaviour is on the format pages: [Ansible](../formats/ansible.md#proxy), [apk](../formats/apk.md#proxy), [Cargo](../formats/cargo.md#proxy), [Composer](../formats/composer.md#proxy), [Conan](../formats/conan.md#proxy), [Conda](../formats/conda.md#proxy), [Debian](../formats/debian.md#proxy), [Docker](../formats/docker.md#proxy), [Go](../formats/go.md#proxy), [Helm](../formats/helm.md#proxy), [Hugging Face](../formats/huggingface.md#caching-and-revision-pinning), [Ivy and sbt](../formats/ivy-sbt.md#proxy), [Maven](../formats/maven.md#proxy), [Nix](../formats/nix.md#proxy), [npm](../formats/npm.md#proxy), [NuGet](../formats/nuget.md#proxy), [pacman](../formats/pacman.md#proxy), [PyPI](../formats/pypi.md#proxy), [raw](../formats/raw.md#proxy), [RPM](../formats/rpm.md#proxy), [RubyGems](../formats/rubygems.md#proxy) and [Terraform](../formats/terraform.md#proxy-repositories).
+Format-specific proxy behaviour is on the format pages: [Ansible](../formats/ansible.md#proxy), [apk](../formats/apk.md#proxy), [Cargo](../formats/cargo.md#proxy), [CocoaPods](../formats/cocoapods.md#what-is-cached), [Composer](../formats/composer.md#proxy), [Conan](../formats/conan.md#proxy), [Conda](../formats/conda.md#proxy), [CRAN](../formats/cran.md#proxy), [Debian](../formats/debian.md#proxy), [Docker](../formats/docker.md#proxy), [Go](../formats/go.md#proxy), [Helm](../formats/helm.md#proxy), [Hugging Face](../formats/huggingface.md#caching-and-revision-pinning), [Ivy and sbt](../formats/ivy-sbt.md#proxy), [Maven](../formats/maven.md#proxy), [Nix](../formats/nix.md#proxy), [npm](../formats/npm.md#proxy), [NuGet](../formats/nuget.md#proxy), [Eclipse p2](../formats/p2.md#what-the-proxy-rewrites), [pacman](../formats/pacman.md#proxy), [Pub](../formats/pub.md#proxy), [PyPI](../formats/pypi.md#proxy), [raw](../formats/raw.md#proxy), [RPM](../formats/rpm.md#proxy), [RubyGems](../formats/rubygems.md#proxy) and [Terraform](../formats/terraform.md#proxy-repositories).
 
 ### Editing proxy settings in the web UI
 
@@ -188,7 +192,7 @@ The proxy cache worker runs every 5 minutes and deletes entries expired by more 
 
 A version whose publish time the upstream does not state is not hidden. Files already in the cache stay served. A version becomes visible by itself once it is old enough (rendered documents are revalidated at most every few minutes). Groups containing the proxy inherit the filter.
 
-The gate applies to the formats whose upstream metadata dates each version: npm, pypi, composer, helm, nuget, rubygems, go, cargo, conda, ansible, huggingface (by commit date; a branch or tag moves to the newest old-enough commit, see [Hugging Face](../formats/huggingface.md#minimum-age-and-curation)). A conda proxy rebuilds `repodata.json` and `.zst` when the gate is on (`.bz2` answers `404`). Other proxy formats (for example deb, rpm, apk, pacman, maven, docker, nix, terraform, raw) ignore the setting because their upstream metadata dates no version.
+The gate applies to the formats whose upstream metadata dates each version: npm, pypi, composer, helm, nuget, rubygems, go, cargo, conda, ansible, pub, huggingface (by commit date; a branch or tag moves to the newest old-enough commit, see [Hugging Face](../formats/huggingface.md#minimum-age-and-curation)). A conda proxy rebuilds `repodata.json` and `.zst` when the gate is on (`.bz2` answers `404`). Other proxy formats (for example deb, rpm, apk, pacman, maven, docker, nix, terraform, raw, cocoapods) ignore the setting because their upstream metadata dates no version.
 
 ### Package curation
 
@@ -207,7 +211,7 @@ Rules are matched against the package name in the form below and against the ver
 | Format | Package name | Version |
 |---|---|---|
 | npm | lower case with its scope: `@scope/name` | as in the packument |
-| pypi | PEP 503 normalized: lower case, runs of `-`, `_`, `.` as one `-` | as the file names spell it |
+| pypi | PEP 503 normalized: lower case, runs of `-`, `_`, `.` as one `-` | any PEP 440 spelling of the release (see below) |
 | composer | `vendor/name`, lower case | as the p2 document shows it (`1.2.3`, `v1.2.3`, `dev-main`) |
 | helm | chart name (the key under `entries`) | as in the index |
 | nuget | package id, lower case | normalized (`1.0` is `1.0.0`) |
@@ -217,10 +221,17 @@ Rules are matched against the package name in the form below and against the ver
 | conda | `name` of the repodata entry, lower case | `version` of the entry |
 | ansible | `namespace.name`, lower case | as Galaxy shows it |
 | huggingface | repository id as on the Hub, lower case: `org/model`, `datasets/org/name`, `spaces/org/name` | the full commit hash |
+| cocoapods | pod name as published, with its case: `Alamofire` | the pod version: `5.9.1` |
 | maven, ivy, sbt | `group:artifact` | as the version directory shows it |
 | docker | image name as written below the repository (`library/alpine`) | tag or digest as requested |
 | conan | recipe name, lower case | as the reference shows it |
+| cran | package name as written (`data.table`) | as the index shows it (`1.2-3`) |
 | deb, rpm, apk, pacman | package name from the file name | `version` as the file name shows it (`<version>-<release>` for rpm, apk and pacman) |
+
+PyPI versions have many spellings: pip reads `2.0`, `2.0.0`, `2.0.0.0`, `02.0.0` and `v2.0.0` as one version, a file name may use any of them, and `==2.0.0` also selects a local build such as `2.0.0+cpu`. A PyPI rule therefore matches a version in its PEP 440 canonical form as well as in its spelling, ignoring case:
+
+- A plain version pattern (no `*` or `?`) matches every spelling of that release and its local builds: `2.0.0` holds `requests-2.0-py3-none-any.whl` and `requests-2.0.0+cpu-cp312-…whl` too. `2.0.0+cpu` holds that local build only. Write a rule for one release this way.
+- A glob is matched against the version as spelled and against its canonical form, which drops trailing zeros (`2.0.0` is `2`). So `2.0.*` matches `2.0.0`, `2.0.5` and `2.0.0.post1`, but not a release whose files spell it `2.0` (canonical `2`): to cover the `2.0` release with a glob as well, add the plain rule `2.0`.
 
 How a rule is applied:
 
@@ -238,10 +249,11 @@ Coverage differs by format:
 
 | Formats | Metadata | Download |
 |---|---|---|
-| npm, pypi, composer, helm, nuget, rubygems, go, cargo, conda, ansible | Blocked versions are left out of what the proxy renders | `403`, also for cached files |
+| npm, pypi, composer, helm, nuget, rubygems, go, cargo, conda, ansible, pub | Blocked versions are left out of what the proxy renders | `403`, also for cached files |
 | maven, ivy, sbt, deb, rpm, apk, pacman, conan | Served as the upstream has them: a client may still list a blocked package | `403`, also for cached files |
 | docker | Tag lists pass through | Manifests: `403 DENIED`; blobs addressed by digest are not gated |
 | huggingface | A blocked revision answers `403` | `403` |
+| cocoapods | Blocked versions are left out of the shards; the podspec answers `403` | `403`, also for cached files |
 | terraform, raw, nix | Not covered: rules have no effect | Not covered |
 
 Each format page says what is gated and how its names are spelled, for example [npm](../formats/npm.md#minimum-age-and-curation) and [PyPI](../formats/pypi.md#minimum-age-and-curation).
@@ -319,9 +331,26 @@ A group is answered the way it serves:
 4. Otherwise the first member in order that has the version decides, also when it holds the version back: that member's refusal reaches the client, and later members are not tried.
 5. A proxy member that cannot tell makes the answer `unknown`.
 
+#### Vulnerabilities
+
+Add `"vulnerabilities": true` to the body to also match every package version against the server's [local OSV mirror](../security/osv-mirror.md). The server never asks api.osv.dev for this. Each result then lists the advisories that affect its version:
+
+```json
+{"package": "lodash", "version": "4.17.20", "status": "available", "repository": "npm-proxy", "...": "...",
+ "vulnerabilities": [{"id": "GHSA-29mw-wpgm-hmr9", "aliases": ["CVE-2020-28500"], "severity": "MEDIUM",
+                      "summary": "Regular Expression Denial of Service (ReDoS) in lodash", "fixed_in": "4.17.21"}]}
+```
+
+The answer's `vulnerabilities` says whether the match happened:
+
+- `checked`: every version was matched. A result without `vulnerabilities` has no known advisory.
+- `unavailable`: the mirror is off, has not finished its first import of the ecosystem, or does not cover the format. It covers cargo, Go, Maven, npm, NuGet, PyPI and RubyGems. The results say nothing about vulnerabilities: they were not checked.
+
+A version is matched as you spell it, whatever member decides its availability. An advisory never changes `status`: a version is held for a vulnerability only when a scan quarantined it (`quarantine`). VEX decisions are not applied, because they are recorded on stored artifacts and most versions you check are not stored.
+
 A curation rule can decide without the cache. A proxy of a format that refuses a curated version from the request path alone (apk, Composer, Conan, Debian, Ivy, Maven, pacman, PyPI, RPM, sbt) answers `403` whether or not its upstream has the version, so such a version is `held` at that proxy even when the package was never fetched, and in a group even when a later member has it. The other formats (npm, Helm and the rest) apply their rules once the version is found in the cached metadata; for a package they have not fetched the answer stays `unknown`.
 
-A `version_pattern` is matched against the version as you send it, while these proxies match it against the version spelled in the file name. Send the version in that form when a rule has a version pattern: Debian and RPM file names leave out the epoch (`2.0-1`, not `1:2.0-1`), RPM and pacman versions include the release (`2.0-1`), and PyPI takes the version from the distribution file name as published.
+A `version_pattern` is matched against the version as you send it, while these proxies match it against the version spelled in the file name. Send the version in that form when a rule has a version pattern: Debian and RPM file names leave out the epoch (`2.0-1`, not `1:2.0-1`), RPM and pacman versions include the release (`2.0-1`). PyPI is the exception: it matches any PEP 440 spelling of the release (see the curation rules above), and the single and batch checks judge the version as the cached project page spells it.
 
 Like the single check, it reads the cached metadata only and never asks the upstream. It needs read access to the repository. The body is at most 1 MiB (`413` above); more than 1000 entries or a missing `package` or `version` is `400 validation_failed`, and so is a docker repository, which the batch does not support. Coding agents can use the same check through the MCP tool `check_dependencies` ([MCP server](../integrations/mcp.md)).
 
@@ -439,6 +468,26 @@ Each format page says what "package name" means for it. Formats whose group answ
 ### Group URLs
 
 A group uses the same client URL as a hosted repository of its format. Replace the repository name with the group name; see the [format matrix](../formats/README.md#format-matrix).
+
+### Publishing through a group (deploy target)
+
+<a id="publishing-through-a-group-deploy-target"></a>
+
+A group can name one of its hosted members as its `deploy_target`. Clients then publish to the group's URL, the same one they install from, and the upload is stored in that member. Without a target a group is read-only: writes answer `405`, as before.
+
+```bash
+curl -X PATCH HOST/api/v1/repository/maven-all -H "Authorization: Bearer <TOKEN>" \
+  -H 'Content-Type: application/json' -d '{"deploy_target":"releases"}'
+# oa repo update maven-all --deploy-target releases     (--deploy-target= clears it)
+```
+
+- **Formats.** ansible, cargo, composer, conan, conda, go, helm, ivy, maven, nix, npm, nuget, pypi, raw, rubygems, sbt and terraform. Docker/OCI, deb, rpm, apk and pacman groups, presigned uploads and writes to proxies are not covered: they answer `405` as before. Setting a target on a group of another format is `400 validation_failed`.
+- **Authorization is the target's.** A write through the group is allowed exactly when the caller may `write` the target at that path, evaluated like a direct upload (permission targets, project roles of the target's project). A permission on the group neither grants nor is needed. A caller without write on the target gets `403`.
+- **The target does the work.** Quota, curation and license policies, scanning, immutable releases, federation, webhooks and metadata regeneration are the target's, because the target's own handler serves the request. The answer is the one the target's handler gives, so it names the target. The `artifact.uploaded` webhook names the target, and its audit entry is recorded against the target with `via_group` set to the group's name.
+- **Reads.** The group serves the new version like any member's content, through its usual merge and metadata regeneration.
+- **Deletes stay refused.** `DELETE`, `npm unpublish` and Cargo `yank`/Conan removals through a group answer `405`; delete in the target.
+- **Changes.** Removing the target from the group's members, deleting it, or moving it to the trash leaves the group without a target. A new target is chosen by setting `deploy_target` again. [Rebuild from storage](../operations/rebuild-from-storage.md) does not restore it; backups do.
+- **Web UI.** The group's create and settings forms have a *Publish through the group to* select that lists its hosted members.
 
 ### Alpine (apk) groups
 

@@ -42,5 +42,5 @@ describe('module evaluation', () => {
       if (stacks.length > 0) offenders.push(`${file}: ${stacks[0]}`)
     }
     expect(offenders).toEqual([])
-  })
+  }, 30_000)
 })

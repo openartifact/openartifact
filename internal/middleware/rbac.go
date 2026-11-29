@@ -24,6 +24,7 @@ import (
 	"github.com/openartifact/openartifact/internal/publicurl"
 	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/pkg/logger"
+	pkgpub "github.com/openartifact/openartifact/pkg/pub"
 )
 
 // AuthRealm is the realm of the Basic and Bearer challenges. It is a protocol
@@ -106,6 +107,11 @@ type routeScope struct {
 	// each repository (read on the sources, write on the target) and the
 	// bundle's owner.
 	bundles bool
+	// transfer marks POST /api/v1/repositories/{source}/copy and .../move. The
+	// target repository and the artifacts live in the body, so RBAC only requires
+	// a real principal; the handler checks `read` on the source at each artifact's
+	// path, `write` on the target and, for a move, `delete` on the source.
+	transfer bool
 }
 
 // RBACMiddlewareStore is the part of the database RBACMiddleware needs.
@@ -189,11 +195,24 @@ func RBACMiddleware(cfg RBACConfig, db RBACMiddlewareStore, evaluator *auth.Eval
 
 			// A project token's service account is a repository credential
 			// only: it gets no /api/v1 list endpoint, not even a filtered one.
-			if (((scope.anyAuthenticated || scope.bundles) && principal.ServiceProjectID == "") || isDockerRootless(r)) &&
+			if (((scope.anyAuthenticated || scope.bundles || scope.transfer) && principal.ServiceProjectID == "") || isDockerRootless(r)) &&
 				!principal.IsAnonymous {
 				next.ServeHTTP(w, r)
 				return
 			}
+
+			// A write to a group with a deploy target is authorized as a write
+			// to that target.
+			var deployCtx context.Context
+
+			scope, deployCtx, err = groupDeployScope(r.Context(), db, r, scope)
+			if err != nil {
+				writeAuthUnavailable(w, r, log, "group deploy target lookup error", err)
+
+				return
+			}
+
+			r = r.WithContext(deployCtx)
 
 			if authorizeRepoScope(w, r, cfg, db, evaluator, log, principal, credential, scope) {
 				next.ServeHTTP(w, r)
@@ -483,6 +502,11 @@ func writeAccessDenied(
 		// would pop a native login dialog over the SPA on every expired session.
 		if !strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Add("WWW-Authenticate", `Basic realm="`+AuthRealm+`"`)
+		}
+
+		// git-lfs reads the credential challenge of its own header first.
+		if strings.HasPrefix(r.URL.Path, "/repos/gitlfs/") {
+			w.Header().Add("Lfs-Authenticate", `Basic realm="`+AuthRealm+`"`)
 		}
 
 		// Cargo only sends its token after a challenge naming its login page
@@ -849,6 +873,18 @@ func classifyRoute(r *http.Request) routeScope {
 		action = "delete"
 	}
 
+	if isGitLFSBatch(r, artifactPath) {
+		action = gitLFSBatchAction(r)
+	}
+
+	if isPubPublishStep(r.Method, r.URL.Path, artifactPath) {
+		action = "write"
+	}
+
+	if isSwiftLogin(r.Method, r.URL.Path, artifactPath) {
+		action = "read"
+	}
+
 	return routeScope{action: action, repoName: repoName, artifactPath: artifactPath}
 }
 
@@ -861,6 +897,26 @@ func isConanV1Delete(method, artifactPath string) bool {
 	}
 
 	return strings.HasSuffix(artifactPath, "/packages/delete") || strings.HasSuffix(artifactPath, "/remove_files")
+}
+
+// isPubPublishStep reports whether the request is one of the GETs of `dart pub
+// publish` (the upload URL and the finishing request): they belong to the
+// publish, so they need "write" like the upload POST between them. A caller that
+// may only read a repository learns that before the client sends the archive.
+func isPubPublishStep(method, urlPath, artifactPath string) bool {
+	if method != http.MethodGet || !strings.HasPrefix(urlPath, "/repos/pub/") {
+		return false
+	}
+
+	return artifactPath == pkgpub.NewPath || artifactPath == pkgpub.FinishPath
+}
+
+// isSwiftLogin reports whether the request is "swift package-registry login":
+// a POST to /repos/swift/{name}/login that only checks the credential, so it
+// needs "read" like the downloads the credential is for, not the "write" every
+// POST maps to.
+func isSwiftLogin(method, urlPath, artifactPath string) bool {
+	return method == http.MethodPost && artifactPath == "login" && strings.HasPrefix(urlPath, "/repos/swift/")
 }
 
 // repoDataSegments are the sub-resources of /api/v1/repositories/{name}/ that
@@ -896,6 +952,8 @@ func classifyAPIRoute(method, escapedPath string) routeScope {
 		}
 	case isCIRoute(method, segs):
 		return classifyCIRoute(method, segs)
+	case isRepoTransferRoute(method, segs):
+		return routeScope{action: "manage", transfer: true}
 	case isRepoTrashEmptyRoute(method, segs):
 		// Emptying a repository's trash destroys data for good: repo `manage`,
 		// or the repository's project maintainers and owners.
@@ -1185,6 +1243,13 @@ func isBundleRoute(method string, segs []string) bool {
 	}
 
 	return false
+}
+
+// isRepoTransferRoute reports whether segs (of an /api/v1/ path) is POST
+// repositories/{name}/copy or POST repositories/{name}/move.
+func isRepoTransferRoute(method string, segs []string) bool {
+	return method == http.MethodPost && len(segs) == 3 && segs[0] == "repositories" && isPlainName(segs[1]) &&
+		(segs[2] == "copy" || segs[2] == "move")
 }
 
 // isRepoTrashEmptyRoute reports whether segs is DELETE repositories/{name}/trash

@@ -52,6 +52,15 @@ type CurationHandler struct {
 
 	db        CurationStore
 	published PublishTimeSource
+	mirror    AdvisoryMirror // nil: the OSV mirror is off
+}
+
+// WithOSVMirror installs the local OSV mirror the batch availability check
+// matches against when asked for vulnerabilities. Without it they are
+// "unavailable".
+func (h *CurationHandler) WithOSVMirror(m AdvisoryMirror) *CurationHandler {
+	h.mirror = m
+	return h
 }
 
 // NewCurationHandler builds the handler. published may be nil: the minimum age
@@ -380,6 +389,13 @@ func (h *CurationHandler) handleAvailabilityBatch(w http.ResponseWriter, r *http
 	if err != nil {
 		h.dbError(w, "explain availability batch: db error", err)
 		return
+	}
+
+	if body.Vulnerabilities {
+		if err := AddBatchVulnerabilities(r.Context(), h.mirror, repo, body.Packages, &resp); err != nil {
+			h.dbError(w, "explain availability batch: vulnerabilities", err)
+			return
+		}
 	}
 
 	writeJSON(w, http.StatusOK, resp)

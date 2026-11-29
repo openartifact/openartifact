@@ -66,6 +66,9 @@ func (s *Server) registerGateTools() {
 			"member that decided. A group decides like serving does: the first member that has the version decides even when it "+
 			"holds it back, and unless merge_proxy_versions is set a package a hosted member holds is decided by the hosted "+
 			"members only. Reads cached upstream metadata only; the upstream is never asked. At most 1000 package versions. "+
+			"With vulnerabilities=true each result also lists the advisories of the server's local OSV mirror that affect the "+
+			"version (id, aliases, severity, summary, fixed_in; no VEX decisions), and the answer's vulnerabilities is checked, "+
+			"or unavailable when the mirror is off or does not cover the format: unavailable means not checked, not none. "+
 			"Requires read permission on the repository.",
 	),
 		true, s.checkDependencies)
@@ -162,8 +165,18 @@ func (s *Server) checkDependencies(ctx context.Context, in dependenciesIn) (depe
 		return dependenciesResult{}, s.internalError("explain availability batch", err, "repository", repo.Name)
 	}
 
+	if in.Vulnerabilities {
+		if err := api.AddBatchVulnerabilities(ctx, s.osvMirror, repo, in.Packages, &resp); err != nil {
+			return dependenciesResult{}, s.internalError("match vulnerabilities", err, "repository", repo.Name)
+		}
+	}
+
 	for i := range resp.Results {
 		capReasonDetails(resp.Results[i].Reasons)
+
+		for j := range resp.Results[i].Vulnerabilities {
+			resp.Results[i].Vulnerabilities[j].Summary = truncateText(resp.Results[i].Vulnerabilities[j].Summary, maxUntrustedText)
+		}
 	}
 
 	return dependenciesResult{provenance: newProvenance(), AvailabilityBatchResponse: resp}, nil

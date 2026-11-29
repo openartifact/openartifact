@@ -114,6 +114,9 @@ type RepositoryResponse struct {
 	// package name and proxy members' versions of it are hidden; true merges
 	// every member's versions.
 	MergeProxyVersions bool `json:"merge_proxy_versions"`
+	// DeployTarget (groups only) is the hosted member a write sent to the group
+	// is served by; absent when the group has none (writes are refused).
+	DeployTarget string `json:"deploy_target,omitempty"`
 	// SignPackages (hosted rpm only): uploads are signed with the active GPG key.
 	SignPackages bool `json:"sign_packages"`
 	// HonourQuayExpiry (hosted docker only): images with quay.expires-after are deleted when due.
@@ -1170,6 +1173,22 @@ type AvailabilityQuery struct {
 // AvailabilityBatchRequest is the body of POST /api/v1/repositories/{name}/availability.
 type AvailabilityBatchRequest struct {
 	Packages []AvailabilityQuery `json:"packages"`
+	// Vulnerabilities asks for the advisories of the local OSV mirror that
+	// affect each package version.
+	Vulnerabilities bool `json:"vulnerabilities,omitempty"`
+}
+
+// AvailabilityAdvisory is an advisory of the local OSV mirror that affects a
+// package version of a batch.
+type AvailabilityAdvisory struct {
+	ID string `json:"id"`
+	// Aliases are the other ids of the advisory (CVE, GHSA, ...).
+	Aliases []string `json:"aliases,omitempty"`
+	// Severity is CRITICAL, HIGH, MEDIUM, LOW or UNKNOWN.
+	Severity string `json:"severity"`
+	Summary  string `json:"summary,omitempty"`
+	// FixedIn is the first version that fixes it, when the advisory names one.
+	FixedIn string `json:"fixed_in,omitempty"`
 }
 
 // AvailabilityBatchResult is the answer for one package version of a batch: the
@@ -1187,13 +1206,31 @@ type AvailabilityBatchResult struct {
 	// group the member that decides (the group itself when no member has the
 	// version or the group is blocked).
 	Repository string `json:"repository"`
+	// Vulnerabilities are the advisories that affect the version, sorted by id;
+	// absent when none does or when the response's vulnerabilities is not
+	// "checked".
+	Vulnerabilities []AvailabilityAdvisory `json:"vulnerabilities,omitempty"`
 }
+
+// Values of AvailabilityBatchResponse.Vulnerabilities.
+const (
+	// VulnerabilitiesChecked: every package version was matched against the
+	// local OSV mirror.
+	VulnerabilitiesChecked = "checked"
+	// VulnerabilitiesUnavailable: the mirror is off, does not cover the
+	// repository's format, or has not finished importing its ecosystem, so no
+	// result says anything about vulnerabilities.
+	VulnerabilitiesUnavailable = "unavailable"
+)
 
 // AvailabilityBatchResponse answers a batch availability request: one result
 // per requested package version, in request order.
 type AvailabilityBatchResponse struct {
 	Repository string                    `json:"repository"`
 	Results    []AvailabilityBatchResult `json:"results"`
+	// Vulnerabilities is VulnerabilitiesChecked or VulnerabilitiesUnavailable
+	// when the request asked for vulnerabilities, absent otherwise.
+	Vulnerabilities string `json:"vulnerabilities,omitempty"`
 }
 
 // HeldBackVersion is a version of a proxy package its repository keeps from

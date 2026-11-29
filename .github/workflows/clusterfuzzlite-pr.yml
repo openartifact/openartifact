@@ -17,7 +17,7 @@
 # deep fuzzing is done daily on main, a pull request only has to catch a
 # regression in the code it touches.
 # Corpus and coverage report (cloned by the plan step) come from the public
-# openartifact/openartifact-fuzz-storage repository, read anonymously: this job
+# fork's corpus and coverage branches, read anonymously: this job
 # needs no secret, so it behaves the same for pull requests from forks. Until the
 # first coverage report exists the import graph alone selects. A crash fails the
 # check and is uploaded as an artifact; SARIF goes to code scanning. Batch
@@ -63,7 +63,7 @@ jobs:
           persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: pr-src/go.mod
           cache: false # go list needs no module download
@@ -86,8 +86,8 @@ jobs:
           fi
           # Coverage of the last batch run (public repository, no credentials). Without
           # it (first run, outage) the import graph alone selects the targets.
-          if git clone --quiet --depth 1 --branch gh-pages --single-branch \
-            https://github.com/openartifact/openartifact-fuzz-storage.git "$RUNNER_TEMP/coverage"; then
+          if git clone --quiet --depth 1 --branch fuzz-coverage --single-branch \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/coverage"; then
             export COVERAGE_DIR="$RUNNER_TEMP/coverage/coverage/latest/fuzzer_stats"
             echo "coverage report: $(find "$COVERAGE_DIR" -name '*.json' | wc -l) targets"
           else
@@ -120,8 +120,8 @@ jobs:
           # coverage-based removal cannot match the file names of our coverage report
           # (they start with the coverage build's workspace) and would keep all of them.
           keep-unaffected-fuzz-targets: true
-          storage-repo: https://github.com/openartifact/openartifact-fuzz-storage.git
-          storage-repo-branch: main
+          storage-repo: ${{ github.server_url }}/${{ github.repository }}.git
+          storage-repo-branch: fuzz-corpus
 
       - name: Run fuzzers
         id: run
@@ -135,8 +135,8 @@ jobs:
           sanitizer: address
           output-sarif: true
           parallel-fuzzing: true
-          storage-repo: https://github.com/openartifact/openartifact-fuzz-storage.git
-          storage-repo-branch: main
+          storage-repo: ${{ github.server_url }}/${{ github.repository }}.git
+          storage-repo-branch: fuzz-corpus
 
       - name: Upload SARIF
         # A fork's token cannot write code scanning alerts.

@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"unicode"
@@ -31,6 +32,10 @@ const (
 	statusHeld      = "held"
 	statusNotFound  = "not_found"
 	statusUnknown   = "unknown"
+
+	// Values of checkReport.Vulnerabilities.
+	vulnsChecked     = "checked"
+	vulnsUnavailable = "unavailable"
 )
 
 var (
@@ -63,6 +68,18 @@ type checkResult struct {
 	// RequiredBy names the locked packages that depend on this one; empty for a
 	// direct dependency. It comes from the lockfile, not from the server.
 	RequiredBy []string `json:"required_by,omitempty"`
+	// Vulnerabilities are the advisories of the server's OSV mirror that affect
+	// the version (--vulnerabilities).
+	Vulnerabilities []checkAdvisory `json:"vulnerabilities,omitempty"`
+}
+
+// checkAdvisory is an advisory that affects a dependency.
+type checkAdvisory struct {
+	ID       string   `json:"id"`
+	Aliases  []string `json:"aliases,omitempty"`
+	Severity string   `json:"severity"`
+	Summary  string   `json:"summary,omitempty"`
+	FixedIn  string   `json:"fixed_in,omitempty"`
 }
 
 // checkQuery is one package version of an availability request: only what the
@@ -90,7 +107,12 @@ type checkReport struct {
 	Graph   bool           `json:"dependency_graph"`
 	Summary map[string]int `json:"summary"`
 	Fetched *fetchSummary  `json:"fetched,omitempty"`
-	Results []checkResult  `json:"results"`
+	// Vulnerabilities is "checked" or "unavailable" (the server did not match the
+	// dependencies against its OSV mirror) with --vulnerabilities, absent
+	// otherwise; Vulnerable counts the dependencies an advisory affects.
+	Vulnerabilities string        `json:"vulnerabilities,omitempty"`
+	Vulnerable      int           `json:"vulnerable,omitempty"`
+	Results         []checkResult `json:"results"`
 }
 
 func newCheckCmd(a *app) *cobra.Command {
@@ -110,11 +132,15 @@ func newCheckCmd(a *app) *cobra.Command {
 			"A proxy only knows the packages it has fetched, so on a fresh proxy most answers are unknown. --fetch first " +
 			"requests each package's metadata through the repository, as the package manager would, so the proxies " +
 			"behind it fetch and cache it from their upstreams; then it checks.\n\n" +
-			"The exit status is 1 when a dependency is held or not found (or unknown, with --fail-on-unknown) and 0 " +
+			"--vulnerabilities also lists the dependencies an advisory of the server's local OSV mirror affects, with the " +
+			"highest severity and the versions that fix them. The mirror covers cargo, go, maven, npm, nuget, pypi and " +
+			"rubygems; for another format, or a server whose mirror is off, the dependencies are reported as not checked.\n\n" +
+			"The exit status is 1 when a dependency is held or not found (or unknown, with --fail-on-unknown; or affected " +
+			"by an advisory or not checked for vulnerabilities, with --fail-on-vulnerable) and 0 " +
 			"otherwise; the result is printed either way (--format json for every dependency).",
 		Example: "  oa check php --lockfile composer.lock\n  oa check npm-all --lockfile package-lock.json --no-dev\n" +
 			"  oa check php --lockfile composer.lock --fetch\n  oa check pypi-all --lockfile uv.lock --no-dev\n" +
-			"  oa check gems --lockfile Gemfile.lock",
+			"  oa check gems --lockfile Gemfile.lock\n  oa check npm-all --lockfile package-lock.json --fail-on-vulnerable",
 		Args:              usageArgs(1, 1),
 		ValidArgsFunction: positional(a.repoNames()),
 	}
@@ -127,6 +153,9 @@ func newCheckCmd(a *app) *cobra.Command {
 			"(not with yarn.lock, Cargo.lock, Gemfile.lock, packages.lock.json, pylock.toml, go.sum or a poetry.lock of Poetry 1.5 to 1.8)")
 	failUnknown := cmd.Flags().Bool("fail-on-unknown", false, "Exit 1 also when the repository cannot tell (unknown)")
 	fetch := cmd.Flags().Bool("fetch", false, "First request each package's metadata through the repository, so its proxies cache it")
+	vulns := cmd.Flags().Bool("vulnerabilities", false, "Also list the dependencies an advisory of the server's local OSV mirror affects")
+	failVulnerable := cmd.Flags().Bool("fail-on-vulnerable", false,
+		"Exit 1 also when an advisory affects a dependency, or when the server cannot check (implies --vulnerabilities)")
 
 	flagValues(cmd, "lockfile", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		return []string{"lock", "locked", "json", "yaml"}, cobra.ShellCompDirectiveFilterFileExt
@@ -137,14 +166,17 @@ func newCheckCmd(a *app) *cobra.Command {
 			return errCheckLockfile
 		}
 
-		report, err := runCheck(c.Context(), newCIAPI(a.client), args[0], *path, checkOptions{noDev: *noDev, fetch: *fetch})
+		opts := checkOptions{noDev: *noDev, fetch: *fetch, vulnerabilities: *vulns || *failVulnerable}
+
+		report, err := runCheck(c.Context(), newCIAPI(a.client), args[0], *path, opts)
 		if err != nil {
 			return err
 		}
 
 		ciPrint(a.outFmt, report, report.text())
 
-		if report.Summary[statusHeld]+report.Summary[statusNotFound] > 0 || (*failUnknown && report.Summary[statusUnknown] > 0) {
+		if report.Summary[statusHeld]+report.Summary[statusNotFound] > 0 || (*failUnknown && report.Summary[statusUnknown] > 0) ||
+			(*failVulnerable && len(report.Results) > 0 && (report.Vulnerable > 0 || report.Vulnerabilities != vulnsChecked)) {
 			return exitWith(1)
 		}
 
@@ -156,8 +188,9 @@ func newCheckCmd(a *app) *cobra.Command {
 
 // checkOptions are the flags of oa check that shape the run.
 type checkOptions struct {
-	noDev bool
-	fetch bool
+	noDev           bool
+	fetch           bool
+	vulnerabilities bool
 }
 
 // runCheck parses the lockfile and asks repo about its dependencies, at most
@@ -208,12 +241,27 @@ func runCheck(ctx context.Context, api *ciAPI, repo, path string, opts checkOpti
 		chunk := queries[start:min(start+checkBatch, len(queries))]
 
 		var out struct {
-			Results []checkResult `json:"results"`
+			Results         []checkResult `json:"results"`
+			Vulnerabilities string        `json:"vulnerabilities"`
 		}
 
 		body := map[string]any{"packages": checkQueries(chunk)}
+		if opts.vulnerabilities {
+			body["vulnerabilities"] = true
+		}
+
 		if err := api.call(ctx, http.MethodPost, repoPath(repo, "availability"), body, &out); err != nil {
 			return checkReport{}, err
+		}
+
+		// A server that did not check (an older one ignores the field) must not
+		// pass as "nothing vulnerable"; one unchecked request leaves the whole
+		// report unchecked.
+		if opts.vulnerabilities && (report.Vulnerabilities == "" || report.Vulnerabilities == vulnsChecked) {
+			report.Vulnerabilities = vulnsUnavailable
+			if out.Vulnerabilities == vulnsChecked {
+				report.Vulnerabilities = vulnsChecked
+			}
 		}
 
 		if len(out.Results) != len(chunk) {
@@ -238,7 +286,21 @@ func runCheck(ctx context.Context, api *ciAPI, repo, path string, opts checkOpti
 		}
 	}
 
+	report.countVulnerable()
+
 	return report, nil
+}
+
+// countVulnerable sets Vulnerable; when the server did not check every request,
+// no result keeps advisories: a partial answer would read as "the rest is clean".
+func (r *checkReport) countVulnerable() {
+	for i := range r.Results {
+		if r.Vulnerabilities != vulnsChecked {
+			r.Results[i].Vulnerabilities = nil
+		} else if len(r.Results[i].Vulnerabilities) > 0 {
+			r.Vulnerable++
+		}
+	}
 }
 
 // checkQueries is the request body of deps: the package and version only.
@@ -271,11 +333,10 @@ func readLockfile(path string) ([]byte, error) {
 	return data, nil
 }
 
-// text is the table of the dependencies that are not available, and a summary.
+// text is the table of the dependencies that are not available, a summary and,
+// with --vulnerabilities, the table of the vulnerable ones.
 func (r checkReport) text() string {
 	var b strings.Builder
-
-	total := len(r.Results)
 
 	if r.Fetched != nil {
 		fmt.Fprintf(&b, "Fetched the metadata of %d packages through %s", r.Fetched.Packages, r.Repository)
@@ -286,17 +347,28 @@ func (r checkReport) text() string {
 		b.WriteString(".\n\n")
 	}
 
+	r.writeAvailability(&b)
+	r.writeVulnerabilities(&b)
+
+	return b.String()
+}
+
+// writeAvailability writes the table of the dependencies that are not
+// available, and a summary.
+func (r checkReport) writeAvailability(b *strings.Builder) {
+	total := len(r.Results)
+
 	if total == 0 {
-		fmt.Fprintf(&b, "No registry dependencies to check in %s.", r.Lockfile)
-		return b.String()
+		fmt.Fprintf(b, "No registry dependencies to check in %s.", r.Lockfile)
+		return
 	}
 
 	if r.Summary[statusAvailable] == total {
-		fmt.Fprintf(&b, "All %s of %s are available from %s.", dependencies(total), r.Lockfile, r.Repository)
-		return b.String()
+		fmt.Fprintf(b, "All %s of %s are available from %s.", dependencies(total), r.Lockfile, r.Repository)
+		return
 	}
 
-	w := tabwriter.NewWriter(&b, 0, 0, 2, ' ', 0)
+	w := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
 
 	if r.Graph {
 		_, _ = fmt.Fprintln(w, "STATUS\tPACKAGE\tVERSION\tFROM\tREQUIRED BY\tREASON")
@@ -320,14 +392,77 @@ func (r checkReport) text() string {
 
 	_ = w.Flush()
 
-	fmt.Fprintf(&b, "\n%s: %d available, %d held, %d not found, %d unknown.", dependencies(total),
+	fmt.Fprintf(b, "\n%s: %d available, %d held, %d not found, %d unknown.", dependencies(total),
 		r.Summary[statusAvailable], r.Summary[statusHeld], r.Summary[statusNotFound], r.Summary[statusUnknown])
 
 	if !r.Graph {
-		fmt.Fprintf(&b, "\n%s does not record which package requires which, so what pulls a dependency in is not shown.", r.Lockfile)
+		fmt.Fprintf(b, "\n%s does not record which package requires which, so what pulls a dependency in is not shown.", r.Lockfile)
+	}
+}
+
+// writeVulnerabilities writes, when vulnerabilities were asked for, the table
+// of the dependencies the advisories of the server's OSV mirror affect, or why
+// they were not checked.
+func (r checkReport) writeVulnerabilities(b *strings.Builder) {
+	switch {
+	case r.Vulnerabilities == "" || len(r.Results) == 0:
+		return
+	case r.Vulnerabilities != vulnsChecked:
+		b.WriteString("\n\nVulnerabilities were not checked: the server's OSV mirror is off, does not cover this format " +
+			"or has not finished importing it.")
+
+		return
+	case r.Vulnerable == 0:
+		b.WriteString("\n\nNo dependency is affected by an advisory of the server's OSV mirror.")
+		return
 	}
 
-	return b.String()
+	b.WriteString("\n\n")
+
+	w := tabwriter.NewWriter(b, 0, 0, 2, ' ', 0)
+	_, _ = fmt.Fprintln(w, "SEVERITY\tPACKAGE\tVERSION\tADVISORIES\tFIXED IN")
+
+	for _, res := range r.Results {
+		if len(res.Vulnerabilities) == 0 {
+			continue
+		}
+
+		var ids, fixed []string
+
+		for _, v := range res.Vulnerabilities {
+			ids = append(ids, v.ID)
+
+			if v.FixedIn != "" && !slices.Contains(fixed, v.FixedIn) {
+				fixed = append(fixed, v.FixedIn)
+			}
+		}
+
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", highestSeverity(res.Vulnerabilities), printable(res.Package),
+			printable(res.Version), printable(shortList(ids)), printable(shortList(fixed)))
+	}
+
+	_ = w.Flush()
+
+	fmt.Fprintf(b, "\n%d of %s affected by advisories of the server's OSV mirror.", r.Vulnerable, dependencies(len(r.Results)))
+}
+
+// severityRank orders the severities of an advisory, most severe last.
+//
+//nolint:gochecknoglobals // constant table
+var severityRank = map[string]int{"LOW": 1, "MEDIUM": 2, "HIGH": 3, "CRITICAL": 4}
+
+// highestSeverity is the most severe severity of advisories, UNKNOWN when none
+// states a known one.
+func highestSeverity(advisories []checkAdvisory) string {
+	best := "UNKNOWN"
+
+	for _, v := range advisories {
+		if severityRank[v.Severity] > severityRank[best] {
+			best = v.Severity
+		}
+	}
+
+	return best
 }
 
 // printable is s with every control and invisible formatting character (an
@@ -348,16 +483,19 @@ func printable(s string) string {
 // and how many more; "-" when no locked package requires it. The lockfile does
 // not say whether the project also requires a package itself, so a list does
 // not mean the dependency is only indirect.
-func requiredByLine(by []string) string {
+func requiredByLine(by []string) string { return shortList(by) }
+
+// shortList is up to three items and how many more; "-" when there are none.
+func shortList(items []string) string {
 	const shown = 3
 
 	switch {
-	case len(by) == 0:
+	case len(items) == 0:
 		return "-"
-	case len(by) <= shown:
-		return strings.Join(by, ", ")
+	case len(items) <= shown:
+		return strings.Join(items, ", ")
 	default:
-		return strings.Join(by[:shown], ", ") + fmt.Sprintf(" +%d more", len(by)-shown)
+		return strings.Join(items[:shown], ", ") + fmt.Sprintf(" +%d more", len(items)-shown)
 	}
 }
 

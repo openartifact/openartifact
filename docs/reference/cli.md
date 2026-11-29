@@ -259,6 +259,23 @@ oa cleanup update <repo> <id> [flags]
 | `--name-pattern` | `string` | Regular expression selecting the package names the policy applies to |
 | `--schedule` | `string` | Cron schedule (5 fields) |
 
+### `oa cp`
+
+Copy artifacts to another hosted repository.
+
+Copy the live files of package versions (or one artifact by --sha256) from a hosted repository into another hosted repository of the same format, in one transaction and without moving any bytes. Properties are copied; the target scans the copies as uploads. Needs read on the source and write on the target.
+
+```text
+oa cp <source> <target> [package@version...] [flags]
+```
+
+| Flag | Value | Description |
+|---|---|---|
+| `--dry-run` | none | Show what would happen; write nothing |
+| `--force` | none | Administrators: replace conflicting content in the target (it goes to the target's trash) |
+| `--path` | `string` | With --sha256: the artifact path (docker: the tag) to pick among artifacts sharing the digest |
+| `--sha256` | `string` | Select an artifact by the sha256 of its stored file (docker: of the manifest) instead of package@version |
+
 ### `oa delta`
 
 Package deltas.
@@ -282,6 +299,23 @@ List the available deltas of a package.
 ```text
 oa delta list <repo> <pkg-id> [flags]
 ```
+
+### `oa mv`
+
+Move artifacts to another hosted repository.
+
+Copy, then take the source files to the source repository's trash (restorable with `oa trash restore`). Needs read and delete on the source and write on the target. A source artifact held by a sealed release bundle, or a release of a repository with immutable releases, is refused.
+
+```text
+oa mv <source> <target> [package@version...] [flags]
+```
+
+| Flag | Value | Description |
+|---|---|---|
+| `--dry-run` | none | Show what would happen; write nothing |
+| `--force` | none | Administrators: replace conflicting content in the target (it goes to the target's trash) |
+| `--path` | `string` | With --sha256: the artifact path (docker: the tag) to pick among artifacts sharing the digest |
+| `--sha256` | `string` | Select an artifact by the sha256 of its stored file (docker: of the manifest) instead of package@version |
 
 ### `oa props`
 
@@ -434,6 +468,7 @@ oa repo update <name> [flags]
 
 | Flag | Value | Description |
 |---|---|---|
+| `--deploy-target` | `string` | Group repositories: the hosted member that publishes sent to the group are served by (--deploy-target= clears it) |
 | `--description` | `string` | Description |
 | `--honour-quay-expiry` | none | Hosted docker repositories: delete images once their quay.expires-after time has passed (--honour-quay-expiry=false to stop) |
 | `--immutable-releases` | none | Block deleting or overwriting released versions (--immutable-releases=false to allow) |
@@ -1535,7 +1570,9 @@ Read the package versions a lockfile pins (composer.lock, package-lock.json, npm
 
 A proxy only knows the packages it has fetched, so on a fresh proxy most answers are unknown. --fetch first requests each package's metadata through the repository, as the package manager would, so the proxies behind it fetch and cache it from their upstreams; then it checks.
 
-The exit status is 1 when a dependency is held or not found (or unknown, with --fail-on-unknown) and 0 otherwise; the result is printed either way (--format json for every dependency).
+--vulnerabilities also lists the dependencies an advisory of the server's local OSV mirror affects, with the highest severity and the versions that fix them. The mirror covers cargo, go, maven, npm, nuget, pypi and rubygems; for another format, or a server whose mirror is off, the dependencies are reported as not checked.
+
+The exit status is 1 when a dependency is held or not found (or unknown, with --fail-on-unknown; or affected by an advisory or not checked for vulnerabilities, with --fail-on-vulnerable) and 0 otherwise; the result is printed either way (--format json for every dependency).
 
 ```text
 oa check <repo> --lockfile FILE [flags]
@@ -1544,9 +1581,11 @@ oa check <repo> --lockfile FILE [flags]
 | Flag | Value | Description |
 |---|---|---|
 | `--fail-on-unknown` | none | Exit 1 also when the repository cannot tell (unknown) |
+| `--fail-on-vulnerable` | none | Exit 1 also when an advisory affects a dependency, or when the server cannot check (implies --vulnerabilities) |
 | `--fetch` | none | First request each package's metadata through the repository, so its proxies cache it |
 | `--lockfile` | `string` | Lockfile to check: composer.lock, package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml, yarn.lock, poetry.lock, uv.lock, pylock.toml, Cargo.lock, Gemfile.lock, packages.lock.json or go.sum |
 | `--no-dev` | none | Skip the dependencies the lockfile marks as development only (not with yarn.lock, Cargo.lock, Gemfile.lock, packages.lock.json, pylock.toml, go.sum or a poetry.lock of Poetry 1.5 to 1.8) |
+| `--vulnerabilities` | none | Also list the dependencies an advisory of the server's local OSV mirror affects |
 
 Examples:
 
@@ -1556,6 +1595,7 @@ oa check npm-all --lockfile package-lock.json --no-dev
 oa check php --lockfile composer.lock --fetch
 oa check pypi-all --lockfile uv.lock --no-dev
 oa check gems --lockfile Gemfile.lock
+oa check npm-all --lockfile package-lock.json --fail-on-vulnerable
 ```
 
 ### `oa gate`
