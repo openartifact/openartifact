@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { describe, it, expect, spyOn } from 'bun:test'
+import { describe, it, expect, jest, spyOn } from 'bun:test'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import FindingAIDetail from '../FindingAIDetail.vue'
@@ -26,22 +26,28 @@ describe('FindingAIDetail', () => {
 
   it('does not refresh a running analysis while the tab is hidden, and refreshes again once shown', async () => {
     const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async () => json({ artifact_id: 'a1', status: 'processing' }, 200)) as never)
-    const timerSpy = spyOn(globalThis, 'setTimeout')
-    const w = mount(FindingAIDetail, { props: { finding: FINDING, canAct: true }, global: { plugins: [createPinia()] } })
-    await flushPromises()
-    const tick = () => (timerSpy.mock.calls.filter((c) => c[1] === 4000).at(-1)![0] as () => void)()
-    const loads = fetchSpy.mock.calls.length
+    jest.useFakeTimers()
+    const originalVisibility = Object.getOwnPropertyDescriptor(document, 'visibilityState')
+    let visibility = 'visible'
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility })
+    try {
+      mount(FindingAIDetail, { props: { finding: FINDING, canAct: true }, global: { plugins: [createPinia()] } })
+      await flushPromises()
+      const loads = fetchSpy.mock.calls.length
 
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' })
-    tick()
-    await flushPromises()
-    expect(fetchSpy.mock.calls.length).toBe(loads)
+      visibility = 'hidden'
+      jest.advanceTimersByTime(4000)
+      await flushPromises()
+      expect(fetchSpy.mock.calls.length).toBe(loads)
 
-    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'visible' })
-    tick()
-    await flushPromises()
-    expect(fetchSpy.mock.calls.length).toBe(loads + 1)
-    w.unmount()
+      visibility = 'visible'
+      jest.advanceTimersByTime(4000)
+      await flushPromises()
+      expect(fetchSpy.mock.calls.length).toBe(loads + 1)
+    } finally {
+      if (originalVisibility) Object.defineProperty(document, 'visibilityState', originalVisibility)
+      else Reflect.deleteProperty(document, 'visibilityState')
+    }
   })
 
   it('still shows the server message for any other failure', async () => {
