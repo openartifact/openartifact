@@ -24,6 +24,7 @@ import (
 	"github.com/openartifact/openartifact/internal/search"
 	"github.com/openartifact/openartifact/internal/secrets"
 	"github.com/openartifact/openartifact/internal/storage"
+	"github.com/openartifact/openartifact/internal/vuln"
 )
 
 // publicHandlers are the handlers that register on both the bare router
@@ -269,7 +270,9 @@ func (a *app) registerFormatRoutes() error {
 
 	w := &a.workers
 	repoDispatch := repodispatch.New(a.log, a.db, w.proxySvc, a.web.evaluator, a.hostedRouters()).
-		WithBaseURL(a.cfg.ClientBaseURL()).WithGroupMetadata(a.store.blobs, w.groupMeta).WithApkKeys(w.apkKeys).WithNixKeys(w.nixKeys)
+		WithBaseURL(a.cfg.ClientBaseURL()).
+		WithDeployRouters(plugin.WriteRouters(a.web.hosted)).
+		WithGroupMetadata(a.store.blobs, w.groupMeta).WithApkKeys(w.apkKeys).WithNixKeys(w.nixKeys)
 
 	if err := a.mountFormats(repoDispatch); err != nil {
 		return a.fail("failed to mount the format handlers", err)
@@ -317,7 +320,12 @@ func (a *app) registerRepositoryRoutes() {
 
 	api.NewCleanupHandler(db, log, evaluator, w.cleanup).RegisterAuthed(authedAPI)
 
-	api.NewCurationHandler(db, log, evaluator, w.proxySvc).RegisterAuthed(authedAPI)
+	curationHandler := api.NewCurationHandler(db, log, evaluator, w.proxySvc)
+	if a.cfg.OSVMirror.Enabled {
+		curationHandler.WithOSVMirror(vuln.NewMirror(db))
+	}
+
+	curationHandler.RegisterAuthed(authedAPI)
 
 	api.NewDockerGCHandler(db, log, evaluator, w.dockerGC).RegisterAuthed(authedAPI)
 
@@ -330,6 +338,12 @@ func (a *app) registerRepositoryRoutes() {
 		RegisterAuthed(authedAPI)
 	// The retention purge worker is started above; the manual purge lives in
 	// TrashHandler.
+
+	api.NewCopyMoveHandler(db, log, evaluator).
+		WithPublisher(w.webhook).
+		WithWorkers(w.metadata).
+		WithLicenseFiles(db, a.store.blobs).
+		RegisterAuthed(authedAPI)
 
 	api.NewBundlesHandler(db, log, evaluator).
 		WithGPGKeys(w.gpgKeys).

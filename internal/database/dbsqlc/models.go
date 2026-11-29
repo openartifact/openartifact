@@ -1206,7 +1206,7 @@ type RepoStatsDirty struct {
 type Repository struct {
 	ID   string `db:"id" json:"id"`
 	Name string `db:"name" json:"name"`
-	// Package format: rpm, deb, maven, npm, docker, helm, pypi, nuget, go, cargo, composer, rubygems, raw, conda, conan, ivy, sbt, terraform, apk, pacman, nix, ansible, huggingface. Constrained by chk_repo_format.
+	// Package format: rpm, deb, maven, npm, docker, helm, pypi, nuget, go, cargo, composer, rubygems, raw, conda, conan, ivy, sbt, terraform, apk, pacman, nix, ansible, huggingface, cocoapods, cran, gitlfs, p2, pub, swift. Constrained by chk_repo_format.
 	Format      string    `db:"format" json:"format"`
 	Description *string   `db:"description" json:"description"`
 	CreatedAt   time.Time `db:"created_at" json:"created_at"`
@@ -1246,7 +1246,8 @@ type Repository struct {
 	MinAgeHours  int32  `db:"min_age_hours" json:"min_age_hours"`
 	CurationMode string `db:"curation_mode" json:"curation_mode"`
 	// Hosted docker repositories only: delete manifests once their quay.expires-after deadline (docker_manifests.expires_at) has passed.
-	HonourQuayExpiry bool `db:"honour_quay_expiry" json:"honour_quay_expiry"`
+	HonourQuayExpiry bool    `db:"honour_quay_expiry" json:"honour_quay_expiry"`
+	DeployTargetID   *string `db:"deploy_target_id" json:"deploy_target_id"`
 }
 
 type RepositoryAttestationAttach struct {

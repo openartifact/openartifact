@@ -463,6 +463,196 @@
           }
         }
       },
+      "CopyItem": {
+        "type": "object",
+        "description": "What to copy: a package version (`package` and `version`: every live file of that version) or a content digest (`sha256` with an optional `path`, read as a release bundle item is; for docker the manifest digest with an optional `tag`). Docker images are selected by digest only.",
+        "properties": {
+          "package": {
+            "type": "string",
+            "example": "com.acme:core"
+          },
+          "version": {
+            "type": "string",
+            "example": "1.4.0"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Hex sha256 of the artifact's stored file (docker: of the manifest)."
+          },
+          "path": {
+            "type": "string",
+            "description": "The artifact path, to pick one of several artifacts that share the digest."
+          },
+          "tag": {
+            "type": "string",
+            "description": "Docker only: the tag naming the image among those that share the manifest digest."
+          }
+        }
+      },
+      "CopyRequest": {
+        "type": "object",
+        "required": [
+          "target",
+          "items"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "Name of the hosted repository to copy (move) into. It must have the source's format."
+          },
+          "items": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 500,
+            "items": {
+              "$ref": "#/components/schemas/CopyItem"
+            }
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "Return the report without writing anything."
+          },
+          "force": {
+            "type": "boolean",
+            "description": "Administrators only: replace content the target holds at the same coordinates (the replaced rows go to the target's trash) and, for a move, let releases leave a source repository with `immutable_releases`."
+          }
+        }
+      },
+      "CopyItemReport": {
+        "type": "object",
+        "properties": {
+          "package": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "artifact_path": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string"
+          },
+          "copied": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              }
+            },
+            "description": "Artifacts newly written to the target."
+          },
+          "existing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              }
+            },
+            "description": "Artifacts the target already held with the same content."
+          },
+          "replaced": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                },
+                "sha256": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer",
+                  "format": "int64"
+                }
+              }
+            },
+            "description": "Target artifacts a forced copy moved to the target's trash."
+          }
+        }
+      },
+      "CopyResult": {
+        "type": "object",
+        "properties": {
+          "operation": {
+            "type": "string",
+            "enum": [
+              "copy",
+              "move"
+            ]
+          },
+          "source": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "copied": {
+            "type": "integer"
+          },
+          "existing": {
+            "type": "integer"
+          },
+          "replaced": {
+            "type": "integer"
+          },
+          "moved": {
+            "type": "integer",
+            "description": "Move only: artifacts taken out of the source repository (into its trash)."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CopyItemReport"
+            }
+          }
+        }
+      },
       "PipelineStage": {
         "type": "object",
         "required": [
@@ -1007,11 +1197,14 @@
               "ansible",
               "apk",
               "cargo",
+              "cocoapods",
               "composer",
               "conan",
               "conda",
+              "cran",
               "deb",
               "docker",
+              "gitlfs",
               "go",
               "helm",
               "huggingface",
@@ -1020,12 +1213,15 @@
               "nix",
               "npm",
               "nuget",
+              "p2",
               "pacman",
+              "pub",
               "pypi",
               "raw",
               "rpm",
               "rubygems",
               "sbt",
+              "swift",
               "terraform"
             ],
             "description": "Package format"
@@ -1148,6 +1344,10 @@
           "merge_proxy_versions": {
             "type": "boolean",
             "description": "Group repositories only. false (default): for a package name held by a readable hosted member, proxy members' versions of that name are hidden (hosted members win, dependency-confusion protection). true: merge proxy versions with the hosted ones. Only administrators can set it."
+          },
+          "deploy_target": {
+            "type": "string",
+            "description": "Group repositories only: the hosted member a publish sent to the group is served by (name of one of its members; same format). Absent when the group has none, and writes through the group are then refused with 405. Authorization is the target's: the caller needs write on the target."
           },
           "sign_packages": {
             "type": "boolean",
@@ -1937,6 +2137,10 @@
             "items": {
               "$ref": "#/components/schemas/AvailabilityQuery"
             }
+          },
+          "vulnerabilities": {
+            "type": "boolean",
+            "description": "Also match every package version against the server's local OSV mirror (never api.osv.dev) and list the advisories that affect it."
           }
         },
         "required": [
@@ -1970,6 +2174,13 @@
               "repository": {
                 "type": "string",
                 "description": "The repository that decided: the repository asked, or for a group the member that decides (the group itself when no member has the version or the group is blocked)."
+              },
+              "vulnerabilities": {
+                "type": "array",
+                "description": "The advisories of the local OSV mirror that affect the version, sorted by id. Absent when none does, or when the response's `vulnerabilities` is not `checked`.",
+                "items": {
+                  "$ref": "#/components/schemas/AvailabilityAdvisory"
+                }
               }
             },
             "required": [
@@ -1992,11 +2203,55 @@
             "items": {
               "$ref": "#/components/schemas/AvailabilityBatchResult"
             }
+          },
+          "vulnerabilities": {
+            "type": "string",
+            "enum": [
+              "checked",
+              "unavailable"
+            ],
+            "description": "Present when the request asked for vulnerabilities. checked: every package version was matched against the local OSV mirror. unavailable: the mirror is off, does not cover the repository's format, or has not finished importing its ecosystem, so the results say nothing about vulnerabilities (not checked, not none)."
           }
         },
         "required": [
           "repository",
           "results"
+        ]
+      },
+      "AvailabilityAdvisory": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "aliases": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The other ids of the advisory (CVE, GHSA, ...)."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "CRITICAL",
+              "HIGH",
+              "MEDIUM",
+              "LOW",
+              "UNKNOWN"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "fixed_in": {
+            "type": "string",
+            "description": "The first version that fixes it, when the advisory names one."
+          }
+        },
+        "required": [
+          "id",
+          "severity"
         ]
       },
       "CleanupPolicy": {
@@ -7158,13 +7413,17 @@
               "pacman",
               "nix_path",
               "ansible",
+              "pub",
               "conan_package",
               "helm_chart",
               "raw_artifact",
               "docker_manifest",
               "docker_tag",
               "rpm_package",
-              "deb_package"
+              "deb_package",
+              "gitlfs_object",
+              "cran_package",
+              "swift_release"
             ]
           },
           "repository_id": {
@@ -9403,11 +9662,14 @@
                 "ansible",
                 "apk",
                 "cargo",
+                "cocoapods",
                 "composer",
                 "conan",
                 "conda",
+                "cran",
                 "deb",
                 "docker",
+                "gitlfs",
                 "go",
                 "helm",
                 "huggingface",
@@ -9416,12 +9678,15 @@
                 "nix",
                 "npm",
                 "nuget",
+                "p2",
                 "pacman",
+                "pub",
                 "pypi",
                 "raw",
                 "rpm",
                 "rubygems",
                 "sbt",
+                "swift",
                 "terraform"
               ]
             }
@@ -9587,11 +9852,14 @@
                       "ansible",
                       "apk",
                       "cargo",
+                      "cocoapods",
                       "composer",
                       "conan",
                       "conda",
+                      "cran",
                       "deb",
                       "docker",
+                      "gitlfs",
                       "go",
                       "helm",
                       "huggingface",
@@ -9600,12 +9868,15 @@
                       "nix",
                       "npm",
                       "nuget",
+                      "p2",
                       "pacman",
+                      "pub",
                       "pypi",
                       "raw",
                       "rpm",
                       "rubygems",
                       "sbt",
+                      "swift",
                       "terraform"
                     ]
                   },
@@ -9617,7 +9888,7 @@
                   },
                   "repo_type": {
                     "type": "string",
-                    "description": "hosted (default), proxy or group. Every format can be a proxy or a group repository; huggingface only exists as proxy or group (a hosted huggingface repository is rejected with 400). apk, deb, rpm and pacman groups serve generated Release/Packages, repodata, APKINDEX or database files merged across their members. Docker proxies and groups are served under /v2/ only. Proxy and group repositories are read-only.",
+                    "description": "hosted (default), proxy or group. Every format except gitlfs can be a proxy and every format except cocoapods, gitlfs and p2 a group repository (a proxy or group gitlfs repository is rejected with 400); huggingface only exists as proxy or group (a hosted huggingface repository is rejected with 400); cocoapods and p2 only exist as proxy (a hosted or group cocoapods or p2 repository is rejected with 400). apk, deb, rpm and pacman groups serve generated Release/Packages, repodata, APKINDEX or database files merged across their members. Docker proxies and groups are served under /v2/ only. Proxy and group repositories are read-only.",
                     "enum": [
                       "hosted",
                       "proxy",
@@ -9626,7 +9897,7 @@
                   },
                   "upstream_url": {
                     "type": "string",
-                    "description": "Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), composer (https://repo.packagist.org), conan (https://center2.conan.io), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy."
+                    "description": "Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy."
                   },
                   "upstream_username": {
                     "type": "string"
@@ -9684,6 +9955,10 @@
                   "merge_proxy_versions": {
                     "type": "boolean",
                     "description": "Group repositories only, administrators only (403 otherwise). Default false: hosted members win a package name and proxy versions of the same name are hidden. true merges proxy versions into the group."
+                  },
+                  "deploy_target": {
+                    "type": "string",
+                    "description": "Group repositories only (400 otherwise). Name of a hosted member listed in member_repos that serves the writes (PUT/POST that publish) sent to the group, as if they had been sent to it. Supported formats: ansible, cargo, composer, conan, conda, go, helm, ivy, maven, nix, npm, nuget, pypi, raw, rubygems, sbt, terraform (400 otherwise). Authorization is the target's: the caller needs write on the target, a permission on the group neither grants nor is needed. Deletes through a group stay 405."
                   },
                   "sign_packages": {
                     "type": "boolean",
@@ -11885,6 +12160,230 @@
           },
           "404": {
             "description": "Repository or VEX suggestion not found (a suggestion of another repository is not found)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/{name}/copy": {
+      "post": {
+        "summary": "Copy artifacts to another repository",
+        "description": "Copies the items from the source repository ({name}) into a hosted repository of the same format, in one transaction. The bytes are never touched: the copies reference the same stored blobs. The artifacts' properties are copied, scan results are not: the target's own scan on upload and policies run for the copies. The copies are dated now. Content that is already in the target is reported as `existing`; different content at the same coordinates answers 409 unless an administrator sends `force`. Authorization: `read` on the source at each artifact's path and `write` on the target.",
+        "tags": [
+          "Repositories"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "Source repository",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The report per item (also for a dry run, which wrote nothing)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body, unknown or non-hosted repository type, or the formats differ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to read the source artifact, write the target or delete the source artifact, `force` without admin, quarantined source, or a blocking license policy of the target",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Source or target repository not found (or not visible), or no such artifact in the source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The target holds different content at the same coordinates (`artifact_conflict`, `immutable_release`), the source artifact is held by a sealed bundle (`held_by_bundle`) or protected by immutable releases",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The target has a blocking license policy and the license cannot be read from the package file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "The target's storage quota would be exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/{name}/move": {
+      "post": {
+        "summary": "Move artifacts to another repository",
+        "description": "Copies the items from the source repository ({name}) into a hosted repository of the same format, in one transaction, and moves the source files to the source repository's trash (restorable, retention applies). The bytes are never touched: the copies reference the same stored blobs. The artifacts' properties are copied, scan results are not: the target's own scan on upload and policies run for the copies. The copies are dated now. Content that is already in the target is reported as `existing`; different content at the same coordinates answers 409 unless an administrator sends `force`. Authorization: `read` on the source at each artifact's path and `write` on the target, plus `delete` on the source at each artifact's path. A source artifact held by a sealed release bundle, or a release in a repository with `immutable_releases`, answers 409 and nothing is moved.",
+        "tags": [
+          "Repositories"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "Source repository",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CopyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The report per item (also for a dry run, which wrote nothing)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CopyResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body, unknown or non-hosted repository type, or the formats differ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to read the source artifact, write the target or delete the source artifact, `force` without admin, quarantined source, or a blocking license policy of the target",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Source or target repository not found (or not visible), or no such artifact in the source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The target holds different content at the same coordinates (`artifact_conflict`, `immutable_release`), the source artifact is held by a sealed bundle (`held_by_bundle`) or protected by immutable releases",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The target has a blocking license policy and the license cannot be read from the package file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "507": {
+            "description": "The target's storage quota would be exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -15120,7 +15619,7 @@
     "/api/v1/search": {
       "get": {
         "summary": "Search packages and repositories",
-        "description": "Search the packages of the repositories the caller can read, and the names of those repositories. Matching is a case-insensitive literal substring match; results are ordered best match first (exact name, then prefix, then other substring matches, newest first within each). A query matching more than 10000 packages is rejected with 400 query_too_broad. limit and offset apply to the packages and repositories lists independently.",
+        "description": "Search the packages of the repositories the caller can read, and the names of those repositories. Matching is a case-insensitive literal substring match on the name, and free text also finds the artifacts whose AI analysis has that whole text as a tag (case-insensitive, never a part of a tag); results are ordered best match first (exact name, then prefix, then other substring matches, newest first within each). A query matching more than 10000 packages is rejected with 400 query_too_broad. limit and offset apply to the packages and repositories lists independently.",
         "tags": [
           "Search"
         ],
@@ -21705,6 +22204,10 @@
                     "type": "boolean",
                     "description": "Group repositories only, administrators only (403 otherwise). Default false: hosted members win a package name and proxy versions of the same name are hidden. true merges proxy versions into the group."
                   },
+                  "deploy_target": {
+                    "type": "string",
+                    "description": "Group repositories only: the hosted member a publish sent to the group is served by (name of one of its members; same format). Absent when the group has none, and writes through the group are then refused with 405. Authorization is the target's: the caller needs write on the target."
+                  },
                   "sign_packages": {
                     "type": "boolean",
                     "description": "Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed."
@@ -23540,6 +24043,10 @@
                     "type": "boolean",
                     "description": "Group repositories only, administrators only (403 otherwise). Absent leaves it unchanged."
                   },
+                  "deploy_target": {
+                    "type": "string",
+                    "description": "Group repositories only (400 otherwise). Absent leaves it unchanged; a name (a hosted member of the group after this update) sets it; an empty string clears it. A member that leaves the group stops being the target."
+                  },
                   "sign_packages": {
                     "type": "boolean",
                     "description": "Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed."
@@ -25241,7 +25748,7 @@
       },
       "post": {
         "summary": "Explain whether many package versions are available",
-        "description": "The batch form of the GET, for checking a lockfile or a set of dependencies at once: up to 1000 package versions (duplicates are answered once), one result per entry in request order. Each result has the fields of the GET answer plus `status`: `available`, `held` (see `reasons`), `not_found` (a hosted repository stores no such version, or the cached upstream metadata of a proxy does not list it) or `unknown` (the proxy has not cached the package's metadata, or its format lists no versions, so whether it has the version cannot be told). `repository` is the repository that decided.\n\nA group is answered the way it serves: a blocked group refuses everything; nested groups, members of another format, blocked members and members the caller cannot read are skipped; unless `merge_proxy_versions` is set, a package a remaining hosted member holds is decided by the hosted members only; otherwise the first member in order that has the version decides it, also when it holds it back (that member's refusal reaches the client). A proxy member that cannot tell makes the answer `unknown`, except that a proxy of a format that refuses a curated version from the request path alone (apk, composer, conan, deb, ivy, maven, pacman, pypi, rpm, sbt) answers `held` for a version its curation rules hide, whether or not the package's metadata is cached. Reads the cached upstream metadata only, never the upstream. Docker repositories are not supported (400). The body is at most 1 MiB. It only reads, so it needs read access to the repository like the GET.",
+        "description": "The batch form of the GET, for checking a lockfile or a set of dependencies at once: up to 1000 package versions (duplicates are answered once), one result per entry in request order. Each result has the fields of the GET answer plus `status`: `available`, `held` (see `reasons`), `not_found` (a hosted repository stores no such version, or the cached upstream metadata of a proxy does not list it) or `unknown` (the proxy has not cached the package's metadata, or its format lists no versions, so whether it has the version cannot be told). `repository` is the repository that decided.\n\nA group is answered the way it serves: a blocked group refuses everything; nested groups, members of another format, blocked members and members the caller cannot read are skipped; unless `merge_proxy_versions` is set, a package a remaining hosted member holds is decided by the hosted members only; otherwise the first member in order that has the version decides it, also when it holds it back (that member's refusal reaches the client). A proxy member that cannot tell makes the answer `unknown`, except that a proxy of a format that refuses a curated version from the request path alone (apk, composer, conan, deb, ivy, maven, pacman, pypi, rpm, sbt) answers `held` for a version its curation rules hide, whether or not the package's metadata is cached. Reads the cached upstream metadata only, never the upstream. Docker repositories are not supported (400). The body is at most 1 MiB. It only reads, so it needs read access to the repository like the GET.\n\nWith `\"vulnerabilities\": true` every package version is also matched against the server's local OSV mirror (never api.osv.dev), in one lookup for the whole batch, and each result lists the advisories that affect it. The response's `vulnerabilities` is `checked`, or `unavailable` when the mirror is off, does not cover the repository's format (it covers cargo, go, maven, npm, nuget, pypi and rubygems) or has not finished importing its ecosystem. VEX decisions are not applied: they are recorded on stored artifacts.",
         "tags": [
           "Curation"
         ],
@@ -26910,13 +27417,16 @@
                 "pacman",
                 "nix_path",
                 "ansible",
+                "pub",
                 "conan_package",
                 "helm_chart",
                 "raw_artifact",
                 "docker_manifest",
                 "docker_tag",
                 "rpm_package",
-                "deb_package"
+                "deb_package",
+                "gitlfs_object",
+                "cran_package"
               ]
             }
           },
@@ -27008,13 +27518,16 @@
                 "pacman",
                 "nix_path",
                 "ansible",
+                "pub",
                 "conan_package",
                 "helm_chart",
                 "raw_artifact",
                 "docker_manifest",
                 "docker_tag",
                 "rpm_package",
-                "deb_package"
+                "deb_package",
+                "gitlfs_object",
+                "cran_package"
               ]
             },
             "description": "One of the TrashItem kind values."
@@ -27110,13 +27623,16 @@
                 "pacman",
                 "nix_path",
                 "ansible",
+                "pub",
                 "conan_package",
                 "helm_chart",
                 "raw_artifact",
                 "docker_manifest",
                 "docker_tag",
                 "rpm_package",
-                "deb_package"
+                "deb_package",
+                "gitlfs_object",
+                "cran_package"
               ]
             },
             "description": "One of the TrashItem kind values."
@@ -27213,13 +27729,16 @@
                 "pacman",
                 "nix_path",
                 "ansible",
+                "pub",
                 "conan_package",
                 "helm_chart",
                 "raw_artifact",
                 "docker_manifest",
                 "docker_tag",
                 "rpm_package",
-                "deb_package"
+                "deb_package",
+                "gitlfs_object",
+                "cran_package"
               ]
             }
           },
@@ -27359,13 +27878,16 @@
                 "pacman",
                 "nix_path",
                 "ansible",
+                "pub",
                 "conan_package",
                 "helm_chart",
                 "raw_artifact",
                 "docker_manifest",
                 "docker_tag",
                 "rpm_package",
-                "deb_package"
+                "deb_package",
+                "gitlfs_object",
+                "cran_package"
               ]
             },
             "description": "One of the TrashItem kind values."

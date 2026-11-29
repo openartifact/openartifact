@@ -187,11 +187,22 @@ What an audit event acted on, resolved server-side. `name` is null when the subj
 | `repository` | string | no | Name of the repository the event belongs to. |
 | `version` | string | no | Package version, for `package` subjects that record one. |
 
+### AvailabilityAdvisory
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `aliases` | array of string | no | The other ids of the advisory (CVE, GHSA, ...). |
+| `fixed_in` | string | no | The first version that fixes it, when the advisory names one. |
+| `id` | string | yes | - |
+| `severity` | string | yes | One of: `CRITICAL`, `HIGH`, `MEDIUM`, `LOW`, `UNKNOWN`. |
+| `summary` | string | no | - |
+
 ### AvailabilityBatchRequest
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `packages` | array of [AvailabilityQuery](#availabilityquery) | yes | - |
+| `vulnerabilities` | boolean | no | Also match every package version against the server's local OSV mirror (never api.osv.dev) and list the advisories that affect it. |
 
 ### AvailabilityBatchResponse
 
@@ -199,6 +210,7 @@ What an audit event acted on, resolved server-side. `name` is null when the subj
 |---|---|---|---|
 | `repository` | string | yes | - |
 | `results` | array of [AvailabilityBatchResult](#availabilitybatchresult) | yes | - |
+| `vulnerabilities` | string | no | Present when the request asked for vulnerabilities. checked: every package version was matched against the local OSV mirror. unavailable: the mirror is off, does not cover the repository's format, or has not finished importing its ecosystem, so the results say nothing about vulnerabilities (not checked, not none). One of: `checked`, `unavailable`. |
 
 ### AvailabilityBatchResult
 
@@ -214,6 +226,7 @@ Includes all fields of [AvailabilityResponse](#availabilityresponse).
 | `repository` | string | yes | The repository that decided: the repository asked, or for a group the member that decides (the group itself when no member has the version or the group is blocked). |
 | `status` | string | yes | available: the version can be installed. held: it exists but a hold applies (see reasons). not_found: no repository consulted has it. unknown: a proxy has not cached the package's metadata, so whether it has the version cannot be told. One of: `available`, `held`, `not_found`, `unknown`. |
 | `version` | string | yes | - |
+| `vulnerabilities` | array of [AvailabilityAdvisory](#availabilityadvisory) | no | The advisories of the local OSV mirror that affect the version, sorted by id. Absent when none does, or when the response's `vulnerabilities` is not `checked`. |
 
 ### AvailabilityQuery
 
@@ -456,6 +469,69 @@ A stored GPG key the caller may seal bundles with. Never carries private key mat
 | `data.repository` | string | no | - |
 | `error` | string | no | - |
 | `success` | boolean | yes | - |
+
+### CopyItem
+
+What to copy: a package version (`package` and `version`: every live file of that version) or a content digest (`sha256` with an optional `path`, read as a release bundle item is; for docker the manifest digest with an optional `tag`). Docker images are selected by digest only.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `package` | string | no | - |
+| `path` | string | no | The artifact path, to pick one of several artifacts that share the digest. |
+| `sha256` | string | no | Hex sha256 of the artifact's stored file (docker: of the manifest). |
+| `tag` | string | no | Docker only: the tag naming the image among those that share the manifest digest. |
+| `version` | string | no | - |
+
+### CopyItemReport
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `artifact_path` | string | no | - |
+| `copied` | array of object | no | Artifacts newly written to the target. |
+| `copied[].name` | string | no | - |
+| `copied[].path` | string | no | - |
+| `copied[].sha256` | string | no | - |
+| `copied[].size` | integer (int64) | no | - |
+| `copied[].version` | string | no | - |
+| `existing` | array of object | no | Artifacts the target already held with the same content. |
+| `existing[].name` | string | no | - |
+| `existing[].path` | string | no | - |
+| `existing[].sha256` | string | no | - |
+| `existing[].size` | integer (int64) | no | - |
+| `existing[].version` | string | no | - |
+| `format` | string | no | - |
+| `package` | string | no | - |
+| `replaced` | array of object | no | Target artifacts a forced copy moved to the target's trash. |
+| `replaced[].name` | string | no | - |
+| `replaced[].path` | string | no | - |
+| `replaced[].sha256` | string | no | - |
+| `replaced[].size` | integer (int64) | no | - |
+| `replaced[].version` | string | no | - |
+| `sha256` | string | no | - |
+| `version` | string | no | - |
+
+### CopyRequest
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `dry_run` | boolean | no | Return the report without writing anything. |
+| `force` | boolean | no | Administrators only: replace content the target holds at the same coordinates (the replaced rows go to the target's trash) and, for a move, let releases leave a source repository with `immutable_releases`. |
+| `items` | array of [CopyItem](#copyitem) | yes | - |
+| `target` | string | yes | Name of the hosted repository to copy (move) into. It must have the source's format. |
+
+### CopyResult
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `copied` | integer | no | - |
+| `dry_run` | boolean | no | - |
+| `existing` | integer | no | - |
+| `items` | array of [CopyItemReport](#copyitemreport) | no | - |
+| `moved` | integer | no | Move only: artifacts taken out of the source repository (into its trash). |
+| `operation` | string | no | One of: `copy`, `move`. |
+| `replaced` | integer | no | - |
+| `source` | string | no | - |
+| `target` | string | no | - |
 
 ### CreateFederationPeerRequest
 
@@ -1867,9 +1943,10 @@ Counts only; no finding ids, titles or other details.
 | `cache_ttl_seconds` | integer | no | Cache TTL in seconds |
 | `created_at` | string (date-time) | no | Creation timestamp |
 | `curation_mode` | string | no | Proxy repositories only. How the repository's curation rules apply: off ignores them (default), denylist hides the versions a block rule matches, allowlist serves only the versions an allow rule matches. Rules are managed under /api/v1/repositories/{name}/curation-rules. One of: `off`, `denylist`, `allowlist`. |
+| `deploy_target` | string | no | Group repositories only: the hosted member a publish sent to the group is served by (name of one of its members; same format). Absent when the group has none, and writes through the group are then refused with 405. Authorization is the target's: the caller needs write on the target. |
 | `description` | string | no | Repository description |
 | `federated` | boolean | no | True when federation is enabled: the repository keeps a change log that peer instances pull to stay in sync. Hosted repositories of the formats cargo, docker, go, helm, maven, npm, nuget, pypi and raw only. Peers and tokens are managed under /api/v1/repositories/{name}/federation. |
-| `format` | string | yes | Package format. One of: `ansible`, `apk`, `cargo`, `composer`, `conan`, `conda`, `deb`, `docker`, `go`, `helm`, `huggingface`, `ivy`, `maven`, `nix`, `npm`, `nuget`, `pacman`, `pypi`, `raw`, `rpm`, `rubygems`, `sbt`, `terraform`. |
+| `format` | string | yes | Package format. One of: `ansible`, `apk`, `cargo`, `cocoapods`, `composer`, `conan`, `conda`, `cran`, `deb`, `docker`, `gitlfs`, `go`, `helm`, `huggingface`, `ivy`, `maven`, `nix`, `npm`, `nuget`, `p2`, `pacman`, `pub`, `pypi`, `raw`, `rpm`, `rubygems`, `sbt`, `swift`, `terraform`. |
 | `honour_quay_expiry` | boolean | no | Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed. |
 | `id` | string (uuid) | yes | Repository unique identifier |
 | `immutable_releases` | boolean | no | When true, deleting or overwriting a released version is refused with 409 (SNAPSHOT/pre-release versions stay mutable). An admin can override with ?force=true. |
@@ -2339,7 +2416,7 @@ A soft-deleted package row or repository. It is hidden everywhere else until res
 | `expires_at` | string (date-time) | yes | When the retention purge removes the item for good: deleted_at plus the repository's effective retention. |
 | `format` | string | yes | - |
 | `id` | string (uuid) | yes | Primary key of the trashed row (the repository id for kind repository). Together with kind it addresses the item. |
-| `kind` | string | yes | One of: `repository`, `maven_artifact`, `ivy_artifact`, `sbt_artifact`, `apk_package`, `terraform_module`, `terraform_provider`, `npm_version`, `pypi_package`, `nuget_package`, `go_module`, `cargo_crate`, `composer`, `rubygems_gem`, `conda_package`, `pacman`, `nix_path`, `ansible`, `conan_package`, `helm_chart`, `raw_artifact`, `docker_manifest`, `docker_tag`, `rpm_package`, `deb_package`. |
+| `kind` | string | yes | One of: `repository`, `maven_artifact`, `ivy_artifact`, `sbt_artifact`, `apk_package`, `terraform_module`, `terraform_provider`, `npm_version`, `pypi_package`, `nuget_package`, `go_module`, `cargo_crate`, `composer`, `rubygems_gem`, `conda_package`, `pacman`, `nix_path`, `ansible`, `pub`, `conan_package`, `helm_chart`, `raw_artifact`, `docker_manifest`, `docker_tag`, `rpm_package`, `deb_package`, `gitlfs_object`, `cran_package`, `swift_release`. |
 | `name` | string | yes | Package name, file path, image:tag or (kind repository) the repository name. |
 | `purge_at` | string (date-time) | yes | Same value as `expires_at`, kept for existing clients. |
 | `repository` | string | yes | Name of the owning repository (the trashed repository itself for kind repository). |

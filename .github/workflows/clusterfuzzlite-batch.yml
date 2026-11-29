@@ -4,11 +4,8 @@
 
 # Daily fuzzing of main, in this order: batch fuzzing (grows the corpus), corpus
 # pruning, coverage report. The corpus and the coverage report live in the
-# openartifact/openartifact-fuzz-storage repository (branches main and gh-pages),
-# which pull-request fuzzing reads to start from the corpus and to run only the
-# fuzz targets a change affects. FUZZ_STORAGE_TOKEN is a fine-grained personal
-# access token with Contents: read and write on that repository only (the
-# workflow token cannot write to another repository).
+# fork's fuzz-corpus and fuzz-coverage branches. The job token can update
+# those branches, and pull-request fuzzing reads them anonymously.
 # Pull-request fuzzing: clusterfuzzlite-pr.yml. Local runs and storage
 # setup: docs/development/fuzzing.md.
 name: ClusterFuzzLite batch
@@ -31,29 +28,28 @@ jobs:
   batch:
     name: batch fuzzing
     runs-on: &runner [self-hosted, Linux, X64, openartifact-release]
-    timeout-minutes: 120
+    # The run is sized to end inside this ("Fuzz budget" below), not left to be
+    # cancelled by it: the build takes 15 to 55 minutes and the run about 80.
+    # Keep JOB_TIMEOUT_MINUTES in the first step equal to it.
+    timeout-minutes: 180
     permissions:
-      contents: read
+      contents: write
       actions: read # find the previous crash artifacts
       security-events: write # upload SARIF to code scanning
     steps:
-      # ClusterFuzzLite only logs a failed upload and carries on, so a token
-      # GitHub rejects would cost the whole run before anyone notices.
-      - name: Check the storage token
+      - name: Start the clock
         env:
-          FUZZ_STORAGE_TOKEN: ${{ secrets.FUZZ_STORAGE_TOKEN }}
+          JOB_TIMEOUT_MINUTES: 180
+        run: echo "JOB_DEADLINE=$(($(date +%s) + JOB_TIMEOUT_MINUTES * 60))" >> "$GITHUB_ENV"
+
+      - &check-storage
+        name: Check the corpus and coverage branches
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          fail() { echo "::error::FUZZ_STORAGE_TOKEN $1 (docs/development/fuzzing.md)"; exit 1; }
-          [ -n "$FUZZ_STORAGE_TOKEN" ] || fail "is not set"
-          [ "$FUZZ_STORAGE_TOKEN" = "${FUZZ_STORAGE_TOKEN//[[:space:]]/}" ] ||
-            fail "holds whitespace or a newline: set it with printf %s"
-          code="$(curl -sS -o repo.json -w '%{http_code}' \
-            -H "Authorization: Bearer $FUZZ_STORAGE_TOKEN" -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/openartifact/openartifact-fuzz-storage)"
-          [ "$code" = 200 ] || fail "is rejected by GitHub (HTTP $code): expired, revoked or not granted to openartifact-fuzz-storage"
-          jq -e '.permissions.push == true' repo.json > /dev/null ||
-            fail "cannot push to openartifact-fuzz-storage: it needs Contents: read and write"
-          rm -f repo.json
+          for branch in fuzz-corpus fuzz-coverage; do
+            gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/$branch" --silent
+          done
 
       - name: Build fuzzers
         uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
@@ -62,19 +58,71 @@ jobs:
           sanitizer: address
           github-token: ${{ secrets.GITHUB_TOKEN }}
 
+      # ClusterFuzzLite clones the storage repository once per target and gives
+      # up after five tries within 31 s: GitHub answered every one of them with
+      # HTTP 403 at the start of the run of 2026-11-20 (#514), which failed the
+      # job after 35 minutes of building. The token was checked 35 minutes
+      # earlier and works an hour later, so wait the error out here.
+      - name: Wait for the storage branches
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for try in $(seq 1 20); do
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/fuzz-corpus" --silent &&
+               gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/fuzz-coverage" --silent; then
+              exit 0
+            fi
+            echo "Storage branches not readable (try $try of 20)"
+            sleep 30
+          done
+          echo "::error::the storage branches stayed unreadable for 10 minutes"
+          exit 1
+
+      # ClusterFuzzLite splits fuzz-seconds among the targets (a floor of
+      # fuzz-seconds / targets each) and does not count what a target costs
+      # besides fuzzing: libFuzzer start and stop, the corpus download and its
+      # upload (measured 6.6 s on average, 33 s at most). 204 targets with 3600 s
+      # ran 80 minutes, and the 120-minute timeout cancelled every run whose build
+      # took more than 38 minutes (11 of the 16 nights up to 2026-11-27, #514),
+      # losing the crashes a cancelled run has not uploaded yet. So give the
+      # targets the time that is left: at most 3600 s, less when the build was
+      # slow, and fail at once when there is no use in starting.
+      - name: Fuzz budget
+        id: budget
+        env:
+          RESERVE: 900 # s kept for the SARIF upload, the crash artifacts and runner noise
+          OVERHEAD: 10 # s per target on top of the fuzzing
+          MIN_PER_TARGET: 5 # s: less finds nothing, and 0 would mean "no limit" to libFuzzer
+          MAX_SECONDS: 3600
+        run: |
+          targets=$(find "$GITHUB_WORKSPACE/build-out" -maxdepth 1 -type f -executable ! -name '*.*' | wc -l)
+          [ "$targets" -gt 0 ] || { echo "::error::the build left no fuzz target in build-out"; exit 1; }
+          left=$((JOB_DEADLINE - $(date +%s) - RESERVE))
+          per_target=$((left / targets - OVERHEAD))
+          echo "$targets fuzz targets, $((left / 60)) minutes left for them: $per_target s each"
+          if [ "$per_target" -lt "$MIN_PER_TARGET" ]; then
+            echo "::error::$((left / 60)) minutes left for $targets targets is under $MIN_PER_TARGET s each: the build took too long (see the Build fuzzers step)"
+            exit 1
+          fi
+          seconds=$((per_target * targets))
+          [ "$seconds" -le "$MAX_SECONDS" ] || seconds=$MAX_SECONDS
+          echo "budget $seconds s"
+          echo "seconds=$seconds" >> "$GITHUB_OUTPUT"
+
       - name: Run fuzzers
         uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
         with:
           language: go
           github-token: ${{ secrets.GITHUB_TOKEN }}
-          fuzz-seconds: 3600
+          # Split among the targets, never more than an hour in all.
+          fuzz-seconds: ${{ steps.budget.outputs.seconds }}
           mode: batch
           sanitizer: address
           output-sarif: true
           parallel-fuzzing: true
-          storage-repo: https://x-access-token:${{ secrets.FUZZ_STORAGE_TOKEN }}@github.com/openartifact/openartifact-fuzz-storage.git
-          storage-repo-branch: main
-          storage-repo-branch-coverage: gh-pages
+          storage-repo: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+          storage-repo-branch: fuzz-corpus
+          storage-repo-branch-coverage: fuzz-coverage
 
       - name: Upload SARIF
         if: ${{ !cancelled() && hashFiles('cifuzz-sarif/results.sarif') != '' }}
@@ -90,26 +138,10 @@ jobs:
     runs-on: *runner
     timeout-minutes: 180
     permissions:
-      contents: read
+      contents: write
       actions: read
     steps:
-      # ClusterFuzzLite only logs a failed upload and carries on, so a token
-      # GitHub rejects would cost the whole run before anyone notices.
-      - name: Check the storage token
-        env:
-          FUZZ_STORAGE_TOKEN: ${{ secrets.FUZZ_STORAGE_TOKEN }}
-        run: |
-          fail() { echo "::error::FUZZ_STORAGE_TOKEN $1 (docs/development/fuzzing.md)"; exit 1; }
-          [ -n "$FUZZ_STORAGE_TOKEN" ] || fail "is not set"
-          [ "$FUZZ_STORAGE_TOKEN" = "${FUZZ_STORAGE_TOKEN//[[:space:]]/}" ] ||
-            fail "holds whitespace or a newline: set it with printf %s"
-          code="$(curl -sS -o repo.json -w '%{http_code}' \
-            -H "Authorization: Bearer $FUZZ_STORAGE_TOKEN" -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/openartifact/openartifact-fuzz-storage)"
-          [ "$code" = 200 ] || fail "is rejected by GitHub (HTTP $code): expired, revoked or not granted to openartifact-fuzz-storage"
-          jq -e '.permissions.push == true' repo.json > /dev/null ||
-            fail "cannot push to openartifact-fuzz-storage: it needs Contents: read and write"
-          rm -f repo.json
+      - *check-storage
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -144,9 +176,9 @@ jobs:
           fuzz-seconds: ${{ steps.budget.outputs.seconds }}
           mode: prune
           sanitizer: address
-          storage-repo: https://x-access-token:${{ secrets.FUZZ_STORAGE_TOKEN }}@github.com/openartifact/openartifact-fuzz-storage.git
-          storage-repo-branch: main
-          storage-repo-branch-coverage: gh-pages
+          storage-repo: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+          storage-repo-branch: fuzz-corpus
+          storage-repo-branch-coverage: fuzz-coverage
 
   coverage:
     name: coverage report
@@ -155,26 +187,10 @@ jobs:
     runs-on: *runner
     timeout-minutes: 90
     permissions:
-      contents: read
+      contents: write
       actions: read
     steps:
-      # ClusterFuzzLite only logs a failed upload and carries on, so a token
-      # GitHub rejects would cost the whole run before anyone notices.
-      - name: Check the storage token
-        env:
-          FUZZ_STORAGE_TOKEN: ${{ secrets.FUZZ_STORAGE_TOKEN }}
-        run: |
-          fail() { echo "::error::FUZZ_STORAGE_TOKEN $1 (docs/development/fuzzing.md)"; exit 1; }
-          [ -n "$FUZZ_STORAGE_TOKEN" ] || fail "is not set"
-          [ "$FUZZ_STORAGE_TOKEN" = "${FUZZ_STORAGE_TOKEN//[[:space:]]/}" ] ||
-            fail "holds whitespace or a newline: set it with printf %s"
-          code="$(curl -sS -o repo.json -w '%{http_code}' \
-            -H "Authorization: Bearer $FUZZ_STORAGE_TOKEN" -H "Accept: application/vnd.github+json" \
-            https://api.github.com/repos/openartifact/openartifact-fuzz-storage)"
-          [ "$code" = 200 ] || fail "is rejected by GitHub (HTTP $code): expired, revoked or not granted to openartifact-fuzz-storage"
-          jq -e '.permissions.push == true' repo.json > /dev/null ||
-            fail "cannot push to openartifact-fuzz-storage: it needs Contents: read and write"
-          rm -f repo.json
+      - *check-storage
 
       - name: Build fuzzers (coverage)
         uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
@@ -191,9 +207,9 @@ jobs:
           fuzz-seconds: 600
           mode: coverage
           sanitizer: coverage
-          storage-repo: https://x-access-token:${{ secrets.FUZZ_STORAGE_TOKEN }}@github.com/openartifact/openartifact-fuzz-storage.git
-          storage-repo-branch: main
-          storage-repo-branch-coverage: gh-pages
+          storage-repo: https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git
+          storage-repo-branch: fuzz-corpus
+          storage-repo-branch-coverage: fuzz-coverage
 
   # One tracking issue per failing nightly: opened (or commented) with the
   # crashing target, input and run link, closed by the next passing run.
@@ -208,6 +224,7 @@ jobs:
     permissions:
       contents: read
       actions: read # read the failed log
+      checks: read # a job's annotations tell a timeout from a cancel
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

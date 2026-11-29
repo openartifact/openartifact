@@ -150,6 +150,95 @@ export type BundlePromotion = {
     completed_at: string | null;
 };
 
+/**
+ * What to copy: a package version (`package` and `version`: every live file of that version) or a content digest (`sha256` with an optional `path`, read as a release bundle item is; for docker the manifest digest with an optional `tag`). Docker images are selected by digest only.
+ */
+export type CopyItem = {
+    package?: string;
+    version?: string;
+    /**
+     * Hex sha256 of the artifact's stored file (docker: of the manifest).
+     */
+    sha256?: string;
+    /**
+     * The artifact path, to pick one of several artifacts that share the digest.
+     */
+    path?: string;
+    /**
+     * Docker only: the tag naming the image among those that share the manifest digest.
+     */
+    tag?: string;
+};
+
+export type CopyRequest = {
+    /**
+     * Name of the hosted repository to copy (move) into. It must have the source's format.
+     */
+    target: string;
+    items: Array<CopyItem>;
+    /**
+     * Return the report without writing anything.
+     */
+    dry_run?: boolean;
+    /**
+     * Administrators only: replace content the target holds at the same coordinates (the replaced rows go to the target's trash) and, for a move, let releases leave a source repository with `immutable_releases`.
+     */
+    force?: boolean;
+};
+
+export type CopyItemReport = {
+    package?: string;
+    version?: string;
+    sha256?: string;
+    artifact_path?: string;
+    format?: string;
+    /**
+     * Artifacts newly written to the target.
+     */
+    copied?: Array<{
+        name?: string;
+        version?: string;
+        path?: string;
+        sha256?: string;
+        size?: number;
+    }>;
+    /**
+     * Artifacts the target already held with the same content.
+     */
+    existing?: Array<{
+        name?: string;
+        version?: string;
+        path?: string;
+        sha256?: string;
+        size?: number;
+    }>;
+    /**
+     * Target artifacts a forced copy moved to the target's trash.
+     */
+    replaced?: Array<{
+        name?: string;
+        version?: string;
+        path?: string;
+        sha256?: string;
+        size?: number;
+    }>;
+};
+
+export type CopyResult = {
+    operation?: 'copy' | 'move';
+    source?: string;
+    target?: string;
+    dry_run?: boolean;
+    copied?: number;
+    existing?: number;
+    replaced?: number;
+    /**
+     * Move only: artifacts taken out of the source repository (into its trash).
+     */
+    moved?: number;
+    items?: Array<CopyItemReport>;
+};
+
 export type PipelineStage = {
     name: string;
     /**
@@ -427,7 +516,7 @@ export type Repository = {
     /**
      * Package format
      */
-    format: 'ansible' | 'apk' | 'cargo' | 'composer' | 'conan' | 'conda' | 'deb' | 'docker' | 'go' | 'helm' | 'huggingface' | 'ivy' | 'maven' | 'nix' | 'npm' | 'nuget' | 'pacman' | 'pypi' | 'raw' | 'rpm' | 'rubygems' | 'sbt' | 'terraform';
+    format: 'ansible' | 'apk' | 'cargo' | 'cocoapods' | 'composer' | 'conan' | 'conda' | 'cran' | 'deb' | 'docker' | 'gitlfs' | 'go' | 'helm' | 'huggingface' | 'ivy' | 'maven' | 'nix' | 'npm' | 'nuget' | 'p2' | 'pacman' | 'pub' | 'pypi' | 'raw' | 'rpm' | 'rubygems' | 'sbt' | 'swift' | 'terraform';
     /**
      * Repository description
      */
@@ -523,6 +612,10 @@ export type Repository = {
      * Group repositories only. false (default): for a package name held by a readable hosted member, proxy members' versions of that name are hidden (hosted members win, dependency-confusion protection). true: merge proxy versions with the hosted ones. Only administrators can set it.
      */
     merge_proxy_versions?: boolean;
+    /**
+     * Group repositories only: the hosted member a publish sent to the group is served by (name of one of its members; same format). Absent when the group has none, and writes through the group are then refused with 405. Authorization is the target's: the caller needs write on the target.
+     */
+    deploy_target?: string;
     /**
      * Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed.
      */
@@ -894,6 +987,10 @@ export type AvailabilityQuery = {
 
 export type AvailabilityBatchRequest = {
     packages: Array<AvailabilityQuery>;
+    /**
+     * Also match every package version against the server's local OSV mirror (never api.osv.dev) and list the advisories that affect it.
+     */
+    vulnerabilities?: boolean;
 };
 
 export type AvailabilityBatchResult = AvailabilityResponse & {
@@ -907,11 +1004,33 @@ export type AvailabilityBatchResult = AvailabilityResponse & {
      * The repository that decided: the repository asked, or for a group the member that decides (the group itself when no member has the version or the group is blocked).
      */
     repository: string;
+    /**
+     * The advisories of the local OSV mirror that affect the version, sorted by id. Absent when none does, or when the response's `vulnerabilities` is not `checked`.
+     */
+    vulnerabilities?: Array<AvailabilityAdvisory>;
 };
 
 export type AvailabilityBatchResponse = {
     repository: string;
     results: Array<AvailabilityBatchResult>;
+    /**
+     * Present when the request asked for vulnerabilities. checked: every package version was matched against the local OSV mirror. unavailable: the mirror is off, does not cover the repository's format, or has not finished importing its ecosystem, so the results say nothing about vulnerabilities (not checked, not none).
+     */
+    vulnerabilities?: 'checked' | 'unavailable';
+};
+
+export type AvailabilityAdvisory = {
+    id: string;
+    /**
+     * The other ids of the advisory (CVE, GHSA, ...).
+     */
+    aliases?: Array<string>;
+    severity: 'CRITICAL' | 'HIGH' | 'MEDIUM' | 'LOW' | 'UNKNOWN';
+    summary?: string;
+    /**
+     * The first version that fixes it, when the advisory names one.
+     */
+    fixed_in?: string;
 };
 
 export type CleanupPolicy = {
@@ -3204,7 +3323,7 @@ export type TrashItem = {
      * Primary key of the trashed row (the repository id for kind repository). Together with kind it addresses the item.
      */
     id: string;
-    kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package';
+    kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package' | 'swift_release';
     repository_id: string;
     /**
      * Name of the owning repository (the trashed repository itself for kind repository).
@@ -4518,7 +4637,7 @@ export type GetApiV1RepositoriesData = {
         /**
          * Filter by package format
          */
-        format?: 'ansible' | 'apk' | 'cargo' | 'composer' | 'conan' | 'conda' | 'deb' | 'docker' | 'go' | 'helm' | 'huggingface' | 'ivy' | 'maven' | 'nix' | 'npm' | 'nuget' | 'pacman' | 'pypi' | 'raw' | 'rpm' | 'rubygems' | 'sbt' | 'terraform';
+        format?: 'ansible' | 'apk' | 'cargo' | 'cocoapods' | 'composer' | 'conan' | 'conda' | 'cran' | 'deb' | 'docker' | 'gitlfs' | 'go' | 'helm' | 'huggingface' | 'ivy' | 'maven' | 'nix' | 'npm' | 'nuget' | 'p2' | 'pacman' | 'pub' | 'pypi' | 'raw' | 'rpm' | 'rubygems' | 'sbt' | 'swift' | 'terraform';
         /**
          * Page number (default: 1)
          */
@@ -4592,15 +4711,15 @@ export type PostApiV1RepositoriesData = {
          * Repository name (1-100 letters, digits, hyphen or underscore; starts with a letter or digit)
          */
         name: string;
-        format: 'ansible' | 'apk' | 'cargo' | 'composer' | 'conan' | 'conda' | 'deb' | 'docker' | 'go' | 'helm' | 'huggingface' | 'ivy' | 'maven' | 'nix' | 'npm' | 'nuget' | 'pacman' | 'pypi' | 'raw' | 'rpm' | 'rubygems' | 'sbt' | 'terraform';
+        format: 'ansible' | 'apk' | 'cargo' | 'cocoapods' | 'composer' | 'conan' | 'conda' | 'cran' | 'deb' | 'docker' | 'gitlfs' | 'go' | 'helm' | 'huggingface' | 'ivy' | 'maven' | 'nix' | 'npm' | 'nuget' | 'p2' | 'pacman' | 'pub' | 'pypi' | 'raw' | 'rpm' | 'rubygems' | 'sbt' | 'swift' | 'terraform';
         description?: string;
         public?: boolean;
         /**
-         * hosted (default), proxy or group. Every format can be a proxy or a group repository; huggingface only exists as proxy or group (a hosted huggingface repository is rejected with 400). apk, deb, rpm and pacman groups serve generated Release/Packages, repodata, APKINDEX or database files merged across their members. Docker proxies and groups are served under /v2/ only. Proxy and group repositories are read-only.
+         * hosted (default), proxy or group. Every format except gitlfs can be a proxy and every format except cocoapods, gitlfs and p2 a group repository (a proxy or group gitlfs repository is rejected with 400); huggingface only exists as proxy or group (a hosted huggingface repository is rejected with 400); cocoapods and p2 only exist as proxy (a hosted or group cocoapods or p2 repository is rejected with 400). apk, deb, rpm and pacman groups serve generated Release/Packages, repodata, APKINDEX or database files merged across their members. Docker proxies and groups are served under /v2/ only. Proxy and group repositories are read-only.
          */
         repo_type?: 'hosted' | 'proxy' | 'group';
         /**
-         * Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), composer (https://repo.packagist.org), conan (https://center2.conan.io), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy.
+         * Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy.
          */
         upstream_url?: string;
         upstream_username?: string;
@@ -4644,6 +4763,10 @@ export type PostApiV1RepositoriesData = {
          * Group repositories only, administrators only (403 otherwise). Default false: hosted members win a package name and proxy versions of the same name are hidden. true merges proxy versions into the group.
          */
         merge_proxy_versions?: boolean;
+        /**
+         * Group repositories only (400 otherwise). Name of a hosted member listed in member_repos that serves the writes (PUT/POST that publish) sent to the group, as if they had been sent to it. Supported formats: ansible, cargo, composer, conan, conda, go, helm, ivy, maven, nix, npm, nuget, pypi, raw, rubygems, sbt, terraform (400 otherwise). Authorization is the target's: the caller needs write on the target, a permission on the group neither grants nor is needed. Deletes through a group stay 405.
+         */
+        deploy_target?: string;
         /**
          * Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed.
          */
@@ -5821,6 +5944,114 @@ export type PostApiV1RepositoriesByNameVexSuggestionsByIdDismissResponses = {
 };
 
 export type PostApiV1RepositoriesByNameVexSuggestionsByIdDismissResponse = PostApiV1RepositoriesByNameVexSuggestionsByIdDismissResponses[keyof PostApiV1RepositoriesByNameVexSuggestionsByIdDismissResponses];
+
+export type PostApiV1RepositoriesByNameCopyData = {
+    body: CopyRequest;
+    path: {
+        /**
+         * Source repository
+         */
+        name: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{name}/copy';
+};
+
+export type PostApiV1RepositoriesByNameCopyErrors = {
+    /**
+     * Invalid body, unknown or non-hosted repository type, or the formats differ
+     */
+    400: Error;
+    /**
+     * Authentication required
+     */
+    401: Error;
+    /**
+     * Not allowed to read the source artifact, write the target or delete the source artifact, `force` without admin, quarantined source, or a blocking license policy of the target
+     */
+    403: Error;
+    /**
+     * Source or target repository not found (or not visible), or no such artifact in the source
+     */
+    404: Error;
+    /**
+     * The target holds different content at the same coordinates (`artifact_conflict`, `immutable_release`), the source artifact is held by a sealed bundle (`held_by_bundle`) or protected by immutable releases
+     */
+    409: Error;
+    /**
+     * The target has a blocking license policy and the license cannot be read from the package file
+     */
+    422: Error;
+    /**
+     * The target's storage quota would be exceeded
+     */
+    507: Error;
+};
+
+export type PostApiV1RepositoriesByNameCopyError = PostApiV1RepositoriesByNameCopyErrors[keyof PostApiV1RepositoriesByNameCopyErrors];
+
+export type PostApiV1RepositoriesByNameCopyResponses = {
+    /**
+     * The report per item (also for a dry run, which wrote nothing)
+     */
+    200: CopyResult;
+};
+
+export type PostApiV1RepositoriesByNameCopyResponse = PostApiV1RepositoriesByNameCopyResponses[keyof PostApiV1RepositoriesByNameCopyResponses];
+
+export type PostApiV1RepositoriesByNameMoveData = {
+    body: CopyRequest;
+    path: {
+        /**
+         * Source repository
+         */
+        name: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{name}/move';
+};
+
+export type PostApiV1RepositoriesByNameMoveErrors = {
+    /**
+     * Invalid body, unknown or non-hosted repository type, or the formats differ
+     */
+    400: Error;
+    /**
+     * Authentication required
+     */
+    401: Error;
+    /**
+     * Not allowed to read the source artifact, write the target or delete the source artifact, `force` without admin, quarantined source, or a blocking license policy of the target
+     */
+    403: Error;
+    /**
+     * Source or target repository not found (or not visible), or no such artifact in the source
+     */
+    404: Error;
+    /**
+     * The target holds different content at the same coordinates (`artifact_conflict`, `immutable_release`), the source artifact is held by a sealed bundle (`held_by_bundle`) or protected by immutable releases
+     */
+    409: Error;
+    /**
+     * The target has a blocking license policy and the license cannot be read from the package file
+     */
+    422: Error;
+    /**
+     * The target's storage quota would be exceeded
+     */
+    507: Error;
+};
+
+export type PostApiV1RepositoriesByNameMoveError = PostApiV1RepositoriesByNameMoveErrors[keyof PostApiV1RepositoriesByNameMoveErrors];
+
+export type PostApiV1RepositoriesByNameMoveResponses = {
+    /**
+     * The report per item (also for a dry run, which wrote nothing)
+     */
+    200: CopyResult;
+};
+
+export type PostApiV1RepositoriesByNameMoveResponse = PostApiV1RepositoriesByNameMoveResponses[keyof PostApiV1RepositoriesByNameMoveResponses];
 
 export type PostApiV1RepositoriesByNameLicenseScanData = {
     body: {
@@ -11732,6 +11963,10 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
          */
         merge_proxy_versions?: boolean;
         /**
+         * Group repositories only: the hosted member a publish sent to the group is served by (name of one of its members; same format). Absent when the group has none, and writes through the group are then refused with 405. Authorization is the target's: the caller needs write on the target.
+         */
+        deploy_target?: string;
+        /**
          * Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed.
          */
         sign_packages?: boolean;
@@ -12955,6 +13190,10 @@ export type PatchApiV1RepositoryByNameData = {
          * Group repositories only, administrators only (403 otherwise). Absent leaves it unchanged.
          */
         merge_proxy_versions?: boolean;
+        /**
+         * Group repositories only (400 otherwise). Absent leaves it unchanged; a name (a hosted member of the group after this update) sets it; an empty string clears it. A member that leaves the group stops being the target.
+         */
+        deploy_target?: string;
         /**
          * Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed.
          */
@@ -14774,7 +15013,7 @@ export type GetApiV1TrashData = {
         /**
          * Only items of this kind.
          */
-        kind?: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package';
+        kind?: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package';
         /**
          * Only items of the repository with this name (a repository that is itself in the trash is not matched by name; its items are hidden).
          */
@@ -14819,7 +15058,7 @@ export type PostApiV1TrashByKindByIdRestoreData = {
         /**
          * One of the TrashItem kind values.
          */
-        kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package';
+        kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package';
         /**
          * Trash item id.
          */
@@ -14865,7 +15104,7 @@ export type DeleteApiV1TrashByKindByIdData = {
         /**
          * One of the TrashItem kind values.
          */
-        kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package';
+        kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package';
         /**
          * Trash item id.
          */
@@ -14949,7 +15188,7 @@ export type GetApiV1RepositoriesByNameTrashData = {
         /**
          * Only items of this kind.
          */
-        kind?: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package';
+        kind?: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package';
         /**
          * Page number (default 1).
          */
@@ -14995,7 +15234,7 @@ export type PostApiV1RepositoriesByNameTrashByKindByIdRestoreData = {
         /**
          * One of the TrashItem kind values.
          */
-        kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package';
+        kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package';
         /**
          * Trash item id.
          */

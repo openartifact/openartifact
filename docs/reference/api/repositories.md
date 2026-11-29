@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Repositories API
 
-78 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+80 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -46,7 +46,7 @@ List all repositories with optional filtering
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
-| `format` | query | string | no | Filter by package format. One of: `ansible`, `apk`, `cargo`, `composer`, `conan`, `conda`, `deb`, `docker`, `go`, `helm`, `huggingface`, `ivy`, `maven`, `nix`, `npm`, `nuget`, `pacman`, `pypi`, `raw`, `rpm`, `rubygems`, `sbt`, `terraform`. |
+| `format` | query | string | no | Filter by package format. One of: `ansible`, `apk`, `cargo`, `cocoapods`, `composer`, `conan`, `conda`, `cran`, `deb`, `docker`, `gitlfs`, `go`, `helm`, `huggingface`, `ivy`, `maven`, `nix`, `npm`, `nuget`, `p2`, `pacman`, `pub`, `pypi`, `raw`, `rpm`, `rubygems`, `sbt`, `swift`, `terraform`. |
 | `page` | query | integer | no | Page number (default: 1). Minimum: 1. |
 | `limit` | query | integer | no | Items per page (default: 25, max: 100). Minimum: 1. Maximum: 100. |
 | `q` | query | string | no | Only repositories whose name contains this text (case-insensitive, at most 200 characters). Maximum length: 200. |
@@ -89,9 +89,10 @@ Create a new repository (admin only)
 | `blocked` | boolean | no | - |
 | `cache_ttl_seconds` | integer | no | - |
 | `curation_mode` | string | no | Proxy repositories only (400 for other types). off ignores the curation rules (default), denylist hides the versions a block rule matches, allowlist serves only the versions an allow rule matches. One of: `off`, `denylist`, `allowlist`. |
+| `deploy_target` | string | no | Group repositories only (400 otherwise). Name of a hosted member listed in member_repos that serves the writes (PUT/POST that publish) sent to the group, as if they had been sent to it. Supported formats: ansible, cargo, composer, conan, conda, go, helm, ivy, maven, nix, npm, nuget, pypi, raw, rubygems, sbt, terraform (400 otherwise). Authorization is the target's: the caller needs write on the target, a permission on the group neither grants nor is needed. Deletes through a group stay 405. |
 | `description` | string | no | - |
 | `federated` | boolean | no | Enable federation at creation. Only valid for hosted repositories of the formats cargo, docker, go, helm, maven, npm, nuget, pypi and raw (400 otherwise when true). |
-| `format` | string | yes | One of: `ansible`, `apk`, `cargo`, `composer`, `conan`, `conda`, `deb`, `docker`, `go`, `helm`, `huggingface`, `ivy`, `maven`, `nix`, `npm`, `nuget`, `pacman`, `pypi`, `raw`, `rpm`, `rubygems`, `sbt`, `terraform`. |
+| `format` | string | yes | One of: `ansible`, `apk`, `cargo`, `cocoapods`, `composer`, `conan`, `conda`, `cran`, `deb`, `docker`, `gitlfs`, `go`, `helm`, `huggingface`, `ivy`, `maven`, `nix`, `npm`, `nuget`, `p2`, `pacman`, `pub`, `pypi`, `raw`, `rpm`, `rubygems`, `sbt`, `swift`, `terraform`. |
 | `honour_quay_expiry` | boolean | no | Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed. |
 | `immutable_releases` | boolean | no | When true, deleting or overwriting a released version is refused with 409 (SNAPSHOT/pre-release versions stay mutable). An admin can override with ?force=true. |
 | `max_stale_seconds` | integer | no | Seconds past a cached file's expiry during which it may still be served, with a Warning: 110 header, when the upstream is unreachable, times out or answers 5xx. 0 disables serve-stale; default 604800 (7 days); max 31536000. |
@@ -103,11 +104,11 @@ Create a new repository (admin only)
 | `presign_downloads` | boolean | no | Per-repository override of storage.presignDownloads: true always redirects eligible blob downloads to a presigned object-store URL, false always streams, null inherits the global setting. Metadata and manifests are never redirected. Nullable. |
 | `project` | string | no | Name of the owning project. Defaults to the built-in system project, whose membership grants nothing. Unknown project: 404. |
 | `public` | boolean | no | - |
-| `repo_type` | string | no | hosted (default), proxy or group. Every format can be a proxy or a group repository; huggingface only exists as proxy or group (a hosted huggingface repository is rejected with 400). apk, deb, rpm and pacman groups serve generated Release/Packages, repodata, APKINDEX or database files merged across their members. Docker proxies and groups are served under /v2/ only. Proxy and group repositories are read-only. One of: `hosted`, `proxy`, `group`. |
+| `repo_type` | string | no | hosted (default), proxy or group. Every format except gitlfs can be a proxy and every format except cocoapods, gitlfs and p2 a group repository (a proxy or group gitlfs repository is rejected with 400); huggingface only exists as proxy or group (a hosted huggingface repository is rejected with 400); cocoapods and p2 only exist as proxy (a hosted or group cocoapods or p2 repository is rejected with 400). apk, deb, rpm and pacman groups serve generated Release/Packages, repodata, APKINDEX or database files merged across their members. Docker proxies and groups are served under /v2/ only. Proxy and group repositories are read-only. One of: `hosted`, `proxy`, `group`. |
 | `sign_packages` | boolean | no | Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed. |
 | `trash_retention_days` | integer | no | Days a deleted item (or the repository itself) stays restorable in the trash before the retention purge removes it. null/absent = the server default (TRASH_RETENTION_DAYS); 0 = no trash, deletes are immediate and permanent. Nullable. Minimum: 0. Maximum: 36500. |
 | `upstream_password` | string | no | - |
-| `upstream_url` | string | no | Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), composer (https://repo.packagist.org), conan (https://center2.conan.io), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy. |
+| `upstream_url` | string | no | Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy. |
 | `upstream_username` | string | no | - |
 
 **Responses**
@@ -520,6 +521,35 @@ Replace the comps (package groups) XML of a hosted RPM repository. The body is t
 | `405` | Proxy and group repositories are read-only | `application/json`: [Error](schemas.md#error) |
 | `413` | Body too large | `application/json`: [Error](schemas.md#error) |
 
+### `POST /api/v1/repositories/{name}/copy`
+
+Copy artifacts to another repository
+
+Copies the items from the source repository ({name}) into a hosted repository of the same format, in one transaction. The bytes are never touched: the copies reference the same stored blobs. The artifacts' properties are copied, scan results are not: the target's own scan on upload and policies run for the copies. The copies are dated now. Content that is already in the target is reported as `existing`; different content at the same coordinates answers 409 unless an administrator sends `force`. Authorization: `read` on the source at each artifact's path and `write` on the target.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | Source repository |
+
+**Request body** (required)
+
+`application/json`: [CopyRequest](schemas.md#copyrequest)
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | The report per item (also for a dry run, which wrote nothing) | `application/json`: [CopyResult](schemas.md#copyresult) |
+| `400` | Invalid body, unknown or non-hosted repository type, or the formats differ | `application/json`: [Error](schemas.md#error) |
+| `401` | Authentication required | `application/json`: [Error](schemas.md#error) |
+| `403` | Not allowed to read the source artifact, write the target or delete the source artifact, `force` without admin, quarantined source, or a blocking license policy of the target | `application/json`: [Error](schemas.md#error) |
+| `404` | Source or target repository not found (or not visible), or no such artifact in the source | `application/json`: [Error](schemas.md#error) |
+| `409` | The target holds different content at the same coordinates (`artifact_conflict`, `immutable_release`), the source artifact is held by a sealed bundle (`held_by_bundle`) or protected by immutable releases | `application/json`: [Error](schemas.md#error) |
+| `422` | The target has a blocking license policy and the license cannot be read from the package file | `application/json`: [Error](schemas.md#error) |
+| `507` | The target's storage quota would be exceeded | `application/json`: [Error](schemas.md#error) |
+
 ### `POST /api/v1/repositories/{name}/debs`
 
 Upload a DEB package
@@ -847,6 +877,35 @@ Fields of the `200` response (`application/json`):
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `members` | array of [RepositoryMember](schemas.md#repositorymember) | no | - |
+
+### `POST /api/v1/repositories/{name}/move`
+
+Move artifacts to another repository
+
+Copies the items from the source repository ({name}) into a hosted repository of the same format, in one transaction, and moves the source files to the source repository's trash (restorable, retention applies). The bytes are never touched: the copies reference the same stored blobs. The artifacts' properties are copied, scan results are not: the target's own scan on upload and policies run for the copies. The copies are dated now. Content that is already in the target is reported as `existing`; different content at the same coordinates answers 409 unless an administrator sends `force`. Authorization: `read` on the source at each artifact's path and `write` on the target, plus `delete` on the source at each artifact's path. A source artifact held by a sealed release bundle, or a release in a repository with `immutable_releases`, answers 409 and nothing is moved.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | Source repository |
+
+**Request body** (required)
+
+`application/json`: [CopyRequest](schemas.md#copyrequest)
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | The report per item (also for a dry run, which wrote nothing) | `application/json`: [CopyResult](schemas.md#copyresult) |
+| `400` | Invalid body, unknown or non-hosted repository type, or the formats differ | `application/json`: [Error](schemas.md#error) |
+| `401` | Authentication required | `application/json`: [Error](schemas.md#error) |
+| `403` | Not allowed to read the source artifact, write the target or delete the source artifact, `force` without admin, quarantined source, or a blocking license policy of the target | `application/json`: [Error](schemas.md#error) |
+| `404` | Source or target repository not found (or not visible), or no such artifact in the source | `application/json`: [Error](schemas.md#error) |
+| `409` | The target holds different content at the same coordinates (`artifact_conflict`, `immutable_release`), the source artifact is held by a sealed bundle (`held_by_bundle`) or protected by immutable releases | `application/json`: [Error](schemas.md#error) |
+| `422` | The target has a blocking license policy and the license cannot be read from the package file | `application/json`: [Error](schemas.md#error) |
+| `507` | The target's storage quota would be exceeded | `application/json`: [Error](schemas.md#error) |
 
 ### `GET /api/v1/repositories/{name}/nix-key`
 
@@ -2062,6 +2121,7 @@ Update repository configuration. Requires global admin, or the maintainer or own
 | `blocked` | boolean | no | - |
 | `cache_ttl_seconds` | integer | no | - |
 | `curation_mode` | string | no | Proxy repositories only (400 for other types). off ignores the curation rules, denylist hides the versions a block rule matches, allowlist serves only the versions an allow rule matches. A change is audited as repository.updated. One of: `off`, `denylist`, `allowlist`. |
+| `deploy_target` | string | no | Group repositories only (400 otherwise). Absent leaves it unchanged; a name (a hosted member of the group after this update) sets it; an empty string clears it. A member that leaves the group stops being the target. |
 | `description` | string | no | - |
 | `honour_quay_expiry` | boolean | no | Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed. |
 | `immutable_releases` | boolean | no | When true, deleting or overwriting a released version is refused with 409 (SNAPSHOT/pre-release versions stay mutable). An admin can override with ?force=true. |
