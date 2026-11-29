@@ -195,20 +195,21 @@ The [openartifact-agent-plugin](https://github.com/openartifact/openartifact-age
 
 | Skill | What the agent does |
 |---|---|
-| `configure-project` | points Composer, npm, pip and other package managers at a repository, keeping the token out of the project |
+| `configure-project` | points Composer, npm, pip, Go, Cargo, SwiftPM, pub, R, CocoaPods, Git LFS and other package managers at a repository, for installing and publishing (also through a group's deploy target), keeping the token out of the project |
 | `check-dependency` | checks a version before adding or upgrading it, and picks one the repository serves |
-| `check-lockfile` | checks every dependency of a `composer.lock`, `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`, `pylock.toml`, `Cargo.lock`, `Gemfile.lock`, `packages.lock.json` or `go.sum` in one `check_dependencies` call |
-| `find-artifact` | finds packages across repositories by name, project, project role or property |
-| `explain-install-failure` | turns a `403` or `404` into the reason, and a fix that respects it |
+| `check-lockfile` | checks every dependency of a `composer.lock`, `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`, `pylock.toml`, `Cargo.lock`, `Gemfile.lock`, `packages.lock.json`, `go.sum`, `Package.resolved`, `pubspec.lock`, `renv.lock` or `Podfile.lock` in one `check_dependencies` call |
+| `find-artifact` | finds packages across repositories by name, project, project role, property or AI tag |
+| `explain-install-failure` | turns a `403` or `404` into the reason, and a fix that respects it; finds who trashed or quarantined a version that used to install; says which repository refused a publish and why |
+| `review-artifact-security` | reports a version's vulnerabilities (ranked by CISA KEV and EPSS), licenses that need review and SBOM components, and its AI analysis |
 
-The skills only read, and tell the agent never to work around a hold (no public-registry fallback). In Claude Code:
+The skills only call read tools of this server, and tell the agent never to work around a hold (no public-registry fallback). In Claude Code:
 
 ```sh
 claude plugin marketplace add openartifact/openartifact-agent-plugin
 claude plugin install openartifact@openartifact
 ```
 
-Then set the server URL and an access token with `/plugin configure openartifact@openartifact` inside Claude Code. Claude Code keeps the token in secure storage. A [read-only token](#read-only-token) is enough.
+Then set the server URL and an access token with `/plugin configure openartifact@openartifact` inside Claude Code. Claude Code keeps the token in secure storage. A [read-only token](#read-only-token) is enough. `review-artifact-security` gets scan results only with an administrator's token, as `get_vulnerabilities`, `get_licenses` and `get_sbom` require; with a read-only token it reports the AI analysis and whether a version is held back.
 
 `check-lockfile` uses the `check_dependencies` tool. On a server without that tool, it checks the direct dependencies one by one instead.
 
