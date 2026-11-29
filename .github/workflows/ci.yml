@@ -418,6 +418,11 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Isolate the Docker client configuration
+        run: |
+          docker_config="$(mktemp -d "$RUNNER_TEMP/docker-config.XXXXXX")"
+          echo "DOCKER_CONFIG=$docker_config" >> "$GITHUB_ENV"
+
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       # Fork PRs cannot read secrets: they build on the anonymous distroless base.
