@@ -260,7 +260,13 @@ func TestRenderRDSStructure(t *testing.T) {
 	}
 }
 
-func tarGz(tb testing.TB, members map[string]string, order ...string) []byte {
+// archiveTest handles the helpers used by both Go tests and the OSS-Fuzz shim.
+type archiveTest interface {
+	Helper()
+	Fatal(args ...any)
+}
+
+func tarGz(tb archiveTest, members map[string]string, order ...string) []byte {
 	tb.Helper()
 
 	var buf bytes.Buffer
@@ -290,7 +296,7 @@ func tarGz(tb testing.TB, members map[string]string, order ...string) []byte {
 	return buf.Bytes()
 }
 
-func zipOf(tb testing.TB, members map[string]string) []byte {
+func zipOf(tb archiveTest, members map[string]string) []byte {
 	tb.Helper()
 
 	var buf bytes.Buffer

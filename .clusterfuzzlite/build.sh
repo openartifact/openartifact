@@ -76,8 +76,7 @@ while IFS= read -r dir; do
 done < <(cut -d: -f1 "$targets" | xargs -n1 dirname | sort -u)
 
 # build_target <file>:func FuzzX(f *testing.F)
-# Builds one target into $work/out/<name>. A failure prints the log and exits 255,
-# which makes xargs start no further job.
+# Builds one target into $work/out/<name>. A failure prints its log.
 build_target() {
   local file=${1%%:*} decl=${1#*:}
   local dir fn pkg name out log
@@ -104,7 +103,7 @@ build_target() {
 
   if ! (
     set -eu
-    OUT="$out" compile_native_go_fuzzer_v2 "$pkg" "$fn" "$name"
+    OUT="$out" compile_native_go_fuzzer_v2 "$pkg" "$fn" "$name" || exit $?
     # The coverage build writes no .a; the fuzzing build leaves it in the cwd.
     rm -f "$name.a"
 
@@ -134,9 +133,9 @@ build_target() {
   ) > "$log" 2>&1; then
     echo "::error::building $name failed" >&2
     cat "$log" >&2
-    exit 255
+    return 1
   fi
-  [ -e "$out/$name" ] || { echo "$name: compile produced no binary" >> "$log"; cat "$log" >&2; exit 255; }
+  [ -e "$out/$name" ] || { echo "$name: compile produced no binary" >> "$log"; cat "$log" >&2; return 1; }
 }
 export -f build_target
 
@@ -155,7 +154,7 @@ if [ -z "$jobs" ]; then
 fi
 echo "building $(wc -l < "$targets") fuzz targets with $jobs parallel jobs"
 
-# One line per target; a failing job exits 255 and xargs starts no further job.
+# Let xargs finish all workers before the EXIT trap removes their build files.
 set +e
 xargs -d '\n' -n1 -P "$jobs" bash -c 'build_target "$1"' _ < "$targets"
 status=$?

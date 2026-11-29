@@ -8,7 +8,6 @@ package p2test
 import (
 	"archive/zip"
 	"bytes"
-	"testing"
 
 	"github.com/ulikunitz/xz"
 )
@@ -59,7 +58,13 @@ const Composite = `<?xml version='1.0' encoding='UTF-8'?>
 `
 
 // Jar packs name and body into a jar the way p2 does: one deflated entry.
-func Jar(tb testing.TB, name, body string) []byte {
+// TB is the part of testing.TB shared by Go tests and OSS-Fuzz.
+type TB interface {
+	Helper()
+	Fatal(args ...any)
+}
+
+func Jar(tb TB, name, body string) []byte {
 	tb.Helper()
 
 	var buf bytes.Buffer
@@ -83,7 +88,7 @@ func Jar(tb testing.TB, name, body string) []byte {
 }
 
 // XZ compresses body into one xz stream.
-func XZ(tb testing.TB, body string) []byte {
+func XZ(tb TB, body string) []byte {
 	tb.Helper()
 
 	var buf bytes.Buffer

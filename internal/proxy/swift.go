@@ -156,53 +156,81 @@ func swiftURL(origin string, repo *models.Repository, p swift.Path, version stri
 type swiftProblemWriter struct {
 	http.ResponseWriter
 
-	code   int
-	detail []byte
+	code        int
+	plainError  bool
+	wroteHeader bool
+	detail      []byte
 }
 
 func (p *swiftProblemWriter) WriteHeader(code int) {
-	if code >= http.StatusBadRequest && strings.HasPrefix(p.Header().Get("Content-Type"), "text/plain") {
-		p.code = code
-
+	if p.code != 0 || p.wroteHeader {
 		return
 	}
 
-	p.ResponseWriter.WriteHeader(code)
+	p.code = code
+	p.plainError = code >= http.StatusBadRequest && strings.HasPrefix(p.Header().Get("Content-Type"), "text/plain")
 }
 
 func (p *swiftProblemWriter) Write(b []byte) (int, error) {
-	if p.code == 0 {
-		return p.ResponseWriter.Write(b)
+	if p.plainError {
+		p.detail = append(p.detail, b[:min(len(b), swiftMaxProblem-len(p.detail))]...)
+
+		return len(b), nil
 	}
 
-	p.detail = append(p.detail, b[:min(len(b), swiftMaxProblem-min(len(p.detail), swiftMaxProblem))]...)
+	w := p.ResponseWriter
+	if !p.wroteHeader {
+		h := w.Header()
+		contentType := h.Get("Content-Type")
+		mediaType, _, _ := strings.Cut(contentType, ";")
 
-	return len(b), nil
+		// Keep Swift wire types and prevent the browser from interpreting proxy
+		// content as an HTML document.
+		switch strings.ToLower(strings.TrimSpace(mediaType)) {
+		case swift.MediaJSON, swift.ContentTypeProblem, swift.ContentTypeManifest, swift.ContentTypeZip,
+			"application/json", "application/octet-stream", "text/plain":
+		default:
+			contentType = "application/octet-stream"
+		}
+
+		h.Set("Content-Type", contentType)
+		h.Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(cmp.Or(p.code, http.StatusOK))
+		p.wroteHeader = true
+	}
+
+	return w.Write(b)
 }
 
 func (p *swiftProblemWriter) Flush() {
-	if f, ok := p.ResponseWriter.(http.Flusher); ok && p.code == 0 {
+	if f, ok := p.ResponseWriter.(http.Flusher); ok && !p.plainError {
+		if !p.wroteHeader {
+			_, _ = p.Write(nil)
+		}
+
 		f.Flush()
 	}
 }
 
 func (p *swiftProblemWriter) Unwrap() http.ResponseWriter { return p.ResponseWriter }
 
-// finish writes the problem document of a converted error.
+// finish writes a converted error or commits a header-only response.
 func (p *swiftProblemWriter) finish() {
-	if p.code == 0 {
+	if !p.plainError {
+		if p.code != 0 && !p.wroteHeader {
+			_, _ = p.Write(nil)
+		}
+
 		return
 	}
-
-	code := p.code
-	p.code = 0
 
 	h := p.Header()
 	h.Del("Digest")
 	h.Del("Content-Disposition")
 	h.Del("Content-Length")
+	h.Set("X-Content-Type-Options", "nosniff")
 
-	swift.WriteProblem(p.ResponseWriter, code, cmp.Or(strings.TrimSpace(string(p.detail)), http.StatusText(code)))
+	swift.WriteProblem(p.ResponseWriter, p.code, cmp.Or(strings.TrimSpace(string(p.detail)), http.StatusText(p.code)))
 }
 
 func (s *Service) serveSwift(w http.ResponseWriter, r *http.Request, repo *models.Repository, rel string) {

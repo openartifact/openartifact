@@ -814,3 +814,46 @@ func TestSwiftProxy_HooksReadTheCache(t *testing.T) {
 		t.Error("a package list has no version coordinates")
 	}
 }
+
+func TestSwiftProblemWriterConstrainsResponseContentType(t *testing.T) {
+	for _, tc := range []struct {
+		name, contentType, wantType string
+		code                        int
+		body                        string
+	}{
+		{"implicit content type", "", "application/octet-stream", 200, "artifact contents"},
+		{"unexpected upstream type", "text/html; charset=utf-8", "application/octet-stream", 200, "artifact contents"},
+		{"manifest type", swift.ContentTypeManifest, swift.ContentTypeManifest, 200, "swift manifest"},
+		{"header only", swift.MediaJSON, swift.MediaJSON, 304, ""},
+		{"buffered error", "text/plain; charset=utf-8", swift.ContentTypeProblem, 404, "not found"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			w := &swiftProblemWriter{ResponseWriter: rec}
+			if tc.contentType != "" {
+				w.Header().Set("Content-Type", tc.contentType)
+				w.WriteHeader(tc.code)
+			}
+
+			if tc.body != "" {
+				if _, err := w.Write([]byte(tc.body)); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			w.finish()
+
+			res := rec.Result()
+			defer res.Body.Close()
+
+			if res.StatusCode != tc.code || res.Header.Get("Content-Type") != tc.wantType ||
+				res.Header.Get("X-Content-Type-Options") != "nosniff" {
+				t.Fatalf("status %d, headers %v", res.StatusCode, res.Header)
+			}
+
+			if tc.code < 400 && rec.Body.String() != tc.body {
+				t.Fatalf("unexpected body %q", rec.Body.String())
+			}
+		})
+	}
+}
