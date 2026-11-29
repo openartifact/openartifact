@@ -46,7 +46,7 @@ failure_details() {
 	fi
 	# Strip "job<TAB>step<TAB>timestamp " and escape sequences.
 	printf '%s\n' "$log" |
-		sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g; s/^[^\t]*\t[^\t]*\t[0-9T:.Z-]+ ?//' |
+		sed -E $'s/\033\\[[0-9;]*[A-Za-z]//g; s/^[^\t]*\t[^\t]*\t[0-9T:.Z-]+ ?//' |
 		grep -aE \
 			'^(panic:|fatal error:|fatal: |Traceback \(most recent call last\)|[A-Za-z_.]+(Error|Exception): |##\[error\]|--- FAIL: |FAIL\s+github\.com|SUMMARY: |Base64: |Seed: |Reproduce with|api-fuzz: (mode=|=== pass)|[0-9]+\. Test Case ID|- [A-Z]|\[[0-9]{3}\] |\s+(Expected|Received|Documented|curl -X)|_{3,} )|Test unit written to|Uploading crashes in|ERROR: (AddressSanitizer|libFuzzer)| - root - (ERROR|CRITICAL) - ' |
 		awk '!seen[$0]++ && n++ < 40 { print substr($0, 1, 300) }' ||
