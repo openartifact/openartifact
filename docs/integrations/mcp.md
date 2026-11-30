@@ -101,6 +101,8 @@ Authorization is per tool, not per HTTP method. The HTTP layer only requires an 
 |---|---|
 | all repository-scoped tools except below | `read` on the repository |
 | `trigger_ai_analysis` | `write` on the repository |
+| `copy_artifacts` | `read` on the source at each artifact's path and `write` on the target |
+| `move_artifacts` | as `copy_artifacts`, plus `delete` on the source at each artifact's path |
 | `get_vulnerabilities`, `get_licenses`, `get_sbom` | global `manage` (administrator), matching the REST scan, license and SBOM endpoints, plus `read` |
 | `get_repository_activity` | `read` on the repository; the categories `cleanup`, `settings`, `curation` and `federation` also need repository admin (a global administrator, or a maintainer of its project) |
 
@@ -108,7 +110,7 @@ Token `scopes` restrict as everywhere. A repository you cannot read behaves as i
 
 ### Read-only token
 
-An agent that should only look, never trigger analyses, needs a token limited to `read`. A token's `scopes` are permission-target IDs and only narrow what its owner holds, so the owner must hold the read-only target too. As an administrator:
+An agent that should only look, never trigger analyses or copy and move artifacts, needs a token limited to `read`. A token's `scopes` are permission-target IDs and only narrow what its owner holds, so the owner must hold the read-only target too. As an administrator:
 
 ```sh
 # 1. a read-only target covering every repository (use a narrower repository_filter to limit further)
@@ -120,11 +122,11 @@ curl -sS -X POST HOST/api/v1/permission-targets/<TARGET_ID>/assignments -H 'Auth
   -H 'Content-Type: application/json' -d '{"principal_type":"user","principal_id":"<USER_ID>"}'
 ```
 
-Then, in a login session of that user, create the token with `"scopes":["<TARGET_ID>"]` (**Settings > Access tokens**, or `POST /api/v1/auth/tokens`, see [authentication](../security/authentication.md#api-tokens)). The token can then read repositories and packages but `trigger_ai_analysis`, `get_vulnerabilities`, `get_licenses` and `get_sbom` are refused, and `get_repository_activity` leaves out the administrator categories.
+Then, in a login session of that user, create the token with `"scopes":["<TARGET_ID>"]` (**Settings > Access tokens**, or `POST /api/v1/auth/tokens`, see [authentication](../security/authentication.md#api-tokens)). The token can then read repositories and packages but `trigger_ai_analysis`, `copy_artifacts`, `move_artifacts`, `get_vulnerabilities`, `get_licenses` and `get_sbom` are refused, and `get_repository_activity` leaves out the administrator categories.
 
 ## Tools
 
-Sixteen tools. Arguments are validated against each tool's JSON schema and unknown arguments are rejected; numeric limits are clamped (`0` or omitted means the default).
+Eighteen tools. Arguments are validated against each tool's JSON schema and unknown arguments are rejected; numeric limits are clamped (`0` or omitted means the default).
 
 | Tool | Purpose |
 |---|---|
@@ -175,9 +177,26 @@ The answer is the one of `GET /api/v1/repositories/{name}/availability` (see [mi
 
 The three AI tools take the repository **UUID** (`repository_id`), not its name, and `artifact_id` is the package/component ID. They only produce results when AI analysis is enabled; see [AI analysis](ai-analysis.md).
 
+### Copy and move
+
+`copy_artifacts(repository, target, items, dry_run?)` and `move_artifacts(repository, target, items, dry_run?)` [copy or move artifacts](../repositories/copy-and-move.md) from the hosted repository `repository` into the hosted repository `target`, as `oa cp`, `oa mv` and the REST routes do, with the same permission checks, refusals, audit events and webhooks. `items` lists 1 to 500 entries, each `{package, version}` or `{sha256, path?}`.
+
+- `dry_run` defaults to `true`, unlike the REST API: the result reports what would happen and nothing is changed. Nothing is written until the agent calls again with `dry_run: false`, which it should only do after showing the user the report and getting a yes.
+- The result is the REST report: `copied`, `existing` and `replaced` counts, the artifacts per item and, for a move, `moved`.
+- There is no `force`. Replacing conflicting content in the target, or moving a release out of a repository with immutable releases, is left to an administrator in the web UI or the CLI.
+- A refusal is a tool error naming the REST error code and the reason, for example `artifact_conflict: ...` or `forbidden: write access to the target repository is required`.
+
 ### Results and annotations
 
-Results are JSON with snake_case keys, returned as `structuredContent` and as the same JSON in a text block. Every tool advertises an `outputSchema` and `annotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). All tools are read-only and idempotent except `trigger_ai_analysis` (`readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`, `openWorldHint: true` because it calls the AI provider). Annotations are hints for clients, not a security boundary: enforcement is the permission check above.
+Results are JSON with snake_case keys, returned as `structuredContent` and as the same JSON in a text block. Every tool advertises an `outputSchema` and `annotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). All tools are read-only and idempotent except:
+
+| Tool | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
+|---|---|---|---|---|
+| `trigger_ai_analysis` | `false` | `false` | `false` | `true` (it calls the AI provider) |
+| `copy_artifacts` | `false` | `false` | `true` (the same content again is `existing`) | `false` |
+| `move_artifacts` | `false` | `true` (the source files go to the trash) | `false` | `false` |
+
+Annotations are hints for clients, not a security boundary: enforcement is the permission check above.
 
 ### Untrusted content
 

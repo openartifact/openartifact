@@ -119,6 +119,14 @@ func (a *app) configureMCPAuth(rbacCfg *middleware.RBACConfig) {
 	mcpServer.SetProjectScope(search.NewProjectScope(db.GetDB(), evaluator))
 }
 
+// setMCPCopyMover hands the copy and move of the REST routes to the
+// copy_artifacts and move_artifacts tools, so both paths run the same code.
+func (a *app) setMCPCopyMover(h *api.CopyMoveHandler) {
+	if a.feat.mcpServer != nil {
+		a.feat.mcpServer.SetCopyMover(h)
+	}
+}
+
 // registerMCPMetadata serves the RFC 9728 protected-resource metadata of the
 // MCP endpoint: public, outside the authenticated router so clients can
 // discover how to authenticate.

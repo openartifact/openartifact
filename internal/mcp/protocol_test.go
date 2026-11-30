@@ -25,6 +25,7 @@ func allTools() []string {
 		"check_availability",
 		"check_dependencies",
 		"client_setup",
+		"copy_artifacts",
 		"get_artifact_analysis",
 		"get_licenses",
 		"get_package",
@@ -37,6 +38,7 @@ func allTools() []string {
 		"list_packages",
 		"list_proxy_versions",
 		"list_repositories",
+		"move_artifacts",
 		"search_artifacts",
 		"trigger_ai_analysis",
 	}
@@ -202,22 +204,29 @@ func assertToolMetadata(t *testing.T, tool *sdk.Tool) {
 		t.Errorf("%s: inputSchema = %v", tool.Name, wire.Input)
 	}
 
-	wantReadOnly := tool.Name != "trigger_ai_analysis"
-	if a.ReadOnlyHint != wantReadOnly {
-		t.Errorf("%s: readOnlyHint = %v, want %v", tool.Name, a.ReadOnlyHint, wantReadOnly)
+	want, writes := writeToolHints[tool.Name]
+	if !writes {
+		want = sdk.ToolAnnotations{ReadOnlyHint: true, DestructiveHint: new(false), IdempotentHint: true, OpenWorldHint: new(false)}
 	}
 
-	if a.DestructiveHint == nil || *a.DestructiveHint {
-		t.Errorf("%s: destructiveHint must be explicitly false", tool.Name)
+	if a.ReadOnlyHint != want.ReadOnlyHint || a.IdempotentHint != want.IdempotentHint ||
+		a.DestructiveHint == nil || *a.DestructiveHint != *want.DestructiveHint ||
+		a.OpenWorldHint == nil || *a.OpenWorldHint != *want.OpenWorldHint {
+		t.Errorf("%s: annotations %+v, want %+v", tool.Name, a, want)
 	}
+}
 
-	if wantReadOnly && !a.IdempotentHint {
-		t.Errorf("%s: read tools are idempotent", tool.Name)
-	}
-
-	if !wantReadOnly && (a.IdempotentHint || a.OpenWorldHint == nil || !*a.OpenWorldHint) {
-		t.Errorf("%s: trigger must be non-idempotent and open-world: %+v", tool.Name, a)
-	}
+// writeToolHints are the annotations of the tools that change something; every
+// other tool is read-only, idempotent and closed-world.
+//
+//nolint:gochecknoglobals // immutable lookup table
+var writeToolHints = map[string]sdk.ToolAnnotations{
+	// calls the AI provider
+	"trigger_ai_analysis": {DestructiveHint: new(false), OpenWorldHint: new(true)},
+	// the same content again is reported as existing
+	"copy_artifacts": {DestructiveHint: new(false), IdempotentHint: true, OpenWorldHint: new(false)},
+	// the source files go to the trash
+	"move_artifacts": {DestructiveHint: new(true), OpenWorldHint: new(false)},
 }
 
 func TestMCPProtocolErrorsUseJSONRPCCodes(t *testing.T) {

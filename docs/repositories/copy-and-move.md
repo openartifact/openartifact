@@ -44,6 +44,10 @@ For a Docker repository give the manifest digest. `--path` can name a tag to pic
 
 Open a package version in a hosted repository and choose **Copy to…** or **Move to…** in the **More** menu. The dialog lists the hosted repositories of the same format that you can write. Choosing one shows the dry-run result. Confirm to run it. **Move to…** needs the delete permission on the source.
 
+## Copy and move from an AI agent
+
+An agent connected over [MCP](../integrations/mcp.md#copy-and-move) copies and moves with the `copy_artifacts` and `move_artifacts` tools. They make a dry run unless the agent explicitly asks to write, so the agent can show you the report first. They cannot force. The agent's token needs the permissions below.
+
 ## What is copied
 
 - Every live file of the version, with the metadata the format keeps for it.
