@@ -338,11 +338,12 @@ func (a *app) registerRepositoryRoutes() {
 	// The retention purge worker is started above; the manual purge lives in
 	// TrashHandler.
 
-	api.NewCopyMoveHandler(db, log, evaluator).
+	copyMove := api.NewCopyMoveHandler(db, log, evaluator).
 		WithPublisher(w.webhook).
 		WithWorkers(w.metadata).
-		WithLicenseFiles(db, a.store.blobs).
-		RegisterAuthed(authedAPI)
+		WithLicenseFiles(db, a.store.blobs)
+	copyMove.RegisterAuthed(authedAPI)
+	a.setMCPCopyMover(copyMove)
 
 	api.NewBundlesHandler(db, log, evaluator).
 		WithGPGKeys(w.gpgKeys).

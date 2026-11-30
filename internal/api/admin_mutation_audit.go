@@ -5,12 +5,14 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/openartifact/openartifact/internal/audit"
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/middleware"
 )
 
 // auditAdmin records an explicit admin-plane audit event that names the target
@@ -90,6 +92,11 @@ type adminAuditEvent struct {
 }
 
 func logAdminAudit(r *http.Request, e adminAuditEvent) {
+	logAuditEvent(r.Context(), e)
+}
+
+// logAuditEvent records e as done by the principal of ctx.
+func logAuditEvent(ctx context.Context, e adminAuditEvent) {
 	l := audit.Default()
 	if l == nil {
 		return
@@ -113,7 +120,7 @@ func logAdminAudit(r *http.Request, e adminAuditEvent) {
 		ev.RepositoryID = &e.repositoryID
 	}
 
-	if p := currentPrincipal(r); p != nil && !p.IsAnonymous {
+	if p := middleware.PrincipalFromContext(ctx); p != nil && !p.IsAnonymous {
 		ev.ActorType = "user"
 		ev.Actor = p.Username
 		ev.ActorID = p.UserID
@@ -123,7 +130,7 @@ func logAdminAudit(r *http.Request, e adminAuditEvent) {
 		}
 	}
 
-	l.Log(r.Context(), ev)
+	l.Log(ctx, ev)
 }
 
 // requireUUIDParams rejects requests whose named path parameters are not

@@ -20,6 +20,7 @@ import (
 	"github.com/openartifact/openartifact/internal/license"
 	"github.com/openartifact/openartifact/internal/promote"
 	"github.com/openartifact/openartifact/internal/storage"
+	"github.com/openartifact/openartifact/internal/urlparams"
 	"github.com/openartifact/openartifact/internal/webhook"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
@@ -90,9 +91,9 @@ func (h *CopyMoveHandler) RegisterAuthed(r chi.Router) {
 	r.Post("/api/v1/repositories/{name}/move", func(w http.ResponseWriter, r *http.Request) { h.handle(w, r, true) })
 }
 
-// copyItemInput is one item of the request: a package version, or a content
+// CopyItemInput is one item of a copy or move: a package version, or a content
 // digest with an optional path (for docker the manifest digest with an optional tag).
-type copyItemInput struct {
+type CopyItemInput struct {
 	Package string `json:"package"`
 	Version string `json:"version"`
 	SHA256  string `json:"sha256"`
@@ -102,14 +103,56 @@ type copyItemInput struct {
 
 type copyRequest struct {
 	Target string          `json:"target"`
-	Items  []copyItemInput `json:"items"`
+	Items  []CopyItemInput `json:"items"`
 	DryRun bool            `json:"dry_run"`
 	Force  bool            `json:"force"`
 }
 
+// TransferRequest is one copy or move. The REST routes and the MCP
+// copy_artifacts and move_artifacts tools both run it through Transfer, so they
+// authorize, audit and announce alike.
+type TransferRequest struct {
+	Source string
+	Target string
+	Items  []CopyItemInput
+	Move   bool
+	DryRun bool
+	// Force is for administrators only.
+	Force bool
+}
+
+// TransferResponse is the report of a copy or move.
+type TransferResponse struct {
+	Operation string `json:"operation"`
+	Source    string `json:"source"`
+	Target    string `json:"target"`
+	DryRun    bool   `json:"dry_run"`
+	Copied    int    `json:"copied"`
+	Existing  int    `json:"existing"`
+	Replaced  int    `json:"replaced"`
+	// Moved is set for a move only.
+	Moved *int                 `json:"moved,omitempty"`
+	Items []promote.ItemReport `json:"items"`
+}
+
+// TransferError is a refused or failed copy or move: the HTTP status, the error
+// code and a message safe to show the caller. A failure the caller cannot act
+// on has already been logged and carries a generic message.
+type TransferError struct {
+	Status  int
+	Code    string
+	Message string
+}
+
+func (e *TransferError) Error() string { return e.Message }
+
+func transferError(status int, code, message string) *TransferError {
+	return &TransferError{Status: status, Code: code, Message: message}
+}
+
 // items converts the request items. An item that names neither a package
 // version nor a digest is left for the engine to refuse.
-func (b copyRequest) items() []promote.CopyItem {
+func (b TransferRequest) items() []promote.CopyItem {
 	out := make([]promote.CopyItem, len(b.Items))
 
 	for i, it := range b.Items {
@@ -128,126 +171,158 @@ func (b copyRequest) items() []promote.CopyItem {
 }
 
 func (h *CopyMoveHandler) handle(w http.ResponseWriter, r *http.Request, move bool) {
-	ctx := r.Context()
-	p := currentPrincipal(r)
-
-	if p == nil || p.IsAnonymous {
-		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
-		return
-	}
-
-	src, ok := h.repoNamed(w, r, "copy: db error getting source repo")
-	if !ok {
-		return
-	}
-
-	admin, err := principalIsAdmin(ctx, p, h.evaluator)
-	if err != nil {
-		h.authError(w, err)
-		return
-	}
-
-	if !admin && !h.visible(w, ctx, p, src, "repository not found") {
-		return
-	}
-
 	var body copyRequest
 	if err := decodeJSON(r, &body); err != nil {
 		writeBadJSON(w, err)
 		return
 	}
 
-	if body.Target == "" || len(body.Items) == 0 || len(body.Items) > maxCopyItems {
-		writeError(w, http.StatusBadRequest, "validation_failed",
-			"target is required and items must contain between 1 and "+strconv.Itoa(maxCopyItems)+" entries")
-
-		return
-	}
-
-	if body.Force && !admin {
-		writeError(w, http.StatusForbidden, "forbidden", "force requires an administrator")
-		return
-	}
-
-	dst, err := h.db.GetRepositoryByName(ctx, body.Target)
+	resp, err := h.Transfer(r.Context(), currentPrincipal(r), TransferRequest{
+		Source: urlparams.Vars(r)["name"], Target: body.Target, Items: body.Items,
+		Move: move, DryRun: body.DryRun, Force: body.Force,
+	})
 	if err != nil {
-		h.dbError(w, "copy: db error getting target repo", err)
+		f := h.failure(move, err)
+		writeError(w, f.Status, f.Code, f.Message)
+
 		return
 	}
 
-	if dst == nil {
-		writeError(w, http.StatusNotFound, "not_found", "target repository not found")
-		return
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// Transfer runs one copy or move for the principal p; the context must carry p
+// as well (the audit events read it). It authorizes both repositories and every
+// artifact, and once committed records the audit events and fires the webhooks.
+// Every error is a *TransferError.
+func (h *CopyMoveHandler) Transfer(ctx context.Context, p *auth.Principal, req TransferRequest) (*TransferResponse, error) {
+	if p == nil || p.IsAnonymous {
+		return nil, transferError(http.StatusUnauthorized, "unauthorized", "authentication required")
 	}
 
-	if !admin && !h.canWriteTarget(w, ctx, p, dst) {
-		return
+	src, dst, admin, err := h.repositories(ctx, p, req)
+	if err != nil {
+		return nil, err
 	}
 
 	report, err := h.engine.Copy(ctx, promote.CopyParams{
-		Source: src, Target: dst, Items: body.items(), Move: move, DryRun: body.DryRun, Force: body.Force,
-		Actor: p.Username, Authorize: h.authorizer(p, admin, src, move),
+		Source: src, Target: dst, Items: req.items(), Move: req.Move, DryRun: req.DryRun, Force: req.Force,
+		Actor: p.Username, Authorize: h.authorizer(p, admin, src, req.Move),
 	})
 	if err != nil {
-		h.writeError(w, move, err)
-		return
+		return nil, h.failure(req.Move, err)
 	}
 
-	if !body.DryRun {
-		h.announce(r, src, dst, report, move)
+	if !req.DryRun {
+		h.announce(ctx, src, dst, report, req.Move)
 	}
 
-	writeJSON(w, http.StatusOK, copyResponse(src, dst, report, move, body.DryRun))
+	return copyResponse(src, dst, report, req.Move, req.DryRun), nil
 }
 
-// authError answers a failed authorization lookup.
-func (h *CopyMoveHandler) authError(w http.ResponseWriter, err error) {
+// repositories resolves and authorizes the source and the target of req, and
+// reports whether p is an administrator.
+func (h *CopyMoveHandler) repositories(
+	ctx context.Context,
+	p *auth.Principal,
+	req TransferRequest,
+) (*models.Repository, *models.Repository, bool, error) {
+	src, err := h.db.GetRepositoryByName(ctx, req.Source)
+	if err != nil {
+		return nil, nil, false, h.dbFailure("copy: db error getting source repo", err)
+	}
+
+	if src == nil {
+		return nil, nil, false, transferError(http.StatusNotFound, "not_found", "repository not found")
+	}
+
+	admin, err := principalIsAdmin(ctx, p, h.evaluator)
+	if err != nil {
+		return nil, nil, false, h.authFailure(err)
+	}
+
+	if !admin {
+		if err := h.visible(ctx, p, src, "repository not found"); err != nil {
+			return nil, nil, false, err
+		}
+	}
+
+	if req.Target == "" || len(req.Items) == 0 || len(req.Items) > maxCopyItems {
+		return nil, nil, false, transferError(http.StatusBadRequest, "validation_failed",
+			"target is required and items must contain between 1 and "+strconv.Itoa(maxCopyItems)+" entries")
+	}
+
+	if req.Force && !admin {
+		return nil, nil, false, transferError(http.StatusForbidden, "forbidden", "force requires an administrator")
+	}
+
+	dst, err := h.db.GetRepositoryByName(ctx, req.Target)
+	if err != nil {
+		return nil, nil, false, h.dbFailure("copy: db error getting target repo", err)
+	}
+
+	if dst == nil {
+		return nil, nil, false, transferError(http.StatusNotFound, "not_found", "target repository not found")
+	}
+
+	if !admin {
+		if err := h.canWriteTarget(ctx, p, dst); err != nil {
+			return nil, nil, false, err
+		}
+	}
+
+	return src, dst, admin, nil
+}
+
+// dbFailure logs a failed database lookup.
+func (h *CopyMoveHandler) dbFailure(msg string, err error) *TransferError {
+	h.log.Errorw(msg, "error", err)
+	return transferError(http.StatusInternalServerError, "internal_error", "database error")
+}
+
+// authFailure logs a failed authorization lookup.
+func (h *CopyMoveHandler) authFailure(err error) *TransferError {
 	h.log.Errorw("copy: auth evaluation error", "error", err)
-	writeError(w, http.StatusInternalServerError, "internal_error", "auth evaluation failed")
+	return transferError(http.StatusInternalServerError, "internal_error", "auth evaluation failed")
 }
 
-// visible answers 404 msg unless the principal can read repo at all (a repository
-// the caller cannot see does not exist for them).
-func (h *CopyMoveHandler) visible(w http.ResponseWriter, ctx context.Context, p *auth.Principal, repo *models.Repository, msg string) bool {
+// visible refuses with 404 msg unless the principal can read repo at all (a
+// repository the caller cannot see does not exist for them).
+func (h *CopyMoveHandler) visible(ctx context.Context, p *auth.Principal, repo *models.Repository, msg string) error {
 	canRead, err := h.evaluator.RepoReadFilter(ctx, *p)
 	if err != nil {
-		h.authError(w, err)
-		return false
+		return h.authFailure(err)
 	}
 
 	ok, err := canRead(repo)
 	if err != nil {
-		h.authError(w, err)
-		return false
+		return h.authFailure(err)
 	}
 
 	if !ok {
-		writeError(w, http.StatusNotFound, "not_found", msg)
+		return transferError(http.StatusNotFound, "not_found", msg)
 	}
 
-	return ok
+	return nil
 }
 
 // canWriteTarget checks `write` on the target; a caller who cannot even see it
 // gets 404, like an unknown repository.
-func (h *CopyMoveHandler) canWriteTarget(w http.ResponseWriter, ctx context.Context, p *auth.Principal, dst *models.Repository) bool {
+func (h *CopyMoveHandler) canWriteTarget(ctx context.Context, p *auth.Principal, dst *models.Repository) error {
 	canWrite, err := h.evaluator.Evaluate(ctx, *p, dst.Name, "", "write")
 	if err != nil {
-		h.authError(w, err)
-		return false
+		return h.authFailure(err)
 	}
 
 	if canWrite {
-		return true
+		return nil
 	}
 
-	if !h.visible(w, ctx, p, dst, "target repository not found") {
-		return false
+	if err := h.visible(ctx, p, dst, "target repository not found"); err != nil {
+		return err
 	}
 
-	writeError(w, http.StatusForbidden, "forbidden", "write access to the target repository is required")
-
-	return false
+	return transferError(http.StatusForbidden, "forbidden", "write access to the target repository is required")
 }
 
 // authorizer returns the per-artifact check of the engine: `read` (and for a
@@ -283,29 +358,37 @@ func (h *CopyMoveHandler) authorizer(
 	}
 }
 
-// writeError maps a failed copy or move to its HTTP answer. The database is
-// unchanged whenever it fires: a copy is one transaction.
-func (h *CopyMoveHandler) writeError(w http.ResponseWriter, move bool, err error) {
+// failure maps a failed copy or move to its answer; err may already be a
+// *TransferError. The database is unchanged whenever it fires: a copy is one
+// transaction.
+func (h *CopyMoveHandler) failure(move bool, err error) *TransferError {
+	if te, ok := errors.AsType[*TransferError](err); ok {
+		return te
+	}
+
 	which := promoteItemLabelOf(err)
 
+	if f := promoteFailure(err, which, "the target repository changed concurrently; retry"); f != nil {
+		return f
+	}
+
 	switch {
-	case writePromoteFailure(w, err, which, "the target repository changed concurrently; retry"):
 	case errors.Is(err, promote.ErrNotPermitted):
-		writeError(w, http.StatusForbidden, "forbidden", "you may not "+verb(move)+" this artifact"+which)
+		return transferError(http.StatusForbidden, "forbidden", "you may not "+verb(move)+" this artifact"+which)
 	case errors.Is(err, promote.ErrItemNotFound):
-		writeError(w, http.StatusNotFound, "not_found", "no such artifact in the source repository"+which)
+		return transferError(http.StatusNotFound, "not_found", "no such artifact in the source repository"+which)
 	case errors.Is(err, promote.ErrSourceImmutable):
-		writeError(w, http.StatusConflict, "immutable_release", "the source repository has immutable releases"+which)
+		return transferError(http.StatusConflict, "immutable_release", "the source repository has immutable releases"+which)
 	case errors.Is(err, promote.ErrSourceHeld):
-		writeError(w, http.StatusConflict, "held_by_bundle", err.Error()+which)
+		return transferError(http.StatusConflict, "held_by_bundle", err.Error()+which)
 	case errors.Is(err, promote.ErrNoItems), errors.Is(err, promote.ErrBadItem):
-		writeError(w, http.StatusBadRequest, "validation_failed", err.Error()+which)
+		return transferError(http.StatusBadRequest, "validation_failed", err.Error()+which)
 	case errors.Is(err, promote.ErrFormatMismatch), errors.Is(err, promote.ErrNotHosted),
 		errors.Is(err, promote.ErrSameRepository), errors.Is(err, promote.ErrUnsupportedFormat):
-		writeError(w, http.StatusBadRequest, "validation_failed", copyInvalidMessage(err)+which)
+		return transferError(http.StatusBadRequest, "validation_failed", copyInvalidMessage(err)+which)
 	default:
 		h.log.Errorw("copy failed", "move", move, "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", verb(move)+" failed")
+		return transferError(http.StatusInternalServerError, "internal_error", verb(move)+" failed")
 	}
 }
 
@@ -331,34 +414,28 @@ func verb(move bool) string {
 	return "copy"
 }
 
-// copyResponse renders the report for the API.
-func copyResponse(src, dst *models.Repository, rep *promote.CopyReport, move, dryRun bool) map[string]any {
-	out := map[string]any{
-		"operation": verb(move),
-		"source":    src.Name,
-		"target":    dst.Name,
-		"dry_run":   dryRun,
-		"copied":    rep.Copied,
-		"existing":  rep.Existing,
-		"replaced":  rep.Replaced,
-		"items":     rep.Items,
+// copyResponse renders the report.
+func copyResponse(src, dst *models.Repository, rep *promote.CopyReport, move, dryRun bool) *TransferResponse {
+	out := &TransferResponse{
+		Operation: verb(move), Source: src.Name, Target: dst.Name, DryRun: dryRun,
+		Copied: rep.Copied, Existing: rep.Existing, Replaced: rep.Replaced, Items: rep.Items,
 	}
 
 	if move {
-		out["moved"] = len(rep.Moved)
+		out.Moved = new(len(rep.Moved))
 	}
 
 	return out
 }
 
 // announce emits the audit events and webhooks of a committed copy or move.
-func (h *CopyMoveHandler) announce(r *http.Request, src, dst *models.Repository, rep *promote.CopyReport, move bool) {
+func (h *CopyMoveHandler) announce(ctx context.Context, src, dst *models.Repository, rep *promote.CopyReport, move bool) {
 	action := audit.ActionArtifactCopied
 	if move {
 		action = audit.ActionArtifactMoved
 	}
 
-	logAdminAudit(r, adminAuditEvent{
+	logAuditEvent(ctx, adminAuditEvent{
 		repositoryID: dst.ID, action: action, resourceType: "repository", resourceID: src.ID,
 		details: fmt.Sprintf("%s from %s to %s: %d copied, %d already present, %d replaced (%s)",
 			verb(move), src.Name, dst.Name, rep.Copied, rep.Existing, rep.Replaced, itemSummary(rep)),
@@ -366,12 +443,12 @@ func (h *CopyMoveHandler) announce(r *http.Request, src, dst *models.Repository,
 	})
 
 	for _, a := range rep.Uploaded {
-		logAdminAudit(r, adminAuditEvent{
+		logAuditEvent(ctx, adminAuditEvent{
 			repositoryID: dst.ID, action: audit.ActionArtifactUploaded, resourceType: "repository", resourceID: dst.ID,
 			details: verb(move) + "d from " + src.Name + ": " + a.Path, pkg: a.Name, version: a.Version, subject: a.Path,
 		})
 
-		webhook.Emit(r.Context(), h.publisher, dst.ID, webhook.EventArtifactUploaded,
+		webhook.Emit(ctx, h.publisher, dst.ID, webhook.EventArtifactUploaded,
 			webhook.ArtifactPayload(webhook.EventArtifactUploaded, webhookArtifact(dst, a)))
 	}
 
@@ -380,12 +457,12 @@ func (h *CopyMoveHandler) announce(r *http.Request, src, dst *models.Repository,
 	}
 
 	for _, a := range rep.Moved {
-		logAdminAudit(r, adminAuditEvent{
+		logAuditEvent(ctx, adminAuditEvent{
 			repositoryID: src.ID, action: audit.ActionArtifactDeleted, resourceType: "repository", resourceID: src.ID,
 			details: "moved to trash: moved to " + dst.Name + ": " + a.Path, pkg: a.Name, version: a.Version, subject: a.Path,
 		})
 
-		webhook.Emit(r.Context(), h.publisher, src.ID, webhook.EventArtifactDeleted,
+		webhook.Emit(ctx, h.publisher, src.ID, webhook.EventArtifactDeleted,
 			webhook.ArtifactPayload(webhook.EventArtifactDeleted, webhookArtifact(src, a)))
 	}
 }
