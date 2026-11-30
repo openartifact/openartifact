@@ -51,45 +51,48 @@ type transferResult struct {
 }
 
 func (s *Server) registerTransferTools() {
-	addTool(s, &sdk.Tool{
-		Name:  "copy_artifacts",
-		Title: "Copy artifacts",
-		Description: "Copy package versions or artifacts from a hosted repository into another hosted repository of the same " +
-			"format, for example to promote a build from staging to releases. dry_run defaults to true: the call reports what " +
-			"would happen and changes nothing. Show that report to the user and call again with dry_run=false only once they " +
-			"confirm. The report counts copied, existing (the target already holds the same content; nothing is written) and " +
-			"replaced artifacts, and lists them per item. All items succeed or none does. Different content at the same " +
-			"coordinates in the target is a conflict and nothing is changed; replacing it is left to an administrator in the " +
-			"UI or CLI. Proxy and group repositories, another format, quarantined sources and license policies of the target " +
-			"are refused. Requires read on the source at each artifact's path and write on the target.",
-		Annotations: &sdk.ToolAnnotations{
-			Title:           "Copy artifacts",
-			ReadOnlyHint:    false,
-			DestructiveHint: new(false),
-			IdempotentHint:  true, // the same content again is reported as existing
-			OpenWorldHint:   new(false),
+	for _, t := range []struct {
+		name, title, description string
+		move                     bool
+	}{
+		{
+			name: "copy_artifacts", title: "Copy artifacts",
+			description: "Copy package versions or artifacts from a hosted repository into another hosted repository of the same " +
+				"format, for example to promote a build from staging to releases. dry_run defaults to true: the call reports what " +
+				"would happen and changes nothing. Show that report to the user and call again with dry_run=false only once they " +
+				"confirm. The report counts copied, existing (the target already holds the same content; nothing is written) and " +
+				"replaced artifacts, and lists them per item. All items succeed or none does. Different content at the same " +
+				"coordinates in the target is a conflict and nothing is changed; replacing it is left to an administrator in the " +
+				"UI or CLI. Proxy and group repositories, another format, quarantined sources and license policies of the target " +
+				"are refused. Requires read on the source at each artifact's path and write on the target.",
 		},
-	}, true, func(ctx context.Context, in transferIn) (transferResult, error) { return s.transfer(ctx, in, false) })
-
-	addTool(s, &sdk.Tool{
-		Name:  "move_artifacts",
-		Title: "Move artifacts",
-		Description: "Move package versions or artifacts from a hosted repository into another hosted repository of the same " +
-			"format: they are copied, then the source files go to the source repository's trash (restorable within its " +
-			"retention), in one transaction. dry_run defaults to true: the call reports what would happen and changes nothing. " +
-			"Show that report to the user and call again with dry_run=false only once they confirm. The report is the one of " +
-			"copy_artifacts plus moved, the number of source artifacts taken out. Refused, with nothing changed, when a " +
-			"sealed release bundle holds a file, when the version is a release of a source with immutable releases, and in " +
-			"every case copy_artifacts refuses. Requires read and delete on the source at each artifact's path and write on " +
-			"the target.",
-		Annotations: &sdk.ToolAnnotations{
-			Title:           "Move artifacts",
-			ReadOnlyHint:    false,
-			DestructiveHint: new(true), // the source files go to the trash
-			IdempotentHint:  false,
-			OpenWorldHint:   new(false),
+		{
+			name: "move_artifacts", title: "Move artifacts", move: true,
+			description: "Move package versions or artifacts from a hosted repository into another hosted repository of the same " +
+				"format: they are copied, then the source files go to the source repository's trash (restorable within its " +
+				"retention), in one transaction. dry_run defaults to true: the call reports what would happen and changes nothing. " +
+				"Show that report to the user and call again with dry_run=false only once they confirm. The report is the one of " +
+				"copy_artifacts plus moved, the number of source artifacts taken out. Refused, with nothing changed, when a " +
+				"sealed release bundle holds a file, when the version is a release of a source with immutable releases, and in " +
+				"every case copy_artifacts refuses. Requires read and delete on the source at each artifact's path and write on " +
+				"the target.",
 		},
-	}, true, func(ctx context.Context, in transferIn) (transferResult, error) { return s.transfer(ctx, in, true) })
+	} {
+		addTool(s, &sdk.Tool{
+			Name:        t.name,
+			Title:       t.title,
+			Description: t.description,
+			Annotations: &sdk.ToolAnnotations{
+				Title:        t.title,
+				ReadOnlyHint: false,
+				// A move takes the source files to the trash; a copy of the same
+				// content again is reported as existing.
+				DestructiveHint: new(t.move),
+				IdempotentHint:  !t.move,
+				OpenWorldHint:   new(false),
+			},
+		}, true, func(ctx context.Context, in transferIn) (transferResult, error) { return s.transfer(ctx, in, t.move) })
+	}
 }
 
 func (s *Server) transfer(ctx context.Context, in transferIn, move bool) (transferResult, error) {
