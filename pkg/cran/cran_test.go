@@ -260,7 +260,15 @@ func TestRenderRDSStructure(t *testing.T) {
 	}
 }
 
-func tarGz(tb testing.TB, members map[string]string, order ...string) []byte {
+// fataler is the part of testing.TB the archive helpers need. FuzzReadDescription
+// passes its *testing.F, and the OSS-Fuzz Go build substitutes its own testing.F,
+// which does not implement the full testing.TB of newer toolchains.
+type fataler interface {
+	Helper()
+	Fatal(args ...any)
+}
+
+func tarGz(tb fataler, members map[string]string, order ...string) []byte {
 	tb.Helper()
 
 	var buf bytes.Buffer
@@ -290,7 +298,7 @@ func tarGz(tb testing.TB, members map[string]string, order ...string) []byte {
 	return buf.Bytes()
 }
 
-func zipOf(tb testing.TB, members map[string]string) []byte {
+func zipOf(tb fataler, members map[string]string) []byte {
 	tb.Helper()
 
 	var buf bytes.Buffer
