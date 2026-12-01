@@ -176,6 +176,41 @@ func TestParse(t *testing.T) {
 			{Name: "example.com/acme/text", Version: "v0.0.0-20170915032832-14c0d48ead0c"},
 			{Name: "example.com/acme/uuid", Version: "v1.6.0"},
 		}},
+		// Registry pins only: swift-collections is pinned from git.
+		{"Package.resolved", Swift, "testdata/Package.resolved", []Dep{
+			{Name: "acme.logging", Version: "1.9.0"},
+			{Name: "acme.networking", Version: "2.4.1"},
+		}},
+		// Hosted packages only: flutter (sdk) and local_utils (path) are left
+		// out; lints is a direct dev dependency.
+		{"pubspec.lock", Pub, "testdata/pubspec.lock", []Dep{
+			{Name: "http", Version: "1.2.1"},
+			{Name: "http_parser", Version: "4.0.2"},
+			{Name: "lints", Version: "4.0.0", Dev: true},
+		}},
+		// Repository packages only: acmeutils comes from GitHub. Requirers from
+		// Requirements; R, methods and tools are not locked packages.
+		{"renv.lock", CRAN, "testdata/renv.lock", []Dep{
+			{Name: "R6", Version: "2.5.1", RequiredBy: []string{"httr"}},
+			{Name: "askpass", Version: "1.2.0", RequiredBy: []string{"openssl"}},
+			{Name: "curl", Version: "5.2.1", RequiredBy: []string{"httr"}},
+			{Name: "httr", Version: "1.4.7"},
+			{Name: "jsonlite", Version: "1.8.8", RequiredBy: []string{"httr"}},
+			{Name: "mime", Version: "0.12", RequiredBy: []string{"httr"}},
+			{Name: "openssl", Version: "2.1.1", RequiredBy: []string{"httr"}},
+			{Name: "sys", Version: "3.4.2", RequiredBy: []string{"askpass"}},
+		}},
+		// By pod: Firebase/Analytics and Firebase/Core are Firebase, which does
+		// not require itself; GoogleUtilities/Logger (quoted) is GoogleUtilities.
+		// LocalKit (a path) is left out; SwiftyJSON comes from trunk and counts.
+		{"Podfile.lock", CocoaPods, "testdata/Podfile.lock", []Dep{
+			{Name: "Alamofire", Version: "5.9.1"},
+			{Name: "Firebase", Version: "10.25.0"},
+			{Name: "FirebaseAnalytics", Version: "10.25.0", RequiredBy: []string{"Firebase"}},
+			{Name: "GoogleAppMeasurement", Version: "10.25.0", RequiredBy: []string{"FirebaseAnalytics"}},
+			{Name: "GoogleUtilities", Version: "7.13.3", RequiredBy: []string{"FirebaseAnalytics"}},
+			{Name: "SwiftyJSON", Version: "5.0.2"},
+		}},
 		{"packages.lock.json", NuGet, "testdata/packages.lock.json", []Dep{
 			{Name: "Acme.Json", Version: "13.0.3"},
 			{Name: "Acme.Log", Version: "4.0.0", RequiredBy: []string{"Acme.Log.Console"}},
@@ -236,6 +271,18 @@ func TestParseRejects(t *testing.T) {
 		{"nuget not JSON", NuGet, "{"},
 		{"pylock without lock-version", Pylock, "[[packages]]\nname = \"a\"\nversion = \"1\"\n"},
 		{"pylock wrong type", Pylock, "lock-version = \"1.0\"\npackages = \"a\"\n"},
+		{"Package.resolved empty", Swift, ""},
+		{"Package.resolved without version", Swift, `{"pins": []}`},
+		{"Package.resolved wrong type", Swift, `{"version": 3, "pins": {}}`},
+		{"pubspec.lock empty", Pub, ""},
+		{"pubspec.lock without packages or sdks", Pub, "a: 1\n"},
+		{"pubspec.lock wrong type", Pub, "packages: [a]\n"},
+		{"renv.lock not JSON", CRAN, "{"},
+		{"renv.lock without Packages", CRAN, `{"R": {"Version": "4.4.1"}}`},
+		{"renv.lock wrong type", CRAN, `{"Packages": []}`},
+		{"Podfile.lock empty", CocoaPods, ""},
+		{"Podfile.lock without PODS", CocoaPods, "COCOAPODS: 1.15.2\n"},
+		{"Podfile.lock wrong type", CocoaPods, "PODS: a\n"},
 	} {
 		if _, err := Parse(tc.kind, []byte(tc.data)); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: err = %v, want ErrInvalid", tc.name, err)
@@ -271,11 +318,57 @@ func TestKindOf(t *testing.T) {
 		"pylock..toml":               "",
 		"pylock.toml.bak":            "",
 		"composer.json":              "",
+		"App/Package.resolved":       Swift,
+		"package.resolved":           "",
+		"app/pubspec.lock":           Pub,
+		"renv.lock":                  CRAN,
+		"ios/Podfile.lock":           CocoaPods,
+		"podfile.lock":               "",
 	} {
 		got, err := KindOf(path)
 		if got != want || (want == "") != errors.Is(err, ErrUnknownLockfile) {
 			t.Errorf("KindOf(%q) = %q, %v; want %q", path, got, err, want)
 		}
+	}
+}
+
+// TestParseEdges: a Package.resolved of SwiftPM before 5.6 has no registry pins,
+// and an renv.lock before renv 1.0 has no requirers.
+func TestParseEdges(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind Kind
+		data string
+		want []Dep
+	}{
+		{"Package.resolved version 1", Swift,
+			`{"object": {"pins": [{"package": "a", "repositoryURL": "https://example.test/a.git", "state": {"version": "1.0.0"}}]}, "version": 1}`,
+			nil},
+		{"renv.lock without Requirements", CRAN,
+			`{"Packages": {"b": {"Package": "b", "Version": "2.0", "Source": "Repository"}, "c": {"Version": "1.0", "Source": "Repository"}}}`,
+			[]Dep{{Name: "b", Version: "2.0"}, {Name: "c", Version: "1.0"}}},
+		{"pubspec.lock with a git and a hosted override", Pub,
+			"packages:\n  a:\n    dependency: \"direct overridden\"\n    source: hosted\n    version: \"1.0.0\"\n" +
+				"  b:\n    dependency: transitive\n    source: git\n    version: \"2.0.0\"\nsdks: {}\n",
+			[]Dep{{Name: "a", Version: "1.0.0"}}},
+		{"Podfile.lock with a pod from a podspec URL", CocoaPods,
+			"PODS:\n  - A (1.0)\n  - B (2.0):\n    - A (~> 1.0)\nEXTERNAL SOURCES:\n  B:\n    :podspec: https://example.test/B.podspec\n",
+			[]Dep{{Name: "A", Version: "1.0", RequiredBy: []string{"B"}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Parse(tc.kind, []byte(tc.data))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(got) == 0 && len(tc.want) == 0 {
+				return
+			}
+
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("deps =\n%+v\nwant\n%+v", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -443,6 +536,10 @@ func TestDevRecorded(t *testing.T) {
 		{NuGet, "testdata/packages.lock.json", false},
 		{GoSum, "testdata/go.sum", false},
 		{Pylock, "testdata/pylock.toml", false},
+		{Swift, "testdata/Package.resolved", false},
+		{Pub, "testdata/pubspec.lock", true},
+		{CRAN, "testdata/renv.lock", false},
+		{CocoaPods, "testdata/Podfile.lock", false},
 	} {
 		if got := DevRecorded(tc.kind, read(tc.file)); got != tc.want {
 			t.Errorf("DevRecorded(%s, %s) = %v, want %v", tc.kind, tc.file, got, tc.want)
@@ -461,6 +558,12 @@ func TestGraphRecorded(t *testing.T) {
 		{Pylock, "lock-version = \"1.0\"\n[[packages]]\nname = \"a\"\nversion = \"1\"\ndependencies = []\n", true},
 		{Pylock, "not toml [", false},
 		{GoSum, "", false},
+		{Swift, `{"version": 3, "pins": []}`, false},
+		{Pub, "packages: {}\n", false},
+		{CRAN, `{"Packages": {"a": {"Package": "a", "Version": "1", "Source": "Repository", "Requirements": []}}}`, true},
+		{CRAN, `{"Packages": {"a": {"Package": "a", "Version": "1", "Source": "Repository"}}}`, false},
+		{CRAN, "{", false},
+		{CocoaPods, "PODS: []\n", true},
 	} {
 		if got := GraphRecorded(tc.kind, []byte(tc.data)); got != tc.want {
 			t.Errorf("GraphRecorded(%s, %q) = %v, want %v", tc.kind, tc.data, got, tc.want)

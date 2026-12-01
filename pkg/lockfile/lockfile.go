@@ -4,8 +4,9 @@
 
 // Package lockfile reads the package versions a lockfile pins, for `oa check`:
 // composer.lock, npm's package-lock.json, pnpm-lock.yaml, yarn.lock, poetry.lock,
-// uv.lock, pylock.toml (PEP 751), Cargo.lock, Bundler's Gemfile.lock and
-// NuGet's packages.lock.json. It keeps only what a client fetches from a package
+// uv.lock, pylock.toml (PEP 751), Cargo.lock, Bundler's Gemfile.lock, NuGet's
+// packages.lock.json, go.sum, SwiftPM's Package.resolved, pubspec.lock (Dart and
+// Flutter), renv.lock (R) and CocoaPods' Podfile.lock. It keeps only what a client fetches from a package
 // registry: local, linked, bundled and VCS or file dependencies are left out,
 // since no registry serves them.
 package lockfile
@@ -50,6 +51,18 @@ const (
 	// GoSum is a Go module's go.sum: module versions only, with neither
 	// requirers (GraphRecorded) nor test-only modules.
 	GoSum Kind = "gosum"
+	// Swift is SwiftPM's Package.resolved: registry pins only, with neither
+	// requirers (GraphRecorded) nor development dependencies.
+	Swift Kind = "swift"
+	// Pub is a Dart or Flutter pubspec.lock. It records the direct development
+	// dependencies but no requirers (GraphRecorded).
+	Pub Kind = "pub"
+	// CRAN is R's renv.lock. It records no development dependencies, and
+	// requirers only since renv 1.0 (GraphRecorded).
+	CRAN Kind = "cran"
+	// CocoaPods is a Podfile.lock, by pod (a subspec is its pod). It records no
+	// development dependencies.
+	CocoaPods Kind = "cocoapods"
 )
 
 // Dep is one package version a lockfile pins. Dev reports that the lockfile
@@ -90,6 +103,10 @@ var kindByFile = []struct { //nolint:gochecknoglobals // read-only table
 	{"Gemfile.lock", Bundler},
 	{"packages.lock.json", NuGet},
 	{"go.sum", GoSum},
+	{"Package.resolved", Swift},
+	{"pubspec.lock", Pub},
+	{"renv.lock", CRAN},
+	{"Podfile.lock", CocoaPods},
 }
 
 // Files returns the lockfile names `oa check` reads, in a stable order: every
@@ -163,6 +180,14 @@ func Parse(kind Kind, data []byte) ([]Dep, error) {
 		deps, err = parseNuGet(data)
 	case GoSum:
 		deps, err = parseGoSum(data)
+	case Swift:
+		deps, err = parseSwift(data)
+	case Pub:
+		deps, err = parsePub(data)
+	case CRAN:
+		deps, err = parseCRAN(data)
+	case CocoaPods:
+		deps, err = parseCocoaPods(data)
 	default:
 		return nil, fmt.Errorf("%w: %q", ErrUnknownLockfile, kind)
 	}
@@ -176,11 +201,12 @@ func Parse(kind Kind, data []byte) ([]Dep, error) {
 
 // DevRecorded reports whether a lockfile of kind says which dependencies are
 // development-only, so that leaving them out means something: yarn.lock,
-// Cargo.lock, Gemfile.lock, packages.lock.json and pylock.toml never do, a
-// poetry.lock only when Poetry 2 (or a Poetry before 1.5) wrote it.
+// Cargo.lock, Gemfile.lock, packages.lock.json, pylock.toml, go.sum,
+// Package.resolved, renv.lock and Podfile.lock never do, a poetry.lock only when
+// Poetry 2 (or a Poetry before 1.5) wrote it.
 func DevRecorded(kind Kind, data []byte) bool {
 	switch kind {
-	case Yarn, Cargo, Bundler, NuGet, Pylock, GoSum:
+	case Yarn, Cargo, Bundler, NuGet, Pylock, GoSum, Swift, CRAN, CocoaPods:
 		return false
 	case Poetry:
 		return poetryRecordsDev(data)
@@ -192,12 +218,15 @@ func DevRecorded(kind Kind, data []byte) bool {
 // GraphRecorded reports whether a lockfile of kind says which locked package
 // requires which, so that a Dep without RequiredBy is one the project requires
 // itself: every format does, except a pylock.toml without dependency lists
-// (what uv export and pip lock write).
+// (what uv export and pip lock write), an renv.lock without Requirements (renv
+// before 1.0), go.sum, Package.resolved and pubspec.lock.
 func GraphRecorded(kind Kind, data []byte) bool {
 	switch kind {
 	case Pylock:
 		return pylockRecordsGraph(data)
-	case GoSum:
+	case CRAN:
+		return renvRecordsGraph(data)
+	case GoSum, Swift, Pub:
 		return false
 	default:
 		return true

@@ -1,0 +1,9 @@
+{
+  "originHash" : "3f1c0d7e",
+  "pins" : [
+    { "identity" : "acme.logging", "kind" : "registry", "location" : "acme.logging", "state" : { "version" : "1.9.0" } },
+    { "identity" : "acme.networking", "kind" : "registry", "location" : "acme.networking", "state" : { "version" : "2.4.1" } },
+    { "identity" : "swift-collections", "kind" : "remoteSourceControl", "location" : "https://github.com/apple/swift-collections.git", "state" : { "revision" : "671108c96644956dddcd89dd59c203dcdb36cec7", "version" : "1.1.4" } }
+  ],
+  "version" : 3
+}

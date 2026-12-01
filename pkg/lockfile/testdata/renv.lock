@@ -1,0 +1,14 @@
+{
+  "R": { "Version": "4.4.1", "Repositories": [ { "Name": "OA", "URL": "https://oa.example.test/repos/cran/cran" } ] },
+  "Packages": {
+    "R6": { "Package": "R6", "Version": "2.5.1", "Source": "Repository", "Repository": "OA", "Requirements": ["R"] },
+    "askpass": { "Package": "askpass", "Version": "1.2.0", "Source": "Repository", "Repository": "OA", "Requirements": ["sys"] },
+    "curl": { "Package": "curl", "Version": "5.2.1", "Source": "Repository", "Repository": "OA", "Requirements": ["R"] },
+    "httr": { "Package": "httr", "Version": "1.4.7", "Source": "Repository", "Repository": "OA", "Requirements": ["R", "R6", "curl", "jsonlite", "mime", "openssl"] },
+    "jsonlite": { "Package": "jsonlite", "Version": "1.8.8", "Source": "Repository", "Repository": "OA", "Requirements": ["methods"] },
+    "mime": { "Package": "mime", "Version": "0.12", "Source": "Repository", "Repository": "OA", "Requirements": ["tools"] },
+    "openssl": { "Package": "openssl", "Version": "2.1.1", "Source": "Repository", "Repository": "OA", "Requirements": ["askpass"] },
+    "sys": { "Package": "sys", "Version": "3.4.2", "Source": "Repository", "Repository": "OA", "Requirements": [] },
+    "acmeutils": { "Package": "acmeutils", "Version": "0.3.0", "Source": "GitHub", "RemoteType": "github", "RemoteUsername": "acme", "RemoteRepo": "acmeutils", "RemoteSha": "9b1f0c2" }
+  }
+}
