@@ -79,8 +79,9 @@ type StorageConfig struct {
 	// Path is the directory of the filesystem backend.
 	Path string `yaml:"path"`
 	// Options are free-form backend options. The environment form is
-	// comma-separated key=value pairs, merged over the YAML keys. None of the
-	// github-actions reads prefix, readOnly and maxBlobBytes.
+	// comma-separated key=value pairs, merged over the YAML keys. The
+	// github-actions backend reads prefix, publish, concurrentJobs,
+	// maxBlobBytes and maxLocalBytes.
 	Options map[string]string `yaml:"options"`
 	// ForcePathStyle uses path-style S3 addressing (required for MinIO, Garage
 	// and SeaweedFS).

@@ -16,6 +16,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -24,20 +25,24 @@ import (
 )
 
 type githubCacheFake struct {
-	mu          sync.Mutex
-	objects     map[string][]byte
-	blocks      map[string]map[string][]byte
-	pending     map[string][]byte
-	calls       []string
-	badAuth     bool
-	failMethod  string
-	badMatch    bool
-	redirect    bool
-	reservation bool
-	base        string
+	mu             sync.Mutex
+	objects        map[string][]byte
+	blocks         map[string]map[string][]byte
+	pending        map[string][]byte
+	calls          []string
+	badAuth        bool
+	failMethod     string
+	badMatch       bool
+	redirect       bool
+	reservation    bool
+	camel          bool
+	failStatus     int
+	failCount      int
+	uploadFailures int
+	base           string
 }
 
-func newGitHubCacheFake(t *testing.T) (*githubCacheFake, *GitHubActionsBlobStore) {
+func newGitHubCacheFake(t *testing.T) (*githubCacheFake, *githubCacheRemote) {
 	t.Helper()
 	fake := &githubCacheFake{
 		objects: make(map[string][]byte),
@@ -49,8 +54,9 @@ func newGitHubCacheFake(t *testing.T) (*githubCacheFake, *GitHubActionsBlobStore
 	fake.base = server.URL
 	t.Setenv("ACTIONS_RESULTS_URL", server.URL)
 	t.Setenv("ACTIONS_RUNTIME_TOKEN", "test-runtime-secret")
+	t.Setenv("ACTIONS_RUNTIME_TOKEN_FILE", "")
 	t.Setenv("ACTIONS_CACHE_MODE", "")
-	store, err := NewGitHubActionsBlobStore(StorageConfig{
+	store, err := newGitHubCacheRemote(StorageConfig{
 		SpoolPath: t.TempDir(), Options: map[string]string{"readOnly": "false"},
 	})
 	if err != nil {
@@ -58,6 +64,8 @@ func newGitHubCacheFake(t *testing.T) (*githubCacheFake, *GitHubActionsBlobStore
 	}
 	// Retain the production redirect policy, trusting only this TLS test certificate.
 	store.api.client.Transport = server.Client().Transport
+	store.api.readPace.interval = 0
+	store.api.writePace.interval = 0
 	return fake, store
 }
 
@@ -94,8 +102,19 @@ func (f *githubCacheFake) serveAPI(w http.ResponseWriter, r *http.Request) {
 	method := strings.TrimPrefix(r.URL.Path, githubCacheService)
 	f.calls = append(f.calls, method)
 	if method == f.failMethod {
-		http.Error(w, "test-runtime-secret https://secret?sig=do-not-leak", http.StatusForbidden)
-		return
+		if f.failStatus == 0 || f.failCount > 0 {
+			if f.failStatus == 0 {
+				f.failStatus = http.StatusForbidden
+				f.failCount = -1
+			}
+			f.failCount--
+			http.Error(w, "test-runtime-secret https://secret?sig=do-not-leak", f.failStatus)
+			return
+		}
+		if f.failCount < 0 {
+			http.Error(w, "test-runtime-secret", f.failStatus)
+			return
+		}
 	}
 	var in githubCacheRequest
 	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
@@ -134,13 +153,25 @@ func (f *githubCacheFake) serveAPI(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	_ = json.NewEncoder(w).Encode(out)
+	if f.camel {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"ok": out.OK, "signedUploadUrl": out.UploadURL,
+			"signedDownloadUrl": out.DownloadURL, "matchedKey": out.MatchedKey,
+		})
+	} else {
+		_ = json.NewEncoder(w).Encode(out)
+	}
 }
 
 func (f *githubCacheFake) serveUpload(w http.ResponseWriter, r *http.Request, key string) {
 	body, err := io.ReadAll(r.Body)
 	if err != nil || r.URL.Query().Get("sig") != "do-not-leak" {
 		w.WriteHeader(http.StatusBadRequest)
+		return
+	}
+	if f.uploadFailures > 0 {
+		f.uploadFailures--
+		w.WriteHeader(http.StatusServiceUnavailable)
 		return
 	}
 	switch r.URL.Query().Get("comp") {
@@ -182,11 +213,11 @@ func githubTestDigest(data []byte) string {
 
 func TestGitHubActionsConfiguration(t *testing.T) {
 	_, store := newGitHubCacheFake(t)
-	if _, err := NewBlobStore(StorageConfig{Type: "github-actions"}); err != nil {
+	if _, err := NewBlobStore(StorageConfig{Type: "github-actions", Path: t.TempDir()}); err != nil {
 		t.Fatal(err)
 	}
 	cfg := StorageConfig{}
-	reader, err := NewGitHubActionsBlobStore(cfg)
+	reader, err := newGitHubCacheRemote(cfg)
 	if err != nil || !reader.readOnly {
 		t.Fatalf("expected read-only default: %v", err)
 	}
@@ -202,13 +233,13 @@ func TestGitHubActionsConfiguration(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, err := NewGitHubActionsBlobStore(tt.cfg); !errors.Is(err, ErrGitHubCacheConfig) {
+			if _, err := newGitHubCacheRemote(tt.cfg); !errors.Is(err, ErrGitHubCacheConfig) {
 				t.Fatalf("expected configuration rejection, got %v", err)
 			}
 		})
 	}
 	t.Setenv("ACTIONS_RESULTS_URL", "http://example.com")
-	if _, err := NewGitHubActionsBlobStore(cfg); !errors.Is(err, ErrGitHubCacheConfig) {
+	if _, err := newGitHubCacheRemote(cfg); !errors.Is(err, ErrGitHubCacheConfig) {
 		t.Fatalf("expected TLS requirement: %v", err)
 	}
 }
@@ -261,7 +292,7 @@ func TestGitHubActionsRoundTrip(t *testing.T) {
 	}
 }
 
-func assertGitHubCacheMetadata(t *testing.T, store *GitHubActionsBlobStore, id string, size int) {
+func assertGitHubCacheMetadata(t *testing.T, store *githubCacheRemote, id string, size int) {
 	t.Helper()
 	exists, err := store.Exists(t.Context(), id)
 	if err != nil || !exists {
@@ -401,5 +432,58 @@ func TestGitHubActionsBadUploadDigest(t *testing.T) {
 	_, err := store.Put(t.Context(), strings.NewReader("wrong"), map[string]string{"sha256": githubTestDigest([]byte("right"))})
 	if !errors.Is(err, ErrDigestMismatch) || len(fake.calls) != 0 {
 		t.Fatalf("invalid bytes reached cache service: %v %v", err, fake.calls)
+	}
+}
+
+func TestGitHubActionsCamelCaseAndRetry(t *testing.T) {
+	fake, store := newGitHubCacheFake(t)
+	data := []byte("retry body")
+	id := githubTestDigest(data)
+	key, _ := store.key(id)
+	fake.objects[key] = data
+	fake.camel = true
+	fake.failMethod = "GetCacheEntryDownloadURL"
+	fake.failStatus = http.StatusTooManyRequests
+	fake.failCount = 1
+	rc, err := store.Get(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = rc.Close()
+	if len(fake.calls) != 2 {
+		t.Fatalf("expected one bounded retry: %v", fake.calls)
+	}
+}
+
+func TestGitHubActionsUploadRetriesWholeBlock(t *testing.T) {
+	fake, store := newGitHubCacheFake(t)
+	fake.uploadFailures = 1
+	data := bytes.Repeat([]byte("retry upload"), 100)
+	id := githubTestDigest(data)
+	if _, err := store.Put(t.Context(), bytes.NewReader(data), map[string]string{"sha256": id}); err != nil {
+		t.Fatal(err)
+	}
+	key, _ := store.key(id)
+	if !bytes.Equal(fake.objects[key], data) {
+		t.Fatal("retry did not rewind the full block")
+	}
+}
+
+func TestGitHubActionsRuntimeTokenFile(t *testing.T) {
+	newGitHubCacheFake(t)
+	name := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(name, []byte("mounted-runtime-token\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("ACTIONS_RUNTIME_TOKEN_FILE", name)
+	token, err := githubRuntimeToken()
+	if err != nil || token != "mounted-runtime-token" {
+		t.Fatalf("mounted token not read: %v", err)
+	}
+	if err := os.Chmod(name, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := githubRuntimeToken(); !errors.Is(err, ErrGitHubCacheConfig) {
+		t.Fatalf("world-readable token accepted: %v", err)
 	}
 }

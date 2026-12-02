@@ -84,7 +84,9 @@ storage:
   # type: github-actions
   # options:
   #   prefix: openartifact-blob-v1
-  #   readOnly: "true"
+  #   publish: "false"
+  #   concurrentJobs: "30"
+  #   maxLocalBytes: "4294967296"
   #   maxBlobBytes: "1073741824"
   # Pass ACTIONS_RESULTS_URL and ACTIONS_RUNTIME_TOKEN from the job environment.
   path: "/var/lib/artifacts"

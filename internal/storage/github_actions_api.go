@@ -7,6 +7,7 @@ package storage
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -17,16 +18,44 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
 const githubCacheService = "/twirp/github.actions.results.api.v1.CacheService/"
 
 type githubCacheAPI struct {
-	base    *url.URL
-	token   string
-	client  *http.Client
-	version string
+	base      *url.URL
+	token     string
+	client    *http.Client
+	version   string
+	readPace  githubCachePace
+	writePace githubCachePace
+}
+
+type githubCachePace struct {
+	mu       sync.Mutex
+	next     time.Time
+	interval time.Duration
+}
+
+func (p *githubCachePace) wait(ctx context.Context) error {
+	p.mu.Lock()
+	now := time.Now()
+	at := p.next
+	if at.Before(now) {
+		at = now
+	}
+	p.next = at.Add(p.interval)
+	p.mu.Unlock()
+	timer := time.NewTimer(time.Until(at))
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
 }
 
 type githubCacheRequest struct {
@@ -36,10 +65,13 @@ type githubCacheRequest struct {
 }
 
 type githubCacheResponse struct {
-	OK          bool   `json:"ok"`
-	UploadURL   string `json:"signed_upload_url"`
-	DownloadURL string `json:"signed_download_url"`
-	MatchedKey  string `json:"matched_key"`
+	OK            bool   `json:"ok"`
+	UploadURL     string `json:"signed_upload_url"`
+	DownloadURL   string `json:"signed_download_url"`
+	MatchedKey    string `json:"matched_key"`
+	UploadCamel   string `json:"signedUploadUrl,omitempty"`   //nolint:tagliatelle // GitHub protobuf JSON spelling.
+	DownloadCamel string `json:"signedDownloadUrl,omitempty"` //nolint:tagliatelle // GitHub protobuf JSON spelling.
+	MatchedCamel  string `json:"matchedKey,omitempty"`        //nolint:tagliatelle // GitHub protobuf JSON spelling.
 }
 
 func newGitHubCacheAPI(endpoint, token string) (*githubCacheAPI, error) {
@@ -55,31 +87,79 @@ func newGitHubCacheAPI(endpoint, token string) (*githubCacheAPI, error) {
 }
 
 func (a *githubCacheAPI) call(ctx context.Context, method string, in githubCacheRequest) (githubCacheResponse, error) {
+	// Retry transient service responses with the same immutable key/version.
+	// A lost reservation response is handled by the publisher's verified lookup.
 	var out githubCacheResponse
+	var err error
+	for attempt := range 3 {
+		var retry time.Duration
+		out, retry, err = a.callOnce(ctx, method, in)
+		if retry == 0 || attempt == 2 {
+			return out, err
+		}
+		// Jitter only schedules retries; it is not used for secrets or identifiers.
+		timer := time.NewTimer(retry + githubRetryJitter())
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return out, ctx.Err()
+		case <-timer.C:
+		}
+	}
+	return out, err
+}
+
+func (a *githubCacheAPI) callOnce(ctx context.Context, method string, in githubCacheRequest) (githubCacheResponse, time.Duration, error) {
+	var out githubCacheResponse
+	pace := &a.writePace
+	if method == "GetCacheEntryDownloadURL" {
+		pace = &a.readPace
+	}
+	if err := pace.wait(ctx); err != nil {
+		return out, 0, err
+	}
 	data, err := json.Marshal(in)
 	if err != nil {
-		return out, err
+		return out, 0, err
 	}
 	target := a.base.ResolveReference(&url.URL{Path: githubCacheService + method})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), bytes.NewReader(data))
 	if err != nil {
-		return out, ErrGitHubCacheTransfer
+		return out, 0, ErrGitHubCacheTransfer
 	}
 	req.Header.Set("Authorization", "Bearer "+a.token)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return out, cacheTransportError(ctx)
+		return out, 0, cacheTransportError(ctx)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		// Service messages can contain URLs or credentials. Status is sufficient.
-		return out, fmt.Errorf("%w: %s HTTP %d", ErrGitHubCacheTransfer, method, resp.StatusCode)
+		var retry time.Duration
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+			retry = time.Second
+			if seconds, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && seconds > 0 {
+				retry = min(time.Duration(seconds)*time.Second, time.Minute)
+			} else if at, err := http.ParseTime(resp.Header.Get("Retry-After")); err == nil && at.After(time.Now()) {
+				retry = min(time.Until(at), time.Minute)
+			}
+		}
+		return out, retry, fmt.Errorf("%w: %s HTTP %d", ErrGitHubCacheTransfer, method, resp.StatusCode)
 	}
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&out); err != nil {
-		return out, fmt.Errorf("%w: invalid %s response", ErrGitHubCacheTransfer, method)
+		return out, 0, fmt.Errorf("%w: invalid %s response", ErrGitHubCacheTransfer, method)
 	}
-	return out, nil
+	if out.UploadURL == "" {
+		out.UploadURL = out.UploadCamel
+	}
+	if out.DownloadURL == "" {
+		out.DownloadURL = out.DownloadCamel
+	}
+	if out.MatchedKey == "" {
+		out.MatchedKey = out.MatchedCamel
+	}
+	return out, 0, nil
 }
 
 func (a *githubCacheAPI) lookup(ctx context.Context, key string) (string, error) {
@@ -203,13 +283,43 @@ func (a *githubCacheAPI) put(ctx context.Context, location string, data io.Reade
 	}
 	headers.Set("X-Ms-Version", "2021-12-02")
 	headers.Set("X-Ms-Date", time.Now().UTC().Format(http.TimeFormat))
-	resp, err := a.transfer(ctx, http.MethodPut, location, data, size, headers)
-	if err != nil {
-		return err
+	for attempt := range 3 {
+		if attempt > 0 && data != http.NoBody {
+			seeker, ok := data.(io.Seeker)
+			if !ok {
+				return ErrGitHubCacheTransfer
+			}
+			if _, err := seeker.Seek(0, io.SeekStart); err != nil {
+				return ErrGitHubCacheTransfer
+			}
+		}
+		resp, err := a.transfer(ctx, http.MethodPut, location, data, size, headers)
+		if err != nil {
+			return err
+		}
+		status := resp.StatusCode
+		_ = resp.Body.Close()
+		if status == http.StatusCreated {
+			return nil
+		}
+		if attempt == 2 || (status != http.StatusTooManyRequests && status < 500) {
+			return fmt.Errorf("%w: upload HTTP %d", ErrGitHubCacheTransfer, status)
+		}
+		timer := time.NewTimer(time.Second + githubRetryJitter())
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusCreated {
-		return fmt.Errorf("%w: upload HTTP %d", ErrGitHubCacheTransfer, resp.StatusCode)
+	return ErrGitHubCacheTransfer
+}
+
+func githubRetryJitter() time.Duration {
+	var value [1]byte
+	if _, err := rand.Read(value[:]); err != nil {
+		return 0
 	}
-	return nil
+	return time.Duration(value[0]) * time.Millisecond
 }

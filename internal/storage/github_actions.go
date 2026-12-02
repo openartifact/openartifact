@@ -15,6 +15,8 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
+	"sync"
 	"time"
 )
 
@@ -27,31 +29,41 @@ var (
 	githubCachePrefixRE    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
 )
 
-// GitHubActionsBlobStore stores raw, content-addressed blobs in Actions Cache v2.
+// githubCacheRemote stores raw, content-addressed blobs in Actions Cache v2.
 // Its private wire version deliberately differs from actions/cache tar archives.
 // Metadata (including repository paths and OCI tags) remains in PostgreSQL.
-type GitHubActionsBlobStore struct {
-	api      *githubCacheAPI
-	prefix   string
-	readOnly bool
-	maxBytes int64
-	spoolDir string
+type githubCacheRemote struct {
+	api         *githubCacheAPI
+	prefix      string
+	readOnly    bool
+	maxBytes    int64
+	spoolDir    string
+	spoolBudget *githubCacheBudget
 }
 
-// NewGitHubActionsBlobStore opens the job-scoped Actions Cache service. Runtime
+// newGitHubCacheRemote opens the job-scoped Actions Cache service. Runtime
 // credentials come only from the environment, never from database-backed config.
 // Options: prefix, readOnly (default true), maxBlobBytes (default 1 GiB).
-func NewGitHubActionsBlobStore(cfg StorageConfig) (*GitHubActionsBlobStore, error) {
+func newGitHubCacheRemote(cfg StorageConfig) (*githubCacheRemote, error) {
 	if cfg.SafeDial || cfg.Endpoint != "" {
 		return nil, fmt.Errorf("%w: only operator runtime configuration is supported", ErrGitHubCacheConfig)
 	}
 
 	endpoint := os.Getenv("ACTIONS_RESULTS_URL")
-	token := os.Getenv("ACTIONS_RUNTIME_TOKEN")
+	token, err := githubRuntimeToken()
+	if err != nil {
+		return nil, err
+	}
 	api, err := newGitHubCacheAPI(endpoint, token)
 	if err != nil {
 		return nil, err
 	}
+	jobs, err := githubConcurrentJobs(cfg.Options["concurrentJobs"])
+	if err != nil {
+		return nil, err
+	}
+	api.readPace.interval = time.Minute * time.Duration(jobs) / 1200
+	api.writePace.interval = time.Minute * time.Duration(jobs) / 150
 
 	prefix := cfg.Options["prefix"]
 	if prefix == "" {
@@ -83,10 +95,42 @@ func NewGitHubActionsBlobStore(cfg StorageConfig) (*GitHubActionsBlobStore, erro
 	if err != nil {
 		return nil, err
 	}
-	return &GitHubActionsBlobStore{api: api, prefix: prefix, readOnly: readOnly, maxBytes: maxBytes, spoolDir: spool}, nil
+	return &githubCacheRemote{api: api, prefix: prefix, readOnly: readOnly, maxBytes: maxBytes, spoolDir: spool}, nil
 }
 
-func (s *GitHubActionsBlobStore) key(id string) (string, error) {
+func githubConcurrentJobs(value string) (int64, error) {
+	if value == "" {
+		return 1, nil
+	}
+	jobs, err := strconv.ParseInt(value, 10, 64)
+	if err != nil || jobs < 1 || jobs > 1000 {
+		return 0, fmt.Errorf("%w: concurrentJobs must be between 1 and 1000", ErrGitHubCacheConfig)
+	}
+	return jobs, nil
+}
+
+func githubRuntimeToken() (string, error) {
+	name := os.Getenv("ACTIONS_RUNTIME_TOKEN_FILE")
+	if name == "" {
+		return os.Getenv("ACTIONS_RUNTIME_TOKEN"), nil
+	}
+	file, err := os.Open(name) // #nosec G703 -- operator-supplied secret mount, never request or database input.
+	if err != nil {
+		return "", fmt.Errorf("%w: cannot open runtime token file", ErrGitHubCacheConfig)
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 {
+		return "", fmt.Errorf("%w: runtime token file must be owner-only and regular", ErrGitHubCacheConfig)
+	}
+	data, err := io.ReadAll(io.LimitReader(file, 64<<10+1))
+	if err != nil || len(data) > 64<<10 {
+		return "", fmt.Errorf("%w: invalid runtime token file", ErrGitHubCacheConfig)
+	}
+	return strings.TrimSpace(string(data)), nil
+}
+
+func (s *githubCacheRemote) key(id string) (string, error) {
 	if err := ValidateBlobID(id); err != nil {
 		return "", err
 	}
@@ -95,7 +139,7 @@ func (s *GitHubActionsBlobStore) key(id string) (string, error) {
 
 // Put verifies all bytes before reserving and uploading one immutable entry.
 // Success means FinalizeCacheEntryUpload completed, not merely that bytes were sent.
-func (s *GitHubActionsBlobStore) Put(ctx context.Context, data io.Reader, metadata map[string]string) (string, error) {
+func (s *githubCacheRemote) Put(ctx context.Context, data io.Reader, metadata map[string]string) (string, error) {
 	if s.readOnly {
 		return "", ErrGitHubCacheReadOnly
 	}
@@ -126,7 +170,7 @@ func (s *GitHubActionsBlobStore) Put(ctx context.Context, data io.Reader, metada
 	return id, nil
 }
 
-func (s *GitHubActionsBlobStore) verifyExisting(ctx context.Context, id string) (bool, error) {
+func (s *githubCacheRemote) verifyExisting(ctx context.Context, id string) (bool, error) {
 	rc, err := s.Get(ctx, id)
 	if errors.Is(err, ErrBlobNotFound) {
 		return false, nil
@@ -139,7 +183,7 @@ func (s *GitHubActionsBlobStore) verifyExisting(ctx context.Context, id string) 
 
 // Get checks the entire digest before exposing any bytes. Signed download URLs
 // stay inside the backend; neither runtime tokens nor URLs reach callers.
-func (s *GitHubActionsBlobStore) Get(ctx context.Context, id string) (io.ReadCloser, error) {
+func (s *githubCacheRemote) Get(ctx context.Context, id string) (io.ReadCloser, error) {
 	key, err := s.key(id)
 	if err != nil {
 		return nil, err
@@ -169,11 +213,24 @@ func (s *GitHubActionsBlobStore) Get(ctx context.Context, id string) (io.ReadClo
 	return &githubCacheFile{File: file, release: release}, nil
 }
 
-func (s *GitHubActionsBlobStore) spool(ctx context.Context, data io.Reader, id string) (*os.File, int64, func(), error) {
+func (s *githubCacheRemote) spool(ctx context.Context, data io.Reader, id string) (*os.File, int64, func(), error) {
+	var reservation *githubBudgetReader
+	if s.spoolBudget != nil {
+		reservation = &githubBudgetReader{source: data, budget: s.spoolBudget}
+		data = reservation
+	}
+	releaseBudget := func() {
+		if reservation != nil {
+			reservation.budget.mu.Lock()
+			reservation.budget.used -= reservation.n
+			reservation.budget.mu.Unlock()
+		}
+	}
 	// Limit even unknown-length and dishonest HTTP responses before allocating disk.
 	reader := &githubCacheReader{canceled: ctx.Err, reader: io.LimitReader(data, s.maxBytes+1)}
 	file, size, err := spoolVerified(reader, id, s.spoolDir, "github-cache-*.tmp")
 	if err != nil {
+		releaseBudget()
 		if reader.n > s.maxBytes {
 			return nil, 0, nil, ErrGitHubCacheSize
 		}
@@ -182,6 +239,7 @@ func (s *GitHubActionsBlobStore) spool(ctx context.Context, data io.Reader, id s
 	release := func() {
 		_ = file.Close()
 		_ = os.Remove(file.Name())
+		releaseBudget()
 	}
 	if size > s.maxBytes {
 		release()
@@ -209,15 +267,16 @@ type githubCacheFile struct {
 	*os.File
 
 	release func()
+	once    sync.Once
 }
 
 func (f *githubCacheFile) Close() error {
-	f.release()
+	f.once.Do(f.release)
 	return nil
 }
 
 // GetFrom verifies the complete blob before seeking to the requested offset.
-func (s *GitHubActionsBlobStore) GetFrom(ctx context.Context, id string, offset int64) (io.ReadCloser, error) {
+func (s *githubCacheRemote) GetFrom(ctx context.Context, id string, offset int64) (io.ReadCloser, error) {
 	if offset < 0 {
 		return nil, ErrOffsetOutOfRange
 	}
@@ -230,7 +289,7 @@ func (s *GitHubActionsBlobStore) GetFrom(ctx context.Context, id string, offset 
 
 // Delete cannot delete a cache entry with a job runtime token. Report the
 // unsupported operation instead of falsely acknowledging physical deletion.
-func (s *GitHubActionsBlobStore) Delete(_ context.Context, id string) error {
+func (s *githubCacheRemote) Delete(_ context.Context, id string) error {
 	if _, err := s.key(id); err != nil {
 		return err
 	}
@@ -238,7 +297,7 @@ func (s *GitHubActionsBlobStore) Delete(_ context.Context, id string) error {
 }
 
 // Exists checks for an accessible, committed cache entry.
-func (s *GitHubActionsBlobStore) Exists(ctx context.Context, id string) (bool, error) {
+func (s *githubCacheRemote) Exists(ctx context.Context, id string) (bool, error) {
 	_, err := s.GetSize(ctx, id)
 	if errors.Is(err, ErrBlobNotFound) {
 		return false, nil
@@ -247,7 +306,7 @@ func (s *GitHubActionsBlobStore) Exists(ctx context.Context, id string) (bool, e
 }
 
 // GetMetadata returns content identity and size; package metadata is in PostgreSQL.
-func (s *GitHubActionsBlobStore) GetMetadata(ctx context.Context, id string) (map[string]string, error) {
+func (s *githubCacheRemote) GetMetadata(ctx context.Context, id string) (map[string]string, error) {
 	size, err := s.GetSize(ctx, id)
 	if err != nil {
 		return nil, err
@@ -256,7 +315,7 @@ func (s *GitHubActionsBlobStore) GetMetadata(ctx context.Context, id string) (ma
 }
 
 // GetSize checks the signed object rather than assuming a lookup implies existence.
-func (s *GitHubActionsBlobStore) GetSize(ctx context.Context, id string) (int64, error) {
+func (s *githubCacheRemote) GetSize(ctx context.Context, id string) (int64, error) {
 	key, err := s.key(id)
 	if err != nil {
 		return 0, err
@@ -283,17 +342,17 @@ func (s *GitHubActionsBlobStore) GetSize(ctx context.Context, id string) (int64,
 }
 
 // ExistsBySHA256 checks the exact content-addressed key.
-func (s *GitHubActionsBlobStore) ExistsBySHA256(ctx context.Context, id string) (string, bool, error) {
+func (s *githubCacheRemote) ExistsBySHA256(ctx context.Context, id string) (string, bool, error) {
 	return existsByID(ctx, s, id)
 }
 
 // List is unsupported by the job-scoped runtime API.
-func (s *GitHubActionsBlobStore) List(context.Context, string, int) ([]string, string, error) {
+func (s *githubCacheRemote) List(context.Context, string, int) ([]string, string, error) {
 	return nil, "", ErrListNotSupported
 }
 
 // PresignURL is intentionally unsupported: reads must pass digest verification.
-func (s *GitHubActionsBlobStore) PresignURL(context.Context, string, time.Duration) (string, error) {
+func (s *githubCacheRemote) PresignURL(context.Context, string, time.Duration) (string, error) {
 	return "", ErrPresignNotSupported
 }
 

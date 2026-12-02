@@ -1,0 +1,207 @@
+// SPDX-FileCopyrightText: The OpenArtifact Authors
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package storage
+
+import (
+	"bytes"
+	"errors"
+	"io"
+	"sync"
+	"testing"
+	"time"
+)
+
+func newGitHubOverlay(t *testing.T) (*githubCacheFake, *GitHubActionsBlobStore) {
+	t.Helper()
+	fake, remote := newGitHubCacheFake(t)
+	local, err := NewFilesystemStore(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &GitHubActionsBlobStore{
+		local: local, remote: remote,
+		budget: githubCacheBudget{
+			limit: 4 << 30, sizes: make(map[string]int64), deleted: make(map[string]bool),
+		},
+	}
+	remote.spoolBudget = &store.budget
+	return fake, store
+}
+
+func TestGitHubOverlayOfflineLocalWrites(t *testing.T) {
+	fake, store := newGitHubOverlay(t)
+	data := []byte("a local metadata worker result")
+	id := githubTestDigest(data)
+	got, err := store.Put(t.Context(), bytes.NewReader(data), map[string]string{"sha256": id})
+	if err != nil || got != id {
+		t.Fatalf("local write: %q %v", got, err)
+	}
+	if len(fake.calls) != 0 {
+		t.Fatal("ordinary local writes contacted the remote service")
+	}
+	if err := store.Publish(t.Context(), id); !errors.Is(err, ErrGitHubCacheReadOnly) {
+		t.Fatalf("reader published: %v", err)
+	}
+	assertOverlayBytes(t, store, id, data)
+}
+
+func assertOverlayBytes(t *testing.T, store *GitHubActionsBlobStore, id string, want []byte) {
+	t.Helper()
+	rc, err := store.Get(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(rc)
+	_ = rc.Close()
+	if err != nil || !bytes.Equal(got, want) {
+		t.Fatalf("read: %q %v", got, err)
+	}
+}
+
+func TestGitHubOverlayRemoteFillAndEviction(t *testing.T) {
+	fake, store := newGitHubOverlay(t)
+	data := []byte("remote layer")
+	id := githubTestDigest(data)
+	key := "openartifact-blob-v1-" + id
+	fake.objects[key] = data
+	assertOverlayBytes(t, store, id, data)
+	if len(fake.calls) != 1 {
+		t.Fatalf("unexpected restore calls: %v", fake.calls)
+	}
+	delete(fake.objects, key)
+	assertOverlayBytes(t, store, id, data)
+	if len(fake.calls) != 1 {
+		t.Fatal("local hit fetched a remote object again")
+	}
+	if err := store.Delete(t.Context(), id); err != nil {
+		t.Fatal(err)
+	}
+	fake.objects[key] = data
+	if _, err := store.Get(t.Context(), id); !errors.Is(err, ErrBlobNotFound) {
+		t.Fatalf("deleted blob reappeared from the remote cache: %v", err)
+	}
+	if _, err := store.Put(t.Context(), bytes.NewReader(data), map[string]string{"sha256": id}); err != nil {
+		t.Fatal(err)
+	}
+	assertOverlayBytes(t, store, id, data)
+}
+
+func TestGitHubOverlayUnavailableCacheDoesNotBlockRefill(t *testing.T) {
+	fake, store := newGitHubOverlay(t)
+	fake.failMethod = "GetCacheEntryDownloadURL"
+	data := []byte("fresh upstream body")
+	id := githubTestDigest(data)
+	if _, err := store.Get(t.Context(), id); !errors.Is(err, ErrBlobNotFound) {
+		t.Fatalf("cache failure did not become a local miss: %v", err)
+	}
+	if _, err := store.Put(t.Context(), bytes.NewReader(data), map[string]string{"sha256": id}); err != nil {
+		t.Fatal(err)
+	}
+	assertOverlayBytes(t, store, id, data)
+	if err := store.HealthCheck(t.Context()); !errors.Is(err, ErrGitHubCacheTransfer) {
+		t.Fatalf("health hid access denial: %v", err)
+	}
+}
+
+func TestGitHubOverlayPublicationFailureRetainsLocalBlob(t *testing.T) {
+	fake, store := newGitHubOverlay(t)
+	fake.failMethod = "CreateCacheEntry"
+	store.publish = true
+	data := []byte("still usable locally")
+	id := githubTestDigest(data)
+	if _, err := store.Put(t.Context(), bytes.NewReader(data), map[string]string{"sha256": id}); err != nil {
+		t.Fatal(err)
+	}
+	assertOverlayBytes(t, store, id, data)
+	if err := store.Publish(t.Context(), id); !errors.Is(err, ErrGitHubCacheTransfer) {
+		t.Fatalf("explicit publication did not report failure: %v", err)
+	}
+}
+
+func TestGitHubOverlayCoalescesConcurrentRestores(t *testing.T) {
+	fake, store := newGitHubOverlay(t)
+	data := bytes.Repeat([]byte("layer"), 4096)
+	id := githubTestDigest(data)
+	fake.objects["openartifact-blob-v1-"+id] = data
+	var group sync.WaitGroup
+	failures := make(chan error, 20)
+	for range 20 {
+		group.Go(func() {
+			rc, err := store.Get(t.Context(), id)
+			if err == nil {
+				_, err = io.Copy(io.Discard, rc)
+				_ = rc.Close()
+			}
+			failures <- err
+		})
+	}
+	group.Wait()
+	close(failures)
+	for err := range failures {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(fake.calls) != 1 {
+		t.Fatalf("wanted one shared restore, got %v", fake.calls)
+	}
+	if store.budget.used != int64(len(data)) {
+		t.Fatalf("incorrect local payload accounting: %d", store.budget.used)
+	}
+}
+
+func TestGitHubOverlayDiskBudget(t *testing.T) {
+	_, store := newGitHubOverlay(t)
+	store.budget.limit = 5
+	data := []byte("too large")
+	id := githubTestDigest(data)
+	if _, err := store.Put(t.Context(), bytes.NewReader(data), map[string]string{"sha256": id}); !errors.Is(err, ErrGitHubCacheDiskBudget) {
+		t.Fatalf("write exceeded payload budget: %v", err)
+	}
+	if store.budget.used != 0 {
+		t.Fatalf("failed write leaked budget: %d", store.budget.used)
+	}
+	if exists, err := store.local.Exists(t.Context(), id); err != nil || exists {
+		t.Fatalf("failed write left a blob: %t %v", exists, err)
+	}
+}
+
+func TestGitHubOverlayFillBudgetIsReleasedOnFailure(t *testing.T) {
+	fake, store := newGitHubOverlay(t)
+	data := []byte("cached")
+	id := githubTestDigest(data)
+	fake.objects["openartifact-blob-v1-"+id] = data
+	// The verified remote spool and local commit overlap temporarily.
+	store.budget.limit = int64(len(data)*2 - 1)
+	if _, err := store.Get(t.Context(), id); !errors.Is(err, ErrGitHubCacheDiskBudget) {
+		t.Fatalf("over-budget fill succeeded: %v", err)
+	}
+	if store.budget.used != 0 {
+		t.Fatalf("failed fill leaked budget: %d", store.budget.used)
+	}
+	store.budget.limit = int64(len(data) * 2)
+	assertOverlayBytes(t, store, id, data)
+	if store.budget.used != int64(len(data)) {
+		t.Fatalf("successful fill retained temporary reservation: %d", store.budget.used)
+	}
+}
+
+func TestGitHubOverlayConstructorBudget(t *testing.T) {
+	newGitHubCacheFake(t)
+	cfg := StorageConfig{
+		Path: t.TempDir(), Options: map[string]string{"concurrentJobs": "30"},
+	}
+	store, err := NewGitHubActionsBlobStore(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote, ok := store.remote.(*githubCacheRemote)
+	if !ok {
+		t.Fatal("unexpected remote store")
+	}
+	if remote.api.readPace.interval != 1500*time.Millisecond || remote.api.writePace.interval != 12*time.Second {
+		t.Fatal("matrix budget was not divided across jobs")
+	}
+}

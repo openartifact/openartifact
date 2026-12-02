@@ -6,114 +6,135 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Use GitHub Actions Cache for CI blobs
 
-Use `github-actions` when a short-lived OpenArtifact server in a GitHub Actions
-job should read or publish public dependency blobs without an S3 adapter. The
-server talks directly to Actions Cache v2. No Node cache process, S3-compatible
-HTTP adapter, AWS credentials, or OIDC token is required for blob access.
+Use `github-actions` for a short-lived OpenArtifact server that keeps writable
+job-local storage and shares public dependency blobs through Actions Cache v2.
+The server speaks the cache protocol directly; no Node cache reader or
+S3-compatible storage adapter is needed.
 
-PostgreSQL still holds repositories, paths, tags, and other metadata. This backend
-does not publish or restore that database. Provision repositories and restore
-their metadata separately before expecting a fresh server to resolve cached
-packages. Container clients still need their usual registry endpoint configuration.
+PostgreSQL still stores repositories, package paths, tags, and other metadata.
+Provision repositories and restore their metadata separately. This backend does
+not publish or restore the database, and it cannot discover package names from
+content digests alone.
 
-## Configure the server
+## Configure a reader job
 
 ```yaml
 storage:
   type: github-actions
+  path: /tmp/openartifact-local
   spoolPath: /tmp/openartifact-spool
   options:
+    publish: "false"
     prefix: openartifact-blob-v1
-    readOnly: "true"
     maxBlobBytes: "1073741824"
+    maxLocalBytes: "4294967296"
+    concurrentJobs: "30"
 ```
 
-Or use:
+The same settings can be supplied with `STORAGE_BACKEND`, `STORAGE_PATH`,
+`STORAGE_SPOOL_PATH`, and comma-separated `STORAGE_OPTIONS`. Both directories
+must be private to this job. Remove them when the job ends.
 
-```sh
-export STORAGE_BACKEND=github-actions
-export STORAGE_SPOOL_PATH=/tmp/openartifact-spool
-export STORAGE_OPTIONS=prefix=openartifact-blob-v1,readOnly=true,maxBlobBytes=1073741824
-```
+Reads try the local store first. A remote hit is verified and saved locally;
+concurrent requests for the same digest share the fill. Later reads and ranges
+use the local copy. A remote miss, corrupt object, expired grant, or unavailable
+service becomes a local miss so the normal repository proxy can refetch the
+package. New downloads and metadata-worker output are writable locally even when
+`publish` is false. Health checks still report remote authorization failures.
 
-Pass the job's `ACTIONS_RESULTS_URL` and `ACTIONS_RUNTIME_TOKEN` to the server
-process. They are runner-provided runtime credentials, not `GITHUB_TOKEN`, a PAT,
-or a GitHub OIDC token. JavaScript actions receive them in their process
-environment; do not assume they are exported to ordinary shell steps. When
-starting a container from a JavaScript action, pass these environment variables
-only to the trusted OpenArtifact container. Do not log them, embed them in an
-image, write them to an artifact, or pass them to package build processes.
+`publish: "false"` controls remote writes, **not upstream network access**. For
+strict offline CI, deny upstream egress separately. An internal Docker network
+that previously reached GitHub through the S3 adapter must instead have an
+allowlisted route to the Actions results host and its signed blob-storage hosts.
+For example, a host-managed CONNECT proxy can permit those destinations while
+denying package registries; set `HTTPS_PROXY` only in the trusted server. Do not
+open unrestricted egress and assume the storage setting enforces offline mode.
+Container clients also still need their normal registry endpoint configuration.
+
+## Supply job credentials
+
+Pass the job's `ACTIONS_RESULTS_URL` and runtime token to the trusted server.
+These are runner-provided credentials, not `GITHUB_TOKEN`, a PAT, or an OIDC token.
+JavaScript actions receive them; ordinary shell steps may not.
+
+Prefer an owner-only file mounted into the server and set
+`ACTIONS_RUNTIME_TOKEN_FILE` to its path. It takes precedence over
+`ACTIONS_RUNTIME_TOKEN`; the file must be regular with no group/other access.
+This avoids exposing the token through the container's environment configuration.
+Anyone controlling the Docker daemon can still inspect container files, so never
+share that control with untrusted package build processes. Do not log tokens,
+embed them in images, or upload them as artifacts.
+`publish: "false"` is client policy, not a reduction of the token's permissions;
+the job and container boundary must protect the runtime grant.
 
 Only operator configuration can enable this backend. Database/admin-API storage
-backends cannot consume the server's job credentials, and `storage.endpoint`
-overrides are rejected. Both the cache API and signed object transfers require
-HTTPS. Redirects are refused; the runtime bearer is sent only to the configured
-cache API, never to the object download/upload URL.
+backends cannot consume the server's runtime grant; explicit `storage.endpoint`
+overrides are rejected. HTTPS is required for the results service and signed
+object transfers. Redirects are refused and the runtime bearer is never sent to
+an object-storage URL. The token expires with the job. GitHub Enterprise Server's
+legacy cache protocol is not supported.
 
-GitHub Enterprise Server's legacy cache API is not supported. Runtime tokens
-expire with the job; this backend is unsuitable for a long-running server.
+## Publish from a trusted job
 
-## Publish each blob as it arrives
+Set `publish: "true"` only in an intended publisher. Each `Put` commits a verified
+local blob first, then attempts immediate remote publication. An unavailable
+cache or a competing reservation does not fail the local package operation;
+a warning reports deferred publication. Call `GitHubActionsBlobStore.Publish`
+with a local digest when the publisher must confirm completion or retry it.
+That explicit operation returns an error until a complete, verified remote entry
+is available.
 
-Set `readOnly: "false"` for a job allowed to publish. `Put`:
+Publication reserves an immutable entry, uploads bounded Azure blocks, and
+finalizes the entry. Transient service throttling and server errors are retried
+with bounded waits. Reservations cannot be aborted by this runtime protocol;
+if another upload is unfinished, retain the local data and retry publication
+later. The backend provides no distributed lock around upstream downloads.
 
-1. Spools the complete blob and verifies its SHA-256.
-2. Reuses an existing entry only after verifying its contents.
-3. Reserves an immutable cache entry, uploads bounded blocks, and finalizes it.
-4. Returns success only after publication completes.
+The default `concurrentJobs` is 1. Set it to the maximum number of simultaneous
+jobs sharing this repository's cache, consistently across those jobs. Each
+process reserves a share of 1,200 lookup RPCs and 150 write RPCs per minute;
+creation and finalization each consume a write slot. Other cache users also
+consume repository limits. Warming common objects before a large matrix avoids
+duplicate upstream downloads and publication contention.
 
-Other jobs in an allowed ref scope can restore the entry immediately after
-finalization. No end-of-job cache-save step is necessary. Concurrent writers that
-lose a reservation can reuse the winner only after its bytes are available and
-verified; an unfinished reservation remains an error and can be retried by the caller.
+Reader jobs should normally leave publication off: PR-scoped entries use the
+same repository storage quota and can displace shared main-branch entries.
+GitHub enforces ref visibility; knowing a PR's key does not allow main to restore
+or promote it. Only publish data suitable for all eligible cache readers.
 
-The key is `<prefix>-<sha256>`. A fixed, backend-specific version identifies the
-raw-byte format independently of OS, workspace path, compression programs, or
-architecture. These are **not** `actions/cache` tar archives. Existing archives
-created by a Node/S3 adapter must be republished; changing `prefix` starts an
-independent namespace.
+## Layout, limits, and deletion
 
-Reads restore only the requested blob, to a temporary file. The server verifies
-the entire SHA-256 before serving bytes, including range requests. It removes the
-file when the reader closes. `maxBlobBytes` bounds each spool and defaults to
-1 GiB; configure 1 byte through 5 GiB. Allow enough disk for concurrent transfers.
-Only content identity and size are returned as blob metadata; repository metadata
-belongs in PostgreSQL.
+Each remote key is `<prefix>-<sha256>`. A fixed backend-specific version identifies
+raw bytes independently of OS, workspace paths, and compression tools. These are
+not `actions/cache` tar archives. Existing adapter-produced archives must be
+republished; this backend does not read the previous archive format.
 
-## Scope, eviction, and failure behavior
+The per-object remote limit defaults to 1 GiB (`maxBlobBytes`, up to 5 GiB).
+`maxLocalBytes` defaults to 4 GiB and accounts for local blob payloads plus active
+remote spools; metadata files are additional small overhead. A fill may temporarily
+need room for both its verified spool and local copy. If the budget is exhausted,
+the operation fails explicitly and incomplete spools are removed. Local files
+are not silently evicted while PostgreSQL may still reference them.
 
-- GitHub controls cache visibility by repository/ref. Main-branch entries can be
-  read by eligible PR jobs; a PR-scoped entry cannot be promoted merely by knowing
-  its key. A trusted job must republish it in its own scope.
-- Store only data appropriate for everyone who can read the cache. A namespace
-  prefix is not an authorization boundary.
-- Independent runners can all miss and fetch the same upstream dependency.
-  This backend does not provide a distributed download lock. Warm common objects
-  before a large matrix to reduce duplicate downloads.
-- GitHub can evict a blob while its database row still exists. Missing cache
-  entries return `ErrBlobNotFound`; API authorization failures and corruption
-  remain errors. Configure/test repository refill behavior separately, or
-  repopulate the cache before strict offline runs.
-- Cache quotas and rate limits apply across the repository. Bound job and client
-  concurrency; failed uploads and API rate limits fail the operation rather than
-  reporting a successful publication. Callers can retry.
-- Listing and physical deletion are unsupported by the runtime API. `List`
-  returns `ErrListNotSupported`; `Delete` returns `ErrGitHubCacheDelete`, so a
-  deletion worker will not falsely acknowledge removal. Use GitHub's retention
-  or cache-management tools for physical cleanup. Do not use this backend for
-  durable hosted packages, backup, mandatory deletion, or storage tiering.
-- Presigned downloads are disabled because they would bypass digest verification.
+Deletion removes the local blob and shadows its remote entry for the rest of the
+job. A later local `Put` can restore it. It does not erase the GitHub cache entry.
+GitHub retention and cache-management tools handle remote cleanup; a quarantine
+or takedown that requires erasing published bytes needs those tools too. `List`
+returns `ErrListNotSupported`, because the runtime API cannot enumerate the full
+remote store. Presigned downloads are disabled so reads stay on the verified path.
+Use a durable backend for hosted packages, backups, or mandatory physical deletion.
 
-## Verify against the real service
+## Verify the real service
 
-The opt-in integration test uses only its current job's cache credentials. Run
-it from a JavaScript action that passes its environment to the Go process:
+The native-cache workflow publishes in one job, then restores with a fresh token
+and empty local storage in a second job. It uses a fixed fixture larger than one
+upload block, so reruns do not accumulate random cache entries. The opt-in Go
+integration test can also be run from a JavaScript action's environment:
 
 ```sh
 OPENARTIFACT_TEST_GITHUB_CACHE=1 \
   go test -tags=integration ./internal/storage -run '^TestGitHubActionsLive$' -v
 ```
 
-It publishes an isolated test blob, opens a new read-only backend, and verifies a
-complete read and a range. It does not delete the test cache entry: the runtime
-API cannot do so. GitHub will expire it normally.
+Set `OPENARTIFACT_TEST_GITHUB_CACHE_MODE=publish` or `read` for the separate jobs;
+leave it unset for both phases in one job. No runtime API call deletes the fixture.
