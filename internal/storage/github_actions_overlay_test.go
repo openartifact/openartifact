@@ -9,6 +9,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"os"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -110,7 +112,7 @@ func TestGitHubOverlayUnavailableCacheDoesNotBlockRefill(t *testing.T) {
 }
 
 type gatedGitHubReader struct {
-	BlobStore
+	githubCacheBlobs
 
 	entered chan struct{}
 	release chan struct{}
@@ -123,7 +125,7 @@ func (s *gatedGitHubReader) Get(ctx context.Context, id string) (io.ReadCloser, 
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-s.release:
-		return s.BlobStore.Get(ctx, id)
+		return s.githubCacheBlobs.Get(ctx, id)
 	}
 }
 
@@ -132,7 +134,7 @@ func TestGitHubOverlayLeaderCancellationDoesNotAbortFollower(t *testing.T) {
 	data := []byte("shared fill")
 	id := githubTestDigest(data)
 	fake.objects["openartifact-blob-v1-"+id] = data
-	gate := &gatedGitHubReader{BlobStore: store.remote, entered: make(chan struct{}), release: make(chan struct{})}
+	gate := &gatedGitHubReader{githubCacheBlobs: store.remote, entered: make(chan struct{}), release: make(chan struct{})}
 	store.remote = gate
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
@@ -282,5 +284,103 @@ func TestGitHubOverlayConstructorBudget(t *testing.T) {
 	}
 	if remote.api.readPace.interval != 1500*time.Millisecond || remote.api.writePace.interval != 12*time.Second {
 		t.Fatal("matrix budget was not divided across jobs")
+	}
+}
+
+func TestGitHubOverlayReusesVerifiedFile(t *testing.T) {
+	_, store := newGitHubOverlay(t)
+	data := []byte("already verified by the upload spool")
+	source := newFileReader(t, t.TempDir(), data)
+	// Reading again would hash different bytes and fail. The shared
+	// FilesystemStore verified-file path must use the original file.
+	source.Reader = strings.NewReader("must not read this")
+	id, err := store.Put(t.Context(), source, map[string]string{"sha256": source.sha})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertGitHubLocalFileReused(t, store, id, source.path)
+	assertOverlayBytes(t, store, id, data)
+	if store.budget.used != int64(len(data)) {
+		t.Fatalf("verified file escaped payload accounting: %d", store.budget.used)
+	}
+}
+
+func TestGitHubOverlayBlobStoreContract(t *testing.T) {
+	fake, store := newGitHubOverlay(t)
+	data := []byte("abcdef")
+	id := githubTestDigest(data)
+	fake.objects["openartifact-blob-v1-"+id] = data
+	body, err := OpenAt(t.Context(), store, id, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(body)
+	_ = body.Close()
+	if err != nil || string(got) != "def" {
+		t.Fatalf("range = %q, %v", got, err)
+	}
+	if found, err := store.Exists(t.Context(), id); err != nil || !found {
+		t.Fatalf("exists = %t, %v", found, err)
+	}
+	if n, err := store.GetSize(t.Context(), id); err != nil || n != int64(len(data)) {
+		t.Fatalf("size = %d, %v", n, err)
+	}
+	if meta, err := store.GetMetadata(t.Context(), id); err != nil || meta["sha256"] != id || meta["_size"] != "6" {
+		t.Fatalf("metadata = %v, %v", meta, err)
+	}
+	if fake.downloadGets != 1 {
+		t.Fatalf("local operations caused %d downloads, want one", fake.downloadGets)
+	}
+	if _, _, err := store.List(t.Context(), "", 10); !errors.Is(err, ErrListNotSupported) {
+		t.Fatalf("list claimed a complete remote inventory: %v", err)
+	}
+	if _, err := store.PresignURL(t.Context(), id, time.Minute); !errors.Is(err, ErrPresignNotSupported) {
+		t.Fatalf("presign bypassed verified local reads: %v", err)
+	}
+}
+
+func TestGitHubOverlayReusesDownloadedSpool(t *testing.T) {
+	fake, store := newGitHubOverlay(t)
+	data := []byte("verified remote download")
+	id := githubTestDigest(data)
+	fake.objects["openartifact-blob-v1-"+id] = data
+	body, err := store.remote.Get(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer body.Close()
+	path, _, _, ok := verifiedFileMatching(body, id)
+	if !ok {
+		t.Fatal("download hides its verified spool")
+	}
+	if _, err := store.putLocal(t.Context(), body, map[string]string{"sha256": id}, true); err != nil {
+		t.Fatal(err)
+	}
+	assertGitHubLocalFileReused(t, store, id, path)
+	if err := body.Close(); err != nil {
+		t.Fatal(err)
+	}
+	assertOverlayBytes(t, store, id, data)
+	if store.budget.used != int64(len(data)) {
+		t.Fatalf("download handoff leaked its temporary reservation: %d", store.budget.used)
+	}
+}
+
+func assertGitHubLocalFileReused(t *testing.T, store *GitHubActionsBlobStore, id, source string) {
+	t.Helper()
+	path, err := store.local.getBlobPath(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(before, after) {
+		t.Fatal("verified bytes were copied instead of using FilesystemStore's file handoff")
 	}
 }

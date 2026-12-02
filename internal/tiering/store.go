@@ -348,6 +348,9 @@ func (s *Store) Exists(ctx context.Context, id string) (bool, error) {
 
 // ExistsBySHA256 implements storage.BlobStore.
 func (s *Store) ExistsBySHA256(ctx context.Context, sha string) (string, bool, error) {
+	if snap := s.reg.Snapshot(); !snap.HasCold() {
+		return snap.Primary().Store.ExistsBySHA256(ctx, sha)
+	}
 	ok, err := s.Exists(ctx, sha)
 	if err != nil || !ok {
 		return "", false, err

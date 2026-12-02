@@ -25,12 +25,21 @@ var ErrGitHubCacheDiskBudget = errors.New("github-actions: local cache payload b
 // is opt-in; PostgreSQL and local files remain authoritative for the job.
 type GitHubActionsBlobStore struct {
 	local     *FilesystemStore
-	remote    BlobStore
+	remote    githubCacheBlobs
 	publish   bool
 	publisher *githubCachePublisher
 	fills     singleflight.Group
 	writeMu   sync.Mutex
 	budget    githubCacheBudget
+}
+
+// githubCacheBlobs is the remote transport needed by the cache. The public
+// backend implements BlobStore; its remote half does not pretend it can delete,
+// list or persist metadata independently of the writable local store.
+type githubCacheBlobs interface {
+	Put(context.Context, io.Reader, map[string]string) (string, error)
+	Get(context.Context, string) (io.ReadCloser, error)
+	GetSize(context.Context, string) (int64, error)
 }
 
 type githubCacheBudget struct {
@@ -142,7 +151,17 @@ func (s *GitHubActionsBlobStore) putLocal(
 		return "", ErrBlobNotFound
 	}
 	reader := &githubBudgetReader{source: data, budget: &s.budget}
-	id, err := s.local.Put(ctx, reader, metadata)
+	// Preserve the same VerifiedFile fast path as the other backends. Reserve
+	// its size up front because FilesystemStore will not read through reader.
+	var input io.Reader = reader
+	if _, _, size, ok := verifiedFileMatching(data, metadata["sha256"]); ok {
+		if err := s.budget.reserve(size); err != nil {
+			return "", err
+		}
+		reader.n = size
+		input = data
+	}
+	id, err := s.local.Put(ctx, input, metadata)
 	s.budget.mu.Lock()
 	defer s.budget.mu.Unlock()
 	if err != nil {
@@ -164,14 +183,21 @@ type githubBudgetReader struct {
 
 func (r *githubBudgetReader) Read(p []byte) (int, error) {
 	n, err := r.source.Read(p)
-	r.budget.mu.Lock()
-	defer r.budget.mu.Unlock()
-	if int64(n) > r.budget.limit-r.budget.used {
-		return 0, ErrGitHubCacheDiskBudget
+	if reserveErr := r.budget.reserve(int64(n)); reserveErr != nil {
+		return 0, reserveErr
 	}
 	r.n += int64(n)
-	r.budget.used += int64(n)
 	return n, err
+}
+
+func (b *githubCacheBudget) reserve(n int64) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if n < 0 || n > b.limit-b.used {
+		return ErrGitHubCacheDiskBudget
+	}
+	b.used += n
+	return nil
 }
 
 // Publish explicitly reports whether an immutable remote entry was published.
@@ -313,7 +339,7 @@ func (s *GitHubActionsBlobStore) GetSize(ctx context.Context, id string) (int64,
 	return s.local.GetSize(ctx, id)
 }
 
-// ExistsBySHA256 checks the local store and the remote cache by content identity.
+// ExistsBySHA256 checks only locally materialized content.
 func (s *GitHubActionsBlobStore) ExistsBySHA256(ctx context.Context, id string) (string, bool, error) {
 	// CommitBlobs calls this before Put: the writer already has these bytes.
 	// Do not download a remote copy merely to avoid a cheap local write.
@@ -344,6 +370,9 @@ func (s *GitHubActionsBlobStore) HealthCheck(ctx context.Context) error {
 
 // RemoteHealthCheck is an explicit diagnostic, never a readiness dependency.
 func (s *GitHubActionsBlobStore) RemoteHealthCheck(ctx context.Context) error {
-	_, err := s.remote.Exists(ctx, strings.Repeat("0", 64))
+	_, err := s.remote.GetSize(ctx, strings.Repeat("0", 64))
+	if errors.Is(err, ErrBlobNotFound) {
+		return nil
+	}
 	return err
 }

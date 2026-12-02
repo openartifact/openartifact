@@ -23,7 +23,6 @@ import (
 var (
 	ErrGitHubCacheConfig   = errors.New("github-actions: invalid runtime configuration")
 	ErrGitHubCacheReadOnly = errors.New("github-actions: cache is read-only")
-	ErrGitHubCacheDelete   = errors.New("github-actions: delete is not supported by the runtime cache API")
 	ErrGitHubCacheTransfer = errors.New("github-actions: cache transfer failed")
 	ErrGitHubCacheSize     = errors.New("github-actions: blob exceeds configured size limit")
 	githubCachePrefixRE    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
@@ -206,11 +205,11 @@ func (s *githubCacheRemote) Get(ctx context.Context, id string) (io.ReadCloser, 
 	if resp.ContentLength > s.maxBytes {
 		return nil, ErrGitHubCacheSize
 	}
-	file, _, release, err := s.spool(ctx, resp.Body, id)
+	file, size, release, err := s.spool(ctx, resp.Body, id)
 	if err != nil {
 		return nil, err
 	}
-	return &githubCacheFile{File: file, release: release}, nil
+	return &githubCacheFile{File: file, sha: id, size: size, release: release}, nil
 }
 
 func (s *githubCacheRemote) spool(ctx context.Context, data io.Reader, id string) (*os.File, int64, func(), error) {
@@ -266,52 +265,22 @@ func (r *githubCacheReader) Read(p []byte) (int, error) {
 type githubCacheFile struct {
 	*os.File
 
+	sha     string
+	size    int64
 	release func()
 	once    sync.Once
+}
+
+// VerifiedFile preserves the storage package's verified-file handoff, so a
+// downloaded spool can be linked into the filesystem store without rehashing.
+func (f *githubCacheFile) VerifiedFile() (string, string, int64, bool) {
+	offset, err := f.Seek(0, io.SeekCurrent)
+	return f.Name(), f.sha, f.size, err == nil && offset == 0
 }
 
 func (f *githubCacheFile) Close() error {
 	f.once.Do(f.release)
 	return nil
-}
-
-// GetFrom verifies the complete blob before seeking to the requested offset.
-func (s *githubCacheRemote) GetFrom(ctx context.Context, id string, offset int64) (io.ReadCloser, error) {
-	if offset < 0 {
-		return nil, ErrOffsetOutOfRange
-	}
-	rc, err := s.Get(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	return skipTo(rc, offset)
-}
-
-// Delete cannot delete a cache entry with a job runtime token. Report the
-// unsupported operation instead of falsely acknowledging physical deletion.
-func (s *githubCacheRemote) Delete(_ context.Context, id string) error {
-	if _, err := s.key(id); err != nil {
-		return err
-	}
-	return ErrGitHubCacheDelete
-}
-
-// Exists checks for an accessible, committed cache entry.
-func (s *githubCacheRemote) Exists(ctx context.Context, id string) (bool, error) {
-	_, err := s.GetSize(ctx, id)
-	if errors.Is(err, ErrBlobNotFound) {
-		return false, nil
-	}
-	return err == nil, err
-}
-
-// GetMetadata returns content identity and size; package metadata is in PostgreSQL.
-func (s *githubCacheRemote) GetMetadata(ctx context.Context, id string) (map[string]string, error) {
-	size, err := s.GetSize(ctx, id)
-	if err != nil {
-		return nil, err
-	}
-	return map[string]string{"sha256": id, "size": strconv.FormatInt(size, 10)}, nil
 }
 
 // GetSize checks the signed object rather than assuming a lookup implies existence.
@@ -339,21 +308,6 @@ func (s *githubCacheRemote) GetSize(ctx context.Context, id string) (int64, erro
 		return 0, ErrGitHubCacheSize
 	}
 	return resp.ContentLength, nil
-}
-
-// ExistsBySHA256 checks the exact content-addressed key.
-func (s *githubCacheRemote) ExistsBySHA256(ctx context.Context, id string) (string, bool, error) {
-	return existsByID(ctx, s, id)
-}
-
-// List is unsupported by the job-scoped runtime API.
-func (s *githubCacheRemote) List(context.Context, string, int) ([]string, string, error) {
-	return nil, "", ErrListNotSupported
-}
-
-// PresignURL is intentionally unsupported: reads must pass digest verification.
-func (s *githubCacheRemote) PresignURL(context.Context, string, time.Duration) (string, error) {
-	return "", ErrPresignNotSupported
 }
 
 func githubCacheVersion() string {
