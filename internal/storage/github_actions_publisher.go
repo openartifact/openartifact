@@ -21,6 +21,7 @@ type githubCachePublisher struct {
 	store      *GitHubActionsBlobStore
 	mu         sync.Mutex
 	pending    map[string]struct{}
+	known      map[string]struct{}
 	closing    bool
 	wake       chan struct{}
 	stop       chan struct{}
@@ -33,7 +34,7 @@ type githubCachePublisher struct {
 
 func newGitHubCachePublisher(store *GitHubActionsBlobStore) *githubCachePublisher {
 	return &githubCachePublisher{
-		store: store, pending: make(map[string]struct{}),
+		store: store, pending: make(map[string]struct{}), known: make(map[string]struct{}),
 		wake: make(chan struct{}, 1), stop: make(chan struct{}),
 		done: make(chan struct{}), uploadGate: make(chan struct{}, 1),
 	}
@@ -41,6 +42,10 @@ func newGitHubCachePublisher(store *GitHubActionsBlobStore) *githubCachePublishe
 
 func (p *githubCachePublisher) enqueue(id string) {
 	p.mu.Lock()
+	if _, ok := p.known[id]; ok {
+		p.mu.Unlock()
+		return
+	}
 	if p.closing || len(p.pending) >= githubPublicationQueueSize {
 		p.mu.Unlock()
 		slog.Warn("GitHub cache notification deferred until flush; local blob retained")
@@ -58,6 +63,20 @@ func (p *githubCachePublisher) remove(id string) {
 	p.mu.Lock()
 	delete(p.pending, id)
 	p.mu.Unlock()
+}
+
+func (p *githubCachePublisher) markKnown(id string) {
+	p.mu.Lock()
+	p.known[id] = struct{}{}
+	delete(p.pending, id)
+	p.mu.Unlock()
+}
+
+func (p *githubCachePublisher) isKnown(id string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	_, known := p.known[id]
+	return known
 }
 
 func (p *githubCachePublisher) snapshot() []string {
@@ -123,8 +142,18 @@ func (s *GitHubActionsBlobStore) Flush(ctx context.Context) error {
 		return nil
 	}
 	var token string
-	var firstError error
-	failures := 0
+	var failures githubPublicationErrors
+	// Retry known failures/new writes before inspecting restart leftovers.
+	tried := make(map[string]struct{})
+	if s.publisher != nil {
+		for _, id := range s.publisher.snapshot() {
+			tried[id] = struct{}{}
+			failures.record(s.Publish(ctx, id))
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+		}
+	}
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -134,12 +163,18 @@ func (s *GitHubActionsBlobStore) Flush(ctx context.Context) error {
 			return err
 		}
 		for _, id := range ids {
-			if err := s.Publish(ctx, id); err != nil {
-				if firstError == nil {
-					firstError = err
-				}
-				failures++
+			if _, done := tried[id]; done || (s.publisher != nil && s.publisher.isKnown(id)) {
+				continue
 			}
+			// Unknown restart leftovers need only a presence check, not a
+			// download. All actual reads still verify content before serving.
+			if s.remoteSizeMatches(ctx, id) {
+				if s.publisher != nil {
+					s.publisher.markKnown(id)
+				}
+				continue
+			}
+			failures.record(s.Publish(ctx, id))
 			if err := ctx.Err(); err != nil {
 				return err
 			}
@@ -149,10 +184,37 @@ func (s *GitHubActionsBlobStore) Flush(ctx context.Context) error {
 		}
 		token = next
 	}
-	if failures > 0 {
-		return fmt.Errorf("github-actions: %d local blobs remain unpublished: %w", failures, firstError)
+	return failures.err()
+}
+
+type githubPublicationErrors struct {
+	count int
+	first error
+}
+
+func (e *githubPublicationErrors) record(err error) {
+	if err != nil {
+		e.count++
+		if e.first == nil {
+			e.first = err
+		}
+	}
+}
+
+func (e *githubPublicationErrors) err() error {
+	if e.count > 0 {
+		return fmt.Errorf("github-actions: %d local blobs remain unpublished: %w", e.count, e.first)
 	}
 	return nil
+}
+
+func (s *GitHubActionsBlobStore) remoteSizeMatches(ctx context.Context, id string) bool {
+	localSize, err := s.local.GetSize(ctx, id)
+	if err != nil {
+		return false
+	}
+	remoteSize, err := s.remote.GetSize(ctx, id)
+	return err == nil && localSize == remoteSize
 }
 
 // ClosePublisher stops the worker between uploads, then retries remaining

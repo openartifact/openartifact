@@ -84,7 +84,9 @@ failure, reservation conflict, or client disconnect.
 
 The server starts and stops this worker automatically. At shutdown it retries
 all local blobs within a bounded flush window, including queue overflows, and
-logs an explicit warning if publication is incomplete. Treat that warning as a
+logs an explicit warning if publication is incomplete. Flush prioritizes pending
+uploads and skips entries verified during this run; unknown restart leftovers
+use a lookup and size check instead of being downloaded again. Treat that warning as a
 failed warm-up when a later offline job depends on publication. All local blobs
 can be published, so give publisher jobs a directory containing only data that
 may be shared through the repository's cache.

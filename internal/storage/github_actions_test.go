@@ -41,6 +41,8 @@ type githubCacheFake struct {
 	failCount      int
 	uploadFailures int
 	published      chan string
+	downloadGets   int
+	lookupKeys     []string
 	base           string
 }
 
@@ -95,6 +97,7 @@ func (f *githubCacheFake) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	if r.Method != http.MethodHead {
+		f.downloadGets++
 		_, _ = w.Write(body)
 	}
 }
@@ -130,6 +133,7 @@ func (f *githubCacheFake) serveAPI(w http.ResponseWriter, r *http.Request) {
 	out := githubCacheResponse{OK: true}
 	switch method {
 	case "GetCacheEntryDownloadURL":
+		f.lookupKeys = append(f.lookupKeys, in.Key)
 		_, out.OK = f.objects[in.Key]
 		out.MatchedKey = in.Key
 		if f.badMatch {

@@ -195,7 +195,7 @@ func (s *GitHubActionsBlobStore) Publish(ctx context.Context, id string) error {
 	defer data.Close()
 	_, err = s.remote.Put(ctx, data, map[string]string{"sha256": id})
 	if err == nil && s.publisher != nil {
-		s.publisher.remove(id)
+		s.publisher.markKnown(id)
 	}
 	return err
 }
@@ -233,6 +233,9 @@ func (s *GitHubActionsBlobStore) Get(ctx context.Context, id string) (io.ReadClo
 		}
 		defer body.Close()
 		_, err = s.putLocal(fillCtx, body, map[string]string{"sha256": id}, true)
+		if err == nil && s.publisher != nil {
+			s.publisher.markKnown(id)
+		}
 		return nil, err
 	})
 	select {

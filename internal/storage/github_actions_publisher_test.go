@@ -63,3 +63,55 @@ func TestGitHubFlushRetriesFailedPublication(t *testing.T) {
 		t.Fatalf("successful retry left pending entries: %v", got)
 	}
 }
+
+func TestGitHubFlushSkipsKnownAndPrioritizesPending(t *testing.T) {
+	fake, store := newGitHubOverlay(t)
+	store.publish = true
+	store.publisher = newGitHubCachePublisher(store)
+	first := []byte("already published")
+	firstID := githubTestDigest(first)
+	if _, err := store.Put(t.Context(), bytes.NewReader(first), map[string]string{"sha256": firstID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Publish(t.Context(), firstID); err != nil {
+		t.Fatal(err)
+	}
+	second := []byte("pending publication")
+	secondID := githubTestDigest(second)
+	if _, err := store.Put(t.Context(), bytes.NewReader(second), map[string]string{"sha256": secondID}); err != nil {
+		t.Fatal(err)
+	}
+	before := len(fake.lookupKeys)
+	if err := store.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range fake.lookupKeys[before:] {
+		if key == "openartifact-blob-v1-"+firstID {
+			t.Fatal("flush re-downloaded an already verified entry")
+		}
+	}
+	if len(fake.lookupKeys[before:]) == 0 || fake.lookupKeys[before] != "openartifact-blob-v1-"+secondID {
+		t.Fatal("flush did not prioritize pending publication")
+	}
+}
+
+func TestGitHubFlushRestartUsesSizeCheckWithoutDownload(t *testing.T) {
+	fake, store := newGitHubOverlay(t)
+	data := []byte("restored local state")
+	id := githubTestDigest(data)
+	if _, err := store.Put(t.Context(), bytes.NewReader(data), map[string]string{"sha256": id}); err != nil {
+		t.Fatal(err)
+	}
+	fake.objects["openartifact-blob-v1-"+id] = data
+	store.publish = true
+	store.publisher = newGitHubCachePublisher(store)
+	if err := store.Flush(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if fake.downloadGets != 0 {
+		t.Fatal("restart flush downloaded an object just to check existence")
+	}
+	if !store.publisher.isKnown(id) {
+		t.Fatal("restart flush did not remember the existing cache entry")
+	}
+}
