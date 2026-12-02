@@ -20,6 +20,7 @@ Pick one with `STORAGE_BACKEND` (or `storage.type`). `STORAGE_TYPE` is accepted 
 | `gcs` | Google Cloud Storage through its S3-compatible XML API (`https://storage.googleapis.com`) with HMAC keys |
 | `azure` | Azure Blob Storage REST API with the account's Shared Key |
 | `oci` | An OCI registry (Distribution spec v1.1) used as a blob store |
+| `github-actions` | GitHub Actions Cache v2 for ephemeral CI; see [setup and limitations](github-actions-cache.md) |
 
 Precedence is defaults, then YAML, then environment, as described in [configuration](../getting-started/configuration.md). Full option lists are in [`.env.example`](../../.env.example) and [`openartifact.example.yaml`](../../openartifact.example.yaml).
 

@@ -4,7 +4,23 @@
 
 package storage
 
-import "io"
+import (
+	"io"
+	"os"
+)
+
+// verifiedBlobFile exposes an unread, already hashed spool to FilesystemStore.
+type verifiedBlobFile struct {
+	*os.File
+
+	sha  string
+	size int64
+}
+
+func (f *verifiedBlobFile) VerifiedFile() (string, string, int64, bool) {
+	offset, err := f.Seek(0, io.SeekCurrent)
+	return f.Name(), f.sha, f.size, err == nil && offset == 0
+}
 
 // VerifiedFile is implemented by a Put reader that is the whole, unread content
 // of a file whose SHA-256 was computed while the file was written (the upload

@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: The OpenArtifact Authors
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Test native GitHub cache storage
+description: Run the opt-in storage test with this action's runtime cache grant
+runs:
+  using: node24
+  main: index.cjs

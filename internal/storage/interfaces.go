@@ -60,7 +60,7 @@ type BlobStore interface {
 // StorageConfig contains configuration for blob storage.
 type StorageConfig struct {
 	// Type selects the storage backend: filesystem, s3, gcs, azure, garage,
-	// seaweedfs or oci. garage and seaweedfs reuse the S3 client with
+	// seaweedfs, oci or github-actions. garage and seaweedfs reuse the S3 client with
 	// path-style addressing forced on.
 	Type string `yaml:"type"`
 	// Endpoint is the endpoint URL of an S3-compatible service (s3, garage,
@@ -79,8 +79,9 @@ type StorageConfig struct {
 	// Path is the directory of the filesystem backend.
 	Path string `yaml:"path"`
 	// Options are free-form backend options. The environment form is
-	// comma-separated key=value pairs, merged over the YAML keys. None of the
-	// built-in backends reads any key yet.
+	// comma-separated key=value pairs, merged over the YAML keys. The
+	// github-actions backend reads prefix, publish, concurrentJobs,
+	// concurrentPublishers, maxBlobBytes and maxLocalBytes.
 	Options map[string]string `yaml:"options"`
 	// ForcePathStyle uses path-style S3 addressing (required for MinIO, Garage
 	// and SeaweedFS).

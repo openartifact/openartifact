@@ -77,14 +77,14 @@ This page lists every configuration key with its type, built-in default and the 
 
 | YAML key | Env | Type | Default | Description |
 |---|---|---|---|---|
-| `storage.type` | `STORAGE_BACKEND`, `STORAGE_TYPE` | string | `filesystem` | `type` selects the storage backend: filesystem, s3, gcs, azure, garage, seaweedfs or oci. garage and seaweedfs reuse the S3 client with path-style addressing forced on. |
+| `storage.type` | `STORAGE_BACKEND`, `STORAGE_TYPE` | string | `filesystem` | `type` selects the storage backend: filesystem, s3, gcs, azure, garage, seaweedfs, oci or github-actions. garage and seaweedfs reuse the S3 client with path-style addressing forced on. |
 | `storage.endpoint` | `STORAGE_ENDPOINT` | string | `empty` | `endpoint` is the endpoint URL of an S3-compatible service (s3, garage, seaweedfs) or the URL of the OCI registry. |
 | `storage.bucket` | `STORAGE_BUCKET` | string | `artifacts` | `bucket` is the bucket name (s3, garage, seaweedfs) or the OCI repository prefix. |
 | `storage.region` | `STORAGE_REGION` | string | `us-east-1` | `region` is the AWS region or equivalent. |
 | `storage.accessKey` | `STORAGE_ACCESS_KEY` | string | `empty` | `accessKey` is the S3 access key. It is used only when both keys are set, otherwise the AWS credential chain applies. |
 | `storage.secretKey` | `STORAGE_SECRET_KEY` | string | `empty` | **Secret.** `secretKey` is the S3 secret key. |
 | `storage.path` | `STORAGE_PATH` | string | `/var/lib/artifacts` | `path` is the directory of the filesystem backend. |
-| `storage.options` | `STORAGE_OPTIONS` | map | `empty` | `options` are free-form backend options. The environment form is comma-separated key=value pairs, merged over the YAML keys. None of the built-in backends reads any key yet. |
+| `storage.options` | `STORAGE_OPTIONS` | map | `empty` | `options` are free-form backend options. The environment form is comma-separated key=value pairs, merged over the YAML keys. The github-actions backend reads prefix, publish, concurrentJobs, concurrentPublishers, maxBlobBytes and maxLocalBytes. |
 | `storage.forcePathStyle` | `STORAGE_S3_FORCE_PATH_STYLE` | bool | `false` | `forcePathStyle` uses path-style S3 addressing (required for MinIO, Garage and SeaweedFS). |
 | `storage.presignTtl` | `STORAGE_S3_PRESIGN_TTL` | duration | `5m` | `presignTtl` is the lifetime of presigned download URLs (s3, gcs), clamped to 1m-1h. It only applies while presignDownloads is on. |
 | `storage.presignUploadTtl` | `STORAGE_PRESIGN_UPLOAD_TTL` | duration | `30m` | `presignUploadTtl` is the lifetime of presigned PUT upload URLs, clamped to 1m-12h. |
@@ -111,14 +111,14 @@ This page lists every configuration key with its type, built-in default and the 
 
 | YAML key | Env | Type | Default | Description |
 |---|---|---|---|---|
-| `storage.replica.type` | `OPENARTIFACT_STORAGE_REPLICA_TYPE` | string | `empty` | `type` selects the storage backend: filesystem, s3, gcs, azure, garage, seaweedfs or oci. garage and seaweedfs reuse the S3 client with path-style addressing forced on. |
+| `storage.replica.type` | `OPENARTIFACT_STORAGE_REPLICA_TYPE` | string | `empty` | `type` selects the storage backend: filesystem, s3, gcs, azure, garage, seaweedfs, oci or github-actions. garage and seaweedfs reuse the S3 client with path-style addressing forced on. |
 | `storage.replica.endpoint` | `OPENARTIFACT_STORAGE_REPLICA_ENDPOINT` | string | `empty` | `endpoint` is the endpoint URL of an S3-compatible service (s3, garage, seaweedfs) or the URL of the OCI registry. |
 | `storage.replica.bucket` | `OPENARTIFACT_STORAGE_REPLICA_BUCKET` | string | `empty` | `bucket` is the bucket name (s3, garage, seaweedfs) or the OCI repository prefix. |
 | `storage.replica.region` | `OPENARTIFACT_STORAGE_REPLICA_REGION` | string | `us-east-1` | `region` is the AWS region or equivalent. |
 | `storage.replica.accessKey` | `OPENARTIFACT_STORAGE_REPLICA_ACCESS_KEY` | string | `empty` | `accessKey` is the S3 access key. It is used only when both keys are set, otherwise the AWS credential chain applies. |
 | `storage.replica.secretKey` | `OPENARTIFACT_STORAGE_REPLICA_SECRET_KEY` | string | `empty` | **Secret.** `secretKey` is the S3 secret key. |
 | `storage.replica.path` | `OPENARTIFACT_STORAGE_REPLICA_PATH` | string | `empty` | `path` is the directory of the filesystem backend. |
-| `storage.replica.options` | `OPENARTIFACT_STORAGE_REPLICA_OPTIONS` | map | `empty` | `options` are free-form backend options. The environment form is comma-separated key=value pairs, merged over the YAML keys. None of the built-in backends reads any key yet. |
+| `storage.replica.options` | `OPENARTIFACT_STORAGE_REPLICA_OPTIONS` | map | `empty` | `options` are free-form backend options. The environment form is comma-separated key=value pairs, merged over the YAML keys. The github-actions backend reads prefix, publish, concurrentJobs, concurrentPublishers, maxBlobBytes and maxLocalBytes. |
 | `storage.replica.forcePathStyle` | `OPENARTIFACT_STORAGE_REPLICA_FORCE_PATH_STYLE` | bool | `false` | `forcePathStyle` uses path-style S3 addressing (required for MinIO, Garage and SeaweedFS). |
 | `storage.replica.gcsBucket` | `OPENARTIFACT_STORAGE_REPLICA_GCS_BUCKET` | string | `empty` | `gcsBucket` is the GCS bucket (reached through the S3-compatible XML API). |
 | `storage.replica.gcsHmacKey` | `OPENARTIFACT_STORAGE_REPLICA_GCS_HMAC_KEY` | string | `empty` | `gcsHmacKey` is the GCS HMAC access key (required for gcs). |

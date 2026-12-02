@@ -47,7 +47,7 @@ const FilesystemSpoolDir = "spool"
 // only place where a spool can become the blob without being copied; the other
 // backends use their configured spool path, or the OS temp dir when none is set.
 func SpoolDirFor(cfg StorageConfig) string {
-	if cfg.Type != "filesystem" && cfg.Type != "" {
+	if cfg.Type != "filesystem" && cfg.Type != "" && cfg.Type != "github-actions" {
 		dir, err := prepareSpoolDir(cfg.SpoolPath)
 		if err != nil {
 			return ""

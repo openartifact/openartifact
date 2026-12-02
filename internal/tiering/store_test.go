@@ -10,11 +10,40 @@ import (
 	"errors"
 	"os"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/openartifact/openartifact/internal/storage"
 )
+
+// writeLookupStore models a local-first cache: a read may restore remote
+// content, but an upload lookup must only check the local copy.
+type writeLookupStore struct {
+	storage.BlobStore
+
+	t *testing.T
+}
+
+func (s writeLookupStore) Exists(context.Context, string) (bool, error) {
+	s.t.Fatal("upload lookup became a remote-capable read")
+	return false, nil
+}
+
+func (s writeLookupStore) ExistsBySHA256(context.Context, string) (string, bool, error) {
+	return "", false, nil
+}
+
+func TestSingleTierPreservesBackendWriteLookup(t *testing.T) {
+	t.Parallel()
+	primary := writeLookupStore{t: t}
+	reg := NewRegistry(nil, primary, storage.StorageConfig{}, nil)
+	store := NewStore(reg, nil, nil, nil, nil)
+	id, found, err := store.ExistsBySHA256(t.Context(), strings.Repeat("a", 64))
+	if err != nil || found || id != "" {
+		t.Fatalf("write lookup = %q, %t, %v; want a local miss", id, found, err)
+	}
+}
 
 // moveTo puts the blob on the cold tier through the real mover.
 func (r *rig) moveCold(sha string) {
