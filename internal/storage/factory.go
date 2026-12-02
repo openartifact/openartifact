@@ -30,6 +30,8 @@ func NewBlobStore(cfg StorageConfig) (BlobStore, error) {
 		return NewAzureBlobStore(cfg)
 	case "oci":
 		return NewOCIBlobStore(cfg)
+	case "github-actions":
+		return NewGitHubActionsBlobStore(cfg)
 	case "filesystem", "":
 		return NewFilesystemBlobStore(cfg)
 	default:
