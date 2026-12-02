@@ -12,9 +12,85 @@ import (
 	"time"
 )
 
+func TestGitHubPublicationModes(t *testing.T) {
+	for _, mode := range []string{"", "on-close", "immediate"} {
+		t.Run(mode, func(t *testing.T) {
+			fake, remote := newGitHubCacheFake(t)
+			fake.published = make(chan string, 1)
+			store, err := NewGitHubActionsBlobStore(StorageConfig{
+				Path: t.TempDir(), Options: map[string]string{"publish": "true", "publishMode": mode},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			store.remote = remote
+			store.StartPublisher()
+			t.Cleanup(func() {
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				if err := store.ClosePublisher(ctx); err != nil {
+					t.Error(err)
+				}
+			})
+			data := []byte("available locally before optional publication")
+			id := githubTestDigest(data)
+			if _, err := store.Put(t.Context(), bytes.NewReader(data), map[string]string{"sha256": id}); err != nil {
+				t.Fatal(err)
+			}
+			assertOverlayBytes(t, store, id, data)
+			if mode == "immediate" {
+				select {
+				case <-fake.published:
+				case <-time.After(5 * time.Second):
+					t.Fatal("immediate mode waited for shutdown")
+				}
+			} else {
+				select {
+				case <-fake.published:
+					t.Fatal("on-close mode published before shutdown")
+				case <-time.After(100 * time.Millisecond):
+				}
+				if err := store.ClosePublisher(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case <-fake.published:
+				default:
+					t.Fatal("shutdown did not publish the queued blob")
+				}
+			}
+		})
+	}
+}
+
+func TestGitHubPublicationModeConfiguration(t *testing.T) {
+	newGitHubCacheFake(t)
+	if _, err := NewGitHubActionsBlobStore(StorageConfig{
+		Path: t.TempDir(), Options: map[string]string{"publishMode": "sometimes"},
+	}); !errors.Is(err, ErrGitHubCacheConfig) {
+		t.Fatalf("invalid mode accepted: %v", err)
+	}
+	store, err := NewGitHubActionsBlobStore(StorageConfig{
+		Path: t.TempDir(), Options: map[string]string{"publishMode": "immediate"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.StartPublisher()
+	data := []byte("publication mode does not grant permission to publish")
+	id := githubTestDigest(data)
+	if _, err := store.Put(t.Context(), bytes.NewReader(data), map[string]string{"sha256": id}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Publish(t.Context(), id); !errors.Is(err, ErrGitHubCacheReadOnly) {
+		t.Fatalf("immediate mode enabled remote writes: %v", err)
+	}
+}
+
 func TestGitHubBackgroundPublicationOutlivesRequest(t *testing.T) {
 	fake, store := newGitHubOverlay(t)
 	store.publish = true
+	store.immediate = true
 	store.publisher = newGitHubCachePublisher(store)
 	fake.published = make(chan string, 1)
 	store.StartPublisher()

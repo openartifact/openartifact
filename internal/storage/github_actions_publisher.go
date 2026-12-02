@@ -116,10 +116,11 @@ func (p *githubCachePublisher) publicationError() error {
 	return failures.err()
 }
 
-// StartPublisher starts at most one bounded worker. The caller must pair it
-// with ClosePublisher after clients and metadata workers have stopped.
+// StartPublisher starts at most one bounded worker when publishMode is immediate.
+// In either mode, callers must invoke ClosePublisher after clients and metadata
+// workers have stopped to flush pending publication.
 func (s *GitHubActionsBlobStore) StartPublisher() {
-	if s.publisher == nil {
+	if s.publisher == nil || !s.immediate {
 		return
 	}
 	p := s.publisher

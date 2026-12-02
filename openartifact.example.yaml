@@ -85,6 +85,7 @@ storage:
   # options:
   #   prefix: openartifact-blob-v1
   #   publish: "false"
+  #   publishMode: "on-close" # or "immediate" to upload while the job runs
   #   concurrentJobs: "30"
   #   concurrentPublishers: "1"
   #   maxLocalBytes: "4294967296"

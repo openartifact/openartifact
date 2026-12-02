@@ -31,6 +31,7 @@ type GitHubActionsBlobStore struct {
 	spoolDir  string
 	remote    githubCacheBlobs
 	publish   bool
+	immediate bool
 	publisher *githubCachePublisher
 	fills     singleflight.Group
 	writeMu   sync.Mutex
@@ -68,6 +69,14 @@ func NewGitHubActionsBlobStore(cfg StorageConfig) (*GitHubActionsBlobStore, erro
 			return nil, fmt.Errorf("%w: publish must be boolean", ErrGitHubCacheConfig)
 		}
 	}
+	immediate := false
+	switch cfg.Options["publishMode"] {
+	case "", "on-close":
+	case "immediate":
+		immediate = true
+	default:
+		return nil, fmt.Errorf("%w: publishMode must be on-close or immediate", ErrGitHubCacheConfig)
+	}
 	limit := int64(4 << 30)
 	if v := cfg.Options["maxLocalBytes"]; v != "" {
 		limit, err = strconv.ParseInt(v, 10, 64)
@@ -90,7 +99,7 @@ func NewGitHubActionsBlobStore(cfg StorageConfig) (*GitHubActionsBlobStore, erro
 	}
 	store := &GitHubActionsBlobStore{
 		StagingForwarder: NewStagingForwarder(func() BlobStore { return local }),
-		local:            local, spoolDir: SpoolDirFor(cfg), remote: remote, publish: publish,
+		local:            local, spoolDir: SpoolDirFor(cfg), remote: remote, publish: publish, immediate: immediate,
 		budget: githubCacheBudget{limit: limit, sizes: make(map[string]int64), deleted: make(map[string]bool)},
 	}
 	if store.spoolDir == "" {

@@ -79,12 +79,33 @@ legacy cache protocol is not supported.
 
 Set `publish: "true"` only in an intended publisher. Each `Put` commits locally
 and enqueues publication without waiting for GitHub or using the request's
-cancellation context. One background worker retries failed entries every 30 seconds, with at most
+cancellation context. Choose when queued blobs are uploaded:
+
+- `publishMode: "on-close"` (default): keep writes local during the job, then
+  upload pending blobs when the server shuts down gracefully. Embedders can
+  explicitly call `Flush(ctx)` at the end of their work.
+- `publishMode: "immediate"`: start uploading each verified blob in the
+  background as soon as it is stored locally, making it available to other jobs
+  before this job finishes. No additional GitHub Actions step is needed per blob.
+
+Both modes require `publish: "true"`. Setting a publication mode alone does not
+enable remote writes. For example, a trusted job can configure:
+
+```yaml
+storage:
+  type: github-actions
+  path: /tmp/openartifact-job-blobs
+  options:
+    publish: "true"
+    publishMode: "immediate"
+```
+
+In immediate mode, one background worker retries failed entries every 30 seconds, with at most
 three publication attempts per blob per job. Digest mismatches and oversized
 objects stop retrying immediately and remain reported as failures. The local bytes remain available after a cache
 failure, reservation conflict, or client disconnect.
 
-The server starts and stops this worker automatically. Existing local blobs are
+The server starts and stops the immediate worker automatically. Existing local blobs are
 queued at startup, and new local writes join the same publication state. Shutdown
 attempts the remaining eligible entries within a bounded flush window and logs
 an explicit warning if any are still unpublished. Existing remote entries are
@@ -93,8 +114,9 @@ incomplete-publication warning as a failed warm-up when later offline jobs depen
 on it. Give publisher jobs a directory containing only data that may be shared
 through the repository's cache.
 
-Go callers embedding the store must pair `StartPublisher` with
-`ClosePublisher(ctx)`. `Publish(ctx, digest)` confirms a single entry;
+Go callers embedding the store must call `StartPublisher` to enable the selected
+mode and `ClosePublisher(ctx)` at the end of the job. The start call is a no-op in
+on-close mode; closing still flushes its queue. `Publish(ctx, digest)` confirms a single entry;
 `Flush(ctx)` attempts pending eligible blobs and returns an error on incomplete
 publication. A dedicated publisher can make that error fail its job. These
 operations are independent of package client requests.

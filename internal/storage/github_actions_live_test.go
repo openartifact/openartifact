@@ -9,6 +9,7 @@ package storage
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"testing"
@@ -22,9 +23,12 @@ func TestGitHubActionsLive(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
+	publicationMode := githubLivePublicationMode(t)
 	cfg := StorageConfig{
 		Type: "github-actions", Path: t.TempDir(), SpoolPath: t.TempDir(),
-		Options: map[string]string{"prefix": "openartifact-native-smoke-v1", "publish": "true"},
+		Options: map[string]string{
+			"prefix": "openartifact-native-smoke-v1-" + publicationMode, "publish": "true", "publishMode": publicationMode,
+		},
 	}
 	mode := os.Getenv("OPENARTIFACT_TEST_GITHUB_CACHE_MODE")
 	if mode == "read" {
@@ -37,14 +41,26 @@ func TestGitHubActionsLive(t *testing.T) {
 	body := bytes.Repeat([]byte("native-cache-v1"), (8<<20)/15+97)
 	id := githubTestDigest(body)
 	if mode != "read" {
-		if got, err := writer.Put(ctx, bytes.NewReader(body), map[string]string{"sha256": id}); err != nil || got != id {
-			t.Fatalf("local commit: id=%s err=%v", got, err)
-		}
 		publisher, ok := writer.(*GitHubActionsBlobStore)
 		if !ok {
 			t.Fatal("unexpected backend")
 		}
-		if err := publisher.Publish(ctx, id); err != nil {
+		publisher.StartPublisher()
+		defer func() {
+			if err := publisher.ClosePublisher(ctx); err != nil {
+				t.Error(err)
+			}
+		}()
+		if got, err := writer.Put(ctx, bytes.NewReader(body), map[string]string{"sha256": id}); err != nil || got != id {
+			t.Fatalf("local commit: id=%s err=%v", got, err)
+		}
+		var err error
+		if publicationMode == "immediate" {
+			err = waitForGitHubPublication(ctx, publisher, id)
+		} else {
+			err = publisher.ClosePublisher(ctx)
+		}
+		if err != nil {
 			t.Fatalf("remote publication: %v", err)
 		}
 		if mode == "publish" {
@@ -77,4 +93,34 @@ func TestGitHubActionsLive(t *testing.T) {
 		t.Fatalf("range: correct=%t err=%v", bytes.Equal(data, body[len(body)-97:]), err)
 	}
 	t.Log("Native Actions Cache multi-block upload, finalize, fresh-reader restore, and range passed")
+}
+
+func githubLivePublicationMode(t *testing.T) string {
+	t.Helper()
+	switch os.Getenv("OPENARTIFACT_TEST_GITHUB_CACHE_PUBLICATION_MODE") {
+	case "", "on-close":
+		return "on-close"
+	case "immediate":
+		return "immediate"
+	default:
+		t.Fatal("unsupported live-test publication mode")
+		return ""
+	}
+}
+
+func waitForGitHubPublication(ctx context.Context, store *GitHubActionsBlobStore, id string) error {
+	for {
+		reader, err := store.remote.Get(ctx, id)
+		if err == nil {
+			return reader.Close()
+		}
+		if !errors.Is(err, ErrBlobNotFound) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
