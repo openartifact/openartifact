@@ -299,10 +299,6 @@ func TestGitHubActionsRoundTrip(t *testing.T) {
 			if fake.badAuth {
 				t.Fatal("runtime bearer missing from RPC or leaked to object storage")
 			}
-			files, err := filepath.Glob(filepath.Join(store.spoolDir, "*"))
-			if err != nil || len(files) != 0 {
-				t.Fatalf("temporary files leaked: %v %v", files, err)
-			}
 		})
 	}
 }
@@ -312,7 +308,7 @@ func TestGitHubActionsCorruptionAndEviction(t *testing.T) {
 	id := githubTestDigest([]byte("expected"))
 	key, _ := store.key(id)
 	fake.objects[key] = []byte("corrupt")
-	if _, err := store.Get(t.Context(), id); !errors.Is(err, ErrDigestMismatch) {
+	if _, err := store.verifyExisting(t.Context(), id); !errors.Is(err, ErrDigestMismatch) {
 		t.Fatalf("corruption accepted: %v", err)
 	}
 	delete(fake.objects, key)

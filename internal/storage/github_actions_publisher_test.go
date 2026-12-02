@@ -7,6 +7,7 @@ package storage
 import (
 	"bytes"
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -95,23 +96,86 @@ func TestGitHubFlushSkipsKnownAndPrioritizesPending(t *testing.T) {
 	}
 }
 
-func TestGitHubFlushRestartUsesSizeCheckWithoutDownload(t *testing.T) {
+func TestGitHubFlushRejectsSameSizedCorruptEntry(t *testing.T) {
 	fake, store := newGitHubOverlay(t)
-	data := []byte("restored local state")
+	store.publish = true
+	store.publisher = newGitHubCachePublisher(store)
+	data := []byte("good")
 	id := githubTestDigest(data)
 	if _, err := store.Put(t.Context(), bytes.NewReader(data), map[string]string{"sha256": id}); err != nil {
 		t.Fatal(err)
 	}
-	fake.objects["openartifact-blob-v1-"+id] = data
+	fake.objects["openartifact-blob-v1-"+id] = []byte("evil")
+	if err := store.Flush(t.Context()); !errors.Is(err, ErrDigestMismatch) {
+		t.Fatalf("same-sized corruption accepted: %v", err)
+	}
+	before := len(fake.calls)
+	if err := store.Flush(t.Context()); !errors.Is(err, ErrDigestMismatch) {
+		t.Fatalf("permanent failure lost: %v", err)
+	}
+	if len(fake.calls) != before {
+		t.Fatal("permanent corruption retried")
+	}
+}
+
+func TestGitHubFullLocalBudgetStillPublishes(t *testing.T) {
+	fake, store := newGitHubOverlay(t)
 	store.publish = true
 	store.publisher = newGitHubCachePublisher(store)
-	if err := store.Flush(t.Context()); err != nil {
+	data := []byte("fills the entire local budget")
+	id := githubTestDigest(data)
+	store.budget.limit = int64(len(data))
+	if _, err := store.Put(t.Context(), bytes.NewReader(data), map[string]string{"sha256": id}); err != nil {
 		t.Fatal(err)
 	}
-	if fake.downloadGets != 0 {
-		t.Fatal("restart flush downloaded an object just to check existence")
+	if err := store.Flush(t.Context()); err != nil {
+		t.Fatalf("publication required a second disk copy: %v", err)
 	}
-	if !store.publisher.isKnown(id) {
-		t.Fatal("restart flush did not remember the existing cache entry")
+	if !bytes.Equal(fake.objects["openartifact-blob-v1-"+id], data) || store.budget.used != int64(len(data)) {
+		t.Fatal("publication lost bytes or changed the local payload reservation")
+	}
+}
+
+func TestGitHubPublisherBoundsRefusedReservations(t *testing.T) {
+	fake, store := newGitHubOverlay(t)
+	store.publish = true
+	store.publisher = newGitHubCachePublisher(store)
+	data := []byte("will not be accepted")
+	id := githubTestDigest(data)
+	fake.failMethod = "CreateCacheEntry"
+	if _, err := store.Put(t.Context(), bytes.NewReader(data), map[string]string{"sha256": id}); err != nil {
+		t.Fatal(err)
+	}
+	for range githubPublicationAttempts {
+		if err := store.Flush(t.Context()); err == nil {
+			t.Fatal("refused publication was reported as successful")
+		}
+	}
+	before := len(fake.calls)
+	if err := store.ClosePublisher(t.Context()); err == nil {
+		t.Fatal("close hid exhausted publication retries")
+	}
+	if len(fake.calls) != before {
+		t.Fatal("exhausted entry retried at close")
+	}
+}
+
+func TestGitHubPublisherSeedsExistingLocalBlobs(t *testing.T) {
+	newGitHubCacheFake(t)
+	cfg := StorageConfig{Type: "github-actions", Path: t.TempDir(), Options: map[string]string{"publish": "true"}}
+	local, err := NewFilesystemStore(cfg.Path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := local.Put(t.Context(), bytes.NewReader([]byte("retained from previous process")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := NewGitHubActionsBlobStore(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids := store.publisher.snapshot(); len(ids) != 1 || ids[0] != id {
+		t.Fatalf("existing file was not queued at startup: %v", ids)
 	}
 }

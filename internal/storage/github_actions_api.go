@@ -13,7 +13,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -197,7 +196,7 @@ func (a *githubCacheAPI) transfer(
 	return resp, nil
 }
 
-func (a *githubCacheAPI) publish(ctx context.Context, key string, file *os.File, size int64) error {
+func (a *githubCacheAPI) publish(ctx context.Context, key string, file io.ReaderAt, size int64) error {
 	in := githubCacheRequest{Key: key, Version: a.version}
 	out, err := a.call(ctx, "CreateCacheEntry", in)
 	if err != nil {
@@ -222,7 +221,7 @@ func (a *githubCacheAPI) publish(ctx context.Context, key string, file *os.File,
 
 // upload speaks the Azure block-blob protocol used by Actions Cache v2.
 // Bounded sequential blocks avoid buffering image layers in memory.
-func (a *githubCacheAPI) upload(ctx context.Context, location string, file *os.File, size int64) error {
+func (a *githubCacheAPI) upload(ctx context.Context, location string, file io.ReaderAt, size int64) error {
 	if err := validateCacheTransferURL(location); err != nil {
 		return err
 	}

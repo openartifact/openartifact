@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,7 +25,10 @@ var ErrGitHubCacheDiskBudget = errors.New("github-actions: local cache payload b
 // cache. Remote errors never prevent a verified local write. Cache publication
 // is opt-in; PostgreSQL and local files remain authoritative for the job.
 type GitHubActionsBlobStore struct {
+	StagingForwarder
+
 	local     *FilesystemStore
+	spoolDir  string
 	remote    githubCacheBlobs
 	publish   bool
 	publisher *githubCachePublisher
@@ -85,10 +89,13 @@ func NewGitHubActionsBlobStore(cfg StorageConfig) (*GitHubActionsBlobStore, erro
 		return nil, err
 	}
 	store := &GitHubActionsBlobStore{
-		local: local, remote: remote, publish: publish,
+		StagingForwarder: NewStagingForwarder(func() BlobStore { return local }),
+		local:            local, spoolDir: SpoolDirFor(cfg), remote: remote, publish: publish,
 		budget: githubCacheBudget{limit: limit, sizes: make(map[string]int64), deleted: make(map[string]bool)},
 	}
-	remote.spoolBudget = &store.budget
+	if store.spoolDir == "" {
+		return nil, fmt.Errorf("%w: cannot create local spool directory", ErrGitHubCacheConfig)
+	}
 	if publish {
 		store.publisher = newGitHubCachePublisher(store)
 	}
@@ -115,6 +122,9 @@ func (s *GitHubActionsBlobStore) accountExisting(ctx context.Context) error {
 			}
 			s.budget.sizes[id] = size
 			s.budget.used += size
+			if s.publisher != nil {
+				s.publisher.enqueue(id)
+			}
 		}
 		if next == "" {
 			return nil
@@ -142,52 +152,115 @@ func (s *GitHubActionsBlobStore) putLocal(
 	metadata map[string]string,
 	remoteFill bool,
 ) (string, error) {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-	s.budget.mu.Lock()
-	deleted := s.budget.deleted[metadata["sha256"]]
-	s.budget.mu.Unlock()
-	if remoteFill && deleted {
-		return "", ErrBlobNotFound
+	if sha := metadata["sha256"]; sha != "" {
+		if err := ValidateBlobID(sha); err != nil {
+			return "", err
+		}
 	}
-	reader := &githubBudgetReader{source: data, budget: &s.budget}
+	reader := &githubBudgetReader{source: data, budget: &s.budget, ctx: ctx}
+	committed := false
+	defer func() {
+		if !committed {
+			s.budget.release(reader.n)
+		}
+	}()
 	// Preserve the same VerifiedFile fast path as the other backends. Reserve
 	// its size up front because FilesystemStore will not read through reader.
-	var input io.Reader = reader
-	if _, _, size, ok := verifiedFileMatching(data, metadata["sha256"]); ok {
+	var input io.Reader
+	var id string
+	if _, sha, size, ok := verifiedFileMatching(data, metadata["sha256"]); ok {
 		if err := s.budget.reserve(size); err != nil {
 			return "", err
 		}
 		reader.n = size
-		input = data
+		input, id = data, sha
+	} else {
+		file, size, sha, err := spoolBlob(reader, metadata["sha256"], s.spoolDir, "oa-spool-*")
+		if err != nil {
+			return "", err
+		}
+		defer func() { _ = file.Close(); _ = os.Remove(file.Name()) }()
+		input, id = &verifiedBlobFile{File: file, sha: sha, size: size}, sha
+	}
+	// The slow read/hash happens outside this lock. Only installation and the
+	// deletion shadow need serialization.
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	s.budget.mu.Lock()
+	deleted := s.budget.deleted[id]
+	s.budget.mu.Unlock()
+	if remoteFill && deleted {
+		return "", ErrBlobNotFound
 	}
 	id, err := s.local.Put(ctx, input, metadata)
 	s.budget.mu.Lock()
 	defer s.budget.mu.Unlock()
 	if err != nil {
-		s.budget.used -= reader.n
 		return "", err
 	}
 	// Concurrent duplicate puts replace the same local content, not its size.
 	s.budget.used -= s.budget.sizes[id]
 	s.budget.sizes[id] = reader.n
 	delete(s.budget.deleted, id)
+	committed = true
 	return id, nil
+}
+
+// PromoteUpload uses the filesystem's verified-file installation path, with
+// the same accounting and publication as Put. Resumable bytes stay on the
+// blob filesystem through the shared StagingForwarder.
+func (s *GitHubActionsBlobStore) PromoteUpload(ctx context.Context, id, sha, version string, metadata map[string]string) error {
+	if err := ValidateBlobID(sha); err != nil {
+		return err
+	}
+	data, err := s.local.OpenUpload(ctx, id, version)
+	if err != nil {
+		return err
+	}
+	defer data.Close()
+	file, ok := data.(*os.File)
+	if !ok {
+		return ErrPromoteNotSupported
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	md := maps.Clone(metadata)
+	if md == nil {
+		md = make(map[string]string)
+	}
+	md["sha256"] = sha
+	_, err = s.Put(ctx, &verifiedBlobFile{File: file, sha: sha, size: info.Size()}, md)
+	return err
 }
 
 type githubBudgetReader struct {
 	source io.Reader
 	budget *githubCacheBudget
+	ctx    context.Context //nolint:containedctx // lifetime of one local write
 	n      int64
 }
 
 func (r *githubBudgetReader) Read(p []byte) (int, error) {
+	if err := r.ctx.Err(); err != nil {
+		return 0, err
+	}
 	n, err := r.source.Read(p)
 	if reserveErr := r.budget.reserve(int64(n)); reserveErr != nil {
 		return 0, reserveErr
 	}
 	r.n += int64(n)
 	return n, err
+}
+
+func (b *githubCacheBudget) release(n int64) {
+	b.mu.Lock()
+	b.used -= n
+	b.mu.Unlock()
 }
 
 func (b *githubCacheBudget) reserve(n int64) error {
@@ -213,6 +286,9 @@ func (s *GitHubActionsBlobStore) Publish(ctx context.Context, id string) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 	}
 	data, err := s.local.Get(ctx, id)
 	if err != nil {
@@ -220,8 +296,8 @@ func (s *GitHubActionsBlobStore) Publish(ctx context.Context, id string) error {
 	}
 	defer data.Close()
 	_, err = s.remote.Put(ctx, data, map[string]string{"sha256": id})
-	if err == nil && s.publisher != nil {
-		s.publisher.markKnown(id)
+	if s.publisher != nil {
+		s.publisher.record(id, err)
 	}
 	return err
 }
@@ -259,6 +335,9 @@ func (s *GitHubActionsBlobStore) Get(ctx context.Context, id string) (io.ReadClo
 		}
 		defer body.Close()
 		_, err = s.putLocal(fillCtx, body, map[string]string{"sha256": id}, true)
+		if errors.Is(err, ErrDigestMismatch) {
+			return nil, errors.Join(ErrBlobNotFound, err)
+		}
 		if err == nil && s.publisher != nil {
 			s.publisher.markKnown(id)
 		}

@@ -16,7 +16,6 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -32,12 +31,10 @@ var (
 // Its private wire version deliberately differs from actions/cache tar archives.
 // Metadata (including repository paths and OCI tags) remains in PostgreSQL.
 type githubCacheRemote struct {
-	api         *githubCacheAPI
-	prefix      string
-	readOnly    bool
-	maxBytes    int64
-	spoolDir    string
-	spoolBudget *githubCacheBudget
+	api      *githubCacheAPI
+	prefix   string
+	readOnly bool
+	maxBytes int64
 }
 
 // newGitHubCacheRemote opens the job-scoped Actions Cache service. Runtime
@@ -62,7 +59,14 @@ func newGitHubCacheRemote(cfg StorageConfig) (*githubCacheRemote, error) {
 		return nil, err
 	}
 	api.readPace.interval = time.Minute * time.Duration(jobs) / 1200
-	api.writePace.interval = time.Minute * time.Duration(jobs) / 150
+	publishers := jobs
+	if value := cfg.Options["concurrentPublishers"]; value != "" {
+		publishers, err = githubConcurrentJobs(value)
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid concurrentPublishers", ErrGitHubCacheConfig)
+		}
+	}
+	api.writePace.interval = time.Minute * time.Duration(publishers) / 150
 
 	prefix := cfg.Options["prefix"]
 	if prefix == "" {
@@ -90,11 +94,7 @@ func newGitHubCacheRemote(cfg StorageConfig) (*githubCacheRemote, error) {
 	if mode == "none" || mode == "write-only" || (!readOnly && mode == "read") {
 		return nil, fmt.Errorf("%w: ACTIONS_CACHE_MODE does not permit configured access", ErrGitHubCacheConfig)
 	}
-	spool, err := prepareSpoolDir(cfg.SpoolPath)
-	if err != nil {
-		return nil, err
-	}
-	return &githubCacheRemote{api: api, prefix: prefix, readOnly: readOnly, maxBytes: maxBytes, spoolDir: spool}, nil
+	return &githubCacheRemote{api: api, prefix: prefix, readOnly: readOnly, maxBytes: maxBytes}, nil
 }
 
 func githubConcurrentJobs(value string) (int64, error) {
@@ -147,11 +147,21 @@ func (s *githubCacheRemote) Put(ctx context.Context, data io.Reader, metadata ma
 	if err != nil {
 		return "", err
 	}
-	file, size, release, err := s.spool(ctx, data, id)
+	file, ok := data.(interface {
+		io.Reader
+		io.ReaderAt
+		io.Seeker
+	})
+	if !ok {
+		return "", ErrGitHubCacheTransfer
+	}
+	size, err := s.verify(ctx, file, id)
 	if err != nil {
 		return "", err
 	}
-	defer release()
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return "", ErrGitHubCacheTransfer
+	}
 
 	// Verify an existing entry too: a key is not proof of its contents.
 	if exists, err := s.verifyExisting(ctx, id); err != nil {
@@ -177,11 +187,13 @@ func (s *githubCacheRemote) verifyExisting(ctx context.Context, id string) (bool
 	if err != nil {
 		return false, err
 	}
-	return true, rc.Close()
+	defer rc.Close()
+	_, err = s.verify(ctx, rc, id)
+	return err == nil, err
 }
 
-// Get checks the entire digest before exposing any bytes. Signed download URLs
-// stay inside the backend; neither runtime tokens nor URLs reach callers.
+// Get opens a bounded remote stream. The overlay's filesystem commit verifies
+// its digest before any caller can observe it; signed URLs stay private.
 func (s *githubCacheRemote) Get(ctx context.Context, id string) (io.ReadCloser, error) {
 	key, err := s.key(id)
 	if err != nil {
@@ -195,92 +207,56 @@ func (s *githubCacheRemote) Get(ctx context.Context, id string) (io.ReadCloser, 
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
-		return nil, ErrBlobNotFound
+	if resp.StatusCode != http.StatusOK || resp.ContentLength > s.maxBytes {
+		_ = resp.Body.Close()
+		switch {
+		case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
+			return nil, ErrBlobNotFound
+		case resp.ContentLength > s.maxBytes:
+			return nil, ErrGitHubCacheSize
+		default:
+			return nil, fmt.Errorf("%w: download HTTP %d", ErrGitHubCacheTransfer, resp.StatusCode)
+		}
 	}
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%w: download HTTP %d", ErrGitHubCacheTransfer, resp.StatusCode)
-	}
-	if resp.ContentLength > s.maxBytes {
-		return nil, ErrGitHubCacheSize
-	}
-	file, size, release, err := s.spool(ctx, resp.Body, id)
-	if err != nil {
-		return nil, err
-	}
-	return &githubCacheFile{File: file, sha: id, size: size, release: release}, nil
+	return struct {
+		io.Reader
+		io.Closer
+	}{s.limit(ctx, resp.Body), resp.Body}, nil
 }
 
-func (s *githubCacheRemote) spool(ctx context.Context, data io.Reader, id string) (*os.File, int64, func(), error) {
-	var reservation *githubBudgetReader
-	if s.spoolBudget != nil {
-		reservation = &githubBudgetReader{source: data, budget: s.spoolBudget}
-		data = reservation
-	}
-	releaseBudget := func() {
-		if reservation != nil {
-			reservation.budget.mu.Lock()
-			reservation.budget.used -= reservation.n
-			reservation.budget.mu.Unlock()
-		}
-	}
-	// Limit even unknown-length and dishonest HTTP responses before allocating disk.
-	reader := &githubCacheReader{canceled: ctx.Err, reader: io.LimitReader(data, s.maxBytes+1)}
-	file, size, err := spoolVerified(reader, id, s.spoolDir, "github-cache-*.tmp")
+// verify hashes a stream without allocating another file. Publication reads
+// the immutable local file in place; existing remote entries are checked the same way.
+func (s *githubCacheRemote) verify(ctx context.Context, data io.Reader, id string) (int64, error) {
+	size, got, err := copyDigest(io.Discard, s.limit(ctx, data))
 	if err != nil {
-		releaseBudget()
-		if reader.n > s.maxBytes {
-			return nil, 0, nil, ErrGitHubCacheSize
-		}
-		return nil, 0, nil, err
+		return 0, err
 	}
-	release := func() {
-		_ = file.Close()
-		_ = os.Remove(file.Name())
-		releaseBudget()
+	if got != id {
+		return 0, ErrDigestMismatch
 	}
-	if size > s.maxBytes {
-		release()
-		return nil, 0, nil, ErrGitHubCacheSize
-	}
-	return file, size, release, nil
+	return size, nil
+}
+
+func (s *githubCacheRemote) limit(ctx context.Context, data io.Reader) io.Reader {
+	return &githubCacheReader{ctx: ctx, reader: io.LimitReader(data, s.maxBytes+1), max: s.maxBytes}
 }
 
 type githubCacheReader struct {
-	canceled func() error
-	reader   io.Reader
-	n        int64
+	ctx    context.Context //nolint:containedctx // bounded to this transfer
+	reader io.Reader
+	n, max int64
 }
 
 func (r *githubCacheReader) Read(p []byte) (int, error) {
-	if err := r.canceled(); err != nil {
+	if err := r.ctx.Err(); err != nil {
 		return 0, err
 	}
 	n, err := r.reader.Read(p)
 	r.n += int64(n)
+	if r.n > r.max {
+		return 0, ErrGitHubCacheSize
+	}
 	return n, err
-}
-
-type githubCacheFile struct {
-	*os.File
-
-	sha     string
-	size    int64
-	release func()
-	once    sync.Once
-}
-
-// VerifiedFile preserves the storage package's verified-file handoff, so a
-// downloaded spool can be linked into the filesystem store without rehashing.
-func (f *githubCacheFile) VerifiedFile() (string, string, int64, bool) {
-	offset, err := f.Seek(0, io.SeekCurrent)
-	return f.Name(), f.sha, f.size, err == nil && offset == 0
-}
-
-func (f *githubCacheFile) Close() error {
-	f.once.Do(f.release)
-	return nil
 }
 
 // GetSize checks the signed object rather than assuming a lookup implies existence.

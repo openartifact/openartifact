@@ -22,18 +22,19 @@ content digests alone.
 storage:
   type: github-actions
   path: /tmp/openartifact-local
-  spoolPath: /tmp/openartifact-spool
   options:
     publish: "false"
     prefix: openartifact-blob-v1
     maxBlobBytes: "1073741824"
     maxLocalBytes: "4294967296"
     concurrentJobs: "30"
+    concurrentPublishers: "1"
 ```
 
-The same settings can be supplied with `STORAGE_BACKEND`, `STORAGE_PATH`,
-`STORAGE_SPOOL_PATH`, and comma-separated `STORAGE_OPTIONS`. Both directories
-must be private to this job. Remove them when the job ends.
+The same settings can be supplied with `STORAGE_BACKEND`, `STORAGE_PATH`, and
+comma-separated `STORAGE_OPTIONS`. The directory must be private to this job.
+Upload and download spools share its filesystem so installation can link the
+verified file into place. Remove the directory when the job ends.
 
 Reads try the local store first. A remote hit is verified and saved locally;
 concurrent requests for the same digest share the fill. Later reads and ranges
@@ -78,22 +79,23 @@ legacy cache protocol is not supported.
 
 Set `publish: "true"` only in an intended publisher. Each `Put` commits locally
 and enqueues publication without waiting for GitHub or using the request's
-cancellation context. One background worker handles a bounded queue and retries
-failed entries every 30 seconds. The local bytes remain available after a cache
+cancellation context. One background worker retries failed entries every 30 seconds, with at most
+three publication attempts per blob per job. Digest mismatches and oversized
+objects stop retrying immediately and remain reported as failures. The local bytes remain available after a cache
 failure, reservation conflict, or client disconnect.
 
-The server starts and stops this worker automatically. At shutdown it retries
-all local blobs within a bounded flush window, including queue overflows, and
-logs an explicit warning if publication is incomplete. Flush prioritizes pending
-uploads and skips entries verified during this run; unknown restart leftovers
-use a lookup and size check instead of being downloaded again. Treat that warning as a
-failed warm-up when a later offline job depends on publication. All local blobs
-can be published, so give publisher jobs a directory containing only data that
-may be shared through the repository's cache.
+The server starts and stops this worker automatically. Existing local blobs are
+queued at startup, and new local writes join the same publication state. Shutdown
+attempts the remaining eligible entries within a bounded flush window and logs
+an explicit warning if any are still unpublished. Existing remote entries are
+verified by digest before publication is reported as successful. Treat an
+incomplete-publication warning as a failed warm-up when later offline jobs depend
+on it. Give publisher jobs a directory containing only data that may be shared
+through the repository's cache.
 
 Go callers embedding the store must pair `StartPublisher` with
 `ClosePublisher(ctx)`. `Publish(ctx, digest)` confirms a single entry;
-`Flush(ctx)` retries all local blobs and returns an error on incomplete
+`Flush(ctx)` attempts pending eligible blobs and returns an error on incomplete
 publication. A dedicated publisher can make that error fail its job. These
 operations are independent of package client requests.
 
@@ -105,9 +107,13 @@ later. The backend provides no distributed lock around upstream downloads.
 
 The default `concurrentJobs` is 1. Set it to the maximum number of simultaneous
 jobs sharing this repository's cache, consistently across those jobs. Each
-process reserves a share of 1,200 lookup RPCs and 150 write RPCs per minute;
-creation and finalization each consume a write slot. Canceled waits release their rate reservations; lookup waits are bounded to keep cache outages from blocking local refill. Other cache users also
-consume repository limits. Warming common objects before a large matrix avoids
+process reserves a share of 1,200 lookup RPCs per minute. `concurrentPublishers`
+separately divides the 150 write RPCs per minute and defaults to `concurrentJobs`;
+set it to 1 when one publisher serves many readers, or to the maximum simultaneous
+writers when main jobs publish independently. Creation and finalization each
+consume a write slot. Canceled waits release their rate reservations; lookup waits
+are bounded to keep cache outages from blocking local refill. Other cache users
+also consume repository limits. Warming common objects before a large matrix avoids
 duplicate upstream downloads and publication contention.
 
 Reader jobs should normally leave publication off: PR-scoped entries use the
@@ -124,8 +130,9 @@ republished; this backend does not read the previous archive format.
 
 The per-object remote limit defaults to 1 GiB (`maxBlobBytes`, up to 5 GiB).
 `maxLocalBytes` defaults to 4 GiB and accounts for local blob payloads plus active
-remote spools; metadata files are additional small overhead. A fill may temporarily
-need room for both its verified spool and local copy. If the budget is exhausted,
+local writes in progress; metadata and resumable-upload scratch files are additional
+overhead. A fill uses one payload reservation, and publication reads the existing
+local file without allocating another copy. If the budget is exhausted,
 the operation fails explicitly and incomplete spools are removed. Local files
 are not silently evicted while PostgreSQL may still reference them.
 

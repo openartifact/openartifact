@@ -8,12 +8,26 @@ on:
   pull_request:
     paths:
       - internal/storage/github_actions*
+      - internal/storage/verify.go
+      - internal/storage/verifiedfile.go
+      - internal/storage/filesystem*.go
+      - internal/storage/azure_staging.go
+      - internal/storage/azure_uploads.go
+      - internal/storage/httpclient.go
+      - internal/tiering/store.go
       - .github/actions/test-github-cache/**
       - .github/workflows/github-cache-storage.yml
   push:
     branches: [main]
     paths:
       - internal/storage/github_actions*
+      - internal/storage/verify.go
+      - internal/storage/verifiedfile.go
+      - internal/storage/filesystem*.go
+      - internal/storage/azure_staging.go
+      - internal/storage/azure_uploads.go
+      - internal/storage/httpclient.go
+      - internal/tiering/store.go
       - .github/actions/test-github-cache/**
       - .github/workflows/github-cache-storage.yml
 permissions:

@@ -43,9 +43,19 @@ var ErrDigestMismatch = errors.New("blob digest mismatch")
 // atomically spools through here, so the bytes uploaded are exactly the bytes
 // that were hashed.
 func spoolVerified(data io.Reader, want, dir, pattern string) (*os.File, int64, error) {
+	if want == "" {
+		return nil, 0, ErrDigestMismatch
+	}
+	spool, size, _, err := spoolBlob(data, want, dir, pattern)
+	return spool, size, err
+}
+
+// spoolBlob prepares a file for an atomic filesystem commit. An empty want
+// computes the identity; callers with a claimed identity must supply it.
+func spoolBlob(data io.Reader, want, dir, pattern string) (*os.File, int64, string, error) {
 	spool, err := os.CreateTemp(dir, pattern)
 	if err != nil {
-		return nil, 0, fmt.Errorf("create spool file: %w", err)
+		return nil, 0, "", fmt.Errorf("create spool file: %w", err)
 	}
 
 	discard := func() {
@@ -53,35 +63,36 @@ func spoolVerified(data io.Reader, want, dir, pattern string) (*os.File, int64, 
 		_ = os.Remove(spool.Name())
 	}
 
-	hasher := sha256.New()
-
-	buf := spoolBufs.Get().(*[]byte) //nolint:forcetypeassert // the pool only holds *[]byte
-
-	// The writer is wrapped so *os.File.ReadFrom does not take over and
-	// allocate its own buffer; the TeeReader source has no WriteTo either.
-	size, err := io.CopyBuffer(struct{ io.Writer }{spool}, io.TeeReader(data, hasher), *buf)
-
-	spoolBufs.Put(buf)
-
+	size, got, err := copyDigest(spool, data)
 	if err != nil {
 		discard()
-
-		return nil, 0, fmt.Errorf("spool blob data: %w", err)
+		return nil, 0, "", err
 	}
 
-	if got := hex.EncodeToString(hasher.Sum(nil)); got != want {
+	if want != "" && got != want {
 		discard()
-
-		return nil, 0, fmt.Errorf("%w: claimed %s, computed %s", ErrDigestMismatch, want, got)
+		return nil, 0, "", fmt.Errorf("%w: claimed %s, computed %s", ErrDigestMismatch, want, got)
 	}
 
 	if _, err := spool.Seek(0, io.SeekStart); err != nil {
 		discard()
 
-		return nil, 0, fmt.Errorf("rewind spool: %w", err)
+		return nil, 0, "", fmt.Errorf("rewind spool: %w", err)
 	}
 
-	return spool, size, nil
+	return spool, size, got, nil
+}
+
+// copyDigest is the shared hashing pass for a spool or an in-place verification.
+func copyDigest(dst io.Writer, data io.Reader) (int64, string, error) {
+	hasher := sha256.New()
+	buf := spoolBufs.Get().(*[]byte) //nolint:forcetypeassert // the pool only holds *[]byte
+	defer spoolBufs.Put(buf)
+	size, err := io.CopyBuffer(struct{ io.Writer }{dst}, io.TeeReader(data, hasher), *buf)
+	if err != nil {
+		return 0, "", fmt.Errorf("read blob data: %w", err)
+	}
+	return size, hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
 // openVerified returns a seekable file holding data, whose bytes hash to want,
@@ -115,7 +126,7 @@ const staleSpoolAge = time.Hour
 // spoolPatterns match the spool files of remote backends and the
 // upload spools of the handlers (base.Spool).
 func spoolPatterns() []string {
-	return []string{"s3-put-*.tmp", "azure-put-*.tmp", "oci-put-*.tmp", "github-cache-*.tmp", "oa-spool-*"}
+	return []string{"s3-put-*.tmp", "azure-put-*.tmp", "oci-put-*.tmp", "oa-spool-*"}
 }
 
 // prepareSpoolDir creates the configured spool directory and removes the

@@ -6,6 +6,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -13,15 +14,20 @@ import (
 	"time"
 )
 
-// The local store retains all bytes even if this bounded notification queue is
-// full. Flush enumerates the local store, so an overflow cannot lose a retry.
-const githubPublicationQueueSize = 1024
+// A failing blob gets a bounded number of publication attempts per job.
+const githubPublicationAttempts = 3
+
+type githubPublication struct {
+	attempts  int
+	err       error
+	done      bool
+	permanent bool
+}
 
 type githubCachePublisher struct {
 	store      *GitHubActionsBlobStore
 	mu         sync.Mutex
-	pending    map[string]struct{}
-	known      map[string]struct{}
+	entries    map[string]githubPublication
 	closing    bool
 	wake       chan struct{}
 	stop       chan struct{}
@@ -34,7 +40,7 @@ type githubCachePublisher struct {
 
 func newGitHubCachePublisher(store *GitHubActionsBlobStore) *githubCachePublisher {
 	return &githubCachePublisher{
-		store: store, pending: make(map[string]struct{}), known: make(map[string]struct{}),
+		store: store, entries: make(map[string]githubPublication),
 		wake: make(chan struct{}, 1), stop: make(chan struct{}),
 		done: make(chan struct{}), uploadGate: make(chan struct{}, 1),
 	}
@@ -42,16 +48,13 @@ func newGitHubCachePublisher(store *GitHubActionsBlobStore) *githubCachePublishe
 
 func (p *githubCachePublisher) enqueue(id string) {
 	p.mu.Lock()
-	if _, ok := p.known[id]; ok {
+	if state := p.entries[id]; p.closing || state.done || state.permanent {
 		p.mu.Unlock()
 		return
 	}
-	if p.closing || len(p.pending) >= githubPublicationQueueSize {
-		p.mu.Unlock()
-		slog.Warn("GitHub cache notification deferred until flush; local blob retained")
-		return
+	if _, exists := p.entries[id]; !exists {
+		p.entries[id] = githubPublication{}
 	}
-	p.pending[id] = struct{}{}
 	p.mu.Unlock()
 	select {
 	case p.wake <- struct{}{}:
@@ -61,33 +64,56 @@ func (p *githubCachePublisher) enqueue(id string) {
 
 func (p *githubCachePublisher) remove(id string) {
 	p.mu.Lock()
-	delete(p.pending, id)
+	delete(p.entries, id)
 	p.mu.Unlock()
 }
 
 func (p *githubCachePublisher) markKnown(id string) {
 	p.mu.Lock()
-	p.known[id] = struct{}{}
-	delete(p.pending, id)
+	p.entries[id] = githubPublication{done: true}
 	p.mu.Unlock()
 }
 
-func (p *githubCachePublisher) isKnown(id string) bool {
+func (p *githubCachePublisher) record(id string, err error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	_, known := p.known[id]
-	return known
+	state, exists := p.entries[id]
+	if !exists {
+		return // A concurrent local delete retired this publication.
+	}
+	state.attempts++
+	state.err, state.done = err, err == nil
+	state.permanent = errors.Is(err, ErrDigestMismatch) || errors.Is(err, ErrGitHubCacheSize)
+	p.entries[id] = state
 }
 
 func (p *githubCachePublisher) snapshot() []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	ids := make([]string, 0, len(p.pending))
-	for id := range p.pending {
-		ids = append(ids, id)
+	var ids []string
+	for id, state := range p.entries {
+		if !state.done && !state.permanent && state.attempts < githubPublicationAttempts {
+			ids = append(ids, id)
+		}
 	}
 	sort.Strings(ids)
 	return ids
+}
+
+func (p *githubCachePublisher) publicationError() error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var failures githubPublicationErrors
+	for _, state := range p.entries {
+		if !state.done {
+			err := state.err
+			if err == nil {
+				err = ErrGitHubCacheTransfer
+			}
+			failures.record(err)
+		}
+	}
+	return failures.err()
 }
 
 // StartPublisher starts at most one bounded worker. The caller must pair it
@@ -135,56 +161,19 @@ func (p *githubCachePublisher) run(ctx context.Context) {
 	}
 }
 
-// Flush retries every local blob, including queue overflows and leftovers from
-// a prior process. It reports incomplete publication rather than dropping it.
+// Flush attempts pending publication once and reports every remaining failure.
+// Existing local blobs are seeded into the same queue at construction time.
 func (s *GitHubActionsBlobStore) Flush(ctx context.Context) error {
-	if !s.publish {
+	if s.publisher == nil {
 		return nil
 	}
-	var token string
-	var failures githubPublicationErrors
-	// Retry known failures/new writes before inspecting restart leftovers.
-	tried := make(map[string]struct{})
-	if s.publisher != nil {
-		for _, id := range s.publisher.snapshot() {
-			tried[id] = struct{}{}
-			failures.record(s.Publish(ctx, id))
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-		}
-	}
-	for {
+	for _, id := range s.publisher.snapshot() {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		ids, next, err := s.local.List(ctx, token, 1000)
-		if err != nil {
-			return err
-		}
-		for _, id := range ids {
-			if _, done := tried[id]; done || (s.publisher != nil && s.publisher.isKnown(id)) {
-				continue
-			}
-			// Unknown restart leftovers need only a presence check, not a
-			// download. All actual reads still verify content before serving.
-			if s.remoteSizeMatches(ctx, id) {
-				if s.publisher != nil {
-					s.publisher.markKnown(id)
-				}
-				continue
-			}
-			failures.record(s.Publish(ctx, id))
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-		}
-		if next == "" {
-			break
-		}
-		token = next
+		_ = s.Publish(ctx, id)
 	}
-	return failures.err()
+	return s.publisher.publicationError()
 }
 
 type githubPublicationErrors struct {
@@ -208,33 +197,28 @@ func (e *githubPublicationErrors) err() error {
 	return nil
 }
 
-func (s *GitHubActionsBlobStore) remoteSizeMatches(ctx context.Context, id string) bool {
-	localSize, err := s.local.GetSize(ctx, id)
-	if err != nil {
-		return false
-	}
-	remoteSize, err := s.remote.GetSize(ctx, id)
-	return err == nil && localSize == remoteSize
-}
-
 // ClosePublisher stops the worker between uploads, then retries remaining
 // local content within the caller's deadline. It is safe without StartPublisher.
 func (s *GitHubActionsBlobStore) ClosePublisher(ctx context.Context) error {
 	if s.publisher == nil {
 		return nil
 	}
-	s.StartPublisher()
 	p := s.publisher
 	p.mu.Lock()
 	p.closing = true
 	p.mu.Unlock()
 	p.stopOnce.Do(func() { close(p.stop) })
+	p.startOnce.Do(func() { close(p.done) })
 	select {
 	case <-p.done:
-		defer p.cancel()
+		if p.cancel != nil {
+			defer p.cancel()
+		}
 		return s.Flush(ctx)
 	case <-ctx.Done():
-		p.cancel()
+		if p.cancel != nil {
+			p.cancel()
+		}
 		<-p.done
 		return ctx.Err()
 	}

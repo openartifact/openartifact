@@ -24,13 +24,97 @@ func newGitHubOverlay(t *testing.T) (*githubCacheFake, *GitHubActionsBlobStore) 
 		t.Fatal(err)
 	}
 	store := &GitHubActionsBlobStore{
-		local: local, remote: remote,
+		StagingForwarder: NewStagingForwarder(func() BlobStore { return local }),
+		local:            local, remote: remote, spoolDir: SpoolDirFor(StorageConfig{Path: local.basePath}),
 		budget: githubCacheBudget{
 			limit: 4 << 30, sizes: make(map[string]int64), deleted: make(map[string]bool),
 		},
 	}
-	remote.spoolBudget = &store.budget
 	return fake, store
+}
+
+type githubWaitReader struct {
+	entered chan struct{}
+	release chan struct{}
+	data    io.Reader
+	once    sync.Once
+}
+
+func (r *githubWaitReader) Read(p []byte) (int, error) {
+	r.once.Do(func() { close(r.entered) })
+	<-r.release
+	return r.data.Read(p)
+}
+
+func TestGitHubOverlaySlowWriteDoesNotBlockOtherWrites(t *testing.T) {
+	_, store := newGitHubOverlay(t)
+	held := &githubWaitReader{
+		entered: make(chan struct{}), release: make(chan struct{}),
+		data: bytes.NewReader([]byte("slow")),
+	}
+	first := make(chan error, 1)
+	go func() {
+		_, err := store.Put(t.Context(), held, nil)
+		first <- err
+	}()
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	defer func() { close(held.release); <-first }()
+	select {
+	case <-held.entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	second := make(chan error, 1)
+	go func() {
+		_, err := store.Put(ctx, bytes.NewReader([]byte("fast")), nil)
+		second <- err
+	}()
+	select {
+	case err := <-second:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-ctx.Done():
+		t.Fatal("a stalled writer blocked another blob")
+	}
+}
+
+func TestGitHubOverlayResumableUploadUsesFilesystemPromotion(t *testing.T) {
+	_, store := newGitHubOverlay(t)
+	store.publish = true
+	store.publisher = newGitHubCachePublisher(store)
+	uploads := UploadsFor(store, t.TempDir())
+	if uploads != store {
+		t.Fatal("resumable uploads fell back to a separate directory store")
+	}
+	data := []byte("controller image layer")
+	id := "123e4567-e89b-12d3-a456-426614174000"
+	at := UploadPosition{}
+	err := uploads.AppendUpload(t.Context(), id, at, bytes.NewReader(data), func(_ context.Context, state string, n int64) error {
+		at = UploadPosition{State: state, Offset: n}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	staged, err := uploads.CompleteUpload(t.Context(), id, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sha := githubTestDigest(data)
+	if err := uploads.PromoteUpload(t.Context(), id, sha, staged.Version, nil); err != nil {
+		t.Fatal(err)
+	}
+	path, err := store.local.uploads().path(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertGitHubLocalFileReused(t, store, sha, path)
+	assertOverlayBytes(t, store, sha, data)
+	if ids := store.publisher.snapshot(); len(ids) != 1 || ids[0] != sha {
+		t.Fatalf("promotion did not enqueue publication: %v", ids)
+	}
 }
 
 func TestGitHubOverlayOfflineLocalWrites(t *testing.T) {
@@ -254,15 +338,14 @@ func TestGitHubOverlayFillBudgetIsReleasedOnFailure(t *testing.T) {
 	data := []byte("cached")
 	id := githubTestDigest(data)
 	fake.objects["openartifact-blob-v1-"+id] = data
-	// The verified remote spool and local commit overlap temporarily.
-	store.budget.limit = int64(len(data)*2 - 1)
+	store.budget.limit = int64(len(data) - 1)
 	if _, err := store.Get(t.Context(), id); !errors.Is(err, ErrGitHubCacheDiskBudget) {
 		t.Fatalf("over-budget fill succeeded: %v", err)
 	}
 	if store.budget.used != 0 {
 		t.Fatalf("failed fill leaked budget: %d", store.budget.used)
 	}
-	store.budget.limit = int64(len(data) * 2)
+	store.budget.limit = int64(len(data))
 	assertOverlayBytes(t, store, id, data)
 	if store.budget.used != int64(len(data)) {
 		t.Fatalf("successful fill retained temporary reservation: %d", store.budget.used)
@@ -336,33 +419,6 @@ func TestGitHubOverlayBlobStoreContract(t *testing.T) {
 	}
 	if _, err := store.PresignURL(t.Context(), id, time.Minute); !errors.Is(err, ErrPresignNotSupported) {
 		t.Fatalf("presign bypassed verified local reads: %v", err)
-	}
-}
-
-func TestGitHubOverlayReusesDownloadedSpool(t *testing.T) {
-	fake, store := newGitHubOverlay(t)
-	data := []byte("verified remote download")
-	id := githubTestDigest(data)
-	fake.objects["openartifact-blob-v1-"+id] = data
-	body, err := store.remote.Get(t.Context(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer body.Close()
-	path, _, _, ok := verifiedFileMatching(body, id)
-	if !ok {
-		t.Fatal("download hides its verified spool")
-	}
-	if _, err := store.putLocal(t.Context(), body, map[string]string{"sha256": id}, true); err != nil {
-		t.Fatal(err)
-	}
-	assertGitHubLocalFileReused(t, store, id, path)
-	if err := body.Close(); err != nil {
-		t.Fatal(err)
-	}
-	assertOverlayBytes(t, store, id, data)
-	if store.budget.used != int64(len(data)) {
-		t.Fatalf("download handoff leaked its temporary reservation: %d", store.budget.used)
 	}
 }
 
