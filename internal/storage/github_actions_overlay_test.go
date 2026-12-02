@@ -352,6 +352,59 @@ func TestGitHubOverlayFillBudgetIsReleasedOnFailure(t *testing.T) {
 	}
 }
 
+type githubReadFailure struct{ err error }
+
+func (r githubReadFailure) Read([]byte) (int, error) { return 0, r.err }
+
+type githubExpiredCache struct {
+	githubCacheBlobs
+
+	inBody bool
+}
+
+func (s githubExpiredCache) Get(context.Context, string) (io.ReadCloser, error) {
+	if !s.inBody {
+		return nil, context.DeadlineExceeded
+	}
+	return io.NopCloser(io.MultiReader(
+		strings.NewReader("partial"), githubReadFailure{err: context.DeadlineExceeded},
+	)), nil
+}
+
+func TestGitHubOverlayFailedStreamsRemainCacheMisses(t *testing.T) {
+	for _, mode := range []string{"truncated", "oversized chunked", "expired lookup", "expired body"} {
+		t.Run(mode, func(t *testing.T) {
+			fake, store := newGitHubOverlay(t)
+			data := []byte("remote blob payload")
+			id := githubTestDigest(data)
+			fake.objects["openartifact-blob-v1-"+id] = data
+			switch mode {
+			case "truncated":
+				fake.truncate = true
+			case "oversized chunked":
+				fake.chunked = true
+				remote, ok := store.remote.(*githubCacheRemote)
+				if !ok {
+					t.Fatal("unexpected remote")
+				}
+				remote.maxBytes = 4
+			default:
+				store.remote = githubExpiredCache{githubCacheBlobs: store.remote, inBody: mode == "expired body"}
+			}
+			if _, err := store.Get(t.Context(), id); !errors.Is(err, ErrBlobNotFound) || errors.Is(err, context.DeadlineExceeded) {
+				t.Fatalf("failed cache stream did not become an ordinary miss: %v", err)
+			}
+			if store.budget.used != 0 {
+				t.Fatalf("failed stream leaked payload budget: %d", store.budget.used)
+			}
+			files, err := os.ReadDir(store.spoolDir)
+			if err != nil || len(files) != 0 {
+				t.Fatalf("failed stream left partial files: %v, %v", files, err)
+			}
+		})
+	}
+}
+
 func TestGitHubOverlayConstructorBudget(t *testing.T) {
 	newGitHubCacheFake(t)
 	cfg := StorageConfig{
@@ -367,6 +420,15 @@ func TestGitHubOverlayConstructorBudget(t *testing.T) {
 	}
 	if remote.api.readPace.interval != 1500*time.Millisecond || remote.api.writePace.interval != 12*time.Second {
 		t.Fatal("matrix budget was not divided across jobs")
+	}
+	cfg.Options["concurrentPublishers"] = "1"
+	single, err := NewGitHubActionsBlobStore(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	singleRemote, ok := single.remote.(*githubCacheRemote)
+	if !ok || singleRemote.api.writePace.interval != 400*time.Millisecond {
+		t.Fatal("a single publisher did not receive its independent write budget")
 	}
 }
 

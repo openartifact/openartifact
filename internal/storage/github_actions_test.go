@@ -42,6 +42,8 @@ type githubCacheFake struct {
 	uploadFailures int
 	published      chan string
 	downloadGets   int
+	truncate       bool
+	chunked        bool
 	lookupKeys     []string
 	base           string
 }
@@ -95,9 +97,17 @@ func (f *githubCacheFake) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNotFound)
 		return
 	}
-	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	if f.chunked {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+	} else {
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	}
 	if r.Method != http.MethodHead {
 		f.downloadGets++
+		if f.truncate {
+			body = body[:len(body)/2]
+		}
 		_, _ = w.Write(body)
 	}
 }

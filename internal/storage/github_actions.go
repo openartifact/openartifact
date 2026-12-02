@@ -256,6 +256,9 @@ func (r *githubCacheReader) Read(p []byte) (int, error) {
 	if r.n > r.max {
 		return 0, ErrGitHubCacheSize
 	}
+	if err != nil && !errors.Is(err, io.EOF) {
+		return n, ErrGitHubCacheTransfer
+	}
 	return n, err
 }
 

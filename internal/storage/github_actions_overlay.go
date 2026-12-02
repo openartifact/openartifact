@@ -292,6 +292,9 @@ func (s *GitHubActionsBlobStore) Publish(ctx context.Context, id string) error {
 	}
 	data, err := s.local.Get(ctx, id)
 	if err != nil {
+		if s.publisher != nil {
+			s.publisher.record(id, err)
+		}
 		return err
 	}
 	defer data.Close()
@@ -304,6 +307,9 @@ func (s *GitHubActionsBlobStore) Publish(ctx context.Context, id string) error {
 
 // Get fills the local store once per digest. Waiters can cancel independently.
 func (s *GitHubActionsBlobStore) Get(ctx context.Context, id string) (io.ReadCloser, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
 	if err := ValidateBlobID(id); err != nil {
 		return nil, err
 	}
@@ -326,17 +332,15 @@ func (s *GitHubActionsBlobStore) Get(ctx context.Context, id string) (io.ReadClo
 		}
 		body, err := s.remote.Get(fillCtx, id)
 		if err != nil {
-			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-				return nil, err
-			}
 			// This is a cache, not the job's authoritative store. The proxy may
 			// refill locally; strict offline jobs must block upstream egress.
 			return nil, fmt.Errorf("%w: remote cache unavailable", ErrBlobNotFound)
 		}
 		defer body.Close()
 		_, err = s.putLocal(fillCtx, body, map[string]string{"sha256": id}, true)
-		if errors.Is(err, ErrDigestMismatch) {
-			return nil, errors.Join(ErrBlobNotFound, err)
+		if errors.Is(err, ErrGitHubCacheTransfer) || errors.Is(err, ErrGitHubCacheSize) ||
+			errors.Is(err, ErrDigestMismatch) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return nil, fmt.Errorf("%w: remote cache unavailable", ErrBlobNotFound)
 		}
 		if err == nil && s.publisher != nil {
 			s.publisher.markKnown(id)
@@ -347,6 +351,9 @@ func (s *GitHubActionsBlobStore) Get(ctx context.Context, id string) (io.ReadClo
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case result := <-result:
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		if result.Err != nil {
 			return nil, result.Err
 		}
