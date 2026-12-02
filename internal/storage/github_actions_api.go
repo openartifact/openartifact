@@ -20,6 +20,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"golang.org/x/time/rate"
 )
 
 const githubCacheService = "/twirp/github.actions.results.api.v1.CacheService/"
@@ -35,27 +37,26 @@ type githubCacheAPI struct {
 
 type githubCachePace struct {
 	mu       sync.Mutex
-	next     time.Time
 	interval time.Duration
+	limiter  *rate.Limiter
 }
 
-func (p *githubCachePace) wait(ctx context.Context) error {
+func (p *githubCachePace) wait(ctx context.Context, maxWait time.Duration) error {
 	p.mu.Lock()
-	now := time.Now()
-	at := p.next
-	if at.Before(now) {
-		at = now
-	}
-	p.next = at.Add(p.interval)
-	p.mu.Unlock()
-	timer := time.NewTimer(time.Until(at))
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
+	if p.interval == 0 {
+		p.mu.Unlock()
 		return ctx.Err()
-	case <-timer.C:
-		return nil
 	}
+	if p.limiter == nil {
+		p.limiter = rate.NewLimiter(rate.Every(p.interval), 1)
+	}
+	limiter := p.limiter
+	p.mu.Unlock()
+	waitCtx, cancel := context.WithTimeout(ctx, maxWait)
+	defer cancel()
+	// Wait cancels its reservation if waitCtx ends; abandoned requests cannot
+	// push the queue's next usable slot indefinitely into the future.
+	return limiter.Wait(waitCtx)
 }
 
 type githubCacheRequest struct {
@@ -112,10 +113,12 @@ func (a *githubCacheAPI) call(ctx context.Context, method string, in githubCache
 func (a *githubCacheAPI) callOnce(ctx context.Context, method string, in githubCacheRequest) (githubCacheResponse, time.Duration, error) {
 	var out githubCacheResponse
 	pace := &a.writePace
+	maxWait := time.Minute
 	if method == "GetCacheEntryDownloadURL" {
 		pace = &a.readPace
+		maxWait = 5 * time.Second
 	}
-	if err := pace.wait(ctx); err != nil {
+	if err := pace.wait(ctx, maxWait); err != nil {
 		return out, 0, err
 	}
 	data, err := json.Marshal(in)

@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"maps"
 	"strconv"
 	"strings"
@@ -25,12 +24,13 @@ var ErrGitHubCacheDiskBudget = errors.New("github-actions: local cache payload b
 // cache. Remote errors never prevent a verified local write. Cache publication
 // is opt-in; PostgreSQL and local files remain authoritative for the job.
 type GitHubActionsBlobStore struct {
-	local   *FilesystemStore
-	remote  BlobStore
-	publish bool
-	fills   singleflight.Group
-	writeMu sync.Mutex
-	budget  githubCacheBudget
+	local     *FilesystemStore
+	remote    BlobStore
+	publish   bool
+	publisher *githubCachePublisher
+	fills     singleflight.Group
+	writeMu   sync.Mutex
+	budget    githubCacheBudget
 }
 
 type githubCacheBudget struct {
@@ -80,6 +80,9 @@ func NewGitHubActionsBlobStore(cfg StorageConfig) (*GitHubActionsBlobStore, erro
 		budget: githubCacheBudget{limit: limit, sizes: make(map[string]int64), deleted: make(map[string]bool)},
 	}
 	remote.spoolBudget = &store.budget
+	if publish {
+		store.publisher = newGitHubCachePublisher(store)
+	}
 	if err := store.accountExisting(context.Background()); err != nil {
 		return nil, err
 	}
@@ -111,17 +114,15 @@ func (s *GitHubActionsBlobStore) accountExisting(ctx context.Context) error {
 	}
 }
 
-// Put commits locally first. Optional immediate publication is best-effort:
-// throttling, a competing writer, or an unavailable remote cannot lose local data.
+// Put commits locally first and queues optional publication independently of
+// the client request. StartPublisher owns the worker's lifetime.
 func (s *GitHubActionsBlobStore) Put(ctx context.Context, data io.Reader, metadata map[string]string) (string, error) {
 	id, err := s.putLocal(ctx, data, metadata, false)
 	if err != nil {
 		return "", err
 	}
-	if s.publish {
-		if err := s.Publish(ctx, id); err != nil {
-			slog.WarnContext(ctx, "GitHub cache publication deferred; local blob retained", "error", err)
-		}
+	if s.publisher != nil {
+		s.publisher.enqueue(id)
 	}
 	return id, nil
 }
@@ -179,12 +180,23 @@ func (s *GitHubActionsBlobStore) Publish(ctx context.Context, id string) error {
 	if !s.publish {
 		return ErrGitHubCacheReadOnly
 	}
+	if s.publisher != nil {
+		select {
+		case s.publisher.uploadGate <- struct{}{}:
+			defer func() { <-s.publisher.uploadGate }()
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	data, err := s.local.Get(ctx, id)
 	if err != nil {
 		return err
 	}
 	defer data.Close()
 	_, err = s.remote.Put(ctx, data, map[string]string{"sha256": id})
+	if err == nil && s.publisher != nil {
+		s.publisher.remove(id)
+	}
 	return err
 }
 
@@ -203,18 +215,24 @@ func (s *GitHubActionsBlobStore) Get(ctx context.Context, id string) (io.ReadClo
 		return data, err
 	}
 	result := s.fills.DoChan(id, func() (any, error) {
+		// This fill belongs to all waiters, not to the first request's lifetime.
+		fillCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Minute)
+		defer cancel()
 		// A preceding fill may have completed before this group was started.
-		if exists, err := s.local.Exists(ctx, id); err != nil || exists {
+		if exists, err := s.local.Exists(fillCtx, id); err != nil || exists {
 			return nil, err
 		}
-		body, err := s.remote.Get(ctx, id)
+		body, err := s.remote.Get(fillCtx, id)
 		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, err
+			}
 			// This is a cache, not the job's authoritative store. The proxy may
 			// refill locally; strict offline jobs must block upstream egress.
 			return nil, fmt.Errorf("%w: remote cache unavailable", ErrBlobNotFound)
 		}
 		defer body.Close()
-		_, err = s.putLocal(ctx, body, map[string]string{"sha256": id}, true)
+		_, err = s.putLocal(fillCtx, body, map[string]string{"sha256": id}, true)
 		return nil, err
 	})
 	select {
@@ -254,6 +272,9 @@ func (s *GitHubActionsBlobStore) Delete(ctx context.Context, id string) error {
 	s.budget.used -= s.budget.sizes[id]
 	delete(s.budget.sizes, id)
 	s.budget.deleted[id] = true
+	if s.publisher != nil {
+		s.publisher.remove(id)
+	}
 	return nil
 }
 
@@ -291,7 +312,15 @@ func (s *GitHubActionsBlobStore) GetSize(ctx context.Context, id string) (int64,
 
 // ExistsBySHA256 checks the local store and the remote cache by content identity.
 func (s *GitHubActionsBlobStore) ExistsBySHA256(ctx context.Context, id string) (string, bool, error) {
-	return existsByID(ctx, s, id)
+	// CommitBlobs calls this before Put: the writer already has these bytes.
+	// Do not download a remote copy merely to avoid a cheap local write.
+	s.budget.mu.Lock()
+	deleted := s.budget.deleted[id]
+	s.budget.mu.Unlock()
+	if deleted {
+		return "", false, nil
+	}
+	return s.local.ExistsBySHA256(ctx, id)
 }
 
 // List cannot enumerate the remote cache, so it does not claim a complete list.
@@ -304,8 +333,14 @@ func (s *GitHubActionsBlobStore) PresignURL(context.Context, string, time.Durati
 	return "", ErrPresignNotSupported
 }
 
-// HealthCheck detects expired or unauthorized runtime grants without writing.
+// HealthCheck reports the writable local store independently of remote cache
+// availability. A cache outage must not make the local repository unhealthy.
 func (s *GitHubActionsBlobStore) HealthCheck(ctx context.Context) error {
+	return CheckHealth(ctx, s.local)
+}
+
+// RemoteHealthCheck is an explicit diagnostic, never a readiness dependency.
+func (s *GitHubActionsBlobStore) RemoteHealthCheck(ctx context.Context) error {
 	_, err := s.remote.Exists(ctx, strings.Repeat("0", 64))
 	return err
 }

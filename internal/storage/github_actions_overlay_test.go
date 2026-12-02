@@ -6,6 +6,7 @@ package storage
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"sync"
@@ -100,8 +101,86 @@ func TestGitHubOverlayUnavailableCacheDoesNotBlockRefill(t *testing.T) {
 		t.Fatal(err)
 	}
 	assertOverlayBytes(t, store, id, data)
-	if err := store.HealthCheck(t.Context()); !errors.Is(err, ErrGitHubCacheTransfer) {
+	if err := store.HealthCheck(t.Context()); err != nil {
+		t.Fatalf("remote outage broke local health: %v", err)
+	}
+	if err := store.RemoteHealthCheck(t.Context()); !errors.Is(err, ErrGitHubCacheTransfer) {
 		t.Fatalf("health hid access denial: %v", err)
+	}
+}
+
+type gatedGitHubReader struct {
+	BlobStore
+
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (s *gatedGitHubReader) Get(ctx context.Context, id string) (io.ReadCloser, error) {
+	s.once.Do(func() { close(s.entered) })
+	select {
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	case <-s.release:
+		return s.BlobStore.Get(ctx, id)
+	}
+}
+
+func TestGitHubOverlayLeaderCancellationDoesNotAbortFollower(t *testing.T) {
+	fake, store := newGitHubOverlay(t)
+	data := []byte("shared fill")
+	id := githubTestDigest(data)
+	fake.objects["openartifact-blob-v1-"+id] = data
+	gate := &gatedGitHubReader{BlobStore: store.remote, entered: make(chan struct{}), release: make(chan struct{})}
+	store.remote = gate
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	leaderCtx, cancelLeader := context.WithCancel(ctx)
+	leader := make(chan error, 1)
+	go func() {
+		rc, err := store.Get(leaderCtx, id)
+		if rc != nil {
+			_ = rc.Close()
+		}
+		leader <- err
+	}()
+	select {
+	case <-gate.entered:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	follower := make(chan error, 1)
+	go func() {
+		rc, err := store.Get(ctx, id)
+		if rc != nil {
+			_ = rc.Close()
+		}
+		follower <- err
+	}()
+	cancelLeader()
+	if err := <-leader; !errors.Is(err, context.Canceled) {
+		t.Fatalf("leader: %v", err)
+	}
+	close(gate.release)
+	select {
+	case err := <-follower:
+		if err != nil {
+			t.Fatalf("follower: %v", err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+}
+
+func TestGitHubOverlayWriteLookupDoesNotDownloadRemoteBytes(t *testing.T) {
+	fake, store := newGitHubOverlay(t)
+	data := []byte("writer has these bytes")
+	id := githubTestDigest(data)
+	fake.objects["openartifact-blob-v1-"+id] = data
+	_, found, err := store.ExistsBySHA256(t.Context(), id)
+	if err != nil || found || len(fake.calls) != 0 {
+		t.Fatalf("write lookup contacted remote: found=%v err=%v calls=%v", found, err, fake.calls)
 	}
 }
 

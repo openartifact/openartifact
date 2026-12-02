@@ -40,7 +40,7 @@ concurrent requests for the same digest share the fill. Later reads and ranges
 use the local copy. A remote miss, corrupt object, expired grant, or unavailable
 service becomes a local miss so the normal repository proxy can refetch the
 package. New downloads and metadata-worker output are writable locally even when
-`publish` is false. Health checks still report remote authorization failures.
+`publish` is false. Local health remains healthy during a cache outage. A separate startup diagnostic reports remote authorization failures.
 
 `publish: "false"` controls remote writes, **not upstream network access**. For
 strict offline CI, deny upstream egress separately. An internal Docker network
@@ -76,13 +76,24 @@ legacy cache protocol is not supported.
 
 ## Publish from a trusted job
 
-Set `publish: "true"` only in an intended publisher. Each `Put` commits a verified
-local blob first, then attempts immediate remote publication. An unavailable
-cache or a competing reservation does not fail the local package operation;
-a warning reports deferred publication. Call `GitHubActionsBlobStore.Publish`
-with a local digest when the publisher must confirm completion or retry it.
-That explicit operation returns an error until a complete, verified remote entry
-is available.
+Set `publish: "true"` only in an intended publisher. Each `Put` commits locally
+and enqueues publication without waiting for GitHub or using the request's
+cancellation context. One background worker handles a bounded queue and retries
+failed entries every 30 seconds. The local bytes remain available after a cache
+failure, reservation conflict, or client disconnect.
+
+The server starts and stops this worker automatically. At shutdown it retries
+all local blobs within a bounded flush window, including queue overflows, and
+logs an explicit warning if publication is incomplete. Treat that warning as a
+failed warm-up when a later offline job depends on publication. All local blobs
+can be published, so give publisher jobs a directory containing only data that
+may be shared through the repository's cache.
+
+Go callers embedding the store must pair `StartPublisher` with
+`ClosePublisher(ctx)`. `Publish(ctx, digest)` confirms a single entry;
+`Flush(ctx)` retries all local blobs and returns an error on incomplete
+publication. A dedicated publisher can make that error fail its job. These
+operations are independent of package client requests.
 
 Publication reserves an immutable entry, uploads bounded Azure blocks, and
 finalizes the entry. Transient service throttling and server errors are retried
@@ -93,7 +104,7 @@ later. The backend provides no distributed lock around upstream downloads.
 The default `concurrentJobs` is 1. Set it to the maximum number of simultaneous
 jobs sharing this repository's cache, consistently across those jobs. Each
 process reserves a share of 1,200 lookup RPCs and 150 write RPCs per minute;
-creation and finalization each consume a write slot. Other cache users also
+creation and finalization each consume a write slot. Canceled waits release their rate reservations; lookup waits are bounded to keep cache outages from blocking local refill. Other cache users also
 consume repository limits. Warming common objects before a large matrix avoids
 duplicate upstream downloads and publication contention.
 

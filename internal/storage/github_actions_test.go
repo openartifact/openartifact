@@ -22,6 +22,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 type githubCacheFake struct {
@@ -39,6 +40,7 @@ type githubCacheFake struct {
 	failStatus     int
 	failCount      int
 	uploadFailures int
+	published      chan string
 	base           string
 }
 
@@ -142,13 +144,7 @@ func (f *githubCacheFake) serveAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		out.UploadURL = f.base + "/objects/" + in.Key + "?sig=do-not-leak"
 	case "FinalizeCacheEntryUpload":
-		data, ok := f.pending[in.Key]
-		if !ok || in.SizeBytes != strconv.Itoa(len(data)) {
-			out.OK = false
-		} else {
-			f.objects[in.Key] = data
-			delete(f.pending, in.Key)
-		}
+		out.OK = f.finalize(in)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 		return
@@ -161,6 +157,22 @@ func (f *githubCacheFake) serveAPI(w http.ResponseWriter, r *http.Request) {
 	} else {
 		_ = json.NewEncoder(w).Encode(out)
 	}
+}
+
+func (f *githubCacheFake) finalize(in githubCacheRequest) bool {
+	data, ok := f.pending[in.Key]
+	if !ok || in.SizeBytes != strconv.Itoa(len(data)) {
+		return false
+	}
+	f.objects[in.Key] = data
+	delete(f.pending, in.Key)
+	if f.published != nil {
+		select {
+		case f.published <- in.Key:
+		default:
+		}
+	}
+	return true
 }
 
 func (f *githubCacheFake) serveUpload(w http.ResponseWriter, r *http.Request, key string) {
@@ -485,5 +497,23 @@ func TestGitHubActionsRuntimeTokenFile(t *testing.T) {
 	}
 	if _, err := githubRuntimeToken(); !errors.Is(err, ErrGitHubCacheConfig) {
 		t.Fatalf("world-readable token accepted: %v", err)
+	}
+}
+
+func TestGitHubCacheCanceledWaitDoesNotReserveLaterSlot(t *testing.T) {
+	pace := githubCachePace{interval: 250 * time.Millisecond}
+	if err := pace.wait(t.Context(), time.Second); err != nil {
+		t.Fatal(err)
+	}
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := pace.wait(canceled, time.Second); !errors.Is(err, context.Canceled) {
+		t.Fatalf("canceled wait: %v", err)
+	}
+	// The next original slot fits; an abandoned extra reservation would not.
+	ctx, release := context.WithTimeout(t.Context(), 400*time.Millisecond)
+	defer release()
+	if err := pace.wait(ctx, time.Second); err != nil {
+		t.Fatalf("canceled request consumed the next slot: %v", err)
 	}
 }
