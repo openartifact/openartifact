@@ -2,13 +2,17 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-package swift_test
+package swift
+
+// The fuzz targets are in the package itself: the OSS-Fuzz Go build compiles a
+// package's test files as ordinary sources and removes the external test package
+// (swift_test) first (.clusterfuzzlite/build.sh), and tests/fuzz_targets_test.go
+// keeps it that way.
 
 import (
 	"bytes"
 	"testing"
 
-	"github.com/openartifact/openartifact/pkg/swift"
 	"github.com/openartifact/openartifact/pkg/swift/swifttest"
 )
 
@@ -21,21 +25,21 @@ func FuzzReadArchive(f *testing.F) {
 	f.Add([]byte("PK\x05\x06"))
 
 	f.Fuzz(func(t *testing.T, data []byte) {
-		ms, err := swift.ReadArchive(bytes.NewReader(data), int64(len(data)))
+		ms, err := ReadArchive(bytes.NewReader(data), int64(len(data)))
 		if err != nil {
 			return
 		}
 
-		if len(ms) == 0 || ms[0].Filename != swift.ManifestFile {
+		if len(ms) == 0 || ms[0].Filename != ManifestFile {
 			t.Fatalf("accepted an archive without Package.swift first: %+v", ms)
 		}
 
 		for _, m := range ms {
-			if _, ok := swift.ParseManifestName(m.Filename); !ok && m.Filename != swift.ManifestFile {
+			if _, ok := ParseManifestName(m.Filename); !ok && m.Filename != ManifestFile {
 				t.Fatalf("accepted manifest named %q", m.Filename)
 			}
 
-			if len(m.Content) > swift.MaxManifestBytes {
+			if len(m.Content) > MaxManifestBytes {
 				t.Fatalf("manifest %q is %d bytes", m.Filename, len(m.Content))
 			}
 		}
@@ -53,21 +57,21 @@ func FuzzParsePath(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, rel string) {
-		p, ok := swift.ParsePath(rel)
+		p, ok := ParsePath(rel)
 		if !ok {
 			return
 		}
 
 		switch p.Kind {
-		case swift.KindIdentifiers, swift.KindLogin:
+		case KindIdentifiers, KindLogin:
 			return
 		}
 
-		if !swift.ValidScope(p.Scope) || !swift.ValidName(p.Name) {
+		if !ValidScope(p.Scope) || !ValidName(p.Name) {
 			t.Fatalf("%q parsed to an invalid identity %+v", rel, p)
 		}
 
-		if p.Kind != swift.KindList && !swift.ValidVersion(p.Version) {
+		if p.Kind != KindList && !ValidVersion(p.Version) {
 			t.Fatalf("%q parsed to an invalid version %+v", rel, p)
 		}
 	})
@@ -82,7 +86,7 @@ func FuzzParseLinks(f *testing.F) {
 	f.Add(`<a>; rel="x`)
 
 	f.Fuzz(func(t *testing.T, v string) {
-		for _, l := range swift.ParseLinks([]string{v}) {
+		for _, l := range ParseLinks([]string{v}) {
 			if l.Rel == "" {
 				t.Fatalf("link without relation: %+v", l)
 			}
@@ -102,17 +106,17 @@ func FuzzParseMetadata(f *testing.F) {
 	f.Add(`{"repositoryURLs":[""]}`)
 
 	f.Fuzz(func(t *testing.T, data string) {
-		raw, m, err := swift.ParseMetadata([]byte(data))
+		raw, m, err := ParseMetadata([]byte(data))
 		if err != nil {
 			return
 		}
 
-		if len(raw) == 0 || raw[0] != '{' || len(m.RepositoryURLs) > swift.MaxRepositoryURLs {
+		if len(raw) == 0 || raw[0] != '{' || len(m.RepositoryURLs) > MaxRepositoryURLs {
 			t.Fatalf("accepted %q as %s %+v", data, raw, m)
 		}
 
 		for _, u := range m.RepositoryURLs {
-			_ = swift.NormalizeURL(u)
+			_ = NormalizeURL(u)
 		}
 	})
 }
@@ -125,15 +129,15 @@ func FuzzParseReleaseDocs(f *testing.F) {
 	)
 
 	f.Fuzz(func(t *testing.T, data string) {
-		if l, err := swift.ParseReleaseList([]byte(data)); err == nil {
+		if l, err := ParseReleaseList([]byte(data)); err == nil {
 			for _, v := range l.Versions() {
-				if !swift.ValidVersion(v) {
+				if !ValidVersion(v) {
 					t.Fatalf("list holds invalid version %q", v)
 				}
 			}
 		}
 
-		if r, err := swift.ParseRelease([]byte(data), "a.b", "1.0.0"); err == nil && !swift.ValidSHA256Hex(r.Checksum()) {
+		if r, err := ParseRelease([]byte(data), "a.b", "1.0.0"); err == nil && !ValidSHA256Hex(r.Checksum()) {
 			t.Fatalf("release accepted with checksum %q", r.Checksum())
 		}
 	})
@@ -145,9 +149,9 @@ func FuzzNormalizeURL(f *testing.F) {
 	f.Add("https://github.com/mona/LinkedList/")
 
 	f.Fuzz(func(t *testing.T, s string) {
-		n := swift.NormalizeURL(s)
-		if n != "" && swift.NormalizeURL(n) != n {
-			t.Fatalf("NormalizeURL(%q) = %q, then %q", s, n, swift.NormalizeURL(n))
+		n := NormalizeURL(s)
+		if n != "" && NormalizeURL(n) != n {
+			t.Fatalf("NormalizeURL(%q) = %q, then %q", s, n, NormalizeURL(n))
 		}
 	})
 }
