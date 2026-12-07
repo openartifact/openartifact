@@ -193,6 +193,18 @@ func RBACMiddleware(cfg RBACConfig, db RBACMiddlewareStore, evaluator *auth.Eval
 				return
 			}
 
+			// The distribution API version check names no repository, reveals
+			// nothing and always answers a static 200, so it passes
+			// anonymously: docker and podman probe it before they know what
+			// they will pull, and a Basic challenge here stops them with "no
+			// basic auth credentials" before a public pull can start. The
+			// catalog stays behind authentication, since it lists images.
+			if isDockerPing(r) {
+				next.ServeHTTP(w, r)
+
+				return
+			}
+
 			// A project token's service account is a repository credential
 			// only: it gets no /api/v1 list endpoint, not even a filtered one.
 			if (((scope.anyAuthenticated || scope.bundles || scope.transfer) && principal.ServiceProjectID == "") || isDockerRootless(r)) &&
