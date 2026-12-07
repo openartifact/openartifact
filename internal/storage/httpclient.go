@@ -35,8 +35,11 @@ func newStreamingHTTPClient(base http.RoundTripper) *http.Client {
 			ResponseHeaderTimeout: storageResponseHeaderTimeout,
 			ExpectContinueTimeout: time.Second,
 			MaxIdleConns:          100,
-			IdleConnTimeout:       90 * time.Second,
-			ForceAttemptHTTP2:     true,
+			// A burst of parallel requests to one host (a cache warm-up) would
+			// otherwise drop all but two idle connections and redo the handshake.
+			MaxIdleConnsPerHost: 32,
+			IdleConnTimeout:     90 * time.Second,
+			ForceAttemptHTTP2:   true,
 		}
 	}
 

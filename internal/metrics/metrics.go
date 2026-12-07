@@ -54,6 +54,8 @@ type Registry struct {
 
 	// Replication holds the collectors of async blob replication to a replica.
 	Replication *ReplicationMetrics
+	// GitHubCache holds the collectors of the github-actions storage backend.
+	GitHubCache *GitHubCacheMetrics
 
 	// ScannerInstallAttemptsTotal counts runtime scanner installs. The scanner
 	// label is trivy or grype; result is one of a fixed set (see internal/vuln).
@@ -245,6 +247,7 @@ func NewRegistryOn(reg prometheus.Registerer) *Registry {
 		}, []string{"result"}),
 
 		Replication: NewReplicationMetrics(),
+		GitHubCache: NewGitHubCacheMetrics(),
 
 		ScannerInstallAttemptsTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "openartifact_scanner_install_attempts_total",
@@ -314,6 +317,7 @@ func NewRegistryOn(reg prometheus.Registerer) *Registry {
 		r.FrontendTelemetryRequestsTotal,
 	)
 	reg.MustRegister(r.Replication.Collectors()...)
+	reg.MustRegister(r.GitHubCache.Collectors()...)
 
 	r.Recovery = newRecoveryMetrics(reg)
 

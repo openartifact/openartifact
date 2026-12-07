@@ -46,6 +46,18 @@ type githubCacheFake struct {
 	chunked        bool
 	lookupKeys     []string
 	base           string
+	// resetLookups connections are dropped without a response when the lookup
+	// RPC arrives; resetDownloads the same for signed object reads, and
+	// downloadFailures answer those reads with 503 first.
+	resetLookups     int
+	resetDownloads   int
+	downloadFailures int
+	// truncateReads object reads promise their full length but stop half-way.
+	truncateReads int
+	// uploadDelay slows every object upload; unreserved makes CreateCacheEntry
+	// answer ok=false the way an entry reserved by another upload is refused.
+	uploadDelay time.Duration
+	unreserved  bool
 }
 
 func newGitHubCacheFake(t *testing.T) (*githubCacheFake, *githubCacheRemote) {
@@ -70,8 +82,8 @@ func newGitHubCacheFake(t *testing.T) (*githubCacheFake, *githubCacheRemote) {
 	}
 	// Retain the production redirect policy, trusting only this TLS test certificate.
 	store.api.client.Transport = server.Client().Transport
-	store.api.readPace.interval = 0
-	store.api.writePace.interval = 0
+	store.api.readPace.limit = 0
+	store.api.writePace.limit = 0
 	return fake, store
 }
 
@@ -83,6 +95,16 @@ func (f *githubCacheFake) serveHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.badAuth = f.badAuth || r.Header.Get("Authorization") != ""
+	if r.Method == http.MethodGet && f.resetDownloads > 0 {
+		f.resetDownloads--
+		f.reset(w)
+		return
+	}
+	if r.Method == http.MethodGet && f.downloadFailures > 0 {
+		f.downloadFailures--
+		w.WriteHeader(http.StatusServiceUnavailable)
+		return
+	}
 	if f.redirect {
 		http.Redirect(w, r, f.base+"/elsewhere?sig=do-not-leak", http.StatusTemporaryRedirect)
 		return
@@ -105,7 +127,8 @@ func (f *githubCacheFake) serveHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodHead {
 		f.downloadGets++
-		if f.truncate {
+		if f.truncate || f.truncateReads > 0 {
+			f.truncateReads = max(0, f.truncateReads-1)
 			body = body[:len(body)/2]
 		}
 		_, _ = w.Write(body)
@@ -116,6 +139,11 @@ func (f *githubCacheFake) serveAPI(w http.ResponseWriter, r *http.Request) {
 	f.badAuth = f.badAuth || r.Header.Get("Authorization") != "Bearer test-runtime-secret"
 	method := strings.TrimPrefix(r.URL.Path, githubCacheService)
 	f.calls = append(f.calls, method)
+	if method == "GetCacheEntryDownloadURL" && f.resetLookups > 0 {
+		f.resetLookups--
+		f.reset(w)
+		return
+	}
 	if method == f.failMethod {
 		if f.failStatus == 0 || f.failCount > 0 {
 			if f.failStatus == 0 {
@@ -156,6 +184,9 @@ func (f *githubCacheFake) serveAPI(w http.ResponseWriter, r *http.Request) {
 			f.objects[in.Key] = []byte("competing writer")
 			out.OK = false
 		}
+		if f.unreserved {
+			out.OK = false
+		}
 		out.UploadURL = f.base + "/objects/" + in.Key + "?sig=do-not-leak"
 	case "FinalizeCacheEntryUpload":
 		out.OK = f.finalize(in)
@@ -170,6 +201,14 @@ func (f *githubCacheFake) serveAPI(w http.ResponseWriter, r *http.Request) {
 		})
 	} else {
 		_ = json.NewEncoder(w).Encode(out)
+	}
+}
+
+// reset drops the connection mid-request, as a restarting service or a proxy would.
+func (f *githubCacheFake) reset(w http.ResponseWriter) {
+	conn, _, err := w.(http.Hijacker).Hijack()
+	if err == nil {
+		_ = conn.Close()
 	}
 }
 
@@ -195,6 +234,7 @@ func (f *githubCacheFake) serveUpload(w http.ResponseWriter, r *http.Request, ke
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
+	time.Sleep(f.uploadDelay)
 	if f.uploadFailures > 0 {
 		f.uploadFailures--
 		w.WriteHeader(http.StatusServiceUnavailable)
@@ -480,7 +520,7 @@ func TestGitHubActionsRuntimeTokenFile(t *testing.T) {
 }
 
 func TestGitHubCacheCanceledWaitDoesNotReserveLaterSlot(t *testing.T) {
-	pace := githubCachePace{interval: 250 * time.Millisecond}
+	pace := newGitHubCachePace(1, 250*time.Millisecond)
 	if err := pace.wait(t.Context(), time.Second); err != nil {
 		t.Fatal(err)
 	}
@@ -494,5 +534,50 @@ func TestGitHubCacheCanceledWaitDoesNotReserveLaterSlot(t *testing.T) {
 	defer release()
 	if err := pace.wait(ctx, time.Second); err != nil {
 		t.Fatalf("canceled request consumed the next slot: %v", err)
+	}
+}
+
+func TestGitHubCachePaceReleasesSlotOfAbandonedWait(t *testing.T) {
+	pace := newGitHubCachePace(1, 300*time.Millisecond)
+	if err := pace.wait(t.Context(), time.Second); err != nil {
+		t.Fatal(err)
+	}
+	// This request is granted a slot 300 ms away but gives up after 20 ms.
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	if err := pace.wait(ctx, time.Second); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("wait: %v", err)
+	}
+	start := time.Now()
+	if err := pace.wait(t.Context(), time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if waited := time.Since(start); waited > 400*time.Millisecond {
+		t.Fatalf("abandoned request kept its slot: waited %v", waited)
+	}
+}
+
+func TestGitHubCachePaceAllowsBurstThenRefills(t *testing.T) {
+	const burst = 50
+	pace := newGitHubCachePace(burst, 200*time.Millisecond)
+	start := time.Now()
+	for range burst {
+		if err := pace.wait(t.Context(), 0); err != nil {
+			t.Fatalf("burst request throttled after %v: %v", time.Since(start), err)
+		}
+	}
+	if burst := time.Since(start); burst > 100*time.Millisecond {
+		t.Fatalf("a burst within the budget waited %v", burst)
+	}
+	// The budget is spent: a caller that will not wait is turned away at once.
+	if err := pace.wait(t.Context(), 10*time.Millisecond); !errors.Is(err, errGitHubCacheThrottled) {
+		t.Fatalf("over-budget request: %v", err)
+	}
+	// One that waits gets its slot when the oldest grant leaves the window.
+	if err := pace.wait(t.Context(), time.Second); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed < 200*time.Millisecond {
+		t.Fatalf("budget refilled early, after %v", elapsed)
 	}
 }

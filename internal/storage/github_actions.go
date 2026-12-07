@@ -17,6 +17,15 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+)
+
+// The per-repository request budgets of the Actions Cache service. Concurrent
+// jobs and publishers divide them.
+const (
+	githubReadBudgetPerMinute  = 1200
+	githubWriteBudgetPerMinute = 150
 )
 
 var (
@@ -24,7 +33,14 @@ var (
 	ErrGitHubCacheReadOnly = errors.New("github-actions: cache is read-only")
 	ErrGitHubCacheTransfer = errors.New("github-actions: cache transfer failed")
 	ErrGitHubCacheSize     = errors.New("github-actions: blob exceeds configured size limit")
-	githubCachePrefixRE    = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
+	// ErrGitHubCacheReserved reports that another upload holds the entry's
+	// reservation and has not finalized it. The entry may be published later.
+	ErrGitHubCacheReserved = errors.New("github-actions: cache entry is reserved by another upload")
+	// ErrGitHubCacheUnavailable marks a read the cache service could not answer
+	// (as opposed to a miss). Reads still report ErrBlobNotFound so callers fall
+	// back to the origin; it lets a caller that must not do that tell the two apart.
+	ErrGitHubCacheUnavailable = errors.New("github-actions: remote cache unavailable")
+	githubCachePrefixRE       = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$`)
 )
 
 // githubCacheRemote stores raw, content-addressed blobs in Actions Cache v2.
@@ -58,7 +74,9 @@ func newGitHubCacheRemote(cfg StorageConfig) (*githubCacheRemote, error) {
 	if err != nil {
 		return nil, err
 	}
-	api.readPace.interval = time.Minute * time.Duration(jobs) / 1200
+	// GitHub limits lookups per minute, not per instant: this process may spend
+	// its share of the budget in a burst, then waits for it to refill.
+	api.readPace = newGitHubCachePace(int(max(1, githubReadBudgetPerMinute/jobs)), time.Minute)
 	publishers := jobs
 	if value := cfg.Options["concurrentPublishers"]; value != "" {
 		publishers, err = githubConcurrentJobs(value)
@@ -66,7 +84,8 @@ func newGitHubCacheRemote(cfg StorageConfig) (*githubCacheRemote, error) {
 			return nil, fmt.Errorf("%w: invalid concurrentPublishers", ErrGitHubCacheConfig)
 		}
 	}
-	api.writePace.interval = time.Minute * time.Duration(publishers) / 150
+	// Writes stay evenly spaced: each blob costs a reservation and a finalization.
+	api.writePace = newGitHubCachePace(1, time.Minute*time.Duration(publishers)/githubWriteBudgetPerMinute)
 
 	prefix := cfg.Options["prefix"]
 	if prefix == "" {
@@ -128,6 +147,9 @@ func githubRuntimeToken() (string, error) {
 	}
 	return strings.TrimSpace(string(data)), nil
 }
+
+// setRetryCounter counts the request retries of the remote's API client.
+func (s *githubCacheRemote) setRetryCounter(c prometheus.Counter) { s.api.retries = c }
 
 func (s *githubCacheRemote) key(id string) (string, error) {
 	if err := ValidateBlobID(id); err != nil {
@@ -203,7 +225,7 @@ func (s *githubCacheRemote) Get(ctx context.Context, id string) (io.ReadCloser, 
 	if err != nil {
 		return nil, err
 	}
-	resp, err := s.api.transfer(ctx, http.MethodGet, location, nil, 0, nil)
+	resp, err := s.api.download(ctx, location)
 	if err != nil {
 		return nil, err
 	}
