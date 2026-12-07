@@ -594,10 +594,12 @@ type AIConfig struct {
 	// APIKey authenticates to the provider; required for openai and azure,
 	// leave it empty for a local ollama.
 	APIKey string `yaml:"apiKey"`
-	// Model is the model to use, for example gpt-4o-mini or llama3; it must be
+	// Model is the model to use, for example gpt-6-luna or llama3; it must be
 	// available on the configured provider.
 	Model string `yaml:"model"`
-	// MaxTokens caps the completion tokens of one analysis request.
+	// MaxTokens caps the completion tokens of one analysis request. Reasoning
+	// models count their reasoning tokens against it, so it must leave room
+	// for them before the JSON answer.
 	MaxTokens int `yaml:"maxTokens"`
 	// TimeoutSecs is the HTTP timeout of an AI API call, in seconds.
 	TimeoutSecs int `yaml:"timeoutSecs"`
@@ -759,8 +761,8 @@ func defaultConfig() *Config {
 			Provider:     "openai",
 			BaseURL:      "",
 			APIKey:       "",
-			Model:        "gpt-4o-mini",
-			MaxTokens:    1024,
+			Model:        "gpt-6-luna",
+			MaxTokens:    4096,
 			TimeoutSecs:  30,
 			SystemPrompt: "",
 		},

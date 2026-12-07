@@ -319,8 +319,8 @@ Optional and off by default; see [AI analysis](../integrations/ai-analysis.md). 
 | `AI_PROVIDER` | `provider` | `openai` | `openai`, `azure`, `ollama` or `custom` (OpenAI-compatible endpoints); the admin API rejects other values |
 | `AI_BASE_URL` | `baseUrl` | empty | Endpoint; defaults to `https://api.openai.com/v1` (openai) or `http://localhost:11434/v1` (ollama); required for azure and custom |
 | `AI_API_KEY` | `apiKey` | empty | Provider key (**secret**) |
-| `AI_MODEL` | `model` | `gpt-4o-mini` | Model name |
-| `AI_MAX_TOKENS` | `maxTokens` | `1024` | Completion tokens per request |
+| `AI_MODEL` | `model` | `gpt-6-luna` | Model name |
+| `AI_MAX_TOKENS` | `maxTokens` | `4096` | Completion tokens per request |
 | `AI_TIMEOUT_SECS` | `timeoutSecs` | `30` | HTTP timeout in seconds |
 | `AI_SYSTEM_PROMPT` | `systemPrompt` | empty | Replace the built-in prompt |
 

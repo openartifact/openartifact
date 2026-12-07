@@ -218,8 +218,8 @@ This page lists every configuration key with its type, built-in default and the 
 | `ai.provider` | `AI_PROVIDER` | string | `openai` | `provider` is the LLM backend: openai, azure, ollama or custom (any OpenAI-compatible endpoint; needs baseUrl). |
 | `ai.baseUrl` | `AI_BASE_URL` | string | `empty` | `baseUrl` overrides the API base URL (Azure OpenAI, Ollama or a custom endpoint). |
 | `ai.apiKey` | `AI_API_KEY` | string | `empty` | **Secret.** `apiKey` authenticates to the provider; required for openai and azure, leave it empty for a local ollama. |
-| `ai.model` | `AI_MODEL` | string | `gpt-4o-mini` | `model` is the model to use, for example gpt-4o-mini or llama3; it must be available on the configured provider. |
-| `ai.maxTokens` | `AI_MAX_TOKENS` | int | `1024` | `maxTokens` caps the completion tokens of one analysis request. |
+| `ai.model` | `AI_MODEL` | string | `gpt-6-luna` | `model` is the model to use, for example gpt-6-luna or llama3; it must be available on the configured provider. |
+| `ai.maxTokens` | `AI_MAX_TOKENS` | int | `4096` | `maxTokens` caps the completion tokens of one analysis request. Reasoning models count their reasoning tokens against it, so it must leave room for them before the JSON answer. |
 | `ai.timeoutSecs` | `AI_TIMEOUT_SECS` | int | `30` | `timeoutSecs` is the HTTP timeout of an AI API call, in seconds. |
 | `ai.systemPrompt` | `AI_SYSTEM_PROMPT` | string | `empty` | `systemPrompt` overrides the built-in system prompt; empty uses it. |
 
