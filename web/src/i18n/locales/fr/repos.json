@@ -34,7 +34,7 @@
   "repos.project.publicBlocked": "Ce projet n'autorise pas les dépôts publics.",
   "repos.project.typeBlocked": "Non autorisé par le projet.",
   "repos.project.hint": "Les membres de tout autre projet, et les utilisateurs des groupes qui lui sont rattachés, accèdent à ce dépôt selon leur rôle dans le projet : les lecteurs lisent, les développeurs lisent et écrivent, les mainteneurs et les propriétaires lisent, écrivent et suppriment.",
-  "repos.new.nameHint": "Lettres, chiffres, tirets et traits de soulignement (100 max.).",
+  "repos.new.nameHint": "Lettres, chiffres, points, tirets et traits de soulignement (100 max.).",
   "repos.new.upstreamUrl": "URL amont",
   "repos.new.upstreamUsername": "Nom d'utilisateur amont (facultatif)",
   "repos.new.upstreamPassword": "Mot de passe amont (facultatif)",
