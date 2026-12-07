@@ -3,7 +3,8 @@
 #
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
-# docker: docker login, tag, push, remove, pull and run an image through /v2.
+# docker: docker login (a wrong token must fail), tag, push, remove, pull and run an image through /v2,
+# then, logged out, an anonymous pull of a public repository (it must work) and of the private one (it must fail).
 # Image: DOCKER_IMAGE (default docker.io/library/docker:cli); it drives the host daemon through
 # DOCKER_SOCK, or the daemon at a tcp or ssh DOCKER_HOST when that is set (for example a docker:dind
 # container; a unix DOCKER_HOST is ignored, use DOCKER_SOCK).
@@ -16,6 +17,14 @@
 # shellcheck source=lib.sh
 . "$(dirname "$0")/lib.sh"
 smoke_init docker docker.io/library/docker:cli "$@"
+
+# The public repository the anonymous pull reads: the image is pushed to it as well.
+SMOKE_REPO_PUB="$SMOKE_REPO-pub"
+if [ "$SMOKE_MODE" = install ]; then
+	smoke_require_repo "$SMOKE_REPO_PUB"
+else
+	smoke_create_repo "$SMOKE_REPO_PUB" docker '{"public":true}'
+fi
 
 # smoke_podman_service: starts a podman API service of its own on a private socket and sets SMOKE_SOCK to it
 # (not run in a subshell: this shell's trap stops the service). Podman's API refuses a plain-http registry,
@@ -79,6 +88,12 @@ set -eu
 docker --version
 hp="${OA_URL#*://}"
 ref="$hp/$REPO:$VERSION"
+pubref="$hp/$REPO_PUB:$VERSION"
+# A wrong token is refused by the registry's token service, not accepted by the ping.
+if echo "not-a-token" | docker login "$hp" -u smoke --password-stdin >/dev/null 2>&1; then
+  echo "docker login with a wrong token succeeded" >&2
+  exit 1
+fi
 # Podman's API cannot log in to a plain-http registry (its /auth ignores insecure registries); the
 # client then sends the credentials from its config file, which needs no login round trip.
 if ! echo "$OA_TOKEN" | docker login "$hp" -u smoke --password-stdin >/dev/null 2>&1; then
@@ -91,14 +106,26 @@ fi
   docker commit -c 'CMD ["cat","/marker"]' "$PKG" "$ref" >/dev/null
   docker rm "$PKG" >/dev/null
   docker push "$ref" >/dev/null
-  docker rmi "$ref" >/dev/null
+  docker tag "$ref" "$pubref"
+  docker push "$pubref" >/dev/null
+  docker rmi "$ref" "$pubref" >/dev/null
 }
 [ "$SMOKE_MODE" = publish ] || {
   # the daemon is shared: make sure it holds no copy of the image, so the pull comes from the registry
   docker rmi "$ref" >/dev/null 2>&1 || true
   docker pull -q "$ref" >/dev/null
   [ "$(docker run --rm "$ref")" = "$PKG" ]
+  # Logged out, the public repository still pulls and the private one does not.
+  docker logout "$hp" >/dev/null
+  docker rmi "$ref" >/dev/null
+  docker rmi "$pubref" >/dev/null 2>&1 || true
+  docker pull -q "$pubref" >/dev/null
+  [ "$(docker run --rm "$pubref")" = "$PKG" ]
+  if docker pull -q "$ref" >/dev/null 2>&1; then
+    echo "anonymous pull of a private repository succeeded" >&2
+    exit 1
+  fi
 }
-docker logout "$hp" >/dev/null
+docker logout "$hp" >/dev/null 2>&1 || true
 SCRIPT
-)" "${daemon[@]}"
+)" -e REPO_PUB="$SMOKE_REPO_PUB" "${daemon[@]}"
