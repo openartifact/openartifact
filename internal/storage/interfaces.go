@@ -82,8 +82,8 @@ type StorageConfig struct {
 	// Options are free-form backend options. The environment form is
 	// comma-separated key=value pairs, merged over the YAML keys. Only the
 	// github-actions backend (storage.type) reads keys: prefix, publish,
-	// publishMode, concurrentJobs, concurrentPublishers, maxBlobBytes and
-	// maxLocalBytes.
+	// publishMode, flushTimeout, concurrentJobs, concurrentPublishers,
+	// maxBlobBytes and maxLocalBytes.
 	Options map[string]string `yaml:"options"`
 	// ForcePathStyle uses path-style S3 addressing (required for MinIO, Garage
 	// and SeaweedFS).

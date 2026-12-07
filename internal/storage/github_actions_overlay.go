@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"maps"
 	"os"
 	"strconv"
@@ -17,9 +18,20 @@ import (
 	"time"
 
 	"golang.org/x/sync/singleflight"
+
+	"github.com/openartifact/openartifact/internal/metrics"
 )
 
 var ErrGitHubCacheDiskBudget = errors.New("github-actions: local cache payload budget exhausted")
+
+// githubFillAttempts bounds how often a remote read is restarted when its
+// connection drops mid-download; the lookup and the request retry on their own.
+const githubFillAttempts = 2
+
+// githubUnavailableLogInterval spaces the warnings about an unavailable cache:
+// an outage fails every read of a warm install, and one line each would drown
+// the log.
+const githubUnavailableLogInterval = 30 * time.Second
 
 // GitHubActionsBlobStore is a writable job-local store with an optional remote
 // cache. Remote errors never prevent a verified local write. Cache publication
@@ -36,6 +48,32 @@ type GitHubActionsBlobStore struct {
 	fills     singleflight.Group
 	writeMu   sync.Mutex
 	budget    githubCacheBudget
+	// flushTimeout is the window ClosePublisher has to upload what is pending.
+	flushTimeout time.Duration
+	// metrics is replaced once, by SetMetrics, before the store serves.
+	metrics *metrics.GitHubCacheMetrics
+	outage  githubOutageLog
+}
+
+// githubOutageLog rate-limits the warning about an unavailable cache.
+type githubOutageLog struct {
+	mu         sync.Mutex
+	last       time.Time
+	suppressed int
+}
+
+// allow reports whether to log now and how many warnings were skipped since
+// the previous one.
+func (l *githubOutageLog) allow() (bool, int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if now := time.Now(); l.last.IsZero() || now.Sub(l.last) >= githubUnavailableLogInterval {
+		skipped := l.suppressed
+		l.last, l.suppressed = now, 0
+		return true, skipped
+	}
+	l.suppressed++
+	return false, 0
 }
 
 // githubCacheBlobs is the remote transport needed by the cache. The public
@@ -84,6 +122,13 @@ func NewGitHubActionsBlobStore(cfg StorageConfig) (*GitHubActionsBlobStore, erro
 			return nil, fmt.Errorf("%w: maxLocalBytes must be positive", ErrGitHubCacheConfig)
 		}
 	}
+	flushTimeout := githubDefaultFlushTimeout
+	if v := cfg.Options["flushTimeout"]; v != "" {
+		flushTimeout, err = time.ParseDuration(v)
+		if err != nil || flushTimeout < time.Second || flushTimeout > time.Hour {
+			return nil, fmt.Errorf("%w: flushTimeout must be a duration between 1s and 1h", ErrGitHubCacheConfig)
+		}
+	}
 	// The transport's readOnly is an internal safeguard, not local write policy.
 	remoteCfg := cfg
 	remoteCfg.Options = make(map[string]string, len(cfg.Options)+1)
@@ -100,7 +145,8 @@ func NewGitHubActionsBlobStore(cfg StorageConfig) (*GitHubActionsBlobStore, erro
 	store := &GitHubActionsBlobStore{
 		StagingForwarder: NewStagingForwarder(func() BlobStore { return local }),
 		local:            local, spoolDir: SpoolDirFor(cfg), remote: remote, publish: publish, immediate: immediate,
-		budget: githubCacheBudget{limit: limit, sizes: make(map[string]int64), deleted: make(map[string]bool)},
+		budget:       githubCacheBudget{limit: limit, sizes: make(map[string]int64), deleted: make(map[string]bool)},
+		flushTimeout: flushTimeout, metrics: metrics.NewGitHubCacheMetrics(),
 	}
 	if store.spoolDir == "" {
 		return nil, fmt.Errorf("%w: cannot create local spool directory", ErrGitHubCacheConfig)
@@ -112,6 +158,15 @@ func NewGitHubActionsBlobStore(cfg StorageConfig) (*GitHubActionsBlobStore, erro
 		return nil, err
 	}
 	return store, nil
+}
+
+// SetMetrics reports the store's remote reads and publications to m. Call it
+// once, before StartPublisher and before the store serves requests.
+func (s *GitHubActionsBlobStore) SetMetrics(m *metrics.GitHubCacheMetrics) {
+	s.metrics = m
+	if s.publisher != nil {
+		s.publisher.exportPending()
+	}
 }
 
 func (s *GitHubActionsBlobStore) accountExisting(ctx context.Context) error {
@@ -348,22 +403,7 @@ func (s *GitHubActionsBlobStore) Get(ctx context.Context, id string) (io.ReadClo
 		if exists, err := s.local.Exists(fillCtx, id); err != nil || exists {
 			return nil, err
 		}
-		body, err := s.remote.Get(fillCtx, id)
-		if err != nil {
-			// This is a cache, not the job's authoritative store. The proxy may
-			// refill locally; strict offline jobs must block upstream egress.
-			return nil, fmt.Errorf("%w: remote cache unavailable", ErrBlobNotFound)
-		}
-		defer body.Close()
-		_, err = s.putLocal(fillCtx, body, map[string]string{"sha256": id}, true)
-		if errors.Is(err, ErrGitHubCacheTransfer) || errors.Is(err, ErrGitHubCacheSize) ||
-			errors.Is(err, ErrDigestMismatch) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return nil, fmt.Errorf("%w: remote cache unavailable", ErrBlobNotFound)
-		}
-		if err == nil && s.publisher != nil {
-			s.publisher.markKnown(id)
-		}
-		return nil, err
+		return nil, s.fillFromRemote(fillCtx, id)
 	})
 	select {
 	case <-ctx.Done():
@@ -377,6 +417,57 @@ func (s *GitHubActionsBlobStore) Get(ctx context.Context, id string) (io.ReadClo
 		}
 		return s.local.Get(ctx, id)
 	}
+}
+
+// fillFromRemote copies one blob from the cache into the local store. A cache
+// miss is ErrBlobNotFound alone; a read the cache could not answer is reported
+// as a miss too, so the repository proxy refetches, but also wraps
+// ErrGitHubCacheUnavailable and is logged and counted separately.
+func (s *GitHubActionsBlobStore) fillFromRemote(ctx context.Context, id string) error {
+	for attempt := 1; ; attempt++ {
+		body, err := s.remote.Get(ctx, id)
+		if err != nil {
+			return s.remoteReadFailed(ctx, id, err)
+		}
+		_, err = s.putLocal(ctx, body, map[string]string{"sha256": id}, true)
+		_ = body.Close()
+		switch {
+		case err == nil:
+			s.metrics.Lookups.WithLabelValues("hit").Inc()
+			if s.publisher != nil {
+				s.publisher.markKnown(id)
+			}
+			return nil
+		case errors.Is(err, ErrGitHubCacheTransfer) && attempt < githubFillAttempts && ctx.Err() == nil:
+			continue // The connection dropped mid-download; start over once.
+		case errors.Is(err, ErrGitHubCacheTransfer) || errors.Is(err, ErrGitHubCacheSize) ||
+			errors.Is(err, ErrDigestMismatch) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
+			return s.remoteReadFailed(ctx, id, err)
+		}
+		return err
+	}
+}
+
+// remoteReadFailed classifies a failed remote read, counts it and returns the
+// error the local store reports for it.
+func (s *GitHubActionsBlobStore) remoteReadFailed(ctx context.Context, id string, err error) error {
+	if errors.Is(err, ErrBlobNotFound) {
+		s.metrics.Lookups.WithLabelValues("miss").Inc()
+		return ErrBlobNotFound
+	}
+	result := "unavailable"
+	if errors.Is(err, errGitHubCacheThrottled) {
+		result = "throttled"
+	}
+	s.metrics.Lookups.WithLabelValues(result).Inc()
+	if ok, skipped := s.outage.allow(); ok {
+		// The error carries a status or a category, never a URL or a credential.
+		slog.WarnContext(ctx, "GitHub cache read failed; serving a local miss so the proxy refetches",
+			"result", result, "blob", id, "error", err, "similar_warnings_suppressed", skipped)
+	}
+	// This is a cache, not the job's authoritative store. The proxy may
+	// refill locally; strict offline jobs must block upstream egress.
+	return fmt.Errorf("%w: %w", ErrBlobNotFound, ErrGitHubCacheUnavailable)
 }
 
 // GetFrom serves ranges from the verified local copy.

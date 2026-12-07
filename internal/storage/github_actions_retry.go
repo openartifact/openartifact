@@ -12,15 +12,23 @@ import (
 	"time"
 )
 
+// githubRetryAttempts bounds one operation: the first try and two retries.
+const githubRetryAttempts = 3
+
+// githubConnectionRetryDelay is the first wait after a failed connection.
+const githubConnectionRetryDelay = 250 * time.Millisecond
+
 // retryGitHubCache shares the bounded, cancellation-aware retry policy between
-// cache RPCs and signed blob uploads. A zero delay means do not retry.
+// cache RPCs, signed downloads and signed blob uploads. A zero delay means do
+// not retry; otherwise the delay is the shortest wait (a Retry-After is
+// honored) and every further retry doubles it, up to a minute.
 func retryGitHubCache(ctx context.Context, run func() (time.Duration, error)) error {
-	for attempt := range 3 {
+	for attempt := range githubRetryAttempts {
 		delay, err := run()
-		if delay == 0 || attempt == 2 {
+		if delay == 0 || attempt == githubRetryAttempts-1 {
 			return err
 		}
-		timer := time.NewTimer(delay + githubRetryJitter())
+		timer := time.NewTimer(min(delay<<attempt, time.Minute) + githubRetryJitter())
 		select {
 		case <-ctx.Done():
 			timer.Stop()

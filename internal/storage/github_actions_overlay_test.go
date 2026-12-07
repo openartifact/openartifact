@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/openartifact/openartifact/internal/metrics"
 )
 
 func newGitHubOverlay(t *testing.T) (*githubCacheFake, *GitHubActionsBlobStore) {
@@ -29,6 +31,7 @@ func newGitHubOverlay(t *testing.T) (*githubCacheFake, *GitHubActionsBlobStore) 
 		budget: githubCacheBudget{
 			limit: 4 << 30, sizes: make(map[string]int64), deleted: make(map[string]bool),
 		},
+		flushTimeout: githubDefaultFlushTimeout, metrics: metrics.NewGitHubCacheMetrics(),
 	}
 	return fake, store
 }
@@ -418,7 +421,9 @@ func TestGitHubOverlayConstructorBudget(t *testing.T) {
 	if !ok {
 		t.Fatal("unexpected remote store")
 	}
-	if remote.api.readPace.interval != 1500*time.Millisecond || remote.api.writePace.interval != 12*time.Second {
+	// 1200 lookups a minute split over 30 jobs: 40 each, spent in a burst if need be.
+	if remote.api.readPace.limit != 40 || remote.api.readPace.window != time.Minute ||
+		remote.api.writePace.limit != 1 || remote.api.writePace.window != 12*time.Second {
 		t.Fatal("matrix budget was not divided across jobs")
 	}
 	cfg.Options["concurrentPublishers"] = "1"
@@ -427,7 +432,7 @@ func TestGitHubOverlayConstructorBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	singleRemote, ok := single.remote.(*githubCacheRemote)
-	if !ok || singleRemote.api.writePace.interval != 400*time.Millisecond {
+	if !ok || singleRemote.api.writePace.window != 400*time.Millisecond {
 		t.Fatal("a single publisher did not receive its independent write budget")
 	}
 }

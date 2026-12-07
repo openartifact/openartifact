@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -15,10 +16,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
-
-	"golang.org/x/time/rate"
 )
 
 const githubCacheService = "/twirp/github.actions.results.api.v1.CacheService/"
@@ -30,30 +28,6 @@ type githubCacheAPI struct {
 	version   string
 	readPace  githubCachePace
 	writePace githubCachePace
-}
-
-type githubCachePace struct {
-	mu       sync.Mutex
-	interval time.Duration
-	limiter  *rate.Limiter
-}
-
-func (p *githubCachePace) wait(ctx context.Context, maxWait time.Duration) error {
-	p.mu.Lock()
-	if p.interval == 0 {
-		p.mu.Unlock()
-		return ctx.Err()
-	}
-	if p.limiter == nil {
-		p.limiter = rate.NewLimiter(rate.Every(p.interval), 1)
-	}
-	limiter := p.limiter
-	p.mu.Unlock()
-	waitCtx, cancel := context.WithTimeout(ctx, maxWait)
-	defer cancel()
-	// Wait cancels its reservation if waitCtx ends; abandoned requests cannot
-	// push the queue's next usable slot indefinitely into the future.
-	return limiter.Wait(waitCtx)
 }
 
 type githubCacheRequest struct {
@@ -121,9 +95,13 @@ func (a *githubCacheAPI) callOnce(ctx context.Context, method string, in githubC
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return out, 0, cacheTransportError(ctx)
+		err = cacheTransportError(ctx)
+		return out, transportRetryDelay(err), err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusConflict && method == "CreateCacheEntry" {
+		return out, 0, errGitHubCacheReservation
+	}
 	if resp.StatusCode != http.StatusOK {
 		// Service messages can contain URLs or credentials. Status is sufficient.
 		return out, githubRetryDelay(resp), fmt.Errorf("%w: %s HTTP %d", ErrGitHubCacheTransfer, method, resp.StatusCode)
@@ -168,12 +146,50 @@ func validateCacheTransferURL(raw string) error {
 	return nil
 }
 
+// errGitHubCacheConnection is a failed connection, a reset or a timeout: worth
+// another attempt, unlike a refusal.
+var errGitHubCacheConnection = fmt.Errorf("%w: connection failed", ErrGitHubCacheTransfer)
+
+// errGitHubCacheReservation is a reservation another upload holds. The cache
+// answers it with HTTP 409 or an unsuccessful CreateCacheEntry.
+var errGitHubCacheReservation = fmt.Errorf("%w: %w", ErrGitHubCacheReserved, ErrGitHubCacheTransfer)
+
 func cacheTransportError(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 	// net/url.Error includes its full signed URL; never return it.
-	return ErrGitHubCacheTransfer
+	return errGitHubCacheConnection
+}
+
+// transportRetryDelay is the wait before retrying err: only connection
+// failures are retried.
+func transportRetryDelay(err error) time.Duration {
+	if errors.Is(err, errGitHubCacheConnection) {
+		return githubConnectionRetryDelay
+	}
+	return 0
+}
+
+// download opens a signed object for reading. Throttling, server errors and
+// connection failures are retried with backoff; any other status (a missing
+// object, an expired grant) is returned for the caller to judge.
+func (a *githubCacheAPI) download(ctx context.Context, location string) (*http.Response, error) {
+	var resp *http.Response
+	err := retryGitHubCache(ctx, func() (time.Duration, error) {
+		r, err := a.transfer(ctx, http.MethodGet, location, nil, 0, nil)
+		if err != nil {
+			return transportRetryDelay(err), err
+		}
+		delay := githubRetryDelay(r)
+		if delay == 0 {
+			resp = r
+			return 0, nil
+		}
+		_ = r.Body.Close()
+		return delay, fmt.Errorf("%w: download HTTP %d", ErrGitHubCacheTransfer, r.StatusCode)
+	})
+	return resp, err
 }
 
 func (a *githubCacheAPI) transfer(
@@ -203,7 +219,7 @@ func (a *githubCacheAPI) publish(ctx context.Context, key string, file io.Reader
 		return err
 	}
 	if !out.OK {
-		return fmt.Errorf("%w: cache reservation refused", ErrGitHubCacheTransfer)
+		return errGitHubCacheReservation
 	}
 	if err := a.upload(ctx, out.UploadURL, file, size); err != nil {
 		return err
@@ -270,7 +286,7 @@ func (a *githubCacheAPI) put(ctx context.Context, location string, data io.ReadS
 		}
 		resp, err := a.transfer(ctx, http.MethodPut, location, data, size, headers)
 		if err != nil {
-			return 0, err
+			return transportRetryDelay(err), err
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode == http.StatusCreated {
