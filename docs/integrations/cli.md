@@ -205,6 +205,10 @@ oa trash purge --repo my-repo --all --yes      # empty that repository's trash (
 
 `oa cp <source> <target> <package>@<version>` copies a package version into another hosted repository of the same format and `oa mv` moves it (the source files go to the source's trash). Both take `--dry-run`, `--force` (administrators) and, instead of a version, `--sha256` with an optional `--path`. See [Copy and move](../repositories/copy-and-move.md).
 
+### Client setup
+
+`oa setup <repo>` prints the repository's base URL and, for each client of its format, the commands that configure and publish to it and where the client keeps its credential (the snippets of the web UI, with `<USERNAME>` and `<TOKEN>` as placeholders). `--client npm` keeps one client; `--format json` prints the document of [`GET /api/v1/repositories/{name}/client-setup`](ci.md#configure-package-clients-from-a-script).
+
 ### Transfers
 
 Uploads and downloads stream through the CLI without buffering whole files.

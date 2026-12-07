@@ -306,6 +306,18 @@ func TestClassifyAPIRoute(t *testing.T) {
 			"the proxy version list is read-only",
 		},
 		{
+			http.MethodGet, "/api/v1/repositories/app/client-setup", routeScope{action: "read", repoName: "app"},
+			"the client setup needs repo read",
+		},
+		{
+			http.MethodPost, "/api/v1/repositories/app/client-setup", routeScope{action: "manage"},
+			"the client setup is read-only",
+		},
+		{
+			http.MethodGet, "/api/v1/repositories/a%2Fb/client-setup", routeScope{action: "manage"},
+			"an escaped name is never read scoped for the client setup",
+		},
+		{
 			http.MethodGet, "/api/v1/repositories/app/attestations", routeScope{action: "read", repoName: "app"},
 			"the attestation list needs repo read",
 		},

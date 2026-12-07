@@ -457,6 +457,43 @@ A stored GPG key the caller may seal bundles with. Never carries private key mat
 | `name` | string | yes | - |
 | `version` | string | yes | - |
 
+### ClientSetupAuth
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `secret` | string | yes | What a client sends as its credential: an API token. |
+| `username` | string | yes | The user name a client that asks for one is given. |
+
+### ClientSetupClient
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `client` | string | yes | The client tool, as `client` selects it (for example `npm`, `pip`, `dnf / yum`). |
+| `configure` | string | yes | The commands or config that point the client at the repository. Credentials are the literal `<USERNAME>` and `<TOKEN>` placeholders. |
+| `credentials` | [ClientSetupCredential](#clientsetupcredential) | no | - |
+| `publish` | string | no | The commands that publish to the repository; absent for a read-only repository or a client that cannot publish. |
+
+### ClientSetupCredential
+
+Where a client keeps the credential of a repository. It names places, never a secret.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `env` | array of string | no | Environment variables to set: ones the client reads itself, or `OA_TOKEN` where the snippet or note references the token from the client's config. |
+| `files` | array of string | no | The client's config or credential files, project-level first. |
+| `note` | string | yes | How to wire the two together. |
+
+### ClientSetupResponse
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `auth` | [ClientSetupAuth](#clientsetupauth) | yes | - |
+| `base_url` | string | yes | The native base URL package clients use for the repository, built from the server's public origin (`BASE_URL`, else the request's). |
+| `clients` | array of [ClientSetupClient](#clientsetupclient) | yes | - |
+| `format` | string | yes | The repository's package format. |
+| `repository` | string | yes | - |
+| `type` | string | yes | One of: `hosted`, `proxy`, `group`. |
+
 ### CompsUploadResult
 
 | Field | Type | Required | Description |

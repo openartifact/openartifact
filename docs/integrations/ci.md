@@ -81,6 +81,39 @@ not_found  acme/internal      2.0.0    php        -              no member of th
 
 A group answers the way it serves, and the server never asks the upstream: see [check many versions at once](../repositories/hosted-proxy-group.md#check-many-versions-at-once). Coding agents get the same check through the MCP tool `check_dependencies`.
 
+## Configure package clients from a script
+
+A job that has to point `npm`, `pip`, `docker` or another client at a repository can ask the server instead of hard-coding the URL and the config:
+
+```sh
+curl -sS -H "Authorization: Bearer $OA_TOKEN" \
+  "$HOST/api/v1/repositories/web/client-setup?client=npm"
+```
+
+```json
+{
+  "repository": "web",
+  "format": "npm",
+  "type": "hosted",
+  "base_url": "https://artifacts.example.com/repos/web",
+  "auth": {"secret": "an API token ...", "username": "any non-empty name, for example oa"},
+  "clients": [{
+    "client": "npm",
+    "configure": "npm config set registry https://artifacts.example.com/repos/web/\nnpm config set //artifacts.example.com/repos/web/:_authToken <TOKEN>",
+    "publish": "npm publish --registry https://artifacts.example.com/repos/web/",
+    "credentials": {
+      "env": ["NPM_TOKEN"],
+      "files": [".npmrc", "~/.npmrc"],
+      "note": "Write //HOST/PATH/:_authToken=${NPM_TOKEN} in .npmrc: npm substitutes the variable, so the token stays out of the file."
+    }
+  }]
+}
+```
+
+- **Same snippets as the web UI**, built from the server's public address (`BASE_URL`, else the address the request came in on). Without `client` every client of the repository's format is returned; `client` matches without regard to case and a name the format does not have is a `404`.
+- **No secret:** the snippets carry the literal `<USERNAME>` and `<TOKEN>` placeholders. `credentials` names the environment variables and files the client reads its credential from, so a script can fill them from its own secret store. `OA_TOKEN` stands for a variable the client has no name for.
+- **Token:** it needs only read access on the repository. `oa setup` prints the same snippets in a terminal.
+
 ## Install `oa` in the job
 
 You need `oa` 0.10.0 or newer. Download the archive for the runner from the [GitHub releases](https://github.com/openartifact/openartifact/releases) and verify it against `SHA256SUMS`:

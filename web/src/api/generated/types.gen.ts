@@ -947,6 +947,66 @@ export type ProxyVersion = {
     reasons: Array<AvailabilityReason>;
 };
 
+export type ClientSetupAuth = {
+    /**
+     * What a client sends as its credential: an API token.
+     */
+    secret: string;
+    /**
+     * The user name a client that asks for one is given.
+     */
+    username: string;
+};
+
+/**
+ * Where a client keeps the credential of a repository. It names places, never a secret.
+ */
+export type ClientSetupCredential = {
+    /**
+     * Environment variables to set: ones the client reads itself, or `OA_TOKEN` where the snippet or note references the token from the client's config.
+     */
+    env?: Array<string>;
+    /**
+     * The client's config or credential files, project-level first.
+     */
+    files?: Array<string>;
+    /**
+     * How to wire the two together.
+     */
+    note: string;
+};
+
+export type ClientSetupClient = {
+    /**
+     * The client tool, as `client` selects it (for example `npm`, `pip`, `dnf / yum`).
+     */
+    client: string;
+    /**
+     * The commands or config that point the client at the repository. Credentials are the literal `<USERNAME>` and `<TOKEN>` placeholders.
+     */
+    configure: string;
+    /**
+     * The commands that publish to the repository; absent for a read-only repository or a client that cannot publish.
+     */
+    publish?: string;
+    credentials?: ClientSetupCredential;
+};
+
+export type ClientSetupResponse = {
+    repository: string;
+    /**
+     * The repository's package format.
+     */
+    format: string;
+    type: 'hosted' | 'proxy' | 'group';
+    /**
+     * The native base URL package clients use for the repository, built from the server's public origin (`BASE_URL`, else the request's).
+     */
+    base_url: string;
+    auth: ClientSetupAuth;
+    clients: Array<ClientSetupClient>;
+};
+
 export type ProxyVersionsResponse = {
     /**
      * False when the repository's format cannot list the versions of a package or the metadata is not cached yet; versions is then empty.
@@ -14081,6 +14141,42 @@ export type GetApiV1RepositoriesByNameProxyVersionsResponses = {
 };
 
 export type GetApiV1RepositoriesByNameProxyVersionsResponse = GetApiV1RepositoriesByNameProxyVersionsResponses[keyof GetApiV1RepositoriesByNameProxyVersionsResponses];
+
+export type GetApiV1RepositoriesByNameClientSetupData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Only this client, for example `npm` or `twine`; every client of the format when omitted.
+         */
+        client?: string;
+    };
+    url: '/api/v1/repositories/{name}/client-setup';
+};
+
+export type GetApiV1RepositoriesByNameClientSetupErrors = {
+    /**
+     * No read access to the repository
+     */
+    403: Error;
+    /**
+     * Repository not found, or the format has no such client
+     */
+    404: Error;
+};
+
+export type GetApiV1RepositoriesByNameClientSetupError = GetApiV1RepositoriesByNameClientSetupErrors[keyof GetApiV1RepositoriesByNameClientSetupErrors];
+
+export type GetApiV1RepositoriesByNameClientSetupResponses = {
+    /**
+     * The client setup
+     */
+    200: ClientSetupResponse;
+};
+
+export type GetApiV1RepositoriesByNameClientSetupResponse = GetApiV1RepositoriesByNameClientSetupResponses[keyof GetApiV1RepositoriesByNameClientSetupResponses];
 
 export type DeleteApiV1RepositoriesByNameCleanupPoliciesByIdData = {
     body?: never;

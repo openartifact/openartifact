@@ -2059,6 +2059,115 @@
           "reasons"
         ]
       },
+      "ClientSetupAuth": {
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "What a client sends as its credential: an API token."
+          },
+          "username": {
+            "type": "string",
+            "description": "The user name a client that asks for one is given."
+          }
+        },
+        "required": [
+          "secret",
+          "username"
+        ]
+      },
+      "ClientSetupCredential": {
+        "type": "object",
+        "description": "Where a client keeps the credential of a repository. It names places, never a secret.",
+        "properties": {
+          "env": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Environment variables to set: ones the client reads itself, or `OA_TOKEN` where the snippet or note references the token from the client's config."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The client's config or credential files, project-level first."
+          },
+          "note": {
+            "type": "string",
+            "description": "How to wire the two together."
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
+      "ClientSetupClient": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "string",
+            "description": "The client tool, as `client` selects it (for example `npm`, `pip`, `dnf / yum`)."
+          },
+          "configure": {
+            "type": "string",
+            "description": "The commands or config that point the client at the repository. Credentials are the literal `<USERNAME>` and `<TOKEN>` placeholders."
+          },
+          "publish": {
+            "type": "string",
+            "description": "The commands that publish to the repository; absent for a read-only repository or a client that cannot publish."
+          },
+          "credentials": {
+            "$ref": "#/components/schemas/ClientSetupCredential"
+          }
+        },
+        "required": [
+          "client",
+          "configure"
+        ]
+      },
+      "ClientSetupResponse": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "description": "The repository's package format."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "hosted",
+              "proxy",
+              "group"
+            ]
+          },
+          "base_url": {
+            "type": "string",
+            "description": "The native base URL package clients use for the repository, built from the server's public origin (`BASE_URL`, else the request's)."
+          },
+          "auth": {
+            "$ref": "#/components/schemas/ClientSetupAuth"
+          },
+          "clients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientSetupClient"
+            }
+          }
+        },
+        "required": [
+          "repository",
+          "format",
+          "type",
+          "base_url",
+          "auth",
+          "clients"
+        ]
+      },
       "ProxyVersionsResponse": {
         "type": "object",
         "properties": {
@@ -25722,6 +25831,75 @@
           },
           "404": {
             "description": "Repository not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          },
+          {}
+        ]
+      }
+    },
+    "/api/v1/repositories/{name}/client-setup": {
+      "get": {
+        "summary": "Get the client setup of a repository",
+        "description": "Returns how to point package clients at the repository: its native base URL, the configure and publish snippets of every client of its format (the ones the web UI and the MCP `repository` tool show) and, per client, the environment variables and files its credential belongs in. The answer holds no secret: credentials in the snippets are the literal `<USERNAME>` and `<TOKEN>` placeholders. `client` keeps one client, matched without regard to case. Needs read access to the repository.",
+        "tags": [
+          "Repositories"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client",
+            "in": "query",
+            "required": false,
+            "description": "Only this client, for example `npm` or `twine`; every client of the format when omitted.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The client setup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientSetupResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No read access to the repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Repository not found, or the format has no such client",
             "content": {
               "application/json": {
                 "schema": {

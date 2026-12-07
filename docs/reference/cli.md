@@ -493,6 +493,28 @@ oa search <query>... [flags]
 | `--limit` | `int` | Max results (default 50) |
 | `-r`, `--repo` | `string` | Filter by repository |
 
+### `oa setup`
+
+Show how to point package clients at a repository.
+
+Print the repository's base URL and, for each client of its format (npm, pnpm and yarn for an npm repository, pip and twine for PyPI, ...), the commands that configure and publish to it and where the client keeps its credential. The snippets are the ones of the web UI and carry the placeholders &lt;USERNAME&gt; and &lt;TOKEN&gt;, never a secret. --format json prints the server's document. Needs read access on the repository.
+
+```text
+oa setup <repo> [--client NAME] [flags]
+```
+
+| Flag | Value | Description |
+|---|---|---|
+| `--client` | `string` | Only this client, for example npm or twine (every client of the format by default) |
+
+Examples:
+
+```text
+oa setup web
+oa setup web --client npm
+oa --format json setup pypi --client twine
+```
+
 ### `oa trash`
 
 List, restore and purge deleted items.

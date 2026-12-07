@@ -451,3 +451,45 @@ func TestSnippetsKeepThePathPrefixAndPort(t *testing.T) {
 		}
 	}
 }
+
+// TestEveryClientNamesWhereItsCredentialGoes: a snippet that carries a
+// credential placeholder must have a credential hint, and a hint must name a
+// client the format still has (a renamed client would otherwise lose its hint).
+func TestEveryClientNamesWhereItsCredentialGoes(t *testing.T) {
+	t.Parallel()
+
+	for _, format := range builders.Names() {
+		clients := map[string]bool{}
+
+		for _, repoType := range []string{repotype.Hosted, repotype.Proxy, repotype.Group} {
+			for _, s := range Templates(format, repoType) {
+				clients[s.Client] = true
+
+				text := s.Configure + s.Publish
+				if _, ok := Credentials(
+					format,
+					s.Client,
+				); !ok &&
+					(strings.Contains(text, "<TOKEN>") || strings.Contains(text, "$OA_TOKEN")) {
+					t.Errorf("%s/%s (%s) carries a credential but has no hint", format, s.Client, repoType)
+				}
+			}
+		}
+
+		for client, c := range credentials[format] {
+			if !clients[client] {
+				t.Errorf("%s: hint for %q, which is no client of the format", format, client)
+			}
+
+			if c.Note == "" || len(c.Env)+len(c.Files) == 0 {
+				t.Errorf("%s/%s: a hint names no place (%+v)", format, client, c)
+			}
+		}
+	}
+
+	for format := range credentials {
+		if _, ok := builders.Lookup(format); !ok {
+			t.Errorf("hints for %q, which has no builder", format)
+		}
+	}
+}
