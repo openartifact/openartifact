@@ -617,6 +617,25 @@ func TestContractCIBundle(t *testing.T) {
 			out: `"target_repo": "prodr"`,
 		},
 		{
+			name: "promote --dry-run asks the server for a dry run and says nothing was promoted",
+			args: []string{"promote", "app", "1.0", "--stage", "prod", "--target-repo", "prodr", "--dry-run"},
+			replies: map[string]reply{
+				"POST /api/v1/bundles/{name}/{version}/promote": ok(
+					`{"dry_run":true,"promotion":{"to_stage":"prod","target_repo_id":"r9","item_count":2},"copied":1,"existing":1,"replaced":0,"items":[]}`,
+				),
+				"GET /api/v1/bundles/{name}/{version}": ok(sealed),
+			},
+			calls: []call{
+				{
+					method:  "POST",
+					pattern: "/api/v1/bundles/{name}/{version}/promote",
+					body:    m{"to_stage": "prod", "target_repo": "prodr", "notes": "", "dry_run": true},
+				},
+				{method: "GET", pattern: "/api/v1/bundles/{name}/{version}"},
+			},
+			out: "Dry run, nothing promoted. Would promote to prod (prodr): 2 item(s), 1 copied, 1 already present, 0 replaced",
+		},
+		{
 			name: "promote without target resolves the name the stage fixed",
 			args: []string{"--format", "json", "promote", "app", "1.0", "--stage", "prod"},
 			replies: map[string]reply{

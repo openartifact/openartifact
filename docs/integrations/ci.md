@@ -37,6 +37,8 @@ oa --format json bundle seal shop "$VERSION"
 oa --format json promote     shop "$VERSION" --stage prod --notes "build $BUILD_NUMBER"
 ```
 
+To see what a promotion would do without doing it, for instance in a pull request job, add `--dry-run`: `oa promote shop "$VERSION" --stage prod --dry-run`. It checks the stage order, required checks, permissions and conflicts in the target and prints what would be copied. It changes nothing and exits `1` with the same message as the real promotion when that would fail.
+
 Every command exits `0` on success and `1` on failure. With `--format json` it prints one JSON document. The document shapes, the remote path rules of `upload` and the meaning of `--from-build` are in the [CLI reference](cli.md#ci-commands).
 
 Promotion adds metadata rows that point at the same blobs. It costs the same for a 1 KiB bundle and a 10 GiB bundle ([details](../repositories/release-bundles.md#what-a-copy-is)).

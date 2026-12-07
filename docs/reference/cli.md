@@ -1665,12 +1665,15 @@ oa oidc exchange [flags]
 
 Promote a sealed bundle to a pipeline stage.
 
+Copy a sealed bundle's items into the repository of a pipeline stage, without moving any bytes, and move the bundle to that stage. --dry-run runs every check of a real promotion (stage order, required checks, permissions, conflicts in the target, quarantine, license policy, quota) and reports what would be copied, but changes nothing: no copy, no promotion record, no audit event, no webhook. Needs read on the source repositories and write on the target.
+
 ```text
 oa promote <name> <version> --stage S [flags]
 ```
 
 | Flag | Value | Description |
 |---|---|---|
+| `--dry-run` | none | Check the promotion and show what would be copied; change nothing |
 | `--notes` | `string` | Promotion notes |
 | `--stage` | `string` | Pipeline stage to promote to (required) |
 | `--target-repo` | `string` | Repository to promote into (default: the one the stage fixes) |

@@ -13661,6 +13661,10 @@ export type PostApiV1BundlesByNameByVersionPromoteData = {
          */
         target_repo?: string;
         notes?: string;
+        /**
+         * Check the promotion without making it: the response says what a real one would copy, and fails with the error a real one would, but nothing is copied, recorded, charged to the quota or announced (no audit event, no webhook). The caller needs the same permissions as for a real promotion. The quota check is advisory.
+         */
+        dry_run?: boolean;
     };
     path: {
         name: string;
@@ -13710,11 +13714,15 @@ export type PostApiV1BundlesByNameByVersionPromoteError = PostApiV1BundlesByName
 
 export type PostApiV1BundlesByNameByVersionPromoteResponses = {
     /**
-     * Promoted
+     * Promoted, or with `dry_run` what would be promoted
      */
     200: {
         /**
-         * The recorded bundle promotion (status success)
+         * Present and true when the request was a dry run
+         */
+        dry_run?: boolean;
+        /**
+         * The recorded bundle promotion (status success). For a dry run, the promotion that would be recorded: bundle_id, from_stage, to_stage, target_repo_id and item_count only.
          */
         promotion?: {
             [key: string]: unknown;

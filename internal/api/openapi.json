@@ -24893,6 +24893,10 @@
                   },
                   "notes": {
                     "type": "string"
+                  },
+                  "dry_run": {
+                    "type": "boolean",
+                    "description": "Check the promotion without making it: the response says what a real one would copy, and fails with the error a real one would, but nothing is copied, recorded, charged to the quota or announced (no audit event, no webhook). The caller needs the same permissions as for a real promotion. The quota check is advisory."
                   }
                 }
               }
@@ -24901,15 +24905,19 @@
         },
         "responses": {
           "200": {
-            "description": "Promoted",
+            "description": "Promoted, or with `dry_run` what would be promoted",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "dry_run": {
+                      "type": "boolean",
+                      "description": "Present and true when the request was a dry run"
+                    },
                     "promotion": {
                       "type": "object",
-                      "description": "The recorded bundle promotion (status success)"
+                      "description": "The recorded bundle promotion (status success). For a dry run, the promotion that would be recorded: bundle_id, from_stage, to_stage, target_repo_id and item_count only."
                     },
                     "copied": {
                       "type": "integer",
