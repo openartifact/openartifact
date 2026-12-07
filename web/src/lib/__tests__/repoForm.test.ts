@@ -21,6 +21,13 @@ describe('repo form', () => {
     expect(nameError('acme-lib', 'acme-')).toBe('')
   })
 
+  it('accepts a dotted name but not a leading dot', () => {
+    expect(nameError('ghcr.io', '')).toBe('')
+    expect(nameError('registry.cn-hangzhou.aliyuncs.com', '')).toBe('')
+    expect(nameError('.hidden', '')).not.toBe('')
+    expect(nameError('..', '')).not.toBe('')
+  })
+
   it('requires an upstream for proxies of formats that have no default', () => {
     const f = emptyRepoForm({ name: 'p', type: 'proxy', format: 'maven' })
     expect(formValid(f, '', true)).toBe(false)

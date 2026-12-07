@@ -510,7 +510,7 @@ export type Repository = {
      */
     id: string;
     /**
-     * Repository name (1-100 letters, digits, hyphen or underscore; starts with a letter or digit)
+     * Repository name (1-100 letters, digits, dots, hyphens or underscores; starts with a letter or digit)
      */
     name: string;
     /**
@@ -4669,7 +4669,7 @@ export type GetApiV1RepositoriesResponse = GetApiV1RepositoriesResponses[keyof G
 export type PostApiV1RepositoriesData = {
     body: {
         /**
-         * Repository name (1-100 letters, digits, hyphen or underscore; starts with a letter or digit)
+         * Repository name (1-100 letters, digits, dots, hyphens or underscores; starts with a letter or digit)
          */
         name: string;
         format: 'ansible' | 'apk' | 'cargo' | 'cocoapods' | 'composer' | 'conan' | 'conda' | 'cran' | 'deb' | 'docker' | 'gitlfs' | 'go' | 'helm' | 'huggingface' | 'ivy' | 'maven' | 'nix' | 'npm' | 'nuget' | 'p2' | 'pacman' | 'pub' | 'pypi' | 'raw' | 'rpm' | 'rubygems' | 'sbt' | 'swift' | 'terraform';

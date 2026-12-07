@@ -34,7 +34,7 @@
   "repos.project.publicBlocked": "Este proyecto no permite repositorios públicos.",
   "repos.project.typeBlocked": "No permitido por el proyecto.",
   "repos.project.hint": "Los miembros de cualquier otro proyecto, y los usuarios de los grupos asociados a él, obtienen acceso a este repositorio según su rol en el proyecto: los lectores leen, los desarrolladores leen y escriben, los mantenedores y propietarios leen, escriben y eliminan.",
-  "repos.new.nameHint": "Letras, dígitos, guiones y guiones bajos (máx. 100).",
+  "repos.new.nameHint": "Letras, dígitos, puntos, guiones y guiones bajos (máx. 100).",
   "repos.new.upstreamUrl": "URL del upstream",
   "repos.new.upstreamUsername": "Nombre de usuario del upstream (opcional)",
   "repos.new.upstreamPassword": "Contraseña del upstream (opcional)",

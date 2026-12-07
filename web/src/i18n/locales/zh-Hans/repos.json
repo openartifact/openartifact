@@ -34,7 +34,7 @@
   "repos.project.publicBlocked": "此项目不允许公开仓库。",
   "repos.project.typeBlocked": "项目不允许。",
   "repos.project.hint": "任何其他项目的成员以及附加到该项目的用户组中的用户，会按其项目角色获得对此仓库的访问权限：查看者可读取，开发者可读取和写入，维护者和所有者可读取、写入和删除。",
-  "repos.new.nameHint": "字母、数字、连字符和下划线（最多 100 个）。",
+  "repos.new.nameHint": "字母、数字、点、连字符和下划线（最多 100 个）。",
   "repos.new.upstreamUrl": "上游 URL",
   "repos.new.upstreamUsername": "上游用户名（可选）",
   "repos.new.upstreamPassword": "上游密码（可选）",

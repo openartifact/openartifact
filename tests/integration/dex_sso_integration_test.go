@@ -63,7 +63,7 @@ const (
 	dexTestClientID     = "openartifact"
 	dexTestClientSecret = "dex-integration-secret"
 	dexTestPort         = "5556/tcp"
-	dexLDIFPath         = "/container/service/slapd/assets/config/bootstrap/ldif/custom/50-seed.ldif"
+	dexLDIFPath         = "/container/services/openldap-bootstrap/assets/ldif/data/custom/50-seed.ldif"
 
 	// The second Dex, an upstream IdP the first one federates to through its
 	// oidc connector. Its issuer is a name only the Dex network resolves;
@@ -283,7 +283,6 @@ func startDex(t *testing.T, redirectURIs []string) dexStack {
 
 	ldap, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
 		Image: ldapSvc.Image,
-		Cmd:   []string{"--copy-service"},
 		Env:   ldapSvc.Environment,
 		Files: []testcontainers.ContainerFile{{HostFilePath: seed, ContainerFilePath: dexLDIFPath, FileMode: 0o644}},
 		// The bootstrap loads the seed before slapd starts; the line below is
