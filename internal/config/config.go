@@ -413,7 +413,7 @@ type AuthConfig struct {
 	LegacyAPIKeyEnabled bool `yaml:"legacyApiKeyEnabled"`
 	// SessionDurationHours is the lifetime of a web session, in hours.
 	SessionDurationHours int `yaml:"sessionDurationHours"`
-	// HMACKey signs OIDC and SAML login state. Unset: a random key is
+	// HMACKey signs OIDC and SAML login state and registry tokens. Unset: a random key is
 	// generated once and persisted in system_settings (shared by replicas); a
 	// configured value wins.
 	HMACKey string `yaml:"hmacKey"`

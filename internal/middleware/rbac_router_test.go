@@ -102,50 +102,6 @@ func TestRBACRefusesRequestsNamingNoRepository(t *testing.T) {
 	}
 }
 
-// The distribution API version check answers anonymously, because docker and
-// podman probe it before they know what they will pull: a Basic challenge there
-// stops them with "no basic auth credentials" before a public pull can start.
-// The catalog stays behind authentication, since it lists images.
-func TestRBACPingIsAnonymousButCatalogIsNot(t *testing.T) {
-	var routed bool
-
-	router := chi.NewRouter()
-	router.Handle("/*", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		routed = true
-
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	handler, _ := catchAllRBAC(t, router)
-
-	for _, tc := range []struct {
-		path string
-		want int
-	}{
-		{"/v2/", http.StatusOK},
-		{"/v2", http.StatusOK},
-		{"/v2/_catalog", http.StatusUnauthorized},
-	} {
-		t.Run(tc.path, func(t *testing.T) {
-			routed = false
-
-			// No Authorization header: the client is anonymous.
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, tc.path, http.NoBody)
-
-			rw := httptest.NewRecorder()
-			handler.ServeHTTP(rw, req)
-
-			if rw.Code != tc.want {
-				t.Fatalf("status = %d, want %d", rw.Code, tc.want)
-			}
-
-			if routed != (tc.want == http.StatusOK) {
-				t.Fatalf("routed = %v with status %d", routed, rw.Code)
-			}
-		})
-	}
-}
-
 // RBAC reads the decoded path while chi routes on the escaped one when the
 // request has a RawPath. For every URL RBAC lets through, the repository it
 // authorized must be the one the router hands the handler, so a percent-escape

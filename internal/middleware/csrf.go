@@ -77,7 +77,7 @@ func usesExplicitCredential(r *http.Request) bool {
 	}
 
 	switch p.Credential {
-	case auth.CredentialBearerToken, auth.CredentialBasicToken, auth.CredentialLegacy:
+	case auth.CredentialBearerToken, auth.CredentialBasicToken, auth.CredentialLegacy, auth.CredentialRegistryToken:
 		return true
 	}
 

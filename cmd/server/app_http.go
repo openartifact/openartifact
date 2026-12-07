@@ -5,6 +5,7 @@
 package main
 
 import (
+	"context"
 	"net"
 	"strconv"
 	"strings"
@@ -44,9 +45,7 @@ func (a *app) buildHTTP() (*api.HTTPServer, error) {
 
 	a.registerOperationalRoutes()
 
-	if err := a.registerPublicRoutes(); err != nil {
-		return nil, err
-	}
+	a.registerPublicRoutes()
 
 	a.newAuthedRouter()
 	a.registerAdminRoutes()
@@ -162,7 +161,16 @@ func (a *app) setupAuthorization() error {
 	trash.SetEvaluator(w.evaluator)
 	w.projectSettings = auth.NewProjectSettings(db, cfg.Projects.SelfCreate)
 
+	hmacKey, err := auth.ResolveHMACKey(context.Background(), db, cfg.Auth.HMACKey, log)
+	if err != nil {
+		return a.fail("failed to resolve the HMAC key", err)
+	}
+
+	w.hmacKey = hmacKey
+	w.registryTokens = auth.NewRegistryTokens(hmacKey)
+
 	rbacCfg := middleware.RBACConfig{
+		RegistryTokens:      w.registryTokens,
 		ProjectSettings:     w.projectSettings,
 		LegacyAPIKey:        cfg.Server.APIKey,
 		LegacyAPIKeyEnabled: cfg.Auth.LegacyAPIKeyEnabled,
