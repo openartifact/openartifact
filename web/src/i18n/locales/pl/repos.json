@@ -34,7 +34,7 @@
   "repos.project.publicBlocked": "Ten projekt nie zezwala na repozytoria publiczne.",
   "repos.project.typeBlocked": "Niedozwolone przez projekt.",
   "repos.project.hint": "Członkowie dowolnego innego projektu oraz użytkownicy w dołączonych do niego grupach otrzymują dostęp do tego repozytorium zgodnie ze swoją rolą w projekcie: czytelnicy czytają, programiści czytają i zapisują, opiekunowie i właściciele czytają, zapisują i usuwają.",
-  "repos.new.nameHint": "Litery, cyfry, myślniki i podkreślenia (maks. 100).",
+  "repos.new.nameHint": "Litery, cyfry, kropki, myślniki i podkreślenia (maks. 100).",
   "repos.new.upstreamUrl": "URL upstreamu",
   "repos.new.upstreamUsername": "Nazwa użytkownika upstreamu (opcjonalnie)",
   "repos.new.upstreamPassword": "Hasło upstreamu (opcjonalnie)",

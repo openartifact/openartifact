@@ -44,7 +44,10 @@ import (
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
-var repoNameRe = lazyre.New(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$`)
+// Dots are allowed after the first character so a repository can be named after
+// the registry it proxies, for example "ghcr.io" or "registry.cn-hangzhou.aliyuncs.com".
+// The first character stays alphanumeric, which keeps "." and ".." out.
+var repoNameRe = lazyre.New(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$`)
 
 const (
 	// maxListPage bounds the page number so (page-1)*limit cannot overflow.
@@ -795,7 +798,7 @@ func (h *RepositoriesHandler) createRepository(
 	if !repoNameRe().MatchString(body.Name) {
 		writeError(
 			w, http.StatusBadRequest, "validation_failed",
-			"name must be 1-100 characters: letters, digits, hyphen or underscore, starting with a letter or digit",
+			"name must be 1-100 characters: letters, digits, dot, hyphen or underscore, starting with a letter or digit",
 		)
 		return
 	}

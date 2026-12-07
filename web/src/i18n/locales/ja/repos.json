@@ -34,7 +34,7 @@
   "repos.project.publicBlocked": "このプロジェクトでは公開リポジトリは許可されていません。",
   "repos.project.typeBlocked": "プロジェクトで許可されていません。",
   "repos.project.hint": "他のプロジェクトのメンバーと、そのプロジェクトに紐づくグループのユーザーは、プロジェクトのロールに応じてこのリポジトリにアクセスできます。閲覧者は読み取り、開発者は読み取りと書き込み、メンテナーとオーナーは読み取り、書き込み、削除ができます。",
-  "repos.new.nameHint": "英字、数字、ハイフン、アンダースコア(最大 100 文字)。",
+  "repos.new.nameHint": "英字、数字、ドット、ハイフン、アンダースコア(最大 100 文字)。",
   "repos.new.upstreamUrl": "アップストリーム URL",
   "repos.new.upstreamUsername": "アップストリームのユーザー名(省略可)",
   "repos.new.upstreamPassword": "アップストリームのパスワード(省略可)",

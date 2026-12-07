@@ -41,7 +41,10 @@ const (
 	repoMaxTrashDays  = 36500
 	repoMaxWarnPct    = 100
 	repoPathPrefix    = "/api/v1/repositories/"
-	repoNamePatternRe = `^[a-zA-Z0-9_-]{1,100}$`
+	// Dots are allowed so a repository can be named after the registry it
+	// proxies ("ghcr.io"). The first character is alphanumeric to keep "." and
+	// ".." out of the names that reach the API path this prefix builds.
+	repoNamePatternRe = `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$`
 )
 
 var (
