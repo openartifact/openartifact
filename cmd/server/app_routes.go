@@ -12,7 +12,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/openartifact/openartifact/internal/api"
 	"github.com/openartifact/openartifact/internal/attestation"
-	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/backup"
 	"github.com/openartifact/openartifact/internal/dtrack"
 	"github.com/openartifact/openartifact/internal/format/plugin"
@@ -37,7 +36,7 @@ type publicHandlers struct {
 // registerPublicRoutes mounts the routes that need no authentication: login,
 // SSO callbacks, system info, branding, the OpenAPI document and the MCP
 // resource metadata.
-func (a *app) registerPublicRoutes() error {
+func (a *app) registerPublicRoutes() {
 	cfg, db, log := a.cfg, a.db, a.log
 	w := &a.web
 	router, evaluator := w.router, w.evaluator
@@ -45,12 +44,7 @@ func (a *app) registerPublicRoutes() error {
 	w.public.auth = api.NewAuthHandler(db, log, evaluator, w.trustedProxies).WithBaseURL(cfg.BaseURL)
 	w.public.auth.RegisterPublic(router)
 
-	hmacKey, err := auth.ResolveHMACKey(context.Background(), db, cfg.Auth.HMACKey, log)
-	if err != nil {
-		return a.fail("failed to resolve the SSO HMAC key", err)
-	}
-
-	w.hmacKey = hmacKey
+	hmacKey := w.hmacKey
 
 	api.NewOIDCHandler(db, log, evaluator, hmacKey, cfg.BaseURL).WithTrustedProxies(w.trustedProxies).RegisterPublic(router)
 	api.NewSAMLHandler(db, log, evaluator, hmacKey, cfg.BaseURL, cfg).WithTrustedProxies(w.trustedProxies).RegisterPublic(router)
@@ -79,8 +73,6 @@ func (a *app) registerPublicRoutes() error {
 	// RFC 9728 protected-resource metadata of the MCP endpoint: public, outside
 	// the authenticated router so clients can discover how to authenticate.
 	a.registerMCPMetadata(router)
-
-	return nil
 }
 
 // newAuthedRouter creates the router every authenticated API and repository
@@ -292,6 +284,7 @@ func (a *app) mountFormats(repoDispatch *repodispatch.Dispatcher) error {
 
 	plugin.MountIsolated(authed, hosted, repoDispatch.Middleware)
 	plugin.MountOCI(authed, hosted, repoDispatch.OCIMiddleware)
+	api.NewRegistryTokenHandler(a.web.registryTokens).Register(authed)
 	plugin.RegisterAPIRoutes(authed, hosted)
 
 	a.log.Infow("Repository HTTP handlers registered")

@@ -357,6 +357,9 @@ type webStack struct {
 	// hmacKey is the server secret SSO state and the Terraform download
 	// tickets are signed with.
 	hmacKey []byte
+	// registryTokens signs and verifies the tokens of the registry token
+	// service; its key derives from hmacKey.
+	registryTokens *auth.RegistryTokens
 
 	public publicHandlers
 	// hosted is the hosted handler of every format, by format name.

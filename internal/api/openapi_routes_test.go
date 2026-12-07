@@ -186,6 +186,8 @@ func handlersOutsideRouteList() map[string]string {
 		// under /repos, not documented /api/v1 routes.
 		"NewMavenUploadHandler": "native client protocol routes, not part of the /api/v1 spec",
 		"NewNPMUploadHandler":   "native client protocol routes, not part of the /api/v1 spec",
+		// The registry token service is part of the OCI client protocol.
+		"NewRegistryTokenHandler": "native client protocol route (/v2/token), not part of the /api/v1 spec",
 	}
 }
 

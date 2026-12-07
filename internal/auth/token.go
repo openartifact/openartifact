@@ -129,19 +129,30 @@ type ValidateTokenStore interface {
 }
 
 func ValidateToken(ctx context.Context, db ValidateTokenStore, tokenString string) (*models.Token, *models.User, error) {
-	var body string
-
-	switch {
-	case strings.HasPrefix(tokenString, TokenPrefixAccess):
-		body = strings.TrimPrefix(tokenString, TokenPrefixAccess)
-	case strings.HasPrefix(tokenString, TokenPrefixDeploy):
-		body = strings.TrimPrefix(tokenString, TokenPrefixDeploy)
-	default:
+	digest, ok := tokenDigest(tokenString)
+	if !ok {
 		return nil, nil, nil
 	}
 
-	tokenHash := lookupDigest(body)
+	return ValidateTokenDigest(ctx, db, digest)
+}
 
+// tokenDigest returns the lookup digest of an access or deploy token secret,
+// false for any other string. It is what ValidateTokenDigest takes.
+func tokenDigest(tokenString string) (string, bool) {
+	for _, prefix := range []string{TokenPrefixAccess, TokenPrefixDeploy} {
+		if body, ok := strings.CutPrefix(tokenString, prefix); ok {
+			return lookupDigest(body), true
+		}
+	}
+
+	return "", false
+}
+
+// ValidateTokenDigest is ValidateToken for a token known by its lookup digest:
+// the token and its user, or nil, nil when the token is unknown, revoked or
+// expired or its user is gone or disabled.
+func ValidateTokenDigest(ctx context.Context, db ValidateTokenStore, tokenHash string) (*models.Token, *models.User, error) {
 	token, err := db.GetTokenByHash(ctx, tokenHash)
 	if err != nil {
 		return nil, nil, err

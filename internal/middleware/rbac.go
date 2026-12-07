@@ -74,6 +74,9 @@ type RBACConfig struct {
 	// ProjectSettings decides whether non-admin users may create projects
 	// (POST /api/v1/projects); nil means only global admins may.
 	ProjectSettings *auth.ProjectSettings
+	// RegistryTokens verifies the tokens of the registry token service on
+	// /v2/; nil accepts none.
+	RegistryTokens *auth.RegistryTokens
 }
 
 // routeScope is what the permission evaluator is asked about for a request.
@@ -169,6 +172,15 @@ func RBACMiddleware(cfg RBACConfig, db RBACMiddlewareStore, evaluator *auth.Eval
 			// and don't require any permission target.
 			if isSelfServiceRequest(r, principal) {
 				next.ServeHTTP(w, r)
+				return
+			}
+
+			// The registry token service answers every caller itself: it
+			// authenticates the Basic credentials it is given, or issues an
+			// anonymous token to none.
+			if isRegistryTokenRequest(r) {
+				next.ServeHTTP(w, r)
+
 				return
 			}
 
@@ -351,9 +363,20 @@ func writeDelegatedHidden(
 	return true
 }
 
+// RegistryTokenPath is the realm of the registry's Bearer challenge: the token
+// service of the Docker Registry v2 token authentication flow.
+const RegistryTokenPath = "/v2/token"
+
+// isRegistryTokenRequest reports whether r is a request to the token service.
+func isRegistryTokenRequest(r *http.Request) bool {
+	return r.Method == http.MethodGet && r.URL.Path == RegistryTokenPath
+}
+
 // isDockerPing reports whether r is the distribution API version check
 // (GET|HEAD /v2/). It names no repository, so it authorizes as "any
-// authenticated principal"; the handler answers a static 200.
+// authenticated principal"; the handler answers a static 200. An anonymous
+// client gets the Bearer challenge, which is how docker and podman learn where
+// to fetch a token.
 func isDockerPing(r *http.Request) bool {
 	return isSafeMethod(r.Method) && r.URL.Path == "/v2/"
 }
@@ -490,18 +513,24 @@ func writeAccessDenied(
 	)
 
 	if principal.IsAnonymous {
-		// The OCI registry has no token service: a Bearer challenge there makes
-		// docker/podman fetch a token from the realm, which is not a URL, and
-		// fail. Offer only Basic on /v2/ so clients send their credentials.
-		if !strings.HasPrefix(r.URL.Path, "/v2/") && r.URL.Path != "/v2" {
+		if isRegistryPath(r.URL.Path) {
+			// The registry authenticates through its token service: docker and
+			// podman send credentials only for the schemes the ping announces,
+			// so a Basic challenge here stops an anonymous pull of a public
+			// repository with "no basic auth credentials". A Bearer challenge
+			// is one every client can answer, with credentials for the token
+			// endpoint or without. Basic credentials sent unprompted
+			// (curl, kaniko) are still honored; they are never offered.
+			w.Header().Add("WWW-Authenticate", registryChallenge(w, r, cfg, scope))
+		} else {
 			w.Header().Add("WWW-Authenticate", `Bearer realm="`+AuthRealm+`"`)
-		}
 
-		// Package managers (docker, helm, maven, pip) only send credentials
-		// after a Basic challenge. Never challenge /api/ with Basic: browsers
-		// would pop a native login dialog over the SPA on every expired session.
-		if !strings.HasPrefix(r.URL.Path, "/api/") {
-			w.Header().Add("WWW-Authenticate", `Basic realm="`+AuthRealm+`"`)
+			// Package managers (helm, maven, pip) only send credentials after a
+			// Basic challenge. Never challenge /api/ with Basic: browsers would
+			// pop a native login dialog over the SPA on every expired session.
+			if !strings.HasPrefix(r.URL.Path, "/api/") {
+				w.Header().Add("WWW-Authenticate", `Basic realm="`+AuthRealm+`"`)
+			}
 		}
 
 		// git-lfs reads the credential challenge of its own header first.
@@ -517,6 +546,12 @@ func writeAccessDenied(
 			}
 		}
 
+		if isRegistryPath(r.URL.Path) {
+			ocipath.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
+
+			return
+		}
+
 		httpx.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 
 		return
@@ -527,6 +562,65 @@ func writeAccessDenied(
 		"action": scope.action,
 		"path":   scope.artifactPath,
 	})
+}
+
+// isRegistryPath reports whether urlPath is under the registry API.
+func isRegistryPath(urlPath string) bool {
+	return urlPath == "/v2" || strings.HasPrefix(urlPath, "/v2/")
+}
+
+// registryChallenge is the Bearer challenge of the registry: the absolute URL of
+// the token service (the realm must be reachable by the client, so it follows
+// the request's origin unless BASE_URL overrides it), the service, and for a
+// request that names a repository or the catalog the scope the client must ask
+// the token service for.
+func registryChallenge(w http.ResponseWriter, r *http.Request, cfg RBACConfig, scope routeScope) string {
+	var b strings.Builder
+
+	b.WriteString(`Bearer realm="`)
+	b.WriteString(challengeParam(publicurl.Resolve(w, r, cfg.ClientBaseURL) + RegistryTokenPath))
+	b.WriteString(`",service="`)
+	b.WriteString(auth.RegistryService)
+	b.WriteByte('"')
+
+	if need := registryScope(r.URL.Path, scope.action); need != "" {
+		b.WriteString(`,scope="`)
+		b.WriteString(challengeParam(need))
+		b.WriteByte('"')
+	}
+
+	return b.String()
+}
+
+// registryScope is the token scope (repository:<name>:<actions>) a request to
+// urlPath needs, "" for the ping.
+func registryScope(urlPath, action string) string {
+	rest := strings.TrimPrefix(urlPath, "/v2/")
+
+	if rest == "_catalog" {
+		return "registry:catalog:*"
+	}
+
+	name := ocipath.Parse(rest).Name
+	if name == "" {
+		return ""
+	}
+
+	actions := "pull"
+
+	switch action {
+	case "write":
+		actions = "pull,push"
+	case "delete":
+		actions = "delete"
+	}
+
+	return "repository:" + name + ":" + actions
+}
+
+// challengeParam escapes s for a quoted-string of a WWW-Authenticate challenge.
+func challengeParam(s string) string {
+	return strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\r", "", "\n", "").Replace(s)
 }
 
 // principalForUserStore is the part of the database principalForUser needs.
@@ -586,11 +680,19 @@ func resolvePrincipal(
 	db resolvePrincipalStore,
 	log *logger.Logger,
 ) (*auth.Principal, string, error) {
-	if p := sessionPrincipal(ctx, r, db, log); p != nil {
-		return p, auth.CredentialSession, nil
+	// The token service takes only the credentials a client sends to it; the
+	// ambient session cookie is none of them.
+	if r.URL.Path != RegistryTokenPath {
+		if p := sessionPrincipal(ctx, r, db, log); p != nil {
+			return p, auth.CredentialSession, nil
+		}
 	}
 
 	bearer, basicSecret := authorizationSecrets(r)
+
+	if p, err := registryTokenPrincipal(ctx, r, bearer, cfg, db, log); err != nil || p != nil {
+		return p, auth.CredentialRegistryToken, err
+	}
 
 	for _, c := range []struct {
 		value string
@@ -612,22 +714,67 @@ func resolvePrincipal(
 	if cfg.LegacyAPIKeyEnabled && cfg.LegacyAPIKey != "" {
 		candidate := extractLegacyKey(r, bearer, basicSecret)
 		if subtle.ConstantTimeCompare([]byte(candidate), []byte(cfg.LegacyAPIKey)) == 1 {
-			log.Warnw("request authenticated via deprecated API_KEY; migrate to user tokens",
-				"event", "legacy_api_key_used",
-				"path", r.URL.Path,
-				"method", r.Method,
-				"remote_addr", r.RemoteAddr,
-			)
+			logLegacyKeyUse(log, r)
 
-			return &auth.Principal{
-				Username:   "system/legacy-api-key",
-				IsLegacy:   true,
-				Credential: auth.CredentialLegacy,
-			}, auth.CredentialLegacy, nil
+			return legacyPrincipal(auth.CredentialLegacy), auth.CredentialLegacy, nil
 		}
 	}
 
 	return &auth.Principal{IsAnonymous: true, Credential: auth.CredentialNone}, auth.CredentialNone, nil
+}
+
+func logLegacyKeyUse(log *logger.Logger, r *http.Request) {
+	log.Warnw("request authenticated via deprecated API_KEY; migrate to user tokens",
+		"event", "legacy_api_key_used",
+		"path", r.URL.Path,
+		"method", r.Method,
+		"remote_addr", r.RemoteAddr,
+	)
+}
+
+func legacyPrincipal(credential string) *auth.Principal {
+	return &auth.Principal{Username: "system/legacy-api-key", IsLegacy: true, Credential: credential}
+}
+
+// registryTokenPrincipal resolves a registry token (auth.RegistryTokens) sent as
+// the Bearer credential of a /v2/ request. The token only names an identity, so
+// the principal is rebuilt as if that identity had authenticated itself: a
+// revoked or expired access token or a disabled user no longer resolves, and a
+// token's kind and scopes still apply. Registry tokens are no credential
+// anywhere else, nor at the token service itself (a token must not be able to
+// renew itself), and a bad one is none: the request stays anonymous. It returns
+// (nil, nil) for any request that carries no valid registry token, and a
+// non-nil error only when a lookup failed.
+func registryTokenPrincipal(
+	ctx context.Context,
+	r *http.Request,
+	bearer string,
+	cfg RBACConfig,
+	db tokenPrincipalStore,
+	log *logger.Logger,
+) (*auth.Principal, error) {
+	if cfg.RegistryTokens == nil || !strings.HasPrefix(bearer, auth.TokenPrefixRegistry) ||
+		!strings.HasPrefix(r.URL.Path, "/v2/") || r.URL.Path == RegistryTokenPath {
+		return nil, nil //nolint:nilnil // not a registry token request
+	}
+
+	claims, err := cfg.RegistryTokens.Verify(bearer, time.Now())
+	if err != nil {
+		return nil, nil //nolint:nilnil,nilerr // forged, expired or foreign: anonymous
+	}
+
+	switch claims.Kind {
+	case auth.RegistryKindToken:
+		return digestPrincipal(ctx, claims.TokenDigest, auth.CredentialRegistryToken, db, log)
+	case auth.RegistryKindLegacy:
+		if cfg.LegacyAPIKeyEnabled && cfg.LegacyAPIKey != "" {
+			logLegacyKeyUse(log, r)
+
+			return legacyPrincipal(auth.CredentialRegistryToken), nil
+		}
+	}
+
+	return nil, nil //nolint:nilnil // anonymous token, or the identity it names is gone
 }
 
 // sessionPrincipalStore is the part of the database sessionPrincipal needs.
@@ -680,11 +827,28 @@ type tokenPrincipalStore interface {
 // that is no token, an unknown, revoked or expired one, and a non-nil error only
 // when the lookup itself failed (see auth.ValidateToken: not found is nil, nil).
 func tokenPrincipal(ctx context.Context, tokenValue, kind string, db tokenPrincipalStore, log *logger.Logger) (*auth.Principal, error) {
-	if !strings.HasPrefix(tokenValue, auth.TokenPrefixAccess) && !strings.HasPrefix(tokenValue, auth.TokenPrefixDeploy) {
-		return nil, nil //nolint:nilnil // not a token credential
-	}
-
 	token, user, err := auth.ValidateToken(ctx, db, tokenValue)
+
+	return validatedPrincipal(ctx, token, user, err, kind, db, log)
+}
+
+// digestPrincipal is tokenPrincipal for a token known by its lookup digest.
+func digestPrincipal(ctx context.Context, digest, kind string, db tokenPrincipalStore, log *logger.Logger) (*auth.Principal, error) {
+	token, user, err := auth.ValidateTokenDigest(ctx, db, digest)
+
+	return validatedPrincipal(ctx, token, user, err, kind, db, log)
+}
+
+// validatedPrincipal turns the result of a token validation into a principal.
+func validatedPrincipal(
+	ctx context.Context,
+	token *models.Token,
+	user *models.User,
+	err error,
+	kind string,
+	db tokenPrincipalStore,
+	log *logger.Logger,
+) (*auth.Principal, error) {
 	if err != nil {
 		return nil, fmt.Errorf("validate token: %w", err)
 	}
@@ -714,6 +878,7 @@ func tokenPrincipal(ctx context.Context, tokenValue, kind string, db tokenPrinci
 	p.TokenKind = token.Kind
 	p.TokenScopes = token.Scopes
 	p.TokenID = token.ID
+	p.TokenDigest = token.TokenHash
 
 	auth.TouchToken(ctx, db, token)
 
