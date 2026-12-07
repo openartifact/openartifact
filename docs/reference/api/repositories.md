@@ -513,6 +513,7 @@ Returns how to point package clients at the repository: its native base URL, the
 | Status | Description | Body |
 |---|---|---|
 | `200` | The client setup | `application/json`: [ClientSetupResponse](schemas.md#clientsetupresponse) |
+| `400` | Malformed request, for example a `client` value that holds a NUL byte | `application/json`: [Error](schemas.md#error) |
 | `403` | No read access to the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository not found, or the format has no such client | `application/json`: [Error](schemas.md#error) |
 

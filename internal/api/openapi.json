@@ -25946,6 +25946,16 @@
               }
             }
           },
+          "400": {
+            "description": "Malformed request, for example a `client` value that holds a NUL byte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "403": {
             "description": "No read access to the repository",
             "content": {

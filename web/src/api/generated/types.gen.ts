@@ -14203,6 +14203,10 @@ export type GetApiV1RepositoriesByNameClientSetupData = {
 
 export type GetApiV1RepositoriesByNameClientSetupErrors = {
     /**
+     * Malformed request, for example a `client` value that holds a NUL byte
+     */
+    400: Error;
+    /**
      * No read access to the repository
      */
     403: Error;
