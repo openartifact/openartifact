@@ -46,14 +46,7 @@ func newDownloadClient(timeout time.Duration, trustedHost string, proxy func(*ht
 	trustedDialer := &net.Dialer{Timeout: 10 * time.Second}
 
 	tr := &http.Transport{
-		Proxy: func(req *http.Request) (*url.URL, error) {
-			u, err := proxy(req)
-			if u != nil {
-				proxies.add(u)
-			}
-
-			return u, err
-		},
+		Proxy: trackProxy(proxy, proxies),
 		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 			if strings.EqualFold(addr, trusted) || proxies.has(addr) {
 				return trustedDialer.DialContext(ctx, network, addr)
@@ -92,6 +85,34 @@ func newDownloadClient(timeout time.Duration, trustedHost string, proxy func(*ht
 
 			return nil
 		},
+	}
+}
+
+// trackProxy wraps proxy so that every proxy it picks lands in proxies.
+func trackProxy(proxy func(*http.Request) (*url.URL, error), proxies *proxySet) func(*http.Request) (*url.URL, error) {
+	return func(req *http.Request) (*url.URL, error) {
+		u, err := proxy(req)
+		if u != nil {
+			proxies.add(u)
+		}
+
+		return u, err
+	}
+}
+
+// refuseBlockedLiteral wraps proxy so that a request whose target is a
+// literal blocked address fails before any proxy is consulted or dialled. The
+// transport asks the proxy function for the first request and for every
+// redirect hop, so the check covers both. private allows the private ranges,
+// like blockedIPWith. Names are not resolved here: a proxy resolves them, and a
+// target sent direct (NO_PROXY) is checked where the connection is made.
+func refuseBlockedLiteral(proxy func(*http.Request) (*url.URL, error), private bool) func(*http.Request) (*url.URL, error) {
+	return func(req *http.Request) (*url.URL, error) {
+		if ip, err := netip.ParseAddr(req.URL.Hostname()); err == nil && blockedIPWith(ip, private || allowPrivate()) {
+			return nil, ErrBlockedAddress
+		}
+
+		return proxy(req)
 	}
 }
 

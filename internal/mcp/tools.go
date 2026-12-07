@@ -348,4 +348,5 @@ func (s *Server) registerTools() {
 
 	s.registerGateTools()
 	s.registerReportTools()
+	s.registerTransferTools()
 }

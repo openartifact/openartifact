@@ -1248,6 +1248,8 @@ type Repository struct {
 	// Hosted docker repositories only: delete manifests once their quay.expires-after deadline (docker_manifests.expires_at) has passed.
 	HonourQuayExpiry bool    `db:"honour_quay_expiry" json:"honour_quay_expiry"`
 	DeployTargetID   *string `db:"deploy_target_id" json:"deploy_target_id"`
+	// Raw proxy repositories only: cached files are permanent (never revalidated, kept when the upstream drops them, not evicted by the proxy cache worker).
+	RetainCachedFiles bool `db:"retain_cached_files" json:"retain_cached_files"`
 }
 
 type RepositoryAttestationAttach struct {

@@ -676,6 +676,7 @@ Create a repository owned by the project. Requires the maintainer or owner role 
 | `presign_downloads` | boolean | no | Nullable. |
 | `public` | boolean | no | - |
 | `repo_type` | string | no | One of: `hosted`, `proxy`, `group`. |
+| `retain_cached_files` | boolean | no | Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached. |
 | `sign_packages` | boolean | no | Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed. |
 | `trash_retention_days` | integer | no | Nullable. |
 | `upstream_password` | string | no | - |

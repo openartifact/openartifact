@@ -41,7 +41,10 @@ const (
 	repoMaxTrashDays  = 36500
 	repoMaxWarnPct    = 100
 	repoPathPrefix    = "/api/v1/repositories/"
-	repoNamePatternRe = `^[a-zA-Z0-9_-]{1,100}$`
+	// Dots are allowed so a repository can be named after the registry it
+	// proxies ("ghcr.io"). The first character is alphanumeric to keep "." and
+	// ".." out of the names that reach the API path this prefix builds.
+	repoNamePatternRe = `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$`
 )
 
 var (
@@ -56,7 +59,7 @@ var (
 var repoProxyOnly = []string{
 	"upstream_url", "upstream_username", "upstream_password",
 	"cache_ttl_seconds", "negative_cache_ttl_seconds", "max_stale_seconds", "min_age_hours",
-	"curation_mode", repoFieldCuration,
+	"curation_mode", repoFieldCuration, "retain_cached_files",
 }
 
 // repositoryKind implements the Repository manifest kind.
@@ -129,6 +132,7 @@ func (repositoryKind) Schema() *Field {
 		"merge_proxy_versions":       repoBoolField(),
 		"sign_packages":              repoBoolField(),
 		"honour_quay_expiry":         repoBoolField(),
+		"retain_cached_files":        repoBoolField(),
 		repoFieldQuota: {Type: TObject, Fields: map[string]*Field{
 			"max_size_bytes":         repoIntField(0),
 			"max_artifact_count":     repoIntField(0),
@@ -240,6 +244,10 @@ func repoValidateType(o *Object, repoType, format string) []error {
 		case Bool(o.Spec, "immutable_releases"):
 			add("honour_quay_expiry cannot be combined with immutable_releases")
 		}
+	}
+
+	if repoType == repoTypeProxy && format != "raw" && Bool(o.Spec, "retain_cached_files") {
+		add("retain_cached_files is only valid for raw proxy repositories")
 	}
 
 	if msg := unsupportedRepoType(repoType, format); msg != "" {
@@ -402,6 +410,7 @@ type repoAPI struct {
 	DeployTarget            string  `json:"deploy_target"`
 	SignPackages            bool    `json:"sign_packages"`
 	HonourQuayExpiry        bool    `json:"honour_quay_expiry"`
+	RetainCachedFiles       bool    `json:"retain_cached_files"`
 	UpstreamURL             string  `json:"upstream_url"`
 	UpstreamUsername        string  `json:"upstream_username"`
 	CacheTTLSeconds         *int    `json:"cache_ttl_seconds"`
@@ -463,6 +472,10 @@ func (r *repoAPI) spec() map[string]any {
 
 		if r.CurationMode != nil {
 			s["curation_mode"] = *r.CurationMode
+		}
+
+		if r.Format == "raw" {
+			s["retain_cached_files"] = r.RetainCachedFiles
 		}
 	case repoTypeGroup:
 		s["merge_proxy_versions"] = r.MergeProxyVersions

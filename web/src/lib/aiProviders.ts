@@ -19,10 +19,10 @@ export function buildAIProviders(): Record<string, ProviderMeta> {
   return {
     openai: {
       label: 'OpenAI',
-      desc: 'GPT-4o, GPT-4o-mini, o1',
+      desc: 'GPT-6, GPT-4o, o1',
       icon: SparklesIcon,
       defaultUrl: 'https://api.openai.com/v1',
-      defaultModels: ['gpt-4o', 'gpt-4o-mini', 'o1-mini'],
+      defaultModels: ['gpt-6-luna', 'gpt-4o', 'o1-mini'],
     },
     azure: {
       label: 'Azure OpenAI',

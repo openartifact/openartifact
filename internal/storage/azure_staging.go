@@ -598,17 +598,7 @@ func partList(numbers []int) string {
 // extra headers (blob metadata) are sent with the commit. It returns the ETag
 // of the committed blob.
 func (a *AzureBlobStore) putBlockList(ctx context.Context, blob string, blockIDs []string, extra map[string]string) (string, error) {
-	var sb strings.Builder
-
-	sb.WriteString(`<?xml version="1.0" encoding="utf-8"?><BlockList>`)
-
-	for _, id := range blockIDs {
-		sb.WriteString("<Latest>" + id + "</Latest>")
-	}
-
-	sb.WriteString("</BlockList>")
-
-	body := sb.String()
+	body := azureBlockListBody(blockIDs)
 
 	header := map[string]string{"Content-Type": "application/xml", "x-ms-blob-content-type": "application/octet-stream"}
 	maps.Copy(header, extra)
@@ -631,4 +621,20 @@ func (a *AzureBlobStore) putBlockList(ctx context.Context, blob string, blockIDs
 	}
 
 	return resp.Header.Get("ETag"), nil
+}
+
+// azureBlockListBody encodes the ordered, base64 block IDs for a Put Block List.
+// Both Shared Key storage and the signed URLs used by Actions Cache use this wire format.
+func azureBlockListBody(blockIDs []string) string {
+	var sb strings.Builder
+
+	sb.WriteString(`<?xml version="1.0" encoding="utf-8"?><BlockList>`)
+
+	for _, id := range blockIDs {
+		sb.WriteString("<Latest>" + id + "</Latest>")
+	}
+
+	sb.WriteString("</BlockList>")
+
+	return sb.String()
 }

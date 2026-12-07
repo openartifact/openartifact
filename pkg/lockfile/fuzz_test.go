@@ -146,3 +146,31 @@ func FuzzGoSum(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, data []byte) { checkDeps(t, GoSum, data) })
 }
+
+func FuzzPackageResolved(f *testing.F) {
+	addSeed(f, "testdata/Package.resolved")
+	f.Add([]byte(`{"version":3,"pins":[{"identity":"a.b","kind":"registry","state":{"version":"1.0.0"}}]}`))
+
+	f.Fuzz(func(t *testing.T, data []byte) { checkDeps(t, Swift, data) })
+}
+
+func FuzzPubspecLock(f *testing.F) {
+	addSeed(f, "testdata/pubspec.lock")
+	f.Add([]byte("packages:\n  a:\n    dependency: \"direct dev\"\n    source: hosted\n    version: \"1.0.0\"\n"))
+
+	f.Fuzz(func(t *testing.T, data []byte) { checkDeps(t, Pub, data) })
+}
+
+func FuzzRenvLock(f *testing.F) {
+	addSeed(f, "testdata/renv.lock")
+	f.Add([]byte(`{"Packages":{"a":{"Package":"a","Version":"1.0","Source":"Repository","Requirements":["a","b"]}}}`))
+
+	f.Fuzz(func(t *testing.T, data []byte) { checkDeps(t, CRAN, data) })
+}
+
+func FuzzPodfileLock(f *testing.F) {
+	addSeed(f, "testdata/Podfile.lock")
+	f.Add([]byte("PODS:\n  - A/B (1.0):\n    - A/C\n    - D (~> 2)\n  - D (2.0)\n"))
+
+	f.Fuzz(func(t *testing.T, data []byte) { checkDeps(t, CocoaPods, data) })
+}

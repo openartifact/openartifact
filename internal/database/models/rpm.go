@@ -26,6 +26,10 @@ type Repository struct {
 	// this many hours ago is hidden from the metadata and refused on download;
 	// 0 disables the gate.
 	MinAgeHours int
+	// RetainCachedFiles (raw proxy only) makes every cached file permanent: it
+	// is never revalidated, survives an upstream 404/410 and is not evicted by
+	// the proxy cache worker.
+	RetainCachedFiles bool
 	// CurationMode is proxy only: "off" (default), "denylist" or "allowlist"
 	// (internal/curation); the rules live in curation_rules.
 	CurationMode string

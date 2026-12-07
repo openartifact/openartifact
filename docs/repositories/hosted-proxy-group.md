@@ -55,7 +55,7 @@ All other formats need an explicit `upstream_url`. A conda proxy takes a channel
 
 Creating, updating and deleting repositories needs an admin principal (`403 forbidden` otherwise).
 
-Names match `^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$` (the first character is a letter or digit; existing repositories keep their names) and must not be one of `new`, `settings`, `trash`, `ivy`, `maven`, `raw`, `sbt` (case-insensitive; `400 validation_failed`).
+Names match `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$` (the first character is a letter or digit, so dots are allowed only after it; a repository may be named after the registry it proxies, such as `ghcr.io`; existing repositories keep their names) and must not be one of `new`, `settings`, `trash`, `ivy`, `maven`, `raw`, `sbt` (case-insensitive; `400 validation_failed`).
 
 - `new`, `settings` and `trash` collide with web UI pages under `/repos/`.
 - `ivy`, `maven`, `raw` and `sbt` collide with the `/repos/<format>/{name}/...` URL prefixes.
@@ -93,6 +93,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 | `max_stale_seconds` | proxy | Default 604800 (7 d), max 31536000 (365 d), `0` disables serve-stale. |
 | `min_age_hours` | proxy | Default `0` (off), max 87600 (10 y). See [Minimum age](#minimum-age). |
 | `curation_mode` | proxy | `off` (default), `denylist` or `allowlist`; the [curation rules](#package-curation) take effect only in the last two. Any other value: `400`. |
+| `retain_cached_files` | raw proxy | Default `false`. When `true`, every file the proxy has cached is kept for good ([Retained files](#retained-files)). `400` for any other repository. |
 | `member_repos` | group | Member repository names in priority order, at most 200. |
 | `deploy_target` | group | Name of a hosted member (so of the group's format, and one of `member_repos`) that serves the publishes sent to the group. Absent or `""`: none, and the group is read-only. On update, `""` clears it and absent leaves it. `400 validation_failed` for a proxy, a non-member, a group, a non-supporting format or a non-group repository. See [Publishing through a group](#publishing-through-a-group-deploy-target). |
 | `trash_retention_days` | all | Days deleted items stay in the [trash](../operations/trash.md). Integer `>= 0`, or `null`/omitted for the server default (`OPENARTIFACT_TRASH_RETENTION`, 7); `0` deletes permanently and immediately. Negative is `400`. |
@@ -103,10 +104,10 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 | `federated` | hosted | Default `false`. When `true`, the repository replicates with peer instances ([federation](../operations/federation.md)). Needs `federation.enabled` on the server, a federation-capable format and global admin rights; `400` otherwise. Can also be switched on later from the Federation section of the repository's Settings tab or `PUT /api/v1/repositories/{name}/federation`. |
 
 - For `cache_ttl_seconds` and `negative_cache_ttl_seconds`, `0` or an omitted field selects the default (it does not disable caching); negative values are `400`; values above the max are clamped. For `max_stale_seconds` only an omitted field selects the default: an explicit `0` means "never serve stale"; negative is `400`.
-- `upstream_*`, TTL fields, `min_age_hours`, `curation_mode` and `member_repos` on a repository of another type are `400 validation_failed`. A name that already exists is `409 conflict`, including the name of a repository that is still in the [trash](../operations/trash.md#repositories) (names stay reserved until the repository is purged or restored).
-- The response shows `upstream_url`, `upstream_username`, the three TTL fields, `min_age_hours` and `curation_mode` for proxies only; the password is never included. `upstream_password_set` is `true` when a password is stored, so a client can show that without ever seeing the secret.
+- `upstream_*`, TTL fields, `min_age_hours`, `curation_mode` and `member_repos` on a repository of another type are `400 validation_failed`; so is `retain_cached_files: true` on anything but a raw proxy. A name that already exists is `409 conflict`, including the name of a repository that is still in the [trash](../operations/trash.md#repositories) (names stay reserved until the repository is purged or restored).
+- The response shows `upstream_url`, `upstream_username`, the three TTL fields, `min_age_hours` and `curation_mode` for proxies only (`retain_cached_files` is always present); the password is never included. `upstream_password_set` is `true` when a password is stored, so a client can show that without ever seeing the secret.
 
-Update with `PATCH /api/v1/repository/{repo}` (note the singular `repository`; admin only). Accepted fields: `description`, `public`, `blocked`, `trash_retention_days`, `immutable_releases`, the proxy fields above (`upstream_url` may not be emptied; changing `upstream_url`, `upstream_username` or `upstream_password` drops the repository's cached upstream responses, 404s included, so nothing of the old upstream is served), `merge_proxy_versions` for groups (global admins only), and `member_repos` for groups (replaces the list; `[]` clears it, an absent field leaves it unchanged). Name, format and type cannot change. A blocked repository answers `403` on proxy requests and is skipped as a group member. `GET /api/v1/repository/{repo}` returns one repository; `GET /api/v1/repositories` lists the ones the caller may read.
+Update with `PATCH /api/v1/repository/{repo}` (note the singular `repository`; admin only). Accepted fields: `description`, `public`, `blocked`, `trash_retention_days`, `immutable_releases`, the proxy fields above (`upstream_url` may not be emptied; changing `upstream_url`, `upstream_username` or `upstream_password` drops the repository's cached upstream responses, 404s included, so nothing of the old upstream is served; a raw proxy with `retain_cached_files` keeps its cached files and drops only the 404s), `merge_proxy_versions` for groups (global admins only), and `member_repos` for groups (replaces the list; `[]` clears it, an absent field leaves it unchanged). Name, format and type cannot change. A blocked repository answers `403` on proxy requests and is skipped as a group member. `GET /api/v1/repository/{repo}` returns one repository; `GET /api/v1/repositories` lists the ones the caller may read.
 
 Every repository type also accepts `presign_downloads` on create and `PATCH`: `true` redirects blob downloads to presigned object-store URLs, `false` always streams, `null` inherits the global `storage.presignDownloads` (in a `PATCH`, omit it to leave it unchanged). It only has an effect on S3 and GCS storage; see [Presigned URLs](../operations/storage.md#presigned-urls).
 
@@ -148,7 +149,7 @@ A cached file is either immutable or mutable.
 
 - An **immutable** file is fetched once and never revalidated. It is served even when the upstream is down.
 - A **mutable** file is served for `cache_ttl_seconds`, then fetched again.
-- An upstream `404` or `410` is cached for `negative_cache_ttl_seconds` and drops any cached copy of the file. It is never served stale.
+- An upstream `404` or `410` is cached for `negative_cache_ttl_seconds` and drops any cached copy of the file. It is never served stale. A raw proxy with [`retain_cached_files`](#retained-files) is the exception: it keeps its cached files.
 
 Which files are immutable depends on the format:
 
@@ -167,7 +168,7 @@ Which files are immutable depends on the format:
 | pypi | simple index and project pages | distribution files and their `.metadata` |
 | rpm | `repodata/`; `.rpm` outside `Packages/` | `.rpm` below `Packages/` |
 | terraform | discovery, version lists, provider documents, `SHA256SUMS`, module archives | provider zips, checked against the upstream checksums |
-| raw | everything | none |
+| raw | everything, unless [`retain_cached_files`](#retained-files) is on | none by name; with `retain_cached_files`, every cached file |
 
 Details and exceptions are on the format pages. Three rules apply to every format:
 
@@ -181,7 +182,21 @@ Any upstream failure other than 404/410 answers `502` with a generic message and
 
 When an expired entry cannot be revalidated because the upstream is unreachable (including a host name that does not resolve), times out (30 s for response headers), answers 5xx or breaks the transfer, the cached copy is served with `200` and `Warning: 110 - "Response is Stale"`, and a warning is logged. This holds for up to `max_stale_seconds` past the entry's expiry; with `0` the client gets `502`. A successful refetch replaces the entry. 401/403 from the upstream are not treated as an outage and stay `502`.
 
-The proxy cache worker runs every 5 minutes and deletes entries expired by more than one hour. Cached files are additionally kept for the repository's `max_stale_seconds`, so a larger value trades disk for availability. Blobs no other cache entry references are then deleted.
+The proxy cache worker runs every 5 minutes and deletes entries expired by more than one hour. Cached files are additionally kept for the repository's `max_stale_seconds`, so a larger value trades disk for availability. Blobs no other cache entry references are then deleted. Files of a raw proxy with [`retain_cached_files`](#retained-files) are never deleted.
+
+### Retained files
+
+A raw proxy treats every file as mutable by default: it is fetched again after `cache_ttl_seconds`, dropped when the upstream answers `404` or `410`, and deleted by the cache worker once `max_stale_seconds` has passed. That is wrong for an upstream that retires old files while clients still need them, such as a distribution server that removes old releases.
+
+Set `retain_cached_files` to `true` on a raw proxy to make every cached file permanent:
+
+- A file already in the cache is served without contacting the upstream, whatever its expiry. The `cache_ttl_seconds` and `max_stale_seconds` settings no longer apply to it.
+- An upstream `404` or `410` cannot remove it, because the upstream is not asked.
+- The proxy cache worker never deletes it, and neither does a change of `upstream_url` or the upstream credentials.
+- A file the proxy has not cached yet is fetched as usual, and an unknown path is still negatively cached for `negative_cache_ttl_seconds`.
+- A response without `Content-Length` and not chunked is refused with `502` and not cached, because a body cut off by a closed connection cannot be told from a complete one and would stay for good.
+
+The setting acts on files already cached when you turn it on. Turning it off hands every file back to the normal TTL, serve-stale and eviction rules; nothing is deleted at that moment. Retained files take space until the repository is deleted or the setting is turned off, so size the storage for them. A proxy cannot delete one cached file on its own.
 
 ### Minimum age
 
@@ -442,6 +457,25 @@ Every refusal of a proxy download by a repository policy has the same shape, wha
 - The number of parallel upstream fetches is bounded. Further requests wait for a free slot.
 
 See [`../../.env.example`](../../.env.example) for the settings.
+
+### Upstreams behind a forward proxy
+
+When the only way out of your network is an HTTP forward proxy, set `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true` (`workers.proxyUpstreamEnvProxy`) and give the server the usual proxy variables:
+
+```sh
+OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true
+HTTPS_PROXY=http://proxy.corp.example:3128
+HTTP_PROXY=http://proxy.corp.example:3128
+NO_PROXY=localhost,.corp.example
+```
+
+Every upstream fetch of a proxy repository then uses `HTTP_PROXY` for `http` upstreams and `HTTPS_PROXY` for `https` ones, except for hosts that `NO_PROXY` lists, which are dialled directly. This includes registry token requests, redirects to a CDN and the Go checksum database relay. The variables are read once, at server start; restart the server after changing them. The setting is off by default, and nothing else that the server fetches (webhooks, SSO, federation, AI) changes.
+
+- The proxy's own address is not checked against the private-address rules, since you chose it and it usually has a private address.
+- An upstream URL or redirect that names a loopback, private or metadata IP address is refused before the proxy sees it, as without the setting. Unless `OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS` is set, a host sent direct through `NO_PROXY` is checked when the connection is made.
+- Saving a proxy repository no longer resolves the upstream host name, because this server may not be able to resolve public names.
+
+Security note: a host name that goes through the proxy is resolved and connected to by the forward proxy, not by OpenArtifact. OpenArtifact cannot tell whether the name points at a private or metadata address, so with this setting on, **the forward proxy's egress policy is the SSRF boundary** for those upstreams. Project maintainers, not only operators, can set upstream URLs, so the proxy must itself refuse destinations that users of OpenArtifact must not reach (internal networks and cloud metadata). Leave the setting off if the proxy does not enforce such a policy and direct egress works.
 
 ## Group repositories
 

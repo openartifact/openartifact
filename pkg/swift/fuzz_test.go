@@ -4,6 +4,11 @@
 
 package swift
 
+// The fuzz targets are in the package itself: the OSS-Fuzz Go build compiles a
+// package's test files as ordinary sources and removes the external test package
+// (swift_test) first (.clusterfuzzlite/build.sh), and tests/fuzz_targets_test.go
+// keeps it that way.
+
 import (
 	"bytes"
 	"testing"

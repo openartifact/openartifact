@@ -18,7 +18,6 @@ import (
 	"github.com/openartifact/openartifact/internal/crypto"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/base"
-	"github.com/openartifact/openartifact/internal/netutil"
 	"github.com/openartifact/openartifact/internal/presign"
 	pkgconan "github.com/openartifact/openartifact/pkg/conan"
 )
@@ -289,7 +288,7 @@ func (s *Service) fetchConanDocument(ctx context.Context, repo *models.Repositor
 }
 
 func (s *Service) getConanDocument(ctx context.Context, repo *models.Repository, target, authz string) ([]byte, error) {
-	if verr := netutil.ValidateOutboundURLContext(ctx, target); verr != nil {
+	if verr := s.validateOutbound(ctx, target); verr != nil {
 		s.log.Warnw("proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", verr)
 		return nil, outboundError(verr)
 	}
@@ -407,7 +406,7 @@ func (s *Service) conanLogin(ctx context.Context, repo *models.Repository, passw
 		return "", errInternal
 	}
 
-	if verr := netutil.ValidateOutboundURLContext(ctx, target); verr != nil {
+	if verr := s.validateOutbound(ctx, target); verr != nil {
 		s.log.Warnw("proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", verr)
 		return "", outboundError(verr)
 	}

@@ -44,7 +44,10 @@ import (
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
-var repoNameRe = lazyre.New(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$`)
+// Dots are allowed after the first character so a repository can be named after
+// the registry it proxies, for example "ghcr.io" or "registry.cn-hangzhou.aliyuncs.com".
+// The first character stays alphanumeric, which keeps "." and ".." out.
+var repoNameRe = lazyre.New(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$`)
 
 const (
 	// maxListPage bounds the page number so (page-1)*limit cannot overflow.
@@ -115,6 +118,10 @@ type RepositoriesHandler struct {
 
 	// orphanCursor is where those collections resume in the blobs table.
 	orphanCursor storage.OrphanCursor
+
+	// upstreamEnvProxy: proxy upstreams are fetched through a forward proxy
+	// (workers.proxyUpstreamEnvProxy), which resolves their host names.
+	upstreamEnvProxy bool
 }
 
 func NewRepositoriesHandler(db RepositoriesStore, log *logger.Logger, evaluator *auth.Evaluator) *RepositoriesHandler {
@@ -125,6 +132,15 @@ func NewRepositoriesHandler(db RepositoriesStore, log *logger.Logger, evaluator 
 // lifecycle: they are cancelled and awaited when the runner shuts down.
 func (h *RepositoriesHandler) WithTasks(tasks *bgtask.Runner) *RepositoriesHandler {
 	h.tasks = tasks
+
+	return h
+}
+
+// WithUpstreamEnvProxy tells the handler that proxy upstreams are fetched
+// through a forward proxy, so a proxy repository's upstream host name is not
+// resolved when the repository is saved.
+func (h *RepositoriesHandler) WithUpstreamEnvProxy(on bool) *RepositoriesHandler {
+	h.upstreamEnvProxy = on
 
 	return h
 }
@@ -329,8 +345,15 @@ func (h *RepositoriesHandler) resolveProject(ctx context.Context, w http.Respons
 }
 
 // validateUpstreamURL rejects non-http(s) schemes and private/metadata hosts.
-func validateUpstreamURL(ctx context.Context, raw string) error {
-	if err := netutil.ValidateOutboundURLContext(ctx, raw); err != nil {
+// Behind a forward proxy (proxyUpstreamEnvProxy) the host name is not resolved
+// here: the proxy resolves it, and this server may not resolve public names.
+func (h *RepositoriesHandler) validateUpstreamURL(ctx context.Context, raw string) error {
+	check := netutil.ValidateOutboundURLContext
+	if h.upstreamEnvProxy {
+		check = func(_ context.Context, raw string) error { return netutil.ValidateOutboundURLLiteral(raw) }
+	}
+
+	if err := check(ctx, raw); err != nil {
 		return fmt.Errorf("upstream_url is not allowed: %w", err)
 	}
 
@@ -431,6 +454,8 @@ func unsupportedRepoTypeMessage(repoType, format string) string {
 const errHonourQuayExpiryDocker = "honour_quay_expiry is only valid for hosted docker repositories"
 
 const errHonourQuayExpiryImmutable = "honour_quay_expiry cannot be combined with immutable_releases"
+
+const errRetainCachedFilesRaw = "retain_cached_files is only valid for raw proxy repositories"
 
 const errSignPackagesRPMOnly = "sign_packages is only valid for hosted rpm repositories"
 
@@ -719,6 +744,8 @@ type createRepositoryBody struct {
 	SignPackages bool `json:"sign_packages"`
 	// HonourQuayExpiry (hosted docker only) deletes images carrying quay.expires-after.
 	HonourQuayExpiry bool `json:"honour_quay_expiry"`
+	// RetainCachedFiles (raw proxy only) keeps every cached file for good.
+	RetainCachedFiles bool `json:"retain_cached_files"`
 	// Federated (hosted repositories of a federation-capable format) starts the
 	// repository's change log so it can replicate with peer instances.
 	Federated bool `json:"federated"`
@@ -795,7 +822,7 @@ func (h *RepositoriesHandler) createRepository(
 	if !repoNameRe().MatchString(body.Name) {
 		writeError(
 			w, http.StatusBadRequest, "validation_failed",
-			"name must be 1-100 characters: letters, digits, hyphen or underscore, starting with a letter or digit",
+			"name must be 1-100 characters: letters, digits, dot, hyphen or underscore, starting with a letter or digit",
 		)
 		return
 	}
@@ -840,6 +867,11 @@ func (h *RepositoriesHandler) createRepository(
 		return
 	}
 
+	if body.RetainCachedFiles && !retainsCachedFiles(repoType, body.Format) {
+		writeError(w, http.StatusBadRequest, "validation_failed", errRetainCachedFilesRaw)
+		return
+	}
+
 	if msg, status := h.checkFederated(&body, repoType, actor); status != 0 {
 		writeError(w, status, "validation_failed", msg)
 		return
@@ -869,6 +901,7 @@ func (h *RepositoriesHandler) createRepository(
 		MergeProxyVersions: body.MergeProxyVersions,
 		SignPackages:       body.SignPackages,
 		HonourQuayExpiry:   body.HonourQuayExpiry,
+		RetainCachedFiles:  body.RetainCachedFiles,
 	}
 
 	hasUpstream := body.UpstreamURL != "" || body.UpstreamUsername != "" || body.UpstreamPassword != ""
@@ -884,7 +917,7 @@ func (h *RepositoriesHandler) createRepository(
 			return
 		}
 
-		if err := validateUpstreamURL(r.Context(), body.UpstreamURL); err != nil {
+		if err := h.validateUpstreamURL(r.Context(), body.UpstreamURL); err != nil {
 			writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
 			return
 		}
@@ -1077,6 +1110,9 @@ type updateRepositoryBody struct {
 	MergeProxyVersions *bool `json:"merge_proxy_versions"`
 	SignPackages       *bool `json:"sign_packages"`
 	HonourQuayExpiry   *bool `json:"honour_quay_expiry"`
+	// RetainCachedFiles (raw proxy only): cached files are never refetched,
+	// dropped or evicted.
+	RetainCachedFiles *bool `json:"retain_cached_files"`
 }
 
 // changedFields names the settings the request sets, in a fixed order, for the
@@ -1108,6 +1144,7 @@ func (b *updateRepositoryBody) changedFields() []string {
 		{"merged proxy versions", b.MergeProxyVersions != nil},
 		{"package signing", b.SignPackages != nil},
 		{"quay expiry", b.HonourQuayExpiry != nil},
+		{"retain cached files", b.RetainCachedFiles != nil},
 	} {
 		if f.set {
 			out = append(out, f.name)
@@ -1216,6 +1253,15 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		}
 	}
 
+	if body.RetainCachedFiles != nil {
+		if *body.RetainCachedFiles && !retainsCachedFiles(repo.RepoType, repo.Format) {
+			writeError(w, http.StatusBadRequest, "validation_failed", errRetainCachedFilesRaw)
+			return
+		}
+
+		repo.RetainCachedFiles = *body.RetainCachedFiles
+	}
+
 	touchesUpstream := body.UpstreamURL != nil || body.UpstreamUsername != nil || body.UpstreamPassword != nil ||
 		body.CacheTTLSeconds != nil || body.NegativeCacheTTLSeconds != nil || body.MaxStaleSeconds != nil ||
 		body.MinAgeHours != nil || body.CurationMode != nil
@@ -1245,7 +1291,7 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 			return
 		}
 
-		if err := validateUpstreamURL(r.Context(), *body.UpstreamURL); err != nil {
+		if err := h.validateUpstreamURL(r.Context(), *body.UpstreamURL); err != nil {
 			writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
 			return
 		}
@@ -1992,6 +2038,7 @@ func RepositoryToResponse(r *models.Repository) responses.RepositoryResponse {
 		MergeProxyVersions: r.MergeProxyVersions,
 		SignPackages:       r.SignPackages,
 		HonourQuayExpiry:   r.HonourQuayExpiry,
+		RetainCachedFiles:  r.RetainCachedFiles,
 		Federated:          r.Federated,
 		DeployTarget:       r.DeployTarget,
 	}
@@ -2082,6 +2129,12 @@ func parseIntClamp(s string, defaultVal, minVal, maxVal int) int { //nolint:unpa
 	}
 
 	return v
+}
+
+// retainsCachedFiles reports whether a repository of repoType and format may
+// retain its cached files: only raw proxy repositories can.
+func retainsCachedFiles(repoType, format string) bool {
+	return repoType == repotype.Proxy && format == "raw"
 }
 
 // honourQuayExpiryError returns the validation message for an invalid

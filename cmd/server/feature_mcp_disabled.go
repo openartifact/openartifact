@@ -24,6 +24,8 @@ func (a *app) addMCPMiddleware(*api.HTTPServer) {}
 
 func (a *app) configureMCPAuth(*middleware.RBACConfig) {}
 
+func (a *app) setMCPCopyMover(*api.CopyMoveHandler) {}
+
 func (a *app) registerMCPMetadata(chi.Router) {}
 
 func (a *app) mountMCP(chi.Router) {}

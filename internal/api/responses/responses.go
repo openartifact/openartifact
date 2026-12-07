@@ -121,6 +121,8 @@ type RepositoryResponse struct {
 	SignPackages bool `json:"sign_packages"`
 	// HonourQuayExpiry (hosted docker only): images with quay.expires-after are deleted when due.
 	HonourQuayExpiry bool `json:"honour_quay_expiry"`
+	// RetainCachedFiles (raw proxy only): cached files are never refetched, dropped or evicted.
+	RetainCachedFiles bool `json:"retain_cached_files"`
 	// Federated: the repository replicates with peer instances (hosted only).
 	Federated bool `json:"federated"`
 

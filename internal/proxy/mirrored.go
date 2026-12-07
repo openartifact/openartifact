@@ -65,7 +65,8 @@ var MavenHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 }
 
 // RawHooks is the proxy hooks of the raw format: every file is a download,
-// there are no index files and nothing is immutable.
+// there are no index files and nothing is immutable by name; a repository's
+// retain_cached_files setting makes every cached file permanent (lookup).
 var RawHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 	BlobPath: presign.RawBlobPath,
 }

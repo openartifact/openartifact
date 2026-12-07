@@ -32,6 +32,7 @@ func FuzzMetadataPath(f *testing.F) {
 	kinds := []lockfile.Kind{
 		lockfile.Composer, lockfile.NPM, lockfile.PNPM, lockfile.Yarn, lockfile.Poetry, lockfile.UV,
 		lockfile.Pylock, lockfile.Cargo, lockfile.Bundler, lockfile.NuGet, lockfile.GoSum,
+		lockfile.Swift, lockfile.Pub, lockfile.CRAN, lockfile.CocoaPods,
 	}
 
 	f.Fuzz(func(t *testing.T, repo, name, version string) {
@@ -41,7 +42,7 @@ func FuzzMetadataPath(f *testing.F) {
 				continue
 			}
 
-			prefix := "/repos/" + url.PathEscape(repo) + "/"
+			prefix := repoBase(repo, kind)
 			if !strings.HasPrefix(p, prefix) {
 				t.Fatalf("%s %q: %q lacks prefix %q", kind, name, p, prefix)
 			}
@@ -57,7 +58,8 @@ func FuzzMetadataPath(f *testing.F) {
 
 			// The repository is the caller's own argument and is escaped on the wire;
 			// the part a lockfile controls is what follows it.
-			rest := strings.TrimPrefix(raw, "/repos/"+repo+"/")
+			unescapedBase, _ := url.PathUnescape(repoBase(repo, kind))
+			rest := strings.TrimPrefix(raw, unescapedBase)
 			if strings.ContainsFunc(p, unicode.IsControl) && !strings.ContainsFunc(repo, unicode.IsControl) ||
 				strings.ContainsFunc(rest, unicode.IsControl) {
 				t.Fatalf("%s %q: %q has a control character", kind, name, p)

@@ -233,6 +233,15 @@ type WorkersConfig struct {
 	// is reset on every read, so slow but steady downloads are unaffected.
 	// Zero disables the check.
 	ProxyUpstreamStallTimeout time.Duration `yaml:"proxyUpstreamStallTimeout"`
+	// ProxyUpstreamEnvProxy sends proxy repository upstream fetches through the
+	// forward proxy named by the HTTP_PROXY, HTTPS_PROXY and NO_PROXY
+	// environment variables, for networks whose only egress is a forward proxy.
+	// The proxy address itself is not filtered and a literal private or
+	// metadata IP address in an upstream URL is still refused, but a host name
+	// that goes through the proxy is resolved by the proxy, so the proxy's
+	// egress policy, not this server, is the SSRF boundary for those upstreams.
+	// Hosts NO_PROXY sends direct stay checked at connect time. Default false.
+	ProxyUpstreamEnvProxy bool `yaml:"proxyUpstreamEnvProxy"`
 	// ProxyGoSumdbHosts lists the Go checksum databases that Go proxy and group
 	// repositories relay under /sumdb/<host>/ (the GOPROXY sumdb protocol). A
 	// request for any other host is 404. Each entry is a bare host name (with
@@ -413,7 +422,7 @@ type AuthConfig struct {
 	LegacyAPIKeyEnabled bool `yaml:"legacyApiKeyEnabled"`
 	// SessionDurationHours is the lifetime of a web session, in hours.
 	SessionDurationHours int `yaml:"sessionDurationHours"`
-	// HMACKey signs OIDC and SAML login state. Unset: a random key is
+	// HMACKey signs OIDC and SAML login state and registry tokens. Unset: a random key is
 	// generated once and persisted in system_settings (shared by replicas); a
 	// configured value wins.
 	HMACKey string `yaml:"hmacKey"`
@@ -594,10 +603,12 @@ type AIConfig struct {
 	// APIKey authenticates to the provider; required for openai and azure,
 	// leave it empty for a local ollama.
 	APIKey string `yaml:"apiKey"`
-	// Model is the model to use, for example gpt-4o-mini or llama3; it must be
+	// Model is the model to use, for example gpt-6-luna or llama3; it must be
 	// available on the configured provider.
 	Model string `yaml:"model"`
-	// MaxTokens caps the completion tokens of one analysis request.
+	// MaxTokens caps the completion tokens of one analysis request. Reasoning
+	// models count their reasoning tokens against it, so it must leave room
+	// for them before the JSON answer.
 	MaxTokens int `yaml:"maxTokens"`
 	// TimeoutSecs is the HTTP timeout of an AI API call, in seconds.
 	TimeoutSecs int `yaml:"timeoutSecs"`
@@ -759,8 +770,8 @@ func defaultConfig() *Config {
 			Provider:     "openai",
 			BaseURL:      "",
 			APIKey:       "",
-			Model:        "gpt-4o-mini",
-			MaxTokens:    1024,
+			Model:        "gpt-6-luna",
+			MaxTokens:    4096,
 			TimeoutSecs:  30,
 			SystemPrompt: "",
 		},
@@ -1014,6 +1025,7 @@ func applyEnvOverrides(cfg *Config) {
 	overrideDuration(&cfg.Workers.RepoStatsInterval, "OPENARTIFACT_REPO_STATS_INTERVAL")
 	overrideDuration(&cfg.Workers.ProxyDockerDigestTTL, "OPENARTIFACT_PROXY_DOCKER_DIGEST_TTL")
 	overrideDuration(&cfg.Workers.ProxyUpstreamStallTimeout, "OPENARTIFACT_PROXY_UPSTREAM_STALL_TIMEOUT")
+	overrideBool(&cfg.Workers.ProxyUpstreamEnvProxy, "OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY")
 	overrideSlice(&cfg.Workers.ProxyGoSumdbHosts, "OPENARTIFACT_PROXY_GO_SUMDB_HOSTS")
 	overrideDuration(&cfg.Workers.DockerUploadTTL, "OPENARTIFACT_DOCKER_UPLOAD_TTL")
 	overrideString(&cfg.Workers.DockerUploadDir, "OPENARTIFACT_DOCKER_UPLOAD_DIR")

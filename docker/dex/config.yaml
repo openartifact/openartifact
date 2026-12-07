@@ -39,7 +39,7 @@ connectors:
     id: ldap
     name: Demo directory
     config:
-      host: openldap:389
+      host: openldap:3890
       insecureNoSSL: true
       bindDN: cn=admin,dc=example,dc=org
       bindPW: admin-dev

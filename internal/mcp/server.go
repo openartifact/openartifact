@@ -81,6 +81,12 @@ type ProjectScope interface {
 // the activity categories reserved to repository admins.
 type RepoAdminFunc func(ctx context.Context, repoName string) bool
 
+// CopyMover runs a copy or move between hosted repositories for a principal
+// (api.CopyMoveHandler satisfies it); every error is an *api.TransferError.
+type CopyMover interface {
+	Transfer(ctx context.Context, p *oaauth.Principal, req api.TransferRequest) (*api.TransferResponse, error)
+}
+
 // BlobReader reads a stored blob by its sha256 (a storage.BlobStore satisfies
 // it); get_sbom reads stored SBOM documents through it.
 type BlobReader interface {
@@ -196,6 +202,7 @@ type Server struct {
 	blobs      BlobReader            // nil: stored SBOM documents cannot be read
 	upstream   api.PublishTimeSource // nil: no proxy service (publish times unknown, no upstream versions)
 	osvMirror  api.AdvisoryMirror    // nil: the OSV mirror is off (check_dependencies vulnerabilities are unavailable)
+	copyMover  CopyMover             // nil: copy_artifacts and move_artifacts are unavailable
 	mcpServer  *sdk.Server
 	db         ServerStore
 	analyzer   AIAnalyzer
@@ -281,6 +288,11 @@ func (s *Server) SetProxyService(p api.PublishTimeSource) { s.upstream = p }
 // SetOSVMirror installs the local OSV mirror check_dependencies matches against
 // when asked for vulnerabilities. Without it they are "unavailable".
 func (s *Server) SetOSVMirror(m api.AdvisoryMirror) { s.osvMirror = m }
+
+// SetCopyMover installs the copy and move of the REST routes behind
+// copy_artifacts and move_artifacts. Without it both tools answer that copy and
+// move are not available.
+func (s *Server) SetCopyMover(t CopyMover) { s.copyMover = t }
 
 // SetExploit installs the enricher that adds the CISA KEV and FIRST EPSS signals
 // to the vulnerabilities the tools return. Without it only the severity

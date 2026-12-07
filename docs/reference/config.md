@@ -77,14 +77,14 @@ This page lists every configuration key with its type, built-in default and the 
 
 | YAML key | Env | Type | Default | Description |
 |---|---|---|---|---|
-| `storage.type` | `STORAGE_BACKEND`, `STORAGE_TYPE` | string | `filesystem` | `type` selects the storage backend: filesystem, s3, gcs, azure, garage, seaweedfs or oci. garage and seaweedfs reuse the S3 client with path-style addressing forced on. |
+| `storage.type` | `STORAGE_BACKEND`, `STORAGE_TYPE` | string | `filesystem` | `type` selects the storage backend: filesystem, s3, gcs, azure, garage, seaweedfs or oci; storage.type also accepts github-actions, which the blob replica does not. garage and seaweedfs reuse the S3 client with path-style addressing forced on. |
 | `storage.endpoint` | `STORAGE_ENDPOINT` | string | `empty` | `endpoint` is the endpoint URL of an S3-compatible service (s3, garage, seaweedfs) or the URL of the OCI registry. |
 | `storage.bucket` | `STORAGE_BUCKET` | string | `artifacts` | `bucket` is the bucket name (s3, garage, seaweedfs) or the OCI repository prefix. |
 | `storage.region` | `STORAGE_REGION` | string | `us-east-1` | `region` is the AWS region or equivalent. |
 | `storage.accessKey` | `STORAGE_ACCESS_KEY` | string | `empty` | `accessKey` is the S3 access key. It is used only when both keys are set, otherwise the AWS credential chain applies. |
 | `storage.secretKey` | `STORAGE_SECRET_KEY` | string | `empty` | **Secret.** `secretKey` is the S3 secret key. |
 | `storage.path` | `STORAGE_PATH` | string | `/var/lib/artifacts` | `path` is the directory of the filesystem backend. |
-| `storage.options` | `STORAGE_OPTIONS` | map | `empty` | `options` are free-form backend options. The environment form is comma-separated key=value pairs, merged over the YAML keys. None of the built-in backends reads any key yet. |
+| `storage.options` | `STORAGE_OPTIONS` | map | `empty` | `options` are free-form backend options. The environment form is comma-separated key=value pairs, merged over the YAML keys. Only the github-actions backend (storage.type) reads keys: prefix, publish, publishMode, concurrentJobs, concurrentPublishers, maxBlobBytes and maxLocalBytes. |
 | `storage.forcePathStyle` | `STORAGE_S3_FORCE_PATH_STYLE` | bool | `false` | `forcePathStyle` uses path-style S3 addressing (required for MinIO, Garage and SeaweedFS). |
 | `storage.presignTtl` | `STORAGE_S3_PRESIGN_TTL` | duration | `5m` | `presignTtl` is the lifetime of presigned download URLs (s3, gcs), clamped to 1m-1h. It only applies while presignDownloads is on. |
 | `storage.presignUploadTtl` | `STORAGE_PRESIGN_UPLOAD_TTL` | duration | `30m` | `presignUploadTtl` is the lifetime of presigned PUT upload URLs, clamped to 1m-12h. |
@@ -111,14 +111,14 @@ This page lists every configuration key with its type, built-in default and the 
 
 | YAML key | Env | Type | Default | Description |
 |---|---|---|---|---|
-| `storage.replica.type` | `OPENARTIFACT_STORAGE_REPLICA_TYPE` | string | `empty` | `type` selects the storage backend: filesystem, s3, gcs, azure, garage, seaweedfs or oci. garage and seaweedfs reuse the S3 client with path-style addressing forced on. |
+| `storage.replica.type` | `OPENARTIFACT_STORAGE_REPLICA_TYPE` | string | `empty` | `type` selects the storage backend: filesystem, s3, gcs, azure, garage, seaweedfs or oci; storage.type also accepts github-actions, which the blob replica does not. garage and seaweedfs reuse the S3 client with path-style addressing forced on. |
 | `storage.replica.endpoint` | `OPENARTIFACT_STORAGE_REPLICA_ENDPOINT` | string | `empty` | `endpoint` is the endpoint URL of an S3-compatible service (s3, garage, seaweedfs) or the URL of the OCI registry. |
 | `storage.replica.bucket` | `OPENARTIFACT_STORAGE_REPLICA_BUCKET` | string | `empty` | `bucket` is the bucket name (s3, garage, seaweedfs) or the OCI repository prefix. |
 | `storage.replica.region` | `OPENARTIFACT_STORAGE_REPLICA_REGION` | string | `us-east-1` | `region` is the AWS region or equivalent. |
 | `storage.replica.accessKey` | `OPENARTIFACT_STORAGE_REPLICA_ACCESS_KEY` | string | `empty` | `accessKey` is the S3 access key. It is used only when both keys are set, otherwise the AWS credential chain applies. |
 | `storage.replica.secretKey` | `OPENARTIFACT_STORAGE_REPLICA_SECRET_KEY` | string | `empty` | **Secret.** `secretKey` is the S3 secret key. |
 | `storage.replica.path` | `OPENARTIFACT_STORAGE_REPLICA_PATH` | string | `empty` | `path` is the directory of the filesystem backend. |
-| `storage.replica.options` | `OPENARTIFACT_STORAGE_REPLICA_OPTIONS` | map | `empty` | `options` are free-form backend options. The environment form is comma-separated key=value pairs, merged over the YAML keys. None of the built-in backends reads any key yet. |
+| `storage.replica.options` | `OPENARTIFACT_STORAGE_REPLICA_OPTIONS` | map | `empty` | `options` are free-form backend options. The environment form is comma-separated key=value pairs, merged over the YAML keys. Only the github-actions backend (storage.type) reads keys: prefix, publish, publishMode, concurrentJobs, concurrentPublishers, maxBlobBytes and maxLocalBytes. |
 | `storage.replica.forcePathStyle` | `OPENARTIFACT_STORAGE_REPLICA_FORCE_PATH_STYLE` | bool | `false` | `forcePathStyle` uses path-style S3 addressing (required for MinIO, Garage and SeaweedFS). |
 | `storage.replica.gcsBucket` | `OPENARTIFACT_STORAGE_REPLICA_GCS_BUCKET` | string | `empty` | `gcsBucket` is the GCS bucket (reached through the S3-compatible XML API). |
 | `storage.replica.gcsHmacKey` | `OPENARTIFACT_STORAGE_REPLICA_GCS_HMAC_KEY` | string | `empty` | `gcsHmacKey` is the GCS HMAC access key (required for gcs). |
@@ -178,7 +178,7 @@ This page lists every configuration key with its type, built-in default and the 
 | `auth.allowAnonymousRead` | `ALLOW_ANONYMOUS_READ` | bool | `false` | `allowAnonymousRead` lets anonymous clients read private repositories (via the "anonymous-read" permission target). Repositories flagged public are always anonymously readable, never writable, whatever this says. |
 | `auth.legacyApiKeyEnabled` | `LEGACY_API_KEY_ENABLED` | bool | `false` | `legacyApiKeyEnabled` accepts the deprecated server.apiKey on write endpoints. |
 | `auth.sessionDurationHours` | `SESSION_DURATION_HOURS` | int | `24` | `sessionDurationHours` is the lifetime of a web session, in hours. |
-| `auth.hmacKey` | `AUTH_HMAC_KEY` | string | `empty` | **Secret.** `hmacKey` signs OIDC and SAML login state. Unset: a random key is generated once and persisted in system_settings (shared by replicas); a configured value wins. |
+| `auth.hmacKey` | `AUTH_HMAC_KEY` | string | `empty` | **Secret.** `hmacKey` signs OIDC and SAML login state and registry tokens. Unset: a random key is generated once and persisted in system_settings (shared by replicas); a configured value wins. |
 | `auth.samlSpCert` | `OPENARTIFACT_SAML_SP_CERT` | string | `empty` | `samlSpCert` is the PEM certificate of the SAML service provider. Unset: a self-signed pair is generated once and persisted encrypted in system_settings (shared by replicas); regenerating it means re-registering the certificate at the identity provider. |
 | `auth.samlSpKey` | `OPENARTIFACT_SAML_SP_KEY` | string | `empty` | **Secret.** `samlSpKey` is the PEM private key of the SAML service provider. Unset together with the certificate: a self-signed pair is generated (see samlSpCert). Stored unencrypted while `OPENARTIFACT_SECRET_KEY` is unset. |
 | `auth.argon2MaxConcurrent` | `OPENARTIFACT_ARGON2_MAX_CONCURRENT` | int | `0` | `argon2MaxConcurrent` caps the password hashes and verifications running at once, each of which holds 64 MiB until it ends; further logins wait. 0 (default): the CPU count clamped to 2..4 (256 MiB at most). |
@@ -218,8 +218,8 @@ This page lists every configuration key with its type, built-in default and the 
 | `ai.provider` | `AI_PROVIDER` | string | `openai` | `provider` is the LLM backend: openai, azure, ollama or custom (any OpenAI-compatible endpoint; needs baseUrl). |
 | `ai.baseUrl` | `AI_BASE_URL` | string | `empty` | `baseUrl` overrides the API base URL (Azure OpenAI, Ollama or a custom endpoint). |
 | `ai.apiKey` | `AI_API_KEY` | string | `empty` | **Secret.** `apiKey` authenticates to the provider; required for openai and azure, leave it empty for a local ollama. |
-| `ai.model` | `AI_MODEL` | string | `gpt-4o-mini` | `model` is the model to use, for example gpt-4o-mini or llama3; it must be available on the configured provider. |
-| `ai.maxTokens` | `AI_MAX_TOKENS` | int | `1024` | `maxTokens` caps the completion tokens of one analysis request. |
+| `ai.model` | `AI_MODEL` | string | `gpt-6-luna` | `model` is the model to use, for example gpt-6-luna or llama3; it must be available on the configured provider. |
+| `ai.maxTokens` | `AI_MAX_TOKENS` | int | `4096` | `maxTokens` caps the completion tokens of one analysis request. Reasoning models count their reasoning tokens against it, so it must leave room for them before the JSON answer. |
 | `ai.timeoutSecs` | `AI_TIMEOUT_SECS` | int | `30` | `timeoutSecs` is the HTTP timeout of an AI API call, in seconds. |
 | `ai.systemPrompt` | `AI_SYSTEM_PROMPT` | string | `empty` | `systemPrompt` overrides the built-in system prompt; empty uses it. |
 
@@ -249,6 +249,7 @@ This page lists every configuration key with its type, built-in default and the 
 | `workers.repoStatsInterval` | `OPENARTIFACT_REPO_STATS_INTERVAL` | duration | `15s` | `repoStatsInterval` is the pause between passes of the worker that recomputes the per-repository figures of the repository list (package count, newest publication, security counts) for the repositories that changed. The list can lag the data by about this long. It must be positive. |
 | `workers.proxyDockerDigestTtl` | `OPENARTIFACT_PROXY_DOCKER_DIGEST_TTL` | duration | `720h` | `proxyDockerDigestTtl` is how long a docker proxy keeps a manifest or blob addressed by digest after its last pull. Such content never changes, so this only bounds the cache's size: the proxy cache worker evicts what has not been pulled for this long, and the next pull fetches it again. Zero keeps it until an admin purge or the repository's removal. |
 | `workers.proxyUpstreamStallTimeout` | `OPENARTIFACT_PROXY_UPSTREAM_STALL_TIMEOUT` | duration | `1m` | `proxyUpstreamStallTimeout` is how long a proxy upstream response body may deliver no data before the fetch fails and its flight is released. It is reset on every read, so slow but steady downloads are unaffected. Zero disables the check. |
+| `workers.proxyUpstreamEnvProxy` | `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY` | bool | `false` | `proxyUpstreamEnvProxy` sends proxy repository upstream fetches through the forward proxy named by the `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` environment variables, for networks whose only egress is a forward proxy. The proxy address itself is not filtered and a literal private or metadata IP address in an upstream URL is still refused, but a host name that goes through the proxy is resolved by the proxy, so the proxy's egress policy, not this server, is the SSRF boundary for those upstreams. Hosts `NO_PROXY` sends direct stay checked at connect time. Default false. |
 | `workers.proxyGoSumdbHosts` | `OPENARTIFACT_PROXY_GO_SUMDB_HOSTS` | list | `sum.golang.org` | `proxyGoSumdbHosts` lists the Go checksum databases that Go proxy and group repositories relay under /sumdb/\<host>/ (the GOPROXY sumdb protocol). A request for any other host is 404. Each entry is a bare host name (with an optional port); the relay always uses https. Empty turns the relay off. |
 | `workers.dockerUploadTtl` | `OPENARTIFACT_DOCKER_UPLOAD_TTL` | duration | `24h` | `dockerUploadTtl` is how long a blob upload session may sit idle before the sweeper deletes it and its data. Zero or negative disables the sweeper. |
 | `workers.dockerUploadDir` | `OPENARTIFACT_DOCKER_UPLOAD_DIR` | string | `empty` | `dockerUploadDir` is where uploads are kept when the blob store cannot hold them (the oci backend); other backends keep them in the blob store. Empty means /tmp/openartifact/docker-uploads. |

@@ -32,7 +32,7 @@ func TestRepositoriesCreateRejectsNameNotStartingAlphanumeric(t *testing.T) {
 
 func TestRepoAndProjectNameRegexps(t *testing.T) {
 	valid := []string{"a", "0", "my-repo", "my_repo", "Repo-1", "a-"}
-	invalid := []string{"", "-", "--help", "-h", "_a", "a b", "a/b", "a.b"}
+	invalid := []string{"", "-", "--help", "-h", "_a", "a b", "a/b"}
 
 	for _, n := range valid {
 		if !repoNameRe().MatchString(n) || !projectNameRe().MatchString(n) {
@@ -43,6 +43,25 @@ func TestRepoAndProjectNameRegexps(t *testing.T) {
 	for _, n := range invalid {
 		if repoNameRe().MatchString(n) || projectNameRe().MatchString(n) {
 			t.Errorf("%q should be invalid", n)
+		}
+	}
+
+	// A repository may carry dots after the first character so it can be named
+	// after the registry it proxies; a project name may not.
+	for _, n := range []string{"a.b", "ghcr.io", "registry.cn-hangzhou.aliyuncs.com"} {
+		if !repoNameRe().MatchString(n) {
+			t.Errorf("repository name %q should be valid", n)
+		}
+
+		if projectNameRe().MatchString(n) {
+			t.Errorf("project name %q should be invalid", n)
+		}
+	}
+
+	// A leading dot stays out, which is what keeps "." and ".." unusable.
+	for _, n := range []string{".", "..", ".hidden"} {
+		if repoNameRe().MatchString(n) {
+			t.Errorf("repository name %q should be invalid", n)
 		}
 	}
 

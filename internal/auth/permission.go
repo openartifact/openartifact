@@ -22,7 +22,10 @@ const (
 	CredentialBearerToken = "bearer_token"
 	CredentialBasicToken  = "basic_token"
 	CredentialLegacy      = "legacy"
-	CredentialNone        = "none"
+	// CredentialRegistryToken is a short-lived registry token (RegistryTokens)
+	// presented on /v2/.
+	CredentialRegistryToken = "registry_token"
+	CredentialNone          = "none"
 )
 
 // ErrEmptyPattern is returned for an empty repository filter or path pattern.
@@ -47,8 +50,10 @@ type Principal struct {
 	// (assigned to the owner or not) and the owner's own rights.
 	TokenKind   string
 	TokenScopes []string
-	// TokenID is the id of that token (audit events record it).
-	TokenID string
+	// TokenID is the id of that token (audit events record it); TokenDigest is
+	// its lookup digest, which a registry token names the token by.
+	TokenID     string
+	TokenDigest string
 	// ServiceProjectID is set for a project token's service account: the only
 	// project the principal belongs to. Such a principal ignores permission
 	// targets and holds only the role of its own project.

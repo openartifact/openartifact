@@ -1954,7 +1954,7 @@ Counts only; no finding ids, titles or other details.
 | `member_repos` | array of string | no | Member repositories (for group repos) |
 | `merge_proxy_versions` | boolean | no | Group repositories only. false (default): for a package name held by a readable hosted member, proxy members' versions of that name are hidden (hosted members win, dependency-confusion protection). true: merge proxy versions with the hosted ones. Only administrators can set it. |
 | `min_age_hours` | integer | no | Proxy repositories only. A version the upstream published less than this many hours ago is hidden from the rendered metadata and its files are refused on download (403). Versions with an unknown publish time are not hidden. 0 disables the gate (default); max 87600. |
-| `name` | string | yes | Repository name (1-100 letters, digits, hyphen or underscore; starts with a letter or digit) |
+| `name` | string | yes | Repository name (1-100 letters, digits, dots, hyphens or underscores; starts with a letter or digit) |
 | `negative_cache_ttl_seconds` | integer | no | Negative cache TTL in seconds |
 | `permissions` | object | no | The caller's effective repository-scoped permissions. Only present in the single-repository GET (`/api/v1/repository/{name}`); global administrators have every flag set. |
 | `permissions.admin` | boolean | yes | Allows configuring and deleting the repository and managing its cleanup policies and quota: global administrators and maintainers or owners of the repository's project. |
@@ -1965,6 +1965,7 @@ Counts only; no finding ids, titles or other details.
 | `project` | string | no | Name of the project that owns the repository (the built-in 'system' project unless set at creation or moved). Members of any other project get access to the repository according to their role; see docs/security/rbac.md. |
 | `public` | boolean | no | Whether repository is publicly accessible |
 | `repo_type` | string | no | Repository type. One of: `hosted`, `proxy`, `group`. |
+| `retain_cached_files` | boolean | no | Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached. |
 | `sign_packages` | boolean | no | Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed. |
 | `stats` | [RepositoryStats](#repositorystats) | no | - |
 | `trash_retention_days` | integer | no | Days a deleted item (or the repository itself) stays restorable in the trash before the retention purge removes it. null = the server default (TRASH_RETENTION_DAYS); 0 = no trash, deletes are immediate and permanent. Nullable. Minimum: 0. Maximum: 36500. |

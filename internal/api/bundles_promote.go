@@ -209,9 +209,22 @@ func promoteItemLabelOf(err error) string {
 }
 
 // writePromoteFailure answers the failures a bundle promotion and a copy or move
-// share, and reports whether err was one of them. retry is the 409 message of a
-// unique violation (a concurrent write to the target).
+// share, and reports whether err was one of them.
 func writePromoteFailure(w http.ResponseWriter, err error, which, retry string) bool {
+	f := promoteFailure(err, which, retry)
+	if f == nil {
+		return false
+	}
+
+	writeError(w, f.Status, f.Code, f.Message)
+
+	return true
+}
+
+// promoteFailure maps the failures a bundle promotion and a copy or move share,
+// or returns nil. retry is the 409 message of a unique violation (a concurrent
+// write to the target).
+func promoteFailure(err error, which, retry string) *TransferError {
 	var (
 		conflict *promote.ConflictError
 		blocked  *promote.LicenseBlockedError
@@ -224,31 +237,28 @@ func writePromoteFailure(w http.ResponseWriter, err error, which, retry string) 
 			code = "immutable_release"
 		}
 
-		writeError(w, http.StatusConflict, code, conflict.Error()+which)
+		return transferError(http.StatusConflict, code, conflict.Error()+which)
 	case errors.Is(err, quota.ErrExceeded):
-		quota.WriteExceeded(w)
+		return transferError(http.StatusInsufficientStorage, "quota_exceeded", quota.Message)
 	case errors.Is(err, promote.ErrQuarantined):
-		writeError(w, http.StatusForbidden, "ARTIFACT_QUARANTINED", "an item is quarantined in its source repository"+which)
+		return transferError(http.StatusForbidden, "ARTIFACT_QUARANTINED", "an item is quarantined in its source repository"+which)
 	case errors.As(err, &blocked):
-		writeError(w, http.StatusForbidden, "LICENSE_BLOCKED",
+		return transferError(http.StatusForbidden, "LICENSE_BLOCKED",
 			"a license policy of the target repository blocks "+strings.Join(blocked.Licenses, ", ")+which)
 	case errors.Is(err, promote.ErrLicenseUnreadable):
-		writeError(w, http.StatusUnprocessableEntity, licensepolicy.CodeMetadataUnreadable,
+		return transferError(http.StatusUnprocessableEntity, licensepolicy.CodeMetadataUnreadable,
 			"the target repository has a blocking license policy and the license of an item cannot be read from its package file"+which)
 	case errors.Is(err, promote.ErrDockerNotIndexed), errors.Is(err, promote.ErrDockerTagChanged):
-		writeError(
-			w,
+		return transferError(
 			http.StatusConflict,
 			"conflict",
 			"a docker image is not ready to be promoted (its references are not indexed yet, or a tag changed concurrently); retry later"+which,
 		)
 	case database.IsUniqueViolation(err):
-		writeError(w, http.StatusConflict, "artifact_conflict", retry)
+		return transferError(http.StatusConflict, "artifact_conflict", retry)
 	default:
-		return false
+		return nil
 	}
-
-	return true
 }
 
 func promoteItemLabel(item *promote.ItemError) string {

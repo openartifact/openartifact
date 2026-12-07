@@ -510,7 +510,7 @@ export type Repository = {
      */
     id: string;
     /**
-     * Repository name (1-100 letters, digits, hyphen or underscore; starts with a letter or digit)
+     * Repository name (1-100 letters, digits, dots, hyphens or underscores; starts with a letter or digit)
      */
     name: string;
     /**
@@ -629,6 +629,10 @@ export type Repository = {
      * Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed.
      */
     honour_quay_expiry?: boolean;
+    /**
+     * Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached.
+     */
+    retain_cached_files?: boolean;
 };
 
 /**
@@ -4708,7 +4712,7 @@ export type GetApiV1RepositoriesResponse = GetApiV1RepositoriesResponses[keyof G
 export type PostApiV1RepositoriesData = {
     body: {
         /**
-         * Repository name (1-100 letters, digits, hyphen or underscore; starts with a letter or digit)
+         * Repository name (1-100 letters, digits, dots, hyphens or underscores; starts with a letter or digit)
          */
         name: string;
         format: 'ansible' | 'apk' | 'cargo' | 'cocoapods' | 'composer' | 'conan' | 'conda' | 'cran' | 'deb' | 'docker' | 'gitlfs' | 'go' | 'helm' | 'huggingface' | 'ivy' | 'maven' | 'nix' | 'npm' | 'nuget' | 'p2' | 'pacman' | 'pub' | 'pypi' | 'raw' | 'rpm' | 'rubygems' | 'sbt' | 'swift' | 'terraform';
@@ -4779,6 +4783,10 @@ export type PostApiV1RepositoriesData = {
          * Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed.
          */
         honour_quay_expiry?: boolean;
+        /**
+         * Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached.
+         */
+        retain_cached_files?: boolean;
     };
     path?: never;
     query?: never;
@@ -11978,6 +11986,10 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
          * Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed.
          */
         honour_quay_expiry?: boolean;
+        /**
+         * Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached.
+         */
+        retain_cached_files?: boolean;
     };
     path: {
         project: string;
@@ -13202,6 +13214,10 @@ export type PatchApiV1RepositoryByNameData = {
          * Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed.
          */
         honour_quay_expiry?: boolean;
+        /**
+         * Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached.
+         */
+        retain_cached_files?: boolean;
     };
     path: {
         name: string;

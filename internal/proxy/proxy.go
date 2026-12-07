@@ -7,7 +7,8 @@
 // store, recorded in proxy_cache_entries (which also backs the repository's
 // package listing) and served from the cache until their TTL expires. When an
 // expired entry cannot be revalidated because the upstream is down, it is
-// served stale for up to the repository's max_stale_seconds.
+// served stale for up to the repository's max_stale_seconds. A repository that
+// retains its cached files (raw only) never expires them.
 package proxy
 
 import (
@@ -133,6 +134,8 @@ type Service struct {
 	db        ServiceStore
 	blobStore storage.BlobStore
 	client    *http.Client
+	stall     time.Duration // upstream body stall timeout, kept to rebuild client
+	envProxy  bool          // upstream fetches go through the HTTP(S)_PROXY forward proxy
 	flights   flightGroup
 	tokens    tokenCache // docker upstream bearer tokens
 
@@ -200,7 +203,7 @@ var renderIDs atomic.Uint64 //nolint:gochecknoglobals // process-wide counter
 // client: blocked destination addresses are refused at dial time and on every
 // redirect hop.
 func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore) *Service {
-	client := upstreamClient(DefaultUpstreamStallTimeout)
+	client := upstreamClient(DefaultUpstreamStallTimeout, false)
 
 	s := &Service{
 		renderID:  renderIDs.Add(1),
@@ -208,6 +211,7 @@ func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore
 		db:        db,
 		blobStore: blobStore,
 		client:    client,
+		stall:     DefaultUpstreamStallTimeout,
 		maxBody:   DefaultMaxBody,
 		maxMeta:   DefaultMaxMetadata,
 
@@ -221,20 +225,58 @@ func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore
 	return s.WithGoSumdbHosts([]string{sumdbName})
 }
 
-func upstreamClient(stall time.Duration) *http.Client {
-	return telemetry.WrapClient(netutil.SafeHTTPClientWithStallTimeout(fetchTimeout, responseHeaderTimeout, stall))
+func upstreamClient(stall time.Duration, envProxy bool) *http.Client {
+	return telemetry.WrapClient(
+		netutil.NewUpstreamClient(fetchTimeout, responseHeaderTimeout, stall, netutil.ClientOptions{EnvProxy: envProxy}),
+	)
+}
+
+// resetClient rebuilds the upstream client from the service's settings and
+// hands it to the checksum database client too.
+func (s *Service) resetClient() *Service {
+	s.client = upstreamClient(s.stall, s.envProxy)
+	if s.sumdb != nil {
+		s.sumdb.client = s.client
+		s.sumdb.envProxy = s.envProxy
+	}
+
+	return s
+}
+
+// validateOutbound is the outbound URL check that precedes an upstream fetch.
+// Behind a forward proxy it does not resolve the host: the proxy does, and the
+// local resolver may not know public names.
+func (s *Service) validateOutbound(ctx context.Context, target string) error {
+	return validateOutbound(ctx, target, s.envProxy)
+}
+
+func validateOutbound(ctx context.Context, target string, envProxy bool) error {
+	if envProxy {
+		return netutil.ValidateOutboundURLLiteral(target)
+	}
+
+	return netutil.ValidateOutboundURLContext(ctx, target)
+}
+
+// WithUpstreamEnvProxy makes upstream fetches go through the forward proxy
+// named by HTTP_PROXY, HTTPS_PROXY and NO_PROXY. Off by default. The proxy is
+// dialled without the address filter and a literal blocked address is refused
+// before the proxy sees it, but a host name that goes through the proxy is
+// resolved by the proxy, so its egress policy is the SSRF boundary for those
+// fetches. It must be called before the service serves requests.
+func (s *Service) WithUpstreamEnvProxy(on bool) *Service {
+	s.envProxy = on
+
+	return s.resetClient()
 }
 
 // WithUpstreamStallTimeout sets how long an upstream response body may deliver
 // no data before the fetch fails (DefaultUpstreamStallTimeout by default); 0
 // disables the check. It must be called before the service serves requests.
 func (s *Service) WithUpstreamStallTimeout(d time.Duration) *Service {
-	s.client = upstreamClient(max(d, 0))
-	if s.sumdb != nil {
-		s.sumdb.client = s.client
-	}
+	s.stall = max(d, 0)
 
-	return s
+	return s.resetClient()
 }
 
 // WithDockerDigestTTL sets how long a docker manifest or blob addressed by
@@ -507,7 +549,8 @@ func (s *Service) resolveWith(ctx context.Context, repo *models.Repository, key 
 }
 
 // lookup reads the cache row for key. A fresh positive entry is returned as
-// fresh; an expired positive entry (a candidate for serving stale) as stale;
+// fresh (so is every positive entry of a repository that retains its cached
+// files); an expired positive entry (a candidate for serving stale) as stale;
 // a fresh negative entry yields errNotFound. Both are nil when the caller has
 // to fetch with nothing to fall back on.
 func (s *Service) lookup(
@@ -526,6 +569,13 @@ func (s *Service) lookup(
 	}
 
 	positive := entry.StatusCode != http.StatusNotFound && entry.BlobKey != ""
+
+	// A retained file is permanent: it is served whatever its recorded expiry
+	// says. The row keeps its ordinary expiry, so turning the setting off hands
+	// every file back to the normal TTL and serve-stale rules.
+	if positive && repo.RetainCachedFiles {
+		return entry, nil, nil
+	}
 
 	if !entry.ExpiresAt.After(time.Now()) {
 		if positive {
@@ -624,7 +674,7 @@ func outboundError(err error) error {
 
 // fetchURL is fetch for an explicit target URL.
 func (s *Service) fetchURL(ctx context.Context, repo *models.Repository, key, target string, o fetchOpts) (*models.ProxyCacheEntry, error) {
-	if verr := netutil.ValidateOutboundURLContext(ctx, target); verr != nil {
+	if verr := s.validateOutbound(ctx, target); verr != nil {
 		s.log.Warnw("proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", verr)
 		return nil, outboundError(verr)
 	}
@@ -792,6 +842,13 @@ func (s *Service) store(
 		return nil, errUpstream
 	}
 
+	// A permanent copy must be known to be whole; a body that ends by the
+	// connection closing, with no length to check it against, could be cut off.
+	if repo.RetainCachedFiles && !completeBody(resp) {
+		s.log.Warnw("proxy upstream body has no length, refusing to keep it", "repo", repo.Name, "path", key)
+		return nil, errUpstream
+	}
+
 	if isHTMLForPackage(repo.Format, key, resp) {
 		s.log.Warnw("proxy upstream answered a package path with an HTML page, refusing",
 			"repo", repo.Name, "path", key, "content_type", resp.Header.Get("Content-Type"))
@@ -937,10 +994,12 @@ func (s *Service) recordNegative(ctx context.Context, repo *models.Repository, k
 
 // completeBody reports whether the response framing proves the body arrived
 // whole: a declared Content-Length (checked against the bytes read) or chunked
-// encoding (a missing terminating chunk is a read error). A close-delimited
-// body cut by a clean FIN looks complete, so it must not be cached for good.
+// encoding (a missing terminating chunk is a read error), or HTTP/2 and later,
+// where a stream the server did not end with END_STREAM is a read error too. A
+// close-delimited HTTP/1 body cut by a clean FIN looks complete, so it must not
+// be cached for good.
 func completeBody(resp *http.Response) bool {
-	return resp.ContentLength >= 0 || slices.Contains(resp.TransferEncoding, "chunked")
+	return resp.ContentLength >= 0 || slices.Contains(resp.TransferEncoding, "chunked") || resp.ProtoMajor >= 2
 }
 
 // pinnable reports whether the response may be cached as immutable: its body is

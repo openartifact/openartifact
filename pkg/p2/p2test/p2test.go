@@ -57,14 +57,16 @@ const Composite = `<?xml version='1.0' encoding='UTF-8'?>
 </repository>
 `
 
-// TB is the part of testing.TB shared by Go tests and OSS-Fuzz.
-type TB interface {
+// Fataler is the part of testing.TB the helpers need. Fuzz targets pass their
+// *testing.F, and the OSS-Fuzz Go build substitutes its own testing.F, which
+// does not implement the full testing.TB of newer toolchains.
+type Fataler interface {
 	Helper()
 	Fatal(args ...any)
 }
 
 // Jar packs name and body into a jar the way p2 does: one deflated entry.
-func Jar(tb TB, name, body string) []byte {
+func Jar(tb Fataler, name, body string) []byte {
 	tb.Helper()
 
 	var buf bytes.Buffer
@@ -88,7 +90,7 @@ func Jar(tb TB, name, body string) []byte {
 }
 
 // XZ compresses body into one xz stream.
-func XZ(tb TB, body string) []byte {
+func XZ(tb Fataler, body string) []byte {
 	tb.Helper()
 
 	var buf bytes.Buffer

@@ -17,7 +17,7 @@ Start here:
 
 ## URL conventions
 
-Replace `HOST` with your server (for example `http://localhost:8080`) and `REPO` with the repository name (`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,99}$`).
+Replace `HOST` with your server (for example `http://localhost:8080`) and `REPO` with the repository name (`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$`).
 
 - Every repository is served under `/repos/REPO/...`.
 - CRAN, Eclipse p2, Git LFS, Ivy, Maven, Pub, raw, sbt and Swift are served under a format prefix: `/repos/cran/REPO`, `/repos/gitlfs/REPO`, `/repos/ivy/REPO`, `/repos/maven/REPO`, `/repos/p2/REPO`, `/repos/pub/REPO`, `/repos/raw/REPO`, `/repos/sbt/REPO`, `/repos/swift/REPO`. Repositories named like these prefixes are not reachable by the generic URL.
