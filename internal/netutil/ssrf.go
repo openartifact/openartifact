@@ -251,16 +251,9 @@ func ValidateOutboundURLContext(ctx context.Context, raw string) error {
 func ValidateOutboundURLContextWith(ctx context.Context, raw string, private bool) error {
 	private = private || allowPrivate()
 
-	u, err := url.Parse(raw)
+	host, err := outboundHost(raw)
 	if err != nil {
-		return fmt.Errorf("invalid URL: %w", err)
-	}
-	if u.Scheme != "http" && u.Scheme != "https" {
-		return errSchemeNotAllowed
-	}
-	host := u.Hostname()
-	if host == "" {
-		return errHostRequired
+		return err
 	}
 	if ip, err := netip.ParseAddr(host); err == nil {
 		if blockedIPWith(ip, private) {
@@ -278,6 +271,40 @@ func ValidateOutboundURLContextWith(ctx context.Context, raw string, private boo
 		}
 	}
 	return nil
+}
+
+// ValidateOutboundURLLiteral is ValidateOutboundURLContext without name
+// resolution: it checks the scheme and host, and refuses a literal blocked
+// address, but lets a host name through. It is for requests that a forward
+// proxy resolves (the local resolver may not know public names at all, and
+// whatever it answers is not where the proxy connects); a name sent direct is
+// still checked where the connection is made.
+func ValidateOutboundURLLiteral(raw string) error {
+	host, err := outboundHost(raw)
+	if err != nil {
+		return err
+	}
+	if ip, err := netip.ParseAddr(host); err == nil && blockedIP(ip) {
+		return ErrBlockedAddress
+	}
+	return nil
+}
+
+// outboundHost parses raw and returns its host (no port), requiring an http or
+// https scheme and a host.
+func outboundHost(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("invalid URL: %w", err)
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return "", errSchemeNotAllowed
+	}
+	host := u.Hostname()
+	if host == "" {
+		return "", errHostRequired
+	}
+	return host, nil
 }
 
 func sameOrigin(a, b *url.URL) bool {
@@ -359,6 +386,16 @@ type ClientOptions struct {
 	// DisableKeepAlives closes every connection after its request, for clients
 	// that are built often and used rarely.
 	DisableKeepAlives bool
+	// EnvProxy sends requests through the forward proxy named by HTTP_PROXY,
+	// HTTPS_PROXY and NO_PROXY (http.ProxyFromEnvironment), like
+	// NewDownloadClient. The proxy itself is dialled without the address
+	// filter, since the operator chose it and it usually has a private
+	// address. A literal blocked address is refused before the proxy is asked,
+	// on the first request and on every redirect; a host NO_PROXY sends direct
+	// is still checked where the connection is made. A host name that goes
+	// through the proxy is resolved by the proxy, so its egress policy is the
+	// SSRF boundary for those requests.
+	EnvProxy bool
 }
 
 // SafeHTTPClientWithOptions is SafeHTTPClient with the exceptions in opts.
@@ -366,14 +403,51 @@ func SafeHTTPClientWithOptions(timeout time.Duration, opts ClientOptions) *http.
 	return newSafeHTTPClient(timeout, 0, 0, opts)
 }
 
+// NewUpstreamClient is SafeHTTPClientWithStallTimeout with the exceptions in
+// opts: the client of the proxy repositories, which may reach their upstreams
+// through a forward proxy (opts.EnvProxy).
+func NewUpstreamClient(timeout, responseHeaderTimeout, stallTimeout time.Duration, opts ClientOptions) *http.Client {
+	return newSafeHTTPClient(timeout, responseHeaderTimeout, stallTimeout, opts)
+}
+
 func newSafeHTTPClient(timeout, responseHeaderTimeout, stallTimeout time.Duration, opts ClientOptions) *http.Client {
+	var proxy func(*http.Request) (*url.URL, error)
+	if opts.EnvProxy {
+		proxy = http.ProxyFromEnvironment
+	}
+
+	return newSafeHTTPClientProxy(timeout, responseHeaderTimeout, stallTimeout, opts, proxy)
+}
+
+// newSafeHTTPClientProxy builds the client with proxy choosing the forward
+// proxy per request (nil: none).
+func newSafeHTTPClientProxy(
+	timeout, responseHeaderTimeout, stallTimeout time.Duration, opts ClientOptions, proxy func(*http.Request) (*url.URL, error),
+) *http.Client {
 	d := &net.Dialer{
 		Timeout: 10 * time.Second,
 		Control: func(_, address string, _ syscall.RawConn) error { return dialControlWith(address, opts.AllowPrivate) },
 	}
+	dial := d.DialContext
+
+	var proxyFn func(*http.Request) (*url.URL, error)
+	if proxy != nil {
+		proxies := &proxySet{}
+		// The operator chose the proxy: no address filter on its address.
+		operator := &net.Dialer{Timeout: 10 * time.Second}
+		proxyFn = refuseBlockedLiteral(trackProxy(proxy, proxies), opts.AllowPrivate)
+		dial = func(ctx context.Context, n, a string) (net.Conn, error) {
+			if proxies.has(a) {
+				return operator.DialContext(ctx, n, a)
+			}
+
+			return d.DialContext(ctx, n, a)
+		}
+	}
+
 	tr := &http.Transport{
-		Proxy:                 nil,
-		DialContext:           func(ctx context.Context, n, a string) (net.Conn, error) { return d.DialContext(ctx, n, a) },
+		Proxy:                 proxyFn,
+		DialContext:           dial,
 		TLSClientConfig:       tlsConfigFor(opts.RootCAs),
 		DisableKeepAlives:     opts.DisableKeepAlives,
 		TLSHandshakeTimeout:   10 * time.Second,

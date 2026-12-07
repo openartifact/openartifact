@@ -27,7 +27,6 @@ import (
 	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/iocopy"
 	"github.com/openartifact/openartifact/internal/lazyre"
-	"github.com/openartifact/openartifact/internal/netutil"
 	"github.com/openartifact/openartifact/internal/pathseg"
 	"github.com/openartifact/openartifact/internal/presign"
 )
@@ -772,7 +771,7 @@ func (c *hfCall) fetchMeta(sha string) fetchFunc {
 		s, repo := c.s, c.repo
 		target := c.fileURL(repo.UpstreamURL, sha, c.req.path)
 
-		if verr := netutil.ValidateOutboundURLContext(fctx, target); verr != nil {
+		if verr := s.validateOutbound(fctx, target); verr != nil {
 			s.log.Warnw("proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", verr)
 			return nil, outboundError(verr)
 		}

@@ -233,6 +233,15 @@ type WorkersConfig struct {
 	// is reset on every read, so slow but steady downloads are unaffected.
 	// Zero disables the check.
 	ProxyUpstreamStallTimeout time.Duration `yaml:"proxyUpstreamStallTimeout"`
+	// ProxyUpstreamEnvProxy sends proxy repository upstream fetches through the
+	// forward proxy named by the HTTP_PROXY, HTTPS_PROXY and NO_PROXY
+	// environment variables, for networks whose only egress is a forward proxy.
+	// The proxy address itself is not filtered and a literal private or
+	// metadata IP address in an upstream URL is still refused, but a host name
+	// that goes through the proxy is resolved by the proxy, so the proxy's
+	// egress policy, not this server, is the SSRF boundary for those upstreams.
+	// Hosts NO_PROXY sends direct stay checked at connect time. Default false.
+	ProxyUpstreamEnvProxy bool `yaml:"proxyUpstreamEnvProxy"`
 	// ProxyGoSumdbHosts lists the Go checksum databases that Go proxy and group
 	// repositories relay under /sumdb/<host>/ (the GOPROXY sumdb protocol). A
 	// request for any other host is 404. Each entry is a bare host name (with
@@ -1016,6 +1025,7 @@ func applyEnvOverrides(cfg *Config) {
 	overrideDuration(&cfg.Workers.RepoStatsInterval, "OPENARTIFACT_REPO_STATS_INTERVAL")
 	overrideDuration(&cfg.Workers.ProxyDockerDigestTTL, "OPENARTIFACT_PROXY_DOCKER_DIGEST_TTL")
 	overrideDuration(&cfg.Workers.ProxyUpstreamStallTimeout, "OPENARTIFACT_PROXY_UPSTREAM_STALL_TIMEOUT")
+	overrideBool(&cfg.Workers.ProxyUpstreamEnvProxy, "OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY")
 	overrideSlice(&cfg.Workers.ProxyGoSumdbHosts, "OPENARTIFACT_PROXY_GO_SUMDB_HOSTS")
 	overrideDuration(&cfg.Workers.DockerUploadTTL, "OPENARTIFACT_DOCKER_UPLOAD_TTL")
 	overrideString(&cfg.Workers.DockerUploadDir, "OPENARTIFACT_DOCKER_UPLOAD_DIR")

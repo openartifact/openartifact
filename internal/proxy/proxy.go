@@ -133,6 +133,8 @@ type Service struct {
 	db        ServiceStore
 	blobStore storage.BlobStore
 	client    *http.Client
+	stall     time.Duration // upstream body stall timeout, kept to rebuild client
+	envProxy  bool          // upstream fetches go through the HTTP(S)_PROXY forward proxy
 	flights   flightGroup
 	tokens    tokenCache // docker upstream bearer tokens
 
@@ -200,7 +202,7 @@ var renderIDs atomic.Uint64 //nolint:gochecknoglobals // process-wide counter
 // client: blocked destination addresses are refused at dial time and on every
 // redirect hop.
 func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore) *Service {
-	client := upstreamClient(DefaultUpstreamStallTimeout)
+	client := upstreamClient(DefaultUpstreamStallTimeout, false)
 
 	s := &Service{
 		renderID:  renderIDs.Add(1),
@@ -208,6 +210,7 @@ func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore
 		db:        db,
 		blobStore: blobStore,
 		client:    client,
+		stall:     DefaultUpstreamStallTimeout,
 		maxBody:   DefaultMaxBody,
 		maxMeta:   DefaultMaxMetadata,
 
@@ -221,20 +224,58 @@ func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore
 	return s.WithGoSumdbHosts([]string{sumdbName})
 }
 
-func upstreamClient(stall time.Duration) *http.Client {
-	return telemetry.WrapClient(netutil.SafeHTTPClientWithStallTimeout(fetchTimeout, responseHeaderTimeout, stall))
+func upstreamClient(stall time.Duration, envProxy bool) *http.Client {
+	return telemetry.WrapClient(
+		netutil.NewUpstreamClient(fetchTimeout, responseHeaderTimeout, stall, netutil.ClientOptions{EnvProxy: envProxy}),
+	)
+}
+
+// resetClient rebuilds the upstream client from the service's settings and
+// hands it to the checksum database client too.
+func (s *Service) resetClient() *Service {
+	s.client = upstreamClient(s.stall, s.envProxy)
+	if s.sumdb != nil {
+		s.sumdb.client = s.client
+		s.sumdb.envProxy = s.envProxy
+	}
+
+	return s
+}
+
+// validateOutbound is the outbound URL check that precedes an upstream fetch.
+// Behind a forward proxy it does not resolve the host: the proxy does, and the
+// local resolver may not know public names.
+func (s *Service) validateOutbound(ctx context.Context, target string) error {
+	return validateOutbound(ctx, target, s.envProxy)
+}
+
+func validateOutbound(ctx context.Context, target string, envProxy bool) error {
+	if envProxy {
+		return netutil.ValidateOutboundURLLiteral(target)
+	}
+
+	return netutil.ValidateOutboundURLContext(ctx, target)
+}
+
+// WithUpstreamEnvProxy makes upstream fetches go through the forward proxy
+// named by HTTP_PROXY, HTTPS_PROXY and NO_PROXY. Off by default. The proxy is
+// dialled without the address filter and a literal blocked address is refused
+// before the proxy sees it, but a host name that goes through the proxy is
+// resolved by the proxy, so its egress policy is the SSRF boundary for those
+// fetches. It must be called before the service serves requests.
+func (s *Service) WithUpstreamEnvProxy(on bool) *Service {
+	s.envProxy = on
+
+	return s.resetClient()
 }
 
 // WithUpstreamStallTimeout sets how long an upstream response body may deliver
 // no data before the fetch fails (DefaultUpstreamStallTimeout by default); 0
 // disables the check. It must be called before the service serves requests.
 func (s *Service) WithUpstreamStallTimeout(d time.Duration) *Service {
-	s.client = upstreamClient(max(d, 0))
-	if s.sumdb != nil {
-		s.sumdb.client = s.client
-	}
+	s.stall = max(d, 0)
 
-	return s
+	return s.resetClient()
 }
 
 // WithDockerDigestTTL sets how long a docker manifest or blob addressed by
@@ -624,7 +665,7 @@ func outboundError(err error) error {
 
 // fetchURL is fetch for an explicit target URL.
 func (s *Service) fetchURL(ctx context.Context, repo *models.Repository, key, target string, o fetchOpts) (*models.ProxyCacheEntry, error) {
-	if verr := netutil.ValidateOutboundURLContext(ctx, target); verr != nil {
+	if verr := s.validateOutbound(ctx, target); verr != nil {
 		s.log.Warnw("proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", verr)
 		return nil, outboundError(verr)
 	}

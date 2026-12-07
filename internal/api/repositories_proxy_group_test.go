@@ -12,6 +12,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/openartifact/openartifact/internal/auth"
@@ -289,5 +290,31 @@ func TestCreateRejectsReservedRepoNames(t *testing.T) {
 		if db.created != nil {
 			t.Errorf("%s: repository was created", name)
 		}
+	}
+}
+
+// Behind a forward proxy the proxy resolves the upstream's name, so saving a
+// repository must not need this server to resolve it; literal blocked
+// addresses stay refused either way.
+func TestValidateUpstreamURLBehindForwardProxy(t *testing.T) {
+	t.Setenv("OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS", "")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	h := (&RepositoriesHandler{}).WithUpstreamEnvProxy(true)
+
+	if err := h.validateUpstreamURL(ctx, "https://repo.upstream.invalid/maven2/"); err != nil {
+		t.Errorf("an upstream name for the proxy to resolve: %v", err)
+	}
+
+	for _, raw := range []string{"http://169.254.169.254/latest/", "http://10.0.0.5/", "ftp://93.184.216.34/"} {
+		if err := h.validateUpstreamURL(ctx, raw); err == nil {
+			t.Errorf("%s accepted", raw)
+		}
+	}
+
+	if err := (&RepositoriesHandler{}).validateUpstreamURL(ctx, "https://repo.upstream.invalid/maven2/"); err == nil {
+		t.Error("an unresolvable upstream name was accepted without the forward proxy")
 	}
 }

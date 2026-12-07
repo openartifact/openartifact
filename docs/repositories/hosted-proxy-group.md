@@ -443,6 +443,25 @@ Every refusal of a proxy download by a repository policy has the same shape, wha
 
 See [`../../.env.example`](../../.env.example) for the settings.
 
+### Upstreams behind a forward proxy
+
+When the only way out of your network is an HTTP forward proxy, set `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true` (`workers.proxyUpstreamEnvProxy`) and give the server the usual proxy variables:
+
+```sh
+OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true
+HTTPS_PROXY=http://proxy.corp.example:3128
+HTTP_PROXY=http://proxy.corp.example:3128
+NO_PROXY=localhost,.corp.example
+```
+
+Every upstream fetch of a proxy repository then uses `HTTP_PROXY` for `http` upstreams and `HTTPS_PROXY` for `https` ones, except for hosts that `NO_PROXY` lists, which are dialled directly. This includes registry token requests, redirects to a CDN and the Go checksum database relay. The variables are read once, at server start; restart the server after changing them. The setting is off by default, and nothing else that the server fetches (webhooks, SSO, federation, AI) changes.
+
+- The proxy's own address is not checked against the private-address rules, since you chose it and it usually has a private address.
+- An upstream URL or redirect that names a loopback, private or metadata IP address is refused before the proxy sees it, as without the setting. Unless `OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS` is set, a host sent direct through `NO_PROXY` is checked when the connection is made.
+- Saving a proxy repository no longer resolves the upstream host name, because this server may not be able to resolve public names.
+
+Security note: a host name that goes through the proxy is resolved and connected to by the forward proxy, not by OpenArtifact. OpenArtifact cannot tell whether the name points at a private or metadata address, so with this setting on, **the forward proxy's egress policy is the SSRF boundary** for those upstreams. Project maintainers, not only operators, can set upstream URLs, so the proxy must itself refuse destinations that users of OpenArtifact must not reach (internal networks and cloud metadata). Leave the setting off if the proxy does not enforce such a policy and direct egress works.
+
 ## Group repositories
 
 A group is an ordered list of hosted and proxy members of the same format. Groups cannot be nested, cannot contain themselves or duplicates, and hold at most 200 members; violations are `400 validation_failed`.
