@@ -301,6 +301,7 @@ func (a *app) registerRepositoryRoutes() {
 		WithBlobStore(a.store.blobs).
 		WithPublisher(w.webhook).
 		WithGroupMetadata(w.groupMeta).
+		WithUpstreamEnvProxy(a.cfg.Workers.ProxyUpstreamEnvProxy).
 		WithTasks(a.tasks)
 	if a.cfg.Federation.Enabled {
 		repoHandler.WithFederation(a.feat.fed.store)

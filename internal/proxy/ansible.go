@@ -19,7 +19,6 @@ import (
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/base"
-	"github.com/openartifact/openartifact/internal/netutil"
 	"github.com/openartifact/openartifact/internal/presign"
 	pkgansible "github.com/openartifact/openartifact/pkg/ansible"
 )
@@ -245,7 +244,7 @@ func (s *Service) ansibleVersionsTransform(ctx context.Context, repo *models.Rep
 func (s *Service) ansiblePage(ctx context.Context, repo *models.Repository, target string, offset int) (*pkgansible.VersionPage, error) {
 	pageURL := target + "?limit=" + strconv.Itoa(ansiblePageSize) + "&offset=" + strconv.Itoa(offset)
 
-	if verr := netutil.ValidateOutboundURLContext(ctx, pageURL); verr != nil {
+	if verr := s.validateOutbound(ctx, pageURL); verr != nil {
 		s.log.Warnw("proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", verr)
 		return nil, outboundError(verr)
 	}

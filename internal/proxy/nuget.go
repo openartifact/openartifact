@@ -23,7 +23,6 @@ import (
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/base"
-	"github.com/openartifact/openartifact/internal/netutil"
 	"github.com/openartifact/openartifact/internal/pathseg"
 	"github.com/openartifact/openartifact/internal/presign"
 	pkgnuget "github.com/openartifact/openartifact/pkg/nuget"
@@ -696,7 +695,7 @@ func verifyNupkg(spool io.ReadSeeker, digest pkgnuget.Digest) error {
 // fetchNuGetDocument GETs a small JSON document without caching it (catalog
 // entries, search results) and returns it decompressed.
 func (s *Service) fetchNuGetDocument(ctx context.Context, repo *models.Repository, target string) ([]byte, error) {
-	if verr := netutil.ValidateOutboundURLContext(ctx, target); verr != nil {
+	if verr := s.validateOutbound(ctx, target); verr != nil {
 		s.log.Warnw("proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", verr)
 		return nil, outboundError(verr)
 	}

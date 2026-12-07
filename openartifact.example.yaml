@@ -291,6 +291,14 @@ workers:
   # long fails the fetch and releases the requests waiting on it (reset on every
   # read; 0 disables).
   proxyUpstreamStallTimeout: 60s
+  # Proxy repositories: fetch upstreams through the forward proxy named by the
+  # HTTP_PROXY, HTTPS_PROXY and NO_PROXY environment variables, for networks
+  # whose only egress is a forward proxy. A literal private or metadata IP
+  # address in an upstream URL is still refused, but a host name that goes
+  # through the proxy is resolved by the proxy, so its egress policy is the SSRF
+  # boundary for those upstreams. Hosts NO_PROXY sends direct are still checked
+  # at connect time. Default false (upstreams are dialled directly).
+  proxyUpstreamEnvProxy: false
   # Go proxy and group repositories relay the checksum database under
   # /repos/<name>/sumdb/<host>/ (the GOPROXY sumdb protocol). Only these hosts are
   # relayed (always over https); any other host is 404. An empty list turns the

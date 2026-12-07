@@ -144,7 +144,7 @@ func (a *app) startMetadataWorkers() {
 	// a member changes (the hosted workers' stale hook) and read from the
 	// proxy members' caches.
 	w.proxySvc = proxy.NewService(log, db, a.store.served).WithDockerDigestTTL(a.cfg.Workers.ProxyDockerDigestTTL).
-		WithGoSumdbHosts(a.cfg.Workers.ProxyGoSumdbHosts).WithCuration(db)
+		WithGoSumdbHosts(a.cfg.Workers.ProxyGoSumdbHosts).WithUpstreamEnvProxy(a.cfg.Workers.ProxyUpstreamEnvProxy).WithCuration(db)
 	w.groupMeta = worker.NewGroupMetadataWorker(db, blobStore, w.proxySvc, w.rpm, w.gpgKeys, log).
 		WithApkSigners(w.apkKeys).WithMetrics(reg).WithRegenLimiter(regenLimiter)
 

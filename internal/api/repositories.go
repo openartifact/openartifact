@@ -118,6 +118,10 @@ type RepositoriesHandler struct {
 
 	// orphanCursor is where those collections resume in the blobs table.
 	orphanCursor storage.OrphanCursor
+
+	// upstreamEnvProxy: proxy upstreams are fetched through a forward proxy
+	// (workers.proxyUpstreamEnvProxy), which resolves their host names.
+	upstreamEnvProxy bool
 }
 
 func NewRepositoriesHandler(db RepositoriesStore, log *logger.Logger, evaluator *auth.Evaluator) *RepositoriesHandler {
@@ -128,6 +132,15 @@ func NewRepositoriesHandler(db RepositoriesStore, log *logger.Logger, evaluator 
 // lifecycle: they are cancelled and awaited when the runner shuts down.
 func (h *RepositoriesHandler) WithTasks(tasks *bgtask.Runner) *RepositoriesHandler {
 	h.tasks = tasks
+
+	return h
+}
+
+// WithUpstreamEnvProxy tells the handler that proxy upstreams are fetched
+// through a forward proxy, so a proxy repository's upstream host name is not
+// resolved when the repository is saved.
+func (h *RepositoriesHandler) WithUpstreamEnvProxy(on bool) *RepositoriesHandler {
+	h.upstreamEnvProxy = on
 
 	return h
 }
@@ -332,8 +345,15 @@ func (h *RepositoriesHandler) resolveProject(ctx context.Context, w http.Respons
 }
 
 // validateUpstreamURL rejects non-http(s) schemes and private/metadata hosts.
-func validateUpstreamURL(ctx context.Context, raw string) error {
-	if err := netutil.ValidateOutboundURLContext(ctx, raw); err != nil {
+// Behind a forward proxy (proxyUpstreamEnvProxy) the host name is not resolved
+// here: the proxy resolves it, and this server may not resolve public names.
+func (h *RepositoriesHandler) validateUpstreamURL(ctx context.Context, raw string) error {
+	check := netutil.ValidateOutboundURLContext
+	if h.upstreamEnvProxy {
+		check = func(_ context.Context, raw string) error { return netutil.ValidateOutboundURLLiteral(raw) }
+	}
+
+	if err := check(ctx, raw); err != nil {
 		return fmt.Errorf("upstream_url is not allowed: %w", err)
 	}
 
@@ -897,7 +917,7 @@ func (h *RepositoriesHandler) createRepository(
 			return
 		}
 
-		if err := validateUpstreamURL(r.Context(), body.UpstreamURL); err != nil {
+		if err := h.validateUpstreamURL(r.Context(), body.UpstreamURL); err != nil {
 			writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
 			return
 		}
@@ -1271,7 +1291,7 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 			return
 		}
 
-		if err := validateUpstreamURL(r.Context(), *body.UpstreamURL); err != nil {
+		if err := h.validateUpstreamURL(r.Context(), *body.UpstreamURL); err != nil {
 			writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
 			return
 		}

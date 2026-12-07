@@ -1301,6 +1301,28 @@ func TestProxyUpstreamStallTimeoutConfig(t *testing.T) {
 	}
 }
 
+func TestProxyUpstreamEnvProxyConfig(t *testing.T) {
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Workers.ProxyUpstreamEnvProxy {
+		t.Fatal("proxy upstreams use the environment proxy by default")
+	}
+
+	t.Setenv("OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY", "true")
+
+	cfg, err = Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !cfg.Workers.ProxyUpstreamEnvProxy {
+		t.Fatal("OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true was ignored")
+	}
+}
+
 func TestProxyGoSumdbHostsConfig(t *testing.T) {
 	cfg, err := Load("")
 	if err != nil {
