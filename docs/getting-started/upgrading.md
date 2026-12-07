@@ -127,6 +127,26 @@ An older binary does not refuse a database with newer migrations, because it onl
 
 Newest first. Each version starts with **What you must do**; the text below it lists the details. When you skip versions, read every section between yours and the target.
 
+### 0.27.0
+
+**What you must do**
+
+- Route all of `/v2/`, including `/v2/token`, to OpenArtifact if a reverse proxy sits in front of it. `/v2/` now answers `401` with `Bearer realm="<public origin>/v2/token",service="openartifact"`, and the Docker client fetches a token from that realm. The proxy must pass the public `Host` and trusted `X-Forwarded-*` headers, or you set `BASE_URL`, so the realm carries the address clients use. A proxy that forwards only some `/v2/` paths breaks `docker pull` and `docker login`. See [Registry token service](../security/authentication.md#registry-token-service).
+- Review the AI defaults if you rely on them. Without `ai.model` the model is now `gpt-6-luna` (was `gpt-4o-mini`), and `ai.maxTokens` defaults to `4096` (was `1024`). A pinned `ai.model` is not affected, and neither is a pinned `ai.maxTokens`. The `openai` provider now sends `max_completion_tokens` and no `temperature`; `azure`, `ollama` and `custom` keep `max_tokens` and `temperature: 0.1`. See [Request fields](../integrations/ai-analysis.md#request-fields) ([#558](https://github.com/openartifact/openartifact/pull/558)).
+- Nothing else is required. Migration `034` applies at start: it adds the `retain_cached_files` setting of raw proxy repositories.
+
+**Changes.**
+
+- **Docker registry token flow.** `/v2/` answers with a Bearer challenge and `GET /v2/token` issues tokens valid for 10 minutes: for an access or deploy token sent as the Basic password (as `docker login` does; account passwords are still refused), or, without credentials, an anonymous token, so public repositories now pull without `docker login`. Clients that send a token preemptively (curl, kaniko, CI tools) work as before ([#557](https://github.com/openartifact/openartifact/pull/557)). See [Registry token service](../security/authentication.md#registry-token-service).
+- **GitHub Actions cache storage backend** (`github-actions`) for ephemeral CI instances, with the `publishMode` option ([#550](https://github.com/openartifact/openartifact/pull/550)). See [GitHub Actions cache](../operations/github-actions-cache.md).
+- **Proxy repositories through a forward proxy.** With `workers.proxyUpstreamEnvProxy` (`OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY`, default `false`) the upstream requests of proxy repositories honor `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY` ([#560](https://github.com/openartifact/openartifact/pull/560)). See [Configuration](configuration.md).
+- **`workers.proxyUpstreamStallTimeout` is applied.** The setting was read but the stall timeout was always 60 seconds; it now takes effect ([#561](https://github.com/openartifact/openartifact/pull/561)). The release also updates Go and web dependencies.
+- **Raw proxy repositories can retain cached files** (`retain_cached_files`, migration `034`) ([#559](https://github.com/openartifact/openartifact/pull/559)). See [Raw](../formats/raw.md).
+- **Dots in repository names.** A repository name may contain dots, but not as its first character ([#556](https://github.com/openartifact/openartifact/pull/556)).
+- **MCP `copy_artifacts` and `move_artifacts`** tools, with the rules of the REST copy and move ([#541](https://github.com/openartifact/openartifact/pull/541)). See [MCP](../integrations/mcp.md) and [Copy and move](../repositories/copy-and-move.md).
+- **`oa check` reads `Package.resolved`, `pubspec.lock`, `renv.lock` and `Podfile.lock`** ([#543](https://github.com/openartifact/openartifact/pull/543)). See [CI](../integrations/ci.md).
+- **Availability batch check reports OSV vulnerabilities** from the local OSV mirror ([#537](https://github.com/openartifact/openartifact/pull/537), [#471](https://github.com/openartifact/openartifact/issues/471)).
+
 ### 0.26.0
 
 **What you must do**
