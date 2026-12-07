@@ -8,7 +8,6 @@ package p2test
 import (
 	"archive/zip"
 	"bytes"
-	"testing"
 
 	"github.com/ulikunitz/xz"
 )
@@ -58,8 +57,16 @@ const Composite = `<?xml version='1.0' encoding='UTF-8'?>
 </repository>
 `
 
+// Fataler is the part of testing.TB the helpers need. Fuzz targets pass their
+// *testing.F, and the OSS-Fuzz Go build substitutes its own testing.F, which
+// does not implement the full testing.TB of newer toolchains.
+type Fataler interface {
+	Helper()
+	Fatal(args ...any)
+}
+
 // Jar packs name and body into a jar the way p2 does: one deflated entry.
-func Jar(tb testing.TB, name, body string) []byte {
+func Jar(tb Fataler, name, body string) []byte {
 	tb.Helper()
 
 	var buf bytes.Buffer
@@ -83,7 +90,7 @@ func Jar(tb testing.TB, name, body string) []byte {
 }
 
 // XZ compresses body into one xz stream.
-func XZ(tb testing.TB, body string) []byte {
+func XZ(tb Fataler, body string) []byte {
 	tb.Helper()
 
 	var buf bytes.Buffer
