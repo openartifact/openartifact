@@ -271,6 +271,12 @@ func TestEnginePromoteDryRun(t *testing.T) {
 	}
 
 	rows := env.h.count(`SELECT COUNT(*) FROM package_files WHERE repository_id = $1`, env.dst.ID)
+
+	quotaBefore, err := env.h.pg.GetOrCreateStorageQuota(ctx, env.dst.ID)
+	if err != nil {
+		t.Fatalf("quota: %v", err)
+	}
+
 	env.regen.mu.Lock()
 	notified := len(env.regen.calls)
 	env.regen.mu.Unlock()
@@ -300,8 +306,9 @@ func TestEnginePromoteDryRun(t *testing.T) {
 		t.Errorf("current_stage = %q after a dry run", stage)
 	}
 
-	if q, err := env.h.pg.GetOrCreateStorageQuota(ctx, env.dst.ID); err != nil || q.CurrentArtifactCount != 1 {
-		t.Errorf("quota = %+v, %v: a dry run must not charge it", q, err)
+	if q, err := env.h.pg.GetOrCreateStorageQuota(ctx, env.dst.ID); err != nil ||
+		q.CurrentArtifactCount != quotaBefore.CurrentArtifactCount || q.CurrentSizeBytes != quotaBefore.CurrentSizeBytes {
+		t.Errorf("quota = %+v, %v, was %+v: a dry run must not charge it", q, err, quotaBefore)
 	}
 
 	env.regen.mu.Lock()

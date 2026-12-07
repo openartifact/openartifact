@@ -21,6 +21,11 @@ include-name = "POST /api/v1/auth/logout"
 enabled = false
 
 [[operations]]
+# Revokes the API token the run authenticates with.
+include-name = "DELETE /api/v1/auth/tokens/self"
+enabled = false
+
+[[operations]]
 # Could rotate the password of the account the run logs in with.
 include-name = "POST /api/v1/auth/change-password"
 enabled = false

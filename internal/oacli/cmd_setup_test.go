@@ -7,6 +7,7 @@ package oacli
 import (
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -39,8 +40,12 @@ func TestSetupPrintsTheClientSetup(t *testing.T) {
 		t.Fatalf("exit %d: %s", res.code, res.stderr)
 	}
 
-	if len(seen) != 1 || seen[0] != "GET /api/v1/repositories/web/client-setup?client=np+m" {
-		t.Fatalf("requests = %v", seen)
+	mu.Lock()
+	requests := slices.Clone(seen)
+	mu.Unlock()
+
+	if len(requests) != 1 || requests[0] != "GET /api/v1/repositories/web/client-setup?client=np+m" {
+		t.Fatalf("requests = %v", requests)
 	}
 
 	for _, want := range []string{
