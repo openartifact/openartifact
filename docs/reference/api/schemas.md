@@ -222,7 +222,7 @@ Includes all fields of [AvailabilityResponse](#availabilityresponse).
 | `published_at` | string (date-time) | no | The publish time the upstream states, when the cached metadata dates the version. |
 | `reasons` | array of [AvailabilityReason](#availabilityreason) | yes | - |
 | `repository` | string | yes | The repository that decided: the repository asked, or for a group the member that decides (the group itself when no member has the version or the group is blocked). |
-| `status` | string | yes | available: the version can be installed. held: it exists but a hold applies (see reasons). not_found: no repository consulted has it. unknown: a proxy has not cached the package's metadata, so whether it has the version cannot be told. One of: `available`, `held`, `not_found`, `unknown`. |
+| `status` | string | yes | available: the version can be installed. held: it exists but a hold applies (see reasons). not_found: no repository consulted has it, or the upstream of a proxy answered 404 or 410 for the package and the proxy remembers it. unknown: a proxy has not cached the package's metadata and holds no such answer, so whether it has the version cannot be told. One of: `available`, `held`, `not_found`, `unknown`. |
 | `version` | string | yes | - |
 | `vulnerabilities` | array of [AvailabilityAdvisory](#availabilityadvisory) | no | The advisories of the local OSV mirror that affect the version, sorted by id. Absent when none does, or when the response's `vulnerabilities` is not `checked`. |
 

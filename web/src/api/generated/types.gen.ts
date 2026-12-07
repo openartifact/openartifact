@@ -1065,7 +1065,7 @@ export type AvailabilityBatchResult = AvailabilityResponse & {
     package: string;
     version: string;
     /**
-     * available: the version can be installed. held: it exists but a hold applies (see reasons). not_found: no repository consulted has it. unknown: a proxy has not cached the package's metadata, so whether it has the version cannot be told.
+     * available: the version can be installed. held: it exists but a hold applies (see reasons). not_found: no repository consulted has it, or the upstream of a proxy answered 404 or 410 for the package and the proxy remembers it. unknown: a proxy has not cached the package's metadata and holds no such answer, so whether it has the version cannot be told.
      */
     status: 'available' | 'held' | 'not_found' | 'unknown';
     /**

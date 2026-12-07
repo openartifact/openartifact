@@ -96,6 +96,8 @@ func (u *fakeUpstream) ListProxyVersions(context.Context, *models.Repository, st
 	return u.versions, nil
 }
 
+func (u *fakeUpstream) PackageMissing(context.Context, *models.Repository, string) bool { return false }
+
 // CachedVersions lists the versions of pkg the published map dates; a package it
 // names no version of is not cached.
 func (u *fakeUpstream) CachedVersions(_ context.Context, _ *models.Repository, pkg string) ([]proxy.DatedVersion, bool) {
