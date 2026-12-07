@@ -1208,6 +1208,7 @@ Where a trust policy gets the issuer's signing keys.
 | `access_token` | string | no | A deploy token (`oa_dep_...`) of the service account. |
 | `expires_at` | string (date-time) | no | - |
 | `expires_in` | integer | no | Seconds until the token expires. |
+| `id` | string (uuid) | no | Id of the issued token. The job can revoke it when it is done with `DELETE /api/v1/auth/tokens/self`. |
 | `token_type` | string | no | One of: `Bearer`. |
 
 ### OIDCTrustPolicy

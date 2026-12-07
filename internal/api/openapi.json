@@ -1121,6 +1121,11 @@
       "OIDCExchangeResponse": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id of the issued token. The job can revoke it when it is done with `DELETE /api/v1/auth/tokens/self`."
+          },
           "access_token": {
             "type": "string",
             "description": "A deploy token (`oa_dep_...`) of the service account."
@@ -9517,6 +9522,51 @@
           },
           "400": {
             "description": "Invalid request, including a NUL byte in the URL or the body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/tokens/self": {
+      "delete": {
+        "summary": "Revoke the API token of this request",
+        "description": "Revoke the API token that authenticated this request, and only that one: the path names no token, so a token cannot revoke another token (that needs a login session and `DELETE /api/v1/auth/tokens/{id}`). A CI job calls it when it is done, for instance with the token it got from the OIDC exchange. The token stops working at once. The revocation is recorded in the audit log as `auth.token_revoked`.",
+        "tags": [
+          "Authentication",
+          "Tokens"
+        ],
+        "responses": {
+          "204": {
+            "description": "Token revoked"
+          },
+          "400": {
+            "description": "The request is authenticated with a login session, which has no token to revoke",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
             "content": {
               "application/json": {
                 "schema": {

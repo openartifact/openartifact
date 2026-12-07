@@ -479,6 +479,10 @@ export type OidcTrustPolicy = {
 
 export type OidcExchangeResponse = {
     /**
+     * Id of the issued token. The job can revoke it when it is done with `DELETE /api/v1/auth/tokens/self`.
+     */
+    id?: string;
+    /**
      * A deploy token (`oa_dep_...`) of the service account.
      */
     access_token?: string;
@@ -4593,6 +4597,39 @@ export type PostApiV1AuthTokensResponses = {
 };
 
 export type PostApiV1AuthTokensResponse = PostApiV1AuthTokensResponses[keyof PostApiV1AuthTokensResponses];
+
+export type DeleteApiV1AuthTokensSelfData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/tokens/self';
+};
+
+export type DeleteApiV1AuthTokensSelfErrors = {
+    /**
+     * The request is authenticated with a login session, which has no token to revoke
+     */
+    400: Error;
+    /**
+     * Not authenticated
+     */
+    401: Error;
+    /**
+     * Forbidden
+     */
+    403: Error;
+};
+
+export type DeleteApiV1AuthTokensSelfError = DeleteApiV1AuthTokensSelfErrors[keyof DeleteApiV1AuthTokensSelfErrors];
+
+export type DeleteApiV1AuthTokensSelfResponses = {
+    /**
+     * Token revoked
+     */
+    204: void;
+};
+
+export type DeleteApiV1AuthTokensSelfResponse = DeleteApiV1AuthTokensSelfResponses[keyof DeleteApiV1AuthTokensSelfResponses];
 
 export type DeleteApiV1AuthTokensByIdData = {
     body?: never;

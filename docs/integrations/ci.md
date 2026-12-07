@@ -268,10 +268,10 @@ A matching policy: issuer `https://gitlab.com`, audience `https://oa.example.com
 The answer is:
 
 ```json
-{"access_token": "oa_dep_...", "token_type": "Bearer", "expires_in": 900, "expires_at": "2026-11-01T12:15:00Z"}
+{"id": "6f1c2f0e-3b52-4c1e-9a8e-0a7d5d3e2b11", "access_token": "oa_dep_...", "token_type": "Bearer", "expires_in": 900, "expires_at": "2026-11-01T12:15:00Z"}
 ```
 
-Use the access token anywhere a token goes: `Authorization: Bearer`, `OA_TOKEN`, or as the password of a native client.
+Use the access token anywhere a token goes: `Authorization: Bearer`, `OA_TOKEN`, or as the password of a native client. `id` is the id of the token, as the audit log and the token lists show it; [revoke it](#revoke-access) when the job is done.
 
 ### Kubernetes and Tekton service accounts
 
@@ -380,6 +380,13 @@ With [`oa apply`](declarative.md) the policy above is an `OIDCTrustPolicy`; see 
 
 ### Revoke access
 
+- **Let the job revoke its own token.** A token revokes itself with `DELETE /api/v1/auth/tokens/self` and the token as the bearer. The token stops working at once, instead of living on until it expires. It answers `204`, and a second call answers `401` because the token is gone. The call cannot name another token, so a job can end its own access and never anyone else's. Run it as the last step, also when the job failed:
+
+  ```sh
+  curl -fsS -X DELETE -H "Authorization: Bearer $OA_TOKEN" "$OA_SERVER/api/v1/auth/tokens/self"
+  ```
+
+  The revocation is audited as `auth.token_revoked`, with the token as the resource and as the actor. Any API token can do it, an exchanged one or a personal one. Revoking a token by id, with `DELETE /api/v1/auth/tokens/{id}`, still needs a login session.
 - **Disable the service account.** The server refuses new exchanges for it. Tokens it already issued also stop working, because every token request checks that the account behind the token is still enabled.
 - **Disable or delete a policy.** New exchanges through that policy stop. Tokens it already issued keep working until they expire, within their TTL (default 900 seconds, at most 3600). To stop them sooner, disable the service account.
 
@@ -387,7 +394,7 @@ With [`oa apply`](declarative.md) the policy above is an `OIDCTrustPolicy`; see 
 
 Every refusal is the same `401 invalid_token` ("token not accepted"), whatever the cause: bad signature, expired, wrong audience, unknown issuer, no policy matched or disabled account. The endpoint tells a caller nothing about your policies. The server log and the audit log carry the reason.
 
-- `auth.oidc_exchange` is logged for each token issued, with the policy, service account, issuer and subject.
+- `auth.oidc_exchange` is logged for each token issued, with the policy, service account, issuer and subject; the event carries the token id.
 - `auth.oidc_exchange_failed` is logged for a validly signed token that no policy accepted. It shows that a repository tried and failed. Unverifiable tokens are only logged, so garbage cannot fill the audit log.
 - Creating, changing and deleting service accounts and policies is audited as `service_account.*` and `oidc_policy.*`.
 

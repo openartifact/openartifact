@@ -921,9 +921,10 @@ func extractLegacyKey(r *http.Request, bearer, basicSecret string) string {
 
 // isSelfServiceRequest reports whether the request targets one of the endpoints
 // that operate solely on the caller's own account and therefore bypass the
-// permission evaluator. Everything except reading one's own identity requires
-// an interactive session: API tokens must not be able to mint further tokens
-// or change passwords, and the legacy key has no account at all.
+// permission evaluator. Everything except reading one's own identity and
+// revoking the calling token itself requires an interactive session: API tokens
+// must not be able to mint further tokens, revoke other ones or change
+// passwords, and the legacy key has no account at all.
 func isSelfServiceRequest(r *http.Request, principal *auth.Principal) bool {
 	// A service account has no profile; it falls through to the evaluator and
 	// is refused on every /api/v1 route.
@@ -939,6 +940,12 @@ func isSelfServiceRequest(r *http.Request, principal *auth.Principal) bool {
 
 	if rest, ok := strings.CutPrefix(path, "/api/v1/telemetry/"); ok {
 		return isFrontendTelemetryRequest(method, rest, principal)
+	}
+
+	// An API token may revoke itself. The route names no token, so it cannot
+	// reach another one; the handler refuses a session, which has no token.
+	if path == "/api/v1/auth/tokens/self" {
+		return method == http.MethodDelete && principal.UserID != nil
 	}
 
 	if principal.Credential != auth.CredentialSession || principal.UserID == nil {

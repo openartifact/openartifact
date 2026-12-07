@@ -57,6 +57,8 @@ var checkStatuses = []string{"pending", "success", "failure", "error"}
 // oidcExchangeOut is the document of `oa oidc exchange --format json`: the
 // server's answer to POST /api/v1/auth/oidc/exchange.
 type oidcExchangeOut struct {
+	// ID is the id of the issued token, which DELETE /api/v1/auth/tokens/self revokes.
+	ID          string `json:"id"`
 	AccessToken string `json:"access_token"`
 	TokenType   string `json:"token_type"`
 	ExpiresIn   int    `json:"expires_in"`
