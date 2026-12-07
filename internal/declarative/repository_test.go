@@ -825,6 +825,36 @@ func TestRepositoryValidate(t *testing.T) {
 			name: "honour_quay_expiry on hosted docker",
 			obj:  &Object{Name: "r", Spec: map[string]any{"format": "docker", "honour_quay_expiry": true}},
 		},
+		{
+			name: "retain_cached_files on an npm proxy",
+			obj: &Object{
+				Name: "r",
+				Spec: map[string]any{
+					"format":              "npm",
+					"repo_type":           "proxy",
+					"upstream_url":        "https://registry.example.org",
+					"retain_cached_files": true,
+				},
+			},
+			wantErr: "retain_cached_files is only valid for raw proxy",
+		},
+		{
+			name:    "retain_cached_files on hosted raw",
+			obj:     &Object{Name: "r", Spec: map[string]any{"format": "raw", "retain_cached_files": true}},
+			wantErr: "retain_cached_files",
+		},
+		{
+			name: "retain_cached_files on a raw proxy",
+			obj: &Object{
+				Name: "r",
+				Spec: map[string]any{
+					"format":              "raw",
+					"repo_type":           "proxy",
+					"upstream_url":        "https://dl.example.org",
+					"retain_cached_files": true,
+				},
+			},
+		},
 		{name: "sign_packages on hosted rpm", obj: &Object{Name: "r", Spec: map[string]any{"format": "rpm", "sign_packages": true}}},
 		{
 			name:    "proxy of an unsupported format",

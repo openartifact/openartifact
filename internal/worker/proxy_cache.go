@@ -30,7 +30,8 @@ const evictBatchSize = 2000
 // oldest first. A cached file (non-null blob_key) is additionally kept for its
 // repository's max_stale_seconds, the window in which it may be served stale
 // while the upstream is failing; negative entries are evicted as soon as grace
-// ends.
+// ends. A cached file of a repository with retain_cached_files is never
+// evicted.
 //
 // The first expires_at predicate is the sargable lower bound every deletable
 // row satisfies (the CASE only ever subtracts more): it lets the planner walk
@@ -44,6 +45,7 @@ const evictExpiredSQL = `
 		JOIN repositories r ON r.id = e.repository_id
 		WHERE r.deleted_at IS NULL
 		  AND e.expires_at < now() - interval '` + proxyCacheGrace + `'
+		  AND NOT (e.blob_key IS NOT NULL AND r.retain_cached_files)
 		  AND e.expires_at < now() - interval '` + proxyCacheGrace + `' - CASE
 		      WHEN e.blob_key IS NOT NULL THEN COALESCE(r.max_stale_seconds, 0) * interval '1 second'
 		      ELSE interval '0'

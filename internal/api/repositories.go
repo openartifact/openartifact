@@ -435,6 +435,8 @@ const errHonourQuayExpiryDocker = "honour_quay_expiry is only valid for hosted d
 
 const errHonourQuayExpiryImmutable = "honour_quay_expiry cannot be combined with immutable_releases"
 
+const errRetainCachedFilesRaw = "retain_cached_files is only valid for raw proxy repositories"
+
 const errSignPackagesRPMOnly = "sign_packages is only valid for hosted rpm repositories"
 
 const errMergeProxyVersionsAdmin = "only an administrator can change merge_proxy_versions"
@@ -722,6 +724,8 @@ type createRepositoryBody struct {
 	SignPackages bool `json:"sign_packages"`
 	// HonourQuayExpiry (hosted docker only) deletes images carrying quay.expires-after.
 	HonourQuayExpiry bool `json:"honour_quay_expiry"`
+	// RetainCachedFiles (raw proxy only) keeps every cached file for good.
+	RetainCachedFiles bool `json:"retain_cached_files"`
 	// Federated (hosted repositories of a federation-capable format) starts the
 	// repository's change log so it can replicate with peer instances.
 	Federated bool `json:"federated"`
@@ -843,6 +847,11 @@ func (h *RepositoriesHandler) createRepository(
 		return
 	}
 
+	if body.RetainCachedFiles && !retainsCachedFiles(repoType, body.Format) {
+		writeError(w, http.StatusBadRequest, "validation_failed", errRetainCachedFilesRaw)
+		return
+	}
+
 	if msg, status := h.checkFederated(&body, repoType, actor); status != 0 {
 		writeError(w, status, "validation_failed", msg)
 		return
@@ -872,6 +881,7 @@ func (h *RepositoriesHandler) createRepository(
 		MergeProxyVersions: body.MergeProxyVersions,
 		SignPackages:       body.SignPackages,
 		HonourQuayExpiry:   body.HonourQuayExpiry,
+		RetainCachedFiles:  body.RetainCachedFiles,
 	}
 
 	hasUpstream := body.UpstreamURL != "" || body.UpstreamUsername != "" || body.UpstreamPassword != ""
@@ -1080,6 +1090,9 @@ type updateRepositoryBody struct {
 	MergeProxyVersions *bool `json:"merge_proxy_versions"`
 	SignPackages       *bool `json:"sign_packages"`
 	HonourQuayExpiry   *bool `json:"honour_quay_expiry"`
+	// RetainCachedFiles (raw proxy only): cached files are never refetched,
+	// dropped or evicted.
+	RetainCachedFiles *bool `json:"retain_cached_files"`
 }
 
 // changedFields names the settings the request sets, in a fixed order, for the
@@ -1111,6 +1124,7 @@ func (b *updateRepositoryBody) changedFields() []string {
 		{"merged proxy versions", b.MergeProxyVersions != nil},
 		{"package signing", b.SignPackages != nil},
 		{"quay expiry", b.HonourQuayExpiry != nil},
+		{"retain cached files", b.RetainCachedFiles != nil},
 	} {
 		if f.set {
 			out = append(out, f.name)
@@ -1217,6 +1231,15 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 			writeError(w, http.StatusBadRequest, "validation_failed", msg)
 			return
 		}
+	}
+
+	if body.RetainCachedFiles != nil {
+		if *body.RetainCachedFiles && !retainsCachedFiles(repo.RepoType, repo.Format) {
+			writeError(w, http.StatusBadRequest, "validation_failed", errRetainCachedFilesRaw)
+			return
+		}
+
+		repo.RetainCachedFiles = *body.RetainCachedFiles
 	}
 
 	touchesUpstream := body.UpstreamURL != nil || body.UpstreamUsername != nil || body.UpstreamPassword != nil ||
@@ -1995,6 +2018,7 @@ func RepositoryToResponse(r *models.Repository) responses.RepositoryResponse {
 		MergeProxyVersions: r.MergeProxyVersions,
 		SignPackages:       r.SignPackages,
 		HonourQuayExpiry:   r.HonourQuayExpiry,
+		RetainCachedFiles:  r.RetainCachedFiles,
 		Federated:          r.Federated,
 		DeployTarget:       r.DeployTarget,
 	}
@@ -2085,6 +2109,12 @@ func parseIntClamp(s string, defaultVal, minVal, maxVal int) int { //nolint:unpa
 	}
 
 	return v
+}
+
+// retainsCachedFiles reports whether a repository of repoType and format may
+// retain its cached files: only raw proxy repositories can.
+func retainsCachedFiles(repoType, format string) bool {
+	return repoType == repotype.Proxy && format == "raw"
 }
 
 // honourQuayExpiryError returns the validation message for an invalid

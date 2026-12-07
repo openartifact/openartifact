@@ -7,7 +7,8 @@
 // store, recorded in proxy_cache_entries (which also backs the repository's
 // package listing) and served from the cache until their TTL expires. When an
 // expired entry cannot be revalidated because the upstream is down, it is
-// served stale for up to the repository's max_stale_seconds.
+// served stale for up to the repository's max_stale_seconds. A repository that
+// retains its cached files (raw only) never expires them.
 package proxy
 
 import (
@@ -507,7 +508,8 @@ func (s *Service) resolveWith(ctx context.Context, repo *models.Repository, key 
 }
 
 // lookup reads the cache row for key. A fresh positive entry is returned as
-// fresh; an expired positive entry (a candidate for serving stale) as stale;
+// fresh (so is every positive entry of a repository that retains its cached
+// files); an expired positive entry (a candidate for serving stale) as stale;
 // a fresh negative entry yields errNotFound. Both are nil when the caller has
 // to fetch with nothing to fall back on.
 func (s *Service) lookup(
@@ -526,6 +528,13 @@ func (s *Service) lookup(
 	}
 
 	positive := entry.StatusCode != http.StatusNotFound && entry.BlobKey != ""
+
+	// A retained file is permanent: it is served whatever its recorded expiry
+	// says. The row keeps its ordinary expiry, so turning the setting off hands
+	// every file back to the normal TTL and serve-stale rules.
+	if positive && repo.RetainCachedFiles {
+		return entry, nil, nil
+	}
 
 	if !entry.ExpiresAt.After(time.Now()) {
 		if positive {
@@ -789,6 +798,13 @@ func (s *Service) store(
 
 	if resp.ContentLength > limit {
 		s.log.Warnw("proxy upstream file exceeds size limit", "repo", repo.Name, "path", key, "size", resp.ContentLength)
+		return nil, errUpstream
+	}
+
+	// A permanent copy must be known to be whole; a body that ends by the
+	// connection closing, with no length to check it against, could be cut off.
+	if repo.RetainCachedFiles && !completeBody(resp) {
+		s.log.Warnw("proxy upstream body has no length, refusing to keep it", "repo", repo.Name, "path", key)
 		return nil, errUpstream
 	}
 
