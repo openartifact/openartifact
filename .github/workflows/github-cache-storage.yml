@@ -30,6 +30,9 @@ on:
       - internal/tiering/store.go
       - .github/actions/test-github-cache/**
       - .github/workflows/github-cache-storage.yml
+concurrency:
+  group: github-cache-storage-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
