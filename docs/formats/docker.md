@@ -29,10 +29,29 @@ docker push HOSTPORT/REPO:latest
 docker pull HOSTPORT/REPO:latest
 ```
 
-- The username is ignored. The token is the password.
-- The registry offers only a Basic challenge (there is no token service), so docker sends the credentials directly.
+- The username is ignored. The token is the password. An account password does not work: `docker login` with a wrong token fails.
+- A public repository needs no login: `docker pull HOSTPORT/REPO:latest` works anonymously.
 - Docker treats plain-HTTP registries other than `localhost` as insecure. Serve OpenArtifact over TLS or list it under `insecure-registries` in the daemon configuration.
 - Image names must be lowercase, so use lowercase names for Docker repositories.
+
+## Authentication
+
+The registry uses the Docker token authentication flow, like Docker Hub and Harbor. docker, podman, containerd, skopeo, crane and `helm registry` follow it without any setup:
+
+1. The client asks `GET /v2/`. Without valid credentials the answer is `401` with `WWW-Authenticate: Bearer realm="https://HOSTPORT/v2/token",service="openartifact"`. A request for a private repository adds `scope="repository:NAME:pull"` (`pull,push` for a write).
+2. The client asks the realm for a token. It sends your credentials as Basic (any username, an [access or deploy token](../security/authentication.md#api-tokens) as password), or none when you are not logged in. `GET /v2/token` answers `{"token", "access_token", "expires_in", "issued_at"}`. Credentials that do not authenticate get `401`, so `docker login` fails on a wrong token.
+3. The client retries with `Authorization: Bearer <token>`.
+
+What a token can do is not stored in it. It names who you are, as an anonymous client or the holder of one access token, and every request is authorized again against your [permissions](../security/rbac.md). Revoking the access token or disabling its user ends access at once, not when the registry token expires.
+
+- Without credentials the token is anonymous: it reads public repositories (`public: true`, or anything `ALLOW_ANONYMOUS_READ` opens) and nothing else. A private repository answers `401` with the Bearer challenge, which is what makes a client log in.
+- A registry token lasts 10 minutes and is signed with the server's HMAC key (`AUTH_HMAC_KEY`, generated and shared between replicas when unset). Clients fetch a new one on their own.
+- A registry token works only under `/v2/`. It is no credential for `/api/` or `/repos/`, and it cannot be exchanged for a new one.
+- Credentials sent unprompted, as Basic or Bearer with an access token, still work on `/v2/`: `curl -u user:TOKEN`, kaniko and CI tools that do not follow the challenge.
+- The token service takes `GET` only. `scope` is accepted and ignored. A `service` other than `openartifact` is `400`.
+- `GET /v2/_catalog` needs an authenticated client. Anonymous clients get `401` with `scope="registry:catalog:*"`.
+
+The realm is an absolute URL on the origin the client used, or on [`BASE_URL`](../getting-started/installation.md#the-public-url-and-base_url) when it is set. A reverse proxy must pass `/v2/token` through with the `Host` header, or with `X-Forwarded-Host` and `X-Forwarded-Proto` from a trusted proxy, and must not require its own login for it.
 
 ## Publish
 
@@ -284,7 +303,7 @@ A promoted image carries what verifies it, so `cosign verify` and `oras discover
 
 ## Boot from an image
 
-Images built for bootc or `rpm-ostree` are ordinary OCI images with `ostree.*` annotations. The registry needs no special setup for them: store them in a hosted repository, or proxy a registry that holds them. For a private repository, give the client the same token as for `docker login` (Basic, the token as password). Use HTTPS in production.
+Images built for bootc or `rpm-ostree` are ordinary OCI images with `ostree.*` annotations. The registry needs no special setup for them: store them in a hosted repository, or proxy a registry that holds them. For a private repository, give the client the same token as for `docker login` (the token as password). Use HTTPS in production.
 
 ## Signing
 
@@ -298,6 +317,9 @@ OpenArtifact can also attach the signed SBOM and VEX of an image itself, as refe
 
 | Symptom | Cause | Fix |
 |---|---|---|
+| `docker pull` of a private repository: `unauthorized: authentication required` | not logged in | `docker login` with an access token |
+| `docker login` fails with `incorrect username or password` | the password is not a valid access or deploy token, or its owner is disabled | create a token; account passwords do not work |
+| `docker login` fails with a connection or `401` error at `/v2/token` | a reverse proxy does not pass `/v2/token`, or rewrites the host | forward `/v2/` entirely, with the public `Host` or trusted `X-Forwarded-*`; set `BASE_URL` |
 | `docker login` or push fails with an HTTP/TLS error | plain-HTTP registry other than `localhost` | serve over TLS or add it to `insecure-registries` |
 | `400 NAME_INVALID` | uppercase or invalid characters in the name | use lowercase names that follow the grammar above |
 | `404 NAME_UNKNOWN` | the first path segment is not a docker repository | create the repository or fix the name |
