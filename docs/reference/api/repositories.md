@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Repositories API
 
-78 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+79 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -492,6 +492,30 @@ Returns the decoded in-toto statement of an indexed attachment (an SBOM or signa
 | `400` | Error | `application/json`: [Error](schemas.md#error) |
 | `403` | Error | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository or attestation not found, or the attachment carries no readable statement | `application/json`: [Error](schemas.md#error) |
+
+### `GET /api/v1/repositories/{name}/client-setup`
+
+Get the client setup of a repository
+
+Returns how to point package clients at the repository: its native base URL, the configure and publish snippets of every client of its format (the ones the web UI and the MCP `repository` tool show) and, per client, the environment variables and files its credential belongs in. The answer holds no secret: credentials in the snippets are the literal `<USERNAME>` and `<TOKEN>` placeholders. `client` keeps one client, matched without regard to case. Needs read access to the repository.
+
+**Security:** `bearerAuth` or `cookieAuth` or .
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+| `client` | query | string | no | Only this client, for example `npm` or `twine`; every client of the format when omitted. |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | The client setup | `application/json`: [ClientSetupResponse](schemas.md#clientsetupresponse) |
+| `400` | Malformed request, for example a `client` value that holds a NUL byte | `application/json`: [Error](schemas.md#error) |
+| `403` | No read access to the repository | `application/json`: [Error](schemas.md#error) |
+| `404` | Repository not found, or the format has no such client | `application/json`: [Error](schemas.md#error) |
 
 ### `PUT /api/v1/repositories/{name}/comps`
 

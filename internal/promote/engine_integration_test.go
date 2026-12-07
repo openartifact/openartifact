@@ -257,6 +257,115 @@ func TestEnginePromoteIsAtomic(t *testing.T) {
 	}
 }
 
+// TestEnginePromoteDryRun: a dry run reports what a promotion would copy, and
+// fails as the promotion would, while leaving the target, the bundle, the quota
+// and the metadata workers untouched.
+func TestEnginePromoteDryRun(t *testing.T) {
+	env := newBundleEnv(t, 2)
+	ctx := context.Background()
+
+	// A previous attempt copied the first item: the dry run counts it as existing.
+	req := Request{Src: env.src, Dst: env.dst, SHA256: env.shas[0], Path: env.items[0].ArtifactPath}
+	if _, err := env.h.promoteOnce(promoterFor(t, "maven"), req); err != nil {
+		t.Fatalf("pre-copy: %v", err)
+	}
+
+	rows := env.h.count(`SELECT COUNT(*) FROM package_files WHERE repository_id = $1`, env.dst.ID)
+
+	quotaBefore, err := env.h.pg.GetOrCreateStorageQuota(ctx, env.dst.ID)
+	if err != nil {
+		t.Fatalf("quota: %v", err)
+	}
+
+	env.regen.mu.Lock()
+	notified := len(env.regen.calls)
+	env.regen.mu.Unlock()
+
+	p := env.params()
+	p.DryRun = true
+
+	report, err := env.engine.Promote(ctx, p)
+	if err != nil {
+		t.Fatalf("Promote dry run: %v", err)
+	}
+
+	if report.Copied != 1 || report.Existing != 1 || len(report.Items) != 2 || report.Promotion != nil {
+		t.Errorf("report = copied %d existing %d items %d promotion %v, want 1/1/2/nil",
+			report.Copied, report.Existing, len(report.Items), report.Promotion)
+	}
+
+	if got := env.h.count(`SELECT COUNT(*) FROM package_files WHERE repository_id = $1`, env.dst.ID); got != rows {
+		t.Errorf("target rows %d -> %d: the dry run must roll its copy back", rows, got)
+	}
+
+	if n := env.h.count(`SELECT COUNT(*) FROM bundle_promotions WHERE bundle_id = $1`, env.bundle.ID); n != 0 {
+		t.Errorf("%d promotion rows recorded by a dry run", n)
+	}
+
+	if stage := env.h.str(`SELECT current_stage FROM release_bundles WHERE id = $1`, env.bundle.ID); stage != "" {
+		t.Errorf("current_stage = %q after a dry run", stage)
+	}
+
+	if q, err := env.h.pg.GetOrCreateStorageQuota(ctx, env.dst.ID); err != nil ||
+		q.CurrentArtifactCount != quotaBefore.CurrentArtifactCount || q.CurrentSizeBytes != quotaBefore.CurrentSizeBytes {
+		t.Errorf("quota = %+v, %v, was %+v: a dry run must not charge it", q, err, quotaBefore)
+	}
+
+	env.regen.mu.Lock()
+	defer env.regen.mu.Unlock()
+
+	if len(env.regen.calls) != notified {
+		t.Errorf("a dry run enqueued metadata refreshes: %v", env.regen.calls)
+	}
+}
+
+// TestEnginePromoteDryRunFailsLikeThePromotion covers the two refusals the
+// target decides: a conflicting artifact and a full quota.
+func TestEnginePromoteDryRunFailsLikeThePromotion(t *testing.T) {
+	t.Run("conflict", func(t *testing.T) {
+		env := newBundleEnv(t, 2)
+
+		other, _ := env.h.blob("someone else's jar")
+		env.h.file(env.dst.ID, other, mavenSeed(1, "com/acme/shop/1.0.0/shop1-1.0.0.jar"))
+
+		p := env.params()
+		p.DryRun = true
+
+		_, err := env.engine.Promote(context.Background(), p)
+
+		if !errors.Is(err, ErrConflict) {
+			t.Fatalf("err = %v, want a conflict", err)
+		}
+
+		if n := env.h.count(`SELECT COUNT(*) FROM package_files WHERE repository_id = $1`, env.dst.ID); n != 1 {
+			t.Errorf("target has %d rows, want only the pre-existing one", n)
+		}
+	})
+
+	t.Run("quota", func(t *testing.T) {
+		env := newBundleEnv(t, 2)
+
+		q, err := env.h.pg.GetOrCreateStorageQuota(context.Background(), env.dst.ID)
+		if err != nil {
+			t.Fatalf("quota: %v", err)
+		}
+
+		q.MaxSizeBytes = 1
+		if err := env.h.pg.UpdateStorageQuota(context.Background(), q); err != nil {
+			t.Fatalf("UpdateStorageQuota: %v", err)
+		}
+
+		p := env.params()
+		p.DryRun = true
+
+		if _, err := env.engine.Promote(context.Background(), p); !errors.Is(err, quota.ErrExceeded) {
+			t.Fatalf("err = %v, want quota.ErrExceeded", err)
+		}
+
+		env.assertUntouched()
+	})
+}
+
 func TestEnginePromoteRetryIsIdempotent(t *testing.T) {
 	env := newBundleEnv(t, 2)
 

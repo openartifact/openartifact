@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Authentication API
 
-8 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+9 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -155,6 +155,21 @@ Create a new API token for the current user
 |---|---|---|
 | `201` | Token created | `application/json`: [TokenCreateResponse](schemas.md#tokencreateresponse) |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
+| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+
+### `DELETE /api/v1/auth/tokens/self`
+
+Revoke the API token of this request
+
+Revoke the API token that authenticated this request, and only that one: the path names no token, so a token cannot revoke another token (that needs a login session and `DELETE /api/v1/auth/tokens/{id}`). A CI job calls it when it is done, for instance with the token it got from the OIDC exchange. The token stops working at once. The revocation is recorded in the audit log as `auth.token_revoked`.
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `204` | Token revoked | - |
+| `400` | The request is authenticated with a login session, which has no token to revoke | `application/json`: [Error](schemas.md#error) |
+| `401` | Not authenticated | `application/json`: [Error](schemas.md#error) |
 | `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
 
 ### `DELETE /api/v1/auth/tokens/{id}`

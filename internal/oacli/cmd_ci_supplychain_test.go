@@ -91,7 +91,7 @@ func (s *supplyChainServer) only(t *testing.T) seenRequest {
 	return s.seen[0]
 }
 
-const exchangeReply = `{"access_token":"oa_dep_secret","token_type":"Bearer","expires_in":900,"expires_at":"2026-01-01T00:15:00Z"}`
+const exchangeReply = `{"id":"6f1c2f0e-3b52-4c1e-9a8e-0a7d5d3e2b11","access_token":"oa_dep_secret","token_type":"Bearer","expires_in":900,"expires_at":"2026-01-01T00:15:00Z"}`
 
 func TestOIDCExchange(t *testing.T) {
 	t.Run("prints the token, sends no credentials and writes the docker config", func(t *testing.T) {
@@ -162,7 +162,8 @@ func TestOIDCExchange(t *testing.T) {
 		srv := newSupplyChainServer(t, http.StatusOK, exchangeReply)
 
 		res := runOA(t, srv.Server, "from.stdin.jwt", "--format", "json", "oidc", "exchange", "--token-file", "-")
-		if res.code != 0 || !strings.Contains(res.stdout, `"expires_in": 900`) {
+		if res.code != 0 || !strings.Contains(res.stdout, `"expires_in": 900`) ||
+			!strings.Contains(res.stdout, `"id": "6f1c2f0e-3b52-4c1e-9a8e-0a7d5d3e2b11"`) {
 			t.Fatalf("exit %d, stdout %q, stderr %q", res.code, res.stdout, res.stderr)
 		}
 

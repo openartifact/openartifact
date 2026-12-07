@@ -86,6 +86,7 @@ func TestOpenAPISpecMatchesRoutes(t *testing.T) {
 	NewFederationHandler(nil, nil, nil, nil, false, nil).RegisterAuthed(r)
 	NewCleanupHandler(nil, nil, nil, nil).RegisterAuthed(r)
 	NewCurationHandler(nil, nil, nil, nil).RegisterAuthed(r)
+	NewClientSetupHandler(nil, nil, nil, "").RegisterAuthed(r)
 	NewDockerGCHandler(nil, nil, nil, nil).RegisterAuthed(r)
 	NewTrashHandler(nil, nil, nil).RegisterAuthed(r)
 	NewBundlesHandler(nil, nil, nil).RegisterAuthed(r)

@@ -78,6 +78,9 @@ type oidcExchangeRequest struct {
 }
 
 type oidcExchangeResponse struct {
+	// ID is the id of the issued token: the job can revoke it with
+	// DELETE /api/v1/auth/tokens/self when it is done.
+	ID          string `json:"id"`
 	AccessToken string `json:"access_token"`
 	TokenType   string `json:"token_type"`
 	ExpiresIn   int    `json:"expires_in"`
@@ -141,6 +144,7 @@ func (h *OIDCExchangeHandler) handleExchange(w http.ResponseWriter, r *http.Requ
 
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, oidcExchangeResponse{
+		ID:          token.ID,
 		AccessToken: secret,
 		TokenType:   "Bearer",
 		ExpiresIn:   policy.TokenTTLSeconds,

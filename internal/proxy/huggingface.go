@@ -1002,10 +1002,11 @@ var HuggingFaceHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 	Serve:     (*Service).serveHuggingFace,
 	Immutable: hfImmutable,
 	// Everything but the files themselves is a small document.
-	IsMetadata: func(key string) bool { return !strings.HasPrefix(key, hfFileDir) },
-	Published:  (*Service).hfPublished,
-	Versions:   (*Service).hfVersions,
-	BlobPath:   presign.HuggingFaceBlobPath,
+	IsMetadata:  func(key string) bool { return !strings.HasPrefix(key, hfFileDir) },
+	Published:   (*Service).hfPublished,
+	Versions:    (*Service).hfVersions,
+	PackageKeys: (*Service).hfPackageKeys,
+	BlobPath:    presign.HuggingFaceBlobPath,
 }
 
 // hfImmutable: files, their metadata, commit histories and tree listings are
@@ -1107,4 +1108,11 @@ func (c *hfCall) cachedVersions(ctx context.Context) []DatedVersion {
 	}
 
 	return out
+}
+
+// hfPackageKeys is Hooks.PackageKeys: the cache key of the info document of the repository.
+func (s *Service) hfPackageKeys(_ context.Context, repo *models.Repository, pkg string) []string {
+	c := &hfCall{s: s, repo: repo, req: hfSplitPackage(pkg)}
+
+	return []string{c.infoDoc("", false).key}
 }

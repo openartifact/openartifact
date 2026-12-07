@@ -921,9 +921,10 @@ func extractLegacyKey(r *http.Request, bearer, basicSecret string) string {
 
 // isSelfServiceRequest reports whether the request targets one of the endpoints
 // that operate solely on the caller's own account and therefore bypass the
-// permission evaluator. Everything except reading one's own identity requires
-// an interactive session: API tokens must not be able to mint further tokens
-// or change passwords, and the legacy key has no account at all.
+// permission evaluator. Everything except reading one's own identity and
+// revoking the calling token itself requires an interactive session: API tokens
+// must not be able to mint further tokens, revoke other ones or change
+// passwords, and the legacy key has no account at all.
 func isSelfServiceRequest(r *http.Request, principal *auth.Principal) bool {
 	// A service account has no profile; it falls through to the evaluator and
 	// is refused on every /api/v1 route.
@@ -939,6 +940,12 @@ func isSelfServiceRequest(r *http.Request, principal *auth.Principal) bool {
 
 	if rest, ok := strings.CutPrefix(path, "/api/v1/telemetry/"); ok {
 		return isFrontendTelemetryRequest(method, rest, principal)
+	}
+
+	// An API token may revoke itself. The route names no token, so it cannot
+	// reach another one; the handler refuses a session, which has no token.
+	if path == "/api/v1/auth/tokens/self" {
+		return method == http.MethodDelete && principal.UserID != nil
 	}
 
 	if principal.Credential != auth.CredentialSession || principal.UserID == nil {
@@ -1161,13 +1168,21 @@ func isFilteredListRoute(method string, segs []string) bool {
 
 // isReadOnlyRoute reports whether (method, segs) is a read-only route with its
 // own scope: GET repository/{name}, the security findings routes, the
-// counts-only repository security summary, the availability explanation or the
-// repository's activity.
+// counts-only repository security summary, the availability explanation, the
+// client setup or the repository's activity.
 func isReadOnlyRoute(method string, segs []string) bool {
 	return isSafeMethod(method) && (len(segs) == 2 && segs[0] == "repository" && isPlainName(segs[1]) ||
 		isSecurityFindingsRoute(method, segs) || isRepoSecuritySummaryRoute(method, segs) ||
 		isRepoAvailabilityRoute(segs) || isRepoActivityRoute(method, segs) || isRepoAttestationsReadRoute(segs) ||
-		isRepoGateRoute(segs)) || isRepoAvailabilityBatchRoute(method, segs)
+		isRepoGateRoute(segs) || isRepoClientSetupRoute(segs)) || isRepoAvailabilityBatchRoute(method, segs)
+}
+
+// isRepoClientSetupRoute reports whether segs (of an /api/v1/ path) is
+// repositories/{name}/client-setup, how to point package clients at the
+// repository (the caller's method is already known to be safe): readable by
+// anyone who can read the repository, like the URL it explains.
+func isRepoClientSetupRoute(segs []string) bool {
+	return len(segs) == 3 && segs[0] == "repositories" && isPlainName(segs[1]) && segs[2] == "client-setup"
 }
 
 // isRepoAvailabilityBatchRoute reports whether method and segs (of an /api/v1/
@@ -1219,7 +1234,7 @@ func classifyReadOnlyRoute(segs []string) routeScope {
 	}
 
 	// A repository, its counts-only security summary, its availability
-	// explanation or its activity: anyone who can read it (the activity handler
+	// explanation, its client setup or its activity: anyone who can read it (the activity handler
 	// narrows what each caller sees).
 	return routeScope{action: "read", repoName: segs[1]}
 }

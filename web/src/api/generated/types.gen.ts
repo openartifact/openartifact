@@ -479,6 +479,10 @@ export type OidcTrustPolicy = {
 
 export type OidcExchangeResponse = {
     /**
+     * Id of the issued token. The job can revoke it when it is done with `DELETE /api/v1/auth/tokens/self`.
+     */
+    id?: string;
+    /**
      * A deploy token (`oa_dep_...`) of the service account.
      */
     access_token?: string;
@@ -947,6 +951,66 @@ export type ProxyVersion = {
     reasons: Array<AvailabilityReason>;
 };
 
+export type ClientSetupAuth = {
+    /**
+     * What a client sends as its credential: an API token.
+     */
+    secret: string;
+    /**
+     * The user name a client that asks for one is given.
+     */
+    username: string;
+};
+
+/**
+ * Where a client keeps the credential of a repository. It names places, never a secret.
+ */
+export type ClientSetupCredential = {
+    /**
+     * Environment variables to set: ones the client reads itself, or `OA_TOKEN` where the snippet or note references the token from the client's config.
+     */
+    env?: Array<string>;
+    /**
+     * The client's config or credential files, project-level first.
+     */
+    files?: Array<string>;
+    /**
+     * How to wire the two together.
+     */
+    note: string;
+};
+
+export type ClientSetupClient = {
+    /**
+     * The client tool, as `client` selects it (for example `npm`, `pip`, `dnf / yum`).
+     */
+    client: string;
+    /**
+     * The commands or config that point the client at the repository. Credentials are the literal `<USERNAME>` and `<TOKEN>` placeholders.
+     */
+    configure: string;
+    /**
+     * The commands that publish to the repository; absent for a read-only repository or a client that cannot publish.
+     */
+    publish?: string;
+    credentials?: ClientSetupCredential;
+};
+
+export type ClientSetupResponse = {
+    repository: string;
+    /**
+     * The repository's package format.
+     */
+    format: string;
+    type: 'hosted' | 'proxy' | 'group';
+    /**
+     * The native base URL package clients use for the repository, built from the server's public origin (`BASE_URL`, else the request's).
+     */
+    base_url: string;
+    auth: ClientSetupAuth;
+    clients: Array<ClientSetupClient>;
+};
+
 export type ProxyVersionsResponse = {
     /**
      * False when the repository's format cannot list the versions of a package or the metadata is not cached yet; versions is then empty.
@@ -1001,7 +1065,7 @@ export type AvailabilityBatchResult = AvailabilityResponse & {
     package: string;
     version: string;
     /**
-     * available: the version can be installed. held: it exists but a hold applies (see reasons). not_found: no repository consulted has it. unknown: a proxy has not cached the package's metadata, so whether it has the version cannot be told.
+     * available: the version can be installed. held: it exists but a hold applies (see reasons). not_found: no repository consulted has it, or the upstream of a proxy answered 404 or 410 for the package and the proxy remembers it. unknown: a proxy has not cached the package's metadata and holds no such answer, so whether it has the version cannot be told.
      */
     status: 'available' | 'held' | 'not_found' | 'unknown';
     /**
@@ -4533,6 +4597,39 @@ export type PostApiV1AuthTokensResponses = {
 };
 
 export type PostApiV1AuthTokensResponse = PostApiV1AuthTokensResponses[keyof PostApiV1AuthTokensResponses];
+
+export type DeleteApiV1AuthTokensSelfData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/auth/tokens/self';
+};
+
+export type DeleteApiV1AuthTokensSelfErrors = {
+    /**
+     * The request is authenticated with a login session, which has no token to revoke
+     */
+    400: Error;
+    /**
+     * Not authenticated
+     */
+    401: Error;
+    /**
+     * Forbidden
+     */
+    403: Error;
+};
+
+export type DeleteApiV1AuthTokensSelfError = DeleteApiV1AuthTokensSelfErrors[keyof DeleteApiV1AuthTokensSelfErrors];
+
+export type DeleteApiV1AuthTokensSelfResponses = {
+    /**
+     * Token revoked
+     */
+    204: void;
+};
+
+export type DeleteApiV1AuthTokensSelfResponse = DeleteApiV1AuthTokensSelfResponses[keyof DeleteApiV1AuthTokensSelfResponses];
 
 export type DeleteApiV1AuthTokensByIdData = {
     body?: never;
@@ -13601,6 +13698,10 @@ export type PostApiV1BundlesByNameByVersionPromoteData = {
          */
         target_repo?: string;
         notes?: string;
+        /**
+         * Check the promotion without making it: the response says what a real one would copy, and fails with the error a real one would, but nothing is copied, recorded, charged to the quota or announced (no audit event, no webhook). The caller needs the same permissions as for a real promotion. The quota check is advisory.
+         */
+        dry_run?: boolean;
     };
     path: {
         name: string;
@@ -13650,11 +13751,15 @@ export type PostApiV1BundlesByNameByVersionPromoteError = PostApiV1BundlesByName
 
 export type PostApiV1BundlesByNameByVersionPromoteResponses = {
     /**
-     * Promoted
+     * Promoted, or with `dry_run` what would be promoted
      */
     200: {
         /**
-         * The recorded bundle promotion (status success)
+         * Present and true when the request was a dry run
+         */
+        dry_run?: boolean;
+        /**
+         * The recorded bundle promotion (status success). For a dry run, the promotion that would be recorded: bundle_id, from_stage, to_stage, target_repo_id and item_count only.
          */
         promotion?: {
             [key: string]: unknown;
@@ -14081,6 +14186,46 @@ export type GetApiV1RepositoriesByNameProxyVersionsResponses = {
 };
 
 export type GetApiV1RepositoriesByNameProxyVersionsResponse = GetApiV1RepositoriesByNameProxyVersionsResponses[keyof GetApiV1RepositoriesByNameProxyVersionsResponses];
+
+export type GetApiV1RepositoriesByNameClientSetupData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Only this client, for example `npm` or `twine`; every client of the format when omitted.
+         */
+        client?: string;
+    };
+    url: '/api/v1/repositories/{name}/client-setup';
+};
+
+export type GetApiV1RepositoriesByNameClientSetupErrors = {
+    /**
+     * Malformed request, for example a `client` value that holds a NUL byte
+     */
+    400: Error;
+    /**
+     * No read access to the repository
+     */
+    403: Error;
+    /**
+     * Repository not found, or the format has no such client
+     */
+    404: Error;
+};
+
+export type GetApiV1RepositoriesByNameClientSetupError = GetApiV1RepositoriesByNameClientSetupErrors[keyof GetApiV1RepositoriesByNameClientSetupErrors];
+
+export type GetApiV1RepositoriesByNameClientSetupResponses = {
+    /**
+     * The client setup
+     */
+    200: ClientSetupResponse;
+};
+
+export type GetApiV1RepositoriesByNameClientSetupResponse = GetApiV1RepositoriesByNameClientSetupResponses[keyof GetApiV1RepositoriesByNameClientSetupResponses];
 
 export type DeleteApiV1RepositoriesByNameCleanupPoliciesByIdData = {
     body?: never;

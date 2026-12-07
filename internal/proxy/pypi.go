@@ -286,12 +286,13 @@ var PyPIHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 	CurationFromPath: true,
 	Serve:            (*Service).servePyPI,
 	// Distribution files (and their PEP 658 metadata), not the index pages.
-	Immutable:  func(key string) bool { return strings.HasPrefix(key, "files/") },
-	IsMetadata: func(key string) bool { return !strings.HasPrefix(key, "files/") },
-	BlobPath:   presign.PyPIBlobPath,
-	Published:  (*Service).pypiPublished,
-	Versions:   (*Service).pypiVersions,
-	VersionKey: pypisimple.VersionKey,
+	Immutable:   func(key string) bool { return strings.HasPrefix(key, "files/") },
+	IsMetadata:  func(key string) bool { return !strings.HasPrefix(key, "files/") },
+	BlobPath:    presign.PyPIBlobPath,
+	Published:   (*Service).pypiPublished,
+	Versions:    (*Service).pypiVersions,
+	PackageKeys: (*Service).pypiPackageKeys,
+	VersionKey:  pypisimple.VersionKey,
 }
 
 // pypiPublished dates version of project (a release, in the spelling of its file
@@ -318,4 +319,9 @@ func (s *Service) pypiPublished(ctx context.Context, repo *models.Repository, pr
 	published := pypisimple.NewReleases(project, files).PublishedVersion(version)
 
 	return published, !published.IsZero()
+}
+
+// pypiPackageKeys is Hooks.PackageKeys: the cache key of the project page.
+func (s *Service) pypiPackageKeys(_ context.Context, _ *models.Repository, project string) []string {
+	return []string{pypiProjectKey(pypisimple.NormalizeName(project))}
 }

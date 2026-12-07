@@ -799,10 +799,18 @@ func nugetImmutable(key string) bool {
 
 // NuGetHooks is the proxy hooks of the nuget format.
 var NuGetHooks = Hooks{ //nolint:gochecknoglobals // format hook table
-	Serve:      (*Service).serveNuGet,
-	Immutable:  nugetImmutable,
-	IsMetadata: func(key string) bool { return !strings.HasPrefix(key, nugetPackageDir) },
-	Published:  (*Service).nugetPublished,
-	Versions:   (*Service).nugetVersionList,
-	BlobPath:   presign.NuGetBlobPath,
+	Serve:       (*Service).serveNuGet,
+	Immutable:   nugetImmutable,
+	IsMetadata:  func(key string) bool { return !strings.HasPrefix(key, nugetPackageDir) },
+	Published:   (*Service).nugetPublished,
+	Versions:    (*Service).nugetVersionList,
+	PackageKeys: (*Service).nugetPackageKeys,
+	BlobPath:    presign.NuGetBlobPath,
+}
+
+// nugetPackageKeys is Hooks.PackageKeys: the cache key of the flat container version list and the registration index.
+func (s *Service) nugetPackageKeys(_ context.Context, _ *models.Repository, id string) []string {
+	id = strings.ToLower(id)
+
+	return []string{nugetMetaDoc(nugetPath{kind: nugetVersions, id: id}).key, nugetMetaDoc(nugetPath{kind: nugetRegIndex, id: id}).key}
 }

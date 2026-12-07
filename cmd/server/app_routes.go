@@ -320,6 +320,8 @@ func (a *app) registerRepositoryRoutes() {
 
 	curationHandler.RegisterAuthed(authedAPI)
 
+	api.NewClientSetupHandler(db, log, evaluator, a.cfg.ClientBaseURL()).RegisterAuthed(authedAPI)
+
 	api.NewDockerGCHandler(db, log, evaluator, w.dockerGC).RegisterAuthed(authedAPI)
 
 	api.NewTrashHandler(db, log, evaluator).

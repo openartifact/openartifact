@@ -19,7 +19,7 @@ import (
 )
 
 const (
-	promoteUsage = "Usage: oa promote <name> <version> --stage S [--target-repo R] [--notes T]"
+	promoteUsage = "Usage: oa promote <name> <version> --stage S [--target-repo R] [--notes T] [--dry-run]"
 
 	// maxItemsPerRequest is the most items the server takes in one add request.
 	maxItemsPerRequest = 500
@@ -50,6 +50,8 @@ type promotedOut struct {
 	Copied     int    `json:"copied"`
 	Existing   int    `json:"existing"`
 	Replaced   int    `json:"replaced"`
+	// DryRun marks a promotion that was only checked: nothing was copied.
+	DryRun bool `json:"dry_run,omitempty"`
 }
 
 // bundleOut is the document every bundle command and promote print under
@@ -124,8 +126,13 @@ func (o bundleOut) text() string {
 	}
 
 	if p := o.Promoted; p != nil {
-		fmt.Fprintf(&b, "\nPromoted to %s (%s): %d item(s), %d copied, %d already present, %d replaced",
-			p.Stage, p.TargetRepo, p.Items, p.Copied, p.Existing, p.Replaced)
+		lead := "Promoted to"
+		if p.DryRun {
+			lead = "Dry run, nothing promoted. Would promote to"
+		}
+
+		fmt.Fprintf(&b, "\n%s %s (%s): %d item(s), %d copied, %d already present, %d replaced",
+			lead, p.Stage, p.TargetRepo, p.Items, p.Copied, p.Existing, p.Replaced)
 	}
 
 	return b.String()
@@ -648,8 +655,12 @@ func bundleShow(ctx context.Context, api *ciAPI, name, version string) (bundleOu
 
 func newPromoteCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:               "promote <name> <version> --stage S",
-		Short:             "Promote a sealed bundle to a pipeline stage",
+		Use:   "promote <name> <version> --stage S",
+		Short: "Promote a sealed bundle to a pipeline stage",
+		Long: "Copy a sealed bundle's items into the repository of a pipeline stage, without moving any bytes, and move the " +
+			"bundle to that stage. --dry-run runs every check of a real promotion (stage order, required checks, permissions, " +
+			"conflicts in the target, quarantine, license policy, quota) and reports what would be copied, but changes nothing: " +
+			"no copy, no promotion record, no audit event, no webhook. Needs read on the source repositories and write on the target.",
 		Args:              usageArgs(2, 2),
 		ValidArgsFunction: bundleNameVersion(),
 	}
@@ -657,6 +668,7 @@ func newPromoteCmd(a *app) *cobra.Command {
 	stage := cmd.Flags().String("stage", "", "Pipeline stage to promote to (required)")
 	target := cmd.Flags().String("target-repo", "", "Repository to promote into (default: the one the stage fixes)")
 	notes := cmd.Flags().String("notes", "", "Promotion notes")
+	dryRun := cmd.Flags().Bool("dry-run", false, "Check the promotion and show what would be copied; change nothing")
 
 	flagValues(cmd, "target-repo", a.repoNames())
 
@@ -666,14 +678,14 @@ func newPromoteCmd(a *app) *cobra.Command {
 		}
 
 		return runBundle(a, func(ctx context.Context, api *ciAPI) (bundleOut, error) {
-			return promote(ctx, api, args[0], args[1], *stage, *target, *notes)
+			return promote(ctx, api, args[0], args[1], *stage, *target, *notes, *dryRun)
 		})
 	}
 
 	return cmd
 }
 
-func promote(ctx context.Context, api *ciAPI, name, version, stage, target, notes string) (bundleOut, error) {
+func promote(ctx context.Context, api *ciAPI, name, version, stage, target, notes string, dryRun bool) (bundleOut, error) {
 	base := bundleAPIPath(name, version)
 
 	var report struct {
@@ -687,7 +699,11 @@ func promote(ctx context.Context, api *ciAPI, name, version, stage, target, note
 		Replaced int `json:"replaced"`
 	}
 
-	body := map[string]string{"to_stage": stage, "target_repo": target, "notes": notes}
+	body := map[string]any{"to_stage": stage, "target_repo": target, "notes": notes}
+	if dryRun {
+		body["dry_run"] = true
+	}
+
 	if err := api.call(ctx, http.MethodPost, base+"/promote", body, &report); err != nil {
 		return bundleOut{}, err
 	}
@@ -705,7 +721,7 @@ func promote(ctx context.Context, api *ciAPI, name, version, stage, target, note
 	out := api.bundleOut(doc)
 	out.Promoted = &promotedOut{
 		Stage: report.Promotion.ToStage, TargetRepo: targetName, Items: report.Promotion.ItemCount,
-		Copied: report.Copied, Existing: report.Existing, Replaced: report.Replaced,
+		Copied: report.Copied, Existing: report.Existing, Replaced: report.Replaced, DryRun: dryRun,
 	}
 
 	return out, nil

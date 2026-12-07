@@ -523,7 +523,13 @@ var RubyGemsHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 
 		return true
 	},
-	Published: (*Service).rubygemsPublished,
-	Versions:  (*Service).rubygemsVersions,
-	BlobPath:  presign.RubyGemsBlobPath,
+	Published:   (*Service).rubygemsPublished,
+	Versions:    (*Service).rubygemsVersions,
+	PackageKeys: (*Service).rubygemsPackageKeys,
+	BlobPath:    presign.RubyGemsBlobPath,
+}
+
+// rubygemsPackageKeys is Hooks.PackageKeys: the cache key of the compact index info file and the versions API document.
+func (s *Service) rubygemsPackageKeys(_ context.Context, _ *models.Repository, gem string) []string {
+	return []string{rubygemsInfoDoc(gem).key, rubygemsAPIDoc(gem).key}
 }

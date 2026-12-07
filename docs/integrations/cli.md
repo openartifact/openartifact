@@ -133,7 +133,7 @@ Commands marked *admin* need the global `manage` permission. IDs are the values 
 | `props` | `list <repo> <artifact-id>`, `set <repo> <artifact-id> <key> <value>`, `delete <repo> <artifact-id> <key>`, `search <repo> <key> <value>` |
 | `upload` | `<repo> <file\|glob>... [--target-path P] [--flat] [--version V] [--property k=v]... [--build-name N] [--build-number M] [--build-url U] [--vcs-revision SHA]`: upload files with build properties, see [CI commands](#ci-commands) |
 | `bundle` | `create <name> <version> [--description D] [--pipeline P]`, `add <name> <version> (--repo R --path P... \| --from-build NAME/NUMBER [--repo R]...)`, `seal <name> <version> [--gpg-key K]`, `show <name> <version>`: [release bundles](../repositories/release-bundles.md) for CI, see [CI commands](#ci-commands) |
-| `promote` | `<name> <version> --stage S [--target-repo R] [--notes T]`: promote a sealed bundle, see [CI commands](#ci-commands) |
+| `promote` | `<name> <version> --stage S [--target-repo R] [--notes T] [--dry-run]`: promote a sealed bundle, see [CI commands](#ci-commands) |
 | `delta` | `list <repo> <pkg-id>`, `get <repo> <pkg-id> --from <sha256> <dest>` |
 | `apply`, `diff`, `export` *admin* | `apply -f PATH [flags]`, `diff -f PATH [flags]` (exits 2 when there are changes), `export [--kind K] [--with-members] [-o DIR]`: declarative configuration from YAML manifests, flags in [Declarative commands](#declarative-commands) |
 | `import` | `nexus\|artifactory ...`, see [Importing](#importing-from-nexus-or-artifactory) |
@@ -204,6 +204,10 @@ oa trash purge --repo my-repo --all --yes      # empty that repository's trash (
 ### Copy and move
 
 `oa cp <source> <target> <package>@<version>` copies a package version into another hosted repository of the same format and `oa mv` moves it (the source files go to the source's trash). Both take `--dry-run`, `--force` (administrators) and, instead of a version, `--sha256` with an optional `--path`. See [Copy and move](../repositories/copy-and-move.md).
+
+### Client setup
+
+`oa setup <repo>` prints the repository's base URL and, for each client of its format, the commands that configure and publish to it and where the client keeps its credential (the snippets of the web UI, with `<USERNAME>` and `<TOKEN>` as placeholders). `--client npm` keeps one client; `--format json` prints the document of [`GET /api/v1/repositories/{name}/client-setup`](ci.md#configure-package-clients-from-a-script).
 
 ### Transfers
 
@@ -308,14 +312,14 @@ oa --format json bundle add    <name> <version> --repo R --path P [--path P]...
 oa --format json bundle add    <name> <version> --from-build NAME/NUMBER [--repo R]...
 oa --format json bundle seal   <name> <version> [--gpg-key K]
 oa --format json bundle show   <name> <version>
-oa --format json promote       <name> <version> --stage S [--target-repo R] [--notes T]
+oa --format json promote       <name> <version> --stage S [--target-repo R] [--notes T] [--dry-run]
 ```
 
 - `create` makes a [draft bundle](../repositories/release-bundles.md); `--pipeline` attaches an existing pipeline by name.
 - `add --repo R --path P...` adds artifacts of one repository by their path as `oa upload` printed it (deb and rpm: the stored file name; Ivy and sbt: the repository path; Maven: the repository path; raw: the path). A path that matches nothing, or more than one artifact, is an error.
 - `add --from-build NAME/NUMBER` adds every artifact whose properties are `build.name=NAME` and `build.number=NUMBER` (split at the **last** `/`, so `NAME` may contain slashes such as a Jenkins `folder/job/main`). It searches the hosted repositories the token can read, or only the `--repo` ones (repeatable). It is an error when nothing carries both properties. The same content added twice (by repository and SHA-256) counts once.
 - `seal` freezes the bundle; `--gpg-key` signs its manifest with a key id, fingerprint or `config` (the operator hands the id to the job, the key list is admin-only).
-- `promote` copies a sealed bundle into the repository of `--stage`. `--target-repo` is optional when the pipeline stage is bound to a repository.
+- `promote` copies a sealed bundle into the repository of `--stage`. `--target-repo` is optional when the pipeline stage is bound to a repository. `--dry-run` runs every check of the promotion and reports what would be copied, but changes nothing (`promoted` then has `"dry_run": true`, and the bundle keeps its stage).
 
 All bundle commands print the bundle:
 

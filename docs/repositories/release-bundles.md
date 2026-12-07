@@ -181,6 +181,12 @@ Indexes that clients read from the database (cargo, conan, conda, docker, go, he
 
 A docker image whose layer references are not indexed yet (registry GC records them), or whose tag changed during the promotion, is `409 conflict`: retry later. The error body names the offending item (`sha256` and path). Unsupported or mismatched formats are `400 validation_failed`.
 
+### Dry run
+
+Add `"dry_run": true` to the request (or run `oa promote --dry-run`) to find out what a promotion would do before you run it. The server goes through the whole promotion, then rolls it back: the stage order, the stage's [required checks](#required-checks), your permissions, conflicts and immutable releases in the target, quarantine, license policies and the quota. It fails with the error the real promotion would give (for instance `409 artifact_conflict`), and otherwise answers `200` with `"dry_run": true` and the counts and per-item lists of a promotion. Nothing is copied, recorded, charged to the quota, audited or sent to a webhook, and the bundle stays at its stage. `promotion` then names only what would be recorded (`bundle_id`, `from_stage`, `to_stage`, `target_repo_id`, `item_count`), without an id, status or times.
+
+A dry run needs the same permissions as the promotion. The quota check is advisory: another upload can fill the repository before the real promotion, and `?force=true` is honoured so an administrator sees what a forced promotion would replace.
+
 ### Response and side effects
 
 `200` with `{"promotion": {...}, "copied": N, "existing": N, "replaced": N, "items": [...]}`. `copied` and `existing` count artifacts (one item can be several, for instance an npm version or a docker image); each entry of `items` has `sha256`, `artifact_path`, `format` and the `copied`, `existing` and `replaced` artifact lists (`name`, `version`, `path`, `sha256`, `size`). The same record is listed by `GET .../promotions` (`status: success`, `completed_at`, `item_count`, `notes`).
@@ -192,6 +198,8 @@ curl -X POST HOST/api/v1/bundles/shop/2.4.0/promote -H "Authorization: Bearer <T
   -H 'Content-Type: application/json' \
   -d '{"to_stage":"prod","target_repo":"releases","notes":"Release 2.4.0"}'
 ```
+
+Check it first with `"dry_run":true` added to the body.
 
 ## Effects on other features
 
