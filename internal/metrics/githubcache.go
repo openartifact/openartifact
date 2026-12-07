@@ -15,9 +15,9 @@ type GitHubCacheMetrics struct {
 	// failed or refused after bounded retries) or throttled (the lookup
 	// budget was exhausted).
 	Lookups *prometheus.CounterVec
-	// Publications counts publication attempts by result (success, failure).
-	// An attempt cut short by shutdown, or one that found the entry reserved
-	// by another upload, is not counted.
+	// Publications counts publication attempts by result: success, failure or
+	// deferred (the entry is reserved by another upload; no attempt is used up).
+	// An attempt cut short by shutdown is not counted.
 	Publications *prometheus.CounterVec
 	// PublicationsPending is the number of local blobs not yet in the cache.
 	PublicationsPending prometheus.Gauge
@@ -33,7 +33,7 @@ func NewGitHubCacheMetrics() *GitHubCacheMetrics {
 		}, []string{"result"}),
 		Publications: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "openartifact_github_cache_publications_total",
-			Help: "Publication attempts of local blobs to the GitHub Actions cache by result (success, failure).",
+			Help: "Publication attempts of local blobs to the GitHub Actions cache by result: success, failure or deferred (the entry is reserved by another upload).",
 		}, []string{"result"}),
 		PublicationsPending: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "openartifact_github_cache_publications_pending",

@@ -148,6 +148,7 @@ func (p *githubCachePublisher) record(id string, err error) {
 	}
 	if errors.Is(err, ErrGitHubCacheReserved) {
 		state.deferrals++
+		p.store.metrics.Publications.WithLabelValues("deferred").Inc()
 	} else {
 		state.attempts++
 		result := "success"

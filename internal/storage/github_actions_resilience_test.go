@@ -273,8 +273,8 @@ func TestGitHubPublisherDefersReservedEntriesWithoutBurningAttempts(t *testing.T
 			if state.attempts != 0 || state.deferrals != 2*githubPublicationAttempts {
 				t.Fatalf("a held reservation cost attempts: %+v", state)
 			}
-			if publicationCount(store, "failure") != 0 {
-				t.Fatal("a held reservation was counted as a failed publication")
+			if publicationCount(store, "failure") != 0 || publicationCount(store, "deferred") != 2*githubPublicationAttempts {
+				t.Fatal("a held reservation must count as deferred, not as a failed publication")
 			}
 			// Written meanwhile, a new blob is not held up behind it.
 			if ids := store.publisher.fresh(); len(ids) != 0 {
