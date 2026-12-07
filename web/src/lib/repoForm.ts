@@ -38,9 +38,15 @@ export interface RepoForm {
   immutableReleases: boolean
   signPackages: boolean
   honourQuayExpiry: boolean
+  retainCachedFiles: boolean
   mergeProxyVersions: boolean
   federated: boolean
   presign: PresignMode
+}
+
+/** Only a raw proxy can keep every cached file for good. */
+export function retainable(type: RepoType, format: string): boolean {
+  return type === 'proxy' && format === 'raw'
 }
 
 export function emptyRepoForm(overrides: Partial<RepoForm> = {}): RepoForm {
@@ -62,6 +68,7 @@ export function emptyRepoForm(overrides: Partial<RepoForm> = {}): RepoForm {
     immutableReleases: false,
     signPackages: false,
     honourQuayExpiry: false,
+    retainCachedFiles: false,
     mergeProxyVersions: false,
     federated: false,
     presign: 'inherit',
@@ -84,6 +91,7 @@ export function repoFormFrom(r: Repository): RepoForm {
     immutableReleases: r.immutable_releases ?? false,
     signPackages: r.sign_packages ?? false,
     honourQuayExpiry: r.honour_quay_expiry ?? false,
+    retainCachedFiles: r.retain_cached_files ?? false,
     mergeProxyVersions: r.merge_proxy_versions ?? false,
     federated: r.federated ?? false,
     presign: presignModeOf(r),
@@ -140,6 +148,7 @@ export function buildCreateBody(form: RepoForm, ctx: { isAdmin: boolean }): Crea
     ...(form.immutableReleases ? { immutable_releases: true } : {}),
     ...(form.type === 'hosted' && form.format === 'rpm' && form.signPackages ? { sign_packages: true } : {}),
     ...(form.type === 'hosted' && form.format === 'docker' && form.honourQuayExpiry ? { honour_quay_expiry: true } : {}),
+    ...(retainable(form.type, form.format) && form.retainCachedFiles ? { retain_cached_files: true } : {}),
     ...(form.type === 'group' && ctx.isAdmin && form.mergeProxyVersions ? { merge_proxy_versions: true } : {}),
     ...(federationAvailable(form.type, form.format) && form.federated ? { federated: true } : {}),
     ...(form.project && ctx.isAdmin ? { project: form.project } : {}),
@@ -168,6 +177,7 @@ export function buildUpdateBody(form: RepoForm, repo: Repository, ctx: { isAdmin
     // The API answers 403 to non-admins that send these, so only admins send them.
     ...(type === 'hosted' && repo.format === 'rpm' ? { sign_packages: form.signPackages } : {}),
     ...(type === 'hosted' && repo.format === 'docker' ? { honour_quay_expiry: form.honourQuayExpiry } : {}),
+    ...(retainable(type, repo.format) ? { retain_cached_files: form.retainCachedFiles } : {}),
     ...(type === 'group' && ctx.isAdmin ? { merge_proxy_versions: form.mergeProxyVersions } : {}),
     // '' clears the target.
     ...(type === 'group' && groupDeployAvailable(repo.format) ? { deploy_target: form.deployTarget } : {}),
@@ -208,6 +218,7 @@ export function retentionSummary(form: Pick<RepoForm, 'retentionDays' | 'quotaVa
 export function policiesSummary(form: RepoForm): string {
   const parts: string[] = []
   if (form.type === 'hosted' && form.format === 'rpm') parts.push(form.signPackages ? t('rl.policies.signed') : t('rl.policies.unsigned'))
+  if (retainable(form.type, form.format) && form.retainCachedFiles) parts.push(t('rl.policies.retained'))
   parts.push(form.immutableReleases ? t('rl.policies.immutable') : t('rl.policies.mutable'))
   if (federationAvailable(form.type, form.format) && form.federated) parts.push(t('rl.policies.federated'))
   return parts.join(' · ')

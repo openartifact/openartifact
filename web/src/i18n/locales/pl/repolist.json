@@ -64,6 +64,7 @@
   "rl.policies.immutable": "Niezmienne wydania",
   "rl.policies.mutable": "Zmienne wydania",
   "rl.policies.federated": "Sfederowane",
+  "rl.policies.retained": "Pamięć podręczna zachowana",
   "rl.upstream.default": "Domyślny dla formatu",
   "rl.upstream.needed": "Wymagany, ustaw go, aby kontynuować",
   "rl.upstream.required": "Wymagany dla tego formatu.",

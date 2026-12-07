@@ -296,6 +296,8 @@
   "repos.settings.signPackagesHint": "Nowe przesłania są podpisywane aktywnym kluczem GPG. Istniejące pakiety nie są podpisywane ponownie. Wymaga aktywnego klucza.",
   "repos.settings.honourQuayExpiry": "Usuwaj wygasłe obrazy",
   "repos.settings.honourQuayExpiryHint": "Obrazy z adnotacją lub etykietą quay.expires-after są usuwane po upływie tego czasu wraz z podpisami i atestami. Nie można łączyć z niezmiennymi wydaniami.",
+  "repos.settings.retainCachedFiles": "Zachowuj pliki z pamięci podręcznej na stałe",
+  "repos.settings.retainCachedFilesHint": "Pliki, które już są w pamięci podręcznej, są udostępniane bez ponownego pytania upstreamu, zostają, gdy upstream je usunie, i nigdy nie są usuwane przez czyszczenie pamięci podręcznej. Wyłącz opcję, aby wrócić do zwykłego czasu życia pamięci podręcznej.",
   "repos.settings.mergeProxyVersionsAdminOnly": "Tylko administratorzy mogą zmienić to ustawienie.",
   "quota.noneHint": "To repozytorium nie ma limitu przechowywania. Ustaw limit, aby kontrolować, ile miejsca może zajmować.",
   "quota.unlimited": "Bez ograniczeń",

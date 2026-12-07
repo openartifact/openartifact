@@ -1941,6 +1941,7 @@ Counts only; no finding ids, titles or other details.
 | `project` | string | no | Name of the project that owns the repository (the built-in 'system' project unless set at creation or moved). Members of any other project get access to the repository according to their role; see docs/security/rbac.md. |
 | `public` | boolean | no | Whether repository is publicly accessible |
 | `repo_type` | string | no | Repository type. One of: `hosted`, `proxy`, `group`. |
+| `retain_cached_files` | boolean | no | Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached. |
 | `sign_packages` | boolean | no | Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed. |
 | `stats` | [RepositoryStats](#repositorystats) | no | - |
 | `trash_retention_days` | integer | no | Days a deleted item (or the repository itself) stays restorable in the trash before the retention purge removes it. null = the server default (TRASH_RETENTION_DAYS); 0 = no trash, deletes are immediate and permanent. Nullable. Minimum: 0. Maximum: 36500. |

@@ -32,18 +32,19 @@ func (s *purgeSeed) cacheEntry(repoID, key, blobKey string, expiredAgo time.Dura
 func (s *purgeSeed) proxyRepo(name string, maxStale int) string {
 	s.t.Helper()
 
-	org := trashTestOrgID
+	return s.createProxyRepo(&models.Repository{Name: name, Format: "npm", MaxStaleSeconds: maxStale})
+}
 
-	repo := &models.Repository{
-		Name:            name,
-		Format:          "npm",
-		RepoType:        "proxy",
-		ProjectID:       &org,
-		UpstreamURL:     "https://example.com/",
-		MaxStaleSeconds: maxStale,
-	}
+func (s *purgeSeed) createProxyRepo(repo *models.Repository) string {
+	s.t.Helper()
+
+	org := trashTestOrgID
+	repo.RepoType = "proxy"
+	repo.ProjectID = &org
+	repo.UpstreamURL = "https://example.com/"
+
 	if err := s.pg.CreateRepository(context.Background(), repo); err != nil {
-		s.t.Fatalf("CreateRepository(%s): %v", name, err)
+		s.t.Fatalf("CreateRepository(%s): %v", repo.Name, err)
 	}
 
 	return repo.ID
@@ -153,5 +154,50 @@ func TestProxyCacheEvictionPerRepoStaleWindow(t *testing.T) {
 
 	if _, ok := s.blobs.Blobs[sha]; !ok {
 		t.Fatal("blob still referenced by the long-window entry was deleted")
+	}
+}
+
+// A repository that retains its cached files never loses one to eviction, however
+// long ago it expired, while its negative entries and the files of a repository
+// without the setting still go. Both eviction paths (the worker's batched
+// statement and the row-only fallback) keep the files.
+func TestProxyCacheEvictionKeepsRetainedFiles(t *testing.T) {
+	s := newPurgeSeed(t)
+	retained := s.createProxyRepo(&models.Repository{Name: "evict-retained", Format: "raw", MaxStaleSeconds: 60, RetainCachedFiles: true})
+	plain := s.createProxyRepo(&models.Repository{Name: "evict-plain", Format: "raw", MaxStaleSeconds: 60})
+	w := NewProxyCacheWorker(s.pg, s.blobs, testLogger(t))
+
+	_, sha := s.blob("distribution", 48*time.Hour)
+
+	s.cacheEntry(retained, "dist/1.0.zip", sha, 5*365*24*time.Hour)
+	s.cacheEntry(retained, "dist/missing.zip", "", 5*time.Hour)
+	s.cacheEntry(plain, "dist/1.0.zip", sha, 5*365*24*time.Hour)
+
+	if _, err := w.evict(context.Background()); err != nil {
+		t.Fatalf("evict: %v", err)
+	}
+
+	if got := s.count(`SELECT count(*) FROM proxy_cache_entries WHERE repository_id = $1 AND blob_key IS NOT NULL`, retained); got != 1 {
+		t.Fatalf("retained repository has %d cached files, want 1", got)
+	}
+
+	if got := s.count(`SELECT count(*) FROM proxy_cache_entries WHERE repository_id = $1 AND blob_key IS NULL`, retained); got != 0 {
+		t.Fatalf("retained repository kept %d negative entries, want 0", got)
+	}
+
+	if got := s.count(`SELECT count(*) FROM proxy_cache_entries WHERE repository_id = $1`, plain); got != 0 {
+		t.Fatalf("repository without the setting kept %d entries, want 0", got)
+	}
+
+	if _, ok := s.blobs.Blobs[sha]; !ok {
+		t.Fatal("blob of a retained file was deleted from storage")
+	}
+
+	if n := w.deleteRowsOnly(context.Background()); n != 0 {
+		t.Fatalf("row-only eviction deleted %d entries, want 0", n)
+	}
+
+	if got := s.count(`SELECT count(*) FROM proxy_cache_entries WHERE repository_id = $1`, retained); got != 1 {
+		t.Fatalf("retained repository has %d entries after the row-only pass, want 1", got)
 	}
 }

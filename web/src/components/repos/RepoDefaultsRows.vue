@@ -101,6 +101,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <input v-model="form.honourQuayExpiry" type="checkbox" class="mt-0.5 h-4 w-4 rounded accent-[rgb(var(--color-primary))]" />
         <span>{{ t('repos.settings.honourQuayExpiry') }}<span class="block text-xs text-muted">{{ t('repos.settings.honourQuayExpiryHint') }}</span></span>
       </label>
+      <label v-if="retainable(form.type, form.format)" class="flex min-h-11 items-start gap-3 text-sm text-foreground">
+        <input v-model="form.retainCachedFiles" type="checkbox" class="mt-0.5 h-4 w-4 rounded accent-[rgb(var(--color-primary))]" />
+        <span>{{ t('repos.settings.retainCachedFiles') }}<span class="block text-xs text-muted">{{ t('repos.settings.retainCachedFilesHint') }}</span></span>
+      </label>
       <label class="flex min-h-11 items-start gap-3 text-sm text-foreground">
         <input v-model="form.immutableReleases" type="checkbox" class="mt-0.5 h-4 w-4 rounded accent-[rgb(var(--color-primary))]" />
         <span>{{ t('repos.settings.immutableReleases') }}<span class="block text-xs text-muted">{{ t('repos.settings.immutableReleasesHint') }}</span></span>
@@ -143,6 +147,7 @@ import {
   policiesSummary,
   projectSummary,
   retentionError,
+  retainable,
   retentionSummary,
   typeSummary,
   upstreamSummary,

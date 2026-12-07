@@ -62,6 +62,7 @@
   "rl.policies.immutable": "Versions immuables",
   "rl.policies.mutable": "Versions modifiables",
   "rl.policies.federated": "Fédéré",
+  "rl.policies.retained": "Cache conservé",
   "rl.upstream.default": "Valeur par défaut du format",
   "rl.upstream.needed": "Obligatoire, renseignez-le pour continuer",
   "rl.upstream.required": "Obligatoire pour ce format.",

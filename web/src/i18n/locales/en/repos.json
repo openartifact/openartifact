@@ -288,6 +288,8 @@
   "repos.settings.signPackagesHint": "New uploads are signed with the active GPG key. Existing packages are not re-signed. Requires an active key.",
   "repos.settings.honourQuayExpiry": "Delete expired images",
   "repos.settings.honourQuayExpiryHint": "Images carrying the quay.expires-after annotation or label are deleted after that time, together with their signatures and attestations. Cannot be combined with immutable releases.",
+  "repos.settings.retainCachedFiles": "Keep cached files permanently",
+  "repos.settings.retainCachedFilesHint": "Files already cached are served without asking the upstream again, kept when the upstream removes them and never evicted by the cache cleanup. Turn it off to return to the normal cache lifetime.",
   "repos.settings.mergeProxyVersionsAdminOnly": "Only administrators can change this setting.",
   "quota.noneHint": "This repository has no storage limit. Set a quota to control how much space it can use.",
   "quota.unlimited": "Unlimited",

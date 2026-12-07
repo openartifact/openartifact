@@ -61,6 +61,7 @@
   "rl.policies.immutable": "不可变发布",
   "rl.policies.mutable": "可变发布",
   "rl.policies.federated": "已联邦",
+  "rl.policies.retained": "保留缓存",
   "rl.upstream.default": "格式默认值",
   "rl.upstream.needed": "必填，请设置后继续",
   "rl.upstream.required": "此格式必须设置。",
