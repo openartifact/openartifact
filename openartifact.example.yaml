@@ -236,8 +236,8 @@ ai:
   provider: "openai"   # openai | azure | ollama | custom (custom needs baseUrl)
   # baseUrl: "https://api.openai.com/v1"
   # apiKey: "CHANGE_ME"
-  model: "gpt-4o-mini"
-  maxTokens: 1024
+  model: "gpt-6-luna"
+  maxTokens: 4096
   timeoutSecs: 30
   # systemPrompt: ""  # leave empty to use built-in prompt
 
