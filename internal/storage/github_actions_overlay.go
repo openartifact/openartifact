@@ -301,17 +301,26 @@ func (s *GitHubActionsBlobStore) Publish(ctx context.Context, id string) error {
 	}
 	data, err := s.local.Get(ctx, id)
 	if err != nil {
-		if s.publisher != nil {
-			s.publisher.record(id, err)
-		}
+		s.recordPublication(ctx, id, err)
 		return err
 	}
 	defer data.Close()
 	_, err = s.remote.Put(ctx, data, map[string]string{"sha256": id})
-	if s.publisher != nil {
-		s.publisher.record(id, err)
-	}
+	s.recordPublication(ctx, id, err)
 	return err
+}
+
+// recordPublication counts the outcome of one attempt. An attempt the caller
+// abandoned (shutdown, cancelled or expired Flush context) says nothing about
+// the entry and is not counted; an upload that outran its own attempt timeout is.
+func (s *GitHubActionsBlobStore) recordPublication(ctx context.Context, id string, err error) {
+	if s.publisher == nil {
+		return
+	}
+	if err != nil && ctx.Err() != nil && !errors.Is(context.Cause(ctx), errGitHubPublicationTimeout) {
+		return
+	}
+	s.publisher.record(id, err)
 }
 
 // Get fills the local store once per digest. Waiters can cancel independently.

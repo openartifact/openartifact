@@ -14,8 +14,19 @@ import (
 	"time"
 )
 
-// A failing blob gets a bounded number of publication attempts per job.
+// A failing blob gets a bounded number of failed publication attempts per job:
+// the first one when it is queued, the others on the worker's retry interval.
 const githubPublicationAttempts = 3
+
+// githubPublicationRetryInterval spaces the retries of failed entries.
+const githubPublicationRetryInterval = 30 * time.Second
+
+// githubPublicationAttemptTimeout bounds one upload by the background worker.
+const githubPublicationAttemptTimeout = 2 * time.Minute
+
+// errGitHubPublicationTimeout is the cause of an upload that ran out of time. It
+// counts as a failed attempt, unlike a cancellation by the caller.
+var errGitHubPublicationTimeout = errors.New("github-actions: publication attempt timed out")
 
 type githubPublication struct {
 	attempts  int
@@ -36,6 +47,9 @@ type githubCachePublisher struct {
 	startOnce  sync.Once
 	stopOnce   sync.Once
 	cancel     context.CancelFunc
+	// tick paces the retries of failed entries; nil means a ticker of
+	// githubPublicationRetryInterval started by run.
+	tick <-chan time.Time
 }
 
 func newGitHubCachePublisher(store *GitHubActionsBlobStore) *githubCachePublisher {
@@ -87,14 +101,27 @@ func (p *githubCachePublisher) record(id string, err error) {
 	p.entries[id] = state
 }
 
-func (p *githubCachePublisher) snapshot() []string {
+// snapshot lists the entries still eligible for publication: never attempted,
+// or failed with attempts left.
+func (p *githubCachePublisher) snapshot() []string { return p.eligible(false) }
+
+// fresh lists the eligible entries that were never attempted. A woken worker
+// publishes only these, so a burst of writes during an outage does not use up
+// the attempts of an entry that already failed.
+func (p *githubCachePublisher) fresh() []string { return p.eligible(true) }
+
+func (p *githubCachePublisher) eligible(freshOnly bool) []string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var ids []string
 	for id, state := range p.entries {
-		if !state.done && !state.permanent && state.attempts < githubPublicationAttempts {
-			ids = append(ids, id)
+		if state.done || state.permanent || state.attempts >= githubPublicationAttempts {
+			continue
 		}
+		if freshOnly && state.attempts > 0 {
+			continue
+		}
+		ids = append(ids, id)
 	}
 	sort.Strings(ids)
 	return ids
@@ -131,20 +158,29 @@ func (s *GitHubActionsBlobStore) StartPublisher() {
 	})
 }
 
+// run publishes new entries as soon as they are queued and retries failed ones
+// on every tick of the retry interval.
 func (p *githubCachePublisher) run(ctx context.Context) {
 	defer close(p.done)
-	timer := time.NewTicker(30 * time.Second)
-	defer timer.Stop()
+	ticks := p.tick
+	if ticks == nil {
+		timer := time.NewTicker(githubPublicationRetryInterval)
+		defer timer.Stop()
+		ticks = timer.C
+	}
 	for {
+		var ids []string
 		select {
 		case <-p.stop:
 			return
 		case <-ctx.Done():
 			return
 		case <-p.wake:
-		case <-timer.C:
+			ids = p.fresh()
+		case <-ticks:
+			ids = p.snapshot()
 		}
-		for _, id := range p.snapshot() {
+		for _, id := range ids {
 			select {
 			case <-p.stop:
 				return
@@ -152,7 +188,7 @@ func (p *githubCachePublisher) run(ctx context.Context) {
 				return
 			default:
 			}
-			attemptCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			attemptCtx, cancel := context.WithTimeoutCause(ctx, githubPublicationAttemptTimeout, errGitHubPublicationTimeout)
 			err := p.store.Publish(attemptCtx, id)
 			cancel()
 			if err != nil {

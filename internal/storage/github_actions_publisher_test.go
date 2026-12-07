@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 )
@@ -253,5 +254,150 @@ func TestGitHubPublisherSeedsExistingLocalBlobs(t *testing.T) {
 	}
 	if ids := store.publisher.snapshot(); len(ids) != 1 || ids[0] != id {
 		t.Fatalf("existing file was not queued at startup: %v", ids)
+	}
+}
+
+// newGitHubRetryPublisher starts an immediate-mode worker whose retry ticks the
+// test sends itself, with every reservation refused until the test clears it.
+func newGitHubRetryPublisher(t *testing.T) (*githubCacheFake, *GitHubActionsBlobStore, chan time.Time) {
+	t.Helper()
+	fake, store := newGitHubOverlay(t)
+	store.publish = true
+	store.immediate = true
+	store.publisher = newGitHubCachePublisher(store)
+	ticks := make(chan time.Time)
+	store.publisher.tick = ticks
+	fake.mu.Lock()
+	fake.failMethod = "CreateCacheEntry"
+	fake.mu.Unlock()
+	store.StartPublisher()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = store.ClosePublisher(ctx)
+	})
+	return fake, store, ticks
+}
+
+func putGitHubTestBlob(t *testing.T, store *GitHubActionsBlobStore, content string) string {
+	t.Helper()
+	id := githubTestDigest([]byte(content))
+	if _, err := store.Put(t.Context(), bytes.NewReader([]byte(content)), map[string]string{"sha256": id}); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func githubPublicationState(p *githubCachePublisher, id string) githubPublication {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.entries[id]
+}
+
+func waitGitHubPublication(t *testing.T, p *githubCachePublisher, id, what string, ok func(githubPublication) bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for !ok(githubPublicationState(p, id)) {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: %+v", what, githubPublicationState(p, id))
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestGitHubPublisherWriteBurstKeepsFailedAttempts(t *testing.T) {
+	_, store, _ := newGitHubRetryPublisher(t)
+	p := store.publisher
+	failed := putGitHubTestBlob(t, store, "fails during the outage")
+	waitGitHubPublication(t, p, failed, "first attempt not made", func(s githubPublication) bool { return s.attempts == 1 })
+	// Each write wakes the worker. The worker finishes a pass over the new entry
+	// before it can look at the failed one again.
+	for i := range 2 * githubPublicationAttempts {
+		id := putGitHubTestBlob(t, store, "written during the outage "+string(rune('a'+i)))
+		waitGitHubPublication(t, p, id, "new entry not attempted", func(s githubPublication) bool { return s.attempts == 1 })
+	}
+	if got := githubPublicationState(p, failed).attempts; got != 1 {
+		t.Fatalf("writes retried a failed entry: %d attempts, want 1", got)
+	}
+	if ids := p.snapshot(); !slices.Contains(ids, failed) {
+		t.Fatalf("failed entry left the retry set: %v", ids)
+	}
+}
+
+func TestGitHubPublisherRetriesFailedEntryOnTick(t *testing.T) {
+	fake, store, ticks := newGitHubRetryPublisher(t)
+	p := store.publisher
+	failed := putGitHubTestBlob(t, store, "published by a later tick")
+	waitGitHubPublication(t, p, failed, "first attempt not made", func(s githubPublication) bool { return s.attempts == 1 })
+	fake.mu.Lock()
+	fake.failMethod = ""
+	fake.mu.Unlock()
+	// The outage is over, but only a tick retries the failed entry; a write
+	// publishes itself and leaves the failed one waiting.
+	fresh := putGitHubTestBlob(t, store, "published at once")
+	waitGitHubPublication(t, p, fresh, "new entry not published", func(s githubPublication) bool { return s.done })
+	if state := githubPublicationState(p, failed); state.done || state.attempts != 1 {
+		t.Fatalf("failed entry retried before the tick: %+v", state)
+	}
+	ticks <- time.Time{}
+	waitGitHubPublication(t, p, failed, "tick did not retry the failed entry", func(s githubPublication) bool { return s.done })
+	fake.mu.Lock()
+	_, published := fake.objects["openartifact-blob-v1-"+failed]
+	fake.mu.Unlock()
+	if !published {
+		t.Fatal("retried entry is not in the remote cache")
+	}
+}
+
+func TestGitHubPublisherStopsAfterBoundedFailedAttempts(t *testing.T) {
+	_, store, ticks := newGitHubRetryPublisher(t)
+	p := store.publisher
+	id := putGitHubTestBlob(t, store, "never accepted")
+	for want := 1; want <= githubPublicationAttempts; want++ {
+		if want > 1 {
+			ticks <- time.Time{}
+		}
+		waitGitHubPublication(t, p, id, "attempt not made", func(s githubPublication) bool { return s.attempts == want })
+	}
+	if ids := p.snapshot(); len(ids) != 0 {
+		t.Fatalf("exhausted entry is still eligible: %v", ids)
+	}
+}
+
+func TestGitHubPublicationCancellationIsNotAnAttempt(t *testing.T) {
+	_, store := newGitHubOverlay(t)
+	store.publish = true
+	store.publisher = newGitHubCachePublisher(store)
+	expired, expire := context.WithTimeoutCause(t.Context(), time.Nanosecond, errGitHubPublicationTimeout)
+	defer expire()
+	<-expired.Done()
+	canceled, cancel := context.WithCancel(t.Context())
+	cancel()
+	callerDeadline, release := context.WithTimeout(t.Context(), time.Nanosecond)
+	defer release()
+	<-callerDeadline.Done()
+	for _, tt := range []struct {
+		name     string
+		ctx      func() context.Context
+		err      error
+		attempts int
+	}{
+		{"shutdown", func() context.Context { return canceled }, context.Canceled, 0},
+		{"caller deadline", func() context.Context { return callerDeadline }, context.DeadlineExceeded, 0},
+		{"attempt timeout", func() context.Context { return expired }, context.DeadlineExceeded, 1},
+		{"service failure", t.Context, ErrGitHubCacheTransfer, 1},
+		{"service failure after cancellation", func() context.Context { return canceled }, ErrGitHubCacheTransfer, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			id := githubTestDigest([]byte(tt.name))
+			store.publisher.enqueue(id)
+			store.recordPublication(tt.ctx(), id, tt.err)
+			if got := githubPublicationState(store.publisher, id).attempts; got != tt.attempts {
+				t.Fatalf("attempts = %d, want %d", got, tt.attempts)
+			}
+			if tt.attempts == 0 && !slices.Contains(store.publisher.fresh(), id) {
+				t.Fatal("an abandoned attempt left the entry out of the fresh set")
+			}
+		})
 	}
 }

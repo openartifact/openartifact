@@ -100,8 +100,13 @@ storage:
     publishMode: "immediate"
 ```
 
-In immediate mode, one background worker retries failed entries every 30 seconds, with at most
-three publication attempts per blob per job. Digest mismatches and oversized
+In immediate mode, one background worker uploads each new blob as soon as it is
+stored locally and retries a failed blob every 30 seconds. Writes that arrive
+while a blob is waiting for its retry do not trigger an earlier one. A blob gets
+at most three failed attempts per job (the first upload plus two retries, so
+about a minute of outage); after that it is not retried again, not even at
+shutdown, and is reported as unpublished. An attempt cut short by shutdown or by
+a cancelled `Flush` context is not counted. Digest mismatches and oversized
 objects stop retrying immediately and remain reported as failures. The local bytes remain available after a cache
 failure, reservation conflict, or client disconnect.
 
