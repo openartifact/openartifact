@@ -154,3 +154,23 @@ func TestWithoutRetainTheFileIsRevalidatedAndDropped(t *testing.T) {
 		}
 	})
 }
+
+// An HTTP/2 body has no Content-Length or chunked framing in the response, but
+// the stream framing proves it whole, so a retaining proxy keeps it. Only a
+// close-delimited HTTP/1 body is refused.
+func TestCompleteBodyFraming(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		resp http.Response
+		want bool
+	}{
+		{"content-length", http.Response{ProtoMajor: 1, ContentLength: 3}, true},
+		{"chunked", http.Response{ProtoMajor: 1, ContentLength: -1, TransferEncoding: []string{"chunked"}}, true},
+		{"http2 without length", http.Response{ProtoMajor: 2, ContentLength: -1}, true},
+		{"http1 close-delimited", http.Response{ProtoMajor: 1, ContentLength: -1}, false},
+	} {
+		if got := completeBody(&tc.resp); got != tc.want {
+			t.Errorf("%s: completeBody = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

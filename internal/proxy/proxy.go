@@ -953,10 +953,12 @@ func (s *Service) recordNegative(ctx context.Context, repo *models.Repository, k
 
 // completeBody reports whether the response framing proves the body arrived
 // whole: a declared Content-Length (checked against the bytes read) or chunked
-// encoding (a missing terminating chunk is a read error). A close-delimited
-// body cut by a clean FIN looks complete, so it must not be cached for good.
+// encoding (a missing terminating chunk is a read error), or HTTP/2 and later,
+// where a stream the server did not end with END_STREAM is a read error too. A
+// close-delimited HTTP/1 body cut by a clean FIN looks complete, so it must not
+// be cached for good.
 func completeBody(resp *http.Response) bool {
-	return resp.ContentLength >= 0 || slices.Contains(resp.TransferEncoding, "chunked")
+	return resp.ContentLength >= 0 || slices.Contains(resp.TransferEncoding, "chunked") || resp.ProtoMajor >= 2
 }
 
 // pinnable reports whether the response may be cached as immutable: its body is
