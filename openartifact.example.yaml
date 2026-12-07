@@ -76,10 +76,21 @@ database:
   downloadCountFlushInterval: 5s
 
 storage:
-  # type: filesystem | s3 | gcs | azure | garage | seaweedfs | oci
+  # type: filesystem | s3 | gcs | azure | garage | seaweedfs | oci | github-actions
   type: "filesystem"
   # Free-form backend options (env: STORAGE_OPTIONS=key=value,key=value).
   # options: {}
+  # For GitHub Actions Cache v2 (ephemeral CI only):
+  # type: github-actions
+  # options:
+  #   prefix: openartifact-blob-v1
+  #   publish: "false"
+  #   publishMode: "on-close" # or "immediate" to upload while the job runs
+  #   concurrentJobs: "30"
+  #   concurrentPublishers: "1"
+  #   maxLocalBytes: "4294967296"
+  #   maxBlobBytes: "1073741824"
+  # Pass ACTIONS_RESULTS_URL and ACTIONS_RUNTIME_TOKEN from the job environment.
   path: "/var/lib/artifacts"
   # S3 / S3-compatible:
   # type: s3

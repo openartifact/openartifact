@@ -7,14 +7,151 @@ package tiering
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/openartifact/openartifact/internal/storage"
 )
+
+// TestSingleGitHubCacheTierLooksUpLocally pins that an upload lookup against the
+// GitHub Actions cache never reaches the remote cache, as it would through Exists.
+func TestSingleGitHubCacheTierLooksUpLocally(t *testing.T) {
+	var connections atomic.Int32
+
+	server := httptest.NewUnstartedServer(http.NotFoundHandler())
+	server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
+		if state == http.StateNew {
+			connections.Add(1)
+		}
+	}
+	server.StartTLS()
+	t.Cleanup(server.Close)
+	t.Setenv("ACTIONS_RESULTS_URL", server.URL)
+	t.Setenv("ACTIONS_RUNTIME_TOKEN", "test-runtime-secret")
+	t.Setenv("ACTIONS_RUNTIME_TOKEN_FILE", "")
+	t.Setenv("ACTIONS_CACHE_MODE", "")
+
+	primary, err := storage.NewBlobStore(storage.StorageConfig{
+		Type: "github-actions", Path: t.TempDir(), SpoolPath: t.TempDir(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	data := []byte("local to the job")
+	sum := sha256.Sum256(data)
+	sha := hex.EncodeToString(sum[:])
+
+	if _, err := primary.Put(t.Context(), bytes.NewReader(data), map[string]string{"sha256": sha}); err != nil {
+		t.Fatal(err)
+	}
+
+	store := NewStore(NewRegistry(nil, primary, storage.StorageConfig{}, nil), nil, nil, nil, nil)
+
+	if id, found, err := store.ExistsBySHA256(t.Context(), sha); err != nil || !found || id != sha {
+		t.Fatalf("local lookup = %q, %t, %v; want %q, true", id, found, err, sha)
+	}
+
+	if id, found, err := store.ExistsBySHA256(t.Context(), strings.Repeat("a", 64)); err != nil || found || id != "" {
+		t.Fatalf("missing lookup = %q, %t, %v; want a local miss", id, found, err)
+	}
+
+	if n := connections.Load(); n != 0 {
+		t.Fatalf("upload lookup opened %d connections to the remote cache", n)
+	}
+}
+
+// TestSingleFilesystemTierKeepsDigestLookup pins that a filesystem primary
+// answers an upload lookup by the digest as a blob ID, as before the GitHub
+// Actions backend: a blob stored under another ID is not resolved to it.
+func TestSingleFilesystemTierKeepsDigestLookup(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	primary, err := storage.NewBlobStore(storage.StorageConfig{Type: "filesystem", Path: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store := NewStore(NewRegistry(nil, primary, storage.StorageConfig{}, nil), nil, nil, nil, nil)
+
+	// Stored by its digest: found under that ID.
+	data := []byte("content addressed")
+	sum := sha256.Sum256(data)
+	sha := hex.EncodeToString(sum[:])
+
+	if _, err := primary.Put(t.Context(), bytes.NewReader(data), map[string]string{"sha256": sha}); err != nil {
+		t.Fatal(err)
+	}
+
+	if id, found, err := store.ExistsBySHA256(t.Context(), sha); err != nil || !found || id != sha {
+		t.Fatalf("lookup by digest = %q, %t, %v; want %q, true", id, found, err, sha)
+	}
+
+	// Stored by an older version under an ID that is not its digest: the
+	// filesystem store resolves it through its alias index, the tiered store
+	// does not.
+	legacyData := []byte("stored under another id")
+	legacySum := sha256.Sum256(legacyData)
+	legacySHA := hex.EncodeToString(legacySum[:])
+	legacyID := strings.Repeat("cd", 32)
+	blobPath := filepath.Join(dir, legacyID[:2], legacyID[2:])
+
+	if err := os.MkdirAll(filepath.Dir(blobPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(blobPath, legacyData, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	meta, _ := json.Marshal(map[string]string{"sha256": legacyID, "_sha256": legacySHA})
+	if err := os.WriteFile(blobPath+".meta", meta, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// The alias index is built in the background by the first miss; wait until
+	// the filesystem store resolves the alias, then compare.
+	deadline := time.Now().Add(10 * time.Second)
+
+	for {
+		id, found, err := primary.ExistsBySHA256(t.Context(), legacySHA)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if found {
+			if id != legacyID {
+				t.Fatalf("filesystem alias = %q, want %q", id, legacyID)
+			}
+
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatal("filesystem alias index was not built in time")
+		}
+
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	if id, found, err := store.ExistsBySHA256(t.Context(), legacySHA); err != nil || found || id != "" {
+		t.Fatalf("tiered lookup of an aliased blob = %q, %t, %v; want a miss", id, found, err)
+	}
+}
 
 // moveTo puts the blob on the cold tier through the real mover.
 func (r *rig) moveCold(sha string) {

@@ -75,6 +75,7 @@ These pages are also published, one version per release, at <https://openartifac
 | Page | Contents |
 |---|---|
 | [Storage](operations/storage.md) | Blob backends and their settings, content addressing, deduplication |
+| [GitHub Actions cache](operations/github-actions-cache.md) | The `github-actions` storage backend for short-lived CI servers: reader and publisher jobs, `publishMode`, cache limits, the native-cache workflow |
 | [Storage tiers](operations/storage-tiering.md) | Named tiers on several backends, lifecycle policies, the crash-safe mover, promote-on-read, dry run |
 | [Trash](operations/trash.md) | Soft delete: retention, restore, purge, immutable releases, repository delete confirmation |
 | [Blob replication](operations/replication.md) | Async second copy of every blob on another backend, read fallback, verify and repair, loss of the primary store |

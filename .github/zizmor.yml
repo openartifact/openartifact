@@ -17,3 +17,9 @@ rules:
       # from the pull request, and renders the CI artifact as validated data
       # (see the header of the workflow).
       - coverage-comment.yml
+  self-repository:
+    ignore:
+      # Runs the local test action with `./...`: the pinned actionlint does not
+      # yet parse the `$/...` self-repository syntax and fails the workflow-lint
+      # job on it. Switch both together once actionlint accepts it.
+      - github-cache-storage.yml
