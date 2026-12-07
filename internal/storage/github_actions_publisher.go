@@ -40,6 +40,14 @@ const githubPublicationSample = 10
 // githubPublicationRetryInterval spaces the retries of failed entries.
 const githubPublicationRetryInterval = 30 * time.Second
 
+// githubFlushPause is the wait between the passes of a flush that still has
+// entries to retry: failed ones, or ones another upload holds.
+const githubFlushPause = 30 * time.Second
+
+// githubPublishConcurrency is how many uploads run at once. The write pace
+// still bounds the request rate; this only hides the latency of one upload.
+const githubPublishConcurrency = 4
+
 // githubPublicationAttemptTimeout bounds one upload by the background worker.
 const githubPublicationAttemptTimeout = 2 * time.Minute
 
@@ -73,13 +81,15 @@ type githubCachePublisher struct {
 	// tick paces the retries of failed entries; nil means a ticker of
 	// githubPublicationRetryInterval started by run.
 	tick <-chan time.Time
+	// flushPause overrides githubFlushPause when positive.
+	flushPause time.Duration
 }
 
 func newGitHubCachePublisher(store *GitHubActionsBlobStore) *githubCachePublisher {
 	return &githubCachePublisher{
 		store: store, entries: make(map[string]githubPublication),
 		wake: make(chan struct{}, 1), stop: make(chan struct{}),
-		done: make(chan struct{}), uploadGate: make(chan struct{}, 1),
+		done: make(chan struct{}), uploadGate: make(chan struct{}, githubPublishConcurrency),
 	}
 }
 
@@ -189,6 +199,22 @@ func (p *githubCachePublisher) eligible(freshOnly bool) []string {
 	return ids
 }
 
+// reserved lists the entries whose last attempt found them held by another
+// upload and that have deferrals left.
+func (p *githubCachePublisher) reserved() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var ids []string
+	for id, state := range p.entries {
+		if !state.done && !state.permanent && state.deferrals < githubPublicationDeferrals &&
+			errors.Is(state.err, ErrGitHubCacheReserved) {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
+}
+
 // incomplete describes the entries that are not published: how many never got
 // an attempt, how many failed and how many wait for another upload's
 // reservation, plus a sample of their digests. cause says why the flush
@@ -268,7 +294,7 @@ func (p *githubCachePublisher) run(ctx context.Context) {
 		case <-ticks:
 			ids = p.snapshot()
 		}
-		for _, id := range ids {
+		publishConcurrently(ctx, ids, func(id string) {
 			select {
 			case <-p.stop:
 				return
@@ -282,12 +308,32 @@ func (p *githubCachePublisher) run(ctx context.Context) {
 			if err != nil {
 				slog.WarnContext(ctx, "GitHub cache publication deferred; local blob retained", "error", err)
 			}
-		}
+		})
 	}
 }
 
-// Flush attempts pending publication once and reports every remaining failure.
+// publishConcurrently runs publish for every id, at most githubPublishConcurrency
+// at a time, and returns when they are done. No new one starts once ctx ends.
+func publishConcurrently(ctx context.Context, ids []string, publish func(id string)) {
+	slots := make(chan struct{}, githubPublishConcurrency)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+	for _, id := range ids {
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			return
+		}
+		wg.Go(func() {
+			defer func() { <-slots }()
+			publish(id)
+		})
+	}
+}
+
+// Flush attempts pending publication and reports every remaining failure.
 // Existing local blobs are seeded into the same queue at construction time.
+// Entries another upload holds are tried again after a pause until ctx ends.
 // When ctx ends first, the error says how many blobs were left. The context
 // decides which uploads start; one already running may finish within
 // githubFlushGrace of the deadline.
@@ -295,13 +341,33 @@ func (s *GitHubActionsBlobStore) Flush(ctx context.Context) error {
 	if s.publisher == nil {
 		return nil
 	}
-	for _, id := range s.publisher.snapshot() {
+	p := s.publisher
+	ids := p.snapshot()
+	for len(ids) > 0 {
+		publishConcurrently(ctx, ids, func(id string) {
+			attempt, cancel := flushAttemptContext(ctx)
+			_ = s.Publish(attempt, id)
+			cancel()
+		})
 		if err := ctx.Err(); err != nil {
 			return s.publicationError(err)
 		}
-		attempt, cancel := flushAttemptContext(ctx)
-		_ = s.Publish(attempt, id)
-		cancel()
+		// An entry another upload holds is tried again after a pause, until
+		// the window ends: that upload may finalize meanwhile. Other failures
+		// already had their retries inside the request and wait for the next
+		// job or Flush.
+		if ids = p.reserved(); len(ids) == 0 {
+			break
+		}
+		pause := githubFlushPause
+		if p.flushPause > 0 {
+			pause = p.flushPause
+		}
+		select {
+		case <-ctx.Done():
+			return s.publicationError(ctx.Err())
+		case <-time.After(pause):
+		}
 	}
 	return s.publicationError(nil)
 }

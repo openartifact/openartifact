@@ -208,7 +208,7 @@ func TestGitHubCloseReportsUnpublishedBlobsOnDeadline(t *testing.T) {
 	store.publisher = newGitHubCachePublisher(store)
 	store.flushTimeout = 150 * time.Millisecond
 	fake.uploadDelay = 300 * time.Millisecond
-	const blobs = 5
+	const blobs = 2*githubPublishConcurrency + 1
 	for i := range blobs {
 		putGitHubTestBlob(t, store, fmt.Sprintf("pending at shutdown %d", i))
 	}
@@ -217,7 +217,10 @@ func TestGitHubCloseReportsUnpublishedBlobsOnDeadline(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("deadline not reported: %v", err)
 	}
-	if want := "4 local blobs remain unpublished (4 not attempted, 0 failed, 0 reserved by another upload)"; !strings.Contains(
+	if want := fmt.Sprintf(
+		"%d local blobs remain unpublished (%[1]d not attempted, 0 failed, 0 reserved by another upload)",
+		blobs-githubPublishConcurrency,
+	); !strings.Contains(
 		err.Error(),
 		want,
 	) {
@@ -225,16 +228,21 @@ func TestGitHubCloseReportsUnpublishedBlobsOnDeadline(t *testing.T) {
 	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	// The upload under way when the window closed was finished, not abandoned
-	// half-way with its reservation held.
-	if len(fake.objects) != 1 || len(fake.pending) != 0 {
-		t.Fatalf("published %d, dangling %d; want one finished upload and no dangling reservation", len(fake.objects), len(fake.pending))
+	// The uploads under way when the window closed were finished, not abandoned
+	// half-way with their reservations held.
+	if len(fake.objects) != githubPublishConcurrency || len(fake.pending) != 0 {
+		t.Fatalf(
+			"published %d, dangling %d; want %d finished uploads and no dangling reservation",
+			len(fake.objects),
+			len(fake.pending),
+			githubPublishConcurrency,
+		)
 	}
-	if got := testutil.ToFloat64(store.metrics.PublicationsPending); got != blobs-1 {
-		t.Fatalf("pending gauge = %v, want %d", got, blobs-1)
+	if got := testutil.ToFloat64(store.metrics.PublicationsPending); got != blobs-githubPublishConcurrency {
+		t.Fatalf("pending gauge = %v, want %d", got, blobs-githubPublishConcurrency)
 	}
-	if publicationCount(store, "success") != 1 {
-		t.Fatal("finished upload was not counted")
+	if publicationCount(store, "success") != githubPublishConcurrency {
+		t.Fatal("finished uploads were not counted")
 	}
 }
 
@@ -261,28 +269,50 @@ func TestGitHubPublisherDefersReservedEntriesWithoutBurningAttempts(t *testing.T
 			fake, store := newGitHubOverlay(t)
 			store.publish = true
 			store.publisher = newGitHubCachePublisher(store)
+			store.publisher.flushPause = time.Millisecond
 			tt.hold(fake)
 			id := putGitHubTestBlob(t, store, "reserved by an interrupted job")
-			for range 2 * githubPublicationAttempts {
-				err := store.Flush(t.Context())
-				if !errors.Is(err, ErrGitHubCacheReserved) || !strings.Contains(err.Error(), "1 reserved by another upload") {
-					t.Fatalf("flush: %v", err)
-				}
+			// A flush keeps trying while the entry is held, up to the deferral
+			// limit, and uses up none of the entry's attempts doing so.
+			err := store.Flush(t.Context())
+			if !errors.Is(err, ErrGitHubCacheReserved) || !strings.Contains(err.Error(), "1 reserved by another upload") {
+				t.Fatalf("flush: %v", err)
 			}
 			state := githubPublicationState(store.publisher, id)
-			if state.attempts != 0 || state.deferrals != 2*githubPublicationAttempts {
+			if state.attempts != 0 || state.deferrals != githubPublicationDeferrals {
 				t.Fatalf("a held reservation cost attempts: %+v", state)
 			}
-			if publicationCount(store, "failure") != 0 || publicationCount(store, "deferred") != 2*githubPublicationAttempts {
+			if publicationCount(store, "failure") != 0 || publicationCount(store, "deferred") != githubPublicationDeferrals {
 				t.Fatal("a held reservation must count as deferred, not as a failed publication")
+			}
+			if ids := store.publisher.snapshot(); len(ids) != 0 {
+				t.Fatalf("entry still eligible after %d deferrals: %v", githubPublicationDeferrals, ids)
 			}
 			// Written meanwhile, a new blob is not held up behind it.
 			if ids := store.publisher.fresh(); len(ids) != 0 {
 				t.Fatalf("a deferred entry was retried on a write: %v", ids)
 			}
-			// The reservation lapses: the next flush publishes it.
+		})
+		t.Run(tt.name+" lapses during the flush", func(t *testing.T) {
+			fake, store := newGitHubOverlay(t)
+			store.publish = true
+			store.publisher = newGitHubCachePublisher(store)
+			store.publisher.flushPause = time.Millisecond
+			tt.hold(fake)
+			id := putGitHubTestBlob(t, store, "reserved by a running job")
+			flushed := make(chan error, 1)
+			go func() { flushed <- store.Flush(t.Context()) }()
+			waitGitHubPublication(
+				t,
+				store.publisher,
+				id,
+				"entry was not deferred",
+				func(s githubPublication) bool { return s.deferrals >= 3 },
+			)
+			fake.mu.Lock()
 			tt.clear(fake)
-			if err := store.Flush(t.Context()); err != nil {
+			fake.mu.Unlock()
+			if err := <-flushed; err != nil {
 				t.Fatal(err)
 			}
 			if !githubPublicationState(store.publisher, id).done || publicationCount(store, "success") != 1 {
@@ -292,25 +322,6 @@ func TestGitHubPublisherDefersReservedEntriesWithoutBurningAttempts(t *testing.T
 				t.Fatalf("pending gauge = %v after publication", got)
 			}
 		})
-	}
-}
-
-func TestGitHubPublisherStopsDeferringAfterBound(t *testing.T) {
-	fake, store := newGitHubOverlay(t)
-	store.publish = true
-	store.publisher = newGitHubCachePublisher(store)
-	fake.unreserved = true
-	id := putGitHubTestBlob(t, store, "never released")
-	for range githubPublicationDeferrals {
-		_ = store.Flush(t.Context())
-	}
-	if ids := store.publisher.snapshot(); len(ids) != 0 {
-		t.Fatalf(
-			"entry still eligible after %d deferrals: %v (%+v)",
-			githubPublicationDeferrals,
-			ids,
-			githubPublicationState(store.publisher, id),
-		)
 	}
 }
 

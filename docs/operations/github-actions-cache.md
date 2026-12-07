@@ -131,9 +131,11 @@ failure, reservation conflict, or client disconnect.
 
 A blob whose entry another upload has reserved (HTTP 409, or a refused
 reservation) is deferred rather than failed: it keeps its attempts, and is
-tried again at the next retry tick, up to 20 times (about ten minutes), then
-at shutdown. This covers an interrupted upload of an earlier job whose
-reservation GitHub has not released yet.
+tried again at the next retry tick, up to 20 times (about ten minutes). A flush
+at shutdown does the same, pausing 30 seconds between passes until the
+window ends. This covers an interrupted upload of an earlier job whose
+reservation GitHub has not released yet, and a concurrent job publishing the
+same blobs.
 
 The server starts and stops the immediate worker automatically. Existing local blobs are
 queued at startup, and new local writes join the same publication state. Shutdown
@@ -146,8 +148,10 @@ through the repository's cache.
 
 The flush window is the `flushTimeout` option (a duration such as `10m`, from
 `1s` to `1h`; default `2m`). Writes are paced at 150 requests per minute and a
-blob takes two (reserve and finalize), so the server uploads about 75 blobs a
-minute with `concurrentPublishers` at 1 (fewer as it grows); size the window to the blobs a job may leave
+blob takes two (reserve and finalize), so the server uploads at most about 75
+blobs a minute with `concurrentPublishers` at 1 (fewer as it grows). Four uploads
+run at once to reach that rate; one at a time reached about 55 a minute in a
+measured run. Size the window to the blobs a job may leave
 behind and give the container or runner a stop timeout at least as long
 (for Docker, `stop_grace_period`). The window decides which uploads start. An
 upload that has already begun when it ends may run up to 30 seconds longer, so
