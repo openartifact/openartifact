@@ -284,6 +284,8 @@
   "repos.settings.signPackagesHint": "新上传的软件包会使用活动的 GPG 密钥签名。已有的软件包不会重新签名。需要一个活动密钥。",
   "repos.settings.honourQuayExpiry": "删除已过期的镜像",
   "repos.settings.honourQuayExpiryHint": "带有 quay.expires-after 注解或标签的镜像会在到期后连同其签名和证明一并删除。不能与不可变发布同时使用。",
+  "repos.settings.retainCachedFiles": "永久保留缓存文件",
+  "repos.settings.retainCachedFilesHint": "已缓存的文件不再向上游重新请求，上游删除后仍会保留，缓存清理也永远不会将其清除。关闭此选项即可恢复正常的缓存有效期。",
   "repos.settings.mergeProxyVersionsAdminOnly": "只有管理员可以更改此设置。",
   "quota.noneHint": "此仓库没有存储限制。设置配额以控制其可使用的空间。",
   "quota.unlimited": "无限制",

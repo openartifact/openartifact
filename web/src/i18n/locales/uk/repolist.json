@@ -64,6 +64,7 @@
   "rl.policies.immutable": "Незмінні релізи",
   "rl.policies.mutable": "Змінні релізи",
   "rl.policies.federated": "Федерований",
+  "rl.policies.retained": "Кеш зберігається",
   "rl.upstream.default": "Типове для формату",
   "rl.upstream.needed": "Обов’язково, задайте, щоб продовжити",
   "rl.upstream.required": "Обов’язково для цього формату.",

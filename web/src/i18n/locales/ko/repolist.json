@@ -61,6 +61,7 @@
   "rl.policies.immutable": "릴리스 변경 불가",
   "rl.policies.mutable": "릴리스 변경 가능",
   "rl.policies.federated": "페더레이션됨",
+  "rl.policies.retained": "캐시 유지",
   "rl.upstream.default": "형식 기본값",
   "rl.upstream.needed": "필수 항목입니다. 계속하려면 설정하세요",
   "rl.upstream.required": "이 형식에는 필수입니다.",

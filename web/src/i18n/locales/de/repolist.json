@@ -62,6 +62,7 @@
   "rl.policies.immutable": "Unveränderliche Releases",
   "rl.policies.mutable": "Veränderliche Releases",
   "rl.policies.federated": "Föderiert",
+  "rl.policies.retained": "Cache bleibt erhalten",
   "rl.upstream.default": "Format-Standard",
   "rl.upstream.needed": "Erforderlich, zum Fortfahren festlegen",
   "rl.upstream.required": "Für dieses Format erforderlich.",

@@ -288,6 +288,8 @@
   "repos.settings.signPackagesHint": "Os novos envios são assinados com a chave GPG ativa. Os pacotes existentes não são reassinados. Requer uma chave ativa.",
   "repos.settings.honourQuayExpiry": "Excluir imagens expiradas",
   "repos.settings.honourQuayExpiryHint": "Imagens com a anotação ou o rótulo quay.expires-after são excluídas após esse prazo, junto com suas assinaturas e atestados. Não pode ser combinado com releases imutáveis.",
+  "repos.settings.retainCachedFiles": "Manter os arquivos em cache permanentemente",
+  "repos.settings.retainCachedFilesHint": "Os arquivos que já estão em cache são servidos sem consultar o upstream de novo, são mantidos mesmo que o upstream os remova e a limpeza do cache nunca os descarta. Desative a opção para voltar à duração normal do cache.",
   "repos.settings.mergeProxyVersionsAdminOnly": "Somente administradores podem alterar esta configuração.",
   "quota.noneHint": "Este repositório não tem limite de armazenamento. Defina uma cota para controlar quanto espaço ele pode usar.",
   "quota.unlimited": "Ilimitada",
