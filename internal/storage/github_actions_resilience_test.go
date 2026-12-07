@@ -100,13 +100,16 @@ func TestGitHubOverlayRetriesTransientFailuresBeforeReportingAMiss(t *testing.T)
 		name  string
 		setup func(*githubCacheFake)
 		calls int
+		// retries are the requests the API client retried; a body cut off
+		// mid-stream is restarted by the overlay instead.
+		retries float64
 	}{
 		{"lookup 503", func(f *githubCacheFake) {
 			f.failMethod, f.failStatus, f.failCount = "GetCacheEntryDownloadURL", http.StatusServiceUnavailable, 1
-		}, 2},
-		{"lookup connection reset", func(f *githubCacheFake) { f.resetLookups = 1 }, 2},
-		{"download 503", func(f *githubCacheFake) { f.downloadFailures = 1 }, 1},
-		{"download connection reset", func(f *githubCacheFake) { f.resetDownloads = 1 }, 1},
+		}, 2, 1},
+		{"lookup connection reset", func(f *githubCacheFake) { f.resetLookups = 1 }, 2, 1},
+		{"download 503", func(f *githubCacheFake) { f.downloadFailures = 1 }, 1, 1},
+		{"download connection reset", func(f *githubCacheFake) { f.resetDownloads = 1 }, 1, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -114,8 +117,12 @@ func TestGitHubOverlayRetriesTransientFailuresBeforeReportingAMiss(t *testing.T)
 			data := []byte("served after a hiccup")
 			id := githubTestDigest(data)
 			fake.objects["openartifact-blob-v1-"+id] = data
+			store.SetMetrics(store.metrics)
 			tt.setup(fake)
 			assertOverlayBytes(t, store, id, data)
+			if got := testutil.ToFloat64(store.metrics.Retries); got != tt.retries {
+				t.Fatalf("retries counted = %v, want %v", got, tt.retries)
+			}
 			if len(fake.calls) != tt.calls {
 				t.Fatalf("lookup calls = %v, want %d", fake.calls, tt.calls)
 			}

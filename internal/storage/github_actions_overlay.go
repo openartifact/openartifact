@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/openartifact/openartifact/internal/metrics"
@@ -164,6 +165,9 @@ func NewGitHubActionsBlobStore(cfg StorageConfig) (*GitHubActionsBlobStore, erro
 // once, before StartPublisher and before the store serves requests.
 func (s *GitHubActionsBlobStore) SetMetrics(m *metrics.GitHubCacheMetrics) {
 	s.metrics = m
+	if r, ok := s.remote.(interface{ setRetryCounter(prometheus.Counter) }); ok {
+		r.setRetryCounter(m.Retries)
+	}
 	if s.publisher != nil {
 		s.publisher.exportPending()
 	}

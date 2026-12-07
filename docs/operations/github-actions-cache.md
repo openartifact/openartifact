@@ -203,6 +203,7 @@ The server exports these metrics (listed in the [metrics reference](../reference
 |---|---|
 | `openartifact_github_cache_lookups_total{result}` | Reads the local store could not answer: `hit`, `miss` (no such entry), `unavailable` (the service failed or refused after retries) or `throttled` (lookup budget spent) |
 | `openartifact_github_cache_publications_total{result}` | Publication attempts: `success`, `failure`, or `deferred` (the entry is reserved by another upload; no attempt is used up). Attempts cut short by shutdown are not counted |
+| `openartifact_github_cache_request_retries_total` | Requests to the cache service retried after throttling (429), a server error or a lost connection; a rising rate means the budget is shared with other jobs |
 | `openartifact_github_cache_publications_pending` | Local blobs queued for the cache and not published yet, failed ones included |
 
 A warm install that shows many `unavailable` or `throttled` reads is paying for

@@ -82,6 +82,7 @@ Buckets of `openartifact_blob_operation_duration_seconds`: 0.0005, 0.001, 0.0025
 | `openartifact_github_cache_lookups_total` | counter | `result` | Remote reads of the github-actions storage backend by result: hit, miss (no such cache entry), unavailable (the cache service failed or refused after retries) or throttled (the lookup budget was exhausted). |
 | `openartifact_github_cache_publications_pending` | gauge | none | Local blobs queued for the GitHub Actions cache that are not published yet (including failed ones). |
 | `openartifact_github_cache_publications_total` | counter | `result` | Publication attempts of local blobs to the GitHub Actions cache by result: success, failure or deferred (the entry is reserved by another upload). |
+| `openartifact_github_cache_request_retries_total` | counter | none | Requests to the GitHub Actions cache service retried after throttling, a server error or a lost connection. |
 
 ## HTTP
 

@@ -19,6 +19,9 @@ type GitHubCacheMetrics struct {
 	// deferred (the entry is reserved by another upload; no attempt is used up).
 	// An attempt cut short by shutdown is not counted.
 	Publications *prometheus.CounterVec
+	// Retries counts the requests to the cache service retried after
+	// throttling (429), a server error or a lost connection.
+	Retries prometheus.Counter
 	// PublicationsPending is the number of local blobs not yet in the cache.
 	PublicationsPending prometheus.Gauge
 }
@@ -33,8 +36,13 @@ func NewGitHubCacheMetrics() *GitHubCacheMetrics {
 		}, []string{"result"}),
 		Publications: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "openartifact_github_cache_publications_total",
-			Help: "Publication attempts of local blobs to the GitHub Actions cache by result: success, failure or deferred (the entry is reserved by another upload).",
+			Help: "Publication attempts of local blobs to the GitHub Actions cache by result: " +
+				"success, failure or deferred (the entry is reserved by another upload).",
 		}, []string{"result"}),
+		Retries: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "openartifact_github_cache_request_retries_total",
+			Help: "Requests to the GitHub Actions cache service retried after throttling, a server error or a lost connection.",
+		}),
 		PublicationsPending: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "openartifact_github_cache_publications_pending",
 			Help: "Local blobs queued for the GitHub Actions cache that are not published yet (including failed ones).",
@@ -44,5 +52,5 @@ func NewGitHubCacheMetrics() *GitHubCacheMetrics {
 
 // Collectors lists the collectors to register.
 func (m *GitHubCacheMetrics) Collectors() []prometheus.Collector {
-	return []prometheus.Collector{m.Lookups, m.Publications, m.PublicationsPending}
+	return []prometheus.Collector{m.Lookups, m.Publications, m.Retries, m.PublicationsPending}
 }

@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 const githubCacheService = "/twirp/github.actions.results.api.v1.CacheService/"
@@ -28,6 +30,9 @@ type githubCacheAPI struct {
 	version   string
 	readPace  githubCachePace
 	writePace githubCachePace
+	// retries counts the requests retried after throttling, a server error or
+	// a lost connection; nil until SetMetrics.
+	retries prometheus.Counter
 }
 
 type githubCacheRequest struct {
@@ -58,11 +63,20 @@ func newGitHubCacheAPI(endpoint, token string) (*githubCacheAPI, error) {
 	return &githubCacheAPI{base: base, token: token, client: client, version: githubCacheVersion()}, nil
 }
 
+// retry runs one operation under the shared retry policy and counts its retries.
+func (a *githubCacheAPI) retry(ctx context.Context, run func() (time.Duration, error)) error {
+	return retryGitHubCache(ctx, func() {
+		if a.retries != nil {
+			a.retries.Inc()
+		}
+	}, run)
+}
+
 func (a *githubCacheAPI) call(ctx context.Context, method string, in githubCacheRequest) (githubCacheResponse, error) {
 	// Retry transient service responses with the same immutable key/version.
 	// A lost reservation response is handled by the publisher's verified lookup.
 	var out githubCacheResponse
-	err := retryGitHubCache(ctx, func() (time.Duration, error) {
+	err := a.retry(ctx, func() (time.Duration, error) {
 		var retry time.Duration
 		var err error
 		out, retry, err = a.callOnce(ctx, method, in)
@@ -176,7 +190,7 @@ func transportRetryDelay(err error) time.Duration {
 // object, an expired grant) is returned for the caller to judge.
 func (a *githubCacheAPI) download(ctx context.Context, location string) (*http.Response, error) {
 	var resp *http.Response
-	err := retryGitHubCache(ctx, func() (time.Duration, error) {
+	err := a.retry(ctx, func() (time.Duration, error) {
 		r, err := a.transfer(ctx, http.MethodGet, location, nil, 0, nil)
 		if err != nil {
 			return transportRetryDelay(err), err
@@ -280,7 +294,7 @@ func (a *githubCacheAPI) put(ctx context.Context, location string, data io.ReadS
 	}
 	headers.Set("X-Ms-Version", "2021-12-02")
 	headers.Set("X-Ms-Date", time.Now().UTC().Format(http.TimeFormat))
-	return retryGitHubCache(ctx, func() (time.Duration, error) {
+	return a.retry(ctx, func() (time.Duration, error) {
 		if _, err := data.Seek(0, io.SeekStart); err != nil {
 			return 0, ErrGitHubCacheTransfer
 		}

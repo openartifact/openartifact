@@ -39,7 +39,7 @@ func TestGitHubRetryCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	calls := 0
-	err := retryGitHubCache(ctx, func() (time.Duration, error) {
+	err := retryGitHubCache(ctx, nil, func() (time.Duration, error) {
 		calls++
 		cancel()
 		return time.Minute, ErrGitHubCacheTransfer

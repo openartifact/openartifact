@@ -17,6 +17,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 // The per-repository request budgets of the Actions Cache service. Concurrent
@@ -145,6 +147,9 @@ func githubRuntimeToken() (string, error) {
 	}
 	return strings.TrimSpace(string(data)), nil
 }
+
+// setRetryCounter counts the request retries of the remote's API client.
+func (s *githubCacheRemote) setRetryCounter(c prometheus.Counter) { s.api.retries = c }
 
 func (s *githubCacheRemote) key(id string) (string, error) {
 	if err := ValidateBlobID(id); err != nil {
