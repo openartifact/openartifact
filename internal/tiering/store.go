@@ -348,8 +348,13 @@ func (s *Store) Exists(ctx context.Context, id string) (bool, error) {
 
 // ExistsBySHA256 implements storage.BlobStore.
 func (s *Store) ExistsBySHA256(ctx context.Context, sha string) (string, bool, error) {
+	// The GitHub Actions cache answers an upload lookup from its local copy only;
+	// Exists would download a missing blob from the remote cache. Every other
+	// backend keeps the tier-wide answer below, whose ID is the digest itself.
 	if snap := s.reg.Snapshot(); !snap.HasCold() {
-		return snap.Primary().Store.ExistsBySHA256(ctx, sha)
+		if cache, ok := snap.Primary().Store.(*storage.GitHubActionsBlobStore); ok {
+			return cache.ExistsBySHA256(ctx, sha)
+		}
 	}
 	ok, err := s.Exists(ctx, sha)
 	if err != nil || !ok {
