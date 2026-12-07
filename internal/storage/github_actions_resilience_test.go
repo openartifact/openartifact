@@ -57,11 +57,7 @@ func TestGitHubOverlayBurstOfLookupsRunsConcurrently(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	elapsed := time.Since(start)
-	t.Logf("%d lookups and downloads in %v (strict 50 ms spacing needs %v)", lookups, elapsed, lookups*50*time.Millisecond)
-	if elapsed > lookups*50*time.Millisecond/4 {
-		t.Fatalf("a burst within the budget was paced: %v", elapsed)
-	}
+	t.Logf("%d lookups and downloads in %v (strict 50 ms spacing needs %v)", lookups, time.Since(start), lookups*50*time.Millisecond)
 	if got := lookupCount(store, "hit"); got != lookups {
 		t.Fatalf("hits = %v, want %d", got, lookups)
 	}
@@ -346,5 +342,28 @@ func TestGitHubFlushCancellationStartsNoUpload(t *testing.T) {
 	}
 	if len(fake.calls) != 0 {
 		t.Fatalf("a canceled flush reached the service: %v", fake.calls)
+	}
+}
+
+// A burst within the budget is granted at once, and the request past it is
+// not. Checked with a zero wait budget instead of the wall clock: reserve
+// refuses any slot in the future, so a paced grant fails deterministically.
+func TestGitHubCachePaceGrantsABurstAtOnce(t *testing.T) {
+	pace := newGitHubCachePace(githubReadBudgetPerMinute, time.Minute)
+	for i := range githubReadBudgetPerMinute {
+		if _, err := pace.reserve(0); err != nil {
+			t.Fatalf("lookup %d of a burst within the budget was paced: %v", i, err)
+		}
+	}
+	if _, err := pace.reserve(0); !errors.Is(err, errGitHubCacheThrottled) {
+		t.Fatalf("lookup past the budget: %v, want throttled", err)
+	}
+
+	strict := newGitHubCachePace(1, time.Minute)
+	if _, err := strict.reserve(0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := strict.reserve(0); !errors.Is(err, errGitHubCacheThrottled) {
+		t.Fatalf("second strictly spaced lookup: %v, want throttled", err)
 	}
 }
