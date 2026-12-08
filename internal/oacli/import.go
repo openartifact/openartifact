@@ -40,6 +40,7 @@ const (
 	kindNexus        = "nexus"
 	kindArtifactory  = "artifactory"
 	kindOpenArtifact = "openartifact"
+	kindHarbor       = "harbor"
 
 	envSourceURL   = "OA_IMPORT_SOURCE_URL"
 	envSourceUser  = "OA_IMPORT_SOURCE_USER"
@@ -137,7 +138,7 @@ func bindImportFlags(fs *pflag.FlagSet, f *importFlags) {
 	fs.StringVar(&f.formats, "formats", "", "with --all: only repositories of these formats (comma-separated)")
 
 	fs.Var(&f.repos, "repo", "repository to import as SRC or SRC:DST (repeatable)")
-	fs.BoolVar(&cfg.AllRepos, "all", false, "openartifact source: import every hosted repository, under the same name")
+	fs.BoolVar(&cfg.AllRepos, "all", false, "import every repository: an openartifact source's hosted ones, or a harbor source's projects")
 	fs.BoolVar(&cfg.DryRun, "dry-run", false, "print the plan without writing anything")
 	fs.IntVar(&cfg.Concurrency, "concurrency", defaultImportConcurrency, "parallel transfers")
 	fs.StringVar(&cfg.StateFile, "state-file", "", "resume file: completed assets are skipped on the next run")
@@ -217,14 +218,14 @@ func (f *importFlags) config(kind string, changed func(string) bool, getenv func
 
 func (c *importConfig) validate() error {
 	switch {
-	case c.AllRepos && c.Kind != kindOpenArtifact:
-		return fmt.Errorf("%w: --all is only available for an openartifact source", errImportUsage)
+	case c.AllRepos && c.Kind != kindOpenArtifact && c.Kind != kindHarbor:
+		return fmt.Errorf("%w: --all is only available for an openartifact or harbor source", errImportUsage)
 	case c.AllRepos && len(c.Repos) > 0:
 		return fmt.Errorf("%w: --all and --repo exclude each other", errImportUsage)
 	case len(c.Formats) > 0 && !c.AllRepos:
 		return fmt.Errorf("%w: --formats needs --all", errImportUsage)
 	case len(c.Repos) == 0 && !c.AllRepos:
-		return fmt.Errorf("%w: at least one --repo is required (an openartifact source also takes --all)", errImportUsage)
+		return fmt.Errorf("%w: at least one --repo is required (an openartifact or harbor source also takes --all)", errImportUsage)
 	case c.Concurrency < 1:
 		return fmt.Errorf("%w: --concurrency must be at least 1", errImportUsage)
 	case c.Retries < 0:
@@ -307,6 +308,8 @@ func newImportSource(cfg importConfig, hc *http.Client) importSource {
 		return &artifactorySource{http: h, listing: cfg.Listing}
 	case kindOpenArtifact:
 		return &openartifactSource{http: h, props: len(cfg.Properties) > 0, debDists: cfg.DebDists}
+	case kindHarbor:
+		return &harborSource{http: h}
 	}
 
 	return &nexusSource{http: h}
@@ -314,7 +317,8 @@ func newImportSource(cfg importConfig, hc *http.Client) importSource {
 
 const importLong = "Import repositories from another artifact manager into this server.\n\n" +
 	"Every --repo SRC[:DST] maps one source repository to a destination repository (DST defaults to SRC); " +
-	"an openartifact source also takes --all for every hosted repository. The source credentials come from " +
+	"an openartifact source also takes --all for every hosted repository, and a harbor source takes --all " +
+	"for every project (one --repo per project). The source credentials come from " +
 	"--source-user and --source-token-file (or " + envSourceUser + " and " + envSourceToken + "), never from the command line.\n\n" +
 	"Exit status 0 when everything was imported, 1 when some assets failed, 2 on a usage error."
 
@@ -322,6 +326,7 @@ func newImportCmd(a *app) *cobra.Command {
 	return parentCmd("import", "Import from another artifact manager",
 		importSourceCmd(a, kindNexus, "Import from Nexus"),
 		importSourceCmd(a, kindArtifactory, "Import from Artifactory"),
+		importSourceCmd(a, kindHarbor, "Import from Harbor (one --repo per project)"),
 		importSourceCmd(a, kindOpenArtifact, "Import from a 0.14 OpenArtifact (--all for every hosted repository)"),
 		newImportConfigCmd(a),
 	)
@@ -641,39 +646,56 @@ func (im *importer) run(ctx context.Context) *importReport {
 
 // repoMappings is the list of repositories to copy: the --repo mappings, or with
 // --all every hosted repository of an OpenArtifact source (restricted to
-// --formats), each under its own name. Repositories that hold no data of their
-// own (proxy, group) or that the importer has no format for are named in the
-// log: `oa import config` recreates the first kind.
+// --formats), each under its own name. A Harbor source offers the same --all
+// over its projects. Repositories that hold no data of their own (proxy,
+// group) or that the importer has no format for are named in the log: `oa
+// import config` recreates the first kind.
 func (im *importer) repoMappings(ctx context.Context) ([]repoMapping, error) {
 	if !im.cfg.AllRepos {
 		return im.cfg.Repos, nil
 	}
 
-	src, ok := im.src.(*openartifactSource)
-	if !ok {
-		return nil, fmt.Errorf("%w: --all needs an openartifact source", errImportUsage)
-	}
+	var (
+		hosted  []repoMapping
+		skipped []repoMapping
+	)
 
-	hosted, skipped, err := src.hostedRepositories(ctx, im.cfg.Formats)
-	if err != nil {
-		return nil, err
+	switch src := im.src.(type) {
+	case *openartifactSource:
+		repos, sk, err := src.hostedRepositories(ctx, im.cfg.Formats)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, r := range repos {
+			hosted = append(hosted, repoMapping{Src: r.Name, Dst: r.Name})
+		}
+
+		for _, r := range sk {
+			skipped = append(skipped, repoMapping{Src: r.Name, Dst: r.RepoType + " " + r.Format})
+		}
+	case *harborSource:
+		projects, sk, err := src.hostedRepositories(ctx, im.cfg.Formats)
+		if err != nil {
+			return nil, err
+		}
+
+		for _, p := range projects {
+			hosted = append(hosted, repoMapping{Src: p.Name, Dst: p.Name})
+		}
+
+		for _, p := range sk {
+			skipped = append(skipped, repoMapping{Src: p.Name, Dst: "docker"})
+		}
+	default:
+		return nil, fmt.Errorf("%w: --all needs an openartifact or harbor source", errImportUsage)
 	}
 
 	for _, r := range skipped {
-		im.rep.logf(
-			"not copied: %s repository %q [%s] (no content of its own, or no importer for its format)",
-			r.RepoType,
-			r.Name,
-			r.Format,
-		)
+		im.rep.logf("not copied: %s [%s]", r.Src, r.Dst)
 	}
 
-	out := make([]repoMapping, 0, len(hosted))
-	for _, r := range hosted {
-		out = append(out, repoMapping{Src: r.Name, Dst: r.Name})
-	}
-
-	return out, nil
+	return hosted, nil
 }
 
 // importRepo copies one repository and names its format and how many assets the
