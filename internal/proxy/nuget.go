@@ -718,7 +718,7 @@ func (s *Service) fetchNuGetDocument(ctx context.Context, repo *models.Repositor
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
 		return nil, errNotFound
-	case resp.StatusCode >= http.StatusInternalServerError:
+	case upstreamUnavailable(resp.StatusCode):
 		s.log.Warnw("proxy upstream returned an error", "repo", repo.Name, "status", resp.StatusCode)
 		return nil, errUpstreamDown
 	case resp.StatusCode != http.StatusOK:

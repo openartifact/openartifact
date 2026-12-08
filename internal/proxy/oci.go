@@ -469,7 +469,7 @@ func (s *Service) ociStatusError(ctx context.Context, repo *models.Repository, k
 	case status == http.StatusUnauthorized || status == http.StatusForbidden:
 		s.log.Warnw("docker proxy upstream denied access", "repo", repo.Name, "path", key, "status", status)
 		return errUpstreamDenied
-	case status >= http.StatusInternalServerError || status == http.StatusTooManyRequests:
+	case upstreamUnavailable(status):
 		s.log.Warnw("docker proxy upstream returned an error", "repo", repo.Name, "path", key, "status", status)
 		return errUpstreamDown
 	default:
