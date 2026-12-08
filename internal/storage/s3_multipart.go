@@ -379,24 +379,44 @@ func (s *S3BlobStore) copyStaging(ctx context.Context, src, dst, version string,
 			return mapCopyError(err, src, dst)
 		}
 
-		// Backends that ignore x-amz-copy-source-if-match copy whatever is
-		// there; the result carries the ETag of the copied bytes.
-		if out.CopyObjectResult != nil && out.CopyObjectResult.ETag != nil && !sameETag(*out.CopyObjectResult.ETag, version) {
-			return s.discardUnverifiedCopy(ctx, dst)
-		}
-
-		return nil
+		return s.verifyStagingAfterCopy(ctx, src, dst, version, out.CopyObjectResult)
 	}
 
 	if err := s.copyStagingMultipart(ctx, src, dst, version, size, md); err != nil {
 		return err
 	}
 
-	// Part ETags say nothing about the source, so a backend that ignores the
-	// precondition is caught by re-reading the source ETag after the copy.
-	head, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(src)})
+	return s.verifyStagingAfterCopy(ctx, src, dst, version, nil)
+}
+
+// verifyStagingAfterCopy checks that the copy was made from the verified
+// staging version rather than trusting the destination ETag alone.
+//
+// CopyObjectResult.ETag describes the copied object, not its source. When the
+// source is a multipart object, CopyObject creates a single-part destination
+// whose ETag is the MD5 of the whole object, so it legitimately differs from
+// the source's multipart ETag (checksum of part checksums plus "-N"). A match
+// is therefore sufficient, but a mismatch is not evidence that the staging
+// object changed; re-reading the source distinguishes the two. That re-read
+// also catches backends that ignore x-amz-copy-source-if-match.
+func (s *S3BlobStore) verifyStagingAfterCopy(
+	ctx context.Context,
+	src, dst, version string,
+	result *types.CopyObjectResult,
+) error {
+	if result != nil && result.ETag != nil && sameETag(*result.ETag, version) {
+		return nil
+	}
+
+	head, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{
+		Bucket: aws.String(s.bucket), Key: aws.String(src), IfMatch: aws.String(version),
+	})
 	if err != nil {
-		return mapCopyError(err, src, dst)
+		if isNotFound(err) || isPreconditionFailed(err) {
+			return s.discardUnverifiedCopy(ctx, dst)
+		}
+
+		return fmt.Errorf("s3: verify copy source %s: %w", src, err)
 	}
 
 	if head.ETag == nil || !sameETag(*head.ETag, version) {
