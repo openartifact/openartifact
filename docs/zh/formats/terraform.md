@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/terraform.md)
 
-把格式为 `terraform` 的仓库用作 Terraform 和 OpenTofu 模块与提供商的私有仓库。托管仓库存储你发布的内容,代理仓库镜像公共仓库,聚合仓库把两者合并到同一个命名空间下。提供商的校验和由服务端签名。
+把格式为 `terraform` 的仓库用作 Terraform 和 OpenTofu 模块与提供商的私有仓库。托管仓库存储你发布的内容,代理仓库镜像公共仓库,组合仓库把两者合并到同一个命名空间下。提供商的校验和由服务端签名。
 
 | 项 | 值 |
 |---|---|
@@ -17,7 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | 提供商来源 | `HOST/REPO/TYPE` |
 | 发布 URL | `HOST/repos/REPO/_api/...` |
 | 格式 id | `terraform` |
-| 仓库类型 | 托管、[代理](#代理仓库)、[聚合](#聚合仓库);见[托管、代理、聚合](../repositories/hosted-proxy-group.md) |
+| 仓库类型 | 托管、[代理](#代理仓库)、[组合](#组合仓库);见[托管、代理、组合](../repositories/hosted-proxy-group.md) |
 | 默认上游(代理) | `https://registry.terraform.io` |
 
 仓库名就是命名空间。名为 `acme` 的仓库让 `HOST/acme/vpc/aws` 成为系统 `aws` 的模块 `vpc`,让 `HOST/acme/random` 成为提供商 `random`。模块和提供商共用同一个仓库。权限、配额、[回收站](../operations/trash.md)、Webhook 和[清理](../repositories/cleanup-and-quotas.md)与其他格式一样工作。
@@ -68,7 +68,7 @@ export TF_TOKEN_artifacts_example_com=<TOKEN>
 
 ## 发布
 
-两款客户端都不能发布,所以仓库有自己的端点 `HOST/repos/REPO/_api/...`。开头的 `_api` 永远不是合法的 Terraform 名字,所以绝不会与仓库读取冲突。你需要具有写权限的令牌(`DELETE` 需要删除权限)。代理仓库和聚合仓库是只读的。
+两款客户端都不能发布,所以仓库有自己的端点 `HOST/repos/REPO/_api/...`。开头的 `_api` 永远不是合法的 Terraform 名字,所以绝不会与仓库读取冲突。你需要具有写权限的令牌(`DELETE` 需要删除权限)。代理仓库和组合仓库是只读的。
 
 ```sh
 export OA_URL=https://HOST
@@ -247,7 +247,7 @@ curl -fsS -X POST -H "Authorization: Bearer $OA_TOKEN" -H "Content-Type: applica
 
 仓库名就是上游命名空间,而且必须是合法的命名空间(见[名称](#限制与行为))。名为 `hashicorp` 的代理仓库提供 `registry.terraform.io/hashicorp/*`:提供商 `HOST/hashicorp/random` 和模块 `HOST/hashicorp/consul/aws`。
 
-提供商需要真实命名空间,因为它的类型和发布校验和属于该命名空间。为你使用的每个上游命名空间创建一个代理仓库。想要单一名字就用[聚合仓库](#聚合仓库)合并它们。
+提供商需要真实命名空间,因为它的类型和发布校验和属于该命名空间。为你使用的每个上游命名空间创建一个代理仓库。想要单一名字就用[组合仓库](#组合仓库)合并它们。
 
 ### 缓存与上游发现
 
@@ -313,18 +313,18 @@ curl -fsS -X POST -H "Authorization: Bearer $OA_TOKEN" -H "Content-Type: applica
 
 两者都不适用于 terraform 代理仓库。API 接受 `curation_mode` 和 `min_age_hours`,但它们不起作用。该协议的版本列表、软件包文档和模块下载响应都不带发布时间,策展规则也不会被评估。支持这两项的格式见[最小发布时长](../repositories/hosted-proxy-group.md#最短发布时长)和[软件包策展](../repositories/hosted-proxy-group.md#软件包策展)。
 
-## 聚合仓库
+## 组合仓库
 
-聚合仓库把格式为 `terraform` 的托管仓库和代理仓库合并到同一个命名空间下,即聚合仓库的名称。它是只读的。
+组合仓库把格式为 `terraform` 的托管仓库和代理仓库合并到同一个命名空间下,即组合仓库的名称。它是只读的。
 
 合并按模块名称和提供商类型进行,而不是按上游命名空间。来自 `hashicorp` 代理仓库的 `random` 和托管仓库中的自研 `random` 算作同一个提供商。
 
 - **托管成员赢得名称。** 调用者可以读取的托管成员拥有的模块名称(`MODULE/SYSTEM`)或提供商类型,只由托管成员提供。代理成员绝不会为它添加版本。没有可读托管成员拥有的名称,按成员顺序由代理仓库提供。这防止公共软件包遮蔽内部软件包。[`merge_proxy_versions`](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称) 设为 `true` 会关掉该规则。
 - **版本列表会被合并**,跨越提供该名称的成员,升序排序。出现两次的版本由顺序上第一个成员提供。提供商平台按版本合并。不带版本的模块调用(`MODULE/SYSTEM` 和 `MODULE/SYSTEM/download`)表示合并列表中最新的稳定版本。
 - **下载来自所属成员。** 软件包文档和模块下载由提供该版本的成员应答,票据 URL 属于该成员的仓库。
-- **签名密钥留在成员处。** 托管成员用自己的仓库密钥签名。代理成员提供上游密钥和校验和。聚合仓库没有自己的密钥。
-- **详情和 id 会被重写**为聚合仓库的命名空间(`id`、`namespace`),因为客户端寻址的是聚合仓库。
-- **访问。** 读取聚合仓库需要对它拥有读权限。调用者不能读取的成员会被跳过。托管优先规则是失败关闭的:调用者不能读取的托管成员所拥有的名称,对代理仓库也隐藏。
+- **签名密钥留在成员处。** 托管成员用自己的仓库密钥签名。代理成员提供上游密钥和校验和。组合仓库没有自己的密钥。
+- **详情和 id 会被重写**为组合仓库的命名空间(`id`、`namespace`),因为客户端寻址的是组合仓库。
+- **访问。** 读取组合仓库需要对它拥有读权限。调用者不能读取的成员会被跳过。托管优先规则是失败关闭的:调用者不能读取的托管成员所拥有的名称,对代理仓库也隐藏。
 
 ## 限制与行为
 

@@ -327,7 +327,7 @@ URL 必须是 `http` 或 `https`,且其主机在保存 Webhook 时必须能解�
 - 属于保留的 IPv4 段,或内嵌了被封 IPv4 地址的 IPv6 形式(NAT64、6to4、Teredo)。始终阻止。
 - 环回、私有(RFC 1918,`fc00::/7`)或运营商级 NAT(`100.64.0.0/10`)。除非服务端以 `OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS=true` 运行,否则阻止。
 
-当接收方是内部 CI 或聊天桥接时,设置该变量。它也会放宽代理仓库上游,见[托管、代理、聚合](../repositories/hosted-proxy-group.md)。
+当接收方是内部 CI 或聊天桥接时,设置该变量。它也会放宽代理仓库上游,见[托管、代理、组合](../repositories/hosted-proxy-group.md)。
 
 该检查在投递时会针对实际拨号到的地址再次运行,所以一个后来解析到被封地址的名字无法被访问。环境代理设置会被忽略。`ssl_verify=false` 只禁用 TLS 证书校验。地址检查仍然适用。
 

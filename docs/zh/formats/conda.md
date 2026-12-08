@@ -8,13 +8,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/conda.md)
 
-把 Conda 仓库当作 `conda`、`mamba`、`micromamba` 和 `pixi` 的频道。托管你自己的软件包,用代理仓库镜像 conda-forge 之类的上游频道,或在聚合仓库里合并两者。
+把 Conda 仓库当作 `conda`、`mamba`、`micromamba` 和 `pixi` 的频道。托管你自己的软件包,用代理仓库镜像 conda-forge 之类的上游频道,或在组合仓库里合并两者。
 
 | 项 | 值 |
 |---|---|
 | 仓库 URL | `HOST/repos/REPO`(索引在 `HOST/repos/REPO/<platform>/repodata.json`) |
 | 格式 id | `conda` |
-| 仓库类型 | 托管、代理、聚合。见[托管、代理、聚合](../repositories/hosted-proxy-group.md) |
+| 仓库类型 | 托管、代理、组合。见[托管、代理、组合](../repositories/hosted-proxy-group.md) |
 | 默认上游(代理) | 无;必须设置 `upstream_url`,例如 `https://conda.anaconda.org/conda-forge` |
 
 ## 配置客户端
@@ -105,7 +105,7 @@ pixi init --channel HOST/repos/REPO && pixi add tzdata
 
 <a id="proxy-and-group-repositories"></a>
 
-创建代理仓库时设 `repo_type: "proxy"`,并把 `upstream_url` 设为一个频道 URL。此格式没有默认值。客户端使用它和托管频道完全一样。代理仓库和聚合仓库是只读的:上传和删除都返回 `405`。
+创建代理仓库时设 `repo_type: "proxy"`,并把 `upstream_url` 设为一个频道 URL。此格式没有默认值。客户端使用它和托管频道完全一样。代理仓库和组合仓库是只读的:上传和删除都返回 `405`。
 
 ### 代理提供什么
 
@@ -143,25 +143,25 @@ pixi init --channel HOST/repos/REPO && pixi add tzdata
 - **`.bz2`。** 开启最小发布时长或策展期间,`.json.bz2` 返回 `404`。客户端退回到 `.zst` 或未压缩版。
 - **下载。** 下载被隐藏的软件包返回 `403`。在最小发布时长下,如果已缓存则允许下载。在策展下,即使已缓存也拒绝。
 
-## 聚合
+## 组合
 
-由 Conda 仓库组成的聚合仓库(托管成员和代理成员)是只读的。像用托管频道一样用它。
+由 Conda 仓库组成的组合仓库(托管成员和代理成员)是只读的。像用托管频道一样用它。
 
 | 路径 | 行为 |
 |---|---|
 | `<subdir>/repodata.json`, `.json.zst`, `current_repodata.json`, `.json.zst` | 在所有可读成员上合并 |
 | `<subdir>/<file>` | 按[托管成员优先](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)找到的第一个持有该软件包的成员 |
 
-对聚合仓库来说,`repodata.json.bz2`、`repodata.jlap`、分片 repodata 和 `channeldata.json` 都返回 `404`。
+对组合仓库来说,`repodata.json.bz2`、`repodata.jlap`、分片 repodata 和 `channeldata.json` 都返回 `404`。
 
 - **合并。** 各成员的 `packages` 和 `packages.conda` 按文件名取并集。两个成员都列出的名称由靠前的成员胜出。
 - **合并后的形式。** 结果含 `info.subdir` 和 `repodata_version: 1`。`removed` 被丢弃。
-- **来源。** 代理成员通过它们的 `.zst` 读取,失败则退回未压缩文件。托管成员渲染自己的 `repodata.json`。聚合仓库的 `current_repodata.json` 把代理的 `current_repodata.json` 与托管成员的完整 `repodata.json` 合并。
-- **托管成员优先。** 除非聚合仓库设了 `merge_proxy_versions`,否则当托管成员持有同名的软件包时,代理成员的条目不纳入。名称在所有平台上按大小写不敏感比较。
+- **来源。** 代理成员通过它们的 `.zst` 读取,失败则退回未压缩文件。托管成员渲染自己的 `repodata.json`。组合仓库的 `current_repodata.json` 把代理的 `current_repodata.json` 与托管成员的完整 `repodata.json` 合并。
+- **托管成员优先。** 除非组合仓库设了 `merge_proxy_versions`,否则当托管成员持有同名的软件包时,代理成员的条目不纳入。名称在所有平台上按大小写不敏感比较。
 - **例子。** 一个内部的 `noarch` 软件包会隐藏同名的公开 `linux-64` 软件包。
 - **下载。** 下载适用同一规则:托管成员持有某个名称时,该名称的代理文件返回 `404`。
 - **失败。** 如果读不到托管成员的名称,请求以 `502` 失败,而不是提供本该被隐藏的内容。
-- **校验值。** 聚合仓库的 `ETag` 来自各成员为其 repodata 报告的校验值,以及托管名称的集合。没有变化的重新校验直接返回 `304`,不读取也不合并任何内容。
+- **校验值。** 组合仓库的 `ETag` 来自各成员为其 repodata 报告的校验值,以及托管名称的集合。没有变化的重新校验直接返回 `304`,不读取也不合并任何内容。
 - **部分应答。** 有成员失败,或给不出校验值,应答即为部分应答。它以 `Cache-Control: no-store` 提供,且不带 `ETag`。没有成员贡献内容时返回 `404`;有成员失败时返回 `502`。
 - **开销。** 每次完整请求都会构建合并文档。它占用 `TMPDIR` 下约等于未压缩合并文档大小的临时磁盘空间,且同一时刻最多运行两个合并。`.zst` 应答按默认级别即时压缩,所以比上游的文件更大。
 
@@ -171,7 +171,7 @@ pixi init --channel HOST/repos/REPO && pixi add tzdata
 - **读取 `info/index.json`。** 最多读取 1 MiB 的 `info/index.json`、256 MiB 的解压后归档和 100000 个归档条目。对 `.conda`,zstd 窗口上限为 64 MiB。
 - **索引大小。** 代理索引最大 2 GiB,按下载后和解压后计算都算。
 - **配额。** 上传时强制(`507`),文件被彻底删除时释放。
-- **状态码。** `400` 名称非法或缺少文件名,`409` 文件已存在,`405` 向代理或聚合仓库写入,`403` 被隐藏或被策展的软件包,`502` 校验不匹配或上游索引被拒绝。
+- **状态码。** `400` 名称非法或缺少文件名,`409` 文件已存在,`405` 向代理或组合仓库写入,`403` 被隐藏或被策展的软件包,`502` 校验不匹配或上游索引被拒绝。
 - **缓存。** repodata 和软件包都带 `ETag`。匿名读取公开仓库时 Cache-Control 为 `public, max-age=N`,否则为 `private, no-cache`。
 
 ## 排错
@@ -181,9 +181,9 @@ pixi init --channel HOST/repos/REPO && pixi add tzdata
 | 上传时返回 `400 filename required` | 没有 `X-Filename` 头或 `filename` 参数。补上一个。 |
 | 返回 `400 invalid filename format` | 名称不是 `<name>-<version>-<build>.tar.bz2` 或 `.conda`,或某段过长。重命名文件。 |
 | 返回 `409 package file already exists` | 同一个文件已存储。要替换请先删除它。 |
-| 上传时返回 `405` | 仓库是代理或聚合仓库。请上传到托管仓库。 |
+| 上传时返回 `405` | 仓库是代理或组合仓库。请上传到托管仓库。 |
 | 软件包显示 `depends` 为空或构建号 `0` | `info/index.json` 缺失、无法读取或超出上限。重建软件包后重新上传。 |
 | 从代理下载返回 `502` | 字节与上游列出的摘要不一致,或上游索引被拒绝。稍后重试;检查上游。 |
 | 从代理下载返回 `404` | 上游 repodata 没有列出该文件,或请求了 `.bz2` 或 `.jlap`。请改用 `.zst` 或未压缩版。 |
 | 从代理下载返回 `403` | 软件包比 `min_age_hours` 年轻,或被策展阻止。 |
-| 聚合仓库缺少某个公开软件包 | 有托管成员持有同名软件包。把 `merge_proxy_versions` 设为 `true` 即可合并,但要承担依赖混淆风险。 |
+| 组合仓库缺少某个公开软件包 | 有托管成员持有同名软件包。把 `merge_proxy_versions` 设为 `true` 即可合并,但要承担依赖混淆风险。 |

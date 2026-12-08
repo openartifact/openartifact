@@ -15,7 +15,7 @@ OpenArtifact 原生支持多种包格式,每种都位于其客户端期望的 UR
 1. [安装服务端并创建第一个仓库](../getting-started/installation.md)。
 2. 为你的客户端[创建 API 令牌](../security/authentication.md)。
 3. 在下面的矩阵中打开你的格式页面,或从[客户端设置](client-setup.md)复制现成的命令。
-4. 要镜像一个公共仓库或组合多个仓库,见[托管、代理与聚合仓库](../repositories/hosted-proxy-group.md)。
+4. 要镜像一个公共仓库或组合多个仓库,见[托管、代理与组合仓库](../repositories/hosted-proxy-group.md)。
 
 ## URL 约定
 
@@ -31,39 +31,39 @@ OpenArtifact 原生支持多种包格式,每种都位于其客户端期望的 UR
 
 ## 格式矩阵
 
-`Format id` 是创建仓库时使用的 `format` 值。除 Git LFS 外,每种格式都能作为代理仓库;除 CocoaPods、Git LFS 和 Eclipse p2 外,每种格式都能作为聚合仓库;除 CocoaPods、Hugging Face 和 Eclipse p2 外,每种格式都能作为托管仓库(见[托管、代理与聚合](../repositories/hosted-proxy-group.md))。Upload 列展示如何发布到托管仓库。
+`Format id` 是创建仓库时使用的 `format` 值。除 Git LFS 外,每种格式都能作为代理仓库;除 CocoaPods、Git LFS 和 Eclipse p2 外,每种格式都能作为组合仓库;除 CocoaPods、Hugging Face 和 Eclipse p2 外,每种格式都能作为托管仓库(见[托管、代理与组合](../repositories/hosted-proxy-group.md))。Upload 列展示如何发布到托管仓库。
 
 | 格式 | 格式 id | 客户端 URL | 类型 | 上传 | 页面 |
 |---|---|---|---|---|---|
-| Ansible 集合 | `ansible` | `HOST/repos/REPO/api/`(Galaxy API v3) | 托管、代理、聚合 | `ansible-galaxy collection publish`(`POST /api/v3/artifacts/collections/`,multipart) | [ansible](ansible.md) |
-| Alpine (apk) | `apk` | `HOST/repos/REPO/<branch>/<repo>`(`<arch>/APKINDEX.tar.gz`) | 托管、代理、聚合 | `PUT <branch>/<repo>/<arch>/<name>-<version>.apk` 或 `POST /api/v1/repositories/REPO/apks`(multipart) | [apk](apk.md) |
-| Cargo | `cargo` | `sparse+HOST/repos/REPO/index/` | 托管、代理、聚合 | `cargo publish`(`PUT /api/v1/crates/new`) | [cargo](cargo.md) |
+| Ansible 集合 | `ansible` | `HOST/repos/REPO/api/`(Galaxy API v3) | 托管、代理、组合 | `ansible-galaxy collection publish`(`POST /api/v3/artifacts/collections/`,multipart) | [ansible](ansible.md) |
+| Alpine (apk) | `apk` | `HOST/repos/REPO/<branch>/<repo>`(`<arch>/APKINDEX.tar.gz`) | 托管、代理、组合 | `PUT <branch>/<repo>/<arch>/<name>-<version>.apk` 或 `POST /api/v1/repositories/REPO/apks`(multipart) | [apk](apk.md) |
+| Cargo | `cargo` | `sparse+HOST/repos/REPO/index/` | 托管、代理、组合 | `cargo publish`(`PUT /api/v1/crates/new`) | [cargo](cargo.md) |
 | CocoaPods | `cocoapods` | Podfile 中的 `source 'HOST/repos/REPO'`,或 `pod repo add-cdn NAME HOST/repos/REPO` | 代理 | 无(仅下载) | [cocoapods](cocoapods.md) |
-| Composer (PHP) | `composer` | `HOST/repos/REPO`(`packages.json`,Composer repository v2) | 托管、代理、聚合 | `PUT /packages/upload/VENDOR/NAME/VERSION`(zip) | [composer](composer.md) |
-| Conan (1.x 和 2) | `conan` | `HOST/repos/REPO/`(`v2/conans/...`、`v1/conans/...`) | 托管、代理、聚合 | `conan upload` | [conan](conan.md) |
-| Conda | `conda` | `HOST/repos/REPO/<platform>/repodata.json` | 托管、代理、聚合 | 带 `X-Filename` 的 `POST /<platform>` | [conda](conda.md) |
-| CRAN (R) | `cran` | `HOST/repos/cran/REPO`(`src/contrib/PACKAGES`、`bin/`) | 托管、代理、聚合 | `PUT src/contrib/<pkg>_<ver>.tar.gz`(`curl -T`) | [cran](cran.md) |
-| Debian (APT) | `deb` | `HOST/repos/REPO/`(`dists/`、`pool/`) | 托管、代理、聚合 | `POST /api/v1/repositories/REPO/debs`(multipart) | [debian](debian.md) |
-| Docker / OCI | `docker` | `HOST/v2/`(镜像 `HOST/REPO[/image]`) | 托管、代理、聚合 | `docker push` | [docker](docker.md) |
+| Composer (PHP) | `composer` | `HOST/repos/REPO`(`packages.json`,Composer repository v2) | 托管、代理、组合 | `PUT /packages/upload/VENDOR/NAME/VERSION`(zip) | [composer](composer.md) |
+| Conan (1.x 和 2) | `conan` | `HOST/repos/REPO/`(`v2/conans/...`、`v1/conans/...`) | 托管、代理、组合 | `conan upload` | [conan](conan.md) |
+| Conda | `conda` | `HOST/repos/REPO/<platform>/repodata.json` | 托管、代理、组合 | 带 `X-Filename` 的 `POST /<platform>` | [conda](conda.md) |
+| CRAN (R) | `cran` | `HOST/repos/cran/REPO`(`src/contrib/PACKAGES`、`bin/`) | 托管、代理、组合 | `PUT src/contrib/<pkg>_<ver>.tar.gz`(`curl -T`) | [cran](cran.md) |
+| Debian (APT) | `deb` | `HOST/repos/REPO/`(`dists/`、`pool/`) | 托管、代理、组合 | `POST /api/v1/repositories/REPO/debs`(multipart) | [debian](debian.md) |
+| Docker / OCI | `docker` | `HOST/v2/`(镜像 `HOST/REPO[/image]`) | 托管、代理、组合 | `docker push` | [docker](docker.md) |
 | Git LFS | `gitlfs` | `HOST/repos/gitlfs/REPO`(`lfs.url`) | 托管 | `git push`(在 `POST /objects/batch` 之后 `PUT /objects/<oid>`) | [gitlfs](gitlfs.md) |
-| Go 模块 | `go` | `GOPROXY=HOST/repos/REPO` | 托管、代理、聚合 | `PUT <module>/@v/<version>`(模块 zip) | [go](go.md) |
-| Helm | `helm` | `HOST/repos/REPO/`(`index.yaml`、`charts/`) | 托管、代理、聚合 | `POST /charts`(原始 chart `.tgz`) | [helm](helm.md) |
-| Hugging Face | `huggingface` | `HF_ENDPOINT=HOST/repos/REPO` | 代理、聚合 | 无(仅下载) | [huggingface](huggingface.md) |
-| Ivy | `ivy` | `HOST/repos/ivy/REPO` | 托管、代理、聚合 | 逐文件 `PUT`(`ivy:publish`) | [ivy-sbt](ivy-sbt.md) |
-| Maven | `maven` | `HOST/repos/maven/REPO` | 托管、代理、聚合 | 逐文件 `PUT`(`mvn deploy`) | [maven](maven.md) |
-| Nix | `nix` | `HOST/repos/REPO`(`/nix-cache-info`、`/<hash>.narinfo`、`/nar/`) | 托管、代理、聚合 | `nix copy --to 'HOST/repos/REPO' /nix/store/...`(netrc 令牌) | [nix](nix.md) |
-| npm | `npm` | `HOST/repos/REPO/` | 托管、代理、聚合 | `npm publish`(`PUT /<pkg>`) | [npm](npm.md) |
-| NuGet | `nuget` | `HOST/repos/REPO/v3/index.json` | 托管、代理、聚合 | `dotnet nuget push`(`PUT /v3/package`) | [nuget](nuget.md) |
+| Go 模块 | `go` | `GOPROXY=HOST/repos/REPO` | 托管、代理、组合 | `PUT <module>/@v/<version>`(模块 zip) | [go](go.md) |
+| Helm | `helm` | `HOST/repos/REPO/`(`index.yaml`、`charts/`) | 托管、代理、组合 | `POST /charts`(原始 chart `.tgz`) | [helm](helm.md) |
+| Hugging Face | `huggingface` | `HF_ENDPOINT=HOST/repos/REPO` | 代理、组合 | 无(仅下载) | [huggingface](huggingface.md) |
+| Ivy | `ivy` | `HOST/repos/ivy/REPO` | 托管、代理、组合 | 逐文件 `PUT`(`ivy:publish`) | [ivy-sbt](ivy-sbt.md) |
+| Maven | `maven` | `HOST/repos/maven/REPO` | 托管、代理、组合 | 逐文件 `PUT`(`mvn deploy`) | [maven](maven.md) |
+| Nix | `nix` | `HOST/repos/REPO`(`/nix-cache-info`、`/<hash>.narinfo`、`/nar/`) | 托管、代理、组合 | `nix copy --to 'HOST/repos/REPO' /nix/store/...`(netrc 令牌) | [nix](nix.md) |
+| npm | `npm` | `HOST/repos/REPO/` | 托管、代理、组合 | `npm publish`(`PUT /<pkg>`) | [npm](npm.md) |
+| NuGet | `nuget` | `HOST/repos/REPO/v3/index.json` | 托管、代理、组合 | `dotnet nuget push`(`PUT /v3/package`) | [nuget](nuget.md) |
 | Eclipse p2 | `p2` | `HOST/repos/p2/REPO/`(更新站点:`p2.index`、`content.jar`、`artifacts.jar`) | 代理 | 无(仅下载) | [p2](p2.md) |
-| Arch Linux (pacman) | `pacman` | `HOST/repos/REPO/os/<arch>`(`<name>.db`、软件包) | 托管、代理、聚合 | `PUT /os/<arch>/<pkg>.pkg.tar.zst`(+ `.sig`) | [pacman](pacman.md) |
-| Pub (Dart 和 Flutter) | `pub` | `PUB_HOSTED_URL=HOST/repos/pub/REPO` | 托管、代理、聚合 | `dart pub publish --server HOST/repos/pub/REPO` | [pub](pub.md) |
-| PyPI | `pypi` | `HOST/repos/REPO/simple/` | 托管、代理、聚合 | `twine upload` 到 `HOST/repos/REPO/legacy/` | [pypi](pypi.md) |
-| Raw | `raw` | `HOST/repos/raw/REPO/<path>` | 托管、代理、聚合 | `PUT <path>`(`curl -T`) | [raw](raw.md) |
-| RPM (YUM/DNF) | `rpm` | `HOST/repos/REPO/`(`repodata/repomd.xml`、`Packages/`) | 托管、代理、聚合 | `POST /api/v1/repositories/REPO/packages`(multipart) | [rpm](rpm.md) |
-| RubyGems | `rubygems` | `HOST/repos/REPO/` | 托管、代理、聚合 | `gem push`(`POST /api/v1/gems`) | [rubygems](rubygems.md) |
-| sbt | `sbt` | `HOST/repos/sbt/REPO` | 托管、代理、聚合 | 逐文件 `PUT`(`sbt publish`) | [ivy-sbt](ivy-sbt.md) |
-| Swift | `swift` | `HOST/repos/swift/REPO`(Swift Package Registry,id 形如 `scope.name`) | 托管、代理、聚合(代理需要 `upstream_url`) | `swift package-registry publish`(`PUT /repos/swift/REPO/<scope>/<name>/<version>`) | [swift](swift.md) |
-| Terraform / OpenTofu | `terraform` | 仓库主机 `HOST`,源 `HOST/REPO/...`(发现于 `/.well-known/terraform.json`) | 托管、代理、聚合 | `PUT /_api/modules/MODULE/SYSTEM/VERSION`、`PUT /_api/providers/TYPE/VERSION/OS/ARCH`(相对于 `HOST/repos/REPO`) | [terraform](terraform.md) |
+| Arch Linux (pacman) | `pacman` | `HOST/repos/REPO/os/<arch>`(`<name>.db`、软件包) | 托管、代理、组合 | `PUT /os/<arch>/<pkg>.pkg.tar.zst`(+ `.sig`) | [pacman](pacman.md) |
+| Pub (Dart 和 Flutter) | `pub` | `PUB_HOSTED_URL=HOST/repos/pub/REPO` | 托管、代理、组合 | `dart pub publish --server HOST/repos/pub/REPO` | [pub](pub.md) |
+| PyPI | `pypi` | `HOST/repos/REPO/simple/` | 托管、代理、组合 | `twine upload` 到 `HOST/repos/REPO/legacy/` | [pypi](pypi.md) |
+| Raw | `raw` | `HOST/repos/raw/REPO/<path>` | 托管、代理、组合 | `PUT <path>`(`curl -T`) | [raw](raw.md) |
+| RPM (YUM/DNF) | `rpm` | `HOST/repos/REPO/`(`repodata/repomd.xml`、`Packages/`) | 托管、代理、组合 | `POST /api/v1/repositories/REPO/packages`(multipart) | [rpm](rpm.md) |
+| RubyGems | `rubygems` | `HOST/repos/REPO/` | 托管、代理、组合 | `gem push`(`POST /api/v1/gems`) | [rubygems](rubygems.md) |
+| sbt | `sbt` | `HOST/repos/sbt/REPO` | 托管、代理、组合 | 逐文件 `PUT`(`sbt publish`) | [ivy-sbt](ivy-sbt.md) |
+| Swift | `swift` | `HOST/repos/swift/REPO`(Swift Package Registry,id 形如 `scope.name`) | 托管、代理、组合(代理需要 `upstream_url`) | `swift package-registry publish`(`PUT /repos/swift/REPO/<scope>/<name>/<version>`) | [swift](swift.md) |
+| Terraform / OpenTofu | `terraform` | 仓库主机 `HOST`,源 `HOST/REPO/...`(发现于 `/.well-known/terraform.json`) | 托管、代理、组合 | `PUT /_api/modules/MODULE/SYSTEM/VERSION`、`PUT /_api/providers/TYPE/VERSION/OS/ARCH`(相对于 `HOST/repos/REPO`) | [terraform](terraform.md) |
 
 ## 从 Web UI 上传
 
@@ -94,9 +94,9 @@ OpenArtifact 原生支持多种包格式,每种都位于其客户端期望的 UR
 
 Debian 和 RPM 在 `/repos/REPO/` 下没有上传路由。请通过 `/api/v1/repositories/REPO/` 下的 REST 端点上传。向这类仓库的 `HOST/repos/REPO/upload` 发送 `POST` 或 `PUT` 会返回 `404`,并指出该用哪个端点。
 
-## 代理与聚合仓库
+## 代理与组合仓库
 
-矩阵中除 Git LFS 外,每种格式都能作为代理仓库;除 CocoaPods、Eclipse p2 和 Git LFS 外,每种格式都能作为聚合仓库。Hugging Face 只作为代理和聚合存在,CocoaPods 和 Eclipse p2 只作为代理,Git LFS 只作为托管。代理和聚合仓库是只读的:写入返回 `405`。每个格式页面都有 Proxy 和 Group 小节,说明该格式特有的行为。
+矩阵中除 Git LFS 外,每种格式都能作为代理仓库;除 CocoaPods、Eclipse p2 和 Git LFS 外,每种格式都能作为组合仓库。Hugging Face 只作为代理和组合存在,CocoaPods 和 Eclipse p2 只作为代理,Git LFS 只作为托管。代理和组合仓库是只读的:写入返回 `405`。每个格式页面都有 Proxy 和 Group 小节,说明该格式特有的行为。
 
 ## 认证
 

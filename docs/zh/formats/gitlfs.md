@@ -8,13 +8,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/gitlfs.md)
 
-用托管的 Git LFS 仓库当作 Git 仓库的大文件存储。`git lfs` 把大文件发往 OpenArtifact;提交留在你的 Git 服务器上,大文件的位置是小指针文件。Git LFS 仓库仅为托管:没有代理,也没有聚合。
+用托管的 Git LFS 仓库当作 Git 仓库的大文件存储。`git lfs` 把大文件发往 OpenArtifact;提交留在你的 Git 服务器上,大文件的位置是小指针文件。Git LFS 仓库仅为托管:没有代理,也没有组合。
 
 | 项 | 值 |
 |---|---|
 | 仓库 URL | `HOST/repos/gitlfs/REPO`(这就是 `lfs.url`) |
 | 格式 id | `gitlfs` |
-| 仓库类型 | 仅托管;见[托管、代理、聚合](../repositories/hosted-proxy-group.md) |
+| 仓库类型 | 仅托管;见[托管、代理、组合](../repositories/hosted-proxy-group.md) |
 | 协议 | Git LFS 批量 API,`basic` 传输适配器 |
 
 ## 配置客户端
@@ -104,4 +104,4 @@ git lfs pull
 | 上传返回 `422` | 请求体不是该对象,或它的长度与声明的尺寸不符。运行 `git lfs fsck`。 |
 | 上传返回 `507` | 仓库超出配额。释放空间或提高配额。 |
 | `git lfs lock` 返回 `501` | 服务器没有文件锁定。 |
-| 创建代理或聚合仓库返回 `400` | Git LFS 只作为托管仓库存在。 |
+| 创建代理或组合仓库返回 `400` | Git LFS 只作为托管仓库存在。 |

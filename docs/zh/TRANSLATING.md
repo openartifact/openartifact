@@ -48,7 +48,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | artifact | 制品 |
 | repository | 仓库 |
 | package | 软件包 |
-| hosted / proxy / group repository | 托管 / 代理 / 聚合仓库 |
+| hosted / proxy / group repository | 托管 / 代理 / 组合仓库 |
 | upstream | 上游 |
 | access token | 访问令牌 |
 | service account | 服务账号 |

@@ -8,17 +8,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/cran.md)
 
-把 R 软件包托管在 CRAN 风格的仓库中,`install.packages()` 和 `available.packages()` 都能读取它,并用普通的 HTTP `PUT` 上传源码包和二进制包。自己的软件包用托管仓库,缓存 CRAN 镜像用代理仓库,把两者放在同一个 URL 后面用聚合仓库。
+把 R 软件包托管在 CRAN 风格的仓库中,`install.packages()` 和 `available.packages()` 都能读取它,并用普通的 HTTP `PUT` 上传源码包和二进制包。自己的软件包用托管仓库,缓存 CRAN 镜像用代理仓库,把两者放在同一个 URL 后面用组合仓库。
 
 | 项 | 值 |
 |---|---|
 | 仓库 URL | `HOST/repos/cran/REPO` |
 | 索引 | `HOST/repos/cran/REPO/src/contrib/PACKAGES` |
 | 格式 id | `cran` |
-| 仓库类型 | 托管、代理、聚合 |
+| 仓库类型 | 托管、代理、组合 |
 | 默认上游(代理) | `https://cloud.r-project.org` |
 
-仓库类型见[托管、代理、聚合](../repositories/hosted-proxy-group.md)。该仓库在 `/repos/cran/REPO` 下提供服务,因此绝不会与其他格式冲突。
+仓库类型见[托管、代理、组合](../repositories/hosted-proxy-group.md)。该仓库在 `/repos/cran/REPO` 下提供服务,因此绝不会与其他格式冲突。
 
 ## 配置客户端
 
@@ -36,7 +36,7 @@ install.packages("mypackage")
 options(repos = c(oa = "https://<USERNAME>:<TOKEN>@HOST/repos/cran/REPO"))
 ```
 
-只有当你还希望 R 直接向 CRAN 请求时,才把 `CRAN = "https://cloud.r-project.org"` 加进 `repos`。带有 CRAN 代理成员的聚合仓库已经同时提供两者。
+只有当你还希望 R 直接向 CRAN 请求时,才把 `CRAN = "https://cloud.r-project.org"` 加进 `repos`。带有 CRAN 代理成员的组合仓库已经同时提供两者。
 
 ## 发布
 
@@ -108,15 +108,15 @@ install.packages("glue")
 - **策展。**[规则](../repositories/hosted-proxy-group.md#软件包策展)按软件包名和版本命名。匹配的版本拒绝下载,其记录被排除在索引之外。由于索引只列出最新版本,被扣住的最新版本会让该软件包从索引中消失,直到它被放行;更旧的版本仍可通过 `Archive/` 访问。
 - **上游宕机。** 已缓存的索引和文件始终提供。
 
-## 聚合
+## 组合
 
-CRAN 聚合仓库是一个有序列表,由托管和代理 CRAN 成员组成,放在同一个仓库 URL 后面。
+CRAN 组合仓库是一个有序列表,由托管和代理 CRAN 成员组成,放在同一个仓库 URL 后面。
 
-- `PACKAGES`、`.gz` 和 `.rds` 由各成员普通的 `PACKAGES` 构建:每个软件包的最高版本胜出,版本相同时取更靠前的成员。某个成员失败、或在有其他成员贡献时提供了无法读取的索引,它会被忽略。没有任何贡献者时,聚合仓库返回 `404`;若有成员失败则返回 `502`。
+- `PACKAGES`、`.gz` 和 `.rds` 由各成员普通的 `PACKAGES` 构建:每个软件包的最高版本胜出,版本相同时取更靠前的成员。某个成员失败、或在有其他成员贡献时提供了无法读取的索引,它会被忽略。没有任何贡献者时,组合仓库返回 `404`;若有成员失败则返回 `502`。
 - 文件和 `Archive/<pkg>/` 列表来自第一个拥有它们的成员。
 - 托管成员优先赢得软件包名:当某个可读的托管成员持有某个软件包时,索引只列出它的托管版本,该名称的下载也只来自托管成员。见[托管成员优先赢得软件包名](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。失败的托管成员返回 `502`,绝不会退回代理的软件包。
 - 只提供索引、软件包文件和 `Archive/<pkg>/` 列表。`Archive/` 根目录以及其他一切返回 `404`。
-- 向聚合仓库上传返回 `405`。请上传到托管成员,并通过聚合仓库读取。
+- 向组合仓库上传返回 `405`。请上传到托管成员,并通过组合仓库读取。
 
 ## 限制与行为
 

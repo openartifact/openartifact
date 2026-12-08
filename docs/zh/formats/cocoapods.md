@@ -17,7 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | 仓库类型 | 仅[代理](#创建代理仓库) |
 | 默认上游(代理) | `https://cdn.cocoapods.org` |
 
-这种格式没有托管仓库或聚合仓库:创建它们会被拒绝。CocoaPods spec 仓库是静态的文件树,代理一次镜像一个请求,而 CocoaPods 没有对应的上传协议。代理不保留软件包列表。已缓存的文件显示在仓库的缓存列表里,并按常规的[代理缓存控制](../repositories/hosted-proxy-group.md#缓存-ttl)淘汰。[软件包回收站](../operations/trash.md)、清理策略、联邦和晋级不适用。
+这种格式没有托管仓库或组合仓库:创建它们会被拒绝。CocoaPods spec 仓库是静态的文件树,代理一次镜像一个请求,而 CocoaPods 没有对应的上传协议。代理不保留软件包列表。已缓存的文件显示在仓库的缓存列表里,并按常规的[代理缓存控制](../repositories/hosted-proxy-group.md#缓存-ttl)淘汰。[软件包回收站](../operations/trash.md)、清理策略、联邦和晋级不适用。
 
 ## 创建代理仓库
 
@@ -137,4 +137,4 @@ podspec 说明 pod 的代码来自哪里。服务端提供两类源码,并重写
 | 归档返回 `502` | 归档与其 podspec 发布的校验和不匹配,或来源无法访问。不缓存任何内容。 | 重试;若持续出现,报告给该 pod 的作者。 |
 | `pod install` 改动 `Podfile.lock` 校验和 | 锁文件是针对另一个 source 生成的。 | 见[校验和会变](#限制与行为);提交新的锁文件。 |
 | pod 下载绕过了 OpenArtifact | 它的源码是分支、非 GitHub git 主机或 Subversion。 | 单独镜像它,或固定一个代理能提供的源码。 |
-| 创建托管仓库或聚合仓库被拒绝 | 该格式仅限代理。 | 创建代理仓库。 |
+| 创建托管仓库或组合仓库被拒绝 | 该格式仅限代理。 | 创建代理仓库。 |

@@ -111,7 +111,7 @@ CI 环境跳过登录:在 UI 里创建一个令牌并设置 `OA_SERVER` / `OA_TO
 | 命令 | 子命令与关键旗标 |
 |---|---|
 | `auth` | `login [--server URL] [--username U] [--password-stdin]`、`logout`、`whoami`、`passwd [--password-stdin]`(stdin:当前密码,然后新密码,每行一个)、`token list`、`token create --name N [--kind access\|deploy] [--username U] [--password-stdin]`、`token revoke <id> [--username U] [--password-stdin]` |
-| `repo` | `list`、`create <name> --format FMT [--description D] [--public] [--trash-retention-days N] [--immutable-releases] [--sign-packages]`(`--format` 必填;错误会列出所有格式)、`show <name>`、`update <name> [--description D] [--public[=false]] [--trash-retention-days N\|default] [--immutable-releases[=false]] [--sign-packages[=false]] [--merge-proxy-versions[=false]]`(只发送你传入的旗标;`--sign-packages` 用于托管 rpm 仓库;`--merge-proxy-versions` 用于聚合仓库且仅管理员可用)、`delete <name> --confirm <name>`(见[删除仓库](#删除仓库))、`packages <name>`、`members <name>`(聚合仓库的成员仓库) |
+| `repo` | `list`、`create <name> --format FMT [--description D] [--public] [--trash-retention-days N] [--immutable-releases] [--sign-packages]`(`--format` 必填;错误会列出所有格式)、`show <name>`、`update <name> [--description D] [--public[=false]] [--trash-retention-days N\|default] [--immutable-releases[=false]] [--sign-packages[=false]] [--merge-proxy-versions[=false]]`(只发送你传入的旗标;`--sign-packages` 用于托管 rpm 仓库;`--merge-proxy-versions` 用于组合仓库且仅管理员可用)、`delete <name> --confirm <name>`(见[删除仓库](#删除仓库))、`packages <name>`、`members <name>`(组合仓库的成员仓库) |
 | `trash` | `list [--repo NAME] [--kind K]`、`restore <kind> <id> [--repo NAME]`、`purge <kind> <id> [--yes]`、`purge --repo NAME --all [--yes]`(见[回收站](#回收站)) |
 | `artifact` | `list <repo>`、`upload <repo> <file>`、`delete <repo> <id>`(除非仓库保留期为 0,否则移入[回收站](../operations/trash.md)) |
 | `search` | `[--repo R] [--fmt F] [--limit N] <query>`(默认 limit 50;旗标放在查询之前) |
@@ -262,7 +262,7 @@ oa --format json upload <repo> <file|glob>... [--target-path P] [--flat] [--vers
 - **ansible:** 一个 collection `NAMESPACE-NAME-VERSION.tar.gz`,通过 Galaxy API 发布([ansible](../formats/ansible.md))。
 - **composer:** 一个软件包 zip,上传到 `packages/upload/VENDOR/NAME/VERSION`。`vendor/name` 和版本来自该 zip 的 `composer.json`([composer](../formats/composer.md))。
 - **pacman:** 软件包及其 `.sig`,按文件名存储在 `os/<arch>/` 下([pacman](../formats/pacman.md))。
-- **其他格式、代理仓库和聚合仓库:** 拒绝,并提示使用原生客户端(`docker push`、`npm publish`、`twine` 等)。
+- **其他格式、代理仓库和组合仓库:** 拒绝,并提示使用原生客户端(`docker push`、`npm publish`、`twine` 等)。
 
 每个上传的制品都会得到[属性](../repositories/properties.md):来自旗标的 `build.name`、`build.number`、`build.url` 和 `vcs.revision`,加上任何 `--property k=v`。自定义属性的同名键优先于构建旗标。
 

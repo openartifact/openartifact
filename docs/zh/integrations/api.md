@@ -70,7 +70,7 @@ curl -sS -H "Authorization: Bearer <TOKEN>" "$HOST/api/v1/repositories?limit=10"
 
 在仓库的检出目录里,`scripts/dev-token.sh` 会执行第 1 步和第 2 步,并且只打印令牌:`OA_PASS=<PASSWORD> scripts/dev-token.sh http://localhost:8080`(`--password-stdin` 从标准输入读取密码;`--change-password` 配合 `OA_NEW_PASS` 可以完成全新引导管理员的强制密码修改;`OA_USER`、`OA_TOKEN_NAME` 和 `OA_TOKEN_KIND` 覆盖默认值)。它需要 `curl` 和 `jq`。
 
-令牌请求体字段:`name`(必填,最多 100 个字符)、`kind`(`access` 或 `deploy`)、可选的 `scopes`(权限目标 ID;scope 只能收窄所有者的访问范围)和 `expires_at`(RFC 3339,必须在未来,最多 2 年后)。创建仓库需要管理员身份。合法的 `format` 取值:`ansible`、`apk`、`cargo`、`composer`、`conan`、`conda`、`deb`、`docker`、`go`、`helm`、`ivy`、`maven`、`nix`、`npm`、`nuget`、`pacman`、`pypi`、`raw`、`rpm`、`rubygems`、`sbt`、`terraform`。代理/聚合仓库的选项(`repo_type` 等)见规范;参见[托管、代理与聚合仓库](../repositories/hosted-proxy-group.md)。
+令牌请求体字段:`name`(必填,最多 100 个字符)、`kind`(`access` 或 `deploy`)、可选的 `scopes`(权限目标 ID;scope 只能收窄所有者的访问范围)和 `expires_at`(RFC 3339,必须在未来,最多 2 年后)。创建仓库需要管理员身份。合法的 `format` 取值:`ansible`、`apk`、`cargo`、`composer`、`conan`、`conda`、`deb`、`docker`、`go`、`helm`、`ivy`、`maven`、`nix`、`npm`、`nuget`、`pacman`、`pypi`、`raw`、`rpm`、`rubygems`、`sbt`、`terraform`。代理/组合仓库的选项(`repo_type` 等)见规范;参见[托管、代理与组合仓库](../repositories/hosted-proxy-group.md)。
 
 ## 约定
 
@@ -135,7 +135,7 @@ curl -sS -H "Authorization: Bearer <TOKEN>" "$HOST/api/v1/repositories?limit=10"
 |---|---|---|
 | `trash_retention_days` | 整数 >= 0,或 `null` | 该仓库中被删除的条目可恢复的天数。`null` 表示用服务端默认值(`OPENARTIFACT_TRASH_RETENTION`,7);`0` 表示立即永久删除。负值返回 `400` |
 | `immutable_releases` | bool | 为 `true` 时,删除或覆盖已发布版本会返回 `409`,除非管理员传入 `?force=true`([各格式的定义](../operations/trash.md#不可变发布)) |
-| `merge_proxy_versions` | bool | 仅聚合仓库,默认 `false`;仅全局管理员可设(其他人返回 `403`)。默认情况下托管成员占用某个软件包名,同名的代理版本会被隐藏;设为 `true` 则合并它们([语义](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)) |
+| `merge_proxy_versions` | bool | 仅组合仓库,默认 `false`;仅全局管理员可设(其他人返回 `403`)。默认情况下托管成员占用某个软件包名,同名的代理版本会被隐藏;设为 `true` 则合并它们([语义](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)) |
 | `sign_packages` | bool | 仅托管的 `rpm` 仓库,默认 `false`(其他情况设为 `true` 时返回 `400`)。为 `true` 时,上传的 RPM 会用当前激活的 GPG 密钥签名;已有软件包不会重新签名 |
 | `honour_quay_expiry` | bool | 仅托管的 `docker` 仓库,默认 `false`(其他情况设为 `true` 时返回 `400`,与 `immutable_releases` 组合时也返回 `400`)。为 `true` 时,带 `quay.expires-after` 的镜像会在该时间之后被删除;见 [Quay 镜像过期](../formats/docker.md#quay-镜像过期) |
 | `federated` | bool | 仅支持联邦的格式的托管仓库,默认 `false`;仅全局管理员可设。会启动复制日志([联邦](../operations/federation.md));服务端关闭联邦或该仓库不符合条件时返回 `400` |
@@ -185,7 +185,7 @@ curl -X DELETE "$HOST/api/v1/repository/old-repo" -H "Authorization: Bearer <TOK
 | `/repositories/{name}/packages`, `/debs`, `/comps` | `DELETE /packages/{id}` 删除任意托管格式的一行数据(回收站感知);列表(`GET /packages` 接受 `format`、`package_name`(按已列出的名称精确匹配,返回某个软件包的所有版本)、`q`(名称或版本的大小写不敏感子串,最多 200 个字符)和 `sort`(`created`,默认,或 `name`);每文件的响应还带 `has_more`,并且在按最新在前的列表里 `has_more` 为真时带 `next_cursor`,把它放进下一次请求的 `cursor` 参数(键集分页:深页与第一页开销相同,而 `page` 需要逐行走过之前所有行;此时 `page` 被忽略,响应没有 `total`;游标格式错误,或带 `group=package` 或 `sort=name` 时返回 `400`);每一行带 `security`(`critical`、`high`、`medium`、`low`)和其最新扫描的 `scanned_at`;`group=package` 改为每个软件包返回一行,`{total, page, limit, packages:[{name, format, latest_version, version_count, size_bytes, updated_at, security, scanned_at}]}`,带最新版本的扫描状态,配合 `flagged=true` 时只返回最新版本有 critical 或 high 漏洞、密钥发现或被隔离结果的软件包;`GET /repositories/{name}/packages/{id}` 返回一个版本及其元数据、依赖和文件)、下载与删除软件包;上传(用于 Debian 的 `debs`,用于 RPM 的 `packages`) |
 | `/repositories/{name}/uploads`, `/repositories/{name}/uploads/{id}/{complete,parts,abort}` | `POST`(写):在每种存储后端上为托管的 raw 仓库提供预签名直达后端的上传(S3/GCS/Azure URL;以及 OpenArtifact 为文件系统和 OCI 存储提供的带 HMAC 签名的 `/upload-relay/` URL,后者需要 `baseUrl`)。超过 5 GiB(最高 5 TiB)时用 `"multipart": true`(可选 `part_size`)创建,用 `.../parts`(`{"part_numbers": [...]}`,每次调用最多 100 个)获取分片 URL,并用 `.../abort`(`204`)丢弃。第一次调用返回预签名的 `PUT` URL(`Cache-Control: no-store`;后端没有可用的暂存区时返回 `501`,超过 `presignMaxPendingUploads` 时返回 `429` 并带 `Retry-After`)。第二次调用可由创建者或管理员发起,幂等(首次 `201`,重试 `200`),它把对象读回来,校验大小和 sha256,并记录该制品。`complete` 的错误:`403` 非创建者/管理员;`404` 未知;`409` 带错误码 `upload_missing`(还没上传任何东西)、`upload_incomplete`(multipart 上传缺少某个分片)、`upload_in_progress`(按 `Retry-After` 重试)或 `upload_changed`(校验期间暂存对象被重新上传);`410` 已过期;`422` 大小或 sha256 不匹配。见[预签名上传](../operations/storage.md#预签名上传) |
 | `/repositories/{name}/client-setup` | `GET`(读):仓库的基础地址,以及其格式下每个客户端的配置和发布代码片段(Web UI 和 MCP `client_setup` 工具中的那些),还有每个客户端保存凭据的位置;`?client=npm` 只保留一个客户端。见[从脚本配置包客户端](ci.md#从脚本配置包客户端) |
-| `/repositories/{name}/members` | 聚合仓库的成员仓库;`GET` 也对仓库所属项目的维护者和所有者开放,`PUT` 仍仅限管理员 |
+| `/repositories/{name}/members` | 组合仓库的成员仓库;`GET` 也对仓库所属项目的维护者和所有者开放,`PUT` 仍仅限管理员 |
 | `/trash`, `/repositories/{name}/trash` | [回收站](../operations/trash.md):列出、恢复和清除已删除的条目与仓库 |
 | `/repositories/{name}/{cleanup-policies,quota,webhooks}`(清理策略还提供 `POST .../{id}/dry-run`,项目默认策略也一样) | [清理与配额](../repositories/cleanup-and-quotas.md)、按仓库的 [Webhook](../operations/webhooks.md) |
 | `/projects/{project}/activity` | 面向每个成员的项目及其仓库的审计事件,最新在前,键集分页(`cursor`、`has_more`;没有 total),不包含客户端地址;见[项目活动](../security/projects.md#项目活动) |

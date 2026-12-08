@@ -323,7 +323,7 @@ grype my-image --vex vex.openvex.json
 ## 限制
 
 - SBOM 按制品生成;一份 VEX 文档可以覆盖整个仓库。
-- 没有声明任何许可证的 Maven pom 会取同一个仓库里存储的、或它所属聚合仓库里的父 pom 的许可证(见 [Maven 父 pom](licenses.md#maven-父-pom));该 pom 的许可证扫描结果存在后(上传会记录它),SBOM 就会显示它。依赖的许可证来自 lockfile 或制品的属性。
+- 没有声明任何许可证的 Maven pom 会取同一个仓库里存储的、或它所属组合仓库里的父 pom 的许可证(见 [Maven 父 pom](licenses.md#maven-父-pom));该 pom 的许可证扫描结果存在后(上传会记录它),SBOM 就会显示它。依赖的许可证来自 lockfile 或制品的属性。
 - 组件是清单和 lockfile 声明的内容,不是解析后的安装结果:没有 lockfile 的软件包只列出直接依赖,图是平的。依赖的哈希和许可证来自 lockfile 或属性。
 - SBOM 里的漏洞来自最近一次已完成或部分完成的扫描;从未被扫描的仓库只为它已有的发现项产出 `under_investigation`,没有发现项时什么也不产出。
 - OpenVEX 文档和声明 id 按请求生成;时间戳是生成那一刻的时间。

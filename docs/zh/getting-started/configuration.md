@@ -355,7 +355,7 @@ Dependency-Track 集成没有文件或环境变量设置:它在**设置 > Depend
 | `OPENARTIFACT_PROXY_DOCKER_DIGEST_TTL` | `workers.proxyDockerDigestTtl` | `720h` | Docker 代理在最后一次拉取后保留按摘要寻址的清单或 blob 多久;见下方说明 |
 | `OPENARTIFACT_PROXY_UPSTREAM_STALL_TIMEOUT` | `workers.proxyUpstreamStallTimeout` | `1m` | 代理上游响应在拉取失败前可以多久不传输任何数据;`0` 表示关闭 |
 | `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY` | `workers.proxyUpstreamEnvProxy` | `false` | `true` 时把代理仓库的上游拉取通过 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY` 指定的正向代理发送。见[正向代理后的上游](../repositories/hosted-proxy-group.md#正向代理后面的上游) |
-| `OPENARTIFACT_PROXY_GO_SUMDB_HOSTS` | `workers.proxyGoSumdbHosts` | `sum.golang.org` | 逗号分隔的校验和数据库主机,Go 代理和聚合仓库在 `/sumdb/<host>/` 下中转;其他任何主机都返回 `404`。为空则关闭该中转。见 [Go 模块](../formats/go.md#校验和数据库中转) |
+| `OPENARTIFACT_PROXY_GO_SUMDB_HOSTS` | `workers.proxyGoSumdbHosts` | `sum.golang.org` | 逗号分隔的校验和数据库主机,Go 代理和组合仓库在 `/sumdb/<host>/` 下中转;其他任何主机都返回 `404`。为空则关闭该中转。见 [Go 模块](../formats/go.md#校验和数据库中转) |
 | `OPENARTIFACT_DOCKER_UPLOAD_TTL` | `workers.dockerUploadTtl` | `24h` | 未完成的 Docker blob 上传会话及其数据在被移除前的存续时长;`0` 表示关闭清理。不能为负数 |
 | `OPENARTIFACT_DOCKER_UPLOAD_DIR` | `workers.dockerUploadDir` | `/tmp/openartifact/docker-uploads` | blob 存储无法容纳时,进行中的 Docker blob 上传所存放的目录(`oci` 存储后端);其他所有后端都把上传保存在 blob 存储中,并忽略此项。使用 `oci` 且有多个副本时,把它挂载到它们共享的卷上。见 [Docker 上传](../formats/docker.md#推送行为) |
 | `OPENARTIFACT_WEBHOOK_DELIVERY_RETENTION_DAYS` | `workers.webhookDeliveryRetentionDays` | `30` | 已结束(成功或失败)的 Webhook 投递记录保留的天数;每小时一次的清理会删除更旧的记录。`0` 表示永久保留。不能为负数 |

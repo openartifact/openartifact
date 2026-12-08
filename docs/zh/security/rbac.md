@@ -77,7 +77,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 - 包含 `..` 段的路径，或者在用于命名仓库的段里含编码的 `/` 或 `\`，都会以 400 `invalid_path` 被拒绝。
 - 用户设置了 `must_change_password` 时，除改密码和注销之外的一切都返回 403 `password_change_required`。
-- 通过代理仓库和聚合仓库的读取，会针对每个成员仓库按直接请求重新授权，所以公开的聚合仓库绝不会暴露私有成员。见[托管、代理与聚合仓库](../repositories/hosted-proxy-group.md)。
+- 通过代理仓库和组合仓库的读取，会针对每个成员仓库按直接请求重新授权，所以公开的组合仓库绝不会暴露私有成员。见[托管、代理与组合仓库](../repositories/hosted-proxy-group.md)。
 - [MCP 服务器](../integrations/mcp.md)使用同一个求值器，按工具而不是按 HTTP 方法：HTTP 层只要求一个已认证主体，各工具需要对仓库的 `read`，`trigger_ai_analysis` 需要 `write`，而 `get_vulnerabilities`、`get_licenses` 和 `get_sbom` 需要全局 `manage`。`get_repository_activity` 把管理员类别留给仓库管理员。仓库被拒绝或不存在时返回 `not found or access denied`。
 - 静态 Web UI 资源不经 RBAC 直接提供。自助端点（修改自己的密码、自己的令牌、编辑自己的资料）跳过权限目标，但需要会话。
 - 令牌的 `scopes` 只能收窄其所有者的权限：一个请求需要一个覆盖它的 scope 目标和一个允许它的所有者目标，无论该 scope 目标是否指派给所有者。`deploy` 令牌永远不会获得 `manage`（[令牌](authentication.md#api-令牌)）。
@@ -145,7 +145,7 @@ curl -sS -X POST HOST/api/v1/permission-targets/<TARGET_ID>/assignments -H 'Auth
 - **内置的 `system` 项目**（id `00000000-0000-0000-0000-000000000001`）是默认项目，不授予任何权限：它的成员身份、角色和用户组授权都会被忽略。未指定 `project` 创建的仓库位于其中，并且只受权限目标管辖。
 - 适用于会话和没有 scopes 的 API 令牌（令牌会继承其所有者的访问，与权限目标一样）。`scopes` 非空的令牌**没有**项目访问权：scopes 是权限目标 ID，只会收窄所有者的目标。匿名调用方永远没有项目访问权。`deploy` 令牌仍然永远不会获得 `manage`。
 - 仓库列表（`GET /api/v1/repositories`）和搜索使用同一规则，所以成员能看到项目的仓库。
-- 聚合仓库只由它自己的项目授权；它的成员仍然被逐个重新授权（见上文），所以还需要对另一个项目里的成员仓库有访问权。
+- 组合仓库只由它自己的项目授权；它的成员仍然被逐个重新授权（见上文），所以还需要对另一个项目里的成员仓库有访问权。
 
 ### 仓库如何获得项目
 

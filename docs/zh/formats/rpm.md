@@ -8,13 +8,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/rpm.md)
 
-用 RPM 仓库为 dnf、yum 和 rpm-ostree 发布 `.rpm` 软件包,用代理仓库镜像上游仓库,或用聚合仓库合并多个仓库。服务端生成 `repodata/`、可选的 `comps.xml` 组和 GPG 签名的元数据。
+用 RPM 仓库为 dnf、yum 和 rpm-ostree 发布 `.rpm` 软件包,用代理仓库镜像上游仓库,或用组合仓库合并多个仓库。服务端生成 `repodata/`、可选的 `comps.xml` 组和 GPG 签名的元数据。
 
 | 项 | 值 |
 |---|---|
 | 仓库 URL | `HOST/repos/REPO`(元数据在 `repodata/repomd.xml`,软件包在 `Packages/` 下) |
 | 格式 id | `rpm` |
-| 仓库类型 | 托管、代理、聚合 |
+| 仓库类型 | 托管、代理、组合 |
 | 默认上游(代理) | 无;`upstream_url` 必填 |
 
 ## 配置客户端
@@ -147,7 +147,7 @@ gpgkey=file:///path/public.key
 - **不可变文件。** `Packages/` 目录下的 `.rpm` 文件按不可变缓存。
 - **其他文件。** 其他位置的 `.rpm` 文件(扁平布局)和 `repodata/` 从缓存提供,直到 `cache_ttl_seconds`(默认 1 小时),然后重新校验。
 - **签名。** 上游元数据和签名原样透传,所以客户端必须信任上游的密钥。`sign_packages` 对代理仓库被拒绝。
-- **失败。** 负缓存和继续提供陈旧副本见[托管、代理、聚合](../repositories/hosted-proxy-group.md)。
+- **失败。** 负缓存和继续提供陈旧副本见[托管、代理、组合](../repositories/hosted-proxy-group.md)。
 
 ### 最小发布时长与策展
 
@@ -157,27 +157,27 @@ gpgkey=file:///path/public.key
 - **被阻止的下载。** 被阻止的 `.rpm` 返回 `403`,带原因,即使已缓存也一样。
 - **不加门禁。** `repodata/` 按上游的样子提供,所以 dnf 仍会列出被阻止的软件包。`.drpm` 增量文件不加门禁。
 
-## 聚合
+## 组合
 
-RPM 聚合仓库是只读的。它发布合并后的 `repodata/`(`repomd.xml`、`primary`、`filelists`、`other` 和 `modules`),用服务端密钥签名(`repomd.xml.asc`)。它从拥有 `Packages/` 文件的成员提供这些文件。
+RPM 组合仓库是只读的。它发布合并后的 `repodata/`(`repomd.xml`、`primary`、`filelists`、`other` 和 `modules`),用服务端密钥签名(`repomd.xml.asc`)。它从拥有 `Packages/` 文件的成员提供这些文件。
 
 像托管仓库一样使用 `baseurl=HOST/repos/GROUP` 和 `gpgkey=HOST/repos/GROUP/public.key`。
 
 - 多个成员提供的软件包只列一次,来自最早的成员。
-- 由托管成员持有的软件包名不会从代理成员提供,除非聚合仓库设了 `merge_proxy_versions`;见[托管成员优先](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
+- 由托管成员持有的软件包名不会从代理成员提供,除非组合仓库设了 `merge_proxy_versions`;见[托管成员优先](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
 - `comps.xml`、`updateinfo` 和 sqlite 数据库不合并。
 
-合并规则、重新生成和访问控制见[deb、RPM 和 pacman 聚合仓库](../repositories/hosted-proxy-group.md#debrpm-和-pacman-聚合仓库)。
+合并规则、重新生成和访问控制见[deb、RPM 和 pacman 组合仓库](../repositories/hosted-proxy-group.md#debrpm-和-pacman-组合仓库)。
 
 ### 在仓库树之上的代理
 
-如果一个代理成员的上游根目录没有 `repodata/`,而是每个子目录一个,例如 `9/BaseOS/x86_64/os/`,它就无法合并进聚合仓库的索引。聚合仓库对这样的成员按子路径不加合并地提供。每个仓库用一个 `baseurl`:
+如果一个代理成员的上游根目录没有 `repodata/`,而是每个子目录一个,例如 `9/BaseOS/x86_64/os/`,它就无法合并进组合仓库的索引。组合仓库对这样的成员按子路径不加合并地提供。每个仓库用一个 `baseurl`:
 
 ```ini
 baseurl=HOST/repos/GROUP/9/BaseOS/x86_64/os/
 ```
 
-如果聚合仓库没有别的内容可列,`HOST/repos/GROUP/repodata/repomd.xml` 返回 `404`,并带一条说明这一点的消息。
+如果组合仓库没有别的内容可列,`HOST/repos/GROUP/repodata/repomd.xml` 返回 `404`,并带一条说明这一点的消息。
 
 ## 限制与行为
 
@@ -198,4 +198,4 @@ baseurl=HOST/repos/GROUP/9/BaseOS/x86_64/os/
 | 上传返回 `409 CONFLICT` | 该 NEVRA 或 SHA-256 已存在。先删除它,或提升发布号。 |
 | `400 invalid rpm package` | 软件包不可读,或头部条目、依赖太多。 |
 | 私有仓库上 `gpgkey=` 返回 `401` | libdnf 不为密钥 URL 发送凭据。下载密钥并用 `file://`。 |
-| 上传返回 `405` | 仓库是代理仓库或聚合仓库。上传到托管仓库。 |
+| 上传返回 `405` | 仓库是代理仓库或组合仓库。上传到托管仓库。 |

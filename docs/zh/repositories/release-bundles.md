@@ -150,7 +150,7 @@ curl -X POST HOST/api/v1/bundles/shop/2.4.0/checks -H "Authorization: Bearer <TO
 
 `POST /api/v1/bundles/{name}/{version}/promote` 传入 `{"to_stage","target_repo","notes"}`,会把已封存捆绑包的每个条目复制到 `target_repo`。
 
-在复制任何内容之前会做检查:捆绑包已封存且有流水线;该阶段的[必需检查](#必需检查)已满足(`422 CHECKS_REQUIRED`);`to_stage` 是它的某个阶段,且排在捆绑包的 `current_stage` 之后;`target_repo`(仓库名称)存在,并在该阶段设置了 `repo_id` 时与之匹配。当阶段有 `repo_id` 时可以省略 `target_repo`:该仓库就是目标。没有绑定仓库的阶段则需要 `target_repo`(否则返回 `400 validation_failed`)。目标必须是托管仓库(不是代理仓库或聚合仓库)、未被删除、与每个条目的源仓库格式相同,且与它不同。
+在复制任何内容之前会做检查:捆绑包已封存且有流水线;该阶段的[必需检查](#必需检查)已满足(`422 CHECKS_REQUIRED`);`to_stage` 是它的某个阶段,且排在捆绑包的 `current_stage` 之后;`target_repo`(仓库名称)存在,并在该阶段设置了 `repo_id` 时与之匹配。当阶段有 `repo_id` 时可以省略 `target_repo`:该仓库就是目标。没有绑定仓库的阶段则需要 `target_repo`(否则返回 `400 validation_failed`)。目标必须是托管仓库(不是代理仓库或组合仓库)、未被删除、与每个条目的源仓库格式相同,且与它不同。
 
 一次晋升就是一个数据库事务。要么每个条目都被复制、写入 `bundle_promotions` 记录并把 `current_stage` 移到 `to_stage`,要么什么都不变:失败的晋升不留任何行、不产生配额计费、也不留历史记录,直接重试即可。同一捆绑包的并发晋升会被串行化;失败的一方得到 `409 conflict`。
 

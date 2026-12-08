@@ -224,7 +224,7 @@ client                OpenArtifact                      object store
 更多规则:
 
 - `HEAD` 请求始终在本地应答。
-- 聚合仓库委托给提供该文件的成员。
+- 组合仓库委托给提供该文件的成员。
 - 代理仓库只在命中缓存且路径是 blob 时重定向,并先确认缓存的对象存在。上游宕机时提供的陈旧副本(它带有 `Warning` 头)走流式传输。
 - 服务端在重定向之前递增下载计数(cargo、NuGet)。
 
@@ -522,7 +522,7 @@ OPENARTIFACT_SECRET_KEY="$(openssl rand -base64 32)"
 | 字段 | 位置 |
 |---|---|
 | Webhook 签名密钥 | [Webhook](webhooks.md) |
-| 代理仓库的上游密码 | [托管、代理、聚合](../repositories/hosted-proxy-group.md) |
+| 代理仓库的上游密码 | [托管、代理、组合](../repositories/hosted-proxy-group.md) |
 | 单点登录(SSO)客户端密钥 | [认证](../security/authentication.md) |
 | AI 提供商的 API 密钥 | [AI 分析](../integrations/ai-analysis.md) |
 | 在 **设置 > 存储后端**下创建的存储后端凭据 | 见[存储后端记录](#存储后端记录) |

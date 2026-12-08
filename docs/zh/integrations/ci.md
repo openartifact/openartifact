@@ -55,7 +55,7 @@ oa --format json promote     shop "$VERSION" --stage prod --notes "build $BUILD_
 
 ## 安装前检查依赖
 
-在 `composer install`、`npm ci`、`uv sync`、`cargo build`、`bundle install` 或 `dotnet restore` 因某个版本被扣留或缺失而中途失败之前,`oa check` 会询问某个仓库是否会提供锁文件所固定的每个软件包版本。把它指向包管理器使用的仓库,通常是一个聚合仓库:
+在 `composer install`、`npm ci`、`uv sync`、`cargo build`、`bundle install` 或 `dotnet restore` 因某个版本被扣留或缺失而中途失败之前,`oa check` 会询问某个仓库是否会提供锁文件所固定的每个软件包版本。把它指向包管理器使用的仓库,通常是一个组合仓库:
 
 ```sh
 oa check php --lockfile composer.lock
@@ -83,7 +83,7 @@ not_found  acme/internal      2.0.0    php        -              no member of th
 - **退出状态:** 有依赖被扣留或未找到时为 `1`,加 `--fail-on-unknown` 时有一个 `unknown` 也为 `1`,加 `--fail-on-vulnerable` 时某条公告影响某个依赖或服务端无法检查也为 `1`,否则为 `0`。无论哪种情况都会打印结果;`--format json` 打印每个依赖以及一份汇总。
 - **令牌:** 它只需要对仓库的读访问,所以只读令牌就够了。
 
-聚合仓库按它提供内容的方式回答,服务端从不询问上游:见[一次检查多个版本](../repositories/hosted-proxy-group.md#一次检查多个版本)。编码智能体通过 MCP 工具 `check_dependencies` 得到同样的检查。
+组合仓库按它提供内容的方式回答,服务端从不询问上游:见[一次检查多个版本](../repositories/hosted-proxy-group.md#一次检查多个版本)。编码智能体通过 MCP 工具 `check_dependencies` 得到同样的检查。
 
 ## 从脚本配置包客户端
 

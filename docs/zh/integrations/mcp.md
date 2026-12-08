@@ -133,7 +133,7 @@ curl -sS -X POST HOST/api/v1/permission-targets/<TARGET_ID>/assignments -H 'Auth
 | 工具 | 用途 |
 |---|---|
 | `list_repositories(format?, page?, limit?)` | 你可以读取的仓库;`page` 从 1 开始,`limit` 默认 20、最大 100;返回 `total`、`page`、`limit`、`repositories` |
-| `get_repository(name)` | 一个仓库(与 REST 响应同构);聚合仓库会额外给出 `members`,即按聚合顺序排列的成员仓库(`name`、`format`、`repo_type`、`priority`):聚合在提供服务时咨询的成员,所以不含嵌套聚合、其他格式的成员、被阻止的成员,以及你读不到的成员。该顺序中第一个拥有该版本的成员决定结果,即使它把该版本扣留(该成员的 403 会让安装失败);并且除非设置了 `merge_proxy_versions`,一个托管成员持有的软件包名只由托管成员决定 |
+| `get_repository(name)` | 一个仓库(与 REST 响应同构);组合仓库会额外给出 `members`,即按组合顺序排列的成员仓库(`name`、`format`、`repo_type`、`priority`):组合在提供服务时咨询的成员,所以不含嵌套组合、其他格式的成员、被阻止的成员,以及你读不到的成员。该顺序中第一个拥有该版本的成员决定结果,即使它把该版本扣留(该成员的 403 会让安装失败);并且除非设置了 `merge_proxy_versions`,一个托管成员持有的软件包名只由托管成员决定 |
 | `list_packages(repository, format?, page?, limit?)` | 任何格式的软件包,最新在前(`limit` 默认 20、最大 100):id、name、version、format、arch、size、sha256、filename、created_at |
 | `get_package(repository, name)` | 某个精确软件包名的所有版本,带 filename、sha256、size、created_at 和下载 URL(`<BASE_URL>/api/v1/repositories/{repo}/packages/{id}/download`)。最多扫描 5,000 条列表条目,最多返回 200 个版本;触发上限时 `truncated: true` |
 | `get_vulnerabilities(repository, package?, version?)` | 严重程度计数(`critical`、`high`、`medium`、`low`、`unknown`)、扫描计数(`scanned_packages`、`vulnerable_packages`、`pending_scans`、`failed_scans`,后者统计 `failed` 和 `partial` 扫描),以及已存储扫描中最严重的发现项,先按严重程度再按 CVSS 排序,最多 100 条(`findings_truncated`);摘要截断到 500 字节,每个发现项 5 条引用。仅管理员(全局 `manage`) |
@@ -150,7 +150,7 @@ curl -sS -X POST HOST/api/v1/permission-targets/<TARGET_ID>/assignments -H 'Auth
 | 工具 | 何时使用 | 示例问题 |
 |---|---|---|
 | `check_availability(repository, package, version)` | 安装以 404 或 403 失败时,或在锁定某个版本之前 | “为什么我不能从 web-npm 安装 left-pad 1.1.0?” |
-| `check_dependencies(repository, packages)` | 安装之前,针对一个锁文件或一次多个依赖,也可以经由聚合仓库 | “这个 composer.lock 里的所有东西都能从 php 安装吗?” |
+| `check_dependencies(repository, packages)` | 安装之前,针对一个锁文件或一次多个依赖,也可以经由组合仓库 | “这个 composer.lock 里的所有东西都能从 php 安装吗?” |
 | `list_held_back_versions(repository, package)` | 你需要代理仓库隐藏了哪些版本,以及每个何时解锁 | “最新的 left-pad 何时可以安装?” |
 | `list_proxy_versions(repository, package)` | 你需要每一个上游版本,以及它是否被扣留、是否已缓存 | “哪些 left-pad 版本我可以离线安装?” |
 | `get_licenses(repository, artifact_id)` | 你需要一个已扫描制品的许可证 | “这个制品声明了哪些许可证,它被隔离了吗?” |
@@ -167,9 +167,9 @@ curl -sS -X POST HOST/api/v1/permission-targets/<TARGET_ID>/assignments -H 'Auth
 | `repository_blocked` | 仓库已被阻止 |
 | `not_found` | 托管仓库没有存储这样的软件包版本,按 `get_package` 列出的名称判断 |
 
-答案就是 `GET /api/v1/repositories/{name}/availability` 的那个(见[最小发布时长](../repositories/hosted-proxy-group.md#最短发布时长)和[软件包策展](../repositories/hosted-proxy-group.md#软件包策展)),只是 `not_found` 只在这里存在。没有最小发布时长时 `min_age` 为 `off`,发布时间已知时为 `checked`,代理还没缓存该版本元数据时为 `unknown`。从不询问上游。聚合仓库没有裁决:用 `check_dependencies`,它会为聚合仓库作答,或问它的成员,`get_repository` 会按聚合顺序列出这些成员。规则的模式不返回,只返回它的 id 和原因。
+答案就是 `GET /api/v1/repositories/{name}/availability` 的那个(见[最小发布时长](../repositories/hosted-proxy-group.md#最短发布时长)和[软件包策展](../repositories/hosted-proxy-group.md#软件包策展)),只是 `not_found` 只在这里存在。没有最小发布时长时 `min_age` 为 `off`,发布时间已知时为 `checked`,代理还没缓存该版本元数据时为 `unknown`。从不询问上游。组合仓库没有裁决:用 `check_dependencies`,它会为组合仓库作答,或问它的成员,`get_repository` 会按组合顺序列出这些成员。规则的模式不返回,只返回它的 id 和原因。
 
-`check_dependencies` 接受最多 1000 个 `{package, version}` 条目,为每个条目返回一个结果,带 `status`(`available`、`held`、`not_found` 或 `unknown`)和 `repository`,即决定结果的仓库。它就是 `POST /api/v1/repositories/{name}/availability`,包括聚合仓库如何在成员之间决定;见[一次检查多个版本](../repositories/hosted-proxy-group.md#一次检查多个版本)。带 `vulnerabilities: true` 时,每个结果还会列出服务端本地 OSV 镜像中影响该版本的公告,答案的 `vulnerabilities` 为 `checked`,镜像无法为该格式作答时为 `unavailable`([详情](../repositories/hosted-proxy-group.md#漏洞))。摘要像其他自由文本一样有上限。
+`check_dependencies` 接受最多 1000 个 `{package, version}` 条目,为每个条目返回一个结果,带 `status`(`available`、`held`、`not_found` 或 `unknown`)和 `repository`,即决定结果的仓库。它就是 `POST /api/v1/repositories/{name}/availability`,包括组合仓库如何在成员之间决定;见[一次检查多个版本](../repositories/hosted-proxy-group.md#一次检查多个版本)。带 `vulnerabilities: true` 时,每个结果还会列出服务端本地 OSV 镜像中影响该版本的公告,答案的 `vulnerabilities` 为 `checked`,镜像无法为该格式作答时为 `unavailable`([详情](../repositories/hosted-proxy-group.md#漏洞))。摘要像其他自由文本一样有上限。
 
 `list_held_back_versions` 和 `list_proxy_versions` 只对代理仓库工作,最多返回 200 个版本,最新在前,还有更多时带 `truncated: true`。`supported: false` 表示该格式无法列出这些版本,或该软件包还没有任何缓存;先抓取一次该软件包。
 
@@ -216,7 +216,7 @@ curl -sS -X POST HOST/api/v1/permission-targets/<TARGET_ID>/assignments -H 'Auth
 
 | 技能 | 智能体做什么 |
 |---|---|
-| `configure-project` | 把 Composer、npm、pip、Go、Cargo、SwiftPM、pub、R、CocoaPods、Git LFS 和其他包管理器指向某个仓库,用于安装和发布(也可以经由聚合仓库的发布目标),并让令牌不进入项目 |
+| `configure-project` | 把 Composer、npm、pip、Go、Cargo、SwiftPM、pub、R、CocoaPods、Git LFS 和其他包管理器指向某个仓库,用于安装和发布(也可以经由组合仓库的发布目标),并让令牌不进入项目 |
 | `check-dependency` | 在添加或升级某个版本之前检查它,并挑选一个该仓库能提供的版本 |
 | `check-lockfile` | 在一次 `check_dependencies` 调用里检查 `composer.lock`、`package-lock.json`、`npm-shrinkwrap.json`、`pnpm-lock.yaml`、`yarn.lock`、`uv.lock`、`poetry.lock`、`pylock.toml`、`Cargo.lock`、`Gemfile.lock`、`packages.lock.json`、`go.sum`、`Package.resolved`、`pubspec.lock`、`renv.lock` 或 `Podfile.lock` 的每一个依赖 |
 | `find-artifact` | 按名称、项目、项目角色、属性或 AI tag 跨仓库查找软件包 |

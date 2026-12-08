@@ -29,7 +29,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 | 页面 | 内容 |
 |---|---|
-| [格式矩阵](formats/README.md) | 客户端 URL、托管/代理/聚合支持、上传方式、认证 |
+| [格式矩阵](formats/README.md) | 客户端 URL、托管/代理/组合支持、上传方式、认证 |
 | [客户端设置](formats/client-setup.md) | 每种客户端的配置与发布命令,与 Web UI 由同一份来源生成 |
 | [Ansible](formats/ansible.md) · [Alpine (apk)](formats/apk.md) · [Cargo](formats/cargo.md) · [Composer](formats/composer.md) · [Conan](formats/conan.md) · [Conda](formats/conda.md) · [CRAN (R)](formats/cran.md) · [Debian](formats/debian.md) | 客户端设置与发布 |
 | [CocoaPods](formats/cocoapods.md) · [Docker/OCI](formats/docker.md) · [Git LFS](formats/gitlfs.md) · [Go](formats/go.md) · [Helm](formats/helm.md) · [Hugging Face](formats/huggingface.md) · [Ivy 与 sbt](formats/ivy-sbt.md) · [Maven](formats/maven.md) · [Nix](formats/nix.md) · [Eclipse p2](formats/p2.md) · [Pub](formats/pub.md) | 客户端设置与发布 |
@@ -40,7 +40,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 | 页面 | 内容 |
 |---|---|
-| [托管、代理与聚合](repositories/hosted-proxy-group.md) | 仓库类型、代理缓存与陈旧副本、聚合仓库、公开标志 |
+| [托管、代理与组合](repositories/hosted-proxy-group.md) | 仓库类型、代理缓存与陈旧副本、组合仓库、公开标志 |
 | [清理与配额](repositories/cleanup-and-quotas.md) | 清理策略、按仓库和按项目的存储配额、项目默认清理策略 |
 | [属性](repositories/properties.md) | 制品键值属性:API、限制、搜索 |
 | [发布捆绑包](repositories/release-bundles.md) | 发布捆绑包与晋级流水线 |

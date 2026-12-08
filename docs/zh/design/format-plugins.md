@@ -25,7 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 解决方案分两半,一并交付:
 
 1. **通用软件包表**(`packages`、`package_versions`、`package_files`、`package_tags`)保存除 docker 之外所有格式的数据。凡是跨格式的功能都直接一次性读取它们,而不是为每个格式 union 一组表。
-2. **格式插件**(`internal/format/plugin`)是格式所做的唯一一处注册:托管路由、分析钩子(依赖、许可证、PURL、清单)、客户端配置、代理与聚合钩子、生命周期钩子以及存储描述符。接口的每个方法都是必填的,所以漏掉一个能力会变成编译错误。那些只为找出遗漏 switch 分支而存在的穷尽性测试已删除。
+2. **格式插件**(`internal/format/plugin`)是格式所做的唯一一处注册:托管路由、分析钩子(依赖、许可证、PURL、清单)、客户端配置、代理与组合钩子、生命周期钩子以及存储描述符。接口的每个方法都是必填的,所以漏掉一个能力会变成编译错误。那些只为找出遗漏 switch 分支而存在的穷尽性测试已删除。
 
 ## 范围
 
@@ -153,7 +153,7 @@ CREATE INDEX idx_package_tags_unit ON package_tags (unit_key) WHERE unit_key IS 
 | `rpm_repos` | rpm | 按仓库的 repodata 状态(`metadata_stale`、基础 arch)。 |
 | `apk_signing_keys`, `nix_signing_keys` | apk, nix | 按仓库的签名密钥;绝不是软件包数据。 |
 | `nix_pending_nars` | nix | 等待各自 narinfo 的 NAR 的暂存行;它们钉住 blob,但不是软件包。 |
-| `group_metadata_state`, `group_package_owners` | 聚合仓库 | 生成的聚合元数据的仓库级状态;没有软件包行。 |
+| `group_metadata_state`, `group_package_owners` | 组合仓库 | 生成的组合元数据的仓库级状态;没有软件包行。 |
 | `docker_blobs`, `docker_blob_images`, `docker_manifests`, `docker_manifest_refs`, `docker_tags`, `docker_uploads` | docker | 见[范围](#范围)。 |
 
 ### 各格式映射
@@ -207,7 +207,7 @@ CREATE INDEX idx_package_tags_unit ON package_tags (unit_key) WHERE unit_key IS 
 `internal/format/plugin` 定义接口与注册表。`internal/formats` 列出各个注册:每个格式一个文件,`registrations()` 里各占一行,没有 `init()`。
 
 - 插件层位于各库**之上**。`proxy`、`group`、`vuln`、`sbom`、`pkgdeps`、`licensemeta`、`presign` 之类从不导入它。
-- `formats.Register()` 把每个注册*推送*进各叶子注册表(`proxy.Register`、聚合、分析与生命周期钩子、`storage.Register`),所以库查自己的注册表,而不是查插件。
+- `formats.Register()` 把每个注册*推送*进各叶子注册表(`proxy.Register`、组合、分析与生命周期钩子、`storage.Register`),所以库查自己的注册表,而不是查插件。
 - 每个需要这些钩子的二进制与测试二进制,都在 `main` 或 `TestMain` 里调用 `formats.Register()`(幂等)。
 - `internal/formats` 不得导入 `internal/api`、`internal/worker` 或 `internal/middleware`。
 
@@ -255,7 +255,7 @@ type Format interface {
 |---|---|
 | 路由器挂载、`SetPublisher` 列表、REST 上传路由、上传指标路由 | 对注册表的一次循环;挂载位置来自 `Spec.Mount`;守卫与额外路由是托管值的可选能力 |
 | proxy `formatServer`、`Immutable`、元数据/blob 谓词、预签名 blob 路径 | `Proxy` 钩子,注册进 proxy 包 |
-| 聚合 `serveMerged`、`packageRef`、托管优先的软件包探测 | `Group` 钩子;探测读取 `packages` |
+| 组合 `serveMerged`、`packageRef`、托管优先的软件包探测 | `Group` 钩子;探测读取 `packages` |
 | worker 在陈旧/恢复/移除后的元数据刷新、gpg 密钥刷新 | `Lifecycle` |
 | `pkgdeps`、`licensemeta`、`vuln` 的 PURL/Trivy、`sbom` 的 PURL、`ai/manifest` | `Analysis` |
 | `clientsetup.builderFor` | `ClientSetup()` |

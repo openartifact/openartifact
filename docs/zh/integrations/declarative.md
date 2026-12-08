@@ -50,7 +50,7 @@ spec:
 | `ServiceAccount` | `name` | 账号名(用户名和服务账号名共用一个命名空间) | `description`、`disabled` |
 | `Group` | `name` | 用户组名 | `description`、`members`(用户名或服务账号名) |
 | `Project` | `name` | 项目名 | `display_name`、`description`、`allowed_formats`、`allowed_repo_types`、`repo_name_prefix`、`allow_public_repos`、`max_repositories`、`token_max_ttl_days`、`members`(`username` 或服务账号名、`role`)、`groups`(`group`、`role`) |
-| `Repository` | `name`、`project`(可选) | 仓库名 | `format` 和 `repo_type`(不可变)、`description`、`public`、`presign_downloads`、`trash_retention_days`、`immutable_releases`、`quota`、`cleanup_policies`;代理:`upstream_url`、`upstream_username`、`upstream_password`、`cache_ttl_seconds`、`negative_cache_ttl_seconds`、`max_stale_seconds`、`min_age_hours`、`curation_mode`、`curation_rules`(`action`、`package_pattern`、`version_pattern`、`reason`);Raw 代理:`retain_cached_files`([保留文件](../repositories/hosted-proxy-group.md#保留文件));聚合:`member_repos`、`merge_proxy_versions`;托管 rpm:`sign_packages`;托管 docker:`honour_quay_expiry`(不能与 `immutable_releases` 同时使用;见 [Quay 镜像过期](../formats/docker.md#quay-镜像过期)) |
+| `Repository` | `name`、`project`(可选) | 仓库名 | `format` 和 `repo_type`(不可变)、`description`、`public`、`presign_downloads`、`trash_retention_days`、`immutable_releases`、`quota`、`cleanup_policies`;代理:`upstream_url`、`upstream_username`、`upstream_password`、`cache_ttl_seconds`、`negative_cache_ttl_seconds`、`max_stale_seconds`、`min_age_hours`、`curation_mode`、`curation_rules`(`action`、`package_pattern`、`version_pattern`、`reason`);Raw 代理:`retain_cached_files`([保留文件](../repositories/hosted-proxy-group.md#保留文件));组合:`member_repos`、`merge_proxy_versions`;托管 rpm:`sign_packages`;托管 docker:`honour_quay_expiry`(不能与 `immutable_releases` 同时使用;见 [Quay 镜像过期](../formats/docker.md#quay-镜像过期)) |
 | `PermissionTarget` | `name` | 目标名(全局唯一) | `repository_filter`、`path_pattern`(两者都是正则表达式)、`actions`、`assignments`(`users` 和 `groups` 里的用户名或服务账号名) |
 | `OIDCTrustPolicy` | `name` | 策略名(全局唯一) | `issuer`、`audience`、`service_account`(名称)、`conditions`(`claim`、`patterns`)、`token_ttl_seconds`、`enabled`、`discovery`(`mode`、`jwks`)、`allow_private_issuer` |
 | `SSOProvider` | `name`(即 slug) | slug | `kind`(不可变)、`display_name`、`icon`、`enabled`、`auto_provision_users`、`link_by_email`、`claim_mapping`、`group_mapping`、`permission_mapping`、`oidc_config`、`saml_config` |
@@ -60,7 +60,7 @@ spec:
 
 字段名和取值与 REST API 相同(见 [REST API](api.md) 和 `internal/api/openapi.json`)。各类型的说明:
 
-- **Repository**: `metadata.project` 把仓库放进一个[项目](../security/projects.md);项目的策略(名称前缀、格式)随之生效。仅限代理、仅限聚合和仅限 rpm 的字段用在其他仓库类型上会被拒绝。`cleanup_policies` 按每条策略的 `name` 比较。`curation_rules`(见[软件包策展](../repositories/hosted-proxy-group.md#软件包策展))按 `action`、`package_pattern` 和 `version_pattern` 比较:清单里没有的规则会被删除,`reason` 变了会被更新,列表顺序无关紧要。聚合仓库在其成员之后应用。
+- **Repository**: `metadata.project` 把仓库放进一个[项目](../security/projects.md);项目的策略(名称前缀、格式)随之生效。仅限代理、仅限组合和仅限 rpm 的字段用在其他仓库类型上会被拒绝。`cleanup_policies` 按每条策略的 `name` 比较。`curation_rules`(见[软件包策展](../repositories/hosted-proxy-group.md#软件包策展))按 `action`、`package_pattern` 和 `version_pattern` 比较:清单里没有的规则会被删除,`reason` 变了会被更新,列表顺序无关紧要。组合仓库在其成员之后应用。
 - **Project**: `members` 和 `groups` 按用户名和用户组比较,所以增加或删除一条只影响那一条。`allowed_formats` 不能是空列表;不写它表示允许每一种格式。项目最初的所有者不能通过 `members` 移除。
 - **Group**: `members` 按用户名和服务账号名组成的集合比较。除非你传 `--with-members`,`oa export` 不会导出它,因为成员关系常由 SSO 用户组映射管理。
 - **User**: 清单不能设置密码。新建的用户没有密码,直到管理员设置一个,或他们通过 SSO 登录;用 `must_change_password` 在首次登录后强制修改。用 `--prune` 删除一个 `User` 清单只会停用该账号(服务端从不硬删除用户),并且 `oa` 不会再次清理已停用的用户。

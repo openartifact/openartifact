@@ -8,13 +8,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/maven.md)
 
-用 Maven 2 布局的仓库,配合 `mvn` 和其他 Maven 协议客户端部署与解析制品。它可以是托管仓库、上游仓库的代理,或两者的聚合仓库。服务端生成 `maven-metadata.xml` 和所有校验和。
+用 Maven 2 布局的仓库,配合 `mvn` 和其他 Maven 协议客户端部署与解析制品。它可以是托管仓库、上游仓库的代理,或两者的组合仓库。服务端生成 `maven-metadata.xml` 和所有校验和。
 
 | 项 | 值 |
 |---|---|
 | 仓库 URL | `HOST/repos/maven/REPO` |
 | 格式 id | `maven` |
-| 仓库类型 | 托管、代理、聚合 |
+| 仓库类型 | 托管、代理、组合 |
 | 默认上游(代理) | 无:`upstream_url` 必填 |
 
 ## 配置客户端
@@ -87,7 +87,7 @@ PUT /repos/maven/REPO/<group/path>/<artifactId>/<version>/<file>
 | `.pom` 文件 | 4 MiB(超出返回 `413`) |
 | 配额 | 强制执行,见[配额](../repositories/cleanup-and-quotas.md) |
 
-代理仓库和聚合仓库对 `PUT` 和 `DELETE` 返回 `405`(`Allow: GET, HEAD`)。
+代理仓库和组合仓库对 `PUT` 和 `DELETE` 返回 `405`(`Allow: GET, HEAD`)。
 
 ## 安装与使用
 
@@ -121,7 +121,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 - `maven-metadata.xml`、`archetype-catalog.xml` 和 `-SNAPSHOT` 文件(及其校验和)在 `cache_ttl_seconds` 之后重新抓取。
 - `.jar`、`.pom` 或 `.zip` 路径得到 HTML 应答(强制门户页面)时,以 `502` 拒绝且不缓存。
 
-负缓存、继续提供陈旧副本和上游凭据见[托管、代理、聚合](../repositories/hosted-proxy-group.md)。
+负缓存、继续提供陈旧副本和上游凭据见[托管、代理、组合](../repositories/hosted-proxy-group.md)。
 
 ### 最小发布时长与策展
 
@@ -134,14 +134,14 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 - `maven-metadata.xml` 仍然列出被阻止的版本。
 - 校验和与签名文件不受管控。
 
-## 聚合
+## 组合
 
-聚合仓库是一个有序列表,由托管和代理 Maven 成员组成。第一个拥有文件的成员应答。每个成员都按调用者直接请求的方式鉴权。
+组合仓库是一个有序列表,由托管和代理 Maven 成员组成。第一个拥有文件的成员应答。每个成员都按调用者直接请求的方式鉴权。
 
 - `maven-metadata.xml` 及其校验和在可读成员之间合并。版本取并集并排序,`latest`、`release` 和 `lastUpdated` 重新计算。只有一个成员贡献时,其文档原样提供。某个成员出错而有其他成员贡献时,它被忽略。
 - 托管成员先赢得软件包名:若某个托管成员持有某条 `group/artifact` 路径,其元数据只由托管成员构建,文件也只来自托管成员。见[托管成员优先赢得软件包名](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
 
-客户端把 `HOST/repos/maven/GROUP` 用作仓库 URL。聚合仓库是只读的。
+客户端把 `HOST/repos/maven/GROUP` 用作仓库 URL。组合仓库是只读的。
 
 ## 限制与行为
 
@@ -161,7 +161,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 | `409 release artifact already exists with different content` | 同一路径已有内容不同的发布文件 | 发布一个新版本 |
 | 删除时返回 `409` | 启用了 `immutable_releases` | 请管理员用 `?force=true` 删除 |
 | `.pom` 返回 `413` | 文件大于 4 MiB | 缩小 POM |
-| 部署返回 `405` | 仓库是代理仓库或聚合仓库 | 部署到托管仓库 |
+| 部署返回 `405` | 仓库是代理仓库或组合仓库 | 部署到托管仓库 |
 | `maven-metadata.xml` 缺少刚部署的版本 | 元数据在上传后不久重新生成 | 稍等片刻再重试 |
 | 通过代理请求 `.jar` 返回 `502` | 上游返回了 HTML 页面 | 检查 `upstream_url` 和上游的网络访问 |
 | 被阻止版本的文件返回 `403` | 策展规则阻止了它 | 修改规则,见[软件包策展](../repositories/hosted-proxy-group.md#软件包策展) |

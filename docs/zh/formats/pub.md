@@ -8,13 +8,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/pub.md)
 
-把 pub 仓库用作 Dart 和 Flutter 的私有软件包服务器:`dart pub publish` 把软件包发布到它,`dart pub get` 和 `flutter pub get` 从它安装。代理镜像 `pub.dev`(或任何说托管 pub 仓库规范 v2 的服务端),聚合合并托管和代理仓库。
+把 pub 仓库用作 Dart 和 Flutter 的私有软件包服务器:`dart pub publish` 把软件包发布到它,`dart pub get` 和 `flutter pub get` 从它安装。代理镜像 `pub.dev`(或任何说托管 pub 仓库规范 v2 的服务端),组合合并托管和代理仓库。
 
 | 项 | 值 |
 |---|---|
 | 服务端 URL | `HOST/repos/pub/REPO`(`PUB_HOSTED_URL`,或依赖项的 `hosted` URL) |
 | 格式 id | `pub` |
-| 仓库类型 | 托管、代理、聚合 |
+| 仓库类型 | 托管、代理、组合 |
 | 默认上游(代理) | `https://pub.dev` |
 
 仓库存储名为 `NAME-VERSION.tar.gz` 的软件包归档。软件包名是 1 到 64 个小写字母、数字和下划线,不以数字开头,也不是 Dart 关键字。版本是语义化版本(`1.2.3`、`1.2.3-rc.1`、`1.2.3+4`)。权限、配额、[回收站](../operations/trash.md)、Webhook 和[清理策略](../repositories/cleanup-and-quotas.md)与其他格式一样工作。
@@ -124,15 +124,15 @@ publish_to: https://HOST/repos/pub/REPO
 - **被隐藏的版本,请求。** 它的版本文档和归档返回 `403`。
 - **新鲜度。** 服务端按请求构建文档,所以已足够老的版本立刻出现。它的 `ETag` 跟随它所列出的内容。
 
-## 聚合
+## 组合
 
-聚合合并托管和代理 `pub` 仓库。它在 `HOST/repos/pub/GROUP` 提供服务,链接指向自身。
+组合合并托管和代理 `pub` 仓库。它在 `HOST/repos/pub/GROUP` 提供服务,链接指向自身。
 
 - 软件包的**版本**按成员顺序跨成员合并,`latest` 重新计算。较早的成员赢得重复的版本。
 - **归档**来自第一个拥有它们的成员。
 - **托管成员优先赢得软件包名。** 如果某个可读的托管成员持有某个软件包名,只有托管成员提供它。上游无法遮蔽私有软件包。把 `merge_proxy_versions` 设为 `true` 会关闭这一行为。见[托管成员优先赢得软件包名](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
-- **最小发布时长与策展。** 代理成员被隐藏的版本在聚合仓库中保持隐藏。
-- 聚合仓库是只读的:发布返回 `404`。
+- **最小发布时长与策展。** 代理成员被隐藏的版本在组合仓库中保持隐藏。
+- 组合仓库是只读的:发布返回 `404`。
 
 ## 扫描
 

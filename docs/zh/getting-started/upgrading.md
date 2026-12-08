@@ -163,13 +163,13 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 **变更。**
 
 - **六个新格式**，于是 Sonatype Nexus Repository 的每种格式都有了对应（[#522](https://github.com/openartifact/openartifact/issues/522)）：
-  - **Swift 软件包**（`swift`）：在 `HOST/repos/swift/REPO` 提供 Swift 包仓库协议（SE-0292，按 SE-0391 发布）的托管、代理和聚合仓库，供 `swift package-registry` 使用。见 [Swift](../formats/swift.md)。
+  - **Swift 软件包**（`swift`）：在 `HOST/repos/swift/REPO` 提供 Swift 包仓库协议（SE-0292，按 SE-0391 发布）的托管、代理和组合仓库，供 `swift package-registry` 使用。见 [Swift](../formats/swift.md)。
   - **CocoaPods**（`cocoapods`）：CocoaPods CDN（默认 `https://cdn.cocoapods.org`）的代理仓库，供 `pod install`、`pod search` 和 `pod spec cat` 使用。通过 http 的 podspec 源和 GitHub git 源会被改写为经代理下载；podspec 和源码归档会被缓存，并按其发布的校验和验证。见 [CocoaPods](../formats/cocoapods.md)。
-  - **Pub**（`pub`）：在 `HOST/repos/pub/REPO` 提供托管、代理（默认上游 `https://pub.dev`）和聚合仓库，供 `dart pub` 和 `flutter pub` 使用。见 [Pub](../formats/pub.md)。
-  - **R 软件包**（`cran`）：在 `HOST/repos/cran/REPO` 提供托管、代理（默认上游 `https://cloud.r-project.org`）和聚合仓库，采用 CRAN 布局（`src/contrib`、`Archive`、Windows 和 macOS 的二进制树），供 `install.packages()` 和 `renv` 使用。见 [CRAN](../formats/cran.md)。
+  - **Pub**（`pub`）：在 `HOST/repos/pub/REPO` 提供托管、代理（默认上游 `https://pub.dev`）和组合仓库，供 `dart pub` 和 `flutter pub` 使用。见 [Pub](../formats/pub.md)。
+  - **R 软件包**（`cran`）：在 `HOST/repos/cran/REPO` 提供托管、代理（默认上游 `https://cloud.r-project.org`）和组合仓库，采用 CRAN 布局（`src/contrib`、`Archive`、Windows 和 macOS 的二进制树），供 `install.packages()` 和 `renv` 使用。见 [CRAN](../formats/cran.md)。
   - **Git LFS**（`gitlfs`）：在 `HOST/repos/gitlfs/REPO`（`lfs.url`）提供 Git LFS 批处理 API 的托管仓库，令牌、配额、隔离和回收站与其他格式相同。不支持文件锁定（锁定端点回答 `501`）。见 [Git LFS](../formats/gitlfs.md)。
   - **Eclipse p2**（`p2`）：在 `HOST/repos/p2/REPO/` 提供 p2 更新站点的代理仓库，包括复合仓库，供 Eclipse 和 Tycho 使用。镜像 URL 会从制品元数据里移除，使下载留在代理上。见 [Eclipse p2](../formats/p2.md)。
-- **通过聚合仓库发布。** 聚合仓库可以把它自己的一个托管成员指定为 `deploy_target`（`oa repo update GROUP --deploy-target MEMBER`，或 Web UI 里该聚合仓库的设置）。客户端随后发布到聚合仓库的 URL——也就是它们安装时用的那个——上传会存入该成员，并适用该成员的授权、配额、策略、扫描和 Webhook；审计条目记录 `via_group`。它覆盖 ansible、cargo、composer、conan、conda、go、helm、ivy、maven、nix、npm、nuget、pypi、raw、rubygems、sbt 和 terraform；通过聚合仓库删除仍回答 `405`（[#510](https://github.com/openartifact/openartifact/issues/510)）。见[通过聚合仓库发布](../repositories/hosted-proxy-group.md#通过聚合仓库发布部署目标)。
+- **通过组合仓库发布。** 组合仓库可以把它自己的一个托管成员指定为 `deploy_target`（`oa repo update GROUP --deploy-target MEMBER`，或 Web UI 里该组合仓库的设置）。客户端随后发布到组合仓库的 URL——也就是它们安装时用的那个——上传会存入该成员，并适用该成员的授权、配额、策略、扫描和 Webhook；审计条目记录 `via_group`。它覆盖 ansible、cargo、composer、conan、conda、go、helm、ivy、maven、nix、npm、nuget、pypi、raw、rubygems、sbt 和 terraform；通过组合仓库删除仍回答 `405`（[#510](https://github.com/openartifact/openartifact/issues/510)）。见[通过组合仓库发布](../repositories/hosted-proxy-group.md#通过组合仓库发布部署目标)。
 - **在同格式的托管仓库之间复制和移动制品**：`POST /api/v1/repositories/{source}/copy` 和 `/move`、`oa cp` 和 `oa mv`，以及制品页面上的 *复制到…* / *移动到…*，每个都支持演练。不复制任何字节；属性会一并带上，扫描结果不会（目标按自己的策略扫描）。移动会把源文件放进回收站，那里可以恢复。需要对源有读权限、对目标有写权限，移动还需要对源有删除权限（[#511](https://github.com/openartifact/openartifact/issues/511)）。见[复制与移动](../repositories/copy-and-move.md)。
 - **原生产品包。** 每个发布都附带服务端（含 systemd 单元）和 `oa` CLI 的 `.deb` 与 `.rpm` 包，支持 amd64 和 arm64。见[原生产品包](installation.md#原生软件包deb-与-rpm)。
 - **受限令牌使用其范围与所有者权限的交集。** 用 `scopes` 指定了一个未分配给其所有者的权限目标（通常是管理员的令牌被限制在一个新建的狭窄目标上）创建的令牌此前被拒绝一切。它现在按文档工作：当某个范围目标覆盖该请求，且所有者自己的目标也允许时，请求才被允许。访问永远不超过所有者的权限，范围已分配给所有者的令牌行为如故。
@@ -227,13 +227,13 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - **`oa upload` 到 raw。** 它发送每个文件的内容类型，而不是 `application/octet-stream`，所以这样上传的 PDF、图片或文本文件能在浏览器里显示。此前上传的文件保留其类型；重新上传即可改动。见 [CI](../integrations/ci.md#支持的格式)。
 - **按属性搜索。** `GET /api/v1/search` 和 MCP 的 `search_artifacts` 工具能跨每个可读仓库按属性找制品：查询里用 `prop:KEY=VALUE`，或对带空格的值用可重复的 `prop` 参数；`q` 可以省略。文件和 docker 镜像标签都会匹配。见 [REST API](../integrations/api.md)。
 - **属性搜索会给出 docker 标签的名字。** `GET /api/v1/repositories/{repo}/artifacts/search` 和 `oa props search` 会给出 docker 标签 id 的镜像名、标签和格式，就像它们此前对文件 id 所做的一样。见[属性](../repositories/properties.md#搜索结果)。
-- **MCP `get_repository` 列出聚合仓库的成员。** 对聚合仓库，回答会按聚合顺序加上 `members`，不含你无法读取的成员，这样助手就知道该向哪个仓库问 `check_availability`。见 [MCP 服务器](../integrations/mcp.md)。
-- **一次检查多个软件包版本。** `POST /api/v1/repositories/{name}/availability` 和 MCP 工具 `check_dependencies` 在一次调用里回答最多 1000 个软件包版本，通过聚合仓库也可以，按聚合仓库提供它们的方式，带 `not_found` 和 `unknown` 状态。见[一次检查多个版本](../repositories/hosted-proxy-group.md#一次检查多个版本)。
+- **MCP `get_repository` 列出组合仓库的成员。** 对组合仓库，回答会按组合顺序加上 `members`，不含你无法读取的成员，这样助手就知道该向哪个仓库问 `check_availability`。见 [MCP 服务器](../integrations/mcp.md)。
+- **一次检查多个软件包版本。** `POST /api/v1/repositories/{name}/availability` 和 MCP 工具 `check_dependencies` 在一次调用里回答最多 1000 个软件包版本，通过组合仓库也可以，按组合仓库提供它们的方式，带 `not_found` 和 `unknown` 状态。见[一次检查多个版本](../repositories/hosted-proxy-group.md#一次检查多个版本)。
 - **`oa check`。** 在安装前针对仓库检查 `composer.lock`、`package-lock.json` 或 `npm-shrinkwrap.json` 的依赖，有被扣留或未找到的就以 1 退出。见 [CI](../integrations/ci.md#安装前检查依赖)。
 - **客户端设置片段。** npm 和 pnpm 的令牌行现在限定到完整的仓库 URL，所以在服务端发布在路径前缀下时也能用（此前只限定到主机和 `/repos/NAME/`）。docker 片段用 `--password-stdin` 传递令牌，而不是 `-p`。
-- **Composer 代理：最短发布时长扣留一个版本的所有 dist。** 被最短发布时长扣留的版本的 dist URL，无论携带什么引用都以 `403` 拒绝（代理未发布的引用此前回答 `404`）。在聚合仓库里，这会阻止后一个成员提供前一个 Composer 代理扣留的版本。
+- **Composer 代理：最短发布时长扣留一个版本的所有 dist。** 被最短发布时长扣留的版本的 dist URL，无论携带什么引用都以 `403` 拒绝（代理未发布的引用此前回答 `404`）。在组合仓库里，这会阻止后一个成员提供前一个 Composer 代理扣留的版本。
 
-新增：按属性搜索（`prop:KEY=VALUE`）、通过聚合仓库做批量可用性检查，以及 `oa check` 支持 `composer.lock` 和 `package-lock.json`。
+新增：按属性搜索（`prop:KEY=VALUE`）、通过组合仓库做批量可用性检查，以及 `oa check` 支持 `composer.lock` 和 `package-lock.json`。
 
 ### 0.23.0
 
@@ -268,7 +268,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 **必须做的事**
 
-- 检查解析被策略（策展、隔离、许可证或漏洞阻止）拒绝的代理或聚合仓库下载体的客户端：现在它是 `403`，带 JSON 体（`code: BLOCKED_BY_POLICY`）和 `X-OA-Block-Reason` 头。Docker 保留 OCI 的 `DENIED` 错误。
+- 检查解析被策略（策展、隔离、许可证或漏洞阻止）拒绝的代理或组合仓库下载体的客户端：现在它是 `403`，带 JSON 体（`code: BLOCKED_BY_POLICY`）和 `X-OA-Block-Reason` 头。Docker 保留 OCI 的 `DENIED` 错误。
 - 没有其他要求。迁移 `020` 到 `025` 是纯增量的：`020` 给 CI OIDC 信任策略添加密钥发现设置，`021` 添加 `honour_quay_expiry` 仓库设置和清单过期（`021_docker_quay_expiry_index.no_tx.sql` 构建其索引而不锁写入），`022` 添加证明表，`024` 添加捆绑包检查和 `bundle.check_reported` 审计动作，`025` 添加 Quay API 门面的表。没有迁移 `023`。
 
 **变更。**
@@ -309,7 +309,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - **仓库编辑**在把仓库移到另一个项目并修改其设置时,要么一起生效,要么都不生效。存储后端的类型或配置变更与其忙碌检查是一个事务。
 - **关闭期间触发的清理**返回 `503`。
 - **`oa` CLI.** 下载的文件以 `0600` 创建(被覆盖的文件保留其权限);Ctrl-C 取消请求并删除未完成的下载;通过明文 `http://` 用密码登录会打印警告;空白令牌被拒绝;保存的令牌只会发送给当初保存它的那台服务器。参见 [CLI](../integrations/cli.md)。
-- **Helm、Conda、Ansible、Maven 和 OCI 仓库的聚合仓库**不缓存在某个成员失败时生成的合并结果。
+- **Helm、Conda、Ansible、Maven 和 OCI 仓库的组合仓库**不缓存在某个成员失败时生成的合并结果。
 - **Docker 上传.** blob 上传会话属于启动它的那个镜像;通过另一个镜像继续该会话会返回 `404 BLOB_UPLOAD_UNKNOWN`。参见 [Docker](../formats/docker.md)。
 - **每种格式只应答自身格式的仓库。** 共享的 `/repos/{name}` 路由和隔离的 `/repos/raw|maven|ivy|sbt/{name}` 路由现在对另一种格式的仓库返回 `404`,对所有托管格式都如此(以前只有 npm 和 Go 做检查)。把一种格式指向另一种格式的仓库的客户端,例如 `PUT /repos/raw/<pypi-repo>/...` 或把 `twine upload` 发进 npm 仓库,现在会得到 `404`;以前它会写入那个仓库的行。Helm 的 `index.yaml` 只列出 Helm chart,raw `PUT` 也绝不会覆盖另一种格式的文件。
 - **Docker 的 `DELETE /v2/<name>/blobs/<digest>` 按镜像生效。** 它只从 URL 中的镜像移除该 blob。仓库对该 blob 的记录及其存储配额,只有在仓库中没有任何其他镜像链接它、且没有任何清单引用它时才释放;否则该 blob 会为其他镜像保留。同一镜像的活动清单所引用的 blob 会返回 `409 DENIED`(先删除清单);以前该删除会为仓库的所有镜像移除该 blob。参见 [Docker](../formats/docker.md#限制与行为)。
@@ -377,7 +377,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 **必须执行的操作**
 
 - 无需任何操作。迁移 `010` 到 `013` 在启动时运行(`010` 并发构建索引,因此在大型数据库上可能耗时较久);仓库列表会在首次启动后的几秒内填充完毕。
-- 如果客户端或脚本从 Debian 仓库抓取 `Packages.xz`,或从 RPM 仓库抓取 `*.xml.xz` 文件,请改用 gzip 文件(`Packages.gz`、`*.xml.gz`)。托管和聚合的 deb 与 rpm 仓库不再发布 `.xz` 索引;`Release` 和 `repomd.xml` 列出实际存在的文件,所以 apt、dnf 和 yum 无需改动。
+- 如果客户端或脚本从 Debian 仓库抓取 `Packages.xz`,或从 RPM 仓库抓取 `*.xml.xz` 文件,请改用 gzip 文件(`Packages.gz`、`*.xml.gz`)。托管和组合的 deb 与 rpm 仓库不再发布 `.xz` 索引;`Release` 和 `repomd.xml` 列出实际存在的文件,所以 apt、dnf 和 yum 无需改动。
 - 升级期间进行中的 Docker 推送预计会以 `404 BLOB_UPLOAD_UNKNOWN` 失败;重试即可(见下)。
 - 仓库列表的软件包数和安全计数预计会比变更滞后最多 `workers.repoStatsInterval`(15 s),软件包下载计数器最多滞后 5 s。
 - 如果镜像或脚本从单独的二进制运行 `oa`,请注意镜像现在只提供一个二进制:`oa` 是指向服务端二进制的符号链接。
@@ -389,7 +389,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - 托管 npm 仓库对 `GET /<package>/<version>` 和 `GET /@scope/<package>/<version>` 用版本文档应答,`latest` 或任何其他 dist-tag 代表其版本,与 npm registry 和 npm 代理一致。以前它们是 `404`。
 - Docker blob 的 `GET` 支持单个 `Range` 头(超出 blob 末尾时返回带 `Content-Range` 的 `206` 或 `416`),因此中断的层拉取可以续传。
 - 托管 raw 文件的 `GET` 和 `HEAD` 会发送强 `ETag`(文件的 sha256)和 `Last-Modified`,对 `If-None-Match` 和 `If-Modified-Since` 返回 `304`,并支持 `Range` 和 `If-Range`。
-- **Deb、RPM、apk 和 pacman 聚合仓库增量更新其 owner 表。** 以前一次重新生成会删除并重新插入每一行 `group_package_owners`(在那种规模的聚合仓库上,每次上传产生 19 000 行死行);现在只写入发生变化的行。Deb 聚合仓库还会在内存中保留托管成员渲染后的 `Packages` stanza(上限 256 MiB,重启后从数据库重建),并保留未变化索引的已存储 `Packages.gz`/`Packages.xz`,因此代理刷新、成员向另一个发行版上传或空通知之后的重新生成不会再次压缩它。升级时无需操作;发布出去的文件及其校验和与以前相同。
+- **Deb、RPM、apk 和 pacman 组合仓库增量更新其 owner 表。** 以前一次重新生成会删除并重新插入每一行 `group_package_owners`(在那种规模的组合仓库上,每次上传产生 19 000 行死行);现在只写入发生变化的行。Deb 组合仓库还会在内存中保留托管成员渲染后的 `Packages` stanza(上限 256 MiB,重启后从数据库重建),并保留未变化索引的已存储 `Packages.gz`/`Packages.xz`,因此代理刷新、成员向另一个发行版上传或空通知之后的重新生成不会再次压缩它。升级时无需操作;发布出去的文件及其校验和与以前相同。
 - cargo、nuget、apk、nix 和 terraform 软件包的下载计数器改为批量写入:一次下载计入内存,并在下一次刷新时写入(`DB_DOWNLOAD_COUNT_FLUSH_INTERVAL`,默认 5s),因此计数器最多滞后这么久,崩溃进程自上次刷新以来的计数会丢失。干净关闭会刷新。统计下载不再改变文件的 `updated_at`。参见[下载计数器](../operations/performance.md#下载计数器)。
 - **Docker 分块推送让每层只移动一次。** blob 上传在 blob 存储中是一个不断增长的对象,而不是每个 `PATCH` 一个对象、再由最后的 `PUT` 读回并重写一遍。在 S3 上每个 `PATCH` 是一个 multipart 分片(不足 5 MiB 的剩余部分留在一个小尾对象里),在 Azure 上是一个 block,在文件系统上是一个被硬链接到位的文件。数据库保存运行中的 SHA-256 状态,因此 `PUT` 无需再次读取数据即可校验摘要,完成一层只需一次复制或重命名。迁移 013 给 `docker_uploads` 加上 `hash_state`、`stage_state`、`lease_token` 和 `lease_until`,并删除 `docker_upload_chunks`。
 - 升级期间进行中的 Docker blob 上传会以 `404 BLOB_UPLOAD_UNKNOWN` 应答,客户端会重新开始该推送(`docker push` 自己会这样做)。若通过多个副本推送,请一起升级全部副本:旧版本的副本无法继续新版本启动的上传。
@@ -401,7 +401,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - **仓库列表读取已存储的数字。** `GET /api/v1/repositories`(Web UI 落地页)以前每次请求都要统计软件包数、找出最新发布并累加每个制品的安全计数:在 77 000 个软件包和 114 000 个扫描作业的数据库上,每页 25 个仓库约 270 ms 数据库时间和 299 000 次缓冲区读;现在只需不到一毫秒和约 70 次缓冲区读。迁移 `011` 新增 `repo_stats`,每个仓库一行,并有后台工作进程(`workers.repoStatsInterval`、`OPENARTIFACT_REPO_STATS_INTERVAL`,默认 15 s)重算发生变化的仓库的行。响应结构不变。**软件包数、最新发布和安全计数现在比上传、删除、回收站、恢复和扫描滞后最多一个间隔时间**(大小和配额保持最新);从未计算过行的仓库会读作零,直到第一轮计算完成,该轮在启动时运行,因此刚升级的服务端其列表会在几秒到几分钟内填充完毕,取决于仓库数量。该工作进程还会重算所有超过一小时的行,以修复从数据库备份恢复时带回的偏差。无需配置任何东西,新表可重建,因此它们不被[恢复日志](../operations/disaster-recovery.md)记录。
 - **扫描按制品和类型标记为最新。** `scan_jobs.is_latest`(迁移 `011`)标记每个制品和扫描类型最新的作业;由触发器维护,安全视图读取它,而不是逐行选出最新作业。某个仓库的汇总不再读取整个实例的所有漏洞结果。仓库列表现在只统计制品最新的机密扫描和许可证扫描,与发现项页面一致;以前第二套扫描器配置会重复计入其发现项。
 - **上传只写一次。** 服务端在计算哈希的同时暂存上传并存储该文件:在 `filesystem` 存储上它被硬链接进 blob 根目录(spool 位于同一文件系统的 `<storage.path>/spool`),在 `s3`、`azure`、`gcs` 和 `oci` 上它从 spool 发送,不再复制和哈希一遍。每次上传的磁盘写入和哈希 CPU 减半或更多。`<storage.path>/spool` 目录是新增的;超过一小时的残留会在启动时删除。进行中上传占用的临时空间与以前相同(正文的一份副本),但在 `filesystem` 存储上它现在位于 blob 文件系统上;请确保它有空间容纳并发上传。
-- **Deb 与 RPM 元数据只用 gzip。** 托管和聚合的 deb 与 rpm 仓库构建 `Packages.gz` 和 `*.xml.gz`,不再生成或提供 `Packages.xz` 或 `*.xml.xz`(gzip 的 CPU 开销约是它的十倍,换来体积小 5 %)。`Release` 和 `repomd.xml` 精确列出已存储的文件。rpm 元数据和 `APKINDEX` 的 gzip 级别是 6,而不是 9。
+- **Deb 与 RPM 元数据只用 gzip。** 托管和组合的 deb 与 rpm 仓库构建 `Packages.gz` 和 `*.xml.gz`,不再生成或提供 `Packages.xz` 或 `*.xml.xz`(gzip 的 CPU 开销约是它的十倍,换来体积小 5 %)。`Release` 和 `repomd.xml` 精确列出已存储的文件。rpm 元数据和 `APKINDEX` 的 gzip 级别是 6,而不是 9。
 - **单个二进制。** 容器镜像只提供一次服务端二进制;`oa` 是指向它的符号链接,按被调用时的名称选择角色。`oa` 的发布归档不变。
 - **迁移 `010` 到 `013`。** `010` 索引(`CREATE INDEX CONCURRENTLY`),`011` `repo_stats` 和 `scan_jobs.is_latest`,`012` 每个事务标记一行一次的恢复日志,`013` Docker 上传状态。全部都是增量的,且对滚动升级安全,除了旧版本的副本无法继续新版本启动的 Docker 上传。
 - **Maven 校验和。** 从现在起上传的 Maven 文件会记录其 SHA-256 和 SHA-1;`GET <file>.md5` 和 `GET <file>.sha512` 在被请求时对已存储文件计算哈希(之前上传的文件保留其记录值)。制品详情视图对新文件不显示 MD5。
@@ -421,7 +421,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 **新功能。**
 
-- **Shell 补全。** `oa completion bash|zsh|fish|powershell` 打印命令、旗标、旗标值和文件名的补全脚本,并从服务端补全仓库、项目、用户、用户组、Webhook、存储、备份、GPG 密钥和令牌名称,以及清理策略、SBOM、扫描、VEX 决策、软件包和聚合仓库及项目成员的 id(例如 `oa cleanup show REPO <Tab>`)(尽力而为,最多约两秒,服务端或令牌不可用时什么都不补)。`oa` 的发布归档在 `completions/` 中带有这些脚本。
+- **Shell 补全。** `oa completion bash|zsh|fish|powershell` 打印命令、旗标、旗标值和文件名的补全脚本,并从服务端补全仓库、项目、用户、用户组、Webhook、存储、备份、GPG 密钥和令牌名称,以及清理策略、SBOM、扫描、VEX 决策、软件包和组合仓库及项目成员的 id(例如 `oa cleanup show REPO <Tab>`)(尽力而为,最多约两秒,服务端或令牌不可用时什么都不补)。`oa` 的发布归档在 `completions/` 中带有这些脚本。
 - **`oa --version`**,与 `oa version` 并列。
 - **旗标可放任意位置。** 每个命令的旗标可以放在参数之前或之后(`oa project create --display-name X p`、`oa upload repo f.bin --flat`);`--repo` 的 `-r` 和 `--yes` 的 `-y` 是新短形式。
 - **新增六个 MCP 工具。** `check_availability` 解释某个软件包版本为何能或不能安装(最短等待期及解锁时间、策展规则、隔离、许可证策略、未找到)。`list_held_back_versions` 和 `list_proxy_versions` 列出代理软件包的上游版本。`get_licenses` 和 `get_sbom` 读取制品已存储的许可证扫描和 SBOM。`get_repository_activity` 读取仓库的近期事件。它们都是只读的,并遵循其所镜像的 REST 端点的权限:`get_licenses` 和 `get_sbom` 需要全局 `manage`,而 `cleanup`、`settings`、`curation` 和 `federation` 活动类别需要仓库管理员权限。现在当 REST API 新增一个 GET 能力却没有为 MCP 服务端做决定时,测试会失败。参见 [MCP 服务端](../integrations/mcp.md#可用性许可证sbom-与活动)。
@@ -448,7 +448,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 **新功能。**
 
-- **Hugging Face 代理和聚合仓库。** 新增的 `huggingface` 格式为 `hf download`、`huggingface_hub` 和 `transformers` 镜像 Hugging Face Hub,按提交缓存每个文件并做校验和验证,并遵守最短等待期和软件包策展。它只以代理或聚合形式存在:托管的 `huggingface` 仓库会被拒绝。参见 [Hugging Face](../formats/huggingface.md)。
+- **Hugging Face 代理和组合仓库。** 新增的 `huggingface` 格式为 `hf download`、`huggingface_hub` 和 `transformers` 镜像 Hugging Face Hub,按提交缓存每个文件并做校验和验证,并遵守最短等待期和软件包策展。它只以代理或组合形式存在:托管的 `huggingface` 仓库会被拒绝。参见 [Hugging Face](../formats/huggingface.md)。
 
 **行为变更。**
 
@@ -490,7 +490,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - **命令面板与对比度。** 命令面板打开时会重置；侧边栏提示和上传区的对比度在两种主题下都有保障。
 - **编辑器中的清理名称模式。** 清理策略编辑器现在有软件包名称模式字段（策略的 `name_pattern`，一个正则表达式），因此编辑带该字段的策略会保留它，而不是把它漏出请求，实时预览也会把它考虑在内。不是合法正则表达式的模式会在保存前被标记出来。
 - **项目默认值的实时预览。** 项目清理默认值编辑器显示同样的实时预览，按该策略会覆盖的仓库汇总，由新的 `POST /api/v1/projects/{project}/cleanup-policies/dry-run` 支撑。见[清理](../repositories/cleanup-and-quotas.md#api)。
-- **空托管仓库会给出引导。** 空托管仓库的 **软件包** 标签页会按该仓库的格式显示发布和使用命令（使用仓库自己的地址，与连接面板相同的代码片段）、创建访问令牌的链接（用令牌发布，绝不用账号密码），以及在 Web UI 能上传时显示 **上传包** 按钮。空聚合仓库会说明它提供其成员的软件包。没有 API 或配置变更。
+- **空托管仓库会给出引导。** 空托管仓库的 **软件包** 标签页会按该仓库的格式显示发布和使用命令（使用仓库自己的地址，与连接面板相同的代码片段）、创建访问令牌的链接（用令牌发布，绝不用账号密码），以及在 Web UI 能上传时显示 **上传包** 按钮。空组合仓库会说明它提供其成员的软件包。没有 API 或配置变更。
 - **Go 发布片段。** 托管 Go 仓库的连接面板现在会显示 `curl -X PUT` 模块上传（记录在 [Go](../formats/go.md#发布) 中）。
 - **证明、声明式配置、恢复和扫描门禁的管理员页面。**
   - 设置新增四个管理员页面：**证明**（签名密钥、公钥、校验命令、把证明附加到 docker 镜像）、**声明式配置**（粘贴或加载 YAML、审查变更列表、确认后应用、下载当前生效的配置）、**恢复**（恢复日志健康与重建命令）和 **扫描门禁**（KEV 与 EPSS 条件、每次扫描的门禁检查、阻止与解除）。
@@ -552,7 +552,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - **docker 仓库的分组软件包列表。** `GET /api/v1/repositories/{name}/packages?group=package`（Web UI 的软件包视图）在每个 docker 仓库上都返回 `500`；现在它能再次列出镜像。
 - **带超大 `keep_since_days` 的清理策略。** 超过约 240 万天的值会让试运行返回 `500`，并让计划任务失败（`timestamp out of range`）；现在这样的值会按预期保留每个制品。已存储的策略无需改动。
 - **带超大 `page` 的 `GET /api/v1/users`** 会返回 `500`；现在 `page` 像其他列表一样上限为 10000。
-- **OpenAPI 修正。** `StorageBackend.kind` 和 `status` 列出服务端返回的值，`GET /api/v1/admin/storage/primary` 记录了它的响应，`PUT .../comps` 和 `DELETE .../packages/{id}` 的 `403`/`405` 应答（代理仓库和聚合仓库是只读的）也已记录在案。
+- **OpenAPI 修正。** `StorageBackend.kind` 和 `status` 列出服务端返回的值，`GET /api/v1/admin/storage/primary` 记录了它的响应，`PUT .../comps` 和 `DELETE .../packages/{id}` 的 `403`/`405` 应答（代理仓库和组合仓库是只读的）也已记录在案。
 
 ### 0.15.0
 
@@ -578,7 +578,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - **无法滚动升级。** 0.14 和 0.15 不能共享数据库或联邦。停止向 0.14 发布（或运行两次导入，第二次会复制增量），运行最后一次导入，切换，然后停止 0.14。
 - **耗时。** 每个托管制品都要通过该格式的正常上传流程重新发布，所以导入的速度与用客户端上传同样内容一样慢，而且它会同时从 0.14 下载。它按仓库运行且是幂等的；重新运行只复制缺失的部分。操作手册没有给出实测数字；对 `--dry-run` 和一个仓库计时以推算，并为繁忙的 0.14 规划两轮增量。
 - **不会带过来**（见 [哪些内容无法迁移](../migration/openartifact.md#什么无法获取)）：密码、密码哈希、令牌和其他密钥、签名密钥（客户端必须信任新实例的密钥；Terraform 签名密钥必须在该仓库可被安装使用之前就存在于服务端上）、扫描结果、审计日志、会话、代理缓存（它们会按需重新填充）、存储后端和服务器配置、不是某个标签的引用者（referrer）的未打标签 docker manifest，以及只有 `.mod` 的 go 模块。
-  - 代理仓库和聚合仓库会由 `oa import config` 重建为空仓库。
+  - 代理仓库和组合仓库会由 `oa import config` 重建为空仓库。
 - **ID 会变化。** 每一行都会得到新的 uuid；链接、扫描引用和来自 0.14 的 VEX 声明中的制品 ID 都无法解析。Conda 的 `repodata` ETag 以及每个缓存的 `ETag` 都会重新验证一次。
 - **备份与重建。** 0.14 写出的备份归档会被拒绝（归档版本现在为 2.0），并指向 `oa import`；旧的组织条目无法恢复。恢复会分配由仓库 ID 和旧 ID 派生出的新软件包 ID。0.14 的恢复边车（magic 1）会被拒绝；只找到旧边车的重建会失败。请取一份新的备份，让日志在导入后重写它的边车。对于格式没有注册存储布局的非 docker 仓库，备份会失败。
 - **联邦协议 2。** 0.14 的对等节点会被拒绝（"upgrade the peer to 0.15 or later"）。升级每个成员，然后重新启用联邦。启用联邦现在会在初次回填期间锁定软件包表以防写入，这会阻塞所有仓库的软件包写入者。
@@ -652,7 +652,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
   - **更多出站调用被跟踪：** 联邦对等节点，以及 blob 存储的 Azure、OCI 和 GCS compose 请求（客户端 span 只携带方法、主机和状态）。
   - **`X-Trace-Id`：** 客户端发送的值只有在是 32 个小写十六进制字符时才回显；其他任何值都会被生成的 ID 替换。
 
-- **代理仓库和聚合仓库共享一条流水线。** 行为相同，只有三处小差异。生成的或合并的代理/聚合文档的 `ETag` 现在是其正文的完整 SHA-256（某些格式以前是 16 字节前缀），因此每个客户端在升级后会重新验证一次。缓存元数据行丢失了 blob 的代理现在会为每种格式重新获取它（helm 和 pypi 本来就会）。代理格式的错误响应现在携带 `Cache-Control: no-store`。无迁移、无配置变更。
+- **代理仓库和组合仓库共享一条流水线。** 行为相同，只有三处小差异。生成的或合并的代理/组合文档的 `ETag` 现在是其正文的完整 SHA-256（某些格式以前是 16 字节前缀），因此每个客户端在升级后会重新验证一次。缓存元数据行丢失了 blob 的代理现在会为每种格式重新获取它（helm 和 pypi 本来就会）。代理格式的错误响应现在携带 `Cache-Control: no-store`。无迁移、无配置变更。
 - **数据库层拆分为每个域一个存储。** 仅内部：没有 schema 变更、没有新设置、没有行为变化。单个庞大的数据库接口及它的 mock 已移除：每个处理器、worker 和中间件现在都声明它需要的小接口。基于数据库包构建的 fork 和树外补丁必须跟进；参见 [架构](../../development/architecture.md)。
 - **更多管理操作被审计，迁移 `002_audit_actions` 允许新的动作。**
   - 审计日志新增 `bundle.created`、`bundle.sealed`（有签名或无签名，带签名 GPG 密钥指纹）、`bundle.archived`、用于 `DELETE /api/v1/admin/tokens/{tokenId}` 的 `auth.token_revoked`、`backup.restore_started`、`cleanup.policy_changed`、`cleanup.run_started`、`license.policy_changed`、`dependency_track.config_changed`（API 密钥只报告为已替换、已清除或未变）以及七个 `federation.*` 事件；
@@ -665,7 +665,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
   - 不带 `config` 的存储后端 `PATCH`（例如只有 `name`）现在可以工作并保留已存储的加密密钥；以前它会失败或丢失它们。
 - **超过 1 MiB 的 JSON 请求体会返回 `413 request_entity_too_large`**，而不是 `400 invalid_json`。重试 `400` 的客户端应把 `413` 视为最终结果。
 - **rpm 和 deb 上传在查找仓库时遇到数据库故障会报告 `500`**（以前是 `404 repository not found`），`DELETE` 一个 ID 不是 UUID 的 rpm 或 deb 软件包会返回 `404` 而不是数据库错误。失败或被替换的 npm 发布不再把暂存的正文留在 `$TMPDIR`，npm 发布并发槽只在请求正文读取后才占用，因此慢客户端不再占着一个。
-- **聚合仓库不再向成员索要压缩文档。** 托管成员会为接受它的客户端 gzip 压缩页面，而转发了 `Accept-Encoding` 的聚合仓库会把压缩字节当作页面合并：带托管成员的 pypi 聚合仓库对 `pip`（它接受 gzip）返回空项目页面，因此托管软件包的 `pip install` 失败并报 "no matching distribution"。现在改为向成员索要明文文档；无需操作。
+- **组合仓库不再向成员索要压缩文档。** 托管成员会为接受它的客户端 gzip 压缩页面，而转发了 `Accept-Encoding` 的组合仓库会把压缩字节当作页面合并：带托管成员的 pypi 组合仓库对 `pip`（它接受 gzip）返回空项目页面，因此托管软件包的 `pip install` 失败并报 "no matching distribution"。现在改为向成员索要明文文档；无需操作。
 - **CSRF 保护现在覆盖 `/repos/**` 和 `/v2/**` 上的浏览器会话，且令牌绑定到会话。**
   - 由 `oa_session` cookie（不是 Bearer/Basic 令牌）认证的会改变状态的请求在那两个路径上也必须发送 `X-CSRF-Token`，否则会得到 `403 csrf_protection`；Web UI 已经这样做了。
   - 包客户端和 CI 使用令牌，不受影响。
@@ -764,7 +764,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
   - 无迁移。
 - **失败的元数据重新生成会被重试。** 在 web/worker 拆分中，因数据库或存储错误失败的重新生成以前会删除它的持久 worker 请求，使元数据陈旧直到下一次变更；该请求现在会保留，并在其 30 秒租约后再次被认领。关闭的 worker 会交回未完成请求的认领，因此另一个 worker 会立即接管。
 - **恢复日志开关（`recovery.journal.enabled`）只由运行 worker 的进程应用**（`server.role` 为 `all` 或 `worker`）。`web` 进程不再写这个全局标志，因此不同值的 web pod 不会在每次重启时翻转它并排队一次完整重新同步。
-- **聚合仓库把写空响应的成员视为空的 `200`**，如 `net/http` 所做，而不是失败的成员（一个 Helm 聚合仓库对探测文档为空的托管成员曾返回 502）。
+- **组合仓库把写空响应的成员视为空的 `200`**，如 `net/http` 所做，而不是失败的成员（一个 Helm 组合仓库对探测文档为空的托管成员曾返回 502）。
 - **降低启动时和登录洪峰下的内存。**
   - 无需配置。
   - 漏洞利用源（EPSS，约 40 万行）的首次导入通过一个复用的批次写入，而不是每批次分配，且仍只在 worker 运行的地方运行（`all`、`worker`）。
@@ -801,7 +801,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 迁移 `091` 到 `096`，从 0.13.2 起全部滚动安全：`091` 删除 `storage_backends.is_default` 及其索引（没有任何 0.13.x 的 Pod 引用该列；**请先经由 0.12.x 升级到 0.13.x**，因为 0.12.x 的 Pod 仍会读取它）；`092`（Nix）、`095`（Ansible）和 `096`（Composer）用 `NOT VALID` 放宽 `chk_repo_format`，在一个单独的无事务文件中验证它，并新增表；`093`（利用信号）新增表、在
 `vuln_results` 上新增两个仅元数据的列、一个只追加列的视图，以及一个并发构建的索引；`094`（OSV 镜像）新增四张表，并用 `NOT VALID` 扩展审计操作检查，另行验证。仍在 0.13.2 的副本在滚动发布期间继续提供服务；它们不认识新格式，所以只有在所有副本都升级之后，才创建第一个 Nix 或 Ansible 仓库。
 
-要点：Nix 二进制缓存（托管、代理和聚合）；Ansible 集合（托管、代理和聚合）；Composer（PHP）软件包（托管）；带持续重新匹配已存储软件包的本地 OSV 镜像（默认关闭）；对发现项应用 CISA KEV 和 FIRST EPSS 优先级（默认开启，每天一次出站请求）；通过 OTLP 输出应用日志；许可证扫描现在会读取 RubyGems 和 Ivy 的许可证；为 BusyBox `wget` 记录了 apk 密钥下载；rpm-ostree、bootc 和 OSTree 客户端设置文档。
+要点：Nix 二进制缓存（托管、代理和组合）；Ansible 集合（托管、代理和组合）；Composer（PHP）软件包（托管）；带持续重新匹配已存储软件包的本地 OSV 镜像（默认关闭）；对发现项应用 CISA KEV 和 FIRST EPSS 优先级（默认开启，每天一次出站请求）；通过 OTLP 输出应用日志；许可证扫描现在会读取 RubyGems 和 Ivy 的许可证；为 BusyBox `wget` 记录了 apk 密钥下载；rpm-ostree、bootc 和 OSTree 客户端设置文档。
 
 - **利用信号（CISA KEV 和 FIRST EPSS）。**
   - 迁移 `093` 是增量式的：新增表 `kev_entries`、`epss_scores` 和 `exploit_feeds`、`vuln_results` 上新增两列（`kev_count`、`max_epss`），以及一个并发构建的索引。
@@ -812,7 +812,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
   - 升级前存储的结果在再次扫描之前，对非 CVE 的 id（例如 GHSA）没有别名。
   - 见[利用信号](../security/exploit-signals.md)。
 
-- **Nix 代理和聚合仓库。** `nix` 格式现在接受 `repo_type: proxy`（默认上游 `https://cache.nixos.org`；narinfo 和 `nix-cache-info` 会被缓存，NAR 只有在匹配 narinfo 的 `FileHash`/`FileSize` 之后才缓存）和 `repo_type: group`。聚合仓库先询问托管成员，把自身签名追加到来自托管成员的 narinfo 上，而代理成员的 narinfo 原样通过；nix-key API 现在也适用于聚合仓库。见 [Nix](../formats/nix.md#代理)。无迁移。
+- **Nix 代理和组合仓库。** `nix` 格式现在接受 `repo_type: proxy`（默认上游 `https://cache.nixos.org`；narinfo 和 `nix-cache-info` 会被缓存，NAR 只有在匹配 narinfo 的 `FileHash`/`FileSize` 之后才缓存）和 `repo_type: group`。组合仓库先询问托管成员，把自身签名追加到来自托管成员的 narinfo 上，而代理成员的 narinfo 原样通过；nix-key API 现在也适用于组合仓库。见 [Nix](../formats/nix.md#代理)。无迁移。
 
 - **本地 OSV 镜像（默认关闭）。**
   - 迁移 `094` 新增四张表（`osv_advisories`、`osv_advisory_aliases`、`osv_affected`、`osv_mirror_state`）；它们保存派生数据，重新导入即可重建，旧副本会忽略它们。
@@ -825,23 +825,23 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 - **`telemetry.otlp.logs`（`OTEL_LOGS_EXPORTER=otlp`）现在会导出应用日志行。** 在这之前它只是启动了日志提供程序（见 0.13.0：“还没有记录”）。已经设置它的安装从本版本首次启动起，就把 `LOG_LEVEL` 及以上的每一行日志发送到 collector，并带上该行的字段（`path`、`remote_addr`、`request_id`、错误文本）。日志输出不变。升级前设置 `OTEL_LOGS_EXPORTER=none` 可保持旧行为。见[通过 OTLP 导出日志记录](../operations/monitoring.md#通过-otlp-导出日志记录)。
 
-- **新格式：Nix（`nix`），托管。** `format: nix` 仓库是服务于 `HOST/repos/REPO` 的 Nix 二进制缓存；用 `nix copy --to` 发布。`.narinfo` 文件用一个按仓库生成的 ed25519 密钥签名（`GET`/`POST /api/v1/repositories/{name}/nix-key`，需要 `OPENARTIFACT_SECRET_KEY`）。代理和聚合仓库见上一条。见 [Nix](../formats/nix.md)。
+- **新格式：Nix（`nix`），托管。** `format: nix` 仓库是服务于 `HOST/repos/REPO` 的 Nix 二进制缓存；用 `nix copy --to` 发布。`.narinfo` 文件用一个按仓库生成的 ed25519 密钥签名（`GET`/`POST /api/v1/repositories/{name}/nix-key`，需要 `OPENARTIFACT_SECRET_KEY`）。代理和组合仓库见上一条。见 [Nix](../formats/nix.md)。
 
 - **新格式：Ansible 集合（`ansible`），托管。**
   - `format: ansible` 仓库在 `HOST/repos/REPO/api/` 下向 `ansible-galaxy` 提供 Galaxy API v3：集合用 `ansible-galaxy collection publish`（或 `oa upload`）发布，用 `ansible-galaxy collection install` 安装；API 令牌可以作为 `Authorization: Token <TOKEN>` 发送。
   - 迁移 `095`（`ansible_collections`）在一个短事务中用 `NOT VALID` 放宽 `chk_repo_format`，在一个单独的 `*_validate.no_tx` 文件中验证它而不阻塞写入，并创建新表；不重写任何已有表。
   - 较旧的实例在迁移后的 schema 上继续运行，但不认识该格式，所以只有在所有副本都升级之后，才创建第一个 Ansible 仓库。
-  - 代理和聚合仓库见下一条。
+  - 代理和组合仓库见下一条。
   - 见 [Ansible 集合](../formats/ansible.md)。
 
-- **Composer 代理和聚合仓库。** `format: composer` 仓库现在可以是代理（默认上游 `https://repo.packagist.org`）或聚合仓库。无迁移、无 schema 变更，所以滚动升级可行；已有托管仓库不受影响。上游凭据只发送到上游源站，绝不发送到下载 dist 的主机。见 [Composer](../formats/composer.md#代理)。
-- **Ansible 代理和聚合仓库。** `format: ansible` 仓库现在可以是代理（默认上游 `https://galaxy.ansible.com`）或聚合仓库。无迁移、无 schema 变更，所以滚动升级可行；已有托管仓库不受影响。见 [Ansible](../formats/ansible.md#代理)。
+- **Composer 代理和组合仓库。** `format: composer` 仓库现在可以是代理（默认上游 `https://repo.packagist.org`）或组合仓库。无迁移、无 schema 变更，所以滚动升级可行；已有托管仓库不受影响。上游凭据只发送到上游源站，绝不发送到下载 dist 的主机。见 [Composer](../formats/composer.md#代理)。
+- **Ansible 代理和组合仓库。** `format: ansible` 仓库现在可以是代理（默认上游 `https://galaxy.ansible.com`）或组合仓库。无迁移、无 schema 变更，所以滚动升级可行；已有托管仓库不受影响。见 [Ansible](../formats/ansible.md#代理)。
 
 - **新格式：Composer（`composer`），托管。**
   - `format: composer` 仓库是服务于 `HOST/repos/REPO` 的 Composer 仓库（`packages.json` 和 `p2/` 元数据）：把 dist zip 用 `PUT` 发送到 `HOST/repos/REPO/packages/upload/VENDOR/NAME/VERSION`（或 `oa upload`）即可发布软件包，用 `composer require` 安装。
   - 迁移 `096`（`composer_packages`）在一个短事务中用 `NOT VALID` 放宽 `chk_repo_format`，在一个单独的 `*_validate.no_tx` 文件中验证它而不阻塞写入，并创建新表；不重写任何已有表。
   - 较旧的实例在迁移后的 schema 上继续运行，但不认识该格式，所以只有在所有副本都升级之后，才创建第一个 Composer 仓库。
-  - 代理和聚合仓库稍后推出。
+  - 代理和组合仓库稍后推出。
   - 见 [Composer](../formats/composer.md)。
 - **隔离现在也覆盖 Docker blob 和更早签发的 Terraform 下载链接。**
   - 一个被隔离的 Docker 镜像（按它的清单、摘要或某个标签的行 id 隔离）以前只拒绝清单拉取；它的配置和层 blob 仍可按摘要获取。
@@ -891,25 +891,25 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 `088`（Terraform）、`089`（apk）和 `090`（pacman）各自在一个短事务（10 s 的 `lock_timeout`）中用 `NOT VALID` 放宽 `chk_repo_format` 检查，在一个单独的 `*_validate.no_tx` 文件中验证它而不阻塞写入，并创建新表；不重写任何已有表。
 仍为 0.12.x 的副本在被替换之前不认识新格式和新表，所以只有在滚动发布结束后，才创建第一个 Terraform、apk 或 pacman 仓库。
 
-要点：新格式（Terraform 和 OpenTofu 注册表、Alpine apk、Arch Linux pacman）、RubyGems、Conda、sbt、Ivy 和 Conan 的代理与聚合仓库、OpenAPI 文档升级到 3.1.1（代码生成器必须支持 3.1）、新增的 `workers.proxyUpstreamStallTimeout` 设置（`OPENARTIFACT_PROXY_UPSTREAM_STALL_TIMEOUT`）配合 HTTP/2 上游健康检查，以及 `/health` 报告真实的存储状态。
+要点：新格式（Terraform 和 OpenTofu 注册表、Alpine apk、Arch Linux pacman）、RubyGems、Conda、sbt、Ivy 和 Conan 的代理与组合仓库、OpenAPI 文档升级到 3.1.1（代码生成器必须支持 3.1）、新增的 `workers.proxyUpstreamStallTimeout` 设置（`OPENARTIFACT_PROXY_UPSTREAM_STALL_TIMEOUT`）配合 HTTP/2 上游健康检查，以及 `/health` 报告真实的存储状态。
 
 - **OpenAPI 文档现在是 OpenAPI 3.1.1**（以前是 3.0.3）。`nullable: true` 变成 `type: [T, "null"]`（对可为空的 `$ref` 则用带 `{"type": "null"}` 成员的 `anyOf`），schema 的 `example` 变成 `examples`、`exclusiveMinimum` 是数值，文件体用 `contentMediaType` 代替 `format: binary`，而 `info.license` 携带 SPDX `identifier` 而不是 `url`。从 `/api/v1/openapi.json` 或 `/api/v1/openapi.yaml` 生成代码的客户端需要支持 OpenAPI 3.1 的生成器。REST API 本身没有变化。
-- **RubyGems 仓库可以是代理和聚合仓库。**
-  - 代理通过 compact index 镜像一个 gem 服务器（默认 `https://rubygems.org`），并在把 `.gem` 文件与 info 行的 SHA-256 比对之后缓存它们；聚合仓库合并托管和代理成员，托管成员赢得它们持有的名称（见 `merge_proxy_versions`）。
+- **RubyGems 仓库可以是代理和组合仓库。**
+  - 代理通过 compact index 镜像一个 gem 服务器（默认 `https://rubygems.org`），并在把 `.gem` 文件与 info 行的 SHA-256 比对之后缓存它们；组合仓库合并托管和代理成员，托管成员赢得它们持有的名称（见 `merge_proxy_versions`）。
   - 托管 RubyGems 仓库现在也提供 compact index（`/versions`、`/names`、`/info/<gem>`），所以 bundler 会使用它而不是旧的 spec 索引。
-  - 限制：生成的（托管和聚合）索引文件忽略 `Range`，托管 info 行省略 `ruby:` 和 `rubygems:` 要求，聚合仓库不提供 `specs.4.8.gz`（`gem search -r` 需要单个成员），代理在其 TTL 到期时会重新抓取整个 `versions` 文件（对 rubygems.org 约 25 MB）。
+  - 限制：生成的（托管和组合）索引文件忽略 `Range`，托管 info 行省略 `ruby:` 和 `rubygems:` 要求，组合仓库不提供 `specs.4.8.gz`（`gem search -r` 需要单个成员），代理在其 TTL 到期时会重新抓取整个 `versions` 文件（对 rubygems.org 约 25 MB）。
 - **新格式：Arch Linux（`pacman`），托管。**
   - `format: pacman` 仓库向 pacman 提供 `HOST/repos/REPO/os/<arch>/`：软件包用新端点 `PUT /repos/{name}/os/{arch}/{file}` 上传（`.pkg.tar.zst`/`.xz`/`.gz` 以及可选的 `.sig`），`.db`/`.files` 数据库会被生成，并用仓库的 GPG 密钥签名。
-  - 也支持 `repo_type: proxy`（对 Arch 镜像根做路径镜像，默认上游 `https://geo.mirror.pkgbuild.com`）；聚合仓库见下一条。
+  - 也支持 `repo_type: proxy`（对 Arch 镜像根做路径镜像，默认上游 `https://geo.mirror.pkgbuild.com`）；组合仓库见下一条。
   - 迁移 `090`（`pacman_packages`）是增量且滚动安全的：它创建 `pacman_packages` 表，并放宽 `chk_repo_format` 以接受 `pacman`；较旧的实例在迁移后的 schema 上继续运行，但不认识该格式。
   - 回收站新增种类 `pacman`。
   - `pacman` 是 GPG 密钥管理的格式：该格式的托管仓库会与 deb 和 rpm 仓库一起出现在 GPG 密钥分配中，而未带 `.sig` 上传的软件包会由服务端用该密钥签名。
   - 见 [Arch Linux（pacman）](../formats/pacman.md)。
-- **pacman 聚合仓库。** `pacman` 格式现在接受 `repo_type: group`：聚合仓库按架构合并托管 pacman 仓库与基于 Arch 镜像分区（`upstream_url`，例如 `https://geo.mirror.pkgbuild.com/extra`）的 pacman 代理的数据库，用服务端级密钥签名，并从拥有某个软件包的成员提供该软件包。客户端使用 `Server = HOST/repos/GROUP/os/$arch`；见 [pacman 聚合仓库](../formats/pacman.md#聚合)。托管 pacman 仓库现在也会把变更通知给聚合仓库。
-- **Conda 代理和聚合仓库。**
-  - conda 仓库现在可以是一个 channel 的代理（`upstream_url`，例如 `https://conda.anaconda.org/conda-forge`，必填），也可以是托管和代理成员的聚合仓库。
+- **pacman 组合仓库。** `pacman` 格式现在接受 `repo_type: group`：组合仓库按架构合并托管 pacman 仓库与基于 Arch 镜像分区（`upstream_url`，例如 `https://geo.mirror.pkgbuild.com/extra`）的 pacman 代理的数据库，用服务端级密钥签名，并从拥有某个软件包的成员提供该软件包。客户端使用 `Server = HOST/repos/GROUP/os/$arch`；见 [pacman 组合仓库](../formats/pacman.md#组合)。托管 pacman 仓库现在也会把变更通知给组合仓库。
+- **Conda 代理和组合仓库。**
+  - conda 仓库现在可以是一个 channel 的代理（`upstream_url`，例如 `https://conda.anaconda.org/conda-forge`，必填），也可以是托管和代理成员的组合仓库。
   - 代理逐字节提供 `repodata.json`/`.zst`/`.bz2`、`current_repodata` 和 `channeldata.json`，只提供上游 repodata 列出并按它的摘要校验过的软件包；`repodata.jlap` 和分片 repodata 应答 `404`。
-  - 聚合仓库合并 `repodata.json` 和 `current_repodata.json`（普通和 `.zst`），托管成员赢得软件包名。
+  - 组合仓库合并 `repodata.json` 和 `current_repodata.json`（普通和 `.zst`），托管成员赢得软件包名。
   - 见 [conda](../formats/conda.md#代理)。
   - 迁移 `none`；两个新查询（`ListCondaPackageNames`、`HasCondaPackageName`）读取已有表。
 - **新格式：Alpine（apk）仓库（迁移 `089`）。** 格式为 `apk` 的托管仓库为 Alpine 3.6 及以上的 `apk` 提供 `.apk` 软件包和每个 `<branch>/<repo>/<arch>` 目录下已签名的 `APKINDEX.tar.gz`。客户端需要仓库公钥在 `/etc/apk/keys` 中；设置、上传和密钥处理见 [Alpine(apk)](../formats/apk.md)。
@@ -923,20 +923,20 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
   - `APKINDEX.tar.gz` 带上游签名原样通过，并按仓库 TTL 缓存；`.apk` 一旦校验和与上游索引匹配就永久缓存，索引未列出的软件包应答 `404`，不匹配的应答 `502`。
   - 客户端继续使用它们已经信任的 Alpine 密钥，不安装来自 OpenArtifact 的任何密钥：见[代理仓库](../formats/apk.md#代理)。
   - 无迁移。
-- **Alpine（apk）仓库可以是聚合仓库。**
+- **Alpine（apk）仓库可以是组合仓库。**
   - `format: apk` 接受基于托管和 apk 代理成员的 `repo_type: group`。
-  - 聚合仓库为每个 `<branch>/<repo>/<arch>` 目录发布一个 `APKINDEX.tar.gz`，按成员优先级顺序合并（除非 `merge_proxy_versions` 为 `true`，否则托管成员对软件包名胜出），并用聚合仓库自己的密钥签名，客户端从 `HOST/repos/GROUP/public.key` 安装该公钥；软件包文件来自索引列出其条目的那个成员。
+  - 组合仓库为每个 `<branch>/<repo>/<arch>` 目录发布一个 `APKINDEX.tar.gz`，按成员优先级顺序合并（除非 `merge_proxy_versions` 为 `true`，否则托管成员对软件包名胜出），并用组合仓库自己的密钥签名，客户端从 `HOST/repos/GROUP/public.key` 安装该公钥；软件包文件来自索引列出其条目的那个成员。
   - 它像托管 apk 仓库一样需要 `OPENARTIFACT_SECRET_KEY`。
-  - 见[聚合仓库](../formats/apk.md#聚合)。
+  - 见[组合仓库](../formats/apk.md#组合)。
   - 无迁移。
-- **Ivy 和 sbt 仓库可以是代理和聚合仓库。** `format: ivy` 和 `format: sbt` 现在接受 `repo_type: proxy`（对 `upstream_url` 做路径镜像，无默认值；例如 `https://repo.scala-sbt.org/scalasbt/sbt-plugin-releases`）和 `repo_type: group`。发布文件在缓存前会与上游发布的 `.sha256`/`.sha1`/`.md5` 比对；聚合仓库按首次命中解析，并按组织/用户组和模块应用托管优先规则。无迁移；已有托管仓库不变。见 [Ivy 和 sbt](../formats/ivy-sbt.md#代理)。
-- **Conan 代理和聚合仓库。**
+- **Ivy 和 sbt 仓库可以是代理和组合仓库。** `format: ivy` 和 `format: sbt` 现在接受 `repo_type: proxy`（对 `upstream_url` 做路径镜像，无默认值；例如 `https://repo.scala-sbt.org/scalasbt/sbt-plugin-releases`）和 `repo_type: group`。发布文件在缓存前会与上游发布的 `.sha256`/`.sha1`/`.md5` 比对；组合仓库按首次命中解析，并按组织/用户组和模块应用托管优先规则。无迁移；已有托管仓库不变。见 [Ivy 和 sbt](../formats/ivy-sbt.md#代理)。
+- **Conan 代理和组合仓库。**
   - `conan` 格式现在接受 `repo_type` 的 `proxy` 和 `group`（默认上游 `https://center2.conan.io`）。
   - 代理缓存一个提供带修订版 Conan 2 API 的 Conan remote（recipe 和软件包修订版列表、文件列表和文件；`latest` 和列表按缓存 TTL，文件永久），并从中为 Conan 1 客户端提供服务；搜索直接通过。
   - 上游凭据（用户名和密码，或仅把令牌作为密码）加密存储。
-  - 聚合仓库在成员之间合并修订版和搜索，除非 `merge_proxy_versions` 为 `true`，否则托管成员对 recipe 名胜过代理成员。
-  - 代理和聚合仓库是只读的（`conan upload` 应答 `405`）。
-  - 代理或聚合仓库的 `ping` 只通告 `revisions`。
+  - 组合仓库在成员之间合并修订版和搜索，除非 `merge_proxy_versions` 为 `true`，否则托管成员对 recipe 名胜过代理成员。
+  - 代理和组合仓库是只读的（`conan upload` 应答 `405`）。
+  - 代理或组合仓库的 `ping` 只通告 `revisions`。
   - 无迁移，无需操作。
   - 见 [Conan 代理](../formats/conan.md#代理)。
 - **`/health` 报告真实的存储状态。**
@@ -973,13 +973,13 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
     - 只有在所有副本都运行新版本之后，才创建第一个 `terraform` 仓库。
   - **新增公开路由。** `GET /.well-known/terraform.json`（服务发现）和 `GET`/`HEAD /terraform/dl/<ticket>/<file>`（15 分钟的下载地址；客户端不在那里发送凭据）无需认证即可应答。如果反向代理只转发 `/repos/`、`/api/` 之类路径，也请转发这两条路径。各副本必须共享 `AUTH_HMAC_KEY`，因为票据用它派生的密钥签名。
   - **降级**到不认识该格式的版本：先删除每个 `terraform` 仓库，并从[回收站](../operations/trash.md#清除)中清除它。旧二进制不认识这些表和该格式，所以这类仓库会显示为没有内容，而每个 Terraform 客户端对它都会失败；放宽后的约束和两张空表会留在数据库中，无害。恢复升级前的备份与其他迁移一样（[上文](#数据库迁移)）。
-- **Terraform 和 OpenTofu 代理和聚合仓库。**
+- **Terraform 和 OpenTofu 代理和组合仓库。**
   - `terraform` 格式现在接受 `repo_type` 的 `proxy` 和 `group`（无迁移）。
   - 代理镜像 `registry.terraform.io`（默认的 `upstream_url`）或 `registry.opentofu.org`；它的**名称必须是上游命名空间**（`hashicorp` 提供 `HOST/hashicorp/random`）。
   - 上游托管在别处的 provider 和模块归档会在首次使用时通过服务端抓取，并通过已有的 15 分钟下载票据提供；provider zip 在存储前会与上游的 `shasum` 和 `SHA256SUMS` 比对，并保留上游的签名密钥。
   - 模块从 `github.com` 源（`git::https://github.com/ORG/REPO?ref=...`，公共注册表使用的形式，映射到 codeload tarball）和纯归档地址抓取，两者都支持 `//subdir` 选择器；它们被重新打包，去掉外层目录（符号链接、硬链接、路径穿越和超大归档会被拒绝并返回 `502`），并固定为首次副本的摘要，所以移动的分支或标签在缓存条目过期后应答 `502`。
   - 其他 go-getter 源（其他主机上的 `git::`、`s3::`、`hg::` 等）应答 `501`。
-  - 聚合仓库合并托管和代理成员，托管成员赢得它们持有的模块名或 provider 类型。
+  - 组合仓库合并托管和代理成员，托管成员赢得它们持有的模块名或 provider 类型。
   - 见 [Terraform 和 OpenTofu](../formats/terraform.md#代理仓库)。
   - 代理仓库的下载票据与托管仓库一样，需要在每个副本上有相同的 `AUTH_HMAC_KEY`。
 
@@ -998,26 +998,26 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
   - 没有配置或行为变化，包括 OTLP 的 `protocol: grpc` 和 `http`。
   - 如果你从源码构建服务端，请加上 `-tags grpcnotrace` 以获得相同大小（不加也能工作）；`make build` 会加。
   - 见[二进制大小](../../development/README.md#binary-size)。
-- **托管成员为空时，Docker 聚合仓库提供代理的镜像。**
-  - 一个托管成员不持有该名称镜像的 Docker 聚合仓库，除非 `merge_proxy_versions` 为 `true`，否则对代理成员的镜像应答 `MANIFEST_UNKNOWN`，因为托管 Docker 仓库对任何镜像的 `tags/list` 都应答 `200` 和一个空列表，而聚合仓库把它读作"这个托管成员持有该镜像"。
-  - 托管 Docker 仓库的 `GET /v2/<repo>/<image>/tags/list` 现在在镜像没有清单时应答 `404 NAME_UNKNOWN`（有清单但没有标签的镜像仍列为空），与其他仓库一致；聚合仓库对这类镜像会落到代理成员。
+- **托管成员为空时，Docker 组合仓库提供代理的镜像。**
+  - 一个托管成员不持有该名称镜像的 Docker 组合仓库，除非 `merge_proxy_versions` 为 `true`，否则对代理成员的镜像应答 `MANIFEST_UNKNOWN`，因为托管 Docker 仓库对任何镜像的 `tags/list` 都应答 `200` 和一个空列表，而组合仓库把它读作"这个托管成员持有该镜像"。
+  - 托管 Docker 仓库的 `GET /v2/<repo>/<image>/tags/list` 现在在镜像没有清单时应答 `404 NAME_UNKNOWN`（有清单但没有标签的镜像仍列为空），与其他仓库一致；组合仓库对这类镜像会落到代理成员。
   - 托管成员确实持有的镜像保持仅托管，除非设置了 `merge_proxy_versions`。
   - 读取从未推送过的镜像标签列表的脚本，必须预期 `404` 而不是 `{"tags":[]}`；`docker`、`skopeo` 和 `crane` 不受影响。
   - 无需操作。
 - **对托管 Debian 或 RPM 仓库的 `/repos/REPO/upload` 请求以 `404` 和真实端点应答。** 那里的 `POST` 和 `PUT` 没有路由；它们以前会到达 conda 或 npm 处理程序，以不相干的 `filename required` 或 `invalid JSON` 失败。正文现在会指明 `POST /api/v1/repositories/REPO/debs`（deb）或 `/packages`（rpm）。其他格式和方法不变。一个测试（`cmd/server/upload_routes_test.go`）让[格式矩阵](../formats/README.md#格式矩阵)的 Upload 列与已注册路由保持一致。
-- **基于仓库树代理的 RPM 聚合仓库。**
-  - 一个聚合仓库的 RPM 代理成员在上游根没有 `repodata/repomd.xml`（一个镜像目录，子目录中有多个仓库），现在会像代理本身那样提供该成员的子路径（不合并），例如 `HOST/repos/GROUP/9/BaseOS/x86_64/os/repodata/repomd.xml` 及其下的软件包。
-  - 聚合仓库没有其他软件包可列出时，`HOST/repos/GROUP/repodata/repomd.xml` 会以 `404` 应答，并给出一条指明成员的提示，而不是空索引。
-  - 已经发布空索引的聚合仓库会继续提供该空索引，直到其中出现软件包。
-  - 见 [Deb 和 RPM 聚合仓库](../repositories/hosted-proxy-group.md#debrpm-和-pacman-聚合仓库)。
+- **基于仓库树代理的 RPM 组合仓库。**
+  - 一个组合仓库的 RPM 代理成员在上游根没有 `repodata/repomd.xml`（一个镜像目录，子目录中有多个仓库），现在会像代理本身那样提供该成员的子路径（不合并），例如 `HOST/repos/GROUP/9/BaseOS/x86_64/os/repodata/repomd.xml` 及其下的软件包。
+  - 组合仓库没有其他软件包可列出时，`HOST/repos/GROUP/repodata/repomd.xml` 会以 `404` 应答，并给出一条指明成员的提示，而不是空索引。
+  - 已经发布空索引的组合仓库会继续提供该空索引，直到其中出现软件包。
+  - 见 [Deb 和 RPM 组合仓库](../repositories/hosted-proxy-group.md#debrpm-和-pacman-组合仓库)。
 - **`annotate` 权限现在会被强制执行。**
   - 在此之前，权限目标可以列出 `annotate`，但它不授予任何权限。
   - 对制品属性的 `PUT` 和 `PATCH`，以及删除某个属性的 `DELETE`，现在只要在仓库上拥有 `annotate` 或 `write` 之一就能成功（读取它们仍需要 `read`）；`write` 的行为与以前完全一致。
   - `annotate` 不授权其他任何操作：不能上传、修改或删除软件包。
   - 因此，在某个目标上持有 `annotate` 而没有 `write` 的主体（预置的 `admin-all` 两者都有）现在可以编辑该目标匹配的仓库上的属性；升级前请检查这类目标。
   - 见 [RBAC](../security/rbac.md#一个请求需要哪个动作)。
-- **基于大型代理的 deb 聚合仓库生成元数据快得多。**
-  - 为一个基于完整发行版归档代理（约 78,000 个软件包）的聚合仓库生成合并的 `Release` 和 `Packages` 索引，现在会并发地读取解析上游索引并压缩合并后的索引，而且读取缓存的上游 `Packages.xz` 不再每次系统调用只读一个字节：在该大小的合成归档上，首次请求从约 10.3 秒降到约 3.8 秒。
+- **基于大型代理的 deb 组合仓库生成元数据快得多。**
+  - 为一个基于完整发行版归档代理（约 78,000 个软件包）的组合仓库生成合并的 `Release` 和 `Packages` 索引，现在会并发地读取解析上游索引并压缩合并后的索引，而且读取缓存的上游 `Packages.xz` 不再每次系统调用只读一个字节：在该大小的合成归档上，首次请求从约 10.3 秒降到约 3.8 秒。
   - 发布的文件与以前逐字节相同。
   - 一次生成现在会在那几秒内使用多个 CPU 核，并把解析后的索引保存在内存中（在该归档上峰值约 570 MB，以前约 285 MB）。
   - 无需操作。
@@ -1077,8 +1077,8 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
   - 已有端点增加了参数或字段:`GET /api/v1/repositories` 为每一项返回 `stats`,并接受 `q`、`flagged`、`near_quota`、`unscanned` 和 `sort`;`GET /api/v1/repositories/{name}/packages?group=package` 以及每个版本的 `security` 和 `scanned_at`;`GET /api/v1/packages/recent?mine=`;`GET /api/v1/search` 支持 `group=package`、`flagged=true` 和 `checksum=`;审计条目带有 `actor_name` 和 `subject`。
   - 响应只增加字段,已有客户端继续可用。
 - 回收站条目除了原有字段外,还带有 `expires_at`(条目被永久删除的时间)和 `deleted_by_name`(删除者的名字);`purge_at` 仍然持有与 `expires_at` 相同的值,所以 `oa trash list` 和脚本不受影响。优先用 `expires_at`。
-- 现在每个格式处理器、代理、聚合和上传路径都由同一条规则决定路径段可以是什么(非空、不是 `.` 或 `..`、不含 `/`、反斜杠和 NUL)。
-  - 以前接受、现在以 404 拒绝的请求:名字是百分号编码的 `.` 或 `..` 的 deb、rpm 或 Helm 文件 URL;发行版为 `..` 或为空的 Debian 聚合请求,或带空段、`.` 或 `..` 段或反斜杠的 RPM、Debian 聚合软件包路径。
+- 现在每个格式处理器、代理、组合和上传路径都由同一条规则决定路径段可以是什么(非空、不是 `.` 或 `..`、不含 `/`、反斜杠和 NUL)。
+  - 以前接受、现在以 404 拒绝的请求:名字是百分号编码的 `.` 或 `..` 的 deb、rpm 或 Helm 文件 URL;发行版为 `..` 或为空的 Debian 组合请求,或带空段、`.` 或 `..` 段或反斜杠的 RPM、Debian 组合软件包路径。
   - 带反斜杠的软件包路径或 CI 上传 `--target-path` 也会被拒绝。
   - 仅仅含有两个点的名字(`foo..bar`、`..hidden`)现在在以前被拒绝的地方被接受(RPM 头字段、Debian pool 路径)。
   - 客户端不会发送被拒绝的形态;无需操作。
@@ -1201,7 +1201,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - Grype 和 Trivy 对 deb 和 rpm 软件包的扫描现在使用从软件包推导出的发行版版本运行,或在未知时(对 Trivy 而言是 Fedora rpm)路由到 osv,而不是以 `unsupported_ecosystem` 失败。`scanner` 字段显示运行了什么。见[扫描](../security/scanning.md)。
 - **`oa import` 覆盖每个托管格式。** 除 Maven、Debian、RPM 和 raw 外,它现在还从 Nexus 3 和 Artifactory 导入 npm、PyPI、Docker/OCI、Helm、NuGet、RubyGems、Cargo、Go、Conda、Conan(v2 布局)、Ivy 和 sbt,保留创建时间,带校验和验证和可续传的运行。见[从 Nexus 和 Artifactory 迁移](../migration/nexus-artifactory.md)。
 - **`X-OA-Import-Created-At` 被每个托管上传遵循**(仅限 `manage` 主体),不只是 Maven、raw、Debian 和 RPM。备份恢复现在也保留这些行备份的 `created_at`,而不再盖上恢复时间。没有迁移。
-- 没声明许可证的 Maven pom 现在从存储在同一仓库或它所属聚合仓库中的 `<parent>` pom(包括代理成员已经缓存的 pom)继承许可证,用于上传许可证策略、许可证扫描和 SBOM。因此,阻断性策略可以拒绝父 pom 声明了被拒绝许可证的子项。已有的扫描结果不会被重写:请重新扫描该 pom。见 [Maven 父 pom](../security/licenses.md#maven-父-pom)。
+- 没声明许可证的 Maven pom 现在从存储在同一仓库或它所属组合仓库中的 `<parent>` pom(包括代理成员已经缓存的 pom)继承许可证,用于上传许可证策略、许可证扫描和 SBOM。因此,阻断性策略可以拒绝父 pom 声明了被拒绝许可证的子项。已有的扫描结果不会被重写:请重新扫描该 pom。见 [Maven 父 pom](../security/licenses.md#maven-父-pom)。
 
 #### Conan 1.x 客户端(迁移 `057`)
 
@@ -1228,7 +1228,7 @@ Conan 1.x 客户端现在可以使用 conan 仓库(见 [Conan](../formats/conan.
 - **捆绑包可以用 GPG 签名封存**(`gpg_key_id`,以前是 `501`),用 `GET .../manifest` 和 `.../manifest.asc` 验证。
 - **RPM 仓库可以给软件包签名。** 迁移 `054` 还添加 `repositories.sign_packages`(默认 `false`,所以升级时什么都不变)。在托管 RPM 仓库上启用后,它用仓库的签名密钥签署此后每一次上传,所以 dnf 在默认 `gpgcheck=1` 下可用;存储的是签名后的文件(新的 SHA-256),已有软件包不会重新签名,密钥轮换也不会碰它们([RPM](../formats/rpm.md#签名软件包sign_packages))。Debian 无需改动:apt 信任已签名的 `Release`。
 
-- **Deb 和 RPM 聚合仓库**现在可以创建。迁移 `059` 添加 `group_metadata_state` 和 `group_package_owners`(以及一个 `CREATE INDEX CONCURRENTLY`);它是增量式的,滚动升级没问题。这些格式的聚合仓库在启动时为没有元数据的聚合生成元数据,并在成员变化时生成;合并了什么、签名和访问控制见 [Deb 和 RPM 聚合](../repositories/hosted-proxy-group.md#debrpm-和-pacman-聚合仓库)。
+- **Deb 和 RPM 组合仓库**现在可以创建。迁移 `059` 添加 `group_metadata_state` 和 `group_package_owners`(以及一个 `CREATE INDEX CONCURRENTLY`);它是增量式的,滚动升级没问题。这些格式的组合仓库在启动时为没有元数据的组合生成元数据,并在成员变化时生成;合并了什么、签名和访问控制见 [Deb 和 RPM 组合](../repositories/hosted-proxy-group.md#debrpm-和-pacman-组合仓库)。
 
 #### multipart 和通用预签名上传(迁移 `056`)
 
@@ -1344,7 +1344,7 @@ SSO 变更(见 [sso.md](../security/sso.md));除了新的按会话 SSO 表之外
 - **Recreate 升级:**在 0.6.0 启动前停止每一个 0.5.x 副本。
 - 设置真正的数据库密码。服务端会拒绝 `CHANGE_ME` 占位符。
 - 用项目 API 和 `oa project` 替换 `/api/v1/orgs*` 调用和 `oa org`。
-- 检查聚合仓库的合并视图:托管成员现在在软件包名称上胜过代理成员。
+- 检查组合仓库的合并视图:托管成员现在在软件包名称上胜过代理成员。
 - 如果你使用共享的 `API_KEY`,请设置 `LEGACY_API_KEY_ENABLED=true`。
 
 > **需要 Recreate 升级,并且先设置真正的数据库密码。** 在 0.6.0 启动前停止每一个 0.5.x 副本(Kubernetes:`strategy: Recreate`,或缩容到 0):迁移 `025` 会重命名旧二进制文件仍在查询的表。服务端不再接受示例里的 `CHANGE_ME` 数据库密码启动,并且 PostgreSQL 必须允许 `pg_trgm` 扩展。两者都在下文详述。
@@ -1393,18 +1393,18 @@ SSO 变更(见 [sso.md](../security/sso.md));除了新的按会话 SSO 表之外
 - 代理缓存淘汰和保留期清理现在按批处理(每轮 2000 条过期缓存项、200 个软件包版本),因此一次长时间运行不再在超时时整体回滚。
 - `GET /api/v1/search` 用一个查询作答(总数和分页一起)。行为不变:匹配超过 10000 行的查询仍是 `400 query_too_broad`。
 
-#### 聚合仓库隐藏托管软件包名称的代理版本
+#### 组合仓库隐藏托管软件包名称的代理版本
 
 迁移 `029` 添加 `repositories.merge_proxy_versions`(`boolean NOT NULL DEFAULT false`)。
 
-**已有聚合仓库会采用新的默认值(托管成员优先),这会改变合并视图的内容。** 对于可读的托管成员所持有的软件包名称,代理成员在该名称下提供的版本、元数据条目和文件都会从聚合仓库中消失(npm、pypi、go、cargo、nuget、maven、helm、docker;raw 不变)。没有托管成员持有的名称不受影响。
-这堵上了一条依赖混淆路径:此前与内部软件包同名的公共软件包可以给聚合仓库添加更高的版本。要为某个聚合仓库恢复并集,管理员设置 `merge_proxy_versions=true`(`PATCH /api/v1/repository/{name}`,或该仓库的设置页面);见[托管成员在软件包名称上优先](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
+**已有组合仓库会采用新的默认值(托管成员优先),这会改变合并视图的内容。** 对于可读的托管成员所持有的软件包名称,代理成员在该名称下提供的版本、元数据条目和文件都会从组合仓库中消失(npm、pypi、go、cargo、nuget、maven、helm、docker;raw 不变)。没有托管成员持有的名称不受影响。
+这堵上了一条依赖混淆路径:此前与内部软件包同名的公共软件包可以给组合仓库添加更高的版本。要为某个组合仓库恢复并集,管理员设置 `merge_proxy_versions=true`(`PATCH /api/v1/repository/{name}`,或该仓库的设置页面);见[托管成员在软件包名称上优先](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
 
 代理仓库:
 
 - 在 `PATCH` 中修改代理的 `upstream_url` 来源(协议、主机、端口)或 `upstream_username`,会清除已存储的 `upstream_password`,除非同一请求发送新的 `upstream_password`。请把凭据的更新与这类修改放在一起。
 - 任何改变协议或主机的重定向都会丢弃 `Authorization` 头部,出站地址阻止列表现在也覆盖 NAT64、6to4、Teredo 和保留的 IPv4 网段。
-- 并发上游抓取是有界的(每台服务器同时 16 个),代理和聚合仓库在内存中解析的上游文档(pypi、helm、nuget、cargo、OCI 标签列表)共享同一个并发闸门。
+- 并发上游抓取是有界的(每台服务器同时 16 个),代理和组合仓库在内存中解析的上游文档(pypi、helm、nuget、cargo、OCI 标签列表)共享同一个并发闸门。
 - 没有已发布摘要的 Maven、deb 和 rpm 文件不再到处“永久”缓存:`archetype-catalog.xml`、`pool/` 目录之外的 `.deb`/`.udeb` 以及 `Packages/` 目录之外的 `.rpm` 使用 `cache_ttl_seconds`,而针对软件包路径返回 HTML `200` 会以 `502` 拒绝。已缓存的文件在被淘汰前保持旧的过期时间。
 
 #### 组织变为项目
@@ -1568,12 +1568,12 @@ Web UI 与软件包列表:
 - **代理仓库。** 一个代理仓库最多保留 10 000 条存活的负(404)缓存条目；更多缺失路径不做负缓存(每次都重新从上游获取)。(STOR-10)
 - **运维。** 认证缓存(`DB_AUTH_CACHE_TTL_MS`)可能在其他副本上继续提供已进回收站的仓库，持续到 TTL 为止；已在[回收站](../operations/trash.md#多个副本与认证缓存)中记录。
 - **上传。** Helm chart 和 npm tarball 扫描在解压数据达到 1 GiB 后停止。(FMTA-13)
-- **备份。** S3 和 Azure 存储的 `full` 备份现在包含 blob(以前 S3 列表返回的是对象键，所以归档里没有任何内容);OCI 后端无法枚举 blob,因此在它上面做 `full` 备份现在会显式失败。Go module 仓库和聚合仓库的成员现在也包含在备份中，恢复时会重新生成 rpm、deb 和 maven 元数据。表导出或归档写入失败现在会让备份任务失败，而不是产出一个不完整的归档。
+- **备份。** S3 和 Azure 存储的 `full` 备份现在包含 blob(以前 S3 列表返回的是对象键，所以归档里没有任何内容);OCI 后端无法枚举 blob,因此在它上面做 `full` 备份现在会显式失败。Go module 仓库和组合仓库的成员现在也包含在备份中，恢复时会重新生成 rpm、deb 和 maven 元数据。表导出或归档写入失败现在会让备份任务失败，而不是产出一个不完整的归档。
 - **存储。** Azure 和 OCI blob 后端不再在 30 s 后切断传输(大型 blob);dial、TLS 和响应头超时仍然生效。孤儿 blob 扫描改为分窗口且基于游标。被重新生成替换掉的，或因仓库被删除或清除而遗留的 Maven `maven-metadata.xml` blob 现在会被释放。
 - **清理策略。** 移除了 rpm 或 deb 软件包的一次策略运行现在会刷新该仓库的 repodata 或 `dists/` 索引；后台 worker 在某一轮中出现 panic 后不再停止，而是继续运行。
 - **代理缓存。** 以关闭连接界定结尾的上游响应(没有 `Content-Length`,也不是分块传输)若对应不可变文件，则用仓库的 TTL 缓存，而不是永久缓存。
 - **预签名上传。** 未完成上传上限(`presignMaxPendingUploads`)现在被原子地强制执行；完成一个已过期的上传不再会在另一次 complete 仍在校验它时删除其暂存对象(改为返回 `409`)。
-- **聚合仓库与列表。** 优先级相同的聚合仓库成员以稳定顺序解析；更新仓库连同它的 `member_repos` 是一个事务。仓库、捆绑包和策略列表都有稳定的平局排序依据。
+- **组合仓库与列表。** 优先级相同的组合仓库成员以稳定顺序解析；更新仓库连同它的 `member_repos` 是一个事务。仓库、捆绑包和策略列表都有稳定的平局排序依据。
 - **配置。** 新增 `workers.webhookDeliveryRetentionDays`(`OPENARTIFACT_WEBHOOK_DELIVERY_RETENTION_DAYS`,默认 30,`0` 表示全部保留):早于该时间的已结束 Webhook 投递每小时清理一次。迁移 `020` 新增 `webhook_deliveries` 索引(并发构建)。
 - **Cargo。** 下载已撤回的版本现在返回 `200` 和 `.crate`,而不是 `410`:撤回只在索引中设置 `"yanked": true`,因此锁定该版本的 lockfile 仍能继续构建([Cargo](../formats/cargo.md#yank-与-unyank))。
 - **Cargo。** crate 名称按不区分大小写匹配(索引、下载、撤回、取消撤回),因为 cargo 在 URL 中把它们转成小写。发布一个与已有 crate 仅大小写不同的名称返回 `409`。
@@ -1633,21 +1633,21 @@ Web UI 与软件包列表:
 - **AI 分析。** 位于私有或回环地址的端点(例如本地 Ollama)需要 `OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS=true`。
 - **Cargo 发布。** 声明的元数据超过 1 MiB 或 crate 超过 128 MiB 以 413 拒绝。
 - **SSO。** 登录重定向只接受同源的相对路径；OIDC state 和会话 cookie 在 TLS 或 https 基础 URL 下是 `Secure`。
-- **聚合仓库。** 成员内容以 `X-Content-Type-Options: nosniff` 提供，默认 `application/octet-stream`。
+- **组合仓库。** 成员内容以 `X-Content-Type-Options: nosniff` 提供，默认 `application/octet-stream`。
 
 ### 0.4.0
 
 **你必须做的事**
 
 - 升级前检查已配置的 Webhook：现在投递会真正发生。
-- 更新那些写入聚合仓库（现在返回 `405`）或使用了 `oa user create --admin` 和 `oa license delete`（已移除）的脚本。
+- 更新那些写入组合仓库（现在返回 `405`）或使用了 `oa user create --admin` 和 `oa license delete`（已移除）的脚本。
 
 首次启动时会运行迁移 `008`–`015`（RPM 仓库会重新生成一次元数据；首次 Docker GC 运行会回填清单引用）。行为变更：
 
 - **Webhook。** 现在投递会真正发生（此前会静默失败）。升级前请检查已配置的 Webhook。
 - **搜索 API。** `repositories` 现在是 `{name, format, description}`，按仓库名匹配；无版本的软件包仍留在 `packages` 中。
 - **RPM 上传 API。** 响应字段为 snake_case 并包含 `id`。
-- **聚合仓库。** 写入返回 405（此前会写入第一个托管成员）。除 maven、deb、rpm 和 raw 之外的格式，其代理仓库和聚合仓库在创建时会被拒绝。
+- **组合仓库。** 写入返回 405（此前会写入第一个托管成员）。除 maven、deb、rpm 和 raw 之外的格式，其代理仓库和组合仓库在创建时会被拒绝。
 - **Docker。** 镜像名可以包含 `/`；第一段路径是仓库，其余是镜像。未打标签的清单会在 24 小时后被垃圾回收（`OPENARTIFACT_DOCKER_GC_GRACE_PERIOD`）。
 - **许可证。** `block` 策略会被强制执行：上传带有被拒绝的许可证会返回 403，事后检测到的许可证会隔离该制品。
 - **扫描。** 扫描器失败会报告为 `failed`/`partial`，不再报告为干净的 `completed`。

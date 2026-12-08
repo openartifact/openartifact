@@ -19,7 +19,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 3. 选择格式 **npm**,类型保持 **托管**,命名为 `npm-hosted`。
 4. 创建它。
 
-格式和类型之后都不能更改。托管仓库保存你发布的软件包。[代理仓库和聚合仓库](../repositories/hosted-proxy-group.md)镜像一个上游仓库,或者把多个仓库合并在一起。
+格式和类型之后都不能更改。托管仓库保存你发布的软件包。[代理仓库和组合仓库](../repositories/hosted-proxy-group.md)镜像一个上游仓库,或者把多个仓库合并在一起。
 
 ## 2. 创建访问令牌
 
@@ -88,7 +88,7 @@ curl -sS -b jar -X POST $HOST/api/v1/auth/tokens -H "X-CSRF-Token: $CSRF" \
 ## 下一步
 
 - [客户端配置](../formats/client-setup.md):每个包客户端的命令。
-- [托管、代理和聚合仓库](../repositories/hosted-proxy-group.md):镜像一个上游并合并仓库。
+- [托管、代理和组合仓库](../repositories/hosted-proxy-group.md):镜像一个上游并合并仓库。
 - [RBAC](../security/rbac.md)和[项目](../security/projects.md):谁能读写什么。
 - [CI 集成](../integrations/ci.md):给流水线用的最小权限令牌。
 - [Web UI 导览](web-ui.md)。

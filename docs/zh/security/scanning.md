@@ -388,7 +388,7 @@ HTTP/1.1 403 Forbidden
 | RPM | 软件包头部的 `License` 标记 |
 | RubyGems | gem 的 `metadata.gz` 里的 gemspec `licenses`。在重复版本检查之前检查,所以在阻止型策略下重新推送一个版本返回 403,而不是 409 |
 
-当仓库有阻止型策略时,无法从其文件读取自身许可证的软件包(PyPI 的 `.egg`、损坏的压缩包、无法解析的 `.pom`)会以 `422` 和 code `LICENSE_METADATA_UNREADABLE` 被拒绝,因为阻止型策略不能由客户端自己的字段来定;没有阻止型策略时这些字段就是回退。自身元数据无法安全读取的软件包(元数据文件或解压流超过大小限制,或一个压缩包里有两个候选元数据文件)会以 `422` 和 code `LICENSE_METADATA_UNSAFE` 被拒绝。名称按上文所述归一化后比较。不是已知名称或 SPDX 标识符的自由文本(Maven 的 `<name>`,例如 `Our Company License`)无法匹配拒绝列表,所以只有允许列表会拒绝它。代理缓存填充和聚合仓库不是上传路径,进入时不检查;通过代理取回的制品仍可能被许可证扫描或许可证属性隔离。创建或变更策略不会重新检查已存储的制品:重新扫描它们。
+当仓库有阻止型策略时,无法从其文件读取自身许可证的软件包(PyPI 的 `.egg`、损坏的压缩包、无法解析的 `.pom`)会以 `422` 和 code `LICENSE_METADATA_UNREADABLE` 被拒绝,因为阻止型策略不能由客户端自己的字段来定;没有阻止型策略时这些字段就是回退。自身元数据无法安全读取的软件包(元数据文件或解压流超过大小限制,或一个压缩包里有两个候选元数据文件)会以 `422` 和 code `LICENSE_METADATA_UNSAFE` 被拒绝。名称按上文所述归一化后比较。不是已知名称或 SPDX 标识符的自由文本(Maven 的 `<name>`,例如 `Our Company License`)无法匹配拒绝列表,所以只有允许列表会拒绝它。代理缓存填充和组合仓库不是上传路径,进入时不检查;通过代理取回的制品仍可能被许可证扫描或许可证属性隔离。创建或变更策略不会重新检查已存储的制品:重新扫描它们。
 
 ### 上传后隔离
 
@@ -413,7 +413,7 @@ HTTP/1.1 403 Forbidden
 {"error":"artifact is quarantined","code":"ARTIFACT_QUARANTINED"}
 ```
 
-代理或聚合仓库改为返回[阻止原因约定](../repositories/hosted-proxy-group.md#被阻止的下载):`403`,响应头 `X-OA-Block-Reason: quarantine`(只有许可证结果持有该制品时为 `license`),以及响应体里的 `"code":"BLOCKED_BY_POLICY"`。Docker 代理保留仓库的 `DENIED` 错误。
+代理或组合仓库改为返回[阻止原因约定](../repositories/hosted-proxy-group.md#被阻止的下载):`403`,响应头 `X-OA-Block-Reason: quarantine`(只有许可证结果持有该制品时为 `license`),以及响应体里的 `"code":"BLOCKED_BY_POLICY"`。Docker 代理保留仓库的 `DENIED` 错误。
 
 要解除制品的隔离,把 `quarantined` 设回 `false`。对漏洞或机密扫描,你也可以删除结果。许可证结果无法删除;用 `POST …/license/scans/{id}/quarantine` 批准它们(见[上传后隔离](#上传后隔离))。
 

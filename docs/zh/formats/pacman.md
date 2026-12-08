@@ -8,13 +8,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/pacman.md)
 
-用 pacman 仓库为 Arch Linux 发布 `.pkg.tar.zst` 软件包,用代理仓库镜像 Arch 镜像站,或用聚合仓库把多个仓库合并起来。服务端生成 `.db` 和 `.files` 数据库并用仓库的 GPG 密钥签名。
+用 pacman 仓库为 Arch Linux 发布 `.pkg.tar.zst` 软件包,用代理仓库镜像 Arch 镜像站,或用组合仓库把多个仓库合并起来。服务端生成 `.db` 和 `.files` 数据库并用仓库的 GPG 密钥签名。
 
 | 项 | 值 |
 |---|---|
 | 仓库 URL | `HOST/repos/REPO/os/<arch>`(数据库和软件包共用该目录) |
 | 格式 id | `pacman` |
-| 仓库类型 | 托管、代理([代理](#代理))、聚合([聚合](#聚合)) |
+| 仓库类型 | 托管、代理([代理](#代理))、组合([组合](#组合)) |
 | 默认上游(代理) | `https://geo.mirror.pkgbuild.com` |
 
 ## 创建仓库
@@ -140,7 +140,7 @@ Server = https://<USERNAME>:<TOKEN>@HOST/repos/NAME/$repo/os/$arch
 - **`If-Modified-Since`。** 用代理上次刷新该文件的时间作为基准返回 `304`。
 - **软件包。** 首次请求时缓存,并遵循仓库的 `cache_ttl_seconds`(默认 3600),不钉为不可变,因为第三方镜像站可能重新发布同一个文件名。上游的 `.sig` 文件透传。
 - **不支持断点续传。** 代理不支持 `Range`。续传的请求会收到完整文件。
-- **只读。** `PUT` 和 `DELETE` 返回 `405`。否定缓存和继续提供陈旧副本的行为与其他代理相同;见[托管、代理、聚合](../repositories/hosted-proxy-group.md)。
+- **只读。** `PUT` 和 `DELETE` 返回 `405`。否定缓存和继续提供陈旧副本的行为与其他代理相同;见[托管、代理、组合](../repositories/hosted-proxy-group.md)。
 
 ### 最小发布时长与策展
 
@@ -150,9 +150,9 @@ Server = https://<USERNAME>:<TOKEN>@HOST/repos/NAME/$repo/os/$arch
 - **被阻止的下载。** 被阻止的软件包文件返回 `403` 并附带原因,即使已缓存也一样。
 - **不受管控。** 同步数据库和 `.sig` 文件按上游的样子提供,所以 pacman 仍会列出被阻止的软件包。
 
-## 聚合
+## 组合
 
-pacman 聚合仓库把多个仓库合为一个:你自己的托管仓库,以及 Arch 镜像站各 section 的代理仓库。它是只读的,布局与托管仓库相同。
+pacman 组合仓库把多个仓库合为一个:你自己的托管仓库,以及 Arch 镜像站各 section 的代理仓库。它是只读的,布局与托管仓库相同。
 
 ```ini
 [GROUP]
@@ -160,21 +160,21 @@ SigLevel = Required
 Server = https://HOST/repos/GROUP/os/$arch
 ```
 
-聚合仓库的名称就是数据库名(`GROUP.db`)。按[配置客户端](#配置客户端)所述从 `HOST/repos/GROUP/public.key` 导入聚合仓库的密钥。
+组合仓库的名称就是数据库名(`GROUP.db`)。按[配置客户端](#配置客户端)所述从 `HOST/repos/GROUP/public.key` 导入组合仓库的密钥。
 
-- **成员。** 托管 pacman 仓库,以及 `upstream_url` 指向镜像站某个 section 的 pacman 代理仓库,例如 `https://geo.mirror.pkgbuild.com/extra`。聚合仓库读取它下面的 `os/<arch>/<section>.db`。
-- **整站代理。** 指向镜像站根的代理没有 section。它作为独立代理可用,但对聚合仓库没有任何贡献;日志里会有一行说明。要混合多个 Arch section,就每个 section 加一个代理。
-- **数据库。** 对每种架构,聚合仓库发布 `os/<arch>/GROUP.db` 和 `GROUP.files` 及其 `.sig`。它们由成员的数据库合并而来,并用服务端全局密钥签名,没有密钥则不签名。
+- **成员。** 托管 pacman 仓库,以及 `upstream_url` 指向镜像站某个 section 的 pacman 代理仓库,例如 `https://geo.mirror.pkgbuild.com/extra`。组合仓库读取它下面的 `os/<arch>/<section>.db`。
+- **整站代理。** 指向镜像站根的代理没有 section。它作为独立代理可用,但对组合仓库没有任何贡献;日志里会有一行说明。要混合多个 Arch section,就每个 section 加一个代理。
+- **数据库。** 对每种架构,组合仓库发布 `os/<arch>/GROUP.db` 和 `GROUP.files` 及其 `.sig`。它们由成员的数据库合并而来,并用服务端全局密钥签名,没有密钥则不签名。
 - **生成时机。** 某种架构首次被请求时生成,前提是有成员为它有软件包(否则 `404`)。托管成员或成员集合变化、或代理成员的缓存过期时,会在后台重新生成。
-- **`any` 软件包。** 托管成员的那些会列在聚合仓库服务的每种架构里。
+- **`any` 软件包。** 托管成员的那些会列在组合仓库服务的每种架构里。
 - **每个名称一个版本。** 一个数据库只列一个名称的一个版本。托管成员持有的名称永不取自代理成员,无论成员顺序如何;见[托管成员优先](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。其余之中,顺序最前的成员胜出。
 - **`merge_proxy_versions`。** 设置它之后,改为最新版本胜出。版本相同时归顺序更早的成员。
 - **下载。** 软件包和 `.sig` 文件来自拥有合并数据库中该条目的那个成员。数据库未列出的文件返回 `404`。
-- **文件数据库。** 对托管成员,它列出成员的文件。对代理成员,它尽力从上游的 `<section>.files` 读取。聚合仓库每次请求最多保留 256 MiB 这样的数据,由所有成员共享;没有文件列表的软件包就只列出软件包、不带文件。
-- **信任。** 聚合仓库不重新签名软件包。每个条目带它自己软件包的签名,所以用 `SigLevel = Required` 时,客户端必须信任它从中取用软件包的每个成员的密钥。
-- **密钥。** 托管仓库除非有自己的密钥,否则用服务端全局密钥签名,而该密钥也就是聚合仓库的密钥,所以一次 `pacman-key --add` 就能覆盖它们。有自己密钥的托管成员还需要导入 `HOST/repos/MEMBER/public.key`。Arch 软件包需要 `archlinux-keyring`。
+- **文件数据库。** 对托管成员,它列出成员的文件。对代理成员,它尽力从上游的 `<section>.files` 读取。组合仓库每次请求最多保留 256 MiB 这样的数据,由所有成员共享;没有文件列表的软件包就只列出软件包、不带文件。
+- **信任。** 组合仓库不重新签名软件包。每个条目带它自己软件包的签名,所以用 `SigLevel = Required` 时,客户端必须信任它从中取用软件包的每个成员的密钥。
+- **密钥。** 托管仓库除非有自己的密钥,否则用服务端全局密钥签名,而该密钥也就是组合仓库的密钥,所以一次 `pacman-key --add` 就能覆盖它们。有自己密钥的托管成员还需要导入 `HOST/repos/MEMBER/public.key`。Arch 软件包需要 `archlinux-keyring`。
 
-访问控制、重新生成和部分运行与 [Deb、RPM 和 pacman 聚合仓库](../repositories/hosted-proxy-group.md#debrpm-和-pacman-聚合仓库)相同。
+访问控制、重新生成和部分运行与 [Deb、RPM 和 pacman 组合仓库](../repositories/hosted-proxy-group.md#debrpm-和-pacman-组合仓库)相同。
 
 ## 限制与行为
 
@@ -196,4 +196,4 @@ Server = https://HOST/repos/GROUP/os/$arch
 | `PUT` 返回 `413` | 软件包超过 8 GiB。 |
 | 下载返回 `401` 或 `403` | 私有仓库。用 `Server = https://<USERNAME>:<TOKEN>@HOST/repos/REPO/os/$arch` 并带上 API 令牌。 |
 | 新版本没有被 `pacman -S` 安装 | 数据库在后台重新生成。等几秒再运行一次 `pacman -Sy`。 |
-| 聚合仓库缺少某个代理的软件包 | 该代理指向镜像站根,而不是某个 section。每个 section URL 用一个代理。 |
+| 组合仓库缺少某个代理的软件包 | 该代理指向镜像站根,而不是某个 section。每个 section URL 用一个代理。 |

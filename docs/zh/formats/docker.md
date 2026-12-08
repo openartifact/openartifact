@@ -8,17 +8,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/docker.md)
 
-用 `docker`、`podman` 和其他 OCI 客户端推送和拉取容器镜像与 OCI 制品。OpenArtifact 在主机根路径（`/v2/`）提供 OCI Distribution API。用托管仓库存放你自己的镜像，用代理仓库缓存一个上游仓库，用聚合仓库把多个仓库放到一个名字后面。
+用 `docker`、`podman` 和其他 OCI 客户端推送和拉取容器镜像与 OCI 制品。OpenArtifact 在主机根路径（`/v2/`）提供 OCI Distribution API。用托管仓库存放你自己的镜像，用代理仓库缓存一个上游仓库，用组合仓库把多个仓库放到一个名字后面。
 
 | 项 | 值 |
 |---|---|
 | 仓库 URL | `HOST/v2/` |
 | 镜像引用 | `HOSTPORT/REPO[/image]:tag` |
 | 格式 id | `docker` |
-| 仓库类型 | 托管、代理、聚合 |
+| 仓库类型 | 托管、代理、组合 |
 | 默认上游（代理） | `https://registry-1.docker.io`（Docker Hub） |
 
-`HOSTPORT` 是不带协议的主机与端口，例如 `localhost:8080`。仓库类型见[托管、代理、聚合](../repositories/hosted-proxy-group.md)。
+`HOSTPORT` 是不带协议的主机与端口，例如 `localhost:8080`。仓库类型见[托管、代理、组合](../repositories/hosted-proxy-group.md)。
 
 ## 配置客户端
 
@@ -57,7 +57,7 @@ realm 是客户端所用来源上的绝对 URL，设置了 [`BASE_URL`](../getti
 
 ## 发布
 
-按上面的例子用 `docker push` 推送。推送到代理仓库或聚合仓库返回 `405 UNSUPPORTED`（`Allow: GET, HEAD`）。
+按上面的例子用 `docker push` 推送。推送到代理仓库或组合仓库返回 `405 UNSUPPORTED`（`Allow: GET, HEAD`）。
 
 `/v2/` 之后的第一个路径段是 OpenArtifact 仓库。其余部分是其中的镜像。
 
@@ -137,7 +137,7 @@ realm 是客户端所用来源上的绝对 URL，设置了 [`BASE_URL`](../getti
 - 匿名调用者的应答与 `GET /v2/` 相同：除非启用了匿名读取，否则返回 `401`。
 - 托管仓库列出有存活 manifest 的镜像。manifest 全在回收站里的镜像会消失。
 - 代理仓库列出它缓存过 manifest 的镜像。
-- 聚合仓库在调用者可以读取该聚合仓库和持有该镜像的成员时，以聚合仓库的名字列出其成员的镜像。仓库的默认镜像不会通过聚合仓库列出。
+- 组合仓库在调用者可以读取该组合仓库和持有该镜像的成员时，以组合仓库的名字列出其成员的镜像。仓库的默认镜像不会通过组合仓库列出。
 - 被阻止和已删除的仓库不会列出。
 - 服务端缺少目录接口时，应答 `501 UNSUPPORTED`。
 
@@ -187,11 +187,11 @@ docker pull HOSTPORT/dockerhub/alpine:3.20            # same image on Docker Hub
 - 被阻止的 manifest `GET` 或 `HEAD` 应答 `403 DENIED` 并带原因，即使它已缓存。
 - 按摘要寻址的 blob 不设门禁，但客户端没有 manifest 就找不到它们。标签列表会被转发。
 
-## 聚合
+## 组合
 
-Docker 聚合仓库从第一个持有内容且可读取的成员提供 manifest 和 blob。它是只读的。
+Docker 组合仓库从第一个持有内容且可读取的成员提供 manifest 和 blob。它是只读的。
 
-- `tags/list` 在可读取的成员之间合并：排序、去重，并用 `n` 和 `last` 分页。聚合仓库会跟随成员的 `Link: rel="next"` 页面，直到列表完整。无法读到结尾的成员会让应答带上 `Cache-Control: no-store`。
+- `tags/list` 在可读取的成员之间合并：排序、去重，并用 `n` 和 `last` 分页。组合仓库会跟随成员的 `Link: rel="next"` 页面，直到列表完整。无法读到结尾的成员会让应答带上 `Cache-Control: no-store`。
 - `HEAD` 的应答与 `GET` 相同，只是没有请求体。
 - 托管成员优先赢得软件包名：当某个可读取的托管成员持有一个仓库路径时，该路径的 `tags/list`、manifest 和 blob 只来自托管成员。见[托管成员优先赢得软件包名](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
 
@@ -327,7 +327,7 @@ OpenArtifact 还可以自己把镜像的已签名 SBOM 和 VEX 作为引用者�
 | `404 NAME_UNKNOWN` | 第一个路径段不是 Docker 仓库 | 创建该仓库或修正名字 |
 | 推送时 `400 MANIFEST_BLOB_UNKNOWN` | 被引用的层对此镜像不可见 | 重新推送该层，或从你有权读取的镜像挂载它 |
 | 对另一个镜像也有的层返回 `404 BLOB_UNKNOWN` | blob 按镜像限定作用域 | 把该 blob 推送或挂载进此镜像 |
-| 推送时 `405 UNSUPPORTED` | 目标是代理仓库或聚合仓库 | 推送到托管仓库 |
+| 推送时 `405 UNSUPPORTED` | 目标是代理仓库或组合仓库 | 推送到托管仓库 |
 | 通过代理拉取时 `403 DENIED` | 某条策展规则阻止了该标签或摘要 | 检查规则；请分别阻止和允许标签与摘要 |
 | 通过代理拉取时 `502 UNAVAILABLE` | 摘要不匹配，或上游失败 | 重试；检查上游和 `upstream_url` |
 | 推送时 `507` | 仓库配额超出 | 释放空间或提高配额 |

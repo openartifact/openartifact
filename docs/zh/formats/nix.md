@@ -8,15 +8,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/nix.md)
 
-用 Nix 仓库作二进制缓存。托管仓库接受 `nix copy --to` 上传,Nix 从中替代安装,每个 `.narinfo` 都由仓库自己的 ed25519 密钥签名。代理仓库镜像上游缓存,聚合仓库把两者结合起来。
+用 Nix 仓库作二进制缓存。托管仓库接受 `nix copy --to` 上传,Nix 从中替代安装,每个 `.narinfo` 都由仓库自己的 ed25519 密钥签名。代理仓库镜像上游缓存,组合仓库把两者结合起来。
 
 | 项 | 值 |
 |---|---|
 | 仓库 URL(替代器) | `HOST/repos/REPO`(`/nix-cache-info`、`/<hash>.narinfo`、`/nar/<file>`) |
 | 格式 id | `nix` |
-| 仓库类型 | 托管、代理、聚合 |
+| 仓库类型 | 托管、代理、组合 |
 | 默认上游(代理) | `https://cache.nixos.org` |
-| 公钥 | `HOST/repos/REPO/public.key`(纯文本,`name:base64`;托管和聚合仓库) |
+| 公钥 | `HOST/repos/REPO/public.key`(纯文本,`name:base64`;托管和组合仓库) |
 
 一个组件就是一个 store 路径。它的名称是去掉哈希的 store 路径名(`hello-2.12`),它的版本是 32 个字符的 store 哈希。
 
@@ -108,7 +108,7 @@ curl -fsS HOST/repos/REPO/public.key
 
 `.narinfo` 文件在提供时用当下当前的密钥签名。因此轮换或导入会一次性重新签名每个路径,每个客户端都必须把新公钥加入 `trusted-public-keys`。上传者提供的 `Sig:` 行,例如来自构建主机密钥的,会保留在仓库签名旁边。见[签名](../security/signing.md#nixnarinfo签名密钥)。
 
-管理员在仓库的**设置**页面或通过 API 管理密钥。它需要全局 manage 权限,对托管和聚合 nix 仓库都有效。代理仓库没有密钥。
+管理员在仓库的**设置**页面或通过 API 管理密钥。它需要全局 manage 权限,对托管和组合 nix 仓库都有效。代理仓库没有密钥。
 
 | 调用 | 效果 |
 |---|---|
@@ -135,18 +135,18 @@ curl -fsS HOST/repos/REPO/public.key
 
 两者都不适用于 Nix。API 接受 nix 代理仓库上的 `curation_mode` 和 `min_age_hours`,但它们没有效果:代理提供上游有的一切。它们能起作用的格式见[最小发布时长](../repositories/hosted-proxy-group.md#最短发布时长)和[软件包策展](../repositories/hosted-proxy-group.md#软件包策展)。
 
-## 聚合
+## 组合
 
-聚合仓库(`repo_type: group`)在有序成员上提供只读二进制缓存,成员是托管和代理 nix 仓库。写入返回 `405`。
+组合仓库(`repo_type: group`)在有序成员上提供只读二进制缓存,成员是托管和代理 nix 仓库。写入返回 `405`。
 
 - **成员顺序。** 先问托管成员,每一类内部按稳定顺序。第一个拥有该文件的成员作答。成员的 `404` 被跳过。
-- **成员失败。** 若某个成员失败且没有其他成员拥有该文件,聚合仓库返回 `502 member repository error`。若没有成员失败且都没有该文件,它返回 `404`。
-- **聚合端点。** `/nix-cache-info` 和 `/public.key` 由聚合仓库自己作答(`Priority: 30`,与托管仓库一样)。`/public.key` 是聚合仓库自己的密钥,用 `GET` 和 `POST /api/v1/repositories/GROUP/nix-key` 管理,与托管仓库的调用相同。没有密钥时它返回 `404`。
-- **签名托管路径。** 来自托管成员的 narinfo 会加上聚合仓库自己的签名,放在成员的签名旁边。没有 `OPENARTIFACT_SECRET_KEY` 时按原样提供。
-- **代理路径。** 来自代理成员的 narinfo 原样透传。聚合仓库不为自己没有背书的内容签名,所以客户端必须为这些路径信任上游的密钥。
+- **成员失败。** 若某个成员失败且没有其他成员拥有该文件,组合仓库返回 `502 member repository error`。若没有成员失败且都没有该文件,它返回 `404`。
+- **组合端点。** `/nix-cache-info` 和 `/public.key` 由组合仓库自己作答(`Priority: 30`,与托管仓库一样)。`/public.key` 是组合仓库自己的密钥,用 `GET` 和 `POST /api/v1/repositories/GROUP/nix-key` 管理,与托管仓库的调用相同。没有密钥时它返回 `404`。
+- **签名托管路径。** 来自托管成员的 narinfo 会加上组合仓库自己的签名,放在成员的签名旁边。没有 `OPENARTIFACT_SECRET_KEY` 时按原样提供。
+- **代理路径。** 来自代理成员的 narinfo 原样透传。组合仓库不为自己没有背书的内容签名,所以客户端必须为这些路径信任上游的密钥。
 - **其他路径。** NAR 和其他路径来自第一个拥有它们的成员。对 narinfo 的 `HEAD` 可用。
 
-客户端信任聚合仓库的公钥,当聚合仓库有代理成员时也信任上游的密钥:
+客户端信任组合仓库的公钥,当组合仓库有代理成员时也信任上游的密钥:
 
 ```ini
 extra-substituters = HOST/repos/GROUP
@@ -158,7 +158,7 @@ extra-trusted-public-keys = openartifact-GROUP-1:AbCd...= cache.nixos.org-1:6NCH
 - **NAR 大小。** 一个 NAR 最大 16 GiB。它被流式写入临时文件,同时校验哈希,并计入仓库[配额](../repositories/cleanup-and-quotas.md)。
 - **校验。** NAR 按文件名里的 SHA-256 校验。narinfo 按它指名的 NAR 校验(`FileHash`、`FileSize`、`URL`)。
 - **压缩的 narinfo。** narinfo 可用 `Content-Encoding` gzip、xz、zstd 或 bzip2 发送。
-- **状态码。** 先于 NAR 的 narinfo 或不同的 `NarHash` 返回 `409`,密钥 API 返回 `409 secret_key_required`,没有签名密钥时 `public.key` 返回 `404`,对代理仓库或聚合仓库写入返回 `405`,聚合仓库有失败成员时返回 `502`。
+- **状态码。** 先于 NAR 的 narinfo 或不同的 `NarHash` 返回 `409`,密钥 API 返回 `409 secret_key_required`,没有签名密钥时 `public.key` 返回 `404`,对代理仓库或组合仓库写入返回 `405`,组合仓库有失败成员时返回 `502`。
 - **删除。** 被删除的路径进入[回收站](../operations/trash.md)。
 
 ## 排错
@@ -171,5 +171,5 @@ extra-trusted-public-keys = openartifact-GROUP-1:AbCd...= cache.nixos.org-1:6NCH
 | 上传时 `409 Conflict` | store 哈希已存在且 `NarHash` 不同,或 narinfo 先于它的 NAR 到达。删除该路径,或先上传 NAR。 |
 | `nix-key` 返回 `409 secret_key_required` | 在服务端设置 `OPENARTIFACT_SECRET_KEY`。 |
 | `public.key` 返回 `404` | 仓库没有签名密钥。设置 `OPENARTIFACT_SECRET_KEY` 并调用 `GET .../nix-key`。 |
-| 聚合仓库返回 `502 member repository error` | 某个成员失败且没有其他成员拥有该文件。检查失败成员的上游。 |
+| 组合仓库返回 `502 member repository error` | 某个成员失败且没有其他成员拥有该文件。检查失败成员的上游。 |
 | 替代静默回退到构建 | 仓库不在 `substituters` 中,或路径不存在。检查 `curl -I HOST/repos/REPO/HASH.narinfo`。 |

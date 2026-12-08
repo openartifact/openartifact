@@ -398,7 +398,7 @@ telemetry:
 
 追踪关闭时这些字段不出现。通过 OTLP 导出（`logs: true`）时，同一行是一条日志记录，它自身的 trace 和 span id 就是请求 span 的 id，因此后端无需解析字段就能把它关联到追踪。
 
-目前只有 `HTTP request` 这一行带请求上下文写入。处理请求时记录的其他行（处理器、上传、代理和聚合的错误）没有上下文：在 stdout 上它们没有 `trace_id`，通过 OTLP 时其记录也没有 trace 或 span id。
+目前只有 `HTTP request` 这一行带请求上下文写入。处理请求时记录的其他行（处理器、上传、代理和组合的错误）没有上下文：在 stdout 上它们没有 `trace_id`，通过 OTLP 时其记录也没有 trace 或 span id。
 
 ### 通过 OTLP 导出指标
 
@@ -609,7 +609,7 @@ oa audit export --format jsonl --since 24h -o audit.jsonl   # or stdout without 
 | `resource_type`, `resource_id` | 该事件点名的对象,如果有 |
 | `repository_id`, `project_id` | 相关仓库或项目的 UUID,如果有 |
 | `ip` | 客户端地址 |
-| `details` | 事件详情:JSONL 中是一个 JSON 对象,CSV 中是它的 JSON 文本放在一个单元格里。键只在设置时出现:`message`、`actor`、`package`、`version`、`subject`、`via_group`(一次经过聚合仓库[部署目标](../repositories/hosted-proxy-group.md#通过聚合仓库发布部署目标)的上传:聚合仓库的名字,该事件的 repository 是目标)、`outcome`(`success` 或 `failure`)、`username`(已认证用户的登录名)、`token_id`(请求使用的 API 令牌)、`request_id`(它的 `X-Request-ID`)和 `status`(HTTP 状态,一个数字) |
+| `details` | 事件详情:JSONL 中是一个 JSON 对象,CSV 中是它的 JSON 文本放在一个单元格里。键只在设置时出现:`message`、`actor`、`package`、`version`、`subject`、`via_group`(一次经过组合仓库[部署目标](../repositories/hosted-proxy-group.md#通过组合仓库发布部署目标)的上传:组合仓库的名字,该事件的 repository 是目标)、`outcome`(`success` 或 `failure`)、`username`(已认证用户的登录名)、`token_id`(请求使用的 API 令牌)、`request_id`(它的 `X-Request-ID`)和 `status`(HTTP 状态,一个数字) |
 
 未设置的值在 JSONL 中是 `null`,在 CSV 中是空单元格。CSV 遵循 RFC 4180(单元格加引号,引号翻倍,引号内允许换行)。为防止电子表格执行攻击者控制的文本,以 `=`、`+`、`-`、`@`、制表符或回车开头的 CSV 单元格会加一个前导 `'`;需要精确值时就读取 JSONL。
 
@@ -683,7 +683,7 @@ oa audit export --since 1h \
 | `openartifact.audit.resource_type`, `openartifact.audit.resource_id` | string | 该事件点名的对象 |
 | `openartifact.audit.repository_id`, `openartifact.audit.project_id` | string | 相关仓库或项目的 UUID |
 | `openartifact.audit.package`, `openartifact.audit.version`, `openartifact.audit.subject` | string | 事件涉及的软件包版本,以及它所作用对象的显示名 |
-| `openartifact.audit.via_group` | string | 上传所经过的聚合仓库(由该聚合仓库的部署目标存储时) |
+| `openartifact.audit.via_group` | string | 上传所经过的组合仓库(由该组合仓库的部署目标存储时) |
 | `openartifact.audit.ip` | string | 客户端地址 |
 | `openartifact.audit.request_id` | string | 请求的 `X-Request-ID`,也出现在 `HTTP request` 日志行中 |
 | `openartifact.audit.status` | int | 请求的 HTTP 状态,针对由 HTTP 中间件记录的事件 |

@@ -8,14 +8,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/pypi.md)
 
-用 PyPI 仓库把 Python 软件包索引作为私有索引:用 `pip` 安装,用 `twine` 上传。它可以是托管仓库,也可以是 pypi.org 之类上游索引的代理仓库,或两者的聚合仓库。它提供 simple 索引(PEP 503,即 pip 读取的标准 HTML 索引)、同一索引的 JSON 形式(PEP 691)、旧版上传 API 和一个 JSON 软件包端点。
+用 PyPI 仓库把 Python 软件包索引作为私有索引:用 `pip` 安装,用 `twine` 上传。它可以是托管仓库,也可以是 pypi.org 之类上游索引的代理仓库,或两者的组合仓库。它提供 simple 索引(PEP 503,即 pip 读取的标准 HTML 索引)、同一索引的 JSON 形式(PEP 691)、旧版上传 API 和一个 JSON 软件包端点。
 
 | 项 | 值 |
 |---|---|
 | 索引 URL | `HOST/repos/REPO/simple/` |
 | 上传 URL | `HOST/repos/REPO/legacy/` |
 | 格式 id | `pypi` |
-| 仓库类型 | 托管、代理、聚合 |
+| 仓库类型 | 托管、代理、组合 |
 | 默认上游(代理) | `https://pypi.org/simple` |
 
 ## 配置客户端
@@ -120,18 +120,18 @@ pip install --index-url HOST/repos/PROXY/simple/ <package>
 - 匹配的允许规则让一个发布版本免于最小发布时长。
 - 时长超过阈值的发布版本会在几分钟内出现。
 
-## 聚合
+## 组合
 
-聚合仓库是托管成员和 PyPI 代理成员组成的有序列表。
+组合仓库是托管成员和 PyPI 代理成员组成的有序列表。
 
 - `simple/` 和 `simple/<project>/` 在各成员之间合并。文件列表是按文件名的并集。多个成员列出同一文件名时,第一个成员胜出。
-- 链接重写为聚合仓库上的 `../../files/<project>/<filename>`。
+- 链接重写为组合仓库上的 `../../files/<project>/<filename>`。
 - 下载来自条目被列出的那个成员。
 - 托管成员先赢得项目名。见[托管成员优先赢得软件包名](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
-- 代理成员的最小发布时长和策展通过聚合仓库生效。
-- 聚合仓库像代理一样按 `Accept` 应答 HTML 或 JSON。
-- 某个成员失败而另一个有贡献时,失败成员被忽略,但部分页面以 `Cache-Control: no-store` 提供。没有贡献者时聚合仓库返回 `404`;若有成员失败则返回 `502`。
-- 聚合仓库是只读的。使用 `--index-url HOST/repos/GROUP/simple/`。
+- 代理成员的最小发布时长和策展通过组合仓库生效。
+- 组合仓库像代理一样按 `Accept` 应答 HTML 或 JSON。
+- 某个成员失败而另一个有贡献时,失败成员被忽略,但部分页面以 `Cache-Control: no-store` 提供。没有贡献者时组合仓库返回 `404`;若有成员失败则返回 `502`。
+- 组合仓库是只读的。使用 `--index-url HOST/repos/GROUP/simple/`。
 
 ## 限制与行为
 
@@ -147,7 +147,7 @@ pip install --index-url HOST/repos/PROXY/simple/ <package>
 | 上传时返回 `400` | 缺少名称或版本,或文件名与它们不匹配 | 重新构建发行包 |
 | `400 missing file` | `content` 部分缺失 | 使用 `twine` 并检查 `dist/*` |
 | 上传时返回 `413` | 文件超过 512 MiB | 上传更小的文件 |
-| 上传时返回 `405` | 仓库是代理仓库或聚合仓库 | 上传到托管仓库 |
+| 上传时返回 `405` | 仓库是代理仓库或组合仓库 | 上传到托管仓库 |
 | pip 从私有索引收到 `401` 或 `403` | 索引 URL 没有凭据 | 把令牌放进 URL 或 `.netrc` 条目 |
 | 通过代理取文件返回 `502` | 下载与索引 sha256 不匹配 | 重试,然后检查上游 |
 | 文件返回 `403`,或版本从页面消失 | 最小发布时长或策展扣留了该发布版本 | 见[最小发布时长与策展](#最小发布时长与策展) |

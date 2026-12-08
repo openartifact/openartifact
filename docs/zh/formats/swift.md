@@ -8,13 +8,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/swift.md)
 
-把 Swift 仓库用作私有的 Swift Package Registry(SE-0292 与 SE-0391):`swift package-registry publish` 向它上传软件包,SwiftPM 从它解析 `.package(id:)` 依赖。代理仓库镜像另一个 Swift 仓库,聚合仓库合并托管仓库和代理仓库。
+把 Swift 仓库用作私有的 Swift Package Registry(SE-0292 与 SE-0391):`swift package-registry publish` 向它上传软件包,SwiftPM 从它解析 `.package(id:)` 依赖。代理仓库镜像另一个 Swift 仓库,组合仓库合并托管仓库和代理仓库。
 
 | 项 | 值 |
 |---|---|
 | 仓库 URL | `HOST/repos/swift/REPO`(没有末尾斜杠) |
 | 格式 id | `swift` |
-| 仓库类型 | 托管、代理、聚合 |
+| 仓库类型 | 托管、代理、组合 |
 | 默认上游(代理) | 无:必须设置 `upstream_url` |
 
 ## 配置客户端
@@ -57,7 +57,7 @@ PUT /repos/swift/REPO/<scope>/<name>/<version>
 - `readmeURL`
 - `repositoryURLs`:软件包的源码位置,[使用](#安装与使用)中的查找会用到
 
-一个版本只发布一次。对同一个作用域、名称和版本的第二次发布返回 `409`。向代理或聚合仓库发布返回 `405`;请发布到托管仓库。会适用[存储配额](../repositories/cleanup-and-quotas.md#计入配额的内容)(超出配额返回 `507`)。
+一个版本只发布一次。对同一个作用域、名称和版本的第二次发布返回 `409`。向代理或组合仓库发布返回 `405`;请发布到托管仓库。会适用[存储配额](../repositories/cleanup-and-quotas.md#计入配额的内容)(超出配额返回 `507`)。
 
 ### 限制
 
@@ -122,14 +122,14 @@ upstream_url: https://other.example.com/repos/swift/libs
 
 规则和 `min_age_hours` 遵循[最小发布时长](../repositories/hosted-proxy-group.md#最短发布时长)和[软件包策展](../repositories/hosted-proxy-group.md#软件包策展)。
 
-## 聚合
+## 组合
 
-聚合仓库把托管仓库和 Swift 代理仓库放到一个仓库 URL 之后,即 `HOST/repos/swift/GROUP`。
+组合仓库把托管仓库和 Swift 代理仓库放到一个仓库 URL 之后,即 `HOST/repos/swift/GROUP`。
 
 - 发布版本列表在可读成员之间合并。
 - 托管成员赢得软件包名:如果某个可读的托管成员持有 `scope.name`,只列出它的发布版本。把 `merge_proxy_versions` 设为 `true` 会关闭这一行为。见[托管成员优先赢得软件包名](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
 - 下载来自提供该发布版本的成员。
-- 向聚合仓库发布返回 `405`。请发布到托管成员,并通过聚合仓库读取。
+- 向组合仓库发布返回 `405`。请发布到托管成员,并通过组合仓库读取。
 
 ## 存储了什么
 
@@ -160,5 +160,5 @@ Swift 映射到 OSV 生态 `SwiftURL` 和 Package URL 类型 `swift`:SBOM 把发
 | 发布时返回 `401` | 令牌缺失或错误,或 URL 是纯 http(SwiftPM 不发送凭据)。 | 再次运行 `login`,并使用 HTTPS。 |
 | 发布时返回 `409` | 发布版本已存在。 | 发布一个新版本。 |
 | 发布时返回 `413` | 归档超过 256 MiB。 | 精简该软件包。 |
-| 发布时返回 `405` | 仓库是代理仓库或聚合仓库。 | 发布到托管仓库。 |
+| 发布时返回 `405` | 仓库是代理仓库或组合仓库。 | 发布到托管仓库。 |
 | `resolve` 报校验和不匹配 | `Package.resolved` 持有较早归档的校验和。 | 从 `Package.resolved` 移除该条目并再次 resolve。 |

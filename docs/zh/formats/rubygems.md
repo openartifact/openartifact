@@ -8,13 +8,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/rubygems.md)
 
-用 gem 服务器配合 `gem` 和 `bundler` 推送、撤回和安装 gem。它可以是托管仓库、rubygems.org 这类公共 gem 服务器的代理仓库,或两者的聚合仓库。它提供紧凑索引(bundler 和当前的 `gem` 读取的内容)、较早的 Marshal spec 索引、gemspec、gem 下载、info 和搜索。
+用 gem 服务器配合 `gem` 和 `bundler` 推送、撤回和安装 gem。它可以是托管仓库、rubygems.org 这类公共 gem 服务器的代理仓库,或两者的组合仓库。它提供紧凑索引(bundler 和当前的 `gem` 读取的内容)、较早的 Marshal spec 索引、gemspec、gem 下载、info 和搜索。
 
 | 项 | 值 |
 |---|---|
 | 仓库 URL | `HOST/repos/REPO/` |
 | 格式 id | `rubygems` |
-| 仓库类型 | 托管、代理、聚合 |
+| 仓库类型 | 托管、代理、组合 |
 | 默认上游(代理) | `https://rubygems.org` |
 
 ## 配置客户端
@@ -76,7 +76,7 @@ source "HOST/repos/REPO/"
 | `GET /api/v1/gems/<gem>.json` | gem 信息 |
 | `GET /api/v1/search.json?query=` | 搜索 |
 
-`/downloads/<file>.gem` 是同一份下载,位于 rubygems.org 的 `gem_uri` 所用的路径下(`https://rubygems.org/downloads/<file>.gem`)。托管、代理和聚合仓库都提供它,缓存、隔离、策展和最小发布时长规则与 `/gems/` 相同。因此,从仓库基 URL 重建 gem URL 的工具,例如封闭构建的预取器(Hermeto)和某些 lockfile 镜像,都能把 `HOST/repos/REPO` 用作仓库。只有 `.gem` 文件有别名:`/downloads/` 下任何其他名称都返回 `404`。
+`/downloads/<file>.gem` 是同一份下载,位于 rubygems.org 的 `gem_uri` 所用的路径下(`https://rubygems.org/downloads/<file>.gem`)。托管、代理和组合仓库都提供它,缓存、隔离、策展和最小发布时长规则与 `/gems/` 相同。因此,从仓库基 URL 重建 gem URL 的工具,例如封闭构建的预取器(Hermeto)和某些 lockfile 镜像,都能把 `HOST/repos/REPO` 用作仓库。只有 `.gem` 文件有别名:`/downloads/` 下任何其他名称都返回 `404`。
 
 info 和搜索返回 snake_case 条目:`name`、`version`、`platform`、`summary`、`description`、`homepage`、`authors`、`licenses`、`sha256`、`downloads`、`size`、`created_at`。
 
@@ -130,20 +130,20 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 - 对有被隐藏版本的 gem,`versions` 里的 MD5 与收窄后的 info 文件不同。bundler 于是每次运行都获取该 gem 的 info(没有变化时返回 `304`),直到该版本"放够时长"。
 - 收窄后的 info 文件有自己的 `ETag`、`Repr-Digest` 和 `Range` 支持。
 
-## 聚合
+## 组合
 
-聚合仓库是托管成员和 RubyGems 代理成员的有序列表。客户端用 `HOST/repos/GROUP/` 作为 source。聚合仓库是只读的。
+组合仓库是托管成员和 RubyGems 代理成员的有序列表。客户端用 `HOST/repos/GROUP/` 作为 source。组合仓库是只读的。
 
-- 托管成员先拥有 gem 名称。对于可读的托管成员持有的名称,该名称的 versions、info 文件和 `.gem` 只来自托管成员,除非聚合仓库设了 `merge_proxy_versions`。见[托管成员优先拥有软件包名称](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
+- 托管成员先拥有 gem 名称。对于可读的托管成员持有的名称,该名称的 versions、info 文件和 `.gem` 只来自托管成员,除非组合仓库设了 `merge_proxy_versions`。见[托管成员优先拥有软件包名称](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
 - `.gem` 和 gemspec 文件名有歧义(见上文)。如果托管成员持有该名称的任一解读,该 gem 就归托管所有。
 - `info/<gem>`: 只有一个成员的文件时按原样提供。多个成员的文件合并为它们版本的并集,重复时靠前的成员胜出。
-- 在代理成员中,只有第一个持有该 gem 的成员参与。由多个镜像组成的聚合仓库不会从每个镜像都获取每个 gem。
+- 在代理成员中,只有第一个持有该 gem 的成员参与。由多个镜像组成的组合仓库不会从每个镜像都获取每个 gem。
 - `versions` 按同样的规则用各成员的 `versions` 文件构建。对于被多个成员持有的 gem,该行带合并后 info 文件的 MD5,这是 bundler 的要求。一次请求中最多 5000 个 gem 可被多个成员持有(超过返回 `502`)。`names` 是并集。
 - `.gem` 文件和 gemspec 由第一个持有它们的成员提供。
-- 只有一个可读成员的聚合仓库把所有请求都透传给它,包括范围。
-- 代理成员的门禁经由聚合仓库生效。被隐藏的 `.gem` 返回 `403`,聚合仓库不会尝试下一个成员。
+- 只有一个可读成员的组合仓库把所有请求都透传给它,包括范围。
+- 代理成员的门禁经由组合仓库生效。被隐藏的 `.gem` 返回 `403`,组合仓库不会尝试下一个成员。
 - 有成员失败会使应答不可缓存(`Cache-Control: no-store`,无校验值)。
-- 旧的 `specs.4.8.gz` 家族不合并,返回 `404`。`gem search -r` 和 `gem list -r` 对聚合仓库不起作用。`gem install` 和 bundler 可以。对它们请用单个成员的仓库。
+- 旧的 `specs.4.8.gz` 家族不合并,返回 `404`。`gem search -r` 和 `gem list -r` 对组合仓库不起作用。`gem install` 和 bundler 可以。对它们请用单个成员的仓库。
 
 ## 限制与行为
 
@@ -161,8 +161,8 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 | 返回 `409 gem version already exists` | gem 不可变 | 提升版本号 |
 | 下载或 gemspec 返回 `409` | 文件名可能指两个不同的 gem | 通过只持有其中一个的仓库请求该 gem |
 | 撤回时返回 `409` | `immutable_releases` 已开启 | 请管理员用 `?force=true` 撤回 |
-| 推送或撤回时返回 `405` | 仓库是代理或聚合仓库 | 推送到托管仓库 |
+| 推送或撤回时返回 `405` | 仓库是代理或组合仓库 | 推送到托管仓库 |
 | 经代理请求 `.gem` 返回 `502` | 校验和不匹配,或上游发送了 HTML 页面 | 重试,然后检查 `upstream_url` |
 | `.gem` 返回 `403` | 最小发布时长或策展扣留了它 | 见[最小发布时长与策展](#最小发布时长与策展) |
-| 对聚合仓库 `gem search -r` 失败 | 旧的 specs 索引不合并 | 搜索某个成员的仓库 |
-| 聚合仓库的 `versions` 请求返回 `502` | 超过 5000 个 gem 被多个成员持有 | 拆分聚合仓库,让重叠的 gem 更少 |
+| 对组合仓库 `gem search -r` 失败 | 旧的 specs 索引不合并 | 搜索某个成员的仓库 |
+| 组合仓库的 `versions` 请求返回 `502` | 超过 5000 个 gem 被多个成员持有 | 拆分组合仓库,让重叠的 gem 更少 |

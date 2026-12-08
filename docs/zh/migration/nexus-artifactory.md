@@ -49,7 +49,7 @@ oa import artifactory --source-url https://acme.jfrog.io/artifactory \
 
 ## 支持的仓库和格式
 
-只导入托管仓库:Nexus 的 `hosted`,Artifactory 的 `local`(以及 `federated`)。代理仓库、聚合仓库和虚拟仓库,以及没有导入器的格式([见下](#没有-nexus-或-artifactory-导入器的格式)),会针对该 `--repo` 报错拒绝;请在 OpenArtifact 中重建它们(见[托管、代理和聚合仓库](../repositories/hosted-proxy-group.md))。
+只导入托管仓库:Nexus 的 `hosted`,Artifactory 的 `local`(以及 `federated`)。代理仓库、组合仓库和虚拟仓库,以及没有导入器的格式([见下](#没有-nexus-或-artifactory-导入器的格式)),会针对该 `--repo` 报错拒绝;请在 OpenArtifact 中重建它们(见[托管、代理和组合仓库](../repositories/hosted-proxy-group.md))。
 
 ### 格式支持
 
@@ -178,7 +178,7 @@ OpenArtifact 托管 29 种格式;以下 13 种没有 Nexus 或 Artifactory 导�
 
 ## 不会导入
 
-- 代理仓库、聚合仓库和虚拟仓库(见上文)。
+- 代理仓库、组合仓库和虚拟仓库(见上文)。
 - 仓库元数据是重新生成而不是复制:Maven 校验和文件与 `maven-metadata.xml` 由服务端重建;apt `dists/` 和 yum `repodata/` 索引重建并用 OpenArtifact 唯一的全局 GPG 密钥签名。客户端必须信任那把密钥,而不是旧的仓库密钥(见[签名](../security/signing.md))。
 - 只推导 `latest` 这一个 npm dist-tag;其他 dist-tag 不复制。Cargo 的 yank 状态、RubyGems 被 yank 的 gem 和 Conan 1 软件包都不会导入。
 - Artifactory build-info、Nexus tag、用户、权限、清理策略、发布捆绑包以及其他服务端配置。

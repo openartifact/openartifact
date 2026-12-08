@@ -8,13 +8,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/ansible.md)
 
-把 Ansible 仓库当作私有的 Galaxy 服务器:`ansible-galaxy` 通过 Galaxy API v3 向它发布集合并从它安装集合。代理仓库镜像 `galaxy.ansible.com`(或任何 Galaxy NG 或自动化中心),聚合仓库合并托管仓库和代理仓库。
+把 Ansible 仓库当作私有的 Galaxy 服务器:`ansible-galaxy` 通过 Galaxy API v3 向它发布集合并从它安装集合。代理仓库镜像 `galaxy.ansible.com`(或任何 Galaxy NG 或自动化中心),组合仓库合并托管仓库和代理仓库。
 
 | 项 | 值 |
 |---|---|
 | 服务端 URL | `HOST/repos/REPO/api/`(末尾的 `/api/` 是 URL 的一部分) |
 | 格式 id | `ansible` |
-| 仓库类型 | 托管、代理、聚合 |
+| 仓库类型 | 托管、代理、组合 |
 | 默认上游(代理) | `https://galaxy.ansible.com` |
 
 仓库存储名为 `NAMESPACE-NAME-VERSION.tar.gz` 的集合归档。集合由 `NAMESPACE.NAME` 标识(例如 `community.general`)。权限、配额、[回收站](../operations/trash.md)、Webhook 和[清理](../repositories/cleanup-and-quotas.md)与其他格式一样工作。
@@ -123,16 +123,16 @@ ansible-galaxy collection install NAMESPACE.NAME --server openartifact
 - **被隐藏的版本,请求。** 它的版本详情和归档返回 `403`。仅被最小发布时长隐藏时,已缓存的归档仍会提供。策展即使对已缓存的也会拒绝。
 - **新鲜度。** 服务端按请求构建这些文档,所以已足够陈旧变得可见的版本立即出现。它们的 `ETag` 跟随它们列出的内容。
 
-## 聚合
+## 组合
 
-聚合仓库合并托管和代理 `ansible` 仓库。它在 `HOST/repos/GROUP/api/` 提供服务,链接指向它自己。
+组合仓库合并托管和代理 `ansible` 仓库。它在 `HOST/repos/GROUP/api/` 提供服务,链接指向它自己。
 
 - 集合的**版本**按顺序在各成员之间合并,按最新在前列出。更早的成员赢得重复的版本。
 - **详情和下载**来自第一个拥有它们的成员。
 - **托管成员赢得集合名。** 如果某个可读的托管成员持有 `NAMESPACE.NAME`,只有托管成员提供它。上游无法遮蔽私有集合。其他集合来自代理。把 `merge_proxy_versions` 设为 `true` 会关闭这一行为。见[托管成员优先赢得软件包名](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
 - **集合索引**只列出托管成员的集合。
-- **最小发布时长与策展。** 代理成员被隐藏的版本在聚合仓库里保持隐藏。
-- 聚合仓库是只读的。
+- **最小发布时长与策展。** 代理成员被隐藏的版本在组合仓库里保持隐藏。
+- 组合仓库是只读的。
 
 ## 限制与行为
 

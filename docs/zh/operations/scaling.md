@@ -53,7 +53,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 | 请求引发的工作 | 记录在哪里 | 由谁完成 |
 |---|---|---|
-| npm、maven、deb、rpm、pacman、apk 和聚合仓库的元数据再生 | `worker_requests`，kind 为 `regen:<format>` | 一个 worker，经过惯常的防抖之后 |
+| npm、maven、deb、rpm、pacman、apk 和组合仓库的元数据再生 | `worker_requests`，kind 为 `regen:<format>` | 一个 worker，经过惯常的防抖之后 |
 | Webhook 投递 | `webhook_deliveries` 里的一行（pending，立即到期） | 一个 worker，它也负责重试 |
 | 漏洞扫描 | 扫描行以 `scanning` 创建，并排入一个 `vuln:scan` 请求 | 一个 worker 运行扫描器 |
 | Dependency-Track 推送 | `worker_requests`，kind 为 `dtrack:push` | 一个 worker |

@@ -75,14 +75,14 @@ OpenArtifact 如何找出软件包的许可证，以及它如何处置无法解�
 
 一个没声明 `<licenses>` 的 pom 会像 Maven 那样从它的 `<parent>` 继承：声明了许可证的 pom 保留自己的，否则沿链条向上，套用父 pom 的。
 
-- 父 pom 按其 `groupId:artifactId:version` 查找，先在 pom 自己所属的仓库里找，然后在仓库所属的每一个[聚合仓库](../repositories/hosted-proxy-group.md)的其他成员里、按各聚合仓库的优先级顺序找：托管成员贡献它存储的 pom，代理成员贡献它**已经缓存**的 pom（来自 Maven Central 的父 pom 通常如此，例如 `spring-boot-starter-parent`，只要有一次构建通过聚合仓库解析过它）。上传或扫描时不会向上游抓取任何东西，所以代理尚未缓存的父 pom 就是无法解析的。
+- 父 pom 按其 `groupId:artifactId:version` 查找，先在 pom 自己所属的仓库里找，然后在仓库所属的每一个[组合仓库](../repositories/hosted-proxy-group.md)的其他成员里、按各组合仓库的优先级顺序找：托管成员贡献它存储的 pom，代理成员贡献它**已经缓存**的 pom（来自 Maven Central 的父 pom 通常如此，例如 `spring-boot-starter-parent`，只要有一次构建通过组合仓库解析过它）。上传或扫描时不会向上游抓取任何东西，所以代理尚未缓存的父 pom 就是无法解析的。
 - 链条最多向上追 10 层，遇到环（一个 pom 直接或间接是自己的祖先）就停止。
 - 版本是属性（`${revision}`）的父 pom 无法解析。
 - 继承适用于上传检查（阻塞策略能看到继承来的许可证）、pom 的许可证扫描，以及 SBOM（它读取存储的扫描结果）。
 
-当父 pom（还）不可得时，该 pom 被接纳，其扫描结果记录为无许可证（「无法解析」）。每次上传递交一个 `<packaging>pom</packaging>` 的 pom，该仓库以及与之同属一个聚合仓库的托管仓库里那些无法解析的 pom 都会被重新解析（每个仓库、每次上传最多 500 个）：链条如今能触达许可证的那些，其扫描结果会被重写；违反阻塞策略的那个会连同身边存储的文件一起被隔离。落到**代理缓存**里的父 pom 不会触发这一过程；请重新扫描该 pom（`POST /api/v1/repositories/REPO/license/scan`），它会以同样的方式查找父 pom。像 Maven reactor 那样先部署父 pom 再部署子 pom，或者先通过聚合仓库构建让代理缓存住父 pom，都能避免无法解析的状态。
+当父 pom（还）不可得时，该 pom 被接纳，其扫描结果记录为无许可证（「无法解析」）。每次上传递交一个 `<packaging>pom</packaging>` 的 pom，该仓库以及与之同属一个组合仓库的托管仓库里那些无法解析的 pom 都会被重新解析（每个仓库、每次上传最多 500 个）：链条如今能触达许可证的那些，其扫描结果会被重写；违反阻塞策略的那个会连同身边存储的文件一起被隔离。落到**代理缓存**里的父 pom 不会触发这一过程；请重新扫描该 pom（`POST /api/v1/repositories/REPO/license/scan`），它会以同样的方式查找父 pom。像 Maven reactor 那样先部署父 pom 再部署子 pom，或者先通过组合仓库构建让代理缓存住父 pom，都能避免无法解析的状态。
 
-另一个聚合成员里父 pom 的许可证，对任何能扫描该 pom 的人都可见：它们只会以该 pom 自身许可证的形式出现。
+另一个组合成员里父 pom 的许可证，对任何能扫描该 pom 的人都可见：它们只会以该 pom 自身许可证的形式出现。
 
 ## 恶意文件
 
@@ -96,7 +96,7 @@ OpenArtifact 如何找出软件包的许可证，以及它如何处置无法解�
 
 ## 局限
 
-- Maven 父 pom 只在 pom 自己的仓库及其所属聚合仓库的成员里查找（已存储或已被代理缓存）；不会向上游抓取任何东西。见 [Maven 父 pom](#maven-父-pom)。
+- Maven 父 pom 只在 pom 自己的仓库及其所属组合仓库的成员里查找（已存储或已被代理缓存）；不会向上游抓取任何东西。见 [Maven 父 pom](#maven-父-pom)。
 - 没有阻塞策略时，读不出来的文件按客户端字段判定（标记为 `client_declared`）。
 - Conda、Debian、Docker、Helm 和 RPM 保留各自的读取器，Ivy 和 sbt 的上传（上传的 `ivy.xml` 和 `.pom`）也一样：它们都不受 `LICENSE_METADATA_UNREADABLE` 约束，那里的描述符解析不了就等于没声明许可证。重新扫描一个已存储、但解析不了的 Ivy 描述符，会和任何其他文件一样在阻塞策略下被拒绝。
 - 仓库**对外提供**的元数据（Cargo 索引、npm packument、PyPI JSON）仍然是客户端的。只有许可证策略判定和许可证扫描使用文件的许可证。

@@ -8,16 +8,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/go.md)
 
-把 OpenArtifact 当作 GOPROXY:`list`、`.info`、`.mod`、`.zip` 和 `@latest` 都由它提供。托管仓库保存你的私有模块,并接受 `PUT` 上传的模块 zip。代理仓库镜像一个上游 GOPROXY,聚合仓库把多个仓库合并到一个地址后面。
+把 OpenArtifact 当作 GOPROXY:`list`、`.info`、`.mod`、`.zip` 和 `@latest` 都由它提供。托管仓库保存你的私有模块,并接受 `PUT` 上传的模块 zip。代理仓库镜像一个上游 GOPROXY,组合仓库把多个仓库合并到一个地址后面。
 
 | 项 | 值 |
 |---|---|
 | GOPROXY URL | `HOST/repos/REPO` |
 | 格式 id | `go` |
-| 仓库类型 | 托管、代理、聚合 |
+| 仓库类型 | 托管、代理、组合 |
 | 默认上游(代理) | `https://proxy.golang.org` |
 
-仓库类型见[托管、代理、聚合](../repositories/hosted-proxy-group.md)。
+仓库类型见[托管、代理、组合](../repositories/hosted-proxy-group.md)。
 
 ## 配置客户端
 
@@ -30,14 +30,14 @@ go env -w GOPROXY=HOST/repos/REPO,direct
 go env -w GONOSUMDB=*
 ```
 
-代理仓库或聚合仓库:
+代理仓库或组合仓库:
 
 ```sh
 go env -w GOPROXY=HOST/repos/REPO
 ```
 
 - 托管仓库保存公共校验和数据库不知道的私有模块。`GONOSUMDB=*` 阻止 go 命令去那里查找它们。`,direct` 让 go 命令在仓库缺少某个模块时回退到该模块自己的源站。
-- 代理仓库或聚合仓库提供公共模块。不要设置 `GONOSUMDB`,也不要加 `,direct`,这样 go 命令会继续拿它收到的内容与校验和数据库比对。代理仓库会[中转校验和数据库](#校验和数据库中转),所以客户端不需要其他出口。
+- 代理仓库或组合仓库提供公共模块。不要设置 `GONOSUMDB`,也不要加 `,direct`,这样 go 命令会继续拿它收到的内容与校验和数据库比对。代理仓库会[中转校验和数据库](#校验和数据库中转),所以客户端不需要其他出口。
 - 私有仓库的每个请求都需要令牌。见[认证](../security/authentication.md)。
 
 ## 发布
@@ -103,7 +103,7 @@ export GOPROXY=HOST/repos/gomirror
 go mod download
 ```
 
-代理仓库和聚合仓库是只读的。`PUT` 返回 `405`。
+代理仓库和组合仓库是只读的。`PUT` 返回 `405`。
 
 - **转发。** 请求以 go 命令使用的大小写编码形式发往 `upstream_url`(`github.com/!azure/x` 发往上游时是 `github.com/%21azure/x`)。不是合法模块路径或版本的路径、非规范版本的 `.mod` 或 `.zip`,以及 `<module>/@v/{list,<version>.info,.mod,.zip}`、`<module>/@latest` 和 `sumdb/<host>/...` 之外的一切,都返回 `404`。
 - **缓存。** `@v/list`、`@latest` 和 `master` 这类查询的 `.info` 按 `cache_ttl_seconds` 缓存,上游失败时继续提供陈旧副本(`Warning: 110`)。规范版本(正式版、预发布版、伪版本或 `+incompatible`)的 `.info`、`.mod` 和 `.zip` 不可变:只获取一次,永不重新校验,上游宕机时也能提供。
@@ -113,7 +113,7 @@ go mod download
 
 ### 校验和数据库中转
 
-代理仓库或聚合仓库还会按 `GOPROXY` 期望的方式中转 Go 校验和数据库(`GOPROXY=HOST/repos/REPO/sumdb/sum.golang.org/...`)。只能访问 OpenArtifact 的构建主机仍然能把每个模块与数据库比对。go 命令会自行使用这个中转:它向 `GOPROXY` 请求 `sumdb/<GOSUMDB host>/supported`,收到 `200` 后把所有校验和数据库请求都发到这里。
+代理仓库或组合仓库还会按 `GOPROXY` 期望的方式中转 Go 校验和数据库(`GOPROXY=HOST/repos/REPO/sumdb/sum.golang.org/...`)。只能访问 OpenArtifact 的构建主机仍然能把每个模块与数据库比对。go 命令会自行使用这个中转:它向 `GOPROXY` 请求 `sumdb/<GOSUMDB host>/supported`,收到 `200` 后把所有校验和数据库请求都发到这里。
 
 ```sh
 go env -w GOPROXY=HOST/repos/REPO
@@ -130,8 +130,8 @@ go env -w GOSUMDB=sum.golang.org   # the default; the relay is chosen automatica
 - **允许的主机。** 只有 `workers.proxyGoSumdbHosts`(环境变量 `OPENARTIFACT_PROXY_GO_SUMDB_HOSTS`,默认 `sum.golang.org`)中的主机会被中转。请求其他任何主机都返回 `404`,go 命令于是直接回退到数据库。请求总是发往 `https://<host>`,绝不发往仓库的 `upstream_url`,也不发送仓库的凭据。列表为空则关闭中转。
 - **校验留在客户端。** 代理原样中转签名 notes 和 tile。go 命令自己校验数据库的签名和树,所以中转无法伪造记录。代理只拒绝不可能是所请求文件的响应体(用 HTML 页面冒充签名 note、长度不是 32 字节整数倍的哈希 tile、空的记录 tile),返回 `502` 且不存储。
 - **私有上游。** 中转与每次代理抓取使用相同的出站检查:除非设置了 `OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS`,环回、私有和链路本地地址都会被拒绝。要镜像内部数据库,把它的主机列入列表并设置该选项。
-- **托管仓库**保存公共数据库不知道的私有模块,不中转任何东西:每个 `sumdb/...` 路径都是 `404`。公共模块用代理仓库或聚合仓库,私有模块用 `GONOSUMDB`/`GOPRIVATE`。
-- **聚合仓库**由第一个能应答的成员返回 `sumdb/...`:托管成员返回 `404`,所以由代理成员中转。聚合仓库要有一个 Go 代理成员,中转才能工作。
+- **托管仓库**保存公共数据库不知道的私有模块,不中转任何东西:每个 `sumdb/...` 路径都是 `404`。公共模块用代理仓库或组合仓库,私有模块用 `GONOSUMDB`/`GOPRIVATE`。
+- **组合仓库**由第一个能应答的成员返回 `sumdb/...`:托管成员返回 `404`,所以由代理成员中转。组合仓库要有一个 Go 代理成员,中转才能工作。
 - 隔离、策展和最小发布时长都不适用:数据库里没有模块文件。
 
 ### 最小发布时长与策展
@@ -148,7 +148,7 @@ go env -w GOSUMDB=sum.golang.org   # the default; the relay is chosen automatica
 - 没有 `Time` 或没有 `.info` 的版本不会被拦下。已缓存的文件照原样提供。
 - `Time` 是修订的提交时间,由模块作者控制。它记录的是仓库宣称的时间,而不是上游第一次看到该版本的时间。
 - 列表的 `ETag` 是所发送内容的摘要,所以一个已经放够时长的版本会直接出现,不会被陈旧的 `304` 挡住。
-- 以代理仓库为成员的聚合仓库,只列出并提供代理仓库提供的内容。
+- 以代理仓库为成员的组合仓库,只列出并提供代理仓库提供的内容。
 
 **策展。** 规则中的模块路径按 `go.mod` 里的写法(已解码:`example.com/Mod`,而非 `example.com/!mod`),版本带它的 `v`(`v1.2.3`、`v1.0.0-rc.1`、`v2.0.0+incompatible`)。
 
@@ -183,9 +183,9 @@ go env -w GOSUMDB=sum.golang.org   # the default; the relay is chosen automatica
 - 不在校验和数据库中的模块只做结构检查。它们的文件按 `cache_ttl_seconds` 缓存,而不是以不可变方式缓存,所以之后发布到数据库的版本会在缓存条目过期时得到校验。
 - 这些检查保护的是共享缓存。它们不能替代客户端的检查,后者必须保持开启:公共模块既不要设置 `GONOSUMDB`,也不要设置 `GOFLAGS=-insecure`。
 
-## 聚合
+## 组合
 
-Go 聚合仓库用所有可读成员列表的并集来应答 `<module>/@v/list`:SemVer 顺序,从高到低,去重,丢弃一切不是版本的内容。只要还有另一个成员能应答,失败的成员就被跳过。
+Go 组合仓库用所有可读成员列表的并集来应答 `<module>/@v/list`:SemVer 顺序,从高到低,去重,丢弃一切不是版本的内容。只要还有另一个成员能应答,失败的成员就被跳过。
 
 其他所有路径,包括 `@latest`,都按成员顺序取第一个命中。所以 `@latest` 是第一个成员的答案。go 命令只对没有打标签发布的模块请求它。
 
@@ -193,7 +193,7 @@ Go 聚合仓库用所有可读成员列表的并集来应答 `<module>/@v/list`:
 
 托管成员先赢得模块路径。如果某个可读的托管成员持有该模块,`@v/list` 只列出托管版本,`.info`、`.mod`、`.zip` 和 `@latest` 也只来自托管成员。把 `merge_proxy_versions` 设为 `true` 可以再次合并;见[托管成员优先赢得软件包名](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
 
-合并时跳过失败成员的列表,响应带 `Cache-Control: no-store`,且不带 `ETag`。完整的合并带 `ETag` 并会重新校验。聚合仓库是只读的:`PUT` 返回 `405`。
+合并时跳过失败成员的列表,响应带 `Cache-Control: no-store`,且不带 `ETag`。完整的合并带 `ETag` 并会重新校验。组合仓库是只读的:`PUT` 返回 `405`。
 
 ## 限制与行为
 
@@ -202,7 +202,7 @@ Go 聚合仓库用所有可读成员列表的并集来应答 `<module>/@v/list`:
 | 上传请求体 | 100 MiB,超过返回 `413` |
 | zip 内的 `go.mod` | 4 MiB |
 | 超出配额 | `507` |
-| 上传到代理仓库或聚合仓库 | `405` |
+| 上传到代理仓库或组合仓库 | `405` |
 | 下载 zip 摘要无效的版本 | `404` |
 
 - [清理策略](../repositories/cleanup-and-quotas.md#清理策略)或回收站清空会同时释放一个版本的 zip 和 `go.mod`。
@@ -215,8 +215,8 @@ Go 聚合仓库用所有可读成员列表的并集来应答 `<module>/@v/list`:
 | 上传时 `400 invalid module version` | 版本不规范(`v1`、`v1.2`、`latest`) | 改用 `vMAJOR.MINOR.PATCH` |
 | 上传时 `400` | zip 里没有 `<module>@<version>/go.mod`,或它的 `module` 行与 URL 不符 | 用 `go mod` 工具重建 zip,并检查路径 |
 | 含大写字母的路径返回 `404` | 路径没有做大小写编码 | 在模块路径和版本中把 `X` 写成 `!x` |
-| `PUT` 返回 `405` | 目标是代理仓库或聚合仓库 | 上传到托管仓库 |
+| `PUT` 返回 `405` | 目标是代理仓库或组合仓库 | 上传到托管仓库 |
 | `.info`、`.mod` 或 `.zip` 返回 `403` | 最小发布时长或策展规则隐藏了该版本 | 等待,或请管理员修改规则 |
 | 通过代理下载返回 `502` | 响应体检查或校验和数据库不匹配,或数据库不可达 | 稍后重试;检查服务端上的 `GOSUMDB` |
-| `go get` 对代理报校验和错误 | 对公共模块代理设置了 `GONOSUMDB` 或 `,direct` | 改用上面的代理仓库和聚合仓库配置 |
+| `go get` 对代理报校验和错误 | 对公共模块代理设置了 `GONOSUMDB` 或 `,direct` | 改用上面的代理仓库和组合仓库配置 |
 | 某个版本返回 `404`,日志警告缺少摘要 | 已存储的 zip 没有合法 sha256 | 运行 `openartifact-server -repair-gomod`,然后重新上传它无法修复的内容 |

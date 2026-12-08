@@ -82,7 +82,7 @@ Quay 按镜像设置可见性。OpenArtifact 按托管仓库设置,通过仓库�
 
 - **通知不会投递。** Quay 的 `repo_push` 载荷无法映射到 OpenArtifact 的事件格式,所以该 API 只存储 controller 发送的内容。请在仓库上使用 [Webhook](../operations/webhooks.md) 来响应推送。
 - **没有 `admin` 角色。** 权限是 `read` 或 `write`;任何其他角色都以 `400` 被拒绝。
-- **组织就是仓库。** `organization` 值必须指名一个托管 docker 仓库。代理仓库和聚合仓库会被拒绝。
+- **组织就是仓库。** `organization` 值必须指名一个托管 docker 仓库。代理仓库和组合仓库会被拒绝。
 - **团队角色未建模。** 每个团队成员都是普通成员;创建团队请求中的角色会被忽略。
 - **Quay 表面积不在 OpenAPI 文档中。** 它遵循 Quay API,而不是 OpenArtifact 的约定(snake_case 信封、`{error, code}` 错误),所以它在这里以及 Quay 自己的参考中描述,而不是在 [REST API](api.md) 中。
 - **更改机密密钥会让已存储的机器人令牌不可读。** 读取这样的机器人返回 `500`;请重新生成它的令牌。

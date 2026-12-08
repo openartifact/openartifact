@@ -12,7 +12,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ## 仓库元数据签名（GPG）
 
-GPG 密钥给 Debian 和 RPM 仓库的元数据，以及已封存[发布捆绑包](../repositories/release-bundles.md)的清单签名。上传的软件包按原样存储：OpenArtifact 不签名也不重新签名 `.deb`/`.rpm` 文件，只签名列出它们的索引文件。Alpine（apk）仓库用一把独立的按仓库 RSA 密钥（[见下](#alpineapk索引签名密钥)），Nix 仓库用一把按仓库的 ed25519 密钥给每个 `.narinfo` 签名（[见下](#nixnarinfo签名密钥)）。其他格式不签名。完整列表见[哪些内容会被签名](#哪些内容会被签名)。Deb 和 RPM 聚合仓库发布自己合并后的索引，并用为聚合仓库自身解析出的密钥签名（它自己的密钥，否则是全局活动密钥，再否则是文件 / 环境密钥）；代理成员的上游签名不会被透传（[聚合仓库](../repositories/hosted-proxy-group.md#debrpm-和-pacman-聚合仓库)）。
+GPG 密钥给 Debian 和 RPM 仓库的元数据，以及已封存[发布捆绑包](../repositories/release-bundles.md)的清单签名。上传的软件包按原样存储：OpenArtifact 不签名也不重新签名 `.deb`/`.rpm` 文件，只签名列出它们的索引文件。Alpine（apk）仓库用一把独立的按仓库 RSA 密钥（[见下](#alpineapk索引签名密钥)），Nix 仓库用一把按仓库的 ed25519 密钥给每个 `.narinfo` 签名（[见下](#nixnarinfo签名密钥)）。其他格式不签名。完整列表见[哪些内容会被签名](#哪些内容会被签名)。Deb 和 RPM 组合仓库发布自己合并后的索引，并用为组合仓库自身解析出的密钥签名（它自己的密钥，否则是全局活动密钥，再否则是文件 / 环境密钥）；代理成员的上游签名不会被透传（[组合仓库](../repositories/hosted-proxy-group.md#debrpm-和-pacman-组合仓库)）。
 
 有两种提供密钥的方式，它们可以叠加：
 

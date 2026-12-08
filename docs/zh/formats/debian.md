@@ -8,13 +8,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/debian.md)
 
-用 Debian 仓库为 apt 发布 `.deb` 软件包,用代理镜像上游归档,或用聚合仓库把多个仓库合并起来。服务端生成 `dists/` 索引和 `Release` 文件,并可以用 GPG 签署它们。
+用 Debian 仓库为 apt 发布 `.deb` 软件包,用代理镜像上游归档,或用组合仓库把多个仓库合并起来。服务端生成 `dists/` 索引和 `Release` 文件,并可以用 GPG 签署它们。
 
 | 项 | 值 |
 |---|---|
 | 仓库 URL | `HOST/repos/REPO`(套件在 `dists/<distribution>/` 下,软件包在 `pool/` 下) |
 | 格式 id | `deb` |
-| 仓库类型 | 托管、代理、聚合 |
+| 仓库类型 | 托管、代理、组合 |
 | 默认上游(代理) | 无;`upstream_url` 必填 |
 
 ## 配置客户端
@@ -95,7 +95,7 @@ curl -u <USERNAME>:<TOKEN> -F file=@my-package_1.0_amd64.deb -F distribution=sta
 - **不可变文件。** `pool/` 目录下的 `.deb` 和 `.udeb` 文件作为不可变缓存。扁平布局中它们按索引处理。
 - **其他文件。** 索引和 `Release` 从缓存提供,直到 `cache_ttl_seconds`(默认 1 小时),然后重新验证。
 - **签名。** 上游已签名的 `InRelease` 原样透传,所以客户端必须信任上游的密钥。
-- **故障。** 负缓存和继续提供陈旧副本见[托管、代理、聚合](../repositories/hosted-proxy-group.md)。
+- **故障。** 负缓存和继续提供陈旧副本见[托管、代理、组合](../repositories/hosted-proxy-group.md)。
 
 ### 最小发布时长与策展
 
@@ -105,11 +105,11 @@ curl -u <USERNAME>:<TOKEN> -F file=@my-package_1.0_amd64.deb -F distribution=sta
 - **被阻止的下载。** 被阻止的 `.deb` 或 `.udeb` 返回 `403` 并附带原因,即使已被缓存也一样。
 - **不受管控。** `dists/` 索引按上游提供的样子提供,所以 apt 仍会列出被阻止的软件包。源码文件也不受管控。
 
-## 聚合
+## 组合
 
-Debian 聚合仓库是只读的。它为每个至少有一个成员拥有的发行版发布合并后的 `Release`、`InRelease`、`Release.gpg` 和 `Packages.gz`,用服务端密钥签名。它从拥有文件的成员处提供 `pool/` 文件。
+Debian 组合仓库是只读的。它为每个至少有一个成员拥有的发行版发布合并后的 `Release`、`InRelease`、`Release.gpg` 和 `Packages.gz`,用服务端密钥签名。它从拥有文件的成员处提供 `pool/` 文件。
 
-像托管仓库一样使用它,密钥取自聚合仓库的 `public.key`:
+像托管仓库一样使用它,密钥取自组合仓库的 `public.key`:
 
 ```sh
 curl -fsSL HOST/repos/GROUP/public.key | sudo gpg --dearmor -o /etc/apt/keyrings/GROUP.gpg
@@ -117,11 +117,11 @@ echo "deb [signed-by=/etc/apt/keyrings/GROUP.gpg] HOST/repos/GROUP bookworm main
 ```
 
 - 多个成员提供的同一软件包版本只列出一次,取自最早的成员。
-- 托管成员持有的软件包名不会由代理成员提供,除非聚合仓库启用 `merge_proxy_versions`;见[托管成员优先](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
+- 托管成员持有的软件包名不会由代理成员提供,除非组合仓库启用 `merge_proxy_versions`;见[托管成员优先](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
 - 请求没有任何成员拥有的发行版返回 `404`。
 - Debian 的 `by-hash`、`Contents`、`Sources` 和翻译文件不合并也不提供。
 
-合并规则、重新生成和访问控制见 [Deb、RPM 和 pacman 聚合仓库](../repositories/hosted-proxy-group.md#debrpm-和-pacman-聚合仓库)。
+合并规则、重新生成和访问控制见 [Deb、RPM 和 pacman 组合仓库](../repositories/hosted-proxy-group.md#debrpm-和-pacman-组合仓库)。
 
 ## 限制与行为
 
@@ -138,6 +138,6 @@ echo "deb [signed-by=/etc/apt/keyrings/GROUP.gpg] HOST/repos/GROUP bookworm main
 | `apt update` 返回 `401` | 私有仓库。把该主机加进 `/etc/apt/auth.conf.d/`,令牌作为密码。 |
 | `400 invalid deb package` | `.deb` 控制文件无法读取,或名称、版本、架构无效。 |
 | 上传返回 `409 CONFLICT` | 相同 SHA-256 或 `name_version_arch` 已存在。先删除它,或提升版本。 |
-| 上传返回 `405` | 仓库是代理仓库或聚合仓库。上传到托管仓库。 |
+| 上传返回 `405` | 仓库是代理仓库或组合仓库。上传到托管仓库。 |
 | 新上传的还没有列出 | 索引在改动后约 500 ms 重新生成。再次运行 `apt update`。 |
-| 聚合仓库不提供某个公共软件包 | 某个托管成员持有该名称。把 `merge_proxy_versions` 设为 `true` 来合并。 |
+| 组合仓库不提供某个公共软件包 | 某个托管成员持有该名称。把 `merge_proxy_versions` 设为 `true` 来合并。 |

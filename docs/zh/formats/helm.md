@@ -8,17 +8,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/helm.md)
 
-在经典的 chart 仓库里托管 Helm chart,并带一个生成的 `index.yaml`,用普通的 HTTP `POST` 上传 chart。用托管仓库存放你自己的 chart,用代理缓存上游的 chart 仓库,用聚合把若干个放到一个 URL 之后。
+在经典的 chart 仓库里托管 Helm chart,并带一个生成的 `index.yaml`,用普通的 HTTP `POST` 上传 chart。用托管仓库存放你自己的 chart,用代理缓存上游的 chart 仓库,用组合把若干个放到一个 URL 之后。
 
 | 项 | 值 |
 |---|---|
 | 仓库 URL | `HOST/repos/REPO` |
 | 索引 | `HOST/repos/REPO/index.yaml` |
 | 格式 id | `helm` |
-| 仓库类型 | 托管、代理、聚合 |
+| 仓库类型 | 托管、代理、组合 |
 | 默认上游(代理) | 无 |
 
-仓库类型见[托管、代理、聚合](../repositories/hosted-proxy-group.md)。
+仓库类型见[托管、代理、组合](../repositories/hosted-proxy-group.md)。
 
 ## 配置客户端
 
@@ -30,7 +30,7 @@ helm repo update
 helm install my-release REPO/my-chart
 ```
 
-用户名被忽略。令牌是密码。对代理或聚合仓库,用 `HOST/repos/PROXY_OR_GROUP` 作为 URL。
+用户名被忽略。令牌是密码。对代理或组合仓库,用 `HOST/repos/PROXY_OR_GROUP` 作为 URL。
 
 ## 发布
 
@@ -102,17 +102,17 @@ helm pull jetstack/cert-manager --version 1.15.0
 - Helm 自己挑选最新版本,所以没有指针移动。
 - 索引的 `ETag` 随阈值变化,并且每 5 分钟随时钟变化。已经足够老的 chart 会出现,而不会得到陈旧的 `304`。
 
-## 聚合
+## 组合
 
-Helm 聚合是一个有序列表,由托管和代理 Helm 成员组成,位于一个仓库 URL 之后。
+Helm 组合是一个有序列表,由托管和代理 Helm 成员组成,位于一个仓库 URL 之后。
 
-- `index.yaml` 是成员 chart 的并集。一个名称和版本只列出一次,来自第一个拥有它的成员,摘要也一样。chart URL 指向聚合仓库。
+- `index.yaml` 是成员 chart 的并集。一个名称和版本只列出一次,来自第一个拥有它的成员,摘要也一样。chart URL 指向组合仓库。
 - chart 下载和 `.prov` 文件来自第一个拥有它们的成员。
 - 托管成员优先赢得软件包名:当某个可读的托管成员持有某个 chart 名称时,索引只列出它的托管版本,该名称的下载也只来自托管成员。见[托管成员优先赢得软件包名](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
-- 某个成员失败,或有其他成员贡献时提供无法读取的索引,它就被忽略。没有任何贡献者时,聚合返回 `404`;若有成员失败则返回 `502`。去掉了失败成员的索引以 `Cache-Control: no-store` 提供,且不带 `ETag`。
-- 带代理成员的聚合只列出该代理列出的内容。
+- 某个成员失败,或有其他成员贡献时提供无法读取的索引,它就被忽略。没有任何贡献者时,组合返回 `404`;若有成员失败则返回 `502`。去掉了失败成员的索引以 `Cache-Control: no-store` 提供,且不带 `ETag`。
+- 带代理成员的组合只列出该代理列出的内容。
 - 只提供 `index.yaml` 和 `charts/<file>`。托管成员的 chart 列表(`GET /charts`)不暴露。
-- 向聚合上传返回 `405`。请上传到托管成员,并通过聚合读取。
+- 向组合上传返回 `405`。请上传到托管成员,并通过组合读取。
 
 ## 限制与行为
 
@@ -130,7 +130,7 @@ Helm 聚合是一个有序列表,由托管和代理 Helm 成员组成,位于一�
 | `helm push` 或 multipart 上传失败 | 服务端期望请求体是原始的 `.tgz` | 用上面的 `curl --data-binary` 命令 |
 | `409 chart version already exists` | chart 版本不可变 | 提升 `version` |
 | `413 chart too large` | 归档超过 100 MiB | 缩小 chart |
-| 上传时返回 `405` | 目标是代理或聚合仓库 | 上传到托管仓库 |
+| 上传时返回 `405` | 目标是代理或组合仓库 | 上传到托管仓库 |
 | 代理索引中缺少 chart | 对 `min_age_hours` 来说太年轻、被策展规则阻止,或只列出 `oci://` URL | 检查规则和上游索引 |
 | 通过代理下载 chart 返回 `403` | 最小发布时长或策展规则隐藏了该版本 | 等待,或请管理员修改规则 |
 | 通过代理下载 chart 返回 `502` | 摘要不匹配,或上游失败且 chart 未被缓存 | 重试;检查上游 |

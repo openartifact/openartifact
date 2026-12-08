@@ -8,13 +8,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/composer.md)
 
-把 Composer 仓库当作私有 PHP 包仓库:Composer 通过 `packages.json` 和 Composer 仓库 v2 元数据(`p2/`)安装,你以 dist zip 发布软件包。代理镜像 `repo.packagist.org`(或任何 Composer 仓库 v2),聚合仓库合并托管和代理仓库。
+把 Composer 仓库当作私有 PHP 包仓库:Composer 通过 `packages.json` 和 Composer 仓库 v2 元数据(`p2/`)安装,你以 dist zip 发布软件包。代理镜像 `repo.packagist.org`(或任何 Composer 仓库 v2),组合仓库合并托管和代理仓库。
 
 | 项 | 值 |
 |---|---|
 | 仓库 URL | `HOST/repos/REPO`(Composer 读取 `HOST/repos/REPO/packages.json`) |
 | 格式 id | `composer` |
-| 仓库类型 | 托管、代理、聚合 |
+| 仓库类型 | 托管、代理、组合 |
 | 默认上游(代理) | `https://repo.packagist.org` |
 
 一个仓库为每个软件包版本存储一个 dist zip。软件包由小写的 `vendor/name` 标识,取自 zip 内 `composer.json` 的 `name` 字段。权限、配额、[回收站](../operations/trash.md)、Webhook 和[清理](../repositories/cleanup-and-quotas.md)都与其他格式一样工作。
@@ -129,7 +129,7 @@ composer require VENDOR/NAME
 
 用 `repo_type: "proxy"` 创建代理。不给 `upstream_url` 时默认是 `https://repo.packagist.org`。对于私有 Packagist、Satis 或 Private Packagist,把 `upstream_url` 设为提供 `p2/` 的实例。客户端使用与托管仓库相同的 `HOST/repos/REPO` URL 和 `composer.json`。代理是只读的,所以没有发布。要用它代替 Packagist,就把 `"packagist.org": false` 加进项目的 `repositories`。
 
-代理和聚合仓库只提供 `packages.json` 和 `p2/`。`list.json`、`search.json` 和上传路由应答 `404`。
+代理和组合仓库只提供 `packages.json` 和 `p2/`。`list.json`、`search.json` 和上传路由应答 `404`。
 
 - **`packages.json`** 由 OpenArtifact 生成。它只指名代理自己的 `metadata-url`,别的什么都没有。它没有 `available-packages`,因为上游无法枚举。Packagist 从与元数据不同的主机提供 `list.json` 和 `search.json`,所以这里它们应答 `404`。
 - **元数据**从上游获取,并按仓库 TTL 原样缓存。上游宕机时,服务端继续提供陈旧条目。每次请求时它把每个版本的 `dist.url` 改写为 `HOST/repos/REPO/dists/VENDOR/NAME/VERSION/REF.zip`。`source`、`dist.reference`、`dist.shasum` 及其他一切保持上游发布时的样子,所以 Composer 仍能端到端校验 `shasum`。
@@ -160,19 +160,19 @@ composer require VENDOR/NAME
 
 <a id="group-repositories"></a>
 
-## 聚合
+## 组合
 
-聚合仓库合并托管的和代理的 `composer` 仓库。它在 `HOST/repos/GROUP` 提供,链接指向自身。
+组合仓库合并托管的和代理的 `composer` 仓库。它在 `HOST/repos/GROUP` 提供,链接指向自身。
 
-- **`packages.json`** 是聚合仓库自己的,带它自己的 `metadata-url`。只有当每个成员都是托管仓库时,它才列出 `available-packages`(成员列表的并集,已排序)。Composer 把该列表当作完整的,而代理无法保证这一点。
+- **`packages.json`** 是组合仓库自己的,带它自己的 `metadata-url`。只有当每个成员都是托管仓库时,它才列出 `available-packages`(成员列表的并集,已排序)。Composer 把该列表当作完整的,而代理无法保证这一点。
 - **版本**按顺序跨成员合并,以归一化版本为键。较早的成员在版本重复时胜出,所以私有的 `1.0.0` 绝不会被公开版本替换。
 - **稳定和 dev 文档**(`NAME.json` 和 `NAME~dev.json`)分别合并,因为 Composer 分别请求它们。
-- **dist** 链接到聚合仓库。下载按顺序询问各成员。只有发布了该版本的成员才有带该引用的 dist,所以版本被列出的那个成员提供它。`source` 块保持成员发布时的样子。
+- **dist** 链接到组合仓库。下载按顺序询问各成员。只有发布了该版本的成员才有带该引用的 dist,所以版本被列出的那个成员提供它。`source` 块保持成员发布时的样子。
 - **托管成员赢得软件包名。** 如果某个可读的托管成员持有某个软件包(稳定或 dev 版本),就只有托管成员提供它,所以公开软件包无法遮蔽私有软件包。只有 dev 版本的托管软件包也会隐藏代理的稳定版本。把 `merge_proxy_versions` 设为 `true` 可以关闭这一行为。见[托管成员赢得软件包名](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
-- **失败的成员。** 在其他成员仍有贡献时,失败的成员会被忽略。此时服务端提供部分文档,带 `Cache-Control: no-store` 且没有 `ETag`。当只有失败的成员可能拥有该软件包时,聚合仓库应答 `502`,而不是 `404`。
-- **最小发布时长与策展。** 聚合仓库读取代理的渲染结果,所以它不列出也不提供被隐藏的版本。
+- **失败的成员。** 在其他成员仍有贡献时,失败的成员会被忽略。此时服务端提供部分文档,带 `Cache-Control: no-store` 且没有 `ETag`。当只有失败的成员可能拥有该软件包时,组合仓库应答 `502`,而不是 `404`。
+- **最小发布时长与策展。** 组合仓库读取代理的渲染结果,所以它不列出也不提供被隐藏的版本。
 - **不合并。** `list.json` 和 `search.json` 应答 `404`。
-- 聚合仓库是只读的。配额、发布和删除只适用于托管仓库。
+- 组合仓库是只读的。配额、发布和删除只适用于托管仓库。
 
 ## 限制与行为
 
@@ -191,6 +191,6 @@ composer require VENDOR/NAME
 | 发布时返回 `400` | `composer.json` 缺失,它的 `name` 与 URL 不符,或版本无效。 | 检查 zip 布局和 URL。 |
 | Composer 拒绝该仓库 | URL 是纯 `http`。 | 使用 HTTPS,或运行 `composer config secure-http false`。 |
 | `401` | 缺少令牌。 | 用用户 `token` 和你的令牌设置 `http-basic`。 |
-| `list.json` 或 `search.json` 返回 `404` | 仓库是代理或聚合仓库。 | 改用 `composer require` 或 `composer show`。 |
+| `list.json` 或 `search.json` 返回 `404` | 仓库是代理或组合仓库。 | 改用 `composer require` 或 `composer show`。 |
 | 代理上的 dist 返回 `403` | 最小发布时长或策展隐藏了该版本。 | 等到它足够旧,或更改规则。 |
 | 代理上的 dist 返回 `502` | 下载与上游 `shasum` 不匹配。 | 重试;如果持续出现,说明上游提供了不同的文件。 |

@@ -8,13 +8,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 > 简体中文 · [English](../../formats/raw.md)
 
-把 Raw 仓库当作按路径寻址的通用文件存储,任何文件类型都行。托管仓库存储你上传的内容,代理仓库按键路径从上游镜像文件,聚合仓库提供第一个拥有该路径的成员。
+把 Raw 仓库当作按路径寻址的通用文件存储,任何文件类型都行。托管仓库存储你上传的内容,代理仓库按键路径从上游镜像文件,组合仓库提供第一个拥有该路径的成员。
 
 | 项 | 值 |
 |---|---|
 | 仓库 URL | `HOST/repos/raw/REPO/<path>` |
 | 格式 id | `raw` |
-| 仓库类型 | 托管、代理、聚合;见[托管、代理、聚合](../repositories/hosted-proxy-group.md) |
+| 仓库类型 | 托管、代理、组合;见[托管、代理、组合](../repositories/hosted-proxy-group.md) |
 | 默认上游(代理) | 无;必须提供 `upstream_url` |
 
 ## 配置客户端
@@ -80,17 +80,17 @@ Raw 代理按键路径从 `upstream_url` 镜像文件。用 `"format":"raw","rep
 - Raw 文件可变,所以不把任何内容当作不可变。每个文件按 `cache_ttl_seconds`(默认 1 小时)缓存,之后重新获取。
 - 把 `retain_cached_files` 设为 `true` 则改为永久保留每个已缓存的文件。此后不再询问上游,上游删除它时也继续保留,并且永不淘汰。未声明长度的响应会被拒绝。见[保留文件](../repositories/hosted-proxy-group.md#保留文件)。
 - Raw 代理对 `If-None-Match` 返回 `304`。
-- 继续提供陈旧副本、负缓存和上游地址的规则见[托管、代理、聚合](../repositories/hosted-proxy-group.md)。
+- 继续提供陈旧副本、负缓存和上游地址的规则见[托管、代理、组合](../repositories/hosted-proxy-group.md)。
 
 ### 最小发布时长与策展
 
 两者都不适用于 Raw 代理。API 接受 `curation_mode` 和 `min_age_hours`,但它们不起作用,因为 Raw 上游不给版本标注日期,也没有可匹配的软件包名。支持这两项功能的格式见[最小发布时长](../repositories/hosted-proxy-group.md#最短发布时长)和[软件包策展](../repositories/hosted-proxy-group.md#软件包策展)。
 
-## 聚合
+## 组合
 
-Raw 聚合仓库按成员顺序返回第一个拥有该路径的成员,托管或代理皆可。版本不合并,`merge_proxy_versions` 对 Raw 不起作用。其他格式上的该设置见[托管成员优先赢得软件包名](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
+Raw 组合仓库按成员顺序返回第一个拥有该路径的成员,托管或代理皆可。版本不合并,`merge_proxy_versions` 对 Raw 不起作用。其他格式上的该设置见[托管成员优先赢得软件包名](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
 
-聚合仓库的 URL 与托管仓库相同:`HOST/repos/raw/GROUP/<path>`。
+组合仓库的 URL 与托管仓库相同:`HOST/repos/raw/GROUP/<path>`。
 
 ## 限制与行为
 
@@ -103,7 +103,7 @@ Raw 聚合仓库按成员顺序返回第一个拥有该路径的成员,托管或
 
 ## 把 Raw 用作 OSTree 远程仓库
 
-Raw 仓库可以以 `archive` 模式托管一个经典(非容器)[OSTree](https://ostreedev.github.io/ostree/) 仓库。它就是一棵通过 HTTP 提供的普通文件树。这一点已用 libostree 手工针对托管、代理和聚合 Raw 仓库测试过。
+Raw 仓库可以以 `archive` 模式托管一个经典(非容器)[OSTree](https://ostreedev.github.io/ostree/) 仓库。它就是一棵通过 HTTP 提供的普通文件树。这一点已用 libostree 手工针对托管、代理和组合 Raw 仓库测试过。
 
 ```sh
 ostree init --repo=repo --mode=archive
@@ -128,7 +128,7 @@ ostree pull oa os/x86_64/tiny
 - 私有仓库需要在远程 URL 中带凭据:`http://<USERNAME>:<TOKEN>@HOST/repos/raw/REPO/ostree`。没有凭据时,拉取会在 `summary.sig` 上以 `HTTP 401` 结束。
 - `ostree pull` 不需要 `Range` 或条件请求。
 - 对公开 OSTree 仓库做代理可用:`ostree remote refs`、`ostree pull --commit-metadata-only` 和 `--subpath` 都已针对 `https://dl.flathub.org/repo` 试过。
-- 聚合仓库提供第一个拥有该路径的成员,所以每个聚合仓库只保留一个 OSTree 仓库。
+- 组合仓库提供第一个拥有该路径的成员,所以每个组合仓库只保留一个 OSTree 仓库。
 
 代理会把每个文件(包括对象)按 `cache_ttl_seconds` 缓存。上游的新提交要在已缓存的 `summary` 和 `refs/heads/...` 过期后才可见。对于更新频繁的仓库,请用较短的 TTL,例如 60。
 

@@ -154,7 +154,7 @@ bench-out/oabench load -state bench-out/state.json \
 - Go 的 `@v/list` 用一条查询检查所有版本的隔离状态。
 - PostgreSQL 的 JIT 编译器(`jit`,默认开启)只在长时间分析型查询上划算;目录汇总和安全汇总属于 100-300 ms 的查询,而每次编译要花 15-20 ms。对拥有大仓库的部署,建议 `jit = off`(`ALTER DATABASE openartifact SET jit = off`)。
 - npm worker 从版本号和一条在 SQL 里读取的弃用标志算出 `latest` dist-tag,所以一次发布不会加载该软件包的每个清单。
-- 聚合仓库的请求用一条查询解析其成员,而不是每个成员一条。
+- 组合仓库的请求用一条查询解析其成员,而不是每个成员一条。
 
 ### 下载计数器
 
@@ -201,7 +201,7 @@ Cargo、NuGet、APK、Nix 和 Terraform 会在 `package_files.download_count` �
 
 ### 渲染元数据缓存与压缩
 
-大型生成文档不会按请求重建。某个 crate 的 Cargo 稀疏索引条目、conda `repodata.json`、Helm `index.yaml` 和 RubyGems specs 索引(`specs.4.8.gz`、`latest_specs.4.8.gz`、`prerelease_specs.4.8.gz`)的校验值(ETag)来自对现有行的一个廉价指纹(行数加上其 ID 的与顺序无关的哈希,一个窄索引范围,不做 blob 连接)。匹配的 `If-None-Match` 在加载任何行之前就回 304。未命中时渲染一次,文档保存在进程级缓存里,最多 64 MiB(按最近最少使用淘汰,每个文档同一时刻只渲染一次);同一个缓存也存放 `maven-metadata.xml` 和 npm packument,前者的校验和被缓存,且只按请求的算法计算;聚合仓库合并后的 npm packument 以其成员文档的摘要为键缓存。超过预算四分之一的文档按请求渲染而不缓存。缓存键嵌入指纹,所以发布、删除、移入回收站或撤回都会产生新键(隔离只拦截下载,下载每次请求都检查且从不缓存),旧的渲染绝不会被送出;副本各有独立缓存,无需协调。
+大型生成文档不会按请求重建。某个 crate 的 Cargo 稀疏索引条目、conda `repodata.json`、Helm `index.yaml` 和 RubyGems specs 索引(`specs.4.8.gz`、`latest_specs.4.8.gz`、`prerelease_specs.4.8.gz`)的校验值(ETag)来自对现有行的一个廉价指纹(行数加上其 ID 的与顺序无关的哈希,一个窄索引范围,不做 blob 连接)。匹配的 `If-None-Match` 在加载任何行之前就回 304。未命中时渲染一次,文档保存在进程级缓存里,最多 64 MiB(按最近最少使用淘汰,每个文档同一时刻只渲染一次);同一个缓存也存放 `maven-metadata.xml` 和 npm packument,前者的校验和被缓存,且只按请求的算法计算;组合仓库合并后的 npm packument 以其成员文档的摘要为键缓存。超过预算四分之一的文档按请求渲染而不缓存。缓存键嵌入指纹,所以发布、删除、移入回收站或撤回都会产生新键(隔离只拦截下载,下载每次请求都检查且从不缓存),旧的渲染绝不会被送出;副本各有独立缓存,无需协调。
 
 文本元数据(上述文档、Cargo 搜索、npm 版本清单、NuGet 服务索引、搜索与注册页、PyPI simple 页与 JSON)和控制面 API 的 JSON(`/api/v1/**`,小 84-90%)会做 zstd 或 gzip 编码(当客户端的 `Accept-Encoding` 把 zstd 排得至少和 gzip 一样高时用 zstd;q 值会被尊重),带 `Vary: Accept-Encoding` 和压缩形式上的弱 ETag。小于 1 KiB 的响应体、HEAD、Range、Content-Disposition 下载、`Cache-Control: no-transform` 以及已编码的响应按原样通过。缓存文档只压缩一次。blob、制品和 Range 请求从不压缩。RubyGems specs 文件本身已是 gzip 文件,按原样发送。
 
@@ -222,11 +222,11 @@ NuGet 注册索引的 ETag 取自该软件包各行的 ID 和版本,这些它本
 | Terraform `versions` 文档(模块与 provider) | 该模块或 provider 的现有行 | 发布、删除、移入回收站、恢复 |
 | npm packument(完整与精简) | 该软件包的 `packages.updated_at` | 发布、撤回发布、dist-tag 变更、弃用、清单编辑、移入回收站、恢复 |
 | `maven-metadata.xml` 与校验和 | 元数据 blob 的 SHA-256 | 产生不同字节的再生 |
-| npm 聚合合并 | 它所合并的成员文档的 SHA-256 | 任一成员文档发生变化 |
+| npm 组合合并 | 它所合并的成员文档的 SHA-256 | 任一成员文档发生变化 |
 
 npm packument 的校验值由写入数据的语句递增,而不是由它们的调用者:创建、编辑或删除版本,设置或删除 dist-tag,以及把版本移入回收站、恢复或清除,无论走哪条代码路径(上传处理器、回收站、备份恢复),都在同一语句或事务里更新 `packages.updated_at`。
 
-隔离和仓库封禁从不改变列表。它们在一次制品被下载时(403)生效,对于被封禁的代理仓库或聚合仓库成员,则在请求被服务时生效,所以无需失效。渲染结果若因其来源的某部分读不到而缺少数据(一个 nuspec 不可读的 NuGet 包、一个失败的聚合仓库成员),会带 `Cache-Control: no-store` 且无校验值发送一次,且不留在缓存里,所以它不会在故障结束后继续存在。
+隔离和仓库封禁从不改变列表。它们在一次制品被下载时(403)生效,对于被封禁的代理仓库或组合仓库成员,则在请求被服务时生效,所以无需失效。渲染结果若因其来源的某部分读不到而缺少数据(一个 nuspec 不可读的 NuGet 包、一个失败的组合仓库成员),会带 `Cache-Control: no-store` 且无校验值发送一次,且不留在缓存里,所以它不会在故障结束后继续存在。
 
 ### 审计日志分页
 
