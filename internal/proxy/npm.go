@@ -307,11 +307,12 @@ func (s *Service) findNPMRelease(ctx context.Context, repo *models.Repository, p
 var NPMHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 	Serve: (*Service).serveNPM,
 	// Tarballs (<pkg>/-/<file>), not packuments.
-	Immutable:  func(key string) bool { return strings.HasSuffix(keyName(key), ".tgz") && strings.Contains(key, "/-/") },
-	IsMetadata: func(key string) bool { return !strings.Contains(key, "/-/") },
-	BlobPath:   presign.NPMBlobPath,
-	Published:  (*Service).npmPublished,
-	Versions:   (*Service).npmVersions,
+	Immutable:   func(key string) bool { return strings.HasSuffix(keyName(key), ".tgz") && strings.Contains(key, "/-/") },
+	IsMetadata:  func(key string) bool { return !strings.Contains(key, "/-/") },
+	BlobPath:    presign.NPMBlobPath,
+	Published:   (*Service).npmPublished,
+	Versions:    (*Service).npmVersions,
+	PackageKeys: (*Service).npmPackageKeys,
 }
 
 // npmPublished dates version of pkg from the cached full packument.
@@ -344,4 +345,9 @@ func (s *Service) npmVersions(ctx context.Context, repo *models.Repository, pkg 
 	}
 
 	return out, true
+}
+
+// npmPackageKeys is Hooks.PackageKeys: the cache key of the abbreviated and the full packument.
+func (s *Service) npmPackageKeys(_ context.Context, _ *models.Repository, pkg string) []string {
+	return []string{npmPackumentKey(pkg, true), npmPackumentKey(pkg, false)}
 }

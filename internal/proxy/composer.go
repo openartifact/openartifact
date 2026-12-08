@@ -324,11 +324,12 @@ var ComposerHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 	// serveComposerDist checks the rules on the name and version of the path.
 	CurationFromPath: true,
 	// Dists of released versions; the reference in their key names the content.
-	Immutable:  composerDistImmutable,
-	IsMetadata: func(key string) bool { return !strings.HasPrefix(key, composerDistDir) },
-	BlobPath:   presign.ComposerBlobPath,
-	Published:  (*Service).composerPublished,
-	Versions:   (*Service).composerVersions,
+	Immutable:   composerDistImmutable,
+	IsMetadata:  func(key string) bool { return !strings.HasPrefix(key, composerDistDir) },
+	BlobPath:    presign.ComposerBlobPath,
+	Published:   (*Service).composerPublished,
+	Versions:    (*Service).composerVersions,
+	PackageKeys: (*Service).composerPackageKeys,
 }
 
 // composerPublished dates version of the package name from the cached p2
@@ -353,4 +354,10 @@ func (s *Service) composerPublished(ctx context.Context, repo *models.Repository
 	}
 
 	return time.Time{}, false
+}
+
+// composerPackageKeys is Hooks.PackageKeys: the cache key of the p2 document of the
+// releases (a package without dev versions has no dev document).
+func (s *Service) composerPackageKeys(_ context.Context, _ *models.Repository, name string) []string {
+	return []string{composerDoc(name, false).key}
 }

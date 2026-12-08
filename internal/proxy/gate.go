@@ -208,6 +208,31 @@ func (s *Service) CachedVersions(ctx context.Context, repo *models.Repository, p
 	return h.Versions(s, ctx, repo, pkg)
 }
 
+// PackageMissing reports whether the upstream of proxy repository repo is known
+// to have no package pkg: the negative cache holds a fresh answer, 404 or 410,
+// to the fetch of the document that lists its versions (Hooks.PackageKeys). It
+// reads the cache alone and never fetches, so it is false when nothing was
+// asked of the upstream yet, when the answer has expired, when the repository
+// negative-caches nothing and for a format with no such document. A failure to reach the upstream is never recorded, so
+// it never makes a package missing.
+func (s *Service) PackageMissing(ctx context.Context, repo *models.Repository, pkg string) bool {
+	h, found := hooks.Lookup(repo.Format)
+	if !found || h.PackageKeys == nil {
+		return false
+	}
+
+	now := time.Now()
+
+	for _, key := range h.PackageKeys(s, ctx, repo, pkg) {
+		entry, err := s.db.GetProxyCacheEntry(ctx, repo.ID, key)
+		if err == nil && entry != nil && entry.StatusCode == http.StatusNotFound && entry.ExpiresAt.After(now) {
+			return true
+		}
+	}
+
+	return false
+}
+
 // VersionKey is the form two spellings of one version of format share, by
 // which a version a client names is looked up among those the metadata lists
 // (Hooks.VersionKey); version itself for a format that spells each version one

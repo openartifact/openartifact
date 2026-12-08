@@ -76,10 +76,22 @@ database:
   downloadCountFlushInterval: 5s
 
 storage:
-  # type: filesystem | s3 | gcs | azure | garage | seaweedfs | oci
+  # type: filesystem | s3 | gcs | azure | garage | seaweedfs | oci | github-actions
   type: "filesystem"
   # Free-form backend options (env: STORAGE_OPTIONS=key=value,key=value).
   # options: {}
+  # For GitHub Actions Cache v2 (ephemeral CI only):
+  # type: github-actions
+  # options:
+  #   prefix: openartifact-blob-v1
+  #   publish: "false"
+  #   publishMode: "on-close" # or "immediate" to upload while the job runs
+  #   flushTimeout: "2m" # how long shutdown may upload pending blobs, 1s to 1h
+  #   concurrentJobs: "30"
+  #   concurrentPublishers: "1"
+  #   maxLocalBytes: "4294967296"
+  #   maxBlobBytes: "1073741824"
+  # Pass ACTIONS_RESULTS_URL and ACTIONS_RUNTIME_TOKEN from the job environment.
   path: "/var/lib/artifacts"
   # S3 / S3-compatible:
   # type: s3
@@ -236,8 +248,8 @@ ai:
   provider: "openai"   # openai | azure | ollama | custom (custom needs baseUrl)
   # baseUrl: "https://api.openai.com/v1"
   # apiKey: "CHANGE_ME"
-  model: "gpt-4o-mini"
-  maxTokens: 1024
+  model: "gpt-6-luna"
+  maxTokens: 4096
   timeoutSecs: 30
   # systemPrompt: ""  # leave empty to use built-in prompt
 
@@ -280,6 +292,14 @@ workers:
   # long fails the fetch and releases the requests waiting on it (reset on every
   # read; 0 disables).
   proxyUpstreamStallTimeout: 60s
+  # Proxy repositories: fetch upstreams through the forward proxy named by the
+  # HTTP_PROXY, HTTPS_PROXY and NO_PROXY environment variables, for networks
+  # whose only egress is a forward proxy. A literal private or metadata IP
+  # address in an upstream URL is still refused, but a host name that goes
+  # through the proxy is resolved by the proxy, so its egress policy is the SSRF
+  # boundary for those upstreams. Hosts NO_PROXY sends direct are still checked
+  # at connect time. Default false (upstreams are dialled directly).
+  proxyUpstreamEnvProxy: false
   # Go proxy and group repositories relay the checksum database under
   # /repos/<name>/sumdb/<host>/ (the GOPROXY sumdb protocol). Only these hosts are
   # relayed (always over https); any other host is 404. An empty list turns the

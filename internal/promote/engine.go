@@ -95,6 +95,11 @@ type Params struct {
 	// Force replaces conflicting content in the target (to its trash) instead
 	// of failing; the caller has checked the principal may override immutability.
 	Force bool
+	// DryRun runs the whole promotion (conflicts, quarantine, license policy,
+	// quota) and rolls it back instead of committing: the report says what a
+	// real promotion would do, nothing is recorded, charged or notified, and
+	// Report.Promotion is nil.
+	DryRun bool
 }
 
 // ItemReport is what happened to one bundle item.
@@ -113,6 +118,7 @@ type ItemReport struct {
 
 // Report is the outcome of a successful promotion.
 type Report struct {
+	// Promotion is the recorded promotion; nil for a dry run.
 	Promotion *models.BundlePromotion
 	Items     []ItemReport
 	// Copied, Existing and Replaced count artifacts written, already present
@@ -125,7 +131,8 @@ type Report struct {
 // changed. Promoting the same bundle to the same stage again is rejected by
 // the stage check, but a promotion retried after a partial client-side failure
 // is idempotent because artifacts already present with the same content are
-// counted as existing rather than conflicting.
+// counted as existing rather than conflicting. A dry run (Params.DryRun) does
+// the same work and then rolls it back.
 func (e *Engine) Promote(ctx context.Context, p Params) (*Report, error) {
 	if len(p.Items) == 0 {
 		return nil, ErrEmpty
@@ -152,6 +159,16 @@ func (e *Engine) Promote(ctx context.Context, p Params) (*Report, error) {
 	report, total, regen, err := e.copyItems(ctx, tx, p, srcs)
 	if err != nil {
 		return nil, err
+	}
+
+	if p.DryRun {
+		// The reservation protocol below is for a commit; a dry run only looks
+		// at the quota, and the deferred rollback discards the copied rows.
+		if err := e.precheck(ctx, p.Target.ID, total); err != nil {
+			return nil, err
+		}
+
+		return report, nil
 	}
 
 	// The reservation commits on its own, outside tx (it must be atomic across

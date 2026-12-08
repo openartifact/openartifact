@@ -101,6 +101,7 @@ var SwiftHooks = Hooks{
 	Coordinates:      swiftCoordinates,
 	Published:        (*Service).swiftPublishedAt,
 	Versions:         (*Service).swiftVersions,
+	PackageKeys:      (*Service).swiftPackageKeys,
 	Immutable:        func(key string) bool { return strings.HasSuffix(key, swiftArchiveExt) },
 	IsMetadata:       func(key string) bool { return !strings.HasSuffix(key, swiftArchiveExt) },
 }
@@ -903,4 +904,14 @@ func (s *Service) swiftVersions(ctx context.Context, repo *models.Repository, pk
 	}
 
 	return out, len(out) > 0
+}
+
+// swiftPackageKeys is Hooks.PackageKeys: the cache key of the release list of the package.
+func (s *Service) swiftPackageKeys(_ context.Context, repo *models.Repository, pkg string) []string {
+	scope, name, ok := swift.SplitID(pkg)
+	if !ok {
+		return nil
+	}
+
+	return []string{s.swiftListDoc(repo, swift.Path{Kind: swift.KindList, Scope: scope, Name: name}).key}
 }

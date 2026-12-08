@@ -101,6 +101,8 @@ Authorization is per tool, not per HTTP method. The HTTP layer only requires an 
 |---|---|
 | all repository-scoped tools except below | `read` on the repository |
 | `trigger_ai_analysis` | `write` on the repository |
+| `copy_artifacts` | `read` on the source at each artifact's path and `write` on the target |
+| `move_artifacts` | as `copy_artifacts`, plus `delete` on the source at each artifact's path |
 | `get_vulnerabilities`, `get_licenses`, `get_sbom` | global `manage` (administrator), matching the REST scan, license and SBOM endpoints, plus `read` |
 | `get_repository_activity` | `read` on the repository; the categories `cleanup`, `settings`, `curation` and `federation` also need repository admin (a global administrator, or a maintainer of its project) |
 
@@ -108,7 +110,7 @@ Token `scopes` restrict as everywhere. A repository you cannot read behaves as i
 
 ### Read-only token
 
-An agent that should only look, never trigger analyses, needs a token limited to `read`. A token's `scopes` are permission-target IDs and only narrow what its owner holds, so the owner must hold the read-only target too. As an administrator:
+An agent that should only look, never trigger analyses or copy and move artifacts, needs a token limited to `read`. A token's `scopes` are permission-target IDs and only narrow what its owner holds, so the owner must hold the read-only target too. As an administrator:
 
 ```sh
 # 1. a read-only target covering every repository (use a narrower repository_filter to limit further)
@@ -120,11 +122,11 @@ curl -sS -X POST HOST/api/v1/permission-targets/<TARGET_ID>/assignments -H 'Auth
   -H 'Content-Type: application/json' -d '{"principal_type":"user","principal_id":"<USER_ID>"}'
 ```
 
-Then, in a login session of that user, create the token with `"scopes":["<TARGET_ID>"]` (**Settings > Access tokens**, or `POST /api/v1/auth/tokens`, see [authentication](../security/authentication.md#api-tokens)). The token can then read repositories and packages but `trigger_ai_analysis`, `get_vulnerabilities`, `get_licenses` and `get_sbom` are refused, and `get_repository_activity` leaves out the administrator categories.
+Then, in a login session of that user, create the token with `"scopes":["<TARGET_ID>"]` (**Settings > Access tokens**, or `POST /api/v1/auth/tokens`, see [authentication](../security/authentication.md#api-tokens)). The token can then read repositories and packages but `trigger_ai_analysis`, `copy_artifacts`, `move_artifacts`, `get_vulnerabilities`, `get_licenses` and `get_sbom` are refused, and `get_repository_activity` leaves out the administrator categories.
 
 ## Tools
 
-Sixteen tools. Arguments are validated against each tool's JSON schema and unknown arguments are rejected; numeric limits are clamped (`0` or omitted means the default).
+Eighteen tools. Arguments are validated against each tool's JSON schema and unknown arguments are rejected; numeric limits are clamped (`0` or omitted means the default).
 
 | Tool | Purpose |
 |---|---|
@@ -133,7 +135,7 @@ Sixteen tools. Arguments are validated against each tool's JSON schema and unkno
 | `list_packages(repository, format?, page?, limit?)` | packages of any format, newest first (`limit` default 20, max 100): id, name, version, format, arch, size, sha256, filename, created_at |
 | `get_package(repository, name)` | all versions of an exact package name with filename, sha256, size, created_at and download URL (`<BASE_URL>/api/v1/repositories/{repo}/packages/{id}/download`). Scans at most 5,000 listing entries and returns at most 200 versions; `truncated: true` when a bound was hit |
 | `get_vulnerabilities(repository, package?, version?)` | severity counts (`critical`, `high`, `medium`, `low`, `unknown`), scan counters (`scanned_packages`, `vulnerable_packages`, `pending_scans`, `failed_scans`, which counts `failed` and `partial` scans) and the most severe findings from stored scans, sorted by severity then CVSS, max 100 (`findings_truncated`); summaries cut at 500 bytes, 5 references per finding. Administrators only (global `manage`) |
-| `client_setup(repository)` | `base_url` and configure/publish commands per client; credentials are `<USERNAME>` / `<TOKEN>` placeholders. Same snippets as the web UI |
+| `client_setup(repository)` | `base_url` and configure/publish commands per client; credentials are `<USERNAME>` / `<TOKEN>` placeholders. Same snippets as the web UI and the [REST endpoint](ci.md#configure-package-clients-from-a-script) |
 | `search_artifacts(query, repository?, format?)` | case-insensitive substring match on name, version, arch and filename over *recent* packages only: the newest 50 of one repository, or the newest 20 of each readable repository, stopping at 50 hits. Not a full-text index; use `GET /api/v1/search` for that. Without `repository`, `query` takes the qualifiers of `GET /api/v1/search` (`name:`, `format:`, `repo:`, `project:`, `project_role:`, `prop:KEY=VALUE`) with the same rules: an unknown `project_role`, more than 50 `project:` or `project_role:` values, or a malformed or 11th `prop:` is a tool error |
 | `list_ai_analyses(repository_id, status?, license_concern?, limit?, offset?)` | stored AI analyses of a repository; `status` is `pending`, `processing`, `completed` or `failed` (anything else is a tool error); `license_concern` is the string `'true'` to keep only artifacts with `REVIEW_REQUIRED` license status; `limit` default 20, max 100 |
 | `get_artifact_analysis(repository_id, artifact_id)` | one stored AI analysis |
@@ -175,9 +177,26 @@ The answer is the one of `GET /api/v1/repositories/{name}/availability` (see [mi
 
 The three AI tools take the repository **UUID** (`repository_id`), not its name, and `artifact_id` is the package/component ID. They only produce results when AI analysis is enabled; see [AI analysis](ai-analysis.md).
 
+### Copy and move
+
+`copy_artifacts(repository, target, items, dry_run?)` and `move_artifacts(repository, target, items, dry_run?)` [copy or move artifacts](../repositories/copy-and-move.md) from the hosted repository `repository` into the hosted repository `target`, as `oa cp`, `oa mv` and the REST routes do, with the same permission checks, refusals, audit events and webhooks. `items` lists 1 to 500 entries, each `{package, version}` or `{sha256, path?}`.
+
+- `dry_run` defaults to `true`, unlike the REST API: the result reports what would happen and nothing is changed. Nothing is written until the agent calls again with `dry_run: false`, which it should only do after showing the user the report and getting a yes.
+- The result is the REST report: `copied`, `existing` and `replaced` counts, the artifacts per item and, for a move, `moved`.
+- There is no `force`. Replacing conflicting content in the target, or moving a release out of a repository with immutable releases, is left to an administrator in the web UI or the CLI.
+- A refusal is a tool error naming the REST error code and the reason, for example `artifact_conflict: ...` or `forbidden: write access to the target repository is required`.
+
 ### Results and annotations
 
-Results are JSON with snake_case keys, returned as `structuredContent` and as the same JSON in a text block. Every tool advertises an `outputSchema` and `annotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). All tools are read-only and idempotent except `trigger_ai_analysis` (`readOnlyHint: false`, `destructiveHint: false`, `idempotentHint: false`, `openWorldHint: true` because it calls the AI provider). Annotations are hints for clients, not a security boundary: enforcement is the permission check above.
+Results are JSON with snake_case keys, returned as `structuredContent` and as the same JSON in a text block. Every tool advertises an `outputSchema` and `annotations` (`title`, `readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`). All tools are read-only and idempotent except:
+
+| Tool | `readOnlyHint` | `destructiveHint` | `idempotentHint` | `openWorldHint` |
+|---|---|---|---|---|
+| `trigger_ai_analysis` | `false` | `false` | `false` | `true` (it calls the AI provider) |
+| `copy_artifacts` | `false` | `false` | `true` (the same content again is `existing`) | `false` |
+| `move_artifacts` | `false` | `true` (the source files go to the trash) | `false` | `false` |
+
+Annotations are hints for clients, not a security boundary: enforcement is the permission check above.
 
 ### Untrusted content
 
@@ -195,20 +214,21 @@ The [openartifact-agent-plugin](https://github.com/openartifact/openartifact-age
 
 | Skill | What the agent does |
 |---|---|
-| `configure-project` | points Composer, npm, pip and other package managers at a repository, keeping the token out of the project |
+| `configure-project` | points Composer, npm, pip, Go, Cargo, SwiftPM, pub, R, CocoaPods, Git LFS and other package managers at a repository, for installing and publishing (also through a group's deploy target), keeping the token out of the project |
 | `check-dependency` | checks a version before adding or upgrading it, and picks one the repository serves |
-| `check-lockfile` | checks every dependency of a `composer.lock`, `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`, `pylock.toml`, `Cargo.lock`, `Gemfile.lock`, `packages.lock.json` or `go.sum` in one `check_dependencies` call |
-| `find-artifact` | finds packages across repositories by name, project, project role or property |
-| `explain-install-failure` | turns a `403` or `404` into the reason, and a fix that respects it |
+| `check-lockfile` | checks every dependency of a `composer.lock`, `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`, `pylock.toml`, `Cargo.lock`, `Gemfile.lock`, `packages.lock.json`, `go.sum`, `Package.resolved`, `pubspec.lock`, `renv.lock` or `Podfile.lock` in one `check_dependencies` call |
+| `find-artifact` | finds packages across repositories by name, project, project role, property or AI tag |
+| `explain-install-failure` | turns a `403` or `404` into the reason, and a fix that respects it; finds who trashed or quarantined a version that used to install; says which repository refused a publish and why |
+| `review-artifact-security` | reports a version's vulnerabilities (ranked by CISA KEV and EPSS), licenses that need review and SBOM components, and its AI analysis |
 
-The skills only read, and tell the agent never to work around a hold (no public-registry fallback). In Claude Code:
+The skills only call read tools of this server, and tell the agent never to work around a hold (no public-registry fallback). In Claude Code:
 
 ```sh
 claude plugin marketplace add openartifact/openartifact-agent-plugin
 claude plugin install openartifact@openartifact
 ```
 
-Then set the server URL and an access token with `/plugin configure openartifact@openartifact` inside Claude Code. Claude Code keeps the token in secure storage. A [read-only token](#read-only-token) is enough.
+Then set the server URL and an access token with `/plugin configure openartifact@openartifact` inside Claude Code. Claude Code keeps the token in secure storage. A [read-only token](#read-only-token) is enough. `review-artifact-security` gets scan results only with an administrator's token, as `get_vulnerabilities`, `get_licenses` and `get_sbom` require; with a read-only token it reports the AI analysis and whether a version is held back.
 
 `check-lockfile` uses the `check_dependencies` tool. On a server without that tool, it checks the direct dependencies one by one instead.
 

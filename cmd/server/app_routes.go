@@ -12,7 +12,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/openartifact/openartifact/internal/api"
 	"github.com/openartifact/openartifact/internal/attestation"
-	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/backup"
 	"github.com/openartifact/openartifact/internal/dtrack"
 	formatdocker "github.com/openartifact/openartifact/internal/format/docker"
@@ -38,7 +37,7 @@ type publicHandlers struct {
 // registerPublicRoutes mounts the routes that need no authentication: login,
 // SSO callbacks, system info, branding, the OpenAPI document and the MCP
 // resource metadata.
-func (a *app) registerPublicRoutes() error {
+func (a *app) registerPublicRoutes() {
 	cfg, db, log := a.cfg, a.db, a.log
 	w := &a.web
 	router, evaluator := w.router, w.evaluator
@@ -46,12 +45,7 @@ func (a *app) registerPublicRoutes() error {
 	w.public.auth = api.NewAuthHandler(db, log, evaluator, w.trustedProxies).WithBaseURL(cfg.BaseURL)
 	w.public.auth.RegisterPublic(router)
 
-	hmacKey, err := auth.ResolveHMACKey(context.Background(), db, cfg.Auth.HMACKey, log)
-	if err != nil {
-		return a.fail("failed to resolve the SSO HMAC key", err)
-	}
-
-	w.hmacKey = hmacKey
+	hmacKey := w.hmacKey
 
 	api.NewOIDCHandler(db, log, evaluator, hmacKey, cfg.BaseURL).WithTrustedProxies(w.trustedProxies).RegisterPublic(router)
 	api.NewSAMLHandler(db, log, evaluator, hmacKey, cfg.BaseURL, cfg).WithTrustedProxies(w.trustedProxies).RegisterPublic(router)
@@ -80,8 +74,6 @@ func (a *app) registerPublicRoutes() error {
 	// RFC 9728 protected-resource metadata of the MCP endpoint: public, outside
 	// the authenticated router so clients can discover how to authenticate.
 	a.registerMCPMetadata(router)
-
-	return nil
 }
 
 // newAuthedRouter creates the router every authenticated API and repository
@@ -293,6 +285,7 @@ func (a *app) mountFormats(repoDispatch *repodispatch.Dispatcher) error {
 
 	plugin.MountIsolated(authed, hosted, repoDispatch.Middleware)
 	plugin.MountOCI(authed, hosted, repoDispatch.OCIMiddleware)
+	api.NewRegistryTokenHandler(a.web.registryTokens).Register(authed)
 	plugin.RegisterAPIRoutes(authed, hosted)
 
 	a.log.Infow("Repository HTTP handlers registered")
@@ -309,6 +302,7 @@ func (a *app) registerRepositoryRoutes() {
 		WithBlobStore(a.store.blobs).
 		WithPublisher(w.webhook).
 		WithGroupMetadata(w.groupMeta).
+		WithUpstreamEnvProxy(a.cfg.Workers.ProxyUpstreamEnvProxy).
 		WithTasks(a.tasks)
 	if a.cfg.Federation.Enabled {
 		repoHandler.WithFederation(a.feat.fed.store)
@@ -327,6 +321,8 @@ func (a *app) registerRepositoryRoutes() {
 
 	curationHandler.RegisterAuthed(authedAPI)
 
+	api.NewClientSetupHandler(db, log, evaluator, a.cfg.ClientBaseURL()).RegisterAuthed(authedAPI)
+
 	api.NewDockerGCHandler(db, log, evaluator, w.dockerGC).RegisterAuthed(authedAPI)
 
 	api.NewTrashHandler(db, log, evaluator).
@@ -339,11 +335,12 @@ func (a *app) registerRepositoryRoutes() {
 	// The retention purge worker is started above; the manual purge lives in
 	// TrashHandler.
 
-	api.NewCopyMoveHandler(db, log, evaluator).
+	copyMove := api.NewCopyMoveHandler(db, log, evaluator).
 		WithPublisher(w.webhook).
 		WithWorkers(w.metadata).
-		WithLicenseFiles(db, a.store.blobs).
-		RegisterAuthed(authedAPI)
+		WithLicenseFiles(db, a.store.blobs)
+	copyMove.RegisterAuthed(authedAPI)
+	a.setMCPCopyMover(copyMove)
 
 	api.NewBundlesHandler(db, log, evaluator).
 		WithGPGKeys(w.gpgKeys).

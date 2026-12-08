@@ -44,6 +44,10 @@ var (
 	errCheckResponse      = errors.New("unexpected availability response")
 	errCheckUnknownStatus = errors.New("unexpected availability response: unknown status (a newer server? update oa)")
 	errNoDev              = errors.New("--no-dev: the lockfile does not record which dependencies are development-only")
+	// errNoFetch: a CRAN proxy lists no versions, so the check answers unknown for
+	// what it proxies whatever it has cached; warming it would change nothing.
+	errNoFetch = errors.New("--fetch: a CRAN proxy cannot tell which versions its upstream has, " +
+		"so fetching changes no answer; check without --fetch")
 )
 
 // checkReason is one reason of an availability result.
@@ -120,18 +124,24 @@ func newCheckCmd(a *app) *cobra.Command {
 		Use:   "check <repo> --lockfile FILE",
 		Short: "Check a lockfile's dependencies against a repository before installing",
 		Long: "Read the package versions a lockfile pins (composer.lock, package-lock.json, npm-shrinkwrap.json, " +
-			"pnpm-lock.yaml, yarn.lock, poetry.lock, uv.lock, pylock.toml, Cargo.lock, Gemfile.lock, packages.lock.json or go.sum) " +
+			"pnpm-lock.yaml, yarn.lock, poetry.lock, uv.lock, pylock.toml, Cargo.lock, Gemfile.lock, packages.lock.json, go.sum, " +
+			"Package.resolved, pubspec.lock, renv.lock or Podfile.lock) " +
 			"and ask " +
 			"the repository, usually the group your package manager uses, whether it will serve each of them: available, " +
-			"held (by a curation rule, the minimum age, a quarantine or the license policy, with the reason), not_found or " +
-			"unknown (a proxy that has not cached the package's metadata yet). Local, linked, bundled and git or file " +
+			"held (by a curation rule, the minimum age, a quarantine or the license policy, with the reason), not_found (no such " +
+			"version; also a package the upstream of a proxy answered 404 or 410 for, which the proxy remembers) or " +
+			"unknown (a proxy that has not cached the package's metadata yet and has no such answer). Local, linked, bundled and git or file " +
 			"dependencies are skipped. REQUIRED BY lists the locked packages that require a dependency (\"-\" when none does, " +
 			"so the project requires it itself); a package the project also requires directly is not marked as such, and a " +
-			"pylock.toml that lists no dependencies (uv export, pip lock) or a go.sum has no REQUIRED BY column. " +
+			"pylock.toml that lists no dependencies (uv export, pip lock), a go.sum, a Package.resolved, a pubspec.lock or an " +
+			"renv.lock of renv before 1.0 has no REQUIRED BY column. " +
 			"Reading needs read access on the repository.\n\n" +
 			"A proxy only knows the packages it has fetched, so on a fresh proxy most answers are unknown. --fetch first " +
 			"requests each package's metadata through the repository, as the package manager would, so the proxies " +
-			"behind it fetch and cache it from their upstreams; then it checks.\n\n" +
+			"behind it fetch and cache it from their upstreams, and remember an upstream's 404 or 410 as not_found; then it " +
+			"checks. The server itself never asks an upstream, so one it cannot reach leaves a dependency unknown. " +
+			"A CRAN proxy cannot tell which versions its " +
+			"upstream has, so --fetch refuses a renv.lock.\n\n" +
 			"--vulnerabilities also lists the dependencies an advisory of the server's local OSV mirror affects, with the " +
 			"highest severity and the versions that fix them. The mirror covers cargo, go, maven, npm, nuget, pypi and " +
 			"rubygems; for another format, or a server whose mirror is off, the dependencies are reported as not checked.\n\n" +
@@ -147,10 +157,12 @@ func newCheckCmd(a *app) *cobra.Command {
 
 	path := cmd.Flags().
 		String("lockfile", "", "Lockfile to check: composer.lock, package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml, "+
-			"yarn.lock, poetry.lock, uv.lock, pylock.toml, Cargo.lock, Gemfile.lock, packages.lock.json or go.sum")
+			"yarn.lock, poetry.lock, uv.lock, pylock.toml, Cargo.lock, Gemfile.lock, packages.lock.json, go.sum, Package.resolved, "+
+			"pubspec.lock, renv.lock or Podfile.lock")
 	noDev := cmd.Flags().Bool("no-dev", false,
 		"Skip the dependencies the lockfile marks as development only "+
-			"(not with yarn.lock, Cargo.lock, Gemfile.lock, packages.lock.json, pylock.toml, go.sum or a poetry.lock of Poetry 1.5 to 1.8)")
+			"(not with yarn.lock, Cargo.lock, Gemfile.lock, packages.lock.json, pylock.toml, go.sum, Package.resolved, renv.lock, "+
+			"Podfile.lock or a poetry.lock of Poetry 1.5 to 1.8)")
 	failUnknown := cmd.Flags().Bool("fail-on-unknown", false, "Exit 1 also when the repository cannot tell (unknown)")
 	fetch := cmd.Flags().Bool("fetch", false, "First request each package's metadata through the repository, so its proxies cache it")
 	vulns := cmd.Flags().Bool("vulnerabilities", false, "Also list the dependencies an advisory of the server's local OSV mirror affects")
@@ -208,6 +220,10 @@ func runCheck(ctx context.Context, api *ciAPI, repo, path string, opts checkOpti
 
 	if opts.noDev && !lockfile.DevRecorded(kind, data) {
 		return checkReport{}, fmt.Errorf("%w: %s", errNoDev, path)
+	}
+
+	if opts.fetch && kind == lockfile.CRAN {
+		return checkReport{}, fmt.Errorf("%w: %s", errNoFetch, path)
 	}
 
 	deps, err := lockfile.Parse(kind, data)

@@ -66,6 +66,21 @@ func (a *app) setupStorage() error {
 	}
 
 	a.store.raw = raw
+	if cache, ok := raw.(*storage.GitHubActionsBlobStore); ok {
+		cache.SetMetrics(a.reg.GitHubCache)
+		cache.StartPublisher()
+		a.background(func(ctx context.Context) {
+			if err := cache.RemoteHealthCheck(ctx); err != nil {
+				a.log.Warnw("GitHub cache unavailable; local storage remains usable", "error", err)
+			}
+		})
+		// The flush window is the storage option flushTimeout; the store applies it.
+		a.onClose(func() {
+			if err := cache.ClosePublisher(context.Background()); err != nil {
+				a.log.Warnw("GitHub cache publication incomplete; local blobs retained", "error", err)
+			}
+		})
+	}
 
 	// On the filesystem backend the upload spools live next to the blobs, so
 	// storing one is a hard link instead of a second write.

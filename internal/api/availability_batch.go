@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -60,9 +61,11 @@ type BatchAvailabilityStore interface {
 //
 // One repository is judged like the GET judges it, and also says whether the
 // version exists: a hosted repository that stores no such version answers
-// not_found, a proxy whose cached metadata does not list it not_found, and a
-// proxy whose metadata is not cached (or whose format cannot list versions)
-// unknown.
+// not_found, a proxy whose cached metadata does not list it not_found, and so
+// is a proxy whose upstream answered 404 or 410 for the package (the answer sits
+// in the negative cache, proxy.Service.PackageMissing). A proxy whose metadata is
+// not cached and holds no such answer, or whose format cannot list versions, is
+// unknown: nothing has asked the upstream, and this check never does.
 //
 // A group follows the serving path (internal/group): a blocked group refuses
 // everything; nested groups, members of another format, blocked members and
@@ -72,8 +75,10 @@ type BatchAvailabilityStore interface {
 // decides it, held or not, because the member's 403 goes to the client. A proxy
 // member whose format refuses a curated version from the request path
 // (proxy.CuratesFromPath) decides a version its rules hide whether or not it has
-// it: that 403 does not depend on the metadata. Otherwise a proxy member whose
-// cache cannot say makes the answer unknown: it might have the version.
+// it: that 403 does not depend on the metadata. A proxy member
+// whose upstream is known to lack the package has none of its versions and is
+// passed over. Otherwise a proxy member whose cache cannot say makes the answer
+// unknown: it might have the version.
 //
 // A go proxy lists versions from "@v/list", which a build never requests and
 // which names no pseudo-version; a build caches the ".info" of each version it
@@ -169,10 +174,13 @@ type datedVersion struct {
 // cachedVersions is what the cached metadata of a proxy says about a package:
 // the versions it lists by proxy.VersionKey, each in the spelling the metadata
 // uses; ok is false when it cannot say (not cached, or the format lists no
-// versions).
+// versions). missing is true when ok is false because the upstream answered
+// 404 or 410 for the package and the negative cache still holds that answer:
+// the proxy has no version of it.
 type cachedVersions struct {
 	versions map[string]listedVersion
 	ok       bool
+	missing  bool
 }
 
 // listedVersion is a version the cached metadata lists, as it spells it.
@@ -413,6 +421,12 @@ func (b *availabilityBatch) advance(i int, need cacheNeed) {
 			return
 		}
 
+		// The upstream has no such package (its 404 is in the negative cache): the
+		// member has no version of it, whatever else a document of a version says.
+		if cv.missing {
+			continue
+		}
+
 		// The list does not name the version, or is not cached. A format that
 		// dates a version from a document of its own (go's ".info", which a build
 		// fetches without the list) has the version when that document is
@@ -488,6 +502,8 @@ func (b *availabilityBatch) readCached(ctx context.Context, need cacheNeed) erro
 			if b.published != nil {
 				if list, ok := b.published.CachedVersions(ctx, m, key.pkg); ok {
 					cv = cachedVersions{versions: listedVersions(m.Format, list), ok: true}
+				} else {
+					cv.missing = b.published.PackageMissing(ctx, m, key.pkg)
 				}
 			}
 
@@ -599,12 +615,18 @@ func (b *availabilityBatch) decideCurated(i int, m *models.Repository, hold cura
 func (b *availabilityBatch) notFoundResponse(i int) responses.AvailabilityResponse {
 	detail := "no member of the group has this version"
 
+	gone := b.missingUpstream(i)
+
 	switch {
 	case b.isGroup() && b.owned[i]:
 		detail = "a hosted member holds this package but not this version; with merge_proxy_versions off, proxies are not consulted"
+	case b.isGroup() && len(gone) > 0:
+		detail += "; the upstream of " + strings.Join(gone, ", ") + " answered that it has no such package"
 	case b.isGroup():
 	case b.repo.RepoType == repotype.Hosted:
 		detail = "the repository stores no such version"
+	case len(gone) > 0:
+		detail = "the upstream answered 404 or 410: it has no such package (the proxy remembers the answer for its negative cache TTL)"
 	default:
 		detail = "the cached upstream metadata does not list this version"
 	}
@@ -612,6 +634,20 @@ func (b *availabilityBatch) notFoundResponse(i int) responses.AvailabilityRespon
 	return responses.AvailabilityResponse{
 		Reasons: []responses.AvailabilityReason{{Source: sourceNotFound, Detail: detail}}, MinAge: minAgeOff,
 	}
+}
+
+// missingUpstream names the proxy members among those consulted for query i
+// whose upstream is known to have no such package.
+func (b *availabilityBatch) missingUpstream(i int) []string {
+	var names []string
+
+	for _, m := range b.candidates(i) {
+		if m.RepoType == repotype.Proxy && b.cached[cacheKey{m.ID, b.queries[i].Name}].missing {
+			names = append(names, m.Name)
+		}
+	}
+
+	return names
 }
 
 func blockedResponse() responses.AvailabilityResponse {

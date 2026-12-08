@@ -85,7 +85,7 @@ x-openartifact-env: &openartifact-env
 
 services:
   postgres:
-    image: docker.io/postgres:18-alpine@sha256:10a5c69a83035ab5239f5620d708520e8b28f5aa1f2b20143e6024532edadfb5
+    image: docker.io/postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
@@ -215,18 +215,16 @@ services:
   # do not publish these ports or reuse the values. Configs: docker/dex/. How to
   # point OpenArtifact at it: docs/security/sso.md#try-it-locally.
   openldap:
-    image: docker.io/osixia/openldap:1.5.0@sha256:18742e9c449c9c1afe129d3f2f3ee15fb34cc43e5f940a20f3399728f41d7c28
+    image: docker.io/osixia/openldap:2.6.15@sha256:b804ae8b3f3e50be7315916e929ad7b21897a2f7eb3a482096967f509c61d264
     profiles: [dex]
-    # Copy the mounted LDIF before the bootstrap edits it (the mount is read-only).
-    command: ["--copy-service"]
     restart: unless-stopped
     environment:
-      LDAP_ORGANISATION: Example
-      LDAP_DOMAIN: example.org
-      LDAP_ADMIN_PASSWORD: admin-dev
-      LDAP_TLS: "false"
+      OPENLDAP_BOOTSTRAP_ORGANIZATION: Example
+      OPENLDAP_BOOTSTRAP_SUFFIX: dc=example,dc=org
+      # admin-dev, the bindPW of docker/dex/config.yaml (slappasswd -h '{SSHA}').
+      OPENLDAP_BOOTSTRAP_DATA_ROOT_PASSWORD_HASHED: "{SSHA}lBEMHVcUCGrGBEDhGFYR1UrZGyknotkN"
     volumes:
-      - ./dex/seed.ldif:/container/service/slapd/assets/config/bootstrap/ldif/custom/50-seed.ldif:ro
+      - ./dex/seed.ldif:/container/services/openldap-bootstrap/assets/ldif/data/custom/50-seed.ldif:ro
     networks:
       - artifact-repo-network
 

@@ -10,6 +10,7 @@ import (
 	"context"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/openartifact/openartifact/internal/audit"
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/urlparams"
@@ -37,7 +38,54 @@ func NewSelfTokensHandler(db SelfTokensStore, log *logger.Logger, evaluator *aut
 func (h *SelfTokensHandler) Register(r chi.Router) {
 	r.Get("/api/v1/auth/tokens", h.handleList)
 	r.Post("/api/v1/auth/tokens", h.handleCreate)
+	r.Delete("/api/v1/auth/tokens/self", h.handleRevokeSelf)
 	r.Delete("/api/v1/auth/tokens/{id}", h.handleRevoke)
+}
+
+// handleRevokeSelf revokes the API token that authenticated the request, and
+// nothing else: the route names no token, so a token can end its own life (a
+// CI job that is done, a token that leaked into a log) but never reach another
+// one. Revoking any other token needs a login session (handleRevoke).
+func (h *SelfTokensHandler) handleRevokeSelf(w http.ResponseWriter, r *http.Request) {
+	p := currentPrincipal(r)
+	if p == nil || p.IsAnonymous || p.UserID == nil {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+		return
+	}
+
+	if !p.IsToken() || p.TokenID == "" {
+		writeError(
+			w,
+			http.StatusBadRequest,
+			"bad_request",
+			"this request is not authenticated with an API token; revoke a token by id with DELETE /api/v1/auth/tokens/{id}",
+		)
+		return
+	}
+
+	ctx := r.Context()
+
+	token, err := h.db.GetTokenByID(ctx, p.TokenID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+		return
+	}
+
+	// The token authenticated this request, so it exists and is its owner's.
+	if token == nil || token.UserID != *p.UserID {
+		writeError(w, http.StatusNotFound, "not_found", "token not found")
+		return
+	}
+
+	if err := h.db.RevokeToken(ctx, token.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+		return
+	}
+
+	auditAdmin(r, audit.ActionAuthTokenRevoked, "token", token.ID,
+		"token "+token.Name+" ("+token.Kind+") of "+p.Username+" revoked itself")
+
+	writeNoContent(w)
 }
 
 func (h *SelfTokensHandler) handleList(w http.ResponseWriter, r *http.Request) {

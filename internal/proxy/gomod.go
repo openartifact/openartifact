@@ -306,11 +306,22 @@ var GoHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 	IsMetadata: func(key string) bool {
 		return keyName(key) == "list" || strings.HasSuffix(key, "/@latest") || strings.HasPrefix(key, sumdbDir)
 	},
-	Published: (*Service).goInfoPublished,
-	Versions:  (*Service).goVersions,
+	Published:   (*Service).goInfoPublished,
+	Versions:    (*Service).goVersions,
+	PackageKeys: (*Service).goPackageKeys,
 	// A build fetches the ".info" of each version and never the list, which
 	// names no pseudo-version either.
 	VersionDated: true,
 	Unlisted:     module.IsPseudoVersion,
 	BlobPath:     presign.GoBlobPath,
+}
+
+// goPackageKeys is Hooks.PackageKeys: the cache key of the version list of the module.
+func (s *Service) goPackageKeys(_ context.Context, repo *models.Repository, mod string) []string {
+	escMod, err := module.EscapePath(mod)
+	if err != nil {
+		return nil
+	}
+
+	return []string{s.goDoc(repo, goListRequest(mod, escMod), versionGate{}).key}
 }

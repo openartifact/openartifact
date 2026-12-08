@@ -21,7 +21,6 @@ import (
 	"github.com/openartifact/openartifact/internal/crypto"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/base"
-	"github.com/openartifact/openartifact/internal/netutil"
 	"golang.org/x/net/publicsuffix"
 )
 
@@ -233,7 +232,7 @@ func (s *Service) ociDo(
 
 // ociRequest performs one upstream request with the given Authorization value.
 func (s *Service) ociRequest(ctx context.Context, repo *models.Repository, method, target, accept, authz string) (*http.Response, error) {
-	if err := netutil.ValidateOutboundURLContext(ctx, target); err != nil {
+	if err := s.validateOutbound(ctx, target); err != nil {
 		s.log.Warnw("docker proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", err)
 		return nil, outboundError(err)
 	}
@@ -352,7 +351,7 @@ func (s *Service) fetchToken(ctx context.Context, repo *models.Repository, targe
 	defer func() { base.CloseLog(resp.Body, s.log) }()
 
 	switch {
-	case resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests:
+	case upstreamUnavailable(resp.StatusCode):
 		s.log.Warnw("docker proxy token endpoint unavailable", "repo", repo.Name, "status", resp.StatusCode)
 		return cachedToken{}, errUpstreamDown
 	case resp.StatusCode != http.StatusOK:
@@ -394,7 +393,7 @@ func (s *Service) fetchToken(ctx context.Context, repo *models.Repository, targe
 // ociRequestBasic GETs a token endpoint, with the stored credentials as HTTP
 // Basic when the repository has any and withCreds allows sending them.
 func (s *Service) ociRequestBasic(ctx context.Context, repo *models.Repository, target string, withCreds bool) (*http.Response, error) {
-	if err := netutil.ValidateOutboundURLContext(ctx, target); err != nil {
+	if err := s.validateOutbound(ctx, target); err != nil {
 		s.log.Warnw("docker proxy token endpoint rejected by outbound URL policy", "repo", repo.Name, "error", err)
 		return nil, outboundError(err)
 	}

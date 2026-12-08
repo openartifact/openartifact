@@ -16,6 +16,7 @@ import (
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/middleware"
 	"github.com/openartifact/openartifact/internal/promote"
+	"github.com/openartifact/openartifact/internal/quota"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
@@ -184,16 +185,16 @@ func TestCopyErrorMapping(t *testing.T) {
 		{promote.ErrBadItem, http.StatusBadRequest, "validation_failed"},
 		{promote.ErrFormatMismatch, http.StatusBadRequest, "validation_failed"},
 		{promote.ErrNotHosted, http.StatusBadRequest, "validation_failed"},
-		{promote.ErrQuarantined, http.StatusForbidden, ""},
+		{promote.ErrQuarantined, http.StatusForbidden, "ARTIFACT_QUARANTINED"},
+		{quota.ErrExceeded, http.StatusInsufficientStorage, "quota_exceeded"},
 		{errors.New("boom"), http.StatusInternalServerError, "internal_error"},
 	}
 
 	for _, tc := range tests {
-		rw := httptest.NewRecorder()
-		h.writeError(rw, true, tc.err)
+		f := h.failure(true, tc.err)
 
-		if rw.Code != tc.want || !strings.Contains(rw.Body.String(), tc.code) {
-			t.Errorf("%v: %d %s, want %d %q", tc.err, rw.Code, rw.Body.String(), tc.want, tc.code)
+		if f.Status != tc.want || f.Code != tc.code {
+			t.Errorf("%v: %d %s, want %d %q", tc.err, f.Status, f.Code, tc.want, tc.code)
 		}
 	}
 }

@@ -19,7 +19,6 @@ import (
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/base"
-	"github.com/openartifact/openartifact/internal/netutil"
 	"github.com/openartifact/openartifact/internal/presign"
 	pkgansible "github.com/openartifact/openartifact/pkg/ansible"
 )
@@ -245,7 +244,7 @@ func (s *Service) ansibleVersionsTransform(ctx context.Context, repo *models.Rep
 func (s *Service) ansiblePage(ctx context.Context, repo *models.Repository, target string, offset int) (*pkgansible.VersionPage, error) {
 	pageURL := target + "?limit=" + strconv.Itoa(ansiblePageSize) + "&offset=" + strconv.Itoa(offset)
 
-	if verr := netutil.ValidateOutboundURLContext(ctx, pageURL); verr != nil {
+	if verr := s.validateOutbound(ctx, pageURL); verr != nil {
 		s.log.Warnw("proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", verr)
 		return nil, outboundError(verr)
 	}
@@ -485,9 +484,10 @@ func (s *Service) locateAnsibleTarball(
 
 // AnsibleHooks is the proxy hooks of the ansible format.
 var AnsibleHooks = Hooks{ //nolint:gochecknoglobals // format hook table
-	Serve:     (*Service).serveAnsible,
-	Published: (*Service).ansiblePublished,
-	Versions:  (*Service).ansibleVersions,
+	Serve:       (*Service).serveAnsible,
+	Published:   (*Service).ansiblePublished,
+	Versions:    (*Service).ansibleVersions,
+	PackageKeys: (*Service).ansiblePackageKeys,
 	// Tarballs, checked against the artifact sha256 of their version document.
 	Immutable:  func(key string) bool { return strings.HasPrefix(key, ansibleArtifactDir) },
 	IsMetadata: func(key string) bool { return !strings.HasPrefix(key, ansibleArtifactDir) },
@@ -523,4 +523,14 @@ func (s *Service) ansiblePublished(ctx context.Context, repo *models.Repository,
 	}
 
 	return time.Time{}, false
+}
+
+// ansiblePackageKeys is Hooks.PackageKeys: the cache key of the version list of the collection.
+func (s *Service) ansiblePackageKeys(_ context.Context, repo *models.Repository, collection string) []string {
+	namespace, name, ok := strings.Cut(collection, ".")
+	if !ok {
+		return nil
+	}
+
+	return []string{s.ansibleVersionsDoc(repo, pkgansible.Path{Namespace: namespace, Name: name}).key}
 }

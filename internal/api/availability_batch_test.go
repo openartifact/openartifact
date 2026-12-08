@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -90,9 +91,23 @@ type batchCache struct {
 	fakePublished
 
 	versions map[string]map[string][]proxy.DatedVersion
+	// missing marks the packages whose upstream 404 a proxy remembers.
+	missing map[string]map[string]bool
 
-	mu    sync.Mutex
-	reads map[cacheKey]int
+	mu           sync.Mutex
+	reads        map[cacheKey]int
+	missingReads map[cacheKey]int
+}
+
+func (c *batchCache) PackageMissing(_ context.Context, repo *models.Repository, pkg string) bool {
+	c.mu.Lock()
+	if c.missingReads == nil {
+		c.missingReads = map[cacheKey]int{}
+	}
+	c.missingReads[cacheKey{repo.ID, pkg}]++
+	c.mu.Unlock()
+
+	return c.missing[repo.ID][pkg]
 }
 
 func (c *batchCache) CachedVersions(_ context.Context, repo *models.Repository, pkg string) ([]proxy.DatedVersion, bool) {
@@ -309,6 +324,102 @@ func TestAvailabilityBatchGroup(t *testing.T) {
 
 			check(t, got, tc.want)
 		})
+	}
+}
+
+// TestAvailabilityBatchUpstreamNotFound: a proxy whose upstream answered 404 or
+// 410 for the package has no version of it, so the answer is not_found, not
+// unknown. A proxy that was never asked stays unknown.
+func TestAvailabilityBatchUpstreamNotFound(t *testing.T) {
+	gone := map[string]map[string]bool{
+		proxyP.ID: {"typo/pkg": true},
+		proxyQ.ID: {"typo/pkg": true, "acme/lib": true},
+	}
+
+	for _, tc := range []struct {
+		name    string
+		repo    *models.Repository
+		members []*models.Repository
+		query   []responses.AvailabilityQuery
+		want    []wantResult
+		detail  string
+	}{
+		{
+			"one proxy", proxyP, nil,
+			q("typo/pkg", "1.0.0", "unseen/pkg", "1.0.0", "monolog/monolog", "9.9.9"),
+			[]wantResult{
+				{StatusNotFound, "php-proxy", sourceNotFound}, {StatusUnknown, "php-proxy", sourceUnknown},
+				{StatusNotFound, "php-proxy", sourceNotFound},
+			},
+			"it has no such package",
+		},
+		{
+			"a group passes over the member that lacks the package", nil, []*models.Repository{proxyQ, proxyP},
+			q("monolog/monolog", "3.0.0", "acme/lib", "2.0.0"),
+			[]wantResult{{StatusAvailable, "php-proxy-2", ""}, {StatusAvailable, "php-proxy", ""}},
+			"",
+		},
+		{
+			"a group whose members all lack it", nil, []*models.Repository{proxyP, proxyQ},
+			q("typo/pkg", "1.0.0"),
+			[]wantResult{{StatusNotFound, "php", sourceNotFound}},
+			"php-proxy, php-proxy-2 answered that it has no such package",
+		},
+		{
+			"a group with a member nobody asked stays unknown", nil, []*models.Repository{proxyQ, hostedB, proxyP},
+			q("unseen/pkg", "1.0.0"),
+			[]wantResult{{StatusUnknown, "php-proxy-2", sourceUnknown}},
+			"",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			repo, st := tc.repo, &batchStore{}
+
+			if repo == nil {
+				repo, st = group(false, tc.members...)
+			}
+
+			st, cache := newBatchWorld(st)
+			cache.missing = gone
+
+			got, err := ExplainAvailabilityBatch(context.Background(), st, cache, repo, tc.query, readable)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			check(t, got, tc.want)
+
+			if tc.detail != "" {
+				if d := got.Results[0].Reasons[0].Detail; !strings.Contains(d, tc.detail) {
+					t.Errorf("detail = %q, want it to contain %q", d, tc.detail)
+				}
+			}
+		})
+	}
+}
+
+// TestAvailabilityBatchUpstreamNotFoundCost: the negative cache is read only for
+// a package whose metadata is not cached, once per proxy member and package,
+// however many versions of it are asked.
+func TestAvailabilityBatchUpstreamNotFoundCost(t *testing.T) {
+	st, cache := newBatchWorld(&batchStore{})
+	cache.missing = map[string]map[string]bool{proxyP.ID: {"typo/pkg": true}}
+
+	_, err := ExplainAvailabilityBatch(context.Background(), st, cache, proxyP,
+		q("typo/pkg", "1.0.0", "typo/pkg", "2.0.0", "typo/pkg", "3.0.0", "monolog/monolog", "3.0.0", "unseen/pkg", "1.0.0"), readable)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[cacheKey]int{{proxyP.ID, "typo/pkg"}: 1, {proxyP.ID, "unseen/pkg"}: 1}
+	if len(cache.missingReads) != len(want) {
+		t.Fatalf("negative cache reads = %v, want %v", cache.missingReads, want)
+	}
+
+	for k, n := range want {
+		if cache.missingReads[k] != n {
+			t.Errorf("negative cache reads = %v, want %v", cache.missingReads, want)
+		}
 	}
 }
 
@@ -607,6 +718,24 @@ func TestAvailabilityBatchGoVersions(t *testing.T) {
 	if got.Results[1].PublishedAt == "" {
 		t.Error("the pseudo-version is not dated by its .info")
 	}
+
+	// A module the upstream answered 404 or 410 for has no pseudo-version either.
+	cache.missing = map[string]map[string]bool{goProxy.ID: {"example.com/built": true}}
+
+	got, err = ExplainAvailabilityBatch(
+		context.Background(),
+		st,
+		cache,
+		goProxy,
+		q("example.com/built", "v1.3.0", "example.com/built", pseudo),
+		readable,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	check(t, got, []wantResult{{StatusNotFound, "go-proxy", sourceNotFound}, {StatusNotFound, "go-proxy", sourceNotFound}})
+	cache.missing = nil
 
 	// A format that lists every version is not asked version by version.
 	st2, cache2 := newBatchWorld(&batchStore{})

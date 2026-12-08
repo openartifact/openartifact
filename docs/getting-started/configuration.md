@@ -198,7 +198,7 @@ See [authentication](../security/authentication.md) and [RBAC](../security/rbac.
 | `OPENARTIFACT_BOOTSTRAP_ADMIN_TOKEN_FILE` | `bootstrap.adminTokenFile` | empty | File with an admin API token secret (`oa_pat_` + 32 to 128 characters), created as the token `bootstrap` on an empty instance |
 | `OPENARTIFACT_BOOTSTRAP_ADMIN_TOKEN_TTL` | `bootstrap.adminTokenTtl` | `0` | Lifetime of the bootstrap token; `0` = no expiry |
 | `OPENARTIFACT_BOOTSTRAP_GENERATED_PASSWORD_TTL` | `bootstrap.generatedPasswordTtl` | `24h` | How long a generated (printed) admin password is accepted at login; `0` = never expires |
-| `AUTH_HMAC_KEY` | `hmacKey` | generated once, persisted | Signs OIDC/SAML login state. Unset: a random key is generated once and stored in `system_settings` (shared by replicas); a configured value wins (**secret**) |
+| `AUTH_HMAC_KEY` | `hmacKey` | generated once, persisted | Signs OIDC/SAML login state and registry tokens. Unset: a random key is generated once and stored in `system_settings` (shared by replicas); a configured value wins (**secret**) |
 | `OPENARTIFACT_SAML_SP_CERT` | `samlSpCert` | empty | PEM certificate of the SAML service provider. Unset: a self-signed pair is generated once and persisted encrypted in `system_settings` (shared by replicas); regenerating it means re-registering the SP certificate at the IdP |
 | `OPENARTIFACT_SAML_SP_KEY` | `samlSpKey` | empty | PEM private key of the SAML service provider (**secret**). Unset together with the certificate: see above. Stored unencrypted when `OPENARTIFACT_SECRET_KEY` is unset |
 | `OPENARTIFACT_OIDC_SERVICEACCOUNT_TOKEN_FILE` | `oidcServiceAccountTokenFile` | `/var/run/secrets/kubernetes.io/serviceaccount/token` | Service account token sent as Bearer when a CI trust policy uses the `serviceaccount` discovery mode (a Kubernetes API server issuer); read again on every request |
@@ -319,8 +319,8 @@ Optional and off by default; see [AI analysis](../integrations/ai-analysis.md). 
 | `AI_PROVIDER` | `provider` | `openai` | `openai`, `azure`, `ollama` or `custom` (OpenAI-compatible endpoints); the admin API rejects other values |
 | `AI_BASE_URL` | `baseUrl` | empty | Endpoint; defaults to `https://api.openai.com/v1` (openai) or `http://localhost:11434/v1` (ollama); required for azure and custom |
 | `AI_API_KEY` | `apiKey` | empty | Provider key (**secret**) |
-| `AI_MODEL` | `model` | `gpt-4o-mini` | Model name |
-| `AI_MAX_TOKENS` | `maxTokens` | `1024` | Completion tokens per request |
+| `AI_MODEL` | `model` | `gpt-6-luna` | Model name |
+| `AI_MAX_TOKENS` | `maxTokens` | `4096` | Completion tokens per request |
 | `AI_TIMEOUT_SECS` | `timeoutSecs` | `30` | HTTP timeout in seconds |
 | `AI_SYSTEM_PROMPT` | `systemPrompt` | empty | Replace the built-in prompt |
 
@@ -352,6 +352,7 @@ Operational tunables. The defaults suit most installations; change them when the
 | `OPENARTIFACT_REPO_STATS_INTERVAL` | `workers.repoStatsInterval` | `15s` | Pause between passes of the worker that recomputes the repository list's package count, newest publication and security counts for the repositories that changed. The list lags uploads, deletes and scans by about this long (the stored size and quota are always current). Must be positive |
 | `OPENARTIFACT_PROXY_DOCKER_DIGEST_TTL` | `workers.proxyDockerDigestTtl` | `720h` | How long a Docker proxy keeps a digest-addressed manifest or blob after its last pull; see the note below |
 | `OPENARTIFACT_PROXY_UPSTREAM_STALL_TIMEOUT` | `workers.proxyUpstreamStallTimeout` | `1m` | How long a proxy upstream response may deliver no data before the fetch fails; `0` disables it |
+| `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY` | `workers.proxyUpstreamEnvProxy` | `false` | `true` sends proxy repository upstream fetches through the forward proxy named by `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`. See [Upstreams behind a forward proxy](../repositories/hosted-proxy-group.md#upstreams-behind-a-forward-proxy) |
 | `OPENARTIFACT_PROXY_GO_SUMDB_HOSTS` | `workers.proxyGoSumdbHosts` | `sum.golang.org` | Comma-separated checksum database hosts that Go proxy and group repositories relay under `/sumdb/<host>/`; any other host is `404`. Empty turns the relay off. See [Go modules](../formats/go.md#checksum-database-relay) |
 | `OPENARTIFACT_DOCKER_UPLOAD_TTL` | `workers.dockerUploadTtl` | `24h` | Age after which an unfinished Docker blob upload session and its data are removed; `0` disables the sweep. Must not be negative |
 | `OPENARTIFACT_DOCKER_UPLOAD_DIR` | `workers.dockerUploadDir` | `/tmp/openartifact/docker-uploads` | Directory where in-progress Docker blob uploads are kept when the blob store cannot hold them (the `oci` storage backend); every other backend keeps them in the blob store and ignores it. With `oci` and several replicas, mount it on a volume they share. See [Docker uploads](../formats/docker.md#push-behaviour) |

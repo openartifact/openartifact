@@ -41,7 +41,9 @@ type checkServer struct {
 }
 
 // checkRepos are the repositories the check server knows.
-var checkRepos = []string{"php", "npm", "pypi", "crates", "gems", "nuget", "go"} //nolint:gochecknoglobals // test fixture
+var checkRepos = []string{ //nolint:gochecknoglobals // test fixture
+	"php", "npm", "pypi", "crates", "gems", "nuget", "go", "swift", "pub", "cran", "cocoapods",
+}
 
 func newCheckServer(t *testing.T, status int) *checkServer {
 	t.Helper()
@@ -372,6 +374,10 @@ func TestCheckRefuses(t *testing.T) {
 			0, "does not record which dependencies"},
 		{"--no-dev with a Poetry 1.8 lockfile", []string{"check", "pypi", "--lockfile", filepath.Join(testdata, "poetry-1.8", "poetry.lock"), "--no-dev"},
 			0, "does not record which dependencies"},
+		{"--no-dev with Package.resolved", []string{"check", "swift", "--lockfile", filepath.Join(testdata, "Package.resolved"), "--no-dev"},
+			0, "does not record which dependencies"},
+		{"--fetch with renv.lock", []string{"check", "cran", "--lockfile", filepath.Join(testdata, "renv.lock"), "--fetch"},
+			0, "a CRAN proxy cannot tell"},
 		{"invalid lockfile", []string{"check", "php", "--lockfile", broken}, 0, "invalid lockfile"},
 		{"result missing", []string{"check", "php", "--lockfile", composerLock(t, []string{"short/a", "short/b"}, nil)}, 0, "unexpected availability response"},
 		{"server error", []string{"check", "php", "--lockfile", composerLock(t, []string{"ok/a"}, nil)}, http.StatusForbidden, "no read access"},
@@ -550,6 +556,11 @@ func TestCheckLockfiles(t *testing.T) {
 		{"Gemfile.lock", "gems", false, 5, 5, "/repos/gems/info/acme-xml"},
 		{"packages.lock.json", "nuget", false, 4, 4, "/repos/nuget/v3/package/acme.log.console/index.json"},
 		{"pylock.toml", "pypi", false, 13, 13, "/repos/pypi/simple/acme-http/"},
+		{"Package.resolved", "swift", false, 2, 2, "/repos/swift/swift/acme/logging"},
+		{"pubspec.lock", "pub", false, 3, 3, "/repos/pub/pub/api/packages/http_parser"},
+		{"pubspec.lock", "pub", true, 2, 2, "/repos/pub/pub/api/packages/http"},
+		// cocoapods: CocoaPods-version.yml first, then the shard of each pod.
+		{"Podfile.lock", "cocoapods", false, 6, 7, "/repos/cocoapods/CocoaPods-version.yml"},
 	} {
 		t.Run(fmt.Sprintf("%s no-dev=%v", tc.lock, tc.noDev), func(t *testing.T) {
 			srv := newCheckServer(t, 0)
@@ -568,6 +579,17 @@ func TestCheckLockfiles(t *testing.T) {
 				t.Errorf("metadata requests = %v, want %d with %s", srv.gets, tc.gets, tc.sample)
 			}
 		})
+	}
+}
+
+// TestCheckRenvLock: an renv.lock is checked without --fetch, with the
+// requirers its Requirements record.
+func TestCheckRenvLock(t *testing.T) {
+	srv := newCheckServer(t, 0)
+
+	res := runOA(t, srv.Server, "", "check", "cran", "--lockfile", filepath.Join("..", "..", "pkg", "lockfile", "testdata", "renv.lock"))
+	if res.code != 0 || !strings.Contains(res.stdout, "All 8 dependencies of") || len(srv.gets) != 0 {
+		t.Fatalf("exit %d, metadata requested %v, stdout %q, stderr %q", res.code, srv.gets, res.stdout, res.stderr)
 	}
 }
 
@@ -603,6 +625,11 @@ func TestMetadataPath(t *testing.T) {
 		{lockfile.GoSum, "example.com/a", "v0.0.0-20240613232115-7f521ea00fb8",
 			"/repos/r%2Fx/example.com/a/@v/v0.0.0-20240613232115-7f521ea00fb8.info"},
 		{lockfile.GoSum, "example.com/a", "v1.0.0-RC.1", "/repos/r%2Fx/example.com/a/@v/v1.0.0-%21r%21c.1.info"},
+		// Swift and pub repositories are served under a prefix of their format.
+		{lockfile.Swift, "acme.networking", "2.4.1", "/repos/swift/r%2Fx/acme/networking"},
+		{lockfile.Pub, "http_parser", "4.0.2", "/repos/pub/r%2Fx/api/packages/http_parser"},
+		// cocoapods: the shard of the MD5 of the name, in the CDN's default sharding.
+		{lockfile.CocoaPods, "Alamofire", "5.9.1", "/repos/r%2Fx/all_pods_versions_d_a_2.txt"},
 	} {
 		if got, ok := metadataPath("r/x", tc.kind, lockfile.Dep{Name: tc.name, Version: tc.version}); got != tc.want || !ok {
 			t.Errorf("metadataPath(%s, %s %s) = %q, %v; want %q", tc.kind, tc.name, tc.version, got, ok, tc.want)
@@ -681,6 +708,14 @@ func TestMetadataPathRefusesNonNames(t *testing.T) {
 		{lockfile.GoSum, "example.com/a?b"},
 		{lockfile.GoSum, "../x"},
 		{lockfile.GoSum, ""},
+		{lockfile.Swift, "acme"},
+		{lockfile.Swift, "acme.a.b"},
+		{lockfile.Swift, "../x.y"},
+		{lockfile.Pub, "a/b"},
+		{lockfile.Pub, "A-b"},
+		{lockfile.CocoaPods, "../x"},
+		{lockfile.CocoaPods, "a/b"},
+		{lockfile.CRAN, "httr"},
 	} {
 		if got, ok := metadataPath("r", tc.kind, lockfile.Dep{Name: tc.name, Version: "1.0.0"}); ok {
 			t.Errorf("metadataPath(%s, %q) = %q, want it refused", tc.kind, tc.name, got)

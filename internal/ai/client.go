@@ -29,6 +29,7 @@ var (
 	errAPIStatus    = errors.New("llm api returned non-200 status")
 	errAPIError     = errors.New("llm api returned an error")
 	errBadLLMOutput = errors.New("llm returned unparseable output")
+	errTruncated    = errors.New("llm hit the completion token limit before finishing its answer")
 )
 
 // ErrAPIKeyUndecryptable is returned by every request of a client whose stored
@@ -163,12 +164,50 @@ func NewClient(cfg Config) *Client {
 // Model returns the configured model name.
 func (c *Client) Model() string { return c.cfg.Model }
 
-// chatRequest is the OpenAI chat completions request body.
+// chatRequest is the OpenAI chat completions request body. The completion cap
+// is sent as max_tokens or as max_completion_tokens, never both, and the
+// temperature only for providers that accept it; see newChatRequest.
 type chatRequest struct {
-	Model       string        `json:"model"`
-	Messages    []chatMessage `json:"messages"`
-	MaxTokens   int           `json:"max_tokens,omitempty"`
-	Temperature float64       `json:"temperature"`
+	Model               string        `json:"model"`
+	Messages            []chatMessage `json:"messages"`
+	MaxTokens           int           `json:"max_tokens,omitempty"`
+	MaxCompletionTokens int           `json:"max_completion_tokens,omitempty"`
+	Temperature         *float64      `json:"temperature,omitempty"`
+}
+
+// jsonTemperature is the sampling temperature sent to providers that accept
+// one: low, for deterministic JSON output.
+const jsonTemperature = 0.1
+
+// newChatRequest builds the request body for the configured provider.
+//
+//   - openai: max_completion_tokens and no temperature. OpenAI's current chat
+//     models, reasoning models included, accept max_completion_tokens, while
+//     the reasoning ones reject max_tokens and any temperature other than the
+//     default. Reasoning tokens count against the cap.
+//   - azure: max_tokens and temperature, like ollama and custom. The client
+//     adds no api-version to the endpoint, and deployments on older versions
+//     (before 2024-09-01-preview) reject max_completion_tokens, so the shape
+//     that every existing deployment accepts is kept.
+//   - ollama, custom and any other OpenAI-compatible server: max_tokens and
+//     temperature, the pair every such server understands; many do not know
+//     max_completion_tokens.
+func newChatRequest(provider, model string, maxTokens int, messages []chatMessage) chatRequest {
+	req := chatRequest{Model: model, Messages: messages}
+
+	// An empty provider talks to api.openai.com (EffectiveBaseURL), so it
+	// gets the openai shape too.
+	if provider == "openai" || provider == "" {
+		req.MaxCompletionTokens = maxTokens
+
+		return req
+	}
+
+	temperature := jsonTemperature
+	req.MaxTokens = maxTokens
+	req.Temperature = &temperature
+
+	return req
 }
 
 type chatMessage struct {
@@ -182,6 +221,7 @@ type chatResponse struct {
 		Message struct {
 			Content string `json:"content"`
 		} `json:"message"`
+		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
 	Usage struct {
 		PromptTokens     int `json:"prompt_tokens"`
@@ -196,15 +236,10 @@ type chatResponse struct {
 // Analyze sends manifest text to the LLM and returns structured analysis.
 func (c *Client) Analyze(ctx context.Context, manifestText string) (*AnalysisResult, *UsageInfo, error) {
 	manifestText = truncateUTF8(manifestText, maxManifestBytes)
-	reqBody := chatRequest{
-		Model: c.cfg.Model,
-		Messages: []chatMessage{
-			{Role: "system", Content: c.systemPrompt},
-			{Role: "user", Content: manifestText},
-		},
-		MaxTokens:   c.cfg.MaxTokens,
-		Temperature: 0.1, // low temperature for deterministic JSON output
-	}
+	reqBody := newChatRequest(c.cfg.Provider, c.cfg.Model, c.cfg.MaxTokens, []chatMessage{
+		{Role: "system", Content: c.systemPrompt},
+		{Role: "user", Content: manifestText},
+	})
 
 	bodyBytes, err := json.Marshal(reqBody)
 	if err != nil {
@@ -254,6 +289,11 @@ func (c *Client) Analyze(ctx context.Context, manifestText string) (*AnalysisRes
 	}
 
 	content := strings.TrimSpace(chatResp.Choices[0].Message.Content)
+	if content == "" && chatResp.Choices[0].FinishReason == "length" {
+		// A reasoning model spent the whole cap on reasoning tokens.
+		return nil, nil, errTruncated
+	}
+
 	// Strip markdown code fences if the model ignores instructions
 	content = stripMarkdownFences(content)
 

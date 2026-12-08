@@ -271,6 +271,35 @@ func TestOIDCExchange_IssuesShortLivedDeployToken(t *testing.T) {
 	}
 }
 
+// The job gets the id of the token it can revoke with DELETE /auth/tokens/self,
+// and when the token expires.
+func TestOIDCExchange_ResponseNamesTheToken(t *testing.T) {
+	rig := newExchangeRig(t, nil)
+
+	rw := rig.exchange(rig.iss.token(t, nil))
+	if rw.Code != http.StatusOK {
+		t.Fatalf("exchange = %d: %s", rw.Code, rw.Body.String())
+	}
+
+	var resp oidcExchangeResponse
+	if err := json.Unmarshal(rw.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(rig.db.tokens) != 1 {
+		t.Fatalf("%d tokens stored, want 1", len(rig.db.tokens))
+	}
+
+	tok := rig.db.tokens[0]
+	if resp.ID == "" || resp.ID != tok.ID {
+		t.Errorf("response id = %q, want the stored token's %q", resp.ID, tok.ID)
+	}
+
+	if want := formatTime(tok.ExpiresAt.UTC()); resp.ExpiresAt != want {
+		t.Errorf("response expires_at = %q, want %q", resp.ExpiresAt, want)
+	}
+}
+
 // Whatever is wrong with the token, the caller sees the same response, so the
 // endpoint reveals nothing about issuers, policies, claims or accounts.
 func TestOIDCExchange_EveryRefusalLooksTheSame(t *testing.T) {

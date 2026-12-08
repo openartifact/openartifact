@@ -25,13 +25,15 @@ import (
 
 // promoteBundle copies the sealed bundle's items into targetRepo and moves the
 // bundle to toStage. The request is already authorized and the stage
-// transition validated; the promote engine does the copy atomically.
+// transition validated; the promote engine does the copy atomically. A dry run
+// reports what the copy would do and changes, audits and announces nothing.
 func (h *BundlesHandler) promoteBundle(
 	w http.ResponseWriter,
 	r *http.Request,
 	bundle *models.ReleaseBundle,
 	targetRepo *models.Repository,
 	toStage, notes string,
+	dryRun bool,
 ) {
 	ctx := r.Context()
 
@@ -56,9 +58,15 @@ func (h *BundlesHandler) promoteBundle(
 		Notes:    notes,
 		Promoter: promoter,
 		Force:    trash.ForceRequested(r) && trash.IsAdmin(ctx),
+		DryRun:   dryRun,
 	})
 	if err != nil {
 		h.writePromoteError(w, bundle, err)
+		return
+	}
+
+	if dryRun {
+		writeJSON(w, http.StatusOK, promotePreview(report, bundle, targetRepo, toStage, len(items)))
 		return
 	}
 
@@ -75,6 +83,32 @@ func promoteResponse(report *promote.Report) map[string]any {
 		"existing":  report.Existing,
 		"replaced":  report.Replaced,
 		"items":     report.Items,
+	}
+}
+
+// promotePreview renders the report of a dry run: the shape of a promotion
+// response, with the promotion that would be recorded (no id, status or times)
+// and dry_run set.
+func promotePreview(
+	report *promote.Report,
+	bundle *models.ReleaseBundle,
+	target *models.Repository,
+	toStage string,
+	items int,
+) map[string]any {
+	return map[string]any{
+		"dry_run": true,
+		"promotion": map[string]any{
+			"bundle_id":      bundle.ID,
+			"from_stage":     bundle.CurrentStage,
+			"to_stage":       toStage,
+			"target_repo_id": target.ID,
+			"item_count":     items,
+		},
+		"copied":   report.Copied,
+		"existing": report.Existing,
+		"replaced": report.Replaced,
+		"items":    report.Items,
 	}
 }
 
@@ -209,9 +243,22 @@ func promoteItemLabelOf(err error) string {
 }
 
 // writePromoteFailure answers the failures a bundle promotion and a copy or move
-// share, and reports whether err was one of them. retry is the 409 message of a
-// unique violation (a concurrent write to the target).
+// share, and reports whether err was one of them.
 func writePromoteFailure(w http.ResponseWriter, err error, which, retry string) bool {
+	f := promoteFailure(err, which, retry)
+	if f == nil {
+		return false
+	}
+
+	writeError(w, f.Status, f.Code, f.Message)
+
+	return true
+}
+
+// promoteFailure maps the failures a bundle promotion and a copy or move share,
+// or returns nil. retry is the 409 message of a unique violation (a concurrent
+// write to the target).
+func promoteFailure(err error, which, retry string) *TransferError {
 	var (
 		conflict *promote.ConflictError
 		blocked  *promote.LicenseBlockedError
@@ -224,31 +271,28 @@ func writePromoteFailure(w http.ResponseWriter, err error, which, retry string) 
 			code = "immutable_release"
 		}
 
-		writeError(w, http.StatusConflict, code, conflict.Error()+which)
+		return transferError(http.StatusConflict, code, conflict.Error()+which)
 	case errors.Is(err, quota.ErrExceeded):
-		quota.WriteExceeded(w)
+		return transferError(http.StatusInsufficientStorage, "quota_exceeded", quota.Message)
 	case errors.Is(err, promote.ErrQuarantined):
-		writeError(w, http.StatusForbidden, "ARTIFACT_QUARANTINED", "an item is quarantined in its source repository"+which)
+		return transferError(http.StatusForbidden, "ARTIFACT_QUARANTINED", "an item is quarantined in its source repository"+which)
 	case errors.As(err, &blocked):
-		writeError(w, http.StatusForbidden, "LICENSE_BLOCKED",
+		return transferError(http.StatusForbidden, "LICENSE_BLOCKED",
 			"a license policy of the target repository blocks "+strings.Join(blocked.Licenses, ", ")+which)
 	case errors.Is(err, promote.ErrLicenseUnreadable):
-		writeError(w, http.StatusUnprocessableEntity, licensepolicy.CodeMetadataUnreadable,
+		return transferError(http.StatusUnprocessableEntity, licensepolicy.CodeMetadataUnreadable,
 			"the target repository has a blocking license policy and the license of an item cannot be read from its package file"+which)
 	case errors.Is(err, promote.ErrDockerNotIndexed), errors.Is(err, promote.ErrDockerTagChanged):
-		writeError(
-			w,
+		return transferError(
 			http.StatusConflict,
 			"conflict",
 			"a docker image is not ready to be promoted (its references are not indexed yet, or a tag changed concurrently); retry later"+which,
 		)
 	case database.IsUniqueViolation(err):
-		writeError(w, http.StatusConflict, "artifact_conflict", retry)
+		return transferError(http.StatusConflict, "artifact_conflict", retry)
 	default:
-		return false
+		return nil
 	}
-
-	return true
 }
 
 func promoteItemLabel(item *promote.ItemError) string {

@@ -331,6 +331,7 @@ Copies every item of a sealed bundle into target_repo and moves the bundle to to
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `dry_run` | boolean | no | Check the promotion without making it: the response says what a real one would copy, and fails with the error a real one would, but nothing is copied, recorded, charged to the quota or announced (no audit event, no webhook). The caller needs the same permissions as for a real promotion. The quota check is advisory. |
 | `notes` | string | no | - |
 | `target_repo` | string | no | Repository to promote into. May be omitted when the pipeline stage fixes a repository. |
 | `to_stage` | string | no | - |
@@ -339,7 +340,7 @@ Copies every item of a sealed bundle into target_repo and moves the bundle to to
 
 | Status | Description | Body |
 |---|---|---|
-| `200` | Promoted | `application/json`: object |
+| `200` | Promoted, or with `dry_run` what would be promoted | `application/json`: object |
 | `400` | Invalid request, or an item's repository and the target are not hosted repositories of the same format | `application/json`: [Error](schemas.md#error) |
 | `403` | Not an admin; an item is quarantined in its source (ARTIFACT_QUARANTINED); or a license policy of the target blocks it (LICENSE_BLOCKED) | `application/json`: [Error](schemas.md#error) |
 | `404` | Bundle or target repository not found | `application/json`: [Error](schemas.md#error) |
@@ -353,6 +354,7 @@ Fields of the `200` response (`application/json`):
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `copied` | integer | no | Artifacts newly written to the target |
+| `dry_run` | boolean | no | Present and true when the request was a dry run |
 | `existing` | integer | no | Artifacts the target already held with the same content |
 | `items` | array of object | no | - |
 | `items[].artifact_path` | string | no | - |
@@ -376,7 +378,7 @@ Fields of the `200` response (`application/json`):
 | `items[].replaced[].size` | integer (int64) | no | - |
 | `items[].replaced[].version` | string | no | - |
 | `items[].sha256` | string | no | - |
-| `promotion` | object | no | The recorded bundle promotion (status success) |
+| `promotion` | object | no | The recorded bundle promotion (status success). For a dry run, the promotion that would be recorded: bundle_id, from_stage, to_stage, target_repo_id and item_count only. |
 | `replaced` | integer | no | Artifacts a forced promotion moved to the target's trash because they held different content |
 
 ### `GET /api/v1/bundles/{name}/{version}/promotions`

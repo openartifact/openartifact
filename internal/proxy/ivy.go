@@ -20,7 +20,6 @@ import (
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/base"
-	"github.com/openartifact/openartifact/internal/netutil"
 )
 
 // Ivy and sbt proxies mirror an upstream by path, like Maven and raw: the
@@ -163,7 +162,7 @@ func (s *Service) fetchIvyDigest(ctx context.Context, repo *models.Repository, k
 	ctx, cancel := context.WithTimeout(ctx, ivySidecarTimeout)
 	defer cancel()
 
-	if verr := netutil.ValidateOutboundURLContext(ctx, target); verr != nil {
+	if verr := s.validateOutbound(ctx, target); verr != nil {
 		return "", false, fmt.Errorf("checksum url: %w", verr)
 	}
 

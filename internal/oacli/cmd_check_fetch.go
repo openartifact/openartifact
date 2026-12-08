@@ -15,8 +15,11 @@ import (
 	"golang.org/x/mod/module"
 
 	pkgcargo "github.com/openartifact/openartifact/pkg/cargo"
+	pkgcocoapods "github.com/openartifact/openartifact/pkg/cocoapods"
 	pkgcomposer "github.com/openartifact/openartifact/pkg/composer"
 	"github.com/openartifact/openartifact/pkg/lockfile"
+	pkgpub "github.com/openartifact/openartifact/pkg/pub"
+	pkgswift "github.com/openartifact/openartifact/pkg/swift"
 )
 
 // fetchConcurrency bounds the metadata requests --fetch runs at once.
@@ -36,10 +39,17 @@ func warmMetadata(ctx context.Context, api *ciAPI, repo string, kind lockfile.Ki
 	var (
 		paths, extra []string
 		refused      = map[string]bool{}
+		shards       = pkgcocoapods.DefaultPrefixLengths
 	)
 
+	// cocoapods: the client reads how the pod list is sharded first, which also
+	// caches it in the proxy, then the shard of each pod.
+	if kind == lockfile.CocoaPods {
+		shards = cocoapodsShards(ctx, api, repo)
+	}
+
 	for _, d := range deps {
-		p, ok := metadataPath(repo, kind, d)
+		p, ok := metadataPathWith(repo, kind, d, shards)
 		if !ok {
 			refused[d.Name] = true
 			continue
@@ -96,24 +106,53 @@ func warmMetadata(ctx context.Context, api *ciAPI, repo string, kind lockfile.Ki
 	return &fetchSummary{Packages: len(paths) + len(refused), Failed: failed}
 }
 
-// metadataPath is the native path of the metadata document in repo that lists
+// metadataPathWith is the native path of the metadata document in repo that lists
 // d's version: composer's p2 document (p2/<name>~dev.json for a branch such as
 // dev-main or 1.x-dev, as Composer requests it), npm's packument (a scoped name
 // with its slash escaped, as npm requests it), the project page of the simple
 // API (Python, the name normalized by the lockfile), the sparse index file of a
 // crate, the compact index info file of a gem (as Bundler requests it), the
-// flat container version list of a NuGet package (as dotnet restore does) and
-// the ".info" of a go module version (as a build does; the version list never
-// names a pseudo-version).
+// flat container version list of a NuGet package (as dotnet restore does), the
+// ".info" of a go module version (as a build does; the version list never
+// names a pseudo-version), the release list of a Swift package, the package
+// document of a pub package and the shard of a pod (in the default sharding of
+// the CocoaPods CDN; --fetch reads the repository's own). A CRAN repository is
+// never warmed (errNoFetch).
 //
 // The name comes from the lockfile, which may be someone else's (a pull
 // request): it only ever fills the package part of the path, percent-escaped.
 // ok is false for a name that is not a package name of the format (an empty,
 // "." or ".." segment, a control character, a "/" where the format has none),
 // which is not requested.
-func metadataPath(repo string, kind lockfile.Kind, d lockfile.Dep) (string, bool) {
-	base := "/repos/" + escape(repo) + "/"
+//
+// shards is the prefix lengths of the repository's CocoaPods sharding.
+func metadataPathWith(repo string, kind lockfile.Kind, d lockfile.Dep, shards []int) (string, bool) {
+	base := repoBase(repo, kind)
 	name := d.Name
+
+	switch kind {
+	case lockfile.Swift:
+		scope, pkg, ok := pkgswift.SplitID(name)
+		if !ok {
+			return "", false
+		}
+
+		return base + escape(scope) + "/" + escape(pkg), true
+	case lockfile.Pub:
+		if !pkgpub.ValidName(name) {
+			return "", false
+		}
+
+		return base + "api/packages/" + escape(name), true
+	case lockfile.CocoaPods:
+		if !pkgcocoapods.ValidName(name) {
+			return "", false
+		}
+
+		return base + escape(pkgcocoapods.ShardFile(name, shards)), true
+	case lockfile.CRAN:
+		return "", false
+	}
 
 	// A go module path has as many "/" as it likes: the go module rules decide
 	// what is one, and escape it as the go command does.
@@ -162,6 +201,42 @@ func metadataPath(repo string, kind lockfile.Kind, d lockfile.Dep) (string, bool
 	}
 
 	return base + escape(name), true
+}
+
+// repoBase is the native path of repo for a lockfile of kind: Swift and pub
+// repositories are served under a prefix of their format.
+func repoBase(repo string, kind lockfile.Kind) string {
+	switch kind {
+	case lockfile.Swift:
+		return "/repos/swift/" + escape(repo) + "/"
+	case lockfile.Pub:
+		return "/repos/pub/" + escape(repo) + "/"
+	}
+
+	return "/repos/" + escape(repo) + "/"
+}
+
+// cocoapodsShards requests CocoaPods-version.yml through repo, as the client
+// does first, and returns its prefix lengths; the CDN's default ones when it
+// does not answer or is not one.
+func cocoapodsShards(ctx context.Context, api *ciAPI, repo string) []int {
+	resp, err := api.t.request(ctx, http.MethodGet, "/repos/"+escape(repo)+"/CocoaPods-version.yml", nil, -1, nil)
+	if err != nil {
+		return pkgcocoapods.DefaultPrefixLengths
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, pkgcocoapods.MaxVersionFile+1))
+	if err != nil || resp.StatusCode != http.StatusOK {
+		return pkgcocoapods.DefaultPrefixLengths
+	}
+
+	doc, err := pkgcocoapods.ParseVersionDoc(body)
+	if err != nil {
+		return pkgcocoapods.DefaultPrefixLengths
+	}
+
+	return doc.PrefixLengths
 }
 
 // goInfoPath is the ".info" of a go module version, which a build requests for

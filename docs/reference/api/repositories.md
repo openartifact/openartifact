@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Repositories API
 
-80 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+81 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -99,12 +99,13 @@ Create a new repository (admin only)
 | `member_repos` | array of string | no | For group repos: ordered member repository names (first hit wins). Members must be hosted or proxy repositories of the group's format; groups cannot be nested. |
 | `merge_proxy_versions` | boolean | no | Group repositories only, administrators only (403 otherwise). Default false: hosted members win a package name and proxy versions of the same name are hidden. true merges proxy versions into the group. |
 | `min_age_hours` | integer | no | Proxy repositories only. A version the upstream published less than this many hours ago is hidden from the rendered metadata and its files are refused on download (403). Versions with an unknown publish time are not hidden. 0 disables the gate (default); max 87600. |
-| `name` | string | yes | Repository name (1-100 letters, digits, hyphen or underscore; starts with a letter or digit) |
+| `name` | string | yes | Repository name (1-100 letters, digits, dots, hyphens or underscores; starts with a letter or digit) |
 | `negative_cache_ttl_seconds` | integer | no | - |
 | `presign_downloads` | boolean | no | Per-repository override of storage.presignDownloads: true always redirects eligible blob downloads to a presigned object-store URL, false always streams, null inherits the global setting. Metadata and manifests are never redirected. Nullable. |
 | `project` | string | no | Name of the owning project. Defaults to the built-in system project, whose membership grants nothing. Unknown project: 404. |
 | `public` | boolean | no | - |
 | `repo_type` | string | no | hosted (default), proxy or group. Every format except gitlfs can be a proxy and every format except cocoapods, gitlfs and p2 a group repository (a proxy or group gitlfs repository is rejected with 400); huggingface only exists as proxy or group (a hosted huggingface repository is rejected with 400); cocoapods and p2 only exist as proxy (a hosted or group cocoapods or p2 repository is rejected with 400). apk, deb, rpm and pacman groups serve generated Release/Packages, repodata, APKINDEX or database files merged across their members. Docker proxies and groups are served under /v2/ only. Proxy and group repositories are read-only. One of: `hosted`, `proxy`, `group`. |
+| `retain_cached_files` | boolean | no | Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached. |
 | `sign_packages` | boolean | no | Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed. |
 | `trash_retention_days` | integer | no | Days a deleted item (or the repository itself) stays restorable in the trash before the retention purge removes it. null/absent = the server default (TRASH_RETENTION_DAYS); 0 = no trash, deletes are immediate and permanent. Nullable. Minimum: 0. Maximum: 36500. |
 | `upstream_password` | string | no | - |
@@ -491,6 +492,30 @@ Returns the decoded in-toto statement of an indexed attachment (an SBOM or signa
 | `400` | Error | `application/json`: [Error](schemas.md#error) |
 | `403` | Error | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository or attestation not found, or the attachment carries no readable statement | `application/json`: [Error](schemas.md#error) |
+
+### `GET /api/v1/repositories/{name}/client-setup`
+
+Get the client setup of a repository
+
+Returns how to point package clients at the repository: its native base URL, the configure and publish snippets of every client of its format (the ones the web UI and the MCP `repository` tool show) and, per client, the environment variables and files its credential belongs in. The answer holds no secret: credentials in the snippets are the literal `<USERNAME>` and `<TOKEN>` placeholders. `client` keeps one client, matched without regard to case. Needs read access to the repository.
+
+**Security:** `bearerAuth` or `cookieAuth` or .
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+| `client` | query | string | no | Only this client, for example `npm` or `twine`; every client of the format when omitted. |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | The client setup | `application/json`: [ClientSetupResponse](schemas.md#clientsetupresponse) |
+| `400` | Malformed request, for example a `client` value that holds a NUL byte | `application/json`: [Error](schemas.md#error) |
+| `403` | No read access to the repository | `application/json`: [Error](schemas.md#error) |
+| `404` | Repository not found, or the format has no such client | `application/json`: [Error](schemas.md#error) |
 
 ### `PUT /api/v1/repositories/{name}/comps`
 
@@ -2133,6 +2158,7 @@ Update repository configuration. Requires global admin, or the maintainer or own
 | `presign_downloads` | boolean | no | Per-repository override of storage.presignDownloads: true always redirects eligible blob downloads to a presigned object-store URL, false always streams, null inherits the global setting. Metadata and manifests are never redirected. Omit to leave unchanged; send null to inherit. Nullable. |
 | `project` | string | no | Move the repository to the named project (global admin only; unknown project: 404). Access of the old and new project's members changes immediately. |
 | `public` | boolean | no | - |
+| `retain_cached_files` | boolean | no | Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached. |
 | `sign_packages` | boolean | no | Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed. |
 | `trash_retention_days` | integer | no | Absent leaves it unchanged; an explicit null resets it to the server default; 0..36500 sets it (0 = no trash). Nullable. Minimum: 0. Maximum: 36500. |
 | `upstream_password` | string | no | - |

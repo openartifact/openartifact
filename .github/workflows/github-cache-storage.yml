@@ -1,0 +1,77 @@
+# SPDX-FileCopyrightText: The OpenArtifact Authors
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+name: Native GitHub cache storage
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - internal/storage/github_actions*
+      - internal/storage/verify.go
+      - internal/storage/verifiedfile.go
+      - internal/storage/filesystem*.go
+      - internal/storage/azure_staging.go
+      - internal/storage/azure_uploads.go
+      - internal/storage/httpclient.go
+      - internal/tiering/store.go
+      - .github/actions/test-github-cache/**
+      - .github/workflows/github-cache-storage.yml
+  push:
+    branches: [main]
+    paths:
+      - internal/storage/github_actions*
+      - internal/storage/verify.go
+      - internal/storage/verifiedfile.go
+      - internal/storage/filesystem*.go
+      - internal/storage/azure_staging.go
+      - internal/storage/azure_uploads.go
+      - internal/storage/httpclient.go
+      - internal/tiering/store.go
+      - .github/actions/test-github-cache/**
+      - .github/workflows/github-cache-storage.yml
+concurrency:
+  group: github-cache-storage-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+permissions:
+  contents: read
+jobs:
+  publish:
+    strategy:
+      fail-fast: false
+      matrix:
+        publication-mode: [on-close, immediate]
+    runs-on: &runner [self-hosted, Linux, X64, openartifact-release]
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - uses: ./.github/actions/test-github-cache
+        env:
+          OPENARTIFACT_TEST_GITHUB_CACHE_MODE: publish
+          OPENARTIFACT_TEST_GITHUB_CACHE_PUBLICATION_MODE: ${{ matrix.publication-mode }}
+  restore:
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        publication-mode: [on-close, immediate]
+    runs-on: *runner
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27.4"
+          cache: false
+      - uses: ./.github/actions/test-github-cache
+        env:
+          OPENARTIFACT_TEST_GITHUB_CACHE_MODE: read
+          OPENARTIFACT_TEST_GITHUB_CACHE_PUBLICATION_MODE: ${{ matrix.publication-mode }}

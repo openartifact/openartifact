@@ -57,6 +57,7 @@ var driftTable = []driftDecision{
 	{pattern: "repositories/availability", tools: []string{"check_availability", "check_dependencies"}},
 	{pattern: "repositories/held-back-versions", tools: []string{"list_held_back_versions"}},
 	{pattern: "repositories/proxy-versions", tools: []string{"list_proxy_versions"}},
+	{pattern: "repositories/client-setup", tools: []string{"client_setup"}},
 
 	// Compliance reports and the activity feed.
 	{pattern: "repositories/license/scans", tools: []string{"get_licenses"}},
@@ -130,13 +131,13 @@ var driftTable = []driftDecision{
 }
 
 // mcpOnlyTools have no GET counterpart in the REST API: they are written for
-// the assistant (client_setup renders instructions, trigger_ai_analysis is a
-// POST that is rate limited and not read-only).
+// the assistant or write (POST routes).
 //
 //nolint:gochecknoglobals // immutable lookup table
 var mcpOnlyTools = map[string]string{
-	"client_setup":        "renders package-manager configuration for a repository; no REST counterpart",
-	"trigger_ai_analysis": "starts an analysis (a POST in the REST API); the only tool that writes",
+	"trigger_ai_analysis": "starts an analysis (a POST in the REST API)",
+	"copy_artifacts":      "POST /api/v1/repositories/{name}/copy, through the same api.CopyMoveHandler.Transfer",
+	"move_artifacts":      "POST /api/v1/repositories/{name}/move, through the same api.CopyMoveHandler.Transfer",
 }
 
 // getCapabilities reads the GET operations under /api/v1 of the OpenAPI spec and

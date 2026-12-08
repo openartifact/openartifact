@@ -112,10 +112,11 @@ Create body for `POST /api/v1/auth/tokens` (HTTP 201, response includes `token`)
 | Endpoint | Who |
 |---|---|
 | `POST/GET /api/v1/auth/tokens`, `DELETE /api/v1/auth/tokens/{id}` | the caller's own tokens |
+| `DELETE /api/v1/auth/tokens/self` | the API token that makes the request: it revokes itself (`204`) and nothing else, and is audited as `auth.token_revoked`. A session gets `400`: it has no token |
 | `POST/GET /api/v1/users/{id}/tokens`, `DELETE /api/v1/users/{id}/tokens/{tokenId}` | the owner, or an admin |
 | `GET /api/v1/admin/tokens?page=&per_page=`, `DELETE /api/v1/admin/tokens/{tokenId}` | admins, all tokens |
 
-**Minting and revoking require an interactive session** (cookie plus `X-CSRF-Token`). A token, including an admin's, gets 403 (`API tokens cannot create tokens`), so a leaked token cannot spawn replacements. Scripts that need a token must log in first:
+**Minting and revoking require an interactive session** (cookie plus `X-CSRF-Token`). A token, including an admin's, gets 403 (`API tokens cannot create tokens`), so a leaked token cannot spawn replacements. The one thing a token can do is revoke itself with `DELETE /api/v1/auth/tokens/self`; it cannot name, and so cannot revoke, any other token. Scripts that need a token must log in first:
 
 ```sh
 curl -sS -c jar -X POST HOST/api/v1/auth/login -H 'Content-Type: application/json' \
@@ -136,6 +137,15 @@ curl -u any-user:<TOKEN> HOST/repos/REPO/path/to/file     # Basic: token as pass
 
 Per-format client configuration is under [formats](../formats/README.md).
 
+### Registry token service
+
+Registry clients authenticate to `/v2/` with the Docker token flow ([Docker authentication](../formats/docker.md#authentication)). `GET /v2/token` takes Basic credentials (any username, an access or deploy token as password) or none, and returns a signed token that lasts 10 minutes.
+
+- The token names an identity (anonymous, the holder of one API token, or the legacy key) and no permissions. Every `/v2/` request resolves it to a principal again, so a revoked token, an expired token or a disabled user stops working at once, and a scoped token keeps its scopes.
+- It is signed with a key derived from `AUTH_HMAC_KEY` (generated and stored when unset), so all replicas accept each other's tokens. Changing `AUTH_HMAC_KEY` invalidates tokens in flight; clients fetch new ones.
+- It is accepted only as `Authorization: Bearer` under `/v2/`. Everywhere else, including `/v2/token` itself, it counts as no credential.
+- Credentials that do not authenticate get `401` from the token service. The session cookie is not a credential there.
+
 ### MCP endpoint
 
 The [MCP server](../integrations/mcp.md) accepts only `Authorization: Bearer`: an API token, an OIDC access token (a JWT from an enabled OIDC provider whose `aud` is the MCP resource URI, mapped to an existing local user), or the deprecated legacy key. The session cookie and Basic credentials are ignored on that path, so there is no CSRF surface and no CSRF token. A missing or invalid credential gets 401 with `WWW-Authenticate: Bearer realm="openartifact", resource_metadata="…"`, and project tokens get 403. Permissions are checked per tool with the same evaluator as the REST API, so a read-only token can use the read tools.
@@ -155,7 +165,7 @@ Anonymous principals can only `read`.
 - `GET /api/v1/repositories` and `/api/v1/search` always need an authenticated principal; authenticated users see only repositories they can read.
 - Writes always need a credential.
 
-A denied anonymous request gets 401 with `WWW-Authenticate` (`Bearer realm="openartifact"` outside `/v2/`, `Basic realm="openartifact"` outside `/api/`); a denied authenticated request gets 403 `{"error":"forbidden","action","path"}`.
+A denied anonymous request gets 401 with `WWW-Authenticate`; a denied authenticated request gets 403 `{"error":"forbidden","action","path"}`. The challenge is `Bearer realm="openartifact"` outside `/v2/` and `Basic realm="openartifact"` outside `/api/`. On `/v2/` it is a Bearer challenge that names the [registry token service](#registry-token-service), so docker and podman can pull a public repository without logging in.
 
 ## Network controls
 

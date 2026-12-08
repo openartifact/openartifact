@@ -58,8 +58,8 @@ Migration `030` adds the index that serves this lookup (`idx_ai_results_tags_low
 | `ai.provider` | `AI_PROVIDER` | `openai` | `openai`, `azure`, `ollama` or `custom` |
 | `ai.baseUrl` | `AI_BASE_URL` | empty | endpoint override; required for `azure` and `custom` |
 | `ai.apiKey` | `AI_API_KEY` | empty | required for `openai`/`azure`, empty for local Ollama |
-| `ai.model` | `AI_MODEL` | `gpt-4o-mini` | must exist on the provider |
-| `ai.maxTokens` | `AI_MAX_TOKENS` | `1024` | max completion tokens per request |
+| `ai.model` | `AI_MODEL` | `gpt-6-luna` | must exist on the provider |
+| `ai.maxTokens` | `AI_MAX_TOKENS` | `4096` | max completion tokens per request; reasoning models count their reasoning tokens against it (see [Request fields](#request-fields)) |
 | `ai.timeoutSecs` | `AI_TIMEOUT_SECS` | `30` | HTTP timeout of the provider call (`0` means 30) |
 | `ai.systemPrompt` | `AI_SYSTEM_PROMPT` | empty | empty uses the built-in prompt |
 
@@ -77,6 +77,22 @@ All providers use the OpenAI chat-completions protocol: `POST <base>/chat/comple
 | `custom` | none, set `AI_BASE_URL` | vLLM, LiteLLM, LM Studio or any other OpenAI-compatible server; the admin API refuses `custom` without a base URL |
 
 No other provider is implemented (`vertex` is not supported and the admin API rejects it).
+
+#### Request fields
+
+The provider also decides how the completion cap and the sampling temperature are sent in the chat-completions body:
+
+| Provider | Cap field | `temperature` |
+|---|---|---|
+| `openai` | `max_completion_tokens` | omitted |
+| `azure` | `max_tokens` | `0.1` |
+| `ollama`, `custom` | `max_tokens` | `0.1` |
+
+- `openai` uses the fields OpenAI's current chat models accept. Reasoning models reject `max_tokens` and any `temperature` other than the default, so the cap goes in `max_completion_tokens` and no temperature is sent.
+- `ollama` and `custom` keep `max_tokens` and `temperature: 0.1`, because many OpenAI-compatible servers (vLLM, LiteLLM, LM Studio, Ollama) only know `max_tokens`. This also applies to an OpenAI-compatible server reached through `provider: openai` with `ai.baseUrl`; use `custom` for such a server.
+- `azure` keeps `max_tokens` and `temperature: 0.1`. The client adds no `api-version` to the endpoint, and deployments on an API version older than `2024-09-01-preview` reject `max_completion_tokens`, so the shape every existing deployment accepts stays. An Azure deployment of a reasoning model, which rejects `max_tokens`, is not supported.
+
+Reasoning tokens count against the cap. The default `ai.maxTokens` of `4096` leaves room for them before the JSON answer. When a model uses the whole cap on reasoning and returns no content, the analysis fails with `llm hit the completion token limit before finishing its answer`; raise `ai.maxTokens`.
 
 ### Change settings at runtime
 

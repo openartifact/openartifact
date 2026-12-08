@@ -493,6 +493,28 @@ oa search <query>... [flags]
 | `--limit` | `int` | Max results (default 50) |
 | `-r`, `--repo` | `string` | Filter by repository |
 
+### `oa setup`
+
+Show how to point package clients at a repository.
+
+Print the repository's base URL and, for each client of its format (npm, pnpm and yarn for an npm repository, pip and twine for PyPI, ...), the commands that configure and publish to it and where the client keeps its credential. The snippets are the ones of the web UI and carry the placeholders &lt;USERNAME&gt; and &lt;TOKEN&gt;, never a secret. --format json prints the server's document. Needs read access on the repository.
+
+```text
+oa setup <repo> [--client NAME] [flags]
+```
+
+| Flag | Value | Description |
+|---|---|---|
+| `--client` | `string` | Only this client, for example npm or twine (every client of the format by default) |
+
+Examples:
+
+```text
+oa setup web
+oa setup web --client npm
+oa --format json setup pypi --client twine
+```
+
 ### `oa trash`
 
 List, restore and purge deleted items.
@@ -1566,9 +1588,9 @@ oa bundle show <name> <version> [flags]
 
 Check a lockfile's dependencies against a repository before installing.
 
-Read the package versions a lockfile pins (composer.lock, package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml, yarn.lock, poetry.lock, uv.lock, pylock.toml, Cargo.lock, Gemfile.lock, packages.lock.json or go.sum) and ask the repository, usually the group your package manager uses, whether it will serve each of them: available, held (by a curation rule, the minimum age, a quarantine or the license policy, with the reason), not_found or unknown (a proxy that has not cached the package's metadata yet). Local, linked, bundled and git or file dependencies are skipped. REQUIRED BY lists the locked packages that require a dependency ("-" when none does, so the project requires it itself); a package the project also requires directly is not marked as such, and a pylock.toml that lists no dependencies (uv export, pip lock) or a go.sum has no REQUIRED BY column. Reading needs read access on the repository.
+Read the package versions a lockfile pins (composer.lock, package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml, yarn.lock, poetry.lock, uv.lock, pylock.toml, Cargo.lock, Gemfile.lock, packages.lock.json, go.sum, Package.resolved, pubspec.lock, renv.lock or Podfile.lock) and ask the repository, usually the group your package manager uses, whether it will serve each of them: available, held (by a curation rule, the minimum age, a quarantine or the license policy, with the reason), not_found (no such version; also a package the upstream of a proxy answered 404 or 410 for, which the proxy remembers) or unknown (a proxy that has not cached the package's metadata yet and has no such answer). Local, linked, bundled and git or file dependencies are skipped. REQUIRED BY lists the locked packages that require a dependency ("-" when none does, so the project requires it itself); a package the project also requires directly is not marked as such, and a pylock.toml that lists no dependencies (uv export, pip lock), a go.sum, a Package.resolved, a pubspec.lock or an renv.lock of renv before 1.0 has no REQUIRED BY column. Reading needs read access on the repository.
 
-A proxy only knows the packages it has fetched, so on a fresh proxy most answers are unknown. --fetch first requests each package's metadata through the repository, as the package manager would, so the proxies behind it fetch and cache it from their upstreams; then it checks.
+A proxy only knows the packages it has fetched, so on a fresh proxy most answers are unknown. --fetch first requests each package's metadata through the repository, as the package manager would, so the proxies behind it fetch and cache it from their upstreams, and remember an upstream's 404 or 410 as not_found; then it checks. The server itself never asks an upstream, so one it cannot reach leaves a dependency unknown. A CRAN proxy cannot tell which versions its upstream has, so --fetch refuses a renv.lock.
 
 --vulnerabilities also lists the dependencies an advisory of the server's local OSV mirror affects, with the highest severity and the versions that fix them. The mirror covers cargo, go, maven, npm, nuget, pypi and rubygems; for another format, or a server whose mirror is off, the dependencies are reported as not checked.
 
@@ -1583,8 +1605,8 @@ oa check <repo> --lockfile FILE [flags]
 | `--fail-on-unknown` | none | Exit 1 also when the repository cannot tell (unknown) |
 | `--fail-on-vulnerable` | none | Exit 1 also when an advisory affects a dependency, or when the server cannot check (implies --vulnerabilities) |
 | `--fetch` | none | First request each package's metadata through the repository, so its proxies cache it |
-| `--lockfile` | `string` | Lockfile to check: composer.lock, package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml, yarn.lock, poetry.lock, uv.lock, pylock.toml, Cargo.lock, Gemfile.lock, packages.lock.json or go.sum |
-| `--no-dev` | none | Skip the dependencies the lockfile marks as development only (not with yarn.lock, Cargo.lock, Gemfile.lock, packages.lock.json, pylock.toml, go.sum or a poetry.lock of Poetry 1.5 to 1.8) |
+| `--lockfile` | `string` | Lockfile to check: composer.lock, package-lock.json, npm-shrinkwrap.json, pnpm-lock.yaml, yarn.lock, poetry.lock, uv.lock, pylock.toml, Cargo.lock, Gemfile.lock, packages.lock.json, go.sum, Package.resolved, pubspec.lock, renv.lock or Podfile.lock |
+| `--no-dev` | none | Skip the dependencies the lockfile marks as development only (not with yarn.lock, Cargo.lock, Gemfile.lock, packages.lock.json, pylock.toml, go.sum, Package.resolved, renv.lock, Podfile.lock or a poetry.lock of Poetry 1.5 to 1.8) |
 | `--vulnerabilities` | none | Also list the dependencies an advisory of the server's local OSV mirror affects |
 
 Examples:
@@ -1643,12 +1665,15 @@ oa oidc exchange [flags]
 
 Promote a sealed bundle to a pipeline stage.
 
+Copy a sealed bundle's items into the repository of a pipeline stage, without moving any bytes, and move the bundle to that stage. --dry-run runs every check of a real promotion (stage order, required checks, permissions, conflicts in the target, quarantine, license policy, quota) and reports what would be copied, but changes nothing: no copy, no promotion record, no audit event, no webhook. Needs read on the source repositories and write on the target.
+
 ```text
 oa promote <name> <version> --stage S [flags]
 ```
 
 | Flag | Value | Description |
 |---|---|---|
+| `--dry-run` | none | Check the promotion and show what would be copied; change nothing |
 | `--notes` | `string` | Promotion notes |
 | `--stage` | `string` | Pipeline stage to promote to (required) |
 | `--target-repo` | `string` | Repository to promote into (default: the one the stage fixes) |

@@ -71,7 +71,7 @@ Required:
 |---|---|
 | `POSTGRES_PASSWORD` | Password of the bundled PostgreSQL. `POSTGRES_USER` (`postgres`) and `POSTGRES_DB` (`artifact_repo`) are optional. |
 | `OPENARTIFACT_SECRET_KEY` | Encrypts upstream passwords, webhook secrets and signing keys at rest. Never change it afterwards. |
-| `AUTH_HMAC_KEY` | Signs OIDC and SAML login state. |
+| `AUTH_HMAC_KEY` | Signs OIDC and SAML login state and registry tokens. |
 
 Generate each with `openssl rand -hex 32`.
 
@@ -344,13 +344,13 @@ Both exist for amd64 and arm64. Install with your system package manager:
 
 ```sh
 # Debian 12/13
-sudo apt install ./openartifact_0.26.0_amd64.deb ./oa_0.26.0_amd64.deb
+sudo apt install ./openartifact_0.28.0_amd64.deb ./oa_0.28.0_amd64.deb
 
 # Fedora / RHEL / CentOS
-sudo dnf install ./openartifact-0.26.0-1.x86_64.rpm ./oa-0.26.0-1.x86_64.rpm
+sudo dnf install ./openartifact-0.28.0-1.x86_64.rpm ./oa-0.28.0-1.x86_64.rpm
 
 # openSUSE
-sudo zypper install ./openartifact-0.26.0-1.x86_64.rpm ./oa-0.26.0-1.x86_64.rpm
+sudo zypper install ./openartifact-0.28.0-1.x86_64.rpm ./oa-0.28.0-1.x86_64.rpm
 ```
 
 The server package creates a system user `openartifact`, the state directories under `/var/lib`, the systemd unit `/usr/lib/systemd/system/openartifact.service` and the config `/etc/openartifact/openartifact.yaml` (a conffile: upgrades keep your edits; readable by root and the `openartifact` group only, since it holds the database password). On the first install it also generates `OPENARTIFACT_SECRET_KEY` into `/etc/openartifact/openartifact.env`, which the systemd unit loads. That key encrypts upstream passwords, webhook secrets and signing keys at rest: back the file up and never change it (see [upgrading](upgrading.md#secrets-to-preserve)); removing the package keeps it. Other environment overrides can go in the same file. Finish the install:
@@ -396,6 +396,7 @@ Development targets are in the [development guide](../development/README.md).
 - `OPENARTIFACT_TRUSTED_PROXIES` (comma-separated CIDRs): only requests whose TCP peer is in this list may set `X-Forwarded-For`/`X-Real-IP` and, for the URLs in package metadata, `X-Forwarded-Host`/`X-Forwarded-Proto`. Without it the peer address is always the client IP, so IP allowlist, rate limiting and login throttling see the proxy's address.
 - Session and login-issued CSRF cookies get `Secure` when the request arrived over TLS or carries `X-Forwarded-Proto: https`, so have the proxy set that header. The CSRF cookie the server seeds on API reads, and the origin check that guards Basic-token requests from browsers, believe `X-Forwarded-Proto` and `X-Forwarded-Host` only from `OPENARTIFACT_TRUSTED_PROXIES` (or follow an `https://` `BASE_URL`), so list the proxy there.
 - To terminate TLS in OpenArtifact: `SERVER_TLS_ENABLED=true` with `SERVER_TLS_CERT` and `SERVER_TLS_KEY` (PEM files; both required, minimum TLS 1.2). The server sends `Strict-Transport-Security` when `SERVER_TLS_ENABLED=true` or `BASE_URL` starts with `https://`; a `BASE_URL` of `http://` behind a TLS-terminating proxy gets no HSTS from the server, so set it on the proxy.
+- Registry clients (docker, podman) fetch a token from `/v2/token` on the same origin: forward all of `/v2/` to OpenArtifact with the public `Host` (or `X-Forwarded-Host` and `X-Forwarded-Proto` from a trusted proxy), and put no login of the proxy in front of it. The `WWW-Authenticate` realm is built from that origin, or from `BASE_URL`; see [Docker authentication](../formats/docker.md#authentication).
 - Uploads can be large, and read/write timeouts default to `0` (unlimited). Raise or disable any body-size and timeout limit on the proxy as well.
 - `GET /health` returns JSON with the version and the status of each component. It answers 200 even when a component is degraded, and 503 only while the server is still starting.
 - `GET /ready` answers 503 when the database is down. Use it as the readiness probe.
@@ -415,6 +416,7 @@ An invalid host (userinfo, a path, whitespace) is ignored and the request falls 
 
 | Protocol | Generated URL | Form | Why |
 |---|---|---|---|
+| Docker | token realm in the `/v2/` `WWW-Authenticate` challenge | request origin | the client fetches its token from an absolute URL |
 | Helm | `index.yaml` chart `urls` | relative (`charts/NAME-VERSION.tgz`) | Helm resolves them against the repository URL (`pkg/repo/v1/chartrepo.go`, `ResolveReferenceURL`) |
 | PyPI | simple pages (HTML and JSON) | relative | PEP 503 and PEP 691; pip resolves them with `urljoin` |
 | Terraform / OpenTofu | provider `download_url`, `shasums_url`, `shasums_signature_url`, module `X-Terraform-Get` | path-absolute (`/terraform/dl/...`) | Terraform resolves them against the request URL (`registry_client.go`, `registry/client.go`) |
