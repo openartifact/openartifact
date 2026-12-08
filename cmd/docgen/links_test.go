@@ -42,3 +42,21 @@ func TestParseMarkdown(t *testing.T) {
 		t.Errorf("links = %v, want only b.md#c", f.links)
 	}
 }
+
+func TestIndexOf(t *testing.T) {
+	t.Parallel()
+
+	cases := map[string]string{
+		"docs/README.md":                    "docs/README.md",
+		"docs/formats/npm.md":               "docs/README.md",
+		"docs/reference/config.md":          "docs/README.md",
+		"docs/zh/README.md":                 "docs/zh/README.md",
+		"docs/zh/formats/npm.md":            "docs/zh/README.md",
+		"docs/zh/getting-started/web-ui.md": "docs/zh/README.md",
+	}
+	for in, want := range cases {
+		if got := indexOf(in); got != want {
+			t.Errorf("indexOf(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
