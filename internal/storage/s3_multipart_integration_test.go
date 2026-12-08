@@ -15,6 +15,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -162,6 +163,73 @@ func TestS3MultipartUploadAssemblesAndPromotes(t *testing.T) {
 
 	if !bytes.Equal(got, content) {
 		t.Fatal("promoted blob differs from the upload")
+	}
+}
+
+// A multipart-uploaded source promoted with one CopyObject becomes a
+// single-part destination, whose ETag is the plain MD5 of the object. Promotion
+// must accept that different destination ETag: it describes the copy, not the
+// source version.
+func TestS3MultipartSourceSingleCopyPromotes(t *testing.T) {
+	s := integrationS3(t)
+
+	ctx := context.Background()
+	id := uuid.NewString()
+	partSize := MinPartSize
+	content := bytes.Repeat([]byte("0123456789abcdef"), int(2*partSize+12345)/16+1)[:2*partSize+12345]
+	sum := sha256.Sum256(content)
+	digest := hex.EncodeToString(sum[:])
+
+	handle, err := s.InitiateMultipart(ctx, id, int64(len(content)), partSize)
+	if err != nil || handle == "" {
+		t.Fatalf("InitiateMultipart = %q, %v", handle, err)
+	}
+
+	t.Cleanup(func() {
+		_ = s.DeleteStaging(ctx, id)
+		_ = s.Delete(ctx, digest)
+	})
+
+	for number := 1; number <= PartCount(int64(len(content)), partSize); number++ {
+		length := PartLength(int64(len(content)), partSize, number)
+		put, err := s.PresignStagingPart(ctx, id, handle, number, length, time.Minute)
+		if err != nil {
+			t.Fatalf("PresignStagingPart(%d): %v", number, err)
+		}
+
+		off := int64(number-1) * partSize
+		putPresigned(t, put, content[off:off+length])
+	}
+
+	if err := s.CompleteMultipart(ctx, id, handle, int64(len(content)), partSize); err != nil {
+		t.Fatalf("CompleteMultipart: %v", err)
+	}
+
+	obj, err := s.StatStaging(ctx, id)
+	if err != nil {
+		t.Fatalf("StatStaging: %v", err)
+	}
+
+	if !strings.Contains(obj.Version, "-") {
+		t.Fatalf("staging ETag = %q, want a multipart ETag with a part count", obj.Version)
+	}
+
+	// The default single-copy limit is above this object, so promotion uses one
+	// CopyObject rather than UploadPartCopy.
+	if err := s.PromoteStaging(ctx, id, digest, obj.Version, map[string]string{"sha256": digest}); err != nil {
+		t.Fatalf("PromoteStaging: %v", err)
+	}
+
+	blob, err := s.Get(ctx, digest)
+	if err != nil {
+		t.Fatalf("Get: %v", err)
+	}
+
+	got, _ := io.ReadAll(blob)
+	_ = blob.Close()
+
+	if !bytes.Equal(got, content) {
+		t.Fatal("promoted blob differs from the multipart source")
 	}
 }
 
