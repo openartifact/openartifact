@@ -96,9 +96,10 @@ var (
 	errInternal = errors.New("internal error")
 
 	// errUpstreamDown is the errUpstream subset that justifies serving a stale
-	// cached copy: the upstream was unreachable, timed out, answered 5xx or
-	// broke the transfer. Refusals that signal misconfiguration (401/403, an
-	// oversized file, a blocked address) are plain errUpstream.
+	// cached copy: the upstream was unreachable, timed out, answered 5xx or 429
+	// (rate limited) or broke the transfer. Refusals that signal
+	// misconfiguration (401/403, an oversized file, a blocked address) are plain
+	// errUpstream.
 	errUpstreamDown = fmt.Errorf("%w: unavailable", errUpstream)
 
 	// errVerify is an upstream body that failed its integrity check (checksum
@@ -735,16 +736,24 @@ func replaceBody(resp *http.Response, body []byte) {
 	resp.TransferEncoding = nil
 }
 
+// upstreamUnavailable reports whether an upstream status says the upstream
+// cannot serve right now but may later: a 5xx, or 429 (rate limited, which
+// Maven Central answers to busy CI egress addresses). Such an answer is an
+// outage, so a stale cached copy may stand in (errUpstreamDown).
+func upstreamUnavailable(status int) bool {
+	return status >= http.StatusInternalServerError || status == http.StatusTooManyRequests
+}
+
 // upstreamStatusError classifies an upstream answer that did not deliver the
-// file: errNotFound for 404/410, errUpstreamDown for a 5xx, errUnauthorized for
-// 401 and errUpstream for the rest; nil for 200.
+// file: errNotFound for 404/410, errUpstreamDown for a 5xx or 429, errUnauthorized
+// for 401 and errUpstream for the rest; nil for 200.
 func (s *Service) upstreamStatusError(repo *models.Repository, key string, status int) error {
 	switch {
 	case status == http.StatusOK:
 		return nil
 	case status == http.StatusNotFound || status == http.StatusGone:
 		return errNotFound
-	case status >= http.StatusInternalServerError:
+	case upstreamUnavailable(status):
 		s.log.Warnw("proxy upstream returned an error", "repo", repo.Name, "path", key, "status", status)
 		return errUpstreamDown
 	case status == http.StatusUnauthorized:
