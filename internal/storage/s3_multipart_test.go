@@ -30,6 +30,8 @@ func TestS3CopyStagingVerifiesSourceAfterCopy(t *testing.T) {
 		destination string
 		sourceNow   string
 		postHead404 bool
+		postHead500 bool
+		wantAnyErr  bool
 		wantErr     error
 		wantHeads   int
 		wantCopies  int
@@ -67,6 +69,15 @@ func TestS3CopyStagingVerifiesSourceAfterCopy(t *testing.T) {
 			wantCopies:  1,
 			wantDeleted: true,
 		},
+		{
+			name:        "removes the copy when the source cannot be re-read",
+			destination: destinationETag,
+			postHead500: true,
+			wantAnyErr:  true,
+			wantHeads:   4, // the SDK retries a 5xx twice
+			wantCopies:  1,
+			wantDeleted: true,
+		},
 	}
 
 	for _, tc := range tests {
@@ -82,6 +93,11 @@ func TestS3CopyStagingVerifiesSourceAfterCopy(t *testing.T) {
 				case http.MethodHead:
 					heads++
 					headIfMatch = r.Header.Get("If-Match")
+
+					if tc.postHead500 && heads > 1 {
+						w.WriteHeader(http.StatusInternalServerError)
+						return
+					}
 
 					if tc.postHead404 && heads > 1 {
 						w.WriteHeader(http.StatusNotFound)
@@ -124,9 +140,7 @@ func TestS3CopyStagingVerifiesSourceAfterCopy(t *testing.T) {
 			}
 
 			err = s.copyStaging(context.Background(), "staging/upload", "blobs/destination", sourceETag, nil)
-			if !errors.Is(err, tc.wantErr) {
-				t.Fatalf("copyStaging error = %v, want %v", err, tc.wantErr)
-			}
+			checkCopyStagingErr(t, err, tc.wantErr, tc.wantAnyErr)
 
 			if heads != tc.wantHeads || copies != tc.wantCopies {
 				t.Errorf("requests: HEAD=%d CopyObject=%d, want HEAD=%d CopyObject=%d",
@@ -145,6 +159,22 @@ func TestS3CopyStagingVerifiesSourceAfterCopy(t *testing.T) {
 				t.Errorf("destination deleted = %v, want %v", deleted, tc.wantDeleted)
 			}
 		})
+	}
+}
+
+func checkCopyStagingErr(t *testing.T, err, want error, wantAny bool) {
+	t.Helper()
+
+	if wantAny {
+		if err == nil || errors.Is(err, ErrStagingChanged) {
+			t.Fatalf("copyStaging error = %v, want a verification error", err)
+		}
+
+		return
+	}
+
+	if !errors.Is(err, want) {
+		t.Fatalf("copyStaging error = %v, want %v", err, want)
 	}
 }
 

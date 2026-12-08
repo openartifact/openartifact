@@ -412,11 +412,7 @@ func (s *S3BlobStore) verifyStagingAfterCopy(
 		Bucket: aws.String(s.bucket), Key: aws.String(src), IfMatch: aws.String(version),
 	})
 	if err != nil {
-		if isNotFound(err) || isPreconditionFailed(err) {
-			return s.discardUnverifiedCopy(ctx, dst)
-		}
-
-		return fmt.Errorf("s3: verify copy source %s: %w", src, err)
+		return s.failedSourceReread(ctx, src, dst, err)
 	}
 
 	if head.ETag == nil || !sameETag(*head.ETag, version) {
@@ -424,6 +420,23 @@ func (s *S3BlobStore) verifyStagingAfterCopy(
 	}
 
 	return nil
+}
+
+// failedSourceReread handles a failed re-read of the copy source. A missing or
+// changed source means the staging object changed. Any other error leaves the
+// copy unverified at its content-addressed key, where a later upload of the
+// same digest would take it as present, so it is removed as well.
+func (s *S3BlobStore) failedSourceReread(ctx context.Context, src, dst string, err error) error {
+	if isNotFound(err) || isPreconditionFailed(err) {
+		return s.discardUnverifiedCopy(ctx, dst)
+	}
+
+	_, delErr := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(dst)})
+	if delErr != nil && !isNotFound(delErr) {
+		return fmt.Errorf("s3: verify copy source %s: %w (remove unverified copy %s: %w)", src, err, dst, delErr)
+	}
+
+	return fmt.Errorf("s3: verify copy source %s: %w", src, err)
 }
 
 // discardUnverifiedCopy removes a destination object copied from a staging
