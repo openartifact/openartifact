@@ -43,6 +43,24 @@ service becomes a local miss so the normal repository proxy can refetch the
 package. New downloads and metadata-worker output are writable locally even when
 `publish` is false. Local health remains healthy during a cache outage. A separate startup diagnostic reports remote authorization failures.
 
+Each remote read is one lookup request to the cache service followed by one
+signed download. The service has no call that looks up several keys, lists keys
+by prefix or returns more than one entry per request, and a signed download URL
+covers a single entry, so a read cannot be batched. Throttling (HTTP 429), server
+errors (5xx), dropped connections and timeouts are retried up to twice with
+growing waits (a `Retry-After` is honored) before a read counts as failed, and
+a download cut off half-way restarts once. Only then does the proxy fall back to
+the upstream registry.
+
+A read that fails this way is not the same as a miss, and the server tells them
+apart: a miss is a plain "not found" and is only counted; an unavailable cache
+logs a warning naming the cause (at most one per 30 seconds, with the number of
+warnings held back) and is counted under `unavailable`, or under `throttled`
+when this process has used its lookup budget. See
+[Monitor the cache](#monitor-the-cache). The fallback is unchanged: both still
+reach the upstream registry. To make an unavailable cache fail the job instead,
+deny upstream egress as described next.
+
 `publish: "false"` controls remote writes, **not upstream network access**. For
 strict offline CI, deny upstream egress separately. An internal Docker network
 that previously reached GitHub through the S3 adapter must instead have an
@@ -98,6 +116,7 @@ storage:
   options:
     publish: "true"
     publishMode: "immediate"
+    flushTimeout: "5m"
 ```
 
 In immediate mode, one background worker uploads each new blob as soon as it is
@@ -110,14 +129,37 @@ a cancelled `Flush` context is not counted. Digest mismatches and oversized
 objects stop retrying immediately and remain reported as failures. The local bytes remain available after a cache
 failure, reservation conflict, or client disconnect.
 
+A blob whose entry another upload has reserved (HTTP 409, or a refused
+reservation) is deferred rather than failed: it keeps its attempts, and is
+tried again at the next retry tick, up to 20 times (about ten minutes). A flush
+at shutdown does the same, pausing 30 seconds between passes until the
+window ends. This covers an interrupted upload of an earlier job whose
+reservation GitHub has not released yet, and a concurrent job publishing the
+same blobs.
+
 The server starts and stops the immediate worker automatically. Existing local blobs are
 queued at startup, and new local writes join the same publication state. Shutdown
-attempts the remaining eligible entries within a bounded flush window and logs
+attempts the remaining eligible entries within the flush window and logs
 an explicit warning if any are still unpublished. Existing remote entries are
 verified by digest before publication is reported as successful. Treat an
 incomplete-publication warning as a failed warm-up when later offline jobs depend
 on it. Give publisher jobs a directory containing only data that may be shared
 through the repository's cache.
+
+The flush window is the `flushTimeout` option (a duration such as `10m`, from
+`1s` to `1h`; default `2m`). Writes are paced at 150 requests per minute and a
+blob takes two (reserve and finalize), so the server uploads at most about 75
+blobs a minute with `concurrentPublishers` at 1 (fewer as it grows). Four uploads
+run at once to reach that rate; one at a time reached about 55 a minute in a
+measured run. Size the window to the blobs a job may leave
+behind and give the container or runner a stop timeout at least as long
+(for Docker, `stop_grace_period`). The window decides which uploads start. An
+upload that has already begun when it ends may run up to 30 seconds longer, so
+the cache entry is finished instead of left reserved, where the next job's
+publication of the same key would be refused until GitHub drops the
+reservation. If blobs remain, the warning and the error returned by
+`ClosePublisher` say how many were not attempted, how many failed and how many
+wait for another upload's reservation, and the log lists the first digests.
 
 Go callers embedding the store must call `StartPublisher` to enable the selected
 mode and `ClosePublisher(ctx)` at the end of the job. The start call is a no-op in
@@ -134,19 +176,39 @@ later. The backend provides no distributed lock around upstream downloads.
 
 The default `concurrentJobs` is 1. Set it to the maximum number of simultaneous
 jobs sharing this repository's cache, consistently across those jobs. Each
-process reserves a share of 1,200 lookup RPCs per minute. `concurrentPublishers`
-separately divides the 150 write RPCs per minute and defaults to `concurrentJobs`;
+process may send its share of 1,200 lookup requests per minute (1,200 divided by
+`concurrentJobs`) as fast as it likes: a warm install that asks for a few
+hundred packages at once proceeds at full concurrency, and no more than the
+share is sent in any 60 seconds. Once the share is spent, a lookup that would
+have to wait more than 5 seconds is not sent and the read counts as `throttled`
+(a miss that falls back to upstream), so a spent budget never stalls an install.
+`concurrentPublishers` separately divides the 150 write requests per minute and defaults to `concurrentJobs`;
 set it to 1 when one publisher serves many readers, or to the maximum simultaneous
-writers when main jobs publish independently. Creation and finalization each
-consume a write slot. Canceled waits release their rate reservations; lookup waits
-are bounded to keep cache outages from blocking local refill. Other cache users
-also consume repository limits. Warming common objects before a large matrix avoids
-duplicate upstream downloads and publication contention.
+writers when main jobs publish independently. Writes stay evenly spaced; creation
+and finalization each consume a write slot. Canceled waits release their rate
+reservations. Other cache users also consume repository limits. Warming common
+objects before a large matrix avoids duplicate upstream downloads and
+publication contention.
 
 Reader jobs should normally leave publication off: PR-scoped entries use the
 same repository storage quota and can displace shared main-branch entries.
 GitHub enforces ref visibility; knowing a PR's key does not allow main to restore
 or promote it. Only publish data suitable for all eligible cache readers.
+
+## Monitor the cache
+
+The server exports these metrics (listed in the [metrics reference](../reference/metrics.md)):
+
+| Metric | Meaning |
+|---|---|
+| `openartifact_github_cache_lookups_total{result}` | Reads the local store could not answer: `hit`, `miss` (no such entry), `unavailable` (the service failed or refused after retries) or `throttled` (lookup budget spent) |
+| `openartifact_github_cache_publications_total{result}` | Publication attempts: `success`, `failure`, or `deferred` (the entry is reserved by another upload; no attempt is used up). Attempts cut short by shutdown are not counted |
+| `openartifact_github_cache_request_retries_total` | Requests to the cache service retried after throttling (429), a server error or a lost connection; a rising rate means the budget is shared with other jobs |
+| `openartifact_github_cache_publications_pending` | Local blobs queued for the cache and not published yet, failed ones included |
+
+A warm install that shows many `unavailable` or `throttled` reads is paying for
+upstream downloads the cache should have served. A non-zero pending count after
+shutdown means the flush window was too short or the cache refused uploads.
 
 ## Layout, limits, and deletion
 

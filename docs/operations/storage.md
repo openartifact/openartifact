@@ -101,7 +101,7 @@ Azure and OCI clients use a 30 s HTTP timeout.
 
 The server verifies a presigned upload and then promotes it with conditional requests (`If-Match`, `x-amz-copy-source-if-match`). Bytes overwritten through the still-valid upload URL therefore cannot be promoted.
 
-Backends that ignore these preconditions (Garage 1.x does) are still safe. The server also compares the ETag reported by the read or copy and discards the copy on a mismatch. Backends that enforce the preconditions (Garage 2.x, AWS S3, MinIO-compatible servers) reject the request directly.
+Backends that ignore these preconditions (Garage 1.x does) are still safe. After a read, the server compares the ETag of the bytes actually served. After a copy, it re-reads the source instead of comparing the destination ETag: `CopyObject` turns a multipart source into a single-part destination, whose ETag can differ from the source's multipart ETag even when the copy is correct (AWS S3 and RustFS both behave this way). The copy is discarded when the source no longer has the verified ETag. Backends that enforce the preconditions (Garage 2.x, AWS S3, MinIO-compatible servers) reject the request directly.
 
 ## Content-addressed layout
 

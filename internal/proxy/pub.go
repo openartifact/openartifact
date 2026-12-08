@@ -267,11 +267,17 @@ func (s *Service) pubVersions(ctx context.Context, repo *models.Repository, name
 
 // PubHooks is the proxy hooks of the pub format.
 var PubHooks = Hooks{ //nolint:gochecknoglobals // format hook table
-	Serve:     (*Service).servePub,
-	Published: (*Service).pubPublished,
-	Versions:  (*Service).pubVersions,
+	Serve:       (*Service).servePub,
+	Published:   (*Service).pubPublished,
+	Versions:    (*Service).pubVersions,
+	PackageKeys: (*Service).pubPackageKeys,
 	// Archives, checked against the archive_sha256 of their release.
 	Immutable:  func(key string) bool { return strings.HasPrefix(key, pkgpub.ArchivesDir) },
 	IsMetadata: func(key string) bool { return !strings.HasPrefix(key, pkgpub.ArchivesDir) },
 	BlobPath:   presign.PubBlobPath,
+}
+
+// pubPackageKeys is Hooks.PackageKeys: the cache key of the package document.
+func (s *Service) pubPackageKeys(_ context.Context, _ *models.Repository, name string) []string {
+	return []string{pubDoc(name).key}
 }

@@ -484,9 +484,10 @@ func (s *Service) locateAnsibleTarball(
 
 // AnsibleHooks is the proxy hooks of the ansible format.
 var AnsibleHooks = Hooks{ //nolint:gochecknoglobals // format hook table
-	Serve:     (*Service).serveAnsible,
-	Published: (*Service).ansiblePublished,
-	Versions:  (*Service).ansibleVersions,
+	Serve:       (*Service).serveAnsible,
+	Published:   (*Service).ansiblePublished,
+	Versions:    (*Service).ansibleVersions,
+	PackageKeys: (*Service).ansiblePackageKeys,
 	// Tarballs, checked against the artifact sha256 of their version document.
 	Immutable:  func(key string) bool { return strings.HasPrefix(key, ansibleArtifactDir) },
 	IsMetadata: func(key string) bool { return !strings.HasPrefix(key, ansibleArtifactDir) },
@@ -522,4 +523,14 @@ func (s *Service) ansiblePublished(ctx context.Context, repo *models.Repository,
 	}
 
 	return time.Time{}, false
+}
+
+// ansiblePackageKeys is Hooks.PackageKeys: the cache key of the version list of the collection.
+func (s *Service) ansiblePackageKeys(_ context.Context, repo *models.Repository, collection string) []string {
+	namespace, name, ok := strings.Cut(collection, ".")
+	if !ok {
+		return nil
+	}
+
+	return []string{s.ansibleVersionsDoc(repo, pkgansible.Path{Namespace: namespace, Name: name}).key}
 }

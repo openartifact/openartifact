@@ -128,8 +128,9 @@ func newCheckCmd(a *app) *cobra.Command {
 			"Package.resolved, pubspec.lock, renv.lock or Podfile.lock) " +
 			"and ask " +
 			"the repository, usually the group your package manager uses, whether it will serve each of them: available, " +
-			"held (by a curation rule, the minimum age, a quarantine or the license policy, with the reason), not_found or " +
-			"unknown (a proxy that has not cached the package's metadata yet). Local, linked, bundled and git or file " +
+			"held (by a curation rule, the minimum age, a quarantine or the license policy, with the reason), not_found (no such " +
+			"version; also a package the upstream of a proxy answered 404 or 410 for, which the proxy remembers) or " +
+			"unknown (a proxy that has not cached the package's metadata yet and has no such answer). Local, linked, bundled and git or file " +
 			"dependencies are skipped. REQUIRED BY lists the locked packages that require a dependency (\"-\" when none does, " +
 			"so the project requires it itself); a package the project also requires directly is not marked as such, and a " +
 			"pylock.toml that lists no dependencies (uv export, pip lock), a go.sum, a Package.resolved, a pubspec.lock or an " +
@@ -137,7 +138,9 @@ func newCheckCmd(a *app) *cobra.Command {
 			"Reading needs read access on the repository.\n\n" +
 			"A proxy only knows the packages it has fetched, so on a fresh proxy most answers are unknown. --fetch first " +
 			"requests each package's metadata through the repository, as the package manager would, so the proxies " +
-			"behind it fetch and cache it from their upstreams; then it checks. A CRAN proxy cannot tell which versions its " +
+			"behind it fetch and cache it from their upstreams, and remember an upstream's 404 or 410 as not_found; then it " +
+			"checks. The server itself never asks an upstream, so one it cannot reach leaves a dependency unknown. " +
+			"A CRAN proxy cannot tell which versions its " +
 			"upstream has, so --fetch refuses a renv.lock.\n\n" +
 			"--vulnerabilities also lists the dependencies an advisory of the server's local OSV mirror affects, with the " +
 			"highest severity and the versions that fix them. The mirror covers cargo, go, maven, npm, nuget, pypi and " +

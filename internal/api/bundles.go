@@ -1164,6 +1164,7 @@ func (h *BundlesHandler) handlePromote(w http.ResponseWriter, r *http.Request) {
 		ToStage    string `json:"to_stage"`
 		TargetRepo string `json:"target_repo"`
 		Notes      string `json:"notes"`
+		DryRun     bool   `json:"dry_run"`
 	}
 	if err := decodeJSON(r, &body); err != nil {
 		writeBadJSON(w, err)
@@ -1195,7 +1196,7 @@ func (h *BundlesHandler) handlePromote(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.promoteBundle(w, r, bundle, targetRepo, body.ToStage, body.Notes)
+	h.promoteBundle(w, r, bundle, targetRepo, body.ToStage, body.Notes, body.DryRun)
 }
 
 func (h *BundlesHandler) handleArchive(w http.ResponseWriter, r *http.Request) {

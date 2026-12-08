@@ -19,7 +19,7 @@ func helpGroups() []helpGroup {
 		{
 			"repos",
 			"Repositories and packages",
-			[]string{"repo", "trash", "artifact", "cp", "mv", "search", "props", "quota", "cleanup", "delta"},
+			[]string{"repo", "trash", "artifact", "cp", "mv", "search", "props", "quota", "cleanup", "delta", "setup"},
 		},
 		{"admin", "Administration", []string{"user", "group", "project", "token", "gpg", "storage", "backup", "audit", "system"}},
 		{"security", "Security and integrations", []string{"webhook", "sbom", "vex", "dtrack", "vuln", "license", "secret"}},
@@ -39,6 +39,7 @@ func addCommandGroups(root *cobra.Command, a *app) {
 		newCpCmd(a),
 		newMvCmd(a),
 		newSearchCmd(a),
+		newSetupCmd(a),
 		newPropsCmd(a),
 		newQuotaCmd(a),
 		newCleanupCmd(a),

@@ -115,6 +115,16 @@ type Hooks struct {
 	// the versions (see Service.HeldBackVersions).
 	Versions func(s *Service, ctx context.Context, repo *models.Repository, pkg string) ([]DatedVersion, bool)
 
+	// PackageKeys lists the cache keys of the documents that carry pkg's
+	// versions upstream (the ones Versions reads): when the upstream answered
+	// 404 or 410 to the fetch of one and the cache still holds that answer (the
+	// negative cache), the upstream has no such package. Several keys are the
+	// forms a client asks for (npm's abbreviated and full packument). Nil means
+	// the format has no document of its own per package, so a missing package
+	// cannot be told from a cache that is empty. It never fetches. See
+	// Service.PackageMissing.
+	PackageKeys func(s *Service, ctx context.Context, repo *models.Repository, pkg string) []string
+
 	// VersionKey maps a version to the form two spellings of one version share
 	// (pypi: the PEP 440 normalized form, so "1.0.0rc1" in a lockfile finds the
 	// "1.0.0-rc1" a file name spells). Nil means versions are compared as

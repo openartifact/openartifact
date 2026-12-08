@@ -37,6 +37,8 @@ oa --format json bundle seal shop "$VERSION"
 oa --format json promote     shop "$VERSION" --stage prod --notes "build $BUILD_NUMBER"
 ```
 
+To see what a promotion would do without doing it, for instance in a pull request job, add `--dry-run`: `oa promote shop "$VERSION" --stage prod --dry-run`. It checks the stage order, required checks, permissions and conflicts in the target and prints what would be copied. It changes nothing and exits `1` with the same message as the real promotion when that would fail.
+
 Every command exits `0` on success and `1` on failure. With `--format json` it prints one JSON document. The document shapes, the remote path rules of `upload` and the meaning of `--from-build` are in the [CLI reference](cli.md#ci-commands).
 
 Promotion adds metadata rows that point at the same blobs. It costs the same for a 1 KiB bundle and a 10 GiB bundle ([details](../repositories/release-bundles.md#what-a-copy-is)).
@@ -74,19 +76,52 @@ not_found  acme/internal      2.0.0    php        -              no member of th
 - **Lockfiles:** it reads `composer.lock` (a Composer repository); `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml` (pnpm 7 and later) and `yarn.lock` (Yarn 1 and Yarn 2 and later) (an npm repository); `poetry.lock`, `uv.lock` and `pylock.toml` (PEP 751, as `uv export` and `pip lock` write it) (a PyPI repository); `Cargo.lock` (a cargo repository); `Gemfile.lock` (a RubyGems repository); `packages.lock.json` (a NuGet repository, every target framework); `go.sum` (a Go repository, every module version it lists, also the ones listed only as `/go.mod`); `Package.resolved` (a Swift repository, the registry pins only); `pubspec.lock` (a Pub repository, hosted packages only); `renv.lock` (a CRAN repository, packages installed from a repository); and `Podfile.lock` (a CocoaPods repository, by pod: `Firebase/Core` is `Firebase`), picked by file name. Local, linked, bundled, workspace, patched and git, path, file or URL dependencies are skipped, and so are SDK packages (`flutter`), GitHub and Bioconductor packages of R and pods under `EXTERNAL SOURCES`, because no registry serves them. `--no-dev` leaves out development-only dependencies (for `uv.lock`, the ones only dependency groups need). For `pubspec.lock` they are the packages under `dev_dependencies`; the ones only those pull in are recorded as transitive and stay in. `yarn.lock`, `Cargo.lock`, `Gemfile.lock`, `packages.lock.json`, `pylock.toml`, `go.sum`, `Package.resolved`, `renv.lock`, `Podfile.lock` and the `poetry.lock` of Poetry 1.5 to 1.8 do not record which those are, so `oa check` refuses `--no-dev` for them.
 - **Required by:** the locked packages that pull a dependency in, so you know which of your dependencies to change; `-` when no locked package requires it, so the project requires it itself. A lockfile does not record what the project requires, so a dependency listed with requirers may be one the project also requires directly. A `pylock.toml` usually records no dependencies at all (neither `uv export` nor `pip lock` writes them): the column is then left out, and `--format json` reports `"dependency_graph": false`. The same holds for `go.sum`, which lists module versions only (`go.mod` says which modules the project requires itself: no `// indirect`), for `Package.resolved` and `pubspec.lock`, and for an `renv.lock` written before renv 1.0 (no `Requirements`).
 - **A fresh proxy:** a proxy only knows the packages it has fetched, so on a new one most answers are `unknown`. `--fetch` first requests each package's metadata through the repository, as the package manager would, so the proxies behind it cache it, then checks. It downloads metadata only, never packages. A CRAN proxy cannot tell which versions its upstream has, so versions it proxies stay `unknown` and `oa check` refuses `--fetch` for an `renv.lock`; versions stored in a hosted CRAN repository are answered.
-- **Statuses:** each dependency is `available`, `held` (a curation rule, the minimum age, a quarantine or the license policy, with the reason), `not_found` or `unknown` (a proxy has not cached the package's metadata yet; one install fills the cache).
+- **Statuses:** each dependency is `available`, `held` (a curation rule, the minimum age, a quarantine or the license policy, with the reason), `not_found` (a hosted repository stores no such version, a proxy's cached metadata does not list it, or its upstream answered `404` or `410` for the package and the proxy still remembers that, as when `--fetch` asked for a mistyped or private name) or `unknown` (a proxy has not cached the package's metadata and has no such answer; one install or `--fetch` fills the cache). The server never asks an upstream itself: an upstream that cannot be reached leaves the dependency `unknown`.
 - **Vulnerabilities:** `--vulnerabilities` also lists the dependencies that an advisory of the server's [local OSV mirror](../security/osv-mirror.md) affects, with the highest severity, the advisory ids and the versions that fix them. The mirror covers Cargo, Go, Maven, npm, NuGet, PyPI and RubyGems. For any other format, or when the server's mirror is off, the dependencies are reported as not checked. The server's VEX decisions are not applied. `--fail-on-vulnerable` turns this on and also fails the job.
 - **Exit status:** `1` when a dependency is held or not found, also with `--fail-on-unknown` when one is unknown, also with `--fail-on-vulnerable` when an advisory affects one or the server could not check, and `0` otherwise. The result is printed either way; `--format json` prints every dependency with a summary.
 - **Token:** it needs only read access on the repository, so a read-only token is enough.
 
 A group answers the way it serves, and the server never asks the upstream: see [check many versions at once](../repositories/hosted-proxy-group.md#check-many-versions-at-once). Coding agents get the same check through the MCP tool `check_dependencies`.
 
+## Configure package clients from a script
+
+A job that has to point `npm`, `pip`, `docker` or another client at a repository can ask the server instead of hard-coding the URL and the config:
+
+```sh
+curl -sS -H "Authorization: Bearer $OA_TOKEN" \
+  "$HOST/api/v1/repositories/web/client-setup?client=npm"
+```
+
+```json
+{
+  "repository": "web",
+  "format": "npm",
+  "type": "hosted",
+  "base_url": "https://artifacts.example.com/repos/web",
+  "auth": {"secret": "an API token ...", "username": "any non-empty name, for example oa"},
+  "clients": [{
+    "client": "npm",
+    "configure": "npm config set registry https://artifacts.example.com/repos/web/\nnpm config set //artifacts.example.com/repos/web/:_authToken <TOKEN>",
+    "publish": "npm publish --registry https://artifacts.example.com/repos/web/",
+    "credentials": {
+      "env": ["NPM_TOKEN"],
+      "files": [".npmrc", "~/.npmrc"],
+      "note": "Write //HOST/PATH/:_authToken=${NPM_TOKEN} in .npmrc: npm substitutes the variable, so the token stays out of the file."
+    }
+  }]
+}
+```
+
+- **Same snippets as the web UI**, built from the server's public address (`BASE_URL`, else the address the request came in on). Without `client` every client of the repository's format is returned; `client` matches without regard to case and a name the format does not have is a `404`.
+- **No secret:** the snippets carry the literal `<USERNAME>` and `<TOKEN>` placeholders. `credentials` names the environment variables and files the client reads its credential from, so a script can fill them from its own secret store. `OA_TOKEN` stands for a variable the client has no name for.
+- **Token:** it needs only read access on the repository. `oa setup` prints the same snippets in a terminal.
+
 ## Install `oa` in the job
 
 You need `oa` 0.10.0 or newer. Download the archive for the runner from the [GitHub releases](https://github.com/openartifact/openartifact/releases) and verify it against `SHA256SUMS`:
 
 ```sh
-V=0.27.0 OS=linux ARCH=amd64
+V=0.28.0 OS=linux ARCH=amd64
 base=https://github.com/openartifact/openartifact/releases/download/v$V
 curl -fsSLO "$base/oa_${V}_${OS}_${ARCH}.tar.gz"
 curl -fsSL  "$base/SHA256SUMS" | grep "oa_${V}_${OS}_${ARCH}.tar.gz" | sha256sum -c -
@@ -233,10 +268,10 @@ A matching policy: issuer `https://gitlab.com`, audience `https://oa.example.com
 The answer is:
 
 ```json
-{"access_token": "oa_dep_...", "token_type": "Bearer", "expires_in": 900, "expires_at": "2026-11-01T12:15:00Z"}
+{"id": "6f1c2f0e-3b52-4c1e-9a8e-0a7d5d3e2b11", "access_token": "oa_dep_...", "token_type": "Bearer", "expires_in": 900, "expires_at": "2026-11-01T12:15:00Z"}
 ```
 
-Use the access token anywhere a token goes: `Authorization: Bearer`, `OA_TOKEN`, or as the password of a native client.
+Use the access token anywhere a token goes: `Authorization: Bearer`, `OA_TOKEN`, or as the password of a native client. `id` is the id of the token, as the audit log and the token lists show it; [revoke it](#revoke-access) when the job is done.
 
 ### Kubernetes and Tekton service accounts
 
@@ -345,6 +380,13 @@ With [`oa apply`](declarative.md) the policy above is an `OIDCTrustPolicy`; see 
 
 ### Revoke access
 
+- **Let the job revoke its own token.** A token revokes itself with `DELETE /api/v1/auth/tokens/self` and the token as the bearer. The token stops working at once, instead of living on until it expires. It answers `204`, and a second call answers `401` because the token is gone. The call cannot name another token, so a job can end its own access and never anyone else's. Run it as the last step, also when the job failed:
+
+  ```sh
+  curl -fsS -X DELETE -H "Authorization: Bearer $OA_TOKEN" "$OA_SERVER/api/v1/auth/tokens/self"
+  ```
+
+  The revocation is audited as `auth.token_revoked`, with the token as the resource and as the actor. Any API token can do it, an exchanged one or a personal one. Revoking a token by id, with `DELETE /api/v1/auth/tokens/{id}`, still needs a login session.
 - **Disable the service account.** The server refuses new exchanges for it. Tokens it already issued also stop working, because every token request checks that the account behind the token is still enabled.
 - **Disable or delete a policy.** New exchanges through that policy stop. Tokens it already issued keep working until they expire, within their TTL (default 900 seconds, at most 3600). To stop them sooner, disable the service account.
 
@@ -352,7 +394,7 @@ With [`oa apply`](declarative.md) the policy above is an `OIDCTrustPolicy`; see 
 
 Every refusal is the same `401 invalid_token` ("token not accepted"), whatever the cause: bad signature, expired, wrong audience, unknown issuer, no policy matched or disabled account. The endpoint tells a caller nothing about your policies. The server log and the audit log carry the reason.
 
-- `auth.oidc_exchange` is logged for each token issued, with the policy, service account, issuer and subject.
+- `auth.oidc_exchange` is logged for each token issued, with the policy, service account, issuer and subject; the event carries the token id.
 - `auth.oidc_exchange_failed` is logged for a validly signed token that no policy accepted. It shows that a repository tried and failed. Unverifiable tokens are only logged, so garbage cannot fill the audit log.
 - Creating, changing and deleting service accounts and policies is audited as `service_account.*` and `oidc_policy.*`.
 

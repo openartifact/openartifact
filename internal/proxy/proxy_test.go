@@ -402,7 +402,9 @@ func TestServe_NegativeCacheDisabledWhenTTLZero(t *testing.T) {
 }
 
 func TestServe_UpstreamErrorsAre502AndNotCached(t *testing.T) {
-	for _, status := range []int{http.StatusInternalServerError, http.StatusUnauthorized, http.StatusForbidden, http.StatusServiceUnavailable} {
+	for _, status := range []int{
+		http.StatusInternalServerError, http.StatusUnauthorized, http.StatusForbidden, http.StatusServiceUnavailable, http.StatusTooManyRequests,
+	} {
 		f := newFixture(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) })
 
 		w := f.do(http.MethodGet, "g/a/1.0/a-1.0.jar")

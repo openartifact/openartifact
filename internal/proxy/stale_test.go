@@ -79,6 +79,7 @@ func TestServe_ServesStaleWhenUpstreamFails(t *testing.T) {
 		{"500", status(http.StatusInternalServerError)},
 		{"502", status(http.StatusBadGateway)},
 		{"503", status(http.StatusServiceUnavailable)},
+		{"429 rate limited", status(http.StatusTooManyRequests)},
 		{"connection dropped", dropConnection},
 		{"truncated body", truncated},
 	}

@@ -358,6 +358,37 @@ func TestBundleAuthzCreateAndOwnership(t *testing.T) {
 	}
 }
 
+// A dry run is a promotion that is not committed, not a way around its checks:
+// it needs the same access, and is refused for the same reasons.
+func TestBundleAuthzPromoteDryRunNeedsTheSameAccess(t *testing.T) {
+	db := newAuthzDB()
+	h := newAuthzHandler(t, db)
+
+	pipe := authzPipeID
+	db.bundles["b/1"] = &models.ReleaseBundle{
+		ID: "cccccccc-0000-4000-8000-000000000099", Name: "b", Version: "1", State: models.BundleStateSealed,
+		PipelineID: &pipe, CreatedBy: "owner", CreatorID: "owner-id",
+	}
+	db.items[db.bundles["b/1"].ID] = []*models.ReleaseBundleItem{{SourceRepoID: authzSrcID, SHA256: strings.Repeat("a", 64)}}
+	db.grant("reader-id", "src", "read")
+	db.grant("reader-id", "target", "read")
+	db.grant("writer-id", "src", "read")
+	db.grant("writer-id", "target", "write")
+
+	body := `{"to_stage":"prod","target_repo":"target","dry_run":true}`
+
+	rw := authzUser("reader").do(t, h, http.MethodPost, "/api/v1/bundles/b/1/promote", body)
+	expectStatus(t, "dry run without write on the target", rw, http.StatusForbidden)
+
+	// Past the access checks the dry run reaches the same stage validation.
+	rw = authzUser("writer").do(t, h, http.MethodPost, "/api/v1/bundles/b/1/promote", body)
+	expectStatus(t, "dry run by a writer", rw, http.StatusConflict)
+
+	if !strings.Contains(rw.Body.String(), "pipeline no longer exists") {
+		t.Errorf("body %s, want the stage validation failure", rw.Body.String())
+	}
+}
+
 func TestBundleAuthzPipelinesStayAdministrative(t *testing.T) {
 	db := newAuthzDB()
 	db.grant("ci-id", ".*", "read", "write")

@@ -1202,7 +1202,8 @@ type AvailabilityBatchResult struct {
 	Package string `json:"package"`
 	Version string `json:"version"`
 	// Status is "available", "held", "not_found" or "unknown" (a proxy whose
-	// cached metadata cannot say whether the version exists).
+	// cached metadata cannot say whether the version exists, and whose upstream
+	// has not answered 404 or 410 for the package: that is not_found).
 	Status string `json:"status"`
 	// Repository is the repository that decided: the repository asked, or for a
 	// group the member that decides (the group itself when no member has the

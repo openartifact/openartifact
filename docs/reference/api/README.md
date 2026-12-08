@@ -10,7 +10,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 REST API of the OpenArtifact artifact repository manager.
 
-This reference is generated from the embedded OpenAPI document `internal/api/openapi.json` and lists 341 endpoints in 32 tags. Authentication, token kinds, CSRF handling and worked examples are in the [REST API guide](../../integrations/api.md).
+This reference is generated from the embedded OpenAPI document `internal/api/openapi.json` and lists 343 endpoints in 32 tags. Authentication, token kinds, CSRF handling and worked examples are in the [REST API guide](../../integrations/api.md).
 
 ## Security
 
@@ -33,7 +33,7 @@ Unless an endpoint says otherwise, a request must satisfy one of: `bearerAuth` o
 | [AI](ai.md) | 7 | - |
 | [Attestations](attestations.md) | 5 | - |
 | [Audit](audit.md) | 2 | - |
-| [Authentication](authentication.md) | 8 | - |
+| [Authentication](authentication.md) | 9 | - |
 | [Backup](backup.md) | 5 | - |
 | [Branding](branding.md) | 7 | - |
 | [Bundles](bundles.md) | 21 | - |
@@ -49,7 +49,7 @@ Unless an endpoint says otherwise, a request must satisfy one of: `bearerAuth` o
 | [Packages](packages.md) | 12 | - |
 | [Permissions](permissions.md) | 8 | - |
 | [Projects](projects.md) | 31 | - |
-| [Repositories](repositories.md) | 80 | - |
+| [Repositories](repositories.md) | 81 | - |
 | [SBOM](sbom.md) | 24 | - |
 | [Scanning](scanning.md) | 39 | - |
 | [Search](search.md) | 1 | - |
@@ -57,11 +57,11 @@ Unless an endpoint says otherwise, a request must satisfy one of: `bearerAuth` o
 | [SSO](sso.md) | 13 | - |
 | [Storage](storage.md) | 25 | - |
 | [System](system.md) | 7 | - |
-| [Tokens](tokens.md) | 9 | - |
+| [Tokens](tokens.md) | 10 | - |
 | [Trash](trash.md) | 6 | - |
 | [Users](users.md) | 9 | - |
 | [Webhooks](webhooks.md) | 9 | - |
 
 ## Schemas
 
-All 203 named request and response objects are on the [schemas page](schemas.md).
+All 207 named request and response objects are on the [schemas page](schemas.md).

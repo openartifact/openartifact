@@ -385,6 +385,7 @@ var CocoaPodsHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 	BlobPath:    presign.CocoaPodsBlobPath,
 	Coordinates: cocoapodsCoordinates,
 	Versions:    (*Service).cocoapodsVersions,
+	PackageKeys: (*Service).cocoapodsPackageKeys,
 }
 
 // cocoapodsVersions lists the versions of the pod name its cached shard names,
@@ -410,4 +411,13 @@ func (s *Service) cocoapodsVersions(ctx context.Context, repo *models.Repository
 	}
 
 	return out, true
+}
+
+// cocoapodsPackageKeys is Hooks.PackageKeys: the cache key of the shard that lists the pod.
+func (s *Service) cocoapodsPackageKeys(ctx context.Context, repo *models.Repository, name string) []string {
+	if !pkgcocoapods.ValidName(name) {
+		return nil
+	}
+
+	return []string{cocoapodsShardDoc(pkgcocoapods.ShardFile(name, s.cachedPrefixLengths(ctx, repo))).key}
 }

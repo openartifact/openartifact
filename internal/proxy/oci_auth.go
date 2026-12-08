@@ -351,7 +351,7 @@ func (s *Service) fetchToken(ctx context.Context, repo *models.Repository, targe
 	defer func() { base.CloseLog(resp.Body, s.log) }()
 
 	switch {
-	case resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests:
+	case upstreamUnavailable(resp.StatusCode):
 		s.log.Warnw("docker proxy token endpoint unavailable", "repo", repo.Name, "status", resp.StatusCode)
 		return cachedToken{}, errUpstreamDown
 	case resp.StatusCode != http.StatusOK:

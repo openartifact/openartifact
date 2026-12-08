@@ -356,6 +356,19 @@ func (f *ciFixture) sealAndPromote(t *testing.T) {
 		t.Fatalf("promote by a token without access to the target = HTTP %d, want 404", code)
 	}
 
+	// A dry run reports what the promotion would copy and leaves the bundle and the target as they were.
+	dry := f.ciOK(t, f.ci, f.ws, "promote", "shop", "1.0.0", "--stage", "prod", "--dry-run")
+
+	preview, _ := dry["promoted"].(map[string]any)
+	if preview["dry_run"] != true || preview["target_repo"] != "ci-prod" || preview["copied"] != float64(len(f.files)) ||
+		dry["current_stage"] != nil {
+		t.Fatalf("promote --dry-run = %v", dry)
+	}
+
+	if code, _ := f.statusAs(t, f.ci, http.MethodGet, "/repos/raw/ci-prod/builds/42/dist/app.tar.gz", nil); code != http.StatusNotFound {
+		t.Fatalf("a dry run published the artifact: HTTP %d", code)
+	}
+
 	promoted := f.ciOK(t, f.ci, f.ws, "promote", "shop", "1.0.0", "--stage", "prod", "--notes", "from build 42")
 
 	pr, _ := promoted["promoted"].(map[string]any)

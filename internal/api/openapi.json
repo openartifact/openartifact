@@ -1121,6 +1121,11 @@
       "OIDCExchangeResponse": {
         "type": "object",
         "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id of the issued token. The job can revoke it when it is done with `DELETE /api/v1/auth/tokens/self`."
+          },
           "access_token": {
             "type": "string",
             "description": "A deploy token (`oa_dep_...`) of the service account."
@@ -2059,6 +2064,115 @@
           "reasons"
         ]
       },
+      "ClientSetupAuth": {
+        "type": "object",
+        "properties": {
+          "secret": {
+            "type": "string",
+            "description": "What a client sends as its credential: an API token."
+          },
+          "username": {
+            "type": "string",
+            "description": "The user name a client that asks for one is given."
+          }
+        },
+        "required": [
+          "secret",
+          "username"
+        ]
+      },
+      "ClientSetupCredential": {
+        "type": "object",
+        "description": "Where a client keeps the credential of a repository. It names places, never a secret.",
+        "properties": {
+          "env": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Environment variables to set: ones the client reads itself, or `OA_TOKEN` where the snippet or note references the token from the client's config."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The client's config or credential files, project-level first."
+          },
+          "note": {
+            "type": "string",
+            "description": "How to wire the two together."
+          }
+        },
+        "required": [
+          "note"
+        ]
+      },
+      "ClientSetupClient": {
+        "type": "object",
+        "properties": {
+          "client": {
+            "type": "string",
+            "description": "The client tool, as `client` selects it (for example `npm`, `pip`, `dnf / yum`)."
+          },
+          "configure": {
+            "type": "string",
+            "description": "The commands or config that point the client at the repository. Credentials are the literal `<USERNAME>` and `<TOKEN>` placeholders."
+          },
+          "publish": {
+            "type": "string",
+            "description": "The commands that publish to the repository; absent for a read-only repository or a client that cannot publish."
+          },
+          "credentials": {
+            "$ref": "#/components/schemas/ClientSetupCredential"
+          }
+        },
+        "required": [
+          "client",
+          "configure"
+        ]
+      },
+      "ClientSetupResponse": {
+        "type": "object",
+        "properties": {
+          "repository": {
+            "type": "string"
+          },
+          "format": {
+            "type": "string",
+            "description": "The repository's package format."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "hosted",
+              "proxy",
+              "group"
+            ]
+          },
+          "base_url": {
+            "type": "string",
+            "description": "The native base URL package clients use for the repository, built from the server's public origin (`BASE_URL`, else the request's)."
+          },
+          "auth": {
+            "$ref": "#/components/schemas/ClientSetupAuth"
+          },
+          "clients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClientSetupClient"
+            }
+          }
+        },
+        "required": [
+          "repository",
+          "format",
+          "type",
+          "base_url",
+          "auth",
+          "clients"
+        ]
+      },
       "ProxyVersionsResponse": {
         "type": "object",
         "properties": {
@@ -2173,7 +2287,7 @@
                   "not_found",
                   "unknown"
                 ],
-                "description": "available: the version can be installed. held: it exists but a hold applies (see reasons). not_found: no repository consulted has it. unknown: a proxy has not cached the package's metadata, so whether it has the version cannot be told."
+                "description": "available: the version can be installed. held: it exists but a hold applies (see reasons). not_found: no repository consulted has it, or the upstream of a proxy answered 404 or 410 for the package and the proxy remembers it. unknown: a proxy has not cached the package's metadata and holds no such answer, so whether it has the version cannot be told."
               },
               "repository": {
                 "type": "string",
@@ -9507,6 +9621,51 @@
           },
           "400": {
             "description": "Invalid request, including a NUL byte in the URL or the body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/tokens/self": {
+      "delete": {
+        "summary": "Revoke the API token of this request",
+        "description": "Revoke the API token that authenticated this request, and only that one: the path names no token, so a token cannot revoke another token (that needs a login session and `DELETE /api/v1/auth/tokens/{id}`). A CI job calls it when it is done, for instance with the token it got from the OIDC exchange. The token stops working at once. The revocation is recorded in the audit log as `auth.token_revoked`.",
+        "tags": [
+          "Authentication",
+          "Tokens"
+        ],
+        "responses": {
+          "204": {
+            "description": "Token revoked"
+          },
+          "400": {
+            "description": "The request is authenticated with a login session, which has no token to revoke",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not authenticated",
             "content": {
               "application/json": {
                 "schema": {
@@ -25051,6 +25210,10 @@
                   },
                   "notes": {
                     "type": "string"
+                  },
+                  "dry_run": {
+                    "type": "boolean",
+                    "description": "Check the promotion without making it: the response says what a real one would copy, and fails with the error a real one would, but nothing is copied, recorded, charged to the quota or announced (no audit event, no webhook). The caller needs the same permissions as for a real promotion. The quota check is advisory."
                   }
                 }
               }
@@ -25059,15 +25222,19 @@
         },
         "responses": {
           "200": {
-            "description": "Promoted",
+            "description": "Promoted, or with `dry_run` what would be promoted",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "dry_run": {
+                      "type": "boolean",
+                      "description": "Present and true when the request was a dry run"
+                    },
                     "promotion": {
                       "type": "object",
-                      "description": "The recorded bundle promotion (status success)"
+                      "description": "The recorded bundle promotion (status success). For a dry run, the promotion that would be recorded: bundle_id, from_stage, to_stage, target_repo_id and item_count only."
                     },
                     "copied": {
                       "type": "integer",
@@ -25764,7 +25931,7 @@
       },
       "post": {
         "summary": "Explain whether many package versions are available",
-        "description": "The batch form of the GET, for checking a lockfile or a set of dependencies at once: up to 1000 package versions (duplicates are answered once), one result per entry in request order. Each result has the fields of the GET answer plus `status`: `available`, `held` (see `reasons`), `not_found` (a hosted repository stores no such version, or the cached upstream metadata of a proxy does not list it) or `unknown` (the proxy has not cached the package's metadata, or its format lists no versions, so whether it has the version cannot be told). `repository` is the repository that decided.\n\nA group is answered the way it serves: a blocked group refuses everything; nested groups, members of another format, blocked members and members the caller cannot read are skipped; unless `merge_proxy_versions` is set, a package a remaining hosted member holds is decided by the hosted members only; otherwise the first member in order that has the version decides it, also when it holds it back (that member's refusal reaches the client). A proxy member that cannot tell makes the answer `unknown`, except that a proxy of a format that refuses a curated version from the request path alone (apk, composer, conan, deb, ivy, maven, pacman, pypi, rpm, sbt) answers `held` for a version its curation rules hide, whether or not the package's metadata is cached. Reads the cached upstream metadata only, never the upstream. Docker repositories are not supported (400). The body is at most 1 MiB. It only reads, so it needs read access to the repository like the GET.\n\nWith `\"vulnerabilities\": true` every package version is also matched against the server's local OSV mirror (never api.osv.dev), in one lookup for the whole batch, and each result lists the advisories that affect it. The response's `vulnerabilities` is `checked`, or `unavailable` when the mirror is off, does not cover the repository's format (it covers cargo, go, maven, npm, nuget, pypi and rubygems) or has not finished importing its ecosystem. VEX decisions are not applied: they are recorded on stored artifacts.",
+        "description": "The batch form of the GET, for checking a lockfile or a set of dependencies at once: up to 1000 package versions (duplicates are answered once), one result per entry in request order. Each result has the fields of the GET answer plus `status`: `available`, `held` (see `reasons`), `not_found` (a hosted repository stores no such version, the cached upstream metadata of a proxy does not list it, or the upstream of a proxy answered `404` or `410` for the package and the proxy still remembers that) or `unknown` (the proxy has not cached the package's metadata and holds no such answer, or its format lists no versions, so whether it has the version cannot be told). `repository` is the repository that decided.\n\nA group is answered the way it serves: a blocked group refuses everything; nested groups, members of another format, blocked members and members the caller cannot read are skipped; unless `merge_proxy_versions` is set, a package a remaining hosted member holds is decided by the hosted members only; otherwise the first member in order that has the version decides it, also when it holds it back (that member's refusal reaches the client). A proxy member whose upstream answered `404` or `410` for the package has none of its versions and is passed over. Otherwise a proxy member that cannot tell makes the answer `unknown`, except that a proxy of a format that refuses a curated version from the request path alone (apk, composer, conan, deb, ivy, maven, pacman, pypi, rpm, sbt) answers `held` for a version its curation rules hide, whether or not the package's metadata is cached. Reads the cached upstream metadata only, never the upstream. Docker repositories are not supported (400). The body is at most 1 MiB. It only reads, so it needs read access to the repository like the GET.\n\nWith `\"vulnerabilities\": true` every package version is also matched against the server's local OSV mirror (never api.osv.dev), in one lookup for the whole batch, and each result lists the advisories that affect it. The response's `vulnerabilities` is `checked`, or `unavailable` when the mirror is off, does not cover the repository's format (it covers cargo, go, maven, npm, nuget, pypi and rubygems) or has not finished importing its ecosystem. VEX decisions are not applied: they are recorded on stored artifacts.",
         "tags": [
           "Curation"
         ],
@@ -25989,6 +26156,85 @@
           },
           "404": {
             "description": "Repository not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          },
+          {}
+        ]
+      }
+    },
+    "/api/v1/repositories/{name}/client-setup": {
+      "get": {
+        "summary": "Get the client setup of a repository",
+        "description": "Returns how to point package clients at the repository: its native base URL, the configure and publish snippets of every client of its format (the ones the web UI and the MCP `repository` tool show) and, per client, the environment variables and files its credential belongs in. The answer holds no secret: credentials in the snippets are the literal `<USERNAME>` and `<TOKEN>` placeholders. `client` keeps one client, matched without regard to case. Needs read access to the repository.",
+        "tags": [
+          "Repositories"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "client",
+            "in": "query",
+            "required": false,
+            "description": "Only this client, for example `npm` or `twine`; every client of the format when omitted.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The client setup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClientSetupResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request, for example a `client` value that holds a NUL byte",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No read access to the repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Repository not found, or the format has no such client",
             "content": {
               "application/json": {
                 "schema": {

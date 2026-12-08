@@ -25,13 +25,15 @@ import (
 
 // promoteBundle copies the sealed bundle's items into targetRepo and moves the
 // bundle to toStage. The request is already authorized and the stage
-// transition validated; the promote engine does the copy atomically.
+// transition validated; the promote engine does the copy atomically. A dry run
+// reports what the copy would do and changes, audits and announces nothing.
 func (h *BundlesHandler) promoteBundle(
 	w http.ResponseWriter,
 	r *http.Request,
 	bundle *models.ReleaseBundle,
 	targetRepo *models.Repository,
 	toStage, notes string,
+	dryRun bool,
 ) {
 	ctx := r.Context()
 
@@ -56,9 +58,15 @@ func (h *BundlesHandler) promoteBundle(
 		Notes:    notes,
 		Promoter: promoter,
 		Force:    trash.ForceRequested(r) && trash.IsAdmin(ctx),
+		DryRun:   dryRun,
 	})
 	if err != nil {
 		h.writePromoteError(w, bundle, err)
+		return
+	}
+
+	if dryRun {
+		writeJSON(w, http.StatusOK, promotePreview(report, bundle, targetRepo, toStage, len(items)))
 		return
 	}
 
@@ -75,6 +83,32 @@ func promoteResponse(report *promote.Report) map[string]any {
 		"existing":  report.Existing,
 		"replaced":  report.Replaced,
 		"items":     report.Items,
+	}
+}
+
+// promotePreview renders the report of a dry run: the shape of a promotion
+// response, with the promotion that would be recorded (no id, status or times)
+// and dry_run set.
+func promotePreview(
+	report *promote.Report,
+	bundle *models.ReleaseBundle,
+	target *models.Repository,
+	toStage string,
+	items int,
+) map[string]any {
+	return map[string]any{
+		"dry_run": true,
+		"promotion": map[string]any{
+			"bundle_id":      bundle.ID,
+			"from_stage":     bundle.CurrentStage,
+			"to_stage":       toStage,
+			"target_repo_id": target.ID,
+			"item_count":     items,
+		},
+		"copied":   report.Copied,
+		"existing": report.Existing,
+		"replaced": report.Replaced,
+		"items":    report.Items,
 	}
 }
 

@@ -127,6 +127,25 @@ An older binary does not refuse a database with newer migrations, because it onl
 
 Newest first. Each version starts with **What you must do**; the text below it lists the details. When you skip versions, read every section between yours and the target.
 
+### 0.28.0
+
+**What you must do**
+
+- Nothing. The release has no migrations and no changed defaults.
+
+**Changes.**
+
+- **Faster GitHub Actions cache reads.** Lookups of the `github-actions` backend spend their share of GitHub's per-minute budget as a burst instead of one every 50 ms, and transient failures (connection errors, timeouts, 429, 5xx) are retried. A failed read still falls back to the upstream. Publishing uploads four blobs at a time, and a blob reserved by another job is retried later instead of failing ([#563](https://github.com/openartifact/openartifact/pull/563)).
+- **`flushTimeout` storage option** for the `github-actions` backend (default `2m`): how long shutdown waits to publish pending blobs. At the deadline the error reports how many blobs remain unpublished ([#563](https://github.com/openartifact/openartifact/pull/563)). See [GitHub Actions cache](../operations/github-actions-cache.md).
+- **GitHub Actions cache metrics:** `openartifact_github_cache_lookups_total`, `openartifact_github_cache_publications_total`, `openartifact_github_cache_publications_pending` and `openartifact_github_cache_request_retries_total` ([#563](https://github.com/openartifact/openartifact/pull/563)). See [Metrics](../reference/metrics.md).
+- **Client setup over REST:** `GET /api/v1/repositories/{name}/client-setup` and `oa setup` return the URLs and config snippets per client ([#564](https://github.com/openartifact/openartifact/pull/564)).
+- **`oa promote --dry-run`** previews a bundle promotion without changing anything ([#564](https://github.com/openartifact/openartifact/pull/564)).
+- **Revocable CI tokens.** The OIDC exchange returns the token id, and `DELETE /api/v1/auth/tokens/self` lets an API token revoke itself ([#564](https://github.com/openartifact/openartifact/pull/564)). See [CI](../integrations/ci.md).
+- **`oa check` reports `not_found`** for a package whose proxy upstream answered 404 or 410, instead of `unknown` ([#564](https://github.com/openartifact/openartifact/pull/564)).
+- **Upstream 429 counts as an outage.** Proxy repositories serve a stale copy within `max_stale_seconds` when the upstream rate-limits, as they already did for 5xx ([#567](https://github.com/openartifact/openartifact/pull/567)).
+- **S3: large Docker layers on RustFS.** Promoting a multipart upload no longer fails with `DIGEST_INVALID` on backends whose copy ETag differs from the multipart source ETag ([#569](https://github.com/openartifact/openartifact/pull/569), [#568](https://github.com/openartifact/openartifact/issues/568)).
+- **GitHub Action:** [openartifact/setup-oa](https://github.com/openartifact/setup-oa) installs `oa`, logs in through the OIDC exchange and configures package clients, or runs an ephemeral dependency cache ([#280](https://github.com/openartifact/openartifact/issues/280)).
+
 ### 0.27.0
 
 **What you must do**

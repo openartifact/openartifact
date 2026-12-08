@@ -306,6 +306,18 @@ func TestClassifyAPIRoute(t *testing.T) {
 			"the proxy version list is read-only",
 		},
 		{
+			http.MethodGet, "/api/v1/repositories/app/client-setup", routeScope{action: "read", repoName: "app"},
+			"the client setup needs repo read",
+		},
+		{
+			http.MethodPost, "/api/v1/repositories/app/client-setup", routeScope{action: "manage"},
+			"the client setup is read-only",
+		},
+		{
+			http.MethodGet, "/api/v1/repositories/a%2Fb/client-setup", routeScope{action: "manage"},
+			"an escaped name is never read scoped for the client setup",
+		},
+		{
 			http.MethodGet, "/api/v1/repositories/app/attestations", routeScope{action: "read", repoName: "app"},
 			"the attestation list needs repo read",
 		},
@@ -576,6 +588,13 @@ func TestIsSelfServiceRequest(t *testing.T) {
 	bearer := &auth.Principal{UserID: &uid, Username: "u", Credential: auth.CredentialBearerToken, TokenKind: auth.TokenKindAccess}
 	legacy := &auth.Principal{Username: "system/legacy-api-key", IsLegacy: true, Credential: auth.CredentialLegacy}
 	anon := &auth.Principal{IsAnonymous: true, Credential: auth.CredentialNone}
+	service := &auth.Principal{
+		UserID:           &uid,
+		Username:         "svc",
+		Credential:       auth.CredentialBearerToken,
+		TokenKind:        auth.TokenKindDeploy,
+		ServiceProjectID: "p1",
+	}
 
 	tests := []struct {
 		name   string
@@ -596,6 +615,14 @@ func TestIsSelfServiceRequest(t *testing.T) {
 		{"token must not mint tokens", bearer, http.MethodPost, "/api/v1/auth/tokens", false},
 		{"token must not list tokens", bearer, http.MethodGet, "/api/v1/auth/tokens", false},
 		{"session revokes own token", session, http.MethodDelete, "/api/v1/auth/tokens/abc", true},
+		{"token revokes itself", bearer, http.MethodDelete, "/api/v1/auth/tokens/self", true},
+		{"token must not revoke another token", bearer, http.MethodDelete, "/api/v1/auth/tokens/abc", false},
+		{"token must not revoke through the users route", bearer, http.MethodDelete, "/api/v1/users/user-1/tokens/t1", false},
+		{"self revoke is DELETE only", bearer, http.MethodPost, "/api/v1/auth/tokens/self", false},
+		{"self revoke has no sub path", bearer, http.MethodDelete, "/api/v1/auth/tokens/self/x", false},
+		{"legacy key has no token to revoke", legacy, http.MethodDelete, "/api/v1/auth/tokens/self", false},
+		{"anonymous has no token to revoke", anon, http.MethodDelete, "/api/v1/auth/tokens/self", false},
+		{"project service account stays refused", service, http.MethodDelete, "/api/v1/auth/tokens/self", false},
 		{"session patch own user", session, http.MethodPatch, "/api/v1/users/user-1", true},
 		{"session patch other user", session, http.MethodPatch, "/api/v1/users/user-2", false},
 		{"session delete own user is not self-service", session, http.MethodDelete, "/api/v1/users/user-1", false},

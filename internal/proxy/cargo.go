@@ -288,11 +288,17 @@ const cargoCrateDir = "api/v1/crates/"
 
 // CargoHooks is the proxy hooks of the cargo format.
 var CargoHooks = Hooks{ //nolint:gochecknoglobals // format hook table
-	Serve:     (*Service).serveCargo,
-	Published: (*Service).cargoPublished,
-	Versions:  (*Service).cargoVersions,
+	Serve:       (*Service).serveCargo,
+	Published:   (*Service).cargoPublished,
+	Versions:    (*Service).cargoVersions,
+	PackageKeys: (*Service).cargoPackageKeys,
 	// Crate files, not index files or config.json.
 	Immutable:  func(key string) bool { return strings.HasPrefix(key, cargoCrateDir) && keyName(key) == "download" },
 	IsMetadata: func(key string) bool { return !strings.HasPrefix(key, cargoCrateDir) },
 	BlobPath:   presign.CargoBlobPath,
+}
+
+// cargoPackageKeys is Hooks.PackageKeys: the cache key of the index file of the crate.
+func (s *Service) cargoPackageKeys(_ context.Context, _ *models.Repository, crate string) []string {
+	return []string{cargoIndexDoc(pkgcargo.IndexPathFor(strings.ToLower(crate))).key}
 }

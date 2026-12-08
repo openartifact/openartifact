@@ -429,7 +429,7 @@ func (s *Service) conanLogin(ctx context.Context, repo *models.Repository, passw
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		s.log.Warnw("proxy upstream rejected the repository credentials", "repo", repo.Name, "status", resp.StatusCode)
 		return "", errUpstream
-	case resp.StatusCode >= http.StatusInternalServerError:
+	case upstreamUnavailable(resp.StatusCode):
 		s.log.Warnw("proxy upstream login returned an error", "repo", repo.Name, "status", resp.StatusCode)
 		return "", errUpstreamDown
 	case resp.StatusCode != http.StatusOK:

@@ -39,11 +39,14 @@ package() {
 EOF
     chown builder $d/APKBUILD
   done
-  su builder -c 'abuild-keygen -a -n -q' >/dev/null 2>&1
+  # abuild 3.25 moved its defaults to ~/.config/abuild and
+  # ~/.local/share/abuild; pin both so every abuild release agrees.
+  dirs='ABUILD_USERDIR=$HOME/.abuild REPODEST=$HOME/packages'
+  su builder -c "$dirs abuild-keygen -a -n -q" >/dev/null 2>&1
   cp /home/builder/.abuild/*.pub /etc/apk/keys/
   for variant in native noarch; do
-    su builder -c "cd ~/$variant && abuild -F -d -q" >/dev/null 2>&1 ||
-      { su builder -c "cd ~/$variant && abuild -F -d"; exit 1; }
+    su builder -c "cd ~/$variant && $dirs abuild -F -d -q" >/dev/null 2>&1 ||
+      { su builder -c "cd ~/$variant && $dirs abuild -F -d"; exit 1; }
   done
   arch=$(apk --print-arch)
   for name in $PKG $PKG-doc; do

@@ -178,9 +178,9 @@ Details and exceptions are on the format pages. Three rules apply to every forma
 
 ### Upstream failures and serve-stale
 
-Any upstream failure other than 404/410 answers `502` with a generic message and caches nothing, except as described here: 401/403, a timeout, a redirect to a disallowed address, a file over 4 GiB, or 5xx.
+Any upstream failure other than 404/410 answers `502` with a generic message and caches nothing, except as described here: 401/403, a timeout, a redirect to a disallowed address, a file over 4 GiB, 429 (rate limited) or 5xx.
 
-When an expired entry cannot be revalidated because the upstream is unreachable (including a host name that does not resolve), times out (30 s for response headers), answers 5xx or breaks the transfer, the cached copy is served with `200` and `Warning: 110 - "Response is Stale"`, and a warning is logged. This holds for up to `max_stale_seconds` past the entry's expiry; with `0` the client gets `502`. A successful refetch replaces the entry. 401/403 from the upstream are not treated as an outage and stay `502`.
+When an expired entry cannot be revalidated because the upstream is unreachable (including a host name that does not resolve), times out (30 s for response headers), answers 5xx or 429 (rate limited, as Maven Central does to busy CI addresses) or breaks the transfer, the cached copy is served with `200` and `Warning: 110 - "Response is Stale"`, and a warning is logged. This holds for up to `max_stale_seconds` past the entry's expiry; with `0` the client gets `502`. A successful refetch replaces the entry. 401/403 from the upstream are not treated as an outage and stay `502`.
 
 The proxy cache worker runs every 5 minutes and deletes entries expired by more than one hour. Cached files are additionally kept for the repository's `max_stale_seconds`, so a larger value trades disk for availability. Blobs no other cache entry references are then deleted. Files of a raw proxy with [`retain_cached_files`](#retained-files) are never deleted.
 
@@ -335,7 +335,7 @@ curl -X POST HOST/api/v1/repositories/php/availability -H "Authorization: Bearer
 
 There is one result per entry, in request order, with the fields of the single answer plus:
 
-- `status`: `available`; `held` (see `reasons`); `not_found` (a hosted repository stores no such version, or the cached metadata of a proxy does not list it); or `unknown` (the proxy has not cached the package's metadata, or its format lists no versions, so whether it has the version cannot be told; installing or fetching the package once fills the cache).
+- `status`: `available`; `held` (see `reasons`); `not_found` (a hosted repository stores no such version, the cached metadata of a proxy does not list it, or the upstream of a proxy answered `404` or `410` for the package and the proxy still remembers that); or `unknown` (the proxy has not cached the package's metadata and holds no such answer, or its format lists no versions, so whether it has the version cannot be told; installing or fetching the package once fills the cache).
 - `repository`: the repository that decided. For a group this is the member that decides, or the group itself when no member has the version.
 
 A group is answered the way it serves:
@@ -344,7 +344,10 @@ A group is answered the way it serves:
 2. Nested groups, members of another format, blocked members and members you cannot read are skipped.
 3. Unless `merge_proxy_versions` is set, a package that a remaining hosted member holds is decided by the hosted members only (see [group repositories](#group-repositories)).
 4. Otherwise the first member in order that has the version decides, also when it holds the version back: that member's refusal reaches the client, and later members are not tried.
-5. A proxy member that cannot tell makes the answer `unknown`.
+5. A proxy member whose upstream answered `404` or `410` for the package has none of its versions and is passed over.
+6. Otherwise a proxy member that cannot tell makes the answer `unknown`.
+
+The check never asks an upstream. A proxy knows that its upstream lacks a package only from the answer it got when a client, or `oa check --fetch`, requested the package's metadata through it: the proxy keeps a `404` or `410` for `negative_cache_ttl_seconds` (see [cache TTLs](#cache-ttls)), and for that time the package is `not_found`. After it, or for a format with no metadata of its own per package (Maven, Debian and the like), the package is `unknown` again. An upstream that cannot be reached is never remembered, so it never makes a package `not_found`.
 
 #### Vulnerabilities
 
