@@ -92,6 +92,8 @@ func parseMarkdown(data []byte) mdFile {
 // outside docs/reference and docs/assets must be linked from the index of the
 // tree it lives in, so a translation (docs/zh/README.md) is checked like the
 // English one.
+//
+//nolint:gochecknoglobals // fixed table
 var docTrees = []string{"docs", "docs/zh"}
 
 // indexOf returns the index page owning a page, longest prefix first, so a page
