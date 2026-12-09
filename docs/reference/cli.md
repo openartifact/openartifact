@@ -30,9 +30,9 @@ oa [flags]
 | Variable | Named by |
 |---|---|
 | `OA_GPG_PASSPHRASE` | `oa gpg import` |
-| `OA_IMPORT_SOURCE_TOKEN` | `oa import artifactory`, `oa import nexus` |
-| `OA_IMPORT_SOURCE_URL` | `oa import artifactory`, `oa import nexus` |
-| `OA_IMPORT_SOURCE_USER` | `oa import artifactory`, `oa import nexus` |
+| `OA_IMPORT_SOURCE_TOKEN` | `oa import artifactory`, `oa import harbor`, `oa import nexus` |
+| `OA_IMPORT_SOURCE_URL` | `oa import artifactory`, `oa import harbor`, `oa import nexus` |
+| `OA_IMPORT_SOURCE_USER` | `oa import artifactory`, `oa import harbor`, `oa import nexus` |
 | `OA_SERVER` | `--server` |
 | `OA_TOKEN` | `--token`, `oa oidc exchange` |
 | `OA_WEBHOOK_SECRET` | `oa webhook create`, `oa webhook repo create` |
@@ -1775,7 +1775,7 @@ Import from Artifactory.
 
 Import repositories from another artifact manager into this server.
 
-Every --repo SRC[:DST] maps one source repository to a destination repository (DST defaults to SRC); an openartifact source also takes --all for every hosted repository. The source credentials come from --source-user and --source-token-file (or OA_IMPORT_SOURCE_USER and OA_IMPORT_SOURCE_TOKEN), never from the command line.
+Every --repo SRC[:DST] maps one source repository to a destination repository (DST defaults to SRC); an openartifact source also takes --all for every hosted repository, and a harbor source takes --all for every project (one --repo per project). The source credentials come from --source-user and --source-token-file (or OA_IMPORT_SOURCE_USER and OA_IMPORT_SOURCE_TOKEN), never from the command line.
 
 Exit status 0 when everything was imported, 1 when some assets failed, 2 on a usage error.
 
@@ -1785,7 +1785,7 @@ oa import artifactory --source-url URL --repo SRC[:DST]... [flags]
 
 | Flag | Value | Description |
 |---|---|---|
-| `--all` | none | openartifact source: import every hosted repository, under the same name |
+| `--all` | none | import every repository: an openartifact source's hosted ones, or a harbor source's projects |
 | `--artifactory-listing` | `string` | Artifactory listing mode: aql or storage (default "aql") |
 | `--concurrency` | `int` | parallel transfers (default 4) |
 | `--create-repos` | none | create missing destination repositories (hosted, matching format) |
@@ -1812,13 +1812,48 @@ Migrate the configuration of another instance as manifests.
 oa import config [flags]
 ```
 
+#### `oa import harbor`
+
+Import from Harbor (one --repo per project).
+
+Import repositories from another artifact manager into this server.
+
+Every --repo SRC[:DST] maps one source repository to a destination repository (DST defaults to SRC); an openartifact source also takes --all for every hosted repository, and a harbor source takes --all for every project (one --repo per project). The source credentials come from --source-user and --source-token-file (or OA_IMPORT_SOURCE_USER and OA_IMPORT_SOURCE_TOKEN), never from the command line.
+
+Exit status 0 when everything was imported, 1 when some assets failed, 2 on a usage error.
+
+```text
+oa import harbor --source-url URL --repo SRC[:DST]... [flags]
+```
+
+| Flag | Value | Description |
+|---|---|---|
+| `--all` | none | import every repository: an openartifact source's hosted ones, or a harbor source's projects |
+| `--artifactory-listing` | `string` | Artifactory listing mode: aql or storage (default "aql") |
+| `--concurrency` | `int` | parallel transfers (default 4) |
+| `--create-repos` | none | create missing destination repositories (hosted, matching format) |
+| `--deb-component` | `string` | fallback Debian component when the source does not say |
+| `--deb-distribution` | `string` | fallback Debian distribution when the source does not say |
+| `--dry-run` | none | print the plan without writing anything |
+| `--formats` | `string` | with --all: only repositories of these formats (comma-separated) |
+| `--path-prefix` | `string` | only import assets whose repository path starts with this prefix (e.g. com/acme/) |
+| `--properties` | `string` | properties to copy: comma-separated keys or prefix* patterns, 'none' to disable (default "deb.*,rpm.*,build.name,build.number,vcs.*") |
+| `--quiet` | none | only print the summary |
+| `--repo` | `SRC[:DST]` | repository to import as SRC or SRC:DST (repeatable) (default []) |
+| `--retries` | `int` | retries after a transient failure of a source request or an upload (0 disables) (default 3) |
+| `--retry-max-wait` | `duration` | longest wait between retries; a Retry-After above it is not waited out (default 30s) |
+| `--source-token-file` | `string` | file holding the source token/password, '-' for stdin (or OA_IMPORT_SOURCE_TOKEN) |
+| `--source-url` | `string` | base URL of the source system (or OA_IMPORT_SOURCE_URL) |
+| `--source-user` | `string` | source user name (or OA_IMPORT_SOURCE_USER) |
+| `--state-file` | `string` | resume file: completed assets are skipped on the next run |
+
 #### `oa import nexus`
 
 Import from Nexus.
 
 Import repositories from another artifact manager into this server.
 
-Every --repo SRC[:DST] maps one source repository to a destination repository (DST defaults to SRC); an openartifact source also takes --all for every hosted repository. The source credentials come from --source-user and --source-token-file (or OA_IMPORT_SOURCE_USER and OA_IMPORT_SOURCE_TOKEN), never from the command line.
+Every --repo SRC[:DST] maps one source repository to a destination repository (DST defaults to SRC); an openartifact source also takes --all for every hosted repository, and a harbor source takes --all for every project (one --repo per project). The source credentials come from --source-user and --source-token-file (or OA_IMPORT_SOURCE_USER and OA_IMPORT_SOURCE_TOKEN), never from the command line.
 
 Exit status 0 when everything was imported, 1 when some assets failed, 2 on a usage error.
 
@@ -1828,7 +1863,7 @@ oa import nexus --source-url URL --repo SRC[:DST]... [flags]
 
 | Flag | Value | Description |
 |---|---|---|
-| `--all` | none | openartifact source: import every hosted repository, under the same name |
+| `--all` | none | import every repository: an openartifact source's hosted ones, or a harbor source's projects |
 | `--artifactory-listing` | `string` | Artifactory listing mode: aql or storage (default "aql") |
 | `--concurrency` | `int` | parallel transfers (default 4) |
 | `--create-repos` | none | create missing destination repositories (hosted, matching format) |

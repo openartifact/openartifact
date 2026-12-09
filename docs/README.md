@@ -47,6 +47,7 @@ These pages are also published, one version per release, at <https://openartifac
 | Page | Contents |
 |---|---|
 | [Migrating from Nexus / Artifactory](migration/nexus-artifactory.md) | `oa import`: flags, retries, what is preserved |
+| [Migrating container images from Harbor](migration/harbor.md) | `oa import harbor`: projects as Docker repositories, digests and referrers |
 | [Upgrading from OpenArtifact 0.14](migration/openartifact.md) | `oa import openartifact` and `oa import config`: the 0.14 to 0.15 runbook, only if you still run 0.14 |
 
 ## Security

@@ -209,7 +209,15 @@ func (s *openartifactSource) Assets(ctx context.Context, repo sourceRepo) ([]sou
 	case formatTerraform:
 		err = s.terraformProtocols(ctx, repo, assets)
 	case formatDocker:
-		assets, err = s.dockerReferrers(ctx, repo, assets)
+		// The referrers of a tag's image (signatures, SBOMs, attestations) are
+		// manifests with no tag of their own; an OpenArtifact source serves the
+		// endpoint for every hosted repository, so a failure to answer fails
+		// the repository rather than dropping referrers quietly.
+		assets, err = dockerReferrers(
+			ctx, s.http, repo.Name, assets,
+			func(string) ociRegistry { return s.registry(repo.Name) },
+			dockerManifestPath,
+		)
 	}
 
 	if err != nil {
@@ -522,75 +530,6 @@ func (s *openartifactSource) terraformProtocols(ctx context.Context, repo source
 	}
 
 	return nil
-}
-
-// ─── Docker referrers ─────────────────────────────────────────────────────────
-
-// dockerReferrers adds the manifests attached to a tag's image through the OCI
-// 1.1 subject field (signatures, SBOMs, attestations) as assets named by their
-// digest: they have no tag, so the package listing does not show them. The
-// referrers of a referrer are followed. Other manifests that no tag leads to
-// cannot be told from the API and are not imported.
-func (s *openartifactSource) dockerReferrers(ctx context.Context, repo sourceRepo, tags []sourceAsset) ([]sourceAsset, error) {
-	reg := s.registry(repo.Name)
-	known := map[string]bool{}
-
-	type item struct{ image, digest string }
-
-	var queue []item
-
-	for _, a := range tags {
-		id, ok := dockerParsePath(a.Path)
-		if !ok || a.SHA256 == "" {
-			continue
-		}
-
-		d := ociDigestPrefix + a.SHA256
-		known[id.Image+"@"+d] = true
-
-		queue = append(queue, item{id.Image, d})
-	}
-
-	out := tags
-
-	for len(queue) > 0 {
-		it := queue[0]
-		queue = queue[1:]
-
-		var idx struct {
-			Manifests []ociDescriptor `json:"manifests"`
-		}
-
-		switch err := s.http.getJSON(ctx, reg.url(it.image, "referrers", it.digest), &idx); {
-		case errors.Is(err, errNotFound):
-			continue
-		case err != nil:
-			return nil, fmt.Errorf("referrers of %s@%s: %w", it.image, it.digest, err)
-		}
-
-		for _, m := range idx.Manifests {
-			key := it.image + "@" + m.Digest
-			if known[key] || !ociValidDigest(m.Digest) {
-				continue
-			}
-
-			known[key] = true
-
-			p := dockerRootManifests + m.Digest
-			if it.image != "" {
-				p = "v2/" + it.image + "/manifests/" + m.Digest
-			}
-
-			out = append(out, sourceAsset{
-				Repo: repo.Name, Path: p, Size: m.Size, SHA256: strings.TrimPrefix(m.Digest, ociDigestPrefix),
-				Extra: map[string]string{},
-			})
-
-			queue = append(queue, item{it.image, m.Digest})
-		}
-	}
-
-	return out, nil
 }
 
 // ─── Conan ────────────────────────────────────────────────────────────────────

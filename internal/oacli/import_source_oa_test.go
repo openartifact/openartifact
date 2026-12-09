@@ -613,6 +613,35 @@ func TestOpenArtifactSourceRepoMappingAndFormatFilter(t *testing.T) {
 	}
 }
 
+// TestOpenArtifactSourceAllSkipLogKeepsItsWording pins the message `--all`
+// prints for a repository it leaves out, so the harbor source's reuse of the
+// mapping type did not change it.
+func TestOpenArtifactSourceAllSkipLogKeepsItsWording(t *testing.T) {
+	fx := newOAFixture(t)
+	oa := newFakeOA(t, map[string]*fakeRepo{})
+
+	cfg := parseOACfg(t, fx, "--all", "--create-repos", "--deb-distribution", "jammy")
+
+	var out bytes.Buffer
+
+	imp, err := newImporter(cfg, newImportSource(cfg, fx.src.srv.Client()), &importTarget{c: oa.client()}, &out)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(imp.state.close)
+	imp.run(context.Background())
+
+	for _, want := range []string{
+		`not copied: proxy repository "upstream" [raw] (no content of its own, or no importer for its format)`,
+		`not copied: group repository "all-raw" [raw] (no content of its own, or no importer for its format)`,
+	} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("progress lacks %q:\n%s", want, out.String())
+		}
+	}
+}
+
 func TestOpenArtifactSourceRefusesProxyAndGroup(t *testing.T) {
 	fx := newOAFixture(t)
 	oa := newFakeOA(t, map[string]*fakeRepo{})
