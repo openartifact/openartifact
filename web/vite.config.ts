@@ -6,7 +6,7 @@ import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
 import tailwindcss from '@tailwindcss/vite'
 import { resolve } from 'path'
-import { writeFileSync } from 'fs'
+import { rmSync, writeFileSync } from 'fs'
 import { pwa } from './vite.pwa'
 
 // Vite empties dist/ before every build, which would delete the tracked
@@ -41,6 +41,16 @@ const dropManifestLink = {
   transformIndexHtml: (html: string) => html.replace(/\s*<link rel="manifest"[^>]*>/, ''),
 }
 
+// The offline page is what the service worker answers a navigation with when the server is
+// unreachable; it addresses its icon and script from the server root. The demo has no service
+// worker and is served below a path of its own, where those addresses do not exist: leave it out.
+const dropOfflinePage = {
+  name: 'oa-demo-drop-offline-page',
+  closeBundle() {
+    rmSync(resolve(__dirname, 'dist-demo/offline.html'), { force: true })
+  },
+}
+
 export default defineConfig(({ mode }) => {
   // The demo is static files served under a path of its own (OA_DEMO_BASE, e.g. /demo/), without
   // the service worker, the gzip-only embed layout or the dist/.gitkeep of the server build.
@@ -48,7 +58,7 @@ export default defineConfig(({ mode }) => {
   const base = demo ? (process.env.OA_DEMO_BASE ?? '/') : '/'
   return {
     base,
-    plugins: demo ? [vue(), tailwindcss(), preloadFont(base), dropManifestLink] : [vue(), tailwindcss(), pwa(), preloadFont(base), restoreGitkeep],
+    plugins: demo ? [vue(), tailwindcss(), preloadFont(base), dropManifestLink, dropOfflinePage] : [vue(), tailwindcss(), pwa(), preloadFont(base), restoreGitkeep],
     build: {
       outDir: demo ? 'dist-demo' : 'dist',
       manifest: !demo,
