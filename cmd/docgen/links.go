@@ -112,10 +112,17 @@ func indexOf(rel string) string {
 	return owner + "/README.md"
 }
 
+// isTreeIndex reports whether rel is the index page of one of the trees. An
+// index is exempt from being linked from itself, but a nested README (for
+// example docs/formats/README.md) is an ordinary page its tree index must link.
+func isTreeIndex(rel string) bool {
+	return path.Base(rel) == "README.md" && slices.Contains(docTrees, path.Dir(rel))
+}
+
 // checkLinks verifies every relative link and heading anchor in the markdown
 // under docs/ (plus the repository root pages they point at) and that each
-// documentation tree's index links every page outside docs/reference and
-// docs/assets.
+// documentation tree's index links every page of that tree outside
+// docs/reference and docs/assets.
 func checkLinks(root string) error {
 	docs := filepath.Join(root, "docs")
 	pages := map[string]mdFile{}
@@ -158,6 +165,9 @@ func checkLinks(root string) error {
 
 	var problems []string
 
+	// indexed records which index page links a page, keyed by index and target,
+	// so a page must be linked from the index of its own tree and not merely
+	// from some other tree's index.
 	indexed := map[string]bool{}
 
 	for _, rel := range files {
@@ -166,22 +176,24 @@ func checkLinks(root string) error {
 			return err
 		}
 
+		isIndex := isTreeIndex(rel)
+
 		for _, l := range f.links {
 			problem := checkLink(root, rel, l.target, load)
 			if problem != "" {
 				problems = append(problems, fmt.Sprintf("%s:%d: %s", rel, l.line, problem))
 			}
 
-			if strings.HasSuffix(rel, "/README.md") && slices.Contains(docTrees, strings.TrimSuffix(rel, "/README.md")) {
+			if isIndex {
 				if t, _, _ := strings.Cut(l.target, "#"); t != "" {
-					indexed[path.Join(path.Dir(rel), t)] = true
+					indexed[rel+"\x00"+path.Join(path.Dir(rel), t)] = true
 				}
 			}
 		}
 	}
 
 	for _, rel := range files {
-		if strings.HasPrefix(rel, "docs/reference/") || strings.HasSuffix(rel, "/README.md") || indexed[rel] {
+		if strings.HasPrefix(rel, "docs/reference/") || isTreeIndex(rel) || indexed[indexOf(rel)+"\x00"+rel] {
 			continue
 		}
 
