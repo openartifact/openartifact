@@ -88,9 +88,41 @@ func parseMarkdown(data []byte) mdFile {
 	return f
 }
 
+// docTrees are the documentation trees that carry their own index page. A page
+// outside docs/reference and docs/assets must be linked from the index of the
+// tree it lives in, so a translation (docs/zh/README.md) is checked like the
+// English one.
+//
+//nolint:gochecknoglobals // fixed table
+var docTrees = []string{"docs", "docs/zh"}
+
+// indexOf returns the index page owning a page, longest prefix first, so a page
+// under docs/zh/ belongs to docs/zh/README.md and not to docs/README.md.
+func indexOf(rel string) string {
+	owner := docTrees[0]
+
+	for _, tree := range docTrees {
+		if rel == tree+"/README.md" || strings.HasPrefix(rel, tree+"/") {
+			if len(tree) > len(owner) {
+				owner = tree
+			}
+		}
+	}
+
+	return owner + "/README.md"
+}
+
+// isTreeIndex reports whether rel is the index page of one of the trees. An
+// index is exempt from being linked from itself, but a nested README (for
+// example docs/formats/README.md) is an ordinary page its tree index must link.
+func isTreeIndex(rel string) bool {
+	return path.Base(rel) == "README.md" && slices.Contains(docTrees, path.Dir(rel))
+}
+
 // checkLinks verifies every relative link and heading anchor in the markdown
-// under docs/ (plus the repository root pages they point at) and that
-// docs/README.md links every page outside docs/reference and docs/assets.
+// under docs/ (plus the repository root pages they point at) and that each
+// documentation tree's index links every page of that tree outside
+// docs/reference and docs/assets.
 func checkLinks(root string) error {
 	docs := filepath.Join(root, "docs")
 	pages := map[string]mdFile{}
@@ -133,6 +165,9 @@ func checkLinks(root string) error {
 
 	var problems []string
 
+	// indexed records which index page links a page, keyed by index and target,
+	// so a page must be linked from the index of its own tree and not merely
+	// from some other tree's index.
 	indexed := map[string]bool{}
 
 	for _, rel := range files {
@@ -141,26 +176,28 @@ func checkLinks(root string) error {
 			return err
 		}
 
+		isIndex := isTreeIndex(rel)
+
 		for _, l := range f.links {
 			problem := checkLink(root, rel, l.target, load)
 			if problem != "" {
 				problems = append(problems, fmt.Sprintf("%s:%d: %s", rel, l.line, problem))
 			}
 
-			if rel == "docs/README.md" {
+			if isIndex {
 				if t, _, _ := strings.Cut(l.target, "#"); t != "" {
-					indexed[path.Join("docs", t)] = true
+					indexed[rel+"\x00"+path.Join(path.Dir(rel), t)] = true
 				}
 			}
 		}
 	}
 
 	for _, rel := range files {
-		if strings.HasPrefix(rel, "docs/reference/") || rel == "docs/README.md" || indexed[rel] {
+		if strings.HasPrefix(rel, "docs/reference/") || isTreeIndex(rel) || indexed[indexOf(rel)+"\x00"+rel] {
 			continue
 		}
 
-		problems = append(problems, rel+": not linked from docs/README.md")
+		problems = append(problems, fmt.Sprintf("%s: not linked from %s", rel, indexOf(rel)))
 	}
 
 	if len(problems) > 0 {

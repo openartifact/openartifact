@@ -1,0 +1,172 @@
+<!--
+SPDX-FileCopyrightText: The OpenArtifact Authors
+
+SPDX-License-Identifier: AGPL-3.0-or-later
+-->
+
+<!-- English source sha256: 0ee0224e5223ce5773c2d7c69e58ff2e6e98e72ae8180ac05b1349a330523130 -->
+
+# 安全问题汇总
+
+> 简体中文 · [English](../../security/findings.md)
+
+用这一页,在一个列表里查看你的[扫描](scanning.md)在所有仓库中发现的内容,涵盖全部四种发现项:漏洞、许可证、机密和 AI 分析。本页还介绍面向管理员的健康状态汇总,以及按仓库的仅计数汇总。这些路由读取已存储的扫描结果,从不启动扫描。
+
+```sh
+curl -sS -H 'Authorization: Bearer <TOKEN>' \
+  'HOST/api/v1/security/findings?type=vuln&severity=critical&limit=20'
+```
+
+| 路由 | 谁能看 | 返回 |
+|---|---|---|
+| `GET /api/v1/security/findings` | 全局管理员、项目维护者和所有者 | [发现项列表](#发现项列表) |
+| `GET /api/v1/security/findings/summary` | 同上 | 相同范围内按类型的计数 |
+| `GET /api/v1/security/findings/export` | 同上 | [CSV、JSON 或 VEX](#导出) |
+| `GET /api/v1/security/health` | 全局管理员 | [扫描器与集成的健康状态](#健康状态) |
+| `GET /api/v1/repositories/{name}/security/summary` | 任何能读取该仓库的人 | [仅计数](#仓库汇总) |
+
+## 谁能看到什么
+
+- **全局管理员**能看到每个仓库的发现项。
+- **项目维护者和所有者**能看到他们持有其中某个角色的项目下、各仓库的发现项,除此之外没有别的。这里说的是生效角色:已记录的所有权、成员关系和用户组授权。
+- **开发者、查看者、没有项目角色的用户、匿名调用者、范围受限的令牌、部署令牌和项目令牌服务账号**在发现项路由上得到 `403 forbidden`。他们可以通过[仓库汇总](#仓库汇总)读取自己有读权限仓库的计数。
+- `/security/health` 需要全局 `manage` 权限;维护者会得到 `403`。
+
+范围在查询内部应用。`repo` 和 `project` 筛选器只能收窄它,绝不会放宽它:请求范围外的仓库会返回空列表,而不是错误。
+
+## 什么算一个发现项
+
+一个发现项是**每一条已存储的扫描结果一行**,也就是每个软件包版本和每种类型一行,而不是每个 CVE 一行。要查看各个漏洞,请打开该行的扫描(`GET …/vuln/scans/{id}` 及等同的路由)。没有报告任何内容的结果不算发现项,不会被列出或计数。
+
+| 类型 | 什么情况下算发现项 | 计数 |
+|---|---|---|
+| `vuln` | 扫描发现至少一个漏洞 | 已存储的 critical、high、medium 和 low 计数。只有制品最新的一次扫描才计数:一个被多组扫描器扫描过的制品只算一个发现项 |
+| `license` | 阻断性的[许可证策略](scanning.md#阻止许可证)隔离了它,或管理员在这种隔离之后批准了它,或它的许可证不是 SPDX 表达式 | 一次阻断性隔离算一个 high;每个未解决的许可证算一个 low |
+| `secret` | 扫描发现至少一个机密,或它被隔离 | 每个机密按其严重程度计一个;未知严重程度按 low 计 |
+| `ai` | 分析建议隔离,或需要许可证审查 | 一条建议隔离算一个 high,一次许可证审查算一个 medium |
+
+该行的 `severity` 是它最严重的非零计数(`critical`、`high`、`medium`、`low`);当所有计数都为零时是 `none`。`counts` 携带全部四个数字。
+
+`status` 是以下之一:
+
+- `quarantined`:结果的隔离标记已置位。AI 发现项永远不会是 `quarantined`:AI 建议不会隔离任何东西。
+- `suppressed`:一个漏洞结果,其每一个漏洞都有 [VEX](sbom.md) 决策 `not_affected` 或 `fixed`;或是管理员批准过的许可证结果。
+- `open`:其他所有情况。
+
+从[供应商 VEX 数据源](vex-feeds.md)导入、或从[联邦对等节点](../operations/federation.md#共享-vex-决策)接管的声明,与管理员决策同样计数。因此供应商的 `not_affected` 也会抑制该发现项。声明的[来源](sbom.md#决策的来源)说明它是哪一种。
+
+`vex_status` 出现在有 VEX 决策的漏洞发现项上。它是最不接近解决的那个:`affected`、`under_investigation`、`fixed` 或 `not_affected`。
+
+## 发现项列表
+
+`GET /api/v1/security/findings` 返回 `{findings, has_more, next_cursor}`。
+
+一个发现项有这些字段:
+
+- `id`、`type`、`repository`、`format`、`artifact_id`
+- `package_name` 和 `package_version`
+- `severity` 和 `counts`(`critical`、`high`、`medium`、`low`)
+- `title`、`scanner`、`status`、`quarantined`、`scanned_at`
+- `vex_status`,设置时出现
+
+字段说明:
+
+- 从软件包页面启动的扫描会把软件包行 id 记为 `artifact_id`。列表会把它解析为软件包的名称和版本。如果软件包已不存在,两者都为空。id 永远不会被当作名称返回。
+- `title` 说明发现了什么:最严重漏洞的 id、未解决的许可证(否则是许可证)、最严重机密的描述,或 AI 备注的第一行(至多 160 个字符)。
+
+| 查询 | 含义 |
+|---|---|
+| `type` | 以逗号分隔的 `vuln`、`license`、`secret`、`ai` 列表;默认全部四种 |
+| `repo` | 仅此仓库(按名称) |
+| `project` | 仅此项目的仓库(按名称) |
+| `severity` | `critical`、`high`、`medium` 或 `low`:最严重程度**正好**是该值的发现项,所以数字与[汇总](#汇总)一致 |
+| `status` | `open`、`quarantined` 或 `suppressed` |
+| `q` | 与 `name@version` 和仓库名称匹配的文本(至多 255 个字符) |
+| `sort` | `severity`(默认)或 `priority`:[利用优先级](exploit-signals.md#优先级)在前,然后是通常顺序 |
+| `kev` | `true`:带 KEV 漏洞的漏洞发现项;`false`:没有 |
+| `epss_min` | 0 到 1:最高 EPSS 评分至少为该值的发现项 |
+| `priority` | `kev`、`epss`、`critical`、`high`、`medium` 或 `low`:优先级正好是该值的发现项 |
+| `limit` | 页大小,默认 50,至多 200 |
+| `cursor` | 上一页的 `next_cursor`;发送时要带上相同的筛选条件 |
+
+发现项还带有 `kev_count`、`max_epss` 和 `priority`([利用信号](exploit-signals.md#字段));对于不是漏洞的发现项,它们分别是 `0`、`null` 和该严重程度。`GET /api/v1/security/exploit-feeds` 报告[数据源状态](exploit-signals.md#数据源状态)。
+
+默认顺序是最严重程度在前,然后是最新扫描,最后是 id。把 `next_cursor` 作为 `cursor`、带上相同的筛选条件即可取下一页。未知的类型、严重程度或状态,过长的值,或格式错误的游标,都返回 `400 validation_failed`。
+
+`severity` 筛选器是精确匹配,不同于[漏洞总览](scanning.md#跨仓库总览)的 `severity` 筛选器,后者表示"至少"。
+
+## 汇总
+
+`GET /api/v1/security/findings/summary`(可选的 `repo` 和 `project`)返回:
+
+```json
+{
+  "by_type": {
+    "vuln":    {"total": 9, "critical": 1, "high": 2, "medium": 3, "low": 3, "quarantined": 4},
+    "license": {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "quarantined": 0},
+    "secret":  {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "quarantined": 0},
+    "ai":      {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "quarantined": 0}
+  },
+  "scanned_repositories": 5,
+  "total_repositories": 7,
+  "last_scan_at": "2026-05-06T07:08:09Z"
+}
+```
+
+按类型,`critical`、`high`、`medium` 和 `low` 按最严重程度统计发现项,所以它们加起来等于 `total`;`quarantined` 统计带隔离标记的发现项。每种类型都会出现,零值也会出现。
+
+`total_repositories` 统计范围内能够存放制品的仓库,也就是除组合仓库外的每个仓库。当某个仓库的至少一个制品完成(也包括部分完成)过一次漏洞、许可证、机密或 AI 扫描时,该仓库就是**已扫描**;其余的是**未扫描**。`last_scan_at` 是最后一次此类扫描完成的时间,或 `null`。
+
+## 导出
+
+`GET /api/v1/security/findings/export?format=csv|json|vex` 接受列表的筛选器(`type`、`repo`、`project`、`severity`、`status`、`q`;`limit` 和 `cursor` 被忽略)以及相同的范围。响应为附件。默认格式是 `json`;其他任何值都是 `400 validation_failed`。
+
+- **csv** 每条发现项一行,列为 `type, repository, format, package_name, package_version, artifact_id, severity, critical, high, medium, low, title, scanner, status, quarantined, vex_status, scanned_at, id`。以 `=`、`+`、`-`、`@`、制表符或回车开头的单元格会加上 `'` 前缀,这样电子表格不会对它求值。
+- **json** 是 `{"findings": [...], "truncated": false}`,包含列表的发现项对象。
+- **vex** 是 **漏洞**发现项的 CycloneDX VEX 文档:每个选中制品的漏洞及其 VEX 决策。`type` 筛选器被强制为 `vuln`。筛选器挑选制品,而每个制品的文档包含它的全部漏洞。出现在多个仓库中的软件包(相同的 package URL)只列出一次。
+
+csv 和 json 至多读取 10000 条发现项,vex 至多读取 500 个制品。更大的选择会被截断,设置 `X-Export-Truncated: true`,且对于 json,`truncated` 为 `true`。收窄筛选条件即可导出其余部分。
+
+## 健康状态
+
+`GET /api/v1/security/health`(全局管理员)返回:
+
+```json
+{
+  "scanners": [
+    {"name": "osv", "ready": true},
+    {"name": "trivy", "ready": false, "message": "what to do to make it ready", "docs_url": "https://…"}
+  ],
+  "last_scan_at": "2026-05-06T07:08:09Z",
+  "scans_pending": 3,
+  "scans_failed_24h": 2,
+  "dependency_track": {"enabled": true, "last_push_ok": false, "last_push_at": "2026-05-06T07:08:09Z"},
+  "ai": {"enabled": true},
+  "unscanned_repositories": 4
+}
+```
+
+- `scanners` 每个漏洞扫描器一条(`osv`、`trivy`、`grype`;见[检查扫描器就绪状态](scanner-setup.md#检查扫描器就绪状态));未就绪时会带上 `message` 和 `docs_url`。
+- `scans_pending` 统计待处理或正在运行的漏洞、许可证、机密和 AI 扫描;`scans_failed_24h` 统计过去 24 小时内失败的那些。
+- `last_scan_at` 是最后一次扫描完成的时间(第一次之前为 `null`),`unscanned_repositories` 是没有已完成扫描的仓库数量,如[上文所定义](#汇总)。
+- `dependency_track.enabled` 是全局 [Dependency-Track](dependency-track.md) 开关。`last_push_ok` 和 `last_push_at` 描述最近一次已完成的推送(`done` 或 `failed`),在有推送之前不出现。
+- `ai.enabled` 表示 [AI 分析](../integrations/ai-analysis.md)是否开启,存储设置优先于环境变量。
+
+## 仓库汇总
+
+`GET /api/v1/repositories/{name}/security/summary` 需要对仓库的读权限,其中包括每一个项目角色。可选的 `package_name` 把它收窄到一个软件包,`version`(仅在带 `package_name` 时有效)收窄到一个版本。两者至多 255 个字符。未知仓库返回 `404`。
+
+```json
+{
+  "scanned_at": "2026-05-06T07:08:09Z",
+  "vuln": {"critical": 1, "high": 2, "medium": 3, "low": 4},
+  "license": {"violations": 5},
+  "secret": {"count": 6},
+  "ai": {"quarantine_recommended": 7, "review_required": 8},
+  "quarantined": true
+}
+```
+
+它**只携带数字、一个时间和一个标志**:没有软件包名称,没有漏洞 id,没有标题,所以查看者不看发现项也能了解仓库的状况。`vuln` 汇总该仓库各结果的计数;`license.violations` 统计许可证发现项,`secret.count` 统计机密发现项,`ai` 统计两种 AI 结果。选择中至少有一个结果被隔离时,`quarantined` 为 `true`。`scanned_at` 是选择中最后一次完成的扫描,没有扫描过任何内容时为 `null`。
+
+匿名调用者可以对公开仓库读取它,与仓库本身适用的规则相同。
