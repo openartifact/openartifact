@@ -655,14 +655,11 @@ func (im *importer) repoMappings(ctx context.Context) ([]repoMapping, error) {
 		return im.cfg.Repos, nil
 	}
 
-	var (
-		hosted  []repoMapping
-		skipped []repoMapping
-	)
+	var hosted []repoMapping
 
 	switch src := im.src.(type) {
 	case *openartifactSource:
-		repos, sk, err := src.hostedRepositories(ctx, im.cfg.Formats)
+		repos, skipped, err := src.hostedRepositories(ctx, im.cfg.Formats)
 		if err != nil {
 			return nil, err
 		}
@@ -671,11 +668,16 @@ func (im *importer) repoMappings(ctx context.Context) ([]repoMapping, error) {
 			hosted = append(hosted, repoMapping{Src: r.Name, Dst: r.Name})
 		}
 
-		for _, r := range sk {
-			skipped = append(skipped, repoMapping{Src: r.Name, Dst: r.RepoType + " " + r.Format})
+		for _, r := range skipped {
+			im.rep.logf(
+				"not copied: %s repository %q [%s] (no content of its own, or no importer for its format)",
+				r.RepoType,
+				r.Name,
+				r.Format,
+			)
 		}
 	case *harborSource:
-		projects, sk, err := src.hostedRepositories(ctx, im.cfg.Formats)
+		projects, skipped, err := src.hostedRepositories(ctx, im.cfg.Formats)
 		if err != nil {
 			return nil, err
 		}
@@ -684,15 +686,11 @@ func (im *importer) repoMappings(ctx context.Context) ([]repoMapping, error) {
 			hosted = append(hosted, repoMapping{Src: p.Name, Dst: p.Name})
 		}
 
-		for _, p := range sk {
-			skipped = append(skipped, repoMapping{Src: p.Name, Dst: "docker"})
+		for _, p := range skipped {
+			im.rep.logf("not copied: project %q [docker] (excluded by --formats)", p.Name)
 		}
 	default:
 		return nil, fmt.Errorf("%w: --all needs an openartifact or harbor source", errImportUsage)
-	}
-
-	for _, r := range skipped {
-		im.rep.logf("not copied: %s [%s]", r.Src, r.Dst)
 	}
 
 	return hosted, nil

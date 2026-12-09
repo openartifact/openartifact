@@ -62,7 +62,7 @@ For each project the importer reads the Harbor management API (`/api/v2.0`) to l
 
 - **Every tag** of every image. The manifest tree of an index is copied child-first, then the index, then the tag; the digests are preserved.
 - **Manifests no tag leads to**, the ones a moved tag left behind. Harbor lists them through its management API, which the registry API alone cannot do.
-- **Referrers** — signature, SBOM and attestation manifests attached through the OCI 1.1 `subject` field. They are listed through the registry's referrers endpoint; a Harbor that does not serve it (or cannot forward it for a proxy project) is not an error, and the rest of the project still imports.
+- **Referrers** — signature, SBOM and attestation manifests attached through the OCI 1.1 `subject` field. They are listed through the registry's referrers endpoint, and the referrers of a referrer are followed. A registry that answers 404, 405 or 400 (Harbor does not serve the endpoint, or cannot forward it for a proxy project) is not an error and the rest of the project still imports; any other failure — an authentication error, a server error, retries exhausted — is reported, so a signature or SBOM is never dropped silently.
 - **Blobs** are shared: a layer used by several images is transferred once per run.
 
 Read [signing and attestations](../security/attestations.md) for how the destination verifies what it received.

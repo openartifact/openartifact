@@ -6,7 +6,9 @@ package oacli
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
 	"path"
 	"sort"
 	"strings"
@@ -48,6 +50,18 @@ func init() { //nolint:gochecknoinits // formats register themselves (see regist
 // the tags pushed as <host>/<repository>:<tag>, whose registry address is
 // /v2/<repository>/manifests/<tag>. The image of such a tag is empty.
 const dockerRootManifests = "v2/manifests/"
+
+// dockerManifestPath is the source path of a manifest of image, addressed by
+// tag or by digest: the registry address dockerParsePath and
+// dockerParseDigestPath read back. An empty image is the registry's own image
+// (see dockerRootManifests).
+func dockerManifestPath(image, ref string) string {
+	if image == "" {
+		return dockerRootManifests + ref
+	}
+
+	return "v2/" + image + "/manifests/" + ref
+}
 
 // dockerTagID identifies a tagged image in a source repository. An empty
 // Image is the repository's own image (see dockerRootManifests).
@@ -175,6 +189,139 @@ func dockerImageOf(a sourceAsset) (string, bool) {
 	d, ok := dockerParseDigestPath(a.Path)
 
 	return d.Image, ok
+}
+
+// dockerReferrers adds, to the assets of a registry, the manifests attached to
+// a listed manifest through the OCI 1.1 subject field: signatures, SBOMs and
+// attestations have no tag of their own and are reachable only through the
+// registry's referrers endpoint. The referrers of a referrer are followed.
+//
+// listed are the manifests the source already knows (a tag's image, a manifest
+// stored by digest); each is asked about by digest and a digest already queued
+// is queried once. registryOf returns the registry an image lives in, join turns
+// an image and a digest into the source path of an asset, and repo is the source
+// repository the added assets belong to.
+//
+// A registry without the referrers endpoint (404, 405, or the 400 Harbor's proxy
+// projects answer for a name they cannot forward) is quietly skipped: what the
+// listing gave is still importable. Any other failure (a 401, a 5xx, exhausted
+// retries) is returned, joined, together with the assets walked so far; both
+// sources treat it as a failed repository, so a dropped signature or SBOM is
+// reported rather than silently lost.
+func dockerReferrers(
+	ctx context.Context,
+	httpc *sourceHTTP,
+	repo string,
+	listed []sourceAsset,
+	registryOf func(image string) ociRegistry,
+	join func(image, ref string) string,
+) ([]sourceAsset, error) {
+	type item struct{ image, digest string }
+
+	known := map[string]bool{}
+
+	var (
+		queue  []item
+		failed error
+	)
+
+	for _, a := range listed {
+		image, digest, ok := dockerSubject(a)
+		if !ok {
+			continue
+		}
+
+		key := image + "@" + digest
+		if known[key] {
+			continue
+		}
+
+		known[key] = true
+
+		queue = append(queue, item{image, digest})
+	}
+
+	out := listed
+
+	for len(queue) > 0 {
+		it := queue[0]
+		queue = queue[1:]
+
+		var idx struct {
+			Manifests []ociDescriptor `json:"manifests"`
+		}
+
+		reg := registryOf(it.image)
+
+		switch err := httpc.getJSON(ctx, reg.url(it.image, "referrers", it.digest), &idx); {
+		case err == nil:
+		case referrersAbsent(err):
+			continue
+		default:
+			failed = errors.Join(failed, fmt.Errorf("referrers of %s@%s: %w", it.image, it.digest, err))
+
+			continue
+		}
+
+		for _, m := range idx.Manifests {
+			if !ociValidDigest(m.Digest) {
+				continue
+			}
+
+			key := it.image + "@" + m.Digest
+			if known[key] {
+				continue
+			}
+
+			known[key] = true
+
+			out = append(out, sourceAsset{
+				Repo: repo, Path: join(it.image, m.Digest), Size: m.Size,
+				SHA256: strings.TrimPrefix(m.Digest, ociDigestPrefix), Extra: map[string]string{},
+			})
+
+			queue = append(queue, item{it.image, m.Digest})
+		}
+	}
+
+	return out, failed
+}
+
+// dockerSubject reads the subject a listed manifest is asked about: its image
+// and the digest of the manifest. A tag names its digest in the asset's SHA-256
+// (which the source reported); a manifest already stored by digest is its own
+// subject.
+func dockerSubject(a sourceAsset) (string, string, bool) {
+	if id, ok := dockerParsePath(a.Path); ok && a.SHA256 != "" {
+		if d := ociDigestPrefix + a.SHA256; ociValidDigest(d) {
+			return id.Image, d, true
+		}
+	}
+
+	if d, ok := dockerParseDigestPath(a.Path); ok {
+		return d.Image, d.Digest, true
+	}
+
+	return "", "", false
+}
+
+// referrersAbsent reports whether err means the registry has no referrers
+// endpoint to query: a 404 or 405 (not implemented), or a 400 (Harbor's proxy
+// projects answer one for a name they cannot forward). Anything else is a
+// failure to report.
+func referrersAbsent(err error) bool {
+	if errors.Is(err, errNotFound) {
+		return true
+	}
+
+	if se, ok := errors.AsType[*httpStatusError](err); ok {
+		switch se.status {
+		case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusBadRequest:
+			return true
+		}
+	}
+
+	return false
 }
 
 // dockerUnits groups the tag files by image and tag, in order of appearance.

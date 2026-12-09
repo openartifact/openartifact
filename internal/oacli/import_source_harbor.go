@@ -12,6 +12,9 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/openartifact/openartifact/internal/pathseg"
 )
 
 // The Harbor source reads a Harbor instance through two APIs: the registry
@@ -63,8 +66,11 @@ type harborRepository struct {
 // Tags and is named by its Digest.
 type harborArtifact struct {
 	Digest string `json:"digest"`
-	Type   string `json:"type"`
-	Tags   []struct {
+	// PushTime is when the artifact was pushed to Harbor; it is carried on the
+	// imported asset as its creation time.
+	PushTime string `json:"push_time"`
+	Type     string `json:"type"`
+	Tags     []struct {
 		Name string `json:"name"`
 	} `json:"tags"`
 }
@@ -127,21 +133,23 @@ func (h *harborSource) allProjects(ctx context.Context) ([]harborProject, error)
 	return out, nil
 }
 
-// findProject returns the project of that name. Harbor project names are
-// lower case and a name that is not one is refused before any request.
+// findProject returns the project of that name. GET
+// /api/v2.0/projects/{name} answers one project, so no listing is walked; a
+// project that is not there is a 404, and a name Harbor would reject (an
+// uppercase letter, a slash) is refused by that endpoint itself.
 func (h *harborSource) findProject(ctx context.Context, name string) (harborProject, error) {
-	projects, err := h.allProjects(ctx)
-	if err != nil {
-		return harborProject{}, err
+	var p harborProject
+
+	u := h.apiPath("projects", url.PathEscape(name))
+
+	switch err := h.http.getJSON(ctx, u, &p); {
+	case errors.Is(err, errNotFound):
+		return harborProject{}, fmt.Errorf("%w: %q", errHarborProjectNotFound, name)
+	case err != nil:
+		return harborProject{}, fmt.Errorf("reading Harbor project %q: %w", name, err)
 	}
 
-	for _, p := range projects {
-		if p.Name == name {
-			return p, nil
-		}
-	}
-
-	return harborProject{}, fmt.Errorf("%w: %q", errHarborProjectNotFound, name)
+	return p, nil
 }
 
 // hostedRepositories names the projects of the source as the repositories a
@@ -214,6 +222,12 @@ func (h *harborSource) repositories(ctx context.Context, project string) ([]harb
 // The Harbor management API addresses a repository by its name below the
 // project ("library/busybox" in project "docker.io"), not by the full name
 // the listing reports; the full name answers an empty list.
+//
+// with_tag=true folds every tag of an artifact into its row. The list is not
+// capped: page and page_size page the artifacts, and Harbor loads the tags
+// without a limit of their own (the controller's populateTags query carries no
+// page size), so an image with many tags loses none. The /artifacts/{ref}/tags
+// endpoint would have to be paged instead.
 func (h *harborSource) artifacts(ctx context.Context, project, repository string) ([]harborArtifact, error) {
 	name := harborImageOf(project, repository)
 
@@ -266,10 +280,21 @@ func harborImageOf(project, repository string) string {
 
 // harborValidName reports whether a Harbor-supplied name may reach a URL path
 // or a destination repository: Harbor names come from the source server and
-// must not smuggle a separator or a traversal segment.
+// must not smuggle a separator or a traversal segment. Every segment of a
+// slash-separated image name is checked, so "p/../../etc" and "a//b" are
+// refused, not only a name that is exactly "..".
 func harborValidName(s string) bool {
-	return s != "" && s == strings.TrimSpace(s) && !strings.ContainsAny(s, "\\?#") &&
-		s != "." && s != ".." && !strings.HasPrefix(s, "/") && !strings.HasSuffix(s, "/")
+	if s == "" || s != strings.TrimSpace(s) || strings.ContainsAny(s, "\\?#") {
+		return false
+	}
+
+	return pathseg.Segments(strings.Split(s, "/"))
+}
+
+// harborValidTag reports whether a tag may reach a URL path. A tag is one
+// segment: no separator, no colon (which would name a digest), and no traversal.
+func harborValidTag(s string) bool {
+	return pathseg.Name(s) && !strings.ContainsAny(s, ":")
 }
 
 // Assets lists every manifest of the project: each tag of each of its images,
@@ -280,7 +305,8 @@ func harborValidName(s string) bool {
 // The listing is the Harbor management API, because the registry API cannot
 // enumerate untagged manifests. Each listed artifact is given the source
 // path dockerParsePath and dockerParseDigestPath recognise, so the shared
-// docker importer transfers it unchanged.
+// docker importer transfers it unchanged, and the push time Harbor reports is
+// carried as the asset's creation time.
 func (h *harborSource) Assets(ctx context.Context, repo sourceRepo) ([]sourceAsset, error) {
 	repos, err := h.repositories(ctx, repo.Name)
 	if err != nil {
@@ -310,34 +336,48 @@ func (h *harborSource) Assets(ctx context.Context, repo sourceRepo) ([]sourceAss
 			// and what the referrers endpoint is asked about; the importer
 			// also uses it to skip a tag the destination already holds.
 			sum := strings.TrimPrefix(a.Digest, ociDigestPrefix)
+			created := parseSourceTime(a.PushTime)
 
 			if len(a.Tags) == 0 {
-				h.appendAsset(&out, seen, repo.Name, r.Name, a.Digest, sum)
+				h.appendAsset(&out, seen, repo.Name, r.Name, a.Digest, sum, created)
 
 				continue
 			}
 
 			for _, t := range a.Tags {
-				if !harborValidName(t.Name) || strings.ContainsAny(t.Name, "/:") {
+				if !harborValidTag(t.Name) {
 					continue
 				}
 
-				h.appendAsset(&out, seen, repo.Name, r.Name, t.Name, sum)
+				h.appendAsset(&out, seen, repo.Name, r.Name, t.Name, sum, created)
 			}
 		}
 	}
 
-	return h.referrers(ctx, repo, out)
+	assets, err := dockerReferrers(
+		ctx, h.http, repo.Name, out,
+		func(string) ociRegistry { return h.registry(repo.Name) },
+		// The referrers walk names images relative to the project, which the
+		// registry base already carries; the assets do too.
+		dockerManifestPath,
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	return assets, nil
 }
 
 // appendAsset adds one manifest of repository r as an asset, addressed by tag
-// or by digest, carrying the manifest digest as the asset's SHA-256. A path
-// already added is skipped: Harbor lists a tag and its digest in one row, and
-// the same digest can be reached through several tags and through referrers.
+// or by digest, carrying the manifest digest as the asset's SHA-256 and the
+// push time as its creation time. A path already added is skipped: Harbor lists
+// a tag and its digest in one row, and the same digest can be reached through
+// several tags and through referrers.
 func (h *harborSource) appendAsset(
 	out *[]sourceAsset,
 	seen map[string]bool,
 	project, repository, ref, sha256sum string,
+	created time.Time,
 ) {
 	p := harborAssetPath(project, repository, ref)
 	if seen[p] {
@@ -346,103 +386,12 @@ func (h *harborSource) appendAsset(
 
 	seen[p] = true
 
-	*out = append(*out, sourceAsset{Repo: project, Path: p, SHA256: sha256sum, Extra: map[string]string{}})
-}
-
-// referrers adds the manifests attached to the listed manifests through the
-// OCI 1.1 subject field: the registry API serves them under /referrers/, and
-// Harbor forwards it to its own registry. The referrers of a referrer are
-// followed, so a signature of an attestation is reached too.
-func (h *harborSource) referrers(ctx context.Context, repo sourceRepo, listed []sourceAsset) ([]sourceAsset, error) {
-	reg := h.registry(repo.Name)
-	seen := map[string]bool{}
-
-	type item struct{ image, digest string }
-
-	var queue []item
-
-	for _, a := range listed {
-		image, _, ok := harborManifestRef(a.Path)
-		// An asset with no digest is a tag the artifact listing did not
-		// resolve; the referrers of a manifest are asked about by digest.
-		if !ok || a.SHA256 == "" {
-			continue
-		}
-
-		d := ociDigestPrefix + a.SHA256
-		if !ociValidDigest(d) {
-			continue
-		}
-
-		seen[image+"@"+d] = true
-
-		queue = append(queue, item{image, d})
-	}
-
-	out := listed
-
-	for len(queue) > 0 {
-		it := queue[0]
-		queue = queue[1:]
-
-		var idx struct {
-			Manifests []ociDescriptor `json:"manifests"`
-		}
-
-		switch err := h.http.getJSON(ctx, reg.url(it.image, "referrers", it.digest), &idx); {
-		case errors.Is(err, errNotFound):
-			continue
-		case err != nil:
-			// A registry without the referrers endpoint (an older Harbor, or a
-			// proxy project it cannot forward for) must not fail the run: what
-			// the artifact listing gave is still importable.
-			continue
-		}
-
-		for _, m := range idx.Manifests {
-			if !ociValidDigest(m.Digest) {
-				continue
-			}
-
-			key := it.image + "@" + m.Digest
-			if seen[key] {
-				continue
-			}
-
-			seen[key] = true
-
-			out = append(out, sourceAsset{
-				Repo: repo.Name, Path: harborAssetPath(repo.Name, it.image, m.Digest),
-				Size: m.Size, SHA256: strings.TrimPrefix(m.Digest, ociDigestPrefix),
-				Extra: map[string]string{},
-			})
-
-			queue = append(queue, item{it.image, m.Digest})
-		}
-	}
-
-	return out, nil
-}
-
-// harborManifestRef reads the image and the ref (a tag or a digest) of an
-// asset path of the "v2/<image>/manifests/<ref>" shape; the image is the
-// project-qualified name the registry API uses.
-func harborManifestRef(p string) (string, string, bool) {
-	rest, ok := strings.CutPrefix(p, "v2/")
-	if !ok {
-		return "", "", false
-	}
-
-	i := strings.LastIndex(rest, "/manifests/")
-	if i <= 0 {
-		return "", "", false
-	}
-
-	return rest[:i], rest[i+len("/manifests/"):], true
+	*out = append(*out, sourceAsset{Repo: project, Path: p, SHA256: sha256sum, Created: created, Extra: map[string]string{}})
 }
 
 // Details reads what the listing did not carry. Harbor's artifact listing
-// already gave every field the importer needs, so there is nothing to fetch.
+// already gave every field the importer needs (the push time is the asset's
+// creation time), so there is nothing to fetch.
 func (h *harborSource) Details(context.Context, *sourceAsset) error { return nil }
 
 // Open streams an asset. A Harbor docker import never calls it (manifests and

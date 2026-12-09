@@ -9,7 +9,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -36,6 +35,9 @@ type fakeHarbor struct {
 	referrers map[string][]ociDescriptor
 	// failReferrers makes the referrers endpoint answer 404.
 	failReferrers bool
+	// referrerStatus is the status the referrers endpoint answers when it is
+	// not failReferrers (0 answers 200). A 500 or a 401 must not be swallowed.
+	referrerStatus int
 }
 
 type fakeHarborRepo struct {
@@ -45,8 +47,9 @@ type fakeHarborRepo struct {
 }
 
 type fakeHarborArtifact struct {
-	digest string
-	tags   []string
+	digest   string
+	tags     []string
+	pushTime string
 }
 
 func newFakeHarbor(t *testing.T) *fakeHarbor {
@@ -107,6 +110,17 @@ func (h *fakeHarbor) serveAPI(w http.ResponseWriter, r *http.Request, decoded st
 	}
 
 	switch {
+	// GET /api/v2.0/projects/{name}: the single-project lookup findProject now
+	// uses instead of paging the whole listing.
+	case !strings.Contains(rest, "/"):
+		repos, ok := h.projects[rest]
+		if !ok {
+			http.NotFound(w, r)
+
+			return
+		}
+
+		writeJSON(w, harborProject{Name: rest, RepoCount: len(repos)})
 	case strings.HasSuffix(rest, "/repositories"):
 		project := strings.TrimSuffix(rest, "/repositories")
 
@@ -163,7 +177,7 @@ func (h *fakeHarbor) serveArtifacts(w http.ResponseWriter, project, name string)
 
 			out = append(out, map[string]any{
 				"digest": a.digest, "type": "IMAGE", "tags": tags,
-				"manifest_media_type": ociMediaOCIIndex,
+				"push_time": a.pushTime, "manifest_media_type": ociMediaOCIIndex,
 			})
 		}
 
@@ -191,6 +205,12 @@ func (h *fakeHarbor) serveRegistry(w http.ResponseWriter, r *http.Request, decod
 
 	if h.failReferrers {
 		http.NotFound(w, r)
+
+		return
+	}
+
+	if h.referrerStatus != 0 && h.referrerStatus != http.StatusOK {
+		http.Error(w, "referrers refused", h.referrerStatus)
 
 		return
 	}
@@ -428,20 +448,156 @@ func TestHarborRegistryCarriesTheProject(t *testing.T) {
 }
 
 // TestHarborAssetsSkipsUnsafeNames: names come from the source server and must
-// not smuggle a traversal segment into a URL path.
+// not smuggle a traversal segment into a URL path. The unsafe name here is an
+// untagged artifact, so the whole artifact — not just a tag — is dropped; a
+// tag carrying a slash, a colon or ".." is dropped too.
 func TestHarborAssetsSkipsUnsafeNames(t *testing.T) {
 	h := newFakeHarbor(t)
-	h.project("p", harborRepo("p/../../etc",
-		fakeHarborArtifact{digest: digestOf("a"), tags: []string{"../evil"}}))
+	h.project("p",
+		harborRepo("p/../../etc", fakeHarborArtifact{digest: digestOf("a"), tags: nil}),
+		harborRepo("p/ok", fakeHarborArtifact{digest: digestOf("b"), tags: []string{"../evil", "a/b", "sha256:x", "good"}}),
+	)
 
 	assets, err := harborForTest(t, h).Assets(context.Background(), sourceRepo{Name: "p", Format: formatDocker})
 	if err != nil {
 		t.Fatal(err)
 	}
 
+	// Only the safe tag of the safe image survives.
+	if len(assets) != 1 {
+		t.Fatalf("assets = %v, want only the safe tag", keysOf(pathSet(assets)))
+	}
+
+	if assets[0].Path != "v2/ok/manifests/good" {
+		t.Fatalf("asset path = %q, want v2/ok/manifests/good", assets[0].Path)
+	}
+
 	for _, a := range assets {
 		if strings.Contains(a.Path, "..") {
 			t.Fatalf("unsafe path reached the importer: %q", a.Path)
+		}
+	}
+}
+
+// TestHarborAssetCarriesThePushTime: an imported image keeps its Harbor push
+// time, which the importer sends as X-OA-Import-Created-At.
+func TestHarborAssetCarriesThePushTime(t *testing.T) {
+	const pushed = "2024-03-01T10:20:30Z"
+
+	h := newFakeHarbor(t)
+	h.project("docker.io", harborRepo("docker.io/library/busybox",
+		fakeHarborArtifact{digest: digestOf("a"), tags: []string{"1.36"}, pushTime: pushed},
+		fakeHarborArtifact{digest: digestOf("orphan"), tags: nil, pushTime: pushed},
+	))
+
+	assets, err := harborForTest(t, h).Assets(context.Background(), sourceRepo{Name: "docker.io", Format: formatDocker})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := parseSourceTime(pushed)
+
+	for _, a := range assets {
+		if !a.Created.Equal(want) {
+			t.Errorf("asset %q created = %v, want %v", a.Path, a.Created, want)
+		}
+	}
+}
+
+// TestHarborReferrersFailureIsReported: a referrers endpoint that fails for a
+// reason other than being absent (401, 5xx, exhausted retries) must not be
+// swallowed as "the registry has no endpoint"; the walk reports it.
+func TestHarborReferrersFailureIsReported(t *testing.T) {
+	h := newFakeHarbor(t)
+	h.referrerStatus = http.StatusInternalServerError
+	h.project("docker.io", harborRepo("docker.io/library/busybox",
+		fakeHarborArtifact{digest: digestOf("a"), tags: []string{"1.36"}}))
+
+	_, err := harborForTest(t, h).Assets(context.Background(), sourceRepo{Name: "docker.io", Format: formatDocker})
+	if err == nil {
+		t.Fatal("a failing referrers endpoint was swallowed")
+	}
+
+	if !strings.Contains(err.Error(), "referrers of") {
+		t.Fatalf("err = %v, want a referrers failure", err)
+	}
+}
+
+// TestHarborReferrersNotImplementedIsNotFatal keeps the absent-endpoint case:
+// 404/405 mean the registry has no referrers API, which is not an error.
+func TestHarborReferrersNotImplementedIsNotFatal(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusBadRequest} {
+		h := newFakeHarbor(t)
+		h.referrerStatus = status
+		h.project("docker.io", harborRepo("docker.io/library/busybox",
+			fakeHarborArtifact{digest: digestOf("a"), tags: []string{"1.36"}}))
+
+		assets, err := harborForTest(t, h).Assets(context.Background(), sourceRepo{Name: "docker.io", Format: formatDocker})
+		if err != nil {
+			t.Fatalf("status %d: an absent referrers endpoint must not fail the run: %v", status, err)
+		}
+
+		if len(assets) != 1 {
+			t.Fatalf("status %d: assets = %d, want the tagged manifest only", status, len(assets))
+		}
+	}
+}
+
+// TestHarborFindProjectReadsOneProject: the lookup is GET
+// /api/v2.0/projects/{name}, not a walk of the whole listing.
+func TestHarborFindProjectReadsOneProject(t *testing.T) {
+	h := newFakeHarbor(t)
+	h.project("docker.io", harborRepo("docker.io/library/busybox"))
+
+	if _, err := harborForTest(t, h).Repository(context.Background(), "docker.io"); err != nil {
+		t.Fatal(err)
+	}
+
+	var sawProjects, sawProject bool
+
+	for _, p := range h.rawPaths {
+		switch p {
+		case harborAPIPrefix + "/projects":
+			sawProjects = true
+		case harborAPIPrefix + "/projects/docker.io":
+			sawProject = true
+		}
+	}
+
+	if !sawProject {
+		t.Errorf("GET %s/projects/docker.io was never called; paths = %v", harborAPIPrefix, h.rawPaths)
+	}
+
+	if sawProjects {
+		t.Errorf("the whole project listing was paged for one lookup: %v", h.rawPaths)
+	}
+}
+
+// TestHarborValidName covers the traversal guard directly, so a future
+// refactor cannot make it pass vacuously through a filtered listing.
+func TestHarborValidName(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ok   bool
+	}{
+		{"library/busybox", true},
+		{"busybox", true},
+		{"a/b/c", true},
+		{"", false},
+		{"..", false},
+		{"p/../../etc", false},
+		{"../etc", false},
+		{"/abs", false},
+		{"trailing/", false},
+		{"a//b", false},
+		{".", false},
+		{"a\\b", false},
+		{"a?b", false},
+		{"a#b", false},
+		{" lead", false},
+	} {
+		if got := harborValidName(tc.name); got != tc.ok {
+			t.Errorf("harborValidName(%q) = %v, want %v", tc.name, got, tc.ok)
 		}
 	}
 }
@@ -485,5 +641,3 @@ func TestHarborSourceSatisfiesTheContracts(t *testing.T) {
 		_ ociSource    = (*harborSource)(nil)
 	)
 }
-
-var _ = fmt.Sprintf
