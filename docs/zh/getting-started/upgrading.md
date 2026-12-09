@@ -129,6 +129,25 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 最新的在前。每个版本以 **必须做的事** 开头；其下的文字列出细节。跳过版本时，读你当前版本与目标版本之间的每一节。
 
+### 0.28.0
+
+**必须做的事**
+
+- 没有。本版没有迁移，也没有改变默认值。
+
+**变更。**
+
+- **更快的 GitHub Actions 缓存读取。** `github-actions` 后端的查找以突发方式消耗它在 GitHub 每分钟预算里的份额，而不是每 50 ms 一次；瞬时故障（连接错误、超时、429、5xx）会重试。读取失败仍会回退到上游。发布时一次上传四个 blob，被其他作业占用的 blob 稍后重试而不是直接失败（[#563](https://github.com/openartifact/openartifact/pull/563)）。
+- **`flushTimeout` 存储选项**（`github-actions` 后端，默认 `2m`）：关闭时等待发布待处理 blob 的时长。到截止时间时，错误会报告还有多少 blob 未发布（[#563](https://github.com/openartifact/openartifact/pull/563)）。见 [GitHub Actions 缓存](../operations/github-actions-cache.md)。
+- **GitHub Actions 缓存指标：** `openartifact_github_cache_lookups_total`、`openartifact_github_cache_publications_total`、`openartifact_github_cache_publications_pending` 和 `openartifact_github_cache_request_retries_total`（[#563](https://github.com/openartifact/openartifact/pull/563)）。见[指标](../../reference/metrics.md)。
+- **通过 REST 获取客户端设置：** `GET /api/v1/repositories/{name}/client-setup` 和 `oa setup` 返回每种客户端的 URL 和配置片段（[#564](https://github.com/openartifact/openartifact/pull/564)）。
+- **`oa promote --dry-run`** 预览捆绑包晋级而不做任何改动（[#564](https://github.com/openartifact/openartifact/pull/564)）。
+- **可撤销的 CI 令牌。** OIDC 交换会返回令牌 id，`DELETE /api/v1/auth/tokens/self` 让 API 令牌撤销自己（[#564](https://github.com/openartifact/openartifact/pull/564)）。见 [CI](../integrations/ci.md)。
+- **`oa check` 报告 `not_found`** 的代理上游返回 404 或 410 的软件包，而不是 `unknown`（[#564](https://github.com/openartifact/openartifact/pull/564)）。
+- **上游 429 计为故障。** 上游限流时，代理仓库在 `max_stale_seconds` 内提供陈旧副本，和此前对 5xx 的行为一致（[#567](https://github.com/openartifact/openartifact/pull/567)）。
+- **S3：RustFS 上的大 Docker 层。** 在复制 ETag 与分片源 ETag 不同的后端上，晋级分片上传不再以 `DIGEST_INVALID` 失败（[#569](https://github.com/openartifact/openartifact/pull/569)、[#568](https://github.com/openartifact/openartifact/issues/568)）。
+- **GitHub Action：** [openartifact/setup-oa](https://github.com/openartifact/setup-oa) 安装 `oa`、通过 OIDC 交换登录并配置软件包客户端，或运行一个临时依赖缓存（[#280](https://github.com/openartifact/openartifact/issues/280)）。
+
 ### 0.27.0
 
 **必须做的事**

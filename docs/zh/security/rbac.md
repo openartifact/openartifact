@@ -19,7 +19,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `name` | 最多 128 个字符 |
 | `repository_filter` | 对仓库名匹配的正则 |
 | `path_pattern` | 对制品路径匹配的正则 |
-| `actions` | `read`、`write`、`delete`、`manage`、`annotate` 之一（`annotate` 只允许编辑[制品属性](../repositories/properties.md)，见下文） |
+| `actions` | `read`、`write`、`delete`、`manage`、`annotate` 中的任意组合（`annotate` 只允许编辑[制品属性](../repositories/properties.md)，见下文） |
 
 模式会被锚定（`^(?:pattern)$`），单独的 `*` 是 `.*` 的简写，空模式会被拒绝。已存储的无效模式不授予任何权限（会记录一条警告）。
 
