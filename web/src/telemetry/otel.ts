@@ -23,6 +23,7 @@ import { BatchSpanProcessor, ParentBasedSampler, TraceIdRatioBasedSampler, Trace
 import { version } from '../../package.json'
 import { ApiError, csrfHeader, type ClientSpan } from '../api/client'
 import type { FrontendTelemetryConfig } from '../api/telemetry'
+import { withBase } from '../lib/basePath'
 
 export const SERVICE_NAME = 'openartifact-web'
 
@@ -48,7 +49,7 @@ async function exportHeaders(): Promise<Record<string, string>> {
 }
 
 function relayURL(path: string): string {
-  return new URL(path, window.location.origin).href
+  return new URL(withBase(path), window.location.origin).href
 }
 
 /**

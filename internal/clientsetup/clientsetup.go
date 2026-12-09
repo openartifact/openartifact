@@ -35,6 +35,7 @@ const (
 	phOrigin   = "{{origin}}"   // server origin without trailing slash
 	phHost     = "{{host}}"     // host[:port] of the origin
 	phHostname = "{{hostname}}" // host of the origin without the port (what sbt and netrc match credentials on)
+	phRegistry = "{{registry}}" // host[:port] and any path prefix of the origin: the leading part of a docker image name
 	phRepo     = "{{repo}}"     // raw repository name
 	phEsc      = "{{esc}}"      // URL-path-escaped repository name
 	phBase     = "{{base}}"     // native repository base URL
@@ -48,6 +49,7 @@ type target struct {
 	origin   string
 	host     string
 	name     string
+	registry string
 	repo     string
 	esc      string
 	base     string
@@ -95,6 +97,7 @@ func valuesFor(format, origin, repo string) values {
 		"origin":   origin,
 		"host":     hostOf(origin),
 		"hostname": hostnameOf(origin),
+		"registry": registryOf(origin),
 		"repo":     repo,
 		"esc":      url.PathEscape(repo),
 	}
@@ -163,6 +166,7 @@ func Templates(format, repoType string) []Snippet {
 		origin:   phOrigin,
 		host:     phHost,
 		name:     phHostname,
+		registry: phRegistry,
 		repo:     phRepo,
 		esc:      phEsc,
 		base:     phBase,
@@ -200,6 +204,17 @@ func hostOf(origin string) string {
 	origin = strings.TrimPrefix(origin, "https://")
 
 	return strings.TrimPrefix(origin, "http://")
+}
+
+// registryOf is origin without its scheme: host[:port] followed by any path
+// prefix. A docker client talks to /v2/ at the host root and sends the prefix
+// as the leading part of the image name, which the server strips again.
+func registryOf(origin string) string {
+	if _, rest, ok := strings.Cut(origin, "://"); ok {
+		return strings.TrimRight(rest, "/")
+	}
+
+	return strings.TrimRight(origin, "/")
 }
 
 // hostnameOf is the host of origin without its port, as java.net.URL.getHost
@@ -268,7 +283,7 @@ func DockerBuilder(c target) []Snippet {
 		// --password-stdin keeps the token out of the process arguments (docker warns about -p).
 		Configure: fmt.Sprintf("echo \"<TOKEN>\" | docker login %s -u <USERNAME> --password-stdin", c.host),
 		Publish: fmt.Sprintf("docker tag my-image:latest %[1]s/%[2]s:latest\ndocker push %[1]s/%[2]s:latest",
-			c.host, c.repo),
+			c.registry, c.repo),
 	}}
 }
 

@@ -55,7 +55,10 @@ export default defineConfig(({ mode }) => {
   // The demo is static files served under a path of its own (OA_DEMO_BASE, e.g. /demo/), without
   // the service worker, the gzip-only embed layout or the dist/.gitkeep of the server build.
   const demo = mode === 'demo'
-  const base = demo ? (process.env.OA_DEMO_BASE ?? '/') : '/'
+  // The server build is relative ('./'): the server may be published under a path prefix only it
+  // knows (BASE_URL), so web/embed.go points the shell's references at it and the chunks load
+  // relative to the entry script.
+  const base = demo ? (process.env.OA_DEMO_BASE ?? '/') : './'
   return {
     base,
     plugins: demo ? [vue(), tailwindcss(), preloadFont(base), dropManifestLink, dropOfflinePage] : [vue(), tailwindcss(), pwa(), preloadFont(base), restoreGitkeep],

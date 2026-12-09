@@ -15,6 +15,7 @@ import (
 	"testing/fstest"
 
 	"github.com/openartifact/openartifact/internal/branding"
+	"github.com/openartifact/openartifact/internal/publicurl"
 )
 
 type fakeShellStore struct {
@@ -139,5 +140,68 @@ func TestBranding_NilSourceServesShellAsBuilt(t *testing.T) {
 	rw := do(h, http.MethodGet, "/", nil)
 	if rw.Code != http.StatusOK || strings.Contains(rw.Body.String(), "oa-branding") {
 		t.Errorf("unbranded shell: %d", rw.Code)
+	}
+}
+
+// Published under a path prefix (BASE_URL https://host/artifacts): the shell
+// addresses its build, icons and manifest below it, tells the app where it
+// lives, and the manifest's scope follows. The server sees the path without
+// the prefix (the proxy strips it).
+func TestShell_UnderPathPrefix(t *testing.T) {
+	h, mgr := brandedSPA(t)
+	setName(t, mgr, "Acme Hub")
+
+	prefixed := publicurl.PrefixMiddleware("/artifacts")(h)
+
+	for _, p := range []string{"/", "/repos/x/browse"} {
+		body := do(prefixed, http.MethodGet, p, nil).Body.String()
+
+		for _, want := range []string{
+			`<meta name="oa-base-path" content="/artifacts" />`,
+			`rel="manifest" href="/artifacts/manifest.webmanifest"`,
+			`href="/artifacts/favicon.svg"`,
+			`src="/artifacts/theme-init.js"`,
+		} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: missing %s in\n%s", p, want, body)
+			}
+		}
+	}
+
+	var m struct {
+		StartURL string `json:"start_url"`
+		Scope    string `json:"scope"`
+	}
+
+	rw := do(prefixed, http.MethodGet, "/manifest.webmanifest", nil)
+	if err := json.Unmarshal(rw.Body.Bytes(), &m); err != nil || m.StartURL != "/artifacts/" || m.Scope != "/artifacts/" {
+		t.Errorf("manifest = %s (%v)", rw.Body, err)
+	}
+
+	// The same handler at the host root serves the unprefixed shell.
+	if body := do(h, http.MethodGet, "/", nil).Body.String(); strings.Contains(body, "oa-base-path") ||
+		!strings.Contains(body, `href="/favicon.svg"`) {
+		t.Errorf("root shell:\n%s", body)
+	}
+}
+
+func TestRebaseIndex(t *testing.T) {
+	in := `<head><link rel="icon" href="/favicon.svg" /><script type="module" crossorigin src="./assets/index-AbC.js"></script>` +
+		`<link rel="modulepreload" href="./assets/vendor-1.js"><a href="//cdn.example/x"></a><a href="https://x.example/"></a></head>`
+
+	if got := string(rebaseIndex([]byte(in), "")); got != `<head><link rel="icon" href="/favicon.svg" />`+
+		`<script type="module" crossorigin src="/assets/index-AbC.js"></script><link rel="modulepreload" href="/assets/vendor-1.js">`+
+		`<a href="//cdn.example/x"></a><a href="https://x.example/"></a></head>` {
+		t.Errorf("at the root: %s", got)
+	}
+
+	got := string(rebaseIndex([]byte(in), "/a/b"))
+	for _, want := range []string{
+		`href="/a/b/favicon.svg"`, `src="/a/b/assets/index-AbC.js"`, `href="/a/b/assets/vendor-1.js"`,
+		`href="//cdn.example/x"`, `href="https://x.example/"`, `<meta name="oa-base-path" content="/a/b" />` + "\n</head>",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("under /a/b: missing %s in %s", want, got)
+		}
 	}
 }

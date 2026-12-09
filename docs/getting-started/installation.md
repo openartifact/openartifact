@@ -431,7 +431,42 @@ An invalid host (userinfo, a path, whitespace) is ignored and the request falls 
 | Docker / OCI | `Location` headers | path-absolute | registry clients resolve them against the registry |
 | all | SSO and SAML callbacks, SAML metadata, webhook and event links, SBOM ids, MCP OAuth metadata, CSRF and `Secure` cookie decisions | configured `BASE_URL` | the IdP, the receiver or a mail reader has no request to take the origin from |
 
-Set `BASE_URL` when you use SSO, SAML or webhooks, when the server is published under a path prefix (Terraform and Composer take only that path from it), or when you want the URLs pinned regardless of the request. Behind a proxy without `BASE_URL`, add the proxy to `OPENARTIFACT_TRUSTED_PROXIES`; otherwise the URLs name the proxy's backend address. Docker Compose passes both `BASE_URL` and `OPENARTIFACT_TRUSTED_PROXIES` through.
+Set `BASE_URL` when you use SSO, SAML or webhooks, when the server is published under a path prefix (see [below](#publish-under-a-path-prefix)), or when you want the URLs pinned regardless of the request. Behind a proxy without `BASE_URL`, add the proxy to `OPENARTIFACT_TRUSTED_PROXIES`; otherwise the URLs name the proxy's backend address. Docker Compose passes both `BASE_URL` and `OPENARTIFACT_TRUSTED_PROXIES` through.
+
+### Publish under a path prefix
+
+To share a host with other applications, publish OpenArtifact below a path, for example `https://example.com/artifacts`:
+
+1. Set `BASE_URL=https://example.com/artifacts`. The path of `BASE_URL` is the prefix.
+2. Forward `/artifacts/` to OpenArtifact. The proxy may strip the prefix or pass it on; both work.
+3. Forward `/v2/` at the host root to OpenArtifact as well, unchanged, if you use Docker or OCI repositories. Registry clients always call `/v2/` at the host root, whatever the image name says.
+
+```nginx
+location /artifacts/ {
+    proxy_pass http://127.0.0.1:8080/;   # the trailing slash strips /artifacts
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    client_max_body_size 0;
+    proxy_request_buffering off;
+}
+
+# Docker / OCI: the registry API is always at the host root.
+location /v2/ {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    client_max_body_size 0;
+    proxy_request_buffering off;
+}
+```
+
+With the prefix set:
+
+- The web UI, its API calls, the installable app and the API reference live below `https://example.com/artifacts/`.
+- Session and CSRF cookies are scoped to `/artifacts`, so the browser does not send them to the other applications on the host.
+- Package client URLs and the setup snippets in the UI carry the prefix (`https://example.com/artifacts/repos/NAME/...`).
+- Docker image names start with the prefix: `docker login example.com`, then `docker pull example.com/artifacts/REPO/IMAGE:TAG`. The server removes the prefix from the image name, so `REPO` is the repository. Only one application on the host can own `/v2/`. A Docker repository named like the prefix (`artifacts`) is then only reachable as `example.com/artifacts/artifacts/...`: rename it before you set the prefix.
+- Terraform and OpenTofu look up `/.well-known/terraform.json` at the host root. To use a Terraform repository under a prefix, forward that path to OpenArtifact too.
 
 ## Install the web UI as an app
 

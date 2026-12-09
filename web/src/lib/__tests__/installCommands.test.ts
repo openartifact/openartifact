@@ -30,6 +30,13 @@ describe('pullCommand docker', () => {
   it('pulls the default image from the bare repository name', () => {
     expect(pullCommand('docker', 'https://oa.example', 'r1', 'r1', '1.0')).toBe('docker pull oa.example/r1:1.0')
   })
+
+  it('leads the image name with the path prefix of the origin (the registry API stays at the host root)', () => {
+    expect(pullCommand('docker', 'https://oa.example/artifacts', 'r1', 'r1/app', '1.0')).toBe('docker pull oa.example/artifacts/r1/app:1.0')
+    const setup = clientSetup('docker', 'https://oa.example/artifacts', 'r1')[0]!
+    expect(setup.configure).toContain('docker login oa.example -u')
+    expect(setup.publish).toContain('docker push oa.example/artifacts/r1:latest')
+  })
 })
 
 describe('dockerDigestPull', () => {

@@ -107,6 +107,7 @@ import SSOCallbackUrl from './SSOCallbackUrl.vue'
 import SSODexSnippet from './SSODexSnippet.vue'
 import SSOIconPicker from './SSOIconPicker.vue'
 import SSOPresetFields from './SSOPresetFields.vue'
+import { publicOrigin } from '../../../lib/basePath'
 
 const props = defineProps<{ editing: SSOProvider | null }>()
 const emit = defineEmits<{ submit: [] }>()
@@ -114,6 +115,6 @@ const form = defineModel<SSOFormState>({ required: true })
 
 // A saved provider shows the exact URL the server built from BASE_URL; a new one the URL of the page's origin.
 const callbackUrl = computed(
-  () => props.editing?.callback_url || ssoCallbackUrl(window.location.origin, form.value.kind, form.value.slug),
+  () => props.editing?.callback_url || ssoCallbackUrl(publicOrigin(), form.value.kind, form.value.slug),
 )
 </script>

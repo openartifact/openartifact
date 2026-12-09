@@ -113,6 +113,7 @@ import { t } from '../i18n'
 import { clientSetup } from '../lib/installCommands'
 import { fieldError, initialValues, uploadMode, uploadPlan, type UploadField } from '../lib/uploadPlans'
 import { UploadInputError } from '../lib/uploadInput'
+import { publicOrigin } from '../lib/basePath'
 
 const props = defineProps<{ repo: string; format?: string }>()
 const emit = defineEmits<{ uploaded: [] }>()
@@ -130,7 +131,7 @@ onBeforeUnmount(() => upload.cancelAll())
 const plan = computed(() => uploadPlan(props.format))
 const values = ref(plan.value ? initialValues(plan.value) : {})
 const publishSnippet = computed(() =>
-  uploadMode(props.format) === 'publish' ? (clientSetup(props.format ?? '', window.location.origin, props.repo)[0]?.publish ?? '') : '',
+  uploadMode(props.format) === 'publish' ? (clientSetup(props.format ?? '', publicOrigin(), props.repo)[0]?.publish ?? '') : '',
 )
 
 const visibleFields = computed(() => (plan.value?.fields ?? []).filter((f) => !f.when || f.when(values.value)))

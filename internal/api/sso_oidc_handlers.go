@@ -19,6 +19,7 @@ import (
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/middleware"
+	"github.com/openartifact/openartifact/internal/publicurl"
 	"github.com/openartifact/openartifact/internal/urlparams"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
@@ -326,7 +327,7 @@ func (h *OIDCHandler) handleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	//nolint:gosec // G710: redirect is a same-origin relative path (safeRedirectPath)
-	http.Redirect(w, r, safeRedirectPath(redirect), http.StatusFound)
+	http.Redirect(w, r, publicurl.UIPrefix(r.Context())+safeRedirectPath(redirect), http.StatusFound)
 }
 
 // handleLogout ends the local session and, when the session was created by

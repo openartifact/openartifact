@@ -25,14 +25,19 @@ declare const __PRECACHE_URLS__: string[]
 // This file is compiled against the WebWorker lib (tsconfig.sw.json).
 const sw = self as unknown as ServiceWorkerGlobalScope
 
+// The path prefix the server is published under ("" at the host root): the
+// worker is served from <base>/sw.js, and the build lists root-relative URLs.
+const BASE = new URL('./', sw.location.href).pathname.replace(/\/$/, '')
+const PRECACHE_URLS = __PRECACHE_URLS__.map((url) => BASE + url)
+
 const CACHE_PREFIX = 'oa-precache-'
 const CACHE_NAME = CACHE_PREFIX + __PRECACHE_VERSION__
-const OFFLINE_URL = '/offline.html'
-const precached: ReadonlySet<string> = new Set(__PRECACHE_URLS__)
+const OFFLINE_URL = `${BASE}/offline.html`
+const precached: ReadonlySet<string> = new Set(PRECACHE_URLS)
 
 /** Content-hashed build output: the same URL always has the same bytes. */
 function isHashedAsset(url: string): boolean {
-  return url.startsWith('/assets/')
+  return url.startsWith(`${BASE}/assets/`)
 }
 
 async function precache(): Promise<void> {
@@ -40,7 +45,7 @@ async function precache(): Promise<void> {
   const previous = (await caches.keys()).filter((k) => k.startsWith(CACHE_PREFIX) && k !== CACHE_NAME)
 
   await Promise.all(
-    __PRECACHE_URLS__.map(async (url) => {
+    PRECACHE_URLS.map(async (url) => {
       if (await cache.match(url)) return
 
       if (isHashedAsset(url)) {
@@ -68,7 +73,13 @@ async function dropOldCaches(): Promise<void> {
 
 async function offlinePage(): Promise<Response> {
   const hit = await caches.match(OFFLINE_URL, { cacheName: CACHE_NAME })
-  return hit ?? new Response('You are offline', { status: 503, headers: { 'Content-Type': 'text/plain' } })
+  if (!hit) return new Response('You are offline', { status: 503, headers: { 'Content-Type': 'text/plain' } })
+  if (!BASE) return hit
+  // The page addresses its icon and script from the root; under a path prefix they live below it.
+  const html = (await hit.text()).replace(/\b(href|src)="\/(?!\/)/g, `$1="${BASE}/`)
+  const headers = new Headers(hit.headers)
+  headers.delete('Content-Length')
+  return new Response(html, { status: hit.status, headers })
 }
 
 sw.addEventListener('install', (event) => {
@@ -92,6 +103,7 @@ sw.addEventListener('fetch', (event) => {
     { method: request.method, url: request.url, mode: request.mode, accept: request.headers.get('Accept') },
     sw.location.origin,
     precached,
+    BASE,
   )
 
   if (kind === 'precache') {

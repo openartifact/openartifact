@@ -50,10 +50,11 @@ import AppButton from '../AppButton.vue'
 import SnippetBlock from './SnippetBlock.vue'
 import { clientSetup } from '../../lib/installCommands'
 import { t } from '../../i18n'
+import { publicOrigin } from '../../lib/basePath'
 
 const props = defineProps<{ format: string; repo: string; canUpload?: boolean }>()
 const emit = defineEmits<{ upload: [] }>()
 
-const setups = computed(() => clientSetup(props.format, window.location.origin, props.repo, 'hosted'))
+const setups = computed(() => clientSetup(props.format, publicOrigin(), props.repo, 'hosted'))
 const publish = computed(() => setups.value.filter((s) => s.publish))
 </script>

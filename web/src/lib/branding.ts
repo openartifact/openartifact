@@ -5,6 +5,7 @@
 // Pure helpers behind the branding store and the branding components.
 
 import type { Branding, BrandingPalette, BrandingTheme } from '../api/generated/types.gen'
+import { withBase } from './basePath'
 
 export type { Branding, BrandingPalette, BrandingTheme }
 
@@ -92,11 +93,11 @@ export function safeUrl(value: unknown, kind: keyof typeof SAFE_SCHEMES = 'web')
   }
 }
 
-/** Same-origin path or http(s) URL usable as an image src; '' otherwise. */
+/** Same-origin path (below the base path) or http(s) URL usable as an image src; '' otherwise. */
 export function safeImageUrl(value: unknown): string {
   if (typeof value !== 'string') return ''
   const v = value.trim()
-  if (v.startsWith('/') && !v.startsWith('//')) return v
+  if (v.startsWith('/') && !v.startsWith('//')) return withBase(v)
   return safeUrl(v)
 }
 

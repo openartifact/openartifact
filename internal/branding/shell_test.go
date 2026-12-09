@@ -127,7 +127,7 @@ func TestManifest(t *testing.T) {
 	}
 
 	snap := NewManager(nil, Defaults{}, nil).Snapshot(context.Background())
-	if err := json.Unmarshal(Manifest(snap), &got); err != nil {
+	if err := json.Unmarshal(Manifest(snap, ""), &got); err != nil {
 		t.Fatal(err)
 	}
 
@@ -139,7 +139,7 @@ func TestManifest(t *testing.T) {
 	fav, _ := NewImage("", testPNG(t, 512, 512))
 
 	custom := snapshotWith(t, Update{ProductName: str("Acme Artifact Hub Internal")}, map[Kind]*Image{Favicon: fav})
-	if err := json.Unmarshal(Manifest(custom), &got); err != nil {
+	if err := json.Unmarshal(Manifest(custom, ""), &got); err != nil {
 		t.Fatal(err)
 	}
 
@@ -147,6 +147,22 @@ func TestManifest(t *testing.T) {
 		len(got.Icons) != 1 || got.Icons[0].Sizes != "512x512" || got.Icons[0].Type != ContentTypePNG ||
 		!strings.HasPrefix(got.Icons[0].Src, "/api/v1/branding/favicon?v=") {
 		t.Errorf("custom manifest = %+v", got)
+	}
+
+	var prefixed struct {
+		ID       string         `json:"id"`
+		StartURL string         `json:"start_url"`
+		Scope    string         `json:"scope"`
+		Icons    []manifestIcon `json:"icons"`
+	}
+
+	if err := json.Unmarshal(Manifest(snap, "/artifacts"), &prefixed); err != nil {
+		t.Fatal(err)
+	}
+
+	if prefixed.ID != "/artifacts/" || prefixed.StartURL != "/artifacts/" || prefixed.Scope != "/artifacts/" ||
+		prefixed.Icons[0].Src != "/artifacts/icons/icon-192.png" {
+		t.Errorf("manifest under a path prefix = %+v", prefixed)
 	}
 }
 

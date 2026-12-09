@@ -4,6 +4,7 @@
 
 import { t } from '../i18n'
 import { saveBlob } from '../lib/download'
+import { appLocation, withBase, withoutBase } from '../lib/basePath'
 
 export class ApiError extends Error {
   status: number
@@ -78,9 +79,9 @@ export function expireSession(): Promise<void> {
 
     // Only the path decides whether this already is the login page: a late 401
     // on /login?next=/repos/foo must keep that ?next=, not wrap it in another.
-    if (window.location.pathname !== '/login') {
+    if (withoutBase(window.location.pathname) !== '/login') {
       const { default: router } = await import('../router')
-      await router.push({ name: 'login', query: { next: window.location.pathname + window.location.search } })
+      await router.push({ name: 'login', query: { next: appLocation() } })
     }
   })().finally(() => {
     expiring = null
@@ -99,9 +100,9 @@ function lockForPasswordChange(): Promise<void> {
   locking ??= (async () => {
     const { useSessionStore } = await import('../stores/session')
     await useSessionStore().fetchMe()
-    if (window.location.pathname !== '/change-password') {
+    if (withoutBase(window.location.pathname) !== '/change-password') {
       const { default: router } = await import('../router')
-      await router.push({ name: 'change-password', query: { next: window.location.pathname + window.location.search } })
+      await router.push({ name: 'change-password', query: { next: appLocation() } })
     }
   })().finally(() => {
     locking = null
@@ -129,8 +130,9 @@ export function setClientSpanFactory(start: ((method: string) => ClientSpan) | u
 /** What answers an API call: the network, or the in-memory backend of the static demo build (web/src/demo). */
 export type Transport = (path: string, init: RequestInit) => Promise<Response>
 
-// Reads the global at call time: tests replace globalThis.fetch.
-const network: Transport = (path, init) => fetch(path, init)
+// Reads the global at call time: tests replace globalThis.fetch. API paths are
+// server paths; the browser requests them below the base path.
+const network: Transport = (path, init) => fetch(withBase(path), init)
 let transport = network
 
 /** Replaces the network under every API call, uploads included (the demo build); undefined restores the network. */
@@ -270,7 +272,7 @@ export function upload(path: string, opts: UploadOptions): Promise<void> {
   return new Promise<void>((resolve, reject) => {
     const method = opts.method ?? 'POST'
     const xhr = new XMLHttpRequest()
-    xhr.open(method, path)
+    xhr.open(method, withBase(path))
     xhr.withCredentials = true
     const headers = standardHeaders(opts.headers)
     const span = startClientSpan?.(method)
@@ -379,7 +381,7 @@ export async function downloadAttachment(url: string, fallbackName: string): Pro
   const { filename } = await preflight(url)
 
   const link = document.createElement('a')
-  link.href = url
+  link.href = withBase(url)
   link.download = filename ?? fallbackName
   document.body.appendChild(link)
   link.click()

@@ -130,14 +130,15 @@ type webManifest struct {
 // Manifest renders the PWA manifest with the branded name and, when a custom
 // favicon is set, the favicon as the install icon. PNG favicons smaller than
 // 192 px may not satisfy a browser's installability check; use an SVG or a
-// 512 px PNG.
-func Manifest(s *Snapshot) []byte {
+// 512 px PNG. prefix is the path the server is published under ("" at the
+// host root): the app's scope, start URL and icons live below it.
+func Manifest(s *Snapshot, prefix string) []byte {
 	p := s.Public
 
 	icons := []manifestIcon{
-		{"/icons/icon-192.png", "192x192", ContentTypePNG, "any"},
-		{"/icons/icon-512.png", "512x512", ContentTypePNG, "any"},
-		{"/icons/icon-maskable-512.png", "512x512", ContentTypePNG, "maskable"},
+		{prefix + "/icons/icon-192.png", "192x192", ContentTypePNG, "any"},
+		{prefix + "/icons/icon-512.png", "512x512", ContentTypePNG, "any"},
+		{prefix + "/icons/icon-maskable-512.png", "512x512", ContentTypePNG, "maskable"},
 	}
 
 	if fav, ok := s.Images[Favicon]; ok {
@@ -146,16 +147,16 @@ func Manifest(s *Snapshot) []byte {
 			sizes = strconv.Itoa(fav.Width) + "x" + strconv.Itoa(fav.Height)
 		}
 
-		icons = []manifestIcon{{p.FaviconURL, sizes, fav.ContentType, "any"}}
+		icons = []manifestIcon{{prefix + p.FaviconURL, sizes, fav.ContentType, "any"}}
 	}
 
 	b, _ := json.MarshalIndent(webManifest{ //nolint:errchkjson // plain strings cannot fail to encode
-		ID:              "/",
+		ID:              prefix + "/",
 		Name:            p.ProductName,
 		ShortName:       shortName(p.ProductName),
 		Description:     manifestDescription,
-		StartURL:        "/",
-		Scope:           "/",
+		StartURL:        prefix + "/",
+		Scope:           prefix + "/",
 		Display:         "standalone",
 		ThemeColor:      "#ffffff",
 		BackgroundColor: "#f9fafb",

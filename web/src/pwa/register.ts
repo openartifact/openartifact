@@ -4,8 +4,12 @@
 
 import { useToastStore } from '../stores/toast'
 import { t } from '../i18n'
+import { BASE_PATH, withBase } from '../lib/basePath'
 
-const SW_URL = '/sw.js'
+// Under a path prefix the worker and its scope live below it, so it never
+// controls pages of other applications on the same host.
+const SW_URL = withBase('/sw.js')
+const SW_SCOPE = `${BASE_PATH}/`
 const UPDATE_CHECK_MS = 60 * 60 * 1000
 
 interface ServiceWorkerOptions {
@@ -100,7 +104,7 @@ export function registerServiceWorker(opts: ServiceWorkerOptions = {}): Promise<
   }
 
   return container
-    .register(SW_URL, { scope: '/' })
+    .register(SW_URL, { scope: SW_SCOPE })
     .then((reg) => {
       registration = reg
       void announce(reg.waiting)
@@ -151,11 +155,28 @@ export function startServiceWorker(): void {
 /** What a server reports as its version when it was built without a release stamp (a plain `go build`). */
 const DEV_VERSION = 'dev'
 
-/** Unregisters every service worker of this origin, so a development instance stops serving a stale shell. */
-export async function retireServiceWorkers(container: ServiceWorkerContainer | undefined = navigatorContainer()): Promise<void> {
+/**
+ * Unregisters the service workers of this app, so a development instance stops serving a stale
+ * shell. Under a path prefix only the worker below it is this app's: the host may serve others.
+ */
+export async function retireServiceWorkers(
+  container: ServiceWorkerContainer | undefined = navigatorContainer(),
+  base: string = BASE_PATH,
+): Promise<void> {
   if (!container?.getRegistrations) return
   const registrations = await container.getRegistrations().catch(() => [])
-  await Promise.all(registrations.map((r) => r.unregister().catch(() => false)))
+  const ours = base ? registrations.filter((r) => ownScope(r.scope, base)) : registrations
+  await Promise.all(ours.map((r) => r.unregister().catch(() => false)))
+}
+
+/** Whether a registration scope (an absolute URL) is the base path or below it. */
+function ownScope(scope: string, base: string): boolean {
+  try {
+    const path = new URL(scope).pathname
+    return path === base || path.startsWith(`${base}/`)
+  } catch {
+    return false
+  }
 }
 
 function navigatorContainer(): ServiceWorkerContainer | undefined {

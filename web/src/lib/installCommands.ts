@@ -47,6 +47,15 @@ function hostOf(origin: string): string {
   }
 }
 
+/**
+ * Origin without its scheme: host[:port] and any path prefix. A docker client
+ * talks to /v2/ at the host root and sends the prefix as the leading part of
+ * the image name (internal/publicurl strips it again).
+ */
+function registryOf(origin: string): string {
+  return origin.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/\/+$/, '')
+}
+
 // sbt and nix's netrc match credentials on the host alone, so the port is left out.
 function hostnameOf(origin: string): string {
   try {
@@ -141,7 +150,7 @@ export function pullCommand(
     case 'docker':
       // The listed package name already is the registry name, `<repo>` or
       // `<repo>/<image path>` (internal/ocipath), so it is the pull path.
-      return `docker pull ${q(`${hostOf(origin)}/${pkg}:${version}`)}`
+      return `docker pull ${q(`${registryOf(origin)}/${pkg}:${version}`)}`
     case 'gitlfs':
       // The listed package name is the object id; this fetches the object itself
       // (a checkout gets its files through `git lfs pull`).
@@ -201,7 +210,7 @@ export function pullCommand(
 export function dockerDigestPull(origin: string, pkg: string, digest: string): string | null {
   const hex = digest.replace(/^sha256:/, '')
   if (!/^[0-9a-f]{64}$/.test(hex)) return null
-  return `docker pull ${shellQuote(`${hostOf(origin)}/${pkg}@sha256:${hex}`)}`
+  return `docker pull ${shellQuote(`${registryOf(origin)}/${pkg}@sha256:${hex}`)}`
 }
 
 interface ClientSetup {
@@ -225,6 +234,7 @@ export function clientSetup(format: string, origin: string, repo: string, repoTy
     origin,
     host: hostOf(origin),
     hostname: hostnameOf(origin),
+    registry: registryOf(origin),
     repo,
     esc: encodeURIComponent(repo),
     base,

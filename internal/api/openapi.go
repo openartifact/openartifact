@@ -15,6 +15,7 @@ import (
 	"sync"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/openartifact/openartifact/internal/publicurl"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -251,7 +252,7 @@ func (h *OpenAPIHandler) handleSwaggerRedirect(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	http.Redirect(w, r, apiReferencePath, http.StatusMovedPermanently)
+	http.Redirect(w, r, publicurl.UIPrefix(r.Context())+apiReferencePath, http.StatusMovedPermanently)
 }
 
 func (h *OpenAPIHandler) handleReference(w http.ResponseWriter, r *http.Request) {
@@ -263,7 +264,8 @@ func (h *OpenAPIHandler) handleReference(w http.ResponseWriter, r *http.Request)
 	hd.Set("Content-Type", "text/html; charset=utf-8")
 	hd.Set("Content-Security-Policy", apiReferenceCSP)
 	hd.Set("Cache-Control", "no-cache")
-	_, _ = io.WriteString(w, apiReferenceHTML)
+	// The script addresses carry the path prefix the server is published under.
+	_, _ = io.WriteString(w, strings.ReplaceAll(apiReferenceHTML, `src="/`, `src="`+publicurl.UIPrefix(r.Context())+"/"))
 }
 
 func (h *OpenAPIHandler) handleScalarInit(w http.ResponseWriter, r *http.Request) {

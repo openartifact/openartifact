@@ -94,11 +94,12 @@ import { useDocsLink } from '../../../composables/useDocsLink'
 import { absoluteUrl, verifySnippet } from '../../../lib/attestation'
 import { t } from '../../../i18n'
 import { saveBlob } from '../../../lib/download'
+import { publicOrigin } from '../../../lib/basePath'
 
 const { key, problem, message, loading, rows, rowsError, load, toggle } = useAttestation()
 const docsUrl = useDocsLink('settings-attestation')
 
-const keyUrl = computed(() => absoluteUrl(key.value?.public_key_url ?? '', window.location.origin))
+const keyUrl = computed(() => absoluteUrl(key.value?.public_key_url ?? '', publicOrigin()))
 const snippet = computed(() => verifySnippet(keyUrl.value))
 
 function downloadPem(): void {

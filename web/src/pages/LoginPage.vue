@@ -187,6 +187,7 @@ import { t, tp } from '../i18n'
 import { ALL_FORMATS } from '../lib/formats'
 import { useBrandingStore } from '../stores/branding'
 import { safeNextPath } from '../lib/safeRedirect'
+import { withBase } from '../lib/basePath'
 import { ssoErrorMessage } from '../lib/ssoErrors'
 import AppButton from '../components/AppButton.vue'
 import BrandLogo from '../components/BrandLogo.vue'
@@ -208,7 +209,7 @@ const ssoProviders = ref<SSOProvider[]>([])
 
 /** The SSO login URL; the server brings the user back to the page they came for (`next`). */
 function ssoLoginUrl(provider: SSOProvider): string {
-  const url = `/api/v1/auth/sso/${provider.kind}/${provider.slug}/login`
+  const url = withBase(`/api/v1/auth/sso/${provider.kind}/${provider.slug}/login`)
   const next = safeNextPath(route.query.next)
   return next === '/' ? url : `${url}?redirect=${encodeURIComponent(next)}`
 }

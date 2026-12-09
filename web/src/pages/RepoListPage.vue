@@ -127,6 +127,7 @@ import { REPO_SORTS, securityState } from '../lib/repoList'
 import { useSessionStore } from '../stores/session'
 import { useToastStore } from '../stores/toast'
 import { t, tp } from '../i18n'
+import { publicOrigin } from '../lib/basePath'
 
 const SELECT =
   'h-9 rounded-lg border border-border-strong bg-surface px-2 text-sm text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary max-md:h-11'
@@ -136,7 +137,7 @@ type RepoTypeFilter = '' | (typeof TYPES)[number]
 const session = useSessionStore()
 const toasts = useToastStore()
 const router = useRouter()
-const origin = window.location.origin
+const origin = publicOrigin()
 
 const list = useListQuery({
   filters: {

@@ -30,7 +30,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         >
           <img
             v-if="admin.overrides[slot.override] && admin.effective[slot.url]"
-            :src="admin.effective[slot.url]"
+            :src="withBase(admin.effective[slot.url])"
             :alt="tp('adm.branding.image.alt', { slot: t(slot.label) })"
             class="max-h-full max-w-full object-contain"
             :class="slot.asset === 'favicon' && 'h-8 w-8'"
@@ -78,6 +78,7 @@ import { deleteBrandingAsset, uploadBrandingAsset, type BrandingAdmin, type Bran
 import { useToastStore } from '../../../stores/toast'
 import { validateImageFile } from '../../../lib/brandingForm'
 import { t, tp, type TranslationKey } from '../../../i18n'
+import { withBase } from '../../../lib/basePath'
 
 defineProps<{ admin: BrandingAdmin }>()
 const emit = defineEmits<{ (e: 'update', result: BrandingAdmin): void }>()

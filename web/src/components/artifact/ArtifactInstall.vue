@@ -82,6 +82,7 @@ import { LockClosedIcon, XCircleIcon } from '@heroicons/vue/20/solid'
 import CopyButton from '../ui/CopyButton.vue'
 import { installBlock } from '../../lib/artifactInstall'
 import { t, tp, tpn } from '../../i18n'
+import { publicOrigin } from '../../lib/basePath'
 
 const props = defineProps<{
   format: string
@@ -96,7 +97,7 @@ const props = defineProps<{
 }>()
 
 const uid = useId()
-const block = computed(() => installBlock(props.format, window.location.origin, props.repo, props.pkg, props.version, props.sha256, props.repoType))
+const block = computed(() => installBlock(props.format, publicOrigin(), props.repo, props.pkg, props.version, props.sha256, props.repoType))
 const mode = ref<'tag' | 'digest'>('tag')
 const current = computed(() => block.value.commands.find((c) => c.id === mode.value) ?? block.value.commands[0]!)
 </script>
