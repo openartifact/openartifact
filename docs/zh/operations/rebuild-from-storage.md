@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 94bdc8faa6d780130254fec48f445a1092129c43aae57130cc8bfbdc306b2ce0 -->
+
 # 从存储重建
 
 > 简体中文 · [English](../../operations/rebuild-from-storage.md)

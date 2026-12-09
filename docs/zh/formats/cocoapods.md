@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 5594b1a0c84189028c4f57ddf0f97097a108dec24d49475cf1b3ac883a1a3fca -->
+
 # CocoaPods
 
 > 简体中文 · [English](../../formats/cocoapods.md)

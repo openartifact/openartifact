@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 5020127d72faddd41da7fa05bf265a7a6094f2b5c42ac801c9660dbdc8dad21a -->
+
 # Helm
 
 > 简体中文 · [English](../../formats/helm.md)

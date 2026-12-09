@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 107aa36b9a99fb9e9d816ee7c4a40dd5e6763105accf2406bf2a82a5aed52e6c -->
+
 # Webhook
 
 > 简体中文 · [English](../../operations/webhooks.md)

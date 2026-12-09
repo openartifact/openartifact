@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 93a297e7f76ef461f2c20cb9640903ed84193327edb6e197a116e598d22f43d6 -->
+
 # 清理策略与存储配额
 
 > 简体中文 · [English](../../repositories/cleanup-and-quotas.md)

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 0d5841afa3882b3a3b75468d25314a39e662cfd07ed408faa9d9948abdf9f94f -->
+
 # 白标品牌定制
 
 > 简体中文 · [English](../../operations/branding.md)

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 76d97c1616b2a6cc448ebc5e268a29915ae0df11b75385081aa722777b37eef2 -->
+
 # CI 集成
 
 > 简体中文 · [English](../../integrations/ci.md)

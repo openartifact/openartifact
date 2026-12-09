@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 760c997909fff7cabe115c4f5c667848849e38a6e9ca048ae062b27dbee78b42 -->
+
 # 扫描器设置：Trivy 与 Grype
 
 > 简体中文 · [English](../../security/scanner-setup.md)

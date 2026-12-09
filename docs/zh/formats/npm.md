@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: b0b29bd692854f3a58d98ec59ae2f98dd13e86657cab52c3409636a7853c09da -->
+
 # npm
 
 > 简体中文 · [English](../../formats/npm.md)

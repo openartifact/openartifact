@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 7eccbf39e12087b7c2faa3d3965d3ebc722fa8d81eee7d5a87a5e74abe6a47d9 -->
+
 # Dependency-Track
 
 > 简体中文 · [English](../../security/dependency-track.md)

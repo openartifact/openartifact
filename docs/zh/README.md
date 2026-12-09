@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 8c3872d0229785e8d3e8015b90d7703f9db36a4ed7241e13410963cc418113fa -->
+
 # OpenArtifact 文档
 
 支持多种包格式的自托管制品仓库。想先看个大概,读[项目 README](../../README.md);细节都在这里。

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: d9ffc832017812321bad92d2d5fcfa3745c2155806b13624a1d1603076173d6f -->
+
 # Hugging Face
 
 > 简体中文 · [English](../../formats/huggingface.md)

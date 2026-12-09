@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: cb05d55df067dd54756985646c772583044058474102578d669b508e38116614 -->
+
 # Konflux
 
 > 简体中文 · [English](../../integrations/konflux.md)

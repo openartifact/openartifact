@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: a7d811385e010e6954fd12f1e0b4a0c3605b18402c2918c4c27a97993d1709db -->
+
 # Arch Linux(pacman)
 
 > 简体中文 · [English](../../formats/pacman.md)

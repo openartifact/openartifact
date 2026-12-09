@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 1ad147f14ce555813e1888a093d03db24f9ccb1cddedad114ddf61a1e5e3140f -->
+
 # 威胁模型与安全设计
 
 > 简体中文 · [English](../../security/threat-model.md)

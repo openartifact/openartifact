@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 4faea94f490fa1935e100ec77ca3ec893653d0a206e672939c792635ea9c8b13 -->
+
 # Blob 复制
 
 > 简体中文 · [English](../../operations/replication.md)

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: e369491103be12a3026a6b24ab200971cc44322eac71604f4d5b32055ec1ccb9 -->
+
 # Go 模块
 
 > 简体中文 · [English](../../formats/go.md)

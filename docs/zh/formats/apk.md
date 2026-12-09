@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: b1206d4c0bd406ffdc06a9d22087656eefd1259eec6e84de4a1301a762ebe055 -->
+
 # Alpine(apk)
 
 > 简体中文 · [English](../../formats/apk.md)

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: f2002fc7efbad97c2575174df0b8341d1124085e3c046905835174e1e680ff98 -->
+
 # Conan
 
 > 简体中文 · [English](../../formats/conan.md)

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 6af4d0c56a6e7e251faf0698749533a2d286a4add184d5845f09c33a88a8d1e6 -->
+
 # 从 OpenArtifact 0.14 升级（到 0.15 及以后）
 
 > 简体中文 · [English](../../migration/openartifact.md)

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: f47fd97017c1dab1c9e23c0da1672412cf1632ccfa4a92c008b7ef5db432698e -->
+
 # Konflux image-controller
 
 > 简体中文 · [English](../../integrations/konflux-image-controller.md)

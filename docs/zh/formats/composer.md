@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 933353bd61df3f83842b03e5e97de06ebfdce50c1f18f483f4bceb8b2cc01775 -->
+
 # Composer (PHP)
 
 > 简体中文 · [English](../../formats/composer.md)

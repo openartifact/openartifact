@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: a4f7dc38cf5c11ef40241993f2304c0a546b58fe835e654da0747d5fa21588b5 -->
+
 # 在仓库之间复制和移动制品
 
 > 简体中文 · [English](../../repositories/copy-and-move.md)

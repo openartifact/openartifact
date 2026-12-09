@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: d5a815b366d9841e9cd0f203ecd06d48bc77a59777e363da4f1b1f02729e0c25 -->
+
 # Tekton 目录
 
 > 简体中文 · [English](../../integrations/tekton.md)

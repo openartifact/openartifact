@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 9db8e075e0801e7daad3e171a1e07cd11043c05c8d850e6786ab0dd89853fd20 -->
+
 # REST API
 
 > 简体中文 · [English](../../integrations/api.md)

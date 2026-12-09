@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: f20c6339f332725c7f6f853e67304e753c5eb399ae031b9db244e67acdf01ea5 -->
+
 # PyPI
 
 > 简体中文 · [English](../../formats/pypi.md)

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: a75eb1d89b115689a8ebd8669a3137aa84be4e0bdedd4c2c0bf69afc5107f4a1 -->
+
 # 审计日志保留期
 
 > 简体中文 · [English](../../operations/audit-retention.md)

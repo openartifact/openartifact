@@ -15,7 +15,8 @@ Read this before you write or change a page in `docs/`. It keeps the pages reada
 - Outside code spans and code blocks, do not write `{{ }}` or bare tags such as `<token>`. The site renders the pages as Vue-flavoured markdown and fails the build on them. Write `<TOKEN>` inside backticks.
 - `docs/reference/` is generated. Change the source (config struct, metric, CLI help, `internal/api/openapi.json`), run `make docs-gen` and commit the result. Never edit it by hand.
 - A new feature, format, config key, CLI command or API area gets or updates a page in the same change, and the page is listed in the [documentation index](../README.md).
-- Run `make docs-check` before you push. It fails on a stale generated page, a relative link whose file does not exist, a `#anchor` that matches no heading, and a page under `docs/` (outside `docs/reference/`) that the index does not link.
+- Run `make docs-check` before you push. It fails on a stale generated page, a relative link whose file does not exist, a `#anchor` that matches no heading, and a page under `docs/` (outside `docs/reference/`) that the index of its own tree does not link. A nested `README.md` such as `docs/formats/README.md` is an ordinary page its tree index must link.
+- The English pages are authoritative. `docs/zh/` mirrors them page for page; a page there records the sha256 of its English source in an `<!-- English source sha256: … -->` marker. `make docs-check` warns when the English source of a translated page changed since it was translated. Sync the page and run `make docs-sources` to clear the warning; the warning is not a failure, so an English change may land before its translation. Details: [Translating the docs](../zh/TRANSLATING.md).
 
 ## Writing rules
 

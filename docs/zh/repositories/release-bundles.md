@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 02a221dfe208a74eaaec3c7d7f87289ea231f09d27d4c9184879325eb1daf09a -->
+
 # 发布捆绑包与晋升流水线
 
 > 简体中文 · [English](../../repositories/release-bundles.md)

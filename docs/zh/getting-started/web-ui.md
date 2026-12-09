@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 6e1b59207f334422371bfe90f48ec68b168c6e0f0a0b435f4dfb7001b29005b8 -->
+
 # Web UI
 
 > 简体中文 · [English](../../getting-started/web-ui.md)

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 9cff308e4b5766e4ab3dbf591bc0a174bfcf553f77182ee14567d1d1fa80dd3a -->
+
 # 联邦:在实例之间复制仓库
 
 > 简体中文 · [English](../../operations/federation.md)

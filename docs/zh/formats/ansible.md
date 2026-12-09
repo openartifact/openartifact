@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: c35b1460f8eb3d7c56d42a40c795ca9ded0f27f6ef52f05f937c7caa40c0fce9 -->
+
 # Ansible 集合
 
 > 简体中文 · [English](../../formats/ansible.md)

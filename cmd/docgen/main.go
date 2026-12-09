@@ -6,7 +6,9 @@
 // (configuration, metrics, CLI, REST API). The pages are committed so they stay
 // readable on GitHub; CI runs `docgen -check` and fails when they drift from the
 // code. With -check it also verifies every link, heading anchor and index entry
-// in docs/. Run it from the repository root (`make docs-gen`).
+// in docs/ and warns about a translated page whose English source changed since
+// it was translated (-record-sources refreshes the recorded hash after a sync).
+// Run it from the repository root (`make docs-gen`).
 package main
 
 import (
@@ -41,8 +43,18 @@ func register(g generator) { generators = append(generators, g) }
 
 func main() {
 	check := flag.Bool("check", false, "fail when a generated page differs from the committed one instead of writing it")
+	record := flag.Bool("record-sources", false, "rewrite the recorded English source hash on every translated page")
 	root := flag.String("root", ".", "repository root")
 	flag.Parse()
+
+	if *record {
+		if err := recordSources(*root); err != nil {
+			fmt.Fprintln(os.Stderr, "docgen:", err)
+			os.Exit(1)
+		}
+
+		return
+	}
 
 	if err := run(*root, *check); err != nil {
 		fmt.Fprintln(os.Stderr, "docgen:", err)
@@ -110,6 +122,17 @@ func run(root string, check bool) error {
 				"generated pages are out of date: %s; run `make docs-gen` and commit docs/reference",
 				strings.Join(drift, ", "),
 			)
+		}
+
+		// A translation that fell behind its English source is a warning, not a
+		// failure: the English page is authoritative and may legitimately change
+		// in a pull request that cannot retranslate every locale in the same
+		// change. The warning keeps the drift visible in CI instead of silent.
+		if stale, err := staleTranslations(root); err != nil {
+			return err
+		} else if len(stale) > 0 {
+			fmt.Fprintf(os.Stderr, "docgen: %d translated page(s) behind their English source:\n  %s\n",
+				len(stale), strings.Join(stale, "\n  "))
 		}
 
 		return nil

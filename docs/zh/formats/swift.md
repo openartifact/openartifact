@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 783241b784fd89d0d6512f9ba93e894c0736b5ac3b73a759e8a5e9dbbf95bb06 -->
+
 # Swift
 
 > 简体中文 · [English](../../formats/swift.md)

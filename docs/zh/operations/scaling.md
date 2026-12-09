@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 2c8836a482549546bf4f429fc9553a0d54016a30ecbad9a3f394ed69fa58a3ee -->
+
 # 扩缩容与角色
 
 > 简体中文 · [English](../../operations/scaling.md)

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: d10f13c8385cd5d7f7d669f8b0ec6127de630edd5198dba0c31a4e37d364dc7e -->
+
 # CRAN (R)
 
 > 简体中文 · [English](../../formats/cran.md)

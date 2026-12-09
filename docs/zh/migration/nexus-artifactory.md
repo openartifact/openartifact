@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 04a533327fbc13654a0b42c04cdf3e74ceb9bc97e524637f541198f652f8f8fd -->
+
 # 从 Nexus 和 Artifactory 迁移
 
 > 简体中文 · [English](../../migration/nexus-artifactory.md)

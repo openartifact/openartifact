@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 7520025a75558f911ec773262de5c5e9da2d998ba80380181e37a5eb9b64599d -->
+
 # 设计:格式插件与通用软件包表
 
 > 简体中文 · [English](../../design/format-plugins.md)

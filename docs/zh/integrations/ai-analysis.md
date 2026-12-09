@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 26521af87fe37d7966451ba0bf2d932930f317564cac2bad8c5c1882ccfa84b9 -->
+
 # AI 分析
 
 > 简体中文 · [English](../../integrations/ai-analysis.md)

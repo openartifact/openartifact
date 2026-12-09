@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 4c4bfc9a9494c484cd5554c839051a10c8a54c0fc039733a126eabf1b51c6aaf -->
+
 # 语言
 
 > 简体中文 · [English](../../getting-started/language.md)

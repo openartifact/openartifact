@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 61aa6bfe8f8f1ebf33e77a1d35b4cface2d6a8101aef8518f4c5f6c3b7820376 -->
+
 # CLI (`oa`)
 
 > 简体中文 · [English](../../integrations/cli.md)

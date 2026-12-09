@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 901332367a4db3fb1227ec356d4f58a7e3c9a6c21919011126812554ececb43d -->
+
 # NuGet
 
 > 简体中文 · [English](../../formats/nuget.md)

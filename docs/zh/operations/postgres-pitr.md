@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 7f9c36036136f7425335be9cd48bee7733a5ffeaef9677ae9fd2ee5aa52bc446 -->
+
 # PostgreSQL 时间点恢复
 
 > 简体中文 · [English](../../operations/postgres-pitr.md)

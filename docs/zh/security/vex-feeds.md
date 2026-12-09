@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 70e6a5861004c6ef300cc878d9f5d9ec6c99ffc8361649c27111da029eebdb11 -->
+
 # 供应商 VEX 订阅源
 
 > 简体中文 · [English](../../security/vex-feeds.md)

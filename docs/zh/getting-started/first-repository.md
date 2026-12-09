@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 5498230a9e41a2c9555cc76e97df88ec244cd3875b0c5865d564de31282367af -->
+
 # 你的第一个仓库
 
 > 简体中文 · [English](../../getting-started/first-repository.md)

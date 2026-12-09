@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: d5eda36ab62b42c9953eb3a4428b9f9928bc46aacef587ad4e9e7d5d55724925 -->
+
 # RPM (YUM/DNF)
 
 > 简体中文 · [English](../../formats/rpm.md)

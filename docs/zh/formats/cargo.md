@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 121c29bb5cf4fa89f4092ce85f31b4e073d6ccc0dd76a335319e3262b2d46d47 -->
+
 # Cargo
 
 > 简体中文 · [English](../../formats/cargo.md)

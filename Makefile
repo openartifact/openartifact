@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 
 .PHONY: help build build-slim vet-tags run test test-integration test-coverage test-race clean lint fmt vet sec check deps \
-        docker-build docker-run docker-stop docker-up migrate web-build web-dev web-demo build-cli completions generate docs-gen docs-check deadcode dup dup-baseline bench bench-load
+        docker-build docker-run docker-stop docker-up migrate web-build web-dev web-demo build-cli completions generate docs-gen docs-check docs-sources deadcode dup dup-baseline bench bench-load
 
 # Variables
 BINARY_NAME=openartifact
@@ -62,6 +62,7 @@ help:
 	@echo "  generate        - Run sqlc generate (DB codegen) and regenerate the web/src/lib/*.generated.ts files"
 	@echo "  docs-gen        - Regenerate docs/reference (config, metrics, CLI, REST API)"
 	@echo "  docs-check      - Fail when docs/reference is out of date or a docs link, anchor or index entry is broken"
+	@echo "  docs-sources    - Record the English source hash on every translated page (run after syncing it)"
 	@echo "  dup             - Fail when Go duplication (dupl -t 75) grows past .github/dup-baseline.json"
 	@echo "  dup-baseline    - Rewrite .github/dup-baseline.json from the current tree"
 	@echo "  deadcode        - Fail on Go code that no main package reaches (deadcode)"
@@ -173,6 +174,11 @@ docs-gen:
 
 docs-check:
 	$(GO) run ./cmd/docgen -check
+
+# Refresh the recorded English source hash on the translated pages after syncing
+# them; never run this without a sync, it would silence real drift.
+docs-sources:
+	$(GO) run ./cmd/docgen -record-sources
 
 deadcode:
 	scripts/deadcode-check.sh

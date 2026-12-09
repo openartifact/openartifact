@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 87632238132992272354eb1f5ce232e0ee6e6b223b1583733a9f518291515d11 -->
+
 # 单点登录(OIDC、SAML 与 GitHub OAuth)
 
 > 简体中文 · [English](../../security/sso.md)

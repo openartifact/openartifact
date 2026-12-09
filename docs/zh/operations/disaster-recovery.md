@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 766eb3b9c80c83f5daf7c2569803cd70ec0040d0ba6990f48a0a0c2db4e0c447 -->
+
 # 灾难恢复
 
 > 简体中文 · [English](../../operations/disaster-recovery.md)

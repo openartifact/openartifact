@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 137ba34c315e0678dcf00134693bab4b3d89a85ad0b8fba37ec97667824b6b2a -->
+
 # 用 GitHub Actions 缓存存放 CI blob
 
 > 简体中文 · [English](../../operations/github-actions-cache.md)

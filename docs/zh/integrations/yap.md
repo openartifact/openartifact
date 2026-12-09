@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 348c6a1a699138c7f1afd2d64679d4f4f89a1afa2eebb53f7d798d60ff93c7b1 -->
+
 # 发布 yap 软件包
 
 > 简体中文 · [English](../../integrations/yap.md)

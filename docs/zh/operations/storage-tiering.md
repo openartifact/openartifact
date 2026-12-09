@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 86b06c3a44517b8a958e87b925940ba482560bb7299d5bba34c6af1bd566663b -->
+
 # 存储层级与生命周期策略
 
 > 简体中文 · [English](../../operations/storage-tiering.md)

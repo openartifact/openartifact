@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 8aa52f11063f79fdb7ce9917bc91e5c37561b9eea04a71548bb490a6d4ea7b34 -->
+
 # RBAC：用户、用户组与权限目标
 
 > 简体中文 · [English](../../security/rbac.md)

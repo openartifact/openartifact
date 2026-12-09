@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 72773b32579842a4c203420f4254854a4cc1b8341b329bd3d29113944328e557 -->
+
 # MCP 服务器
 
 > 简体中文 · [English](../../integrations/mcp.md)

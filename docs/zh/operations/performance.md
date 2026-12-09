@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 07119f43f5164868296a76710bd8e605c629adf7ad4204dc0a64312f2d23ca07 -->
+
 # 性能
 
 > 简体中文 · [English](../../operations/performance.md)

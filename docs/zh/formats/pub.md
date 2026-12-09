@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 98c670ce04fdea3221cc1fe265f9cd0687ea7c76a6944e4795a9c492b18ed05a -->
+
 # Pub(Dart 与 Flutter)
 
 > 简体中文 · [English](../../formats/pub.md)

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: aa0abb256ba9a58d184118f51ffc1a99e6111be2ce6e7e7279c379ce0dfe9196 -->
+
 # SBOM 与 VEX
 
 > 简体中文 · [English](../../security/sbom.md)

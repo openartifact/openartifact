@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: ac98f72828defcd1dfdb7c29bc8dbfef10694fe6926fed242c02cd0c857b634b -->
+
 # Git LFS
 
 > 简体中文 · [English](../../formats/gitlfs.md)

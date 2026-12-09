@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 29ad6396a832865b59ebeb4fa5fde124505496df35693e068c1a426d8bad3c57 -->
+
 # Debian (APT)
 
 > 简体中文 · [English](../../formats/debian.md)

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: f406fe514680d5eec95a0039fcc045860f7ed2414c3b9c081a6b8b98ccc08763 -->
+
 # 备份与恢复
 
 > 简体中文 · [English](../../operations/backup.md)

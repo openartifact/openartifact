@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: ea603b837ebff8c71f28c3a24adc61c7f3f05d59a14b6d4ad9c71a2ffe1f5629 -->
+
 # 回收站:软删除与删除保护
 
 > 简体中文 · [English](../../operations/trash.md)

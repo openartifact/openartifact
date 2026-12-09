@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 802f926eabb504d4c52b2c9e649173f3a8ead95dd5f2711015f204e78f7f5c95 -->
+
 # Conda
 
 > 简体中文 · [English](../../formats/conda.md)

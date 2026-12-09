@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 4ba4312ae819408483d580851c363663ed0f435ddfa8a59045c0a3c0be50e3fc -->
+
 # Nix
 
 > 简体中文 · [English](../../formats/nix.md)

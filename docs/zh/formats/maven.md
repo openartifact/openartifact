@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 06742df835d0ff50c25e8e5f75314431fc2c612cb83c817d9f1e833916bb9146 -->
+
 # Maven
 
 > 简体中文 · [English](../../formats/maven.md)

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: eac15f5d1a4f611559310cc7a7006cac83eb02a82ad62e8ddfb6b90719869ec7 -->
+
 # Raw 文件
 
 > 简体中文 · [English](../../formats/raw.md)

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 529dd991ad6f4a4850d23627b1ec7149a8f83bbcef522fec519782945c5d0409 -->
+
 # RubyGems
 
 > 简体中文 · [English](../../formats/rubygems.md)

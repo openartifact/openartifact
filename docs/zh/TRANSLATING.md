@@ -11,7 +11,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ## 页面骨架
 
-每页开头固定七行,再接标题和语言切换行:
+每页开头固定以下几行,再接标题和语言切换行。第三行(SPDX 头之后的空行再下一行)是记录
+英文原页 sha256 的标记,由 `make docs-sources` 写入;不要手写,改了英文页就同步中文页并重新生成:
 
 ```
 <!--
@@ -20,10 +21,19 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: <英文原页的 sha256> -->
+
 # <中文标题>
 
 > 简体中文 · [English](<回到英文原页的相对路径>)
 ```
+
+## 与英文原页同步
+
+英文页是权威版本。改动英文页后,请在同一处改动里同步对应的中文页,然后运行 `make docs-sources`
+把标记里的 sha256 更新为新的英文内容。`make docs-check` 会在某个中文页记录的 sha256 与它
+英文原页的当前内容不一致时打印一条警告,列出已经落后的页面。警告不会让检查失败——英文页可以先改,
+中文页随后跟上——但它让这种滞后在 CI 里可见,而不是悄无声息。
 
 ## 不许改动的内容
 

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: c6895be4b274bcf1575d7818767ce18770fd998ac6ef6c6975293f8c62228464 -->
+
 # 存储
 
 > 简体中文 · [English](../../operations/storage.md)

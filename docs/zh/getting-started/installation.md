@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 9310374a006790a691550ccf476122845003fe8181de8d570ee7e7aee6e76d1b -->
+
 # 安装
 
 > 简体中文 · [English](../../getting-started/installation.md)

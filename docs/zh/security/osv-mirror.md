@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 22c2ce77956f3e95af40ff49448c6b7e6d4cf8e6c031256acc610ab8ea4dfb89 -->
+
 # 本地 OSV 镜像
 
 > 简体中文 · [English](../../security/osv-mirror.md)

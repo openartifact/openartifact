@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: c34f0c0fd8a447de078b69a20db6d37c1ebd78d4b3a3a5d03d5b36d7b05f342d -->
+
 # 监控与日志
 
 > 简体中文 · [English](../../operations/monitoring.md)

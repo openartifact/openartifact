@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: 597b78bf72dd8263092a7b01361790f97a570dd056cd3be87178c485e2d05eb2 -->
+
 # 托管、代理与组合仓库
 
 > 简体中文 · [English](../../repositories/hosted-proxy-group.md)

@@ -4,6 +4,8 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
+<!-- English source sha256: e37409d39138724d36768152e4676c857ae15f9dd7528e89b7a40d1055f5c266 -->
+
 # 声明式配置(`oa apply`)
 
 > 简体中文 · [English](../../integrations/declarative.md)
