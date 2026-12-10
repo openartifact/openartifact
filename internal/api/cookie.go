@@ -12,6 +12,7 @@ import (
 
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/middleware"
+	"github.com/openartifact/openartifact/internal/publicurl"
 )
 
 // isSecureRequest returns true when the request appears to be served over
@@ -37,14 +38,14 @@ func isSecureRequest(r *http.Request) bool {
 
 // setSessionCookie issues the session cookie: HttpOnly (never readable by
 // script), Secure whenever the request arrived over TLS, SameSite=Lax and
-// scoped to the whole site.
-func setSessionCookie(w http.ResponseWriter, secure bool, value string) {
+// scoped to the whole site (the BASE_URL path prefix when there is one).
+func setSessionCookie(w http.ResponseWriter, r *http.Request, secure bool, value string) {
 	http.SetCookie(
 		w,
 		&http.Cookie{ //nolint:gosec // G124: HttpOnly and SameSite=Lax are set; Secure is derived from the request scheme or https base URL so plain-HTTP dev setups still work
 			Name:     auth.SessionCookieName,
 			Value:    value,
-			Path:     "/",
+			Path:     publicurl.CookiePath(r.Context()),
 			HttpOnly: true,
 			Secure:   secure,
 			SameSite: http.SameSiteLaxMode,
@@ -56,13 +57,13 @@ func setSessionCookie(w http.ResponseWriter, secure bool, value string) {
 
 // clearSessionCookie expires the session cookie using the same attributes it
 // was set with, so browsers match and drop it.
-func clearSessionCookie(w http.ResponseWriter, secure bool) {
+func clearSessionCookie(w http.ResponseWriter, r *http.Request, secure bool) {
 	http.SetCookie(
 		w,
 		&http.Cookie{ //nolint:gosec // G124: HttpOnly and SameSite=Lax are set; Secure is derived from the request scheme or https base URL so plain-HTTP dev setups still work
 			Name:     auth.SessionCookieName,
 			Value:    "",
-			Path:     "/",
+			Path:     publicurl.CookiePath(r.Context()),
 			HttpOnly: true,
 			Secure:   secure,
 			SameSite: http.SameSiteLaxMode,
@@ -74,15 +75,15 @@ func clearSessionCookie(w http.ResponseWriter, secure bool) {
 // setCSRFCookie issues the CSRF cookie of the session whose cookie value is
 // sessionCookieValue: the token is derived from that session, so it is useless
 // with any other one.
-func setCSRFCookie(w http.ResponseWriter, secure bool, sessionCookieValue string) {
-	http.SetCookie(w, middleware.SessionCSRFCookie(sessionCookieValue, secure))
+func setCSRFCookie(w http.ResponseWriter, r *http.Request, secure bool, sessionCookieValue string) {
+	http.SetCookie(w, middleware.SessionCSRFCookie(sessionCookieValue, publicurl.CookiePath(r.Context()), secure))
 }
 
-func clearCSRFCookie(w http.ResponseWriter, secure bool) {
+func clearCSRFCookie(w http.ResponseWriter, r *http.Request, secure bool) {
 	http.SetCookie(w, &http.Cookie{ //nolint:gosec // CSRF double-submit cookie must be readable by JS, so HttpOnly is deliberately unset
 		Name:     middleware.CSRFTokenCookieName,
 		Value:    "",
-		Path:     "/",
+		Path:     publicurl.CookiePath(r.Context()),
 		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   -1,
@@ -104,7 +105,7 @@ func setSSOStateCookie(w http.ResponseWriter, r *http.Request, baseURL, name, va
 		&http.Cookie{ //nolint:gosec // G124: HttpOnly and SameSite=Lax are set; Secure follows TLS / https base URL so plain-HTTP dev setups still work
 			Name:     name,
 			Value:    value,
-			Path:     "/",
+			Path:     publicurl.CookiePath(r.Context()),
 			HttpOnly: true,
 			Secure:   isSecureContext(r, baseURL),
 			SameSite: http.SameSiteLaxMode,
@@ -120,7 +121,7 @@ func clearSSOStateCookie(w http.ResponseWriter, r *http.Request, baseURL, name s
 		&http.Cookie{ //nolint:gosec // G124: HttpOnly and SameSite=Lax are set; Secure follows TLS / https base URL so plain-HTTP dev setups still work
 			Name:     name,
 			Value:    "",
-			Path:     "/",
+			Path:     publicurl.CookiePath(r.Context()),
 			HttpOnly: true,
 			Secure:   isSecureContext(r, baseURL),
 			SameSite: http.SameSiteLaxMode,

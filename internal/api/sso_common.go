@@ -145,8 +145,8 @@ func establishSSOSession(
 	}
 
 	secure := isSecureContext(r, baseURL)
-	setSessionCookie(w, secure, cookieValue)
-	setCSRFCookie(w, secure, cookieValue)
+	setSessionCookie(w, r, secure, cookieValue)
+	setCSRFCookie(w, r, secure, cookieValue)
 
 	return true
 }

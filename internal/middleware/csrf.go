@@ -52,16 +52,16 @@ func CSRFTokenForSession(sessionCookieValue string) string {
 
 // SessionCSRFCookie is the readable (not HttpOnly) cookie that hands the CSRF
 // token of the session sessionCookieValue to the SPA, which echoes it in
-// X-CSRF-Token.
-func SessionCSRFCookie(sessionCookieValue string, secure bool) *http.Cookie {
-	return csrfCookie(CSRFTokenForSession(sessionCookieValue), secure, int(auth.SessionAbsoluteLifetime().Seconds()))
+// X-CSRF-Token. path is the cookie Path (publicurl.CookiePath).
+func SessionCSRFCookie(sessionCookieValue, path string, secure bool) *http.Cookie {
+	return csrfCookie(CSRFTokenForSession(sessionCookieValue), path, secure, int(auth.SessionAbsoluteLifetime().Seconds()))
 }
 
-func csrfCookie(value string, secure bool, maxAge int) *http.Cookie {
+func csrfCookie(value, path string, secure bool, maxAge int) *http.Cookie {
 	return &http.Cookie{ //nolint:gosec // CSRF cookie must be readable by JS, so HttpOnly is deliberately unset
 		Name:     CSRFTokenCookieName,
 		Value:    value,
-		Path:     "/",
+		Path:     path,
 		Secure:   secure,
 		SameSite: http.SameSiteLaxMode,
 		MaxAge:   maxAge,
@@ -261,7 +261,7 @@ func (g *csrfGuard) seedCookie(w http.ResponseWriter, r *http.Request, session s
 	if session != "" {
 		want := CSRFTokenForSession(session)
 		if !have || !tokensEqual(current.Value, want) {
-			http.SetCookie(w, csrfCookie(want, g.secure(r), int(auth.SessionAbsoluteLifetime().Seconds())))
+			http.SetCookie(w, csrfCookie(want, publicurl.CookiePath(r.Context()), g.secure(r), int(auth.SessionAbsoluteLifetime().Seconds())))
 		}
 
 		return
@@ -272,7 +272,7 @@ func (g *csrfGuard) seedCookie(w http.ResponseWriter, r *http.Request, session s
 	}
 
 	if token, err := newCSRFToken(); err == nil {
-		http.SetCookie(w, csrfCookie(token, g.secure(r), 0))
+		http.SetCookie(w, csrfCookie(token, publicurl.CookiePath(r.Context()), g.secure(r), 0))
 	}
 }
 

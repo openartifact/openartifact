@@ -5,6 +5,7 @@
 package api
 
 import (
+	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -21,8 +22,9 @@ func TestSessionCookiesUseAbsoluteLifetime(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	setSessionCookie(rec, false, "v")
-	setCSRFCookie(rec, false, "t")
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/auth/login", nil)
+	setSessionCookie(rec, req, false, "v")
+	setCSRFCookie(rec, req, false, "t")
 
 	cookies := rec.Result().Cookies()
 	if len(cookies) != 2 {

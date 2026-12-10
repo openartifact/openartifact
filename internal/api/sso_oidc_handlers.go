@@ -370,8 +370,8 @@ func completeLogout(w http.ResponseWriter, r *http.Request, db completeLogoutSto
 	}
 
 	secure := isSecureContext(r, baseURL)
-	clearSessionCookie(w, secure)
-	clearCSRFCookie(w, secure)
+	clearSessionCookie(w, r, secure)
+	clearCSRFCookie(w, r, secure)
 
 	if endSessionURL != "" {
 		writeJSON(w, http.StatusOK, map[string]string{"end_session_url": endSessionURL})

@@ -81,69 +81,18 @@ func TestPrefixMiddlewareEscapedPaths(t *testing.T) {
 	}
 }
 
-func cookiePaths(rec *httptest.ResponseRecorder) map[string]string {
-	out := map[string]string{}
-	for _, c := range rec.Result().Cookies() {
-		out[c.Name] = c.Path
-	}
+type countingHandler struct{ calls int }
 
-	return out
-}
+func (h *countingHandler) ServeHTTP(http.ResponseWriter, *http.Request) { h.calls++ }
 
-func TestPrefixMiddlewareScopesRootCookies(t *testing.T) {
-	for _, tc := range []struct {
-		name, prefix string
-		write        func(http.ResponseWriter)
-		want         map[string]string
-	}{
-		{
-			name:   "explicit header",
-			prefix: "/artifacts",
-			write: func(w http.ResponseWriter) {
-				http.SetCookie(w, &http.Cookie{Name: "oa_session", Value: "s", Path: "/", HttpOnly: true})
-				// The SAML library scopes its cookie to the ACS URL, which already carries the prefix.
-				http.SetCookie(w, &http.Cookie{Name: "saml", Value: "x", Path: "/artifacts/api/v1/auth/saml/acs"})
-				w.WriteHeader(http.StatusNoContent)
-			},
-			want: map[string]string{"oa_session": "/artifacts", "saml": "/artifacts/api/v1/auth/saml/acs"},
-		},
-		{
-			name:   "implicit header on the first write",
-			prefix: "/artifacts",
-			write: func(w http.ResponseWriter) {
-				http.SetCookie(w, &http.Cookie{Name: "oa_csrf", Value: "t", Path: "/"})
-				_, _ = w.Write([]byte("ok"))
-			},
-			want: map[string]string{"oa_csrf": "/artifacts"},
-		},
-		{
-			name:   "no write at all",
-			prefix: "/artifacts",
-			write: func(w http.ResponseWriter) {
-				http.SetCookie(w, &http.Cookie{Name: "oa_csrf", Value: "t", Path: "/"})
-			},
-			want: map[string]string{"oa_csrf": "/artifacts"},
-		},
-		{
-			name:   "no prefix",
-			prefix: "",
-			write: func(w http.ResponseWriter) {
-				http.SetCookie(w, &http.Cookie{Name: "oa_csrf", Value: "t", Path: "/"})
-				w.WriteHeader(http.StatusNoContent)
-			},
-			want: map[string]string{"oa_csrf": "/"},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			rec, _ := serveThrough(t, tc.prefix, "/api/v1/auth/login", func(w http.ResponseWriter, _ *http.Request) { tc.write(w) })
+// Without a prefix the middleware is not in the request path at all.
+func TestPrefixMiddlewareWithoutPrefixReturnsNext(t *testing.T) {
+	next := &countingHandler{}
 
-			got := cookiePaths(rec)
-			for name, want := range tc.want {
-				if got[name] != want {
-					t.Errorf("cookie %s path = %q, want %q", name, got[name], want)
-				}
-			}
-		})
+	for _, prefix := range []string{"", "/"} {
+		if got := publicurl.PrefixMiddleware(prefix)(next); got != next {
+			t.Errorf("PrefixMiddleware(%q) wrapped next", prefix)
+		}
 	}
 }
 

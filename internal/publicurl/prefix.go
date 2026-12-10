@@ -6,7 +6,6 @@ package publicurl
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -24,9 +23,13 @@ type prefixKey struct{}
 //     removed: a docker client always talks to /v2/ at the host root and keeps
 //     the prefix as the leading part of the image name
 //     (host/artifacts/repo/image).
-//   - Cookies the server sets for "/" are scoped to the prefix, so the browser
-//     never sends the session to other applications on the same host.
-//   - The prefix is stored on the context for UIPrefix.
+//   - The prefix is stored on the context for UIPrefix and CookiePath, so the
+//     cookies the server sets are scoped to it and the browser never sends the
+//     session to other applications on the same host.
+//
+// It does not wrap the ResponseWriter: handlers write to the server's writer
+// directly, so optional interfaces (http.Flusher, http.Hijacker, io.ReaderFrom)
+// behave as they do without a prefix.
 func PrefixMiddleware(prefix string) func(http.Handler) http.Handler {
 	prefix = strings.TrimRight(prefix, "/")
 
@@ -53,10 +56,7 @@ func PrefixMiddleware(prefix string) func(http.Handler) http.Handler {
 				r = withPath(r, "", decoded, prefix)
 			}
 
-			cw := &cookieScope{ResponseWriter: w, path: prefix}
-			next.ServeHTTP(cw, r)
-			// A handler that wrote nothing leaves the header to the server.
-			cw.scope()
+			next.ServeHTTP(w, r)
 		})
 	}
 }
@@ -92,72 +92,14 @@ func UIPrefix(ctx context.Context) string {
 	return p
 }
 
-// cookieScope rewrites "Path=/" of the cookies a handler sets to the prefix
-// before the header is written.
-type cookieScope struct {
-	http.ResponseWriter
-
-	path    string
-	written bool
-}
-
-func (c *cookieScope) scope() {
-	if c.written {
-		return
+// CookiePath returns the Path attribute for the cookies the server sets for
+// the whole site: the prefix PrefixMiddleware stored, "/" without one.
+// Cookies scoped to a narrower path (the SAML request tracker, scoped to the
+// ACS URL that already carries the prefix) do not use it.
+func CookiePath(ctx context.Context) string {
+	if p := UIPrefix(ctx); p != "" {
+		return p
 	}
 
-	c.written = true
-
-	h := c.Header()
-	for i, v := range h["Set-Cookie"] {
-		h["Set-Cookie"][i] = scopeCookie(v, c.path)
-	}
-}
-
-func (c *cookieScope) WriteHeader(code int) {
-	c.scope()
-	c.ResponseWriter.WriteHeader(code)
-}
-
-func (c *cookieScope) Write(b []byte) (int, error) {
-	c.scope()
-
-	return c.ResponseWriter.Write(b)
-}
-
-func (c *cookieScope) Flush() {
-	c.scope()
-
-	if f, ok := c.ResponseWriter.(http.Flusher); ok {
-		f.Flush()
-	}
-}
-
-// ReadFrom keeps the underlying writer's sendfile path for large downloads.
-func (c *cookieScope) ReadFrom(src io.Reader) (int64, error) {
-	c.scope()
-
-	if rf, ok := c.ResponseWriter.(io.ReaderFrom); ok {
-		return rf.ReadFrom(src)
-	}
-
-	return io.Copy(c.ResponseWriter, src)
-}
-
-// Unwrap lets http.ResponseController reach the underlying writer.
-func (c *cookieScope) Unwrap() http.ResponseWriter { return c.ResponseWriter }
-
-// scopeCookie replaces a "Path=/" attribute of a Set-Cookie value with path.
-// Any other path (the SAML library scopes its cookie to the ACS URL, which
-// already carries the prefix) is left alone.
-func scopeCookie(v, path string) string {
-	parts := strings.Split(v, ";")
-	for i, p := range parts {
-		name, val, ok := strings.Cut(strings.TrimSpace(p), "=")
-		if ok && strings.EqualFold(name, "Path") && val == "/" {
-			parts[i] = " Path=" + path
-		}
-	}
-
-	return strings.Join(parts, ";")
+	return "/"
 }
