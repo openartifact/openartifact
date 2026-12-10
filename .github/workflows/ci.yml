@@ -194,6 +194,17 @@ jobs:
           go test -race -covermode=atomic -coverpkg=./... -coverprofile=coverage-integration.out \
             -tags integration -count=1 -timeout 25m "${pkgs[@]}"
 
+      # The server-process tests again, with the server published under a BASE_URL
+      # path prefix (TEST_BASE_PATH, read by startServerProc). Only these go through
+      # the full middleware chain; add a new server-process test to -run.
+      - name: go test (server-process tests under a path prefix)
+        if: matrix.shard == 'tests'
+        env:
+          TEST_BASE_PATH: /artifacts
+        run: |
+          go test -race -tags integration -count=1 -timeout 10m \
+            -run '^(TestCICLIEndToEnd|TestDeclarativeApplyEndToEnd|TestBootstrap.*|TestPasswordChangeClearsExpiry)$' ./tests
+
       # One profile per shard; the coverage job merges coverage-go-integration-*.
       - name: upload integration coverage profile
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
