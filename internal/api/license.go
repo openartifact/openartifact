@@ -406,13 +406,14 @@ func (b *licensePolicyPatch) apply(policy *models.LicensePolicy) string {
 
 // handleUpdatePolicy updates a license policy.
 func (h *LicenseHandler) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-
-	policy, ok := h.repoPolicy(w, r, "update license policy")
-	if !ok {
-		return
+	if policy, ok := h.repoPolicy(w, r, "update license policy"); ok {
+		h.updatePolicy(w, r, policy)
 	}
+}
 
+// updatePolicy applies the patch body of r to policy, repository-scoped or
+// global, and answers with the stored policy.
+func (h *LicenseHandler) updatePolicy(w http.ResponseWriter, r *http.Request, policy *models.LicensePolicy) {
 	var body licensePolicyPatch
 	if err := decodeJSON(r, &body); err != nil {
 		writeBadJSON(w, err)
@@ -426,7 +427,7 @@ func (h *LicenseHandler) handleUpdatePolicy(w http.ResponseWriter, r *http.Reque
 
 	policy.UpdatedAt = time.Now()
 
-	if err := h.db.UpdateLicensePolicy(ctx, policy); err != nil {
+	if err := h.db.UpdateLicensePolicy(r.Context(), policy); err != nil {
 		h.dbError(w, "update license policy: db error", err)
 		return
 	}
@@ -438,11 +439,13 @@ func (h *LicenseHandler) handleUpdatePolicy(w http.ResponseWriter, r *http.Reque
 
 // handleDeletePolicy deletes a license policy.
 func (h *LicenseHandler) handleDeletePolicy(w http.ResponseWriter, r *http.Request) {
-	policy, ok := h.repoPolicy(w, r, "delete license policy")
-	if !ok {
-		return
+	if policy, ok := h.repoPolicy(w, r, "delete license policy"); ok {
+		h.deletePolicy(w, r, policy)
 	}
+}
 
+// deletePolicy deletes policy, repository-scoped or global, and answers 204.
+func (h *LicenseHandler) deletePolicy(w http.ResponseWriter, r *http.Request, policy *models.LicensePolicy) {
 	if err := h.db.DeleteLicensePolicy(r.Context(), policy.ID); err != nil {
 		h.dbError(w, "delete license policy: db error", err)
 		return
@@ -640,47 +643,14 @@ func (h *LicenseHandler) globalPolicy(w http.ResponseWriter, r *http.Request, op
 
 // handleUpdateGlobalPolicy updates a global license policy.
 func (h *LicenseHandler) handleUpdateGlobalPolicy(w http.ResponseWriter, r *http.Request) {
-	policy, ok := h.globalPolicy(w, r, "update global license policy")
-	if !ok {
-		return
+	if policy, ok := h.globalPolicy(w, r, "update global license policy"); ok {
+		h.updatePolicy(w, r, policy)
 	}
-
-	var body licensePolicyPatch
-	if err := decodeJSON(r, &body); err != nil {
-		writeBadJSON(w, err)
-		return
-	}
-
-	if msg := body.apply(policy); msg != "" {
-		writeError(w, http.StatusBadRequest, "validation_failed", msg)
-		return
-	}
-
-	policy.UpdatedAt = time.Now()
-
-	if err := h.db.UpdateLicensePolicy(r.Context(), policy); err != nil {
-		h.dbError(w, "update global license policy: db error", err)
-		return
-	}
-
-	auditLicensePolicy(r, policy, "updated")
-
-	writeJSON(w, http.StatusOK, licensePolicyToMap(policy))
 }
 
 // handleDeleteGlobalPolicy deletes a global license policy.
 func (h *LicenseHandler) handleDeleteGlobalPolicy(w http.ResponseWriter, r *http.Request) {
-	policy, ok := h.globalPolicy(w, r, "delete global license policy")
-	if !ok {
-		return
+	if policy, ok := h.globalPolicy(w, r, "delete global license policy"); ok {
+		h.deletePolicy(w, r, policy)
 	}
-
-	if err := h.db.DeleteLicensePolicy(r.Context(), policy.ID); err != nil {
-		h.dbError(w, "delete global license policy: db error", err)
-		return
-	}
-
-	auditLicensePolicy(r, policy, "deleted")
-
-	writeNoContent(w)
 }

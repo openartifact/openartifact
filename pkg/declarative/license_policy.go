@@ -71,7 +71,7 @@ type licensePolicyAPI struct {
 	Enabled         bool     `json:"enabled"`
 }
 
-func (p *licensePolicyAPI) live() *Live {
+func (p licensePolicyAPI) live() *Live {
 	return &Live{
 		Kind: KindLicensePolicy,
 		Key:  p.Name,
@@ -103,9 +103,9 @@ func (licensePolicyKind) List(ctx context.Context, env *Env) ([]*Live, error) {
 		return nil, fmt.Errorf("list license policies: %w", err)
 	}
 
-	out := make([]*Live, len(resp.Policies))
-	for i := range resp.Policies {
-		out[i] = resp.Policies[i].live()
+	var out []*Live
+	for _, p := range resp.Policies {
+		out = append(out, p.live())
 	}
 
 	return out, nil
