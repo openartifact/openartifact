@@ -272,5 +272,15 @@
   "artifact.transfer.failed": "リクエストに失敗しました",
   "artifact.transfer.copied": "{name} を {repo} にコピーしました",
   "artifact.transfer.moved": "{name} を {repo} に移動しました",
-  "artifact.transfer.open": "{repo} で開く"
+  "artifact.transfer.open": "{repo} で開く",
+  "artifact.cacheOrigin.title": "キャッシュの取得元",
+  "artifact.cacheOrigin.unknown": "未記録: このファイルは取得元の記録が始まる前にキャッシュされました。",
+  "artifact.cacheOrigin.filledAt": "最初にキャッシュした日時",
+  "artifact.cacheOrigin.by": "キャッシュしたユーザー",
+  "artifact.cacheOrigin.ip": "クライアントアドレス",
+  "artifact.cacheOrigin.userAgent": "ユーザーエージェント",
+  "artifact.cacheOrigin.lastDownloaded": "最終ダウンロード",
+  "artifact.cacheOrigin.actor.token": "{name}(トークン {id})",
+  "artifact.cacheOrigin.actor.anonymous": "匿名",
+  "artifact.cacheOrigin.actor.system": "システム(リクエストなし)"
 }

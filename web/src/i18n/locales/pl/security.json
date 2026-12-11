@@ -298,5 +298,11 @@
   "security.filter.epss": "Wynik EPSS",
   "security.filter.anyEpss": "Dowolny EPSS",
   "security.filter.epssAtLeast": "EPSS co najmniej {value}",
-  "security.filter.kev": "Tylko KEV"
+  "security.filter.kev": "Tylko KEV",
+  "security.filter.cache": "Zawartość pamięci podręcznej",
+  "security.filter.cacheAny": "Dowolna zawartość pamięci",
+  "security.filter.cacheOnly": "Tylko metadane",
+  "security.filter.cacheHide": "Ukryj tylko metadane",
+  "security.metadataOnly.badge": "Tylko metadane",
+  "security.metadataOnly.title": "Proxy zapisało w pamięci podręcznej tylko metadane tej wersji (.pom, bez pliku jar). Wynik pochodzi z deskryptora: podatny kod mógł nigdy nie zostać pobrany."
 }

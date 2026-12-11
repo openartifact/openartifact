@@ -104,6 +104,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <option value="">{{ t('security.filter.anyEpss') }}</option>
           <option v-for="v in EPSS_MIN_OPTIONS" :key="v" :value="v">{{ tp('security.filter.epssAtLeast', { value: formatEpssThreshold(v) }) }}</option>
         </select>
+        <select
+          :value="filters.cache"
+          :aria-label="t('security.filter.cache')"
+          :class="SELECT"
+          data-testid="filter-cache"
+          @change="list.setFilter('cache', ($event.target as HTMLSelectElement).value as InboxFilters['cache'])"
+        >
+          <option value="">{{ t('security.filter.cacheAny') }}</option>
+          <option value="only">{{ t('security.filter.cacheOnly') }}</option>
+          <option value="hide">{{ t('security.filter.cacheHide') }}</option>
+        </select>
         <label class="inline-flex h-9 items-center gap-2 rounded-lg border border-border-strong bg-surface px-3 text-sm text-foreground max-md:h-11">
           <input
             type="checkbox"
@@ -181,6 +192,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               <span v-if="(row as FindingRow).vexStatus">
                 <VexStatusBadge :status="(row as FindingRow).vexStatus!" />
               </span>
+              <MetadataOnlyBadge v-if="(row as FindingRow).metadataOnly" />
             </div>
           </div>
         </template>
@@ -266,6 +278,7 @@ import SecurityTypeSwitch from '../../components/security/SecurityTypeSwitch.vue
 import EpssBadge from '../../components/security/EpssBadge.vue'
 import ExploitFeedStatus from '../../components/security/ExploitFeedStatus.vue'
 import KevBadge from '../../components/security/KevBadge.vue'
+import MetadataOnlyBadge from '../../components/security/MetadataOnlyBadge.vue'
 import FilterBar from '../../components/ui/FilterBar.vue'
 import ListTable, { type ListColumn } from '../../components/ui/ListTable.vue'
 import SegmentedControl from '../../components/ui/SegmentedControl.vue'
@@ -340,7 +353,7 @@ const blockState = computed<'never' | 'ai-off' | 'clear' | null>(() => {
 })
 
 function clearAll(): void {
-  list.setFilters({ severity: '', status: '', repo: '', q: '', kev: false, epss_min: '', priority: '' })
+  list.setFilters({ severity: '', status: '', repo: '', q: '', kev: false, epss_min: '', priority: '', cache: '' })
 }
 
 const linkOf = (row: FindingRow): string => findingLink(row.source)

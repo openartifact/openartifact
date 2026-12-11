@@ -177,5 +177,6 @@
   "rl.ai.col.status": "状态",
   "rl.ai.col.license": "许可证",
   "rl.ai.col.tags": "标签",
-  "rl.ai.col.updated": "更新时间"
+  "rl.ai.col.updated": "更新时间",
+  "rl.policies.skipMetadataOnly": "已跳过仅含元数据的发现"
 }

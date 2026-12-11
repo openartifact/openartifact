@@ -277,5 +277,15 @@
   "artifact.transfer.failed": "The request failed",
   "artifact.transfer.copied": "Copied {name} to {repo}",
   "artifact.transfer.moved": "Moved {name} to {repo}",
-  "artifact.transfer.open": "Open in {repo}"
+  "artifact.transfer.open": "Open in {repo}",
+  "artifact.cacheOrigin.title": "Cache origin",
+  "artifact.cacheOrigin.unknown": "Not recorded: this file was cached before the origin was tracked.",
+  "artifact.cacheOrigin.filledAt": "First cached",
+  "artifact.cacheOrigin.by": "Cached by",
+  "artifact.cacheOrigin.ip": "Client address",
+  "artifact.cacheOrigin.userAgent": "User agent",
+  "artifact.cacheOrigin.lastDownloaded": "Last downloaded",
+  "artifact.cacheOrigin.actor.token": "{name} (token {id})",
+  "artifact.cacheOrigin.actor.anonymous": "Anonymous",
+  "artifact.cacheOrigin.actor.system": "System (no request)"
 }

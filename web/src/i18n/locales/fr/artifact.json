@@ -277,5 +277,15 @@
   "artifact.transfer.failed": "La requête a échoué",
   "artifact.transfer.copied": "{name} copié vers {repo}",
   "artifact.transfer.moved": "{name} déplacé vers {repo}",
-  "artifact.transfer.open": "Ouvrir dans {repo}"
+  "artifact.transfer.open": "Ouvrir dans {repo}",
+  "artifact.cacheOrigin.title": "Origine du cache",
+  "artifact.cacheOrigin.unknown": "Non enregistrée : ce fichier a été mis en cache avant le suivi de l'origine.",
+  "artifact.cacheOrigin.filledAt": "Première mise en cache",
+  "artifact.cacheOrigin.by": "Mis en cache par",
+  "artifact.cacheOrigin.ip": "Adresse du client",
+  "artifact.cacheOrigin.userAgent": "User-Agent",
+  "artifact.cacheOrigin.lastDownloaded": "Dernier téléchargement",
+  "artifact.cacheOrigin.actor.token": "{name} (jeton {id})",
+  "artifact.cacheOrigin.actor.anonymous": "Anonyme",
+  "artifact.cacheOrigin.actor.system": "Système (aucune requête)"
 }

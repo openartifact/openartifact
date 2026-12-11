@@ -401,5 +401,7 @@
   "repos.trust.match.regexp": "Wyrażenie regularne subject",
   "repos.trust.require": "Wymagaj zweryfikowanego pochodzenia do promocji",
   "repos.trust.require.hint": "Odrzucaj promocję obrazów bez zweryfikowanego pochodzenia SLSA. Przesyłanie nigdy nie jest blokowane.",
-  "repos.trust.reverify": "Zweryfikuj ponownie istniejące atesty"
+  "repos.trust.reverify": "Zweryfikuj ponownie istniejące atesty",
+  "repos.settings.skipMetadataOnlyFindings": "Pomijaj wyniki tylko dla metadanych",
+  "repos.settings.skipMetadataOnlyFindingsHint": "Dla wersji, którą proxy zapisało w pamięci podręcznej tylko jako .pom, bez pliku jar, nie jest rejestrowany wynik podatności. Wcześniej zapisane wyniki takich wersji są zamykane."
 }

@@ -292,5 +292,11 @@
   "security.filter.epss": "EPSS score",
   "security.filter.anyEpss": "Any EPSS",
   "security.filter.epssAtLeast": "EPSS at least {value}",
-  "security.filter.kev": "KEV only"
+  "security.filter.kev": "KEV only",
+  "security.filter.cache": "Cache content",
+  "security.filter.cacheAny": "Any cache content",
+  "security.filter.cacheOnly": "Metadata only",
+  "security.filter.cacheHide": "Hide metadata-only",
+  "security.metadataOnly.badge": "Metadata only",
+  "security.metadataOnly.title": "The proxy cached only the metadata of this version (a .pom, no jar). The finding comes from the descriptor: the vulnerable code may never have been downloaded."
 }

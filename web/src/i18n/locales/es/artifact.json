@@ -277,5 +277,15 @@
   "artifact.transfer.failed": "La solicitud ha fallado",
   "artifact.transfer.copied": "{name} copiado a {repo}",
   "artifact.transfer.moved": "{name} movido a {repo}",
-  "artifact.transfer.open": "Abrir en {repo}"
+  "artifact.transfer.open": "Abrir en {repo}",
+  "artifact.cacheOrigin.title": "Origen de la caché",
+  "artifact.cacheOrigin.unknown": "Sin registrar: este archivo se guardó en caché antes de registrar el origen.",
+  "artifact.cacheOrigin.filledAt": "Primera vez en caché",
+  "artifact.cacheOrigin.by": "Guardado en caché por",
+  "artifact.cacheOrigin.ip": "Dirección del cliente",
+  "artifact.cacheOrigin.userAgent": "User-Agent",
+  "artifact.cacheOrigin.lastDownloaded": "Última descarga",
+  "artifact.cacheOrigin.actor.token": "{name} (token {id})",
+  "artifact.cacheOrigin.actor.anonymous": "Anónimo",
+  "artifact.cacheOrigin.actor.system": "Sistema (sin solicitud)"
 }

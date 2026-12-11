@@ -292,5 +292,11 @@
   "security.filter.epss": "Score EPSS",
   "security.filter.anyEpss": "Tout EPSS",
   "security.filter.epssAtLeast": "EPSS d'au moins {value}",
-  "security.filter.kev": "KEV uniquement"
+  "security.filter.kev": "KEV uniquement",
+  "security.filter.cache": "Contenu du cache",
+  "security.filter.cacheAny": "Tout contenu du cache",
+  "security.filter.cacheOnly": "Métadonnées seules",
+  "security.filter.cacheHide": "Masquer les métadonnées seules",
+  "security.metadataOnly.badge": "Métadonnées seules",
+  "security.metadataOnly.title": "Le proxy n'a mis en cache que les métadonnées de cette version (un .pom, pas de jar). Le constat vient du descripteur : le code vulnérable n'a peut-être jamais été téléchargé."
 }

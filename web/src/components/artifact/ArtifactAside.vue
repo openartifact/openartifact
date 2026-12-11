@@ -58,11 +58,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </dd>
       </div>
     </dl>
+    <CacheOriginPanel v-if="ctx.detail.value?.cache_origin" class="border-t border-border py-2.5" :origin="ctx.detail.value.cache_origin" />
   </aside>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+import CacheOriginPanel from './CacheOriginPanel.vue'
 import CopyButton from '../ui/CopyButton.vue'
 import { useArtifactContext } from '../../composables/useArtifact'
 import { formatDateTime } from '../../lib/datetime'

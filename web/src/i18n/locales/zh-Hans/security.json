@@ -289,5 +289,11 @@
   "security.filter.epss": "EPSS 评分",
   "security.filter.anyEpss": "任意 EPSS",
   "security.filter.epssAtLeast": "EPSS 至少 {value}",
-  "security.filter.kev": "仅 KEV"
+  "security.filter.kev": "仅 KEV",
+  "security.filter.cache": "缓存内容",
+  "security.filter.cacheAny": "任意缓存内容",
+  "security.filter.cacheOnly": "仅元数据",
+  "security.filter.cacheHide": "隐藏仅元数据",
+  "security.metadataOnly.badge": "仅元数据",
+  "security.metadataOnly.title": "代理只缓存了此版本的元数据(.pom,无 jar)。该发现来自描述文件:存在漏洞的代码可能从未被下载。"
 }

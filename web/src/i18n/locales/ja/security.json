@@ -289,5 +289,11 @@
   "security.filter.epss": "EPSS スコア",
   "security.filter.anyEpss": "EPSS 指定なし",
   "security.filter.epssAtLeast": "EPSS {value} 以上",
-  "security.filter.kev": "KEV のみ"
+  "security.filter.kev": "KEV のみ",
+  "security.filter.cache": "キャッシュの内容",
+  "security.filter.cacheAny": "すべてのキャッシュ内容",
+  "security.filter.cacheOnly": "メタデータのみ",
+  "security.filter.cacheHide": "メタデータのみを非表示",
+  "security.metadataOnly.badge": "メタデータのみ",
+  "security.metadataOnly.title": "プロキシはこのバージョンのメタデータ(.pom、jar なし)だけをキャッシュしました。この検出はディスクリプタに基づくもので、脆弱なコードは一度もダウンロードされていない可能性があります。"
 }

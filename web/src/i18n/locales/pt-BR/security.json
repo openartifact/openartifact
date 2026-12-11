@@ -292,5 +292,11 @@
   "security.filter.epss": "Pontuação EPSS",
   "security.filter.anyEpss": "Qualquer EPSS",
   "security.filter.epssAtLeast": "EPSS de pelo menos {value}",
-  "security.filter.kev": "Somente KEV"
+  "security.filter.kev": "Somente KEV",
+  "security.filter.cache": "Conteúdo do cache",
+  "security.filter.cacheAny": "Qualquer conteúdo de cache",
+  "security.filter.cacheOnly": "Somente metadados",
+  "security.filter.cacheHide": "Ocultar somente metadados",
+  "security.metadataOnly.badge": "Somente metadados",
+  "security.metadataOnly.title": "O proxy armazenou em cache apenas os metadados desta versão (um .pom, sem jar). O achado vem do descritor: o código vulnerável pode nunca ter sido baixado."
 }

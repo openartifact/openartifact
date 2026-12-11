@@ -292,5 +292,11 @@
   "security.filter.epss": "Punteggio EPSS",
   "security.filter.anyEpss": "Qualsiasi EPSS",
   "security.filter.epssAtLeast": "EPSS almeno {value}",
-  "security.filter.kev": "Solo KEV"
+  "security.filter.kev": "Solo KEV",
+  "security.filter.cache": "Contenuto della cache",
+  "security.filter.cacheAny": "Qualsiasi contenuto della cache",
+  "security.filter.cacheOnly": "Solo metadati",
+  "security.filter.cacheHide": "Nascondi solo metadati",
+  "security.metadataOnly.badge": "Solo metadati",
+  "security.metadataOnly.title": "Il proxy ha messo in cache solo i metadati di questa versione (un .pom, nessun jar). Il risultato deriva dal descrittore: il codice vulnerabile potrebbe non essere mai stato scaricato."
 }

@@ -24,6 +24,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           />
         </div>
       </div>
+      <CacheOriginPanel v-if="detail.cache_origin" :origin="detail.cache_origin" />
       <p v-if="vexError" class="text-sm text-danger" role="alert" data-testid="vex-load-error">{{ vexError }}</p>
       <h3 class="text-sm font-semibold">{{ t('security.vuln.findings') }}</h3>
       <VulnScanFindingsTable :scan="detail" :vex-by-vuln="vexByVuln" :can-decide="canAct" @decide="openVexDecision" />
@@ -46,6 +47,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <script setup lang="ts">
 import { watch } from 'vue'
+import CacheOriginPanel from '../artifact/CacheOriginPanel.vue'
 import FindingDetailShell from './FindingDetailShell.vue'
 import ScanExportButtons from '../ScanExportButtons.vue'
 import VexDecisionDialog from '../VexDecisionDialog.vue'

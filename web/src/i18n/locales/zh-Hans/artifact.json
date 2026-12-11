@@ -272,5 +272,15 @@
   "artifact.transfer.failed": "请求失败",
   "artifact.transfer.copied": "已将 {name} 复制到 {repo}",
   "artifact.transfer.moved": "已将 {name} 移动到 {repo}",
-  "artifact.transfer.open": "在 {repo} 中打开"
+  "artifact.transfer.open": "在 {repo} 中打开",
+  "artifact.cacheOrigin.title": "缓存来源",
+  "artifact.cacheOrigin.unknown": "未记录:此文件在开始跟踪来源之前就已缓存。",
+  "artifact.cacheOrigin.filledAt": "首次缓存时间",
+  "artifact.cacheOrigin.by": "缓存者",
+  "artifact.cacheOrigin.ip": "客户端地址",
+  "artifact.cacheOrigin.userAgent": "User-Agent",
+  "artifact.cacheOrigin.lastDownloaded": "最近下载",
+  "artifact.cacheOrigin.actor.token": "{name}(令牌 {id})",
+  "artifact.cacheOrigin.actor.anonymous": "匿名",
+  "artifact.cacheOrigin.actor.system": "系统(无请求)"
 }

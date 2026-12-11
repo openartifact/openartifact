@@ -389,5 +389,7 @@
   "repos.trust.match.regexp": "Subject 정규식",
   "repos.trust.require": "승격하려면 검증된 출처 증명 필요",
   "repos.trust.require.hint": "검증된 SLSA 출처 증명이 없는 이미지의 승격을 거부합니다. 푸시는 차단되지 않습니다.",
-  "repos.trust.reverify": "기존 증명 다시 검증"
+  "repos.trust.reverify": "기존 증명 다시 검증",
+  "repos.settings.skipMetadataOnlyFindings": "메타데이터 전용 결과 건너뛰기",
+  "repos.settings.skipMetadataOnlyFindingsHint": "프록시가 jar 없이 .pom만 캐시한 버전에는 취약점 결과를 기록하지 않습니다. 해당 버전에 이미 기록된 결과는 닫힙니다."
 }

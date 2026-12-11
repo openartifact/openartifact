@@ -39,6 +39,7 @@ export interface RepoForm {
   signPackages: boolean
   honourQuayExpiry: boolean
   retainCachedFiles: boolean
+  skipMetadataOnlyFindings: boolean
   mergeProxyVersions: boolean
   federated: boolean
   presign: PresignMode
@@ -47,6 +48,11 @@ export interface RepoForm {
 /** Only a raw proxy can keep every cached file for good. */
 export function retainable(type: RepoType, format: string): boolean {
   return type === 'proxy' && format === 'raw'
+}
+
+/** Only a Maven proxy can cache a version as a descriptor (.pom) alone, so only there is a finding of one to skip. */
+export function metadataOnlyFindable(type: RepoType, format: string): boolean {
+  return type === 'proxy' && format === 'maven'
 }
 
 export function emptyRepoForm(overrides: Partial<RepoForm> = {}): RepoForm {
@@ -69,6 +75,7 @@ export function emptyRepoForm(overrides: Partial<RepoForm> = {}): RepoForm {
     signPackages: false,
     honourQuayExpiry: false,
     retainCachedFiles: false,
+    skipMetadataOnlyFindings: false,
     mergeProxyVersions: false,
     federated: false,
     presign: 'inherit',
@@ -92,6 +99,7 @@ export function repoFormFrom(r: Repository): RepoForm {
     signPackages: r.sign_packages ?? false,
     honourQuayExpiry: r.honour_quay_expiry ?? false,
     retainCachedFiles: r.retain_cached_files ?? false,
+    skipMetadataOnlyFindings: r.skip_metadata_only_findings ?? false,
     mergeProxyVersions: r.merge_proxy_versions ?? false,
     federated: r.federated ?? false,
     presign: presignModeOf(r),
@@ -149,6 +157,7 @@ export function buildCreateBody(form: RepoForm, ctx: { isAdmin: boolean }): Crea
     ...(form.type === 'hosted' && form.format === 'rpm' && form.signPackages ? { sign_packages: true } : {}),
     ...(form.type === 'hosted' && form.format === 'docker' && form.honourQuayExpiry ? { honour_quay_expiry: true } : {}),
     ...(retainable(form.type, form.format) && form.retainCachedFiles ? { retain_cached_files: true } : {}),
+    ...(metadataOnlyFindable(form.type, form.format) && form.skipMetadataOnlyFindings ? { skip_metadata_only_findings: true } : {}),
     ...(form.type === 'group' && ctx.isAdmin && form.mergeProxyVersions ? { merge_proxy_versions: true } : {}),
     ...(federationAvailable(form.type, form.format) && form.federated ? { federated: true } : {}),
     ...(form.project && ctx.isAdmin ? { project: form.project } : {}),
@@ -178,6 +187,7 @@ export function buildUpdateBody(form: RepoForm, repo: Repository, ctx: { isAdmin
     ...(type === 'hosted' && repo.format === 'rpm' ? { sign_packages: form.signPackages } : {}),
     ...(type === 'hosted' && repo.format === 'docker' ? { honour_quay_expiry: form.honourQuayExpiry } : {}),
     ...(retainable(type, repo.format) ? { retain_cached_files: form.retainCachedFiles } : {}),
+    ...(metadataOnlyFindable(type, repo.format) ? { skip_metadata_only_findings: form.skipMetadataOnlyFindings } : {}),
     ...(type === 'group' && ctx.isAdmin ? { merge_proxy_versions: form.mergeProxyVersions } : {}),
     // '' clears the target.
     ...(type === 'group' && groupDeployAvailable(repo.format) ? { deploy_target: form.deployTarget } : {}),
@@ -219,6 +229,7 @@ export function policiesSummary(form: RepoForm): string {
   const parts: string[] = []
   if (form.type === 'hosted' && form.format === 'rpm') parts.push(form.signPackages ? t('rl.policies.signed') : t('rl.policies.unsigned'))
   if (retainable(form.type, form.format) && form.retainCachedFiles) parts.push(t('rl.policies.retained'))
+  if (metadataOnlyFindable(form.type, form.format) && form.skipMetadataOnlyFindings) parts.push(t('rl.policies.skipMetadataOnly'))
   parts.push(form.immutableReleases ? t('rl.policies.immutable') : t('rl.policies.mutable'))
   if (federationAvailable(form.type, form.format) && form.federated) parts.push(t('rl.policies.federated'))
   return parts.join(' · ')

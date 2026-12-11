@@ -389,5 +389,7 @@
   "repos.trust.match.regexp": "サブジェクトの正規表現",
   "repos.trust.require": "プロモートに検証済みプロビナンスを必須にする",
   "repos.trust.require.hint": "検証済みの SLSA プロビナンスがないイメージのプロモートを拒否します。プッシュはブロックされません。",
-  "repos.trust.reverify": "既存のアテステーションを再検証"
+  "repos.trust.reverify": "既存のアテステーションを再検証",
+  "repos.settings.skipMetadataOnlyFindings": "メタデータのみの検出をスキップ",
+  "repos.settings.skipMetadataOnlyFindingsHint": "プロキシが .pom だけをキャッシュし jar がないバージョンについては、脆弱性の検出を記録しません。そのようなバージョンについて記録済みの検出はクローズされます。"
 }

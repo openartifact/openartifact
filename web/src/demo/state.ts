@@ -79,6 +79,7 @@ function seedFindings(files: DemoFile[]): DemoStoredFinding[] {
       format: file?.format ?? 'raw',
       scanned_at: file?.scanned_at ?? ago(1),
       quarantined: f.status === 'quarantined',
+      metadata_only: false,
     }
   })
 }

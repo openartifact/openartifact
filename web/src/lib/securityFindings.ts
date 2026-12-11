@@ -26,11 +26,15 @@ export type SeverityFilter = (typeof SEVERITY_FILTERS)[number]
 export const STATUS_FILTERS = ['open', 'quarantined', 'suppressed'] as const
 export type StatusFilter = (typeof STATUS_FILTERS)[number]
 
+/** `only`: the findings of versions cached as metadata files only; `hide`: all the others. */
+export const CACHE_FILTERS = ['only', 'hide'] as const
+export type CacheFilter = (typeof CACHE_FILTERS)[number]
+
 export const SORTS = ['severity', 'priority'] as const
 export type InboxSort = (typeof SORTS)[number]
 
 /**
- * The inbox's URL state: `?type=vuln|license|secret|ai&severity=&status=&repo=&q=&sort=priority&kev=1&epss_min=0.1&priority=kev`.
+ * The inbox's URL state: `?type=vuln|license|secret|ai&severity=&status=&repo=&q=&sort=priority&kev=1&epss_min=0.1&priority=kev&cache=only`.
  * An absent parameter means "no filter" (and the severity order).
  */
 export const INBOX_FILTERS = {
@@ -43,6 +47,7 @@ export const INBOX_FILTERS = {
   kev: boolParam(),
   epss_min: enumParam<EpssMin | ''>(['', ...EPSS_MIN_OPTIONS], ''),
   priority: enumParam<PriorityFilter | ''>(['', ...PRIORITY_FILTERS], ''),
+  cache: enumParam<CacheFilter | ''>(['', ...CACHE_FILTERS], ''),
 }
 
 export interface InboxFilters {
@@ -55,6 +60,7 @@ export interface InboxFilters {
   kev: boolean
   epss_min: EpssMin | ''
   priority: PriorityFilter | ''
+  cache: CacheFilter | ''
 }
 
 /** Request parameters of the inbox filters: only the set ones, `all` becoming "every type". */
@@ -69,12 +75,13 @@ export function toFindingFilters(f: InboxFilters): FindingFilters {
     kev: f.kev || undefined,
     epss_min: f.epss_min ? Number(f.epss_min) : undefined,
     priority: f.priority || undefined,
+    metadata_only: f.cache ? f.cache === 'only' : undefined,
   }
 }
 
 /** A filter beyond the type switch narrows the list: an empty result is then "no matches", not "all clear". The sort order does not. */
 export function hasNarrowingFilters(f: InboxFilters): boolean {
-  return f.severity !== '' || f.status !== '' || f.q.trim() !== '' || f.kev || f.epss_min !== '' || f.priority !== ''
+  return f.severity !== '' || f.status !== '' || f.q.trim() !== '' || f.kev || f.epss_min !== '' || f.priority !== '' || f.cache !== ''
 }
 
 const EMPTY_COUNTS = { total: 0, critical: 0, high: 0, medium: 0, low: 0, quarantined: 0 }
@@ -152,6 +159,8 @@ export interface FindingRow {
   /** Highest EPSS score (0..1), null when none is scored. */
   maxEpss: number | null
   priority: SecurityFinding['priority']
+  /** The package version is cached by a proxy as metadata files only. */
+  metadataOnly: boolean
   /** The quarantine toggle exists for this type (AI analyses only recommend). */
   canQuarantine: boolean
   quarantined: boolean
@@ -186,6 +195,7 @@ export function toFindingRow(f: SecurityFinding): FindingRow {
     kevCount: f.kev_count ?? 0,
     maxEpss: f.max_epss ?? null,
     priority: f.priority,
+    metadataOnly: f.metadata_only === true,
     canQuarantine: f.type !== 'ai',
     quarantined: f.quarantined,
     source: f,

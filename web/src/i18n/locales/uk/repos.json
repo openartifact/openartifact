@@ -401,5 +401,7 @@
   "repos.trust.match.regexp": "Регулярний вираз для subject",
   "repos.trust.require": "Вимагати перевіреного походження для просування",
   "repos.trust.require.hint": "Відхиляти просування образів без перевіреного походження SLSA. Надсилання ніколи не блокується.",
-  "repos.trust.reverify": "Перевірити наявні атестації знову"
+  "repos.trust.reverify": "Перевірити наявні атестації знову",
+  "repos.settings.skipMetadataOnlyFindings": "Пропускати знахідки лише для метаданих",
+  "repos.settings.skipMetadataOnlyFindingsHint": "Для версії, яку проксі кешував лише як .pom без jar, знахідка вразливості не записується. Уже записані знахідки таких версій закриваються."
 }
