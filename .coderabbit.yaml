@@ -1,0 +1,86 @@
+# SPDX-FileCopyrightText: The OpenArtifact Authors
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# CodeRabbit review settings. Reference: https://docs.coderabbit.ai/reference/configuration
+# CodeRabbit is advisory: the CI jobs in .github/workflows/ci.yml stay the gate.
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+language: en-US
+
+reviews:
+  profile: chill
+  request_changes_workflow: false
+  high_level_summary: true
+  poem: false
+  review_status: true
+  collapse_walkthrough: true
+  sequence_diagrams: false
+
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches: ["main"]
+    ignore_usernames: ["dependabot[bot]", "renovate[bot]"]
+
+  # Generated, vendored or translated files: changes come from a generator or
+  # the translation workflow, and CI already fails on drift.
+  path_filters:
+    - "!internal/database/dbsqlc/**"
+    - "!internal/api/openapi.json"
+    - "!internal/api/openapi.json.gz"
+    - "!web/src/api/generated/**"
+    - "!web/src/lib/*.generated.ts"
+    - "!docs/reference/**"
+    - "!docs/zh/**"
+    - "!web/src/i18n/locales/**"
+    - "web/src/i18n/locales/en/**"
+    - "!**/go.sum"
+    - "!web/bun.lock"
+    - "!internal/vuln/scanners_manifest.json"
+
+  path_instructions:
+    - path: "migrations/**"
+      instructions: >-
+        Migrations are forward-only and ordered by file name: a new file takes the next
+        free NNN number and never edits a merged migration. Index builds on large tables
+        belong in a `.no_tx.sql` file with CREATE INDEX CONCURRENTLY. Flag locks or table
+        rewrites on large tables, and NOT NULL columns added without a default.
+    - path: "internal/database/queries/**"
+      instructions: >-
+        sqlc sources. Check that `make generate` output (internal/database/dbsqlc) is part
+        of the change, and look for missing indexes and unbounded result sets.
+    - path: "internal/api/**"
+      instructions: >-
+        Check authorization on every handler (permission targets, admin-only routes), that
+        errors don't leak internals, and that a changed API is reflected in
+        internal/api/openapi.json and the regenerated docs/reference.
+    - path: "internal/proxy/**"
+      instructions: >-
+        Proxy code handles untrusted upstream responses: check size limits, timeouts,
+        path traversal in cache keys and that credentials never reach logs.
+    - path: "web/src/**"
+      instructions: >-
+        API calls go only through web/src/api/client.ts request(), user-visible strings
+        only through t() with the English catalog under web/src/i18n/locales/en and every
+        new string in all locales in the same PR. Use the shared helpers for dates,
+        numbers, colours, icons and install snippets.
+    - path: "docs/**"
+      instructions: >-
+        User docs are task-first and in plain words, without implementation internals
+        (docs/development/docs-style.md). Links stay relative, new pages carry the SPDX
+        HTML comment header, and no `{{ }}` or bare HTML tags appear outside code spans.
+    - path: ".github/workflows/**"
+      instructions: >-
+        Actions are pinned by commit SHA, checkouts use persist-credentials: false, and
+        permissions are least privilege (zizmor runs in CI).
+
+chat:
+  auto_reply: true
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "AGENTS.md"
+      - ".agents/rules/**/*.md"
+      - "CONTRIBUTING.md"
