@@ -102,6 +102,7 @@ func TestOpenAPISpecMatchesRoutes(t *testing.T) {
 	NewDependencyTrackHandler(nil, nil, nil, nil).RegisterAuthed(r)
 	NewAttestationAttachHandler(nil, nil, nil, nil, nil).RegisterAuthed(r)
 	NewWebhooksHandler(nil, nil, nil, nil).RegisterAuthed(r)
+	NewIssueConnectorsHandler(nil, nil, nil).RegisterAuthed(r)
 	NewBackupHandler(nil, nil, nil, nil).RegisterAuthed(r)
 	NewLicenseHandler(nil, nil, nil, nil, nil).RegisterRoutes(r)
 	NewPresignedUploadHandler(nil, nil, nil, nil, 0, 0, nil).Register(r)

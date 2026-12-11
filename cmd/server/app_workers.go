@@ -20,6 +20,7 @@ import (
 	formatdocker "github.com/openartifact/openartifact/internal/format/docker"
 	"github.com/openartifact/openartifact/internal/format/lifecycle"
 	"github.com/openartifact/openartifact/internal/gpgkeys"
+	"github.com/openartifact/openartifact/internal/issues"
 	"github.com/openartifact/openartifact/internal/metrics"
 	"github.com/openartifact/openartifact/internal/nixkeys"
 	"github.com/openartifact/openartifact/internal/osv"
@@ -62,10 +63,14 @@ type workerSet struct {
 	dockerUploadSweeper *worker.DockerUploadSweeper
 	trashPurge          *worker.TrashPurgeWorker
 	osvMirror           *worker.OSVMirrorWorker
-	auditRetention      *worker.AuditRetentionWorker
-	repoStats           *worker.RepoStatsWorker
-	exploitFeeds        *worker.ExploitFeedsWorker
-	vexFeeds            *worker.VEXFeedsWorker
+	// issueSyncer queues the issues of stored findings; issueDeliverer opens and
+	// closes them at the trackers (only started where the workers run).
+	issueSyncer    *issues.Syncer
+	issueDeliverer *issues.Deliverer
+	auditRetention *worker.AuditRetentionWorker
+	repoStats      *worker.RepoStatsWorker
+	exploitFeeds   *worker.ExploitFeedsWorker
+	vexFeeds       *worker.VEXFeedsWorker
 	// exploit marks findings with the KEV and EPSS signals; it is never nil.
 	exploit *exploit.Enricher
 
@@ -240,7 +245,12 @@ func (a *app) startHousekeepingWorkers() {
 	w.trashPurge.SetPublisher(w.webhook)
 	a.start(w.trashPurge.Start)
 
+	w.issueSyncer = issues.NewSyncer(db, log)
+	w.issueDeliverer = issues.NewDeliverer(db, log, publicURL(cfg))
+	a.start(func() { w.issueDeliverer.Start(context.Background()) })
+
 	w.buildOSVMirror(db, cfg, log, reg)
+	w.osvMirror.SetFindingsHook(w.issueSyncer.Sync)
 	a.start(w.osvMirror.Start)
 
 	// Audit log retention: deletes entries older than audit.retentionDays in
@@ -440,4 +450,14 @@ func (w *workerSet) buildOSVMirror(db osvMirrorBuilderStore, cfg *config.Config,
 
 	w.osvMirror = worker.NewOSVMirrorWorker(db, importer, cfg.OSVMirror.Ecosystems, log, interval).WithMetrics(reg)
 	w.osvMirror.SetPublisher(w.webhook)
+}
+
+// publicURL is the public URL of the server when the operator configured one,
+// else empty: links back to the web UI are only written with a real address.
+func publicURL(cfg *config.Config) string {
+	if cfg.BaseURLSet {
+		return cfg.BaseURL
+	}
+
+	return ""
 }

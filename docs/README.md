@@ -106,6 +106,7 @@ These pages are also published, one version per release, at <https://openartifac
 | [AI analysis](integrations/ai-analysis.md) | Optional LLM analysis of package manifests |
 | [yap](integrations/yap.md) | Build deb/rpm packages with yap, publish them and install from clients |
 | [Konflux image-controller](integrations/konflux-image-controller.md) | Let the unmodified Konflux image-controller create repositories, robot accounts and permissions through a Quay-compatible API |
+| [Issue trackers](integrations/issue-trackers.md) | Open Jira and GitHub issues for vulnerability findings and close them when resolved: connectors, severity threshold, deduplication, retries, limits |
 
 ## Reference
 
