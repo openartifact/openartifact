@@ -277,6 +277,17 @@ func (s *Service) judgeEnvelope(blob []byte, subject string, l descriptor, trust
 
 func apply(rec *models.OCIAttestation, out Outcome) {
 	rec.Verified, rec.SignerIdentity, rec.Issuer, rec.VerifyError = out.Verified, out.Signer, out.Issuer, out.Reason
+	rec.TlogStatus = out.Tlog.Status
+
+	if out.Tlog.Status == models.TlogVerified || out.Tlog.Status == models.TlogSignedTimestamp {
+		idx := out.Tlog.LogIndex
+		rec.TlogLogIndex = &idx
+
+		if !out.Tlog.IntegratedAt.IsZero() {
+			at := out.Tlog.IntegratedAt
+			rec.TlogIntegratedAt = &at
+		}
+	}
 }
 
 // covers reports whether the statement names the sha256 digest subject.

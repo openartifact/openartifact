@@ -132,9 +132,13 @@ func (f *fakeDB) ListOCIAttestationsPage(_ context.Context, repoID, afterID stri
 	return out, nil
 }
 
-func (f *fakeDB) HasVerifiedOCIAttestation(_ context.Context, repoID, subject string, types []string) (bool, error) {
+func (f *fakeDB) HasVerifiedOCIAttestation(_ context.Context, repoID, subject string, types []string, requireTlog bool) (bool, error) {
 	for _, r := range f.rows {
 		if r.RepositoryID != repoID || r.SubjectDigest != subject || !r.Verified || r.Kind != models.AttestationKindAttestation {
+			continue
+		}
+
+		if requireTlog && r.TlogStatus != models.TlogVerified {
 			continue
 		}
 

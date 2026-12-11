@@ -51,7 +51,7 @@ type Store interface {
 	ListOCIAttestations(ctx context.Context, repoID, subject, image string) ([]*models.OCIAttestation, error)
 	ListOCIAttestationsByDigest(ctx context.Context, repoID, attestationDigest string) ([]*models.OCIAttestation, error)
 	ListOCIAttestationsPage(ctx context.Context, repoID, afterID string, limit int) ([]*models.OCIAttestation, error)
-	HasVerifiedOCIAttestation(ctx context.Context, repoID, subject string, predicateTypes []string) (bool, error)
+	HasVerifiedOCIAttestation(ctx context.Context, repoID, subject string, predicateTypes []string, requireTlog bool) (bool, error)
 	GetRepositoryAttestationTrust(ctx context.Context, repoID string) (json.RawMessage, error)
 	SetRepositoryAttestationTrust(ctx context.Context, repoID string, config json.RawMessage) error
 }
@@ -87,7 +87,10 @@ type Service struct {
 
 // NewService returns a Service reading manifests and layers from db and blobs.
 func NewService(log *logger.Logger, db DB, blobs BlobReader) *Service {
-	return &Service{log: log, db: db, blobs: blobs, now: time.Now}
+	s := &Service{log: log, db: db, blobs: blobs, now: time.Now}
+	s.verifier.Now = func() time.Time { return s.now() }
+
+	return s
 }
 
 // trust loads and compiles the repository's trust configuration; nil when none is set.
@@ -116,17 +119,24 @@ func (s *Service) TrustConfig(ctx context.Context, repoID string) (*TrustConfig,
 		return nil, fmt.Errorf("load attestation trust: %w", err)
 	}
 
-	cfg := &TrustConfig{Keys: []string{}}
-	if len(raw) == 0 {
-		return cfg, nil
-	}
+	cfg := &TrustConfig{}
 
-	if err := json.Unmarshal(raw, cfg); err != nil {
-		return nil, fmt.Errorf("decode attestation trust: %w", err)
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, cfg); err != nil {
+			return nil, fmt.Errorf("decode attestation trust: %w", err)
+		}
 	}
 
 	if cfg.Keys == nil {
 		cfg.Keys = []string{}
+	}
+
+	if cfg.RekorKeys == nil {
+		cfg.RekorKeys = []string{}
+	}
+
+	if cfg.Tlog == "" {
+		cfg.Tlog = TlogOff
 	}
 
 	return cfg, nil
@@ -250,9 +260,15 @@ func (s *Service) readBlobKey(ctx context.Context, key string, size int64) ([]by
 // CheckProvenance enforces require_verified_provenance on the promotion of the
 // image with manifest digest from srcRepoID into dstRepoID: when either
 // repository's trust configuration requires it, a verified SLSA provenance of
-// the image must be indexed in the source repository.
+// the image must be indexed in the source repository. When the source
+// repository's tlog policy is require, that provenance must also have a log
+// entry that verified with an inclusion proof, even if it was indexed before the
+// policy was set and not verified again since.
 func (s *Service) CheckProvenance(ctx context.Context, srcRepoID, dstRepoID, digest string) error {
-	required := false
+	var (
+		required    bool
+		requireTlog bool
+	)
 
 	for _, id := range []string{srcRepoID, dstRepoID} {
 		cfg, err := s.TrustConfig(ctx, id)
@@ -261,13 +277,17 @@ func (s *Service) CheckProvenance(ctx context.Context, srcRepoID, dstRepoID, dig
 		}
 
 		required = required || cfg.RequireVerifiedProvenance
+
+		if id == srcRepoID {
+			requireTlog = cfg.Tlog == TlogRequire
+		}
 	}
 
 	if !required {
 		return nil
 	}
 
-	ok, err := s.db.HasVerifiedOCIAttestation(ctx, srcRepoID, digest, []string{PredicateSLSAv02, PredicateSLSAv1})
+	ok, err := s.db.HasVerifiedOCIAttestation(ctx, srcRepoID, digest, []string{PredicateSLSAv02, PredicateSLSAv1}, requireTlog)
 	if err != nil {
 		return fmt.Errorf("check provenance: %w", err)
 	}

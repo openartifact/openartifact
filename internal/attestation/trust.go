@@ -6,7 +6,10 @@
 // attestations and SBOMs attached to docker images: cosign ".sig/.att/.sbom"
 // tags and Sigstore bundle / DSSE referrers. Verification is offline and per
 // repository: against the public keys and the Fulcio roots and identities the
-// repository trusts (TrustConfig). There is no transparency log (no Rekor).
+// repository trusts (TrustConfig). A repository may also check the Rekor
+// transparency log entry a signature carries, offline: its inclusion proof and
+// signed entry timestamp (package rekor), whose time then decides whether a
+// short-lived Fulcio certificate was valid.
 package attestation
 
 import (
@@ -21,6 +24,8 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+
+	"github.com/openartifact/openartifact/internal/attestation/rekor"
 )
 
 // Limits on a trust configuration, so a settings document stays reviewable and
@@ -31,6 +36,17 @@ const (
 	maxTrustIdentities = 32
 	maxIdentityPattern = 512
 	maxFieldLen        = 512
+)
+
+// Transparency log policies of TrustConfig.Tlog.
+const (
+	// TlogOff ignores log entries: keyless signatures are judged when first seen.
+	TlogOff = "off"
+	// TlogWarn checks the log entry a signature carries and uses its time, but a
+	// signature without a valid entry still verifies; the problem is reported in verify_error.
+	TlogWarn = "warn"
+	// TlogRequire refuses a signature without a log entry that verifies with an inclusion proof.
+	TlogRequire = "require"
 )
 
 // ErrInvalidTrust is returned (wrapped) for a trust configuration that cannot be used.
@@ -56,8 +72,13 @@ type Fulcio struct {
 // TrustConfig is the per-repository attestation trust, as stored (JSON) and
 // edited through the API. Keys and Fulcio.Roots hold PEM documents.
 type TrustConfig struct {
-	Keys                      []string `json:"keys"`
-	Fulcio                    *Fulcio  `json:"fulcio,omitempty"`
+	Keys   []string `json:"keys"`
+	Fulcio *Fulcio  `json:"fulcio,omitempty"`
+	// Tlog is the transparency log policy: TlogOff (also when empty), TlogWarn or TlogRequire.
+	Tlog string `json:"tlog,omitempty"`
+	// RekorKeys are the PEM public keys of the Rekor logs whose entries are
+	// believed. At least one is needed for TlogWarn and TlogRequire.
+	RekorKeys                 []string `json:"rekor_keys"`
 	RequireVerifiedProvenance bool     `json:"require_verified_provenance"`
 }
 
@@ -77,6 +98,8 @@ type Trust struct {
 	keys       []trustedKey
 	roots      *x509.CertPool
 	identities []compiledIdentity
+	tlog       string
+	rekor      *rekor.Keys
 }
 
 // Empty reports whether the configuration trusts nothing: every envelope then
@@ -110,7 +133,51 @@ func (c *TrustConfig) Compile() (*Trust, error) {
 		}
 	}
 
+	if err := t.compileTlog(c); err != nil {
+		return nil, err
+	}
+
 	return t, nil
+}
+
+func (t *Trust) compileTlog(c *TrustConfig) error {
+	switch c.Tlog {
+	case "", TlogOff:
+		t.tlog = TlogOff
+	case TlogWarn, TlogRequire:
+		t.tlog = c.Tlog
+	default:
+		return fmt.Errorf("%w: tlog must be %s, %s or %s", ErrInvalidTrust, TlogOff, TlogWarn, TlogRequire)
+	}
+
+	if len(c.RekorKeys) > maxTrustKeys {
+		return fmt.Errorf("%w: at most %d rekor_keys", ErrInvalidTrust, maxTrustKeys)
+	}
+
+	var logs []rekor.Key
+
+	for i, doc := range c.RekorKeys {
+		keys, err := parsePublicKeys(doc)
+		if err != nil {
+			return fmt.Errorf("%w: rekor_keys[%d]: %w", ErrInvalidTrust, i, err)
+		}
+
+		for _, k := range keys {
+			logs = append(logs, rekor.Key{ID: k.id, Public: k.pub})
+		}
+	}
+
+	if len(logs) > maxTrustKeys {
+		return fmt.Errorf("%w: at most %d rekor_keys", ErrInvalidTrust, maxTrustKeys)
+	}
+
+	if t.tlog != TlogOff && len(logs) == 0 {
+		return fmt.Errorf("%w: tlog %s needs at least one rekor key", ErrInvalidTrust, t.tlog)
+	}
+
+	t.rekor = rekor.NewKeys(logs)
+
+	return nil
 }
 
 func (t *Trust) compileFulcio(f *Fulcio) error {
