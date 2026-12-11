@@ -1,0 +1,9 @@
+apiVersion: openartifact.io/v1
+kind: Group
+metadata:
+  name: readers
+spec:
+  description: Read access
+  members:
+    - alice
+    - bob

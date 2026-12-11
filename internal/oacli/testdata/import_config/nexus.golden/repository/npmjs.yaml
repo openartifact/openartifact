@@ -1,0 +1,9 @@
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata:
+  name: npmjs
+spec:
+  format: npm
+  public: false
+  repo_type: proxy
+  upstream_url: https://registry.npmjs.org

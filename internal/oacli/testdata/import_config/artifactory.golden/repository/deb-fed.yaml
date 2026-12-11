@@ -1,0 +1,8 @@
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata:
+  name: deb-fed
+spec:
+  format: deb
+  public: true
+  repo_type: hosted
