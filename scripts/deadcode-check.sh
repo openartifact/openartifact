@@ -19,6 +19,11 @@
 # A production package that merely ends in "test" (internal/attest) is imported
 # by production code and is therefore still checked.
 #
+# The other exception is the API of a package that exists for programs outside
+# this module (the Crossplane provider imports pkg/declarative): the files in
+# external_api below are only reached by those importers and are not reported.
+# Keep the list to files that hold nothing but that API.
+#
 # Usage: scripts/deadcode-check.sh
 
 set -euo pipefail
@@ -31,6 +36,9 @@ if [ "$#" -ne 0 ]; then
 fi
 
 export LC_ALL=C
+
+# Module-relative files that only importers outside this module reach.
+external_api=(pkg/declarative/reconcile.go)
 
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/deadcode.XXXXXX")
 trap 'rm -rf "$tmp"' EXIT
@@ -64,9 +72,14 @@ go list -tags integration -f '{{.ImportPath}} {{join .Imports " "}}' ./... |
 
 go tool -modfile=tools/go.mod deadcode -tags integration ./... >"$tmp/raw"
 
-# Reduce each report to "<file>  <symbol>" and drop test support packages.
-awk -v supportfile="$tmp/support" '
-	BEGIN { while ((getline d < supportfile) > 0) support[d] = 1 }
+# Reduce each report to "<file>  <symbol>" and drop test support packages and external API files.
+printf '%s\n' "${external_api[@]}" >"$tmp/external"
+
+awk -v supportfile="$tmp/support" -v externalfile="$tmp/external" '
+	BEGIN {
+		while ((getline d < supportfile) > 0) support[d] = 1
+		while ((getline f < externalfile) > 0) external[f] = 1
+	}
 	/^[[:space:]]*$/ { next }
 	match($0, /^[^:]+:[0-9]+:[0-9]+: unreachable func: /) {
 		loc = substr($0, 1, RLENGTH)
@@ -74,7 +87,7 @@ awk -v supportfile="$tmp/support" '
 		sub(/:[0-9]+:[0-9]+: unreachable func: $/, "", loc)
 		dir = loc
 		sub(/\/[^\/]*$/, "", dir)
-		if (!(dir in support)) print loc "  " sym
+		if (!(dir in support) && !(loc in external)) print loc "  " sym
 		next
 	}
 	{ print "deadcode-check: unrecognised deadcode output line: " $0 > "/dev/stderr"; bad = 1 }

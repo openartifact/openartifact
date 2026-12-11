@@ -192,7 +192,7 @@ The full list lives in [AGENTS.md](../../AGENTS.md); the ones that most often ma
 
 ## Dead-code gate
 
-`make deadcode` (`scripts/deadcode-check.sh`, CI job `go`) runs [`deadcode`](https://pkg.go.dev/golang.org/x/tools/cmd/deadcode) (pinned in `tools/go.mod`) with `-tags integration` over every `main` package and fails on any function that none of them reaches. There is no allowlist: the expected result is zero findings. It deliberately runs **without** `-test`: with `-test` every test function is a root, so a production function that only tests call would count as live. Without it such functions are reported, so test-only helpers cannot hide in production files.
+`make deadcode` (`scripts/deadcode-check.sh`, CI job `go`) runs [`deadcode`](https://pkg.go.dev/golang.org/x/tools/cmd/deadcode) (pinned in `tools/go.mod`) with `-tags integration` over every `main` package and fails on any function that none of them reaches. There is no allowlist: the expected result is zero findings. The one exception is the files listed in `external_api` in the script: the API of a package that exists for programs outside this module (`pkg/declarative/reconcile.go`, used by the Crossplane provider). It deliberately runs **without** `-test`: with `-test` every test function is a root, so a production function that only tests call would count as live. Without it such functions are reported, so test-only helpers cannot hide in production files.
 
 The report is reduced to `file  symbol` lines (sorted, line numbers dropped), so the output is deterministic.
 
