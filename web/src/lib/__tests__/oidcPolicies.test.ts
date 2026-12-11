@@ -74,6 +74,7 @@ describe('form <-> API body', () => {
       enabled: true,
       discovery: { mode: 'anonymous' },
       allow_private_issuer: false,
+      token_kind: 'deploy',
     })
   })
 
@@ -108,7 +109,15 @@ describe('form <-> API body', () => {
       discoveryMode: 'anonymous',
       jwks: '',
       allowPrivateIssuer: false,
+      tokenKind: 'deploy',
     })
+  })
+
+  it('sends the token kind, deploy unless an administrator picked access', () => {
+    expect(inputOf(valid()).token_kind).toBe('deploy')
+    expect(inputOf({ ...valid(), tokenKind: 'access' }).token_kind).toBe('access')
+    expect(formOf({ name: 'm', token_kind: 'access' } as OidcPolicy).tokenKind).toBe('access')
+    expect(formOf({ name: 'old' } as OidcPolicy).tokenKind).toBe('deploy')
   })
 
   it('fills the discovery of a Kubernetes and of a static policy', () => {

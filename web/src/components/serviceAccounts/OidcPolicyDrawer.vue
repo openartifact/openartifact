@@ -96,6 +96,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </div>
       </FormField>
 
+      <FormField :label="t('tok.create.kind')" id="policy-token-kind" :hint="tDynamic(`sa.token.kind.${form.tokenKind}.hint`)">
+        <select id="policy-token-kind" v-model="form.tokenKind" :class="INPUT_CLASS" data-testid="policy-token-kind">
+          <option v-for="k in TOKEN_KINDS" :key="k" :value="k">{{ tDynamic(`sa.token.kind.${k}`) }}</option>
+        </select>
+      </FormField>
+
       <div class="flex items-center gap-3">
         <AppToggle v-model="form.enabled" labelledby="policy-enabled-label" />
         <span id="policy-enabled-label" class="text-sm text-foreground">{{ t('sa.policy.enabled') }}</span>
@@ -130,6 +136,7 @@ import {
   presetForm,
   presetOfIssuer,
   PRESETS,
+  TOKEN_KINDS,
   type PolicyForm,
   type PolicyProblem,
   type Preset,

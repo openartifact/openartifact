@@ -8,6 +8,9 @@ import type { OidcCondition, OidcDiscovery, OidcTrustPolicy, ServiceAccount } fr
 
 export type { OidcCondition, OidcDiscovery }
 
+/** What an exchanged token may do: `deploy` reaches repositories only, `access` also the management API. */
+export type OidcTokenKind = NonNullable<OidcTrustPolicy['token_kind']>
+
 /** A service account as the list and detail endpoints return it (the id is always present). */
 export type ServiceAccountItem = ServiceAccount & { id: string; name: string }
 
@@ -25,6 +28,7 @@ export interface OidcPolicyInput {
   enabled: boolean
   discovery: OidcDiscovery
   allow_private_issuer: boolean
+  token_kind: OidcTokenKind
 }
 
 const enc = encodeURIComponent

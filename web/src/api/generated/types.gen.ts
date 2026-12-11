@@ -475,6 +475,10 @@ export type OidcTrustPolicy = {
      * Let the issuer and its `jwks_uri` resolve to private, loopback or cluster-internal addresses for this policy only (link-local and cloud-metadata addresses stay blocked). https is still required except on loopback. Not allowed with `discovery.mode` `static`. Admin only.
      */
     allow_private_issuer?: boolean;
+    /**
+     * Which token an exchange through this policy issues. `deploy` (the default) is a repository credential that never reaches the management API (`/api/v1**`), whatever the service account holds. `access` is an access token (`oa_pat_...`) with every right of the service account, the management API included when the account holds a `manage` permission target: use it for a controller or pipeline that manages OpenArtifact itself, with a dedicated, least-privilege service account and tight conditions. Admin only; changes are audited.
+     */
+    token_kind?: 'deploy' | 'access';
 };
 
 export type OidcExchangeResponse = {
@@ -483,7 +487,7 @@ export type OidcExchangeResponse = {
      */
     id?: string;
     /**
-     * A deploy token (`oa_dep_...`) of the service account.
+     * A deploy token (`oa_dep_...`) or, when the trust policy's `token_kind` is `access`, an access token (`oa_pat_...`) of the service account.
      */
     access_token?: string;
     token_type?: 'Bearer';
@@ -492,6 +496,10 @@ export type OidcExchangeResponse = {
      */
     expires_in?: number;
     expires_at?: string;
+    /**
+     * Kind of the issued token, as the trust policy decides.
+     */
+    token_kind?: 'deploy' | 'access';
 };
 
 export type Group = {
@@ -8734,6 +8742,10 @@ export type PostApiV1OidcTrustPoliciesData = {
          * Let the issuer and its `jwks_uri` resolve to private, loopback or cluster-internal addresses for this policy only (link-local and cloud-metadata addresses stay blocked). https is still required except on loopback. Not allowed with `discovery.mode` `static`. Admin only.
          */
         allow_private_issuer?: boolean;
+        /**
+         * Which token an exchange through this policy issues. `deploy` (the default) is a repository credential that never reaches the management API (`/api/v1**`), whatever the service account holds. `access` is an access token (`oa_pat_...`) with every right of the service account, the management API included when the account holds a `manage` permission target: use it for a controller or pipeline that manages OpenArtifact itself, with a dedicated, least-privilege service account and tight conditions. Admin only; changes are audited.
+         */
+        token_kind?: 'deploy' | 'access';
     };
     path?: never;
     query?: never;
@@ -8856,6 +8868,10 @@ export type PatchApiV1OidcTrustPoliciesByIdData = {
          * Let the issuer and its `jwks_uri` resolve to private, loopback or cluster-internal addresses for this policy only (link-local and cloud-metadata addresses stay blocked). https is still required except on loopback. Not allowed with `discovery.mode` `static`. Admin only.
          */
         allow_private_issuer?: boolean;
+        /**
+         * Which token an exchange through this policy issues. `deploy` (the default) is a repository credential that never reaches the management API (`/api/v1**`), whatever the service account holds. `access` is an access token (`oa_pat_...`) with every right of the service account, the management API included when the account holds a `manage` permission target: use it for a controller or pipeline that manages OpenArtifact itself, with a dedicated, least-privilege service account and tight conditions. Admin only; changes are audited.
+         */
+        token_kind?: 'deploy' | 'access';
     };
     path: {
         id: string;
