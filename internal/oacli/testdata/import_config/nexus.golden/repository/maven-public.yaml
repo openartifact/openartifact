@@ -1,0 +1,11 @@
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata:
+  name: maven-public
+spec:
+  format: maven
+  member_repos:
+    - maven-releases
+    - maven-central
+  public: true
+  repo_type: group

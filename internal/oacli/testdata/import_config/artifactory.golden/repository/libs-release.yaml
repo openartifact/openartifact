@@ -1,0 +1,13 @@
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata:
+  name: libs-release
+spec:
+  deploy_target: libs-release-local
+  format: maven
+  member_repos:
+    - libs-release-local
+    - maven-central
+    - libs-snapshot-local
+  public: true
+  repo_type: group

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -109,7 +110,11 @@ var configOutOfScope = []mappingOutOfScope{
 
 // importConfigOptions are the inputs of `oa import config`.
 type importConfigOptions struct {
+	// Source is the kind of the source system: openartifact (the default),
+	// nexus or artifactory.
+	Source    string
 	SourceURL string
+	User      string
 	Token     string
 	// Dir is where the manifests and the report are written.
 	Dir string
@@ -150,6 +155,10 @@ func configRegistry() *declarative.Registry {
 // runImportConfig reads the source, writes the manifests and the report below
 // opts.Dir and returns the report.
 func runImportConfig(ctx context.Context, opts importConfigOptions) (*mappingReport, error) {
+	if opts.Source == kindNexus || opts.Source == kindArtifactory {
+		return runForeignConfig(ctx, opts)
+	}
+
 	reg := configRegistry()
 
 	kinds := opts.Kinds
@@ -187,13 +196,8 @@ func runImportConfig(ctx context.Context, opts importConfigOptions) (*mappingRep
 		rep.add(e)
 	}
 
-	data, err := json.MarshalIndent(rep, "", "  ")
-	if err != nil {
-		return nil, fmt.Errorf("encoding the mapping report: %w", err)
-	}
-
-	if err := os.WriteFile(filepath.Join(opts.Dir, mappingReportFile), append(data, '\n'), 0o600); err != nil {
-		return nil, fmt.Errorf("writing the mapping report: %w", err)
+	if err := writeMappingReport(opts.Dir, rep); err != nil {
+		return nil, err
 	}
 
 	return rep, nil
@@ -334,12 +338,17 @@ var errImportConfigUsage = errors.New("invalid arguments")
 // newImportConfigCmd builds `oa import config`, the group of the configuration
 // migrations (one subcommand per source system).
 func newImportConfigCmd(a *app) *cobra.Command {
-	return parentCmd("config", "Migrate the configuration of another instance as manifests", importConfigOpenArtifactCmd(a))
+	return parentCmd("config", "Migrate the configuration of another system as manifests",
+		importConfigOpenArtifactCmd(a),
+		importConfigForeignCmd(a, kindNexus, "Nexus 3", "a Nexus 3 server"),
+		importConfigForeignCmd(a, kindArtifactory, "Artifactory", "a JFrog Artifactory server"),
+	)
 }
 
 // importConfigFlags are the flags of `oa import config openartifact`.
 type importConfigFlags struct {
 	sourceURL string
+	user      string
 	tokenFile string
 	dir       string
 	kinds     []string
@@ -365,7 +374,7 @@ func importConfigOpenArtifactCmd(a *app) *cobra.Command {
 		Args:              usageArgs(0, 0),
 		ValidArgsFunction: positional(),
 		RunE: func(*cobra.Command, []string) error {
-			opts, err := f.options(os.Getenv, os.Stdin)
+			opts, err := f.options(kindOpenArtifact, os.Getenv, os.Stdin)
 			if err != nil {
 				fmt.Fprintln(os.Stderr, "Error:", err)
 
@@ -411,7 +420,7 @@ func runImportConfigCmd(ctx context.Context, opts importConfigOptions, outFmt st
 
 // options validates the flags and resolves the source (URL, token) into the
 // options of the migration.
-func (f *importConfigFlags) options(getenv func(string) string, stdin io.Reader) (importConfigOptions, error) {
+func (f *importConfigFlags) options(source string, getenv func(string) string, stdin io.Reader) (importConfigOptions, error) {
 	if f.dir == "" {
 		return importConfigOptions{}, fmt.Errorf("%w: --output is required", errImportConfigUsage)
 	}
@@ -421,7 +430,11 @@ func (f *importConfigFlags) options(getenv func(string) string, stdin io.Reader)
 		sourceURL = getenv(envSourceURL)
 	}
 
-	cfg := importConfig{}
+	cfg := importConfig{SourceUser: f.user}
+	if cfg.SourceUser == "" && source != kindOpenArtifact {
+		cfg.SourceUser = getenv(envSourceUser)
+	}
+
 	if err := cfg.resolveSource(sourceURL, f.tokenFile, getenv, stdin); err != nil {
 		return importConfigOptions{}, err
 	}
@@ -434,10 +447,71 @@ func (f *importConfigFlags) options(getenv func(string) string, stdin io.Reader)
 		)
 	}
 
+	if source == kindNexus && cfg.SourceUser == "" {
+		return importConfigOptions{}, fmt.Errorf("%w: a Nexus source needs --source-user (or %s)", errImportConfigUsage, envSourceUser)
+	}
+
 	return importConfigOptions{
+		Source:    source,
+		User:      cfg.SourceUser,
 		Dir:       f.dir,
 		SourceURL: strings.TrimSuffix(cfg.SourceURL.String(), "/"),
 		Token:     cfg.SourceToken,
 		Kinds:     f.kinds,
 	}, nil
+}
+
+func importConfigForeignCmd(a *app, kind, title, what string) *cobra.Command {
+	var f importConfigFlags
+
+	cmd := &cobra.Command{
+		Use:   kind + " --source-url URL --source-user USER --output DIR",
+		Short: "Write oa apply manifests and a mapping report from " + what,
+		Long: "Read the repositories (hosted, proxy and group), the local users, the groups and the permissions of " + what +
+			" through its REST API and write them as declarative manifests that `oa apply -f DIR -R` takes, plus a mapping " +
+			"report that says per object whether it translated as it was, was approximated or was skipped, and why. " +
+			title + " permissions become permission targets assigned to groups; anything that would grant more access than " +
+			"the source did is skipped. The source is only read; its administrator credentials come from --source-user and " +
+			"--source-token-file or " + envSourceUser + " and " + envSourceToken + ".",
+		Args:              usageArgs(0, 0),
+		ValidArgsFunction: positional(),
+		RunE: func(*cobra.Command, []string) error {
+			opts, err := f.options(kind, os.Getenv, os.Stdin)
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "Error:", err)
+
+				return exitWith(exitUsageError)
+			}
+
+			return exitWith(runImportConfigCmd(a.client.context(), opts, a.outFmt))
+		},
+	}
+
+	bindImportConfigFlags(cmd.Flags(), &f)
+	cmd.Flags().StringVar(&f.user, "source-user", "", "source user name (or "+envSourceUser+")")
+
+	flagFiles(cmd, "source-token-file")
+	flagFiles(cmd, "output")
+	flagEnum(cmd, "kind", declKinds()...)
+
+	return cmd
+}
+
+// newForeignConfigSource returns the reader of a Nexus or Artifactory source.
+func newForeignConfigSource(opts importConfigOptions) (interface {
+	read(ctx context.Context) (*foreignResult, error)
+}, error) {
+	base, err := url.Parse(opts.SourceURL)
+	if err != nil {
+		return nil, fmt.Errorf("%w: invalid source URL", errImportConfigUsage)
+	}
+
+	h := newSourceHTTP(base, opts.User, opts.Token, opts.HTTP)
+	h.retry = newRetrier(defaultImportRetries, defaultImportRetryMaxWait)
+
+	if opts.Source == kindNexus {
+		return &nexusConfig{http: h}, nil
+	}
+
+	return &artifactoryConfig{http: h}, nil
 }
