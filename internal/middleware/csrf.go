@@ -261,7 +261,10 @@ func (g *csrfGuard) seedCookie(w http.ResponseWriter, r *http.Request, session s
 	if session != "" {
 		want := CSRFTokenForSession(session)
 		if !have || !tokensEqual(current.Value, want) {
-			http.SetCookie(w, csrfCookie(want, publicurl.CookiePath(r.Context()), g.secure(r), int(auth.SessionAbsoluteLifetime().Seconds())))
+			http.SetCookie(
+				w,
+				csrfCookie(want, publicurl.CookiePath(r.Context()), g.secure(r), int(auth.SessionAbsoluteLifetime().Seconds())),
+			)
 		}
 
 		return
