@@ -56,6 +56,10 @@ func mavenStorage() storage.Storage {
 			ProtectExpr: `COALESCE((v.metadata->>'is_snapshot')::boolean, false)
 	 AND DENSE_RANK() OVER (PARTITION BY p.id, v.version
 	       ORDER BY v.metadata->>'snapshot_timestamp' DESC NULLS LAST, (v.metadata->>'snapshot_build_number')::int DESC NULLS LAST) = 1`,
+			SnapshotRankExpr: `CASE WHEN COALESCE((v.metadata->>'is_snapshot')::boolean, false)
+	 THEN DENSE_RANK() OVER (PARTITION BY p.id, v.version
+	       ORDER BY v.metadata->>'snapshot_timestamp' DESC NULLS LAST, (v.metadata->>'snapshot_build_number')::int DESC NULLS LAST)
+	 ELSE 0 END`,
 		},
 		Federation: &storage.Federation{Unit: storage.UnitFile},
 		Detail: storage.Detail{

@@ -446,3 +446,18 @@ func TestCleanupUpdateRuleTriState(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateRepoCleanupPolicyMaxUniqueSnapshots(t *testing.T) {
+	t.Parallel()
+
+	policy := &models.CleanupPolicy{Name: "p", MaxUniqueSnapshots: new(3)}
+
+	if err := validateRepoCleanupPolicy(policy, &models.Repository{Format: "maven"}); err != nil {
+		t.Errorf("maven: %v", err)
+	}
+
+	err := validateRepoCleanupPolicy(policy, &models.Repository{Format: "npm"})
+	if !errors.Is(err, models.ErrInvalidCleanupPolicy) {
+		t.Errorf("npm: err = %v, want ErrInvalidCleanupPolicy", err)
+	}
+}

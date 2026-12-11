@@ -1161,6 +1161,7 @@ export type CleanupPolicy = {
     enabled?: boolean;
     keep_since_days?: number | null;
     keep_downloaded_since_days?: number | null;
+    max_unique_snapshots?: number | null;
     name_pattern?: string;
     schedule_cron?: string;
     created_at?: string;
@@ -5217,6 +5218,10 @@ export type PostApiV1RepositoriesByNameCleanupPoliciesData = {
         name: string;
         enabled?: boolean;
         keep_since_days?: number;
+        /**
+         * Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept).
+         */
+        max_unique_snapshots?: number;
         name_pattern?: string;
         schedule_cron?: string;
         keep_last_n?: number;
@@ -12743,6 +12748,10 @@ export type PostApiV1ProjectsByProjectCleanupPoliciesData = {
         enabled?: boolean;
         keep_last_n?: number;
         keep_since_days?: number;
+        /**
+         * Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept).
+         */
+        max_unique_snapshots?: number;
         name_pattern?: string;
         schedule_cron?: string;
     };
@@ -12782,6 +12791,10 @@ export type PostApiV1ProjectsByProjectCleanupPoliciesDryRunData = {
         name?: string;
         keep_last_n?: number;
         keep_since_days?: number;
+        /**
+         * Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept).
+         */
+        max_unique_snapshots?: number | null;
         name_pattern?: string;
     };
     path: {
@@ -12883,6 +12896,10 @@ export type PutApiV1ProjectsByProjectCleanupPoliciesByIdData = {
         enabled?: boolean;
         keep_last_n?: number;
         keep_since_days?: number;
+        /**
+         * Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept).
+         */
+        max_unique_snapshots?: number;
         name_pattern?: string;
         schedule_cron?: string;
     };
@@ -14393,6 +14410,10 @@ export type PutApiV1RepositoriesByNameCleanupPoliciesByIdData = {
         enabled?: boolean;
         keep_last_n?: number;
         keep_since_days?: number;
+        /**
+         * Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept).
+         */
+        max_unique_snapshots?: number;
         name_pattern?: string;
         schedule_cron?: string;
     };
@@ -14451,6 +14472,10 @@ export type PostApiV1RepositoriesByNameCleanupPoliciesDryRunData = {
         name?: string;
         keep_last_n?: number;
         keep_since_days?: number;
+        /**
+         * Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept).
+         */
+        max_unique_snapshots?: number | null;
         name_pattern?: string;
     };
     path: {

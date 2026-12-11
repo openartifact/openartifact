@@ -258,6 +258,7 @@ Owners and global admins. Same fields and validation as a repository cleanup pol
 | `enabled` | boolean | no | - |
 | `keep_last_n` | integer | no | - |
 | `keep_since_days` | integer | no | - |
+| `max_unique_snapshots` | integer | no | Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept). Minimum: 1. |
 | `name` | string | no | - |
 | `name_pattern` | string | no | - |
 | `schedule_cron` | string | no | - |
@@ -291,6 +292,7 @@ Owners and global admins. Takes the body of a new project cleanup policy (the na
 |---|---|---|---|
 | `keep_last_n` | integer | no | Minimum: 1. |
 | `keep_since_days` | integer | no | Minimum: 1. |
+| `max_unique_snapshots` | integer | no | Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept). Nullable. Minimum: 1. |
 | `name` | string | no | - |
 | `name_pattern` | string | no | - |
 
@@ -324,6 +326,7 @@ Owners and global admins. Partial update.
 | `enabled` | boolean | no | - |
 | `keep_last_n` | integer | no | - |
 | `keep_since_days` | integer | no | - |
+| `max_unique_snapshots` | integer | no | Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept). Minimum: 1. |
 | `name` | string | no | - |
 | `name_pattern` | string | no | - |
 | `schedule_cron` | string | no | - |

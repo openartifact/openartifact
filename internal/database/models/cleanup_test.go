@@ -33,6 +33,9 @@ func TestCleanupPolicyValidate(t *testing.T) {
 		{"negative keep_since_days", CleanupPolicy{Name: "p", KeepSinceDays: new(-5)}, false},
 		{"bad regex", CleanupPolicy{Name: "p", KeepLastN: new(1), NamePattern: "("}, false},
 		{"bad cron", CleanupPolicy{Name: "p", KeepLastN: new(1), ScheduleCron: "every day"}, false},
+		{"max_unique_snapshots alone", CleanupPolicy{Name: "p", MaxUniqueSnapshots: new(5)}, true},
+		{"zero max_unique_snapshots", CleanupPolicy{Name: "p", KeepLastN: new(1), MaxUniqueSnapshots: new(0)}, false},
+		{"max_unique_snapshots past the column limit", CleanupPolicy{Name: "p", MaxUniqueSnapshots: new(math.MaxInt32 + 1)}, false},
 		{"downloaded unsupported", CleanupPolicy{Name: "p", KeepLastN: new(1), KeepDownloadedSinceDays: new(7)}, false},
 	}
 

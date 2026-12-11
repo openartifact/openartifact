@@ -37,6 +37,12 @@ func cleanupPolicyToModel(row dbsqlc.CleanupPolicy) *models.CleanupPolicy {
 		keepDownloadedSinceDays = &v
 	}
 
+	var maxUniqueSnapshots *int
+	if row.MaxUniqueSnapshots != nil {
+		v := int(*row.MaxUniqueSnapshots)
+		maxUniqueSnapshots = &v
+	}
+
 	var lastRunDeleted *int
 	if row.LastRunDeleted != nil {
 		v := int(*row.LastRunDeleted)
@@ -52,6 +58,7 @@ func cleanupPolicyToModel(row dbsqlc.CleanupPolicy) *models.CleanupPolicy {
 		KeepLastN:               keepLastN,
 		KeepSinceDays:           keepSinceDays,
 		KeepDownloadedSinceDays: keepDownloadedSinceDays,
+		MaxUniqueSnapshots:      maxUniqueSnapshots,
 		NamePattern:             derefStr(row.NamePattern),
 		ScheduleCron:            row.ScheduleCron,
 		LastRunAt:               lastRunAt,
@@ -82,6 +89,12 @@ func createCleanupPolicyParams(policy *models.CleanupPolicy) dbsqlc.CreateCleanu
 		keepDownloadedSinceDays = &v
 	}
 
+	var maxUniqueSnapshots *int32
+	if policy.MaxUniqueSnapshots != nil {
+		v := int32(*policy.MaxUniqueSnapshots) //nolint:gosec // G115: bounded by API
+		maxUniqueSnapshots = &v
+	}
+
 	return dbsqlc.CreateCleanupPolicyParams{
 		RepositoryID:            strPtr(policy.RepositoryID),
 		ProjectID:               strPtr(policy.ProjectID),
@@ -90,6 +103,7 @@ func createCleanupPolicyParams(policy *models.CleanupPolicy) dbsqlc.CreateCleanu
 		KeepLastN:               keepLastN,
 		KeepSinceDays:           keepSinceDays,
 		KeepDownloadedSinceDays: keepDownloadedSinceDays,
+		MaxUniqueSnapshots:      maxUniqueSnapshots,
 		NamePattern:             strPtr(policy.NamePattern),
 		ScheduleCron:            policy.ScheduleCron,
 	}
@@ -129,6 +143,12 @@ func (p *CleanupStore) UpdateCleanupPolicy(ctx context.Context, policy *models.C
 		keepDownloadedSinceDays = &v
 	}
 
+	var maxUniqueSnapshots *int32
+	if policy.MaxUniqueSnapshots != nil {
+		v := int32(*policy.MaxUniqueSnapshots) //nolint:gosec // G115: bounded by API
+		maxUniqueSnapshots = &v
+	}
+
 	updatedAt, err := p.q.UpdateCleanupPolicy(ctx, dbsqlc.UpdateCleanupPolicyParams{
 		ID:                      policy.ID,
 		Name:                    policy.Name,
@@ -136,6 +156,7 @@ func (p *CleanupStore) UpdateCleanupPolicy(ctx context.Context, policy *models.C
 		KeepLastN:               keepLastN,
 		KeepSinceDays:           keepSinceDays,
 		KeepDownloadedSinceDays: keepDownloadedSinceDays,
+		MaxUniqueSnapshots:      maxUniqueSnapshots,
 		NamePattern:             strPtr(policy.NamePattern),
 		ScheduleCron:            policy.ScheduleCron,
 	})

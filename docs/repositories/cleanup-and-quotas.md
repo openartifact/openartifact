@@ -44,16 +44,17 @@ Policies run on **every hosted format**: ansible, apk, cargo, composer, conan, c
 | `enabled` | bool | Scheduled runs happen only when `true`. Defaults to `false` on create; manual runs ignore it. |
 | `keep_last_n` | int ≥ 1 | Keep the newest N versions of each package. |
 | `keep_since_days` | int ≥ 1 | Keep everything created in the last N days. Age is the row's `created_at` (for imported artifacts, the preserved original creation time; see [Nexus/Artifactory migration](../migration/nexus-artifactory.md)). |
+| `max_unique_snapshots` | int ≥ 1 | Maven repositories only (`400` on other formats): keep at most the newest N unique snapshot builds (timestamped builds) of each `-SNAPSHOT` version. Release versions are not touched by this criterion, and the newest build is always kept. |
 | `keep_downloaded_since_days` | - | Rejected (`400`): download times are not tracked. |
 | `name_pattern` | regex | Optional Go regular expression matched (unanchored) against the package name; only matching packages are deleted. Empty matches all. |
 | `schedule_cron` | string | 5-field cron (`minute hour day-of-month month day-of-week`) or `@hourly`, `@daily`/`@midnight`, `@weekly`, `@monthly`, `@yearly`/`@annually`. Evaluated in **UTC**. Default (empty) `0 2 * * *`. An unparsable stored schedule falls back to a 24 h interval. |
 | `last_run_at`, `last_run_deleted`, `last_run_error` | read-only | Outcome of the last run. |
 
-At least one of `keep_last_n` or `keep_since_days` is required; zero or negative values are rejected (they would select everything). Violations are `400 validation_failed`.
+At least one of `keep_last_n`, `keep_since_days` or `max_unique_snapshots` is required; zero or negative values are rejected (they would select everything). Violations are `400 validation_failed`.
 
 ### What gets deleted
 
-- A version is deleted when it is outside the newest `keep_last_n` versions of its package **and** older than `keep_since_days` (a criterion that is not set does not protect anything). It is kept when either criterion protects it; `name_pattern` then restricts the selection.
+- A version is deleted when it is outside the newest `keep_last_n` versions of its package **and** older than `keep_since_days` **and**, with `max_unique_snapshots`, a snapshot build outside the newest N builds of its version (a criterion that is not set does not protect anything). It is kept when either criterion protects it; `name_pattern` then restricts the selection.
 - Versions are ranked per package: by name and architecture for rpm, by name, architecture and distribution for deb, by name (module path for go, package id for nuget) otherwise. A newer `arm64` build therefore never evicts the only `amd64` one. Files sharing a version (for example a PyPI sdist and wheel) count as one version.
 - Selected versions go through the same path as an API delete. With the default [trash](../operations/trash.md) retention they are **moved to the trash** (`deleted_at` is stamped; the audit entry says `moved to trash`): they disappear from the repository like any deleted item, can be restored, and keep their blob until the purge worker removes them. When the repository's `trash_retention_days` is `0` the row is deleted at once and each blob is removed from storage only if no other row still references it (blobs are deduplicated across repositories).
 - A repository with `immutable_releases` enabled never loses a released version to a policy: release versions are skipped (see [immutable releases](../operations/trash.md#immutable-releases)); only pre-releases and snapshots are eligible.

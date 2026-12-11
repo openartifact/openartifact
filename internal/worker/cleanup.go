@@ -460,8 +460,10 @@ const maxKeepSinceDays = 1_000_000
 
 // selectCandidates returns the rows the policy would delete. A row is selected
 // when it is outside the newest keep_last_n versions of its package (if set)
-// AND older than keep_since_days (if set), i.e. it is kept when either
-// criterion protects it; name_pattern then restricts the selection.
+// AND older than keep_since_days (if set) AND, with max_unique_snapshots, a
+// snapshot build outside the newest that many of its version (releases are
+// never selected by that criterion), i.e. it is kept when either criterion
+// protects it; name_pattern then restricts the selection.
 func (w *CleanupWorker) selectCandidates(ctx context.Context, policy *models.CleanupPolicy, t cleanupTable) ([]cleanupCandidate, error) {
 	var nameRegex *regexp.Regexp
 
@@ -485,6 +487,11 @@ func (w *CleanupWorker) selectCandidates(ctx context.Context, policy *models.Cle
 	if policy.KeepSinceDays != nil {
 		args = append(args, min(*policy.KeepSinceDays, maxKeepSinceDays))
 		conds = append(conds, fmt.Sprintf("created_at < now() - make_interval(days => $%d)", len(args)))
+	}
+
+	if policy.MaxUniqueSnapshots != nil {
+		args = append(args, *policy.MaxUniqueSnapshots)
+		conds = append(conds, fmt.Sprintf("srk > $%d", len(args)))
 	}
 
 	rows, err := w.db.GetDB().QueryContext(ctx, t.sql().query(conds), args...)
