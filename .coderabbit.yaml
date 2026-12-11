@@ -23,7 +23,8 @@ reviews:
     ignore_usernames: ["dependabot[bot]", "renovate[bot]"]
 
   # Generated, vendored or translated files: changes come from a generator or
-  # the translation workflow, and CI already fails on drift.
+  # the translation workflow, and CI already fails on drift. Exclusions only: a
+  # single pattern without "!" turns the list into an allow-list.
   path_filters:
     - "!internal/database/dbsqlc/**"
     - "!internal/api/openapi.json"
@@ -32,8 +33,16 @@ reviews:
     - "!web/src/lib/*.generated.ts"
     - "!docs/reference/**"
     - "!docs/zh/**"
-    - "!web/src/i18n/locales/**"
-    - "web/src/i18n/locales/en/**"
+    - "!web/src/i18n/locales/de/**"
+    - "!web/src/i18n/locales/es/**"
+    - "!web/src/i18n/locales/fr/**"
+    - "!web/src/i18n/locales/it/**"
+    - "!web/src/i18n/locales/ja/**"
+    - "!web/src/i18n/locales/ko/**"
+    - "!web/src/i18n/locales/pl/**"
+    - "!web/src/i18n/locales/pt-BR/**"
+    - "!web/src/i18n/locales/uk/**"
+    - "!web/src/i18n/locales/zh-Hans/**"
     - "!**/go.sum"
     - "!web/bun.lock"
     - "!internal/vuln/scanners_manifest.json"
