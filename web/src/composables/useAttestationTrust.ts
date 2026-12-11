@@ -8,7 +8,7 @@ import { formToTrust, trustToForm, type TrustForm } from '../lib/attestations'
 import { useToastStore } from '../stores/toast'
 import { t, tpn } from '../i18n'
 
-const empty = (): TrustForm => ({ keys: [], roots: [], identities: [], requireProvenance: false })
+const empty = (): TrustForm => ({ keys: [], roots: [], identities: [], tlog: 'off', rekorKeys: [], requireProvenance: false })
 
 /** The attestation trust of one docker repository: load, edit, save (the server's validation message is kept) and re-verify. */
 export function useAttestationTrust(repo: () => string) {

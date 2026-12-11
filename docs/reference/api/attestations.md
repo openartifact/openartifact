@@ -16,7 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 Get the attestation trust configuration
 
-Returns the keys, Fulcio roots and identities a repository's attestations are verified against. Needs manage, or maintainer/owner of the repository's project.
+Returns the keys, Fulcio roots and identities, the transparency log policy and the Rekor keys a repository's attestations are verified against. Needs manage, or maintainer/owner of the repository's project.
 
 **Parameters**
 
@@ -36,7 +36,7 @@ Returns the keys, Fulcio roots and identities a repository's attestations are ve
 
 Set the attestation trust configuration
 
-Replaces the trust configuration of a docker repository. Keys and roots are PEM documents; Fulcio needs both roots and identities; every identity needs an issuer and exactly one of `subject` and `subject_regexp` (matched against the whole subject). Already indexed attestations keep their verdict until reverified. Needs manage, or maintainer/owner of the repository's project.
+Replaces the trust configuration of a docker repository. Keys and roots are PEM documents; Fulcio needs both roots and identities; every identity needs an issuer and exactly one of `subject` and `subject_regexp` (matched against the whole subject); `tlog` `warn` or `require` needs `rekor_keys`. Already indexed attestations keep their verdict until reverified. Needs manage, or maintainer/owner of the repository's project.
 
 **Parameters**
 

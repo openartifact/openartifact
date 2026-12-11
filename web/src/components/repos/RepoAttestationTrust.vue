@@ -62,6 +62,24 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </AppButton>
       </fieldset>
 
+      <fieldset class="space-y-2">
+        <legend class="text-sm font-medium text-foreground">{{ t('repos.trust.tlog') }}</legend>
+        <p class="text-xs text-muted">{{ t('repos.trust.tlog.hint') }}</p>
+        <FormField :label="t('repos.trust.tlog.policy')" id="trust-tlog">
+          <select id="trust-tlog" v-model="form.tlog" :class="INPUT_CLASS" data-testid="trust-tlog">
+            <option value="off">{{ t('repos.trust.tlog.off') }}</option>
+            <option value="warn">{{ t('repos.trust.tlog.warn') }}</option>
+            <option value="require">{{ t('repos.trust.tlog.require') }}</option>
+          </select>
+        </FormField>
+        <p class="text-xs text-muted">{{ t(`repos.trust.tlog.${form.tlog}.hint`) }}</p>
+        <div v-for="(_, i) in form.rekorKeys" :key="i" class="flex items-start gap-2">
+          <textarea v-model="form.rekorKeys[i]" rows="4" spellcheck="false" :aria-label="tp('repos.trust.rekor.entry', { n: i + 1 })" :class="MONO_INPUT_CLASS" data-testid="trust-rekor-key" />
+          <AppButton variant="secondary" size="sm" @click="form.rekorKeys.splice(i, 1)">{{ t('repos.trust.remove') }}</AppButton>
+        </div>
+        <AppButton variant="secondary" size="sm" data-testid="trust-add-rekor-key" @click="form.rekorKeys.push('')">{{ t('repos.trust.rekor.add') }}</AppButton>
+      </fieldset>
+
       <div class="flex items-start gap-3">
         <AppToggle v-model="form.requireProvenance" labelledby="trust-require-label" />
         <div>

@@ -38,8 +38,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             :label="(row as ImageAttestation).verified ? t('artifact.attestations.verified') : t('artifact.attestations.notVerified')"
             :variant="(row as ImageAttestation).verified ? 'success' : 'warning'"
           />
-          <span v-if="!(row as ImageAttestation).verified && (row as ImageAttestation).verify_error" class="text-xs text-muted" data-testid="verify-error">
+          <StatusBadge
+            v-if="tlogVariant((row as ImageAttestation).tlog_status)"
+            :label="tlogLabel(row as ImageAttestation)"
+            :variant="tlogVariant((row as ImageAttestation).tlog_status) ?? 'neutral'"
+            data-testid="tlog-status"
+          />
+          <span v-if="(row as ImageAttestation).verify_error" class="text-xs text-muted" data-testid="verify-error">
             {{ (row as ImageAttestation).verify_error }}
+          </span>
+          <span v-if="(row as ImageAttestation).tlog_log_index !== undefined" class="text-xs text-muted" data-testid="tlog-index">
+            {{ tlogEntry(row as ImageAttestation) }}
           </span>
         </div>
       </template>
@@ -80,8 +89,8 @@ import StateBlock from './ui/StateBlock.vue'
 import type { ImageAttestation } from '../api/attestations'
 import { useImageAttestations } from '../composables/useImageAttestations'
 import { formatDateTime } from '../lib/datetime'
-import { predicateLabel } from '../lib/attestations'
-import { t } from '../i18n'
+import { predicateLabel, tlogVariant } from '../lib/attestations'
+import { t, tp } from '../i18n'
 
 const props = defineProps<{
   repo: string
@@ -105,6 +114,14 @@ const columns = computed<ListColumn[]>(() => [
   { key: 'created', label: t('artifact.attestations.col.created'), dropOrder: 1 },
   { key: 'actions', label: t('common.actions'), actions: true },
 ])
+
+function tlogLabel(row: ImageAttestation): string {
+  return row.tlog_status ? t(`artifact.attestations.tlog.${row.tlog_status}`) : ''
+}
+
+function tlogEntry(row: ImageAttestation): string {
+  return tp('artifact.attestations.tlog.entry', { index: row.tlog_log_index ?? 0 })
+}
 
 function predicateText(row: ImageAttestation): string {
   const label = predicateLabel(row.predicate_type)

@@ -36,6 +36,9 @@ func attestationFromRow(r dbsqlc.OciAttestation) *models.OCIAttestation {
 		Verified:          r.Verified,
 		VerifyError:       r.VerifyError,
 		PayloadBlob:       r.PayloadBlob,
+		TlogStatus:        r.TlogStatus,
+		TlogLogIndex:      r.TlogLogIndex,
+		TlogIntegratedAt:  r.TlogIntegratedAt,
 		CreatedAt:         r.CreatedAt,
 		UpdatedAt:         r.UpdatedAt,
 	}
@@ -65,6 +68,9 @@ func (p *AttestationStore) UpsertOCIAttestation(ctx context.Context, a *models.O
 		Verified:          a.Verified,
 		VerifyError:       a.VerifyError,
 		PayloadBlob:       a.PayloadBlob,
+		TlogStatus:        a.TlogStatus,
+		TlogLogIndex:      a.TlogLogIndex,
+		TlogIntegratedAt:  a.TlogIntegratedAt,
 		CreatedAt:         created,
 	})
 	if err != nil {
@@ -131,10 +137,16 @@ func (p *AttestationStore) ListOCIAttestationsPage(
 }
 
 // HasVerifiedOCIAttestation reports whether a verified attestation of one of the
-// predicate types is indexed for the manifest digest.
-func (p *AttestationStore) HasVerifiedOCIAttestation(ctx context.Context, repoID, subject string, predicateTypes []string) (bool, error) {
+// predicate types is indexed for the manifest digest; with requireTlog only one
+// whose transparency log entry verified with an inclusion proof counts.
+func (p *AttestationStore) HasVerifiedOCIAttestation(
+	ctx context.Context,
+	repoID, subject string,
+	predicateTypes []string,
+	requireTlog bool,
+) (bool, error) {
 	ok, err := p.q.HasVerifiedOCIAttestation(ctx, dbsqlc.HasVerifiedOCIAttestationParams{
-		RepositoryID: repoID, SubjectDigest: subject, PredicateTypes: predicateTypes,
+		RepositoryID: repoID, SubjectDigest: subject, PredicateTypes: predicateTypes, RequireTlog: requireTlog,
 	})
 	if err != nil {
 		return false, fmt.Errorf("failed to check verified attestation: %w", err)

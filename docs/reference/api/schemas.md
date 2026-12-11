@@ -152,7 +152,9 @@ Includes all fields of [ExploitAnnotation](#exploitannotation).
 | `fulcio.identities[].subject_regexp` | string | no | - |
 | `fulcio.roots` | array of string | no | PEM certificates of the trusted Fulcio roots |
 | `keys` | array of string | no | PEM public keys (PKIX; ECDSA, RSA or Ed25519) |
-| `require_verified_provenance` | boolean | no | Refuse to promote a docker image without verified SLSA provenance (PROVENANCE_REQUIRED); pushes are never blocked |
+| `rekor_keys` | array of string | no | PEM public keys of the Rekor logs whose entries are believed (the public Sigstore log publishes its key at `/api/v1/log/publicKey`) |
+| `require_verified_provenance` | boolean | no | Refuse to promote a docker image without verified SLSA provenance (PROVENANCE_REQUIRED); pushes are never blocked. With `tlog` `require` on the source repository the provenance must also have a verified log entry |
+| `tlog` | string | no | Transparency log policy. `off` ignores log entries and judges keyless signatures when first seen. `warn` verifies the Rekor entry of the Sigstore bundle (or cosign bundle annotation) offline and judges Fulcio certificates at its signed time, but a signature without a valid entry still verifies and the problem is reported in `verify_error`. `require` refuses a signature, keyed or keyless, unless its entry verified with an inclusion proof. `warn` and `require` need at least one of `rekor_keys`. One of: `off`, `warn`, `require`. Default: `off`. |
 
 ### AuditEntry
 
@@ -1145,7 +1147,7 @@ Result of POST .../license/scan: the recorded license scan plus the policy viola
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `created_at` | string (date-time) | yes | When the envelope was first seen; keyless certificates are judged at this time |
+| `created_at` | string (date-time) | yes | When the envelope was first seen; keyless certificates are judged at this time unless a transparency log entry gives a signed time |
 | `digest` | string | yes | Digest of the envelope layer |
 | `image` | string | yes | - |
 | `issuer` | string | yes | OIDC issuer recorded in the certificate |
@@ -1153,8 +1155,11 @@ Result of POST .../license/scan: the recorded license scan plus the policy viola
 | `predicate_type` | string | yes | - |
 | `signer_identity` | string | yes | Certificate SAN (keyless), or key:`<sha256 of the DER public key>` for a trusted static key; empty when unknown |
 | `subject` | string | yes | Digest of the image manifest the attachment is about |
+| `tlog_integrated_at` | string (date-time) | no | Time the log signed it integrated the entry (the signed entry timestamp); keyless certificates are judged at this time. Absent when the entry has no signed entry timestamp |
+| `tlog_log_index` | integer (int64) | no | Index of the verified log entry in the Rekor log; present with `tlog_status` `verified` or `signed_timestamp` |
+| `tlog_status` | string | yes | Outcome of checking the Rekor transparency log entry the attachment carries, offline: `verified` (inclusion proof under a checkpoint the trusted log signed), `signed_timestamp` (only the signed entry timestamp verified), `missing` (no entry), `invalid` (entries that do not verify or do not record this signature). Empty when the repository's `tlog` policy was `off` when the attachment was verified. One of: ``, `verified`, `signed_timestamp`, `missing`, `invalid`. |
 | `verified` | boolean | yes | - |
-| `verify_error` | string | yes | Why the attachment did not verify; empty when it did |
+| `verify_error` | string | yes | Why the attachment did not verify; empty when it did. With the repository's `tlog` policy `warn` it also holds the warning about the transparency log entry of an attachment that did verify |
 
 ### OIDCCondition
 

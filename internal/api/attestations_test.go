@@ -63,13 +63,24 @@ func (d attIndexDB) Get(context.Context, string) (io.ReadCloser, error) {
 	return io.NopCloser(bytes.NewReader(d.payload)), nil
 }
 
+func checkTlogFields(t *testing.T, a map[string]any, index int64, integrated time.Time) {
+	t.Helper()
+
+	if a["tlog_status"] != models.TlogVerified || a["tlog_log_index"] != float64(index) ||
+		a["tlog_integrated_at"] != integrated.Format(time.RFC3339Nano) {
+		t.Errorf("transparency log fields = %v %v %v", a["tlog_status"], a["tlog_log_index"], a["tlog_integrated_at"])
+	}
+}
+
 func TestAttestationsReadEndpoints(t *testing.T) {
 	subject := "sha256:" + strings.Repeat("a", 64)
 	digest := "sha256:" + strings.Repeat("e", 64)
 	repo := &models.Repository{ID: "repo-1", Name: "images", Format: "docker"}
+	logIndex, integrated := int64(42), time.Unix(1700000100, 0).UTC()
 	row := &models.OCIAttestation{
 		RepositoryID: repo.ID, Image: "app", SubjectDigest: subject, AttestationDigest: digest, Kind: models.AttestationKindSignature,
 		PredicateType: attestation.PredicateSimpleSigning, SignerIdentity: "key:abc", Verified: true, CreatedAt: time.Unix(1700000000, 0),
+		TlogStatus: models.TlogVerified, TlogLogIndex: &logIndex, TlogIntegratedAt: &integrated,
 	}
 	db := attIndexDB{row: row, payload: []byte(`{"critical":{}}`)}
 	h := NewOCIAttestationsHandler(
@@ -113,6 +124,8 @@ func TestAttestationsReadEndpoints(t *testing.T) {
 				t.Errorf("attestation has no %q", k)
 			}
 		}
+
+		checkTlogFields(t, a, logIndex, integrated)
 	})
 
 	t.Run("list of an image without attachments is empty", func(t *testing.T) {

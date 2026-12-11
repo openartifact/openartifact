@@ -6,6 +6,12 @@ import { JSON_HEADERS, request } from './client'
 
 export type AttestationKind = 'signature' | 'attestation' | 'sbom'
 
+/** What checking the Rekor entry of an attachment found; empty when the repository did not check the log. */
+export type TlogStatus = '' | 'verified' | 'signed_timestamp' | 'missing' | 'invalid'
+
+/** How a repository treats the transparency log entry of a signature: ignore it, report a problem, or refuse the signature. */
+export type TlogPolicy = 'off' | 'warn' | 'require'
+
 /** One signature, attestation or SBOM attached to an image (an OCI referrer of its manifest). */
 export interface ImageAttestation {
   digest: string
@@ -17,6 +23,9 @@ export interface ImageAttestation {
   issuer?: string
   verified: boolean
   verify_error?: string
+  tlog_status: TlogStatus
+  tlog_log_index?: number
+  tlog_integrated_at?: string
   created_at: string
 }
 
@@ -36,6 +45,8 @@ export interface FulcioTrust {
 export interface AttestationTrust {
   keys: string[]
   fulcio?: FulcioTrust
+  tlog: TlogPolicy
+  rekor_keys: string[]
   require_verified_provenance: boolean
 }
 

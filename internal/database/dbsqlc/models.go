@@ -742,6 +742,12 @@ type OciAttestation struct {
 	// When the envelope was first seen; the verification time of a short-lived Fulcio certificate
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+	// Transparency log check: verified (inclusion proof and signed checkpoint), signed_timestamp (signed entry timestamp only), missing, invalid; empty when the repository did not check the log
+	TlogStatus string `db:"tlog_status" json:"tlog_status"`
+	// Global index of the Rekor entry, set when it verified
+	TlogLogIndex *int64 `db:"tlog_log_index" json:"tlog_log_index"`
+	// Time the log signed it integrated the entry (signed entry timestamp); the time a Fulcio certificate is judged at
+	TlogIntegratedAt *time.Time `db:"tlog_integrated_at" json:"tlog_integrated_at"`
 }
 
 // Rules exchanging a CI OIDC ID token for a short-lived token of a service account.
