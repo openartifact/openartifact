@@ -32,7 +32,7 @@ type tierItems struct {
 // converts each canonical item with toLive.
 func tierLives(ctx context.Context, env *Env, path, what string, toLive func(map[string]any) *Live) ([]*Live, error) {
 	var resp tierItems
-	if err := env.Client.Get(ctx, path, &resp); err != nil {
+	if err := GetJSON(ctx, env.Client, path, &resp); err != nil {
 		return nil, fmt.Errorf("list %s: %w", what, err)
 	}
 
@@ -108,15 +108,15 @@ func (tierKind) Create(ctx context.Context, env *Env, o *Object) (string, error)
 	body := Pick(o.Spec, "backend", "rank", "promote_on_read")
 	body["name"] = o.Name
 
-	return env.Client.create(ctx, tierPath, body, "storage tier", o.Name)
+	return create(ctx, env.Client, tierPath, body, "storage tier", o.Name)
 }
 
 func (tierKind) Update(ctx context.Context, env *Env, live *Live, _ *Object, changes []Change) (string, error) {
-	return env.Client.updateChanges(ctx, http.MethodPatch, tierPath+"/"+PathEscape(live.Key), live, changes, "storage tier")
+	return updateChanges(ctx, env.Client, http.MethodPatch, tierPath+"/"+PathEscape(live.Key), live, changes, "storage tier")
 }
 
 func (tierKind) Delete(ctx context.Context, env *Env, live *Live) error {
-	return env.Client.remove(ctx, tierPath+"/"+PathEscape(live.Key), "storage tier", live.Key)
+	return remove(ctx, env.Client, tierPath+"/"+PathEscape(live.Key), "storage tier", live.Key)
 }
 
 // ---- TierPolicy ----
@@ -213,7 +213,7 @@ func (policyKind) Create(ctx context.Context, env *Env, o *Object) (string, erro
 	body := Pick(o.Spec, policyFields()...)
 	body["name"] = o.Name
 
-	return env.Client.create(ctx, policyPath, body, "tier policy", o.Name)
+	return create(ctx, env.Client, policyPath, body, "tier policy", o.Name)
 }
 
 // Update merges the changes into the live policy and PUTs the whole input,
@@ -230,9 +230,9 @@ func (policyKind) Update(ctx context.Context, env *Env, live *Live, _ *Object, c
 		body[c.Path] = c.New
 	}
 
-	return env.Client.update(ctx, http.MethodPut, policyPath+"/"+PathEscape(live.ID), body, live, "tier policy")
+	return update(ctx, env.Client, http.MethodPut, policyPath+"/"+PathEscape(live.ID), body, live, "tier policy")
 }
 
 func (policyKind) Delete(ctx context.Context, env *Env, live *Live) error {
-	return env.Client.remove(ctx, policyPath+"/"+PathEscape(live.ID), "tier policy", live.Key)
+	return remove(ctx, env.Client, policyPath+"/"+PathEscape(live.ID), "tier policy", live.Key)
 }

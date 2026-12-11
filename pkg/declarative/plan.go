@@ -17,9 +17,13 @@ import (
 
 // Plan-time problems; each makes the whole plan unapplicable.
 var (
-	errAmbiguous  = errors.New("ambiguous")
-	errImmutable  = errors.New("immutable field(s)")
-	errMissingRef = errors.New("missing reference")
+	// ErrAmbiguous: several objects on the server share one name.
+	ErrAmbiguous = errors.New("ambiguous")
+	// ErrImmutable: the desired state changes a field that cannot change on an
+	// existing object.
+	ErrImmutable = errors.New("immutable field(s)")
+	// ErrMissingRef: an object references one that exists nowhere.
+	ErrMissingRef = errors.New("missing reference")
 )
 
 // Action is what the plan does to one object.
@@ -178,7 +182,7 @@ func planObject(in PlanInput, k Kind, o *Object, key string, live []*Live) *Item
 	case 1:
 	default:
 		it.Action = ActionUnchanged
-		it.Err = fmt.Errorf("%w: %d objects on the server share this name; rename or delete the duplicates", errAmbiguous, len(live))
+		it.Err = fmt.Errorf("%w: %d objects on the server share this name; rename or delete the duplicates", ErrAmbiguous, len(live))
 
 		return it
 	}
@@ -193,7 +197,7 @@ func planObject(in PlanInput, k Kind, o *Object, key string, live []*Live) *Item
 		it.Err = fmt.Errorf(
 			"%w %s cannot be changed on an existing object; revert the manifest, or delete the object "+
 				"(oa apply --prune after removing it, or via the API) and apply again to recreate it",
-			errImmutable,
+			ErrImmutable,
 			strings.Join(res.Immutable, ", "),
 		)
 	}
@@ -358,7 +362,7 @@ func checkRefs(in PlanInput, plan *Plan, desiredKeys map[string]bool, deletes []
 
 			it.Err = fmt.Errorf(
 				"%w: %s references %s %q, which is in neither the manifests nor on the server",
-				errMissingRef,
+				ErrMissingRef,
 				r.Field,
 				strings.Join(r.kinds(), " or "),
 				r.Key,

@@ -11,7 +11,7 @@ import (
 	"io"
 	"os"
 
-	"github.com/openartifact/openartifact/internal/declarative"
+	"github.com/openartifact/openartifact/pkg/declarative"
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 )

@@ -20,7 +20,7 @@ import (
 	"github.com/spf13/pflag"
 	"go.yaml.in/yaml/v3"
 
-	"github.com/openartifact/openartifact/internal/declarative"
+	"github.com/openartifact/openartifact/pkg/declarative"
 )
 
 // `oa import config` carries the configuration of a running OpenArtifact

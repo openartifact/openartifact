@@ -213,6 +213,14 @@ Secrets work differently from the CLI: the server never reads its own environmen
 - Artifacts, tokens, scans and audit data are not configuration and are not managed here.
 - Directories are scanned for `*.yaml` and `*.yml` only. A JSON manifest works through `-f -` (JSON is valid YAML).
 
+## Embedding the engine
+
+The engine behind these commands is the public Go package `github.com/openartifact/openartifact/pkg/declarative`, so other controllers reconcile with exactly the semantics of `oa apply` and `oa diff`:
+
+- `Load`, `Prepare`, `Execute` and `Export` drive whole manifest sets (what the commands do).
+- `Reconciler` observes, creates, updates and deletes one object at a time (`ParseObject` turns a manifest document into the `Object`). It writes no ownership markers and never prunes: the caller owns that bookkeeping.
+- The server is reached through the small `API` interface (`Do`); `NewClient` is the HTTP implementation, any other implementation (an in-memory fake, a client with extra middleware) plugs in the same way.
+
 ## GitOps
 
 The container image ships `oa` at `/usr/local/bin/oa`, so the manifests can be applied from the same image that runs the server. Keep the manifests in a ConfigMap or a Git repository, the administrator token and secret values in a Secret, and run `oa apply` after every install or upgrade. The command is idempotent, so running it on every sync is safe.

@@ -290,7 +290,7 @@ func (oidcPolicyKind) List(ctx context.Context, env *Env) ([]*Live, error) {
 		Data []oidcPolicyResponse `json:"data"`
 	}
 
-	if err := env.Client.Get(ctx, oidcPoliciesPath, &resp); err != nil {
+	if err := GetJSON(ctx, env.Client, oidcPoliciesPath, &resp); err != nil {
 		return nil, fmt.Errorf("list OIDC trust policies: %w", err)
 	}
 
@@ -312,7 +312,7 @@ func (oidcPolicyKind) Create(ctx context.Context, env *Env, o *Object) (string, 
 	body["name"] = o.Name
 	body["service_account_id"] = accountID
 
-	return env.Client.create(ctx, oidcPoliciesPath, body, "OIDC trust policy", o.Name)
+	return create(ctx, env.Client, oidcPoliciesPath, body, "OIDC trust policy", o.Name)
 }
 
 // Update sends the changed fields; a changed condition resends all of them, as
@@ -339,9 +339,9 @@ func (oidcPolicyKind) Update(ctx context.Context, env *Env, live *Live, o *Objec
 		return live.ID, nil
 	}
 
-	return env.Client.update(ctx, http.MethodPatch, oidcPoliciesPath+"/"+PathEscape(live.ID), body, live, "OIDC trust policy")
+	return update(ctx, env.Client, http.MethodPatch, oidcPoliciesPath+"/"+PathEscape(live.ID), body, live, "OIDC trust policy")
 }
 
 func (oidcPolicyKind) Delete(ctx context.Context, env *Env, live *Live) error {
-	return env.Client.remove(ctx, oidcPoliciesPath+"/"+PathEscape(live.ID), "OIDC trust policy", live.Key)
+	return remove(ctx, env.Client, oidcPoliciesPath+"/"+PathEscape(live.ID), "OIDC trust policy", live.Key)
 }

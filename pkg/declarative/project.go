@@ -196,7 +196,7 @@ func (projectKind) List(ctx context.Context, env *Env) ([]*Live, error) {
 		Projects []projectResponse `json:"projects"`
 	}
 
-	if err := env.Client.Get(ctx, projectsPath+"?all=true", &resp); err != nil {
+	if err := GetJSON(ctx, env.Client, projectsPath+"?all=true", &resp); err != nil {
 		return nil, fmt.Errorf("list projects: %w", err)
 	}
 
@@ -243,7 +243,7 @@ func projectRoleRows(
 ) ([]any, error) {
 	var resp map[string][]projectRoleRow
 
-	if err := env.Client.Get(ctx, projectPath(project)+"/"+kind, &resp); err != nil {
+	if err := GetJSON(ctx, env.Client, projectPath(project)+"/"+kind, &resp); err != nil {
 		return nil, fmt.Errorf("list %s of project %q: %w", kind, project, err)
 	}
 
@@ -290,7 +290,7 @@ func (projectKind) Create(ctx context.Context, env *Env, o *Object) (string, err
 		created.Spec["members"] = []any{map[string]any{"username": owner, "role": projectRoleOwner}}
 	}
 
-	id, err := env.Client.create(ctx, projectsPath, body, "project", o.Name)
+	id, err := create(ctx, env.Client, projectsPath, body, "project", o.Name)
 	if err != nil {
 		return "", err
 	}
@@ -460,5 +460,5 @@ func projectReconcileGroups(ctx context.Context, env *Env, o *Object, live *Live
 }
 
 func (projectKind) Delete(ctx context.Context, env *Env, live *Live) error {
-	return env.Client.remove(ctx, projectPath(live.Key), "project", live.Key)
+	return remove(ctx, env.Client, projectPath(live.Key), "project", live.Key)
 }

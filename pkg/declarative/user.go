@@ -120,7 +120,7 @@ func (userKind) Create(ctx context.Context, env *Env, o *Object) (string, error)
 
 	body["username"] = o.Name
 
-	id, err := env.Client.create(ctx, usersPath, body, "user", o.Name)
+	id, err := create(ctx, env.Client, usersPath, body, "user", o.Name)
 	if err != nil {
 		return "", err
 	}
@@ -140,5 +140,5 @@ func (userKind) Update(ctx context.Context, env *Env, live *Live, o *Object, cha
 }
 
 func (userKind) Delete(ctx context.Context, env *Env, live *Live) error {
-	return env.Client.remove(ctx, usersPath+"/"+PathEscape(live.ID), "user", live.Key)
+	return remove(ctx, env.Client, usersPath+"/"+PathEscape(live.ID), "user", live.Key)
 }
