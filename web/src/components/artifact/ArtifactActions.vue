@@ -107,6 +107,7 @@ import { deletePackage, downloadPackage } from '../../api/repositories'
 import { useArtifactContext } from '../../composables/useArtifact'
 import { useFloating, type ElementRef } from '../../composables/useFloating'
 import { vTooltip } from '../../lib/tooltip'
+import { publicOrigin } from '../../lib/basePath'
 import { artifactPath } from '../../lib/artifactPath'
 import { primaryFile } from '../../lib/artifactVersions'
 import { supportsPackageDelete } from '../../lib/formats'
@@ -149,7 +150,7 @@ async function download(): Promise<void> {
 
 async function copyPermalink(): Promise<void> {
   if (!entry.value) return
-  const url = new URL(artifactPath(ctx.repoName.value, pkgName.value, entry.value.version), window.location.origin).href
+  const url = publicOrigin() + artifactPath(ctx.repoName.value, pkgName.value, entry.value.version)
   try {
     await navigator.clipboard.writeText(url)
     toasts.success(t('artifact.action.permalinkCopied'))

@@ -8,6 +8,7 @@ import { useBrandingStore } from '../stores/branding'
 import { useToastStore } from '../stores/toast'
 import { t } from '../i18n'
 import { safeNextPath } from '../lib/safeRedirect'
+import { BASE_PATH } from '../lib/basePath'
 import { resolveCrumbs } from '../lib/crumbs'
 import { findSettingsSection } from '../lib/settingsSections'
 import { homeRoutes } from './routes/home'
@@ -42,7 +43,8 @@ const routes: RouteRecordRaw[] = [
 
 const router = createRouter({
   // The demo build is static files on a host without SPA fallback: the route lives in the hash so a reload of a deep link works.
-  history: import.meta.env.MODE === 'demo' ? createWebHashHistory(import.meta.env.BASE_URL) : createWebHistory(),
+  // The server may be published under a path prefix (BASE_PATH): the routes live below it.
+  history: import.meta.env.MODE === 'demo' ? createWebHashHistory(import.meta.env.BASE_URL) : createWebHistory(BASE_PATH || undefined),
   routes,
 })
 

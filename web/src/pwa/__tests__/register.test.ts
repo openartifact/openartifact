@@ -306,4 +306,15 @@ describe('retireServiceWorkers', () => {
     const failing = { getRegistrations: () => Promise.resolve([{ unregister: () => Promise.reject(new Error('busy')) }]) }
     await retireServiceWorkers(failing as unknown as ServiceWorkerContainer)
   })
+
+  it('under a path prefix unregisters only the workers below it', async () => {
+    const dropped: string[] = []
+    const reg = (scope: string) => ({ scope, unregister: () => (dropped.push(scope), Promise.resolve(true)) })
+    const container = {
+      getRegistrations: () =>
+        Promise.resolve([reg('https://h.example/'), reg('https://h.example/artifacts/'), reg('https://h.example/artifactsx/')]),
+    }
+    await retireServiceWorkers(container as unknown as ServiceWorkerContainer, '/artifacts')
+    expect(dropped).toEqual(['https://h.example/artifacts/'])
+  })
 })

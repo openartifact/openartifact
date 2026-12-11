@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { request, JSON_HEADERS } from './client'
+import { withBase } from '../lib/basePath'
 
 export type BackupType = 'full' | 'metadata-only'
 
@@ -27,9 +28,9 @@ export async function createBackup(type: BackupType): Promise<void> {
   await request(BASE, { method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ type }) })
 }
 
-/** Direct download link of a completed backup archive. */
+/** Direct download link of a completed backup archive (an href: below the base path). */
 export function backupDownloadUrl(id: string): string {
-  return `${BASE}/${encodeURIComponent(id)}/download`
+  return withBase(`${BASE}/${encodeURIComponent(id)}/download`)
 }
 
 /**

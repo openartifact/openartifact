@@ -101,6 +101,10 @@ func (a *app) newHTTPServer() *api.HTTPServer {
 func (a *app) addBaseMiddleware(srv *api.HTTPServer) {
 	cfg := a.cfg
 
+	// Published under a path prefix (BASE_URL https://host/prefix): first, so
+	// every later middleware (the artifact sandbox headers, the MCP Origin
+	// check, RBAC) and the router see the path without it.
+	srv.AddMiddleware(publicurl.PrefixMiddleware(publicurl.PathPrefix(cfg.ClientBaseURL())))
 	srv.AddMiddleware(middleware.MaxBodyMiddleware(cfg.Server.MaxBodyBytes))
 	srv.AddMiddleware(
 		middleware.SecurityHeadersMiddleware(cfg.Server.TLSEnabled || strings.HasPrefix(strings.ToLower(cfg.BaseURL), "https://")),

@@ -5,15 +5,20 @@
 package web
 
 import (
+	"bytes"
 	"context"
 	"embed"
+	"html"
 	"io/fs"
 	"net/http"
 	"path"
+	"regexp"
+	"slices"
 	"strings"
 	"sync/atomic"
 
 	"github.com/openartifact/openartifact/internal/branding"
+	"github.com/openartifact/openartifact/internal/publicurl"
 )
 
 // dist holds the Vite build output (untracked). The tracked dist/.gitkeep keeps
@@ -66,35 +71,78 @@ type ShellSource interface {
 	Snapshot(ctx context.Context) *branding.Snapshot
 }
 
-// shell is the branded index.html and web manifest of one branding snapshot,
-// hashed and precompressed once per change, never per request.
+// shell is the branded index.html and web manifest of one branding snapshot
+// and path prefix, hashed and precompressed once per change, never per request.
 type shell struct {
 	etag     string
+	prefix   string
 	index    *asset
 	manifest *asset
 }
 
-// shellFor returns the branded shell for the current snapshot, rebuilding it
-// only when the branding changed.
+// shellFor returns the shell for the current snapshot (none with a nil src)
+// and the path prefix the server is published under, rebuilding it only when
+// either changed.
 func shellFor(ctx context.Context, src ShellSource, cur *atomic.Pointer[shell], rawIndex []byte) *shell {
-	snap := src.Snapshot(ctx)
+	prefix := publicurl.UIPrefix(ctx)
 
-	if c := cur.Load(); c != nil && c.etag == snap.ETag {
+	var snap *branding.Snapshot
+
+	etag := ""
+	if src != nil {
+		snap = src.Snapshot(ctx)
+		etag = snap.ETag
+	}
+
+	if c := cur.Load(); c != nil && c.etag == etag && c.prefix == prefix {
 		return c
 	}
 
-	c := &shell{
-		etag:     snap.ETag,
-		manifest: newAsset("application/manifest+json", branding.Manifest(snap), false),
+	c := &shell{etag: etag, prefix: prefix}
+
+	if snap != nil {
+		c.manifest = newAsset("application/manifest+json", branding.Manifest(snap, prefix), false)
 	}
 
 	if rawIndex != nil {
-		c.index = newAsset("text/html; charset=utf-8", branding.PatchIndex(rawIndex, snap), false)
+		index := rawIndex
+		if snap != nil {
+			index = branding.PatchIndex(index, snap)
+		}
+
+		c.index = newAsset("text/html; charset=utf-8", rebaseIndex(index, prefix), false)
 	}
 
 	cur.Store(c)
 
 	return c
+}
+
+// shellRefRe matches a root-relative ("/x") or build-relative ("./x") URL in
+// an href or src attribute of the shell; "//host" stays as it is.
+var shellRefRe = regexp.MustCompile(`\b(href|src)="\.?/([^/"])`)
+
+// rebaseIndex points the shell's own URLs (the Vite build is relative, the
+// static links root-relative) at prefix, the path the server is published
+// under ("" at the host root), and with a prefix tells the app where it lives
+// (<meta name="oa-base-path">, read by web/src/lib/basePath.ts).
+func rebaseIndex(index []byte, prefix string) []byte {
+	out := shellRefRe.ReplaceAllFunc(index, func(m []byte) []byte {
+		sub := shellRefRe.FindSubmatch(m)
+
+		return []byte(string(sub[1]) + `="` + prefix + "/" + string(sub[2]))
+	})
+
+	if prefix == "" {
+		return out
+	}
+
+	meta := []byte(`<meta name="oa-base-path" content="` + html.EscapeString(prefix) + `" />` + "\n")
+	if i := bytes.Index(out, []byte("</head>")); i >= 0 {
+		return slices.Concat(out[:i], meta, out[i:])
+	}
+
+	return out
 }
 
 // newSPAHandler builds the handler for the SPA files in sub. The files are
@@ -134,7 +182,7 @@ func newSPAHandler(sub fs.FS, src ShellSource) http.Handler {
 			return
 		}
 
-		if src != nil && clean == "index.html" && rawIndex != nil {
+		if clean == "index.html" && rawIndex != nil {
 			serveAsset(w, r, shellFor(r.Context(), src, &current, rawIndex).index)
 			return
 		}
@@ -158,16 +206,11 @@ func newSPAHandler(sub fs.FS, src ShellSource) http.Handler {
 			return
 		}
 
-		index, ok := assets["index.html"]
-		if !ok {
+		if rawIndex == nil {
 			notFound(w, false)
 			return
 		}
 
-		if src != nil {
-			index = shellFor(r.Context(), src, &current, rawIndex).index
-		}
-
-		serveAsset(w, r, index)
+		serveAsset(w, r, shellFor(r.Context(), src, &current, rawIndex).index)
 	})
 }

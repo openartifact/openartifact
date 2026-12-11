@@ -37,8 +37,16 @@
     return fetch(request, { credentials: 'same-origin' })
   }
 
+  // The server may be published under a path prefix (BASE_URL
+  // https://host/prefix): everything is addressed relative to where this
+  // script was loaded from, <prefix>/api/reference/assets/init.js.
+  var script = document.currentScript && document.currentScript.src
+  var root = script ? new URL('../../../', script) : new URL('/', window.location.href)
+  var server = root.href.replace(/\/$/, '')
+
   Scalar.createApiReference('#app', {
-    url: '/api/v1/openapi.json',
+    url: new URL('api/v1/openapi.json', root).href,
+    servers: [{ url: server, description: 'Current server' }],
     customFetch: apiFetch,
     // Nothing leaves the origin: no telemetry, no hosted proxy, no external
     // fonts, no AI agent or MCP promotion.

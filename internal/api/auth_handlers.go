@@ -503,8 +503,8 @@ func (h *AuthHandler) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	secure := isSecureContext(r, h.baseURL)
-	setSessionCookie(w, secure, cookieValue)
-	setCSRFCookie(w, secure, cookieValue)
+	setSessionCookie(w, r, secure, cookieValue)
+	setCSRFCookie(w, r, secure, cookieValue)
 
 	now := time.Now()
 	user.LastLoginAt = &now

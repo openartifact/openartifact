@@ -111,3 +111,25 @@ describe('classifyRequest', () => {
     expect(classifyRequest(req('/search', { accept: 'text/html' }), ORIGIN, PRECACHED)).toBe('bypass')
   })
 })
+
+describe('classifyRequest under a path prefix', () => {
+  const BASE = '/artifacts'
+  const PREFIXED = new Set(['/artifacts/assets/index-AbCd1234.js', '/artifacts/offline.html'])
+
+  it('serves the prefixed precache and navigations below the prefix', () => {
+    expect(classifyRequest(req('/artifacts/assets/index-AbCd1234.js'), ORIGIN, PREFIXED, BASE)).toBe('precache')
+    expect(classifyRequest(nav('/artifacts/repos-overview'), ORIGIN, PREFIXED, BASE)).toBe('navigate')
+    expect(classifyRequest(nav('/artifacts'), ORIGIN, PREFIXED, BASE)).toBe('navigate')
+  })
+
+  it('matches the bypass prefixes below the prefix', () => {
+    expect(classifyRequest(nav('/artifacts/repos/npm/x'), ORIGIN, PREFIXED, BASE)).toBe('bypass')
+    expect(classifyRequest(req('/artifacts/api/v1/auth/me'), ORIGIN, PREFIXED, BASE)).toBe('bypass')
+  })
+
+  it('leaves paths of other applications on the host alone', () => {
+    expect(classifyRequest(nav('/'), ORIGIN, PREFIXED, BASE)).toBe('bypass')
+    expect(classifyRequest(nav('/artifactsx/page'), ORIGIN, PREFIXED, BASE)).toBe('bypass')
+    expect(classifyRequest(req('/assets/index-AbCd1234.js'), ORIGIN, PREFIXED, BASE)).toBe('bypass')
+  })
+})

@@ -18,6 +18,8 @@ Push and pull container images and OCI artifacts with `docker`, `podman` and oth
 
 `HOSTPORT` is the host and port without scheme, for example `localhost:8080`. See [hosted, proxy, group](../repositories/hosted-proxy-group.md) for the repository types.
 
+When the server is published under a path prefix (`BASE_URL=https://example.com/artifacts`), the registry API stays at `https://example.com/v2/` and image names start with the prefix: `example.com/artifacts/REPO[/image]:tag`. See [Publish under a path prefix](../getting-started/installation.md#publish-under-a-path-prefix).
+
 ## Client setup
 
 The web UI connect panel of a repository shows the same commands with your own URL.

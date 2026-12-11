@@ -4,6 +4,7 @@
 
 import { request, preflight, JSON_HEADERS } from './client'
 import { mapPool } from '../lib/pool'
+import { withBase } from '../lib/basePath'
 import type {
   ActivityEntry,
   PackageFile,
@@ -187,7 +188,7 @@ export async function downloadPackage(repoName: string, pkg: Pick<PackageItem, '
   const { filename } = await preflight(url)
 
   const link = document.createElement('a')
-  link.href = url
+  link.href = withBase(url)
   // The attachment header names the file; the attribute keeps an error that
   // appears after the preflight from replacing the app with a JSON page.
   link.download = filename ?? (pkg.version ? `${pkg.name}-${pkg.version}` : pkg.name)

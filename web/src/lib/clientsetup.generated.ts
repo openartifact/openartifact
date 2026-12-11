@@ -183,7 +183,7 @@ export const CLIENT_SETUP: Readonly<Record<string, ClientSetupVariants>> = {
       {
         client: 'docker',
         configure: 'echo "<TOKEN>" | docker login {{host}} -u <USERNAME> --password-stdin',
-        publish: 'docker tag my-image:latest {{host}}/{{repo}}:latest\ndocker push {{host}}/{{repo}}:latest',
+        publish: 'docker tag my-image:latest {{registry}}/{{repo}}:latest\ndocker push {{registry}}/{{repo}}:latest',
       },
     ],
   },

@@ -11,6 +11,7 @@ import { useThemeStore } from '../stores/theme'
 import { useToastStore } from '../stores/toast'
 import { useLanguage } from './useLanguage'
 import { useSignOut } from './useSignOut'
+import { publicOrigin } from '../lib/basePath'
 
 /**
  * What the palette's action registry (`lib/paletteActions.ts`) runs on: the
@@ -36,7 +37,7 @@ export function usePaletteActions(canCreateProject: () => boolean): { context: C
   }))
 
   const env: ActionEnv = {
-    origin: window.location.origin,
+    origin: publicOrigin(),
     go: (path) => router.push(path),
     copy: copyText,
     toggleTheme: () => theme.setMode(theme.resolved === 'dark' ? 'light' : 'dark'),

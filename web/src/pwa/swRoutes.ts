@@ -51,12 +51,15 @@ export interface RequestInfo {
 /**
  * Decides how the worker handles a request. Only same-origin GETs are ever
  * handled, and the bypass prefixes win over everything else, including the
- * precache list.
+ * precache list. base is the path prefix the server is published under ("" at
+ * the host root): a request outside it belongs to another application, and
+ * the bypass prefixes are matched below it. The precache list holds full paths.
  */
 export function classifyRequest(
   req: RequestInfo,
   origin: string,
   precached: ReadonlySet<string>,
+  base = '',
 ): RequestKind {
   if (req.method !== 'GET') return 'bypass'
 
@@ -66,7 +69,9 @@ export function classifyRequest(
   } catch {
     return 'bypass'
   }
-  if (url.origin !== origin || isBypassPath(url.pathname)) return 'bypass'
+  if (url.origin !== origin) return 'bypass'
+  const inApp = base ? (url.pathname === base ? '/' : url.pathname.startsWith(`${base}/`) ? url.pathname.slice(base.length) : null) : url.pathname
+  if (inApp === null || isBypassPath(inApp)) return 'bypass'
 
   if (precached.has(url.pathname) && url.search === '') return 'precache'
 

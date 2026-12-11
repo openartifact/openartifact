@@ -34,7 +34,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           </a>
         </li>
         <li v-if="apiReferenceEnabled">
-          <a href="/api/reference" target="_blank" rel="noopener noreferrer" data-testid="about-api-reference" class="inline-flex items-center gap-1.5 text-primary hover:underline">
+          <a :href="withBase('/api/reference')" target="_blank" rel="noopener noreferrer" data-testid="about-api-reference" class="inline-flex items-center gap-1.5 text-primary hover:underline">
             <CommandLineIcon class="h-4 w-4 shrink-0" aria-hidden="true" />{{ t('about.apiReference') }}
           </a>
         </li>
@@ -61,6 +61,7 @@ import { useBrandingStore } from '../stores/branding'
 import { useSessionStore } from '../stores/session'
 import { useAppVersion, useApiReferenceEnabled, useDocsUrl, formatVersion } from '../composables/useAppVersion'
 import { formatCommit } from '../lib/buildInfo'
+import { withBase } from '../lib/basePath'
 import { DEFAULT_SOURCE_URL, safeUrl } from '../lib/branding'
 import { t, tp } from '../i18n'
 import { ATTRIBUTION } from '../lib/attribution'

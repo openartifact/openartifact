@@ -114,7 +114,9 @@ func startDeclServer(t *testing.T) *declServer {
 }
 
 // startServerProc builds and starts a server on a fresh database with extraEnv
-// added and waits until it is healthy. It does not log in.
+// added and waits until it is healthy. It does not log in. With TEST_BASE_PATH
+// set (e.g. /artifacts) the server is published under that BASE_URL path and
+// url carries it, so every request of the test goes through the prefix.
 func startServerProc(t *testing.T, extraEnv []string) (*declServer, *syncBuffer) {
 	t.Helper()
 
@@ -144,6 +146,8 @@ func startServerProc(t *testing.T, extraEnv []string) (*declServer, *syncBuffer)
 	goBuild(t, root, oaBin, "./cmd/oa")
 
 	port := freePort(t)
+	prefix := strings.TrimRight(os.Getenv("TEST_BASE_PATH"), "/")
+	base := "http://127.0.0.1:" + strconv.Itoa(port) + prefix
 	pw, _ := dsn.User.Password()
 	stderr := &syncBuffer{}
 
@@ -160,6 +164,10 @@ func startServerProc(t *testing.T, extraEnv []string) (*declServer, *syncBuffer)
 		// Webhook URLs are resolved by the server; the test points them at loopback.
 		"OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS=true",
 	)
+	if prefix != "" {
+		cmd.Env = append(cmd.Env, "BASE_URL="+base)
+	}
+
 	cmd.Env = append(cmd.Env, extraEnv...)
 
 	if err := cmd.Start(); err != nil {
@@ -171,7 +179,7 @@ func startServerProc(t *testing.T, extraEnv []string) (*declServer, *syncBuffer)
 		_ = cmd.Wait()
 	})
 
-	s := &declServer{url: "http://127.0.0.1:" + strconv.Itoa(port), root: root, oaBin: oaBin, home: t.TempDir(), dbName: dbName, dbURL: dsn}
+	s := &declServer{url: base, root: root, oaBin: oaBin, home: t.TempDir(), dbName: dbName, dbURL: dsn}
 	s.waitHealthy(t, stderr)
 
 	return s, stderr

@@ -80,6 +80,7 @@ import { artifactPath } from '../../lib/artifactPath'
 import { clientSetup } from '../../lib/installCommands'
 import { formatBytesOrDash } from '../../lib/quota'
 import { t, tp } from '../../i18n'
+import { publicOrigin } from '../../lib/basePath'
 
 const props = defineProps<{ repo: Repository; canUpload?: boolean }>()
 const emit = defineEmits<{ upload: [] }>()
@@ -88,7 +89,7 @@ const SEVERITIES = ['critical', 'high', 'medium', 'low'] as const
 const proxy = computed(() => props.repo.repo_type === 'proxy')
 
 // A proxy with nothing cached yet teaches how to use it: the first client's configure line for this repository.
-const emptyCommand = computed(() => clientSetup(props.repo.format, window.location.origin, props.repo.name, 'proxy')[0]?.configure)
+const emptyCommand = computed(() => clientSetup(props.repo.format, publicOrigin(), props.repo.name, 'proxy')[0]?.configure)
 
 const list = useListQuery({
   filters: { q: strParam(), flagged: boolParam() },

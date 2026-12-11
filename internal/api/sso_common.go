@@ -14,6 +14,7 @@ import (
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/middleware"
+	"github.com/openartifact/openartifact/internal/publicurl"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
@@ -63,7 +64,7 @@ func redirectSSOError(w http.ResponseWriter, r *http.Request, code string) {
 		code = "internal_error"
 	}
 
-	http.Redirect(w, r, "/login?"+url.Values{"sso_error": {code}}.Encode(), http.StatusSeeOther)
+	http.Redirect(w, r, publicurl.UIPrefix(r.Context())+"/login?"+url.Values{"sso_error": {code}}.Encode(), http.StatusSeeOther)
 }
 
 // oidcProviderErrorCode maps the `error` the IdP put on the callback onto a
@@ -144,8 +145,8 @@ func establishSSOSession(
 	}
 
 	secure := isSecureContext(r, baseURL)
-	setSessionCookie(w, secure, cookieValue)
-	setCSRFCookie(w, secure, cookieValue)
+	setSessionCookie(w, r, secure, cookieValue)
+	setCSRFCookie(w, r, secure, cookieValue)
 
 	return true
 }

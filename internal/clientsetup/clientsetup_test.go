@@ -446,6 +446,11 @@ func TestSnippetsKeepThePathPrefixAndPort(t *testing.T) {
 					if got := snippets[0].Configure; !strings.Contains(got, "docker login "+hostPort+" ") {
 						t.Errorf("docker login does not name host:port: %s", got)
 					}
+
+					// The registry API is at the host root; the prefix leads the image name.
+					if got := snippets[0].Publish; !strings.Contains(got, "docker push "+hostPort+"/artifacts/repo1:latest") {
+						t.Errorf("docker image name drops the path prefix: %s", got)
+					}
 				}
 			})
 		}

@@ -86,6 +86,7 @@ import { compareVersionStrings } from '../../lib/artifactVersions'
 import { heldStatus } from '../../lib/availability'
 import { pullCommand } from '../../lib/installCommands'
 import { t, tp } from '../../i18n'
+import { publicOrigin } from '../../lib/basePath'
 
 const props = defineProps<{
   format: string
@@ -129,6 +130,6 @@ const selected = computed(() => {
 })
 
 function installText(row: ProxyVersion): string {
-  return pullCommand(props.format, window.location.origin, props.repo, props.pkg, row.version, 'proxy')
+  return pullCommand(props.format, publicOrigin(), props.repo, props.pkg, row.version, 'proxy')
 }
 </script>
