@@ -179,4 +179,32 @@ type PackageDetailResponse struct {
 	// VersionCount and LatestVersion describe the package this version belongs to.
 	VersionCount  int    `json:"version_count"`
 	LatestVersion string `json:"latest_version"`
+	// CacheOrigin says who caused the proxy to cache this file. Present only for
+	// a cached file of a proxy repository, and only for a caller who administers
+	// the repository: it carries user names and client addresses.
+	CacheOrigin *ProxyCacheOriginResponse `json:"cache_origin,omitempty"`
+}
+
+// ProxyCacheOriginResponse is who caused a proxy repository to fetch a file
+// from its upstream, and when it was last served.
+type ProxyCacheOriginResponse struct {
+	// CachedAt is when the cache entry was created.
+	CachedAt string `json:"cached_at"`
+	// FilledAt is when the first fill happened; null when the file was cached
+	// before the origin was recorded (the origin fields are then empty too).
+	FilledAt *string `json:"filled_at"`
+	// ActorType is user, token, anonymous or system (no request: a worker); null
+	// when the origin was not recorded.
+	ActorType *string `json:"actor_type"`
+	// Username is the user, or the owner of the token; empty when anonymous.
+	Username string `json:"username"`
+	// TokenID is the id of the token that made the request, when ActorType is token.
+	TokenID string `json:"token_id"`
+	// ClientIP is the address of the client (X-Forwarded-For counts only from a
+	// trusted proxy). UserAgent is its User-Agent header, truncated.
+	ClientIP  string `json:"client_ip"`
+	UserAgent string `json:"user_agent"`
+	// LastDownloadedAt is when the cached file was last served, to within the
+	// refresh window of an hour; null when never recorded.
+	LastDownloadedAt *string `json:"last_downloaded_at"`
 }

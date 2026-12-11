@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/osv"
 )
 
 const (
@@ -169,9 +170,9 @@ func (p *RepositoryStore) createRepository(ctx context.Context, repo *models.Rep
 		`INSERT INTO repositories (id, name, format, description, public, repo_type, upstream_url, upstream_username,
 			upstream_password_enc, cache_ttl_seconds, negative_cache_ttl_seconds, max_stale_seconds, min_age_hours, curation_mode,
 			blocked, project_id, presign_downloads, trash_retention_days, immutable_releases, merge_proxy_versions, sign_packages,
-			honour_quay_expiry, deploy_target_id, retain_cached_files) VALUES
+			honour_quay_expiry, deploy_target_id, retain_cached_files, skip_metadata_only_findings) VALUES
 			(gen_random_uuid(), $1, $2, $3, $4, $5, NULLIF($6,''), NULLIF($7,''), NULLIF($8,''), $9, $10, $11, $12, $13, $14, $15,
-			$16, $17, $18, $19, $20, $21, $22, $23) RETURNING id, created_at, updated_at`,
+			$16, $17, $18, $19, $20, $21, $22, $23, $24) RETURNING id, created_at, updated_at`,
 		repo.Name,
 		repo.Format,
 		repo.Description,
@@ -195,6 +196,7 @@ func (p *RepositoryStore) createRepository(ctx context.Context, repo *models.Rep
 		repo.HonourQuayExpiry,
 		repo.DeployTargetID,
 		repo.RetainCachedFiles,
+		repo.SkipMetadataOnlyFindings,
 	).Scan(&repo.ID, &repo.CreatedAt, &repo.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("failed to create repository: %w", err)
@@ -226,6 +228,11 @@ type RepositorySettingsChange struct {
 	// that it is a hosted member of the group after ReplaceMembers.
 	SetDeployTarget bool
 	DeployTargetID  *string
+	// RematchFindings flags the OSV ecosystem of the repository's format for a
+	// full re-match: a setting that decides which package versions have findings
+	// (skip_metadata_only_findings) changed, and the next pass applies it to the
+	// versions already stored.
+	RematchFindings bool
 }
 
 // UpdateRepositorySettings writes the settings of repo, optionally moves it to
@@ -269,6 +276,12 @@ func (p *RepositoryStore) UpdateRepositorySettings(ctx context.Context, repo *mo
 	if change.ReplaceMembers {
 		if err := replaceGroupMembersTx(ctx, tx, repo.ID, change.MemberIDs); err != nil {
 			return err
+		}
+	}
+
+	if eco, ok := osv.EcosystemOf(repo.Format); ok && change.RematchFindings {
+		if _, err := tx.ExecContext(ctx, `UPDATE osv_mirror_state SET rematch_pending = true WHERE ecosystem = $1`, eco); err != nil {
+			return fmt.Errorf("failed to flag the OSV re-match: %w", err)
 		}
 	}
 

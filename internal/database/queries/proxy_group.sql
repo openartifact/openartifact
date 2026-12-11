@@ -14,9 +14,40 @@ ORDER BY m.priority ASC, m.created_at, m.member_repo_id;
 SELECT id, repository_id, cache_key,
        COALESCE(blob_key, '') AS blob_key,
        COALESCE(content_type, '') AS content_type,
-       status_code, size_bytes, hit_count, last_hit_at, expires_at, created_at, updated_at
+       status_code, size_bytes, hit_count, last_hit_at, expires_at, created_at, updated_at,
+       filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at
 FROM proxy_cache_entries
 WHERE repository_id = $1 AND cache_key = $2;
+
+-- name: GetProxyCacheOrigin :one
+-- Who caused the first fill of one live cached file, by entry id, scoped to its
+-- repository. filled_at is NULL for a file cached before the origin was recorded.
+SELECT id, cache_key, created_at, filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent,
+       last_downloaded_at
+FROM proxy_cache_entries
+WHERE repository_id = sqlc.arg(repo_id)::uuid AND id = sqlc.arg(id)::uuid
+  AND status_code = 200 AND blob_key IS NOT NULL;
+
+-- name: ListProxyVersionFiles :many
+-- The live cached files of a repository under a key prefix with their ids: the
+-- files of one package version directory (the OSV re-match tells a version whose
+-- cache holds only metadata from one that holds the artifact).
+SELECT id::text AS id, cache_key
+FROM proxy_cache_entries
+WHERE repository_id = sqlc.arg(repo_id)::uuid
+  AND status_code = 200
+  AND blob_key IS NOT NULL
+  AND starts_with(cache_key, sqlc.arg(prefix)::text)
+ORDER BY id
+LIMIT sqlc.arg(max_files)::int;
+
+-- name: TouchProxyCacheDownload :exec
+-- Records that a cached file was served, at most once per min_age_seconds: a
+-- cheap conditional write, so a hot file costs one update per window, not one
+-- per request.
+UPDATE proxy_cache_entries SET last_downloaded_at = now()
+WHERE id = sqlc.arg(id)::uuid
+  AND (last_downloaded_at IS NULL OR last_downloaded_at < now() - make_interval(secs => sqlc.arg(min_age_seconds)::int));
 
 -- name: ListCachedProxyKeys :many
 -- The cache keys of a repository's live cached files (a body in the blob store)
@@ -31,8 +62,14 @@ ORDER BY cache_key
 LIMIT sqlc.arg(max_keys)::int;
 
 -- name: UpsertProxyCacheEntry :one
-INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, content_type, status_code, size_bytes, hit_count, last_hit_at, expires_at)
-VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, $8, $9)
+-- $10..$15 are the origin of the request that caused the fill. They are stored
+-- when the row is created, or when it held no file yet (a cached 404): a later
+-- fill of a row that already held a file (a renewal, a refetch) keeps the
+-- origin of the first one, and a legacy row stays unknown. The file is being
+-- served now, so last_downloaded_at starts at the fill.
+INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, content_type, status_code, size_bytes, hit_count, last_hit_at, expires_at,
+                                 filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at)
+VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())
 ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     blob_key = NULLIF($3, ''),
     content_type = NULLIF($4, ''),
@@ -41,6 +78,13 @@ ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     hit_count = proxy_cache_entries.hit_count + 1,
     last_hit_at = now(),
     expires_at = $9,
+    filled_at = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_at ELSE proxy_cache_entries.filled_at END,
+    filled_actor_type = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_actor_type ELSE proxy_cache_entries.filled_actor_type END,
+    filled_by = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_by ELSE proxy_cache_entries.filled_by END,
+    filled_token_id = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_token_id ELSE proxy_cache_entries.filled_token_id END,
+    filled_ip = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_ip ELSE proxy_cache_entries.filled_ip END,
+    filled_user_agent = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_user_agent ELSE proxy_cache_entries.filled_user_agent END,
+    last_downloaded_at = now(),
     updated_at = now()
 RETURNING id, created_at, updated_at;
 
@@ -60,6 +104,13 @@ ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     status_code = 404,
     size_bytes = 0,
     expires_at = $3,
+    filled_at = NULL,
+    filled_actor_type = NULL,
+    filled_by = NULL,
+    filled_token_id = NULL,
+    filled_ip = NULL,
+    filled_user_agent = NULL,
+    last_downloaded_at = NULL,
     updated_at = now();
 
 -- name: DeleteProxyCacheEntry :exec

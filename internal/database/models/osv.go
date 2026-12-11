@@ -87,6 +87,12 @@ type StoredPackage struct {
 	Version    string
 	// AddedAt is when the newest row of the version was stored.
 	AddedAt time.Time
+	// CacheKey is, for a proxy cache version, the key of the cached file the
+	// version was found through; empty for hosted packages.
+	CacheKey string
+	// MetadataOnly is set by the re-match when the proxy cache holds only
+	// metadata files of the version (a Maven .pom), not the artifact.
+	MetadataOnly bool
 }
 
 // ProxyCacheKey is a cached upstream file of a proxy repository: the key its

@@ -72,6 +72,8 @@ type ociSpec struct {
 // listings are passed through, anything that would write is refused. req is
 // the parsed /v2/<repo>/<image>/... path.
 func (s *Service) ServeOCI(w http.ResponseWriter, r *http.Request, repo *models.Repository, req ocipath.Request) {
+	r = s.withRequestOrigin(r)
+
 	if repo.Blocked {
 		ocipath.WriteError(w, http.StatusForbidden, "DENIED", "repository is blocked")
 		return

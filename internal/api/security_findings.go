@@ -197,7 +197,24 @@ func securityTypes(raw string) ([]string, bool) {
 	return out, true
 }
 
-// securityExploitParams reads ?sort, ?kev, ?epss_min and ?priority into params;
+// optionalBoolParam reads a ?name=true|false filter: nil when absent, and false
+// as the second result for any other value.
+func optionalBoolParam(q url.Values, name string) (*bool, bool) {
+	switch q.Get(name) {
+	case "":
+		return nil, true
+	case "true":
+		v := true
+		return &v, true
+	case "false":
+		v := false
+		return &v, true
+	default:
+		return nil, false
+	}
+}
+
+// securityExploitParams reads ?sort, ?kev, ?epss_min, ?metadata_only and ?priority into params;
 // it returns the message of the first invalid value, or "".
 func securityExploitParams(q url.Values, params *models.FindingListParams) string {
 	switch params.Sort = q.Get("sort"); params.Sort {
@@ -215,6 +232,11 @@ func securityExploitParams(q url.Values, params *models.FindingListParams) strin
 		}
 
 		params.KEV = &v
+	}
+
+	var ok bool
+	if params.MetadataOnly, ok = optionalBoolParam(q, "metadata_only"); !ok {
+		return "metadata_only must be true or false"
 	}
 
 	if raw := q.Get("epss_min"); raw != "" {
@@ -404,6 +426,7 @@ func (h *SecurityHandler) findingToResponse(f *models.Finding) responses.Securit
 		VEXStatus:      f.VEXStatus,
 		KEVCount:       f.KEVCount,
 		MaxEPSS:        f.MaxEPSS,
+		MetadataOnly:   f.MetadataOnly,
 		Priority:       string(exploit.RowPriority(f.KEVCount, f.MaxEPSS, f.SeverityRank, h.exploit.Threshold())),
 		ScannedAt:      formatTime(f.ScannedAt),
 	}

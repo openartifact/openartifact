@@ -7,6 +7,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -407,6 +408,15 @@ type detailDB struct {
 	catalogDB
 
 	detail *models.ComponentDetail
+	prov   *models.ProxyCacheProvenance
+}
+
+func (db *detailDB) GetProxyCacheProvenance(_ context.Context, repoID, id string) (*models.ProxyCacheProvenance, error) {
+	if repoID == "r1" && db.prov != nil && db.prov.ID == id {
+		return db.prov, nil
+	}
+
+	return nil, nil
 }
 
 func (db *detailDB) GetRepoComponentDetail(_ context.Context, repoID, id string) (*models.ComponentDetail, error) {
@@ -500,4 +510,87 @@ func TestPackageDetailReadPermission(t *testing.T) {
 	if rw.Code != http.StatusForbidden {
 		t.Fatalf("status %d, want 403", rw.Code)
 	}
+}
+
+func TestPackageDetailCacheOrigin(t *testing.T) {
+	filled := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	touched := filled.Add(48 * time.Hour)
+
+	newDB := func(repoType string, origin *models.ProxyCacheOrigin) *detailDB {
+		return &detailDB{
+			repo: &models.Repository{ID: "r1", Name: "central", Format: "maven", RepoType: repoType},
+			detail: &models.ComponentDetail{
+				ID: "p1", Format: "maven", Name: "org.example:lib", Version: "1.0", Filename: "lib-1.0.jar",
+				Files: []models.ComponentFile{{ID: "p1", Filename: "lib-1.0.jar"}},
+			},
+			prov: &models.ProxyCacheProvenance{ID: "p1", CachedAt: filled, Origin: origin, LastDownloadedAt: &touched},
+		}
+	}
+
+	get := func(db *detailDB, targets []*models.PermissionTarget) map[string]any {
+		h := newCatalogHandler(t, &db.catalogDB, targets)
+		h.db = db
+
+		router := chi.NewRouter()
+		router.Get("/api/v1/repositories/{name}/packages/{id}", h.handlePackageDetail)
+
+		rw := httptest.NewRecorder()
+		router.ServeHTTP(rw, adminRequest(nil, http.MethodGet, "/api/v1/repositories/central/packages/p1", ""))
+
+		if rw.Code != http.StatusOK {
+			t.Fatalf("status %d body %s", rw.Code, rw.Body.String())
+		}
+
+		var body map[string]any
+		if err := json.Unmarshal(rw.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+
+		return body
+	}
+
+	origin := &models.ProxyCacheOrigin{
+		FilledAt:  filled,
+		ActorType: models.ProxyActorToken,
+		Username:  "ci-bot",
+		TokenID:   "tok-1",
+		IP:        "203.0.113.9",
+		UserAgent: "Gradle/8.5",
+	}
+	reader := []*models.PermissionTarget{{RepositoryFilter: `.*`, PathPattern: `.*`, Actions: []string{"read"}}}
+
+	t.Run("an administrator sees who populated the cache", func(t *testing.T) {
+		got, ok := get(newDB("proxy", origin), adminTargets())["cache_origin"].(map[string]any)
+		if !ok {
+			t.Fatal("no cache_origin")
+		}
+
+		want := map[string]any{
+			"cached_at": filled.Format(time.RFC3339Nano), "filled_at": filled.Format(time.RFC3339Nano), "actor_type": "token",
+			"username": "ci-bot", "token_id": "tok-1", "client_ip": "203.0.113.9", "user_agent": "Gradle/8.5",
+			"last_downloaded_at": touched.Format(time.RFC3339Nano),
+		}
+		if !maps.Equal(got, want) {
+			t.Errorf("cache_origin = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("a file cached before the origin was recorded reports it unknown", func(t *testing.T) {
+		got, ok := get(newDB("proxy", nil), adminTargets())["cache_origin"].(map[string]any)
+		if !ok || got["filled_at"] != nil || got["actor_type"] != nil || got["client_ip"] != "" {
+			t.Fatalf("cache_origin = %v, want null filled_at and actor_type", got)
+		}
+	})
+
+	t.Run("a reader of the repository does not see user names and addresses", func(t *testing.T) {
+		if _, ok := get(newDB("proxy", origin), reader)["cache_origin"]; ok {
+			t.Error("cache_origin is shown to a caller who does not administer the repository")
+		}
+	})
+
+	t.Run("a hosted repository has none", func(t *testing.T) {
+		if _, ok := get(newDB("hosted", origin), adminTargets())["cache_origin"]; ok {
+			t.Error("cache_origin on a hosted package")
+		}
+	})
 }

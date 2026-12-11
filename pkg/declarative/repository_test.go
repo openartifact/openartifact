@@ -209,8 +209,8 @@ func TestRepositoryList(t *testing.T) {
 			want: map[string]any{
 				"format": "npm", "repo_type": "proxy", "description": "", "public": false,
 				"project": "platform", "presign_downloads": nil, "trash_retention_days": nil,
-				"immutable_releases": false,
-				"upstream_url":       "https://registry.npmjs.org", "upstream_username": "bot",
+				"immutable_releases": false, "skip_metadata_only_findings": false,
+				"upstream_url": "https://registry.npmjs.org", "upstream_username": "bot",
 				"cache_ttl_seconds": 3600.0, "negative_cache_ttl_seconds": 60.0, "max_stale_seconds": 0.0, "min_age_hours": 0.0,
 				"curation_mode": "off", "curation_rules": []any{},
 				"quota": zeroQuota, "cleanup_policies": []any{},
@@ -852,6 +852,23 @@ func TestRepositoryValidate(t *testing.T) {
 					"repo_type":           "proxy",
 					"upstream_url":        "https://dl.example.org",
 					"retain_cached_files": true,
+				},
+			},
+		},
+		{
+			name:    "skip_metadata_only_findings on hosted maven",
+			obj:     &Object{Name: "r", Spec: map[string]any{"format": "maven", "skip_metadata_only_findings": true}},
+			wantErr: "skip_metadata_only_findings is only valid for proxy",
+		},
+		{
+			name: "skip_metadata_only_findings on a maven proxy",
+			obj: &Object{
+				Name: "r",
+				Spec: map[string]any{
+					"format":                      "maven",
+					"repo_type":                   "proxy",
+					"upstream_url":                "https://repo.example.org/maven2",
+					"skip_metadata_only_findings": true,
 				},
 			},
 		},

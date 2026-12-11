@@ -444,7 +444,7 @@ func TestSecurityFindings_ExploitParamsReachTheQuery(t *testing.T) {
 		check func(p models.FindingListParams) bool
 	}{
 		{"", func(p models.FindingListParams) bool {
-			return p.Sort == "severity" && p.KEV == nil && p.EPSSMin == nil && p.PriorityRank == nil &&
+			return p.Sort == "severity" && p.KEV == nil && p.EPSSMin == nil && p.PriorityRank == nil && p.MetadataOnly == nil &&
 				p.EPSSThreshold == exploit.DefaultEPSSThreshold
 		}},
 		{"sort=priority", func(p models.FindingListParams) bool { return p.Sort == "priority" }},
@@ -452,6 +452,8 @@ func TestSecurityFindings_ExploitParamsReachTheQuery(t *testing.T) {
 		{"kev=true", func(p models.FindingListParams) bool { return p.KEV != nil && *p.KEV == tr }},
 		{"kev=false", func(p models.FindingListParams) bool { return p.KEV != nil && *p.KEV == f }},
 		{"epss_min=0.5", func(p models.FindingListParams) bool { return p.EPSSMin != nil && *p.EPSSMin == half }},
+		{"metadata_only=true", func(p models.FindingListParams) bool { return p.MetadataOnly != nil && *p.MetadataOnly == tr }},
+		{"metadata_only=false", func(p models.FindingListParams) bool { return p.MetadataOnly != nil && *p.MetadataOnly == f }},
 		{"priority=kev", func(p models.FindingListParams) bool { return p.PriorityRank != nil && *p.PriorityRank == kevRank }},
 		{"priority=low", func(p models.FindingListParams) bool { return p.PriorityRank != nil && *p.PriorityRank == lowRank }},
 	}
@@ -572,7 +574,7 @@ func TestSecurityFindings_InvalidParams(t *testing.T) {
 		"type=vuln,nope", "type=", "type=,", "severity=urgent", "severity=none", "status=gone", "repo=" + long, "project=" + long,
 		"q=" + strings.Repeat("x", securityQueryMaxLen+1), "cursor=!!!",
 		"sort=newest", "sort=PRIORITY", "kev=maybe", "kev=1", "epss_min=abc", "epss_min=-0.1", "epss_min=1.5", "epss_min=NaN",
-		"priority=none", "priority=urgent", "priority=KEV",
+		"priority=none", "priority=urgent", "priority=KEV", "metadata_only=maybe", "metadata_only=1",
 	} {
 		for _, path := range []string{"/api/v1/security/findings", "/api/v1/security/findings/export"} {
 			t.Run(path+"?"+q[:min(len(q), 24)], func(t *testing.T) {
@@ -679,7 +681,7 @@ func TestSecurityFindings_ResponseShape(t *testing.T) {
 		{
 			ID: secFindingID, Type: "vuln", Repository: "npm-main", Format: "npm", ArtifactID: "lodash@4.0.0",
 			PackageName: "lodash", PackageVersion: "4.0.0", Scanner: "osv", Critical: 1, High: 2, Status: "open",
-			VEXStatus: "affected", SeverityRank: 4, Title: "CVE-2026-1", ScannedAt: at,
+			VEXStatus: "affected", SeverityRank: 4, Title: "CVE-2026-1", ScannedAt: at, MetadataOnly: true,
 		},
 		{
 			ID:          "9a000000-0000-4000-8000-000000000002",
@@ -705,7 +707,7 @@ func TestSecurityFindings_ResponseShape(t *testing.T) {
 	}
 
 	wantKeys := []string{
-		"artifact_id", "counts", "format", "id", "kev_count", "max_epss", "package_name", "package_version", "priority",
+		"artifact_id", "counts", "format", "id", "kev_count", "max_epss", "metadata_only", "package_name", "package_version", "priority",
 		"quarantined", "repository", "scanned_at", "scanner", "severity", "status", "title", "type", "vex_status",
 	}
 
@@ -726,6 +728,7 @@ func TestSecurityFindings_ResponseShape(t *testing.T) {
 
 	f := got.Findings[0]
 	if f["severity"] != "critical" || f["title"] != "CVE-2026-1" || f["vex_status"] != "affected" ||
+		f["metadata_only"] != true || got.Findings[1]["metadata_only"] != false ||
 		f["scanned_at"] != at.Format(time.RFC3339Nano) {
 		t.Errorf("finding = %v", f)
 	}
@@ -826,12 +829,12 @@ func TestSecuritySummary_Response(t *testing.T) {
 func requireExploitColumns(t *testing.T, rows [][]string) {
 	t.Helper()
 
-	if h := securityCSVHeader(); !slices.Equal(h[len(h)-4:], []string{"id", "kev_count", "max_epss", "priority"}) ||
+	if h := securityCSVHeader(); !slices.Equal(h[len(h)-5:], []string{"id", "kev_count", "max_epss", "priority", "metadata_only"}) ||
 		slices.Index(h, "id") != 17 {
 		t.Fatalf("header = %v", h)
 	}
 
-	if got := rows[1][18:]; !slices.Equal(got, []string{"1", "0.5", "kev"}) {
+	if got := rows[1][18:]; !slices.Equal(got, []string{"1", "0.5", "kev", "false"}) {
 		t.Fatalf("exploit columns = %v", got)
 	}
 }

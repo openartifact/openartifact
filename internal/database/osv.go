@@ -81,6 +81,10 @@ type OSVMirror interface {
 	// format, in id order after afterID ("": from the start).
 	ListProxyCacheKeys(ctx context.Context, format, afterID string, limit int) ([]models.ProxyCacheKey, error)
 
+	// ListProxyVersionFiles lists the live cached files of a proxy repository
+	// whose cache key starts with prefix, in id order (at most limit).
+	ListProxyVersionFiles(ctx context.Context, repoID, prefix string, limit int) ([]models.ProxyCacheKey, error)
+
 	// GetOSVScanResults returns the results of the osv scanner for the given
 	// package versions, keyed by OSVResultKey.
 	GetOSVScanResults(ctx context.Context, pkgs []models.StoredPackage) (map[string]*models.VulnScanResult, error)
@@ -785,16 +789,17 @@ func (p *OSVStore) SaveOSVScanResult(ctx context.Context, result *models.VulnSca
 			RETURNING id
 		)
 		INSERT INTO vuln_results (scan_job_id, vulnerabilities, vuln_count, critical_count, high_count, medium_count, low_count,
-			package_name, package_version, ecosystem)
-		SELECT job.id, $3, $4, $5, $6, $7, $8, $9, $10, $11 FROM job
+			package_name, package_version, ecosystem, metadata_only)
+		SELECT job.id, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 FROM job
 		ON CONFLICT (scan_job_id) DO UPDATE SET
 			vulnerabilities = EXCLUDED.vulnerabilities, vuln_count = EXCLUDED.vuln_count,
 			critical_count = EXCLUDED.critical_count, high_count = EXCLUDED.high_count,
 			medium_count = EXCLUDED.medium_count, low_count = EXCLUDED.low_count,
-			package_name = EXCLUDED.package_name, package_version = EXCLUDED.package_version, ecosystem = EXCLUDED.ecosystem
+			package_name = EXCLUDED.package_name, package_version = EXCLUDED.package_version, ecosystem = EXCLUDED.ecosystem,
+			metadata_only = EXCLUDED.metadata_only
 		RETURNING id`,
 		result.RepositoryID, result.ArtifactID, vulnsJSON, result.VulnCount, result.CriticalCount, result.HighCount,
-		result.MediumCount, result.LowCount, result.PackageName, result.PackageVersion, result.Ecosystem,
+		result.MediumCount, result.LowCount, result.PackageName, result.PackageVersion, result.Ecosystem, result.MetadataOnly,
 	).Scan(&result.ID)
 	if err != nil {
 		return fmt.Errorf("save osv scan result: %w", err)

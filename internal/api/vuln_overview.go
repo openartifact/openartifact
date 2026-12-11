@@ -81,6 +81,11 @@ func (h *VulnHandler) vulnOverviewParams(r *http.Request) (models.VulnScanListPa
 		return params, "quarantined must be true or false"
 	}
 
+	var ok bool
+	if params.MetadataOnly, ok = optionalBoolParam(q, "metadata_only"); !ok {
+		return params, "metadata_only must be true or false"
+	}
+
 	if msg := vulnExploitParams(q, &params); msg != "" {
 		return params, msg
 	}
@@ -254,6 +259,7 @@ func vulnOverviewRowToResponse(s *models.VulnScanOverviewRow, threshold float64)
 		FailedScanners:   failedScanners,
 		KEVCount:         s.KEVCount,
 		MaxEPSS:          s.MaxEPSS,
+		MetadataOnly:     s.MetadataOnly,
 		Priority: string(
 			vulnRowPriority(s.KEVCount, s.MaxEPSS, s.CriticalCount, s.HighCount, s.MediumCount, s.LowCount, threshold),
 		),

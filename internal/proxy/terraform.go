@@ -816,6 +816,8 @@ func (s *Service) tfDropChangedZip(ctx context.Context, repo *models.Repository,
 // The ticket's coordinates were validated by the caller; the requested file
 // name must be the one the documents served by this proxy carry.
 func (s *Service) ServeTerraformDownload(w http.ResponseWriter, r *http.Request, repo *models.Repository, d terraform.Download) {
+	r = s.withRequestOrigin(r)
+
 	if repo.Blocked {
 		http.Error(w, "repository is blocked", http.StatusForbidden)
 		return

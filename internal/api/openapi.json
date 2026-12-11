@@ -1201,6 +1201,58 @@
           }
         }
       },
+      "ProxyCacheOrigin": {
+        "type": "object",
+        "description": "Who caused a proxy repository to fetch a file from its upstream (the first fill of the cache entry; refetches after expiry keep it), and when the file was last served.",
+        "properties": {
+          "cached_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the cache entry was created."
+          },
+          "filled_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the file was first fetched; null when it was cached before the origin was recorded (the other origin fields are then empty)."
+          },
+          "actor_type": {
+            "type": ["string", "null"],
+            "enum": ["user", "token", "anonymous", "system", null],
+            "description": "`user` (a session), `token` (an API token or credential; see token_id), `anonymous`, or `system` (no request: a worker); null when not recorded."
+          },
+          "username": {
+            "type": "string",
+            "description": "The user, or the owner of the token; empty when anonymous."
+          },
+          "token_id": {
+            "type": "string",
+            "description": "The token that made the request, when actor_type is `token`."
+          },
+          "client_ip": {
+            "type": "string",
+            "description": "Address of the client. X-Forwarded-For counts only when the request came through a trusted proxy."
+          },
+          "user_agent": {
+            "type": "string",
+            "description": "The User-Agent header of the request, truncated."
+          },
+          "last_downloaded_at": {
+            "type": ["string", "null"],
+            "format": "date-time",
+            "description": "When the cached file was last served, to within an hour; null when never recorded."
+          }
+        },
+        "required": [
+          "cached_at",
+          "filled_at",
+          "actor_type",
+          "username",
+          "token_id",
+          "client_ip",
+          "user_agent",
+          "last_downloaded_at"
+        ]
+      },
       "Repository": {
         "type": "object",
         "properties": {
@@ -1389,6 +1441,10 @@
           "retain_cached_files": {
             "type": "boolean",
             "description": "Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached."
+          },
+          "skip_metadata_only_findings": {
+            "type": "boolean",
+            "description": "Proxy repositories only (400 validation_failed otherwise when true). When true, a package version whose cache holds only metadata files (a Maven version with a .pom and no other file) gets no vulnerability finding; an existing finding of such a version is closed. Changing it re-matches the findings of the repository's ecosystem."
           }
         },
         "required": [
@@ -1796,6 +1852,10 @@
           },
           "latest_version": {
             "type": "string"
+          },
+          "cache_origin": {
+            "$ref": "#/components/schemas/ProxyCacheOrigin",
+            "description": "Proxy repositories only, and only for a caller who administers the repository: who caused the proxy to cache this file."
           }
         },
         "required": [
@@ -5465,6 +5525,10 @@
           "priority": {
             "$ref": "#/components/schemas/ExploitPriority"
           },
+          "metadata_only": {
+            "type": "boolean",
+            "description": "True when the package version is cached by a proxy repository as metadata files only (a Maven version with a .pom and no jar or other file): the finding was matched against a descriptor, and the vulnerable code may never have been downloaded. Always false for the other finding types."
+          },
           "scanned_at": {
             "type": "string",
             "format": "date-time"
@@ -5487,6 +5551,7 @@
           "kev_count",
           "max_epss",
           "priority",
+          "metadata_only",
           "scanned_at"
         ]
       },
@@ -6285,12 +6350,17 @@
           "priority": {
             "$ref": "#/components/schemas/ExploitPriority",
             "description": "`kev` when kev_count is above 0, else `epss` when max_epss reaches the server threshold, else the worst severity."
+          },
+          "metadata_only": {
+            "type": "boolean",
+            "description": "Same meaning as on VulnScanResult."
           }
         },
         "required": [
           "kev_count",
           "max_epss",
-          "priority"
+          "priority",
+          "metadata_only"
         ]
       },
       "VulnScanSummary": {
@@ -6459,6 +6529,14 @@
               ]
             },
             "description": "Scanners that produced no result. Empty unless `scan_status` is `partial` or `failed`."
+          },
+          "metadata_only": {
+            "type": "boolean",
+            "description": "True when the package version is cached by a proxy repository as metadata files only (a Maven version with a .pom and no jar or other file): the finding was matched against a descriptor, and the vulnerable code may never have been downloaded."
+          },
+          "cache_origin": {
+            "$ref": "#/components/schemas/ProxyCacheOrigin",
+            "description": "Only on GET of one scan of a proxy repository: who caused the proxy to cache the scanned file."
           }
         },
         "required": [
@@ -6483,7 +6561,8 @@
           "failed_scanners",
           "kev_count",
           "max_epss",
-          "priority"
+          "priority",
+          "metadata_only"
         ]
       },
       "OSVMirrorEcosystem": {
@@ -10056,6 +10135,10 @@
                   "retain_cached_files": {
                     "type": "boolean",
                     "description": "Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached."
+                  },
+                  "skip_metadata_only_findings": {
+                    "type": "boolean",
+                    "description": "Proxy repositories only (400 validation_failed otherwise when true). When true, a package version whose cache holds only metadata files (a Maven version with a .pom and no other file) gets no vulnerability finding; an existing finding of such a version is closed. Changing it re-matches the findings of the repository's ecosystem."
                   }
                 },
                 "required": [
@@ -13613,6 +13696,14 @@
             }
           },
           {
+            "name": "metadata_only",
+            "in": "query",
+            "description": "`true`: only scans of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "epss_min",
             "in": "query",
             "description": "Only scans whose highest EPSS score is at least this value (0 to 1); unscored scans never match.",
@@ -13782,6 +13873,14 @@
             }
           },
           {
+            "name": "metadata_only",
+            "in": "query",
+            "description": "`true`: only findings of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "epss_min",
             "in": "query",
             "description": "Only findings whose highest EPSS score (`max_epss`) is at least this value. Findings without a score, including every non-vulnerability finding, are dropped.",
@@ -13914,7 +14013,7 @@
     "/api/v1/security/findings/export": {
       "get": {
         "summary": "Export security findings",
-        "description": "Every finding the list's filters select (no paging), as CSV, JSON or a CycloneDX VEX document. CSV and JSON hold at most 10000 findings; `vex` speaks about the artifacts of the vulnerability findings (at most 500 of them) with all their vulnerabilities and VEX decisions: the type filter is ignored, the other filters pick the artifacts, and an artifact hosted in several repositories appears once, keyed by its package URL. The CSV ends with the columns `kev_count`, `max_epss` and `priority` (the same fields as the list; the JSON findings carry them too); `sort`, `kev`, `epss_min` and `priority` select and order like the list. `X-Export-Truncated: true` means findings were held back. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own. Everyone else (viewers and developers, anonymous callers, scoped and deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.",
+        "description": "Every finding the list's filters select (no paging), as CSV, JSON or a CycloneDX VEX document. CSV and JSON hold at most 10000 findings; `vex` speaks about the artifacts of the vulnerability findings (at most 500 of them) with all their vulnerabilities and VEX decisions: the type filter is ignored, the other filters pick the artifacts, and an artifact hosted in several repositories appears once, keyed by its package URL. The CSV ends with the columns `kev_count`, `max_epss`, `priority` and `metadata_only` (the same fields as the list; the JSON findings carry them too); `sort`, `kev`, `epss_min`, `priority` and `metadata_only` select and order like the list. `X-Export-Truncated: true` means findings were held back. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own. Everyone else (viewers and developers, anonymous callers, scoped and deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.",
         "tags": [
           "Scanning"
         ],
@@ -13995,6 +14094,14 @@
             "name": "kev",
             "in": "query",
             "description": "`true`: only findings with at least one vulnerability in the CISA KEV catalog; `false`: only those without. Only vulnerability findings can be in KEV: the other types have `kev_count` 0, so `kev=true` drops them.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "metadata_only",
+            "in": "query",
+            "description": "`true`: only findings of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others.",
             "schema": {
               "type": "boolean"
             }
@@ -14262,6 +14369,14 @@
             "name": "kev",
             "in": "query",
             "description": "`true`: only scans with a finding in the CISA KEV catalog; `false`: only scans without one.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "metadata_only",
+            "in": "query",
+            "description": "`true`: only scans of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others.",
             "schema": {
               "type": "boolean"
             }
@@ -22158,6 +22273,10 @@
                   "retain_cached_files": {
                     "type": "boolean",
                     "description": "Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached."
+                  },
+                  "skip_metadata_only_findings": {
+                    "type": "boolean",
+                    "description": "Proxy repositories only (400 validation_failed otherwise when true). When true, a package version whose cache holds only metadata files (a Maven version with a .pom and no other file) gets no vulnerability finding; an existing finding of such a version is closed. Changing it re-matches the findings of the repository's ecosystem."
                   }
                 }
               }
@@ -23997,6 +24116,10 @@
                   "retain_cached_files": {
                     "type": "boolean",
                     "description": "Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached."
+                  },
+                  "skip_metadata_only_findings": {
+                    "type": "boolean",
+                    "description": "Proxy repositories only (400 validation_failed otherwise when true). When true, a package version whose cache holds only metadata files (a Maven version with a .pom and no other file) gets no vulnerability finding; an existing finding of such a version is closed. Changing it re-matches the findings of the repository's ecosystem."
                   }
                 }
               }

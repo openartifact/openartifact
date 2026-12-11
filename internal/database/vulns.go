@@ -122,6 +122,11 @@ func vulnOverviewWhere(params models.VulnScanListParams, args []any) (string, []
 		where += fmt.Sprintf(" AND vr.quarantined = $%d", len(args))
 	}
 
+	if params.MetadataOnly != nil {
+		args = append(args, *params.MetadataOnly)
+		where += fmt.Sprintf(" AND vr.metadata_only = $%d", len(args))
+	}
+
 	exploitWhere, args, err := vulnExploitWhere(params, args)
 	if err != nil {
 		return "", nil, err
@@ -225,7 +230,7 @@ func vulnOverviewQuery(params models.VulnScanListParams) (string, []any, error) 
 		`SELECT vr.id, ref.repository_id, r.name, r.format, ref.artifact_path, vr.package_name, vr.package_version, vr.ecosystem,
 		COALESCE(sj.scanner, ''), sj.status, vr.vuln_count, vr.critical_count, vr.high_count, vr.medium_count, vr.low_count,
 		vr.quarantined, sj.error_message, vr.failed_scanners, sj.completed_at, sj.created_at, sj.updated_at, %s,
-		vr.kev_count, vr.max_epss
+		vr.kev_count, vr.max_epss, vr.metadata_only
 		%s%s
 		ORDER BY %s
 		LIMIT $%d`,
@@ -330,6 +335,7 @@ func scanVulnOverviewRow(row rowScanner) (*models.VulnScanOverviewRow, error) {
 		&out.SortAt,
 		&res.KEVCount,
 		&maxEPSS,
+		&res.MetadataOnly,
 	); err != nil {
 		return nil, err //nolint:wrapcheck // the caller wraps it
 	}
@@ -678,6 +684,7 @@ func (p *VulnStore) ListSecurityFindings(ctx context.Context, params models.Find
 		EpssThreshold: params.EPSSThreshold,
 		Kev:           params.KEV,
 		EpssMin:       params.EPSSMin,
+		MetadataOnly:  params.MetadataOnly,
 		// The cursor parameters are cast even when unused; a placeholder keeps the uuid cast valid.
 		AfterID: "00000000-0000-0000-0000-000000000000",
 		AfterAt: noScanTime,
@@ -797,6 +804,7 @@ func findingFromRow(r dbsqlc.ListSecurityFindingsRow) *models.Finding {
 		SeverityRank:   int(r.SeverityRank),
 		KEVCount:       int(r.KevCount),
 		MaxEPSS:        r.MaxEpss,
+		MetadataOnly:   r.MetadataOnly,
 		SortRank:       int(r.SortRank),
 		Title:          r.Title,
 		ScannedAt:      r.ScannedAt,

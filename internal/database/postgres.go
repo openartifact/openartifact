@@ -205,7 +205,8 @@ func (p *core) Migrate(ctx context.Context) error {
 const repoColumns = `id, name, format, description, COALESCE(public, false), COALESCE(allow_full_unpublish, false),
 	COALESCE(repo_type, 'hosted'), COALESCE(upstream_url, ''), COALESCE(upstream_username, ''), COALESCE(upstream_password_enc,
 	''), COALESCE(cache_ttl_seconds, 3600), COALESCE(negative_cache_ttl_seconds, 60), COALESCE(max_stale_seconds, 604800),
-	min_age_hours, retain_cached_files, curation_mode, COALESCE(blocked, false), project_id, presign_downloads, trash_retention_days,
+	min_age_hours, retain_cached_files, skip_metadata_only_findings, curation_mode, COALESCE(blocked, false), project_id,
+	presign_downloads, trash_retention_days,
 	immutable_releases, merge_proxy_versions, sign_packages, honour_quay_expiry, federated, deleted_at, COALESCE(deleted_by, ''),
 	created_at, updated_at, deploy_target_id,
 	COALESCE((SELECT t.name FROM repositories t WHERE t.id = repositories.deploy_target_id AND t.deleted_at IS NULL), '')`
@@ -227,6 +228,7 @@ func repoScanDest(r *models.Repository) []any {
 		&r.MaxStaleSeconds,
 		&r.MinAgeHours,
 		&r.RetainCachedFiles,
+		&r.SkipMetadataOnlyFindings,
 		&r.CurationMode,
 		&r.Blocked,
 		&r.ProjectID,

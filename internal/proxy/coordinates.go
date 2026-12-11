@@ -12,6 +12,9 @@ import (
 	"golang.org/x/mod/module"
 )
 
+// mavenFormat is the format with metadata-only package versions.
+const mavenFormat = "maven"
+
 // coordinateParsers maps a proxy repository format to the parser recovering
 // package coordinates from one of its cache keys. Formats absent from the map
 // either cache no versioned package artifact under a key that names its
@@ -23,7 +26,7 @@ var coordinateParsers = map[string]func(key string) (string, string, bool){ //no
 	"cran":      cranCoordinates,
 	"go":        goCoordinates,
 	"helm":      helmCoordinates,
-	"maven":     mavenCoordinates,
+	mavenFormat: mavenCoordinates,
 	"npm":       npmCoordinates,
 	"nuget":     nugetCoordinates,
 	"pypi":      pypiCoordinates,
@@ -52,6 +55,33 @@ func PackageCoordinates(format, cacheKey string) (string, string, bool) {
 	}
 
 	return name, version, true
+}
+
+// IsDescriptorKey reports whether cacheKey is a file that only describes a package
+// version (a Maven .pom), as opposed to the artifact. A version whose cache
+// holds only such files is not code anyone resolved or ran: the dependency
+// graph was read, nothing was downloaded. Only Maven proxies yield package
+// versions with metadata files today; the parsers of the other formats already
+// leave their metadata files (go .mod/.info, PyPI .metadata, NuGet .nuspec)
+// out of PackageCoordinates.
+func IsDescriptorKey(format, cacheKey string) bool {
+	return format == mavenFormat && strings.HasSuffix(cacheKey, ".pom")
+}
+
+// VersionPrefix returns the cache-key prefix shared by every file of the package
+// version cacheKey belongs to, and whether the format has versions that can be
+// cached as metadata only (see IsDescriptorKey).
+func VersionPrefix(format, cacheKey string) (string, bool) {
+	if format != mavenFormat {
+		return "", false
+	}
+
+	i := strings.LastIndexByte(cacheKey, '/')
+	if i < 0 {
+		return "", false
+	}
+
+	return cacheKey[:i+1], true
 }
 
 // npmCoordinates parses "<pkg>/-/<unscoped>-<version>.tgz".

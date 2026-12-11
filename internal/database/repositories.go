@@ -161,7 +161,8 @@ func updateRepositoryRow(ctx context.Context, db repoExecer, repo *models.Reposi
 			NULLIF($5,''), upstream_password_enc = NULLIF($6,''), cache_ttl_seconds = $7, negative_cache_ttl_seconds = $8,
 			max_stale_seconds = $9, blocked = $10, project_id = CASE WHEN $20::boolean THEN $11 ELSE project_id END, trash_retention_days = $12,
 			immutable_releases = $13, presign_downloads = $15, merge_proxy_versions = $16, sign_packages = $17, updated_at = now(),
-			min_age_hours = $18, curation_mode = $19, honour_quay_expiry = $21, retain_cached_files = $22 WHERE id = $14 AND deleted_at IS NULL
+			min_age_hours = $18, curation_mode = $19, honour_quay_expiry = $21, retain_cached_files = $22,
+			skip_metadata_only_findings = $23 WHERE id = $14 AND deleted_at IS NULL
 		) DELETE FROM proxy_cache_entries
 		 WHERE repository_id = $14
 		   AND NOT ($22::boolean AND blob_key IS NOT NULL)
@@ -190,6 +191,7 @@ func updateRepositoryRow(ctx context.Context, db repoExecer, repo *models.Reposi
 		writeProject,
 		repo.HonourQuayExpiry,
 		repo.RetainCachedFiles,
+		repo.SkipMetadataOnlyFindings,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to update repository: %w", err)
@@ -224,8 +226,9 @@ func (p *RepositoryStore) CreateRepository(ctx context.Context, repo *models.Rep
 		`INSERT INTO repositories (id, name, format, description, public, repo_type, upstream_url, upstream_username,
 			upstream_password_enc, cache_ttl_seconds, negative_cache_ttl_seconds, max_stale_seconds, min_age_hours, curation_mode,
 			blocked, project_id, trash_retention_days, immutable_releases, presign_downloads, allow_full_unpublish, merge_proxy_versions,
-			sign_packages, honour_quay_expiry, retain_cached_files) VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, NULLIF($6,''), NULLIF($7,''),
-			NULLIF($8,''), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23) RETURNING id, created_at, updated_at`,
+			sign_packages, honour_quay_expiry, retain_cached_files, skip_metadata_only_findings)
+			VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, NULLIF($6,''), NULLIF($7,''),
+			NULLIF($8,''), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24) RETURNING id, created_at, updated_at`,
 		repo.Name,
 		repo.Format,
 		repo.Description,
@@ -249,6 +252,7 @@ func (p *RepositoryStore) CreateRepository(ctx context.Context, repo *models.Rep
 		repo.SignPackages,
 		repo.HonourQuayExpiry,
 		repo.RetainCachedFiles,
+		repo.SkipMetadataOnlyFindings,
 	).Scan(&repo.ID, &repo.CreatedAt, &repo.UpdatedAt)
 }
 

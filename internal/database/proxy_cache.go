@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/database/dbsqlc"
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -44,7 +45,80 @@ func (p *ProxyCacheStore) GetProxyCacheEntry(ctx context.Context, repoID, cacheK
 		ExpiresAt:    row.ExpiresAt,
 		CreatedAt:    row.CreatedAt,
 		UpdatedAt:    row.UpdatedAt,
+		Origin: proxyOrigin(
+			row.FilledAt, row.FilledActorType, row.FilledBy, row.FilledTokenID, row.FilledIp, row.FilledUserAgent),
+		LastDownloadedAt: row.LastDownloadedAt,
 	}, nil
+}
+
+// proxyOrigin assembles the recorded origin of a cache entry; nil when none was
+// recorded (a file cached before the origin was).
+func proxyOrigin(filledAt *time.Time, actor, by, tokenID, ip, userAgent *string) *models.ProxyCacheOrigin {
+	if filledAt == nil || actor == nil {
+		return nil
+	}
+
+	return &models.ProxyCacheOrigin{
+		FilledAt:  *filledAt,
+		ActorType: *actor,
+		Username:  derefStr(by),
+		TokenID:   derefStr(tokenID),
+		IP:        derefStr(ip),
+		UserAgent: derefStr(userAgent),
+	}
+}
+
+// GetProxyCacheProvenance returns the origin of the live cached file with the
+// given entry id of a repository, nil when the repository has no such file.
+func (p *ProxyCacheStore) GetProxyCacheProvenance(ctx context.Context, repoID, id string) (*models.ProxyCacheProvenance, error) {
+	if !isUUID(id) {
+		return nil, nil //nolint:nilnil // standard Go not-found pattern: nil pointer with nil error
+	}
+
+	row, err := p.q.GetProxyCacheOrigin(ctx, dbsqlc.GetProxyCacheOriginParams{RepoID: repoID, ID: id})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil //nolint:nilnil // standard Go not-found pattern: nil pointer with nil error
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to get proxy cache origin: %w", err)
+	}
+
+	return &models.ProxyCacheProvenance{
+		ID: row.ID, CacheKey: row.CacheKey, CachedAt: row.CreatedAt,
+		Origin: proxyOrigin(
+			row.FilledAt, row.FilledActorType, row.FilledBy, row.FilledTokenID, row.FilledIp, row.FilledUserAgent),
+		LastDownloadedAt: row.LastDownloadedAt,
+	}, nil
+}
+
+// TouchProxyCacheDownload records that the cached file was served now, unless
+// it was recorded less than minAge ago.
+func (p *ProxyCacheStore) TouchProxyCacheDownload(ctx context.Context, id string, minAge time.Duration) error {
+	if err := p.q.TouchProxyCacheDownload(ctx, dbsqlc.TouchProxyCacheDownloadParams{
+		ID: id, MinAgeSeconds: int32(minAge / time.Second), //nolint:gosec // G115: the callers' throttle is a small constant
+	}); err != nil {
+		return fmt.Errorf("failed to touch proxy cache download: %w", err)
+	}
+
+	return nil
+}
+
+// ListProxyVersionFiles implements OSVMirror.
+func (p *ProxyCacheStore) ListProxyVersionFiles(ctx context.Context, repoID, prefix string, limit int) ([]models.ProxyCacheKey, error) {
+	rows, err := p.q.ListProxyVersionFiles(ctx, dbsqlc.ListProxyVersionFilesParams{
+		RepoID: repoID, Prefix: prefix, MaxFiles: int32(limit), //nolint:gosec // G115: the callers' limits are small constants
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list proxy version files: %w", err)
+	}
+
+	files := make([]models.ProxyCacheKey, len(rows))
+	for i, r := range rows {
+		files[i] = models.ProxyCacheKey{ID: r.ID, RepositoryID: repoID, CacheKey: r.CacheKey}
+	}
+
+	return files, nil
 }
 
 // ListCachedProxyKeys lists the cache keys of the cached files of a repository
@@ -80,6 +154,16 @@ func (p *ProxyCacheStore) UpsertProxyCacheEntry(ctx context.Context, entry *mode
 		return nil
 	}
 
+	var origin models.ProxyCacheOrigin
+	if entry.Origin != nil {
+		origin = *entry.Origin
+	}
+
+	var filledAt *time.Time
+	if !origin.FilledAt.IsZero() {
+		filledAt = &origin.FilledAt
+	}
+
 	row, err := p.q.UpsertProxyCacheEntry(ctx, dbsqlc.UpsertProxyCacheEntryParams{
 		RepositoryID: entry.RepositoryID,
 		CacheKey:     entry.CacheKey,
@@ -90,6 +174,14 @@ func (p *ProxyCacheStore) UpsertProxyCacheEntry(ctx context.Context, entry *mode
 		HitCount:     int64(entry.HitCount),
 		LastHitAt:    entry.LastHitAt,
 		ExpiresAt:    entry.ExpiresAt,
+		// The zero time is never stored: an entry without an origin leaves the
+		// columns NULL (unknown), and the statement keeps the first fill's.
+		FilledAt:        filledAt,
+		FilledActorType: strPtr(origin.ActorType),
+		FilledBy:        strPtr(origin.Username),
+		FilledTokenID:   strPtr(origin.TokenID),
+		FilledIp:        strPtr(origin.IP),
+		FilledUserAgent: strPtr(origin.UserAgent),
 	})
 	if err != nil {
 		return fmt.Errorf("failed to upsert proxy cache entry: %w", err)

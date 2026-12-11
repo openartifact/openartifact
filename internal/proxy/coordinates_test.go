@@ -118,3 +118,41 @@ func TestPackageCoordinatesOddInputs(t *testing.T) {
 		}
 	}
 }
+
+func TestIsDescriptorKey(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		format, key string
+		want        bool
+	}{
+		{"maven", "org/x/lib/1.0/lib-1.0.pom", true},
+		{"maven", "org/x/lib/1.0/lib-1.0.jar", false},
+		{"maven", "org/x/lib/1.0/lib-1.0-sources.jar", false},
+		{"maven", "org/x/lib/1.0/lib-1.0.pom.sha1", false},
+		{"npm", "left-pad/-/left-pad-1.3.0.tgz", false},
+		{"go", "example.com/m/@v/v1.0.0.mod", false},
+	}
+
+	for _, tc := range cases {
+		if got := IsDescriptorKey(tc.format, tc.key); got != tc.want {
+			t.Errorf("IsDescriptorKey(%q, %q) = %v, want %v", tc.format, tc.key, got, tc.want)
+		}
+	}
+}
+
+func TestVersionPrefix(t *testing.T) {
+	t.Parallel()
+
+	if got, ok := VersionPrefix("maven", "org/x/lib/1.0/lib-1.0.pom"); !ok || got != "org/x/lib/1.0/" {
+		t.Errorf("VersionPrefix(maven) = %q, %v, want org/x/lib/1.0/, true", got, ok)
+	}
+
+	if _, ok := VersionPrefix("maven", "lib-1.0.pom"); ok {
+		t.Error("a maven key without a directory has no version prefix")
+	}
+
+	if _, ok := VersionPrefix("npm", "left-pad/-/left-pad-1.3.0.tgz"); ok {
+		t.Error("npm has no metadata-only versions, so no prefix to list")
+	}
+}

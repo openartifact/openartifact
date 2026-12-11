@@ -14,6 +14,8 @@ import (
 
 	"github.com/openartifact/openartifact/internal/api/responses"
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/middleware"
+	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/internal/urlparams"
 )
 
@@ -91,7 +93,41 @@ func (h *RepositoriesHandler) packageDetailResponse(
 		resp.LatestVersion = rollup[0].LatestVersion
 	}
 
+	if err := h.addCacheOrigin(ctx, repo, d.ID, resp); err != nil {
+		return nil, err
+	}
+
 	return resp, nil
+}
+
+// addCacheOrigin adds who populated the cache to the detail of a cached proxy
+// file, when the caller administers the repository: the origin names users and
+// client addresses, which other readers of the repository must not see.
+func (h *RepositoriesHandler) addCacheOrigin(
+	ctx context.Context, repo *models.Repository, id string, resp *responses.PackageDetailResponse,
+) error {
+	if repo.RepoType != repotype.Proxy {
+		return nil
+	}
+
+	p := middleware.PrincipalFromContext(ctx)
+	if p == nil || p.IsAnonymous {
+		return nil
+	}
+
+	admin, err := h.evaluator.EvaluateRepoAdmin(ctx, *p, repo.Name)
+	if err != nil || !admin {
+		return err //nolint:wrapcheck // logged by the caller
+	}
+
+	prov, err := h.db.GetProxyCacheProvenance(ctx, repo.ID, id)
+	if err != nil {
+		return err //nolint:wrapcheck // logged by the caller
+	}
+
+	resp.CacheOrigin = cacheOriginResponse(prov)
+
+	return nil
 }
 
 func metadataEntries(info map[string]string) []responses.PackageMetadataEntry {
