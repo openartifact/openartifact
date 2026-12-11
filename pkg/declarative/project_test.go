@@ -61,6 +61,14 @@ func TestProjectKindList(t *testing.T) {
 		"GET /api/v1/projects/web/groups": identJSON(http.StatusOK, map[string]any{"groups": []map[string]any{
 			{"group_id": "g-dev", "group_name": "dev", "role": "developer"},
 		}}),
+		"GET /api/v1/projects/unassigned/quota":            identJSON(http.StatusOK, map[string]any{}),
+		"GET /api/v1/projects/unassigned/cleanup-policies": identJSON(http.StatusOK, map[string]any{"policies": []any{}}),
+		"GET /api/v1/projects/web/quota": identJSON(http.StatusOK, map[string]any{
+			"max_size_bytes": 1000, "max_artifact_count": 0, "warn_threshold_percent": 80,
+		}),
+		"GET /api/v1/projects/web/cleanup-policies": identJSON(http.StatusOK, map[string]any{"policies": []map[string]any{
+			{"id": "c1", "name": "old", "enabled": true, "keep_last_n": 10},
+		}}),
 	})
 
 	got, err := NewProjectKind().List(context.Background(), env)
@@ -74,6 +82,10 @@ func TestProjectKindList(t *testing.T) {
 			"allowed_repo_types": []any{"hosted"}, "repo_name_prefix": "unassigned-", "allow_public_repos": false,
 			"max_repositories": float64(50), "token_max_ttl_days": float64(365),
 			"members": []any{}, "groups": []any{},
+			"quota": map[string]any{
+				"max_size_bytes": float64(0), "max_artifact_count": float64(0), "warn_threshold_percent": float64(0),
+			},
+			"cleanup_policies": []any{},
 		}},
 		{Kind: KindProject, Key: "web", ID: "p-web", Spec: map[string]any{
 			"display_name": "Web", "description": "Web team", "allowed_formats": []any{"docker", "npm"},
@@ -81,6 +93,12 @@ func TestProjectKindList(t *testing.T) {
 			"max_repositories": float64(10), "token_max_ttl_days": float64(30),
 			"members": identMemberSpec([2]string{"alice", "owner"}, [2]string{"bob", "viewer"}),
 			"groups":  []any{map[string]any{"group": "dev", "role": "developer"}},
+			"quota": map[string]any{
+				"max_size_bytes": float64(1000), "max_artifact_count": float64(0), "warn_threshold_percent": float64(80),
+			},
+			"cleanup_policies": []any{map[string]any{
+				"name": "old", "enabled": true, "keep_last_n": float64(10), "name_pattern": "", "schedule_cron": "",
+			}},
 		}},
 	}
 
@@ -378,4 +396,49 @@ func TestProjectKindMetadata(t *testing.T) {
 	if k.Rank() != 20 {
 		t.Errorf("Rank = %d, want 20", k.Rank())
 	}
+}
+
+func TestProjectKindUpdateQuotaAndCleanup(t *testing.T) {
+	t.Parallel()
+
+	routes := identProjectDirectory()
+	routes["PUT /api/v1/projects/web/quota"] = identJSON(http.StatusOK, map[string]any{})
+	routes["POST /api/v1/projects/web/cleanup-policies"] = identJSON(http.StatusCreated, map[string]any{})
+	routes["PUT /api/v1/projects/web/cleanup-policies/c1"] = identJSON(http.StatusOK, map[string]any{})
+	routes["DELETE /api/v1/projects/web/cleanup-policies/c2"] = identJSON(http.StatusNoContent, nil)
+	routes["GET /api/v1/projects/web/cleanup-policies"] = identJSON(http.StatusOK, map[string]any{"policies": []map[string]any{
+		{"id": "c1", "name": "old", "enabled": true, "keep_last_n": 10},
+		{"id": "c2", "name": "gone", "enabled": true, "keep_last_n": 3},
+	}})
+	env, fake := newIdentEnv(t, routes)
+
+	obj := &Object{Name: "web", Spec: map[string]any{
+		"quota": map[string]any{"max_size_bytes": float64(2000), "warn_threshold_percent": float64(80)},
+		"cleanup_policies": []any{
+			map[string]any{"name": "old", "keep_last_n": float64(5)},
+			map[string]any{"name": "new", "keep_since_days": float64(30)},
+		},
+	}}
+	live := &Live{ID: "p-web", Key: "web", Spec: map[string]any{
+		"quota": map[string]any{"max_size_bytes": float64(1000), "max_artifact_count": float64(0), "warn_threshold_percent": float64(80)},
+	}}
+	changes := []Change{
+		{Path: "quota.max_size_bytes", Old: float64(1000), New: float64(2000)},
+		{Path: "cleanup_policies[old].keep_last_n", Old: float64(10), New: float64(5)},
+	}
+
+	if _, err := NewProjectKind().Update(context.Background(), env, live, obj, changes); err != nil {
+		t.Fatalf("Update: %v", err)
+	}
+
+	identAssertCalls(t, fake.writes(), []identCall{
+		{Method: http.MethodPut, URI: "/api/v1/projects/web/quota", Body: map[string]any{"max_size_bytes": float64(2000)}},
+		{Method: http.MethodPut, URI: "/api/v1/projects/web/cleanup-policies/c1", Body: map[string]any{"keep_last_n": float64(5)}},
+		{
+			Method: http.MethodPost,
+			URI:    "/api/v1/projects/web/cleanup-policies",
+			Body:   map[string]any{"name": "new", "keep_since_days": float64(30)},
+		},
+		{Method: http.MethodDelete, URI: "/api/v1/projects/web/cleanup-policies/c2"},
+	})
 }

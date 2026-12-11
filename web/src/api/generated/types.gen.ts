@@ -6475,6 +6475,70 @@ export type PutApiV1RepositoriesByNameLicensePoliciesByIdResponses = {
     200: unknown;
 };
 
+export type DeleteApiV1AdminLicensePoliciesByIdData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/license/policies/{id}';
+};
+
+export type DeleteApiV1AdminLicensePoliciesByIdErrors = {
+    /**
+     * Forbidden
+     */
+    403: Error;
+    /**
+     * Global license policy not found
+     */
+    404: Error;
+};
+
+export type DeleteApiV1AdminLicensePoliciesByIdError = DeleteApiV1AdminLicensePoliciesByIdErrors[keyof DeleteApiV1AdminLicensePoliciesByIdErrors];
+
+export type DeleteApiV1AdminLicensePoliciesByIdResponses = {
+    /**
+     * License policy deleted
+     */
+    204: void;
+};
+
+export type DeleteApiV1AdminLicensePoliciesByIdResponse = DeleteApiV1AdminLicensePoliciesByIdResponses[keyof DeleteApiV1AdminLicensePoliciesByIdResponses];
+
+export type PutApiV1AdminLicensePoliciesByIdData = {
+    body: LicensePolicy;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/admin/license/policies/{id}';
+};
+
+export type PutApiV1AdminLicensePoliciesByIdErrors = {
+    /**
+     * Invalid request
+     */
+    400: Error;
+    /**
+     * Forbidden
+     */
+    403: Error;
+    /**
+     * Global license policy not found
+     */
+    404: Error;
+};
+
+export type PutApiV1AdminLicensePoliciesByIdError = PutApiV1AdminLicensePoliciesByIdErrors[keyof PutApiV1AdminLicensePoliciesByIdErrors];
+
+export type PutApiV1AdminLicensePoliciesByIdResponses = {
+    /**
+     * License policy updated
+     */
+    200: unknown;
+};
+
 export type GetApiV1AdminLicensePoliciesData = {
     body?: never;
     path?: never;

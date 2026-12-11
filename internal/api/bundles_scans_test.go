@@ -416,3 +416,48 @@ func TestBundleArchive(t *testing.T) {
 		})
 	}
 }
+
+func TestLicenseGlobalPolicyUpdateAndDelete(t *testing.T) {
+	path := "/api/v1/admin/license/policies/" + testPolicyID
+
+	t.Run("a global policy is updated and deleted", func(t *testing.T) {
+		db := &bundlesScansMockDB{policy: &models.LicensePolicy{ID: testPolicyID, Name: "global", Action: "warn"}}
+		log, ev := newBundlesScansEnv(t, db)
+		h := NewLicenseHandler(db, log, ev, nil, nil)
+
+		if rw := serveAs(h.RegisterRoutes, http.MethodPut, path, `{"action":"block"}`); rw.Code != http.StatusOK {
+			t.Fatalf("PUT: status = %d, want 200 (%s)", rw.Code, rw.Body.String())
+		}
+
+		if rw := serveAs(h.RegisterRoutes, http.MethodPut, path, `{"action":"explode"}`); rw.Code != http.StatusBadRequest {
+			t.Errorf("PUT invalid action: status = %d, want 400", rw.Code)
+		}
+
+		if rw := serveAs(h.RegisterRoutes, http.MethodDelete, path, ""); rw.Code != http.StatusNoContent {
+			t.Fatalf("DELETE: status = %d, want 204", rw.Code)
+		}
+
+		if !db.deleteLicensePolicyCalled {
+			t.Error("DELETE returned 204 without deleting the policy")
+		}
+	})
+
+	t.Run("a repository policy is not reachable through the admin URL", func(t *testing.T) {
+		repoID := testRepoID
+		db := &bundlesScansMockDB{policy: &models.LicensePolicy{ID: testPolicyID, RepositoryID: &repoID, Name: "p", Action: "warn"}}
+		log, ev := newBundlesScansEnv(t, db)
+		h := NewLicenseHandler(db, log, ev, nil, nil)
+
+		if rw := serveAs(h.RegisterRoutes, http.MethodPut, path, `{"name":"x"}`); rw.Code != http.StatusNotFound {
+			t.Errorf("PUT: status = %d, want 404", rw.Code)
+		}
+
+		if rw := serveAs(h.RegisterRoutes, http.MethodDelete, path, ""); rw.Code != http.StatusNotFound {
+			t.Errorf("DELETE: status = %d, want 404", rw.Code)
+		}
+
+		if db.deleteLicensePolicyCalled {
+			t.Error("repository policy deleted through the admin endpoint")
+		}
+	})
+}

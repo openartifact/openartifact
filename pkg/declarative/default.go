@@ -18,5 +18,6 @@ func DefaultRegistry() *Registry {
 		NewWebhookKind(),
 		NewStorageTierKind(),
 		NewTierPolicyKind(),
+		NewLicensePolicyKind(),
 	)
 }

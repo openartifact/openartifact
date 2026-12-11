@@ -43,6 +43,7 @@ const (
 	KindWebhook          = "Webhook"
 	KindStorageTier      = "StorageTier"
 	KindTierPolicy       = "TierPolicy"
+	KindLicensePolicy    = "LicensePolicy"
 )
 
 // Pos is a position in a manifest file.
