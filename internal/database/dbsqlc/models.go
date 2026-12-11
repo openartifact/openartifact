@@ -318,6 +318,8 @@ type CleanupPolicy struct {
 	UpdatedAt               time.Time  `db:"updated_at" json:"updated_at"`
 	// Set for a project default policy (repository_id is then NULL).
 	ProjectID *string `db:"project_id" json:"project_id"`
+	// Maven only: keep at most this many unique snapshot builds per SNAPSHOT version; older builds are removed.
+	MaxUniqueSnapshots *int32 `db:"max_unique_snapshots" json:"max_unique_snapshots"`
 }
 
 // conan package coordinates of a package_files row (one row per stored file)
