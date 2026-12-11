@@ -99,3 +99,45 @@ spec:
   conditions:
     - claim: sub
       patterns: ["system:serviceaccount:team-a:*"]
+---
+# A controller that manages OpenArtifact itself (the Crossplane provider, a job
+# that runs "oa apply") needs the management API, which deploy tokens never
+# reach. token_kind: access issues an access token with the rights of the
+# service account, so give it a dedicated account that holds a "manage"
+# permission target and nothing more, and pin its exact identity (see "Tokens
+# that can manage" in docs/integrations/ci.md).
+apiVersion: openartifact.io/v1
+kind: ServiceAccount
+metadata:
+  name: crossplane
+spec:
+  description: Crossplane provider-openartifact
+---
+apiVersion: openartifact.io/v1
+kind: PermissionTarget
+metadata:
+  name: crossplane-manage
+spec:
+  repository_filter: ".*"
+  path_pattern: ".*"
+  actions: [manage]
+  assignments:
+    users: [crossplane]
+---
+apiVersion: openartifact.io/v1
+kind: OIDCTrustPolicy
+metadata:
+  name: crossplane
+spec:
+  issuer: https://kubernetes.default.svc
+  audience: https://oa.example.com
+  service_account: crossplane
+  discovery:
+    mode: serviceaccount
+  allow_private_issuer: true
+  token_kind: access
+  conditions:
+    - claim: sub
+      patterns: ["system:serviceaccount:crossplane-system:provider-openartifact-4f2a1c"]
+  token_ttl_seconds: 600
+  enabled: true

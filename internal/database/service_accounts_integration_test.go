@@ -412,6 +412,46 @@ func TestOIDCPolicies_DiscoveryColumns(t *testing.T) {
 	}
 }
 
+// A policy issues deploy tokens unless it says access; the column refuses
+// anything else, and existing rows read as deploy.
+func TestOIDCPolicies_TokenKind(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	ctx := context.Background()
+	sa := newServiceAccount(t, pg, "ci-tekton")
+
+	plain, err := pg.CreateOIDCPolicy(ctx, newDiscoveryPolicy(sa.ID, "plain", models.OIDCDiscovery{}, false))
+	if err != nil || plain.TokenKind != models.OIDCTokenKindDeploy {
+		t.Fatalf("default policy = %+v, %v; want a deploy token kind", plain, err)
+	}
+
+	access := newDiscoveryPolicy(sa.ID, "access", models.OIDCDiscovery{}, false)
+	access.TokenKind = models.OIDCTokenKindAccess
+
+	created, err := pg.CreateOIDCPolicy(ctx, access)
+	if err != nil || created.TokenKind != models.OIDCTokenKindAccess {
+		t.Fatalf("access policy = %+v, %v", created, err)
+	}
+
+	listed, err := pg.GetOIDCPolicy(ctx, created.ID)
+	if err != nil || listed.TokenKind != models.OIDCTokenKindAccess {
+		t.Fatalf("read back = %+v, %v", listed, err)
+	}
+
+	created.TokenKind = models.OIDCTokenKindDeploy
+
+	demoted, err := pg.UpdateOIDCPolicy(ctx, created)
+	if err != nil || demoted.TokenKind != models.OIDCTokenKindDeploy {
+		t.Fatalf("demoted policy = %+v, %v", demoted, err)
+	}
+
+	bad := newDiscoveryPolicy(sa.ID, "bad", models.OIDCDiscovery{}, false)
+	bad.TokenKind = "root"
+
+	if _, err := pg.CreateOIDCPolicy(ctx, bad); err == nil {
+		t.Fatal("the table accepted an unknown token kind")
+	}
+}
+
 // The table refuses a mode and its key set that disagree.
 func TestOIDCPolicies_DiscoveryConstraints(t *testing.T) {
 	pg := newQuotaTestDB(t, 4)

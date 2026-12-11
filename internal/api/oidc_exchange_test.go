@@ -236,7 +236,8 @@ func TestOIDCExchange_IssuesShortLivedDeployToken(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.HasPrefix(resp.AccessToken, auth.TokenPrefixDeploy) || resp.TokenType != "Bearer" || resp.ExpiresIn != 600 {
+	if !strings.HasPrefix(resp.AccessToken, auth.TokenPrefixDeploy) || resp.TokenType != "Bearer" || resp.ExpiresIn != 600 ||
+		resp.TokenKind != auth.TokenKindDeploy {
 		t.Fatalf("response = %+v", resp)
 	}
 
@@ -268,6 +269,42 @@ func TestOIDCExchange_IssuesShortLivedDeployToken(t *testing.T) {
 
 	if strings.Contains(details, resp.AccessToken) {
 		t.Error("audit details carry the issued token")
+	}
+}
+
+// A policy an administrator set to access tokens issues access tokens: they
+// carry every right of the service account. The audit row says which kind went
+// out.
+func TestOIDCExchange_AccessKindIssuesAccessToken(t *testing.T) {
+	rig := newExchangeRig(t, func(p *models.OIDCTrustPolicy) { p.TokenKind = models.OIDCTokenKindAccess })
+	drain := captureExchangeAudit(t, rig.db)
+
+	rw := rig.exchange(rig.iss.token(t, nil))
+	if rw.Code != http.StatusOK {
+		t.Fatalf("exchange = %d: %s", rw.Code, rw.Body.String())
+	}
+
+	var resp oidcExchangeResponse
+	if err := json.Unmarshal(rw.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.HasPrefix(resp.AccessToken, auth.TokenPrefixAccess) || resp.TokenKind != auth.TokenKindAccess || resp.ExpiresIn != 600 {
+		t.Fatalf("response = %+v", resp)
+	}
+
+	if len(rig.db.tokens) != 1 {
+		t.Fatalf("%d tokens stored, want 1", len(rig.db.tokens))
+	}
+
+	tok := rig.db.tokens[0]
+	if tok.Kind != auth.TokenKindAccess || tok.ExpiresAt == nil || len(tok.Scopes) != 0 {
+		t.Errorf("token = kind %q expires %v scopes %v", tok.Kind, tok.ExpiresAt, tok.Scopes)
+	}
+
+	rows := drain()
+	if len(rows) != 1 || !strings.Contains(string(rows[0].DetailsJSON), "access token") {
+		t.Fatalf("audit rows = %+v, want one that names an access token", rows)
 	}
 }
 

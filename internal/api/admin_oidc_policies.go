@@ -61,6 +61,9 @@ type oidcPolicyResponse struct {
 	// Discovery is how the issuer's keys are found; its JWKS is public.
 	Discovery          models.OIDCDiscovery `json:"discovery"`
 	AllowPrivateIssuer bool                 `json:"allow_private_issuer"`
+	// TokenKind is the kind of token an exchange through the policy issues:
+	// deploy (repository credentials) or access (every right of the account).
+	TokenKind string `json:"token_kind"`
 }
 
 func oidcPolicyToResponse(p *models.OIDCTrustPolicy) oidcPolicyResponse {
@@ -71,6 +74,7 @@ func oidcPolicyToResponse(p *models.OIDCTrustPolicy) oidcPolicyResponse {
 		CreatedAt: formatTime(p.CreatedAt), UpdatedAt: formatTime(p.UpdatedAt),
 		Discovery:          models.OIDCDiscovery{Mode: p.Discovery.EffectiveMode(), JWKS: p.Discovery.JWKS},
 		AllowPrivateIssuer: p.AllowPrivateIssuer,
+		TokenKind:          p.EffectiveTokenKind(),
 	}
 }
 
@@ -87,6 +91,7 @@ type oidcPolicyBody struct {
 	// Discovery replaces the whole discovery setting (mode and key set).
 	Discovery          *models.OIDCDiscovery `json:"discovery"`
 	AllowPrivateIssuer *bool                 `json:"allow_private_issuer"`
+	TokenKind          *string               `json:"token_kind"`
 }
 
 // apply copies the fields the body sets onto p.
@@ -125,6 +130,10 @@ func (b *oidcPolicyBody) apply(p *models.OIDCTrustPolicy) {
 
 	if b.AllowPrivateIssuer != nil {
 		p.AllowPrivateIssuer = *b.AllowPrivateIssuer
+	}
+
+	if b.TokenKind != nil {
+		p.TokenKind = *b.TokenKind
 	}
 }
 
@@ -215,9 +224,26 @@ func (h *AdminOIDCPoliciesHandler) handleCreate(w http.ResponseWriter, r *http.R
 	}
 
 	auditAdmin(r, audit.ActionOIDCPolicyCreated, "oidc_policy", saved.ID,
-		"oidc policy "+saved.Name+" created for service account "+saved.ServiceAccountName)
+		"oidc policy "+saved.Name+" created for service account "+saved.ServiceAccountName+tokenKindNote(saved, ""))
 
 	writeJSON(w, http.StatusCreated, oidcPolicyToResponse(saved))
+}
+
+// tokenKindNote is the audit remark about the token kind of a policy: a policy
+// issuing access tokens (every right of its service account) is called out when
+// it is created or when its kind changes, in either direction. before is the
+// kind prior to the change, empty for a new policy.
+func tokenKindNote(p *models.OIDCTrustPolicy, before string) string {
+	kind := p.EffectiveTokenKind()
+
+	switch {
+	case before == "" && kind == models.OIDCTokenKindAccess:
+		return "; it issues access tokens (every right of the service account)"
+	case before != "" && before != kind:
+		return "; token kind changed from " + before + " to " + kind
+	}
+
+	return ""
 }
 
 // checkPolicy runs validatePolicy and writes the refusal.
@@ -321,6 +347,7 @@ func (h *AdminOIDCPoliciesHandler) handlePatch(w http.ResponseWriter, r *http.Re
 	}
 
 	before := networkSettingOf(policy)
+	kindBefore := policy.EffectiveTokenKind()
 
 	body.apply(policy)
 
@@ -344,7 +371,13 @@ func (h *AdminOIDCPoliciesHandler) handlePatch(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	auditAdmin(r, audit.ActionOIDCPolicyUpdated, "oidc_policy", saved.ID, "oidc policy "+saved.Name+" updated")
+	auditAdmin(
+		r,
+		audit.ActionOIDCPolicyUpdated,
+		"oidc_policy",
+		saved.ID,
+		"oidc policy "+saved.Name+" updated"+tokenKindNote(saved, kindBefore),
+	)
 
 	writeJSON(w, http.StatusOK, oidcPolicyToResponse(saved))
 }

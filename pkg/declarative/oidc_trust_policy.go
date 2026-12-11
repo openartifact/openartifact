@@ -36,11 +36,18 @@ const (
 	oidcPolicyAccountField = "service_account"
 	oidcDiscoveryField     = "discovery"
 	oidcAllowPrivateField  = "allow_private_issuer"
+	oidcTokenKindField     = "token_kind"
 
 	// Discovery modes of the API: how the keys of the issuer are found.
 	oidcDiscoveryAnonymous      = "anonymous"
 	oidcDiscoveryStatic         = "static"
 	oidcDiscoveryServiceAccount = "serviceaccount"
+
+	// Token kinds of the API: what an exchanged token may do. A deploy token
+	// is a repository credential; an access token carries every right of the
+	// service account, the management API included.
+	oidcTokenKindDeploy = "deploy"
+	oidcTokenKindAccess = "access"
 )
 
 var (
@@ -87,6 +94,7 @@ func (oidcPolicyKind) Schema() *Field {
 			"jwks": {Type: TAny},
 		}},
 		oidcAllowPrivateField: {Type: TBool},
+		oidcTokenKindField:    {Type: TString, Enum: []string{oidcTokenKindDeploy, oidcTokenKindAccess}},
 	}}
 }
 
@@ -241,6 +249,7 @@ type oidcPolicyResponse struct {
 	Enabled            bool                    `json:"enabled"`
 	Discovery          oidcDiscoveryResponse   `json:"discovery"`
 	AllowPrivateIssuer bool                    `json:"allow_private_issuer"`
+	TokenKind          string                  `json:"token_kind"`
 }
 
 // spec renders the discovery setting the way a manifest writes it: the
@@ -257,6 +266,16 @@ func (d oidcDiscoveryResponse) spec() map[string]any {
 	}
 
 	return spec
+}
+
+// tokenKind is the kind of token the policy issues; a server that predates the
+// setting issues deploy tokens only.
+func (p *oidcPolicyResponse) tokenKind() string {
+	if p.TokenKind == "" {
+		return oidcTokenKindDeploy
+	}
+
+	return p.TokenKind
 }
 
 func (p *oidcPolicyResponse) live() *Live {
@@ -281,6 +300,7 @@ func (p *oidcPolicyResponse) live() *Live {
 			"enabled":              p.Enabled,
 			oidcDiscoveryField:     p.Discovery.spec(),
 			oidcAllowPrivateField:  p.AllowPrivateIssuer,
+			oidcTokenKindField:     p.tokenKind(),
 		},
 	}
 }
@@ -308,7 +328,8 @@ func (oidcPolicyKind) Create(ctx context.Context, env *Env, o *Object) (string, 
 		return "", fmt.Errorf("create OIDC trust policy %q: %w", o.Name, err)
 	}
 
-	body := Pick(o.Spec, "issuer", "audience", "conditions", oidcPolicyTTLField, "enabled", oidcDiscoveryField, oidcAllowPrivateField)
+	body := Pick(o.Spec, "issuer", "audience", "conditions", oidcPolicyTTLField, "enabled", oidcDiscoveryField, oidcAllowPrivateField,
+		oidcTokenKindField)
 	body["name"] = o.Name
 	body["service_account_id"] = accountID
 

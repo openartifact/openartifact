@@ -85,6 +85,8 @@ type oidcExchangeResponse struct {
 	TokenType   string `json:"token_type"`
 	ExpiresIn   int    `json:"expires_in"`
 	ExpiresAt   string `json:"expires_at"`
+	// TokenKind is deploy or access, as the trust policy decides.
+	TokenKind string `json:"token_kind"`
 }
 
 func (h *OIDCExchangeHandler) handleExchange(w http.ResponseWriter, r *http.Request) {
@@ -120,9 +122,12 @@ func (h *OIDCExchangeHandler) handleExchange(w http.ResponseWriter, r *http.Requ
 	policy := match.Policy
 	expiresAt := time.Now().Add(time.Duration(policy.TokenTTLSeconds) * time.Second)
 
-	// Deploy tokens only: whatever the service account holds, a CI job never
-	// reaches the management plane through an exchanged token.
-	secret, token, err := auth.CreateToken(ctx, h.db, auth.TokenKindDeploy, "oidc:"+policy.Name, policy.ServiceAccountID, nil, &expiresAt)
+	// A policy issues deploy tokens unless an administrator set it to access
+	// tokens: whatever the service account holds, a deploy token never reaches
+	// the management plane, an access token holds every right of the account.
+	kind := policy.EffectiveTokenKind()
+
+	secret, token, err := auth.CreateToken(ctx, h.db, kind, "oidc:"+policy.Name, policy.ServiceAccountID, nil, &expiresAt)
 	if err != nil {
 		h.log.Errorw("oidc exchange: token creation failed", "policy", policy.Name, "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "token exchange failed")
@@ -138,7 +143,7 @@ func (h *OIDCExchangeHandler) handleExchange(w http.ResponseWriter, r *http.Requ
 		ResourceType: new("oidc_policy"),
 		ResourceID:   &policy.ID,
 		TokenID:      token.ID,
-		Details: "service account " + policy.ServiceAccountName + " via policy " + policy.Name +
+		Details: "service account " + policy.ServiceAccountName + " via policy " + policy.Name + " (" + kind + " token)" +
 			" for " + clip(match.Subject, maxAuditSubjectLen) + " from " + policy.Issuer,
 	})
 
@@ -149,6 +154,7 @@ func (h *OIDCExchangeHandler) handleExchange(w http.ResponseWriter, r *http.Requ
 		TokenType:   "Bearer",
 		ExpiresIn:   policy.TokenTTLSeconds,
 		ExpiresAt:   formatTime(expiresAt.UTC()),
+		TokenKind:   kind,
 	})
 }
 

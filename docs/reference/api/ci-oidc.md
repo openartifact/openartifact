@@ -16,7 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 Exchange a CI ID token for an access token
 
-Trade the OpenID Connect ID token of a CI job (GitHub Actions, GitLab CI, ...) for a short-lived deploy token of the service account a trust policy maps it to. No credentials are needed: the ID token is the credential. Its signature is verified against the issuer's published keys, and its issuer, audience, expiry and claims are checked against the enabled trust policies. Every refusal of the token is the same `401`, whatever the cause. Rate-limited per client address.
+Trade the OpenID Connect ID token of a CI job (GitHub Actions, GitLab CI, ...) for a short-lived token of the service account a trust policy maps it to: a deploy token, or an access token when an administrator set the policy's `token_kind` to `access`. No credentials are needed: the ID token is the credential. Its signature is verified against the issuer's published keys, and its issuer, audience, expiry and claims are checked against the enabled trust policies. Every refusal of the token is the same `401`, whatever the cause. Rate-limited per client address.
 
 **Authentication:** none (public endpoint).
 
@@ -78,6 +78,7 @@ Trust the ID tokens of a CI system that match the conditions and map them to a s
 | `issuer` | string (uri) | yes | Issuer URL exactly as in the `iss` claim of the tokens, for example `https://token.actions.githubusercontent.com`, `https://gitlab.com` or `https://kubernetes.default.svc`. Must be https and, unless `discovery.mode` is `static`, pass the outbound-request (SSRF) check (relaxed by `allow_private_issuer`). |
 | `name` | string | yes | Unique name: 1-64 letters, digits, dot, dash or underscore. |
 | `service_account_id` | string (uuid) | yes | - |
+| `token_kind` | string | no | Which token an exchange through this policy issues. `deploy` (the default) is a repository credential that never reaches the management API (`/api/v1/**`), whatever the service account holds. `access` is an access token (`oa_pat_...`) with every right of the service account, the management API included when the account holds a `manage` permission target: use it for a controller or pipeline that manages OpenArtifact itself, with a dedicated, least-privilege service account and tight conditions. Admin only; changes are audited. One of: `deploy`, `access`. Default: `deploy`. |
 | `token_ttl_seconds` | integer | no | Lifetime of exchanged tokens. Default: `900`. Minimum: 60. Maximum: 3600. |
 
 **Responses**
@@ -135,6 +136,7 @@ Change any field of a trust policy; omitted fields keep their value (admin only)
 | `issuer` | string (uri) | no | Issuer URL exactly as in the `iss` claim of the tokens, for example `https://token.actions.githubusercontent.com`, `https://gitlab.com` or `https://kubernetes.default.svc`. Must be https and, unless `discovery.mode` is `static`, pass the outbound-request (SSRF) check (relaxed by `allow_private_issuer`). |
 | `name` | string | no | Unique name: 1-64 letters, digits, dot, dash or underscore. |
 | `service_account_id` | string (uuid) | no | - |
+| `token_kind` | string | no | Which token an exchange through this policy issues. `deploy` (the default) is a repository credential that never reaches the management API (`/api/v1/**`), whatever the service account holds. `access` is an access token (`oa_pat_...`) with every right of the service account, the management API included when the account holds a `manage` permission target: use it for a controller or pipeline that manages OpenArtifact itself, with a dedicated, least-privilege service account and tight conditions. Admin only; changes are audited. One of: `deploy`, `access`. Default: `deploy`. |
 | `token_ttl_seconds` | integer | no | Lifetime of exchanged tokens. Default: `900`. Minimum: 60. Maximum: 3600. |
 
 **Responses**
