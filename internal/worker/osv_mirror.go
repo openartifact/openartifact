@@ -105,7 +105,10 @@ type OSVMirrorWorker struct {
 	interval   time.Duration
 	ecosystems []string
 	publisher  webhook.Publisher
-	reg        *metrics.Registry
+	// onChanged is told of every package version whose findings changed
+	// outside a silent run (see SetFindingsHook).
+	onChanged func(ctx context.Context, repoID, artifactID string) error
+	reg       *metrics.Registry
 
 	// lock takes the cluster-wide lock. It is a field so tests can simulate
 	// another replica holding it.
@@ -142,6 +145,13 @@ func NewOSVMirrorWorker(
 // SetPublisher wires the webhook publisher for vulnerability.new events. It
 // must be called before Start.
 func (w *OSVMirrorWorker) SetPublisher(p webhook.Publisher) { w.publisher = p }
+
+// SetFindingsHook sets fn to run for every package version whose findings
+// changed outside a silent run, after the new result is stored. A
+// failure is logged. It must be called before Start.
+func (w *OSVMirrorWorker) SetFindingsHook(fn func(ctx context.Context, repoID, artifactID string) error) {
+	w.onChanged = fn
+}
 
 // WithMetrics records the import and re-match metrics in reg.
 func (w *OSVMirrorWorker) WithMetrics(reg *metrics.Registry) *OSVMirrorWorker {
@@ -651,6 +661,9 @@ func (w *OSVMirrorWorker) reconcile(
 
 	w.countFindings(len(added), len(removed), len(added) == 0 && len(removed) == 0)
 
+	// A finding closed by the repository's own policy is a change too: its issue is closed.
+	w.notifyChanged(ctx, run, p, len(added)+len(removed) > 0)
+
 	if run.silent || skipped {
 		return nil
 	}
@@ -658,6 +671,19 @@ func (w *OSVMirrorWorker) reconcile(
 	w.announce(ctx, run, p, added, removed)
 
 	return nil
+}
+
+// notifyChanged runs the findings hook for a package version whose findings
+// changed, except in a silent run (the first import of a mirror), which must
+// not open an issue for every finding it discovers.
+func (w *OSVMirrorWorker) notifyChanged(ctx context.Context, run *rematchRun, p models.StoredPackage, changed bool) {
+	if w.onChanged == nil || !changed || run.silent {
+		return
+	}
+
+	if err := w.onChanged(ctx, p.RepositoryID, p.ArtifactID); err != nil {
+		w.log.Errorw("osv mirror: findings hook failed", "repository_id", p.RepositoryID, "artifact_id", p.ArtifactID, "error", err)
+	}
 }
 
 func (w *OSVMirrorWorker) countFindings(added, removed int, updated bool) {

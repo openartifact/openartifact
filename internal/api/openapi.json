@@ -8545,6 +8545,204 @@
           }
         }
       },
+      "IssueConnector": {
+        "type": "object",
+        "required": [
+          "id",
+          "repository_id",
+          "name",
+          "kind",
+          "enabled",
+          "base_url",
+          "project",
+          "issue_type",
+          "close_transition",
+          "username",
+          "has_credentials",
+          "labels",
+          "min_severity",
+          "max_retries",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "repository_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "jira",
+              "github"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "base_url": {
+            "type": "string",
+            "format": "uri"
+          },
+          "project": {
+            "type": "string"
+          },
+          "issue_type": {
+            "type": "string"
+          },
+          "close_transition": {
+            "type": "string"
+          },
+          "username": {
+            "type": "string"
+          },
+          "has_credentials": {
+            "type": "boolean"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "min_severity": {
+            "type": "string",
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low"
+            ]
+          },
+          "max_retries": {
+            "type": "integer"
+          },
+          "links": {
+            "type": "object",
+            "description": "Links by delivery status (pending, synced, failed); only on the single-connector endpoint.",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "IssueLink": {
+        "type": "object",
+        "required": [
+          "id",
+          "repository_id",
+          "artifact_id",
+          "advisory",
+          "severity",
+          "artifact",
+          "desired_state",
+          "synced_state",
+          "status",
+          "attempts",
+          "next_attempt_at",
+          "last_error",
+          "issue_key",
+          "issue_url",
+          "last_synced_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "repository_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "artifact_id": {
+            "type": "string"
+          },
+          "advisory": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string"
+          },
+          "artifact": {
+            "type": "string",
+            "description": "name@version"
+          },
+          "desired_state": {
+            "type": "string",
+            "enum": [
+              "open",
+              "closed"
+            ]
+          },
+          "synced_state": {
+            "type": "string",
+            "enum": [
+              "none",
+              "open",
+              "closed"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "synced",
+              "failed"
+            ]
+          },
+          "attempts": {
+            "type": "integer"
+          },
+          "next_attempt_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "last_error": {
+            "type": "string"
+          },
+          "issue_key": {
+            "type": "string",
+            "description": "PROJ-12 in Jira, owner/repo#12 in GitHub."
+          },
+          "issue_url": {
+            "type": "string"
+          },
+          "last_synced_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
       "DependencyTrackTest": {
         "type": "object",
         "properties": {
@@ -29898,6 +30096,630 @@
           },
           "default": {
             "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/issue-connectors": {
+      "get": {
+        "summary": "List issue connectors",
+        "description": "Admin only.",
+        "tags": [
+          "Issue connectors"
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "Issue connectors",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "connectors"
+                  ],
+                  "properties": {
+                    "connectors": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/IssueConnector"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create an issue connector",
+        "description": "Admin only. Opens an issue in Jira or GitHub for every finding of a scanned artifact at or above min_severity, and closes it when the finding is resolved.",
+        "tags": [
+          "Issue connectors"
+        ],
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "kind",
+                  "project",
+                  "credentials"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "jira",
+                      "github"
+                    ]
+                  },
+                  "repository": {
+                    "type": "string",
+                    "description": "Name of the repository the connector is limited to; omit for every repository."
+                  },
+                  "enabled": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "base_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Jira site URL, or the GitHub API URL (default https://api.github.com; https://HOST/api/v3 for GitHub Enterprise Server)."
+                  },
+                  "project": {
+                    "type": "string",
+                    "description": "Jira project key (SEC) or GitHub repository (owner/repo). Cannot be changed later."
+                  },
+                  "issue_type": {
+                    "type": "string",
+                    "description": "Jira issue type name; default Bug."
+                  },
+                  "close_transition": {
+                    "type": "string",
+                    "description": "Jira transition (name or id) that resolves an issue; default is any transition to a done status."
+                  },
+                  "username": {
+                    "type": "string",
+                    "description": "Jira account e-mail for basic authentication; empty sends the credentials as a bearer token."
+                  },
+                  "credentials": {
+                    "type": "string",
+                    "description": "API token or personal access token. Write-only."
+                  },
+                  "labels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "min_severity": {
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "medium",
+                      "low"
+                    ],
+                    "default": "high"
+                  },
+                  "max_retries": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 20,
+                    "default": 5
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Issue connector created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueConnector"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An issue connector with this name exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/issue-connectors/{id}": {
+      "get": {
+        "summary": "Get an issue connector",
+        "description": "Admin only. Includes the number of links by delivery status.",
+        "tags": [
+          "Issue connectors"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Issue connector",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueConnector"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Issue connector not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update an issue connector",
+        "description": "Admin only. Omitted fields are unchanged. The kind, project and repository cannot be changed.",
+        "tags": [
+          "Issue connectors"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "enabled": {
+                    "type": "boolean",
+                    "default": true
+                  },
+                  "base_url": {
+                    "type": "string",
+                    "format": "uri",
+                    "description": "Jira site URL, or the GitHub API URL (default https://api.github.com; https://HOST/api/v3 for GitHub Enterprise Server)."
+                  },
+                  "issue_type": {
+                    "type": "string",
+                    "description": "Jira issue type name; default Bug."
+                  },
+                  "close_transition": {
+                    "type": "string",
+                    "description": "Jira transition (name or id) that resolves an issue; default is any transition to a done status."
+                  },
+                  "username": {
+                    "type": "string",
+                    "description": "Jira account e-mail for basic authentication; empty sends the credentials as a bearer token."
+                  },
+                  "credentials": {
+                    "type": "string",
+                    "description": "API token or personal access token. Write-only."
+                  },
+                  "labels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "min_severity": {
+                    "type": "string",
+                    "enum": [
+                      "critical",
+                      "high",
+                      "medium",
+                      "low"
+                    ],
+                    "default": "high"
+                  },
+                  "max_retries": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 20,
+                    "default": 5
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Issue connector updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssueConnector"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Issue connector not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An issue connector with this name exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete an issue connector",
+        "description": "Admin only. Deletes the connector and its links; the issues stay in the tracker.",
+        "tags": [
+          "Issue connectors"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Issue connector not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/issue-connectors/{id}/links": {
+      "get": {
+        "summary": "List the issues of an issue connector",
+        "description": "Admin only. One link per finding of an artifact, newest first.",
+        "tags": [
+          "Issue connectors"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "synced",
+                "failed"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Issue links",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "links"
+                  ],
+                  "properties": {
+                    "links": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/IssueLink"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Issue connector not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/issue-connectors/{id}/test": {
+      "post": {
+        "summary": "Test an issue connector",
+        "description": "Admin only. Calls the tracker with the stored credentials and checks that the project is reachable. A failure is reported in the body, not as an error status.",
+        "tags": [
+          "Issue connectors"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Test result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Issue connector not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/issue-connectors/{id}/retry": {
+      "post": {
+        "summary": "Retry the failed issues of an issue connector",
+        "description": "Admin only. Makes every failed link due again with a fresh attempt count.",
+        "tags": [
+          "Issue connectors"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Links queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "retried"
+                  ],
+                  "properties": {
+                    "retried": {
+                      "type": "integer",
+                      "format": "int64"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Issue connector not found",
             "content": {
               "application/json": {
                 "schema": {

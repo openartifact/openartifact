@@ -644,6 +644,53 @@ type GroupPackageOwner struct {
 	MemberRepoID string `db:"member_repo_id" json:"member_repo_id"`
 }
 
+// Issue tracker connectors (Jira, GitHub Issues) that receive an issue per vulnerability finding; repository_id NULL applies to every repository.
+type IssueConnector struct {
+	ID           string  `db:"id" json:"id"`
+	RepositoryID *string `db:"repository_id" json:"repository_id"`
+	Name         string  `db:"name" json:"name"`
+	Kind         string  `db:"kind" json:"kind"`
+	Enabled      bool    `db:"enabled" json:"enabled"`
+	// Jira site URL, or the GitHub REST API base (https://api.github.com, or https://HOST/api/v3 for GitHub Enterprise Server).
+	BaseUrl string `db:"base_url" json:"base_url"`
+	// Jira project key, or GitHub "owner/repo".
+	Project         string `db:"project" json:"project"`
+	IssueType       string `db:"issue_type" json:"issue_type"`
+	CloseTransition string `db:"close_transition" json:"close_transition"`
+	// Jira account (email) for basic authentication with an API token; empty sends the credential as a bearer token.
+	Username string `db:"username" json:"username"`
+	// AES-256-GCM encrypted API token or personal access token. Plaintext MUST NOT be stored here. Encrypt before write, decrypt after read.
+	CredentialsEnc string    `db:"credentials_enc" json:"credentials_enc"`
+	Labels         []string  `db:"labels" json:"labels"`
+	MinSeverity    string    `db:"min_severity" json:"min_severity"`
+	MaxRetries     int32     `db:"max_retries" json:"max_retries"`
+	CreatedAt      time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at" json:"updated_at"`
+}
+
+// One issue per (connector, artifact, finding): the dedup record and the delivery queue of the issue connectors.
+type IssueLink struct {
+	ID           string `db:"id" json:"id"`
+	ConnectorID  string `db:"connector_id" json:"connector_id"`
+	RepositoryID string `db:"repository_id" json:"repository_id"`
+	ArtifactID   string `db:"artifact_id" json:"artifact_id"`
+	// Advisory id, plus "|package" for a finding of a container image scan; stable across rescans.
+	FindingKey   string          `db:"finding_key" json:"finding_key"`
+	Finding      json.RawMessage `db:"finding" json:"finding"`
+	DesiredState string          `db:"desired_state" json:"desired_state"`
+	SyncedState  string          `db:"synced_state" json:"synced_state"`
+	Status       string          `db:"status" json:"status"`
+	Attempts     int32           `db:"attempts" json:"attempts"`
+	// When a pending link is next attempted; doubles as the claim lease while an attempt runs.
+	NextAttemptAt time.Time  `db:"next_attempt_at" json:"next_attempt_at"`
+	LastError     string     `db:"last_error" json:"last_error"`
+	ExternalKey   string     `db:"external_key" json:"external_key"`
+	ExternalUrl   string     `db:"external_url" json:"external_url"`
+	LastSyncedAt  *time.Time `db:"last_synced_at" json:"last_synced_at"`
+	CreatedAt     time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt     time.Time  `db:"updated_at" json:"updated_at"`
+}
+
 // CISA Known Exploited Vulnerabilities catalog, keyed by upper-case CVE id (CC0 1.0).
 type KevEntry struct {
 	CveID             string      `db:"cve_id" json:"cve_id"`

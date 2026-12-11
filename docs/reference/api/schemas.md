@@ -1027,6 +1027,49 @@ A signing key. Private key material is never part of the API.
 | `subject[].digest` | map of string | no | - |
 | `subject[].name` | string | no | - |
 
+### IssueConnector
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `base_url` | string (uri) | yes | - |
+| `close_transition` | string | yes | - |
+| `created_at` | string (date-time) | yes | - |
+| `enabled` | boolean | yes | - |
+| `has_credentials` | boolean | yes | - |
+| `id` | string (uuid) | yes | - |
+| `issue_type` | string | yes | - |
+| `kind` | string | yes | One of: `jira`, `github`. |
+| `labels` | array of string | yes | - |
+| `links` | map of integer (int64) | no | Links by delivery status (pending, synced, failed); only on the single-connector endpoint. |
+| `max_retries` | integer | yes | - |
+| `min_severity` | string | yes | One of: `critical`, `high`, `medium`, `low`. |
+| `name` | string | yes | - |
+| `project` | string | yes | - |
+| `repository_id` | string (uuid) | yes | Nullable. |
+| `updated_at` | string (date-time) | yes | - |
+| `username` | string | yes | - |
+
+### IssueLink
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `advisory` | string | yes | - |
+| `artifact` | string | yes | name@version |
+| `artifact_id` | string | yes | - |
+| `attempts` | integer | yes | - |
+| `desired_state` | string | yes | One of: `open`, `closed`. |
+| `id` | string (uuid) | yes | - |
+| `issue_key` | string | yes | PROJ-12 in Jira, owner/repo#12 in GitHub. |
+| `issue_url` | string | yes | - |
+| `last_error` | string | yes | - |
+| `last_synced_at` | string (date-time) | yes | Nullable. |
+| `next_attempt_at` | string (date-time) | yes | Nullable. |
+| `repository_id` | string (uuid) | yes | - |
+| `severity` | string | yes | - |
+| `status` | string | yes | One of: `pending`, `synced`, `failed`. |
+| `synced_state` | string | yes | One of: `none`, `open`, `closed`. |
+| `updated_at` | string (date-time) | yes | - |
+
 ### LicenseBlockedError
 
 Upload rejected by a license policy with action `block`.

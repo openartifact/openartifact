@@ -390,6 +390,7 @@ func (a *app) registerWebhooksAndBackup() {
 	w := &a.workers
 
 	api.NewWebhooksHandler(db, log, evaluator, w.webhook).RegisterAuthed(authedAPI)
+	api.NewIssueConnectorsHandler(db, log, evaluator).RegisterAuthed(authedAPI)
 
 	backupEngine := backup.NewEngine(db, a.store.blobs, log, a.cfg.Backup.BackupDir)
 	backupEngine.SetLeaseTTL(a.cfg.Backup.LeaseTTL)
@@ -436,12 +437,19 @@ func (a *app) registerVulnRoutes() {
 		WithExploit(a.workers.exploit).RegisterRoutes(a.web.authed)
 }
 
-// onScanned pushes a stored scan to Dependency-Track and attaches its
-// attestation, both bound to the server lifecycle.
+// onScanned pushes a stored scan to Dependency-Track, attaches its attestation
+// and queues its findings for the issue trackers, all bound to the server
+// lifecycle.
 func (a *app) onScanned(repoID, artifactID string) {
 	a.feat.dtPusher.EnqueueIfEnabled(a.tasks.Context(), dtrack.Job{RepoID: repoID, ArtifactID: artifactID, Trigger: dtrack.TriggerScan})
 
 	a.tasks.Go(func(ctx context.Context) { a.feat.attacher.OnScan(ctx, repoID, artifactID) })
+
+	a.tasks.Go(func(ctx context.Context) {
+		if err := a.workers.issueSyncer.Sync(ctx, repoID, artifactID); err != nil {
+			a.log.Errorw("issue connectors: syncing findings failed", "repository_id", repoID, "artifact_id", artifactID, "error", err)
+		}
+	})
 }
 
 // finishRoutes completes the router: the upload announcements, the MCP

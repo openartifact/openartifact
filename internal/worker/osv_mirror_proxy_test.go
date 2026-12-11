@@ -160,6 +160,16 @@ func (c *webhookCount) Dispatch(context.Context, string, string, map[string]any)
 func matchProxy(t *testing.T, store *fakeOSVStore, repo *models.Repository, hooks *webhookCount) {
 	t.Helper()
 
+	matchProxyWith(t, store, repo, hooks, nil)
+}
+
+// matchProxyWith is matchProxy with the findings hook of the worker set to onChanged.
+func matchProxyWith(
+	t *testing.T, store *fakeOSVStore, repo *models.Repository, hooks *webhookCount,
+	onChanged func(ctx context.Context, repoID, artifactID string) error,
+) {
+	t.Helper()
+
 	log, err := logger.New("error", "json", "stderr")
 	if err != nil {
 		t.Fatal(err)
@@ -167,6 +177,7 @@ func matchProxy(t *testing.T, store *fakeOSVStore, repo *models.Repository, hook
 
 	w := &OSVMirrorWorker{
 		lifecycle: newLifecycle(), db: &fakeOSVDB{repo: repo}, store: store, mirror: vuln.NewMirror(store), log: log, publisher: hooks,
+		onChanged: onChanged,
 	}
 	run := &rematchRun{
 		eco: "Maven", format: "maven", scope: rematchScope{full: true},
@@ -291,5 +302,41 @@ func TestRematchProxySkipOptionClosesAnExistingMetadataOnlyFindingQuietly(t *tes
 
 	if hooks.n != 0 {
 		t.Errorf("%d webhooks raised, closing by policy is not an advisory resolution", hooks.n)
+	}
+}
+
+func TestRematchProxyTellsTheFindingsHookOfEveryChange(t *testing.T) {
+	t.Parallel()
+
+	store := newFakeOSVStore()
+	store.cache("01", libPom)
+
+	var changed []string
+
+	hook := func(_ context.Context, repoID, artifactID string) error {
+		changed = append(changed, repoID+"/"+artifactID)
+		return nil
+	}
+
+	matchProxyWith(t, store, mavenRepo(false), &webhookCount{}, hook)
+
+	if len(changed) != 1 {
+		t.Fatalf("hook told %v, want one change for the new finding", changed)
+	}
+
+	// Nothing changed on the next run.
+	matchProxyWith(t, store, mavenRepo(false), &webhookCount{}, hook)
+
+	if len(changed) != 1 {
+		t.Fatalf("hook told again of an unchanged finding: %v", changed)
+	}
+
+	// The repository now suppresses pom-only findings: the finding closes, quietly for webhooks, but not for the issues.
+	hooks := &webhookCount{}
+
+	matchProxyWith(t, store, mavenRepo(true), hooks, hook)
+
+	if len(changed) != 2 || hooks.n != 0 {
+		t.Fatalf("hook told %v, webhooks %d: a finding closed by policy must still close its issue", changed, hooks.n)
 	}
 }
