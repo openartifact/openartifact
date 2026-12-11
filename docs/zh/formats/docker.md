@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: ec3379dfe310a316782741057189c4a16353b2b504b329bfce3864cb4d7e42e5 -->
+<!-- English source sha256: cbf3d1d3c723f259c82f8aa8df4e3cdce8018ba4d9680da7d4556755b9611f2c -->
 
 # Docker / OCI
 
@@ -21,6 +21,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | 默认上游（代理） | `https://registry-1.docker.io`（Docker Hub） |
 
 `HOSTPORT` 是不带协议的主机与端口，例如 `localhost:8080`。仓库类型见[托管、代理、组合](../repositories/hosted-proxy-group.md)。
+
+当服务端发布在路径前缀下(`BASE_URL=https://example.com/artifacts`)时,仓库 API 仍在 `https://example.com/v2/`,镜像名以前缀开头:`example.com/artifacts/REPO[/image]:tag`。见[发布在路径前缀下](../getting-started/installation.md#发布在路径前缀下)。
 
 ## 配置客户端
 

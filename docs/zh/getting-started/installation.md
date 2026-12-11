@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 9310374a006790a691550ccf476122845003fe8181de8d570ee7e7aee6e76d1b -->
+<!-- English source sha256: 8426dd391d7e6fc82c1af1ea8ed39d0ef7c0da81570d6738027763b07103b97b -->
 
 # 安装
 
@@ -435,7 +435,42 @@ openartifact -version    # <version> <commit> <build time> <go>/<os>/<arch>
 | Docker / OCI | `Location` 请求头 | 路径绝对 | 仓库客户端按仓库地址解析它们 |
 | 全部 | SSO 和 SAML 回调、SAML 元数据、Webhook 和事件链接、SBOM id、MCP OAuth 元数据、CSRF 与 `Secure` cookie 决策 | 配置的 `BASE_URL` | IdP、接收方或邮件阅读器没有请求可供取来源 |
 
-使用 SSO、SAML 或 Webhook 时,服务端发布在路径前缀下时(Terraform 和 Composer 只从它取该路径),或你想让 URL 固定、不受请求影响时,设置 `BASE_URL`。在代理后面且没有 `BASE_URL` 时,把代理加入 `OPENARTIFACT_TRUSTED_PROXIES`;否则这些 URL 会写出代理的后端地址。Docker Compose 会透传 `BASE_URL` 和 `OPENARTIFACT_TRUSTED_PROXIES`。
+使用 SSO、SAML 或 Webhook 时,服务端发布在路径前缀下时(见[下文](#发布在路径前缀下)),或你想让 URL 固定、不受请求影响时,设置 `BASE_URL`。在代理后面且没有 `BASE_URL` 时,把代理加入 `OPENARTIFACT_TRUSTED_PROXIES`;否则这些 URL 会写出代理的后端地址。Docker Compose 会透传 `BASE_URL` 和 `OPENARTIFACT_TRUSTED_PROXIES`。
+
+### 发布在路径前缀下
+
+要与其他应用共用一个主机,可以把 OpenArtifact 发布在某个路径之下,例如 `https://example.com/artifacts`:
+
+1. 设置 `BASE_URL=https://example.com/artifacts`。`BASE_URL` 的路径就是前缀。
+2. 把 `/artifacts/` 转发给 OpenArtifact。代理可以去掉前缀,也可以原样传递;两种都行。
+3. 如果使用 Docker 或 OCI 仓库,还要把主机根路径的 `/v2/` 原样转发给 OpenArtifact。无论镜像名怎么写,仓库客户端总是在主机根路径调用 `/v2/`。
+
+```nginx
+location /artifacts/ {
+    proxy_pass http://127.0.0.1:8080/;   # the trailing slash strips /artifacts
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    client_max_body_size 0;
+    proxy_request_buffering off;
+}
+
+# Docker / OCI: the registry API is always at the host root.
+location /v2/ {
+    proxy_pass http://127.0.0.1:8080;
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+    client_max_body_size 0;
+    proxy_request_buffering off;
+}
+```
+
+设置前缀之后:
+
+- Web UI、它的 API 调用、可安装的应用和 API 参考都位于 `https://example.com/artifacts/` 之下。
+- 会话和 CSRF cookie 的作用域是 `/artifacts`,所以浏览器不会把它们发给主机上的其他应用。
+- 包客户端 URL 和 UI 中的设置片段都带前缀(`https://example.com/artifacts/repos/NAME/...`)。
+- Docker 镜像名以前缀开头:先 `docker login example.com`,再 `docker pull example.com/artifacts/REPO/IMAGE:TAG`。服务端会从镜像名里去掉前缀,所以 `REPO` 就是仓库。主机上只有一个应用能拥有 `/v2/`。与前缀同名(`artifacts`)的 Docker 仓库此后只能用 `example.com/artifacts/artifacts/...` 访问:设置前缀之前先给它改名。
+- Terraform 和 OpenTofu 在主机根路径查找 `/.well-known/terraform.json`。要在前缀下使用 Terraform 仓库,也要把该路径转发给 OpenArtifact。
 
 ## 把 Web UI 安装成应用
 
