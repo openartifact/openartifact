@@ -134,11 +134,7 @@ func (repositoryKind) Schema() *Field {
 		"honour_quay_expiry":          repoBoolField(),
 		"retain_cached_files":         repoBoolField(),
 		"skip_metadata_only_findings": repoBoolField(),
-		repoFieldQuota: {Type: TObject, Fields: map[string]*Field{
-			"max_size_bytes":         repoIntField(0),
-			"max_artifact_count":     repoIntField(0),
-			"warn_threshold_percent": repoIntField(0),
-		}},
+		repoFieldQuota:                repoQuotaField(),
 		repoFieldCuration: {
 			Type:  TSet,
 			KeyBy: "action,package_pattern,version_pattern",
@@ -149,15 +145,30 @@ func (repositoryKind) Schema() *Field {
 				"reason":          repoStrField(),
 			}},
 		},
-		repoFieldCleanup: {Type: TSet, KeyBy: "name", Elem: &Field{Type: TObject, Fields: map[string]*Field{
-			"name":            {Type: TString, Required: true},
-			"enabled":         repoBoolField(),
-			"keep_last_n":     repoIntField(1),
-			"keep_since_days": repoIntField(1),
-			"name_pattern":    repoStrField(),
-			"schedule_cron":   repoStrField(),
-		}}},
+		repoFieldCleanup: repoCleanupField(),
 	}}
+}
+
+// repoQuotaField is the quota schema shared by the Repository and Project kinds.
+func repoQuotaField() *Field {
+	return &Field{Type: TObject, Fields: map[string]*Field{
+		"max_size_bytes":         repoIntField(0),
+		"max_artifact_count":     repoIntField(0),
+		"warn_threshold_percent": repoIntField(0),
+	}}
+}
+
+// repoCleanupField is the cleanup policy schema shared by the Repository and
+// Project kinds.
+func repoCleanupField() *Field {
+	return &Field{Type: TSet, KeyBy: "name", Elem: &Field{Type: TObject, Fields: map[string]*Field{
+		"name":            {Type: TString, Required: true},
+		"enabled":         repoBoolField(),
+		"keep_last_n":     repoIntField(1),
+		"keep_since_days": repoIntField(1),
+		"name_pattern":    repoStrField(),
+		"schedule_cron":   repoStrField(),
+	}}}
 }
 
 // Validate mirrors the server rules a schema cannot express: fields that only
@@ -188,7 +199,7 @@ func (repositoryKind) Validate(o *Object) []error {
 	errs = append(errs, repoValidateType(o, repoType, format)...)
 	errs = append(errs, repoValidateRanges(o)...)
 	errs = append(errs, repoValidateMembers(o)...)
-	errs = append(errs, repoValidateCleanup(o)...)
+	errs = append(errs, repoValidateCleanup(o, errRepositoryInvalid)...)
 	errs = append(errs, repoValidateCuration(o)...)
 
 	return errs
@@ -294,16 +305,18 @@ func repoValidateRanges(o *Object) []error {
 		}
 	}
 
+	return append(errs, repoValidateQuota(o, errRepositoryInvalid)...)
+}
+
+// repoValidateQuota checks the quota block of o, wrapping failures in invalid.
+func repoValidateQuota(o *Object, invalid error) []error {
 	if q, ok := o.Spec[repoFieldQuota].(map[string]any); ok {
 		if v, ok := q["warn_threshold_percent"].(float64); ok && v > repoMaxWarnPct {
-			errs = append(
-				errs,
-				fmt.Errorf("%w: quota.warn_threshold_percent must be between 0 and %d", errRepositoryInvalid, repoMaxWarnPct),
-			)
+			return []error{fmt.Errorf("%w: quota.warn_threshold_percent must be between 0 and %d", invalid, repoMaxWarnPct)}
 		}
 	}
 
-	return errs
+	return nil
 }
 
 func repoValidateMembers(o *Object) []error {
@@ -342,7 +355,8 @@ func repoValidateMembers(o *Object) []error {
 	return errs
 }
 
-func repoValidateCleanup(o *Object) []error {
+// repoValidateCleanup checks the cleanup policies of o, wrapping failures in invalid.
+func repoValidateCleanup(o *Object, invalid error) []error {
 	var errs []error
 
 	list, _ := o.Spec[repoFieldCleanup].([]any)
@@ -352,7 +366,7 @@ func repoValidateCleanup(o *Object) []error {
 		name := Str(p, "name")
 
 		if strings.TrimSpace(name) == "" {
-			errs = append(errs, fmt.Errorf("%w: %s[%d].name must not be blank", errRepositoryInvalid, repoFieldCleanup, i))
+			errs = append(errs, fmt.Errorf("%w: %s[%d].name must not be blank", invalid, repoFieldCleanup, i))
 		}
 
 		if pat := Str(p, "name_pattern"); pat != "" {
@@ -361,7 +375,7 @@ func repoValidateCleanup(o *Object) []error {
 					errs,
 					fmt.Errorf(
 						"%w: %s[%d].name_pattern is not a valid regular expression: %w",
-						errRepositoryInvalid,
+						invalid,
 						repoFieldCleanup,
 						i,
 						err,
@@ -549,15 +563,15 @@ func repoMembers(ctx context.Context, c API, name string) ([]any, error) {
 
 // repoQuota returns the quota limits of a repository. A repository without a
 // quota reads as all zeros.
-func repoQuota(ctx context.Context, c API, name string) (map[string]any, error) {
+func repoQuota(ctx context.Context, c API, base, name string) (map[string]any, error) {
 	var q struct {
 		MaxSizeBytes         int64 `json:"max_size_bytes"`
 		MaxArtifactCount     int   `json:"max_artifact_count"`
 		WarnThresholdPercent int   `json:"warn_threshold_percent"`
 	}
 
-	if err := GetJSON(ctx, c, repoURL(name, "quota"), &q); err != nil {
-		return nil, fmt.Errorf("get quota of repository %q: %w", name, err)
+	if err := GetJSON(ctx, c, base+"/quota", &q); err != nil {
+		return nil, fmt.Errorf("get quota of %q: %w", name, err)
 	}
 
 	return map[string]any{
@@ -644,13 +658,29 @@ func (p *repoPolicy) elem() map[string]any {
 	return e
 }
 
-func repoPolicies(ctx context.Context, c API, name string) ([]repoPolicy, error) {
+// repoPolicies lists the cleanup policies under base (a repository or project URL).
+// repoPolicyElems returns the cleanup policies under base in manifest shape.
+func repoPolicyElems(ctx context.Context, c API, base, name string) ([]any, error) {
+	policies, err := repoPolicies(ctx, c, base, name)
+	if err != nil {
+		return nil, err
+	}
+
+	elems := make([]any, 0, len(policies))
+	for i := range policies {
+		elems = append(elems, policies[i].elem())
+	}
+
+	return elems, nil
+}
+
+func repoPolicies(ctx context.Context, c API, base, name string) ([]repoPolicy, error) {
 	var resp struct {
 		Policies []repoPolicy `json:"policies"`
 	}
 
-	if err := GetJSON(ctx, c, repoURL(name, "cleanup-policies"), &resp); err != nil {
-		return nil, fmt.Errorf("list cleanup policies of repository %q: %w", name, err)
+	if err := GetJSON(ctx, c, base+"/cleanup-policies", &resp); err != nil {
+		return nil, fmt.Errorf("list cleanup policies of %q: %w", name, err)
 	}
 
 	return resp.Policies, nil
@@ -718,21 +748,16 @@ func repoLive(ctx context.Context, c API, r *repoAPI) (*Live, error) {
 		spec["member_repos"] = members
 	}
 
-	quota, err := repoQuota(ctx, c, r.Name)
+	quota, err := repoQuota(ctx, c, repoURL(r.Name), r.Name)
 	if err != nil {
 		return nil, err
 	}
 
 	spec[repoFieldQuota] = quota
 
-	policies, err := repoPolicies(ctx, c, r.Name)
+	elems, err := repoPolicyElems(ctx, c, repoURL(r.Name), r.Name)
 	if err != nil {
 		return nil, err
-	}
-
-	elems := make([]any, 0, len(policies))
-	for i := range policies {
-		elems = append(elems, policies[i].elem())
 	}
 
 	spec[repoFieldCleanup] = elems
@@ -767,13 +792,13 @@ func (repositoryKind) Create(ctx context.Context, env *Env, o *Object) (string, 
 	}
 
 	if q, ok := o.Spec[repoFieldQuota].(map[string]any); ok && len(q) > 0 {
-		if err := repoPutQuota(ctx, env.Client, o.Name, q); err != nil {
+		if err := repoPutQuota(ctx, env.Client, repoURL(o.Name), o.Name, q); err != nil {
 			return id, err
 		}
 	}
 
 	if want, ok := o.Spec[repoFieldCleanup].([]any); ok {
-		if err := repoReconcilePolicies(ctx, env.Client, o.Name, want); err != nil {
+		if err := repoReconcilePolicies(ctx, env.Client, repoURL(o.Name), o.Name, want); err != nil {
 			return id, err
 		}
 	}
@@ -819,13 +844,13 @@ func (repositoryKind) Update(ctx context.Context, env *Env, live *Live, o *Objec
 	}
 
 	if top[repoFieldQuota] {
-		if err := repoPutQuota(ctx, env.Client, live.Key, PatchBody(quota)); err != nil {
+		if err := repoPutQuota(ctx, env.Client, repoURL(live.Key), live.Key, PatchBody(quota)); err != nil {
 			return live.ID, err
 		}
 	}
 
 	if want, ok := o.Spec[repoFieldCleanup].([]any); ok && top[repoFieldCleanup] {
-		if err := repoReconcilePolicies(ctx, env.Client, live.Key, want); err != nil {
+		if err := repoReconcilePolicies(ctx, env.Client, repoURL(live.Key), live.Key, want); err != nil {
 			return live.ID, err
 		}
 	}
@@ -900,13 +925,14 @@ func repoPort(u *url.URL) string {
 	return "80"
 }
 
-func repoPutQuota(ctx context.Context, c API, name string, body map[string]any) error {
+// repoPutQuota PUTs the quota limits of the repository or project at base.
+func repoPutQuota(ctx context.Context, c API, base, name string, body map[string]any) error {
 	if len(body) == 0 {
 		return nil
 	}
 
-	if err := c.Do(ctx, http.MethodPut, repoURL(name, "quota"), body, nil); err != nil {
-		return fmt.Errorf("set quota of repository %q: %w", name, err)
+	if err := c.Do(ctx, http.MethodPut, base+"/quota", body, nil); err != nil {
+		return fmt.Errorf("set quota of %q: %w", name, err)
 	}
 
 	return nil
@@ -915,8 +941,8 @@ func repoPutQuota(ctx context.Context, c API, name string, body map[string]any) 
 // repoReconcilePolicies makes the repository's cleanup policies match want by
 // name: missing ones are created, differing ones updated (only the differing
 // fields), unlisted ones deleted.
-func repoReconcilePolicies(ctx context.Context, c API, name string, want []any) error {
-	current, err := repoPolicies(ctx, c, name)
+func repoReconcilePolicies(ctx context.Context, c API, base, name string, want []any) error {
+	current, err := repoPolicies(ctx, c, base, name)
 	if err != nil {
 		return err
 	}
@@ -935,8 +961,8 @@ func repoReconcilePolicies(ctx context.Context, c API, name string, want []any) 
 
 		p, exists := byName[pname]
 		if !exists {
-			if err := c.Do(ctx, http.MethodPost, repoURL(name, "cleanup-policies"), w, nil); err != nil {
-				return fmt.Errorf("create cleanup policy %q of repository %q: %w", pname, name, err)
+			if err := c.Do(ctx, http.MethodPost, base+"/cleanup-policies", w, nil); err != nil {
+				return fmt.Errorf("create cleanup policy %q of %q: %w", pname, name, err)
 			}
 
 			continue
@@ -947,8 +973,8 @@ func repoReconcilePolicies(ctx context.Context, c API, name string, want []any) 
 			continue
 		}
 
-		if err := c.Do(ctx, http.MethodPut, repoURL(name, "cleanup-policies", PathEscape(p.ID)), patch, nil); err != nil {
-			return fmt.Errorf("update cleanup policy %q of repository %q: %w", pname, name, err)
+		if err := c.Do(ctx, http.MethodPut, base+"/cleanup-policies/"+PathEscape(p.ID), patch, nil); err != nil {
+			return fmt.Errorf("update cleanup policy %q of %q: %w", pname, name, err)
 		}
 	}
 
@@ -958,8 +984,8 @@ func repoReconcilePolicies(ctx context.Context, c API, name string, want []any) 
 			continue
 		}
 
-		if err := c.Do(ctx, http.MethodDelete, repoURL(name, "cleanup-policies", PathEscape(p.ID)), nil, nil); err != nil {
-			return fmt.Errorf("delete cleanup policy %q of repository %q: %w", p.Name, name, err)
+		if err := c.Do(ctx, http.MethodDelete, base+"/cleanup-policies/"+PathEscape(p.ID), nil, nil); err != nil {
+			return fmt.Errorf("delete cleanup policy %q of %q: %w", p.Name, name, err)
 		}
 	}
 

@@ -13096,6 +13096,32 @@
         }
       }
     },
+    "/api/v1/admin/license/policies/{id}": {
+      "put": {
+        "summary": "Update global license policy",
+        "description": "Update a global license policy (admin only); omitted fields are left as they are",
+        "tags": ["Admin", "Scanning"],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/LicensePolicy"}}}},
+        "responses": {
+          "200": {"description": "License policy updated"},
+          "400": {"description": "Invalid request", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "403": {"description": "Forbidden", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "Global license policy not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      },
+      "delete": {
+        "summary": "Delete global license policy",
+        "description": "Delete a global license policy (admin only)",
+        "tags": ["Admin", "Scanning"],
+        "parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}],
+        "responses": {
+          "204": {"description": "License policy deleted"},
+          "403": {"description": "Forbidden", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}},
+          "404": {"description": "Global license policy not found", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Error"}}}}
+        }
+      }
+    },
     "/api/v1/admin/license/policies": {
       "get": {
         "summary": "List all license policies",

@@ -14,6 +14,11 @@ spec:
   allowed_repo_types: [hosted, proxy, group]
   repo_name_prefix: platform-
   allow_public_repos: false
+  quota:                         # global administrators only
+    max_size_bytes: 536870912000
+    warn_threshold_percent: 80
+  cleanup_policies:              # default policies, compared per name
+    - {name: drop-old-snapshots, keep_last_n: 10}
   members:
     - {username: alice, role: owner}
     - {username: bob, role: developer}

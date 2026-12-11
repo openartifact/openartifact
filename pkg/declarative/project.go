@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"sort"
 )
@@ -27,6 +28,7 @@ const (
 )
 
 var (
+	errProjectInvalid      = errors.New("invalid Project")
 	errProjectFormatsEmpty = errors.New("allowed_formats: an empty list is ambiguous; use null to allow every format")
 	errProjectTypesEmpty   = errors.New("allowed_repo_types: must not be empty")
 	errProjectNoOwner      = errors.New("members: at least one member must have the role owner")
@@ -68,6 +70,10 @@ func (projectKind) Schema() *Field {
 		"allow_public_repos": {Type: TBool},
 		"max_repositories":   {Type: TInt, HasMin: true, Min: 0},
 		"token_max_ttl_days": {Type: TInt, HasMin: true, Min: 0},
+		// quota is set by a global admin only; cleanup_policies are the
+		// project's default policies, keyed by name.
+		repoFieldQuota:   repoQuotaField(),
+		repoFieldCleanup: repoCleanupField(),
 		"members": {Type: TSet, KeyBy: "username", Elem: &Field{Type: TObject, Fields: map[string]*Field{
 			"username": {Type: TString, Required: true},
 			"role": {
@@ -100,6 +106,9 @@ func (projectKind) Validate(o *Object) []error {
 	if _, has := o.Spec["members"].([]any); has && projectFirstOwner(o.Spec) == "" {
 		errs = append(errs, errProjectNoOwner)
 	}
+
+	errs = append(errs, repoValidateQuota(o, errProjectInvalid)...)
+	errs = append(errs, repoValidateCleanup(o, errProjectInvalid)...)
 
 	return errs
 }
@@ -216,6 +225,14 @@ func (projectKind) List(ctx context.Context, env *Env) ([]*Live, error) {
 			return err
 		}
 
+		if spec[repoFieldQuota], err = repoQuota(ctx, env.Client, projectPath(p.Name), p.Name); err != nil {
+			return err
+		}
+
+		if spec[repoFieldCleanup], err = repoPolicyElems(ctx, env.Client, projectPath(p.Name), p.Name); err != nil {
+			return err
+		}
+
 		out[i] = &Live{Kind: KindProject, Key: p.Name, ID: p.ID, Spec: spec, Seeded: p.IsSystem}
 
 		return nil
@@ -302,11 +319,16 @@ func (projectKind) Create(ctx context.Context, env *Env, o *Object) (string, err
 	return id, nil
 }
 
+// projectSubResource names the spec fields stored behind their own endpoints.
+var projectSubResource = map[string]bool{ //nolint:gochecknoglobals // immutable lookup
+	"members": true, "groups": true, repoFieldQuota: true, repoFieldCleanup: true,
+}
+
 func (projectKind) Update(ctx context.Context, env *Env, live *Live, o *Object, changes []Change) (string, error) {
 	var policy []Change
 
 	for _, c := range changes {
-		if top := ChangedTop([]Change{c}); !top["members"] && !top["groups"] {
+		if top := ChangedTop([]Change{c}); !projectSubResource[TopField(c.Path)] && !top["members"] && !top["groups"] {
 			policy = append(policy, c)
 		}
 	}
@@ -332,6 +354,10 @@ func (projectKind) Update(ctx context.Context, env *Env, live *Live, o *Object, 
 // projectReconcile makes the members and groups of the project equal to what o
 // asks for (when it asks for them), relative to the current state in live.
 func projectReconcile(ctx context.Context, env *Env, o *Object, live *Live) error {
+	if err := projectReconcileLimits(ctx, env, o, live); err != nil {
+		return err
+	}
+
 	if _, ok := o.Spec["members"].([]any); ok {
 		if err := projectReconcileMembers(ctx, env, o, live); err != nil {
 			return err
@@ -340,6 +366,35 @@ func projectReconcile(ctx context.Context, env *Env, o *Object, live *Live) erro
 
 	if _, ok := o.Spec["groups"].([]any); ok {
 		if err := projectReconcileGroups(ctx, env, o, live); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+// projectReconcileLimits applies the quota and the cleanup policies the
+// manifest asks for, writing only what differs from live.
+func projectReconcileLimits(ctx context.Context, env *Env, o *Object, live *Live) error {
+	base := projectPath(o.Name)
+
+	if q, ok := o.Spec[repoFieldQuota].(map[string]any); ok && len(q) > 0 {
+		cur, _ := live.Spec[repoFieldQuota].(map[string]any)
+		patch := map[string]any{}
+
+		for k, v := range q {
+			if !reflect.DeepEqual(cur[k], v) {
+				patch[k] = v
+			}
+		}
+
+		if err := repoPutQuota(ctx, env.Client, base, o.Name, patch); err != nil {
+			return err
+		}
+	}
+
+	if want, ok := o.Spec[repoFieldCleanup].([]any); ok {
+		if err := repoReconcilePolicies(ctx, env.Client, base, o.Name, want); err != nil {
 			return err
 		}
 	}

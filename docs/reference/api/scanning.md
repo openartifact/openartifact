@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Scanning API
 
-37 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+39 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -42,6 +42,51 @@ Create a global license policy (admin only)
 | `201` | License policy created | - |
 | `400` | Invalid request | `application/json`: [Error](schemas.md#error) |
 | `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+
+### `PUT /api/v1/admin/license/policies/{id}`
+
+Update global license policy
+
+Update a global license policy (admin only); omitted fields are left as they are
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `id` | path | string (uuid) | yes | - |
+
+**Request body** (required)
+
+`application/json`: [LicensePolicy](schemas.md#licensepolicy)
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | License policy updated | - |
+| `400` | Invalid request | `application/json`: [Error](schemas.md#error) |
+| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `404` | Global license policy not found | `application/json`: [Error](schemas.md#error) |
+
+### `DELETE /api/v1/admin/license/policies/{id}`
+
+Delete global license policy
+
+Delete a global license policy (admin only)
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `id` | path | string (uuid) | yes | - |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `204` | License policy deleted | - |
+| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `404` | Global license policy not found | `application/json`: [Error](schemas.md#error) |
 
 ### `GET /api/v1/repositories/{name}/gate`
 

@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: The OpenArtifact Authors
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Global license policies; they apply to every repository. Needs a global administrator.
+apiVersion: openartifact.io/v1
+kind: LicensePolicy
+metadata:
+  name: no-strong-copyleft
+spec:
+  description: Block strong copyleft licenses
+  action: block
+  denied_licenses: [GPL-3.0-only, AGPL-3.0-only]
+  enabled: true
