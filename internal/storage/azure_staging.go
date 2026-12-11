@@ -62,7 +62,7 @@ func (a *AzureBlobStore) StagingSupported() bool { return true }
 // Put Blob of the staging object id. A SAS cannot sign the body length, so the
 // size is checked against the staging object by the caller (StatStaging).
 // Objects above the Put Blob limit need a multipart upload.
-func (a *AzureBlobStore) PresignStagingPut(_ context.Context, id string, size int64, ttl time.Duration) (PresignedPut, error) {
+func (a *AzureBlobStore) PresignStagingPut(ctx context.Context, id string, size int64, ttl time.Duration) (PresignedPut, error) {
 	key, err := stagingKey(id)
 	if err != nil {
 		return PresignedPut{}, err
@@ -79,8 +79,13 @@ func (a *AzureBlobStore) PresignStagingPut(_ context.Context, id string, size in
 
 	expires := a.now().Add(ClampStagingTTL(ttl)).UTC().Truncate(time.Second)
 
+	u, err := a.sasURL(ctx, azureSAS{blob: key, permissions: "cw", expiry: expires}, nil)
+	if err != nil {
+		return PresignedPut{}, err
+	}
+
 	return PresignedPut{
-		URL:     a.sasURL(azureSAS{blob: key, permissions: "cw", expiry: expires}, nil),
+		URL:     u,
 		Headers: map[string]string{"x-ms-blob-type": "BlockBlob"},
 		Expires: expires,
 	}, nil
@@ -420,7 +425,13 @@ func azureBlockID(number int) string {
 // PresignStagingPart returns a SAS URL (permission write) for Put Block of part
 // number of the staging object id. A SAS cannot sign the block length, so
 // CompleteMultipart checks the sizes.
-func (a *AzureBlobStore) PresignStagingPart(_ context.Context, id, _ string, number int, _ int64, ttl time.Duration) (PresignedPut, error) {
+func (a *AzureBlobStore) PresignStagingPart(
+	ctx context.Context,
+	id, _ string,
+	number int,
+	_ int64,
+	ttl time.Duration,
+) (PresignedPut, error) {
 	key, err := stagingKey(id)
 	if err != nil {
 		return PresignedPut{}, err
@@ -433,8 +444,13 @@ func (a *AzureBlobStore) PresignStagingPart(_ context.Context, id, _ string, num
 	expires := a.now().Add(ClampStagingTTL(ttl)).UTC().Truncate(time.Second)
 	block := url.Values{"comp": {"block"}, "blockid": {azureBlockID(number)}}
 
+	u, err := a.sasURL(ctx, azureSAS{blob: key, permissions: "w", expiry: expires}, block)
+	if err != nil {
+		return PresignedPut{}, err
+	}
+
 	return PresignedPut{
-		URL:     a.sasURL(azureSAS{blob: key, permissions: "w", expiry: expires}, block),
+		URL:     u,
 		Headers: map[string]string{},
 		Expires: expires,
 	}, nil
