@@ -50,7 +50,7 @@ func TestClientDoGivesUpOnAStalledServer(t *testing.T) {
 	c.timeout = 100 * time.Millisecond
 
 	start := time.Now()
-	err := c.Get(t.Context(), "/api/v1/anything", nil)
+	err := GetJSON(t.Context(), c, "/api/v1/anything", nil)
 
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want context deadline exceeded", err)
@@ -69,7 +69,7 @@ func TestClientDoKeepsAnEarlierCallerDeadline(t *testing.T) {
 	defer cancel()
 
 	start := time.Now()
-	err := c.Get(ctx, "/api/v1/anything", nil)
+	err := GetJSON(ctx, c, "/api/v1/anything", nil)
 
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want context deadline exceeded", err)

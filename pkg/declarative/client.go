@@ -27,8 +27,16 @@ const maxResponseBytes = 64 << 20
 // overall timeout.
 const defaultRequestTimeout = 2 * time.Minute
 
-// Client is the minimal authenticated JSON client the engine talks to the
-// OpenArtifact REST API with.
+// API is the transport the engine talks to the OpenArtifact REST API with.
+// *Client implements it over HTTP; callers can supply their own (an in-memory
+// fake in tests, a client with extra middleware).
+type API interface {
+	// Do sends a request with an optional JSON body and decodes a JSON answer
+	// into out (nil to discard it). Answers outside 2xx must be *APIError.
+	Do(ctx context.Context, method, path string, body, out any) error
+}
+
+// Client is the authenticated JSON client over HTTP that implements API.
 type Client struct {
 	baseURL string
 	token   string
@@ -136,9 +144,9 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 	return nil
 }
 
-// Get is Do(GET) decoding into out.
-func (c *Client) Get(ctx context.Context, path string, out any) error {
-	return c.Do(ctx, http.MethodGet, path, nil, out)
+// GetJSON sends a GET through api and decodes the answer into out.
+func GetJSON(ctx context.Context, api API, path string, out any) error {
+	return api.Do(ctx, http.MethodGet, path, nil, out)
 }
 
 // apiMessage extracts the human readable message of an API error body.
@@ -165,7 +173,7 @@ func apiMessage(body []byte) string {
 
 // create POSTs body to path and returns the id of the created object. A
 // failure reads `create <what> "<name>": ...`.
-func (c *Client) create(ctx context.Context, path string, body map[string]any, what, name string) (string, error) {
+func create(ctx context.Context, c API, path string, body map[string]any, what, name string) (string, error) {
 	var resp struct {
 		ID string `json:"id"`
 	}
@@ -179,7 +187,7 @@ func (c *Client) create(ctx context.Context, path string, body map[string]any, w
 
 // update sends body to path with method and returns the id of live, with or
 // without an error. A failure reads `update <what> "<live.Key>": ...`.
-func (c *Client) update(ctx context.Context, method, path string, body any, live *Live, what string) (string, error) {
+func update(ctx context.Context, c API, method, path string, body any, live *Live, what string) (string, error) {
 	if err := c.Do(ctx, method, path, body, nil); err != nil {
 		return live.ID, fmt.Errorf("update %s %q: %w", what, live.Key, err)
 	}
@@ -189,16 +197,16 @@ func (c *Client) update(ctx context.Context, method, path string, body any, live
 
 // updateChanges is update with the PatchBody of changes; with no changes it
 // sends nothing.
-func (c *Client) updateChanges(ctx context.Context, method, path string, live *Live, changes []Change, what string) (string, error) {
+func updateChanges(ctx context.Context, c API, method, path string, live *Live, changes []Change, what string) (string, error) {
 	if len(changes) == 0 {
 		return live.ID, nil
 	}
 
-	return c.update(ctx, method, path, PatchBody(changes), live, what)
+	return update(ctx, c, method, path, PatchBody(changes), live, what)
 }
 
 // remove DELETEs path. A failure reads `delete <what> "<name>": ...`.
-func (c *Client) remove(ctx context.Context, path, what, name string) error {
+func remove(ctx context.Context, c API, path, what, name string) error {
 	if err := c.Do(ctx, http.MethodDelete, path, nil, nil); err != nil {
 		return fmt.Errorf("delete %s %q: %w", what, name, err)
 	}

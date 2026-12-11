@@ -20,7 +20,7 @@ import (
 
 	"github.com/spf13/pflag"
 
-	"github.com/openartifact/openartifact/internal/declarative"
+	"github.com/openartifact/openartifact/pkg/declarative"
 )
 
 // fakeConfigSource serves what the exporter reads from a 0.14 instance: two

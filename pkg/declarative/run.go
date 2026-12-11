@@ -19,7 +19,7 @@ const markersPath = "/api/v1/admin/declarative"
 // Options configure a plan or apply run.
 type Options struct {
 	Registry *Registry
-	Client   *Client
+	Client   API
 	Load     LoadOptions
 	// Kinds restricts manifests and pruning to these kinds (case-insensitive
 	// names); empty means every kind.
@@ -70,12 +70,12 @@ func KindFilter(reg *Registry, names []string) (map[string]bool, error) {
 
 // Preflight verifies the token can manage the server and returns the
 // ownership markers.
-func Preflight(ctx context.Context, c *Client) (Markers, error) {
+func Preflight(ctx context.Context, c API) (Markers, error) {
 	var resp struct {
 		Items []Marker `json:"items"`
 	}
 
-	if err := c.Get(ctx, markersPath, &resp); err != nil {
+	if err := GetJSON(ctx, c, markersPath, &resp); err != nil {
 		switch {
 		case IsStatus(err, http.StatusUnauthorized):
 			return nil, errors.New( //nolint:err113 // user-facing message
@@ -344,7 +344,7 @@ func executeItem(ctx context.Context, opts Options, p *Prepared, it *Item) error
 	return nil
 }
 
-func putMarkers(ctx context.Context, c *Client, ms []Marker) error {
+func putMarkers(ctx context.Context, c API, ms []Marker) error {
 	items := make([]map[string]string, len(ms))
 
 	for i, m := range ms {
@@ -356,7 +356,7 @@ func putMarkers(ctx context.Context, c *Client, ms []Marker) error {
 	return c.Do(ctx, http.MethodPut, markersPath, map[string]any{"items": items}, nil)
 }
 
-func deleteMarker(ctx context.Context, c *Client, kind, name string) error {
+func deleteMarker(ctx context.Context, c API, kind, name string) error {
 	q := url.Values{"kind": {kind}, "name": {name}}
 
 	err := c.Do(ctx, http.MethodDelete, markersPath+"?"+q.Encode(), nil, nil)

@@ -494,7 +494,7 @@ func (r *repoAPI) spec() map[string]any {
 }
 
 // repoList pages through GET /api/v1/repositories.
-func repoList(ctx context.Context, c *Client) ([]repoAPI, error) {
+func repoList(ctx context.Context, c API) ([]repoAPI, error) {
 	var out []repoAPI
 
 	for page := 1; ; page++ {
@@ -504,7 +504,7 @@ func repoList(ctx context.Context, c *Client) ([]repoAPI, error) {
 		}
 
 		q := url.Values{"page": {strconv.Itoa(page)}, "limit": {strconv.Itoa(repoPageSize)}}
-		if err := c.Get(ctx, "/api/v1/repositories?"+q.Encode(), &resp); err != nil {
+		if err := GetJSON(ctx, c, "/api/v1/repositories?"+q.Encode(), &resp); err != nil {
 			return nil, fmt.Errorf("list repositories: %w", err)
 		}
 
@@ -521,7 +521,7 @@ func repoURL(name string, parts ...string) string {
 }
 
 // repoMembers returns the member repository names of a group in priority order.
-func repoMembers(ctx context.Context, c *Client, name string) ([]any, error) {
+func repoMembers(ctx context.Context, c API, name string) ([]any, error) {
 	var resp struct {
 		Members []struct {
 			Name     string `json:"name"`
@@ -529,7 +529,7 @@ func repoMembers(ctx context.Context, c *Client, name string) ([]any, error) {
 		} `json:"members"`
 	}
 
-	if err := c.Get(ctx, repoURL(name, "members"), &resp); err != nil {
+	if err := GetJSON(ctx, c, repoURL(name, "members"), &resp); err != nil {
 		return nil, fmt.Errorf("list members of repository %q: %w", name, err)
 	}
 
@@ -545,14 +545,14 @@ func repoMembers(ctx context.Context, c *Client, name string) ([]any, error) {
 
 // repoQuota returns the quota limits of a repository. A repository without a
 // quota reads as all zeros.
-func repoQuota(ctx context.Context, c *Client, name string) (map[string]any, error) {
+func repoQuota(ctx context.Context, c API, name string) (map[string]any, error) {
 	var q struct {
 		MaxSizeBytes         int64 `json:"max_size_bytes"`
 		MaxArtifactCount     int   `json:"max_artifact_count"`
 		WarnThresholdPercent int   `json:"warn_threshold_percent"`
 	}
 
-	if err := c.Get(ctx, repoURL(name, "quota"), &q); err != nil {
+	if err := GetJSON(ctx, c, repoURL(name, "quota"), &q); err != nil {
 		return nil, fmt.Errorf("get quota of repository %q: %w", name, err)
 	}
 
@@ -587,12 +587,12 @@ func (r *repoRule) identity() string {
 	return r.Action + "|" + r.PackagePattern + "|" + r.VersionPattern
 }
 
-func repoRules(ctx context.Context, c *Client, name string) ([]repoRule, error) {
+func repoRules(ctx context.Context, c API, name string) ([]repoRule, error) {
 	var resp struct {
 		Rules []repoRule `json:"rules"`
 	}
 
-	if err := c.Get(ctx, repoURL(name, "curation-rules"), &resp); err != nil {
+	if err := GetJSON(ctx, c, repoURL(name, "curation-rules"), &resp); err != nil {
 		return nil, fmt.Errorf("list curation rules of repository %q: %w", name, err)
 	}
 
@@ -640,12 +640,12 @@ func (p *repoPolicy) elem() map[string]any {
 	return e
 }
 
-func repoPolicies(ctx context.Context, c *Client, name string) ([]repoPolicy, error) {
+func repoPolicies(ctx context.Context, c API, name string) ([]repoPolicy, error) {
 	var resp struct {
 		Policies []repoPolicy `json:"policies"`
 	}
 
-	if err := c.Get(ctx, repoURL(name, "cleanup-policies"), &resp); err != nil {
+	if err := GetJSON(ctx, c, repoURL(name, "cleanup-policies"), &resp); err != nil {
 		return nil, fmt.Errorf("list cleanup policies of repository %q: %w", name, err)
 	}
 
@@ -680,10 +680,29 @@ func (repositoryKind) List(ctx context.Context, env *Env) ([]*Live, error) {
 	return out, nil
 }
 
+// Get implements Getter: one list request plus the sub-resources of the one
+// repository, instead of those of every repository.
+func (repositoryKind) Get(ctx context.Context, env *Env, key string) (*Live, bool, error) {
+	repos, err := repoList(ctx, env.Client)
+	if err != nil {
+		return nil, false, err
+	}
+
+	for i := range repos {
+		if repos[i].Name == key {
+			live, err := repoLive(ctx, env.Client, &repos[i])
+
+			return live, err == nil, err
+		}
+	}
+
+	return nil, false, nil
+}
+
 // repoLive builds the live object of r, fetching the sub-resources the list
 // answer does not carry: group members, quota, cleanup policies and the
 // curation rules of a proxy.
-func repoLive(ctx context.Context, c *Client, r *repoAPI) (*Live, error) {
+func repoLive(ctx context.Context, c API, r *repoAPI) (*Live, error) {
 	spec := r.spec()
 
 	if spec["repo_type"] == repoTypeGroup {
@@ -738,7 +757,7 @@ func (repositoryKind) Create(ctx context.Context, env *Env, o *Object) (string, 
 	body := Omit(o.Spec, repoFieldQuota, repoFieldCleanup, repoFieldCuration)
 	body["name"] = o.Name
 
-	id, err := env.Client.create(ctx, "/api/v1/repositories", body, "repository", o.Name)
+	id, err := create(ctx, env.Client, "/api/v1/repositories", body, "repository", o.Name)
 	if err != nil {
 		return "", err
 	}
@@ -877,7 +896,7 @@ func repoPort(u *url.URL) string {
 	return "80"
 }
 
-func repoPutQuota(ctx context.Context, c *Client, name string, body map[string]any) error {
+func repoPutQuota(ctx context.Context, c API, name string, body map[string]any) error {
 	if len(body) == 0 {
 		return nil
 	}
@@ -892,7 +911,7 @@ func repoPutQuota(ctx context.Context, c *Client, name string, body map[string]a
 // repoReconcilePolicies makes the repository's cleanup policies match want by
 // name: missing ones are created, differing ones updated (only the differing
 // fields), unlisted ones deleted.
-func repoReconcilePolicies(ctx context.Context, c *Client, name string, want []any) error {
+func repoReconcilePolicies(ctx context.Context, c API, name string, want []any) error {
 	current, err := repoPolicies(ctx, c, name)
 	if err != nil {
 		return err
@@ -966,7 +985,7 @@ func repoPolicyPatch(want, current map[string]any) map[string]any {
 // whose reason differs is updated, unlisted ones are deleted. Rules are deleted
 // after the new ones exist, so a swap never leaves the repository without the
 // rules of either side.
-func repoReconcileRules(ctx context.Context, c *Client, name string, want []any) error {
+func repoReconcileRules(ctx context.Context, c API, name string, want []any) error {
 	current, err := repoRules(ctx, c, name)
 	if err != nil {
 		return err
@@ -1022,5 +1041,5 @@ func repoReconcileRules(ctx context.Context, c *Client, name string, want []any)
 func (repositoryKind) Delete(ctx context.Context, env *Env, live *Live) error {
 	path := "/api/v1/repository/" + PathEscape(live.Key) + "?confirm=" + url.QueryEscape(live.Key)
 
-	return env.Client.remove(ctx, path, "repository", live.Key)
+	return remove(ctx, env.Client, path, "repository", live.Key)
 }

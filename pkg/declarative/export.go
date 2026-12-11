@@ -21,7 +21,7 @@ import (
 // ExportOptions select what `oa export` emits.
 type ExportOptions struct {
 	Registry *Registry
-	Client   *Client
+	Client   API
 	// Kinds restricts the export; empty means every kind except User. Naming
 	// User explicitly includes the human users.
 	Kinds []string

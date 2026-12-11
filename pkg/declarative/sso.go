@@ -292,7 +292,7 @@ func (ssoKind) List(ctx context.Context, env *Env) ([]*Live, error) {
 		Providers []map[string]any `json:"providers"`
 	}
 
-	if err := env.Client.Get(ctx, ssoPath, &resp); err != nil {
+	if err := GetJSON(ctx, env.Client, ssoPath, &resp); err != nil {
 		return nil, fmt.Errorf("list SSO providers: %w", err)
 	}
 
@@ -312,7 +312,7 @@ func (ssoKind) Create(ctx context.Context, env *Env, o *Object) (string, error) 
 	body := Pick(o.Spec, ssoCreateKeys()...)
 	body["slug"] = o.Name
 
-	id, err := env.Client.create(ctx, ssoPath, body, "SSO provider", o.Name)
+	id, err := create(ctx, env.Client, ssoPath, body, "SSO provider", o.Name)
 	if err != nil {
 		return "", err
 	}
@@ -331,9 +331,9 @@ func (ssoKind) Create(ctx context.Context, env *Env, o *Object) (string, error) 
 // Update PATCHes only the changed fields; the server merges the config blocks
 // field by field and replaces the mappings whole.
 func (ssoKind) Update(ctx context.Context, env *Env, live *Live, _ *Object, changes []Change) (string, error) {
-	return env.Client.updateChanges(ctx, http.MethodPatch, ssoPath+"/"+PathEscape(live.Key), live, changes, "SSO provider")
+	return updateChanges(ctx, env.Client, http.MethodPatch, ssoPath+"/"+PathEscape(live.Key), live, changes, "SSO provider")
 }
 
 func (ssoKind) Delete(ctx context.Context, env *Env, live *Live) error {
-	return env.Client.remove(ctx, ssoPath+"/"+PathEscape(live.Key), "SSO provider", live.Key)
+	return remove(ctx, env.Client, ssoPath+"/"+PathEscape(live.Key), "SSO provider", live.Key)
 }

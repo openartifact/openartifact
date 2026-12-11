@@ -143,45 +143,76 @@ type permTargetResponse struct {
 	Actions          []string `json:"actions"`
 }
 
-func (permTargetKind) List(ctx context.Context, env *Env) ([]*Live, error) {
+func listPermTargets(ctx context.Context, env *Env) ([]permTargetResponse, error) {
 	var resp struct {
 		Data []permTargetResponse `json:"data"`
 	}
 
-	if err := env.Client.Get(ctx, permTargetsPath, &resp); err != nil {
+	if err := GetJSON(ctx, env.Client, permTargetsPath, &resp); err != nil {
 		return nil, fmt.Errorf("list permission targets: %w", err)
 	}
 
-	out := make([]*Live, len(resp.Data))
+	return resp.Data, nil
+}
 
-	err := identForEach(ctx, len(resp.Data), func(ctx context.Context, i int) error {
-		t := &resp.Data[i]
+// permTargetLive reads the assignments of t and returns the live object.
+func permTargetLive(ctx context.Context, env *Env, t *permTargetResponse) (*Live, error) {
+	users, groups, err := permTargetAssignments(ctx, env, t.ID)
+	if err != nil {
+		return nil, fmt.Errorf("list assignments of permission target %q: %w", t.Name, err)
+	}
 
-		users, groups, err := permTargetAssignments(ctx, env, t.ID)
-		if err != nil {
-			return fmt.Errorf("list assignments of permission target %q: %w", t.Name, err)
-		}
+	return &Live{
+		Kind: KindPermissionTarget,
+		Key:  t.Name,
+		ID:   t.ID,
+		Spec: map[string]any{
+			"repository_filter": t.RepositoryFilter,
+			"path_pattern":      t.PathPattern,
+			"actions":           Canon(SortedStrings(t.Actions)),
+			"assignments":       map[string]any{"users": users, "groups": groups},
+		},
+		Seeded: permTargetSeeded[t.Name],
+	}, nil
+}
 
-		out[i] = &Live{
-			Kind: KindPermissionTarget,
-			Key:  t.Name,
-			ID:   t.ID,
-			Spec: map[string]any{
-				"repository_filter": t.RepositoryFilter,
-				"path_pattern":      t.PathPattern,
-				"actions":           Canon(SortedStrings(t.Actions)),
-				"assignments":       map[string]any{"users": users, "groups": groups},
-			},
-			Seeded: permTargetSeeded[t.Name],
-		}
+func (permTargetKind) List(ctx context.Context, env *Env) ([]*Live, error) {
+	targets, err := listPermTargets(ctx, env)
+	if err != nil {
+		return nil, err
+	}
 
-		return nil
+	out := make([]*Live, len(targets))
+
+	err = identForEach(ctx, len(targets), func(ctx context.Context, i int) error {
+		live, err := permTargetLive(ctx, env, &targets[i])
+		out[i] = live
+
+		return err
 	})
 	if err != nil {
 		return nil, err
 	}
 
 	return out, nil
+}
+
+// Get implements Getter.
+func (permTargetKind) Get(ctx context.Context, env *Env, key string) (*Live, bool, error) {
+	targets, err := listPermTargets(ctx, env)
+	if err != nil {
+		return nil, false, err
+	}
+
+	for i := range targets {
+		if targets[i].Name == key {
+			live, err := permTargetLive(ctx, env, &targets[i])
+
+			return live, err == nil, err
+		}
+	}
+
+	return nil, false, nil
 }
 
 // permTargetAssignments returns the sorted usernames and group names a target
@@ -194,7 +225,7 @@ func permTargetAssignments(ctx context.Context, env *Env, id string) ([]any, []a
 		} `json:"data"`
 	}
 
-	if err := env.Client.Get(ctx, permTargetsPath+"/"+PathEscape(id)+"/assignments", &resp); err != nil {
+	if err := GetJSON(ctx, env.Client, permTargetsPath+"/"+PathEscape(id)+"/assignments", &resp); err != nil {
 		return nil, nil, err //nolint:wrapcheck // callers add the target context
 	}
 
@@ -228,7 +259,7 @@ func (permTargetKind) Create(ctx context.Context, env *Env, o *Object) (string, 
 	body := Pick(o.Spec, "repository_filter", "path_pattern", "actions")
 	body["name"] = o.Name
 
-	id, err := env.Client.create(ctx, permTargetsPath, body, "permission target", o.Name)
+	id, err := create(ctx, env.Client, permTargetsPath, body, "permission target", o.Name)
 	if err != nil {
 		return "", err
 	}
@@ -344,5 +375,5 @@ func permTargetDiff(current, desired []string) ([]string, []string) {
 }
 
 func (permTargetKind) Delete(ctx context.Context, env *Env, live *Live) error {
-	return env.Client.remove(ctx, permTargetsPath+"/"+PathEscape(live.ID), "permission target", live.Key)
+	return remove(ctx, env.Client, permTargetsPath+"/"+PathEscape(live.ID), "permission target", live.Key)
 }

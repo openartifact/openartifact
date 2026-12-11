@@ -20,7 +20,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/openartifact/openartifact/internal/auth"
-	"github.com/openartifact/openartifact/internal/declarative"
+	"github.com/openartifact/openartifact/pkg/declarative"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 

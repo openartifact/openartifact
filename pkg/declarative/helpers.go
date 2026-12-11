@@ -328,7 +328,7 @@ func (e *Env) idents(ctx context.Context) (*Idents, error) {
 		} `json:"data"`
 	}
 
-	if err := e.Client.Get(ctx, groupsPath, &groups); err != nil {
+	if err := GetJSON(ctx, e.Client, groupsPath, &groups); err != nil {
 		return nil, fmt.Errorf("list groups: %w", err)
 	}
 
@@ -347,7 +347,7 @@ const listPageSize = 200
 // listPaged reads every page of a paginated list endpoint answering
 // {"data": [...], "total": n}. The error is the client's: callers name what
 // they were listing.
-func listPaged[T any](ctx context.Context, c *Client, path string) ([]T, error) {
+func listPaged[T any](ctx context.Context, c API, path string) ([]T, error) {
 	var out []T
 
 	for page := 1; ; page++ {
@@ -357,7 +357,7 @@ func listPaged[T any](ctx context.Context, c *Client, path string) ([]T, error) 
 		}
 
 		q := url.Values{"page": {strconv.Itoa(page)}, "per_page": {strconv.Itoa(listPageSize)}}
-		if err := c.Get(ctx, path+"?"+q.Encode(), &resp); err != nil {
+		if err := GetJSON(ctx, c, path+"?"+q.Encode(), &resp); err != nil {
 			return nil, err //nolint:wrapcheck // callers name what they were listing
 		}
 

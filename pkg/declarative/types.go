@@ -6,6 +6,20 @@
 // loads Kubernetes-style YAML manifests, validates them against per-kind
 // schemas, diffs them against the live server state fetched through the REST
 // API and applies the difference in dependency order.
+//
+// It is the public home of that engine so other programs (the Crossplane
+// provider, other controllers) reconcile with exactly the semantics of the CLI.
+// Two entry points:
+//
+//   - Prepare, Execute and Export drive whole manifest sets (what `oa apply`
+//     does): load, plan, apply in dependency order, prune.
+//   - Reconciler observes, creates, updates and deletes one object at a time
+//     (ParseObject builds the Object from one manifest document).
+//
+// The server is reached through the API interface; NewClient returns the HTTP
+// implementation. The package is versioned with the module and tracks the
+// manifest schemas of `oa apply`; breaking changes are announced in the
+// release notes.
 package declarative
 
 import (
@@ -130,14 +144,14 @@ func (r Ref) kinds() []string { return append([]string{r.Kind}, r.Also...) }
 
 // Env is the per-run context handed to kinds.
 type Env struct {
-	Client *Client
+	Client API
 	// Cache is scratch space for kinds (e.g. account name to id lookups). Kinds
 	// must delete entries they invalidate by creating objects.
 	Cache map[string]any
 }
 
 // NewEnv returns an Env for client.
-func NewEnv(client *Client) *Env {
+func NewEnv(client API) *Env {
 	return &Env{Client: client, Cache: map[string]any{}}
 }
 
@@ -240,6 +254,14 @@ type Validator interface {
 // emitted with `oa export --with-members`.
 type ExportOmitter interface {
 	ExportOmit() []string
+}
+
+// Getter is implemented by kinds that can read one object by key without
+// listing (and fetching the sub-resources of) every object of the kind. The
+// Reconciler uses it instead of List. found is false when there is no such
+// object.
+type Getter interface {
+	Get(ctx context.Context, env *Env, key string) (live *Live, found bool, err error)
 }
 
 // Identifier is implemented by kinds whose natural key is not just the

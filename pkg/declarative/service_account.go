@@ -102,7 +102,7 @@ func (a *serviceAccountResponse) live() *Live {
 // listServiceAccounts reads every service account. A server older than service
 // accounts has no such endpoint and therefore none, which keeps manifests that
 // only name users working against it: any user reference lists service accounts.
-func listServiceAccounts(ctx context.Context, c *Client) ([]serviceAccountResponse, error) {
+func listServiceAccounts(ctx context.Context, c API) ([]serviceAccountResponse, error) {
 	accounts, err := listPaged[serviceAccountResponse](ctx, c, serviceAccountsPath)
 	if IsStatus(err, http.StatusNotFound) {
 		return nil, nil
@@ -133,7 +133,7 @@ func (serviceAccountKind) Create(ctx context.Context, env *Env, o *Object) (stri
 	body := Pick(o.Spec, "description", "disabled")
 	body["name"] = o.Name
 
-	id, err := env.Client.create(ctx, serviceAccountsPath, body, "service account", o.Name)
+	id, err := create(ctx, env.Client, serviceAccountsPath, body, "service account", o.Name)
 	if err != nil {
 		return "", err
 	}
@@ -144,11 +144,11 @@ func (serviceAccountKind) Create(ctx context.Context, env *Env, o *Object) (stri
 }
 
 func (serviceAccountKind) Update(ctx context.Context, env *Env, live *Live, _ *Object, changes []Change) (string, error) {
-	return env.Client.updateChanges(ctx, http.MethodPatch, serviceAccountsPath+"/"+PathEscape(live.ID), live, changes, "service account")
+	return updateChanges(ctx, env.Client, http.MethodPatch, serviceAccountsPath+"/"+PathEscape(live.ID), live, changes, "service account")
 }
 
 func (serviceAccountKind) Delete(ctx context.Context, env *Env, live *Live) error {
-	if err := env.Client.remove(ctx, serviceAccountsPath+"/"+PathEscape(live.ID), "service account", live.Key); err != nil {
+	if err := remove(ctx, env.Client, serviceAccountsPath+"/"+PathEscape(live.ID), "service account", live.Key); err != nil {
 		return err
 	}
 

@@ -218,12 +218,12 @@ func (w *webhookAPI) live(repo string) *Live {
 	}
 }
 
-func webhookFetch(ctx context.Context, c *Client, path, repo string) ([]*Live, error) {
+func webhookFetch(ctx context.Context, c API, path, repo string) ([]*Live, error) {
 	var resp struct {
 		Webhooks []webhookAPI `json:"webhooks"`
 	}
 
-	if err := c.Get(ctx, path, &resp); err != nil {
+	if err := GetJSON(ctx, c, path, &resp); err != nil {
 		return nil, fmt.Errorf("list webhooks (%s): %w", path, err)
 	}
 
@@ -284,15 +284,15 @@ func (webhookKind) Create(ctx context.Context, env *Env, o *Object) (string, err
 	body := Omit(o.Spec)
 	body["name"] = o.Name
 
-	return env.Client.create(ctx, path, body, "webhook", (webhookKind{}).Key(o))
+	return create(ctx, env.Client, path, body, "webhook", (webhookKind{}).Key(o))
 }
 
 // Update PUTs only the changed fields; the endpoint leaves omitted fields as
 // they are.
 func (webhookKind) Update(ctx context.Context, env *Env, live *Live, _ *Object, changes []Change) (string, error) {
-	return env.Client.updateChanges(ctx, http.MethodPut, webhookPath+"/"+PathEscape(live.ID), live, changes, "webhook")
+	return updateChanges(ctx, env.Client, http.MethodPut, webhookPath+"/"+PathEscape(live.ID), live, changes, "webhook")
 }
 
 func (webhookKind) Delete(ctx context.Context, env *Env, live *Live) error {
-	return env.Client.remove(ctx, webhookPath+"/"+PathEscape(live.ID), "webhook", live.Key)
+	return remove(ctx, env.Client, webhookPath+"/"+PathEscape(live.ID), "webhook", live.Key)
 }

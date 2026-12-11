@@ -803,7 +803,7 @@ func TestPlanReferenceAcceptsAlternateKind(t *testing.T) {
 	joined := errors.Join(errs...).Error()
 
 	for _, key := range []string{"pruned", "missing"} {
-		want := fmt.Sprintf(`Beta/%s: %s: alpha references Alpha or Alt %q`, key, errMissingRef, key)
+		want := fmt.Sprintf(`Beta/%s: %s: alpha references Alpha or Alt %q`, key, ErrMissingRef, key)
 		if !strings.Contains(joined, want) {
 			t.Errorf("errors = %q, want one containing %q", joined, want)
 		}
