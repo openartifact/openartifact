@@ -287,5 +287,15 @@
   "artifact.transfer.failed": "Żądanie nie powiodło się",
   "artifact.transfer.copied": "Skopiowano {name} do {repo}",
   "artifact.transfer.moved": "Przeniesiono {name} do {repo}",
-  "artifact.transfer.open": "Otwórz w {repo}"
+  "artifact.transfer.open": "Otwórz w {repo}",
+  "artifact.cacheOrigin.title": "Pochodzenie wpisu w pamięci podręcznej",
+  "artifact.cacheOrigin.unknown": "Brak zapisu: plik trafił do pamięci podręcznej, zanim zaczęto śledzić pochodzenie.",
+  "artifact.cacheOrigin.filledAt": "Pierwsze zapisanie w pamięci podręcznej",
+  "artifact.cacheOrigin.by": "Zapisał w pamięci podręcznej",
+  "artifact.cacheOrigin.ip": "Adres klienta",
+  "artifact.cacheOrigin.userAgent": "User-Agent",
+  "artifact.cacheOrigin.lastDownloaded": "Ostatnie pobranie",
+  "artifact.cacheOrigin.actor.token": "{name} (token {id})",
+  "artifact.cacheOrigin.actor.anonymous": "Anonimowo",
+  "artifact.cacheOrigin.actor.system": "System (brak żądania)"
 }

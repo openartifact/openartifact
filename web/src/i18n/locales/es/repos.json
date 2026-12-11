@@ -393,5 +393,7 @@
   "repos.trust.match.regexp": "Regexp del sujeto",
   "repos.trust.require": "Exigir procedencia verificada para promover",
   "repos.trust.require.hint": "Rechaza promover imágenes sin procedencia SLSA verificada. Los push nunca se bloquean.",
-  "repos.trust.reverify": "Verificar de nuevo las atestaciones existentes"
+  "repos.trust.reverify": "Verificar de nuevo las atestaciones existentes",
+  "repos.settings.skipMetadataOnlyFindings": "Omitir hallazgos solo de metadatos",
+  "repos.settings.skipMetadataOnlyFindingsHint": "No se registra ningún hallazgo de vulnerabilidad para una versión que el proxy guardó en caché solo como .pom, sin jar. Los hallazgos ya registrados de esas versiones se cierran."
 }

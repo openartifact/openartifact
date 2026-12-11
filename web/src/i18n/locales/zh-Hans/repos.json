@@ -389,5 +389,7 @@
   "repos.trust.match.regexp": "主体正则表达式",
   "repos.trust.require": "晋升需要已验证的来源证明",
   "repos.trust.require.hint": "拒绝晋升没有已验证 SLSA 来源证明的镜像。推送不会被阻止。",
-  "repos.trust.reverify": "重新验证现有证明"
+  "repos.trust.reverify": "重新验证现有证明",
+  "repos.settings.skipMetadataOnlyFindings": "跳过仅含元数据的发现",
+  "repos.settings.skipMetadataOnlyFindingsHint": "对于代理仅缓存了 .pom 而没有 jar 的版本,不记录漏洞发现。此类版本已记录的发现会被关闭。"
 }

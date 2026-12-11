@@ -534,7 +534,9 @@ func (w *OSVMirrorWorker) rematchProxy(ctx context.Context, run *rematchRun) err
 				continue
 			}
 
-			batch = append(batch, models.StoredPackage{RepositoryID: k.RepositoryID, ArtifactID: k.ID, Name: name, Version: version})
+			batch = append(batch, models.StoredPackage{
+				RepositoryID: k.RepositoryID, ArtifactID: k.ID, Name: name, Version: version, CacheKey: k.CacheKey,
+			})
 		}
 
 		if err := w.matchBatch(ctx, run, batch); err != nil {
@@ -575,6 +577,16 @@ func (w *OSVMirrorWorker) matchBatch(ctx context.Context, run *rematchRun, pkgs 
 		return fmt.Errorf("match packages: %w", err)
 	}
 
+	for i := range pkgs {
+		if len(matches[i]) == 0 {
+			continue
+		}
+
+		if err := w.classifyProxyVersion(ctx, run.format, &pkgs[i]); err != nil {
+			return err
+		}
+	}
+
 	existing, err := w.store.GetOSVScanResults(ctx, pkgs)
 	if err != nil {
 		return fmt.Errorf("read stored findings: %w", err)
@@ -600,6 +612,14 @@ func (w *OSVMirrorWorker) reconcile(
 		return nil
 	}
 
+	// A repository can opt out of the findings of versions it only holds the
+	// metadata of: they are treated as unaffected, quietly (no audit entry or
+	// webhook says "resolved" for a finding the operator asked not to see).
+	skipped := p.MetadataOnly && w.skipsMetadataOnly(ctx, run, p.RepositoryID)
+	if skipped {
+		now = nil
+	}
+
 	var before []models.Vulnerability
 	if stored != nil {
 		before = stored.Vulnerabilities
@@ -607,13 +627,14 @@ func (w *OSVMirrorWorker) reconcile(
 
 	added, removed := diffFindings(before, now)
 
-	if stored != nil && stored.ScanStatus == "completed" && len(added) == 0 && len(removed) == 0 && sameFindings(before, now) {
+	if stored != nil && stored.ScanStatus == "completed" && stored.MetadataOnly == p.MetadataOnly &&
+		len(added) == 0 && len(removed) == 0 && sameFindings(before, now) {
 		return nil
 	}
 
 	res := &models.VulnScanResult{
 		RepositoryID: p.RepositoryID, ArtifactID: p.ArtifactID, PackageName: p.Name, PackageVersion: p.Version,
-		Ecosystem: run.format, Scanner: "osv", Vulnerabilities: now, VulnCount: len(now),
+		Ecosystem: run.format, Scanner: "osv", Vulnerabilities: now, VulnCount: len(now), MetadataOnly: p.MetadataOnly,
 	}
 	res.CriticalCount, res.HighCount, res.MediumCount, res.LowCount = vuln.CountSeverities(now)
 
@@ -630,7 +651,7 @@ func (w *OSVMirrorWorker) reconcile(
 
 	w.countFindings(len(added), len(removed), len(added) == 0 && len(removed) == 0)
 
-	if run.silent {
+	if run.silent || skipped {
 		return nil
 	}
 

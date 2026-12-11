@@ -73,7 +73,8 @@ const getProxyCacheEntry = `-- name: GetProxyCacheEntry :one
 SELECT id, repository_id, cache_key,
        COALESCE(blob_key, '') AS blob_key,
        COALESCE(content_type, '') AS content_type,
-       status_code, size_bytes, hit_count, last_hit_at, expires_at, created_at, updated_at
+       status_code, size_bytes, hit_count, last_hit_at, expires_at, created_at, updated_at,
+       filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at
 FROM proxy_cache_entries
 WHERE repository_id = $1 AND cache_key = $2
 `
@@ -84,18 +85,25 @@ type GetProxyCacheEntryParams struct {
 }
 
 type GetProxyCacheEntryRow struct {
-	ID           string     `db:"id" json:"id"`
-	RepositoryID string     `db:"repository_id" json:"repository_id"`
-	CacheKey     string     `db:"cache_key" json:"cache_key"`
-	BlobKey      string     `db:"blob_key" json:"blob_key"`
-	ContentType  string     `db:"content_type" json:"content_type"`
-	StatusCode   int32      `db:"status_code" json:"status_code"`
-	SizeBytes    int64      `db:"size_bytes" json:"size_bytes"`
-	HitCount     int64      `db:"hit_count" json:"hit_count"`
-	LastHitAt    *time.Time `db:"last_hit_at" json:"last_hit_at"`
-	ExpiresAt    time.Time  `db:"expires_at" json:"expires_at"`
-	CreatedAt    time.Time  `db:"created_at" json:"created_at"`
-	UpdatedAt    time.Time  `db:"updated_at" json:"updated_at"`
+	ID               string     `db:"id" json:"id"`
+	RepositoryID     string     `db:"repository_id" json:"repository_id"`
+	CacheKey         string     `db:"cache_key" json:"cache_key"`
+	BlobKey          string     `db:"blob_key" json:"blob_key"`
+	ContentType      string     `db:"content_type" json:"content_type"`
+	StatusCode       int32      `db:"status_code" json:"status_code"`
+	SizeBytes        int64      `db:"size_bytes" json:"size_bytes"`
+	HitCount         int64      `db:"hit_count" json:"hit_count"`
+	LastHitAt        *time.Time `db:"last_hit_at" json:"last_hit_at"`
+	ExpiresAt        time.Time  `db:"expires_at" json:"expires_at"`
+	CreatedAt        time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt        time.Time  `db:"updated_at" json:"updated_at"`
+	FilledAt         *time.Time `db:"filled_at" json:"filled_at"`
+	FilledActorType  *string    `db:"filled_actor_type" json:"filled_actor_type"`
+	FilledBy         *string    `db:"filled_by" json:"filled_by"`
+	FilledTokenID    *string    `db:"filled_token_id" json:"filled_token_id"`
+	FilledIp         *string    `db:"filled_ip" json:"filled_ip"`
+	FilledUserAgent  *string    `db:"filled_user_agent" json:"filled_user_agent"`
+	LastDownloadedAt *time.Time `db:"last_downloaded_at" json:"last_downloaded_at"`
 }
 
 func (q *Queries) GetProxyCacheEntry(ctx context.Context, arg GetProxyCacheEntryParams) (GetProxyCacheEntryRow, error) {
@@ -114,6 +122,59 @@ func (q *Queries) GetProxyCacheEntry(ctx context.Context, arg GetProxyCacheEntry
 		&i.ExpiresAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.FilledAt,
+		&i.FilledActorType,
+		&i.FilledBy,
+		&i.FilledTokenID,
+		&i.FilledIp,
+		&i.FilledUserAgent,
+		&i.LastDownloadedAt,
+	)
+	return i, err
+}
+
+const getProxyCacheOrigin = `-- name: GetProxyCacheOrigin :one
+SELECT id, cache_key, created_at, filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent,
+       last_downloaded_at
+FROM proxy_cache_entries
+WHERE repository_id = $1::uuid AND id = $2::uuid
+  AND status_code = 200 AND blob_key IS NOT NULL
+`
+
+type GetProxyCacheOriginParams struct {
+	RepoID string `db:"repo_id" json:"repo_id"`
+	ID     string `db:"id" json:"id"`
+}
+
+type GetProxyCacheOriginRow struct {
+	ID               string     `db:"id" json:"id"`
+	CacheKey         string     `db:"cache_key" json:"cache_key"`
+	CreatedAt        time.Time  `db:"created_at" json:"created_at"`
+	FilledAt         *time.Time `db:"filled_at" json:"filled_at"`
+	FilledActorType  *string    `db:"filled_actor_type" json:"filled_actor_type"`
+	FilledBy         *string    `db:"filled_by" json:"filled_by"`
+	FilledTokenID    *string    `db:"filled_token_id" json:"filled_token_id"`
+	FilledIp         *string    `db:"filled_ip" json:"filled_ip"`
+	FilledUserAgent  *string    `db:"filled_user_agent" json:"filled_user_agent"`
+	LastDownloadedAt *time.Time `db:"last_downloaded_at" json:"last_downloaded_at"`
+}
+
+// Who caused the first fill of one live cached file, by entry id, scoped to its
+// repository. filled_at is NULL for a file cached before the origin was recorded.
+func (q *Queries) GetProxyCacheOrigin(ctx context.Context, arg GetProxyCacheOriginParams) (GetProxyCacheOriginRow, error) {
+	row := q.db.QueryRow(ctx, getProxyCacheOrigin, arg.RepoID, arg.ID)
+	var i GetProxyCacheOriginRow
+	err := row.Scan(
+		&i.ID,
+		&i.CacheKey,
+		&i.CreatedAt,
+		&i.FilledAt,
+		&i.FilledActorType,
+		&i.FilledBy,
+		&i.FilledTokenID,
+		&i.FilledIp,
+		&i.FilledUserAgent,
+		&i.LastDownloadedAt,
 	)
 	return i, err
 }
@@ -337,6 +398,70 @@ func (q *Queries) ListGroupMembers(ctx context.Context, groupRepoID string) ([]R
 	return items, nil
 }
 
+const listProxyVersionFiles = `-- name: ListProxyVersionFiles :many
+SELECT id::text AS id, cache_key
+FROM proxy_cache_entries
+WHERE repository_id = $1::uuid
+  AND status_code = 200
+  AND blob_key IS NOT NULL
+  AND starts_with(cache_key, $2::text)
+ORDER BY id
+LIMIT $3::int
+`
+
+type ListProxyVersionFilesParams struct {
+	RepoID   string `db:"repo_id" json:"repo_id"`
+	Prefix   string `db:"prefix" json:"prefix"`
+	MaxFiles int32  `db:"max_files" json:"max_files"`
+}
+
+type ListProxyVersionFilesRow struct {
+	ID       string `db:"id" json:"id"`
+	CacheKey string `db:"cache_key" json:"cache_key"`
+}
+
+// The live cached files of a repository under a key prefix with their ids: the
+// files of one package version directory (the OSV re-match tells a version whose
+// cache holds only metadata from one that holds the artifact).
+func (q *Queries) ListProxyVersionFiles(ctx context.Context, arg ListProxyVersionFilesParams) ([]ListProxyVersionFilesRow, error) {
+	rows, err := q.db.Query(ctx, listProxyVersionFiles, arg.RepoID, arg.Prefix, arg.MaxFiles)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListProxyVersionFilesRow{}
+	for rows.Next() {
+		var i ListProxyVersionFilesRow
+		if err := rows.Scan(&i.ID, &i.CacheKey); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const touchProxyCacheDownload = `-- name: TouchProxyCacheDownload :exec
+UPDATE proxy_cache_entries SET last_downloaded_at = now()
+WHERE id = $1::uuid
+  AND (last_downloaded_at IS NULL OR last_downloaded_at < now() - make_interval(secs => $2::int))
+`
+
+type TouchProxyCacheDownloadParams struct {
+	ID            string `db:"id" json:"id"`
+	MinAgeSeconds int32  `db:"min_age_seconds" json:"min_age_seconds"`
+}
+
+// Records that a cached file was served, at most once per min_age_seconds: a
+// cheap conditional write, so a hot file costs one update per window, not one
+// per request.
+func (q *Queries) TouchProxyCacheDownload(ctx context.Context, arg TouchProxyCacheDownloadParams) error {
+	_, err := q.db.Exec(ctx, touchProxyCacheDownload, arg.ID, arg.MinAgeSeconds)
+	return err
+}
+
 const upsertNegativeProxyCacheEntry = `-- name: UpsertNegativeProxyCacheEntry :exec
 INSERT INTO proxy_cache_entries (repository_id, cache_key, status_code, size_bytes, hit_count, last_hit_at, expires_at)
 SELECT $1, $2, 404, 0, 0, now(), $3
@@ -350,6 +475,13 @@ ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     status_code = 404,
     size_bytes = 0,
     expires_at = $3,
+    filled_at = NULL,
+    filled_actor_type = NULL,
+    filled_by = NULL,
+    filled_token_id = NULL,
+    filled_ip = NULL,
+    filled_user_agent = NULL,
+    last_downloaded_at = NULL,
     updated_at = now()
 `
 
@@ -374,8 +506,9 @@ func (q *Queries) UpsertNegativeProxyCacheEntry(ctx context.Context, arg UpsertN
 }
 
 const upsertProxyCacheEntry = `-- name: UpsertProxyCacheEntry :one
-INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, content_type, status_code, size_bytes, hit_count, last_hit_at, expires_at)
-VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, $8, $9)
+INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, content_type, status_code, size_bytes, hit_count, last_hit_at, expires_at,
+                                 filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at)
+VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())
 ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     blob_key = NULLIF($3, ''),
     content_type = NULLIF($4, ''),
@@ -384,20 +517,33 @@ ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     hit_count = proxy_cache_entries.hit_count + 1,
     last_hit_at = now(),
     expires_at = $9,
+    filled_at = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_at ELSE proxy_cache_entries.filled_at END,
+    filled_actor_type = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_actor_type ELSE proxy_cache_entries.filled_actor_type END,
+    filled_by = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_by ELSE proxy_cache_entries.filled_by END,
+    filled_token_id = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_token_id ELSE proxy_cache_entries.filled_token_id END,
+    filled_ip = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_ip ELSE proxy_cache_entries.filled_ip END,
+    filled_user_agent = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_user_agent ELSE proxy_cache_entries.filled_user_agent END,
+    last_downloaded_at = now(),
     updated_at = now()
 RETURNING id, created_at, updated_at
 `
 
 type UpsertProxyCacheEntryParams struct {
-	RepositoryID string      `db:"repository_id" json:"repository_id"`
-	CacheKey     string      `db:"cache_key" json:"cache_key"`
-	Column3      interface{} `db:"column_3" json:"column_3"`
-	Column4      interface{} `db:"column_4" json:"column_4"`
-	StatusCode   int32       `db:"status_code" json:"status_code"`
-	SizeBytes    int64       `db:"size_bytes" json:"size_bytes"`
-	HitCount     int64       `db:"hit_count" json:"hit_count"`
-	LastHitAt    *time.Time  `db:"last_hit_at" json:"last_hit_at"`
-	ExpiresAt    time.Time   `db:"expires_at" json:"expires_at"`
+	RepositoryID    string      `db:"repository_id" json:"repository_id"`
+	CacheKey        string      `db:"cache_key" json:"cache_key"`
+	Column3         interface{} `db:"column_3" json:"column_3"`
+	Column4         interface{} `db:"column_4" json:"column_4"`
+	StatusCode      int32       `db:"status_code" json:"status_code"`
+	SizeBytes       int64       `db:"size_bytes" json:"size_bytes"`
+	HitCount        int64       `db:"hit_count" json:"hit_count"`
+	LastHitAt       *time.Time  `db:"last_hit_at" json:"last_hit_at"`
+	ExpiresAt       time.Time   `db:"expires_at" json:"expires_at"`
+	FilledAt        *time.Time  `db:"filled_at" json:"filled_at"`
+	FilledActorType *string     `db:"filled_actor_type" json:"filled_actor_type"`
+	FilledBy        *string     `db:"filled_by" json:"filled_by"`
+	FilledTokenID   *string     `db:"filled_token_id" json:"filled_token_id"`
+	FilledIp        *string     `db:"filled_ip" json:"filled_ip"`
+	FilledUserAgent *string     `db:"filled_user_agent" json:"filled_user_agent"`
 }
 
 type UpsertProxyCacheEntryRow struct {
@@ -406,6 +552,11 @@ type UpsertProxyCacheEntryRow struct {
 	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
 }
 
+// $10..$15 are the origin of the request that caused the fill. They are stored
+// when the row is created, or when it held no file yet (a cached 404): a later
+// fill of a row that already held a file (a renewal, a refetch) keeps the
+// origin of the first one, and a legacy row stays unknown. The file is being
+// served now, so last_downloaded_at starts at the fill.
 func (q *Queries) UpsertProxyCacheEntry(ctx context.Context, arg UpsertProxyCacheEntryParams) (UpsertProxyCacheEntryRow, error) {
 	row := q.db.QueryRow(ctx, upsertProxyCacheEntry,
 		arg.RepositoryID,
@@ -417,6 +568,12 @@ func (q *Queries) UpsertProxyCacheEntry(ctx context.Context, arg UpsertProxyCach
 		arg.HitCount,
 		arg.LastHitAt,
 		arg.ExpiresAt,
+		arg.FilledAt,
+		arg.FilledActorType,
+		arg.FilledBy,
+		arg.FilledTokenID,
+		arg.FilledIp,
+		arg.FilledUserAgent,
 	)
 	var i UpsertProxyCacheEntryRow
 	err := row.Scan(&i.ID, &i.CreatedAt, &i.UpdatedAt)

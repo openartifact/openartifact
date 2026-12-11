@@ -298,5 +298,11 @@
   "security.filter.epss": "Оцінка EPSS",
   "security.filter.anyEpss": "Будь-який EPSS",
   "security.filter.epssAtLeast": "EPSS не менше {value}",
-  "security.filter.kev": "Лише KEV"
+  "security.filter.kev": "Лише KEV",
+  "security.filter.cache": "Вміст кешу",
+  "security.filter.cacheAny": "Будь-який вміст кешу",
+  "security.filter.cacheOnly": "Лише метадані",
+  "security.filter.cacheHide": "Приховати лише метадані",
+  "security.metadataOnly.badge": "Лише метадані",
+  "security.metadataOnly.title": "Проксі кешував лише метадані цієї версії (.pom, без jar). Знахідка походить із дескриптора: вразливий код, можливо, ніколи не завантажувався."
 }

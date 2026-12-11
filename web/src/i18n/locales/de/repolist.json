@@ -181,5 +181,6 @@
   "rl.ai.col.status": "Status",
   "rl.ai.col.license": "Lizenz",
   "rl.ai.col.tags": "Tags",
-  "rl.ai.col.updated": "Aktualisiert"
+  "rl.ai.col.updated": "Aktualisiert",
+  "rl.policies.skipMetadataOnly": "Befunde nur zu Metadaten übersprungen"
 }

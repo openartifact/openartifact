@@ -38,6 +38,7 @@ function listFindings({ state, query }: DemoRequest): Ok<GetApiV1SecurityFinding
       (!query.get('severity') || f.severity === query.get('severity')) &&
       (!query.get('status') || f.status === query.get('status')) &&
       (!query.get('priority') || f.priority === query.get('priority')) &&
+      (query.get('metadata_only') === null || (query.get('metadata_only') === 'true') === f.metadata_only) &&
       (query.get('kev') === null || (query.get('kev') === 'true') === f.kev_count > 0) &&
       (epssMin === null || (f.max_epss ?? 0) >= Number(epssMin)) &&
       (matches(f.package_name, query.get('q')) || matches(f.title, query.get('q'))),
@@ -133,6 +134,7 @@ function vulnScan(state: DemoState, repo: DemoRepository, file: DemoFile, full: 
     kev_count: f?.kev_count ?? 0,
     max_epss: f?.max_epss ?? null,
     priority: f?.priority ?? 'none',
+    metadata_only: false,
     quarantined: f?.quarantined ?? false,
     created_at: file.created_at,
     updated_at: file.scanned_at ?? file.created_at,

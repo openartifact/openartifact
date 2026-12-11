@@ -393,5 +393,7 @@
   "repos.trust.match.regexp": "Regexp du sujet",
   "repos.trust.require": "Exiger une provenance vérifiée pour promouvoir",
   "repos.trust.require.hint": "Refuser de promouvoir les images sans provenance SLSA vérifiée. Les push ne sont jamais bloqués.",
-  "repos.trust.reverify": "Vérifier à nouveau les attestations existantes"
+  "repos.trust.reverify": "Vérifier à nouveau les attestations existantes",
+  "repos.settings.skipMetadataOnlyFindings": "Ignorer les constats sur métadonnées seules",
+  "repos.settings.skipMetadataOnlyFindingsHint": "Aucun constat de vulnérabilité n'est enregistré pour une version que le proxy n'a mise en cache que sous forme de .pom, sans jar. Les constats déjà enregistrés pour ces versions sont clos."
 }

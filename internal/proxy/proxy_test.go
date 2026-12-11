@@ -43,6 +43,7 @@ type memDB struct {
 	mu      sync.Mutex
 	entries map[string]*models.ProxyCacheEntry
 	blobs   map[string]int64
+	touches int
 }
 
 func newMemDB() *memDB {
@@ -101,9 +102,40 @@ func (d *memDB) UpsertProxyCacheEntry(_ context.Context, e *models.ProxyCacheEnt
 		e.ID = cp.ID
 	}
 
+	// Like the database: a live entry keeps the origin of its first fill.
+	if old := d.entries[e.RepositoryID+"|"+e.CacheKey]; old != nil && old.BlobKey != "" {
+		cp.Origin = old.Origin
+	}
+
 	d.entries[e.RepositoryID+"|"+e.CacheKey] = &cp
 
 	return nil
+}
+
+// TouchProxyCacheDownload records a download, counting the calls so that tests
+// can tell a throttled hit from a recorded one.
+func (d *memDB) TouchProxyCacheDownload(_ context.Context, id string, minAge time.Duration) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	d.touches++
+
+	for _, e := range d.entries {
+		if e.ID == id && (e.LastDownloadedAt == nil || time.Since(*e.LastDownloadedAt) >= minAge) {
+			now := time.Now()
+			e.LastDownloadedAt = &now
+		}
+	}
+
+	return nil
+}
+
+// touchCount is how many times a download was recorded.
+func (d *memDB) touchCount() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return d.touches
 }
 
 func (d *memDB) DeleteProxyCacheEntry(_ context.Context, repoID, key string) error {

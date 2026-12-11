@@ -132,6 +132,7 @@ spec:
     max_size_bytes: 0
     warn_threshold_percent: 0
   repo_type: proxy
+  skip_metadata_only_findings: false
   upstream_url: https://registry.npmjs.org
   upstream_username: bot
 `,

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 0ee0224e5223ce5773c2d7c69e58ff2e6e98e72ae8180ac05b1349a330523130 -->
+<!-- English source sha256: 8f1bbac0ee308bde7e119e89bcaf8306528ce74eecbc6ecdd59fb6ea8fcb6cb7 -->
 
 # 安全问题汇总
 
@@ -68,6 +68,7 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 - `severity` 和 `counts`(`critical`、`high`、`medium`、`low`)
 - `title`、`scanner`、`status`、`quarantined`、`scanned_at`
 - `vex_status`,设置时出现
+- `metadata_only`:代理缓存的版本只有元数据文件时为 `true`([见下](#仅元数据的版本与缓存来源));其他类型始终为 `false`
 
 字段说明:
 
@@ -95,6 +96,18 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 
 `severity` 筛选器是精确匹配,不同于[漏洞总览](scanning.md#跨仓库总览)的 `severity` 筛选器,后者表示"至少"。
 
+加上 `metadata_only=true` 只列出仅元数据版本的发现项,`metadata_only=false` 则排除它们。导出和 `GET /api/v1/vuln/scans` 接受同一个参数。收件箱里有对应的"缓存内容"筛选器,并显示"仅元数据"徽标。
+
+## 仅元数据的版本与缓存来源
+
+代理仓库的 OSV 重新匹配基于代理已缓存的文件。Maven 代理可能只缓存了某个版本的 `.pom`,例如构建只解析了父 POM 或 BOM,或者依赖解析器只读取了描述文件而从未获取 jar。这类版本的发现项来自描述文件:存在漏洞的代码可能从未被下载。这些发现项带有 `metadata_only: true`(有 jar 或 `.pom` 之外任何文件的版本为 `false`)。该标志跟随缓存:jar 到达后,下一次重新匹配会清除它。目前只有 Maven 版本可能是仅元数据的;完全没有 jar 的父 POM 或 BOM 也会被标记。
+
+在代理仓库上设置 `skip_metadata_only_findings`("跳过仅含元数据的发现"设置)后,这类版本完全不记录发现项。打开它会关闭仅元数据版本的现有发现项,不产生审计条目或 webhook;关闭它则恢复这些发现项;任何一次更改都会为该仓库的生态系统安排一次完整的重新匹配。有 jar 的版本保留其发现项。
+
+代理还会记录是谁填充了它的缓存,以便把发现项追溯到拉取该包的构建。来源是缓存条目首次填充时的信息:时间(`filled_at`)、执行者(`actor_type` 为 `user`、`token`、`anonymous`,或在没有请求时为 `system`,并带有 `username`,令牌还有 `token_id`)、`client_ip` 和 `user_agent`(最多 512 个字符)。仅当请求经过受信任的代理时才采用 `X-Forwarded-For`。之后的命中以及条目过期后的重新获取都不会改变它。在记录来源之前缓存的文件,其 `filled_at` 和 `actor_type` 为 `null`。`last_downloaded_at` 是文件最近一次被提供的时间,最多每小时刷新一次。
+
+来源以 `cache_origin` 返回,出现在 `GET /api/v1/repositories/{name}/packages/{id}`(仅限仓库管理员)和 `GET /api/v1/repositories/{name}/vuln/scans/{id}`(管理员)中。它包含用户名和地址,所以列表和导出从不携带它。Web 界面在包的侧栏和发现项抽屉中显示它。
+
 ## 汇总
 
 `GET /api/v1/security/findings/summary`(可选的 `repo` 和 `project`)返回:
@@ -121,7 +134,7 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 
 `GET /api/v1/security/findings/export?format=csv|json|vex` 接受列表的筛选器(`type`、`repo`、`project`、`severity`、`status`、`q`;`limit` 和 `cursor` 被忽略)以及相同的范围。响应为附件。默认格式是 `json`;其他任何值都是 `400 validation_failed`。
 
-- **csv** 每条发现项一行,列为 `type, repository, format, package_name, package_version, artifact_id, severity, critical, high, medium, low, title, scanner, status, quarantined, vex_status, scanned_at, id`。以 `=`、`+`、`-`、`@`、制表符或回车开头的单元格会加上 `'` 前缀,这样电子表格不会对它求值。
+- **csv** 每条发现项一行,列为 `type, repository, format, package_name, package_version, artifact_id, severity, critical, high, medium, low, title, scanner, status, quarantined, vex_status, scanned_at, id`,其后是 `kev_count, max_epss, priority, metadata_only`。以 `=`、`+`、`-`、`@`、制表符或回车开头的单元格会加上 `'` 前缀,这样电子表格不会对它求值。
 - **json** 是 `{"findings": [...], "truncated": false}`,包含列表的发现项对象。
 - **vex** 是 **漏洞**发现项的 CycloneDX VEX 文档:每个选中制品的漏洞及其 VEX 决策。`type` 筛选器被强制为 `vuln`。筛选器挑选制品,而每个制品的文档包含它的全部漏洞。出现在多个仓库中的软件包(相同的 package URL)只列出一次。
 

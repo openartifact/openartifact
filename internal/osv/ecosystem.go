@@ -61,6 +61,17 @@ func FormatOf(name string) (string, bool) {
 	return "", false
 }
 
+// EcosystemOf returns the OSV ecosystem matched locally for a repository format.
+func EcosystemOf(format string) (string, bool) {
+	for _, e := range supported {
+		if e.format == format {
+			return e.name, true
+		}
+	}
+
+	return "", false
+}
+
 var pypiSeparators = regexp.MustCompile(`[-_.]+`)
 
 // NormalizeName returns the form of a package name used to match stored

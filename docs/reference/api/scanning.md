@@ -726,6 +726,7 @@ Vulnerability, license, secret and AI findings across repositories, worst first:
 | `q` | query | string | no | Case-insensitive substring of the repository name or of `name@version`. |
 | `sort` | query | string | no | Order: `severity` (default: highest severity, newest scan, id) or `priority` (exploit rank first: findings with a vulnerability in the CISA KEV catalog, then those whose highest EPSS score reaches the configured threshold, then by severity; same tie-breakers). A cursor only works under the sort it was issued for (400 otherwise). One of: `severity`, `priority`. Default: `severity`. |
 | `kev` | query | boolean | no | `true`: only findings with at least one vulnerability in the CISA KEV catalog; `false`: only those without. Only vulnerability findings can be in KEV: the other types have `kev_count` 0, so `kev=true` drops them. |
+| `metadata_only` | query | boolean | no | `true`: only findings of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others. |
 | `epss_min` | query | number | no | Only findings whose highest EPSS score (`max_epss`) is at least this value. Findings without a score, including every non-vulnerability finding, are dropped. Minimum: 0. Maximum: 1. |
 | `priority` | query | string | no | Only findings whose `priority` is exactly this one. `kev` and `epss` can only match vulnerability findings; the severity priorities match the findings of every type whose highest severity it is and that are neither in KEV nor at the EPSS threshold. One of: `kev`, `epss`, `critical`, `high`, `medium`, `low`. |
 | `limit` | query | integer | no | Page size, default 50. Minimum: 1. Maximum: 200. |
@@ -751,7 +752,7 @@ Fields of the `200` response (`application/json`):
 
 Export security findings
 
-Every finding the list's filters select (no paging), as CSV, JSON or a CycloneDX VEX document. CSV and JSON hold at most 10000 findings; `vex` speaks about the artifacts of the vulnerability findings (at most 500 of them) with all their vulnerabilities and VEX decisions: the type filter is ignored, the other filters pick the artifacts, and an artifact hosted in several repositories appears once, keyed by its package URL. The CSV ends with the columns `kev_count`, `max_epss` and `priority` (the same fields as the list; the JSON findings carry them too); `sort`, `kev`, `epss_min` and `priority` select and order like the list. `X-Export-Truncated: true` means findings were held back. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own. Everyone else (viewers and developers, anonymous callers, scoped and deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.
+Every finding the list's filters select (no paging), as CSV, JSON or a CycloneDX VEX document. CSV and JSON hold at most 10000 findings; `vex` speaks about the artifacts of the vulnerability findings (at most 500 of them) with all their vulnerabilities and VEX decisions: the type filter is ignored, the other filters pick the artifacts, and an artifact hosted in several repositories appears once, keyed by its package URL. The CSV ends with the columns `kev_count`, `max_epss`, `priority` and `metadata_only` (the same fields as the list; the JSON findings carry them too); `sort`, `kev`, `epss_min`, `priority` and `metadata_only` select and order like the list. `X-Export-Truncated: true` means findings were held back. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own. Everyone else (viewers and developers, anonymous callers, scoped and deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.
 
 **Parameters**
 
@@ -765,6 +766,7 @@ Every finding the list's filters select (no paging), as CSV, JSON or a CycloneDX
 | `q` | query | string | no | Case-insensitive substring of the repository name or of `name@version`. |
 | `sort` | query | string | no | Order: `severity` (default: highest severity, newest scan, id) or `priority` (exploit rank first: findings with a vulnerability in the CISA KEV catalog, then those whose highest EPSS score reaches the configured threshold, then by severity; same tie-breakers). A cursor only works under the sort it was issued for (400 otherwise). One of: `severity`, `priority`. Default: `severity`. |
 | `kev` | query | boolean | no | `true`: only findings with at least one vulnerability in the CISA KEV catalog; `false`: only those without. Only vulnerability findings can be in KEV: the other types have `kev_count` 0, so `kev=true` drops them. |
+| `metadata_only` | query | boolean | no | `true`: only findings of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others. |
 | `epss_min` | query | number | no | Only findings whose highest EPSS score (`max_epss`) is at least this value. Findings without a score, including every non-vulnerability finding, are dropped. Minimum: 0. Maximum: 1. |
 | `priority` | query | string | no | Only findings whose `priority` is exactly this one. `kev` and `epss` can only match vulnerability findings; the severity priorities match the findings of every type whose highest severity it is and that are neither in KEV nor at the EPSS threshold. One of: `kev`, `epss`, `critical`, `high`, `medium`, `low`. |
 | `format` | query | string | no | `csv`, `json` (default) or `vex` (CycloneDX VEX of the vulnerability findings). One of: `csv`, `json`, `vex`. Default: `json`. |
@@ -841,6 +843,7 @@ Overview of the vulnerability scans of every repository (admin only), worst firs
 | `quarantined` | query | boolean | no | Only quarantined (`true`) or not quarantined (`false`) scans. |
 | `sort` | query | string | no | `severity` (default): most critical findings first, then high, medium and low. `priority`: priority rank first (`kev`, then `epss`, then the severity), then the severity order. A cursor is bound to its sort: it is rejected (`validation_failed`) under the other one. One of: `severity`, `priority`. Default: `severity`. |
 | `kev` | query | boolean | no | `true`: only scans with a finding in the CISA KEV catalog; `false`: only scans without one. |
+| `metadata_only` | query | boolean | no | `true`: only scans of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others. |
 | `epss_min` | query | number | no | Only scans whose highest EPSS score is at least this value (0 to 1); unscored scans never match. Minimum: 0. Maximum: 1. |
 | `priority` | query | string | no | Only scans whose priority equals this one (an exact match, not a minimum): `kev` (a finding is in KEV), `epss` (no KEV finding, EPSS at or above the server threshold) or the worst severity. One of: `kev`, `epss`, `critical`, `high`, `medium`, `low`. |
 | `limit` | query | integer | no | Page size, default 25. Minimum: 1. Maximum: 100. |
@@ -879,6 +882,7 @@ Findings of every scan the overview filters select (admin only), as SARIF, CSV o
 | `quarantined` | query | boolean | no | - |
 | `sort` | query | string | no | Order of the scans, as in the overview list: `severity` (default) or `priority`. One of: `severity`, `priority`. Default: `severity`. |
 | `kev` | query | boolean | no | `true`: only scans with a finding in the CISA KEV catalog; `false`: only scans without one. |
+| `metadata_only` | query | boolean | no | `true`: only scans of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others. |
 | `epss_min` | query | number | no | Only scans whose highest EPSS score is at least this value (0 to 1). Minimum: 0. Maximum: 1. |
 | `priority` | query | string | no | Only scans whose priority equals this one (an exact match). One of: `kev`, `epss`, `critical`, `high`, `medium`, `low`. |
 | `format` | query | string | no | `sarif` (SARIF 2.1.0, GitHub code scanning compatible), `csv` or `json` (default). One of: `sarif`, `csv`, `json`. Default: `json`. |

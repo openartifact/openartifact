@@ -18,7 +18,7 @@ import {
 } from '../securityFindings'
 import type { SecurityFinding, SecuritySummary } from '../../api/security'
 
-const base: InboxFilters = { type: 'all', severity: '', status: '', repo: '', q: '', sort: 'severity', kev: false, epss_min: '', priority: '' }
+const base: InboxFilters = { type: 'all', severity: '', status: '', repo: '', q: '', sort: 'severity', kev: false, epss_min: '', priority: '', cache: '' }
 const z = { total: 0, critical: 0, high: 0, medium: 0, low: 0, quarantined: 0 }
 const summary = {
   by_type: { vuln: { ...z, total: 5, critical: 2, high: 3 }, license: { ...z, total: 1, low: 1 }, secret: { ...z, total: 2, high: 2, quarantined: 1 }, ai: { ...z } },
@@ -27,6 +27,13 @@ const summary = {
 } as SecuritySummary
 
 describe('securityFindings', () => {
+
+  it('maps the cache filter to metadata_only and counts it as a narrowing filter', () => {
+    expect(toFindingFilters({ ...base, cache: 'only' }).metadata_only).toBe(true)
+    expect(toFindingFilters({ ...base, cache: 'hide' }).metadata_only).toBe(false)
+    expect(toFindingFilters(base).metadata_only).toBeUndefined()
+    expect(hasNarrowingFilters({ ...base, cache: 'hide' })).toBe(true)
+  })
   it('sends only the filters that are set; "all" means every type', () => {
     expect(toFindingFilters(base)).toEqual({ type: undefined, repo: undefined, severity: undefined, status: undefined, q: undefined })
     expect(toFindingFilters({ ...base, type: 'vuln', repo: 'r', q: ' x ' })).toMatchObject({ type: 'vuln', repo: 'r', q: 'x' })

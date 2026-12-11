@@ -59,7 +59,7 @@ var (
 var repoProxyOnly = []string{
 	"upstream_url", "upstream_username", "upstream_password",
 	"cache_ttl_seconds", "negative_cache_ttl_seconds", "max_stale_seconds", "min_age_hours",
-	"curation_mode", repoFieldCuration, "retain_cached_files",
+	"curation_mode", repoFieldCuration, "retain_cached_files", "skip_metadata_only_findings",
 }
 
 // repositoryKind implements the Repository manifest kind.
@@ -111,28 +111,29 @@ func repoIntField(minimum float64) *Field {
 
 func (repositoryKind) Schema() *Field {
 	return &Field{Type: TObject, Fields: map[string]*Field{
-		"project":                    {Type: TString, FromMeta: true},
-		"format":                     {Type: TString, Required: true, Immutable: true, Enum: repotype.SortedNames()},
-		"repo_type":                  {Type: TString, Immutable: true, Enum: []string{repoTypeHosted, repoTypeProxy, repoTypeGroup}},
-		"description":                repoStrField(),
-		"public":                     repoBoolField(),
-		"upstream_url":               repoStrField(),
-		"upstream_username":          repoStrField(),
-		"upstream_password":          {Type: TString, Secret: true},
-		"cache_ttl_seconds":          repoIntField(1),
-		"negative_cache_ttl_seconds": repoIntField(1),
-		"max_stale_seconds":          repoIntField(0),
-		"min_age_hours":              repoIntField(0),
-		"curation_mode":              {Type: TString, Enum: []string{curation.ModeOff, curation.ModeDenylist, curation.ModeAllowlist}},
-		"member_repos":               {Type: TList, Elem: repoStrField()},
-		"deploy_target":              repoStrField(),
-		"presign_downloads":          {Type: TBool, Nullable: true},
-		"trash_retention_days":       {Type: TInt, Nullable: true, Min: 0, HasMin: true},
-		"immutable_releases":         repoBoolField(),
-		"merge_proxy_versions":       repoBoolField(),
-		"sign_packages":              repoBoolField(),
-		"honour_quay_expiry":         repoBoolField(),
-		"retain_cached_files":        repoBoolField(),
+		"project":                     {Type: TString, FromMeta: true},
+		"format":                      {Type: TString, Required: true, Immutable: true, Enum: repotype.SortedNames()},
+		"repo_type":                   {Type: TString, Immutable: true, Enum: []string{repoTypeHosted, repoTypeProxy, repoTypeGroup}},
+		"description":                 repoStrField(),
+		"public":                      repoBoolField(),
+		"upstream_url":                repoStrField(),
+		"upstream_username":           repoStrField(),
+		"upstream_password":           {Type: TString, Secret: true},
+		"cache_ttl_seconds":           repoIntField(1),
+		"negative_cache_ttl_seconds":  repoIntField(1),
+		"max_stale_seconds":           repoIntField(0),
+		"min_age_hours":               repoIntField(0),
+		"curation_mode":               {Type: TString, Enum: []string{curation.ModeOff, curation.ModeDenylist, curation.ModeAllowlist}},
+		"member_repos":                {Type: TList, Elem: repoStrField()},
+		"deploy_target":               repoStrField(),
+		"presign_downloads":           {Type: TBool, Nullable: true},
+		"trash_retention_days":        {Type: TInt, Nullable: true, Min: 0, HasMin: true},
+		"immutable_releases":          repoBoolField(),
+		"merge_proxy_versions":        repoBoolField(),
+		"sign_packages":               repoBoolField(),
+		"honour_quay_expiry":          repoBoolField(),
+		"retain_cached_files":         repoBoolField(),
+		"skip_metadata_only_findings": repoBoolField(),
 		repoFieldQuota: {Type: TObject, Fields: map[string]*Field{
 			"max_size_bytes":         repoIntField(0),
 			"max_artifact_count":     repoIntField(0),
@@ -396,28 +397,29 @@ func repoValidateCuration(o *Object) []error {
 
 // repoAPI is the repository object of GET /api/v1/repositories.
 type repoAPI struct {
-	ID                      string  `json:"id"`
-	Name                    string  `json:"name"`
-	Format                  string  `json:"format"`
-	Description             *string `json:"description"`
-	Public                  bool    `json:"public"`
-	RepoType                string  `json:"repo_type"`
-	Project                 string  `json:"project"`
-	PresignDownloads        *bool   `json:"presign_downloads"`
-	TrashRetentionDays      *int    `json:"trash_retention_days"`
-	ImmutableReleases       bool    `json:"immutable_releases"`
-	MergeProxyVersions      bool    `json:"merge_proxy_versions"`
-	DeployTarget            string  `json:"deploy_target"`
-	SignPackages            bool    `json:"sign_packages"`
-	HonourQuayExpiry        bool    `json:"honour_quay_expiry"`
-	RetainCachedFiles       bool    `json:"retain_cached_files"`
-	UpstreamURL             string  `json:"upstream_url"`
-	UpstreamUsername        string  `json:"upstream_username"`
-	CacheTTLSeconds         *int    `json:"cache_ttl_seconds"`
-	NegativeCacheTTLSeconds *int    `json:"negative_cache_ttl_seconds"`
-	MaxStaleSeconds         *int    `json:"max_stale_seconds"`
-	MinAgeHours             *int    `json:"min_age_hours"`
-	CurationMode            *string `json:"curation_mode"`
+	ID                       string  `json:"id"`
+	Name                     string  `json:"name"`
+	Format                   string  `json:"format"`
+	Description              *string `json:"description"`
+	Public                   bool    `json:"public"`
+	RepoType                 string  `json:"repo_type"`
+	Project                  string  `json:"project"`
+	PresignDownloads         *bool   `json:"presign_downloads"`
+	TrashRetentionDays       *int    `json:"trash_retention_days"`
+	ImmutableReleases        bool    `json:"immutable_releases"`
+	MergeProxyVersions       bool    `json:"merge_proxy_versions"`
+	DeployTarget             string  `json:"deploy_target"`
+	SignPackages             bool    `json:"sign_packages"`
+	HonourQuayExpiry         bool    `json:"honour_quay_expiry"`
+	RetainCachedFiles        bool    `json:"retain_cached_files"`
+	SkipMetadataOnlyFindings bool    `json:"skip_metadata_only_findings"`
+	UpstreamURL              string  `json:"upstream_url"`
+	UpstreamUsername         string  `json:"upstream_username"`
+	CacheTTLSeconds          *int    `json:"cache_ttl_seconds"`
+	NegativeCacheTTLSeconds  *int    `json:"negative_cache_ttl_seconds"`
+	MaxStaleSeconds          *int    `json:"max_stale_seconds"`
+	MinAgeHours              *int    `json:"min_age_hours"`
+	CurationMode             *string `json:"curation_mode"`
 }
 
 // repoNum converts an optional API integer into its canonical form (nil stays
@@ -477,6 +479,8 @@ func (r *repoAPI) spec() map[string]any {
 		if r.Format == "raw" {
 			s["retain_cached_files"] = r.RetainCachedFiles
 		}
+
+		s["skip_metadata_only_findings"] = r.SkipMetadataOnlyFindings
 	case repoTypeGroup:
 		s["merge_proxy_versions"] = r.MergeProxyVersions
 		s["deploy_target"] = r.DeployTarget

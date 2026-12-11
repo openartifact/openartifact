@@ -272,5 +272,15 @@
   "artifact.transfer.failed": "요청에 실패했습니다",
   "artifact.transfer.copied": "{name}을(를) {repo}(으)로 복사했습니다",
   "artifact.transfer.moved": "{name}을(를) {repo}(으)로 이동했습니다",
-  "artifact.transfer.open": "{repo}에서 열기"
+  "artifact.transfer.open": "{repo}에서 열기",
+  "artifact.cacheOrigin.title": "캐시 출처",
+  "artifact.cacheOrigin.unknown": "기록되지 않음: 출처를 추적하기 전에 캐시된 파일입니다.",
+  "artifact.cacheOrigin.filledAt": "처음 캐시된 시각",
+  "artifact.cacheOrigin.by": "캐시한 주체",
+  "artifact.cacheOrigin.ip": "클라이언트 주소",
+  "artifact.cacheOrigin.userAgent": "User-Agent",
+  "artifact.cacheOrigin.lastDownloaded": "마지막 다운로드",
+  "artifact.cacheOrigin.actor.token": "{name} (토큰 {id})",
+  "artifact.cacheOrigin.actor.anonymous": "익명",
+  "artifact.cacheOrigin.actor.system": "시스템 (요청 없음)"
 }

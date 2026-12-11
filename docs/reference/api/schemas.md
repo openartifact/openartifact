@@ -1303,6 +1303,7 @@ One package version with the metadata and dependencies its format stores. Format
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `arch` | string | yes | - |
+| `cache_origin` | [ProxyCacheOrigin](#proxycacheorigin) | no | Proxy repositories only, and only for a caller who administers the repository: who caused the proxy to cache this file. |
 | `created_at` | string (date-time) | yes | - |
 | `dependencies` | array of object | yes | - |
 | `dependencies[].kind` | string | no | Role (runtime, dev, peer, optional, build, ...) or, for nuget, the target framework; as the format names it. |
@@ -1738,6 +1739,21 @@ Partial update: omitted fields stay unchanged.
 | `artifact_ids` | array of string | yes | Ids of the matching artifacts, sorted |
 | `artifacts` | array of [PropertySearchArtifact](#propertysearchartifact) | yes | The same ids in the same order, each resolved to the stored file or docker tag it names when there is one |
 
+### ProxyCacheOrigin
+
+Who caused a proxy repository to fetch a file from its upstream (the first fill of the cache entry; refetches after expiry keep it), and when the file was last served.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `actor_type` | string | yes | `user` (a session), `token` (an API token or credential; see token_id), `anonymous`, or `system` (no request: a worker); null when not recorded. Nullable. One of: `user`, `token`, `anonymous`, `system`. |
+| `cached_at` | string (date-time) | yes | When the cache entry was created. |
+| `client_ip` | string | yes | Address of the client. X-Forwarded-For counts only when the request came through a trusted proxy. |
+| `filled_at` | string (date-time) | yes | When the file was first fetched; null when it was cached before the origin was recorded (the other origin fields are then empty). Nullable. |
+| `last_downloaded_at` | string (date-time) | yes | When the cached file was last served, to within an hour; null when never recorded. Nullable. |
+| `token_id` | string | yes | The token that made the request, when actor_type is `token`. |
+| `user_agent` | string | yes | The User-Agent header of the request, truncated. |
+| `username` | string | yes | The user, or the owner of the token; empty when anonymous. |
+
 ### ProxyVersion
 
 | Field | Type | Required | Description |
@@ -1983,6 +1999,7 @@ Counts only; no finding ids, titles or other details.
 | `repo_type` | string | no | Repository type. One of: `hosted`, `proxy`, `group`. |
 | `retain_cached_files` | boolean | no | Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached. |
 | `sign_packages` | boolean | no | Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed. |
+| `skip_metadata_only_findings` | boolean | no | Proxy repositories only (400 validation_failed otherwise when true). When true, a package version whose cache holds only metadata files (a Maven version with a .pom and no other file) gets no vulnerability finding; an existing finding of such a version is closed. Changing it re-matches the findings of the repository's ecosystem. |
 | `stats` | [RepositoryStats](#repositorystats) | no | - |
 | `trash_retention_days` | integer | no | Days a deleted item (or the repository itself) stays restorable in the trash before the retention purge removes it. null = the server default (TRASH_RETENTION_DAYS); 0 = no trash, deletes are immediate and permanent. Nullable. Minimum: 0. Maximum: 36500. |
 | `updated_at` | string (date-time) | no | Last update timestamp |
@@ -2139,6 +2156,7 @@ One stored scan result (a package version of one type) that reports something.
 | `id` | string (uuid) | yes | - |
 | `kev_count` | integer | yes | Vulnerabilities of a vuln finding that are in the CISA KEV catalog; 0 for the other types. Minimum: 0. |
 | `max_epss` | number | yes | Highest FIRST EPSS score among the vulnerabilities of a vuln finding; null when none is scored (and for the other types). Nullable. Minimum: 0. Maximum: 1. |
+| `metadata_only` | boolean | yes | True when the package version is cached by a proxy repository as metadata files only (a Maven version with a .pom and no jar or other file): the finding was matched against a descriptor, and the vulnerable code may never have been downloaded. Always false for the other finding types. |
 | `package_name` | string | yes | - |
 | `package_version` | string | yes | - |
 | `priority` | [ExploitPriority](#exploitpriority) | yes | - |
@@ -2657,6 +2675,7 @@ A vulnerability scan without its findings (`vulnerabilities`), with the name and
 | `low_count` | integer | no | - |
 | `max_epss` | number | yes | Highest EPSS score among the findings; null when none is scored. Nullable. Minimum: 0. Maximum: 1. |
 | `medium_count` | integer | no | - |
+| `metadata_only` | boolean | yes | Same meaning as on VulnScanResult. |
 | `package_name` | string | no | - |
 | `package_version` | string | no | - |
 | `priority` | [ExploitPriority](#exploitpriority) | yes | `kev` when kev_count is above 0, else `epss` when max_epss reaches the server threshold, else the worst severity. |
@@ -2691,6 +2710,7 @@ Result of one vulnerability scan of an artifact.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string | yes | - |
+| `cache_origin` | [ProxyCacheOrigin](#proxycacheorigin) | no | Only on GET of one scan of a proxy repository: who caused the proxy to cache the scanned file. |
 | `created_at` | string (date-time) | yes | - |
 | `critical_count` | integer | yes | - |
 | `ecosystem` | string | yes | - |
@@ -2701,6 +2721,7 @@ Result of one vulnerability scan of an artifact.
 | `low_count` | integer | yes | - |
 | `max_epss` | number | yes | Highest EPSS score among the findings; null when none is scored. Nullable. Minimum: 0. Maximum: 1. |
 | `medium_count` | integer | yes | - |
+| `metadata_only` | boolean | yes | True when the package version is cached by a proxy repository as metadata files only (a Maven version with a .pom and no jar or other file): the finding was matched against a descriptor, and the vulnerable code may never have been downloaded. |
 | `package_name` | string | yes | - |
 | `package_version` | string | yes | - |
 | `priority` | [ExploitPriority](#exploitpriority) | yes | `kev` when kev_count is above 0, else `epss` when max_epss reaches the server threshold, else the worst severity. |

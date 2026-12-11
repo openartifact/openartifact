@@ -20,6 +20,7 @@ import (
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/exploit"
+	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/internal/urlparams"
 	"github.com/openartifact/openartifact/internal/vuln"
 	"github.com/openartifact/openartifact/internal/webhook"
@@ -36,6 +37,7 @@ type VulnStore interface {
 	GetRepositoryByID(ctx context.Context, id string) (*models.Repository, error)
 	GetDebPackageByID(ctx context.Context, id string) (*models.DebPackage, error)
 	GetDebianDistributionsByRepo(ctx context.Context, repoID string) ([]models.DebianDistribution, error)
+	GetProxyCacheProvenance(ctx context.Context, repoID string, id string) (*models.ProxyCacheProvenance, error)
 	GetVulnScanResult(ctx context.Context, repoID string, artifactID string) (*models.VulnScanResult, error)
 	GetVulnScanResultByID(ctx context.Context, repoID string, id string) (*models.VulnScanResult, error)
 	IsArtifactQuarantined(ctx context.Context, repoID string, keys []string) (bool, error)
@@ -554,6 +556,16 @@ func (h *VulnHandler) handleGetScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if repo.RepoType == repotype.Proxy {
+		prov, err := h.db.GetProxyCacheProvenance(r.Context(), repo.ID, result.ArtifactID)
+		if err != nil {
+			h.dbError(w, "get vuln scan: cache origin", err)
+			return
+		}
+
+		resp.CacheOrigin = cacheOriginResponse(prov)
+	}
+
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -709,6 +721,7 @@ func vulnScanResultToMap(
 		FailedScanners:  failedScanners,
 		KEVCount:        result.KEVCount,
 		MaxEPSS:         result.MaxEPSS,
+		MetadataOnly:    result.MetadataOnly,
 		Priority: string(vulnRowPriority(
 			result.KEVCount, result.MaxEPSS, result.CriticalCount, result.HighCount, result.MediumCount, result.LowCount, threshold)),
 	}

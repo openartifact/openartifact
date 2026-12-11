@@ -5,7 +5,7 @@
 -- id ASC. sort_rank is the severity rank, or with sort_priority the exploit
 -- rank (kev_count > 0: 6, max_epss >= epss_threshold: 5, else the severity
 -- rank); priority_rank is always the exploit rank (the priority filter).
--- Non-vuln kinds have kev_count 0 and max_epss NULL. The caller asks for one row more than the page size. Titles are read
+-- Non-vuln kinds have kev_count 0, max_epss NULL and metadata_only false. The caller asks for one row more than the page size. Titles are read
 -- for the page rows only.
 --
 -- A result of a scan started from a package page is
@@ -40,7 +40,7 @@ WITH q_candidates AS MATERIALIZED (
 )
 SELECT p.kind, p.id, p.repository_id, p.repository_name, p.repository_format, p.artifact_id,
        p.package_name, p.package_version, p.scanner, p.scan_status, p.critical, p.high, p.medium, p.low,
-       p.quarantined, p.status, p.vex_rank, p.severity_rank, p.kev_count, p.max_epss, p.sort_rank, p.scanned_at,
+       p.quarantined, p.status, p.vex_rank, p.severity_rank, p.kev_count, p.max_epss, p.metadata_only, p.sort_rank, p.scanned_at,
        COALESCE((CASE p.kind
             WHEN 'vuln' THEN (SELECT v ->> 'id'
                               FROM vuln_results vr, jsonb_array_elements(vr.vulnerabilities) AS v
@@ -61,7 +61,7 @@ SELECT p.kind, p.id, p.repository_id, p.repository_name, p.repository_format, p.
 FROM (
     SELECT sr.kind, sr.id, sr.repository_id, r.name AS repository_name, r.format AS repository_format, sr.artifact_id,
            sr.package_name, sr.package_version, sr.scanner, sr.scan_status, sr.critical, sr.high, sr.medium, sr.low,
-           sr.quarantined, sr.status, COALESCE(sr.vex_rank, 0)::int AS vex_rank, sr.severity_rank, sr.kev_count, sr.max_epss, k.sort_rank, sr.scanned_at
+           sr.quarantined, sr.status, COALESCE(sr.vex_rank, 0)::int AS vex_rank, sr.severity_rank, sr.kev_count, sr.max_epss, sr.metadata_only, k.sort_rank, sr.scanned_at
     FROM security_results sr
     JOIN repositories r ON r.id = sr.repository_id
     JOIN projects pr ON pr.id = r.project_id
@@ -82,6 +82,7 @@ FROM (
       AND (sqlc.narg('status')::text IS NULL OR sr.status = sqlc.narg('status')::text)
       AND (sqlc.narg('kev')::boolean IS NULL OR (sr.kev_count > 0) = sqlc.narg('kev')::boolean)
       AND (sqlc.narg('epss_min')::float8 IS NULL OR sr.max_epss >= sqlc.narg('epss_min')::float8)
+      AND (sqlc.narg('metadata_only')::boolean IS NULL OR sr.metadata_only = sqlc.narg('metadata_only')::boolean)
       AND (sqlc.narg('priority_rank')::int IS NULL OR pk.priority_rank = sqlc.narg('priority_rank')::int)
       AND (sqlc.narg('q')::text IS NULL
            OR (sr.package_name || '@' || sr.package_version) ILIKE sqlc.narg('q')::text

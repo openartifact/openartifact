@@ -35,7 +35,7 @@ const listSecurityFindings = `-- name: ListSecurityFindings :many
 WITH q_candidates AS MATERIALIZED (
     SELECT array_agg(DISTINCT sr.artifact_id::uuid) AS ids
     FROM security_results sr
-    WHERE $13::text IS NOT NULL
+    WHERE $14::text IS NOT NULL
       AND sr.is_finding
       AND sr.package_name = sr.artifact_id
       AND sr.artifact_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -54,11 +54,11 @@ WITH q_candidates AS MATERIALIZED (
         SELECT t.repository_id, t.id, (CASE WHEN t.image = '' THEN r.name ELSE r.name || '/' || t.image END)::text, t.name::text
         FROM docker_tags t JOIN repositories r ON r.id = t.repository_id WHERE t.id IN (SELECT unnest(ids) FROM q_candidates)
     ) AS p
-    WHERE (p.name || '@' || p.version) ILIKE $13::text
+    WHERE (p.name || '@' || p.version) ILIKE $14::text
 )
 SELECT p.kind, p.id, p.repository_id, p.repository_name, p.repository_format, p.artifact_id,
        p.package_name, p.package_version, p.scanner, p.scan_status, p.critical, p.high, p.medium, p.low,
-       p.quarantined, p.status, p.vex_rank, p.severity_rank, p.kev_count, p.max_epss, p.sort_rank, p.scanned_at,
+       p.quarantined, p.status, p.vex_rank, p.severity_rank, p.kev_count, p.max_epss, p.metadata_only, p.sort_rank, p.scanned_at,
        COALESCE((CASE p.kind
             WHEN 'vuln' THEN (SELECT v ->> 'id'
                               FROM vuln_results vr, jsonb_array_elements(vr.vulnerabilities) AS v
@@ -79,7 +79,7 @@ SELECT p.kind, p.id, p.repository_id, p.repository_name, p.repository_format, p.
 FROM (
     SELECT sr.kind, sr.id, sr.repository_id, r.name AS repository_name, r.format AS repository_format, sr.artifact_id,
            sr.package_name, sr.package_version, sr.scanner, sr.scan_status, sr.critical, sr.high, sr.medium, sr.low,
-           sr.quarantined, sr.status, COALESCE(sr.vex_rank, 0)::int AS vex_rank, sr.severity_rank, sr.kev_count, sr.max_epss, k.sort_rank, sr.scanned_at
+           sr.quarantined, sr.status, COALESCE(sr.vex_rank, 0)::int AS vex_rank, sr.severity_rank, sr.kev_count, sr.max_epss, sr.metadata_only, k.sort_rank, sr.scanned_at
     FROM security_results sr
     JOIN repositories r ON r.id = sr.repository_id
     JOIN projects pr ON pr.id = r.project_id
@@ -100,18 +100,19 @@ FROM (
       AND ($9::text IS NULL OR sr.status = $9::text)
       AND ($10::boolean IS NULL OR (sr.kev_count > 0) = $10::boolean)
       AND ($11::float8 IS NULL OR sr.max_epss >= $11::float8)
-      AND ($12::int IS NULL OR pk.priority_rank = $12::int)
-      AND ($13::text IS NULL
-           OR (sr.package_name || '@' || sr.package_version) ILIKE $13::text
-           OR r.name ILIKE $13::text
+      AND ($12::boolean IS NULL OR sr.metadata_only = $12::boolean)
+      AND ($13::int IS NULL OR pk.priority_rank = $13::int)
+      AND ($14::text IS NULL
+           OR (sr.package_name || '@' || sr.package_version) ILIKE $14::text
+           OR r.name ILIKE $14::text
            OR EXISTS (SELECT 1 FROM q_match m WHERE m.repository_id = sr.repository_id AND m.id::text = sr.artifact_id))
-      AND (NOT $14::boolean
-           OR k.sort_rank < $15::int
-           OR (k.sort_rank = $15::int
-               AND (sr.scanned_at < $16::timestamptz
-                    OR (sr.scanned_at = $16::timestamptz AND sr.id > $17::uuid))))
+      AND (NOT $15::boolean
+           OR k.sort_rank < $16::int
+           OR (k.sort_rank = $16::int
+               AND (sr.scanned_at < $17::timestamptz
+                    OR (sr.scanned_at = $17::timestamptz AND sr.id > $18::uuid))))
     ORDER BY k.sort_rank DESC, sr.scanned_at DESC, sr.id
-    LIMIT $18::int
+    LIMIT $19::int
 ) p
 ORDER BY p.sort_rank DESC, p.scanned_at DESC, p.id
 `
@@ -128,6 +129,7 @@ type ListSecurityFindingsParams struct {
 	Status        *string   `db:"status" json:"status"`
 	Kev           *bool     `db:"kev" json:"kev"`
 	EpssMin       *float64  `db:"epss_min" json:"epss_min"`
+	MetadataOnly  *bool     `db:"metadata_only" json:"metadata_only"`
 	PriorityRank  *int32    `db:"priority_rank" json:"priority_rank"`
 	Q             *string   `db:"q" json:"q"`
 	HasCursor     bool      `db:"has_cursor" json:"has_cursor"`
@@ -158,6 +160,7 @@ type ListSecurityFindingsRow struct {
 	SeverityRank     int32     `db:"severity_rank" json:"severity_rank"`
 	KevCount         int32     `db:"kev_count" json:"kev_count"`
 	MaxEpss          *float64  `db:"max_epss" json:"max_epss"`
+	MetadataOnly     bool      `db:"metadata_only" json:"metadata_only"`
 	SortRank         int32     `db:"sort_rank" json:"sort_rank"`
 	ScannedAt        time.Time `db:"scanned_at" json:"scanned_at"`
 	Title            string    `db:"title" json:"title"`
@@ -168,7 +171,7 @@ type ListSecurityFindingsRow struct {
 // id ASC. sort_rank is the severity rank, or with sort_priority the exploit
 // rank (kev_count > 0: 6, max_epss >= epss_threshold: 5, else the severity
 // rank); priority_rank is always the exploit rank (the priority filter).
-// Non-vuln kinds have kev_count 0 and max_epss NULL. The caller asks for one row more than the page size. Titles are read
+// Non-vuln kinds have kev_count 0, max_epss NULL and metadata_only false. The caller asks for one row more than the page size. Titles are read
 // for the page rows only.
 //
 // A result of a scan started from a package page is
@@ -190,6 +193,7 @@ func (q *Queries) ListSecurityFindings(ctx context.Context, arg ListSecurityFind
 		arg.Status,
 		arg.Kev,
 		arg.EpssMin,
+		arg.MetadataOnly,
 		arg.PriorityRank,
 		arg.Q,
 		arg.HasCursor,
@@ -226,6 +230,7 @@ func (q *Queries) ListSecurityFindings(ctx context.Context, arg ListSecurityFind
 			&i.SeverityRank,
 			&i.KevCount,
 			&i.MaxEpss,
+			&i.MetadataOnly,
 			&i.SortRank,
 			&i.ScannedAt,
 			&i.Title,

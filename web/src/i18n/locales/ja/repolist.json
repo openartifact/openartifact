@@ -177,5 +177,6 @@
   "rl.ai.col.status": "ステータス",
   "rl.ai.col.license": "ライセンス",
   "rl.ai.col.tags": "タグ",
-  "rl.ai.col.updated": "更新日時"
+  "rl.ai.col.updated": "更新日時",
+  "rl.policies.skipMetadataOnly": "メタデータのみの検出をスキップ中"
 }

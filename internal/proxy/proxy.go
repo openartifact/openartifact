@@ -36,6 +36,7 @@ import (
 	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/format/terraform"
 	"github.com/openartifact/openartifact/internal/iocopy"
+	"github.com/openartifact/openartifact/internal/middleware"
 	"github.com/openartifact/openartifact/internal/netutil"
 	"github.com/openartifact/openartifact/internal/pathseg"
 	"github.com/openartifact/openartifact/internal/presign"
@@ -127,6 +128,9 @@ type ServiceStore interface {
 	// start with prefix (at most limit).
 	ListCachedProxyKeys(ctx context.Context, repoID, prefix string, limit int) ([]string, error)
 	UpsertProxyCacheEntry(ctx context.Context, entry *models.ProxyCacheEntry) error
+	// TouchProxyCacheDownload sets the last download time of the entry to now,
+	// unless it was set less than minAge ago.
+	TouchProxyCacheDownload(ctx context.Context, id string, minAge time.Duration) error
 }
 
 // Service fetches and caches upstream files for proxy repositories.
@@ -138,7 +142,8 @@ type Service struct {
 	stall     time.Duration // upstream body stall timeout, kept to rebuild client
 	envProxy  bool          // upstream fetches go through the HTTP(S)_PROXY forward proxy
 	flights   flightGroup
-	tokens    tokenCache // docker upstream bearer tokens
+	trusted   *middleware.TrustedProxies // proxies whose X-Forwarded-For names the client of a cache fill
+	tokens    tokenCache                 // docker upstream bearer tokens
 
 	// baseURL is BASE_URL when the operator set one, "" otherwise; read it
 	// through publicBase (the origin rewritten metadata points at).
@@ -294,6 +299,8 @@ func (s *Service) WithDockerDigestTTL(ttl time.Duration) *Service {
 // Serve answers a GET/HEAD for relPath (the path below the repository root)
 // of proxy repo.
 func (s *Service) Serve(w http.ResponseWriter, r *http.Request, repo *models.Repository, relPath string) {
+	r = s.withRequestOrigin(r)
+
 	if repo.Blocked {
 		http.Error(w, "repository is blocked", http.StatusForbidden)
 		return
@@ -497,6 +504,16 @@ type fetchFunc func(ctx context.Context) (*models.ProxyCacheEntry, error)
 // resolveWith is resolve with a custom upstream fetch (formats whose upstream
 // URL is not simply the repository URL plus key).
 func (s *Service) resolveWith(ctx context.Context, repo *models.Repository, key string, fetch fetchFunc) (*resolution, error) {
+	res, err := s.resolveEntry(ctx, repo, key, fetch)
+	if err == nil && res.fromCache {
+		s.noteDownload(ctx, res.entry)
+	}
+
+	return res, err
+}
+
+// resolveEntry is resolveWith without the download bookkeeping.
+func (s *Service) resolveEntry(ctx context.Context, repo *models.Repository, key string, fetch fetchFunc) (*resolution, error) {
 	fresh, _, err := s.lookup(ctx, repo, key)
 	if err != nil {
 		return nil, err
@@ -956,6 +973,10 @@ func (s *Service) store(
 // lock; see storage.CommitBlobs.
 func (s *Service) persist(ctx context.Context, spool io.ReadSeeker, sum, mediaType string, entry *models.ProxyCacheEntry) error {
 	blob := storage.SeekerBlob(sum, spool, map[string]string{"sha256": sum, "content-type": mediaType})
+
+	// The first fill of an entry records who caused it; the statement keeps it
+	// when the entry already has one.
+	entry.Origin = originFor(ctx, time.Now())
 
 	return storage.CommitBlob(ctx, s.db, s.blobStore, blob, func(ctx context.Context, key string) error {
 		if key != sum {

@@ -64,6 +64,7 @@ A finding has these fields:
 - `severity` and `counts` (`critical`, `high`, `medium`, `low`)
 - `title`, `scanner`, `status`, `quarantined`, `scanned_at`
 - `vex_status`, when set
+- `metadata_only`: `true` for a finding of a proxy version cached as metadata files only ([below](#metadata-only-versions-and-cache-origin)); always `false` for the other types
 
 Notes on the fields:
 
@@ -91,6 +92,18 @@ The default order is worst severity first, then newest scan, then id. Pass `next
 
 The `severity` filter is an exact match, unlike the `severity` filter of the [vulnerability overview](scanning.md#the-overview-across-repositories), which means "at least".
 
+Add `metadata_only=true` to list only the findings of metadata-only versions, or `metadata_only=false` to leave them out. The same parameter works on the export and on `GET /api/v1/vuln/scans`. The inbox has a matching "Cache content" filter and shows a "Metadata only" badge.
+
+## Metadata-only versions and cache origin
+
+The OSV re-match of a proxy repository works from the files the proxy has cached. A Maven proxy can hold a version as its `.pom` alone, for example when a build only resolves a parent POM or a BOM, or when the dependency resolver reads the descriptor and never fetches the jar. A finding of such a version comes from the descriptor: the vulnerable code may never have been downloaded. These findings carry `metadata_only: true` (a version with a jar, or any file besides the `.pom`, is `false`). The flag follows the cache: when the jar arrives, the next re-match clears it. Only Maven versions can be metadata-only today; a parent or BOM POM that has no jar at all is flagged too.
+
+Set `skip_metadata_only_findings` on the proxy repository (the "Skip metadata-only findings" setting) to record no finding for such versions at all. Turning it on closes the existing findings of metadata-only versions without an audit entry or a webhook, turning it off brings them back; either change schedules a full re-match of the repository's ecosystem. Versions that have their jar keep their findings.
+
+A proxy also records who populated its cache, to trace a finding back to the build that pulled the package in. The origin is that of the first fill of the cache entry: the time (`filled_at`), the actor (`actor_type` is `user`, `token`, `anonymous` or `system` for a fill with no request, with `username` and, for a token, `token_id`), the `client_ip` and the `user_agent` (cut to 512 characters). `X-Forwarded-For` counts only when the request came through a trusted proxy. Later hits and refetches after the entry expires do not change it. A file cached before the origin was recorded has `filled_at` and `actor_type` `null`. `last_downloaded_at` is the last time the file was served, refreshed at most once an hour.
+
+The origin is returned as `cache_origin` by `GET /api/v1/repositories/{name}/packages/{id}` (for the administrators of the repository only) and by `GET /api/v1/repositories/{name}/vuln/scans/{id}` (administrators). It holds user names and addresses, so the lists and the exports never carry it. The web UI shows it in the package sidebar and in the finding drawer.
+
 ## The summary
 
 `GET /api/v1/security/findings/summary` (optional `repo` and `project`) returns:
@@ -117,7 +130,7 @@ Per type, `critical`, `high`, `medium` and `low` count findings by their worst s
 
 `GET /api/v1/security/findings/export?format=csv|json|vex` takes the list's filters (`type`, `repo`, `project`, `severity`, `status`, `q`; `limit` and `cursor` are ignored) and the same scope. Responses are attachments. The default format is `json`; any other value is `400 validation_failed`.
 
-- **csv** has one row per finding with the columns `type, repository, format, package_name, package_version, artifact_id, severity, critical, high, medium, low, title, scanner, status, quarantined, vex_status, scanned_at, id`. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`, so a spreadsheet does not evaluate it.
+- **csv** has one row per finding with the columns `type, repository, format, package_name, package_version, artifact_id, severity, critical, high, medium, low, title, scanner, status, quarantined, vex_status, scanned_at, id`, then `kev_count, max_epss, priority, metadata_only`. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`, so a spreadsheet does not evaluate it.
 - **json** is `{"findings": [...], "truncated": false}` with the list's finding objects.
 - **vex** is a CycloneDX VEX document of the **vulnerability** findings: the vulnerabilities of each selected artifact with their VEX decisions. The `type` filter is forced to `vuln`. The filters pick the artifacts, and each artifact's document holds all of its vulnerabilities. A package that appears in several repositories (the same package URL) is listed once.
 

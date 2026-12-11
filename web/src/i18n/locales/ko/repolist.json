@@ -177,5 +177,6 @@
   "rl.ai.col.status": "상태",
   "rl.ai.col.license": "라이선스",
   "rl.ai.col.tags": "태그",
-  "rl.ai.col.updated": "업데이트됨"
+  "rl.ai.col.updated": "업데이트됨",
+  "rl.policies.skipMetadataOnly": "메타데이터 전용 결과 건너뜀"
 }

@@ -7,7 +7,7 @@ import type { SecretFinding } from '../../api/security'
 import { ago } from './time'
 
 /** A finding before it is tied to the artifact id and scan time of its package version. */
-export type DemoFinding = Omit<SecurityFinding, 'id' | 'artifact_id' | 'format' | 'scanned_at' | 'quarantined'> & {
+export type DemoFinding = Omit<SecurityFinding, 'id' | 'artifact_id' | 'format' | 'scanned_at' | 'quarantined' | 'metadata_only'> & {
   /** Vulnerability findings: the advisories of the scan, worst first. */
   advisories?: AnnotatedVulnerability[]
   /** License findings: the SPDX ids the scan read. */

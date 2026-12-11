@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 597b78bf72dd8263092a7b01361790f97a570dd056cd3be87178c485e2d05eb2 -->
+<!-- English source sha256: 1e423cb6ae287650c9d53228dae73e9532da614f72612fc45e24c6b2d2aa3a06 -->
 
 # 托管、代理与组合仓库
 
@@ -98,6 +98,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 | `min_age_hours` | proxy | 默认 `0`(关闭),最大 87600(10 y)。见[最短发布时长](#最短发布时长)。 |
 | `curation_mode` | proxy | `off`(默认)、`denylist` 或 `allowlist`;[策展规则](#软件包策展)只在后两者下生效。其他任何值:`400`。 |
 | `retain_cached_files` | raw proxy | 默认 `false`。为 `true` 时,代理已缓存的每个文件都永久保留([保留文件](#保留文件))。对其他任何仓库都是 `400`。 |
+| `skip_metadata_only_findings` | proxy | 默认 `false`。为 `true` 时,对代理只缓存了元数据文件的版本不记录漏洞发现项([仅元数据的版本](../security/findings.md#仅元数据的版本与缓存来源))。对 hosted 或 group 仓库是 `400`。 |
 | `member_repos` | group | 按优先级排列的成员仓库名,最多 200 个。 |
 | `deploy_target` | group | 一个托管成员的名称(因此与该组合仓库同格式,且属于 `member_repos`),由它承接发往组合仓库的发布。缺失或 `""`:没有,组合仓库只读。更新时,`""` 会清除它,缺失则保持不变。对代理、非成员、组合仓库、不支持该功能的格式或非组合仓库都是 `400 validation_failed`。见[通过组合仓库发布](#通过组合仓库发布部署目标)。 |
 | `trash_retention_days` | 全部 | 已删除条目在[回收站](../operations/trash.md)中保留的天数。整数 `>= 0`,或 `null`/省略表示服务端默认值(`OPENARTIFACT_TRASH_RETENTION`,7);`0` 立即永久删除。负数返回 `400`。 |

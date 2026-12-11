@@ -292,5 +292,11 @@
   "security.filter.epss": "EPSS-Wert",
   "security.filter.anyEpss": "Beliebiger EPSS",
   "security.filter.epssAtLeast": "EPSS mindestens {value}",
-  "security.filter.kev": "Nur KEV"
+  "security.filter.kev": "Nur KEV",
+  "security.filter.cache": "Cache-Inhalt",
+  "security.filter.cacheAny": "Beliebiger Cache-Inhalt",
+  "security.filter.cacheOnly": "Nur Metadaten",
+  "security.filter.cacheHide": "Nur-Metadaten ausblenden",
+  "security.metadataOnly.badge": "Nur Metadaten",
+  "security.metadataOnly.title": "Der Proxy hat von dieser Version nur die Metadaten zwischengespeichert (eine .pom, kein Jar). Der Befund stammt aus dem Deskriptor: Der verwundbare Code wurde möglicherweise nie heruntergeladen."
 }

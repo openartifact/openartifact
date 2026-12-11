@@ -287,5 +287,15 @@
   "artifact.transfer.failed": "Запит не вдався",
   "artifact.transfer.copied": "{name} скопійовано до {repo}",
   "artifact.transfer.moved": "{name} переміщено до {repo}",
-  "artifact.transfer.open": "Відкрити в {repo}"
+  "artifact.transfer.open": "Відкрити в {repo}",
+  "artifact.cacheOrigin.title": "Походження кешу",
+  "artifact.cacheOrigin.unknown": "Не записано: цей файл потрапив до кешу до відстеження походження.",
+  "artifact.cacheOrigin.filledAt": "Вперше кешовано",
+  "artifact.cacheOrigin.by": "Кешував",
+  "artifact.cacheOrigin.ip": "Адреса клієнта",
+  "artifact.cacheOrigin.userAgent": "User-Agent",
+  "artifact.cacheOrigin.lastDownloaded": "Останнє завантаження",
+  "artifact.cacheOrigin.actor.token": "{name} (токен {id})",
+  "artifact.cacheOrigin.actor.anonymous": "Анонімно",
+  "artifact.cacheOrigin.actor.system": "Система (без запиту)"
 }

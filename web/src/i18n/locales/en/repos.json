@@ -393,5 +393,7 @@
   "repos.trust.match.regexp": "Subject regexp",
   "repos.trust.require": "Require verified provenance to promote",
   "repos.trust.require.hint": "Refuse to promote images without verified SLSA provenance. Pushes are never blocked.",
-  "repos.trust.reverify": "Verify existing attestations again"
+  "repos.trust.reverify": "Verify existing attestations again",
+  "repos.settings.skipMetadataOnlyFindings": "Skip metadata-only findings",
+  "repos.settings.skipMetadataOnlyFindingsHint": "Record no vulnerability finding for a version the proxy cached only as a .pom, with no jar. Findings already recorded for such versions are closed."
 }

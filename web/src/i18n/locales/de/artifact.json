@@ -277,5 +277,15 @@
   "artifact.transfer.failed": "Die Anfrage ist fehlgeschlagen",
   "artifact.transfer.copied": "{name} nach {repo} kopiert",
   "artifact.transfer.moved": "{name} nach {repo} verschoben",
-  "artifact.transfer.open": "In {repo} öffnen"
+  "artifact.transfer.open": "In {repo} öffnen",
+  "artifact.cacheOrigin.title": "Cache-Herkunft",
+  "artifact.cacheOrigin.unknown": "Nicht erfasst: Diese Datei wurde zwischengespeichert, bevor die Herkunft erfasst wurde.",
+  "artifact.cacheOrigin.filledAt": "Erstmals zwischengespeichert",
+  "artifact.cacheOrigin.by": "Zwischengespeichert von",
+  "artifact.cacheOrigin.ip": "Client-Adresse",
+  "artifact.cacheOrigin.userAgent": "User-Agent",
+  "artifact.cacheOrigin.lastDownloaded": "Zuletzt heruntergeladen",
+  "artifact.cacheOrigin.actor.token": "{name} (Token {id})",
+  "artifact.cacheOrigin.actor.anonymous": "Anonym",
+  "artifact.cacheOrigin.actor.system": "System (keine Anfrage)"
 }

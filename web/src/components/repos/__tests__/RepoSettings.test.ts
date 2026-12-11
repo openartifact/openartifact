@@ -218,6 +218,20 @@ describe('RepoSettings: saving', () => {
     }
   })
 
+  it('sends skip_metadata_only_findings only for a Maven proxy repository', async () => {
+    const calls = serve((c) => (c.method === 'PATCH' ? json(repo()) : undefined))
+    const mavenProxy = repo({ format: 'maven', repo_type: 'proxy', upstream_url: 'https://repo.example.org/maven2', skip_metadata_only_findings: false })
+    const w = await mountSettings(mavenProxy)
+    await w.find('[data-row="policies"] input[type="checkbox"]').setValue(true)
+    await save(w)
+    expect(writes(calls)[0].body).toMatchObject({ skip_metadata_only_findings: true })
+
+    for (const other of [repo({ format: 'maven' }), repo({ format: 'npm', repo_type: 'proxy', upstream_url: 'https://registry.example.org' })]) {
+      const wo = await mountSettings(other)
+      expect(wo.text()).not.toContain('Skip metadata-only findings')
+    }
+  })
+
   it('maps the trash retention input: empty resets to the default (null), 0 and N are sent, text is refused', async () => {
     const calls = serve((c) => (c.method === 'PATCH' ? json(repo()) : undefined))
     const w = await mountSettings(repo({ trash_retention_days: 7 }))

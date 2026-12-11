@@ -23,6 +23,7 @@ type updateCapturingDB struct {
 
 	repo    *models.Repository
 	updated *models.Repository
+	change  database.RepositorySettingsChange
 }
 
 func (db *updateCapturingDB) GetRepositoryByName(context.Context, string) (*models.Repository, error) {
@@ -34,9 +35,9 @@ func (db *updateCapturingDB) GetRepositoryByName(context.Context, string) (*mode
 func (db *updateCapturingDB) UpdateRepositorySettings(
 	_ context.Context,
 	repo *models.Repository,
-	_ database.RepositorySettingsChange,
+	change database.RepositorySettingsChange,
 ) error {
-	db.updated = repo
+	db.updated, db.change = repo, change
 	return nil
 }
 

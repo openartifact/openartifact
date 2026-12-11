@@ -189,5 +189,6 @@
   "rl.ai.col.status": "Статус",
   "rl.ai.col.license": "Ліцензія",
   "rl.ai.col.tags": "Теги",
-  "rl.ai.col.updated": "Оновлено"
+  "rl.ai.col.updated": "Оновлено",
+  "rl.policies.skipMetadataOnly": "Знахідки лише для метаданих пропускаються"
 }

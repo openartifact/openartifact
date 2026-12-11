@@ -74,6 +74,9 @@ type FindingListParams struct {
 	KEV *bool
 	// EPSSMin, when set, keeps findings whose highest EPSS score is at least this.
 	EPSSMin *float64
+	// MetadataOnly, when set, keeps the findings that are (true) or are not
+	// (false) for a proxy version cached as metadata only.
+	MetadataOnly *bool
 	// PriorityRank, when set, keeps findings whose exploit rank equals it
 	// (6 kev, 5 epss, 4..1 the severity ranks).
 	PriorityRank *int
@@ -127,6 +130,9 @@ type Finding struct {
 	KEVCount int
 	// MaxEPSS is the highest EPSS score of a vuln finding; nil when none is scored.
 	MaxEPSS *float64
+	// MetadataOnly marks a vuln finding of a proxy package version whose cache
+	// holds only metadata files (a Maven .pom), not the artifact.
+	MetadataOnly bool
 	// SortRank is the rank the list was ordered by: SeverityRank, or the exploit
 	// rank (kev 6, epss 5) under FindingSortPriority.
 	SortRank int

@@ -276,6 +276,8 @@ export interface FindingFilters {
   epss_min?: number
   /** Only findings with exactly this priority. */
   priority?: Exclude<ExploitPriority, 'none'>
+  /** `true`: only findings of proxy versions cached as metadata files only; `false`: only the others. */
+  metadata_only?: boolean
 }
 
 interface FindingsPage {

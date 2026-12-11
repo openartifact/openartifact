@@ -30,6 +30,10 @@ type Repository struct {
 	// is never revalidated, survives an upstream 404/410 and is not evicted by
 	// the proxy cache worker.
 	RetainCachedFiles bool
+	// SkipMetadataOnlyFindings (proxy only) makes the OSV re-match record no
+	// finding for a package version whose cache holds only metadata files (a
+	// Maven .pom without the artifact).
+	SkipMetadataOnlyFindings bool
 	// CurationMode is proxy only: "off" (default), "denylist" or "allowlist"
 	// (internal/curation); the rules live in curation_rules.
 	CurationMode string
@@ -156,6 +160,50 @@ type ProxyCacheEntry struct {
 	ExpiresAt    time.Time
 	CreatedAt    time.Time
 	UpdatedAt    time.Time
+	// Origin is who caused the first fill; the zero value on a new entry means
+	// "no request" (a worker), nil on one read from a row cached before the
+	// origin was recorded.
+	Origin *ProxyCacheOrigin
+	// LastDownloadedAt is when the file was last served, as of the throttled
+	// refresh (nil: never recorded).
+	LastDownloadedAt *time.Time
+}
+
+// Actor types of a ProxyCacheOrigin.
+const (
+	// ProxyActorUser is a signed-in user (session).
+	ProxyActorUser = "user"
+	// ProxyActorToken is an API or access token.
+	ProxyActorToken = "token"
+	// ProxyActorAnonymous is a request without credentials.
+	ProxyActorAnonymous = "anonymous"
+	// ProxyActorSystem is a fill with no request behind it (a worker).
+	ProxyActorSystem = "system"
+)
+
+// ProxyCacheOrigin is the request that caused the first fill of a proxy cache
+// entry: when, by whom, from where.
+type ProxyCacheOrigin struct {
+	FilledAt  time.Time
+	ActorType string
+	// Username is the principal's name; empty for anonymous and system fills.
+	Username string
+	// TokenID is the token id when ActorType is ProxyActorToken.
+	TokenID   string
+	IP        string
+	UserAgent string
+}
+
+// ProxyCacheProvenance is the origin of one cached file as the API reports it.
+type ProxyCacheProvenance struct {
+	// ID is the cache entry id (the artifact id of a proxy finding).
+	ID       string
+	CacheKey string
+	// CachedAt is when the entry was created.
+	CachedAt time.Time
+	// Origin is nil for a file cached before the origin was recorded.
+	Origin           *ProxyCacheOrigin
+	LastDownloadedAt *time.Time
 }
 
 // RpmPackage represents an RPM package stored on the generic package tables (package_files and rpm_files).

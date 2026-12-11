@@ -33,7 +33,7 @@ func securityCSVHeader() []string {
 	return []string{
 		"type", "repository", "format", "package_name", "package_version", "artifact_id", "severity",
 		"critical", "high", "medium", "low", "title", "scanner", "status", "quarantined", "vex_status", "scanned_at", "id",
-		"kev_count", "max_epss", "priority",
+		"kev_count", "max_epss", "priority", "metadata_only",
 	}
 }
 
@@ -157,6 +157,7 @@ func (h *SecurityHandler) securityCSVRows(findings []*models.Finding) [][]string
 			strconv.Itoa(f.Critical), strconv.Itoa(f.High), strconv.Itoa(f.Medium), strconv.Itoa(f.Low),
 			f.Title, f.Scanner, f.Status, strconv.FormatBool(f.Quarantined), f.VEXStatus, formatTime(f.ScannedAt), f.ID,
 			strconv.Itoa(f.KEVCount), maxEPSS, string(exploit.RowPriority(f.KEVCount, f.MaxEPSS, f.SeverityRank, threshold)),
+			strconv.FormatBool(f.MetadataOnly),
 		})
 	}
 

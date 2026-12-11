@@ -83,6 +83,7 @@ type RepositoriesStore interface {
 	DeleteRepository(ctx context.Context, id string) error
 	GetProject(ctx context.Context, id string) (*models.Project, error)
 	GetProjectByName(ctx context.Context, name string) (*models.Project, error)
+	GetProxyCacheProvenance(ctx context.Context, repoID string, id string) (*models.ProxyCacheProvenance, error)
 	GetRepoComponentBlob(ctx context.Context, repoID string, id string) (*models.ComponentBlob, error)
 	GetRepoComponentDetail(ctx context.Context, repoID string, id string) (*models.ComponentDetail, error)
 	GetRepoMetadataByRepo(ctx context.Context, repositoryID string) ([]models.RepoMetadata, error)
@@ -457,6 +458,8 @@ const errHonourQuayExpiryImmutable = "honour_quay_expiry cannot be combined with
 
 const errRetainCachedFilesRaw = "retain_cached_files is only valid for raw proxy repositories"
 
+const errSkipMetadataOnlyProxy = "skip_metadata_only_findings is only valid for proxy repositories"
+
 const errSignPackagesRPMOnly = "sign_packages is only valid for hosted rpm repositories"
 
 const errMergeProxyVersionsAdmin = "only an administrator can change merge_proxy_versions"
@@ -746,6 +749,9 @@ type createRepositoryBody struct {
 	HonourQuayExpiry bool `json:"honour_quay_expiry"`
 	// RetainCachedFiles (raw proxy only) keeps every cached file for good.
 	RetainCachedFiles bool `json:"retain_cached_files"`
+	// SkipMetadataOnlyFindings (proxy only) records no vulnerability finding for a
+	// package version whose cache holds only metadata files.
+	SkipMetadataOnlyFindings bool `json:"skip_metadata_only_findings"`
 	// Federated (hosted repositories of a federation-capable format) starts the
 	// repository's change log so it can replicate with peer instances.
 	Federated bool `json:"federated"`
@@ -872,6 +878,11 @@ func (h *RepositoriesHandler) createRepository(
 		return
 	}
 
+	if body.SkipMetadataOnlyFindings && repoType != repotype.Proxy {
+		writeError(w, http.StatusBadRequest, "validation_failed", errSkipMetadataOnlyProxy)
+		return
+	}
+
 	if msg, status := h.checkFederated(&body, repoType, actor); status != 0 {
 		writeError(w, status, "validation_failed", msg)
 		return
@@ -896,12 +907,13 @@ func (h *RepositoriesHandler) createRepository(
 		Public:      body.Public,
 		RepoType:    repoType,
 
-		TrashRetentionDays: body.TrashRetentionDays,
-		ImmutableReleases:  body.ImmutableReleases,
-		MergeProxyVersions: body.MergeProxyVersions,
-		SignPackages:       body.SignPackages,
-		HonourQuayExpiry:   body.HonourQuayExpiry,
-		RetainCachedFiles:  body.RetainCachedFiles,
+		TrashRetentionDays:       body.TrashRetentionDays,
+		ImmutableReleases:        body.ImmutableReleases,
+		MergeProxyVersions:       body.MergeProxyVersions,
+		SignPackages:             body.SignPackages,
+		HonourQuayExpiry:         body.HonourQuayExpiry,
+		RetainCachedFiles:        body.RetainCachedFiles,
+		SkipMetadataOnlyFindings: body.SkipMetadataOnlyFindings,
 	}
 
 	hasUpstream := body.UpstreamURL != "" || body.UpstreamUsername != "" || body.UpstreamPassword != ""
@@ -1113,6 +1125,9 @@ type updateRepositoryBody struct {
 	// RetainCachedFiles (raw proxy only): cached files are never refetched,
 	// dropped or evicted.
 	RetainCachedFiles *bool `json:"retain_cached_files"`
+	// SkipMetadataOnlyFindings (proxy only): no finding for a version cached as
+	// metadata only.
+	SkipMetadataOnlyFindings *bool `json:"skip_metadata_only_findings"`
 }
 
 // changedFields names the settings the request sets, in a fixed order, for the
@@ -1145,6 +1160,7 @@ func (b *updateRepositoryBody) changedFields() []string {
 		{"package signing", b.SignPackages != nil},
 		{"quay expiry", b.HonourQuayExpiry != nil},
 		{"retain cached files", b.RetainCachedFiles != nil},
+		{"skip metadata-only findings", b.SkipMetadataOnlyFindings != nil},
 	} {
 		if f.set {
 			out = append(out, f.name)
@@ -1191,6 +1207,9 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		writeBadJSON(w, err)
 		return
 	}
+
+	// rematchFindings: the change decides which package versions have findings.
+	rematchFindings := false
 
 	if body.SignPackages != nil {
 		if *body.SignPackages && (repo.RepoType != "hosted" || !repotype.PackageSigning(repo.Format)) {
@@ -1260,6 +1279,16 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		}
 
 		repo.RetainCachedFiles = *body.RetainCachedFiles
+	}
+
+	if body.SkipMetadataOnlyFindings != nil {
+		if *body.SkipMetadataOnlyFindings && repo.RepoType != repotype.Proxy {
+			writeError(w, http.StatusBadRequest, "validation_failed", errSkipMetadataOnlyProxy)
+			return
+		}
+
+		rematchFindings = *body.SkipMetadataOnlyFindings != repo.SkipMetadataOnlyFindings
+		repo.SkipMetadataOnlyFindings = *body.SkipMetadataOnlyFindings
 	}
 
 	touchesUpstream := body.UpstreamURL != nil || body.UpstreamUsername != nil || body.UpstreamPassword != nil ||
@@ -1400,7 +1429,7 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 
 	// Everything is validated before the first write; the project move, the
 	// settings and the member list are then written in one transaction.
-	var change database.RepositorySettingsChange
+	change := database.RepositorySettingsChange{RematchFindings: rematchFindings}
 
 	if body.Project != nil {
 		project := h.resolveProject(ctx, w, *body.Project)
@@ -2032,15 +2061,16 @@ func RepositoryToResponse(r *models.Repository) responses.RepositoryResponse {
 		CreatedAt:   formatTime(r.CreatedAt),
 		UpdatedAt:   formatTime(r.UpdatedAt),
 
-		PresignDownloads:   r.PresignDownloads,
-		TrashRetentionDays: r.TrashRetentionDays,
-		ImmutableReleases:  r.ImmutableReleases,
-		MergeProxyVersions: r.MergeProxyVersions,
-		SignPackages:       r.SignPackages,
-		HonourQuayExpiry:   r.HonourQuayExpiry,
-		RetainCachedFiles:  r.RetainCachedFiles,
-		Federated:          r.Federated,
-		DeployTarget:       r.DeployTarget,
+		PresignDownloads:         r.PresignDownloads,
+		TrashRetentionDays:       r.TrashRetentionDays,
+		ImmutableReleases:        r.ImmutableReleases,
+		MergeProxyVersions:       r.MergeProxyVersions,
+		SignPackages:             r.SignPackages,
+		HonourQuayExpiry:         r.HonourQuayExpiry,
+		RetainCachedFiles:        r.RetainCachedFiles,
+		SkipMetadataOnlyFindings: r.SkipMetadataOnlyFindings,
+		Federated:                r.Federated,
+		DeployTarget:             r.DeployTarget,
 	}
 
 	if r.RepoType == repotype.Proxy {

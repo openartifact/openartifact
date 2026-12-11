@@ -46,8 +46,11 @@ type SecurityFindingResponse struct {
 	MaxEPSS *float64 `json:"max_epss"`
 	// Priority is the remediation priority: kev, epss, or the severity (critical,
 	// high, medium, low, none).
-	Priority  string `json:"priority"`
-	ScannedAt string `json:"scanned_at"`
+	Priority string `json:"priority"`
+	// MetadataOnly is true for a vuln finding of a proxy package version cached
+	// as metadata files only (a Maven .pom), without the artifact itself.
+	MetadataOnly bool   `json:"metadata_only"`
+	ScannedAt    string `json:"scanned_at"`
 }
 
 // SecurityFindingsResponse is one keyset page of findings.

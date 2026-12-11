@@ -48,11 +48,14 @@ type VulnScanResult struct {
 	// KEVCount is the number of findings whose CVE is in the CISA KEV catalog
 	// and MaxEPSS the highest EPSS score among them (nil: none scored), as of
 	// the last scan or feed import.
-	KEVCount  int
-	MaxEPSS   *float64
-	ScannedAt *time.Time
-	CreatedAt time.Time
-	UpdatedAt time.Time
+	KEVCount int
+	MaxEPSS  *float64
+	// MetadataOnly marks a finding of a proxy package version whose cache holds
+	// only metadata files (a Maven .pom), not the artifact itself.
+	MetadataOnly bool
+	ScannedAt    *time.Time
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
 }
 
 // VulnScanCursor is a keyset position in the overview order (critical_count
@@ -99,6 +102,9 @@ type VulnScanListParams struct {
 	KEV *bool
 	// EPSSMin, when set, keeps scans whose highest EPSS score is at least it.
 	EPSSMin *float64
+	// MetadataOnly, when set, keeps scans whose finding is (true) or is not
+	// (false) for a proxy version cached as metadata only.
+	MetadataOnly *bool
 	// Priority, when set (kev, epss, critical, high, medium or low), keeps
 	// scans whose priority rank equals that of the named priority.
 	Priority string

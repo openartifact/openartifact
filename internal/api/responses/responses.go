@@ -123,6 +123,8 @@ type RepositoryResponse struct {
 	HonourQuayExpiry bool `json:"honour_quay_expiry"`
 	// RetainCachedFiles (raw proxy only): cached files are never refetched, dropped or evicted.
 	RetainCachedFiles bool `json:"retain_cached_files"`
+	// SkipMetadataOnlyFindings (proxy only): no vulnerability finding for a package version whose cache holds only metadata files.
+	SkipMetadataOnlyFindings bool `json:"skip_metadata_only_findings"`
 	// Federated: the repository replicates with peer instances (hosted only).
 	Federated bool `json:"federated"`
 
@@ -480,6 +482,13 @@ type VulnScanResultResponse struct {
 	// Priority is the scan's priority: kev, epss, or its worst severity (critical
 	// ... low, none).
 	Priority string `json:"priority"`
+	// MetadataOnly is true when the scanned package version is cached by a proxy
+	// as metadata files only (a Maven .pom), without the artifact itself.
+	MetadataOnly bool `json:"metadata_only"`
+	// CacheOrigin says who caused the proxy to cache the scanned file. Present
+	// only on a single scan of a proxy repository, and only when the cache entry
+	// still exists.
+	CacheOrigin *ProxyCacheOriginResponse `json:"cache_origin,omitempty"`
 }
 
 // VulnScannerResponse reports whether one vulnerability scanner can run on the
@@ -879,6 +888,8 @@ type VulnScanOverviewRowResponse struct {
 	KEVCount int      `json:"kev_count"`
 	MaxEPSS  *float64 `json:"max_epss"`
 	Priority string   `json:"priority"`
+	// MetadataOnly is as in VulnScanResultResponse.
+	MetadataOnly bool `json:"metadata_only"`
 }
 
 // VulnGateCriteria echoes the conditions a gate check applied.

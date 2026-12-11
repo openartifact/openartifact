@@ -1036,6 +1036,20 @@ type ProxyCacheEntry struct {
 	ExpiresAt time.Time  `db:"expires_at" json:"expires_at"`
 	CreatedAt time.Time  `db:"created_at" json:"created_at"`
 	UpdatedAt time.Time  `db:"updated_at" json:"updated_at"`
+	// When the file was first cached; NULL for a file cached before the origin was recorded.
+	FilledAt *time.Time `db:"filled_at" json:"filled_at"`
+	// Who caused the first fill: user (session), token (API/access token), anonymous, or system (no request: a worker).
+	FilledActorType *string `db:"filled_actor_type" json:"filled_actor_type"`
+	// Username of the principal of the first fill; empty when anonymous or system.
+	FilledBy *string `db:"filled_by" json:"filled_by"`
+	// Id of the token of the first fill, when the actor is a token.
+	FilledTokenID *string `db:"filled_token_id" json:"filled_token_id"`
+	// Client IP of the request that first filled the cache (X-Forwarded-For honored from trusted proxies only).
+	FilledIp *string `db:"filled_ip" json:"filled_ip"`
+	// User-Agent of the request that first filled the cache, truncated.
+	FilledUserAgent *string `db:"filled_user_agent" json:"filled_user_agent"`
+	// When the cached file was last served; refreshed at most once per throttle window, so it can lag by that window.
+	LastDownloadedAt *time.Time `db:"last_downloaded_at" json:"last_downloaded_at"`
 }
 
 type QuayNotification struct {
@@ -1239,6 +1253,8 @@ type Repository struct {
 	DeployTargetID   *string `db:"deploy_target_id" json:"deploy_target_id"`
 	// Raw proxy repositories only: cached files are permanent (never revalidated, kept when the upstream drops them, not evicted by the proxy cache worker).
 	RetainCachedFiles bool `db:"retain_cached_files" json:"retain_cached_files"`
+	// Proxy repositories only: the OSV re-match records no finding for a package version whose cache holds only metadata files (a Maven .pom without the artifact).
+	SkipMetadataOnlyFindings bool `db:"skip_metadata_only_findings" json:"skip_metadata_only_findings"`
 }
 
 type RepositoryAttestationAttach struct {
@@ -1359,6 +1375,7 @@ type SecurityResult struct {
 	Status         string    `db:"status" json:"status"`
 	KevCount       int32     `db:"kev_count" json:"kev_count"`
 	MaxEpss        *float64  `db:"max_epss" json:"max_epss"`
+	MetadataOnly   bool      `db:"metadata_only" json:"metadata_only"`
 }
 
 // Configured storage backends for artifact persistence
@@ -1540,6 +1557,8 @@ type VulnResult struct {
 	KevCount int32 `db:"kev_count" json:"kev_count"`
 	// Highest EPSS score among the findings; NULL when none has one.
 	MaxEpss *float64 `db:"max_epss" json:"max_epss"`
+	// The finding is for a proxy package version whose cache holds only metadata files (a Maven .pom), not the artifact itself.
+	MetadataOnly bool `db:"metadata_only" json:"metadata_only"`
 }
 
 // Webhook subscriptions for artifact lifecycle events
