@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 76d97c1616b2a6cc448ebc5e268a29915ae0df11b75385081aa722777b37eef2 -->
+<!-- English source sha256: 34a9094220786046b51c7b0f360c1cf96f429295fc5c9ad4156ab4569bb66b3f -->
 
 # CI 集成
 
@@ -187,6 +187,7 @@ CI job ◀──access token (deploy, 15 min)───────┘ of the ser
 | `enabled` | 停用的策略什么都不匹配 |
 | `discovery` | 服务端如何获取签发方的签名密钥:`{"mode": "anonymous"}`(默认)、`static` 或 `serviceaccount`,见 [Kubernetes 与 Tekton 服务账号](#kubernetes-与-tekton-服务账号) |
 | `allow_private_issuer` | 让这条策略的签发方解析到私有或集群内部地址(仅管理员),默认 `false` |
+| `token_kind` | `deploy`(默认)或 `access`:交换所签发令牌的种类,见[能管理的令牌](#能管理的令牌)(仅管理员) |
 
 **签发方。** GitHub Actions 用 `https://token.actions.githubusercontent.com`,GitLab CI 用 `https://gitlab.com`(或你自建 GitLab 的 URL)。签发方必须使用 `https`,并且必须能从服务端访问。唯一的例外是回环主机(`localhost`、`127.0.0.1` 或 `::1`),它可以使用 `http`,例如同一台机器上的测试签发方。
 
@@ -210,6 +211,23 @@ CI job ◀──access token (deploy, 15 min)───────┘ of the ser
 - GitLab:`sub`、`project_path`、`project_id`、`namespace_path` 或 `namespace_id`。
 
 模式必须以一个字面字符开头:`acme/*` 可以,`*/shop` 不行。自建签发方只属于你,没有这样的规则,但它仍然需要至少一个条件。
+
+### 能管理的令牌
+
+默认情况下,策略签发的是**部署**令牌:它读写其服务账号可用的仓库,无论账号拥有什么,都够不到管理 API(`/api/v1/**`)。这正是构建和发布作业所需要的。
+
+管理 OpenArtifact 本身的控制器或流水线,例如 [Crossplane provider](https://github.com/openartifact/provider-openartifact) 或运行 `oa apply` 的作业,需要管理 API。在它的策略上设置 `"token_kind": "access"`,交换就会改为签发该服务账号的**访问**令牌(`oa_pat_...`)。它拥有账号的权限:只有当账号有带 `manage` 操作的权限目标时才能管理,其余不变。
+
+```json
+{"name": "crossplane", "issuer": "https://kubernetes.default.svc", "audience": "https://oa.example.com",
+ "service_account_id": "...", "token_kind": "access", "token_ttl_seconds": 600,
+ "conditions": [{"claim": "sub", "patterns": ["system:serviceaccount:crossplane-system:provider-openartifact-*"]}]}
+```
+
+- 和策略的每个字段一样,只有管理员能创建策略或更改它的 `token_kind`。默认是 `deploy`;早于该设置的策略仍然签发部署令牌。
+- 把这样的策略当作其服务账号的密码:给它一个专用账号,只授予作业需要的权限目标,在条件里锁定确切的身份(用完整的 `sub` 而不是通配符),并让 `token_ttl_seconds` 保持很短。
+- 创建带 `access` 令牌的策略以及每次更改其种类,都会记入 `oidc_policy.*` 事件的审计;每次交换会在 `auth.oidc_exchange` 中写明它签发的令牌种类。
+- 令牌的寿命按策略所说(最长一小时),并且[可以自行撤销](#撤销访问)。
 
 ### GitHub Actions
 
@@ -272,7 +290,7 @@ publish:
 回答是:
 
 ```json
-{"id": "6f1c2f0e-3b52-4c1e-9a8e-0a7d5d3e2b11", "access_token": "oa_dep_...", "token_type": "Bearer", "expires_in": 900, "expires_at": "2026-11-01T12:15:00Z"}
+{"id": "6f1c2f0e-3b52-4c1e-9a8e-0a7d5d3e2b11", "access_token": "oa_dep_...", "token_type": "Bearer", "expires_in": 900, "expires_at": "2026-11-01T12:15:00Z", "token_kind": "deploy"}
 ```
 
 把访问令牌用在任何放令牌的地方:`Authorization: Bearer`、`OA_TOKEN`,或作为原生客户端的密码。`id` 是令牌的 id,正如审计日志和令牌列表显示的那样;作业结束后[撤销它](#撤销访问)。
@@ -379,7 +397,7 @@ OpenArtifact 从 Pod 内路径 `/var/run/secrets/kubernetes.io/serviceaccount/to
 - **私有网络。** 服务端用与代理上游相同的出站请求保护获取签发方的密钥。`OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS` 也管辖私有网络上的自建签发方;策略可以单独用 `allow_private_issuer` 选择加入(见 [Kubernetes 与 Tekton 服务账号](#kubernetes-与-tekton-服务账号))。`static` 策略不获取任何东西。
 - **Claim。** `iss`、`aud`(对照策略)、`exp`、`nbf` 和 `iat` 会在一分钟时钟偏差内检查。没有 `exp` 或 `iat` 的令牌会被拒绝。
 - **密钥缓存。** 服务端把签发方的发现文档和密钥缓存一小时。未知的 `kid` 触发一次刷新,每个签发方最多每 30 秒一次。密钥轮换不需要重启。
-- **令牌种类。** 令牌始终是**部署**令牌。它可以读取、写入和删除服务账号角色允许的内容,并且永远得不到 `manage`。
+- **令牌种类。** 除非管理员把策略的 `token_kind` 设为 `access`([能管理的令牌](#能管理的令牌)),否则令牌是**部署**令牌。部署令牌可以读取、写入和删除服务账号角色允许的内容,并且永远得不到 `manage`。访问令牌得到账号的权限目标所给予的一切,包括 `manage`。
 - **速率限制。** 每个客户端地址每分钟 60 次交换。在代理后面,设置 `trustedProxies`。超出的调用得到 `429` 和 `Retry-After`。
 
 ### 撤销访问

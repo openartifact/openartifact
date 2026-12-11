@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 8c3872d0229785e8d3e8015b90d7703f9db36a4ed7241e13410963cc418113fa -->
+<!-- English source sha256: e0fc68d28e46f2b277ef5d12f244895bf123dc7368d62e06ca24eecbe9021630 -->
 
 # OpenArtifact 文档
 
@@ -53,6 +53,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | 页面 | 内容 |
 |---|---|
 | [从 Nexus / Artifactory 迁移](migration/nexus-artifactory.md) | `oa import`:旗标、重试、保留了什么 |
+| [从 Harbor 迁移容器镜像](migration/harbor.md) | `oa import harbor`:项目作为 Docker 仓库、摘要与 referrer |
 | [从 OpenArtifact 0.14 升级](migration/openartifact.md) | `oa import openartifact` 与 `oa import config`:0.14 到 0.15 的操作手册,只有还在跑 0.14 才需要 |
 
 ## 安全

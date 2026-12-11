@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: b9575753aeefaef15806358bfd958b6abc246943482f806dc4e68d74b1670395 -->
+<!-- English source sha256: fb2f7f3b2219851cead9af0f70dcc3ffb90c4759af010a955a6dfeb3624409de -->
 
 # 声明式配置(`oa apply`)
 
@@ -52,9 +52,9 @@ spec:
 | `ServiceAccount` | `name` | 账号名(用户名和服务账号名共用一个命名空间) | `description`、`disabled` |
 | `Group` | `name` | 用户组名 | `description`、`members`(用户名或服务账号名) |
 | `Project` | `name` | 项目名 | `display_name`、`description`、`allowed_formats`、`allowed_repo_types`、`repo_name_prefix`、`allow_public_repos`、`max_repositories`、`token_max_ttl_days`、`members`(`username` 或服务账号名、`role`)、`groups`(`group`、`role`) |
-| `Repository` | `name`、`project`(可选) | 仓库名 | `format` 和 `repo_type`(不可变)、`description`、`public`、`presign_downloads`、`trash_retention_days`、`immutable_releases`、`quota`、`cleanup_policies`;代理:`upstream_url`、`upstream_username`、`upstream_password`、`cache_ttl_seconds`、`negative_cache_ttl_seconds`、`max_stale_seconds`、`min_age_hours`、`curation_mode`、`curation_rules`(`action`、`package_pattern`、`version_pattern`、`reason`);Raw 代理:`retain_cached_files`([保留文件](../repositories/hosted-proxy-group.md#保留文件));proxy:`skip_metadata_only_findings`([仅元数据的版本](../security/findings.md#仅元数据的版本与缓存来源));组合:`member_repos`、`merge_proxy_versions`;托管 rpm:`sign_packages`;托管 docker:`honour_quay_expiry`(不能与 `immutable_releases` 同时使用;见 [Quay 镜像过期](../formats/docker.md#quay-镜像过期)) |
+| `Repository` | `name`、`project`(可选) | 仓库名 | `format` 和 `repo_type`(不可变)、`description`、`public`、`presign_downloads`、`trash_retention_days`、`immutable_releases`、`quota`、`cleanup_policies`;代理:`upstream_url`、`upstream_username`、`upstream_password`、`cache_ttl_seconds`、`negative_cache_ttl_seconds`、`max_stale_seconds`、`min_age_hours`、`curation_mode`、`curation_rules`(`action`、`package_pattern`、`version_pattern`、`reason`);Raw 代理:`retain_cached_files`([保留文件](../repositories/hosted-proxy-group.md#保留文件));代理:`skip_metadata_only_findings`([仅元数据的版本](../security/findings.md#仅元数据的版本与缓存来源));组合:`member_repos`、`merge_proxy_versions`;托管 rpm:`sign_packages`;托管 docker:`honour_quay_expiry`(不能与 `immutable_releases` 同时使用;见 [Quay 镜像过期](../formats/docker.md#quay-镜像过期)) |
 | `PermissionTarget` | `name` | 目标名(全局唯一) | `repository_filter`、`path_pattern`(两者都是正则表达式)、`actions`、`assignments`(`users` 和 `groups` 里的用户名或服务账号名) |
-| `OIDCTrustPolicy` | `name` | 策略名(全局唯一) | `issuer`、`audience`、`service_account`(名称)、`conditions`(`claim`、`patterns`)、`token_ttl_seconds`、`enabled`、`discovery`(`mode`、`jwks`)、`allow_private_issuer` |
+| `OIDCTrustPolicy` | `name` | 策略名(全局唯一) | `issuer`、`audience`、`service_account`(名称)、`conditions`(`claim`、`patterns`)、`token_ttl_seconds`、`enabled`、`discovery`(`mode`、`jwks`)、`allow_private_issuer`、`token_kind` |
 | `SSOProvider` | `name`(即 slug) | slug | `kind`(不可变)、`display_name`、`icon`、`enabled`、`auto_provision_users`、`link_by_email`、`claim_mapping`、`group_mapping`、`permission_mapping`、`oidc_config`、`saml_config` |
 | `Webhook` | `name`、`repository`(全局 Webhook 留空) | `name`,或 `repository/name` | `url`、`events`、`secret`、`content_type`、`payload_format`、`ssl_verify`、`max_retries`、`timeout_seconds`、`enabled` |
 | `StorageTier` | `name` | 层级名 | `backend`(不可变,必须是已有的[存储后端](../operations/storage-tiering.md))、`rank`、`promote_on_read` |
@@ -68,7 +68,7 @@ spec:
 - **User**: 清单不能设置密码。新建的用户没有密码,直到管理员设置一个,或他们通过 SSO 登录;用 `must_change_password` 在首次登录后强制修改。用 `--prune` 删除一个 `User` 清单只会停用该账号(服务端从不硬删除用户),并且 `oa` 不会再次清理已停用的用户。
 - **ServiceAccount**: 用于自动化的非人类账号。它不能登录,没有密码和邮箱;清单只创建账号,它的令牌通过 API 或 [CI 信任策略](ci.md)签发。名称由 3 到 64 个字母、数字、`-` 或 `_` 组成,且不能修改;没有用户能与之共用。凡是接受用户名的地方都可以写服务账号名:`Group` 的 `members`、`Project` 的 `members` 和 `PermissionTarget` 的 `assignments.users`。与用户不同,服务账号会被彻底删除:`--prune` 连同它的令牌、用户组成员关系、项目角色、权限分配和信任策略一起移除,而且即使它已停用,`oa` 也会清理它。
 - **PermissionTarget**: `assignments.users` 和 `assignments.groups` 是集合;目标会被调和为恰好列出这些主体。
-- **OIDCTrustPolicy**: 让一条流水线的 CI 作业用它自己的 OIDC ID 令牌换取 `service_account` 的短期令牌,该账号必须是清单中或服务端已有的 `ServiceAccount`。`conditions` 按 `claim` 比较(一个 claim 只出现一次):所有条件都必须通过,而一个条件只要它的任一 `patterns` 匹配就算通过;两个列表的顺序都无关紧要。`token_ttl_seconds` 为 60 到 3600,默认 900,`enabled` 默认为 true。`oa` 离线检查字段的限值;对于每个客户共用的 CI 签发方(GitHub Actions、gitlab.com),除非某个条件用一条以字面字符开头的模式锁定诸如 `repository` 这样的身份 claim,否则服务端会拒绝该策略,`oa` 原样打印那个错误。`claim` 可以是指向嵌套 claim 的点分路径,例如 `kubernetes.io.namespace`。`discovery.mode` 取 `anonymous`(默认)、`serviceaccount`(Kubernetes API 服务器,用服务端自己的服务账号令牌读取)或 `static`(内联公钥 `jwks`,从不获取);`allow_private_issuer` 为该策略放行私有签发方地址,与 `static` 一起使用时会被拒绝。更新时 `discovery` 对象整体替换。策略的 `issuer`、`audience`、条件和 discovery 见 [CI 信任策略](ci.md#kubernetes-与-tekton-服务账号)。
+- **OIDCTrustPolicy**: 让一条流水线的 CI 作业用它自己的 OIDC ID 令牌换取 `service_account` 的短期令牌,该账号必须是清单中或服务端已有的 `ServiceAccount`。`conditions` 按 `claim` 比较(一个 claim 只出现一次):所有条件都必须通过,而一个条件只要它的任一 `patterns` 匹配就算通过;两个列表的顺序都无关紧要。`token_ttl_seconds` 为 60 到 3600,默认 900,`enabled` 默认为 true。`oa` 离线检查字段的限值;对于每个客户共用的 CI 签发方(GitHub Actions、gitlab.com),除非某个条件用一条以字面字符开头的模式锁定诸如 `repository` 这样的身份 claim,否则服务端会拒绝该策略,`oa` 原样打印那个错误。`claim` 可以是指向嵌套 claim 的点分路径,例如 `kubernetes.io.namespace`。`discovery.mode` 取 `anonymous`(默认)、`serviceaccount`(Kubernetes API 服务器,用服务端自己的服务账号令牌读取)或 `static`(内联公钥 `jwks`,从不获取);`allow_private_issuer` 为该策略放行私有签发方地址,与 `static` 一起使用时会被拒绝。`token_kind` 为 `deploy`(默认)或 `access`;`access` 策略在服务账号拥有 `manage` 时签发可使用管理 API 的令牌([能管理的令牌](ci.md#能管理的令牌))。更新时 `discovery` 对象整体替换。策略的 `issuer`、`audience`、条件和 discovery 见 [CI 信任策略](ci.md#kubernetes-与-tekton-服务账号)。
 - **SSOProvider**: OIDC 的 `client_secret` 在 `oidc_config` 中是必填的(写作 `secretRef`)。用 `enabled: false` 创建提供方时,会先以启用状态创建,再停用它,因为 API 没有别的路径。
 - **Webhook**: Webhook 名在每个仓库内唯一;`oa` 把仓库 Webhook 报告为 `repository/name`。
 - **StorageTier** 和 **TierPolicy**:见[存储分层](../operations/storage-tiering.md)。层级的 `backend` 必须在 `oa apply` 运行之前已存在;用 `oa storage create` 创建它。主层级由服务端创建,`--prune` 永远不会改动它。
