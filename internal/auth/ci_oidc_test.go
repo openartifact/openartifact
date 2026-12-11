@@ -813,6 +813,10 @@ func TestValidateOIDCPolicy(t *testing.T) {
 			p.Issuer = "https://gitlab.acme.example"
 			p.Conditions = []models.OIDCCondition{{Claim: "ref", Patterns: []string{"main"}}}
 		}, false},
+		{"token kind access", func(p *models.OIDCTrustPolicy) { p.TokenKind = models.OIDCTokenKindAccess }, false},
+		{"token kind deploy", func(p *models.OIDCTrustPolicy) { p.TokenKind = models.OIDCTokenKindDeploy }, false},
+		{"unknown token kind", func(p *models.OIDCTrustPolicy) { p.TokenKind = "admin" }, true},
+		{"token kind is case sensitive", func(p *models.OIDCTrustPolicy) { p.TokenKind = "Access" }, true},
 		{"duplicate claim", func(p *models.OIDCTrustPolicy) {
 			p.Conditions = append(p.Conditions, models.OIDCCondition{Claim: "repository", Patterns: []string{"acme/other"}})
 		}, true},

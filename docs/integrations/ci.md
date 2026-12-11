@@ -183,6 +183,7 @@ A service account is a non-human principal. It cannot sign in to the web UI, has
 | `enabled` | A disabled policy matches nothing |
 | `discovery` | How the server gets the issuer's signing keys: `{"mode": "anonymous"}` (default), `static` or `serviceaccount`, see [Kubernetes and Tekton service accounts](#kubernetes-and-tekton-service-accounts) |
 | `allow_private_issuer` | Let this policy's issuer resolve to a private or cluster-internal address (administrators only), default `false` |
+| `token_kind` | `deploy` (default) or `access`: the kind of token the exchange issues, see [Tokens that can manage](#tokens-that-can-manage) (administrators only) |
 
 **Issuer.** Use `https://token.actions.githubusercontent.com` for GitHub Actions and `https://gitlab.com` (or your self-managed GitLab URL) for GitLab CI. The issuer must use `https` and must be reachable from the server. The only exception is a loopback host (`localhost`, `127.0.0.1` or `::1`), which may use `http`, for example for a test issuer on the same machine.
 
@@ -206,6 +207,23 @@ A service account is a non-human principal. It cannot sign in to the web UI, has
 - GitLab: `sub`, `project_path`, `project_id`, `namespace_path` or `namespace_id`.
 
 The pattern must start with a literal character: `acme/*` works, `*/shop` does not. A self-hosted issuer is yours alone and has no such rule, but it still needs at least one condition.
+
+### Tokens that can manage
+
+By default a policy issues a **deploy** token: it reads and writes the repositories its service account may use, and never reaches the management API (`/api/v1/**`), whatever the account holds. That is what a build and publish job needs.
+
+A controller or pipeline that manages OpenArtifact itself, for example the [Crossplane provider](https://github.com/openartifact/provider-openartifact) or a job that runs `oa apply`, needs the management API. Set `"token_kind": "access"` on its policy and the exchange issues an **access** token (`oa_pat_...`) of the service account instead. It holds the rights of the account: it can manage only when the account has a permission target with the `manage` action, and nothing else changes.
+
+```json
+{"name": "crossplane", "issuer": "https://kubernetes.default.svc", "audience": "https://oa.example.com",
+ "service_account_id": "...", "token_kind": "access", "token_ttl_seconds": 600,
+ "conditions": [{"claim": "sub", "patterns": ["system:serviceaccount:crossplane-system:provider-openartifact-*"]}]}
+```
+
+- Only an administrator can create a policy or change its `token_kind`, as for every field of a policy. The default is `deploy`; a policy that predates the setting still issues deploy tokens.
+- Treat such a policy like a password for its service account: give it a dedicated account with only the permission targets the job needs, pin the exact identity in the conditions (a full `sub` instead of a wildcard) and keep `token_ttl_seconds` short.
+- Creating a policy with `access` tokens, and every change of its kind, is audited in the `oidc_policy.*` event, and each exchange names the kind of token it issued in `auth.oidc_exchange`.
+- The token is as short-lived as the policy says (at most an hour) and [can revoke itself](#revoke-access).
 
 ### GitHub Actions
 
@@ -268,7 +286,7 @@ A matching policy: issuer `https://gitlab.com`, audience `https://oa.example.com
 The answer is:
 
 ```json
-{"id": "6f1c2f0e-3b52-4c1e-9a8e-0a7d5d3e2b11", "access_token": "oa_dep_...", "token_type": "Bearer", "expires_in": 900, "expires_at": "2026-11-01T12:15:00Z"}
+{"id": "6f1c2f0e-3b52-4c1e-9a8e-0a7d5d3e2b11", "access_token": "oa_dep_...", "token_type": "Bearer", "expires_in": 900, "expires_at": "2026-11-01T12:15:00Z", "token_kind": "deploy"}
 ```
 
 Use the access token anywhere a token goes: `Authorization: Bearer`, `OA_TOKEN`, or as the password of a native client. `id` is the id of the token, as the audit log and the token lists show it; [revoke it](#revoke-access) when the job is done.
@@ -375,7 +393,7 @@ With [`oa apply`](declarative.md) the policy above is an `OIDCTrustPolicy`; see 
 - **Private networks.** The server fetches the issuer's keys with the same outbound-request protection as proxy upstreams. `OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS` also governs a self-hosted issuer on a private network; a policy can opt in alone with `allow_private_issuer` (see [Kubernetes and Tekton service accounts](#kubernetes-and-tekton-service-accounts)). A `static` policy fetches nothing.
 - **Claims.** `iss`, `aud` (against the policy), `exp`, `nbf` and `iat` are checked with one minute of clock skew. A token without `exp` or `iat` is refused.
 - **Key caching.** The server caches the issuer's discovery document and keys for an hour. An unknown `kid` triggers one refresh, at most every 30 seconds per issuer. Key rotation needs no restart.
-- **Token kind.** The token is always a **deploy** token. It can read, write and delete what the service account's roles allow, and never gets `manage`.
+- **Token kind.** The token is a **deploy** token unless an administrator set the policy's `token_kind` to `access` ([Tokens that can manage](#tokens-that-can-manage)). A deploy token can read, write and delete what the service account's roles allow, and never gets `manage`. An access token gets what the account's permission targets give it, `manage` included.
 - **Rate limit.** 60 exchanges per minute per client address. Behind a proxy, set `trustedProxies`. Excess calls get `429` with `Retry-After`.
 
 ### Revoke access

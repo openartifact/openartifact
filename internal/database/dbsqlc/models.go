@@ -763,6 +763,8 @@ type OidcTrustPolicy struct {
 	Jwks []byte `db:"jwks" json:"jwks"`
 	// The issuer and its jwks_uri may resolve to private or loopback addresses
 	AllowPrivateIssuer bool `db:"allow_private_issuer" json:"allow_private_issuer"`
+	// deploy or access: the kind of token an exchange through this policy issues
+	TokenKind string `db:"token_kind" json:"token_kind"`
 }
 
 type OsvAdvisory struct {

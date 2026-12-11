@@ -67,6 +67,7 @@ func oidcPolicyLive(mutate ...func(spec map[string]any)) *Live {
 		spec["conditions"] = []any{oidcCondition("ref", "refs/heads/main", "refs/tags/v*"), oidcCondition("repository", "acme/*")}
 		spec["discovery"] = map[string]any{"mode": "anonymous"}
 		spec["allow_private_issuer"] = false
+		spec["token_kind"] = "deploy"
 	})
 
 	for _, m := range mutate {
@@ -111,7 +112,7 @@ func TestOIDCPolicyKindList(t *testing.T) {
 			"id": "p-k8s", "name": "k8s", "issuer": "https://kubernetes.default.svc", "audience": "oa",
 			"conditions":         []map[string]any{{"claim": "kubernetes.io.namespace", "patterns": []string{"team-a"}}},
 			"service_account_id": "sa-ci", "service_account": "ci-bot", "token_ttl_seconds": 900, "enabled": true,
-			"discovery": map[string]any{"mode": "serviceaccount"}, "allow_private_issuer": true,
+			"discovery": map[string]any{"mode": "serviceaccount"}, "allow_private_issuer": true, "token_kind": "access",
 		}, {
 			"id": "p-static", "name": "static", "issuer": "https://oidc.example.org", "audience": "oa",
 			"conditions":         []map[string]any{{"claim": "sub", "patterns": []string{"system:serviceaccount:team-a:*"}}},
@@ -131,13 +132,13 @@ func TestOIDCPolicyKindList(t *testing.T) {
 			"issuer": "https://gitlab.example.org", "audience": "oa",
 			"conditions":      []any{oidcCondition("sub", "project_path:acme/*")},
 			"service_account": "deploy-bot", "token_ttl_seconds": float64(3600), "enabled": false,
-			"discovery": map[string]any{"mode": "anonymous"}, "allow_private_issuer": false,
+			"discovery": map[string]any{"mode": "anonymous"}, "allow_private_issuer": false, "token_kind": "deploy",
 		}},
 		{Kind: KindOIDCTrustPolicy, Key: "k8s", ID: "p-k8s", Spec: map[string]any{
 			"issuer": "https://kubernetes.default.svc", "audience": "oa",
 			"conditions":      []any{oidcCondition("kubernetes.io.namespace", "team-a")},
 			"service_account": "ci-bot", "token_ttl_seconds": float64(900), "enabled": true,
-			"discovery": map[string]any{"mode": "serviceaccount"}, "allow_private_issuer": true,
+			"discovery": map[string]any{"mode": "serviceaccount"}, "allow_private_issuer": true, "token_kind": "access",
 		}},
 		{Kind: KindOIDCTrustPolicy, Key: "static", ID: "p-static", Spec: map[string]any{
 			"issuer":            "https://oidc.example.org",
@@ -151,6 +152,7 @@ func TestOIDCPolicyKindList(t *testing.T) {
 				"jwks": map[string]any{"keys": []any{map[string]any{"kty": "OKP", "kid": "k"}}},
 			},
 			"allow_private_issuer": false,
+			"token_kind":           "deploy",
 		}},
 	}
 
@@ -212,6 +214,15 @@ func TestOIDCPolicyKindCreate(t *testing.T) {
 				"conditions":        []any{oidcCondition("repository", "acme/*"), oidcCondition("ref", "refs/heads/main", "refs/tags/v*")},
 				"token_ttl_seconds": float64(600), "enabled": true,
 				"discovery": map[string]any{"mode": "serviceaccount"}, "allow_private_issuer": true,
+			},
+		},
+		{
+			name: "sends the token kind",
+			spec: oidcPolicySpec(func(spec map[string]any) { spec["token_kind"] = "access" }),
+			want: map[string]any{
+				"name": "gh", "issuer": githubIssuer, "audience": "https://oa.example.org", "service_account_id": "sa-ci",
+				"conditions":        []any{oidcCondition("repository", "acme/*"), oidcCondition("ref", "refs/heads/main", "refs/tags/v*")},
+				"token_ttl_seconds": float64(600), "enabled": true, "token_kind": "access",
 			},
 		},
 		{
@@ -307,6 +318,12 @@ func TestOIDCPolicyKindUpdate(t *testing.T) {
 			desired: oidcPolicySpec(func(spec map[string]any) { spec["allow_private_issuer"] = true }),
 			changes: []Change{{Path: "allow_private_issuer", Old: false, New: true}},
 			want:    map[string]any{"allow_private_issuer": true},
+		},
+		{
+			name:    "a changed token kind is patched alone",
+			desired: oidcPolicySpec(func(spec map[string]any) { spec["token_kind"] = "access" }),
+			changes: []Change{{Path: "token_kind", Old: "deploy", New: "access"}},
+			want:    map[string]any{"token_kind": "access"},
 		},
 		{
 			name:    "a changed service account is sent as its id",
@@ -598,6 +615,7 @@ func TestLoadOIDCPolicyRejectsInvalidManifests(t *testing.T) {
 		{"lifetime below one minute", replace(oidcTTLLine, "  token_ttl_seconds: 59\n"), "token_ttl_seconds"},
 		{"lifetime above one hour", replace(oidcTTLLine, "  token_ttl_seconds: 3601\n"), "token_ttl_seconds"},
 		{"unknown field", oidcPolicyManifestSpec + "  subject: x\n", "subject"},
+		{"unknown token kind", oidcPolicyManifestSpec + "  token_kind: admin\n", "token_kind"},
 		{"condition without patterns", replace("      patterns: [acme/*]\n", ""), "patterns"},
 	}
 

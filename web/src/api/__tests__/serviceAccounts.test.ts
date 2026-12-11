@@ -82,6 +82,7 @@ describe('oidc trust policies api', () => {
     enabled: true,
     discovery: { mode: 'serviceaccount' as const },
     allow_private_issuer: true,
+    token_kind: 'access' as const,
   }
 
   it('lists the unpaged data array and tolerates its absence', async () => {

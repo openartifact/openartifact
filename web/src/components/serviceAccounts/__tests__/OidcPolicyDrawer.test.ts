@@ -83,6 +83,7 @@ describe('OidcPolicyDrawer', () => {
       service_account_id: 'sa1',
       token_ttl_seconds: 600,
       enabled: true,
+      token_kind: 'deploy',
     })
     expect(sent().conditions[0]).toEqual({ claim: 'repository', patterns: ['acme/shop'] })
     expect(w.emitted('saved')).toHaveLength(1)
@@ -106,6 +107,20 @@ describe('OidcPolicyDrawer', () => {
       allow_private_issuer: true,
       conditions: [{ claim: 'kubernetes.io.namespace', patterns: ['team-a'] }],
     })
+    w.unmount()
+  })
+
+  it('issues access tokens only when the administrator picks them, and says what that means', async () => {
+    const w = await mountDrawer({ accountId: 'sa1' })
+    await click('[data-testid=preset-github]')
+    await setValue('#policy-name', 'manage')
+    await setValue('#policy-audience', 'https://oa.example')
+    await setValue('#cond-patterns-0', 'acme/shop')
+    expect(document.body.textContent).toContain('cannot call the management API')
+    await setValue('#policy-token-kind', 'access')
+    expect(document.body.textContent).toContain('Can also call the management API')
+    await submit()
+    expect(sent().token_kind).toBe('access')
     w.unmount()
   })
 

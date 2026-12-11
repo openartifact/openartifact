@@ -165,6 +165,17 @@ func (d OIDCDiscovery) EffectiveMode() string {
 	return d.Mode
 }
 
+// Token kinds of a trust policy (OIDCTrustPolicy.TokenKind); the values are the
+// kinds of API token (auth.TokenKindDeploy, auth.TokenKindAccess).
+const (
+	// OIDCTokenKindDeploy issues deploy tokens: repository credentials that
+	// never reach the management API, whatever the service account holds.
+	OIDCTokenKindDeploy = "deploy"
+	// OIDCTokenKindAccess issues access tokens that carry every right of the
+	// service account, the management API included.
+	OIDCTokenKindAccess = "access"
+)
+
 // OIDCTrustPolicy is an administrator's rule for exchanging an ID token of an
 // external issuer (a CI system) for a short-lived token of a service account.
 type OIDCTrustPolicy struct {
@@ -187,8 +198,21 @@ type OIDCTrustPolicy struct {
 	// loopback addresses (a cluster-internal issuer) whatever the process-wide
 	// OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS says. Only administrators set it.
 	AllowPrivateIssuer bool
+	// TokenKind is what an exchanged token may do: OIDCTokenKindDeploy (the
+	// default, and what the zero value means) or OIDCTokenKindAccess.
+	TokenKind string
 
 	// ServiceAccountName and ServiceAccountDisabled are read-only: filled by reads.
 	ServiceAccountName     string
 	ServiceAccountDisabled bool
+}
+
+// EffectiveTokenKind is the kind of token the policy issues, OIDCTokenKindDeploy
+// when none is set.
+func (p *OIDCTrustPolicy) EffectiveTokenKind() string {
+	if p.TokenKind == "" {
+		return OIDCTokenKindDeploy
+	}
+
+	return p.TokenKind
 }

@@ -72,10 +72,11 @@ func newOIDCCmd(a *app) *cobra.Command {
 func oidcExchangeCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "exchange",
-		Short: "Trade a CI job's OIDC token for a short-lived deploy token",
+		Short: "Trade a CI job's OIDC token for a short-lived token",
 		Long: "Read the OIDC ID token of a CI job (a GitHub Actions or GitLab CI token, a Kubernetes projected " +
 			"service account token) from --token-file and exchange it, at the server's trust policies, for a short-lived " +
-			"deploy token. The token is printed on stdout.\n\n" +
+			"token: a deploy token, or an access token when the matching policy is set to issue them. The token is " +
+			"printed on stdout.\n\n" +
 			"With --docker-config DIR the token is also stored in DIR/config.json as the registry credential of the " +
 			"server's host, so docker, cosign, oras and skopeo can use it (set DOCKER_CONFIG=DIR); other hosts " +
 			"already in the file are kept.\n\n" +

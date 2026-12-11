@@ -21,7 +21,8 @@ type OIDCPolicyStore struct{ *core }
 
 // oidcPolicyColumns is the column list scanOIDCPolicy reads, FROM oidcPolicyFrom.
 const oidcPolicyColumns = `p.id, p.name, p.issuer, p.audience, p.conditions, p.service_account_id, p.token_ttl_seconds,
-	p.enabled, p.created_by, p.created_at, p.updated_at, u.username, u.disabled, p.discovery_mode, p.jwks, p.allow_private_issuer`
+	p.enabled, p.created_by, p.created_at, p.updated_at, u.username, u.disabled, p.discovery_mode, p.jwks, p.allow_private_issuer,
+	p.token_kind`
 
 const oidcPolicyFrom = ` oidc_trust_policies p JOIN auth_users u ON u.id = p.service_account_id `
 
@@ -34,7 +35,7 @@ func scanOIDCPolicy(row rowScanner) (*models.OIDCTrustPolicy, error) {
 
 	if err := row.Scan(&pol.ID, &pol.Name, &pol.Issuer, &pol.Audience, &cond, &pol.ServiceAccountID, &pol.TokenTTLSeconds,
 		&pol.Enabled, &pol.CreatedBy, &pol.CreatedAt, &pol.UpdatedAt, &pol.ServiceAccountName, &pol.ServiceAccountDisabled,
-		&pol.Discovery.Mode, &jwks, &pol.AllowPrivateIssuer); err != nil {
+		&pol.Discovery.Mode, &jwks, &pol.AllowPrivateIssuer, &pol.TokenKind); err != nil {
 		return nil, err //nolint:wrapcheck // callers wrap with their own context and test sql.ErrNoRows
 	}
 
@@ -59,10 +60,10 @@ func (p *OIDCPolicyStore) CreateOIDCPolicy(ctx context.Context, pol *models.OIDC
 	var id string
 	if err := p.db.QueryRowContext(ctx,
 		`INSERT INTO oidc_trust_policies (name, issuer, audience, conditions, service_account_id, token_ttl_seconds, enabled, created_by,
-			discovery_mode, jwks, allow_private_issuer)
-		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10::jsonb, $11) RETURNING id`,
+			discovery_mode, jwks, allow_private_issuer, token_kind)
+		VALUES ($1, $2, $3, $4::jsonb, $5, $6, $7, $8, $9, $10::jsonb, $11, $12) RETURNING id`,
 		pol.Name, pol.Issuer, pol.Audience, cond, pol.ServiceAccountID, pol.TokenTTLSeconds, pol.Enabled, pol.CreatedBy,
-		pol.Discovery.EffectiveMode(), nullableJSON(pol.Discovery.JWKS), pol.AllowPrivateIssuer,
+		pol.Discovery.EffectiveMode(), nullableJSON(pol.Discovery.JWKS), pol.AllowPrivateIssuer, pol.EffectiveTokenKind(),
 	).Scan(&id); err != nil {
 		return nil, fmt.Errorf("failed to create oidc policy: %w", err)
 	}
@@ -109,7 +110,7 @@ func nullableJSON(raw []byte) any {
 }
 
 // UpdateOIDCPolicy replaces every editable field of the policy (name, issuer,
-// audience, conditions, service account, ttl, enabled, discovery) and returns it, nil when
+// audience, conditions, service account, ttl, enabled, discovery, token kind) and returns it, nil when
 // there is no such policy.
 func (p *OIDCPolicyStore) UpdateOIDCPolicy(ctx context.Context, pol *models.OIDCTrustPolicy) (*models.OIDCTrustPolicy, error) {
 	cond, err := json.Marshal(pol.Conditions)
@@ -120,10 +121,10 @@ func (p *OIDCPolicyStore) UpdateOIDCPolicy(ctx context.Context, pol *models.OIDC
 	res, err := p.db.ExecContext(ctx,
 		`UPDATE oidc_trust_policies SET name = $2, issuer = $3, audience = $4, conditions = $5::jsonb,
 			service_account_id = $6, token_ttl_seconds = $7, enabled = $8, discovery_mode = $9, jwks = $10::jsonb,
-			allow_private_issuer = $11, updated_at = now()
+			allow_private_issuer = $11, token_kind = $12, updated_at = now()
 		WHERE id = $1`,
 		pol.ID, pol.Name, pol.Issuer, pol.Audience, cond, pol.ServiceAccountID, pol.TokenTTLSeconds, pol.Enabled,
-		pol.Discovery.EffectiveMode(), nullableJSON(pol.Discovery.JWKS), pol.AllowPrivateIssuer)
+		pol.Discovery.EffectiveMode(), nullableJSON(pol.Discovery.JWKS), pol.AllowPrivateIssuer, pol.EffectiveTokenKind())
 	if err != nil {
 		return nil, fmt.Errorf("failed to update oidc policy: %w", err)
 	}

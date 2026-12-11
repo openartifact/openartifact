@@ -5,7 +5,7 @@
 // Pure logic of the trust policy form: the condition rows (a claim and its patterns as one text),
 // the CI presets, and the mapping between the form and the API body.
 
-import type { OidcCondition, OidcDiscovery, OidcPolicy, OidcPolicyInput } from '../api/serviceAccounts'
+import type { OidcCondition, OidcDiscovery, OidcPolicy, OidcPolicyInput, OidcTokenKind } from '../api/serviceAccounts'
 
 /** The server accepts 1-16 conditions of 1-8 patterns each. */
 export const MAX_CONDITIONS = 16
@@ -25,6 +25,9 @@ export const MAX_CLAIM_LENGTH = 64
 /** How the issuer's signing keys are found; the server defines the three modes. */
 export type DiscoveryMode = OidcDiscovery['mode']
 export const DISCOVERY_MODES: readonly DiscoveryMode[] = ['anonymous', 'static', 'serviceaccount']
+
+/** The kinds of token a policy can issue; deploy is the default and what a policy without a kind issues. */
+export const TOKEN_KINDS: readonly OidcTokenKind[] = ['deploy', 'access']
 
 /** One row of the conditions editor: the patterns stay free text until the form is submitted. */
 export interface ConditionRow {
@@ -94,6 +97,7 @@ export interface PolicyForm {
   /** The JWKS of the static mode, as typed. */
   jwks: string
   allowPrivateIssuer: boolean
+  tokenKind: OidcTokenKind
 }
 
 export const blankForm = (serviceAccountId = ''): PolicyForm => ({
@@ -107,6 +111,7 @@ export const blankForm = (serviceAccountId = ''): PolicyForm => ({
   discoveryMode: 'anonymous',
   jwks: '',
   allowPrivateIssuer: false,
+  tokenKind: 'deploy',
 })
 
 /** The form pre-filled for a preset: its issuer and identity claim row. */
@@ -126,6 +131,7 @@ export function formOf(policy: OidcPolicy): PolicyForm {
     discoveryMode: policy.discovery?.mode ?? 'anonymous',
     jwks: policy.discovery?.jwks ? JSON.stringify(policy.discovery.jwks, null, 2) : '',
     allowPrivateIssuer: policy.allow_private_issuer ?? false,
+    tokenKind: policy.token_kind ?? 'deploy',
   }
 }
 
@@ -157,6 +163,7 @@ export function inputOf(form: PolicyForm): OidcPolicyInput {
     discovery: discoveryOf(form),
     // The static mode contacts nobody, so the server refuses the switch there.
     allow_private_issuer: form.discoveryMode !== 'static' && form.allowPrivateIssuer,
+    token_kind: form.tokenKind,
   }
 }
 

@@ -1205,10 +1205,11 @@ Where a trust policy gets the issuer's signing keys.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `access_token` | string | no | A deploy token (`oa_dep_...`) of the service account. |
+| `access_token` | string | no | A deploy token (`oa_dep_...`) or, when the trust policy's `token_kind` is `access`, an access token (`oa_pat_...`) of the service account. |
 | `expires_at` | string (date-time) | no | - |
 | `expires_in` | integer | no | Seconds until the token expires. |
 | `id` | string (uuid) | no | Id of the issued token. The job can revoke it when it is done with `DELETE /api/v1/auth/tokens/self`. |
+| `token_kind` | string | no | Kind of the issued token, as the trust policy decides. One of: `deploy`, `access`. |
 | `token_type` | string | no | One of: `Bearer`. |
 
 ### OIDCTrustPolicy
@@ -1227,6 +1228,7 @@ Where a trust policy gets the issuer's signing keys.
 | `name` | string | no | Unique name: 1-64 letters, digits, dot, dash or underscore. |
 | `service_account` | string | no | Name of the service account. |
 | `service_account_id` | string (uuid) | no | - |
+| `token_kind` | string | no | Which token an exchange through this policy issues. `deploy` (the default) is a repository credential that never reaches the management API (`/api/v1/**`), whatever the service account holds. `access` is an access token (`oa_pat_...`) with every right of the service account, the management API included when the account holds a `manage` permission target: use it for a controller or pipeline that manages OpenArtifact itself, with a dedicated, least-privilege service account and tight conditions. Admin only; changes are audited. One of: `deploy`, `access`. Default: `deploy`. |
 | `token_ttl_seconds` | integer | no | Lifetime of exchanged tokens. Default: `900`. Minimum: 60. Maximum: 3600. |
 | `updated_at` | string (date-time) | no | - |
 

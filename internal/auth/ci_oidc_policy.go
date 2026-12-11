@@ -95,7 +95,24 @@ func ValidateOIDCPolicy(p *models.OIDCTrustPolicy) error {
 		return err
 	}
 
+	if err := validateTokenKind(p); err != nil {
+		return err
+	}
+
 	return validateConditions(p.Issuer, p.Conditions)
+}
+
+// validateTokenKind checks the kind of token the policy issues and normalizes
+// it: an unset kind becomes deploy, the kind every policy had before the
+// setting existed.
+func validateTokenKind(p *models.OIDCTrustPolicy) error {
+	p.TokenKind = p.EffectiveTokenKind()
+
+	if p.TokenKind != models.OIDCTokenKindDeploy && p.TokenKind != models.OIDCTokenKindAccess {
+		return policyErrorf("token_kind must be %s or %s", models.OIDCTokenKindDeploy, models.OIDCTokenKindAccess)
+	}
+
+	return nil
 }
 
 // validateDiscovery checks the discovery mode and its settings and normalizes
