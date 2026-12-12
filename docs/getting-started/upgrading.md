@@ -127,6 +127,23 @@ An older binary does not refuse a database with newer migrations, because it onl
 
 Newest first. Each version starts with **What you must do**; the text below it lists the details. When you skip versions, read every section between yours and the target.
 
+### 0.29.0
+
+**What you must do**
+
+- Nothing. Migrations `035` and `036` only add columns with defaults (each waits at most 5 s for its lock). After `036` the OSV re-match of the Maven ecosystem runs once in full, which flags existing metadata-only findings; expect one longer re-match after the upgrade.
+
+**Changes.**
+
+- **Serve under a path prefix.** Set `BASE_URL` with a path (`https://example.com/artifacts`) and the web UI, the API and every registry are served below it ([#579](https://github.com/openartifact/openartifact/pull/579)). See [Publish under a path prefix](installation.md#publish-under-a-path-prefix).
+- **Metadata-only findings.** A finding of a proxied Maven version whose cache holds only the `.pom` is flagged `metadata_only`, can be filtered in the findings inbox, the API and the export, and a proxy repository can skip such findings with `skip_metadata_only_findings` (migration `036`, [#584](https://github.com/openartifact/openartifact/pull/584), [#580](https://github.com/openartifact/openartifact/issues/580)).
+- **Proxy cache origin.** The first fill of a proxy cache entry records when, by whom (user, token or anonymous), from which IP and with which user agent; repository admins see it on the package page and the scan detail. Files cached before the upgrade show no origin ([#584](https://github.com/openartifact/openartifact/pull/584)). See [Metadata-only versions and cache origin](../security/findings.md#metadata-only-versions-and-cache-origin).
+- **OIDC trust policies can issue access tokens.** `token_kind: access` makes the exchange return a token with the service account's rights, management API included; the default stays `deploy` (migration `035`, [#583](https://github.com/openartifact/openartifact/pull/583)). See [Tokens that can manage](../integrations/ci.md#tokens-that-can-manage).
+- **`pkg/declarative`.** The `oa apply` engine is a public Go package with a per-object `Reconciler` ([#582](https://github.com/openartifact/openartifact/pull/582)); [provider-openartifact](https://github.com/openartifact/provider-openartifact), a Crossplane provider, is built on it. See [Embedding the engine](../integrations/declarative.md#embedding-the-engine).
+- **`oa import` from Harbor** migrates container images from Harbor projects ([#573](https://github.com/openartifact/openartifact/pull/573)). See [Migrate from Harbor](../migration/harbor.md).
+- **Go 1.27.5 and `golang.org/x/net` v0.64.0**, fixing GO-2026-7037, 7038, 7039, 7049, 7051 and 7052 ([#579](https://github.com/openartifact/openartifact/pull/579)).
+- **Documentation in Chinese** under `docs/zh` ([#572](https://github.com/openartifact/openartifact/pull/572), [#588](https://github.com/openartifact/openartifact/pull/588)).
+
 ### 0.28.0
 
 **What you must do**

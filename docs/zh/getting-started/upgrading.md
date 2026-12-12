@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 91d79c759830c6fcb7c17fdeeeb152f543366c9d5391d8a1c685610b84b20ad6 -->
+<!-- English source sha256: 576cb0a669fa08e6cdd8af3c0bf131020ee7c5baab3a7ff66b2d06b5cd51ff03 -->
 
 # 升级
 
@@ -130,6 +130,23 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 ## 版本说明
 
 最新的在前。每个版本以 **必须做的事** 开头；其下的文字列出细节。跳过版本时，读你当前版本与目标版本之间的每一节。
+
+### 0.29.0
+
+**必须做的事**
+
+- 没有。迁移 `035` 和 `036` 只添加带默认值的列(每个最多等待锁 5 秒)。`036` 之后,Maven 生态的 OSV 重新匹配会完整运行一次,为已有的仅元数据发现打上标记;升级后会有一次较长的重新匹配。
+
+**变更。**
+
+- **在路径前缀下提供服务。** 把 `BASE_URL` 设成带路径的地址(`https://example.com/artifacts`),Web UI、API 和所有注册表都在它下面提供([#579](https://github.com/openartifact/openartifact/pull/579))。见[发布在路径前缀下](installation.md#发布在路径前缀下)。
+- **仅元数据的发现。** 代理的 Maven 版本若缓存里只有 `.pom`,其发现会标记为 `metadata_only`,可在发现收件箱、API 和导出中筛选;代理仓库可以用 `skip_metadata_only_findings` 跳过这类发现(迁移 `036`,[#584](https://github.com/openartifact/openartifact/pull/584)、[#580](https://github.com/openartifact/openartifact/issues/580))。
+- **代理缓存来源。** 代理缓存条目第一次填充时会记录时间、发起者(用户、令牌或匿名)、IP 和 user agent;仓库管理员可在软件包页面和扫描详情中看到。升级前缓存的文件没有来源记录([#584](https://github.com/openartifact/openartifact/pull/584))。见[仅元数据的版本与缓存来源](../security/findings.md#仅元数据的版本与缓存来源)。
+- **OIDC 信任策略可以签发访问令牌。** `token_kind: access` 让交换返回一个拥有服务账号全部权限(包括管理 API)的令牌;默认仍是 `deploy`(迁移 `035`,[#583](https://github.com/openartifact/openartifact/pull/583))。见[能管理的令牌](../integrations/ci.md#能管理的令牌)。
+- **`pkg/declarative`。** `oa apply` 的引擎成为公开的 Go 包,带有逐对象的 `Reconciler`([#582](https://github.com/openartifact/openartifact/pull/582));Crossplane 提供者 [provider-openartifact](https://github.com/openartifact/provider-openartifact) 基于它构建。见[嵌入引擎](../integrations/declarative.md#嵌入引擎)。
+- **从 Harbor 执行 `oa import`**,迁移 Harbor 项目中的容器镜像([#573](https://github.com/openartifact/openartifact/pull/573))。见[从 Harbor 迁移](../migration/harbor.md)。
+- **Go 1.27.5 和 `golang.org/x/net` v0.64.0**,修复 GO-2026-7037、7038、7039、7049、7051 和 7052([#579](https://github.com/openartifact/openartifact/pull/579))。
+- **中文文档**,位于 `docs/zh`([#572](https://github.com/openartifact/openartifact/pull/572)、[#588](https://github.com/openartifact/openartifact/pull/588))。
 
 ### 0.28.0
 
