@@ -217,6 +217,14 @@ oa export --with-members               # include Group members
 - 制品、令牌、扫描和审计数据不是配置,不在这里管理。
 - 目录只扫描 `*.yaml` 和 `*.yml`。JSON 清单可以通过 `-f -` 使用(JSON 是合法的 YAML)。
 
+## 嵌入引擎
+
+这些命令背后的引擎是公开的 Go 包 `github.com/openartifact/openartifact/pkg/declarative`,因此其他控制器能以与 `oa apply` 和 `oa diff` 完全相同的语义进行调和:
+
+- `Load`、`Prepare`、`Execute` 和 `Export` 处理整套清单(也就是这些命令所做的事)。
+- `Reconciler` 一次观察、创建、更新和删除一个对象(`ParseObject` 把一个清单文档转换成 `Object`)。它不写归属标记,也从不清理:这部分记录由调用方负责。
+- 通过小巧的 `API` 接口(`Do`)访问服务端;`NewClient` 是其 HTTP 实现,任何其他实现(内存中的假实现、带额外中间件的客户端)都以同样方式接入。
+
 ## GitOps
 
 容器镜像把 `oa` 放在 `/usr/local/bin/oa`,所以清单可以从运行服务端的同一个镜像应用。把清单放在 ConfigMap 或 Git 仓库里,管理员令牌和密钥值放在 Secret 里,每次安装或升级后运行 `oa apply`。该命令是幂等的,所以每次同步时运行它都安全。
