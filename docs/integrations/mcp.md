@@ -220,8 +220,9 @@ The [openartifact-agent-plugin](https://github.com/openartifact/openartifact-age
 | `find-artifact` | finds packages across repositories by name, project, project role, property or AI tag |
 | `explain-install-failure` | turns a `403` or `404` into the reason, and a fix that respects it; finds who trashed or quarantined a version that used to install; says which repository refused a publish and why |
 | `review-artifact-security` | reports a version's vulnerabilities (ranked by CISA KEV and EPSS), licenses that need review and SBOM components, and its AI analysis |
+| `promote-artifact` | copies or moves a version from one hosted repository to another (staging to releases, or an upload in the wrong repository): shows the [dry run](#copy-and-move) first and writes only after the user confirms; explains a refusal without working around it |
 
-The skills only call read tools of this server, and tell the agent never to work around a hold (no public-registry fallback). In Claude Code:
+Only `promote-artifact` writes, with `copy_artifacts` and `move_artifacts`, and only after the user has seen the dry run and said yes; the other skills only call read tools of this server. All of them tell the agent never to work around a hold (no public-registry fallback). In Claude Code:
 
 ```sh
 claude plugin marketplace add openartifact/openartifact-agent-plugin
@@ -229,6 +230,8 @@ claude plugin install openartifact@openartifact
 ```
 
 Then set the server URL and an access token with `/plugin configure openartifact@openartifact` inside Claude Code. Claude Code keeps the token in secure storage. A [read-only token](#read-only-token) is enough. `review-artifact-security` gets scan results only with an administrator's token, as `get_vulnerabilities`, `get_licenses` and `get_sbom` require; with a read-only token it reports the AI analysis and whether a version is held back.
+
+`promote-artifact` needs more than a read-only token: `write` on the target repository for a copy, and also `delete` on the source for a move. With a read-only token the server refuses the promotion and the skill says which permission is missing; use a separate token for promotions.
 
 `check-lockfile` uses the `check_dependencies` tool. On a server without that tool, it checks the direct dependencies one by one instead.
 
