@@ -231,7 +231,7 @@ claude plugin install openartifact@openartifact
 
 Then set the server URL and an access token with `/plugin configure openartifact@openartifact` inside Claude Code. Claude Code keeps the token in secure storage. A [read-only token](#read-only-token) is enough. `review-artifact-security` gets scan results only with an administrator's token, as `get_vulnerabilities`, `get_licenses` and `get_sbom` require; with a read-only token it reports the AI analysis and whether a version is held back.
 
-`promote-artifact` needs more than a read-only token: `write` on the target repository for a copy, and also `delete` on the source for a move. With a read-only token the server refuses the promotion and the skill says which permission is missing; use a separate token for promotions.
+`promote-artifact` needs more than a read-only token: a copy needs `read` on the source and `write` on the target repository, and a move also `delete` on the source. With a read-only token the server refuses the promotion and the skill says which permission is missing; use a separate token for promotions.
 
 `check-lockfile` uses the `check_dependencies` tool. On a server without that tool, it checks the direct dependencies one by one instead.
 
