@@ -82,6 +82,25 @@ var (
 	cranUnlistedPkg = []byte("ghost source, not in index") //nolint:gochecknoglobals // read-only fixture
 )
 
+// cranApacheListing is an Archive/<pkg>/ listing as CRAN's Apache serves it:
+// sort links, a parent link and one row per file.
+func cranApacheListing(pkg string, files ...string) []byte {
+	var b strings.Builder
+
+	b.WriteString("<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 3.2 Final//EN\">\n<html><head><title>Index of /src/contrib/Archive/" +
+		pkg + "</title></head><body><h1>Index of /src/contrib/Archive/" + pkg + "</h1><table>" +
+		"<tr><th><a href=\"?C=N;O=D\">Name</a></th><th><a href=\"?C=M;O=A\">Last modified</a></th></tr>" +
+		"<tr><td><a href=\"/src/contrib/Archive/\">Parent Directory</a></td></tr>\n")
+
+	for _, f := range files {
+		b.WriteString("<tr><td><a href=\"" + f + "\">" + f + "</a></td><td align=\"right\">2024-01-15 10:00  </td></tr>\n")
+	}
+
+	b.WriteString("</table></body></html>\n")
+
+	return []byte(b.String())
+}
+
 // cranFixture is a cran proxy repository over a fake CRAN whose source tree
 // lists glue 1.8.0 (current, in src/contrib) while 1.6.0 is only in the Archive.
 func cranFixture(t *testing.T) (*fixture, *fakeCRAN) {
@@ -99,6 +118,8 @@ func cranFixture(t *testing.T) (*fixture, *fakeCRAN) {
 	up.set("src/contrib/glue_1.8.0.tar.gz", cranGlueBody)
 	up.set("src/contrib/Archive/glue/glue_1.6.0.tar.gz", cranOldBody)
 	up.set("src/contrib/Archive/ghost/ghost_1.0.tar.gz", cranUnlistedPkg)
+	up.set("src/contrib/Archive/glue/", cranApacheListing("glue", "glue_1.6.0.tar.gz", "glue_1.7.0.tar.gz"))
+	up.set("src/contrib/Archive/ghost/", cranApacheListing("ghost", "ghost_1.0.tar.gz"))
 	up.set("bin/windows/contrib/4.5/PACKAGES.gz", cranIndex(t, [3]string{"glue", "1.8.0", condaMD5Hex(cranWinBody)}))
 	up.set("bin/windows/contrib/4.5/glue_1.8.0.zip", cranWinBody)
 
@@ -245,7 +266,7 @@ func TestCRAN_UnknownFilesAreNotFound(t *testing.T) {
 
 	for _, path := range []string{
 		"src/contrib/nothere_1.0.tar.gz", "src/contrib/Archive/nothere/nothere_1.0.tar.gz", "bin/windows/contrib/4.5/nothere_1.0.zip",
-		"src/contrib/Archive/", "src/contrib/Archive/glue/", "elsewhere/glue_1.8.0.tar.gz", "src/contrib/../glue_1.8.0.tar.gz", "src/contrib/glue.tar.gz",
+		"src/contrib/Archive/", "src/contrib/Archive/nothere/", "elsewhere/glue_1.8.0.tar.gz", "src/contrib/../glue_1.8.0.tar.gz", "src/contrib/glue.tar.gz",
 	} {
 		if w := f.do(http.MethodGet, path); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", path, w.Code)
@@ -257,9 +278,9 @@ func TestCRAN_UnknownFilesAreNotFound(t *testing.T) {
 		t.Errorf("tree without an index: %d, want 404", w.Code)
 	}
 
-	// Only package files are fetched, never directory listings.
-	if up.hitsOf("src/contrib/Archive/") != 0 || up.hitsOf("src/contrib/Archive/glue/") != 0 {
-		t.Error("a directory listing was requested from the upstream")
+	// The list of every archived package is not mirrored.
+	if up.hitsOf("src/contrib/Archive/") != 0 {
+		t.Error("the Archive root was requested from the upstream")
 	}
 }
 
@@ -314,5 +335,177 @@ func TestCRAN_CurationHidesVersionsFromIndexAndDownloads(t *testing.T) {
 	// The archived version is another version.
 	if w := f.do(http.MethodGet, "src/contrib/Archive/glue/glue_1.6.0.tar.gz"); w.Code != http.StatusOK {
 		t.Errorf("unblocked archived version: %d, want 200", w.Code)
+	}
+}
+
+func TestCRAN_ArchiveListingIsMirroredWithoutHeldVersions(t *testing.T) {
+	f, up := cranFixture(t)
+
+	for range 2 {
+		w := f.do(http.MethodGet, "src/contrib/Archive/glue/")
+		if w.Code != http.StatusOK {
+			t.Fatalf("Archive/glue/: %d %q", w.Code, w.Body)
+		}
+
+		if got := pkgcran.Listing(w.Body.Bytes()); strings.Join(got, " ") != "glue_1.6.0.tar.gz glue_1.7.0.tar.gz" {
+			t.Fatalf("Archive/glue/ lists %q", got)
+		}
+	}
+
+	if n := up.hitsOf("src/contrib/Archive/glue/"); n != 1 {
+		t.Errorf("upstream listing fetched %d times, want 1 (cached)", n)
+	}
+
+	// A package the upstream never archived.
+	if w := f.do(http.MethodGet, "src/contrib/Archive/zeta/"); w.Code != http.StatusNotFound {
+		t.Errorf("Archive/zeta/: %d, want 404", w.Code)
+	}
+
+	f.useCuration(curation.ModeDenylist, blockRule("glue", "1.6.0"))
+
+	w := f.do(http.MethodGet, "src/contrib/Archive/glue/")
+	if got := pkgcran.Listing(w.Body.Bytes()); w.Code != http.StatusOK || strings.Join(got, " ") != "glue_1.7.0.tar.gz" {
+		t.Errorf("Archive/glue/ with glue 1.6.0 blocked: %d %q", w.Code, got)
+	}
+}
+
+func TestCRAN_RefusesAnArchiveListingThatNamesNoFile(t *testing.T) {
+	f, up := cranFixture(t)
+	up.set("src/contrib/Archive/glue/", []byte("<html>maintenance</html>"))
+
+	if w := f.do(http.MethodGet, "src/contrib/Archive/glue/"); w.Code != http.StatusBadGateway {
+		t.Errorf("HTML error page as a listing: %d, want 502", w.Code)
+	}
+
+	if f.db.entry(f.repo.ID, "src/contrib/Archive/glue/") != nil {
+		t.Error("an unusable listing was cached")
+	}
+}
+
+// backdateCRAN moves the cache entry of key back by d, as if it had been
+// fetched that much earlier.
+func backdateCRAN(t *testing.T, f *fixture, key string, d time.Duration) {
+	t.Helper()
+
+	e := f.db.entry(f.repo.ID, key)
+	if e == nil {
+		t.Fatalf("%s is not cached", key)
+	}
+
+	e.UpdatedAt = e.UpdatedAt.Add(-d)
+
+	if err := f.db.UpsertProxyCacheEntry(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func cranVersionList(list []DatedVersion) string {
+	out := make([]string, len(list))
+	for i, v := range list {
+		out[i] = v.Version
+	}
+
+	return strings.Join(out, " ")
+}
+
+func TestCRAN_VersionsAreTheIndexAndTheArchiveListing(t *testing.T) {
+	f, _ := cranFixture(t)
+	ctx := context.Background()
+
+	if _, ok := f.svc.CachedVersions(ctx, f.repo, "glue"); ok {
+		t.Fatal("versions listed with nothing cached")
+	}
+
+	f.do(http.MethodGet, "src/contrib/PACKAGES")
+
+	if _, ok := f.svc.CachedVersions(ctx, f.repo, "glue"); ok {
+		t.Fatal("versions listed without the Archive listing: the older ones are not known")
+	}
+
+	for _, pkg := range []string{"glue", "zeta", "ghost", "nothere"} {
+		f.do(http.MethodGet, "src/contrib/Archive/"+pkg+"/")
+	}
+
+	for _, tc := range []struct{ pkg, want string }{
+		{"glue", "1.6.0 1.7.0 1.8.0"}, // archived ones and the current one
+		{"zeta", "0.1"},               // never archived: the upstream's 404 is remembered
+		{"ghost", "1.0"},              // archived only, no longer in the index
+		{"nothere", ""},               // neither: the upstream has no such package
+	} {
+		list, ok := f.svc.CachedVersions(ctx, f.repo, tc.pkg)
+		if !ok || cranVersionList(list) != tc.want {
+			t.Errorf("%s: versions %q, %v; want %q", tc.pkg, cranVersionList(list), ok, tc.want)
+		}
+	}
+
+	if _, ok := f.svc.CachedVersions(ctx, f.repo, "../glue"); ok {
+		t.Error("versions listed for a name that is not a package name")
+	}
+}
+
+func TestCRAN_VersionsNeedAnArchiveListingNoOlderThanTheIndex(t *testing.T) {
+	f, _ := cranFixture(t)
+	ctx := context.Background()
+
+	f.do(http.MethodGet, "src/contrib/PACKAGES")
+	f.do(http.MethodGet, "src/contrib/Archive/glue/")
+	f.do(http.MethodGet, "src/contrib/Archive/zeta/")
+
+	// Both fetched before the index was: CRAN may have moved the version the
+	// index used to list into the Archive since.
+	backdateCRAN(t, f, "src/contrib/Archive/glue/", time.Hour)
+	backdateCRAN(t, f, "src/contrib/Archive/zeta/", time.Hour)
+
+	for _, pkg := range []string{"glue", "zeta"} {
+		if list, ok := f.svc.CachedVersions(ctx, f.repo, pkg); ok {
+			t.Errorf("%s: versions %q from a listing older than the index", pkg, cranVersionList(list))
+		}
+	}
+}
+
+// expireCRAN makes the cache entry of key due for a refresh.
+func expireCRAN(t *testing.T, f *fixture, key string) {
+	t.Helper()
+
+	e := f.db.entry(f.repo.ID, key)
+	if e == nil {
+		t.Fatalf("%s is not cached", key)
+	}
+
+	e.ExpiresAt = time.Now().Add(-time.Second)
+
+	if err := f.db.UpsertProxyCacheEntry(context.Background(), e); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCRAN_VersionsFollowANewRelease(t *testing.T) {
+	f, up := cranFixture(t)
+	ctx := context.Background()
+
+	f.do(http.MethodGet, "src/contrib/PACKAGES")
+	f.do(http.MethodGet, "src/contrib/Archive/glue/")
+
+	if list, ok := f.svc.CachedVersions(ctx, f.repo, "glue"); !ok || cranVersionList(list) != "1.6.0 1.7.0 1.8.0" {
+		t.Fatalf("before: %q, %v", cranVersionList(list), ok)
+	}
+
+	// CRAN releases glue 1.9.0: 1.8.0 moves from the index to the Archive.
+	up.set("src/contrib/PACKAGES.gz", cranIndex(t, [3]string{"glue", "1.9.0", "0"}, [3]string{"zeta", "0.1", "0"}))
+	up.set("src/contrib/Archive/glue/", cranApacheListing("glue", "glue_1.6.0.tar.gz", "glue_1.7.0.tar.gz", "glue_1.8.0.tar.gz"))
+
+	backdateCRAN(t, f, "src/contrib/Archive/glue/", time.Hour) // the listing was fetched well before the refresh
+	expireCRAN(t, f, "src/contrib/PACKAGES.gz")
+	f.do(http.MethodGet, "src/contrib/PACKAGES")
+
+	if list, ok := f.svc.CachedVersions(ctx, f.repo, "glue"); ok {
+		t.Fatalf("listing older than the refreshed index used: %q", cranVersionList(list))
+	}
+
+	expireCRAN(t, f, "src/contrib/Archive/glue/")
+	f.do(http.MethodGet, "src/contrib/Archive/glue/")
+
+	if list, ok := f.svc.CachedVersions(ctx, f.repo, "glue"); !ok || cranVersionList(list) != "1.6.0 1.7.0 1.8.0 1.9.0" {
+		t.Errorf("after: %q, %v; want the refreshed index read again", cranVersionList(list), ok)
 	}
 }

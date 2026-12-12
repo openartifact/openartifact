@@ -44,10 +44,6 @@ var (
 	errCheckResponse      = errors.New("unexpected availability response")
 	errCheckUnknownStatus = errors.New("unexpected availability response: unknown status (a newer server? update oa)")
 	errNoDev              = errors.New("--no-dev: the lockfile does not record which dependencies are development-only")
-	// errNoFetch: a CRAN proxy lists no versions, so the check answers unknown for
-	// what it proxies whatever it has cached; warming it would change nothing.
-	errNoFetch = errors.New("--fetch: a CRAN proxy cannot tell which versions its upstream has, " +
-		"so fetching changes no answer; check without --fetch")
 )
 
 // checkReason is one reason of an availability result.
@@ -140,8 +136,8 @@ func newCheckCmd(a *app) *cobra.Command {
 			"requests each package's metadata through the repository, as the package manager would, so the proxies " +
 			"behind it fetch and cache it from their upstreams, and remember an upstream's 404 or 410 as not_found; then it " +
 			"checks. The server itself never asks an upstream, so one it cannot reach leaves a dependency unknown. " +
-			"A CRAN proxy cannot tell which versions its " +
-			"upstream has, so --fetch refuses a renv.lock.\n\n" +
+			"For a renv.lock it requests the source index and each package's Archive listing, which a CRAN proxy " +
+			"needs to know the older versions.\n\n" +
 			"--vulnerabilities also lists the dependencies an advisory of the server's local OSV mirror affects, with the " +
 			"highest severity and the versions that fix them. The mirror covers cargo, go, maven, npm, nuget, pypi and " +
 			"rubygems; for another format, or a server whose mirror is off, the dependencies are reported as not checked.\n\n" +
@@ -220,10 +216,6 @@ func runCheck(ctx context.Context, api *ciAPI, repo, path string, opts checkOpti
 
 	if opts.noDev && !lockfile.DevRecorded(kind, data) {
 		return checkReport{}, fmt.Errorf("%w: %s", errNoDev, path)
-	}
-
-	if opts.fetch && kind == lockfile.CRAN {
-		return checkReport{}, fmt.Errorf("%w: %s", errNoFetch, path)
 	}
 
 	deps, err := lockfile.Parse(kind, data)

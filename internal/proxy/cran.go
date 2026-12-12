@@ -14,7 +14,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -32,6 +34,11 @@ import (
 //     rendered from it, whichever the client asks for. A tree the upstream does
 //     not have is 404. Versions the repository's curation rules make
 //     unavailable are left out of the index.
+//   - The listing of a package's Archive/<pkg>/ directory (its older source
+//     versions, what remotes::install_version reads) is cached as the
+//     upstream's listing under that key, with the repository's cache TTL, and
+//     rendered with the versions the curation rules hold back left out. A
+//     package the upstream never archived is 404 (negative-cached).
 //   - A package file is cached under its canonical key <tree>/<pkg>_<ver>.<ext>,
 //     wherever it was found upstream: the current source version is in
 //     src/contrib, an older one in src/contrib/Archive/<pkg>, and a client may
@@ -42,6 +49,12 @@ import (
 //
 // CRAN publishes no time per version, so the minimum age (min_age_hours) does
 // not apply; curation does, by package name and version.
+//
+// The versions of a package (Hooks.Versions, for the availability check) are
+// the one the cached source index lists and the ones the cached Archive listing
+// names. Both must be cached, the listing no older than the index: when CRAN
+// releases a version, the one it replaces moves from the index to the Archive,
+// so a listing fetched before the index may lack it.
 
 const (
 	cranIndexKeyName = "PACKAGES.gz"
@@ -53,7 +66,10 @@ const (
 	cranSourcePrefix = pkgcran.SourceTree + "/"
 )
 
-var errNotCRANIndex = fmt.Errorf("%w: upstream answer is not a PACKAGES index", errUnusableDoc)
+var (
+	errNotCRANIndex   = fmt.Errorf("%w: upstream answer is not a PACKAGES index", errUnusableDoc)
+	errNotCRANListing = fmt.Errorf("%w: upstream answer is not an Archive listing", errUnusableDoc)
+)
 
 func (s *Service) serveCRAN(w http.ResponseWriter, r *http.Request, repo *models.Repository, rel string) {
 	p, ok := pkgcran.ParsePath(rel)
@@ -67,10 +83,75 @@ func (s *Service) serveCRAN(w http.ResponseWriter, r *http.Request, repo *models
 		s.serveCRANIndex(w, r, repo, p)
 	case pkgcran.KindPackage, pkgcran.KindArchivePackage:
 		s.serveCRANPackage(w, r, repo, p)
-	case pkgcran.KindArchiveRoot, pkgcran.KindArchiveDir, pkgcran.KindOther:
-		// The upstream's directory listings are not mirrored.
+	case pkgcran.KindArchiveDir:
+		s.serveCRANArchive(w, r, repo, p.Package)
+	case pkgcran.KindArchiveRoot, pkgcran.KindOther:
+		// The upstream's list of every archived package is not mirrored.
 		http.NotFound(w, r)
 	}
+}
+
+// cranArchiveDoc is the upstream listing of Archive/<pkg>/, refused unless it
+// names a source file of pkg (an HTML error page served with 200 names none,
+// and a directory the upstream keeps holds at least one file).
+func cranArchiveDoc(pkg string) metaDoc {
+	return metaDoc{
+		key:   cranArchiveKey(pkg),
+		opts:  staticOpts(fetchOpts{verify: func(spool io.ReadSeeker) error { return verifyCRANArchive(spool, pkg) }}),
+		limit: pkgcran.MaxListingBytes,
+		what:  "cran archive listing",
+		bad:   badDocDrop,
+	}
+}
+
+func cranArchiveKey(pkg string) string {
+	return pkgcran.SourceTree + "/" + pkgcran.ArchiveDir + "/" + pkg + "/"
+}
+
+func verifyCRANArchive(spool io.ReadSeeker, pkg string) error {
+	if _, err := spool.Seek(0, io.SeekStart); err != nil {
+		return fmt.Errorf("rewind spool: %w", err)
+	}
+
+	page, err := io.ReadAll(io.LimitReader(spool, pkgcran.MaxListingBytes+1))
+	if err != nil {
+		return fmt.Errorf("read listing: %w", err)
+	}
+
+	if len(page) > pkgcran.MaxListingBytes || len(pkgcran.ArchiveVersions(page, pkg)) == 0 {
+		return errNotCRANListing
+	}
+
+	return nil
+}
+
+// serveCRANArchive serves the listing of Archive/<pkg>/ from the cached
+// upstream listing, with the versions the gate holds back left out.
+func (s *Service) serveCRANArchive(w http.ResponseWriter, r *http.Request, repo *models.Repository, pkg string) {
+	g, err := s.gateFor(r.Context(), repo, time.Now())
+	if err != nil {
+		s.writeResolveError(w, r, err)
+		return
+	}
+
+	s.serveRendered(w, r, repo, renderedDoc{
+		metaDoc: cranArchiveDoc(pkg),
+		maxAge:  cranIndexMaxAge,
+		etag: func(blobKey string) string {
+			return cranIndexETag(blobKey, pkgcran.VariantText, "archive\x00"+g.Stamp())
+		},
+		render: func(body []byte, _ *resolution) ([]byte, string, error) {
+			var files []string
+
+			for _, v := range pkgcran.ArchiveVersions(body, pkg) {
+				if hidden, _ := g.Hidden(pkg, v, time.Time{}); !hidden {
+					files = append(files, pkg+"_"+v+pkgcran.Source.Ext)
+				}
+			}
+
+			return pkgcran.RenderListing("/"+cranArchiveKey(pkg), files), "text/html; charset=utf-8", nil
+		},
+	})
 }
 
 // cranIndexDoc is the upstream PACKAGES.gz of a tree, refused unless it parses
@@ -298,12 +379,136 @@ func cranImmutable(key string) bool {
 	return strings.HasPrefix(key, cranSourcePrefix) && strings.HasSuffix(key, pkgcran.Source.Ext)
 }
 
+// cranVersions is Hooks.Versions: the version of pkg the cached source index
+// lists and the versions its cached Archive listing names (none when the
+// upstream answered 404 for it: the package was never archived). ok is false
+// unless both are cached and the listing (or the 404) is no older than the
+// index, which could have moved a version into the Archive since.
+func (s *Service) cranVersions(ctx context.Context, repo *models.Repository, pkg string) ([]DatedVersion, bool) {
+	if !pkgcran.ValidPackageName(pkg) {
+		return nil, false
+	}
+
+	index := cranIndexDoc(pkgcran.Source)
+
+	idx, err := s.db.GetProxyCacheEntry(ctx, repo.ID, index.key)
+	if err != nil || idx == nil || idx.StatusCode == http.StatusNotFound || idx.BlobKey == "" {
+		return nil, false
+	}
+
+	archive := cranArchiveDoc(pkg)
+
+	arch, err := s.db.GetProxyCacheEntry(ctx, repo.ID, archive.key)
+	if err != nil || arch == nil || arch.UpdatedAt.Before(idx.UpdatedAt) {
+		return nil, false
+	}
+
+	var versions []string
+
+	if arch.StatusCode != http.StatusNotFound {
+		page, ok := s.cachedDocBody(ctx, repo, archive)
+		if !ok {
+			return nil, false
+		}
+
+		versions = pkgcran.ArchiveVersions(page, pkg)
+	}
+
+	current, ok := s.cranIndex.version(idx.BlobKey, pkg, func() ([]byte, bool) { return s.cachedDocBody(ctx, repo, index) })
+	if !ok {
+		return nil, false
+	}
+
+	if current != "" && !slices.Contains(versions, current) {
+		versions = append(versions, current)
+	}
+
+	out := make([]DatedVersion, len(versions))
+	for i, v := range versions {
+		out[i] = DatedVersion{Version: v}
+	}
+
+	return out, true
+}
+
+// cranCurrent keeps the package → version map of the last source index it
+// read, by the blob it was read from: the availability check asks it once per
+// package of a lockfile, and CRAN's index is several megabytes to decompress and
+// parse. A refreshed index is another blob and is read again.
+type cranCurrent struct {
+	mu       sync.Mutex
+	blobKey  string
+	versions map[string]string
+}
+
+// version returns the version the index stored as blobKey lists for pkg, ""
+// when it does not list the package; read supplies the index when it is not the
+// one kept. ok is false when the index cannot be read.
+func (c *cranCurrent) version(blobKey, pkg string, read func() ([]byte, bool)) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.versions == nil || c.blobKey != blobKey {
+		body, ok := read()
+		if !ok {
+			return "", false
+		}
+
+		versions, err := cranIndexVersions(body)
+		if err != nil {
+			return "", false
+		}
+
+		c.blobKey, c.versions = blobKey, versions
+	}
+
+	return c.versions[pkg], true
+}
+
+// cranIndexVersions maps each package a PACKAGES.gz lists to its version (the
+// first record of a package listed twice).
+func cranIndexVersions(body []byte) (map[string]string, error) {
+	text, err := pkgcran.Gunzip(bytes.NewReader(body), pkgcran.MaxIndexBytes)
+	if err != nil {
+		return nil, fmt.Errorf("read index: %w", err)
+	}
+
+	versions := map[string]string{}
+
+	err = pkgcran.ReadRecords(bytes.NewReader(text), pkgcran.MaxIndexBytes, func(rec pkgcran.Record) error {
+		if name := rec.Get("Package"); name != "" {
+			if _, dup := versions[name]; !dup {
+				versions[name] = rec.Get("Version")
+			}
+		}
+
+		return nil
+	})
+	if err != nil {
+		return nil, fmt.Errorf("parse index: %w", err)
+	}
+
+	return versions, nil
+}
+
+// cranMetadata reports whether key is a cached index or Archive listing.
+func cranMetadata(key string) bool {
+	if keyName(key) == cranIndexKeyName {
+		return true
+	}
+
+	p, ok := pkgcran.ParsePath(key)
+
+	return ok && p.Kind == pkgcran.KindArchiveDir
+}
+
 // CRANHooks is the proxy hooks of the cran format.
 var CRANHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 	Serve:       (*Service).serveCRAN,
 	Immutable:   cranImmutable,
-	IsMetadata:  func(key string) bool { return keyName(key) == cranIndexKeyName },
+	IsMetadata:  cranMetadata,
 	PackageExts: []string{".tar.gz", ".tgz", ".zip"},
 	Coordinates: cranCoordinates,
 	BlobPath:    presign.CRANBlobPath,
+	Versions:    (*Service).cranVersions,
 }
