@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 72773b32579842a4c203420f4254854a4cc1b8341b329bd3d29113944328e557 -->
+<!-- English source sha256: 51d5e9532550de3f8a761cc45353e744d8cff94bd360752afd94102a486fd81e -->
 
 # MCP 服务器
 
@@ -224,8 +224,9 @@ curl -sS -X POST HOST/api/v1/permission-targets/<TARGET_ID>/assignments -H 'Auth
 | `find-artifact` | 按名称、项目、项目角色、属性或 AI tag 跨仓库查找软件包 |
 | `explain-install-failure` | 把 `403` 或 `404` 变成原因以及一个尊重它的修复;找出是谁把曾经能安装的版本放进回收站或隔离;说明哪个仓库拒绝了发布以及为什么 |
 | `review-artifact-security` | 报告某个版本的漏洞(按 CISA KEV 和 EPSS 排序)、需要复核的许可证和 SBOM 组件,以及它的 AI 分析 |
+| `promote-artifact` | 把一个版本从一个 hosted 仓库复制或移动到另一个(从 staging 到 releases,或纠正传错仓库的上传):先展示[试运行](#复制和移动)结果,用户确认后才写入;遇到拒绝时说明原因,不绕过它 |
 
-这些技能只调用本服务器的读取工具,并告诉智能体绝不要绕过扣留(不回退到公共仓库)。在 Claude Code 中:
+只有 `promote-artifact` 会写入,通过 `copy_artifacts` 和 `move_artifacts`,而且只在用户看过试运行结果并同意之后;其他技能只调用本服务器的读取工具。所有技能都告诉智能体绝不要绕过扣留(不回退到公共仓库)。在 Claude Code 中:
 
 ```sh
 claude plugin marketplace add openartifact/openartifact-agent-plugin
@@ -233,6 +234,8 @@ claude plugin install openartifact@openartifact
 ```
 
 然后在 Claude Code 内用 `/plugin configure openartifact@openartifact` 设置服务器 URL 和一个访问令牌。Claude Code 把令牌保存在安全存储中。[只读令牌](#只读令牌)就够了。`review-artifact-security` 只有用管理员令牌才能拿到扫描结果,因为 `get_vulnerabilities`、`get_licenses` 和 `get_sbom` 都这样要求;用只读令牌时,它报告 AI 分析以及某个版本是否被扣留。
+
+`promote-artifact` 需要的不只是只读令牌:复制需要目标仓库的 `write`,移动还需要源仓库的 `delete`。用只读令牌时,服务器会拒绝这次推广,技能会说明缺少哪项权限;请为推广使用单独的令牌。
 
 `check-lockfile` 使用 `check_dependencies` 工具。在没有该工具的服务器上,它改为逐个检查直接依赖。
 
