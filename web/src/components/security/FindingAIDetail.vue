@@ -129,8 +129,11 @@ const licenseVariant = computed(() => {
 
 /** The next refresh of a running analysis; a hidden tab skips it and asks again after the next interval. */
 function poll(): void {
-  if (isTabHidden()) timer = setTimeout(poll, POLL_MS)
-  else void load(true)
+  if (isTabHidden()) {
+    // One refresh pending at a time: unmount clears only the handle in `timer`.
+    clearTimeout(timer)
+    timer = setTimeout(poll, POLL_MS)
+  } else void load(true)
 }
 
 async function load(silent = false): Promise<void> {
