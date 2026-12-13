@@ -93,12 +93,21 @@ func (s *Service) serveCRAN(w http.ResponseWriter, r *http.Request, repo *models
 
 // cranArchiveDoc is the upstream listing of Archive/<pkg>/, refused unless it
 // names a source file of pkg (an HTML error page served with 200 names none,
-// and a directory the upstream keeps holds at least one file).
-func cranArchiveDoc(pkg string) metaDoc {
+// and a directory the upstream keeps holds at least one file). The cached copy
+// starts with a line naming the blob of the source index that was cached when
+// the fetch began (cranArchiveMark), which is what cranVersions compares.
+func (s *Service) cranArchiveDoc(repo *models.Repository, pkg string) metaDoc {
 	return metaDoc{
-		key:   cranArchiveKey(pkg),
-		opts:  staticOpts(fetchOpts{verify: func(spool io.ReadSeeker) error { return verifyCRANArchive(spool, pkg) }}),
-		limit: pkgcran.MaxListingBytes,
+		key: cranArchiveKey(pkg),
+		opts: func(fctx context.Context, _ string) fetchOpts {
+			index := s.cranSourceIndexBlob(fctx, repo)
+
+			return fetchOpts{
+				transform: func(resp *http.Response) error { return markCRANArchive(resp, index) },
+				verify:    func(spool io.ReadSeeker) error { return verifyCRANArchive(spool, pkg) },
+			}
+		},
+		limit: pkgcran.MaxListingBytes + len(cranArchiveMark) + len(cranArchiveMarkEnd) + sha256.Size*2,
 		what:  "cran archive listing",
 		bad:   badDocDrop,
 	}
@@ -108,25 +117,122 @@ func cranArchiveKey(pkg string) string {
 	return pkgcran.SourceTree + "/" + pkgcran.ArchiveDir + "/" + pkg + "/"
 }
 
+// The first line of a cached Archive listing: an HTML comment naming the blob
+// of the source index cached when the listing was fetched ("" when none was).
+const (
+	cranArchiveMark    = "<!-- openartifact source index: "
+	cranArchiveMarkEnd = " -->\n"
+)
+
+// cranSourceIndexBlob is the blob of the cached source index, "" when none is
+// cached (or it cannot be read).
+func (s *Service) cranSourceIndexBlob(ctx context.Context, repo *models.Repository) string {
+	idx, err := s.db.GetProxyCacheEntry(ctx, repo.ID, cranIndexDoc(pkgcran.Source).key)
+	if err != nil || idx == nil || idx.StatusCode == http.StatusNotFound {
+		return ""
+	}
+
+	return idx.BlobKey
+}
+
+// markCRANArchive prefixes the upstream listing with the line naming index. A
+// body cut short is an upstream failure.
+func markCRANArchive(resp *http.Response, index string) error {
+	page, err := io.ReadAll(io.LimitReader(resp.Body, pkgcran.MaxListingBytes+1))
+	if err != nil {
+		return errUpstreamDown
+	}
+
+	if len(page) > pkgcran.MaxListingBytes {
+		return errNotCRANListing
+	}
+
+	replaceBody(resp, append([]byte(cranArchiveMark+index+cranArchiveMarkEnd), page...))
+
+	return nil
+}
+
+// cranArchiveIndex returns the source index blob a cached listing names.
+func cranArchiveIndex(page []byte) (string, bool) {
+	rest, ok := bytes.CutPrefix(page, []byte(cranArchiveMark))
+	if !ok {
+		return "", false
+	}
+
+	index, _, ok := bytes.Cut(rest, []byte(cranArchiveMarkEnd))
+
+	return string(index), ok
+}
+
 func verifyCRANArchive(spool io.ReadSeeker, pkg string) error {
 	if _, err := spool.Seek(0, io.SeekStart); err != nil {
 		return fmt.Errorf("rewind spool: %w", err)
 	}
 
-	page, err := io.ReadAll(io.LimitReader(spool, pkgcran.MaxListingBytes+1))
+	page, err := io.ReadAll(io.LimitReader(spool, pkgcran.MaxListingBytes+int64(len(cranArchiveMark))+1024))
 	if err != nil {
 		return fmt.Errorf("read listing: %w", err)
 	}
 
-	if len(page) > pkgcran.MaxListingBytes || len(pkgcran.ArchiveVersions(page, pkg)) == 0 {
+	if len(pkgcran.ArchiveVersions(page, pkg)) == 0 {
 		return errNotCRANListing
 	}
 
 	return nil
 }
 
+// cranArchiveState is pkg's cached Archive entry judged against the cached
+// source index.
+type cranArchiveState struct {
+	index, archive *models.ProxyCacheEntry
+	// page is the cached listing; nil for a cached 404.
+	page []byte
+	// current says the entry can be combined with the index: a listing fetched
+	// while this very index was cached (a release moves the version the index
+	// listed into the Archive, so a listing fetched against another index may
+	// lack it), or a 404 stored no earlier than the index.
+	current bool
+}
+
+// cranArchiveState reads the cached source index and Archive entry of pkg. ok
+// is false when either is not cached or cannot be read.
+func (s *Service) cranArchiveState(ctx context.Context, repo *models.Repository, pkg string) (cranArchiveState, bool) {
+	idx, err := s.db.GetProxyCacheEntry(ctx, repo.ID, cranIndexDoc(pkgcran.Source).key)
+	if err != nil || idx == nil || idx.StatusCode == http.StatusNotFound || idx.BlobKey == "" {
+		return cranArchiveState{}, false
+	}
+
+	archive := s.cranArchiveDoc(repo, pkg)
+
+	arch, err := s.db.GetProxyCacheEntry(ctx, repo.ID, archive.key)
+	if err != nil || arch == nil {
+		return cranArchiveState{}, false
+	}
+
+	st := cranArchiveState{index: idx, archive: arch}
+
+	if arch.StatusCode == http.StatusNotFound || arch.BlobKey == "" {
+		st.current = !arch.UpdatedAt.Before(idx.UpdatedAt)
+		return st, true
+	}
+
+	page, ok := s.cachedBlobBody(ctx, arch.BlobKey, archive)
+	if !ok {
+		return cranArchiveState{}, false
+	}
+
+	fetchedAgainst, marked := cranArchiveIndex(page)
+	st.page, st.current = page, marked && fetchedAgainst == idx.BlobKey
+
+	return st, true
+}
+
 // serveCRANArchive serves the listing of Archive/<pkg>/ from the cached
-// upstream listing, with the versions the gate holds back left out.
+// upstream listing, with the versions the gate holds back left out. A cached
+// listing (or 404) that does not go with the cached source index is fetched
+// again first, so that requesting it (oa check --fetch, remotes) is what makes
+// the availability check able to answer; when that fetch fails the cached copy
+// is served.
 func (s *Service) serveCRANArchive(w http.ResponseWriter, r *http.Request, repo *models.Repository, pkg string) {
 	g, err := s.gateFor(r.Context(), repo, time.Now())
 	if err != nil {
@@ -134,8 +240,16 @@ func (s *Service) serveCRANArchive(w http.ResponseWriter, r *http.Request, repo 
 		return
 	}
 
+	doc := s.cranArchiveDoc(repo, pkg)
+
+	if st, ok := s.cranArchiveState(r.Context(), repo, pkg); ok && !st.current {
+		if _, ferr := s.fetchDoc(repo, doc)(r.Context()); ferr != nil && !errors.Is(ferr, errNotFound) {
+			s.log.Debugw("cran archive listing refresh failed, serving the cached one", "repo", repo.Name, "package", pkg, "error", ferr)
+		}
+	}
+
 	s.serveRendered(w, r, repo, renderedDoc{
-		metaDoc: cranArchiveDoc(pkg),
+		metaDoc: doc,
 		maxAge:  cranIndexMaxAge,
 		etag: func(blobKey string) string {
 			return cranIndexETag(blobKey, pkgcran.VariantText, "archive\x00"+g.Stamp())
@@ -382,39 +496,28 @@ func cranImmutable(key string) bool {
 // cranVersions is Hooks.Versions: the version of pkg the cached source index
 // lists and the versions its cached Archive listing names (none when the
 // upstream answered 404 for it: the package was never archived). ok is false
-// unless both are cached and the listing (or the 404) is no older than the
-// index, which could have moved a version into the Archive since.
+// unless both are cached and go together (cranArchiveState.current). Both are
+// read from the blobs that were judged, not looked up again.
 func (s *Service) cranVersions(ctx context.Context, repo *models.Repository, pkg string) ([]DatedVersion, bool) {
 	if !pkgcran.ValidPackageName(pkg) {
 		return nil, false
 	}
 
-	index := cranIndexDoc(pkgcran.Source)
-
-	idx, err := s.db.GetProxyCacheEntry(ctx, repo.ID, index.key)
-	if err != nil || idx == nil || idx.StatusCode == http.StatusNotFound || idx.BlobKey == "" {
-		return nil, false
-	}
-
-	archive := cranArchiveDoc(pkg)
-
-	arch, err := s.db.GetProxyCacheEntry(ctx, repo.ID, archive.key)
-	if err != nil || arch == nil || arch.UpdatedAt.Before(idx.UpdatedAt) {
+	st, ok := s.cranArchiveState(ctx, repo, pkg)
+	if !ok || !st.current {
 		return nil, false
 	}
 
 	var versions []string
-
-	if arch.StatusCode != http.StatusNotFound {
-		page, ok := s.cachedDocBody(ctx, repo, archive)
-		if !ok {
-			return nil, false
-		}
-
-		versions = pkgcran.ArchiveVersions(page, pkg)
+	if st.page != nil {
+		versions = pkgcran.ArchiveVersions(st.page, pkg)
 	}
 
-	current, ok := s.cranIndex.version(idx.BlobKey, pkg, func() ([]byte, bool) { return s.cachedDocBody(ctx, repo, index) })
+	index := cranIndexDoc(pkgcran.Source)
+
+	current, ok := s.cranIndex.version(st.index.BlobKey, pkg, func() ([]byte, bool) {
+		return s.cachedBlobBody(ctx, st.index.BlobKey, index)
+	})
 	if !ok {
 		return nil, false
 	}

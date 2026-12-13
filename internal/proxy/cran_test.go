@@ -350,6 +350,10 @@ func TestCRAN_ArchiveListingIsMirroredWithoutHeldVersions(t *testing.T) {
 		if got := pkgcran.Listing(w.Body.Bytes()); strings.Join(got, " ") != "glue_1.6.0.tar.gz glue_1.7.0.tar.gz" {
 			t.Fatalf("Archive/glue/ lists %q", got)
 		}
+
+		if strings.Contains(w.Body.String(), "openartifact") {
+			t.Fatalf("the cache's own mark reached the client:\n%s", w.Body)
+		}
 	}
 
 	if n := up.hitsOf("src/contrib/Archive/glue/"); n != 1 {
@@ -443,23 +447,64 @@ func TestCRAN_VersionsAreTheIndexAndTheArchiveListing(t *testing.T) {
 	}
 }
 
-func TestCRAN_VersionsNeedAnArchiveListingNoOlderThanTheIndex(t *testing.T) {
-	f, _ := cranFixture(t)
+func TestCRAN_VersionsNeedAListingThatGoesWithTheCachedIndex(t *testing.T) {
+	f, up := cranFixture(t)
 	ctx := context.Background()
 
-	f.do(http.MethodGet, "src/contrib/PACKAGES")
+	// The listing is fetched before any index is cached, the 404 is stored
+	// before the index is: neither can be combined with it.
 	f.do(http.MethodGet, "src/contrib/Archive/glue/")
+	f.do(http.MethodGet, "src/contrib/PACKAGES")
 	f.do(http.MethodGet, "src/contrib/Archive/zeta/")
-
-	// Both fetched before the index was: CRAN may have moved the version the
-	// index used to list into the Archive since.
-	backdateCRAN(t, f, "src/contrib/Archive/glue/", time.Hour)
 	backdateCRAN(t, f, "src/contrib/Archive/zeta/", time.Hour)
 
 	for _, pkg := range []string{"glue", "zeta"} {
 		if list, ok := f.svc.CachedVersions(ctx, f.repo, pkg); ok {
-			t.Errorf("%s: versions %q from a listing older than the index", pkg, cranVersionList(list))
+			t.Errorf("%s: versions %q from a listing that does not go with the index", pkg, cranVersionList(list))
 		}
+	}
+
+	// Requesting them again fetches them again, and then they answer.
+	f.do(http.MethodGet, "src/contrib/Archive/glue/")
+	f.do(http.MethodGet, "src/contrib/Archive/zeta/")
+
+	if up.hitsOf("src/contrib/Archive/glue/") != 2 || up.hitsOf("src/contrib/Archive/zeta/") != 2 {
+		t.Errorf(
+			"upstream hits glue %d, zeta %d; want 2 each",
+			up.hitsOf("src/contrib/Archive/glue/"),
+			up.hitsOf("src/contrib/Archive/zeta/"),
+		)
+	}
+
+	for _, tc := range []struct{ pkg, want string }{{"glue", "1.6.0 1.7.0 1.8.0"}, {"zeta", "0.1"}} {
+		if list, ok := f.svc.CachedVersions(ctx, f.repo, tc.pkg); !ok || cranVersionList(list) != tc.want {
+			t.Errorf("%s after the refresh: %q, %v; want %q", tc.pkg, cranVersionList(list), ok, tc.want)
+		}
+	}
+}
+
+func TestCRAN_AnUnchangedIndexKeepsTheListing(t *testing.T) {
+	f, up := cranFixture(t)
+	ctx := context.Background()
+
+	f.do(http.MethodGet, "src/contrib/PACKAGES")
+	f.do(http.MethodGet, "src/contrib/Archive/glue/")
+
+	// The index is fetched again and has not changed: the listing still goes with it.
+	expireCRAN(t, f, "src/contrib/PACKAGES.gz")
+	f.do(http.MethodGet, "src/contrib/PACKAGES")
+	f.do(http.MethodGet, "src/contrib/Archive/glue/")
+
+	if n := up.hitsOf("src/contrib/PACKAGES.gz"); n != 2 {
+		t.Fatalf("index fetched %d times, want 2", n)
+	}
+
+	if n := up.hitsOf("src/contrib/Archive/glue/"); n != 1 {
+		t.Errorf("listing fetched %d times, want 1", n)
+	}
+
+	if list, ok := f.svc.CachedVersions(ctx, f.repo, "glue"); !ok || cranVersionList(list) != "1.6.0 1.7.0 1.8.0" {
+		t.Errorf("versions %q, %v", cranVersionList(list), ok)
 	}
 }
 
@@ -494,15 +539,14 @@ func TestCRAN_VersionsFollowANewRelease(t *testing.T) {
 	up.set("src/contrib/PACKAGES.gz", cranIndex(t, [3]string{"glue", "1.9.0", "0"}, [3]string{"zeta", "0.1", "0"}))
 	up.set("src/contrib/Archive/glue/", cranApacheListing("glue", "glue_1.6.0.tar.gz", "glue_1.7.0.tar.gz", "glue_1.8.0.tar.gz"))
 
-	backdateCRAN(t, f, "src/contrib/Archive/glue/", time.Hour) // the listing was fetched well before the refresh
 	expireCRAN(t, f, "src/contrib/PACKAGES.gz")
 	f.do(http.MethodGet, "src/contrib/PACKAGES")
 
 	if list, ok := f.svc.CachedVersions(ctx, f.repo, "glue"); ok {
-		t.Fatalf("listing older than the refreshed index used: %q", cranVersionList(list))
+		t.Fatalf("listing fetched against the previous index used: %q", cranVersionList(list))
 	}
 
-	expireCRAN(t, f, "src/contrib/Archive/glue/")
+	// Still within its TTL, the listing is fetched again because the index changed.
 	f.do(http.MethodGet, "src/contrib/Archive/glue/")
 
 	if list, ok := f.svc.CachedVersions(ctx, f.repo, "glue"); !ok || cranVersionList(list) != "1.6.0 1.7.0 1.8.0 1.9.0" {
