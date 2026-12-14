@@ -1893,10 +1893,14 @@ func (h *RepositoriesHandler) servePackageDownload(
 		return
 	}
 
-	if r.Method == http.MethodGet && n == blob.Size && repo.RepoType == repotype.Hosted &&
-		(blob.Format == "conda" || blob.Format == "pypi") {
+	if r.Method == http.MethodGet && n == blob.Size && tracksFileDownloads(repo, blob.Format) {
 		h.db.CountFileDownload(blob.ID)
 	}
+}
+
+// Only expose totals where the native and generic download paths both count files.
+func tracksFileDownloads(repo *models.Repository, format string) bool {
+	return repo.RepoType == repotype.Hosted && (format == "conda" || format == "pypi")
 }
 
 // downloadContentType returns the blob's stored media type, or

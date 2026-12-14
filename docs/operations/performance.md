@@ -156,11 +156,12 @@ Read and write timeouts default to 0 so large uploads and downloads are never cu
 
 ### Download counters
 
-Hosted Conda and PyPI repositories show `download_count` per file in the artifact overview metadata. A complete streamed GET or a presigned redirect counts once. A redirect does not confirm that the client finished downloading. Counts start when tracking is enabled and exclude past downloads.
+In hosted Conda and PyPI repositories, open **Files** to see downloads for each file. **Overview** shows `download_count` for the primary file only. A complete streamed GET or a presigned redirect counts once. A redirect does not confirm that the client finished downloading. Counts start when tracking is enabled and exclude past downloads.
 
 Cargo, NuGet, APK, Nix and Terraform count every download in `package_files.download_count`. A download only increments an in-memory counter; one batched `UPDATE` per `DB_DOWNLOAD_COUNT_FLUSH_INTERVAL` (default 5 seconds, or earlier when 10,000 distinct files are waiting) adds the deltas to the rows. A hot file therefore costs one row update per interval instead of one per download.
 
-- Counters are eventually consistent: a download shows up in the API and the web UI within one interval, not at once.
+- The API returns updated counts after the next successful database flush. Reload an open artifact page after the flush to see them.
+- After upgrading, reload any open tabs before downloading. An older web client can send two unmarked GETs for a single click, both of which count if they complete.
 - A clean shutdown flushes the pending counts. A crash or `kill -9` loses the counts since the last flush, at most one interval.
 - Replicas flush independently and add their deltas, so the totals add up across replicas.
 - Memory is bounded: at most 100,000 distinct files wait for a flush. If the database is unreachable the counts are kept and retried; counts for further files beyond the bound are dropped.

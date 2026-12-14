@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 8d2306bb7738018098df654392a16fe68e6a83f2695e2d3ed584b79195abc214 -->
+<!-- English source sha256: 3a02058387b1c8f996e9b84e9392e0fd1b5529fd8ea3d805e222104655eb5893 -->
 
 # 性能
 
@@ -160,11 +160,12 @@ bench-out/oabench load -state bench-out/state.json \
 
 ### 下载计数器
 
-Conda 和 PyPI 托管仓库在制品概览的元数据中显示每个文件的 `download_count`。服务端完整传输一次 GET 响应或发出一次预签名重定向，各计一次。重定向无法确认客户端下载完成。启用统计前的下载不会补计。
+在 Conda 和 PyPI 托管仓库中，打开「文件」可查看每个文件的下载次数。「概览」中的 `download_count` 只对应主文件。服务端完整传输一次 GET 响应或发出一次预签名重定向，各计一次。重定向无法确认客户端下载完成。启用统计前的下载不会补计。
 
 Cargo、NuGet、APK、Nix 和 Terraform 会在 `package_files.download_count` 里统计每次下载。一次下载只递增内存中的计数器;每个 `DB_DOWNLOAD_COUNT_FLUSH_INTERVAL`(默认 5 秒,或有 10,000 个不同文件在等待时更早)做一次批量 `UPDATE`,把增量加到行上。因此一个热门文件每个间隔只花一次行更新,而不是每次下载一次。
 
-- 计数器是最终一致的:一次下载会在一个间隔内出现在 API 和 Web UI 里,而不是立刻。
+- 下次成功写入数据库后，API 就会返回更新后的计数。已打开的制品页面需要在写入后刷新才能看到新数据。
+- 升级后，请先刷新已打开的标签页再下载。旧版网页可能为一次点击发送两次未标记的 GET 请求，如果都传输完成，就会计数两次。
 - 正常关闭会冲刷待处理的计数。崩溃或 `kill -9` 会丢失自上次冲刷以来的计数,最多一个间隔。
 - 副本各自独立冲刷并累加自己的增量,所以总数在副本之间会累加起来。
 - 内存有界:最多 100,000 个不同文件等待冲刷。数据库不可达时计数会被保留并重试;超过上限的更多文件的计数会被丢弃。

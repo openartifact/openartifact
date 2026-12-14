@@ -1833,6 +1833,11 @@
                   "type": "integer",
                   "format": "int64"
                 },
+                "download_count": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Cumulative downloads of this file in hosted Conda and PyPI repositories. Omitted when not tracked."
+                },
                 "sha256": {
                   "type": "string"
                 }

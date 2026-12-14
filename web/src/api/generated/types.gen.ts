@@ -863,6 +863,10 @@ export type PackageDetail = {
         filename: string;
         arch: string;
         size: number;
+        /**
+         * Cumulative downloads of this file in hosted Conda and PyPI repositories. Omitted when not tracked.
+         */
+        download_count?: number;
         sha256: string;
     }>;
     /**
