@@ -39,6 +39,7 @@ import (
 // HTTPStore is the part of the database HTTPHandler needs.
 type HTTPStore interface {
 	quarantine.Checker
+	CountFileDownload(fileID string)
 	BlobReferenceCount(ctx context.Context, sha256 string) (int, error)
 	CreatePyPIPackage(ctx context.Context, pkg *models.PyPIPackage) error
 	DecrementStorageUsage(ctx context.Context, repoID string, sizeBytes int64, artifactCount int) error
@@ -215,6 +216,7 @@ func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 		r,
 		presign.Blob{SHA256: pkg.SHA256Digest, Size: pkg.SizeBytes, Filename: pkg.Filename, ContentType: "application/octet-stream"},
 	) {
+		h.DB.CountFileDownload(pkg.ID)
 		return
 	}
 
@@ -232,8 +234,14 @@ func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Length", strconv.FormatInt(pkg.SizeBytes, 10))
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": pkg.Filename}))
 
-	if _, err := iocopy.Copy(w, rc); err != nil {
+	n, err := iocopy.Copy(w, rc)
+	if err != nil {
 		h.Log.Errorw("failed to write file response", "filename", filename, "error", err)
+		return
+	}
+
+	if r.Method == http.MethodGet && n == pkg.SizeBytes {
+		h.DB.CountFileDownload(pkg.ID)
 	}
 }
 

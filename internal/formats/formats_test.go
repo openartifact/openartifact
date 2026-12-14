@@ -293,3 +293,19 @@ func TestFederationQuarantineKeys(t *testing.T) {
 		}
 	}
 }
+
+func TestDownloadCountMetadata(t *testing.T) {
+	for _, format := range []string{"conda", "pypi"} {
+		st, ok := storage.Lookup(format)
+		if !ok {
+			t.Fatalf("missing storage descriptor for %s", format)
+		}
+
+		for _, count := range []string{"0", "42"} {
+			doc := storage.Document{Columns: []byte(`{"download_count":` + count + `}`)}
+			if got := st.Detail.Resolve(doc).Info["download_count"]; got != count {
+				t.Errorf("%s download_count = %q, want %s", format, got, count)
+			}
+		}
+	}
+}

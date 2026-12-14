@@ -39,6 +39,7 @@ const maxCondaUploadBytes = 500 << 20
 // HTTPStore is the part of the database HTTPHandler needs.
 type HTTPStore interface {
 	quarantine.Checker
+	CountFileDownload(fileID string)
 	BlobReferenceCount(ctx context.Context, sha256 string) (int, error)
 	CondaRepodataStamp(ctx context.Context, repoID string, platform string) (string, error)
 	CreateCondaPackage(ctx context.Context, pkg *models.CondaPackage) error
@@ -266,6 +267,7 @@ func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 		r,
 		presign.Blob{SHA256: pkg.BlobKey, Size: pkg.SizeBytes, Filename: filename, ContentType: "application/octet-stream"},
 	) {
+		h.DB.CountFileDownload(pkg.ID)
 		return
 	}
 
@@ -283,7 +285,15 @@ func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Length", strconv.FormatInt(pkg.SizeBytes, 10))
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
 	w.WriteHeader(http.StatusOK)
-	_, _ = iocopy.Copy(w, blob)
+	n, err := iocopy.Copy(w, blob)
+	if err != nil {
+		h.Log.Errorw("failed to write file response", "filename", filename, "error", err)
+		return
+	}
+
+	if r.Method == http.MethodGet && n == pkg.SizeBytes {
+		h.DB.CountFileDownload(pkg.ID)
+	}
 }
 
 // uploadFilename returns the file name an upload request names (query

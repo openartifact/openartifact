@@ -23899,6 +23899,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "preflight",
+            "in": "query",
+            "description": "Set to true to check access and get the filename without streaming or counting a download.",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -23909,6 +23917,16 @@
                 "schema": {
                   "type": "string",
                   "contentMediaType": "application/octet-stream"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Preflight succeeded. Content-Disposition supplies the filename.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }

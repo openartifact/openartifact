@@ -10,6 +10,7 @@ import (
 	"mime"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -55,6 +56,8 @@ type repoLifecycleDBStore interface {
 // repoLifecycleDB models a repository whose delete orphans one blob.
 type repoLifecycleDB struct {
 	repoLifecycleDBStore
+
+	downloads []string
 
 	repo        *models.Repository
 	blobs       map[string]*models.ComponentBlob // listing row id -> blob, all in repo
@@ -424,5 +427,64 @@ func TestRepositoryDownloadUnknownOrForeignIDIsNotFound(t *testing.T) {
 
 	if rw.Code != http.StatusNotFound || !strings.Contains(rw.Body.String(), "not_found") {
 		t.Fatalf("status %d body %q, want 404 not_found", rw.Code, rw.Body.String())
+	}
+}
+
+func (db *repoLifecycleDB) CountFileDownload(id string) {
+	db.downloads = append(db.downloads, id)
+}
+
+func TestRepositoryDownloadCounts(t *testing.T) {
+	for _, tc := range []struct {
+		format, kind string
+		want         []string
+	}{
+		{"conda", "hosted", []string{"file1"}},
+		{"pypi", "hosted", []string{"file1"}},
+		{"pypi", "proxy", nil},
+		{"npm", "hosted", nil},
+	} {
+		t.Run(tc.format+"/"+tc.kind, func(t *testing.T) {
+			blob := &models.ComponentBlob{ID: "file1", Format: tc.format, Filename: "pkg.bin", SHA256: "abc", Size: 3}
+			db := &repoLifecycleDB{
+				targets:     adminTargets(),
+				repo:        &models.Repository{ID: "repo-1", Name: "pkgs", Format: tc.format, RepoType: tc.kind},
+				blobs:       map[string]*models.ComponentBlob{"file1": blob},
+				quarantined: map[string]bool{},
+			}
+			log := newFixTestLogger(t)
+			store := &memBlobs{content: map[string]string{"abc": "xyz"}}
+			h := NewRepositoriesHandler(db, log, auth.NewEvaluator(db, log, false)).WithBlobStore(store)
+			router := chi.NewRouter()
+			router.Get("/api/v1/repositories/{name}/packages/{id}/download", h.handleDownloadPackage)
+
+			get := func(query string, status int) *httptest.ResponseRecorder {
+				t.Helper()
+				rw := httptest.NewRecorder()
+				url := "/api/v1/repositories/pkgs/packages/file1/download" + query
+				router.ServeHTTP(rw, adminRequest(nil, http.MethodGet, url, ""))
+				if rw.Code != status {
+					t.Fatalf("status = %d, want %d", rw.Code, status)
+				}
+				return rw
+			}
+
+			probe := get("?preflight=true", http.StatusNoContent)
+			if probe.Body.Len() != 0 || !strings.Contains(probe.Header().Get("Content-Disposition"), "pkg.bin") || len(db.downloads) != 0 {
+				t.Fatal("preflight should return only the filename without counting")
+			}
+			if get("", http.StatusOK).Body.String() != "xyz" || !slices.Equal(db.downloads, tc.want) {
+				t.Fatalf("download count records = %v, want %v", db.downloads, tc.want)
+			}
+
+			store.content["abc"] = "xy"
+			get("", http.StatusOK)
+			db.quarantined["file1"] = true
+			get("?preflight=true", http.StatusForbidden)
+			get("", http.StatusForbidden)
+			if !slices.Equal(db.downloads, tc.want) {
+				t.Fatal("short or quarantined downloads must not count")
+			}
+		})
 	}
 }

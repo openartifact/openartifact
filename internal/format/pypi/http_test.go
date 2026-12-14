@@ -32,6 +32,10 @@ type policyDB struct {
 	lister policytest.Lister
 }
 
+func (d *pypiDB) CountFileDownload(id string) {
+	d.downloads = append(d.downloads, id)
+}
+
 // ListLicensePolicies answers the case's policies; the double has its own, so the embedded
 // Lister would be ambiguous.
 func (d policyDB) ListLicensePolicies(ctx context.Context, repoID string) ([]*models.LicensePolicy, error) {
@@ -41,6 +45,8 @@ func (d policyDB) ListLicensePolicies(ctx context.Context, repoID string) ([]*mo
 type pypiDB struct {
 	*formattest.DB
 	quotaFake
+
+	downloads []string
 
 	pkgs      []*models.PyPIPackage
 	createErr error
@@ -738,5 +744,32 @@ func TestUploadJoinsExistingReleaseOfEqualVersion(t *testing.T) {
 
 	if want := []string{"1.0", "1.0", "1.1"}; !slices.Equal(versions, want) {
 		t.Fatalf("stored versions = %v, want %v", versions, want)
+	}
+}
+
+func TestCountCompleteDownloads(t *testing.T) {
+	h, db, bs, _ := newTestHandler(t)
+	db.pkgs = []*models.PyPIPackage{{
+		ID: "file1", Name: "demo", Version: "1.0",
+		Filename: "demo-1.0.tar.gz", SHA256Digest: "abc", SizeBytes: 3,
+	}}
+	for _, body := range []string{"xy", "xyz", "xyz"} {
+		bs.Blobs["abc"] = []byte(body)
+		req := formattest.Request(http.MethodGet, "/repos/myrepo/files/demo-1.0.tar.gz", nil)
+		w := formattest.Do(register(h), req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d", w.Code)
+		}
+	}
+
+	if !slices.Equal(db.downloads, []string{"file1", "file1"}) {
+		t.Fatalf("counted files = %v, want two complete downloads of file1", db.downloads)
+	}
+
+	h.BlobStore = &formattest.RedirectStore{BlobStore: bs}
+	req := formattest.Request(http.MethodGet, "/repos/myrepo/files/demo-1.0.tar.gz", nil)
+	w := formattest.Do(register(h), req)
+	if w.Code != http.StatusTemporaryRedirect || !slices.Equal(db.downloads, []string{"file1", "file1", "file1"}) {
+		t.Fatalf("presigned download: status %d, files %v", w.Code, db.downloads)
 	}
 }

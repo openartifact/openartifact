@@ -39,6 +39,7 @@ func condaStorage() storage.Storage {
 		Detail: storage.Detail{
 			MD5: fromC("md5"),
 			Info: []storage.InfoField{
+				entry("download_count", fromK("download_count")),
 				entry("build_string", fromV("build_string")), entry("build_number", fromF("build_number")),
 				entry("extension", fromF("extension")), entry("timestamp_ms", fromF("timestamp_ms")),
 			},

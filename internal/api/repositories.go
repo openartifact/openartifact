@@ -77,6 +77,7 @@ type RepositoriesStore interface {
 	quarantine.Checker
 	collectOrphansAsyncStore
 	reclaimMetadataBlobsStore
+	CountFileDownload(fileID string)
 	ArtifactSecurity(ctx context.Context, repoID string, artifactIDs []string) (map[string]models.ArtifactSecurity, error)
 	CreateProjectRepository(ctx context.Context, repo *models.Repository, memberIDs []string, maxRepositories int) error
 	CreateRepositoryWithMembers(ctx context.Context, repo *models.Repository, memberIDs []string) error
@@ -1849,7 +1850,16 @@ func (h *RepositoriesHandler) handleDownloadPackage(w http.ResponseWriter, r *ht
 		return
 	}
 
-	reader, err := h.blobStore.Get(ctx, blob.SHA256)
+	h.servePackageDownload(w, r, repo, blob)
+}
+
+func (h *RepositoriesHandler) servePackageDownload(
+	w http.ResponseWriter,
+	r *http.Request,
+	repo *models.Repository,
+	blob *models.ComponentBlob,
+) {
+	reader, err := h.blobStore.Get(r.Context(), blob.SHA256)
 	if err != nil {
 		h.log.Errorw("download package: blob read failed", "package_id", blob.ID, "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to read package")
@@ -1863,12 +1873,29 @@ func (h *RepositoriesHandler) handleDownloadPackage(w http.ResponseWriter, r *ht
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": downloadFilename(blob)}))
 
+	// The browser checks access and gets the filename before starting the real
+	// download. Even a small file can finish streaming before a client aborts.
+	if r.URL.Query().Get("preflight") == "true" {
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
 	if blob.Size > 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(blob.Size, 10))
 	}
 
-	if _, err := iocopy.Copy(w, reader); err != nil && !errors.Is(err, context.Canceled) {
-		h.log.Errorw("download package: write failed", "package_id", blob.ID, "error", err)
+	n, err := iocopy.Copy(w, reader)
+	if err != nil {
+		if !errors.Is(err, context.Canceled) {
+			h.log.Errorw("download package: write failed", "package_id", blob.ID, "error", err)
+		}
+		return
+	}
+
+	if r.Method == http.MethodGet && n == blob.Size && repo.RepoType == repotype.Hosted &&
+		(blob.Format == "conda" || blob.Format == "pypi") {
+		h.db.CountFileDownload(blob.ID)
 	}
 }
 
