@@ -10,7 +10,7 @@
 #   docker.io/library/postgres:18  ->  <mirror>/docker-io/library/postgres:18
 #   ghcr.io/dexidp/dex:v2          ->  <mirror>/ghcr-io/dexidp/dex:v2
 #
-# - Builds (docker build, make docker-build, compose --build) run on the
+# - Builds (docker buildx build, make docker-build, compose --build) run on the
 #   BuildKit builder `oa-mirror`, which tries the mirror of every registry in
 #   OA_REGISTRY_MIRRORED first and the registry itself after.
 # - Pulls of the daemon (docker run, compose, testcontainers) go through
@@ -32,7 +32,110 @@ if [ -f "$here/.env" ]; then
 fi
 
 mirror=${OA_REGISTRY_MIRROR:-}
+state=${XDG_STATE_HOME:-$HOME/.local/state}/openartifact
+mkdir -p "$state"
+
+stop_proxy() {
+	local pids=()
+	local pid
+	local proxy_bin
+	local proc_exe
+
+	proxy_bin=$(readlink -f "$(command -v oa-registry-proxy)")
+	if [ -f "$state/registry-proxy.pid" ]; then
+		read -r pid <"$state/registry-proxy.pid"
+		if [[ "$pid" =~ ^[0-9]+$ ]] && [ "$(readlink -f "/proc/$pid/exe" 2>/dev/null || true)" = "$proxy_bin" ]; then
+			pids+=("$pid")
+		fi
+	fi
+
+	for proc_exe in /proc/[0-9]*/exe; do
+		if [ "$(readlink -f "$proc_exe" 2>/dev/null || true)" = "$proxy_bin" ]; then
+			pid=${proc_exe#/proc/}
+			pid=${pid%/exe}
+			pids+=("$pid")
+		fi
+	done
+
+	if ((${#pids[@]})); then
+		mapfile -t pids < <(printf '%s\n' "${pids[@]}" | sort -un)
+		kill -TERM "${pids[@]}" 2>/dev/null || true
+		for pid in "${pids[@]}"; do
+			for _ in $(seq 1 20); do
+				kill -0 "$pid" 2>/dev/null || break
+				sleep 0.1
+			done
+			if kill -0 "$pid" 2>/dev/null; then
+				echo "registry mirror: proxy process $pid did not exit" >&2
+				return 1
+			fi
+		done
+	fi
+	rm -f "$state/registry-proxy.pid"
+}
+
+set_daemon_mirror() {
+	local mirror_url=$1
+	local daemon_config=/etc/docker/daemon.json
+	local desired
+	local daemon_pid
+	local changed=0
+
+	desired=$(mktemp)
+	if [ -f "$daemon_config" ]; then
+		if [ -n "$mirror_url" ]; then
+			sudo jq --arg url "$mirror_url" '.["registry-mirrors"] = [$url]' "$daemon_config" >"$desired"
+		else
+			sudo jq 'del(.["registry-mirrors"])' "$daemon_config" >"$desired"
+		fi
+	else
+		printf '{}\n' >"$desired"
+	fi
+
+	if ! sudo cmp -s "$desired" "$daemon_config"; then
+		sudo install -m 0644 "$desired" "$daemon_config"
+		changed=1
+	fi
+
+	daemon_pid=$(pgrep -xo dockerd || true)
+	if [ -z "$daemon_pid" ]; then
+		rm -f "$desired"
+		return
+	fi
+	if [ "$changed" -eq 1 ]; then
+		sudo kill -HUP "$daemon_pid"
+	fi
+
+	for _ in $(seq 1 30); do
+		local active_mirrors
+		if ! active_mirrors=$(docker info --format '{{range .RegistryConfig.Mirrors}}{{println .}}{{end}}' 2>/dev/null); then
+			sleep 1
+			continue
+		fi
+		if [ -n "$mirror_url" ] &&
+			{ grep -Fxq "$mirror_url" <<<"$active_mirrors" || grep -Fxq "${mirror_url%/}/" <<<"$active_mirrors"; }; then
+			rm -f "$desired"
+			return
+		elif [ -z "$mirror_url" ] && ! grep -Fq '127.0.0.1:5001' <<<"$active_mirrors"; then
+			rm -f "$desired"
+			return
+		fi
+		sleep 1
+	done
+	rm -f "$desired"
+	echo "registry mirror: dockerd did not apply the registry mirror configuration" >&2
+	return 1
+}
+
+config=$state/buildkitd.toml
 if [ -z "$mirror" ]; then
+	set_daemon_mirror ""
+	stop_proxy
+	if docker buildx inspect oa-mirror >/dev/null 2>&1; then
+		docker buildx use --default default
+		docker buildx rm -f oa-mirror >/dev/null
+	fi
+	rm -f "$config" "$config.new"
 	echo "registry mirror: none set in .devcontainer/.env; images are pulled from their registries"
 	exit 0
 fi
@@ -47,18 +150,19 @@ else
 fi
 
 # docker.io for the daemon: registry-mirrors in /etc/docker/daemon.json points at this.
-state=${XDG_STATE_HOME:-$HOME/.local/state}/openartifact
-mkdir -p "$state"
-pkill -x oa-registry-proxy 2>/dev/null || true # it may run with old settings
+stop_proxy
 OA_REGISTRY_MIRROR=$mirror nohup oa-registry-proxy >>"$state/registry-proxy.log" 2>&1 &
+proxy_pid=$!
+printf '%s\n' "$proxy_pid" >"$state/registry-proxy.pid"
 for _ in $(seq 1 20); do curl -fs http://127.0.0.1:5001/v2/ >/dev/null && break; sleep 0.5; done
 curl -fs http://127.0.0.1:5001/v2/ >/dev/null || {
 	echo "registry mirror: oa-registry-proxy did not start, see $state/registry-proxy.log" >&2
+	rm -f "$state/registry-proxy.pid"
 	exit 1
 }
+set_daemon_mirror http://127.0.0.1:5001
 
 # Builds: a BuildKit builder with a mirror per registry.
-config=$state/buildkitd.toml
 {
 	echo "# Written by .devcontainer/registry-mirror.sh"
 	for registry in ${OA_REGISTRY_MIRRORED:-docker.io quay.io ghcr.io gcr.io dhi.io mcr.microsoft.com registry.k8s.io public.ecr.aws}; do

@@ -24,7 +24,7 @@ const PACKAGES = [
 
 const IMAGE_DIGEST = `sha256:${'c'.repeat(64)}`
 const IMAGE = [
-  { id: 'img-1', name: 'team/web', version: '1.0', format: 'docker', filename: '', sha256: 'c'.repeat(64), created_at: '2026-02-01T00:00:00Z' },
+  { id: 'img-1', name: 'team/web', version: '1.0', format: 'docker', filename: IMAGE_DIGEST, sha256: 'c'.repeat(64), created_at: '2026-02-01T00:00:00Z' },
 ]
 
 const DOC = {

@@ -115,7 +115,12 @@ func (h *VulnHandler) announceScan(ctx context.Context, res *models.VulnScanResu
 		}
 
 		for _, tag := range tags {
-			subject := tag.Image
+			pkg := repo.Name
+			if tag.Image != "" {
+				pkg += "/" + tag.Image
+			}
+
+			subject := pkg
 			if tag.Name != "" {
 				subject += " " + tag.Name
 			}
@@ -124,7 +129,7 @@ func (h *VulnHandler) announceScan(ctx context.Context, res *models.VulnScanResu
 			auditLog.Log(ctx, audit.AuditEvent{
 				Action: audit.ActionScanVulnDetected, ActorType: "system", Actor: "vulnerability-scanner",
 				RepositoryID: &repo.ID, ResourceType: &resourceType, ResourceID: &resourceID,
-				Details: details, Package: tag.Image, Version: tag.Name, Subject: subject,
+				Details: details, Package: pkg, Version: tag.Name, Subject: subject,
 			})
 		}
 

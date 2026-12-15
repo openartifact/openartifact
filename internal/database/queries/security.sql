@@ -43,10 +43,12 @@ WITH q_candidates AS MATERIALIZED (
 )
 SELECT p.kind, p.id, p.repository_id, p.repository_name, p.repository_format, p.artifact_id,
        CASE WHEN docker_tag.package_name IS NOT NULL THEN docker_tag.package_name
-            WHEN p.repository_format = 'docker' AND p.package_name = p.artifact_id THEN ''
+            WHEN p.repository_format = 'docker' AND p.package_name = p.artifact_id
+                 AND p.artifact_id ~ '^sha256:[0-9a-f]{64}$' THEN ''
             ELSE p.package_name END::text AS package_name,
        CASE WHEN docker_tag.package_name IS NOT NULL THEN docker_tag.package_version
-            WHEN p.repository_format = 'docker' AND p.package_name = p.artifact_id THEN ''
+            WHEN p.repository_format = 'docker' AND p.package_name = p.artifact_id
+                 AND p.artifact_id ~ '^sha256:[0-9a-f]{64}$' THEN ''
             ELSE p.package_version END::text AS package_version,
        p.scanner, p.scan_status, p.critical, p.high, p.medium, p.low,
        p.quarantined, p.status, p.vex_rank, p.severity_rank, p.kev_count, p.max_epss, p.metadata_only, p.sort_rank, p.scanned_at,

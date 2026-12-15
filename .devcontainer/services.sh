@@ -49,13 +49,15 @@ up_postgres() {
 }
 
 up_garage() {
-	if exists "$GARAGE"; then
-		docker start "$GARAGE" >/dev/null
-		return
-	fi
-
 	mkdir -p "$(dirname "$GARAGE_CONF")"
-	cat >"$GARAGE_CONF" <<EOF
+	if exists "$GARAGE"; then
+		if [ ! -f "$GARAGE_CONF" ]; then
+			echo "services: Garage exists but its persisted configuration is missing: $GARAGE_CONF" >&2
+			exit 1
+		fi
+		docker start "$GARAGE" >/dev/null
+	elif [ ! -f "$GARAGE_CONF" ]; then
+		cat >"$GARAGE_CONF" <<EOF
 metadata_dir = "/var/lib/garage/meta"
 data_dir = "/var/lib/garage/data"
 db_engine = "sqlite"
@@ -70,19 +72,33 @@ root_domain = ".s3.garage.localhost"
 [admin]
 api_bind_addr = "[::]:3903"
 EOF
-	# The Docker daemon runs in this container, so the path is the same for it.
-	docker run -d --name "$GARAGE" --restart unless-stopped -p 127.0.0.1:3900:3900 \
-		-v "$GARAGE_CONF":/etc/garage.toml:ro -v oa-test-garage:/var/lib/garage \
-		"$GARAGE_IMAGE" >/dev/null
+	fi
+
+	if ! exists "$GARAGE"; then
+		# The Docker daemon runs in this container, so the path is the same for it.
+		docker run -d --name "$GARAGE" --restart unless-stopped -p 127.0.0.1:3900:3900 \
+			-v "$GARAGE_CONF":/etc/garage.toml:ro -v oa-test-garage:/var/lib/garage \
+			"$GARAGE_IMAGE" >/dev/null
+	fi
 
 	local g=(docker exec "$GARAGE" /garage)
 	for _ in $(seq 1 30); do "${g[@]}" status >/dev/null 2>&1 && break; sleep 1; done
+	local garage_status
+	garage_status=$("${g[@]}" status)
 	local node
 	node=$("${g[@]}" node id -q | cut -d@ -f1)
-	"${g[@]}" layout assign -z dc1 -c 1G "$node" >/dev/null
-	"${g[@]}" layout apply --version 1 >/dev/null
-	"${g[@]}" bucket create "$TEST_S3_BUCKET" >/dev/null
-	"${g[@]}" key import --yes -n dev "$TEST_S3_ACCESS_KEY" "$TEST_S3_SECRET_KEY" >/dev/null
+	local node_row
+	node_row=$(grep -F "${node:0:16}" <<<"$garage_status" || true)
+	if [ -z "$node_row" ]; then
+		echo "services: Garage node $node is missing from status" >&2
+		exit 1
+	fi
+	if grep -Fq "NO ROLE ASSIGNED" <<<"$node_row"; then
+		"${g[@]}" layout assign -z dc1 -c 1G "$node" >/dev/null
+		"${g[@]}" layout apply --version 1 >/dev/null
+	fi
+	"${g[@]}" bucket info "$TEST_S3_BUCKET" >/dev/null 2>&1 || "${g[@]}" bucket create "$TEST_S3_BUCKET" >/dev/null
+	"${g[@]}" key info dev >/dev/null 2>&1 || "${g[@]}" key import --yes -n dev "$TEST_S3_ACCESS_KEY" "$TEST_S3_SECRET_KEY" >/dev/null
 	"${g[@]}" bucket allow --read --write --owner "$TEST_S3_BUCKET" --key dev >/dev/null
 }
 

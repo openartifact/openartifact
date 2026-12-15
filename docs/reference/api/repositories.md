@@ -136,7 +136,7 @@ Audit events recorded against one repository, newest first, with actor and subje
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `name` | path | string | yes | - |
-| `category` | query | string | no | Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only). |
+| `category` | query | string | no | Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine`, `scans` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only). |
 | `package_name` | query | string | no | Exact package name as recorded with the event. |
 | `version` | query | string | no | Exact version as recorded with the event. |
 | `actor` | query | string | no | Case-insensitive substring of the actor name or actor id. |

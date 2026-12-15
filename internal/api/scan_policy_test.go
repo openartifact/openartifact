@@ -169,9 +169,17 @@ func (db *scanPolicyDB) CreateVulnScanResult(_ context.Context, r *models.VulnSc
 	return nil
 }
 
+func (db *scanPolicyDB) StartVulnScanAttempt(ctx context.Context, r *models.VulnScanResult, _ *time.Time) error {
+	return db.CreateVulnScanResult(ctx, r)
+}
+
 // GetVulnScanResult reports no earlier scan: every scan in these tests is
 // the artifact's first.
 func (db *scanPolicyDB) GetVulnScanResult(context.Context, string, string) (*models.VulnScanResult, error) {
+	return nil, nil
+}
+
+func (db *scanPolicyDB) GetVulnScanResultByScanner(context.Context, string, string, string) (*models.VulnScanResult, error) {
 	return nil, nil
 }
 
@@ -180,6 +188,21 @@ func (db *scanPolicyDB) UpdateVulnScanResult(_ context.Context, r *models.VulnSc
 	db.updated <- &cp
 
 	return nil
+}
+
+func (db *scanPolicyDB) DeleteVulnScanResultForAttempt(context.Context, string, string, string) error {
+	return nil
+}
+
+func (db *scanPolicyDB) RestoreVulnScanResultForAttempt(context.Context, *models.VulnScanResult, string) error {
+	return nil
+}
+
+func (db *scanPolicyDB) UpdateVulnScanResultForAttempt(_ context.Context, r *models.VulnScanResult) (bool, error) {
+	cp := *r
+	db.updated <- &cp
+
+	return true, nil
 }
 
 // stubScanner is a vuln.ScannerBackend with a canned answer.
@@ -372,6 +395,92 @@ func TestVulnScan_FailureIsRecordedNotClean(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+type scanAttemptDB struct {
+	VulnStore
+
+	current *models.VulnScanResult
+}
+
+func (db *scanAttemptDB) GetVulnScanResultByScanner(context.Context, string, string, string) (*models.VulnScanResult, error) {
+	cp := *db.current
+	return &cp, nil
+}
+
+func (db *scanAttemptDB) StartVulnScanAttempt(_ context.Context, result *models.VulnScanResult, _ *time.Time) error {
+	if db.current.ScanStatus == "scanning" {
+		return database.ErrVulnScanConflict
+	}
+	result.ID = db.current.ID
+	cp := *result
+	db.current = &cp
+	return nil
+}
+
+func (db *scanAttemptDB) RestoreVulnScanResultForAttempt(_ context.Context, before *models.VulnScanResult, attemptID string) error {
+	if db.current.AttemptID == attemptID {
+		cp := *before
+		db.current = &cp
+	}
+	return nil
+}
+
+func TestStoreScanningDoesNotRestoreOverASupersedingAttempt(t *testing.T) {
+	prior := &models.VulnScanResult{
+		ID: testScanID, RepositoryID: testRepoID, ArtifactID: "artifact", PackageName: "pkg", PackageVersion: "1",
+		Ecosystem: "npm", Scanner: "osv", ScanStatus: "completed", Vulnerabilities: []models.Vulnerability{{ID: "GHSA-old"}},
+		VulnCount: 1,
+	}
+	db := &scanAttemptDB{current: prior}
+	h := &VulnHandler{db: db}
+	scan := &models.VulnScanResult{
+		RepositoryID: testRepoID, ArtifactID: "artifact", PackageName: "pkg", PackageVersion: "1",
+		Ecosystem: "npm", Scanner: "osv", ScanStatus: "scanning",
+	}
+
+	undo, err := h.storeScanning(t.Context(), scan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scan.ID != prior.ID || scan.PackageName != prior.PackageName || scan.VulnCount != prior.VulnCount || scan.AttemptID == "" {
+		t.Fatalf("same-identity rescan did not reuse stored findings and package identity: %+v", scan)
+	}
+
+	newer := *db.current
+	newer.AttemptID = ""
+	newer.ScanStatus = "completed"
+	newer.Vulnerabilities = []models.Vulnerability{{ID: "GHSA-new"}}
+	newer.PackageName = "new-package"
+	db.current = &newer
+
+	if err := undo(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if db.current.PackageName != "new-package" || db.current.Vulnerabilities[0].ID != "GHSA-new" || db.current.ScanStatus != "completed" {
+		t.Fatalf("stale rollback replaced the superseding scan: %+v", db.current)
+	}
+}
+
+func TestStoreScanningUsesTheRequestedPackageIdentity(t *testing.T) {
+	prior := &models.VulnScanResult{
+		ID: testScanID, RepositoryID: testRepoID, ArtifactID: "artifact", PackageName: "old-package", PackageVersion: "1",
+		Ecosystem: "npm", Scanner: "osv", ScanStatus: "completed", Vulnerabilities: []models.Vulnerability{{ID: "GHSA-old"}},
+		VulnCount: 1,
+	}
+	db := &scanAttemptDB{current: prior}
+	h := &VulnHandler{db: db}
+	scan := &models.VulnScanResult{
+		RepositoryID: testRepoID, ArtifactID: "artifact", PackageName: "new-package", PackageVersion: "2",
+		Ecosystem: "npm", Scanner: "osv", ScanStatus: "scanning",
+	}
+
+	if _, err := h.storeScanning(t.Context(), scan); err != nil {
+		t.Fatal(err)
+	}
+	if scan.PackageName != "new-package" || scan.PackageVersion != "2" || scan.VulnCount != 0 || len(scan.Vulnerabilities) != 0 {
+		t.Fatalf("rescan did not use the requested package identity and fresh findings: %+v", scan)
 	}
 }
 

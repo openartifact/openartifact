@@ -29,6 +29,7 @@ type Vulnerability struct {
 // VulnScanResult represents a vulnerability scan result for an artifact.
 type VulnScanResult struct {
 	ID              string
+	AttemptID       string
 	RepositoryID    string
 	ArtifactID      string
 	PackageName     string

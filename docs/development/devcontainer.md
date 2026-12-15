@@ -44,7 +44,7 @@ make vet vet-tags lint       # vet and golangci-lint (lint job)
 make generate docs-gen       # then `git status`: CI fails on drift
 make deadcode
 reuse lint                   # reuse job
-cd web && bun run typecheck && bun test && bun run build    # web job
+(cd web && bun run typecheck && bun test && bun run build)  # web job
 make test-integration        # integration job
 ```
 

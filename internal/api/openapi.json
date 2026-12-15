@@ -19320,7 +19320,7 @@
           {
             "name": "category",
             "in": "query",
-            "description": "Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only).",
+            "description": "Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine`, `scans` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only).",
             "schema": {
               "type": "string"
             }

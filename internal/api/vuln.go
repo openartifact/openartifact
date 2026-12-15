@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/openartifact/openartifact/internal/api/responses"
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/bgtask"
@@ -34,7 +35,9 @@ import (
 type VulnStore interface {
 	repoAccessStore
 	CreateVulnScanResult(ctx context.Context, result *models.VulnScanResult) error
+	StartVulnScanAttempt(ctx context.Context, result *models.VulnScanResult, expectedUpdatedAt *time.Time) error
 	DeleteVulnScanResult(ctx context.Context, repoID string, id string) error
+	DeleteVulnScanResultForAttempt(ctx context.Context, repoID, id, attemptID string) error
 	GetComponentByID(ctx context.Context, id string) (*models.Component, error)
 	GetRepositoryByID(ctx context.Context, id string) (*models.Repository, error)
 	GetDebPackageByID(ctx context.Context, id string) (*models.DebPackage, error)
@@ -42,6 +45,7 @@ type VulnStore interface {
 	ListDockerTagsByDigest(ctx context.Context, repoID, digest string) ([]*models.DockerTag, error)
 	GetProxyCacheProvenance(ctx context.Context, repoID string, id string) (*models.ProxyCacheProvenance, error)
 	GetVulnScanResult(ctx context.Context, repoID string, artifactID string) (*models.VulnScanResult, error)
+	GetVulnScanResultByScanner(ctx context.Context, repoID, artifactID, scanner string) (*models.VulnScanResult, error)
 	GetVulnScanResultByID(ctx context.Context, repoID string, id string) (*models.VulnScanResult, error)
 	IsArtifactQuarantined(ctx context.Context, repoID string, keys []string) (bool, error)
 	ListLicensePolicies(ctx context.Context, repoID string) ([]*models.LicensePolicy, error)
@@ -49,6 +53,8 @@ type VulnStore interface {
 	ListVulnScanResults(ctx context.Context, repoID string, vulnerableOnly bool) ([]*models.VulnScanResult, error)
 	SetVulnScanQuarantine(ctx context.Context, repoID string, id string, quarantined bool) error
 	UpdateVulnScanResult(ctx context.Context, result *models.VulnScanResult) error
+	UpdateVulnScanResultForAttempt(ctx context.Context, result *models.VulnScanResult) (bool, error)
+	RestoreVulnScanResultForAttempt(ctx context.Context, before *models.VulnScanResult, attemptID string) error
 	VulnScanOverviewSummary(ctx context.Context, repoName string) (*models.VulnScanSummary, error)
 }
 
@@ -343,6 +349,11 @@ func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.releaseScanSlot()
 
+		if errors.Is(err, database.ErrVulnScanConflict) {
+			writeError(w, http.StatusConflict, "conflict", "a vulnerability scan is already running or the result changed")
+			return
+		}
+
 		h.log.Errorw("scan vuln: db error creating scan result", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
 
@@ -401,36 +412,53 @@ func (h *VulnHandler) startScan(
 	return true
 }
 
-// storeScanning stores scan in the "scanning" state. When the artifact already
-// has a result from the same scanners, that row is reused as it is: its
-// findings and scan date stay visible while the new scan runs, and performScan
-// replaces the findings only when the new scan finds something else. scan then
-// carries the stored row. undo puts back what was stored before, for a scan
-// that cannot be started.
+// storeScanning stores scan in the "scanning" state. A completed result with
+// the same package identity keeps its findings visible while the new scan runs.
+// The write is conditional on the version read, and undo only affects a row
+// still owned by this attempt.
 func (h *VulnHandler) storeScanning(ctx context.Context, scan *models.VulnScanResult) (func(context.Context) error, error) {
-	prev, err := h.db.GetVulnScanResult(ctx, scan.RepositoryID, scan.ArtifactID)
+	prev, err := h.db.GetVulnScanResultByScanner(ctx, scan.RepositoryID, scan.ArtifactID, scan.Scanner)
 	if err != nil {
 		return nil, fmt.Errorf("read the stored scan: %w", err)
 	}
 
-	if prev == nil || prev.Scanner != scan.Scanner {
-		if err := h.db.CreateVulnScanResult(ctx, scan); err != nil {
-			return nil, fmt.Errorf("store the scan: %w", err)
+	if prev != nil && prev.ScanStatus == "scanning" {
+		return nil, database.ErrVulnScanConflict
+	}
+
+	attemptID := uuid.NewString()
+	scan.AttemptID = attemptID
+
+	var expectedUpdatedAt *time.Time
+	if prev != nil {
+		before := *prev
+		expectedUpdatedAt = &prev.UpdatedAt
+		if prev.Scanner == scan.Scanner &&
+			prev.PackageName == scan.PackageName &&
+			prev.PackageVersion == scan.PackageVersion &&
+			prev.Ecosystem == scan.Ecosystem {
+			*scan = *prev
+			scan.AttemptID = attemptID
+		}
+		scan.ScanStatus = "scanning"
+
+		if err := h.db.StartVulnScanAttempt(ctx, scan, expectedUpdatedAt); err != nil {
+			return nil, fmt.Errorf("mark the stored scan as scanning: %w", err)
 		}
 
-		// A row nobody will scan would stay "scanning" for ever.
-		return func(ctx context.Context) error { return h.db.DeleteVulnScanResult(ctx, scan.RepositoryID, scan.ID) }, nil
+		return func(ctx context.Context) error {
+			return h.db.RestoreVulnScanResultForAttempt(ctx, &before, attemptID)
+		}, nil
 	}
 
-	before := *prev
-	*scan = *prev
 	scan.ScanStatus = "scanning"
-
-	if err := h.db.UpdateVulnScanResult(ctx, scan); err != nil {
-		return nil, fmt.Errorf("mark the stored scan as scanning: %w", err)
+	if err := h.db.StartVulnScanAttempt(ctx, scan, nil); err != nil {
+		return nil, fmt.Errorf("store the scan: %w", err)
 	}
 
-	return func(ctx context.Context) error { return h.db.UpdateVulnScanResult(ctx, &before) }, nil
+	return func(ctx context.Context) error {
+		return h.db.DeleteVulnScanResultForAttempt(ctx, scan.RepositoryID, scan.ID, attemptID)
+	}, nil
 }
 
 // queueScan runs the scan of the stored result in the background, or hands it
@@ -527,6 +555,8 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 		scanResult.FailedScanners = failedScanners
 		scanResult.Vulnerabilities = outcome.Vulnerabilities
 		scanResult.VulnCount = len(outcome.Vulnerabilities)
+		scanResult.KEVCount = 0
+		scanResult.MaxEPSS = nil
 
 		scanResult.CriticalCount, scanResult.HighCount, scanResult.MediumCount, scanResult.LowCount = vuln.CountSeverities(
 			outcome.Vulnerabilities,
@@ -553,7 +583,16 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 		scanResult.KEVCount, scanResult.MaxEPSS = aggs[0].KEVCount, aggs[0].MaxEPSS
 	}
 
-	if err := h.db.UpdateVulnScanResult(persistCtx, scanResult); err != nil {
+	if scanResult.AttemptID != "" {
+		updated, err := h.db.UpdateVulnScanResultForAttempt(persistCtx, scanResult)
+		if err != nil {
+			h.log.Errorw("vuln scan: db error updating scan result", "error", err)
+			return
+		}
+		if !updated {
+			return
+		}
+	} else if err := h.db.UpdateVulnScanResult(persistCtx, scanResult); err != nil {
 		h.log.Errorw("vuln scan: db error updating scan result", "error", err)
 		return
 	}

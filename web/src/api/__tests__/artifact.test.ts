@@ -44,7 +44,7 @@ describe('setVersionQuarantine', () => {
     spy = spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input)
       if ((init?.method ?? 'GET') !== 'GET') return json({})
-      if (url.includes('/vuln/scans')) return json({ scans: [scan('v1', 'f1', false), scan('v2', 'other', false), scan('v3', 'f2', true)] })
+      if (url.includes('/vuln/scans')) return json({ scans: [scan('v1', 'f1', false), scan('v2', 'other', false), scan('v3', 'f2', true), scan('v4', 'sha256:digest', false)] })
       if (url.includes('/license')) return json({ scans: [scan('l1', 'f1', false)] })
       return json({ scans: [] })
     })
@@ -52,12 +52,13 @@ describe('setVersionQuarantine', () => {
 
   it('quarantines only unflagged scan results of the version files', async () => {
     serve()
-    const changed = await setVersionQuarantine('r', ['f1', 'f2'], true)
+    const changed = await setVersionQuarantine('r', ['f1', 'f2', 'sha256:digest'], true)
     const writes = calls().filter((c) => c.method !== 'GET')
-    expect(changed).toEqual({ applied: 2, failed: 0, error: undefined })
+    expect(changed).toEqual({ applied: 3, failed: 0, error: undefined })
     const urls = writes.map((w) => w.url)
-    expect(urls).toHaveLength(2)
+    expect(urls).toHaveLength(3)
     expect(urls.some((u) => u.includes('/vuln/scans/v1/quarantine'))).toBe(true)
+    expect(urls.some((u) => u.includes('/vuln/scans/v4/quarantine'))).toBe(true)
     expect(urls.some((u) => u.includes('/license/scans/l1/quarantine'))).toBe(true)
   })
 

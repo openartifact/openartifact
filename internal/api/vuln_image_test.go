@@ -17,6 +17,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/openartifact/openartifact/internal/auth"
+	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/middleware"
 	"github.com/openartifact/openartifact/internal/sbom"
@@ -74,6 +75,19 @@ func (db *imageDB) GetVulnScanResult(_ context.Context, _, artifactID string) (*
 	return nil, nil
 }
 
+func (db *imageDB) GetVulnScanResultByScanner(_ context.Context, _, artifactID, scanner string) (*models.VulnScanResult, error) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	for _, s := range slices.Backward(db.scans) {
+		if s.ArtifactID == artifactID && s.Scanner == scanner {
+			return s, nil
+		}
+	}
+
+	return nil, nil
+}
+
 func (db *imageDB) GetVulnScanResultByID(_ context.Context, _, id string) (*models.VulnScanResult, error) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
@@ -91,9 +105,47 @@ func (db *imageDB) CreateVulnScanResult(_ context.Context, s *models.VulnScanRes
 	db.mu.Lock()
 	defer db.mu.Unlock()
 
-	s.ID = "00000000-0000-4000-8000-00000000000" + string(rune('0'+len(db.scans)+1))
-	db.scans = append(db.scans, s)
+	for i, old := range db.scans {
+		if old.ArtifactID == s.ArtifactID && old.Scanner == s.Scanner {
+			s.ID = old.ID
+			cp := *s
+			db.scans[i] = &cp
 
+			return nil
+		}
+	}
+
+	s.ID = "00000000-0000-4000-8000-00000000000" + string(rune('0'+len(db.scans)+1))
+	cp := *s
+	db.scans = append(db.scans, &cp)
+
+	return nil
+}
+
+func (db *imageDB) StartVulnScanAttempt(_ context.Context, s *models.VulnScanResult, expectedUpdatedAt *time.Time) error {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	for i, old := range db.scans {
+		if old.ArtifactID != s.ArtifactID || old.Scanner != s.Scanner {
+			continue
+		}
+		if expectedUpdatedAt == nil || !old.UpdatedAt.Equal(*expectedUpdatedAt) || old.ScanStatus == "scanning" {
+			return database.ErrVulnScanConflict
+		}
+
+		s.ID = old.ID
+		cp := *s
+		db.scans[i] = &cp
+		return nil
+	}
+	if expectedUpdatedAt != nil {
+		return database.ErrVulnScanConflict
+	}
+
+	s.ID = "00000000-0000-4000-8000-00000000000" + string(rune('0'+len(db.scans)+1))
+	cp := *s
+	db.scans = append(db.scans, &cp)
 	return nil
 }
 
@@ -109,6 +161,44 @@ func (db *imageDB) UpdateVulnScanResult(_ context.Context, s *models.VulnScanRes
 	}
 
 	return nil
+}
+
+func (db *imageDB) DeleteVulnScanResultForAttempt(_ context.Context, _, id, attemptID string) error {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	db.scans = slices.DeleteFunc(db.scans, func(scan *models.VulnScanResult) bool {
+		return scan.ID == id && scan.AttemptID == attemptID
+	})
+	return nil
+}
+
+func (db *imageDB) RestoreVulnScanResultForAttempt(_ context.Context, before *models.VulnScanResult, attemptID string) error {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	for i, scan := range db.scans {
+		if scan.ID == before.ID && scan.AttemptID == attemptID {
+			cp := *before
+			db.scans[i] = &cp
+		}
+	}
+	return nil
+}
+
+func (db *imageDB) UpdateVulnScanResultForAttempt(_ context.Context, result *models.VulnScanResult) (bool, error) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	for i, scan := range db.scans {
+		if scan.ID == result.ID && scan.AttemptID == result.AttemptID {
+			cp := *result
+			db.scans[i] = &cp
+
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 func (db *imageDB) IsArtifactQuarantined(context.Context, string, []string) (bool, error) {

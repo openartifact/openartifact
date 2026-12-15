@@ -92,7 +92,7 @@ const fileNames = computed(
   () =>
     new Map(
       (ctx.entry.value?.files ?? []).flatMap((f) => {
-        const name = f.filename || ctx.pkgName.value
+        const name = ctx.format.value === 'docker' ? ctx.pkgName.value : f.filename || ctx.pkgName.value
         const digest = subjectDigest(f.sha256)
         return digest ? [[f.id, name], [digest, name]] : [[f.id, name]]
       }),

@@ -199,8 +199,18 @@ func TestSecurityFindings_DockerImageUsesTaggedName(t *testing.T) {
 		VALUES ($1, '[{"id":"GHSA-5678","severity":"HIGH"}]', 1, 0, 1, 0, 0, $2, '', 'docker') RETURNING id`,
 		untaggedJobID, untaggedDigest)
 
+	uuidArtifactID := "00000000-0000-4000-8000-000000000001"
+	uuidRefID := mustScan[string](t, f.db, `INSERT INTO artifact_refs (repository_id, artifact_path, format)
+		VALUES ($1, $2, 'docker') RETURNING id`, repoID, uuidArtifactID)
+	uuidJobID := mustScan[string](t, f.db, `INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, completed_at, created_at)
+		VALUES ($1, 'vuln', 'osv', 'completed', now(), now()) RETURNING id`, uuidRefID)
+	uuidResultID := mustScan[string](t, f.db, `INSERT INTO vuln_results (scan_job_id, vulnerabilities, vuln_count, critical_count,
+		high_count, medium_count, low_count, package_name, package_version, ecosystem)
+		VALUES ($1, '[{"id":"GHSA-UUID","severity":"LOW"}]', 1, 0, 0, 0, 1, $2, '', 'docker') RETURNING id`,
+		uuidJobID, uuidArtifactID)
+
 	page := listAll(t, f, models.FindingListParams{Types: []string{models.FindingVuln}})
-	foundTagged, foundUntagged := false, false
+	foundTagged, foundUntagged, foundUUID := false, false, false
 	for _, finding := range page.Findings {
 		switch finding.ID {
 		case resultID:
@@ -213,11 +223,16 @@ func TestSecurityFindings_DockerImageUsesTaggedName(t *testing.T) {
 			if finding.PackageName != "" || finding.PackageVersion != "" {
 				t.Fatalf("untagged Docker finding = %+v, want no package name or version", finding)
 			}
+		case uuidResultID:
+			foundUUID = true
+			if finding.PackageName != uuidArtifactID {
+				t.Fatalf("Docker UUID finding package = %q, want %q", finding.PackageName, uuidArtifactID)
+			}
 		}
 	}
 
-	if !foundTagged || !foundUntagged {
-		t.Fatalf("findings found: tagged=%t, untagged=%t", foundTagged, foundUntagged)
+	if !foundTagged || !foundUntagged || !foundUUID {
+		t.Fatalf("findings found: tagged=%t, untagged=%t, uuid=%t", foundTagged, foundUntagged, foundUUID)
 	}
 }
 

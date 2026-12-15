@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: e0fc68d28e46f2b277ef5d12f244895bf123dc7368d62e06ca24eecbe9021630 -->
+<!-- English source sha256: 775cdb56ed1ac03679647bbdc8c2971b496d407079d3e4ed19cd4061013af4ba -->
 
 # OpenArtifact 文档
 
@@ -130,6 +130,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | 页面 | 内容 |
 |---|---|
 | [开发指南](../development/README.md) | 工具链、构建、测试、lint 和 generate 命令、约定 |
+| [Dev container](../development/devcontainer.md) | 包含 CI 工具链、内置 Docker 守护进程、镜像站设置和集成测试服务的开发容器 |
 | [新增包格式](../development/adding-a-format.md) | 新格式插件的步骤和一个完整示例 |
 | [测试](../development/testing.md) | 测试套件、e2e、视觉测试和 monkey 测试,以及如何运行 |
 | [模糊测试](../development/fuzzing.md) | Fuzz target、种子与语料库、本地运行 |

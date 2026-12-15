@@ -50,7 +50,7 @@ func main() {
 		}
 		// Blobs may be redirected to object storage: credentials stay with the mirror.
 		req.Header.Del("Authorization")
-		if req.URL.Host == mirror && token != "" {
+		if req.URL.Scheme == "https" && strings.EqualFold(req.URL.Host, mirror) && token != "" {
 			req.SetBasicAuth(user, token)
 		}
 

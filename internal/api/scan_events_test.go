@@ -121,6 +121,7 @@ func TestVulnImageScanAuditsFindingsForEachLiveTag(t *testing.T) {
 		tags: []*models.DockerTag{
 			{ID: "tag-1", Image: "openartifact/oa-scanner", Name: "20261214-4"},
 			{ID: "tag-2", Image: "openartifact/oa-scanner", Name: "stable"},
+			{ID: "tag-3", Name: "latest"},
 		},
 	}
 	h := &VulnHandler{db: db, log: newFixTestLogger(t)}
@@ -131,7 +132,7 @@ func TestVulnImageScanAuditsFindingsForEachLiveTag(t *testing.T) {
 	})
 
 	got := rows()
-	if len(got) != 2 {
+	if len(got) != 3 {
 		t.Fatalf("audit rows = %d, want one per live tag", len(got))
 	}
 
@@ -142,7 +143,15 @@ func TestVulnImageScanAuditsFindingsForEachLiveTag(t *testing.T) {
 		}
 
 		details := parseAuditDetails(row.DetailsJSON)
-		if details.Package != db.tags[i].Image || details.Version != db.tags[i].Name {
+		pkg := "repo"
+		if db.tags[i].Image != "" {
+			pkg += "/" + db.tags[i].Image
+		}
+		subject := pkg
+		if db.tags[i].Name != "" {
+			subject += " " + db.tags[i].Name
+		}
+		if details.Package != pkg || details.Version != db.tags[i].Name || details.Subject != subject {
 			t.Errorf("audit details %d = %+v", i, details)
 		}
 	}

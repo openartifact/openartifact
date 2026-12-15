@@ -78,8 +78,8 @@ export interface QuarantineOutcome {
  * even when another fails; `applied + failed === 0` means there is nothing
  * scanned to quarantine, or nothing to release.
  */
-export async function setVersionQuarantine(repo: string, fileIds: readonly string[], quarantined: boolean): Promise<QuarantineOutcome> {
-  const ids = new Set(fileIds)
+export async function setVersionQuarantine(repo: string, artifactIds: readonly string[], quarantined: boolean): Promise<QuarantineOutcome> {
+  const ids = new Set(artifactIds)
   const [vuln, license, secret] = await Promise.all([listVulnScans(repo), listLicenseScans(repo), listSecretScans(repo)])
   const pending = (scans: Array<{ id: string; artifact_id: string; quarantined: boolean }>) =>
     scans.filter((s) => ids.has(s.artifact_id) && s.quarantined !== quarantined)

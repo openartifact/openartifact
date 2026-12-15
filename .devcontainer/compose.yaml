@@ -19,6 +19,7 @@ services:
       - cache:/home/dev/.cache
       - bun:/home/dev/.bun
       - docker-config:/home/dev/.docker
+      - openartifact-state:/home/dev/.local/state/openartifact
       # Linux packages, not the host's: a macOS web/node_modules holds darwin binaries.
       - node-modules:/workspaces/openartifact/web/node_modules
     environment:
@@ -35,4 +36,5 @@ volumes:
   cache:
   bun:
   docker-config:
+  openartifact-state:
   node-modules:

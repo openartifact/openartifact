@@ -45,6 +45,11 @@ func (db *scanRemoteDB) DeleteVulnScanResult(_ context.Context, _, id string) er
 	return nil
 }
 
+func (db *scanRemoteDB) DeleteVulnScanResultForAttempt(_ context.Context, _, id, _ string) error {
+	db.deleted = append(db.deleted, id)
+	return nil
+}
+
 // scanRequestArg matches the payload of the scan request of testScanID.
 type scanRequestArg struct{ want vulnScanRequest }
 

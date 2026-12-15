@@ -29,7 +29,7 @@
     }
   },
   "remoteUser": "dev",
-  "onCreateCommand": "sudo chown dev:dev /go /home/dev/.cache /home/dev/.bun /home/dev/.docker web/node_modules",
+  "onCreateCommand": "sudo chown dev:dev /go /home/dev/.cache /home/dev/.bun /home/dev/.docker /home/dev/.local/state/openartifact web/node_modules",
   "postCreateCommand": "go mod download && (cd tools && go mod download) && cd web && bun install --frozen-lockfile",
   // The registry mirror of .devcontainer/.env, then the integration-test backends.
   "postStartCommand": ".devcontainer/registry-mirror.sh && .devcontainer/services.sh up",
