@@ -221,6 +221,13 @@ func TestRepoActivityCategoryFilter(t *testing.T) {
 		t.Errorf("admin curation: status = %d, actions = %v", code, db.params.Actions)
 	}
 
+	db = newRepoActivityDB()
+	wantScans := []string{audit.ActionScanVulnDetected, audit.ActionScanVulnResolved}
+	if code, _ := serveRepoActivity(t, db, raReader(), "/api/v1/repositories/libs/activity?category=scans"); code != http.StatusOK ||
+		!slices.Equal(db.params.Actions, wantScans) {
+		t.Errorf("reader scans: status = %d, actions = %v", code, db.params.Actions)
+	}
+
 	if code, _ := serveRepoActivity(
 		t,
 		db,

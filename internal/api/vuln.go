@@ -37,6 +37,7 @@ type VulnStore interface {
 	GetRepositoryByID(ctx context.Context, id string) (*models.Repository, error)
 	GetDebPackageByID(ctx context.Context, id string) (*models.DebPackage, error)
 	GetDebianDistributionsByRepo(ctx context.Context, repoID string) ([]models.DebianDistribution, error)
+	ListDockerTagsByDigest(ctx context.Context, repoID, digest string) ([]*models.DockerTag, error)
 	GetProxyCacheProvenance(ctx context.Context, repoID string, id string) (*models.ProxyCacheProvenance, error)
 	GetVulnScanResult(ctx context.Context, repoID string, artifactID string) (*models.VulnScanResult, error)
 	GetVulnScanResultByID(ctx context.Context, repoID string, id string) (*models.VulnScanResult, error)

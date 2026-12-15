@@ -132,6 +132,30 @@ func TestCatalogArtifactSecurity(t *testing.T) {
 	}
 }
 
+func TestCatalogArtifactSecurityResolvesDockerTagDigest(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	db := pg.GetDB()
+	ctx := context.Background()
+	seed := newQuotaSeeder(t, pg, "catalog-docker", "docker")
+	repo := seed.repo
+	digest := "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	tagID := seed.queryID(`INSERT INTO docker_tags (repository_id, image, name, manifest_digest)
+		VALUES ($1, 'openartifact/oa-scanner', '20261214-4', $2) RETURNING id`, repo, digest)
+
+	job := seedScanJob(t, db, repo, digest, "vuln", "trivy", "completed", time.Now().UTC())
+	seedVulnResult(t, db, job, `[]`, 0, 1, 0, 0, false)
+
+	security, err := pg.ArtifactSecurity(ctx, repo, []string{tagID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, ok := security[tagID]
+	if !ok || got.High != 1 || got.ScannedAt == nil || got.Quarantined {
+		t.Fatalf("docker tag security = %+v, ok=%v; want one high finding and scanned time", got, ok)
+	}
+}
+
 func TestCatalogRepositoryStats(t *testing.T) {
 	f, base := seedCatalog(t)
 	ctx := context.Background()

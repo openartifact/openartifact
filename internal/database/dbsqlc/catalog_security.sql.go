@@ -11,7 +11,35 @@ import (
 )
 
 const artifactSecurityByPath = `-- name: ArtifactSecurityByPath :many
-SELECT ref.artifact_path::text AS artifact_path,
+WITH requested AS (
+    SELECT artifact_path,
+           CASE
+               WHEN artifact_path ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+               THEN artifact_path::uuid
+           END AS docker_tag_id
+    FROM unnest($1::text[]) AS paths(artifact_path)
+), target_refs AS (
+    SELECT requested.artifact_path, ref.id AS artifact_ref_id
+    FROM requested
+    JOIN artifact_refs ref
+      ON ref.repository_id = $2::uuid
+     AND ref.artifact_path = requested.artifact_path
+
+    UNION
+
+    SELECT requested.artifact_path, ref.id AS artifact_ref_id
+    FROM requested
+    JOIN docker_tags tag
+      ON tag.id = requested.docker_tag_id
+     AND tag.repository_id = $2::uuid
+     AND tag.deleted_at IS NULL
+    JOIN artifact_refs ref
+      ON ref.repository_id = tag.repository_id
+     AND ref.artifact_path = tag.manifest_digest
+), targets AS (
+    SELECT DISTINCT artifact_path FROM target_refs
+)
+SELECT target.artifact_path::text AS artifact_path,
        COALESCE(v.critical_count, 0)::int AS critical,
        COALESCE(v.high_count, 0)::int AS high,
        COALESCE(v.medium_count, 0)::int AS medium,
@@ -19,41 +47,46 @@ SELECT ref.artifact_path::text AS artifact_path,
        COALESCE(s.finding_count, 0)::int AS secrets,
        (COALESCE(v.quarantined, false) OR COALESCE(s.quarantined, false) OR COALESCE(l.quarantined, false))::boolean AS quarantined,
        sc.scanned_at AS scanned_at
-FROM artifact_refs ref
+FROM targets target
 LEFT JOIN LATERAL (
     SELECT vr.critical_count, vr.high_count, vr.medium_count, vr.low_count, vr.quarantined
-    FROM scan_jobs sj JOIN vuln_results vr ON vr.scan_job_id = sj.id
-    WHERE sj.artifact_ref_id = ref.id AND sj.scan_type = 'vuln'
+    FROM target_refs tr
+    JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id
+    JOIN vuln_results vr ON vr.scan_job_id = sj.id
+    WHERE tr.artifact_path = target.artifact_path AND sj.scan_type = 'vuln'
     ORDER BY sj.created_at DESC LIMIT 1
 ) v ON true
 LEFT JOIN LATERAL (
     SELECT sr.finding_count, sr.quarantined
-    FROM scan_jobs sj JOIN secret_results sr ON sr.scan_job_id = sj.id
-    WHERE sj.artifact_ref_id = ref.id AND sj.scan_type = 'secret'
+    FROM target_refs tr
+    JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id
+    JOIN secret_results sr ON sr.scan_job_id = sj.id
+    WHERE tr.artifact_path = target.artifact_path AND sj.scan_type = 'secret'
     ORDER BY sj.created_at DESC LIMIT 1
 ) s ON true
 LEFT JOIN LATERAL (
     SELECT lr.quarantined
-    FROM scan_jobs sj JOIN license_results lr ON lr.scan_job_id = sj.id
-    WHERE sj.artifact_ref_id = ref.id AND sj.scan_type = 'license'
+    FROM target_refs tr
+    JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id
+    JOIN license_results lr ON lr.scan_job_id = sj.id
+    WHERE tr.artifact_path = target.artifact_path AND sj.scan_type = 'license'
     ORDER BY sj.created_at DESC LIMIT 1
 ) l ON true
 LEFT JOIN LATERAL (
     SELECT sj.completed_at AS scanned_at
-    FROM scan_jobs sj
-    WHERE sj.artifact_ref_id = ref.id
+    FROM target_refs tr
+    JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id
+    WHERE tr.artifact_path = target.artifact_path
       AND sj.scan_type IN ('vuln', 'secret', 'license')
       AND sj.status IN ('completed', 'partial')
       AND sj.completed_at IS NOT NULL
     ORDER BY sj.completed_at DESC LIMIT 1
 ) sc ON true
-WHERE ref.repository_id = $1::uuid
-  AND ref.artifact_path = ANY($2::text[])
 `
 
 type ArtifactSecurityByPathParams struct {
-	RepoID        string   `db:"repo_id" json:"repo_id"`
 	ArtifactPaths []string `db:"artifact_paths" json:"artifact_paths"`
+	RepoID        string   `db:"repo_id" json:"repo_id"`
 }
 
 type ArtifactSecurityByPathRow struct {
@@ -67,10 +100,11 @@ type ArtifactSecurityByPathRow struct {
 	ScannedAt    *time.Time `db:"scanned_at" json:"scanned_at"`
 }
 
-// The scan state of the artifacts of one repository, by artifact_refs.artifact_path
-// (the package row id). Artifacts never scanned have no row.
+// The scan state of the artifacts of one repository, by listing row id. Docker
+// scans are keyed by manifest digest, so a live tag maps its listing id to the
+// artifact_ref for that digest.
 func (q *Queries) ArtifactSecurityByPath(ctx context.Context, arg ArtifactSecurityByPathParams) ([]ArtifactSecurityByPathRow, error) {
-	rows, err := q.db.Query(ctx, artifactSecurityByPath, arg.RepoID, arg.ArtifactPaths)
+	rows, err := q.db.Query(ctx, artifactSecurityByPath, arg.ArtifactPaths, arg.RepoID)
 	if err != nil {
 		return nil, err
 	}

@@ -153,6 +153,7 @@
   "rl.activity.category.settings": "Settings",
   "rl.activity.category.curation": "Curation",
   "rl.activity.category.federation": "Federation",
+  "rl.activity.category.scans": "Scans",
   "rl.activity.loadFailed": "The activity could not be loaded.",
   "rl.activity.loadMoreFailed": "More events could not be loaded.",
   "rl.activity.loadMore": "Load more",

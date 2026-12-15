@@ -149,6 +149,7 @@
   "rl.activity.category.settings": "設定",
   "rl.activity.category.curation": "キュレーション",
   "rl.activity.category.federation": "フェデレーション",
+  "rl.activity.category.scans": "スキャン",
   "rl.activity.loadFailed": "アクティビティを読み込めませんでした。",
   "rl.activity.loadMoreFailed": "これ以上のイベントを読み込めませんでした。",
   "rl.activity.loadMore": "さらに読み込む",

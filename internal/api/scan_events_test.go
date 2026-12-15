@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/openartifact/openartifact/internal/audit"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/licensepolicy/policytest"
 	"github.com/openartifact/openartifact/internal/secrets"
@@ -23,6 +24,19 @@ type eventsDB struct{ *scanPolicyDB }
 
 func (db eventsDB) GetRepositoryByID(_ context.Context, id string) (*models.Repository, error) {
 	return &models.Repository{ID: id, Name: "repo", Format: "npm", RepoType: "hosted"}, nil
+}
+
+type dockerEventsDB struct {
+	eventsDB
+	tags []*models.DockerTag
+}
+
+func (db dockerEventsDB) GetRepositoryByID(_ context.Context, id string) (*models.Repository, error) {
+	return &models.Repository{ID: id, Name: "repo", Format: "docker", RepoType: "hosted"}, nil
+}
+
+func (db dockerEventsDB) ListDockerTagsByDigest(context.Context, string, string) ([]*models.DockerTag, error) {
+	return db.tags, nil
 }
 
 // eventNames lists the events a publisher saw, in order.
@@ -96,6 +110,40 @@ func TestVulnScanEmitsScanEvents(t *testing.T) {
 				t.Errorf("event repository id = %q", pub.all()[0].repoID)
 			}
 		})
+	}
+}
+
+func TestVulnImageScanAuditsFindingsForEachLiveTag(t *testing.T) {
+	rows := recordAudit(t)
+	db := dockerEventsDB{
+		eventsDB: eventsDB{newScanPolicyDB()},
+		tags: []*models.DockerTag{
+			{ID: "tag-1", Image: "openartifact/oa-scanner", Name: "20261214-4"},
+			{ID: "tag-2", Image: "openartifact/oa-scanner", Name: "stable"},
+		},
+	}
+	h := &VulnHandler{db: db, log: newFixTestLogger(t)}
+
+	h.announceScan(t.Context(), &models.VulnScanResult{
+		RepositoryID: testRepoID, ArtifactID: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		Ecosystem: "docker", ScanStatus: "completed", VulnCount: 1, HighCount: 1,
+	})
+
+	got := rows()
+	if len(got) != 2 {
+		t.Fatalf("audit rows = %d, want one per live tag", len(got))
+	}
+
+	for i, row := range got {
+		if row.Action != audit.ActionScanVulnDetected || row.RepositoryID == nil || *row.RepositoryID != testRepoID ||
+			row.ResourceType == nil || *row.ResourceType != "docker_tag" {
+			t.Errorf("audit row %d = %+v", i, row)
+		}
+
+		details := parseAuditDetails(row.DetailsJSON)
+		if details.Package != db.tags[i].Image || details.Version != db.tags[i].Name {
+			t.Errorf("audit details %d = %+v", i, details)
+		}
 	}
 }
 
