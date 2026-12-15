@@ -28,6 +28,7 @@ func (db eventsDB) GetRepositoryByID(_ context.Context, id string) (*models.Repo
 
 type dockerEventsDB struct {
 	eventsDB
+
 	tags []*models.DockerTag
 }
 

@@ -97,7 +97,8 @@ func (h *VulnHandler) announceScan(ctx context.Context, res *models.VulnScanResu
 		webhook.Emit(ctx, h.publisher, repo.ID, webhook.EventScanCompleted, webhook.ScanPayload(webhook.EventScanCompleted, s))
 
 		if vulnFindingStatus(res.ScanStatus) && res.VulnCount > 0 {
-			webhook.Emit(ctx, h.publisher, repo.ID, webhook.EventVulnerabilityFound, webhook.ScanPayload(webhook.EventVulnerabilityFound, s))
+			webhook.Emit(ctx, h.publisher, repo.ID, webhook.EventVulnerabilityFound,
+				webhook.ScanPayload(webhook.EventVulnerabilityFound, s))
 		}
 	}
 
