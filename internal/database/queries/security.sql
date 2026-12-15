@@ -8,6 +8,9 @@
 -- Non-vuln kinds have kev_count 0, max_epss NULL and metadata_only false. The caller asks for one row more than the page size. Titles are read
 -- for the page rows only.
 --
+-- Docker image scan results are keyed by manifest digest; resolve their
+-- displayed package name and version from a live tag after paging.
+--
 -- A result of a scan started from a package page is
 -- recorded against the package row id, so the view's package_name is that id.
 -- The text filter (q) then matches the package's resolved name and version:
@@ -39,7 +42,13 @@ WITH q_candidates AS MATERIALIZED (
     WHERE (p.name || '@' || p.version) ILIKE sqlc.narg('q')::text
 )
 SELECT p.kind, p.id, p.repository_id, p.repository_name, p.repository_format, p.artifact_id,
-       p.package_name, p.package_version, p.scanner, p.scan_status, p.critical, p.high, p.medium, p.low,
+       CASE WHEN docker_tag.package_name IS NOT NULL THEN docker_tag.package_name
+            WHEN p.repository_format = 'docker' AND p.package_name = p.artifact_id THEN ''
+            ELSE p.package_name END::text AS package_name,
+       CASE WHEN docker_tag.package_name IS NOT NULL THEN docker_tag.package_version
+            WHEN p.repository_format = 'docker' AND p.package_name = p.artifact_id THEN ''
+            ELSE p.package_version END::text AS package_version,
+       p.scanner, p.scan_status, p.critical, p.high, p.medium, p.low,
        p.quarantined, p.status, p.vex_rank, p.severity_rank, p.kev_count, p.max_epss, p.metadata_only, p.sort_rank, p.scanned_at,
        COALESCE((CASE p.kind
             WHEN 'vuln' THEN (SELECT v ->> 'id'
@@ -96,6 +105,18 @@ FROM (
     ORDER BY k.sort_rank DESC, sr.scanned_at DESC, sr.id
     LIMIT @page_limit::int
 ) p
+LEFT JOIN LATERAL (
+    SELECT CASE WHEN t.image = '' THEN p.repository_name ELSE p.repository_name || '/' || t.image END AS package_name,
+           t.name AS package_version
+    FROM docker_tags t
+    WHERE p.repository_format = 'docker'
+      AND p.package_name = p.artifact_id
+      AND t.repository_id = p.repository_id
+      AND t.manifest_digest = p.artifact_id
+      AND t.deleted_at IS NULL
+    ORDER BY t.updated_at DESC, t.name, t.id
+    LIMIT 1
+) docker_tag ON true
 ORDER BY p.sort_rank DESC, p.scanned_at DESC, p.id;
 
 -- name: SecurityFindingsSummary :many

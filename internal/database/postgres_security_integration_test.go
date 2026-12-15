@@ -169,6 +169,53 @@ func TestSecurityFindings_ListOrderAndContent(t *testing.T) {
 	checkFindingDetails(t, f, byID)
 }
 
+func TestSecurityFindings_DockerImageUsesTaggedName(t *testing.T) {
+	f := newSecurityFixture(t)
+	repoID := seedRepo(t, f.db, "docker-main", "docker")
+	digest := "sha256:" + strings.Repeat("a", 64)
+	refID := mustScan[string](t, f.db, `INSERT INTO artifact_refs (repository_id, artifact_path, format)
+		VALUES ($1, $2, 'docker') RETURNING id`, repoID, digest)
+	jobID := mustScan[string](t, f.db, `INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, completed_at, created_at)
+		VALUES ($1, 'vuln', 'osv', 'completed', now(), now()) RETURNING id`, refID)
+	resultID := mustScan[string](t, f.db, `INSERT INTO vuln_results (scan_job_id, vulnerabilities, vuln_count, critical_count,
+		high_count, medium_count, low_count, package_name, package_version, ecosystem)
+		VALUES ($1, '[{"id":"GHSA-1234","severity":"CRITICAL"}]', 1, 1, 0, 0, 0, $2, '', 'docker') RETURNING id`,
+		jobID, digest)
+	mustExec(t, f.db, `INSERT INTO docker_tags (repository_id, image, name, manifest_digest) VALUES ($1, 'team/api', 'stable', $2)`,
+		repoID, digest)
+
+	untaggedDigest := "sha256:" + strings.Repeat("b", 64)
+	untaggedRefID := mustScan[string](t, f.db, `INSERT INTO artifact_refs (repository_id, artifact_path, format)
+		VALUES ($1, $2, 'docker') RETURNING id`, repoID, untaggedDigest)
+	untaggedJobID := mustScan[string](t, f.db, `INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, completed_at, created_at)
+		VALUES ($1, 'vuln', 'osv', 'completed', now(), now()) RETURNING id`, untaggedRefID)
+	untaggedResultID := mustScan[string](t, f.db, `INSERT INTO vuln_results (scan_job_id, vulnerabilities, vuln_count, critical_count,
+		high_count, medium_count, low_count, package_name, package_version, ecosystem)
+		VALUES ($1, '[{"id":"GHSA-5678","severity":"HIGH"}]', 1, 0, 1, 0, 0, $2, '', 'docker') RETURNING id`,
+		untaggedJobID, untaggedDigest)
+
+	page := listAll(t, f, models.FindingListParams{Types: []string{models.FindingVuln}})
+	foundTagged, foundUntagged := false, false
+	for _, finding := range page.Findings {
+		switch finding.ID {
+		case resultID:
+			foundTagged = true
+			if finding.PackageName != "docker-main/team/api" || finding.PackageVersion != "stable" || finding.ArtifactID != digest {
+				t.Fatalf("Docker finding = %+v, want docker-main/team/api@stable with artifact %s", finding, digest)
+			}
+		case untaggedResultID:
+			foundUntagged = true
+			if finding.PackageName != "" || finding.PackageVersion != "" {
+				t.Fatalf("untagged Docker finding = %+v, want no package name or version", finding)
+			}
+		}
+	}
+
+	if !foundTagged || !foundUntagged {
+		t.Fatalf("findings found: tagged=%t, untagged=%t", foundTagged, foundUntagged)
+	}
+}
+
 func checkFindingDetails(t *testing.T, f *securityFixture, byID map[string]*models.Finding) {
 	t.Helper()
 
