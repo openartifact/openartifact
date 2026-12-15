@@ -991,7 +991,7 @@ func TestSecurityExport_VEX(t *testing.T) {
 			Repository:   "npm-b",
 			Format:       "npm",
 			ArtifactID:   "lodash@4.0.0",
-			ScannedAt:    at,cd web && bun run generate-api
+			ScannedAt:    at,
 		},
 	}}}
 
