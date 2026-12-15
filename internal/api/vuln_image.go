@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/openartifact/openartifact/internal/api/responses"
+	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/exploit"
 	"github.com/openartifact/openartifact/internal/licensepolicy"
@@ -72,9 +73,55 @@ func (h *VulnHandler) WithAttestations(a AttestationLookup) *VulnHandler {
 // ScanImage starts the vulnerability scan of an image from its stored SBOM, as
 // a scan started by an SBOM ingest. The scan ends like any other: stored, then
 // announced to the scan hook.
+//
+// A scan of the image that is already running may have read its components
+// before this SBOM was committed: it is asked to be followed by another scan
+// (startFollowUpScan) instead of being refused.
 func (h *VulnHandler) ScanImage(ctx context.Context, repoID, digest string) error {
-	_, err := h.startImageScan(ctx, repoID, digest, defaultImageScanners())
-	return err
+	scanners := defaultImageScanners()
+
+	for range maxScanImageAttempts {
+		_, err := h.startImageScan(ctx, repoID, digest, scanners)
+		if !errors.Is(err, database.ErrVulnScanConflict) {
+			return err
+		}
+
+		requested, err := h.db.RequestVulnRescan(ctx, repoID, digest, strings.Join(scanners, ","))
+		if err != nil {
+			return fmt.Errorf("request a rescan: %w", err)
+		}
+
+		if requested {
+			return nil
+		}
+		// The running scan ended meanwhile: start the next one now.
+	}
+
+	return fmt.Errorf("start scan: %w", database.ErrVulnScanConflict)
+}
+
+// maxScanImageAttempts bounds the starts ScanImage tries while scans of the
+// image keep ending between its start and its rescan request.
+const maxScanImageAttempts = 3
+
+// startFollowUpScan starts the scan requested while done ran (ScanImage), in
+// the scan slot of the caller. It reports whether the new scan took that slot
+// over; a scan handed to a worker process takes none.
+func (h *VulnHandler) startFollowUpScan(ctx context.Context, done *models.VulnScanResult) bool {
+	_, err := h.startImageScanInSlot(ctx, done.RepositoryID, done.ArtifactID, strings.Split(done.Scanner, ","))
+
+	switch {
+	case errors.Is(err, database.ErrVulnScanConflict):
+		// Another scan started after the SBOM arrived, and reads it.
+		return false
+	case err != nil:
+		h.log.Errorw("vuln scan: starting the scan a newer SBOM asked for",
+			"repository_id", done.RepositoryID, "digest", done.ArtifactID, "error", err)
+
+		return false
+	}
+
+	return h.fwd == nil
 }
 
 // startImageScan stores a "scanning" result for the image and runs the scan.
@@ -83,6 +130,18 @@ func (h *VulnHandler) startImageScan(ctx context.Context, repoID, digest string,
 		return nil, errScanSlots
 	}
 
+	scan, err := h.startImageScanInSlot(ctx, repoID, digest, scanners)
+	if err != nil {
+		h.releaseScanSlot()
+	}
+
+	return scan, err
+}
+
+// startImageScanInSlot is startImageScan for a caller that holds a scan slot,
+// which the scan releases once it was queued; on an error the slot stays the
+// caller's.
+func (h *VulnHandler) startImageScanInSlot(ctx context.Context, repoID, digest string, scanners []string) (*models.VulnScanResult, error) {
 	now := time.Now()
 	scan := &models.VulnScanResult{
 		RepositoryID:    repoID,
@@ -99,12 +158,10 @@ func (h *VulnHandler) startImageScan(ctx context.Context, repoID, digest string,
 
 	undo, err := h.storeScanning(ctx, scan)
 	if err != nil {
-		h.releaseScanSlot()
 		return nil, fmt.Errorf("store scan: %w", err)
 	}
 
 	if err := h.queueScan(ctx, scan, vuln.Package{Name: digest, Ecosystem: vuln.ImageEcosystem}, undo); err != nil {
-		h.releaseScanSlot()
 		return nil, fmt.Errorf("queue scan: %w", err)
 	}
 
@@ -147,6 +204,11 @@ func (h *VulnHandler) handleImageScan(w http.ResponseWriter, r *http.Request, re
 		w.Header().Set("Retry-After", "10")
 		writeError(w, http.StatusTooManyRequests, "too_many_scans", err.Error())
 
+		return
+	}
+
+	if errors.Is(err, database.ErrVulnScanConflict) {
+		writeError(w, http.StatusConflict, "conflict", "a vulnerability scan is already running or the result changed")
 		return
 	}
 

@@ -822,9 +822,9 @@ WITH job AS (
     RETURNING sj.id
 )
 UPDATE vuln_results vr SET vulnerabilities = $7::jsonb, vuln_count = $8, critical_count = $9,
-       high_count = $10, medium_count = $11, low_count = $12, quarantined = $13,
-       package_name = $14, package_version = $15, ecosystem = $16, failed_scanners = $17,
-       kev_count = $18, max_epss = $19, metadata_only = $20
+       high_count = $10, medium_count = $11, low_count = $12,
+       package_name = $13, package_version = $14, ecosystem = $15, failed_scanners = $16,
+       kev_count = $17, max_epss = $18, metadata_only = $19
 WHERE vr.id = $1 AND vr.scan_job_id IN (SELECT id FROM job)
 `
 
@@ -841,7 +841,6 @@ type RestoreVulnScanResultForAttemptParams struct {
 	HighCount      int32           `db:"high_count" json:"high_count"`
 	MediumCount    int32           `db:"medium_count" json:"medium_count"`
 	LowCount       int32           `db:"low_count" json:"low_count"`
-	Quarantined    bool            `db:"quarantined" json:"quarantined"`
 	PackageName    *string         `db:"package_name" json:"package_name"`
 	PackageVersion *string         `db:"package_version" json:"package_version"`
 	Ecosystem      *string         `db:"ecosystem" json:"ecosystem"`
@@ -865,7 +864,6 @@ func (q *Queries) RestoreVulnScanResultForAttempt(ctx context.Context, arg Resto
 		arg.HighCount,
 		arg.MediumCount,
 		arg.LowCount,
-		arg.Quarantined,
 		arg.PackageName,
 		arg.PackageVersion,
 		arg.Ecosystem,

@@ -208,9 +208,19 @@ func TestSecurityFindings_DockerImageUsesTaggedName(t *testing.T) {
 		high_count, medium_count, low_count, package_name, package_version, ecosystem)
 		VALUES ($1, '[{"id":"GHSA-UUID","severity":"LOW"}]', 1, 0, 0, 0, 1, $2, '', 'docker') RETURNING id`,
 		uuidJobID, uuidArtifactID)
+	// The listing id of a tag resolves to the tag's image and name.
+	mustExec(t, f.db, `INSERT INTO docker_tags (id, repository_id, image, name, manifest_digest) VALUES ($1, $2, 'team/web', 'v1', $3)`,
+		uuidArtifactID, repoID, "sha256:"+strings.Repeat("c", 64))
+
+	// A UUID that names no tag (a purged one) resolves to nothing.
+	orphanArtifactID := "00000000-0000-4000-8000-000000000002"
+	orphanResultID := seedVulnResult(t, f.db, seedScanJob(t, f.db, repoID, orphanArtifactID, "vuln", "osv", "completed", f.now),
+		`[{"id":"GHSA-ORPHAN","severity":"LOW"}]`,
+		0, 0, 0, 1, false)
+	mustExec(t, f.db, `UPDATE vuln_results SET package_name = $2, ecosystem = 'docker' WHERE id = $1`, orphanResultID, orphanArtifactID)
 
 	page := listAll(t, f, models.FindingListParams{Types: []string{models.FindingVuln}})
-	foundTagged, foundUntagged, foundUUID := false, false, false
+	foundTagged, foundUntagged, foundUUID, foundOrphan := false, false, false, false
 	for _, finding := range page.Findings {
 		switch finding.ID {
 		case resultID:
@@ -225,14 +235,19 @@ func TestSecurityFindings_DockerImageUsesTaggedName(t *testing.T) {
 			}
 		case uuidResultID:
 			foundUUID = true
-			if finding.PackageName != uuidArtifactID {
-				t.Fatalf("Docker UUID finding package = %q, want %q", finding.PackageName, uuidArtifactID)
+			if finding.PackageName != "docker-main/team/web" || finding.PackageVersion != "v1" {
+				t.Fatalf("Docker UUID finding = %+v, want docker-main/team/web@v1", finding)
+			}
+		case orphanResultID:
+			foundOrphan = true
+			if finding.PackageName != "" || finding.PackageVersion != "" {
+				t.Fatalf("orphan Docker UUID finding = %+v, want no package name or version", finding)
 			}
 		}
 	}
 
-	if !foundTagged || !foundUntagged || !foundUUID {
-		t.Fatalf("findings found: tagged=%t, untagged=%t, uuid=%t", foundTagged, foundUntagged, foundUUID)
+	if !foundTagged || !foundUntagged || !foundUUID || !foundOrphan {
+		t.Fatalf("findings found: tagged=%t, untagged=%t, uuid=%t, orphan=%t", foundTagged, foundUntagged, foundUUID, foundOrphan)
 	}
 }
 

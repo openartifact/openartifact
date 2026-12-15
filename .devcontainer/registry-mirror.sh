@@ -127,10 +127,27 @@ set_daemon_mirror() {
 	return 1
 }
 
+# The mirror this script logged in to. Routing changes do not end that login:
+# Docker keeps it in ~/.docker across restarts and would go on sending it from
+# builds, so it is logged out when the token is cleared, the mirror changes or
+# the mirror is turned off. Revoking the token itself is done at the mirror.
+login_record=$state/registry-login
+logout_mirror() {
+	local host
+	[ -f "$login_record" ] || return 0
+	host=$(cat "$login_record")
+	if [ -n "$host" ] && [ "$host" != "${1:-}" ]; then
+		docker logout "$host" >/dev/null 2>&1 || true
+		echo "registry mirror: logged out of $host"
+	fi
+	[ -n "${1:-}" ] && [ "$host" = "$1" ] || rm -f "$login_record"
+}
+
 config=$state/buildkitd.toml
 if [ -z "$mirror" ]; then
 	set_daemon_mirror ""
 	stop_proxy
+	logout_mirror
 	if docker buildx inspect oa-mirror >/dev/null 2>&1; then
 		docker buildx use --default default
 		docker buildx rm -f oa-mirror >/dev/null
@@ -143,9 +160,12 @@ fi
 for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
 
 if [ -n "${OA_REGISTRY_TOKEN:-}" ]; then
+	logout_mirror "$mirror"
 	printf '%s' "$OA_REGISTRY_TOKEN" | docker login "$mirror" -u "${OA_REGISTRY_USER:-token}" --password-stdin >/dev/null
+	printf '%s\n' "$mirror" >"$login_record"
 	echo "registry mirror: logged in to $mirror"
 else
+	logout_mirror
 	echo "registry mirror: no OA_REGISTRY_TOKEN; pulling from $mirror anonymously"
 fi
 

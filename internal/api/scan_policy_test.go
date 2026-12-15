@@ -409,8 +409,9 @@ func (db *scanAttemptDB) GetVulnScanResultByScanner(context.Context, string, str
 	return &cp, nil
 }
 
-func (db *scanAttemptDB) StartVulnScanAttempt(_ context.Context, result *models.VulnScanResult, _ *time.Time) error {
-	if db.current.ScanStatus == "scanning" {
+// StartVulnScanAttempt is conditional on the version read, as the database is.
+func (db *scanAttemptDB) StartVulnScanAttempt(_ context.Context, result *models.VulnScanResult, expected *time.Time) error {
+	if expected == nil || !expected.Equal(db.current.UpdatedAt) {
 		return database.ErrVulnScanConflict
 	}
 	result.ID = db.current.ID
@@ -481,6 +482,60 @@ func TestStoreScanningUsesTheRequestedPackageIdentity(t *testing.T) {
 	}
 	if scan.PackageName != "new-package" || scan.PackageVersion != "2" || scan.VulnCount != 0 || len(scan.Vulnerabilities) != 0 {
 		t.Fatalf("rescan did not use the requested package identity and fresh findings: %+v", scan)
+	}
+}
+
+// A running attempt keeps the row until its lease runs out; an abandoned one
+// (failed final write, process exit) no longer blocks every retry.
+func TestStoreScanningRecoversAnAbandonedAttempt(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		age     time.Duration
+		wantErr bool
+	}{
+		{"active attempt is rejected", time.Minute, true},
+		{"abandoned attempt is taken over", scanLease("npm") + time.Minute, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			running := &models.VulnScanResult{
+				ID: testScanID, RepositoryID: testRepoID, ArtifactID: "artifact", PackageName: "pkg", PackageVersion: "1",
+				Ecosystem: "npm", Scanner: "osv", ScanStatus: "scanning", AttemptID: "old-attempt",
+				UpdatedAt: time.Now().Add(-tc.age),
+			}
+			db := &scanAttemptDB{current: running}
+			h := &VulnHandler{db: db}
+			scan := &models.VulnScanResult{
+				RepositoryID: testRepoID, ArtifactID: "artifact", PackageName: "pkg", PackageVersion: "1",
+				Ecosystem: "npm", Scanner: "osv", ScanStatus: "scanning",
+			}
+
+			undo, err := h.storeScanning(t.Context(), scan)
+			if tc.wantErr {
+				if !errors.Is(err, database.ErrVulnScanConflict) {
+					t.Fatalf("err = %v, want ErrVulnScanConflict", err)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if db.current.AttemptID == "old-attempt" || db.current.AttemptID != scan.AttemptID {
+				t.Fatalf("the new attempt does not own the row: %+v", db.current)
+			}
+
+			// Undoing the takeover leaves a failed result, not a "scanning" row
+			// nothing will finish.
+			if err := undo(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+
+			if db.current.ScanStatus != "failed" || db.current.ScanError == "" {
+				t.Fatalf("undo of a takeover = %+v, want a failed result", db.current)
+			}
+		})
 	}
 }
 

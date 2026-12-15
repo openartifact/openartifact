@@ -176,9 +176,9 @@ WITH job AS (
     RETURNING sj.id
 )
 UPDATE vuln_results vr SET vulnerabilities = $7::jsonb, vuln_count = $8, critical_count = $9,
-       high_count = $10, medium_count = $11, low_count = $12, quarantined = $13,
-       package_name = $14, package_version = $15, ecosystem = $16, failed_scanners = $17,
-       kev_count = $18, max_epss = $19, metadata_only = $20
+       high_count = $10, medium_count = $11, low_count = $12,
+       package_name = $13, package_version = $14, ecosystem = $15, failed_scanners = $16,
+       kev_count = $17, max_epss = $18, metadata_only = $19
 WHERE vr.id = $1 AND vr.scan_job_id IN (SELECT id FROM job);
 
 -- name: UpdateVulnScanResultForAttempt :execrows

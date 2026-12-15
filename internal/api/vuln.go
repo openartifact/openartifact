@@ -55,6 +55,8 @@ type VulnStore interface {
 	UpdateVulnScanResult(ctx context.Context, result *models.VulnScanResult) error
 	UpdateVulnScanResultForAttempt(ctx context.Context, result *models.VulnScanResult) (bool, error)
 	RestoreVulnScanResultForAttempt(ctx context.Context, before *models.VulnScanResult, attemptID string) error
+	RequestVulnRescan(ctx context.Context, repoID, artifactID, scanner string) (bool, error)
+	ClaimVulnRescan(ctx context.Context, resultID string) (bool, error)
 	VulnScanOverviewSummary(ctx context.Context, repoName string) (*models.VulnScanSummary, error)
 }
 
@@ -422,7 +424,12 @@ func (h *VulnHandler) storeScanning(ctx context.Context, scan *models.VulnScanRe
 		return nil, fmt.Errorf("read the stored scan: %w", err)
 	}
 
-	if prev != nil && prev.ScanStatus == "scanning" {
+	// A running attempt owns the row until its lease runs out; after that no task
+	// can still complete it (its final write failed, or the process exited), and
+	// a new attempt takes the row over. The attempt id keeps a late writer of the
+	// old attempt from overwriting the new one.
+	abandoned := prev != nil && prev.ScanStatus == "scanning" && time.Since(prev.UpdatedAt) > scanLease(prev.Ecosystem)
+	if prev != nil && prev.ScanStatus == "scanning" && !abandoned {
 		return nil, database.ErrVulnScanConflict
 	}
 
@@ -432,6 +439,12 @@ func (h *VulnHandler) storeScanning(ctx context.Context, scan *models.VulnScanRe
 	var expectedUpdatedAt *time.Time
 	if prev != nil {
 		before := *prev
+		if abandoned {
+			// Undo must not bring back a "scanning" row nothing will finish.
+			before.ScanStatus = "failed"
+			before.ScanError = "the previous scan did not finish"
+		}
+
 		expectedUpdatedAt = &prev.UpdatedAt
 		if prev.Scanner == scan.Scanner &&
 			prev.PackageName == scan.PackageName &&
@@ -488,9 +501,16 @@ func (h *VulnHandler) queueScan(
 	job := *scanResult
 
 	h.tasks.Go(func(ctx context.Context) {
-		defer h.releaseScanSlot()
+		handedOn := false
+		defer func() {
+			if !handedOn {
+				h.releaseScanSlot()
+			}
+		}()
 
-		h.performScan(ctx, &job, pkg)
+		if h.performScan(ctx, &job, pkg) {
+			handedOn = h.startFollowUpScan(ctx, &job)
+		}
 	})
 
 	return nil
@@ -525,14 +545,25 @@ func scanTimeout(ecosystem string) time.Duration {
 	return vulnScanTimeout
 }
 
+// scanLeaseGrace covers the wait for a scan slot or a worker on top of the
+// scan and persist timeouts.
+const scanLeaseGrace = 10 * time.Minute
+
+// scanLease is how long a "scanning" result belongs to its attempt: past it,
+// no task can still complete the scan and a new attempt may take the row over.
+func scanLease(ecosystem string) time.Duration {
+	return scanTimeout(ecosystem) + vulnPersistTimeout + scanLeaseGrace
+}
+
 // joinScanErrors joins the non-empty parts of a stored scan error.
 func joinScanErrors(parts ...string) string {
 	return strings.Join(slices.DeleteFunc(parts, func(p string) bool { return p == "" }), "; ")
 }
 
 // performScan performs the actual vulnerability scan of pkg with the scanners
-// the result names.
-func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnScanResult, pkg vuln.Package) {
+// the result names. It reports whether an SBOM that arrived during the scan
+// asked for another one (startFollowUpScan).
+func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnScanResult, pkg vuln.Package) bool {
 	// ctx is the server lifecycle context: the scan ends with the server, and
 	// the result below is still stored as failed.
 	ctx, cancel := context.WithTimeout(ctx, scanTimeout(scanResult.Ecosystem))
@@ -587,14 +618,14 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 		updated, err := h.db.UpdateVulnScanResultForAttempt(persistCtx, scanResult)
 		if err != nil {
 			h.log.Errorw("vuln scan: db error updating scan result", "error", err)
-			return
+			return false
 		}
 		if !updated {
-			return
+			return false
 		}
 	} else if err := h.db.UpdateVulnScanResult(persistCtx, scanResult); err != nil {
 		h.log.Errorw("vuln scan: db error updating scan result", "error", err)
-		return
+		return false
 	}
 
 	h.announceScan(persistCtx, scanResult)
@@ -602,6 +633,24 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 	if h.onScanned != nil && (scanResult.ScanStatus == "completed" || scanResult.ScanStatus == "partial") {
 		h.onScanned(scanResult.RepositoryID, scanResult.ArtifactID)
 	}
+
+	return h.claimRescan(persistCtx, scanResult)
+}
+
+// claimRescan reports, and clears, a request for another scan of the image
+// that was just scanned. Only image scans take requests (ScanImage).
+func (h *VulnHandler) claimRescan(ctx context.Context, scanResult *models.VulnScanResult) bool {
+	if !strings.EqualFold(scanResult.Ecosystem, vuln.ImageEcosystem) {
+		return false
+	}
+
+	claimed, err := h.db.ClaimVulnRescan(ctx, scanResult.ID)
+	if err != nil {
+		h.log.Errorw("vuln scan: reading the rescan request of an image", "result_id", scanResult.ID, "error", err)
+		return false
+	}
+
+	return claimed
 }
 
 // sameScanResult reports whether a scan that ended with scanError,

@@ -37,8 +37,9 @@ type imageDB struct {
 	policies    []*models.LicensePolicy
 	quarantined bool
 
-	mu    sync.Mutex
-	scans []*models.VulnScanResult
+	mu     sync.Mutex
+	scans  []*models.VulnScanResult
+	rescan map[string]bool // result id -> a rescan was requested
 }
 
 func (db *imageDB) GetRepositoryByName(_ context.Context, name string) (*models.Repository, error) {
@@ -198,6 +199,41 @@ func (db *imageDB) UpdateVulnScanResultForAttempt(_ context.Context, result *mod
 			return true, nil
 		}
 	}
+	return false, nil
+}
+
+// RequestVulnRescan and ClaimVulnRescan keep the database's rule: only a
+// running scan takes a request, and only an ended one gives it up.
+func (db *imageDB) RequestVulnRescan(_ context.Context, _, artifactID, scanner string) (bool, error) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	for _, s := range db.scans {
+		if s.ArtifactID == artifactID && s.Scanner == scanner && s.ScanStatus == "scanning" {
+			if db.rescan == nil {
+				db.rescan = map[string]bool{}
+			}
+
+			db.rescan[s.ID] = true
+
+			return true, nil
+		}
+	}
+
+	return false, nil
+}
+
+func (db *imageDB) ClaimVulnRescan(_ context.Context, resultID string) (bool, error) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	for _, s := range db.scans {
+		if s.ID == resultID && s.ScanStatus != "scanning" && db.rescan[resultID] {
+			delete(db.rescan, resultID)
+			return true, nil
+		}
+	}
+
 	return false, nil
 }
 
@@ -720,6 +756,97 @@ func TestImageScanFromIngestedComponents(t *testing.T) {
 				t.Errorf("a refused scan stored a row")
 			}
 		})
+	}
+}
+
+// swappableImages serves the components of the newest SBOM; the first read
+// waits for release, so an SBOM can be committed after a scan read the old one.
+type swappableImages struct {
+	mu      sync.Mutex
+	comps   []sbom.Component
+	reads   int
+	read    chan struct{}
+	release chan struct{}
+}
+
+func (f *swappableImages) HasSBOM(context.Context, string, string) (bool, error) { return true, nil }
+
+func (f *swappableImages) Components(context.Context, string, string) ([]sbom.Component, error) {
+	f.mu.Lock()
+	comps := f.comps
+	f.reads++
+	first := f.reads == 1
+	f.mu.Unlock()
+
+	if first {
+		close(f.read)
+		<-f.release
+	}
+
+	return comps, nil
+}
+
+func (f *swappableImages) commit(comps []sbom.Component) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.comps = comps
+}
+
+// An SBOM committed while a scan of the image runs, after that scan read the
+// old components, is followed by another scan: the stored result ends up with
+// the findings of the newest SBOM, never only those of the stale one.
+func TestScanImageDuringARunningScanIsFollowedByARescan(t *testing.T) {
+	db := &imageDB{}
+	images := &swappableImages{
+		comps:   []sbom.Component{{Name: "lodash", PURL: "pkg:npm/lodash@4.17.20"}},
+		read:    make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	h := newImageHandler(t, db).WithImages(images)
+
+	if err := h.ScanImage(t.Context(), testRepoID, imageDigest); err != nil {
+		t.Fatal(err)
+	}
+
+	<-images.read // the first scan has the old components
+
+	images.commit([]sbom.Component{{Name: "express", PURL: "pkg:npm/express@4.0.0"}})
+
+	if err := h.ScanImage(t.Context(), testRepoID, imageDigest); err != nil {
+		t.Fatalf("an SBOM arriving during a scan was refused: %v", err)
+	}
+
+	close(images.release)
+
+	deadline := time.Now().Add(10 * time.Second)
+
+	for {
+		images.mu.Lock()
+		reads := images.reads
+		images.mu.Unlock()
+
+		if scan := db.lastScan(); reads == 2 && scan.ScanStatus == "completed" {
+			if scan.VulnCount != 0 || len(db.scans) != 1 {
+				t.Fatalf("result after the rescan = %+v (%d rows), want the newest SBOM's (no findings) in one row", scan, len(db.scans))
+			}
+
+			break
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("no rescan of the newest SBOM: %d component reads, last scan %+v", reads, db.lastScan())
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	if !h.tasks.Shutdown(10 * time.Second) {
+		t.Fatal("scans did not finish")
+	}
+
+	if len(h.scanSem) != 0 {
+		t.Errorf("%d scan slots still taken after the scans ended", len(h.scanSem))
 	}
 }
 

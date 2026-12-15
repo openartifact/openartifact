@@ -90,10 +90,21 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 	}
 
 	h.tasks.Go(func(ctx context.Context) {
-		defer func() { <-h.scanSem }()
+		handedOn := false
+		defer func() {
+			if !handedOn {
+				<-h.scanSem
+			}
+		}()
 
-		h.performScan(ctx, result, req.Package)
+		followUp := h.performScan(ctx, result, req.Package)
+		// Settled first: the follow-up scan of a forwarding handler is a new
+		// request under the same key.
 		settle(true)
+
+		if followUp {
+			handedOn = h.startFollowUpScan(ctx, result)
+		}
 	})
 
 	return workq.Later

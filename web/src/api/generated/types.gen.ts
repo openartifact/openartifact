@@ -7306,6 +7306,10 @@ export type PostApiV1RepositoriesByNameVulnScanErrors = {
      */
     404: unknown;
     /**
+     * `conflict`: a scan with the same scanners is already running for the artifact, or its result changed while the scan was being started
+     */
+    409: unknown;
+    /**
      * `no_sbom`: the image has no ingested SBOM
      */
     422: unknown;
@@ -10057,7 +10061,7 @@ export type GetApiV1RepositoriesByNameActivityData = {
     };
     query?: {
         /**
-         * Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only).
+         * Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine`, `scans` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only).
          */
         category?: string;
         /**
