@@ -97,12 +97,13 @@ func (h *VulnHandler) startImageScan(ctx context.Context, repoID, digest string,
 		UpdatedAt:       now,
 	}
 
-	if err := h.db.CreateVulnScanResult(ctx, scan); err != nil {
+	undo, err := h.storeScanning(ctx, scan)
+	if err != nil {
 		h.releaseScanSlot()
 		return nil, fmt.Errorf("store scan: %w", err)
 	}
 
-	if err := h.queueScan(ctx, repoID, scan, vuln.Package{Name: digest, Ecosystem: vuln.ImageEcosystem}); err != nil {
+	if err := h.queueScan(ctx, scan, vuln.Package{Name: digest, Ecosystem: vuln.ImageEcosystem}, undo); err != nil {
 		h.releaseScanSlot()
 		return nil, fmt.Errorf("queue scan: %w", err)
 	}

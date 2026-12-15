@@ -6,7 +6,9 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -337,7 +339,8 @@ func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 		UpdatedAt:       now,
 	}
 
-	if err := h.db.CreateVulnScanResult(ctx, scanResult); err != nil {
+	undo, err := h.storeScanning(ctx, scanResult)
+	if err != nil {
 		h.releaseScanSlot()
 
 		h.log.Errorw("scan vuln: db error creating scan result", "error", err)
@@ -346,7 +349,7 @@ func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !h.startScan(ctx, w, repo.ID, scanResult, pkg) {
+	if !h.startScan(ctx, w, scanResult, pkg, undo) {
 		return
 	}
 
@@ -386,11 +389,11 @@ func (h *VulnHandler) releaseScanSlot() {
 func (h *VulnHandler) startScan(
 	ctx context.Context,
 	w http.ResponseWriter,
-	repoID string,
 	scanResult *models.VulnScanResult,
 	pkg vuln.Package,
+	undo func(context.Context) error,
 ) bool {
-	if err := h.queueScan(ctx, repoID, scanResult, pkg); err != nil {
+	if err := h.queueScan(ctx, scanResult, pkg, undo); err != nil {
 		h.dbError(w, "scan vuln: queueing the scan for the worker", err)
 		return false
 	}
@@ -398,16 +401,52 @@ func (h *VulnHandler) startScan(
 	return true
 }
 
+// storeScanning stores scan in the "scanning" state. When the artifact already
+// has a result from the same scanners, that row is reused as it is: its
+// findings and scan date stay visible while the new scan runs, and performScan
+// replaces the findings only when the new scan finds something else. scan then
+// carries the stored row. undo puts back what was stored before, for a scan
+// that cannot be started.
+func (h *VulnHandler) storeScanning(ctx context.Context, scan *models.VulnScanResult) (func(context.Context) error, error) {
+	prev, err := h.db.GetVulnScanResult(ctx, scan.RepositoryID, scan.ArtifactID)
+	if err != nil {
+		return nil, fmt.Errorf("read the stored scan: %w", err)
+	}
+
+	if prev == nil || prev.Scanner != scan.Scanner {
+		if err := h.db.CreateVulnScanResult(ctx, scan); err != nil {
+			return nil, fmt.Errorf("store the scan: %w", err)
+		}
+
+		// A row nobody will scan would stay "scanning" for ever.
+		return func(ctx context.Context) error { return h.db.DeleteVulnScanResult(ctx, scan.RepositoryID, scan.ID) }, nil
+	}
+
+	before := *prev
+	*scan = *prev
+	scan.ScanStatus = "scanning"
+
+	if err := h.db.UpdateVulnScanResult(ctx, scan); err != nil {
+		return nil, fmt.Errorf("mark the stored scan as scanning: %w", err)
+	}
+
+	return func(ctx context.Context) error { return h.db.UpdateVulnScanResult(ctx, &before) }, nil
+}
+
 // queueScan runs the scan of the stored result in the background, or hands it
 // to a worker process. The caller holds a scan slot (reserveScanSlot), which
-// the scan releases; when queueing fails the stored row is removed again, and
-// the slot is the caller's to release.
-func (h *VulnHandler) queueScan(ctx context.Context, repoID string, scanResult *models.VulnScanResult, pkg vuln.Package) error {
+// the scan releases; when queueing fails undo puts back what was stored before
+// the scan (storeScanning), and the slot is the caller's to release.
+func (h *VulnHandler) queueScan(
+	ctx context.Context,
+	scanResult *models.VulnScanResult,
+	pkg vuln.Package,
+	undo func(context.Context) error,
+) error {
 	if h.fwd != nil {
 		if err := h.forwardScan(ctx, scanResult, pkg); err != nil {
-			// A row nobody will scan would stay "scanning" for ever.
-			if delErr := h.db.DeleteVulnScanResult(context.WithoutCancel(ctx), repoID, scanResult.ID); delErr != nil {
-				h.log.Errorw("scan vuln: removing the scan that could not be queued", "error", delErr)
+			if undoErr := undo(context.WithoutCancel(ctx)); undoErr != nil {
+				h.log.Errorw("scan vuln: restoring the scan that could not be queued", "error", undoErr)
 			}
 
 			return err
@@ -475,15 +514,26 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 	// Run logs the failure details; only the sanitized text is stored.
 	outcome, note := h.scanOutcome(ctx, scanResult, pkg)
 
-	scanResult.ScanStatus = outcome.Status
-	scanResult.ScanError = joinScanErrors(outcome.PublicError(), note)
-	scanResult.FailedScanners = outcome.FailedScanners()
-	scanResult.Vulnerabilities = outcome.Vulnerabilities
-	scanResult.VulnCount = len(outcome.Vulnerabilities)
+	scanError := joinScanErrors(outcome.PublicError(), note)
+	failedScanners := outcome.FailedScanners()
 
-	scanResult.CriticalCount, scanResult.HighCount, scanResult.MediumCount, scanResult.LowCount = vuln.CountSeverities(
-		outcome.Vulnerabilities,
-	)
+	// A rescan that finds what the stored result holds only moves the scan
+	// date: the findings stay as they are. Anything else replaces them.
+	if sameScanResult(scanResult, scanError, failedScanners, outcome.Vulnerabilities) {
+		h.log.Debugw("vuln scan: result unchanged, only the scan date is updated",
+			"repository_id", scanResult.RepositoryID, "artifact_id", scanResult.ArtifactID)
+	} else {
+		scanResult.ScanError = scanError
+		scanResult.FailedScanners = failedScanners
+		scanResult.Vulnerabilities = outcome.Vulnerabilities
+		scanResult.VulnCount = len(outcome.Vulnerabilities)
+
+		scanResult.CriticalCount, scanResult.HighCount, scanResult.MediumCount, scanResult.LowCount = vuln.CountSeverities(
+			outcome.Vulnerabilities,
+		)
+	}
+
+	scanResult.ScanStatus = outcome.Status
 
 	now := time.Now()
 	scanResult.ScannedAt = &now
@@ -497,7 +547,7 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 
 	// The aggregates are as of this scan; a failed read leaves zeros, which the
 	// next feed import corrects.
-	if aggs, err := h.exploit.Aggregates(persistCtx, outcome.Vulnerabilities); err != nil {
+	if aggs, err := h.exploit.Aggregates(persistCtx, scanResult.Vulnerabilities); err != nil {
 		h.log.Errorw("vuln scan: reading exploit signals", "error", err)
 	} else if len(aggs) == 1 {
 		scanResult.KEVCount, scanResult.MaxEPSS = aggs[0].KEVCount, aggs[0].MaxEPSS
@@ -513,6 +563,58 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 	if h.onScanned != nil && (scanResult.ScanStatus == "completed" || scanResult.ScanStatus == "partial") {
 		h.onScanned(scanResult.RepositoryID, scanResult.ArtifactID)
 	}
+}
+
+// sameScanResult reports whether a scan that ended with scanError,
+// failedScanners and vulns found what the stored result already holds. A result
+// that never finished a scan (no scan date) holds nothing to compare with. The
+// order of the findings does not matter.
+func sameScanResult(stored *models.VulnScanResult, scanError string, failedScanners []string, vulns []models.Vulnerability) bool {
+	if stored.ScannedAt == nil || stored.ScanError != scanError || len(stored.Vulnerabilities) != len(vulns) {
+		return false
+	}
+
+	if !slices.Equal(sortedCopy(stored.FailedScanners), sortedCopy(failedScanners)) {
+		return false
+	}
+
+	a, err := vulnKeys(stored.Vulnerabilities)
+	if err != nil {
+		return false
+	}
+
+	b, err := vulnKeys(vulns)
+	if err != nil {
+		return false
+	}
+
+	return slices.Equal(a, b)
+}
+
+// vulnKeys returns the findings as sorted JSON documents, for an order-free
+// comparison of every field.
+func vulnKeys(vulns []models.Vulnerability) ([]string, error) {
+	keys := make([]string, len(vulns))
+
+	for i, v := range vulns {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return nil, err
+		}
+
+		keys[i] = string(b)
+	}
+
+	slices.Sort(keys)
+
+	return keys, nil
+}
+
+func sortedCopy(s []string) []string {
+	out := slices.Clone(s)
+	slices.Sort(out)
+
+	return out
 }
 
 // handleListScans lists all vulnerability scan results for a repository.

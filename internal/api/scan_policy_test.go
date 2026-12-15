@@ -169,6 +169,12 @@ func (db *scanPolicyDB) CreateVulnScanResult(_ context.Context, r *models.VulnSc
 	return nil
 }
 
+// GetVulnScanResult reports no earlier scan: every scan in these tests is
+// the artifact's first.
+func (db *scanPolicyDB) GetVulnScanResult(context.Context, string, string) (*models.VulnScanResult, error) {
+	return nil, nil
+}
+
 func (db *scanPolicyDB) UpdateVulnScanResult(_ context.Context, r *models.VulnScanResult) error {
 	cp := *r
 	db.updated <- &cp

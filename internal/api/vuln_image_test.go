@@ -632,3 +632,120 @@ func TestImageScanFromIngestedComponents(t *testing.T) {
 		})
 	}
 }
+
+func TestImageRescanKeepsTheStoredResult(t *testing.T) {
+	const scanURL = "/api/v1/repositories/img/vuln/scan"
+
+	reqBody := `{"ecosystem":"docker","artifact_id":"` + imageDigest + `","scanner":"osv"}`
+	lodash := []sbom.Component{{Name: "lodash", PURL: "pkg:npm/lodash@4.17.20"}}
+	express := []sbom.Component{{Name: "express", PURL: "pkg:npm/express@4.0.0"}}
+
+	// scan runs one scan of the image with comps as its SBOM, checks the
+	// answer while it runs and returns the stored result once it ended.
+	scan := func(t *testing.T, db *imageDB, comps []sbom.Component, check func(map[string]any)) *models.VulnScanResult {
+		t.Helper()
+
+		h := newImageHandler(t, db).WithImages(fakeImages{comps: comps})
+
+		rw := serveImage(h, adminPrincipal(), http.MethodPost, scanURL, reqBody)
+		if rw.Code != http.StatusOK {
+			t.Fatalf("status = %d (%s)", rw.Code, rw.Body)
+		}
+
+		if check != nil {
+			check(decodeImageBody(t, rw))
+		}
+
+		if !h.tasks.Shutdown(10 * time.Second) {
+			t.Fatal("scan did not finish")
+		}
+
+		return db.lastScan()
+	}
+
+	t.Run("the same findings only move the scan date", func(t *testing.T) {
+		db := &imageDB{}
+		first := scan(t, db, lodash, nil)
+		firstAt := *first.ScannedAt
+
+		second := scan(t, db, lodash, func(resp map[string]any) {
+			// While the rescan runs the stored findings stay visible.
+			if resp["scan_status"] != "scanning" || resp["vuln_count"] != float64(1) {
+				t.Errorf("answer during the rescan = %v, want scanning with the stored finding", resp)
+			}
+		})
+
+		if len(db.scans) != 1 || second.ID != first.ID {
+			t.Fatalf("rescan stored %d rows (ids %q, %q), want the one row reused", len(db.scans), first.ID, second.ID)
+		}
+
+		if second.ScanStatus != "completed" || second.VulnCount != 1 || second.HighCount != 1 ||
+			!slices.EqualFunc(
+				second.Vulnerabilities,
+				first.Vulnerabilities,
+				func(a, b models.Vulnerability) bool { return a.ID == b.ID && a.Package == b.Package },
+			) {
+			t.Errorf("rescan changed the findings: %+v", second)
+		}
+
+		if !second.ScannedAt.After(firstAt) {
+			t.Errorf("scan date %v not moved past %v", second.ScannedAt, firstAt)
+		}
+	})
+
+	t.Run("different findings replace the stored ones", func(t *testing.T) {
+		db := &imageDB{}
+		first := scan(t, db, lodash, nil)
+		second := scan(t, db, express, nil)
+
+		if len(db.scans) != 1 || second.ID != first.ID {
+			t.Fatalf("rescan stored %d rows, want the one row reused", len(db.scans))
+		}
+
+		if second.ScanStatus != "completed" || second.VulnCount != 0 || second.HighCount != 0 || len(second.Vulnerabilities) != 0 {
+			t.Errorf("rescan kept stale findings: %+v", second)
+		}
+	})
+}
+
+func TestSameScanResult(t *testing.T) {
+	at := time.Now()
+	a := models.Vulnerability{ID: "CVE-1", Severity: "HIGH", Package: "a@1"}
+	b := models.Vulnerability{ID: "CVE-2", Severity: "LOW", Package: "b@1"}
+	stored := &models.VulnScanResult{
+		ScannedAt:       &at,
+		Vulnerabilities: []models.Vulnerability{a, b},
+		FailedScanners:  []string{"grype", "trivy"},
+	}
+
+	tests := []struct {
+		name   string
+		stored *models.VulnScanResult
+		err    string
+		failed []string
+		vulns  []models.Vulnerability
+		want   bool
+	}{
+		{"same findings in another order", stored, "", []string{"trivy", "grype"}, []models.Vulnerability{b, a}, true},
+		{"a finding less", stored, "", []string{"grype", "trivy"}, []models.Vulnerability{a}, false},
+		{
+			"a field differs",
+			stored,
+			"",
+			[]string{"grype", "trivy"},
+			[]models.Vulnerability{a, {ID: "CVE-2", Severity: "HIGH", Package: "b@1"}},
+			false,
+		},
+		{"another scan error", stored, "scanner down", []string{"grype", "trivy"}, []models.Vulnerability{a, b}, false},
+		{"other failed scanners", stored, "", []string{"grype"}, []models.Vulnerability{a, b}, false},
+		{"never scanned before", &models.VulnScanResult{}, "", nil, nil, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := sameScanResult(tt.stored, tt.err, tt.failed, tt.vulns); got != tt.want {
+				t.Errorf("sameScanResult = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

@@ -187,8 +187,13 @@ func TestSecurityFindings_DockerImageUsesTaggedName(t *testing.T) {
 	untaggedDigest := "sha256:" + strings.Repeat("b", 64)
 	untaggedRefID := mustScan[string](t, f.db, `INSERT INTO artifact_refs (repository_id, artifact_path, format)
 		VALUES ($1, $2, 'docker') RETURNING id`, repoID, untaggedDigest)
-	untaggedJobID := mustScan[string](t, f.db, `INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, completed_at, created_at)
-		VALUES ($1, 'vuln', 'osv', 'completed', now(), now()) RETURNING id`, untaggedRefID)
+	untaggedJobID := mustScan[string](
+		t,
+		f.db,
+		`INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, completed_at, created_at)
+		VALUES ($1, 'vuln', 'osv', 'completed', now(), now()) RETURNING id`,
+		untaggedRefID,
+	)
 	untaggedResultID := mustScan[string](t, f.db, `INSERT INTO vuln_results (scan_job_id, vulnerabilities, vuln_count, critical_count,
 		high_count, medium_count, low_count, package_name, package_version, ecosystem)
 		VALUES ($1, '[{"id":"GHSA-5678","severity":"HIGH"}]', 1, 0, 1, 0, 0, $2, '', 'docker') RETURNING id`,
