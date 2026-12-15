@@ -172,7 +172,9 @@ LIMIT 1;
 
 -- name: RepoSecuritySummary :one
 -- Counts only, never finding details: the numbers of one repository, narrowed
--- to a package (and version) when given.
+-- to a package (and version) when given. The results of the docker manifest
+-- digests in artifact_ids (an image's SBOM scans, keyed by digest rather than
+-- by package and version) are counted with them.
 SELECT COALESCE(max(sr.scanned_at) FILTER (WHERE sr.scan_status IN ('completed', 'partial')), 'epoch'::timestamptz)::timestamptz AS scanned_at,
        COALESCE(sum(sr.critical) FILTER (WHERE sr.kind = 'vuln'), 0)::bigint AS vuln_critical,
        COALESCE(sum(sr.high) FILTER (WHERE sr.kind = 'vuln'), 0)::bigint AS vuln_high,
@@ -185,5 +187,8 @@ SELECT COALESCE(max(sr.scanned_at) FILTER (WHERE sr.scan_status IN ('completed',
        (count(*) FILTER (WHERE sr.quarantined))::bigint AS quarantined
 FROM security_results sr
 WHERE sr.repository_id = @repository_id::uuid
-  AND (sqlc.narg('package_name')::text IS NULL OR sr.package_name = sqlc.narg('package_name')::text)
-  AND (sqlc.narg('package_version')::text IS NULL OR sr.package_version = sqlc.narg('package_version')::text);
+  AND (
+        ((sqlc.narg('package_name')::text IS NULL OR sr.package_name = sqlc.narg('package_name')::text)
+         AND (sqlc.narg('package_version')::text IS NULL OR sr.package_version = sqlc.narg('package_version')::text))
+        OR sr.artifact_id = ANY(sqlc.arg(artifact_ids)::text[])
+      );

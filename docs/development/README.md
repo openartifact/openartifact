@@ -51,6 +51,8 @@ go tool -modfile=tools/go.mod actionlint
 
 bun, golangci-lint and Trivy versions are not tracked by Dependabot; bump them by hand in the workflows.
 
+The [dev container](devcontainer.md) has all of them, a Docker daemon of its own and the Postgres and Garage backends of the integration tests.
+
 The Go harness in `tests/integration` starts its own database with testcontainers and hard-codes `postgres:16-alpine` (`harness_helpers_test.go`). It is not bumped together with the PostgreSQL 18 used by CI and compose, so those tests run against 16. Nothing in the code gives a reason for the difference; when you change harness behaviour that depends on the server version, run it against both.
 
 ## Commands

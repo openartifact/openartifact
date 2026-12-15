@@ -7,6 +7,7 @@ import { listProxyVersions, type HeldBackVersion, type ProxyVersion } from '../a
 import { getPackageDetail, getSecuritySummary, type PackageDetail, type SecuritySummary } from '../api/artifact'
 import { getRepository, listPackageVersions, type PackageItem, type Repository } from '../api/repositories'
 import { artifactCapabilities, type ArtifactCapabilities } from '../lib/artifactSecurity'
+import { imageDigests as imageDigestsOf } from '../lib/attestations'
 import { groupVersions, primaryFile, selectVersion, type VersionEntry } from '../lib/artifactVersions'
 import { useSessionStore } from '../stores/session'
 
@@ -30,6 +31,8 @@ export interface ArtifactContext {
   heldBack: ComputedRef<HeldBackVersion[]>
   /** Counts of the shown version's scans; null while loading, when it failed or for a never-scanned version. */
   summary: Ref<SecuritySummary | null>
+  /** Manifest digests of the shown docker version (empty for other formats): its image SBOMs and scans are kept under them. */
+  imageDigests: ComputedRef<string[]>
   caps: ComputedRef<ArtifactCapabilities>
   /** Reloads the version list and everything of the shown version. */
   reload: () => Promise<void>
@@ -86,6 +89,7 @@ export function useArtifact(source: ArtifactSource) {
   )
   const versions = computed(() => groupVersions(realRows.value))
   const entry = computed(() => selectVersion(versions.value, source.version()))
+  const imageDigests = computed(() => imageDigestsOf(format.value, entry.value?.files ?? []))
   const caps = computed(() => artifactCapabilities({ isAdmin: session.isAdmin, permissions: repository.value?.permissions }))
 
   let listGeneration = 0
@@ -152,7 +156,7 @@ export function useArtifact(source: ArtifactSource) {
       return
     }
     try {
-      const res = await getSecuritySummary(repoName.value, pkgName.value, current.version)
+      const res = await getSecuritySummary(repoName.value, pkgName.value, current.version, imageDigests.value)
       if (mine === summaryGeneration) summary.value = res
     } catch {
       // Counts are an extra: without them the page shows "not scanned" instead of failing.
@@ -191,6 +195,7 @@ export function useArtifact(source: ArtifactSource) {
     detail,
     detailError,
     summary,
+    imageDigests,
     proxyVersions,
     cacheKnown,
     heldBack,

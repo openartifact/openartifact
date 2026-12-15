@@ -61,11 +61,13 @@ type securityMockDB struct {
 	vulnScans  map[string]*models.VulnScanResult // by artifact id
 	properties map[string]string
 
-	listCalls     []models.FindingListParams
-	summaryCalls  []models.FindingFilter
-	statsCalls    int
-	repoSumCalls  []string
-	repoSumRepoID string
+	listCalls    []models.FindingListParams
+	summaryCalls []models.FindingFilter
+	statsCalls   int
+	repoSumCalls []string
+	// repoSumDigests are the manifest digests of the last summary query.
+	repoSumDigests []string
+	repoSumRepoID  string
 }
 
 func (db *securityMockDB) GetPermissionTargetsForPrincipal(
@@ -131,8 +133,11 @@ func (db *securityMockDB) LatestFinishedDependencyTrackPush(context.Context) (*m
 	return db.push, db.err
 }
 
-func (db *securityMockDB) RepoSecuritySummary(_ context.Context, repoID, pkg, version string) (*models.RepoSecuritySummary, error) {
+func (db *securityMockDB) RepoSecuritySummary(
+	_ context.Context, repoID, pkg, version string, digests []string,
+) (*models.RepoSecuritySummary, error) {
 	db.repoSumCalls = append(db.repoSumCalls, pkg+"@"+version)
+	db.repoSumDigests = digests
 	db.repoSumRepoID = repoID
 
 	return db.repoSum, db.err
@@ -1199,6 +1204,9 @@ func TestSecurityRepoSummary_Validation(t *testing.T) {
 		"package too long":         {"package_name=" + long, http.StatusBadRequest},
 		"version too long":         {"package_name=a&version=" + long, http.StatusBadRequest},
 		"package alone is allowed": {"package_name=a", http.StatusOK},
+		"digest is allowed":        {"package_name=a&version=1&digest=sha256:" + strings.Repeat("ab", 32), http.StatusOK},
+		"digest must be sha256":    {"package_name=a&digest=latest", http.StatusBadRequest},
+		"too many digests":         {strings.Repeat("digest=sha256:"+strings.Repeat("ab", 32)+"&", maxSummaryDigests+1), http.StatusBadRequest},
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := newSecurityMockDB()
@@ -1215,5 +1223,36 @@ func TestSecurityRepoSummary_Validation(t *testing.T) {
 	db := newSecurityMockDB()
 	if rw := serveSecurity(t, db, adminPrincipal(), "/api/v1/repositories/ghost/security/summary"); rw.Code != http.StatusNotFound {
 		t.Fatalf("unknown repository: status = %d, want 404", rw.Code)
+	}
+}
+
+// A docker image's SBOM scans are keyed by its manifest digest: the summary of
+// a version counts them when the page passes the digests of its files.
+func TestSecurityRepoSummary_ImageDigests(t *testing.T) {
+	db := newSecurityMockDB()
+	db.repos["app"] = &models.Repository{ID: "repo-1", Name: "app"}
+	db.repoSum = &models.RepoSecuritySummary{VulnHigh: 3}
+
+	d1, d2 := "sha256:"+strings.Repeat("ab", 32), "sha256:"+strings.Repeat("cd", 32)
+
+	rw := serveSecurity(t, db, adminPrincipal(),
+		"/api/v1/repositories/app/security/summary?package_name=app/web&version=1.0&digest="+d1+"&digest="+d2)
+	if rw.Code != http.StatusOK {
+		t.Fatalf("status = %d (%s)", rw.Code, rw.Body.String())
+	}
+
+	if !slices.Equal(db.repoSumCalls, []string{"app/web@1.0"}) || !slices.Equal(db.repoSumDigests, []string{d1, d2}) {
+		t.Fatalf("query = %v digests %v", db.repoSumCalls, db.repoSumDigests)
+	}
+
+	// Without digests the query carries none.
+	db.repoSumCalls = nil
+	rw = serveSecurity(t, db, adminPrincipal(), "/api/v1/repositories/app/security/summary?package_name=lodash")
+	if rw.Code != http.StatusOK {
+		t.Fatalf("status = %d", rw.Code)
+	}
+
+	if len(db.repoSumDigests) != 0 {
+		t.Fatalf("digests = %v, want none", db.repoSumDigests)
 	}
 }

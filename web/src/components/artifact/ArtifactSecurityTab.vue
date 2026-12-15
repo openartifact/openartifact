@@ -142,7 +142,8 @@ async function load(): Promise<void> {
   if (!ctx.caps.value.admin || !entry) return
   loading.value = true
   try {
-    const ids = new Set(entry.files.map((f) => f.id))
+    // A docker image is scanned from its SBOM under its manifest digest, not under the file id.
+    const ids = new Set([...entry.files.map((f) => f.id), ...ctx.imageDigests.value])
     const listed = (await listVulnScans(ctx.repoName.value)).filter((s) => ids.has(s.artifact_id))
     const [full, vex] = await Promise.all([
       Promise.all(listed.map((s) => getVulnScan(ctx.repoName.value, s.id))),

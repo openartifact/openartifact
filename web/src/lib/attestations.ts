@@ -23,6 +23,17 @@ export function subjectDigest(sha: string | undefined): string | null {
   return /^[0-9a-f]{64}$/.test(hex) ? `sha256:${hex}` : null
 }
 
+/**
+ * The manifest digests of a docker version's files. An image's SBOMs, scans and attachments are kept
+ * under its manifest digest, not under the file id, so the image page looks them up by these too.
+ * Empty for every other format.
+ */
+export function imageDigests(format: string, files: readonly { sha256: string }[]): string[] {
+  if (format !== 'docker') return []
+  const digests = files.map((f) => subjectDigest(f.sha256)).filter((d): d is string => d !== null)
+  return [...new Set(digests)]
+}
+
 export type IdentityMatch = 'subject' | 'regexp'
 
 export interface IdentityForm {

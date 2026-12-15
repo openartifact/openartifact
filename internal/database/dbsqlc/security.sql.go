@@ -258,14 +258,18 @@ SELECT COALESCE(max(sr.scanned_at) FILTER (WHERE sr.scan_status IN ('completed',
        (count(*) FILTER (WHERE sr.quarantined))::bigint AS quarantined
 FROM security_results sr
 WHERE sr.repository_id = $1::uuid
-  AND ($2::text IS NULL OR sr.package_name = $2::text)
-  AND ($3::text IS NULL OR sr.package_version = $3::text)
+  AND (
+        (($2::text IS NULL OR sr.package_name = $2::text)
+         AND ($3::text IS NULL OR sr.package_version = $3::text))
+        OR sr.artifact_id = ANY($4::text[])
+      )
 `
 
 type RepoSecuritySummaryParams struct {
-	RepositoryID   string  `db:"repository_id" json:"repository_id"`
-	PackageName    *string `db:"package_name" json:"package_name"`
-	PackageVersion *string `db:"package_version" json:"package_version"`
+	RepositoryID   string   `db:"repository_id" json:"repository_id"`
+	PackageName    *string  `db:"package_name" json:"package_name"`
+	PackageVersion *string  `db:"package_version" json:"package_version"`
+	ArtifactIds    []string `db:"artifact_ids" json:"artifact_ids"`
 }
 
 type RepoSecuritySummaryRow struct {
@@ -282,9 +286,16 @@ type RepoSecuritySummaryRow struct {
 }
 
 // Counts only, never finding details: the numbers of one repository, narrowed
-// to a package (and version) when given.
+// to a package (and version) when given. The results of the docker manifest
+// digests in artifact_ids (an image's SBOM scans, keyed by digest rather than
+// by package and version) are counted with them.
 func (q *Queries) RepoSecuritySummary(ctx context.Context, arg RepoSecuritySummaryParams) (RepoSecuritySummaryRow, error) {
-	row := q.db.QueryRow(ctx, repoSecuritySummary, arg.RepositoryID, arg.PackageName, arg.PackageVersion)
+	row := q.db.QueryRow(ctx, repoSecuritySummary,
+		arg.RepositoryID,
+		arg.PackageName,
+		arg.PackageVersion,
+		arg.ArtifactIds,
+	)
 	var i RepoSecuritySummaryRow
 	err := row.Scan(
 		&i.ScannedAt,

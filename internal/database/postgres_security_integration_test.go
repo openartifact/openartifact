@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -391,7 +392,7 @@ func TestRepoSecuritySummary(t *testing.T) {
 	f := newSecurityFixture(t)
 	ctx := context.Background()
 
-	s, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "", "")
+	s, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "", "", nil)
 	if err != nil {
 		t.Fatalf("summary: %v", err)
 	}
@@ -401,7 +402,7 @@ func TestRepoSecuritySummary(t *testing.T) {
 		t.Fatalf("repo A = %+v", s)
 	}
 
-	pkg, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "lodash", "4.0.0")
+	pkg, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "lodash", "4.0.0", nil)
 	if err != nil {
 		t.Fatalf("package summary: %v", err)
 	}
@@ -410,13 +411,58 @@ func TestRepoSecuritySummary(t *testing.T) {
 		t.Fatalf("lodash = %+v", pkg)
 	}
 
-	none, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "lodash", "9.9.9")
+	none, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "lodash", "9.9.9", nil)
 	if err != nil {
 		t.Fatalf("unknown version: %v", err)
 	}
 
 	if none.ScannedAt != nil || none.VulnCritical != 0 {
 		t.Fatalf("unknown version = %+v", none)
+	}
+}
+
+// A docker image is scanned from its SBOM under its manifest digest, not under
+// a package and version: the summary of a version counts the digests it is given.
+func TestRepoSecuritySummary_ImageDigests(t *testing.T) {
+	f := newSecurityFixture(t)
+	ctx := context.Background()
+
+	digest := "sha256:" + strings.Repeat("ab", 32)
+	job := seedScanJob(t, f.db, f.repoA, digest, "vuln", "osv,trivy", "completed", f.now.Add(-30*time.Second))
+	seedVulnResult(t, f.db, job, `[{"id":"CVE-1","severity":"HIGH"},{"id":"CVE-2","severity":"HIGH"}]`, 0, 2, 0, 0, false)
+
+	without, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "app/web", "1.0", nil)
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+
+	if without.VulnHigh != 0 || without.ScannedAt != nil {
+		t.Fatalf("without digests = %+v, want nothing", without)
+	}
+
+	with, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "app/web", "1.0", []string{digest})
+	if err != nil {
+		t.Fatalf("summary with digest: %v", err)
+	}
+
+	if with.VulnHigh != 2 || with.ScannedAt == nil || !with.ScannedAt.Equal(f.now.Add(-30*time.Second)) {
+		t.Fatalf("with digest = %+v", with)
+	}
+
+	// The package's own results are still counted next to the image's.
+	both, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "lodash", "4.0.0", []string{digest})
+	if err != nil {
+		t.Fatalf("summary of both: %v", err)
+	}
+
+	if both.VulnCritical != 1 || both.VulnHigh != 3 {
+		t.Fatalf("lodash + image = %+v", both)
+	}
+
+	// A digest of another repository counts nothing here.
+	other, err := f.pg.RepoSecuritySummary(ctx, f.repoB, "app/web", "1.0", []string{digest})
+	if err != nil || other.VulnHigh != 0 {
+		t.Fatalf("other repository = %+v, %v", other, err)
 	}
 }
 
