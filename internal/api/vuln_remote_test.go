@@ -17,6 +17,7 @@ import (
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/go-chi/chi/v5"
 
+	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/vuln"
 	"github.com/openartifact/openartifact/internal/workq"
@@ -59,6 +60,27 @@ func (db *scanRemoteDB) UpdateVulnScanResultForAttempt(ctx context.Context, r *m
 	}
 
 	return db.scanPolicyDB.UpdateVulnScanResultForAttempt(ctx, r)
+}
+
+// StartVulnScanAttempt takes the stored row over for r's attempt, only while
+// it is still the version read, as the database does.
+func (db *scanRemoteDB) StartVulnScanAttempt(ctx context.Context, r *models.VulnScanResult, expected *time.Time) error {
+	if expected == nil { // a first scan: a new row
+		return db.scanPolicyDB.StartVulnScanAttempt(ctx, r, nil)
+	}
+
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	if db.stored == nil || !db.stored.UpdatedAt.Equal(*expected) {
+		return database.ErrVulnScanConflict
+	}
+
+	cp := *r
+	cp.UpdatedAt = time.Now()
+	db.stored = &cp
+
+	return nil
 }
 
 // takeOver stands for a newer attempt taking the stored row over.
@@ -282,32 +304,82 @@ func TestHandleScanRequestDropsAMalformedPayload(t *testing.T) {
 	}
 }
 
-// A request that names no attempt cannot be fenced: it is dropped, even for a
-// stored row that names none either.
-func TestHandleScanRequestDropsARequestWithoutAnAttempt(t *testing.T) {
-	stored := newScanningResult()
-	stored.AttemptID = ""
+// A request written before scan attempts existed (an older web process during
+// an upgrade) names no attempt. Its row, which names none either, is taken over
+// by a new attempt and scanned fenced; a row an attempt owns, or one that
+// changed meanwhile, is left to its owner.
+func TestHandleScanRequestWithoutAnAttempt(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		rowOwner string
+		changed  bool
+		wantScan bool
+	}{
+		{name: "a legacy scan is adopted and run", wantScan: true},
+		{name: "a row an attempt owns is left to it", rowOwner: testAttemptID},
+		{name: "a row that changed meanwhile is left alone", changed: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			stored := newScanningResult()
+			stored.AttemptID = tc.rowOwner
+			stored.UpdatedAt = time.Now().Add(-time.Minute)
 
-	db := &scanRemoteDB{scanPolicyDB: newScanPolicyDB(), stored: stored}
-	h := newScanPolicyVulnHandler(t, db.scanPolicyDB, nil)
-	h.db = db
+			db := &scanRemoteDB{scanPolicyDB: newScanPolicyDB(), stored: stored, fenced: true}
+			h := newScanPolicyVulnHandler(t, db.scanPolicyDB, map[string]vuln.ScannerBackend{
+				"osv": stubScanner{name: "osv", vulns: []models.Vulnerability{{ID: "GHSA-1", Severity: "HIGH"}}},
+			})
+			h.db = db
 
-	payload, err := json.Marshal(vulnScanRequest{
-		RepoID: testRepoID, ResultID: testScanID,
-		Package: vuln.Package{Name: "left-pad", Version: "1.0.0", Ecosystem: "npm"},
-	})
-	if err != nil {
-		t.Fatal(err)
+			if tc.changed {
+				// The row is rewritten between the read and the adoption.
+				h.db = &changingRemoteDB{scanRemoteDB: db}
+			}
+
+			payload, err := json.Marshal(vulnScanRequest{
+				RepoID: testRepoID, ResultID: testScanID,
+				Package: vuln.Package{Name: "left-pad", Version: "1.0.0", Ecosystem: "npm"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			settled := make(chan bool, 1)
+			req := workq.Request{Kind: VulnScanRequestKind, Key: testScanID, Payload: payload}
+			res := h.handleScanRequest(context.Background(), req, func(done bool) { settled <- done })
+
+			if !tc.wantScan {
+				if res != workq.Done || len(h.scanSem) != 0 || len(db.updated) != 0 {
+					t.Fatalf("result = %v, slots %d, writes %d; want Done, released, nothing written", res, len(h.scanSem), len(db.updated))
+				}
+
+				return
+			}
+
+			if res != workq.Later {
+				t.Fatalf("result = %v, want Later", res)
+			}
+
+			if done := <-settled; !done || !h.tasks.Shutdown(10*time.Second) {
+				t.Fatal("the adopted scan did not finish")
+			}
+
+			if got := <-db.updated; got.ScanStatus != "completed" || got.AttemptID == "" {
+				t.Fatalf("write = %+v, want the completion under the adopting attempt", got)
+			}
+		})
+	}
+}
+
+// changingRemoteDB answers the read with a version the adoption no longer finds.
+type changingRemoteDB struct{ *scanRemoteDB }
+
+func (db *changingRemoteDB) GetVulnScanResultByID(ctx context.Context, repoID, id string) (*models.VulnScanResult, error) {
+	r, err := db.scanRemoteDB.GetVulnScanResultByID(ctx, repoID, id)
+	if r != nil {
+		r.UpdatedAt = time.Now().Add(-time.Hour)
 	}
 
-	req := workq.Request{Kind: VulnScanRequestKind, Key: testScanID, Payload: payload}
-	if res := h.handleScanRequest(context.Background(), req, func(bool) { t.Fatal("nothing was started") }); res != workq.Done {
-		t.Fatalf("result = %v, want Done", res)
-	}
-
-	if len(h.scanSem) != 0 {
-		t.Fatal("the scan slot was not released")
-	}
+	return r, err
 }
 
 // blockingScanner holds its scan until release is closed, after telling

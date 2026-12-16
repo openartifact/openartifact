@@ -7,9 +7,12 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/vuln"
 	"github.com/openartifact/openartifact/internal/workq"
@@ -64,6 +67,25 @@ func (h *VulnHandler) forwardScan(ctx context.Context, result *models.VulnScanRe
 	return h.fwd.Put(ctx, VulnScanRequestKind, result.ID, payload) //nolint:wrapcheck // workq.Put names the request
 }
 
+// adoptLegacyScan fences the scan of a request written before scan attempts
+// existed (an older web process during an upgrade): neither the request nor the
+// stored row names an attempt. The row is taken over by a new attempt, written
+// only if it is still the version read, so the scan runs and completes fenced
+// like any other. A row that names an attempt is never adopted: that attempt
+// owns it and its own request runs the scan.
+func (h *VulnHandler) adoptLegacyScan(ctx context.Context, result *models.VulnScanResult) error {
+	adopted := *result
+	adopted.AttemptID = uuid.NewString()
+
+	if err := h.db.StartVulnScanAttempt(ctx, &adopted, &result.UpdatedAt); err != nil {
+		return fmt.Errorf("adopt the scan of a request without attempt: %w", err)
+	}
+
+	*result = adopted
+
+	return nil
+}
+
 // handleScanRequest starts the scan a request asks for. settle reports that the
 // scan it started is over.
 func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, settle func(done bool)) workq.Result {
@@ -80,8 +102,17 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 	}
 
 	result, err := h.db.GetVulnScanResultByID(ctx, req.RepoID, req.ResultID)
+	if err == nil && result != nil && result.ScanStatus == "scanning" && req.AttemptID == "" && result.AttemptID == "" {
+		if err = h.adoptLegacyScan(ctx, result); err == nil {
+			req.AttemptID = result.AttemptID
+		}
+	}
 
 	switch {
+	case errors.Is(err, database.ErrVulnScanConflict):
+		// The legacy scan changed while it was adopted: whoever changed it runs it.
+		<-h.scanSem
+		return workq.Done
 	case err != nil:
 		<-h.scanSem
 
@@ -90,9 +121,7 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 		return workq.Retry
 	case result == nil || result.ScanStatus != "scanning" || req.AttemptID == "" || result.AttemptID != req.AttemptID:
 		// Deleted meanwhile, already scanned by an earlier claim, or taken over
-		// by a newer attempt, whose own request runs that scan. A request that
-		// names no attempt cannot be fenced and is dropped: the row's lease runs
-		// out and the next scan takes it over.
+		// by a newer attempt, whose own request runs that scan.
 		<-h.scanSem
 		return workq.Done
 	}
