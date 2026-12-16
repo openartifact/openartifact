@@ -67,15 +67,26 @@ func (h *VulnHandler) forwardScan(ctx context.Context, result *models.VulnScanRe
 	return h.fwd.Put(ctx, VulnScanRequestKind, result.ID, payload) //nolint:wrapcheck // workq.Put names the request
 }
 
+// legacyAttemptNamespace names the attempts that adopt legacy scans.
+const legacyAttemptNamespace = "6f1c2a7e-3b4d-4e5f-9a0b-1c2d3e4f5a6b"
+
+// legacyAttemptID is the attempt that adopts the legacy scan of resultID. It
+// is derived, not random: the queued request names no attempt and cannot be
+// rewritten, so a redelivery of it (the worker stopped after the adoption)
+// finds its attempt by deriving it again, and resumes it.
+func legacyAttemptID(resultID string) string {
+	return uuid.NewSHA1(uuid.MustParse(legacyAttemptNamespace), []byte(resultID)).String()
+}
+
 // adoptLegacyScan fences the scan of a request written before scan attempts
 // existed (an older web process during an upgrade): neither the request nor the
-// stored row names an attempt. The row is taken over by a new attempt, written
-// only if it is still the version read, so the scan runs and completes fenced
-// like any other. A row that names an attempt is never adopted: that attempt
-// owns it and its own request runs the scan.
+// stored row names an attempt. The row is taken over by its legacy attempt
+// (legacyAttemptID), written only if it is still the version read, so the scan
+// runs and completes fenced like any other. A row that names another attempt
+// is never adopted: that attempt owns it and its own request runs the scan.
 func (h *VulnHandler) adoptLegacyScan(ctx context.Context, result *models.VulnScanResult) error {
 	adopted := *result
-	adopted.AttemptID = uuid.NewString()
+	adopted.AttemptID = legacyAttemptID(result.ID)
 
 	if err := h.db.StartVulnScanAttempt(ctx, &adopted, &result.UpdatedAt); err != nil {
 		return fmt.Errorf("adopt the scan of a request without attempt: %w", err)
@@ -102,8 +113,14 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 	}
 
 	result, err := h.db.GetVulnScanResultByID(ctx, req.RepoID, req.ResultID)
-	if err == nil && result != nil && result.ScanStatus == "scanning" && req.AttemptID == "" && result.AttemptID == "" {
-		if err = h.adoptLegacyScan(ctx, result); err == nil {
+	if err == nil && result != nil && result.ScanStatus == "scanning" && req.AttemptID == "" {
+		switch result.AttemptID {
+		case "":
+			if err = h.adoptLegacyScan(ctx, result); err == nil {
+				req.AttemptID = result.AttemptID
+			}
+		case legacyAttemptID(result.ID):
+			// A redelivery: the adoption happened, its scan did not finish.
 			req.AttemptID = result.AttemptID
 		}
 	}

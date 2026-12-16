@@ -316,6 +316,7 @@ func TestHandleScanRequestWithoutAnAttempt(t *testing.T) {
 		wantScan bool
 	}{
 		{name: "a legacy scan is adopted and run", wantScan: true},
+		{name: "a redelivered legacy request resumes its adopted attempt", rowOwner: legacyAttemptID(testScanID), wantScan: true},
 		{name: "a row an attempt owns is left to it", rowOwner: testAttemptID},
 		{name: "a row that changed meanwhile is left alone", changed: true},
 	} {
@@ -363,7 +364,7 @@ func TestHandleScanRequestWithoutAnAttempt(t *testing.T) {
 				t.Fatal("the adopted scan did not finish")
 			}
 
-			if got := <-db.updated; got.ScanStatus != "completed" || got.AttemptID == "" {
+			if got := <-db.updated; got.ScanStatus != "completed" || got.AttemptID != legacyAttemptID(testScanID) {
 				t.Fatalf("write = %+v, want the completion under the adopting attempt", got)
 			}
 		})
