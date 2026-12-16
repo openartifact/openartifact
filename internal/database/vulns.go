@@ -16,6 +16,7 @@ import (
 	"github.com/openartifact/openartifact/internal/database/dbsqlc"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/exploit"
+	"github.com/openartifact/openartifact/internal/pglock"
 )
 
 // VulnStore owns vulnerability scan results, the vulnerability overview and the security findings views.
@@ -566,6 +567,20 @@ func (p *VulnStore) PendingVulnRescan(ctx context.Context, resultID string) (boo
 	}
 
 	return pending, nil
+}
+
+// LockVulnScanAttempt takes the lock that lets one process at a time run the
+// scan of attemptID, held on a pinned connection until release is called or the
+// session ends (the process stopped). acquired is false while another process
+// runs that attempt: a scan request delivered twice (its claim lapsed while the
+// scan ran) does not run the scan twice.
+func (p *VulnStore) LockVulnScanAttempt(ctx context.Context, attemptID string) (func(), bool, error) {
+	release, acquired, err := pglock.Try(ctx, p.db, "vuln-scan-attempt:"+attemptID)
+	if err != nil {
+		return release, false, fmt.Errorf("lock vuln scan attempt: %w", err)
+	}
+
+	return release, acquired, nil
 }
 
 // DeleteVulnScanResultForAttempt removes a result only when attemptID still

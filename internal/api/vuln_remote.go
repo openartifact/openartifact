@@ -97,6 +97,26 @@ func (h *VulnHandler) adoptLegacyScan(ctx context.Context, result *models.VulnSc
 	return nil
 }
 
+// legacyRequestAttempt is the attempt a request that names none runs over the
+// running result: the legacy attempt that adopts it (adoptLegacyScan), or that
+// adopted it before a redelivery of the request. A result another attempt owns
+// gives none, and the request is dropped.
+func (h *VulnHandler) legacyRequestAttempt(ctx context.Context, result *models.VulnScanResult) (string, error) {
+	switch result.AttemptID {
+	case "":
+		if err := h.adoptLegacyScan(ctx, result); err != nil {
+			return "", err
+		}
+
+		return result.AttemptID, nil
+	case legacyAttemptID(result.ID):
+		// A redelivery: the adoption happened, its scan did not finish.
+		return result.AttemptID, nil
+	}
+
+	return "", nil
+}
+
 // handleScanRequest starts the scan a request asks for. settle reports that the
 // scan it started is over.
 func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, settle func(done bool)) workq.Result {
@@ -114,15 +134,7 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 
 	result, err := h.db.GetVulnScanResultByID(ctx, req.RepoID, req.ResultID)
 	if err == nil && result != nil && result.ScanStatus == "scanning" && req.AttemptID == "" {
-		switch result.AttemptID {
-		case "":
-			if err = h.adoptLegacyScan(ctx, result); err == nil {
-				req.AttemptID = result.AttemptID
-			}
-		case legacyAttemptID(result.ID):
-			// A redelivery: the adoption happened, its scan did not finish.
-			req.AttemptID = result.AttemptID
-		}
+		req.AttemptID, err = h.legacyRequestAttempt(ctx, result)
 	}
 
 	switch {
@@ -143,6 +155,21 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 		return workq.Done
 	}
 
+	// One process runs an attempt: a request claimed again while its scan still
+	// runs elsewhere (the claim lapsed: a database outage, a paused process)
+	// waits for a later claim, which finds the scan over, or, when that process
+	// stopped, its lock gone and the attempt to resume.
+	unlock, locked, err := h.db.LockVulnScanAttempt(ctx, req.AttemptID)
+	if err != nil || !locked {
+		<-h.scanSem
+
+		if err != nil {
+			h.log.Errorw("vuln scan: locking the attempt of a request", "result_id", req.ResultID, "error", err)
+		}
+
+		return workq.Retry
+	}
+
 	h.tasks.Go(func(ctx context.Context) {
 		handedOn := false
 		defer func() {
@@ -152,6 +179,7 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 		}()
 
 		followUp := h.performScan(ctx, result, req.Package)
+		unlock()
 		// Settled first: the follow-up scan of a forwarding handler is a new
 		// request under the same key.
 		settle(true)

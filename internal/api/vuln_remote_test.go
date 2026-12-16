@@ -35,6 +35,45 @@ type scanRemoteDB struct {
 	stored  *models.VulnScanResult
 	deleted []string
 	fenced  bool
+
+	// locks are the attempts whose scan runs, as the advisory lock holds them;
+	// lockErr fails the lock.
+	locks   map[string]bool
+	lockErr error
+}
+
+func (db *scanRemoteDB) LockVulnScanAttempt(_ context.Context, attemptID string) (func(), bool, error) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	if db.lockErr != nil {
+		return func() {}, false, db.lockErr
+	}
+
+	if db.locks[attemptID] {
+		return func() {}, false, nil
+	}
+
+	if db.locks == nil {
+		db.locks = map[string]bool{}
+	}
+
+	db.locks[attemptID] = true
+
+	return func() {
+		db.mu.Lock()
+		defer db.mu.Unlock()
+
+		delete(db.locks, attemptID)
+	}, true, nil
+}
+
+// held reports whether the scan of attemptID holds its lock.
+func (db *scanRemoteDB) held(attemptID string) bool {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	return db.locks[attemptID]
 }
 
 func (db *scanRemoteDB) GetVulnScanResultByID(context.Context, string, string) (*models.VulnScanResult, error) {
@@ -441,5 +480,65 @@ func TestHandleScanRequestOfASupersededAttemptPublishesNothing(t *testing.T) {
 
 	if len(h.scanSem) != 0 {
 		t.Fatal("the scan slot was not released")
+	}
+}
+
+// One process runs an attempt: a request claimed again while the scan of its
+// attempt still runs elsewhere (or whose lock cannot be taken) is retried later
+// without scanning, and a scan gives its lock back when it ends.
+func TestHandleScanRequestRunsAnAttemptOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		heldBy   bool
+		lockErr  error
+		wantScan bool
+	}{
+		{name: "a free attempt runs and gives its lock back", wantScan: true},
+		{name: "an attempt running elsewhere is retried", heldBy: true},
+		{name: "a lock that cannot be taken is retried", lockErr: errors.New("database unavailable")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := &scanRemoteDB{scanPolicyDB: newScanPolicyDB(), stored: newScanningResult(), fenced: true, lockErr: tc.lockErr}
+			if tc.heldBy {
+				db.locks = map[string]bool{testAttemptID: true}
+			}
+
+			h := newScanPolicyVulnHandler(t, db.scanPolicyDB, map[string]vuln.ScannerBackend{
+				"osv": stubScanner{name: "osv", vulns: []models.Vulnerability{{ID: "GHSA-1", Severity: "HIGH"}}},
+			})
+			h.db = db
+
+			settled := make(chan bool, 1)
+			res := h.handleScanRequest(context.Background(), scanRequestFor(t), func(done bool) { settled <- done })
+
+			if !tc.wantScan {
+				if res != workq.Retry || len(h.scanSem) != 0 || len(db.updated) != 0 {
+					t.Fatalf(
+						"result = %v, slots %d, writes %d; want Retry, released, nothing written",
+						res,
+						len(h.scanSem),
+						len(db.updated),
+					)
+				}
+
+				return
+			}
+
+			if res != workq.Later {
+				t.Fatalf("result = %v, want Later", res)
+			}
+
+			if done := <-settled; !done || !h.tasks.Shutdown(10*time.Second) {
+				t.Fatal("the scan did not finish")
+			}
+
+			if got := <-db.updated; got.ScanStatus != "completed" {
+				t.Fatalf("write = %+v, want the completion", got)
+			}
+
+			if db.held(testAttemptID) {
+				t.Fatal("the scan kept the lock of its attempt")
+			}
+		})
 	}
 }

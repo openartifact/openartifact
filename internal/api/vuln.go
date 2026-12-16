@@ -59,6 +59,9 @@ type VulnStore interface {
 	PendingVulnRescan(ctx context.Context, resultID string) (bool, error)
 	DeferVulnScan(ctx context.Context, repoID, artifactID, scanner, packageName, ecosystem string) error
 	ListVulnRescans(ctx context.Context, ecosystem string, abandonedBefore time.Time, limit int) ([]models.VulnRescanTarget, error)
+	// LockVulnScanAttempt returns the release of the lock and whether it was
+	// acquired.
+	LockVulnScanAttempt(ctx context.Context, attemptID string) (func(), bool, error)
 	VulnScanOverviewSummary(ctx context.Context, repoName string) (*models.VulnScanSummary, error)
 }
 
