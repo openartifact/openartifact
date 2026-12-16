@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 8aa52f11063f79fdb7ce9917bc91e5c37561b9eea04a71548bb490a6d4ea7b34 -->
+<!-- English source sha256: 1d4db07b269ec5c443def363d2b4df15b244405473c30f489d4c4a52e44ef5f4 -->
 
 # RBAC：用户、用户组与权限目标
 
@@ -174,7 +174,7 @@ curl -sS -X POST HOST/api/v1/permission-targets/<TARGET_ID>/assignments -H 'Auth
 | `GET /api/v1/projects/{project}/repositories` | viewer+；分页（`page`、`limit`） |
 | `GET/POST /api/v1/projects/{project}/members`、`PATCH/DELETE /api/v1/projects/{project}/members/{user_id}` | 列出 viewer+，更改 maintainer+（见提权规则）；`POST` 接受 `user_id` 或精确的 `username`；`PATCH` 请求体 `{"role"}`；角色 `viewer`（默认）、`developer`、`maintainer`、`owner` |
 | `GET /api/v1/projects/{project}/groups`、`PUT/DELETE /api/v1/projects/{project}/groups/{group}` | 用户组授权；`{group}` 是用户组 id 或它的精确名称；`PUT` 请求体 `{"role":"viewer\|developer\|maintainer"}`；更改需要 maintainer+ |
-| `GET /api/v1/repositories/{name}/activity` | 对仓库的 read；读者看到制品事件（上传、删除、回收站、晋级、隔离），仓库管理员还能看到设置、清理和联邦事件以及按 actor 过滤；匿名调用方拿不到 actor 名称（[项目](projects.md#项目活动)） |
+| `GET /api/v1/repositories/{name}/activity` | 对仓库的 read；读者看到制品事件（上传、删除、回收站、晋级、隔离、扫描），仓库管理员还能看到设置、清理和联邦事件以及按 actor 过滤；匿名调用方拿不到 actor 名称（[项目](projects.md#项目活动)） |
 | `GET /api/v1/projects/{project}/activity` | viewer+；项目及其仓库的审计事件，keyset 分页，不含客户端地址（[项目](projects.md#项目活动)） |
 | `GET/PUT /api/v1/admin/projects/settings` | 管理员；`{"self_create": bool}` |
 

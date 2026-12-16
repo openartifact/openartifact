@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 72773b32579842a4c203420f4254854a4cc1b8341b329bd3d29113944328e557 -->
+<!-- English source sha256: 4502ba0e41f8f796dcaa1c3d6916ac4d809137f009a75ca334905fe3284d8289 -->
 
 # MCP 服务器
 
@@ -177,7 +177,7 @@ curl -sS -X POST HOST/api/v1/permission-targets/<TARGET_ID>/assignments -H 'Auth
 
 `get_sbom` 返回已存储 SBOM 的 `report_id`、`format`、`spec_version`、`generated_at`、`component_count` 及其组件(`name`、`version`、`purl`、`licenses`):最多 `limit` 个(默认 100、最大 500),文档中还有更多时带 `truncated: true`。`format` 为 `cyclonedx`、`spdx-json`、`spdx3-json` 或 `spdx`;默认使用最新存储的那份,`available_formats` 列出其他的。没有已存储 SBOM 的制品是工具错误:先[生成一份](../security/sbom.md)。`get_licenses` 接受同一个 `artifact_id`,且从不返回扫描的错误文本。
 
-`get_repository_activity` 用 `next_cursor` 分页,回传时作为 `cursor`。对任何能读取该仓库的人开放的类别是 `uploads`、`deletions`、`trash`、`promotions` 和 `quarantine`。没有仓库管理员身份却要求 `cleanup`、`settings`、`curation` 或 `federation` 是工具错误。省略 `category` 会得到你可以看到的所有类别。
+`get_repository_activity` 用 `next_cursor` 分页,回传时作为 `cursor`。对任何能读取该仓库的人开放的类别是 `uploads`、`deletions`、`trash`、`promotions`、`quarantine` 和 `scans`。没有仓库管理员身份却要求 `cleanup`、`settings`、`curation` 或 `federation` 是工具错误。省略 `category` 会得到你可以看到的所有类别。
 
 这三个 AI 工具接受仓库 **UUID**(`repository_id`),而不是它的名称,`artifact_id` 是软件包/组件 ID。只有启用 AI 分析时它们才会产生结果;见 [AI 分析](ai-analysis.md)。
 
