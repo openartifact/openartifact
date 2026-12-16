@@ -9,6 +9,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -19,11 +20,14 @@ import (
 )
 
 // fakeCRAN is an upstream CRAN: a map of paths below the root to bodies, with
-// the request count of every path.
+// the request count of every path. A request for the path in hold waits until
+// release is closed.
 type fakeCRAN struct {
-	mu    sync.Mutex
-	files map[string][]byte
-	hits  map[string]int
+	mu      sync.Mutex
+	files   map[string][]byte
+	hits    map[string]int
+	hold    string
+	release chan struct{}
 }
 
 func newFakeCRAN() *fakeCRAN { return &fakeCRAN{files: map[string][]byte{}, hits: map[string]int{}} }
@@ -34,7 +38,15 @@ func (c *fakeCRAN) handler(w http.ResponseWriter, r *http.Request) {
 	c.mu.Lock()
 	body, ok := c.files[path]
 	c.hits[path]++
+	wait := c.release
+	if path != c.hold {
+		wait = nil
+	}
 	c.mu.Unlock()
+
+	if wait != nil {
+		<-wait
+	}
 
 	if !ok {
 		http.NotFound(w, r)
@@ -551,5 +563,89 @@ func TestCRAN_VersionsFollowANewRelease(t *testing.T) {
 
 	if list, ok := f.svc.CachedVersions(ctx, f.repo, "glue"); !ok || cranVersionList(list) != "1.6.0 1.7.0 1.8.0 1.9.0" {
 		t.Errorf("after: %q, %v; want the refreshed index read again", cranVersionList(list), ok)
+	}
+}
+
+func TestCRAN_AnExpiredArchive404IsNotAnAnswer(t *testing.T) {
+	f, _ := cranFixture(t)
+	ctx := context.Background()
+
+	f.do(http.MethodGet, "src/contrib/PACKAGES")
+	f.do(http.MethodGet, "src/contrib/Archive/zeta/")
+
+	if list, ok := f.svc.CachedVersions(ctx, f.repo, "zeta"); !ok || cranVersionList(list) != "0.1" {
+		t.Fatalf("before: %q, %v", cranVersionList(list), ok)
+	}
+
+	// Past the negative-cache TTL the 404 says nothing about the Archive any more.
+	expireCRAN(t, f, "src/contrib/Archive/zeta/")
+
+	if list, ok := f.svc.CachedVersions(ctx, f.repo, "zeta"); ok {
+		t.Errorf("versions %q from an expired 404", cranVersionList(list))
+	}
+}
+
+func TestCRAN_ConcurrentArchiveRefreshesShareOneFetch(t *testing.T) {
+	f, up := cranFixture(t)
+	listing := "src/contrib/Archive/glue/"
+
+	f.do(http.MethodGet, "src/contrib/PACKAGES")
+	f.do(http.MethodGet, listing)
+
+	// A new index: the cached listing no longer goes with it.
+	up.set("src/contrib/PACKAGES.gz", cranIndex(t, [3]string{"glue", "1.9.0", "0"}, [3]string{"zeta", "0.1", "0"}))
+	expireCRAN(t, f, "src/contrib/PACKAGES.gz")
+	f.do(http.MethodGet, "src/contrib/PACKAGES")
+
+	release := make(chan struct{})
+	up.mu.Lock()
+	up.hold, up.release = listing, release
+	up.mu.Unlock()
+
+	var once sync.Once
+	open := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(open)
+
+	const n = 8
+
+	codes := make(chan int, n)
+	for range n {
+		go func() {
+			w := httptest.NewRecorder()
+			f.svc.Serve(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil), f.repo, listing)
+			codes <- w.Code
+		}()
+	}
+
+	// Every request but the one fetching waits on the same flight.
+	key := f.repo.ID + "\x00" + f.svc.cranArchiveDoc(f.repo, "glue").key
+	for deadline := time.Now().Add(5 * time.Second); ; {
+		f.svc.flights.mu.Lock()
+		fl := f.svc.flights.calls[key]
+		waiting := fl != nil && fl.waiters == n-1
+		f.svc.flights.mu.Unlock()
+
+		if waiting {
+			break
+		}
+
+		if time.Now().After(deadline) {
+			open()
+			t.Fatalf("requests did not join one flight; upstream listing hits %d", up.hitsOf(listing))
+		}
+
+		runtime.Gosched()
+	}
+
+	open()
+
+	for range n {
+		if code := <-codes; code != http.StatusOK {
+			t.Errorf("status %d", code)
+		}
+	}
+
+	if hits := up.hitsOf(listing); hits != 2 {
+		t.Errorf("listing fetched %d times, want 2 (the first fetch and one refresh)", hits)
 	}
 }

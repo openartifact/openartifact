@@ -190,7 +190,7 @@ type cranArchiveState struct {
 	// current says the entry can be combined with the index: a listing fetched
 	// while this very index was cached (a release moves the version the index
 	// listed into the Archive, so a listing fetched against another index may
-	// lack it), or a 404 stored no earlier than the index.
+	// lack it), or an unexpired 404 stored no earlier than the index.
 	current bool
 }
 
@@ -212,7 +212,9 @@ func (s *Service) cranArchiveState(ctx context.Context, repo *models.Repository,
 	st := cranArchiveState{index: idx, archive: arch}
 
 	if arch.StatusCode == http.StatusNotFound || arch.BlobKey == "" {
-		st.current = !arch.UpdatedAt.Before(idx.UpdatedAt)
+		// Past the negative-cache TTL the HTTP side no longer trusts the 404,
+		// so neither does the version check.
+		st.current = !arch.UpdatedAt.Before(idx.UpdatedAt) && time.Now().Before(arch.ExpiresAt)
 		return st, true
 	}
 
@@ -225,6 +227,47 @@ func (s *Service) cranArchiveState(ctx context.Context, repo *models.Repository,
 	st.page, st.current = page, marked && fetchedAgainst == idx.BlobKey
 
 	return st, true
+}
+
+// refreshCRANArchive fetches the Archive listing of pkg again in the flight of
+// its cache key, so that concurrent requests (and a plain cache miss of the
+// same key) share one upstream fetch and one write. Inside the flight the state
+// is read again: a refresh that finished just before has already made the
+// listing current, and then the cached entry is the flight's result. A failed
+// refresh is logged and the caller serves the cached copy.
+func (s *Service) refreshCRANArchive(ctx context.Context, repo *models.Repository, pkg string, doc metaDoc) {
+	_, err := s.flights.do(ctx, repo.ID+"\x00"+doc.key, func() (*resolution, error) {
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
+		defer cancel()
+
+		fresh, stale, lerr := s.lookup(fctx, repo, doc.key)
+
+		// Waiters that joined from resolveEntry expect its result: the fresh
+		// entry, errNotFound for a fresh 404, or the fetched one.
+		if st, ok := s.cranArchiveState(fctx, repo, pkg); !ok || st.current {
+			if lerr != nil {
+				return nil, lerr
+			}
+
+			if fresh != nil {
+				return &resolution{entry: fresh, fromCache: true}, nil
+			}
+		}
+
+		entry, ferr := s.fetchDoc(repo, doc)(fctx)
+		if ferr == nil {
+			return &resolution{entry: entry}, nil
+		}
+
+		if errors.Is(ferr, errUpstreamDown) && s.staleUsable(repo, stale) {
+			return &resolution{entry: stale, fromCache: true, stale: true}, nil
+		}
+
+		return nil, ferr
+	})
+	if err != nil && !errors.Is(err, errNotFound) {
+		s.log.Debugw("cran archive listing refresh failed, serving the cached one", "repo", repo.Name, "package", pkg, "error", err)
+	}
 }
 
 // serveCRANArchive serves the listing of Archive/<pkg>/ from the cached
@@ -243,9 +286,7 @@ func (s *Service) serveCRANArchive(w http.ResponseWriter, r *http.Request, repo 
 	doc := s.cranArchiveDoc(repo, pkg)
 
 	if st, ok := s.cranArchiveState(r.Context(), repo, pkg); ok && !st.current {
-		if _, ferr := s.fetchDoc(repo, doc)(r.Context()); ferr != nil && !errors.Is(ferr, errNotFound) {
-			s.log.Debugw("cran archive listing refresh failed, serving the cached one", "repo", repo.Name, "package", pkg, "error", ferr)
-		}
+		s.refreshCRANArchive(r.Context(), repo, pkg, doc)
 	}
 
 	s.serveRendered(w, r, repo, renderedDoc{
