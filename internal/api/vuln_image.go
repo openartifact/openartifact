@@ -88,7 +88,11 @@ func (h *VulnHandler) ScanImage(ctx context.Context, repoID, digest string) erro
 		return nil
 	}
 
-	deferErr := h.db.DeferVulnScan(context.WithoutCancel(ctx), repoID, digest, strings.Join(scanners, ","), digest, vuln.ImageEcosystem)
+	// The record outlives a cancelled ingest, but not a database that hangs.
+	recordCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), vulnPersistTimeout)
+	defer cancel()
+
+	deferErr := h.db.DeferVulnScan(recordCtx, repoID, digest, strings.Join(scanners, ","), digest, vuln.ImageEcosystem)
 	if deferErr != nil {
 		return errors.Join(err, fmt.Errorf("record the scan for later: %w", deferErr))
 	}

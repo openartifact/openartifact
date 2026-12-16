@@ -1409,3 +1409,47 @@ func TestOwedScansStartOnlyWhileTheRowOwesOne(t *testing.T) {
 		})
 	}
 }
+
+// deferCtxDB records the context the deferred scan is written with.
+type deferCtxDB struct {
+	*imageDB
+
+	ctxErr      error
+	hasDeadline bool
+	left        time.Duration
+}
+
+func (db *deferCtxDB) DeferVulnScan(ctx context.Context, repoID, artifactID, scanner, packageName, ecosystem string) error {
+	deadline, ok := ctx.Deadline()
+	db.ctxErr, db.hasDeadline, db.left = ctx.Err(), ok, time.Until(deadline)
+
+	return db.imageDB.DeferVulnScan(ctx, repoID, artifactID, scanner, packageName, ecosystem)
+}
+
+// The record of a scan that could not start outlives the cancelled ingest, but
+// its database wait is bounded.
+func TestScanImageRecordsTheScanWithABoundedContext(t *testing.T) {
+	db := &deferCtxDB{imageDB: &imageDB{}}
+	h := newImageHandler(t, db.imageDB)
+	h.db = db
+
+	for range maxConcurrentVulnScans {
+		h.scanSem <- struct{}{}
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // the ingest is over
+
+	if err := h.ScanImage(ctx, testRepoID, imageDigest); err != nil {
+		t.Fatal(err)
+	}
+
+	switch {
+	case db.ctxErr != nil:
+		t.Fatalf("the record ran on a dead context: %v", db.ctxErr)
+	case !db.hasDeadline || db.left <= 0 || db.left > vulnPersistTimeout:
+		t.Fatalf("deadline set %t, %v left; want at most %v", db.hasDeadline, db.left, vulnPersistTimeout)
+	case db.lastScan() == nil:
+		t.Fatal("the scan was not recorded")
+	}
+}
