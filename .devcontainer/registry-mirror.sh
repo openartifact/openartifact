@@ -127,24 +127,45 @@ set_daemon_mirror() {
 	return 1
 }
 
-# The mirror this script logged in to. Routing changes do not end that login:
-# Docker keeps it in ~/.docker across restarts and would go on sending it from
-# builds, so it is logged out when the token is cleared, the mirror changes or
-# the mirror is turned off. Revoking the token itself is done at the mirror.
+# The mirrors this script logged in to, one per line. Routing changes do not
+# end a login: Docker keeps it in ~/.docker across restarts and would go on
+# sending it from builds, so it is logged out when the token is cleared, the
+# mirror changes or the mirror is turned off. Revoking the token itself is done
+# at the mirror.
 login_record=$state/registry-login
+
+# logout_mirror logs out of every recorded mirror but $1 (none: all). A mirror
+# whose logout fails stays recorded, so the next start retries it, also after
+# a login to another mirror (record_login) was added next to it.
 logout_mirror() {
+	local keep=${1:-}
 	local host
+	local pending=()
 	[ -f "$login_record" ] || return 0
-	host=$(cat "$login_record")
-	if [ -n "$host" ] && [ "$host" != "${1:-}" ]; then
-		# The record stays when the logout fails, so the next run retries it.
-		if ! docker logout "$host" >/dev/null 2>&1; then
+	while IFS= read -r host || [ -n "$host" ]; do
+		[ -n "$host" ] || continue
+		if [ "$host" = "$keep" ]; then
+			pending+=("$host")
+		elif docker logout "$host" >/dev/null 2>&1; then
+			echo "registry mirror: logged out of $host"
+		else
 			echo "registry mirror: could not log out of $host; will retry on the next start" >&2
-			return 0
+			pending+=("$host")
 		fi
-		echo "registry mirror: logged out of $host"
+	done <"$login_record"
+	if ((${#pending[@]})); then
+		printf '%s\n' "${pending[@]}" | sort -u >"$login_record.new"
+		mv "$login_record.new" "$login_record"
+	else
+		rm -f "$login_record"
 	fi
-	[ -n "${1:-}" ] && [ "$host" = "$1" ] || rm -f "$login_record"
+}
+
+# record_login adds $1 to the mirrors logged in to, next to those still pending
+# a logout.
+record_login() {
+	[ -f "$login_record" ] && grep -Fxq "$1" "$login_record" && return 0
+	printf '%s\n' "$1" >>"$login_record"
 }
 
 config=$state/buildkitd.toml
@@ -166,7 +187,7 @@ for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
 if [ -n "${OA_REGISTRY_TOKEN:-}" ]; then
 	logout_mirror "$mirror"
 	printf '%s' "$OA_REGISTRY_TOKEN" | docker login "$mirror" -u "${OA_REGISTRY_USER:-token}" --password-stdin >/dev/null
-	printf '%s\n' "$mirror" >"$login_record"
+	record_login "$mirror"
 	echo "registry mirror: logged in to $mirror"
 else
 	logout_mirror
