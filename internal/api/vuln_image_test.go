@@ -1112,3 +1112,35 @@ func TestScanImageWithoutAFreeSlotIsRecordedAndRecovered(t *testing.T) {
 			scan, len(db.scans), db.rescan[scan.ID])
 	}
 }
+
+// A scan of an image that is already running answers 409, as for a package,
+// releases the slot it reserved and leaves the running scan alone.
+func TestImageScanWhileOneRunsIsAConflict(t *testing.T) {
+	const scanURL = "/api/v1/repositories/img/vuln/scan"
+
+	running := completedScan("00000000-0000-4000-8000-000000000001")
+	running.ScanStatus, running.ScannedAt, running.UpdatedAt = "scanning", nil, time.Now()
+	running.AttemptID = "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+
+	db := &imageDB{scans: []*models.VulnScanResult{running}}
+	h := newImageHandler(t, db).WithImages(fakeImages{comps: []sbom.Component{{Name: "lodash", PURL: "pkg:npm/lodash@4.17.20"}}})
+
+	rw := serveImage(
+		h,
+		adminPrincipal(),
+		http.MethodPost,
+		scanURL,
+		`{"ecosystem":"docker","artifact_id":"`+imageDigest+`","scanner":"osv"}`,
+	)
+	if rw.Code != http.StatusConflict || !strings.Contains(rw.Body.String(), `"conflict"`) {
+		t.Fatalf("status = %d (%s), want 409 conflict", rw.Code, rw.Body)
+	}
+
+	if len(h.scanSem) != 0 {
+		t.Error("the refused scan kept its scan slot")
+	}
+
+	if scan := db.lastScan(); scan.ScanStatus != "scanning" || scan.AttemptID != running.AttemptID {
+		t.Errorf("the running scan was touched: %+v", scan)
+	}
+}
