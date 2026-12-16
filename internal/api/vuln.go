@@ -576,6 +576,10 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 	ctx, cancel := context.WithTimeout(ctx, scanTimeout(scanResult.Ecosystem))
 	defer cancel()
 
+	// The copy read before the start may carry the request that start met; only
+	// a scan that could not run asks for another one (imageOutcome).
+	scanResult.RescanRequested = false
+
 	// A scanner that cannot run is a failed scan, never "no vulnerabilities".
 	// Run logs the failure details; only the sanitized text is stored.
 	outcome, note := h.scanOutcome(ctx, scanResult, pkg)
@@ -648,6 +652,13 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 
 	if h.onScanned != nil && (scanResult.ScanStatus == "completed" || scanResult.ScanStatus == "partial") {
 		h.onScanned(scanResult.RepositoryID, scanResult.ArtifactID)
+	}
+
+	// A scan that could not run stored its request again: the rescan recovery
+	// retries it after its interval, not a follow-up at once, which would spin
+	// while the cause lasts.
+	if scanResult.RescanRequested {
+		return false
 	}
 
 	return h.claimRescan(persistCtx, scanResult)

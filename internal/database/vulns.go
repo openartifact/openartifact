@@ -665,7 +665,10 @@ func (p *VulnStore) ListVulnRescans(
 }
 
 // UpdateVulnScanResultForAttempt completes a result only while attemptID owns
-// the scan job. It reports false when a newer attempt superseded this scan.
+// the scan job. It reports false when a newer attempt superseded this scan. The
+// rescan request is never cleared here (the start of the attempt met the one it
+// read): one taken while the scan ran stays, and result.RescanRequested adds one
+// for a scan that could not run and is owed again.
 func (p *VulnStore) UpdateVulnScanResultForAttempt(ctx context.Context, result *models.VulnScanResult) (bool, error) {
 	vulnsJSON, err := json.Marshal(result.Vulnerabilities)
 	if err != nil {
@@ -680,7 +683,8 @@ func (p *VulnStore) UpdateVulnScanResultForAttempt(ctx context.Context, result *
 	res, err := p.db.ExecContext(ctx, `
 		WITH job AS (
 			UPDATE scan_jobs sj SET scanner = $2, status = $3, error_message = NULLIF($4, ''),
-			       completed_at = $5, scan_attempt_id = NULL, updated_at = now()
+			       completed_at = $5, scan_attempt_id = NULL, updated_at = now(),
+			       rescan_requested = sj.rescan_requested OR $16::boolean
 			WHERE sj.id = (SELECT vr.scan_job_id FROM vuln_results vr WHERE vr.id = $1)
 			  AND sj.scan_attempt_id = $6::uuid
 			RETURNING sj.id
@@ -691,7 +695,7 @@ func (p *VulnStore) UpdateVulnScanResultForAttempt(ctx context.Context, result *
 		WHERE vr.id = $1 AND vr.scan_job_id IN (SELECT id FROM job)`,
 		result.ID, result.Scanner, vulnScanStatusToJob(result.ScanStatus), result.ScanError, scannedAt, result.AttemptID,
 		vulnsJSON, result.VulnCount, result.CriticalCount, result.HighCount, result.MediumCount, result.LowCount,
-		nonNilStrings(result.FailedScanners), toInt32(result.KEVCount), result.MaxEPSS)
+		nonNilStrings(result.FailedScanners), toInt32(result.KEVCount), result.MaxEPSS, result.RescanRequested)
 	if err != nil {
 		return false, fmt.Errorf("update vuln scan result for attempt: %w", err)
 	}

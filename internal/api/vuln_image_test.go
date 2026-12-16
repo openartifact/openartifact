@@ -7,6 +7,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -208,6 +209,16 @@ func (db *imageDB) UpdateVulnScanResultForAttempt(_ context.Context, result *mod
 		if scan.ID == result.ID && scan.AttemptID == result.AttemptID {
 			cp := *result
 			db.scans[i] = &cp
+
+			// As the database: the completion never clears a request, and adds
+			// one for a scan that is owed again.
+			if result.RescanRequested {
+				if db.rescan == nil {
+					db.rescan = map[string]bool{}
+				}
+
+				db.rescan[result.ID] = true
+			}
 
 			return true, nil
 		}
@@ -1217,4 +1228,68 @@ func TestUndoneTakeoverOfAnAbandonedImageScanIsRecovered(t *testing.T) {
 			t.Fatalf("a superseded undo touched the row: %+v (request %t)", got, db.rescan[got.ID])
 		}
 	})
+}
+
+// flakyImages fails to read the SBOM until healed.
+type flakyImages struct {
+	mu     sync.Mutex
+	healed bool
+	reads  int
+	comps  []sbom.Component
+}
+
+func (f *flakyImages) HasSBOM(context.Context, string, string) (bool, error) { return true, nil }
+
+func (f *flakyImages) Components(context.Context, string, string) ([]sbom.Component, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.reads++
+	if !f.healed {
+		return nil, errors.New("blob store unavailable")
+	}
+
+	return f.comps, nil
+}
+
+func (f *flakyImages) heal() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.healed = true
+}
+
+// An image scan that cannot read its SBOM is stored failed but stays owed: the
+// request comes back with the failure (no follow-up at once, which would spin),
+// and the rescan recovery scans the image once the SBOM reads again.
+func TestImageScanWhoseSBOMCannotBeReadStaysOwed(t *testing.T) {
+	db := &imageDB{}
+	images := &flakyImages{comps: []sbom.Component{{Name: "lodash", PURL: "pkg:npm/lodash@4.17.20"}}}
+	h := newImageHandler(t, db).WithImages(images)
+
+	if err := h.ScanImage(t.Context(), testRepoID, imageDigest); err != nil {
+		t.Fatal(err)
+	}
+
+	if !h.tasks.Shutdown(10 * time.Second) {
+		t.Fatal("the scan did not finish")
+	}
+
+	if scan := db.lastScan(); scan.ScanStatus != "failed" || !db.rescan[scan.ID] || images.reads != 1 {
+		t.Fatalf("after a failed read: %+v (request %t, %d reads), want failed, owed, read once",
+			scan, db.rescan[scan.ID], images.reads)
+	}
+
+	images.heal()
+
+	h = newImageHandler(t, db).WithImages(images)
+	h.RecoverRescans(t.Context())
+
+	if !h.tasks.Shutdown(10 * time.Second) {
+		t.Fatal("the recovered scan did not finish")
+	}
+
+	if scan := db.lastScan(); scan.ScanStatus != "completed" || scan.VulnCount != 1 || db.rescan[scan.ID] {
+		t.Fatalf("after the recovery: %+v (request %t), want completed with the finding and no request", scan, db.rescan[scan.ID])
+	}
 }

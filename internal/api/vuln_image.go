@@ -336,6 +336,10 @@ func (h *VulnHandler) imageOutcome(ctx context.Context, scan *models.VulnScanRes
 	comps, err := h.images.Components(ctx, scan.RepositoryID, scan.ArtifactID)
 	if err != nil {
 		h.log.Errorw("image scan: reading the SBOM", "repository_id", scan.RepositoryID, "digest", scan.ArtifactID, "error", err)
+		// A failed read (database, blob store, shutdown) says nothing of the
+		// image: the scan stays owed and the rescan recovery retries it.
+		scan.RescanRequested = true
+
 		return failed, "the SBOM of the image could not be read"
 	}
 
