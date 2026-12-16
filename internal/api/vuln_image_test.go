@@ -176,6 +176,14 @@ func (db *imageDB) DeleteVulnScanResultForAttempt(_ context.Context, _, id, atte
 	db.mu.Lock()
 	defer db.mu.Unlock()
 
+	// As the database: a request taken meanwhile keeps the row, pending.
+	for _, scan := range db.scans {
+		if scan.ID == id && scan.AttemptID == attemptID && db.rescan[id] {
+			scan.ScanStatus, scan.AttemptID, scan.ScanError = "pending", "", ""
+			return nil
+		}
+	}
+
 	db.scans = slices.DeleteFunc(db.scans, func(scan *models.VulnScanResult) bool {
 		return scan.ID == id && scan.AttemptID == attemptID
 	})

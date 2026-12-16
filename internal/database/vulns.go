@@ -565,14 +565,30 @@ func (p *VulnStore) PendingVulnRescan(ctx context.Context, resultID string) (boo
 }
 
 // DeleteVulnScanResultForAttempt removes a result only when attemptID still
-// owns its scan job. A superseding scan makes this a no-op.
+// owns its scan job. A superseding scan makes this a no-op. A rescan request
+// taken while the attempt held the row (ScanImage) keeps it: the row becomes
+// "pending" without an attempt, as DeferVulnScan records a scan that could not
+// start, for the rescan recovery. The row is locked before the choice, so a
+// request committed meanwhile is seen.
 func (p *VulnStore) DeleteVulnScanResultForAttempt(ctx context.Context, repoID, id, attemptID string) error {
 	_, err := p.db.ExecContext(ctx, `
+		WITH target AS (
+			SELECT sj.id, sj.rescan_requested
+			FROM scan_jobs sj
+			JOIN vuln_results vr ON vr.scan_job_id = sj.id
+			JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
+			WHERE vr.id = $1 AND sj.scan_type = 'vuln' AND ref.repository_id = $2
+			  AND sj.scan_attempt_id = $3::uuid
+			FOR UPDATE OF sj
+		), kept AS (
+			UPDATE scan_jobs sj SET status = 'pending', error_message = NULL, completed_at = NULL,
+			       scan_attempt_id = NULL
+			FROM target
+			WHERE sj.id = target.id AND target.rescan_requested
+		)
 		DELETE FROM scan_jobs sj
-		USING vuln_results vr, artifact_refs ref
-		WHERE vr.id = $1 AND vr.scan_job_id = sj.id AND sj.scan_type = 'vuln'
-		  AND ref.id = sj.artifact_ref_id AND ref.repository_id = $2
-		  AND sj.scan_attempt_id = $3::uuid`,
+		USING target
+		WHERE sj.id = target.id AND NOT target.rescan_requested`,
 		id, repoID, attemptID)
 	if err != nil {
 		return fmt.Errorf("delete vuln scan result for attempt: %w", err)
