@@ -22,11 +22,14 @@ const VulnScanRequestKind = "vuln:scan"
 const scanForwardTimeout = 5 * time.Second
 
 // vulnScanRequest is the payload of a scan request: the stored result, which is
-// in the "scanning" state, and the package it is for.
+// in the "scanning" state, the attempt that stored it and the package it is for.
+// The attempt fences the worker: once a newer attempt took the result over, the
+// request is stale and its scan neither runs nor writes.
 type vulnScanRequest struct {
-	RepoID   string       `json:"repo_id"`
-	ResultID string       `json:"result_id"`
-	Package  vuln.Package `json:"package"`
+	RepoID    string       `json:"repo_id"`
+	ResultID  string       `json:"result_id"`
+	AttemptID string       `json:"attempt_id,omitempty"`
+	Package   vuln.Package `json:"package"`
 }
 
 // ForwardScansTo makes the handler hand its scans to a worker process
@@ -48,7 +51,9 @@ func (h *VulnHandler) ServeScansFrom(c *workq.Consumer) {
 
 // forwardScan writes the request for the scan stored as result.
 func (h *VulnHandler) forwardScan(ctx context.Context, result *models.VulnScanResult, pkg vuln.Package) error {
-	payload, err := json.Marshal(vulnScanRequest{RepoID: result.RepositoryID, ResultID: result.ID, Package: pkg})
+	payload, err := json.Marshal(vulnScanRequest{
+		RepoID: result.RepositoryID, ResultID: result.ID, AttemptID: result.AttemptID, Package: pkg,
+	})
 	if err != nil {
 		return fmt.Errorf("encode scan request: %w", err)
 	}
@@ -83,8 +88,11 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 		h.log.Errorw("vuln scan: reading the stored scan of a request", "result_id", req.ResultID, "error", err)
 
 		return workq.Retry
-	case result == nil || result.ScanStatus != "scanning":
-		// Deleted meanwhile, or already scanned by an earlier claim.
+	case result == nil || result.ScanStatus != "scanning" || req.AttemptID == "" || result.AttemptID != req.AttemptID:
+		// Deleted meanwhile, already scanned by an earlier claim, or taken over
+		// by a newer attempt, whose own request runs that scan. A request that
+		// names no attempt cannot be fenced and is dropped: the row's lease runs
+		// out and the next scan takes it over.
 		<-h.scanSem
 		return workq.Done
 	}

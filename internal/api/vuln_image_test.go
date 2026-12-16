@@ -131,13 +131,17 @@ func (db *imageDB) StartVulnScanAttempt(_ context.Context, s *models.VulnScanRes
 		if old.ArtifactID != s.ArtifactID || old.Scanner != s.Scanner {
 			continue
 		}
-		if expectedUpdatedAt == nil || !old.UpdatedAt.Equal(*expectedUpdatedAt) || old.ScanStatus == "scanning" {
+		// As the database: only the version read decides; storeScanning refuses
+		// a scan still running within its lease before it gets here.
+		if expectedUpdatedAt == nil || !old.UpdatedAt.Equal(*expectedUpdatedAt) {
 			return database.ErrVulnScanConflict
 		}
 
 		s.ID = old.ID
 		cp := *s
 		db.scans[i] = &cp
+		// A new attempt reads the newest SBOM: it meets an earlier request.
+		delete(db.rescan, old.ID)
 		return nil
 	}
 	if expectedUpdatedAt != nil {
@@ -202,8 +206,9 @@ func (db *imageDB) UpdateVulnScanResultForAttempt(_ context.Context, result *mod
 	return false, nil
 }
 
-// RequestVulnRescan and ClaimVulnRescan keep the database's rule: only a
-// running scan takes a request, and only an ended one gives it up.
+// RequestVulnRescan and PendingVulnRescan keep the database's rule: only a
+// running scan takes a request, an ended one reports it, and only the start of
+// the next attempt clears it.
 func (db *imageDB) RequestVulnRescan(_ context.Context, _, artifactID, scanner string) (bool, error) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
@@ -223,18 +228,73 @@ func (db *imageDB) RequestVulnRescan(_ context.Context, _, artifactID, scanner s
 	return false, nil
 }
 
-func (db *imageDB) ClaimVulnRescan(_ context.Context, resultID string) (bool, error) {
+func (db *imageDB) PendingVulnRescan(_ context.Context, resultID string) (bool, error) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
 
 	for _, s := range db.scans {
 		if s.ID == resultID && s.ScanStatus != "scanning" && db.rescan[resultID] {
-			delete(db.rescan, resultID)
 			return true, nil
 		}
 	}
 
 	return false, nil
+}
+
+// DeferVulnScan keeps the database's rule: a stored result only takes the
+// request; an artifact never scanned gets a pending result holding it.
+func (db *imageDB) DeferVulnScan(_ context.Context, repoID, artifactID, scanner, packageName, ecosystem string) error {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	if db.rescan == nil {
+		db.rescan = map[string]bool{}
+	}
+
+	for _, s := range db.scans {
+		if s.ArtifactID == artifactID && s.Scanner == scanner {
+			db.rescan[s.ID] = true
+			return nil
+		}
+	}
+
+	now := time.Now()
+	s := &models.VulnScanResult{
+		ID:           "00000000-0000-4000-8000-00000000000" + string(rune('0'+len(db.scans)+1)),
+		RepositoryID: repoID, ArtifactID: artifactID, PackageName: packageName, Ecosystem: ecosystem,
+		Scanner: scanner, ScanStatus: "pending", Vulnerabilities: []models.Vulnerability{}, FailedScanners: []string{},
+		CreatedAt: now, UpdatedAt: now,
+	}
+	db.scans = append(db.scans, s)
+	db.rescan[s.ID] = true
+
+	return nil
+}
+
+// ListVulnRescans keeps the database's rule: an ended scan with a request, or
+// a scan still running but last written before abandonedBefore.
+func (db *imageDB) ListVulnRescans(
+	_ context.Context, ecosystem string, abandonedBefore time.Time, limit int,
+) ([]models.VulnRescanTarget, error) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	var out []models.VulnRescanTarget
+
+	for _, s := range db.scans {
+		if !strings.EqualFold(s.Ecosystem, ecosystem) || len(out) == limit {
+			continue
+		}
+
+		pending := db.rescan[s.ID] && s.ScanStatus != "scanning"
+		abandoned := s.ScanStatus == "scanning" && s.UpdatedAt.Before(abandonedBefore)
+
+		if pending || abandoned {
+			out = append(out, models.VulnRescanTarget{RepositoryID: s.RepositoryID, ArtifactID: s.ArtifactID, Scanner: s.Scanner})
+		}
+	}
+
+	return out, nil
 }
 
 func (db *imageDB) IsArtifactQuarantined(context.Context, string, []string) (bool, error) {
@@ -964,5 +1024,91 @@ func TestSameScanResult(t *testing.T) {
 				t.Errorf("sameScanResult = %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// The recovery starts again the image scans a stop left behind: one that ended
+// with a rescan request no follow-up met, and one abandoned while running. A
+// scan still running within its lease is left alone.
+func TestRecoverRescansStartsTheScansAStopLeftBehind(t *testing.T) {
+	const (
+		otherDigest = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+		liveDigest  = "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+	)
+
+	long := time.Now().Add(-2 * scanLease(vuln.ImageEcosystem))
+
+	pending := completedScan("00000000-0000-4000-8000-000000000001")
+	pending.UpdatedAt = long
+
+	abandoned := completedScan("00000000-0000-4000-8000-000000000002")
+	abandoned.ArtifactID, abandoned.ScanStatus, abandoned.ScannedAt, abandoned.UpdatedAt = otherDigest, "scanning", nil, long
+	abandoned.AttemptID = "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+
+	live := completedScan("00000000-0000-4000-8000-000000000003")
+	live.ArtifactID, live.ScanStatus, live.ScannedAt, live.UpdatedAt = liveDigest, "scanning", nil, time.Now()
+
+	db := &imageDB{
+		scans:  []*models.VulnScanResult{pending, abandoned, live},
+		rescan: map[string]bool{pending.ID: true},
+	}
+	h := newImageHandler(t, db).WithImages(fakeImages{comps: []sbom.Component{{Name: "lodash", PURL: "pkg:npm/lodash@4.17.20"}}})
+
+	h.RecoverRescans(t.Context())
+
+	if !h.tasks.Shutdown(10 * time.Second) {
+		t.Fatal("scans did not finish")
+	}
+
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	for _, s := range db.scans[:2] {
+		if s.ScanStatus != "completed" || s.VulnCount != 1 {
+			t.Errorf("scan of %s = %s with %d findings, want completed with the SBOM's finding", s.ArtifactID, s.ScanStatus, s.VulnCount)
+		}
+	}
+
+	if db.rescan[pending.ID] {
+		t.Error("the request is still pending after the scan that meets it ran")
+	}
+
+	if db.scans[2].ScanStatus != "scanning" {
+		t.Errorf("the live scan was taken over: %+v", db.scans[2])
+	}
+}
+
+// An SBOM whose scan cannot start (every scan slot taken) is not lost: the
+// scan is recorded as owed, the gate sees it pending, and the recovery runs it
+// once a slot is free.
+func TestScanImageWithoutAFreeSlotIsRecordedAndRecovered(t *testing.T) {
+	db := &imageDB{}
+	h := newImageHandler(t, db).WithImages(fakeImages{comps: []sbom.Component{{Name: "lodash", PURL: "pkg:npm/lodash@4.17.20"}}})
+
+	for range maxConcurrentVulnScans {
+		h.scanSem <- struct{}{}
+	}
+
+	if err := h.ScanImage(t.Context(), testRepoID, imageDigest); err != nil {
+		t.Fatalf("a scan that could not start was not recorded: %v", err)
+	}
+
+	if scan := db.lastScan(); scan.ScanStatus != "pending" || !db.rescan[scan.ID] {
+		t.Fatalf("stored = %+v (request %t), want a pending result holding the request", scan, db.rescan[scan.ID])
+	}
+
+	for range maxConcurrentVulnScans {
+		<-h.scanSem
+	}
+
+	h.RecoverRescans(t.Context())
+
+	if !h.tasks.Shutdown(10 * time.Second) {
+		t.Fatal("the recovered scan did not finish")
+	}
+
+	if scan := db.lastScan(); len(db.scans) != 1 || scan.ScanStatus != "completed" || scan.VulnCount != 1 || db.rescan[scan.ID] {
+		t.Fatalf("after the recovery: %+v (%d rows, request %t), want the one row completed with the SBOM's finding",
+			scan, len(db.scans), db.rescan[scan.ID])
 	}
 }

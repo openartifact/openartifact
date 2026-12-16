@@ -10,7 +10,9 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
 	"github.com/go-chi/chi/v5"
@@ -23,14 +25,21 @@ import (
 const forwardScanBody = `{"artifact_id":"left-pad@1.0.0","package_name":"left-pad","package_version":"1.0.0","ecosystem":"npm","scanner":"osv"}`
 
 // scanRemoteDB adds the reads and the delete of a scan request to scanPolicyDB.
+// With fenced set, the completion of a scan keeps the database's rule: only the
+// attempt that owns the stored row completes it.
 type scanRemoteDB struct {
 	*scanPolicyDB
 
+	mu      sync.Mutex
 	stored  *models.VulnScanResult
 	deleted []string
+	fenced  bool
 }
 
 func (db *scanRemoteDB) GetVulnScanResultByID(context.Context, string, string) (*models.VulnScanResult, error) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
 	if db.stored == nil {
 		return nil, nil
 	}
@@ -38,6 +47,26 @@ func (db *scanRemoteDB) GetVulnScanResultByID(context.Context, string, string) (
 	cp := *db.stored
 
 	return &cp, nil
+}
+
+func (db *scanRemoteDB) UpdateVulnScanResultForAttempt(ctx context.Context, r *models.VulnScanResult) (bool, error) {
+	db.mu.Lock()
+	owned := !db.fenced || db.stored != nil && db.stored.AttemptID == r.AttemptID
+	db.mu.Unlock()
+
+	if !owned {
+		return false, nil
+	}
+
+	return db.scanPolicyDB.UpdateVulnScanResultForAttempt(ctx, r)
+}
+
+// takeOver stands for a newer attempt taking the stored row over.
+func (db *scanRemoteDB) takeOver(attemptID string) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	db.stored.AttemptID = attemptID
 }
 
 func (db *scanRemoteDB) DeleteVulnScanResult(_ context.Context, _, id string) error {
@@ -50,8 +79,12 @@ func (db *scanRemoteDB) DeleteVulnScanResultForAttempt(_ context.Context, _, id,
 	return nil
 }
 
-// scanRequestArg matches the payload of the scan request of testScanID.
-type scanRequestArg struct{ want vulnScanRequest }
+// scanRequestArg matches the payload of the scan request of testScanID. The
+// attempt id is random: it must be set, and is kept in attempt for the caller.
+type scanRequestArg struct {
+	want    vulnScanRequest
+	attempt *string
+}
 
 func (m scanRequestArg) Match(v driver.Value) bool {
 	b, ok := v.([]byte)
@@ -60,9 +93,12 @@ func (m scanRequestArg) Match(v driver.Value) bool {
 	}
 
 	var got vulnScanRequest
-	if json.Unmarshal(b, &got) != nil {
+	if json.Unmarshal(b, &got) != nil || got.AttemptID == "" {
 		return false
 	}
+
+	*m.attempt = got.AttemptID
+	got.AttemptID = ""
 
 	return got == m.want
 }
@@ -87,11 +123,13 @@ func TestForwardingScanHandlerQueuesTheScanForAWorker(t *testing.T) {
 	db := &scanRemoteDB{scanPolicyDB: newScanPolicyDB()}
 	h, mock := newForwardingScanHandler(t, db)
 
+	var attempt string
+
 	mock.ExpectExec("INSERT INTO worker_requests").
-		WithArgs(VulnScanRequestKind, testScanID, scanRequestArg{vulnScanRequest{
+		WithArgs(VulnScanRequestKind, testScanID, scanRequestArg{want: vulnScanRequest{
 			RepoID: testRepoID, ResultID: testScanID,
 			Package: vuln.Package{Name: "left-pad", Version: "1.0.0", Ecosystem: "npm"},
-		}}).
+		}, attempt: &attempt}).
 		WillReturnResult(sqlmock.NewResult(0, 1))
 
 	register := func(r chi.Router) { h.RegisterRoutes(r, "/api/v1/repositories/{name}") }
@@ -103,6 +141,10 @@ func TestForwardingScanHandlerQueuesTheScanForAWorker(t *testing.T) {
 
 	if len(db.created) != 1 || db.created[0].ScanStatus != "scanning" {
 		t.Fatalf("created = %+v, want one scan in the scanning state", db.created)
+	}
+
+	if attempt != db.created[0].AttemptID {
+		t.Fatalf("request attempt = %q, want the stored attempt %q", attempt, db.created[0].AttemptID)
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -142,7 +184,7 @@ func scanRequestFor(t *testing.T) workq.Request {
 	t.Helper()
 
 	payload, err := json.Marshal(vulnScanRequest{
-		RepoID: testRepoID, ResultID: testScanID,
+		RepoID: testRepoID, ResultID: testScanID, AttemptID: testAttemptID,
 		Package: vuln.Package{Name: "left-pad", Version: "1.0.0", Ecosystem: "npm"},
 	})
 	if err != nil {
@@ -156,9 +198,12 @@ func newScanningResult() *models.VulnScanResult {
 	return &models.VulnScanResult{
 		ID: testScanID, RepositoryID: testRepoID, ArtifactID: "left-pad@1.0.0",
 		PackageName: "left-pad", PackageVersion: "1.0.0", Ecosystem: "npm",
-		Scanner: "osv", ScanStatus: "scanning",
+		Scanner: "osv", ScanStatus: "scanning", AttemptID: testAttemptID,
 	}
 }
+
+// testAttemptID is the attempt the scan request of testScanID names.
+const testAttemptID = "9b2f4c1e-3d5a-4e6b-8c7d-0a1b2c3d4e5f"
 
 func TestHandleScanRequestRunsTheScanAndSettlesIt(t *testing.T) {
 	db := &scanRemoteDB{scanPolicyDB: newScanPolicyDB(), stored: newScanningResult()}
@@ -189,6 +234,9 @@ func TestHandleScanRequestSkipsAScanThatIsNotPendingAnymore(t *testing.T) {
 		"deleted meanwhile":    nil,
 		"already scanned":      {ID: testScanID, ScanStatus: "completed"},
 		"failed by an earlier": {ID: testScanID, ScanStatus: "failed"},
+		"taken over by a newer attempt": {
+			ID: testScanID, ScanStatus: "scanning", AttemptID: "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			db := &scanRemoteDB{scanPolicyDB: newScanPolicyDB(), stored: stored}
@@ -231,5 +279,94 @@ func TestHandleScanRequestDropsAMalformedPayload(t *testing.T) {
 		func(bool) {},
 	); res != workq.Done {
 		t.Fatalf("result = %v, want Done", res)
+	}
+}
+
+// A request that names no attempt cannot be fenced: it is dropped, even for a
+// stored row that names none either.
+func TestHandleScanRequestDropsARequestWithoutAnAttempt(t *testing.T) {
+	stored := newScanningResult()
+	stored.AttemptID = ""
+
+	db := &scanRemoteDB{scanPolicyDB: newScanPolicyDB(), stored: stored}
+	h := newScanPolicyVulnHandler(t, db.scanPolicyDB, nil)
+	h.db = db
+
+	payload, err := json.Marshal(vulnScanRequest{
+		RepoID: testRepoID, ResultID: testScanID,
+		Package: vuln.Package{Name: "left-pad", Version: "1.0.0", Ecosystem: "npm"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := workq.Request{Kind: VulnScanRequestKind, Key: testScanID, Payload: payload}
+	if res := h.handleScanRequest(context.Background(), req, func(bool) { t.Fatal("nothing was started") }); res != workq.Done {
+		t.Fatalf("result = %v, want Done", res)
+	}
+
+	if len(h.scanSem) != 0 {
+		t.Fatal("the scan slot was not released")
+	}
+}
+
+// blockingScanner holds its scan until release is closed, after telling
+// started that the scan began.
+type blockingScanner struct {
+	started chan struct{}
+	release chan struct{}
+}
+
+func (blockingScanner) Name() string { return "osv" }
+
+func (s blockingScanner) Scan(context.Context, vuln.Package) ([]models.Vulnerability, error) {
+	close(s.started)
+	<-s.release
+
+	return []models.Vulnerability{{ID: "GHSA-1", Severity: "HIGH"}}, nil
+}
+
+// A worker whose scan a newer attempt took over while it ran stores nothing,
+// announces nothing, calls no scan hook and still settles its request: the
+// newer attempt's request, under the same key, runs that scan.
+func TestHandleScanRequestOfASupersededAttemptPublishesNothing(t *testing.T) {
+	db := &scanRemoteDB{scanPolicyDB: newScanPolicyDB(), stored: newScanningResult(), fenced: true}
+	scanner := blockingScanner{started: make(chan struct{}), release: make(chan struct{})}
+	pub := &recordingPublisher{}
+	h := newScanPolicyVulnHandler(t, db.scanPolicyDB, map[string]vuln.ScannerBackend{"osv": scanner})
+	h.db = db
+	h.WithPublisher(pub)
+	h.WithScanHook(func(string, string) { t.Error("the scan hook ran for a superseded scan") })
+
+	settled := make(chan bool, 1)
+
+	if res := h.handleScanRequest(context.Background(), scanRequestFor(t), func(done bool) { settled <- done }); res != workq.Later {
+		t.Fatalf("result = %v, want Later", res)
+	}
+
+	<-scanner.started
+	db.takeOver("0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f")
+	close(scanner.release)
+
+	if done := <-settled; !done {
+		t.Fatal("the superseded scan must settle its request as done")
+	}
+
+	if !h.tasks.Shutdown(10 * time.Second) {
+		t.Fatal("the scan did not finish")
+	}
+
+	select {
+	case r := <-db.updated:
+		t.Fatalf("a superseded scan stored its result: %+v", r)
+	default:
+	}
+
+	if events := pub.all(); len(events) != 0 {
+		t.Fatalf("a superseded scan published %d events", len(events))
+	}
+
+	if len(h.scanSem) != 0 {
+		t.Fatal("the scan slot was not released")
 	}
 }

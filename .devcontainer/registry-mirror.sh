@@ -137,7 +137,11 @@ logout_mirror() {
 	[ -f "$login_record" ] || return 0
 	host=$(cat "$login_record")
 	if [ -n "$host" ] && [ "$host" != "${1:-}" ]; then
-		docker logout "$host" >/dev/null 2>&1 || true
+		# The record stays when the logout fails, so the next run retries it.
+		if ! docker logout "$host" >/dev/null 2>&1; then
+			echo "registry mirror: could not log out of $host; will retry on the next start" >&2
+			return 0
+		fi
 		echo "registry mirror: logged out of $host"
 	fi
 	[ -n "${1:-}" ] && [ "$host" = "$1" ] || rm -f "$login_record"

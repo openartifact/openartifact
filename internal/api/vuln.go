@@ -56,7 +56,9 @@ type VulnStore interface {
 	UpdateVulnScanResultForAttempt(ctx context.Context, result *models.VulnScanResult) (bool, error)
 	RestoreVulnScanResultForAttempt(ctx context.Context, before *models.VulnScanResult, attemptID string) error
 	RequestVulnRescan(ctx context.Context, repoID, artifactID, scanner string) (bool, error)
-	ClaimVulnRescan(ctx context.Context, resultID string) (bool, error)
+	PendingVulnRescan(ctx context.Context, resultID string) (bool, error)
+	DeferVulnScan(ctx context.Context, repoID, artifactID, scanner, packageName, ecosystem string) error
+	ListVulnRescans(ctx context.Context, ecosystem string, abandonedBefore time.Time, limit int) ([]models.VulnRescanTarget, error)
 	VulnScanOverviewSummary(ctx context.Context, repoName string) (*models.VulnScanSummary, error)
 }
 
@@ -614,17 +616,26 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 		scanResult.KEVCount, scanResult.MaxEPSS = aggs[0].KEVCount, aggs[0].MaxEPSS
 	}
 
-	if scanResult.AttemptID != "" {
-		updated, err := h.db.UpdateVulnScanResultForAttempt(persistCtx, scanResult)
-		if err != nil {
-			h.log.Errorw("vuln scan: db error updating scan result", "error", err)
-			return false
-		}
-		if !updated {
-			return false
-		}
-	} else if err := h.db.UpdateVulnScanResult(persistCtx, scanResult); err != nil {
+	// Only the attempt that owns the row completes it: a scan a newer attempt
+	// took over (or one that names no attempt) stores nothing, and announces,
+	// hooks and hands on nothing either.
+	if scanResult.AttemptID == "" {
+		h.log.Errorw("vuln scan: dropping the result of a scan that names no attempt",
+			"repository_id", scanResult.RepositoryID, "artifact_id", scanResult.ArtifactID)
+
+		return false
+	}
+
+	updated, err := h.db.UpdateVulnScanResultForAttempt(persistCtx, scanResult)
+	if err != nil {
 		h.log.Errorw("vuln scan: db error updating scan result", "error", err)
+		return false
+	}
+
+	if !updated {
+		h.log.Infow("vuln scan: a newer attempt took the result over; this scan's result is dropped",
+			"repository_id", scanResult.RepositoryID, "artifact_id", scanResult.ArtifactID)
+
 		return false
 	}
 
@@ -637,14 +648,15 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 	return h.claimRescan(persistCtx, scanResult)
 }
 
-// claimRescan reports, and clears, a request for another scan of the image
-// that was just scanned. Only image scans take requests (ScanImage).
+// claimRescan reports a request for another scan of the image that was just
+// scanned. Only image scans take requests (ScanImage). The request stays stored
+// until the follow-up scan starts, which clears it.
 func (h *VulnHandler) claimRescan(ctx context.Context, scanResult *models.VulnScanResult) bool {
 	if !strings.EqualFold(scanResult.Ecosystem, vuln.ImageEcosystem) {
 		return false
 	}
 
-	claimed, err := h.db.ClaimVulnRescan(ctx, scanResult.ID)
+	claimed, err := h.db.PendingVulnRescan(ctx, scanResult.ID)
 	if err != nil {
 		h.log.Errorw("vuln scan: reading the rescan request of an image", "result_id", scanResult.ID, "error", err)
 		return false

@@ -489,9 +489,9 @@ func (p *VulnStore) writeVulnScanResult(
 // RequestVulnRescan asks the running scan of an artifact by scanner to be
 // followed by another one, for an SBOM committed while it ran. It reports false
 // when no such scan is running (it finished meanwhile): the caller starts the
-// next scan itself. Only a running scan takes the request and ClaimVulnRescan
-// only clears it once the scan is stored as over, so a request is never lost
-// between the two.
+// next scan itself. Only a running scan takes the request, and only the start
+// of the next attempt (StartVulnScanAttempt) clears it, so a request is never
+// lost between the end of one scan and the start of the next.
 func (p *VulnStore) RequestVulnRescan(ctx context.Context, repoID, artifactID, scanner string) (bool, error) {
 	res, err := p.db.ExecContext(ctx, `
 		UPDATE scan_jobs sj SET rescan_requested = true
@@ -511,25 +511,57 @@ func (p *VulnStore) RequestVulnRescan(ctx context.Context, repoID, artifactID, s
 	return n > 0, nil
 }
 
-// ClaimVulnRescan clears the rescan request of a scan result whose scan is over
-// and reports whether there was one: the caller then starts the next scan.
-func (p *VulnStore) ClaimVulnRescan(ctx context.Context, resultID string) (bool, error) {
-	res, err := p.db.ExecContext(ctx, `
-		UPDATE scan_jobs sj SET rescan_requested = false
-		FROM vuln_results vr
-		WHERE vr.id = $1 AND sj.id = vr.scan_job_id AND sj.scan_type = 'vuln'
-		  AND sj.rescan_requested AND sj.status <> 'running'`,
-		resultID)
+// DeferVulnScan records that the scan of an artifact by scanner is owed but
+// could not be started (no free scan slot, or a failed start): the rescan
+// recovery starts it later (ListVulnRescans). An artifact never scanned gets a
+// "pending" result holding the request; a stored result keeps its findings and
+// state and only takes the request, which the next attempt meets. As any write
+// of scan_jobs it moves updated_at (trigger), so a start that read the row just
+// before is refused as a conflict, as for RequestVulnRescan.
+func (p *VulnStore) DeferVulnScan(ctx context.Context, repoID, artifactID, scanner, packageName, ecosystem string) error {
+	_, err := p.db.ExecContext(ctx, `
+		WITH ref AS (
+			INSERT INTO artifact_refs (repository_id, artifact_path, format)
+			VALUES ($1, $2, COALESCE((SELECT format FROM repositories WHERE id = $1), 'unknown'))
+			ON CONFLICT (repository_id, artifact_path) DO UPDATE SET artifact_path = EXCLUDED.artifact_path
+			RETURNING id
+		), job AS (
+			INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, rescan_requested)
+			SELECT ref.id, 'vuln', $3::text, 'pending', true FROM ref
+			ON CONFLICT (artifact_ref_id, scan_type, scanner) DO UPDATE SET rescan_requested = true
+			RETURNING id
+		)
+		INSERT INTO vuln_results (scan_job_id, package_name, package_version, ecosystem)
+		SELECT job.id, $4, '', $5 FROM job
+		ON CONFLICT (scan_job_id) DO NOTHING`,
+		repoID, artifactID, scanner, packageName, ecosystem)
 	if err != nil {
-		return false, fmt.Errorf("claim vuln rescan: %w", err)
+		return fmt.Errorf("defer vuln scan: %w", err)
 	}
 
-	n, err := res.RowsAffected()
+	return nil
+}
+
+// PendingVulnRescan reports whether the scan result, whose scan is over, has a
+// rescan request: the caller then starts the next scan. The request is not
+// cleared here: it stays until the next attempt starts (StartVulnScanAttempt
+// clears it in the same statement), so a start that fails leaves it in place.
+func (p *VulnStore) PendingVulnRescan(ctx context.Context, resultID string) (bool, error) {
+	var pending bool
+
+	err := p.db.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1 FROM scan_jobs sj
+			JOIN vuln_results vr ON vr.scan_job_id = sj.id
+			WHERE vr.id = $1 AND sj.scan_type = 'vuln'
+			  AND sj.rescan_requested AND sj.status <> 'running'
+		)`,
+		resultID).Scan(&pending)
 	if err != nil {
-		return false, fmt.Errorf("count claimed vuln rescans: %w", err)
+		return false, fmt.Errorf("read vuln rescan request: %w", err)
 	}
 
-	return n > 0, nil
+	return pending, nil
 }
 
 // DeleteVulnScanResultForAttempt removes a result only when attemptID still
@@ -551,7 +583,9 @@ func (p *VulnStore) DeleteVulnScanResultForAttempt(ctx context.Context, repoID, 
 
 // RestoreVulnScanResultForAttempt restores before only while attemptID still
 // owns the row. A superseding scan makes this a no-op. The quarantine flag is
-// the administrator's and keeps its live value.
+// the administrator's and keeps its live value. A rescan request the start of
+// the attempt met comes back, with any taken while it ran: the attempt that
+// would have met it never ran.
 func (p *VulnStore) RestoreVulnScanResultForAttempt(ctx context.Context, before *models.VulnScanResult, attemptID string) error {
 	vulnsJSON, err := json.Marshal(before.Vulnerabilities)
 	if err != nil {
@@ -566,7 +600,8 @@ func (p *VulnStore) RestoreVulnScanResultForAttempt(ctx context.Context, before 
 	_, err = p.db.ExecContext(ctx, `
 		WITH job AS (
 			UPDATE scan_jobs sj SET scanner = $3, status = $4, error_message = NULLIF($5, ''),
-			       completed_at = $6, scan_attempt_id = NULL, updated_at = now()
+			       completed_at = $6, scan_attempt_id = NULL, updated_at = now(),
+			       rescan_requested = sj.rescan_requested OR $20::boolean
 			WHERE sj.id = (SELECT vr.scan_job_id FROM vuln_results vr WHERE vr.id = $1)
 			  AND sj.scan_attempt_id = $2::uuid
 			RETURNING sj.id
@@ -579,12 +614,54 @@ func (p *VulnStore) RestoreVulnScanResultForAttempt(ctx context.Context, before 
 		before.ID, attemptID, before.Scanner, vulnScanStatusToJob(before.ScanStatus), before.ScanError, scannedAt,
 		vulnsJSON, before.VulnCount, before.CriticalCount, before.HighCount, before.MediumCount, before.LowCount,
 		before.PackageName, before.PackageVersion, before.Ecosystem, nonNilStrings(before.FailedScanners),
-		toInt32(before.KEVCount), before.MaxEPSS, before.MetadataOnly)
+		toInt32(before.KEVCount), before.MaxEPSS, before.MetadataOnly, before.RescanRequested)
 	if err != nil {
 		return fmt.Errorf("restore vuln scan result for attempt: %w", err)
 	}
 
 	return nil
+}
+
+// ListVulnRescans returns up to limit image scans that need to be started
+// again: those that ended with a rescan request no follow-up met (its start
+// failed, or the process stopped before it), and those still "running" but
+// last written before abandonedBefore, whose attempt can no longer finish (its
+// process stopped) and whose request, if any, the attempt already met.
+func (p *VulnStore) ListVulnRescans(
+	ctx context.Context, ecosystem string, abandonedBefore time.Time, limit int,
+) ([]models.VulnRescanTarget, error) {
+	rows, err := p.db.QueryContext(ctx, `
+		SELECT ref.repository_id, ref.artifact_path, sj.scanner
+		FROM scan_jobs sj
+		JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
+		JOIN vuln_results vr ON vr.scan_job_id = sj.id
+		WHERE sj.scan_type = 'vuln' AND lower(vr.ecosystem) = lower($1)
+		  AND ((sj.rescan_requested AND sj.status <> 'running')
+		    OR (sj.status = 'running' AND sj.updated_at < $2))
+		ORDER BY sj.updated_at
+		LIMIT $3`,
+		ecosystem, abandonedBefore, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list vuln rescans: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []models.VulnRescanTarget
+
+	for rows.Next() {
+		var t models.VulnRescanTarget
+		if err := rows.Scan(&t.RepositoryID, &t.ArtifactID, &t.Scanner); err != nil {
+			return nil, fmt.Errorf("scan vuln rescan: %w", err)
+		}
+
+		out = append(out, t)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list vuln rescans: %w", err)
+	}
+
+	return out, nil
 }
 
 // UpdateVulnScanResultForAttempt completes a result only while attemptID owns

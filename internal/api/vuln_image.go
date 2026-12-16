@@ -76,10 +76,31 @@ func (h *VulnHandler) WithAttestations(a AttestationLookup) *VulnHandler {
 //
 // A scan of the image that is already running may have read its components
 // before this SBOM was committed: it is asked to be followed by another scan
-// (startFollowUpScan) instead of being refused.
+// (startFollowUpScan) instead of being refused. A scan that cannot be started
+// now (every scan slot taken, a failed start) is recorded as owed and started
+// by the rescan recovery (RecoverRescans); only when even that record fails is
+// the error returned.
 func (h *VulnHandler) ScanImage(ctx context.Context, repoID, digest string) error {
 	scanners := defaultImageScanners()
 
+	err := h.scanImageNow(ctx, repoID, digest, scanners)
+	if err == nil {
+		return nil
+	}
+
+	deferErr := h.db.DeferVulnScan(context.WithoutCancel(ctx), repoID, digest, strings.Join(scanners, ","), digest, vuln.ImageEcosystem)
+	if deferErr != nil {
+		return errors.Join(err, fmt.Errorf("record the scan for later: %w", deferErr))
+	}
+
+	h.log.Infow("vuln scan: image scan could not start now; recorded for the rescan recovery",
+		"repository_id", repoID, "digest", digest, "reason", err)
+
+	return nil
+}
+
+// scanImageNow is ScanImage without the record of a scan it could not start.
+func (h *VulnHandler) scanImageNow(ctx context.Context, repoID, digest string, scanners []string) error {
 	for range maxScanImageAttempts {
 		_, err := h.startImageScan(ctx, repoID, digest, scanners)
 		if !errors.Is(err, database.ErrVulnScanConflict) {
@@ -107,22 +128,98 @@ const maxScanImageAttempts = 3
 // startFollowUpScan starts the scan requested while done ran (ScanImage), in
 // the scan slot of the caller. It reports whether the new scan took that slot
 // over; a scan handed to a worker process takes none.
+//
+// The request stays stored until the new scan starts: a failed start (database
+// or queue error) is retried a few times, and when it still fails the request
+// is kept for a later attempt rather than cleared.
 func (h *VulnHandler) startFollowUpScan(ctx context.Context, done *models.VulnScanResult) bool {
-	_, err := h.startImageScanInSlot(ctx, done.RepositoryID, done.ArtifactID, strings.Split(done.Scanner, ","))
+	delay := followUpRetryDelay
 
-	switch {
-	case errors.Is(err, database.ErrVulnScanConflict):
-		// Another scan started after the SBOM arrived, and reads it.
-		return false
-	case err != nil:
+	for attempt := 1; ; attempt++ {
+		_, err := h.startImageScanInSlot(ctx, done.RepositoryID, done.ArtifactID, strings.Split(done.Scanner, ","))
+
+		switch {
+		case err == nil:
+			return h.fwd == nil
+		case errors.Is(err, database.ErrVulnScanConflict):
+			// Another scan started after the SBOM arrived, and reads it.
+			return false
+		}
+
 		h.log.Errorw("vuln scan: starting the scan a newer SBOM asked for",
-			"repository_id", done.RepositoryID, "digest", done.ArtifactID, "error", err)
+			"repository_id", done.RepositoryID, "digest", done.ArtifactID, "attempt", attempt, "error", err)
 
-		return false
+		if attempt == maxFollowUpAttempts {
+			return false
+		}
+
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(delay):
+		}
+
+		delay *= 2
+	}
+}
+
+const (
+	// maxFollowUpAttempts bounds the starts of a requested follow-up scan.
+	maxFollowUpAttempts = 3
+
+	// followUpRetryDelay is the wait before the second start, doubled after.
+	followUpRetryDelay = time.Second
+)
+
+// RecoverRescans starts the image scans a stopped follow-up left behind: those
+// that ended with a rescan request no scan met (its start failed, or the
+// process stopped first) and those abandoned while running (their process
+// stopped). It stops at the first round with no free scan slot, which the next
+// round retries; a scan another process started meanwhile is skipped.
+func (h *VulnHandler) RecoverRescans(ctx context.Context) {
+	abandonedBefore := time.Now().Add(-scanLease(vuln.ImageEcosystem))
+
+	targets, err := h.db.ListVulnRescans(ctx, vuln.ImageEcosystem, abandonedBefore, rescanRecoveryBatch)
+	if err != nil {
+		h.log.Errorw("vuln scan: listing the image scans to start again", "error", err)
+		return
 	}
 
-	return h.fwd == nil
+	for _, t := range targets {
+		_, err := h.startImageScan(ctx, t.RepositoryID, t.ArtifactID, strings.Split(t.Scanner, ","))
+
+		switch {
+		case err == nil, errors.Is(err, database.ErrVulnScanConflict):
+		case errors.Is(err, errScanSlots):
+			return
+		default:
+			h.log.Errorw("vuln scan: starting an image scan again",
+				"repository_id", t.RepositoryID, "digest", t.ArtifactID, "error", err)
+		}
+	}
 }
+
+// RunRescanRecovery runs RecoverRescans now and then every interval, under the
+// server lifecycle.
+func (h *VulnHandler) RunRescanRecovery(interval time.Duration) {
+	h.tasks.Go(func(ctx context.Context) {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+
+		for {
+			h.RecoverRescans(ctx)
+
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+		}
+	})
+}
+
+// rescanRecoveryBatch bounds the image scans one recovery round starts.
+const rescanRecoveryBatch = 50
 
 // startImageScan stores a "scanning" result for the image and runs the scan.
 func (h *VulnHandler) startImageScan(ctx context.Context, repoID, digest string, scanners []string) (*models.VulnScanResult, error) {
