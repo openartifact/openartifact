@@ -745,11 +745,14 @@ func (p *VulnStore) UpdateVulnScanResultForAttempt(ctx context.Context, result *
 	return n > 0, nil
 }
 
-// GetVulnScanResult gets a vulnerability scan result by repo and artifact
-// ID. scan_jobs' UNIQUE(artifact_ref_id, scan_type, scanner) allows more
-// than one scanner (osv/trivy/grype/...) to have scanned the same artifact,
-// so this orders by most-recently-created and takes the first row instead
-// of letting QueryRowContext pick an arbitrary one nondeterministically.
+// GetVulnScanResult gets the vulnerability scan result that is the evidence for
+// an artifact (the digest gate, the SBOM policy input). scan_jobs'
+// UNIQUE(artifact_ref_id, scan_type, scanner) allows more than one scanner
+// (osv/trivy/grype/...) to have scanned the same artifact, so this takes the
+// most recently created row that finished a scan (completed_at; a failed scan
+// too), and a row that never did (a first scan pending or running, a scan
+// DeferVulnScan recorded) only when there is no other: a scan that has not run
+// yet does not hide the evidence of another scanner.
 func (p *VulnStore) GetVulnScanResult(ctx context.Context, repoID, artifactID string) (*models.VulnScanResult, error) {
 	result, err := scanVulnResult(p.db.QueryRowContext(ctx, `
 		SELECT `+vulnResultColumns+`
@@ -757,7 +760,7 @@ func (p *VulnStore) GetVulnScanResult(ctx context.Context, repoID, artifactID st
 		JOIN scan_jobs sj ON sj.id = vr.scan_job_id
 		JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
 		WHERE sj.scan_type = 'vuln' AND ref.repository_id = $1 AND ref.artifact_path = $2
-		ORDER BY sj.created_at DESC
+		ORDER BY sj.completed_at IS NULL, sj.created_at DESC
 		LIMIT 1`,
 		repoID, artifactID,
 	))
