@@ -445,6 +445,11 @@ func (h *VulnHandler) storeScanning(ctx context.Context, scan *models.VulnScanRe
 			// Undo must not bring back a "scanning" row nothing will finish.
 			before.ScanStatus = "failed"
 			before.ScanError = "the previous scan did not finish"
+			// Nor drop the scan the abandoned image scan still owes: undone, the
+			// row asks the rescan recovery (ListVulnRescans) for it again.
+			if strings.EqualFold(prev.Ecosystem, vuln.ImageEcosystem) {
+				before.RescanRequested = true
+			}
 		}
 
 		expectedUpdatedAt = &prev.UpdatedAt

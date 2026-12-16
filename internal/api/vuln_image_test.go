@@ -186,6 +186,15 @@ func (db *imageDB) RestoreVulnScanResultForAttempt(_ context.Context, before *mo
 		if scan.ID == before.ID && scan.AttemptID == attemptID {
 			cp := *before
 			db.scans[i] = &cp
+
+			// As the database: a request the attempt met comes back.
+			if before.RescanRequested {
+				if db.rescan == nil {
+					db.rescan = map[string]bool{}
+				}
+
+				db.rescan[before.ID] = true
+			}
 		}
 	}
 	return nil
@@ -1143,4 +1152,69 @@ func TestImageScanWhileOneRunsIsAConflict(t *testing.T) {
 	if scan := db.lastScan(); scan.ScanStatus != "scanning" || scan.AttemptID != running.AttemptID {
 		t.Errorf("the running scan was touched: %+v", scan)
 	}
+}
+
+// Undoing the takeover of an abandoned image scan (its new attempt could not be
+// queued) leaves the row failed and asking the rescan recovery for the scan it
+// still owes, even when no request was stored; an undo whose attempt a newer
+// one took over changes nothing.
+func TestUndoneTakeoverOfAnAbandonedImageScanIsRecovered(t *testing.T) {
+	abandonedScan := func() *models.VulnScanResult {
+		s := completedScan("00000000-0000-4000-8000-000000000001")
+		s.ScanStatus, s.ScannedAt = "scanning", nil
+		s.UpdatedAt = time.Now().Add(-2 * scanLease(vuln.ImageEcosystem))
+		s.AttemptID = "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"
+
+		return s
+	}
+
+	t.Run("the undo asks for the scan again", func(t *testing.T) {
+		db := &imageDB{scans: []*models.VulnScanResult{abandonedScan()}}
+		h := newImageHandler(t, db)
+
+		scan := &models.VulnScanResult{RepositoryID: testRepoID, ArtifactID: imageDigest, PackageName: imageDigest,
+			Ecosystem: "docker", Scanner: "osv", ScanStatus: "scanning"}
+
+		undo, err := h.storeScanning(t.Context(), scan)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := undo(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := db.lastScan(); got.ScanStatus != "failed" || !db.rescan[got.ID] {
+			t.Fatalf("after the undo: %+v (request %t), want failed and asking for a rescan", got, db.rescan[got.ID])
+		}
+
+		if targets, _ := db.ListVulnRescans(t.Context(), "docker", time.Now(), 10); len(targets) != 1 {
+			t.Fatalf("recovery lists %+v, want the undone image scan", targets)
+		}
+	})
+
+	t.Run("a superseded undo changes nothing", func(t *testing.T) {
+		db := &imageDB{scans: []*models.VulnScanResult{abandonedScan()}}
+		h := newImageHandler(t, db)
+
+		scan := &models.VulnScanResult{RepositoryID: testRepoID, ArtifactID: imageDigest, PackageName: imageDigest,
+			Ecosystem: "docker", Scanner: "osv", ScanStatus: "scanning"}
+
+		undo, err := h.storeScanning(t.Context(), scan)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		db.mu.Lock()
+		db.scans[0].AttemptID = "1d2e3f4a-5b6c-4d7e-8f9a-0b1c2d3e4f5a" // a replacement attempt took the row
+		db.mu.Unlock()
+
+		if err := undo(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := db.lastScan(); got.ScanStatus != "scanning" || db.rescan[got.ID] {
+			t.Fatalf("a superseded undo touched the row: %+v (request %t)", got, db.rescan[got.ID])
+		}
+	})
 }
