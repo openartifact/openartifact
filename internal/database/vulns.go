@@ -440,8 +440,10 @@ func (p *VulnStore) writeVulnScanResult(
 			ON CONFLICT (repository_id, artifact_path) DO UPDATE SET artifact_path = EXCLUDED.artifact_path
 			RETURNING id
 		), job AS (
-			INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, error_message, completed_at, scan_attempt_id)
-			SELECT ref.id, 'vuln', $3::text, $4, NULLIF($5, ''), $6, NULLIF($20, '')::uuid
+			INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, error_message, completed_at, scan_attempt_id,
+				attempt_started_at)
+			SELECT ref.id, 'vuln', $3::text, $4, NULLIF($5, ''), $6, NULLIF($20, '')::uuid,
+				CASE WHEN NULLIF($20, '') IS NOT NULL THEN now() END
 			FROM ref
 			WHERE NOT $21::boolean OR $22::timestamptz IS NULL OR EXISTS (
 				SELECT 1 FROM scan_jobs existing
@@ -451,6 +453,8 @@ func (p *VulnStore) writeVulnScanResult(
 			ON CONFLICT (artifact_ref_id, scan_type, scanner) DO UPDATE SET
 				status = EXCLUDED.status, error_message = EXCLUDED.error_message,
 				completed_at = EXCLUDED.completed_at, scan_attempt_id = EXCLUDED.scan_attempt_id, updated_at = now(),
+				-- The lease of a new attempt counts from its start (abandoned, ListVulnRescans).
+				attempt_started_at = EXCLUDED.attempt_started_at,
 				-- A new attempt reads the newest SBOM: an earlier request for a rescan is met.
 				rescan_requested = false
 			WHERE NOT $21::boolean OR ($22::timestamptz IS NOT NULL AND scan_jobs.updated_at = $22)
@@ -640,9 +644,11 @@ func (p *VulnStore) RestoreVulnScanResultForAttempt(ctx context.Context, before 
 
 // ListVulnRescans returns up to limit image scans that need to be started
 // again: those that ended with a rescan request no follow-up met (its start
-// failed, or the process stopped before it), and those still "running" but
-// last written before abandonedBefore, whose attempt can no longer finish (its
-// process stopped) and whose request, if any, the attempt already met.
+// failed, or the process stopped before it), and those still "running" with
+// an attempt started before abandonedBefore, which can no longer finish (its
+// process stopped) and whose request, if any, the attempt already met. The
+// lease counts from the start of the attempt, not from updated_at: a write to
+// a running row (a rescan request) moves updated_at and would renew it.
 func (p *VulnStore) ListVulnRescans(
 	ctx context.Context, ecosystem string, abandonedBefore time.Time, limit int,
 ) ([]models.VulnRescanTarget, error) {
@@ -653,7 +659,7 @@ func (p *VulnStore) ListVulnRescans(
 		JOIN vuln_results vr ON vr.scan_job_id = sj.id
 		WHERE sj.scan_type = 'vuln' AND lower(vr.ecosystem) = lower($1)
 		  AND ((sj.rescan_requested AND sj.status <> 'running')
-		    OR (sj.status = 'running' AND sj.updated_at < $2))
+		    OR (sj.status = 'running' AND COALESCE(sj.attempt_started_at, sj.updated_at) < $2))
 		ORDER BY sj.updated_at
 		LIMIT $3`,
 		ecosystem, abandonedBefore, limit)

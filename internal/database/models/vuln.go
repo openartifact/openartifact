@@ -57,9 +57,13 @@ type VulnScanResult struct {
 	// RescanRequested is set while an SBOM that arrived during a scan of the
 	// image waits for the scan that reads it; the next attempt clears it.
 	RescanRequested bool
-	ScannedAt       *time.Time
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// AttemptStartedAt is when the running attempt started (nil: a row written
+	// before it was recorded). The lease of a running scan counts from it, not
+	// from UpdatedAt, which every write of the row moves.
+	AttemptStartedAt *time.Time
+	ScannedAt        *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
 }
 
 // VulnRescanTarget names an image scan that the rescan recovery starts again:

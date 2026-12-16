@@ -438,7 +438,7 @@ func (h *VulnHandler) storeScanning(
 	// can still complete it (its final write failed, or the process exited), and
 	// a new attempt takes the row over. The attempt id keeps a late writer of the
 	// old attempt from overwriting the new one.
-	abandoned := prev != nil && prev.ScanStatus == "scanning" && time.Since(prev.UpdatedAt) > scanLease(prev.Ecosystem)
+	abandoned := prev != nil && prev.ScanStatus == "scanning" && time.Since(leaseStart(prev)) > scanLease(prev.Ecosystem)
 	if prev != nil && prev.ScanStatus == "scanning" && !abandoned {
 		return nil, database.ErrVulnScanConflict
 	}
@@ -491,6 +491,17 @@ func (h *VulnHandler) storeScanning(
 	return func(ctx context.Context) error {
 		return h.db.DeleteVulnScanResultForAttempt(ctx, scan.RepositoryID, scan.ID, attemptID)
 	}, nil
+}
+
+// leaseStart is when the lease of the running attempt of prev began: its start,
+// not its last write, which a rescan request moves without the attempt being
+// alive. A row from before the start was recorded counts from its last write.
+func leaseStart(prev *models.VulnScanResult) time.Time {
+	if prev.AttemptStartedAt != nil {
+		return *prev.AttemptStartedAt
+	}
+
+	return prev.UpdatedAt
 }
 
 // owesScan reports whether the stored result prev still owes a scan: it holds

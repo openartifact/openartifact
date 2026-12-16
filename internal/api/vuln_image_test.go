@@ -122,6 +122,7 @@ func (db *imageDB) CreateVulnScanResult(_ context.Context, s *models.VulnScanRes
 
 	s.ID = "00000000-0000-4000-8000-00000000000" + string(rune('0'+len(db.scans)+1))
 	cp := *s
+	cp.AttemptStartedAt = attemptStart(s)
 	db.scans = append(db.scans, &cp)
 
 	return nil
@@ -143,6 +144,7 @@ func (db *imageDB) StartVulnScanAttempt(_ context.Context, s *models.VulnScanRes
 
 		s.ID = old.ID
 		cp := *s
+		cp.AttemptStartedAt = attemptStart(s)
 		db.scans[i] = &cp
 		// A new attempt reads the newest SBOM: it meets an earlier request.
 		delete(db.rescan, old.ID)
@@ -318,7 +320,7 @@ func (db *imageDB) ListVulnRescans(
 		}
 
 		pending := db.rescan[s.ID] && s.ScanStatus != "scanning"
-		abandoned := s.ScanStatus == "scanning" && s.UpdatedAt.Before(abandonedBefore)
+		abandoned := s.ScanStatus == "scanning" && leaseStart(s).Before(abandonedBefore)
 
 		if pending || abandoned {
 			out = append(out, models.VulnRescanTarget{RepositoryID: s.RepositoryID, ArtifactID: s.ArtifactID, Scanner: s.Scanner})
@@ -1459,5 +1461,46 @@ func TestScanImageRecordsTheScanWithABoundedContext(t *testing.T) {
 		t.Fatalf("deadline set %t, %v left; want at most %v", db.hasDeadline, db.left, vulnPersistTimeout)
 	case db.lastScan() == nil:
 		t.Fatal("the scan was not recorded")
+	}
+}
+
+// attemptStart is what the database records as the start of s's attempt: now,
+// when s starts one.
+func attemptStart(s *models.VulnScanResult) *time.Time {
+	if s.AttemptID == "" {
+		return nil
+	}
+
+	now := time.Now()
+
+	return &now
+}
+
+// A rescan request moves updated_at of a running row, but not its lease: a scan
+// whose attempt started past its lease is taken over and recovered however
+// recently a request was written to it.
+func TestARescanRequestDoesNotRenewTheLease(t *testing.T) {
+	started := time.Now().Add(-2 * scanLease(vuln.ImageEcosystem))
+
+	dead := completedScan("00000000-0000-4000-8000-000000000001")
+	dead.ScanStatus, dead.ScannedAt, dead.AttemptID = "scanning", nil, "3a4b5c6d-7e8f-4091-a2b3-c4d5e6f70819"
+	dead.AttemptStartedAt = &started
+	dead.UpdatedAt = time.Now() // a request was just written to it
+
+	db := &imageDB{scans: []*models.VulnScanResult{dead}, rescan: map[string]bool{dead.ID: true}}
+	h := newImageHandler(t, db).WithImages(fakeImages{comps: []sbom.Component{{Name: "lodash", PURL: "pkg:npm/lodash@4.17.20"}}})
+
+	if targets, _ := db.ListVulnRescans(t.Context(), "docker", time.Now().Add(-scanLease(vuln.ImageEcosystem)), 10); len(targets) != 1 {
+		t.Fatalf("recovery lists %+v, want the dead scan", targets)
+	}
+
+	h.RecoverRescans(t.Context())
+
+	if !h.tasks.Shutdown(10 * time.Second) {
+		t.Fatal("the recovered scan did not finish")
+	}
+
+	if got := db.lastScan(); got.ScanStatus != "completed" || got.AttemptID == dead.AttemptID {
+		t.Fatalf("after the recovery: %+v, want completed by a new attempt", got)
 	}
 }
