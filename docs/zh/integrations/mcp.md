@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 7957a1d88a3fcd968046a479e105804a6a9e8d49fd1c516b5fc3cbc7b58278da -->
+<!-- English source sha256: 7bf2a26ccbc3b550f0e333a40cd2d1d5e528e297e18f9463177e55c04002545e -->
 
 # MCP 服务器
 
@@ -235,7 +235,7 @@ claude plugin install openartifact@openartifact
 
 然后在 Claude Code 内用 `/plugin configure openartifact@openartifact` 设置服务器 URL 和一个访问令牌。Claude Code 把令牌保存在安全存储中。[只读令牌](#只读令牌)就够了。`review-artifact-security` 只有用管理员令牌才能拿到扫描结果,因为 `get_vulnerabilities`、`get_licenses` 和 `get_sbom` 都这样要求;用只读令牌时,它报告 AI 分析以及某个版本是否被扣留。
 
-`promote-artifact` 需要的不只是只读令牌:复制需要源仓库的 `read` 和目标仓库的 `write`,移动还需要源仓库的 `delete`。源仓库的 `read` 授权和目标仓库的 `write` 授权必须覆盖所有路径(路径模式如 `.*`):只覆盖仓库一部分的授权不起作用,即使制品就在那部分之内。用只读令牌时,服务器会拒绝这次推广,技能会说明缺少哪项权限;请为推广使用单独的令牌。
+`promote-artifact` 需要的不只是只读令牌:复制需要源仓库的 `read` 和目标仓库的 `write`,移动还需要源仓库的 `delete`。用路径模式限定的授权还必须匹配空路径,例如用 `^(release/.*)?$` 而不是 `^release/.*`;否则即使制品在 `release/` 之下,服务器也会拒绝这次推广。用只读令牌时,服务器会拒绝这次推广,技能会说明缺少哪项权限;请为推广使用单独的令牌。
 
 `check-lockfile` 使用 `check_dependencies` 工具。在没有该工具的服务器上,它改为逐个检查直接依赖。
 
