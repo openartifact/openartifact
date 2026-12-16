@@ -83,7 +83,10 @@ func (db *imageDB) GetVulnScanResultByScanner(_ context.Context, _, artifactID, 
 
 	for _, s := range slices.Backward(db.scans) {
 		if s.ArtifactID == artifactID && s.Scanner == scanner {
-			return s, nil
+			cp := *s
+			cp.RescanRequested = db.rescan[s.ID]
+
+			return &cp, nil
 		}
 	}
 
@@ -1186,7 +1189,7 @@ func TestUndoneTakeoverOfAnAbandonedImageScanIsRecovered(t *testing.T) {
 		scan := &models.VulnScanResult{RepositoryID: testRepoID, ArtifactID: imageDigest, PackageName: imageDigest,
 			Ecosystem: "docker", Scanner: "osv", ScanStatus: "scanning"}
 
-		undo, err := h.storeScanning(t.Context(), scan)
+		undo, err := h.storeScanning(t.Context(), scan, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1211,7 +1214,7 @@ func TestUndoneTakeoverOfAnAbandonedImageScanIsRecovered(t *testing.T) {
 		scan := &models.VulnScanResult{RepositoryID: testRepoID, ArtifactID: imageDigest, PackageName: imageDigest,
 			Ecosystem: "docker", Scanner: "osv", ScanStatus: "scanning"}
 
-		undo, err := h.storeScanning(t.Context(), scan)
+		undo, err := h.storeScanning(t.Context(), scan, false)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -1291,5 +1294,118 @@ func TestImageScanWhoseSBOMCannotBeReadStaysOwed(t *testing.T) {
 
 	if scan := db.lastScan(); scan.ScanStatus != "completed" || scan.VulnCount != 1 || db.rescan[scan.ID] {
 		t.Fatalf("after the recovery: %+v (request %t), want completed with the finding and no request", scan, db.rescan[scan.ID])
+	}
+}
+
+// owedDB lists the image as owed whatever its row holds (a listing gone stale),
+// can meet the request between the read and the write of a start, and counts
+// the starts that were written.
+type owedDB struct {
+	*imageDB
+
+	staleListing    bool
+	meetBeforeWrite bool
+	starts          int
+}
+
+func (db *owedDB) ListVulnRescans(
+	ctx context.Context, ecosystem string, abandonedBefore time.Time, limit int,
+) ([]models.VulnRescanTarget, error) {
+	if db.staleListing {
+		return []models.VulnRescanTarget{{RepositoryID: testRepoID, ArtifactID: imageDigest, Scanner: "osv"}}, nil
+	}
+
+	return db.imageDB.ListVulnRescans(ctx, ecosystem, abandonedBefore, limit)
+}
+
+func (db *owedDB) GetVulnScanResultByScanner(ctx context.Context, repoID, artifactID, scanner string) (*models.VulnScanResult, error) {
+	r, err := db.imageDB.GetVulnScanResultByScanner(ctx, repoID, artifactID, scanner)
+
+	if db.meetBeforeWrite && r != nil {
+		// Another scan starts and ends after the read: it meets the request
+		// and moves the version.
+		db.mu.Lock()
+		delete(db.rescan, r.ID)
+		db.scans[0].UpdatedAt = time.Now().Add(time.Second)
+		db.mu.Unlock()
+	}
+
+	return r, err
+}
+
+func (db *owedDB) StartVulnScanAttempt(ctx context.Context, s *models.VulnScanResult, expectedUpdatedAt *time.Time) error {
+	err := db.imageDB.StartVulnScanAttempt(ctx, s, expectedUpdatedAt)
+	if err == nil {
+		db.starts++
+	}
+
+	return err
+}
+
+// The scans nobody asked for just now (the rescan recovery and the follow-up
+// of a request) start only over a row that still owes a scan, checked on the
+// version the start writes over; a manual scan starts over any ended row.
+func TestOwedScansStartOnlyWhileTheRowOwesOne(t *testing.T) {
+	recovery := func(t *testing.T, h *VulnHandler, _ *models.VulnScanResult) {
+		t.Helper()
+		h.RecoverRescans(t.Context())
+	}
+	followUp := func(t *testing.T, h *VulnHandler, row *models.VulnScanResult) {
+		t.Helper()
+
+		// The follow-up runs in the slot of the scan that just ended.
+		if !h.reserveScanSlot() {
+			t.Fatal("no free scan slot")
+		}
+
+		done := *row
+		if !h.startFollowUpScan(t.Context(), &done) {
+			h.releaseScanSlot()
+		}
+	}
+	manual := func(t *testing.T, h *VulnHandler, _ *models.VulnScanResult) {
+		t.Helper()
+
+		if _, err := h.startImageScan(t.Context(), testRepoID, imageDigest, []string{"osv"}, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for _, tc := range []struct {
+		name            string
+		requested       bool
+		staleListing    bool
+		meetBeforeWrite bool
+		start           func(*testing.T, *VulnHandler, *models.VulnScanResult)
+		wantStarts      int
+	}{
+		{name: "recovery of a pending request", requested: true, start: recovery, wantStarts: 1},
+		{name: "recovery after the request was met", staleListing: true, start: recovery},
+		{name: "recovery when the request is met before the write", requested: true, meetBeforeWrite: true, start: recovery},
+		{name: "follow-up of a pending request", requested: true, start: followUp, wantStarts: 1},
+		{name: "follow-up after the request was met", start: followUp},
+		{name: "follow-up when the request is met before the write", requested: true, meetBeforeWrite: true, start: followUp},
+		{name: "a manual scan owes nothing to start", start: manual, wantStarts: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			row := completedScan("00000000-0000-4000-8000-000000000001")
+			row.UpdatedAt = time.Now().Add(-time.Minute)
+
+			db := &owedDB{imageDB: &imageDB{scans: []*models.VulnScanResult{row}, rescan: map[string]bool{row.ID: tc.requested}},
+				staleListing: tc.staleListing, meetBeforeWrite: tc.meetBeforeWrite}
+			h := newImageHandler(
+				t,
+				db.imageDB,
+			).WithImages(fakeImages{comps: []sbom.Component{{Name: "lodash", PURL: "pkg:npm/lodash@4.17.20"}}})
+			h.db = db
+
+			if tc.start(t, h, row); !h.tasks.Shutdown(10*time.Second) || len(h.scanSem) != 0 {
+				t.Fatalf("the scans did not finish or a slot was kept (%d)", len(h.scanSem))
+			}
+
+			if db.starts != tc.wantStarts {
+				t.Fatalf("starts = %d, want %d", db.starts, tc.wantStarts)
+			}
+		})
 	}
 }

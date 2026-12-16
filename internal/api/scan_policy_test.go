@@ -441,7 +441,7 @@ func TestStoreScanningDoesNotRestoreOverASupersedingAttempt(t *testing.T) {
 		Ecosystem: "npm", Scanner: "osv", ScanStatus: "scanning",
 	}
 
-	undo, err := h.storeScanning(t.Context(), scan)
+	undo, err := h.storeScanning(t.Context(), scan, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -477,7 +477,7 @@ func TestStoreScanningUsesTheRequestedPackageIdentity(t *testing.T) {
 		Ecosystem: "npm", Scanner: "osv", ScanStatus: "scanning",
 	}
 
-	if _, err := h.storeScanning(t.Context(), scan); err != nil {
+	if _, err := h.storeScanning(t.Context(), scan, false); err != nil {
 		t.Fatal(err)
 	}
 	if scan.PackageName != "new-package" || scan.PackageVersion != "2" || scan.VulnCount != 0 || len(scan.Vulnerabilities) != 0 {
@@ -509,7 +509,7 @@ func TestStoreScanningRecoversAnAbandonedAttempt(t *testing.T) {
 				Ecosystem: "npm", Scanner: "osv", ScanStatus: "scanning",
 			}
 
-			undo, err := h.storeScanning(t.Context(), scan)
+			undo, err := h.storeScanning(t.Context(), scan, false)
 			if tc.wantErr {
 				if !errors.Is(err, database.ErrVulnScanConflict) {
 					t.Fatalf("err = %v, want ErrVulnScanConflict", err)

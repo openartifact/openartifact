@@ -102,7 +102,7 @@ func (h *VulnHandler) ScanImage(ctx context.Context, repoID, digest string) erro
 // scanImageNow is ScanImage without the record of a scan it could not start.
 func (h *VulnHandler) scanImageNow(ctx context.Context, repoID, digest string, scanners []string) error {
 	for range maxScanImageAttempts {
-		_, err := h.startImageScan(ctx, repoID, digest, scanners)
+		_, err := h.startImageScan(ctx, repoID, digest, scanners, false)
 		if !errors.Is(err, database.ErrVulnScanConflict) {
 			return err
 		}
@@ -136,13 +136,14 @@ func (h *VulnHandler) startFollowUpScan(ctx context.Context, done *models.VulnSc
 	delay := followUpRetryDelay
 
 	for attempt := 1; ; attempt++ {
-		_, err := h.startImageScanInSlot(ctx, done.RepositoryID, done.ArtifactID, strings.Split(done.Scanner, ","))
+		_, err := h.startImageScanInSlot(ctx, done.RepositoryID, done.ArtifactID, strings.Split(done.Scanner, ","), true)
 
 		switch {
 		case err == nil:
 			return h.fwd == nil
 		case errors.Is(err, database.ErrVulnScanConflict):
-			// Another scan started after the SBOM arrived, and reads it.
+			// Another scan started after the SBOM arrived, and reads it, or met
+			// the request already.
 			return false
 		}
 
@@ -186,9 +187,11 @@ func (h *VulnHandler) RecoverRescans(ctx context.Context) {
 	}
 
 	for _, t := range targets {
-		_, err := h.startImageScan(ctx, t.RepositoryID, t.ArtifactID, strings.Split(t.Scanner, ","))
+		_, err := h.startImageScan(ctx, t.RepositoryID, t.ArtifactID, strings.Split(t.Scanner, ","), true)
 
 		switch {
+		// A conflict: the scan was started elsewhere or no longer owed since
+		// the listing.
 		case err == nil, errors.Is(err, database.ErrVulnScanConflict):
 		case errors.Is(err, errScanSlots):
 			return
@@ -222,12 +225,15 @@ func (h *VulnHandler) RunRescanRecovery(interval time.Duration) {
 const rescanRecoveryBatch = 50
 
 // startImageScan stores a "scanning" result for the image and runs the scan.
-func (h *VulnHandler) startImageScan(ctx context.Context, repoID, digest string, scanners []string) (*models.VulnScanResult, error) {
+// owedOnly starts it only over a result that still owes a scan (storeScanning).
+func (h *VulnHandler) startImageScan(
+	ctx context.Context, repoID, digest string, scanners []string, owedOnly bool,
+) (*models.VulnScanResult, error) {
 	if !h.reserveScanSlot() {
 		return nil, errScanSlots
 	}
 
-	scan, err := h.startImageScanInSlot(ctx, repoID, digest, scanners)
+	scan, err := h.startImageScanInSlot(ctx, repoID, digest, scanners, owedOnly)
 	if err != nil {
 		h.releaseScanSlot()
 	}
@@ -238,7 +244,9 @@ func (h *VulnHandler) startImageScan(ctx context.Context, repoID, digest string,
 // startImageScanInSlot is startImageScan for a caller that holds a scan slot,
 // which the scan releases once it was queued; on an error the slot stays the
 // caller's.
-func (h *VulnHandler) startImageScanInSlot(ctx context.Context, repoID, digest string, scanners []string) (*models.VulnScanResult, error) {
+func (h *VulnHandler) startImageScanInSlot(
+	ctx context.Context, repoID, digest string, scanners []string, owedOnly bool,
+) (*models.VulnScanResult, error) {
 	now := time.Now()
 	scan := &models.VulnScanResult{
 		RepositoryID:    repoID,
@@ -253,7 +261,7 @@ func (h *VulnHandler) startImageScanInSlot(ctx context.Context, repoID, digest s
 		UpdatedAt:       now,
 	}
 
-	undo, err := h.storeScanning(ctx, scan)
+	undo, err := h.storeScanning(ctx, scan, owedOnly)
 	if err != nil {
 		return nil, fmt.Errorf("store scan: %w", err)
 	}
@@ -296,7 +304,7 @@ func (h *VulnHandler) handleImageScan(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 
-	scan, err := h.startImageScan(ctx, repo.ID, digest, scanners)
+	scan, err := h.startImageScan(ctx, repo.ID, digest, scanners, false)
 	if errors.Is(err, errScanSlots) {
 		w.Header().Set("Retry-After", "10")
 		writeError(w, http.StatusTooManyRequests, "too_many_scans", err.Error())

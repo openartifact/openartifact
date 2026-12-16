@@ -349,7 +349,7 @@ func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 		UpdatedAt:       now,
 	}
 
-	undo, err := h.storeScanning(ctx, scanResult)
+	undo, err := h.storeScanning(ctx, scanResult, false)
 	if err != nil {
 		h.releaseScanSlot()
 
@@ -420,7 +420,15 @@ func (h *VulnHandler) startScan(
 // the same package identity keeps its findings visible while the new scan runs.
 // The write is conditional on the version read, and undo only affects a row
 // still owned by this attempt.
-func (h *VulnHandler) storeScanning(ctx context.Context, scan *models.VulnScanResult) (func(context.Context) error, error) {
+//
+// owedOnly is for the scans nobody asked for just now (the rescan recovery, the
+// follow-up of a request): they start only over a row that still owes a scan,
+// one with a pending request or one abandoned while running. As the write takes
+// only the version read, a request met or a scan started meanwhile (each moves
+// the version) makes it ErrVulnScanConflict, which those callers skip.
+func (h *VulnHandler) storeScanning(
+	ctx context.Context, scan *models.VulnScanResult, owedOnly bool,
+) (func(context.Context) error, error) {
 	prev, err := h.db.GetVulnScanResultByScanner(ctx, scan.RepositoryID, scan.ArtifactID, scan.Scanner)
 	if err != nil {
 		return nil, fmt.Errorf("read the stored scan: %w", err)
@@ -432,6 +440,10 @@ func (h *VulnHandler) storeScanning(ctx context.Context, scan *models.VulnScanRe
 	// old attempt from overwriting the new one.
 	abandoned := prev != nil && prev.ScanStatus == "scanning" && time.Since(prev.UpdatedAt) > scanLease(prev.Ecosystem)
 	if prev != nil && prev.ScanStatus == "scanning" && !abandoned {
+		return nil, database.ErrVulnScanConflict
+	}
+
+	if owedOnly && !owesScan(prev, abandoned) {
 		return nil, database.ErrVulnScanConflict
 	}
 
@@ -479,6 +491,12 @@ func (h *VulnHandler) storeScanning(ctx context.Context, scan *models.VulnScanRe
 	return func(ctx context.Context) error {
 		return h.db.DeleteVulnScanResultForAttempt(ctx, scan.RepositoryID, scan.ID, attemptID)
 	}, nil
+}
+
+// owesScan reports whether the stored result prev still owes a scan: it holds
+// a request no scan met, or its running scan was abandoned.
+func owesScan(prev *models.VulnScanResult, abandoned bool) bool {
+	return abandoned || prev != nil && prev.RescanRequested && prev.ScanStatus != "scanning"
 }
 
 // queueScan runs the scan of the stored result in the background, or hands it
