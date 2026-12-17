@@ -538,3 +538,40 @@ func TestLocksAreNotImplemented(t *testing.T) {
 		}
 	}
 }
+
+func TestPresignedGetCountsOnce(t *testing.T) {
+	h, db, bs, _ := newTestHandler(t)
+
+	const content = "presigned lfs"
+
+	store(t, h, content)
+
+	oid := oidOf(content)
+	obj := db.objects[oid]
+	target := "/repos/myrepo/objects/" + oid
+
+	h.BlobStore = &formattest.RedirectStore{BlobStore: bs}
+
+	if w := do(h, http.MethodGet, target, ""); w.Code != http.StatusTemporaryRedirect || db.downloads[obj.ID] != 1 {
+		t.Fatalf("presigned GET = %d, counted %d, want redirect and 1", w.Code, db.downloads[obj.ID])
+	}
+
+	req := formattest.Request(http.MethodGet, target, nil)
+	req.Header.Set("Range", "bytes=0-3")
+	formattest.Do(h.RegisterRepoRoutes, req)
+
+	if db.downloads[obj.ID] != 1 {
+		t.Errorf("a presigned range request counted: %d", db.downloads[obj.ID])
+	}
+
+	h.BlobStore = bs
+	if w := do(h, http.MethodGet, target, ""); w.Code != http.StatusOK || db.downloads[obj.ID] != 2 {
+		t.Fatalf("streamed GET = %d, counted %d, want 200 and 2", w.Code, db.downloads[obj.ID])
+	}
+
+	clear(bs.Blobs)
+
+	if w := do(h, http.MethodGet, target, ""); w.Code != http.StatusInternalServerError || db.downloads[obj.ID] != 2 {
+		t.Fatalf("unreadable GET = %d, counted %d, want 500 and 2", w.Code, db.downloads[obj.ID])
+	}
+}

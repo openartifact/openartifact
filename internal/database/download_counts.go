@@ -76,8 +76,13 @@ type downloadCounter struct {
 // CountFileDownload records one download of a package file. It never blocks on
 // the database: the count is written by the next flush (see FlushDownloadCounts).
 func (p *core) CountFileDownload(fileID string) {
+	p.countFileDownloadAt(fileID, time.Now())
+}
+
+// countFileDownloadAt records a download made at now. Samples can arrive out of
+// order, so the entry keeps the later of its timestamp and now.
+func (p *core) countFileDownloadAt(fileID string, now time.Time) {
 	c := &p.downloads
-	now := time.Now()
 
 	c.mu.Lock()
 
@@ -93,7 +98,7 @@ func (p *core) CountFileDownload(fileID string) {
 		return
 	}
 
-	c.pending[fileID] = pendingDownloads{n: cur.n + 1, last: now}
+	c.pending[fileID] = pendingDownloads{n: cur.n + 1, last: laterOf(cur.last, now)}
 	kick := !known && len(c.pending) == downloadCountKickAt
 	c.mu.Unlock()
 

@@ -38,3 +38,19 @@ func TestRestoreDownloadCountsKeepsTheLatestDownload(t *testing.T) {
 		}
 	}
 }
+
+// A download sampled earlier than the pending one adds to the count but never
+// moves the last download time back.
+func TestCountFileDownloadKeepsTheLatestSample(t *testing.T) {
+	early := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	late := early.Add(time.Hour)
+
+	p := &core{}
+	p.downloads.started.Do(func() {}) // no flusher goroutine
+	p.countFileDownloadAt("f", late)
+	p.countFileDownloadAt("f", early)
+
+	if got, want := p.downloads.pending["f"], (pendingDownloads{n: 2, last: late}); got != want {
+		t.Errorf("pending = %+v, want %+v", got, want)
+	}
+}

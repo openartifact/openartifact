@@ -192,17 +192,21 @@ func (h *HTTPHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A ranged or HEAD request is not a whole download. The download counts once
+	// the redirect is issued or the blob was opened for serving.
+	countable := r.Method == http.MethodGet && r.Header.Get("Range") == ""
+
 	if h.TryPresign(w, r, presign.Blob{
 		SHA256:      obj.BlobKey,
 		Size:        obj.SizeBytes,
 		Filename:    oid,
 		ContentType: "application/octet-stream",
 	}) {
-		return
-	}
+		if countable {
+			h.DB.CountFileDownload(obj.ID)
+		}
 
-	if r.Method == http.MethodGet && r.Header.Get("Range") == "" {
-		h.DB.CountFileDownload(obj.ID)
+		return
 	}
 
 	w.Header().Set("X-Checksum-Sha256", oid)
@@ -216,5 +220,11 @@ func (h *HTTPHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.Log.Errorw("failed to serve git lfs object", "key", obj.BlobKey, "error", err)
 		writeError(w, http.StatusInternalServerError, "internal error")
+
+		return
+	}
+
+	if countable {
+		h.DB.CountFileDownload(obj.ID)
 	}
 }
