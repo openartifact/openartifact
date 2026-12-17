@@ -20,3 +20,11 @@ misconfigurations:
       Build-only image of the OSS-Fuzz toolchain (never published or run as a
       service): its `compile` entrypoint writes the fuzzers to the root-owned
       /out bind mount.
+  - id: DS-0002
+    paths:
+      - .devcontainer/Dockerfile
+    statement: >-
+      Local development image, never published or run as a service. Its user is
+      set by devcontainer.json ("remoteUser": "dev", created by the Dockerfile):
+      the image stays root so that the docker-in-docker feature can start the
+      container's own Docker daemon.
