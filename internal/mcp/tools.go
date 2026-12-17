@@ -195,6 +195,14 @@ type getPackageIn struct {
 	Name       string `json:"name"       jsonschema:"Exact package name as returned by list_packages"`
 }
 
+type packageDependentsIn struct {
+	Repository string `json:"repository"        jsonschema:"Repository name (a Maven repository, hosted or proxy)"`
+	Package    string `json:"package"           jsonschema:"Exact dependency name as group:artifact, e.g. org.apache.logging.log4j:log4j-core"`
+	Version    string `json:"version,omitempty" jsonschema:"Only dependents declaring exactly this version. Leave empty for all."`
+	Page       int    `json:"page,omitempty"    jsonschema:"Page number (1-based, default 1)"`
+	Limit      int    `json:"limit,omitempty"   jsonschema:"Results per page (default 50, max 200)"`
+}
+
 type vulnerabilitiesIn struct {
 	Repository string `json:"repository"        jsonschema:"Repository name"`
 	Package    string `json:"package,omitempty" jsonschema:"Only include this package name"`
@@ -329,6 +337,16 @@ func (s *Server) registerTools() {
 			"read permission on the repository.",
 	),
 		true, s.getPackage)
+
+	addTool(s, readTool(
+		"get_package_dependents",
+		"Get package dependents",
+		"List the package versions of a Maven repository whose poms declare a direct dependency on a package (group:artifact): "+
+			"the answer to which packages pull in a vulnerable version. Returns each dependent's name and version, the version or "+
+			"range its pom declares (empty when a parent or BOM supplies it) and the Maven scope. Direct dependents of the same "+
+			"repository only, read from stored and cached poms. Requires read permission on the repository.",
+	),
+		true, s.getPackageDependents)
 
 	addTool(s, readTool(
 		"get_vulnerabilities",

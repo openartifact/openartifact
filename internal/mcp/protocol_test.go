@@ -29,6 +29,7 @@ func allTools() []string {
 		"get_artifact_analysis",
 		"get_licenses",
 		"get_package",
+		"get_package_dependents",
 		"get_repository",
 		"get_repository_activity",
 		"get_sbom",

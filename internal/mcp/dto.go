@@ -67,6 +67,26 @@ type packageListResult struct {
 	Packages   []packageDTO `json:"packages"`
 }
 
+type packageDependentDTO struct {
+	ID              string `json:"id"`
+	Name            string `json:"name"`
+	Version         string `json:"version"`
+	DeclaredVersion string `json:"declared_version"`
+	Scope           string `json:"scope"`
+}
+
+type packageDependentsResult struct {
+	provenance
+
+	Repository string                `json:"repository"`
+	Package    string                `json:"package"`
+	Version    string                `json:"version"`
+	Page       int                   `json:"page"`
+	Limit      int                   `json:"limit"`
+	HasMore    bool                  `json:"has_more"`
+	Dependents []packageDependentDTO `json:"dependents"`
+}
+
 type searchHit struct {
 	Repository string     `json:"repository"`
 	Package    packageDTO `json:"package"`

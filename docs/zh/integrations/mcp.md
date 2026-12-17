@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 7bf2a26ccbc3b550f0e333a40cd2d1d5e528e297e18f9463177e55c04002545e -->
+<!-- English source sha256: b080cce22560ffc17c1c59e305c1c4588af79f891e3efc5a377011cae48b57dd -->
 
 # MCP 服务器
 
@@ -130,7 +130,7 @@ curl -sS -X POST HOST/api/v1/permission-targets/<TARGET_ID>/assignments -H 'Auth
 
 ## 工具
 
-十八个工具。参数按每个工具的 JSON schema 校验,未知参数会被拒绝;数值上限会被夹取(`0` 或省略表示默认值)。
+二十个工具。参数按每个工具的 JSON schema 校验,未知参数会被拒绝;数值上限会被夹取(`0` 或省略表示默认值)。
 
 | 工具 | 用途 |
 |---|---|
@@ -138,6 +138,7 @@ curl -sS -X POST HOST/api/v1/permission-targets/<TARGET_ID>/assignments -H 'Auth
 | `get_repository(name)` | 一个仓库(与 REST 响应同构);组合仓库会额外给出 `members`,即按组合顺序排列的成员仓库(`name`、`format`、`repo_type`、`priority`):组合在提供服务时咨询的成员,所以不含嵌套组合、其他格式的成员、被阻止的成员,以及你读不到的成员。该顺序中第一个拥有该版本的成员决定结果,即使它把该版本扣留(该成员的 403 会让安装失败);并且除非设置了 `merge_proxy_versions`,一个托管成员持有的软件包名只由托管成员决定 |
 | `list_packages(repository, format?, page?, limit?)` | 任何格式的软件包,最新在前(`limit` 默认 20、最大 100):id、name、version、format、arch、size、sha256、filename、created_at |
 | `get_package(repository, name)` | 某个精确软件包名的所有版本,带 filename、sha256、size、created_at 和下载 URL(`<BASE_URL>/api/v1/repositories/{repo}/packages/{id}/download`)。最多扫描 5,000 条列表条目,最多返回 200 个版本;触发上限时 `truncated: true` |
+| `get_package_dependents(repository, package, version?, page?, limit?)` | 仅限 Maven 仓库:仓库中已存储或已缓存的 pom 直接声明依赖 `package`(`group:artifact`)的软件包版本,与“依赖方”标签页和 `GET /api/v1/repositories/{name}/packages/{id}/dependents` 一致。每个依赖方返回 `name`、`version`、`declared_version`(由父 pom 或 BOM 提供时为空)和 `scope`,按顺序排列并带 `has_more`;`limit` 默认 50,最大 200。`version` 只保留恰好声明该版本的依赖方,版本范围永远不匹配。其他格式的仓库返回工具错误 |
 | `get_vulnerabilities(repository, package?, version?)` | 严重程度计数(`critical`、`high`、`medium`、`low`、`unknown`)、扫描计数(`scanned_packages`、`vulnerable_packages`、`pending_scans`、`failed_scans`,后者统计 `failed` 和 `partial` 扫描),以及已存储扫描中最严重的发现项,先按严重程度再按 CVSS 排序,最多 100 条(`findings_truncated`);摘要截断到 500 字节,每个发现项 5 条引用。仅管理员(全局 `manage`) |
 | `client_setup(repository)` | `base_url` 以及每个客户端的配置/发布命令;凭据是 `<USERNAME>` / `<TOKEN>` 占位符。与 Web UI 和 [REST 端点](ci.md#从脚本配置包客户端)相同 |
 | `search_artifacts(query, repository?, format?)` | 仅在*近期*软件包上对 name、version、arch 和 filename 做大小写不敏感的子串匹配:一个仓库最新的 50 个,或每个可读仓库最新的 20 个,累计到 50 个命中为止。不是全文索引;那要用 `GET /api/v1/search`。省略 `repository` 时,`query` 接受 `GET /api/v1/search` 的限定符(`name:`、`format:`、`repo:`、`project:`、`project_role:`、`prop:KEY=VALUE`),规则相同:未知的 `project_role`、超过 50 个 `project:` 或 `project_role:` 值,或格式错误或第 11 个 `prop:` 都是工具错误 |
