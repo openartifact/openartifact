@@ -52,6 +52,23 @@ dotenv_value() {
 	fi
 }
 
+# protect_env lets only the owner of .env read it: it holds a token that works at
+# the mirror directly, past the limits of oa-registry-proxy. A plain copy of
+# .env.example is usually readable by every user of the machine. Looked at again
+# after the chmod, which not every mounted file system applies.
+protect_env() {
+	local env_file=$here/.env
+	[ -n "$(find -L "$env_file" -maxdepth 0 -perm /077)" ] || return 0
+	chmod go-rwx "$env_file" 2>/dev/null || true
+	if [ -n "$(find -L "$env_file" -maxdepth 0 -perm /077)" ]; then
+		echo "registry mirror: WARNING: other users may be able to read OA_REGISTRY_TOKEN in .devcontainer/.env" \
+			"and its permissions could not be changed; run on your machine: chmod 600 .devcontainer/.env" >&2
+	else
+		echo "registry mirror: WARNING: other users could read .devcontainer/.env; now only its owner can." \
+			"If someone else may have read OA_REGISTRY_TOKEN, revoke it at the mirror and set a new one" >&2
+	fi
+}
+
 # Read the OA_REGISTRY_* lines of .env without executing it.
 if [ -f "$here/.env" ]; then
 	while IFS= read -r line || [ -n "$line" ]; do
@@ -59,6 +76,7 @@ if [ -f "$here/.env" ]; then
 		OA_REGISTRY_*=*) export "${line%%=*}=$(dotenv_value "${line#*=}")" ;;
 		esac
 	done <"$here/.env"
+	[ -z "${OA_REGISTRY_TOKEN:-}" ] || protect_env
 fi
 
 mirror=${OA_REGISTRY_MIRROR:-}
