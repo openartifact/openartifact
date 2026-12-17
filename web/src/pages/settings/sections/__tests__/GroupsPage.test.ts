@@ -102,6 +102,7 @@ function startServer(init: Partial<Pick<Server, 'groups' | 'members' | 'permissi
         server.groups.push(g)
         return json(g, 201)
       }
+      if (server.rateLimitedOnce.delete('groups')) return new Response(JSON.stringify({ error: 'rate limited' }), { status: 429, headers: { 'Retry-After': '0' } })
       return json({ data: server.groups })
     }
     const del = /^\/api\/v1\/groups\/([^/]+)$/.exec(url)
@@ -204,9 +205,9 @@ describe('GroupsPage list', () => {
     wrapper.unmount()
   })
 
-  it('reads memberships a few at a time and retries one answered 429 instead of failing the list', async () => {
+  it('reads memberships a few at a time and retries the list and a membership answered 429 instead of failing', async () => {
     const groups = Array.from({ length: 6 }, (_, i) => ({ id: `g${i + 1}`, name: `group-${i + 1}`, created_at: '2026-01-01T00:00:00Z' }))
-    const server = startServer({ groups, members: { g3: ['u1', 'u2'] }, rateLimitedOnce: new Set(['g3']) })
+    const server = startServer({ groups, members: { g3: ['u1', 'u2'] }, rateLimitedOnce: new Set(['groups', 'g3']) })
     const wrapper = await mountPage()
     await waitFor(() => wrapper.findAll('tbody tr').length === 6)
 

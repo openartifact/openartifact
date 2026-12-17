@@ -240,7 +240,7 @@ const { list, all, refresh: load } = useLocalList({
     void tryLoadPermissionOverview().then((overview) => {
       if (current()) permissions.value = overview
     })
-    const [groupsRes, usersRes] = await Promise.all([listGroups(), listAllUsers()])
+    const [groupsRes, usersRes] = await Promise.all([retryOn429(listGroups), retryOn429(listAllUsers)])
     const lists = await mapLimited(groupsRes.items, FAN_OUT_CONCURRENCY, (g) => retryOn429(() => listGroupMembers(String(g.id))))
     if (current()) {
       allUsers.value = usersRes.items

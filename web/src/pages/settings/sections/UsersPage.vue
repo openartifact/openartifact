@@ -128,6 +128,7 @@ import { compareText } from '../../../lib/intl'
 import { compareTimestamps } from '../../../lib/datetime'
 import { tryLoadPermissionOverview, targetNamesHeldBy, type PermissionOverview } from '../../../lib/permissionAssignments'
 import { latestOnly } from '../../../lib/latest'
+import { retryOn429 } from '../../../lib/paced'
 
 type UserItem = User & { id: string }
 
@@ -177,7 +178,7 @@ const { list, all, refresh } = useLocalList({
     void tryLoadPermissionOverview().then((overview) => {
       if (current()) permissions.value = overview
     })
-    return (await listAllUsers()).items as UserItem[]
+    return (await retryOn429(listAllUsers)).items as UserItem[]
   },
   match: (u, f) => matchesUser(u, f.q, f.status),
   compare: (a, b, sort) => {

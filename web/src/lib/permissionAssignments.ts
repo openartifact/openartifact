@@ -39,7 +39,7 @@ async function assignmentsOf(id: string, sleep: Sleep): Promise<PermissionAssign
  * the targets rejects.
  */
 export async function loadPermissionOverview({ concurrency = FAN_OUT_CONCURRENCY, sleep = wait }: PermissionOverviewOptions = {}): Promise<PermissionOverview> {
-  const { items } = await listPermissions()
+  const { items } = await retryOn429(listPermissions, sleep)
   const lists = await mapLimited(items, concurrency, (p) => assignmentsOf(String(p.id), sleep))
   return {
     targets: items,

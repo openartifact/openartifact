@@ -91,6 +91,7 @@ import RowActions, { type RowAction } from '../../../components/ui/RowActions.vu
 import { compareText } from '../../../lib/intl'
 import { isBuiltInTarget, loadPermissionOverview, type PermissionOverview } from '../../../lib/permissionAssignments'
 import { latestOnly } from '../../../lib/latest'
+import { retryOn429 } from '../../../lib/paced'
 
 const toasts = useToastStore()
 const docsUrl = useDocsLink('settings-permissions')
@@ -143,7 +144,7 @@ const { list, refresh: load } = useLocalList({
       toasts.error(err instanceof Error ? err.message : t('adm.users.operationFailed'))
       return null
     }
-    const [res, usersRes, groupsRes] = await Promise.all([loadPermissionOverview(), listAllUsers().catch(principalsFailed), listGroups().catch(principalsFailed)])
+    const [res, usersRes, groupsRes] = await Promise.all([loadPermissionOverview(), retryOn429(listAllUsers).catch(principalsFailed), retryOn429(listGroups).catch(principalsFailed)])
     if (current()) {
       overview.value = res
       if (usersRes) users.value = usersRes.items
