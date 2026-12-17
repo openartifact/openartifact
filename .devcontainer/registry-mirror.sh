@@ -273,7 +273,11 @@ for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
 
 if [ -n "${OA_REGISTRY_TOKEN:-}" ]; then
 	logout_mirror "$mirror"
-	current_login=$(login_id "$mirror") || current_login=
+	# Unknown is not absent: logging in could replace the developer's own login.
+	current_login=$(login_id "$mirror") || {
+		echo "registry mirror: cannot read Docker's login of $mirror; check the credential store in ~/.docker/config.json" >&2
+		exit 1
+	}
 	if [ -n "$current_login" ] && ! owns_login "$mirror" "$current_login"; then
 		echo "registry mirror: builds use your own login of $mirror; to use OA_REGISTRY_TOKEN, run: docker logout $mirror && $0"
 	else
