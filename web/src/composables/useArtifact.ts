@@ -7,7 +7,7 @@ import { listProxyVersions, type HeldBackVersion, type ProxyVersion } from '../a
 import { getPackageDetail, getSecuritySummary, type PackageDetail, type SecuritySummary } from '../api/artifact'
 import { getRepository, listPackageVersions, type PackageItem, type Repository } from '../api/repositories'
 import { artifactCapabilities, type ArtifactCapabilities } from '../lib/artifactSecurity'
-import { imageDigests as imageDigestsOf } from '../lib/attestations'
+import { imageDigests as imageDigestsOf, subjectDigest } from '../lib/attestations'
 import { groupVersions, primaryFile, selectVersion, type VersionEntry } from '../lib/artifactVersions'
 import { useSessionStore } from '../stores/session'
 
@@ -29,10 +29,15 @@ export interface ArtifactContext {
   cacheKnown: Ref<boolean>
   /** The versions of a proxy package its gate holds back (minimum age, curation), a view of `proxyVersions`. */
   heldBack: ComputedRef<HeldBackVersion[]>
-  /** Counts of the shown version's scans; null while loading, when it failed or for a never-scanned version. */
-  summary: Ref<SecuritySummary | null>
+  /** Counts of the shown version's scans; null while loading, when it failed, for a never-scanned version or while `movedFrom` is set. */
+  summary: ComputedRef<SecuritySummary | null>
   /** Manifest digests of the shown docker version (empty for other formats): its image SBOMs and scans are kept under them. */
   imageDigests: ComputedRef<string[]>
+  /**
+   * The image digest the page was opened for (a security finding's) when the shown tag points to another image by
+   * now; null otherwise. The page then shows and changes no scan state of that other image.
+   */
+  movedFrom: ComputedRef<string | null>
   caps: ComputedRef<ArtifactCapabilities>
   /** Reloads the version list and everything of the shown version. */
   reload: () => Promise<void>
@@ -53,6 +58,8 @@ interface ArtifactSource {
   pkg: () => string
   /** The version of the URL; undefined for the package URL (latest). */
   version: () => string | undefined
+  /** The image digest the URL asks to review (`?digest=`), if any. */
+  digest?: () => unknown
 }
 
 /**
@@ -68,7 +75,8 @@ export function useArtifact(source: ArtifactSource) {
   const error = ref('')
   const detail = ref<PackageDetail | null>(null)
   const detailError = ref('')
-  const summary = ref<SecuritySummary | null>(null)
+  // The counts of the version as it is now, whatever the page was opened for.
+  const currentSummary = ref<SecuritySummary | null>(null)
   const proxyVersions = ref<ProxyVersion[]>([])
   const cacheKnown = ref(false)
   const heldBack = computed<HeldBackVersion[]>(() =>
@@ -90,6 +98,13 @@ export function useArtifact(source: ArtifactSource) {
   const versions = computed(() => groupVersions(realRows.value))
   const entry = computed(() => selectVersion(versions.value, source.version()))
   const imageDigests = computed(() => imageDigestsOf(format.value, entry.value?.files ?? []))
+  const movedFrom = computed(() => {
+    const wanted = source.digest?.()
+    const digest = typeof wanted === 'string' ? subjectDigest(wanted) : null
+    if (!digest || format.value !== 'docker' || !entry.value) return null
+    return imageDigests.value.includes(digest) ? null : digest
+  })
+  const summary = computed(() => (movedFrom.value ? null : currentSummary.value))
   const caps = computed(() => artifactCapabilities({ isAdmin: session.isAdmin, permissions: repository.value?.permissions }))
 
   let listGeneration = 0
@@ -152,15 +167,15 @@ export function useArtifact(source: ArtifactSource) {
     const mine = ++summaryGeneration
     const current = entry.value
     if (!current) {
-      summary.value = null
+      currentSummary.value = null
       return
     }
     try {
       const res = await getSecuritySummary(repoName.value, pkgName.value, current.version, imageDigests.value)
-      if (mine === summaryGeneration) summary.value = res
+      if (mine === summaryGeneration) currentSummary.value = res
     } catch {
       // Counts are an extra: without them the page shows "not scanned" instead of failing.
-      if (mine === summaryGeneration) summary.value = null
+      if (mine === summaryGeneration) currentSummary.value = null
     }
   }
 
@@ -178,7 +193,7 @@ export function useArtifact(source: ArtifactSource) {
   watch(
     () => (entry.value ? `${entry.value.version}\u0000${primaryFile(entry.value)?.id ?? ''}` : ''),
     () => {
-      summary.value = null
+      currentSummary.value = null
       void loadDetail()
       void loadSummary()
     },
@@ -196,6 +211,7 @@ export function useArtifact(source: ArtifactSource) {
     detailError,
     summary,
     imageDigests,
+    movedFrom,
     proxyVersions,
     cacheKnown,
     heldBack,
@@ -208,5 +224,5 @@ export function useArtifact(source: ArtifactSource) {
   }
   provide(KEY, context)
 
-  return { ...context, loading, error, metadataOnly }
+  return { ...context, currentSummary, loading, error, metadataOnly }
 }

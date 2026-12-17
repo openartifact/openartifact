@@ -8,6 +8,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -30,6 +31,7 @@ type dockerEventsDB struct {
 	eventsDB
 
 	tags []*models.DockerTag
+	err  error
 }
 
 func (db dockerEventsDB) GetRepositoryByID(_ context.Context, id string) (*models.Repository, error) {
@@ -37,7 +39,7 @@ func (db dockerEventsDB) GetRepositoryByID(_ context.Context, id string) (*model
 }
 
 func (db dockerEventsDB) ListDockerTagsByDigest(context.Context, string, string) ([]*models.DockerTag, error) {
-	return db.tags, nil
+	return db.tags, db.err
 }
 
 // eventNames lists the events a publisher saw, in order.
@@ -155,6 +157,40 @@ func TestVulnImageScanAuditsFindingsForEachLiveTag(t *testing.T) {
 			t.Errorf("audit details %d = %+v", i, details)
 		}
 	}
+}
+
+func TestVulnImageScanAuditsTheDigestWithoutReadableTags(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("a", 64)
+
+	for name, err := range map[string]error{"no live tag": nil, "tag lookup fails": errScannerBroke} {
+		t.Run(name, func(t *testing.T) {
+			rows := recordAudit(t)
+			h := &VulnHandler{db: dockerEventsDB{eventsDB: eventsDB{newScanPolicyDB()}, err: err}, log: newFixTestLogger(t)}
+
+			h.announceScan(t.Context(), &models.VulnScanResult{
+				RepositoryID: testRepoID, ArtifactID: digest, PackageName: digest,
+				Ecosystem: "docker", ScanStatus: "completed", VulnCount: 2, HighCount: 2,
+			})
+
+			got := rows()
+			if len(got) != 1 {
+				t.Fatalf("audit rows = %d, want one for the digest", len(got))
+			}
+
+			entry := resolveAuditEntries(t.Context(), noAuditNames{}, newFixTestLogger(t), got)[0]
+			if got[0].Action != audit.ActionScanVulnDetected || derefOr(got[0].ResourceID) != digest ||
+				entry.subject == nil || entry.subject.Kind != "package" || derefOr(entry.subject.Name) != digest || entry.subject.Version != "" {
+				t.Errorf("row = %+v, subject = %+v", got[0], entry.subject)
+			}
+		})
+	}
+}
+
+// noAuditNames resolves no name, as for a subject with no row of its own.
+type noAuditNames struct{}
+
+func (noAuditNames) ResolveAuditNames(context.Context, models.AuditNameRefs) (*models.AuditNames, error) {
+	return models.NewAuditNames(), nil
 }
 
 func TestLicenseScanEmitsEvents(t *testing.T) {

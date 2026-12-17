@@ -66,6 +66,11 @@ describe('auditSubjectView', () => {
     expect(auditSubjectView({ subject: { kind: 'oci_manifest', name: 'a' } })).toEqual({ label: 'a', kind: 'oci manifest', to: null })
   })
 
+  it('names an untagged image by its digest without linking a version page it does not have', () => {
+    const name = `sha256:${'a'.repeat(64)}`
+    expect(auditSubjectView({ subject: { kind: 'package', name, repository: 'oci' } })).toEqual({ label: name, kind: 'Package', to: null })
+  })
+
   it('does not link a package without its repository', () => {
     expect(auditSubjectView({ subject: { kind: 'package', name: 'p' } })?.to).toBeNull()
   })

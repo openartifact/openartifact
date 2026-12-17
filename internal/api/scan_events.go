@@ -106,47 +106,60 @@ func (h *VulnHandler) announceScan(ctx context.Context, res *models.VulnScanResu
 		return
 	}
 
-	details := scanFindingDetails(res)
-	if strings.EqualFold(res.Ecosystem, vuln.ImageEcosystem) {
-		tags, err := h.db.ListDockerTagsByDigest(ctx, repo.ID, res.ArtifactID)
-		if err != nil {
-			h.log.Errorw("vuln scan: reading docker tags for activity", "repository_id", repo.ID, "digest", res.ArtifactID, "error", err)
-			return
+	for _, event := range h.scanFindingEvents(ctx, repo, res) {
+		auditLog.Log(ctx, event)
+	}
+}
+
+// scanFindingEvents returns the audit events of a scan with findings: one per live tag of a scanned image, else one
+// for the artifact. An image without a live tag, or whose tags cannot be read, is recorded under its digest, so its
+// findings never go unmentioned.
+func (h *VulnHandler) scanFindingEvents(ctx context.Context, repo *models.Repository, res *models.VulnScanResult) []audit.AuditEvent {
+	event := func(resourceType, resourceID, pkg, version, subject string) audit.AuditEvent {
+		return audit.AuditEvent{
+			Action: audit.ActionScanVulnDetected, ActorType: "system", Actor: "vulnerability-scanner",
+			RepositoryID: &repo.ID, ResourceType: &resourceType, ResourceID: &resourceID,
+			Details: scanFindingDetails(res), Package: pkg, Version: version, Subject: subject,
 		}
-
-		for _, tag := range tags {
-			pkg := repo.Name
-			if tag.Image != "" {
-				pkg += "/" + tag.Image
-			}
-
-			subject := pkg
-			if tag.Name != "" {
-				subject += " " + tag.Name
-			}
-
-			resourceType, resourceID := "docker_tag", tag.ID
-			auditLog.Log(ctx, audit.AuditEvent{
-				Action: audit.ActionScanVulnDetected, ActorType: "system", Actor: "vulnerability-scanner",
-				RepositoryID: &repo.ID, ResourceType: &resourceType, ResourceID: &resourceID,
-				Details: details, Package: pkg, Version: tag.Name, Subject: subject,
-			})
-		}
-
-		return
 	}
 
-	resourceType, resourceID := "artifact", res.ArtifactID
-	subject := res.PackageName
-	if res.PackageVersion != "" {
-		subject += " " + res.PackageVersion
+	if !strings.EqualFold(res.Ecosystem, vuln.ImageEcosystem) {
+		return []audit.AuditEvent{
+			event("artifact", res.ArtifactID, res.PackageName, res.PackageVersion, spaced(res.PackageName, res.PackageVersion)),
+		}
 	}
 
-	auditLog.Log(ctx, audit.AuditEvent{
-		Action: audit.ActionScanVulnDetected, ActorType: "system", Actor: "vulnerability-scanner",
-		RepositoryID: &repo.ID, ResourceType: &resourceType, ResourceID: &resourceID,
-		Details: details, Package: res.PackageName, Version: res.PackageVersion, Subject: subject,
-	})
+	tags, err := h.db.ListDockerTagsByDigest(ctx, repo.ID, res.ArtifactID)
+	if err != nil {
+		h.log.Errorw("vuln scan: reading docker tags for activity; recording the digest",
+			"repository_id", repo.ID, "digest", res.ArtifactID, "error", err)
+	}
+
+	if err != nil || len(tags) == 0 {
+		return []audit.AuditEvent{event("docker_manifest", res.ArtifactID, "", "", res.ArtifactID)}
+	}
+
+	events := make([]audit.AuditEvent, 0, len(tags))
+
+	for _, tag := range tags {
+		pkg := repo.Name
+		if tag.Image != "" {
+			pkg += "/" + tag.Image
+		}
+
+		events = append(events, event("docker_tag", tag.ID, pkg, tag.Name, spaced(pkg, tag.Name)))
+	}
+
+	return events
+}
+
+// spaced joins a package name and its version, which may be empty.
+func spaced(name, version string) string {
+	if version == "" {
+		return name
+	}
+
+	return name + " " + version
 }
 
 func scanFindingDetails(res *models.VulnScanResult) string {
