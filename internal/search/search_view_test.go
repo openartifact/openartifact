@@ -14,7 +14,7 @@ import (
 // package_files/versions/packages plus the docker special case, with no
 // per-format table.
 func TestNarrowSearchView_GenericPlusDocker(t *testing.T) {
-	v := narrowSearchView()
+	v := narrowSearchView(false)
 
 	for _, banned := range []string{"JOIN blobs", "b.sha256", "b.size_bytes", "docker_manifests"} {
 		if strings.Contains(v, banned) {

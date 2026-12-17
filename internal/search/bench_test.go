@@ -63,7 +63,7 @@ func BenchmarkNarrowSearchView(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
-		_ = narrowSearchView()
+		_ = narrowSearchView(false)
 	}
 }
 

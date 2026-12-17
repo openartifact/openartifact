@@ -10,7 +10,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -223,6 +225,70 @@ func TestCatalogArtifactSecurityQuarantineOverTagAndDigest(t *testing.T) {
 			scan(digest, scanType, "b", 0, 1, false)
 			check(t, tagID, 1, scanType, false)
 		})
+	}
+}
+
+// The flagged filter keeps the images the list shows as flagged, whether their
+// scans are recorded under the tag, the digest or both.
+func TestCatalogRollupFlaggedImages(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	db := pg.GetDB()
+	ctx := context.Background()
+	seed := newQuotaSeeder(t, pg, "catalog-flagged", "docker")
+	now := time.Now().UTC()
+
+	tags := map[string]string{}
+	digests := map[string]string{}
+
+	for i, name := range []string{
+		"clean", "digest-high", "digest-low", "tag-high", "tag-high-digest-clean", "tag-quarantined-digest-clean", "unscanned",
+	} {
+		digests[name] = fmt.Sprintf("sha256:%064x", i+1)
+		tags[name] = seed.queryID(`INSERT INTO docker_tags (repository_id, image, name, manifest_digest)
+			VALUES ($1, $2, 'v1', $3) RETURNING id`, seed.repo, name, digests[name])
+	}
+
+	scan := func(path string, age time.Duration, high, low int, quarantined bool) {
+		job := seedScanJob(t, db, seed.repo, path, "vuln", "osv", "completed", now.Add(-age))
+		seed.exec(`UPDATE scan_jobs SET created_at = $2 WHERE id = $1`, job, now.Add(-age))
+		seedVulnResult(t, db, job, `[]`, 0, high, 0, low, quarantined)
+	}
+
+	scan(digests["clean"], 0, 0, 0, false)
+	scan(digests["digest-high"], 0, 1, 0, false)
+	scan(digests["digest-low"], 0, 0, 1, false)
+	scan(tags["tag-high"], 0, 1, 0, false)
+	scan(tags["tag-high-digest-clean"], time.Hour, 1, 0, false)
+	scan(digests["tag-high-digest-clean"], 0, 0, 0, false)
+	scan(tags["tag-quarantined-digest-clean"], time.Hour, 0, 0, true)
+	scan(digests["tag-quarantined-digest-clean"], 0, 0, 0, false)
+
+	rows, total, err := pg.ListRepoPackageRollup(ctx, models.PackageRollupOptions{
+		RepoID: seed.repo, RepoFormat: "docker", Flagged: true, SortByName: true, Page: 1, Limit: 50,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+	for _, r := range rows {
+		got = append(got, strings.TrimPrefix(r.Name, "catalog-flagged/"))
+	}
+
+	if want := []string{"digest-high", "tag-high", "tag-quarantined-digest-clean"}; !slices.Equal(got, want) || total != len(want) {
+		t.Fatalf("flagged images = %v (total %d), want %v", got, total, want)
+	}
+
+	security, err := pg.ArtifactSecurity(ctx, seed.repo, slices.Collect(maps.Values(tags)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, id := range tags {
+		sec := security[id]
+		if shown := sec.Critical+sec.High+sec.Secrets > 0 || sec.Quarantined; shown != slices.Contains(got, name) {
+			t.Errorf("%s: the list shows flagged=%t, the filter %t", name, shown, !shown)
+		}
 	}
 }
 
