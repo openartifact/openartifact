@@ -4,8 +4,8 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 #
 # ivy: sbt publish of a tiny jar in the Ivy layout (ivy.xml and jars/, no POM) to the ivy
-# repository, then Ivy-pattern dependency resolution of it by sbt in a fresh project with
-# fresh caches, and a comparison of the jar content. The Maven layout of the same repository
+# repository, then Ivy-pattern dependency resolution of it by sbt in a fresh project with a
+# fresh Ivy home, and a comparison of the jar content. The Maven layout of the same repository
 # is what the sbt format script and `ibiblio m2compatible` resolvers use.
 # Image: SBT_IMAGE (IVY_IMAGE too) (default: a pinned sbtscala/scala-sbt tag, sbt 1.13.1 on Temurin 21).
 # Usage: OA_TOKEN=... scripts/smoke/ivy.sh [URL]
@@ -38,8 +38,10 @@ EOB
   sbt_run publish
 }
 [ "$SMOKE_MODE" = publish ] || {
-  # a fresh project with fresh caches: the module can only come from the repository
-  export COURSIER_CACHE=/tmp/coursier-cache-install
+  # a fresh project and Ivy home: the module (a new name each run, which publish does not put
+  # in the Coursier cache) can only come from the repository. The Coursier cache stays shared
+  # with the publish step so that sbt's own build dependencies are not fetched from Maven
+  # Central a second time: Central answers such bursts from CI runners with 429.
   mkdir -p /tmp/c/project && cd /tmp/c
   cat > build.sbt <<EOB
 val ivyPattern = "[organisation]/[module]/[revision]/[type]s/[artifact]-[revision](-[classifier]).[ext]"
