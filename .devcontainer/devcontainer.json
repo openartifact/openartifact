@@ -33,8 +33,9 @@
   // gets the UID of the host user: without this, go mod download cannot write /go/pkg.
   "onCreateCommand": "sudo chown -R dev:dev /go/pkg && sudo chown dev:dev /go /home/dev/.cache /home/dev/.bun /home/dev/.docker /home/dev/.local/state/openartifact web/node_modules",
   "postCreateCommand": "go mod download && (cd tools && go mod download) && cd web && bun install --frozen-lockfile",
-  // The registry mirror of .devcontainer/.env, then the integration-test backends.
-  "postStartCommand": ".devcontainer/registry-mirror.sh && .devcontainer/services.sh up",
+  // The registry mirror of .devcontainer/.env, then the integration-test backends:
+  // also when the mirror failed, as they may need no pull. Its failure is still reported.
+  "postStartCommand": ".devcontainer/registry-mirror.sh; mirror=$?; .devcontainer/services.sh up && exit $mirror",
   "forwardPorts": [8080, 5173],
   "portsAttributes": {
     "8080": { "label": "openartifact" },
