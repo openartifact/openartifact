@@ -6,6 +6,7 @@ package cran
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -85,7 +86,7 @@ func FuzzParsePath(f *testing.F) {
 	for _, s := range []string{
 		"src/contrib/PACKAGES.gz", "src/contrib/glue_1.7.0.tar.gz", "src/contrib/Archive/glue/glue_1.6.2.tar.gz",
 		"bin/windows/contrib/4.4/glue_1.7.0.zip", "bin/macosx/big-sur-arm64/contrib/4.4/glue_1.7.0.tgz",
-		"src/contrib/Archive/", "../etc/passwd", "src/contrib//x",
+		"src/contrib/Archive/", "../etc/passwd", "src/contrib//x", "src/contrib/Archive/pp.....ArchiCC",
 	} {
 		f.Add(s)
 	}
@@ -96,7 +97,7 @@ func FuzzParsePath(f *testing.F) {
 			return
 		}
 
-		if strings.Contains(in, "..") || strings.Contains(in, "//") || strings.ContainsAny(in, "\x00\\") {
+		if slices.Contains(strings.Split(in, "/"), "..") || strings.Contains(in, "//") || strings.ContainsAny(in, "\x00\\") {
 			t.Fatalf("ParsePath accepted %q", in)
 		}
 
