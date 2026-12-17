@@ -1785,7 +1785,7 @@ export type RepositoryUsage = {
      */
     version_count: number;
     /**
-     * Stored size: quota.used_bytes plus, for a proxy repository, its cached files. Quotas do not count the cache.
+     * Stored size: quota.used_bytes plus, for a proxy repository, its cached files. Quotas do not count the cache, whose size is measured in the background after a change (workers.repoStatsInterval).
      */
     size_bytes: number;
     /**

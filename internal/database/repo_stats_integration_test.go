@@ -304,6 +304,16 @@ func TestRepoStatsSurviveAFailedCacheMeasurement(t *testing.T) {
 		t.Errorf("proxy: size %d, %d packages; want the last known 100 and 2", s.SizeBytes, s.PackageCount)
 	}
 
+	// The repository's usage view does not measure the cache itself either.
+	usage, err := f.pg.GetRepositoryUsage(ctx, proxy)
+	if err != nil {
+		t.Fatalf("GetRepositoryUsage: %v", err)
+	}
+
+	if usage.CacheSizeBytes != 100 || usage.PackageCount != 2 || usage.VersionCount != 2 || usage.LastPublishedAt == nil {
+		t.Errorf("repository usage %+v, want the last known 100 bytes cached, 2 packages and 2 versions", usage)
+	}
+
 	if n, err := f.pg.ReconcileRepoStats(ctx, 50, time.Hour); err == nil || n != 1 {
 		t.Errorf("ReconcileRepoStats = %d, %v; want only the proxy retried", n, err)
 	}

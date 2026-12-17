@@ -2047,7 +2047,7 @@ Catalog figures of a repository. Only present in the repository list (GET /api/v
 | `last_published_at` | string (date-time) | no | Absent for an empty repository. |
 | `package_count` | integer (int64) | yes | Distinct packages (by name). |
 | `quota` | [QuotaLine](#quotaline) | yes | - |
-| `size_bytes` | integer (int64) | yes | Stored size: quota.used_bytes plus, for a proxy repository, its cached files. Quotas do not count the cache. |
+| `size_bytes` | integer (int64) | yes | Stored size: quota.used_bytes plus, for a proxy repository, its cached files. Quotas do not count the cache, whose size is measured in the background after a change (workers.repoStatsInterval). |
 | `version_count` | integer (int64) | yes | Package rows (versions, or files for formats without versions). |
 
 ### SBOMReport

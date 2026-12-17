@@ -124,8 +124,9 @@ type QuotaOverview struct {
 	ArtifactCount        int64
 }
 
-// RepositoryUsage summarises what a repository holds. CacheSizeBytes is the size
-// of its proxy cache, which the quota counter leaves out.
+// RepositoryUsage summarises what a repository holds. CacheSizeBytes is the last
+// measured size of its proxy cache (see RepoStats), which the quota counter leaves
+// out.
 type RepositoryUsage struct {
 	PackageCount    int64
 	VersionCount    int64

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 955a7229c9628157342d5d76217e1017aae80d752e3b2e7bec008277b7dc2b7d -->
+<!-- English source sha256: 692fc7ec1201a01e4226c8677f6d8ff64db7197db0a5e78183e3db2b7dda50d2 -->
 
 # REST API
 
@@ -171,7 +171,7 @@ curl -X DELETE "$HOST/api/v1/repository/old-repo" -H "Authorization: Bearer <TOK
 |---|---|---|
 | `GET /api/v1/tokens` | 任何已登录用户 | 把个人、项目和联邦令牌放在一个列表里,`{"tokens":[...],"total":N,"page":P,"limit":L}`,最新在前。查询参数:`type`(`personal`、`project`、`federation`)、`project`(名称)、`expires_before`(RFC 3339 或 `YYYY-MM-DD`)、`q`(名称或所有者的子串)、`page`、`limit`(默认 25,最多 100)。全局管理员能看到所有令牌;其他人只能看到自己的个人令牌,以及自己维护或拥有的项目的项目令牌和联邦令牌,并且需要会话(用 API 令牌访问会得到 `403`)。每个令牌有 `id`、`type`、`name`、`owner`、`created_at`、`expired`,在适用时还有 `project`、`repository`、`role`、`scopes`、`expires_at`、`last_used_at`;密钥永不返回,已撤销的令牌不会列出。撤销用 `DELETE /auth/tokens/{id}`、`/admin/tokens/{id}`、`/projects/{project}/tokens/{id}` 或 `/repositories/{name}/federation/tokens/{id}`。 |
 | `GET /api/v1/repositories/{name}/activity` | 管理员,或该仓库所属项目的维护者或所有者 | 记录在该仓库上的审计事件,最新在前,`actor_name` 和 `subject` 已解析。查询参数:`package_name`、`version`、`actor`、`action`、`cursor`、`limit`(默认 25,最多 100)。键集分页:`{"data":[...],"per_page":N,"has_more":b,"next_cursor":"..."}`。 |
-| `GET /api/v1/repositories/{name}/usage` | 管理员,或该仓库所属项目的维护者或所有者 | `package_count`、`version_count`、`size_bytes`、`last_published_at` 以及仓库 `quota`(`limit_bytes` 和 `soft_limit_bytes` 在无限制时不存在,还有 `used_bytes`、`usage_percent`、`exceeded`)。它会扫描该仓库的软件包行:按需针对单个仓库读取。 |
+| `GET /api/v1/repositories/{name}/usage` | 管理员,或该仓库所属项目的维护者或所有者 | `package_count`、`version_count`、`size_bytes`、`last_published_at` 以及仓库 `quota`(`limit_bytes` 和 `soft_limit_bytes` 在无限制时不存在,还有 `used_bytes`、`usage_percent`、`exceeded`)。对于代理仓库,`size_bytes` 包含缓存的文件,其大小与 `GET /repositories` 一样在后台测量。该请求会扫描该仓库的软件包行:按需针对单个仓库读取。 |
 | `GET /api/v1/admin/quotas` | 管理员 | 一次请求返回每个在用仓库和每个项目及其配额与实时用量,用量最大的在前:`{"quotas":[{"scope","name","project?","limit_bytes?","used_bytes",...}],"total","page","limit"}`。查询参数:`scope`、`limited=true`、`q`、`page`、`limit`(默认 500,最多 2000)。 |
 
 `GET /admin/audit` 的审计条目,以及项目和仓库活动流中的审计条目,都带 `actor_name`(记录的姓名,否则用用户当前姓名,再否则为 `system`)和 `subject`(`kind`、`name`,在适用时还有 `repository`、`project` 或 `version`),由 id 解析而来,每页做一次批量查询;已不存在的 subject 保留事件记录的姓名,否则其 `name` 为 `null`。导出格式不变。`GET /api/v1/projects` 还会返回 `member_count`、`usage.size_bytes`、`usage.cache_size_bytes`,对有大小限制的项目还有 `quota.limit_bytes`,并且接受 `q`。
