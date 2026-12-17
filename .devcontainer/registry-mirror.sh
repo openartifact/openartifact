@@ -92,43 +92,59 @@ stop_proxy() {
 	rm -f "$state/registry-proxy.pid"
 }
 
-# set_daemon_mirror makes $1 the only registry mirror of dockerd (empty: none) and
-# waits until the running daemon uses it. The daemon is told to reload whenever it
-# does not, also when the file is already right: a start may have been interrupted
-# between the two.
-set_daemon_mirror() {
-	local mirror_url=$1
+# proxy_is_listening tells whether process $1 itself holds 127.0.0.1:5001. An
+# answer on the port is no proof: another process may have taken it first.
+proxy_is_listening() {
+	local inode
+	inode=$(awk '$2 == "0100007F:1389" && $4 == "0A" { print $10 }' /proc/net/tcp)
+	[ -n "$inode" ] && [ -n "$(find "/proc/$1/fd" -lname "socket:\\[$inode\\]" 2>/dev/null)" ]
+}
+
+# write_daemon_mirror makes $1 the only registry mirror in daemon.json (empty:
+# none).
+write_daemon_mirror() {
 	local daemon_config=/etc/docker/daemon.json
 	local current='{}'
 	local desired
-	local daemon_pid
-	local active_mirrors
-	local reload=0
 
-	desired=$(mktemp)
 	[ ! -f "$daemon_config" ] || current=$(sudo cat "$daemon_config")
 	# None is an empty list: on a reload dockerd keeps its mirrors if the key is missing.
-	jq --arg url "$mirror_url" '.["registry-mirrors"] = (if $url == "" then [] else [$url] end)' <<<"$current" >"$desired"
-	if ! sudo cmp -s "$desired" "$daemon_config"; then
-		sudo install -m 0644 "$desired" "$daemon_config"
-		reload=1
-	fi
-	rm -f "$desired"
+	desired=$(jq --arg url "$1" '.["registry-mirrors"] = (if $url == "" then [] else [$url] end)' <<<"$current")
+	[ "$desired" = "$current" ] || sudo tee "$daemon_config" >/dev/null <<<"$desired"
+}
 
+# set_daemon_mirror makes the running dockerd use $1 as its only registry mirror
+# (empty: none) and waits until it does. Whether to reload it is read from the
+# daemon, not the file: a start may have been interrupted between the two. A mirror
+# does not stay in the file: after a restart dockerd would trust the port before
+# the proxy has it.
+set_daemon_mirror() {
+	local mirror_url=$1
+	local daemon_pid
+	local active_mirrors
+
+	write_daemon_mirror "$mirror_url"
 	daemon_pid=$(pgrep -xo dockerd || true)
-	[ -n "$daemon_pid" ] || return 0
+	if [ -z "$daemon_pid" ]; then
+		[ -n "$mirror_url" ] || return 0
+		write_daemon_mirror ""
+		echo "registry mirror: dockerd is not running" >&2
+		return 1
+	fi
 
 	for _ in $(seq 1 30); do
 		# Not before the daemon answers: while it starts, SIGHUP would end it.
 		if active_mirrors=$(docker info --format '{{range .RegistryConfig.Mirrors}}{{println .}}{{end}}' 2>/dev/null); then
 			active_mirrors=$(sed -e '/^$/d' -e 's,/$,,' <<<"$active_mirrors")
-			[ "$active_mirrors" = "${mirror_url%/}" ] || reload=1
-			[ "$reload" -eq 1 ] || return 0
+			if [ "$active_mirrors" = "${mirror_url%/}" ]; then
+				write_daemon_mirror ""
+				return 0
+			fi
 			sudo kill -HUP "$daemon_pid"
-			reload=0
 		fi
 		sleep 1
 	done
+	write_daemon_mirror ""
 	echo "registry mirror: dockerd did not apply the registry mirror configuration" >&2
 	return 1
 }
@@ -271,6 +287,9 @@ if [ -z "$mirror" ]; then
 fi
 
 for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
+# The daemon uses the proxy's port only once the proxy has it: not while it is
+# replaced below, nor when this script stops on an error before that.
+set_daemon_mirror ""
 
 if [ -n "${OA_REGISTRY_TOKEN:-}" ]; then
 	logout_mirror "$mirror"
@@ -290,17 +309,21 @@ else
 	echo "registry mirror: no OA_REGISTRY_TOKEN; pulling from $mirror anonymously"
 fi
 
-# docker.io for the daemon: registry-mirrors in /etc/docker/daemon.json points at this.
+# docker.io for the daemon: its registry mirror is this proxy.
 stop_proxy
 OA_REGISTRY_MIRROR=$mirror nohup oa-registry-proxy >>"$state/registry-proxy.log" 2>&1 &
 proxy_pid=$!
 printf '%s\n' "$proxy_pid" >"$state/registry-proxy.pid"
-for _ in $(seq 1 20); do curl -fs http://127.0.0.1:5001/v2/ >/dev/null && break; sleep 0.5; done
-curl -fs http://127.0.0.1:5001/v2/ >/dev/null || {
-	echo "registry mirror: oa-registry-proxy did not start, see $state/registry-proxy.log" >&2
+for _ in $(seq 1 20); do
+	if proxy_is_listening "$proxy_pid" || ! kill -0 "$proxy_pid" 2>/dev/null; then break; fi
+	sleep 0.5
+done
+if ! proxy_is_listening "$proxy_pid" || ! curl -fs http://127.0.0.1:5001/v2/ >/dev/null; then
+	echo "registry mirror: oa-registry-proxy did not start (is port 5001 in use?), see $state/registry-proxy.log" >&2
+	kill "$proxy_pid" 2>/dev/null || true
 	rm -f "$state/registry-proxy.pid"
 	exit 1
-}
+fi
 set_daemon_mirror http://127.0.0.1:5001
 
 # Builds: a BuildKit builder with a mirror per registry.
