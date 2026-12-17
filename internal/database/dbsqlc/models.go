@@ -840,6 +840,31 @@ type PackageDelta struct {
 	CreatedAt    time.Time `db:"created_at" json:"created_at"`
 }
 
+// Direct dependencies a pom declares, as written in the pom (properties of the same pom substituted); dependencyManagement entries are not dependencies.
+type PackageDependency struct {
+	SourceID     string `db:"source_id" json:"source_id"`
+	RepositoryID string `db:"repository_id" json:"repository_id"`
+	// group:artifact of the dependency.
+	DependencyName string `db:"dependency_name" json:"dependency_name"`
+	// The declared version or version range; empty when the pom names none that could be resolved from itself.
+	DeclaredVersion string `db:"declared_version" json:"declared_version"`
+	Scope           string `db:"scope" json:"scope"`
+}
+
+// A pom read for its declared dependencies: a hosted package file or a proxy cache entry, with the package version it describes.
+type PackageDependencySource struct {
+	ID           string  `db:"id" json:"id"`
+	RepositoryID string  `db:"repository_id" json:"repository_id"`
+	FileID       *string `db:"file_id" json:"file_id"`
+	CacheEntryID *string `db:"cache_entry_id" json:"cache_entry_id"`
+	// group:artifact of the package the pom describes.
+	DependentName    string `db:"dependent_name" json:"dependent_name"`
+	DependentVersion string `db:"dependent_version" json:"dependent_version"`
+	// sha256 of the pom that was read; an unchanged pom is not read again.
+	PomSha256 string    `db:"pom_sha256" json:"pom_sha256"`
+	ScannedAt time.Time `db:"scanned_at" json:"scanned_at"`
+}
+
 // One stored file: the unit of listing, trash, quota, blob references and scan ids
 type PackageFile struct {
 	ID           string `db:"id" json:"id"`

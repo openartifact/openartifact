@@ -133,6 +133,50 @@ func ivyDeps(doc ivyDoc) Result {
 // pomDeps lists the compile and runtime dependencies of a pom. Test, provided
 // and system scopes are not part of what the package needs at run time.
 func pomDeps(doc *pomDoc) Result {
+	var res Result
+
+	for _, d := range declaredPOMDeps(doc) {
+		switch d.Scope {
+		case "test", "provided", "system":
+			continue
+		}
+
+		res.Deps = append(res.Deps, d.Dep)
+	}
+
+	return res
+}
+
+// POMDependency is one dependency a pom declares directly.
+type POMDependency struct {
+	Dep
+
+	// Scope is the declared scope, "compile" when the pom names none.
+	Scope string
+}
+
+// DeclaredDependencies lists the dependencies a pom declares directly under
+// <dependencies>, in every scope, in declaration order and without duplicates
+// (one per name and scope, the first declaration wins).
+//
+// Nothing is resolved beyond the pom itself: ${...} references are replaced by
+// the pom's own <properties> and the project coordinates, and a version missing
+// from a dependency takes the one of the pom's <dependencyManagement> entry for
+// the same coordinates. A group or artifact id that still holds an unresolved
+// property drops the dependency (it has no name); an unresolved version leaves
+// Version and Range empty. Parent poms, imported BOMs and profiles are not read,
+// <dependencyManagement> entries are not dependencies.
+func DeclaredDependencies(r io.Reader) ([]POMDependency, error) {
+	var doc pomDoc
+	if err := xml.NewDecoder(io.LimitReader(r, xmlLimit)).Decode(&doc); err != nil {
+		return nil, fmt.Errorf("pom: %w", err)
+	}
+
+	return declaredPOMDeps(&doc), nil
+}
+
+// declaredPOMDeps is the shared core of pomDeps and DeclaredDependencies.
+func declaredPOMDeps(doc *pomDoc) []POMDependency {
 	props := map[string]string{}
 
 	for _, p := range doc.Properties.Items {
@@ -168,18 +212,27 @@ func pomDeps(doc *pomDoc) Result {
 		managed[resolve(m.GroupID)+":"+resolve(m.ArtifactID)] = resolve(m.Version)
 	}
 
-	var res Result
+	var (
+		out  []POMDependency
+		seen = map[string]struct{}{}
+	)
 
 	for _, d := range doc.Deps {
-		switch strings.TrimSpace(d.Scope) {
-		case "test", "provided", "system":
-			continue
-		}
-
 		g, a := resolve(d.GroupID), resolve(d.ArtifactID)
 		if g == "" || a == "" || strings.Contains(g+a, "${") {
 			continue
 		}
+
+		scope := strings.TrimSpace(d.Scope)
+		if scope == "" {
+			scope = "compile"
+		}
+
+		if _, dup := seen[g+":"+a+"@"+scope]; dup {
+			continue
+		}
+
+		seen[g+":"+a+"@"+scope] = struct{}{}
 
 		v := resolve(d.Version)
 		if v == "" {
@@ -197,10 +250,10 @@ func pomDeps(doc *pomDoc) Result {
 			dep.Version = v
 		}
 
-		res.Deps = append(res.Deps, dep)
+		out = append(out, POMDependency{Dep: dep, Scope: scope})
 	}
 
-	return res
+	return out
 }
 
 // expandProps substitutes ${name} references, repeating for properties that

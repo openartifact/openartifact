@@ -29,6 +29,7 @@ import (
 	"github.com/openartifact/openartifact/internal/metrics"
 	"github.com/openartifact/openartifact/internal/middleware"
 	"github.com/openartifact/openartifact/internal/pathseg"
+	"github.com/openartifact/openartifact/internal/pomdeps"
 	"github.com/openartifact/openartifact/internal/quota"
 	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/internal/storage"
@@ -66,6 +67,9 @@ type MavenUploadHandler struct {
 	reg         *metrics.Registry
 	mavenWorker *worker.MavenMetadataWorker
 	publisher   webhook.Publisher
+	// dependencies records the dependencies an uploaded pom declares; nil
+	// records none.
+	dependencies pomdeps.Store
 	// rescans re-evaluates, in the background, the poms waiting for a parent
 	// after a pom that may be one was stored.
 	rescans *pomRescans
@@ -77,6 +81,12 @@ func (h *MavenUploadHandler) WithTasks(tasks *bgtask.Runner) *MavenUploadHandler
 	h.rescans.tasks = tasks
 
 	return h
+}
+
+// SetDependencyRecorder wires the store that records the dependencies of every
+// uploaded pom (the dependents of a package, see internal/pomdeps).
+func (h *MavenUploadHandler) SetDependencyRecorder(s pomdeps.Store) {
+	h.dependencies = s
 }
 
 // SetPublisher wires the webhook publisher for artifact.* events.
@@ -444,6 +454,13 @@ func (h *MavenUploadHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 
 	h.afterPOMStored(r.Context(), repoID, art.ID, pomInfo)
 
+	if parts.ext == "pom" && parts.classifier == "" {
+		h.recordPOMDependencies(r.Context(), &models.PackageDependencySource{
+			RepositoryID: repoID, FileID: art.ID, DependentName: groupID + ":" + artifactIDCoord,
+			DependentVersion: version, SHA256: sha256Hex,
+		}, spool.Reader())
+	}
+
 	webhook.Emit(r.Context(), h.publisher, repoID, webhook.EventArtifactUploaded,
 		webhook.ArtifactPayload(webhook.EventArtifactUploaded, webhook.Artifact{
 			Repository: repoName,
@@ -463,6 +480,25 @@ func (h *MavenUploadHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 	// The package id is what the properties API addresses artifacts by.
 	w.Header().Set("X-Oa-Artifact-Id", art.ID)
 	w.WriteHeader(statusCode)
+}
+
+// recordPOMDependencies records the dependencies the stored pom declares, for
+// the dependents of the packages it names. A failure is logged; the upload has
+// succeeded and the backfill reads the pom again.
+func (h *MavenUploadHandler) recordPOMDependencies(ctx context.Context, src *models.PackageDependencySource, pom io.Reader) {
+	if h.dependencies == nil {
+		return
+	}
+
+	err := pomdeps.Record(context.WithoutCancel(ctx), h.dependencies, src, pom)
+
+	switch {
+	case err == nil:
+	case errors.Is(err, pomdeps.ErrUnreadable):
+		h.log.Debugw("maven upload: pom dependencies not recorded", "package", src.DependentName, "error", err)
+	default:
+		h.log.Warnw("maven upload: recording pom dependencies failed", "artifact_id", src.FileID, "error", err)
+	}
 }
 
 // parseUploadedPOM parses the spooled pom from its start; nil when it cannot be

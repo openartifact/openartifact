@@ -55,6 +55,7 @@ type workerSet struct {
 	metadata *lifecycle.Workers
 
 	proxyCache          *worker.ProxyCacheWorker
+	pomDependencies     *worker.PomDependenciesWorker
 	authPurge           *worker.AuthPurgeWorker
 	cleanup             *worker.CleanupWorker
 	presignedUpload     *worker.PresignedUploadWorker
@@ -145,7 +146,7 @@ func (a *app) startMetadataWorkers() {
 	// proxy members' caches.
 	w.proxySvc = proxy.NewService(log, db, a.store.served).WithDockerDigestTTL(a.cfg.Workers.ProxyDockerDigestTTL).
 		WithGoSumdbHosts(a.cfg.Workers.ProxyGoSumdbHosts).WithUpstreamEnvProxy(a.cfg.Workers.ProxyUpstreamEnvProxy).
-		WithUpstreamStallTimeout(a.cfg.Workers.ProxyUpstreamStallTimeout).WithCuration(db)
+		WithUpstreamStallTimeout(a.cfg.Workers.ProxyUpstreamStallTimeout).WithCuration(db).WithDependencyRecorder(db)
 	w.groupMeta = worker.NewGroupMetadataWorker(db, blobStore, w.proxySvc, w.rpm, w.gpgKeys, log).
 		WithApkSigners(w.apkKeys).WithMetrics(reg).WithRegenLimiter(regenLimiter)
 
@@ -184,6 +185,11 @@ func (a *app) startHousekeepingWorkers() {
 
 	w.proxyCache = worker.NewProxyCacheWorker(db, blobStore, log)
 	a.start(w.proxyCache.Start)
+
+	// The dependents of Maven packages: reads the poms stored or cached before
+	// their dependencies were recorded as they arrive.
+	w.pomDependencies = worker.NewPomDependenciesWorker(db, blobStore, log)
+	a.start(w.pomDependencies.Start)
 
 	w.authPurge = worker.NewAuthPurgeWorker(db, log)
 	w.authPurge.SetWebhookDeliveryRetention(cfg.Workers.WebhookDeliveryRetentionDays)

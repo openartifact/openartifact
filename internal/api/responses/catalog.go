@@ -208,3 +208,34 @@ type ProxyCacheOriginResponse struct {
 	// refresh window of an hour; null when never recorded.
 	LastDownloadedAt *string `json:"last_downloaded_at"`
 }
+
+// PackageDependentResponse is one package version whose pom declares a
+// dependency on the package asked about.
+type PackageDependentResponse struct {
+	// ID is the listing row id of the dependent (GET .../packages/{id}).
+	ID string `json:"id"`
+	// Name and Version are the "group:artifact" and version of the dependent.
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	// DeclaredVersion is the version or range the dependent's pom declares for
+	// the dependency; empty when the pom names none it states itself (it is
+	// inherited from a parent or imported BOM).
+	DeclaredVersion string `json:"declared_version"`
+	// Scope is the Maven scope of the declaration (compile, runtime, test, ...).
+	Scope string `json:"scope"`
+}
+
+// PackageDependentsResponse lists the direct dependents of a package, read from
+// the poms of the repository: GET /api/v1/repositories/{name}/packages/{id}/dependents.
+type PackageDependentsResponse struct {
+	// Package is the "group:artifact" the dependents declare.
+	Package string `json:"package"`
+	// Version is the declared-version filter of the request; empty lists the
+	// dependents of every version.
+	Version    string                     `json:"version"`
+	Dependents []PackageDependentResponse `json:"dependents"`
+	Page       int                        `json:"page"`
+	Limit      int                        `json:"limit"`
+	// HasMore is set when another page follows.
+	HasMore bool `json:"has_more"`
+}
