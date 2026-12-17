@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: cc2187f9e0590f548e26c42b87a0d16037ea325fe7c14ef7527964f2f1049fbe -->
+<!-- English source sha256: c13cb6a952cfaae65873d053c0229bfc0c790d072e0820a48a037b72b9b64da9 -->
 
 # 扫描、许可证与隔离
 
@@ -176,7 +176,7 @@ curl -sS -X POST -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: applicatio
 | `osv-scanner` | `osv-scanner` 的 JSON 输出 |
 | `oa` | `{"vulnerabilities":[{"id","severity","summary","cvss","fixed_in","package","references","aliases"}]}` |
 
-请求体上限为 32 MiB、50 000 条发现项。结果按该摘要的一次已完成扫描存储,扫描器名为 `external:<scanner>`(不带 `scanner` 时为 `external:<format>`),所以门禁、隔离、导出和 Webhook 都把它当作本服务端的一次扫描。无法读取的文档返回 `422 invalid_scan_result`。门禁使用一个摘要的最新一次扫描。
+请求体上限为 32 MiB、50 000 条发现项。结果按该摘要的一次已完成扫描存储,扫描器名为 `external:<scanner>`(不带 `scanner` 时为 `external:<format>`),所以门禁、隔离、导出和 Webhook 都把它当作本服务端的一次扫描。无法读取的文档返回 `422 invalid_scan_result`。门禁使用该摘要已运行过的最新一次扫描(任一扫描器)。尚未运行的扫描(仍在进行的首次扫描,或在等待空闲扫描槽位的扫描)仅在该摘要没有其他扫描时才被采用。
 
 ### 面向流水线的门禁
 
@@ -193,7 +193,7 @@ curl -sS -X POST -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: applicatio
 
 | 检查项 | 通过条件 |
 |---|---|
-| `vulnerabilities` | 该摘要的最新一次扫描为 `completed` 或 `partial`,且没有发现项满足条件;没有 `kev`、`epss_min` 或 `min_priority` 时,条件为 `min_priority=high`。从未被扫描的镜像不通过:`scan_status` 为 `none`。 |
+| `vulnerabilities` | 该摘要已运行过的最新一次扫描为 `completed` 或 `partial`,且没有发现项满足条件;没有 `kev`、`epss_min` 或 `min_priority` 时,条件为 `min_priority=high`。从未被扫描的镜像不通过:`scan_status` 为 `none`。 |
 | `license` | SBOM 的许可证没有违反任何阻止型[许可证策略](#许可证扫描与策略);有阻止型策略但没有 SBOM 时该检查不通过 |
 | `quarantine` | 该镜像未被[隔离](#隔离) |
 | `attestations` | 该镜像至少有一个签名或证明,且没有一个验证失败;仅在证明索引可用时报告 |

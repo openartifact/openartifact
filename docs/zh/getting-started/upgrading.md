@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: b75930caf8ac35f2e5c2178f4722829ecb821464984763a1dbff602a96e1dd5b -->
+<!-- English source sha256: 780a747ee5509f07e9e01e5b3907a397e8df95ae9947d9c3baa75c62db7c21c6 -->
 
 # 升级
 
@@ -222,6 +222,33 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 ## 版本说明
 
 最新的在前。每个版本以 **必须做的事** 开头；其下的文字列出细节。跳过版本时，读你当前版本与目标版本之间的每一节。
+
+### 未发布
+
+**必须做的事**
+
+- 如果由一个进程运行全部工作(`OPENARTIFACT_ROLE=all`,默认值),则没有。迁移为 `scan_jobs` 添加三列(`scan_attempt_id`、`rescan_requested`、`attempt_started_at`),不重写任何行,最多等待锁 5 秒。
+- 如果你运行[独立的 web 和 worker 进程](../operations/scaling.md),请先停止旧的 worker,再启动新版本。旧 worker 仍会运行新 web 进程排队的扫描,但它不检查该扫描是否仍是当前的那一次,所以它迟到的结果可能替换更新的结果。
+
+**升级期间排队或运行中的漏洞扫描。** 除表中说明的情况外,你不需要重新启动它们:
+
+| 升级时的扫描 | 新版本的处理 |
+|---|---|
+| 由旧进程排队且未完成 | 新 worker 接管并运行一次。如果同一制品已先启动了更新的扫描,排队的那次会被丢弃。 |
+| 显示为 `scanning`、但其进程已停止的镜像扫描 | 自动重新启动,约在该行最后一次更改后 30 到 36 分钟。 |
+| 显示为 `scanning`、但其进程已停止的软件包扫描 | 不会自行重新启动。在该行最后一次更改后约 13 分钟内,对它的新扫描返回 `409 conflict`;之后请重新启动扫描。 |
+| 旧进程扫描期间收到 SBOM 的镜像 | 旧版本没有记录还需要再扫描一次。如果结果看起来比 SBOM 旧,请重新扫描该镜像。 |
+
+供直接查看数据库的运维人员参考:
+
+- 旧版本写入的行,`attempt_started_at` 为 `NULL`。这类扫描的时限改从 `updated_at` 算起,所以对该行的任何写入都会延长它。该制品的下一次扫描会设置此列。
+- 所有已有行的 `rescan_requested` 都是 `false`。只有新版本会设置它,下一次扫描启动时清除。
+- 已有行以及没有扫描在运行时,`scan_attempt_id` 为 `NULL`。
+
+**变更。**
+
+- **正在扫描的制品会拒绝第二次扫描。** 使用相同扫描器的扫描仍在运行时,`POST /api/v1/repositories/{name}/vuln/scan` 返回 `409 conflict`。在新扫描完成之前,先前的发现保持可见。
+- **镜像扫描不再丢失。** 在镜像扫描期间或所有扫描槽位都被占用时到达的 SBOM,之后会得到自己的一次扫描。worker 每 5 分钟查找一次这类扫描。
 
 ### 0.29.0
 

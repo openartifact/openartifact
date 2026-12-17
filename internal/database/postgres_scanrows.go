@@ -30,7 +30,8 @@ func nonNilStrings(s []string) []string {
 const vulnResultColumns = `vr.id, ref.repository_id, ref.artifact_path, vr.package_name, vr.package_version, vr.ecosystem,
 	       sj.scanner, sj.status, vr.vulnerabilities, vr.vuln_count, vr.critical_count, vr.high_count, vr.medium_count, vr.low_count,
 	       vr.quarantined, sj.error_message, vr.failed_scanners, sj.completed_at, sj.created_at, sj.updated_at,
-	       vr.kev_count, vr.max_epss, vr.metadata_only`
+	       vr.kev_count, vr.max_epss, vr.metadata_only, COALESCE(sj.scan_attempt_id::text, ''),
+	       sj.rescan_requested, sj.attempt_started_at`
 
 // nullStringPtr returns a pointer to the string of a valid NullString, or nil.
 func nullStringPtr(ns sql.NullString) *string {
@@ -70,6 +71,8 @@ func scanVulnResult(row rowScanner) (*models.VulnScanResult, error) {
 		vulnsRaw  []byte
 		jobStatus string
 		maxEPSS   sql.NullFloat64
+
+		attemptStartedAt sql.NullTime
 	)
 
 	if err := row.Scan(
@@ -96,12 +99,19 @@ func scanVulnResult(row rowScanner) (*models.VulnScanResult, error) {
 		&result.KEVCount,
 		&maxEPSS,
 		&result.MetadataOnly,
+		&result.AttemptID,
+		&result.RescanRequested,
+		&attemptStartedAt,
 	); err != nil {
 		return nil, err //nolint:wrapcheck // callers wrap with their own context and test sql.ErrNoRows
 	}
 
 	if maxEPSS.Valid {
 		result.MaxEPSS = &maxEPSS.Float64
+	}
+
+	if attemptStartedAt.Valid {
+		result.AttemptStartedAt = &attemptStartedAt.Time
 	}
 
 	result.ScanStatus = vulnScanStatusFromJob(jobStatus)

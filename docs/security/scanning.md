@@ -172,7 +172,7 @@ The call needs **write** access to the repository, so a deploy token can make it
 | `osv-scanner` | the JSON output of `osv-scanner` |
 | `oa` | `{"vulnerabilities":[{"id","severity","summary","cvss","fixed_in","package","references","aliases"}]}` |
 
-The body is limited to 32 MiB and 50 000 findings. The result is stored as a completed scan of the digest with the scanner `external:<scanner>` (`external:<format>` without `scanner`), so the gate, quarantine, exports and webhooks treat it like a scan of this server. A document that cannot be read answers `422 invalid_scan_result`. The newest scan of a digest is the one the gate uses.
+The body is limited to 32 MiB and 50 000 findings. The result is stored as a completed scan of the digest with the scanner `external:<scanner>` (`external:<format>` without `scanner`), so the gate, quarantine, exports and webhooks treat it like a scan of this server. A document that cannot be read answers `422 invalid_scan_result`. The gate uses the newest scan of a digest that ran, with any scanner. A scan that has not run yet (a first scan still running, or one waiting for a free scan slot) counts only when the digest has no other.
 
 ### Gates for pipelines
 
@@ -189,7 +189,7 @@ Two read-only endpoints answer pass or fail for a pipeline. Both need only **rea
 
 | Check | Passes when |
 |---|---|
-| `vulnerabilities` | the latest scan of the digest is `completed` or `partial` and no finding meets the criteria; without `kev`, `epss_min` or `min_priority` the criteria are `min_priority=high`. An image that was never scanned fails: `scan_status` is `none`. |
+| `vulnerabilities` | the newest scan of the digest that ran is `completed` or `partial` and no finding meets the criteria; without `kev`, `epss_min` or `min_priority` the criteria are `min_priority=high`. An image that was never scanned fails: `scan_status` is `none`. |
 | `license` | no blocking [license policy](#license-scans-and-policies) is violated by the licenses of the SBOM; with a blocking policy and no SBOM the check fails |
 | `quarantine` | the image is not [quarantined](#quarantine) |
 | `attestations` | the image has at least one signature or attestation and none failed verification; reported only when attestation indexing is available |
