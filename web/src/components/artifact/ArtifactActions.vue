@@ -137,6 +137,10 @@ const canDelete = computed(
 const fileIds = computed(() => entry.value?.files.map((f) => f.id) ?? [])
 const quarantineIds = computed(() => [...fileIds.value, ...ctx.imageDigests.value])
 
+// Releasing clears the flags of this version's own scans. The registry also refuses an image for other holds, such as
+// a scan of another tag of the same manifest, so the page never promises that downloads work again.
+const releasedHint = computed(() => (ctx.format.value === 'docker' ? 'artifact.quarantine.releasedHintImage' : 'artifact.quarantine.releasedHint'))
+
 const downloading = ref(false)
 async function download(): Promise<void> {
   const file = primary.value
@@ -191,7 +195,7 @@ async function applyQuarantine(flag: boolean, undo: boolean, target?: { repo: st
     toasts.push({
       level: 'success',
       title: tp(flag ? 'artifact.quarantine.done' : 'artifact.quarantine.released', { version }),
-      description: t(flag ? 'artifact.quarantine.doneHint' : 'artifact.quarantine.releasedHint'),
+      description: t(flag ? 'artifact.quarantine.doneHint' : releasedHint.value),
       action: { label: t('artifact.undo'), run: () => void applyQuarantine(!flag, true, resolved) },
       timeoutMs: 10000,
     })

@@ -8,6 +8,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ArtifactPage from '../ArtifactPage.vue'
 import { useSessionStore } from '../../stores/session'
+import { useToastStore } from '../../stores/toast'
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -260,6 +261,31 @@ describe('ArtifactPage', () => {
       expect(wrapper.find('[data-testid=badge-tag-moved]').exists()).toBe(false)
       expect(wrapper.find('[data-testid=badge-quarantined]').exists()).toBe(true)
       expect(await menuHas(wrapper, 'action-quarantine')).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('promises no working pull after a release, as another tag of the manifest can still hold it', async () => {
+      serveImage(SCANNED)
+      const base = fetchSpy.getMockImplementation()!
+      const held = [{ id: 's-own', artifact_id: SCANNED, quarantined: true }, { id: 's-sibling', artifact_id: 'tag-2', quarantined: true }]
+      fetchSpy.mockImplementation((async (input: string, init?: RequestInit) => {
+        if (init?.method === 'POST') return json({ ...held[0], quarantined: false })
+        if (String(input).endsWith('/vuln/scans')) return json({ scans: held })
+        if (/\/(license|secrets)\/scans(\?|$)/.test(String(input))) return json({ scans: [] })
+        return base(input, init)
+      }) as typeof fetch)
+      const { wrapper } = await mountAt(url, true)
+      await wrapper.get('[data-testid=artifact-menu]').trigger('click')
+      await flushPromises()
+      document.body.querySelector<HTMLElement>('[data-testid=action-quarantine]')!.click()
+      await flushPromises()
+
+      const writes = sent().filter((c) => c.startsWith('POST'))
+      expect(writes).toHaveLength(1)
+      expect(writes[0]).toContain('s-own')
+      const toast = useToastStore().queue.at(-1)!
+      expect(toast.title).toBe('Scan quarantine of version stable lifted')
+      expect(toast.description).toContain('another tag of the same image')
       wrapper.unmount()
     })
 
