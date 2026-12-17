@@ -145,12 +145,39 @@ set_daemon_mirror() {
 	return 1
 }
 
-# The mirrors this script logged in to, one per line. Routing changes do not
-# end a login: Docker keeps it in ~/.docker across restarts and would go on
-# sending it from builds, so it is logged out when the token is cleared, the
-# mirror changes or the mirror is turned off. Revoking the token itself is done
-# at the mirror.
+# The logins this script installed, one "<mirror> <login_id>" per line. Routing
+# changes do not end a login: Docker keeps it in ~/.docker across restarts and
+# would go on sending it from builds, so it is logged out when the token is
+# cleared, the mirror changes or the mirror is turned off. Revoking the token
+# itself is done at the mirror.
+#
+# The script owns the login, not the host name: a login that no longer matches
+# its record was made by the developer (docker login) and is neither replaced
+# nor logged out.
 login_record=$state/registry-login
+
+# login_id prints a hash of the login Docker holds for $1, nothing without one.
+# It fails when the credential store cannot be read.
+login_id() {
+	local docker_config=${DOCKER_CONFIG:-$HOME/.docker}/config.json
+	local helper
+	local login
+	[ -f "$docker_config" ] || return 0
+	helper=$(jq -r --arg host "$1" '.credHelpers[$host] // .credsStore // ""' "$docker_config") || return 1
+	if [ -n "$helper" ]; then
+		if ! login=$(printf '%s' "$1" | "docker-credential-$helper" get 2>/dev/null); then
+			[[ "$login" == *"credentials not found"* ]]
+			return
+		fi
+		login=$(jq -r 'select((.Secret // "") != "") | "\(.Username):\(.Secret)"' <<<"$login") || return 1
+	else
+		login=$(jq -r --arg host "$1" '.auths[$host] // empty |
+			if (.identitytoken // "") != "" then "<token>:" + .identitytoken else .auth // "" | @base64d end' \
+			"$docker_config") || return 1
+	fi
+	[ -n "$login" ] || return 0
+	sha256sum <<<"$login" | cut -d' ' -f1
+}
 
 # logout_mirror logs out of every recorded mirror but $1 (none: all). A mirror
 # whose logout fails stays recorded, so the next start retries it, also after
@@ -158,17 +185,26 @@ login_record=$state/registry-login
 logout_mirror() {
 	local keep=${1:-}
 	local host
+	local id
+	local current
 	local pending=()
 	[ -f "$login_record" ] || return 0
-	while IFS= read -r host || [ -n "$host" ]; do
+	while read -r host id || [ -n "$host" ]; do
 		[ -n "$host" ] || continue
 		if [ "$host" = "$keep" ]; then
-			pending+=("$host")
+			pending+=("$host $id")
+		elif ! current=$(login_id "$host"); then
+			echo "registry mirror: could not read the login of $host; will retry on the next start" >&2
+			pending+=("$host $id")
+		elif [ -z "$current" ]; then
+			continue # already logged out
+		elif [ "$current" != "$id" ]; then
+			echo "registry mirror: kept the login of $host, it is not the one this script installed"
 		elif docker logout "$host" >/dev/null 2>&1; then
 			echo "registry mirror: logged out of $host"
 		else
 			echo "registry mirror: could not log out of $host; will retry on the next start" >&2
-			pending+=("$host")
+			pending+=("$host $id")
 		fi
 	done <"$login_record"
 	if ((${#pending[@]})); then
@@ -179,11 +215,21 @@ logout_mirror() {
 	fi
 }
 
-# record_login adds $1 to the mirrors logged in to, next to those still pending
-# a logout.
+# recorded_login prints the login_id recorded for $1, if any.
+recorded_login() {
+	[ ! -f "$login_record" ] || awk -v host="$1" '$1 == host { print $2 }' "$login_record"
+}
+
+# record_login records the current login of $1 as installed by this script, next
+# to those still pending a logout.
 record_login() {
-	[ -f "$login_record" ] && grep -Fxq "$1" "$login_record" && return 0
-	printf '%s\n' "$1" >>"$login_record"
+	local id
+	id=$(login_id "$1")
+	{
+		[ ! -f "$login_record" ] || awk -v host="$1" '$1 != host' "$login_record"
+		printf '%s %s\n' "$1" "$id"
+	} >"$login_record.new"
+	mv "$login_record.new" "$login_record"
 }
 
 config=$state/buildkitd.toml
@@ -204,9 +250,14 @@ for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
 
 if [ -n "${OA_REGISTRY_TOKEN:-}" ]; then
 	logout_mirror "$mirror"
-	printf '%s' "$OA_REGISTRY_TOKEN" | docker login "$mirror" -u "${OA_REGISTRY_USER:-token}" --password-stdin >/dev/null
-	record_login "$mirror"
-	echo "registry mirror: logged in to $mirror"
+	current_login=$(login_id "$mirror") || current_login=
+	if [ -n "$current_login" ] && [ "$current_login" != "$(recorded_login "$mirror")" ]; then
+		echo "registry mirror: builds use your own login of $mirror; to use OA_REGISTRY_TOKEN, run: docker logout $mirror && $0"
+	else
+		printf '%s' "$OA_REGISTRY_TOKEN" | docker login "$mirror" -u "${OA_REGISTRY_USER:-token}" --password-stdin >/dev/null
+		record_login "$mirror"
+		echo "registry mirror: logged in to $mirror"
+	fi
 else
 	logout_mirror
 	echo "registry mirror: no OA_REGISTRY_TOKEN; pulling from $mirror anonymously"

@@ -36,6 +36,8 @@ Each registry is expected under a path named after its host, dots as dashes: `do
 
 `.devcontainer/registry-mirror.sh` sets all of this up on every start; run it again after you change `.env`.
 
+The script logs the container's Docker in to the mirror with `OA_REGISTRY_TOKEN`, and out again when you clear the token, change the mirror or turn it off. If you run `docker login <mirror>` in the container yourself, builds use your login and the script leaves it alone. To go back to the token, run `docker logout <mirror>` and then the script.
+
 ## Test and check
 
 ```sh
