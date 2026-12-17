@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 1e423cb6ae287650c9d53228dae73e9532da614f72612fc45e24c6b2d2aa3a06 -->
+<!-- English source sha256: e5769f2d05f0582ae869fefd7a6c1373fbc726c376056dd3e59daf48b55fb97a -->
 
 # 托管、代理与组合仓库
 
@@ -484,6 +484,21 @@ NO_PROXY=localhost,.corp.example
 - 保存代理仓库不再解析上游主机名,因为这台服务端可能无法解析公网名称。
 
 安全提示:经代理转发的域名由正向代理解析并连接,而不是由 OpenArtifact 完成。OpenArtifact 无法判断该名称是否指向私有或元数据地址,所以在开启该设置后,**正向代理的出站策略就是这些上游的 SSRF 边界**。不仅运维人员,项目维护者也能设置上游地址,因此代理本身必须拒绝 OpenArtifact 用户不该到达的目标(内网和云元数据)。如果代理不执行这样的策略,而直接出站又能用,请保持该设置关闭。
+
+#### 只让部分上游经过代理
+
+默认情况下所有上游都经过正向代理。如果代理只应承载其中一部分(典型情况是只能通过它访问的内部镜像),其余的直接连接,请把使用代理的主机列在 `OPENARTIFACT_PROXY_UPSTREAM_PROXY_HOSTS`(`workers.proxyUpstreamProxyHosts`,逗号分隔)中:
+
+```sh
+OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true
+OPENARTIFACT_PROXY_UPSTREAM_PROXY_HOSTS=repo.corp.example,*.pkgs.corp.example
+```
+
+- 每个条目是主机名或 IP 字面量(只匹配该主机),或 `*.domain`、`.domain`(`domain` 下任意层级的子域名,但不含 `domain` 本身;要包含它请另外列出)。匹配忽略大小写和端口。带有 scheme、路径、端口或其他通配符的条目属于配置错误。
+- 只有列出的主机使用代理,而 `NO_PROXY` 仍会让列出的主机直接连接。其他所有主机都直接抓取,检查方式与没有代理的服务端相同:名称由本机解析,保存仓库时会拒绝无法解析或私有的主机,建立连接时还会再次检查地址。
+- 该规则按每个请求自己的主机生效,重定向也一样:列出的主机重定向到未列出的主机时,后续请求直接连接,反之亦然。registry 令牌请求和 Go 校验和数据库中继同样适用。
+- 该列表需要 `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true`,否则被忽略。为空(默认)则保持所有上游都经代理的行为。它在服务端启动时读取。
+- 上面的安全提示只适用于列出的主机:对它们而言,代理的出站策略就是 SSRF 边界。
 
 ## 组合仓库
 

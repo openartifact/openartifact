@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"testing"
 	"time"
+
+	"github.com/openartifact/openartifact/internal/netutil"
 )
 
 // forwardingClient stands in for the forward proxy: it sends every request to
@@ -68,6 +70,38 @@ func TestServe_EnvProxyDoesNotResolveUpstreamNameLocally(t *testing.T) {
 	}
 }
 
+// With a host list, an upstream the proxy is not used for is fetched directly,
+// so its name is resolved and checked here as without a proxy; a listed host
+// is left to the proxy.
+func TestServe_ProxyHostsLeaveOtherUpstreamsToTheLocalCheck(t *testing.T) {
+	const key = "junit/junit/4.13.2/junit-4.13.2.jar"
+
+	for _, tc := range []struct {
+		name  string
+		hosts []string
+		want  int
+		hits  int32
+	}{
+		{"listed host goes to the proxy", []string{"*.upstream.invalid"}, http.StatusOK, 1},
+		{"unlisted host is checked locally", []string{"*.corp.invalid"}, http.StatusBadGateway, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, okBody("jar-bytes"))
+			f.repo.UpstreamURL = "https://repo.upstream.invalid/maven2/"
+			f.svc.WithUpstreamEnvProxy(true).WithUpstreamProxyHosts(tc.hosts)
+			f.svc.client = forwardingClient(t, f.upstream.URL)
+
+			if got := f.do(http.MethodGet, key); got.Code != tc.want {
+				t.Fatalf("status = %d, want %d", got.Code, tc.want)
+			}
+
+			if got := f.hits.Load(); got != tc.hits {
+				t.Errorf("upstream hits = %d, want %d", got, tc.hits)
+			}
+		})
+	}
+}
+
 // A literal blocked address is refused before any fetch, with the proxy too.
 func TestServe_EnvProxyStillRefusesLiteralBlockedUpstream(t *testing.T) {
 	f := newFixture(t, okBody("jar-bytes"))
@@ -102,5 +136,19 @@ func TestService_StallTimeoutKeepsEnvProxy(t *testing.T) {
 
 	if !f.svc.envProxy || f.svc.stall != 0 {
 		t.Errorf("envProxy = %v, stall = %v", f.svc.envProxy, f.svc.stall)
+	}
+}
+
+// The host list survives the other setters and reaches the checksum database.
+func TestService_ProxyHostsSurviveStallTimeout(t *testing.T) {
+	f := startFixture(t, func(http.ResponseWriter, *http.Request) {})
+	defer f.upstream.Close()
+
+	f.svc.WithUpstreamEnvProxy(true).WithUpstreamProxyHosts([]string{"repo.corp.example"}).WithUpstreamStallTimeout(time.Second)
+
+	for name, hosts := range map[string]*netutil.ProxyHosts{"service": f.svc.proxyHosts, "sumdb": f.svc.sumdb.proxyHosts} {
+		if !hosts.Match("repo.corp.example") || hosts.Match("other.example") {
+			t.Errorf("%s host list does not route as configured", name)
+		}
 	}
 }

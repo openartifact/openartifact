@@ -46,6 +46,7 @@ var (
 	errNegativeDockerGCGrace    = errors.New("workers.dockerGcGracePeriod must not be negative")
 	errRepoStatsInterval        = errors.New("workers.repoStatsInterval must be positive")
 	errNegativeStallTimeout     = errors.New("workers.proxyUpstreamStallTimeout must not be negative")
+	errBadProxyHostPattern      = errors.New("workers.proxyUpstreamProxyHosts entries must be a host name, *.domain or .domain")
 	errBadGoSumdbHost           = errors.New("workers.proxyGoSumdbHosts entries must be host names without scheme or path")
 	errNegativeDigestTTL        = errors.New("workers.proxyDockerDigestTtl must not be negative")
 	errNegativeWebhookRetention = errors.New("workers.webhookDeliveryRetentionDays must not be negative")
@@ -242,6 +243,15 @@ type WorkersConfig struct {
 	// egress policy, not this server, is the SSRF boundary for those upstreams.
 	// Hosts NO_PROXY sends direct stay checked at connect time. Default false.
 	ProxyUpstreamEnvProxy bool `yaml:"proxyUpstreamEnvProxy"`
+	// ProxyUpstreamProxyHosts limits proxyUpstreamEnvProxy to the upstream
+	// hosts it lists; every other upstream host is fetched directly, with the
+	// usual address checks. An entry is a host name or IP literal (that host
+	// only) or "*.domain" / ".domain" (every subdomain of domain, not domain
+	// itself). Matching is case-insensitive, ignores the port, and applies to
+	// each redirect hop by its own host. NO_PROXY still applies to a listed
+	// host. Empty (the default) sends every upstream through the proxy. Has no
+	// effect while proxyUpstreamEnvProxy is false.
+	ProxyUpstreamProxyHosts []string `yaml:"proxyUpstreamProxyHosts"`
 	// ProxyGoSumdbHosts lists the Go checksum databases that Go proxy and group
 	// repositories relay under /sumdb/<host>/ (the GOPROXY sumdb protocol). A
 	// request for any other host is 404. Each entry is a bare host name (with
@@ -1026,6 +1036,7 @@ func applyEnvOverrides(cfg *Config) {
 	overrideDuration(&cfg.Workers.ProxyDockerDigestTTL, "OPENARTIFACT_PROXY_DOCKER_DIGEST_TTL")
 	overrideDuration(&cfg.Workers.ProxyUpstreamStallTimeout, "OPENARTIFACT_PROXY_UPSTREAM_STALL_TIMEOUT")
 	overrideBool(&cfg.Workers.ProxyUpstreamEnvProxy, "OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY")
+	overrideSlice(&cfg.Workers.ProxyUpstreamProxyHosts, "OPENARTIFACT_PROXY_UPSTREAM_PROXY_HOSTS")
 	overrideSlice(&cfg.Workers.ProxyGoSumdbHosts, "OPENARTIFACT_PROXY_GO_SUMDB_HOSTS")
 	overrideDuration(&cfg.Workers.DockerUploadTTL, "OPENARTIFACT_DOCKER_UPLOAD_TTL")
 	overrideString(&cfg.Workers.DockerUploadDir, "OPENARTIFACT_DOCKER_UPLOAD_DIR")
@@ -1146,6 +1157,12 @@ func (c *Config) validateProxyWorkers() error {
 
 	if c.Workers.ProxyUpstreamStallTimeout < 0 {
 		return errNegativeStallTimeout
+	}
+
+	for _, h := range c.Workers.ProxyUpstreamProxyHosts {
+		if err := netutil.ValidateProxyHostPattern(h); err != nil {
+			return fmt.Errorf("%w: %q", errBadProxyHostPattern, h)
+		}
 	}
 
 	for _, h := range c.Workers.ProxyGoSumdbHosts {

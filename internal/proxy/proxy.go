@@ -141,9 +141,12 @@ type Service struct {
 	client    *http.Client
 	stall     time.Duration // upstream body stall timeout, kept to rebuild client
 	envProxy  bool          // upstream fetches go through the HTTP(S)_PROXY forward proxy
-	flights   flightGroup
-	trusted   *middleware.TrustedProxies // proxies whose X-Forwarded-For names the client of a cache fill
-	tokens    tokenCache                 // docker upstream bearer tokens
+	// proxyHosts, with envProxy, limits the forward proxy to the hosts it
+	// matches (nil: all); the other hosts are fetched directly.
+	proxyHosts *netutil.ProxyHosts
+	flights    flightGroup
+	trusted    *middleware.TrustedProxies // proxies whose X-Forwarded-For names the client of a cache fill
+	tokens     tokenCache                 // docker upstream bearer tokens
 
 	// baseURL is BASE_URL when the operator set one, "" otherwise; read it
 	// through publicBase (the origin rewritten metadata points at).
@@ -213,7 +216,7 @@ var renderIDs atomic.Uint64 //nolint:gochecknoglobals // process-wide counter
 // client: blocked destination addresses are refused at dial time and on every
 // redirect hop.
 func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore) *Service {
-	client := upstreamClient(DefaultUpstreamStallTimeout, false)
+	client := upstreamClient(DefaultUpstreamStallTimeout, false, nil)
 
 	s := &Service{
 		renderID:  renderIDs.Add(1),
@@ -235,37 +238,52 @@ func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore
 	return s.WithGoSumdbHosts([]string{sumdbName})
 }
 
-func upstreamClient(stall time.Duration, envProxy bool) *http.Client {
-	return telemetry.WrapClient(
-		netutil.NewUpstreamClient(fetchTimeout, responseHeaderTimeout, stall, netutil.ClientOptions{EnvProxy: envProxy}),
-	)
+func upstreamClient(stall time.Duration, envProxy bool, hosts *netutil.ProxyHosts) *http.Client {
+	return telemetry.WrapClient(netutil.NewUpstreamClient(
+		fetchTimeout, responseHeaderTimeout, stall, netutil.ClientOptions{EnvProxy: envProxy, ProxyHosts: hosts},
+	))
 }
 
 // resetClient rebuilds the upstream client from the service's settings and
 // hands it to the checksum database client too.
 func (s *Service) resetClient() *Service {
-	s.client = upstreamClient(s.stall, s.envProxy)
+	s.client = upstreamClient(s.stall, s.envProxy, s.proxyHosts)
 	if s.sumdb != nil {
 		s.sumdb.client = s.client
 		s.sumdb.envProxy = s.envProxy
+		s.sumdb.proxyHosts = s.proxyHosts
 	}
 
 	return s
 }
 
 // validateOutbound is the outbound URL check that precedes an upstream fetch.
-// Behind a forward proxy it does not resolve the host: the proxy does, and the
-// local resolver may not know public names.
+// For a host that goes through a forward proxy it does not resolve the name:
+// the proxy does, and the local resolver may not know public names. A host the
+// proxy is not used for is resolved and checked here, as without a proxy.
 func (s *Service) validateOutbound(ctx context.Context, target string) error {
-	return validateOutbound(ctx, target, s.envProxy)
+	return validateOutbound(ctx, target, s.envProxy, s.proxyHosts)
 }
 
-func validateOutbound(ctx context.Context, target string, envProxy bool) error {
-	if envProxy {
+func validateOutbound(ctx context.Context, target string, envProxy bool, hosts *netutil.ProxyHosts) error {
+	if envProxy && viaProxy(target, hosts) {
 		return netutil.ValidateOutboundURLLiteral(target)
 	}
 
 	return netutil.ValidateOutboundURLContext(ctx, target)
+}
+
+// viaProxy reports whether a fetch of target goes through the forward proxy
+// (hosts, nil for all). A target that does not parse is treated as proxied:
+// the outbound check rejects it either way.
+func viaProxy(target string, hosts *netutil.ProxyHosts) bool {
+	if hosts == nil {
+		return true
+	}
+
+	u, err := url.Parse(target)
+
+	return err != nil || hosts.Match(u.Hostname())
 }
 
 // WithUpstreamEnvProxy makes upstream fetches go through the forward proxy
@@ -276,6 +294,18 @@ func validateOutbound(ctx context.Context, target string, envProxy bool) error {
 // fetches. It must be called before the service serves requests.
 func (s *Service) WithUpstreamEnvProxy(on bool) *Service {
 	s.envProxy = on
+
+	return s.resetClient()
+}
+
+// WithUpstreamProxyHosts limits the forward proxy of WithUpstreamEnvProxy to
+// the upstream hosts matching patterns (host names, "*.domain", ".domain"; see
+// netutil.ProxyHosts); every other host is fetched directly and checked at
+// connect time, redirect hops included. No patterns sends every host through
+// the proxy. It has no effect unless WithUpstreamEnvProxy is on, and must be
+// called before the service serves requests.
+func (s *Service) WithUpstreamProxyHosts(patterns []string) *Service {
+	s.proxyHosts = netutil.NewProxyHosts(patterns)
 
 	return s.resetClient()
 }

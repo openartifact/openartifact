@@ -396,6 +396,11 @@ type ClientOptions struct {
 	// through the proxy is resolved by the proxy, so its egress policy is the
 	// SSRF boundary for those requests.
 	EnvProxy bool
+	// ProxyHosts, with EnvProxy, limits the forward proxy to the hosts it
+	// matches: every other host, on the first request and on each redirect
+	// hop, is reached directly and checked where the connection is made. Nil
+	// sends every host through the proxy. Ignored without EnvProxy.
+	ProxyHosts *ProxyHosts
 }
 
 // SafeHTTPClientWithOptions is SafeHTTPClient with the exceptions in opts.
@@ -413,10 +418,27 @@ func NewUpstreamClient(timeout, responseHeaderTimeout, stallTimeout time.Duratio
 func newSafeHTTPClient(timeout, responseHeaderTimeout, stallTimeout time.Duration, opts ClientOptions) *http.Client {
 	var proxy func(*http.Request) (*url.URL, error)
 	if opts.EnvProxy {
-		proxy = http.ProxyFromEnvironment
+		proxy = selectedProxy(http.ProxyFromEnvironment, opts.ProxyHosts)
 	}
 
 	return newSafeHTTPClientProxy(timeout, responseHeaderTimeout, stallTimeout, opts, proxy)
+}
+
+// selectedProxy limits proxy to the requests whose host hosts matches (nil:
+// all). The transport asks the proxy function for every request, redirect hops
+// included, so each hop is routed by its own host.
+func selectedProxy(proxy func(*http.Request) (*url.URL, error), hosts *ProxyHosts) func(*http.Request) (*url.URL, error) {
+	if hosts == nil {
+		return proxy
+	}
+
+	return func(req *http.Request) (*url.URL, error) {
+		if !hosts.Match(req.URL.Hostname()) {
+			return nil, nil // a nil URL means "connect directly"
+		}
+
+		return proxy(req)
+	}
 }
 
 // newSafeHTTPClientProxy builds the client with proxy choosing the forward

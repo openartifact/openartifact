@@ -300,6 +300,14 @@ workers:
   # boundary for those upstreams. Hosts NO_PROXY sends direct are still checked
   # at connect time. Default false (upstreams are dialled directly).
   proxyUpstreamEnvProxy: false
+  # With proxyUpstreamEnvProxy on, send only these upstream hosts through the
+  # forward proxy and fetch every other one directly (with the usual address
+  # checks). An entry is a host name or IP (that host only) or "*.domain" /
+  # ".domain" (every subdomain of domain, not domain itself); each redirect hop
+  # is routed by its own host, and NO_PROXY still applies to a listed host.
+  # Empty (default) sends every upstream through the proxy. Ignored while
+  # proxyUpstreamEnvProxy is false.
+  proxyUpstreamProxyHosts: []
   # Go proxy and group repositories relay the checksum database under
   # /repos/<name>/sumdb/<host>/ (the GOPROXY sumdb protocol). Only these hosts are
   # relayed (always over https); any other host is 404. An empty list turns the
