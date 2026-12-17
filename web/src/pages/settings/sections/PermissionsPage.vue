@@ -89,14 +89,15 @@ import { PlusIcon } from '@heroicons/vue/24/outline'
 import { NoSymbolIcon, PencilSquareIcon, UsersIcon } from '@heroicons/vue/20/solid'
 import RowActions, { type RowAction } from '../../../components/ui/RowActions.vue'
 import { compareText } from '../../../lib/intl'
-import { EMPTY_PERMISSION_OVERVIEW, isBuiltInTarget, loadPermissionOverview } from '../../../lib/permissionAssignments'
+import { isBuiltInTarget, loadPermissionOverview, type PermissionOverview } from '../../../lib/permissionAssignments'
+import { latestOnly } from '../../../lib/latest'
 
 const toasts = useToastStore()
 const docsUrl = useDocsLink('settings-permissions')
 
 const users = ref<UserItem[]>([])
 const groups = ref<GroupItem[]>([])
-const overview = shallowRef(EMPTY_PERMISSION_OVERVIEW)
+const overview = shallowRef<PermissionOverview | null>(null)
 
 // The server refuses to change the built-in targets, so they offer no edit.
 const rowActions = (row: PermissionItem): RowAction[] => [
@@ -111,8 +112,11 @@ function onAction(key: string, row: PermissionItem): void {
   else if (key === 'revoke') revokeTarget.value = row
 }
 
-const assignedNames = (row: PermissionItem): string[] =>
-  (overview.value.assignments[String(row.id)] ?? []).map((a) => a.principal_name || a.principal_id)
+// undefined while the overview loads, null when the assignments of this target could not be read.
+const assignedNames = (row: PermissionItem): string[] | null | undefined => {
+  if (!overview.value) return undefined
+  return overview.value.assignments[String(row.id)]?.map((a) => a.principal_name || a.principal_id) ?? null
+}
 
 const columns: ListColumn[] = [
   { key: 'name', label: t('adm.permissions.column.name'), sortable: true, grow: true },
@@ -124,17 +128,27 @@ const columns: ListColumn[] = [
 ]
 
 // /permission-targets returns every target at once; the assignments of each one are read beside it, and users and
-// groups feed the assign-to selects.
+// groups feed the assign-to selects. A refresh that is superseded while it runs publishes nothing, so the rows and
+// the assignments shown always come from the same refresh; the users and groups are optional for the table, so
+// failing to read them reports the error and keeps the list and its actions.
+const nextLoad = latestOnly()
 const { list, refresh: load } = useLocalList({
   filters: { q: strParam() },
   debounce: ['q'],
   sorts: ['name'],
   limit: 25,
   async load() {
-    const [res, usersRes, groupsRes] = await Promise.all([loadPermissionOverview(), listAllUsers(), listGroups()])
-    overview.value = res
-    users.value = usersRes.items
-    groups.value = groupsRes.items
+    const current = nextLoad()
+    const principalsFailed = (err: unknown) => {
+      toasts.error(err instanceof Error ? err.message : t('adm.users.operationFailed'))
+      return null
+    }
+    const [res, usersRes, groupsRes] = await Promise.all([loadPermissionOverview(), listAllUsers().catch(principalsFailed), listGroups().catch(principalsFailed)])
+    if (current()) {
+      overview.value = res
+      if (usersRes) users.value = usersRes.items
+      if (groupsRes) groups.value = groupsRes.items
+    }
     return res.targets
   },
   match: (p, f) => {

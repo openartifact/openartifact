@@ -201,6 +201,7 @@
   "adm.permissions.column.paths": "Paths",
   "adm.permissions.column.actions": "Actions",
   "adm.permissions.column.assignedTo": "Assigned to",
+  "adm.permissions.unavailable": "Unavailable",
   "adm.permissions.eyebrow": "Permission",
   "adm.permissions.createTitle": "Create permission target",
   "adm.permissions.editTitle": "Edit permission target",

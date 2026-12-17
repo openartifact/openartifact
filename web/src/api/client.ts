@@ -11,6 +11,8 @@ export class ApiError extends Error {
   code?: string
   /** The parsed JSON error body, for the few endpoints whose refusal carries more than `{error, code}` (a plan, manifest problems). */
   body?: unknown
+  /** Seconds a 429 answer asks the caller to wait (its Retry-After header); absent otherwise. */
+  retryAfter?: number
 
   constructor(message: string, status: number, code?: string, body?: unknown) {
     super(message)
@@ -210,7 +212,10 @@ async function apiError(res: Response): Promise<ApiError> {
   } catch {
     // non-JSON error body: keep the HTTP status message
   }
-  return apiErrorFromBody(res.status, body)
+  const err = apiErrorFromBody(res.status, body)
+  const header = res.headers.get('Retry-After')
+  if (res.status === 429 && header !== null && /^\d+$/.test(header.trim())) err.retryAfter = Number(header)
+  return err
 }
 
 /** The error of a failed response: the JSON `{error, code}` body's text and code, else "HTTP <status>". */

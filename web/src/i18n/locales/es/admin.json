@@ -201,6 +201,7 @@
   "adm.permissions.column.paths": "Rutas",
   "adm.permissions.column.actions": "Acciones",
   "adm.permissions.column.assignedTo": "Asignado a",
+  "adm.permissions.unavailable": "No disponible",
   "adm.permissions.eyebrow": "Permiso",
   "adm.permissions.createTitle": "Crear destino de permisos",
   "adm.permissions.editTitle": "Editar destino de permisos",

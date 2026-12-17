@@ -200,6 +200,7 @@
   "adm.permissions.column.paths": "パス",
   "adm.permissions.column.actions": "アクション",
   "adm.permissions.column.assignedTo": "割り当て先",
+  "adm.permissions.unavailable": "利用不可",
   "adm.permissions.eyebrow": "権限",
   "adm.permissions.createTitle": "権限ターゲットを作成",
   "adm.permissions.editTitle": "権限ターゲットを編集",

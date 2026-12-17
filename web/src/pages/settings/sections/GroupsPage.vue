@@ -190,11 +190,12 @@ import { TrashIcon, UsersIcon } from '@heroicons/vue/20/solid'
 import RowActions, { type RowAction } from '../../../components/ui/RowActions.vue'
 import { compareText } from '../../../lib/intl'
 import { compareTimestamps } from '../../../lib/datetime'
-import { EMPTY_PERMISSION_OVERVIEW, loadPermissionOverview, targetNamesHeldBy } from '../../../lib/permissionAssignments'
+import { tryLoadPermissionOverview, targetNamesHeldBy, type PermissionOverview } from '../../../lib/permissionAssignments'
+import { latestOnly } from '../../../lib/latest'
 
 const toasts = useToastStore()
 
-const permissions = shallowRef(EMPTY_PERMISSION_OVERVIEW)
+const permissions = shallowRef<PermissionOverview | null>(null)
 const memberCounts = ref<Record<string, number>>({})
 const allUsers = ref<UserItem[]>([])
 const saving = ref(false)
@@ -225,18 +226,25 @@ const columns: ListColumn[] = [
 
 // /groups returns every group at once and carries no member count, so the page loads the groups, the users
 // (for the member picker), one membership list per group and the permission targets with their assignments, then
-// filters and sorts in memory.
+// filters and sorts in memory. The permission columns load beside the list and never hold it back: if they fail they
+// read "Unavailable" and the rows keep their actions. A load that is superseded while it runs publishes nothing.
+const nextLoad = latestOnly()
 const { list, all, refresh: load } = useLocalList({
   filters: { q: strParam() },
   debounce: ['q'],
   sorts: ['name', 'created_at'],
   limit: 25,
   async load() {
-    const [groupsRes, usersRes, overview] = await Promise.all([listGroups(), listAllUsers(), loadPermissionOverview()])
-    allUsers.value = usersRes.items
-    permissions.value = overview
+    const current = nextLoad()
+    void tryLoadPermissionOverview().then((overview) => {
+      if (current()) permissions.value = overview
+    })
+    const [groupsRes, usersRes] = await Promise.all([listGroups(), listAllUsers()])
     const lists = await Promise.all(groupsRes.items.map((g) => listGroupMembers(String(g.id))))
-    memberCounts.value = Object.fromEntries(groupsRes.items.map((g, i) => [String(g.id), lists[i]!.items.length]))
+    if (current()) {
+      allUsers.value = usersRes.items
+      memberCounts.value = Object.fromEntries(groupsRes.items.map((g, i) => [String(g.id), lists[i]!.items.length]))
+    }
     return groupsRes.items
   },
   match: (g, f) => !f.q.trim() || (g.name ?? '').toLowerCase().includes(f.q.trim().toLowerCase()),

@@ -126,13 +126,14 @@ import { useToastStore } from '../../../stores/toast'
 import { t, tp } from '../../../i18n'
 import { compareText } from '../../../lib/intl'
 import { compareTimestamps } from '../../../lib/datetime'
-import { EMPTY_PERMISSION_OVERVIEW, loadPermissionOverview, targetNamesHeldBy } from '../../../lib/permissionAssignments'
+import { tryLoadPermissionOverview, targetNamesHeldBy, type PermissionOverview } from '../../../lib/permissionAssignments'
+import { latestOnly } from '../../../lib/latest'
 
 type UserItem = User & { id: string }
 
 const toasts = useToastStore()
 // Permission targets assigned to each user directly; group grants are not resolved here.
-const permissions = shallowRef(EMPTY_PERMISSION_OVERVIEW)
+const permissions = shallowRef<PermissionOverview | null>(null)
 const inputClass = 'w-full rounded-lg border border-border-strong bg-surface px-3 py-2 text-foreground placeholder:text-muted focus:ring-2 focus:ring-primary/50 max-md:min-h-11'
 
 function rowActions(row: UserItem): RowAction[] {
@@ -163,16 +164,20 @@ const columns: ListColumn[] = [
 ]
 
 // The server pages /users but does not filter by status or sort, so the page walks every user once and
-// filters, sorts and pages in memory: user lists are short and the counts stay exact.
+// filters, sorts and pages in memory: user lists are short and the counts stay exact. The permission columns load
+// beside the list and never hold it back: if they fail they read "Unavailable" and the rows keep their actions.
+const nextLoad = latestOnly()
 const { list, all, refresh } = useLocalList({
   filters: { q: strParam(), status: enumParam(['all', 'active', 'disabled'] as const, 'all') },
   debounce: ['q'],
   sorts: ['username', 'created_at'],
   limit: 25,
   load: async () => {
-    const [users, overview] = await Promise.all([listAllUsers(), loadPermissionOverview()])
-    permissions.value = overview
-    return users.items as UserItem[]
+    const current = nextLoad()
+    void tryLoadPermissionOverview().then((overview) => {
+      if (current()) permissions.value = overview
+    })
+    return (await listAllUsers()).items as UserItem[]
   },
   match: (u, f) => matchesUser(u, f.q, f.status),
   compare: (a, b, sort) => {

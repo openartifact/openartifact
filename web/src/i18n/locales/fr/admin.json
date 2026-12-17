@@ -201,6 +201,7 @@
   "adm.permissions.column.paths": "Chemins",
   "adm.permissions.column.actions": "Actions",
   "adm.permissions.column.assignedTo": "Attribuée à",
+  "adm.permissions.unavailable": "Indisponible",
   "adm.permissions.eyebrow": "Autorisation",
   "adm.permissions.createTitle": "Créer une cible d'autorisation",
   "adm.permissions.editTitle": "Modifier la cible d'autorisation",

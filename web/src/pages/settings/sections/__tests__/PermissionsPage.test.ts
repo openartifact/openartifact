@@ -175,6 +175,73 @@ describe('PermissionsPage list', () => {
   })
 })
 
+describe('PermissionsPage refresh', () => {
+  const revoke = async (name: string) => {
+    buttonByLabel(`Revoke: ${name}`)!.click()
+    await flushPromises()
+    ;[...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === 'Revoke')!.click()
+    await flushPromises()
+  }
+
+  it('ignores the assignments of a refresh that was superseded while it ran', async () => {
+    const server = startServer()
+    server.targets.push({ id: 't3', name: 'scratch', repository_filter: '.*', path_pattern: '.*', actions: ['read'] })
+    server.assignments.t3 = []
+    const wrapper = await mountPage()
+
+    // The first refresh reads ci-publish's assignments now (devs and alice) but delivers them only when released.
+    const inner = globalThis.fetch
+    let release = () => {}
+    let armed = true
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await inner(input, init)
+      if (armed && String(input) === '/api/v1/permission-targets/t1/assignments') {
+        armed = false
+        await new Promise<void>((resolve) => (release = resolve))
+      }
+      return res
+    }) as never
+    try {
+      await revoke('scratch')
+      // Before it lands, a second refresh (an edit) sees ci-release held by alice alone and wins.
+      server.assignments.t1 = [{ principal_type: 'user', principal_id: 'u1', principal_name: 'alice' }]
+      buttonByLabel('Edit: ci-publish')!.click()
+      await flushPromises()
+      await typeInto(byId('perm-name'), 'ci-release')
+      await submitForm()
+      expect(row(wrapper, 'ci-release').text()).toContain('alice')
+      expect(row(wrapper, 'ci-release').text()).not.toContain('devs')
+
+      release()
+      await flushPromises()
+      expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+      expect(row(wrapper, 'ci-release').text()).toContain('alice')
+      expect(row(wrapper, 'ci-release').text()).not.toContain('devs')
+    } finally {
+      globalThis.fetch = inner
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps the table and its actions when the assignments of a target cannot be read', async () => {
+    startServer()
+    const inner = globalThis.fetch
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === '/api/v1/permission-targets/t1/assignments' ? json({ error: 'permission target not found' }, 404) : inner(input, init)) as never
+    try {
+      const wrapper = await mountPage()
+
+      expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+      expect(row(wrapper, 'ci-publish').text()).toContain('Unavailable')
+      expect(row(wrapper, 'admin-all').text()).not.toContain('Unavailable')
+      expect(buttonByLabel('Revoke: ci-publish')).not.toBeNull()
+      wrapper.unmount()
+    } finally {
+      globalThis.fetch = inner
+    }
+  })
+})
+
 describe('PermissionsPage edit', () => {
   it('opens the form filled with the target and PATCHes only what changed', async () => {
     const server = startServer()

@@ -19,6 +19,7 @@ import type {
   GetApiV1UsersByIdGroupsResponses,
   GetApiV1UsersResponses,
   Group,
+  PatchApiV1PermissionTargetsByIdResponses,
   PatchApiV1UsersByIdResponses,
   PostApiV1GroupsResponses,
   PostApiV1UsersResponses,
@@ -205,6 +206,84 @@ function permissionAssignments({ state }: DemoRequest, target: DemoPermissionTar
   }
 }
 
+const ACTIONS = ['read', 'write', 'delete', 'manage', 'annotate'] as const
+const SEEDED_TARGETS = ['admin-all', 'anonymous-read']
+
+/** Drops the assignments a deleted user or group leaves behind: the type is part of the match, a group and a user can share a name. */
+function dropAssignments(state: DemoState, principal_type: 'user' | 'group', name: string | undefined): void {
+  for (const target of state.permissionTargets) {
+    target.assignments = target.assignments.filter((a) => !(a.principal_type === principal_type && a.name === name))
+  }
+}
+
+function withTarget(handler: (req: DemoRequest, target: DemoPermissionTarget) => unknown): (req: DemoRequest) => unknown {
+  return (req) => {
+    const target = req.state.permissionTargets.find((p) => p.id === req.params.id)
+    return target ? handler(req, target) : failure(404, 'permission target not found', 'not_found')
+  }
+}
+
+type TargetPatch = Partial<Pick<DemoPermissionTarget, 'name' | 'repository_filter' | 'path_pattern' | 'actions'>>
+
+function updateTarget({ state, body }: DemoRequest, target: DemoPermissionTarget): Ok<PatchApiV1PermissionTargetsByIdResponses> | Response {
+  if (SEEDED_TARGETS.includes(target.name ?? '')) {
+    return failure(409, 'the built-in admin-all and anonymous-read permission targets cannot be changed or deleted', 'conflict')
+  }
+  const patch = (body ?? {}) as TargetPatch
+  const name = patch.name?.trim()
+  if (patch.name !== undefined && !name) return failure(400, 'name is required', 'validation_failed')
+  for (const field of ['repository_filter', 'path_pattern'] as const) {
+    if (patch[field] === '') return failure(400, `${field} is required (use '*' to match everything)`, 'validation_failed')
+  }
+  if (patch.actions !== undefined) {
+    const bad = patch.actions.find((a) => !ACTIONS.includes(a))
+    if (patch.actions.length === 0) return failure(400, 'actions must contain at least one of read, write, delete, manage, annotate', 'validation_failed')
+    if (bad) return failure(400, `invalid action: ${bad}; must be one of read, write, delete, manage, annotate`, 'validation_failed')
+  }
+  if (name && state.permissionTargets.some((p) => p !== target && p.name === name)) {
+    return failure(409, 'a permission target with this name already exists', 'conflict')
+  }
+  Object.assign(
+    target,
+    Object.fromEntries(
+      Object.entries({ name, repository_filter: patch.repository_filter, path_pattern: patch.path_pattern, actions: patch.actions }).filter(([, v]) => v !== undefined),
+    ),
+    { updated_at: new Date().toISOString() },
+  )
+  const { assignments: _assignments, ...view } = target
+  return view
+}
+
+/** The user or group an assignment request names, or the refusal the server sends for a malformed or unknown principal. */
+function principalOf(state: DemoState, type: unknown, id: unknown): { name: string } | Response {
+  if (type !== 'user' && type !== 'group') return failure(400, "principal_type must be 'user' or 'group'", 'validation_failed')
+  if (typeof id !== 'string' || !id) return failure(400, 'principal_id must be a user or group id', 'validation_failed')
+  const found = type === 'user' ? state.users.find((u) => u.id === id)?.username : state.groups.find((g) => g.id === id)?.name
+  return found ? { name: found } : failure(404, `${type} not found`, 'not_found')
+}
+
+function assign({ state, body }: DemoRequest, target: DemoPermissionTarget): Response | undefined {
+  const { principal_type, principal_id } = (body ?? {}) as { principal_type?: string; principal_id?: string }
+  const principal = principalOf(state, principal_type, principal_id)
+  if (principal instanceof Response) return principal
+  if (!target.assignments.some((a) => a.principal_type === principal_type && a.name === principal.name)) {
+    target.assignments.push({ principal_type: principal_type as 'user' | 'group', name: principal.name })
+  }
+}
+
+function unassign({ state, query }: DemoRequest, target: DemoPermissionTarget): Response | undefined {
+  const type = query.get('principal_type')
+  const principal = principalOf(state, type, query.get('principal_id'))
+  if (principal instanceof Response) return principal
+  const held = (a: DemoPermissionTarget['assignments'][number]) => a.principal_type === type && a.name === principal.name
+  // Whoever holds `manage` is an admin: the last such assignment stays.
+  const remaining = state.permissionTargets.filter((p) => p.actions?.includes('manage')).flatMap((p) => p.assignments.filter((a) => p !== target || !held(a)))
+  if (target.actions?.includes('manage') && target.assignments.some(held) && remaining.length === 0) {
+    return failure(409, 'cannot remove the last enabled admin', 'conflict')
+  }
+  target.assignments = target.assignments.filter((a) => !held(a))
+}
+
 export const accessRoutes: DemoRoute[] = [
   ['GET', '/api/v1/users', listUsers],
   ['POST', '/api/v1/users', createUser],
@@ -214,6 +293,7 @@ export const accessRoutes: DemoRoute[] = [
     '/api/v1/users/:id',
     withUser(({ state }, user) => {
       state.users = state.users.filter((u) => u !== user)
+      dropAssignments(state, 'user', user.username)
     }),
   ],
   ['GET', '/api/v1/users/:id/groups', withUser(userGroups)],
@@ -224,6 +304,7 @@ export const accessRoutes: DemoRoute[] = [
     '/api/v1/groups/:id',
     withGroup(({ state }, group) => {
       state.groups = state.groups.filter((g) => g !== group)
+      dropAssignments(state, 'group', group.name)
     }),
   ],
   ['GET', '/api/v1/groups/:id/members', withGroup(groupMembers)],
@@ -232,14 +313,10 @@ export const accessRoutes: DemoRoute[] = [
     '/api/v1/permission-targets',
     ({ state }): Ok<GetApiV1PermissionTargetsResponses> => ({ data: state.permissionTargets.map(({ assignments: _assignments, ...target }) => target) }),
   ],
-  [
-    'GET',
-    '/api/v1/permission-targets/:id/assignments',
-    (req) => {
-      const target = req.state.permissionTargets.find((p) => p.id === req.params.id)
-      return target ? permissionAssignments(req, target) : failure(404, 'permission target not found', 'not_found')
-    },
-  ],
+  ['PATCH', '/api/v1/permission-targets/:id', withTarget(updateTarget)],
+  ['GET', '/api/v1/permission-targets/:id/assignments', withTarget(permissionAssignments)],
+  ['POST', '/api/v1/permission-targets/:id/assignments', withTarget(assign)],
+  ['DELETE', '/api/v1/permission-targets/:id/assignments', withTarget(unassign)],
   ['GET', '/api/v1/projects', listProjects],
   ['GET', '/api/v1/projects/:project', withProject((req, p) => projectView(req.state, p))],
   ['GET', '/api/v1/projects/:project/repositories', withProject(projectRepositories)],

@@ -19,6 +19,8 @@ interface Server {
   calls: Call[]
   groups: { id: string; name: string; created_at: string }[]
   members: Record<string, string[]>
+  /** Answers every permission-target read with this status. */
+  permissionsStatus?: number
   /** Fails the next mutating request whose URL matches with this status and message. */
   failNext?: { match: RegExp; status: number; error: string }
 }
@@ -46,7 +48,7 @@ const ASSIGNMENTS: Record<string, { principal_type: string; principal_id: string
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
-function startServer(init: Partial<Pick<Server, 'groups' | 'members'>> = {}): Server {
+function startServer(init: Partial<Pick<Server, 'groups' | 'members' | 'permissionsStatus'>> = {}): Server {
   const server: Server = {
     calls: [],
     groups: init.groups ?? [
@@ -54,6 +56,7 @@ function startServer(init: Partial<Pick<Server, 'groups' | 'members'>> = {}): Se
       { id: 'g2', name: 'admins', created_at: '2026-01-01T00:00:00Z' },
     ],
     members: init.members ?? { g1: ['u1'], g2: [] },
+    permissionsStatus: init.permissionsStatus,
   }
   spyOn(globalThis, 'fetch').mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
@@ -89,6 +92,7 @@ function startServer(init: Partial<Pick<Server, 'groups' | 'members'>> = {}): Se
       server.groups = server.groups.filter((g) => g.id !== del[1])
       return new Response(null, { status: 204 })
     }
+    if (server.permissionsStatus && url.startsWith('/api/v1/permission-targets')) return json({ error: 'boom' }, server.permissionsStatus)
     if (url === '/api/v1/permission-targets') return json({ data: TARGETS })
     const assignments = /^\/api\/v1\/permission-targets\/([^/]+)\/assignments$/.exec(url)
     if (assignments) return json({ data: ASSIGNMENTS[assignments[1]!] ?? [] })
@@ -168,6 +172,18 @@ describe('GroupsPage list', () => {
     expect(devs!.text()).not.toContain('only-alice')
     expect(admins!.text()).not.toContain('read-all')
     expect(admins!.text()).not.toContain('ci-publish')
+    wrapper.unmount()
+  })
+
+  it('keeps the groups and their actions when the permission overview cannot be read', async () => {
+    startServer({ permissionsStatus: 500 })
+    const wrapper = await mountPage()
+
+    const [admins, devs] = wrapper.findAll('tbody tr')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+    expect(admins!.text()).toContain('Unavailable')
+    expect(devs!.text()).toContain('Unavailable')
+    expect(devs!.find('button[aria-label$=": devs"]').exists()).toBe(true)
     wrapper.unmount()
   })
 

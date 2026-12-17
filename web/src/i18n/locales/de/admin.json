@@ -201,6 +201,7 @@
   "adm.permissions.column.paths": "Pfade",
   "adm.permissions.column.actions": "Aktionen",
   "adm.permissions.column.assignedTo": "Zugewiesen an",
+  "adm.permissions.unavailable": "Nicht verfügbar",
   "adm.permissions.eyebrow": "Berechtigung",
   "adm.permissions.createTitle": "Berechtigungsziel erstellen",
   "adm.permissions.editTitle": "Berechtigungsziel bearbeiten",

@@ -200,6 +200,7 @@
   "adm.permissions.column.paths": "경로",
   "adm.permissions.column.actions": "작업",
   "adm.permissions.column.assignedTo": "할당 대상",
+  "adm.permissions.unavailable": "사용할 수 없음",
   "adm.permissions.eyebrow": "권한",
   "adm.permissions.createTitle": "권한 대상 만들기",
   "adm.permissions.editTitle": "권한 대상 편집",

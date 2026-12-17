@@ -203,6 +203,7 @@
   "adm.permissions.column.paths": "Ścieżki",
   "adm.permissions.column.actions": "Akcje",
   "adm.permissions.column.assignedTo": "Przypisano do",
+  "adm.permissions.unavailable": "Niedostępne",
   "adm.permissions.eyebrow": "Uprawnienie",
   "adm.permissions.createTitle": "Utwórz cel uprawnień",
   "adm.permissions.editTitle": "Edytuj cel uprawnień",

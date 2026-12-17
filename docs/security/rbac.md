@@ -34,13 +34,13 @@ Two targets are seeded by the first migration:
 
 ### Managing targets in the web UI
 
-**Admin > Permissions** lists every target with the users and groups it is assigned to. Each row has three actions:
+**Settings > Permissions** lists every target with the users and groups it is assigned to. Each row has three actions:
 
 - **Edit** changes the name, filters and actions of a target (`PATCH /api/v1/permission-targets/{id}`). `admin-all` and `anonymous-read` have no edit and the server refuses to change them.
 - **Manage assignments** shows the users and groups holding the target and lets you assign it to another user or group or take it away from one (`/api/v1/permission-targets/{id}/assignments`). Removing the assignment that makes the last enabled admin an admin is refused.
 - **Revoke** deletes the target.
 
-The **Permission targets** column of **Admin > Groups** shows the targets assigned to each group, and **Direct permissions** on **Admin > Users** the targets assigned to that user themselves. The users list does not resolve group grants: a user also holds everything their groups hold.
+The **Permission targets** column of **Settings > Groups** shows the targets assigned to each group, and **Direct permissions** on **Settings > Users** the targets assigned to that user themselves. The users list does not resolve group grants: a user also holds everything their groups hold.
 
 ## Which action a request needs
 
@@ -107,7 +107,7 @@ A **service account** is a non-human principal for automation.
 
 - It has a name and a description, but no password and no email. It cannot sign in to the web UI and is not listed with the users.
 - Otherwise it behaves like a user: you assign permission targets to it (`principal_type: "user"` with its id), it can be a member of groups and hold [project roles](projects.md), and it owns API tokens (`/api/v1/users/{id}/tokens`; deploy tokens are the useful kind).
-- Admins manage service accounts under `/api/v1/service-accounts` or **Admin > Service accounts**. Creating, changing and deleting are audited as `service_account.created`, `service_account.updated` and `service_account.deleted`.
+- Admins manage service accounts under `/api/v1/service-accounts` or **Settings > Service accounts**. Creating, changing and deleting are audited as `service_account.created`, `service_account.updated` and `service_account.deleted`.
 - Disabling one makes its tokens fail at once. Deleting one removes its tokens, assignments, memberships and [trust policies](../integrations/ci.md#tokenless-ci-oidc-token-exchange).
 
 The usual home of a service account is a [CI OIDC trust policy](../integrations/ci.md#tokenless-ci-oidc-token-exchange), which lets a CI job obtain a short-lived token without a stored secret.

@@ -200,6 +200,7 @@
   "adm.permissions.column.paths": "路径",
   "adm.permissions.column.actions": "操作",
   "adm.permissions.column.assignedTo": "分配给",
+  "adm.permissions.unavailable": "不可用",
   "adm.permissions.eyebrow": "权限",
   "adm.permissions.createTitle": "创建权限目标",
   "adm.permissions.editTitle": "编辑权限目标",

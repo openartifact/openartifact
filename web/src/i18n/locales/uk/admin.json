@@ -203,6 +203,7 @@
   "adm.permissions.column.paths": "Шляхи",
   "adm.permissions.column.actions": "Дії",
   "adm.permissions.column.assignedTo": "Призначено",
+  "adm.permissions.unavailable": "Недоступно",
   "adm.permissions.eyebrow": "Дозвіл",
   "adm.permissions.createTitle": "Створити ціль дозволу",
   "adm.permissions.editTitle": "Редагувати ціль дозволу",
