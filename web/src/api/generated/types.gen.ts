@@ -7131,6 +7131,10 @@ export type GetApiV1RepositoriesByNameSecuritySummaryData = {
          * Only this version of the package; needs `package_name`.
          */
         version?: string;
+        /**
+         * Docker manifest digest whose results are counted too (repeatable, at most 32): an image is scanned from its SBOM under its manifest digest, not under a package and version.
+         */
+        digest?: Array<string>;
     };
     url: '/api/v1/repositories/{name}/security/summary';
 };
@@ -10053,7 +10057,7 @@ export type GetApiV1RepositoriesByNameActivityData = {
     };
     query?: {
         /**
-         * Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only).
+         * Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine`, `scans` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only).
          */
         category?: string;
         /**

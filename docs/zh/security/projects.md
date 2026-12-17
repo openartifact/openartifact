@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 530937b6a521422edcd59b8c11418fde544208c874e4c903d065d1da4b1c150a -->
+<!-- English source sha256: 495817391078c78696894d279a945e0b8fd93638ca4bfe4832ab6fd2b6b95ef9 -->
 
 # 项目
 
@@ -151,7 +151,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 - 最新在前,键集分页,和管理员日志一样:`per_page`(默认 25,最多 100)、`cursor`(上一个 `next_cursor`)、`has_more`。没有总计,也从不对行计数。`actor` 和 `action` 是大小写不敏感的子串过滤器。
 - 条目带有 `id`、`timestamp`、`action`、`actor`(用户或令牌名称)、`actor_type`、`message`、`resource_type`、`resource_id` 和 `repository_id`。它们绝不带有客户端 IP 地址:那留在管理员日志中。
 - 条目还带有 `actor_name` 和 `subject`(与[管理员审计日志](../operations/monitoring.md#审计日志)相同的已解析名称)。`GET /repositories/{name}/activity?category=&package_name=&version=&cursor=&limit=` 返回单个仓库的时间线,最新在前,仅键集分页(`{data, per_page, has_more, next_cursor}`,没有计数),仓库页面的 **Activity** 标签页按天分组显示它,并按事件类型提供过滤器。任何能读取该仓库的人都可以调用它;看到什么取决于他们在该仓库上的角色:
-  - 读者(任何能读取该仓库的人,包括公开仓库的匿名调用者)看到制品事件:`uploads`、`deletions`、`trash`、`promotions`(进入或离开某个晋级阶段)和 `quarantine`。不带 `category` 时他们正好得到这些;请求管理员类别会得到 `403`。
+  - 读者(任何能读取该仓库的人,包括公开仓库的匿名调用者)看到制品事件:`uploads`、`deletions`、`trash`、`promotions`(进入或离开某个晋级阶段)、`quarantine` 和 `scans`(检测到和已解决的漏洞发现)。不带 `category` 时他们正好得到这些;请求管理员类别会得到 `403`。
   - 仓库管理员(全局管理员、项目维护者或所有者、委托仓库管理员)还能看到 `settings`(`repository.created`、`repository.updated`,后者列出被更改字段的名称,绝不列出它们的值)、`cleanup`(策略更改、已启动的运行,以及每次删除内容的运行结果及计数)、`curation`(`curation.rule_created`、`curation.rule_updated`、`curation.rule_deleted`;管控模式的更改是 `settings` 事件)和 `federation`,并且可以按 `actor` 过滤。
   - 匿名调用者得到的条目不带 `actor` 和 `actor_name`,并且不能按 `actor` 过滤(`403`)。客户端地址永不返回。
   - `package_name` 和 `version` 只匹配记录了软件包版本的事件。

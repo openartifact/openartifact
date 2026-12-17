@@ -871,11 +871,18 @@ func (p *VulnStore) SecurityHealthStats(ctx context.Context) (*models.SecurityHe
 
 // RepoSecuritySummary returns the counts-only security state of a repository,
 // narrowed to a package (and version) when given.
-func (p *VulnStore) RepoSecuritySummary(ctx context.Context, repoID, packageName, version string) (*models.RepoSecuritySummary, error) {
+func (p *VulnStore) RepoSecuritySummary(
+	ctx context.Context, repoID, packageName, version string, digests []string,
+) (*models.RepoSecuritySummary, error) {
+	if digests == nil {
+		digests = []string{} // ANY of a NULL array matches nothing either, but keep the parameter typed
+	}
+
 	r, err := p.q.RepoSecuritySummary(ctx, dbsqlc.RepoSecuritySummaryParams{
 		RepositoryID:   repoID,
 		PackageName:    optionalText(packageName),
 		PackageVersion: optionalText(version),
+		ArtifactIds:    digests,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("repository security summary: %w", err)

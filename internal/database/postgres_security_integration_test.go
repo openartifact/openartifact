@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -166,6 +167,88 @@ func TestSecurityFindings_ListOrderAndContent(t *testing.T) {
 	}
 
 	checkFindingDetails(t, f, byID)
+}
+
+func TestSecurityFindings_DockerImageUsesTaggedName(t *testing.T) {
+	f := newSecurityFixture(t)
+	repoID := seedRepo(t, f.db, "docker-main", "docker")
+	digest := "sha256:" + strings.Repeat("a", 64)
+	refID := mustScan[string](t, f.db, `INSERT INTO artifact_refs (repository_id, artifact_path, format)
+		VALUES ($1, $2, 'docker') RETURNING id`, repoID, digest)
+	jobID := mustScan[string](t, f.db, `INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, completed_at, created_at)
+		VALUES ($1, 'vuln', 'osv', 'completed', now(), now()) RETURNING id`, refID)
+	resultID := mustScan[string](t, f.db, `INSERT INTO vuln_results (scan_job_id, vulnerabilities, vuln_count, critical_count,
+		high_count, medium_count, low_count, package_name, package_version, ecosystem)
+		VALUES ($1, '[{"id":"GHSA-1234","severity":"CRITICAL"}]', 1, 1, 0, 0, 0, $2, '', 'docker') RETURNING id`,
+		jobID, digest)
+	mustExec(t, f.db, `INSERT INTO docker_tags (repository_id, image, name, manifest_digest) VALUES ($1, 'team/api', 'stable', $2)`,
+		repoID, digest)
+
+	untaggedDigest := "sha256:" + strings.Repeat("b", 64)
+	untaggedRefID := mustScan[string](t, f.db, `INSERT INTO artifact_refs (repository_id, artifact_path, format)
+		VALUES ($1, $2, 'docker') RETURNING id`, repoID, untaggedDigest)
+	untaggedJobID := mustScan[string](
+		t,
+		f.db,
+		`INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, completed_at, created_at)
+		VALUES ($1, 'vuln', 'osv', 'completed', now(), now()) RETURNING id`,
+		untaggedRefID,
+	)
+	untaggedResultID := mustScan[string](t, f.db, `INSERT INTO vuln_results (scan_job_id, vulnerabilities, vuln_count, critical_count,
+		high_count, medium_count, low_count, package_name, package_version, ecosystem)
+		VALUES ($1, '[{"id":"GHSA-5678","severity":"HIGH"}]', 1, 0, 1, 0, 0, $2, '', 'docker') RETURNING id`,
+		untaggedJobID, untaggedDigest)
+
+	uuidArtifactID := "00000000-0000-4000-8000-000000000001"
+	uuidRefID := mustScan[string](t, f.db, `INSERT INTO artifact_refs (repository_id, artifact_path, format)
+		VALUES ($1, $2, 'docker') RETURNING id`, repoID, uuidArtifactID)
+	uuidJobID := mustScan[string](t, f.db, `INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, completed_at, created_at)
+		VALUES ($1, 'vuln', 'osv', 'completed', now(), now()) RETURNING id`, uuidRefID)
+	uuidResultID := mustScan[string](t, f.db, `INSERT INTO vuln_results (scan_job_id, vulnerabilities, vuln_count, critical_count,
+		high_count, medium_count, low_count, package_name, package_version, ecosystem)
+		VALUES ($1, '[{"id":"GHSA-UUID","severity":"LOW"}]', 1, 0, 0, 0, 1, $2, '', 'docker') RETURNING id`,
+		uuidJobID, uuidArtifactID)
+	// The listing id of a tag resolves to the tag's image and name.
+	mustExec(t, f.db, `INSERT INTO docker_tags (id, repository_id, image, name, manifest_digest) VALUES ($1, $2, 'team/web', 'v1', $3)`,
+		uuidArtifactID, repoID, "sha256:"+strings.Repeat("c", 64))
+
+	// A UUID that names no tag (a purged one) resolves to nothing.
+	orphanArtifactID := "00000000-0000-4000-8000-000000000002"
+	orphanResultID := seedVulnResult(t, f.db, seedScanJob(t, f.db, repoID, orphanArtifactID, "vuln", "osv", "completed", f.now),
+		`[{"id":"GHSA-ORPHAN","severity":"LOW"}]`,
+		0, 0, 0, 1, false)
+	mustExec(t, f.db, `UPDATE vuln_results SET package_name = $2, ecosystem = 'docker' WHERE id = $1`, orphanResultID, orphanArtifactID)
+
+	page := listAll(t, f, models.FindingListParams{Types: []string{models.FindingVuln}})
+	foundTagged, foundUntagged, foundUUID, foundOrphan := false, false, false, false
+	for _, finding := range page.Findings {
+		switch finding.ID {
+		case resultID:
+			foundTagged = true
+			if finding.PackageName != "docker-main/team/api" || finding.PackageVersion != "stable" || finding.ArtifactID != digest {
+				t.Fatalf("Docker finding = %+v, want docker-main/team/api@stable with artifact %s", finding, digest)
+			}
+		case untaggedResultID:
+			foundUntagged = true
+			if finding.PackageName != "" || finding.PackageVersion != "" {
+				t.Fatalf("untagged Docker finding = %+v, want no package name or version", finding)
+			}
+		case uuidResultID:
+			foundUUID = true
+			if finding.PackageName != "docker-main/team/web" || finding.PackageVersion != "v1" {
+				t.Fatalf("Docker UUID finding = %+v, want docker-main/team/web@v1", finding)
+			}
+		case orphanResultID:
+			foundOrphan = true
+			if finding.PackageName != "" || finding.PackageVersion != "" {
+				t.Fatalf("orphan Docker UUID finding = %+v, want no package name or version", finding)
+			}
+		}
+	}
+
+	if !foundTagged || !foundUntagged || !foundUUID || !foundOrphan {
+		t.Fatalf("findings found: tagged=%t, untagged=%t, uuid=%t, orphan=%t", foundTagged, foundUntagged, foundUUID, foundOrphan)
+	}
 }
 
 func checkFindingDetails(t *testing.T, f *securityFixture, byID map[string]*models.Finding) {
@@ -391,7 +474,7 @@ func TestRepoSecuritySummary(t *testing.T) {
 	f := newSecurityFixture(t)
 	ctx := context.Background()
 
-	s, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "", "")
+	s, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "", "", nil)
 	if err != nil {
 		t.Fatalf("summary: %v", err)
 	}
@@ -401,7 +484,7 @@ func TestRepoSecuritySummary(t *testing.T) {
 		t.Fatalf("repo A = %+v", s)
 	}
 
-	pkg, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "lodash", "4.0.0")
+	pkg, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "lodash", "4.0.0", nil)
 	if err != nil {
 		t.Fatalf("package summary: %v", err)
 	}
@@ -410,13 +493,58 @@ func TestRepoSecuritySummary(t *testing.T) {
 		t.Fatalf("lodash = %+v", pkg)
 	}
 
-	none, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "lodash", "9.9.9")
+	none, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "lodash", "9.9.9", nil)
 	if err != nil {
 		t.Fatalf("unknown version: %v", err)
 	}
 
 	if none.ScannedAt != nil || none.VulnCritical != 0 {
 		t.Fatalf("unknown version = %+v", none)
+	}
+}
+
+// A docker image is scanned from its SBOM under its manifest digest, not under
+// a package and version: the summary of a version counts the digests it is given.
+func TestRepoSecuritySummary_ImageDigests(t *testing.T) {
+	f := newSecurityFixture(t)
+	ctx := context.Background()
+
+	digest := "sha256:" + strings.Repeat("ab", 32)
+	job := seedScanJob(t, f.db, f.repoA, digest, "vuln", "osv,trivy", "completed", f.now.Add(-30*time.Second))
+	seedVulnResult(t, f.db, job, `[{"id":"CVE-1","severity":"HIGH"},{"id":"CVE-2","severity":"HIGH"}]`, 0, 2, 0, 0, false)
+
+	without, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "app/web", "1.0", nil)
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+
+	if without.VulnHigh != 0 || without.ScannedAt != nil {
+		t.Fatalf("without digests = %+v, want nothing", without)
+	}
+
+	with, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "app/web", "1.0", []string{digest})
+	if err != nil {
+		t.Fatalf("summary with digest: %v", err)
+	}
+
+	if with.VulnHigh != 2 || with.ScannedAt == nil || !with.ScannedAt.Equal(f.now.Add(-30*time.Second)) {
+		t.Fatalf("with digest = %+v", with)
+	}
+
+	// The package's own results are still counted next to the image's.
+	both, err := f.pg.RepoSecuritySummary(ctx, f.repoA, "lodash", "4.0.0", []string{digest})
+	if err != nil {
+		t.Fatalf("summary of both: %v", err)
+	}
+
+	if both.VulnCritical != 1 || both.VulnHigh != 3 {
+		t.Fatalf("lodash + image = %+v", both)
+	}
+
+	// A digest of another repository counts nothing here.
+	other, err := f.pg.RepoSecuritySummary(ctx, f.repoB, "app/web", "1.0", []string{digest})
+	if err != nil || other.VulnHigh != 0 {
+		t.Fatalf("other repository = %+v, %v", other, err)
 	}
 }
 

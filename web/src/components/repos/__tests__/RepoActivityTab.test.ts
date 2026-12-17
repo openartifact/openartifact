@@ -118,9 +118,9 @@ describe('RepoActivityTab', () => {
     expect(row.text()).toContain('removed 5 versions')
   })
 
-  it('offers the operational filters only to admins', async () => {
+  it('offers scans to readers and operational filters only to admins', async () => {
     const reader = await mountTab(() => json(page([])))
-    expect(reader.findAll('[data-category]').map((b) => b.attributes('data-category'))).toEqual(['', 'uploads', 'deletions', 'trash', 'promotions', 'quarantine'])
+    expect(reader.findAll('[data-category]').map((b) => b.attributes('data-category'))).toEqual(['', 'uploads', 'deletions', 'trash', 'promotions', 'quarantine', 'scans'])
     reader.unmount()
 
     const admin = await mountTab(() => json(page([])), { admin: true })

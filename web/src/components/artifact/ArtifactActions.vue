@@ -133,6 +133,7 @@ const canDelete = computed(
   () => ctx.caps.value.remove && ctx.repository.value?.repo_type === 'hosted' && supportsPackageDelete(ctx.format.value),
 )
 const fileIds = computed(() => entry.value?.files.map((f) => f.id) ?? [])
+const quarantineIds = computed(() => [...fileIds.value, ...ctx.imageDigests.value])
 
 const downloading = ref(false)
 async function download(): Promise<void> {
@@ -163,7 +164,7 @@ async function copyPermalink(): Promise<void> {
 // The Undo toast outlives the page: it re-applies to the repo and files captured here.
 async function applyQuarantine(flag: boolean, undo: boolean, target?: { repo: string; ids: string[]; version: string }): Promise<void> {
   const current = entry.value
-  const resolved = target ?? (current ? { repo: ctx.repoName.value, ids: [...fileIds.value], version: current.version } : undefined)
+  const resolved = target ?? (current ? { repo: ctx.repoName.value, ids: [...quarantineIds.value], version: current.version } : undefined)
   if (!resolved) return
   const { repo, ids, version } = resolved
   try {

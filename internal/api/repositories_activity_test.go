@@ -131,10 +131,10 @@ func raReader() *auth.Principal {
 var raReaderActions = []string{
 	audit.ActionArtifactDeleted, audit.ActionArtifactPromoted, audit.ActionArtifactPurged, audit.ActionArtifactQuarantined,
 	audit.ActionArtifactReleased, audit.ActionArtifactRestored, audit.ActionArtifactUploaded, audit.ActionBundlePromoted,
-	audit.ActionRepositoryRestored,
+	audit.ActionRepositoryRestored, audit.ActionScanVulnDetected, audit.ActionScanVulnResolved,
 }
 
-func TestRepoActivityReaderSeesOnlyArtifactEvents(t *testing.T) {
+func TestRepoActivityReaderSeesArtifactAndScanEvents(t *testing.T) {
 	db := newRepoActivityDB()
 
 	code, body := serveRepoActivity(t, db, raReader(), "/api/v1/repositories/libs/activity")
@@ -219,6 +219,13 @@ func TestRepoActivityCategoryFilter(t *testing.T) {
 	if code, _ := serveRepoActivity(t, db, raAdmin(), "/api/v1/repositories/libs/activity?category=curation"); code != http.StatusOK ||
 		!slices.Equal(db.params.Actions, wantCuration) {
 		t.Errorf("admin curation: status = %d, actions = %v", code, db.params.Actions)
+	}
+
+	db = newRepoActivityDB()
+	wantScans := []string{audit.ActionScanVulnDetected, audit.ActionScanVulnResolved}
+	if code, _ := serveRepoActivity(t, db, raReader(), "/api/v1/repositories/libs/activity?category=scans"); code != http.StatusOK ||
+		!slices.Equal(db.params.Actions, wantScans) {
+		t.Errorf("reader scans: status = %d, actions = %v", code, db.params.Actions)
 	}
 
 	if code, _ := serveRepoActivity(

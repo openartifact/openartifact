@@ -8,6 +8,9 @@
 -- Non-vuln kinds have kev_count 0, max_epss NULL and metadata_only false. The caller asks for one row more than the page size. Titles are read
 -- for the page rows only.
 --
+-- Docker image scan results are keyed by manifest digest; resolve their
+-- displayed package name and version from a live tag after paging.
+--
 -- A result of a scan started from a package page is
 -- recorded against the package row id, so the view's package_name is that id.
 -- The text filter (q) then matches the package's resolved name and version:
@@ -39,7 +42,15 @@ WITH q_candidates AS MATERIALIZED (
     WHERE (p.name || '@' || p.version) ILIKE sqlc.narg('q')::text
 )
 SELECT p.kind, p.id, p.repository_id, p.repository_name, p.repository_format, p.artifact_id,
-       p.package_name, p.package_version, p.scanner, p.scan_status, p.critical, p.high, p.medium, p.low,
+       CASE WHEN docker_tag.package_name IS NOT NULL THEN docker_tag.package_name
+            WHEN p.repository_format = 'docker' AND p.package_name = p.artifact_id
+                 AND p.artifact_id ~ '^sha256:[0-9a-f]{64}$' THEN ''
+            ELSE p.package_name END::text AS package_name,
+       CASE WHEN docker_tag.package_name IS NOT NULL THEN docker_tag.package_version
+            WHEN p.repository_format = 'docker' AND p.package_name = p.artifact_id
+                 AND p.artifact_id ~ '^sha256:[0-9a-f]{64}$' THEN ''
+            ELSE p.package_version END::text AS package_version,
+       p.scanner, p.scan_status, p.critical, p.high, p.medium, p.low,
        p.quarantined, p.status, p.vex_rank, p.severity_rank, p.kev_count, p.max_epss, p.metadata_only, p.sort_rank, p.scanned_at,
        COALESCE((CASE p.kind
             WHEN 'vuln' THEN (SELECT v ->> 'id'
@@ -96,6 +107,18 @@ FROM (
     ORDER BY k.sort_rank DESC, sr.scanned_at DESC, sr.id
     LIMIT @page_limit::int
 ) p
+LEFT JOIN LATERAL (
+    SELECT CASE WHEN t.image = '' THEN p.repository_name ELSE p.repository_name || '/' || t.image END AS package_name,
+           t.name AS package_version
+    FROM docker_tags t
+    WHERE p.repository_format = 'docker'
+      AND p.package_name = p.artifact_id
+      AND t.repository_id = p.repository_id
+      AND t.manifest_digest = p.artifact_id
+      AND t.deleted_at IS NULL
+    ORDER BY t.updated_at DESC, t.name, t.id
+    LIMIT 1
+) docker_tag ON true
 ORDER BY p.sort_rank DESC, p.scanned_at DESC, p.id;
 
 -- name: SecurityFindingsSummary :many
@@ -172,7 +195,9 @@ LIMIT 1;
 
 -- name: RepoSecuritySummary :one
 -- Counts only, never finding details: the numbers of one repository, narrowed
--- to a package (and version) when given.
+-- to a package (and version) when given. The results of the docker manifest
+-- digests in artifact_ids (an image's SBOM scans, keyed by digest rather than
+-- by package and version) are counted with them.
 SELECT COALESCE(max(sr.scanned_at) FILTER (WHERE sr.scan_status IN ('completed', 'partial')), 'epoch'::timestamptz)::timestamptz AS scanned_at,
        COALESCE(sum(sr.critical) FILTER (WHERE sr.kind = 'vuln'), 0)::bigint AS vuln_critical,
        COALESCE(sum(sr.high) FILTER (WHERE sr.kind = 'vuln'), 0)::bigint AS vuln_high,
@@ -185,5 +210,8 @@ SELECT COALESCE(max(sr.scanned_at) FILTER (WHERE sr.scan_status IN ('completed',
        (count(*) FILTER (WHERE sr.quarantined))::bigint AS quarantined
 FROM security_results sr
 WHERE sr.repository_id = @repository_id::uuid
-  AND (sqlc.narg('package_name')::text IS NULL OR sr.package_name = sqlc.narg('package_name')::text)
-  AND (sqlc.narg('package_version')::text IS NULL OR sr.package_version = sqlc.narg('package_version')::text);
+  AND (
+        ((sqlc.narg('package_name')::text IS NULL OR sr.package_name = sqlc.narg('package_name')::text)
+         AND (sqlc.narg('package_version')::text IS NULL OR sr.package_version = sqlc.narg('package_version')::text))
+        OR sr.artifact_id = ANY(sqlc.arg(artifact_ids)::text[])
+      );

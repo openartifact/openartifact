@@ -459,7 +459,7 @@ func TestSecurityViewListsTheLatestVulnerabilityJobOnly(t *testing.T) {
 		t.Fatalf("%d vulnerability rows for one artifact, want the latest job's one", got)
 	}
 
-	sum, err := f.pg.RepoSecuritySummary(context.Background(), f.repo, "", "")
+	sum, err := f.pg.RepoSecuritySummary(context.Background(), f.repo, "", "", nil)
 	if err != nil {
 		t.Fatalf("RepoSecuritySummary: %v", err)
 	}

@@ -69,6 +69,7 @@ import { SBOM_FORMATS, deleteSbom, downloadSbom, generateSbom, getSbomDocument, 
 import { useArtifactContext } from '../../composables/useArtifact'
 import { useLocalList } from '../../composables/useLocalList'
 import { packagesFromCycloneDx, reportsOfVersion, type SbomPackage } from '../../lib/sbomGraph'
+import { subjectDigest } from '../../lib/attestations'
 import { useToastStore } from '../../stores/toast'
 import { t, tp } from '../../i18n'
 import { formatNumber } from '../../lib/intl'
@@ -86,7 +87,17 @@ const columns: ListColumn[] = [
 
 const error = ref('')
 const fileIds = computed(() => ctx.entry.value?.files.map((f) => f.id) ?? [])
-const fileNames = computed(() => new Map((ctx.entry.value?.files ?? []).map((f) => [f.id, f.filename || ctx.pkgName.value])))
+// A docker image's reports are keyed by its manifest digest: name them like the file that digest belongs to.
+const fileNames = computed(
+  () =>
+    new Map(
+      (ctx.entry.value?.files ?? []).flatMap((f) => {
+        const name = ctx.format.value === 'docker' ? ctx.pkgName.value : f.filename || ctx.pkgName.value
+        const digest = subjectDigest(f.sha256)
+        return digest ? [[f.id, name], [digest, name]] : [[f.id, name]]
+      }),
+    ),
+)
 const fileName = (id: string): string => fileNames.value.get(id) ?? id
 
 const { list, all, refresh: reload } = useLocalList({
@@ -94,7 +105,8 @@ const { list, all, refresh: reload } = useLocalList({
   load: async (): Promise<SbomItem[]> => {
     error.value = ''
     try {
-      return reportsOfVersion(await listSboms(ctx.repoName.value), fileIds.value)
+      // A docker image's SBOMs (pushed with it or attached later) are kept under its manifest digest.
+      return reportsOfVersion(await listSboms(ctx.repoName.value), [...fileIds.value, ...ctx.imageDigests.value])
     } catch (err) {
       error.value = err instanceof Error ? err.message : String(err)
       return []

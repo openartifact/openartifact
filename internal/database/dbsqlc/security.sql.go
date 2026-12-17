@@ -57,7 +57,15 @@ WITH q_candidates AS MATERIALIZED (
     WHERE (p.name || '@' || p.version) ILIKE $14::text
 )
 SELECT p.kind, p.id, p.repository_id, p.repository_name, p.repository_format, p.artifact_id,
-       p.package_name, p.package_version, p.scanner, p.scan_status, p.critical, p.high, p.medium, p.low,
+       CASE WHEN docker_tag.package_name IS NOT NULL THEN docker_tag.package_name
+            WHEN p.repository_format = 'docker' AND p.package_name = p.artifact_id
+                 AND p.artifact_id ~ '^sha256:[0-9a-f]{64}$' THEN ''
+            ELSE p.package_name END::text AS package_name,
+       CASE WHEN docker_tag.package_name IS NOT NULL THEN docker_tag.package_version
+            WHEN p.repository_format = 'docker' AND p.package_name = p.artifact_id
+                 AND p.artifact_id ~ '^sha256:[0-9a-f]{64}$' THEN ''
+            ELSE p.package_version END::text AS package_version,
+       p.scanner, p.scan_status, p.critical, p.high, p.medium, p.low,
        p.quarantined, p.status, p.vex_rank, p.severity_rank, p.kev_count, p.max_epss, p.metadata_only, p.sort_rank, p.scanned_at,
        COALESCE((CASE p.kind
             WHEN 'vuln' THEN (SELECT v ->> 'id'
@@ -114,6 +122,18 @@ FROM (
     ORDER BY k.sort_rank DESC, sr.scanned_at DESC, sr.id
     LIMIT $19::int
 ) p
+LEFT JOIN LATERAL (
+    SELECT CASE WHEN t.image = '' THEN p.repository_name ELSE p.repository_name || '/' || t.image END AS package_name,
+           t.name AS package_version
+    FROM docker_tags t
+    WHERE p.repository_format = 'docker'
+      AND p.package_name = p.artifact_id
+      AND t.repository_id = p.repository_id
+      AND t.manifest_digest = p.artifact_id
+      AND t.deleted_at IS NULL
+    ORDER BY t.updated_at DESC, t.name, t.id
+    LIMIT 1
+) docker_tag ON true
 ORDER BY p.sort_rank DESC, p.scanned_at DESC, p.id
 `
 
@@ -173,6 +193,9 @@ type ListSecurityFindingsRow struct {
 // rank); priority_rank is always the exploit rank (the priority filter).
 // Non-vuln kinds have kev_count 0, max_epss NULL and metadata_only false. The caller asks for one row more than the page size. Titles are read
 // for the page rows only.
+//
+// Docker image scan results are keyed by manifest digest; resolve their
+// displayed package name and version from a live tag after paging.
 //
 // A result of a scan started from a package page is
 // recorded against the package row id, so the view's package_name is that id.
@@ -258,14 +281,18 @@ SELECT COALESCE(max(sr.scanned_at) FILTER (WHERE sr.scan_status IN ('completed',
        (count(*) FILTER (WHERE sr.quarantined))::bigint AS quarantined
 FROM security_results sr
 WHERE sr.repository_id = $1::uuid
-  AND ($2::text IS NULL OR sr.package_name = $2::text)
-  AND ($3::text IS NULL OR sr.package_version = $3::text)
+  AND (
+        (($2::text IS NULL OR sr.package_name = $2::text)
+         AND ($3::text IS NULL OR sr.package_version = $3::text))
+        OR sr.artifact_id = ANY($4::text[])
+      )
 `
 
 type RepoSecuritySummaryParams struct {
-	RepositoryID   string  `db:"repository_id" json:"repository_id"`
-	PackageName    *string `db:"package_name" json:"package_name"`
-	PackageVersion *string `db:"package_version" json:"package_version"`
+	RepositoryID   string   `db:"repository_id" json:"repository_id"`
+	PackageName    *string  `db:"package_name" json:"package_name"`
+	PackageVersion *string  `db:"package_version" json:"package_version"`
+	ArtifactIds    []string `db:"artifact_ids" json:"artifact_ids"`
 }
 
 type RepoSecuritySummaryRow struct {
@@ -282,9 +309,16 @@ type RepoSecuritySummaryRow struct {
 }
 
 // Counts only, never finding details: the numbers of one repository, narrowed
-// to a package (and version) when given.
+// to a package (and version) when given. The results of the docker manifest
+// digests in artifact_ids (an image's SBOM scans, keyed by digest rather than
+// by package and version) are counted with them.
 func (q *Queries) RepoSecuritySummary(ctx context.Context, arg RepoSecuritySummaryParams) (RepoSecuritySummaryRow, error) {
-	row := q.db.QueryRow(ctx, repoSecuritySummary, arg.RepositoryID, arg.PackageName, arg.PackageVersion)
+	row := q.db.QueryRow(ctx, repoSecuritySummary,
+		arg.RepositoryID,
+		arg.PackageName,
+		arg.PackageVersion,
+		arg.ArtifactIds,
+	)
 	var i RepoSecuritySummaryRow
 	err := row.Scan(
 		&i.ScannedAt,
