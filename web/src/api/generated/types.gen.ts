@@ -812,6 +812,53 @@ export type RecentPackage = {
 };
 
 /**
+ * The direct dependents of a package, one page.
+ */
+export type PackageDependents = {
+    /**
+     * The group:artifact the dependents declare.
+     */
+    package: string;
+    /**
+     * The declared-version filter of the request; empty when none.
+     */
+    version: string;
+    dependents: Array<PackageDependent>;
+    page: number;
+    limit: number;
+    /**
+     * Another page follows.
+     */
+    has_more: boolean;
+};
+
+/**
+ * A package version whose pom declares a dependency on the package asked about.
+ */
+export type PackageDependent = {
+    /**
+     * Listing row id of a pom of the dependent (GET .../packages/{id}).
+     */
+    id: string;
+    /**
+     * group:artifact of the dependent.
+     */
+    name: string;
+    /**
+     * Version of the dependent.
+     */
+    version: string;
+    /**
+     * The version or version range the pom declares; empty when the pom names none it states itself.
+     */
+    declared_version: string;
+    /**
+     * The Maven scope of the declaration (compile, runtime, test, ...).
+     */
+    scope: string;
+};
+
+/**
  * One package version with the metadata and dependencies its format stores. Formats store different things: metadata lists what the format's table holds, dependencies what it declares (see the endpoint description for the formats that store none).
  */
 export type PackageDetail = {
@@ -13123,6 +13170,61 @@ export type GetApiV1RepositoriesByNamePackagesByIdDownloadResponses = {
 };
 
 export type GetApiV1RepositoriesByNamePackagesByIdDownloadResponse = GetApiV1RepositoriesByNamePackagesByIdDownloadResponses[keyof GetApiV1RepositoriesByNamePackagesByIdDownloadResponses];
+
+export type GetApiV1RepositoriesByNamePackagesByIdDependentsData = {
+    body?: never;
+    path: {
+        /**
+         * Repository name
+         */
+        name: string;
+        /**
+         * Row id from the package listing
+         */
+        id: string;
+    };
+    query?: {
+        /**
+         * Only dependents that declare exactly this version of the package (at most 256 characters). Absent: every declared version.
+         */
+        version?: string;
+        /**
+         * Page number, from 1
+         */
+        page?: number;
+        /**
+         * Page size, 1 to 200
+         */
+        limit?: number;
+    };
+    url: '/api/v1/repositories/{name}/packages/{id}/dependents';
+};
+
+export type GetApiV1RepositoriesByNamePackagesByIdDependentsErrors = {
+    /**
+     * Not a Maven repository, or a version longer than 256 characters
+     */
+    400: Error;
+    /**
+     * No read access to the repository
+     */
+    403: unknown;
+    /**
+     * Repository or package not found, or the cached file of a proxy repository is not a package file
+     */
+    404: unknown;
+};
+
+export type GetApiV1RepositoriesByNamePackagesByIdDependentsError = GetApiV1RepositoriesByNamePackagesByIdDependentsErrors[keyof GetApiV1RepositoriesByNamePackagesByIdDependentsErrors];
+
+export type GetApiV1RepositoriesByNamePackagesByIdDependentsResponses = {
+    /**
+     * The dependents, ordered by name, version, declared version and scope
+     */
+    200: PackageDependents;
+};
+
+export type GetApiV1RepositoriesByNamePackagesByIdDependentsResponse = GetApiV1RepositoriesByNamePackagesByIdDependentsResponses[keyof GetApiV1RepositoriesByNamePackagesByIdDependentsResponses];
 
 export type DeleteApiV1RepositoryByNameData = {
     body?: {
