@@ -33,7 +33,9 @@ type checkServer struct {
 	// raw availability request bodies; a GET of missing/* answers 404.
 	gets   []string
 	bodies []string
-	status int // non-zero: answer every request with this status and an error; set before serving
+	// noCRANIndex makes a GET of a PACKAGES.gz answer 404; guarded by mu.
+	noCRANIndex bool
+	status      int // non-zero: answer every request with this status and an error; set before serving
 	// vulns is the vulnerabilities answer to a request that asks for them:
 	// "checked" (vuln/* is affected), "unavailable", or "" (a server that
 	// ignores the field); set before serving.
@@ -68,9 +70,10 @@ func (s *checkServer) serve(w http.ResponseWriter, r *http.Request) {
 	}) {
 		s.mu.Lock()
 		s.gets = append(s.gets, r.URL.EscapedPath())
+		noIndex := s.noCRANIndex
 		s.mu.Unlock()
 
-		if strings.Contains(r.URL.Path, "missing/") {
+		if strings.Contains(r.URL.Path, "missing/") || (noIndex && strings.HasSuffix(r.URL.Path, "/PACKAGES.gz")) {
 			http.NotFound(w, r)
 			return
 		}
@@ -376,8 +379,6 @@ func TestCheckRefuses(t *testing.T) {
 			0, "does not record which dependencies"},
 		{"--no-dev with Package.resolved", []string{"check", "swift", "--lockfile", filepath.Join(testdata, "Package.resolved"), "--no-dev"},
 			0, "does not record which dependencies"},
-		{"--fetch with renv.lock", []string{"check", "cran", "--lockfile", filepath.Join(testdata, "renv.lock"), "--fetch"},
-			0, "a CRAN proxy cannot tell"},
 		{"invalid lockfile", []string{"check", "php", "--lockfile", broken}, 0, "invalid lockfile"},
 		{"result missing", []string{"check", "php", "--lockfile", composerLock(t, []string{"short/a", "short/b"}, nil)}, 0, "unexpected availability response"},
 		{"server error", []string{"check", "php", "--lockfile", composerLock(t, []string{"ok/a"}, nil)}, http.StatusForbidden, "no read access"},
@@ -561,6 +562,8 @@ func TestCheckLockfiles(t *testing.T) {
 		{"pubspec.lock", "pub", true, 2, 2, "/repos/pub/pub/api/packages/http"},
 		// cocoapods: CocoaPods-version.yml first, then the shard of each pod.
 		{"Podfile.lock", "cocoapods", false, 6, 7, "/repos/cocoapods/CocoaPods-version.yml"},
+		// cran: the source index first, then the Archive listing of each package.
+		{"renv.lock", "cran", false, 8, 9, "/repos/cran/cran/src/contrib/Archive/httr/"},
 	} {
 		t.Run(fmt.Sprintf("%s no-dev=%v", tc.lock, tc.noDev), func(t *testing.T) {
 			srv := newCheckServer(t, 0)
@@ -630,6 +633,7 @@ func TestMetadataPath(t *testing.T) {
 		{lockfile.Pub, "http_parser", "4.0.2", "/repos/pub/r%2Fx/api/packages/http_parser"},
 		// cocoapods: the shard of the MD5 of the name, in the CDN's default sharding.
 		{lockfile.CocoaPods, "Alamofire", "5.9.1", "/repos/r%2Fx/all_pods_versions_d_a_2.txt"},
+		{lockfile.CRAN, "data.table", "1.15.4", "/repos/cran/r%2Fx/src/contrib/Archive/data.table/"},
 	} {
 		if got, ok := metadataPath("r/x", tc.kind, lockfile.Dep{Name: tc.name, Version: tc.version}); got != tc.want || !ok {
 			t.Errorf("metadataPath(%s, %s %s) = %q, %v; want %q", tc.kind, tc.name, tc.version, got, ok, tc.want)
@@ -715,7 +719,9 @@ func TestMetadataPathRefusesNonNames(t *testing.T) {
 		{lockfile.Pub, "A-b"},
 		{lockfile.CocoaPods, "../x"},
 		{lockfile.CocoaPods, "a/b"},
-		{lockfile.CRAN, "httr"},
+		{lockfile.CRAN, "../x"},
+		{lockfile.CRAN, "a/b"},
+		{lockfile.CRAN, "1abc"},
 	} {
 		if got, ok := metadataPath("r", tc.kind, lockfile.Dep{Name: tc.name, Version: "1.0.0"}); ok {
 			t.Errorf("metadataPath(%s, %q) = %q, want it refused", tc.kind, tc.name, got)
@@ -825,5 +831,42 @@ func TestGoFetchCountsPackagesNotLists(t *testing.T) {
 		if !slices.Contains(srv.gets, want) {
 			t.Errorf("--fetch did not request %s: %v", want, srv.gets)
 		}
+	}
+}
+
+// TestCRANFetchCountsAMissingArchiveAsAnswered: a package that was never
+// archived has no Archive listing, so its 404 is an answer; without the source
+// index nothing counts as fetched.
+func TestCRANFetchCountsAMissingArchiveAsAnswered(t *testing.T) {
+	lock := filepath.Join(t.TempDir(), "renv.lock")
+
+	data := `{"R": {"Version": "4.4.1", "Repositories": [{"Name": "OA", "URL": "https://oa.example/repos/cran/cran"}]},
+  "Packages": {
+    "glue": {"Package": "glue", "Version": "1.8.0", "Source": "Repository", "Repository": "OA"},
+    "missing": {"Package": "missing", "Version": "0.1", "Source": "Repository", "Repository": "OA"}}}`
+	if err := os.WriteFile(lock, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	srv := newCheckServer(t, 0)
+
+	res := runOA(t, srv.Server, "", "check", "cran", "--lockfile", lock, "--fetch")
+	// (The fake server reports a package named missing as not_found: exit 1.)
+	if !strings.Contains(res.stdout, "Fetched the metadata of 2 packages through cran.\n") {
+		t.Fatalf("exit %d, stdout %q, stderr %q", res.code, res.stdout, res.stderr)
+	}
+
+	if want := "/repos/cran/cran/src/contrib/PACKAGES.gz"; len(srv.gets) == 0 || srv.gets[0] != want {
+		t.Errorf("first request %v, want %s before the Archive listings", srv.gets, want)
+	}
+
+	noIndex := newCheckServer(t, 0)
+	noIndex.mu.Lock()
+	noIndex.noCRANIndex = true
+	noIndex.mu.Unlock()
+
+	res = runOA(t, noIndex.Server, "", "check", "cran", "--lockfile", lock, "--fetch")
+	if !strings.Contains(res.stdout, "(2 did not answer 200)") {
+		t.Errorf("without an index: stdout %q, stderr %q", res.stdout, res.stderr)
 	}
 }

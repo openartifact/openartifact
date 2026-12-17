@@ -20,6 +20,8 @@ permissions:
   contents: read
 
 env:
+  # The dev container has the same Go, bun, golangci-lint and Trivy versions:
+  # bump .devcontainer/Dockerfile together with this block.
   GO_VERSION: "1.27.5"
   # Dependabot does not track the version inputs below (bun-version,
   # golangci-lint version, Trivy binary version used by trivy-action); bump

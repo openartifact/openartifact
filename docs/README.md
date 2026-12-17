@@ -124,6 +124,7 @@ Generated from the code (`make docs-gen`), never hand-edited.
 | Page | Contents |
 |---|---|
 | [Development guide](development/README.md) | Toolchain, build, test, lint and generate commands, conventions |
+| [Dev container](development/devcontainer.md) | Development image with the CI toolchain, an inner Docker daemon, registry mirror setup and integration-test services |
 | [Adding a package format](development/adding-a-format.md) | The steps and a worked example for a new format plugin |
 | [Testing](development/testing.md) | Test suites, e2e, visual and monkey tests, how to run them |
 | [Fuzzing](development/fuzzing.md) | Fuzz targets, seeds and corpus, running them locally |
