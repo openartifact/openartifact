@@ -146,7 +146,12 @@ type memBlobs struct {
 }
 
 func (s *memBlobs) Get(_ context.Context, id string) (io.ReadCloser, error) {
-	return io.NopCloser(strings.NewReader(s.content[id])), nil
+	body, ok := s.content[id]
+	if !ok {
+		return nil, storage.ErrBlobNotFound
+	}
+
+	return io.NopCloser(strings.NewReader(body)), nil
 }
 
 func (s *memBlobs) Delete(_ context.Context, id string) error {
@@ -491,6 +496,13 @@ func TestRepositoryDownloadCounts(t *testing.T) {
 			get("", http.StatusForbidden)
 			if !slices.Equal(db.downloads, slices.Concat(tc.want, tc.want)) {
 				t.Fatalf("zero-size metadata should count, quarantine should not: %v", db.downloads)
+			}
+
+			db.quarantined["file1"] = false
+			delete(store.content, "abc")
+			get("", http.StatusInternalServerError)
+			if !slices.Equal(db.downloads, slices.Concat(tc.want, tc.want)) {
+				t.Fatalf("an unreadable blob should not count: %v", db.downloads)
 			}
 		})
 	}

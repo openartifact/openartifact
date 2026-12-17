@@ -1888,10 +1888,6 @@ func (h *RepositoriesHandler) servePackageDownload(
 	blob *models.ComponentBlob,
 ) {
 	preflight := r.URL.Query().Get("preflight") == "true"
-	// Match native downloads, excluding the UI's filename lookup.
-	if !preflight && r.Method == http.MethodGet && tracksFileDownloads(repo, blob.Format) {
-		h.db.CountFileDownload(blob.ID)
-	}
 
 	reader, err := h.blobStore.Get(r.Context(), blob.SHA256)
 	if err != nil {
@@ -1902,6 +1898,11 @@ func (h *RepositoriesHandler) servePackageDownload(
 	}
 
 	defer func() { _ = reader.Close() }()
+
+	// Count once the blob is opened, as native downloads do, excluding the UI's filename lookup.
+	if !preflight && r.Method == http.MethodGet && tracksFileDownloads(repo, blob.Format) {
+		h.db.CountFileDownload(blob.ID)
+	}
 
 	w.Header().Set("Content-Type", downloadContentType(blob.MediaType))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
