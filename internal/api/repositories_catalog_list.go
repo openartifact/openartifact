@@ -180,6 +180,13 @@ func (h *RepositoriesHandler) handleList(w http.ResponseWriter, r *http.Request)
 		items = append(items, resp)
 	}
 
+	if err := h.fillMemberRepos(ctx, items); err != nil {
+		h.log.Errorw("list repositories: db error listing members", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+
+		return
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"total":        total,
 		"page":         params.page,

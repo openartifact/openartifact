@@ -7,7 +7,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import RepoSettings from '../RepoSettings.vue'
-import type { Repository } from '../../../api/repositories'
+import { getRepository, type Repository } from '../../../api/repositories'
 import { useSessionStore, type User } from '../../../stores/session'
 import { useToastStore } from '../../../stores/toast'
 
@@ -351,6 +351,32 @@ describe('RepoSettings: group payload', () => {
     expect(writes(calls).map((c) => `${c.method} ${c.path}`)).toEqual(['PUT /api/v1/repositories/all/members', 'PATCH /api/v1/repository/all'])
     expect(writes(calls)[0].body).toEqual({ member_repos: ['b', 'a', 'c'] })
     expect((w.emitted('saved')![0][0] as Repository).member_repos).toEqual(['b', 'a', 'c'])
+  })
+
+  it('a group loaded from GET /repository/{name} lists its members, and adding one keeps them in the PUT', async () => {
+    // The shape the server answers for a group: the members arrive as member_repos (#609).
+    const served = {
+      id: 'g1',
+      name: 'all',
+      format: 'npm',
+      repo_type: 'group',
+      description: '',
+      public: false,
+      project: 'system',
+      member_repos: ['b', 'a'],
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    }
+    const calls = serve((c) => (c.path === '/api/v1/repository/all' && c.method === 'GET' ? json(served) : candidates()(c)))
+    const w = await mountSettings(await getRepository('all'))
+    const listed = () => w.findAll('[data-testid="members-selected"] li').map((li) => li.text())
+    expect(listed()).toHaveLength(2)
+    expect(listed()[0]).toContain('b')
+    expect(listed()[1]).toContain('a')
+
+    await w.findAll('[data-testid="members-available"] button')[0].trigger('click')
+    await save(w)
+    expect(writes(calls)[0].body).toEqual({ member_repos: ['b', 'a', 'c'] })
   })
 
   it('removing every member is saved as an empty list', async () => {

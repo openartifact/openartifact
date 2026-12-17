@@ -613,7 +613,7 @@ export type Repository = {
      */
     blocked?: boolean;
     /**
-     * Member repositories (for group repos)
+     * Group repositories only: the names of the member repositories in priority order (first hit wins). Returned by GET /api/v1/repository/{name}, the list and the repository write responses; absent for other types and for a group without members.
      */
     member_repos?: Array<string>;
     /**

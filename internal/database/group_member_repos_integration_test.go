@@ -86,6 +86,50 @@ func TestListGroupMemberRepositoriesMatchesPerMemberLookup(t *testing.T) {
 	}
 }
 
+// ListGroupMemberNames answers the names ListGroupMemberRepositories would, per
+// group and in the same order, for several groups in one call, leaves out
+// members in the trash and has no entry for a group without live members.
+func TestListGroupMemberNamesMatchesMemberRepositories(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	ctx := context.Background()
+	groupA, byPriority := seedGroup(t, pg, 4)
+	groupB, _ := seedGroup(t, pg, 2)
+	empty := newQuotaSeeder(t, pg, "grp-empty", "raw").repo
+
+	if err := pg.DeleteRepository(ctx, byPriority[1]); err != nil {
+		t.Fatalf("DeleteRepository: %v", err)
+	}
+
+	got, err := pg.ListGroupMemberNames(ctx, []string{groupA, groupB, empty})
+	if err != nil {
+		t.Fatalf("ListGroupMemberNames: %v", err)
+	}
+
+	for _, group := range []string{groupA, groupB} {
+		repos, err := pg.ListGroupMemberRepositories(ctx, group)
+		if err != nil {
+			t.Fatalf("ListGroupMemberRepositories: %v", err)
+		}
+
+		want := make([]string, len(repos))
+		for i, r := range repos {
+			want[i] = r.Name
+		}
+
+		if !slices.Equal(got[group], want) {
+			t.Errorf("names of %s = %v, want %v", group, got[group], want)
+		}
+	}
+
+	if names, ok := got[empty]; ok {
+		t.Errorf("empty group has names %v", names)
+	}
+
+	if none, err := pg.ListGroupMemberNames(ctx, nil); err != nil || len(none) != 0 {
+		t.Errorf("no groups: %v, %v", none, err)
+	}
+}
+
 // BenchmarkGroupMembers compares the per-member lookup the group handler used
 // (ListGroupMembers + one GetRepositoryByID per member) with the single query.
 func BenchmarkGroupMembers(b *testing.B) {

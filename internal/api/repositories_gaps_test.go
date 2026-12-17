@@ -79,6 +79,10 @@ func (db *repoLifecycleDB) GetPermissionTargetsForPrincipal(context.Context, str
 	return db.targets, nil
 }
 
+func (*repoLifecycleDB) ListGroupMemberNames(context.Context, []string) (map[string][]string, error) {
+	return nil, nil
+}
+
 func (db *repoLifecycleDB) CreateRepositoryWithMembers(_ context.Context, repo *models.Repository, _ []string) error {
 	repo.ID = "repo-new"
 	db.repo = repo

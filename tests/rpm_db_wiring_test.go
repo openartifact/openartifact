@@ -1699,6 +1699,9 @@ func (m *MockDatabase) AddGroupMember(ctx context.Context, groupRepoID, memberRe
 func (m *MockDatabase) ListGroupMembers(ctx context.Context, groupRepoID string) ([]*models.RepositoryGroupMember, error) {
 	return nil, nil
 }
+func (m *MockDatabase) ListGroupMemberNames(ctx context.Context, groupRepoIDs []string) (map[string][]string, error) {
+	return nil, nil
+}
 func (m *MockDatabase) GetProxyCacheEntry(ctx context.Context, repoID, cacheKey string) (*models.ProxyCacheEntry, error) {
 	return nil, nil
 }

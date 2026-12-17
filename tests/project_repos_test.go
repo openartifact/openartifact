@@ -99,6 +99,10 @@ func (d *prDB) insert(repo *models.Repository) {
 	d.created = append(d.created, repo)
 }
 
+func (*prDB) ListGroupMemberNames(context.Context, []string) (map[string][]string, error) {
+	return nil, nil
+}
+
 func (d *prDB) CreateRepositoryWithMembers(_ context.Context, repo *models.Repository, _ []string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()

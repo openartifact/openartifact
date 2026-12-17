@@ -91,6 +91,7 @@ type RepositoriesStore interface {
 	GetRepositoryByID(ctx context.Context, id string) (*models.Repository, error)
 	GetRepositoryByName(ctx context.Context, name string) (*models.Repository, error)
 	ListComponentsByRepo(ctx context.Context, repoID string, formatFilter string, page int, limit int) ([]*models.Component, int, error)
+	ListGroupMemberNames(ctx context.Context, groupRepoIDs []string) (map[string][]string, error)
 	ListGroupMembers(ctx context.Context, groupRepoID string) ([]*models.RepositoryGroupMember, error)
 	ListMetadataGroupsOfMember(ctx context.Context, memberRepoID string) ([]string, error)
 	ListRecentPackages(ctx context.Context, repoIDs []string, limit int) ([]models.RecentPackage, error)
@@ -245,7 +246,16 @@ func (h *RepositoriesHandler) handleGet(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	resp := h.repositoryResponse(ctx, repo, map[string]string{})
+	items := []responses.RepositoryResponse{h.repositoryResponse(ctx, repo, map[string]string{})}
+
+	if err := h.fillMemberRepos(ctx, items); err != nil {
+		h.log.Errorw("get repository: db error listing members", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+
+		return
+	}
+
+	resp := items[0]
 
 	if p != nil {
 		perms, err := h.repositoryPermissions(ctx, *p, repo.Name)
@@ -324,6 +334,49 @@ func (h *RepositoriesHandler) repositoryResponse(
 	resp.Project = h.projectName(ctx, repo.ProjectID, projectNames)
 
 	return resp
+}
+
+// fillMemberRepos sets MemberRepos of the group repositories among items from
+// one batched query; other repositories are left alone.
+func (h *RepositoriesHandler) fillMemberRepos(ctx context.Context, items []responses.RepositoryResponse) error {
+	var groupIDs []string
+
+	for i := range items {
+		if items[i].RepoType == repotype.Group {
+			groupIDs = append(groupIDs, items[i].ID)
+		}
+	}
+
+	if len(groupIDs) == 0 {
+		return nil
+	}
+
+	names, err := h.db.ListGroupMemberNames(ctx, groupIDs)
+	if err != nil {
+		return fmt.Errorf("list group member names: %w", err)
+	}
+
+	for i := range items {
+		if items[i].RepoType == repotype.Group {
+			items[i].MemberRepos = names[items[i].ID]
+		}
+	}
+
+	return nil
+}
+
+// writeRepositoryResponse writes the response of a repository write that has
+// already been applied. A failed member lookup is logged and the members are
+// left out rather than failing a write that took effect, which a client would
+// retry into a conflict.
+func (h *RepositoriesHandler) writeRepositoryResponse(ctx context.Context, w http.ResponseWriter, status int, repo *models.Repository) {
+	items := []responses.RepositoryResponse{h.repositoryResponse(ctx, repo, map[string]string{})}
+
+	if err := h.fillMemberRepos(ctx, items); err != nil {
+		h.log.Errorw("repository response: member lookup failed", "repository", repo.Name, "error", err)
+	}
+
+	writeJSON(w, status, items[0])
 }
 
 // resolveProject looks a project up by name for a create/move request. It
@@ -1086,7 +1139,7 @@ func (h *RepositoriesHandler) createRepository(
 		)
 	}
 
-	writeJSON(w, http.StatusCreated, h.repositoryResponse(r.Context(), repo, map[string]string{}))
+	h.writeRepositoryResponse(r.Context(), w, http.StatusCreated, repo)
 }
 
 // updateRepositoryBody is the body of PATCH /api/v1/repository/{name}. A
@@ -1494,7 +1547,7 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		auditRepository(r, repo, audit.ActionRepositoryUpdated, "repository", repo.ID, "settings changed: "+strings.Join(fields, ", "))
 	}
 
-	writeJSON(w, http.StatusOK, h.repositoryResponse(ctx, repo, map[string]string{}))
+	h.writeRepositoryResponse(ctx, w, http.StatusOK, repo)
 }
 
 // curationModeOf is the curation mode of repo, "off" for a repository that

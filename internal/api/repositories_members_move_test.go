@@ -95,6 +95,29 @@ func (d *repoOpsDB) ListGroupMembers(_ context.Context, groupID string) ([]*mode
 	return out, nil
 }
 
+func (d *repoOpsDB) ListGroupMemberNames(_ context.Context, groupIDs []string) (map[string][]string, error) {
+	if d.listMembersErr != nil {
+		return nil, d.listMembersErr
+	}
+
+	byID := map[string]string{}
+	for _, r := range d.repos {
+		byID[r.ID] = r.Name
+	}
+
+	out := map[string][]string{}
+
+	for _, g := range groupIDs {
+		for _, id := range d.members[g] {
+			if name, live := byID[id]; live {
+				out[g] = append(out[g], name)
+			}
+		}
+	}
+
+	return out, nil
+}
+
 func (d *repoOpsDB) ReplaceGroupMembers(_ context.Context, groupID string, ids []string) error {
 	d.replaces++
 
