@@ -20,6 +20,8 @@ The container runs privileged, because its Docker daemon needs it. On Docker Des
 
 ## Pull through a registry mirror
 
+This is optional, and each developer sets it up for their own container. Without `OA_REGISTRY_MIRROR` in `.devcontainer/.env`, images come from their own registries and no credentials are needed. Nothing in CI or the release uses the mirror, its scripts (`registry-mirror.sh`, `registry-proxy.go`) or your token.
+
 To pull images through a registry proxy, for example the docker proxy repositories of an OpenArtifact instance, create `.devcontainer/.env` (git-ignored) from the example, readable only by you:
 
 ```sh
@@ -39,7 +41,7 @@ Each registry is expected under a path named after its host, dots as dashes: `do
 Anyone who can read `.env` can use the token on the mirror directly, with all the access it has. If you made the file with a plain `cp`, other users of your machine can usually read it: run `chmod 600 .devcontainer/.env`, and if someone else may have read the token, revoke it at the mirror and set a new one. The setup script also removes the access of other users when it finds a token in the file, and warns you, but only once the container starts.
 
 - The dev container image is built by your own Docker from `<mirror>/docker-io`: run `docker login <mirror>` on your machine first.
-- Image builds in the container (`docker build`, `make docker-build`, `docker compose ... --build`) run on the BuildKit builder `oa-mirror`, which tries the mirror of each registry in `OA_REGISTRY_MIRRORED` first and the registry itself after.
+- Image builds in the container (`docker build`, `make docker-build`, `docker compose ... --build`) run on the BuildKit builder `oa-mirror`, which tries the mirror of each registry in `OA_REGISTRY_MIRRORED` first and the registry itself after. `make docker-build` is a plain `docker build`: the setup script makes that command use `oa-mirror` in this container, and the built image is loaded into the container's Docker, so you need neither `docker buildx build` nor `--load`.
 - Pulls of the container's Docker daemon (`docker run`, compose, testcontainers, the test backends) take docker.io images from the mirror through a small local proxy (`oa-registry-proxy`; its log is `~/.local/state/openartifact/registry-proxy.log`). If that proxy stops, the daemon pulls from docker.io again until you run the script. The daemon cannot mirror other registries, so it pulls images of `ghcr.io` (Dex) and the others from the registry itself.
 - The local proxy asks for no login, because the Docker daemon cannot send one. Every process in the dev container, and every container you run there with `--network host`, can read the docker.io images your account can read on the mirror. Use a read-only token, and do not forward port 5001.
 
