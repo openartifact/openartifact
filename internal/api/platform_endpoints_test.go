@@ -284,7 +284,7 @@ func TestRepositoryUsage(t *testing.T) {
 	db := &platformMockDB{
 		repo:  &models.Repository{ID: platRepoID, Name: "r"},
 		quota: &models.StorageQuota{MaxSizeBytes: 1000, WarnThresholdPercent: 80, CurrentSizeBytes: 250, CurrentArtifactCount: 3},
-		usage: &models.RepositoryUsage{PackageCount: 2, VersionCount: 5, LastPublishedAt: &published},
+		usage: &models.RepositoryUsage{PackageCount: 2, VersionCount: 5, CacheSizeBytes: 50, LastPublishedAt: &published},
 	}
 
 	code, body := platformGet(t, platformRouter(t, db), platAdminP(), "/api/v1/repositories/r/usage")
@@ -294,7 +294,7 @@ func TestRepositoryUsage(t *testing.T) {
 
 	q := body["quota"].(map[string]any)
 
-	want := map[string]any{"package_count": 2.0, "version_count": 5.0, "size_bytes": 250.0, "last_published_at": "2026-03-04T05:06:07Z"}
+	want := map[string]any{"package_count": 2.0, "version_count": 5.0, "size_bytes": 300.0, "last_published_at": "2026-03-04T05:06:07Z"}
 	for k, v := range want {
 		if body[k] != v {
 			t.Errorf("%s = %v, want %v", k, body[k], v)

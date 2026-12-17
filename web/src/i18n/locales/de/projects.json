@@ -159,6 +159,7 @@
   "projects.usage.title": "Projektnutzung",
   "projects.usage.loadFailed": "Projektnutzung konnte nicht geladen werden",
   "projects.usage.size": "Gespeicherte Größe",
+  "projects.usage.cacheSize": "zuzüglich {size} im Cache von Proxy-Repositories, nicht auf Kontingente angerechnet",
   "projects.usage.artifacts": "Artefakte",
   "projects.usage.sizeOfLimit": "von {limit}",
   "projects.usage.countOfLimit": "von {limit}",

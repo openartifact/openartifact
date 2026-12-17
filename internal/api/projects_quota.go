@@ -69,11 +69,12 @@ func (h *ProjectsHandler) handleGetUsage(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeJSON(w, http.StatusOK, responses.ProjectUsageResponse{
-		Project:       access.project.Name,
-		SizeBytes:     usage.SizeBytes,
-		ArtifactCount: usage.ArtifactCount,
-		Quota:         projectQuotaResponse(access.project.Name, &usage.Quota, usage.SizeBytes, usage.ArtifactCount),
-		Repositories:  repos,
+		Project:        access.project.Name,
+		SizeBytes:      usage.SizeBytes,
+		CacheSizeBytes: usage.CacheSizeBytes,
+		ArtifactCount:  usage.ArtifactCount,
+		Quota:          projectQuotaResponse(access.project.Name, &usage.Quota, usage.SizeBytes, usage.ArtifactCount),
+		Repositories:   repos,
 	})
 }
 

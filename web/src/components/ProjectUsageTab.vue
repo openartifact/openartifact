@@ -5,8 +5,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
 <!--
-  Usage of a project for every member: totals, the project quota against its
-  warning threshold, and the per-repository breakdown. Repositories that are
+  Usage of a project for every member: totals (the proxy caches apart, quotas do
+  not count them), the project quota against its warning threshold, and the per-repository breakdown. Repositories that are
   not metered (proxy and group) are flagged instead of showing a limit.
 -->
 <template>
@@ -43,6 +43,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               </div>
               <p class="mt-1.5 text-caption text-muted font-mono tabular-nums">{{ tp('projects.usage.percentUsed', { n: formatOneDecimal(sizePercent) }) }}</p>
             </template>
+            <p v-if="usage.cache_size_bytes" class="mt-1.5 text-xs text-muted" data-testid="usage-cache-size">
+              {{ tp('projects.usage.cacheSize', { size: formatBytes(usage.cache_size_bytes) }) }}
+            </p>
           </div>
 
           <div>

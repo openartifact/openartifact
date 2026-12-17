@@ -159,6 +159,7 @@
   "projects.usage.title": "Project usage",
   "projects.usage.loadFailed": "Failed to load the project usage",
   "projects.usage.size": "Stored size",
+  "projects.usage.cacheSize": "plus {size} cached by proxy repositories, not counted by quotas",
   "projects.usage.artifacts": "Artifacts",
   "projects.usage.sizeOfLimit": "of {limit}",
   "projects.usage.countOfLimit": "of {limit}",

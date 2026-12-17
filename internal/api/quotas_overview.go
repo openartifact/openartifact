@@ -69,7 +69,7 @@ func (h *QuotasHandler) handleGetUsage(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, responses.RepositoryUsageResponse{
 		PackageCount:    usage.PackageCount,
 		VersionCount:    usage.VersionCount,
-		SizeBytes:       quota.CurrentSizeBytes,
+		SizeBytes:       quota.CurrentSizeBytes + usage.CacheSizeBytes,
 		LastPublishedAt: formatTimePtr(usage.LastPublishedAt),
 		Quota: quotaLine(quota.MaxSizeBytes, int64(quota.MaxArtifactCount), quota.WarnThresholdPercent,
 			quota.CurrentSizeBytes, int64(quota.CurrentArtifactCount)),

@@ -690,7 +690,7 @@ export type Repository = {
 };
 
 /**
- * Catalog figures of a repository. Only present in the repository list (GET /api/v1/repositories). The size and the quota are current; the package count, the newest publication and the security counts are recomputed in the background after a change and lag it by at most the repo stats interval (workers.repoStatsInterval, 15 seconds by default).
+ * Catalog figures of a repository. Only present in the repository list (GET /api/v1/repositories). The quota and the size of uploaded packages are current; the package count, the size of a proxy repository's cache, the newest publication and the security counts are recomputed in the background after a change and lag it by at most the repo stats interval (workers.repoStatsInterval, 15 seconds by default).
  */
 export type RepositoryStats = {
     /**
@@ -698,7 +698,7 @@ export type RepositoryStats = {
      */
     package_count: number;
     /**
-     * Stored size, from the repository's quota counter (equals quota.used_bytes).
+     * Stored size: quota.used_bytes plus, for a proxy repository, its cached files (a file cached under several paths counts once). Quotas do not count the cache.
      */
     size_bytes: number;
     /**
@@ -1785,7 +1785,7 @@ export type RepositoryUsage = {
      */
     version_count: number;
     /**
-     * Stored size from the quota counter.
+     * Stored size: quota.used_bytes plus, for a proxy repository, its cached files. Quotas do not count the cache.
      */
     size_bytes: number;
     /**
@@ -2417,13 +2417,23 @@ export type ProjectListItem = Project & {
 
 export type ProjectUsage = {
     project?: string;
+    /**
+     * Size of the uploaded packages, which the project quota applies to (trashed repositories included).
+     */
     size_bytes?: number;
+    /**
+     * Size of the files cached by the project's proxy repositories. Quotas do not count it.
+     */
+    cache_size_bytes?: number;
     artifact_count?: number;
     quota?: ProjectQuota;
     repositories?: Array<{
         name?: string;
         format?: string;
         repo_type?: string;
+        /**
+         * Stored size, the cached files of a proxy repository included.
+         */
         size_bytes?: number;
         artifact_count?: number;
         max_size_bytes?: number;

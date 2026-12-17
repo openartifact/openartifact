@@ -95,13 +95,13 @@ func (q *Queries) ListDriftedRepoStats(ctx context.Context, arg ListDriftedRepoS
 const upsertRepoStats = `-- name: UpsertRepoStats :exec
 INSERT INTO repo_stats (repository_id, package_count, last_published_at,
                         vuln_critical, vuln_high, vuln_medium, vuln_low, secrets, license_violations, quarantined,
-                        scanned_at, refreshed_at)
+                        scanned_at, cache_size_bytes, refreshed_at)
 SELECT r.id, $1::bigint, $2::timestamptz,
        $3::bigint, $4::bigint, $5::bigint, $6::bigint,
        $7::bigint, $8::bigint, $9::bigint,
-       $10::timestamptz, now()
+       $10::timestamptz, $11::bigint, now()
 FROM repositories r
-WHERE r.id = $11::uuid
+WHERE r.id = $12::uuid
 ON CONFLICT (repository_id) DO UPDATE SET
     package_count = EXCLUDED.package_count,
     last_published_at = EXCLUDED.last_published_at,
@@ -113,6 +113,7 @@ ON CONFLICT (repository_id) DO UPDATE SET
     license_violations = EXCLUDED.license_violations,
     quarantined = EXCLUDED.quarantined,
     scanned_at = EXCLUDED.scanned_at,
+    cache_size_bytes = EXCLUDED.cache_size_bytes,
     refreshed_at = EXCLUDED.refreshed_at
 `
 
@@ -127,6 +128,7 @@ type UpsertRepoStatsParams struct {
 	LicenseViolations int64      `db:"license_violations" json:"license_violations"`
 	Quarantined       int64      `db:"quarantined" json:"quarantined"`
 	ScannedAt         *time.Time `db:"scanned_at" json:"scanned_at"`
+	CacheSizeBytes    int64      `db:"cache_size_bytes" json:"cache_size_bytes"`
 	RepositoryID      string     `db:"repository_id" json:"repository_id"`
 }
 
@@ -144,6 +146,7 @@ func (q *Queries) UpsertRepoStats(ctx context.Context, arg UpsertRepoStatsParams
 		arg.LicenseViolations,
 		arg.Quarantined,
 		arg.ScannedAt,
+		arg.CacheSizeBytes,
 		arg.RepositoryID,
 	)
 	return err

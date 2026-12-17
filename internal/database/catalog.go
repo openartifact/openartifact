@@ -22,10 +22,10 @@ import (
 type CatalogStore struct{ *core }
 
 // RepoCatalogStats returns the catalog figures of the repositories in repoIDs (a
-// repository without any is present with zero values): package count, newest
-// publication and security counts as the repo stats worker last stored them (see
-// ReconcileRepoStats, docs/getting-started/upgrading.md), and the stored size
-// and quota, which are live counters. It runs one indexed query for the whole
+// repository without any is present with zero values): package count, proxy cache
+// size, newest publication and security counts as the repo stats worker last
+// stored them (see ReconcileRepoStats, docs/getting-started/upgrading.md), and
+// the metered size and quota, which are live counters. It runs one indexed query for the whole
 // set whatever the number of packages or scans.
 func (p *CatalogStore) RepoCatalogStats(ctx context.Context, repoIDs []string) (map[string]models.RepoStats, error) {
 	stats := make(map[string]models.RepoStats, len(repoIDs))
@@ -45,7 +45,7 @@ func (p *CatalogStore) RepoCatalogStats(ctx context.Context, repoIDs []string) (
 	for _, r := range rows {
 		stats[r.RepositoryID] = models.RepoStats{
 			PackageCount:    r.PackageCount,
-			SizeBytes:       r.CurrentSizeBytes,
+			SizeBytes:       r.CurrentSizeBytes + r.CacheSizeBytes,
 			LastPublishedAt: r.LastPublishedAt,
 			Quota:           models.RepoQuotaUsage{LimitBytes: r.MaxSizeBytes, UsedBytes: r.CurrentSizeBytes},
 			Security: models.RepoSecurity{

@@ -159,6 +159,7 @@
   "projects.usage.title": "项目用量",
   "projects.usage.loadFailed": "加载项目用量失败",
   "projects.usage.size": "已存储大小",
+  "projects.usage.cacheSize": "另有代理仓库缓存 {size},不计入配额",
   "projects.usage.artifacts": "制品",
   "projects.usage.sizeOfLimit": "，上限 {limit}",
   "projects.usage.countOfLimit": "，上限 {limit}",

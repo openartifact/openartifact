@@ -14,7 +14,11 @@ const repoUsageStats = `-- name: RepoUsageStats :one
 
 SELECT COUNT(*)::bigint AS version_count,
        COUNT(DISTINCT u.name)::bigint AS package_count,
-       COALESCE(MAX(u.created_at), 'epoch'::timestamptz)::timestamptz AS last_published_at
+       COALESCE(MAX(u.created_at), 'epoch'::timestamptz)::timestamptz AS last_published_at,
+       (SELECT COALESCE(SUM(c.size_bytes), 0) FROM (
+           SELECT MAX(e.size_bytes) AS size_bytes FROM proxy_cache_entries e JOIN repositories er ON er.id = e.repository_id
+           WHERE er.deleted_at IS NULL AND e.repository_id = $1::uuid AND e.status_code = 200 AND e.blob_key IS NOT NULL
+           GROUP BY e.blob_key) c)::bigint AS cache_size_bytes
 FROM (
     -- generic files (every format but docker): the listed live files
     SELECT pk.name::text AS name, f.created_at::timestamptz AS created_at
@@ -37,6 +41,7 @@ type RepoUsageStatsRow struct {
 	VersionCount    int64     `db:"version_count" json:"version_count"`
 	PackageCount    int64     `db:"package_count" json:"package_count"`
 	LastPublishedAt time.Time `db:"last_published_at" json:"last_published_at"`
+	CacheSizeBytes  int64     `db:"cache_size_bytes" json:"cache_size_bytes"`
 }
 
 // Repository usage summary: how many versions and distinct packages a
@@ -47,10 +52,17 @@ type RepoUsageStatsRow struct {
 // it is an on-demand per-repository read, never a listing of all repositories.
 // last_published_at is the Unix epoch for an empty repository (an aggregate
 // over no rows would be NULL, which the generated non-null type cannot scan).
+// cache_size_bytes is the size of the proxy cache, a blob cached under several
+// keys counted once (as proxyCacheSizeQuery in catalog_sql.go).
 // Keep in sync with CountRepoComponents.
 func (q *Queries) RepoUsageStats(ctx context.Context, repoID string) (RepoUsageStatsRow, error) {
 	row := q.db.QueryRow(ctx, repoUsageStats, repoID)
 	var i RepoUsageStatsRow
-	err := row.Scan(&i.VersionCount, &i.PackageCount, &i.LastPublishedAt)
+	err := row.Scan(
+		&i.VersionCount,
+		&i.PackageCount,
+		&i.LastPublishedAt,
+		&i.CacheSizeBytes,
+	)
 	return i, err
 }

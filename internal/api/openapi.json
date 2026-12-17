@@ -1455,7 +1455,7 @@
       },
       "RepositoryStats": {
         "type": "object",
-        "description": "Catalog figures of a repository. Only present in the repository list (GET /api/v1/repositories). The size and the quota are current; the package count, the newest publication and the security counts are recomputed in the background after a change and lag it by at most the repo stats interval (workers.repoStatsInterval, 15 seconds by default).",
+        "description": "Catalog figures of a repository. Only present in the repository list (GET /api/v1/repositories). The quota and the size of uploaded packages are current; the package count, the size of a proxy repository's cache, the newest publication and the security counts are recomputed in the background after a change and lag it by at most the repo stats interval (workers.repoStatsInterval, 15 seconds by default).",
         "properties": {
           "package_count": {
             "type": "integer",
@@ -1465,7 +1465,7 @@
           "size_bytes": {
             "type": "integer",
             "format": "int64",
-            "description": "Stored size, from the repository's quota counter (equals quota.used_bytes)."
+            "description": "Stored size: quota.used_bytes plus, for a proxy repository, its cached files (a file cached under several paths counts once). Quotas do not count the cache."
           },
           "last_published_at": {
             "type": "string",
@@ -3935,7 +3935,7 @@
           "size_bytes": {
             "type": "integer",
             "format": "int64",
-            "description": "Stored size from the quota counter."
+            "description": "Stored size: quota.used_bytes plus, for a proxy repository, its cached files. Quotas do not count the cache."
           },
           "last_published_at": {
             "type": "string",
@@ -5298,7 +5298,13 @@
           },
           "size_bytes": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Size of the uploaded packages, which the project quota applies to (trashed repositories included)."
+          },
+          "cache_size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size of the files cached by the project's proxy repositories. Quotas do not count it."
           },
           "artifact_count": {
             "type": "integer",
@@ -5323,7 +5329,8 @@
                 },
                 "size_bytes": {
                   "type": "integer",
-                  "format": "int64"
+                  "format": "int64",
+                  "description": "Stored size, the cached files of a proxy repository included."
                 },
                 "artifact_count": {
                   "type": "integer",

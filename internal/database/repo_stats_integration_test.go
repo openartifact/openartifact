@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -196,6 +197,64 @@ func TestRepoStatsFollowTheData(t *testing.T) {
 			t.Fatalf("after deleting the vulnerability scans: %+v", s.Security)
 		}
 	})
+}
+
+// The size of a proxy repository is that of its cached files: a blob cached under
+// several keys counts once, a cached 404 not at all, and the quota counter stays
+// out of it.
+func TestRepoStatsProxyCacheSize(t *testing.T) {
+	ctx := context.Background()
+	f := newCatalogFixture(t)
+	proxy := seedRepo(t, f.db, "cache-size", "docker")
+	mustExec(t, f.db, `UPDATE repositories SET repo_type = 'proxy', upstream_url = 'https://registry.example.com' WHERE id = $1`, proxy)
+
+	project := mustScan[string](t, f.db, `SELECT project_id FROM repositories WHERE id = $1`, proxy)
+	digestA, digestB := strings.Repeat("a", 64), strings.Repeat("b", 64)
+
+	cache := func(key, blob string, status int, size int64) {
+		t.Helper()
+		mustExec(t, f.db, `
+			INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, status_code, size_bytes, expires_at)
+			VALUES ($1, $2, NULLIF($3, ''), $4, $5, now() + interval '1 hour')`, proxy, key, blob, status, size)
+	}
+
+	check := func(when string, want int64) {
+		t.Helper()
+		reconcileRepoStats(t, f.pg)
+
+		if s := repoStatsOf(t, f.pg, proxy); s.SizeBytes != want || s.Quota.UsedBytes != 0 {
+			t.Fatalf("%s: size %d, quota use %d; want %d and 0", when, s.SizeBytes, s.Quota.UsedBytes, want)
+		}
+
+		repo, err := f.pg.GetRepositoryUsage(ctx, proxy)
+		if err != nil {
+			t.Fatalf("GetRepositoryUsage: %v", err)
+		}
+
+		if repo.CacheSizeBytes != want {
+			t.Fatalf("%s: repository usage cache size %d, want %d", when, repo.CacheSizeBytes, want)
+		}
+
+		usage, err := f.pg.GetProjectUsage(ctx, project)
+		if err != nil {
+			t.Fatalf("GetProjectUsage: %v", err)
+		}
+
+		if usage.SizeBytes != 0 || usage.CacheSizeBytes != want || len(usage.Repositories) != 1 || usage.Repositories[0].SizeBytes != want {
+			t.Fatalf("%s: project usage %+v, want %d cached and nothing metered", when, usage, want)
+		}
+	}
+
+	check("nothing cached", 0)
+
+	cache("library/alpine/manifests/3", digestA, 200, 100)
+	cache("library/alpine/manifests/sha256:"+digestA, digestA, 200, 100)
+	cache("library/alpine/blobs/sha256:"+digestB, digestB, 200, 4000)
+	cache("library/missing/manifests/1", "", 404, 0)
+	check("after a pull", 4100)
+
+	mustExec(t, f.db, `DELETE FROM proxy_cache_entries WHERE repository_id = $1 AND blob_key = $2`, proxy, digestB)
+	check("after an eviction", 100)
 }
 
 // Only the latest job of a type counts: a second secret scan of the same

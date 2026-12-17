@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 93a297e7f76ef461f2c20cb9640903ed84193327edb6e197a116e598d22f43d6 -->
+<!-- English source sha256: 544f4e79422801c2f5bc545f78a9e908824f70fab2f83076c18bdf863368d0e7 -->
 
 # 清理策略与存储配额
 
@@ -160,7 +160,7 @@ Docker 推送会记入仓库配额(见[计入配额的内容](#计入配额的�
 
 Docker 字节在 blob 上传完成时(或挂载创建了仓库的 blob 记录时)以及 manifest 首次存储时预留;从未完成的上传会话不预留任何东西。它们在 manifest 被彻底删除时(保留期 `0`,或[回收站](#回收站与配额)清除)、通过 blob API 删除 blob 时,以及[仓库垃圾回收](#docker-仓库垃圾回收)移除未打标签的 manifest 和无引用的 blob 时释放。移入回收站的 manifest 与其他所有格式一样,保留其用量。
 
-不计量的:**代理**仓库(其缓存的上游内容只是缓存,由它自己的策略驱逐)和**组合**仓库(它们不持有任何内容)。只有托管仓库有计数器。被 yank 的 RubyGems 版本或 Cargo crate 会继续计数:yank 隐藏了它,但文件会一直存储,直到仓库被删除。通过[预签名上传](../operations/storage.md#预签名上传)上传的 raw 文件在上传完成时计数,也就是在字节到达存储桶之后;超配额完成会被拒绝(`507`),不记录任何内容,并让该上传保持待处理状态直到过期。
+不计量的:**代理**仓库(其缓存的上游内容只是缓存,由它自己的策略驱逐)和**组合**仓库(它们不持有任何内容)。只有托管仓库有计数器。代理缓存的大小仍会显示:仓库列表和用量视图把已缓存的文件作为该仓库的大小报告,与配额用量分开。被 yank 的 RubyGems 版本或 Cargo crate 会继续计数:yank 隐藏了它,但文件会一直存储,直到仓库被删除。通过[预签名上传](../operations/storage.md#预签名上传)上传的 raw 文件在上传完成时计数,也就是在字节到达存储桶之后;超配额完成会被拒绝(`507`),不记录任何内容,并让该上传保持待处理状态直到过期。
 
 ### 回收站与配额
 
@@ -205,12 +205,12 @@ curl -X PUT HOST/api/v1/repositories/REPO/quota \
 - **上限的先后:** 只有全局管理员可以设置项目总上限。仓库上限必须小于或等于项目上限:用更大的值调用 `PUT /api/v1/repositories/{repo}/quota` 会返回 `400 validation_failed`(`max_size_bytes must not exceed the project limit (...)`)。`0` 始终被接受;此时由项目总上限约束仓库。
 - **计数器:** 项目计数器**仅在设置了项目上限时**维护。设置上限会在同一事务中从各仓库的当前用量初始化它们;清除上限(所有上限为 `0`)会把它们归零。没有上限时,用量端点仍然报告各仓库自身计数器之和。
 - **对账:** 漂移由修复仓库计数器的同一个[对账](#保持计数器正确)修复:定期清理工作进程的运行、备份恢复后的运行,以及 `POST /api/v1/repositories/{repo}/quota/reconcile`,都会把每个设有上限的项目的计数器从各仓库的计数器重写。
-- **不计量:** 与仓库配额一样,代理仓库和组合仓库不计量。它们在用量视图中以 `quota_enforced: false` 列出。
+- **不计量:** 与仓库配额一样,代理仓库和组合仓库不计量。它们在用量视图中以 `quota_enforced: false` 列出;代理仓库的 `size_bytes` 是其缓存的大小,`cache_size_bytes` 是项目中所有代理缓存的总和。
 - **转移:** 把[仓库移动](../security/projects.md#仓库自助服务)到另一个项目会带着它的用量一起移动(从来源的计数器减去,加到目标的计数器上)。如果目标的总上限容不下它,转移会失败并返回 `409 project_quota_exceeded`,且不做任何更改。
 
 | 方法与路径 | 谁 | 用途 |
 |---|---|---|
-| `GET /api/v1/projects/{project}/usage` | 任意项目成员 | 总计(`size_bytes`、`artifact_count`)、项目 `quota`,以及 `repositories` 中每个在用仓库一条记录(`name`、`format`、`repo_type`、`size_bytes`、`artifact_count`、`max_size_bytes`、`max_artifact_count`、`warn_threshold_percent`、`quota_enforced`),由大到小排列。 |
+| `GET /api/v1/projects/{project}/usage` | 任意项目成员 | 总计(`size_bytes`、`cache_size_bytes`、`artifact_count`)、项目 `quota`,以及 `repositories` 中每个在用仓库一条记录(`name`、`format`、`repo_type`、`size_bytes`、`artifact_count`、`max_size_bytes`、`max_artifact_count`、`warn_threshold_percent`、`quota_enforced`),由大到小排列。 |
 | `GET /api/v1/projects/{project}/quota` | 任意项目成员 | 总上限和实时用量:`max_size_bytes`、`max_artifact_count`、`warn_threshold_percent`、`current_size_bytes`、`current_artifact_count`、`usage_percent`、`enforced`(已设置上限)、`updated_at`。 |
 | `PUT /api/v1/projects/{project}/quota` | **仅全局管理员**(所有者会得到 `403`) | 设置 `max_size_bytes`、`max_artifact_count`、`warn_threshold_percent`;省略的字段保留其值。负数上限和超出 0-100 的阈值会返回 `400 validation_failed`。 |
 

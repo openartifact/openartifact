@@ -30,7 +30,8 @@ type RepositoryQuota struct {
 type RepositoryStats struct {
 	// PackageCount is the number of distinct package names.
 	PackageCount int64 `json:"package_count"`
-	// SizeBytes is the stored size.
+	// SizeBytes is the stored size, the proxy cache included; the quota does not
+	// count the cache.
 	SizeBytes int64 `json:"size_bytes"`
 	// LastPublishedAt is the newest package; absent for an empty repository.
 	LastPublishedAt *string            `json:"last_published_at,omitempty"`

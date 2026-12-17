@@ -159,6 +159,7 @@
   "projects.usage.title": "Użycie projektu",
   "projects.usage.loadFailed": "Nie udało się wczytać użycia projektu",
   "projects.usage.size": "Zapisany rozmiar",
+  "projects.usage.cacheSize": "oraz {size} w pamięci podręcznej repozytoriów proxy, poza limitami",
   "projects.usage.artifacts": "Artefakty",
   "projects.usage.sizeOfLimit": "z {limit}",
   "projects.usage.countOfLimit": "z {limit}",

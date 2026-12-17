@@ -197,7 +197,7 @@ func TestProjectUsage_Response(t *testing.T) {
 	db := newQuotaMock()
 	db.usage = &models.ProjectUsage{
 		Quota:     models.ProjectQuota{MaxSizeBytes: 1000, WarnThresholdPercent: 80},
-		SizeBytes: 500, ArtifactCount: 3,
+		SizeBytes: 500, CacheSizeBytes: 100, ArtifactCount: 3,
 		Repositories: []models.ProjectRepoUsage{
 			{Name: "acme-a", Format: "npm", RepoType: "hosted", SizeBytes: 400, ArtifactCount: 2},
 			{Name: "acme-p", Format: "npm", RepoType: "proxy", SizeBytes: 100, ArtifactCount: 1},
@@ -211,6 +211,10 @@ func TestProjectUsage_Response(t *testing.T) {
 
 	if body["size_bytes"] != float64(500) {
 		t.Fatalf("size_bytes = %v, want 500", body["size_bytes"])
+	}
+
+	if body["cache_size_bytes"] != float64(100) {
+		t.Fatalf("cache_size_bytes = %v, want 100", body["cache_size_bytes"])
 	}
 
 	repos, _ := body["repositories"].([]any)

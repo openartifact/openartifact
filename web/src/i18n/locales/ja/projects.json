@@ -159,6 +159,7 @@
   "projects.usage.title": "プロジェクトの使用状況",
   "projects.usage.loadFailed": "プロジェクトの使用状況の読み込みに失敗しました",
   "projects.usage.size": "保存サイズ",
+  "projects.usage.cacheSize": "ほかにプロキシリポジトリのキャッシュ {size}(クォータ対象外)",
   "projects.usage.artifacts": "アーティファクト",
   "projects.usage.sizeOfLimit": "上限 {limit}",
   "projects.usage.countOfLimit": "上限 {limit}",

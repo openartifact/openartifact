@@ -159,6 +159,7 @@
   "projects.usage.title": "Utilizzo del progetto",
   "projects.usage.loadFailed": "Impossibile caricare l'utilizzo del progetto",
   "projects.usage.size": "Dimensione archiviata",
+  "projects.usage.cacheSize": "più {size} nella cache dei repository proxy, esclusi dalle quote",
   "projects.usage.artifacts": "Artefatti",
   "projects.usage.sizeOfLimit": "su {limit}",
   "projects.usage.countOfLimit": "su {limit}",

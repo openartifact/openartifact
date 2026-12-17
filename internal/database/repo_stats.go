@@ -33,6 +33,7 @@ type RepoStatsReconciler interface {
 // repoStatsFigures are the figures of one repository that repo_stats stores.
 type repoStatsFigures struct {
 	packages      int64
+	cacheSize     int64
 	lastPublished *time.Time
 	security      dbsqlc.RepoSecurityCountsRow
 }
@@ -105,6 +106,7 @@ func (p *CatalogStore) ReconcileRepoStats(ctx context.Context, batch int, maxAge
 			LicenseViolations: sec.LicenseViolations,
 			Quarantined:       sec.Quarantined,
 			ScannedAt:         sec.ScannedAt,
+			CacheSizeBytes:    f.cacheSize,
 		}); err != nil {
 			return 0, fmt.Errorf("store repo stats: %w", err)
 		}
@@ -140,6 +142,25 @@ func (p *CatalogStore) computeRepoStats(ctx context.Context, ids []string) (map[
 		return nil
 	}); err != nil {
 		return nil, fmt.Errorf("count packages: %w", err)
+	}
+
+	if err := p.queryPairs(ctx, proxyCacheSizeQuery(), ids, func(rows pgx.Rows) error {
+		var (
+			id   string
+			size int64
+		)
+
+		if err := rows.Scan(&id, &size); err != nil {
+			return fmt.Errorf("scan proxy cache size: %w", err)
+		}
+
+		f := figures[id]
+		f.cacheSize = size
+		figures[id] = f
+
+		return nil
+	}); err != nil {
+		return nil, fmt.Errorf("sum proxy cache sizes: %w", err)
 	}
 
 	if err := p.queryPairs(ctx, lastPublishedQuery(), ids, func(rows pgx.Rows) error {

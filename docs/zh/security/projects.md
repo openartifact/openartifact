@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 530937b6a521422edcd59b8c11418fde544208c874e4c903d065d1da4b1c150a -->
+<!-- English source sha256: d0fa5af14541eaf2c3f3187583cd6b0b642e47bc17f64a977f26a1a67514cad6 -->
 
 # 项目
 
@@ -124,7 +124,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 项目可以带有**存储配额**:它拥有的所有仓库的总大小和制品数量的上限,由全局管理员设置(`PUT /projects/{project}/quota`;所有者和维护者可以读取,不能更改)。它叠加在每个仓库的配额之上:上传必须同时满足仓库自己的限制**和**项目的限制,并且仓库限制不能超过项目限制(设置成高于它会得到 `400 validation_failed`;`0` 表示无限制,总是被接受,此时项目上限约束该仓库)。超过任何一个都会得到 `507 Insufficient Storage`,代码为 `quota_exceeded`。规则、计数器和重建对账的说明见[清理策略和存储配额](../repositories/cleanup-and-quotas.md#项目配额)。
 
-成员可以用 `GET /projects/{project}/usage` 查看这些数字,或在项目页面的 **Usage** 分区查看:总计、项目配额及其警告阈值,以及每个仓库一行。代理仓库和组合仓库不保存上传的软件包,显示为不计量。
+成员可以用 `GET /projects/{project}/usage` 查看这些数字,或在项目页面的 **Usage** 分区查看:总计、项目配额及其警告阈值,以及每个仓库一行。代理仓库和组合仓库不保存上传的软件包,显示为不计量;代理仓库显示其缓存的大小,这些缓存的总和与计量的大小分开列出。
 
 项目还可以定义**默认清理策略**(`/projects/{project}/cleanup-policies`;成员读取,所有者和管理员写入)。默认策略适用于项目中每个没有启用自有清理策略的托管仓库;仓库自己启用的策略覆盖默认值。详情见[项目默认清理策略](../repositories/cleanup-and-quotas.md#项目默认清理策略)。
 
@@ -183,7 +183,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `GET /projects/{project}/tokens` | viewer | 维护者看到所有令牌,其他人只看到自己的;`{tokens}`,不含密钥 |
 | `POST /projects/{project}/tokens` | viewer | 仅限会话;请求体 `name`、`role`(`viewer`、`developer`,最多是你自己的角色)、`expires_at`;201,密钥在 `token` 中,只显示一次;重名或已有 100 个有效令牌时 409 |
 | `DELETE /projects/{project}/tokens/{token_id}` | viewer | 对他人的令牌需要 maintainer;204 |
-| `GET /projects/{project}/usage` | viewer | `{project, size_bytes, artifact_count, quota, repositories}`:总计、项目配额,以及每个活跃仓库一行(`name`、`format`、`repo_type`、`size_bytes`、`artifact_count`、仓库限制、`quota_enforced`) |
+| `GET /projects/{project}/usage` | viewer | `{project, size_bytes, cache_size_bytes, artifact_count, quota, repositories}`:总计、项目配额,以及每个活跃仓库一行(`name`、`format`、`repo_type`、`size_bytes`、`artifact_count`、仓库限制、`quota_enforced`) |
 | `GET /projects/{project}/activity?per_page=&cursor=&actor=&action=` | viewer | `{data, per_page, has_more, next_cursor}`:项目及其仓库的审计事件,最新在前,仅键集分页(见[项目活动](#项目活动)) |
 | `GET /projects/{project}/quota` | viewer | 项目配额:`max_size_bytes`、`max_artifact_count`、`warn_threshold_percent`、`current_size_bytes`、`current_artifact_count`、`usage_percent`、`enforced`、`updated_at` |
 | `PUT /projects/{project}/quota` | admin | 请求体 `max_size_bytes`、`max_artifact_count`、`warn_threshold_percent`(省略的字段保持原值,`0` = 无限制);owner 得到 403,负数上限或超出 0-100 的阈值是 400 `validation_failed` |

@@ -47,6 +47,19 @@ describe('ProjectUsageTab', () => {
     expect(rows[1]!.find('[data-testid="usage-limit"]').text()).toBe('Not metered')
   })
 
+  it('shows the proxy cache apart from the metered size', async () => {
+    const [hosted, proxy] = USAGE.repositories
+    const wrapper = await mountTab({ ...USAGE, cache_size_bytes: 3 * GB, repositories: [hosted, { ...proxy, size_bytes: 3 * GB }] })
+    expect(wrapper.find('[data-testid="usage-size"]').text()).toContain('9.0 GB')
+    expect(wrapper.find('[data-testid="usage-cache-size"]').text()).toContain('3.0 GB')
+    expect(wrapper.findAll('[data-testid="usage-row"]')[1]!.text()).toContain('3.0 GB')
+  })
+
+  it('says nothing about a cache when there is none', async () => {
+    const wrapper = await mountTab({ ...USAGE, cache_size_bytes: 0 })
+    expect(wrapper.find('[data-testid="usage-cache-size"]').exists()).toBe(false)
+  })
+
   it('turns the bar red at the limit', async () => {
     const wrapper = await mountTab({ ...USAGE, size_bytes: 10 * GB })
     expect(wrapper.find('[data-testid="size-bar"]').classes()).toContain('bg-danger')
