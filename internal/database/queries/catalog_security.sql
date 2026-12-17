@@ -97,7 +97,9 @@ WHERE r.id = ANY(sqlc.arg(repo_ids)::uuid[]);
 -- name: ArtifactSecurityByPath :many
 -- The scan state of the artifacts of one repository, by listing row id. Docker
 -- scans are keyed by manifest digest, so a live tag maps its listing id to the
--- artifact_ref for that digest.
+-- artifact_ref for that digest. The counts are those of the newest scan over
+-- both refs; quarantine holds when the latest scan of either ref has it, so a
+-- clean scan of the digest does not hide a quarantined scan of the tag.
 WITH requested AS (
     SELECT artifact_path,
            CASE
@@ -132,11 +134,11 @@ SELECT target.artifact_path::text AS artifact_path,
        COALESCE(v.medium_count, 0)::int AS medium,
        COALESCE(v.low_count, 0)::int AS low,
        COALESCE(s.finding_count, 0)::int AS secrets,
-       (COALESCE(v.quarantined, false) OR COALESCE(s.quarantined, false) OR COALESCE(l.quarantined, false))::boolean AS quarantined,
+       COALESCE(q.quarantined, false)::boolean AS quarantined,
        sc.scanned_at AS scanned_at
 FROM targets target
 LEFT JOIN LATERAL (
-    SELECT vr.critical_count, vr.high_count, vr.medium_count, vr.low_count, vr.quarantined
+    SELECT vr.critical_count, vr.high_count, vr.medium_count, vr.low_count
     FROM target_refs tr
     JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id
     JOIN vuln_results vr ON vr.scan_job_id = sj.id
@@ -144,7 +146,7 @@ LEFT JOIN LATERAL (
     ORDER BY sj.created_at DESC LIMIT 1
 ) v ON true
 LEFT JOIN LATERAL (
-    SELECT sr.finding_count, sr.quarantined
+    SELECT sr.finding_count
     FROM target_refs tr
     JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id
     JOIN secret_results sr ON sr.scan_job_id = sj.id
@@ -152,13 +154,15 @@ LEFT JOIN LATERAL (
     ORDER BY sj.created_at DESC LIMIT 1
 ) s ON true
 LEFT JOIN LATERAL (
-    SELECT lr.quarantined
+    SELECT bool_or(COALESCE(vr.quarantined, sr.quarantined, lr.quarantined, false)) AS quarantined
     FROM target_refs tr
-    JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id
-    JOIN license_results lr ON lr.scan_job_id = sj.id
-    WHERE tr.artifact_path = target.artifact_path AND sj.scan_type = 'license'
-    ORDER BY sj.created_at DESC LIMIT 1
-) l ON true
+    JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id AND sj.is_latest
+    LEFT JOIN vuln_results vr ON vr.scan_job_id = sj.id AND sj.scan_type = 'vuln'
+    LEFT JOIN secret_results sr ON sr.scan_job_id = sj.id AND sj.scan_type = 'secret'
+    LEFT JOIN license_results lr ON lr.scan_job_id = sj.id AND sj.scan_type = 'license'
+    WHERE tr.artifact_path = target.artifact_path
+      AND sj.scan_type IN ('vuln', 'secret', 'license')
+) q ON true
 LEFT JOIN LATERAL (
     SELECT sj.completed_at AS scanned_at
     FROM target_refs tr
