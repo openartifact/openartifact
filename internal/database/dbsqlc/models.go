@@ -1341,7 +1341,10 @@ type ScanJob struct {
 	CreatedAt    time.Time  `db:"created_at" json:"created_at"`
 	UpdatedAt    time.Time  `db:"updated_at" json:"updated_at"`
 	// True for the newest job (created_at DESC, id) of its (artifact_ref_id, scan_type); kept by the scan_jobs_latest trigger.
-	IsLatest bool `db:"is_latest" json:"is_latest"`
+	IsLatest         bool       `db:"is_latest" json:"is_latest"`
+	ScanAttemptID    *string    `db:"scan_attempt_id" json:"scan_attempt_id"`
+	RescanRequested  bool       `db:"rescan_requested" json:"rescan_requested"`
+	AttemptStartedAt *time.Time `db:"attempt_started_at" json:"attempt_started_at"`
 }
 
 // Secret detection payloads. FK to scan_jobs.

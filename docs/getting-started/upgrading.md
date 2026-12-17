@@ -127,6 +127,33 @@ An older binary does not refuse a database with newer migrations, because it onl
 
 Newest first. Each version starts with **What you must do**; the text below it lists the details. When you skip versions, read every section between yours and the target.
 
+### Unreleased
+
+**What you must do**
+
+- Nothing if one process runs everything (`OPENARTIFACT_ROLE=all`, the default). The migration adds three columns to `scan_jobs` (`scan_attempt_id`, `rescan_requested`, `attempt_started_at`), rewrites no row and waits at most 5 s for its lock.
+- If you run [separate web and worker processes](../operations/scaling.md), stop the old workers before you start the new version. An old worker still runs the scans a new web process queues, but it does not check that the scan is still the current one, so its late result can replace a newer one.
+
+**Vulnerability scans queued or running during the upgrade.** You do not need to start these again, except where the table says so:
+
+| Scan at the time of the upgrade | What the new version does |
+|---|---|
+| Queued by an old process and not finished | A new worker takes it over and runs it once. If a newer scan of the same artifact started first, the queued one is dropped. |
+| Image scan shown as `scanning` whose process stopped | Started again automatically, about 30 to 36 minutes after the last change of its row. |
+| Package scan shown as `scanning` whose process stopped | Not started again by itself. Until about 13 minutes after the last change of its row, a new scan of it answers `409 conflict`; after that, start the scan again. |
+| Image whose SBOM arrived while an old process was scanning it | The old version did not record that another scan was needed. Scan the image again if its result looks older than its SBOM. |
+
+Details for operators who read the database:
+
+- `attempt_started_at` is `NULL` on rows written by the old version. The time limit of such a scan counts from `updated_at` instead, so any write to the row extends it. The next scan of the artifact sets the column.
+- `rescan_requested` is `false` on every existing row. Only the new version sets it, and the start of the next scan clears it.
+- `scan_attempt_id` is `NULL` on existing rows and whenever no scan is running.
+
+**Changes.**
+
+- **A second scan of an artifact that is being scanned is refused.** `POST /api/v1/repositories/{name}/vuln/scan` answers `409 conflict` while a scan with the same scanners runs. The earlier findings stay visible until the new scan finishes.
+- **Image scans are no longer lost.** An SBOM that arrives during a scan of the image, or when every scan slot is taken, gets its own scan afterwards. A worker looks for such scans every 5 minutes.
+
 ### 0.29.0
 
 **What you must do**

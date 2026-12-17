@@ -7,9 +7,12 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/vuln"
 	"github.com/openartifact/openartifact/internal/workq"
@@ -22,11 +25,14 @@ const VulnScanRequestKind = "vuln:scan"
 const scanForwardTimeout = 5 * time.Second
 
 // vulnScanRequest is the payload of a scan request: the stored result, which is
-// in the "scanning" state, and the package it is for.
+// in the "scanning" state, the attempt that stored it and the package it is for.
+// The attempt fences the worker: once a newer attempt took the result over, the
+// request is stale and its scan neither runs nor writes.
 type vulnScanRequest struct {
-	RepoID   string       `json:"repo_id"`
-	ResultID string       `json:"result_id"`
-	Package  vuln.Package `json:"package"`
+	RepoID    string       `json:"repo_id"`
+	ResultID  string       `json:"result_id"`
+	AttemptID string       `json:"attempt_id,omitempty"`
+	Package   vuln.Package `json:"package"`
 }
 
 // ForwardScansTo makes the handler hand its scans to a worker process
@@ -48,7 +54,9 @@ func (h *VulnHandler) ServeScansFrom(c *workq.Consumer) {
 
 // forwardScan writes the request for the scan stored as result.
 func (h *VulnHandler) forwardScan(ctx context.Context, result *models.VulnScanResult, pkg vuln.Package) error {
-	payload, err := json.Marshal(vulnScanRequest{RepoID: result.RepositoryID, ResultID: result.ID, Package: pkg})
+	payload, err := json.Marshal(vulnScanRequest{
+		RepoID: result.RepositoryID, ResultID: result.ID, AttemptID: result.AttemptID, Package: pkg,
+	})
 	if err != nil {
 		return fmt.Errorf("encode scan request: %w", err)
 	}
@@ -57,6 +65,56 @@ func (h *VulnHandler) forwardScan(ctx context.Context, result *models.VulnScanRe
 	defer cancel()
 
 	return h.fwd.Put(ctx, VulnScanRequestKind, result.ID, payload) //nolint:wrapcheck // workq.Put names the request
+}
+
+// legacyAttemptNamespace names the attempts that adopt legacy scans.
+const legacyAttemptNamespace = "6f1c2a7e-3b4d-4e5f-9a0b-1c2d3e4f5a6b"
+
+// legacyAttemptID is the attempt that adopts the legacy scan of resultID. It
+// is derived, not random: the queued request names no attempt and cannot be
+// rewritten, so a redelivery of it (the worker stopped after the adoption)
+// finds its attempt by deriving it again, and resumes it.
+func legacyAttemptID(resultID string) string {
+	return uuid.NewSHA1(uuid.MustParse(legacyAttemptNamespace), []byte(resultID)).String()
+}
+
+// adoptLegacyScan fences the scan of a request written before scan attempts
+// existed (an older web process during an upgrade): neither the request nor the
+// stored row names an attempt. The row is taken over by its legacy attempt
+// (legacyAttemptID), written only if it is still the version read, so the scan
+// runs and completes fenced like any other. A row that names another attempt
+// is never adopted: that attempt owns it and its own request runs the scan.
+func (h *VulnHandler) adoptLegacyScan(ctx context.Context, result *models.VulnScanResult) error {
+	adopted := *result
+	adopted.AttemptID = legacyAttemptID(result.ID)
+
+	if err := h.db.StartVulnScanAttempt(ctx, &adopted, &result.UpdatedAt); err != nil {
+		return fmt.Errorf("adopt the scan of a request without attempt: %w", err)
+	}
+
+	*result = adopted
+
+	return nil
+}
+
+// legacyRequestAttempt is the attempt a request that names none runs over the
+// running result: the legacy attempt that adopts it (adoptLegacyScan), or that
+// adopted it before a redelivery of the request. A result another attempt owns
+// gives none, and the request is dropped.
+func (h *VulnHandler) legacyRequestAttempt(ctx context.Context, result *models.VulnScanResult) (string, error) {
+	switch result.AttemptID {
+	case "":
+		if err := h.adoptLegacyScan(ctx, result); err != nil {
+			return "", err
+		}
+
+		return result.AttemptID, nil
+	case legacyAttemptID(result.ID):
+		// A redelivery: the adoption happened, its scan did not finish.
+		return result.AttemptID, nil
+	}
+
+	return "", nil
 }
 
 // handleScanRequest starts the scan a request asks for. settle reports that the
@@ -75,25 +133,60 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 	}
 
 	result, err := h.db.GetVulnScanResultByID(ctx, req.RepoID, req.ResultID)
+	if err == nil && result != nil && result.ScanStatus == "scanning" && req.AttemptID == "" {
+		req.AttemptID, err = h.legacyRequestAttempt(ctx, result)
+	}
 
 	switch {
+	case errors.Is(err, database.ErrVulnScanConflict):
+		// The legacy scan changed while it was adopted: whoever changed it runs it.
+		<-h.scanSem
+		return workq.Done
 	case err != nil:
 		<-h.scanSem
 
 		h.log.Errorw("vuln scan: reading the stored scan of a request", "result_id", req.ResultID, "error", err)
 
 		return workq.Retry
-	case result == nil || result.ScanStatus != "scanning":
-		// Deleted meanwhile, or already scanned by an earlier claim.
+	case result == nil || result.ScanStatus != "scanning" || req.AttemptID == "" || result.AttemptID != req.AttemptID:
+		// Deleted meanwhile, already scanned by an earlier claim, or taken over
+		// by a newer attempt, whose own request runs that scan.
 		<-h.scanSem
 		return workq.Done
 	}
 
-	h.tasks.Go(func(ctx context.Context) {
-		defer func() { <-h.scanSem }()
+	// One process runs an attempt: a request claimed again while its scan still
+	// runs elsewhere (the claim lapsed: a database outage, a paused process)
+	// waits for a later claim, which finds the scan over, or, when that process
+	// stopped, its lock gone and the attempt to resume.
+	unlock, locked, err := h.db.LockVulnScanAttempt(ctx, req.AttemptID)
+	if err != nil || !locked {
+		<-h.scanSem
 
-		h.performScan(ctx, result, req.Package)
+		if err != nil {
+			h.log.Errorw("vuln scan: locking the attempt of a request", "result_id", req.ResultID, "error", err)
+		}
+
+		return workq.Retry
+	}
+
+	h.tasks.Go(func(ctx context.Context) {
+		handedOn := false
+		defer func() {
+			if !handedOn {
+				<-h.scanSem
+			}
+		}()
+
+		followUp := h.performScan(ctx, result, req.Package)
+		unlock()
+		// Settled first: the follow-up scan of a forwarding handler is a new
+		// request under the same key.
 		settle(true)
+
+		if followUp {
+			handedOn = h.startFollowUpScan(ctx, result)
+		}
 	})
 
 	return workq.Later

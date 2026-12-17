@@ -143,11 +143,11 @@ WITH ref AS (
     ON CONFLICT (repository_id, artifact_path) DO UPDATE SET artifact_path = EXCLUDED.artifact_path
     RETURNING id
 ), job AS (
-    INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, error_message, completed_at)
-    SELECT ref.id, 'vuln', $3, $4, NULLIF($5, ''), $6 FROM ref
+    INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, error_message, completed_at, scan_attempt_id)
+    SELECT ref.id, 'vuln', $3, $4, NULLIF($5, ''), $6, NULLIF($17, '')::uuid FROM ref
     ON CONFLICT (artifact_ref_id, scan_type, scanner) DO UPDATE SET
         status = EXCLUDED.status, error_message = EXCLUDED.error_message,
-        completed_at = EXCLUDED.completed_at, updated_at = now()
+        completed_at = EXCLUDED.completed_at, scan_attempt_id = EXCLUDED.scan_attempt_id, updated_at = now()
     RETURNING id
 )
 INSERT INTO vuln_results (scan_job_id, vulnerabilities, vuln_count, critical_count, high_count, medium_count, low_count, quarantined, package_name, package_version, ecosystem)
@@ -159,6 +159,40 @@ ON CONFLICT (scan_job_id) DO UPDATE SET
     quarantined = vuln_results.quarantined OR EXCLUDED.quarantined, package_name = EXCLUDED.package_name,
     package_version = EXCLUDED.package_version, ecosystem = EXCLUDED.ecosystem
 RETURNING id;
+
+-- name: DeleteVulnScanResultForAttempt :execrows
+DELETE FROM scan_jobs sj
+USING vuln_results vr, artifact_refs ref
+WHERE vr.id = $1 AND vr.scan_job_id = sj.id AND sj.scan_type = 'vuln'
+  AND ref.id = sj.artifact_ref_id AND ref.repository_id = $2
+  AND sj.scan_attempt_id = $3::uuid;
+
+-- name: RestoreVulnScanResultForAttempt :execrows
+WITH job AS (
+    UPDATE scan_jobs sj SET scanner = $3, status = $4, error_message = NULLIF($5, ''),
+           completed_at = $6, scan_attempt_id = NULL, updated_at = now()
+    WHERE sj.id = (SELECT vr.scan_job_id FROM vuln_results vr WHERE vr.id = $1)
+      AND sj.scan_attempt_id = $2::uuid
+    RETURNING sj.id
+)
+UPDATE vuln_results vr SET vulnerabilities = $7::jsonb, vuln_count = $8, critical_count = $9,
+       high_count = $10, medium_count = $11, low_count = $12,
+       package_name = $13, package_version = $14, ecosystem = $15, failed_scanners = $16,
+       kev_count = $17, max_epss = $18, metadata_only = $19
+WHERE vr.id = $1 AND vr.scan_job_id IN (SELECT id FROM job);
+
+-- name: UpdateVulnScanResultForAttempt :execrows
+WITH job AS (
+    UPDATE scan_jobs sj SET scanner = $2, status = $3, error_message = NULLIF($4, ''),
+           completed_at = $5, scan_attempt_id = NULL, updated_at = now()
+    WHERE sj.id = (SELECT vr.scan_job_id FROM vuln_results vr WHERE vr.id = $1)
+      AND sj.scan_attempt_id = $6::uuid
+    RETURNING sj.id
+)
+UPDATE vuln_results vr SET vulnerabilities = $7, vuln_count = $8, critical_count = $9,
+       high_count = $10, medium_count = $11, low_count = $12, failed_scanners = $13,
+       kev_count = $14, max_epss = $15
+WHERE vr.id = $1 AND vr.scan_job_id IN (SELECT id FROM job);
 
 -- name: GetVulnScanResult :one
 SELECT vr.id, ref.repository_id, ref.artifact_path, vr.package_name, vr.package_version, vr.ecosystem,
