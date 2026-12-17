@@ -185,7 +185,8 @@ set_login_record() {
 }
 
 # logout_mirror logs out of every recorded mirror but $1 (none: all). A mirror
-# whose logout fails stays recorded, so the next start retries it.
+# whose logout fails stays recorded, so the next start retries it. The login is
+# looked up again: docker logout succeeds also when the store did not erase it.
 logout_mirror() {
 	local keep=${1:-}
 	local hosts=()
@@ -201,7 +202,7 @@ logout_mirror() {
 			: # already logged out
 		elif ! owns_login "$host" "$current"; then
 			echo "registry mirror: kept the login of $host, it is not the one this script installed"
-		elif docker logout "$host" >/dev/null 2>&1; then
+		elif docker logout "$host" >/dev/null 2>&1 && current=$(login_id "$host") && [ -z "$current" ]; then
 			echo "registry mirror: logged out of $host"
 		else
 			stale_logins+=("$host")
