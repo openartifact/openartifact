@@ -113,8 +113,13 @@ status)
 	docker ps -a --filter "name=^($PG|$GARAGE)\$" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
 	;;
 down)
-	docker rm -f "$PG" "$GARAGE" >/dev/null 2>&1 || true
-	docker volume rm oa-test-postgres oa-test-garage >/dev/null 2>&1 || true
+	# Only missing resources are fine; any other failure stops here (set -e) and
+	# keeps the configuration a remaining Garage needs.
+	containers=$(docker ps -aq --filter "name=^($PG|$GARAGE)\$")
+	# shellcheck disable=SC2086 # one ID per word
+	[ -z "$containers" ] || docker rm -f $containers >/dev/null
+	# --force ignores missing volumes, not volumes in use.
+	docker volume rm --force oa-test-postgres oa-test-garage >/dev/null
 	rm -f "$GARAGE_CONF"
 	echo "services: removed"
 	;;
