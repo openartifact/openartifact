@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 544f4e79422801c2f5bc545f78a9e908824f70fab2f83076c18bdf863368d0e7 -->
+<!-- English source sha256: c9e90d476d94bcb2ab99827360ee8aee1fc31312f8e58e0350f68cc818d721ee -->
 
 # 清理策略与存储配额
 
@@ -205,7 +205,7 @@ curl -X PUT HOST/api/v1/repositories/REPO/quota \
 - **上限的先后:** 只有全局管理员可以设置项目总上限。仓库上限必须小于或等于项目上限:用更大的值调用 `PUT /api/v1/repositories/{repo}/quota` 会返回 `400 validation_failed`(`max_size_bytes must not exceed the project limit (...)`)。`0` 始终被接受;此时由项目总上限约束仓库。
 - **计数器:** 项目计数器**仅在设置了项目上限时**维护。设置上限会在同一事务中从各仓库的当前用量初始化它们;清除上限(所有上限为 `0`)会把它们归零。没有上限时,用量端点仍然报告各仓库自身计数器之和。
 - **对账:** 漂移由修复仓库计数器的同一个[对账](#保持计数器正确)修复:定期清理工作进程的运行、备份恢复后的运行,以及 `POST /api/v1/repositories/{repo}/quota/reconcile`,都会把每个设有上限的项目的计数器从各仓库的计数器重写。
-- **不计量:** 与仓库配额一样,代理仓库和组合仓库不计量。它们在用量视图中以 `quota_enforced: false` 列出;代理仓库的 `size_bytes` 是其缓存的大小,`cache_size_bytes` 是项目中所有代理缓存的总和。
+- **不计量:** 与仓库配额一样,代理仓库和组合仓库不计量。它们在用量视图中以 `quota_enforced: false` 列出;代理仓库自身的 `size_bytes` 是其缓存的大小。项目的 `size_bytes` 不包含这些缓存,`cache_size_bytes` 是它们的总和;Web 界面显示的项目大小是两者之和。
 - **转移:** 把[仓库移动](../security/projects.md#仓库自助服务)到另一个项目会带着它的用量一起移动(从来源的计数器减去,加到目标的计数器上)。如果目标的总上限容不下它,转移会失败并返回 `409 project_quota_exceeded`,且不做任何更改。
 
 | 方法与路径 | 谁 | 用途 |

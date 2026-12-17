@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: f3dcb50309fee9bac08156027053e2fd606ba968ddd3c0863c1f2715a9b4517b -->
+<!-- English source sha256: 46c3e036f72338e70b6c084dff23741304f40a281fa11770642320971a5b5056 -->
 
 # 项目
 
@@ -183,7 +183,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `GET /projects/{project}/tokens` | viewer | 维护者看到所有令牌,其他人只看到自己的;`{tokens}`,不含密钥 |
 | `POST /projects/{project}/tokens` | viewer | 仅限会话;请求体 `name`、`role`(`viewer`、`developer`,最多是你自己的角色)、`expires_at`;201,密钥在 `token` 中,只显示一次;重名或已有 100 个有效令牌时 409 |
 | `DELETE /projects/{project}/tokens/{token_id}` | viewer | 对他人的令牌需要 maintainer;204 |
-| `GET /projects/{project}/usage` | viewer | `{project, size_bytes, cache_size_bytes, artifact_count, quota, repositories}`:总计、项目配额,以及每个活跃仓库一行(`name`、`format`、`repo_type`、`size_bytes`、`artifact_count`、仓库限制、`quota_enforced`) |
+| `GET /projects/{project}/usage` | viewer | `{project, size_bytes, cache_size_bytes, artifact_count, quota, repositories}`:总计(`size_bytes` 不含代理缓存,`cache_size_bytes` 为代理缓存)、项目配额,以及每个活跃仓库一行(`name`、`format`、`repo_type`、`size_bytes`、`artifact_count`、仓库限制、`quota_enforced`) |
 | `GET /projects/{project}/activity?per_page=&cursor=&actor=&action=` | viewer | `{data, per_page, has_more, next_cursor}`:项目及其仓库的审计事件,最新在前,仅键集分页(见[项目活动](#项目活动)) |
 | `GET /projects/{project}/quota` | viewer | 项目配额:`max_size_bytes`、`max_artifact_count`、`warn_threshold_percent`、`current_size_bytes`、`current_artifact_count`、`usage_percent`、`enforced`、`updated_at` |
 | `PUT /projects/{project}/quota` | admin | 请求体 `max_size_bytes`、`max_artifact_count`、`warn_threshold_percent`(省略的字段保持原值,`0` = 无限制);owner 得到 403,负数上限或超出 0-100 的阈值是 400 `validation_failed` |
