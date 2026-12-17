@@ -78,6 +78,7 @@ type RepositoriesStore interface {
 	collectOrphansAsyncStore
 	reclaimMetadataBlobsStore
 	CountFileDownload(fileID string)
+	VersionDownloadStats(ctx context.Context, repoID, versionID string) (models.VersionDownloads, error)
 	ArtifactSecurity(ctx context.Context, repoID string, artifactIDs []string) (map[string]models.ArtifactSecurity, error)
 	CreateProjectRepository(ctx context.Context, repo *models.Repository, memberIDs []string, maxRepositories int) error
 	CreateRepositoryWithMembers(ctx context.Context, repo *models.Repository, memberIDs []string) error
@@ -1923,9 +1924,18 @@ func (h *RepositoriesHandler) servePackageDownload(
 	}
 }
 
+// downloadCountedFormats are the formats whose hosted native handler counts every
+// complete download in package_files.download_count.
+//
+//nolint:gochecknoglobals // immutable lookup table
+var downloadCountedFormats = map[string]bool{
+	"apk": true, "cargo": true, "conda": true, "gitlfs": true,
+	"nix": true, "nuget": true, "pypi": true, "terraform": true,
+}
+
 // Only expose totals where the native and generic download paths both count files.
 func tracksFileDownloads(repo *models.Repository, format string) bool {
-	return repo.RepoType == repotype.Hosted && (format == "conda" || format == "pypi")
+	return repo.RepoType == repotype.Hosted && downloadCountedFormats[format]
 }
 
 // downloadContentType returns the blob's stored media type, or

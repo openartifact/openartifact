@@ -177,6 +177,12 @@ type PackageDetailResponse struct {
 	// Files are all the files of this version (one per architecture,
 	// classifier or distribution), this one included.
 	Files []PackageFileResponse `json:"files"`
+	// DownloadCount is the downloads of all files of this version, present only
+	// where downloads are counted.
+	DownloadCount *int64 `json:"download_count,omitempty"`
+	// LastDownloadedAt is the latest counted download of any file of this
+	// version; absent while none was counted.
+	LastDownloadedAt *string `json:"last_downloaded_at,omitempty"`
 	// VersionCount and LatestVersion describe the package this version belongs to.
 	VersionCount  int    `json:"version_count"`
 	LatestVersion string `json:"latest_version"`

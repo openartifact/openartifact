@@ -38,18 +38,26 @@ const (
 	downloadCountFlushTimeout = 30 * time.Second
 )
 
+// pendingDownloads is what one file gained since the last flush: the downloads
+// and the time of the latest of them.
+type pendingDownloads struct {
+	n    int64
+	last time.Time
+}
+
 // downloadCounter coalesces the download counts of package files in memory and
 // writes them with one batched UPDATE per flush, so a download costs no
 // database write of its own (a hot file otherwise serializes every download on
 // one row lock). Counts are additive deltas: replicas flush independently and
-// the sums add up. The zero value is ready to use.
+// the sums add up; last_downloaded_at only moves forward, so it is the latest
+// download of any replica. The zero value is ready to use.
 //
 // The counts are eventually consistent: a download shows in package_files.
-// download_count within one flush interval, and a process that dies without
-// shutting down loses the counts since its last flush.
+// download_count and last_downloaded_at within one flush interval, and a
+// process that dies without shutting down loses the counts since its last flush.
 type downloadCounter struct {
 	mu      sync.Mutex
-	pending map[string]int64
+	pending map[string]pendingDownloads
 	dropped int64
 	// interval is read once, by the first download (see core.startDownloadFlusher).
 	interval time.Duration
@@ -69,14 +77,15 @@ type downloadCounter struct {
 // the database: the count is written by the next flush (see FlushDownloadCounts).
 func (p *core) CountFileDownload(fileID string) {
 	c := &p.downloads
+	now := time.Now()
 
 	c.mu.Lock()
 
 	if c.pending == nil {
-		c.pending = make(map[string]int64)
+		c.pending = make(map[string]pendingDownloads)
 	}
 
-	n, known := c.pending[fileID]
+	cur, known := c.pending[fileID]
 	if !known && len(c.pending) >= downloadCountMaxPending {
 		c.dropped++
 		c.mu.Unlock()
@@ -84,7 +93,7 @@ func (p *core) CountFileDownload(fileID string) {
 		return
 	}
 
-	c.pending[fileID] = n + 1
+	c.pending[fileID] = pendingDownloads{n: cur.n + 1, last: now}
 	kick := !known && len(c.pending) == downloadCountKickAt
 	c.mu.Unlock()
 
@@ -157,7 +166,8 @@ func (p *core) stopDownloadCounter() {
 }
 
 // FlushDownloadCounts writes the pending download counts, adding them to
-// package_files.download_count. On failure the unwritten counts stay pending
+// package_files.download_count and moving last_downloaded_at to the latest
+// download. On failure the unwritten counts stay pending
 // (merged with any recorded meanwhile) for the next flush.
 func (p *core) FlushDownloadCounts(ctx context.Context) error {
 	c := &p.downloads
@@ -192,12 +202,13 @@ func (p *core) FlushDownloadCounts(ctx context.Context) error {
 	for start := 0; start < len(ids); start += downloadCountChunk {
 		chunk := ids[start:min(start+downloadCountChunk, len(ids))]
 		counts := make([]int64, len(chunk))
+		lasts := make([]time.Time, len(chunk))
 
 		for i, id := range chunk {
-			counts[i] = batch[id]
+			counts[i], lasts[i] = batch[id].n, batch[id].last
 		}
 
-		err := p.q.AddFileDownloads(ctx, dbsqlc.AddFileDownloadsParams{Ids: chunk, Counts: counts})
+		err := p.q.AddFileDownloads(ctx, dbsqlc.AddFileDownloadsParams{Ids: chunk, Counts: counts, Lasts: lasts})
 		if err == nil {
 			continue
 		}
@@ -220,23 +231,32 @@ func (p *core) FlushDownloadCounts(ctx context.Context) error {
 
 // restoreDownloadCounts puts counts that could not be written back into the
 // pending map, adding to whatever was recorded since.
-func (p *core) restoreDownloadCounts(ids []string, batch map[string]int64) {
+func (p *core) restoreDownloadCounts(ids []string, batch map[string]pendingDownloads) {
 	c := &p.downloads
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	if c.pending == nil {
-		c.pending = make(map[string]int64, len(ids))
+		c.pending = make(map[string]pendingDownloads, len(ids))
 	}
 
 	for _, id := range ids {
-		n, known := c.pending[id]
+		cur, known := c.pending[id]
 		if !known && len(c.pending) >= downloadCountMaxPending {
 			c.dropped++
 			continue
 		}
 
-		c.pending[id] = n + batch[id]
+		failed := batch[id]
+		c.pending[id] = pendingDownloads{n: cur.n + failed.n, last: laterOf(cur.last, failed.last)}
 	}
+}
+
+func laterOf(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+
+	return a
 }

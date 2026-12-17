@@ -142,7 +142,7 @@ Events are captured by **row triggers** (`AFTER INSERT OR UPDATE OR DELETE`) on 
 
 Each trigger first checks whether the row's repository has a `federation_repos` row (one primary-key lookup, done for every row change of every repository; the cost on non-federated repositories is that lookup). When it does, and the change is replicated state:
 
-- Updates that only touch volatile columns (`updated_at`, `download_count`, generated search columns, scan state) are ignored (the trigger compares the row with the volatile columns removed).
+- Updates that only touch volatile columns (`updated_at`, `download_count`, `last_downloaded_at`, generated search columns, scan state) are ignored (the trigger compares the row with the volatile columns removed).
 - A live row inserted, or `deleted_at` going from set to `NULL` → `artifact_added` (or `ref_moved` for refs).
 - `deleted_at` going from `NULL` to set, or a hard `DELETE` of a live row → tombstone (`artifact_deleted`).
 - A hard `DELETE` of a row already in the trash (the retention purge) → ignored: the tombstone already exists.
@@ -198,7 +198,7 @@ All endpoints live under `/federation/v1/` and authenticate with a **peer token*
 - each live file of the unit: path, filename, blob as sha256, size, role, listed, arch, part, `attrs`, `checksums`, `keyed`, `created_at`, and the rows of the format's side tables with every column but `id`;
 - for a ref unit, the tag.
 
-Never replicated: ids, repository id, trash state, local timestamps, `download_count`, and the descriptor's `LocalPackageAttrs` (npm `latest_version` and `packument_stale`, recomputed locally after apply). The server never serves a blob that is not part of a live unit of the token's repository, so the token cannot be used to read other repositories or arbitrary storage keys.
+Never replicated: ids, repository id, trash state, local timestamps, `download_count`, `last_downloaded_at`, and the descriptor's `LocalPackageAttrs` (npm `latest_version` and `packument_stale`, recomputed locally after apply). The server never serves a blob that is not part of a live unit of the token's repository, so the token cannot be used to read other repositories or arbitrary storage keys.
 
 ### Pull loop (per peer)
 

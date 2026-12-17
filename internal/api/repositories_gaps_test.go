@@ -439,9 +439,16 @@ func TestRepositoryDownloadCounts(t *testing.T) {
 		format, kind string
 		want         []string
 	}{
+		{"apk", "hosted", []string{"file1"}},
+		{"cargo", "hosted", []string{"file1"}},
 		{"conda", "hosted", []string{"file1"}},
+		{"gitlfs", "hosted", []string{"file1"}},
+		{"nix", "hosted", []string{"file1"}},
+		{"nuget", "hosted", []string{"file1"}},
 		{"pypi", "hosted", []string{"file1"}},
+		{"terraform", "hosted", []string{"file1"}},
 		{"pypi", "proxy", nil},
+		{"cargo", "group", nil},
 		{"npm", "hosted", nil},
 	} {
 		t.Run(tc.format+"/"+tc.kind, func(t *testing.T) {

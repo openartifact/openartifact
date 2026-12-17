@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 638f7c5c5ea64d84ebd10339baa16b16c85965f7368dc5ee85ac3b83f0c61c3a -->
+<!-- English source sha256: 225fb6806acb435c92a64069d8fb8968f087e58c24d2c8618e2749b3c7b21c4f -->
 
 # 设计：联邦仓库
 
@@ -146,7 +146,7 @@ federation_peer_tokens (id, repo_id, name, token_hash, created_at, last_used_at,
 
 每个触发器首先检查该行所属仓库是否有 `federation_repos` 行（一次主键查找，对每个仓库的每次行变更都会执行；对未联邦的仓库，开销就是这次查找）。如果有，并且这次变更是被复制的状态：
 
-- 只触及易变列（`updated_at`、`download_count`、生成的搜索列、扫描状态）的更新会被忽略（触发器会把该行去掉易变列后再比较）。
+- 只触及易变列（`updated_at`、`download_count`、`last_downloaded_at`、生成的搜索列、扫描状态）的更新会被忽略（触发器会把该行去掉易变列后再比较）。
 - 插入一条存活的行，或 `deleted_at` 从有值变为 `NULL` → `artifact_added`（引用则是 `ref_moved`）。
 - `deleted_at` 从 `NULL` 变为有值，或对一条存活的行做硬 `DELETE` → 删除记录（`artifact_deleted`）。
 - 对已在回收站中的行做硬 `DELETE`（保留期清除）→ 忽略：删除记录已经存在。
@@ -202,7 +202,7 @@ federation_peer_tokens (id, repo_id, name, token_hash, created_at, last_used_at,
 - 该单元的每个存活文件：path、filename、blob 的 sha256、size、role、listed、arch、part、`attrs`、`checksums`、`keyed`、`created_at`，以及该格式各副表的行，含除 `id` 外的每一列；
 - 对 `ref` 单元，是标签。
 
-永不复制：id、仓库 id、回收站状态、本地时间戳、`download_count`，以及描述符的 `LocalPackageAttrs`（npm 的 `latest_version` 和 `packument_stale`，在应用后本地重算）。服务端永远不会提供不属于令牌所属仓库某个存活单元的 blob，因此该令牌无法用来读取其他仓库或任意存储键。
+永不复制：id、仓库 id、回收站状态、本地时间戳、`download_count`、`last_downloaded_at`，以及描述符的 `LocalPackageAttrs`（npm 的 `latest_version` 和 `packument_stale`，在应用后本地重算）。服务端永远不会提供不属于令牌所属仓库某个存活单元的 blob，因此该令牌无法用来读取其他仓库或任意存储键。
 
 ### 拉取循环（每个对等节点）
 

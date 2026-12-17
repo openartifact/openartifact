@@ -32,7 +32,7 @@ import (
 // Wire format (Content.Data): {package, version, files[], tag}. A file travels
 // with its blob as a sha256 digest and the rows of the format's side tables
 // (every column but id). Never replicated: ids, repository_id, trash state,
-// local timestamps, download_count and the descriptor's LocalPackageAttrs.
+// local timestamps, download_count, last_downloaded_at and the descriptor's LocalPackageAttrs.
 
 type pkgWire struct {
 	Name    string          `json:"name"`

@@ -47,6 +47,18 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <CopyButton :text="ctx.detail.value.sha256" :label="tp('artifact.aside.copySha', { file: ctx.detail.value.filename })" />
         </dd>
       </div>
+      <template v-if="ctx.detail.value?.download_count != null">
+        <div class="py-2.5">
+          <dt class="text-xs text-muted">{{ t('artifact.aside.downloads') }}</dt>
+          <dd class="mt-0.5 font-mono tabular-nums" data-testid="aside-downloads">{{ formatNumber(ctx.detail.value.download_count) }}</dd>
+        </div>
+        <div class="py-2.5">
+          <dt class="text-xs text-muted">{{ t('artifact.aside.lastDownloaded') }}</dt>
+          <dd class="mt-0.5" data-testid="aside-last-downloaded">
+            {{ ctx.detail.value.last_downloaded_at ? formatDateTime(ctx.detail.value.last_downloaded_at) : t('artifact.aside.neverDownloaded') }}
+          </dd>
+        </div>
+      </template>
       <div v-if="project" class="py-2.5">
         <dt class="text-xs text-muted">{{ t('artifact.aside.project') }}</dt>
         <dd class="mt-0.5"><router-link :to="`/projects/${encodeURIComponent(project)}`" class="text-primary hover:underline">{{ project }}</router-link></dd>
@@ -68,6 +80,7 @@ import CacheOriginPanel from './CacheOriginPanel.vue'
 import CopyButton from '../ui/CopyButton.vue'
 import { useArtifactContext } from '../../composables/useArtifact'
 import { formatDateTime } from '../../lib/datetime'
+import { formatNumber } from '../../lib/intl'
 import { formatLabel } from '../../lib/formats'
 import { formatBytes } from '../../lib/quota'
 import { safeHttpUrl } from '../../lib/artifactLinks'

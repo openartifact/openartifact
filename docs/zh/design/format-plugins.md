@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 7520025a75558f911ec773262de5c5e9da2d998ba80380181e37a5eb9b64599d -->
+<!-- English source sha256: be9d4d52de4bd41c9f35050fd5d2204edd01556fb4439c61e39b3e0eac996dce -->
 
 # 设计:格式插件与通用软件包表
 
@@ -95,6 +95,7 @@ CREATE TABLE package_files (
     checksums      jsonb       NOT NULL DEFAULT '{}',  -- {"sha1":..,"md5":..,"shasum":..,"integrity":..} for checksum search; sha256 is the blob's
     unit_key       text,                           -- federation unit key when the unit is the file (or the version's primary file)
     download_count bigint      NOT NULL DEFAULT 0,  -- journal Exclude; federation ignores it
+    last_downloaded_at timestamptz,                -- written with download_count; journal Exclude; federation ignores it
     created_at     timestamptz NOT NULL DEFAULT now(),
     updated_at     timestamptz NOT NULL DEFAULT now(),
     deleted_at     timestamptz,
@@ -138,7 +139,7 @@ CREATE INDEX idx_package_tags_unit ON package_tags (unit_key) WHERE unit_key IS 
 - **一个版本存活的充要条件是它有存活的文件。** 把文件移入回收站会给该文件打上相同的 `deleted_at`/`deleted_by`,并且当没有存活文件剩下时,也给版本打上;恢复一个文件时,若存在相同 `version_key` 的存活版本(合并),则把它重新挂到该版本上,否则复活它自己的版本。清空最后一个文件会删除该版本,清空最后一个版本会删除该软件包。
 - **计数。** 一个仓库的制品数是 `role = 'primary'` 的存活或已移入回收站的 `package_files` 数量;字节数是所有文件 blob 大小之和。软删除不释放任何东西;硬删除与清空会释放,通过 `quota_pending` 协议(`package_files` 上的基线触发器只按精确的 `(size, count)` 消费或排队预留项)。存储是**按文件**预留的:一个 go module 预留 `(zip size, 1)` 与 `(go.mod size, 0)`。
 - **`size_bytes`** 为 NULL,除非格式自己的尺寸必须优先于 blob 的尺寸(rpm 的 `package_size`、rubygems 的 `size`);列表计算 `COALESCE(size_bytes, blob.size_bytes, 0)`。
-- **易变状态通过点名的方式排除在日志与联邦之外**:`download_count`(日志 `Exclude`,从不复制)以及 npm 的 `packages.attrs` 键 `latest_version` 与 `packument_stale`(从不复制;日志记录 `packument_stale`,因为它只能按整列排除)。
+- **易变状态通过点名的方式排除在日志与联邦之外**:`download_count` 与 `last_downloaded_at`(日志 `Exclude`,从不复制)以及 npm 的 `packages.attrs` 键 `latest_version` 与 `packument_stale`(从不复制;日志记录 `packument_stale`,因为它只能按整列排除)。
 
 ### 保留的附属表与专用表(每张都有理由)
 
