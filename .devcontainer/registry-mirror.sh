@@ -295,17 +295,35 @@ builder_is_current() {
 	[ "$(mirror_routes <<<"$live")" = "$(mirror_routes <"$config")" ]
 }
 
+# withdraw_builder sends builds back to the default builder, and so to the
+# registries themselves, and removes oa-mirror. BuildKit has its own routing:
+# stopping the proxy or changing the daemon's mirror does not change where
+# oa-mirror pulls from. Selecting comes first, so that builds have left it also
+# when removing it fails.
+withdraw_builder() {
+	docker buildx inspect oa-mirror >/dev/null 2>&1 || return 0
+	docker buildx use --default default || return 1
+	docker buildx uninstall >/dev/null 2>&1 || true
+	docker buildx rm -f oa-mirror >/dev/null
+}
+
+# The builder and the daemon are withdrawn independently: a failure of the first
+# is kept here until the second is done too.
+builder_withdrawn=true
+require_builder_withdrawn() {
+	"$builder_withdrawn" && return
+	echo "registry mirror: could not remove the builder oa-mirror, it may still pull from the previous mirror" >&2
+	return 1
+}
+
 if [ -z "$mirror" ]; then
 	# First: the login goes also when changing the routing fails.
 	logout_mirror
 	lock_route
+	withdraw_builder || builder_withdrawn=false
 	set_daemon_mirror ""
 	stop_proxy
-	if docker buildx inspect oa-mirror >/dev/null 2>&1; then
-		docker buildx use --default default
-		docker buildx uninstall >/dev/null 2>&1 || true
-		docker buildx rm -f oa-mirror >/dev/null
-	fi
+	require_builder_withdrawn
 	rm -f "$config"
 	echo "registry mirror: none set in .devcontainer/.env; images are pulled from their registries"
 	warn_stale_logins
@@ -316,9 +334,20 @@ for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
 # The daemon uses the proxy's port only once the proxy has it: not while it is
 # replaced below, nor when this script stops on an error before that.
 lock_route
+# What the builder should have: a mirror per registry.
+{
+	echo "# Written by .devcontainer/registry-mirror.sh"
+	for registry in ${OA_REGISTRY_MIRRORED:-docker.io quay.io ghcr.io gcr.io dhi.io mcr.microsoft.com registry.k8s.io public.ecr.aws}; do
+		printf '[registry."%s"]\n  mirrors = ["%s/%s"]\n\n' "$registry" "$mirror" "${registry//./-}"
+	done
+} >"$config"
+# All of the old routing goes before the login, which can fail. A builder with
+# other mirrors would go on pulling from them; one that is current stays.
+builder_is_current || withdraw_builder || builder_withdrawn=false
 set_daemon_mirror ""
-# Before the login, which can fail: the old proxy answers with the old token.
+# The old proxy answers with the old token.
 stop_proxy
+require_builder_withdrawn
 
 if [ -n "${OA_REGISTRY_TOKEN:-}" ]; then
 	logout_mirror "$mirror"
@@ -356,18 +385,9 @@ fi
 set_daemon_mirror http://127.0.0.1:5001
 exec 8>&-
 
-# Builds: a BuildKit builder with a mirror per registry.
-{
-	echo "# Written by .devcontainer/registry-mirror.sh"
-	for registry in ${OA_REGISTRY_MIRRORED:-docker.io quay.io ghcr.io gcr.io dhi.io mcr.microsoft.com registry.k8s.io public.ecr.aws}; do
-		printf '[registry."%s"]\n  mirrors = ["%s/%s"]\n\n' "$registry" "$mirror" "${registry//./-}"
-	done
-} >"$config"
-
+# Builds: a BuildKit builder with the mirrors of $config.
 if ! builder_is_current; then
-	if docker buildx inspect oa-mirror >/dev/null 2>&1; then
-		docker buildx rm -f oa-mirror >/dev/null
-	fi
+	withdraw_builder
 	# A container left without its builder would be taken over as it is.
 	if docker container inspect "$builder_container" >/dev/null 2>&1; then
 		docker rm -f "$builder_container" >/dev/null
