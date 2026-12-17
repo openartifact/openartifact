@@ -21,6 +21,18 @@
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
+state=${XDG_STATE_HOME:-$HOME/.local/state}/openartifact
+mkdir -p "$state"
+
+# One run at a time, to its end: the login, the proxy, the daemon and the builder
+# must all get the mirror of the same run. Taken before .env is read, so that a
+# run that waited does not bring back the values from before. Only this script
+# holds it, not the proxy it leaves running (9>&- below).
+exec 9>"$state/registry-mirror.lock"
+flock -n 9 || {
+	echo "registry mirror: waiting for another run of this script to finish"
+	flock 9
+}
 
 # dotenv_value prints the value $1 of a .env line as Compose reads it: quotes,
 # their escapes and a trailing comment are removed. It is only ever text: nothing
@@ -50,8 +62,6 @@ if [ -f "$here/.env" ]; then
 fi
 
 mirror=${OA_REGISTRY_MIRROR:-}
-state=${XDG_STATE_HOME:-$HOME/.local/state}/openartifact
-mkdir -p "$state"
 proxy_pidfile=$state/registry-proxy.pid
 
 stop_proxy() {
@@ -151,7 +161,9 @@ set_daemon_mirror() {
 }
 
 # lock_route lets one process at a time change the proxy and the daemon's use of it,
-# until it closes file descriptor 8 or ends.
+# until it closes file descriptor 8 or ends. Apart from the lock of the whole run,
+# because guard_proxy needs it: when the proxy ends while the builder is being
+# created, the daemon must not go on using its port until that is done.
 lock_route() {
 	exec 8>"$state/registry-route.lock"
 	flock 8
@@ -368,7 +380,7 @@ else
 fi
 
 # docker.io for the daemon: its registry mirror is this proxy.
-OA_REGISTRY_MIRROR=$mirror guard_proxy </dev/null >>"$state/registry-proxy.log" 2>&1 8>&- &
+OA_REGISTRY_MIRROR=$mirror guard_proxy </dev/null >>"$state/registry-proxy.log" 2>&1 8>&- 9>&- &
 proxy_pid=
 for _ in $(seq 1 100); do
 	[ -n "$proxy_pid" ] || proxy_pid=$(cat "$proxy_pidfile" 2>/dev/null || true)
