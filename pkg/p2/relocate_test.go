@@ -49,7 +49,13 @@ func TestRelocate(t *testing.T) {
 		{"from a subdirectory to the root", "a/b/compositeContent.xml", "https://updates.example.org/releases/2024-12/x", "../../x", true},
 		{"the repository itself", "a/compositeContent.xml", "https://updates.example.org/releases/2024-12/", "../", true},
 		{"escape from the host namespace", "_host/technology/epp/compositeContent.xml", "../../releases/2024-12/x", "../../../x", true},
-		{"host root has no proxy key", "_host/x/compositeContent.xml", "https://updates.example.org/", "https://updates.example.org/", false},
+		{
+			"host root has no proxy key",
+			"_host/x/compositeContent.xml",
+			"https://updates.example.org/",
+			"https://updates.example.org/",
+			false,
+		},
 		{"relative inside the host namespace", "_host/technology/epp/compositeContent.xml", "2024-12", "2024-12", false},
 	}
 
