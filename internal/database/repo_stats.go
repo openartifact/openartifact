@@ -57,9 +57,9 @@ type repoStatsFigures struct {
 //
 // The proxy cache sizes are only informative, so failing to measure them does not
 // hold back the other figures (the security counts among them): those are stored,
-// the last known cache sizes stay, the proxies of the batch are marked again
-// behind the repositories already waiting, and the error is returned together
-// with the count.
+// the last known cache sizes stay, and the error is returned together with the
+// count. Their cache_measured_at then lags refreshed_at, which makes the proxies of
+// the batch drifted: a later pass takes them, after the repositories waiting longer.
 //
 // Callers must not run it concurrently for the same database (the worker holds a
 // cluster lock); two passes would only recompute the same rows.
@@ -104,11 +104,6 @@ func (p *CatalogStore) ReconcileRepoStats(ctx context.Context, batch int, maxAge
 	}
 
 	cacheErr := p.measureProxyCaches(ctx, ids, figures)
-	if cacheErr != nil {
-		if err := q.MarkProxyRepoStats(ctx, ids); err != nil {
-			return 0, errors.Join(cacheErr, fmt.Errorf("mark unmeasured proxies: %w", err))
-		}
-	}
 
 	for _, id := range ids {
 		f := figures[id]

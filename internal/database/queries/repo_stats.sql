@@ -24,31 +24,30 @@ SELECT DISTINCT c.repository_id::uuid AS repository_id FROM claimed c;
 -- name: ListDriftedRepoStats :many
 -- Repositories whose figures were never computed or were last computed more than
 -- max_age_seconds ago, the oldest first: the repair of drift no mark announced (rows
--- written with the triggers disabled, a restore from a database backup).
+-- written with the triggers disabled, a restore from a database backup). Also the
+-- proxies whose last recompute did not measure the cache: the measurement failed,
+-- or a replica of a release without cache sizes stored the row (rolling upgrade).
 SELECT r.id::uuid AS repository_id
 FROM repositories r
 LEFT JOIN repo_stats s ON s.repository_id = r.id
 WHERE r.deleted_at IS NULL
-  AND (s.repository_id IS NULL OR s.refreshed_at < now() - make_interval(secs => sqlc.arg(max_age_seconds)::float8))
+  AND (s.repository_id IS NULL OR s.refreshed_at < now() - make_interval(secs => sqlc.arg(max_age_seconds)::float8)
+       OR (r.repo_type = 'proxy' AND s.cache_measured_at IS DISTINCT FROM s.refreshed_at))
 ORDER BY s.refreshed_at NULLS FIRST, r.id
 LIMIT sqlc.arg(batch)::int;
 
--- name: MarkProxyRepoStats :exec
--- Marks the proxy repositories among ids again, behind every mark that waits
--- already: their cache could not be measured.
-INSERT INTO repo_stats_dirty (repository_id)
-SELECT r.id FROM repositories r WHERE r.id = ANY(sqlc.arg(ids)::uuid[]) AND r.repo_type = 'proxy';
-
 -- name: UpsertRepoStats :exec
 -- Stores the recomputed figures of one repository; nothing for a repository
--- deleted in the meantime. A null cache size (not measured) keeps the stored one.
+-- deleted in the meantime. A null cache size (not measured) keeps the stored one
+-- and its cache_measured_at.
 INSERT INTO repo_stats (repository_id, package_count, last_published_at,
                         vuln_critical, vuln_high, vuln_medium, vuln_low, secrets, license_violations, quarantined,
-                        scanned_at, cache_size_bytes, refreshed_at)
+                        scanned_at, cache_size_bytes, cache_measured_at, refreshed_at)
 SELECT r.id, sqlc.arg(package_count)::bigint, sqlc.narg(last_published_at)::timestamptz,
        sqlc.arg(vuln_critical)::bigint, sqlc.arg(vuln_high)::bigint, sqlc.arg(vuln_medium)::bigint, sqlc.arg(vuln_low)::bigint,
        sqlc.arg(secrets)::bigint, sqlc.arg(license_violations)::bigint, sqlc.arg(quarantined)::bigint,
-       sqlc.narg(scanned_at)::timestamptz, COALESCE(sqlc.narg(cache_size_bytes)::bigint, 0), now()
+       sqlc.narg(scanned_at)::timestamptz, COALESCE(sqlc.narg(cache_size_bytes)::bigint, 0),
+       CASE WHEN sqlc.narg(cache_size_bytes)::bigint IS NOT NULL THEN now() END, now()
 FROM repositories r
 WHERE r.id = sqlc.arg(repository_id)::uuid
 ON CONFLICT (repository_id) DO UPDATE SET
@@ -63,4 +62,5 @@ ON CONFLICT (repository_id) DO UPDATE SET
     quarantined = EXCLUDED.quarantined,
     scanned_at = EXCLUDED.scanned_at,
     cache_size_bytes = COALESCE(sqlc.narg(cache_size_bytes)::bigint, repo_stats.cache_size_bytes),
+    cache_measured_at = COALESCE(EXCLUDED.cache_measured_at, repo_stats.cache_measured_at),
     refreshed_at = EXCLUDED.refreshed_at;

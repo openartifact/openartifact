@@ -59,7 +59,8 @@ SELECT r.id::uuid AS repository_id
 FROM repositories r
 LEFT JOIN repo_stats s ON s.repository_id = r.id
 WHERE r.deleted_at IS NULL
-  AND (s.repository_id IS NULL OR s.refreshed_at < now() - make_interval(secs => $1::float8))
+  AND (s.repository_id IS NULL OR s.refreshed_at < now() - make_interval(secs => $1::float8)
+       OR (r.repo_type = 'proxy' AND s.cache_measured_at IS DISTINCT FROM s.refreshed_at))
 ORDER BY s.refreshed_at NULLS FIRST, r.id
 LIMIT $2::int
 `
@@ -71,7 +72,9 @@ type ListDriftedRepoStatsParams struct {
 
 // Repositories whose figures were never computed or were last computed more than
 // max_age_seconds ago, the oldest first: the repair of drift no mark announced (rows
-// written with the triggers disabled, a restore from a database backup).
+// written with the triggers disabled, a restore from a database backup). Also the
+// proxies whose last recompute did not measure the cache: the measurement failed,
+// or a replica of a release without cache sizes stored the row (rolling upgrade).
 func (q *Queries) ListDriftedRepoStats(ctx context.Context, arg ListDriftedRepoStatsParams) ([]string, error) {
 	rows, err := q.db.Query(ctx, listDriftedRepoStats, arg.MaxAgeSeconds, arg.Batch)
 	if err != nil {
@@ -92,26 +95,15 @@ func (q *Queries) ListDriftedRepoStats(ctx context.Context, arg ListDriftedRepoS
 	return items, nil
 }
 
-const markProxyRepoStats = `-- name: MarkProxyRepoStats :exec
-INSERT INTO repo_stats_dirty (repository_id)
-SELECT r.id FROM repositories r WHERE r.id = ANY($1::uuid[]) AND r.repo_type = 'proxy'
-`
-
-// Marks the proxy repositories among ids again, behind every mark that waits
-// already: their cache could not be measured.
-func (q *Queries) MarkProxyRepoStats(ctx context.Context, ids []string) error {
-	_, err := q.db.Exec(ctx, markProxyRepoStats, ids)
-	return err
-}
-
 const upsertRepoStats = `-- name: UpsertRepoStats :exec
 INSERT INTO repo_stats (repository_id, package_count, last_published_at,
                         vuln_critical, vuln_high, vuln_medium, vuln_low, secrets, license_violations, quarantined,
-                        scanned_at, cache_size_bytes, refreshed_at)
+                        scanned_at, cache_size_bytes, cache_measured_at, refreshed_at)
 SELECT r.id, $1::bigint, $2::timestamptz,
        $3::bigint, $4::bigint, $5::bigint, $6::bigint,
        $7::bigint, $8::bigint, $9::bigint,
-       $10::timestamptz, COALESCE($11::bigint, 0), now()
+       $10::timestamptz, COALESCE($11::bigint, 0),
+       CASE WHEN $11::bigint IS NOT NULL THEN now() END, now()
 FROM repositories r
 WHERE r.id = $12::uuid
 ON CONFLICT (repository_id) DO UPDATE SET
@@ -126,6 +118,7 @@ ON CONFLICT (repository_id) DO UPDATE SET
     quarantined = EXCLUDED.quarantined,
     scanned_at = EXCLUDED.scanned_at,
     cache_size_bytes = COALESCE($11::bigint, repo_stats.cache_size_bytes),
+    cache_measured_at = COALESCE(EXCLUDED.cache_measured_at, repo_stats.cache_measured_at),
     refreshed_at = EXCLUDED.refreshed_at
 `
 
@@ -145,7 +138,8 @@ type UpsertRepoStatsParams struct {
 }
 
 // Stores the recomputed figures of one repository; nothing for a repository
-// deleted in the meantime. A null cache size (not measured) keeps the stored one.
+// deleted in the meantime. A null cache size (not measured) keeps the stored one
+// and its cache_measured_at.
 func (q *Queries) UpsertRepoStats(ctx context.Context, arg UpsertRepoStatsParams) error {
 	_, err := q.db.Exec(ctx, upsertRepoStats,
 		arg.PackageCount,

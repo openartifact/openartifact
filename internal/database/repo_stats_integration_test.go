@@ -304,17 +304,8 @@ func TestRepoStatsSurviveAFailedCacheMeasurement(t *testing.T) {
 		t.Errorf("proxy: size %d, %d packages; want the last known 100 and 2", s.SizeBytes, s.PackageCount)
 	}
 
-	if all, own := dirtyMarks(
-		t,
-		f.pg,
-	), countRows(
-		t,
-		f.pg,
-		`SELECT count(*) FROM repo_stats_dirty WHERE repository_id = $1`,
-		proxy,
-	); all != 1 ||
-		own != 1 {
-		t.Errorf("%d marks, %d of the proxy; want only the proxy waiting", all, own)
+	if n, err := f.pg.ReconcileRepoStats(ctx, 50, time.Hour); err == nil || n != 1 {
+		t.Errorf("ReconcileRepoStats = %d, %v; want only the proxy retried", n, err)
 	}
 
 	mustExec(
@@ -328,6 +319,42 @@ func TestRepoStatsSurviveAFailedCacheMeasurement(t *testing.T) {
 
 	if s := repoStatsOf(t, f.pg, proxy); s.SizeBytes != 150 {
 		t.Errorf("size %d after the repair, want 150", s.SizeBytes)
+	}
+}
+
+// During a rolling upgrade a replica of the release before cache sizes can claim a
+// proxy's marks: it stores every figure but the cache size and moves refreshed_at.
+// The next pass measures the cache instead of trusting the row for an hour.
+func TestRepoStatsMeasureTheCacheAfterAnOldReplica(t *testing.T) {
+	f := newCatalogFixture(t)
+	proxy := seedRepo(t, f.db, "cache-rolling", "npm")
+	mustExec(t, f.db, `UPDATE repositories SET repo_type = 'proxy', upstream_url = 'https://registry.example.com' WHERE id = $1`, proxy)
+
+	var want int64
+
+	// In the first round the size was never measured, in the second one it was
+	// measured before the old replica's pass.
+	for i, size := range []int64{100, 4000} {
+		want += size
+
+		mustExec(t, f.db, `
+			INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, status_code, size_bytes, expires_at)
+			VALUES ($1, $2, $2, 200, $3, now() + interval '1 hour')`, proxy, strings.Repeat(string(rune('a'+i)), 64), size)
+
+		mustExec(t, f.db, `DELETE FROM repo_stats_dirty`)
+		mustExec(t, f.db, `
+			INSERT INTO repo_stats (repository_id, package_count, refreshed_at) VALUES ($1, 1, now())
+			ON CONFLICT (repository_id) DO UPDATE SET package_count = EXCLUDED.package_count, refreshed_at = EXCLUDED.refreshed_at`, proxy)
+
+		reconcileRepoStats(t, f.pg)
+
+		if s := repoStatsOf(t, f.pg, proxy); s.SizeBytes != want {
+			t.Fatalf("round %d: size %d after the next pass, want %d", i+1, s.SizeBytes, want)
+		}
+
+		if n := reconcileRepoStats(t, f.pg); n != 0 {
+			t.Fatalf("round %d: a measured proxy was recomputed again (%d repositories)", i+1, n)
+		}
 	}
 }
 
