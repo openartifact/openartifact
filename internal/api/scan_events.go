@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/audit"
@@ -161,6 +162,11 @@ func spaced(name, version string) string {
 
 	return name + " " + version
 }
+
+// scanFindingDetailsRe matches exactly what scanFindingDetails writes: counts,
+// no advisory. Only such a message is shown to readers (readerMessage).
+var scanFindingDetailsRe = regexp.MustCompile(
+	`\A\d+ vulnerabilit(?:y|ies) found \(\d+ critical, \d+ high, \d+ medium, \d+ low\)\z`)
 
 func scanFindingDetails(res *models.VulnScanResult) string {
 	noun := "vulnerabilities"

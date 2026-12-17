@@ -183,6 +183,19 @@ func readerActions() []string {
 	return out
 }
 
+// readerMessage is the message of an event as a reader who is not an admin of
+// the repository may see it. Scan events are written by several sources, and
+// the OSV mirror's name the advisories: readers get the counts of
+// scanFindingDetails and no other text, whatever wrote the row and when.
+func readerMessage(action, message string) string {
+	scan := action == audit.ActionScanVulnDetected || action == audit.ActionScanVulnResolved
+	if scan && !scanFindingDetailsRe.MatchString(message) {
+		return ""
+	}
+
+	return message
+}
+
 // ActivityCaller is who asks for the activity of a repository.
 type ActivityCaller struct {
 	// SignedIn is false for an anonymous caller (a public repository): no actor
@@ -252,6 +265,12 @@ func ListRepositoryActivity(
 	}
 
 	resp := activityPage(ctx, db, log, page, q.Limit)
+
+	if !caller.RepoAdmin {
+		for i := range resp.Data {
+			resp.Data[i].Message = readerMessage(resp.Data[i].Action, resp.Data[i].Message)
+		}
+	}
 
 	if !caller.SignedIn {
 		for i := range resp.Data {

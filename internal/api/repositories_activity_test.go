@@ -307,6 +307,69 @@ func TestRepoActivityUnknownRepository(t *testing.T) {
 	}
 }
 
+// Rows of the OSV mirror name the advisories; they stay with the repository's
+// admins, also for rows stored before readers could see scan events.
+func TestRepoActivityReaderGetsNoAdvisories(t *testing.T) {
+	counts := scanFindingDetails(&models.VulnScanResult{VulnCount: 1, HighCount: 1})
+	rows := []struct{ action, message, reader string }{
+		{audit.ActionScanVulnDetected, "OSV mirror: GHSA-aaaa-bbbb-cccc (HIGH), CVE-2026-1 (LOW)", ""},
+		{audit.ActionScanVulnResolved, "OSV mirror, no longer affected or withdrawn: GHSA-aaaa-bbbb-cccc", ""},
+		{audit.ActionScanVulnDetected, counts + ": GHSA-aaaa-bbbb-cccc", ""},
+		{audit.ActionScanVulnDetected, counts + "\nGHSA-aaaa-bbbb-cccc", ""},
+		{audit.ActionScanVulnDetected, counts, counts},
+		{audit.ActionArtifactUploaded, "uploaded: lib 1.0", "uploaded: lib 1.0"},
+	}
+
+	db := newRepoActivityDB()
+	db.page.Logs = nil
+	resourceType := "artifact"
+
+	for _, row := range rows {
+		details, err := json.Marshal(map[string]string{"message": row.message, "package": "lib", "version": "1.0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		db.page.Logs = append(
+			db.page.Logs,
+			&models.AuditLog{ResourceType: &resourceType, Action: row.action, DetailsJSON: details, CreatedAt: activityCreated()},
+		)
+	}
+
+	maintainer := raReader()
+	maintainerID := "dddddddd-4444-4444-8444-dddddddddddd"
+	maintainer.UserID = &maintainerID
+	db.grants[maintainerID] = []*models.ProjectGrant{{ProjectID: raProjectID, Role: models.ProjectRoleMaintainer}}
+
+	callers := map[string]struct {
+		principal *auth.Principal
+		admin     bool
+	}{
+		"anonymous": {azAnon(), false}, "reader": {raReader(), false}, "maintainer": {maintainer, true}, "admin": {raAdmin(), true},
+	}
+
+	for name, caller := range callers {
+		for _, query := range []string{"", "?category=scans"} {
+			code, body := serveRepoActivity(t, db, caller.principal, "/api/v1/repositories/libs/activity"+query)
+			if code != http.StatusOK {
+				t.Fatalf("%s%s: status = %d, body = %v", name, query, code, body)
+			}
+
+			for i, row := range rows {
+				want := row.reader
+				if caller.admin {
+					want = row.message
+				}
+
+				entry := body["data"].([]any)[i].(map[string]any)
+				if entry["message"] != want || entry["subject"].(map[string]any)["name"] != "lib" {
+					t.Errorf("%s%s: entry %d = %v, want message %q", name, query, i, entry, want)
+				}
+			}
+		}
+	}
+}
+
 func TestRepoActivityAnonymousSeesNoActors(t *testing.T) {
 	db := newRepoActivityDB()
 
