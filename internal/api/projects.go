@@ -62,6 +62,8 @@ type ProjectsStore interface {
 	GetProjectMember(ctx context.Context, projectID string, userID string) (*models.ProjectMember, error)
 	GetProjectQuota(ctx context.Context, projectID string) (*models.ProjectQuota, error)
 	GetProjectUsage(ctx context.Context, projectID string) (*models.ProjectUsage, error)
+	// GetProjectMeteredUsage returns the metered size in bytes and the artifact count.
+	GetProjectMeteredUsage(ctx context.Context, projectID string) (int64, int64, error)
 	GetTokenByID(ctx context.Context, tokenID string) (*models.Token, error)
 	GetUserByID(ctx context.Context, id string) (*models.User, error)
 	GetUserByUsername(ctx context.Context, username string) (*models.User, error)

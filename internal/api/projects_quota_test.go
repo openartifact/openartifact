@@ -24,6 +24,7 @@ type quotaMockDB struct {
 
 	quota    *models.ProjectQuota
 	usage    *models.ProjectUsage
+	usageErr error // what GetProjectUsage, the usage report, fails with
 	policies map[string]*models.CleanupPolicy
 	nextID   int
 }
@@ -51,11 +52,23 @@ func (db *quotaMockDB) SetProjectQuota(_ context.Context, projectID string, size
 }
 
 func (db *quotaMockDB) GetProjectUsage(_ context.Context, _ string) (*models.ProjectUsage, error) {
+	if db.usageErr != nil {
+		return nil, db.usageErr
+	}
+
 	if db.usage != nil {
 		return db.usage, nil
 	}
 
 	return &models.ProjectUsage{}, nil
+}
+
+func (db *quotaMockDB) GetProjectMeteredUsage(context.Context, string) (int64, int64, error) {
+	if db.usage != nil {
+		return db.usage.SizeBytes, db.usage.ArtifactCount, nil
+	}
+
+	return 0, 0, nil
 }
 
 func (db *quotaMockDB) CreateCleanupPolicy(_ context.Context, p *models.CleanupPolicy) error {
@@ -166,6 +179,33 @@ func TestProjectQuota_PutKeepsOmittedFields(t *testing.T) {
 
 	if q := db.quota; q.MaxSizeBytes != 700 || q.MaxArtifactCount != 9 || q.WarnThresholdPercent != 60 {
 		t.Fatalf("quota = %+v, want 700 / 9 / 60", q)
+	}
+}
+
+// A saved limit is confirmed, and can be read back, while the usage report fails.
+func TestProjectQuota_DoesNotDependOnTheUsageReport(t *testing.T) {
+	db := newQuotaMock()
+	db.usage = &models.ProjectUsage{SizeBytes: 250, ArtifactCount: 3}
+	db.usageErr = errors.New("usage report unavailable")
+	router := newQuotaRouter(t, db)
+
+	for _, req := range []struct{ method, body string }{{http.MethodPut, `{"max_size_bytes":1000}`}, {http.MethodGet, ""}} {
+		code, body := projectJSON(t, router, uAdmin1, req.method, "/api/v1/projects/acme/quota", req.body)
+		if code != http.StatusOK || body["max_size_bytes"] != 1000.0 || body["current_size_bytes"] != 250.0 ||
+			body["current_artifact_count"] != 3.0 || body["usage_percent"] != 25.0 {
+			t.Errorf("%s: status = %d, body = %v", req.method, code, body)
+		}
+	}
+
+	if code, _ := projectJSON(
+		t,
+		router,
+		uAdmin1,
+		http.MethodGet,
+		"/api/v1/projects/acme/usage",
+		"",
+	); code != http.StatusInternalServerError {
+		t.Errorf("usage report: status = %d, want 500", code)
 	}
 }
 

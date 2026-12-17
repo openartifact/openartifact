@@ -112,6 +112,19 @@ func (p *QuotaStore) SetProjectQuota(
 	return p.GetProjectQuota(ctx, projectID)
 }
 
+// GetProjectMeteredUsage returns the size in bytes and the artifact count a project's quota
+// applies to: the sum of its repositories' counters, whether or not a ceiling is
+// set. It reads nothing but those counters, so the quota endpoints do not depend on
+// the figures that are only reported (GetProjectUsage).
+func (p *QuotaStore) GetProjectMeteredUsage(ctx context.Context, projectID string) (int64, int64, error) {
+	var sizeBytes, artifactCount int64
+	if err := p.db.QueryRowContext(ctx, repoUsageSumsSQL, projectID).Scan(&sizeBytes, &artifactCount); err != nil {
+		return 0, 0, fmt.Errorf("failed to sum project usage: %w", err)
+	}
+
+	return sizeBytes, artifactCount, nil
+}
+
 // GetProjectUsage reports a project's usage: the sum of its repositories'
 // counters (always available, whether or not a ceiling is set), the ceiling,
 // the size of the proxy caches (not metered, so apart from the sum) and one line
@@ -125,8 +138,8 @@ func (p *QuotaStore) GetProjectUsage(ctx context.Context, projectID string) (*mo
 
 	usage := &models.ProjectUsage{Quota: *quota, Repositories: []models.ProjectRepoUsage{}}
 
-	if err := p.db.QueryRowContext(ctx, repoUsageSumsSQL, projectID).Scan(&usage.SizeBytes, &usage.ArtifactCount); err != nil {
-		return nil, fmt.Errorf("failed to sum project usage: %w", err)
+	if usage.SizeBytes, usage.ArtifactCount, err = p.GetProjectMeteredUsage(ctx, projectID); err != nil {
+		return nil, err
 	}
 
 	rows, err := p.db.QueryContext(ctx,

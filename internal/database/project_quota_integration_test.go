@@ -251,6 +251,10 @@ func TestSetProjectQuota_InitialisesFromRepositories(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if size, count, err := pg.GetProjectMeteredUsage(context.Background(), project); err != nil || size != 500 || count != 2 {
+		t.Fatalf("metered usage = %d/%d, %v; want 500/2", size, count, err)
+	}
+
 	if usage.SizeBytes != 500 || usage.ArtifactCount != 2 || len(usage.Repositories) != 2 || usage.Repositories[0].Name != "en-a" {
 		t.Fatalf("usage = %+v, want 500 bytes / 2 artifacts, repositories largest first", usage)
 	}
