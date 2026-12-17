@@ -61,6 +61,15 @@ describe('imageDigests', () => {
     expect(imageDigests('docker', files)).toEqual([`sha256:${HEX}`, `sha256:${'b'.repeat(64)}`])
   })
 
+  it('takes the digest from the filename, also when the manifest blob hash is empty', () => {
+    expect(imageDigests('docker', [{ filename: `sha256:${HEX}`, sha256: '' }])).toEqual([`sha256:${HEX}`])
+    expect(imageDigests('docker', [{ filename: `sha256:${HEX}`, sha256: 'b'.repeat(64) }])).toEqual([`sha256:${HEX}`])
+  })
+
+  it('falls back to the hash when the filename is not a digest', () => {
+    expect(imageDigests('docker', [{ filename: 'library/alpine/manifests/3', sha256: HEX }])).toEqual([`sha256:${HEX}`])
+  })
+
   it('gives nothing for other formats', () => {
     expect(imageDigests('deb', [{ sha256: HEX }])).toEqual([])
   })

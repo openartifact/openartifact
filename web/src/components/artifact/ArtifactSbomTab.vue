@@ -69,7 +69,7 @@ import { SBOM_FORMATS, deleteSbom, downloadSbom, generateSbom, getSbomDocument, 
 import { useArtifactContext } from '../../composables/useArtifact'
 import { useLocalList } from '../../composables/useLocalList'
 import { packagesFromCycloneDx, reportsOfVersion, type SbomPackage } from '../../lib/sbomGraph'
-import { subjectDigest } from '../../lib/attestations'
+import { manifestDigest } from '../../lib/attestations'
 import { useToastStore } from '../../stores/toast'
 import { t, tp } from '../../i18n'
 import { formatNumber } from '../../lib/intl'
@@ -93,7 +93,7 @@ const fileNames = computed(
     new Map(
       (ctx.entry.value?.files ?? []).flatMap((f) => {
         const name = ctx.format.value === 'docker' ? ctx.pkgName.value : f.filename || ctx.pkgName.value
-        const digest = subjectDigest(f.sha256)
+        const digest = manifestDigest(f)
         return digest ? [[f.id, name], [digest, name]] : [[f.id, name]]
       }),
     ),
