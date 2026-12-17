@@ -197,6 +197,82 @@ describe('ArtifactPage', () => {
     wrapper.unmount()
   })
 
+  describe('of an image opened from a finding', () => {
+    const SCANNED = `sha256:${'c'.repeat(64)}`
+    const NOW = `sha256:${'d'.repeat(64)}`
+
+    function serveImage(digest: string): void {
+      const row = { id: 'tag-1', name: 'oci/api', version: 'stable', format: 'docker', filename: digest, sha256: '', created_at: '2026-02-01T00:00:00Z' }
+      fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url = String(input)
+        if (url === '/api/v1/repository/oci') return json({ name: 'oci', format: 'docker', repo_type: 'hosted', permissions: { write: true, delete: true, manage: true, admin: true } })
+        if (url.startsWith('/api/v1/repositories/oci/packages?')) return json({ packages: [row], total: 1 })
+        if (url.includes('/packages/tag-1')) return json({ id: 'tag-1', filename: digest, sha256: '', files: [], metadata: [], dependencies: [], version_count: 1, latest_version: 'stable' })
+        if (url.includes('/security/summary')) return json({ ...SUMMARY, quarantined: true })
+        if (url.includes('/vuln/scans')) return json({ scans: [] })
+        return json({}, 404)
+      })
+    }
+
+    const menuHas = async (w: Awaited<ReturnType<typeof mountAt>>['wrapper'], id: string): Promise<boolean> => {
+      await w.get('[data-testid=artifact-menu]').trigger('click')
+      await flushPromises()
+      const found = document.body.querySelector(`[data-testid=${id}]`) !== null
+      await w.get('[data-testid=artifact-menu]').trigger('click')
+      await flushPromises()
+      return found
+    }
+    const openTab = async (w: Awaited<ReturnType<typeof mountAt>>['wrapper'], name: string): Promise<void> => {
+      await w.findAll('[role=tab]').find((b) => b.text().startsWith(name))!.trigger('click')
+      await flushPromises()
+    }
+    const url = `/repos/oci/packages/oci/api/versions/stable?tab=security&digest=${SCANNED}`
+
+    it('shows and quarantines nothing of the image its tag was moved to, on any tab', async () => {
+      serveImage(NOW)
+      const { wrapper, router } = await mountAt(url, true)
+      const withheld = async (): Promise<void> => {
+        expect(wrapper.find('[data-testid=badge-tag-moved]').exists()).toBe(true)
+        expect(wrapper.find('[data-testid=badge-quarantined]').exists()).toBe(false)
+        expect(wrapper.get('[role=tablist]').text()).not.toContain('2 critical')
+        expect(await menuHas(wrapper, 'action-quarantine')).toBe(false)
+        expect(await menuHas(wrapper, 'action-delete')).toBe(true)
+      }
+      await withheld()
+      // What pulling the tag gives is still told.
+      expect(wrapper.find('[data-testid=install-quarantined]').exists()).toBe(true)
+
+      await openTab(wrapper, 'Versions')
+      expect(router.currentRoute.value.query).toEqual({ tab: 'versions', digest: SCANNED })
+      await withheld()
+
+      // Through the overview's tiles as well as the tab bar.
+      await openTab(wrapper, 'Overview')
+      await withheld()
+      const tile = wrapper.findAll('[aria-label="At a glance"] a').find((a) => a.attributes('href')!.includes('tab=security'))!
+      expect(tile.text()).toContain('–')
+      await router.push(tile.attributes('href')!)
+      await flushPromises()
+      expect(wrapper.find('[data-testid=sec-tag-moved]').exists()).toBe(true)
+
+      await router.push(wrapper.get('[data-testid=sec-moved-current]').attributes('href')!)
+      await flushPromises()
+      expect(wrapper.find('[data-testid=badge-tag-moved]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid=badge-quarantined]').exists()).toBe(true)
+      expect(await menuHas(wrapper, 'action-quarantine')).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('is the normal page while the tag still points to the digest', async () => {
+      serveImage(SCANNED)
+      const { wrapper } = await mountAt(url, true)
+      expect(wrapper.find('[data-testid=badge-tag-moved]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid=badge-quarantined]').exists()).toBe(true)
+      expect(await menuHas(wrapper, 'action-quarantine')).toBe(true)
+      wrapper.unmount()
+    })
+  })
+
   it('says so when the package or the version does not exist', async () => {
     serve({ write: false, delete: false, manage: false, admin: false })
     const missingVersion = await mountAt('/repos/web/packages/@acme/widget/versions/9.9.9')

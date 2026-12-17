@@ -50,7 +50,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 <ArrowRightCircleIcon class="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />{{ t('artifact.action.moveTo') }}
               </button>
             </MenuItem>
-            <MenuItem v-if="ctx.caps.value.admin" v-slot="{ active }">
+            <MenuItem v-if="canQuarantine" v-slot="{ active }">
               <button type="button" :class="[ITEM, active && 'bg-surface-hover']" data-testid="action-quarantine" @click="toggleQuarantine">
                 <component :is="quarantined ? ArrowUturnLeftIcon : LockClosedIcon" class="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                 {{ quarantined ? t('artifact.action.release') : t('artifact.action.quarantine') }}
@@ -129,6 +129,8 @@ const entry = computed(() => ctx.entry.value)
 const pkgName = computed(() => ctx.pkgName.value)
 const primary = computed(() => (entry.value ? primaryFile(entry.value) : undefined))
 const quarantined = computed(() => ctx.summary.value?.quarantined === true)
+// Opened from a finding of an image the tag no longer points to: quarantining would hit the other image.
+const canQuarantine = computed(() => ctx.caps.value.admin && !ctx.movedFrom.value)
 const canDelete = computed(
   () => ctx.caps.value.remove && ctx.repository.value?.repo_type === 'hosted' && supportsPackageDelete(ctx.format.value),
 )

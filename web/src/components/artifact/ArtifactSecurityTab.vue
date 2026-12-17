@@ -8,9 +8,18 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   Everyone with read access sees what the scans counted. Maintainers and admins also
   see the findings and can record VEX decisions: the findings name vulnerabilities,
   which the server withholds from plain readers.
+
+  A link from a finding names the image digest it is about (?digest). When the tag points
+  to another image by now, nothing of that other image is shown as if it were the finding's.
 -->
 <template>
-  <div class="space-y-8">
+  <StateBlock v-if="movedFrom" variant="empty" :title="t('artifact.security.moved.title')" :hint="tp('artifact.security.moved.hint', { digest: movedFrom })" data-testid="sec-tag-moved">
+    <template #action>
+      <AppButton v-if="ctx.caps.value.maintain" :to="{ path: '/security', query: { repo: ctx.repoName.value, q: movedFrom } }" data-testid="sec-moved-finding">{{ t('artifact.security.moved.openFinding') }}</AppButton>
+      <AppButton variant="secondary" :to="{ path: route.path, query: { tab: 'security' } }" data-testid="sec-moved-current">{{ t('artifact.security.moved.showCurrent') }}</AppButton>
+    </template>
+  </StateBlock>
+  <div v-else class="space-y-8">
     <section aria-labelledby="artifact-sec-summary">
       <h2 id="artifact-sec-summary" class="mb-3 text-base font-semibold text-foreground">{{ t('artifact.security.summary') }}</h2>
       <template v-if="summary">
@@ -100,6 +109,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import AppButton from '../AppButton.vue'
 import ArtifactAIAnalysis from './ArtifactAIAnalysis.vue'
 import StateBlock from '../ui/StateBlock.vue'
@@ -117,6 +127,9 @@ import { t, tp, tpn } from '../../i18n'
 const SEVERITIES = ['critical', 'high', 'medium', 'low'] as const
 
 const ctx = useArtifactContext()
+const route = useRoute()
+
+const movedFrom = computed(() => ctx.movedFrom.value)
 const summary = computed(() => ctx.summary.value)
 const level = computed(() => securityLevel(summary.value))
 
@@ -139,7 +152,7 @@ async function load(): Promise<void> {
   vexByScan.value = {}
   error.value = ''
   const entry = ctx.entry.value
-  if (!ctx.caps.value.admin || !entry) return
+  if (!ctx.caps.value.admin || !entry || movedFrom.value) return
   loading.value = true
   try {
     // A docker image is scanned from its SBOM under its manifest digest, not under the file id.
@@ -168,5 +181,5 @@ async function afterDecision(): Promise<void> {
   await load()
 }
 
-watch(() => [ctx.entry.value?.version, ctx.caps.value.admin, ctx.summary.value?.scanned_at], () => void load(), { immediate: true })
+watch(() => [ctx.entry.value?.version, ctx.caps.value.admin, ctx.summary.value?.scanned_at, movedFrom.value], () => void load(), { immediate: true })
 </script>
