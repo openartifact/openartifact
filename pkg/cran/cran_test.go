@@ -83,6 +83,7 @@ func TestParsePath(t *testing.T) {
 		{"src/contrib/Archive/glue", KindArchiveDir, "src/contrib", ""},
 		{"src/contrib/Archive/glue/", KindArchiveDir, "src/contrib", ""},
 		{"src/contrib/Archive/glue/glue_1.6.2.tar.gz", KindArchivePackage, "src/contrib", "glue_1.6.2.tar.gz"},
+		{"src/contrib/Archive/pp.....ArchiCC", KindArchiveDir, "src/contrib", ""},
 		{"bin/windows/contrib/4.4/PACKAGES.gz", KindIndex, "bin/windows/contrib/4.4", ""},
 		{"bin/windows/contrib/4.4/glue_1.7.0.zip", KindPackage, "bin/windows/contrib/4.4", "glue_1.7.0.zip"},
 		{"bin/macosx/contrib/4.3/glue_1.7.0.tgz", KindPackage, "bin/macosx/contrib/4.3", "glue_1.7.0.tgz"},

@@ -92,7 +92,8 @@ func (r *Relocator) Relocate(location string) (string, bool) {
 	}
 
 	// An empty segment ("a//b") has no proxy key: the proxy refuses such paths.
-	if strings.Contains(key, "//") || strings.HasPrefix(key, "/") {
+	// Neither does the bare host root ("_host/"): UpstreamURL refuses it.
+	if strings.Contains(key, "//") || strings.HasPrefix(key, "/") || strings.HasSuffix(key, "/") {
 		return location, false
 	}
 
