@@ -29,7 +29,9 @@
     }
   },
   "remoteUser": "dev",
-  "onCreateCommand": "sudo chown dev:dev /go /home/dev/.cache /home/dev/.bun /home/dev/.docker /home/dev/.local/state/openartifact web/node_modules",
+  // Volumes start with the image's ownership (UID 1000), but on a Linux host dev
+  // gets the UID of the host user: without this, go mod download cannot write /go/pkg.
+  "onCreateCommand": "sudo chown -R dev:dev /go/pkg && sudo chown dev:dev /go /home/dev/.cache /home/dev/.bun /home/dev/.docker /home/dev/.local/state/openartifact web/node_modules",
   "postCreateCommand": "go mod download && (cd tools && go mod download) && cd web && bun install --frozen-lockfile",
   // The registry mirror of .devcontainer/.env, then the integration-test backends.
   "postStartCommand": ".devcontainer/registry-mirror.sh && .devcontainer/services.sh up",
