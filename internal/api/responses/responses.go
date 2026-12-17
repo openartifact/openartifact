@@ -115,8 +115,9 @@ type RepositoryResponse struct {
 	// every member's versions.
 	MergeProxyVersions bool `json:"merge_proxy_versions"`
 	// MemberRepos (groups only) lists the member repositories by name in
-	// priority order (first hit wins).
-	MemberRepos []string `json:"member_repos,omitempty"`
+	// priority order (first hit wins). It is present, possibly empty, only for a
+	// caller who may manage the group's membership; absent means unknown.
+	MemberRepos []string `json:"member_repos,omitzero"`
 	// DeployTarget (groups only) is the hosted member a write sent to the group
 	// is served by; absent when the group has none (writes are refused).
 	DeployTarget string `json:"deploy_target,omitempty"`

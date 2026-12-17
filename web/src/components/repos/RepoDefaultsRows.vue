@@ -61,8 +61,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     </FormRow>
 
     <FormRow v-if="form.type === 'group'" id="members" :label="t('rl.row.members')" :summary="membersSummary(form)">
-      <RepoMembersEditor v-model="form.members" :candidates="candidates" />
-      <FormField v-if="deployShown" :label="t('rl.deploy.label')" id="rl-deploy-target" :hint="t('rl.deploy.hint')">
+      <p v-if="membersState === 'loading'" class="text-sm text-muted" role="status" data-testid="members-loading">{{ t('rl.members.loading') }}</p>
+      <div v-else-if="membersState === 'failed'" class="flex flex-wrap items-center gap-3" data-testid="members-unknown">
+        <p role="alert" class="text-sm text-danger">{{ t('rl.members.unknown') }}</p>
+        <AppButton variant="secondary" size="sm" data-testid="members-retry" @click="emit('retryMembers')">{{ t('rl.members.retry') }}</AppButton>
+      </div>
+      <RepoMembersEditor v-else v-model="form.members" :candidates="candidates" />
+      <FormField v-if="deployShown && membersState === 'ready'" :label="t('rl.deploy.label')" id="rl-deploy-target" :hint="t('rl.deploy.hint')">
         <select id="rl-deploy-target" v-model="form.deployTarget" :class="INPUT_CLASS">
           <option value="">{{ t('rl.deploy.none') }}</option>
           <option v-for="n in deployChoices" :key="n" :value="n">{{ n }}</option>
@@ -138,6 +143,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import AppButton from '../AppButton.vue'
 import FormField from '../FormField.vue'
 import ProjectSelect from '../ProjectSelect.vue'
 import FormRow from './FormRow.vue'
@@ -164,7 +170,7 @@ import { t } from '../../i18n'
 
 const TYPES: RepoType[] = ['hosted', 'proxy', 'group']
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   mode: 'create' | 'edit'
   isAdmin: boolean
   /** Project policy that narrows the choices of a non-admin; null when none applies. */
@@ -173,9 +179,11 @@ const props = defineProps<{
   candidates: string[]
   /** Names among the candidates that are hosted repositories: what a group can publish to. */
   hosted: string[]
-}>()
+  /** Edit mode of a group: whether the complete member list is known. Members are not editable until it is. */
+  membersState?: 'ready' | 'loading' | 'failed'
+}>(), { membersState: 'ready' })
 const form = defineModel<RepoForm>({ required: true })
-const emit = defineEmits<{ project: [project: Project | null] }>()
+const emit = defineEmits<{ project: [project: Project | null]; retryMembers: [] }>()
 
 const upstreamOpen = ref(false)
 // A proxy whose format has no default upstream cannot be created without one: put the field in front of the user.

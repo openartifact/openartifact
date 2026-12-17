@@ -266,7 +266,7 @@ func (h *RepositoriesHandler) handleTransfer(w http.ResponseWriter, r *http.Requ
 
 	repo.ProjectID = &to.ID
 
-	h.writeRepositoryResponse(ctx, w, http.StatusOK, repo)
+	h.writeRepositoryResponse(ctx, w, currentPrincipal(r), http.StatusOK, repo)
 }
 
 // emitProjectRepoEvent records a project.repository_* audit event carrying the

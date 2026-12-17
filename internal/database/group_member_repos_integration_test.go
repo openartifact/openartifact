@@ -16,16 +16,17 @@ import (
 
 // seedGroup creates a group with n members (priorities n-1 .. 0, so the
 // priority order is the reverse of the creation order) and returns the group id
-// and the member ids in priority order.
-func seedGroup(tb testing.TB, pg *PostgresDB, n int) (string, []string) {
+// and the member ids in priority order. prefix keeps the group and member names
+// apart from those of another group seeded in the same database.
+func seedGroup(tb testing.TB, pg *PostgresDB, prefix string, n int) (string, []string) {
 	tb.Helper()
 
 	ctx := context.Background()
-	group := newQuotaSeeder(tb, pg, "grp-repos", "raw")
+	group := newQuotaSeeder(tb, pg, prefix+"-grp", "raw")
 	byPriority := make([]string, n)
 
 	for i := range n {
-		m := newQuotaSeeder(tb, pg, fmt.Sprintf("member-%d", i), "raw")
+		m := newQuotaSeeder(tb, pg, fmt.Sprintf("%s-member-%d", prefix, i), "raw")
 		if err := pg.AddGroupMember(ctx, group.repo, m.repo, n-1-i); err != nil {
 			tb.Fatal(err)
 		}
@@ -42,7 +43,7 @@ func seedGroup(tb testing.TB, pg *PostgresDB, n int) (string, []string) {
 func TestListGroupMemberRepositoriesMatchesPerMemberLookup(t *testing.T) {
 	pg := newQuotaTestDB(t, 4)
 	ctx := context.Background()
-	group, byPriority := seedGroup(t, pg, 5)
+	group, byPriority := seedGroup(t, pg, "all", 5)
 
 	got, err := pg.ListGroupMemberRepositories(ctx, group)
 	if err != nil {
@@ -92,8 +93,8 @@ func TestListGroupMemberRepositoriesMatchesPerMemberLookup(t *testing.T) {
 func TestListGroupMemberNamesMatchesMemberRepositories(t *testing.T) {
 	pg := newQuotaTestDB(t, 4)
 	ctx := context.Background()
-	groupA, byPriority := seedGroup(t, pg, 4)
-	groupB, _ := seedGroup(t, pg, 2)
+	groupA, byPriority := seedGroup(t, pg, "ga", 4)
+	groupB, _ := seedGroup(t, pg, "gb", 2)
 	empty := newQuotaSeeder(t, pg, "grp-empty", "raw").repo
 
 	if err := pg.DeleteRepository(ctx, byPriority[1]); err != nil {
@@ -135,7 +136,7 @@ func TestListGroupMemberNamesMatchesMemberRepositories(t *testing.T) {
 func BenchmarkGroupMembers(b *testing.B) {
 	pg := newQuotaTestDB(b, 4)
 	ctx := context.Background()
-	group, _ := seedGroup(b, pg, 8)
+	group, _ := seedGroup(b, pg, "bench", 8)
 
 	b.Run("per-member", func(b *testing.B) {
 		b.ReportAllocs()
@@ -170,7 +171,7 @@ func BenchmarkGroupMembers(b *testing.B) {
 func TestListGroupsOfMember(t *testing.T) {
 	pg := newQuotaTestDB(t, 4)
 	ctx := context.Background()
-	group, members := seedGroup(t, pg, 2)
+	group, members := seedGroup(t, pg, "mem", 2)
 
 	got, err := pg.ListGroupsOfMember(ctx, members[0])
 	if err != nil {

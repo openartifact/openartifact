@@ -7,6 +7,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"reflect"
 	"slices"
@@ -74,10 +75,109 @@ func TestRepositoryGetReturnsGroupMembersInPriorityOrder(t *testing.T) {
 		t.Errorf("member_repos = %v, want %v", got, want)
 	}
 
-	for _, name := range []string{"hosted", "grp2"} {
-		_, body := projectJSON(t, db.router(t), uAdmin1, http.MethodGet, "/api/v1/repository/"+name, "")
+	_, body = projectJSON(t, db.router(t), uAdmin1, http.MethodGet, "/api/v1/repository/hosted", "")
+	if _, ok := body["member_repos"]; ok {
+		t.Errorf("hosted answers member_repos %v, want none (not a group)", body["member_repos"])
+	}
+
+	// An empty group is a known, empty list for a caller who may manage it.
+	_, body = projectJSON(t, db.router(t), uAdmin1, http.MethodGet, "/api/v1/repository/grp2", "")
+	if got, ok := body["member_repos"].([]any); !ok || len(got) != 0 {
+		t.Errorf("empty group member_repos = %v, want []", body["member_repos"])
+	}
+}
+
+// member_repos is shown only to the callers the members route admits: a global
+// admin and the delegated admin of the group's project. Others read the group
+// but get the field omitted (unknown), on the single read, the write and the list.
+func TestRepositoryMemberReposOnlyForMembershipManagers(t *testing.T) {
+	tests := []struct {
+		name      string
+		principal *auth.Principal
+		want      bool
+	}{
+		{"global admin", testPrincipal(uAdmin1), true},
+		{"project maintainer (delegated admin)", testPrincipal(uMaint1), true},
+		{"project developer", testPrincipal(uDev1), false},
+		{"project viewer", testPrincipal(uView1), false},
+		{"anonymous", &auth.Principal{IsAnonymous: true}, false},
+		{"no principal", nil, false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := &memberListDB{repoOpsDB: newRepoOpsDB()}
+			db.members["id-grp"] = []string{"id-hosted"}
+			db.repos["grp"].Public = true
+
+			code, body := projectJSONAs(t, db.router(t), tt.principal, http.MethodGet, "/api/v1/repository/grp", "")
+			if code != http.StatusOK {
+				t.Fatalf("get: status = %d, body = %v", code, body)
+			}
+
+			if _, ok := body["member_repos"]; ok != tt.want {
+				t.Errorf("get: member_repos present = %v, want %v", ok, tt.want)
+			}
+
+			code, body = projectJSONAs(t, db.router(t), tt.principal, http.MethodGet, "/api/v1/repositories", "")
+			if code != http.StatusOK {
+				t.Fatalf("list: status = %d, body = %v", code, body)
+			}
+
+			items, _ := body["repositories"].([]any)
+			for _, it := range items {
+				repo, _ := it.(map[string]any)
+				if repo["name"] != "grp" {
+					continue
+				}
+
+				if _, ok := repo["member_repos"]; ok != tt.want {
+					t.Errorf("list: member_repos present = %v, want %v", ok, tt.want)
+				}
+			}
+
+			if !tt.want && db.nameLookups != 0 {
+				t.Errorf("%d member lookups for a caller who may not see them", db.nameLookups)
+			}
+		})
+	}
+}
+
+// A failing member lookup degrades to an absent member_repos (unknown) on the
+// single read, the write that already took effect and the list page.
+func TestRepositoryMemberLookupFailureOmitsMembers(t *testing.T) {
+	db := &memberListDB{repoOpsDB: newRepoOpsDB()}
+	db.members["id-grp"] = []string{"id-hosted"}
+	db.listMembersErr = errors.New("connection reset")
+
+	for _, tc := range []struct{ method, target, body string }{
+		{http.MethodGet, "/api/v1/repository/grp", ""},
+		{http.MethodPatch, "/api/v1/repository/grp", `{"description":"x"}`},
+	} {
+		code, body := projectJSON(t, db.router(t), uAdmin1, tc.method, tc.target, tc.body)
+		if code != http.StatusOK {
+			t.Fatalf("%s: status = %d, body = %v", tc.method, code, body)
+		}
+
 		if _, ok := body["member_repos"]; ok {
-			t.Errorf("%s answers member_repos %v, want none (not a group, or an empty one)", name, body["member_repos"])
+			t.Errorf("%s: member_repos = %v, want it absent", tc.method, body["member_repos"])
+		}
+	}
+
+	code, body := projectJSON(t, db.router(t), uAdmin1, http.MethodGet, "/api/v1/repositories", "")
+	if code != http.StatusOK {
+		t.Fatalf("list: status = %d, body = %v", code, body)
+	}
+
+	items, _ := body["repositories"].([]any)
+	if len(items) == 0 {
+		t.Fatal("list answered no repositories")
+	}
+
+	for _, it := range items {
+		repo, _ := it.(map[string]any)
+		if _, ok := repo["member_repos"]; ok {
+			t.Errorf("list: %v has member_repos %v, want it absent", repo["name"], repo["member_repos"])
 		}
 	}
 }
