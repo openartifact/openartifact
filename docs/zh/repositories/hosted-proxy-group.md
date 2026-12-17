@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 1e423cb6ae287650c9d53228dae73e9532da614f72612fc45e24c6b2d2aa3a06 -->
+<!-- English source sha256: d8ae316b1a5fc8f6db44f7b606a47d982eabf6240ff56ab27ccdb9fd623e4dbe -->
 
 # 托管、代理与组合仓库
 
@@ -460,7 +460,8 @@ curl 'HOST/api/v1/repositories/npm-proxy/proxy-versions?package=left-pad' \
 
 - OpenArtifact 拒绝回环、私有、链路本地和保留地址上的上游。这会在你保存仓库时,以及每次抓取和重定向时检查。
 - 仅当上游位于你的内网时才设置 `OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS=true`。云元数据网段(169.254.x)仍会被阻止。
-- 只要重定向到另一个 scheme、主机或端口,`Authorization` 头就会被丢弃,所以凭据绝不会跟着重定向走。
+- 凭据需要 `https` 上游。设置了 `upstream_username` 或 `upstream_password` 而 `upstream_url` 为 `http://` 的代理,保存时会被拒绝。旧版本以这种方式保存的代理会停止从上游获取(只提供已缓存的内容,服务器日志会说明原因),直到把 URL 改为 `https` 或删除凭据。
+- 只要重定向到另一个 scheme、主机或端口,`Authorization` 头就会被丢弃,所以凭据绝不会跟着重定向走,也绝不会通过明文 `http` 发出。
 - 在 `PATCH` 里修改 scheme、主机、端口或 `upstream_username` 会清除已存储的 `upstream_password`,除非同一个请求发送新的密码。因此维护者无法把已存储的凭据发到自己控制的主机上。
 - 并行的上游抓取数量有上限。更多的请求会等待空出的名额。
 

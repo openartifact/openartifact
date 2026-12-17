@@ -456,7 +456,8 @@ Every refusal of a proxy download by a repository policy has the same shape, wha
 
 - OpenArtifact refuses upstreams on loopback, private, link-local and reserved addresses. This is checked when you save the repository and on every fetch and redirect.
 - Set `OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS=true` only for upstreams on your internal network. The cloud metadata range (169.254.x) stays blocked.
-- The `Authorization` header is dropped on any redirect to another scheme, host or port, so credentials never follow a redirect.
+- Credentials need an `https` upstream. A proxy with `upstream_username` or `upstream_password` and an `http://` `upstream_url` is refused when you save it. A proxy saved that way by an earlier version stops fetching from its upstream (it serves what it has cached, and the server log names the reason) until you switch the URL to `https` or remove the credentials.
+- The `Authorization` header is dropped on any redirect to another scheme, host or port, so credentials never follow a redirect, and never go out over plain `http`.
 - Changing the scheme, host, port or `upstream_username` in a `PATCH` clears the stored `upstream_password`, unless the same request sends a new one. A maintainer therefore cannot send a stored credential to a host they control.
 - The number of parallel upstream fetches is bounded. Further requests wait for a free slot.
 

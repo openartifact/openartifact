@@ -369,6 +369,18 @@ func (h *RepositoriesHandler) validateUpstreamURL(ctx context.Context, raw strin
 	return nil
 }
 
+// errUpstreamCredsPlainHTTP refuses upstream credentials (or a token) for a
+// plain-http upstream: anyone on the path would read them.
+const errUpstreamCredsPlainHTTP = "upstream credentials need an https upstream_url; " +
+	"use https, or clear upstream_username and upstream_password"
+
+// upstreamCredsOverPlainHTTP reports whether repo would send its upstream
+// credentials unencrypted. Loopback http stays allowed, as for other local
+// development endpoints.
+func upstreamCredsOverPlainHTTP(repo *models.Repository) bool {
+	return (repo.UpstreamUsername != "" || repo.UpstreamPasswordEnc != "") && !netutil.IsHTTPSOrLoopbackURL(repo.UpstreamURL)
+}
+
 // normalizeUpstreamURL completes an upstream URL the proxy would otherwise
 // misuse. A PyPI proxy's upstream is the simple index, so the public index
 // given as a bare origin (https://pypi.org) becomes https://pypi.org/simple;
@@ -977,6 +989,11 @@ func (h *RepositoriesHandler) createRepository(
 		repo.UpstreamURL = normalizeUpstreamURL(body.Format, body.UpstreamURL)
 		repo.UpstreamUsername = body.UpstreamUsername
 		repo.UpstreamPasswordEnc = encPassword
+
+		if upstreamCredsOverPlainHTTP(repo) {
+			writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamCredsPlainHTTP)
+			return
+		}
 		repo.CacheTTLSeconds = ttl
 		repo.NegativeCacheTTLSeconds = negTTL
 		repo.MaxStaleSeconds = maxStale
@@ -1354,6 +1371,15 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		}
 
 		repo.UpstreamPasswordEnc = enc
+	}
+
+	// Checked only when the request changes the upstream settings, so a proxy
+	// saved before this rule can still be edited otherwise (the proxy refuses
+	// to send its credentials over plain http meanwhile).
+	upstreamChanged := body.UpstreamURL != nil || body.UpstreamUsername != nil || body.UpstreamPassword != nil
+	if upstreamChanged && upstreamCredsOverPlainHTTP(repo) {
+		writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamCredsPlainHTTP)
+		return
 	}
 
 	if body.CacheTTLSeconds != nil {

@@ -236,9 +236,33 @@ func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore
 }
 
 func upstreamClient(stall time.Duration, envProxy bool) *http.Client {
-	return telemetry.WrapClient(
-		netutil.NewUpstreamClient(fetchTimeout, responseHeaderTimeout, stall, netutil.ClientOptions{EnvProxy: envProxy}),
-	)
+	c := netutil.NewUpstreamClient(fetchTimeout, responseHeaderTimeout, stall, netutil.ClientOptions{EnvProxy: envProxy})
+	c.Transport = credentialsNeedTLS{base: c.Transport}
+
+	return telemetry.WrapClient(c)
+}
+
+// errCredentialsOverPlainHTTP is the refusal of credentialsNeedTLS.
+var errCredentialsOverPlainHTTP = errors.New("upstream credentials are not sent over plain http")
+
+// credentialsNeedTLS refuses every request that carries credentials (an
+// Authorization or Cookie header, or user info in the URL) to a plain-http
+// host other than loopback. The API refuses such an upstream when it is saved;
+// this covers a proxy saved before that rule, a token endpoint the upstream
+// names, and every redirect hop, whichever code path set the credentials.
+type credentialsNeedTLS struct{ base http.RoundTripper }
+
+func (t credentialsNeedTLS) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme == "http" && !netutil.IsLoopbackHost(req.URL.Hostname()) &&
+		(req.Header.Get("Authorization") != "" || req.Header.Get("Cookie") != "" || req.URL.User != nil) {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+
+		return nil, errCredentialsOverPlainHTTP
+	}
+
+	return t.base.RoundTrip(req)
 }
 
 // resetClient rebuilds the upstream client from the service's settings and
