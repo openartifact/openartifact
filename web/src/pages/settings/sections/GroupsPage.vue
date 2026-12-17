@@ -192,7 +192,7 @@ import { compareText } from '../../../lib/intl'
 import { compareTimestamps } from '../../../lib/datetime'
 import { tryLoadPermissionOverview, targetNamesHeldBy, type PermissionOverview } from '../../../lib/permissionAssignments'
 import { latestOnly } from '../../../lib/latest'
-import { FAN_OUT_CONCURRENCY, mapLimited, retryOn429 } from '../../../lib/paced'
+import { paced, retryOn429 } from '../../../lib/paced'
 
 const toasts = useToastStore()
 
@@ -241,7 +241,7 @@ const { list, all, refresh: load } = useLocalList({
       if (current()) permissions.value = overview
     })
     const [groupsRes, usersRes] = await Promise.all([retryOn429(listGroups), retryOn429(listAllUsers)])
-    const lists = await mapLimited(groupsRes.items, FAN_OUT_CONCURRENCY, (g) => retryOn429(() => listGroupMembers(String(g.id))))
+    const lists = await Promise.all(groupsRes.items.map((g) => paced(() => listGroupMembers(String(g.id)))))
     if (current()) {
       allUsers.value = usersRes.items
       memberCounts.value = Object.fromEntries(groupsRes.items.map((g, i) => [String(g.id), lists[i]!.items.length]))

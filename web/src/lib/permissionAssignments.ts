@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { listPermissionAssignments, listPermissions, type PermissionItem } from '../api/admin'
-import { FAN_OUT_CONCURRENCY, mapLimited, retryOn429, wait, type Sleep } from './paced'
+import { paced, retryOn429, wait, type Sleep } from './paced'
 import type { PermissionAssignment } from '../api/generated/types.gen'
 
 /** Every permission target with the users and groups it is assigned to, keyed by target id. */
@@ -19,7 +19,6 @@ export interface PermissionOverview {
 export const UNAVAILABLE_PERMISSION_OVERVIEW: PermissionOverview = { targets: [], assignments: {}, complete: false }
 
 export interface PermissionOverviewOptions {
-  concurrency?: number
   /** Waits between retries; replaced in tests. */
   sleep?: Sleep
 }
@@ -27,20 +26,20 @@ export interface PermissionOverviewOptions {
 /** The assignments of a target, or null when they cannot be read (a missing target, a refusal, retries exhausted). */
 async function assignmentsOf(id: string, sleep: Sleep): Promise<PermissionAssignment[] | null> {
   try {
-    return await retryOn429(() => listPermissionAssignments(id), sleep)
+    return await paced(() => listPermissionAssignments(id), sleep)
   } catch {
     return null
   }
 }
 
 /**
- * There is no per-principal endpoint: the targets are listed, then the assignments of each one, a few at a time.
- * A target whose assignments cannot be read gets `null` instead of failing the overview; only a failure to list
- * the targets rejects.
+ * There is no per-principal endpoint: the targets are listed, then the assignments of each one, a few at a time
+ * (the slots are shared with the page's other fan-outs). A target whose assignments cannot be read gets `null`
+ * instead of failing the overview; only a failure to list the targets rejects.
  */
-export async function loadPermissionOverview({ concurrency = FAN_OUT_CONCURRENCY, sleep = wait }: PermissionOverviewOptions = {}): Promise<PermissionOverview> {
+export async function loadPermissionOverview({ sleep = wait }: PermissionOverviewOptions = {}): Promise<PermissionOverview> {
   const { items } = await retryOn429(listPermissions, sleep)
-  const lists = await mapLimited(items, concurrency, (p) => assignmentsOf(String(p.id), sleep))
+  const lists = await Promise.all(items.map((p) => assignmentsOf(String(p.id), sleep)))
   return {
     targets: items,
     assignments: Object.fromEntries(items.map((p, i) => [String(p.id), lists[i]!])),

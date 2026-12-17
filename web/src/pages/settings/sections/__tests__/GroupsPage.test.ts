@@ -23,10 +23,17 @@ interface Server {
   permissionsStatus?: number
   /** Fails the next mutating request whose URL matches with this status and message. */
   failNext?: { match: RegExp; status: number; error: string }
-  /** Groups whose first membership read is answered 429, as a per-IP rate limit would. */
+  /** Groups (and 'groups' for the list) whose first read is answered 429. */
   rateLimitedOnce: Set<string>
-  /** Most membership reads that were in flight at the same time. */
-  maxMemberReadsInFlight: number
+  /**
+   * One per-IP budget shared by membership and assignment reads, as a rate-limited server applies it: a read that
+   * arrives while this many are in flight is answered 429. Set, it also holds each of those reads open for a
+   * macrotask so that reads sent together overlap.
+   */
+  sharedLimit?: number
+  /** Most membership and assignment reads in flight at the same time, and the reads the shared limit refused. */
+  maxFanOutInFlight: number
+  refusedByLimit: number
 }
 
 const USERS = [
@@ -52,7 +59,9 @@ const ASSIGNMENTS: Record<string, { principal_type: string; principal_id: string
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
-function startServer(init: Partial<Pick<Server, 'groups' | 'members' | 'permissionsStatus' | 'rateLimitedOnce'>> = {}): Server {
+const tooMany = () => new Response(JSON.stringify({ error: 'rate limited' }), { status: 429, headers: { 'Retry-After': '0' } })
+
+function startServer(init: Partial<Pick<Server, 'groups' | 'members' | 'permissionsStatus' | 'rateLimitedOnce' | 'sharedLimit'>> = {}): Server {
   const server: Server = {
     calls: [],
     groups: init.groups ?? [
@@ -62,10 +71,24 @@ function startServer(init: Partial<Pick<Server, 'groups' | 'members' | 'permissi
     members: init.members ?? { g1: ['u1'], g2: [] },
     permissionsStatus: init.permissionsStatus,
     rateLimitedOnce: init.rateLimitedOnce ?? new Set(),
-    maxMemberReadsInFlight: 0,
+    sharedLimit: init.sharedLimit,
+    maxFanOutInFlight: 0,
+    refusedByLimit: 0,
   }
-  const holdMemberReads = init.rateLimitedOnce !== undefined
-  let memberReadsInFlight = 0
+  let fanOutInFlight = 0
+  // A membership or assignment read under the shared limit: refused when the budget is spent, else held open for one
+  // macrotask (not a wait for time) so that reads sent together overlap.
+  const fanOutRead = async (respond: () => Response): Promise<Response> => {
+    if (server.sharedLimit === undefined) return respond()
+    if (fanOutInFlight >= server.sharedLimit) {
+      server.refusedByLimit++
+      return tooMany()
+    }
+    server.maxFanOutInFlight = Math.max(server.maxFanOutInFlight, ++fanOutInFlight)
+    await new Promise((r) => setTimeout(r, 0))
+    fanOutInFlight--
+    return respond()
+  }
   spyOn(globalThis, 'fetch').mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     const method = init?.method ?? 'GET'
@@ -84,16 +107,10 @@ function startServer(init: Partial<Pick<Server, 'groups' | 'members' | 'permissi
       const list = (server.members[gid!] ??= [])
       if (method === 'POST') list.push(uid!)
       else if (method === 'DELETE') server.members[gid!] = list.filter((m) => m !== uid)
-      else {
-        if (holdMemberReads) {
-          // Held open for one macrotask (not a wait for time) so that reads sent together overlap.
-          server.maxMemberReadsInFlight = Math.max(server.maxMemberReadsInFlight, ++memberReadsInFlight)
-          await new Promise((r) => setTimeout(r, 0))
-          memberReadsInFlight--
-          if (server.rateLimitedOnce.delete(gid!)) return new Response(JSON.stringify({ error: 'rate limited' }), { status: 429, headers: { 'Retry-After': '0' } })
-        }
-        return json({ data: list.map((id) => USERS.find((u) => u.id === id)) })
-      }
+      else
+        return fanOutRead(() =>
+          server.rateLimitedOnce.delete(gid!) ? tooMany() : json({ data: (server.members[gid!] ?? []).map((id) => USERS.find((u) => u.id === id)) }),
+        )
       return new Response(null, { status: 204 })
     }
     if (url === '/api/v1/groups') {
@@ -102,7 +119,7 @@ function startServer(init: Partial<Pick<Server, 'groups' | 'members' | 'permissi
         server.groups.push(g)
         return json(g, 201)
       }
-      if (server.rateLimitedOnce.delete('groups')) return new Response(JSON.stringify({ error: 'rate limited' }), { status: 429, headers: { 'Retry-After': '0' } })
+      if (server.rateLimitedOnce.delete('groups')) return tooMany()
       return json({ data: server.groups })
     }
     const del = /^\/api\/v1\/groups\/([^/]+)$/.exec(url)
@@ -113,7 +130,7 @@ function startServer(init: Partial<Pick<Server, 'groups' | 'members' | 'permissi
     if (server.permissionsStatus && url.startsWith('/api/v1/permission-targets')) return json({ error: 'boom' }, server.permissionsStatus)
     if (url === '/api/v1/permission-targets') return json({ data: TARGETS })
     const assignments = /^\/api\/v1\/permission-targets\/([^/]+)\/assignments$/.exec(url)
-    if (assignments) return json({ data: ASSIGNMENTS[assignments[1]!] ?? [] })
+    if (assignments) return fanOutRead(() => json({ data: ASSIGNMENTS[assignments[1]!] ?? [] }))
     if (url.startsWith('/api/v1/users')) return json({ data: USERS, total: USERS.length })
     return json({ error: `unexpected ${method} ${url}` }, 500)
   }) as never)
@@ -205,15 +222,18 @@ describe('GroupsPage list', () => {
     wrapper.unmount()
   })
 
-  it('reads memberships a few at a time and retries the list and a membership answered 429 instead of failing', async () => {
+  it('keeps membership and assignment reads together within a shared per-IP limit, and retries a 429', async () => {
     const groups = Array.from({ length: 6 }, (_, i) => ({ id: `g${i + 1}`, name: `group-${i + 1}`, created_at: '2026-01-01T00:00:00Z' }))
-    const server = startServer({ groups, members: { g3: ['u1', 'u2'] }, rateLimitedOnce: new Set(['groups', 'g3']) })
+    const server = startServer({ groups, members: { g3: ['u1', 'u2'] }, rateLimitedOnce: new Set(['g3']), sharedLimit: 4 })
     const wrapper = await mountPage()
-    await waitFor(() => wrapper.findAll('tbody tr').length === 6)
+    await waitFor(() => wrapper.findAll('tbody tr').length === 6 && wrapper.text().includes('ci-publish'))
 
-    expect(server.maxMemberReadsInFlight).toBeLessThanOrEqual(4)
+    // Six membership reads and three assignment reads ran concurrently, and none went over the shared budget.
+    expect(server.maxFanOutInFlight).toBe(4)
+    expect(server.refusedByLimit).toBe(0)
     expect(server.rateLimitedOnce.size).toBe(0)
     expect(wrapper.find('button[aria-label$=": group-3"]').text()).toBe('2')
+    expect(wrapper.text()).not.toContain('Unavailable')
     wrapper.unmount()
   })
 

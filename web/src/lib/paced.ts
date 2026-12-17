@@ -4,7 +4,10 @@
 
 import { ApiError } from '../api/client'
 
-/** Requests in flight at once for a page's fan-out: a deployment with rate limiting answers 429 to a burst of one per row. */
+/**
+ * Fan-out requests in flight at once across the whole app: a deployment with a per-IP rate limit answers 429 to a
+ * burst of one per row, and pages run more than one fan-out at a time (the permission overview beside group members).
+ */
 export const FAN_OUT_CONCURRENCY = 4
 /** Retries of a request answered 429, each after the Retry-After the server sent (one second when it sent none). */
 const MAX_RETRIES = 5
@@ -26,16 +29,24 @@ export async function retryOn429<T>(fn: () => Promise<T>, sleep: Sleep = wait): 
   }
 }
 
-/** Runs `fn` over every item with at most `limit` calls in flight; results keep the order of `items`. */
-export async function mapLimited<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length)
-  let next = 0
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++
-      out[i] = await fn(items[i]!)
-    }
+let active = 0
+const waiting: (() => void)[] = []
+
+/**
+ * Runs one request of a fan-out: it waits for one of the FAN_OUT_CONCURRENCY slots every fan-out shares, then
+ * retries a 429 while keeping the slot, so a rate-limited server sees fewer requests, not more.
+ */
+export async function paced<T>(fn: () => Promise<T>, sleep: Sleep = wait): Promise<T> {
+  if (active < FAN_OUT_CONCURRENCY) active++
+  else {
+    // The releasing request hands its slot over, so `active` stays as it is.
+    await new Promise<void>((resolve) => waiting.push(resolve))
   }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
-  return out
+  try {
+    return await retryOn429(fn, sleep)
+  } finally {
+    const next = waiting.shift()
+    if (next) next()
+    else active--
+  }
 }

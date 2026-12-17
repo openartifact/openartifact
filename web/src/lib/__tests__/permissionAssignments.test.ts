@@ -4,6 +4,7 @@
 
 import { describe, it, expect, spyOn, afterEach } from 'bun:test'
 import { loadPermissionOverview, targetNamesHeldBy, tryLoadPermissionOverview, UNAVAILABLE_PERMISSION_OVERVIEW } from '../permissionAssignments'
+import { FAN_OUT_CONCURRENCY } from '../paced'
 
 const json = (body: unknown, status = 200, headers?: Record<string, string>) => new Response(JSON.stringify(body), { status, headers })
 const targets = (n: number) => Array.from({ length: n }, (_, i) => ({ id: `t${i}`, name: `target-${i}` }))
@@ -38,9 +39,9 @@ describe('loadPermissionOverview', () => {
   it('never has more than the concurrency cap of assignment reads in flight, and reads every target', async () => {
     const state = serve(12, (id) => slow(() => json({ data: [holder(id)] })))
 
-    const overview = await loadPermissionOverview({ concurrency: 3 })
+    const overview = await loadPermissionOverview()
 
-    expect(state.maxInFlight).toBe(3)
+    expect(state.maxInFlight).toBe(FAN_OUT_CONCURRENCY)
     expect(state.attempts.size).toBe(12)
     expect(overview.complete).toBe(true)
     expect(Object.keys(overview.assignments)).toHaveLength(12)
