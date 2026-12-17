@@ -167,11 +167,11 @@ func (w *RepoStatsWorker) RunOnce(ctx context.Context) (RepoStatsPass, error) {
 		}
 
 		n, err := w.store.ReconcileRepoStats(ctx, w.batch, w.maxAge)
+		pass.Repositories += n
+
 		if err != nil {
 			return pass, fmt.Errorf("reconcile repo stats: %w", err)
 		}
-
-		pass.Repositories += n
 
 		if n < w.batch {
 			return pass, nil

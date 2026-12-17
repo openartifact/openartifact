@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"testing"
@@ -264,6 +265,70 @@ func TestRepoStatsProxyCacheSize(t *testing.T) {
 
 	mustExec(t, f.db, `DELETE FROM proxy_cache_entries WHERE repository_id = $1 AND blob_key = $2`, proxy, digestB)
 	check("after an eviction", 100)
+}
+
+// A proxy cache that cannot be measured holds back neither the security counts of
+// the other repositories nor the other figures of the batch: the last known size
+// stays, and only the proxy waits for the next pass.
+func TestRepoStatsSurviveAFailedCacheMeasurement(t *testing.T) {
+	ctx := context.Background()
+	f := newCatalogFixture(t)
+	proxy := seedRepo(t, f.db, "cache-broken", "npm")
+	mustExec(t, f.db, `UPDATE repositories SET repo_type = 'proxy', upstream_url = 'https://registry.example.com' WHERE id = $1`, proxy)
+
+	cache := func(blob string, size int64) {
+		t.Helper()
+		mustExec(t, f.db, `
+			INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, status_code, size_bytes, expires_at)
+			VALUES ($1, $2, $2, 200, $3, now() + interval '1 hour')`, proxy, strings.Repeat(blob, 64), size)
+	}
+
+	cache("a", 100)
+	reconcileRepoStats(t, f.pg)
+
+	// Two sizes whose sum does not fit a bigint make the aggregate fail.
+	cache("b", math.MaxInt64)
+
+	job := seedScanJob(t, f.db, f.repo, "a.tgz", "vuln", "grype", "completed", time.Now().UTC())
+	seedVulnResult(t, f.db, job, `[{"id":"CVE-1","severity":"critical"}]`, 1, 0, 0, 0, false)
+
+	if n, err := f.pg.ReconcileRepoStats(ctx, 50, time.Hour); err == nil || n != 2 {
+		t.Fatalf("ReconcileRepoStats = %d, %v; want both repositories stored and the measurement error", n, err)
+	}
+
+	if s := repoStatsOf(t, f.pg, f.repo); s.Security.Critical != 1 {
+		t.Errorf("security counts %+v, want the new critical finding", s.Security)
+	}
+
+	if s := repoStatsOf(t, f.pg, proxy); s.SizeBytes != 100 || s.PackageCount != 2 {
+		t.Errorf("proxy: size %d, %d packages; want the last known 100 and 2", s.SizeBytes, s.PackageCount)
+	}
+
+	if all, own := dirtyMarks(
+		t,
+		f.pg,
+	), countRows(
+		t,
+		f.pg,
+		`SELECT count(*) FROM repo_stats_dirty WHERE repository_id = $1`,
+		proxy,
+	); all != 1 ||
+		own != 1 {
+		t.Errorf("%d marks, %d of the proxy; want only the proxy waiting", all, own)
+	}
+
+	mustExec(
+		t,
+		f.db,
+		`UPDATE proxy_cache_entries SET size_bytes = 50 WHERE repository_id = $1 AND blob_key = $2`,
+		proxy,
+		strings.Repeat("b", 64),
+	)
+	reconcileRepoStats(t, f.pg)
+
+	if s := repoStatsOf(t, f.pg, proxy); s.SizeBytes != 150 {
+		t.Errorf("size %d after the repair, want 150", s.SizeBytes)
+	}
 }
 
 // A group stores nothing: what is pulled through it is cached by the proxy member
