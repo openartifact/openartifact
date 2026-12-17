@@ -15,6 +15,9 @@ services:
     # Reaps orphans: registry-mirror.sh waits for the old proxy to be gone, and
     # `sleep` as PID 1 would leave it a zombie.
     init: true
+    # /etc/docker/daemon.json, see the Dockerfile.
+    tmpfs:
+      - /run/oa-docker
     volumes:
       - ..:/workspaces/openartifact:cached
       # Caches and logins survive a rebuild of the container.

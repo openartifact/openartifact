@@ -53,7 +53,9 @@ RUN PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin pipx install reuse \
 COPY registry-proxy.go /tmp/registry-proxy/main.go
 RUN cd /tmp/registry-proxy && go mod init oa-registry-proxy >/dev/null 2>&1 \
  && CGO_ENABLED=0 go build -trimpath -o /usr/local/bin/oa-registry-proxy . && rm -rf /tmp/registry-proxy /root/.cache
-COPY daemon.json /etc/docker/daemon.json
+# The daemon's configuration is on a tmpfs (compose.yaml): the mirror in it must not
+# outlive the proxy into the next start of the container.
+RUN mkdir -p /etc/docker && ln -s /run/oa-docker/daemon.json /etc/docker/daemon.json
 
 # The non-root user; the common-utils feature in devcontainer.json gives it sudo
 # and a shell. GOPATH (module and build caches) lives in a volume it owns.

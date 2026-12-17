@@ -52,6 +52,7 @@ fi
 mirror=${OA_REGISTRY_MIRROR:-}
 state=${XDG_STATE_HOME:-$HOME/.local/state}/openartifact
 mkdir -p "$state"
+proxy_pidfile=$state/registry-proxy.pid
 
 stop_proxy() {
 	local pids=()
@@ -60,11 +61,12 @@ stop_proxy() {
 	local proc_exe
 
 	proxy_bin=$(readlink -f "$(command -v oa-registry-proxy)")
-	if [ -f "$state/registry-proxy.pid" ]; then
-		read -r pid <"$state/registry-proxy.pid"
+	if [ -f "$proxy_pidfile" ]; then
+		read -r pid <"$proxy_pidfile" || true
 		if [[ "$pid" =~ ^[0-9]+$ ]] && [ "$(readlink -f "/proc/$pid/exe" 2>/dev/null || true)" = "$proxy_bin" ]; then
 			pids+=("$pid")
 		fi
+		rm -f "$proxy_pidfile" # its guard_proxy has nothing to withdraw any more
 	fi
 
 	for proc_exe in /proc/[0-9]*/exe; do
@@ -89,7 +91,6 @@ stop_proxy() {
 			fi
 		done
 	fi
-	rm -f "$state/registry-proxy.pid"
 }
 
 # proxy_is_listening tells whether process $1 itself holds 127.0.0.1:5001. An
@@ -147,6 +148,30 @@ set_daemon_mirror() {
 	write_daemon_mirror ""
 	echo "registry mirror: dockerd did not apply the registry mirror configuration" >&2
 	return 1
+}
+
+# lock_route lets one process at a time change the proxy and the daemon's use of it,
+# until it closes file descriptor 8 or ends.
+lock_route() {
+	exec 8>"$state/registry-route.lock"
+	flock 8
+}
+
+# guard_proxy runs the proxy and, when it ends, takes its port from the daemon:
+# whoever binds it next must not serve docker.io images. Not if stop_proxy ended
+# it: then a newer start of this script has the route.
+guard_proxy() {
+	local pid
+	trap '' HUP
+	oa-registry-proxy &
+	pid=$!
+	printf '%s\n' "$pid" >"$proxy_pidfile"
+	wait "$pid" || true
+	lock_route
+	[ "$(cat "$proxy_pidfile" 2>/dev/null)" = "$pid" ] || return 0
+	echo "oa-registry-proxy ended: docker.io images are pulled from docker.io until registry-mirror.sh runs again"
+	rm -f "$proxy_pidfile"
+	set_daemon_mirror ""
 }
 
 # The logins this script installed, one "<mirror> <login_id>" per line. Routing
@@ -273,6 +298,7 @@ builder_is_current() {
 if [ -z "$mirror" ]; then
 	# First: the login goes also when changing the routing fails.
 	logout_mirror
+	lock_route
 	set_daemon_mirror ""
 	stop_proxy
 	if docker buildx inspect oa-mirror >/dev/null 2>&1; then
@@ -289,6 +315,7 @@ fi
 for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
 # The daemon uses the proxy's port only once the proxy has it: not while it is
 # replaced below, nor when this script stops on an error before that.
+lock_route
 set_daemon_mirror ""
 
 if [ -n "${OA_REGISTRY_TOKEN:-}" ]; then
@@ -311,20 +338,22 @@ fi
 
 # docker.io for the daemon: its registry mirror is this proxy.
 stop_proxy
-OA_REGISTRY_MIRROR=$mirror nohup oa-registry-proxy >>"$state/registry-proxy.log" 2>&1 &
-proxy_pid=$!
-printf '%s\n' "$proxy_pid" >"$state/registry-proxy.pid"
-for _ in $(seq 1 20); do
-	if proxy_is_listening "$proxy_pid" || ! kill -0 "$proxy_pid" 2>/dev/null; then break; fi
-	sleep 0.5
+OA_REGISTRY_MIRROR=$mirror guard_proxy </dev/null >>"$state/registry-proxy.log" 2>&1 8>&- &
+proxy_pid=
+for _ in $(seq 1 100); do
+	[ -n "$proxy_pid" ] || proxy_pid=$(cat "$proxy_pidfile" 2>/dev/null || true)
+	if [ -n "$proxy_pid" ]; then
+		if proxy_is_listening "$proxy_pid" || ! kill -0 "$proxy_pid" 2>/dev/null; then break; fi
+	fi
+	sleep 0.1
 done
 if ! proxy_is_listening "$proxy_pid" || ! curl -fs http://127.0.0.1:5001/v2/ >/dev/null; then
 	echo "registry mirror: oa-registry-proxy did not start (is port 5001 in use?), see $state/registry-proxy.log" >&2
-	kill "$proxy_pid" 2>/dev/null || true
-	rm -f "$state/registry-proxy.pid"
+	stop_proxy
 	exit 1
 fi
 set_daemon_mirror http://127.0.0.1:5001
+exec 8>&-
 
 # Builds: a BuildKit builder with a mirror per registry.
 {
