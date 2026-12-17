@@ -38,7 +38,9 @@
   "forwardPorts": [8080, 5173],
   "portsAttributes": {
     "8080": { "label": "openartifact" },
-    "5173": { "label": "web (vite)" }
+    "5173": { "label": "web (vite)" },
+    // Answers with the account of .devcontainer/.env: not for the host.
+    "5001": { "label": "registry mirror proxy", "onAutoForward": "ignore" }
   },
   "customizations": {
     "vscode": {

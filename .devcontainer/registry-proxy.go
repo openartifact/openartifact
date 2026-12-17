@@ -11,8 +11,10 @@
 //
 //	GET /v2/library/postgres/manifests/18 -> https://<mirror>/v2/docker-io/library/postgres/manifests/18
 //
-// Pulls only (GET and HEAD). Built into the dev container image; started by
-// registry-mirror.sh.
+// The daemon cannot authenticate to a registry mirror, so whoever reaches this
+// listener reads docker.io images with the configured account. Hence: loopback
+// only, pulls only (GET and HEAD), and only the paths of a pull. Built into the
+// dev container image; started by registry-mirror.sh.
 package main
 
 import (
@@ -21,9 +23,19 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 )
+
+const listenAddr = "127.0.0.1:5001"
+
+// The requests of a pull: <image>/manifests/<tag or digest> and the like. No
+// other character may pass: an encoded ".." or "?" in the decoded path would
+// reach other repositories of the mirror with the account's credentials.
+var pullPath = regexp.MustCompile(
+	`^[a-z0-9]+(?:[._-]+[a-z0-9]+)*(?:/[a-z0-9]+(?:[._-]+[a-z0-9]+)*)*/` +
+		`(?:(?:manifests|blobs|referrers)/[A-Za-z0-9_][A-Za-z0-9._:+-]*|tags/list)$`)
 
 // Response headers a registry client reads.
 var passHeaders = []string{
@@ -68,6 +80,11 @@ func main() {
 			w.Header().Set("Docker-Distribution-Api-Version", "registry/2.0")
 			w.WriteHeader(http.StatusOK)
 
+			return
+		}
+
+		if !pullPath.MatchString(rest) {
+			http.Error(w, "not a pull request", http.StatusNotFound)
 			return
 		}
 
@@ -118,10 +135,9 @@ func main() {
 		}
 	})
 
-	addr := envOr("OA_REGISTRY_PROXY_LISTEN", "127.0.0.1:5001")
-	log.Printf("docker.io mirror on http://%s -> %s", addr, upstream)
+	log.Printf("docker.io mirror on http://%s -> %s", listenAddr, upstream)
 
-	srv := &http.Server{Addr: addr, ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Addr: listenAddr, ReadHeaderTimeout: 10 * time.Second}
 	log.Fatal(srv.ListenAndServe())
 }
 
