@@ -185,8 +185,8 @@ func readerActions() []string {
 
 // readerMessage is the message of an event as a reader who is not an admin of
 // the repository may see it. Scan events are written by several sources, and
-// the OSV mirror's name the advisories: readers get the counts of
-// scanFindingDetails and no other text, whatever wrote the row and when.
+// the OSV mirror's name the advisories: readers get the counts (and image digest)
+// of scanFindingEvents and no other text, whatever wrote the row and when.
 func readerMessage(action, message string) string {
 	scan := action == audit.ActionScanVulnDetected || action == audit.ActionScanVulnResolved
 	if scan && !scanFindingDetailsRe.MatchString(message) {

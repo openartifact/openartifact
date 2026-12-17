@@ -59,8 +59,9 @@ func (p *VulnStore) DeleteVulnScanResult(ctx context.Context, repoID, id string)
 // ErrVulnScanNotFound when nothing matched.
 func (p *VulnStore) SetVulnScanQuarantine(
 	ctx context.Context, repoID, id string, quarantined bool, unchangedSince *time.Time,
-) (time.Time, error) {
-	return p.setScanQuarantine(ctx, setVulnQuarantineSQL, ErrVulnScanNotFound, repoID, id, quarantined, unchangedSince)
+) (*models.VulnScanResult, error) {
+	return setScanQuarantine(
+		ctx, p.core, setVulnQuarantineSQL, scanVulnResult, ErrVulnScanNotFound, repoID, id, quarantined, unchangedSince)
 }
 
 // ---------------------------------------------------------------------------

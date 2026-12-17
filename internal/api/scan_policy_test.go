@@ -139,12 +139,12 @@ func (db *scanPolicyDB) GetLicenseScanResultByID(_ context.Context, _, id string
 
 func (db *scanPolicyDB) SetLicenseScanQuarantine(
 	_ context.Context, _, id string, quarantined bool, _ *time.Time,
-) (time.Time, error) {
+) (*models.LicenseScanResult, error) {
 	db.mu.Lock()
 	defer db.mu.Unlock()
 
 	if db.setErr != nil {
-		return time.Time{}, db.setErr
+		return nil, db.setErr
 	}
 
 	for _, r := range db.licenses {
@@ -153,11 +153,13 @@ func (db *scanPolicyDB) SetLicenseScanQuarantine(
 			r.QuarantineApproved = !quarantined
 			db.approvals++
 
-			return time.Now(), nil
+			cp := *r
+
+			return &cp, nil
 		}
 	}
 
-	return time.Time{}, database.ErrLicenseScanNotFound
+	return nil, database.ErrLicenseScanNotFound
 }
 
 func (db *scanPolicyDB) CreateVulnScanResult(_ context.Context, r *models.VulnScanResult) error {

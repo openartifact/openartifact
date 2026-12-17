@@ -82,29 +82,21 @@ func TestSecretsDeleteScanRemovesIt(t *testing.T) {
 
 func (db *secretScanStoreDB) SetSecretScanQuarantine(
 	_ context.Context, repoID, id string, quarantined bool, unchangedSince *time.Time,
-) (time.Time, error) {
+) (*models.SecretScanResult, error) {
 	for _, s := range db.scans[repoID] {
 		if s.ID != id {
 			continue
 		}
 
 		if unchangedSince != nil && !s.UpdatedAt.Equal(*unchangedSince) {
-			return time.Time{}, database.ErrScanChanged
+			return nil, database.ErrScanChanged
 		}
 
 		s.Quarantined, s.UpdatedAt = quarantined, s.UpdatedAt.Add(time.Microsecond)
 
-		return s.UpdatedAt, nil
-	}
+		cp := *s
 
-	return time.Time{}, database.ErrSecretScanNotFound
-}
-
-func (db *secretScanStoreDB) GetSecretScanResult(_ context.Context, repoID, artifactID string) (*models.SecretScanResult, error) {
-	for _, s := range db.scans[repoID] {
-		if s.ArtifactID == artifactID {
-			return s, nil
-		}
+		return &cp, nil
 	}
 
 	return nil, database.ErrSecretScanNotFound

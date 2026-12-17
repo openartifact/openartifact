@@ -47,7 +47,7 @@ const enc = encodeURIComponent
 const DIGEST = /^sha256:[0-9a-f]{64}$/
 
 /** Page that shows a subject of `kind`, or null when no page can show it. */
-function subjectPath(subject: AuditSubject): string | null {
+export function subjectPath(subject: AuditSubject): string | null {
   const name = subject.name
   if (!name) return null
   switch (subject.kind) {

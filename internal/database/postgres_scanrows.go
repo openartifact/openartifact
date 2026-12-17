@@ -120,6 +120,45 @@ func scanVulnResult(row rowScanner) (*models.VulnScanResult, error) {
 	return result, nil
 }
 
+// secretResultColumns is the column list scanSecretResult reads. Queries select
+// it FROM secret_results sr JOIN scan_jobs sj JOIN artifact_refs ref.
+//
+//nolint:gosec // G101: a column list of the secret scan results, no credential
+const secretResultColumns = `sr.id, ref.repository_id, ref.artifact_path, sj.status, sr.findings, sr.finding_count, sr.quarantined,
+	       sj.error_message, sj.completed_at, sj.created_at, sj.updated_at`
+
+// scanSecretResult reads one row selected with secretResultColumns.
+func scanSecretResult(row rowScanner) (*models.SecretScanResult, error) {
+	result := &models.SecretScanResult{}
+
+	var (
+		scannedAt   sql.NullTime
+		errMsg      sql.NullString
+		findingsRaw []byte
+		jobStatus   string
+	)
+
+	if err := row.Scan(&result.ID, &result.RepositoryID, &result.ArtifactID, &jobStatus, &findingsRaw, &result.FindingCount,
+		&result.Quarantined, &errMsg, &scannedAt, &result.CreatedAt, &result.UpdatedAt); err != nil {
+		return nil, err //nolint:wrapcheck // callers wrap with their own context and test sql.ErrNoRows
+	}
+
+	result.ScanStatus = secretScanStatusFromJob(jobStatus, result.FindingCount)
+	result.ScanError = errMsg.String
+
+	if scannedAt.Valid {
+		result.ScannedAt = &scannedAt.Time
+	}
+
+	if len(findingsRaw) > 0 {
+		if err := json.Unmarshal(findingsRaw, &result.Findings); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal findings: %w", err)
+		}
+	}
+
+	return result, nil
+}
+
 // licenseResultColumns is the column list scanLicenseResult reads. Queries
 // select it FROM license_results lr JOIN scan_jobs sj JOIN artifact_refs ref.
 const licenseResultColumns = `lr.id, ref.repository_id, ref.artifact_path, lr.licenses, lr.spdx_expressions,

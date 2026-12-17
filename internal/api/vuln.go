@@ -45,7 +45,12 @@ type VulnStore interface {
 	ListLicensePolicies(ctx context.Context, repoID string) ([]*models.LicensePolicy, error)
 	ListVulnScanOverview(ctx context.Context, params models.VulnScanListParams) (*models.VulnScanOverviewPage, error)
 	ListVulnScanResults(ctx context.Context, repoID string, vulnerableOnly bool) ([]*models.VulnScanResult, error)
-	SetVulnScanQuarantine(ctx context.Context, repoID, id string, quarantined bool, unchangedSince *time.Time) (time.Time, error)
+	SetVulnScanQuarantine(
+		ctx context.Context,
+		repoID, id string,
+		quarantined bool,
+		unchangedSince *time.Time,
+	) (*models.VulnScanResult, error)
 	UpdateVulnScanResult(ctx context.Context, result *models.VulnScanResult) error
 	VulnScanOverviewSummary(ctx context.Context, repoName string) (*models.VulnScanSummary, error)
 }
@@ -606,28 +611,11 @@ func (h *VulnHandler) handleQuarantine(w http.ResponseWriter, r *http.Request) {
 
 	// Quarantine exactly the addressed scan result; the artifact-wide helper
 	// would fail (multiple rows) when several scanners scanned the artifact.
-	decidedAt, err := h.db.SetVulnScanQuarantine(ctx, repo.ID, id, quarantined, decision.unchangedSince)
+	updated, err := h.db.SetVulnScanQuarantine(ctx, repo.ID, id, quarantined, decision.unchangedSince)
 	if err != nil {
 		writeQuarantineError(w, h.log, err, database.ErrVulnScanNotFound, "vuln")
 		return
 	}
-
-	// Fetch updated result
-	updated, err := h.db.GetVulnScanResultByID(ctx, repo.ID, id)
-	if err != nil {
-		h.log.Errorw("quarantine vuln artifact: db error fetching updated result", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
-
-		return
-	}
-
-	if updated == nil {
-		writeError(w, http.StatusNotFound, "not_found", "vuln scan not found")
-		return
-	}
-
-	// The revision of this decision, even when another one was stored since.
-	updated.UpdatedAt = decidedAt
 
 	// Releasing what was not quarantined changes nothing and leaves no event.
 	if quarantined || before.Quarantined {

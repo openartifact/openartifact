@@ -29,8 +29,9 @@ var ErrLicenseScanNotFound = errors.New("license scan result not found")
 // matched.
 func (p *LicenseStore) SetLicenseScanQuarantine(
 	ctx context.Context, repoID, id string, quarantined bool, unchangedSince *time.Time,
-) (time.Time, error) {
-	return p.setScanQuarantine(ctx, setLicenseQuarantineSQL, ErrLicenseScanNotFound, repoID, id, quarantined, unchangedSince)
+) (*models.LicenseScanResult, error) {
+	return setScanQuarantine(
+		ctx, p.core, setLicenseQuarantineSQL, scanLicenseResult, ErrLicenseScanNotFound, repoID, id, quarantined, unchangedSince)
 }
 
 // CreateLicenseScanResult creates a new license scan result (UPSERT).

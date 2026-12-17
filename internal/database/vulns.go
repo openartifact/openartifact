@@ -466,7 +466,8 @@ func (p *VulnStore) GetVulnScanResult(ctx context.Context, repoID, artifactID st
 	return orNotFound(result, err, "get vuln scan result")
 }
 
-// UpdateVulnScanResult updates a vulnerability scan result.
+// UpdateVulnScanResult updates a vulnerability scan result. It locks the scan
+// job before the result, like every writer of both (see setVulnQuarantineSQL).
 func (p *VulnStore) UpdateVulnScanResult(ctx context.Context, result *models.VulnScanResult) error {
 	vulnsJSON, err := json.Marshal(result.Vulnerabilities)
 	if err != nil {
@@ -480,15 +481,15 @@ func (p *VulnStore) UpdateVulnScanResult(ctx context.Context, result *models.Vul
 	}
 
 	_, err = p.db.ExecContext(ctx, `
-		WITH res AS (
-			UPDATE vuln_results SET vulnerabilities = $1, vuln_count = $2, critical_count = $3,
-			       high_count = $4, medium_count = $5, low_count = $6,
-			       failed_scanners = $12, kev_count = $13, max_epss = $14
-			WHERE id = $10
-			RETURNING scan_job_id
+		WITH job AS (
+			UPDATE scan_jobs sj SET scanner = $7, status = $8, error_message = NULLIF($9, ''), completed_at = $11, updated_at = now()
+			FROM vuln_results res WHERE res.id = $10 AND sj.id = res.scan_job_id
+			RETURNING sj.id
 		)
-		UPDATE scan_jobs sj SET scanner = $7, status = $8, error_message = NULLIF($9, ''), completed_at = $11, updated_at = now()
-		FROM res WHERE sj.id = res.scan_job_id`,
+		UPDATE vuln_results vr SET vulnerabilities = $1, vuln_count = $2, critical_count = $3,
+		       high_count = $4, medium_count = $5, low_count = $6,
+		       failed_scanners = $12, kev_count = $13, max_epss = $14
+		FROM job WHERE vr.scan_job_id = job.id`,
 		vulnsJSON, result.VulnCount, result.CriticalCount, result.HighCount, result.MediumCount, result.LowCount,
 		result.Scanner, vulnScanStatusToJob(result.ScanStatus), result.ScanError, result.ID, scannedAt,
 		nonNilStrings(result.FailedScanners), toInt32(result.KEVCount), result.MaxEPSS,

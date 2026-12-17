@@ -311,12 +311,15 @@ func TestRepoActivityUnknownRepository(t *testing.T) {
 // admins, also for rows stored before readers could see scan events.
 func TestRepoActivityReaderGetsNoAdvisories(t *testing.T) {
 	counts := scanFindingDetails(&models.VulnScanResult{VulnCount: 1, HighCount: 1})
+	inImage := counts + " in sha256:" + strings.Repeat("a", 64)
 	rows := []struct{ action, message, reader string }{
 		{audit.ActionScanVulnDetected, "OSV mirror: GHSA-aaaa-bbbb-cccc (HIGH), CVE-2026-1 (LOW)", ""},
 		{audit.ActionScanVulnResolved, "OSV mirror, no longer affected or withdrawn: GHSA-aaaa-bbbb-cccc", ""},
 		{audit.ActionScanVulnDetected, counts + ": GHSA-aaaa-bbbb-cccc", ""},
 		{audit.ActionScanVulnDetected, counts + "\nGHSA-aaaa-bbbb-cccc", ""},
 		{audit.ActionScanVulnDetected, counts, counts},
+		{audit.ActionScanVulnDetected, inImage, inImage},
+		{audit.ActionScanVulnDetected, inImage + " GHSA-aaaa-bbbb-cccc", ""},
 		{audit.ActionArtifactUploaded, "uploaded: lib 1.0", "uploaded: lib 1.0"},
 	}
 
@@ -350,22 +353,38 @@ func TestRepoActivityReaderGetsNoAdvisories(t *testing.T) {
 
 	for name, caller := range callers {
 		for _, query := range []string{"", "?category=scans"} {
-			code, body := serveRepoActivity(t, db, caller.principal, "/api/v1/repositories/libs/activity"+query)
-			if code != http.StatusOK {
-				t.Fatalf("%s%s: status = %d, body = %v", name, query, code, body)
-			}
-
-			for i, row := range rows {
-				want := row.reader
-				if caller.admin {
-					want = row.message
+			t.Run(name+query, func(t *testing.T) {
+				code, body := serveRepoActivity(t, db, caller.principal, "/api/v1/repositories/libs/activity"+query)
+				if code != http.StatusOK {
+					t.Fatalf("status = %d, body = %v", code, body)
 				}
 
-				entry := body["data"].([]any)[i].(map[string]any)
-				if entry["message"] != want || entry["subject"].(map[string]any)["name"] != "lib" {
-					t.Errorf("%s%s: entry %d = %v, want message %q", name, query, i, entry, want)
+				entries, ok := body["data"].([]any)
+				if !ok || len(entries) != len(rows) {
+					t.Fatalf("data = %v, want %d entries", body["data"], len(rows))
 				}
-			}
+
+				for i, row := range rows {
+					want := row.reader
+					if caller.admin {
+						want = row.message
+					}
+
+					entry, ok := entries[i].(map[string]any)
+					if !ok {
+						t.Fatalf("data[%d] = %v, want an object", i, entries[i])
+					}
+
+					subject, ok := entry["subject"].(map[string]any)
+					if !ok {
+						t.Fatalf("data[%d].subject = %v, want an object", i, entry["subject"])
+					}
+
+					if entry["message"] != want || subject["name"] != "lib" {
+						t.Errorf("entry %d = %v, want message %q", i, entry, want)
+					}
+				}
+			})
 		}
 	}
 }

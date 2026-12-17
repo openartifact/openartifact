@@ -31,11 +31,15 @@ type SecretsStore interface {
 	GetPermissionTargetsForPrincipal(ctx context.Context, userID string, groupIDs []string) ([]*models.PermissionTarget, error)
 	GetPermissionTargetsByIDs(ctx context.Context, ids []string) ([]*models.PermissionTarget, error)
 	GetProjectByName(ctx context.Context, name string) (*models.Project, error)
-	GetSecretScanResult(ctx context.Context, repoID string, artifactID string) (*models.SecretScanResult, error)
 	ListProjectGrantsByUser(ctx context.Context, userID string) ([]*models.ProjectGrant, error)
 	ListPublicRepositoryNames(ctx context.Context) ([]string, error)
 	ListSecretScanResults(ctx context.Context, repoID string, flaggedOnly bool) ([]*models.SecretScanResult, error)
-	SetSecretScanQuarantine(ctx context.Context, repoID, id string, quarantined bool, unchangedSince *time.Time) (time.Time, error)
+	SetSecretScanQuarantine(
+		ctx context.Context,
+		repoID, id string,
+		quarantined bool,
+		unchangedSince *time.Time,
+	) (*models.SecretScanResult, error)
 }
 
 type SecretsHandler struct {
@@ -195,28 +199,11 @@ func (h *SecretsHandler) handleQuarantine(w http.ResponseWriter, r *http.Request
 
 	wasQuarantined := result.Quarantined
 
-	decidedAt, err := h.db.SetSecretScanQuarantine(ctx, repo.ID, result.ID, quarantined, decision.unchangedSince)
+	updated, err := h.db.SetSecretScanQuarantine(ctx, repo.ID, result.ID, quarantined, decision.unchangedSince)
 	if err != nil {
 		writeQuarantineError(w, h.log, err, database.ErrSecretScanNotFound, "secret")
 		return
 	}
-
-	// Fetch updated result
-	updated, err := h.db.GetSecretScanResult(ctx, repo.ID, result.ArtifactID)
-	if err != nil {
-		h.log.Errorw("quarantine artifact: db error fetching updated result", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
-
-		return
-	}
-
-	if updated == nil {
-		writeError(w, http.StatusNotFound, "not_found", "secret scan not found")
-		return
-	}
-
-	// The revision of this decision, even when another one was stored since.
-	updated.UpdatedAt = decidedAt
 
 	if quarantined || wasQuarantined {
 		auditQuarantine(r, repo, quarantined, "secret", result.ArtifactID, "", "")

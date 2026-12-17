@@ -8,8 +8,11 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/openartifact/openartifact/internal/audit"
@@ -117,6 +120,7 @@ func TestVulnScanEmitsScanEvents(t *testing.T) {
 }
 
 func TestVulnImageScanAuditsFindingsForEachLiveTag(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("a", 64)
 	rows := recordAudit(t)
 	db := dockerEventsDB{
 		eventsDB: eventsDB{newScanPolicyDB()},
@@ -129,7 +133,7 @@ func TestVulnImageScanAuditsFindingsForEachLiveTag(t *testing.T) {
 	h := &VulnHandler{db: db, log: newFixTestLogger(t)}
 
 	h.announceScan(t.Context(), &models.VulnScanResult{
-		RepositoryID: testRepoID, ArtifactID: "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		RepositoryID: testRepoID, ArtifactID: digest,
 		Ecosystem: "docker", ScanStatus: "completed", VulnCount: 1, HighCount: 1,
 	})
 
@@ -153,6 +157,10 @@ func TestVulnImageScanAuditsFindingsForEachLiveTag(t *testing.T) {
 		if db.tags[i].Name != "" {
 			subject += " " + db.tags[i].Name
 		}
+		if want := "1 vulnerability found (0 critical, 1 high, 0 medium, 0 low) in " + digest; details.Message != want {
+			t.Errorf("audit message %d = %q, want %q", i, details.Message, want)
+		}
+
 		if details.Package != pkg || details.Version != db.tags[i].Name || details.Subject != subject {
 			t.Errorf("audit details %d = %+v", i, details)
 		}
@@ -183,6 +191,68 @@ func TestVulnImageScanAuditsTheDigestWithoutReadableTags(t *testing.T) {
 				t.Errorf("row = %+v, subject = %+v", got[0], entry.subject)
 			}
 		})
+	}
+}
+
+// stuckAuditStore is an audit store whose inserts never end before release.
+type stuckAuditStore struct{ release chan struct{} }
+
+func (s stuckAuditStore) InsertAuditLog(context.Context, *models.AuditLog) error {
+	<-s.release
+	return nil
+}
+
+// A full audit buffer makes every event wait; the events of one scan share one
+// time limit, also for an image with many tags.
+func TestAnnounceScanIsBoundedForManyTags(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := stuckAuditStore{release: make(chan struct{})}
+		l := audit.NewLogger(store, newFixTestLogger(t), nil, 1)
+		audit.SetDefault(l)
+
+		defer func() {
+			audit.SetDefault(nil)
+			close(store.release)
+			_ = l.Shutdown(context.Background())
+		}()
+
+		db := dockerEventsDB{eventsDB: eventsDB{newScanPolicyDB()}}
+		for i := range 100 {
+			db.tags = append(db.tags, &models.DockerTag{ID: strconv.Itoa(i), Name: strconv.Itoa(i)})
+		}
+
+		h := &VulnHandler{db: db, log: newFixTestLogger(t)}
+		start := time.Now()
+
+		// An import has no deadline of its own.
+		h.announceScan(context.Background(), &models.VulnScanResult{
+			RepositoryID: testRepoID, ArtifactID: "sha256:" + strings.Repeat("a", 64),
+			Ecosystem: "docker", ScanStatus: "completed", VulnCount: 1, HighCount: 1,
+		})
+
+		// The event under way when the time is up may still wait for its turn.
+		if took := time.Since(start); took < announceTimeout || took > announceTimeout+3*time.Second {
+			t.Errorf("announcing took %v, want about %v", took, announceTimeout)
+		}
+	})
+}
+
+// Findings are mentioned even when no time is left.
+func TestAnnounceScanAlwaysRecordsTheFirstEvent(t *testing.T) {
+	rows := recordAudit(t)
+	db := dockerEventsDB{eventsDB: eventsDB{newScanPolicyDB()}, tags: []*models.DockerTag{{ID: "1", Name: "a"}, {ID: "2", Name: "b"}}}
+	h := &VulnHandler{db: db, log: newFixTestLogger(t)}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	h.announceScan(ctx, &models.VulnScanResult{
+		RepositoryID: testRepoID, ArtifactID: "sha256:" + strings.Repeat("a", 64),
+		Ecosystem: "docker", ScanStatus: "completed", VulnCount: 1, HighCount: 1,
+	})
+
+	if got := rows(); len(got) != 1 {
+		t.Errorf("audit rows = %d, want 1", len(got))
 	}
 }
 
