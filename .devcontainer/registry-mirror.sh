@@ -260,6 +260,7 @@ if [ -z "$mirror" ]; then
 	stop_proxy
 	if docker buildx inspect oa-mirror >/dev/null 2>&1; then
 		docker buildx use --default default
+		docker buildx uninstall >/dev/null 2>&1 || true
 		docker buildx rm -f oa-mirror >/dev/null
 	fi
 	rm -f "$config"
@@ -318,6 +319,11 @@ if ! builder_is_current; then
 		--buildkitd-config "$config" >/dev/null
 fi
 docker buildx use --default oa-mirror
+# `docker build` (make docker-build) ignores the selected builder unless it is an
+# alias of buildx. Set here, for this container's Docker only: elsewhere the
+# Makefile must not send the checkout to whichever builder is selected.
+docker buildx install >/dev/null 2>&1 ||
+	echo "registry mirror: WARNING: docker build does not use the mirror; run it with BUILDX_BUILDER=oa-mirror" >&2
 docker buildx inspect --bootstrap oa-mirror >/dev/null
 builder_is_current || {
 	echo "registry mirror: the builder oa-mirror does not have the mirrors of $config" >&2

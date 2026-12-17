@@ -212,7 +212,7 @@ deps:
 
 docker-build:
 	@echo "Building Docker image: $(DOCKER_IMAGE) $(DOCKER_EXTRA_TAG)"
-	docker buildx build --load --build-arg RUNTIME=$(RUNTIME) --build-arg SCANNERS=$(SCANNERS) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t $(DOCKER_IMAGE) $(if $(DOCKER_EXTRA_TAG),-t $(DOCKER_EXTRA_TAG)) -f docker/Dockerfile .
+	docker build --build-arg RUNTIME=$(RUNTIME) --build-arg SCANNERS=$(SCANNERS) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t $(DOCKER_IMAGE) $(if $(DOCKER_EXTRA_TAG),-t $(DOCKER_EXTRA_TAG)) -f docker/Dockerfile .
 	@echo "Docker image built: $(DOCKER_IMAGE) $(DOCKER_EXTRA_TAG)"
 
 docker-run: docker-build
