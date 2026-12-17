@@ -32,6 +32,16 @@ Two targets are seeded by the first migration:
 
 **"Admin" is not a flag**: a principal is an admin when it holds `manage` on repository `""` and path `""`, i.e. via a target whose repository filter matches everything and whose actions include `manage`. `GET /api/v1/auth/me` reports it as `is_admin`.
 
+### Managing targets in the web UI
+
+**Admin > Permissions** lists every target with the users and groups it is assigned to. Each row has three actions:
+
+- **Edit** changes the name, filters and actions of a target (`PATCH /api/v1/permission-targets/{id}`). `admin-all` and `anonymous-read` have no edit and the server refuses to change them.
+- **Manage assignments** shows the users and groups holding the target and lets you assign it to another user or group or take it away from one (`/api/v1/permission-targets/{id}/assignments`). Removing the assignment that makes the last enabled admin an admin is refused.
+- **Revoke** deletes the target.
+
+The **Permission targets** column of **Admin > Groups** shows the targets assigned to each group, and **Direct permissions** on **Admin > Users** the targets assigned to that user themselves. The users list does not resolve group grants: a user also holds everything their groups hold.
+
 ## Which action a request needs
 
 | Request | Action | Repository / path |

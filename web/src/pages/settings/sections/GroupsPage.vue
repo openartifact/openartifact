@@ -38,6 +38,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           {{ memberCounts[String(row.id)] ?? '—' }}
         </button>
       </template>
+      <template #cell-permissions="{ row }"><NameSummary :names="targetNamesHeldBy(permissions, 'group', row.id)" /></template>
       <template #cell-created_at="{ row }"><RelativeTime :value="row.created_at" /></template>
       <template #cell-actions="{ row }">
         <RowActions :actions="rowActions" :subject="row.name" @action="(key) => onAction(key, row)" />
@@ -158,7 +159,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 import AppButton from '../../../components/AppButton.vue'
 import ConfirmDialog from '../../../components/ConfirmDialog.vue'
 import SectionActions from '../../../components/SectionActions.vue'
-import { ref, computed, watch } from 'vue'
+import { ref, shallowRef, computed, watch } from 'vue'
 import {
   listGroups,
   createGroup,
@@ -170,6 +171,7 @@ import {
   type GroupItem,
   type UserItem,
 } from '../../../api/admin'
+import NameSummary from '../../../components/permissions/NameSummary.vue'
 import Drawer from '../../../components/ui/Drawer.vue'
 import FilterBar from '../../../components/ui/FilterBar.vue'
 import ListTable, { type ListColumn } from '../../../components/ui/ListTable.vue'
@@ -188,9 +190,11 @@ import { TrashIcon, UsersIcon } from '@heroicons/vue/20/solid'
 import RowActions, { type RowAction } from '../../../components/ui/RowActions.vue'
 import { compareText } from '../../../lib/intl'
 import { compareTimestamps } from '../../../lib/datetime'
+import { EMPTY_PERMISSION_OVERVIEW, loadPermissionOverview, targetNamesHeldBy } from '../../../lib/permissionAssignments'
 
 const toasts = useToastStore()
 
+const permissions = shallowRef(EMPTY_PERMISSION_OVERVIEW)
 const memberCounts = ref<Record<string, number>>({})
 const allUsers = ref<UserItem[]>([])
 const saving = ref(false)
@@ -214,20 +218,23 @@ function onAction(key: string, row: GroupItem): void {
 const columns: ListColumn[] = [
   { key: 'name', label: t('admin.groups.column.name'), sortable: true, grow: true },
   { key: 'members', label: t('admin.groups.column.members') },
+  { key: 'permissions', label: t('adm.groups.column.permissions'), dropOrder: 2 },
   { key: 'created_at', label: t('admin.groups.column.created'), sortable: true, dropOrder: 1 },
   { key: 'actions', label: t('common.actions'), actions: true },
 ]
 
 // /groups returns every group at once and carries no member count, so the page loads the groups, the users
-// (for the member picker) and one membership list per group, then filters and sorts in memory.
+// (for the member picker), one membership list per group and the permission targets with their assignments, then
+// filters and sorts in memory.
 const { list, all, refresh: load } = useLocalList({
   filters: { q: strParam() },
   debounce: ['q'],
   sorts: ['name', 'created_at'],
   limit: 25,
   async load() {
-    const [groupsRes, usersRes] = await Promise.all([listGroups(), listAllUsers()])
+    const [groupsRes, usersRes, overview] = await Promise.all([listGroups(), listAllUsers(), loadPermissionOverview()])
     allUsers.value = usersRes.items
+    permissions.value = overview
     const lists = await Promise.all(groupsRes.items.map((g) => listGroupMembers(String(g.id))))
     memberCounts.value = Object.fromEntries(groupsRes.items.map((g, i) => [String(g.id), lists[i]!.items.length]))
     return groupsRes.items

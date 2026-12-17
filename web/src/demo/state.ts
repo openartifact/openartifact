@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type { AuditEntry, PackageFile, SecurityFinding, UnifiedToken, User } from '../api/generated/types.gen'
-import { GROUPS, PROJECTS, TOKENS, USERS, type DemoGroup, type DemoProject } from './fixtures/people'
+import { GROUPS, PERMISSION_TARGETS, PROJECTS, TOKENS, USERS, type DemoGroup, type DemoPermissionTarget, type DemoProject } from './fixtures/people'
 import { PACKAGES, type DemoPackage } from './fixtures/packages'
 import { REPOSITORIES, type DemoRepository } from './fixtures/repos'
 import { FINDINGS, type DemoFinding } from './fixtures/security'
@@ -24,6 +24,7 @@ export interface DemoState {
   signedIn: boolean
   users: User[]
   groups: DemoGroup[]
+  permissionTargets: DemoPermissionTarget[]
   projects: DemoProject[]
   tokens: UnifiedToken[]
   repositories: DemoRepository[]
@@ -131,6 +132,7 @@ export function seedState(): DemoState {
     signedIn: true,
     users,
     groups: structuredClone(GROUPS),
+    permissionTargets: structuredClone(PERMISSION_TARGETS),
     projects: structuredClone(PROJECTS),
     tokens: structuredClone(TOKENS),
     repositories: structuredClone(REPOSITORIES),

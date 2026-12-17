@@ -24,6 +24,14 @@ function mockApi(): Call[] {
   spyOn(globalThis, 'fetch').mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     if (method === 'GET') {
+      const url = String(input)
+      if (url === '/api/v1/permission-targets') return new Response(JSON.stringify({ data: [{ id: 't1', name: 'ci-publish' }, { id: 't2', name: 'group-only' }] }), { status: 200 })
+      if (url === '/api/v1/permission-targets/t1/assignments') {
+        return new Response(JSON.stringify({ data: [{ principal_type: 'user', principal_id: 'u1', principal_name: 'alice' }] }), { status: 200 })
+      }
+      if (url.startsWith('/api/v1/permission-targets/')) {
+        return new Response(JSON.stringify({ data: [{ principal_type: 'group', principal_id: 'u1', principal_name: 'a group with the id of alice' }] }), { status: 200 })
+      }
       return new Response(JSON.stringify({ data: USERS, total: USERS.length, page: 1, per_page: 200 }), { status: 200 })
     }
     calls.push({ method, url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined })
@@ -64,6 +72,18 @@ describe('UsersPage', () => {
     await flushPromises()
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
     expect(wrapper.find('tbody tr').text()).toContain('alice')
+    wrapper.unmount()
+  })
+
+  it('lists the permission targets assigned directly to each user', async () => {
+    mockApi()
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    const [alice, bob] = wrapper.findAll('tbody tr')
+    expect(alice!.text()).toContain('ci-publish')
+    expect(alice!.text()).not.toContain('group-only')
+    expect(bob!.text()).not.toContain('ci-publish')
     wrapper.unmount()
   })
 

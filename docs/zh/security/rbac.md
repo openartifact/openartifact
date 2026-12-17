@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 8aa52f11063f79fdb7ce9917bc91e5c37561b9eea04a71548bb490a6d4ea7b34 -->
+<!-- English source sha256: e7fccf1d5515f26175e74857549d88361afe5b05b64b130c135a19b104a28ab5 -->
 
 # RBAC：用户、用户组与权限目标
 
@@ -35,6 +35,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `anonymous-read` | `.*`, `.*` | read | 当 `ALLOW_ANONYMOUS_READ` 打开时，供匿名调用方查询 |
 
 **“Admin” 不是一个标志位**：只要主体在仓库 `""` 和路径 `""` 上持有 `manage`，它就是管理员，也就是通过一个仓库过滤匹配一切、动作包含 `manage` 的目标获得的。`GET /api/v1/auth/me` 以 `is_admin` 报告这一点。
+
+### 在 Web UI 中管理目标
+
+**管理 > 权限** 列出每个目标以及它所指派给的用户和用户组。每一行有三个操作：
+
+- **编辑**更改目标的名称、过滤和动作（`PATCH /api/v1/permission-targets/{id}`）。`admin-all` 和 `anonymous-read` 没有编辑操作，服务器也会拒绝更改它们。
+- **管理指派**显示持有该目标的用户和用户组，并可以把它指派给另一个用户或用户组，或从某一个上收回（`/api/v1/permission-targets/{id}/assignments`）。移除使最后一个已启用的管理员成为管理员的那条指派会被拒绝。
+- **撤销**删除该目标。
+
+**管理 > 用户组** 的**权限目标**列显示指派给每个用户组的目标，**管理 > 用户** 的**直接权限**列显示直接指派给该用户本人的目标。用户列表不解析用户组授予的权限：用户还同时持有其所属用户组持有的一切。
 
 ## 一个请求需要哪个动作
 

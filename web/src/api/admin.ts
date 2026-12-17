@@ -125,6 +125,21 @@ export const createPermissionTarget = (body: {
     headers: JSON_HEADERS,
     body: JSON.stringify(body),
   })
+/** Changes the given fields of a permission target (admin only); the built-in admin-all and anonymous-read targets answer 409. */
+export const updatePermissionTarget = (
+  id: string | number,
+  patch: Partial<{
+    name: string
+    repository_filter: string
+    path_pattern: string
+    actions: PermissionAction[]
+  }>,
+) =>
+  request<PermissionItem>(`/api/v1/permission-targets/${encodeURIComponent(String(id))}`, {
+    method: 'PATCH',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(patch),
+  })
 export const assignPermissionTarget = (
   id: string | number,
   principal: { principal_type: 'user' | 'group'; principal_id: string },

@@ -8,6 +8,8 @@ import type {
   GetApiV1AdminStorageResponses,
   GetApiV1GroupsByIdMembersResponses,
   GetApiV1GroupsResponses,
+  GetApiV1PermissionTargetsByIdAssignmentsResponses,
+  GetApiV1PermissionTargetsResponses,
   GetApiV1ProjectsByProjectGroupsResponses,
   GetApiV1ProjectsByProjectMembersResponses,
   GetApiV1ProjectsByProjectRepositoriesResponses,
@@ -22,7 +24,7 @@ import type {
   PostApiV1UsersResponses,
   User,
 } from '../../api/generated/types.gen'
-import type { DemoGroup, DemoProject } from '../fixtures/people'
+import type { DemoGroup, DemoPermissionTarget, DemoProject } from '../fixtures/people'
 import { ago, uid } from '../fixtures/time'
 import { failure, type DemoRequest, type DemoRoute, type Ok } from '../http'
 import { matches, paginate, repoStats, repoView } from '../query'
@@ -194,6 +196,15 @@ function storage({ state }: DemoRequest): Ok<GetApiV1AdminStorageResponses> {
   }
 }
 
+function permissionAssignments({ state }: DemoRequest, target: DemoPermissionTarget): Ok<GetApiV1PermissionTargetsByIdAssignmentsResponses> {
+  return {
+    data: target.assignments.map((a) => {
+      const principal = a.principal_type === 'user' ? state.users.find((u) => u.username === a.name) : state.groups.find((g) => g.name === a.name)
+      return { principal_type: a.principal_type, principal_id: principal?.id ?? '', principal_name: a.name }
+    }),
+  }
+}
+
 export const accessRoutes: DemoRoute[] = [
   ['GET', '/api/v1/users', listUsers],
   ['POST', '/api/v1/users', createUser],
@@ -216,6 +227,19 @@ export const accessRoutes: DemoRoute[] = [
     }),
   ],
   ['GET', '/api/v1/groups/:id/members', withGroup(groupMembers)],
+  [
+    'GET',
+    '/api/v1/permission-targets',
+    ({ state }): Ok<GetApiV1PermissionTargetsResponses> => ({ data: state.permissionTargets.map(({ assignments: _assignments, ...target }) => target) }),
+  ],
+  [
+    'GET',
+    '/api/v1/permission-targets/:id/assignments',
+    (req) => {
+      const target = req.state.permissionTargets.find((p) => p.id === req.params.id)
+      return target ? permissionAssignments(req, target) : failure(404, 'permission target not found', 'not_found')
+    },
+  ],
   ['GET', '/api/v1/projects', listProjects],
   ['GET', '/api/v1/projects/:project', withProject((req, p) => projectView(req.state, p))],
   ['GET', '/api/v1/projects/:project/repositories', withProject(projectRepositories)],

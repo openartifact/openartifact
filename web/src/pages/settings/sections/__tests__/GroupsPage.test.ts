@@ -29,6 +29,21 @@ const USERS = [
   { id: 'u3', username: 'bobby-disabled', disabled: true },
 ]
 
+// Permission targets with the principals they are assigned to, as the settings pages read them.
+const TARGETS = [
+  { id: 't1', name: 'ci-publish' },
+  { id: 't2', name: 'read-all' },
+  { id: 't3', name: 'only-alice' },
+]
+const ASSIGNMENTS: Record<string, { principal_type: string; principal_id: string; principal_name: string }[]> = {
+  t1: [{ principal_type: 'group', principal_id: 'g1', principal_name: 'devs' }],
+  t2: [
+    { principal_type: 'group', principal_id: 'g1', principal_name: 'devs' },
+    { principal_type: 'user', principal_id: 'g2', principal_name: 'a user whose id equals the admins group id' },
+  ],
+  t3: [{ principal_type: 'user', principal_id: 'u1', principal_name: 'alice' }],
+}
+
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
 function startServer(init: Partial<Pick<Server, 'groups' | 'members'>> = {}): Server {
@@ -74,6 +89,9 @@ function startServer(init: Partial<Pick<Server, 'groups' | 'members'>> = {}): Se
       server.groups = server.groups.filter((g) => g.id !== del[1])
       return new Response(null, { status: 204 })
     }
+    if (url === '/api/v1/permission-targets') return json({ data: TARGETS })
+    const assignments = /^\/api\/v1\/permission-targets\/([^/]+)\/assignments$/.exec(url)
+    if (assignments) return json({ data: ASSIGNMENTS[assignments[1]!] ?? [] })
     if (url.startsWith('/api/v1/users')) return json({ data: USERS, total: USERS.length })
     return json({ error: `unexpected ${method} ${url}` }, 500)
   }) as never)
@@ -137,6 +155,19 @@ describe('GroupsPage list', () => {
     expect(wrapper.find('button[aria-label$=": admins"]').text()).toBe('0')
     expect(wrapper.findAll('tbody tr')[1]!.find('button').text()).toBe('2')
     expect(wrapper.find('[data-testid="group-counts"]').text()).toContain('2')
+    wrapper.unmount()
+  })
+
+  it('lists the permission targets assigned to each group, not those of a user with the same id', async () => {
+    startServer()
+    const wrapper = await mountPage()
+
+    const [admins, devs] = wrapper.findAll('tbody tr')
+    expect(devs!.text()).toContain('ci-publish')
+    expect(devs!.text()).toContain('read-all')
+    expect(devs!.text()).not.toContain('only-alice')
+    expect(admins!.text()).not.toContain('read-all')
+    expect(admins!.text()).not.toContain('ci-publish')
     wrapper.unmount()
   })
 
