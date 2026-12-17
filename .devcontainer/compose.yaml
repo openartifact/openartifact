@@ -12,6 +12,9 @@ services:
         # <mirror>/docker-io when OA_REGISTRY_MIRROR is set, else docker.io.
         DOCKER_IO: ${OA_REGISTRY_MIRROR:-docker.io}${OA_REGISTRY_MIRROR:+/docker-io}
     command: sleep infinity
+    # Reaps orphans: registry-mirror.sh waits for the old proxy to be gone, and
+    # `sleep` as PID 1 would leave it a zombie.
+    init: true
     volumes:
       - ..:/workspaces/openartifact:cached
       # Caches and logins survive a rebuild of the container.
