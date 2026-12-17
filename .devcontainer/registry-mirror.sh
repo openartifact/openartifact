@@ -246,6 +246,25 @@ login_mirror() {
 }
 
 config=$state/buildkitd.toml
+builder_container=buildx_buildkit_oa-mirror0
+
+# mirror_routes prints the "<registry> <mirror>" pairs of the buildkitd.toml on
+# stdin, sorted: buildx rewrites the file, so only its content can be compared.
+mirror_routes() {
+	awk '/^[ \t]*\[registry\./ { sub(/^[ \t]*\[registry\./, ""); gsub(/["\047\] \t]/, ""); registry = $0 }
+		/^[ \t]*mirrors[ \t]*=/ { sub(/^[^[]*\[/, ""); gsub(/["\047\] \t]/, ""); print registry, $0 }' | sort
+}
+
+# builder_is_current tells whether the BuildKit container of oa-mirror has the
+# mirrors of $config. It reads the file in the container: $config is only what
+# was wanted last, also when a start was interrupted.
+builder_is_current() {
+	local live
+	docker buildx inspect oa-mirror >/dev/null 2>&1 || return 1
+	live=$(docker cp "$builder_container:/etc/buildkit/buildkitd.toml" - 2>/dev/null | tar -xO 2>/dev/null) || return 1
+	[ "$(mirror_routes <<<"$live")" = "$(mirror_routes <"$config")" ]
+}
+
 if [ -z "$mirror" ]; then
 	# First: the login goes also when changing the routing fails.
 	logout_mirror
@@ -255,7 +274,7 @@ if [ -z "$mirror" ]; then
 		docker buildx use --default default
 		docker buildx rm -f oa-mirror >/dev/null
 	fi
-	rm -f "$config" "$config.new"
+	rm -f "$config"
 	echo "registry mirror: none set in .devcontainer/.env; images are pulled from their registries"
 	warn_stale_logins
 	exit 0
@@ -296,19 +315,26 @@ set_daemon_mirror http://127.0.0.1:5001
 	for registry in ${OA_REGISTRY_MIRRORED:-docker.io quay.io ghcr.io gcr.io dhi.io mcr.microsoft.com registry.k8s.io public.ecr.aws}; do
 		printf '[registry."%s"]\n  mirrors = ["%s/%s"]\n\n' "$registry" "$mirror" "${registry//./-}"
 	done
-} >"$config.new"
+} >"$config"
 
-if docker buildx inspect oa-mirror >/dev/null 2>&1 && cmp -s "$config" "$config.new"; then
-	rm "$config.new"
-else
-	mv "$config.new" "$config"
-	docker buildx rm -f oa-mirror >/dev/null 2>&1 || true
+if ! builder_is_current; then
+	if docker buildx inspect oa-mirror >/dev/null 2>&1; then
+		docker buildx rm -f oa-mirror >/dev/null
+	fi
+	# A container left without its builder would be taken over as it is.
+	if docker container inspect "$builder_container" >/dev/null 2>&1; then
+		docker rm -f "$builder_container" >/dev/null
+	fi
 	# default-load: results land in the daemon's images, as with the default builder.
 	docker buildx create --name oa-mirror --driver docker-container --driver-opt default-load=true \
 		--buildkitd-config "$config" >/dev/null
 fi
 docker buildx use --default oa-mirror
 docker buildx inspect --bootstrap oa-mirror >/dev/null
+builder_is_current || {
+	echo "registry mirror: the builder oa-mirror does not have the mirrors of $config" >&2
+	exit 1
+}
 
 echo "registry mirror: builds and docker.io pulls go through $mirror"
 warn_stale_logins
