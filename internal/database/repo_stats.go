@@ -160,9 +160,8 @@ func (p *CatalogStore) measureProxyCaches(ctx context.Context, ids []string, fig
 }
 
 // computeRepoStats reads the figures of the repositories, all but the proxy cache
-// sizes (measureProxyCaches), from the source tables,
-// on the pool (not the claiming transaction), so every statement sees what was
-// committed after the claim.
+// sizes (measureProxyCaches), from the source tables, on the pool (not the claiming
+// transaction), so every statement sees what was committed after the claim.
 func (p *CatalogStore) computeRepoStats(ctx context.Context, ids []string) (map[string]repoStatsFigures, error) {
 	figures := make(map[string]repoStatsFigures, len(ids))
 

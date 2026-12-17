@@ -42,8 +42,11 @@ func quotaLine(maxSize, maxCount int64, warnPercent int, usedBytes, artifactCoun
 // handleGetUsage reports what a repository holds (packages, versions, bytes,
 // newest publish) next to its quota. Package and version counts scan the
 // repository's package rows, so this is a per-repository read, never a bulk
-// one. Admins and the repository's project maintainers only, like the quota
-// routes the middleware gates the same way.
+// one. Those counts and the newest publish are live, where the repository list
+// reads the repo stats worker's figures, so the two can differ until its next
+// pass; the cache size in size_bytes is the worker's in both. Admins and the
+// repository's project maintainers only, like the quota routes the middleware
+// gates the same way.
 //
 //	GET /api/v1/repositories/{name}/usage
 func (h *QuotasHandler) handleGetUsage(w http.ResponseWriter, r *http.Request) {

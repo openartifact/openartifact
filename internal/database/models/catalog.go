@@ -44,8 +44,8 @@ type RepoQuotaUsage struct {
 }
 
 // RepoStats are the catalog figures of one repository. Everything but the
-// metered size and the quota is a stored rollup that lags the data by at most the repo stats
-// reconcile interval.
+// metered size and the quota is a stored rollup that lags the data by at most the
+// repo stats reconcile interval.
 type RepoStats struct {
 	// PackageCount is the number of distinct package names, as the package
 	// listing names them.
