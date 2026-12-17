@@ -92,55 +92,43 @@ stop_proxy() {
 	rm -f "$state/registry-proxy.pid"
 }
 
+# set_daemon_mirror makes $1 the only registry mirror of dockerd (empty: none) and
+# waits until the running daemon uses it. The daemon is told to reload whenever it
+# does not, also when the file is already right: a start may have been interrupted
+# between the two.
 set_daemon_mirror() {
 	local mirror_url=$1
 	local daemon_config=/etc/docker/daemon.json
+	local current='{}'
 	local desired
 	local daemon_pid
-	local changed=0
+	local active_mirrors
+	local reload=0
 
 	desired=$(mktemp)
-	if [ -f "$daemon_config" ]; then
-		if [ -n "$mirror_url" ]; then
-			sudo jq --arg url "$mirror_url" '.["registry-mirrors"] = [$url]' "$daemon_config" >"$desired"
-		else
-			sudo jq 'del(.["registry-mirrors"])' "$daemon_config" >"$desired"
-		fi
-	else
-		printf '{}\n' >"$desired"
-	fi
-
+	[ ! -f "$daemon_config" ] || current=$(sudo cat "$daemon_config")
+	# None is an empty list: on a reload dockerd keeps its mirrors if the key is missing.
+	jq --arg url "$mirror_url" '.["registry-mirrors"] = (if $url == "" then [] else [$url] end)' <<<"$current" >"$desired"
 	if ! sudo cmp -s "$desired" "$daemon_config"; then
 		sudo install -m 0644 "$desired" "$daemon_config"
-		changed=1
+		reload=1
 	fi
+	rm -f "$desired"
 
 	daemon_pid=$(pgrep -xo dockerd || true)
-	if [ -z "$daemon_pid" ]; then
-		rm -f "$desired"
-		return
-	fi
-	if [ "$changed" -eq 1 ]; then
-		sudo kill -HUP "$daemon_pid"
-	fi
+	[ -n "$daemon_pid" ] || return 0
 
 	for _ in $(seq 1 30); do
-		local active_mirrors
-		if ! active_mirrors=$(docker info --format '{{range .RegistryConfig.Mirrors}}{{println .}}{{end}}' 2>/dev/null); then
-			sleep 1
-			continue
-		fi
-		if [ -n "$mirror_url" ] &&
-			{ grep -Fxq "$mirror_url" <<<"$active_mirrors" || grep -Fxq "${mirror_url%/}/" <<<"$active_mirrors"; }; then
-			rm -f "$desired"
-			return
-		elif [ -z "$mirror_url" ] && ! grep -Fq '127.0.0.1:5001' <<<"$active_mirrors"; then
-			rm -f "$desired"
-			return
+		# Not before the daemon answers: while it starts, SIGHUP would end it.
+		if active_mirrors=$(docker info --format '{{range .RegistryConfig.Mirrors}}{{println .}}{{end}}' 2>/dev/null); then
+			active_mirrors=$(sed -e '/^$/d' -e 's,/$,,' <<<"$active_mirrors")
+			[ "$active_mirrors" = "${mirror_url%/}" ] || reload=1
+			[ "$reload" -eq 1 ] || return 0
+			sudo kill -HUP "$daemon_pid"
+			reload=0
 		fi
 		sleep 1
 	done
-	rm -f "$desired"
 	echo "registry mirror: dockerd did not apply the registry mirror configuration" >&2
 	return 1
 }
