@@ -21,6 +21,10 @@ var _ RepoStatsReconciler = (*PostgresDB)(nil)
 // measurement leaves the pass time to store the other figures.
 const proxyCacheSizeTimeout = time.Minute
 
+// ErrProxyCacheNotMeasured is returned by ReconcileRepoStats for a batch that is
+// stored but for the sizes of its proxy caches.
+var ErrProxyCacheNotMeasured = errors.New("proxy cache sizes not measured")
+
 var errRepoStatsBatch = errors.New("repo stats batch must be positive")
 
 // RepoStatsReconciler recomputes the stored per-repository figures of the
@@ -31,8 +35,9 @@ type RepoStatsReconciler interface {
 	// (marked ones first, then the ones whose figures are missing or older than
 	// maxAge) and returns how many; a result below batch means nothing more is
 	// waiting. When only the proxy caches could not be measured, the other figures
-	// are stored and the count comes with an error.
-	ReconcileRepoStats(ctx context.Context, batch int, maxAge time.Duration) (int, error)
+	// are stored and the count comes with ErrProxyCacheNotMeasured; pass
+	// retryCaches false from then on, or the next batch takes the same proxies.
+	ReconcileRepoStats(ctx context.Context, batch int, maxAge time.Duration, retryCaches bool) (int, error)
 }
 
 // repoStatsFigures are the figures of one repository that repo_stats stores;
@@ -57,13 +62,14 @@ type repoStatsFigures struct {
 //
 // The proxy cache sizes are only informative, so failing to measure them does not
 // hold back the other figures (the security counts among them): those are stored,
-// the last known cache sizes stay, and the error is returned together with the
-// count. Their cache_measured_at then lags refreshed_at, which makes the proxies of
-// the batch drifted: a later pass takes them, after the repositories waiting longer.
+// the last known cache sizes stay, and ErrProxyCacheNotMeasured is returned together
+// with the count. Their cache_measured_at then lags refreshed_at, which makes the
+// proxies of the batch drifted for every call with retryCaches: a later pass takes
+// them, after the repositories waiting longer.
 //
 // Callers must not run it concurrently for the same database (the worker holds a
 // cluster lock); two passes would only recompute the same rows.
-func (p *CatalogStore) ReconcileRepoStats(ctx context.Context, batch int, maxAge time.Duration) (int, error) {
+func (p *CatalogStore) ReconcileRepoStats(ctx context.Context, batch int, maxAge time.Duration, retryCaches bool) (int, error) {
 	if batch < 1 {
 		return 0, errRepoStatsBatch
 	}
@@ -85,6 +91,7 @@ func (p *CatalogStore) ReconcileRepoStats(ctx context.Context, batch int, maxAge
 	if room := batch - len(ids); room > 0 {
 		drifted, err := q.ListDriftedRepoStats(ctx, dbsqlc.ListDriftedRepoStatsParams{
 			MaxAgeSeconds: maxAge.Seconds(),
+			RetryCaches:   retryCaches,
 			Batch:         int32(room), //nolint:gosec // room <= batch
 		})
 		if err != nil {
@@ -146,7 +153,7 @@ func (p *CatalogStore) measureProxyCaches(ctx context.Context, ids []string, fig
 	defer cancel()
 
 	if err := readFigure(ctx, p, proxyCacheSizeQuery(), ids, figures, func(f *repoStatsFigures, n int64) { f.cacheSize = n }); err != nil {
-		return fmt.Errorf("sum proxy cache sizes: %w", err)
+		return fmt.Errorf("%w: %w", ErrProxyCacheNotMeasured, err)
 	}
 
 	return nil

@@ -60,13 +60,14 @@ FROM repositories r
 LEFT JOIN repo_stats s ON s.repository_id = r.id
 WHERE r.deleted_at IS NULL
   AND (s.repository_id IS NULL OR s.refreshed_at < now() - make_interval(secs => $1::float8)
-       OR (r.repo_type = 'proxy' AND s.cache_measured_at IS DISTINCT FROM s.refreshed_at))
+       OR ($2::boolean AND r.repo_type = 'proxy' AND s.cache_measured_at IS DISTINCT FROM s.refreshed_at))
 ORDER BY s.refreshed_at NULLS FIRST, r.id
-LIMIT $2::int
+LIMIT $3::int
 `
 
 type ListDriftedRepoStatsParams struct {
 	MaxAgeSeconds float64 `db:"max_age_seconds" json:"max_age_seconds"`
+	RetryCaches   bool    `db:"retry_caches" json:"retry_caches"`
 	Batch         int32   `db:"batch" json:"batch"`
 }
 
@@ -75,8 +76,9 @@ type ListDriftedRepoStatsParams struct {
 // written with the triggers disabled, a restore from a database backup). Also the
 // proxies whose last recompute did not measure the cache: the measurement failed,
 // or a replica of a release without cache sizes stored the row (rolling upgrade).
+// Those are left out without retry_caches.
 func (q *Queries) ListDriftedRepoStats(ctx context.Context, arg ListDriftedRepoStatsParams) ([]string, error) {
-	rows, err := q.db.Query(ctx, listDriftedRepoStats, arg.MaxAgeSeconds, arg.Batch)
+	rows, err := q.db.Query(ctx, listDriftedRepoStats, arg.MaxAgeSeconds, arg.RetryCaches, arg.Batch)
 	if err != nil {
 		return nil, err
 	}

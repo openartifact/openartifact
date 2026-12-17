@@ -27,12 +27,13 @@ SELECT DISTINCT c.repository_id::uuid AS repository_id FROM claimed c;
 -- written with the triggers disabled, a restore from a database backup). Also the
 -- proxies whose last recompute did not measure the cache: the measurement failed,
 -- or a replica of a release without cache sizes stored the row (rolling upgrade).
+-- Those are left out without retry_caches.
 SELECT r.id::uuid AS repository_id
 FROM repositories r
 LEFT JOIN repo_stats s ON s.repository_id = r.id
 WHERE r.deleted_at IS NULL
   AND (s.repository_id IS NULL OR s.refreshed_at < now() - make_interval(secs => sqlc.arg(max_age_seconds)::float8)
-       OR (r.repo_type = 'proxy' AND s.cache_measured_at IS DISTINCT FROM s.refreshed_at))
+       OR (sqlc.arg(retry_caches)::boolean AND r.repo_type = 'proxy' AND s.cache_measured_at IS DISTINCT FROM s.refreshed_at))
 ORDER BY s.refreshed_at NULLS FIRST, r.id
 LIMIT sqlc.arg(batch)::int;
 

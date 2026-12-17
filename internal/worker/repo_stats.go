@@ -7,6 +7,7 @@ package worker
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"time"
 
@@ -36,6 +37,9 @@ const (
 type RepoStatsPass struct {
 	// Repositories counts the repositories whose figures were recomputed.
 	Repositories int
+	// CacheErr is the first failure to measure proxy caches. The other figures of
+	// those repositories are stored, and the next pass measures again.
+	CacheErr error
 	// Busy is set when another replica holds the lock; nothing was done.
 	Busy bool
 }
@@ -135,13 +139,18 @@ func (w *RepoStatsWorker) runScheduled() {
 	if err != nil && w.runCtx.Err() == nil {
 		w.log.Errorw("repo stats pass failed", "error", err, "repositories", pass.Repositories)
 	}
+
+	if pass.CacheErr != nil && w.runCtx.Err() == nil {
+		w.log.Warnw("proxy cache sizes not updated", "error", pass.CacheErr)
+	}
 }
 
 // RunOnce runs one pass: batch after batch, it recomputes the marked and
 // drifted repositories until a batch comes back short or ctx ends. A pass that
 // finds the lock held by another replica does nothing and reports Busy. The
 // error is non-nil only when the pass could not run to the end; the batches
-// that committed stay stored.
+// that committed stay stored. Proxy caches that cannot be measured do not end the
+// pass: it goes on without retrying them and reports CacheErr.
 func (w *RepoStatsWorker) RunOnce(ctx context.Context) (RepoStatsPass, error) {
 	var pass RepoStatsPass
 
@@ -166,10 +175,15 @@ func (w *RepoStatsWorker) RunOnce(ctx context.Context) (RepoStatsPass, error) {
 			return pass, fmt.Errorf("repo stats interrupted: %w", err)
 		}
 
-		n, err := w.store.ReconcileRepoStats(ctx, w.batch, w.maxAge)
+		n, err := w.store.ReconcileRepoStats(ctx, w.batch, w.maxAge, pass.CacheErr == nil)
 		pass.Repositories += n
 
-		if err != nil {
+		switch {
+		case errors.Is(err, database.ErrProxyCacheNotMeasured):
+			if pass.CacheErr == nil {
+				pass.CacheErr = err
+			}
+		case err != nil:
 			return pass, fmt.Errorf("reconcile repo stats: %w", err)
 		}
 
