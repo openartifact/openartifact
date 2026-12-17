@@ -196,6 +196,7 @@ function getSecretScan({ state, params }: DemoRequest, repo: DemoRepository): Se
     finding_count: f.secrets?.length ?? 0,
     quarantined: f.quarantined,
     created_at: f.scanned_at,
+    updated_at: f.scanned_at,
     scanned_at: f.scanned_at,
   }
 }

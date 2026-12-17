@@ -45,7 +45,7 @@ type VulnStore interface {
 	ListLicensePolicies(ctx context.Context, repoID string) ([]*models.LicensePolicy, error)
 	ListVulnScanOverview(ctx context.Context, params models.VulnScanListParams) (*models.VulnScanOverviewPage, error)
 	ListVulnScanResults(ctx context.Context, repoID string, vulnerableOnly bool) ([]*models.VulnScanResult, error)
-	SetVulnScanQuarantine(ctx context.Context, repoID string, id string, quarantined bool) error
+	SetVulnScanQuarantine(ctx context.Context, repoID, id string, quarantined bool, unchangedSince *time.Time) (time.Time, error)
 	UpdateVulnScanResult(ctx context.Context, result *models.VulnScanResult) error
 	VulnScanOverviewSummary(ctx context.Context, repoName string) (*models.VulnScanSummary, error)
 }
@@ -580,10 +580,12 @@ func (h *VulnHandler) handleQuarantine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	quarantined, ok := decodeQuarantineBody(w, r)
+	decision, ok := decodeQuarantineBody(w, r)
 	if !ok {
 		return
 	}
+
+	quarantined := decision.quarantined
 
 	if !requireUUID(w, id, "vuln scan") {
 		return
@@ -604,15 +606,9 @@ func (h *VulnHandler) handleQuarantine(w http.ResponseWriter, r *http.Request) {
 
 	// Quarantine exactly the addressed scan result; the artifact-wide helper
 	// would fail (multiple rows) when several scanners scanned the artifact.
-	if err := h.db.SetVulnScanQuarantine(ctx, repo.ID, id, quarantined); err != nil {
-		if errors.Is(err, database.ErrVulnScanNotFound) {
-			writeError(w, http.StatusNotFound, "not_found", "vuln scan not found")
-			return
-		}
-
-		h.log.Errorw("quarantine vuln artifact: db error", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
-
+	decidedAt, err := h.db.SetVulnScanQuarantine(ctx, repo.ID, id, quarantined, decision.unchangedSince)
+	if err != nil {
+		writeQuarantineError(w, h.log, err, database.ErrVulnScanNotFound, "vuln")
 		return
 	}
 
@@ -629,6 +625,9 @@ func (h *VulnHandler) handleQuarantine(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "vuln scan not found")
 		return
 	}
+
+	// The revision of this decision, even when another one was stored since.
+	updated.UpdatedAt = decidedAt
 
 	// Releasing what was not quarantined changes nothing and leaves no event.
 	if quarantined || before.Quarantined {

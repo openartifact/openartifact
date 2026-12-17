@@ -39,6 +39,8 @@
   "artifact.quarantine.released": "Quarantena di scansione della versione {version} rimossa",
   "artifact.quarantine.releasedHint": "I suoi risultati di scansione non bloccano più i download. Un altro blocco può ancora farlo.",
   "artifact.quarantine.releasedHintImage": "I suoi risultati di scansione non bloccano più i download. Un altro blocco può ancora farlo, ad esempio una scansione in quarantena di un altro tag della stessa immagine.",
+  "artifact.quarantine.undoKept": "L'annullamento ha mantenuto le modifiche più recenti",
+  "artifact.quarantine.undoKeptHint": "Risultati di scansione ripristinati: {applied}. Lasciati invariati perché modificati nel frattempo: {kept}.",
   "artifact.quarantine.nothingScanned": "Niente da mettere in quarantena. Avvia prima una scansione su questa versione.",
   "artifact.quarantine.nothingQuarantined": "Questa versione non ha risultati di scansione in quarantena.",
   "artifact.quarantine.failed": "Impossibile modificare la quarantena",

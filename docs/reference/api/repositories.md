@@ -831,6 +831,7 @@ Quarantine (`quarantined: true`) or approve (`quarantined: false`) the artifact 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `if_updated_at` | string (date-time) | no | The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`). |
 | `quarantined` | boolean | yes | - |
 
 **Responses**
@@ -841,6 +842,7 @@ Quarantine (`quarantined: true`) or approve (`quarantined: false`) the artifact 
 | `400` | Invalid body | - |
 | `403` | Admin access required | - |
 | `404` | Repository or scan not found | - |
+| `409` | The scan changed since `if_updated_at` | - |
 
 ### `GET /api/v1/repositories/{name}/members`
 
@@ -1504,6 +1506,15 @@ Quarantine an artifact found in a secrets scan
 | `name` | path | string | yes | - |
 | `id` | path | string (uuid) | yes | - |
 
+**Request body** (required)
+
+`application/json`: object
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `if_updated_at` | string (date-time) | no | The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`). |
+| `quarantined` | boolean | yes | - |
+
 **Responses**
 
 | Status | Description | Body |
@@ -1512,6 +1523,7 @@ Quarantine an artifact found in a secrets scan
 | `400` | Invalid request | `application/json`: [Error](schemas.md#error) |
 | `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository or addressed resource not found | `application/json`: [Error](schemas.md#error) |
+| `409` | The scan changed since `if_updated_at` | - |
 
 ### `POST /api/v1/repositories/{name}/uploads`
 
@@ -1973,6 +1985,7 @@ Quarantine (`quarantined: true`) or release (`quarantined: false`) the artifact 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `if_updated_at` | string (date-time) | no | The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`). |
 | `quarantined` | boolean | yes | - |
 
 **Responses**
@@ -1983,6 +1996,7 @@ Quarantine (`quarantined: true`) or release (`quarantined: false`) the artifact 
 | `400` | Invalid body | - |
 | `403` | Admin access required | - |
 | `404` | Repository or scan not found | - |
+| `409` | The scan changed since `if_updated_at` | - |
 
 ### `GET /api/v1/repositories/{name}/webhooks`
 

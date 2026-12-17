@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { request } from './client'
+import { ApiError, request } from './client'
 import type { ActivityEntry, PackageDetail as GeneratedPackageDetail, RepoSecuritySummary } from './generated/types.gen'
 import { listLicenseScans, listSecretScans, listVulnScans, setLicenseQuarantine, setSecretQuarantine, setVulnQuarantine } from './security'
 
@@ -64,30 +64,63 @@ export async function listArtifactActivity(
   return { entries: res.data ?? [], hasMore, nextCursor: hasMore ? (res.next_cursor ?? null) : null }
 }
 
+/** A scan result a quarantine action changed, with the `updated_at` its decision got. */
+export interface QuarantineChange {
+  kind: 'vuln' | 'license' | 'secret'
+  id: string
+  updatedAt: string
+}
+
 /** Outcome of {@link setVersionQuarantine}: how many scan results changed and how many writes failed. */
 export interface QuarantineOutcome {
   applied: number
   failed: number
   /** The first rejection, when any write failed. */
   error?: unknown
+  /** What was changed, for {@link undoVersionQuarantine}. */
+  changes: QuarantineChange[]
 }
+
+const SET_QUARANTINE = { vuln: setVulnQuarantine, license: setLicenseQuarantine, secret: setSecretQuarantine }
 
 /**
  * Quarantines or releases every scan result of the given files (vulnerability,
  * license and secret scans each keep their own flag). Every write is attempted
  * even when another fails; `applied + failed === 0` means there is nothing
- * scanned to quarantine, or nothing to release.
+ * scanned to quarantine, or nothing to release. A result someone else changed
+ * after it was listed counts as failed, so every change reported is this call's.
  */
 export async function setVersionQuarantine(repo: string, artifactIds: readonly string[], quarantined: boolean): Promise<QuarantineOutcome> {
   const ids = new Set(artifactIds)
   const [vuln, license, secret] = await Promise.all([listVulnScans(repo), listLicenseScans(repo), listSecretScans(repo)])
-  const pending = (scans: Array<{ id: string; artifact_id: string; quarantined: boolean }>) =>
-    scans.filter((s) => ids.has(s.artifact_id) && s.quarantined !== quarantined)
-  const results = await Promise.allSettled([
-    ...pending(vuln).map((s) => setVulnQuarantine(repo, s.id, quarantined)),
-    ...pending(license).map((s) => setLicenseQuarantine(repo, s.id, quarantined)),
-    ...pending(secret).map((s) => setSecretQuarantine(repo, s.id, quarantined)),
-  ])
+  const pending = (kind: QuarantineChange['kind'], scans: Array<{ id: string; artifact_id: string; quarantined: boolean; updated_at: string }>) =>
+    scans.filter((s) => ids.has(s.artifact_id) && s.quarantined !== quarantined).map((s) => ({ kind, id: s.id, updatedAt: s.updated_at }))
+  const results = await Promise.allSettled(
+    [...pending('vuln', vuln), ...pending('license', license), ...pending('secret', secret)].map(async ({ kind, id, updatedAt }) => {
+      const scan = await SET_QUARANTINE[kind](repo, id, quarantined, updatedAt)
+      return { kind, id, updatedAt: scan.updated_at }
+    }),
+  )
+  const changes = results.flatMap((r) => (r.status === 'fulfilled' ? [r.value] : []))
   const rejected = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected')
-  return { applied: results.length - rejected.length, failed: rejected.length, error: rejected[0]?.reason }
+  return { applied: changes.length, failed: rejected.length, error: rejected[0]?.reason, changes }
+}
+
+/** Outcome of {@link undoVersionQuarantine}; `kept` counts the results that changed since and were left alone. */
+export interface QuarantineUndoOutcome {
+  applied: number
+  kept: number
+  failed: number
+  error?: unknown
+}
+
+/**
+ * Takes a quarantine action back: sets exactly the results it changed to `quarantined`, and only while its decision is
+ * still the latest one. A result decided on, scanned again or deleted since keeps its state.
+ */
+export async function undoVersionQuarantine(repo: string, changes: readonly QuarantineChange[], quarantined: boolean): Promise<QuarantineUndoOutcome> {
+  const results = await Promise.allSettled(changes.map((c) => SET_QUARANTINE[c.kind](repo, c.id, quarantined, c.updatedAt)))
+  const rejected = results.flatMap((r) => (r.status === 'rejected' ? [r.reason as unknown] : []))
+  const failures = rejected.filter((e) => !(e instanceof ApiError && (e.status === 409 || e.status === 404)))
+  return { applied: results.length - rejected.length, kept: rejected.length - failures.length, failed: failures.length, error: failures[0] }
 }

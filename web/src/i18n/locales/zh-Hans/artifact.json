@@ -39,6 +39,8 @@
   "artifact.quarantine.released": "已解除版本 {version} 的扫描隔离",
   "artifact.quarantine.releasedHint": "它自身的扫描结果不再阻止下载，但其他限制仍可能阻止下载。",
   "artifact.quarantine.releasedHintImage": "它自身的扫描结果不再阻止拉取，但其他限制仍可能阻止拉取，例如同一镜像另一标签的扫描结果仍处于隔离状态。",
+  "artifact.quarantine.undoKept": "撤销时保留了较新的更改",
+  "artifact.quarantine.undoKeptHint": "已还原的扫描结果：{applied}。此后已更改而保持原样：{kept}。",
   "artifact.quarantine.nothingScanned": "暂无可隔离的内容。请先对此版本运行扫描。",
   "artifact.quarantine.nothingQuarantined": "此版本没有已隔离的扫描结果。",
   "artifact.quarantine.failed": "无法更改隔离状态",

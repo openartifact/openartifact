@@ -417,6 +417,7 @@ To release an artifact, set `quarantined` back to `false`. For a vulnerability o
 
 - A `block` license policy quarantines license results automatically. The other scan types are quarantined only when you set `quarantined`.
 - If the quarantine state cannot be read, the request fails closed with `500`.
+- To take a decision back without overriding someone else's, send the `updated_at` from its answer as `if_updated_at`. If the scan was decided on or scanned again since, nothing changes and the answer is `409 scan_changed`. **Undo** in the web UI works this way: it reverts only the scan results that action changed and leaves later decisions in place.
 - AI analysis may recommend quarantine but never applies it. The recommendation is stored for review ([AI analysis](../integrations/ai-analysis.md)).
 - The web UI has the same toggle on the findings of the **Security** inbox and on the **Security** tab of the artifact page.
 

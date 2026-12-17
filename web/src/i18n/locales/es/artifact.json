@@ -39,6 +39,8 @@
   "artifact.quarantine.released": "Cuarentena de análisis de la versión {version} levantada",
   "artifact.quarantine.releasedHint": "Sus propios resultados de análisis ya no bloquean las descargas. Otro bloqueo aún puede hacerlo.",
   "artifact.quarantine.releasedHintImage": "Sus propios resultados de análisis ya no bloquean las descargas. Otro bloqueo aún puede hacerlo, como un análisis en cuarentena de otra etiqueta de la misma imagen.",
+  "artifact.quarantine.undoKept": "Al deshacer se conservaron los cambios más recientes",
+  "artifact.quarantine.undoKeptHint": "Resultados de análisis revertidos: {applied}. Sin tocar porque cambiaron desde entonces: {kept}.",
   "artifact.quarantine.nothingScanned": "Aún no hay nada que poner en cuarentena. Primero ejecuta un análisis de esta versión.",
   "artifact.quarantine.nothingQuarantined": "Esta versión no tiene resultados de análisis en cuarentena.",
   "artifact.quarantine.failed": "No se pudo cambiar la cuarentena",

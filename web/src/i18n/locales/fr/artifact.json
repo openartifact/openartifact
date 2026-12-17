@@ -39,6 +39,8 @@
   "artifact.quarantine.released": "Quarantaine d'analyse de la version {version} levée",
   "artifact.quarantine.releasedHint": "Ses propres résultats d'analyse ne bloquent plus les téléchargements. Un autre blocage le peut encore.",
   "artifact.quarantine.releasedHintImage": "Ses propres résultats d'analyse ne bloquent plus les téléchargements. Un autre blocage le peut encore, par exemple une analyse en quarantaine d'un autre tag de la même image.",
+  "artifact.quarantine.undoKept": "L'annulation a conservé les modifications plus récentes",
+  "artifact.quarantine.undoKeptHint": "Résultats d'analyse rétablis : {applied}. Laissés tels quels car modifiés depuis : {kept}.",
   "artifact.quarantine.nothingScanned": "Rien à mettre en quarantaine pour l'instant. Lancez d'abord une analyse de cette version.",
   "artifact.quarantine.nothingQuarantined": "Cette version n'a aucun résultat d'analyse en quarantaine.",
   "artifact.quarantine.failed": "Impossible de modifier la quarantaine",

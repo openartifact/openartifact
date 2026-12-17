@@ -235,7 +235,7 @@ func TestLicenseQuarantineLifecycle(t *testing.T) {
 	}
 
 	// An admin approves it.
-	if err := pg.SetLicenseScanQuarantine(ctx, repo.ID, res.ID, false); err != nil {
+	if _, err := pg.SetLicenseScanQuarantine(ctx, repo.ID, res.ID, false, nil); err != nil {
 		t.Fatalf("approve: %v", err)
 	}
 
@@ -279,11 +279,11 @@ func TestLicenseQuarantineLifecycle(t *testing.T) {
 	assertQuarantined(t, pg, repo.ID, true, "leftpad@1.0.0")
 
 	// ... and the admin can quarantine by hand again.
-	if err := pg.SetLicenseScanQuarantine(ctx, repo.ID, res.ID, false); err != nil {
+	if _, err := pg.SetLicenseScanQuarantine(ctx, repo.ID, res.ID, false, nil); err != nil {
 		t.Fatalf("approve again: %v", err)
 	}
 
-	if err := pg.SetLicenseScanQuarantine(ctx, repo.ID, res.ID, true); err != nil {
+	if _, err := pg.SetLicenseScanQuarantine(ctx, repo.ID, res.ID, true, nil); err != nil {
 		t.Fatalf("quarantine by hand: %v", err)
 	}
 
@@ -313,15 +313,16 @@ func TestLicenseQuarantineIsScopedToRepository(t *testing.T) {
 		t.Fatalf("Record: %+v %v", res, err)
 	}
 
-	if err := pg.SetLicenseScanQuarantine(ctx, other.ID, res.ID, false); !errors.Is(err, database.ErrLicenseScanNotFound) {
+	if _, err := pg.SetLicenseScanQuarantine(ctx, other.ID, res.ID, false, nil); !errors.Is(err, database.ErrLicenseScanNotFound) {
 		t.Errorf("approve through another repository: err = %v, want ErrLicenseScanNotFound", err)
 	}
 
-	if err := pg.SetLicenseScanQuarantine(
+	if _, err := pg.SetLicenseScanQuarantine(
 		ctx,
 		repo.ID,
 		"77777777-7777-7777-7777-777777777777",
 		false,
+		nil,
 	); !errors.Is(
 		err,
 		database.ErrLicenseScanNotFound,

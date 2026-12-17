@@ -12813,6 +12813,11 @@
                 "properties": {
                   "quarantined": {
                     "type": "boolean"
+                  },
+                  "if_updated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`)."
                   }
                 }
               }
@@ -12838,6 +12843,9 @@
           },
           "404": {
             "description": "Repository or scan not found"
+          },
+          "409": {
+            "description": "The scan changed since `if_updated_at`"
           }
         }
       }
@@ -13572,6 +13580,29 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "quarantined"
+                ],
+                "properties": {
+                  "quarantined": {
+                    "type": "boolean"
+                  },
+                  "if_updated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`)."
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Artifact quarantined"
@@ -13605,6 +13636,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The scan changed since `if_updated_at`"
           }
         }
       }
@@ -15041,6 +15075,9 @@
           },
           "404": {
             "description": "Repository or scan not found"
+          },
+          "409": {
+            "description": "The scan changed since `if_updated_at`"
           }
         },
         "requestBody": {
@@ -15055,6 +15092,11 @@
                 "properties": {
                   "quarantined": {
                     "type": "boolean"
+                  },
+                  "if_updated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`)."
                   }
                 }
               }

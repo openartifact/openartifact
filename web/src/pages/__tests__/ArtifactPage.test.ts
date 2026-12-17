@@ -267,9 +267,13 @@ describe('ArtifactPage', () => {
     it('promises no working pull after a release, as another tag of the manifest can still hold it', async () => {
       serveImage(SCANNED)
       const base = fetchSpy.getMockImplementation()!
+      let laterDecision = false
       const held = [{ id: 's-own', artifact_id: SCANNED, quarantined: true }, { id: 's-sibling', artifact_id: 'tag-2', quarantined: true }]
       fetchSpy.mockImplementation((async (input: string, init?: RequestInit) => {
-        if (init?.method === 'POST') return json({ ...held[0], quarantined: false })
+        if (init?.method === 'POST') {
+          if (laterDecision) return json({ error: 'changed', code: 'scan_changed' }, 409)
+          return json({ ...held[0], quarantined: false, updated_at: 'released' })
+        }
         if (String(input).endsWith('/vuln/scans')) return json({ scans: held })
         if (/\/(license|secrets)\/scans(\?|$)/.test(String(input))) return json({ scans: [] })
         return base(input, init)
@@ -286,6 +290,16 @@ describe('ArtifactPage', () => {
       const toast = useToastStore().queue.at(-1)!
       expect(toast.title).toBe('Scan quarantine of version stable lifted')
       expect(toast.description).toContain('another tag of the same image')
+
+      // Undo takes back this release only, and not once someone decided on the scan again.
+      laterDecision = true
+      toast.action!.run()
+      await flushPromises()
+      const undo = fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST')
+      expect(undo).toHaveLength(2)
+      expect(String(undo[1]![0])).toContain('s-own')
+      expect(JSON.parse(String(undo[1]![1]!.body))).toEqual({ quarantined: true, if_updated_at: 'released' })
+      expect(useToastStore().queue.at(-1)).toMatchObject({ level: 'warning', title: 'Undo left newer changes in place' })
       wrapper.unmount()
     })
 

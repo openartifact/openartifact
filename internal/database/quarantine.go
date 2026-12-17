@@ -6,7 +6,10 @@ package database
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/quarantine"
@@ -119,28 +122,81 @@ func (p *QuarantineStore) QuarantinedKeys(ctx context.Context, repoID string, ke
 	return out, nil
 }
 
-// QuarantineArtifact updates the quarantine status of an artifact.
-func (p *QuarantineStore) QuarantineArtifact(ctx context.Context, repoID, artifactID string, quarantined bool) error {
-	_, err := p.db.ExecContext(ctx, `
-		WITH target AS (
-			SELECT sr.id AS result_id, sj.id AS job_id
-			FROM secret_results sr
-			JOIN scan_jobs sj ON sj.id = sr.scan_job_id
-			JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
-			WHERE sj.scan_type = 'secret' AND ref.repository_id = $2 AND ref.artifact_path = $3
-		), upd1 AS (
-			UPDATE secret_results SET quarantined = $1
-			WHERE id = (SELECT result_id FROM target)
-			RETURNING id
+// SetSecretScanQuarantine sets the quarantined flag of exactly one secret scan
+// result (by ID, scoped to repoID), see setScanQuarantine. Returns
+// ErrSecretScanNotFound when nothing matched.
+func (p *QuarantineStore) SetSecretScanQuarantine(
+	ctx context.Context, repoID, id string, quarantined bool, unchangedSince *time.Time,
+) (time.Time, error) {
+	return p.setScanQuarantine(ctx, setSecretQuarantineSQL, ErrSecretScanNotFound, repoID, id, quarantined, unchangedSince)
+}
+
+// ErrScanChanged is returned by a quarantine decision made on condition that the
+// scan is unchanged, when it was decided, scanned again or deleted meanwhile.
+var ErrScanChanged = errors.New("scan result changed meanwhile")
+
+// The statements of setScanQuarantine. The job row is the lock and the revision
+// of a decision: every decision and re-scan sets its updated_at (a trigger), so
+// a decision that repeats the current flag is a new revision too.
+const (
+	setVulnQuarantineSQL = `
+		WITH job AS (
+			UPDATE scan_jobs sj SET updated_at = now()
+			FROM vuln_results res, artifact_refs ref
+			WHERE res.id = $2 AND sj.id = res.scan_job_id AND sj.scan_type = 'vuln'
+			  AND ref.id = sj.artifact_ref_id AND ref.repository_id = $1
+			  AND ($4::timestamptz IS NULL OR sj.updated_at = $4)
+			RETURNING sj.id, sj.updated_at
 		)
-		UPDATE scan_jobs SET updated_at = now() WHERE id = (SELECT job_id FROM target)`,
-		quarantined, repoID, artifactID,
-	)
-	if err != nil {
-		return fmt.Errorf("failed to quarantine artifact: %w", err)
+		UPDATE vuln_results res SET quarantined = $3
+		FROM job WHERE res.scan_job_id = job.id RETURNING job.updated_at`
+
+	//nolint:gosec // G101: a statement on the secret scan results, no credential
+	setSecretQuarantineSQL = `
+		WITH job AS (
+			UPDATE scan_jobs sj SET updated_at = now()
+			FROM secret_results res, artifact_refs ref
+			WHERE res.id = $2 AND sj.id = res.scan_job_id AND sj.scan_type = 'secret'
+			  AND ref.id = sj.artifact_ref_id AND ref.repository_id = $1
+			  AND ($4::timestamptz IS NULL OR sj.updated_at = $4)
+			RETURNING sj.id, sj.updated_at
+		)
+		UPDATE secret_results res SET quarantined = $3
+		FROM job WHERE res.scan_job_id = job.id RETURNING job.updated_at`
+
+	setLicenseQuarantineSQL = `
+		WITH job AS (
+			UPDATE scan_jobs sj SET updated_at = now()
+			FROM license_results res, artifact_refs ref
+			WHERE res.id = $2 AND sj.id = res.scan_job_id AND sj.scan_type = 'license'
+			  AND ref.id = sj.artifact_ref_id AND ref.repository_id = $1
+			  AND ($4::timestamptz IS NULL OR sj.updated_at = $4)
+			RETURNING sj.id, sj.updated_at
+		)
+		UPDATE license_results res SET quarantined = $3, quarantine_approved = NOT $3
+		FROM job WHERE res.scan_job_id = job.id RETURNING job.updated_at`
+)
+
+// setScanQuarantine stores a quarantine decision and returns the updated_at it
+// gave the scan. With unchangedSince (the updated_at the caller saw) it stores
+// nothing and returns ErrScanChanged unless the scan still has that updated_at.
+func (p *core) setScanQuarantine(
+	ctx context.Context, query string, notFound error, repoID, id string, quarantined bool, unchangedSince *time.Time,
+) (time.Time, error) {
+	var updatedAt time.Time
+
+	err := p.db.QueryRowContext(ctx, query, repoID, id, quarantined, unchangedSince).Scan(&updatedAt)
+
+	switch {
+	case errors.Is(err, sql.ErrNoRows) && unchangedSince != nil:
+		return updatedAt, ErrScanChanged
+	case errors.Is(err, sql.ErrNoRows):
+		return updatedAt, notFound
+	case err != nil:
+		return updatedAt, fmt.Errorf("failed to set scan quarantine: %w", err)
 	}
 
-	return nil
+	return updatedAt, nil
 }
 
 // PackageVersionHolds reports the scan holds of the live files of one version of

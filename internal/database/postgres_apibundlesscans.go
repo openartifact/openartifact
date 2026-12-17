@@ -7,6 +7,7 @@ package database
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 )
@@ -54,13 +55,12 @@ func (p *VulnStore) DeleteVulnScanResult(ctx context.Context, repoID, id string)
 }
 
 // SetVulnScanQuarantine sets the quarantined flag of exactly one vuln scan
-// result (by ID, scoped to repoID). Returns ErrVulnScanNotFound when nothing matched.
-func (p *VulnStore) SetVulnScanQuarantine(ctx context.Context, repoID, id string, quarantined bool) error {
-	return p.execMatching(ctx, "set vuln scan quarantine", ErrVulnScanNotFound, `
-		UPDATE vuln_results vr SET quarantined = $3
-		FROM scan_jobs sj, artifact_refs ref
-		WHERE vr.id = $2 AND sj.id = vr.scan_job_id AND sj.scan_type = 'vuln'
-		  AND ref.id = sj.artifact_ref_id AND ref.repository_id = $1`, repoID, id, quarantined)
+// result (by ID, scoped to repoID), see setScanQuarantine. Returns
+// ErrVulnScanNotFound when nothing matched.
+func (p *VulnStore) SetVulnScanQuarantine(
+	ctx context.Context, repoID, id string, quarantined bool, unchangedSince *time.Time,
+) (time.Time, error) {
+	return p.setScanQuarantine(ctx, setVulnQuarantineSQL, ErrVulnScanNotFound, repoID, id, quarantined, unchangedSince)
 }
 
 // ---------------------------------------------------------------------------

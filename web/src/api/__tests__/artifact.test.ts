@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, it, expect, spyOn, afterEach, type Mock } from 'bun:test'
-import { getSecuritySummary, listArtifactActivity, setVersionQuarantine } from '../artifact'
+import { getSecuritySummary, listArtifactActivity, setVersionQuarantine, undoVersionQuarantine } from '../artifact'
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -38,12 +38,12 @@ describe('artifact api', () => {
 })
 
 describe('setVersionQuarantine', () => {
-  const scan = (id: string, artifact_id: string, quarantined: boolean) => ({ id, artifact_id, quarantined })
+  const scan = (id: string, artifact_id: string, quarantined: boolean) => ({ id, artifact_id, quarantined, updated_at: `${id}-listed` })
 
   function serve(): void {
     spy = spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = String(input)
-      if ((init?.method ?? 'GET') !== 'GET') return json({})
+      if ((init?.method ?? 'GET') !== 'GET') return json({ updated_at: 'decided' })
       if (url.includes('/vuln/scans')) return json({ scans: [scan('v1', 'f1', false), scan('v2', 'other', false), scan('v3', 'f2', true), scan('v4', 'sha256:digest', false)] })
       if (url.includes('/license')) return json({ scans: [scan('l1', 'f1', false)] })
       return json({ scans: [] })
@@ -54,7 +54,11 @@ describe('setVersionQuarantine', () => {
     serve()
     const changed = await setVersionQuarantine('r', ['f1', 'f2', 'sha256:digest'], true)
     const writes = calls().filter((c) => c.method !== 'GET')
-    expect(changed).toEqual({ applied: 3, failed: 0, error: undefined })
+    expect(changed).toMatchObject({ applied: 3, failed: 0, error: undefined })
+    expect(changed.changes).toContainEqual({ kind: 'license', id: 'l1', updatedAt: 'decided' })
+    // Each write is bound to the state it was listed in.
+    const bodies = spy.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init!.body)))
+    expect(bodies).toContainEqual({ quarantined: true, if_updated_at: 'v1-listed' })
     const urls = writes.map((w) => w.url)
     expect(urls).toHaveLength(3)
     expect(urls.some((u) => u.includes('/vuln/scans/v1/quarantine'))).toBe(true)
@@ -67,7 +71,7 @@ describe('setVersionQuarantine', () => {
     expect((await setVersionQuarantine('r', ['f2'], false)).applied).toBe(1)
     spy.mockRestore()
     serve()
-    expect(await setVersionQuarantine('r', ['nothing'], true)).toEqual({ applied: 0, failed: 0, error: undefined })
+    expect(await setVersionQuarantine('r', ['nothing'], true)).toEqual({ applied: 0, failed: 0, error: undefined, changes: [] })
   })
 
   it('attempts every write when one fails and reports both counts', async () => {
@@ -84,5 +88,62 @@ describe('setVersionQuarantine', () => {
     expect(out.applied).toBe(1)
     expect(out.failed).toBe(1)
     expect(out.error).toBeInstanceOf(Error)
+  })
+})
+
+describe('undoVersionQuarantine', () => {
+  interface Row { id: string; artifact_id: string; quarantined: boolean; updated_at: string }
+  let rows: Row[]
+  let clock: number
+
+  /** The server's rule: a decision conditional on `if_updated_at` is refused once the scan changed. */
+  function decide(id: string, quarantined: boolean, ifUpdatedAt?: string): Response {
+    const row = rows.find((r) => r.id === id)
+    if (!row) return json({ error: 'gone' }, 404)
+    if (ifUpdatedAt !== undefined && ifUpdatedAt !== row.updated_at) return json({ error: 'changed', code: 'scan_changed' }, 409)
+    row.quarantined = quarantined
+    row.updated_at = `t${++clock}`
+    return json(row)
+  }
+
+  function serve(initial: Array<[id: string, quarantined: boolean]>): void {
+    clock = 0
+    rows = initial.map(([id, quarantined]) => ({ id, artifact_id: 'sha256:d', quarantined, updated_at: 't0' }))
+    spy = spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as { quarantined: boolean; if_updated_at?: string }
+        return decide(url.split('/').at(-2)!, body.quarantined, body.if_updated_at)
+      }
+      return json({ scans: url.includes('/vuln/') ? rows.map((r) => ({ ...r })) : [] })
+    })
+  }
+  const held = (): string[] => rows.filter((r) => r.quarantined).map((r) => r.id)
+
+  it('keeps a hold that was there before the action', async () => {
+    serve([['before', true], ['mine', false]])
+    const { changes } = await setVersionQuarantine('r', ['sha256:d'], true)
+    expect(await undoVersionQuarantine('r', changes, false)).toEqual({ applied: 1, kept: 0, failed: 0, error: undefined })
+    expect(held()).toEqual(['before'])
+  })
+
+  it('keeps what another administrator decided after the action, on the same result or another', async () => {
+    serve([['same', false], ['other', false], ['mine', false]])
+    rows[1]!.artifact_id = 'elsewhere'
+    const { changes } = await setVersionQuarantine('r', ['sha256:d'], true)
+    rows[1]!.artifact_id = 'sha256:d'
+    decide('same', true)
+    decide('other', true)
+    expect(await undoVersionQuarantine('r', changes, false)).toMatchObject({ applied: 1, kept: 1, failed: 0 })
+    expect(held()).toEqual(['same', 'other'])
+  })
+
+  it('leaves a deleted scan alone and still reports a write that failed', async () => {
+    serve([['gone', false], ['mine', false]])
+    const { changes } = await setVersionQuarantine('r', ['sha256:d'], true)
+    rows.shift()
+    expect(await undoVersionQuarantine('r', changes, false)).toMatchObject({ applied: 1, kept: 1, failed: 0 })
+    spy.mockImplementation(async () => json({ error: 'boom' }, 500))
+    expect(await undoVersionQuarantine('r', changes.slice(1), false)).toMatchObject({ applied: 0, kept: 0, failed: 1 })
   })
 })

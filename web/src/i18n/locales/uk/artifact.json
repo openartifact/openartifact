@@ -39,6 +39,8 @@
   "artifact.quarantine.released": "Карантин сканування версії {version} знято",
   "artifact.quarantine.releasedHint": "Її власні результати сканування більше не блокують завантаження. Це все ще може робити інше блокування.",
   "artifact.quarantine.releasedHintImage": "Її власні результати сканування більше не блокують завантаження. Це все ще може робити інше блокування, наприклад сканування в карантині іншого тегу того самого образу.",
+  "artifact.quarantine.undoKept": "Під час скасування новіші зміни збережено",
+  "artifact.quarantine.undoKeptHint": "Повернуто результатів сканування: {applied}. Залишено без змін, бо відтоді їх змінено: {kept}.",
   "artifact.quarantine.nothingScanned": "Поки нічого поміщати в карантин. Спершу запустіть сканування цієї версії.",
   "artifact.quarantine.nothingQuarantined": "У цієї версії немає результатів сканування в карантині.",
   "artifact.quarantine.failed": "Не вдалося змінити карантин",

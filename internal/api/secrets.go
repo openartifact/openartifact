@@ -35,7 +35,7 @@ type SecretsStore interface {
 	ListProjectGrantsByUser(ctx context.Context, userID string) ([]*models.ProjectGrant, error)
 	ListPublicRepositoryNames(ctx context.Context) ([]string, error)
 	ListSecretScanResults(ctx context.Context, repoID string, flaggedOnly bool) ([]*models.SecretScanResult, error)
-	QuarantineArtifact(ctx context.Context, repoID string, artifactID string, quarantined bool) error
+	SetSecretScanQuarantine(ctx context.Context, repoID, id string, quarantined bool, unchangedSince *time.Time) (time.Time, error)
 }
 
 type SecretsHandler struct {
@@ -181,10 +181,12 @@ func (h *SecretsHandler) handleQuarantine(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	quarantined, ok := decodeQuarantineBody(w, r)
+	decision, ok := decodeQuarantineBody(w, r)
 	if !ok {
 		return
 	}
+
+	quarantined := decision.quarantined
 
 	result, ok := h.findScan(w, r, repo, "quarantine artifact: db error listing scans")
 	if !ok {
@@ -193,11 +195,9 @@ func (h *SecretsHandler) handleQuarantine(w http.ResponseWriter, r *http.Request
 
 	wasQuarantined := result.Quarantined
 
-	// Update quarantine status
-	if err := h.db.QuarantineArtifact(ctx, repo.ID, result.ArtifactID, quarantined); err != nil {
-		h.log.Errorw("quarantine artifact: db error", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
-
+	decidedAt, err := h.db.SetSecretScanQuarantine(ctx, repo.ID, result.ID, quarantined, decision.unchangedSince)
+	if err != nil {
+		writeQuarantineError(w, h.log, err, database.ErrSecretScanNotFound, "secret")
 		return
 	}
 
@@ -214,6 +214,9 @@ func (h *SecretsHandler) handleQuarantine(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusNotFound, "not_found", "secret scan not found")
 		return
 	}
+
+	// The revision of this decision, even when another one was stored since.
+	updated.UpdatedAt = decidedAt
 
 	if quarantined || wasQuarantined {
 		auditQuarantine(r, repo, quarantined, "secret", result.ArtifactID, "", "")

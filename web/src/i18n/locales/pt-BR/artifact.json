@@ -39,6 +39,8 @@
   "artifact.quarantine.released": "Quarentena de varredura da versão {version} removida",
   "artifact.quarantine.releasedHint": "Os resultados de varredura dela não bloqueiam mais os downloads. Outro bloqueio ainda pode fazer isso.",
   "artifact.quarantine.releasedHintImage": "Os resultados de varredura dela não bloqueiam mais os downloads. Outro bloqueio ainda pode fazer isso, como uma varredura em quarentena de outra tag da mesma imagem.",
+  "artifact.quarantine.undoKept": "Ao desfazer, as alterações mais recentes foram mantidas",
+  "artifact.quarantine.undoKeptHint": "Resultados de varredura revertidos: {applied}. Deixados como estão porque mudaram desde então: {kept}.",
   "artifact.quarantine.nothingScanned": "Nada para colocar em quarentena ainda. Execute primeiro uma varredura nesta versão.",
   "artifact.quarantine.nothingQuarantined": "Esta versão não tem resultados de varredura em quarentena.",
   "artifact.quarantine.failed": "Não foi possível alterar a quarentena",

@@ -39,6 +39,8 @@
   "artifact.quarantine.released": "Scan quarantine of version {version} lifted",
   "artifact.quarantine.releasedHint": "Its own scan results no longer block downloads. Another hold still can.",
   "artifact.quarantine.releasedHintImage": "Its own scan results no longer block pulls. Another hold still can, such as a quarantined scan of another tag of the same image.",
+  "artifact.quarantine.undoKept": "Undo left newer changes in place",
+  "artifact.quarantine.undoKeptHint": "Scan results changed back: {applied}. Left alone because they changed since: {kept}.",
   "artifact.quarantine.nothingScanned": "Nothing to quarantine yet. Run a scan on this version first.",
   "artifact.quarantine.nothingQuarantined": "This version has no quarantined scan results.",
   "artifact.quarantine.failed": "Quarantine could not be changed",
