@@ -36,6 +36,7 @@ path = [
   "VERSION",
   ".github/dup-baseline.json",
   "web/.jscpd.json",
+  ".devcontainer/daemon.json",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "The OpenArtifact Authors"

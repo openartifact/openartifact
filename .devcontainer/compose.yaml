@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: The OpenArtifact Authors
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# The dev container (devcontainer.json). Compose, not a plain image, so that the
+# git-ignored .devcontainer/.env can point the image build at a registry mirror.
+services:
+  dev:
+    build:
+      context: .
+      args:
+        # <mirror>/docker-io when OA_REGISTRY_MIRROR is set, else docker.io.
+        DOCKER_IO: ${OA_REGISTRY_MIRROR:-docker.io}${OA_REGISTRY_MIRROR:+/docker-io}
+    command: sleep infinity
+    volumes:
+      - ..:/workspaces/openartifact:cached
+      # Caches and logins survive a rebuild of the container.
+      - gopath:/go
+      - cache:/home/dev/.cache
+      - bun:/home/dev/.bun
+      - docker-config:/home/dev/.docker
+      - openartifact-state:/home/dev/.local/state/openartifact
+      # Linux packages, not the host's: a macOS web/node_modules holds darwin binaries.
+      - node-modules:/workspaces/openartifact/web/node_modules
+    environment:
+      # The backends of the integration tests, as in ci.yml (started by services.sh).
+      TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/openartifact_test?sslmode=disable
+      TEST_S3_ENDPOINT: http://localhost:3900
+      TEST_S3_BUCKET: openartifact-test
+      TEST_S3_REGION: garage
+      TEST_S3_ACCESS_KEY: GK0123456789abcdef01234567
+      TEST_S3_SECRET_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+
+volumes:
+  gopath:
+  cache:
+  bun:
+  docker-config:
+  openartifact-state:
+  node-modules:

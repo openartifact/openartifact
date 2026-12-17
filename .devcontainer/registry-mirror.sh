@@ -1,0 +1,230 @@
+#!/usr/bin/env bash
+# SPDX-FileCopyrightText: The OpenArtifact Authors
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# Pulls the images of the dev container's Docker through a registry proxy when
+# .devcontainer/.env sets OA_REGISTRY_MIRROR (see .env.example). Each registry
+# is expected under a path named after its host, dots as dashes:
+#
+#   docker.io/library/postgres:18  ->  <mirror>/docker-io/library/postgres:18
+#   ghcr.io/dexidp/dex:v2          ->  <mirror>/ghcr-io/dexidp/dex:v2
+#
+# - Builds (docker buildx build, make docker-build, compose --build) run on the
+#   BuildKit builder `oa-mirror`, which tries the mirror of every registry in
+#   OA_REGISTRY_MIRRORED first and the registry itself after.
+# - Pulls of the daemon (docker run, compose, testcontainers) go through
+#   oa-registry-proxy for docker.io; the daemon cannot mirror other registries,
+#   so those images are pulled from the registry itself.
+#
+# Runs on every start of the dev container (postStartCommand); idempotent.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+
+# Read the OA_REGISTRY_* lines of .env without executing it.
+if [ -f "$here/.env" ]; then
+	while IFS='=' read -r key value; do
+		case "$key" in
+		OA_REGISTRY_*) export "$key=${value%$'\r'}" ;;
+		esac
+	done <"$here/.env"
+fi
+
+mirror=${OA_REGISTRY_MIRROR:-}
+state=${XDG_STATE_HOME:-$HOME/.local/state}/openartifact
+mkdir -p "$state"
+
+stop_proxy() {
+	local pids=()
+	local pid
+	local proxy_bin
+	local proc_exe
+
+	proxy_bin=$(readlink -f "$(command -v oa-registry-proxy)")
+	if [ -f "$state/registry-proxy.pid" ]; then
+		read -r pid <"$state/registry-proxy.pid"
+		if [[ "$pid" =~ ^[0-9]+$ ]] && [ "$(readlink -f "/proc/$pid/exe" 2>/dev/null || true)" = "$proxy_bin" ]; then
+			pids+=("$pid")
+		fi
+	fi
+
+	for proc_exe in /proc/[0-9]*/exe; do
+		if [ "$(readlink -f "$proc_exe" 2>/dev/null || true)" = "$proxy_bin" ]; then
+			pid=${proc_exe#/proc/}
+			pid=${pid%/exe}
+			pids+=("$pid")
+		fi
+	done
+
+	if ((${#pids[@]})); then
+		mapfile -t pids < <(printf '%s\n' "${pids[@]}" | sort -un)
+		kill -TERM "${pids[@]}" 2>/dev/null || true
+		for pid in "${pids[@]}"; do
+			for _ in $(seq 1 20); do
+				kill -0 "$pid" 2>/dev/null || break
+				sleep 0.1
+			done
+			if kill -0 "$pid" 2>/dev/null; then
+				echo "registry mirror: proxy process $pid did not exit" >&2
+				return 1
+			fi
+		done
+	fi
+	rm -f "$state/registry-proxy.pid"
+}
+
+set_daemon_mirror() {
+	local mirror_url=$1
+	local daemon_config=/etc/docker/daemon.json
+	local desired
+	local daemon_pid
+	local changed=0
+
+	desired=$(mktemp)
+	if [ -f "$daemon_config" ]; then
+		if [ -n "$mirror_url" ]; then
+			sudo jq --arg url "$mirror_url" '.["registry-mirrors"] = [$url]' "$daemon_config" >"$desired"
+		else
+			sudo jq 'del(.["registry-mirrors"])' "$daemon_config" >"$desired"
+		fi
+	else
+		printf '{}\n' >"$desired"
+	fi
+
+	if ! sudo cmp -s "$desired" "$daemon_config"; then
+		sudo install -m 0644 "$desired" "$daemon_config"
+		changed=1
+	fi
+
+	daemon_pid=$(pgrep -xo dockerd || true)
+	if [ -z "$daemon_pid" ]; then
+		rm -f "$desired"
+		return
+	fi
+	if [ "$changed" -eq 1 ]; then
+		sudo kill -HUP "$daemon_pid"
+	fi
+
+	for _ in $(seq 1 30); do
+		local active_mirrors
+		if ! active_mirrors=$(docker info --format '{{range .RegistryConfig.Mirrors}}{{println .}}{{end}}' 2>/dev/null); then
+			sleep 1
+			continue
+		fi
+		if [ -n "$mirror_url" ] &&
+			{ grep -Fxq "$mirror_url" <<<"$active_mirrors" || grep -Fxq "${mirror_url%/}/" <<<"$active_mirrors"; }; then
+			rm -f "$desired"
+			return
+		elif [ -z "$mirror_url" ] && ! grep -Fq '127.0.0.1:5001' <<<"$active_mirrors"; then
+			rm -f "$desired"
+			return
+		fi
+		sleep 1
+	done
+	rm -f "$desired"
+	echo "registry mirror: dockerd did not apply the registry mirror configuration" >&2
+	return 1
+}
+
+# The mirrors this script logged in to, one per line. Routing changes do not
+# end a login: Docker keeps it in ~/.docker across restarts and would go on
+# sending it from builds, so it is logged out when the token is cleared, the
+# mirror changes or the mirror is turned off. Revoking the token itself is done
+# at the mirror.
+login_record=$state/registry-login
+
+# logout_mirror logs out of every recorded mirror but $1 (none: all). A mirror
+# whose logout fails stays recorded, so the next start retries it, also after
+# a login to another mirror (record_login) was added next to it.
+logout_mirror() {
+	local keep=${1:-}
+	local host
+	local pending=()
+	[ -f "$login_record" ] || return 0
+	while IFS= read -r host || [ -n "$host" ]; do
+		[ -n "$host" ] || continue
+		if [ "$host" = "$keep" ]; then
+			pending+=("$host")
+		elif docker logout "$host" >/dev/null 2>&1; then
+			echo "registry mirror: logged out of $host"
+		else
+			echo "registry mirror: could not log out of $host; will retry on the next start" >&2
+			pending+=("$host")
+		fi
+	done <"$login_record"
+	if ((${#pending[@]})); then
+		printf '%s\n' "${pending[@]}" | sort -u >"$login_record.new"
+		mv "$login_record.new" "$login_record"
+	else
+		rm -f "$login_record"
+	fi
+}
+
+# record_login adds $1 to the mirrors logged in to, next to those still pending
+# a logout.
+record_login() {
+	[ -f "$login_record" ] && grep -Fxq "$1" "$login_record" && return 0
+	printf '%s\n' "$1" >>"$login_record"
+}
+
+config=$state/buildkitd.toml
+if [ -z "$mirror" ]; then
+	set_daemon_mirror ""
+	stop_proxy
+	logout_mirror
+	if docker buildx inspect oa-mirror >/dev/null 2>&1; then
+		docker buildx use --default default
+		docker buildx rm -f oa-mirror >/dev/null
+	fi
+	rm -f "$config" "$config.new"
+	echo "registry mirror: none set in .devcontainer/.env; images are pulled from their registries"
+	exit 0
+fi
+
+for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
+
+if [ -n "${OA_REGISTRY_TOKEN:-}" ]; then
+	logout_mirror "$mirror"
+	printf '%s' "$OA_REGISTRY_TOKEN" | docker login "$mirror" -u "${OA_REGISTRY_USER:-token}" --password-stdin >/dev/null
+	record_login "$mirror"
+	echo "registry mirror: logged in to $mirror"
+else
+	logout_mirror
+	echo "registry mirror: no OA_REGISTRY_TOKEN; pulling from $mirror anonymously"
+fi
+
+# docker.io for the daemon: registry-mirrors in /etc/docker/daemon.json points at this.
+stop_proxy
+OA_REGISTRY_MIRROR=$mirror nohup oa-registry-proxy >>"$state/registry-proxy.log" 2>&1 &
+proxy_pid=$!
+printf '%s\n' "$proxy_pid" >"$state/registry-proxy.pid"
+for _ in $(seq 1 20); do curl -fs http://127.0.0.1:5001/v2/ >/dev/null && break; sleep 0.5; done
+curl -fs http://127.0.0.1:5001/v2/ >/dev/null || {
+	echo "registry mirror: oa-registry-proxy did not start, see $state/registry-proxy.log" >&2
+	rm -f "$state/registry-proxy.pid"
+	exit 1
+}
+set_daemon_mirror http://127.0.0.1:5001
+
+# Builds: a BuildKit builder with a mirror per registry.
+{
+	echo "# Written by .devcontainer/registry-mirror.sh"
+	for registry in ${OA_REGISTRY_MIRRORED:-docker.io quay.io ghcr.io gcr.io dhi.io mcr.microsoft.com registry.k8s.io public.ecr.aws}; do
+		printf '[registry."%s"]\n  mirrors = ["%s/%s"]\n\n' "$registry" "$mirror" "${registry//./-}"
+	done
+} >"$config.new"
+
+if docker buildx inspect oa-mirror >/dev/null 2>&1 && cmp -s "$config" "$config.new"; then
+	rm "$config.new"
+else
+	mv "$config.new" "$config"
+	docker buildx rm -f oa-mirror >/dev/null 2>&1 || true
+	# default-load: results land in the daemon's images, as with the default builder.
+	docker buildx create --name oa-mirror --driver docker-container --driver-opt default-load=true \
+		--buildkitd-config "$config" >/dev/null
+fi
+docker buildx use --default oa-mirror
+docker buildx inspect --bootstrap oa-mirror >/dev/null
+
+echo "registry mirror: builds and docker.io pulls go through $mirror"

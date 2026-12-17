@@ -1,0 +1,50 @@
+// SPDX-FileCopyrightText: The OpenArtifact Authors
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+//
+// A dev container with the CI toolchain and its own Docker: build and test the
+// code, build the images (make docker-build, docker/Dockerfile.oa-tekton), run
+// the compose stack and the integration tests. See docs/development/devcontainer.md.
+{
+  "name": "OpenArtifact",
+  "dockerComposeFile": "compose.yaml",
+  "service": "dev",
+  "runServices": ["dev"],
+  "shutdownAction": "stopCompose",
+  "workspaceFolder": "/workspaces/openartifact",
+  "features": {
+    // Gives the dev user sudo; the user itself is created by the Dockerfile.
+    "ghcr.io/devcontainers/features/common-utils:2": {
+      "username": "dev",
+      "userUid": "1000",
+      "userGid": "1000",
+      "installZsh": false,
+      "upgradePackages": false
+    },
+    // A Docker daemon of its own (runs privileged): buildx, compose and
+    // testcontainers work without the host's Docker, and its images persist in a volume.
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {
+      "moby": false,
+      "dockerDashComposeVersion": "v2"
+    }
+  },
+  "remoteUser": "dev",
+  "onCreateCommand": "sudo chown dev:dev /go /home/dev/.cache /home/dev/.bun /home/dev/.docker /home/dev/.local/state/openartifact web/node_modules",
+  "postCreateCommand": "go mod download && (cd tools && go mod download) && cd web && bun install --frozen-lockfile",
+  // The registry mirror of .devcontainer/.env, then the integration-test backends.
+  "postStartCommand": ".devcontainer/registry-mirror.sh && .devcontainer/services.sh up",
+  "forwardPorts": [8080, 5173],
+  "portsAttributes": {
+    "8080": { "label": "openartifact" },
+    "5173": { "label": "web (vite)" }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["golang.go", "Vue.volar", "oven.bun-vscode", "ms-azuretools.vscode-docker"],
+      "settings": {
+        "go.lintTool": "golangci-lint",
+        "go.lintFlags": ["--config=.golangci.yaml"]
+      }
+    }
+  }
+}
