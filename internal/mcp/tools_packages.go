@@ -127,12 +127,17 @@ func (s *Server) getPackageDependents(ctx context.Context, in packageDependentsI
 		return packageDependentsResult{}, s.internalError("get package dependents", err, "repository", repo.Name, "package", in.Package)
 	}
 
+	incomplete, err := s.db.CountIncompletePackageDependencySources(ctx, repo.ID)
+	if err != nil {
+		return packageDependentsResult{}, s.internalError("count incomplete poms", err, "repository", repo.Name)
+	}
+
 	hasMore := len(rows) > limit
 	rows = rows[:min(len(rows), limit)]
 
 	out := packageDependentsResult{
 		provenance: newProvenance(), Repository: repo.Name, Package: in.Package, Version: in.Version,
-		Page: page, Limit: limit, HasMore: hasMore, Dependents: make([]packageDependentDTO, len(rows)),
+		Page: page, Limit: limit, HasMore: hasMore, IncompleteSources: incomplete, Dependents: make([]packageDependentDTO, len(rows)),
 	}
 
 	for i, d := range rows {

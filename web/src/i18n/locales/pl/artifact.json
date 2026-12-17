@@ -148,6 +148,8 @@
   "artifact.dependents.unspecified": "określona gdzie indziej",
   "artifact.dependents.empty": "Nie znaleziono pakietów zależnych",
   "artifact.dependents.emptyHint": "Żaden zapisany ani buforowany plik pom w tym repozytorium nie deklaruje zależności od tego pakietu. Odczytywane są tylko zależności bezpośrednie, a wcześniej zapisane pliki pom pojawią się po ich odczytaniu przez zadanie w tle.",
+  "artifact.dependents.incomplete": "Nie udało się w pełni odczytać {count} plików POM w tym repozytorium, więc na tej liście mogą brakować zależnych pakietów.",
+  "artifact.dependents.emptyHintIncomplete": "Żaden odczytany plik POM nie deklaruje zależności od tego pakietu, ale niektórych plików POM nie udało się w pełni odczytać, więc pakiet może mieć zależne.",
   "artifact.security.summary": "Wyniki skanowania",
   "artifact.security.unscanned": "Nie skanowano.",
   "artifact.security.unscannedHint": "Skanery podatności, licencji i sekretów uruchamiają się przy przesyłaniu, jeśli są zainstalowane na serwerze. Poproś administratora o ich włączenie lub uruchom skan na stronie Bezpieczeństwo.",

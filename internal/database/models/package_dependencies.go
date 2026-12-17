@@ -16,6 +16,9 @@ type PackageDependencySource struct {
 	DependentVersion string
 	// SHA256 is the digest of the pom that was read.
 	SHA256 string
+	// Incomplete is set when the pom could not be read completely: it is
+	// malformed, or its property references or its dependencies exceed a limit.
+	Incomplete bool
 }
 
 // PackageDependency is one direct dependency a pom declares.
@@ -48,6 +51,9 @@ type PackageDependent struct {
 	Version         string
 	DeclaredVersion string
 	Scope           string
+	// CachePath is the upstream path of the cached pom of a proxy repository,
+	// the name its package page is addressed by; "" in a hosted repository.
+	CachePath string
 }
 
 // PendingHostedPOM is a stored pom of a hosted repository that was not read yet.

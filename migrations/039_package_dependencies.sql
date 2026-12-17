@@ -23,17 +23,20 @@ CREATE TABLE public.package_dependency_sources (
     dependent_name    text        NOT NULL,
     dependent_version text        NOT NULL,
     pom_sha256        text        NOT NULL,
+    incomplete        boolean     NOT NULL DEFAULT false,
     scanned_at        timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT package_dependency_sources_one_origin CHECK (num_nonnulls(file_id, cache_entry_id) = 1)
 );
 
 COMMENT ON TABLE public.package_dependency_sources IS 'A pom read for its declared dependencies: a hosted package file or a proxy cache entry, with the package version it describes.';
 COMMENT ON COLUMN public.package_dependency_sources.dependent_name IS 'group:artifact of the package the pom describes.';
-COMMENT ON COLUMN public.package_dependency_sources.pom_sha256 IS 'sha256 of the pom that was read; an unchanged pom is not read again.';
+COMMENT ON COLUMN public.package_dependency_sources.pom_sha256 IS 'sha256 of the pom that was read; an unchanged pom is not read again, a pom whose content differs is read again.';
+COMMENT ON COLUMN public.package_dependency_sources.incomplete IS 'The pom could not be read completely (malformed, or its references or dependencies exceeded a limit): its edges are none or a part.';
 
 CREATE UNIQUE INDEX idx_package_dependency_sources_file ON public.package_dependency_sources (file_id) WHERE file_id IS NOT NULL;
 CREATE UNIQUE INDEX idx_package_dependency_sources_cache_entry ON public.package_dependency_sources (cache_entry_id) WHERE cache_entry_id IS NOT NULL;
 CREATE INDEX idx_package_dependency_sources_repository ON public.package_dependency_sources (repository_id);
+CREATE INDEX idx_package_dependency_sources_incomplete ON public.package_dependency_sources (repository_id) WHERE incomplete;
 
 CREATE TABLE public.package_dependencies (
     source_id        uuid NOT NULL REFERENCES public.package_dependency_sources (id) ON DELETE CASCADE,

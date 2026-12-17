@@ -94,6 +94,7 @@ type RepositoriesStore interface {
 	ListGroupMembers(ctx context.Context, groupRepoID string) ([]*models.RepositoryGroupMember, error)
 	ListMetadataGroupsOfMember(ctx context.Context, memberRepoID string) ([]string, error)
 	ListPackageDependents(ctx context.Context, opts models.PackageDependentsOptions) ([]models.PackageDependent, error)
+	CountIncompletePackageDependencySources(ctx context.Context, repoID string) (int, error)
 	ListRecentPackages(ctx context.Context, repoIDs []string, limit int) ([]models.RecentPackage, error)
 	ListRepoPackageRollup(ctx context.Context, opts models.PackageRollupOptions) ([]models.PackageRollup, int, error)
 	ListRepositories(ctx context.Context, page int, limit int, formatFilter string) ([]*models.Repository, error)

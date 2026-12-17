@@ -223,6 +223,10 @@ type PackageDependentResponse struct {
 	DeclaredVersion string `json:"declared_version"`
 	// Scope is the Maven scope of the declaration (compile, runtime, test, ...).
 	Scope string `json:"scope"`
+	// Path is, in a proxy repository, the upstream path of the cached pom: the
+	// name its package page is addressed by. Absent in a
+	// hosted repository, where the package page is addressed by Name and Version.
+	Path string `json:"path,omitempty"`
 }
 
 // PackageDependentsResponse lists the direct dependents of a package, read from
@@ -238,4 +242,9 @@ type PackageDependentsResponse struct {
 	Limit      int                        `json:"limit"`
 	// HasMore is set when another page follows.
 	HasMore bool `json:"has_more"`
+	// IncompleteSources counts the poms of the repository that could not be read
+	// completely (malformed, or past a limit on references or dependencies):
+	// when it is not zero the list may miss dependents. It does not count the
+	// poms not read yet.
+	IncompleteSources int `json:"incomplete_sources"`
 }

@@ -344,7 +344,8 @@ func (s *Server) registerTools() {
 		"List the package versions of a Maven repository whose poms declare a direct dependency on a package (group:artifact): "+
 			"the answer to which packages pull in a vulnerable version. Returns each dependent's name and version, the version or "+
 			"range its pom declares (empty when a parent or BOM supplies it) and the Maven scope. Direct dependents of the same "+
-			"repository only, read from stored and cached poms. Requires read permission on the repository.",
+			"repository only, read from stored and cached poms; incomplete_sources counts the poms that could not be read "+
+			"completely, so a non-zero value means the list may miss dependents. Requires read permission on the repository.",
 	),
 		true, s.getPackageDependents)
 

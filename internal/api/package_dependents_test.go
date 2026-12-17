@@ -22,7 +22,12 @@ type dependentsDB struct {
 	detailDB
 
 	dependents []models.PackageDependent
+	incomplete int
 	opts       models.PackageDependentsOptions
+}
+
+func (db *dependentsDB) CountIncompletePackageDependencySources(context.Context, string) (int, error) {
+	return db.incomplete, nil
 }
 
 func (db *dependentsDB) ListPackageDependents(_ context.Context, opts models.PackageDependentsOptions) ([]models.PackageDependent, error) {
@@ -41,12 +46,14 @@ type dependentsBody struct {
 	Page       int    `json:"page"`
 	Limit      int    `json:"limit"`
 	HasMore    bool   `json:"has_more"`
+	Incomplete int    `json:"incomplete_sources"`
 	Dependents []struct {
 		ID              string `json:"id"`
 		Name            string `json:"name"`
 		Version         string `json:"version"`
 		DeclaredVersion string `json:"declared_version"`
 		Scope           string `json:"scope"`
+		Path            string `json:"path"`
 	} `json:"dependents"`
 }
 
@@ -104,7 +111,7 @@ func TestPackageDependentsHosted(t *testing.T) {
 		t.Fatalf("query %+v", db.opts)
 	}
 
-	if body.Package != "org.example:lib" || len(body.Dependents) != 2 || body.HasMore {
+	if body.Package != "org.example:lib" || len(body.Dependents) != 2 || body.HasMore || body.Incomplete != 0 {
 		t.Fatalf("body %+v", body)
 	}
 
@@ -227,3 +234,44 @@ func TestPackageDependentsRejects(t *testing.T) {
 }
 
 func longVersion() string { return strings.Repeat("1", maxDependentsVersionLen+1) }
+
+// The count of poms read incompletely is reported with every page, so a client
+// can tell an empty list from one that may be missing dependents.
+func TestPackageDependentsReportsIncompleteSources(t *testing.T) {
+	db := hostedDependentsDB()
+	db.incomplete = 3
+
+	rw, body := getDependents(t, db, adminTargets(), hostedDependentsURL)
+	if rw.Code != http.StatusOK || body.Incomplete != 3 {
+		t.Fatalf("status %d body %+v", rw.Code, body)
+	}
+}
+
+// A proxy dependent carries the upstream path of its cached pom, the name its
+// package page is addressed by; a hosted one has none.
+func TestPackageDependentsProxyRowsCarryTheCachedPath(t *testing.T) {
+	db := &dependentsDB{
+		repo:   &models.Repository{ID: "r1", Name: "central", Format: "maven", RepoType: "proxy"},
+		detail: &models.ComponentDetail{ID: "p1", Format: "maven", Name: "org/example/lib/1.2.0/lib-1.2.0.pom"},
+		dependents: []models.PackageDependent{
+			{
+				ID:              "d1",
+				Name:            "com.acme:app",
+				Version:         "2.0",
+				DeclaredVersion: "1.2.0",
+				Scope:           "compile",
+				CachePath:       "com/acme/app/2.0/app-2.0.pom",
+			},
+		},
+	}
+
+	_, body := getDependents(t, db, adminTargets(), "/api/v1/repositories/central/packages/p1/dependents")
+	if len(body.Dependents) != 1 || body.Dependents[0].Path != "com/acme/app/2.0/app-2.0.pom" {
+		t.Fatalf("body %+v", body)
+	}
+
+	_, body = getDependents(t, hostedDependentsDB(), adminTargets(), hostedDependentsURL)
+	if body.Dependents[0].Path != "" {
+		t.Fatalf("hosted dependent has a path: %+v", body.Dependents[0])
+	}
+}

@@ -25,7 +25,8 @@ const (
 
 // handlePackageDependents lists the package versions of the repository whose
 // poms declare a direct dependency on the package of the listing row {id}
-// (Maven repositories only). Without version every declared version counts; with
+// (Maven repositories only), and how many poms of the repository could not be
+// read completely. Without version every declared version counts; with
 // it only a pom that declares exactly that version does (a version range or a
 // version managed by a parent or BOM never matches).
 //
@@ -90,17 +91,25 @@ func (h *RepositoriesHandler) handlePackageDependents(w http.ResponseWriter, r *
 		return
 	}
 
+	incomplete, err := h.db.CountIncompletePackageDependencySources(ctx, repo.ID)
+	if err != nil {
+		h.log.Errorw("package dependents: db error counting incomplete poms", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+
+		return
+	}
+
 	hasMore := len(rows) > limit
 	rows = rows[:min(len(rows), limit)]
 
 	resp := responses.PackageDependentsResponse{
-		Package: name, Version: version, Page: page, Limit: limit, HasMore: hasMore,
+		Package: name, Version: version, Page: page, Limit: limit, HasMore: hasMore, IncompleteSources: incomplete,
 		Dependents: make([]responses.PackageDependentResponse, len(rows)),
 	}
 
 	for i, d := range rows {
 		resp.Dependents[i] = responses.PackageDependentResponse{
-			ID: d.ID, Name: d.Name, Version: d.Version, DeclaredVersion: d.DeclaredVersion, Scope: d.Scope,
+			ID: d.ID, Name: d.Name, Version: d.Version, DeclaredVersion: d.DeclaredVersion, Scope: d.Scope, Path: d.CachePath,
 		}
 	}
 

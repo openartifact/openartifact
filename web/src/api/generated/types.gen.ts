@@ -830,6 +830,10 @@ export type PackageDependents = {
      * Another page follows.
      */
     has_more: boolean;
+    /**
+     * How many poms of the repository could not be read completely (malformed, or past a limit on references or dependencies). When it is not zero the list may miss dependents; poms not read yet are not counted.
+     */
+    incomplete_sources: number;
 };
 
 /**
@@ -856,6 +860,10 @@ export type PackageDependent = {
      * The Maven scope of the declaration (compile, runtime, test, ...).
      */
     scope: string;
+    /**
+     * In a proxy repository, the upstream path of the cached pom: the name its package page is addressed by. Absent in a hosted repository.
+     */
+    path?: string;
 };
 
 /**

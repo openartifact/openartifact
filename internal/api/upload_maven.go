@@ -482,6 +482,9 @@ func (h *MavenUploadHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(statusCode)
 }
 
+// pomDependenciesTimeout bounds recording the dependencies of one uploaded pom.
+const pomDependenciesTimeout = 10 * time.Second
+
 // recordPOMDependencies records the dependencies the stored pom declares, for
 // the dependents of the packages it names. A failure is logged; the upload has
 // succeeded and the backfill reads the pom again.
@@ -490,7 +493,12 @@ func (h *MavenUploadHandler) recordPOMDependencies(ctx context.Context, src *mod
 		return
 	}
 
-	err := pomdeps.Record(context.WithoutCancel(ctx), h.dependencies, src, pom)
+	// The upload is committed: recording is not cancelled with the request, but
+	// it must not hold the response on a busy database either.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pomDependenciesTimeout)
+	defer cancel()
+
+	err := pomdeps.Record(ctx, h.dependencies, src, pom)
 
 	switch {
 	case err == nil:

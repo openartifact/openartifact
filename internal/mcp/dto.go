@@ -78,13 +78,16 @@ type packageDependentDTO struct {
 type packageDependentsResult struct {
 	provenance
 
-	Repository string                `json:"repository"`
-	Package    string                `json:"package"`
-	Version    string                `json:"version"`
-	Page       int                   `json:"page"`
-	Limit      int                   `json:"limit"`
-	HasMore    bool                  `json:"has_more"`
-	Dependents []packageDependentDTO `json:"dependents"`
+	Repository string `json:"repository"`
+	Package    string `json:"package"`
+	Version    string `json:"version"`
+	Page       int    `json:"page"`
+	Limit      int    `json:"limit"`
+	HasMore    bool   `json:"has_more"`
+	// IncompleteSources counts the poms of the repository read incompletely
+	// (malformed, or past a limit); when it is not zero the list may miss dependents.
+	IncompleteSources int                   `json:"incomplete_sources"`
+	Dependents        []packageDependentDTO `json:"dependents"`
 }
 
 type searchHit struct {

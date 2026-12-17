@@ -20,8 +20,10 @@ type PackageDependencyStore struct{ *core }
 
 // ReplacePackageDependencies records the dependencies a pom declares, replacing
 // those recorded for the same file or cache entry before. A pom that was
-// already read at the same sha256 is left alone. A pom without dependencies is
-// recorded too, so it is not read again.
+// already read at the same sha256 is left alone, and so is a file or cache entry
+// that no longer holds src.SHA256 (a newer pom replaced it, whose own recording
+// is the one that counts). A pom without dependencies is recorded too, so it is
+// not read again.
 func (p *PackageDependencyStore) ReplacePackageDependencies(
 	ctx context.Context, src *models.PackageDependencySource, deps []models.PackageDependency,
 ) error {
@@ -38,18 +40,18 @@ func (p *PackageDependencyStore) ReplacePackageDependencies(
 
 	if src.FileID != "" {
 		sourceID, err = q.UpsertPackageDependencySourceFile(ctx, dbsqlc.UpsertPackageDependencySourceFileParams{
-			RepositoryID: src.RepositoryID, FileID: src.FileID,
-			DependentName: src.DependentName, DependentVersion: src.DependentVersion, PomSha256: src.SHA256,
+			FileID: src.FileID, DependentName: src.DependentName, DependentVersion: src.DependentVersion,
+			PomSha256: src.SHA256, Incomplete: src.Incomplete,
 		})
 	} else {
 		sourceID, err = q.UpsertPackageDependencySourceCacheEntry(ctx, dbsqlc.UpsertPackageDependencySourceCacheEntryParams{
-			RepositoryID: src.RepositoryID, CacheEntryID: src.CacheEntryID,
-			DependentName: src.DependentName, DependentVersion: src.DependentVersion, PomSha256: src.SHA256,
+			CacheEntryID: src.CacheEntryID, DependentName: src.DependentName, DependentVersion: src.DependentVersion,
+			PomSha256: src.SHA256, Incomplete: src.Incomplete,
 		})
 	}
 
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil // the same pom was read before
+		return nil // the same pom was read before, or the file no longer holds this one
 	}
 
 	if err != nil {
@@ -98,15 +100,27 @@ func (p *PackageDependencyStore) ListPackageDependents(
 	for i, r := range rows {
 		out[i] = models.PackageDependent{
 			ID: r.ID, Name: r.DependentName, Version: r.DependentVersion, DeclaredVersion: r.DeclaredVersion, Scope: r.Scope,
+			CachePath: r.CacheKey,
 		}
 	}
 
 	return out, nil
 }
 
+// CountIncompletePackageDependencySources counts the poms of a repository that
+// were read incompletely (see PackageDependencySource.Incomplete).
+func (p *PackageDependencyStore) CountIncompletePackageDependencySources(ctx context.Context, repoID string) (int, error) {
+	n, err := p.q.CountIncompletePackageDependencySources(ctx, repoID)
+	if err != nil {
+		return 0, fmt.Errorf("count incomplete package dependency sources: %w", err)
+	}
+
+	return int(n), nil
+}
+
 // ListHostedPOMsWithoutDependencies lists up to limit stored poms of hosted
-// maven repositories that were not read yet, in id order after afterID ("" starts
-// from the beginning).
+// maven repositories that were not read yet or were read at another digest, in
+// id order after afterID ("" starts from the beginning).
 func (p *PackageDependencyStore) ListHostedPOMsWithoutDependencies(
 	ctx context.Context, afterID string, limit int,
 ) ([]models.PendingHostedPOM, error) {
@@ -129,7 +143,8 @@ func (p *PackageDependencyStore) ListHostedPOMsWithoutDependencies(
 }
 
 // ListCachedPOMsWithoutDependencies lists up to limit cached poms of maven proxy
-// repositories that were not read yet, in id order after afterID.
+// repositories that were not read yet or were read at another digest, in id
+// order after afterID.
 func (p *PackageDependencyStore) ListCachedPOMsWithoutDependencies(
 	ctx context.Context, afterID string, limit int,
 ) ([]models.PendingCachedPOM, error) {

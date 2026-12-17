@@ -8,7 +8,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   The packages of this repository whose poms declare a direct dependency on the
   open package (Maven). What a pom declares, not a resolved graph: a version range
   or a version managed by a parent or BOM is shown as it is written, or as
-  "managed elsewhere".
+  "managed elsewhere". A proxy repository lists files by their upstream path: its
+  version and the link to a dependent come from the path of the cached pom.
 -->
 <template>
   <section aria-labelledby="artifact-dependents">
@@ -25,16 +26,19 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <option value="this">{{ tp('artifact.dependents.thisVersion', { version }) }}</option>
       </select>
     </FilterBar>
+    <p v-if="incomplete > 0" class="mb-2 text-xs text-muted" data-testid="dependents-incomplete">
+      {{ tp('artifact.dependents.incomplete', { count: incomplete }) }}
+    </p>
     <ListTable
       :columns="columns"
       :query="list"
       row-key="key"
       :caption="tp('artifact.dependents.caption', { name: ctx.pkgName.value })"
       :empty-title="t('artifact.dependents.empty')"
-      :empty-hint="t('artifact.dependents.emptyHint')"
+      :empty-hint="incomplete > 0 ? t('artifact.dependents.emptyHintIncomplete') : t('artifact.dependents.emptyHint')"
     >
       <template #cell-name="{ row }">
-        <RouterLink :to="artifactPath(ctx.repoName.value, row.name, row.version)" class="block truncate font-mono text-xs text-primary hover:underline" :title="row.name">{{ row.name }}</RouterLink>
+        <RouterLink :to="dependentPath(ctx.repoName.value, row)" class="block truncate font-mono text-xs text-primary hover:underline" :title="row.name">{{ row.name }}</RouterLink>
       </template>
       <template #cell-version="{ row }"><span class="break-all font-mono text-xs">{{ row.version }}</span></template>
       <template #cell-declared="{ row }">
@@ -47,14 +51,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import FilterBar from '../ui/FilterBar.vue'
 import ListTable, { type ListColumn } from '../ui/ListTable.vue'
 import { listPackageDependents } from '../../api/artifact'
 import { useArtifactContext } from '../../composables/useArtifact'
 import { useListQuery } from '../../composables/useListQuery'
 import { strParam } from '../../composables/useUrlState'
-import { artifactPath } from '../../lib/artifactPath'
+import { dependentPath, proxyPathVersion } from '../../lib/dependents'
 import { primaryFile } from '../../lib/artifactVersions'
 import { t, tp } from '../../i18n'
 
@@ -69,7 +73,13 @@ const columns: ListColumn[] = [
   { key: 'scope', label: t('artifact.dependents.column.scope'), dropOrder: 1 },
 ]
 
-const version = computed(() => ctx.entry.value?.version ?? '')
+// A hosted package has its version; a proxy lists a cached file by its upstream path and has none of its own.
+const version = computed(() =>
+  ctx.repository.value?.repo_type === 'proxy' ? proxyPathVersion(ctx.pkgName.value) : (ctx.entry.value?.version ?? ''),
+)
+
+// How many poms of the repository could not be read completely, from the last page.
+const incomplete = ref(0)
 
 // The endpoint pages by number and says whether another page follows; the table
 // pages by cursor, so the next page number is the cursor.
@@ -83,10 +93,11 @@ const list = useListQuery({
     if (!file) return { rows: [], hasMore: false }
     const page = cursor ? Number(cursor) : 1
     const res = await listPackageDependents(ctx.repoName.value, file.id, {
-      version: filters.declared === 'this' ? entry?.version : undefined,
+      version: filters.declared === 'this' ? version.value : undefined,
       page,
       limit: PAGE_SIZE,
     })
+    incomplete.value = res.incomplete_sources
     const rows = res.dependents.map((d) => ({ ...d, key: `${d.name}\u0000${d.version}\u0000${d.declared_version}\u0000${d.scope}` }))
     return { rows, hasMore: res.has_more, nextCursor: res.has_more ? String(page + 1) : undefined }
   },

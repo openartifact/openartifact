@@ -860,9 +860,11 @@ type PackageDependencySource struct {
 	// group:artifact of the package the pom describes.
 	DependentName    string `db:"dependent_name" json:"dependent_name"`
 	DependentVersion string `db:"dependent_version" json:"dependent_version"`
-	// sha256 of the pom that was read; an unchanged pom is not read again.
-	PomSha256 string    `db:"pom_sha256" json:"pom_sha256"`
-	ScannedAt time.Time `db:"scanned_at" json:"scanned_at"`
+	// sha256 of the pom that was read; an unchanged pom is not read again, a pom whose content differs is read again.
+	PomSha256 string `db:"pom_sha256" json:"pom_sha256"`
+	// The pom could not be read completely (malformed, or its references or dependencies exceeded a limit): its edges are none or a part.
+	Incomplete bool      `db:"incomplete" json:"incomplete"`
+	ScannedAt  time.Time `db:"scanned_at" json:"scanned_at"`
 }
 
 // One stored file: the unit of listing, trash, quota, blob references and scan ids

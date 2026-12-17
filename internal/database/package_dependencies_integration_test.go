@@ -165,8 +165,42 @@ func TestPackageDependentsListing(t *testing.T) {
 	}
 }
 
-func TestPackageDependentsReplaceAndTrash(t *testing.T) {
+// overwrite makes the file hold the blob with the given digest, as an upload of
+// the same coordinates does.
+func (f *depsFixture) overwrite(t *testing.T, file, sha string) {
+	t.Helper()
+
 	ctx := context.Background()
+
+	blob, err := f.pg.EnsureBlob(ctx, sha, "application/xml", 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := f.pg.GetDB().ExecContext(ctx, `UPDATE package_files SET blob_id = $1 WHERE id = $2`, blob, file); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func (f *depsFixture) pending(t *testing.T) []string {
+	t.Helper()
+
+	rows, err := f.pg.ListHostedPOMsWithoutDependencies(context.Background(), "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ids := make([]string, len(rows))
+	for i, r := range rows {
+		ids[i] = r.FileID
+	}
+
+	slices.Sort(ids)
+
+	return ids
+}
+
+func TestPackageDependentsReplace(t *testing.T) {
 	f := newDepsFixture(t)
 
 	f.record(t, f.hosted, f.app1, "1.0", f.shaA, depOf(libName, "1.0", "compile"), depOf("junit:junit", "4", "test"))
@@ -179,8 +213,24 @@ func TestPackageDependentsReplaceAndTrash(t *testing.T) {
 		t.Fatalf("an unchanged pom was read again: %v", got)
 	}
 
-	// A pom that changed replaces its edges.
-	f.record(t, f.hosted, f.app1, "1.0", strings.Repeat("d", 64), depOf(libName, "1.1", "runtime"))
+	// A reader that finished late, with the digest the file held before, must
+	// not replace the edges of the pom the file holds now.
+	other := strings.Repeat("d", 64)
+	f.overwrite(t, f.app1, other)
+	f.record(t, f.hosted, f.app1, "1.0", f.shaA, depOf("stale:edge", "1", "compile"))
+
+	if got := f.dependents(t, "stale:edge", ""); len(got) != 0 {
+		t.Fatalf("an obsolete digest was recorded: %v", got)
+	}
+
+	// The upload of the new pom failed to record: the source still holds the old
+	// digest, so the backfill lists the file again.
+	if got := f.pending(t); !slices.Contains(got, f.app1) || slices.Contains(got, f.app2) {
+		t.Fatalf("pending %v, want the overwritten pom and not the unchanged one", got)
+	}
+
+	// Reading the new pom replaces the edges of the old one.
+	f.record(t, f.hosted, f.app1, "1.0", other, depOf(libName, "1.1", "runtime"))
 
 	if got := f.dependents(t, "junit:junit", ""); len(got) != 0 {
 		t.Fatalf("stale edge survived: %v", got)
@@ -191,26 +241,59 @@ func TestPackageDependentsReplaceAndTrash(t *testing.T) {
 	}
 
 	// A pom without dependencies is read all the same: it is not pending again.
-	if pending, err := f.pg.ListHostedPOMsWithoutDependencies(
-		ctx,
-		"",
-		100,
-	); err != nil || len(pending) != 1 ||
-		pending[0].FileID != f.foreign {
-		t.Fatalf("pending after reading: %+v, %v", pending, err)
-	}
-
-	// A pom in the trash is no dependent.
-	if _, err := f.pg.GetDB().ExecContext(ctx, `UPDATE package_files SET deleted_at = now() WHERE id = $1`, f.app1); err != nil {
-		t.Fatal(err)
-	}
-
-	if got := f.dependents(t, libName, ""); !slices.Equal(got, []string{"com.acme:app@2.0 [1.0,2.0) compile"}) {
-		t.Fatalf("trashed pom still listed: %v", got)
+	if got := f.pending(t); !slices.Equal(got, []string{f.foreign}) {
+		t.Fatalf("pending after reading: %v", got)
 	}
 }
 
-func TestPackageDependenciesOfProxyCache(t *testing.T) {
+func TestPackageDependentsIncompleteAndTrash(t *testing.T) {
+	ctx := context.Background()
+	f := newDepsFixture(t)
+
+	f.record(t, f.hosted, f.app1, "1.0", f.shaA, depOf(libName, "1.0", "compile"))
+
+	err := f.pg.ReplacePackageDependencies(ctx, &models.PackageDependencySource{
+		RepositoryID: f.hosted, FileID: f.app2, DependentName: "com.acme:app", DependentVersion: "2.0", SHA256: f.shaB, Incomplete: true,
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	count := func(repo string) int {
+		n, err := f.pg.CountIncompletePackageDependencySources(ctx, repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return n
+	}
+
+	if count(f.hosted) != 1 || count(f.other) != 0 {
+		t.Fatalf("incomplete: %d in the repository, %d in the other", count(f.hosted), count(f.other))
+	}
+
+	// A pom in the trash is no dependent, nor does it make a list incomplete.
+	if _, err := f.pg.GetDB().
+		ExecContext(ctx, `UPDATE package_files SET deleted_at = now() WHERE id IN ($1, $2)`, f.app1, f.app2); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := f.dependents(t, libName, ""); len(got) != 0 || count(f.hosted) != 0 {
+		t.Fatalf("trashed poms still count: %v, %d incomplete", got, count(f.hosted))
+	}
+}
+
+// proxyDepsFixture is a maven proxy repository with the cached pom of
+// com.acme:app 1.0.
+type proxyDepsFixture struct {
+	pg    *PostgresDB
+	repo  string
+	entry *models.ProxyCacheEntry
+	sha   string
+}
+
+func newProxyDepsFixture(t *testing.T) *proxyDepsFixture {
+	t.Helper()
 	registerFixtures(t)
 
 	ctx := context.Background()
@@ -226,55 +309,123 @@ func TestPackageDependenciesOfProxyCache(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	sha := strings.Repeat("e", 64)
-	if _, err := pg.EnsureBlob(ctx, sha, "application/xml", 3); err != nil {
+	f := &proxyDepsFixture{pg: pg, repo: repo, sha: strings.Repeat("e", 64)}
+	f.fill(t, f.sha)
+
+	return f
+}
+
+// fill caches the pom at the given digest, as a proxy fill does.
+func (f *proxyDepsFixture) fill(t *testing.T, sha string) {
+	t.Helper()
+
+	ctx := context.Background()
+
+	if _, err := f.pg.EnsureBlob(ctx, sha, "application/xml", 3); err != nil {
 		t.Fatal(err)
 	}
 
-	entry := &models.ProxyCacheEntry{
-		RepositoryID: repo, CacheKey: "com/acme/app/1.0/app-1.0.pom", BlobKey: sha, StatusCode: 200, SizeBytes: 3,
+	f.entry = &models.ProxyCacheEntry{
+		RepositoryID: f.repo, CacheKey: "com/acme/app/1.0/app-1.0.pom", BlobKey: sha, StatusCode: 200, SizeBytes: 3,
 		ExpiresAt: time.Now().Add(time.Hour),
 	}
-	if err := pg.UpsertProxyCacheEntry(ctx, entry); err != nil {
+	if err := f.pg.UpsertProxyCacheEntry(ctx, f.entry); err != nil {
 		t.Fatal(err)
 	}
 
-	if entry.ID == "" {
+	if f.entry.ID == "" {
 		t.Fatal("the upsert must set the entry id")
 	}
+}
 
-	pending, err := pg.ListCachedPOMsWithoutDependencies(ctx, "", 10)
-	if err != nil || len(pending) != 1 || pending[0].CacheEntryID != entry.ID || pending[0].CacheKey != entry.CacheKey ||
-		pending[0].SHA256 != sha {
-		t.Fatalf("pending %+v, %v", pending, err)
+func (f *proxyDepsFixture) record(t *testing.T, sha, lib string) {
+	t.Helper()
+
+	err := f.pg.ReplacePackageDependencies(context.Background(), &models.PackageDependencySource{
+		RepositoryID: f.repo, CacheEntryID: f.entry.ID, DependentName: "com.acme:app", DependentVersion: "1.0", SHA256: sha,
+	}, []models.PackageDependency{{Name: lib, DeclaredVersion: "1.0", Scope: "compile"}})
+	if err != nil {
+		t.Fatal(err)
 	}
+}
 
-	err = pg.ReplacePackageDependencies(ctx, &models.PackageDependencySource{
-		RepositoryID: repo, CacheEntryID: entry.ID, DependentName: "com.acme:app", DependentVersion: "1.0", SHA256: sha,
-	}, []models.PackageDependency{{Name: "org.example:lib", DeclaredVersion: "1.0", Scope: "compile"}})
+func (f *proxyDepsFixture) pending(t *testing.T) []models.PendingCachedPOM {
+	t.Helper()
+
+	pending, err := f.pg.ListCachedPOMsWithoutDependencies(context.Background(), "", 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	rows, err := pg.ListPackageDependents(ctx, models.PackageDependentsOptions{RepoID: repo, Name: "org.example:lib", Limit: 10})
-	if err != nil || len(rows) != 1 || rows[0].ID != entry.ID || rows[0].Name != "com.acme:app" {
-		t.Fatalf("dependents %+v, %v", rows, err)
-	}
+	return pending
+}
 
-	if pending, err := pg.ListCachedPOMsWithoutDependencies(ctx, "", 10); err != nil || len(pending) != 0 {
-		t.Fatalf("pending after reading: %+v, %v", pending, err)
-	}
+func (f *proxyDepsFixture) dependents(t *testing.T, lib string) []models.PackageDependent {
+	t.Helper()
 
-	// Evicting the entry takes its edges with it.
-	if err := pg.DeleteProxyCacheEntry(ctx, repo, entry.CacheKey); err != nil {
+	rows, err := f.pg.ListPackageDependents(context.Background(), models.PackageDependentsOptions{RepoID: f.repo, Name: lib, Limit: 10})
+	if err != nil {
 		t.Fatal(err)
 	}
 
-	if rows, err := pg.ListPackageDependents(
-		ctx,
-		models.PackageDependentsOptions{RepoID: repo, Name: "org.example:lib", Limit: 10},
-	); err != nil ||
-		len(rows) != 0 {
-		t.Fatalf("dependents of an evicted entry: %+v, %v", rows, err)
+	return rows
+}
+
+func TestPackageDependenciesOfProxyCache(t *testing.T) {
+	f := newProxyDepsFixture(t)
+
+	if pending := f.pending(t); len(pending) != 1 || pending[0].CacheEntryID != f.entry.ID || pending[0].CacheKey != f.entry.CacheKey ||
+		pending[0].SHA256 != f.sha {
+		t.Fatalf("pending %+v", pending)
+	}
+
+	// A digest the entry does not hold is not recorded.
+	f.record(t, strings.Repeat("f", 64), "stale:edge")
+
+	if pending := f.pending(t); len(pending) != 1 {
+		t.Fatalf("a stale digest was recorded: %+v", pending)
+	}
+
+	f.record(t, f.sha, "org.example:lib")
+
+	rows := f.dependents(t, "org.example:lib")
+	if len(rows) != 1 || rows[0].ID != f.entry.ID || rows[0].Name != "com.acme:app" || rows[0].CachePath != f.entry.CacheKey {
+		t.Fatalf("dependents %+v", rows)
+	}
+
+	if pending := f.pending(t); len(pending) != 0 {
+		t.Fatalf("pending after reading: %+v", pending)
+	}
+}
+
+// The upstream pom changed and the cache was filled again: the entry is listed
+// for another read until its edges are replaced, and eviction takes them away.
+func TestPackageDependenciesOfProxyRefillAndEviction(t *testing.T) {
+	f := newProxyDepsFixture(t)
+	f.record(t, f.sha, "org.example:lib")
+
+	sha2 := strings.Repeat("9", 64)
+	f.fill(t, sha2)
+
+	if pending := f.pending(t); len(pending) != 1 || pending[0].SHA256 != sha2 {
+		t.Fatalf("pending after a refill: %+v", pending)
+	}
+
+	f.record(t, sha2, "org.example:other")
+
+	if pending := f.pending(t); len(pending) != 0 {
+		t.Fatalf("pending after the second read: %+v", pending)
+	}
+
+	if rows := f.dependents(t, "org.example:lib"); len(rows) != 0 {
+		t.Fatalf("an edge of the old pom survived: %+v", rows)
+	}
+
+	if err := f.pg.DeleteProxyCacheEntry(context.Background(), f.repo, f.entry.CacheKey); err != nil {
+		t.Fatal(err)
+	}
+
+	if rows := f.dependents(t, "org.example:other"); len(rows) != 0 {
+		t.Fatalf("dependents of an evicted entry: %+v", rows)
 	}
 }

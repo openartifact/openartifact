@@ -62,8 +62,9 @@ type mockDB struct {
 	members    map[string][]*models.RepositoryGroupMember // by group repository id
 	err        error
 
-	dependents    []models.PackageDependent
-	dependentOpts models.PackageDependentsOptions
+	dependents        []models.PackageDependent
+	incompleteSources int
+	dependentOpts     models.PackageDependentsOptions
 
 	lastPage, lastLimit int
 }
@@ -149,6 +150,10 @@ func (m *mockDB) ListPackageDependents(_ context.Context, opts models.PackageDep
 	}
 
 	return m.dependents[min(opts.Offset, len(m.dependents)):min(opts.Offset+opts.Limit, len(m.dependents))], nil
+}
+
+func (m *mockDB) CountIncompletePackageDependencySources(context.Context, string) (int, error) {
+	return m.incompleteSources, m.err
 }
 
 func (m *mockDB) ListComponentsByRepo(_ context.Context, _, _ string, page, limit int) ([]*models.Component, int, error) {

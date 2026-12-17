@@ -146,6 +146,8 @@
   "artifact.dependents.unspecified": "définie ailleurs",
   "artifact.dependents.empty": "Aucun dépendant trouvé",
   "artifact.dependents.emptyHint": "Aucun pom stocké ou en cache dans ce dépôt ne déclare de dépendance vers ce paquet. Seules les dépendances directes sont lues, et les pom stockés auparavant apparaissent une fois lus par la tâche d’arrière-plan.",
+  "artifact.dependents.incomplete": "{count} POM de ce dépôt n'ont pas pu être lus entièrement ; il se peut donc que des dépendants manquent dans cette liste.",
+  "artifact.dependents.emptyHintIncomplete": "Aucun POM lisible ne déclare de dépendance à ce paquet, mais certains POM n'ont pas pu être lus entièrement ; il peut donc encore avoir des dépendants.",
   "artifact.security.summary": "Résultats d'analyse",
   "artifact.security.unscanned": "Non analysée.",
   "artifact.security.unscannedHint": "Les scanners de vulnérabilités, de licences et de secrets s'exécutent à l'envoi lorsqu'ils sont installés sur le serveur. Demandez à un administrateur de les activer, ou lancez une analyse depuis la page Sécurité.",

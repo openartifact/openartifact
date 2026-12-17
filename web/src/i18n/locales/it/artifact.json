@@ -146,6 +146,8 @@
   "artifact.dependents.unspecified": "definita altrove",
   "artifact.dependents.empty": "Nessun dipendente trovato",
   "artifact.dependents.emptyHint": "Nessun pom archiviato o in cache in questo repository dichiara una dipendenza da questo pacchetto. Vengono lette solo le dipendenze dirette e i pom archiviati in precedenza compaiono dopo che il processo in background li ha letti.",
+  "artifact.dependents.incomplete": "{count} POM di questo repository non hanno potuto essere letti per intero, quindi questo elenco potrebbe non includere alcuni dipendenti.",
+  "artifact.dependents.emptyHintIncomplete": "Nessun POM leggibile dichiara una dipendenza da questo pacchetto, ma alcuni POM non hanno potuto essere letti per intero, quindi potrebbe avere ancora dipendenti.",
   "artifact.security.summary": "Risultati della scansione",
   "artifact.security.unscanned": "Non analizzato.",
   "artifact.security.unscannedHint": "Gli scanner di vulnerabilità, licenze e segreti vengono eseguiti al caricamento se sono installati sul server. Chiedi a un amministratore di attivarli, oppure avvia una scansione dalla pagina Sicurezza.",
