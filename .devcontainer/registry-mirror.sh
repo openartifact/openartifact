@@ -22,11 +22,29 @@ set -euo pipefail
 
 here=$(cd "$(dirname "$0")" && pwd)
 
+# dotenv_value prints the value $1 of a .env line as Compose reads it: quotes,
+# their escapes and a trailing comment are removed. It is only ever text: nothing
+# is executed, and $VAR is not expanded.
+dotenv_value() {
+	local value=$1
+	local double='^"(([^"\]|\\.)*)"'
+	local single="^'(([^'\\]|\\\\.)*)'"
+	value=${value#"${value%%[![:space:]]*}"}
+	if [[ "$value" =~ $double ]]; then
+		sed 's/\\\(["\$]\)/\1/g' <<<"${BASH_REMATCH[1]}"
+	elif [[ "$value" =~ $single ]]; then
+		sed "s/\\\\'/'/g" <<<"${BASH_REMATCH[1]}"
+	else
+		value=${value%%[[:space:]]#*}
+		printf '%s\n' "${value%"${value##*[![:space:]]}"}"
+	fi
+}
+
 # Read the OA_REGISTRY_* lines of .env without executing it.
 if [ -f "$here/.env" ]; then
-	while IFS='=' read -r key value; do
-		case "$key" in
-		OA_REGISTRY_*) export "$key=${value%$'\r'}" ;;
+	while IFS= read -r line || [ -n "$line" ]; do
+		case "$line" in
+		OA_REGISTRY_*=*) export "${line%%=*}=$(dotenv_value "${line#*=}")" ;;
 		esac
 	done <"$here/.env"
 fi
