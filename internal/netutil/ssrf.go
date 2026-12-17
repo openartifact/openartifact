@@ -401,6 +401,10 @@ type ClientOptions struct {
 	// hop, is reached directly and checked where the connection is made. Nil
 	// sends every host through the proxy. Ignored without EnvProxy.
 	ProxyHosts *ProxyHosts
+	// ProxyFunc, with EnvProxy, replaces http.ProxyFromEnvironment as the
+	// choice of the forward proxy for a request, which tests use because the
+	// environment is read only once per process. Nil reads the environment.
+	ProxyFunc func(*http.Request) (*url.URL, error)
 }
 
 // SafeHTTPClientWithOptions is SafeHTTPClient with the exceptions in opts.
@@ -418,7 +422,12 @@ func NewUpstreamClient(timeout, responseHeaderTimeout, stallTimeout time.Duratio
 func newSafeHTTPClient(timeout, responseHeaderTimeout, stallTimeout time.Duration, opts ClientOptions) *http.Client {
 	var proxy func(*http.Request) (*url.URL, error)
 	if opts.EnvProxy {
-		proxy = selectedProxy(http.ProxyFromEnvironment, opts.ProxyHosts)
+		env := opts.ProxyFunc
+		if env == nil {
+			env = http.ProxyFromEnvironment
+		}
+
+		proxy = selectedProxy(env, opts.ProxyHosts)
 	}
 
 	return newSafeHTTPClientProxy(timeout, responseHeaderTimeout, stallTimeout, opts, proxy)
@@ -441,6 +450,58 @@ func selectedProxy(proxy func(*http.Request) (*url.URL, error), hosts *ProxyHost
 	}
 }
 
+// proxyChoiceKey carries, in a request's context, the forward proxy chosen for
+// that request (a *url.URL, nil for none).
+type proxyChoiceKey struct{}
+
+// proxyChoiceTransport picks the forward proxy of each request itself, before
+// the transport runs, and hands the choice down in the request's context. The
+// transport's proxy function reads it back, and so does its dialer: the proxy
+// is dialled without the address filter only for a request that was sent
+// through it. A dial that merely has the proxy's address (a redirect to
+// "http://proxy.corp.example:3128/" that the host list or NO_PROXY sends
+// direct) is an ordinary direct connection and stays filtered.
+type proxyChoiceTransport struct {
+	base   *http.Transport
+	choose func(*http.Request) (*url.URL, error)
+}
+
+// routeThroughProxy makes tr send each request through the proxy choose picks
+// for it (nil: directly), and dial that proxy with the operator's unfiltered
+// dialer. filtered is the dialer for everything else.
+func routeThroughProxy(tr *http.Transport, filtered *net.Dialer, choose func(*http.Request) (*url.URL, error)) http.RoundTripper {
+	// The operator chose the proxy: no address filter on its address.
+	operator := &net.Dialer{Timeout: 10 * time.Second}
+
+	tr.Proxy = func(req *http.Request) (*url.URL, error) {
+		u, _ := req.Context().Value(proxyChoiceKey{}).(*url.URL)
+
+		return u, nil
+	}
+	tr.DialContext = func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if u, _ := ctx.Value(proxyChoiceKey{}).(*url.URL); u != nil && strings.EqualFold(proxyDialAddress(u), addr) {
+			return operator.DialContext(ctx, network, addr)
+		}
+
+		return filtered.DialContext(ctx, network, addr)
+	}
+
+	return &proxyChoiceTransport{base: tr, choose: choose}
+}
+
+func (t *proxyChoiceTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	u, err := t.choose(req)
+	if err != nil {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+
+		return nil, err
+	}
+
+	return t.base.RoundTrip(req.WithContext(context.WithValue(req.Context(), proxyChoiceKey{}, u)))
+}
+
 // newSafeHTTPClientProxy builds the client with proxy choosing the forward
 // proxy per request (nil: none).
 func newSafeHTTPClientProxy(
@@ -450,26 +511,8 @@ func newSafeHTTPClientProxy(
 		Timeout: 10 * time.Second,
 		Control: func(_, address string, _ syscall.RawConn) error { return dialControlWith(address, opts.AllowPrivate) },
 	}
-	dial := d.DialContext
-
-	var proxyFn func(*http.Request) (*url.URL, error)
-	if proxy != nil {
-		proxies := &proxySet{}
-		// The operator chose the proxy: no address filter on its address.
-		operator := &net.Dialer{Timeout: 10 * time.Second}
-		proxyFn = refuseBlockedLiteral(trackProxy(proxy, proxies), opts.AllowPrivate)
-		dial = func(ctx context.Context, n, a string) (net.Conn, error) {
-			if proxies.has(a) {
-				return operator.DialContext(ctx, n, a)
-			}
-
-			return d.DialContext(ctx, n, a)
-		}
-	}
-
 	tr := &http.Transport{
-		Proxy:                 proxyFn,
-		DialContext:           dial,
+		DialContext:           d.DialContext,
 		TLSClientConfig:       tlsConfigFor(opts.RootCAs),
 		DisableKeepAlives:     opts.DisableKeepAlives,
 		TLSHandshakeTimeout:   10 * time.Second,
@@ -484,8 +527,11 @@ func newSafeHTTPClientProxy(
 		},
 	}
 	var rt http.RoundTripper = tr
+	if proxy != nil {
+		rt = routeThroughProxy(tr, d, refuseBlockedLiteral(proxy, opts.AllowPrivate))
+	}
 	if stallTimeout > 0 {
-		rt = &stallTransport{base: tr, stall: stallTimeout}
+		rt = &stallTransport{base: rt, stall: stallTimeout}
 	}
 	return &http.Client{
 		Timeout:   timeout,

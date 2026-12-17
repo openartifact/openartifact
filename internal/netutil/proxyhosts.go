@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
+
+	"golang.org/x/net/idna"
 )
 
 // ErrBadProxyHostPattern is returned for a ProxyHosts pattern that is not a
@@ -26,7 +28,9 @@ var ErrBadProxyHostPattern = errors.New("proxy host pattern must be a host name,
 //
 // Matching ignores case and a trailing dot, never involves the port, and never
 // resolves anything: it looks at the name the request carries, which is also
-// what a forward proxy is given.
+// what a forward proxy is given. Internationalized names are compared in their
+// ASCII (punycode) form, and an IP literal by its address, so "[2001:db8::1]"
+// and "2001:db8:0:0:0:0:0:1" are the same entry.
 type ProxyHosts struct {
 	exact    map[string]struct{}
 	suffixes []string // ".domain", lower case
@@ -74,13 +78,13 @@ func (p *ProxyHosts) Match(host string) bool {
 		return true
 	}
 
-	host = normalizeProxyHost(host)
+	host, isIP := normalizeProxyHost(host)
 	if _, ok := p.exact[host]; ok {
 		return true
 	}
 
 	// An IP literal has no parent domain: "*.0.0.1" must not match 127.0.0.1.
-	if _, err := netip.ParseAddr(host); err == nil {
+	if isIP {
 		return false
 	}
 
@@ -93,38 +97,62 @@ func (p *ProxyHosts) Match(host string) bool {
 	return false
 }
 
-func normalizeProxyHost(host string) string {
-	host = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+// normalizeProxyHost returns the form in which hosts are stored and compared,
+// and whether it is an IP literal: an address in its canonical text (brackets
+// removed, IPv4-mapped IPv6 unmapped), a name in lower case and ASCII.
+func normalizeProxyHost(host string) (string, bool) {
+	host = strings.Trim(strings.ToLower(strings.TrimSpace(host)), "[]")
+	host = strings.TrimSuffix(host, ".")
 
-	return strings.Trim(host, "[]")
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.Unmap().String(), true
+	}
+
+	// A name IDNA refuses (an underscore, say) is kept as it is: it can only
+	// match an entry written the same way.
+	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+		host = ascii
+	}
+
+	return host, false
 }
+
+// badProxyHostChars cannot appear in a host name pattern: a port, scheme, path,
+// credentials, another wildcard or white space is a configuration error.
+const badProxyHostChars = "*:/@?#\\ \t"
 
 // parseProxyHostPattern returns the normalized host (for a suffix pattern,
 // ".domain") and whether the pattern is a suffix.
 func parseProxyHostPattern(raw string) (string, bool, error) {
-	p := normalizeProxyHost(raw)
-	if p == "" {
-		return "", false, fmt.Errorf("%w: %q", ErrBadProxyHostPattern, raw)
-	}
-
-	if _, err := netip.ParseAddr(p); err == nil {
-		return p, false, nil
-	}
-
+	p := strings.TrimSpace(raw)
 	suffix := false
 
 	switch {
 	case strings.HasPrefix(p, "*."):
-		p, suffix = p[1:], true
+		p, suffix = p[2:], true
 	case strings.HasPrefix(p, "."):
-		suffix = true
+		p, suffix = p[1:], true
 	}
 
-	name := strings.TrimPrefix(p, ".")
-	if name == "" || strings.HasPrefix(name, ".") || strings.Contains(name, "..") ||
-		strings.ContainsAny(name, "*:/@?#\\ \t") {
+	name, isIP := normalizeProxyHost(p)
+	if isIP && !suffix {
+		return name, false, nil
+	}
+
+	// Checked before and after normalization: IDNA may map a look-alike
+	// character onto one of these.
+	if strings.ContainsAny(p, badProxyHostChars) {
 		return "", false, fmt.Errorf("%w: %q", ErrBadProxyHostPattern, raw)
 	}
 
-	return p, suffix, nil
+	if name == "" || strings.HasPrefix(name, ".") || strings.Contains(name, "..") ||
+		strings.ContainsAny(name, badProxyHostChars) {
+		return "", false, fmt.Errorf("%w: %q", ErrBadProxyHostPattern, raw)
+	}
+
+	if suffix {
+		name = "." + name
+	}
+
+	return name, suffix, nil
 }

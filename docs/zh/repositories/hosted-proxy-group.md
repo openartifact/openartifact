@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: e5769f2d05f0582ae869fefd7a6c1373fbc726c376056dd3e59daf48b55fb97a -->
+<!-- English source sha256: 6477b8c0014016cd3b89a9f5fb081e7d3220bc702e1769860421a6693128fd82 -->
 
 # 托管、代理与组合仓库
 
@@ -492,10 +492,14 @@ NO_PROXY=localhost,.corp.example
 ```sh
 OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true
 OPENARTIFACT_PROXY_UPSTREAM_PROXY_HOSTS=repo.corp.example,*.pkgs.corp.example
+HTTPS_PROXY=http://proxy.corp.example:3128
+HTTP_PROXY=http://proxy.corp.example:3128
+NO_PROXY=localhost
 ```
 
-- 每个条目是主机名或 IP 字面量(只匹配该主机),或 `*.domain`、`.domain`(`domain` 下任意层级的子域名,但不含 `domain` 本身;要包含它请另外列出)。匹配忽略大小写和端口。带有 scheme、路径、端口或其他通配符的条目属于配置错误。
-- 只有列出的主机使用代理,而 `NO_PROXY` 仍会让列出的主机直接连接。其他所有主机都直接抓取,检查方式与没有代理的服务端相同:名称由本机解析,保存仓库时会拒绝无法解析或私有的主机,建立连接时还会再次检查地址。
+- 每个条目是主机名或 IP 字面量(只匹配该主机),或 `*.domain`、`.domain`(`domain` 下任意层级的子域名,但不含 `domain` 本身;要包含它请另外列出)。匹配忽略大小写和端口,按地址比较 IP 字面量(`2001:4860:4860::8888` 与 `[2001:4860:4860:0:0:0:0:8888]` 是同一个条目),国际化主机名则按其 ASCII(punycode)形式比较。带有 scheme、路径、端口或其他通配符的条目属于配置错误。
+- 只有列出的主机使用代理,而 `NO_PROXY` 仍会让列出的主机直接连接:列表决定哪些主机有资格使用代理,`NO_PROXY` 随后照常对这些主机生效。因此列出的主机不得同时匹配 `NO_PROXY`。若 `NO_PROXY=localhost,.corp.example`(如上面的示例),列出的 `repo.corp.example` 和 `*.pkgs.corp.example` 会被直接抓取,所以该示例只保留 `localhost`。
+- 其他所有主机都直接抓取,检查方式与没有代理的服务端相同:名称由本机解析,保存仓库时会拒绝无法解析或私有的主机,建立连接时还会再次检查地址。
 - 该规则按每个请求自己的主机生效,重定向也一样:列出的主机重定向到未列出的主机时,后续请求直接连接,反之亦然。registry 令牌请求和 Go 校验和数据库中继同样适用。
 - 该列表需要 `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true`,否则被忽略。为空(默认)则保持所有上游都经代理的行为。它在服务端启动时读取。
 - 上面的安全提示只适用于列出的主机:对它们而言,代理的出站策略就是 SSRF 边界。

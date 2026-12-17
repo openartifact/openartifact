@@ -144,9 +144,11 @@ type Service struct {
 	// proxyHosts, with envProxy, limits the forward proxy to the hosts it
 	// matches (nil: all); the other hosts are fetched directly.
 	proxyHosts *netutil.ProxyHosts
-	flights    flightGroup
-	trusted    *middleware.TrustedProxies // proxies whose X-Forwarded-For names the client of a cache fill
-	tokens     tokenCache                 // docker upstream bearer tokens
+	// proxyFunc replaces http.ProxyFromEnvironment when set (tests).
+	proxyFunc func(*http.Request) (*url.URL, error)
+	flights   flightGroup
+	trusted   *middleware.TrustedProxies // proxies whose X-Forwarded-For names the client of a cache fill
+	tokens    tokenCache                 // docker upstream bearer tokens
 
 	// baseURL is BASE_URL when the operator set one, "" otherwise; read it
 	// through publicBase (the origin rewritten metadata points at).
@@ -216,7 +218,7 @@ var renderIDs atomic.Uint64 //nolint:gochecknoglobals // process-wide counter
 // client: blocked destination addresses are refused at dial time and on every
 // redirect hop.
 func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore) *Service {
-	client := upstreamClient(DefaultUpstreamStallTimeout, false, nil)
+	client := upstreamClient(DefaultUpstreamStallTimeout, false, nil, nil)
 
 	s := &Service{
 		renderID:  renderIDs.Add(1),
@@ -238,16 +240,19 @@ func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore
 	return s.WithGoSumdbHosts([]string{sumdbName})
 }
 
-func upstreamClient(stall time.Duration, envProxy bool, hosts *netutil.ProxyHosts) *http.Client {
+func upstreamClient(
+	stall time.Duration, envProxy bool, hosts *netutil.ProxyHosts, proxyFunc func(*http.Request) (*url.URL, error),
+) *http.Client {
 	return telemetry.WrapClient(netutil.NewUpstreamClient(
-		fetchTimeout, responseHeaderTimeout, stall, netutil.ClientOptions{EnvProxy: envProxy, ProxyHosts: hosts},
+		fetchTimeout, responseHeaderTimeout, stall,
+		netutil.ClientOptions{EnvProxy: envProxy, ProxyHosts: hosts, ProxyFunc: proxyFunc},
 	))
 }
 
 // resetClient rebuilds the upstream client from the service's settings and
 // hands it to the checksum database client too.
 func (s *Service) resetClient() *Service {
-	s.client = upstreamClient(s.stall, s.envProxy, s.proxyHosts)
+	s.client = upstreamClient(s.stall, s.envProxy, s.proxyHosts, s.proxyFunc)
 	if s.sumdb != nil {
 		s.sumdb.client = s.client
 		s.sumdb.envProxy = s.envProxy
