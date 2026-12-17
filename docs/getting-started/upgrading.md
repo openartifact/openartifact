@@ -39,10 +39,10 @@ make docker-up                         # rebuilds the image and recreates the co
 
 #### Move a PostgreSQL 18 volume to PostgreSQL 19
 
-Since 0.27.0 the compose file runs `postgres:19-alpine`. PostgreSQL 19 does not start on a data directory written by 18: the `postgres` container exits and OpenArtifact waits for it. Your data is intact in the `postgres_data` volume; it just needs a dump and restore into a 19 cluster. Run this in the checkout, with the same `docker/.env`. Compose names the volume `<project>_postgres_data`, and the project is `docker` by default (the directory of the compose file), so the commands below use `docker_postgres_data`. Check with `docker volume ls`.
+Since 0.27.0 the compose file runs `postgres:19-alpine`. PostgreSQL 19 does not start on a data directory written by 18: the `postgres` container exits and OpenArtifact waits for it. Your data is intact in the `postgres_data` volume; it just needs a dump and restore into a 19 cluster. Save the commands below as a script and run it with `sh` from the checkout, with the same `docker/.env`: pasted into an interactive shell, `set -e` would close the shell at the first error. Compose names the volume `<project>_postgres_data`, and the project is `docker` by default (the directory of the compose file), so the commands below use `docker_postgres_data`. Check with `docker volume ls`.
 
 ```sh
-set -eu   # stop at the first failing step
+set -euC  # stop at the first failing step; never overwrite a file
 umask 077 # the dump and the copy hold all data and the password hashes
 C="docker compose -f docker/docker-compose.yml --env-file docker/.env"
 VOL=docker_postgres_data
@@ -62,7 +62,7 @@ tail -n 3 pg18-dump.sql | grep -q 'PostgreSQL database cluster dump complete'
 
 # 3. Keep a checked copy of the old volume, then replace it with an empty one.
 docker run --rm -v "$VOL":/v:ro -v "$PWD":/b docker.io/alpine sh -c \
-  "umask 077 && tar czf /b/pg18-volume.tgz -C /v . && tar tzf /b/pg18-volume.tgz >/dev/null \
+  "test ! -e /b/pg18-volume.tgz && umask 077 && tar czf /b/pg18-volume.tgz -C /v . && tar tzf /b/pg18-volume.tgz >/dev/null \
    && chown $(id -u):$(id -g) /b/pg18-volume.tgz"
 docker volume rm "$VOL"
 
@@ -72,18 +72,19 @@ $C up -d postgres
 until $C exec -T postgres pg_isready -q -h 127.0.0.1 -U "$PGUSER"; do sleep 1; done
 
 # 5. Restore, stopping at the first error. The new cluster already has your
-#    user, which cannot drop or create itself: leave those two statements out.
-sed -e "/^DROP ROLE IF EXISTS \"\{0,1\}$PGUSER\"\{0,1\};\$/d" \
-    -e "/^CREATE ROLE \"\{0,1\}$PGUSER\"\{0,1\};\$/d" pg18-dump.sql |
-  $C exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U "$PGUSER" -d postgres
+#    user, which cannot drop or create itself: leave those two statements out
+#    (pg_dumpall quotes the name only when it needs quoting).
+grep -vxF -e "DROP ROLE IF EXISTS $PGUSER;" -e "DROP ROLE IF EXISTS \"$PGUSER\";" \
+          -e "CREATE ROLE $PGUSER;" -e "CREATE ROLE \"$PGUSER\";" pg18-dump.sql > pg18-restore.sql
+$C exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U "$PGUSER" -d postgres < pg18-restore.sql
 
 # 6. Start OpenArtifact.
 make docker-up
 ```
 
-- Each step stops the procedure when it fails. Nothing is removed before the dump is complete and the copy of the volume can be read.
-- If the restore stops with an error, don't start OpenArtifact. Fix the cause (often a full disk), then run steps 4 and 5 again: the dump drops and recreates the databases, so a second run starts clean.
-- `pg18-dump.sql` and `pg18-volume.tgz` are readable only by you. Check the data before you delete them: sign in and open a repository.
+- Each step stops the script when it fails. Nothing is removed before the dump is complete and the copy of the volume can be read. The script also stops rather than overwrite a `pg18-dump.sql`, `pg18-restore.sql` or `pg18-volume.tgz` left by an earlier run: move them away first.
+- If the restore stops with an error, don't start OpenArtifact. Fix the cause (often a full disk), then run the `$C up`, the wait and the `psql` line of steps 4 and 5 again, after the variables at the top: the dump drops and recreates the databases, so a second run starts clean.
+- `pg18-dump.sql`, `pg18-restore.sql` and `pg18-volume.tgz` are readable only by you. Check the data before you delete them: sign in and open a repository.
 - The `artifacts_data` volume is not touched.
 
 To stay on PostgreSQL 18 instead, change the `postgres` service image in `docker/docker-compose.yml` to `docker.io/postgres:18-alpine` and run `make docker-up`. Your volume starts as before; no dump is needed. Pin it again in later upgrades, because the checkout of a new version carries `postgres:19-alpine`.

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 7ea9347530f5c3083baf0e9e0573e7f9fea6821961a8c9e1666f7e20df313f0f -->
+<!-- English source sha256: dc935009ba87f392e2c0ac38077393db1f2dc6fb87dbf40640745341d70ea7eb -->
 
 # 升级
 
@@ -43,10 +43,10 @@ make docker-up                         # rebuilds the image and recreates the co
 
 #### 把 PostgreSQL 18 卷迁移到 PostgreSQL 19
 
-从 0.27.0 起,compose 文件运行 `postgres:19-alpine`。PostgreSQL 19 无法启动由 18 写入的数据目录:`postgres` 容器会退出,OpenArtifact 一直等待它。你的数据完好地保存在 `postgres_data` 卷中,只需要导出再恢复到 19 集群。在检出目录中运行,使用同一个 `docker/.env`。Compose 把卷命名为 `<项目>_postgres_data`,项目名默认为 `docker`(compose 文件所在目录),所以下面的命令使用 `docker_postgres_data`。可用 `docker volume ls` 确认。
+从 0.27.0 起,compose 文件运行 `postgres:19-alpine`。PostgreSQL 19 无法启动由 18 写入的数据目录:`postgres` 容器会退出,OpenArtifact 一直等待它。你的数据完好地保存在 `postgres_data` 卷中,只需要导出再恢复到 19 集群。把下面的命令保存为脚本,在检出目录中用 `sh` 运行,使用同一个 `docker/.env`:如果粘贴到交互式 shell 中,`set -e` 会在第一个错误时关闭该 shell。Compose 把卷命名为 `<项目>_postgres_data`,项目名默认为 `docker`(compose 文件所在目录),所以下面的命令使用 `docker_postgres_data`。可用 `docker volume ls` 确认。
 
 ```sh
-set -eu   # 任何一步失败就停止
+set -euC  # 任何一步失败就停止;绝不覆盖已有文件
 umask 077 # 导出文件和卷备份包含全部数据和密码哈希
 C="docker compose -f docker/docker-compose.yml --env-file docker/.env"
 VOL=docker_postgres_data
@@ -65,7 +65,7 @@ tail -n 3 pg18-dump.sql | grep -q 'PostgreSQL database cluster dump complete'
 
 # 3. 备份旧卷并检查备份可读,然后用空卷替换它。
 docker run --rm -v "$VOL":/v:ro -v "$PWD":/b docker.io/alpine sh -c \
-  "umask 077 && tar czf /b/pg18-volume.tgz -C /v . && tar tzf /b/pg18-volume.tgz >/dev/null \
+  "test ! -e /b/pg18-volume.tgz && umask 077 && tar czf /b/pg18-volume.tgz -C /v . && tar tzf /b/pg18-volume.tgz >/dev/null \
    && chown $(id -u):$(id -g) /b/pg18-volume.tgz"
 docker volume rm "$VOL"
 
@@ -75,18 +75,18 @@ $C up -d postgres
 until $C exec -T postgres pg_isready -q -h 127.0.0.1 -U "$PGUSER"; do sleep 1; done
 
 # 5. 恢复,遇到第一个错误就停止。新集群中已经有你的用户,它不能删除或创建自己:
-#    去掉这两条语句。
-sed -e "/^DROP ROLE IF EXISTS \"\{0,1\}$PGUSER\"\{0,1\};\$/d" \
-    -e "/^CREATE ROLE \"\{0,1\}$PGUSER\"\{0,1\};\$/d" pg18-dump.sql |
-  $C exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U "$PGUSER" -d postgres
+#    去掉这两条语句(pg_dumpall 只在需要时给名称加引号)。
+grep -vxF -e "DROP ROLE IF EXISTS $PGUSER;" -e "DROP ROLE IF EXISTS \"$PGUSER\";" \
+          -e "CREATE ROLE $PGUSER;" -e "CREATE ROLE \"$PGUSER\";" pg18-dump.sql > pg18-restore.sql
+$C exec -T postgres psql -X -q -v ON_ERROR_STOP=1 -U "$PGUSER" -d postgres < pg18-restore.sql
 
 # 6. 启动 OpenArtifact。
 make docker-up
 ```
 
-- 任何一步失败,整个过程都会停止。在导出完整、卷备份可读之前,不会删除任何东西。
-- 如果恢复因错误而停止,不要启动 OpenArtifact。先排除原因(通常是磁盘已满),再重新运行第 4 步和第 5 步:导出文件会先删除再重建数据库,所以第二次运行从干净状态开始。
-- `pg18-dump.sql` 和 `pg18-volume.tgz` 只有你能读取。确认数据无误后再删除它们:登录并打开一个仓库。
+- 任何一步失败,脚本都会停止。在导出完整、卷备份可读之前,不会删除任何东西。如果之前的运行留下了 `pg18-dump.sql`、`pg18-restore.sql` 或 `pg18-volume.tgz`,脚本会停止而不是覆盖它们:请先把它们移走。
+- 如果恢复因错误而停止,不要启动 OpenArtifact。先排除原因(通常是磁盘已满),然后在设置好顶部的变量后,重新运行第 4 步和第 5 步中的 `$C up`、等待和 `psql` 这几行:导出文件会先删除再重建数据库,所以第二次运行从干净状态开始。
+- `pg18-dump.sql`、`pg18-restore.sql` 和 `pg18-volume.tgz` 只有你能读取。确认数据无误后再删除它们:登录并打开一个仓库。
 - `artifacts_data` 卷不受影响。
 
 如果想继续使用 PostgreSQL 18,把 `docker/docker-compose.yml` 中 `postgres` 服务的镜像改为 `docker.io/postgres:18-alpine`,然后运行 `make docker-up`。卷照常启动,无需导出。之后升级时需要再次固定它,因为新版本的检出目录带有 `postgres:19-alpine`。
