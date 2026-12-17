@@ -37,7 +37,7 @@ describe('ProjectUsageTab', () => {
     const wrapper = await mountTab(USAGE)
     expect(String(spy.mock.calls[0]![0])).toBe('/api/v1/projects/p/usage')
     expect(wrapper.find('[data-testid="usage-size"]').text()).toContain('9.0 GB')
-    expect(wrapper.find('[data-testid="usage-size"]').text()).toContain('10.0 GB')
+    expect(wrapper.find('[data-testid="usage-metered"]').text()).toContain('9.0 GB of 10.0 GB')
     expect(wrapper.find('[data-testid="size-bar"]').classes()).toContain('bg-warning')
     expect(wrapper.find('[data-testid="count-bar"]').exists()).toBe(false)
 
@@ -47,12 +47,18 @@ describe('ProjectUsageTab', () => {
     expect(rows[1]!.find('[data-testid="usage-limit"]').text()).toBe('Not metered')
   })
 
-  it('shows the proxy cache apart from the metered size', async () => {
+  it('adds the proxy cache to the total but not to the metered size', async () => {
     const [hosted, proxy] = USAGE.repositories
     const wrapper = await mountTab({ ...USAGE, cache_size_bytes: 3 * GB, repositories: [hosted, { ...proxy, size_bytes: 3 * GB }] })
-    expect(wrapper.find('[data-testid="usage-size"]').text()).toContain('9.0 GB')
+    expect(wrapper.find('[data-testid="usage-size"]').text()).toBe('12.0 GB')
+    expect(wrapper.find('[data-testid="usage-metered"]').text()).toContain('9.0 GB of 10.0 GB')
     expect(wrapper.find('[data-testid="usage-cache-size"]').text()).toContain('3.0 GB')
     expect(wrapper.findAll('[data-testid="usage-row"]')[1]!.text()).toContain('3.0 GB')
+  })
+
+  it('shows the cache size as the total of a project that only has proxies', async () => {
+    const wrapper = await mountTab({ project: 'p', size_bytes: 0, cache_size_bytes: 3 * GB, artifact_count: 0, quota: { enforced: false }, repositories: [] })
+    expect(wrapper.find('[data-testid="usage-size"]').text()).toBe('3.0 GB')
   })
 
   it('says nothing about a cache when there is none', async () => {

@@ -83,11 +83,13 @@ type ProjectUsage struct {
 
 // ProjectStats is what the project list shows next to each project: direct
 // members, live usage (the sum of its repositories' counters, trashed ones
-// included, as ProjectUsage) and the size ceiling (0: no quota).
+// included, as ProjectUsage), the size of the proxy caches on top of it and the
+// size ceiling (0: no quota).
 type ProjectStats struct {
-	MemberCount  int
-	SizeBytes    int64
-	MaxSizeBytes int64
+	MemberCount    int
+	SizeBytes      int64
+	CacheSizeBytes int64
+	MaxSizeBytes   int64
 }
 
 // Quota scopes of QuotaOverview.

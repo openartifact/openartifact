@@ -99,7 +99,7 @@ A self-created project:
 - accepts only `name`, `display_name` and `description`; a request with `owner` or any policy field is answered with 403;
 - starts with the default policy: hosted repositories only, all formats, repository name prefix `<slug>-`, no public repositories, at most 50 repositories, token TTL cap of 365 days. The owner cannot change these; a global admin can. The policy is enforced when non-admins [create or transfer repositories](#repository-self-service).
 
-`GET /api/v1/projects` returns `can_create` (admin, or self-creation on) so clients can show or hide the create action. Each project of the list also carries `member_count` (direct members), `usage.size_bytes` (the sum of its repositories' counters) and, when a size limit is set, `quota.limit_bytes`, computed for the whole list with grouped queries; `q` keeps the projects whose name, slug or display name contains it.
+`GET /api/v1/projects` returns `can_create` (admin, or self-creation on) so clients can show or hide the create action. Each project of the list also carries `member_count` (direct members), `usage.size_bytes` (the sum of its repositories' counters), `usage.cache_size_bytes` (the size of its proxy caches, which quotas do not count) and, when a size limit is set, `quota.limit_bytes`, computed for the whole list with grouped queries; `q` keeps the projects whose name, slug or display name contains it.
 
 ## Project tokens
 
@@ -120,7 +120,7 @@ A project token is a CI credential that belongs to one project. Each token is a 
 
 A project can carry a **storage quota**: a ceiling on the total size and artifact count of all the repositories it owns, set by a global admin (`PUT /projects/{project}/quota`; owners and maintainers can read it, not change it). It sits on top of the per-repository quotas: an upload must fit the repository's own limit **and** the project's, and a repository limit cannot exceed the project limit (setting one above it is `400 validation_failed`; `0`, unlimited, is always accepted and the project ceiling then bounds the repository). Exceeding either is `507 Insufficient Storage` with code `quota_exceeded`. The rules, the counters and the reconcile are described in [Cleanup policies and storage quotas](../repositories/cleanup-and-quotas.md#project-quotas).
 
-Members see the numbers with `GET /projects/{project}/usage`, or in the **Usage** section of the project page: totals, the project quota against its warning threshold and one line per repository. Proxy and group repositories hold no uploaded packages and are shown as not metered; a proxy shows the size of its cache, and the caches are totalled apart from the metered size.
+Members see the numbers with `GET /projects/{project}/usage`, or in the **Usage** section of the project page: totals, the project quota against its warning threshold and one line per repository. Proxy and group repositories hold no uploaded packages and are shown as not metered; a proxy shows the size of its cache. The total size includes the caches; the quota bar does not.
 
 A project can also define **default cleanup policies** (`/projects/{project}/cleanup-policies`; members read, owners and admins write). A default policy applies to every hosted repository of the project that has no enabled cleanup policy of its own; a repository's own enabled policy overrides the defaults. Details: [project default cleanup policies](../repositories/cleanup-and-quotas.md#project-default-cleanup-policies).
 

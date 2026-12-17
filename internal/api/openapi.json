@@ -5262,11 +5262,17 @@
                   "size_bytes": {
                     "type": "integer",
                     "format": "int64",
-                    "description": "Stored size across the project's repositories (trashed ones included)."
+                    "description": "Size of the uploaded packages, which the project quota applies to (trashed repositories included)."
+                  },
+                  "cache_size_bytes": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "Size of the files cached by the project's proxy repositories. Quotas do not count it."
                   }
                 },
                 "required": [
-                  "size_bytes"
+                  "size_bytes",
+                  "cache_size_bytes"
                 ]
               },
               "quota": {

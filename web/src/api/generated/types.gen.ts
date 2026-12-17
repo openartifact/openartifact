@@ -2403,9 +2403,13 @@ export type ProjectListItem = Project & {
     member_count: number;
     usage: {
         /**
-         * Stored size across the project's repositories (trashed ones included).
+         * Size of the uploaded packages, which the project quota applies to (trashed repositories included).
          */
         size_bytes: number;
+        /**
+         * Size of the files cached by the project's proxy repositories. Quotas do not count it.
+         */
+        cache_size_bytes: number;
     };
     /**
      * Absent when the project has no size limit.

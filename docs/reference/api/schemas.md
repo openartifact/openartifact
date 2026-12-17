@@ -1580,7 +1580,8 @@ Includes all fields of [Project](#project).
 | `token_max_ttl_days` | integer | no | Maximum lifetime in days of tokens scoped to this project. 0 means no cap. Minimum: 0. |
 | `updated_at` | string (date-time) | no | - |
 | `usage` | object | yes | - |
-| `usage.size_bytes` | integer (int64) | yes | Stored size across the project's repositories (trashed ones included). |
+| `usage.cache_size_bytes` | integer (int64) | yes | Size of the files cached by the project's proxy repositories. Quotas do not count it. |
+| `usage.size_bytes` | integer (int64) | yes | Size of the uploaded packages, which the project quota applies to (trashed repositories included). |
 
 ### ProjectMember
 

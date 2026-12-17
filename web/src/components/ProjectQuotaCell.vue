@@ -5,12 +5,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
 <!--
-  Stored size of a project in the list, with a bar against the size limit when
-  one is set. Without a limit the project is not metered, which is said in words.
+  Stored size of a project in the list, the proxy caches included. With a size
+  limit a bar shows the metered size against it (quotas do not count the caches,
+  so the full size gets its own line). Without a limit the project is not
+  metered, which is said in words.
 -->
 <template>
   <span v-if="usage?.size_bytes === undefined" class="text-xs text-muted">—</span>
   <div v-else-if="share" class="min-w-32">
+    <p v-if="usage.cache_size_bytes" class="text-xs tabular-nums text-foreground" :title="cacheHint" data-testid="project-stored-size">{{ formatBytes(storedSize(usage)) }}</p>
     <p class="text-xs tabular-nums text-foreground">
       {{ formatBytes(usage.size_bytes ?? 0) }}
       <span class="text-muted">{{ tp('projects.usage.sizeOfLimit', { limit: formatBytes(quota?.limit_bytes ?? 0) }) }}</span>
@@ -30,8 +33,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       {{ tp('projects.usage.percentUsed', { n: share.percent }) }}
     </p>
   </div>
-  <p v-else class="text-xs tabular-nums text-foreground">
-    {{ formatBytes(usage.size_bytes ?? 0) }}
+  <p v-else class="text-xs tabular-nums text-foreground" :title="cacheHint">
+    {{ formatBytes(storedSize(usage)) }}
     <span class="text-muted">· {{ t('projects.list.noQuota') }}</span>
   </p>
 </template>
@@ -40,7 +43,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 import { computed } from 'vue'
 import type { ProjectListItem } from '../api/projects'
 import { formatBytes } from '../lib/quota'
-import { quotaUsage, type QuotaLevel } from '../lib/projectList'
+import { quotaUsage, storedSize, type QuotaLevel } from '../lib/projectList'
 import { t, tp } from '../i18n'
 
 const props = defineProps<{
@@ -49,5 +52,8 @@ const props = defineProps<{
 }>()
 
 const BAR: Record<QuotaLevel, string> = { ok: 'bg-primary', warn: 'bg-warning', full: 'bg-danger' }
+const cacheHint = computed(() =>
+  props.usage?.cache_size_bytes ? tp('projects.usage.cacheSize', { size: formatBytes(props.usage.cache_size_bytes) }) : undefined,
+)
 const share = computed(() => quotaUsage(props.usage?.size_bytes, props.quota?.limit_bytes))
 </script>

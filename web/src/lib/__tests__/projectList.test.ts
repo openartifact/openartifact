@@ -26,7 +26,7 @@ describe('queryProjects', () => {
   const projects = [
     P('beta', { display_name: 'Platform', my_role: 'viewer', repository_count: 9, member_count: 2, created_at: '2024-01-01T00:00:00Z' }),
     P('alpha', { description: 'Billing services', my_role: 'owner', repository_count: 1, member_count: 7, usage: { size_bytes: 50 }, created_at: '2025-01-01T00:00:00Z' }),
-    P('gamma', { my_role: 'maintainer', repository_count: 4, usage: { size_bytes: 500 }, created_at: '2023-01-01T00:00:00Z' }),
+    P('gamma', { my_role: 'maintainer', repository_count: 4, usage: { size_bytes: 0, cache_size_bytes: 500 }, created_at: '2023-01-01T00:00:00Z' }),
   ]
   const names = (q: Partial<typeof BASE> & { sort?: never }) => queryProjects(projects, { ...BASE, ...q }).rows.map((p) => p.name)
 

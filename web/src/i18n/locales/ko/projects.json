@@ -159,7 +159,7 @@
   "projects.usage.title": "프로젝트 사용량",
   "projects.usage.loadFailed": "프로젝트 사용량을 불러오지 못했습니다",
   "projects.usage.size": "저장된 크기",
-  "projects.usage.cacheSize": "프록시 저장소에 캐시된 {size} 별도(할당량에 포함되지 않음)",
+  "projects.usage.cacheSize": "프록시 저장소에 캐시된 {size} 포함(할당량에 포함되지 않음)",
   "projects.usage.artifacts": "아티팩트",
   "projects.usage.sizeOfLimit": "/ {limit}",
   "projects.usage.countOfLimit": "/ {limit}",

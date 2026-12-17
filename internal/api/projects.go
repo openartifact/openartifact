@@ -837,7 +837,7 @@ func projectListItem(base responses.ProjectResponse, st *models.ProjectStats) re
 	}
 
 	item.MemberCount = st.MemberCount
-	item.Usage = responses.ProjectListUsage{SizeBytes: st.SizeBytes}
+	item.Usage = responses.ProjectListUsage{SizeBytes: st.SizeBytes, CacheSizeBytes: st.CacheSizeBytes}
 
 	if st.MaxSizeBytes > 0 {
 		item.Quota = &responses.ProjectListQuota{LimitBytes: st.MaxSizeBytes}

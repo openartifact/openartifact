@@ -125,60 +125,22 @@ func (p *CatalogStore) ReconcileRepoStats(ctx context.Context, batch int, maxAge
 func (p *CatalogStore) computeRepoStats(ctx context.Context, ids []string) (map[string]repoStatsFigures, error) {
 	figures := make(map[string]repoStatsFigures, len(ids))
 
-	if err := p.queryPairs(ctx, packageCountQuery(), ids, func(rows pgx.Rows) error {
-		var (
-			id string
-			n  int64
-		)
-
-		if err := rows.Scan(&id, &n); err != nil {
-			return fmt.Errorf("scan package count: %w", err)
-		}
-
-		f := figures[id]
-		f.packages = n
-		figures[id] = f
-
-		return nil
-	}); err != nil {
+	if err := readFigure(ctx, p, packageCountQuery(), ids, figures, func(f *repoStatsFigures, n int64) { f.packages = n }); err != nil {
 		return nil, fmt.Errorf("count packages: %w", err)
 	}
 
-	if err := p.queryPairs(ctx, proxyCacheSizeQuery(), ids, func(rows pgx.Rows) error {
-		var (
-			id   string
-			size int64
-		)
-
-		if err := rows.Scan(&id, &size); err != nil {
-			return fmt.Errorf("scan proxy cache size: %w", err)
-		}
-
-		f := figures[id]
-		f.cacheSize = size
-		figures[id] = f
-
-		return nil
-	}); err != nil {
+	if err := readFigure(ctx, p, proxyCacheSizeQuery(), ids, figures, func(f *repoStatsFigures, n int64) { f.cacheSize = n }); err != nil {
 		return nil, fmt.Errorf("sum proxy cache sizes: %w", err)
 	}
 
-	if err := p.queryPairs(ctx, lastPublishedQuery(), ids, func(rows pgx.Rows) error {
-		var (
-			id string
-			at *time.Time
-		)
-
-		if err := rows.Scan(&id, &at); err != nil {
-			return fmt.Errorf("scan last published time: %w", err)
-		}
-
-		f := figures[id]
-		f.lastPublished = at
-		figures[id] = f
-
-		return nil
-	}); err != nil {
+	if err := readFigure(
+		ctx,
+		p,
+		lastPublishedQuery(),
+		ids,
+		figures,
+		func(f *repoStatsFigures, at *time.Time) { f.lastPublished = at },
+	); err != nil {
 		return nil, fmt.Errorf("load last published times: %w", err)
 	}
 
@@ -194,6 +156,29 @@ func (p *CatalogStore) computeRepoStats(ctx context.Context, ids []string) (map[
 	}
 
 	return figures, nil
+}
+
+// readFigure runs a statement that yields (repository id, value) rows for the
+// repositories and stores every value in the figures of its repository.
+func readFigure[T any](ctx context.Context, p *CatalogStore, query string, ids []string, figures map[string]repoStatsFigures,
+	set func(*repoStatsFigures, T),
+) error {
+	return p.queryPairs(ctx, query, ids, func(rows pgx.Rows) error {
+		var (
+			id    string
+			value T
+		)
+
+		if err := rows.Scan(&id, &value); err != nil {
+			return fmt.Errorf("scan: %w", err)
+		}
+
+		f := figures[id]
+		set(&f, value)
+		figures[id] = f
+
+		return nil
+	})
 }
 
 // queryPairs runs a statement taking the repository ids as $1 and hands every

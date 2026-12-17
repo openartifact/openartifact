@@ -5,9 +5,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
 <!--
-  Usage of a project for every member: totals (the proxy caches apart, quotas do
-  not count them), the project quota against its warning threshold, and the per-repository breakdown. Repositories that are
-  not metered (proxy and group) are flagged instead of showing a limit.
+  Usage of a project for every member: totals (the size includes the proxy
+  caches), the metered size against the project quota and its warning threshold
+  (quotas do not count the caches), and the per-repository breakdown.
+  Repositories that are not metered (proxy and group) are flagged instead of showing a limit.
 -->
 <template>
   <div class="space-y-6">
@@ -25,10 +26,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <div>
             <p class="text-xs text-muted">{{ t('projects.usage.size') }}</p>
             <p class="text-xl font-bold tabular-nums text-foreground" data-testid="usage-size">
-              {{ formatBytes(usage.size_bytes ?? 0) }}
-              <span v-if="sizeLimited" class="text-sm font-normal text-muted">
-                {{ tp('projects.usage.sizeOfLimit', { limit: formatBytes(quota?.max_size_bytes ?? 0) }) }}
-              </span>
+              {{ formatBytes(storedSize(usage)) }}
+            </p>
+            <p v-if="usage.cache_size_bytes" class="mt-1.5 text-xs text-muted" data-testid="usage-cache-size">
+              {{ tp('projects.usage.cacheSize', { size: formatBytes(usage.cache_size_bytes) }) }}
             </p>
             <template v-if="sizeLimited">
               <div
@@ -41,11 +42,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               >
                 <div class="absolute left-0 top-0 bottom-0 rounded-full" :class="usageBarClass(sizePercent, warn)" :style="{ width: `${Math.min(sizePercent, 100)}%` }" data-testid="size-bar" />
               </div>
-              <p class="mt-1.5 text-caption text-muted font-mono tabular-nums">{{ tp('projects.usage.percentUsed', { n: formatOneDecimal(sizePercent) }) }}</p>
+              <p class="mt-1.5 text-caption text-muted font-mono tabular-nums" data-testid="usage-metered">
+                {{ formatBytes(usage.size_bytes ?? 0) }}
+                {{ tp('projects.usage.sizeOfLimit', { limit: formatBytes(quota?.max_size_bytes ?? 0) }) }}
+                · {{ tp('projects.usage.percentUsed', { n: formatOneDecimal(sizePercent) }) }}
+              </p>
             </template>
-            <p v-if="usage.cache_size_bytes" class="mt-1.5 text-xs text-muted" data-testid="usage-cache-size">
-              {{ tp('projects.usage.cacheSize', { size: formatBytes(usage.cache_size_bytes) }) }}
-            </p>
           </div>
 
           <div>
@@ -126,6 +128,7 @@ import TableScroller from './ui/TableScroller.vue'
 import { GROW_CELL } from './ui/tableStyles'
 import { getProjectUsage, type ProjectUsage, type ProjectUsageRepository } from '../api/projects'
 import { formatBytes, formatOneDecimal, percentOf, usageBarClass } from '../lib/quota'
+import { storedSize } from '../lib/projectList'
 import { t, tp, tpn } from '../i18n'
 
 const props = defineProps<{ project: string }>()

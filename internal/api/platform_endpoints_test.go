@@ -632,7 +632,7 @@ func TestAdminAuditListCarriesActorNameAndSubject(t *testing.T) {
 func TestProjectsListCarriesStatsFromOneBatchedLookup(t *testing.T) {
 	db := newProjectsMock()
 	db.userProjects[uDev1] = []*models.Project{db.projects["acme"]}
-	db.stats = map[string]*models.ProjectStats{testAcmeID: {MemberCount: 4, SizeBytes: 2048, MaxSizeBytes: 10_000}}
+	db.stats = map[string]*models.ProjectStats{testAcmeID: {MemberCount: 4, SizeBytes: 2048, CacheSizeBytes: 512, MaxSizeBytes: 10_000}}
 
 	code, body := projectJSON(t, newProjectsRouter(t, db), uDev1, http.MethodGet, "/api/v1/projects", "")
 	if code != http.StatusOK {
@@ -645,7 +645,7 @@ func TestProjectsListCarriesStatsFromOneBatchedLookup(t *testing.T) {
 
 	p := body["projects"].([]any)[0].(map[string]any)
 	if p["member_count"] != 4.0 || p["usage"].(map[string]any)["size_bytes"] != 2048.0 ||
-		p["quota"].(map[string]any)["limit_bytes"] != 10000.0 {
+		p["usage"].(map[string]any)["cache_size_bytes"] != 512.0 || p["quota"].(map[string]any)["limit_bytes"] != 10000.0 {
 		t.Errorf("project = %v", p)
 	}
 }

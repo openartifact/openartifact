@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: d0fa5af14541eaf2c3f3187583cd6b0b642e47bc17f64a977f26a1a67514cad6 -->
+<!-- English source sha256: 9081f3435e1c0beb4a0c2bc544d0a167c2023ebccddc8a5520d48b4b0afab9be -->
 
 # 项目
 
@@ -103,7 +103,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 - 只接受 `name`、`display_name` 和 `description`;带 `owner` 或任何策略字段的请求会得到 403;
 - 以默认策略开始:仅托管仓库、所有格式、仓库名称前缀 `<slug>-`、不允许公开仓库、最多 50 个仓库、令牌 TTL 上限 365 天。所有者不能更改这些;全局管理员可以。当非管理员[创建或转移仓库](#仓库自助服务)时会强制执行该策略。
 
-`GET /api/v1/projects` 返回 `can_create`(管理员,或自助创建已开启),以便客户端显示或隐藏创建操作。列表中的每个项目还带有 `member_count`(直接成员)、`usage.size_bytes`(其仓库计数器的总和),以及在设置了大小上限时的 `quota.limit_bytes`;这些会针对整个列表用分组查询计算;`q` 保留名称、slug 或显示名称包含它的项目。
+`GET /api/v1/projects` 返回 `can_create`(管理员,或自助创建已开启),以便客户端显示或隐藏创建操作。列表中的每个项目还带有 `member_count`(直接成员)、`usage.size_bytes`(其仓库计数器的总和)、`usage.cache_size_bytes`(其代理缓存的大小,不计入配额),以及在设置了大小上限时的 `quota.limit_bytes`;这些会针对整个列表用分组查询计算;`q` 保留名称、slug 或显示名称包含它的项目。
 
 ## 项目令牌
 
@@ -124,7 +124,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 项目可以带有**存储配额**:它拥有的所有仓库的总大小和制品数量的上限,由全局管理员设置(`PUT /projects/{project}/quota`;所有者和维护者可以读取,不能更改)。它叠加在每个仓库的配额之上:上传必须同时满足仓库自己的限制**和**项目的限制,并且仓库限制不能超过项目限制(设置成高于它会得到 `400 validation_failed`;`0` 表示无限制,总是被接受,此时项目上限约束该仓库)。超过任何一个都会得到 `507 Insufficient Storage`,代码为 `quota_exceeded`。规则、计数器和重建对账的说明见[清理策略和存储配额](../repositories/cleanup-and-quotas.md#项目配额)。
 
-成员可以用 `GET /projects/{project}/usage` 查看这些数字,或在项目页面的 **Usage** 分区查看:总计、项目配额及其警告阈值,以及每个仓库一行。代理仓库和组合仓库不保存上传的软件包,显示为不计量;代理仓库显示其缓存的大小,这些缓存的总和与计量的大小分开列出。
+成员可以用 `GET /projects/{project}/usage` 查看这些数字,或在项目页面的 **Usage** 分区查看:总计、项目配额及其警告阈值,以及每个仓库一行。代理仓库和组合仓库不保存上传的软件包,显示为不计量;代理仓库显示其缓存的大小。总大小包含这些缓存,配额进度条不包含。
 
 项目还可以定义**默认清理策略**(`/projects/{project}/cleanup-policies`;成员读取,所有者和管理员写入)。默认策略适用于项目中每个没有启用自有清理策略的托管仓库;仓库自己启用的策略覆盖默认值。详情见[项目默认清理策略](../repositories/cleanup-and-quotas.md#项目默认清理策略)。
 

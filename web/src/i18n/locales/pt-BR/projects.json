@@ -159,7 +159,7 @@
   "projects.usage.title": "Uso do projeto",
   "projects.usage.loadFailed": "Falha ao carregar o uso do projeto",
   "projects.usage.size": "Tamanho armazenado",
-  "projects.usage.cacheSize": "mais {size} em cache nos repositórios proxy, fora das cotas",
+  "projects.usage.cacheSize": "incluindo {size} em cache nos repositórios proxy, fora das cotas",
   "projects.usage.artifacts": "Artefatos",
   "projects.usage.sizeOfLimit": "de {limit}",
   "projects.usage.countOfLimit": "de {limit}",

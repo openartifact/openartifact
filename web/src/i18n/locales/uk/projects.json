@@ -159,7 +159,7 @@
   "projects.usage.title": "Використання проєкту",
   "projects.usage.loadFailed": "Не вдалося завантажити використання проєкту",
   "projects.usage.size": "Збережений розмір",
-  "projects.usage.cacheSize": "плюс {size} у кеші репозиторіїв проксі, не враховується в квотах",
+  "projects.usage.cacheSize": "зокрема {size} у кеші репозиторіїв проксі, не враховується в квотах",
   "projects.usage.artifacts": "Артефакти",
   "projects.usage.sizeOfLimit": "із {limit}",
   "projects.usage.countOfLimit": "із {limit}",

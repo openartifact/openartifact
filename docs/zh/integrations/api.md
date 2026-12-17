@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 1392cdcff7f97fa34c7a05e84ab129877bb79bdef13a723248c3c01d96189adb -->
+<!-- English source sha256: 955a7229c9628157342d5d76217e1017aae80d752e3b2e7bec008277b7dc2b7d -->
 
 # REST API
 
@@ -174,7 +174,7 @@ curl -X DELETE "$HOST/api/v1/repository/old-repo" -H "Authorization: Bearer <TOK
 | `GET /api/v1/repositories/{name}/usage` | 管理员,或该仓库所属项目的维护者或所有者 | `package_count`、`version_count`、`size_bytes`、`last_published_at` 以及仓库 `quota`(`limit_bytes` 和 `soft_limit_bytes` 在无限制时不存在,还有 `used_bytes`、`usage_percent`、`exceeded`)。它会扫描该仓库的软件包行:按需针对单个仓库读取。 |
 | `GET /api/v1/admin/quotas` | 管理员 | 一次请求返回每个在用仓库和每个项目及其配额与实时用量,用量最大的在前:`{"quotas":[{"scope","name","project?","limit_bytes?","used_bytes",...}],"total","page","limit"}`。查询参数:`scope`、`limited=true`、`q`、`page`、`limit`(默认 500,最多 2000)。 |
 
-`GET /admin/audit` 的审计条目,以及项目和仓库活动流中的审计条目,都带 `actor_name`(记录的姓名,否则用用户当前姓名,再否则为 `system`)和 `subject`(`kind`、`name`,在适用时还有 `repository`、`project` 或 `version`),由 id 解析而来,每页做一次批量查询;已不存在的 subject 保留事件记录的姓名,否则其 `name` 为 `null`。导出格式不变。`GET /api/v1/projects` 还会返回 `member_count`、`usage.size_bytes`,对有大小限制的项目还有 `quota.limit_bytes`,并且接受 `q`。
+`GET /admin/audit` 的审计条目,以及项目和仓库活动流中的审计条目,都带 `actor_name`(记录的姓名,否则用用户当前姓名,再否则为 `system`)和 `subject`(`kind`、`name`,在适用时还有 `repository`、`project` 或 `version`),由 id 解析而来,每页做一次批量查询;已不存在的 subject 保留事件记录的姓名,否则其 `name` 为 `null`。导出格式不变。`GET /api/v1/projects` 还会返回 `member_count`、`usage.size_bytes`、`usage.cache_size_bytes`,对有大小限制的项目还有 `quota.limit_bytes`,并且接受 `q`。
 
 ## 路由分组
 

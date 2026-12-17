@@ -159,7 +159,7 @@
   "projects.usage.title": "Utilisation du projet",
   "projects.usage.loadFailed": "Échec du chargement de l'utilisation du projet",
   "projects.usage.size": "Taille stockée",
-  "projects.usage.cacheSize": "plus {size} en cache dans les dépôts proxy, hors quotas",
+  "projects.usage.cacheSize": "dont {size} en cache dans les dépôts proxy, hors quotas",
   "projects.usage.artifacts": "Artefacts",
   "projects.usage.sizeOfLimit": "sur {limit}",
   "projects.usage.countOfLimit": "sur {limit}",
