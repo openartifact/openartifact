@@ -158,3 +158,38 @@ func FuzzCompareVersions(f *testing.F) {
 		}
 	})
 }
+
+// FuzzArchiveVersions: whatever page an upstream serves as Archive/<pkg>/, the
+// versions read from it are valid, distinct versions of pkg, and the listing the
+// proxy renders from them reads back as the same versions.
+func FuzzArchiveVersions(f *testing.F) {
+	f.Add([]byte(`<a href="?C=N;O=D">Name</a><a href="/src/contrib/Archive/">Parent</a>`+
+		`<a href="glue_1.6.0.tar.gz">glue_1.6.0.tar.gz</a><a href="glue_1.7.0.tar.gz">x</a>`), "glue")
+	f.Add([]byte(`<a href="data.table_1.15.4.tar.gz"></a><a href="data.table_1.15.4.tar.gz"></a>`), "data.table")
+	f.Add([]byte(`<a href="other_1.0.tar.gz"></a><a href="glue_1.0.zip"></a><a href="glue_x.tar.gz"></a>`), "glue")
+
+	f.Fuzz(func(t *testing.T, page []byte, pkg string) {
+		if len(page) > MaxListingBytes || !ValidPackageName(pkg) {
+			return
+		}
+
+		versions := ArchiveVersions(page, pkg)
+
+		seen := map[string]bool{}
+		files := make([]string, len(versions))
+
+		for i, v := range versions {
+			if !ValidVersion(v) || seen[v] {
+				t.Fatalf("ArchiveVersions(%q) gave %q: invalid or repeated", pkg, versions)
+			}
+
+			seen[v] = true
+			files[i] = pkg + "_" + v + Source.Ext
+		}
+
+		again := ArchiveVersions(RenderListing("/src/contrib/Archive/"+pkg+"/", files), pkg)
+		if strings.Join(again, " ") != strings.Join(versions, " ") {
+			t.Fatalf("rendered listing of %q reads back as %q", versions, again)
+		}
+	})
+}

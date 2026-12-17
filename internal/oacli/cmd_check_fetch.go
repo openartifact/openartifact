@@ -17,6 +17,7 @@ import (
 	pkgcargo "github.com/openartifact/openartifact/pkg/cargo"
 	pkgcocoapods "github.com/openartifact/openartifact/pkg/cocoapods"
 	pkgcomposer "github.com/openartifact/openartifact/pkg/composer"
+	pkgcran "github.com/openartifact/openartifact/pkg/cran"
 	"github.com/openartifact/openartifact/pkg/lockfile"
 	pkgpub "github.com/openartifact/openartifact/pkg/pub"
 	pkgswift "github.com/openartifact/openartifact/pkg/swift"
@@ -33,6 +34,11 @@ const fetchConcurrency = 8
 // package the upstream does not have, an error) is counted, not fatal: the
 // check then reports that package as it finds it. So is a name that is not a
 // package name (metadataPath): a lockfile never chooses the path of a request.
+//
+// cran: the source index first, as R reads it, then the Archive listing of each
+// package, which a CRAN proxy needs to know the older versions. A package that
+// was never archived has no listing, so its 404 is an answer, not a failure;
+// without the index, no package counts as fetched.
 func warmMetadata(ctx context.Context, api *ciAPI, repo string, kind lockfile.Kind, deps []lockfile.Dep) *fetchSummary {
 	seen := map[string]bool{}
 
@@ -46,6 +52,15 @@ func warmMetadata(ctx context.Context, api *ciAPI, repo string, kind lockfile.Ki
 	// caches it in the proxy, then the shard of each pod.
 	if kind == lockfile.CocoaPods {
 		shards = cocoapodsShards(ctx, api, repo)
+	}
+
+	answered := func(status int) bool { return status == http.StatusOK }
+	if kind == lockfile.CRAN {
+		answered = func(status int) bool { return status == http.StatusOK || status == http.StatusNotFound }
+
+		if fetchStatus(ctx, api, repoBase(repo, kind)+pkgcran.SourceTree+"/PACKAGES.gz") != http.StatusOK {
+			answered = func(int) bool { return false }
+		}
 	}
 
 	for _, d := range deps {
@@ -83,7 +98,7 @@ func warmMetadata(ctx context.Context, api *ciAPI, repo string, kind lockfile.Ki
 		wg.Go(func() {
 			defer func() { <-sem }()
 
-			if !fetchOK(ctx, api, p) {
+			if !answered(fetchStatus(ctx, api, p)) {
 				mu.Lock()
 				failed++
 				mu.Unlock()
@@ -97,7 +112,7 @@ func warmMetadata(ctx context.Context, api *ciAPI, repo string, kind lockfile.Ki
 		wg.Go(func() {
 			defer func() { <-sem }()
 
-			fetchOK(ctx, api, p)
+			fetchStatus(ctx, api, p)
 		})
 	}
 
@@ -116,8 +131,8 @@ func warmMetadata(ctx context.Context, api *ciAPI, repo string, kind lockfile.Ki
 // ".info" of a go module version (as a build does; the version list never
 // names a pseudo-version), the release list of a Swift package, the package
 // document of a pub package and the shard of a pod (in the default sharding of
-// the CocoaPods CDN; --fetch reads the repository's own). A CRAN repository is
-// never warmed (errNoFetch).
+// the CocoaPods CDN; --fetch reads the repository's own) and the Archive listing
+// of an R package (warmMetadata requests the source index first).
 //
 // The name comes from the lockfile, which may be someone else's (a pull
 // request): it only ever fills the package part of the path, percent-escaped.
@@ -151,7 +166,11 @@ func metadataPathWith(repo string, kind lockfile.Kind, d lockfile.Dep, shards []
 
 		return base + escape(pkgcocoapods.ShardFile(name, shards)), true
 	case lockfile.CRAN:
-		return "", false
+		if !pkgcran.ValidPackageName(name) {
+			return "", false
+		}
+
+		return base + pkgcran.SourceTree + "/" + pkgcran.ArchiveDir + "/" + escape(name) + "/", true
 	}
 
 	// A go module path has as many "/" as it likes: the go module rules decide
@@ -211,6 +230,8 @@ func repoBase(repo string, kind lockfile.Kind) string {
 		return "/repos/swift/" + escape(repo) + "/"
 	case lockfile.Pub:
 		return "/repos/pub/" + escape(repo) + "/"
+	case lockfile.CRAN:
+		return "/repos/cran/" + escape(repo) + "/"
 	}
 
 	return "/repos/" + escape(repo) + "/"
@@ -315,16 +336,16 @@ func composerDev(version string) bool {
 	return pkgcomposer.IsDev(version)
 }
 
-// fetchOK GETs apiPath and reads the body through (a proxy caches the document
-// as it streams it), reporting whether it answered 200.
-func fetchOK(ctx context.Context, api *ciAPI, apiPath string) bool {
+// fetchStatus GETs apiPath and reads the body through (a proxy caches the
+// document as it streams it), returning the status, 0 when the request failed.
+func fetchStatus(ctx context.Context, api *ciAPI, apiPath string) int {
 	resp, err := api.t.request(ctx, http.MethodGet, apiPath, nil, -1, nil)
 	if err != nil {
-		return false
+		return 0
 	}
 	defer resp.Body.Close()
 
 	_, _ = io.Copy(io.Discard, resp.Body)
 
-	return resp.StatusCode == http.StatusOK
+	return resp.StatusCode
 }

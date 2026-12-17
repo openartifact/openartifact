@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 27b0a8d5924bf27d2084996ce3486acf03b80be20493f9f17a799f9534599341 -->
+<!-- English source sha256: 4aa6a2b1d1c766965ffdc029292031b74de90c3af89def6cb39ef5e14f664b73 -->
 
 # CI 集成
 
@@ -79,7 +79,7 @@ not_found  acme/internal      2.0.0    php        -              no member of th
 
 - **锁文件:** 它读取 `composer.lock`(一个 Composer 仓库);`package-lock.json`、`npm-shrinkwrap.json`、`pnpm-lock.yaml`(pnpm 7 及更高版本)和 `yarn.lock`(Yarn 1 以及 Yarn 2 及更高版本)(一个 npm 仓库);`poetry.lock`、`uv.lock` 和 `pylock.toml`(PEP 751,即 `uv export` 和 `pip lock` 写出的形式)(一个 PyPI 仓库);`Cargo.lock`(一个 cargo 仓库);`Gemfile.lock`(一个 RubyGems 仓库);`packages.lock.json`(一个 NuGet 仓库,每个目标框架);`go.sum`(一个 Go 仓库,它列出的每个模块版本,也包括只以 `/go.mod` 列出的那些);`Package.resolved`(一个 Swift 仓库,仅 registry 固定的部分);`pubspec.lock`(一个 Pub 仓库,仅托管软件包);`renv.lock`(一个 CRAN 仓库,从仓库安装的软件包);以及 `Podfile.lock`(一个 CocoaPods 仓库,按 pod:`Firebase/Core` 即 `Firebase`),按文件名挑选。本地、链接、打包、工作区、打过补丁的依赖以及 git、path、file 或 URL 依赖会被跳过,SDK 软件包(`flutter`)、R 的 GitHub 和 Bioconductor 软件包以及 `EXTERNAL SOURCES` 下的 pod 也一样,因为没有 registry 提供它们。`--no-dev` 会略去仅用于开发的依赖(对 `uv.lock`,是只有依赖组需要的那些)。对 `pubspec.lock`,它们是 `dev_dependencies` 下的软件包;只有它们拉进来的那些记为传递依赖并保留。`yarn.lock`、`Cargo.lock`、`Gemfile.lock`、`packages.lock.json`、`pylock.toml`、`go.sum`、`Package.resolved`、`renv.lock`、`Podfile.lock` 以及 Poetry 1.5 到 1.8 的 `poetry.lock` 不记录哪些是,所以 `oa check` 对它们拒绝 `--no-dev`。
 - **谁要求它:** 把某个依赖拉进来的那些已锁定软件包,这样你就知道该改自己的哪个依赖;没有任何已锁定软件包要求它时为 `-`,即项目自己要求它。锁文件不记录项目要求什么,所以一个列出要求者的依赖也可能是项目直接要求的。`pylock.toml` 通常完全不记录依赖(`uv export` 和 `pip lock` 都不写它们):这时该列被略去,`--format json` 报告 `"dependency_graph": false`。`go.sum` 也一样,它只列出模块版本(`go.mod` 说明项目自己要求哪些模块:没有 `// indirect`),`Package.resolved` 和 `pubspec.lock` 也一样,在 renv 1.0 之前写出的 `renv.lock` 也一样(没有 `Requirements`)。
-- **全新的代理:** 代理只认识它取过的软件包,所以在新的代理上大多数答案是 `unknown`。`--fetch` 先像包管理器那样通过仓库请求每个软件包的元数据,让它背后的代理们缓存它,然后再检查。它只下载元数据,从不下载软件包。CRAN 代理无法知道它的上游有哪些版本,所以它代理的版本保持 `unknown`,`oa check` 对 `renv.lock` 拒绝 `--fetch`;存储在托管 CRAN 仓库里的版本会得到回答。
+- **全新的代理:** 代理只认识它取过的软件包,所以在新的代理上大多数答案是 `unknown`。`--fetch` 先像包管理器那样通过仓库请求每个软件包的元数据,让它背后的代理们缓存它,然后再检查。它只下载元数据,从不下载软件包。对 `renv.lock`,它请求源码索引和每个软件包的归档列表,CRAN 代理需要它们才能知道更旧的版本。
 - **状态:** 每个依赖是 `available`、`held`(一条策展规则、最小发布时长、一次隔离或许可证策略,并附带原因)、`not_found`(托管仓库不存储这样的版本,代理缓存的元数据没有列出它,或者它的上游对软件包回答了 `404` 或 `410` 而代理还记得,就像 `--fetch` 询问了一个拼错或私有的名称时)或 `unknown`(代理没有缓存该软件包的元数据,也没有这样的回答;一次安装或一次 `--fetch` 就会填充缓存)。服务端自己从不询问上游:无法访问的上游会让该依赖保持 `unknown`。
 - **漏洞:** `--vulnerabilities` 还会列出受服务端的[本地 OSV 镜像](../security/osv-mirror.md)某条公告影响的依赖,并带最高严重程度、公告 id 和修复它们的版本。该镜像覆盖 Cargo、Go、Maven、npm、NuGet、PyPI 和 RubyGems。对其他任何格式,或服务端的镜像关闭时,这些依赖被报告为未检查。服务端的 VEX 决策不会被应用。`--fail-on-vulnerable` 会打开它,并同时让作业失败。
 - **退出状态:** 有依赖被扣留或未找到时为 `1`,加 `--fail-on-unknown` 时有一个 `unknown` 也为 `1`,加 `--fail-on-vulnerable` 时某条公告影响某个依赖或服务端无法检查也为 `1`,否则为 `0`。无论哪种情况都会打印结果;`--format json` 打印每个依赖以及一份汇总。

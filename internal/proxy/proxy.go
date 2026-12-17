@@ -179,6 +179,10 @@ type Service struct {
 	// indexes): each is read whole and parsed or re-encoded per request.
 	packuments base.Gate
 
+	// cranIndex keeps the package versions of the CRAN source index the
+	// availability check read last (cranVersions).
+	cranIndex cranCurrent
+
 	// fetches bounds the upstream downloads (request, body spool, blob
 	// store) running at once. It is held only around that network section,
 	// never across a nested resolve, so a fetch that needs another cached
