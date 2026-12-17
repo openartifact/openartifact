@@ -27,6 +27,19 @@ GARAGE_CONF=${XDG_STATE_HOME:-$HOME/.local/state}/openartifact/garage.toml
 
 exists() { docker container inspect "$1" >/dev/null 2>&1; }
 
+# lock makes up and down wait for each other until this script exits: an up in the
+# middle of a down would start Garage with the configuration down then deletes.
+lock() {
+	local state
+	state=$(dirname "$GARAGE_CONF")
+	mkdir -p "$state"
+	exec 9>"$state/services.lock"
+	flock -n 9 || {
+		echo "services: waiting for another up or down to finish" >&2
+		flock 9
+	}
+}
+
 wait_docker() {
 	for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && return; sleep 1; done
 	echo "services: Docker is not running in the dev container" >&2
@@ -49,7 +62,6 @@ up_postgres() {
 }
 
 up_garage() {
-	mkdir -p "$(dirname "$GARAGE_CONF")"
 	if exists "$GARAGE"; then
 		if [ ! -f "$GARAGE_CONF" ]; then
 			echo "services: Garage exists but its persisted configuration is missing: $GARAGE_CONF" >&2
@@ -104,6 +116,7 @@ EOF
 
 case "${1:-up}" in
 up)
+	lock
 	wait_docker
 	up_postgres
 	up_garage
@@ -113,6 +126,7 @@ status)
 	docker ps -a --filter "name=^($PG|$GARAGE)\$" --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'
 	;;
 down)
+	lock
 	# Only missing resources are fine; any other failure stops here (set -e) and
 	# keeps the configuration a remaining Garage needs.
 	containers=$(docker ps -aq --filter "name=^($PG|$GARAGE)\$")
