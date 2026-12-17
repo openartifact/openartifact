@@ -21,12 +21,13 @@ import (
 
 // fakeCRAN is an upstream CRAN: a map of paths below the root to bodies, with
 // the request count of every path. A request for the path in hold waits until
-// release is closed.
+// release is closed. A request for the path in down fails with 503.
 type fakeCRAN struct {
 	mu      sync.Mutex
 	files   map[string][]byte
 	hits    map[string]int
 	hold    string
+	down    string
 	release chan struct{}
 }
 
@@ -42,10 +43,16 @@ func (c *fakeCRAN) handler(w http.ResponseWriter, r *http.Request) {
 	if path != c.hold {
 		wait = nil
 	}
+	down := path == c.down
 	c.mu.Unlock()
 
 	if wait != nil {
 		<-wait
+	}
+
+	if down {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		return
 	}
 
 	if !ok {
@@ -582,6 +589,25 @@ func TestCRAN_AnExpiredArchive404IsNotAnAnswer(t *testing.T) {
 
 	if list, ok := f.svc.CachedVersions(ctx, f.repo, "zeta"); ok {
 		t.Errorf("versions %q from an expired 404", cranVersionList(list))
+	}
+}
+
+func TestCRAN_AnExpiredArchive404IsFetchedOnceWhenUpstreamFails(t *testing.T) {
+	f, up := cranFixture(t)
+	listing := "src/contrib/Archive/zeta/"
+
+	f.do(http.MethodGet, "src/contrib/PACKAGES")
+	f.do(http.MethodGet, listing)
+	expireCRAN(t, f, listing)
+
+	up.mu.Lock()
+	up.down = listing
+	up.mu.Unlock()
+
+	f.do(http.MethodGet, listing)
+
+	if hits := up.hitsOf(listing); hits != 2 {
+		t.Errorf("listing fetched %d times, want 2 (the first fetch and one attempt after expiry)", hits)
 	}
 }
 
