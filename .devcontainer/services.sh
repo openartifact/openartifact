@@ -15,7 +15,7 @@
 set -euo pipefail
 
 # Same images as ci.yml; bump them together.
-PG_IMAGE=docker.io/postgres:18-alpine@sha256:898c60cb390d1085bc97bdd6a1ae968757421df394b071848b52b1c09c89d6a5
+PG_IMAGE=docker.io/postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
 GARAGE_IMAGE=docker.io/dxflrs/garage:v2.4.1@sha256:9c96caa2612d3411acc5b0e6701fb238dbfba33e533a6d7d3d811a4b12d0d020
 PG=oa-test-postgres
 GARAGE=oa-test-garage

@@ -35,7 +35,45 @@ make docker-up                         # rebuilds the image and recreates the co
 - The four named volumes survive the upgrade: `postgres_data`, `artifacts_data`, `backups_data` and `scanner_cache`. Never use `docker compose down -v` to upgrade, because it deletes them.
 - Migrations run when the new container starts.
 - To run a released image instead of building, set the service image to `ghcr.io/openartifact/openartifact:X.Y.Z`, then run `docker compose pull && docker compose up -d`.
-- The compose file pins the PostgreSQL major version (`postgres:18-alpine`). An OpenArtifact upgrade does not change it.
+- The compose file pins the PostgreSQL major version, and a new release can change it: 0.27.0 moved it from 18 to 19, which needs a dump and restore. See [Move a PostgreSQL 18 volume to PostgreSQL 19](#move-a-postgresql-18-volume-to-postgresql-19).
+
+#### Move a PostgreSQL 18 volume to PostgreSQL 19
+
+Since 0.27.0 the compose file runs `postgres:19-alpine`. PostgreSQL 19 does not start on a data directory written by 18: the `postgres` container exits and OpenArtifact waits for it. Your data is intact in the `postgres_data` volume; it just needs a dump and restore into a 19 cluster. Run this in the checkout, with the same `docker/.env`. Compose names the volume `<project>_postgres_data`, and the project is `docker` by default (the directory of the compose file), so the commands below use `docker_postgres_data`. Check with `docker volume ls`.
+
+```sh
+set -a; . docker/.env; set +a
+C="docker compose -f docker/docker-compose.yml --env-file docker/.env"
+
+# 1. Stop everything and keep the volumes (never `down -v`).
+$C down
+
+# 2. Dump with a temporary PostgreSQL 18 container on the old volume.
+docker run -d --name oa-pg18 -v docker_postgres_data:/var/lib/postgresql \
+  docker.io/postgres:18-alpine
+until docker exec oa-pg18 pg_isready -U "${POSTGRES_USER:-postgres}"; do sleep 1; done
+docker exec oa-pg18 pg_dumpall -U "${POSTGRES_USER:-postgres}" > pg18-dump.sql
+docker rm -f oa-pg18
+
+# 3. Keep a copy of the old volume, then replace it with an empty one.
+docker run --rm -v docker_postgres_data:/v -v "$PWD":/b docker.io/alpine \
+  tar czf /b/pg18-volume.tgz -C /v .
+docker volume rm docker_postgres_data
+
+# 4. Start PostgreSQL 19 on a new volume and restore.
+$C up -d postgres
+until $C exec -T postgres pg_isready -U "${POSTGRES_USER:-postgres}"; do sleep 1; done
+$C exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d postgres < pg18-dump.sql
+
+# 5. Start OpenArtifact.
+make docker-up
+```
+
+- The restore prints `role "postgres" already exists` (or your `POSTGRES_USER`) once. This is harmless.
+- Check the data before you delete `pg18-dump.sql` and `pg18-volume.tgz`: sign in and open a repository.
+- The `artifacts_data` volume is not touched.
+
+To stay on PostgreSQL 18 instead, change the `postgres` service image in `docker/docker-compose.yml` to `docker.io/postgres:18-alpine` and run `make docker-up`. Your volume starts as before; no dump is needed. Pin it again in later upgrades, because the checkout of a new version carries `postgres:19-alpine`.
 
 ## Upgrade with Helm
 
@@ -169,6 +207,7 @@ Newest first. Each version starts with **What you must do**; the text below it l
 
 - Route all of `/v2/`, including `/v2/token`, to OpenArtifact if a reverse proxy sits in front of it. `/v2/` now answers `401` with `Bearer realm="<public origin>/v2/token",service="openartifact"`, and the Docker client fetches a token from that realm. The proxy must pass the public `Host` and trusted `X-Forwarded-*` headers, or you set `BASE_URL`, so the realm carries the address clients use. A proxy that forwards only some `/v2/` paths breaks `docker pull` and `docker login`. See [Registry token service](../security/authentication.md#registry-token-service).
 - Review the AI defaults if you rely on them. Without `ai.model` the model is now `gpt-6-luna` (was `gpt-4o-mini`), and `ai.maxTokens` defaults to `4096` (was `1024`). A pinned `ai.model` is not affected, and neither is a pinned `ai.maxTokens`. The `openai` provider now sends `max_completion_tokens` and no `temperature`; `azure`, `ollama` and `custom` keep `max_tokens` and `temperature: 0.1`. See [Request fields](../integrations/ai-analysis.md#request-fields) ([#558](https://github.com/openartifact/openartifact/pull/558)).
+- Compose now runs `postgres:19-alpine` and will not start on a PostgreSQL 18 volume, so the `postgres` container exits at start. Your data is intact. Follow [Move a PostgreSQL 18 volume to PostgreSQL 19](#move-a-postgresql-18-volume-to-postgresql-19) before `make docker-up`, or pin `postgres:18-alpine` in the compose file ([#545](https://github.com/openartifact/openartifact/pull/545), [#597](https://github.com/openartifact/openartifact/issues/597)).
 - Nothing else is required. Migration `034` applies at start: it adds the `retain_cached_files` setting of raw proxy repositories.
 
 **Changes.**

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 576cb0a669fa08e6cdd8af3c0bf131020ee7c5baab3a7ff66b2d06b5cd51ff03 -->
+<!-- English source sha256: e27dd24ec7bbe6a05887b3c1f64c20a0838fbd47baa1c1617fbbc317ee66b5da -->
 
 # 升级
 
@@ -39,7 +39,45 @@ make docker-up                         # rebuilds the image and recreates the co
 - 四个具名卷在升级后保留：`postgres_data`、`artifacts_data`、`backups_data` 和 `scanner_cache`。绝不要用 `docker compose down -v` 来升级，它会删除这些卷。
 - 迁移在新容器启动时运行。
 - 想直接运行已发布的镜像而不是本地构建，把服务镜像设为 `ghcr.io/openartifact/openartifact:X.Y.Z`，再运行 `docker compose pull && docker compose up -d`。
-- compose 文件固定了 PostgreSQL 主版本（`postgres:18-alpine`）。升级 OpenArtifact 不会改变它。
+- compose 文件固定了 PostgreSQL 主版本,新版本可能改变它:0.27.0 把它从 18 升到 19,需要导出并恢复。见[把 PostgreSQL 18 卷迁移到 PostgreSQL 19](#把-postgresql-18-卷迁移到-postgresql-19)。
+
+#### 把 PostgreSQL 18 卷迁移到 PostgreSQL 19
+
+从 0.27.0 起,compose 文件运行 `postgres:19-alpine`。PostgreSQL 19 无法启动由 18 写入的数据目录:`postgres` 容器会退出,OpenArtifact 一直等待它。你的数据完好地保存在 `postgres_data` 卷中,只需要导出再恢复到 19 集群。在检出目录中运行,使用同一个 `docker/.env`。Compose 把卷命名为 `<项目>_postgres_data`,项目名默认为 `docker`(compose 文件所在目录),所以下面的命令使用 `docker_postgres_data`。可用 `docker volume ls` 确认。
+
+```sh
+set -a; . docker/.env; set +a
+C="docker compose -f docker/docker-compose.yml --env-file docker/.env"
+
+# 1. 停止所有服务并保留卷(绝不要用 `down -v`)。
+$C down
+
+# 2. 用临时的 PostgreSQL 18 容器挂载旧卷并导出。
+docker run -d --name oa-pg18 -v docker_postgres_data:/var/lib/postgresql \
+  docker.io/postgres:18-alpine
+until docker exec oa-pg18 pg_isready -U "${POSTGRES_USER:-postgres}"; do sleep 1; done
+docker exec oa-pg18 pg_dumpall -U "${POSTGRES_USER:-postgres}" > pg18-dump.sql
+docker rm -f oa-pg18
+
+# 3. 备份旧卷,然后用空卷替换它。
+docker run --rm -v docker_postgres_data:/v -v "$PWD":/b docker.io/alpine \
+  tar czf /b/pg18-volume.tgz -C /v .
+docker volume rm docker_postgres_data
+
+# 4. 在新卷上启动 PostgreSQL 19 并恢复。
+$C up -d postgres
+until $C exec -T postgres pg_isready -U "${POSTGRES_USER:-postgres}"; do sleep 1; done
+$C exec -T postgres psql -U "${POSTGRES_USER:-postgres}" -d postgres < pg18-dump.sql
+
+# 5. 启动 OpenArtifact。
+make docker-up
+```
+
+- 恢复时会出现一次 `role "postgres" already exists`(或你的 `POSTGRES_USER`),这是无害的。
+- 确认数据无误后再删除 `pg18-dump.sql` 和 `pg18-volume.tgz`:登录并打开一个仓库。
+- `artifacts_data` 卷不受影响。
+
+如果想继续使用 PostgreSQL 18,把 `docker/docker-compose.yml` 中 `postgres` 服务的镜像改为 `docker.io/postgres:18-alpine`,然后运行 `make docker-up`。卷照常启动,无需导出。之后升级时需要再次固定它,因为新版本的检出目录带有 `postgres:19-alpine`。
 
 ## 用 Helm 升级
 
@@ -173,6 +211,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 - 如果前面有反向代理，把整个 `/v2/`（包括 `/v2/token`）路由到 OpenArtifact。`/v2/` 现在会回答 `401` 并带上 `Bearer realm="<public origin>/v2/token",service="openartifact"`，Docker 客户端会从该 realm 取令牌。代理必须传递公开的 `Host` 和可信的 `X-Forwarded-*` 头，或者你设置 `BASE_URL`，这样 realm 才带有客户端使用的地址。只转发部分 `/v2/` 路径的代理会破坏 `docker pull` 和 `docker login`。见 [Registry token service](../security/authentication.md#仓库令牌服务)。
 - 如果你依赖 AI 默认值，请复查它们。没有 `ai.model` 时，模型现在是 `gpt-6-luna`（原来是 `gpt-4o-mini`），`ai.maxTokens` 默认 `4096`（原来是 `1024`）。固定了 `ai.model` 的不受影响，固定了 `ai.maxTokens` 的也不受影响。`openai` 提供商现在发送 `max_completion_tokens`，不发送 `temperature`；`azure`、`ollama` 和 `custom` 仍用 `max_tokens` 和 `temperature: 0.1`。见 [请求字段](../integrations/ai-analysis.md#请求字段)（[#558](https://github.com/openartifact/openartifact/pull/558)）。
+- Compose 现在运行 `postgres:19-alpine`,不会在 PostgreSQL 18 的卷上启动,`postgres` 容器会在启动时退出。你的数据完好。请在 `make docker-up` 之前按[把 PostgreSQL 18 卷迁移到 PostgreSQL 19](#把-postgresql-18-卷迁移到-postgresql-19)操作,或在 compose 文件中固定 `postgres:18-alpine`([#545](https://github.com/openartifact/openartifact/pull/545)、[#597](https://github.com/openartifact/openartifact/issues/597))。
 - 没有其他要求。迁移 `034` 在启动时应用：它新增 raw 代理仓库的 `retain_cached_files` 设置。
 
 **变更。**
