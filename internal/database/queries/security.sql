@@ -16,7 +16,9 @@
 -- The text filter (q) then matches the package's resolved name and version:
 -- q_candidates are the row ids of such results, q_match those whose resolved
 -- "name@version" matches (the names are packages.name and
--- package_versions.version, as ResolveComponentNames reports them). Both read nothing without a filter.
+-- package_versions.version, as ResolveComponentNames reports them). q_image_match
+-- are the image results, keyed by digest, whose displayed "name@version" (the
+-- same live tag as below) matches. All read nothing without a filter.
 WITH q_candidates AS MATERIALIZED (
     SELECT array_agg(DISTINCT sr.artifact_id::uuid) AS ids
     FROM security_results sr
@@ -40,6 +42,29 @@ WITH q_candidates AS MATERIALIZED (
         FROM docker_tags t JOIN repositories r ON r.id = t.repository_id WHERE t.id IN (SELECT unnest(ids) FROM q_candidates)
     ) AS p
     WHERE (p.name || '@' || p.version) ILIKE sqlc.narg('q')::text
+), q_image_match AS MATERIALIZED (
+    SELECT i.repository_id, i.artifact_id
+    FROM (
+        SELECT DISTINCT sr.repository_id, sr.artifact_id, r.name AS repository_name
+        FROM security_results sr
+        JOIN repositories r ON r.id = sr.repository_id
+        WHERE sqlc.narg('q')::text IS NOT NULL
+          AND sr.is_finding
+          AND r.format = 'docker'
+          AND sr.package_name = sr.artifact_id
+          AND sr.artifact_id ~ '^sha256:[0-9a-f]{64}$'
+    ) i
+    CROSS JOIN LATERAL (
+        SELECT CASE WHEN t.image = '' THEN i.repository_name ELSE i.repository_name || '/' || t.image END AS package_name,
+               t.name AS package_version
+        FROM docker_tags t
+        WHERE t.repository_id = i.repository_id
+          AND t.manifest_digest = i.artifact_id
+          AND t.deleted_at IS NULL
+        ORDER BY t.updated_at DESC, t.name, t.id
+        LIMIT 1
+    ) tag
+    WHERE (tag.package_name || '@' || tag.package_version) ILIKE sqlc.narg('q')::text
 )
 SELECT p.kind, p.id, p.repository_id, p.repository_name, p.repository_format, p.artifact_id,
        CASE WHEN docker_tag.package_name IS NOT NULL THEN docker_tag.package_name
@@ -98,7 +123,8 @@ FROM (
       AND (sqlc.narg('q')::text IS NULL
            OR (sr.package_name || '@' || sr.package_version) ILIKE sqlc.narg('q')::text
            OR r.name ILIKE sqlc.narg('q')::text
-           OR EXISTS (SELECT 1 FROM q_match m WHERE m.repository_id = sr.repository_id AND m.id::text = sr.artifact_id))
+           OR EXISTS (SELECT 1 FROM q_match m WHERE m.repository_id = sr.repository_id AND m.id::text = sr.artifact_id)
+           OR EXISTS (SELECT 1 FROM q_image_match m WHERE m.repository_id = sr.repository_id AND m.artifact_id = sr.artifact_id))
       AND (NOT @has_cursor::boolean
            OR k.sort_rank < @after_rank::int
            OR (k.sort_rank = @after_rank::int

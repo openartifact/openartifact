@@ -251,6 +251,57 @@ func TestSecurityFindings_DockerImageUsesTaggedName(t *testing.T) {
 	}
 }
 
+// The text filter matches the image name and tag a finding is shown with, and
+// only those: not a deleted tag, nor a tag of the same digest elsewhere.
+func TestSecurityFindings_SearchMatchesTheImageTag(t *testing.T) {
+	f := newSecurityFixture(t)
+	repoID, otherID := seedRepo(t, f.db, "docker-main", "docker"), seedRepo(t, f.db, "docker-other", "docker")
+
+	image := func(repo, digest string) string {
+		id := seedVulnResult(t, f.db, seedScanJob(t, f.db, repo, digest, "vuln", "osv", "completed", f.now),
+			`[{"id":"GHSA-1234","severity":"HIGH"}]`, 0, 1, 0, 0, false)
+		mustExec(t, f.db, `UPDATE vuln_results SET package_name = $2, package_version = '', ecosystem = 'docker' WHERE id = $1`, id, digest)
+
+		return id
+	}
+	tag := func(repo, image, name, digest string) {
+		mustExec(t, f.db, `INSERT INTO docker_tags (repository_id, image, name, manifest_digest) VALUES ($1, $2, $3, $4)`,
+			repo, image, name, digest)
+	}
+
+	digest, second := "sha256:"+strings.Repeat("a", 64), "sha256:"+strings.Repeat("b", 64)
+	api, web, other := image(repoID, digest), image(repoID, second), image(otherID, digest)
+
+	tag(repoID, "team/api", "stable", digest)
+	tag(repoID, "team/web", "v1", second)
+	tag(repoID, "team/web", "retired", second)
+	mustExec(t, f.db, `UPDATE docker_tags SET deleted_at = now() WHERE name = 'retired'`)
+	tag(otherID, "", "edge", digest)
+
+	for q, want := range map[string][]string{
+		"team/api":                    {api},
+		"STABLE":                      {api},
+		"docker-main/team/api@stable": {api},
+		"api@sta":                     {api},
+		"team/web@v1":                 {web},
+		"retired":                     nil,
+		"docker-other@edge":           {other},
+		"team/%":                      nil,
+	} {
+		t.Run(q, func(t *testing.T) {
+			// Pages of one: the filter has to apply before the page is cut.
+			var got []string
+			for _, fd := range listAll(t, f, models.FindingListParams{Q: q, Types: []string{models.FindingVuln}, Limit: 1}).Findings {
+				got = append(got, fd.ID)
+			}
+
+			if !slices.Equal(got, want) {
+				t.Fatalf("q %q = %v, want %v", q, got, want)
+			}
+		})
+	}
+}
+
 func checkFindingDetails(t *testing.T, f *securityFixture, byID map[string]*models.Finding) {
 	t.Helper()
 
