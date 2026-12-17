@@ -317,6 +317,8 @@ for _ in $(seq 1 60); do docker info >/dev/null 2>&1 && break; sleep 1; done
 # replaced below, nor when this script stops on an error before that.
 lock_route
 set_daemon_mirror ""
+# Before the login, which can fail: the old proxy answers with the old token.
+stop_proxy
 
 if [ -n "${OA_REGISTRY_TOKEN:-}" ]; then
 	logout_mirror "$mirror"
@@ -337,7 +339,6 @@ else
 fi
 
 # docker.io for the daemon: its registry mirror is this proxy.
-stop_proxy
 OA_REGISTRY_MIRROR=$mirror guard_proxy </dev/null >>"$state/registry-proxy.log" 2>&1 8>&- &
 proxy_pid=
 for _ in $(seq 1 100); do
