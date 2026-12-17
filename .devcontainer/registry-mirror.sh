@@ -327,13 +327,20 @@ docker buildx use --default oa-mirror
 # `docker build` (make docker-build) ignores the selected builder unless it is an
 # alias of buildx. Set here, for this container's Docker only: elsewhere the
 # Makefile must not send the checkout to whichever builder is selected.
-docker buildx install >/dev/null 2>&1 ||
-	echo "registry mirror: WARNING: docker build does not use the mirror; run it with BUILDX_BUILDER=oa-mirror" >&2
+# Whether that worked is checked below, on docker build itself.
+docker buildx install >/dev/null 2>&1 || true
 docker buildx inspect --bootstrap oa-mirror >/dev/null
 builder_is_current || {
 	echo "registry mirror: the builder oa-mirror does not have the mirrors of $config" >&2
 	exit 1
 }
+# --check builds nothing; its log names the builder.
+build_log=$(docker build --check --progress=plain - 2>&1 <<<'FROM scratch') || true
+if ! grep -Fq 'building with "oa-mirror"' <<<"$build_log"; then
+	echo "registry mirror: docker build does not use the builder oa-mirror, so it misses the mirror;" \
+		"run it with BUILDX_BUILDER=oa-mirror" >&2
+	exit 1
+fi
 
 echo "registry mirror: builds and docker.io pulls go through $mirror"
 warn_stale_logins
