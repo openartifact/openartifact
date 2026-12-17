@@ -192,6 +192,9 @@ type cranArchiveState struct {
 	// listed into the Archive, so a listing fetched against another index may
 	// lack it), or an unexpired 404 stored no earlier than the index.
 	current bool
+	// expired404 says the entry is a 404 past the negative-cache TTL: the
+	// normal resolution of its key fetches it again.
+	expired404 bool
 }
 
 // cranArchiveState reads the cached source index and Archive entry of pkg. ok
@@ -214,7 +217,9 @@ func (s *Service) cranArchiveState(ctx context.Context, repo *models.Repository,
 	if arch.StatusCode == http.StatusNotFound || arch.BlobKey == "" {
 		// Past the negative-cache TTL the HTTP side no longer trusts the 404,
 		// so neither does the version check.
-		st.current = !arch.UpdatedAt.Before(idx.UpdatedAt) && time.Now().Before(arch.ExpiresAt)
+		st.expired404 = !time.Now().Before(arch.ExpiresAt)
+		st.current = !arch.UpdatedAt.Before(idx.UpdatedAt) && !st.expired404
+
 		return st, true
 	}
 
@@ -285,7 +290,9 @@ func (s *Service) serveCRANArchive(w http.ResponseWriter, r *http.Request, repo 
 
 	doc := s.cranArchiveDoc(repo, pkg)
 
-	if st, ok := s.cranArchiveState(r.Context(), repo, pkg); ok && !st.current {
+	// An expired 404 is left to serveRendered, which fetches it once: refreshing
+	// it here first would make a second upstream attempt when the upstream fails.
+	if st, ok := s.cranArchiveState(r.Context(), repo, pkg); ok && !st.current && !st.expired404 {
 		s.refreshCRANArchive(r.Context(), repo, pkg, doc)
 	}
 
