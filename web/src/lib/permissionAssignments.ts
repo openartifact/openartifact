@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { listPermissionAssignments, listPermissions, type PermissionItem } from '../api/admin'
-import { ApiError } from '../api/client'
+import { FAN_OUT_CONCURRENCY, mapLimited, retryOn429, wait, type Sleep } from './paced'
 import type { PermissionAssignment } from '../api/generated/types.gen'
 
 /** Every permission target with the users and groups it is assigned to, keyed by target id. */
@@ -18,44 +18,19 @@ export interface PermissionOverview {
 /** What an overview that failed to load looks like: nothing is known, and no page treats that as "nothing is assigned". */
 export const UNAVAILABLE_PERMISSION_OVERVIEW: PermissionOverview = { targets: [], assignments: {}, complete: false }
 
-/** Assignment requests in flight at once: a deployment with rate limiting on answers 429 to a burst of one per target. */
-const CONCURRENCY = 4
-/** Retries of a request answered 429, each after the Retry-After the server sent (one second when it sent none). */
-const MAX_RETRIES = 5
-const MAX_WAIT_SECONDS = 10
-
 export interface PermissionOverviewOptions {
   concurrency?: number
   /** Waits between retries; replaced in tests. */
-  sleep?: (ms: number) => Promise<void>
+  sleep?: Sleep
 }
-
-const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 /** The assignments of a target, or null when they cannot be read (a missing target, a refusal, retries exhausted). */
-async function assignmentsOf(id: string, sleep: (ms: number) => Promise<void>): Promise<PermissionAssignment[] | null> {
-  for (let attempt = 0; ; attempt++) {
-    try {
-      return await listPermissionAssignments(id)
-    } catch (err) {
-      if (!(err instanceof ApiError) || err.status !== 429 || attempt >= MAX_RETRIES) return null
-      await sleep(Math.min(err.retryAfter ?? 1, MAX_WAIT_SECONDS) * 1000)
-    }
+async function assignmentsOf(id: string, sleep: Sleep): Promise<PermissionAssignment[] | null> {
+  try {
+    return await retryOn429(() => listPermissionAssignments(id), sleep)
+  } catch {
+    return null
   }
-}
-
-/** Runs `fn` over every item with at most `limit` calls in flight; results keep the order of `items`. */
-async function mapLimited<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length)
-  let next = 0
-  const worker = async () => {
-    while (next < items.length) {
-      const i = next++
-      out[i] = await fn(items[i]!)
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
-  return out
 }
 
 /**
@@ -63,7 +38,7 @@ async function mapLimited<T, R>(items: readonly T[], limit: number, fn: (item: T
  * A target whose assignments cannot be read gets `null` instead of failing the overview; only a failure to list
  * the targets rejects.
  */
-export async function loadPermissionOverview({ concurrency = CONCURRENCY, sleep = wait }: PermissionOverviewOptions = {}): Promise<PermissionOverview> {
+export async function loadPermissionOverview({ concurrency = FAN_OUT_CONCURRENCY, sleep = wait }: PermissionOverviewOptions = {}): Promise<PermissionOverview> {
   const { items } = await listPermissions()
   const lists = await mapLimited(items, concurrency, (p) => assignmentsOf(String(p.id), sleep))
   return {
