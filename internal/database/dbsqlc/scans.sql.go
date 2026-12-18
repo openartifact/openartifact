@@ -276,28 +276,6 @@ func (q *Queries) DeleteLicensePolicy(ctx context.Context, id string) (int64, er
 	return result.RowsAffected(), nil
 }
 
-const deleteVulnScanResultForAttempt = `-- name: DeleteVulnScanResultForAttempt :execrows
-DELETE FROM scan_jobs sj
-USING vuln_results vr, artifact_refs ref
-WHERE vr.id = $1 AND vr.scan_job_id = sj.id AND sj.scan_type = 'vuln'
-  AND ref.id = sj.artifact_ref_id AND ref.repository_id = $2
-  AND sj.scan_attempt_id = $3::uuid
-`
-
-type DeleteVulnScanResultForAttemptParams struct {
-	ID           string `db:"id" json:"id"`
-	RepositoryID string `db:"repository_id" json:"repository_id"`
-	Column3      string `db:"column_3" json:"column_3"`
-}
-
-func (q *Queries) DeleteVulnScanResultForAttempt(ctx context.Context, arg DeleteVulnScanResultForAttemptParams) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteVulnScanResultForAttempt, arg.ID, arg.RepositoryID, arg.Column3)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const getLicensePolicy = `-- name: GetLicensePolicy :one
 SELECT id, repository_id, name, description, action, allowed_licenses, denied_licenses, enabled, created_at, updated_at
 FROM license_policies WHERE id = $1
@@ -813,71 +791,6 @@ func (q *Queries) QuarantineVulnArtifact(ctx context.Context, arg QuarantineVuln
 	return err
 }
 
-const restoreVulnScanResultForAttempt = `-- name: RestoreVulnScanResultForAttempt :execrows
-WITH job AS (
-    UPDATE scan_jobs sj SET scanner = $3, status = $4, error_message = NULLIF($5, ''),
-           completed_at = $6, scan_attempt_id = NULL, updated_at = now()
-    WHERE sj.id = (SELECT vr.scan_job_id FROM vuln_results vr WHERE vr.id = $1)
-      AND sj.scan_attempt_id = $2::uuid
-    RETURNING sj.id
-)
-UPDATE vuln_results vr SET vulnerabilities = $7::jsonb, vuln_count = $8, critical_count = $9,
-       high_count = $10, medium_count = $11, low_count = $12,
-       package_name = $13, package_version = $14, ecosystem = $15, failed_scanners = $16,
-       kev_count = $17, max_epss = $18, metadata_only = $19
-WHERE vr.id = $1 AND vr.scan_job_id IN (SELECT id FROM job)
-`
-
-type RestoreVulnScanResultForAttemptParams struct {
-	ID             string          `db:"id" json:"id"`
-	Column2        string          `db:"column_2" json:"column_2"`
-	Scanner        *string         `db:"scanner" json:"scanner"`
-	Status         string          `db:"status" json:"status"`
-	Column5        interface{}     `db:"column_5" json:"column_5"`
-	CompletedAt    *time.Time      `db:"completed_at" json:"completed_at"`
-	Column7        json.RawMessage `db:"column_7" json:"column_7"`
-	VulnCount      int32           `db:"vuln_count" json:"vuln_count"`
-	CriticalCount  int32           `db:"critical_count" json:"critical_count"`
-	HighCount      int32           `db:"high_count" json:"high_count"`
-	MediumCount    int32           `db:"medium_count" json:"medium_count"`
-	LowCount       int32           `db:"low_count" json:"low_count"`
-	PackageName    *string         `db:"package_name" json:"package_name"`
-	PackageVersion *string         `db:"package_version" json:"package_version"`
-	Ecosystem      *string         `db:"ecosystem" json:"ecosystem"`
-	FailedScanners []string        `db:"failed_scanners" json:"failed_scanners"`
-	KevCount       int32           `db:"kev_count" json:"kev_count"`
-	MaxEpss        *float64        `db:"max_epss" json:"max_epss"`
-	MetadataOnly   bool            `db:"metadata_only" json:"metadata_only"`
-}
-
-func (q *Queries) RestoreVulnScanResultForAttempt(ctx context.Context, arg RestoreVulnScanResultForAttemptParams) (int64, error) {
-	result, err := q.db.Exec(ctx, restoreVulnScanResultForAttempt,
-		arg.ID,
-		arg.Column2,
-		arg.Scanner,
-		arg.Status,
-		arg.Column5,
-		arg.CompletedAt,
-		arg.Column7,
-		arg.VulnCount,
-		arg.CriticalCount,
-		arg.HighCount,
-		arg.MediumCount,
-		arg.LowCount,
-		arg.PackageName,
-		arg.PackageVersion,
-		arg.Ecosystem,
-		arg.FailedScanners,
-		arg.KevCount,
-		arg.MaxEpss,
-		arg.MetadataOnly,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
-}
-
 const updateLicensePolicy = `-- name: UpdateLicensePolicy :exec
 UPDATE license_policies
 SET name = $1, description = $2, action = $3, allowed_licenses = $4, denied_licenses = $5, enabled = $6, updated_at = $7
@@ -949,60 +862,4 @@ func (q *Queries) UpdateVulnScanResult(ctx context.Context, arg UpdateVulnScanRe
 		arg.CompletedAt,
 	)
 	return err
-}
-
-const updateVulnScanResultForAttempt = `-- name: UpdateVulnScanResultForAttempt :execrows
-WITH job AS (
-    UPDATE scan_jobs sj SET scanner = $2, status = $3, error_message = NULLIF($4, ''),
-           completed_at = $5, scan_attempt_id = NULL, updated_at = now()
-    WHERE sj.id = (SELECT vr.scan_job_id FROM vuln_results vr WHERE vr.id = $1)
-      AND sj.scan_attempt_id = $6::uuid
-    RETURNING sj.id
-)
-UPDATE vuln_results vr SET vulnerabilities = $7, vuln_count = $8, critical_count = $9,
-       high_count = $10, medium_count = $11, low_count = $12, failed_scanners = $13,
-       kev_count = $14, max_epss = $15
-WHERE vr.id = $1 AND vr.scan_job_id IN (SELECT id FROM job)
-`
-
-type UpdateVulnScanResultForAttemptParams struct {
-	ID              string          `db:"id" json:"id"`
-	Scanner         *string         `db:"scanner" json:"scanner"`
-	Status          string          `db:"status" json:"status"`
-	Column4         interface{}     `db:"column_4" json:"column_4"`
-	CompletedAt     *time.Time      `db:"completed_at" json:"completed_at"`
-	Column6         string          `db:"column_6" json:"column_6"`
-	Vulnerabilities json.RawMessage `db:"vulnerabilities" json:"vulnerabilities"`
-	VulnCount       int32           `db:"vuln_count" json:"vuln_count"`
-	CriticalCount   int32           `db:"critical_count" json:"critical_count"`
-	HighCount       int32           `db:"high_count" json:"high_count"`
-	MediumCount     int32           `db:"medium_count" json:"medium_count"`
-	LowCount        int32           `db:"low_count" json:"low_count"`
-	FailedScanners  []string        `db:"failed_scanners" json:"failed_scanners"`
-	KevCount        int32           `db:"kev_count" json:"kev_count"`
-	MaxEpss         *float64        `db:"max_epss" json:"max_epss"`
-}
-
-func (q *Queries) UpdateVulnScanResultForAttempt(ctx context.Context, arg UpdateVulnScanResultForAttemptParams) (int64, error) {
-	result, err := q.db.Exec(ctx, updateVulnScanResultForAttempt,
-		arg.ID,
-		arg.Scanner,
-		arg.Status,
-		arg.Column4,
-		arg.CompletedAt,
-		arg.Column6,
-		arg.Vulnerabilities,
-		arg.VulnCount,
-		arg.CriticalCount,
-		arg.HighCount,
-		arg.MediumCount,
-		arg.LowCount,
-		arg.FailedScanners,
-		arg.KevCount,
-		arg.MaxEpss,
-	)
-	if err != nil {
-		return 0, err
-	}
-	return result.RowsAffected(), nil
 }
