@@ -19,7 +19,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"html"
 	"net/http"
 	"slices"
 	"strconv"
@@ -288,26 +287,9 @@ func (h *HTTPHandler) serveArchiveDir(w http.ResponseWriter, r *http.Request, re
 	})
 }
 
-// listing renders an Apache-style directory index, the form remotes and other
-// tools parse for the versions in the Archive.
+// listing renders the directory index of dir (cran.RenderListing).
 func listing(dir string, entries []string) *base.Rendered {
-	var b strings.Builder
-
-	title := "Index of " + html.EscapeString(dir)
-
-	b.WriteString(
-		"<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 3.2 Final//EN\">\n<html>\n <head>\n  <title>" + title +
-			"</title>\n </head>\n <body>\n<h1>" + title + "</h1>\n<ul>\n",
-	)
-
-	for _, e := range entries {
-		esc := html.EscapeString(e)
-		b.WriteString("<li><a href=\"" + esc + "\">" + esc + "</a></li>\n")
-	}
-
-	b.WriteString("</ul>\n</body></html>\n")
-
-	return &base.Rendered{Body: []byte(b.String()), ContentType: "text/html; charset=utf-8"}
+	return &base.Rendered{Body: cran.RenderListing(dir, entries), ContentType: "text/html; charset=utf-8"}
 }
 
 // serveFile streams one package file. Any version is served at its canonical

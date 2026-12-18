@@ -49,6 +49,9 @@ func TestRelocate(t *testing.T) {
 		{"from a subdirectory to the root", "a/b/compositeContent.xml", "https://updates.example.org/releases/2024-12/x", "../../x", true},
 		{"the repository itself", "a/compositeContent.xml", "https://updates.example.org/releases/2024-12/", "../", true},
 		{"escape from the host namespace", "_host/technology/epp/compositeContent.xml", "../../releases/2024-12/x", "../../../x", true},
+		{"host root from below it", "_host/x/compositeContent.xml", "https://updates.example.org/", "../", true},
+		{"host root from inside it", "_host/compositeContent.xml", "https://updates.example.org/", "./", true},
+		{"host root from the repository root", "compositeContent.xml", "https://updates.example.org/", "_host/", true},
 		{"relative inside the host namespace", "_host/technology/epp/compositeContent.xml", "2024-12", "2024-12", false},
 	}
 

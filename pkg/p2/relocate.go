@@ -96,7 +96,10 @@ func (r *Relocator) Relocate(location string) (string, bool) {
 		return location, false
 	}
 
-	out := r.relative(key)
+	// The upstream host root has the key "_host/": a directory whose files the proxy
+	// serves. From a document in that directory the path to it is empty, which must
+	// become "./", not the absolute "/" the trailing slash below would make of it.
+	out := cmp.Or(r.relative(key), "./")
 	if strings.HasSuffix(abs.Path, "/") && !strings.HasSuffix(out, "/") {
 		out += "/"
 	}
