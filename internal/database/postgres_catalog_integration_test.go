@@ -242,6 +242,7 @@ func TestCatalogRollupFlaggedImages(t *testing.T) {
 
 	for i, name := range []string{
 		"clean", "digest-high", "digest-low", "tag-high", "tag-high-digest-clean", "tag-quarantined-digest-clean", "unscanned",
+		"tag-high-digest-pending", "tag-high-tag-pending",
 	} {
 		digests[name] = fmt.Sprintf("sha256:%064x", i+1)
 		tags[name] = seed.queryID(`INSERT INTO docker_tags (repository_id, image, name, manifest_digest)
@@ -263,6 +264,17 @@ func TestCatalogRollupFlaggedImages(t *testing.T) {
 	scan(tags["tag-quarantined-digest-clean"], time.Hour, 0, 0, true)
 	scan(digests["tag-quarantined-digest-clean"], 0, 0, 0, false)
 
+	// A newer job without a result yet hides nothing: the list still shows the finding it has, under either key.
+	pending := func(path, scanner string) {
+		job := seedScanJob(t, db, seed.repo, path, "vuln", scanner, "pending", now)
+		seed.exec(`UPDATE scan_jobs SET completed_at = NULL WHERE id = $1`, job)
+	}
+
+	scan(tags["tag-high-digest-pending"], time.Hour, 1, 0, false)
+	pending(digests["tag-high-digest-pending"], "osv")
+	scan(tags["tag-high-tag-pending"], time.Hour, 1, 0, false)
+	pending(tags["tag-high-tag-pending"], "grype")
+
 	rows, total, err := pg.ListRepoPackageRollup(ctx, models.PackageRollupOptions{
 		RepoID: seed.repo, RepoFormat: "docker", Flagged: true, SortByName: true, Page: 1, Limit: 50,
 	})
@@ -275,7 +287,8 @@ func TestCatalogRollupFlaggedImages(t *testing.T) {
 		got = append(got, strings.TrimPrefix(r.Name, "catalog-flagged/"))
 	}
 
-	if want := []string{"digest-high", "tag-high", "tag-quarantined-digest-clean"}; !slices.Equal(got, want) || total != len(want) {
+	want := []string{"digest-high", "tag-high", "tag-high-digest-pending", "tag-high-tag-pending", "tag-quarantined-digest-clean"}
+	if !slices.Equal(got, want) || total != len(want) {
 		t.Fatalf("flagged images = %v (total %d), want %v", got, total, want)
 	}
 

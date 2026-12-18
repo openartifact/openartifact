@@ -44,17 +44,22 @@ func FlaggedArtifactPredicate(repoExpr, idExpr string) string {
 
 // FlaggedTagPredicate is FlaggedArtifactPredicate of the docker_tags row with the
 // alias tag. Its scans are those recorded under its id and under its manifest
-// digest, read as ArtifactSecurityByPath does: the newest of each type over both
-// gives the findings, and a quarantine of the latest of either holds.
+// digest, read as ArtifactSecurityByPath does: a quarantine of the latest job of
+// either holds, and the findings are those of the newest job of each type over
+// both that has a result. A newer job still without one (pending, running or
+// failed) hides nothing, as the counts the list shows keep the older result.
 func FlaggedTagPredicate(tag string) string {
 	return fmt.Sprintf(`EXISTS (SELECT 1 FROM artifact_refs fr, %[2]s
 		WHERE fr.repository_id = %[1]s.repository_id AND fr.artifact_path IN (%[1]s.id::text, %[1]s.manifest_digest)
-		AND fj.artifact_ref_id = fr.id AND fj.is_latest
-		AND (fv.quarantined OR fs.quarantined OR fl.quarantined
+		AND fj.artifact_ref_id = fr.id
+		AND ((fj.is_latest AND (fv.quarantined OR fs.quarantined OR fl.quarantined))
 			OR ((fv.critical_count + fv.high_count > 0 OR fs.finding_count > 0)
 				AND NOT EXISTS (SELECT 1 FROM artifact_refs nr JOIN scan_jobs nj ON nj.artifact_ref_id = nr.id
+					LEFT JOIN vuln_results nv ON nj.scan_type = 'vuln' AND nv.scan_job_id = nj.id
+					LEFT JOIN secret_results ns ON nj.scan_type = 'secret' AND ns.scan_job_id = nj.id
 					WHERE nr.repository_id = %[1]s.repository_id AND nr.artifact_path IN (%[1]s.id::text, %[1]s.manifest_digest)
-					AND nj.scan_type = fj.scan_type AND nj.created_at > fj.created_at))))`, tag, flaggedScanFrom)
+					AND nj.scan_type = fj.scan_type AND nj.created_at > fj.created_at
+					AND (nv.scan_job_id IS NOT NULL OR ns.scan_job_id IS NOT NULL)))))`, tag, flaggedScanFrom)
 }
 
 // flaggedArtifactIDs is the SQL of the artifact paths (package row ids as text)
