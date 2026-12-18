@@ -178,9 +178,12 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 
 	switch {
 	case errors.Is(err, database.ErrVulnScanConflict):
-		// The legacy scan changed while it was adopted: whoever changed it runs it.
+		// The legacy scan changed while it was adopted. A newer attempt is not
+		// the only writer (a rescan request or a quarantine moves the version of
+		// a row nobody owns): a later delivery reads it again and drops the
+		// request only when the scan is over or another attempt owns it.
 		h.freeScanSlot()
-		return workq.Done
+		return workq.Retry
 	case err != nil:
 		h.freeScanSlot()
 

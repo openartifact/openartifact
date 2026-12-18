@@ -377,8 +377,9 @@ func TestHandleScanRequestDropsAMalformedPayload(t *testing.T) {
 
 // A request written before scan attempts existed (an older web process during
 // an upgrade) names no attempt. Its row, which names none either, is taken over
-// by a new attempt and scanned fenced; a row an attempt owns, or one that
-// changed meanwhile, is left to its owner.
+// by a new attempt and scanned fenced; a row an attempt owns is left to its
+// owner. A row that changed meanwhile without being taken over is retried:
+// the next delivery reads it again and adopts it.
 func TestHandleScanRequestWithoutAnAttempt(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
@@ -389,7 +390,7 @@ func TestHandleScanRequestWithoutAnAttempt(t *testing.T) {
 		{name: "a legacy scan is adopted and run", wantScan: true},
 		{name: "a redelivered legacy request resumes its adopted attempt", rowOwner: legacyAttemptID(testScanID), wantScan: true},
 		{name: "a row an attempt owns is left to it", rowOwner: testAttemptID},
-		{name: "a row that changed meanwhile is left alone", changed: true},
+		{name: "a row that changed meanwhile is adopted on the next delivery", changed: true, wantScan: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			stored := newScanningResult()
@@ -402,11 +403,6 @@ func TestHandleScanRequestWithoutAnAttempt(t *testing.T) {
 			})
 			h.db = db
 
-			if tc.changed {
-				// The row is rewritten between the read and the adoption.
-				h.db = &changingRemoteDB{scanRemoteDB: db}
-			}
-
 			payload, err := json.Marshal(vulnScanRequest{
 				RepoID: testRepoID, ResultID: testScanID,
 				Package: vuln.Package{Name: "left-pad", Version: "1.0.0", Ecosystem: "npm"},
@@ -417,6 +413,21 @@ func TestHandleScanRequestWithoutAnAttempt(t *testing.T) {
 
 			settled := make(chan bool, 1)
 			req := workq.Request{Kind: VulnScanRequestKind, Key: testScanID, Payload: payload}
+
+			if tc.changed {
+				// The row is rewritten (no new owner) between the read and the
+				// adoption: the request is kept, and nothing runs or is written.
+				h.db = &changingRemoteDB{scanRemoteDB: db}
+
+				res := h.handleScanRequest(context.Background(), req, func(bool) { t.Fatal("nothing was started") })
+				if res != workq.Retry || len(h.scanSem) != 0 || len(db.updated) != 0 {
+					t.Fatalf("result = %v, slots %d, writes %d; want Retry, released, nothing written",
+						res, len(h.scanSem), len(db.updated))
+				}
+
+				h.db = db
+			}
+
 			res := h.handleScanRequest(context.Background(), req, func(done bool) { settled <- done })
 
 			if !tc.wantScan {
