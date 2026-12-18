@@ -23,6 +23,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/presign"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
@@ -452,6 +453,9 @@ type DB struct {
 	Repo *models.Repository
 }
 
+// CountFileDownload is a no-op unless the format fake records downloads.
+func (*DB) CountFileDownload(string) {}
+
 // NewDB returns a DB serving repository "myrepo" (ID "repo-1") of the given
 // format: a handler serves a repository of its own format only.
 func NewDB(format string) *DB {
@@ -550,4 +554,12 @@ func IsolatedTemp(tb testing.TB) func() {
 			tb.Errorf("leftover temp file after the upload: %s", e.Name())
 		}
 	}
+}
+
+// RedirectStore simulates successful presigned downloads.
+type RedirectStore struct{ *BlobStore }
+
+func (*RedirectStore) TryRedirect(w http.ResponseWriter, _ *http.Request, _ presign.Blob) bool {
+	w.WriteHeader(http.StatusTemporaryRedirect)
+	return true
 }

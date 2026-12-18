@@ -100,7 +100,10 @@ var (
 	// cached copy: the upstream was unreachable, timed out, answered 5xx or 429
 	// (rate limited) or broke the transfer. Refusals that signal
 	// misconfiguration (401/403, an oversized file, a blocked address) are plain
-	// errUpstream.
+	// errUpstream. One misconfiguration counts as an outage on purpose: a
+	// request withheld because it would carry credentials over plain http
+	// (credentialsNeedTLS), so a proxy saved with such settings before the rule
+	// keeps serving its cache, within max_stale_seconds, until it is fixed.
 	errUpstreamDown = fmt.Errorf("%w: unavailable", errUpstream)
 
 	// errVerify is an upstream body that failed its integrity check (checksum
@@ -243,10 +246,36 @@ func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore
 func upstreamClient(
 	stall time.Duration, envProxy bool, hosts *netutil.ProxyHosts, proxyFunc func(*http.Request) (*url.URL, error),
 ) *http.Client {
-	return telemetry.WrapClient(netutil.NewUpstreamClient(
+	c := netutil.NewUpstreamClient(
 		fetchTimeout, responseHeaderTimeout, stall,
 		netutil.ClientOptions{EnvProxy: envProxy, ProxyHosts: hosts, ProxyFunc: proxyFunc},
-	))
+	)
+	c.Transport = credentialsNeedTLS{base: c.Transport}
+
+	return telemetry.WrapClient(c)
+}
+
+// errCredentialsOverPlainHTTP is the refusal of credentialsNeedTLS.
+var errCredentialsOverPlainHTTP = errors.New("upstream credentials are not sent over plain http")
+
+// credentialsNeedTLS refuses every request that carries credentials (an
+// Authorization or Cookie header, or user info in the URL) to a plain-http
+// host other than loopback. The API refuses such an upstream when it is saved;
+// this covers a proxy saved before that rule, a token endpoint the upstream
+// names, and every redirect hop, whichever code path set the credentials.
+type credentialsNeedTLS struct{ base http.RoundTripper }
+
+func (t credentialsNeedTLS) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme == "http" && !netutil.IsLoopbackHost(req.URL.Hostname()) &&
+		(req.Header.Get("Authorization") != "" || req.Header.Get("Cookie") != "" || req.URL.User != nil) {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+
+		return nil, errCredentialsOverPlainHTTP
+	}
+
+	return t.base.RoundTrip(req)
 }
 
 // resetClient rebuilds the upstream client from the service's settings and

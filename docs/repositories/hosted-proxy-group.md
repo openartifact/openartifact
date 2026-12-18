@@ -181,7 +181,7 @@ Details and exceptions are on the format pages. Three rules apply to every forma
 
 Any upstream failure other than 404/410 answers `502` with a generic message and caches nothing, except as described here: 401/403, a timeout, a redirect to a disallowed address, a file over 4 GiB, 429 (rate limited) or 5xx.
 
-When an expired entry cannot be revalidated because the upstream is unreachable (including a host name that does not resolve), times out (30 s for response headers), answers 5xx or 429 (rate limited, as Maven Central does to busy CI addresses) or breaks the transfer, the cached copy is served with `200` and `Warning: 110 - "Response is Stale"`, and a warning is logged. This holds for up to `max_stale_seconds` past the entry's expiry; with `0` the client gets `502`. A successful refetch replaces the entry. 401/403 from the upstream are not treated as an outage and stay `502`.
+When an expired entry cannot be revalidated because the upstream is unreachable (including a host name that does not resolve), times out (30 s for response headers), answers 5xx or 429 (rate limited, as Maven Central does to busy CI addresses) or breaks the transfer, the cached copy is served with `200` and `Warning: 110 - "Response is Stale"`, and a warning is logged. This holds for up to `max_stale_seconds` past the entry's expiry; with `0` the client gets `502`. A successful refetch replaces the entry. 401/403 from the upstream are not treated as an outage and stay `502`. A request the proxy refuses to send, because it would carry credentials over plain `http`, counts as an outage (see [Upstream URL and credentials](#upstream-url-and-credentials)).
 
 The proxy cache worker runs every 5 minutes and deletes entries expired by more than one hour. Cached files are additionally kept for the repository's `max_stale_seconds`, so a larger value trades disk for availability. Blobs no other cache entry references are then deleted. Files of a raw proxy with [`retain_cached_files`](#retained-files) are never deleted.
 
@@ -456,7 +456,15 @@ Every refusal of a proxy download by a repository policy has the same shape, wha
 
 - OpenArtifact refuses upstreams on loopback, private, link-local and reserved addresses. This is checked when you save the repository and on every fetch and redirect.
 - Set `OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS=true` only for upstreams on your internal network. The cloud metadata range (169.254.x) stays blocked.
-- The `Authorization` header is dropped on any redirect to another scheme, host or port, so credentials never follow a redirect.
+- Credentials need an `https` upstream unless the upstream is a loopback address. Creating a proxy with `upstream_username` or `upstream_password` and a non-loopback `http://` `upstream_url` is refused with `400`.
+- An update is refused only when it sends `upstream_url`, `upstream_username` or `upstream_password` and leaves that combination. Other edits of an existing proxy are accepted.
+- A loopback upstream such as `http://127.0.0.1` or `http://localhost` may keep its credentials, because they never leave the machine. Like any loopback upstream, it needs `OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS=true`.
+- A proxy that already has credentials and a non-loopback `http://` URL never sends them: a request that would carry them is refused, and the server log names the reason.
+- Most formats send the credentials with every upstream request, so they fetch nothing. A docker proxy still pulls what the registry serves without a login.
+- For a refused request the proxy serves a fresh cached file, an expired one only as described in [Upstream failures and serve-stale](#upstream-failures-and-serve-stale), and otherwise answers `502`.
+- Switch the URL to `https` or remove the credentials; either change clears the cache like any [upstream change](#creating-repositories).
+- A docker proxy has a further rule for registries that ask for a token: see [Upstream authentication](../formats/docker.md#upstream-authentication).
+- The `Authorization` header is dropped on any redirect to another scheme, host or port, so credentials never follow a redirect. Credentials and tokens never go out over plain `http` to an address that is not loopback.
 - Changing the scheme, host, port or `upstream_username` in a `PATCH` clears the stored `upstream_password`, unless the same request sends a new one. A maintainer therefore cannot send a stored credential to a host they control.
 - The number of parallel upstream fetches is bounded. Further requests wait for a free slot.
 

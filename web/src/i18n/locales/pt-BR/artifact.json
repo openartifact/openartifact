@@ -122,6 +122,7 @@
   "artifact.files.column.arch": "Arquitetura",
   "artifact.files.column.size": "Tamanho",
   "artifact.files.column.sha256": "SHA-256",
+  "artifact.files.column.downloads": "Downloads",
   "artifact.files.column.download": "Baixar",
   "artifact.files.copySha": "Copiar SHA-256 de {file}",
   "artifact.files.copyChecksum": "Copiar {algorithm}",
