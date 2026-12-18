@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: d10f13c8385cd5d7f7d669f8b0ec6127de630edd5198dba0c31a4e37d364dc7e -->
+<!-- English source sha256: 93c3b10660b9811cc32095e718de44a0075b4de84ba2d5925c3a2a212047c8b8 -->
 
 # CRAN (R)
 
@@ -105,9 +105,11 @@ install.packages("glue")
 - **索引。** 一次抓取上游的 `PACKAGES` 就服务于 `PACKAGES`、`.gz` 和 `.rds`,缓存 `cache_ttl_seconds`,上游故障期间继续提供陈旧副本。响应体不是索引(比如 HTML 错误页)时返回 `502`,且不缓存。
 - **源码包。** 缓存索引中列出的文件在首次拉取时会对照其 `MD5sum` 校验。不匹配返回 `502`,且不存储任何内容。校验通过的文件不可变,所以上游宕机时再次拉取仍可用。
 - **归档版本。** 不在索引中的版本(`Archive/<pkg>/<pkg>_<ver>.tar.gz`)没有可对照校验的内容;它会被抓取,只按仓库 TTL 缓存,不做固定。
+- **归档列表。** `Archive/<pkg>/`,即 `remotes::install_version` 读取的软件包旧版本列表,从上游抓取并按 `cache_ttl_seconds` 缓存。从未归档过的软件包返回 `404`。所有归档软件包的列表(`Archive/`)不做镜像。
+- **版本检查。** 当源码索引和该软件包的归档列表都已缓存、且归档列表是在缓存着同一份索引时抓取的(一次发布会把之前的版本从索引移到归档;与已缓存索引不匹配的归档列表会在下次被请求时重新抓取),[可用性检查](../integrations/ci.md)(`oa check`、MCP `check_dependencies`)就知道该软件包的版本:索引列出的版本和归档的版本为 `available`(或 `held`),其他版本为 `not_found`。在此之前答案为 `unknown`。`oa check --fetch` 会为 `renv.lock` 中的每个软件包抓取这两者。
 - **二进制包。** CRAN 就地重建二进制包,所以它们只按 TTL 缓存。索引条目比文件更旧的二进制包返回 `502`,直到索引 TTL 到期并重新抓取索引。
 - **最小发布时长。** 没有:CRAN 的索引不带发布日期。
-- **策展。**[规则](../repositories/hosted-proxy-group.md#软件包策展)按软件包名和版本命名。匹配的版本拒绝下载,其记录被排除在索引之外。由于索引只列出最新版本,被扣住的最新版本会让该软件包从索引中消失,直到它被放行;更旧的版本仍可通过 `Archive/` 访问。
+- **策展。**[规则](../repositories/hosted-proxy-group.md#软件包策展)按软件包名和版本命名。匹配的版本拒绝下载,并被排除在索引和归档列表之外。由于索引只列出最新版本,被扣住的最新版本会让该软件包从索引中消失,直到它被放行;更旧的版本仍可通过 `Archive/` 访问。
 - **上游宕机。** 已缓存的索引和文件始终提供。
 
 ## 组合

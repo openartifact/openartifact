@@ -100,6 +100,12 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # A new PostgreSQL major cannot start on the previous major's data
+    # directory; it needs a dump and restore (docs/getting-started/upgrading.md).
+    # Upgrade it by hand, together with the CI service images.
+    ignore:
+      - dependency-name: postgres
+        update-types: ["version-update:semver-major"]
     groups:
       compose-minor-patch:
         patterns: ["*"]

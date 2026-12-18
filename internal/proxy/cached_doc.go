@@ -22,12 +22,19 @@ func (s *Service) cachedDocBody(ctx context.Context, repo *models.Repository, d 
 		return nil, false
 	}
 
+	return s.cachedBlobBody(ctx, entry.BlobKey, d)
+}
+
+// cachedBlobBody reads the stored blob blobKey as the body of d, without
+// looking its cache row up again: a caller that judged that row reads exactly
+// the document it judged, even when the row has been refreshed since.
+func (s *Service) cachedBlobBody(ctx context.Context, blobKey string, d metaDoc) ([]byte, bool) {
 	if s.packuments.Acquire(ctx) != nil {
 		return nil, false
 	}
 	defer s.packuments.Release()
 
-	body, err := s.readBlobCapped(ctx, entry.BlobKey, d.what, d.limit)
+	body, err := s.readBlobCapped(ctx, blobKey, d.what, d.limit)
 	if err != nil {
 		return nil, false
 	}

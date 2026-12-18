@@ -407,7 +407,7 @@ func TestCondaIndexDepends(t *testing.T) {
 	want(t, byName(t, res.Deps), "python", "", ">=3.9")
 
 	// .conda: a zip holding info-<pkg>.tar.zst.
-	index := `{"name":"demo","depends":["python >=3.9","numpy ==1.26.4","zlib","openssl 3.*"]}`
+	index := `{"name":"demo","depends":["python >=3.9","numpy ==1.26.4","zlib","openssl 3.*","empty =="]}`
 	tarData := archivetestTar(t, "info/index.json", index)
 
 	var zbuf bytes.Buffer
@@ -434,6 +434,7 @@ func TestCondaIndexDepends(t *testing.T) {
 	want(t, deps, "numpy", "1.26.4", "")
 	want(t, deps, "zlib", "", "")
 	want(t, deps, "openssl", "", "3.*")
+	want(t, deps, "empty", "", "==")
 }
 
 func archivetestTar(t *testing.T, name, body string) []byte {

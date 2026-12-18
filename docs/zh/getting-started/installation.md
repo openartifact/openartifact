@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 1d4c436cf27c917df70f10cc68759aa70b9e30ad5cc4733fea641b1ff6484619 -->
+<!-- English source sha256: b22d4732a9acc1e84226bb1d33b311a29918378ef9975e44f26d5bb0264e10a9 -->
 
 # 安装
 
@@ -12,7 +12,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 用 Docker Compose、Kubernetes 上的 Helm、原生 deb 或 rpm 软件包,或对着你自己的 PostgreSQL 编译单个二进制,来安装 OpenArtifact。先在一台机器上用 Compose 试起来。
 
-OpenArtifact 是一个 Go 二进制,内嵌 Web UI。它需要 PostgreSQL(compose 文件和 CI 使用 `postgres:18-alpine`)和一个 blob 存储。blob 存储默认是本地文件系统;其他后端见[存储](../operations/storage.md)。
+OpenArtifact 是一个 Go 二进制,内嵌 Web UI。它需要 PostgreSQL(compose 文件和 CI 使用 `postgres:19-alpine`)和一个 blob 存储。blob 存储默认是本地文件系统;其他后端见[存储](../operations/storage.md)。
 
 | 方式 | 用途 |
 |---|---|

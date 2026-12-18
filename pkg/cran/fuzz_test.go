@@ -6,6 +6,7 @@ package cran
 
 import (
 	"bytes"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -85,7 +86,7 @@ func FuzzParsePath(f *testing.F) {
 	for _, s := range []string{
 		"src/contrib/PACKAGES.gz", "src/contrib/glue_1.7.0.tar.gz", "src/contrib/Archive/glue/glue_1.6.2.tar.gz",
 		"bin/windows/contrib/4.4/glue_1.7.0.zip", "bin/macosx/big-sur-arm64/contrib/4.4/glue_1.7.0.tgz",
-		"src/contrib/Archive/", "../etc/passwd", "src/contrib//x",
+		"src/contrib/Archive/", "../etc/passwd", "src/contrib//x", "src/contrib/Archive/pp.....ArchiCC",
 	} {
 		f.Add(s)
 	}
@@ -96,7 +97,7 @@ func FuzzParsePath(f *testing.F) {
 			return
 		}
 
-		if strings.Contains(in, "..") || strings.Contains(in, "//") || strings.ContainsAny(in, "\x00\\") {
+		if slices.Contains(strings.Split(in, "/"), "..") || strings.Contains(in, "//") || strings.ContainsAny(in, "\x00\\") {
 			t.Fatalf("ParsePath accepted %q", in)
 		}
 
@@ -154,6 +155,41 @@ func FuzzCompareVersions(f *testing.F) {
 
 		if a != b && Less(a, b) == Less(b, a) {
 			t.Fatalf("Less is not strict and total: %q %q", a, b)
+		}
+	})
+}
+
+// FuzzArchiveVersions: whatever page an upstream serves as Archive/<pkg>/, the
+// versions read from it are valid, distinct versions of pkg, and the listing the
+// proxy renders from them reads back as the same versions.
+func FuzzArchiveVersions(f *testing.F) {
+	f.Add([]byte(`<a href="?C=N;O=D">Name</a><a href="/src/contrib/Archive/">Parent</a>`+
+		`<a href="glue_1.6.0.tar.gz">glue_1.6.0.tar.gz</a><a href="glue_1.7.0.tar.gz">x</a>`), "glue")
+	f.Add([]byte(`<a href="data.table_1.15.4.tar.gz"></a><a href="data.table_1.15.4.tar.gz"></a>`), "data.table")
+	f.Add([]byte(`<a href="other_1.0.tar.gz"></a><a href="glue_1.0.zip"></a><a href="glue_x.tar.gz"></a>`), "glue")
+
+	f.Fuzz(func(t *testing.T, page []byte, pkg string) {
+		if len(page) > MaxListingBytes || !ValidPackageName(pkg) {
+			return
+		}
+
+		versions := ArchiveVersions(page, pkg)
+
+		seen := map[string]bool{}
+		files := make([]string, len(versions))
+
+		for i, v := range versions {
+			if !ValidVersion(v) || seen[v] {
+				t.Fatalf("ArchiveVersions(%q) gave %q: invalid or repeated", pkg, versions)
+			}
+
+			seen[v] = true
+			files[i] = pkg + "_" + v + Source.Ext
+		}
+
+		again := ArchiveVersions(RenderListing("/src/contrib/Archive/"+pkg+"/", files), pkg)
+		if strings.Join(again, " ") != strings.Join(versions, " ") {
+			t.Fatalf("rendered listing of %q reads back as %q", versions, again)
 		}
 	})
 }

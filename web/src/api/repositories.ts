@@ -185,7 +185,7 @@ function packageDownloadUrl(repoName: string, packageId: string): string {
  */
 export async function downloadPackage(repoName: string, pkg: Pick<PackageItem, 'id' | 'name' | 'version'>): Promise<void> {
   const url = packageDownloadUrl(repoName, pkg.id)
-  const { filename } = await preflight(url)
+  const { filename } = await preflight(`${url}?preflight=true`)
 
   const link = document.createElement('a')
   link.href = withBase(url)

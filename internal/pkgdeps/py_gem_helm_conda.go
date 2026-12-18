@@ -266,7 +266,7 @@ func parseConda(parts []manifest.Part) (Result, error) {
 		d := Dep{Name: fields[0]}
 
 		if len(fields) > 1 {
-			if v, ok := strings.CutPrefix(fields[1], "=="); ok && !strings.ContainsAny(v, "*,|<>=!~") {
+			if v, ok := strings.CutPrefix(fields[1], "=="); ok && v != "" && !strings.ContainsAny(v, "*,|<>=!~") {
 				d.Version = v
 			} else {
 				d.Range = fields[1]

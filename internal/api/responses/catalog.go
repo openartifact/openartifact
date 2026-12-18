@@ -129,11 +129,12 @@ type RecentPackagesResponse struct {
 
 // PackageFileResponse is one file of a package version.
 type PackageFileResponse struct {
-	ID       string `json:"id"`
-	Filename string `json:"filename"`
-	Arch     string `json:"arch"`
-	Size     int64  `json:"size"`
-	SHA256   string `json:"sha256"`
+	DownloadCount *int64 `json:"download_count,omitempty"`
+	ID            string `json:"id"`
+	Filename      string `json:"filename"`
+	Arch          string `json:"arch"`
+	Size          int64  `json:"size"`
+	SHA256        string `json:"sha256"`
 }
 
 // PackageDependencyResponse is one declared dependency of a package version.
