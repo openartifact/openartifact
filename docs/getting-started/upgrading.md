@@ -45,7 +45,7 @@ Before you start:
 
 - Save the script below as `pg18-to-19.sh` in the checkout and run it there with `sh pg18-to-19.sh`, with the same `docker/.env`. Don't paste it into an interactive shell: `set -e` would close the shell at the first error.
 - The script keeps its files in `~/openartifact-pg18-backup`, outside the checkout, because `make docker-up` sends the checkout to the image build. That directory needs free space for about twice the size of the database: the dump and a copy of the old volume.
-- The script finds the volume through the Compose project, so `COMPOSE_PROJECT_NAME` is honoured. If you pass `-p` to `docker compose`, add the same `-p` to `C()`.
+- The script finds the volume through the Compose project, so `COMPOSE_PROJECT_NAME` is honoured. If you use `-p` with `docker compose`, set `COMPOSE_PROJECT_NAME` to that name instead while you run the script, so that `make docker-up` at the end starts the same project.
 
 ```sh
 set -euC  # stop at the first failing step; never overwrite a file
@@ -56,12 +56,17 @@ mkdir -p "$B"
 VOL=$(C config | sed -n 's/^name: //p')_postgres_data
 # The database user as Compose resolves it (docker/.env is not shell code).
 PGUSER=$(C run --rm --no-deps -T --entrypoint printenv postgres POSTGRES_USER)
-# Waits up to two minutes for a server, over TCP: the server the image runs
-# while it initializes accepts only socket connections.
+# Waits up to two minutes for the server in a container, over TCP: the server
+# the image runs while it initializes accepts only socket connections. Stops
+# with the container log as soon as the container is no longer running.
 ready() {
   i=0
-  until "$@" pg_isready -q -h 127.0.0.1 -U "$PGUSER"; do
-    i=$((i + 1)); [ "$i" -lt 120 ] || return 1; sleep 1
+  until docker exec "$1" pg_isready -q -h 127.0.0.1 -U "$PGUSER"; do
+    s=$(docker inspect -f '{{.State.Status}} (exit code {{.State.ExitCode}})' "$1")
+    case $s in running*) ;; *) docker logs "$1"; echo "PostgreSQL $s" >&2; return 1 ;; esac
+    i=$((i + 1))
+    if [ "$i" -ge 120 ]; then docker logs "$1"; echo "PostgreSQL not ready" >&2; return 1; fi
+    sleep 1
   done
 }
 trap 'docker rm -f oa-pg18 >/dev/null 2>&1 || true' EXIT
@@ -80,7 +85,7 @@ else
   # 2. Dump with a temporary PostgreSQL 18 container on the old volume, and
   #    check that the dump is complete.
   docker run -d --name oa-pg18 -v "$VOL":/var/lib/postgresql docker.io/postgres:18-alpine
-  ready docker exec oa-pg18 || { docker logs oa-pg18; exit 1; }
+  ready oa-pg18
   docker exec oa-pg18 pg_dumpall --clean --if-exists -U "$PGUSER" > "$B/pg18-dump.sql"
   docker rm -f oa-pg18
   tail -n 3 "$B/pg18-dump.sql" | grep -q 'PostgreSQL database cluster dump complete'
@@ -94,7 +99,7 @@ fi
 
 # 4. Start PostgreSQL 19 on a new volume.
 C up -d postgres
-ready C exec -T postgres || { C logs postgres; exit 1; }
+ready "$(C ps -q postgres)"
 
 # 5. Restore, stopping at the first error. The new cluster already has your
 #    user, which cannot drop or create itself: leave those two statements out.
@@ -109,7 +114,7 @@ C exec -T -e PGOPTIONS=-cclient_min_messages=warning postgres \
 make docker-up
 ```
 
-- Each step stops the script when it fails, and a server that does not become ready stops it with its log. Nothing is removed before the dump is complete and the copy of the volume can be read.
+- Each step stops the script when it fails, and a server that stops or does not become ready within two minutes stops it with its log and state. Nothing is removed before the dump is complete and the copy of the volume can be read.
 - The script stops rather than overwrite a `pg18-dump.sql`, `pg18-restore.sql` or `pg18-volume.tgz` left in `~/openartifact-pg18-backup` by an earlier run: move them away first.
 - If the restore stops with an error, OpenArtifact is not started. Fix the cause (often a full disk), then run `sh pg18-to-19.sh --restore-again`. It removes the partly restored PostgreSQL 19 volume and restores the dump again on a new one; the three files stay.
 - The three files are readable only by you. Check the data before you delete them: sign in and open a repository.

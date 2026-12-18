@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 1bd96ebd5e8973892005fa30caf936c0a28112a90ea2275ee81e9f43bb6fff2a -->
+<!-- English source sha256: cb4450edbd8f3f7320af659b5dde2db0e864fb3bf1025ad0e3e89c0ebb4132fb -->
 
 # 升级
 
@@ -49,7 +49,7 @@ make docker-up                         # rebuilds the image and recreates the co
 
 - 把下面的脚本保存为检出目录中的 `pg18-to-19.sh`，在检出目录中用 `sh pg18-to-19.sh` 运行，使用同一个 `docker/.env`。不要把它粘贴到交互式 shell 中：`set -e` 会在第一个错误时关闭该 shell。
 - 脚本把文件放在检出目录之外的 `~/openartifact-pg18-backup` 中，因为 `make docker-up` 会把检出目录发送给镜像构建。该目录需要大约两倍于数据库大小的可用空间：导出文件和旧卷的副本。
-- 脚本通过 Compose 项目找到卷，所以会遵循 `COMPOSE_PROJECT_NAME`。如果你给 `docker compose` 传入 `-p`，请在 `C()` 中加上同样的 `-p`。
+- 脚本通过 Compose 项目找到卷，所以会遵循 `COMPOSE_PROJECT_NAME`。如果你给 `docker compose` 使用 `-p`，请在运行脚本时改为把 `COMPOSE_PROJECT_NAME` 设为该名称，这样最后的 `make docker-up` 会启动同一个项目。
 
 ```sh
 set -euC  # 任何一步失败就停止；绝不覆盖已有文件
@@ -60,12 +60,16 @@ mkdir -p "$B"
 VOL=$(C config | sed -n 's/^name: //p')_postgres_data
 # 按 Compose 的解析方式读取数据库用户（docker/.env 不是 shell 脚本）。
 PGUSER=$(C run --rm --no-deps -T --entrypoint printenv postgres POSTGRES_USER)
-# 最多等待两分钟，通过 TCP 等待服务器就绪：镜像在初始化期间运行的
-# 临时服务器只接受套接字连接。
+# 最多等待两分钟，通过 TCP 等待容器中的服务器就绪：镜像在初始化期间运行的
+# 临时服务器只接受套接字连接。容器一旦不再运行，就输出它的日志并停止。
 ready() {
   i=0
-  until "$@" pg_isready -q -h 127.0.0.1 -U "$PGUSER"; do
-    i=$((i + 1)); [ "$i" -lt 120 ] || return 1; sleep 1
+  until docker exec "$1" pg_isready -q -h 127.0.0.1 -U "$PGUSER"; do
+    s=$(docker inspect -f '{{.State.Status}} (exit code {{.State.ExitCode}})' "$1")
+    case $s in running*) ;; *) docker logs "$1"; echo "PostgreSQL $s" >&2; return 1 ;; esac
+    i=$((i + 1))
+    if [ "$i" -ge 120 ]; then docker logs "$1"; echo "PostgreSQL not ready" >&2; return 1; fi
+    sleep 1
   done
 }
 trap 'docker rm -f oa-pg18 >/dev/null 2>&1 || true' EXIT
@@ -83,7 +87,7 @@ else
 
   # 2. 用临时的 PostgreSQL 18 容器挂载旧卷并导出，然后检查导出是否完整。
   docker run -d --name oa-pg18 -v "$VOL":/var/lib/postgresql docker.io/postgres:18-alpine
-  ready docker exec oa-pg18 || { docker logs oa-pg18; exit 1; }
+  ready oa-pg18
   docker exec oa-pg18 pg_dumpall --clean --if-exists -U "$PGUSER" > "$B/pg18-dump.sql"
   docker rm -f oa-pg18
   tail -n 3 "$B/pg18-dump.sql" | grep -q 'PostgreSQL database cluster dump complete'
@@ -97,7 +101,7 @@ fi
 
 # 4. 在新卷上启动 PostgreSQL 19。
 C up -d postgres
-ready C exec -T postgres || { C logs postgres; exit 1; }
+ready "$(C ps -q postgres)"
 
 # 5. 恢复，遇到第一个错误就停止。新集群中已经有你的用户，它不能删除或创建自己：
 #    去掉这两条语句。pg_dumpall 只在需要时给名称加引号。
@@ -111,7 +115,7 @@ C exec -T -e PGOPTIONS=-cclient_min_messages=warning postgres \
 make docker-up
 ```
 
-- 任何一步失败，脚本都会停止；服务器没有就绪时，脚本会输出它的日志后停止。在导出完整、卷备份可读之前，不会删除任何东西。
+- 任何一步失败，脚本都会停止；服务器停止或两分钟内没有就绪时，脚本会输出它的日志和状态后停止。在导出完整、卷备份可读之前，不会删除任何东西。
 - 如果 `~/openartifact-pg18-backup` 中留有之前运行产生的 `pg18-dump.sql`、`pg18-restore.sql` 或 `pg18-volume.tgz`，脚本会停止而不是覆盖它们：请先把它们移走。
 - 如果恢复因错误而停止，OpenArtifact 不会启动。先排除原因（通常是磁盘已满），再运行 `sh pg18-to-19.sh --restore-again`。它会删除恢复了一部分的 PostgreSQL 19 卷，并在新卷上重新恢复导出；这三个文件保留。
 - 这三个文件只有你能读取。确认数据无误后再删除它们：登录并打开一个仓库。
