@@ -82,7 +82,7 @@ LIMIT 1;
 -- name: ListVersionFiles :many
 SELECT f.id::uuid AS id, f.filename::text AS filename, f.arch::text AS arch,
        COALESCE(f.size_bytes, b.size_bytes, 0)::bigint AS size_bytes,
-       COALESCE(b.sha256, '')::text AS sha256
+       COALESCE(b.sha256, '')::text AS sha256, f.download_count
 FROM package_files f
 LEFT JOIN blobs b ON b.id = f.blob_id
 WHERE f.version_id = sqlc.arg(version_id)::uuid AND f.repository_id = sqlc.arg(repo_id)::uuid

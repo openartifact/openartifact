@@ -121,6 +121,7 @@
   "artifact.files.column.arch": "架构",
   "artifact.files.column.size": "大小",
   "artifact.files.column.sha256": "SHA-256",
+  "artifact.files.column.downloads": "下载次数",
   "artifact.files.column.download": "下载",
   "artifact.files.copySha": "复制 {file} 的 SHA-256",
   "artifact.files.copyChecksum": "复制 {algorithm}",

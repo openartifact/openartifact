@@ -427,6 +427,45 @@ func (db *detailDB) GetRepoComponentDetail(_ context.Context, repoID, id string)
 	return nil, nil
 }
 
+func TestPackageDetailFileDownloadCounts(t *testing.T) {
+	for _, tc := range []struct {
+		format, kind string
+		tracked      bool
+	}{
+		{"conda", "hosted", true},
+		{"pypi", "hosted", true},
+		{"pypi", "proxy", false},
+		{"npm", "hosted", false},
+	} {
+		t.Run(tc.format+"/"+tc.kind, func(t *testing.T) {
+			db := &detailDB{
+				repo: &models.Repository{ID: "r1", Name: "pkgs", Format: tc.format, RepoType: tc.kind},
+				detail: &models.ComponentDetail{
+					ID: "p1", Format: tc.format, Name: "demo",
+					Files: []models.ComponentFile{{ID: "p1"}, {ID: "p2", DownloadCount: 17}},
+				},
+			}
+			h := newCatalogHandler(t, &db.catalogDB, adminTargets())
+			h.db = db
+			router := chi.NewRouter()
+			router.Get("/api/v1/repositories/{name}/packages/{id}", h.handlePackageDetail)
+			rw := httptest.NewRecorder()
+			router.ServeHTTP(rw, adminRequest(nil, http.MethodGet, "/api/v1/repositories/pkgs/packages/p1", ""))
+
+			var body struct{ Files []map[string]any }
+			if err := json.Unmarshal(rw.Body.Bytes(), &body); err != nil || len(body.Files) != 2 {
+				t.Fatalf("unexpected response: %s", rw.Body.String())
+			}
+			for i, want := range []float64{0, 17} {
+				got, ok := body.Files[i]["download_count"]
+				if ok != tc.tracked || (ok && got != want) {
+					t.Errorf("file %d: download_count = %v, want tracked=%t, count=%v", i, got, tc.tracked, want)
+				}
+			}
+		})
+	}
+}
+
 func TestPackageDetail(t *testing.T) {
 	db := &detailDB{
 		repo: &models.Repository{ID: "r1", Name: "pkgs", Format: "npm"},

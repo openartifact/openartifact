@@ -863,6 +863,10 @@ export type PackageDetail = {
         filename: string;
         arch: string;
         size: number;
+        /**
+         * Cumulative downloads of this file in hosted Conda and PyPI repositories. Omitted when not tracked.
+         */
+        download_count?: number;
         sha256: string;
     }>;
     /**
@@ -13105,7 +13109,12 @@ export type GetApiV1RepositoriesByNamePackagesByIdDownloadData = {
         name: string;
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Set to true to check access and get the filename without streaming or counting a download.
+         */
+        preflight?: boolean;
+    };
     url: '/api/v1/repositories/{name}/packages/{id}/download';
 };
 
@@ -13135,6 +13144,10 @@ export type GetApiV1RepositoriesByNamePackagesByIdDownloadResponses = {
      * Package file
      */
     200: Blob | File;
+    /**
+     * Preflight succeeded. Content-Disposition supplies the filename.
+     */
+    204: void;
 };
 
 export type GetApiV1RepositoriesByNamePackagesByIdDownloadResponse = GetApiV1RepositoriesByNamePackagesByIdDownloadResponses[keyof GetApiV1RepositoriesByNamePackagesByIdDownloadResponses];

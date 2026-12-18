@@ -1171,12 +1171,14 @@ Streams the blob of a row returned by the package listing (any format) as an att
 |---|---|---|---|---|
 | `name` | path | string | yes | - |
 | `id` | path | string (uuid) | yes | - |
+| `preflight` | query | boolean | no | Set to true to check access and get the filename without streaming or counting a download. |
 
 **Responses**
 
 | Status | Description | Body |
 |---|---|---|
 | `200` | Package file | `application/octet-stream`: string (binary) |
+| `204` | Preflight succeeded. Content-Disposition supplies the filename. Headers: `Content-Disposition`. | - |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
 | `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
 | `404` | Package not found in this repository, or the row has no stored file | - |

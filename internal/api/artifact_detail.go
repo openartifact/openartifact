@@ -69,6 +69,9 @@ func (h *RepositoriesHandler) packageDetailResponse(
 	files := make([]responses.PackageFileResponse, len(d.Files))
 	for i, f := range d.Files {
 		files[i] = responses.PackageFileResponse{ID: f.ID, Filename: f.Filename, Arch: f.Arch, Size: f.Size, SHA256: f.SHA256}
+		if tracksFileDownloads(repo, d.Format) {
+			files[i].DownloadCount = &d.Files[i].DownloadCount
+		}
 	}
 
 	rollup, _, err := h.db.ListRepoPackageRollup(ctx, models.PackageRollupOptions{
