@@ -77,6 +77,7 @@ type RepositoriesStore interface {
 	quarantine.Checker
 	collectOrphansAsyncStore
 	reclaimMetadataBlobsStore
+	CountFileDownload(fileID string)
 	ArtifactSecurity(ctx context.Context, repoID string, artifactIDs []string) (map[string]models.ArtifactSecurity, error)
 	CreateProjectRepository(ctx context.Context, repo *models.Repository, memberIDs []string, maxRepositories int) error
 	CreateRepositoryWithMembers(ctx context.Context, repo *models.Repository, memberIDs []string) error
@@ -367,6 +368,18 @@ func (h *RepositoriesHandler) validateUpstreamURL(ctx context.Context, raw strin
 	}
 
 	return nil
+}
+
+// errUpstreamCredsPlainHTTP refuses upstream credentials (or a token) for a
+// plain-http upstream: anyone on the path would read them.
+const errUpstreamCredsPlainHTTP = "upstream credentials need an https upstream_url; " +
+	"use https, or clear upstream_username and upstream_password"
+
+// upstreamCredsOverPlainHTTP reports whether repo would send its upstream
+// credentials unencrypted. Loopback http stays allowed, as for other local
+// development endpoints.
+func upstreamCredsOverPlainHTTP(repo *models.Repository) bool {
+	return (repo.UpstreamUsername != "" || repo.UpstreamPasswordEnc != "") && !netutil.IsHTTPSOrLoopbackURL(repo.UpstreamURL)
 }
 
 // normalizeUpstreamURL completes an upstream URL the proxy would otherwise
@@ -977,6 +990,12 @@ func (h *RepositoriesHandler) createRepository(
 		repo.UpstreamURL = normalizeUpstreamURL(body.Format, body.UpstreamURL)
 		repo.UpstreamUsername = body.UpstreamUsername
 		repo.UpstreamPasswordEnc = encPassword
+
+		if upstreamCredsOverPlainHTTP(repo) {
+			writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamCredsPlainHTTP)
+			return
+		}
+
 		repo.CacheTTLSeconds = ttl
 		repo.NegativeCacheTTLSeconds = negTTL
 		repo.MaxStaleSeconds = maxStale
@@ -1354,6 +1373,15 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		}
 
 		repo.UpstreamPasswordEnc = enc
+	}
+
+	// Checked only when the request sends an upstream field, so a proxy saved
+	// before this rule can still be edited otherwise (the proxy refuses to send
+	// its credentials over plain http meanwhile).
+	upstreamChanged := body.UpstreamURL != nil || body.UpstreamUsername != nil || body.UpstreamPassword != nil
+	if upstreamChanged && upstreamCredsOverPlainHTTP(repo) {
+		writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamCredsPlainHTTP)
+		return
 	}
 
 	if body.CacheTTLSeconds != nil {
@@ -1849,7 +1877,22 @@ func (h *RepositoriesHandler) handleDownloadPackage(w http.ResponseWriter, r *ht
 		return
 	}
 
-	reader, err := h.blobStore.Get(ctx, blob.SHA256)
+	h.servePackageDownload(w, r, repo, blob)
+}
+
+func (h *RepositoriesHandler) servePackageDownload(
+	w http.ResponseWriter,
+	r *http.Request,
+	repo *models.Repository,
+	blob *models.ComponentBlob,
+) {
+	preflight := r.URL.Query().Get("preflight") == "true"
+	// Match native downloads, excluding the UI's filename lookup.
+	if !preflight && r.Method == http.MethodGet && tracksFileDownloads(repo, blob.Format) {
+		h.db.CountFileDownload(blob.ID)
+	}
+
+	reader, err := h.blobStore.Get(r.Context(), blob.SHA256)
 	if err != nil {
 		h.log.Errorw("download package: blob read failed", "package_id", blob.ID, "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to read package")
@@ -1863,6 +1906,14 @@ func (h *RepositoriesHandler) handleDownloadPackage(w http.ResponseWriter, r *ht
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": downloadFilename(blob)}))
 
+	// The browser checks access and gets the filename before starting the real
+	// download. Even a small file can finish streaming before a client aborts.
+	if preflight {
+		w.Header().Set("Cache-Control", "no-store")
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
+
 	if blob.Size > 0 {
 		w.Header().Set("Content-Length", strconv.FormatInt(blob.Size, 10))
 	}
@@ -1870,6 +1921,11 @@ func (h *RepositoriesHandler) handleDownloadPackage(w http.ResponseWriter, r *ht
 	if _, err := iocopy.Copy(w, reader); err != nil && !errors.Is(err, context.Canceled) {
 		h.log.Errorw("download package: write failed", "package_id", blob.ID, "error", err)
 	}
+}
+
+// Only expose totals where the native and generic download paths both count files.
+func tracksFileDownloads(repo *models.Repository, format string) bool {
+	return repo.RepoType == repotype.Hosted && (format == "conda" || format == "pypi")
 }
 
 // downloadContentType returns the blob's stored media type, or

@@ -680,16 +680,16 @@ Create a repository owned by the project. Requires the maintainer or owner role 
 | `sign_packages` | boolean | no | Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed. |
 | `skip_metadata_only_findings` | boolean | no | Proxy repositories only (400 validation_failed otherwise when true). When true, a package version whose cache holds only metadata files (a Maven version with a .pom and no other file) gets no vulnerability finding; an existing finding of such a version is closed. Changing it re-matches the findings of the repository's ecosystem. |
 | `trash_retention_days` | integer | no | Nullable. |
-| `upstream_password` | string | no | - |
-| `upstream_url` | string | no | - |
-| `upstream_username` | string | no | - |
+| `upstream_password` | string | no | See upstream_url: credentials need an https upstream. |
+| `upstream_url` | string | no | Upstream credentials need an https upstream_url: with upstream_username or upstream_password set, an http URL is rejected with 400 unless its host is a loopback address. |
+| `upstream_username` | string | no | See upstream_url: credentials need an https upstream. |
 
 **Responses**
 
 | Status | Description | Body |
 |---|---|---|
 | `201` | Repository created | `application/json`: [Repository](schemas.md#repository) |
-| `400` | Invalid request or a project policy violation (format, type, name prefix) | - |
+| `400` | Invalid request or a project policy violation (format, type, name prefix), or upstream credentials with a plain-http upstream_url | - |
 | `403` | Role below maintainer, public repository not allowed, or a member repository the caller cannot read | - |
 | `404` | Project not found or the caller is not a member | - |
 | `409` | Name already taken, or the project reached max_repositories (project_repository_limit) | - |

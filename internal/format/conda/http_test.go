@@ -27,9 +27,15 @@ type condaDB struct {
 	*formattest.DB
 	quotaFake
 
+	downloads []string
+
 	// pkg is the most recently stored package, nil after it was deleted.
 	pkg  *models.CondaPackage
 	pkgs []*models.CondaPackage
+}
+
+func (d *condaDB) CountFileDownload(id string) {
+	d.downloads = append(d.downloads, id)
 }
 
 // ListLicensePolicies is not exercised by the tests.
@@ -218,5 +224,32 @@ func TestDownloadContentDispositionEscapesFilename(t *testing.T) {
 
 	if disp != "attachment" || params["filename"] != name || len(params) != 1 {
 		t.Fatalf("disposition = %q params = %v", disp, params)
+	}
+}
+
+func TestCountDownloadRequests(t *testing.T) {
+	h, db, bs, _ := newTestHandler(t)
+	db.pkgs = []*models.CondaPackage{{
+		ID: "file1", Name: "demo", Version: "1.0", BuildString: "py_0",
+		Platform: "linux-64", Extension: models.CondaExtTarBz2, BlobKey: "other/path", SHA256: "abc", SizeBytes: 3,
+	}}
+	for _, body := range []string{"xy", "xyz"} {
+		bs.Blobs["abc"] = []byte(body)
+		req := formattest.Request(http.MethodGet, "/repos/myrepo/linux-64/demo-1.0-py_0.tar.bz2", nil)
+		w := formattest.Do(h.RegisterRepoRoutes, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("status = %d", w.Code)
+		}
+	}
+
+	if !slices.Equal(db.downloads, []string{"file1", "file1"}) {
+		t.Fatalf("counted files = %v, want two download requests of file1", db.downloads)
+	}
+
+	h.BlobStore = &formattest.RedirectStore{BlobStore: bs}
+	req := formattest.Request(http.MethodGet, "/repos/myrepo/linux-64/demo-1.0-py_0.tar.bz2", nil)
+	w := formattest.Do(h.RegisterRepoRoutes, req)
+	if w.Code != http.StatusTemporaryRedirect || !slices.Equal(db.downloads, []string{"file1", "file1", "file1"}) {
+		t.Fatalf("presigned download: status %d, files %v", w.Code, db.downloads)
 	}
 }
