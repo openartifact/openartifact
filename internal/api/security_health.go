@@ -5,6 +5,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 
 	"github.com/openartifact/openartifact/internal/api/responses"
@@ -71,8 +72,14 @@ func (h *SecurityHandler) handleHealth(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// maxSummaryDigests bounds the digest values of one summary request: the files
+// of one version (a tag's manifest, rarely more).
+const maxSummaryDigests = 32
+
 // handleRepoSummary returns the counts-only security state of a repository,
-// narrowed to a package (?package_name) and version (?version) when given. It
+// narrowed to a package (?package_name) and version (?version) when given, with
+// the results of the docker manifest digests in ?digest (repeatable) counted
+// too. It
 // needs read access to the repository and exposes no ids, titles or other
 // finding details, so readers and tokens that cannot list findings can show it.
 func (h *SecurityHandler) handleRepoSummary(w http.ResponseWriter, r *http.Request) {
@@ -103,6 +110,21 @@ func (h *SecurityHandler) handleRepoSummary(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// A docker image's SBOM scans are keyed by its manifest digest, not by
+	// package and version: the image page passes the digests of the version.
+	digests := q["digest"]
+	if len(digests) > maxSummaryDigests {
+		writeError(w, http.StatusBadRequest, "validation_failed", fmt.Sprintf("at most %d digest values", maxSummaryDigests))
+		return
+	}
+
+	for _, d := range digests {
+		if !imageDigestRe.MatchString(d) {
+			writeError(w, http.StatusBadRequest, "validation_failed", "digest must be a manifest digest (sha256:<hex>)")
+			return
+		}
+	}
+
 	repo, err := h.db.GetRepositoryByName(ctx, name)
 	if err != nil {
 		h.log.Errorw("repository security summary: db error getting repo", "error", err)
@@ -116,7 +138,7 @@ func (h *SecurityHandler) handleRepoSummary(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	s, err := h.db.RepoSecuritySummary(ctx, repo.ID, pkg, version)
+	s, err := h.db.RepoSecuritySummary(ctx, repo.ID, pkg, version, digests)
 	if err != nil {
 		h.log.Errorw("repository security summary: db error", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "database error")

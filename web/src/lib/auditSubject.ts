@@ -43,15 +43,18 @@ export interface SubjectView {
 
 const enc = encodeURIComponent
 
+/** A scanned image no live tag pointed to is named by its digest, which has no version page. */
+const DIGEST = /^sha256:[0-9a-f]{64}$/
+
 /** Page that shows a subject of `kind`, or null when no page can show it. */
-function subjectPath(subject: AuditSubject): string | null {
+export function subjectPath(subject: AuditSubject): string | null {
   const name = subject.name
   if (!name) return null
   switch (subject.kind) {
     case 'repository':
       return `/repos/${enc(name)}`
     case 'package':
-      return subject.repository ? artifactPath(subject.repository, name, subject.version) : null
+      return subject.repository && !DIGEST.test(name) ? artifactPath(subject.repository, name, subject.version) : null
     case 'project':
       return `/projects/${enc(name)}`
     case 'user':

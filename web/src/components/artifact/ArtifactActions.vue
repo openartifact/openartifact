@@ -50,7 +50,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 <ArrowRightCircleIcon class="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />{{ t('artifact.action.moveTo') }}
               </button>
             </MenuItem>
-            <MenuItem v-if="ctx.caps.value.admin" v-slot="{ active }">
+            <MenuItem v-if="canQuarantine" v-slot="{ active }">
               <button type="button" :class="[ITEM, active && 'bg-surface-hover']" data-testid="action-quarantine" @click="toggleQuarantine">
                 <component :is="quarantined ? ArrowUturnLeftIcon : LockClosedIcon" class="h-4 w-4 shrink-0 text-muted" aria-hidden="true" />
                 {{ quarantined ? t('artifact.action.release') : t('artifact.action.quarantine') }}
@@ -102,7 +102,7 @@ import ConfirmDialog from '../ConfirmDialog.vue'
 import ArtifactTransferDialog from './ArtifactTransferDialog.vue'
 import type { CopyItem, TransferOperation } from '../../api/transfer'
 import { useSessionStore } from '../../stores/session'
-import { setVersionQuarantine } from '../../api/artifact'
+import { setVersionQuarantine, undoVersionQuarantine, type QuarantineChange } from '../../api/artifact'
 import { deletePackage, downloadPackage } from '../../api/repositories'
 import { useArtifactContext } from '../../composables/useArtifact'
 import { useFloating, type ElementRef } from '../../composables/useFloating'
@@ -111,7 +111,7 @@ import { publicOrigin } from '../../lib/basePath'
 import { artifactPath } from '../../lib/artifactPath'
 import { primaryFile } from '../../lib/artifactVersions'
 import { supportsPackageDelete } from '../../lib/formats'
-import { useToastStore } from '../../stores/toast'
+import { useToastStore, type ToastAction } from '../../stores/toast'
 import { t, tp } from '../../i18n'
 import { formatNumber } from '../../lib/intl'
 
@@ -129,10 +129,17 @@ const entry = computed(() => ctx.entry.value)
 const pkgName = computed(() => ctx.pkgName.value)
 const primary = computed(() => (entry.value ? primaryFile(entry.value) : undefined))
 const quarantined = computed(() => ctx.summary.value?.quarantined === true)
+// Opened from a finding of an image the tag no longer points to: quarantining would hit the other image.
+const canQuarantine = computed(() => ctx.caps.value.admin && !ctx.movedFrom.value)
 const canDelete = computed(
   () => ctx.caps.value.remove && ctx.repository.value?.repo_type === 'hosted' && supportsPackageDelete(ctx.format.value),
 )
 const fileIds = computed(() => entry.value?.files.map((f) => f.id) ?? [])
+const quarantineIds = computed(() => [...fileIds.value, ...ctx.imageDigests.value])
+
+// Releasing clears the flags of this version's own scans. The registry also refuses an image for other holds, such as
+// a scan of another tag of the same manifest, so the page never promises that downloads work again.
+const releasedHint = computed(() => (ctx.format.value === 'docker' ? 'artifact.quarantine.releasedHintImage' : 'artifact.quarantine.releasedHint'))
 
 const downloading = ref(false)
 async function download(): Promise<void> {
@@ -159,37 +166,44 @@ async function copyPermalink(): Promise<void> {
   }
 }
 
+const changedTitle = (flag: boolean, version: string): string => tp(flag ? 'artifact.quarantine.done' : 'artifact.quarantine.released', { version })
+
+// What both the action and its Undo report first; true when there were failed writes. `undo` takes back the writes
+// that did land, so a partial failure still offers the way back.
+function reportFailed(out: { applied: number; failed: number; error?: unknown }, undo?: ToastAction): boolean {
+  if (out.failed === 0) return false
+  toasts.push({
+    level: 'error',
+    title: tp('artifact.quarantine.partial', { applied: formatNumber(out.applied), failed: formatNumber(out.failed) }),
+    description: out.error instanceof Error ? out.error.message : undefined,
+    action: undo,
+  })
+  return true
+}
+
 // Both directions apply at once; the toast carries the way back.
-// The Undo toast outlives the page: it re-applies to the repo and files captured here.
-async function applyQuarantine(flag: boolean, undo: boolean, target?: { repo: string; ids: string[]; version: string }): Promise<void> {
+async function toggleQuarantine(): Promise<void> {
   const current = entry.value
-  const resolved = target ?? (current ? { repo: ctx.repoName.value, ids: [...fileIds.value], version: current.version } : undefined)
-  if (!resolved) return
-  const { repo, ids, version } = resolved
+  if (!current) return
+  const flag = !quarantined.value
+  const { version } = current
+  const repo = ctx.repoName.value
   try {
-    const { applied, failed, error } = await setVersionQuarantine(repo, ids, flag)
-    if (applied + failed === 0) {
+    const out = await setVersionQuarantine(repo, quarantineIds.value, flag)
+    if (out.applied + out.failed === 0) {
       toasts.warning(t(flag ? 'artifact.quarantine.nothingScanned' : 'artifact.quarantine.nothingQuarantined'))
       return
     }
     // Some writes may have landed even when others failed: show the real state either way.
     await ctx.reloadSecurity()
-    if (failed > 0) {
-      toasts.error(
-        tp('artifact.quarantine.partial', { applied: formatNumber(applied), failed: formatNumber(failed) }),
-        error instanceof Error ? error.message : undefined,
-      )
-      return
-    }
-    if (undo) {
-      toasts.success(tp(flag ? 'artifact.quarantine.done' : 'artifact.quarantine.released', { version }))
-      return
-    }
+    const undo: ToastAction | undefined =
+      out.changes.length > 0 ? { label: t('artifact.undo'), run: () => void undoQuarantine(repo, out.changes, !flag, version) } : undefined
+    if (reportFailed(out, undo)) return
     toasts.push({
       level: 'success',
-      title: tp(flag ? 'artifact.quarantine.done' : 'artifact.quarantine.released', { version }),
-      description: t(flag ? 'artifact.quarantine.doneHint' : 'artifact.quarantine.releasedHint'),
-      action: { label: t('artifact.undo'), run: () => void applyQuarantine(!flag, true, resolved) },
+      title: changedTitle(flag, version),
+      description: t(flag ? 'artifact.quarantine.doneHint' : releasedHint.value),
+      action: undo,
       timeoutMs: 10000,
     })
   } catch (err) {
@@ -197,8 +211,19 @@ async function applyQuarantine(flag: boolean, undo: boolean, target?: { repo: st
   }
 }
 
-function toggleQuarantine(): void {
-  void applyQuarantine(!quarantined.value, false)
+// The Undo toast outlives the page: it takes back the changes captured by the action, whatever the page shows by now.
+async function undoQuarantine(repo: string, changes: QuarantineChange[], flag: boolean, version: string): Promise<void> {
+  const out = await undoVersionQuarantine(repo, changes, flag)
+  await ctx.reloadSecurity()
+  if (reportFailed(out)) return
+  if (out.kept > 0) {
+    toasts.warning(
+      t('artifact.quarantine.undoKept'),
+      tp('artifact.quarantine.undoKeptHint', { applied: formatNumber(out.applied), kept: formatNumber(out.kept) }),
+    )
+    return
+  }
+  toasts.success(changedTitle(flag, version))
 }
 
 // Copy and move work on hosted repositories; a docker image is named by its manifest digest and tag.

@@ -149,6 +149,7 @@
   "rl.activity.category.settings": "设置",
   "rl.activity.category.curation": "策展",
   "rl.activity.category.federation": "联邦",
+  "rl.activity.category.scans": "扫描",
   "rl.activity.loadFailed": "无法加载活动。",
   "rl.activity.loadMoreFailed": "无法加载更多事件。",
   "rl.activity.loadMore": "加载更多",

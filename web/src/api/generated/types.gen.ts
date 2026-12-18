@@ -6306,6 +6306,10 @@ export type GetApiV1RepositoriesByNameLicenseScansByIdResponse = GetApiV1Reposit
 export type PostApiV1RepositoriesByNameLicenseScansByIdQuarantineData = {
     body: {
         quarantined: boolean;
+        /**
+         * The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`).
+         */
+        if_updated_at?: string;
     };
     path: {
         name: string;
@@ -6328,6 +6332,10 @@ export type PostApiV1RepositoriesByNameLicenseScansByIdQuarantineErrors = {
      * Repository or scan not found
      */
     404: unknown;
+    /**
+     * The scan changed since `if_updated_at`
+     */
+    409: unknown;
 };
 
 export type PostApiV1RepositoriesByNameLicenseScansByIdQuarantineResponses = {
@@ -6748,7 +6756,13 @@ export type GetApiV1RepositoriesByNameSecretsScansByIdExportResponses = {
 export type GetApiV1RepositoriesByNameSecretsScansByIdExportResponse = GetApiV1RepositoriesByNameSecretsScansByIdExportResponses[keyof GetApiV1RepositoriesByNameSecretsScansByIdExportResponses];
 
 export type PostApiV1RepositoriesByNameSecretsScansByIdQuarantineData = {
-    body?: never;
+    body: {
+        quarantined: boolean;
+        /**
+         * The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`).
+         */
+        if_updated_at?: string;
+    };
     path: {
         name: string;
         id: string;
@@ -6770,6 +6784,10 @@ export type PostApiV1RepositoriesByNameSecretsScansByIdQuarantineErrors = {
      * Repository or addressed resource not found
      */
     404: Error;
+    /**
+     * The scan changed since `if_updated_at`
+     */
+    409: unknown;
 };
 
 export type PostApiV1RepositoriesByNameSecretsScansByIdQuarantineError = PostApiV1RepositoriesByNameSecretsScansByIdQuarantineErrors[keyof PostApiV1RepositoriesByNameSecretsScansByIdQuarantineErrors];
@@ -7131,6 +7149,10 @@ export type GetApiV1RepositoriesByNameSecuritySummaryData = {
          * Only this version of the package; needs `package_name`.
          */
         version?: string;
+        /**
+         * Docker manifest digest whose results are counted too (repeatable, at most 32): an image is scanned from its SBOM under its manifest digest, not under a package and version.
+         */
+        digest?: Array<string>;
     };
     url: '/api/v1/repositories/{name}/security/summary';
 };
@@ -7553,6 +7575,10 @@ export type GetApiV1RepositoriesByNameVulnScansByIdResponse = GetApiV1Repositori
 export type PostApiV1RepositoriesByNameVulnScansByIdQuarantineData = {
     body: {
         quarantined: boolean;
+        /**
+         * The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`).
+         */
+        if_updated_at?: string;
     };
     path: {
         name: string;
@@ -7575,6 +7601,10 @@ export type PostApiV1RepositoriesByNameVulnScansByIdQuarantineErrors = {
      * Repository or scan not found
      */
     404: unknown;
+    /**
+     * The scan changed since `if_updated_at`
+     */
+    409: unknown;
 };
 
 export type PostApiV1RepositoriesByNameVulnScansByIdQuarantineResponses = {
@@ -10053,7 +10083,7 @@ export type GetApiV1RepositoriesByNameActivityData = {
     };
     query?: {
         /**
-         * Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only).
+         * Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine`, `scans` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only).
          */
         category?: string;
         /**

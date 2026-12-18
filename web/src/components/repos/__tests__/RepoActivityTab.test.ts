@@ -98,6 +98,19 @@ describe('RepoActivityTab', () => {
     expect(rows[0]!.find('time').exists()).toBe(true)
   })
 
+  it('links a tag of an image, and names an image without a tag by its digest without a link', async () => {
+    const digest = `sha256:${'a'.repeat(64)}`
+    const subject = (name: string, version: string) => ({ subject: { kind: 'package', name, version, repository: 'libs' } })
+    const wrapper = await mountTab(() =>
+      json(page([entry('e1', 'scan.vuln_detected', subject('libs/app', 'v1')), entry('e2', 'scan.vuln_detected', subject(digest, ''))])),
+    )
+
+    const rows = wrapper.findAll('[data-testid="activity-row"]')
+    expect(rows[0]!.find('a').attributes('href')).toBe('/repos/libs/packages/libs/app/versions/v1')
+    expect(rows[1]!.find('a').exists()).toBe(false)
+    expect(rows[1]!.text()).toContain(digest)
+  })
+
   it('starts a new day header when the date changes, and shows no actor for an anonymous reader', async () => {
     const old = new Date(Date.now() - 40 * 86_400_000).toISOString()
     const wrapper = await mountTab(() =>
@@ -118,9 +131,9 @@ describe('RepoActivityTab', () => {
     expect(row.text()).toContain('removed 5 versions')
   })
 
-  it('offers the operational filters only to admins', async () => {
+  it('offers scans to readers and operational filters only to admins', async () => {
     const reader = await mountTab(() => json(page([])))
-    expect(reader.findAll('[data-category]').map((b) => b.attributes('data-category'))).toEqual(['', 'uploads', 'deletions', 'trash', 'promotions', 'quarantine'])
+    expect(reader.findAll('[data-category]').map((b) => b.attributes('data-category'))).toEqual(['', 'uploads', 'deletions', 'trash', 'promotions', 'quarantine', 'scans'])
     reader.unmount()
 
     const admin = await mountTab(() => json(page([])), { admin: true })
