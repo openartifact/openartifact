@@ -17,6 +17,7 @@ import (
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/exploit"
+	"github.com/openartifact/openartifact/internal/imagesbom"
 	"github.com/openartifact/openartifact/internal/licensepolicy"
 	"github.com/openartifact/openartifact/internal/sbom"
 	"github.com/openartifact/openartifact/internal/urlparams"
@@ -361,10 +362,17 @@ func (h *VulnHandler) imageOutcome(ctx context.Context, scan *models.VulnScanRes
 	}
 
 	comps, err := h.images.Components(ctx, scan.RepositoryID, scan.ArtifactID)
+	if errors.Is(err, imagesbom.ErrTooLarge) {
+		// Reading again finds the same packages: the failure is final, not owed.
+		// A new SBOM of the image starts a new scan (ScanImage).
+		return failed, fmt.Sprintf("the SBOMs of the image list more than %d packages, more than a scan reads; "+
+			"attach a smaller SBOM and the image is scanned again", imagesbom.MaxComponents)
+	}
+
 	if err != nil {
 		h.log.Errorw("image scan: reading the SBOM", "repository_id", scan.RepositoryID, "digest", scan.ArtifactID, "error", err)
-		// A failed read (database, blob store, shutdown) says nothing of the
-		// image: the scan stays owed and the rescan recovery retries it.
+		// Any other failed read (database, blob store, shutdown) says nothing of
+		// the image: the scan stays owed and the rescan recovery retries it.
 		scan.RescanRequested = true
 
 		return failed, "the SBOM of the image could not be read"

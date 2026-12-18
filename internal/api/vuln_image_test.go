@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -21,6 +22,7 @@ import (
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/imagesbom"
 	"github.com/openartifact/openartifact/internal/middleware"
 	"github.com/openartifact/openartifact/internal/sbom"
 	"github.com/openartifact/openartifact/internal/vuln"
@@ -1266,12 +1268,14 @@ func TestUndoneTakeoverOfAnAbandonedImageScanIsRecovered(t *testing.T) {
 	})
 }
 
-// flakyImages fails to read the SBOM until healed.
+// flakyImages fails to read the SBOM until healed, with err (default: a
+// blob store outage).
 type flakyImages struct {
 	mu     sync.Mutex
 	healed bool
 	reads  int
 	comps  []sbom.Component
+	err    error
 }
 
 func (f *flakyImages) HasSBOM(context.Context, string, string) (bool, error) { return true, nil }
@@ -1281,6 +1285,10 @@ func (f *flakyImages) Components(context.Context, string, string) ([]sbom.Compon
 	defer f.mu.Unlock()
 
 	f.reads++
+	if !f.healed && f.err != nil {
+		return nil, f.err
+	}
+
 	if !f.healed {
 		return nil, errors.New("blob store unavailable")
 	}
@@ -1645,5 +1653,53 @@ func TestImageScanCutShortByShutdownStaysOwed(t *testing.T) {
 				t.Fatalf("recovery lists %+v (%v), want the scan listed: %t", targets, err, tc.wantOwed)
 			}
 		})
+	}
+}
+
+// An image whose SBOMs list more packages than a scan reads fails for good:
+// reading again would find the same packages, so the scan is not owed and the
+// rescan recovery leaves it alone. A new SBOM starts a new scan.
+func TestImageScanOfAnSBOMTooLargeIsFinal(t *testing.T) {
+	db := &imageDB{}
+	images := &flakyImages{
+		err:   fmt.Errorf("read: %w", imagesbom.ErrTooLarge),
+		comps: []sbom.Component{{Name: "lodash", PURL: "pkg:npm/lodash@4.17.20"}},
+	}
+	h := newImageHandler(t, db).WithImages(images)
+
+	if err := h.ScanImage(t.Context(), testRepoID, imageDigest); err != nil {
+		t.Fatal(err)
+	}
+
+	if !h.tasks.Shutdown(10 * time.Second) {
+		t.Fatal("the scan did not finish")
+	}
+
+	scan := db.lastScan()
+	if scan.ScanStatus != "failed" || db.rescan[scan.ID] || !strings.Contains(scan.ScanError, "attach a smaller SBOM") {
+		t.Fatalf("after a too large SBOM: %+v (request %t), want failed for good with the guidance", scan, db.rescan[scan.ID])
+	}
+
+	h = newImageHandler(t, db).WithImages(images)
+	h.RecoverRescans(t.Context())
+
+	if !h.tasks.Shutdown(10*time.Second) || images.reads != 1 {
+		t.Fatalf("the recovery read the SBOM again: %d reads, want 1", images.reads)
+	}
+
+	// A smaller SBOM is attached: its ingest scans the image again.
+	images.heal()
+
+	h = newImageHandler(t, db).WithImages(images)
+	if err := h.ScanImage(t.Context(), testRepoID, imageDigest); err != nil {
+		t.Fatal(err)
+	}
+
+	if !h.tasks.Shutdown(10 * time.Second) {
+		t.Fatal("the new scan did not finish")
+	}
+
+	if scan := db.lastScan(); scan.ScanStatus != "completed" || scan.VulnCount != 1 {
+		t.Fatalf("after a new SBOM: %+v, want completed with the finding", scan)
 	}
 }
