@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: b472bd021872793bb51ae9927145a72730c0e5e1c17fb31fe955c90891e4b61d -->
+<!-- English source sha256: 8e551d70167708a01aed4fe81511ba7cb8945b31b2c966d484d24b4cd20b99c1 -->
 
 # 升级
 
@@ -228,7 +228,12 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 **必须做的事**
 
 - 如果由一个进程运行全部工作(`OPENARTIFACT_ROLE=all`,默认值),则没有。数据库变更只添加字段,不重写任何已有数据。它最多等待 5 秒,让其他扫描相关的工作完成;如果超时,新版本会在启动时以 `migration failed` 停止。请再次启动它;如果再次发生,请换一个较空闲的时间。
-- 如果你运行[独立的 web 和 worker 进程](../operations/scaling.md),请先停止旧的 worker,再启动新版本。旧 worker 仍会运行新 web 进程排队的扫描,但它不检查该扫描是否仍是当前的那一次,所以它迟到的结果可能替换更新的结果。
+- 如果你运行[独立的 web 和 worker 进程](../operations/scaling.md),请先停止所有旧进程(web 和 worker),再启动任何新版本进程。不要让新旧进程同时运行,滚动更新期间也不行:
+  - 旧 worker 仍会运行新 web 进程排队的扫描,但它不检查该扫描是否仍是当前的那一次,所以它迟到的结果可能替换更新的结果。
+  - 旧 web 进程启动扫描时,会覆盖新 worker 正在运行的扫描,并在某次扫描完成前清空其发现项。
+  - 旧 web 进程收到正在扫描的镜像的新 SBOM 时,不会请求再次扫描,因此较新的 SBOM 不会被扫描。
+
+  进程停止期间排队的扫描会保留,由新的 worker 运行。
 
 **升级期间排队或运行中的漏洞扫描。** 除表中说明的情况外,你不需要重新启动它们:
 

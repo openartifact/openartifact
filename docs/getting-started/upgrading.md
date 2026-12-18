@@ -227,7 +227,12 @@ Newest first. Each version starts with **What you must do**; the text below it l
 **What you must do**
 
 - Nothing if one process runs everything (`OPENARTIFACT_ROLE=all`, the default). The database change only adds fields and rewrites no existing data. It waits at most 5 seconds for other work on scans to finish; if that takes longer, the new version stops at startup with `migration failed`. Start it again, at a quieter moment if it happens again.
-- If you run [separate web and worker processes](../operations/scaling.md), stop the old workers before you start the new version. An old worker still runs the scans a new web process queues, but it does not check that the scan is still the current one, so its late result can replace a newer one.
+- If you run [separate web and worker processes](../operations/scaling.md), stop every old process, web and worker, before you start any process of the new version. Do not run old and new processes side by side, not even during a rolling update:
+  - An old worker still runs the scans a new web process queues, but it does not check that the scan is still the current one, so its late result can replace a newer one.
+  - An old web process that starts a scan overwrites the scan a new worker is running and clears its findings until a scan finishes.
+  - An old web process that receives a new SBOM for an image being scanned does not ask for another scan, so the newer SBOM is not scanned.
+
+  Scans queued while the processes are stopped are kept, and the new workers run them.
 
 **Vulnerability scans queued or running during the upgrade.** You do not need to start these again, except where the table says so:
 
