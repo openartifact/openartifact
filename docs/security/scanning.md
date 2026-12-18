@@ -189,10 +189,12 @@ Two read-only endpoints answer pass or fail for a pipeline. Both need only **rea
 
 | Check | Passes when |
 |---|---|
-| `vulnerabilities` | the newest scan of the digest that ran is `completed` or `partial` and no finding meets the criteria; without `kev`, `epss_min` or `min_priority` the criteria are `min_priority=high`. An image that was never scanned fails: `scan_status` is `none`. |
+| `vulnerabilities` | the newest scan of the digest that ran is `completed` and no finding meets the criteria; without `kev`, `epss_min` or `min_priority` the criteria are `min_priority=high` |
 | `license` | no blocking [license policy](#license-scans-and-policies) is violated by the licenses of the SBOM; with a blocking policy and no SBOM the check fails |
 | `quarantine` | the image is not [quarantined](#quarantine) |
 | `attestations` | the image has at least one signature or attestation and none failed verification; reported only when attestation indexing is available |
+
+The `vulnerabilities` check fails while no scan of the digest has finished: `scan_status` is then `pending` (waiting for a free scan slot) or `scanning`. It also fails on a `partial` or `failed` scan. `scan_status` is `none` only when the image has no scan at all.
 
 `pass` is true only when every check passes, and `reason` names the first that does not. A failing gate is still HTTP 200. The CLI wraps both calls: `oa gate REPO --digest sha256:<hex>` exits 1 when `pass` is false.
 
