@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -70,6 +71,13 @@ type VulnHandler struct {
 
 	// scanSem bounds the number of concurrently running background scans.
 	scanSem chan struct{}
+
+	// rescanOwed is set while owed image scans wait for a scan slot: the next
+	// slot freed (freeScanSlot) wakes the rescan recovery through rescanWake,
+	// at most once per rescanWakeGap, instead of leaving them to its next tick.
+	rescanOwed    atomic.Bool
+	rescanWake    chan struct{}
+	rescanWakeGap time.Duration
 
 	// scanners builds the scanner backends and reports their availability.
 	scanners *vuln.Registry
@@ -204,10 +212,14 @@ func NewVulnHandler(db VulnStore, log *logger.Logger, evaluator *auth.Evaluator,
 	return &VulnHandler{
 		repoAccess: newRepoAccess(db, log, evaluator),
 		scanSem:    make(chan struct{}, maxConcurrentVulnScans),
-		scanners:   scanners,
-		newBackend: scanners.Backend,
-		tasks:      bgtask.New(context.Background()),
-		exploit:    exploit.NewEnricher(nil, exploit.DefaultEPSSThreshold), db: db,
+		rescanWake: make(chan struct{}, 1),
+		// An owed scan can fail fast (an SBOM that does not read) and be owed
+		// again: the gap keeps freed slots from restarting it in a loop.
+		rescanWakeGap: 15 * time.Second,
+		scanners:      scanners,
+		newBackend:    scanners.Backend,
+		tasks:         bgtask.New(context.Background()),
+		exploit:       exploit.NewEnricher(nil, exploit.DefaultEPSSThreshold), db: db,
 	}
 }
 
@@ -396,7 +408,20 @@ func (h *VulnHandler) reserveScanSlot() bool {
 
 func (h *VulnHandler) releaseScanSlot() {
 	if h.fwd == nil {
-		<-h.scanSem
+		h.freeScanSlot()
+	}
+}
+
+// freeScanSlot gives back a slot taken from scanSem, and wakes the rescan
+// recovery when owed image scans wait for one.
+func (h *VulnHandler) freeScanSlot() {
+	<-h.scanSem
+
+	if h.rescanOwed.Load() {
+		select {
+		case h.rescanWake <- struct{}{}:
+		default:
+		}
 	}
 }
 

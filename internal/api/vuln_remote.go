@@ -140,10 +140,10 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 	switch {
 	case errors.Is(err, database.ErrVulnScanConflict):
 		// The legacy scan changed while it was adopted: whoever changed it runs it.
-		<-h.scanSem
+		h.freeScanSlot()
 		return workq.Done
 	case err != nil:
-		<-h.scanSem
+		h.freeScanSlot()
 
 		h.log.Errorw("vuln scan: reading the stored scan of a request", "result_id", req.ResultID, "error", err)
 
@@ -151,7 +151,7 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 	case result == nil || result.ScanStatus != "scanning" || req.AttemptID == "" || result.AttemptID != req.AttemptID:
 		// Deleted meanwhile, already scanned by an earlier claim, or taken over
 		// by a newer attempt, whose own request runs that scan.
-		<-h.scanSem
+		h.freeScanSlot()
 		return workq.Done
 	}
 
@@ -161,7 +161,7 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 	// stopped, its lock gone and the attempt to resume.
 	unlock, locked, err := h.db.LockVulnScanAttempt(ctx, req.AttemptID)
 	if err != nil || !locked {
-		<-h.scanSem
+		h.freeScanSlot()
 
 		if err != nil {
 			h.log.Errorw("vuln scan: locking the attempt of a request", "result_id", req.ResultID, "error", err)
@@ -174,7 +174,7 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 		handedOn := false
 		defer func() {
 			if !handedOn {
-				<-h.scanSem
+				h.freeScanSlot()
 			}
 		}()
 

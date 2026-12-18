@@ -97,6 +97,7 @@ func (h *VulnHandler) ScanImage(ctx context.Context, repoID, digest string) erro
 		return errors.Join(err, fmt.Errorf("record the scan for later: %w", deferErr))
 	}
 
+	h.rescanOwed.Store(true)
 	h.log.Infow("vuln scan: image scan could not start now; recorded for the rescan recovery",
 		"repository_id", repoID, "digest", digest, "reason", err)
 
@@ -179,16 +180,21 @@ const (
 // RecoverRescans starts the image scans a stopped follow-up left behind: those
 // that ended with a rescan request no scan met (its start failed, or the
 // process stopped first) and those abandoned while running (their process
-// stopped). It stops at the first round with no free scan slot, which the next
-// round retries; a scan another process started meanwhile is skipped.
+// stopped). It stops when no scan slot is free, and the next slot freed starts
+// another round (RunRescanRecovery); a scan another process started meanwhile
+// is skipped.
 func (h *VulnHandler) RecoverRescans(ctx context.Context) {
 	abandonedBefore := time.Now().Add(-scanLease(vuln.ImageEcosystem))
+	h.rescanOwed.Store(false)
 
 	targets, err := h.db.ListVulnRescans(ctx, vuln.ImageEcosystem, abandonedBefore, rescanRecoveryBatch)
 	if err != nil {
 		h.log.Errorw("vuln scan: listing the image scans to start again", "error", err)
 		return
 	}
+
+	// A full batch may leave more behind: the next freed slot asks again.
+	h.rescanOwed.Store(len(targets) == rescanRecoveryBatch)
 
 	for _, t := range targets {
 		_, err := h.startImageScan(ctx, t.RepositoryID, t.ArtifactID, strings.Split(t.Scanner, ","), true)
@@ -198,6 +204,7 @@ func (h *VulnHandler) RecoverRescans(ctx context.Context) {
 		// the listing.
 		case err == nil, errors.Is(err, database.ErrVulnScanConflict):
 		case errors.Is(err, errScanSlots):
+			h.rescanOwed.Store(true)
 			return
 		default:
 			h.log.Errorw("vuln scan: starting an image scan again",
@@ -206,20 +213,28 @@ func (h *VulnHandler) RecoverRescans(ctx context.Context) {
 	}
 }
 
-// RunRescanRecovery runs RecoverRescans now and then every interval, under the
-// server lifecycle.
+// RunRescanRecovery runs RecoverRescans now, then every interval and when a
+// scan slot is freed while owed scans wait for one (at most once per
+// rescanWakeGap), under the server lifecycle.
 func (h *VulnHandler) RunRescanRecovery(interval time.Duration) {
 	h.tasks.Go(func(ctx context.Context) {
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 
 		for {
+			last := time.Now()
 			h.RecoverRescans(ctx)
 
 			select {
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
+			case <-h.rescanWake:
+				select {
+				case <-ctx.Done():
+					return
+				case <-time.After(time.Until(last.Add(h.rescanWakeGap))):
+				}
 			}
 		}
 	})

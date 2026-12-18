@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1524,5 +1525,57 @@ func TestARescanRequestDoesNotRenewTheLease(t *testing.T) {
 
 	if got := db.lastScan(); got.ScanStatus != "completed" || got.AttemptID == dead.AttemptID {
 		t.Fatalf("after the recovery: %+v, want completed by a new attempt", got)
+	}
+}
+
+// listCountDB counts the rounds of the rescan recovery.
+type listCountDB struct {
+	*imageDB
+
+	lists atomic.Int32
+}
+
+func (db *listCountDB) ListVulnRescans(
+	ctx context.Context, ecosystem string, abandonedBefore time.Time, limit int,
+) ([]models.VulnRescanTarget, error) {
+	db.lists.Add(1)
+
+	return db.imageDB.ListVulnRescans(ctx, ecosystem, abandonedBefore, limit)
+}
+
+// An owed image scan starts once a scan slot is freed, not at the next tick of
+// the recovery: a round that found no slot is followed by one when a slot frees.
+func TestAFreedSlotStartsTheOwedImageScans(t *testing.T) {
+	db := &listCountDB{imageDB: &imageDB{}}
+	h := newImageHandler(t, db.imageDB).WithImages(fakeImages{comps: []sbom.Component{{Name: "lodash", PURL: "pkg:npm/lodash@4.17.20"}}})
+	h.db = db
+	h.rescanWakeGap = 0
+	t.Cleanup(func() { h.tasks.Shutdown(10 * time.Second) })
+
+	for range maxConcurrentVulnScans {
+		h.scanSem <- struct{}{}
+	}
+
+	if err := h.ScanImage(t.Context(), testRepoID, imageDigest); err != nil {
+		t.Fatal(err)
+	}
+
+	h.RunRescanRecovery(time.Hour)
+
+	// The first round runs at once and finds every slot taken.
+	waitUntil(t, "the first recovery round", func() bool { return db.lists.Load() >= 1 })
+
+	if scan := db.lastScan(); scan.ScanStatus != "pending" {
+		t.Fatalf("scan = %+v, want still pending while no slot is free", scan)
+	}
+
+	for range maxConcurrentVulnScans {
+		h.freeScanSlot()
+	}
+
+	waitUntil(t, "the owed scan to run after a slot was freed", func() bool { return db.lastScan().ScanStatus == "completed" })
+
+	if scan := db.lastScan(); scan.VulnCount != 1 {
+		t.Errorf("scan = %+v, want the SBOM's finding", scan)
 	}
 }

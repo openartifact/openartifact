@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 0623519dedcfad9d18737314f6183f9441073bb3469dd17c2b578b8b563e51ef -->
+<!-- English source sha256: 6777bc8bddd3b7864b78b17ea8f8bdac5473b6e9d21394263d39a8f40e456700 -->
 
 # 升级
 
@@ -247,7 +247,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 **变更。**
 
 - **正在扫描的制品会拒绝第二次扫描。** 使用相同扫描器的扫描仍在运行时,`POST /api/v1/repositories/{name}/vuln/scan` 返回 `409 conflict`。在新扫描完成之前,先前的发现保持可见。
-- **镜像扫描不再丢失。** 在镜像扫描期间或所有扫描槽位都被占用时到达的 SBOM,之后会得到自己的一次扫描。worker 每 5 分钟查找一次这类扫描。
+- **镜像扫描不再丢失。** 在镜像扫描期间或所有扫描槽位都被占用时到达的 SBOM,之后会得到自己的一次扫描。一旦有空闲的扫描槽位,worker 就会启动这类扫描,并每 5 分钟查找一次遗留的扫描。
 
 ### 0.29.0
 
