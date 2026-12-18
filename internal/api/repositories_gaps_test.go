@@ -477,13 +477,13 @@ func TestRepositoryDownloadCounts(t *testing.T) {
 				t.Fatalf("download count records = %v, want %v", db.downloads, tc.want)
 			}
 
-			store.content["abc"] = "xy"
+			blob.Size = 0
 			get("", http.StatusOK)
 			db.quarantined["file1"] = true
 			get("?preflight=true", http.StatusForbidden)
 			get("", http.StatusForbidden)
-			if !slices.Equal(db.downloads, tc.want) {
-				t.Fatal("short or quarantined downloads must not count")
+			if !slices.Equal(db.downloads, slices.Concat(tc.want, tc.want)) {
+				t.Fatalf("zero-size metadata should count, quarantine should not: %v", db.downloads)
 			}
 		})
 	}

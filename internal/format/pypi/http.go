@@ -211,12 +211,16 @@ func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Count the request before opening the blob or redirecting to storage, as in Cargo and NuGet.
+	if r.Method == http.MethodGet {
+		h.DB.CountFileDownload(pkg.ID)
+	}
+
 	if h.TryPresign(
 		w,
 		r,
 		presign.Blob{SHA256: pkg.SHA256Digest, Size: pkg.SizeBytes, Filename: pkg.Filename, ContentType: "application/octet-stream"},
 	) {
-		h.DB.CountFileDownload(pkg.ID)
 		return
 	}
 
@@ -234,14 +238,8 @@ func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Length", strconv.FormatInt(pkg.SizeBytes, 10))
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": pkg.Filename}))
 
-	n, err := iocopy.Copy(w, rc)
-	if err != nil {
+	if _, err := iocopy.Copy(w, rc); err != nil {
 		h.Log.Errorw("failed to write file response", "filename", filename, "error", err)
-		return
-	}
-
-	if r.Method == http.MethodGet && n == pkg.SizeBytes {
-		h.DB.CountFileDownload(pkg.ID)
 	}
 }
 

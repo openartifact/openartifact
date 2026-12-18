@@ -227,13 +227,13 @@ func TestDownloadContentDispositionEscapesFilename(t *testing.T) {
 	}
 }
 
-func TestCountCompleteDownloads(t *testing.T) {
+func TestCountDownloadRequests(t *testing.T) {
 	h, db, bs, _ := newTestHandler(t)
 	db.pkgs = []*models.CondaPackage{{
 		ID: "file1", Name: "demo", Version: "1.0", BuildString: "py_0",
-		Platform: "linux-64", Extension: models.CondaExtTarBz2, BlobKey: "abc", SizeBytes: 3,
+		Platform: "linux-64", Extension: models.CondaExtTarBz2, BlobKey: "other/path", SHA256: "abc", SizeBytes: 3,
 	}}
-	for _, body := range []string{"xy", "xyz", "xyz"} {
+	for _, body := range []string{"xy", "xyz"} {
 		bs.Blobs["abc"] = []byte(body)
 		req := formattest.Request(http.MethodGet, "/repos/myrepo/linux-64/demo-1.0-py_0.tar.bz2", nil)
 		w := formattest.Do(h.RegisterRepoRoutes, req)
@@ -243,7 +243,7 @@ func TestCountCompleteDownloads(t *testing.T) {
 	}
 
 	if !slices.Equal(db.downloads, []string{"file1", "file1"}) {
-		t.Fatalf("counted files = %v, want two complete downloads of file1", db.downloads)
+		t.Fatalf("counted files = %v, want two download requests of file1", db.downloads)
 	}
 
 	h.BlobStore = &formattest.RedirectStore{BlobStore: bs}

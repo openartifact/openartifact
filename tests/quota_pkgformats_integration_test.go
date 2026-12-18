@@ -75,6 +75,12 @@ func qpfMount(
 
 // --- pypi --------------------------------------------------------------------
 
+func qpfRegisterPyPI(t *testing.T, r chi.Router, pg *database.PostgresDB, bs storage.BlobStore) {
+	t.Helper()
+
+	r.Route("/repos/{name}", formatpypi.NewHTTPHandler(newTestLogger(t), pg, bs, "http://localhost").RegisterRepoRoutes)
+}
+
 func qpfPyPIFile(n int) string { return fmt.Sprintf("qrpkg%d-1.0.tar.gz", n) }
 
 func qpfPyPIUpload(t *testing.T, e *qrEnv, n, pad int) (*httptest.ResponseRecorder, int64) {
@@ -214,11 +220,7 @@ func qpfFormats() []qpfFormat {
 	return []qpfFormat{
 		{
 			format: "pypi",
-			mount: qpfMount(func(t *testing.T, r chi.Router, pg *database.PostgresDB, bs storage.BlobStore) {
-				t.Helper()
-
-				r.Route("/repos/{name}", formatpypi.NewHTTPHandler(newTestLogger(t), pg, bs, "http://localhost").RegisterRepoRoutes)
-			}),
+			mount:  qpfMount(qpfRegisterPyPI),
 			upload: qpfPyPIUpload,
 			remove: func(e *qrEnv, n int) *httptest.ResponseRecorder {
 				return e.do(e.request(http.MethodDelete, "/repos/"+e.repoName+"/files/"+qpfPyPIFile(n), nil, ""))

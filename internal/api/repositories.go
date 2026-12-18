@@ -1859,6 +1859,12 @@ func (h *RepositoriesHandler) servePackageDownload(
 	repo *models.Repository,
 	blob *models.ComponentBlob,
 ) {
+	preflight := r.URL.Query().Get("preflight") == "true"
+	// Match native downloads, excluding the UI's filename lookup.
+	if !preflight && r.Method == http.MethodGet && tracksFileDownloads(repo, blob.Format) {
+		h.db.CountFileDownload(blob.ID)
+	}
+
 	reader, err := h.blobStore.Get(r.Context(), blob.SHA256)
 	if err != nil {
 		h.log.Errorw("download package: blob read failed", "package_id", blob.ID, "error", err)
@@ -1875,7 +1881,7 @@ func (h *RepositoriesHandler) servePackageDownload(
 
 	// The browser checks access and gets the filename before starting the real
 	// download. Even a small file can finish streaming before a client aborts.
-	if r.URL.Query().Get("preflight") == "true" {
+	if preflight {
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -1885,16 +1891,8 @@ func (h *RepositoriesHandler) servePackageDownload(
 		w.Header().Set("Content-Length", strconv.FormatInt(blob.Size, 10))
 	}
 
-	n, err := iocopy.Copy(w, reader)
-	if err != nil {
-		if !errors.Is(err, context.Canceled) {
-			h.log.Errorw("download package: write failed", "package_id", blob.ID, "error", err)
-		}
-		return
-	}
-
-	if r.Method == http.MethodGet && n == blob.Size && tracksFileDownloads(repo, blob.Format) {
-		h.db.CountFileDownload(blob.ID)
+	if _, err := iocopy.Copy(w, reader); err != nil && !errors.Is(err, context.Canceled) {
+		h.log.Errorw("download package: write failed", "package_id", blob.ID, "error", err)
 	}
 }
 

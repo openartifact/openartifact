@@ -160,7 +160,7 @@ bench-out/oabench load -state bench-out/state.json \
 
 ### 下载计数器
 
-在 Conda 和 PyPI 托管仓库中，打开「文件」可查看每个文件的下载次数。「概览」中的 `download_count` 只对应主文件。服务端完整传输一次 GET 响应或发出一次预签名重定向，各计一次。重定向无法确认客户端下载完成。启用统计前的下载不会补计。
+在 Conda 和 PyPI 托管仓库中，打开「文件」可查看每个文件的下载次数。「概览」中的 `download_count` 只对应主文件。每次获准的文件 GET 请求在读取文件或重定向前计一次，即使传输失败也会计数。网页预先查询文件名的请求不计数。启用统计前的下载不会补计。
 
 Cargo、NuGet、APK、Nix 和 Terraform 会在 `package_files.download_count` 里统计每次下载。一次下载只递增内存中的计数器;每个 `DB_DOWNLOAD_COUNT_FLUSH_INTERVAL`(默认 5 秒,或有 10,000 个不同文件在等待时更早)做一次批量 `UPDATE`,把增量加到行上。因此一个热门文件每个间隔只花一次行更新,而不是每次下载一次。
 
