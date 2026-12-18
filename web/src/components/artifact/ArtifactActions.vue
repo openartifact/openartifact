@@ -111,7 +111,7 @@ import { publicOrigin } from '../../lib/basePath'
 import { artifactPath } from '../../lib/artifactPath'
 import { primaryFile } from '../../lib/artifactVersions'
 import { supportsPackageDelete } from '../../lib/formats'
-import { useToastStore } from '../../stores/toast'
+import { useToastStore, type ToastAction } from '../../stores/toast'
 import { t, tp } from '../../i18n'
 import { formatNumber } from '../../lib/intl'
 
@@ -168,13 +168,16 @@ async function copyPermalink(): Promise<void> {
 
 const changedTitle = (flag: boolean, version: string): string => tp(flag ? 'artifact.quarantine.done' : 'artifact.quarantine.released', { version })
 
-// What both the action and its Undo report first; true when there were failed writes.
-function reportFailed(out: { applied: number; failed: number; error?: unknown }): boolean {
+// What both the action and its Undo report first; true when there were failed writes. `undo` takes back the writes
+// that did land, so a partial failure still offers the way back.
+function reportFailed(out: { applied: number; failed: number; error?: unknown }, undo?: ToastAction): boolean {
   if (out.failed === 0) return false
-  toasts.error(
-    tp('artifact.quarantine.partial', { applied: formatNumber(out.applied), failed: formatNumber(out.failed) }),
-    out.error instanceof Error ? out.error.message : undefined,
-  )
+  toasts.push({
+    level: 'error',
+    title: tp('artifact.quarantine.partial', { applied: formatNumber(out.applied), failed: formatNumber(out.failed) }),
+    description: out.error instanceof Error ? out.error.message : undefined,
+    action: undo,
+  })
   return true
 }
 
@@ -193,12 +196,14 @@ async function toggleQuarantine(): Promise<void> {
     }
     // Some writes may have landed even when others failed: show the real state either way.
     await ctx.reloadSecurity()
-    if (reportFailed(out)) return
+    const undo: ToastAction | undefined =
+      out.changes.length > 0 ? { label: t('artifact.undo'), run: () => void undoQuarantine(repo, out.changes, !flag, version) } : undefined
+    if (reportFailed(out, undo)) return
     toasts.push({
       level: 'success',
       title: changedTitle(flag, version),
       description: t(flag ? 'artifact.quarantine.doneHint' : releasedHint.value),
-      action: { label: t('artifact.undo'), run: () => void undoQuarantine(repo, out.changes, !flag, version) },
+      action: undo,
       timeoutMs: 10000,
     })
   } catch (err) {

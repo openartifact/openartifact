@@ -303,6 +303,39 @@ describe('ArtifactPage', () => {
       wrapper.unmount()
     })
 
+    it('offers Undo for the releases that landed when others failed', async () => {
+      serveImage(SCANNED)
+      const base = fetchSpy.getMockImplementation()!
+      const held = [{ id: 's-ok', artifact_id: SCANNED, quarantined: true }, { id: 's-raced', artifact_id: SCANNED, quarantined: true }]
+      fetchSpy.mockImplementation((async (input: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          if (String(input).includes('s-raced')) return json({ error: 'changed', code: 'scan_changed' }, 409)
+          return json({ ...held[0], quarantined: false, updated_at: 'released' })
+        }
+        if (String(input).endsWith('/vuln/scans')) return json({ scans: held })
+        if (/\/(license|secrets)\/scans(\?|$)/.test(String(input))) return json({ scans: [] })
+        return base(input, init)
+      }) as typeof fetch)
+      const { wrapper } = await mountAt(url, true)
+      await wrapper.get('[data-testid=artifact-menu]').trigger('click')
+      await flushPromises()
+      document.body.querySelector<HTMLElement>('[data-testid=action-quarantine]')!.click()
+      await flushPromises()
+
+      const toast = useToastStore().queue.at(-1)!
+      expect(toast.level).toBe('error')
+      expect(toast.action?.label).toBe('Undo')
+
+      // Undo puts back only the release that landed.
+      toast.action!.run()
+      await flushPromises()
+      const undo = fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST').slice(2)
+      expect(undo).toHaveLength(1)
+      expect(String(undo[0]![0])).toContain('s-ok')
+      expect(JSON.parse(String(undo[0]![1]!.body))).toEqual({ quarantined: true, if_updated_at: 'released' })
+      wrapper.unmount()
+    })
+
     it('is the normal page while the tag still points to the digest', async () => {
       serveImage(SCANNED)
       const { wrapper } = await mountAt(url, true)

@@ -513,6 +513,9 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 		return
 	}
 
+	// Announced before onScanned on purpose: the events report the stored scan. With
+	// a full audit buffer this can hold back the onScanned work (Dependency-Track
+	// push, attestation) by up to announceTimeout plus the DB round trips, about 12s.
 	h.announceScan(persistCtx, scanResult)
 
 	if h.onScanned != nil && (scanResult.ScanStatus == "completed" || scanResult.ScanStatus == "partial") {
