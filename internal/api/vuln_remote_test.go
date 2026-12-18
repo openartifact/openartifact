@@ -40,6 +40,13 @@ type scanRemoteDB struct {
 	// lockErr fails the lock.
 	locks   map[string]bool
 	lockErr error
+
+	// renewed counts the leases restarted; renewErr fails the renewal.
+	renewed  int
+	renewErr error
+	// takeOverOnRenew, when set, is the attempt that takes the row over just
+	// before the renewal.
+	takeOverOnRenew string
 }
 
 func (db *scanRemoteDB) LockVulnScanAttempt(_ context.Context, attemptID string) (func(), bool, error) {
@@ -66,6 +73,31 @@ func (db *scanRemoteDB) LockVulnScanAttempt(_ context.Context, attemptID string)
 
 		delete(db.locks, attemptID)
 	}, true, nil
+}
+
+// RenewVulnScanAttempt restarts the lease of the stored row while attemptID
+// still owns it running, as the database does; renewed counts the calls.
+func (db *scanRemoteDB) RenewVulnScanAttempt(_ context.Context, _, _, attemptID string) (bool, error) {
+	db.mu.Lock()
+	defer db.mu.Unlock()
+
+	if db.renewErr != nil {
+		return false, db.renewErr
+	}
+
+	if db.takeOverOnRenew != "" { // a newer attempt takes the row over after it was read
+		db.stored.AttemptID = db.takeOverOnRenew
+	}
+
+	if db.stored == nil || db.stored.ScanStatus != "scanning" || db.stored.AttemptID != attemptID {
+		return false, nil
+	}
+
+	now := time.Now()
+	db.stored.AttemptStartedAt = &now
+	db.renewed++
+
+	return true, nil
 }
 
 // held reports whether the scan of attemptID holds its lock.
@@ -538,6 +570,68 @@ func TestHandleScanRequestRunsAnAttemptOnce(t *testing.T) {
 
 			if db.held(testAttemptID) {
 				t.Fatal("the scan kept the lock of its attempt")
+			}
+		})
+	}
+}
+
+// A worker that begins a queued scan restarts its lease: the time the request
+// waited for a worker does not count against the scan.
+func TestHandleScanRequestRestartsTheLeaseOfTheQueuedAttempt(t *testing.T) {
+	queued := time.Now().Add(-time.Hour)
+	stored := newScanningResult()
+	stored.AttemptStartedAt = &queued
+
+	db := &scanRemoteDB{scanPolicyDB: newScanPolicyDB(), stored: stored}
+	h := newScanPolicyVulnHandler(t, db.scanPolicyDB, map[string]vuln.ScannerBackend{"osv": stubScanner{name: "osv"}})
+	h.db = db
+
+	settled := make(chan bool, 1)
+	if res := h.handleScanRequest(context.Background(), scanRequestFor(t), func(done bool) { settled <- done }); res != workq.Later {
+		t.Fatalf("result = %v, want Later", res)
+	}
+
+	db.mu.Lock()
+	renewed, started := db.renewed, *db.stored.AttemptStartedAt
+	db.mu.Unlock()
+
+	if renewed != 1 || time.Since(started) > time.Minute {
+		t.Fatalf("renewed %d times, lease from %v; want one renewal from now", renewed, started)
+	}
+
+	select {
+	case done := <-settled:
+		if !done {
+			t.Fatal("a finished scan must settle as done")
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("the scan did not settle")
+	}
+}
+
+// A renewal that fails, or finds the attempt taken over since it was read,
+// runs no scan and gives the lock and the slot back.
+func TestHandleScanRequestThatCannotRenewItsLeaseRunsNothing(t *testing.T) {
+	for name, tc := range map[string]struct {
+		db   *scanRemoteDB
+		want workq.Result
+	}{
+		"database error": {&scanRemoteDB{renewErr: errors.New("connection reset")}, workq.Retry},
+		"taken over":     {&scanRemoteDB{takeOverOnRenew: "0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f"}, workq.Done},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := tc.db
+			db.scanPolicyDB, db.stored = newScanPolicyDB(), newScanningResult()
+			h := newScanPolicyVulnHandler(t, db.scanPolicyDB, nil)
+			h.db = db
+
+			res := h.handleScanRequest(context.Background(), scanRequestFor(t), func(bool) { t.Fatal("nothing was started") })
+			if res != tc.want {
+				t.Fatalf("result = %v, want %v", res, tc.want)
+			}
+
+			if len(h.scanSem) != 0 || db.held(testAttemptID) {
+				t.Fatal("the scan slot or the attempt lock was kept")
 			}
 		})
 	}

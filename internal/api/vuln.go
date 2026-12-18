@@ -63,6 +63,9 @@ type VulnStore interface {
 	// acquired: not while another process holds it, nor while the locks held
 	// already take their share of the connection pool.
 	LockVulnScanAttempt(ctx context.Context, attemptID string) (func(), bool, error)
+	// RenewVulnScanAttempt restarts the lease of a running attempt when a worker
+	// begins its scan; false when the attempt no longer owns the row.
+	RenewVulnScanAttempt(ctx context.Context, repoID, id, attemptID string) (bool, error)
 	VulnScanOverviewSummary(ctx context.Context, repoName string) (*models.VulnScanSummary, error)
 }
 

@@ -619,6 +619,33 @@ func (p *VulnStore) LockVulnScanAttempt(ctx context.Context, attemptID string) (
 	}, true, nil
 }
 
+// RenewVulnScanAttempt restarts the lease of the running attempt attemptID of
+// the result id when a worker begins its scan: a forwarded scan records its
+// start when it is queued, and the time it waited for a worker must not count
+// against its scan (ListVulnRescans, an abandoned start). It reports false when
+// the attempt no longer owns the running row (a newer attempt took it over, it
+// was deleted or finished): the worker then runs nothing. As any write of
+// scan_jobs it moves updated_at, so a takeover that read the row before is
+// refused as a conflict.
+func (p *VulnStore) RenewVulnScanAttempt(ctx context.Context, repoID, id, attemptID string) (bool, error) {
+	res, err := p.db.ExecContext(ctx, `
+		UPDATE scan_jobs sj SET attempt_started_at = now()
+		FROM vuln_results vr, artifact_refs ref
+		WHERE vr.id = $1 AND vr.scan_job_id = sj.id AND ref.id = sj.artifact_ref_id AND ref.repository_id = $2
+		  AND sj.scan_type = 'vuln' AND sj.status = 'running' AND sj.scan_attempt_id = $3::uuid`,
+		id, repoID, attemptID)
+	if err != nil {
+		return false, fmt.Errorf("renew vuln scan attempt: %w", err)
+	}
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return false, fmt.Errorf("count renewed vuln scan attempts: %w", err)
+	}
+
+	return n > 0, nil
+}
+
 // DeleteVulnScanResultForAttempt removes a result only when attemptID still
 // owns its scan job. A superseding scan makes this a no-op. A rescan request
 // taken while the attempt held the row (ScanImage) keeps it: the row becomes

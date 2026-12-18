@@ -117,6 +117,45 @@ func (h *VulnHandler) legacyRequestAttempt(ctx context.Context, result *models.V
 	return "", nil
 }
 
+// beginAttempt takes the lock of the attempt req names and restarts its lease.
+// It returns the release of the lock and Later when the scan may run, or the
+// result of the request, the lock already released, when it may not.
+func (h *VulnHandler) beginAttempt(ctx context.Context, req vulnScanRequest) (func(), workq.Result) {
+	// One process runs an attempt: a request claimed again while its scan still
+	// runs elsewhere (the claim lapsed: a database outage, a paused process)
+	// waits for a later claim, which finds the scan over, or, when that process
+	// stopped, its lock gone and the attempt to resume. A lock refused because
+	// the scans running here hold their share of the connection pool is retried
+	// the same way, so their results keep a connection to be written with.
+	unlock, locked, err := h.db.LockVulnScanAttempt(ctx, req.AttemptID)
+	if err != nil || !locked {
+		if err != nil {
+			h.log.Errorw("vuln scan: locking the attempt of a request", "result_id", req.ResultID, "error", err)
+		}
+
+		return nil, workq.Retry
+	}
+
+	// The lease began when the request was queued; the scan gets its own from
+	// now, so the time the request waited for a worker does not count against
+	// it. A request nobody starts keeps the queued lease, which the rescan
+	// recovery (an image) or a new start (any scan) takes over once it lapses.
+	renewed, err := h.db.RenewVulnScanAttempt(ctx, req.RepoID, req.ResultID, req.AttemptID)
+	if err != nil || !renewed {
+		unlock()
+
+		if err != nil {
+			h.log.Errorw("vuln scan: renewing the lease of a request", "result_id", req.ResultID, "error", err)
+			return nil, workq.Retry
+		}
+
+		// Taken over or finished since it was read: nothing is left to run.
+		return nil, workq.Done
+	}
+
+	return unlock, workq.Later
+}
+
 // handleScanRequest starts the scan a request asks for. settle reports that the
 // scan it started is over.
 func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, settle func(done bool)) workq.Result {
@@ -155,21 +194,10 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 		return workq.Done
 	}
 
-	// One process runs an attempt: a request claimed again while its scan still
-	// runs elsewhere (the claim lapsed: a database outage, a paused process)
-	// waits for a later claim, which finds the scan over, or, when that process
-	// stopped, its lock gone and the attempt to resume. A lock refused because
-	// the scans running here hold their share of the connection pool is retried
-	// the same way, so their results keep a connection to be written with.
-	unlock, locked, err := h.db.LockVulnScanAttempt(ctx, req.AttemptID)
-	if err != nil || !locked {
+	unlock, res := h.beginAttempt(ctx, req)
+	if res != workq.Later {
 		h.freeScanSlot()
-
-		if err != nil {
-			h.log.Errorw("vuln scan: locking the attempt of a request", "result_id", req.ResultID, "error", err)
-		}
-
-		return workq.Retry
+		return res
 	}
 
 	h.tasks.Go(func(ctx context.Context) {
