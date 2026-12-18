@@ -91,7 +91,10 @@ type OSVMirror interface {
 
 	// SaveOSVScanResult stores a result of the osv scanner for its artifact:
 	// it creates the result or replaces the findings of the existing one and
-	// leaves its quarantine flag alone (policies own it).
+	// leaves its quarantine flag alone (policies own it). It supersedes a scan
+	// attempt running on that result: its findings are read from the current
+	// advisories, so the attempt, which read older ones, then stores nothing
+	// (UpdateVulnScanResultForAttempt reports false). A rescan request stays.
 	SaveOSVScanResult(ctx context.Context, result *models.VulnScanResult) error
 }
 
@@ -785,7 +788,9 @@ func (p *OSVStore) SaveOSVScanResult(ctx context.Context, result *models.VulnSca
 			INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, completed_at)
 			SELECT ref.id, 'vuln', 'osv', 'completed', now() FROM ref
 			ON CONFLICT (artifact_ref_id, scan_type, scanner) DO UPDATE SET
-				status = 'completed', error_message = NULL, completed_at = now(), updated_at = now()
+				status = 'completed', error_message = NULL, completed_at = now(), updated_at = now(),
+				-- Supersede a running attempt: its result, from older advisories, is dropped.
+				scan_attempt_id = NULL, attempt_started_at = NULL
 			RETURNING id
 		)
 		INSERT INTO vuln_results (scan_job_id, vulnerabilities, vuln_count, critical_count, high_count, medium_count, low_count,
