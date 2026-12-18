@@ -246,7 +246,7 @@ Start a scan again yourself only in these cases:
 **Changes.**
 
 - **A second scan of an artifact that is being scanned is refused.** `POST /api/v1/repositories/{name}/vuln/scan` answers `409 conflict` while a scan with the same scanners runs. The earlier findings stay visible until the new scan finishes.
-- **Image scans are no longer lost.** An SBOM that arrives during a scan of the image, or when every scan slot is taken, gets its own scan afterwards. A worker starts such a scan once a scan slot is free, and looks for any left over every 5 minutes.
+- **Image scans are no longer lost.** An SBOM that arrives during a scan of the image, or when every scan slot is taken, gets its own scan afterwards, and so does an image scan that a server stop cuts short. A worker starts such a scan once a scan slot is free, and looks for any left over every 5 minutes.
 
 ### 0.29.0
 

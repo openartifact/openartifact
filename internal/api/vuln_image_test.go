@@ -1579,3 +1579,71 @@ func TestAFreedSlotStartsTheOwedImageScans(t *testing.T) {
 		t.Errorf("scan = %+v, want the SBOM's finding", scan)
 	}
 }
+
+// stuckBackend reports that a scan started, then fails: at once (broken), or
+// only when its context ends (a scan the shutdown cuts short).
+type stuckBackend struct {
+	started chan struct{}
+	once    *sync.Once
+	broken  bool
+}
+
+func (stuckBackend) Name() string { return "osv" }
+
+func (b stuckBackend) Scan(ctx context.Context, _ vuln.Package) ([]models.Vulnerability, error) {
+	b.once.Do(func() { close(b.started) })
+
+	if b.broken {
+		return nil, errors.New("scanner crashed")
+	}
+
+	<-ctx.Done()
+
+	return nil, ctx.Err()
+}
+
+// A shutdown that cuts an image scan short leaves it failed but owed, so the
+// rescan recovery runs it again; a scanner that fails on its own keeps the
+// failure final.
+func TestImageScanCutShortByShutdownStaysOwed(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		broken   bool
+		wantOwed bool
+	}{
+		{name: "shutdown during the scan", wantOwed: true},
+		{name: "a scanner that fails", broken: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := &imageDB{}
+			h := newImageHandler(t, db).WithImages(fakeImages{comps: []sbom.Component{{Name: "lodash", PURL: "pkg:npm/lodash@4.17.20"}}})
+			backend := stuckBackend{started: make(chan struct{}), once: &sync.Once{}, broken: tc.broken}
+			h.newBackend = func(string) vuln.ScannerBackend { return backend }
+
+			if err := h.ScanImage(t.Context(), testRepoID, imageDigest); err != nil {
+				t.Fatal(err)
+			}
+
+			receiveWithin(t, backend.started, 10*time.Second, "the scanner to start")
+
+			if tc.broken {
+				// The failure is stored before the server stops: the shutdown cuts nothing short.
+				waitUntil(t, "the failed scan to be stored", func() bool { return db.lastScan().ScanStatus == "failed" })
+			}
+
+			if !h.tasks.Shutdown(10 * time.Second) {
+				t.Fatal("the scan did not end")
+			}
+
+			scan := db.lastScan()
+			if scan.ScanStatus != "failed" || db.rescan[scan.ID] != tc.wantOwed {
+				t.Fatalf("stored = %+v (owed %t), want failed and owed %t", scan, db.rescan[scan.ID], tc.wantOwed)
+			}
+
+			targets, err := db.ListVulnRescans(t.Context(), "docker", time.Now().Add(-time.Hour), 10)
+			if err != nil || (len(targets) == 1) != tc.wantOwed {
+				t.Fatalf("recovery lists %+v (%v), want the scan listed: %t", targets, err, tc.wantOwed)
+			}
+		})
+	}
+}

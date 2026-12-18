@@ -378,6 +378,13 @@ func (h *VulnHandler) imageOutcome(ctx context.Context, scan *models.VulnScanRes
 	out := vuln.RunComponents(ctx, h.log, h.newBackend, scanners, purls)
 	note := out.SkippedNote()
 
+	// A shutdown (the lifecycle context cancelled, not the scan timeout) that cut
+	// the scanners short says nothing of the image either: the scan stays owed.
+	// A scanner that failed or timed out on its own keeps the result final.
+	if out.Status != vuln.StatusCompleted && errors.Is(ctx.Err(), context.Canceled) {
+		scan.RescanRequested = true
+	}
+
 	if out.Scanned == 0 {
 		out.Status, out.Vulnerabilities = vuln.StatusFailed, []models.Vulnerability{}
 		note = joinScanErrors("the SBOM names no package a scanner covers", note)
