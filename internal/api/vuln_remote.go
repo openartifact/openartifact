@@ -52,7 +52,12 @@ func (h *VulnHandler) ServeScansFrom(c *workq.Consumer) {
 	})
 }
 
-// forwardScan writes the request for the scan stored as result.
+// forwardScan writes the request for the scan stored as result, under a key of
+// its own attempt: the request of an attempt never replaces the request of
+// another (workq.Put refreshes the payload under a key), so a stale attempt
+// that queues late cannot overwrite the request of the attempt that took its
+// row over. The stale request runs nothing (handleScanRequest checks that its
+// attempt still owns the row).
 func (h *VulnHandler) forwardScan(ctx context.Context, result *models.VulnScanResult, pkg vuln.Package) error {
 	payload, err := json.Marshal(vulnScanRequest{
 		RepoID: result.RepositoryID, ResultID: result.ID, AttemptID: result.AttemptID, Package: pkg,
@@ -64,7 +69,8 @@ func (h *VulnHandler) forwardScan(ctx context.Context, result *models.VulnScanRe
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), scanForwardTimeout)
 	defer cancel()
 
-	return h.fwd.Put(ctx, VulnScanRequestKind, result.ID, payload) //nolint:wrapcheck // workq.Put names the request
+	//nolint:wrapcheck // workq.Put names the request
+	return h.fwd.Put(ctx, VulnScanRequestKind, result.ID+"/"+result.AttemptID, payload)
 }
 
 // legacyAttemptNamespace names the attempts that adopt legacy scans.

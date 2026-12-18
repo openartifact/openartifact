@@ -216,10 +216,10 @@ func TestForwardingScanHandlerQueuesTheScanForAWorker(t *testing.T) {
 	db := &scanRemoteDB{scanPolicyDB: newScanPolicyDB()}
 	h, mock := newForwardingScanHandler(t, db)
 
-	var attempt string
+	var attempt, key string
 
 	mock.ExpectExec("INSERT INTO worker_requests").
-		WithArgs(VulnScanRequestKind, testScanID, scanRequestArg{want: vulnScanRequest{
+		WithArgs(VulnScanRequestKind, capturedArg{&key}, scanRequestArg{want: vulnScanRequest{
 			RepoID: testRepoID, ResultID: testScanID,
 			Package: vuln.Package{Name: "left-pad", Version: "1.0.0", Ecosystem: "npm"},
 		}, attempt: &attempt}).
@@ -238,6 +238,10 @@ func TestForwardingScanHandlerQueuesTheScanForAWorker(t *testing.T) {
 
 	if attempt != db.created[0].AttemptID {
 		t.Fatalf("request attempt = %q, want the stored attempt %q", attempt, db.created[0].AttemptID)
+	}
+
+	if key != testScanID+"/"+attempt {
+		t.Fatalf("request key = %q, want the scan and its attempt", key)
 	}
 
 	if err := mock.ExpectationsWereMet(); err != nil {
@@ -645,5 +649,49 @@ func TestHandleScanRequestThatCannotRenewItsLeaseRunsNothing(t *testing.T) {
 				t.Fatal("the scan slot or the attempt lock was kept")
 			}
 		})
+	}
+}
+
+// capturedArg matches any string argument and keeps it.
+type capturedArg struct{ got *string }
+
+func (m capturedArg) Match(v driver.Value) bool {
+	s, ok := v.(string)
+	*m.got = s
+
+	return ok
+}
+
+// Two attempts of one scan queue two requests: a stale attempt that queues
+// after the attempt that took its row over does not replace that request.
+func TestForwardedRequestsOfTwoAttemptsDoNotReplaceEachOther(t *testing.T) {
+	db := &scanRemoteDB{scanPolicyDB: newScanPolicyDB()}
+	h, mock := newForwardingScanHandler(t, db)
+
+	keys := make([]string, 2)
+	for i := range keys {
+		mock.ExpectExec("INSERT INTO worker_requests").
+			WithArgs(VulnScanRequestKind, capturedArg{&keys[i]}, sqlmock.AnyArg()).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+	}
+
+	pkg := vuln.Package{Name: "left-pad", Version: "1.0.0", Ecosystem: "npm"}
+
+	// B took the row over and queued first; A, stalled, queues after it.
+	for _, attempt := range []string{"0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f", testAttemptID} {
+		scan := newScanningResult()
+		scan.AttemptID = attempt
+
+		if err := h.forwardScan(context.Background(), scan, pkg); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+
+	if keys[0] == keys[1] {
+		t.Fatalf("both attempts queued under %q: the later write replaces the other request", keys[0])
 	}
 }
