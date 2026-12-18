@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 Install OpenArtifact with Docker Compose, on Kubernetes with Helm, as a native deb or rpm package, or as a single binary against your own PostgreSQL. Start with Compose to try it on one machine.
 
-OpenArtifact is one Go binary with the web UI embedded. It needs PostgreSQL (the compose file and CI use `postgres:18-alpine`) and a blob store. The blob store is the local filesystem by default; see [storage](../operations/storage.md) for the others.
+OpenArtifact is one Go binary with the web UI embedded. It needs PostgreSQL (the compose file and CI use `postgres:19-alpine`) and a blob store. The blob store is the local filesystem by default; see [storage](../operations/storage.md) for the others.
 
 | Method | Use it for |
 |---|---|
