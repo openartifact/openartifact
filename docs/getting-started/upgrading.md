@@ -35,7 +35,102 @@ make docker-up                         # rebuilds the image and recreates the co
 - The four named volumes survive the upgrade: `postgres_data`, `artifacts_data`, `backups_data` and `scanner_cache`. Never use `docker compose down -v` to upgrade, because it deletes them.
 - Migrations run when the new container starts.
 - To run a released image instead of building, set the service image to `ghcr.io/openartifact/openartifact:X.Y.Z`, then run `docker compose pull && docker compose up -d`.
-- The compose file pins the PostgreSQL major version (`postgres:18-alpine`). An OpenArtifact upgrade does not change it.
+- The compose file pins the PostgreSQL major version, and a new release can change it: 0.27.0 moved it from 18 to 19, which needs a dump and restore. See [Move a PostgreSQL 18 volume to PostgreSQL 19](#move-a-postgresql-18-volume-to-postgresql-19).
+
+### Move a PostgreSQL 18 volume to PostgreSQL 19
+
+Since 0.27.0 the compose file runs `postgres:19-alpine`. PostgreSQL 19 does not start on a data directory written by 18: the `postgres` container keeps restarting (`docker compose ps` shows `Restarting`) and OpenArtifact waits for it. Your data is intact in the `postgres_data` volume; it just needs a dump and restore into a 19 cluster.
+
+Before you start:
+
+- Save the script below as `pg18-to-19.sh` in the checkout and run it there with `sh pg18-to-19.sh`, with the same `docker/.env`. Don't paste it into an interactive shell: `set -e` would close the shell at the first error.
+- The script keeps its files in `~/openartifact-pg18-backup`, outside the checkout, because `make docker-up` sends the checkout to the image build. That directory needs free space for about twice the size of the database: the dump and a copy of the old volume.
+- The script finds the volume through the Compose project, so `COMPOSE_PROJECT_NAME` is honoured. If you use `-p` with `docker compose`, set `COMPOSE_PROJECT_NAME` to that name instead while you run the script, so that `make docker-up` at the end starts the same project.
+
+```sh
+set -euC  # stop at the first failing step; never overwrite a file
+umask 077 # the files below hold all data and the password hashes
+C() { docker compose -f docker/docker-compose.yml --env-file docker/.env "$@"; }
+B=$HOME/openartifact-pg18-backup
+mkdir -p "$B"
+VOL=$(C config | sed -n 's/^name: //p')_postgres_data
+# The database user as Compose resolves it (docker/.env is not shell code).
+PGUSER=$(C run --rm --no-deps -T --entrypoint printenv postgres POSTGRES_USER)
+# Waits up to two minutes for the server in a container, over TCP: the server
+# the image runs while it initializes accepts only socket connections. Stops
+# with the container log as soon as the container is no longer running.
+ready() {
+  i=0
+  until docker exec "$1" pg_isready -q -h 127.0.0.1 -U "$PGUSER"; do
+    s=$(docker inspect -f '{{.State.Status}} (exit code {{.State.ExitCode}})' "$1")
+    case $s in running*) ;; *) docker logs "$1"; echo "PostgreSQL $s" >&2; return 1 ;; esac
+    i=$((i + 1))
+    if [ "$i" -ge 120 ]; then docker logs "$1"; echo "PostgreSQL not ready after 2 minutes: $s" >&2; return 1; fi
+    sleep 1
+  done
+}
+trap 'docker rm -f oa-pg18 >/dev/null 2>&1 || true' EXIT
+
+if [ "${1-}" = --restore-again ]; then
+  # A restore that stopped: start over on a new volume. The files in $B stay.
+  C down
+  docker volume rm "$VOL"
+  rm -f "$B/pg18-restore.sql"
+else
+  docker volume inspect "$VOL" >/dev/null # stop here if the volume is not there
+
+  # 1. Stop everything and keep the volumes (never `down -v`).
+  C down
+
+  # 2. Dump with a temporary PostgreSQL 18 container on the old volume, and
+  #    check that the dump is complete.
+  docker run -d --name oa-pg18 -v "$VOL":/var/lib/postgresql docker.io/postgres:18-alpine
+  ready oa-pg18
+  docker exec oa-pg18 pg_dumpall --clean --if-exists -U "$PGUSER" > "$B/pg18-dump.sql"
+  docker rm -f oa-pg18
+  tail -n 3 "$B/pg18-dump.sql" | grep -q 'PostgreSQL database cluster dump complete'
+
+  # 3. Keep a checked copy of the old volume, then replace it with an empty one.
+  docker run --rm -v "$VOL":/v:ro -v "$B":/b docker.io/alpine sh -c \
+    "test ! -e /b/pg18-volume.tgz && umask 077 && tar czf /b/pg18-volume.tgz -C /v . \
+     && tar tzf /b/pg18-volume.tgz >/dev/null && chown $(id -u):$(id -g) /b/pg18-volume.tgz"
+  docker volume rm "$VOL"
+fi
+
+# 4. Start PostgreSQL 19 on a new volume.
+C up -d postgres
+ready "$(C ps -aq postgres)"
+
+# 5. Restore, stopping at the first error. The new cluster already has your
+#    user, which cannot drop or create itself: leave those two statements out.
+#    pg_dumpall quotes the name only when it needs quoting.
+grep -vxF -e "DROP ROLE IF EXISTS $PGUSER;" -e "DROP ROLE IF EXISTS \"$PGUSER\";" \
+          -e "CREATE ROLE $PGUSER;" -e "CREATE ROLE \"$PGUSER\";" \
+          "$B/pg18-dump.sql" > "$B/pg18-restore.sql"
+C exec -T -e PGOPTIONS=-cclient_min_messages=warning postgres \
+  psql -X -q -v ON_ERROR_STOP=1 -U "$PGUSER" -d postgres < "$B/pg18-restore.sql" > /dev/null
+
+# 6. Start OpenArtifact (`C up -d` instead if you run a released image).
+make docker-up
+```
+
+- Each step stops the script when it fails, and a server that stops or does not become ready within two minutes stops it with its log and state. Nothing is removed before the dump is complete and the copy of the volume can be read.
+- The script stops rather than overwrite a `pg18-dump.sql`, `pg18-restore.sql` or `pg18-volume.tgz` left in `~/openartifact-pg18-backup` by an earlier run: move them away first.
+- If the restore stops with an error, OpenArtifact is not started. Fix the cause (often a full disk), then run `sh pg18-to-19.sh --restore-again`. It removes the partly restored PostgreSQL 19 volume and restores the dump again on a new one; the three files stay.
+- The three files are readable only by you. Check the data before you delete them: sign in and open a repository.
+- The `artifacts_data` volume is not touched.
+
+To stay on PostgreSQL 18 instead, before running the script, change the `postgres` service image in `docker/docker-compose.yml` to `docker.io/postgres:18-alpine` and run `make docker-up`. Your volume starts as before; no dump is needed. Pin it again in later upgrades, because the checkout of a new version carries `postgres:19-alpine`.
+
+Once the script has removed the old volume, pinning 18 alone starts PostgreSQL on an empty database. To go back to 18 then, before OpenArtifact runs on it, rebuild the old volume from its copy, pin `postgres:18-alpine` as above, and run `make docker-up`. Use the `C`, `B` and `VOL` lines from the top of the script:
+
+```sh
+C down
+docker volume rm "$VOL"
+docker volume create --label com.docker.compose.project="${VOL%_postgres_data}" \
+  --label com.docker.compose.volume=postgres_data "$VOL"
+docker run --rm -v "$VOL":/v -v "$B":/b:ro docker.io/alpine tar xzf /b/pg18-volume.tgz -C /v
+```
 
 ## Upgrade with Helm
 
@@ -127,6 +222,21 @@ An older binary does not refuse a database with newer migrations, because it onl
 
 Newest first. Each version starts with **What you must do**; the text below it lists the details. When you skip versions, read every section between yours and the target.
 
+### Unreleased
+
+**What you must do**
+
+- Before you upgrade, look for two kinds of proxy repositories: those with upstream credentials and an `http://` `upstream_url` that is not a loopback address, and docker proxies of a non-loopback `http://` registry that asks for a token.
+- After the upgrade these proxies refuse each upstream request that would carry credentials or a token, and the server log says why. A refused request gets a fresh cached file, an expired one only per [serve-stale](../repositories/hosted-proxy-group.md#upstream-failures-and-serve-stale), and otherwise `502`.
+- Switch each one to `https`. Removing the credentials also works for the first kind, but not for a docker proxy whose registry asks for a token: it needs an `https` registry.
+- An apk, deb, pacman or rpm group that includes such a proxy can leave that member's packages out of its published index until the proxy is fixed. After fixing it, check that each such group's index lists them again.
+- Changing the upstream URL or credentials clears the proxy's cache, except a raw proxy's retained files. Make the change when that cache can be filled again.
+
+**Changes.**
+
+- **Upstream credentials need `https`.** Creating a proxy with credentials and an `http://` `upstream_url` that is not a loopback address is refused with `400`. So is an update that sends `upstream_url`, `upstream_username` or `upstream_password` and leaves that combination ([#627](https://github.com/openartifact/openartifact/pull/627)). See [Upstream URL and credentials](../repositories/hosted-proxy-group.md#upstream-url-and-credentials).
+- **No credentials over plain `http`.** The proxy never sends credentials or a registry token over plain `http` to an address that is not loopback, also after a redirect.
+
 ### 0.29.0
 
 **What you must do**
@@ -169,6 +279,7 @@ Newest first. Each version starts with **What you must do**; the text below it l
 
 - Route all of `/v2/`, including `/v2/token`, to OpenArtifact if a reverse proxy sits in front of it. `/v2/` now answers `401` with `Bearer realm="<public origin>/v2/token",service="openartifact"`, and the Docker client fetches a token from that realm. The proxy must pass the public `Host` and trusted `X-Forwarded-*` headers, or you set `BASE_URL`, so the realm carries the address clients use. A proxy that forwards only some `/v2/` paths breaks `docker pull` and `docker login`. See [Registry token service](../security/authentication.md#registry-token-service).
 - Review the AI defaults if you rely on them. Without `ai.model` the model is now `gpt-6-luna` (was `gpt-4o-mini`), and `ai.maxTokens` defaults to `4096` (was `1024`). A pinned `ai.model` is not affected, and neither is a pinned `ai.maxTokens`. The `openai` provider now sends `max_completion_tokens` and no `temperature`; `azure`, `ollama` and `custom` keep `max_tokens` and `temperature: 0.1`. See [Request fields](../integrations/ai-analysis.md#request-fields) ([#558](https://github.com/openartifact/openartifact/pull/558)).
+- Compose now runs `postgres:19-alpine` and will not start on a PostgreSQL 18 volume, so the `postgres` container keeps restarting. Your data is intact. Follow [Move a PostgreSQL 18 volume to PostgreSQL 19](#move-a-postgresql-18-volume-to-postgresql-19) before `make docker-up`, or pin `postgres:18-alpine` in the compose file ([#545](https://github.com/openartifact/openartifact/pull/545), [#597](https://github.com/openartifact/openartifact/issues/597)).
 - Nothing else is required. Migration `034` applies at start: it adds the `retain_cached_files` setting of raw proxy repositories.
 
 **Changes.**

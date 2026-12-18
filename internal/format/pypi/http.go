@@ -39,6 +39,7 @@ import (
 // HTTPStore is the part of the database HTTPHandler needs.
 type HTTPStore interface {
 	quarantine.Checker
+	CountFileDownload(fileID string)
 	BlobReferenceCount(ctx context.Context, sha256 string) (int, error)
 	CreatePyPIPackage(ctx context.Context, pkg *models.PyPIPackage) error
 	DecrementStorageUsage(ctx context.Context, repoID string, sizeBytes int64, artifactCount int) error
@@ -208,6 +209,11 @@ func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 
 	if h.DenyIfQuarantined(w, r, repoID, quarantine.PathKeys(pkg.ID, pkg.Filename, r.URL.Path)...) {
 		return
+	}
+
+	// Count the request before opening the blob or redirecting to storage, as in Cargo and NuGet.
+	if r.Method == http.MethodGet {
+		h.DB.CountFileDownload(pkg.ID)
 	}
 
 	if h.TryPresign(

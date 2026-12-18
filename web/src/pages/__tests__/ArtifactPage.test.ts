@@ -103,6 +103,42 @@ describe('ArtifactPage', () => {
     wrapper.unmount()
   })
 
+  it('shows zero and non-primary file downloads in the Files tab', async () => {
+    fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url === '/api/v1/repository/web') return json({ name: 'web', format: 'pypi', repo_type: 'hosted', permissions: {} })
+      if (url.startsWith('/api/v1/repositories/web/packages?')) {
+        return json({ packages: PACKAGES.slice(0, 2).map(p => ({ ...p, name: 'demo', format: 'pypi' })), total: 2 })
+      }
+      if (url.includes('/packages/f-')) return json({
+        id: 'f-new-amd64', files: [
+          { id: 'f-new-amd64', filename: 'demo.whl', size: 2048, sha256: SHA, download_count: 0 },
+          { id: 'f-new-arm64', filename: 'demo.tar.gz', size: 1024, sha256: SHA, download_count: 17 },
+        ], metadata: [], dependencies: [],
+      })
+      if (url.includes('/security/summary')) return json(SUMMARY)
+      return json({}, 404)
+    })
+    const { wrapper } = await mountAt('/repos/web/packages/demo?tab=files')
+    const table = wrapper.get('[aria-labelledby="artifact-files"]')
+    expect(table.text()).toContain('Downloads')
+    const rows = table.findAll('tbody tr')
+    expect(rows.map(row => row.findAll('td').map(cell => cell.text()))).toEqual([
+      expect.arrayContaining(['demo.whl', '0']),
+      expect.arrayContaining(['demo.tar.gz', '17']),
+    ])
+    wrapper.unmount()
+  })
+
+  it('omits the Downloads column for untracked files', async () => {
+    serve({})
+    const { wrapper } = await mountAt('/repos/web/packages/@acme/widget?tab=files')
+    const table = wrapper.get('[aria-labelledby="artifact-files"]')
+    expect(table.text()).toContain('widget-2.0.0.tgz')
+    expect(table.text()).not.toContain('Downloads')
+    wrapper.unmount()
+  })
+
   it('never shows the cached upstream metadata row of a proxy package as a version', async () => {
     const meta = { id: 'f-meta', name: '@acme/widget', version: '', format: 'npm', size: 9, created_at: '2026-03-01T00:00:00Z' }
     serveProxy([meta, ...PACKAGES])

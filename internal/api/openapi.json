@@ -1833,6 +1833,11 @@
                   "type": "integer",
                   "format": "int64"
                 },
+                "download_count": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Cumulative downloads of this file in hosted Conda and PyPI repositories. Omitted when not tracked."
+                },
                 "sha256": {
                   "type": "string"
                 }
@@ -10057,13 +10062,15 @@
                   },
                   "upstream_url": {
                     "type": "string",
-                    "description": "Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy."
+                    "description": "Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy. Upstream credentials need an https upstream_url: with upstream_username or upstream_password set, an http URL is rejected with 400 unless its host is a loopback address."
                   },
                   "upstream_username": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "See upstream_url: credentials need an https upstream."
                   },
                   "upstream_password": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "See upstream_url: credentials need an https upstream."
                   },
                   "cache_ttl_seconds": {
                     "type": "integer"
@@ -22266,13 +22273,16 @@
                     ]
                   },
                   "upstream_url": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Upstream credentials need an https upstream_url: with upstream_username or upstream_password set, an http URL is rejected with 400 unless its host is a loopback address."
                   },
                   "upstream_username": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "See upstream_url: credentials need an https upstream."
                   },
                   "upstream_password": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "See upstream_url: credentials need an https upstream."
                   },
                   "cache_ttl_seconds": {
                     "type": "integer"
@@ -22352,7 +22362,7 @@
             }
           },
           "400": {
-            "description": "Invalid request or a project policy violation (format, type, name prefix)"
+            "description": "Invalid request or a project policy violation (format, type, name prefix), or upstream credentials with a plain-http upstream_url"
           },
           "403": {
             "description": "Role below maintainer, public repository not allowed, or a member repository the caller cannot read"
@@ -23956,6 +23966,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "preflight",
+            "in": "query",
+            "description": "Set to true to check access and get the filename without streaming or counting a download.",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -23966,6 +23984,16 @@
                 "schema": {
                   "type": "string",
                   "contentMediaType": "application/octet-stream"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Preflight succeeded. Content-Disposition supplies the filename.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -24100,13 +24128,16 @@
                     "type": "boolean"
                   },
                   "upstream_url": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Upstream credentials need an https upstream_url: a request that sends upstream_url, upstream_username or upstream_password and leaves the repository with credentials and an http URL whose host is not a loopback address is rejected with 400. A request that sends none of the three is accepted even if the repository already has that combination."
                   },
                   "upstream_username": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "See upstream_url: credentials need an https upstream."
                   },
                   "upstream_password": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "See upstream_url: credentials need an https upstream."
                   },
                   "cache_ttl_seconds": {
                     "type": "integer"
@@ -24201,7 +24232,7 @@
             "description": "Admin access required"
           },
           "400": {
-            "description": "Invalid request (for example trash_retention_days out of range)"
+            "description": "Invalid request (for example trash_retention_days out of range, or upstream credentials with a plain-http upstream_url)"
           }
         }
       },

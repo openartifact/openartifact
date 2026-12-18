@@ -37,7 +37,7 @@ cd web && bun install && bun run dev
 | bun | 1.4.4 | `BUN_VERSION` in `ci.yml` / `release.yml`; used for the web UI and its tests |
 | golangci-lint | v2.15.0 | `GOLANGCI_LINT_VERSION` in `ci.yml`; config in `.golangci.yaml` |
 | Trivy | v0.76.1 | `TRIVY_VERSION` in `ci.yml`, `release.yml`, `scheduled-scan.yml` (binary installed by `trivy-action`, which defaults to an older release) |
-| PostgreSQL | 18 | CI integration jobs and the compose file (`postgres:18-alpine`) |
+| PostgreSQL | 19 | CI integration jobs and the compose file (`postgres:19-alpine`) |
 | sqlc, govulncheck, deadcode, actionlint | see `tools/go.mod` | `tool` directives in `tools/go.mod` |
 
 `tools/` is a separate Go module so Dependabot can bump the tools without bloating the main module. Run them through the Go toolchain; nothing needs to be installed:
@@ -53,7 +53,7 @@ bun, golangci-lint and Trivy versions are not tracked by Dependabot; bump them b
 
 The [dev container](devcontainer.md) has all of them, a Docker daemon of its own and the Postgres and Garage backends of the integration tests.
 
-The Go harness in `tests/integration` starts its own database with testcontainers and hard-codes `postgres:16-alpine` (`harness_helpers_test.go`). It is not bumped together with the PostgreSQL 18 used by CI and compose, so those tests run against 16. Nothing in the code gives a reason for the difference; when you change harness behaviour that depends on the server version, run it against both.
+The Go harness in `tests/integration` starts its own database with testcontainers and hard-codes `postgres:16-alpine` (`harness_helpers_test.go`). It is not bumped together with the PostgreSQL 19 used by CI and compose, so those tests run against 16. Nothing in the code gives a reason for the difference; when you change harness behaviour that depends on the server version, run it against both.
 
 ## Commands
 

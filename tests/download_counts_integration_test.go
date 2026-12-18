@@ -8,11 +8,13 @@ package integration_test
 
 import (
 	"context"
+	"net/http"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/openartifact/openartifact/internal/database"
+	"github.com/openartifact/openartifact/internal/database/models"
 )
 
 // downloads reads download_count of a package file straight from the table.
@@ -228,5 +230,54 @@ func TestDownloadCountsLeaveUpdatedAtAndSkipTrashedFiles(t *testing.T) {
 
 	if got := downloads(t, pg, trashed); got != 0 {
 		t.Errorf("trashed download_count = %d, want 0", got)
+	}
+}
+
+// Both uploads use the same bytes so Conda must resolve the shared blob by digest.
+func TestHostedFileDownloadCounts(t *testing.T) {
+	pg := freshPostgres(t, 10)
+
+	t.Run("pypi", func(t *testing.T) {
+		e := newQREnv(t, pg, "pypi", qpfMount(qpfRegisterPyPI))
+		rec, size := qpfPyPIUpload(t, e, 1, 300)
+		e.wantStatus("upload", rec, http.StatusOK, http.StatusCreated)
+
+		pkg, err := pg.GetPyPIPackageByFilename(t.Context(), e.repoID, qpfPyPIFile(1))
+		if err != nil || pkg == nil {
+			t.Fatalf("lookup PyPI file: %v, %v", pkg, err)
+		}
+		checkFileDownload(t, e, pkg.ID, "files/"+pkg.Filename, size)
+	})
+
+	t.Run("conda", func(t *testing.T) {
+		e := newQREnv(t, pg, "conda", qrfMountConda)
+		e.wantStatus("upload", qrfConda().upload(e, 1, 1, 300), http.StatusOK, http.StatusCreated)
+
+		pkg, err := pg.GetCondaPackageFile(t.Context(), e.repoID, "qrpkg1", "1.0", "py_0", "linux-64", models.CondaExtTarBz2)
+		if err != nil || pkg == nil {
+			t.Fatalf("lookup Conda file: %v, %v", pkg, err)
+		}
+		checkFileDownload(t, e, pkg.ID, "linux-64/qrpkg1-1.0-py_0.tar.bz2", 300)
+	})
+}
+
+func checkFileDownload(t *testing.T, e *qrEnv, id, path string, size int64) {
+	t.Helper()
+
+	rec := e.do(e.request(http.MethodGet, "/repos/"+e.repoName+"/"+path, nil, ""))
+	e.wantStatus("download", rec, http.StatusOK)
+	if int64(rec.Body.Len()) != size {
+		t.Fatalf("downloaded %d bytes, want %d", rec.Body.Len(), size)
+	}
+
+	if err := e.pg.FlushDownloadCounts(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	detail, err := e.pg.GetRepoComponentDetail(t.Context(), e.repoID, id)
+	if err != nil || detail == nil {
+		t.Fatalf("read detail: %v, %v", detail, err)
+	}
+	if len(detail.Files) != 1 || detail.Files[0].ID != id || detail.Files[0].DownloadCount != 1 {
+		t.Fatalf("want one download for %s, got %+v", id, detail.Files)
 	}
 }

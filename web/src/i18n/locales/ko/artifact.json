@@ -126,6 +126,7 @@
   "artifact.files.column.arch": "아키텍처",
   "artifact.files.column.size": "크기",
   "artifact.files.column.sha256": "SHA-256",
+  "artifact.files.column.downloads": "다운로드 수",
   "artifact.files.column.download": "다운로드",
   "artifact.files.copySha": "{file}의 SHA-256 복사",
   "artifact.files.copyChecksum": "{algorithm} 복사",
