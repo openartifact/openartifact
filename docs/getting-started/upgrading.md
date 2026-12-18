@@ -65,7 +65,7 @@ ready() {
     s=$(docker inspect -f '{{.State.Status}} (exit code {{.State.ExitCode}})' "$1")
     case $s in running*) ;; *) docker logs "$1"; echo "PostgreSQL $s" >&2; return 1 ;; esac
     i=$((i + 1))
-    if [ "$i" -ge 120 ]; then docker logs "$1"; echo "PostgreSQL not ready" >&2; return 1; fi
+    if [ "$i" -ge 120 ]; then docker logs "$1"; echo "PostgreSQL not ready after 2 minutes: $s" >&2; return 1; fi
     sleep 1
   done
 }
@@ -99,7 +99,7 @@ fi
 
 # 4. Start PostgreSQL 19 on a new volume.
 C up -d postgres
-ready "$(C ps -q postgres)"
+ready "$(C ps -aq postgres)"
 
 # 5. Restore, stopping at the first error. The new cluster already has your
 #    user, which cannot drop or create itself: leave those two statements out.

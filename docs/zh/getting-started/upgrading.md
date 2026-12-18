@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: cb4450edbd8f3f7320af659b5dde2db0e864fb3bf1025ad0e3e89c0ebb4132fb -->
+<!-- English source sha256: b75930caf8ac35f2e5c2178f4722829ecb821464984763a1dbff602a96e1dd5b -->
 
 # 升级
 
@@ -68,7 +68,7 @@ ready() {
     s=$(docker inspect -f '{{.State.Status}} (exit code {{.State.ExitCode}})' "$1")
     case $s in running*) ;; *) docker logs "$1"; echo "PostgreSQL $s" >&2; return 1 ;; esac
     i=$((i + 1))
-    if [ "$i" -ge 120 ]; then docker logs "$1"; echo "PostgreSQL not ready" >&2; return 1; fi
+    if [ "$i" -ge 120 ]; then docker logs "$1"; echo "PostgreSQL not ready after 2 minutes: $s" >&2; return 1; fi
     sleep 1
   done
 }
@@ -101,7 +101,7 @@ fi
 
 # 4. 在新卷上启动 PostgreSQL 19。
 C up -d postgres
-ready "$(C ps -q postgres)"
+ready "$(C ps -aq postgres)"
 
 # 5. 恢复，遇到第一个错误就停止。新集群中已经有你的用户，它不能删除或创建自己：
 #    去掉这两条语句。pg_dumpall 只在需要时给名称加引号。
