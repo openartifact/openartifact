@@ -53,7 +53,7 @@ func (h *OCIAttestationsHandler) RegisterAuthed(r chi.Router) {
 }
 
 func attestationToMap(a *models.OCIAttestation) map[string]any {
-	return map[string]any{
+	m := map[string]any{
 		"digest":          a.AttestationDigest,
 		"subject":         a.SubjectDigest,
 		"image":           a.Image,
@@ -64,7 +64,18 @@ func attestationToMap(a *models.OCIAttestation) map[string]any {
 		"verified":        a.Verified,
 		"verify_error":    a.VerifyError,
 		"created_at":      formatTime(a.CreatedAt),
+		"tlog_status":     a.TlogStatus,
 	}
+
+	if a.TlogLogIndex != nil {
+		m["tlog_log_index"] = *a.TlogLogIndex
+	}
+
+	if a.TlogIntegratedAt != nil {
+		m["tlog_integrated_at"] = formatTime(*a.TlogIntegratedAt)
+	}
+
+	return m
 }
 
 func (h *OCIAttestationsHandler) handleList(w http.ResponseWriter, r *http.Request) {

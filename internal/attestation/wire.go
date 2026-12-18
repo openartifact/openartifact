@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/attest"
+	"github.com/openartifact/openartifact/internal/attestation/rekor"
 )
 
 // Media types and annotations of the attachments this package reads.
@@ -22,6 +23,7 @@ const (
 	annotationSignature   = "dev.cosignproject.cosign/signature"
 	annotationCertificate = "dev.sigstore.cosign/certificate"
 	annotationChain       = "dev.sigstore.cosign/chain"
+	annotationBundle      = "dev.sigstore.cosign/bundle"
 	annotationPredicate   = "predicateType"
 
 	// PredicateSimpleSigning is the predicate type reported for cosign signatures.
@@ -80,12 +82,13 @@ type bundleDoc struct {
 				RawBytes []byte `json:"rawBytes"` //nolint:tagliatelle // Sigstore bundle wire format is camelCase
 			} `json:"certificates"`
 		} `json:"x509CertificateChain"` //nolint:tagliatelle // Sigstore bundle wire format is camelCase
+		TlogEntries json.RawMessage `json:"tlogEntries"` //nolint:tagliatelle // Sigstore bundle wire format is camelCase
 	} `json:"verificationMaterial"` //nolint:tagliatelle // Sigstore bundle wire format is camelCase
 	DSSEEnvelope     *attest.Envelope `json:"dsseEnvelope"`     //nolint:tagliatelle // Sigstore bundle wire format is camelCase
 	MessageSignature json.RawMessage  `json:"messageSignature"` //nolint:tagliatelle // Sigstore bundle wire format is camelCase
 }
 
-// material returns the certificates the bundle carries, leaf first.
+// material returns the certificates and the transparency log entries the bundle carries, leaf first.
 func (b *bundleDoc) material() Material {
 	var certs []*x509.Certificate
 
@@ -100,7 +103,16 @@ func (b *bundleDoc) material() Material {
 		}
 	}
 
-	return materialOf(certs)
+	mat := materialOf(certs)
+
+	entries, err := rekor.ParseBundleEntries(vm.TlogEntries)
+	if err != nil {
+		mat.EntriesProblem = err.Error()
+	}
+
+	mat.Entries = entries
+
+	return mat
 }
 
 func appendDER(certs []*x509.Certificate, der []byte) []*x509.Certificate {
@@ -119,15 +131,25 @@ func materialOf(certs []*x509.Certificate) Material {
 	return Material{Leaf: certs[0], Chain: certs[1:]}
 }
 
-// annotationMaterial reads the certificate and chain cosign (and Tekton
-// Chains) put in the annotations of a layer.
+// annotationMaterial reads the certificate and chain, and the transparency log
+// bundle, cosign (and Tekton Chains) put in the annotations of a layer.
 func annotationMaterial(ann map[string]string) Material {
-	certs := parsePEMCerts(ann[annotationCertificate])
-	if len(certs) == 0 {
-		return Material{}
+	var mat Material
+
+	if certs := parsePEMCerts(ann[annotationCertificate]); len(certs) > 0 {
+		mat = Material{Leaf: certs[0], Chain: append(certs[1:], parsePEMCerts(ann[annotationChain])...)}
 	}
 
-	return Material{Leaf: certs[0], Chain: append(certs[1:], parsePEMCerts(ann[annotationChain])...)}
+	if doc := ann[annotationBundle]; doc != "" {
+		e, err := rekor.ParseLegacyBundle(doc)
+		if err != nil {
+			mat.EntriesProblem = err.Error()
+		} else {
+			mat.Entries = []rekor.Entry{e}
+		}
+	}
+
+	return mat
 }
 
 func parsePEMCerts(doc string) []*x509.Certificate {

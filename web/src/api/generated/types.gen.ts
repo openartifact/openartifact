@@ -4056,13 +4056,25 @@ export type OciAttestation = {
     issuer: string;
     verified: boolean;
     /**
-     * Why the attachment did not verify; empty when it did
+     * Why the attachment did not verify; empty when it did. With the repository's `tlog` policy `warn` it also holds the warning about the transparency log entry of an attachment that did verify
      */
     verify_error: string;
     /**
-     * When the envelope was first seen; keyless certificates are judged at this time
+     * When the envelope was first seen; keyless certificates are judged at this time unless a transparency log entry gives a signed time
      */
     created_at: string;
+    /**
+     * Outcome of checking the Rekor transparency log entry the attachment carries, offline: `verified` (inclusion proof under a checkpoint the trusted log signed), `signed_timestamp` (only the signed entry timestamp verified), `missing` (no entry), `invalid` (entries that do not verify or do not record this signature). Empty when the repository's `tlog` policy was `off` when the attachment was verified
+     */
+    tlog_status: '' | 'verified' | 'signed_timestamp' | 'missing' | 'invalid';
+    /**
+     * Index of the verified log entry in the Rekor log; present with `tlog_status` `verified` or `signed_timestamp`
+     */
+    tlog_log_index?: number;
+    /**
+     * Time the log signed it integrated the entry (the signed entry timestamp); keyless certificates are judged at this time. Absent when the entry has no signed entry timestamp
+     */
+    tlog_integrated_at?: string;
 };
 
 export type InTotoStatement = {
@@ -4096,7 +4108,15 @@ export type AttestationTrust = {
         }>;
     };
     /**
-     * Refuse to promote a docker image without verified SLSA provenance (PROVENANCE_REQUIRED); pushes are never blocked
+     * Transparency log policy. `off` ignores log entries and judges keyless signatures when first seen. `warn` verifies the Rekor entry of the Sigstore bundle (or cosign bundle annotation) offline and judges Fulcio certificates at its signed time, but a signature without a valid entry still verifies and the problem is reported in `verify_error`. `require` refuses a signature, keyed or keyless, unless its entry verified with an inclusion proof. `warn` and `require` need at least one of `rekor_keys`
+     */
+    tlog?: 'off' | 'warn' | 'require';
+    /**
+     * PEM public keys of the Rekor logs whose entries are believed (the public Sigstore log publishes its key at `/api/v1/log/publicKey`)
+     */
+    rekor_keys?: Array<string>;
+    /**
+     * Refuse to promote a docker image without verified SLSA provenance (PROVENANCE_REQUIRED); pushes are never blocked. With `tlog` `require` on the source repository the provenance must also have a verified log entry
      */
     require_verified_provenance?: boolean;
 };

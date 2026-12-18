@@ -65,6 +65,7 @@ SELECT EXISTS (
     WHERE a.repository_id = $1::uuid
       AND a.subject_digest = $2::text AND a.kind = 'attestation' AND a.verified
       AND a.predicate_type = ANY($3::text[]) AND m.deleted_at IS NULL
+      AND (NOT $4::boolean OR a.tlog_status = 'verified')
 )::boolean AS present
 `
 
@@ -72,13 +73,20 @@ type HasVerifiedOCIAttestationParams struct {
 	RepositoryID   string   `db:"repository_id" json:"repository_id"`
 	SubjectDigest  string   `db:"subject_digest" json:"subject_digest"`
 	PredicateTypes []string `db:"predicate_types" json:"predicate_types"`
+	RequireTlog    bool     `db:"require_tlog" json:"require_tlog"`
 }
 
 // Whether a verified attestation of one of the predicate types exists for the
 // manifest digest in the repository (digests are content addresses, so the
-// image does not matter).
+// image does not matter). With require_tlog only attestations whose log entry
+// verified with an inclusion proof count.
 func (q *Queries) HasVerifiedOCIAttestation(ctx context.Context, arg HasVerifiedOCIAttestationParams) (bool, error) {
-	row := q.db.QueryRow(ctx, hasVerifiedOCIAttestation, arg.RepositoryID, arg.SubjectDigest, arg.PredicateTypes)
+	row := q.db.QueryRow(ctx, hasVerifiedOCIAttestation,
+		arg.RepositoryID,
+		arg.SubjectDigest,
+		arg.PredicateTypes,
+		arg.RequireTlog,
+	)
 	var present bool
 	err := row.Scan(&present)
 	return present, err
@@ -86,7 +94,7 @@ func (q *Queries) HasVerifiedOCIAttestation(ctx context.Context, arg HasVerified
 
 const listOCIAttestations = `-- name: ListOCIAttestations :many
 SELECT a.id, a.repository_id, a.image, a.subject_digest, a.attestation_digest, a.manifest_id, a.predicate_type, a.kind,
-       a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at
+       a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at, a.tlog_status, a.tlog_log_index, a.tlog_integrated_at
 FROM oci_attestations a
 JOIN docker_manifests m ON m.id = a.manifest_id
 WHERE a.repository_id = $1::uuid AND a.subject_digest = $2::text
@@ -128,6 +136,9 @@ func (q *Queries) ListOCIAttestations(ctx context.Context, arg ListOCIAttestatio
 			&i.PayloadBlob,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TlogStatus,
+			&i.TlogLogIndex,
+			&i.TlogIntegratedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -141,7 +152,7 @@ func (q *Queries) ListOCIAttestations(ctx context.Context, arg ListOCIAttestatio
 
 const listOCIAttestationsByDigest = `-- name: ListOCIAttestationsByDigest :many
 SELECT a.id, a.repository_id, a.image, a.subject_digest, a.attestation_digest, a.manifest_id, a.predicate_type, a.kind,
-       a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at
+       a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at, a.tlog_status, a.tlog_log_index, a.tlog_integrated_at
 FROM oci_attestations a
 JOIN docker_manifests m ON m.id = a.manifest_id
 WHERE a.repository_id = $1 AND a.attestation_digest = $2 AND m.deleted_at IS NULL
@@ -178,6 +189,9 @@ func (q *Queries) ListOCIAttestationsByDigest(ctx context.Context, arg ListOCIAt
 			&i.PayloadBlob,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TlogStatus,
+			&i.TlogLogIndex,
+			&i.TlogIntegratedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -191,7 +205,7 @@ func (q *Queries) ListOCIAttestationsByDigest(ctx context.Context, arg ListOCIAt
 
 const listOCIAttestationsPage = `-- name: ListOCIAttestationsPage :many
 SELECT a.id, a.repository_id, a.image, a.subject_digest, a.attestation_digest, a.manifest_id, a.predicate_type, a.kind,
-       a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at
+       a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at, a.tlog_status, a.tlog_log_index, a.tlog_integrated_at
 FROM oci_attestations a
 JOIN docker_manifests m ON m.id = a.manifest_id
 WHERE a.repository_id = $1::uuid AND a.id > $2::uuid AND m.deleted_at IS NULL
@@ -231,6 +245,9 @@ func (q *Queries) ListOCIAttestationsPage(ctx context.Context, arg ListOCIAttest
 			&i.PayloadBlob,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.TlogStatus,
+			&i.TlogLogIndex,
+			&i.TlogIntegratedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -244,16 +261,20 @@ func (q *Queries) ListOCIAttestationsPage(ctx context.Context, arg ListOCIAttest
 
 const updateOCIAttestationVerification = `-- name: UpdateOCIAttestationVerification :exec
 UPDATE oci_attestations
-SET signer_identity = $2, issuer = $3, verified = $4, verify_error = $5, updated_at = now()
+SET signer_identity = $2, issuer = $3, verified = $4, verify_error = $5,
+    tlog_status = $6, tlog_log_index = $7, tlog_integrated_at = $8, updated_at = now()
 WHERE id = $1
 `
 
 type UpdateOCIAttestationVerificationParams struct {
-	ID             string `db:"id" json:"id"`
-	SignerIdentity string `db:"signer_identity" json:"signer_identity"`
-	Issuer         string `db:"issuer" json:"issuer"`
-	Verified       bool   `db:"verified" json:"verified"`
-	VerifyError    string `db:"verify_error" json:"verify_error"`
+	ID               string     `db:"id" json:"id"`
+	SignerIdentity   string     `db:"signer_identity" json:"signer_identity"`
+	Issuer           string     `db:"issuer" json:"issuer"`
+	Verified         bool       `db:"verified" json:"verified"`
+	VerifyError      string     `db:"verify_error" json:"verify_error"`
+	TlogStatus       string     `db:"tlog_status" json:"tlog_status"`
+	TlogLogIndex     *int64     `db:"tlog_log_index" json:"tlog_log_index"`
+	TlogIntegratedAt *time.Time `db:"tlog_integrated_at" json:"tlog_integrated_at"`
 }
 
 func (q *Queries) UpdateOCIAttestationVerification(ctx context.Context, arg UpdateOCIAttestationVerificationParams) error {
@@ -263,14 +284,18 @@ func (q *Queries) UpdateOCIAttestationVerification(ctx context.Context, arg Upda
 		arg.Issuer,
 		arg.Verified,
 		arg.VerifyError,
+		arg.TlogStatus,
+		arg.TlogLogIndex,
+		arg.TlogIntegratedAt,
 	)
 	return err
 }
 
 const upsertOCIAttestation = `-- name: UpsertOCIAttestation :one
 INSERT INTO oci_attestations (repository_id, image, subject_digest, attestation_digest, manifest_id, predicate_type,
-                              kind, signer_identity, issuer, verified, verify_error, payload_blob, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::timestamptz)
+                              kind, signer_identity, issuer, verified, verify_error, payload_blob,
+                              tlog_status, tlog_log_index, tlog_integrated_at, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::timestamptz)
 ON CONFLICT (repository_id, image, subject_digest, attestation_digest) DO UPDATE SET
     manifest_id = EXCLUDED.manifest_id,
     predicate_type = EXCLUDED.predicate_type,
@@ -280,24 +305,30 @@ ON CONFLICT (repository_id, image, subject_digest, attestation_digest) DO UPDATE
     verified = EXCLUDED.verified,
     verify_error = EXCLUDED.verify_error,
     payload_blob = EXCLUDED.payload_blob,
+    tlog_status = EXCLUDED.tlog_status,
+    tlog_log_index = EXCLUDED.tlog_log_index,
+    tlog_integrated_at = EXCLUDED.tlog_integrated_at,
     updated_at = now()
 RETURNING id, created_at
 `
 
 type UpsertOCIAttestationParams struct {
-	RepositoryID      string    `db:"repository_id" json:"repository_id"`
-	Image             string    `db:"image" json:"image"`
-	SubjectDigest     string    `db:"subject_digest" json:"subject_digest"`
-	AttestationDigest string    `db:"attestation_digest" json:"attestation_digest"`
-	ManifestID        string    `db:"manifest_id" json:"manifest_id"`
-	PredicateType     string    `db:"predicate_type" json:"predicate_type"`
-	Kind              string    `db:"kind" json:"kind"`
-	SignerIdentity    string    `db:"signer_identity" json:"signer_identity"`
-	Issuer            string    `db:"issuer" json:"issuer"`
-	Verified          bool      `db:"verified" json:"verified"`
-	VerifyError       string    `db:"verify_error" json:"verify_error"`
-	PayloadBlob       string    `db:"payload_blob" json:"payload_blob"`
-	CreatedAt         time.Time `db:"created_at" json:"created_at"`
+	RepositoryID      string     `db:"repository_id" json:"repository_id"`
+	Image             string     `db:"image" json:"image"`
+	SubjectDigest     string     `db:"subject_digest" json:"subject_digest"`
+	AttestationDigest string     `db:"attestation_digest" json:"attestation_digest"`
+	ManifestID        string     `db:"manifest_id" json:"manifest_id"`
+	PredicateType     string     `db:"predicate_type" json:"predicate_type"`
+	Kind              string     `db:"kind" json:"kind"`
+	SignerIdentity    string     `db:"signer_identity" json:"signer_identity"`
+	Issuer            string     `db:"issuer" json:"issuer"`
+	Verified          bool       `db:"verified" json:"verified"`
+	VerifyError       string     `db:"verify_error" json:"verify_error"`
+	PayloadBlob       string     `db:"payload_blob" json:"payload_blob"`
+	TlogStatus        string     `db:"tlog_status" json:"tlog_status"`
+	TlogLogIndex      *int64     `db:"tlog_log_index" json:"tlog_log_index"`
+	TlogIntegratedAt  *time.Time `db:"tlog_integrated_at" json:"tlog_integrated_at"`
+	CreatedAt         time.Time  `db:"created_at" json:"created_at"`
 }
 
 type UpsertOCIAttestationRow struct {
@@ -322,6 +353,9 @@ func (q *Queries) UpsertOCIAttestation(ctx context.Context, arg UpsertOCIAttesta
 		arg.Verified,
 		arg.VerifyError,
 		arg.PayloadBlob,
+		arg.TlogStatus,
+		arg.TlogLogIndex,
+		arg.TlogIntegratedAt,
 		arg.CreatedAt,
 	)
 	var i UpsertOCIAttestationRow
