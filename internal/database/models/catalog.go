@@ -188,9 +188,10 @@ const MaxDetailFiles = 200
 
 // ComponentFile is one file of a package version in a ComponentDetail.
 type ComponentFile struct {
-	ID       string
-	Filename string
-	Arch     string
-	Size     int64
-	SHA256   string
+	DownloadCount int64
+	ID            string
+	Filename      string
+	Arch          string
+	Size          int64
+	SHA256        string
 }

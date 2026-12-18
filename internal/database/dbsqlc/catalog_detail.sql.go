@@ -134,7 +134,7 @@ const listVersionFiles = `-- name: ListVersionFiles :many
 
 SELECT f.id::uuid AS id, f.filename::text AS filename, f.arch::text AS arch,
        COALESCE(f.size_bytes, b.size_bytes, 0)::bigint AS size_bytes,
-       COALESCE(b.sha256, '')::text AS sha256
+       COALESCE(b.sha256, '')::text AS sha256, f.download_count
 FROM package_files f
 LEFT JOIN blobs b ON b.id = f.blob_id
 WHERE f.version_id = $1::uuid AND f.repository_id = $2::uuid
@@ -150,11 +150,12 @@ type ListVersionFilesParams struct {
 }
 
 type ListVersionFilesRow struct {
-	ID        string `db:"id" json:"id"`
-	Filename  string `db:"filename" json:"filename"`
-	Arch      string `db:"arch" json:"arch"`
-	SizeBytes int64  `db:"size_bytes" json:"size_bytes"`
-	Sha256    string `db:"sha256" json:"sha256"`
+	ID            string `db:"id" json:"id"`
+	Filename      string `db:"filename" json:"filename"`
+	Arch          string `db:"arch" json:"arch"`
+	SizeBytes     int64  `db:"size_bytes" json:"size_bytes"`
+	Sha256        string `db:"sha256" json:"sha256"`
+	DownloadCount int64  `db:"download_count" json:"download_count"`
 }
 
 // The listed live files of one package version (the file list of the package
@@ -176,6 +177,7 @@ func (q *Queries) ListVersionFiles(ctx context.Context, arg ListVersionFilesPara
 			&i.Arch,
 			&i.SizeBytes,
 			&i.Sha256,
+			&i.DownloadCount,
 		); err != nil {
 			return nil, err
 		}

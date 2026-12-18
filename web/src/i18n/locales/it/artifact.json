@@ -123,6 +123,7 @@
   "artifact.files.column.arch": "Architettura",
   "artifact.files.column.size": "Dimensione",
   "artifact.files.column.sha256": "SHA-256",
+  "artifact.files.column.downloads": "Download",
   "artifact.files.column.download": "Scarica",
   "artifact.files.copySha": "Copia SHA-256 di {file}",
   "artifact.files.copyChecksum": "Copia {algorithm}",

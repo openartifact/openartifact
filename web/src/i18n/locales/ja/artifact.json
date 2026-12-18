@@ -122,6 +122,7 @@
   "artifact.files.column.arch": "アーキテクチャ",
   "artifact.files.column.size": "サイズ",
   "artifact.files.column.sha256": "SHA-256",
+  "artifact.files.column.downloads": "ダウンロード数",
   "artifact.files.column.download": "ダウンロード",
   "artifact.files.copySha": "{file} の SHA-256 をコピー",
   "artifact.files.copyChecksum": "{algorithm} をコピー",

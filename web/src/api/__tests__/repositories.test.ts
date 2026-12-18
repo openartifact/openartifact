@@ -48,8 +48,8 @@ describe('repositories api', () => {
     const seen: { url: string; signal?: AbortSignal }[] = []
     spyOn(globalThis, 'fetch').mockImplementation((async (url: string, init?: RequestInit) => {
       seen.push({ url: String(url), signal: init?.signal ?? undefined })
-      return new Response('tarball-bytes', {
-        status: 200,
+      return new Response(null, {
+        status: 204,
         headers: { 'Content-Disposition': 'attachment; filename=widget-1.0.0.tgz' },
       })
     }) as never)
@@ -62,7 +62,7 @@ describe('repositories api', () => {
     await downloadPackage('npm repo', { id: 'row/1', name: '@acme/widget', version: '1.0.0' })
 
     const url = '/api/v1/repositories/npm%20repo/packages/row%2F1/download'
-    expect(seen.map((r) => r.url)).toEqual([url])
+    expect(seen.map((r) => r.url)).toEqual([`${url}?preflight=true`])
     expect(seen[0].signal?.aborted).toBe(true)
     expect(createUrl).not.toHaveBeenCalled()
     expect(clicked).toEqual([{ href: url, download: 'widget-1.0.0.tgz' }])

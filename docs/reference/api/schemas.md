@@ -1340,6 +1340,7 @@ One package version with the metadata and dependencies its format stores. Format
 | `filename` | string | yes | - |
 | `files` | array of object | yes | All the files of this version (one per architecture, classifier or distribution), this one included; at most 200. |
 | `files[].arch` | string | yes | - |
+| `files[].download_count` | integer (int64) | no | Cumulative downloads of this file in hosted Conda and PyPI repositories. Omitted when not tracked. |
 | `files[].filename` | string | yes | - |
 | `files[].id` | string (uuid) | yes | - |
 | `files[].sha256` | string | yes | - |
