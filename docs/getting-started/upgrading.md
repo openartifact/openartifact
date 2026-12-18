@@ -226,7 +226,7 @@ Newest first. Each version starts with **What you must do**; the text below it l
 
 **What you must do**
 
-- Nothing if one process runs everything (`OPENARTIFACT_ROLE=all`, the default). The migration adds three columns to `scan_jobs` (`scan_attempt_id`, `rescan_requested`, `attempt_started_at`), rewrites no row and waits at most 5 s for its lock.
+- Nothing if one process runs everything (`OPENARTIFACT_ROLE=all`, the default). The database change only adds fields and rewrites no existing data. It waits at most 5 seconds for other work on scans to finish; if that takes longer, the new version stops at startup with `migration failed`. Start it again, at a quieter moment if it happens again.
 - If you run [separate web and worker processes](../operations/scaling.md), stop the old workers before you start the new version. An old worker still runs the scans a new web process queues, but it does not check that the scan is still the current one, so its late result can replace a newer one.
 
 **Vulnerability scans queued or running during the upgrade.** You do not need to start these again, except where the table says so:
@@ -234,15 +234,14 @@ Newest first. Each version starts with **What you must do**; the text below it l
 | Scan at the time of the upgrade | What the new version does |
 |---|---|
 | Queued by an old process and not finished | A new worker takes it over and runs it once. If a newer scan of the same artifact started first, the queued one is dropped. |
-| Image scan shown as `scanning` whose process stopped | Started again automatically, about 30 to 36 minutes after the last change of its row. |
-| Package scan shown as `scanning` whose process stopped | Not started again by itself. Until about 13 minutes after the last change of its row, a new scan of it answers `409 conflict`; after that, start the scan again. |
+| Image scan shown as `scanning` whose process stopped | Started again automatically, about 30 to 36 minutes after the scan's last change. |
+| Package scan shown as `scanning` whose process stopped | Not started again by itself. Until about 13 minutes after the scan's last change, a new scan of it answers `409 conflict`; after that, start the scan again. |
 | Image whose SBOM arrived while an old process was scanning it | The old version did not record that another scan was needed. Scan the image again if its result looks older than its SBOM. |
 
-Details for operators who read the database:
+Start a scan again yourself only in these cases:
 
-- `attempt_started_at` is `NULL` on rows written by the old version. The time limit of such a scan counts from `updated_at` instead, so any write to the row extends it. The next scan of the artifact sets the column.
-- `rescan_requested` is `false` on every existing row. Only the new version sets it, and the start of the next scan clears it.
-- `scan_attempt_id` is `NULL` on existing rows and whenever no scan is running.
+- A package scan still shown as `scanning` about 13 minutes after its last change. For a scan the old version started, any change to it, such as a quarantine decision, restarts that wait.
+- An image whose scan result looks older than its SBOM.
 
 **Changes.**
 
