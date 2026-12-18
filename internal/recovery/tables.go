@@ -265,7 +265,10 @@ var NotJournaled = map[string]string{
 		"reset, database backups",
 	"vex_suggestions": "VEX decisions of federated peers awaiting review; fetched again from the peers, " +
 		"database backups",
-	"webhooks":       "contain signing secrets; `oa apply` or database backups",
+	"webhooks":         "contain signing secrets; `oa apply` or database backups",
+	"issue_connectors": "operator configuration with encrypted tracker credentials; database backups",
+	"issue_links": "the delivery queue of the issue connectors, rebuilt from the next scan of each artifact; " +
+		"database backups",
 	"docker_uploads": "transient in-flight blob uploads",
 }
 
