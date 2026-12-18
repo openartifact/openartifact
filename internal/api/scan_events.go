@@ -133,7 +133,8 @@ func (h *VulnHandler) announceScan(ctx context.Context, res *models.VulnScanResu
 
 // scanFindingEvents returns the audit events of a scan with findings: one per live tag of a scanned image, else one
 // for the artifact. An image without a live tag, or whose tags cannot be read, is recorded under its digest, so its
-// findings never go unmentioned. A tag's event names the digest too: the tag may move to another image later.
+// findings never go unmentioned. A tag's event names the digest too: the tag may move to another image later. The
+// message ends with it, and the web activity view reads it there (scannedDigest) to link the tag with that digest.
 func (h *VulnHandler) scanFindingEvents(ctx context.Context, repo *models.Repository, res *models.VulnScanResult) []audit.AuditEvent {
 	details := scanFindingDetails(res)
 	event := func(resourceType, resourceID, pkg, version, subject string) audit.AuditEvent {

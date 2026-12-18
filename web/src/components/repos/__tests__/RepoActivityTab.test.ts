@@ -98,17 +98,27 @@ describe('RepoActivityTab', () => {
     expect(rows[0]!.find('time').exists()).toBe(true)
   })
 
-  it('links a tag of an image, and names an image without a tag by its digest without a link', async () => {
+  it('links a tag of an image with the digest it was scanned in, and names an image without a tag by its digest without a link', async () => {
     const digest = `sha256:${'a'.repeat(64)}`
-    const subject = (name: string, version: string) => ({ subject: { kind: 'package', name, version, repository: 'libs' } })
+    const counts = '2 vulnerabilities found (1 critical, 1 high, 0 medium, 0 low)'
+    const subject = (name: string, version: string, message = '') => ({ message, subject: { kind: 'package', name, version, repository: 'libs' } })
     const wrapper = await mountTab(() =>
-      json(page([entry('e1', 'scan.vuln_detected', subject('libs/app', 'v1')), entry('e2', 'scan.vuln_detected', subject(digest, ''))])),
+      json(
+        page([
+          entry('e1', 'scan.vuln_detected', subject('libs/app', 'v1', `${counts} in ${digest}`)),
+          entry('e2', 'scan.vuln_detected', subject(digest, '', counts)),
+          // An older notice without the digest still links the tag.
+          entry('e3', 'scan.vuln_detected', subject('libs/app', 'v0', counts)),
+        ]),
+      ),
     )
 
     const rows = wrapper.findAll('[data-testid="activity-row"]')
-    expect(rows[0]!.find('a').attributes('href')).toBe('/repos/libs/packages/libs/app/versions/v1')
+    // The tag may point to another image by now: the version page is told which one the notice is about.
+    expect(rows[0]!.find('a').attributes('href')).toBe(`/repos/libs/packages/libs/app/versions/v1?digest=${encodeURIComponent(digest)}`)
     expect(rows[1]!.find('a').exists()).toBe(false)
     expect(rows[1]!.text()).toContain(digest)
+    expect(rows[2]!.find('a').attributes('href')).toBe('/repos/libs/packages/libs/app/versions/v0')
   })
 
   it('starts a new day header when the date changes, and shows no actor for an anonymous reader', async () => {
