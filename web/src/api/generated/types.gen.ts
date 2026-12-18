@@ -863,6 +863,10 @@ export type PackageDetail = {
         filename: string;
         arch: string;
         size: number;
+        /**
+         * Cumulative downloads of this file in hosted Conda and PyPI repositories. Omitted when not tracked.
+         */
+        download_count?: number;
         sha256: string;
     }>;
     /**
@@ -4851,10 +4855,16 @@ export type PostApiV1RepositoriesData = {
          */
         repo_type?: 'hosted' | 'proxy' | 'group';
         /**
-         * Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy.
+         * Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy. Upstream credentials need an https upstream_url: with upstream_username or upstream_password set, an http URL is rejected with 400 unless its host is a loopback address.
          */
         upstream_url?: string;
+        /**
+         * See upstream_url: credentials need an https upstream.
+         */
         upstream_username?: string;
+        /**
+         * See upstream_url: credentials need an https upstream.
+         */
         upstream_password?: string;
         cache_ttl_seconds?: number;
         negative_cache_ttl_seconds?: number;
@@ -11993,8 +12003,17 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
         description?: string;
         public?: boolean;
         repo_type?: 'hosted' | 'proxy' | 'group';
+        /**
+         * Upstream credentials need an https upstream_url: with upstream_username or upstream_password set, an http URL is rejected with 400 unless its host is a loopback address.
+         */
         upstream_url?: string;
+        /**
+         * See upstream_url: credentials need an https upstream.
+         */
         upstream_username?: string;
+        /**
+         * See upstream_url: credentials need an https upstream.
+         */
         upstream_password?: string;
         cache_ttl_seconds?: number;
         negative_cache_ttl_seconds?: number;
@@ -12049,7 +12068,7 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
 
 export type PostApiV1ProjectsByProjectRepositoriesErrors = {
     /**
-     * Invalid request or a project policy violation (format, type, name prefix)
+     * Invalid request or a project policy violation (format, type, name prefix), or upstream credentials with a plain-http upstream_url
      */
     400: unknown;
     /**
@@ -13090,7 +13109,12 @@ export type GetApiV1RepositoriesByNamePackagesByIdDownloadData = {
         name: string;
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Set to true to check access and get the filename without streaming or counting a download.
+         */
+        preflight?: boolean;
+    };
     url: '/api/v1/repositories/{name}/packages/{id}/download';
 };
 
@@ -13120,6 +13144,10 @@ export type GetApiV1RepositoriesByNamePackagesByIdDownloadResponses = {
      * Package file
      */
     200: Blob | File;
+    /**
+     * Preflight succeeded. Content-Disposition supplies the filename.
+     */
+    204: void;
 };
 
 export type GetApiV1RepositoriesByNamePackagesByIdDownloadResponse = GetApiV1RepositoriesByNamePackagesByIdDownloadResponses[keyof GetApiV1RepositoriesByNamePackagesByIdDownloadResponses];
@@ -13212,8 +13240,17 @@ export type PatchApiV1RepositoryByNameData = {
     body: {
         description?: string;
         public?: boolean;
+        /**
+         * Upstream credentials need an https upstream_url: a request that sends upstream_url, upstream_username or upstream_password and leaves the repository with credentials and an http URL whose host is not a loopback address is rejected with 400. A request that sends none of the three is accepted even if the repository already has that combination.
+         */
         upstream_url?: string;
+        /**
+         * See upstream_url: credentials need an https upstream.
+         */
         upstream_username?: string;
+        /**
+         * See upstream_url: credentials need an https upstream.
+         */
         upstream_password?: string;
         cache_ttl_seconds?: number;
         negative_cache_ttl_seconds?: number;
@@ -13281,7 +13318,7 @@ export type PatchApiV1RepositoryByNameData = {
 
 export type PatchApiV1RepositoryByNameErrors = {
     /**
-     * Invalid request (for example trash_retention_days out of range)
+     * Invalid request (for example trash_retention_days out of range, or upstream credentials with a plain-http upstream_url)
      */
     400: unknown;
     /**

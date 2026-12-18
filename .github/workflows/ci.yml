@@ -121,7 +121,7 @@ jobs:
       TEST_S3_SECRET_KEY: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
     services:
       postgres:
-        image: docker.io/postgres:18-alpine@sha256:898c60cb390d1085bc97bdd6a1ae968757421df394b071848b52b1c09c89d6a5
+        image: docker.io/postgres:19-alpine@sha256:cac45fb483caee3668946088a1c0532db89d5285c28dbfeac889b4068296e06f
         env:
           POSTGRES_PASSWORD: postgres
           POSTGRES_DB: openartifact_test
@@ -503,7 +503,7 @@ jobs:
 
       - name: Upload image SARIF
         if: ${{ !cancelled() && env.CAN_UPLOAD_SARIF == 'true' }}
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: trivy-image.sarif
           category: trivy-image
@@ -538,7 +538,7 @@ jobs:
 
       - name: Upload fs SARIF
         if: ${{ !cancelled() && env.CAN_UPLOAD_SARIF == 'true' }}
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: trivy-fs.sarif
           category: trivy-fs
@@ -574,7 +574,7 @@ jobs:
 
       - name: Upload config SARIF
         if: ${{ !cancelled() && env.CAN_UPLOAD_SARIF == 'true' }}
-        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: trivy-config.sarif
           category: trivy-config

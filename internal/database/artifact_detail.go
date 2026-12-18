@@ -90,7 +90,10 @@ func (p *CatalogStore) GetRepoComponentDetail(ctx context.Context, repoID, id st
 
 	detail.Files = make([]models.ComponentFile, len(files))
 	for i, f := range files {
-		detail.Files[i] = models.ComponentFile{ID: f.ID, Filename: f.Filename, Arch: f.Arch, Size: f.SizeBytes, SHA256: f.Sha256}
+		detail.Files[i] = models.ComponentFile{
+			ID: f.ID, Filename: f.Filename, Arch: f.Arch, Size: f.SizeBytes, SHA256: f.Sha256,
+			DownloadCount: f.DownloadCount,
+		}
 	}
 
 	return detail, nil
