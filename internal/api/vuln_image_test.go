@@ -855,11 +855,17 @@ func TestImageScanFromIngestedComponents(t *testing.T) {
 // swappableImages serves the components of the newest SBOM; the first read
 // waits for release, so an SBOM can be committed after a scan read the old one.
 type swappableImages struct {
-	mu      sync.Mutex
-	comps   []sbom.Component
-	reads   int
-	read    chan struct{}
-	release chan struct{}
+	mu          sync.Mutex
+	comps       []sbom.Component
+	reads       int
+	read        chan struct{}
+	release     chan struct{}
+	releaseOnce sync.Once
+}
+
+// letGo releases the first read; the test and its cleanup may both call it.
+func (f *swappableImages) letGo() {
+	f.releaseOnce.Do(func() { close(f.release) })
 }
 
 func (f *swappableImages) HasSBOM(context.Context, string, string) (bool, error) { return true, nil }
@@ -886,6 +892,17 @@ func (f *swappableImages) commit(comps []sbom.Component) {
 	f.comps = comps
 }
 
+// receiveWithin waits for ch and fails the test at the caller's line once d has passed.
+func receiveWithin(t *testing.T, ch <-chan struct{}, d time.Duration, what string) {
+	t.Helper()
+
+	select {
+	case <-ch:
+	case <-time.After(d):
+		t.Fatalf("timed out after %v waiting for %s", d, what)
+	}
+}
+
 // An SBOM committed while a scan of the image runs, after that scan read the
 // old components, is followed by another scan: the stored result ends up with
 // the findings of the newest SBOM, never only those of the stale one.
@@ -897,12 +914,17 @@ func TestScanImageDuringARunningScanIsFollowedByARescan(t *testing.T) {
 		release: make(chan struct{}),
 	}
 	h := newImageHandler(t, db).WithImages(images)
+	// However the test ends, the blocked first read gets out and the scans drain.
+	t.Cleanup(func() {
+		images.letGo()
+		h.tasks.Shutdown(10 * time.Second)
+	})
 
 	if err := h.ScanImage(t.Context(), testRepoID, imageDigest); err != nil {
 		t.Fatal(err)
 	}
 
-	<-images.read // the first scan has the old components
+	receiveWithin(t, images.read, 10*time.Second, "the first scan to read the SBOM")
 
 	images.commit([]sbom.Component{{Name: "express", PURL: "pkg:npm/express@4.0.0"}})
 
@@ -910,7 +932,7 @@ func TestScanImageDuringARunningScanIsFollowedByARescan(t *testing.T) {
 		t.Fatalf("an SBOM arriving during a scan was refused: %v", err)
 	}
 
-	close(images.release)
+	images.letGo()
 
 	deadline := time.Now().Add(10 * time.Second)
 
