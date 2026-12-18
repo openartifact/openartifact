@@ -430,6 +430,7 @@ A stored GPG key the caller may seal bundles with. Never carries private key mat
 | `last_run_at` | string (date-time) | no | Nullable. |
 | `last_run_deleted` | integer | no | Nullable. |
 | `last_run_error` | string | no | Nullable. |
+| `max_unique_snapshots` | integer | no | Nullable. Minimum: 1. |
 | `name` | string | no | - |
 | `name_pattern` | string | no | - |
 | `project_id` | string (uuid) | no | Set for a project default policy. |

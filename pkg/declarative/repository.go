@@ -154,8 +154,10 @@ func (repositoryKind) Schema() *Field {
 			"enabled":         repoBoolField(),
 			"keep_last_n":     repoIntField(1),
 			"keep_since_days": repoIntField(1),
-			"name_pattern":    repoStrField(),
-			"schedule_cron":   repoStrField(),
+			// Maven only; the server rejects it on other formats.
+			"max_unique_snapshots": repoIntField(1),
+			"name_pattern":         repoStrField(),
+			"schedule_cron":        repoStrField(),
 		}}},
 	}}
 }
@@ -605,13 +607,15 @@ func repoRules(ctx context.Context, c API, name string) ([]repoRule, error) {
 
 // repoPolicy is a cleanup policy of GET .../cleanup-policies.
 type repoPolicy struct {
-	ID            string  `json:"id"`
-	Name          string  `json:"name"`
-	Enabled       bool    `json:"enabled"`
-	KeepLastN     *int    `json:"keep_last_n"`
-	KeepSinceDays *int    `json:"keep_since_days"`
-	NamePattern   *string `json:"name_pattern"`
-	ScheduleCron  *string `json:"schedule_cron"`
+	ID            string `json:"id"`
+	Name          string `json:"name"`
+	Enabled       bool   `json:"enabled"`
+	KeepLastN     *int   `json:"keep_last_n"`
+	KeepSinceDays *int   `json:"keep_since_days"`
+	// MaxUniqueSnapshots is the Maven snapshot-build cap.
+	MaxUniqueSnapshots *int    `json:"max_unique_snapshots"`
+	NamePattern        *string `json:"name_pattern"`
+	ScheduleCron       *string `json:"schedule_cron"`
 }
 
 // elem renders the policy in manifest shape. The server cannot report
@@ -631,6 +635,10 @@ func (p *repoPolicy) elem() map[string]any {
 
 	if p.KeepSinceDays != nil {
 		e["keep_since_days"] = float64(*p.KeepSinceDays)
+	}
+
+	if p.MaxUniqueSnapshots != nil {
+		e["max_unique_snapshots"] = float64(*p.MaxUniqueSnapshots)
 	}
 
 	if p.NamePattern != nil {

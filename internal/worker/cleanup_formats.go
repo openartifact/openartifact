@@ -77,6 +77,9 @@ type candidateSQL struct {
 	aged, ranked string
 	// protect is the boolean expression of rows that are never selected.
 	protect string
+	// snapshotRank is the integer expression ranking unique snapshot builds
+	// (0 for a row that is not one), see storage.Cleanup.SnapshotRankExpr.
+	snapshotRank string
 	// partition are the expressions of "the same package"; versionExpr identifies
 	// one version inside it.
 	partition   []string
@@ -93,12 +96,13 @@ type candidateSQL struct {
 func (c candidateSQL) query(conds []string) string {
 	return fmt.Sprintf(`
 		SELECT id, cname, cver, pid, blobs, artifacts FROM (
-			SELECT id, cname, cver, pid, blobs, artifacts, created_at, prot,
+			SELECT id, cname, cver, pid, blobs, artifacts, created_at, prot, srk,
 			       DENSE_RANK() OVER (PARTITION BY %[1]s ORDER BY vts DESC, ver DESC) AS rk
 			FROM (
 				SELECT %[2]s AS id, %[3]s AS cname, %[4]s AS cver, %[5]s AS pid, %[6]s AS blobs, %[7]s AS artifacts,
 				       %[8]s AS created_at,
 				       (%[9]s) AS prot,
+				       (%[16]s) AS srk,
 				       %[10]s,
 				       (%[11]s) AS ver,
 				       MAX(%[12]s) OVER (PARTITION BY %[13]s, (%[11]s)) AS vts
@@ -115,7 +119,8 @@ func (c candidateSQL) query(conds []string) string {
 		c.ranked,
 		strings.Join(c.partition, ", "),
 		c.from,
-		strings.Join(conds, " AND "))
+		strings.Join(conds, " AND "),
+		c.snapshotRank)
 }
 
 // filesFrom is the FROM/WHERE of the package_files candidates: the live, listed
@@ -151,7 +156,7 @@ func (t cleanupTable) sql() candidateSQL {
 		return candidateSQL{
 			id: "t.id::text", name: "CASE WHEN t.image = '' THEN r.name ELSE r.name || '/' || t.image END",
 			version: "t.name", pkg: "''::text", blobs: dockerManifestBlobSQL, artifacts: "0",
-			aged: "t.updated_at", ranked: "t.updated_at", protect: "false",
+			aged: "t.updated_at", ranked: "t.updated_at", protect: "false", snapshotRank: "0",
 			partition: []string{"t.image"}, versionExpr: "t.name",
 			from: `FROM docker_tags t JOIN repositories r ON r.id = t.repository_id
 				WHERE t.repository_id = $1 AND t.deleted_at IS NULL AND NOT (` + dependentTag("t.name") + `)`,
@@ -162,7 +167,7 @@ func (t cleanupTable) sql() candidateSQL {
 		id: "f.id::text", name: "p.name", version: "v.version", pkg: "p.id::text",
 		blobs: blobIDsSQL(t.scope), artifacts: "(f.role = 'primary')::int",
 		aged: "f.created_at", ranked: "v.created_at",
-		protect:   t.cleanup.ProtectSQL(),
+		protect: t.cleanup.ProtectSQL(), snapshotRank: t.cleanup.SnapshotRankSQL(),
 		partition: t.cleanup.PartitionExprs(), versionExpr: t.cleanup.VersionSQL(),
 		from: filesFrom,
 	}

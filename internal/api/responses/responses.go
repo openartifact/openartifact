@@ -340,6 +340,7 @@ type CleanupPolicyResponse struct {
 	KeepLastN               *int    `json:"keep_last_n"`
 	KeepSinceDays           *int    `json:"keep_since_days"`
 	KeepDownloadedSinceDays *int    `json:"keep_downloaded_since_days"`
+	MaxUniqueSnapshots      *int    `json:"max_unique_snapshots"`
 	NamePattern             *string `json:"name_pattern"`
 	ScheduleCron            *string `json:"schedule_cron"`
 	CreatedAt               string  `json:"created_at"`

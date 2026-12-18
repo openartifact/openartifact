@@ -31,6 +31,12 @@ type Cleanup struct {
 	// newest build of a maven snapshot). It may use window functions. Empty
 	// means nothing is protected.
 	ProtectExpr string
+	// SnapshotRankExpr is an integer expression: the 1-based rank of a row among
+	// the unique snapshot builds of its version, newest first (rows of the same
+	// build share a rank), and 0 for a row that is not a snapshot build. It
+	// backs max_unique_snapshots and may use window functions. Empty means the
+	// format has no snapshots.
+	SnapshotRankExpr string
 }
 
 // PartitionExprs is Partition with the generic default applied.
@@ -58,4 +64,13 @@ func (c Cleanup) ProtectSQL() string {
 	}
 
 	return "false"
+}
+
+// SnapshotRankSQL is SnapshotRankExpr with the default applied: 0, "not a snapshot".
+func (c Cleanup) SnapshotRankSQL() string {
+	if c.SnapshotRankExpr != "" {
+		return c.SnapshotRankExpr
+	}
+
+	return "0"
 }

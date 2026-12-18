@@ -71,6 +71,7 @@ func (h *ProjectsHandler) handleCreateCleanupPolicy(w http.ResponseWriter, r *ht
 		KeepLastN               *int   `json:"keep_last_n"`
 		KeepSinceDays           *int   `json:"keep_since_days"`
 		KeepDownloadedSinceDays *int   `json:"keep_downloaded_since_days"`
+		MaxUniqueSnapshots      *int   `json:"max_unique_snapshots"`
 		NamePattern             string `json:"name_pattern"`
 		ScheduleCron            string `json:"schedule_cron"`
 	}
@@ -91,6 +92,7 @@ func (h *ProjectsHandler) handleCreateCleanupPolicy(w http.ResponseWriter, r *ht
 		KeepLastN:               body.KeepLastN,
 		KeepSinceDays:           body.KeepSinceDays,
 		KeepDownloadedSinceDays: body.KeepDownloadedSinceDays,
+		MaxUniqueSnapshots:      body.MaxUniqueSnapshots,
 		NamePattern:             body.NamePattern,
 		ScheduleCron:            cron,
 		CreatedAt:               time.Now(),

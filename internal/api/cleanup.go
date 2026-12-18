@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -113,7 +114,7 @@ func (h *CleanupHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 
 	policy := body.policy(repo.ID)
 
-	if err := policy.Validate(); err != nil {
+	if err := validateRepoCleanupPolicy(policy, repo); err != nil {
 		writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
 		return
 	}
@@ -154,6 +155,7 @@ type cleanupPolicyBody struct {
 	KeepLastN               *int   `json:"keep_last_n"`
 	KeepSinceDays           *int   `json:"keep_since_days"`
 	KeepDownloadedSinceDays *int   `json:"keep_downloaded_since_days"`
+	MaxUniqueSnapshots      *int   `json:"max_unique_snapshots"`
 	NamePattern             string `json:"name_pattern"`
 	ScheduleCron            string `json:"schedule_cron"`
 }
@@ -172,6 +174,7 @@ func (b *cleanupPolicyBody) policy(repoID string) *models.CleanupPolicy {
 		KeepLastN:               b.KeepLastN,
 		KeepSinceDays:           b.KeepSinceDays,
 		KeepDownloadedSinceDays: b.KeepDownloadedSinceDays,
+		MaxUniqueSnapshots:      b.MaxUniqueSnapshots,
 		NamePattern:             b.NamePattern,
 		ScheduleCron:            scheduleCron,
 		CreatedAt:               time.Now(),
@@ -213,6 +216,7 @@ type cleanupPolicyPatch struct {
 	KeepLastN               optionalInt `json:"keep_last_n"`
 	KeepSinceDays           optionalInt `json:"keep_since_days"`
 	KeepDownloadedSinceDays optionalInt `json:"keep_downloaded_since_days"`
+	MaxUniqueSnapshots      optionalInt `json:"max_unique_snapshots"`
 	NamePattern             *string     `json:"name_pattern"`
 	ScheduleCron            *string     `json:"schedule_cron"`
 }
@@ -239,6 +243,10 @@ func (b *cleanupPolicyPatch) apply(policy *models.CleanupPolicy) {
 		policy.KeepDownloadedSinceDays = b.KeepDownloadedSinceDays.Value
 	}
 
+	if b.MaxUniqueSnapshots.Set {
+		policy.MaxUniqueSnapshots = b.MaxUniqueSnapshots.Value
+	}
+
 	if b.NamePattern != nil {
 		policy.NamePattern = *b.NamePattern
 	}
@@ -255,11 +263,25 @@ func (b *cleanupPolicyPatch) apply(policy *models.CleanupPolicy) {
 // disabled the policy.
 func (b *cleanupPolicyPatch) onlyDisables(policy *models.CleanupPolicy) bool {
 	return !policy.Enabled && b.Name == nil && !b.KeepLastN.Set && !b.KeepSinceDays.Set &&
-		!b.KeepDownloadedSinceDays.Set && b.NamePattern == nil && b.ScheduleCron == nil
+		!b.KeepDownloadedSinceDays.Set && !b.MaxUniqueSnapshots.Set && b.NamePattern == nil && b.ScheduleCron == nil
 }
 
 // codeUnsupportedFormat is the error code for operations the repository's format does not support.
 const codeUnsupportedFormat = "UNSUPPORTED_FORMAT"
+
+// validateRepoCleanupPolicy validates policy and that its criteria exist in the
+// repository's format: max_unique_snapshots only means something for Maven.
+func validateRepoCleanupPolicy(policy *models.CleanupPolicy, repo *models.Repository) error {
+	if err := policy.Validate(); err != nil {
+		return err
+	}
+
+	if policy.MaxUniqueSnapshots != nil && repo.Format != "maven" {
+		return fmt.Errorf("%w: max_unique_snapshots applies to maven repositories only", models.ErrInvalidCleanupPolicy)
+	}
+
+	return nil
+}
 
 // requireCleanupFormat answers 400 when the cleanup worker has no support for
 // the repository's format; such a policy would only ever fail at run time.
@@ -303,7 +325,7 @@ func (h *CleanupHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	// Disabling a policy must always be possible, even one stored before
 	// validation existed; any other change has to leave a valid policy.
 	if !body.onlyDisables(policy) {
-		if err := policy.Validate(); err != nil {
+		if err := validateRepoCleanupPolicy(policy, repo); err != nil {
 			writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
 			return
 		}
@@ -484,7 +506,7 @@ func (h *CleanupHandler) handleDraftDryRun(w http.ResponseWriter, r *http.Reques
 	}
 
 	policy := body.policy(repo.ID)
-	if err := policy.Validate(); err != nil {
+	if err := validateRepoCleanupPolicy(policy, repo); err != nil {
 		writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
 		return
 	}
@@ -555,6 +577,7 @@ func policyToMap(p *models.CleanupPolicy) responses.CleanupPolicyResponse {
 		KeepLastN:               p.KeepLastN,
 		KeepSinceDays:           p.KeepSinceDays,
 		KeepDownloadedSinceDays: p.KeepDownloadedSinceDays,
+		MaxUniqueSnapshots:      p.MaxUniqueSnapshots,
 		NamePattern:             &namePattern,
 		ScheduleCron:            &scheduleCron,
 		CreatedAt:               formatTime(p.CreatedAt),

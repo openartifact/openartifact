@@ -2468,6 +2468,10 @@
           "keep_downloaded_since_days": {
             "type": ["integer", "null"]
           },
+          "max_unique_snapshots": {
+            "type": ["integer", "null"],
+            "minimum": 1
+          },
           "name_pattern": {
             "type": "string"
           },
@@ -10717,6 +10721,11 @@
                   },
                   "keep_since_days": {
                     "type": "integer"
+                  },
+                  "max_unique_snapshots": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept)."
                   },
                   "name_pattern": {
                     "type": "string"
@@ -23381,6 +23390,11 @@
                   "keep_since_days": {
                     "type": "integer"
                   },
+                  "max_unique_snapshots": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept)."
+                  },
                   "name_pattern": {
                     "type": "string"
                   },
@@ -23449,6 +23463,11 @@
                   "keep_since_days": {
                     "type": "integer",
                     "minimum": 1
+                  },
+                  "max_unique_snapshots": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "description": "Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept)."
                   },
                   "name_pattern": {
                     "type": "string"
@@ -23586,6 +23605,11 @@
                   },
                   "keep_since_days": {
                     "type": "integer"
+                  },
+                  "max_unique_snapshots": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept)."
                   },
                   "name_pattern": {
                     "type": "string"
@@ -26228,6 +26252,11 @@
                   "keep_since_days": {
                     "type": "integer"
                   },
+                  "max_unique_snapshots": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept)."
+                  },
                   "name_pattern": {
                     "type": "string"
                   },
@@ -26370,6 +26399,11 @@
                   "keep_since_days": {
                     "type": "integer",
                     "minimum": 1
+                  },
+                  "max_unique_snapshots": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "description": "Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept)."
                   },
                   "name_pattern": {
                     "type": "string"

@@ -777,3 +777,48 @@ func TestCleanupAndGCKeepBundledDockerImage(t *testing.T) {
 		t.Error("GC kept the untagged manifest of an unbundled image")
 	}
 }
+
+// TestCleanupPolicyMaxUniqueSnapshots: max_unique_snapshots removes the snapshot
+// builds beyond the newest N of each SNAPSHOT version, keeps releases and the
+// snapshots of other artifacts, and agrees between preview and run.
+func TestCleanupPolicyMaxUniqueSnapshots(t *testing.T) {
+	s := newCleanupSeed(t)
+	ctx := context.Background()
+	repoID := s.repo("snapcap")
+
+	build := func(artifact string, n int) string {
+		id, _ := s.mvn(repoID, mvnRow{
+			artifact: artifact, version: "2.0-SNAPSHOT", ext: "jar", ageDays: 10 - n,
+			snapTS: fmt.Sprintf("2020010%d.000000", n), snapBuild: n,
+		})
+
+		return id
+	}
+
+	b1, b2, b3, b4 := build("app", 1), build("app", 2), build("app", 3), build("app", 4)
+	other1, other2 := build("lib", 1), build("lib", 2)
+	release, _ := s.mvn(repoID, mvnRow{artifact: "app", version: "1.0", ext: "jar", ageDays: 90})
+
+	p := &models.CleanupPolicy{RepositoryID: repoID, Name: "snap", Enabled: true, MaxUniqueSnapshots: new(2)}
+	if err := s.pg.CreateCleanupPolicy(ctx, p); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, want := previewIDs(s.preview(p)), sorted(b1, b2); !slices.Equal(got, want) {
+		t.Fatalf("preview = %v, want %v", got, want)
+	}
+
+	if deleted, err := s.w.runPolicy(ctx, p); err != nil || deleted != 2 {
+		t.Fatalf("runPolicy = %d, %v; want 2", deleted, err)
+	}
+
+	for name, id := range map[string]string{"b3": b3, "b4": b4, "other1": other1, "other2": other2, "release": release} {
+		if !s.rowExists(id) {
+			t.Errorf("%s was removed", name)
+		}
+	}
+
+	if s.rowExists(b1) || s.rowExists(b2) {
+		t.Error("builds beyond the newest two survived")
+	}
+}

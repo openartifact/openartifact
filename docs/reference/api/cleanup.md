@@ -60,6 +60,7 @@ Create a new cleanup policy for a repository. Requires global admin, or the main
 | `enabled` | boolean | no | - |
 | `keep_last_n` | integer | no | Minimum: 1. |
 | `keep_since_days` | integer | no | - |
+| `max_unique_snapshots` | integer | no | Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept). Minimum: 1. |
 | `name` | string | yes | - |
 | `name_pattern` | string | no | - |
 | `schedule_cron` | string | no | - |
@@ -93,6 +94,7 @@ Takes the body of a new cleanup policy (the name may be left out), validates it 
 |---|---|---|---|
 | `keep_last_n` | integer | no | Minimum: 1. |
 | `keep_since_days` | integer | no | Minimum: 1. |
+| `max_unique_snapshots` | integer | no | Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept). Nullable. Minimum: 1. |
 | `name` | string | no | - |
 | `name_pattern` | string | no | - |
 
@@ -142,6 +144,7 @@ Update cleanup policy
 | `enabled` | boolean | no | - |
 | `keep_last_n` | integer | no | - |
 | `keep_since_days` | integer | no | - |
+| `max_unique_snapshots` | integer | no | Maven only: keep at most this many unique snapshot builds per SNAPSHOT version (the newest build is always kept). Minimum: 1. |
 | `name` | string | no | - |
 | `name_pattern` | string | no | - |
 | `schedule_cron` | string | no | - |
