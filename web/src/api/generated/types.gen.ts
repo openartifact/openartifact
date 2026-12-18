@@ -11999,8 +11999,17 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
         description?: string;
         public?: boolean;
         repo_type?: 'hosted' | 'proxy' | 'group';
+        /**
+         * Upstream credentials need an https upstream_url: with upstream_username or upstream_password set, an http URL is rejected with 400 unless its host is a loopback address.
+         */
         upstream_url?: string;
+        /**
+         * See upstream_url: credentials need an https upstream.
+         */
         upstream_username?: string;
+        /**
+         * See upstream_url: credentials need an https upstream.
+         */
         upstream_password?: string;
         cache_ttl_seconds?: number;
         negative_cache_ttl_seconds?: number;
@@ -12055,7 +12064,7 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
 
 export type PostApiV1ProjectsByProjectRepositoriesErrors = {
     /**
-     * Invalid request or a project policy violation (format, type, name prefix)
+     * Invalid request or a project policy violation (format, type, name prefix), or upstream credentials with a plain-http upstream_url
      */
     400: unknown;
     /**
@@ -13219,7 +13228,7 @@ export type PatchApiV1RepositoryByNameData = {
         description?: string;
         public?: boolean;
         /**
-         * Upstream credentials need an https upstream_url: a request that sends upstream_url, upstream_username or upstream_password and leaves the repository with credentials and an http URL whose host is not a loopback address is rejected with 400. A request that sends none of the three is accepted for an existing proxy saved that way by an earlier version.
+         * Upstream credentials need an https upstream_url: a request that sends upstream_url, upstream_username or upstream_password and leaves the repository with credentials and an http URL whose host is not a loopback address is rejected with 400. A request that sends none of the three is accepted even if the repository already has that combination.
          */
         upstream_url?: string;
         /**

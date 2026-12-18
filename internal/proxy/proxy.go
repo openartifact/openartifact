@@ -100,7 +100,10 @@ var (
 	// cached copy: the upstream was unreachable, timed out, answered 5xx or 429
 	// (rate limited) or broke the transfer. Refusals that signal
 	// misconfiguration (401/403, an oversized file, a blocked address) are plain
-	// errUpstream.
+	// errUpstream. One misconfiguration counts as an outage on purpose: a
+	// request withheld because it would carry credentials over plain http
+	// (credentialsNeedTLS), so a proxy saved with such settings before the rule
+	// keeps serving its cache, within max_stale_seconds, until it is fixed.
 	errUpstreamDown = fmt.Errorf("%w: unavailable", errUpstream)
 
 	// errVerify is an upstream body that failed its integrity check (checksum

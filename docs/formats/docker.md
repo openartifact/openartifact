@@ -168,8 +168,9 @@ docker pull HOSTPORT/dockerhub/alpine:3.20            # same image on Docker Hub
 - Stored credentials go only to a token realm on the upstream's own origin, or to an `https` realm on the same registrable domain (Docker Hub's `auth.docker.io` for `registry-1.docker.io`). Any other realm is asked anonymously and a warning is logged.
 - The token realm passes the same upstream-address checks as `upstream_url`.
 - Tokens are cached in memory per image until shortly before they expire. Changing the password never reuses a token minted with the old one.
-- A registry that asks for a token needs an `https` `upstream_url`, also when the proxy has no credentials. The proxy never sends a token over plain `http` to an address that is not loopback, because anyone on the path could replay it.
-- With an `http://` registry that answers with a Bearer challenge, a pull of anything not cached answers `502`, and tag and referrer listings fail. A plain-`http` registry that asks for no login keeps working. See [Upstream URL and credentials](../repositories/hosted-proxy-group.md#upstream-url-and-credentials).
+- A non-loopback registry that asks for a token needs an `https` `upstream_url`, also when the proxy has no credentials. The proxy never sends a token over plain `http` to an address that is not loopback, because anyone on the path could replay it.
+- With a non-loopback `http://` registry that answers with a Bearer challenge, a pull of anything not cached answers `502`, and tag and referrer listings fail.
+- Removing the proxy's credentials does not help, because the anonymous token is refused too. A plain-`http` registry that asks for no login keeps working. See [Upstream URL and credentials](../repositories/hosted-proxy-group.md#upstream-url-and-credentials).
 
 ### Verification and caching
 
@@ -332,7 +333,7 @@ OpenArtifact can also attach the signed SBOM and VEX of an image itself, as refe
 | `405 UNSUPPORTED` on push | target is a proxy or group | push to a hosted repository |
 | `403 DENIED` on a proxy pull | a curation rule blocks the tag or digest | check the rules; block and allow tag and digest separately |
 | `502 UNAVAILABLE` on a proxy pull | digest mismatch, or the upstream failed | retry; check the upstream and `upstream_url` |
-| `502 UNAVAILABLE` on every uncached pull from a proxy of an `http://` registry | the registry asks for a token, which the proxy does not send over plain `http` | use an `https` `upstream_url` |
+| `502 UNAVAILABLE` on every uncached pull from a proxy of a non-loopback `http://` registry | the registry asks for a token, which the proxy does not send over plain `http` | use an `https` `upstream_url` |
 | `507` on push | repository quota exceeded | free space or raise the quota |
 | `409` on tag move or delete | `immutable_releases` is on | use a new tag, or an admin sends `?force=true` |
 | old untagged `image@sha256:...` no longer pulls | garbage collection removed it after the grace period | keep a tag on images that must stay pullable |

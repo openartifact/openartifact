@@ -22211,13 +22211,16 @@
                     ]
                   },
                   "upstream_url": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Upstream credentials need an https upstream_url: with upstream_username or upstream_password set, an http URL is rejected with 400 unless its host is a loopback address."
                   },
                   "upstream_username": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "See upstream_url: credentials need an https upstream."
                   },
                   "upstream_password": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "See upstream_url: credentials need an https upstream."
                   },
                   "cache_ttl_seconds": {
                     "type": "integer"
@@ -22297,7 +22300,7 @@
             }
           },
           "400": {
-            "description": "Invalid request or a project policy violation (format, type, name prefix)"
+            "description": "Invalid request or a project policy violation (format, type, name prefix), or upstream credentials with a plain-http upstream_url"
           },
           "403": {
             "description": "Role below maintainer, public repository not allowed, or a member repository the caller cannot read"
@@ -24046,7 +24049,7 @@
                   },
                   "upstream_url": {
                     "type": "string",
-                    "description": "Upstream credentials need an https upstream_url: a request that sends upstream_url, upstream_username or upstream_password and leaves the repository with credentials and an http URL whose host is not a loopback address is rejected with 400. A request that sends none of the three is accepted for an existing proxy saved that way by an earlier version."
+                    "description": "Upstream credentials need an https upstream_url: a request that sends upstream_url, upstream_username or upstream_password and leaves the repository with credentials and an http URL whose host is not a loopback address is rejected with 400. A request that sends none of the three is accepted even if the repository already has that combination."
                   },
                   "upstream_username": {
                     "type": "string",

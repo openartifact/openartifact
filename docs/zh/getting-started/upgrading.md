@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 0f05d7c6a235ce87906426a93d86a513ef7923e9621b0240246a79adeff0bed2 -->
+<!-- English source sha256: b7a79e313669d54641c769168dce3adadb35fe8945ab9a17720f7cf9b5abc441 -->
 
 # 升级
 
@@ -227,8 +227,9 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 **必须做的事**
 
-- 升级前,找出两类代理仓库:带上游凭据且 `upstream_url` 为非回环地址 `http://` 的代理,以及代理要求令牌的 `http://` registry 的 docker 代理。
-- 升级后这些代理会停止从上游获取。它们只提供已缓存的内容,服务器日志会说明原因。把它们逐个改为 `https`,或删除不需要的凭据。
+- 升级前,找出两类代理仓库:带上游凭据且 `upstream_url` 为非回环地址 `http://` 的代理,以及要求令牌的非回环 `http://` registry 的 docker 代理。
+- 升级后这些代理会停止从上游获取,服务器日志会说明原因。过期的缓存文件只按[继续提供陈旧副本](../repositories/hosted-proxy-group.md#上游故障与继续提供陈旧副本)所述提供;其他请求返回 `502`。
+- 把它们逐个改为 `https`。删除凭据也适用于第一类,但不适用于其 registry 要求令牌的 docker 代理:它需要 `https` registry。
 - 修改上游 URL 或凭据会清空代理的缓存,raw 代理的保留文件除外。请在缓存可以重新填充的时候做这项修改。
 
 **变更。**

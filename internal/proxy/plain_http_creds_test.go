@@ -71,3 +71,41 @@ func TestTheUpstreamClientRefusesCredentialsOverPlainHTTP(t *testing.T) {
 		t.Fatalf("error %v, want the plain-http refusal before any connection", err)
 	}
 }
+
+// A proxy saved with credentials and a plain-http upstream (before the rule,
+// or by a backup restore) cannot revalidate: the refusal counts as an outage,
+// so an expired entry is served stale within max_stale_seconds and answers 502
+// past it. No request leaves the server either way.
+func TestAProxyWithCredentialsOverPlainHTTPServesOnlyWhatServeStaleAllows(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		maxStale int
+		want     int
+	}{
+		{"within max_stale_seconds", 3600, http.StatusOK},
+		{"serve-stale off", 0, http.StatusBadGateway},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sf := newStaleFixture(t)
+			sf.db.expire("repo-1", metaKey)
+
+			before := sf.hits.Load()
+			sf.repo.UpstreamURL = "http://93.184.216.34/maven2/"
+			sf.repo.UpstreamUsername = "svc"
+			sf.repo.MaxStaleSeconds = c.maxStale
+
+			w := sf.do(http.MethodGet, metaKey)
+			if w.Code != c.want {
+				t.Fatalf("status %d, want %d; body %q", w.Code, c.want, w.Body.String())
+			}
+
+			if c.want == http.StatusOK && (w.Body.String() != staleBody || w.Header().Get("Warning") != staleValue) {
+				t.Errorf("body %q warning %q, want the stale copy", w.Body.String(), w.Header().Get("Warning"))
+			}
+
+			if got := sf.hits.Load(); got != before {
+				t.Errorf("upstream requests = %d, want none after the priming fetch", got-before)
+			}
+		})
+	}
+}

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 34b5ee94fdd775ba0643765ec8be875664c87962e743d7517476893fde4fb851 -->
+<!-- English source sha256: 7beadc607e034c2109c2e684a4170eb48db735cb56e41b06c326329860498fb6 -->
 
 # Docker / OCI
 
@@ -172,8 +172,9 @@ docker pull HOSTPORT/dockerhub/alpine:3.20            # same image on Docker Hub
 - 存储的凭据只会发往上游自身来源上的令牌 realm，或同一可注册域上的 `https` realm（Docker Hub 的 `auth.docker.io` 对应 `registry-1.docker.io`）。任何其他 realm 都会匿名请求，并记录一条警告。
 - 令牌 realm 通过和 `upstream_url` 相同的上游地址检查。
 - 令牌按镜像缓存在内存中，直到过期前不久。修改密码绝不会复用用旧密码签发的令牌。
-- 要求令牌的 registry 需要 `https` 的 `upstream_url`，即使代理没有凭据也是如此。代理绝不会通过明文 `http` 把令牌发往非回环地址，因为路径上的任何人都可以重放它。
-- 对于以 Bearer 质询应答的 `http://` registry，拉取任何未缓存的内容都返回 `502`，标签和 referrer 列表也会失败。不要求登录的明文 `http` registry 照常工作。见[上游地址与凭据](../repositories/hosted-proxy-group.md#上游地址与凭据)。
+- 要求令牌的非回环 registry 需要 `https` 的 `upstream_url`，即使代理没有凭据也是如此。代理绝不会通过明文 `http` 把令牌发往非回环地址，因为路径上的任何人都可以重放它。
+- 对于以 Bearer 质询应答的非回环 `http://` registry，拉取任何未缓存的内容都返回 `502`，标签和 referrer 列表也会失败。
+- 删除代理的凭据也无济于事，因为匿名令牌同样会被拒绝。不要求登录的明文 `http` registry 照常工作。见[上游地址与凭据](../repositories/hosted-proxy-group.md#上游地址与凭据)。
 
 ### 校验与缓存
 
@@ -336,7 +337,7 @@ OpenArtifact 还可以自己把镜像的已签名 SBOM 和 VEX 作为引用者�
 | 推送时 `405 UNSUPPORTED` | 目标是代理仓库或组合仓库 | 推送到托管仓库 |
 | 通过代理拉取时 `403 DENIED` | 某条策展规则阻止了该标签或摘要 | 检查规则；请分别阻止和允许标签与摘要 |
 | 通过代理拉取时 `502 UNAVAILABLE` | 摘要不匹配，或上游失败 | 重试；检查上游和 `upstream_url` |
-| 代理 `http://` registry 时，每次拉取未缓存的内容都是 `502 UNAVAILABLE` | registry 要求令牌，而代理不会通过明文 `http` 发送令牌 | 使用 `https` 的 `upstream_url` |
+| 代理非回环 `http://` registry 时，每次拉取未缓存的内容都是 `502 UNAVAILABLE` | registry 要求令牌，而代理不会通过明文 `http` 发送令牌 | 使用 `https` 的 `upstream_url` |
 | 推送时 `507` | 仓库配额超出 | 释放空间或提高配额 |
 | 移动或删除标签时 `409` | `immutable_releases` 已开启 | 使用新标签，或由管理员传入 `?force=true` |
 | 旧的、无标签的 `image@sha256:...` 不再拉取 | 垃圾回收在宽限期之后移除了它 | 给必须保持可拉取的镜像保留一个标签 |

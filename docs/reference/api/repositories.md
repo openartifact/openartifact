@@ -2110,7 +2110,7 @@ Update repository configuration. Requires global admin, or the maintainer or own
 | `skip_metadata_only_findings` | boolean | no | Proxy repositories only (400 validation_failed otherwise when true). When true, a package version whose cache holds only metadata files (a Maven version with a .pom and no other file) gets no vulnerability finding; an existing finding of such a version is closed. Changing it re-matches the findings of the repository's ecosystem. |
 | `trash_retention_days` | integer | no | Absent leaves it unchanged; an explicit null resets it to the server default; 0..36500 sets it (0 = no trash). Nullable. Minimum: 0. Maximum: 36500. |
 | `upstream_password` | string | no | See upstream_url: credentials need an https upstream. |
-| `upstream_url` | string | no | Upstream credentials need an https upstream_url: a request that sends upstream_url, upstream_username or upstream_password and leaves the repository with credentials and an http URL whose host is not a loopback address is rejected with 400. A request that sends none of the three is accepted for an existing proxy saved that way by an earlier version. |
+| `upstream_url` | string | no | Upstream credentials need an https upstream_url: a request that sends upstream_url, upstream_username or upstream_password and leaves the repository with credentials and an http URL whose host is not a loopback address is rejected with 400. A request that sends none of the three is accepted even if the repository already has that combination. |
 | `upstream_username` | string | no | See upstream_url: credentials need an https upstream. |
 
 **Responses**
