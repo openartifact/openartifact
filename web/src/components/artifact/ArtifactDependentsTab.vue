@@ -27,7 +27,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </select>
     </FilterBar>
     <p v-if="incomplete > 0" class="mb-2 text-xs text-muted" data-testid="dependents-incomplete">
-      {{ tp('artifact.dependents.incomplete', { count: incomplete }) }}
+      {{ tpn('artifact.dependents.incomplete', incomplete) }}
     </p>
     <ListTable
       :columns="columns"
@@ -51,7 +51,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import FilterBar from '../ui/FilterBar.vue'
 import ListTable, { type ListColumn } from '../ui/ListTable.vue'
 import { listPackageDependents } from '../../api/artifact'
@@ -60,7 +60,7 @@ import { useListQuery } from '../../composables/useListQuery'
 import { strParam } from '../../composables/useUrlState'
 import { dependentPath, proxyPathVersion } from '../../lib/dependents'
 import { primaryFile } from '../../lib/artifactVersions'
-import { t, tp } from '../../i18n'
+import { t, tp, tpn } from '../../i18n'
 
 const ctx = useArtifactContext()
 
@@ -78,9 +78,6 @@ const version = computed(() =>
   ctx.repository.value?.repo_type === 'proxy' ? proxyPathVersion(ctx.pkgName.value) : (ctx.entry.value?.version ?? ''),
 )
 
-// How many poms of the repository could not be read completely, from the last page.
-const incomplete = ref(0)
-
 // The endpoint pages by number and says whether another page follows; the table
 // pages by cursor, so the next page number is the cursor.
 const list = useListQuery({
@@ -90,16 +87,18 @@ const list = useListQuery({
   fetch: async ({ filters, cursor }) => {
     const entry = ctx.entry.value
     const file = entry ? primaryFile(entry) : undefined
-    if (!file) return { rows: [], hasMore: false }
+    if (!file) return { rows: [], hasMore: false, meta: 0 }
     const page = cursor ? Number(cursor) : 1
     const res = await listPackageDependents(ctx.repoName.value, file.id, {
       version: filters.declared === 'this' ? version.value : undefined,
       page,
       limit: PAGE_SIZE,
     })
-    incomplete.value = res.incomplete_sources
     const rows = res.dependents.map((d) => ({ ...d, key: `${d.name}\u0000${d.version}\u0000${d.declared_version}\u0000${d.scope}` }))
-    return { rows, hasMore: res.has_more, nextCursor: res.has_more ? String(page + 1) : undefined }
+    return { rows, hasMore: res.has_more, nextCursor: res.has_more ? String(page + 1) : undefined, meta: res.incomplete_sources }
   },
 })
+
+// How many poms of the repository could not be read completely, as the current request says.
+const incomplete = computed(() => list.meta.value ?? 0)
 </script>

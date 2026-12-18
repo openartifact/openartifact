@@ -5,6 +5,7 @@
 package pkgdeps
 
 import (
+	"encoding/xml"
 	"errors"
 	"slices"
 	"strings"
@@ -136,5 +137,36 @@ func TestDeclaredDependenciesBoundsExpansion(t *testing.T) {
 		`<dependency><groupId>g</groupId><artifactId>a</artifactId><version>1</version></dependency></dependencies></project>`
 	if got, err := DeclaredDependencies(strings.NewReader(unused)); err != nil || len(got) != 1 {
 		t.Fatalf("unused long property: %v, %v", got, err)
+	}
+}
+
+// An oversized value in a dependency pomDeps does not keep (test scope) must not
+// cost the dependencies it does keep.
+func TestPOMDepsIgnoresOversizedValueOfExcludedScope(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("x", maxExpandedValue+1)
+	pom := `<project><properties><big>` + long + `</big></properties><dependencies>` +
+		`<dependency><groupId>g</groupId><artifactId>t</artifactId><version>${big}</version><scope>test</scope></dependency>` +
+		`<dependency><groupId>g</groupId><artifactId>lib</artifactId><version>1</version></dependency>` +
+		`</dependencies></project>`
+
+	var doc pomDoc
+	if err := xml.Unmarshal([]byte(pom), &doc); err != nil {
+		t.Fatal(err)
+	}
+
+	res, err := pomDeps(&doc)
+	if err != nil {
+		t.Fatalf("pomDeps: %v", err)
+	}
+
+	if len(res.Deps) != 1 || res.Deps[0].Name != "g:lib" || res.Deps[0].Version != "1" {
+		t.Fatalf("deps = %v, want only g:lib:1", res.Deps)
+	}
+
+	// All scopes are still listed, so the same pom fails there.
+	if _, err := DeclaredDependencies(strings.NewReader(pom)); !errors.Is(err, ErrExpansionLimit) {
+		t.Errorf("DeclaredDependencies err = %v, want ErrExpansionLimit", err)
 	}
 }

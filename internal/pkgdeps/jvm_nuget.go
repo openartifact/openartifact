@@ -142,21 +142,26 @@ func ivyDeps(doc ivyDoc) Result {
 func pomDeps(doc *pomDoc) (Result, error) {
 	var res Result
 
-	declared, err := declaredPOMDeps(doc)
+	declared, err := declaredPOMDeps(doc, func(scope string) bool { return !excludedScope(scope) })
 	if err != nil {
 		return Result{}, err
 	}
 
 	for _, d := range declared {
-		switch d.Scope {
-		case "test", "provided", "system":
-			continue
-		}
-
 		res.Deps = append(res.Deps, d.Dep)
 	}
 
 	return res, nil
+}
+
+// excludedScope reports a scope whose dependencies are not needed at run time.
+func excludedScope(scope string) bool {
+	switch scope {
+	case "test", "provided", "system":
+		return true
+	}
+
+	return false
 }
 
 // POMDependency is one dependency a pom declares directly.
@@ -184,7 +189,7 @@ func DeclaredDependencies(r io.Reader) ([]POMDependency, error) {
 		return nil, fmt.Errorf("pom: %w", err)
 	}
 
-	return declaredPOMDeps(&doc)
+	return declaredPOMDeps(&doc, nil)
 }
 
 // ErrExpansionLimit means the property references of a pom expand to more than
@@ -250,8 +255,10 @@ func declaredDep(name, v string) Dep {
 	}
 }
 
-// declaredPOMDeps is the shared core of pomDeps and DeclaredDependencies.
-func declaredPOMDeps(doc *pomDoc) ([]POMDependency, error) {
+// declaredPOMDeps is the shared core of pomDeps and DeclaredDependencies. keep
+// selects the scopes to list (nil: all); a dependency of another scope is not
+// expanded, so an oversized value in it cannot fail the dependencies that are kept.
+func declaredPOMDeps(doc *pomDoc, keep func(scope string) bool) ([]POMDependency, error) {
 	props := pomProperties(doc)
 
 	budget := maxExpandedTotal
@@ -288,14 +295,18 @@ func declaredPOMDeps(doc *pomDoc) ([]POMDependency, error) {
 	)
 
 	for _, d := range doc.Deps {
-		g, a := resolve(d.GroupID), resolve(d.ArtifactID)
-		if g == "" || a == "" || strings.Contains(g+a, "${") {
-			continue
-		}
-
 		scope := strings.TrimSpace(d.Scope)
 		if scope == "" {
 			scope = "compile"
+		}
+
+		if keep != nil && !keep(scope) {
+			continue
+		}
+
+		g, a := resolve(d.GroupID), resolve(d.ArtifactID)
+		if g == "" || a == "" || strings.Contains(g+a, "${") {
+			continue
 		}
 
 		if _, dup := seen[g+":"+a+"@"+scope]; dup {
