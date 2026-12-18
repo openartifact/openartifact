@@ -42,7 +42,6 @@ func pypiStorage() storage.Storage {
 		Detail: storage.Detail{
 			Summary: fromV("summary"), License: fromV("license"),
 			Info: []storage.InfoField{
-				entry("download_count", fromK("download_count")),
 				entry("package_type", fromF("package_type")), entry("requires_python", fromF("requires_python")),
 				entry("author", fromV("author")), entry("author_email", fromV("author_email")),
 				entry("keywords", fromV("keywords")), entry("classifiers", joined(fromV("classifiers"), "\n")),
