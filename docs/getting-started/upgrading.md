@@ -227,7 +227,7 @@ Newest first. Each version starts with **What you must do**; the text below it l
 **What you must do**
 
 - Before you upgrade, look for two kinds of proxy repositories: those with upstream credentials and an `http://` `upstream_url` that is not a loopback address, and docker proxies of a non-loopback `http://` registry that asks for a token.
-- After the upgrade these proxies stop fetching from their upstream, and the server log names the reason. Expired cached files are served only as in [serve-stale](../repositories/hosted-proxy-group.md#upstream-failures-and-serve-stale); other requests answer `502`.
+- After the upgrade these proxies refuse each upstream request that would carry credentials or a token, and the server log says why. A refused request gets a fresh cached file, an expired one only per [serve-stale](../repositories/hosted-proxy-group.md#upstream-failures-and-serve-stale), and otherwise `502`.
 - Switch each one to `https`. Removing the credentials also works for the first kind, but not for a docker proxy whose registry asks for a token: it needs an `https` registry.
 - Changing the upstream URL or credentials clears the proxy's cache, except a raw proxy's retained files. Make the change when that cache can be filled again.
 

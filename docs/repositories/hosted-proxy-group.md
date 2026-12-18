@@ -459,8 +459,10 @@ Every refusal of a proxy download by a repository policy has the same shape, wha
 - Credentials need an `https` upstream unless the upstream is a loopback address. Creating a proxy with `upstream_username` or `upstream_password` and a non-loopback `http://` `upstream_url` is refused with `400`.
 - An update is refused only when it sends `upstream_url`, `upstream_username` or `upstream_password` and leaves that combination. Other edits of an existing proxy are accepted.
 - A loopback upstream such as `http://127.0.0.1` or `http://localhost` may keep its credentials, because they never leave the machine. Like any loopback upstream, it needs `OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS=true`.
-- A proxy that already has credentials and a non-loopback `http://` URL does not fetch from its upstream, and the server log names the reason. Switch the URL to `https` or remove the credentials; either change clears the cache like any [upstream change](#creating-repositories).
-- Until then it serves fresh cached files, and expired ones only as described in [Upstream failures and serve-stale](#upstream-failures-and-serve-stale). Other requests answer `502`.
+- A proxy that already has credentials and a non-loopback `http://` URL never sends them: a request that would carry them is refused, and the server log names the reason.
+- Most formats send the credentials with every upstream request, so they fetch nothing. A docker proxy still pulls what the registry serves without a login.
+- For a refused request the proxy serves a fresh cached file, an expired one only as described in [Upstream failures and serve-stale](#upstream-failures-and-serve-stale), and otherwise answers `502`.
+- Switch the URL to `https` or remove the credentials; either change clears the cache like any [upstream change](#creating-repositories).
 - A docker proxy has a further rule for registries that ask for a token: see [Upstream authentication](../formats/docker.md#upstream-authentication).
 - The `Authorization` header is dropped on any redirect to another scheme, host or port, so credentials never follow a redirect. Credentials and tokens never go out over plain `http` to an address that is not loopback.
 - Changing the scheme, host, port or `upstream_username` in a `PATCH` clears the stored `upstream_password`, unless the same request sends a new one. A maintainer therefore cannot send a stored credential to a host they control.

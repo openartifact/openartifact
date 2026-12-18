@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: ec0ed5c040e153a879688c516b1f7e15b5e79df8837684f84a6510cd1aaca2d1 -->
+<!-- English source sha256: 40fdba77141cdc2b8a0fc3bef6890e2a97059028a954d3c1d17b63074e164761 -->
 
 # 托管、代理与组合仓库
 
@@ -463,8 +463,10 @@ curl 'HOST/api/v1/repositories/npm-proxy/proxy-versions?package=left-pad' \
 - 除非上游是回环地址,否则凭据需要 `https` 上游。创建带 `upstream_username` 或 `upstream_password` 且 `upstream_url` 为非回环 `http://` 的代理会被以 `400` 拒绝。
 - 只有发送了 `upstream_url`、`upstream_username` 或 `upstream_password` 并留下这种组合的更新才会被拒绝。对现有代理的其他修改照常接受。
 - `http://127.0.0.1` 或 `http://localhost` 这样的回环上游可以保留凭据,因为凭据不会离开这台机器。和任何回环上游一样,它需要 `OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS=true`。
-- 已经带有凭据且 URL 为非回环 `http://` 的代理不会从上游获取,服务器日志会说明原因。把 URL 改为 `https` 或删除凭据;两种修改都会像任何[上游修改](#创建仓库)一样清空缓存。
-- 在此之前,它提供未过期的缓存文件,过期文件只按[上游故障与继续提供陈旧副本](#上游故障与继续提供陈旧副本)所述提供。其他请求返回 `502`。
+- 已经带有凭据且 URL 为非回环 `http://` 的代理从不发送这些凭据:会携带凭据的请求会被拒绝,服务器日志会说明原因。
+- 大多数格式在每个上游请求中都发送凭据,因此什么也获取不到。docker 代理仍可拉取 registry 无需登录即提供的内容。
+- 对于被拒绝的请求,代理提供未过期的缓存文件,过期文件只按[上游故障与继续提供陈旧副本](#上游故障与继续提供陈旧副本)所述提供,否则返回 `502`。
+- 把 URL 改为 `https` 或删除凭据;两种修改都会像任何[上游修改](#创建仓库)一样清空缓存。
 - 对于要求令牌的 registry,docker 代理还有一条规则:见[上游认证](../formats/docker.md#上游认证)。
 - 只要重定向到另一个 scheme、主机或端口,`Authorization` 头就会被丢弃,所以凭据绝不会跟着重定向走。凭据和令牌绝不会通过明文 `http` 发往非回环地址。
 - 在 `PATCH` 里修改 scheme、主机、端口或 `upstream_username` 会清除已存储的 `upstream_password`,除非同一个请求发送新的密码。因此维护者无法把已存储的凭据发到自己控制的主机上。

@@ -7,6 +7,7 @@ package proxy
 import (
 	"errors"
 	"net/http"
+	"sync/atomic"
 	"testing"
 )
 
@@ -75,7 +76,9 @@ func TestTheUpstreamClientRefusesCredentialsOverPlainHTTP(t *testing.T) {
 // A proxy saved with credentials and a plain-http upstream (before the rule,
 // or by a backup restore) cannot revalidate: the refusal counts as an outage,
 // so an expired entry is served stale within max_stale_seconds and answers 502
-// past it. No request leaves the server either way.
+// past it. The transport under the guard records every request that gets past
+// it, so a request to the replaced upstream would show too, and none can reach
+// the network.
 func TestAProxyWithCredentialsOverPlainHTTPServesOnlyWhatServeStaleAllows(t *testing.T) {
 	for _, c := range []struct {
 		name     string
@@ -89,7 +92,11 @@ func TestAProxyWithCredentialsOverPlainHTTPServesOnlyWhatServeStaleAllows(t *tes
 			sf := newStaleFixture(t)
 			sf.db.expire("repo-1", metaKey)
 
-			before := sf.hits.Load()
+			var passed atomic.Int32
+			sf.svc.client.Transport = credentialsNeedTLS{base: roundTripFunc(func(*http.Request) (*http.Response, error) {
+				passed.Add(1)
+				return nil, errors.New("test: request got past the credential guard")
+			})}
 			sf.repo.UpstreamURL = "http://93.184.216.34/maven2/"
 			sf.repo.UpstreamUsername = "svc"
 			sf.repo.MaxStaleSeconds = c.maxStale
@@ -103,8 +110,8 @@ func TestAProxyWithCredentialsOverPlainHTTPServesOnlyWhatServeStaleAllows(t *tes
 				t.Errorf("body %q warning %q, want the stale copy", w.Body.String(), w.Header().Get("Warning"))
 			}
 
-			if got := sf.hits.Load(); got != before {
-				t.Errorf("upstream requests = %d, want none after the priming fetch", got-before)
+			if n := passed.Load(); n != 0 {
+				t.Errorf("%d requests got past the credential guard, want none", n)
 			}
 		})
 	}
