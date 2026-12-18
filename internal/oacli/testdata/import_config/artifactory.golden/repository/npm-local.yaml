@@ -1,0 +1,8 @@
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata:
+  name: npm-local
+spec:
+  format: npm
+  public: true
+  repo_type: hosted

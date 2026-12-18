@@ -1,0 +1,12 @@
+apiVersion: openartifact.io/v1
+kind: PermissionTarget
+metadata:
+  name: readers-1
+spec:
+  actions:
+    - read
+  assignments:
+    groups:
+      - readers
+  path_pattern: '*'
+  repository_filter: maven-central|maven-public|maven-releases

@@ -1,0 +1,9 @@
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata:
+  name: maven-releases
+spec:
+  format: maven
+  immutable_releases: true
+  public: false
+  repo_type: hosted

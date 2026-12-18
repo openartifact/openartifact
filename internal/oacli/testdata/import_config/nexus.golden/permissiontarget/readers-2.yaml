@@ -1,0 +1,12 @@
+apiVersion: openartifact.io/v1
+kind: PermissionTarget
+metadata:
+  name: readers-2
+spec:
+  actions:
+    - read
+  assignments:
+    groups:
+      - readers
+  path_pattern: '*'
+  repository_filter: npm-internal|npmjs

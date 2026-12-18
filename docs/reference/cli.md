@@ -30,9 +30,9 @@ oa [flags]
 | Variable | Named by |
 |---|---|
 | `OA_GPG_PASSPHRASE` | `oa gpg import` |
-| `OA_IMPORT_SOURCE_TOKEN` | `oa import artifactory`, `oa import harbor`, `oa import nexus` |
-| `OA_IMPORT_SOURCE_URL` | `oa import artifactory`, `oa import harbor`, `oa import nexus` |
-| `OA_IMPORT_SOURCE_USER` | `oa import artifactory`, `oa import harbor`, `oa import nexus` |
+| `OA_IMPORT_SOURCE_TOKEN` | `oa import artifactory`, `oa import config artifactory`, `oa import config nexus`, `oa import harbor`, `oa import nexus` |
+| `OA_IMPORT_SOURCE_URL` | `oa import artifactory`, `oa import config artifactory`, `oa import config nexus`, `oa import harbor`, `oa import nexus` |
+| `OA_IMPORT_SOURCE_USER` | `oa import artifactory`, `oa import config artifactory`, `oa import config nexus`, `oa import harbor`, `oa import nexus` |
 | `OA_SERVER` | `--server` |
 | `OA_TOKEN` | `--token`, `oa oidc exchange` |
 | `OA_WEBHOOK_SECRET` | `oa webhook create`, `oa webhook repo create` |
@@ -1806,11 +1806,43 @@ oa import artifactory --source-url URL --repo SRC[:DST]... [flags]
 
 #### `oa import config`
 
-Migrate the configuration of another instance as manifests.
+Migrate the configuration of another system as manifests.
+
+#### `oa import config artifactory`
+
+Write oa apply manifests and a mapping report from a JFrog Artifactory server.
+
+Read the repositories (hosted, proxy and group), the local users, the groups and the permissions of a JFrog Artifactory server through its REST API and write them as declarative manifests that `oa apply -f DIR -R` takes, plus a mapping report that says per object whether it translated as it was, was approximated or was skipped, and why. Artifactory permissions become permission targets assigned to groups; anything that would grant more access than the source did is skipped. The source is only read; its administrator credentials come from --source-user and --source-token-file or OA_IMPORT_SOURCE_USER and OA_IMPORT_SOURCE_TOKEN.
 
 ```text
-oa import config [flags]
+oa import config artifactory --source-url URL --source-user USER --output DIR [flags]
 ```
+
+| Flag | Value | Description |
+|---|---|---|
+| `--kind` | `stringArray` | only this kind (repeatable); default: every kind, users included |
+| `--output` | `string` | directory to write the manifests and the mapping report to |
+| `--source-token-file` | `string` | file holding the source token, '-' for stdin (or OA_IMPORT_SOURCE_TOKEN) |
+| `--source-url` | `string` | base URL of the source OpenArtifact instance (or OA_IMPORT_SOURCE_URL) |
+| `--source-user` | `string` | source user name (or OA_IMPORT_SOURCE_USER) |
+
+#### `oa import config nexus`
+
+Write oa apply manifests and a mapping report from a Nexus 3 server.
+
+Read the repositories (hosted, proxy and group), the local users, the groups and the permissions of a Nexus 3 server through its REST API and write them as declarative manifests that `oa apply -f DIR -R` takes, plus a mapping report that says per object whether it translated as it was, was approximated or was skipped, and why. Nexus 3 permissions become permission targets assigned to groups; anything that would grant more access than the source did is skipped. The source is only read; its administrator credentials come from --source-user and --source-token-file or OA_IMPORT_SOURCE_USER and OA_IMPORT_SOURCE_TOKEN.
+
+```text
+oa import config nexus --source-url URL --source-user USER --output DIR [flags]
+```
+
+| Flag | Value | Description |
+|---|---|---|
+| `--kind` | `stringArray` | only this kind (repeatable); default: every kind, users included |
+| `--output` | `string` | directory to write the manifests and the mapping report to |
+| `--source-token-file` | `string` | file holding the source token, '-' for stdin (or OA_IMPORT_SOURCE_TOKEN) |
+| `--source-url` | `string` | base URL of the source OpenArtifact instance (or OA_IMPORT_SOURCE_URL) |
+| `--source-user` | `string` | source user name (or OA_IMPORT_SOURCE_USER) |
 
 #### `oa import harbor`
 

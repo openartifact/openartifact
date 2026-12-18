@@ -357,16 +357,10 @@ func TestClassifyConfigDoc(t *testing.T) {
 // parseImportConfigFlags parses `oa import config` arguments the way the
 // command does; the source type is optional (only openartifact exists).
 func parseImportConfigFlags(args []string, getenv func(string) string, stdin io.Reader) (importConfigOptions, error) {
-	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
-		if args[0] != kindOpenArtifact {
-			return importConfigOptions{}, fmt.Errorf(
-				"%w: config import supports an openartifact source only, not %q",
-				errImportConfigUsage,
-				args[0],
-			)
-		}
+	source := kindOpenArtifact
 
-		args = args[1:]
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		source, args = args[0], args[1:]
 	}
 
 	fs := pflag.NewFlagSet("import config", pflag.ContinueOnError)
@@ -380,7 +374,7 @@ func parseImportConfigFlags(args []string, getenv func(string) string, stdin io.
 		return importConfigOptions{}, fmt.Errorf("%w: %w", errImportConfigUsage, err)
 	}
 
-	return f.options(getenv, stdin)
+	return f.options(source, getenv, stdin)
 }
 
 func TestParseImportConfigFlags(t *testing.T) {
@@ -410,7 +404,7 @@ func TestParseImportConfigFlags(t *testing.T) {
 	}
 
 	for _, args := range [][]string{
-		{"nexus", "--source-url", "http://localhost:8080", "--output", "o"},
+		{"nexus", "--source-url", "http://localhost:8080", "--output", "o"}, // Nexus needs a user
 		{"--source-url", "http://localhost:8080"},
 		{"--output", "o"},
 		{"--source-url", "http://example.com", "--output", "o"}, // credentials over plain http

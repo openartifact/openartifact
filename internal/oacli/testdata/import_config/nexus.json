@@ -1,0 +1,371 @@
+{
+  "/service/rest/v1/repositories": [
+    {
+      "name": "maven-releases",
+      "format": "maven2",
+      "type": "hosted",
+      "url": "https://nexus.example.com/repository/maven-releases",
+      "attributes": {}
+    },
+    {
+      "name": "maven-central",
+      "format": "maven2",
+      "type": "proxy",
+      "url": "https://nexus.example.com/repository/maven-central",
+      "attributes": {
+        "proxy": {
+          "remoteUrl": "https://repo1.maven.org/maven2/"
+        }
+      }
+    },
+    {
+      "name": "maven-public",
+      "format": "maven2",
+      "type": "group",
+      "url": "https://nexus.example.com/repository/maven-public",
+      "attributes": {
+        "group": {
+          "memberNames": [
+            "maven-releases",
+            "maven-central"
+          ]
+        }
+      }
+    },
+    {
+      "name": "npm-internal",
+      "format": "npm",
+      "type": "hosted",
+      "url": "https://nexus.example.com/repository/npm-internal",
+      "attributes": {}
+    },
+    {
+      "name": "npmjs",
+      "format": "npm",
+      "type": "proxy",
+      "url": "https://nexus.example.com/repository/npmjs",
+      "attributes": {
+        "proxy": {
+          "remoteUrl": "https://registry.npmjs.org"
+        }
+      }
+    },
+    {
+      "name": "apt-hosted",
+      "format": "apt",
+      "type": "hosted",
+      "url": "https://nexus.example.com/repository/apt-hosted",
+      "attributes": {}
+    },
+    {
+      "name": "bower-proxy",
+      "format": "bower",
+      "type": "proxy",
+      "url": "https://nexus.example.com/repository/bower-proxy",
+      "attributes": {
+        "proxy": {
+          "remoteUrl": "https://registry.bower.io"
+        }
+      }
+    },
+    {
+      "name": "pypi-private",
+      "format": "pypi",
+      "type": "hosted",
+      "url": "https://nexus.example.com/repository/pypi-private",
+      "attributes": {}
+    }
+  ],
+  "/service/rest/v1/repositories/maven/hosted/maven-releases": {
+    "name": "maven-releases",
+    "online": true,
+    "storage": {
+      "blobStoreName": "default",
+      "writePolicy": "ALLOW_ONCE"
+    },
+    "cleanup": {
+      "policyNames": [
+        "old-releases"
+      ]
+    }
+  },
+  "/service/rest/v1/repositories/maven/proxy/maven-central": {
+    "name": "maven-central",
+    "online": true,
+    "storage": {
+      "writePolicy": "ALLOW"
+    },
+    "proxy": {
+      "remoteUrl": "https://repo1.maven.org/maven2/",
+      "contentMaxAge": 1440,
+      "metadataMaxAge": 1440
+    },
+    "negativeCache": {
+      "enabled": true,
+      "timeToLive": 1440
+    },
+    "httpClient": {
+      "authentication": {
+        "type": "username",
+        "username": "mirror-bot"
+      }
+    }
+  },
+  "/service/rest/v1/repositories/maven/group/maven-public": {
+    "name": "maven-public",
+    "group": {
+      "memberNames": [
+        "maven-releases",
+        "maven-central"
+      ]
+    }
+  },
+  "/service/rest/v1/repositories/npm/hosted/npm-internal": {
+    "name": "npm-internal",
+    "storage": {
+      "writePolicy": "ALLOW"
+    }
+  },
+  "/service/rest/v1/repositories/npm/proxy/npmjs": {
+    "name": "npmjs",
+    "proxy": {
+      "remoteUrl": "https://registry.npmjs.org",
+      "contentMaxAge": -1,
+      "metadataMaxAge": 1440
+    },
+    "negativeCache": {
+      "enabled": false,
+      "timeToLive": 1440
+    }
+  },
+  "/service/rest/v1/repositories/apt/hosted/apt-hosted": {
+    "name": "apt-hosted",
+    "storage": {
+      "writePolicy": "DENY"
+    }
+  },
+  "/service/rest/v1/repositories/pypi/hosted/pypi-private": {
+    "name": "pypi-private",
+    "storage": {
+      "writePolicy": "ALLOW"
+    }
+  },
+  "/service/rest/v1/security/anonymous": {
+    "enabled": true,
+    "userId": "anonymous",
+    "realmName": "NexusAuthorizingRealm"
+  },
+  "/service/rest/v1/security/users": [
+    {
+      "userId": "admin",
+      "firstName": "Administrator",
+      "lastName": "User",
+      "emailAddress": "admin@example.com",
+      "source": "default",
+      "status": "active",
+      "readOnly": false,
+      "roles": [
+        "nx-admin"
+      ],
+      "externalRoles": []
+    },
+    {
+      "userId": "anonymous",
+      "firstName": "Anonymous",
+      "lastName": "User",
+      "emailAddress": "anonymous@example.com",
+      "source": "default",
+      "status": "active",
+      "readOnly": false,
+      "roles": [
+        "nx-anonymous"
+      ],
+      "externalRoles": []
+    },
+    {
+      "userId": "alice",
+      "firstName": "Alice",
+      "lastName": "Example",
+      "emailAddress": "alice@example.com",
+      "source": "default",
+      "status": "active",
+      "readOnly": false,
+      "roles": [
+        "developers",
+        "readers"
+      ],
+      "externalRoles": []
+    },
+    {
+      "userId": "bob",
+      "firstName": "Bob",
+      "lastName": "",
+      "emailAddress": "bob@example.com",
+      "source": "default",
+      "status": "disabled",
+      "readOnly": false,
+      "roles": [
+        "readers"
+      ],
+      "externalRoles": []
+    },
+    {
+      "userId": "carol",
+      "firstName": "Carol",
+      "lastName": "Ldap",
+      "emailAddress": "carol@example.com",
+      "source": "LDAP",
+      "status": "active",
+      "readOnly": true,
+      "roles": [
+        "developers"
+      ],
+      "externalRoles": []
+    },
+    {
+      "userId": "dave",
+      "firstName": "Dave",
+      "lastName": "Ops",
+      "emailAddress": "dave@example.com",
+      "source": "default",
+      "status": "active",
+      "readOnly": false,
+      "roles": [
+        "nx-admin"
+      ],
+      "externalRoles": []
+    }
+  ],
+  "/service/rest/v1/security/roles": [
+    {
+      "id": "nx-admin",
+      "source": "default",
+      "name": "nx-admin",
+      "description": "Administrator Role",
+      "privileges": [
+        "nx-all"
+      ],
+      "roles": []
+    },
+    {
+      "id": "nx-anonymous",
+      "source": "default",
+      "name": "nx-anonymous",
+      "description": "Anonymous Role",
+      "privileges": [
+        "nx-repository-view-maven2-maven-public-read"
+      ],
+      "roles": []
+    },
+    {
+      "id": "readers",
+      "source": "default",
+      "name": "readers",
+      "description": "Read everything in the maven and npm repositories",
+      "privileges": [
+        "nx-repository-view-maven2-*-read",
+        "nx-repository-view-npm-*-browse"
+      ],
+      "roles": []
+    },
+    {
+      "id": "developers",
+      "source": "default",
+      "name": "developers",
+      "description": "Deploy releases",
+      "privileges": [
+        "nx-repository-view-maven2-maven-releases-*",
+        "nx-repository-view-npm-npm-internal-*",
+        "nx-repository-content-selector-internal",
+        "nx-search-read"
+      ],
+      "roles": [
+        "readers"
+      ]
+    }
+  ],
+  "/service/rest/v1/security/privileges": [
+    {
+      "type": "wildcard",
+      "name": "nx-all",
+      "description": "All permissions",
+      "readOnly": true,
+      "pattern": "nexus:*"
+    },
+    {
+      "type": "application",
+      "name": "nx-search-read",
+      "description": "Search",
+      "readOnly": true,
+      "domain": "search",
+      "actions": [
+        "READ"
+      ]
+    },
+    {
+      "type": "repository-view",
+      "name": "nx-repository-view-maven2-maven-public-read",
+      "readOnly": true,
+      "format": "maven2",
+      "repository": "maven-public",
+      "actions": [
+        "READ",
+        "BROWSE"
+      ]
+    },
+    {
+      "type": "repository-view",
+      "name": "nx-repository-view-maven2-*-read",
+      "readOnly": true,
+      "format": "maven2",
+      "repository": "*",
+      "actions": [
+        "READ",
+        "BROWSE"
+      ]
+    },
+    {
+      "type": "repository-view",
+      "name": "nx-repository-view-npm-*-browse",
+      "readOnly": true,
+      "format": "npm",
+      "repository": "*",
+      "actions": [
+        "BROWSE"
+      ]
+    },
+    {
+      "type": "repository-view",
+      "name": "nx-repository-view-maven2-maven-releases-*",
+      "readOnly": false,
+      "format": "maven2",
+      "repository": "maven-releases",
+      "actions": [
+        "ALL"
+      ]
+    },
+    {
+      "type": "repository-view",
+      "name": "nx-repository-view-npm-npm-internal-*",
+      "readOnly": false,
+      "format": "npm",
+      "repository": "npm-internal",
+      "actions": [
+        "READ",
+        "ADD",
+        "EDIT"
+      ]
+    },
+    {
+      "type": "repository-content-selector",
+      "name": "nx-repository-content-selector-internal",
+      "readOnly": false,
+      "format": "*",
+      "repository": "*",
+      "contentSelector": "com-acme",
+      "actions": [
+        "READ"
+      ]
+    }
+  ]
+}

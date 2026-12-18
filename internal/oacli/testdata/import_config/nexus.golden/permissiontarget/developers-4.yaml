@@ -1,0 +1,12 @@
+apiVersion: openartifact.io/v1
+kind: PermissionTarget
+metadata:
+  name: developers-4
+spec:
+  actions:
+    - read
+  assignments:
+    groups:
+      - developers
+  path_pattern: '*'
+  repository_filter: npm-internal|npmjs

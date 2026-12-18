@@ -8,7 +8,18 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 Use `oa import` to copy the hosted repositories of a Sonatype Nexus 3 or JFrog Artifactory server into OpenArtifact. Files stream from the source into the normal upload endpoints. Each file is verified by SHA-256 against the source and against what the server stored, and keeps its original creation time.
 
+`oa import config` carries the rest: the repository topology (hosted, proxy and group), the local users, the groups and the permissions, as manifests that `oa apply` loads. See [Migrating the configuration](#migrating-the-configuration) and the [end-to-end runbook](#runbook).
+
 To move from OpenArtifact 0.14, see [Upgrading from OpenArtifact 0.14](openartifact.md) instead.
+
+## Runbook
+
+1. **Configuration first.** `oa import config nexus|artifactory` writes manifests and a mapping report; review the report, supply the secrets it names, then check the manifests with `oa apply --dry-run`.
+2. **Apply them** to the new server: this creates the repositories (empty), groups, users and permission targets.
+3. **Content.** `oa import ... --dry-run`, then the same `oa import` command without `--dry-run` (the repositories already exist, so `--create-repos` is not needed), and re-run it until nothing fails.
+4. **Switch** clients and DNS, run the content import once more for the last uploads.
+
+Each step is described below.
 
 ## Quick start
 
@@ -47,7 +58,7 @@ Use an OpenArtifact **admin** access token (`oa auth login`, `--token` or `OA_TO
 
 ## Supported repositories and formats
 
-Only hosted repositories are imported: Nexus `hosted`, Artifactory `local` (and `federated`). Proxy, group and virtual repositories, and formats without an importer ([below](#formats-without-a-nexus-or-artifactory-importer)), are refused with an error for that `--repo`; recreate them in OpenArtifact (see [hosted, proxy and group repositories](../repositories/hosted-proxy-group.md)).
+Only hosted repositories are imported: Nexus `hosted`, Artifactory `local` (and `federated`). Proxy, group and virtual repositories, and formats without an importer ([below](#formats-without-a-nexus-or-artifactory-importer)), are refused with an error for that `--repo`; `oa import config` recreates the proxy and group definitions ([below](#migrating-the-configuration)), and the remaining ones can be created by hand (see [hosted, proxy and group repositories](../repositories/hosted-proxy-group.md)).
 
 ### Format support
 
@@ -174,12 +185,58 @@ The distribution and component of each `.deb` are taken from, in this order:
 
 An asset with no answer is reported as a failure (pass the flags to fix it). Note that step 1 applies even when `--properties` excludes `deb.*`.
 
+## Migrating the configuration
+
+`oa import config nexus` and `oa import config artifactory` read the configuration of the source through its REST API and write it as [declarative manifests](../integrations/declarative.md), one file per object under a directory per kind, plus `mapping-report.json`. The source is only read, and nothing is applied: the manifests are meant to be reviewed, kept in version control and loaded with `oa apply`.
+
+```sh
+oa import config nexus --source-url https://nexus.example.com \
+  --source-user admin --source-token-file ~/.nexus-admin --output ./nexus-config
+
+oa import config artifactory --source-url https://acme.jfrog.io/artifactory \
+  --source-user admin --source-token-file ~/.jfrog-admin --output ./jfrog-config
+
+# check what applying them would do, then apply
+oa --server https://oa.example.com --token "$OA_TOKEN" apply -f ./nexus-config -R --dry-run
+oa --server https://oa.example.com --token "$OA_TOKEN" apply -f ./nexus-config -R
+```
+
+The flags are `--source-url`, `--source-user` (`$OA_IMPORT_SOURCE_USER`), `--source-token-file` (`$OA_IMPORT_SOURCE_TOKEN`), `--output` and an optional `--kind K` (repeatable: `Repository`, `User`, `Group`, `PermissionTarget`). The credentials must be those of an administrator, since users, roles and permissions are admin-only. Nexus needs a user; Artifactory also accepts an access token without one. The global `--format json` prints the report instead of the summary.
+
+The run is repeatable: the same source gives byte-identical manifests, and `oa apply` is idempotent, so you can re-run both after changing the source or the manifests. Objects of the same name on the destination are updated, not duplicated.
+
+### What is translated
+
+| Source | OpenArtifact | Notes |
+|---|---|---|
+| Nexus hosted, Artifactory local | hosted repository | Nexus write policy `ALLOW_ONCE` becomes `immutable_releases`; an Artifactory federated repository becomes a plain hosted one |
+| Nexus proxy, Artifactory remote | proxy repository | upstream URL, user name and cache TTLs (clamped to the allowed range); the password is never exported: the manifest has a `secretRef` placeholder named in the report, so export that environment variable before `oa apply` |
+| Nexus group, Artifactory virtual | group repository | members in resolution order; members that are not carried over are dropped and reported; the Nexus writable member and the Artifactory default deployment repository become `deploy_target` |
+| Local users | user | no password, `must_change_password: true`: set one with an admin reset or let the user sign in through SSO; administrators are flagged for a manual grant |
+| Nexus roles, Artifactory groups | group | with their local members; the built-in `nx-*` roles are not groups |
+| Nexus privileges, Artifactory permissions | permission targets | read, write, delete, manage (and annotate, Artifactory) assigned to groups (and Artifactory users); an Artifactory permission is split into one target per distinct action set |
+| Anonymous access | `public: true` | on the repositories the anonymous user can read; this makes them readable without signing in, and the report says so |
+
+Artifactory include patterns (Ant style) become a regular expression `path_pattern`. Nexus repository privileges for all repositories of a format become a `repository_filter` listing the repositories that exist now.
+
+Formats OpenArtifact does not have (Nexus bower, Artifactory puppet, ...) and repository types it cannot host, proxy or group are skipped and reported. Users managed by LDAP, SAML or another external realm are skipped as well: they are created on their first SSO login.
+
+### What is skipped rather than widened
+
+The mapping report marks each object `translated`, `approximated` or `skipped`, with the reasons. Where a permission cannot be expressed without granting more than the source did, the object is skipped, never loosened:
+
+- Artifactory permissions with exclude patterns (a regular expression cannot express an exclusion);
+- Nexus content-selector privileges (CSEL expressions);
+- Nexus application, script and non-`nexus:*` wildcard privileges, which govern the Nexus server itself.
+
+Recreate those by hand, with narrower include patterns or an explicit `path_pattern`. Cleanup policies and quotas are not read (Nexus has no public API for them); the report names the Nexus cleanup policies attached to a repository, and an Artifactory `maxUniqueSnapshots` becomes a cleanup policy that is switched off, for you to review.
+
 ## Not imported
 
-- Proxy, group and virtual repositories (see above).
+- Proxy, group and virtual repositories by `oa import`: their definitions come with `oa import config` ([above](#migrating-the-configuration)).
 - Repository metadata is regenerated, not copied: Maven checksum files and `maven-metadata.xml` are rebuilt by the server; apt `dists/` and yum `repodata/` indexes are rebuilt and signed with OpenArtifact's single global GPG key. Clients must trust that key instead of the old repository key (see [signing](../security/signing.md)).
 - Only the `latest` npm dist-tag is derived; other dist-tags are not copied. Cargo yanked state, RubyGems yanked gems and Conan 1 packages are not imported.
-- Artifactory build-info, Nexus tags, users, permissions, cleanup policies, release bundles and other server configuration.
+- Artifactory build-info, Nexus tags, release bundles and the server configuration `oa import config` does not read ([above](#what-is-skipped-rather-than-widened)): the mapping report lists what is not carried over.
 
 ## Server contract
 

@@ -1,0 +1,9 @@
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata:
+  name: libs-release-local
+spec:
+  description: Released builds
+  format: maven
+  public: true
+  repo_type: hosted
