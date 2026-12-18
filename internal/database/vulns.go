@@ -434,32 +434,45 @@ func (p *VulnStore) writeVulnScanResult(
 		scannedAt = sql.NullTime{Time: *result.ScannedAt, Valid: true}
 	}
 
+	// A start based on a version it read only updates that row: an UPDATE
+	// re-checks a row a concurrent delete removed and leaves it gone, where an
+	// INSERT whose snapshot still showed it would create the scan again. Any
+	// other write inserts, or upserts unless it is a start that read no row.
 	err = p.db.QueryRowContext(ctx, `
-		WITH ref AS (
+		WITH versioned AS (
+			UPDATE scan_jobs sj SET status = $4, error_message = NULLIF($5, ''), completed_at = $6,
+				scan_attempt_id = NULLIF($20, '')::uuid, updated_at = now(),
+				-- The lease of a new attempt counts from its start (abandoned, ListVulnRescans).
+				attempt_started_at = CASE WHEN NULLIF($20, '') IS NOT NULL THEN now() END,
+				-- A new attempt reads the newest SBOM: an earlier request for a rescan is met.
+				rescan_requested = false
+			FROM artifact_refs ref
+			WHERE $21::boolean AND $22::timestamptz IS NOT NULL
+			  AND ref.id = sj.artifact_ref_id AND ref.repository_id = $1 AND ref.artifact_path = $2
+			  AND sj.scan_type = 'vuln' AND sj.scanner = $3::text AND sj.updated_at = $22
+			RETURNING sj.id
+		), ref AS (
 			INSERT INTO artifact_refs (repository_id, artifact_path, format)
-			VALUES ($1, $2, COALESCE((SELECT format FROM repositories WHERE id = $1), 'unknown'))
+			SELECT $1, $2, COALESCE((SELECT format FROM repositories WHERE id = $1), 'unknown')
+			WHERE NOT $21::boolean OR $22::timestamptz IS NULL
 			ON CONFLICT (repository_id, artifact_path) DO UPDATE SET artifact_path = EXCLUDED.artifact_path
 			RETURNING id
-		), job AS (
+		), inserted AS (
 			INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, error_message, completed_at, scan_attempt_id,
 				attempt_started_at)
 			SELECT ref.id, 'vuln', $3::text, $4, NULLIF($5, ''), $6, NULLIF($20, '')::uuid,
 				CASE WHEN NULLIF($20, '') IS NOT NULL THEN now() END
 			FROM ref
-			WHERE NOT $21::boolean OR $22::timestamptz IS NULL OR EXISTS (
-				SELECT 1 FROM scan_jobs existing
-				WHERE existing.artifact_ref_id = ref.id AND existing.scan_type = 'vuln'
-				  AND existing.scanner = $3::text AND existing.updated_at = $22
-			)
 			ON CONFLICT (artifact_ref_id, scan_type, scanner) DO UPDATE SET
 				status = EXCLUDED.status, error_message = EXCLUDED.error_message,
 				completed_at = EXCLUDED.completed_at, scan_attempt_id = EXCLUDED.scan_attempt_id, updated_at = now(),
-				-- The lease of a new attempt counts from its start (abandoned, ListVulnRescans).
 				attempt_started_at = EXCLUDED.attempt_started_at,
-				-- A new attempt reads the newest SBOM: an earlier request for a rescan is met.
 				rescan_requested = false
-			WHERE NOT $21::boolean OR ($22::timestamptz IS NOT NULL AND scan_jobs.updated_at = $22)
+			-- A start that read no row is a conflict when one exists now.
+			WHERE NOT $21::boolean
 			RETURNING id
+		), job AS (
+			SELECT id FROM versioned UNION ALL SELECT id FROM inserted
 		)
 		INSERT INTO vuln_results (scan_job_id, vulnerabilities, vuln_count, critical_count, high_count, medium_count, low_count,
 			quarantined, package_name, package_version, ecosystem, failed_scanners, kev_count, max_epss)
