@@ -29,6 +29,28 @@ export async function retryOn429<T>(fn: () => Promise<T>, sleep: Sleep = wait): 
   }
 }
 
+// While a 429's Retry-After runs, every paced request waits for it instead of retrying on its own timer. The server's
+// token bucket refills at a steady rate, so uncoordinated retries wake together, a few win the refilled tokens and the
+// rest burn their retries; a shared pause lets them go in the order they failed.
+let pause: Promise<void> | null = null
+
+async function attempt<T>(fn: () => Promise<T>, sleep: Sleep): Promise<T> {
+  for (let retries = 0; ; retries++) {
+    while (pause) await pause
+    try {
+      return await fn()
+    } catch (err) {
+      if (!(err instanceof ApiError) || err.status !== 429 || retries >= MAX_RETRIES) throw err
+      if (!pause) {
+        const p = sleep(Math.min(err.retryAfter ?? 1, MAX_WAIT_SECONDS) * 1000).finally(() => {
+          if (pause === p) pause = null
+        })
+        pause = p
+      }
+    }
+  }
+}
+
 let active = 0
 const waiting: (() => void)[] = []
 
@@ -43,7 +65,7 @@ export async function paced<T>(fn: () => Promise<T>, sleep: Sleep = wait): Promi
     await new Promise<void>((resolve) => waiting.push(resolve))
   }
   try {
-    return await retryOn429(fn, sleep)
+    return await attempt(fn, sleep)
   } finally {
     const next = waiting.shift()
     if (next) next()
