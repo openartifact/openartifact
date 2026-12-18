@@ -749,10 +749,11 @@ func (p *VulnStore) UpdateVulnScanResultForAttempt(ctx context.Context, result *
 // an artifact (the digest gate, the SBOM policy input). scan_jobs'
 // UNIQUE(artifact_ref_id, scan_type, scanner) allows more than one scanner
 // (osv/trivy/grype/...) to have scanned the same artifact, so this takes the
-// most recently created row that finished a scan (completed_at; a failed scan
-// too), and a row that never did (a first scan pending or running, a scan
-// DeferVulnScan recorded) only when there is no other: a scan that has not run
-// yet does not hide the evidence of another scanner.
+// row whose scan finished last (completed_at; a failed scan too: a rescan
+// reuses its row, so the creation time says nothing of when it last ran), and a
+// row that never did (a first scan pending or running, a scan DeferVulnScan
+// recorded) only when there is no other: a scan that has not run yet does not
+// hide the evidence of another scanner.
 func (p *VulnStore) GetVulnScanResult(ctx context.Context, repoID, artifactID string) (*models.VulnScanResult, error) {
 	result, err := scanVulnResult(p.db.QueryRowContext(ctx, `
 		SELECT `+vulnResultColumns+`
@@ -760,7 +761,7 @@ func (p *VulnStore) GetVulnScanResult(ctx context.Context, repoID, artifactID st
 		JOIN scan_jobs sj ON sj.id = vr.scan_job_id
 		JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
 		WHERE sj.scan_type = 'vuln' AND ref.repository_id = $1 AND ref.artifact_path = $2
-		ORDER BY sj.completed_at IS NULL, sj.created_at DESC
+		ORDER BY sj.completed_at DESC NULLS LAST, sj.created_at DESC, vr.id
 		LIMIT 1`,
 		repoID, artifactID,
 	))
