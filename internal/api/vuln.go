@@ -630,13 +630,31 @@ func (h *VulnHandler) handleQuarantine(w http.ResponseWriter, r *http.Request) {
 			quarantined, webhook.ScanKindVulnerability, updated.ArtifactID, updated.PackageName, updated.PackageVersion))
 	}
 
+	// The decision is committed: a failed read of the exploit signals must not
+	// answer it as failed, or the client, which takes back only the decisions it
+	// was answered (if_updated_at), could not undo it. The findings then carry
+	// the priority of their severity alone.
 	resp, err := h.scanResponse(ctx, updated)
 	if err != nil {
-		h.dbError(w, "quarantine vuln artifact: exploit signals", err)
-		return
+		h.log.Errorw("quarantine vuln artifact: exploit signals; answering without them", "error", err)
+
+		threshold := h.exploit.Threshold()
+		resp = vulnScanResultToMap(updated, unannotatedFindings(updated.Vulnerabilities, threshold), threshold)
 	}
 
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// unannotatedFindings are vulns without exploit signals: each with the priority
+// of its severity.
+func unannotatedFindings(vulns []models.Vulnerability, threshold float64) []exploit.Vulnerability {
+	out := make([]exploit.Vulnerability, len(vulns))
+	for i, v := range vulns {
+		out[i] = exploit.Vulnerability{Vulnerability: v}
+		out[i].Priority = exploit.PriorityOf(v.Severity, v.CVSS, false, nil, threshold)
+	}
+
+	return out
 }
 
 // handleDeleteScan deletes a vulnerability scan result.
