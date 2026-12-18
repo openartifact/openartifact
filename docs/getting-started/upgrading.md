@@ -222,6 +222,19 @@ An older binary does not refuse a database with newer migrations, because it onl
 
 Newest first. Each version starts with **What you must do**; the text below it lists the details. When you skip versions, read every section between yours and the target.
 
+### Unreleased
+
+**What you must do**
+
+- Before you upgrade, look for two kinds of proxy repositories: those with upstream credentials and an `http://` `upstream_url` that is not a loopback address, and docker proxies of an `http://` registry that asks for a token.
+- After the upgrade these proxies stop fetching from their upstream. They serve what they have cached, and the server log names the reason. Switch each one to `https`, or remove credentials it does not need.
+- Changing the upstream URL or credentials clears the proxy's cache, except a raw proxy's retained files. Make the change when that cache can be filled again.
+
+**Changes.**
+
+- **Upstream credentials need `https`.** Creating a proxy with credentials and an `http://` `upstream_url` that is not a loopback address is refused with `400`. So is an update that sends `upstream_url`, `upstream_username` or `upstream_password` and leaves that combination ([#627](https://github.com/openartifact/openartifact/pull/627)). See [Upstream URL and credentials](../repositories/hosted-proxy-group.md#upstream-url-and-credentials).
+- **No credentials over plain `http`.** The proxy never sends credentials or a registry token over plain `http` to an address that is not loopback, also after a redirect.
+
 ### 0.29.0
 
 **What you must do**

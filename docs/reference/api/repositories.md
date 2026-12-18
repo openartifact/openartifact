@@ -109,9 +109,9 @@ Create a new repository (admin only)
 | `sign_packages` | boolean | no | Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed. |
 | `skip_metadata_only_findings` | boolean | no | Proxy repositories only (400 validation_failed otherwise when true). When true, a package version whose cache holds only metadata files (a Maven version with a .pom and no other file) gets no vulnerability finding; an existing finding of such a version is closed. Changing it re-matches the findings of the repository's ecosystem. |
 | `trash_retention_days` | integer | no | Days a deleted item (or the repository itself) stays restorable in the trash before the retention purge removes it. null/absent = the server default (TRASH_RETENTION_DAYS); 0 = no trash, deletes are immediate and permanent. Nullable. Minimum: 0. Maximum: 36500. |
-| `upstream_password` | string | no | - |
-| `upstream_url` | string | no | Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy. |
-| `upstream_username` | string | no | - |
+| `upstream_password` | string | no | See upstream_url: credentials need an https upstream. |
+| `upstream_url` | string | no | Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy. Upstream credentials need an https upstream_url: with upstream_username or upstream_password set, an http URL is rejected with 400 unless its host is a loopback address. |
+| `upstream_username` | string | no | See upstream_url: credentials need an https upstream. |
 
 **Responses**
 
@@ -2109,16 +2109,16 @@ Update repository configuration. Requires global admin, or the maintainer or own
 | `sign_packages` | boolean | no | Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed. |
 | `skip_metadata_only_findings` | boolean | no | Proxy repositories only (400 validation_failed otherwise when true). When true, a package version whose cache holds only metadata files (a Maven version with a .pom and no other file) gets no vulnerability finding; an existing finding of such a version is closed. Changing it re-matches the findings of the repository's ecosystem. |
 | `trash_retention_days` | integer | no | Absent leaves it unchanged; an explicit null resets it to the server default; 0..36500 sets it (0 = no trash). Nullable. Minimum: 0. Maximum: 36500. |
-| `upstream_password` | string | no | - |
-| `upstream_url` | string | no | - |
-| `upstream_username` | string | no | - |
+| `upstream_password` | string | no | See upstream_url: credentials need an https upstream. |
+| `upstream_url` | string | no | Upstream credentials need an https upstream_url: a request that sends upstream_url, upstream_username or upstream_password and leaves the repository with credentials and an http URL whose host is not a loopback address is rejected with 400. A request that sends none of the three is accepted for an existing proxy saved that way by an earlier version. |
+| `upstream_username` | string | no | See upstream_url: credentials need an https upstream. |
 
 **Responses**
 
 | Status | Description | Body |
 |---|---|---|
 | `200` | Repository updated | `application/json`: [Repository](schemas.md#repository) |
-| `400` | Invalid request (for example trash_retention_days out of range) | - |
+| `400` | Invalid request (for example trash_retention_days out of range, or upstream credentials with a plain-http upstream_url) | - |
 | `403` | Admin access required | - |
 | `404` | Repository not found | - |
 

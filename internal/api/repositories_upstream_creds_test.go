@@ -16,6 +16,7 @@ import (
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/netutil"
 )
 
 type updateCapturingDB struct {
@@ -249,23 +250,33 @@ func TestUpstreamCredentialsNeedHTTPS(t *testing.T) {
 	t.Run("create", func(t *testing.T) {
 		for _, c := range []struct {
 			name, fields string
+			private      bool
 			want         int
 		}{
-			{"http with username and password", `"upstream_url":"http://93.184.216.34/repo/","upstream_username":"u","upstream_password":"p"`, http.StatusBadRequest},
-			{"http with a token", `"upstream_url":"http://93.184.216.34/repo/","upstream_password":"tok"`, http.StatusBadRequest},
-			{"http without credentials", `"upstream_url":"http://93.184.216.34/repo/"`, http.StatusCreated},
-			{"https with credentials", `"upstream_url":"https://93.184.216.34/repo/","upstream_username":"u","upstream_password":"p"`, http.StatusCreated},
+			{"http with username and password", `"upstream_url":"http://93.184.216.34/repo/","upstream_username":"u","upstream_password":"p"`, false, http.StatusBadRequest},
+			{"http with a token", `"upstream_url":"http://93.184.216.34/repo/","upstream_password":"tok"`, false, http.StatusBadRequest},
+			{"http without credentials", `"upstream_url":"http://93.184.216.34/repo/"`, false, http.StatusCreated},
+			{"https with credentials", `"upstream_url":"https://93.184.216.34/repo/","upstream_username":"u","upstream_password":"p"`, false, http.StatusCreated},
+			// A loopback upstream needs private upstreams allowed; its credentials
+			// never leave the machine.
+			{"loopback http with credentials", `"upstream_url":"http://127.0.0.1/repo/","upstream_username":"u","upstream_password":"p"`, true, http.StatusCreated},
 		} {
-			db := newProxyGroupDB()
-			rw := createRepo(t, db, `{"name":"p","format":"maven","repo_type":"proxy",`+c.fields+`}`)
+			t.Run(c.name, func(t *testing.T) {
+				if c.private {
+					t.Setenv(netutil.EnvAllowPrivate, "true")
+				}
 
-			if rw.Code != c.want {
-				t.Errorf("%s: status %d, want %d; body %s", c.name, rw.Code, c.want, rw.Body.String())
-			}
+				db := newProxyGroupDB()
+				rw := createRepo(t, db, `{"name":"p","format":"maven","repo_type":"proxy",`+c.fields+`}`)
 
-			if c.want == http.StatusBadRequest && (db.created != nil || !strings.Contains(rw.Body.String(), refused)) {
-				t.Errorf("%s: created %v, body %s", c.name, db.created != nil, rw.Body.String())
-			}
+				if rw.Code != c.want {
+					t.Errorf("status %d, want %d; body %s", rw.Code, c.want, rw.Body.String())
+				}
+
+				if c.want == http.StatusBadRequest && (db.created != nil || !strings.Contains(rw.Body.String(), refused)) {
+					t.Errorf("created %v, body %s", db.created != nil, rw.Body.String())
+				}
+			})
 		}
 	})
 
@@ -296,16 +307,19 @@ func TestUpstreamCredentialsNeedHTTPS(t *testing.T) {
 			{"legacy: new password", legacy, `{"upstream_password":"p"}`, http.StatusBadRequest},
 			{"legacy: moved to https", legacy, `{"upstream_url":"https://93.184.216.34/maven","upstream_password":"p"}`, http.StatusOK},
 			{"legacy: unrelated field", legacy, `{"description":"x"}`, http.StatusOK},
+			{"legacy: same url sent again", legacy, `{"upstream_url":"http://93.184.216.34/maven"}`, http.StatusBadRequest},
 		} {
-			rw, saved := patchProxyRepo(t, c.repo(), c.body)
+			t.Run(c.name, func(t *testing.T) {
+				rw, saved := patchProxyRepo(t, c.repo(), c.body)
 
-			if rw.Code != c.want {
-				t.Errorf("%s: status %d, want %d; body %s", c.name, rw.Code, c.want, rw.Body.String())
-			}
+				if rw.Code != c.want {
+					t.Errorf("status %d, want %d; body %s", rw.Code, c.want, rw.Body.String())
+				}
 
-			if c.want == http.StatusBadRequest && (saved != nil || !strings.Contains(rw.Body.String(), refused)) {
-				t.Errorf("%s: saved %v, body %s", c.name, saved != nil, rw.Body.String())
-			}
+				if c.want == http.StatusBadRequest && (saved != nil || !strings.Contains(rw.Body.String(), refused)) {
+					t.Errorf("saved %v, body %s", saved != nil, rw.Body.String())
+				}
+			})
 		}
 	})
 }

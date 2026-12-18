@@ -994,6 +994,7 @@ func (h *RepositoriesHandler) createRepository(
 			writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamCredsPlainHTTP)
 			return
 		}
+
 		repo.CacheTTLSeconds = ttl
 		repo.NegativeCacheTTLSeconds = negTTL
 		repo.MaxStaleSeconds = maxStale
@@ -1373,9 +1374,9 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		repo.UpstreamPasswordEnc = enc
 	}
 
-	// Checked only when the request changes the upstream settings, so a proxy
-	// saved before this rule can still be edited otherwise (the proxy refuses
-	// to send its credentials over plain http meanwhile).
+	// Checked only when the request sends an upstream field, so a proxy saved
+	// before this rule can still be edited otherwise (the proxy refuses to send
+	// its credentials over plain http meanwhile).
 	upstreamChanged := body.UpstreamURL != nil || body.UpstreamUsername != nil || body.UpstreamPassword != nil
 	if upstreamChanged && upstreamCredsOverPlainHTTP(repo) {
 		writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamCredsPlainHTTP)
