@@ -60,7 +60,8 @@ type VulnStore interface {
 	DeferVulnScan(ctx context.Context, repoID, artifactID, scanner, packageName, ecosystem string) error
 	ListVulnRescans(ctx context.Context, ecosystem string, abandonedBefore time.Time, limit int) ([]models.VulnRescanTarget, error)
 	// LockVulnScanAttempt returns the release of the lock and whether it was
-	// acquired.
+	// acquired: not while another process holds it, nor while the locks held
+	// already take their share of the connection pool.
 	LockVulnScanAttempt(ctx context.Context, attemptID string) (func(), bool, error)
 	VulnScanOverviewSummary(ctx context.Context, repoName string) (*models.VulnScanSummary, error)
 }

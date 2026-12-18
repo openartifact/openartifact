@@ -573,14 +573,37 @@ func (p *VulnStore) PendingVulnRescan(ctx context.Context, resultID string) (boo
 // scan of attemptID, held on a pinned connection until release is called or the
 // session ends (the process stopped). acquired is false while another process
 // runs that attempt: a scan request delivered twice (its claim lapsed while the
-// scan ran) does not run the scan twice.
+// scan ran) does not run the scan twice. The pinned connection takes one of the
+// lock slots (see core.lockSlots) for as long as the lock is held, so that the
+// scans holding one never pin every connection their results are written
+// through; acquired is false, without waiting, when every slot is taken.
 func (p *VulnStore) LockVulnScanAttempt(ctx context.Context, attemptID string) (func(), bool, error) {
-	release, acquired, err := pglock.Try(ctx, p.db, "vuln-scan-attempt:"+attemptID)
-	if err != nil {
-		return release, false, fmt.Errorf("lock vuln scan attempt: %w", err)
+	freeSlot := func() {}
+
+	if p.lockSlots != nil {
+		select {
+		case p.lockSlots <- struct{}{}:
+			freeSlot = func() { <-p.lockSlots }
+		default:
+			return func() {}, false, nil
+		}
 	}
 
-	return release, acquired, nil
+	release, acquired, err := pglock.Try(ctx, p.db, "vuln-scan-attempt:"+attemptID)
+	if err != nil || !acquired {
+		freeSlot()
+
+		if err != nil {
+			return release, false, fmt.Errorf("lock vuln scan attempt: %w", err)
+		}
+
+		return release, false, nil
+	}
+
+	return func() {
+		release()
+		freeSlot()
+	}, true, nil
 }
 
 // DeleteVulnScanResultForAttempt removes a result only when attemptID still

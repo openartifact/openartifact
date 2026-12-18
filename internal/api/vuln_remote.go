@@ -158,7 +158,9 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 	// One process runs an attempt: a request claimed again while its scan still
 	// runs elsewhere (the claim lapsed: a database outage, a paused process)
 	// waits for a later claim, which finds the scan over, or, when that process
-	// stopped, its lock gone and the attempt to resume.
+	// stopped, its lock gone and the attempt to resume. A lock refused because
+	// the scans running here hold their share of the connection pool is retried
+	// the same way, so their results keep a connection to be written with.
 	unlock, locked, err := h.db.LockVulnScanAttempt(ctx, req.AttemptID)
 	if err != nil || !locked {
 		h.freeScanSlot()
