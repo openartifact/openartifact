@@ -18,7 +18,7 @@ Pick one with `STORAGE_BACKEND` (or `storage.type`). `STORAGE_TYPE` is accepted 
 | `s3` | AWS S3 or any S3-compatible endpoint (Ceph, MinIO and so on) |
 | `garage`, `seaweedfs` | The S3 backend with path-style addressing forced on |
 | `gcs` | Google Cloud Storage through its S3-compatible XML API (`https://storage.googleapis.com`) with HMAC keys |
-| `azure` | Azure Blob Storage REST API with the account's Shared Key |
+| `azure` | Azure Blob Storage REST API, authenticated with the account's Shared Key or Microsoft Entra ID (see [Azure authentication](#azure-authentication)) |
 | `oci` | An OCI registry (Distribution spec v1.1) used as a blob store |
 | `github-actions` | GitHub Actions Cache v2 for ephemeral CI; see [setup and limitations](github-actions-cache.md) |
 
@@ -80,7 +80,13 @@ Defaults: type `filesystem`, bucket `artifacts`, region `us-east-1`, path `/var/
 | `OPENARTIFACT_GCS_HMAC_KEY` | `gcsHmacKey` | gcs | required |
 | `OPENARTIFACT_GCS_HMAC_SECRET` | `gcsHmacSecret` | gcs | required |
 | `OPENARTIFACT_AZURE_ACCOUNT_NAME` | `azureAccountName` | azure | required |
-| `OPENARTIFACT_AZURE_ACCOUNT_KEY` | `azureAccountKey` | azure | required, base64 as shown by Azure |
+| `OPENARTIFACT_AZURE_AUTH` | `azureAuth` | azure | `shared_key` (default), `entra`, `client_secret`, `workload_identity` or `managed_identity`; see [Azure authentication](#azure-authentication) |
+| `OPENARTIFACT_AZURE_ACCOUNT_KEY` | `azureAccountKey` | azure | required with `shared_key`, base64 as shown by Azure; refused with the Entra modes |
+| `OPENARTIFACT_AZURE_TENANT_ID` | `azureTenantId` | azure | Entra tenant (`client_secret`, `workload_identity`); falls back to `AZURE_TENANT_ID` |
+| `OPENARTIFACT_AZURE_CLIENT_ID` | `azureClientId` | azure | app registration client id, or the client id of a user-assigned managed identity; falls back to `AZURE_CLIENT_ID` |
+| `OPENARTIFACT_AZURE_CLIENT_SECRET` | `azureClientSecret` | azure | app registration secret; falls back to `AZURE_CLIENT_SECRET` |
+| `OPENARTIFACT_AZURE_FEDERATED_TOKEN_FILE` | `azureFederatedTokenFile` | azure | projected service account token of workload identity; falls back to `AZURE_FEDERATED_TOKEN_FILE` |
+| `OPENARTIFACT_AZURE_AUTHORITY_HOST` | `azureAuthorityHost` | azure | Entra authority of a sovereign cloud; falls back to `AZURE_AUTHORITY_HOST`, then `https://login.microsoftonline.com` |
 | `OPENARTIFACT_AZURE_CONTAINER_NAME` | `azureContainerName` | azure | required |
 | `OPENARTIFACT_AZURE_ENDPOINT` | `azureEndpoint` | azure | blob service URL for Azurite or a sovereign cloud; empty means `https://<account>.blob.core.windows.net`. With Azurite use `http://host:10000/devstoreaccount1` |
 | `STORAGE_OCI_USERNAME` | `ociUsername` | oci | Basic auth, sent only to the registry host |
@@ -91,6 +97,24 @@ Defaults: type `filesystem`, bucket `artifacts`, region `us-east-1`, path `/var/
 | `STORAGE_PRESIGN_*`, `STORAGE_S3_PRESIGN_TTL` | `presign*` | s3, gcs | presigned URLs; see [Presigned URL settings](#presigned-url-settings) |
 
 Azure and OCI clients use a 30 s HTTP timeout.
+
+#### Azure authentication
+
+`azureAuth` selects how OpenArtifact authenticates to the Blob service:
+
+| `azureAuth` | Credential |
+|---|---|
+| `shared_key` (default) | The account key (`azureAccountKey`). Presigned URLs are service SAS signed with it |
+| `entra` | The first credential that is configured: a client secret, then workload identity, then managed identity |
+| `client_secret` | An Entra app registration: `azureTenantId`, `azureClientId`, `azureClientSecret` |
+| `workload_identity` | A federated token (AKS workload identity, or any OIDC token): `azureTenantId`, `azureClientId`, `azureFederatedTokenFile`. The file is read again at every token refresh, so the kubelet's rotation is picked up |
+| `managed_identity` | The instance metadata service of a VM or AKS node, or the App Service / Functions identity endpoint (`IDENTITY_ENDPOINT`, `IDENTITY_HEADER`). `azureClientId` selects a user-assigned identity; empty uses the system-assigned one |
+
+The Entra modes take no account key (setting one is refused at startup). Tenant, client id, client secret, token file and authority default to the standard `AZURE_TENANT_ID`, `AZURE_CLIENT_ID`, `AZURE_CLIENT_SECRET`, `AZURE_FEDERATED_TOKEN_FILE` and `AZURE_AUTHORITY_HOST` environment variables, which the AKS workload identity webhook injects into annotated pods, so on AKS `azureAuth: entra` needs nothing else. Tokens are cached and renewed five minutes before they expire.
+
+Grant the identity the **Storage Blob Data Contributor** role on the storage account or the container. That role includes the permission to request a user delegation key, which OpenArtifact uses to sign presigned download and upload URLs (SAS) instead of the account key. The key is cached and renewed on demand, and every URL expires before its key does. Without that permission presigning fails and downloads are streamed by the server instead.
+
+Backends created through the admin API (`/api/v1/admin/storage`) keep using the account key.
 
 ### Credentials
 
@@ -327,7 +351,7 @@ Files up to 5 GiB use one `PUT`. Larger files, up to 5 TiB, use a [multipart upl
 |---|---|---|
 | `s3`, `garage`, `seaweedfs` | presigned `PUT` (SigV4) | multipart through S3 `UploadPart`; promoting an object above 4 GiB uses `UploadPartCopy` because `CopyObject` refuses sources above 5 GiB |
 | `gcs` | presigned `PUT` through the S3-compatible API | same code path as S3; parts are not verifiable against the real service here |
-| `azure` | service SAS `PUT` (block blob) | Azure limits a single `PUT` to 5000 MiB, so larger files must use multipart (staged blocks, committed at `complete`). `azureEndpoint` points at Azurite or a sovereign cloud |
+| `azure` | service SAS (user delegation SAS with Entra ID) `PUT` (block blob) | Azure limits a single `PUT` to 5000 MiB, so larger files must use multipart (staged blocks, committed at `complete`). `azureEndpoint` points at Azurite or a sovereign cloud |
 | `filesystem` | short-lived HMAC-signed URL served by OpenArtifact itself | the URL uses the request origin, so the client must reach OpenArtifact at the address it called (an explicit `BASE_URL` overrides it); staging lives in `<path>/staging` |
 | `oci` (registry) | the same HMAC-signed URL | staging spool in `stagingPath` (`STORAGE_STAGING_PATH`, required: startup fails without it while uploads are relayed); the verified blob is then pushed to the registry |
 

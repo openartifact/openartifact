@@ -171,7 +171,13 @@ Backends: `filesystem`, `s3`, `gcs`, `azure`, `garage`, `seaweedfs`, `oci`. `gar
 | `OPENARTIFACT_GCS_HMAC_KEY` | `gcsHmacKey` | empty | GCS HMAC access key (required for `gcs`) |
 | `OPENARTIFACT_GCS_HMAC_SECRET` | `gcsHmacSecret` | empty | GCS HMAC secret (**secret**) |
 | `OPENARTIFACT_AZURE_ACCOUNT_NAME` | `azureAccountName` | empty | Azure storage account |
-| `OPENARTIFACT_AZURE_ACCOUNT_KEY` | `azureAccountKey` | empty | Azure account key (**secret**) |
+| `OPENARTIFACT_AZURE_AUTH` | `azureAuth` | `shared_key` | Azure authentication: `shared_key`, `entra`, `client_secret`, `workload_identity` or `managed_identity`; see [Azure authentication](../operations/storage.md#azure-authentication) |
+| `OPENARTIFACT_AZURE_ACCOUNT_KEY` | `azureAccountKey` | empty | Azure account key (**secret**; `shared_key` only) |
+| `OPENARTIFACT_AZURE_TENANT_ID` | `azureTenantId` | empty | Entra tenant; falls back to `AZURE_TENANT_ID` |
+| `OPENARTIFACT_AZURE_CLIENT_ID` | `azureClientId` | empty | Entra app registration or user-assigned managed identity client id; falls back to `AZURE_CLIENT_ID` |
+| `OPENARTIFACT_AZURE_CLIENT_SECRET` | `azureClientSecret` | empty | Entra client secret (**secret**); falls back to `AZURE_CLIENT_SECRET` |
+| `OPENARTIFACT_AZURE_FEDERATED_TOKEN_FILE` | `azureFederatedTokenFile` | empty | Workload identity token file; falls back to `AZURE_FEDERATED_TOKEN_FILE` |
+| `OPENARTIFACT_AZURE_AUTHORITY_HOST` | `azureAuthorityHost` | empty | Entra authority of a sovereign cloud; falls back to `AZURE_AUTHORITY_HOST`, then `https://login.microsoftonline.com` |
 | `OPENARTIFACT_AZURE_CONTAINER_NAME` | `azureContainerName` | empty | Azure container |
 | `OPENARTIFACT_AZURE_ENDPOINT` | `azureEndpoint` | empty | Azure blob service URL (Azurite, sovereign clouds); empty uses `https://<account>.blob.core.windows.net` |
 | `STORAGE_STAGING_PATH` | `stagingPath` | empty | Spool directory for server-relayed presigned uploads on `oci` storage; required (persistent) while uploads are relayed, it also holds the relay signing key |
@@ -422,7 +428,13 @@ An optional second copy of every blob on another backend, with read fallback and
 | `OPENARTIFACT_STORAGE_REPLICA_GCS_HMAC_KEY` | `gcsHmacKey` | empty | GCS HMAC access key |
 | `OPENARTIFACT_STORAGE_REPLICA_GCS_HMAC_SECRET` | `gcsHmacSecret` | empty | GCS HMAC secret (**secret**) |
 | `OPENARTIFACT_STORAGE_REPLICA_AZURE_ACCOUNT_NAME` | `azureAccountName` | empty | Azure storage account |
+| `OPENARTIFACT_STORAGE_REPLICA_AZURE_AUTH` | `azureAuth` | `shared_key` | Azure authentication, as for the primary store |
 | `OPENARTIFACT_STORAGE_REPLICA_AZURE_ACCOUNT_KEY` | `azureAccountKey` | empty | Azure account key (**secret**) |
+| `OPENARTIFACT_STORAGE_REPLICA_AZURE_TENANT_ID` | `azureTenantId` | empty | Entra tenant |
+| `OPENARTIFACT_STORAGE_REPLICA_AZURE_CLIENT_ID` | `azureClientId` | empty | Entra client id |
+| `OPENARTIFACT_STORAGE_REPLICA_AZURE_CLIENT_SECRET` | `azureClientSecret` | empty | Entra client secret (**secret**) |
+| `OPENARTIFACT_STORAGE_REPLICA_AZURE_FEDERATED_TOKEN_FILE` | `azureFederatedTokenFile` | empty | Workload identity token file |
+| `OPENARTIFACT_STORAGE_REPLICA_AZURE_AUTHORITY_HOST` | `azureAuthorityHost` | empty | Entra authority of a sovereign cloud |
 | `OPENARTIFACT_STORAGE_REPLICA_AZURE_CONTAINER_NAME` | `azureContainerName` | empty | Azure container |
 | `OPENARTIFACT_STORAGE_REPLICA_AZURE_ENDPOINT` | `azureEndpoint` | empty | Blob service URL for Azurite or a sovereign cloud |
 | `OPENARTIFACT_STORAGE_REPLICA_OCI_USERNAME` | `ociUsername` | empty | OCI registry user |

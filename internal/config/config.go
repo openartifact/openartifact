@@ -727,7 +727,13 @@ func defaultConfig() *Config {
 			GCSHMACKey:               "",
 			GCSHMACSecret:            "",
 			AzureAccountName:         "",
+			AzureAuth:                "",
 			AzureAccountKey:          "",
+			AzureTenantID:            "",
+			AzureClientID:            "",
+			AzureClientSecret:        "",
+			AzureFederatedTokenFile:  "",
+			AzureAuthorityHost:       "",
 			AzureContainerName:       "",
 			AzureEndpoint:            "",
 			StagingPath:              "",
@@ -930,7 +936,13 @@ func applyEnvOverrides(cfg *Config) {
 	overrideString(&cfg.Storage.GCSHMACKey, "OPENARTIFACT_GCS_HMAC_KEY")
 	overrideString(&cfg.Storage.GCSHMACSecret, "OPENARTIFACT_GCS_HMAC_SECRET")
 	overrideString(&cfg.Storage.AzureAccountName, "OPENARTIFACT_AZURE_ACCOUNT_NAME")
+	overrideString(&cfg.Storage.AzureAuth, "OPENARTIFACT_AZURE_AUTH")
 	overrideString(&cfg.Storage.AzureAccountKey, "OPENARTIFACT_AZURE_ACCOUNT_KEY")
+	overrideString(&cfg.Storage.AzureTenantID, "OPENARTIFACT_AZURE_TENANT_ID")
+	overrideString(&cfg.Storage.AzureClientID, "OPENARTIFACT_AZURE_CLIENT_ID")
+	overrideString(&cfg.Storage.AzureClientSecret, "OPENARTIFACT_AZURE_CLIENT_SECRET")
+	overrideString(&cfg.Storage.AzureFederatedTokenFile, "OPENARTIFACT_AZURE_FEDERATED_TOKEN_FILE")
+	overrideString(&cfg.Storage.AzureAuthorityHost, "OPENARTIFACT_AZURE_AUTHORITY_HOST")
 	overrideString(&cfg.Storage.AzureContainerName, "OPENARTIFACT_AZURE_CONTAINER_NAME")
 	overrideString(&cfg.Storage.AzureEndpoint, "OPENARTIFACT_AZURE_ENDPOINT")
 	overrideString(&cfg.Storage.StagingPath, "STORAGE_STAGING_PATH")
