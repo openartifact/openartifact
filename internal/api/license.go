@@ -95,6 +95,8 @@ func (h *LicenseHandler) RegisterRoutes(authedRouter chi.Router) {
 	// Global policies (admin)
 	authedRouter.Get("/api/v1/admin/license/policies", h.handleListGlobalPolicies)
 	authedRouter.Post("/api/v1/admin/license/policies", h.handleCreateGlobalPolicy)
+	authedRouter.Put("/api/v1/admin/license/policies/{id}", h.handleUpdateGlobalPolicy)
+	authedRouter.Delete("/api/v1/admin/license/policies/{id}", h.handleDeleteGlobalPolicy)
 }
 
 // handleScan scans an artifact for licenses and evaluates policies.
@@ -404,13 +406,14 @@ func (b *licensePolicyPatch) apply(policy *models.LicensePolicy) string {
 
 // handleUpdatePolicy updates a license policy.
 func (h *LicenseHandler) handleUpdatePolicy(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-
-	policy, ok := h.repoPolicy(w, r, "update license policy")
-	if !ok {
-		return
+	if policy, ok := h.repoPolicy(w, r, "update license policy"); ok {
+		h.updatePolicy(w, r, policy)
 	}
+}
 
+// updatePolicy applies the patch body of r to policy, repository-scoped or
+// global, and answers with the stored policy.
+func (h *LicenseHandler) updatePolicy(w http.ResponseWriter, r *http.Request, policy *models.LicensePolicy) {
 	var body licensePolicyPatch
 	if err := decodeJSON(r, &body); err != nil {
 		writeBadJSON(w, err)
@@ -424,7 +427,7 @@ func (h *LicenseHandler) handleUpdatePolicy(w http.ResponseWriter, r *http.Reque
 
 	policy.UpdatedAt = time.Now()
 
-	if err := h.db.UpdateLicensePolicy(ctx, policy); err != nil {
+	if err := h.db.UpdateLicensePolicy(r.Context(), policy); err != nil {
 		h.dbError(w, "update license policy: db error", err)
 		return
 	}
@@ -436,11 +439,13 @@ func (h *LicenseHandler) handleUpdatePolicy(w http.ResponseWriter, r *http.Reque
 
 // handleDeletePolicy deletes a license policy.
 func (h *LicenseHandler) handleDeletePolicy(w http.ResponseWriter, r *http.Request) {
-	policy, ok := h.repoPolicy(w, r, "delete license policy")
-	if !ok {
-		return
+	if policy, ok := h.repoPolicy(w, r, "delete license policy"); ok {
+		h.deletePolicy(w, r, policy)
 	}
+}
 
+// deletePolicy deletes policy, repository-scoped or global, and answers 204.
+func (h *LicenseHandler) deletePolicy(w http.ResponseWriter, r *http.Request, policy *models.LicensePolicy) {
 	if err := h.db.DeleteLicensePolicy(r.Context(), policy.ID); err != nil {
 		h.dbError(w, "delete license policy: db error", err)
 		return
@@ -611,5 +616,41 @@ func licensePolicyToMap(policy *models.LicensePolicy) responses.LicensePolicyRes
 		CreatedAt:       formatTime(policy.CreatedAt),
 		UpdatedAt:       formatTime(policy.UpdatedAt),
 		RepositoryID:    policy.RepositoryID,
+	}
+}
+
+// globalPolicy resolves the global license policy {id} for an admin: 404 when
+// it does not exist or belongs to a repository (those are managed through the
+// repository-scoped endpoints).
+func (h *LicenseHandler) globalPolicy(w http.ResponseWriter, r *http.Request, op string) (*models.LicensePolicy, bool) {
+	if !h.adminGate(w, r) {
+		return nil, false
+	}
+
+	policy, ok := fetchByID(w, h.repoAccess, op+": db error getting policy", "license policy", urlparams.Vars(r)["id"],
+		func(id string) (*models.LicensePolicy, error) { return h.db.GetLicensePolicy(r.Context(), id) })
+	if !ok {
+		return nil, false
+	}
+
+	if policy.RepositoryID != nil {
+		writeError(w, http.StatusNotFound, "not_found", "license policy not found")
+		return nil, false
+	}
+
+	return policy, true
+}
+
+// handleUpdateGlobalPolicy updates a global license policy.
+func (h *LicenseHandler) handleUpdateGlobalPolicy(w http.ResponseWriter, r *http.Request) {
+	if policy, ok := h.globalPolicy(w, r, "update global license policy"); ok {
+		h.updatePolicy(w, r, policy)
+	}
+}
+
+// handleDeleteGlobalPolicy deletes a global license policy.
+func (h *LicenseHandler) handleDeleteGlobalPolicy(w http.ResponseWriter, r *http.Request) {
+	if policy, ok := h.globalPolicy(w, r, "delete global license policy"); ok {
+		h.deletePolicy(w, r, policy)
 	}
 }

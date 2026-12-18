@@ -21,6 +21,7 @@ export const DECLARATIVE_KINDS = [
   'Webhook',
   'StorageTier',
   'TierPolicy',
+  'LicensePolicy',
 ] as const
 
 export interface DeclarativeRequest {

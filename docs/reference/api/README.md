@@ -10,7 +10,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 REST API of the OpenArtifact artifact repository manager.
 
-This reference is generated from the embedded OpenAPI document `internal/api/openapi.json` and lists 341 endpoints in 32 tags. Authentication, token kinds, CSRF handling and worked examples are in the [REST API guide](../../integrations/api.md).
+This reference is generated from the embedded OpenAPI document `internal/api/openapi.json` and lists 343 endpoints in 32 tags. Authentication, token kinds, CSRF handling and worked examples are in the [REST API guide](../../integrations/api.md).
 
 ## Security
 
@@ -29,7 +29,7 @@ Unless an endpoint says otherwise, a request must satisfy one of: `bearerAuth` o
 
 | Tag | Endpoints | Description |
 |---|---|---|
-| [Admin](admin.md) | 50 | - |
+| [Admin](admin.md) | 52 | - |
 | [AI](ai.md) | 7 | - |
 | [Attestations](attestations.md) | 5 | - |
 | [Audit](audit.md) | 2 | - |
@@ -51,7 +51,7 @@ Unless an endpoint says otherwise, a request must satisfy one of: `bearerAuth` o
 | [Projects](projects.md) | 31 | - |
 | [Repositories](repositories.md) | 79 | - |
 | [SBOM](sbom.md) | 24 | - |
-| [Scanning](scanning.md) | 37 | - |
+| [Scanning](scanning.md) | 39 | - |
 | [Search](search.md) | 1 | - |
 | [Service accounts](service-accounts.md) | 5 | - |
 | [SSO](sso.md) | 13 | - |
