@@ -340,7 +340,9 @@ func TestRepoStatsSurviveAFailedCacheMeasurement(t *testing.T) {
 
 // During a rolling upgrade a replica of the release before cache sizes can claim a
 // proxy's marks: it stores every figure but the cache size and moves refreshed_at.
-// The next pass measures the cache instead of trusting the row for an hour.
+// The next pass measures the cache instead of trusting the row for an hour. The
+// first round is also what an upgrade leaves behind: a proxy's row, fresh, with
+// no measured size and no mark (migrations 037 and 038 seed none).
 func TestRepoStatsMeasureTheCacheAfterAnOldReplica(t *testing.T) {
 	f := newCatalogFixture(t)
 	proxy := seedRepo(t, f.db, "cache-rolling", "npm")
