@@ -169,12 +169,16 @@ async function copyPermalink(): Promise<void> {
 const changedTitle = (flag: boolean, version: string): string => tp(flag ? 'artifact.quarantine.done' : 'artifact.quarantine.released', { version })
 
 // What both the action and its Undo report first; true when there were failed writes. `undo` takes back the writes
-// that did land, so a partial failure still offers the way back.
-function reportFailed(out: { applied: number; failed: number; error?: unknown }, undo?: ToastAction): boolean {
+// that did land, so a partial failure still offers the way back. `kept` (Undo only) counts the results left alone
+// because they changed since: the error toast says so too, as no kept warning follows it.
+function reportFailed(out: { applied: number; failed: number; kept?: number; error?: unknown }, undo?: ToastAction): boolean {
   if (out.failed === 0) return false
+  const counts = { applied: formatNumber(out.applied), failed: formatNumber(out.failed) }
   toasts.push({
     level: 'error',
-    title: tp('artifact.quarantine.partial', { applied: formatNumber(out.applied), failed: formatNumber(out.failed) }),
+    title: out.kept
+      ? tp('artifact.quarantine.partialKept', { ...counts, kept: formatNumber(out.kept) })
+      : tp('artifact.quarantine.partial', counts),
     description: out.error instanceof Error ? out.error.message : undefined,
     action: undo,
   })

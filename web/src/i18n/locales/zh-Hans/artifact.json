@@ -45,6 +45,7 @@
   "artifact.quarantine.nothingQuarantined": "此版本没有已隔离的扫描结果。",
   "artifact.quarantine.failed": "无法更改隔离状态",
   "artifact.quarantine.partial": "已更改隔离状态：{applied} 项成功，{failed} 项失败",
+  "artifact.quarantine.partialKept": "已更改隔离状态：{applied} 项成功，{failed} 项失败，{kept} 项此后已更改而保持原样",
   "artifact.delete.title": "删除 {name} {version}？",
   "artifact.delete.busy": "正在删除…",
   "artifact.delete.permanent": "此仓库不保留回收站：该版本及其文件将被永久删除，客户端将无法再安装它。",

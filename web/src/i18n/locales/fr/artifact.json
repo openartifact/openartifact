@@ -45,6 +45,7 @@
   "artifact.quarantine.nothingQuarantined": "Cette version n'a aucun résultat d'analyse en quarantaine.",
   "artifact.quarantine.failed": "Impossible de modifier la quarantaine",
   "artifact.quarantine.partial": "Quarantaine modifiée pour {applied}, échec pour {failed}",
+  "artifact.quarantine.partialKept": "Quarantaine modifiée pour {applied}, échec pour {failed}, laissés tels quels car modifiés depuis : {kept}",
   "artifact.delete.title": "Supprimer {name} {version} ?",
   "artifact.delete.busy": "Suppression…",
   "artifact.delete.permanent": "Ce dépôt n'a pas de corbeille : la version et ses fichiers sont supprimés définitivement et les clients ne pourront plus l'installer.",

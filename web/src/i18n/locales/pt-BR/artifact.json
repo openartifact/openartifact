@@ -45,6 +45,7 @@
   "artifact.quarantine.nothingQuarantined": "Esta versão não tem resultados de varredura em quarentena.",
   "artifact.quarantine.failed": "Não foi possível alterar a quarentena",
   "artifact.quarantine.partial": "Quarentena alterada em {applied}, falhou em {failed}",
+  "artifact.quarantine.partialKept": "Quarentena alterada em {applied}, falhou em {failed}, deixados como estão porque mudaram desde então: {kept}",
   "artifact.delete.title": "Excluir {name} {version}?",
   "artifact.delete.busy": "Excluindo…",
   "artifact.delete.permanent": "Este repositório não mantém lixeira: a versão e seus arquivos são removidos permanentemente e os clientes não poderão mais instalá-la.",

@@ -336,6 +336,41 @@ describe('ArtifactPage', () => {
       wrapper.unmount()
     })
 
+    it('reports what an Undo left alone when some of its writes also failed', async () => {
+      serveImage(SCANNED)
+      const base = fetchSpy.getMockImplementation()!
+      const held = ['s-back', 's-decided', 's-broken'].map((id) => ({ id, artifact_id: SCANNED, quarantined: true }))
+      let undoing = false
+      fetchSpy.mockImplementation((async (input: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          const id = held.find((s) => String(input).includes(s.id))!.id
+          if (undoing && id === 's-decided') return json({ error: 'changed', code: 'scan_changed' }, 409)
+          if (undoing && id === 's-broken') return json({ error: 'boom', code: 'internal' }, 500)
+          return json({ id, artifact_id: SCANNED, quarantined: undoing, updated_at: `released-${id}` })
+        }
+        if (String(input).endsWith('/vuln/scans')) return json({ scans: held })
+        if (/\/(license|secrets)\/scans(\?|$)/.test(String(input))) return json({ scans: [] })
+        return base(input, init)
+      }) as typeof fetch)
+      const { wrapper } = await mountAt(url, true)
+      await wrapper.get('[data-testid=artifact-menu]').trigger('click')
+      await flushPromises()
+      document.body.querySelector<HTMLElement>('[data-testid=action-quarantine]')!.click()
+      await flushPromises()
+
+      undoing = true
+      useToastStore().queue.at(-1)!.action!.run()
+      await flushPromises()
+      const toasts = useToastStore().queue
+      expect(toasts.at(-1)).toMatchObject({
+        level: 'error',
+        title: 'Quarantine changed for 1 scan results, 1 failed, 1 left alone because they changed since',
+      })
+      // The error path still ends the report: no kept warning or success after it.
+      expect(toasts.filter((t) => t.title === 'Undo left newer changes in place')).toHaveLength(0)
+      wrapper.unmount()
+    })
+
     it('is the normal page while the tag still points to the digest', async () => {
       serveImage(SCANNED)
       const { wrapper } = await mountAt(url, true)

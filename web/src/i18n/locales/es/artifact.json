@@ -45,6 +45,7 @@
   "artifact.quarantine.nothingQuarantined": "Esta versión no tiene resultados de análisis en cuarentena.",
   "artifact.quarantine.failed": "No se pudo cambiar la cuarentena",
   "artifact.quarantine.partial": "Cuarentena cambiada en {applied}, fallida en {failed}",
+  "artifact.quarantine.partialKept": "Cuarentena cambiada en {applied}, fallida en {failed}, sin tocar porque cambiaron desde entonces: {kept}",
   "artifact.delete.title": "¿Eliminar {name} {version}?",
   "artifact.delete.busy": "Eliminando…",
   "artifact.delete.permanent": "Este repositorio no tiene papelera: la versión y sus archivos se eliminan de forma permanente y los clientes ya no podrán instalarla.",

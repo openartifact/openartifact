@@ -45,6 +45,7 @@
   "artifact.quarantine.nothingQuarantined": "This version has no quarantined scan results.",
   "artifact.quarantine.failed": "Quarantine could not be changed",
   "artifact.quarantine.partial": "Quarantine changed for {applied} scan results, {failed} failed",
+  "artifact.quarantine.partialKept": "Quarantine changed for {applied} scan results, {failed} failed, {kept} left alone because they changed since",
   "artifact.delete.title": "Delete {name} {version}?",
   "artifact.delete.busy": "Deleting…",
   "artifact.delete.permanent": "This repository keeps no trash: the version and its files are removed permanently and clients can no longer install it.",

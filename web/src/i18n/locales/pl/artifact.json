@@ -45,6 +45,7 @@
   "artifact.quarantine.nothingQuarantined": "Ta wersja nie ma wyników skanowania w kwarantannie.",
   "artifact.quarantine.failed": "Nie udało się zmienić kwarantanny",
   "artifact.quarantine.partial": "Kwarantanna zmieniona: {applied}, błędy: {failed}",
+  "artifact.quarantine.partialKept": "Kwarantanna zmieniona: {applied}, błędy: {failed}, pozostawione bez zmian, bo zmieniono je w międzyczasie: {kept}",
   "artifact.delete.title": "Usunąć {name} {version}?",
   "artifact.delete.busy": "Usuwanie…",
   "artifact.delete.permanent": "To repozytorium nie ma kosza: wersja i jej pliki zostaną usunięte trwale, a klienci nie będą mogli jej zainstalować.",

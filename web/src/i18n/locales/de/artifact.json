@@ -45,6 +45,7 @@
   "artifact.quarantine.nothingQuarantined": "Diese Version hat keine Scan-Ergebnisse in Quarantäne.",
   "artifact.quarantine.failed": "Quarantäne konnte nicht geändert werden",
   "artifact.quarantine.partial": "Quarantäne geändert für {applied}, fehlgeschlagen für {failed}",
+  "artifact.quarantine.partialKept": "Quarantäne geändert für {applied}, fehlgeschlagen für {failed}, unverändert gelassen, weil seitdem geändert: {kept}",
   "artifact.delete.title": "{name} {version} löschen?",
   "artifact.delete.busy": "Wird gelöscht…",
   "artifact.delete.permanent": "Dieses Repository hat keinen Papierkorb: Die Version und ihre Dateien werden endgültig entfernt, und Clients können sie nicht mehr installieren.",

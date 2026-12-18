@@ -45,6 +45,7 @@
   "artifact.quarantine.nothingQuarantined": "Questa versione non ha risultati di scansione in quarantena.",
   "artifact.quarantine.failed": "Impossibile modificare la quarantena",
   "artifact.quarantine.partial": "Quarantena modificata per {applied}, non riuscita per {failed}",
+  "artifact.quarantine.partialKept": "Quarantena modificata per {applied}, non riuscita per {failed}, lasciati invariati perché modificati nel frattempo: {kept}",
   "artifact.delete.title": "Eliminare {name} {version}?",
   "artifact.delete.busy": "Eliminazione…",
   "artifact.delete.permanent": "Questo repository non ha un cestino: la versione e i suoi file vengono rimossi definitivamente e i client non potranno più installarla.",

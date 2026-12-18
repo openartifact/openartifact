@@ -45,6 +45,7 @@
   "artifact.quarantine.nothingQuarantined": "У цієї версії немає результатів сканування в карантині.",
   "artifact.quarantine.failed": "Не вдалося змінити карантин",
   "artifact.quarantine.partial": "Карантин змінено: {applied}, помилок: {failed}",
+  "artifact.quarantine.partialKept": "Карантин змінено: {applied}, помилок: {failed}, залишено без змін, бо відтоді їх змінено: {kept}",
   "artifact.delete.title": "Видалити {name} {version}?",
   "artifact.delete.busy": "Видалення…",
   "artifact.delete.permanent": "Цей репозиторій не має кошика: версію та її файли буде видалено назавжди, і клієнти більше не зможуть її встановити.",
