@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Repositories API
 
-79 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+80 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -1066,7 +1066,7 @@ Upload a package into a hosted rpm repository (multipart/form-data). Requires wr
 
 Get a package version
 
-One package version, by the row id of the package listing: the metadata its format stores, its declared dependencies and the files of the version. Requires read access to the repository. Dependencies are returned for cargo, conda, deb (Depends, Pre-Depends), go (go.mod require directives), npm (dependencies, devDependencies, peerDependencies, optionalDependencies), nuget (kind is the target framework), rpm (requires) and rubygems; the other formats do not store them server-side and return an empty list. Metadata holds only what the format's table stores: for conan, docker, helm, maven and pypi there are no declared dependencies, and docker layers or the image config are not part of the response.
+One package version, by the row id of the package listing: the metadata its format stores, its declared dependencies and the files of the version. Requires read access to the repository. Dependencies are returned for cargo, conda, deb (Depends, Pre-Depends), go (go.mod require directives), npm (dependencies, devDependencies, peerDependencies, optionalDependencies), nuget (kind is the target framework), rpm (requires) and rubygems; the other formats do not store them server-side and return an empty list. Metadata holds only what the format's table stores: for conan, docker, helm, maven and pypi there are no declared dependencies (the Maven packages that depend on a package are listed by the dependents endpoint), and docker layers or the image config are not part of the response.
 
 **Security:** `bearerAuth` or `cookieAuth` or .
 
@@ -1156,6 +1156,33 @@ List the pre-computed deltas targeting a package. Requires read access.
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
 | `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository or package not found | `application/json`: [Error](schemas.md#error) |
+
+### `GET /api/v1/repositories/{name}/packages/{id}/dependents`
+
+List the dependents of a package
+
+The package versions of a Maven repository whose poms declare a direct dependency on the package of the given listing row (its group:artifact; for a proxy repository the cached file's coordinates). Read from the poms stored in a hosted repository or cached by a proxy repository, as written there: the properties and project coordinates of the pom itself are substituted, a version the pom leaves to a parent or an imported BOM is listed with an empty declared_version, and dependencyManagement entries are not dependencies. Only the repository itself is searched, and only direct dependents are returned. Without version every declared version counts; with it only a pom that declares exactly that version matches, so a version range or a managed version never does. Dependents of poms stored before this was recorded appear once the background worker has read them. Requires read access to the repository. Other formats answer 400.
+
+**Security:** `bearerAuth` or `cookieAuth` or .
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | Repository name |
+| `id` | path | string (uuid) | yes | Row id from the package listing |
+| `version` | query | string | no | Only dependents that declare exactly this version of the package (at most 256 characters). Absent: every declared version. |
+| `page` | query | integer | no | Page number, from 1. Default: `1`. Minimum: 1. |
+| `limit` | query | integer | no | Page size, 1 to 200. Default: `50`. Minimum: 1. Maximum: 200. |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | The dependents, ordered by name, version, declared version and scope | `application/json`: [PackageDependents](schemas.md#packagedependents) |
+| `400` | Not a Maven repository, or a version longer than 256 characters | `application/json`: [Error](schemas.md#error) |
+| `403` | No read access to the repository | - |
+| `404` | Repository or package not found, or the cached file of a proxy repository is not a package file | - |
 
 ### `GET /api/v1/repositories/{name}/packages/{id}/download`
 

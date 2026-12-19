@@ -62,6 +62,10 @@ type mockDB struct {
 	members    map[string][]*models.RepositoryGroupMember // by group repository id
 	err        error
 
+	dependents        []models.PackageDependent
+	incompleteSources int
+	dependentOpts     models.PackageDependentsOptions
+
 	lastPage, lastLimit int
 }
 
@@ -136,6 +140,20 @@ func (m *mockDB) ListRepositories(_ context.Context, page, limit int, format str
 	}
 
 	return matching[start:min(start+limit, len(matching))], nil
+}
+
+func (m *mockDB) ListPackageDependents(_ context.Context, opts models.PackageDependentsOptions) ([]models.PackageDependent, error) {
+	m.dependentOpts = opts
+
+	if m.err != nil {
+		return nil, m.err
+	}
+
+	return m.dependents[min(opts.Offset, len(m.dependents)):min(opts.Offset+opts.Limit, len(m.dependents))], nil
+}
+
+func (m *mockDB) CountIncompletePackageDependencySources(context.Context, string) (int, error) {
+	return m.incompleteSources, m.err
 }
 
 func (m *mockDB) ListComponentsByRepo(_ context.Context, _, _ string, page, limit int) ([]*models.Component, int, error) {
@@ -506,6 +524,7 @@ func TestUnauthorizedRepositoryIsIndistinguishableFromMissing(t *testing.T) {
 		{"get_repository", func(r string) map[string]any { return map[string]any{"name": r} }},
 		{"list_packages", func(r string) map[string]any { return map[string]any{"repository": r} }},
 		{"get_package", func(r string) map[string]any { return map[string]any{"repository": r, "name": "left-pad"} }},
+		{"get_package_dependents", func(r string) map[string]any { return map[string]any{"repository": r, "package": "a:b"} }},
 		{"get_vulnerabilities", func(r string) map[string]any { return map[string]any{"repository": r} }},
 		{"client_setup", func(r string) map[string]any { return map[string]any{"repository": r} }},
 		{"search_artifacts", func(r string) map[string]any { return map[string]any{"query": "pad", "repository": r} }},

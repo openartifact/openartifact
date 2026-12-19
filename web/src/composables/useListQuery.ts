@@ -24,8 +24,10 @@ export interface ListRequest<S extends Schema> {
   dir: 'asc' | 'desc'
 }
 
-export interface ListResponse<Row> {
+export interface ListResponse<Row, Meta = undefined> {
   rows: Row[]
+  /** Whatever else the response says about the list; kept in `meta` only while the rows come from the same response. */
+  meta?: Meta
   /** Total matches (page paging). */
   total?: number
   /** More rows exist after this chunk (cursor paging). */
@@ -33,10 +35,10 @@ export interface ListResponse<Row> {
   nextCursor?: string
 }
 
-export interface ListQueryOptions<S extends Schema, Row> {
+export interface ListQueryOptions<S extends Schema, Row, Meta = undefined> {
   /** URL-bound filter parameters. Free-text ones should be listed in `debounce`. */
   filters: S
-  fetch: (req: ListRequest<S>) => Promise<ListResponse<Row>>
+  fetch: (req: ListRequest<S>) => Promise<ListResponse<Row, Meta>>
   /** `page`: page + limit (page number in the URL). `cursor`: "load more" chunks, nothing but filters in the URL. */
   paging?: 'page' | 'cursor'
   limit?: number
@@ -48,8 +50,10 @@ export interface ListQueryOptions<S extends Schema, Row> {
   defaultDir?: 'asc' | 'desc'
 }
 
-export interface ListQuery<S extends Schema, Row> {
+export interface ListQuery<S extends Schema, Row, Meta = undefined> {
   rows: Ref<Row[]>
+  /** `meta` of the latest response that was applied; undefined while no rows are loaded. */
+  meta: Ref<Meta | undefined>
   total: Ref<number>
   loading: Ref<boolean>
   error: Ref<string>
@@ -83,7 +87,7 @@ const DIR = 'dir'
  * string, filter changes reset the page, text filters are debounced, and a
  * response that arrives after a newer request was issued is dropped.
  */
-export function useListQuery<S extends Schema, Row>(opts: ListQueryOptions<S, Row>): ListQuery<S, Row> {
+export function useListQuery<S extends Schema, Row, Meta = undefined>(opts: ListQueryOptions<S, Row, Meta>): ListQuery<S, Row, Meta> {
   const paging = opts.paging ?? 'page'
   const limit = opts.limit ?? 25
   const debounceMs = opts.debounceMs ?? 250
@@ -112,6 +116,7 @@ export function useListQuery<S extends Schema, Row>(opts: ListQueryOptions<S, Ro
   )
 
   const rows = shallowRef<Row[]>([]) as Ref<Row[]>
+  const meta = shallowRef<Meta | undefined>(undefined) as Ref<Meta | undefined>
   const total = ref(0)
   const loading = ref(false)
   const error = ref('')
@@ -207,12 +212,16 @@ export function useListQuery<S extends Schema, Row>(opts: ListQueryOptions<S, Ro
       })
       if (mine !== generation) return
       rows.value = append ? [...rows.value, ...res.rows] : res.rows
+      meta.value = res.meta
       total.value = res.total ?? rows.value.length
       hasMore.value = res.hasMore ?? false
       nextCursor = res.nextCursor
     } catch (err) {
       if (mine !== generation) return
-      if (!append) rows.value = []
+      if (!append) {
+        rows.value = []
+        meta.value = undefined
+      }
       error.value = err instanceof Error ? err.message : String(err)
     } finally {
       if (mine === generation) loading.value = false
@@ -233,6 +242,7 @@ export function useListQuery<S extends Schema, Row>(opts: ListQueryOptions<S, Ro
 
   return {
     rows,
+    meta,
     total,
     loading,
     error,

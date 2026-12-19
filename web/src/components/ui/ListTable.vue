@@ -181,7 +181,7 @@ const props = withDefaults(
     /** Accessible table name. */
     caption: string
     /** A `useListQuery` result: supplies rows, states, paging and sort, and receives page/sort/clear. */
-    query?: ListQuery<Schema, Row>
+    query?: ListQuery<Schema, Row, unknown>
     rows?: Row[]
     rowKey?: string | ((row: Row) => string)
     loading?: boolean

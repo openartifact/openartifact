@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 06742df835d0ff50c25e8e5f75314431fc2c612cb83c817d9f1e833916bb9146 -->
+<!-- English source sha256: 0e55f15e875b5657859bbdad711799ba7d89ee50316ee3667ab3ef8ba1bf0dbd -->
 
 # Maven
 
@@ -144,6 +144,20 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 - 托管成员先赢得软件包名:若某个托管成员持有某条 `group/artifact` 路径,其元数据只由托管成员构建,文件也只来自托管成员。见[托管成员优先赢得软件包名](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
 
 客户端把 `HOST/repos/maven/GROUP` 用作仓库 URL。组合仓库是只读的。
+
+## 依赖方
+
+Maven 软件包的制品页有一个 **依赖方** 标签页:同一仓库中,其 pom 直接声明依赖该软件包的软件包。列表直接从 pom 读取,因此无需任何解析步骤,就能回答某个存在漏洞的版本被谁引入。
+
+- pom 在上传到托管仓库、或被代理仓库缓存时读取。功能上线之前已存储或已缓存的 pom,以及记录的内容与文件不再一致的 pom,由后台任务读取,该任务在服务器启动时运行,之后每六小时运行一次,因此升级后需要过一段时间才会显示。
+- 每一行是一个依赖方的软件包版本、其 pom 声明的版本或版本范围,以及 Maven 作用域(`compile`、`runtime`、`test` 等)。`dependencyManagement` 条目不是依赖,不会被列出,但其中的条目会为同一 pom 中未写版本的依赖提供版本。
+- 同一 pom 中的属性和 `${project.*}` 坐标会被替换。groupId 或 artifactId 无法这样解析的依赖会被跳过;版本无法解析的依赖,以及把版本交给父 pom 或导入的 BOM 的依赖,显示为“在别处管理”。父 pom 和 profile 不会被读取。
+- 格式错误、属性引用展开后单个值超过 1 KiB 或总计超过 4 MiB、或声明超过 10,000 个依赖(保留前 10,000 个)的 pom 只被不完整地读取。标签页会说明这一点并给出仓库中此类 pom 的数量,而不是把列表当作完整的呈现;该数量即 API 中的 `incomplete_sources`。工作任务尚未读取的 pom 不计入。
+- 仅列出同一仓库中的直接依赖方。传递依赖方、其他仓库或组合仓库中的依赖方不会列出。
+- 列表旁的过滤器(“声明”加当前版本号)只保留 pom 声明的版本恰好等于该版本的依赖方。版本范围,或交给父 pom 或导入的 BOM 的版本,永远不是精确匹配,需要查找它们时请使用不带过滤的列表。
+- Gradle、sbt 和 Ivy 项目发布的 pom 以同样方式读取;`ivy.xml` 描述文件不会被读取。
+
+同样的列表由 `GET /api/v1/repositories/{name}/packages/{id}/dependents` 提供,见 [API 参考](../../reference/api/packages.md)。
 
 ## 限制与行为
 

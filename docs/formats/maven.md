@@ -141,6 +141,20 @@ A group is an ordered list of hosted and proxy Maven members. The first member h
 
 Clients use `HOST/repos/maven/GROUP` as the repository URL. Group repositories are read-only.
 
+## Dependents
+
+The artifact page of a Maven package has a **Dependents** tab: the packages of the same repository whose poms declare a direct dependency on it. The list is read from the poms themselves, so it answers "who pulls this in" for a vulnerable version without any resolution step.
+
+- A pom is read when it is uploaded to a hosted repository or when a proxy repository caches it. Poms stored or cached before the feature existed, and poms whose recorded content no longer matches the file, are read by a background worker, which runs when the server starts and then every six hours, so they show up some time after an upgrade.
+- Each row is a dependent package version, the version or range its pom declares, and the Maven scope (`compile`, `runtime`, `test`, ...). `dependencyManagement` entries are not dependencies and are not listed, but one of them supplies the version of a dependency of the same pom that names none.
+- Properties and `${project.*}` coordinates of the same pom are substituted. A dependency whose group or artifact cannot be resolved that way is skipped; one whose version cannot is listed as "managed elsewhere", as is a dependency that leaves its version to a parent pom or an imported BOM. Parent poms and profiles are not read.
+- A pom that is malformed, whose property references expand beyond 1 KiB for one value or 4 MiB in all, or that declares more than 10,000 dependencies (the first 10,000 are kept) is read incompletely. The tab says so, with the number of such poms in the repository, instead of presenting the list as complete; the same count is `incomplete_sources` in the API. Poms the worker has not read yet are not counted.
+- Only direct dependents in the same repository are listed. Transitive dependents and dependents in other repositories or in group repositories are not.
+- The filter next to the list ("Declaring" followed by the open version) keeps the dependents whose pom declares exactly that version. A version range, or a version left to a parent pom or an imported BOM, is never an exact match, so use the unfiltered list to find those.
+- Gradle, sbt and Ivy projects publish poms too, and those are read the same way; `ivy.xml` descriptors are not.
+
+The same list is served by `GET /api/v1/repositories/{name}/packages/{id}/dependents`, see the [API reference](../reference/api/packages.md).
+
 ## Limits and behaviour
 
 - Files are served with `ETag: "<sha256>"`.

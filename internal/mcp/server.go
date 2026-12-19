@@ -187,6 +187,8 @@ type ServerStore interface {
 		offset int,
 	) ([]*models.AIAnalysis, int, error)
 	ListComponentsByRepo(ctx context.Context, repoID string, formatFilter string, page int, limit int) ([]*models.Component, int, error)
+	ListPackageDependents(ctx context.Context, opts models.PackageDependentsOptions) ([]models.PackageDependent, error)
+	CountIncompletePackageDependencySources(ctx context.Context, repoID string) (int, error)
 	ListRepositories(ctx context.Context, page int, limit int, formatFilter string) ([]*models.Repository, error)
 	ListSBOMReports(ctx context.Context, repoID string) ([]*models.SBOMReport, error)
 	ListVulnScanResults(ctx context.Context, repoID string, vulnerableOnly bool) ([]*models.VulnScanResult, error)

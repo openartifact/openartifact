@@ -1296,6 +1296,33 @@ Local OSV mirror status.
 | `error` | string | no | - |
 | `success` | boolean | yes | - |
 
+### PackageDependent
+
+A package version whose pom declares a dependency on the package asked about.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `declared_version` | string | yes | The version or version range the pom declares; empty when the pom names none it states itself. |
+| `id` | string (uuid) | yes | Listing row id of a pom of the dependent (GET .../packages/{id}). |
+| `name` | string | yes | group:artifact of the dependent. |
+| `path` | string | no | In a proxy repository, the upstream path of the cached pom: the name its package page is addressed by. Absent in a hosted repository. |
+| `scope` | string | yes | The Maven scope of the declaration (compile, runtime, test, ...). |
+| `version` | string | yes | Version of the dependent. |
+
+### PackageDependents
+
+The direct dependents of a package, one page.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `dependents` | array of [PackageDependent](#packagedependent) | yes | - |
+| `has_more` | boolean | yes | Another page follows. |
+| `incomplete_sources` | integer | yes | How many poms of the repository could not be read completely (malformed, or past a limit on references or dependencies). When it is not zero the list may miss dependents; poms not read yet are not counted. |
+| `limit` | integer | yes | - |
+| `package` | string | yes | The group:artifact the dependents declare. |
+| `page` | integer | yes | - |
+| `version` | string | yes | The declared-version filter of the request; empty when none. |
+
 ### PackageDetail
 
 One package version with the metadata and dependencies its format stores. Formats store different things: metadata lists what the format's table holds, dependencies what it declares (see the endpoint description for the formats that store none).

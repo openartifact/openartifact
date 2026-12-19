@@ -6,7 +6,7 @@ import type { TabDef } from '../composables/useUrlTab'
 import { t } from '../i18n'
 
 /** Tabs of the artifact page, in order; the first is the default (`?tab=` absent or unknown). */
-export const PACKAGE_TABS = ['overview', 'versions', 'files', 'dependencies', 'security', 'sbom', 'attestations', 'activity'] as const
+export const PACKAGE_TABS = ['overview', 'versions', 'files', 'dependencies', 'dependents', 'security', 'sbom', 'attestations', 'activity'] as const
 
 export type PackageTab = (typeof PACKAGE_TABS)[number]
 
@@ -23,6 +23,8 @@ interface PackageTabInputs {
   canSeeSbom: boolean
   /** Signatures, attestations and SBOMs attached to an image: docker repositories only. */
   canSeeAttestations?: boolean
+  /** The packages that depend on this one, read from Maven poms: Maven repositories only. */
+  canSeeDependents?: boolean
 }
 
 /** The tab bar of the artifact page. Counts are shown only once they are known. */
@@ -42,6 +44,8 @@ export function packageTabDefs(input: PackageTabInputs): TabDef[] {
         return { id, label, hidden: !input.canSeeSbom }
       case 'attestations':
         return { id, label, hidden: !input.canSeeAttestations }
+      case 'dependents':
+        return { id, label, hidden: !input.canSeeDependents }
       default:
         return { id, label }
     }
