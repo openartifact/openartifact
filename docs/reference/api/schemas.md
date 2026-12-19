@@ -1608,7 +1608,8 @@ Includes all fields of [Project](#project).
 | `token_max_ttl_days` | integer | no | Maximum lifetime in days of tokens scoped to this project. 0 means no cap. Minimum: 0. |
 | `updated_at` | string (date-time) | no | - |
 | `usage` | object | yes | - |
-| `usage.size_bytes` | integer (int64) | yes | Stored size across the project's repositories (trashed ones included). |
+| `usage.cache_size_bytes` | integer (int64) | yes | Size of the files cached by the project's proxy repositories. Quotas do not count it. |
+| `usage.size_bytes` | integer (int64) | yes | Size of the uploaded packages, which the project quota applies to (trashed repositories included). |
 
 ### ProjectMember
 
@@ -1725,6 +1726,7 @@ Partial update: omitted fields stay unchanged.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_count` | integer (int64) | no | - |
+| `cache_size_bytes` | integer (int64) | no | Size of the files cached by the project's proxy repositories. Quotas do not count it. |
 | `project` | string | no | - |
 | `quota` | [ProjectQuota](#projectquota) | no | - |
 | `repositories` | array of object | no | - |
@@ -1735,9 +1737,9 @@ Partial update: omitted fields stay unchanged.
 | `repositories[].name` | string | no | - |
 | `repositories[].quota_enforced` | boolean | no | - |
 | `repositories[].repo_type` | string | no | - |
-| `repositories[].size_bytes` | integer (int64) | no | - |
+| `repositories[].size_bytes` | integer (int64) | no | Stored size, the cached files of a proxy repository included. |
 | `repositories[].warn_threshold_percent` | integer | no | - |
-| `size_bytes` | integer (int64) | no | - |
+| `size_bytes` | integer (int64) | no | Size of the uploaded packages, which the project quota applies to (trashed repositories included). |
 
 ### PromotionPipeline
 
@@ -2047,7 +2049,7 @@ Counts only; no finding ids, titles or other details.
 
 ### RepositoryStats
 
-Catalog figures of a repository. Only present in the repository list (GET /api/v1/repositories). The size and the quota are current; the package count, the newest publication and the security counts are recomputed in the background after a change and lag it by at most the repo stats interval (workers.repoStatsInterval, 15 seconds by default).
+Catalog figures of a repository. Only present in the repository list (GET /api/v1/repositories). The quota and the size of uploaded packages are current; the package count, the size of a proxy repository's cache, the newest publication and the security counts are recomputed in the background after a change and lag it by at most the repo stats interval (workers.repoStatsInterval, 15 seconds by default).
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -2064,7 +2066,7 @@ Catalog figures of a repository. Only present in the repository list (GET /api/v
 | `security.medium` | integer (int64) | yes | - |
 | `security.scanned_at` | string (date-time) | no | Latest completed scan; absent when never scanned. |
 | `security.secrets` | integer (int64) | yes | Secret findings. |
-| `size_bytes` | integer (int64) | yes | Stored size, from the repository's quota counter (equals quota.used_bytes). |
+| `size_bytes` | integer (int64) | yes | Stored size: quota.used_bytes plus, for a proxy repository, its cached files (a file cached under several paths counts once). Quotas do not count the cache. |
 
 ### RepositoryUsage
 
@@ -2073,7 +2075,7 @@ Catalog figures of a repository. Only present in the repository list (GET /api/v
 | `last_published_at` | string (date-time) | no | Absent for an empty repository. |
 | `package_count` | integer (int64) | yes | Distinct packages (by name). |
 | `quota` | [QuotaLine](#quotaline) | yes | - |
-| `size_bytes` | integer (int64) | yes | Stored size from the quota counter. |
+| `size_bytes` | integer (int64) | yes | Stored size: quota.used_bytes plus, for a proxy repository, its cached files. Quotas do not count the cache, whose size is measured in the background after a change (workers.repoStatsInterval). |
 | `version_count` | integer (int64) | yes | Package rows (versions, or files for formats without versions). |
 
 ### SBOMReport

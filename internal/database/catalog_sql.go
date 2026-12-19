@@ -110,6 +110,19 @@ func packageCountQuery() string {
 	FROM repositories cr WHERE cr.id = ANY($1::uuid[])`
 }
 
+// proxyCacheSizeQuery is the size of the cached files of every repository in $1
+// that has any. A blob cached under several keys (a docker manifest under its
+// tag and its digest) is stored once, so it counts once.
+func proxyCacheSizeQuery() string {
+	b := proxyBranch()
+
+	return fmt.Sprintf(`SELECT c.repository_id::text, SUM(c.size_bytes)::bigint
+	FROM (SELECT %[1]s AS repository_id, MAX(%[2]s) AS size_bytes
+		FROM %[3]s WHERE %[4]s AND %[1]s = ANY($1::uuid[])
+		GROUP BY %[1]s, %[5]s) c
+	GROUP BY c.repository_id`, b.repo, b.fbSize, b.from, b.live, b.blobKey)
+}
+
 // recentPackagesQuery is the newest package versions of the repositories in $1:
 // each branch contributes its newest $2 rows per repository it applies to (its
 // (repository_id, created_at DESC, id) index serves that), and the union is cut
