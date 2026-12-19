@@ -173,6 +173,44 @@ func (p *RepoGroupStore) ListGroupMemberRepositories(ctx context.Context, groupR
 	return collectRows(rows, "failed to scan group member repository", "failed to list group member repositories", scanRepository)
 }
 
+// ListGroupMemberNames returns the names of the live member repositories of
+// each of the given groups in priority order (the order of
+// ListGroupMemberRepositories), in one query. A group without live members has
+// no entry.
+func (p *RepoGroupStore) ListGroupMemberNames(ctx context.Context, groupRepoIDs []string) (map[string][]string, error) {
+	names := make(map[string][]string, len(groupRepoIDs))
+	if len(groupRepoIDs) == 0 {
+		return names, nil
+	}
+
+	rows, err := p.db.QueryContext(ctx, `
+		SELECT links.group_repo_id, repositories.name
+		FROM repository_group_members links
+		JOIN repositories ON repositories.id = links.member_repo_id
+		WHERE links.group_repo_id = ANY($1::uuid[]) AND repositories.deleted_at IS NULL
+		ORDER BY links.group_repo_id, links.priority, links.created_at, links.member_repo_id`, groupRepoIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list group member names: %w", err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var groupID, name string
+		if err := rows.Scan(&groupID, &name); err != nil {
+			return nil, fmt.Errorf("failed to scan group member name: %w", err)
+		}
+
+		names[groupID] = append(names[groupID], name)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to list group member names: %w", err)
+	}
+
+	return names, nil
+}
+
 // ListGroupsOfMember returns the live group repositories the repository is
 // a member of, oldest link first.
 func (p *RepoGroupStore) ListGroupsOfMember(ctx context.Context, memberRepoID string) ([]*models.Repository, error) {

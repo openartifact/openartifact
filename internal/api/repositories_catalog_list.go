@@ -180,6 +180,8 @@ func (h *RepositoriesHandler) handleList(w http.ResponseWriter, r *http.Request)
 		items = append(items, resp)
 	}
 
+	h.fillMemberRepos(ctx, currentPrincipal(r), items)
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"total":        total,
 		"page":         params.page,

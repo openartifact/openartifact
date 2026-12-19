@@ -37,7 +37,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <div class="mb-6 space-y-4">
         <ConnectClientPanel :format="repo.format" :repo="repo.name" :repo-type="repo.repo_type" :read-only="repo.repo_type === 'proxy' || repo.repo_type === 'group'" />
         <PackageUploadZone v-if="canUpload && showUpload" id="repo-upload" :repo="repo.name" :format="repo.format" @uploaded="onUploaded" />
-        <ProxySettingsCard v-if="repo.repo_type === 'proxy'" :repo="repo" @saved="(r) => (repo = r)" />
+        <ProxySettingsCard v-if="repo.repo_type === 'proxy'" :repo="repo" @saved="adopt" />
       </div>
 
       <AppTabs :key="repoName" :tabs="tabs" :label="t('repoDetail.tabs')">
@@ -47,7 +47,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <template #panel-security><RepoSecurityTab :repo="repo.name" /></template>
         <template #panel-ai><RepoAIAnalysisTab :repo="repo.name" /></template>
         <template #panel-trash><TrashList :repo="repo.name" :permissions="repo.permissions" /></template>
-        <template #panel-settings><RepoSettings :repo="repo" @saved="(r: Repository) => (repo = r)" /></template>
+        <template #panel-settings><RepoSettings :repo="repo" @saved="adopt" /></template>
       </AppTabs>
     </template>
   </div>
@@ -129,6 +129,13 @@ function openUpload(): void {
 
 function onUploaded(): void {
   uploads.value++
+}
+
+// A write answer without member_repos does not know the members (they are left out for callers who may not
+// see them and when the lookup failed): keep the list already loaded rather than reading it as empty.
+function adopt(next: Repository): void {
+  const known = repo.value?.name === next.name ? repo.value.member_repos : undefined
+  repo.value = next.member_repos === undefined && known !== undefined ? { ...next, member_repos: known } : next
 }
 
 let generation = 0

@@ -92,6 +92,7 @@ type RepositoriesStore interface {
 	GetRepositoryByID(ctx context.Context, id string) (*models.Repository, error)
 	GetRepositoryByName(ctx context.Context, name string) (*models.Repository, error)
 	ListComponentsByRepo(ctx context.Context, repoID string, formatFilter string, page int, limit int) ([]*models.Component, int, error)
+	ListGroupMemberNames(ctx context.Context, groupRepoIDs []string) (map[string][]string, error)
 	ListGroupMembers(ctx context.Context, groupRepoID string) ([]*models.RepositoryGroupMember, error)
 	ListMetadataGroupsOfMember(ctx context.Context, memberRepoID string) ([]string, error)
 	ListRecentPackages(ctx context.Context, repoIDs []string, limit int) ([]models.RecentPackage, error)
@@ -246,7 +247,11 @@ func (h *RepositoriesHandler) handleGet(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	resp := h.repositoryResponse(ctx, repo, map[string]string{})
+	items := []responses.RepositoryResponse{h.repositoryResponse(ctx, repo, map[string]string{})}
+
+	h.fillMemberRepos(ctx, p, items)
+
+	resp := items[0]
 
 	if p != nil {
 		perms, err := h.repositoryPermissions(ctx, *p, repo.Name)
@@ -325,6 +330,75 @@ func (h *RepositoriesHandler) repositoryResponse(
 	resp.Project = h.projectName(ctx, repo.ProjectID, projectNames)
 
 	return resp
+}
+
+// fillMemberRepos sets MemberRepos of the group repositories among items that
+// p may administer (the caller the dedicated GET /repositories/{name}/members
+// route admits: a global admin or the repository's delegated admin), from one
+// batched query. For those callers an empty group answers an empty list.
+// Everyone else, and every caller when the lookup fails, gets the field
+// omitted: absent means unknown, not empty. A failure is logged and never
+// fails the response.
+func (h *RepositoriesHandler) fillMemberRepos(ctx context.Context, p *auth.Principal, items []responses.RepositoryResponse) {
+	if p == nil || p.IsAnonymous {
+		return
+	}
+
+	var groupIDs []string
+
+	for i := range items {
+		if items[i].RepoType != repotype.Group {
+			continue
+		}
+
+		admin, err := h.evaluator.EvaluateRepoAdmin(ctx, *p, items[i].Name)
+		if err != nil {
+			h.log.Errorw("member repos: admin check failed", "repository", items[i].Name, "error", err)
+			continue
+		}
+
+		if admin {
+			groupIDs = append(groupIDs, items[i].ID)
+		}
+	}
+
+	if len(groupIDs) == 0 {
+		return
+	}
+
+	names, err := h.db.ListGroupMemberNames(ctx, groupIDs)
+	if err != nil {
+		h.log.Errorw("member repos: member lookup failed", "error", err)
+		return
+	}
+
+	for i := range items {
+		if !slices.Contains(groupIDs, items[i].ID) {
+			continue
+		}
+
+		items[i].MemberRepos = names[items[i].ID]
+		if items[i].MemberRepos == nil {
+			items[i].MemberRepos = []string{}
+		}
+	}
+}
+
+// writeRepositoryResponse writes the response of a repository write that has
+// already been applied. A failed member lookup leaves the members out rather
+// than failing a write that took effect, which a client would retry into a
+// conflict.
+func (h *RepositoriesHandler) writeRepositoryResponse(
+	ctx context.Context,
+	w http.ResponseWriter,
+	p *auth.Principal,
+	status int,
+	repo *models.Repository,
+) {
+	items := []responses.RepositoryResponse{h.repositoryResponse(ctx, repo, map[string]string{})}
+	h.fillMemberRepos(ctx, p, items)
+
+	writeJSON(w, status, items[0])
 }
 
 // resolveProject looks a project up by name for a create/move request. It
@@ -1105,7 +1179,7 @@ func (h *RepositoriesHandler) createRepository(
 		)
 	}
 
-	writeJSON(w, http.StatusCreated, h.repositoryResponse(r.Context(), repo, map[string]string{}))
+	h.writeRepositoryResponse(r.Context(), w, currentPrincipal(r), http.StatusCreated, repo)
 }
 
 // updateRepositoryBody is the body of PATCH /api/v1/repository/{name}. A
@@ -1522,7 +1596,7 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		auditRepository(r, repo, audit.ActionRepositoryUpdated, "repository", repo.ID, "settings changed: "+strings.Join(fields, ", "))
 	}
 
-	writeJSON(w, http.StatusOK, h.repositoryResponse(ctx, repo, map[string]string{}))
+	h.writeRepositoryResponse(ctx, w, currentPrincipal(r), http.StatusOK, repo)
 }
 
 // curationModeOf is the curation mode of repo, "off" for a repository that
