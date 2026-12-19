@@ -132,7 +132,8 @@ type proxySet struct {
 	addrs map[string]struct{}
 }
 
-func (p *proxySet) add(u *url.URL) {
+// proxyDialAddress is the host:port the transport dials to reach proxy u.
+func proxyDialAddress(u *url.URL) string {
 	port := "80"
 
 	switch u.Scheme {
@@ -142,7 +143,11 @@ func (p *proxySet) add(u *url.URL) {
 		port = "1080"
 	}
 
-	addr := strings.ToLower(dialAddress(u.Host, port))
+	return dialAddress(u.Host, port)
+}
+
+func (p *proxySet) add(u *url.URL) {
+	addr := strings.ToLower(proxyDialAddress(u))
 
 	p.mu.Lock()
 	defer p.mu.Unlock()

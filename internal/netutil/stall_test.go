@@ -112,23 +112,26 @@ func TestStallTimeoutIgnoresSlowConsumer(t *testing.T) {
 // connection that does not answer is closed.
 func TestTransportPingsIdleHTTP2Connections(t *testing.T) {
 	for _, stall := range []time.Duration{0, time.Minute} {
-		c := SafeHTTPClientWithStallTimeout(time.Minute, 0, stall)
+		for _, envProxy := range []bool{false, true} {
+			c := NewUpstreamClient(time.Minute, 0, stall, ClientOptions{EnvProxy: envProxy})
 
-		var tr *http.Transport
+			rt := c.Transport
+			if st, ok := rt.(*stallTransport); ok {
+				rt = st.base
+			}
 
-		switch rt := c.Transport.(type) {
-		case *http.Transport:
-			tr = rt
-		case *stallTransport:
-			tr, _ = rt.base.(*http.Transport)
-		}
+			if pt, ok := rt.(*proxyChoiceTransport); ok {
+				rt = pt.base
+			}
 
-		if tr == nil || !tr.ForceAttemptHTTP2 || tr.HTTP2 == nil {
-			t.Fatalf("stall=%v: transport %T lacks HTTP/2 config", stall, c.Transport)
-		}
+			tr, _ := rt.(*http.Transport)
+			if tr == nil || !tr.ForceAttemptHTTP2 || tr.HTTP2 == nil {
+				t.Fatalf("stall=%v proxy=%v: transport %T lacks HTTP/2 config", stall, envProxy, c.Transport)
+			}
 
-		if tr.HTTP2.SendPingTimeout != HTTP2ReadIdleTimeout || tr.HTTP2.PingTimeout != HTTP2PingTimeout {
-			t.Fatalf("stall=%v: ping config = %+v", stall, *tr.HTTP2)
+			if tr.HTTP2.SendPingTimeout != HTTP2ReadIdleTimeout || tr.HTTP2.PingTimeout != HTTP2PingTimeout {
+				t.Fatalf("stall=%v proxy=%v: ping config = %+v", stall, envProxy, *tr.HTTP2)
+			}
 		}
 	}
 }

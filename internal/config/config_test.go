@@ -1371,6 +1371,56 @@ func TestProxyGoSumdbHostsConfig(t *testing.T) {
 	}
 }
 
+func TestProxyUpstreamProxyHostsConfig(t *testing.T) {
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(cfg.Workers.ProxyUpstreamProxyHosts) != 0 {
+		t.Fatalf("hosts = %v, want none by default", cfg.Workers.ProxyUpstreamProxyHosts)
+	}
+
+	for _, tt := range []struct {
+		name    string
+		env     string
+		want    []string
+		invalid bool
+	}{
+		{"list", " repo.corp.example, *.pkgs.example ,.cdn.example,", []string{"repo.corp.example", "*.pkgs.example", ".cdn.example"}, false},
+		{"empty clears", "", nil, false},
+		{"scheme", "https://repo.corp.example", nil, true},
+		{"port", "repo.corp.example:8443", nil, true},
+		{"bare wildcard", "*", nil, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("OPENARTIFACT_PROXY_UPSTREAM_PROXY_HOSTS", tt.env)
+
+			cfg, err := Load("")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			err = cfg.Validate()
+			if tt.invalid {
+				if !errors.Is(err, errBadProxyHostPattern) {
+					t.Fatalf("Validate() = %v, want errBadProxyHostPattern", err)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("Validate() = %v", err)
+			}
+
+			if got := cfg.Workers.ProxyUpstreamProxyHosts; !slices.Equal(got, tt.want) {
+				t.Errorf("hosts = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestValidate_MCPHTTPPath(t *testing.T) {
 	tests := []struct {
 		path    string

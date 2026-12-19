@@ -124,6 +124,9 @@ type RepositoriesHandler struct {
 	// upstreamEnvProxy: proxy upstreams are fetched through a forward proxy
 	// (workers.proxyUpstreamEnvProxy), which resolves their host names.
 	upstreamEnvProxy bool
+	// upstreamProxyHosts limits upstreamEnvProxy to the hosts it matches
+	// (workers.proxyUpstreamProxyHosts; nil: all).
+	upstreamProxyHosts *netutil.ProxyHosts
 }
 
 func NewRepositoriesHandler(db RepositoriesStore, log *logger.Logger, evaluator *auth.Evaluator) *RepositoriesHandler {
@@ -143,6 +146,16 @@ func (h *RepositoriesHandler) WithTasks(tasks *bgtask.Runner) *RepositoriesHandl
 // resolved when the repository is saved.
 func (h *RepositoriesHandler) WithUpstreamEnvProxy(on bool) *RepositoriesHandler {
 	h.upstreamEnvProxy = on
+
+	return h
+}
+
+// WithUpstreamProxyHosts limits WithUpstreamEnvProxy to the upstream hosts
+// matching patterns (workers.proxyUpstreamProxyHosts): the host name of any
+// other upstream is not fetched through the proxy, so it is resolved when the
+// repository is saved.
+func (h *RepositoriesHandler) WithUpstreamProxyHosts(patterns []string) *RepositoriesHandler {
+	h.upstreamProxyHosts = netutil.NewProxyHosts(patterns)
 
 	return h
 }
@@ -347,11 +360,12 @@ func (h *RepositoriesHandler) resolveProject(ctx context.Context, w http.Respons
 }
 
 // validateUpstreamURL rejects non-http(s) schemes and private/metadata hosts.
-// Behind a forward proxy (proxyUpstreamEnvProxy) the host name is not resolved
-// here: the proxy resolves it, and this server may not resolve public names.
+// Behind a forward proxy (proxyUpstreamEnvProxy, for the hosts in
+// proxyUpstreamProxyHosts when set) the host name is not resolved here: the
+// proxy resolves it, and this server may not resolve public names.
 func (h *RepositoriesHandler) validateUpstreamURL(ctx context.Context, raw string) error {
 	check := netutil.ValidateOutboundURLContext
-	if h.upstreamEnvProxy {
+	if h.upstreamEnvProxy && h.upstreamViaProxy(raw) {
 		check = func(_ context.Context, raw string) error { return netutil.ValidateOutboundURLLiteral(raw) }
 	}
 
@@ -368,6 +382,19 @@ func (h *RepositoriesHandler) validateUpstreamURL(ctx context.Context, raw strin
 	}
 
 	return nil
+}
+
+// upstreamViaProxy reports whether a fetch of raw goes through the forward
+// proxy. A URL that does not parse is treated as proxied: the check that
+// follows rejects it either way.
+func (h *RepositoriesHandler) upstreamViaProxy(raw string) bool {
+	if h.upstreamProxyHosts == nil {
+		return true
+	}
+
+	u, err := url.Parse(raw)
+
+	return err != nil || h.upstreamProxyHosts.Match(u.Hostname())
 }
 
 // errUpstreamCredsPlainHTTP refuses upstream credentials (or a token) for a
