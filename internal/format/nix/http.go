@@ -380,6 +380,7 @@ func (h *HTTPHandler) serveNar(w http.ResponseWriter, r *http.Request, repo *mod
 	if r.Method == http.MethodGet && h.TryPresign(w, r, presign.Blob{
 		SHA256: p.BlobKey, Size: p.SizeBytes, Filename: file, ContentType: contentTypeNar, Repository: repo,
 	}) {
+		h.DB.CountFileDownload(p.ID)
 		return
 	}
 
@@ -400,13 +401,12 @@ func (h *HTTPHandler) serveNar(w http.ResponseWriter, r *http.Request, repo *mod
 	}
 	defer base.CloseLog(blob, h.Log)
 
+	h.DB.CountFileDownload(p.ID)
 	w.WriteHeader(http.StatusOK)
 
 	if _, err := iocopy.Copy(w, blob); err != nil {
 		h.Log.Warnw("failed to write nix nar", "file", file, "error", err)
 	}
-
-	h.DB.CountFileDownload(p.ID)
 }
 
 // serveStagedNarHead answers the HEAD "nix copy" sends before uploading a NAR:

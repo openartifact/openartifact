@@ -262,9 +262,11 @@ func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Count the request before opening the blob or redirecting to storage, as in Cargo and NuGet.
-	if r.Method == http.MethodGet {
-		h.DB.CountFileDownload(pkg.ID)
+	// A GET counts once the redirect is issued or the blob is opened, as in the other formats.
+	countDownload := func() {
+		if r.Method == http.MethodGet {
+			h.DB.CountFileDownload(pkg.ID)
+		}
 	}
 
 	if h.TryPresign(
@@ -272,6 +274,7 @@ func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 		r,
 		presign.Blob{SHA256: pkg.SHA256, Size: pkg.SizeBytes, Filename: filename, ContentType: "application/octet-stream"},
 	) {
+		countDownload()
 		return
 	}
 
@@ -284,6 +287,8 @@ func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = blob.Close() }()
+
+	countDownload()
 
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Length", strconv.FormatInt(pkg.SizeBytes, 10))

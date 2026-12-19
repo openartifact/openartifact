@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 3a02058387b1c8f996e9b84e9392e0fd1b5529fd8ea3d805e222104655eb5893 -->
+<!-- English source sha256: 2968051eaebec77b6a5b07a3b6cfde813a97fec088a8e7246e7cfb90d788c68d -->
 
 # 性能
 
@@ -160,16 +160,19 @@ bench-out/oabench load -state bench-out/state.json \
 
 ### 下载计数器
 
-在 Conda 和 PyPI 托管仓库中，打开「文件」可查看每个文件的下载次数。每次获准的文件 GET 请求在读取文件或重定向前计一次，即使传输失败也会计数。网页预先查询文件名的请求不计数。启用统计前的下载不会补计。
+APK、Cargo、Conda、Git LFS、Nix、NuGet、PyPI 和 Terraform 托管仓库会在 `package_files.download_count` 里统计每次下载，并在 `package_files.last_downloaded_at` 里记录最近一次下载的时间。代理仓库、组仓库和其他格式不统计。
 
-Cargo、NuGet、APK、Nix 和 Terraform 会在 `package_files.download_count` 里统计每次下载。一次下载只递增内存中的计数器;每个 `DB_DOWNLOAD_COUNT_FLUSH_INTERVAL`(默认 5 秒,或有 10,000 个不同文件在等待时更早)做一次批量 `UPDATE`,把增量加到行上。因此一个热门文件每个间隔只花一次行更新,而不是每次下载一次。
+在制品页面上，侧栏显示该版本的下载次数（其所有文件之和）和最近一次下载时间，「文件」显示每个文件的下载次数。API 在软件包详情中以 `download_count` 和 `last_downloaded_at` 返回同样的内容（每个文件为 `files[].download_count`）。GET 请求在打开 blob 或发出预签名重定向时计一次，即使之后传输失败也计入；网页界面的文件名查询（`?preflight=true`）不计数。重定向无法确认客户端下载完成。启用统计前的下载不会补计；在 `last_downloaded_at` 出现之前已计数的文件，要到下一次下载才会显示最近下载时间。
+
+一次下载只递增内存中的计数器并记下时间;每个 `DB_DOWNLOAD_COUNT_FLUSH_INTERVAL`(默认 5 秒,或有 10,000 个不同文件在等待时更早)做一次批量 `UPDATE`,把增量加到行上并把 `last_downloaded_at` 向前推进。因此一个热门文件每个间隔只花一次行更新,而不是每次下载一次。
 
 - 下次成功写入数据库后，API 就会返回更新后的计数。已打开的制品页面需要在写入后刷新才能看到新数据。
-- 升级后，请先刷新已打开的标签页再下载。旧版网页可能为一次点击发送两次未标记的 GET 请求，如果都获准，就会计数两次。
+- 升级后，请先刷新已打开的标签页再下载。旧版网页可能为一次点击发送两次未标记的 GET 请求，两次都会计数。
 - 正常关闭会冲刷待处理的计数。崩溃或 `kill -9` 会丢失自上次冲刷以来的计数,最多一个间隔。
 - 副本各自独立冲刷并累加自己的增量,所以总数在副本之间会累加起来。
 - 内存有界:最多 100,000 个不同文件等待冲刷。数据库不可达时计数会被保留并重试;超过上限的更多文件的计数会被丢弃。
-- 统计下载不会改变文件的 `updated_at`。
+- 统计下载不会改变文件的 `updated_at`，也不会产生恢复日志 sidecar 或联邦事件。
+- `last_downloaded_at` 是服务端记录的最近一次下载时间，只会向前推进，因此有多个副本时取其中最晚的一个。
 
 ### 认证查询缓存
 

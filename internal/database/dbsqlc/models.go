@@ -871,6 +871,8 @@ type PackageFile struct {
 	UpdatedAt     time.Time  `db:"updated_at" json:"updated_at"`
 	DeletedAt     *time.Time `db:"deleted_at" json:"deleted_at"`
 	DeletedBy     *string    `db:"deleted_by" json:"deleted_by"`
+	// Latest counted download of the file, written with download_count; NULL when never downloaded
+	LastDownloadedAt *time.Time `db:"last_downloaded_at" json:"last_downloaded_at"`
 }
 
 // Mutable named pointers to versions (npm dist-tags); version is resolved at read time

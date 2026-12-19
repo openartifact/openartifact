@@ -764,3 +764,30 @@ func TestReadEncodedBoundsDecoderMemory(t *testing.T) {
 		}
 	}
 }
+
+// A NAR counts once the presigned redirect is issued or the blob was opened;
+// a blob that cannot be opened does not count.
+func TestNarDownloadCountRule(t *testing.T) {
+	f := newFixture(t)
+	s := newStorePath(hashA, "hello-2.12", "hello")
+	f.upload(t, s)
+
+	url := "/repos/myrepo/nar/" + s.file
+	id := "path-" + hashA
+
+	f.h.BlobStore = &formattest.RedirectStore{BlobStore: f.bs}
+	if w := f.do(http.MethodGet, url, nil); w.Code != http.StatusTemporaryRedirect || f.db.downloads[id] != 1 {
+		t.Fatalf("presigned GET = %d, counted %d, want redirect and 1", w.Code, f.db.downloads[id])
+	}
+
+	f.h.BlobStore = f.bs
+	if w := f.do(http.MethodGet, url, nil); w.Code != http.StatusOK || f.db.downloads[id] != 2 {
+		t.Fatalf("streamed GET = %d, counted %d, want 200 and 2", w.Code, f.db.downloads[id])
+	}
+
+	clear(f.bs.Blobs)
+
+	if w := f.do(http.MethodGet, url, nil); w.Code != http.StatusInternalServerError || f.db.downloads[id] != 2 {
+		t.Fatalf("unreadable GET = %d, counted %d, want 500 and 2", w.Code, f.db.downloads[id])
+	}
+}

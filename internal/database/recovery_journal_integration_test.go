@@ -51,7 +51,7 @@ func TestRecoveryJournalSkipsDownloadCounts(t *testing.T) {
 	for range 3 {
 		if _, err := f.db.ExecContext(
 			ctx,
-			`UPDATE package_files SET download_count = download_count + 1, updated_at = now() WHERE id = $1`,
+			`UPDATE package_files SET download_count = download_count + 1, last_downloaded_at = now(), updated_at = now() WHERE id = $1`,
 			id,
 		); err != nil {
 			t.Fatal(err)

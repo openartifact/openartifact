@@ -772,4 +772,12 @@ func TestCountDownloadRequests(t *testing.T) {
 	if w.Code != http.StatusTemporaryRedirect || !slices.Equal(db.downloads, []string{"file1", "file1", "file1"}) {
 		t.Fatalf("presigned download: status %d, files %v", w.Code, db.downloads)
 	}
+
+	h.BlobStore = bs
+	delete(bs.Blobs, "abc")
+	req = formattest.Request(http.MethodGet, "/repos/myrepo/files/demo-1.0.tar.gz", nil)
+	w = formattest.Do(register(h), req)
+	if w.Code != http.StatusInternalServerError || len(db.downloads) != 3 {
+		t.Fatalf("unreadable blob: status %d, files %v, want 500 and no new count", w.Code, db.downloads)
+	}
 }

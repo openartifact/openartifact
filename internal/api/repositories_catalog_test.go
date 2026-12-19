@@ -409,6 +409,9 @@ type detailDB struct {
 
 	detail *models.ComponentDetail
 	prov   *models.ProxyCacheProvenance
+
+	stats      models.VersionDownloads
+	statsCalls []string
 }
 
 func (db *detailDB) GetProxyCacheProvenance(_ context.Context, repoID, id string) (*models.ProxyCacheProvenance, error) {
@@ -427,32 +430,47 @@ func (db *detailDB) GetRepoComponentDetail(_ context.Context, repoID, id string)
 	return nil, nil
 }
 
-func TestPackageDetailFileDownloadCounts(t *testing.T) {
+func (db *detailDB) VersionDownloadStats(_ context.Context, repoID, versionID string) (models.VersionDownloads, error) {
+	db.statsCalls = append(db.statsCalls, repoID+"/"+versionID)
+	return db.stats, nil
+}
+
+func TestPackageDetailDownloadCounts(t *testing.T) {
+	last := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+
 	for _, tc := range []struct {
 		format, kind string
 		tracked      bool
 	}{
+		{"apk", "hosted", true},
+		{"cargo", "hosted", true},
 		{"conda", "hosted", true},
+		{"gitlfs", "hosted", true},
+		{"nix", "hosted", true},
+		{"nuget", "hosted", true},
 		{"pypi", "hosted", true},
+		{"terraform", "hosted", true},
 		{"pypi", "proxy", false},
+		{"cargo", "group", false},
 		{"npm", "hosted", false},
+		{"maven", "hosted", false},
 	} {
 		t.Run(tc.format+"/"+tc.kind, func(t *testing.T) {
 			db := &detailDB{
 				repo: &models.Repository{ID: "r1", Name: "pkgs", Format: tc.format, RepoType: tc.kind},
 				detail: &models.ComponentDetail{
-					ID: "p1", Format: tc.format, Name: "demo",
+					ID: "p1", VersionID: "v1", Format: tc.format, Name: "demo",
 					Files: []models.ComponentFile{{ID: "p1"}, {ID: "p2", DownloadCount: 17}},
 				},
+				stats: models.VersionDownloads{Total: 17, LastDownloadedAt: &last},
 			}
-			h := newCatalogHandler(t, &db.catalogDB, adminTargets())
-			h.db = db
-			router := chi.NewRouter()
-			router.Get("/api/v1/repositories/{name}/packages/{id}", h.handlePackageDetail)
-			rw := httptest.NewRecorder()
-			router.ServeHTTP(rw, adminRequest(nil, http.MethodGet, "/api/v1/repositories/pkgs/packages/p1", ""))
+			rw := servePackageDetail(t, db)
 
-			var body struct{ Files []map[string]any }
+			var body struct {
+				Files            []map[string]any
+				DownloadCount    *float64 `json:"download_count"`
+				LastDownloadedAt *string  `json:"last_downloaded_at"`
+			}
 			if err := json.Unmarshal(rw.Body.Bytes(), &body); err != nil || len(body.Files) != 2 {
 				t.Fatalf("unexpected response: %s", rw.Body.String())
 			}
@@ -462,8 +480,63 @@ func TestPackageDetailFileDownloadCounts(t *testing.T) {
 					t.Errorf("file %d: download_count = %v, want tracked=%t, count=%v", i, got, tc.tracked, want)
 				}
 			}
+
+			if !tc.tracked {
+				if body.DownloadCount != nil || body.LastDownloadedAt != nil || len(db.statsCalls) != 0 {
+					t.Errorf(
+						"untracked version reports %v / %v (stats queried: %v)",
+						body.DownloadCount,
+						body.LastDownloadedAt,
+						db.statsCalls,
+					)
+				}
+
+				return
+			}
+
+			if body.DownloadCount == nil || *body.DownloadCount != 17 ||
+				body.LastDownloadedAt == nil || *body.LastDownloadedAt != "2026-03-04T05:06:07Z" ||
+				!slices.Equal(db.statsCalls, []string{"r1/v1"}) {
+				t.Errorf("version stats = %v / %v (queried %v), want 17 / 2026-03-04T05:06:07Z for r1/v1",
+					body.DownloadCount, body.LastDownloadedAt, db.statsCalls)
+			}
 		})
 	}
+}
+
+// A tracked version nobody downloaded reports a zero total and no timestamp.
+func TestPackageDetailDownloadCountsZero(t *testing.T) {
+	db := &detailDB{
+		repo:   &models.Repository{ID: "r1", Name: "pkgs", Format: "cargo", RepoType: "hosted"},
+		detail: &models.ComponentDetail{ID: "p1", VersionID: "v1", Format: "cargo", Name: "demo"},
+	}
+	rw := servePackageDetail(t, db)
+
+	var body map[string]any
+	if err := json.Unmarshal(rw.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, ok := body["download_count"]; !ok || got != float64(0) {
+		t.Errorf("download_count = %v (present %t), want 0", got, ok)
+	}
+
+	if _, ok := body["last_downloaded_at"]; ok {
+		t.Errorf("last_downloaded_at present: %s", rw.Body.String())
+	}
+}
+
+func servePackageDetail(t *testing.T, db *detailDB) *httptest.ResponseRecorder {
+	t.Helper()
+
+	h := newCatalogHandler(t, &db.catalogDB, adminTargets())
+	h.db = db
+	router := chi.NewRouter()
+	router.Get("/api/v1/repositories/{name}/packages/{id}", h.handlePackageDetail)
+	rw := httptest.NewRecorder()
+	router.ServeHTTP(rw, adminRequest(nil, http.MethodGet, "/api/v1/repositories/pkgs/packages/p1", ""))
+
+	return rw
 }
 
 func TestPackageDetail(t *testing.T) {
