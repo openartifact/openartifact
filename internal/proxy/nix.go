@@ -214,6 +214,7 @@ func (s *Service) writeNixSidecar(ctx context.Context, repo *models.Repository, 
 
 	entry := &models.ProxyCacheEntry{
 		RepositoryID: repo.ID,
+		Upstream:     upstreamOf(repo),
 		CacheKey:     nixSidecarKey(url),
 		BlobKey:      sum,
 		ContentType:  "text/plain",

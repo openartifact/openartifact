@@ -845,6 +845,7 @@ func (c *hfCall) fetchMeta(sha string) fetchFunc {
 
 		entry := &models.ProxyCacheEntry{
 			RepositoryID: repo.ID,
+			Upstream:     upstreamOf(repo),
 			CacheKey:     key,
 			BlobKey:      sum,
 			ContentType:  jsonMediaType,

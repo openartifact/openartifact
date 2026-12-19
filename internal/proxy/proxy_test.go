@@ -44,11 +44,16 @@ type memDB struct {
 	entries map[string]*models.ProxyCacheEntry
 	blobs   map[string]int64
 	touches int
+	// upstreams is the current upstream of each repository a test changed
+	// (changeUpstream); the others accept every write.
+	upstreams map[string]models.ProxyUpstream
 }
 
 func newMemDB() *memDB {
-	return &memDB{entries: map[string]*models.ProxyCacheEntry{}, blobs: map[string]int64{}}
+	return &memDB{entries: map[string]*models.ProxyCacheEntry{}, blobs: map[string]int64{}, upstreams: map[string]models.ProxyUpstream{}}
 }
+
+var errNoEntryUpstream = errors.New("cache entry without an upstream")
 
 // testEntryID is the row id the memDB gives the cache entry of a key, as the
 // database does on insert.
@@ -96,7 +101,20 @@ func (d *memDB) UpsertProxyCacheEntry(_ context.Context, e *models.ProxyCacheEnt
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
+	// The database drops an entry that does not name the repository's upstream,
+	// so one without any would never be cached.
+	if e.Upstream.URL == "" {
+		return errNoEntryUpstream
+	}
+
+	// Like the database: a write from an upstream the repository left is dropped.
+	if up, ok := d.upstreams[e.RepositoryID]; ok && up != e.Upstream {
+		return nil
+	}
+
 	cp := *e
+	cp.Upstream = models.ProxyUpstream{} // not stored
+
 	if cp.ID == "" {
 		cp.ID = testEntryID(e.CacheKey)
 		e.ID = cp.ID
@@ -595,7 +613,7 @@ func TestServe_ConcurrentMissesSingleFlight(t *testing.T) {
 		_, _ = io.WriteString(w, "shared-bytes")
 	})
 
-	key := f.repo.ID + "\x00" + "g/a/1.0/a-1.0.jar"
+	key := flightKey(f.repo, "g/a/1.0/a-1.0.jar")
 	codes := make(chan int, clients)
 	bodies := make(chan string, clients)
 

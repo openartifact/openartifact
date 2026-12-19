@@ -140,6 +140,10 @@ func (p *ProxyCacheStore) ListCachedProxyKeys(ctx context.Context, repoID, prefi
 // may hold; beyond it new missing paths are simply not negative-cached.
 const maxNegativeProxyEntriesPerRepo = 10000
 
+// UpsertProxyCacheEntry records a cached file or 404. When the repository's
+// upstream is no longer entry.Upstream, nothing is written, entry.ID stays
+// empty and there is no error: the caller may still answer the request that
+// fetched the file, but no later one may be answered from it.
 func (p *ProxyCacheStore) UpsertProxyCacheEntry(ctx context.Context, entry *models.ProxyCacheEntry) error {
 	if entry.StatusCode == http.StatusNotFound && entry.BlobKey == "" {
 		if err := p.q.UpsertNegativeProxyCacheEntry(ctx, dbsqlc.UpsertNegativeProxyCacheEntryParams{
@@ -147,6 +151,9 @@ func (p *ProxyCacheStore) UpsertProxyCacheEntry(ctx context.Context, entry *mode
 			CacheKey:     entry.CacheKey,
 			ExpiresAt:    entry.ExpiresAt,
 			Limit:        maxNegativeProxyEntriesPerRepo,
+			Column5:      entry.Upstream.URL,
+			Column6:      entry.Upstream.Username,
+			Column7:      entry.Upstream.PasswordEnc,
 		}); err != nil {
 			return fmt.Errorf("failed to upsert negative proxy cache entry: %w", err)
 		}
@@ -165,15 +172,15 @@ func (p *ProxyCacheStore) UpsertProxyCacheEntry(ctx context.Context, entry *mode
 	}
 
 	row, err := p.q.UpsertProxyCacheEntry(ctx, dbsqlc.UpsertProxyCacheEntryParams{
-		RepositoryID: entry.RepositoryID,
-		CacheKey:     entry.CacheKey,
-		Column3:      entry.BlobKey,
-		Column4:      entry.ContentType,
-		StatusCode:   int32(entry.StatusCode), //nolint:gosec // G115: status code is bounded
-		SizeBytes:    entry.SizeBytes,
-		HitCount:     int64(entry.HitCount),
-		LastHitAt:    entry.LastHitAt,
-		ExpiresAt:    entry.ExpiresAt,
+		ID:         entry.RepositoryID,
+		CacheKey:   entry.CacheKey,
+		Column3:    entry.BlobKey,
+		Column4:    entry.ContentType,
+		StatusCode: int32(entry.StatusCode), //nolint:gosec // G115: status code is bounded
+		SizeBytes:  entry.SizeBytes,
+		HitCount:   int64(entry.HitCount),
+		LastHitAt:  entry.LastHitAt,
+		ExpiresAt:  entry.ExpiresAt,
 		// The zero time is never stored: an entry without an origin leaves the
 		// columns NULL (unknown), and the statement keeps the first fill's.
 		FilledAt:        filledAt,
@@ -182,7 +189,14 @@ func (p *ProxyCacheStore) UpsertProxyCacheEntry(ctx context.Context, entry *mode
 		FilledTokenID:   strPtr(origin.TokenID),
 		FilledIp:        strPtr(origin.IP),
 		FilledUserAgent: strPtr(origin.UserAgent),
+		Column16:        entry.Upstream.URL,
+		Column17:        entry.Upstream.Username,
+		Column18:        entry.Upstream.PasswordEnc,
 	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+
 	if err != nil {
 		return fmt.Errorf("failed to upsert proxy cache entry: %w", err)
 	}

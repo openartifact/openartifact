@@ -463,11 +463,20 @@ func (q *Queries) TouchProxyCacheDownload(ctx context.Context, arg TouchProxyCac
 }
 
 const upsertNegativeProxyCacheEntry = `-- name: UpsertNegativeProxyCacheEntry :exec
+WITH repo AS (
+    SELECT r.id FROM repositories r
+    WHERE r.id = $1
+      AND r.upstream_url IS NOT DISTINCT FROM NULLIF($5::text, '')
+      AND r.upstream_username IS NOT DISTINCT FROM NULLIF($6::text, '')
+      AND r.upstream_password_enc IS NOT DISTINCT FROM NULLIF($7::text, '')
+    FOR SHARE OF r
+)
 INSERT INTO proxy_cache_entries (repository_id, cache_key, status_code, size_bytes, hit_count, last_hit_at, expires_at)
-SELECT $1, $2, 404, 0, 0, now(), $3
-WHERE EXISTS (SELECT 1 FROM proxy_cache_entries WHERE repository_id = $1 AND cache_key = $2)
-   OR (SELECT count(*) FROM (SELECT 1 FROM proxy_cache_entries
-                             WHERE repository_id = $1 AND status_code = 404 AND expires_at > now()
+SELECT repo.id, $2, 404, 0, 0, now(), $3
+FROM repo
+WHERE EXISTS (SELECT 1 FROM proxy_cache_entries e WHERE e.repository_id = $1 AND e.cache_key = $2)
+   OR (SELECT count(*) FROM (SELECT 1 FROM proxy_cache_entries e
+                             WHERE e.repository_id = $1 AND e.status_code = 404 AND e.expires_at > now()
                              LIMIT $4) n) < $4
 ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     blob_key = NULL,
@@ -490,25 +499,41 @@ type UpsertNegativeProxyCacheEntryParams struct {
 	CacheKey     string    `db:"cache_key" json:"cache_key"`
 	ExpiresAt    time.Time `db:"expires_at" json:"expires_at"`
 	Limit        int32     `db:"limit" json:"limit"`
+	Column5      string    `db:"column_5" json:"column_5"`
+	Column6      string    `db:"column_6" json:"column_6"`
+	Column7      string    `db:"column_7" json:"column_7"`
 }
 
 // Records a 404 for a missing upstream path, but never lets one repository hold
 // more than $4 live negative rows: a public proxy would otherwise store one
 // row per unique path a reader probes. An existing row is always refreshed.
+// Like UpsertProxyCacheEntry, it writes nothing when the upstream that answered
+// ($5..$7) is no longer the repository's.
 func (q *Queries) UpsertNegativeProxyCacheEntry(ctx context.Context, arg UpsertNegativeProxyCacheEntryParams) error {
 	_, err := q.db.Exec(ctx, upsertNegativeProxyCacheEntry,
 		arg.RepositoryID,
 		arg.CacheKey,
 		arg.ExpiresAt,
 		arg.Limit,
+		arg.Column5,
+		arg.Column6,
+		arg.Column7,
 	)
 	return err
 }
 
 const upsertProxyCacheEntry = `-- name: UpsertProxyCacheEntry :one
+WITH repo AS (
+    SELECT r.id FROM repositories r
+    WHERE r.id = $1
+      AND r.upstream_url IS NOT DISTINCT FROM NULLIF($16::text, '')
+      AND r.upstream_username IS NOT DISTINCT FROM NULLIF($17::text, '')
+      AND r.upstream_password_enc IS NOT DISTINCT FROM NULLIF($18::text, '')
+    FOR SHARE OF r
+)
 INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, content_type, status_code, size_bytes, hit_count, last_hit_at, expires_at,
                                  filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at)
-VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())
+SELECT repo.id, $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now() FROM repo
 ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     blob_key = NULLIF($3, ''),
     content_type = NULLIF($4, ''),
@@ -525,11 +550,11 @@ ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     filled_user_agent = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_user_agent ELSE proxy_cache_entries.filled_user_agent END,
     last_downloaded_at = now(),
     updated_at = now()
-RETURNING id, created_at, updated_at
+RETURNING proxy_cache_entries.id, proxy_cache_entries.created_at, proxy_cache_entries.updated_at
 `
 
 type UpsertProxyCacheEntryParams struct {
-	RepositoryID    string      `db:"repository_id" json:"repository_id"`
+	ID              string      `db:"id" json:"id"`
 	CacheKey        string      `db:"cache_key" json:"cache_key"`
 	Column3         interface{} `db:"column_3" json:"column_3"`
 	Column4         interface{} `db:"column_4" json:"column_4"`
@@ -544,6 +569,9 @@ type UpsertProxyCacheEntryParams struct {
 	FilledTokenID   *string     `db:"filled_token_id" json:"filled_token_id"`
 	FilledIp        *string     `db:"filled_ip" json:"filled_ip"`
 	FilledUserAgent *string     `db:"filled_user_agent" json:"filled_user_agent"`
+	Column16        string      `db:"column_16" json:"column_16"`
+	Column17        string      `db:"column_17" json:"column_17"`
+	Column18        string      `db:"column_18" json:"column_18"`
 }
 
 type UpsertProxyCacheEntryRow struct {
@@ -557,9 +585,13 @@ type UpsertProxyCacheEntryRow struct {
 // fill of a row that already held a file (a renewal, a refetch) keeps the
 // origin of the first one, and a legacy row stays unknown. The file is being
 // served now, so last_downloaded_at starts at the fill.
+// $16..$18 are the upstream the file came from: nothing is written (no row is
+// returned) when the repository has another one by now. The share lock makes a
+// write and an upstream change (updateRepositoryRow) wait for each other, so
+// the change either sees this row and drops it or is seen here.
 func (q *Queries) UpsertProxyCacheEntry(ctx context.Context, arg UpsertProxyCacheEntryParams) (UpsertProxyCacheEntryRow, error) {
 	row := q.db.QueryRow(ctx, upsertProxyCacheEntry,
-		arg.RepositoryID,
+		arg.ID,
 		arg.CacheKey,
 		arg.Column3,
 		arg.Column4,
@@ -574,6 +606,9 @@ func (q *Queries) UpsertProxyCacheEntry(ctx context.Context, arg UpsertProxyCach
 		arg.FilledTokenID,
 		arg.FilledIp,
 		arg.FilledUserAgent,
+		arg.Column16,
+		arg.Column17,
+		arg.Column18,
 	)
 	var i UpsertProxyCacheEntryRow
 	err := row.Scan(&i.ID, &i.CreatedAt, &i.UpdatedAt)
