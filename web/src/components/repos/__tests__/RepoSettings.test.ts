@@ -327,7 +327,8 @@ describe('RepoSettings: group payload', () => {
     c.path === '/api/v1/repositories'
       ? json({ repositories: [repo({ name: 'a' }), repo({ name: 'b' }), repo({ name: 'c' })], total: 3 })
       : c.method === 'PATCH'
-        ? json(group())
+        ? // An answer without the members: the editor reports the list it stored.
+          json(group({ member_repos: undefined }))
         : c.method === 'PUT'
           ? json({ members: [] })
           : undefined
@@ -571,6 +572,42 @@ describe('RepoSettings: a group whose members are not in the response', () => {
     await w.findAll('[data-testid="members-available"] button')[0].trigger('click')
     await save(w)
     expect(writes(calls).find((c) => c.method === 'PUT')!.body).toEqual({ member_repos: ['a', 'b'] })
+  })
+
+  it('takes the member list of the settings answer over the one it knew', async () => {
+    // Another update added b since the editor loaded [a]: the PATCH answer has the current list.
+    serve((c) => (c.method === 'PATCH' ? json(unknown({ member_repos: ['a', 'b'] })) : answer(() => members('a'))(c)))
+    const w = await mountSettings(unknown({ member_repos: ['a'] }))
+    await w.find('#rl-description').setValue('x')
+    await save(w)
+    expect((w.emitted('saved')![0][0] as Repository).member_repos).toEqual(['a', 'b'])
+  })
+
+  it('drops a members GET that finishes after a newer list is known', async () => {
+    let finish!: (r: Response) => void
+    const late = new Promise<Response>((resolve) => (finish = resolve))
+    const calls = serve(answer(() => late as unknown as Response))
+    const w = await mountSettings(unknown())
+    // A repository answer with the list arrives first, and the user adds b.
+    await w.setProps({ repo: unknown({ member_repos: ['a'] }) })
+    await w.findAll('[data-testid="members-available"] button')[0].trigger('click')
+    finish(members('a'))
+    await flushPromises()
+    expect(selected(w)).toHaveLength(2)
+    await save(w)
+    expect(writes(calls).find((c) => c.method === 'PUT')!.body).toEqual({ member_repos: ['a', 'b'] })
+  })
+
+  it('keeps the deploy target when the catalog fails', async () => {
+    let finish!: (r: Response) => void
+    const late = new Promise<Response>((resolve) => (finish = resolve))
+    const calls = serve((c) => (c.path === '/api/v1/repositories' ? json({ error: 'boom' }, 500) : answer(() => late as unknown as Response)(c)))
+    const w = await mountSettings(unknown({ deploy_target: 'a' }))
+    finish(members('a', 'b'))
+    await flushPromises()
+    await w.find('#rl-description').setValue('x')
+    await save(w)
+    expect(writes(calls).find((c) => c.method === 'PATCH')!.body).toMatchObject({ deploy_target: 'a' })
   })
 
   it('keeps the list it knew when the parent passes a repository without members', async () => {

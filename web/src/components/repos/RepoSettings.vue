@@ -15,7 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <FormField :label="t('repos.settings.description')" id="rl-description">
         <textarea id="rl-description" v-model="form.description" rows="2" :class="INPUT_CLASS" />
       </FormField>
-      <RepoDefaultsRows v-model="form" mode="edit" :is-admin="session.isAdmin" :policy="null" :candidates="candidates" :hosted="hostedNames" :members-state="membersState" @retry-members="loadMembers" />
+      <RepoDefaultsRows v-model="form" mode="edit" :is-admin="session.isAdmin" :policy="null" :candidates="candidates" :hosted="hostedNames" :members-state="membersState" :catalog-ready="catalogReady" @retry-members="loadMembers" />
       <p v-if="saveError" role="alert" class="text-sm text-danger">{{ saveError }}</p>
       <div class="flex justify-end">
         <AppButton type="submit" :disabled="!dirty || !valid" :loading="saving">{{ saving ? t('common.saving') : t('common.save') }}</AppButton>
@@ -128,9 +128,14 @@ const valid = computed(() => formValid(form.value, '', false))
 const saving = ref(false)
 const saveError = ref('')
 
+// Bumped by every commit of a member list, so a members GET that finishes after a newer list is known
+// is dropped instead of overwriting it.
+let membersGeneration = 0
+
 function reset(repo: Repository): void {
   // A response without member_repos keeps the list already known.
   if (repo.repo_type === 'group' && repo.member_repos) {
+    membersGeneration++
     knownMembers.value = [...repo.member_repos]
     membersState.value = 'ready'
   }
@@ -141,19 +146,23 @@ watch(() => props.repo, reset)
 
 // Reads the complete list from the members route; the form's members are not touched by the user until then.
 async function loadMembers(): Promise<void> {
+  const generation = ++membersGeneration
   membersState.value = 'loading'
   try {
     const names = (await listRepoMembers(props.repo.name)).map((m) => m.name)
+    if (generation !== membersGeneration) return
     knownMembers.value = names
     form.value = { ...form.value, members: [...names] }
     initial.value = JSON.stringify({ ...JSON.parse(initial.value), members: names })
     membersState.value = 'ready'
   } catch {
-    membersState.value = 'failed'
+    if (generation === membersGeneration) membersState.value = 'failed'
   }
 }
 
 const others = ref<Repository[]>([])
+// A failed catalog stays not ready: an empty list from a failure must not clear the deploy target.
+const catalogReady = ref(props.repo.repo_type !== 'group')
 const candidates = computed(() =>
   others.value.filter((r) => r.format === props.repo.format && r.repo_type !== 'group' && r.name !== props.repo.name).map((r) => r.name),
 )
@@ -182,6 +191,7 @@ onMounted(async () => {
     if (knownMembers.value === null) void loadMembers()
     try {
       others.value = await listAllRepositories()
+      catalogReady.value = true
     } catch {
       others.value = []
     }
@@ -199,11 +209,14 @@ async function save(): Promise<void> {
     const membersChanged = props.repo.repo_type === 'group' && before !== null && form.value.members.join('\n') !== before.join('\n')
     if (membersChanged) await updateRepoMembers(props.repo.name, form.value.members)
     let updated = await updateRepository(props.repo.name, buildUpdateBody(form.value, props.repo, { isAdmin: session.isAdmin }))
-    // The PATCH answer may omit the members: report the list that is now stored.
+    // The PATCH answer is the current list when it has one (even []); only when it omits the members,
+    // report the list this save stored or already knew.
     if (props.repo.repo_type === 'group') {
-      const stored = membersChanged ? [...form.value.members] : (before ?? undefined)
+      const stored = updated.member_repos ?? (membersChanged ? [...form.value.members] : (before ?? undefined))
       if (stored) {
-        knownMembers.value = stored
+        membersGeneration++
+        knownMembers.value = [...stored]
+        membersState.value = 'ready'
         updated = { ...updated, member_repos: [...stored] }
       }
     }

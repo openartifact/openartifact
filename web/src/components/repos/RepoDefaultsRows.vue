@@ -181,7 +181,9 @@ const props = withDefaults(defineProps<{
   hosted: string[]
   /** Edit mode of a group: whether the complete member list is known. Members are not editable until it is. */
   membersState?: 'ready' | 'loading' | 'failed'
-}>(), { membersState: 'ready' })
+  /** Whether `hosted` comes from a loaded repository catalog; false while it loads or after it failed. */
+  catalogReady?: boolean
+}>(), { membersState: 'ready', catalogReady: true })
 const form = defineModel<RepoForm>({ required: true })
 const emit = defineEmits<{ project: [project: Project | null]; retryMembers: [] }>()
 
@@ -200,7 +202,10 @@ const quayExpirable = computed(() => form.value.type === 'hosted' && form.value.
 const deployShown = computed(() => form.value.type === 'group' && groupDeployAvailable(form.value.format))
 // The deploy target is one of the group's hosted members.
 const deployChoices = computed(() => form.value.members.filter((n) => props.hosted.includes(n)))
+// A target is only dropped once both the members and the catalog are known: before that, its absence
+// from the choices says nothing.
 watch(deployChoices, (names) => {
+  if (props.membersState !== 'ready' || !props.catalogReady) return
   if (form.value.deployTarget !== '' && !names.includes(form.value.deployTarget)) form.value.deployTarget = ''
 })
 const canFederate = computed(() => federationAvailable(form.value.type, form.value.format))
