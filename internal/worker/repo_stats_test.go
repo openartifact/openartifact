@@ -8,9 +8,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/openartifact/openartifact/internal/database"
 )
 
 // repoStatsFake is a RepoStatsStore that is also a database.RepoStatsReconciler:
@@ -21,16 +24,26 @@ type repoStatsFake struct {
 	calls   []int
 	maxAges []time.Duration
 	err     error
+	// broken is the number of proxies whose cache cannot be measured. They come
+	// before the backlog, and again in every call that retries caches.
+	broken int
 }
 
 func (*repoStatsFake) GetDB() *sql.DB { return nil }
 
-func (f *repoStatsFake) ReconcileRepoStats(_ context.Context, batch int, maxAge time.Duration) (int, error) {
+func (f *repoStatsFake) ReconcileRepoStats(_ context.Context, batch int, maxAge time.Duration, retryCaches bool) (int, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	if f.err != nil {
 		return 0, f.err
+	}
+
+	if retryCaches && f.broken > 0 {
+		n := min(f.broken, batch)
+		f.calls = append(f.calls, n)
+
+		return n, fmt.Errorf("%w: boom", database.ErrProxyCacheNotMeasured)
 	}
 
 	n := min(f.backlog, batch)
@@ -73,6 +86,33 @@ func TestRepoStatsPassDrainsTheBacklogInBatches(t *testing.T) {
 	db.backlog = repoStatsBatch
 	if _, err := w.RunOnce(context.Background()); err != nil || len(db.calls) != 5 {
 		t.Fatalf("calls %v err %v, want a full batch followed by an empty one", db.calls, err)
+	}
+}
+
+// A full batch that is stored but for its cache sizes does not hold back the
+// repositories behind it, and the pass does not take the same proxies again.
+func TestRepoStatsPassGoesOnWithoutTheCacheSizes(t *testing.T) {
+	db := &repoStatsFake{broken: repoStatsBatch, backlog: repoStatsBatch + 3}
+	w := NewRepoStatsWorker(db, testLogger(t), time.Minute)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	for range 2 { // the next pass tries the caches again
+		pass, err := w.RunOnce(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if pass.Repositories != 2*repoStatsBatch+3 || !errors.Is(pass.CacheErr, database.ErrProxyCacheNotMeasured) {
+			t.Fatalf("pass = %+v, want every repository recomputed and the cache error", pass)
+		}
+
+		if len(db.calls) != 3 {
+			t.Fatalf("reconcile calls %v, want the failed batch once, a full one and a short one", db.calls)
+		}
+
+		db.calls, db.backlog = nil, repoStatsBatch+3
 	}
 }
 

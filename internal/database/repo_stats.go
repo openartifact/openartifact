@@ -17,6 +17,14 @@ import (
 
 var _ RepoStatsReconciler = (*PostgresDB)(nil)
 
+// proxyCacheSizeTimeout bounds measuring the proxy caches of one batch, so a slow
+// measurement leaves the pass time to store the other figures.
+const proxyCacheSizeTimeout = time.Minute
+
+// ErrProxyCacheNotMeasured is returned by ReconcileRepoStats for a batch that is
+// stored but for the sizes of its proxy caches.
+var ErrProxyCacheNotMeasured = errors.New("proxy cache sizes not measured")
+
 var errRepoStatsBatch = errors.New("repo stats batch must be positive")
 
 // RepoStatsReconciler recomputes the stored per-repository figures of the
@@ -26,13 +34,17 @@ type RepoStatsReconciler interface {
 	// ReconcileRepoStats recomputes the figures of up to batch repositories
 	// (marked ones first, then the ones whose figures are missing or older than
 	// maxAge) and returns how many; a result below batch means nothing more is
-	// waiting.
-	ReconcileRepoStats(ctx context.Context, batch int, maxAge time.Duration) (int, error)
+	// waiting. When only the proxy caches could not be measured, the other figures
+	// are stored and the count comes with ErrProxyCacheNotMeasured; pass
+	// retryCaches false from then on, or the next batch takes the same proxies.
+	ReconcileRepoStats(ctx context.Context, batch int, maxAge time.Duration, retryCaches bool) (int, error)
 }
 
-// repoStatsFigures are the figures of one repository that repo_stats stores.
+// repoStatsFigures are the figures of one repository that repo_stats stores;
+// cacheSize is 0 for a repository without a proxy cache.
 type repoStatsFigures struct {
 	packages      int64
+	cacheSize     int64
 	lastPublished *time.Time
 	security      dbsqlc.RepoSecurityCountsRow
 }
@@ -46,10 +58,18 @@ type repoStatsFigures struct {
 //
 // The marks are claimed in the transaction that stores the figures, so a failed
 // pass leaves them for the next one, and the figures are read after the claim: a
-// write that commits later leaves a new mark that the next pass takes. Callers
-// must not run it concurrently for the same database (the worker holds a cluster
-// lock); two passes would only recompute the same rows.
-func (p *CatalogStore) ReconcileRepoStats(ctx context.Context, batch int, maxAge time.Duration) (int, error) {
+// write that commits later leaves a new mark that the next pass takes.
+//
+// The proxy cache sizes are only informative, so failing to measure them does not
+// hold back the other figures (the security counts among them): those are stored,
+// the last known cache sizes stay, and ErrProxyCacheNotMeasured is returned together
+// with the count. Their cache_measured_at then lags refreshed_at, which makes the
+// proxies of the batch drifted for every call with retryCaches: a later pass takes
+// them, after the repositories waiting longer.
+//
+// Callers must not run it concurrently for the same database (the worker holds a
+// cluster lock); two passes would only recompute the same rows.
+func (p *CatalogStore) ReconcileRepoStats(ctx context.Context, batch int, maxAge time.Duration, retryCaches bool) (int, error) {
 	if batch < 1 {
 		return 0, errRepoStatsBatch
 	}
@@ -71,6 +91,7 @@ func (p *CatalogStore) ReconcileRepoStats(ctx context.Context, batch int, maxAge
 	if room := batch - len(ids); room > 0 {
 		drifted, err := q.ListDriftedRepoStats(ctx, dbsqlc.ListDriftedRepoStatsParams{
 			MaxAgeSeconds: maxAge.Seconds(),
+			RetryCaches:   retryCaches,
 			Batch:         int32(room), //nolint:gosec // room <= batch
 		})
 		if err != nil {
@@ -89,9 +110,16 @@ func (p *CatalogStore) ReconcileRepoStats(ctx context.Context, batch int, maxAge
 		return 0, err
 	}
 
+	cacheErr := p.measureProxyCaches(ctx, ids, figures)
+
 	for _, id := range ids {
 		f := figures[id]
 		sec := f.security
+
+		var cacheSize *int64
+		if cacheErr == nil {
+			cacheSize = &f.cacheSize
+		}
 
 		if err := q.UpsertRepoStats(ctx, dbsqlc.UpsertRepoStatsParams{
 			RepositoryID:      id,
@@ -105,6 +133,7 @@ func (p *CatalogStore) ReconcileRepoStats(ctx context.Context, batch int, maxAge
 			LicenseViolations: sec.LicenseViolations,
 			Quarantined:       sec.Quarantined,
 			ScannedAt:         sec.ScannedAt,
+			CacheSizeBytes:    cacheSize,
 		}); err != nil {
 			return 0, fmt.Errorf("store repo stats: %w", err)
 		}
@@ -114,50 +143,40 @@ func (p *CatalogStore) ReconcileRepoStats(ctx context.Context, batch int, maxAge
 		return 0, fmt.Errorf("commit repo stats pass: %w", err)
 	}
 
-	return len(ids), nil
+	return len(ids), cacheErr
 }
 
-// computeRepoStats reads the figures of the repositories from the source tables,
-// on the pool (not the claiming transaction), so every statement sees what was
-// committed after the claim.
+// measureProxyCaches adds the proxy cache sizes to the figures, within
+// proxyCacheSizeTimeout.
+func (p *CatalogStore) measureProxyCaches(ctx context.Context, ids []string, figures map[string]repoStatsFigures) error {
+	ctx, cancel := context.WithTimeout(ctx, proxyCacheSizeTimeout)
+	defer cancel()
+
+	if err := readFigure(ctx, p, proxyCacheSizeQuery(), ids, figures, func(f *repoStatsFigures, n int64) { f.cacheSize = n }); err != nil {
+		return fmt.Errorf("%w: %w", ErrProxyCacheNotMeasured, err)
+	}
+
+	return nil
+}
+
+// computeRepoStats reads the figures of the repositories, all but the proxy cache
+// sizes (measureProxyCaches), from the source tables, on the pool (not the claiming
+// transaction), so every statement sees what was committed after the claim.
 func (p *CatalogStore) computeRepoStats(ctx context.Context, ids []string) (map[string]repoStatsFigures, error) {
 	figures := make(map[string]repoStatsFigures, len(ids))
 
-	if err := p.queryPairs(ctx, packageCountQuery(), ids, func(rows pgx.Rows) error {
-		var (
-			id string
-			n  int64
-		)
-
-		if err := rows.Scan(&id, &n); err != nil {
-			return fmt.Errorf("scan package count: %w", err)
-		}
-
-		f := figures[id]
-		f.packages = n
-		figures[id] = f
-
-		return nil
-	}); err != nil {
+	if err := readFigure(ctx, p, packageCountQuery(), ids, figures, func(f *repoStatsFigures, n int64) { f.packages = n }); err != nil {
 		return nil, fmt.Errorf("count packages: %w", err)
 	}
 
-	if err := p.queryPairs(ctx, lastPublishedQuery(), ids, func(rows pgx.Rows) error {
-		var (
-			id string
-			at *time.Time
-		)
-
-		if err := rows.Scan(&id, &at); err != nil {
-			return fmt.Errorf("scan last published time: %w", err)
-		}
-
-		f := figures[id]
-		f.lastPublished = at
-		figures[id] = f
-
-		return nil
-	}); err != nil {
+	if err := readFigure(
+		ctx,
+		p,
+		lastPublishedQuery(),
+		ids,
+		figures,
+		func(f *repoStatsFigures, at *time.Time) { f.lastPublished = at },
+	); err != nil {
 		return nil, fmt.Errorf("load last published times: %w", err)
 	}
 
@@ -173,6 +192,29 @@ func (p *CatalogStore) computeRepoStats(ctx context.Context, ids []string) (map[
 	}
 
 	return figures, nil
+}
+
+// readFigure runs a statement that yields (repository id, value) rows for the
+// repositories and stores every value in the figures of its repository.
+func readFigure[T any](ctx context.Context, p *CatalogStore, query string, ids []string, figures map[string]repoStatsFigures,
+	set func(*repoStatsFigures, T),
+) error {
+	return p.queryPairs(ctx, query, ids, func(rows pgx.Rows) error {
+		var (
+			id    string
+			value T
+		)
+
+		if err := rows.Scan(&id, &value); err != nil {
+			return fmt.Errorf("scan: %w", err)
+		}
+
+		f := figures[id]
+		set(&f, value)
+		figures[id] = f
+
+		return nil
+	})
 }
 
 // queryPairs runs a statement taking the repository ids as $1 and hands every

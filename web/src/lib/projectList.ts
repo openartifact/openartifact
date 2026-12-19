@@ -43,7 +43,7 @@ function sortKey(p: ProjectListItem, sort: ProjectSort): string | number {
     case 'members':
       return p.member_count ?? 0
     case 'used':
-      return p.usage?.size_bytes ?? 0
+      return storedSize(p.usage)
     case 'created':
       return Date.parse(p.created_at ?? '') || 0
     default:
@@ -77,6 +77,11 @@ export type QuotaLevel = 'ok' | 'warn' | 'full'
 export interface QuotaUsage {
   percent: number
   level: QuotaLevel
+}
+
+/** Everything a project stores: the metered size plus the proxy caches, which quotas do not count. */
+export function storedSize(usage: { size_bytes?: number; cache_size_bytes?: number } | null | undefined): number {
+  return (usage?.size_bytes ?? 0) + (usage?.cache_size_bytes ?? 0)
 }
 
 /** Share of a size limit in use, `null` when the project has no limit. Warns from 80%. */

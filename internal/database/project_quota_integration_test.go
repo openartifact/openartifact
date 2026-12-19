@@ -226,6 +226,89 @@ func TestReserveStorageUsage_UnlimitedProjectIsNotTracked(t *testing.T) {
 	}
 }
 
+// The measured cache of a proxy is shown, never metered: with a cache far over the
+// project's limit, uploads are accepted up to exactly the limit, whether the limit
+// was set before or after the cache was measured, and no reconcile adds the cache.
+func TestProjectQuota_LeavesTheProxyCacheOut(t *testing.T) {
+	ctx := context.Background()
+	pg := newQuotaTestDB(t, 8)
+	project := newCapProject(t, pg, "cached")
+	hosted := quotaProjectRepo(t, pg, "cached-hosted", project, 0)
+	proxy := &models.Repository{
+		Name:        "cached-proxy",
+		Format:      "npm",
+		RepoType:    "proxy",
+		ProjectID:   &project,
+		UpstreamURL: "https://registry.example.com",
+	}
+
+	if err := pg.CreateRepository(ctx, proxy); err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+
+	const cached = 1_000_000
+
+	mustExec(t, pg.db, `
+		INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, status_code, size_bytes, expires_at)
+		VALUES ($1, 'a.tgz', repeat('a', 64), 200, $2, now() + interval '1 hour')`, proxy.ID, cached)
+	reconcileRepoStats(t, pg)
+
+	check := func(when string, want int64) {
+		t.Helper()
+
+		if size, _ := projectCounters(t, pg, project); size != want {
+			t.Fatalf("%s: project counter %d, want %d", when, size, want)
+		}
+
+		usage, err := pg.GetProjectUsage(ctx, project)
+		if err != nil {
+			t.Fatalf("GetProjectUsage: %v", err)
+		}
+
+		if usage.SizeBytes != want || usage.CacheSizeBytes != cached {
+			t.Fatalf("%s: %d metered, %d cached; want %d and %d", when, usage.SizeBytes, usage.CacheSizeBytes, want, cached)
+		}
+
+		lines, _, err := pg.ListQuotaOverview(
+			ctx,
+			models.QuotaListParams{Scope: models.QuotaScopeProject, Query: "cached", Page: 1, Limit: 10},
+		)
+		if err != nil || len(lines) != 1 || lines[0].UsedBytes != want {
+			t.Fatalf("%s: quota overview %+v, %v; want %d used", when, lines, err, want)
+		}
+	}
+
+	setProjectLimit(t, pg, project, 1000, 0)
+	check("limit set over a full cache", 0)
+
+	if !mustReserve(t, pg, hosted, 600) || mustReserve(t, pg, hosted, 401) || !mustReserve(t, pg, hosted, 400) {
+		t.Fatal("want 600 accepted, 401 more refused and 400 more accepted under a limit of 1000")
+	}
+
+	if mustReserve(t, pg, hosted, 1) {
+		t.Fatal("1001 of 1000 bytes accepted")
+	}
+
+	check("limit reached", 1000)
+
+	// The reconciles keep the pending reservations and must not add the cache.
+	if _, err := pg.ReconcileAllStorageUsage(ctx); err != nil {
+		t.Fatalf("ReconcileAllStorageUsage: %v", err)
+	}
+
+	if _, err := pg.ReconcileStorageUsage(ctx, proxy.ID); err != nil {
+		t.Fatalf("ReconcileStorageUsage: %v", err)
+	}
+
+	reconcileRepoStats(t, pg)
+
+	if q, err := pg.GetOrCreateStorageQuota(ctx, proxy.ID); err != nil || q.CurrentSizeBytes != 0 {
+		t.Fatalf("proxy counter %+v, %v; want 0", q, err)
+	}
+
+	check("after the reconciles", 1000)
+}
+
 // Enabling a limit starts from what the repositories already hold.
 func TestSetProjectQuota_InitialisesFromRepositories(t *testing.T) {
 	pg := newQuotaTestDB(t, 8)
@@ -249,6 +332,10 @@ func TestSetProjectQuota_InitialisesFromRepositories(t *testing.T) {
 	usage, err := pg.GetProjectUsage(context.Background(), project)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if size, count, err := pg.GetProjectMeteredUsage(context.Background(), project); err != nil || size != 500 || count != 2 {
+		t.Fatalf("metered usage = %d/%d, %v; want 500/2", size, count, err)
 	}
 
 	if usage.SizeBytes != 500 || usage.ArtifactCount != 2 || len(usage.Repositories) != 2 || usage.Repositories[0].Name != "en-a" {

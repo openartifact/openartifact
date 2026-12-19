@@ -112,11 +112,11 @@ function projectView(state: DemoState, p: DemoProject): Ok<GetApiV1ProjectsByPro
 
 function listProjects({ state, query }: DemoRequest): Ok<GetApiV1ProjectsResponses> {
   const visible = query.get('all') === 'true' ? state.projects : state.projects.filter((p) => p.members.some((m) => m.username === 'admin'))
-  const size = (p: DemoProject) =>
-    state.repositories.filter((r) => r.project === p.name && r.repo_type !== 'group').reduce((n, r) => n + repoStats(state, r).size_bytes, 0)
+  const size = (p: DemoProject, proxy: boolean) =>
+    state.repositories.filter((r) => r.project === p.name && r.repo_type !== 'group' && (r.repo_type === 'proxy') === proxy).reduce((n, r) => n + repoStats(state, r).size_bytes, 0)
   return {
     can_create: true,
-    projects: visible.map((p) => ({ ...projectView(state, p), member_count: p.members.length, usage: { size_bytes: size(p) } })),
+    projects: visible.map((p) => ({ ...projectView(state, p), member_count: p.members.length, usage: { size_bytes: size(p, false), cache_size_bytes: size(p, true) } })),
   }
 }
 
