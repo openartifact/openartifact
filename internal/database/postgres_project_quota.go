@@ -112,9 +112,24 @@ func (p *QuotaStore) SetProjectQuota(
 	return p.GetProjectQuota(ctx, projectID)
 }
 
+// GetProjectMeteredUsage returns the size in bytes and the artifact count a project's quota
+// applies to: the sum of its repositories' counters, whether or not a ceiling is
+// set. It reads nothing but those counters, so the quota endpoints do not depend on
+// the figures that are only reported (GetProjectUsage).
+func (p *QuotaStore) GetProjectMeteredUsage(ctx context.Context, projectID string) (int64, int64, error) {
+	var sizeBytes, artifactCount int64
+	if err := p.db.QueryRowContext(ctx, repoUsageSumsSQL, projectID).Scan(&sizeBytes, &artifactCount); err != nil {
+		return 0, 0, fmt.Errorf("failed to sum project usage: %w", err)
+	}
+
+	return sizeBytes, artifactCount, nil
+}
+
 // GetProjectUsage reports a project's usage: the sum of its repositories'
 // counters (always available, whether or not a ceiling is set), the ceiling,
-// and one line per live repository, largest first.
+// the size of the proxy caches (not metered, so apart from the sum) and one line
+// per live repository, largest first. The cache sizes are the stored figures of
+// the repo stats worker.
 func (p *QuotaStore) GetProjectUsage(ctx context.Context, projectID string) (*models.ProjectUsage, error) {
 	quota, err := p.GetProjectQuota(ctx, projectID)
 	if err != nil {
@@ -123,18 +138,20 @@ func (p *QuotaStore) GetProjectUsage(ctx context.Context, projectID string) (*mo
 
 	usage := &models.ProjectUsage{Quota: *quota, Repositories: []models.ProjectRepoUsage{}}
 
-	if err := p.db.QueryRowContext(ctx, repoUsageSumsSQL, projectID).Scan(&usage.SizeBytes, &usage.ArtifactCount); err != nil {
-		return nil, fmt.Errorf("failed to sum project usage: %w", err)
+	if usage.SizeBytes, usage.ArtifactCount, err = p.GetProjectMeteredUsage(ctx, projectID); err != nil {
+		return nil, err
 	}
 
 	rows, err := p.db.QueryContext(ctx,
 		`SELECT r.id, r.name, r.format, r.repo_type,
 		        COALESCE(sq.current_size_bytes, 0), COALESCE(sq.current_artifact_count, 0),
-		        COALESCE(sq.max_size_bytes, 0), COALESCE(sq.max_artifact_count, 0), COALESCE(sq.warn_threshold_percent, 80)
+		        COALESCE(sq.max_size_bytes, 0), COALESCE(sq.max_artifact_count, 0), COALESCE(sq.warn_threshold_percent, 80),
+		        COALESCE(st.cache_size_bytes, 0)
 		   FROM repositories r
 		   LEFT JOIN storage_quotas sq ON sq.repository_id = r.id
+		   LEFT JOIN repo_stats st ON st.repository_id = r.id
 		  WHERE r.project_id = $1 AND r.deleted_at IS NULL
-		  ORDER BY COALESCE(sq.current_size_bytes, 0) DESC, r.name`, projectID)
+		  ORDER BY COALESCE(sq.current_size_bytes, 0) + COALESCE(st.cache_size_bytes, 0) DESC, r.name`, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list project repository usage: %w", err)
 	}
@@ -142,12 +159,18 @@ func (p *QuotaStore) GetProjectUsage(ctx context.Context, projectID string) (*mo
 	defer func() { _ = rows.Close() }()
 
 	for rows.Next() {
-		var u models.ProjectRepoUsage
+		var (
+			u     models.ProjectRepoUsage
+			cache int64
+		)
+
 		if err := rows.Scan(&u.RepositoryID, &u.Name, &u.Format, &u.RepoType, &u.SizeBytes, &u.ArtifactCount,
-			&u.MaxSizeBytes, &u.MaxArtifactCount, &u.WarnThresholdPercent); err != nil {
+			&u.MaxSizeBytes, &u.MaxArtifactCount, &u.WarnThresholdPercent, &cache); err != nil {
 			return nil, fmt.Errorf("failed to scan project repository usage: %w", err)
 		}
 
+		u.SizeBytes += cache
+		usage.CacheSizeBytes += cache
 		usage.Repositories = append(usage.Repositories, u)
 	}
 

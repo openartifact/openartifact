@@ -591,15 +591,16 @@ func (p *QuotaStore) ListStorageQuotas(ctx context.Context) ([]*models.StorageQu
 }
 
 // GetRepositoryUsage counts the packages and versions a repository holds and
-// when the newest version was created. It scans the repository's package rows:
-// call it for one repository on demand.
+// reads the last measured size of its proxy cache and when the newest version was
+// created. It scans the repository's package rows: call it for one repository on
+// demand.
 func (p *QuotaStore) GetRepositoryUsage(ctx context.Context, repoID string) (*models.RepositoryUsage, error) {
 	row, err := p.q.RepoUsageStats(ctx, repoID)
 	if err != nil {
 		return nil, fmt.Errorf("repository usage: %w", err)
 	}
 
-	usage := &models.RepositoryUsage{PackageCount: row.PackageCount, VersionCount: row.VersionCount}
+	usage := &models.RepositoryUsage{PackageCount: row.PackageCount, VersionCount: row.VersionCount, CacheSizeBytes: row.CacheSizeBytes}
 
 	// An empty repository yields the Unix epoch (see RepoUsageStats).
 	if row.VersionCount > 0 && row.LastPublishedAt.Unix() > 0 {
