@@ -236,7 +236,7 @@ Newest first. Each version starts with **What you must do**; the text below it l
 
 - **Upstream credentials need `https`.** Creating a proxy with credentials and an `http://` `upstream_url` that is not a loopback address is refused with `400`. So is an update that sends `upstream_url`, `upstream_username` or `upstream_password` and leaves that combination ([#627](https://github.com/openartifact/openartifact/pull/627)). See [Upstream URL and credentials](../repositories/hosted-proxy-group.md#upstream-url-and-credentials).
 - **No credentials over plain `http`.** The proxy never sends credentials or a registry token over plain `http` to an address that is not loopback, also after a redirect.
-- **Files from a former upstream stay out of the cache.** When the upstream URL or credentials of a proxy change, a download still running with the old ones is no longer shared with requests that use the new ones, and its file is not cached.
+- **A download from the former upstream is not cached.** When the upstream URL or credentials of a proxy change, a download still running with the old ones is no longer shared with requests that use the new ones, and its file is not cached.
 
 ### 0.29.0
 

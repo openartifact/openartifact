@@ -141,9 +141,10 @@ func (p *ProxyCacheStore) ListCachedProxyKeys(ctx context.Context, repoID, prefi
 const maxNegativeProxyEntriesPerRepo = 10000
 
 // UpsertProxyCacheEntry records a cached file or 404. When the repository's
-// upstream is no longer entry.Upstream, nothing is written, entry.ID stays
-// empty and there is no error: the caller may still answer the request that
-// fetched the file, but no later one may be answered from it.
+// upstream is no longer entry.Upstream, nothing is written, entry is left
+// unchanged (a new one keeps its empty ID) and there is no error: the caller may
+// still answer the request that fetched the file, but no later one may be
+// answered from it.
 func (p *ProxyCacheStore) UpsertProxyCacheEntry(ctx context.Context, entry *models.ProxyCacheEntry) error {
 	if entry.StatusCode == http.StatusNotFound && entry.BlobKey == "" {
 		if err := p.q.UpsertNegativeProxyCacheEntry(ctx, dbsqlc.UpsertNegativeProxyCacheEntryParams{
