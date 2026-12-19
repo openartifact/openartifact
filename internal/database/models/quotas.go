@@ -56,7 +56,8 @@ func (q *ProjectQuota) Limited() bool {
 	return q != nil && (q.MaxSizeBytes > 0 || q.MaxArtifactCount > 0)
 }
 
-// ProjectRepoUsage is one repository's line in a project usage report.
+// ProjectRepoUsage is one repository's line in a project usage report. SizeBytes
+// is the stored size, the proxy cache included (as RepoStats.SizeBytes).
 type ProjectRepoUsage struct {
 	RepositoryID         string
 	Name                 string
@@ -70,21 +71,25 @@ type ProjectRepoUsage struct {
 }
 
 // ProjectUsage is the usage of a project: the sum over its repositories plus
-// the ceiling.
+// the ceiling. SizeBytes is the metered size the ceiling applies to;
+// CacheSizeBytes is what the proxy caches of the live repositories hold on top.
 type ProjectUsage struct {
-	Quota         ProjectQuota
-	SizeBytes     int64
-	ArtifactCount int64
-	Repositories  []ProjectRepoUsage
+	Quota          ProjectQuota
+	SizeBytes      int64
+	CacheSizeBytes int64
+	ArtifactCount  int64
+	Repositories   []ProjectRepoUsage
 }
 
 // ProjectStats is what the project list shows next to each project: direct
 // members, live usage (the sum of its repositories' counters, trashed ones
-// included, as ProjectUsage) and the size ceiling (0: no quota).
+// included, as ProjectUsage), the size of the proxy caches on top of it and the
+// size ceiling (0: no quota).
 type ProjectStats struct {
-	MemberCount  int
-	SizeBytes    int64
-	MaxSizeBytes int64
+	MemberCount    int
+	SizeBytes      int64
+	CacheSizeBytes int64
+	MaxSizeBytes   int64
 }
 
 // Quota scopes of QuotaOverview.
@@ -119,9 +124,12 @@ type QuotaOverview struct {
 	ArtifactCount        int64
 }
 
-// RepositoryUsage summarises what a repository holds.
+// RepositoryUsage summarises what a repository holds. CacheSizeBytes is the last
+// measured size of its proxy cache (see RepoStats), which the quota counter leaves
+// out.
 type RepositoryUsage struct {
 	PackageCount    int64
 	VersionCount    int64
+	CacheSizeBytes  int64
 	LastPublishedAt *time.Time
 }

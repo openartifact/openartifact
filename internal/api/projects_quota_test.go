@@ -24,6 +24,7 @@ type quotaMockDB struct {
 
 	quota    *models.ProjectQuota
 	usage    *models.ProjectUsage
+	usageErr error // what GetProjectUsage, the usage report, fails with
 	policies map[string]*models.CleanupPolicy
 	nextID   int
 }
@@ -51,11 +52,23 @@ func (db *quotaMockDB) SetProjectQuota(_ context.Context, projectID string, size
 }
 
 func (db *quotaMockDB) GetProjectUsage(_ context.Context, _ string) (*models.ProjectUsage, error) {
+	if db.usageErr != nil {
+		return nil, db.usageErr
+	}
+
 	if db.usage != nil {
 		return db.usage, nil
 	}
 
 	return &models.ProjectUsage{}, nil
+}
+
+func (db *quotaMockDB) GetProjectMeteredUsage(context.Context, string) (int64, int64, error) {
+	if db.usage != nil {
+		return db.usage.SizeBytes, db.usage.ArtifactCount, nil
+	}
+
+	return 0, 0, nil
 }
 
 func (db *quotaMockDB) CreateCleanupPolicy(_ context.Context, p *models.CleanupPolicy) error {
@@ -169,6 +182,33 @@ func TestProjectQuota_PutKeepsOmittedFields(t *testing.T) {
 	}
 }
 
+// A saved limit is confirmed, and can be read back, while the usage report fails.
+func TestProjectQuota_DoesNotDependOnTheUsageReport(t *testing.T) {
+	db := newQuotaMock()
+	db.usage = &models.ProjectUsage{SizeBytes: 250, ArtifactCount: 3}
+	db.usageErr = errors.New("usage report unavailable")
+	router := newQuotaRouter(t, db)
+
+	for _, req := range []struct{ method, body string }{{http.MethodPut, `{"max_size_bytes":1000}`}, {http.MethodGet, ""}} {
+		code, body := projectJSON(t, router, uAdmin1, req.method, "/api/v1/projects/acme/quota", req.body)
+		if code != http.StatusOK || body["max_size_bytes"] != 1000.0 || body["current_size_bytes"] != 250.0 ||
+			body["current_artifact_count"] != 3.0 || body["usage_percent"] != 25.0 {
+			t.Errorf("%s: status = %d, body = %v", req.method, code, body)
+		}
+	}
+
+	if code, _ := projectJSON(
+		t,
+		router,
+		uAdmin1,
+		http.MethodGet,
+		"/api/v1/projects/acme/usage",
+		"",
+	); code != http.StatusInternalServerError {
+		t.Errorf("usage report: status = %d, want 500", code)
+	}
+}
+
 func TestProjectUsage_ReadableByEveryMember(t *testing.T) {
 	tests := []struct {
 		user   string
@@ -197,7 +237,7 @@ func TestProjectUsage_Response(t *testing.T) {
 	db := newQuotaMock()
 	db.usage = &models.ProjectUsage{
 		Quota:     models.ProjectQuota{MaxSizeBytes: 1000, WarnThresholdPercent: 80},
-		SizeBytes: 500, ArtifactCount: 3,
+		SizeBytes: 500, CacheSizeBytes: 100, ArtifactCount: 3,
 		Repositories: []models.ProjectRepoUsage{
 			{Name: "acme-a", Format: "npm", RepoType: "hosted", SizeBytes: 400, ArtifactCount: 2},
 			{Name: "acme-p", Format: "npm", RepoType: "proxy", SizeBytes: 100, ArtifactCount: 1},
@@ -211,6 +251,10 @@ func TestProjectUsage_Response(t *testing.T) {
 
 	if body["size_bytes"] != float64(500) {
 		t.Fatalf("size_bytes = %v, want 500", body["size_bytes"])
+	}
+
+	if body["cache_size_bytes"] != float64(100) {
+		t.Fatalf("cache_size_bytes = %v, want 100", body["cache_size_bytes"])
 	}
 
 	repos, _ := body["repositories"].([]any)

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 6538439e31fc3aeac0496ff4c8d92dfbe9112d20dfb12491223a33dcd7a31d69 -->
+<!-- English source sha256: 05a975a31b887e41abd3633268783f3c9ddf86342b90dc654e2a679c67e48fdd -->
 
 # 配置
 
@@ -353,7 +353,7 @@ Dependency-Track 集成没有文件或环境变量设置:它在**设置 > Depend
 | `OPENARTIFACT_METADATA_REGEN_CONCURRENCY` | `workers.metadataRegenConcurrency` | `4` | 并发元数据重新生成的最大数(deb、maven、npm、rpm 共用);每个大约占用两个数据库连接 |
 | `OPENARTIFACT_DOCKER_GC_INTERVAL` | `workers.dockerGcInterval` | `1h` | 对所有 docker 仓库执行 Docker 仓库垃圾回收的两轮之间的暂停时长;`0` 表示关闭该调度(管理员仍可通过 API 运行)。见 [Docker 仓库 GC](../formats/docker.md#垃圾回收) |
 | `OPENARTIFACT_DOCKER_GC_GRACE_PERIOD` | `workers.dockerGcGracePeriod` | `24h` | 未打标签的清单或未被引用的 blob 在被 GC 删除前必须空闲多久;把它设得长于你最慢的推送,以及对未打标签镜像的任何按摘要固定引用。不能为负数 |
-| `OPENARTIFACT_REPO_STATS_INTERVAL` | `workers.repoStatsInterval` | `15s` | 重算仓库列表的软件包数量、最新发布时间和安全计数(针对发生变化的仓库)的工作进程两轮之间的暂停时长。列表会滞后上传、删除和扫描大约这么长时间(存储的大小和配额始终是最新的)。必须为正数 |
+| `OPENARTIFACT_REPO_STATS_INTERVAL` | `workers.repoStatsInterval` | `15s` | 重算仓库列表的软件包数量、代理缓存大小、最新发布时间和安全计数(针对发生变化的仓库)的工作进程两轮之间的暂停时长。列表会滞后上传、删除和扫描大约这么长时间(已上传软件包的大小和配额始终是最新的)。必须为正数 |
 | `OPENARTIFACT_PROXY_DOCKER_DIGEST_TTL` | `workers.proxyDockerDigestTtl` | `720h` | Docker 代理在最后一次拉取后保留按摘要寻址的清单或 blob 多久;见下方说明 |
 | `OPENARTIFACT_PROXY_UPSTREAM_STALL_TIMEOUT` | `workers.proxyUpstreamStallTimeout` | `1m` | 代理上游响应在拉取失败前可以多久不传输任何数据;`0` 表示关闭 |
 | `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY` | `workers.proxyUpstreamEnvProxy` | `false` | `true` 时把代理仓库的上游拉取通过 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY` 指定的正向代理发送。见[正向代理后的上游](../repositories/hosted-proxy-group.md#正向代理后面的上游) |

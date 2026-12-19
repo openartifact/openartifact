@@ -1199,6 +1199,10 @@ type RepoStat struct {
 	ScannedAt         *time.Time `db:"scanned_at" json:"scanned_at"`
 	// When the row was last recomputed; rows older than the worker's drift age are recomputed whether or not they were marked.
 	RefreshedAt time.Time `db:"refreshed_at" json:"refreshed_at"`
+	// Bytes of the live proxy cache files, a blob cached under several keys counted once. Not part of any quota.
+	CacheSizeBytes int64 `db:"cache_size_bytes" json:"cache_size_bytes"`
+	// When cache_size_bytes was measured: equal to refreshed_at when the last recompute measured it, otherwise (or null) the size of a proxy repository is still to be measured.
+	CacheMeasuredAt *time.Time `db:"cache_measured_at" json:"cache_measured_at"`
 }
 
 // Append-only marks of repositories whose repo_stats row is out of date; claimed (deleted) by the repo stats worker. Not journaled: derived.
