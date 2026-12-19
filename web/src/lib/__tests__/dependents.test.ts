@@ -38,9 +38,9 @@ describe('dependentPath through the router', () => {
     return router.currentRoute.value
   }
 
-  test('a cached pom of a group named versions stays one package', async () => {
-    const path = 'com/versions/lib/1.0/lib-1.0.pom'
-    const route = await resolve(dependentPath('central', { name: 'com.versions:lib', version: '1.0', path }))
+  test.each(['versions', 'Versions', 'VERSIONS'])('a cached pom of a group named %s stays one package', async (group) => {
+    const path = `com/${group}/lib/1.0/lib-1.0.pom`
+    const route = await resolve(dependentPath('central', { name: `com.${group}:lib`, version: '1.0', path }))
     expect(route.name).toBe('artifact')
     expect(route.params.pkg).toBe(path)
     expect(route.params.v).toBeUndefined()
