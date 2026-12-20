@@ -280,9 +280,12 @@ type ProjectListItem struct {
 	Quota       *ProjectListQuota `json:"quota,omitempty"`
 }
 
-// ProjectListUsage is the stored size across the project's repositories.
+// ProjectListUsage is the stored size across the project's repositories:
+// SizeBytes is the metered size, the one the quota applies to, CacheSizeBytes
+// the size of the proxy caches, which no quota counts.
 type ProjectListUsage struct {
-	SizeBytes int64 `json:"size_bytes"`
+	SizeBytes      int64 `json:"size_bytes"`
+	CacheSizeBytes int64 `json:"cache_size_bytes"`
 }
 
 // ProjectListQuota is the project's size ceiling; the object is omitted when
@@ -442,11 +445,14 @@ type ProjectRepoUsageResponse struct {
 
 // ProjectUsageResponse is GET /api/v1/projects/{project}/usage.
 type ProjectUsageResponse struct {
-	Project       string                     `json:"project"`
-	SizeBytes     int64                      `json:"size_bytes"`
-	ArtifactCount int64                      `json:"artifact_count"`
-	Quota         ProjectQuotaResponse       `json:"quota"`
-	Repositories  []ProjectRepoUsageResponse `json:"repositories"`
+	Project string `json:"project"`
+	// SizeBytes is the metered size, the one the quota applies to.
+	SizeBytes int64 `json:"size_bytes"`
+	// CacheSizeBytes is the size of the proxy caches, which no quota counts.
+	CacheSizeBytes int64                      `json:"cache_size_bytes"`
+	ArtifactCount  int64                      `json:"artifact_count"`
+	Quota          ProjectQuotaResponse       `json:"quota"`
+	Repositories   []ProjectRepoUsageResponse `json:"repositories"`
 }
 
 // VulnScanResultResponse represents a vulnerability scan result.

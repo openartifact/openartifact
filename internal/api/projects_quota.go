@@ -69,11 +69,12 @@ func (h *ProjectsHandler) handleGetUsage(w http.ResponseWriter, r *http.Request)
 	}
 
 	writeJSON(w, http.StatusOK, responses.ProjectUsageResponse{
-		Project:       access.project.Name,
-		SizeBytes:     usage.SizeBytes,
-		ArtifactCount: usage.ArtifactCount,
-		Quota:         projectQuotaResponse(access.project.Name, &usage.Quota, usage.SizeBytes, usage.ArtifactCount),
-		Repositories:  repos,
+		Project:        access.project.Name,
+		SizeBytes:      usage.SizeBytes,
+		CacheSizeBytes: usage.CacheSizeBytes,
+		ArtifactCount:  usage.ArtifactCount,
+		Quota:          projectQuotaResponse(access.project.Name, &usage.Quota, usage.SizeBytes, usage.ArtifactCount),
+		Repositories:   repos,
 	})
 }
 
@@ -86,13 +87,26 @@ func (h *ProjectsHandler) handleGetQuota(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	usage, err := h.db.GetProjectUsage(r.Context(), access.project.ID)
+	quota, err := h.db.GetProjectQuota(r.Context(), access.project.ID)
 	if err != nil {
 		h.dbError(w, "get project quota", err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, projectQuotaResponse(access.project.Name, &usage.Quota, usage.SizeBytes, usage.ArtifactCount))
+	h.writeProjectQuota(w, r, access.project, quota)
+}
+
+// writeProjectQuota answers with the ceiling and the metered usage. It leaves out
+// the usage report (GetProjectUsage): a failure there must not make a limit that
+// was saved look like a failed save.
+func (h *ProjectsHandler) writeProjectQuota(w http.ResponseWriter, r *http.Request, project *models.Project, quota *models.ProjectQuota) {
+	size, artifacts, err := h.db.GetProjectMeteredUsage(r.Context(), project.ID)
+	if err != nil {
+		h.dbError(w, "get project metered usage", err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, projectQuotaResponse(project.Name, quota, size, artifacts))
 }
 
 // handlePutQuota sets the project ceiling. Only a global admin may: owners
@@ -164,11 +178,5 @@ func (h *ProjectsHandler) handlePutQuota(w http.ResponseWriter, r *http.Request)
 			access.project.Name, before.MaxSizeBytes, saved.MaxSizeBytes, before.MaxArtifactCount, saved.MaxArtifactCount),
 	})
 
-	usage, err := h.db.GetProjectUsage(ctx, access.project.ID)
-	if err != nil {
-		h.dbError(w, "get project usage", err)
-		return
-	}
-
-	writeJSON(w, http.StatusOK, projectQuotaResponse(access.project.Name, saved, usage.SizeBytes, usage.ArtifactCount))
+	h.writeProjectQuota(w, r, access.project, saved)
 }
