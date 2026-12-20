@@ -133,22 +133,9 @@ func (p *RepositoryStore) UpdateRepository(ctx context.Context, repo *models.Rep
 	// Cached auth lookups must not outlive this write.
 	defer p.authCache.invalidate()
 
-	tx, err := p.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("failed to begin transaction: %w", err)
-	}
-
-	defer func() { _ = tx.Rollback() }()
-
-	if err := updateRepositoryRow(ctx, tx, repo, true); err != nil {
-		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("failed to commit repository update: %w", err)
-	}
-
-	return nil
+	return p.inTx(ctx, func(tx *sql.Tx) error {
+		return updateRepositoryRow(ctx, tx, repo, true)
+	})
 }
 
 // updateRepositoryRow writes the settings of repo. When the upstream URL,
