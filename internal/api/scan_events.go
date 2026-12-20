@@ -17,9 +17,6 @@ import (
 // fill in the repository and the actor, then emit. Every one is a no-op for a
 // nil publisher.
 
-// vulnFindingStatus reports whether a vulnerability scan status carries findings.
-func vulnFindingStatus(status string) bool { return status == "completed" || status == "partial" }
-
 // emitScanCompleted announces scan.completed for s, a scan of repo.
 func emitScanCompleted(ctx context.Context, p webhook.Publisher, repo *models.Repository, s webhook.ScanCompleted) {
 	if p == nil {
@@ -78,21 +75,7 @@ func (h *VulnHandler) announceScan(ctx context.Context, res *models.VulnScanResu
 		return
 	}
 
-	s := webhook.ScanCompleted{
-		Repository: repo.Name, Format: repo.Format, RepoType: repo.RepoType,
-		ScanID: res.ID, Kind: webhook.ScanKindVulnerability, Status: res.ScanStatus,
-		ArtifactID: res.ArtifactID, Package: res.PackageName, Version: res.PackageVersion,
-		Counts: map[string]int{
-			"total": res.VulnCount, "critical": res.CriticalCount, "high": res.HighCount,
-			"medium": res.MediumCount, "low": res.LowCount,
-		},
-	}
-
-	webhook.Emit(ctx, h.publisher, repo.ID, webhook.EventScanCompleted, webhook.ScanPayload(webhook.EventScanCompleted, s))
-
-	if vulnFindingStatus(res.ScanStatus) && res.VulnCount > 0 {
-		webhook.Emit(ctx, h.publisher, repo.ID, webhook.EventVulnerabilityFound, webhook.ScanPayload(webhook.EventVulnerabilityFound, s))
-	}
+	webhook.AnnounceVulnScan(ctx, h.publisher, repo, res)
 }
 
 // priorLicenseScan reads the stored license scan of an artifact before it is

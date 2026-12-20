@@ -1588,6 +1588,77 @@ func TestAFreedSlotStartsTheOwedImageScans(t *testing.T) {
 	}
 }
 
+// registerDuringListing records an owed scan while the recovery lists the
+// owed ones, as a ScanImage that misses the listing does.
+type registerDuringListing struct {
+	*imageDB
+
+	h *VulnHandler
+}
+
+func (db *registerDuringListing) ListVulnRescans(
+	ctx context.Context, ecosystem string, abandonedBefore time.Time, limit int,
+) ([]models.VulnRescanTarget, error) {
+	db.h.oweRescan()
+
+	return db.imageDB.ListVulnRescans(ctx, ecosystem, abandonedBefore, limit)
+}
+
+// An owed scan recorded after every slot was freed still wakes the recovery:
+// the freed slots did not see it, so its record checks for a free slot itself.
+// With every slot taken it waits for the next freed one. A recovery round
+// keeps an owed scan recorded while it listed, which its listing may miss.
+func TestAnOwedScanIsNeverLeftToTheNextTick(t *testing.T) {
+	woken := func(h *VulnHandler) bool {
+		select {
+		case <-h.rescanWake:
+			return true
+		default:
+			return false
+		}
+	}
+
+	t.Run("recorded after the slots were freed", func(t *testing.T) {
+		h := newImageHandler(t, &imageDB{})
+		h.oweRescan()
+
+		if !woken(h) || !h.rescanOwed.Load() {
+			t.Fatal("an owed scan recorded while a slot is free did not wake the recovery")
+		}
+	})
+
+	t.Run("recorded while every slot is taken", func(t *testing.T) {
+		h := newImageHandler(t, &imageDB{})
+		for range maxConcurrentVulnScans {
+			h.scanSem <- struct{}{}
+		}
+
+		h.oweRescan()
+
+		if woken(h) {
+			t.Fatal("the recovery was woken while no slot is free")
+		}
+
+		h.freeScanSlot()
+
+		if !woken(h) {
+			t.Fatal("the freed slot did not wake the recovery")
+		}
+	})
+
+	t.Run("recorded while the recovery lists", func(t *testing.T) {
+		db := &registerDuringListing{imageDB: &imageDB{}}
+		h := newImageHandler(t, db.imageDB)
+		h.db, db.h = db, h
+
+		h.RecoverRescans(t.Context())
+
+		if !h.rescanOwed.Load() {
+			t.Fatal("the recovery round cleared an owed scan recorded while it listed")
+		}
+	})
+}
+
 // stuckBackend reports that a scan started, then fails: at once (broken), or
 // only when its context ends (a scan the shutdown cuts short).
 type stuckBackend struct {
@@ -1656,13 +1727,28 @@ func TestImageScanCutShortByShutdownStaysOwed(t *testing.T) {
 	}
 }
 
-// An image whose SBOMs list more packages than a scan reads fails for good:
-// reading again would find the same packages, so the scan is not owed and the
-// rescan recovery leaves it alone. A new SBOM starts a new scan.
-func TestImageScanOfAnSBOMTooLargeIsFinal(t *testing.T) {
+// An image whose SBOMs list more packages than a scan reads, or whose last SBOM
+// was removed after the scan was accepted, fails for good: reading again would
+// find the same, so the scan is not owed and the rescan recovery leaves it
+// alone. A new SBOM starts a new scan.
+func TestImageScanWithoutAUsableSBOMIsFinal(t *testing.T) {
+	for _, tc := range []struct {
+		name, guidance string
+		err            error
+	}{
+		{name: "too large", err: imagesbom.ErrTooLarge, guidance: "attach a smaller SBOM"},
+		{name: "removed", err: imagesbom.ErrNoSBOM, guidance: "the image has no SBOM"},
+	} {
+		t.Run(tc.name, func(t *testing.T) { checkUnusableSBOMIsFinal(t, tc.err, tc.guidance) })
+	}
+}
+
+func checkUnusableSBOMIsFinal(t *testing.T, readErr error, guidance string) {
+	t.Helper()
+
 	db := &imageDB{}
 	images := &flakyImages{
-		err:   fmt.Errorf("read: %w", imagesbom.ErrTooLarge),
+		err:   fmt.Errorf("read: %w", readErr),
 		comps: []sbom.Component{{Name: "lodash", PURL: "pkg:npm/lodash@4.17.20"}},
 	}
 	h := newImageHandler(t, db).WithImages(images)
@@ -1676,8 +1762,8 @@ func TestImageScanOfAnSBOMTooLargeIsFinal(t *testing.T) {
 	}
 
 	scan := db.lastScan()
-	if scan.ScanStatus != "failed" || db.rescan[scan.ID] || !strings.Contains(scan.ScanError, "attach a smaller SBOM") {
-		t.Fatalf("after a too large SBOM: %+v (request %t), want failed for good with the guidance", scan, db.rescan[scan.ID])
+	if scan.ScanStatus != "failed" || db.rescan[scan.ID] || !strings.Contains(scan.ScanError, guidance) {
+		t.Fatalf("after an unusable SBOM: %+v (request %t), want failed for good with the guidance", scan, db.rescan[scan.ID])
 	}
 
 	h = newImageHandler(t, db).WithImages(images)
@@ -1687,7 +1773,7 @@ func TestImageScanOfAnSBOMTooLargeIsFinal(t *testing.T) {
 		t.Fatalf("the recovery read the SBOM again: %d reads, want 1", images.reads)
 	}
 
-	// A smaller SBOM is attached: its ingest scans the image again.
+	// A usable SBOM is attached: its ingest scans the image again.
 	images.heal()
 
 	h = newImageHandler(t, db).WithImages(images)

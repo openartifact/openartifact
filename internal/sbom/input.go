@@ -192,7 +192,7 @@ func (g *Generator) load(ctx context.Context, repoID string, in *Input) error {
 		in.LicenseQuarantined = ls.Quarantined
 	}
 
-	vs, err := g.db.GetVulnScanResult(ctx, repoID, in.ArtifactID)
+	vs, err := g.db.GetFinishedVulnScanResult(ctx, repoID, in.ArtifactID)
 	if err != nil {
 		return fmt.Errorf("load vuln scan: %w", err)
 	}

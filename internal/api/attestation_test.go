@@ -83,7 +83,7 @@ func (d *attestDB) ListVulnScanResults(context.Context, string, bool) ([]*models
 	return []*models.VulnScanResult{attestScan()}, nil
 }
 
-func (d *attestDB) GetVulnScanResult(context.Context, string, string) (*models.VulnScanResult, error) {
+func (d *attestDB) GetFinishedVulnScanResult(context.Context, string, string) (*models.VulnScanResult, error) {
 	return attestScan(), nil
 }
 

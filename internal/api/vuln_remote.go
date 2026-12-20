@@ -217,11 +217,13 @@ func (h *VulnHandler) handleScanRequest(ctx context.Context, r workq.Request, se
 			}
 		}()
 
-		followUp := h.performScan(ctx, result, req.Package)
+		followUp, storeErr := h.performScan(ctx, result, req.Package)
 		unlock()
 		// Settled first: the follow-up scan of a forwarding handler is a new
-		// request under the same key.
-		settle(true)
+		// request under the same key. A result that could not be stored keeps
+		// the request: its retry finds the row still owned by this attempt and
+		// scans again (a package scan has no other recovery).
+		settle(storeErr == nil)
 
 		if followUp {
 			handedOn = h.startFollowUpScan(ctx, result)

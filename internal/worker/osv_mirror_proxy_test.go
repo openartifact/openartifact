@@ -34,6 +34,8 @@ type fakeOSVStore struct {
 	files   []models.ProxyCacheKey
 	results map[string]*models.VulnScanResult
 	saves   int
+	// outcome is what every save reports; OSVScanNewer stores nothing.
+	outcome database.OSVSaveOutcome
 }
 
 func newFakeOSVStore() *fakeOSVStore {
@@ -114,16 +116,20 @@ func (s *fakeOSVStore) GetOSVScanResults(_ context.Context, pkgs []models.Stored
 	return out, nil
 }
 
-func (s *fakeOSVStore) SaveOSVScanResult(_ context.Context, r *models.VulnScanResult) error {
+func (s *fakeOSVStore) SaveOSVScanResult(_ context.Context, r *models.VulnScanResult) (database.OSVSaveOutcome, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	if s.outcome == database.OSVScanNewer {
+		return s.outcome, nil
+	}
 
 	cp := *r
 	cp.ScanStatus = "completed"
 	s.results[database.OSVResultKey(r.RepositoryID, r.ArtifactID)] = &cp
 	s.saves++
 
-	return nil
+	return s.outcome, nil
 }
 
 // result is the stored result of the file id, nil when none is stored.

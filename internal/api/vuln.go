@@ -422,10 +422,25 @@ func (h *VulnHandler) freeScanSlot() {
 	<-h.scanSem
 
 	if h.rescanOwed.Load() {
-		select {
-		case h.rescanWake <- struct{}{}:
-		default:
-		}
+		h.wakeRescanRecovery()
+	}
+}
+
+// oweRescan records that owed image scans wait for a scan slot. A slot freed
+// before the flag was set did not see it: one that is free now wakes the
+// recovery here, so no free slot leaves the owed scans to the next tick.
+func (h *VulnHandler) oweRescan() {
+	h.rescanOwed.Store(true)
+
+	if len(h.scanSem) < cap(h.scanSem) {
+		h.wakeRescanRecovery()
+	}
+}
+
+func (h *VulnHandler) wakeRescanRecovery() {
+	select {
+	case h.rescanWake <- struct{}{}:
+	default:
 	}
 }
 
@@ -575,7 +590,9 @@ func (h *VulnHandler) queueScan(
 			}
 		}()
 
-		if h.performScan(ctx, &job, pkg) {
+		// Nothing retries a scan this process started: a result it could not
+		// store leaves the row to the lease (scanLease).
+		if followUp, _ := h.performScan(ctx, &job, pkg); followUp {
 			handedOn = h.startFollowUpScan(ctx, &job)
 		}
 	})
@@ -629,8 +646,11 @@ func joinScanErrors(parts ...string) string {
 
 // performScan performs the actual vulnerability scan of pkg with the scanners
 // the result names. It reports whether an SBOM that arrived during the scan
-// asked for another one (startFollowUpScan).
-func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnScanResult, pkg vuln.Package) bool {
+// asked for another one (startFollowUpScan), and the error of a result it could
+// not store: the attempt still owns the row, so a retry of the request can
+// scan again. A result a newer attempt superseded, or one that names no
+// attempt, is dropped without an error.
+func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnScanResult, pkg vuln.Package) (bool, error) {
 	// ctx is the server lifecycle context: the scan ends with the server, and
 	// the result below is still stored as failed.
 	ctx, cancel := context.WithTimeout(ctx, scanTimeout(scanResult.Ecosystem))
@@ -692,20 +712,20 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 		h.log.Errorw("vuln scan: dropping the result of a scan that names no attempt",
 			"repository_id", scanResult.RepositoryID, "artifact_id", scanResult.ArtifactID)
 
-		return false
+		return false, nil
 	}
 
 	updated, err := h.db.UpdateVulnScanResultForAttempt(persistCtx, scanResult)
 	if err != nil {
 		h.log.Errorw("vuln scan: db error updating scan result", "error", err)
-		return false
+		return false, fmt.Errorf("store the scan result: %w", err)
 	}
 
 	if !updated {
 		h.log.Infow("vuln scan: a newer attempt took the result over; this scan's result is dropped",
 			"repository_id", scanResult.RepositoryID, "artifact_id", scanResult.ArtifactID)
 
-		return false
+		return false, nil
 	}
 
 	h.announceScan(persistCtx, scanResult)
@@ -718,10 +738,10 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 	// retries it after its interval, not a follow-up at once, which would spin
 	// while the cause lasts.
 	if scanResult.RescanRequested {
-		return false
+		return false, nil
 	}
 
-	return h.claimRescan(persistCtx, scanResult)
+	return h.claimRescan(persistCtx, scanResult), nil
 }
 
 // claimRescan reports a request for another scan of the image that was just

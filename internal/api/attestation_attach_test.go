@@ -110,7 +110,7 @@ func (d *attachDB) ListVulnScanResults(context.Context, string, bool) ([]*models
 	return nil, nil
 }
 
-func (d *attachDB) GetVulnScanResult(context.Context, string, string) (*models.VulnScanResult, error) {
+func (d *attachDB) GetFinishedVulnScanResult(context.Context, string, string) (*models.VulnScanResult, error) {
 	return nil, nil
 }
 

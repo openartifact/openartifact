@@ -98,7 +98,7 @@ func (h *VulnHandler) ScanImage(ctx context.Context, repoID, digest string) erro
 		return errors.Join(err, fmt.Errorf("record the scan for later: %w", deferErr))
 	}
 
-	h.rescanOwed.Store(true)
+	h.oweRescan()
 	h.log.Infow("vuln scan: image scan could not start now; recorded for the rescan recovery",
 		"repository_id", repoID, "digest", digest, "reason", err)
 
@@ -194,8 +194,12 @@ func (h *VulnHandler) RecoverRescans(ctx context.Context) {
 		return
 	}
 
-	// A full batch may leave more behind: the next freed slot asks again.
-	h.rescanOwed.Store(len(targets) == rescanRecoveryBatch)
+	// A full batch may leave more behind: the next freed slot asks again. Only
+	// set here, never cleared: a scan recorded since the flag was cleared above
+	// may be missing from the listing, and its own flag must stay.
+	if len(targets) == rescanRecoveryBatch {
+		h.rescanOwed.Store(true)
+	}
 
 	for _, t := range targets {
 		_, err := h.startImageScan(ctx, t.RepositoryID, t.ArtifactID, strings.Split(t.Scanner, ","), true)
@@ -205,7 +209,7 @@ func (h *VulnHandler) RecoverRescans(ctx context.Context) {
 		// the listing.
 		case err == nil, errors.Is(err, database.ErrVulnScanConflict):
 		case errors.Is(err, errScanSlots):
-			h.rescanOwed.Store(true)
+			h.oweRescan()
 			return
 		default:
 			h.log.Errorw("vuln scan: starting an image scan again",
@@ -367,6 +371,12 @@ func (h *VulnHandler) imageOutcome(ctx context.Context, scan *models.VulnScanRes
 		// A new SBOM of the image starts a new scan (ScanImage).
 		return failed, fmt.Sprintf("the SBOMs of the image list more than %d packages, more than a scan reads; "+
 			"attach a smaller SBOM and the image is scanned again", imagesbom.MaxComponents)
+	}
+
+	if errors.Is(err, imagesbom.ErrNoSBOM) {
+		// The SBOM was removed after the scan was accepted: final for the same
+		// reason, or the recovery would retry it until a new SBOM arrives.
+		return failed, "the image has no SBOM; attach one and the image is scanned again"
 	}
 
 	if err != nil {

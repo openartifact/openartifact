@@ -47,6 +47,8 @@ type scanRemoteDB struct {
 	// takeOverOnRenew, when set, is the attempt that takes the row over just
 	// before the renewal.
 	takeOverOnRenew string
+	// updateErr fails the attempt's result write.
+	updateErr error
 }
 
 func (db *scanRemoteDB) LockVulnScanAttempt(_ context.Context, attemptID string) (func(), bool, error) {
@@ -124,7 +126,12 @@ func (db *scanRemoteDB) GetVulnScanResultByID(context.Context, string, string) (
 func (db *scanRemoteDB) UpdateVulnScanResultForAttempt(ctx context.Context, r *models.VulnScanResult) (bool, error) {
 	db.mu.Lock()
 	owned := !db.fenced || db.stored != nil && db.stored.AttemptID == r.AttemptID
+	updateErr := db.updateErr
 	db.mu.Unlock()
+
+	if updateErr != nil {
+		return false, updateErr
+	}
 
 	if !owned {
 		return false, nil
@@ -323,6 +330,42 @@ func TestHandleScanRequestRunsTheScanAndSettlesIt(t *testing.T) {
 
 	if done := <-settled; !done {
 		t.Fatal("a finished scan must settle as done")
+	}
+}
+
+// A scan whose result could not be stored keeps its request: the attempt still
+// owns the row, and a package scan has no other recovery than the retry of the
+// request. It publishes nothing and gives its slot and lock back.
+func TestHandleScanRequestRetriesAResultItCouldNotStore(t *testing.T) {
+	db := &scanRemoteDB{scanPolicyDB: newScanPolicyDB(), stored: newScanningResult(), updateErr: errors.New("database unavailable")}
+	pub := &recordingPublisher{}
+	h := newScanPolicyVulnHandler(t, db.scanPolicyDB, map[string]vuln.ScannerBackend{
+		"osv": stubScanner{name: "osv", vulns: []models.Vulnerability{{ID: "GHSA-1", Severity: "HIGH"}}},
+	})
+	h.db = db
+	h.WithPublisher(pub)
+	h.WithScanHook(func(string, string) { t.Error("the scan hook ran for a result that was not stored") })
+
+	settled := make(chan bool, 1)
+
+	if res := h.handleScanRequest(context.Background(), scanRequestFor(t), func(done bool) { settled <- done }); res != workq.Later {
+		t.Fatalf("result = %v, want Later", res)
+	}
+
+	if done := <-settled; done {
+		t.Fatal("a scan whose result was not stored must settle as not done, so its request is retried")
+	}
+
+	if !h.tasks.Shutdown(10 * time.Second) {
+		t.Fatal("the scan did not finish")
+	}
+
+	if events := pub.all(); len(events) != 0 {
+		t.Fatalf("an unstored scan published %d events", len(events))
+	}
+
+	if len(h.scanSem) != 0 || db.held(testAttemptID) {
+		t.Fatal("the scan slot or the attempt lock was not released")
 	}
 }
 

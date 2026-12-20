@@ -517,13 +517,20 @@ func (p *VulnStore) RequestVulnRescan(ctx context.Context, repoID, artifactID, s
 		WHERE ref.id = sj.artifact_ref_id AND ref.repository_id = $1 AND ref.artifact_path = $2
 		  AND sj.scan_type = 'vuln' AND sj.scanner = $3 AND sj.status = 'running'`,
 		repoID, artifactID, scanner)
+
+	return changedRows(res, err, "request vuln rescan")
+}
+
+// changedRows reports whether the write whose result is res changed a row;
+// what names the write in its errors.
+func changedRows(res sql.Result, err error, what string) (bool, error) {
 	if err != nil {
-		return false, fmt.Errorf("request vuln rescan: %w", err)
+		return false, fmt.Errorf("%s: %w", what, err)
 	}
 
 	n, err := res.RowsAffected()
 	if err != nil {
-		return false, fmt.Errorf("count requested vuln rescans: %w", err)
+		return false, fmt.Errorf("%s: count the changed rows: %w", what, err)
 	}
 
 	return n > 0, nil
@@ -634,16 +641,8 @@ func (p *VulnStore) RenewVulnScanAttempt(ctx context.Context, repoID, id, attemp
 		WHERE vr.id = $1 AND vr.scan_job_id = sj.id AND ref.id = sj.artifact_ref_id AND ref.repository_id = $2
 		  AND sj.scan_type = 'vuln' AND sj.status = 'running' AND sj.scan_attempt_id = $3::uuid`,
 		id, repoID, attemptID)
-	if err != nil {
-		return false, fmt.Errorf("renew vuln scan attempt: %w", err)
-	}
 
-	n, err := res.RowsAffected()
-	if err != nil {
-		return false, fmt.Errorf("count renewed vuln scan attempts: %w", err)
-	}
-
-	return n > 0, nil
+	return changedRows(res, err, "renew vuln scan attempt")
 }
 
 // DeleteVulnScanResultForAttempt removes a result only when attemptID still
@@ -830,6 +829,27 @@ func (p *VulnStore) GetVulnScanResult(ctx context.Context, repoID, artifactID st
 	))
 
 	return orNotFound(result, err, "get vuln scan result")
+}
+
+// GetFinishedVulnScanResult gets the newest finished (completed or partial)
+// vulnerability scan result of an artifact: the findings an SBOM or VEX
+// document carries. A rescan keeps its row's last completion time, so without
+// the status filter a scanner that is scanning again would hide the finished
+// result of another; the digest gate reads GetVulnScanResult, which keeps it.
+func (p *VulnStore) GetFinishedVulnScanResult(ctx context.Context, repoID, artifactID string) (*models.VulnScanResult, error) {
+	result, err := scanVulnResult(p.db.QueryRowContext(ctx, `
+		SELECT `+vulnResultColumns+`
+		FROM vuln_results vr
+		JOIN scan_jobs sj ON sj.id = vr.scan_job_id
+		JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
+		WHERE sj.scan_type = 'vuln' AND ref.repository_id = $1 AND ref.artifact_path = $2
+		  AND sj.status IN ('completed', 'partial')
+		ORDER BY sj.completed_at DESC NULLS LAST, sj.created_at DESC, vr.id
+		LIMIT 1`,
+		repoID, artifactID,
+	))
+
+	return orNotFound(result, err, "get finished vuln scan result")
 }
 
 // GetVulnScanResultByScanner gets the result for one scanner and artifact.

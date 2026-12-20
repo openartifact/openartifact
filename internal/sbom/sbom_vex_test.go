@@ -31,7 +31,7 @@ func (f *fakeDB) GetLicenseScanResult(context.Context, string, string) (*models.
 	return f.lic, nil
 }
 
-func (f *fakeDB) GetVulnScanResult(context.Context, string, string) (*models.VulnScanResult, error) {
+func (f *fakeDB) GetFinishedVulnScanResult(context.Context, string, string) (*models.VulnScanResult, error) {
 	return f.vuln, nil
 }
 

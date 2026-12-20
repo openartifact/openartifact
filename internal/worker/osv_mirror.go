@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"database/sql"
@@ -107,6 +108,10 @@ type OSVMirrorWorker struct {
 	publisher  webhook.Publisher
 	reg        *metrics.Registry
 
+	// scanHook is called after a re-match completed a scan that was waiting
+	// (SetScanHook); nil until set. Atomic: it is set after Start.
+	scanHook atomic.Pointer[func(repoID, artifactID string)]
+
 	// lock takes the cluster-wide lock. It is a field so tests can simulate
 	// another replica holding it.
 	lock func(ctx context.Context) (release func(), acquired bool, err error)
@@ -142,6 +147,11 @@ func NewOSVMirrorWorker(
 // SetPublisher wires the webhook publisher for vulnerability.new events. It
 // must be called before Start.
 func (w *OSVMirrorWorker) SetPublisher(p webhook.Publisher) { w.publisher = p }
+
+// SetScanHook sets the function called after a re-match completed a scan that
+// was queued or running, as a scan's own completion calls it. It may be called
+// after Start: the hook's services are built after the workers start.
+func (w *OSVMirrorWorker) SetScanHook(f func(repoID, artifactID string)) { w.scanHook.Store(&f) }
 
 // WithMetrics records the import and re-match metrics in reg.
 func (w *OSVMirrorWorker) WithMetrics(reg *metrics.Registry) *OSVMirrorWorker {
@@ -572,6 +582,10 @@ func (w *OSVMirrorWorker) matchBatch(ctx context.Context, run *rematchRun, pkgs 
 		queries[i] = vuln.NameVersion{Name: p.Name, Version: p.Version}
 	}
 
+	// Taken before the match: a scan that started later may read newer
+	// advisories, so the re-match does not take its result over.
+	matchedAt := time.Now()
+
 	matches, err := w.mirror.Match(ctx, run.eco, queries)
 	if err != nil {
 		return fmt.Errorf("match packages: %w", err)
@@ -595,7 +609,8 @@ func (w *OSVMirrorWorker) matchBatch(ctx context.Context, run *rematchRun, pkgs 
 	run.stats.Evaluated += len(pkgs)
 
 	for i, p := range pkgs {
-		if err := w.reconcile(ctx, run, p, existing[database.OSVResultKey(p.RepositoryID, p.ArtifactID)], matches[i]); err != nil {
+		stored := existing[database.OSVResultKey(p.RepositoryID, p.ArtifactID)]
+		if err := w.reconcile(ctx, run, p, stored, matches[i], matchedAt); err != nil {
 			return err
 		}
 	}
@@ -604,9 +619,11 @@ func (w *OSVMirrorWorker) matchBatch(ctx context.Context, run *rematchRun, pkgs 
 }
 
 // reconcile brings the stored osv result of one package version in line with
-// the advisories that affect it now, and raises the events of what changed.
+// the advisories that affected it at matchedAt, and raises the events of what
+// changed.
 func (w *OSVMirrorWorker) reconcile(
 	ctx context.Context, run *rematchRun, p models.StoredPackage, stored *models.VulnScanResult, now []models.Vulnerability,
+	matchedAt time.Time,
 ) error {
 	if stored == nil && len(now) == 0 {
 		return nil
@@ -635,11 +652,25 @@ func (w *OSVMirrorWorker) reconcile(
 	res := &models.VulnScanResult{
 		RepositoryID: p.RepositoryID, ArtifactID: p.ArtifactID, PackageName: p.Name, PackageVersion: p.Version,
 		Ecosystem: run.format, Scanner: "osv", Vulnerabilities: now, VulnCount: len(now), MetadataOnly: p.MetadataOnly,
+		ScanStatus: "completed", ScannedAt: &matchedAt,
 	}
 	res.CriticalCount, res.HighCount, res.MediumCount, res.LowCount = vuln.CountSeverities(now)
 
-	if err := w.store.SaveOSVScanResult(ctx, res); err != nil {
+	outcome, err := w.store.SaveOSVScanResult(ctx, res)
+	if err != nil {
 		return fmt.Errorf("save finding: %w", err)
+	}
+
+	// A scan that started after the match stores, and announces, its own
+	// findings: they are at least as new.
+	if outcome == database.OSVScanNewer {
+		return nil
+	}
+
+	// The re-match ended a scan that was queued or running: it raises what that
+	// scan's completion would have, also in a silent run.
+	if outcome == database.OSVCompletedScan {
+		w.completeScan(ctx, run, res)
 	}
 
 	run.stats.Detected += len(added)
@@ -697,6 +728,19 @@ func (w *OSVMirrorWorker) announce(
 	if len(removed) > 0 {
 		auditFinding(ctx, audit.ActionScanVulnResolved, p, subject, "OSV mirror, no longer affected or withdrawn: "+
 			truncateText(strings.Join(removed, ", "), osvMaxAuditDetails))
+	}
+}
+
+// completeScan raises the completion of a scan the re-match took over: the
+// scan.completed webhook (and vulnerability.found), then the scan hook, as a
+// scan's own completion does.
+func (w *OSVMirrorWorker) completeScan(ctx context.Context, run *rematchRun, res *models.VulnScanResult) {
+	if repo := w.repository(ctx, run, res.RepositoryID); repo != nil {
+		webhook.AnnounceVulnScan(ctx, w.publisher, repo, res)
+	}
+
+	if hook := w.scanHook.Load(); hook != nil {
+		(*hook)(res.RepositoryID, res.ArtifactID)
 	}
 }
 

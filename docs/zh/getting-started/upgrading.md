@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 6597b990632c53bf2698f6ae92c49efb489ab8067b090261c6180ae9b07de1f7 -->
+<!-- English source sha256: 15047c7c8f30903a3a71972ca79f072c3f9c0cc0385152e39fa3351baf2e181b -->
 
 # 升级
 
@@ -227,14 +227,14 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 **必须做的事**
 
-- 如果由一个进程运行全部工作(`OPENARTIFACT_ROLE=all`,默认值),则没有。数据库变更只添加字段,不重写任何已有数据。它最多等待 5 秒,让其他扫描相关的工作完成;如果超时,新版本会在启动时以 `migration failed` 停止。请再次启动它;如果再次发生,请换一个较空闲的时间。
-- 如果你运行[独立的 web 和 worker 进程](../operations/scaling.md),请先停止所有旧进程(web 和 worker),再启动任何新版本进程。不要让新旧进程同时运行,滚动更新期间也不行:
-  - 旧 worker 仍会运行新 web 进程排队的扫描,但它不检查该扫描是否仍是当前的那一次,所以它迟到的结果可能替换更新的结果。
-  - 旧 web 进程启动扫描时,会覆盖新 worker 正在运行的扫描,并在某次扫描完成前清空其发现项。
-  - 旧 web 进程收到正在扫描的镜像的新 SBOM 时,不会请求再次扫描,因此较新的 SBOM 不会被扫描。
+- 启动任何新版本进程之前,先停止所有旧进程,无论其角色(`all`、`web` 或 `worker`)以及副本数量。这次升级不要使用滚动更新;在 Kubernetes 上,请先把旧版本缩容到零。与新进程同时运行的旧进程可能破坏扫描结果:
+  - 旧的 `all` 或 `worker` 进程不检查它的扫描是否仍是当前的那一次,所以它迟到的结果可能替换更新的结果。
+  - 旧的 `all` 或 `web` 进程启动扫描时,会覆盖新进程正在运行的扫描,并在某次扫描完成前清空其发现项。
+  - 旧的 `all` 或 `web` 进程收到正在扫描的镜像的新 SBOM 时,不会请求再次扫描,因此较新的 SBOM 不会被扫描。
 
-  进程停止期间排队的扫描会保留,由新的 worker 运行。
+  进程停止期间,为 worker 排队的扫描会保留,由新的 worker 运行。
 
+- 数据库变更不需要任何操作。它只添加字段,不重写任何已有数据。它最多等待 5 秒,让其他扫描相关的工作完成;如果超时,新版本会在启动时以 `migration failed` 停止。请再次启动它;如果再次发生,请换一个较空闲的时间。
 - 升级前,找出两类代理仓库:带上游凭据且 `upstream_url` 为非回环地址 `http://` 的代理,以及要求令牌的非回环 `http://` registry 的 docker 代理。
 - 升级后这些代理会拒绝每个会携带凭据或令牌的上游请求,服务器日志会说明原因。被拒绝的请求会得到未过期的缓存文件,过期文件只按[继续提供陈旧副本](../repositories/hosted-proxy-group.md#上游故障与继续提供陈旧副本)所述提供,否则返回 `502`。
 - 把它们逐个改为 `https`。删除凭据也适用于第一类,但不适用于其 registry 要求令牌的 docker 代理:它需要 `https` registry。
@@ -248,16 +248,18 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 | 由旧进程排队且未完成 | 新 worker 接管并运行一次。如果同一制品已先启动了更新的扫描,排队的那次会被丢弃。 |
 | 显示为 `scanning`、但其进程已停止的镜像扫描 | 自动重新启动,约在该扫描最后一次更改后 30 到 36 分钟。 |
 | 显示为 `scanning`、但其进程已停止的软件包扫描 | 不会自行重新启动。在该扫描最后一次更改后约 13 分钟内,对它的新扫描返回 `409 conflict`;之后请重新启动扫描。 |
-| 旧进程扫描期间收到 SBOM 的镜像 | 旧版本没有记录还需要再扫描一次。如果结果看起来比 SBOM 旧,请重新扫描该镜像。 |
+| 停止旧进程时被中断、现在显示为 `failed` 或 `partial` 的镜像或软件包扫描 | 不会自行重新启动。请重新启动扫描。 |
+| 旧进程扫描期间可能收到 SBOM 的镜像 | 旧版本没有记录还需要再扫描一次。无论扫描和 SBOM 显示的日期如何,都请重新扫描该镜像:旧扫描可能在 SBOM 到达之后才完成,却没有读取它。 |
 
 只有以下情况需要你自己重新启动扫描:
 
 - 软件包扫描在最后一次更改约 13 分钟后仍显示为 `scanning`。对于旧版本启动的扫描,对它的任何更改(例如隔离决定)都会重新开始这段等待。
-- 镜像的扫描结果看起来比其 SBOM 旧。
+- 因停止旧版本而被中断的镜像或软件包扫描,显示为 `failed` 或 `partial`,时间在停止前后。
+- 在旧版本扫描期间可能收到 SBOM 的镜像,即使其扫描看起来比 SBOM 新。
 
 **变更。**
 
-- **正在扫描的制品会拒绝第二次扫描。** 使用相同扫描器的扫描仍在运行时,`POST /api/v1/repositories/{name}/vuln/scan` 返回 `409 conflict`。在新扫描完成之前,先前的发现保持可见。
+- **正在扫描的制品会拒绝第二次扫描。** 使用相同扫描器的扫描仍在运行时,`POST /api/v1/repositories/{name}/vuln/scan` 返回 `409 conflict`,软件包和镜像都是如此。当所有扫描槽位都被占用时,则返回 `429 too_many_scans`,对这样的第二次扫描也一样。在新扫描完成之前,先前的发现保持可见。
 - **镜像扫描不再丢失。** 在镜像扫描期间或所有扫描槽位都被占用时到达的 SBOM,之后会得到自己的一次扫描;被服务器停止中断的镜像扫描也是如此。一旦有空闲的扫描槽位,worker 就会启动这类扫描,并每 5 分钟查找一次遗留的扫描。
 - **上游凭据需要 `https`。** 创建带凭据且 `upstream_url` 为非回环地址 `http://` 的代理会被以 `400` 拒绝。发送了 `upstream_url`、`upstream_username` 或 `upstream_password` 并留下这种组合的更新也一样([#627](https://github.com/openartifact/openartifact/pull/627))。见[上游地址与凭据](../repositories/hosted-proxy-group.md#上游地址与凭据)。
 - **凭据不走明文 `http`。** 代理绝不会通过明文 `http` 把凭据或 registry 令牌发往非回环地址,重定向之后也一样。

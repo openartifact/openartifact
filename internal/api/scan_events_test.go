@@ -78,7 +78,7 @@ func TestVulnScanEmitsScanEvents(t *testing.T) {
 			h.db = db
 			h.WithPublisher(pub)
 
-			h.performScan(t.Context(), &models.VulnScanResult{
+			_, _ = h.performScan(t.Context(), &models.VulnScanResult{
 				ID: testScanID, AttemptID: testAttemptID, RepositoryID: testRepoID, ArtifactID: "a@1", Scanner: tt.scanners,
 				Ecosystem: "npm", PackageName: "a", PackageVersion: "1",
 			}, vuln.Package{Name: "a", Version: "1", Ecosystem: "npm"})
