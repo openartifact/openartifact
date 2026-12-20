@@ -140,6 +140,7 @@ const repoCatalogStats = `-- name: RepoCatalogStats :many
 SELECT r.id::uuid AS repository_id,
        COALESCE(q.max_size_bytes, 0)::bigint AS max_size_bytes,
        COALESCE(q.current_size_bytes, 0)::bigint AS current_size_bytes,
+       COALESCE(s.cache_size_bytes, 0)::bigint AS cache_size_bytes,
        COALESCE(s.package_count, 0)::bigint AS package_count,
        s.last_published_at AS last_published_at,
        COALESCE(s.vuln_critical, 0)::bigint AS critical,
@@ -160,6 +161,7 @@ type RepoCatalogStatsRow struct {
 	RepositoryID      string     `db:"repository_id" json:"repository_id"`
 	MaxSizeBytes      int64      `db:"max_size_bytes" json:"max_size_bytes"`
 	CurrentSizeBytes  int64      `db:"current_size_bytes" json:"current_size_bytes"`
+	CacheSizeBytes    int64      `db:"cache_size_bytes" json:"cache_size_bytes"`
 	PackageCount      int64      `db:"package_count" json:"package_count"`
 	LastPublishedAt   *time.Time `db:"last_published_at" json:"last_published_at"`
 	Critical          int64      `db:"critical" json:"critical"`
@@ -172,9 +174,10 @@ type RepoCatalogStatsRow struct {
 	ScannedAt         *time.Time `db:"scanned_at" json:"scanned_at"`
 }
 
-// What the repository list shows per repository: the stored size and quota (the
-// counters kept up to date on every upload) and the figures of repo_stats (see
-// the repo stats worker; a repository it has not reached yet reads as zeros).
+// What the repository list shows per repository: the metered size and quota (the
+// counters kept up to date on every upload) and the figures of repo_stats, the
+// size of the proxy cache among them (see the repo stats worker; a repository it
+// has not reached yet reads as zeros).
 func (q *Queries) RepoCatalogStats(ctx context.Context, repoIds []string) ([]RepoCatalogStatsRow, error) {
 	rows, err := q.db.Query(ctx, repoCatalogStats, repoIds)
 	if err != nil {
@@ -188,6 +191,7 @@ func (q *Queries) RepoCatalogStats(ctx context.Context, repoIds []string) ([]Rep
 			&i.RepositoryID,
 			&i.MaxSizeBytes,
 			&i.CurrentSizeBytes,
+			&i.CacheSizeBytes,
 			&i.PackageCount,
 			&i.LastPublishedAt,
 			&i.Critical,

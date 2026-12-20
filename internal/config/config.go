@@ -218,8 +218,8 @@ type WorkersConfig struct {
 	DockerGCGracePeriod time.Duration `yaml:"dockerGcGracePeriod"`
 	// RepoStatsInterval is the pause between passes of the worker that
 	// recomputes the per-repository figures of the repository list (package
-	// count, newest publication, security counts) for the repositories that
-	// changed. The list can lag the data by about this long. It must be
+	// count, proxy cache size, newest publication, security counts) for the
+	// repositories that changed. The list can lag the data by about this long. It must be
 	// positive.
 	RepoStatsInterval time.Duration `yaml:"repoStatsInterval"`
 	// ProxyDockerDigestTTL is how long a docker proxy keeps a manifest or blob

@@ -62,6 +62,8 @@ type ProjectsStore interface {
 	GetProjectMember(ctx context.Context, projectID string, userID string) (*models.ProjectMember, error)
 	GetProjectQuota(ctx context.Context, projectID string) (*models.ProjectQuota, error)
 	GetProjectUsage(ctx context.Context, projectID string) (*models.ProjectUsage, error)
+	// GetProjectMeteredUsage returns the metered size in bytes and the artifact count.
+	GetProjectMeteredUsage(ctx context.Context, projectID string) (int64, int64, error)
 	GetTokenByID(ctx context.Context, tokenID string) (*models.Token, error)
 	GetUserByID(ctx context.Context, id string) (*models.User, error)
 	GetUserByUsername(ctx context.Context, username string) (*models.User, error)
@@ -837,7 +839,7 @@ func projectListItem(base responses.ProjectResponse, st *models.ProjectStats) re
 	}
 
 	item.MemberCount = st.MemberCount
-	item.Usage = responses.ProjectListUsage{SizeBytes: st.SizeBytes}
+	item.Usage = responses.ProjectListUsage{SizeBytes: st.SizeBytes, CacheSizeBytes: st.CacheSizeBytes}
 
 	if st.MaxSizeBytes > 0 {
 		item.Quota = &responses.ProjectListQuota{LimitBytes: st.MaxSizeBytes}
