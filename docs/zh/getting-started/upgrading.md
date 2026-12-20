@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: df7685b5259bfba4dbd8fa42c65cc1b9193a26bb4e6525faa9a5010e7ce8987f -->
+<!-- English source sha256: b59fe8b1c083d8dcb2346f06290ca284fcd777c2830fed589f61f611869673c5 -->
 
 # 升级
 
@@ -232,6 +232,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - 把它们逐个改为 `https`。删除凭据也适用于第一类,但不适用于其 registry 要求令牌的 docker 代理:它需要 `https` registry。
 - 包含此类代理的 apk、deb、pacman 或 rpm 组,在代理修复之前可能在其发布的索引中缺少该成员的包。修复代理后,检查每个这样的组的索引是否重新列出这些包。
 - 修改上游 URL 或凭据会清空代理的缓存,raw 代理的保留文件除外。请在缓存可以重新填充的时候做这项修改。
+- 滚动升级时,请等所有副本都运行新版本之后再修改上游 URL 或凭据。仍在运行旧版本的副本可能会缓存旧上游的文件,而该文件在升级完成后依然保留。
 
 **变更。**
 

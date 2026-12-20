@@ -231,6 +231,7 @@ Newest first. Each version starts with **What you must do**; the text below it l
 - Switch each one to `https`. Removing the credentials also works for the first kind, but not for a docker proxy whose registry asks for a token: it needs an `https` registry.
 - An apk, deb, pacman or rpm group that includes such a proxy can leave that member's packages out of its published index until the proxy is fixed. After fixing it, check that each such group's index lists them again.
 - Changing the upstream URL or credentials clears the proxy's cache, except a raw proxy's retained files. Make the change when that cache can be filled again.
+- In a rolling upgrade, change an upstream URL or credentials only when every replica runs the new version. A replica on the old version can still cache a file of the former upstream, and that file stays after the rollout.
 
 **Changes.**
 

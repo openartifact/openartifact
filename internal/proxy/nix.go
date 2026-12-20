@@ -145,36 +145,52 @@ func (s *Service) fetchNix(ctx context.Context, repo *models.Repository, key, ta
 	return s.fetchURL(ctx, repo, key, target, fetchOpts{})
 }
 
-// fetchNarinfo fetches and caches a narinfo, then records what its NAR must
-// look like. When that record cannot be written the narinfo is dropped again:
-// the client would otherwise be given a NAR location the proxy refuses to serve.
+// errNixUpstreamChanged is a narinfo fetch overtaken by a change of the
+// repository's upstream. It is a plain errUpstream: the copy a stale answer
+// would come from belongs to the former upstream too.
+var errNixUpstreamChanged = fmt.Errorf("%w: the repository's upstream changed during the fetch", errUpstream)
+
+// fetchNarinfo records what the NAR of a narinfo must look like, then caches
+// the narinfo. The order matters: a client that has the narinfo asks for the
+// NAR, which the proxy refuses without that record. So the request fails when
+// the record cannot be written or the upstream changed meanwhile, and the
+// client can ask again.
 func (s *Service) fetchNarinfo(ctx context.Context, repo *models.Repository, key, target string) (*models.ProxyCacheEntry, error) {
-	var info *pkgnix.NarInfo
+	var (
+		recorded  bool
+		recordErr error
+	)
 
 	entry, err := s.fetchURL(ctx, repo, key, target, fetchOpts{
 		contentType: nixNarinfoMIME,
 		verify: func(spool io.ReadSeeker) error {
-			var verr error
-
-			info, verr = verifyNarinfo(spool, key)
-
-			return verr
-		},
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	if exp, ok := nixExpectation(info); ok {
-		if serr := s.writeNixSidecar(ctx, repo, info.URL, exp); serr != nil {
-			s.log.Errorw("failed to record the NAR expectation of a narinfo", "repo", repo.Name, "path", key, "error", serr)
-
-			if derr := s.db.DeleteProxyCacheEntry(ctx, repo.ID, key); derr != nil {
-				s.log.Errorw("failed to drop proxy cache entry", "repo", repo.Name, "path", key, "error", derr)
+			info, verr := verifyNarinfo(spool, key)
+			if verr != nil {
+				return verr
 			}
 
-			return nil, errInternal
-		}
+			exp, ok := nixExpectation(info)
+			if !ok {
+				return nil
+			}
+
+			recorded = true
+			recordErr = s.writeNixSidecar(ctx, repo, info.URL, exp)
+
+			return recordErr
+		},
+	})
+
+	switch {
+	case recordErr != nil:
+		s.log.Errorw("failed to record the NAR expectation of a narinfo", "repo", repo.Name, "path", key, "error", recordErr)
+		return nil, errInternal
+	case err != nil:
+		return nil, err
+	case recorded && entry.ID == "":
+		// The write was dropped because the upstream changed, so the record is
+		// gone too: dropped like this one, or cleared with the rest of the cache.
+		return nil, errNixUpstreamChanged
 	}
 
 	return entry, nil
