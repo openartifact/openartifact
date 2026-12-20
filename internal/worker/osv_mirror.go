@@ -600,6 +600,17 @@ func (w *OSVMirrorWorker) matchBatch(ctx context.Context, run *rematchRun, pkgs 
 
 	for i, p := range pkgs {
 		stored := existing[database.OSVResultKey(p.RepositoryID, p.ArtifactID)]
+
+		// An empty match is saved only over a stored result, so only then does it
+		// need classifying. It stays under the id that result was found by.
+		if stored != nil && len(matches[i]) == 0 {
+			if err := w.classifyProxyVersion(ctx, run.format, &p); err != nil {
+				return err
+			}
+
+			p.ArtifactID = stored.ArtifactID
+		}
+
 		if err := w.reconcile(ctx, run, p, stored, matches[i], matchedAt); err != nil {
 			return err
 		}
