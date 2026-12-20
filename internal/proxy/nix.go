@@ -194,12 +194,19 @@ func (s *Service) fetchNarinfo(ctx context.Context, repo *models.Repository, key
 	return entry, nil
 }
 
+// dropEntryTimeout bounds the removal of a cache row after a failed fetch.
+const dropEntryTimeout = 10 * time.Second
+
 // dropOwnEntry removes the cache row this fetch wrote, and not one that a fetch
-// from another upstream stored under the same key since.
+// from another upstream stored under the same key since. It has a time limit of
+// its own: the fetch may have failed because its time ran out.
 func (s *Service) dropOwnEntry(ctx context.Context, repo *models.Repository, entry *models.ProxyCacheEntry) {
 	if entry.ID == "" {
 		return // the write was dropped
 	}
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dropEntryTimeout)
+	defer cancel()
 
 	if err := s.db.DeleteProxyCacheEntryByID(ctx, entry.ID); err != nil {
 		s.log.Errorw("failed to drop proxy cache entry", "repo", repo.Name, "path", entry.CacheKey, "error", err)

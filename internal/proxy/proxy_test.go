@@ -168,7 +168,12 @@ func (d *memDB) DeleteProxyCacheEntry(_ context.Context, repoID, key string) err
 	return nil
 }
 
-func (d *memDB) DeleteProxyCacheEntryByID(_ context.Context, id string) error {
+// DeleteProxyCacheEntryByID fails, like the database, when ctx is over.
+func (d *memDB) DeleteProxyCacheEntryByID(ctx context.Context, id string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	d.mu.Lock()
 	defer d.mu.Unlock()
 

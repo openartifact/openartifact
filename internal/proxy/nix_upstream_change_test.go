@@ -113,6 +113,21 @@ func TestNix_FailedExpectationWrite(t *testing.T) {
 		}
 	})
 
+	// The time limit of the fetch can be what fails the write.
+	t.Run("caches no narinfo when the fetch ran out of time", func(t *testing.T) {
+		f := nixZstdProxy(t)
+		ctx, cancel := context.WithCancel(context.Background())
+		f.svc.db = failNixSidecar(f, cancel)
+
+		if _, err := f.svc.fetchNarinfo(ctx, f.repo, nixTestNarinfo, f.upstream.URL+"/"+nixTestNarinfo); !errors.Is(err, errInternal) {
+			t.Errorf("error %v, want errInternal", err)
+		}
+
+		if e := f.db.entry(f.repo.ID, nixTestNarinfo); e != nil {
+			t.Errorf("narinfo was cached without its expectation: %+v", e)
+		}
+	})
+
 	t.Run("keeps the narinfo of the new upstream", func(t *testing.T) {
 		f := nixZstdProxy(t)
 		before, after := *f.repo, *f.repo
