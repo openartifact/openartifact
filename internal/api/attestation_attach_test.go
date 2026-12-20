@@ -114,6 +114,10 @@ func (d *attachDB) GetFinishedVulnScanResult(context.Context, string, string) (*
 	return nil, nil
 }
 
+func (d *attachDB) HasVulnQuarantine(context.Context, string, string) (bool, error) {
+	return false, nil
+}
+
 func (d *attachDB) GetLicenseScanResult(context.Context, string, string) (*models.LicenseScanResult, error) {
 	return nil, nil
 }

@@ -240,8 +240,8 @@ func (a *app) startHousekeepingWorkers() {
 	w.trashPurge.SetPublisher(w.webhook)
 	a.start(w.trashPurge.Start)
 
+	// Started by serve, once the services its scan hook uses are built.
 	w.buildOSVMirror(db, cfg, log, reg)
-	a.start(w.osvMirror.Start)
 
 	// Audit log retention: deletes entries older than audit.retentionDays in
 	// paced batches, one replica at a time (advisory lock). Off by default (see

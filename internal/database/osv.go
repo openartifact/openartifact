@@ -93,13 +93,13 @@ type OSVMirror interface {
 	// matched at result.ScannedAt (now when nil): it creates the result or
 	// replaces the findings of the existing one and leaves its quarantine flag
 	// alone (policies own it). A scan queued or running on that result is
-	// superseded only when it started before the match, whose advisories are
-	// then at least as new as the ones it reads; the attempt then stores
-	// nothing (UpdateVulnScanResultForAttempt reports false) and the caller
-	// raises the completion of the scan (OSVCompletedScan). A scan that started
-	// after the match keeps the row and nothing is stored (OSVScanNewer). A
-	// rescan request stays.
-	SaveOSVScanResult(ctx context.Context, result *models.VulnScanResult) (OSVSaveOutcome, error)
+	// superseded only with takeOver, when it was asked for the same package and
+	// started before the match, whose advisories are then at least as new as
+	// the ones it reads; the attempt then stores nothing
+	// (UpdateVulnScanResultForAttempt reports false) and the caller raises the
+	// completion of the scan (OSVCompletedScan). Any other scan keeps the row
+	// and nothing is stored (OSVScanKept). A rescan request stays.
+	SaveOSVScanResult(ctx context.Context, result *models.VulnScanResult, takeOver bool) (OSVSaveOutcome, error)
 }
 
 // OSVSaveOutcome is what SaveOSVScanResult did.
@@ -111,9 +111,10 @@ const (
 	// OSVCompletedScan stored the result in place of a queued or running scan
 	// that started before the match: that scan is over.
 	OSVCompletedScan
-	// OSVScanNewer stored nothing: a scan that started after the match owns
-	// the result and stores its own findings.
-	OSVScanNewer
+	// OSVScanKept stored nothing: a queued or running scan the match does not
+	// stand in for (it started later, or scans another package) owns the result
+	// and stores its own findings.
+	OSVScanKept
 )
 
 // OSVResultKey is the GetOSVScanResults key of a stored package.
@@ -785,7 +786,7 @@ func (p *OSVStore) GetOSVScanResults(ctx context.Context, pkgs []models.StoredPa
 }
 
 // SaveOSVScanResult implements OSVMirror.
-func (p *OSVStore) SaveOSVScanResult(ctx context.Context, result *models.VulnScanResult) (OSVSaveOutcome, error) {
+func (p *OSVStore) SaveOSVScanResult(ctx context.Context, result *models.VulnScanResult, takeOver bool) (OSVSaveOutcome, error) {
 	vulns := result.Vulnerabilities
 	if vulns == nil {
 		vulns = []models.Vulnerability{}
@@ -807,26 +808,29 @@ func (p *OSVStore) SaveOSVScanResult(ctx context.Context, result *models.VulnSca
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// The scan the row holds, locked until the write: whether one waits, and
-	// whether it started after the match (its lease start, as abandoned scans
-	// count it).
-	var waiting, newer bool
+	// The scan the row holds, locked until the write: whether one waits, whether
+	// it started after the match (its lease start, as abandoned scans count it),
+	// and whether it scans another package than the match (the coordinates of a
+	// scan are the caller's, stored when it starts).
+	var waiting, newer, otherPackage bool
 
 	err = tx.QueryRowContext(ctx, `
 		SELECT sj.status IN ('pending', 'running'),
-		       sj.scan_attempt_id IS NOT NULL AND COALESCE(sj.attempt_started_at, sj.updated_at) >= $3
+		       sj.scan_attempt_id IS NOT NULL AND COALESCE(sj.attempt_started_at, sj.updated_at) >= $3,
+		       (vr.package_name, vr.package_version, lower(vr.ecosystem)) IS DISTINCT FROM ($4::text, $5::text, lower($6::text))
 		FROM scan_jobs sj
 		JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
+		LEFT JOIN vuln_results vr ON vr.scan_job_id = sj.id
 		WHERE ref.repository_id = $1 AND ref.artifact_path = $2 AND sj.scan_type = 'vuln' AND sj.scanner = 'osv'
 		FOR UPDATE OF sj`,
-		result.RepositoryID, result.ArtifactID, matchedAt,
-	).Scan(&waiting, &newer)
+		result.RepositoryID, result.ArtifactID, matchedAt, result.PackageName, result.PackageVersion, result.Ecosystem,
+	).Scan(&waiting, &newer, &otherPackage)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return OSVSaved, fmt.Errorf("read the osv scan of %s: %w", result.ArtifactID, err)
 	}
 
-	if waiting && newer {
-		return OSVScanNewer, nil
+	if waiting && (newer || otherPackage || !takeOver) {
+		return OSVScanKept, nil
 	}
 
 	// $13: the waiting scan read above is superseded. A row that had none then
@@ -863,7 +867,7 @@ func (p *OSVStore) SaveOSVScanResult(ctx context.Context, result *models.VulnSca
 		waiting,
 	).Scan(&result.ID)
 	if errors.Is(err, sql.ErrNoRows) {
-		return OSVScanNewer, nil
+		return OSVScanKept, nil
 	}
 
 	if err != nil {

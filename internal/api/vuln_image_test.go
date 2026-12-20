@@ -1728,7 +1728,7 @@ func TestImageScanCutShortByShutdownStaysOwed(t *testing.T) {
 }
 
 // An image whose SBOMs list more packages than a scan reads, or whose last SBOM
-// was removed after the scan was accepted, fails for good: reading again would
+// was removed after the scan was accepted, or is damaged, fails for good: reading again would
 // find the same, so the scan is not owed and the rescan recovery leaves it
 // alone. A new SBOM starts a new scan.
 func TestImageScanWithoutAUsableSBOMIsFinal(t *testing.T) {
@@ -1738,6 +1738,7 @@ func TestImageScanWithoutAUsableSBOMIsFinal(t *testing.T) {
 	}{
 		{name: "too large", err: imagesbom.ErrTooLarge, guidance: "attach a smaller SBOM"},
 		{name: "removed", err: imagesbom.ErrNoSBOM, guidance: "the image has no SBOM"},
+		{name: "damaged", err: sbom.ErrUnreadable, guidance: "damaged or missing"},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkUnusableSBOMIsFinal(t, tc.err, tc.guidance) })
 	}

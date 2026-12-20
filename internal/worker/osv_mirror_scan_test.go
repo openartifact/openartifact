@@ -32,7 +32,7 @@ func (l *eventLog) Dispatch(_ context.Context, _, eventType string, _ map[string
 
 // A re-match that completed a scan that was waiting raises that scan's
 // completion (scan.completed, the scan hook), besides the finding events; one
-// that met no scan raises only the finding events; one a newer scan owns
+// that met no scan raises only the finding events; one whose row a scan kept
 // raises nothing, as it stored nothing.
 func TestRematchRaisesTheCompletionOfTheScanItTookOver(t *testing.T) {
 	t.Parallel()
@@ -48,7 +48,7 @@ func TestRematchRaisesTheCompletionOfTheScanItTookOver(t *testing.T) {
 			"a waiting scan was taken over", database.OSVCompletedScan,
 			[]string{webhook.EventScanCompleted, webhook.EventVulnerabilityFound, webhook.EventVulnerabilityNew}, true,
 		},
-		{"a newer scan owns the result", database.OSVScanNewer, nil, false},
+		{"a scan kept the result", database.OSVScanKept, nil, false},
 	}
 
 	for _, tt := range tests {

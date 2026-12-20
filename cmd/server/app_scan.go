@@ -97,8 +97,8 @@ func (a *app) buildVulnScanning() *api.VulnHandler {
 
 	a.attachImageSBOMs(handler)
 
-	// A scan the OSV mirror's re-match completes runs the same hook. The
-	// mirror worker started earlier (setupWorkers), before the hook's services.
+	// A scan the OSV mirror's re-match completes runs the same hook;
+	// the mirror starts later (serve).
 	if a.workers.osvMirror != nil {
 		a.workers.osvMirror.SetScanHook(a.onScanned)
 	}

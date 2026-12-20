@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 15047c7c8f30903a3a71972ca79f072c3f9c0cc0385152e39fa3351baf2e181b -->
+<!-- English source sha256: dd716858629cc0e374e17ebdef367df5ea44d10db0711977455c73805f2dc607 -->
 
 # 升级
 
@@ -259,7 +259,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 **变更。**
 
-- **正在扫描的制品会拒绝第二次扫描。** 使用相同扫描器的扫描仍在运行时,`POST /api/v1/repositories/{name}/vuln/scan` 返回 `409 conflict`,软件包和镜像都是如此。当所有扫描槽位都被占用时,则返回 `429 too_many_scans`,对这样的第二次扫描也一样。在新扫描完成之前,先前的发现保持可见。
+- **正在扫描的制品会拒绝第二次扫描。** 使用相同扫描器的扫描仍在运行时,`POST /api/v1/repositories/{name}/vuln/scan` 返回 `409 conflict`,软件包和镜像都是如此。当所有扫描槽位都被占用时,则返回 `429 too_many_scans`,对这样的第二次扫描也一样。没有扫描在运行时也可能返回 `409`,因为已存储的结果恰好同时被更改(例如隔离决定):请重新发送请求。在新扫描完成之前,先前的发现保持可见。
 - **镜像扫描不再丢失。** 在镜像扫描期间或所有扫描槽位都被占用时到达的 SBOM,之后会得到自己的一次扫描;被服务器停止中断的镜像扫描也是如此。一旦有空闲的扫描槽位,worker 就会启动这类扫描,并每 5 分钟查找一次遗留的扫描。
 - **上游凭据需要 `https`。** 创建带凭据且 `upstream_url` 为非回环地址 `http://` 的代理会被以 `400` 拒绝。发送了 `upstream_url`、`upstream_username` 或 `upstream_password` 并留下这种组合的更新也一样([#627](https://github.com/openartifact/openartifact/pull/627))。见[上游地址与凭据](../repositories/hosted-proxy-group.md#上游地址与凭据)。
 - **凭据不走明文 `http`。** 代理绝不会通过明文 `http` 把凭据或 registry 令牌发往非回环地址,重定向之后也一样。

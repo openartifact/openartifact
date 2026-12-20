@@ -852,6 +852,26 @@ func (p *VulnStore) GetFinishedVulnScanResult(ctx context.Context, repoID, artif
 	return orNotFound(result, err, "get finished vuln scan result")
 }
 
+// HasVulnQuarantine reports whether the vulnerability scan of any scanner holds
+// the artifact in quarantine, whatever the state of that scan.
+func (p *VulnStore) HasVulnQuarantine(ctx context.Context, repoID, artifactID string) (bool, error) {
+	var held bool
+
+	err := p.db.QueryRowContext(ctx, `
+		SELECT EXISTS (
+			SELECT 1
+			FROM vuln_results vr
+			JOIN scan_jobs sj ON sj.id = vr.scan_job_id
+			JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
+			WHERE sj.scan_type = 'vuln' AND ref.repository_id = $1 AND ref.artifact_path = $2 AND vr.quarantined
+		)`, repoID, artifactID).Scan(&held)
+	if err != nil {
+		return false, fmt.Errorf("check vuln quarantine: %w", err)
+	}
+
+	return held, nil
+}
+
 // GetVulnScanResultByScanner gets the result for one scanner and artifact.
 func (p *VulnStore) GetVulnScanResultByScanner(
 	ctx context.Context,

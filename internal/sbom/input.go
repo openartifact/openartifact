@@ -42,7 +42,8 @@ type Input struct {
 	// Scan is the latest completed (or partial) vulnerability scan, nil when
 	// the artifact was never scanned successfully.
 	Scan *models.VulnScanResult
-	// Quarantined is set when the vulnerability scan quarantined the artifact.
+	// Quarantined is set when a vulnerability scan, of any scanner, quarantined
+	// the artifact: not only the scan whose findings the document carries.
 	Quarantined bool
 	// LicenseQuarantined is set when the license scan quarantined the artifact.
 	LicenseQuarantined bool
@@ -199,7 +200,10 @@ func (g *Generator) load(ctx context.Context, repoID string, in *Input) error {
 
 	if vs != nil && (vs.ScanStatus == "completed" || vs.ScanStatus == "partial") {
 		in.Scan = vs
-		in.Quarantined = vs.Quarantined
+	}
+
+	if in.Quarantined, err = g.db.HasVulnQuarantine(ctx, repoID, in.ArtifactID); err != nil {
+		return fmt.Errorf("load vuln quarantine: %w", err)
 	}
 
 	stmts, err := g.db.ListVEXStatements(ctx, repoID, in.ArtifactID)

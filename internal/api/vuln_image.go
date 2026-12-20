@@ -379,9 +379,17 @@ func (h *VulnHandler) imageOutcome(ctx context.Context, scan *models.VulnScanRes
 		return failed, "the image has no SBOM; attach one and the image is scanned again"
 	}
 
+	if errors.Is(err, sbom.ErrUnreadable) {
+		// Stored documents do not change: a retry would fail the same way.
+		h.log.Errorw("image scan: the stored SBOM is unusable",
+			"repository_id", scan.RepositoryID, "digest", scan.ArtifactID, "error", err)
+
+		return failed, "an SBOM of the image is damaged or missing from storage; replace it and scan the image again"
+	}
+
 	if err != nil {
 		h.log.Errorw("image scan: reading the SBOM", "repository_id", scan.RepositoryID, "digest", scan.ArtifactID, "error", err)
-		// Any other failed read (database, blob store, shutdown) says nothing of
+		// Any other failed read (database, storage outage, shutdown) says nothing of
 		// the image: the scan stays owed and the rescan recovery retries it.
 		scan.RescanRequested = true
 

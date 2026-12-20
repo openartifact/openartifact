@@ -12,7 +12,6 @@ import (
 	"fmt"
 	"hash/fnv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"database/sql"
@@ -109,8 +108,8 @@ type OSVMirrorWorker struct {
 	reg        *metrics.Registry
 
 	// scanHook is called after a re-match completed a scan that was waiting
-	// (SetScanHook); nil until set. Atomic: it is set after Start.
-	scanHook atomic.Pointer[func(repoID, artifactID string)]
+	// (SetScanHook); may be nil.
+	scanHook func(repoID, artifactID string)
 
 	// lock takes the cluster-wide lock. It is a field so tests can simulate
 	// another replica holding it.
@@ -149,9 +148,9 @@ func NewOSVMirrorWorker(
 func (w *OSVMirrorWorker) SetPublisher(p webhook.Publisher) { w.publisher = p }
 
 // SetScanHook sets the function called after a re-match completed a scan that
-// was queued or running, as a scan's own completion calls it. It may be called
-// after Start: the hook's services are built after the workers start.
-func (w *OSVMirrorWorker) SetScanHook(f func(repoID, artifactID string)) { w.scanHook.Store(&f) }
+// was queued or running, as a scan's own completion calls it. It must be called
+// before Start.
+func (w *OSVMirrorWorker) SetScanHook(f func(repoID, artifactID string)) { w.scanHook = f }
 
 // WithMetrics records the import and re-match metrics in reg.
 func (w *OSVMirrorWorker) WithMetrics(reg *metrics.Registry) *OSVMirrorWorker {
@@ -656,14 +655,15 @@ func (w *OSVMirrorWorker) reconcile(
 	}
 	res.CriticalCount, res.HighCount, res.MediumCount, res.LowCount = vuln.CountSeverities(now)
 
-	outcome, err := w.store.SaveOSVScanResult(ctx, res)
+	// A requested scan reports the findings the repository opted out of here, so
+	// an empty skipped match does not stand in for it.
+	outcome, err := w.store.SaveOSVScanResult(ctx, res, !skipped)
 	if err != nil {
 		return fmt.Errorf("save finding: %w", err)
 	}
 
-	// A scan that started after the match stores, and announces, its own
-	// findings: they are at least as new.
-	if outcome == database.OSVScanNewer {
+	// The scan that kept the row stores, and announces, its own findings.
+	if outcome == database.OSVScanKept {
 		return nil
 	}
 
@@ -739,8 +739,8 @@ func (w *OSVMirrorWorker) completeScan(ctx context.Context, run *rematchRun, res
 		webhook.AnnounceVulnScan(ctx, w.publisher, repo, res)
 	}
 
-	if hook := w.scanHook.Load(); hook != nil {
-		(*hook)(res.RepositoryID, res.ArtifactID)
+	if w.scanHook != nil {
+		w.scanHook(res.RepositoryID, res.ArtifactID)
 	}
 }
 

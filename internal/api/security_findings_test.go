@@ -151,6 +151,12 @@ func (db *securityMockDB) GetFinishedVulnScanResult(_ context.Context, _, artifa
 	return db.vulnScans[artifactID], nil
 }
 
+func (db *securityMockDB) HasVulnQuarantine(_ context.Context, _, artifactID string) (bool, error) {
+	scan := db.vulnScans[artifactID]
+
+	return scan != nil && scan.Quarantined, nil
+}
+
 func (db *securityMockDB) ListVEXStatements(context.Context, string, string) ([]*models.VEXStatement, error) {
 	return nil, nil
 }

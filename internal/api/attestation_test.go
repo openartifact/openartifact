@@ -87,6 +87,10 @@ func (d *attestDB) GetFinishedVulnScanResult(context.Context, string, string) (*
 	return attestScan(), nil
 }
 
+func (d *attestDB) HasVulnQuarantine(context.Context, string, string) (bool, error) {
+	return attestScan().Quarantined, nil
+}
+
 func (d *attestDB) ListArtifactProperties(context.Context, string, string) (map[string]string, error) {
 	return map[string]string{}, nil
 }

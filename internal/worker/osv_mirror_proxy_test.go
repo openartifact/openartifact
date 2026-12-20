@@ -34,8 +34,10 @@ type fakeOSVStore struct {
 	files   []models.ProxyCacheKey
 	results map[string]*models.VulnScanResult
 	saves   int
-	// outcome is what every save reports; OSVScanNewer stores nothing.
+	// outcome is what every save reports; OSVScanKept stores nothing.
 	outcome database.OSVSaveOutcome
+	// takeOver is what the last save was allowed to do.
+	takeOver bool
 }
 
 func newFakeOSVStore() *fakeOSVStore {
@@ -116,11 +118,15 @@ func (s *fakeOSVStore) GetOSVScanResults(_ context.Context, pkgs []models.Stored
 	return out, nil
 }
 
-func (s *fakeOSVStore) SaveOSVScanResult(_ context.Context, r *models.VulnScanResult) (database.OSVSaveOutcome, error) {
+func (s *fakeOSVStore) SaveOSVScanResult(
+	_ context.Context, r *models.VulnScanResult, takeOver bool,
+) (database.OSVSaveOutcome, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	if s.outcome == database.OSVScanNewer {
+	s.takeOver = takeOver
+
+	if s.outcome == database.OSVScanKept {
 		return s.outcome, nil
 	}
 
@@ -287,12 +293,20 @@ func TestRematchProxySkipOptionClosesAnExistingMetadataOnlyFindingQuietly(t *tes
 		t.Fatalf("setup: result = %+v, want one finding", r)
 	}
 
+	if !store.takeOver {
+		t.Error("a match without a skip policy must be able to end a waiting scan")
+	}
+
 	hooks := &webhookCount{}
 
 	matchProxy(t, store, mavenRepo(true), hooks)
 
 	if r := store.result("01"); r == nil || r.VulnCount != 0 || !r.MetadataOnly {
 		t.Fatalf("result = %+v, want the finding closed", r)
+	}
+
+	if store.takeOver {
+		t.Error("findings suppressed by policy must not stand in for a requested scan")
 	}
 
 	if hooks.n != 0 {

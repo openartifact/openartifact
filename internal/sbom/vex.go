@@ -76,9 +76,14 @@ func (g *Generator) VEXInputs(ctx context.Context, repoID, format string) ([]*In
 	}
 
 	// ListVulnScanResults is newest first: the first scan of an artifact is its latest.
-	scanned := map[string]struct{}{}
+	// Any scan, of any state, can hold the artifact in quarantine.
+	scanned, quarantined := map[string]struct{}{}, map[string]bool{}
 
 	for _, vs := range scans {
+		if vs.Quarantined {
+			quarantined[vs.ArtifactID] = true
+		}
+
 		if vs.ScanStatus != "completed" && vs.ScanStatus != "partial" {
 			continue
 		}
@@ -89,9 +94,7 @@ func (g *Generator) VEXInputs(ctx context.Context, repoID, format string) ([]*In
 
 		scanned[vs.ArtifactID] = struct{}{}
 
-		in := get(vs.ArtifactID)
-		in.Scan = vs
-		in.Quarantined = vs.Quarantined
+		get(vs.ArtifactID).Scan = vs
 	}
 
 	for _, s := range stmts {
@@ -102,6 +105,8 @@ func (g *Generator) VEXInputs(ctx context.Context, repoID, format string) ([]*In
 
 	for _, id := range order {
 		in := byID[id]
+		in.Quarantined = quarantined[id]
+
 		if len(in.Findings()) == 0 {
 			continue
 		}
