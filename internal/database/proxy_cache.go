@@ -220,6 +220,16 @@ func (p *ProxyCacheStore) DeleteProxyCacheEntry(ctx context.Context, repoID, cac
 	return nil
 }
 
+// DeleteProxyCacheEntryByID removes one cache row. A row stored under the same
+// key after this one was deleted has another ID and stays.
+func (p *ProxyCacheStore) DeleteProxyCacheEntryByID(ctx context.Context, id string) error {
+	if err := p.q.DeleteProxyCacheEntryByID(ctx, id); err != nil {
+		return fmt.Errorf("failed to delete proxy cache entry: %w", err)
+	}
+
+	return nil
+}
+
 func (p *ProxyCacheStore) DeleteExpiredProxyCacheEntries(ctx context.Context) (int64, error) {
 	n, err := p.q.DeleteExpiredProxyCacheEntries(ctx)
 	if err != nil {

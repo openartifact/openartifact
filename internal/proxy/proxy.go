@@ -125,6 +125,7 @@ const staleWarning = `110 - "Response is Stale"`
 type ServiceStore interface {
 	quarantine.Checker
 	DeleteProxyCacheEntry(ctx context.Context, repoID string, cacheKey string) error
+	DeleteProxyCacheEntryByID(ctx context.Context, id string) error
 	EnsureBlob(ctx context.Context, sha256 string, mediaType string, size int64) (string, error)
 	GetProxyCacheEntry(ctx context.Context, repoID string, cacheKey string) (*models.ProxyCacheEntry, error)
 	// ListCachedProxyKeys lists the cache keys of the cached files of repoID that

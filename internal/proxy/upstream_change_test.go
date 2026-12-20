@@ -111,6 +111,7 @@ func (d *memDB) changeUpstream(repo *models.Repository) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
+	d.cleared++
 	d.upstreams[repo.ID] = upstreamOf(repo)
 	maps.DeleteFunc(d.entries, func(_ string, e *models.ProxyCacheEntry) bool { return e.RepositoryID == repo.ID })
 }

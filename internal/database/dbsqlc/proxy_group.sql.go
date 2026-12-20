@@ -69,6 +69,15 @@ func (q *Queries) DeleteProxyCacheEntry(ctx context.Context, arg DeleteProxyCach
 	return err
 }
 
+const deleteProxyCacheEntryByID = `-- name: DeleteProxyCacheEntryByID :exec
+DELETE FROM proxy_cache_entries WHERE id = $1
+`
+
+func (q *Queries) DeleteProxyCacheEntryByID(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, deleteProxyCacheEntryByID, id)
+	return err
+}
+
 const getProxyCacheEntry = `-- name: GetProxyCacheEntry :one
 SELECT id, repository_id, cache_key,
        COALESCE(blob_key, '') AS blob_key,

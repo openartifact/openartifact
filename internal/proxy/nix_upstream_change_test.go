@@ -18,60 +18,80 @@ const nixTestNarinfo = nixTestHash + ".narinfo"
 
 var errNixSidecarWrite = errors.New("sidecar write failed")
 
-// nixSidecarDB runs around (once) in place of the first write of a NAR
-// expectation; around calls write to let the write through.
-type nixSidecarDB struct {
+// nixWritesDB calls onWrite in place of the next cache writes of a Nix fetch
+// (a narinfo and the expectation of its NAR), until done; n counts them from 1
+// and write lets the write through.
+type nixWritesDB struct {
 	*memDB
 
-	around func(write func() error) error
+	n       int
+	done    bool
+	onWrite func(n int, e *models.ProxyCacheEntry, write func() error) error
 }
 
-func (d *nixSidecarDB) UpsertProxyCacheEntry(ctx context.Context, e *models.ProxyCacheEntry) error {
+func (d *nixWritesDB) UpsertProxyCacheEntry(ctx context.Context, e *models.ProxyCacheEntry) error {
 	write := func() error { return d.memDB.UpsertProxyCacheEntry(ctx, e) }
 
-	if around := d.around; around != nil && strings.HasPrefix(e.CacheKey, nixSidecarKey("")) {
-		d.around = nil
-		return around(write)
+	if d.done {
+		return write()
 	}
 
-	return write()
+	d.n++
+
+	return d.onWrite(d.n, e, write)
 }
 
 // A client that gets a narinfo asks for its NAR next, which the proxy refuses
-// without the recorded expectation. An upstream change that drops either write
-// must therefore fail the narinfo request.
-func TestNix_UpstreamChangeDuringANarinfoFetchFailsTheRequest(t *testing.T) {
-	for name, changeFirst := range map[string]bool{
-		"before the expectation is written": true,
-		"after the expectation is written":  false,
+// without the recorded expectation. Whenever the upstream changes during the
+// narinfo fetch, the request fails or the NAR can be had, and a narinfo that
+// stays cached has its expectation.
+func TestNix_UpstreamChangeDuringANarinfoFetch(t *testing.T) {
+	former := func(f *fixture) *models.Repository { r := *f.repo; return &r }
+	other := func(f *fixture) *models.Repository { r := *f.repo; r.UpstreamUsername = "svc"; return &r }
+
+	type change func(*fixture) *models.Repository
+
+	for name, tc := range map[string]struct {
+		before map[int][]change // upstream changes made before the nth write
+		want   int
+		now    change // the upstream in the end
+	}{
+		"changed before both writes":           {map[int][]change{1: {other}}, http.StatusBadGateway, other},
+		"changed between the writes":           {map[int][]change{2: {other}}, http.StatusBadGateway, other},
+		"changed and back between the writes":  {map[int][]change{2: {other, former}}, http.StatusOK, former},
+		"changed, and back between the writes": {map[int][]change{1: {other}, 2: {former}}, http.StatusOK, former},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, _, nar, narPath := nixZstdFixture(t)
-			before, after := *f.repo, *f.repo
-			after.UpstreamUsername = "svc"
 
-			f.svc.db = &nixSidecarDB{memDB: f.db, around: func(write func() error) error {
-				if changeFirst {
-					f.db.changeUpstream(&after)
-					return write()
+			db := &nixWritesDB{memDB: f.db}
+			db.onWrite = func(n int, _ *models.ProxyCacheEntry, write func() error) error {
+				for _, c := range tc.before[n] {
+					f.db.changeUpstream(c(f))
 				}
 
-				err := write()
-				f.db.changeUpstream(&after)
+				return write()
+			}
+			f.svc.db = db
 
-				return err
-			}}
-
-			if w := f.doRepo(&before, nixTestNarinfo); w.Code != http.StatusBadGateway {
-				t.Errorf("narinfo whose NAR would be refused: status %d, want 502", w.Code)
+			if w := f.doRepo(former(f), nixTestNarinfo); w.Code != tc.want {
+				t.Errorf("narinfo during the change: status %d, want %d", w.Code, tc.want)
 			}
 
-			if w := f.doRepo(&after, nixTestNarinfo); w.Code != http.StatusOK {
-				t.Fatalf("narinfo after the change: status %d, want 200", w.Code)
+			db.done = true
+
+			if tc.want != http.StatusOK {
+				if w := f.doRepo(tc.now(f), nixTestNarinfo); w.Code != http.StatusOK {
+					t.Fatalf("narinfo after the change: status %d, want 200", w.Code)
+				}
 			}
 
-			if w := f.doRepo(&after, narPath); w.Code != http.StatusOK || w.Body.String() != string(nar) {
-				t.Errorf("NAR after the change: status %d body %q", w.Code, w.Body)
+			if w := f.doRepo(tc.now(f), narPath); w.Code != http.StatusOK || w.Body.String() != string(nar) {
+				t.Errorf("NAR of a served narinfo: status %d body %q", w.Code, w.Body)
+			}
+
+			if f.db.entry(f.repo.ID, nixTestNarinfo) != nil && f.db.entry(f.repo.ID, nixSidecarKey(narPath)) == nil {
+				t.Error("the narinfo is cached without its expectation")
 			}
 		})
 	}
@@ -82,7 +102,7 @@ func TestNix_UpstreamChangeDuringANarinfoFetchFailsTheRequest(t *testing.T) {
 func TestNix_FailedExpectationWrite(t *testing.T) {
 	t.Run("caches no narinfo", func(t *testing.T) {
 		f := nixZstdProxy(t)
-		f.svc.db = &nixSidecarDB{memDB: f.db, around: func(func() error) error { return errNixSidecarWrite }}
+		f.svc.db = failNixSidecar(f, func() {})
 
 		if w := f.do(http.MethodGet, nixTestNarinfo); w.Code != http.StatusInternalServerError {
 			t.Errorf("status %d, want 500", w.Code)
@@ -98,15 +118,13 @@ func TestNix_FailedExpectationWrite(t *testing.T) {
 		before, after := *f.repo, *f.repo
 		after.UpstreamUsername = "svc"
 
-		f.svc.db = &nixSidecarDB{memDB: f.db, around: func(func() error) error {
+		f.svc.db = failNixSidecar(f, func() {
 			f.db.changeUpstream(&after)
 
 			if w := f.doRepo(&after, nixTestNarinfo); w.Code != http.StatusOK {
 				t.Errorf("narinfo from the new upstream: status %d, want 200", w.Code)
 			}
-
-			return errNixSidecarWrite
-		}}
+		})
 
 		if w := f.doRepo(&before, nixTestNarinfo); w.Code != http.StatusInternalServerError {
 			t.Errorf("status %d, want 500", w.Code)
@@ -116,4 +134,23 @@ func TestNix_FailedExpectationWrite(t *testing.T) {
 			t.Error("the failed fetch from the former upstream removed the new upstream's narinfo")
 		}
 	})
+}
+
+// failNixSidecar is the database of f failing the next write of an expectation,
+// after it ran meanwhile.
+func failNixSidecar(f *fixture, meanwhile func()) *nixWritesDB {
+	db := &nixWritesDB{memDB: f.db}
+	db.onWrite = func(_ int, e *models.ProxyCacheEntry, write func() error) error {
+		if !strings.HasPrefix(e.CacheKey, nixSidecarPrefix) {
+			return write()
+		}
+
+		db.done = true
+
+		meanwhile()
+
+		return errNixSidecarWrite
+	}
+
+	return db
 }

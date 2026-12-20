@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -47,6 +48,8 @@ type memDB struct {
 	// upstreams is the current upstream of each repository a test changed
 	// (changeUpstream); the others accept every write.
 	upstreams map[string]models.ProxyUpstream
+	// cleared counts the upstream changes: a row inserted after one has another id.
+	cleared int
 }
 
 func newMemDB() *memDB {
@@ -116,7 +119,7 @@ func (d *memDB) UpsertProxyCacheEntry(_ context.Context, e *models.ProxyCacheEnt
 	cp.Upstream = models.ProxyUpstream{} // not stored
 
 	if cp.ID == "" {
-		cp.ID = testEntryID(e.CacheKey)
+		cp.ID = testEntryID(e.CacheKey) + strings.Repeat("'", d.cleared)
 		e.ID = cp.ID
 	}
 
@@ -161,6 +164,15 @@ func (d *memDB) DeleteProxyCacheEntry(_ context.Context, repoID, key string) err
 	defer d.mu.Unlock()
 
 	delete(d.entries, repoID+"|"+key)
+
+	return nil
+}
+
+func (d *memDB) DeleteProxyCacheEntryByID(_ context.Context, id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	maps.DeleteFunc(d.entries, func(_ string, e *models.ProxyCacheEntry) bool { return e.ID == id })
 
 	return nil
 }

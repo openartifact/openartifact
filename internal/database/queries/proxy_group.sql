@@ -139,6 +139,9 @@ ON CONFLICT (repository_id, cache_key) DO UPDATE SET
 -- name: DeleteProxyCacheEntry :exec
 DELETE FROM proxy_cache_entries WHERE repository_id = $1 AND cache_key = $2;
 
+-- name: DeleteProxyCacheEntryByID :exec
+DELETE FROM proxy_cache_entries WHERE id = $1;
+
 -- name: DeleteExpiredProxyCacheEntries :execrows
 -- Cached files stay past their expiry for the repository's max_stale_seconds so
 -- they can still be served when the upstream is down; negative entries do not.

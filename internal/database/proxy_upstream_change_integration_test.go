@@ -173,3 +173,41 @@ func TestAProxyCacheWriteRacingAnUpstreamChange(t *testing.T) {
 		}
 	})
 }
+
+// Deleting a cache row by its ID leaves the row alone that took its key after
+// an upstream change.
+func TestDeleteProxyCacheEntryByIDKeepsALaterRow(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	ctx := context.Background()
+	repo, former := upstreamRepo(t, pg, "delete-by-id")
+
+	old := cachedFrom(repo.ID, "key", "blob", former)
+	if err := pg.UpsertProxyCacheEntry(ctx, old); err != nil {
+		t.Fatalf("UpsertProxyCacheEntry: %v", err)
+	}
+
+	repo.UpstreamURL = "https://new.example/maven2"
+	if err := pg.UpdateRepository(ctx, repo); err != nil {
+		t.Fatalf("UpdateRepository: %v", err)
+	}
+
+	current := models.ProxyUpstream{URL: repo.UpstreamURL, Username: repo.UpstreamUsername, PasswordEnc: repo.UpstreamPasswordEnc}
+
+	later := cachedFrom(repo.ID, "key", "blob", current)
+	if err := pg.UpsertProxyCacheEntry(ctx, later); err != nil {
+		t.Fatalf("UpsertProxyCacheEntry: %v", err)
+	}
+
+	for _, step := range []struct {
+		id   string
+		left int
+	}{{old.ID, 1}, {later.ID, 0}} {
+		if err := pg.DeleteProxyCacheEntryByID(ctx, step.id); err != nil {
+			t.Fatalf("DeleteProxyCacheEntryByID: %v", err)
+		}
+
+		if n := proxyRows(t, pg, repo.ID); n != step.left {
+			t.Errorf("%d rows left after deleting %s, want %d", n, step.id, step.left)
+		}
+	}
+}
