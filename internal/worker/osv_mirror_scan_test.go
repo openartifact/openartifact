@@ -30,25 +30,20 @@ func (l *eventLog) Dispatch(_ context.Context, _, eventType string, _ map[string
 	l.events = append(l.events, eventType)
 }
 
-// A re-match that completed a scan that was waiting raises that scan's
-// completion (scan.completed, the scan hook), besides the finding events; one
-// that met no scan raises only the finding events; one whose row a scan kept
-// raises nothing, as it stored nothing.
-func TestRematchRaisesTheCompletionOfTheScanItTookOver(t *testing.T) {
+// A re-match raises the finding events of what it stored, and nothing for a row
+// a scan kept. The completion of a scan it took over is not raised here but from
+// the request stored with the result.
+func TestRematchAnnouncesOnlyTheFindingsItStored(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		outcome  database.OSVSaveOutcome
-		want     []string
-		wantHook bool
+		name    string
+		outcome database.OSVSaveOutcome
+		want    []string
 	}{
-		{"no scan waited", database.OSVSaved, []string{webhook.EventVulnerabilityNew}, false},
-		{
-			"a waiting scan was taken over", database.OSVCompletedScan,
-			[]string{webhook.EventScanCompleted, webhook.EventVulnerabilityFound, webhook.EventVulnerabilityNew}, true,
-		},
-		{"a scan kept the result", database.OSVScanKept, nil, false},
+		{"no scan waited", database.OSVSaved, []string{webhook.EventVulnerabilityNew}},
+		{"a waiting scan was taken over", database.OSVCompletedScan, []string{webhook.EventVulnerabilityNew}},
+		{"a scan kept the result", database.OSVScanKept, nil},
 	}
 
 	for _, tt := range tests {
@@ -67,10 +62,6 @@ func TestRematchRaisesTheCompletionOfTheScanItTookOver(t *testing.T) {
 
 			w := &OSVMirrorWorker{lifecycle: newLifecycle(), db: &fakeOSVDB{repo: repo}, store: store, log: log, publisher: events}
 
-			var hooked []string
-
-			w.SetScanHook(func(_, artifactID string) { hooked = append(hooked, artifactID) })
-
 			run := &rematchRun{eco: "npm", format: "npm", repos: map[string]*models.Repository{}, seen: map[uint64]struct{}{}}
 			pkg := models.StoredPackage{RepositoryID: testMavenRepo, ArtifactID: "left-pad@1.0.0", Name: "left-pad", Version: "1.0.0"}
 			found := []models.Vulnerability{{ID: "GHSA-new", Severity: "HIGH"}}
@@ -81,10 +72,6 @@ func TestRematchRaisesTheCompletionOfTheScanItTookOver(t *testing.T) {
 
 			if !slices.Equal(events.events, tt.want) {
 				t.Errorf("events = %v, want %v", events.events, tt.want)
-			}
-
-			if wantHooked := tt.wantHook; (len(hooked) == 1 && hooked[0] == pkg.ArtifactID) != wantHooked || len(hooked) > 1 {
-				t.Errorf("scan hook calls = %v, want one for %s: %t", hooked, pkg.ArtifactID, wantHooked)
 			}
 		})
 	}

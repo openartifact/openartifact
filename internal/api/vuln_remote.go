@@ -15,6 +15,7 @@ import (
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/vuln"
+	"github.com/openartifact/openartifact/internal/webhook"
 	"github.com/openartifact/openartifact/internal/workq"
 )
 
@@ -45,11 +46,44 @@ func (h *VulnHandler) ForwardScansTo(s *workq.Store) *VulnHandler {
 }
 
 // ServeScansFrom makes the handler run the scans the requests claimed by c ask
-// for, with the same concurrency bound as the scans of its own API.
+// for, with the same concurrency bound as the scans of its own API, and raise
+// the completion of the scans the OSV re-match took over.
 func (h *VulnHandler) ServeScansFrom(c *workq.Consumer) {
 	c.Handle(VulnScanRequestKind, func(ctx context.Context, r workq.Request) workq.Result {
 		return h.handleScanRequest(ctx, r, func(done bool) { c.Settle(r.Kind, r.Key, done) })
 	})
+	c.Handle(database.VulnScanCompletedKind, h.handleScanCompletion)
+}
+
+// handleScanCompletion raises what the end of a scan does (its events, the scan
+// hook) for a scan the OSV re-match completed in its place. The payload holds
+// the result as it was stored: a later scan may have changed the row since. The
+// request is done only after that, so a worker that stops halfway leaves it to
+// another one, which may repeat the events.
+func (h *VulnHandler) handleScanCompletion(ctx context.Context, r workq.Request) workq.Result {
+	var res models.VulnScanResult
+	if err := json.Unmarshal(r.Payload, &res); err != nil {
+		h.log.Errorw("vuln scan: dropping a malformed scan completion", "key", r.Key, "error", err)
+		return workq.Done
+	}
+
+	repo, err := h.db.GetRepositoryByID(ctx, res.RepositoryID)
+	if err != nil {
+		h.log.Errorw("vuln scan: reading the repository of a completed scan", "repository_id", res.RepositoryID, "error", err)
+		return workq.Retry
+	}
+
+	if repo == nil { // deleted meanwhile
+		return workq.Done
+	}
+
+	webhook.AnnounceVulnScan(ctx, h.publisher, repo, &res)
+
+	if h.onScanned != nil {
+		h.onScanned(res.RepositoryID, res.ArtifactID)
+	}
+
+	return workq.Done
 }
 
 // forwardScan writes the request for the scan stored as result, under a key of

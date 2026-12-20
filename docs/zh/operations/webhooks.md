@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 05ff642058bc84f409c617cf48b34266ea8e190a493792b19b4887bf176456bf -->
+<!-- English source sha256: eab6024c679a1bc3f1bd516d50b77e55c97d67912119ed96347d8ffc65d35a4b -->
 
 # Webhook
 
@@ -152,7 +152,7 @@ Slack 和 Discord 的入站 Webhook 会忽略这些标头。它们仍会照常�
 - `artifact.deleted` 对 Go 模块和 Cargo 不发出。
 - `artifact.purged` 对管理员执行的清除和保留期清除都会触发。
 - `bundle.promoted` 发往目标仓库的 Webhook 以及全局 Webhook。
-- `scan.completed`、`vulnerability.found` 和 `quarantine.changed` 发往被扫描仓库的 Webhook 以及全局 Webhook。无论扫描是通过 API、后台 worker 还是许可证属性变更运行,每个存储结果都恰好触发一次。当 OSV 镜像重新匹配某个制品时,如果该制品有一次针对同一软件包和版本、更早开始的 `osv` 扫描正在排队或运行,重新匹配的发现项会结束该扫描,并代替它触发这些事件。其他扫描保留自己的结果:在重新匹配之后才开始的扫描、指定了其他软件包或版本的扫描,以及其发现被仓库作为仅元数据而跳过的版本的扫描。`vulnerability.found` 针对你发起的扫描;`vulnerability.new` 是 OSV 镜像在早先扫描过的制品上发现新公告。
+- `scan.completed`、`vulnerability.found` 和 `quarantine.changed` 发往被扫描仓库的 Webhook 以及全局 Webhook。无论扫描是通过 API、后台 worker 还是许可证属性变更运行,每个存储结果都恰好触发一次。当 OSV 镜像重新匹配某个制品时,如果该制品有一次针对同一软件包和版本、更早开始的 `osv` 扫描正在排队或运行,重新匹配的发现项会结束该扫描,并代替它触发这些事件(如果 worker 恰好在此时停止,这些事件可能触发两次)。其他扫描保留自己的结果:在重新匹配之后才开始的扫描、指定了其他软件包或版本的扫描,以及其发现被仓库作为仅元数据而跳过的版本的扫描。`vulnerability.found` 针对你发起的扫描;`vulnerability.new` 是 OSV 镜像在早先扫描过的制品上发现新公告。
 - `quarantine.changed` 只在状态变化时触发:解除一个本就没被隔离的制品的隔离,或隔离一个本就已隔离的制品,都不会触发。许可证扫描重新评估一个制品后隔离状态不变,只会触发 `scan.completed`。
 - `bundle.check_updated` 发往捆绑包第一个源仓库的 Webhook 以及全局 Webhook;没有条目的捆绑包只到达全局 Webhook。它对每一份报告都触发,包括同一状态的重复上报。
 - 事件在操作成功后发布。记录事件失败绝不会让引发它的上传或删除失败。

@@ -13,7 +13,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/workq"
 )
 
 // OSVStore owns the mirrored OSV advisories and per-package OSV scan results.
@@ -96,11 +99,17 @@ type OSVMirror interface {
 	// superseded only with takeOver, when it was asked for the same package and
 	// started before the match, whose advisories are then at least as new as
 	// the ones it reads; the attempt then stores nothing
-	// (UpdateVulnScanResultForAttempt reports false) and the caller raises the
-	// completion of the scan (OSVCompletedScan). Any other scan keeps the row
-	// and nothing is stored (OSVScanKept). A rescan request stays.
+	// (UpdateVulnScanResultForAttempt reports false), and a worker request
+	// (VulnScanCompletedKind) written with the result raises the completion of
+	// the scan. Any other scan keeps the row and nothing is stored
+	// (OSVScanKept). A rescan request stays.
 	SaveOSVScanResult(ctx context.Context, result *models.VulnScanResult, takeOver bool) (OSVSaveOutcome, error)
 }
+
+// VulnScanCompletedKind is the kind of the worker request that raises the
+// completion (events, scan hook) of a scan the OSV re-match took over. Its
+// payload is the stored models.VulnScanResult without its findings.
+const VulnScanCompletedKind = "vuln:completed"
 
 // OSVSaveOutcome is what SaveOSVScanResult did.
 type OSVSaveOutcome int
@@ -874,6 +883,12 @@ func (p *OSVStore) SaveOSVScanResult(ctx context.Context, result *models.VulnSca
 		return OSVSaved, fmt.Errorf("save osv scan result: %w", err)
 	}
 
+	if waiting {
+		if err := requestScanCompletion(ctx, tx, result); err != nil {
+			return OSVSaved, err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return OSVSaved, fmt.Errorf("save osv scan result: %w", err)
 	}
@@ -883,6 +898,26 @@ func (p *OSVStore) SaveOSVScanResult(ctx context.Context, result *models.VulnSca
 	}
 
 	return OSVSaved, nil
+}
+
+// requestScanCompletion records, with the takeover of a scan, that its
+// completion is still to be raised: the scan itself can no longer do it, and
+// this process may stop right after the commit.
+func requestScanCompletion(ctx context.Context, tx *sql.Tx, result *models.VulnScanResult) error {
+	done := *result
+	done.ScanStatus, done.Vulnerabilities = "completed", nil
+
+	payload, err := json.Marshal(done)
+	if err != nil {
+		return fmt.Errorf("encode scan completion: %w", err)
+	}
+
+	// A key of its own: a later takeover of the same result is another completion.
+	if err := workq.PutTx(ctx, tx, VulnScanCompletedKind, result.ID+"/"+uuid.NewString(), payload); err != nil {
+		return fmt.Errorf("request scan completion: %w", err)
+	}
+
+	return nil
 }
 
 var errTextArrayType = errors.New("scan text[]: unsupported type")

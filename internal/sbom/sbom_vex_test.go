@@ -80,6 +80,22 @@ func newFakeGen(db *fakeDB) *Generator {
 	return NewGenerator(db, nil).WithToolVersion("9.9.9")
 }
 
+// A repository document carries the scan of an artifact that finished last, as
+// the document of that artifact does, not the one created last.
+func TestVEXInputsUseTheScanThatFinishedLast(t *testing.T) {
+	newerRow, olderRow, undated := scanned(), scanned(testVuln), scanned()
+	finished := newerRow.ScannedAt.Add(time.Hour)
+	newerRow.Scanner, olderRow.ScannedAt, undated.ScannedAt = "trivy", &finished, nil
+
+	// The list is in creation order, newest first.
+	gen := newFakeGen(&fakeDB{vulns: []*models.VulnScanResult{undated, newerRow, olderRow}})
+
+	all, err := gen.VEXInputs(context.Background(), "r", "npm")
+	if err != nil || len(all) != 1 || all[0].Scan != olderRow {
+		t.Fatalf("inputs = %+v, %v; want the scan that finished last", all, err)
+	}
+}
+
 // The quarantine of any scanner's scan marks the documents, not only that of the
 // scan whose findings they carry.
 func TestQuarantineOfAnotherScanMarksTheExports(t *testing.T) {

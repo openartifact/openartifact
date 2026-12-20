@@ -107,10 +107,6 @@ type OSVMirrorWorker struct {
 	publisher  webhook.Publisher
 	reg        *metrics.Registry
 
-	// scanHook is called after a re-match completed a scan that was waiting
-	// (SetScanHook); may be nil.
-	scanHook func(repoID, artifactID string)
-
 	// lock takes the cluster-wide lock. It is a field so tests can simulate
 	// another replica holding it.
 	lock func(ctx context.Context) (release func(), acquired bool, err error)
@@ -146,11 +142,6 @@ func NewOSVMirrorWorker(
 // SetPublisher wires the webhook publisher for vulnerability.new events. It
 // must be called before Start.
 func (w *OSVMirrorWorker) SetPublisher(p webhook.Publisher) { w.publisher = p }
-
-// SetScanHook sets the function called after a re-match completed a scan that
-// was queued or running, as a scan's own completion calls it. It must be called
-// before Start.
-func (w *OSVMirrorWorker) SetScanHook(f func(repoID, artifactID string)) { w.scanHook = f }
 
 // WithMetrics records the import and re-match metrics in reg.
 func (w *OSVMirrorWorker) WithMetrics(reg *metrics.Registry) *OSVMirrorWorker {
@@ -663,14 +654,10 @@ func (w *OSVMirrorWorker) reconcile(
 	}
 
 	// The scan that kept the row stores, and announces, its own findings.
+	// The completion of one that was taken over is raised from the request
+	// stored with the result (database.VulnScanCompletedKind).
 	if outcome == database.OSVScanKept {
 		return nil
-	}
-
-	// The re-match ended a scan that was queued or running: it raises what that
-	// scan's completion would have, also in a silent run.
-	if outcome == database.OSVCompletedScan {
-		w.completeScan(ctx, run, res)
 	}
 
 	run.stats.Detected += len(added)
@@ -728,19 +715,6 @@ func (w *OSVMirrorWorker) announce(
 	if len(removed) > 0 {
 		auditFinding(ctx, audit.ActionScanVulnResolved, p, subject, "OSV mirror, no longer affected or withdrawn: "+
 			truncateText(strings.Join(removed, ", "), osvMaxAuditDetails))
-	}
-}
-
-// completeScan raises the completion of a scan the re-match took over: the
-// scan.completed webhook (and vulnerability.found), then the scan hook, as a
-// scan's own completion does.
-func (w *OSVMirrorWorker) completeScan(ctx context.Context, run *rematchRun, res *models.VulnScanResult) {
-	if repo := w.repository(ctx, run, res.RepositoryID); repo != nil {
-		webhook.AnnounceVulnScan(ctx, w.publisher, repo, res)
-	}
-
-	if w.scanHook != nil {
-		w.scanHook(res.RepositoryID, res.ArtifactID)
 	}
 }
 

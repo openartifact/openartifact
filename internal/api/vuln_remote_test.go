@@ -738,3 +738,65 @@ func TestForwardedRequestsOfTwoAttemptsDoNotReplaceEachOther(t *testing.T) {
 		t.Fatalf("both attempts queued under %q: the later write replaces the other request", keys[0])
 	}
 }
+
+// completionDB answers the repository of a completion, or err.
+type completionDB struct {
+	VulnStore
+
+	repo *models.Repository
+	err  error
+}
+
+func (db completionDB) GetRepositoryByID(context.Context, string) (*models.Repository, error) {
+	return db.repo, db.err
+}
+
+// The completion of a scan the OSV re-match took over raises the scan's events
+// and hook from the request; a repository that cannot be read keeps the request.
+func TestHandleScanCompletionRaisesTheEventsAndTheHook(t *testing.T) {
+	repo := &models.Repository{ID: testRepoID, Name: "libs", Format: "npm", RepoType: "hosted"}
+
+	payload, err := json.Marshal(models.VulnScanResult{
+		ID: "scan-1", RepositoryID: testRepoID, ArtifactID: "left-pad@1.0.0", ScanStatus: "completed", VulnCount: 1, HighCount: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tt := range []struct {
+		name    string
+		db      completionDB
+		payload []byte
+		want    workq.Result
+		raised  bool
+	}{
+		{"completed", completionDB{repo: repo}, payload, workq.Done, true},
+		{"the repository cannot be read", completionDB{err: errors.New("database down")}, payload, workq.Retry, false},
+		{"the repository is gone", completionDB{}, payload, workq.Done, false},
+		{"malformed", completionDB{repo: repo}, []byte("{"), workq.Done, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			log, ev := newBundlesScansEnv(t, &bundlesScansMockDB{})
+			events := &recordingPublisher{}
+
+			var hooked []string
+
+			h := NewVulnHandler(tt.db, log, ev, nil).WithPublisher(events).
+				WithScanHook(func(_, artifactID string) { hooked = append(hooked, artifactID) })
+
+			got := h.handleScanCompletion(t.Context(), workq.Request{Kind: database.VulnScanCompletedKind, Payload: tt.payload})
+			if got != tt.want {
+				t.Errorf("result = %v, want %v", got, tt.want)
+			}
+
+			wantHooks, wantEvents := 0, 0
+			if tt.raised {
+				wantHooks, wantEvents = 1, 2 // scan.completed and vulnerability.found
+			}
+
+			if len(hooked) != wantHooks || len(events.all()) != wantEvents {
+				t.Errorf("hooked = %v, events = %+v; want %d and %d", hooked, events.all(), wantHooks, wantEvents)
+			}
+		})
+	}
+}

@@ -163,9 +163,6 @@ func serve(opts options) error {
 	}
 
 	a.startWorkRequests()
-	// Its first pass may complete a queued scan at once: buildHTTP has set the
-	// scan hook (buildVulnScanning) by now.
-	a.start(a.workers.osvMirror.Start)
 
 	if err := srv.Start(context.Background()); err != nil {
 		return a.fail("failed to start server", err)
