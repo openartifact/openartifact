@@ -172,10 +172,15 @@ export function findingArtifact(f: Pick<SecurityFinding, 'package_name' | 'packa
   return f.package_version ? `${f.package_name}@${f.package_version}` : f.package_name
 }
 
-/** Where a finding's package is reviewed: its Security tab, or the repository's when the package no longer exists. */
-export function findingLink(f: Pick<SecurityFinding, 'repository' | 'package_name' | 'package_version'>): string {
+/**
+ * Where a finding's package is reviewed: its Security tab, or the repository's when the package no longer exists.
+ * An image finding is of a manifest digest but is named by a tag, which can move: the link carries the digest, so
+ * the tab can tell when the tag points to another image by now.
+ */
+export function findingLink(f: Pick<SecurityFinding, 'repository' | 'package_name' | 'package_version' | 'artifact_id'>): string {
   if (!f.package_name) return `/repos/${encodeURIComponent(f.repository)}?tab=security`
-  return `${artifactPath(f.repository, f.package_name, f.package_version)}?tab=security`
+  const link = `${artifactPath(f.repository, f.package_name, f.package_version)}?tab=security`
+  return f.artifact_id.startsWith('sha256:') ? `${link}&digest=${encodeURIComponent(f.artifact_id)}` : link
 }
 
 /** One table row per finding; what differs per type is the title text, the scanner list and whether quarantine can be toggled. */

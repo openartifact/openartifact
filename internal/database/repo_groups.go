@@ -237,20 +237,7 @@ func (p *RepoGroupStore) ReplaceGroupMembers(ctx context.Context, groupRepoID st
 	// A member that leaves unsets the group's deploy target, which cached repository lookups carry.
 	defer p.authCache.invalidate()
 
-	tx, err := p.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("failed to begin transaction: %w", err)
-	}
-
-	defer func() { _ = tx.Rollback() }()
-
-	if err := replaceGroupMembersTx(ctx, tx, groupRepoID, memberIDs); err != nil {
-		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("failed to commit group members: %w", err)
-	}
-
-	return nil
+	return p.inTx(ctx, func(tx *sql.Tx) error {
+		return replaceGroupMembersTx(ctx, tx, groupRepoID, memberIDs)
+	})
 }

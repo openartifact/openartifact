@@ -721,6 +721,33 @@ func (p *DockerStore) ListDockerTagIDsByDigest(ctx context.Context, repoID, imag
 	return ids, nil
 }
 
+// ListDockerTagsByDigest returns every live tag in the repository that points
+// at digest, including aliases across different images.
+func (p *DockerStore) ListDockerTagsByDigest(ctx context.Context, repoID, digest string) ([]*models.DockerTag, error) {
+	rows, err := p.q.ListDockerTagsByDigest(ctx, dbsqlc.ListDockerTagsByDigestParams{
+		RepositoryID:   repoID,
+		ManifestDigest: digest,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list docker tags by digest: %w", err)
+	}
+
+	tags := make([]*models.DockerTag, len(rows))
+	for i, row := range rows {
+		tags[i] = &models.DockerTag{
+			ID:             row.ID,
+			RepositoryID:   row.RepositoryID,
+			Image:          row.Image,
+			Name:           row.Name,
+			ManifestDigest: row.ManifestDigest,
+			CreatedAt:      row.CreatedAt,
+			UpdatedAt:      row.UpdatedAt,
+		}
+	}
+
+	return tags, nil
+}
+
 // DockerBlobQuarantined reports whether a live manifest of the repository that
 // references the blob is quarantined (see the query for the keys).
 func (p *DockerStore) DockerBlobQuarantined(ctx context.Context, repoID, digest string) (bool, error) {

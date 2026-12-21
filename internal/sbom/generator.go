@@ -28,7 +28,8 @@ type GeneratorStore interface {
 	GetConanPackage(ctx context.Context, repoID string, key models.ConanFileKey) (*models.ConanPackage, error)
 	GetLicenseScanResult(ctx context.Context, repoID string, artifactID string) (*models.LicenseScanResult, error)
 	GetRepoComponentBlob(ctx context.Context, repoID string, id string) (*models.ComponentBlob, error)
-	GetVulnScanResult(ctx context.Context, repoID string, artifactID string) (*models.VulnScanResult, error)
+	GetFinishedVulnScanResult(ctx context.Context, repoID string, artifactID string) (*models.VulnScanResult, error)
+	HasVulnQuarantine(ctx context.Context, repoID string, artifactID string) (bool, error)
 	ListVEXStatements(ctx context.Context, repoID string, artifactID string) ([]*models.VEXStatement, error)
 	ListVulnScanResults(ctx context.Context, repoID string, vulnerableOnly bool) ([]*models.VulnScanResult, error)
 }

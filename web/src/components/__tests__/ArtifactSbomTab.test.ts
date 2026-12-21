@@ -22,6 +22,11 @@ const PACKAGES = [
   { id: 'f-old', name: 'widget', version: '1.0.0', format: 'deb', filename: 'widget_1.0.0_amd64.deb', created_at: '2026-01-01T00:00:00Z' },
 ]
 
+const IMAGE_DIGEST = `sha256:${'c'.repeat(64)}`
+const IMAGE = [
+  { id: 'img-1', name: 'team/web', version: '1.0', format: 'docker', filename: IMAGE_DIGEST, sha256: 'c'.repeat(64), created_at: '2026-02-01T00:00:00Z' },
+]
+
 const DOC = {
   components: [
     { 'bom-ref': 'app', name: 'app', version: '1.0.0' },
@@ -66,8 +71,11 @@ beforeEach(() => {
     const failure = Object.entries(fail).find(([k]) => key.startsWith(k))
     if (failure) return failure[1].clone()
     if (url === '/api/v1/repository/deb-repo') return json({ name: 'deb-repo', format: 'deb', repo_type: 'hosted', permissions: { admin: true } })
+    if (url === '/api/v1/repository/oci') return json({ name: 'oci', format: 'docker', repo_type: 'hosted', permissions: { admin: true } })
+    if (url.startsWith('/api/v1/repositories/oci/packages?')) return json({ packages: IMAGE, total: IMAGE.length })
+    if (method === 'GET' && url === '/api/v1/repositories/oci/sbom') return json({ reports })
     if (url.startsWith('/api/v1/repositories/deb-repo/packages?')) return json({ packages: PACKAGES, total: PACKAGES.length })
-    if (url.includes('/security/summary') || url.includes('/packages/f-')) return json({})
+    if (url.includes('/security/summary') || url.includes('/packages/f-') || url.includes('/packages/img-')) return json({})
     if (method === 'GET' && url === '/api/v1/repositories/deb-repo/sbom') return json({ reports })
     if (method === 'POST' && url.endsWith('/sbom/generate')) {
       const body = JSON.parse(String(init?.body)) as { artifact_id: string; format: string }
@@ -92,14 +100,14 @@ beforeEach(() => {
 })
 afterEach(() => fetchSpy?.mockRestore())
 
-async function mountTab(): Promise<VueWrapper> {
+async function mountTab(repo = 'deb-repo', pkg = 'widget', version = '2.0.0'): Promise<VueWrapper> {
   setActivePinia(createPinia())
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/', component: { template: '<div/>' } }] })
   await router.push('/')
   await router.isReady()
   const Host = defineComponent({
     setup() {
-      useArtifact({ repo: () => 'deb-repo', pkg: () => 'widget', version: () => '2.0.0' })
+      useArtifact({ repo: () => repo, pkg: () => pkg, version: () => version })
       return () => h(ArtifactSbomTab)
     },
   })
@@ -327,5 +335,29 @@ describe('ArtifactSbomTab', () => {
     // The page's CSS variables are resolved so the file renders on its own.
     expect(svg).not.toContain('var(--color')
     expect(svg).toContain('rgb(1,2,3)')
+  })
+})
+
+describe('ArtifactSbomTab of a docker image', () => {
+  it('lists the SBOM kept under the manifest digest and names it after the image', async () => {
+    reports = [
+      { id: 'r-img', artifact_id: IMAGE_DIGEST, format: 'cyclonedx', component_count: 3, generated_at: '2026-03-01T00:00:00Z' },
+      { id: 'r-other', artifact_id: `sha256:${'d'.repeat(64)}`, format: 'cyclonedx', generated_at: '2026-03-01T00:00:00Z' },
+    ]
+    const w = await mountTab('oci', 'team/web', '1.0')
+    // The other rows are the packages of the dependency graph.
+    const listed = rows(w).filter((r) => r.text().includes('cyclonedx'))
+    expect(listed).toHaveLength(1)
+    expect(listed[0]!.text()).toContain('team/web')
+    expect(listed[0]!.text()).not.toContain(IMAGE_DIGEST)
+    expect(calls()).toContain(`GET /api/v1/repositories/oci/sbom/r-img/download`)
+    w.unmount()
+  })
+
+  it('asks the security summary for the image digest', async () => {
+    const w = await mountTab('oci', 'team/web', '1.0')
+    const summary = calls().find((c) => c.includes('/security/summary'))
+    expect(summary).toContain(`digest=${encodeURIComponent(IMAGE_DIGEST)}`)
+    w.unmount()
   })
 })

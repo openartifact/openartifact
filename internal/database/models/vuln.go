@@ -29,6 +29,7 @@ type Vulnerability struct {
 // VulnScanResult represents a vulnerability scan result for an artifact.
 type VulnScanResult struct {
 	ID              string
+	AttemptID       string
 	RepositoryID    string
 	ArtifactID      string
 	PackageName     string
@@ -53,9 +54,24 @@ type VulnScanResult struct {
 	// MetadataOnly marks a finding of a proxy package version whose cache holds
 	// only metadata files (a Maven .pom), not the artifact itself.
 	MetadataOnly bool
-	ScannedAt    *time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// RescanRequested is set while an SBOM that arrived during a scan of the
+	// image waits for the scan that reads it; the next attempt clears it.
+	RescanRequested bool
+	// AttemptStartedAt is when the running attempt started (nil: a row written
+	// before it was recorded). The lease of a running scan counts from it, not
+	// from UpdatedAt, which every write of the row moves.
+	AttemptStartedAt *time.Time
+	ScannedAt        *time.Time
+	CreatedAt        time.Time
+	UpdatedAt        time.Time
+}
+
+// VulnRescanTarget names an image scan that the rescan recovery starts again:
+// one whose requested follow-up never started, or one abandoned while running.
+type VulnRescanTarget struct {
+	RepositoryID string
+	ArtifactID   string
+	Scanner      string
 }
 
 // VulnScanCursor is a keyset position in the overview order (critical_count

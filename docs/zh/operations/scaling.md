@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 2c8836a482549546bf4f429fc9553a0d54016a30ecbad9a3f394ed69fa58a3ee -->
+<!-- English source sha256: 466223083a19656b684a92e4ca1e264f2a93625ab6b5b4cde4bf2c3241224feb -->
 
 # 扩缩容与角色
 
@@ -58,10 +58,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | npm、maven、deb、rpm、pacman、apk 和组合仓库的元数据再生 | `worker_requests`，kind 为 `regen:<format>` | 一个 worker，经过惯常的防抖之后 |
 | Webhook 投递 | `webhook_deliveries` 里的一行（pending，立即到期） | 一个 worker，它也负责重试 |
 | 漏洞扫描 | 扫描行以 `scanning` 创建，并排入一个 `vuln:scan` 请求 | 一个 worker 运行扫描器 |
+| OSV 镜像完成的扫描的后续处理 | `worker_requests`，kind 为 `vuln:completed` | 一个 worker 发送扫描事件，并启动扫描之后的处理 |
 | Dependency-Track 推送 | `worker_requests`，kind 为 `dtrack:push` | 一个 worker |
 | 联邦的「立即同步」 | `worker_requests`，kind 为 `federation:kick` | 一个 worker |
 
-`worker_requests` 里的请求 kind 有 `regen:<format>`（`npm`、`maven`、`deb`、`rpm`、`pacman`、`apk`、`group`）、`vuln:scan`、`dtrack:push` 和 `federation:kick`。这张表没有外键。
+`worker_requests` 里的请求 kind 有 `regen:<format>`（`npm`、`maven`、`deb`、`rpm`、`pacman`、`apk`、`group`）、`vuln:scan`、`vuln:completed`、`dtrack:push` 和 `federation:kick`。这张表没有外键。
 
 投递是至少一次的：
 

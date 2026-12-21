@@ -54,10 +54,11 @@ A `web` process does not do the background work a request causes. It records the
 | Metadata regeneration for npm, maven, deb, rpm, pacman, apk and group repositories | `worker_requests`, kind `regen:<format>` | a worker, after the usual debounce |
 | Webhook delivery | a row in `webhook_deliveries` (pending, due at once) | a worker, which also handles retries |
 | Vulnerability scan | the scan row is created as `scanning` and a `vuln:scan` request is queued | a worker runs the scanner |
+| Completion of a scan the OSV mirror finished | `worker_requests`, kind `vuln:completed` | a worker sends the scan events and starts what follows a scan |
 | Dependency-Track push | `worker_requests`, kind `dtrack:push` | a worker |
 | Federation "sync now" | `worker_requests`, kind `federation:kick` | a worker |
 
-The request kinds in `worker_requests` are `regen:<format>` (`npm`, `maven`, `deb`, `rpm`, `pacman`, `apk`, `group`), `vuln:scan`, `dtrack:push` and `federation:kick`. The table has no foreign keys.
+The request kinds in `worker_requests` are `regen:<format>` (`npm`, `maven`, `deb`, `rpm`, `pacman`, `apk`, `group`), `vuln:scan`, `vuln:completed`, `dtrack:push` and `federation:kick`. The table has no foreign keys.
 
 Delivery is at-least-once:
 

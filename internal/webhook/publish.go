@@ -7,6 +7,8 @@ package webhook
 import (
 	"context"
 	"time"
+
+	"github.com/openartifact/openartifact/internal/database/models"
 )
 
 // Publisher is the slice of *Dispatcher that request handlers use to announce
@@ -308,5 +310,30 @@ func BundleCheckUpdatedPayload(c BundleCheckUpdate) map[string]any {
 		"type":       "hosted",
 		"bundle":     map[string]any{"name": c.Bundle, "version": c.Version},
 		"check":      check,
+	}
+}
+
+// AnnounceVulnScan emits the events of a stored vulnerability scan of repo that
+// reached a final status: scan.completed, and vulnerability.found when it has
+// findings. A nil publisher emits nothing.
+func AnnounceVulnScan(ctx context.Context, p Publisher, repo *models.Repository, res *models.VulnScanResult) {
+	if p == nil {
+		return
+	}
+
+	s := ScanCompleted{
+		Repository: repo.Name, Format: repo.Format, RepoType: repo.RepoType,
+		ScanID: res.ID, Kind: ScanKindVulnerability, Status: res.ScanStatus,
+		ArtifactID: res.ArtifactID, Package: res.PackageName, Version: res.PackageVersion,
+		Counts: map[string]int{
+			"total": res.VulnCount, "critical": res.CriticalCount, "high": res.HighCount,
+			"medium": res.MediumCount, "low": res.LowCount,
+		},
+	}
+
+	Emit(ctx, p, repo.ID, EventScanCompleted, ScanPayload(EventScanCompleted, s))
+
+	if (res.ScanStatus == "completed" || res.ScanStatus == "partial") && res.VulnCount > 0 {
+		Emit(ctx, p, repo.ID, EventVulnerabilityFound, ScanPayload(EventVulnerabilityFound, s))
 	}
 }

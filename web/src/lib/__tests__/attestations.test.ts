@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from 'bun:test'
-import { formToTrust, predicateLabel, subjectDigest, trustToForm } from '../attestations'
+import { formToTrust, imageDigests, predicateLabel, subjectDigest, trustToForm } from '../attestations'
 
 const HEX = 'a'.repeat(64)
 
@@ -52,5 +52,25 @@ describe('trust form', () => {
     const form = trustToForm({ keys: [], require_verified_provenance: false })
     form.roots = ['ROOT']
     expect(formToTrust(form).fulcio).toEqual({ roots: ['ROOT'], identities: [] })
+  })
+})
+
+describe('imageDigests', () => {
+  it('gives the manifest digests of a docker version, once each', () => {
+    const files = [{ sha256: HEX }, { sha256: `sha256:${HEX}` }, { sha256: 'b'.repeat(64) }, { sha256: 'not-a-digest' }]
+    expect(imageDigests('docker', files)).toEqual([`sha256:${HEX}`, `sha256:${'b'.repeat(64)}`])
+  })
+
+  it('takes the digest from the filename, also when the manifest blob hash is empty', () => {
+    expect(imageDigests('docker', [{ filename: `sha256:${HEX}`, sha256: '' }])).toEqual([`sha256:${HEX}`])
+    expect(imageDigests('docker', [{ filename: `sha256:${HEX}`, sha256: 'b'.repeat(64) }])).toEqual([`sha256:${HEX}`])
+  })
+
+  it('falls back to the hash when the filename is not a digest', () => {
+    expect(imageDigests('docker', [{ filename: 'library/alpine/manifests/3', sha256: HEX }])).toEqual([`sha256:${HEX}`])
+  })
+
+  it('gives nothing for other formats', () => {
+    expect(imageDigests('deb', [{ sha256: HEX }])).toEqual([])
   })
 })

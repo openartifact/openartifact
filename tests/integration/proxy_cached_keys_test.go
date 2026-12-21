@@ -31,6 +31,7 @@ func TestListCachedProxyKeys(t *testing.T) {
 
 		entry := &models.ProxyCacheEntry{
 			RepositoryID: r.ID, CacheKey: key, BlobKey: blob, StatusCode: status, ExpiresAt: time.Now().Add(time.Hour),
+			Upstream: models.ProxyUpstream{URL: r.UpstreamURL, Username: r.UpstreamUsername, PasswordEnc: r.UpstreamPasswordEnc},
 		}
 		if err := harness.Database.UpsertProxyCacheEntry(ctx, entry); err != nil {
 			t.Fatalf("UpsertProxyCacheEntry %s: %v", key, err)
@@ -93,6 +94,7 @@ func TestProxyCacheDroppedOnUpstreamChange(t *testing.T) {
 
 		entry := &models.ProxyCacheEntry{
 			RepositoryID: r.ID, CacheKey: key, BlobKey: blobKey, StatusCode: status, ExpiresAt: time.Now().Add(time.Hour),
+			Upstream: models.ProxyUpstream{URL: r.UpstreamURL, Username: r.UpstreamUsername, PasswordEnc: r.UpstreamPasswordEnc},
 		}
 		if err := harness.Database.UpsertProxyCacheEntry(ctx, entry); err != nil {
 			t.Fatalf("UpsertProxyCacheEntry %s: %v", key, err)

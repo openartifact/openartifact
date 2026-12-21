@@ -8,7 +8,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -85,56 +84,10 @@ func (p *SecretScanStore) CreateSecretScanResult(ctx context.Context, result *mo
 	return nil
 }
 
-// GetSecretScanResult gets a secret scan result by repo and artifact ID.
-func (p *SecretScanStore) GetSecretScanResult(ctx context.Context, repoID, artifactID string) (*models.SecretScanResult, error) {
-	result := &models.SecretScanResult{}
-
-	var (
-		scannedAt   sql.NullTime
-		errMsg      sql.NullString
-		findingsRaw []byte
-		jobStatus   string
-	)
-
-	err := p.db.QueryRowContext(ctx, `
-		SELECT sr.id, ref.repository_id, ref.artifact_path, sj.status, sr.findings, sr.finding_count, sr.quarantined,
-		       sj.error_message, sj.completed_at, sj.created_at, sj.updated_at
-		FROM secret_results sr
-		JOIN scan_jobs sj ON sj.id = sr.scan_job_id
-		JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
-		WHERE sj.scan_type = 'secret' AND ref.repository_id = $1 AND ref.artifact_path = $2`,
-		repoID, artifactID,
-	).Scan(&result.ID, &result.RepositoryID, &result.ArtifactID, &jobStatus, &findingsRaw, &result.FindingCount, &result.Quarantined,
-		&errMsg, &scannedAt, &result.CreatedAt, &result.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil //nolint:nilnil // standard Go not-found pattern: nil pointer with nil error
-	}
-
-	if err != nil {
-		return nil, fmt.Errorf("failed to get secret scan result: %w", err)
-	}
-
-	result.ScanStatus = secretScanStatusFromJob(jobStatus, result.FindingCount)
-	result.ScanError = errMsg.String
-
-	if scannedAt.Valid {
-		result.ScannedAt = &scannedAt.Time
-	}
-
-	if len(findingsRaw) > 0 {
-		if err := json.Unmarshal(findingsRaw, &result.Findings); err != nil {
-			return nil, fmt.Errorf("failed to unmarshal findings: %w", err)
-		}
-	}
-
-	return result, nil
-}
-
 // ListSecretScanResults lists all secret scan results for a repository.
 func (p *SecretScanStore) ListSecretScanResults(ctx context.Context, repoID string, flaggedOnly bool) ([]*models.SecretScanResult, error) {
 	query := `
-		SELECT sr.id, ref.repository_id, ref.artifact_path, sj.status, sr.findings, sr.finding_count, sr.quarantined,
-		       sj.error_message, sj.completed_at, sj.created_at, sj.updated_at
+		SELECT ` + secretResultColumns + `
 		FROM secret_results sr
 		JOIN scan_jobs sj ON sj.id = sr.scan_job_id
 		JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
@@ -149,53 +102,8 @@ func (p *SecretScanStore) ListSecretScanResults(ctx context.Context, repoID stri
 	if err != nil {
 		return nil, fmt.Errorf("failed to list secret scan results: %w", err)
 	}
-	defer rows.Close()
 
-	results := make([]*models.SecretScanResult, 0)
-
-	for rows.Next() {
-		result := &models.SecretScanResult{}
-
-		var (
-			scannedAt   sql.NullTime
-			errMsg      sql.NullString
-			findingsRaw []byte
-			jobStatus   string
-		)
-
-		if err := rows.Scan(
-			&result.ID,
-			&result.RepositoryID,
-			&result.ArtifactID,
-			&jobStatus,
-			&findingsRaw,
-			&result.FindingCount,
-			&result.Quarantined,
-			&errMsg,
-			&scannedAt,
-			&result.CreatedAt,
-			&result.UpdatedAt,
-		); err != nil {
-			return nil, fmt.Errorf("failed to scan secret scan result: %w", err)
-		}
-
-		result.ScanStatus = secretScanStatusFromJob(jobStatus, result.FindingCount)
-		result.ScanError = errMsg.String
-
-		if scannedAt.Valid {
-			result.ScannedAt = &scannedAt.Time
-		}
-
-		if len(findingsRaw) > 0 {
-			if err := json.Unmarshal(findingsRaw, &result.Findings); err != nil {
-				return nil, fmt.Errorf("failed to unmarshal findings: %w", err)
-			}
-		}
-
-		results = append(results, result)
-	}
-
-	return results, rows.Err()
+	return collectRows(rows, "failed to scan secret scan result", "failed to list secret scan results", scanSecretResult)
 }
 
 // DeleteSecretScanResult deletes a secret scan result (and its owning scan job)

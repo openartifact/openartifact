@@ -6,13 +6,17 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/openartifact/openartifact/internal/audit"
+	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/middleware"
+	"github.com/openartifact/openartifact/pkg/logger"
 )
 
 // auditAdmin records an explicit admin-plane audit event that names the target
@@ -63,24 +67,48 @@ func auditQuarantine(r *http.Request, repo *models.Repository, quarantined bool,
 	})
 }
 
-// decodeQuarantineBody reads the {"quarantined": bool} body of a quarantine
-// request. The field is required: a missing one is a 400, never a release.
-func decodeQuarantineBody(w http.ResponseWriter, r *http.Request) (bool, bool) {
+// quarantineDecision is the body of a quarantine request.
+type quarantineDecision struct {
+	quarantined bool
+	// unchangedSince, when set, is the updated_at of the scan the decision is
+	// about: the decision is refused when the scan changed since.
+	unchangedSince *time.Time
+}
+
+// decodeQuarantineBody reads the {"quarantined": bool, "if_updated_at": time}
+// body of a quarantine request. quarantined is required: a missing one is a
+// 400, never a release.
+func decodeQuarantineBody(w http.ResponseWriter, r *http.Request) (quarantineDecision, bool) {
 	var body struct {
-		Quarantined *bool `json:"quarantined"`
+		Quarantined *bool      `json:"quarantined"`
+		IfUpdatedAt *time.Time `json:"if_updated_at"`
 	}
 
 	if err := decodeJSON(r, &body); err != nil {
 		writeBadJSON(w, err)
-		return false, false
+		return quarantineDecision{}, false
 	}
 
 	if body.Quarantined == nil {
 		writeError(w, http.StatusBadRequest, "bad_request", `"quarantined" is required (true to quarantine, false to release)`)
-		return false, false
+		return quarantineDecision{}, false
 	}
 
-	return *body.Quarantined, true
+	return quarantineDecision{quarantined: *body.Quarantined, unchangedSince: body.IfUpdatedAt}, true
+}
+
+// writeQuarantineError answers a quarantine decision that was not stored;
+// notFound is the store's error for an unknown scan of that kind.
+func writeQuarantineError(w http.ResponseWriter, log *logger.Logger, err, notFound error, kind string) {
+	switch {
+	case errors.Is(err, database.ErrScanChanged):
+		writeError(w, http.StatusConflict, "scan_changed", "the scan was decided on or scanned again meanwhile; nothing was changed")
+	case errors.Is(err, notFound):
+		writeError(w, http.StatusNotFound, "not_found", kind+" scan not found")
+	default:
+		log.Errorw("quarantine "+kind+" scan: db error", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+	}
 }
 
 // adminAuditEvent is one audit event of a request's principal. pkg, version and
