@@ -489,6 +489,25 @@ Every upstream fetch of a proxy repository then uses `HTTP_PROXY` for `http` ups
 
 Security note: a host name that goes through the proxy is resolved and connected to by the forward proxy, not by OpenArtifact. OpenArtifact cannot tell whether the name points at a private or metadata address, so with this setting on, **the forward proxy's egress policy is the SSRF boundary** for those upstreams. Project maintainers, not only operators, can set upstream URLs, so the proxy must itself refuse destinations that users of OpenArtifact must not reach (internal networks and cloud metadata). Leave the setting off if the proxy does not enforce such a policy and direct egress works.
 
+#### Sending only some upstreams through the proxy
+
+By default every upstream goes through the forward proxy. When the proxy should carry only some of them (typically an internal mirror that is reachable only through it) and the rest should be dialled directly, list the hosts that use the proxy in `OPENARTIFACT_PROXY_UPSTREAM_PROXY_HOSTS` (`workers.proxyUpstreamProxyHosts`, comma-separated):
+
+```sh
+OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true
+OPENARTIFACT_PROXY_UPSTREAM_PROXY_HOSTS=repo.corp.example,*.pkgs.corp.example
+HTTPS_PROXY=http://proxy.corp.example:3128
+HTTP_PROXY=http://proxy.corp.example:3128
+NO_PROXY=localhost
+```
+
+- An entry is a host name or IP literal (that host only), or `*.domain` or `.domain` (every subdomain of `domain` at any depth, but not `domain` itself; list it too to include it). Matching ignores case and the port, compares IP literals by address (`2001:4860:4860::8888` and `[2001:4860:4860:0:0:0:0:8888]` are the same entry) and internationalized host names by their ASCII (punycode) form. An entry with a scheme, path, port or any other wildcard is a configuration error.
+- Only a listed host uses the proxy, and `NO_PROXY` still sends a listed host direct: the list chooses which hosts are *eligible* for the proxy, and `NO_PROXY` then applies to those as before. A listed host must therefore not also match `NO_PROXY`. With `NO_PROXY=localhost,.corp.example`, as in the example above, the listed `repo.corp.example` and `*.pkgs.corp.example` would be fetched directly, so the example keeps only `localhost`.
+- Every other host is fetched directly, with the checks of a server without a proxy: its name is resolved here, saving the repository refuses an unresolvable or private one, and the address is checked again when the connection is made.
+- The rule applies to each request by its own host, redirects included: a listed host that redirects to an unlisted one continues directly, and the reverse. This covers registry token requests and the Go checksum database relay too.
+- The list needs `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true` and is ignored without it. Empty (the default) keeps the all-upstreams behavior. It is read when the server starts.
+- The security note above applies to the listed hosts only: for them the proxy's egress policy is the SSRF boundary.
+
 ## Group repositories
 
 A group is an ordered list of hosted and proxy members of the same format. Groups cannot be nested, cannot contain themselves or duplicates, and hold at most 200 members; violations are `400 validation_failed`.

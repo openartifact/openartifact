@@ -7,8 +7,12 @@ package proxy
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"sync/atomic"
 	"testing"
+
+	"github.com/openartifact/openartifact/internal/netutil"
 )
 
 type recordingTransport struct{ called bool }
@@ -63,7 +67,7 @@ func TestTheUpstreamClientRefusesCredentialsOverPlainHTTP(t *testing.T) {
 
 	req.SetBasicAuth("u", "p")
 
-	resp, err := upstreamClient(0, false).Do(req)
+	resp, err := upstreamClient(0, false, nil, nil).Do(req)
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
@@ -114,5 +118,38 @@ func TestAProxyWithCredentialsOverPlainHTTPServesOnlyWhatServeStaleAllows(t *tes
 				t.Errorf("%d requests got past the credential guard, want none", n)
 			}
 		})
+	}
+}
+
+// A host routed through the forward proxy is still an upstream: credentials
+// for a plain-http one must be refused before they reach the proxy.
+func TestCredentialsNotSentOverPlainHTTPViaForwardProxy(t *testing.T) {
+	var proxied atomic.Int32
+
+	fwd := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { proxied.Add(1) }))
+	t.Cleanup(fwd.Close)
+
+	pu, err := url.Parse(fwd.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	hosts := netutil.NewProxyHosts([]string{"mirror.example"})
+	client := upstreamClient(0, true, hosts, func(*http.Request) (*url.URL, error) { return pu, nil })
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://mirror.example/pkg", http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req.Header.Set("Authorization", "Basic dTpw")
+
+	resp, err := client.Do(req)
+	if err == nil {
+		_ = resp.Body.Close()
+	}
+
+	if !errors.Is(err, errCredentialsOverPlainHTTP) || proxied.Load() != 0 {
+		t.Fatalf("err = %v, forward proxy hits = %d; want refusal before the proxy", err, proxied.Load())
 	}
 }

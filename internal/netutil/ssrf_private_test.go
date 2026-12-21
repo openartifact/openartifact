@@ -27,6 +27,8 @@ func TestValidateOutboundURLContextWith(t *testing.T) {
 		{"loopback address admitted per call", "https://127.0.0.1:6443", true, false},
 		{"cloud metadata stays blocked", "https://169.254.169.254", true, true},
 		{"link-local stays blocked", "https://169.254.1.1", true, true},
+		{"a Unicode name is resolved in its ASCII form", "https://ｌｏｃａｌｈｏｓｔ:6443", true, false},
+		{"and checked in its ASCII form", "https://ｌｏｃａｌｈｏｓｔ:6443", false, true},
 	}
 
 	for _, tt := range tests {
