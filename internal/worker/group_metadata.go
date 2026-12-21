@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/openartifact/openartifact/internal/gpgresolver"
@@ -53,6 +54,8 @@ const (
 	// WithGenerationTimeout says otherwise.
 	defaultGroupGenerationTimeout = 15 * time.Minute
 )
+
+var errGroupWorkerStopped = errors.New("group metadata worker is stopped")
 
 // MemberOpener reads files of a proxy member as the proxy serves them
 // (proxy.Service).
@@ -112,6 +115,11 @@ type GroupMetadataWorker struct {
 	genTimeout time.Duration
 	// inflight coalesces on-demand generations of the same request.
 	inflight singleflight.Group
+	// detached tracks the on-demand generations running outside the queue so
+	// Stop waits for them; stopping refuses new ones.
+	detachedMu sync.Mutex
+	detached   sync.WaitGroup
+	stopping   bool
 }
 
 // NewGroupMetadataWorker creates the worker. signers resolves the key that signs
@@ -189,7 +197,52 @@ func (w *GroupMetadataWorker) WithRegenLimiter(l *RegenLimiter) *GroupMetadataWo
 }
 
 // Stop drains pending regenerations and waits for running ones (bounded).
-func (w *GroupMetadataWorker) Stop() { w.q.Stop() }
+func (w *GroupMetadataWorker) Stop() {
+	w.detachedMu.Lock()
+	w.stopping = true
+	w.detachedMu.Unlock()
+
+	// Let on-demand generations finish within the drain window, then cancel
+	// what is left (the queue cancels its base context) and wait for it to
+	// release its slot and its advisory lock connection.
+	w.waitDetached()
+	w.q.Stop()
+	w.waitDetached()
+}
+
+// waitDetached waits, bounded by the drain timeout, for the detached
+// generations.
+func (w *GroupMetadataWorker) waitDetached() {
+	done := make(chan struct{})
+
+	go func() {
+		w.detached.Wait()
+		close(done)
+	}()
+
+	timer := time.NewTimer(w.q.drainTimeout)
+	defer timer.Stop()
+
+	select {
+	case <-done:
+	case <-timer.C:
+		w.log.Warnw("group metadata generations did not finish at shutdown")
+	}
+}
+
+// beginDetached registers a detached generation; false once Stop was called.
+func (w *GroupMetadataWorker) beginDetached() bool {
+	w.detachedMu.Lock()
+	defer w.detachedMu.Unlock()
+
+	if w.stopping {
+		return false
+	}
+
+	w.detached.Add(1)
+
+	return true
+}
 
 // NotifyStale records that the group's metadata is out of date and schedules a
 // coalesced regeneration.
@@ -272,14 +325,22 @@ func (w *GroupMetadataWorker) Generate(ctx context.Context, groupID, hint string
 // generateDetached runs an on-demand generation under the worker's lifetime,
 // within one of the shared regeneration slots and the generation timeout.
 func (w *GroupMetadataWorker) generateDetached(groupID, hint string, readable []string) error {
-	if !w.q.limiter.acquire(w.q.baseCtx) {
-		return fmt.Errorf("group worker: group %s: %w", groupID, w.q.baseCtx.Err())
+	if !w.beginDetached() {
+		return fmt.Errorf("group worker: group %s: %w", groupID, errGroupWorkerStopped)
+	}
+
+	defer w.detached.Done()
+
+	// The deadline starts before admission, so a backlog behind the limiter
+	// cannot outlive it.
+	ctx, cancel := context.WithTimeout(w.q.baseCtx, w.genTimeout)
+	defer cancel()
+
+	if !w.q.limiter.acquire(ctx) {
+		return fmt.Errorf("group worker: group %s: waiting for a generation slot: %w", groupID, ctx.Err())
 	}
 
 	defer w.q.limiter.release()
-
-	ctx, cancel := context.WithTimeout(w.q.baseCtx, w.genTimeout)
-	defer cancel()
 
 	return w.generate(ctx, groupID, hint, true, readable)
 }
