@@ -14,6 +14,7 @@ const backends = [
     last_checked_at: new Date().toISOString(),
     config: { bucket: 'oa-prod', region: 'eu-west-1', accessKey: 'AKIA1', has_secretKey: true },
     usage: { blob_count: 1234, size_bytes: 5 * 1024 ** 3 },
+    pending_deletion: { blob_count: 0, size_bytes: 0 },
   },
   { id: 'b2', name: 'local', kind: 'filesystem', status: 'unknown', config: { path: '/data' } },
 ]
@@ -23,6 +24,7 @@ const primaryStore = {
   last_checked_at: new Date().toISOString(),
   location: { bucket: 'oa-main', endpoint: 'https://s3.example.com', region: 'eu-west-1' },
   usage: { blob_count: 42, size_bytes: 2 * 1024 ** 3 },
+  pending_deletion: { blob_count: 3, size_bytes: 1024 ** 3 },
 }
 
 interface Call { url: string; method: string; body: string | null }
@@ -74,6 +76,7 @@ describe('StorageBackendsPage', () => {
     await flushPromises()
 
     expect(wrapper.find('[data-testid="backend-usage-archive"]').text()).toBe('5.0 GBBlobs: 1,234')
+    expect(wrapper.find('[data-testid="pending-deletion-archive"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="backend-usage-local"]').text()).toBe('—')
     wrapper.unmount()
   })
@@ -144,7 +147,9 @@ describe('StorageBackendsPage', () => {
       expect(first.text()).toContain('configuration')
       expect(first.text()).toContain('oa-main · https://s3.example.com')
       expect(first.text()).toContain('Healthy')
-      expect(first.find('[data-testid="backend-usage-primary"]').text()).toBe('2.0 GBBlobs: 42')
+      expect(first.find('[data-testid="backend-usage-primary"]').text()).toContain('2.0 GBBlobs: 42')
+      // The queue of deferred deletions is shown next to the usage, not folded into it.
+      expect(first.find('[data-testid="pending-deletion-primary"]').text()).toBe('Pending deletion: 1.0 GB (3 blobs)')
       expect(first.findAll('button')).toHaveLength(1)
       expect(first.find('[aria-label="Test connection: primary"]').exists()).toBe(true)
       expect(first.find('[aria-label="Edit: primary"]').exists()).toBe(false)

@@ -1694,6 +1694,16 @@ export type StoragePrimary = {
         blob_count: number;
         size_bytes: number;
     };
+    /**
+     * The primary store's share of the deferred deletion queue: blob copies of deleted blobs not removed yet (the queue does not say which tier an every-copy entry was on, so those count here). Not part of `usage`.
+     */
+    pending_deletion?: {
+        blob_count: number;
+        /**
+         * Bytes recorded when the deletions were queued; entries queued before sizes were recorded count 0.
+         */
+        size_bytes: number;
+    };
 };
 
 export type StorageBackend = {
@@ -1716,6 +1726,16 @@ export type StorageBackend = {
      */
     usage?: {
         blob_count: number;
+        size_bytes: number;
+    };
+    /**
+     * Retired copies on this tier backend still queued for deferred deletion; present on the list and get endpoints. Not part of `usage`.
+     */
+    pending_deletion?: {
+        blob_count: number;
+        /**
+         * Bytes recorded when the deletions were queued; entries queued before sizes were recorded count 0.
+         */
         size_bytes: number;
     };
 };

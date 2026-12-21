@@ -2293,6 +2293,9 @@ One stored scan result (a package version of one type) that reports something.
 | `kind` | string | no | One of: `filesystem`, `s3`, `garage`, `seaweedfs`, `gcs`, `azure`, `oci`. |
 | `last_checked_at` | string (date-time) | no | Nullable. |
 | `name` | string | no | - |
+| `pending_deletion` | object | no | Retired copies on this tier backend still queued for deferred deletion; present on the list and get endpoints. Not part of `usage`. |
+| `pending_deletion.blob_count` | integer (int64) | yes | - |
+| `pending_deletion.size_bytes` | integer (int64) | yes | Bytes recorded when the deletions were queued; entries queued before sizes were recorded count 0. |
 | `status` | string | no | Result of the last connection test (POST /api/v1/admin/storage/{name}/test); unknown until the backend is tested. One of: `unknown`, `healthy`, `degraded`, `unreachable`. |
 | `status_message` | string | no | Nullable. |
 | `updated_at` | string (date-time) | no | - |
@@ -2347,6 +2350,9 @@ The primary blob store the server is configured with (storage.* settings). Read-
 | `last_checked_at` | string (date-time) | no | Nullable. |
 | `location` | map of string | yes | Where the blobs live (path, endpoint, bucket, region, account, container, repository). Never a credential. |
 | `name` | string | yes | The reserved name "primary", usable in /api/v1/admin/storage/{name}. |
+| `pending_deletion` | object | no | The primary store's share of the deferred deletion queue: blob copies of deleted blobs not removed yet (the queue does not say which tier an every-copy entry was on, so those count here). Not part of `usage`. |
+| `pending_deletion.blob_count` | integer (int64) | yes | - |
+| `pending_deletion.size_bytes` | integer (int64) | yes | Bytes recorded when the deletions were queued; entries queued before sizes were recorded count 0. |
 | `source` | string | yes | Always config: the store is set by the server configuration. One of: `config`. |
 | `status` | string | yes | Result of a live health check through the process's own store, cached for 10 seconds. One of: `healthy`, `unreachable`, `unknown`. |
 | `status_message` | string | no | Nullable. |

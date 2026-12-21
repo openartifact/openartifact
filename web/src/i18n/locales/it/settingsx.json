@@ -253,6 +253,8 @@
   "sx.usage.stored": "Archiviato",
   "sx.usage.blobs": "Blob: {n}",
   "sx.usage.none": "Nessun utilizzo riportato",
+  "sx.usage.pending": "In attesa di eliminazione: {size} ({n} blob)",
+  "sx.usage.pendingHint": "Blob eliminati i cui byte restano nell'archivio finché non è trascorso il periodo di tolleranza e nessun backup in corso ne ha bisogno. Non fa parte della dimensione archiviata.",
   "sa.tabs": "Viste degli account di servizio",
   "sa.tab.accounts": "Account di servizio",
   "sa.tab.policies": "Policy di trust",

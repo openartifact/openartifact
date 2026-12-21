@@ -57,6 +57,8 @@ type BlobDeletionStats struct {
 	Failed int
 	// Pending is the queue length after the pass.
 	Pending int64
+	// PendingBytes is the size of the queued bytes after the pass.
+	PendingBytes int64
 }
 
 // BlobDeletionSweeperStore is the part of the database BlobDeletionSweeper needs.
@@ -144,8 +146,21 @@ func (w *BlobDeletionSweeper) runScheduled() {
 	}
 
 	if stats.Deleted > 0 || stats.Kept > 0 || stats.Failed > 0 {
-		w.log.Infow("blob deletion sweep finished",
-			"deleted", stats.Deleted, "kept", stats.Kept, "held", stats.Held, "failed", stats.Failed, "pending", stats.Pending)
+		w.log.Infow(
+			"blob deletion sweep finished",
+			"deleted",
+			stats.Deleted,
+			"kept",
+			stats.Kept,
+			"held",
+			stats.Held,
+			"failed",
+			stats.Failed,
+			"pending",
+			stats.Pending,
+			"pendingBytes",
+			stats.PendingBytes,
+		)
 	}
 }
 
@@ -168,12 +183,14 @@ func (w *BlobDeletionSweeper) RunOnce(ctx context.Context) (BlobDeletionStats, e
 
 	err := w.drain(ctx, &stats)
 
-	pending, cerr := w.queue.CountBlobDeletions(context.WithoutCancel(ctx))
+	backlog, cerr := w.queue.BlobDeletionBacklog(context.WithoutCancel(ctx))
 	if cerr == nil {
-		stats.Pending = pending
+		stats.Pending = backlog.Blobs
+		stats.PendingBytes = backlog.Bytes
 
 		if w.reg != nil {
-			w.reg.BlobDeletionsPending.Set(float64(pending))
+			w.reg.BlobDeletionsPending.Set(float64(backlog.Blobs))
+			w.reg.BlobDeletionsPendingBytes.Set(float64(backlog.Bytes))
 		}
 	}
 

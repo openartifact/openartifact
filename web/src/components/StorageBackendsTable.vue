@@ -85,6 +85,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <template v-if="primary.usage">
             <p class="text-sm tabular-nums text-foreground">{{ formatBytes(primary.usage.size_bytes) }}</p>
             <p class="text-xs tabular-nums text-muted">{{ tp('sx.usage.blobs', { n: formatNumber(primary.usage.blob_count) }) }}</p>
+            <p
+              v-if="primary.pending_deletion?.blob_count"
+              class="text-xs tabular-nums text-muted"
+              :title="t('sx.usage.pendingHint')"
+              data-testid="pending-deletion-primary"
+            >
+              {{ tp('sx.usage.pending', { size: formatBytes(primary.pending_deletion.size_bytes), n: formatNumber(primary.pending_deletion.blob_count) }) }}
+            </p>
           </template>
           <span v-else class="text-xs text-muted" :title="t('sx.usage.none')">—</span>
         </td>
@@ -166,6 +174,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <template v-if="backend.usage">
             <p class="text-sm tabular-nums text-foreground">{{ formatBytes(backend.usage.size_bytes) }}</p>
             <p class="text-xs tabular-nums text-muted">{{ tp('sx.usage.blobs', { n: formatNumber(backend.usage.blob_count) }) }}</p>
+            <p
+              v-if="backend.pending_deletion?.blob_count"
+              class="text-xs tabular-nums text-muted"
+              :title="t('sx.usage.pendingHint')"
+              :data-testid="`pending-deletion-${backend.name}`"
+            >
+              {{ tp('sx.usage.pending', { size: formatBytes(backend.pending_deletion.size_bytes), n: formatNumber(backend.pending_deletion.blob_count) }) }}
+            </p>
           </template>
           <span v-else class="text-xs text-muted" :title="t('sx.usage.none')">—</span>
         </td>

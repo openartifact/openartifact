@@ -3692,6 +3692,25 @@
               "blob_count",
               "size_bytes"
             ]
+          },
+          "pending_deletion": {
+            "type": "object",
+            "description": "The primary store's share of the deferred deletion queue: blob copies of deleted blobs not removed yet (the queue does not say which tier an every-copy entry was on, so those count here). Not part of `usage`.",
+            "properties": {
+              "blob_count": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "size_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Bytes recorded when the deletions were queued; entries queued before sizes were recorded count 0."
+              }
+            },
+            "required": [
+              "blob_count",
+              "size_bytes"
+            ]
           }
         },
         "required": [
@@ -3763,6 +3782,25 @@
               "size_bytes": {
                 "type": "integer",
                 "format": "int64"
+              }
+            },
+            "required": [
+              "blob_count",
+              "size_bytes"
+            ]
+          },
+          "pending_deletion": {
+            "type": "object",
+            "description": "Retired copies on this tier backend still queued for deferred deletion; present on the list and get endpoints. Not part of `usage`.",
+            "properties": {
+              "blob_count": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "size_bytes": {
+                "type": "integer",
+                "format": "int64",
+                "description": "Bytes recorded when the deletions were queued; entries queued before sizes were recorded count 0."
               }
             },
             "required": [

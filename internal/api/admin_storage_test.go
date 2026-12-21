@@ -18,6 +18,7 @@ import (
 	"github.com/openartifact/openartifact/internal/crypto"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/middleware"
+	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
@@ -251,7 +252,18 @@ func (storageUsageMockDB) StorageTierUsage(context.Context) ([]models.TierUsage,
 	return []models.TierUsage{{BackendID: "", Blobs: 9, Bytes: 90}, {BackendID: "b1", Blobs: 3, Bytes: 300}}, nil
 }
 
-func TestStorageBackendsReportUsage(t *testing.T) {
+func (storageUsageMockDB) BlobDeletionBacklogByScope(context.Context) (map[string]models.PendingDeletion, error) {
+	return map[string]models.PendingDeletion{
+		"":   {Blobs: 1, Bytes: 10},
+		"*":  {Blobs: 2, Bytes: 20},
+		"b1": {Blobs: 4, Bytes: 400},
+	}, nil
+}
+
+// storageUsageGet serves the storage admin API over storageUsageMockDB, with a primary store.
+func storageUsageGet(t *testing.T) func(path string) *httptest.ResponseRecorder {
+	t.Helper()
+
 	log, err := logger.New("error", "console", "stderr")
 	if err != nil {
 		t.Fatal(err)
@@ -263,7 +275,15 @@ func TestStorageBackendsReportUsage(t *testing.T) {
 			next.ServeHTTP(w, req.WithContext(middleware.WithPrincipal(req.Context(), &auth.Principal{IsLegacy: true})))
 		})
 	})
-	NewAdminStorageHandler(&storageUsageMockDB{}, log, nil).Register(r)
+	primaryDir := t.TempDir()
+
+	primaryStore, err := storage.NewFilesystemStore(primaryDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	NewAdminStorageHandler(&storageUsageMockDB{}, log, nil).
+		WithPrimary(storage.StorageConfig{Type: "filesystem", Path: primaryDir}, primaryStore).Register(r)
 
 	get := func(path string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
@@ -271,6 +291,12 @@ func TestStorageBackendsReportUsage(t *testing.T) {
 
 		return rec
 	}
+
+	return get
+}
+
+func TestStorageBackendsReportUsage(t *testing.T) {
+	get := storageUsageGet(t)
 
 	list := get("/api/v1/admin/storage")
 	if list.Code != http.StatusOK {
@@ -301,6 +327,55 @@ func TestStorageBackendsReportUsage(t *testing.T) {
 	one := get("/api/v1/admin/storage/cold")
 	if one.Code != http.StatusOK || !strings.Contains(one.Body.String(), `"usage":{"blob_count":3,"size_bytes":300}`) {
 		t.Errorf("get: %d %s", one.Code, one.Body)
+	}
+}
+
+// The deferred deletion queue is reported per backend and apart from the usage:
+// a tier's retired copies are its own, the primary store owns the primary copies
+// and the entries that delete every copy, an idle backend reports zeros.
+func TestStorageBackendsReportPendingDeletion(t *testing.T) {
+	get := storageUsageGet(t)
+
+	type pending struct {
+		BlobCount int64 `json:"blob_count"`
+		SizeBytes int64 `json:"size_bytes"`
+	}
+
+	var list struct {
+		Items []struct {
+			PendingDeletion pending `json:"pending_deletion"`
+		} `json:"items"`
+		Primary struct {
+			PendingDeletion pending `json:"pending_deletion"`
+		} `json:"primary"`
+	}
+
+	if err := json.Unmarshal(get("/api/v1/admin/storage").Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(list.Items) != 2 || list.Items[0].PendingDeletion != (pending{4, 400}) || list.Items[1].PendingDeletion != (pending{}) {
+		t.Errorf("tier pending deletion = %+v, want {4 400} then zeros", list.Items)
+	}
+
+	if list.Primary.PendingDeletion != (pending{3, 30}) {
+		t.Errorf("list primary pending deletion = %+v, want {3 30}", list.Primary.PendingDeletion)
+	}
+
+	prim := get("/api/v1/admin/storage/primary")
+	if prim.Code != http.StatusOK ||
+		!strings.Contains(prim.Body.String(), `"pending_deletion":{"blob_count":3,"size_bytes":30}`) ||
+		!strings.Contains(prim.Body.String(), `"usage":{"blob_count":9,"size_bytes":90}`) {
+		t.Errorf("get primary: %d %s", prim.Code, prim.Body)
+	}
+
+	if one := get(
+		"/api/v1/admin/storage/cold",
+	); !strings.Contains(
+		one.Body.String(),
+		`"pending_deletion":{"blob_count":4,"size_bytes":400}`,
+	) {
+		t.Errorf("get lacks the tier's pending deletion: %s", one.Body)
 	}
 }
 

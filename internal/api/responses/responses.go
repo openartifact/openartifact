@@ -200,6 +200,8 @@ type StorageBackendResponse struct {
 	UpdatedAt     string         `json:"updated_at"`
 	// Usage is what the backend holds. Present on the list and get endpoints.
 	Usage *StorageBackendUsage `json:"usage,omitempty"`
+	// PendingDeletion is what is queued for deferred deletion from this backend.
+	PendingDeletion *StorageBackendUsage `json:"pending_deletion,omitempty"`
 }
 
 // StoragePrimaryResponse is the primary blob store the server is configured
@@ -217,9 +219,14 @@ type StoragePrimaryResponse struct {
 	LastCheckedAt *string           `json:"last_checked_at"`
 	// Usage is the blobs placed on the primary store (those not moved to a tier).
 	Usage *StorageBackendUsage `json:"usage,omitempty"`
+	// PendingDeletion is the primary store's share of the deferred deletion queue:
+	// copies of deleted blobs (the "every copy" entries and the primary copies of
+	// tier moves) not removed yet. It is not part of Usage.
+	PendingDeletion *StorageBackendUsage `json:"pending_deletion,omitempty"`
 }
 
-// StorageBackendUsage is the blob count and byte total placed on one backend.
+// StorageBackendUsage is a blob count and byte total: what is placed on one
+// backend (usage) or waits for deferred deletion (pending_deletion).
 type StorageBackendUsage struct {
 	BlobCount int64 `json:"blob_count"`
 	SizeBytes int64 `json:"size_bytes"`

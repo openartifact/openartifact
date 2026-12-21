@@ -74,8 +74,8 @@ func TestDeleteBlobsIfUnreferenced(t *testing.T) {
 		}
 	}
 
-	if n, err := pg.CountBlobDeletions(ctx); err != nil || n != 2 {
-		t.Errorf("queued deletions = %d (err %v), want 2", n, err)
+	if bl, err := pg.BlobDeletionBacklog(ctx); err != nil || bl.Blobs != 2 || bl.Bytes != 2 {
+		t.Errorf("queued deletions = %+v (err %v), want 2 blobs of 1 byte each", bl, err)
 	}
 
 	if n, err := pg.DeleteBlobsIfUnreferenced(ctx, nil); err != nil || n != 0 {
@@ -279,5 +279,71 @@ func TestComponentTotalCap(t *testing.T) {
 				t.Fatalf("total = %d exact = %v, want %d %v", total, tc.opts.TotalExact(total), tc.total, tc.wantExact)
 			}
 		})
+	}
+}
+
+// The queue records the size when a deletion is queued: from the blobs row that
+// is still there (a retired tier copy), from the generated metadata or delta that
+// names the bytes, else 0. The per-scope backlog separates the tier's copy from
+// the "every copy" entries, and a dropped entry leaves the figures.
+func TestEnqueueBlobDeletionRecordsSize(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	ctx := context.Background()
+	s := newQuotaSeeder(t, pg, "gc-size", "helm")
+
+	tierBlob := seedOldBlob(t, s, 40)
+	s.exec(`UPDATE blobs SET size_bytes = 700 WHERE sha256 = $1`, tierBlob)
+
+	metaSHA := fmt.Sprintf("%064x", 41)
+	s.exec(
+		`INSERT INTO repository_metadata (repository_id, path, blob_sha256, blob_size) VALUES ($1, 'index.yaml', $2, 30)`,
+		s.repo, metaSHA,
+	)
+
+	unknown := fmt.Sprintf("%064x", 42)
+	tier := "11111111-1111-1111-1111-111111111111"
+
+	for _, e := range []struct{ sha, scope string }{
+		{tierBlob, tier}, {metaSHA, BlobDeletionScopeAll}, {unknown, BlobDeletionScopeAll},
+	} {
+		if err := pg.EnqueueBlobDeletion(ctx, e.sha, e.scope); err != nil {
+			t.Fatalf("enqueue %s: %v", e.scope, err)
+		}
+	}
+
+	byScope, err := pg.BlobDeletionBacklogByScope(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := byScope[tier]; got.Blobs != 1 || got.Bytes != 700 {
+		t.Errorf("tier scope = %+v, want 1 blob of 700 bytes", got)
+	}
+
+	if got := byScope[BlobDeletionScopeAll]; got.Blobs != 2 || got.Bytes != 30 {
+		t.Errorf("every-copy scope = %+v, want 2 blobs, 30 bytes (the unknown size counts 0)", got)
+	}
+
+	if bl, err := pg.BlobDeletionBacklog(ctx); err != nil || bl.Blobs != 3 || bl.Bytes != 730 {
+		t.Errorf("backlog = %+v (err %v), want 3 blobs, 730 bytes", bl, err)
+	}
+
+	// Queuing again after the row is gone must not forget the recorded size.
+	s.exec(`DELETE FROM blobs WHERE sha256 = $1`, tierBlob)
+
+	if err := pg.EnqueueBlobDeletion(ctx, tierBlob, tier); err != nil {
+		t.Fatal(err)
+	}
+
+	if bl, err := pg.BlobDeletionBacklog(ctx); err != nil || bl.Bytes != 730 {
+		t.Errorf("backlog after a re-queue without a blobs row = %+v (err %v), want 730 bytes kept", bl, err)
+	}
+
+	if err := pg.DeleteBlobDeletion(ctx, tierBlob, tier); err != nil {
+		t.Fatal(err)
+	}
+
+	if bl, err := pg.BlobDeletionBacklog(ctx); err != nil || bl.Blobs != 2 || bl.Bytes != 30 {
+		t.Errorf("backlog after the tier entry left = %+v (err %v), want 2 blobs, 30 bytes", bl, err)
 	}
 }
