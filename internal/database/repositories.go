@@ -186,7 +186,9 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 		return fmt.Errorf("failed to lock repository: %w", err)
 	}
 
-	if _, err := tx.ExecContext(
+	// The proxy columns are read back: when they were not written, repo gets
+	// the stored ones, so the caller answers with what the row holds.
+	if err := tx.QueryRowContext(
 		ctx,
 		`UPDATE repositories SET description = $1, public = $2, repo_type = $3, upstream_url = NULLIF($4,''), upstream_username =
 			NULLIF($5,''), upstream_password_enc = NULLIF($6,''), cache_ttl_seconds = $7, negative_cache_ttl_seconds = $8,
@@ -198,7 +200,8 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 			upstream_proxy_url = CASE WHEN $28::boolean THEN $25 ELSE upstream_proxy_url END,
 			upstream_proxy_username = CASE WHEN $28::boolean THEN $26 ELSE upstream_proxy_username END,
 			upstream_proxy_password_enc = CASE WHEN $28::boolean THEN $27 ELSE upstream_proxy_password_enc END
-			WHERE id = $14 AND deleted_at IS NULL`,
+			WHERE id = $14 AND deleted_at IS NULL
+			RETURNING upstream_proxy_mode, upstream_proxy_url, upstream_proxy_username, upstream_proxy_password_enc`,
 		repo.Description,
 		repo.Public,
 		repo.RepoType,
@@ -227,7 +230,7 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 		repo.UpstreamProxyUsername,
 		repo.UpstreamProxyPasswordEnc,
 		w.upstreamProxy,
-	); err != nil {
+	).Scan(&repo.UpstreamProxyMode, &repo.UpstreamProxyURL, &repo.UpstreamProxyUsername, &repo.UpstreamProxyPasswordEnc); err != nil {
 		return fmt.Errorf("failed to update repository: %w", err)
 	}
 

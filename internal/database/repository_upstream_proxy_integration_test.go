@@ -95,6 +95,13 @@ func TestRepositoryUpstreamProxyStaleSnapshotKeepsTheProxy(t *testing.T) {
 		t.Fatalf("UpdateRepositorySettings (description): %v", err)
 	}
 
+	// The caller answers with its repo: it now holds the preserved settings.
+	if stale.UpstreamProxyMode != models.UpstreamProxyCustom || stale.UpstreamProxyURL != fresh.UpstreamProxyURL ||
+		stale.UpstreamProxyUsername != "svc" || stale.UpstreamProxyPasswordEnc != "enc-proxy" {
+		t.Errorf("updated snapshot = %q %q %q %q, want the preserved settings",
+			stale.UpstreamProxyMode, stale.UpstreamProxyURL, stale.UpstreamProxyUsername, stale.UpstreamProxyPasswordEnc)
+	}
+
 	got, err := pg.GetRepositoryByName(ctx, repo.Name)
 	if err != nil || got == nil {
 		t.Fatalf("GetRepositoryByName: %v, %v", got, err)

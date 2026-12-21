@@ -587,7 +587,8 @@ func tlsConfigFor(roots *x509.CertPool) *tls.Config {
 // IsLoopbackHost reports whether host (no port) is "localhost" or a loopback
 // IP literal. Used to allow plain http only for local development endpoints.
 func IsLoopbackHost(host string) bool {
-	if host == "localhost" {
+	// Host names are case-insensitive; url.URL.Hostname keeps the spelling.
+	if strings.EqualFold(host, "localhost") {
 		return true
 	}
 

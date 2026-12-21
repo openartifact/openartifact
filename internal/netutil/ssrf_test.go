@@ -27,6 +27,7 @@ func TestValidateOutboundURL(t *testing.T) {
 func TestIsHTTPSOrLoopbackURL(t *testing.T) {
 	for raw, want := range map[string]bool{
 		"https://example.com": true, "http://localhost:1": true, "http://127.0.0.1": true, "http://[::1]:9": true,
+		"http://LOCALHOST:3128": true, "http://LocalHost": true, "http://LOCALHOST.evil.com": false,
 		"http://example.com": false, "http://10.0.0.1": false, "http://localhost.evil.com": false, "ftp://localhost": false,
 	} {
 		if got := IsHTTPSOrLoopbackURL(raw); got != want {
