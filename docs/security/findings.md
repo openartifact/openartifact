@@ -34,6 +34,8 @@ The scope is applied inside the query. The `repo` and `project` filters narrow i
 
 A finding is **one row per stored scan result**, that is per package version and type, not per CVE. Open the row's scan (`GET …/vuln/scans/{id}` and the equivalents) for the individual vulnerabilities. A result that reports nothing is not a finding and is not listed or counted.
 
+A finding of an artifact that clients can no longer fetch is not listed or counted either: a package file in the trash, one that was purged, a Docker image whose digest has no live tag or manifest left (retired tag, garbage-collected manifest). The stored scan results stay for audit, and restoring an artifact from the trash brings its findings back. A finding whose artifact is a `name@version` coordinate that cannot be checked against a stored file stays listed.
+
 | Type | It is a finding when | Counts |
 |---|---|---|
 | `vuln` | the scan found at least one vulnerability | the stored critical, high, medium and low counts. Only the newest scan of an artifact counts: an artifact scanned by several scanner sets is one finding |
