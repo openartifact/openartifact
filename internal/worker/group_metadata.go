@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/openartifact/openartifact/internal/gpgresolver"
@@ -34,6 +35,7 @@ import (
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/internal/workq"
 	"github.com/openartifact/openartifact/pkg/logger"
+	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -48,7 +50,12 @@ const (
 	groupLockPoll = 250 * time.Millisecond
 	// groupOwnerChunk is the number of owner rows inserted per statement.
 	groupOwnerChunk = 5000
+	// defaultGroupGenerationTimeout is the longest one generation may run until
+	// WithGenerationTimeout says otherwise.
+	defaultGroupGenerationTimeout = 15 * time.Minute
 )
+
+var errGroupWorkerStopped = errors.New("group metadata worker is stopped")
 
 // MemberOpener reads files of a proxy member as the proxy serves them
 // (proxy.Service).
@@ -104,6 +111,15 @@ type GroupMetadataWorker struct {
 	stanzas *debStanzaCache
 	log     *logger.Logger
 	q       *regenQueue[string]
+	// genTimeout bounds one generation, whoever asked for it.
+	genTimeout time.Duration
+	// inflight coalesces on-demand generations of the same request.
+	inflight singleflight.Group
+	// detached tracks the on-demand generations running outside the queue so
+	// Stop waits for them; stopping refuses new ones.
+	detachedMu sync.Mutex
+	detached   sync.WaitGroup
+	stopping   bool
 }
 
 // NewGroupMetadataWorker creates the worker. signers resolves the key that signs
@@ -118,8 +134,11 @@ func NewGroupMetadataWorker(
 	log *logger.Logger,
 ) *GroupMetadataWorker {
 	w := &GroupMetadataWorker{db: db, blobStore: blobStore, opener: opener, rpm: rpm, signers: signers, log: log,
-		stanzas: newDebStanzaCache(debStanzaCacheBytes)}
+		stanzas: newDebStanzaCache(debStanzaCacheBytes), genTimeout: defaultGroupGenerationTimeout}
 	w.q = newRegenQueue("group", log, func(ctx context.Context, groupID string) error {
+		ctx, cancel := context.WithTimeout(ctx, w.genTimeout)
+		defer cancel()
+
 		err := w.generate(ctx, groupID, "", false, nil)
 		if errors.Is(err, group.ErrNoRepodata) {
 			// Nothing to merge is a property of the members, not a failure;
@@ -155,6 +174,16 @@ func (w *GroupMetadataWorker) WithDebounce(d time.Duration) *GroupMetadataWorker
 	return w
 }
 
+// WithGenerationTimeout bounds how long one generation may run (d > 0): the
+// queued regenerations and the on-demand ones alike.
+func (w *GroupMetadataWorker) WithGenerationTimeout(d time.Duration) *GroupMetadataWorker {
+	if d > 0 {
+		w.genTimeout = d
+	}
+
+	return w
+}
+
 // WithMetrics records regeneration counts and durations in reg.
 func (w *GroupMetadataWorker) WithMetrics(reg *metrics.Registry) *GroupMetadataWorker {
 	w.q.setMetrics(reg)
@@ -168,7 +197,52 @@ func (w *GroupMetadataWorker) WithRegenLimiter(l *RegenLimiter) *GroupMetadataWo
 }
 
 // Stop drains pending regenerations and waits for running ones (bounded).
-func (w *GroupMetadataWorker) Stop() { w.q.Stop() }
+func (w *GroupMetadataWorker) Stop() {
+	w.detachedMu.Lock()
+	w.stopping = true
+	w.detachedMu.Unlock()
+
+	// Let on-demand generations finish within the drain window, then cancel
+	// what is left (the queue cancels its base context) and wait for it to
+	// release its slot and its advisory lock connection.
+	w.waitDetached()
+	w.q.Stop()
+	w.waitDetached()
+}
+
+// waitDetached waits, bounded by the drain timeout, for the detached
+// generations.
+func (w *GroupMetadataWorker) waitDetached() {
+	done := make(chan struct{})
+
+	go func() {
+		w.detached.Wait()
+		close(done)
+	}()
+
+	timer := time.NewTimer(w.q.drainTimeout)
+	defer timer.Stop()
+
+	select {
+	case <-done:
+	case <-timer.C:
+		w.log.Warnw("group metadata generations did not finish at shutdown")
+	}
+}
+
+// beginDetached registers a detached generation; false once Stop was called.
+func (w *GroupMetadataWorker) beginDetached() bool {
+	w.detachedMu.Lock()
+	defer w.detachedMu.Unlock()
+
+	if w.stopping {
+		return false
+	}
+
+	w.detached.Add(1)
+
+	return true
+}
 
 // NotifyStale records that the group's metadata is out of date and schedules a
 // coalesced regeneration.
@@ -222,7 +296,52 @@ func (w *GroupMetadataWorker) RegenerateStale(ctx context.Context) {
 // is served lists only those members' packages: when they are not all of the
 // group's members, it is generated (and signed) as a variant of its own, stored
 // under Scope(readable), and dropped whenever the group is regenerated.
+//
+// The generation does not belong to ctx: when ctx ends first (the caller's wait
+// expired or it disconnected) Generate returns ctx's error and the generation
+// carries on, bounded by the generation timeout and by the shared regeneration
+// limiter, so a retry finds its result. Concurrent calls for the same group,
+// hint and readable set share one generation.
 func (w *GroupMetadataWorker) Generate(ctx context.Context, groupID, hint string, readable []string) error {
+	ids := slices.Sorted(slices.Values(readable))
+	key := groupID + "\x00" + hint + "\x00" + strings.Join(ids, ",")
+
+	if readable == nil {
+		key += "\x00all"
+	}
+
+	ch := w.inflight.DoChan(key, func() (any, error) {
+		return nil, w.generateDetached(groupID, hint, readable)
+	})
+
+	select {
+	case res := <-ch:
+		return res.Err
+	case <-ctx.Done():
+		return fmt.Errorf("group worker: group %s: %w", groupID, ctx.Err())
+	}
+}
+
+// generateDetached runs an on-demand generation under the worker's lifetime,
+// within one of the shared regeneration slots and the generation timeout.
+func (w *GroupMetadataWorker) generateDetached(groupID, hint string, readable []string) error {
+	if !w.beginDetached() {
+		return fmt.Errorf("group worker: group %s: %w", groupID, errGroupWorkerStopped)
+	}
+
+	defer w.detached.Done()
+
+	// The deadline starts before admission, so a backlog behind the limiter
+	// cannot outlive it.
+	ctx, cancel := context.WithTimeout(w.q.baseCtx, w.genTimeout)
+	defer cancel()
+
+	if !w.q.limiter.acquire(ctx) {
+		return fmt.Errorf("group worker: group %s: waiting for a generation slot: %w", groupID, ctx.Err())
+	}
+
+	defer w.q.limiter.release()
+
 	return w.generate(ctx, groupID, hint, true, readable)
 }
 

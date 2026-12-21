@@ -9,6 +9,8 @@
 package group
 
 import (
+	"time"
+
 	"net/http"
 
 	"context"
@@ -64,6 +66,9 @@ type Handler struct {
 	// blobs and metadata serve deb, pacman and rpm groups (WithMetadata).
 	blobs    storage.BlobStore
 	metadata MetadataGenerator
+	// metadataWait is how long a request waits for an on-demand generation
+	// (WithMetadataWait).
+	metadataWait time.Duration
 	// apkKeys serves the public key of an apk group (WithApkKeys).
 	apkKeys formatapk.KeyProvider
 	// nixKeys signs the narinfo a nix group serves (WithNixKeys).
@@ -73,7 +78,7 @@ type Handler struct {
 // NewHandler creates the group handler.
 func NewHandler(log *logger.Logger, db HandlerStore) *Handler {
 	return &Handler{
-		log: log, db: db,
+		log: log, db: db, metadataWait: defaultMetadataWait,
 		packuments:  base.NewGate(maxConcurrentMerges),
 		condaMerges: base.NewGate(maxConcurrentCondaMerges),
 	}
