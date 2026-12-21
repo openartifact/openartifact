@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -53,6 +54,9 @@ type fakeGenerator struct {
 	generated []string   // dist of every Generate call
 	readable  [][]string // readable members of every Generate call
 	refreshed int
+	slow      chan struct{} // set: Generate blocks until the wait ends; the job completes once slow is closed
+	done      chan struct{}
+	mu        sync.Mutex
 	members   int // members of the group; fewer readable ones get a variant scope
 }
 
@@ -69,7 +73,21 @@ func (g *fakeGenerator) Scope(_ context.Context, _ string, readable []string) (s
 	return ".oa-variant/" + strings.Join(readable, "+") + "/", true, nil
 }
 
-func (g *fakeGenerator) Generate(_ context.Context, _, dist string, readable []string) error {
+func (g *fakeGenerator) Generate(ctx context.Context, _, dist string, readable []string) error {
+	if g.slow != nil {
+		// A generation that outlasts the caller: the caller's wait ends first,
+		// the work completes in the background.
+		go func() {
+			<-g.slow
+			g.publish()
+			close(g.done)
+		}()
+
+		<-ctx.Done()
+
+		return ctx.Err()
+	}
+
 	g.generated = append(g.generated, dist)
 	g.readable = append(g.readable, readable)
 
@@ -77,14 +95,21 @@ func (g *fakeGenerator) Generate(_ context.Context, _, dist string, readable []s
 		return g.err
 	}
 
+	g.publish()
+
+	return nil
+}
+
+func (g *fakeGenerator) publish() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
 	now := time.Now()
 	g.db.state = &models.GroupMetadataState{GeneratedAt: &now}
 
 	for path, content := range g.published {
 		g.db.put(g.blobs, path, content)
 	}
-
-	return nil
 }
 
 func (g *fakeGenerator) Refresh(string) { g.refreshed++ }
@@ -517,5 +542,36 @@ func TestDebRPMGroupServesACallerOnlyWhatTheirReadableMembersList(t *testing.T) 
 
 	if w := f.get(http.MethodGet, "dists/bookworm/Release"); w.Body.String() != "everything" {
 		t.Errorf("unrestricted Release = %q, want the shared index", w.Body.String())
+	}
+}
+
+func TestGroupWaitShorterThanGenerationIs503ThenServedOnceItCompletes(t *testing.T) {
+	f := newDebRPM(t, "deb", member("a", "deb", "hosted"))
+	f.gen.slow, f.gen.done = make(chan struct{}), make(chan struct{})
+	f.gen.published = map[string]string{"dists/bookworm/Release": "Codename: bookworm\n"}
+	f.h.WithMetadataWait(20 * time.Millisecond)
+
+	w := f.get(http.MethodGet, "dists/bookworm/Release")
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Retry-After") == "" || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("expired wait = %d (Retry-After %q, Cache-Control %q), want 503 with retry hints",
+			w.Code, w.Header().Get("Retry-After"), w.Header().Get("Cache-Control"))
+	}
+
+	if f.gen.refreshed != 0 {
+		t.Errorf("refreshes = %d, the running generation must not be duplicated", f.gen.refreshed)
+	}
+
+	close(f.gen.slow)
+	<-f.gen.done
+
+	f.gen.slow = nil
+
+	w = f.get(http.MethodGet, "dists/bookworm/Release")
+	if w.Code != http.StatusOK || w.Body.String() != "Codename: bookworm\n" {
+		t.Fatalf("after completion = %d %q, want the published Release", w.Code, w.Body.String())
+	}
+
+	if len(f.gen.generated) != 0 {
+		t.Errorf("generations = %v, the second request must be served from the published metadata", f.gen.generated)
 	}
 }

@@ -34,6 +34,7 @@ import (
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/internal/workq"
 	"github.com/openartifact/openartifact/pkg/logger"
+	"golang.org/x/sync/singleflight"
 )
 
 const (
@@ -48,6 +49,9 @@ const (
 	groupLockPoll = 250 * time.Millisecond
 	// groupOwnerChunk is the number of owner rows inserted per statement.
 	groupOwnerChunk = 5000
+	// defaultGroupGenerationTimeout is the longest one generation may run until
+	// WithGenerationTimeout says otherwise.
+	defaultGroupGenerationTimeout = 15 * time.Minute
 )
 
 // MemberOpener reads files of a proxy member as the proxy serves them
@@ -104,6 +108,10 @@ type GroupMetadataWorker struct {
 	stanzas *debStanzaCache
 	log     *logger.Logger
 	q       *regenQueue[string]
+	// genTimeout bounds one generation, whoever asked for it.
+	genTimeout time.Duration
+	// inflight coalesces on-demand generations of the same request.
+	inflight singleflight.Group
 }
 
 // NewGroupMetadataWorker creates the worker. signers resolves the key that signs
@@ -118,8 +126,11 @@ func NewGroupMetadataWorker(
 	log *logger.Logger,
 ) *GroupMetadataWorker {
 	w := &GroupMetadataWorker{db: db, blobStore: blobStore, opener: opener, rpm: rpm, signers: signers, log: log,
-		stanzas: newDebStanzaCache(debStanzaCacheBytes)}
+		stanzas: newDebStanzaCache(debStanzaCacheBytes), genTimeout: defaultGroupGenerationTimeout}
 	w.q = newRegenQueue("group", log, func(ctx context.Context, groupID string) error {
+		ctx, cancel := context.WithTimeout(ctx, w.genTimeout)
+		defer cancel()
+
 		err := w.generate(ctx, groupID, "", false, nil)
 		if errors.Is(err, group.ErrNoRepodata) {
 			// Nothing to merge is a property of the members, not a failure;
@@ -152,6 +163,16 @@ func (w *GroupMetadataWorker) WithApkSigners(signers ApkSignerResolver) *GroupMe
 // WithDebounce sets the coalescing delay of NotifyStale.
 func (w *GroupMetadataWorker) WithDebounce(d time.Duration) *GroupMetadataWorker {
 	w.q.setDebounce(d)
+	return w
+}
+
+// WithGenerationTimeout bounds how long one generation may run (d > 0): the
+// queued regenerations and the on-demand ones alike.
+func (w *GroupMetadataWorker) WithGenerationTimeout(d time.Duration) *GroupMetadataWorker {
+	if d > 0 {
+		w.genTimeout = d
+	}
+
 	return w
 }
 
@@ -222,7 +243,44 @@ func (w *GroupMetadataWorker) RegenerateStale(ctx context.Context) {
 // is served lists only those members' packages: when they are not all of the
 // group's members, it is generated (and signed) as a variant of its own, stored
 // under Scope(readable), and dropped whenever the group is regenerated.
+//
+// The generation does not belong to ctx: when ctx ends first (the caller's wait
+// expired or it disconnected) Generate returns ctx's error and the generation
+// carries on, bounded by the generation timeout and by the shared regeneration
+// limiter, so a retry finds its result. Concurrent calls for the same group,
+// hint and readable set share one generation.
 func (w *GroupMetadataWorker) Generate(ctx context.Context, groupID, hint string, readable []string) error {
+	ids := slices.Sorted(slices.Values(readable))
+	key := groupID + "\x00" + hint + "\x00" + strings.Join(ids, ",")
+
+	if readable == nil {
+		key += "\x00all"
+	}
+
+	ch := w.inflight.DoChan(key, func() (any, error) {
+		return nil, w.generateDetached(groupID, hint, readable)
+	})
+
+	select {
+	case res := <-ch:
+		return res.Err
+	case <-ctx.Done():
+		return fmt.Errorf("group worker: group %s: %w", groupID, ctx.Err())
+	}
+}
+
+// generateDetached runs an on-demand generation under the worker's lifetime,
+// within one of the shared regeneration slots and the generation timeout.
+func (w *GroupMetadataWorker) generateDetached(groupID, hint string, readable []string) error {
+	if !w.q.limiter.acquire(w.q.baseCtx) {
+		return fmt.Errorf("group worker: group %s: %w", groupID, w.q.baseCtx.Err())
+	}
+
+	defer w.q.limiter.release()
+
+	ctx, cancel := context.WithTimeout(w.q.baseCtx, w.genTimeout)
+	defer cancel()
+
 	return w.generate(ctx, groupID, hint, true, readable)
 }
 

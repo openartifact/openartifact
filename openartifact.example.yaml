@@ -288,6 +288,13 @@ workers:
   # upstream again on the next one. 0 keeps them until an admin purge or the
   # repository's removal.
   proxyDockerDigestTtl: 720h
+  # deb, rpm, pacman and apk groups: how long a request waits for metadata that
+  # does not exist yet before it is answered 503 with Retry-After (positive).
+  # The generation continues in the background.
+  groupMetadataWaitTimeout: 2m
+  # Longest one group metadata generation may run (positive, not shorter than
+  # groupMetadataWaitTimeout).
+  groupMetadataGenerationTimeout: 15m
   # Proxy repositories: an upstream response body that delivers no data for this
   # long fails the fetch and releases the requests waiting on it (reset on every
   # read; 0 disables).

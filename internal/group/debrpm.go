@@ -72,11 +72,22 @@ const (
 	rpmRepodataMaxAge = 86400
 	publicKeyMaxAge   = 86400
 
-	// generationTimeout bounds the on-demand generation a first request waits
-	// for; the work is not lost when it is exceeded (proxy members' upstream
-	// downloads stay cached) and a retry resumes from there.
-	generationTimeout = 2 * time.Minute
+	// defaultMetadataWait is how long a request waits for an on-demand
+	// generation until WithMetadataWait says otherwise. The generation is not
+	// lost when it is exceeded: it continues in the background and a retry
+	// finds its result.
+	defaultMetadataWait = 2 * time.Minute
 )
+
+// WithMetadataWait sets how long a request waits for the on-demand generation
+// of group metadata before it is answered 503 with Retry-After (d > 0).
+func (h *Handler) WithMetadataWait(d time.Duration) *Handler {
+	if d > 0 {
+		h.metadataWait = d
+	}
+
+	return h
+}
 
 // debRPMFormat is what differs between the deb, pacman and rpm groups serveDebRPM
 // answers.
@@ -369,7 +380,7 @@ func (h *Handler) generateOnMiss(
 		return nil, false
 	}
 
-	ctx, cancel := context.WithTimeout(r.Context(), generationTimeout)
+	ctx, cancel := context.WithTimeout(r.Context(), h.metadataWait)
 	defer cancel()
 
 	err := h.metadata.Generate(ctx, grp.ID, p.dist, readable)
@@ -386,8 +397,11 @@ func (h *Handler) generateOnMiss(
 			h.log.Errorw("group metadata generation failed", "group", grp.Name, "error", err)
 		}
 
-		// Keep going in the background so a retry finds the result.
-		h.metadata.Refresh(grp.ID)
+		// A generation the wait outlasted continues in the background; one that
+		// failed is retried there, so a retry finds the result.
+		if ctx.Err() == nil {
+			h.metadata.Refresh(grp.ID)
+		}
 
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Retry-After", "10")

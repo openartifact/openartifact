@@ -1506,3 +1506,43 @@ func TestValidate_MCPHTTPPath(t *testing.T) {
 		})
 	}
 }
+
+func TestGroupMetadataTimeoutsConfig(t *testing.T) {
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Workers.GroupMetadataWaitTimeout != 2*time.Minute || cfg.Workers.GroupMetadataGenerationTimeout != 15*time.Minute {
+		t.Fatalf("defaults = %v / %v", cfg.Workers.GroupMetadataWaitTimeout, cfg.Workers.GroupMetadataGenerationTimeout)
+	}
+
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("defaults invalid: %v", err)
+	}
+
+	for _, tc := range []struct {
+		name, wait, gen string
+		want            error
+	}{
+		{"valid", "30s", "10m", nil},
+		{"equal", "5m", "5m", nil},
+		{"zero wait", "0s", "10m", errGroupWaitTimeout},
+		{"negative wait", "-1s", "10m", errGroupWaitTimeout},
+		{"generation shorter than wait", "5m", "1m", errGroupGenerationTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("OPENARTIFACT_GROUP_METADATA_WAIT_TIMEOUT", tc.wait)
+			t.Setenv("OPENARTIFACT_GROUP_METADATA_GENERATION_TIMEOUT", tc.gen)
+
+			cfg, err := Load("")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := cfg.Validate(); !errors.Is(err, tc.want) {
+				t.Fatalf("Validate() = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}

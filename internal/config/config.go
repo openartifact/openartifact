@@ -43,9 +43,13 @@ var (
 	errMissingLogLevel    = errors.New("logger level is required")
 	errTLSFilesRequired   = errors.New("server TLS is enabled but tlsCert/tlsKey are not set")
 
-	errNegativeDockerGCGrace    = errors.New("workers.dockerGcGracePeriod must not be negative")
-	errRepoStatsInterval        = errors.New("workers.repoStatsInterval must be positive")
-	errNegativeStallTimeout     = errors.New("workers.proxyUpstreamStallTimeout must not be negative")
+	errNegativeDockerGCGrace  = errors.New("workers.dockerGcGracePeriod must not be negative")
+	errRepoStatsInterval      = errors.New("workers.repoStatsInterval must be positive")
+	errNegativeStallTimeout   = errors.New("workers.proxyUpstreamStallTimeout must not be negative")
+	errGroupWaitTimeout       = errors.New("workers.groupMetadataWaitTimeout must be positive")
+	errGroupGenerationTimeout = errors.New(
+		"workers.groupMetadataGenerationTimeout must be positive and not shorter than workers.groupMetadataWaitTimeout",
+	)
 	errBadCustomProxy           = errors.New("workers.proxyUpstreamCustomProxies entries must be http://host[:port] or https://host[:port]")
 	errBadProxyHostPattern      = errors.New("workers.proxyUpstreamProxyHosts entries must be a host name, *.domain or .domain")
 	errBadGoSumdbHost           = errors.New("workers.proxyGoSumdbHosts entries must be host names without scheme or path")
@@ -209,6 +213,20 @@ type WorkersConfig struct {
 	// maven, npm, rpm together) run at once. Each pins up to two database
 	// connections, so keep it well below database.maxOpenConns.
 	MetadataRegenConcurrency int `yaml:"metadataRegenConcurrency"`
+	// GroupMetadataWaitTimeout is how long a request for the generated metadata
+	// of a deb, rpm, pacman or apk group (its first one, or a first one for a
+	// distribution or a set of readable members) waits for the generation
+	// before it is answered 503 with Retry-After. The generation is not
+	// interrupted by it: it continues in the background, bounded by
+	// groupMetadataGenerationTimeout, and the next request is served from the
+	// result. Must be positive.
+	GroupMetadataWaitTimeout time.Duration `yaml:"groupMetadataWaitTimeout"`
+	// GroupMetadataGenerationTimeout is the longest one generation of group
+	// metadata may run, whether a request or a member change started it. It
+	// must be positive and not shorter than groupMetadataWaitTimeout. A
+	// generation that exceeds it is abandoned and the next request or change
+	// starts it again; what it already fetched from proxy members stays cached.
+	GroupMetadataGenerationTimeout time.Duration `yaml:"groupMetadataGenerationTimeout"`
 	// DockerGCInterval is the pause between scheduled Docker registry garbage
 	// collection passes (untagged manifests and the blobs only they used).
 	// Zero or negative disables the schedule; the admin API can still run it.
@@ -807,15 +825,17 @@ func defaultConfig() *Config {
 			AITriggerPerMinute: 10,
 		},
 		Workers: WorkersConfig{
-			MetadataRegenConcurrency:     4,
-			DockerGCInterval:             time.Hour,
-			DockerGCGracePeriod:          24 * time.Hour,
-			RepoStatsInterval:            15 * time.Second,
-			ProxyDockerDigestTTL:         30 * 24 * time.Hour,
-			ProxyUpstreamStallTimeout:    60 * time.Second,
-			ProxyGoSumdbHosts:            []string{"sum.golang.org"},
-			DockerUploadTTL:              24 * time.Hour,
-			WebhookDeliveryRetentionDays: 30,
+			MetadataRegenConcurrency:       4,
+			GroupMetadataWaitTimeout:       2 * time.Minute,
+			GroupMetadataGenerationTimeout: 15 * time.Minute,
+			DockerGCInterval:               time.Hour,
+			DockerGCGracePeriod:            24 * time.Hour,
+			RepoStatsInterval:              15 * time.Second,
+			ProxyDockerDigestTTL:           30 * 24 * time.Hour,
+			ProxyUpstreamStallTimeout:      60 * time.Second,
+			ProxyGoSumdbHosts:              []string{"sum.golang.org"},
+			DockerUploadTTL:                24 * time.Hour,
+			WebhookDeliveryRetentionDays:   30,
 		},
 		StorageReplica: defaultReplicaConfig(),
 		Docs:           DocsConfig{BaseURL: "https://openartifact.github.io/"},
@@ -1041,6 +1061,8 @@ func applyEnvOverrides(cfg *Config) {
 
 	// Worker config
 	overrideInt(&cfg.Workers.MetadataRegenConcurrency, "OPENARTIFACT_METADATA_REGEN_CONCURRENCY")
+	overrideDuration(&cfg.Workers.GroupMetadataWaitTimeout, "OPENARTIFACT_GROUP_METADATA_WAIT_TIMEOUT")
+	overrideDuration(&cfg.Workers.GroupMetadataGenerationTimeout, "OPENARTIFACT_GROUP_METADATA_GENERATION_TIMEOUT")
 	overrideDuration(&cfg.Workers.DockerGCInterval, "OPENARTIFACT_DOCKER_GC_INTERVAL")
 	overrideDuration(&cfg.Workers.DockerGCGracePeriod, "OPENARTIFACT_DOCKER_GC_GRACE_PERIOD")
 	overrideDuration(&cfg.Workers.RepoStatsInterval, "OPENARTIFACT_REPO_STATS_INTERVAL")
@@ -1163,6 +1185,14 @@ func ValidateFile(path string) error {
 }
 
 func (c *Config) validateProxyWorkers() error {
+	if c.Workers.GroupMetadataWaitTimeout <= 0 {
+		return errGroupWaitTimeout
+	}
+
+	if c.Workers.GroupMetadataGenerationTimeout < c.Workers.GroupMetadataWaitTimeout {
+		return errGroupGenerationTimeout
+	}
+
 	if c.Workers.ProxyDockerDigestTTL < 0 {
 		return errNegativeDigestTTL
 	}

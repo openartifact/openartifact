@@ -149,7 +149,8 @@ func (a *app) startMetadataWorkers() {
 		WithUpstreamProxyHosts(a.cfg.Workers.ProxyUpstreamProxyHosts).WithUpstreamCustomProxies(a.cfg.Workers.ProxyUpstreamCustomProxies).
 		WithUpstreamStallTimeout(a.cfg.Workers.ProxyUpstreamStallTimeout).WithCuration(db).WithDependencyRecorder(db)
 	w.groupMeta = worker.NewGroupMetadataWorker(db, blobStore, w.proxySvc, w.rpm, w.gpgKeys, log).
-		WithApkSigners(w.apkKeys).WithMetrics(reg).WithRegenLimiter(regenLimiter)
+		WithApkSigners(w.apkKeys).WithMetrics(reg).WithRegenLimiter(regenLimiter).
+		WithGenerationTimeout(a.cfg.Workers.GroupMetadataGenerationTimeout)
 
 	// A web process hands a hosted regeneration over without running the hook:
 	// the worker that regenerates runs it (NotifyStale) and marks the groups.
