@@ -143,11 +143,11 @@ WITH ref AS (
     ON CONFLICT (repository_id, artifact_path) DO UPDATE SET artifact_path = EXCLUDED.artifact_path
     RETURNING id
 ), job AS (
-    INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, error_message, completed_at)
-    SELECT ref.id, 'vuln', $3, $4, NULLIF($5, ''), $6 FROM ref
+    INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, error_message, completed_at, scan_attempt_id)
+    SELECT ref.id, 'vuln', $3, $4, NULLIF($5, ''), $6, NULLIF($17, '')::uuid FROM ref
     ON CONFLICT (artifact_ref_id, scan_type, scanner) DO UPDATE SET
         status = EXCLUDED.status, error_message = EXCLUDED.error_message,
-        completed_at = EXCLUDED.completed_at, updated_at = now()
+        completed_at = EXCLUDED.completed_at, scan_attempt_id = EXCLUDED.scan_attempt_id, updated_at = now()
     RETURNING id
 )
 INSERT INTO vuln_results (scan_job_id, vulnerabilities, vuln_count, critical_count, high_count, medium_count, low_count, quarantined, package_name, package_version, ecosystem)

@@ -53,7 +53,7 @@ type activityCategory struct {
 // activityCategories is the closed set of values of the `category` filter.
 // Whoever may read the repository sees the events of the artifacts it holds:
 // uploads, deletions, trash restores and purges, promotions in and out,
-// quarantine and release. The operational events - who changed which setting,
+// quarantine and vulnerability findings. The operational events - who changed which setting,
 // what the cleanup policies removed, the curation rules and the federation traffic - name
 // administrators' decisions and the infrastructure around the repository and
 // stay with its admins.
@@ -65,6 +65,7 @@ var activityCategories = map[string]activityCategory{
 	"trash":      {actions: []string{audit.ActionArtifactRestored, audit.ActionArtifactPurged, audit.ActionRepositoryRestored}},
 	"promotions": {actions: []string{audit.ActionBundlePromoted, audit.ActionArtifactPromoted}},
 	"quarantine": {actions: []string{audit.ActionArtifactQuarantined, audit.ActionArtifactReleased}},
+	"scans":      {actions: []string{audit.ActionScanVulnDetected, audit.ActionScanVulnResolved}},
 	"cleanup": {
 		actions:   []string{audit.ActionCleanupPolicyChanged, audit.ActionCleanupRunStarted, audit.ActionCleanupRunCompleted},
 		adminOnly: true,
@@ -182,6 +183,19 @@ func readerActions() []string {
 	return out
 }
 
+// readerMessage is the message of an event as a reader who is not an admin of
+// the repository may see it. Scan events are written by several sources, and
+// the OSV mirror's name the advisories: readers get the counts (and image digest)
+// of scanFindingEvents and no other text, whatever wrote the row and when.
+func readerMessage(action, message string) string {
+	scan := action == audit.ActionScanVulnDetected || action == audit.ActionScanVulnResolved
+	if scan && !scanFindingDetailsRe.MatchString(message) {
+		return ""
+	}
+
+	return message
+}
+
 // ActivityCaller is who asks for the activity of a repository.
 type ActivityCaller struct {
 	// SignedIn is false for an anonymous caller (a public repository): no actor
@@ -252,6 +266,12 @@ func ListRepositoryActivity(
 
 	resp := activityPage(ctx, db, log, page, q.Limit)
 
+	if !caller.RepoAdmin {
+		for i := range resp.Data {
+			resp.Data[i].Message = readerMessage(resp.Data[i].Action, resp.Data[i].Message)
+		}
+	}
+
 	if !caller.SignedIn {
 		for i := range resp.Data {
 			resp.Data[i].Actor, resp.Data[i].ActorName = "", ""
@@ -265,7 +285,7 @@ func ListRepositoryActivity(
 // first, with actor and subject names resolved. Keyset paging only (`cursor`,
 // `next_cursor`, `has_more`): no row is counted. package_name and version keep
 // only the events that record that package version; `category` (comma
-// separated: uploads, deletions, trash, promotions, quarantine, cleanup,
+// separated: uploads, deletions, trash, promotions, quarantine, scans, cleanup,
 // settings, federation) keeps one or more event types.
 //
 // Visibility follows the repository: whoever may read it (the route's RBAC

@@ -1455,7 +1455,7 @@
       },
       "RepositoryStats": {
         "type": "object",
-        "description": "Catalog figures of a repository. Only present in the repository list (GET /api/v1/repositories). The size and the quota are current; the package count, the newest publication and the security counts are recomputed in the background after a change and lag it by at most the repo stats interval (workers.repoStatsInterval, 15 seconds by default).",
+        "description": "Catalog figures of a repository. Only present in the repository list (GET /api/v1/repositories). The quota and the size of uploaded packages are current; the package count, the size of a proxy repository's cache, the newest publication and the security counts are recomputed in the background after a change and lag it by at most the repo stats interval (workers.repoStatsInterval, 15 seconds by default).",
         "properties": {
           "package_count": {
             "type": "integer",
@@ -1465,7 +1465,7 @@
           "size_bytes": {
             "type": "integer",
             "format": "int64",
-            "description": "Stored size, from the repository's quota counter (equals quota.used_bytes)."
+            "description": "Stored size: quota.used_bytes plus, for a proxy repository, its cached files (a file cached under several paths counts once). Quotas do not count the cache."
           },
           "last_published_at": {
             "type": "string",
@@ -1832,6 +1832,11 @@
                 "size": {
                   "type": "integer",
                   "format": "int64"
+                },
+                "download_count": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Cumulative downloads of this file in hosted Conda and PyPI repositories. Omitted when not tracked."
                 },
                 "sha256": {
                   "type": "string"
@@ -3935,7 +3940,7 @@
           "size_bytes": {
             "type": "integer",
             "format": "int64",
-            "description": "Stored size from the quota counter."
+            "description": "Stored size: quota.used_bytes plus, for a proxy repository, its cached files. Quotas do not count the cache, whose size is measured in the background after a change (workers.repoStatsInterval)."
           },
           "last_published_at": {
             "type": "string",
@@ -5262,11 +5267,17 @@
                   "size_bytes": {
                     "type": "integer",
                     "format": "int64",
-                    "description": "Stored size across the project's repositories (trashed ones included)."
+                    "description": "Size of the uploaded packages, which the project quota applies to (trashed repositories included)."
+                  },
+                  "cache_size_bytes": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "Size of the files cached by the project's proxy repositories. Quotas do not count it."
                   }
                 },
                 "required": [
-                  "size_bytes"
+                  "size_bytes",
+                  "cache_size_bytes"
                 ]
               },
               "quota": {
@@ -5298,7 +5309,13 @@
           },
           "size_bytes": {
             "type": "integer",
-            "format": "int64"
+            "format": "int64",
+            "description": "Size of the uploaded packages, which the project quota applies to (trashed repositories included)."
+          },
+          "cache_size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size of the files cached by the project's proxy repositories. Quotas do not count it."
           },
           "artifact_count": {
             "type": "integer",
@@ -5323,7 +5340,8 @@
                 },
                 "size_bytes": {
                   "type": "integer",
-                  "format": "int64"
+                  "format": "int64",
+                  "description": "Stored size, the cached files of a proxy repository included."
                 },
                 "artifact_count": {
                   "type": "integer",
@@ -10057,13 +10075,15 @@
                   },
                   "upstream_url": {
                     "type": "string",
-                    "description": "Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy."
+                    "description": "Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy. Upstream credentials need an https upstream_url: with upstream_username or upstream_password set, an http URL is rejected with 400 unless its host is a loopback address."
                   },
                   "upstream_username": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "See upstream_url: credentials need an https upstream."
                   },
                   "upstream_password": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "See upstream_url: credentials need an https upstream."
                   },
                   "cache_ttl_seconds": {
                     "type": "integer"
@@ -12813,6 +12833,11 @@
                 "properties": {
                   "quarantined": {
                     "type": "boolean"
+                  },
+                  "if_updated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`)."
                   }
                 }
               }
@@ -12838,6 +12863,9 @@
           },
           "404": {
             "description": "Repository or scan not found"
+          },
+          "409": {
+            "description": "The scan changed since `if_updated_at`"
           }
         }
       }
@@ -13572,6 +13600,29 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "quarantined"
+                ],
+                "properties": {
+                  "quarantined": {
+                    "type": "boolean"
+                  },
+                  "if_updated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`)."
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "Artifact quarantined"
@@ -13605,6 +13656,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The scan changed since `if_updated_at`"
           }
         }
       }
@@ -14228,7 +14282,7 @@
     "/api/v1/repositories/{name}/security/summary": {
       "get": {
         "summary": "Security summary of a repository, package or version",
-        "description": "Counts only: vulnerabilities by severity, license violations, secret findings, AI flags and whether a result is quarantined. It carries no finding ids, titles or other details, so it needs only read access to the repository: it is what viewers, developers and tokens that cannot list findings show. Narrow it to a package with `package_name` and to one version with `version`.",
+        "description": "Counts only: vulnerabilities by severity, license violations, secret findings, AI flags and whether a result is quarantined. It carries no finding ids, titles or other details, so it needs only read access to the repository: it is what viewers, developers and tokens that cannot list findings show. Narrow it to a package with `package_name` and to one version with `version`; add the manifest digests of a docker version with `digest` to count its image scans.",
         "tags": [
           "Scanning"
         ],
@@ -14255,6 +14309,21 @@
             "description": "Only this version of the package; needs `package_name`.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "digest",
+            "in": "query",
+            "description": "Docker manifest digest whose results are counted too (repeatable, at most 32): an image is scanned from its SBOM under its manifest digest, not under a package and version.",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "maxItems": 32,
+              "items": {
+                "type": "string",
+                "pattern": "^sha256:[0-9a-f]{64}$"
+              }
             }
           }
         ],
@@ -14550,6 +14619,9 @@
           },
           "404": {
             "description": "Repository not found"
+          },
+          "409": {
+            "description": "`conflict`: a scan with the same scanners is already running for the artifact, or its result changed while the scan was being started"
           },
           "422": {
             "description": "`no_sbom`: the image has no ingested SBOM"
@@ -15026,6 +15098,9 @@
           },
           "404": {
             "description": "Repository or scan not found"
+          },
+          "409": {
+            "description": "The scan changed since `if_updated_at`"
           }
         },
         "requestBody": {
@@ -15040,6 +15115,11 @@
                 "properties": {
                   "quarantined": {
                     "type": "boolean"
+                  },
+                  "if_updated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`)."
                   }
                 }
               }
@@ -19280,7 +19360,7 @@
     "/api/v1/repositories/{name}/activity": {
       "get": {
         "summary": "Repository activity",
-        "description": "Audit events recorded against one repository, newest first, with actor and subject names resolved: uploads, deletions, trash restores and purges, promotions in and out, quarantine and release (readable by anyone who can read the repository), and its creation and settings changes, curation rule changes, cleanup runs with their counts and federation events (repository admins only: global admins, the project's maintainers and owners, delegated repository admins). `category` keeps one or more event types; without it a reader gets every reader category and an admin every event. The server applies the restriction whatever is asked. `package_name` and `version` keep only the events that record that package version. Keyset paging only: follow `next_cursor` while `has_more` is true; no row is counted. Client addresses are never returned; an anonymous caller (public repository) gets no actor names and cannot filter by actor.",
+        "description": "Audit events recorded against one repository, newest first, with actor and subject names resolved: uploads, deletions, trash restores and purges, promotions in and out, quarantine and release, and vulnerability findings detected and resolved by scans (readable by anyone who can read the repository), and its creation and settings changes, curation rule changes, cleanup runs with their counts and federation events (repository admins only: global admins, the project's maintainers and owners, delegated repository admins). `category` keeps one or more event types; without it a reader gets every reader category and an admin every event. The server applies the restriction whatever is asked. `package_name` and `version` keep only the events that record that package version. Keyset paging only: follow `next_cursor` while `has_more` is true; no row is counted. Client addresses are never returned; an anonymous caller (public repository) gets no actor names and cannot filter by actor.",
         "tags": [
           "Repositories"
         ],
@@ -19305,7 +19385,7 @@
           {
             "name": "category",
             "in": "query",
-            "description": "Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only).",
+            "description": "Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine`, `scans` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only).",
             "schema": {
               "type": "string"
             }
@@ -22209,13 +22289,16 @@
                     ]
                   },
                   "upstream_url": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Upstream credentials need an https upstream_url: with upstream_username or upstream_password set, an http URL is rejected with 400 unless its host is a loopback address."
                   },
                   "upstream_username": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "See upstream_url: credentials need an https upstream."
                   },
                   "upstream_password": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "See upstream_url: credentials need an https upstream."
                   },
                   "cache_ttl_seconds": {
                     "type": "integer"
@@ -22295,7 +22378,7 @@
             }
           },
           "400": {
-            "description": "Invalid request or a project policy violation (format, type, name prefix)"
+            "description": "Invalid request or a project policy violation (format, type, name prefix), or upstream credentials with a plain-http upstream_url"
           },
           "403": {
             "description": "Role below maintainer, public repository not allowed, or a member repository the caller cannot read"
@@ -23899,6 +23982,14 @@
               "type": "string",
               "format": "uuid"
             }
+          },
+          {
+            "name": "preflight",
+            "in": "query",
+            "description": "Set to true to check access and get the filename without streaming or counting a download.",
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -23909,6 +24000,16 @@
                 "schema": {
                   "type": "string",
                   "contentMediaType": "application/octet-stream"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "Preflight succeeded. Content-Disposition supplies the filename.",
+            "headers": {
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -24043,13 +24144,16 @@
                     "type": "boolean"
                   },
                   "upstream_url": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "Upstream credentials need an https upstream_url: a request that sends upstream_url, upstream_username or upstream_password and leaves the repository with credentials and an http URL whose host is not a loopback address is rejected with 400. A request that sends none of the three is accepted even if the repository already has that combination."
                   },
                   "upstream_username": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "See upstream_url: credentials need an https upstream."
                   },
                   "upstream_password": {
-                    "type": "string"
+                    "type": "string",
+                    "description": "See upstream_url: credentials need an https upstream."
                   },
                   "cache_ttl_seconds": {
                     "type": "integer"
@@ -24144,7 +24248,7 @@
             "description": "Admin access required"
           },
           "400": {
-            "description": "Invalid request (for example trash_retention_days out of range)"
+            "description": "Invalid request (for example trash_retention_days out of range, or upstream credentials with a plain-http upstream_url)"
           }
         }
       },

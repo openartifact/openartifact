@@ -690,7 +690,7 @@ export type Repository = {
 };
 
 /**
- * Catalog figures of a repository. Only present in the repository list (GET /api/v1/repositories). The size and the quota are current; the package count, the newest publication and the security counts are recomputed in the background after a change and lag it by at most the repo stats interval (workers.repoStatsInterval, 15 seconds by default).
+ * Catalog figures of a repository. Only present in the repository list (GET /api/v1/repositories). The quota and the size of uploaded packages are current; the package count, the size of a proxy repository's cache, the newest publication and the security counts are recomputed in the background after a change and lag it by at most the repo stats interval (workers.repoStatsInterval, 15 seconds by default).
  */
 export type RepositoryStats = {
     /**
@@ -698,7 +698,7 @@ export type RepositoryStats = {
      */
     package_count: number;
     /**
-     * Stored size, from the repository's quota counter (equals quota.used_bytes).
+     * Stored size: quota.used_bytes plus, for a proxy repository, its cached files (a file cached under several paths counts once). Quotas do not count the cache.
      */
     size_bytes: number;
     /**
@@ -863,6 +863,10 @@ export type PackageDetail = {
         filename: string;
         arch: string;
         size: number;
+        /**
+         * Cumulative downloads of this file in hosted Conda and PyPI repositories. Omitted when not tracked.
+         */
+        download_count?: number;
         sha256: string;
     }>;
     /**
@@ -1785,7 +1789,7 @@ export type RepositoryUsage = {
      */
     version_count: number;
     /**
-     * Stored size from the quota counter.
+     * Stored size: quota.used_bytes plus, for a proxy repository, its cached files. Quotas do not count the cache, whose size is measured in the background after a change (workers.repoStatsInterval).
      */
     size_bytes: number;
     /**
@@ -2403,9 +2407,13 @@ export type ProjectListItem = Project & {
     member_count: number;
     usage: {
         /**
-         * Stored size across the project's repositories (trashed ones included).
+         * Size of the uploaded packages, which the project quota applies to (trashed repositories included).
          */
         size_bytes: number;
+        /**
+         * Size of the files cached by the project's proxy repositories. Quotas do not count it.
+         */
+        cache_size_bytes: number;
     };
     /**
      * Absent when the project has no size limit.
@@ -2417,13 +2425,23 @@ export type ProjectListItem = Project & {
 
 export type ProjectUsage = {
     project?: string;
+    /**
+     * Size of the uploaded packages, which the project quota applies to (trashed repositories included).
+     */
     size_bytes?: number;
+    /**
+     * Size of the files cached by the project's proxy repositories. Quotas do not count it.
+     */
+    cache_size_bytes?: number;
     artifact_count?: number;
     quota?: ProjectQuota;
     repositories?: Array<{
         name?: string;
         format?: string;
         repo_type?: string;
+        /**
+         * Stored size, the cached files of a proxy repository included.
+         */
         size_bytes?: number;
         artifact_count?: number;
         max_size_bytes?: number;
@@ -4851,10 +4869,16 @@ export type PostApiV1RepositoriesData = {
          */
         repo_type?: 'hosted' | 'proxy' | 'group';
         /**
-         * Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy.
+         * Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy. Upstream credentials need an https upstream_url: with upstream_username or upstream_password set, an http URL is rejected with 400 unless its host is a loopback address.
          */
         upstream_url?: string;
+        /**
+         * See upstream_url: credentials need an https upstream.
+         */
         upstream_username?: string;
+        /**
+         * See upstream_url: credentials need an https upstream.
+         */
         upstream_password?: string;
         cache_ttl_seconds?: number;
         negative_cache_ttl_seconds?: number;
@@ -6306,6 +6330,10 @@ export type GetApiV1RepositoriesByNameLicenseScansByIdResponse = GetApiV1Reposit
 export type PostApiV1RepositoriesByNameLicenseScansByIdQuarantineData = {
     body: {
         quarantined: boolean;
+        /**
+         * The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`).
+         */
+        if_updated_at?: string;
     };
     path: {
         name: string;
@@ -6328,6 +6356,10 @@ export type PostApiV1RepositoriesByNameLicenseScansByIdQuarantineErrors = {
      * Repository or scan not found
      */
     404: unknown;
+    /**
+     * The scan changed since `if_updated_at`
+     */
+    409: unknown;
 };
 
 export type PostApiV1RepositoriesByNameLicenseScansByIdQuarantineResponses = {
@@ -6748,7 +6780,13 @@ export type GetApiV1RepositoriesByNameSecretsScansByIdExportResponses = {
 export type GetApiV1RepositoriesByNameSecretsScansByIdExportResponse = GetApiV1RepositoriesByNameSecretsScansByIdExportResponses[keyof GetApiV1RepositoriesByNameSecretsScansByIdExportResponses];
 
 export type PostApiV1RepositoriesByNameSecretsScansByIdQuarantineData = {
-    body?: never;
+    body: {
+        quarantined: boolean;
+        /**
+         * The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`).
+         */
+        if_updated_at?: string;
+    };
     path: {
         name: string;
         id: string;
@@ -6770,6 +6808,10 @@ export type PostApiV1RepositoriesByNameSecretsScansByIdQuarantineErrors = {
      * Repository or addressed resource not found
      */
     404: Error;
+    /**
+     * The scan changed since `if_updated_at`
+     */
+    409: unknown;
 };
 
 export type PostApiV1RepositoriesByNameSecretsScansByIdQuarantineError = PostApiV1RepositoriesByNameSecretsScansByIdQuarantineErrors[keyof PostApiV1RepositoriesByNameSecretsScansByIdQuarantineErrors];
@@ -7131,6 +7173,10 @@ export type GetApiV1RepositoriesByNameSecuritySummaryData = {
          * Only this version of the package; needs `package_name`.
          */
         version?: string;
+        /**
+         * Docker manifest digest whose results are counted too (repeatable, at most 32): an image is scanned from its SBOM under its manifest digest, not under a package and version.
+         */
+        digest?: Array<string>;
     };
     url: '/api/v1/repositories/{name}/security/summary';
 };
@@ -7301,6 +7347,10 @@ export type PostApiV1RepositoriesByNameVulnScanErrors = {
      * Repository not found
      */
     404: unknown;
+    /**
+     * `conflict`: a scan with the same scanners is already running for the artifact, or its result changed while the scan was being started
+     */
+    409: unknown;
     /**
      * `no_sbom`: the image has no ingested SBOM
      */
@@ -7553,6 +7603,10 @@ export type GetApiV1RepositoriesByNameVulnScansByIdResponse = GetApiV1Repositori
 export type PostApiV1RepositoriesByNameVulnScansByIdQuarantineData = {
     body: {
         quarantined: boolean;
+        /**
+         * The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`).
+         */
+        if_updated_at?: string;
     };
     path: {
         name: string;
@@ -7575,6 +7629,10 @@ export type PostApiV1RepositoriesByNameVulnScansByIdQuarantineErrors = {
      * Repository or scan not found
      */
     404: unknown;
+    /**
+     * The scan changed since `if_updated_at`
+     */
+    409: unknown;
 };
 
 export type PostApiV1RepositoriesByNameVulnScansByIdQuarantineResponses = {
@@ -10053,7 +10111,7 @@ export type GetApiV1RepositoriesByNameActivityData = {
     };
     query?: {
         /**
-         * Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only).
+         * Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine`, `scans` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only).
          */
         category?: string;
         /**
@@ -11993,8 +12051,17 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
         description?: string;
         public?: boolean;
         repo_type?: 'hosted' | 'proxy' | 'group';
+        /**
+         * Upstream credentials need an https upstream_url: with upstream_username or upstream_password set, an http URL is rejected with 400 unless its host is a loopback address.
+         */
         upstream_url?: string;
+        /**
+         * See upstream_url: credentials need an https upstream.
+         */
         upstream_username?: string;
+        /**
+         * See upstream_url: credentials need an https upstream.
+         */
         upstream_password?: string;
         cache_ttl_seconds?: number;
         negative_cache_ttl_seconds?: number;
@@ -12049,7 +12116,7 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
 
 export type PostApiV1ProjectsByProjectRepositoriesErrors = {
     /**
-     * Invalid request or a project policy violation (format, type, name prefix)
+     * Invalid request or a project policy violation (format, type, name prefix), or upstream credentials with a plain-http upstream_url
      */
     400: unknown;
     /**
@@ -13090,7 +13157,12 @@ export type GetApiV1RepositoriesByNamePackagesByIdDownloadData = {
         name: string;
         id: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Set to true to check access and get the filename without streaming or counting a download.
+         */
+        preflight?: boolean;
+    };
     url: '/api/v1/repositories/{name}/packages/{id}/download';
 };
 
@@ -13120,6 +13192,10 @@ export type GetApiV1RepositoriesByNamePackagesByIdDownloadResponses = {
      * Package file
      */
     200: Blob | File;
+    /**
+     * Preflight succeeded. Content-Disposition supplies the filename.
+     */
+    204: void;
 };
 
 export type GetApiV1RepositoriesByNamePackagesByIdDownloadResponse = GetApiV1RepositoriesByNamePackagesByIdDownloadResponses[keyof GetApiV1RepositoriesByNamePackagesByIdDownloadResponses];
@@ -13212,8 +13288,17 @@ export type PatchApiV1RepositoryByNameData = {
     body: {
         description?: string;
         public?: boolean;
+        /**
+         * Upstream credentials need an https upstream_url: a request that sends upstream_url, upstream_username or upstream_password and leaves the repository with credentials and an http URL whose host is not a loopback address is rejected with 400. A request that sends none of the three is accepted even if the repository already has that combination.
+         */
         upstream_url?: string;
+        /**
+         * See upstream_url: credentials need an https upstream.
+         */
         upstream_username?: string;
+        /**
+         * See upstream_url: credentials need an https upstream.
+         */
         upstream_password?: string;
         cache_ttl_seconds?: number;
         negative_cache_ttl_seconds?: number;
@@ -13281,7 +13366,7 @@ export type PatchApiV1RepositoryByNameData = {
 
 export type PatchApiV1RepositoryByNameErrors = {
     /**
-     * Invalid request (for example trash_retention_days out of range)
+     * Invalid request (for example trash_retention_days out of range, or upstream credentials with a plain-http upstream_url)
      */
     400: unknown;
     /**

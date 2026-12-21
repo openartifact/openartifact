@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: cc2187f9e0590f548e26c42b87a0d16037ea325fe7c14ef7527964f2f1049fbe -->
+<!-- English source sha256: e6df62e23930b683da6771e31fa4c87e15f9b2f98f2a16ee417879504136fef5 -->
 
 # 扫描、许可证与隔离
 
@@ -176,7 +176,7 @@ curl -sS -X POST -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: applicatio
 | `osv-scanner` | `osv-scanner` 的 JSON 输出 |
 | `oa` | `{"vulnerabilities":[{"id","severity","summary","cvss","fixed_in","package","references","aliases"}]}` |
 
-请求体上限为 32 MiB、50 000 条发现项。结果按该摘要的一次已完成扫描存储,扫描器名为 `external:<scanner>`(不带 `scanner` 时为 `external:<format>`),所以门禁、隔离、导出和 Webhook 都把它当作本服务端的一次扫描。无法读取的文档返回 `422 invalid_scan_result`。门禁使用一个摘要的最新一次扫描。
+请求体上限为 32 MiB、50 000 条发现项。结果按该摘要的一次已完成扫描存储,扫描器名为 `external:<scanner>`(不带 `scanner` 时为 `external:<format>`),所以门禁、隔离、导出和 Webhook 都把它当作本服务端的一次扫描。无法读取的文档返回 `422 invalid_scan_result`。门禁使用该摘要已运行过的最新一次扫描(任一扫描器)。尚未运行的扫描(仍在进行的首次扫描,或在等待空闲扫描槽位的扫描)仅在该摘要没有其他扫描时才被采用。
 
 ### 面向流水线的门禁
 
@@ -193,10 +193,12 @@ curl -sS -X POST -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: applicatio
 
 | 检查项 | 通过条件 |
 |---|---|
-| `vulnerabilities` | 该摘要的最新一次扫描为 `completed` 或 `partial`,且没有发现项满足条件;没有 `kev`、`epss_min` 或 `min_priority` 时,条件为 `min_priority=high`。从未被扫描的镜像不通过:`scan_status` 为 `none`。 |
+| `vulnerabilities` | 该摘要已运行过的最新一次扫描为 `completed`,且没有发现项满足条件;没有 `kev`、`epss_min` 或 `min_priority` 时,条件为 `min_priority=high` |
 | `license` | SBOM 的许可证没有违反任何阻止型[许可证策略](#许可证扫描与策略);有阻止型策略但没有 SBOM 时该检查不通过 |
 | `quarantine` | 该镜像未被[隔离](#隔离) |
 | `attestations` | 该镜像至少有一个签名或证明,且没有一个验证失败;仅在证明索引可用时报告 |
+
+在该摘要还没有任何扫描完成时,`vulnerabilities` 检查不通过:此时 `scan_status` 为 `pending`(等待空闲的扫描槽位)或 `scanning`。扫描为 `partial` 或 `failed` 时同样不通过。只有当镜像完全没有扫描时,`scan_status` 才为 `none`。
 
 只有当每个检查都通过时 `pass` 才为 true,`reason` 指出第一个不通过的。门禁不通过时仍返回 HTTP 200。CLI 封装了这两个调用:当 `pass` 为 false 时,`oa gate REPO --digest sha256:<hex>` 以退出码 1 结束。
 
@@ -421,6 +423,7 @@ HTTP/1.1 403 Forbidden
 
 - `block` 许可证策略会自动隔离许可证结果。其他扫描类型只有在你设置 `quarantined` 时才被隔离。
 - 如果隔离状态无法读取,请求以 `500` 失败,并视为阻止。
+- 要撤回一个决定而不覆盖他人的决定,把该决定响应中的 `updated_at` 作为 `if_updated_at` 发送。如果此后该扫描又有新的决定或被重新扫描,则不做任何更改,并返回 `409 scan_changed`。Web UI 中的 **撤销** 就是这样工作的:只还原该操作更改过的扫描结果,并保留之后的决定。
 - AI 分析可能会建议隔离,但从不自行执行。建议会被存下来供审核([AI 分析](../integrations/ai-analysis.md))。
 - Web UI 在 **安全** 收件箱的发现项上,以及制品页的 **安全** 标签页上,都有同样的开关。
 

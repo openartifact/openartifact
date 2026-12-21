@@ -1197,6 +1197,10 @@ type RepoStat struct {
 	ScannedAt         *time.Time `db:"scanned_at" json:"scanned_at"`
 	// When the row was last recomputed; rows older than the worker's drift age are recomputed whether or not they were marked.
 	RefreshedAt time.Time `db:"refreshed_at" json:"refreshed_at"`
+	// Bytes of the live proxy cache files, a blob cached under several keys counted once. Not part of any quota.
+	CacheSizeBytes int64 `db:"cache_size_bytes" json:"cache_size_bytes"`
+	// When cache_size_bytes was measured: equal to refreshed_at when the last recompute measured it, otherwise (or null) the size of a proxy repository is still to be measured.
+	CacheMeasuredAt *time.Time `db:"cache_measured_at" json:"cache_measured_at"`
 }
 
 // Append-only marks of repositories whose repo_stats row is out of date; claimed (deleted) by the repo stats worker. Not journaled: derived.
@@ -1341,7 +1345,10 @@ type ScanJob struct {
 	CreatedAt    time.Time  `db:"created_at" json:"created_at"`
 	UpdatedAt    time.Time  `db:"updated_at" json:"updated_at"`
 	// True for the newest job (created_at DESC, id) of its (artifact_ref_id, scan_type); kept by the scan_jobs_latest trigger.
-	IsLatest bool `db:"is_latest" json:"is_latest"`
+	IsLatest         bool       `db:"is_latest" json:"is_latest"`
+	ScanAttemptID    *string    `db:"scan_attempt_id" json:"scan_attempt_id"`
+	RescanRequested  bool       `db:"rescan_requested" json:"rescan_requested"`
+	AttemptStartedAt *time.Time `db:"attempt_started_at" json:"attempt_started_at"`
 }
 
 // Secret detection payloads. FK to scan_jobs.

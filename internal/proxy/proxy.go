@@ -100,7 +100,10 @@ var (
 	// cached copy: the upstream was unreachable, timed out, answered 5xx or 429
 	// (rate limited) or broke the transfer. Refusals that signal
 	// misconfiguration (401/403, an oversized file, a blocked address) are plain
-	// errUpstream.
+	// errUpstream. One misconfiguration counts as an outage on purpose: a
+	// request withheld because it would carry credentials over plain http
+	// (credentialsNeedTLS), so a proxy saved with such settings before the rule
+	// keeps serving its cache, within max_stale_seconds, until it is fixed.
 	errUpstreamDown = fmt.Errorf("%w: unavailable", errUpstream)
 
 	// errVerify is an upstream body that failed its integrity check (checksum
@@ -122,6 +125,7 @@ const staleWarning = `110 - "Response is Stale"`
 type ServiceStore interface {
 	quarantine.Checker
 	DeleteProxyCacheEntry(ctx context.Context, repoID string, cacheKey string) error
+	DeleteProxyCacheEntryByID(ctx context.Context, id string) error
 	EnsureBlob(ctx context.Context, sha256 string, mediaType string, size int64) (string, error)
 	GetProxyCacheEntry(ctx context.Context, repoID string, cacheKey string) (*models.ProxyCacheEntry, error)
 	// ListCachedProxyKeys lists the cache keys of the cached files of repoID that
@@ -236,9 +240,33 @@ func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore
 }
 
 func upstreamClient(stall time.Duration, envProxy bool) *http.Client {
-	return telemetry.WrapClient(
-		netutil.NewUpstreamClient(fetchTimeout, responseHeaderTimeout, stall, netutil.ClientOptions{EnvProxy: envProxy}),
-	)
+	c := netutil.NewUpstreamClient(fetchTimeout, responseHeaderTimeout, stall, netutil.ClientOptions{EnvProxy: envProxy})
+	c.Transport = credentialsNeedTLS{base: c.Transport}
+
+	return telemetry.WrapClient(c)
+}
+
+// errCredentialsOverPlainHTTP is the refusal of credentialsNeedTLS.
+var errCredentialsOverPlainHTTP = errors.New("upstream credentials are not sent over plain http")
+
+// credentialsNeedTLS refuses every request that carries credentials (an
+// Authorization or Cookie header, or user info in the URL) to a plain-http
+// host other than loopback. The API refuses such an upstream when it is saved;
+// this covers a proxy saved before that rule, a token endpoint the upstream
+// names, and every redirect hop, whichever code path set the credentials.
+type credentialsNeedTLS struct{ base http.RoundTripper }
+
+func (t credentialsNeedTLS) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.URL.Scheme == "http" && !netutil.IsLoopbackHost(req.URL.Hostname()) &&
+		(req.Header.Get("Authorization") != "" || req.Header.Get("Cookie") != "" || req.URL.User != nil) {
+		if req.Body != nil {
+			_ = req.Body.Close()
+		}
+
+		return nil, errCredentialsOverPlainHTTP
+	}
+
+	return t.base.RoundTrip(req)
 }
 
 // resetClient rebuilds the upstream client from the service's settings and
@@ -527,7 +555,7 @@ func (s *Service) resolveEntry(ctx context.Context, repo *models.Repository, key
 		return &resolution{entry: fresh, fromCache: true}, nil
 	}
 
-	res, err := s.flights.do(ctx, repo.ID+"\x00"+key, func() (*resolution, error) {
+	res, err := s.flights.do(ctx, flightKey(repo, key), func() (*resolution, error) {
 		// The flight outlives the request that started it: other requests
 		// are waiting on it.
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
@@ -949,6 +977,7 @@ func (s *Service) store(
 
 	entry := &models.ProxyCacheEntry{
 		RepositoryID: repo.ID,
+		Upstream:     upstreamOf(repo),
 		CacheKey:     key,
 		BlobKey:      sum,
 		ContentType:  contentType,
@@ -1015,6 +1044,7 @@ func (s *Service) recordNegative(ctx context.Context, repo *models.Repository, k
 
 	err := s.db.UpsertProxyCacheEntry(ctx, &models.ProxyCacheEntry{
 		RepositoryID: repo.ID,
+		Upstream:     upstreamOf(repo),
 		CacheKey:     key,
 		StatusCode:   http.StatusNotFound,
 		ExpiresAt:    now.Add(ttl),
@@ -1119,6 +1149,19 @@ func resolveDocLink(docURL, ref, what string, invalid error) (string, error) {
 	target.Fragment = ""
 
 	return target.String(), nil
+}
+
+// upstreamOf is the upstream a request that loaded repo fetches from. Every
+// cache entry written for that request carries it.
+func upstreamOf(repo *models.Repository) models.ProxyUpstream {
+	return models.ProxyUpstream{URL: repo.UpstreamURL, Username: repo.UpstreamUsername, PasswordEnc: repo.UpstreamPasswordEnc}
+}
+
+// flightKey names the shared fetch of a cache key. It includes the upstream, so
+// that a request made after the repository's upstream URL or credentials changed
+// does not join a fetch that still runs with the old ones.
+func flightKey(repo *models.Repository, key string) string {
+	return strings.Join([]string{repo.ID, repo.UpstreamURL, repo.UpstreamUsername, repo.UpstreamPasswordEnc, key}, "\x00")
 }
 
 // flightGroup collapses concurrent fetches of the same key into one.

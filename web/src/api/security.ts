@@ -146,10 +146,11 @@ export function startVulnScan(
   return request<VulnScan>(`${repoBase(repo)}/vuln/scan`, jsonPost(body))
 }
 
-export function setVulnQuarantine(repo: string, scanId: string, quarantined: boolean): Promise<VulnScan> {
+/** With `ifUpdatedAt` (the scan's `updated_at`) the decision is refused with a 409 when the scan changed since. */
+export function setVulnQuarantine(repo: string, scanId: string, quarantined: boolean, ifUpdatedAt?: string): Promise<VulnScan> {
   return request<VulnScan>(
     `${repoBase(repo)}/vuln/scans/${encodeURIComponent(scanId)}/quarantine`,
-    jsonPost({ quarantined }),
+    jsonPost({ quarantined, if_updated_at: ifUpdatedAt }),
   )
 }
 
@@ -192,10 +193,10 @@ export function triggerLicenseScan(repo: string, artifactId: string): Promise<Li
 }
 
 /** Admin only: `false` approves a quarantined artifact, `true` quarantines it. */
-export function setLicenseQuarantine(repo: string, scanId: string, quarantined: boolean): Promise<LicenseScan> {
+export function setLicenseQuarantine(repo: string, scanId: string, quarantined: boolean, ifUpdatedAt?: string): Promise<LicenseScan> {
   return request<LicenseScan>(
     `${repoBase(repo)}/license/scans/${encodeURIComponent(scanId)}/quarantine`,
-    jsonPost({ quarantined }),
+    jsonPost({ quarantined, if_updated_at: ifUpdatedAt }),
   )
 }
 
@@ -215,6 +216,7 @@ export interface SecretScan {
   finding_count: number
   quarantined: boolean
   created_at: string
+  updated_at: string
   scanned_at?: string | null
   scan_error?: string | null
 }
@@ -229,10 +231,10 @@ export function triggerSecretScan(repo: string, artifactId: string, content: str
   return request<SecretScan>(`${repoBase(repo)}/secrets/scan`, jsonPost({ artifact_id: artifactId, content }))
 }
 
-export function setSecretQuarantine(repo: string, scanId: string, quarantined: boolean): Promise<SecretScan> {
+export function setSecretQuarantine(repo: string, scanId: string, quarantined: boolean, ifUpdatedAt?: string): Promise<SecretScan> {
   return request<SecretScan>(
     `${repoBase(repo)}/secrets/scans/${encodeURIComponent(scanId)}/quarantine`,
-    jsonPost({ quarantined }),
+    jsonPost({ quarantined, if_updated_at: ifUpdatedAt }),
   )
 }
 

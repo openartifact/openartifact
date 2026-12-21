@@ -73,12 +73,14 @@ LEFT JOIN scanned sc ON sc.repository_id = r.id
 WHERE r.id = ANY(sqlc.arg(repo_ids)::uuid[]);
 
 -- name: RepoCatalogStats :many
--- What the repository list shows per repository: the stored size and quota (the
--- counters kept up to date on every upload) and the figures of repo_stats (see
--- the repo stats worker; a repository it has not reached yet reads as zeros).
+-- What the repository list shows per repository: the metered size and quota (the
+-- counters kept up to date on every upload) and the figures of repo_stats, the
+-- size of the proxy cache among them (see the repo stats worker; a repository it
+-- has not reached yet reads as zeros).
 SELECT r.id::uuid AS repository_id,
        COALESCE(q.max_size_bytes, 0)::bigint AS max_size_bytes,
        COALESCE(q.current_size_bytes, 0)::bigint AS current_size_bytes,
+       COALESCE(s.cache_size_bytes, 0)::bigint AS cache_size_bytes,
        COALESCE(s.package_count, 0)::bigint AS package_count,
        s.last_published_at AS last_published_at,
        COALESCE(s.vuln_critical, 0)::bigint AS critical,
@@ -95,43 +97,81 @@ LEFT JOIN repo_stats s ON s.repository_id = r.id
 WHERE r.id = ANY(sqlc.arg(repo_ids)::uuid[]);
 
 -- name: ArtifactSecurityByPath :many
--- The scan state of the artifacts of one repository, by artifact_refs.artifact_path
--- (the package row id). Artifacts never scanned have no row.
-SELECT ref.artifact_path::text AS artifact_path,
+-- The scan state of the artifacts of one repository, by listing row id. Docker
+-- scans are keyed by manifest digest, so a live tag maps its listing id to the
+-- artifact_ref for that digest. The counts are those of the newest scan over
+-- both refs; quarantine holds when the latest scan of either ref has it, so a
+-- clean scan of the digest does not hide a quarantined scan of the tag.
+WITH requested AS (
+    SELECT artifact_path,
+           CASE
+               WHEN artifact_path ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+               THEN artifact_path::uuid
+           END AS docker_tag_id
+    FROM unnest(sqlc.arg(artifact_paths)::text[]) AS paths(artifact_path)
+), target_refs AS (
+    SELECT requested.artifact_path, ref.id AS artifact_ref_id
+    FROM requested
+    JOIN artifact_refs ref
+      ON ref.repository_id = sqlc.arg(repo_id)::uuid
+     AND ref.artifact_path = requested.artifact_path
+
+    UNION
+
+    SELECT requested.artifact_path, ref.id AS artifact_ref_id
+    FROM requested
+    JOIN docker_tags tag
+      ON tag.id = requested.docker_tag_id
+     AND tag.repository_id = sqlc.arg(repo_id)::uuid
+     AND tag.deleted_at IS NULL
+    JOIN artifact_refs ref
+      ON ref.repository_id = tag.repository_id
+     AND ref.artifact_path = tag.manifest_digest
+), targets AS (
+    SELECT DISTINCT artifact_path FROM target_refs
+)
+SELECT target.artifact_path::text AS artifact_path,
        COALESCE(v.critical_count, 0)::int AS critical,
        COALESCE(v.high_count, 0)::int AS high,
        COALESCE(v.medium_count, 0)::int AS medium,
        COALESCE(v.low_count, 0)::int AS low,
        COALESCE(s.finding_count, 0)::int AS secrets,
-       (COALESCE(v.quarantined, false) OR COALESCE(s.quarantined, false) OR COALESCE(l.quarantined, false))::boolean AS quarantined,
+       COALESCE(q.quarantined, false)::boolean AS quarantined,
        sc.scanned_at AS scanned_at
-FROM artifact_refs ref
+FROM targets target
 LEFT JOIN LATERAL (
-    SELECT vr.critical_count, vr.high_count, vr.medium_count, vr.low_count, vr.quarantined
-    FROM scan_jobs sj JOIN vuln_results vr ON vr.scan_job_id = sj.id
-    WHERE sj.artifact_ref_id = ref.id AND sj.scan_type = 'vuln'
+    SELECT vr.critical_count, vr.high_count, vr.medium_count, vr.low_count
+    FROM target_refs tr
+    JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id
+    JOIN vuln_results vr ON vr.scan_job_id = sj.id
+    WHERE tr.artifact_path = target.artifact_path AND sj.scan_type = 'vuln'
     ORDER BY sj.created_at DESC LIMIT 1
 ) v ON true
 LEFT JOIN LATERAL (
-    SELECT sr.finding_count, sr.quarantined
-    FROM scan_jobs sj JOIN secret_results sr ON sr.scan_job_id = sj.id
-    WHERE sj.artifact_ref_id = ref.id AND sj.scan_type = 'secret'
+    SELECT sr.finding_count
+    FROM target_refs tr
+    JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id
+    JOIN secret_results sr ON sr.scan_job_id = sj.id
+    WHERE tr.artifact_path = target.artifact_path AND sj.scan_type = 'secret'
     ORDER BY sj.created_at DESC LIMIT 1
 ) s ON true
 LEFT JOIN LATERAL (
-    SELECT lr.quarantined
-    FROM scan_jobs sj JOIN license_results lr ON lr.scan_job_id = sj.id
-    WHERE sj.artifact_ref_id = ref.id AND sj.scan_type = 'license'
-    ORDER BY sj.created_at DESC LIMIT 1
-) l ON true
+    SELECT bool_or(COALESCE(vr.quarantined, sr.quarantined, lr.quarantined, false)) AS quarantined
+    FROM target_refs tr
+    JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id AND sj.is_latest
+    LEFT JOIN vuln_results vr ON vr.scan_job_id = sj.id AND sj.scan_type = 'vuln'
+    LEFT JOIN secret_results sr ON sr.scan_job_id = sj.id AND sj.scan_type = 'secret'
+    LEFT JOIN license_results lr ON lr.scan_job_id = sj.id AND sj.scan_type = 'license'
+    WHERE tr.artifact_path = target.artifact_path
+      AND sj.scan_type IN ('vuln', 'secret', 'license')
+) q ON true
 LEFT JOIN LATERAL (
     SELECT sj.completed_at AS scanned_at
-    FROM scan_jobs sj
-    WHERE sj.artifact_ref_id = ref.id
+    FROM target_refs tr
+    JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id
+    WHERE tr.artifact_path = target.artifact_path
       AND sj.scan_type IN ('vuln', 'secret', 'license')
       AND sj.status IN ('completed', 'partial')
       AND sj.completed_at IS NOT NULL
     ORDER BY sj.completed_at DESC LIMIT 1
-) sc ON true
-WHERE ref.repository_id = sqlc.arg(repo_id)::uuid
-  AND ref.artifact_path = ANY(sqlc.arg(artifact_paths)::text[]);
+) sc ON true;

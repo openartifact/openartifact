@@ -6,12 +6,16 @@
 -- it is an on-demand per-repository read, never a listing of all repositories.
 -- last_published_at is the Unix epoch for an empty repository (an aggregate
 -- over no rows would be NULL, which the generated non-null type cannot scan).
+-- cache_size_bytes is the stored figure of the repo stats worker, as in
+-- RepoCatalogStats (0 until its first pass): measuring the cache here could fail
+-- or hold up the other figures.
 -- Keep in sync with CountRepoComponents.
 
 -- name: RepoUsageStats :one
 SELECT COUNT(*)::bigint AS version_count,
        COUNT(DISTINCT u.name)::bigint AS package_count,
-       COALESCE(MAX(u.created_at), 'epoch'::timestamptz)::timestamptz AS last_published_at
+       COALESCE(MAX(u.created_at), 'epoch'::timestamptz)::timestamptz AS last_published_at,
+       COALESCE((SELECT s.cache_size_bytes FROM repo_stats s WHERE s.repository_id = sqlc.arg(repo_id)::uuid), 0)::bigint AS cache_size_bytes
 FROM (
     -- generic files (every format but docker): the listed live files
     SELECT pk.name::text AS name, f.created_at::timestamptz AS created_at

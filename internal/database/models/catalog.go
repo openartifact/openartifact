@@ -43,15 +43,15 @@ type RepoQuotaUsage struct {
 	UsedBytes  int64
 }
 
-// RepoStats are the catalog figures of one repository. Everything but the size
-// and the quota is a stored rollup that lags the data by at most the repo stats
-// reconcile interval.
+// RepoStats are the catalog figures of one repository. Everything but the
+// metered size and the quota is a stored rollup that lags the data by at most the
+// repo stats reconcile interval.
 type RepoStats struct {
 	// PackageCount is the number of distinct package names, as the package
 	// listing names them.
 	PackageCount int64
-	// SizeBytes is the stored size, from the quota counter kept up to date on
-	// every upload (it equals Quota.UsedBytes).
+	// SizeBytes is the stored size: the quota counter kept up to date on every
+	// upload (Quota.UsedBytes) plus the proxy cache, which no quota meters.
 	SizeBytes       int64
 	LastPublishedAt *time.Time
 	Security        RepoSecurity
@@ -188,9 +188,10 @@ const MaxDetailFiles = 200
 
 // ComponentFile is one file of a package version in a ComponentDetail.
 type ComponentFile struct {
-	ID       string
-	Filename string
-	Arch     string
-	Size     int64
-	SHA256   string
+	DownloadCount int64
+	ID            string
+	Filename      string
+	Arch          string
+	Size          int64
+	SHA256        string
 }

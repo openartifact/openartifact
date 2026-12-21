@@ -10,7 +10,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"math"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -26,7 +29,7 @@ func reconcileRepoStats(t *testing.T, pg *PostgresDB) int {
 	total := 0
 
 	for range 20 {
-		n, err := pg.ReconcileRepoStats(context.Background(), 50, time.Hour)
+		n, err := pg.ReconcileRepoStats(context.Background(), 50, time.Hour, true)
 		if err != nil {
 			t.Fatalf("ReconcileRepoStats: %v", err)
 		}
@@ -198,6 +201,259 @@ func TestRepoStatsFollowTheData(t *testing.T) {
 	})
 }
 
+// The size of a proxy repository is that of its cached files: a blob cached under
+// several keys counts once, a cached 404 not at all, and the quota counter stays
+// out of it.
+func TestRepoStatsProxyCacheSize(t *testing.T) {
+	ctx := context.Background()
+	f := newCatalogFixture(t)
+	proxy := seedRepo(t, f.db, "cache-size", "docker")
+	mustExec(t, f.db, `UPDATE repositories SET repo_type = 'proxy', upstream_url = 'https://registry.example.com' WHERE id = $1`, proxy)
+
+	project := mustScan[string](t, f.db, `SELECT project_id FROM repositories WHERE id = $1`, proxy)
+	digestA, digestB := strings.Repeat("a", 64), strings.Repeat("b", 64)
+
+	cache := func(key, blob string, status int, size int64) {
+		t.Helper()
+		mustExec(t, f.db, `
+			INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, status_code, size_bytes, expires_at)
+			VALUES ($1, $2, NULLIF($3, ''), $4, $5, now() + interval '1 hour')`, proxy, key, blob, status, size)
+	}
+
+	check := func(when string, want int64) {
+		t.Helper()
+		reconcileRepoStats(t, f.pg)
+
+		if s := repoStatsOf(t, f.pg, proxy); s.SizeBytes != want || s.Quota.UsedBytes != 0 {
+			t.Fatalf("%s: size %d, quota use %d; want %d and 0", when, s.SizeBytes, s.Quota.UsedBytes, want)
+		}
+
+		repo, err := f.pg.GetRepositoryUsage(ctx, proxy)
+		if err != nil {
+			t.Fatalf("GetRepositoryUsage: %v", err)
+		}
+
+		if repo.CacheSizeBytes != want {
+			t.Fatalf("%s: repository usage cache size %d, want %d", when, repo.CacheSizeBytes, want)
+		}
+
+		usage, err := f.pg.GetProjectUsage(ctx, project)
+		if err != nil {
+			t.Fatalf("GetProjectUsage: %v", err)
+		}
+
+		if usage.SizeBytes != 0 || usage.CacheSizeBytes != want || len(usage.Repositories) != 1 || usage.Repositories[0].SizeBytes != want {
+			t.Fatalf("%s: project usage %+v, want %d cached and nothing metered", when, usage, want)
+		}
+
+		list, err := f.pg.ListProjectStats(ctx, []string{project})
+		if err != nil {
+			t.Fatalf("ListProjectStats: %v", err)
+		}
+
+		if st := list[project]; st == nil || st.SizeBytes != 0 || st.CacheSizeBytes != want {
+			t.Fatalf("%s: project list stats %+v, want %d cached and nothing metered", when, st, want)
+		}
+	}
+
+	check("nothing cached", 0)
+
+	cache("library/alpine/manifests/3", digestA, 200, 100)
+	cache("library/alpine/manifests/sha256:"+digestA, digestA, 200, 100)
+	cache("library/alpine/blobs/sha256:"+digestB, digestB, 200, 4000)
+	cache("library/missing/manifests/1", "", 404, 0)
+	check("after a pull", 4100)
+
+	mustExec(t, f.db, `DELETE FROM proxy_cache_entries WHERE repository_id = $1 AND blob_key = $2`, proxy, digestB)
+	check("after an eviction", 100)
+}
+
+// A proxy cache that cannot be measured holds back neither the security counts of
+// the other repositories nor the other figures of the batch: the last known size
+// stays, and only the proxy waits for the next pass.
+func TestRepoStatsSurviveAFailedCacheMeasurement(t *testing.T) {
+	ctx := context.Background()
+	f := newCatalogFixture(t)
+	proxy := seedRepo(t, f.db, "cache-broken", "npm")
+	mustExec(t, f.db, `UPDATE repositories SET repo_type = 'proxy', upstream_url = 'https://registry.example.com' WHERE id = $1`, proxy)
+
+	cache := func(blob string, size int64) {
+		t.Helper()
+		mustExec(t, f.db, `
+			INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, status_code, size_bytes, expires_at)
+			VALUES ($1, $2, $2, 200, $3, now() + interval '1 hour')`, proxy, strings.Repeat(blob, 64), size)
+	}
+
+	cache("a", 100)
+	reconcileRepoStats(t, f.pg)
+
+	// Two sizes whose sum does not fit a bigint make the aggregate fail.
+	cache("b", math.MaxInt64)
+
+	job := seedScanJob(t, f.db, f.repo, "a.tgz", "vuln", "grype", "completed", time.Now().UTC())
+	seedVulnResult(t, f.db, job, `[{"id":"CVE-1","severity":"critical"}]`, 1, 0, 0, 0, false)
+
+	if n, err := f.pg.ReconcileRepoStats(ctx, 50, time.Hour, true); !errors.Is(err, ErrProxyCacheNotMeasured) || n != 2 {
+		t.Fatalf("ReconcileRepoStats = %d, %v; want both repositories stored and the measurement error", n, err)
+	}
+
+	if s := repoStatsOf(t, f.pg, f.repo); s.Security.Critical != 1 {
+		t.Errorf("security counts %+v, want the new critical finding", s.Security)
+	}
+
+	if s := repoStatsOf(t, f.pg, proxy); s.SizeBytes != 100 || s.PackageCount != 2 {
+		t.Errorf("proxy: size %d, %d packages; want the last known 100 and 2", s.SizeBytes, s.PackageCount)
+	}
+
+	// The repository's usage view does not measure the cache itself either.
+	usage, err := f.pg.GetRepositoryUsage(ctx, proxy)
+	if err != nil {
+		t.Fatalf("GetRepositoryUsage: %v", err)
+	}
+
+	if usage.CacheSizeBytes != 100 || usage.PackageCount != 2 || usage.VersionCount != 2 || usage.LastPublishedAt == nil {
+		t.Errorf("repository usage %+v, want the last known 100 bytes cached, 2 packages and 2 versions", usage)
+	}
+
+	// The rest of the pass leaves the proxy alone, the next one tries it again.
+	if n, err := f.pg.ReconcileRepoStats(ctx, 50, time.Hour, false); err != nil || n != 0 {
+		t.Errorf("ReconcileRepoStats without retries = %d, %v; want nothing left to do", n, err)
+	}
+
+	if n, err := f.pg.ReconcileRepoStats(ctx, 50, time.Hour, true); !errors.Is(err, ErrProxyCacheNotMeasured) || n != 1 {
+		t.Errorf("ReconcileRepoStats = %d, %v; want only the proxy retried", n, err)
+	}
+
+	mustExec(
+		t,
+		f.db,
+		`UPDATE proxy_cache_entries SET size_bytes = 50 WHERE repository_id = $1 AND blob_key = $2`,
+		proxy,
+		strings.Repeat("b", 64),
+	)
+	reconcileRepoStats(t, f.pg)
+
+	if s := repoStatsOf(t, f.pg, proxy); s.SizeBytes != 150 {
+		t.Errorf("size %d after the repair, want 150", s.SizeBytes)
+	}
+}
+
+// During a rolling upgrade a replica of the release before cache sizes can claim a
+// proxy's marks: it stores every figure but the cache size and moves refreshed_at.
+// The next pass measures the cache instead of trusting the row for an hour. The
+// first round is also what an upgrade leaves behind: a proxy's row, fresh, with
+// no measured size and no mark (migrations 037 and 038 seed none).
+func TestRepoStatsMeasureTheCacheAfterAnOldReplica(t *testing.T) {
+	f := newCatalogFixture(t)
+	proxy := seedRepo(t, f.db, "cache-rolling", "npm")
+	mustExec(t, f.db, `UPDATE repositories SET repo_type = 'proxy', upstream_url = 'https://registry.example.com' WHERE id = $1`, proxy)
+
+	var want int64
+
+	// In the first round the size was never measured, in the second one it was
+	// measured before the old replica's pass.
+	for i, size := range []int64{100, 4000} {
+		want += size
+
+		mustExec(t, f.db, `
+			INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, status_code, size_bytes, expires_at)
+			VALUES ($1, $2, $2, 200, $3, now() + interval '1 hour')`, proxy, strings.Repeat(string(rune('a'+i)), 64), size)
+
+		mustExec(t, f.db, `DELETE FROM repo_stats_dirty`)
+		mustExec(t, f.db, `
+			INSERT INTO repo_stats (repository_id, package_count, refreshed_at) VALUES ($1, 1, now())
+			ON CONFLICT (repository_id) DO UPDATE SET package_count = EXCLUDED.package_count, refreshed_at = EXCLUDED.refreshed_at`, proxy)
+
+		reconcileRepoStats(t, f.pg)
+
+		if s := repoStatsOf(t, f.pg, proxy); s.SizeBytes != want {
+			t.Fatalf("round %d: size %d after the next pass, want %d", i+1, s.SizeBytes, want)
+		}
+
+		if n := reconcileRepoStats(t, f.pg); n != 0 {
+			t.Fatalf("round %d: a measured proxy was recomputed again (%d repositories)", i+1, n)
+		}
+	}
+}
+
+// A group stores nothing: what is pulled through it is cached by the proxy member
+// that served it, so a project with a group, its hosted member and its proxy
+// members counts every member once and the group not at all. Each proxy reports
+// its whole cache, so a file that two of them hold counts in both.
+func TestProjectUsageCountsGroupMembersOnce(t *testing.T) {
+	ctx := context.Background()
+	f := newCatalogFixture(t)
+	hosted := seedRepo(t, f.db, "group-usage", "npm")
+	project := mustScan[string](t, f.db, `SELECT project_id FROM repositories WHERE id = $1`, hosted)
+
+	mustExec(t, f.db, `
+		INSERT INTO storage_quotas (repository_id, current_size_bytes, current_artifact_count) VALUES ($1, 1000, 1)
+		ON CONFLICT (repository_id) DO UPDATE SET current_size_bytes = 1000, current_artifact_count = 1`, hosted)
+
+	add := func(name, repoType string) string {
+		t.Helper()
+
+		return mustScan[string](t, f.db, `
+			INSERT INTO repositories (name, format, project_id, repo_type, upstream_url)
+			VALUES ($1, 'npm', $2, $3::text, CASE WHEN $3::text = 'proxy' THEN 'https://registry.example.com' END) RETURNING id`,
+			name, project, repoType)
+	}
+
+	first, second, group := add("group-usage-p1", "proxy"), add("group-usage-p2", "proxy"), add("group-usage-all", "group")
+	for i, member := range []string{hosted, first, second} {
+		mustExec(
+			t,
+			f.db,
+			`INSERT INTO repository_group_members (group_repo_id, member_repo_id, priority) VALUES ($1, $2, $3)`,
+			group,
+			member,
+			i,
+		)
+	}
+
+	shared := strings.Repeat("c", 64)
+
+	for _, e := range []struct {
+		repo, blob string
+		size       int64
+	}{{first, strings.Repeat("a", 64), 200}, {first, shared, 30}, {second, strings.Repeat("b", 64), 4000}, {second, shared, 30}} {
+		mustExec(t, f.db, `
+			INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, status_code, size_bytes, expires_at)
+			VALUES ($1, $2, $2, 200, $3, now() + interval '1 hour')`, e.repo, e.blob, e.size)
+	}
+
+	reconcileRepoStats(t, f.pg)
+
+	usage, err := f.pg.GetProjectUsage(ctx, project)
+	if err != nil {
+		t.Fatalf("GetProjectUsage: %v", err)
+	}
+
+	want := map[string]int64{hosted: 1000, first: 230, second: 4030, group: 0}
+	if len(usage.Repositories) != len(want) {
+		t.Fatalf("%d repositories in the usage, want %d", len(usage.Repositories), len(want))
+	}
+
+	for _, r := range usage.Repositories {
+		if r.SizeBytes != want[r.RepositoryID] {
+			t.Errorf("%s: size %d, want %d", r.Name, r.SizeBytes, want[r.RepositoryID])
+		}
+	}
+
+	if usage.SizeBytes != 1000 || usage.CacheSizeBytes != 4260 {
+		t.Errorf("project usage: %d metered, %d cached; want 1000 and 4260", usage.SizeBytes, usage.CacheSizeBytes)
+	}
+
+	list, err := f.pg.ListProjectStats(ctx, []string{project})
+	if err != nil {
+		t.Fatalf("ListProjectStats: %v", err)
+	}
+
+	if st := list[project]; st == nil || st.SizeBytes != 1000 || st.CacheSizeBytes != 4260 {
+		t.Errorf("project list stats %+v, want 1000 metered and 4260 cached", st)
+	}
+}
+
 // Only the latest job of a type counts: a second secret scan of the same
 // artifact (another scanner configuration) must not double the findings.
 func TestRepoStatsCountOnlyTheLatestJobOfAType(t *testing.T) {
@@ -250,7 +506,7 @@ func TestRepoStatsReconcileRepairsDrift(t *testing.T) {
 	mustExec(t, f.db, `DELETE FROM repo_stats WHERE repository_id = $1`, other)
 	mustExec(t, f.db, `DELETE FROM repo_stats_dirty`)
 
-	if n, err := f.pg.ReconcileRepoStats(ctx, 50, time.Hour); err != nil || n != 1 {
+	if n, err := f.pg.ReconcileRepoStats(ctx, 50, time.Hour, true); err != nil || n != 1 {
 		t.Fatalf("ReconcileRepoStats = %d, %v; want the one repository without a row", n, err)
 	}
 
@@ -274,7 +530,7 @@ func TestRepoStatsMarksSurviveAFailedPassAndDeletedRepositories(t *testing.T) {
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	if _, err := f.pg.ReconcileRepoStats(cancelled, 50, time.Hour); err == nil {
+	if _, err := f.pg.ReconcileRepoStats(cancelled, 50, time.Hour, true); err == nil {
 		t.Fatal("a cancelled pass must fail")
 	}
 
@@ -338,7 +594,7 @@ func TestRepoStatsConcurrentUploadsLoseNothing(t *testing.T) {
 			default:
 			}
 
-			if _, err := f.pg.ReconcileRepoStats(context.Background(), 50, time.Hour); err != nil {
+			if _, err := f.pg.ReconcileRepoStats(context.Background(), 50, time.Hour, true); err != nil {
 				errs <- err
 
 				return
@@ -459,7 +715,7 @@ func TestSecurityViewListsTheLatestVulnerabilityJobOnly(t *testing.T) {
 		t.Fatalf("%d vulnerability rows for one artifact, want the latest job's one", got)
 	}
 
-	sum, err := f.pg.RepoSecuritySummary(context.Background(), f.repo, "", "")
+	sum, err := f.pg.RepoSecuritySummary(context.Background(), f.repo, "", "", nil)
 	if err != nil {
 		t.Fatalf("RepoSecuritySummary: %v", err)
 	}

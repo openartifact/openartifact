@@ -21,7 +21,7 @@ Besides the Go unit and integration tests (see the [development guide](README.md
 `scripts/testenv.sh start` starts a built server against a Postgres, seeds it and writes `$OA_TESTENV_DIR/env`. The first admin comes from `bootstrap.adminPasswordFile` and `bootstrap.adminTokenFile`; the script also creates the user `dev` (read, write and delete on every repository, no `manage`: the developer role) and the repositories `seed-docker`, `seed-helm`, `seed-maven`, `seed-npm` (public), `seed-npm-private`, `seed-pypi` and `seed-raw` (public, one file).
 
 ```sh
-podman run -d --name oa-pg -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=oa -p 55999:5432 docker.io/postgres:18-alpine
+podman run -d --name oa-pg -e POSTGRES_PASSWORD=pw -e POSTGRES_DB=oa -p 55999:5432 docker.io/postgres:19-alpine
 go build -o "$TMPDIR/oa-server" ./cmd/server          # e2e needs the SPA first: cd web && bun run build
 export OA_BIN=$TMPDIR/oa-server OA_TESTENV_DIR=$TMPDIR/te OA_PORT=18080 \
   DB_HOST=127.0.0.1 DB_PORT=55999 DB_PASSWORD=pw DB_NAME=oa

@@ -109,9 +109,9 @@ Create a new repository (admin only)
 | `sign_packages` | boolean | no | Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed. |
 | `skip_metadata_only_findings` | boolean | no | Proxy repositories only (400 validation_failed otherwise when true). When true, a package version whose cache holds only metadata files (a Maven version with a .pom and no other file) gets no vulnerability finding; an existing finding of such a version is closed. Changing it re-matches the findings of the repository's ecosystem. |
 | `trash_retention_days` | integer | no | Days a deleted item (or the repository itself) stays restorable in the trash before the retention purge removes it. null/absent = the server default (TRASH_RETENTION_DAYS); 0 = no trash, deletes are immediate and permanent. Nullable. Minimum: 0. Maximum: 36500. |
-| `upstream_password` | string | no | - |
-| `upstream_url` | string | no | Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy. |
-| `upstream_username` | string | no | - |
+| `upstream_password` | string | no | See upstream_url: credentials need an https upstream. |
+| `upstream_url` | string | no | Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy. Upstream credentials need an https upstream_url: with upstream_username or upstream_password set, an http URL is rejected with 400 unless its host is a loopback address. |
+| `upstream_username` | string | no | See upstream_url: credentials need an https upstream. |
 
 **Responses**
 
@@ -127,7 +127,7 @@ Create a new repository (admin only)
 
 Repository activity
 
-Audit events recorded against one repository, newest first, with actor and subject names resolved: uploads, deletions, trash restores and purges, promotions in and out, quarantine and release (readable by anyone who can read the repository), and its creation and settings changes, curation rule changes, cleanup runs with their counts and federation events (repository admins only: global admins, the project's maintainers and owners, delegated repository admins). `category` keeps one or more event types; without it a reader gets every reader category and an admin every event. The server applies the restriction whatever is asked. `package_name` and `version` keep only the events that record that package version. Keyset paging only: follow `next_cursor` while `has_more` is true; no row is counted. Client addresses are never returned; an anonymous caller (public repository) gets no actor names and cannot filter by actor.
+Audit events recorded against one repository, newest first, with actor and subject names resolved: uploads, deletions, trash restores and purges, promotions in and out, quarantine and release, and vulnerability findings detected and resolved by scans (readable by anyone who can read the repository), and its creation and settings changes, curation rule changes, cleanup runs with their counts and federation events (repository admins only: global admins, the project's maintainers and owners, delegated repository admins). `category` keeps one or more event types; without it a reader gets every reader category and an admin every event. The server applies the restriction whatever is asked. `package_name` and `version` keep only the events that record that package version. Keyset paging only: follow `next_cursor` while `has_more` is true; no row is counted. Client addresses are never returned; an anonymous caller (public repository) gets no actor names and cannot filter by actor.
 
 **Security:** `bearerAuth` or `cookieAuth` or .
 
@@ -136,7 +136,7 @@ Audit events recorded against one repository, newest first, with actor and subje
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `name` | path | string | yes | - |
-| `category` | query | string | no | Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only). |
+| `category` | query | string | no | Event types to keep, comma separated or repeated: `uploads`, `deletions`, `trash`, `promotions`, `quarantine`, `scans` (any reader) and `cleanup`, `settings`, `curation`, `federation` (repository admins only). |
 | `package_name` | query | string | no | Exact package name as recorded with the event. |
 | `version` | query | string | no | Exact version as recorded with the event. |
 | `actor` | query | string | no | Case-insensitive substring of the actor name or actor id. |
@@ -831,6 +831,7 @@ Quarantine (`quarantined: true`) or approve (`quarantined: false`) the artifact 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `if_updated_at` | string (date-time) | no | The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`). |
 | `quarantined` | boolean | yes | - |
 
 **Responses**
@@ -841,6 +842,7 @@ Quarantine (`quarantined: true`) or approve (`quarantined: false`) the artifact 
 | `400` | Invalid body | - |
 | `403` | Admin access required | - |
 | `404` | Repository or scan not found | - |
+| `409` | The scan changed since `if_updated_at` | - |
 
 ### `GET /api/v1/repositories/{name}/members`
 
@@ -1171,12 +1173,14 @@ Streams the blob of a row returned by the package listing (any format) as an att
 |---|---|---|---|---|
 | `name` | path | string | yes | - |
 | `id` | path | string (uuid) | yes | - |
+| `preflight` | query | boolean | no | Set to true to check access and get the filename without streaming or counting a download. |
 
 **Responses**
 
 | Status | Description | Body |
 |---|---|---|
 | `200` | Package file | `application/octet-stream`: string (binary) |
+| `204` | Preflight succeeded. Content-Disposition supplies the filename. Headers: `Content-Disposition`. | - |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
 | `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
 | `404` | Package not found in this repository, or the row has no stored file | - |
@@ -1504,6 +1508,15 @@ Quarantine an artifact found in a secrets scan
 | `name` | path | string | yes | - |
 | `id` | path | string (uuid) | yes | - |
 
+**Request body** (required)
+
+`application/json`: object
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `if_updated_at` | string (date-time) | no | The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`). |
+| `quarantined` | boolean | yes | - |
+
 **Responses**
 
 | Status | Description | Body |
@@ -1512,6 +1525,7 @@ Quarantine an artifact found in a secrets scan
 | `400` | Invalid request | `application/json`: [Error](schemas.md#error) |
 | `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository or addressed resource not found | `application/json`: [Error](schemas.md#error) |
+| `409` | The scan changed since `if_updated_at` | - |
 
 ### `POST /api/v1/repositories/{name}/uploads`
 
@@ -1854,6 +1868,7 @@ Start a vulnerability scan for an artifact. The scan runs in the background: pol
 | `400` | Invalid body or unknown scanner | - |
 | `403` | Admin access required | - |
 | `404` | Repository not found | - |
+| `409` | `conflict`: a scan with the same scanners is already running for the artifact, or its result changed while the scan was being started | - |
 | `422` | `no_sbom`: the image has no ingested SBOM | - |
 | `429` | `too_many_scans`: all scan slots are busy; retry later | - |
 
@@ -1973,6 +1988,7 @@ Quarantine (`quarantined: true`) or release (`quarantined: false`) the artifact 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `if_updated_at` | string (date-time) | no | The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`). |
 | `quarantined` | boolean | yes | - |
 
 **Responses**
@@ -1983,6 +1999,7 @@ Quarantine (`quarantined: true`) or release (`quarantined: false`) the artifact 
 | `400` | Invalid body | - |
 | `403` | Admin access required | - |
 | `404` | Repository or scan not found | - |
+| `409` | The scan changed since `if_updated_at` | - |
 
 ### `GET /api/v1/repositories/{name}/webhooks`
 
@@ -2109,16 +2126,16 @@ Update repository configuration. Requires global admin, or the maintainer or own
 | `sign_packages` | boolean | no | Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed. |
 | `skip_metadata_only_findings` | boolean | no | Proxy repositories only (400 validation_failed otherwise when true). When true, a package version whose cache holds only metadata files (a Maven version with a .pom and no other file) gets no vulnerability finding; an existing finding of such a version is closed. Changing it re-matches the findings of the repository's ecosystem. |
 | `trash_retention_days` | integer | no | Absent leaves it unchanged; an explicit null resets it to the server default; 0..36500 sets it (0 = no trash). Nullable. Minimum: 0. Maximum: 36500. |
-| `upstream_password` | string | no | - |
-| `upstream_url` | string | no | - |
-| `upstream_username` | string | no | - |
+| `upstream_password` | string | no | See upstream_url: credentials need an https upstream. |
+| `upstream_url` | string | no | Upstream credentials need an https upstream_url: a request that sends upstream_url, upstream_username or upstream_password and leaves the repository with credentials and an http URL whose host is not a loopback address is rejected with 400. A request that sends none of the three is accepted even if the repository already has that combination. |
+| `upstream_username` | string | no | See upstream_url: credentials need an https upstream. |
 
 **Responses**
 
 | Status | Description | Body |
 |---|---|---|
 | `200` | Repository updated | `application/json`: [Repository](schemas.md#repository) |
-| `400` | Invalid request (for example trash_retention_days out of range) | - |
+| `400` | Invalid request (for example trash_retention_days out of range, or upstream credentials with a plain-http upstream_url) | - |
 | `403` | Admin access required | - |
 | `404` | Repository not found | - |
 

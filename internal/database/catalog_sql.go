@@ -16,6 +16,9 @@ import (
 //
 // Only the latest job of each type counts (scan_jobs is unique per scanner, so
 // a configuration change adds a job); the NOT EXISTS keeps the newest.
+//
+// An image has two places for its scans, the id of its tag and its manifest
+// digest, so a docker tag has a predicate of its own (FlaggedTagPredicate).
 const (
 	flaggedScanFrom = `scan_jobs fj
 		LEFT JOIN vuln_results fv ON fj.scan_type = 'vuln' AND fv.scan_job_id = fj.id
@@ -29,7 +32,8 @@ const (
 )
 
 // FlaggedArtifactPredicate is the SQL predicate "the package row idExpr of the
-// repository repoExpr is flagged". Both are SQL expressions of the caller's query
+// repository repoExpr is flagged", for every row but a docker tag
+// (FlaggedTagPredicate). Both are SQL expressions of the caller's query
 // (idExpr is the row's uuid; artifact_refs.artifact_path holds it as text). It
 // probes artifact_refs by its (repository_id, artifact_path) unique index once
 // per row it is evaluated for, so apply it after the cheaper predicates.
@@ -38,13 +42,37 @@ func FlaggedArtifactPredicate(repoExpr, idExpr string) string {
 		flaggedScanFrom, repoExpr, idExpr, flaggedScanWhere)
 }
 
+// FlaggedTagPredicate is FlaggedArtifactPredicate of the docker_tags row with the
+// alias tag. Its scans are those recorded under its id and under its manifest
+// digest, read as ArtifactSecurityByPath does: a quarantine of the latest job of
+// either holds, and the findings are those of the newest job of each type over
+// both that has a result. A newer job still without one (pending, running or
+// failed) hides nothing, as the counts the list shows keep the older result.
+func FlaggedTagPredicate(tag string) string {
+	return fmt.Sprintf(`EXISTS (SELECT 1 FROM artifact_refs fr, %[2]s
+		WHERE fr.repository_id = %[1]s.repository_id AND fr.artifact_path IN (%[1]s.id::text, %[1]s.manifest_digest)
+		AND fj.artifact_ref_id = fr.id
+		AND ((fj.is_latest AND (fv.quarantined OR fs.quarantined OR fl.quarantined))
+			OR ((fv.critical_count + fv.high_count > 0 OR fs.finding_count > 0)
+				AND NOT EXISTS (SELECT 1 FROM artifact_refs nr JOIN scan_jobs nj ON nj.artifact_ref_id = nr.id
+					LEFT JOIN vuln_results nv ON nj.scan_type = 'vuln' AND nv.scan_job_id = nj.id
+					LEFT JOIN secret_results ns ON nj.scan_type = 'secret' AND ns.scan_job_id = nj.id
+					WHERE nr.repository_id = %[1]s.repository_id AND nr.artifact_path IN (%[1]s.id::text, %[1]s.manifest_digest)
+					AND nj.scan_type = fj.scan_type AND nj.created_at > fj.created_at
+					AND (nv.scan_job_id IS NOT NULL OR ns.scan_job_id IS NOT NULL)))))`, tag, flaggedScanFrom)
+}
+
 // flaggedArtifactIDs is the SQL of the artifact paths (package row ids as text)
 // of the flagged artifacts of the repository bound to the placeholder repoParam.
 // Where one repository is read this beats FlaggedArtifactPredicate: the scan
-// tables are walked once instead of probed per package row.
+// tables are walked once instead of probed per package row. Docker tags come from
+// FlaggedTagPredicate alone.
 func flaggedArtifactIDs(repoParam string) string {
-	return fmt.Sprintf(`SELECT fr.artifact_path FROM artifact_refs fr, %s WHERE fr.repository_id = %s AND %s`,
-		flaggedScanFrom, repoParam, flaggedScanWhere)
+	return fmt.Sprintf(`SELECT fr.artifact_path FROM artifact_refs fr, %[1]s WHERE fr.repository_id = %[2]s AND %[3]s
+			AND fr.artifact_path NOT IN (SELECT dt.id::text FROM docker_tags dt WHERE dt.repository_id = %[2]s AND dt.deleted_at IS NULL)
+		UNION ALL
+		SELECT dt.id::text FROM docker_tags dt WHERE dt.repository_id = %[2]s AND dt.deleted_at IS NULL AND %[4]s`,
+		flaggedScanFrom, repoParam, flaggedScanWhere, FlaggedTagPredicate("dt"))
 }
 
 // rollupSizesQuery is the second stage of the rollup: every row (file) of the
@@ -108,6 +136,19 @@ func packageCountQuery() string {
 
 	return `SELECT cr.id::text, (` + strings.Join(parts, "\n\t\t+ ") + `)::bigint
 	FROM repositories cr WHERE cr.id = ANY($1::uuid[])`
+}
+
+// proxyCacheSizeQuery is the size of the cached files of every repository in $1
+// that has any. A blob cached under several keys (a docker manifest under its
+// tag and its digest) is stored once, so it counts once.
+func proxyCacheSizeQuery() string {
+	b := proxyBranch()
+
+	return fmt.Sprintf(`SELECT c.repository_id::text, SUM(c.size_bytes)::bigint
+	FROM (SELECT %[1]s AS repository_id, MAX(%[2]s) AS size_bytes
+		FROM %[3]s WHERE %[4]s AND %[1]s = ANY($1::uuid[])
+		GROUP BY %[1]s, %[5]s) c
+	GROUP BY c.repository_id`, b.repo, b.fbSize, b.from, b.live, b.blobKey)
 }
 
 // recentPackagesQuery is the newest package versions of the repositories in $1:

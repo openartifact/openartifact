@@ -16,6 +16,7 @@ import (
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/netutil"
 )
 
 type updateCapturingDB struct {
@@ -44,10 +45,28 @@ func (db *updateCapturingDB) UpdateRepositorySettings(
 func patchProxy(t *testing.T, body string) *models.Repository {
 	t.Helper()
 
-	db := &updateCapturingDB{repo: &models.Repository{
+	rw, updated := patchProxyRepo(t, &models.Repository{
 		ID: "r1", Name: "px", Format: "maven", RepoType: "proxy",
 		UpstreamURL: "https://93.184.216.34/maven", UpstreamUsername: "svc", UpstreamPasswordEnc: "stored-secret",
-	}}
+	}, body)
+
+	if rw.Code != http.StatusOK {
+		t.Fatalf("status %d, body %s", rw.Code, rw.Body.String())
+	}
+
+	if updated == nil {
+		t.Fatal("repository was not updated")
+	}
+
+	return updated
+}
+
+// patchProxyRepo sends body as a PATCH of repo and returns the response and
+// the repository as saved (nil when nothing was saved).
+func patchProxyRepo(t *testing.T, repo *models.Repository, body string) (*httptest.ResponseRecorder, *models.Repository) {
+	t.Helper()
+
+	db := &updateCapturingDB{repo: repo}
 	db.targets = adminTargets()
 
 	log := newFixTestLogger(t)
@@ -60,15 +79,7 @@ func patchProxy(t *testing.T, body string) *models.Repository {
 	rw := httptest.NewRecorder()
 	h.handleUpdate(rw, req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx)))
 
-	if rw.Code != http.StatusOK {
-		t.Fatalf("status %d, body %s", rw.Code, rw.Body.String())
-	}
-
-	if db.updated == nil {
-		t.Fatal("repository was not updated")
-	}
-
-	return db.updated
+	return rw, db.updated
 }
 
 func TestPatchUpstreamDropsStoredPasswordWhenRetargeted(t *testing.T) {
@@ -77,7 +88,7 @@ func TestPatchUpstreamDropsStoredPasswordWhenRetargeted(t *testing.T) {
 		wantKept   bool
 	}{
 		{"new host", `{"upstream_url":"https://93.184.216.35/maven"}`, false},
-		{"new scheme", `{"upstream_url":"http://93.184.216.34/maven"}`, false},
+		{"new scheme", `{"upstream_url":"http://93.184.216.34/maven","upstream_username":""}`, false},
 		{"new port", `{"upstream_url":"https://93.184.216.34:8443/maven"}`, false},
 		{"new username", `{"upstream_username":"other"}`, false},
 		{"new host, password re-entered", `{"upstream_url":"https://93.184.216.35/maven","upstream_password":"fresh"}`, true},
@@ -231,4 +242,84 @@ func TestRepositoryResponseNeverCarriesUpstreamPassword(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestUpstreamCredentialsNeedHTTPS(t *testing.T) {
+	const refused = "upstream credentials need an https upstream_url"
+
+	t.Run("create", func(t *testing.T) {
+		for _, c := range []struct {
+			name, fields string
+			private      bool
+			want         int
+		}{
+			{"http with username and password", `"upstream_url":"http://93.184.216.34/repo/","upstream_username":"u","upstream_password":"p"`, false, http.StatusBadRequest},
+			{"http with a token", `"upstream_url":"http://93.184.216.34/repo/","upstream_password":"tok"`, false, http.StatusBadRequest},
+			{"http without credentials", `"upstream_url":"http://93.184.216.34/repo/"`, false, http.StatusCreated},
+			{"https with credentials", `"upstream_url":"https://93.184.216.34/repo/","upstream_username":"u","upstream_password":"p"`, false, http.StatusCreated},
+			// A loopback upstream needs private upstreams allowed; its credentials
+			// never leave the machine.
+			{"loopback http with credentials", `"upstream_url":"http://127.0.0.1/repo/","upstream_username":"u","upstream_password":"p"`, true, http.StatusCreated},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				if c.private {
+					t.Setenv(netutil.EnvAllowPrivate, "true")
+				}
+
+				db := newProxyGroupDB()
+				rw := createRepo(t, db, `{"name":"p","format":"maven","repo_type":"proxy",`+c.fields+`}`)
+
+				if rw.Code != c.want {
+					t.Errorf("status %d, want %d; body %s", rw.Code, c.want, rw.Body.String())
+				}
+
+				if c.want == http.StatusBadRequest && (db.created != nil || !strings.Contains(rw.Body.String(), refused)) {
+					t.Errorf("created %v, body %s", db.created != nil, rw.Body.String())
+				}
+			})
+		}
+	})
+
+	t.Run("update", func(t *testing.T) {
+		httpsProxy := func() *models.Repository {
+			return &models.Repository{
+				ID: "r1", Name: "px", Format: "maven", RepoType: "proxy",
+				UpstreamURL: "https://93.184.216.34/maven", UpstreamUsername: "svc", UpstreamPasswordEnc: "stored-secret",
+			}
+		}
+		// Saved before the rule existed.
+		legacy := func() *models.Repository {
+			r := httpsProxy()
+			r.UpstreamURL = "http://93.184.216.34/maven"
+
+			return r
+		}
+
+		for _, c := range []struct {
+			name string
+			repo func() *models.Repository
+			body string
+			want int
+		}{
+			{"to http, keeping the username", httpsProxy, `{"upstream_url":"http://93.184.216.34/maven"}`, http.StatusBadRequest},
+			{"to http, password re-entered", httpsProxy, `{"upstream_url":"http://93.184.216.34/maven","upstream_password":"p"}`, http.StatusBadRequest},
+			{"to http, credentials cleared", httpsProxy, `{"upstream_url":"http://93.184.216.34/maven","upstream_username":""}`, http.StatusOK},
+			{"legacy: new password", legacy, `{"upstream_password":"p"}`, http.StatusBadRequest},
+			{"legacy: moved to https", legacy, `{"upstream_url":"https://93.184.216.34/maven","upstream_password":"p"}`, http.StatusOK},
+			{"legacy: unrelated field", legacy, `{"description":"x"}`, http.StatusOK},
+			{"legacy: same url sent again", legacy, `{"upstream_url":"http://93.184.216.34/maven"}`, http.StatusBadRequest},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				rw, saved := patchProxyRepo(t, c.repo(), c.body)
+
+				if rw.Code != c.want {
+					t.Errorf("status %d, want %d; body %s", rw.Code, c.want, rw.Body.String())
+				}
+
+				if c.want == http.StatusBadRequest && (saved != nil || !strings.Contains(rw.Body.String(), refused)) {
+					t.Errorf("saved %v, body %s", saved != nil, rw.Body.String())
+				}
+			})
+		}
+	})
 }
