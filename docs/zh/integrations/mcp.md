@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 9283207092d2285db29d9fbd91b093bd6d709391a633e41c4a30e16eca498403 -->
+<!-- English source sha256: 43a962ed64b5bd0c0bdc29754a88386bf2c87b7284c712259ffd3c95d04d76a8 -->
 
 # MCP 服务器
 
@@ -221,10 +221,10 @@ curl -sS -X POST HOST/api/v1/permission-targets/<TARGET_ID>/assignments -H 'Auth
 |---|---|
 | `configure-project` | 把 Composer、npm、pip、Go、Cargo、SwiftPM、pub、R、CocoaPods、Git LFS 和其他包管理器指向某个仓库,用于安装和发布(也可以经由组合仓库的发布目标),并让令牌不进入项目 |
 | `check-dependency` | 在添加或升级某个版本之前检查它,并挑选一个该仓库能提供的版本 |
-| `check-lockfile` | 在一次 `check_dependencies` 调用里检查 `composer.lock`、`package-lock.json`、`npm-shrinkwrap.json`、`pnpm-lock.yaml`、`yarn.lock`、`uv.lock`、`poetry.lock`、`pylock.toml`、`Cargo.lock`、`Gemfile.lock`、`packages.lock.json`、`go.sum`、`Package.resolved`、`pubspec.lock`、`renv.lock` 或 `Podfile.lock` 的每一个依赖 |
+| `check-lockfile` | 在一次 `check_dependencies` 调用里检查 `composer.lock`、`package-lock.json`、`npm-shrinkwrap.json`、`pnpm-lock.yaml`、`yarn.lock`、`uv.lock`、`poetry.lock`、`pylock.toml`、`Cargo.lock`、`Gemfile.lock`、`packages.lock.json`、`go.sum`、`Package.resolved`、`pubspec.lock`、`renv.lock` 或 `Podfile.lock` 的每一个依赖;被问到时,如果 [OSV 镜像](../security/osv-mirror.md)已启用并覆盖该格式,还会列出每个依赖的已知漏洞 |
 | `find-artifact` | 按名称、项目、项目角色、属性或 AI tag 跨仓库查找软件包 |
 | `explain-install-failure` | 把 `403` 或 `404` 变成原因以及一个尊重它的修复;找出是谁把曾经能安装的版本放进回收站或隔离;说明哪个仓库拒绝了发布以及为什么 |
-| `review-artifact-security` | 报告某个版本的漏洞(按 CISA KEV 和 EPSS 排序)、需要复核的许可证和 SBOM 组件,以及它的 AI 分析 |
+| `review-artifact-security` | 报告某个版本的漏洞(按 CISA KEV 和 EPSS 排序)、需要复核的许可证和 SBOM 组件,以及它的 AI 分析;列出 Maven 仓库中直接依赖某个软件包的软件包 |
 | `promote-artifact` | 把一个版本从一个 hosted 仓库复制或移动到另一个(从 staging 到 releases,或纠正传错仓库的上传):先展示[试运行](#复制和移动)结果,用户确认后才写入;遇到拒绝时说明原因,不绕过它 |
 
 只有 `promote-artifact` 会写入,通过 `copy_artifacts` 和 `move_artifacts`,而且只在用户看过试运行结果并同意之后;其他技能只调用本服务器的读取工具。所有技能都告诉智能体绝不要绕过扣留(不回退到公共仓库)。在 Claude Code 中:
@@ -234,7 +234,7 @@ claude plugin marketplace add openartifact/openartifact-agent-plugin
 claude plugin install openartifact@openartifact
 ```
 
-然后在 Claude Code 内用 `/plugin configure openartifact@openartifact` 设置服务器 URL 和一个访问令牌。Claude Code 把令牌保存在安全存储中。[只读令牌](#只读令牌)就够了。`review-artifact-security` 只有用管理员令牌才能拿到扫描结果,因为 `get_vulnerabilities`、`get_licenses` 和 `get_sbom` 都这样要求;用只读令牌时,它报告 AI 分析以及某个版本是否被扣留。
+然后在 Claude Code 内用 `/plugin configure openartifact@openartifact` 设置服务器 URL 和一个访问令牌。Claude Code 把令牌保存在安全存储中。[只读令牌](#只读令牌)就够了。`review-artifact-security` 只有用管理员令牌才能拿到扫描结果,因为 `get_vulnerabilities`、`get_licenses` 和 `get_sbom` 都这样要求;用只读令牌时,它报告 AI 分析、Maven 软件包的直接依赖方以及某个版本是否被扣留。
 
 `promote-artifact` 需要的不只是只读令牌:复制需要源仓库的 `read` 和目标仓库的 `write`,移动还需要源仓库的 `delete`。用路径模式限定的授权还必须匹配空路径,例如用 `^(release/.*)?$` 而不是 `^release/.*`;否则即使制品在 `release/` 之下,服务器也会拒绝这次推广。用只读令牌时,服务器会拒绝这次推广,技能会说明缺少哪项权限;请为推广使用单独的令牌。
 

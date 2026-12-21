@@ -217,10 +217,10 @@ The [openartifact-agent-plugin](https://github.com/openartifact/openartifact-age
 |---|---|
 | `configure-project` | points Composer, npm, pip, Go, Cargo, SwiftPM, pub, R, CocoaPods, Git LFS and other package managers at a repository, for installing and publishing (also through a group's deploy target), keeping the token out of the project |
 | `check-dependency` | checks a version before adding or upgrading it, and picks one the repository serves |
-| `check-lockfile` | checks every dependency of a `composer.lock`, `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`, `pylock.toml`, `Cargo.lock`, `Gemfile.lock`, `packages.lock.json`, `go.sum`, `Package.resolved`, `pubspec.lock`, `renv.lock` or `Podfile.lock` in one `check_dependencies` call |
+| `check-lockfile` | checks every dependency of a `composer.lock`, `package-lock.json`, `npm-shrinkwrap.json`, `pnpm-lock.yaml`, `yarn.lock`, `uv.lock`, `poetry.lock`, `pylock.toml`, `Cargo.lock`, `Gemfile.lock`, `packages.lock.json`, `go.sum`, `Package.resolved`, `pubspec.lock`, `renv.lock` or `Podfile.lock` in one `check_dependencies` call; when asked, also lists the known vulnerabilities of each, if the [OSV mirror](../security/osv-mirror.md) is on and covers the format |
 | `find-artifact` | finds packages across repositories by name, project, project role, property or AI tag |
 | `explain-install-failure` | turns a `403` or `404` into the reason, and a fix that respects it; finds who trashed or quarantined a version that used to install; says which repository refused a publish and why |
-| `review-artifact-security` | reports a version's vulnerabilities (ranked by CISA KEV and EPSS), licenses that need review and SBOM components, and its AI analysis |
+| `review-artifact-security` | reports a version's vulnerabilities (ranked by CISA KEV and EPSS), licenses that need review and SBOM components, and its AI analysis; lists the packages of a Maven repository that depend directly on a given one |
 | `promote-artifact` | copies or moves a version from one hosted repository to another (staging to releases, or an upload in the wrong repository): shows the [dry run](#copy-and-move) first and writes only after the user confirms; explains a refusal without working around it |
 
 Only `promote-artifact` writes, with `copy_artifacts` and `move_artifacts`, and only after the user has seen the dry run and said yes; the other skills only call read tools of this server. All of them tell the agent never to work around a hold (no public-registry fallback). In Claude Code:
@@ -230,7 +230,7 @@ claude plugin marketplace add openartifact/openartifact-agent-plugin
 claude plugin install openartifact@openartifact
 ```
 
-Then set the server URL and an access token with `/plugin configure openartifact@openartifact` inside Claude Code. Claude Code keeps the token in secure storage. A [read-only token](#read-only-token) is enough. `review-artifact-security` gets scan results only with an administrator's token, as `get_vulnerabilities`, `get_licenses` and `get_sbom` require; with a read-only token it reports the AI analysis and whether a version is held back.
+Then set the server URL and an access token with `/plugin configure openartifact@openartifact` inside Claude Code. Claude Code keeps the token in secure storage. A [read-only token](#read-only-token) is enough. `review-artifact-security` gets scan results only with an administrator's token, as `get_vulnerabilities`, `get_licenses` and `get_sbom` require; with a read-only token it reports the AI analysis, the direct dependents of a Maven package and whether a version is held back.
 
 `promote-artifact` needs more than a read-only token: a copy needs `read` on the source and `write` on the target repository, and a move also `delete` on the source. A grant limited by a path pattern must also match the empty path, for example `^(release/.*)?$` instead of `^release/.*`; otherwise the server refuses the promotion even for artifacts under `release/`. With a read-only token the server refuses the promotion and the skill says which permission is missing; use a separate token for promotions.
 
