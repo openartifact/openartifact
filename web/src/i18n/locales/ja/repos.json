@@ -403,5 +403,6 @@
   "repos.proxy.url": "プロキシ URL",
   "repos.proxy.username": "プロキシのユーザー名(任意)",
   "repos.proxy.password": "プロキシのパスワード(任意)",
-  "repos.proxy.passwordSet": "保存済みです。変更しない場合は空のままにしてください。"
+  "repos.proxy.passwordSet": "保存済みです。URL またはユーザー名を変更しない限り、空欄のままで保持されます。",
+  "repos.proxy.passwordDropped": "プロキシの URL またはユーザー名を変更すると、保存済みのパスワードは削除されます。保持するには再入力してください。"
 }

@@ -407,5 +407,6 @@
   "repos.proxy.url": "URL do proxy",
   "repos.proxy.username": "Usuário do proxy (opcional)",
   "repos.proxy.password": "Senha do proxy (opcional)",
-  "repos.proxy.passwordSet": "Salva. Deixe em branco para mantê-la."
+  "repos.proxy.passwordSet": "Salva. Deixe vazio para mantê-la, a menos que altere a URL ou o usuário.",
+  "repos.proxy.passwordDropped": "Alterar a URL ou o usuário do proxy remove a senha salva. Digite-a novamente para mantê-la."
 }

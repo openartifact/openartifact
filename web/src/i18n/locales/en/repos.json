@@ -407,5 +407,6 @@
   "repos.proxy.url": "Proxy URL",
   "repos.proxy.username": "Proxy username (optional)",
   "repos.proxy.password": "Proxy password (optional)",
-  "repos.proxy.passwordSet": "Stored. Leave empty to keep it."
+  "repos.proxy.passwordSet": "Stored. Leave empty to keep it unless you change the URL or username.",
+  "repos.proxy.passwordDropped": "Changing the proxy URL or username removes the stored password. Type it again to keep it."
 }

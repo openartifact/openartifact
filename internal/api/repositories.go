@@ -1648,7 +1648,7 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 
 	// Everything is validated before the first write; the project move, the
 	// settings and the member list are then written in one transaction.
-	change := database.RepositorySettingsChange{RematchFindings: rematchFindings}
+	change := database.RepositorySettingsChange{RematchFindings: rematchFindings, WriteUpstreamProxy: body.upstreamProxy().any()}
 
 	if body.Project != nil {
 		project := h.resolveProject(ctx, w, *body.Project)

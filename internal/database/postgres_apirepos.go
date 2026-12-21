@@ -238,6 +238,10 @@ type RepositorySettingsChange struct {
 	// (skip_metadata_only_findings) changed, and the next pass applies it to the
 	// versions already stored.
 	RematchFindings bool
+	// WriteUpstreamProxy writes the upstream proxy columns of repo (the request
+	// set one of them); false keeps the stored ones, so an unrelated change
+	// from a stale snapshot cannot revert a concurrent proxy change.
+	WriteUpstreamProxy bool
 }
 
 // UpdateRepositorySettings writes the settings of repo, optionally moves it to
@@ -263,7 +267,7 @@ func (p *RepositoryStore) UpdateRepositorySettings(ctx context.Context, repo *mo
 		}
 	}
 
-	if err := updateRepositoryRow(ctx, tx, repo, false); err != nil {
+	if err := updateRepositoryRow(ctx, tx, repo, rowWrites{upstreamProxy: change.WriteUpstreamProxy}); err != nil {
 		return err
 	}
 

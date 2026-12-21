@@ -1179,6 +1179,11 @@ func (c *Config) validateProxyWorkers() error {
 
 	for _, p := range c.Workers.ProxyUpstreamCustomProxies {
 		if _, err := netutil.NormalizeProxyURL(p); err != nil {
+			// An entry with user info is refused; its password stays out of the error.
+			if u, perr := url.Parse(p); perr == nil {
+				p = u.Redacted()
+			}
+
 			return fmt.Errorf("%w: %q", errBadCustomProxy, p)
 		}
 	}

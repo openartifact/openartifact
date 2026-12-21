@@ -161,7 +161,7 @@ func TestAProxyCacheWriteRacingAnUpstreamChange(t *testing.T) {
 
 		defer func() { _ = tx.Rollback() }()
 
-		if err := updateRepositoryRow(ctx, tx, repo, true); err != nil {
+		if err := updateRepositoryRow(ctx, tx, repo, rowWrites{project: true, upstreamProxy: true}); err != nil {
 			t.Fatalf("updateRepositoryRow: %v", err)
 		}
 

@@ -24,6 +24,7 @@ var (
 	errCustomProxyDenied  = errors.New("repository's upstream proxy is not listed in workers.proxyUpstreamCustomProxies")
 	errCustomProxyInvalid = errors.New("repository's upstream proxy URL is invalid")
 	errCustomProxyAuth    = errors.New("repository's upstream proxy password cannot be decrypted")
+	errCustomProxyPlain   = errors.New("repository's upstream proxy credentials are not sent to a plain-http proxy")
 )
 
 // customClient is the client of one custom-proxy repository, valid for the
@@ -120,6 +121,15 @@ func (s *Service) customClientFor(repo *models.Repository) (*http.Client, error)
 		}
 
 		return nil, errCustomProxyInvalid
+	}
+
+	// Proxy-Authorization would travel in the clear (the API refuses to save
+	// this; a repository restored or edited around it is refused here too).
+	if (repo.UpstreamProxyUsername != "" || repo.UpstreamProxyPasswordEnc != "") &&
+		!netutil.IsHTTPSOrLoopbackURL(repo.UpstreamProxyURL) {
+		s.log.Warnw("repository upstream proxy credentials need an https proxy", "repo", repo.Name)
+
+		return nil, errCustomProxyPlain
 	}
 
 	fp := strings.Join([]string{repo.UpstreamProxyURL, repo.UpstreamProxyUsername, repo.UpstreamProxyPasswordEnc}, "\x00")

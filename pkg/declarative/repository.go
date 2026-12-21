@@ -5,6 +5,7 @@
 package declarative
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -268,33 +269,34 @@ func repoValidateType(o *Object, repoType, format string) []error {
 	return errs
 }
 
-// repoValidateUpstreamProxy checks the upstream_proxy_* fields against each
-// other: the URL, username and password belong to the custom mode only, which
-// needs a URL.
+// Upstream proxy modes the declarative engine tells apart.
+const (
+	repoProxyModeInherit = "inherit"
+	repoProxyModeCustom  = "custom"
+)
+
+// repoValidateUpstreamProxy rejects the upstream_proxy_* combinations that
+// contradict each other on their own: a URL, username or password next to an
+// explicit mode other than custom. An omitted mode keeps the live one (partial
+// specs), so the fields are checked against it by the server; that a new
+// custom-mode repository names its URL is checked by Create.
 func repoValidateUpstreamProxy(o *Object) []error {
+	mode := Str(o.Spec, "upstream_proxy_mode")
+	if mode == "" || mode == repoProxyModeCustom {
+		return nil
+	}
+
 	var errs []error
 
-	add := func(format string, args ...any) {
-		errs = append(errs, invalidf(errRepositoryInvalid, format, args...))
-	}
-
-	mode := Str(o.Spec, "upstream_proxy_mode")
-	if mode == "" {
-		mode = "inherit"
-	}
-
-	if mode != "custom" {
-		for _, f := range []string{"upstream_proxy_url", "upstream_proxy_username", "upstream_proxy_password"} {
-			if Str(o.Spec, f) != "" {
-				add("%s is only valid with upstream_proxy_mode custom", f)
-			}
+	for _, f := range []string{"upstream_proxy_url", "upstream_proxy_username"} {
+		if Str(o.Spec, f) != "" {
+			errs = append(errs, invalidf(errRepositoryInvalid, "%s is only valid with upstream_proxy_mode custom", f))
 		}
-
-		return errs
 	}
 
-	if Str(o.Spec, "upstream_proxy_url") == "" {
-		add("upstream_proxy_mode custom needs upstream_proxy_url")
+	// The password is a secret reference until it is resolved, never a string.
+	if _, ok := o.Spec["upstream_proxy_password"]; ok {
+		errs = append(errs, invalidf(errRepositoryInvalid, "upstream_proxy_password is only valid with upstream_proxy_mode custom"))
 	}
 
 	return errs
@@ -508,11 +510,14 @@ func (r *repoAPI) spec() map[string]any {
 		s["upstream_url"] = r.UpstreamURL
 		s["upstream_username"] = r.UpstreamUsername
 
-		if r.UpstreamProxyMode != "" && r.UpstreamProxyMode != "inherit" {
-			s["upstream_proxy_mode"] = r.UpstreamProxyMode
+		// The effective mode is always live (like curation_mode), so a manifest
+		// that names the default compares equal.
+		s["upstream_proxy_mode"] = cmp.Or(r.UpstreamProxyMode, repoProxyModeInherit)
+		if r.UpstreamProxyMode == repoProxyModeCustom {
 			s["upstream_proxy_url"] = r.UpstreamProxyURL
 			s["upstream_proxy_username"] = r.UpstreamProxyUsername
 		}
+
 		s["cache_ttl_seconds"] = repoNum(r.CacheTTLSeconds)
 		s["negative_cache_ttl_seconds"] = repoNum(r.NegativeCacheTTLSeconds)
 		s["max_stale_seconds"] = repoNum(r.MaxStaleSeconds)
@@ -805,6 +810,10 @@ func repoLive(ctx context.Context, c API, r *repoAPI) (*Live, error) {
 // policies and curation rules. When a follow-up step fails the repository id is still returned
 // with the error: the repository exists and a later apply completes it.
 func (repositoryKind) Create(ctx context.Context, env *Env, o *Object) (string, error) {
+	if Str(o.Spec, "upstream_proxy_mode") == repoProxyModeCustom && Str(o.Spec, "upstream_proxy_url") == "" {
+		return "", invalidf(errRepositoryInvalid, "upstream_proxy_mode custom needs upstream_proxy_url")
+	}
+
 	body := Omit(o.Spec, repoFieldQuota, repoFieldCleanup, repoFieldCuration)
 	body["name"] = o.Name
 

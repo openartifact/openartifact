@@ -403,5 +403,6 @@
   "repos.proxy.url": "프록시 URL",
   "repos.proxy.username": "프록시 사용자 이름(선택)",
   "repos.proxy.password": "프록시 비밀번호(선택)",
-  "repos.proxy.passwordSet": "저장되어 있습니다. 유지하려면 비워 두세요."
+  "repos.proxy.passwordSet": "저장됨. URL이나 사용자 이름을 바꾸지 않는 한 비워 두면 유지됩니다.",
+  "repos.proxy.passwordDropped": "프록시 URL 또는 사용자 이름을 변경하면 저장된 비밀번호가 삭제됩니다. 유지하려면 다시 입력하세요."
 }

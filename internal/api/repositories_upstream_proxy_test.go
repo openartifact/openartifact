@@ -21,7 +21,10 @@ import (
 	"github.com/openartifact/openartifact/internal/middleware"
 )
 
-const customProxyURL = "http://proxy.corp.example:3128"
+const (
+	customProxyURL    = "http://proxy.corp.example:3128"
+	customProxyTLSURL = "https://proxy.corp.example:3129"
+)
 
 func upstreamProxyTestKey(t *testing.T) {
 	t.Helper()
@@ -43,7 +46,7 @@ func proxyHandler(t *testing.T, db proxyTestStore, envProxy bool) *RepositoriesH
 	log := newFixTestLogger(t)
 
 	return NewRepositoriesHandler(db, log, auth.NewEvaluator(db, log, false)).
-		WithUpstreamEnvProxy(envProxy).WithUpstreamCustomProxies([]string{customProxyURL + "/"})
+		WithUpstreamEnvProxy(envProxy).WithUpstreamCustomProxies([]string{customProxyURL + "/", customProxyTLSURL})
 }
 
 func createProxyRepo(t *testing.T, envProxy bool, body string) (*httptest.ResponseRecorder, *models.Repository) {
@@ -80,8 +83,18 @@ func TestCreateUpstreamProxy(t *testing.T) {
 		},
 		{
 			"custom, allowed, trailing slash trimmed", false,
-			`{` + base + `,"upstream_proxy_mode":"custom","upstream_proxy_url":"` + customProxyURL + `/","upstream_proxy_username":"svc","upstream_proxy_password":"pw"}`,
+			`{` + base + `,"upstream_proxy_mode":"custom","upstream_proxy_url":"` + customProxyTLSURL + `/","upstream_proxy_username":"svc","upstream_proxy_password":"pw"}`,
+			http.StatusCreated, "custom", customProxyTLSURL, "",
+		},
+		{
+			"custom, plain http without credentials", false,
+			`{` + base + `,"upstream_proxy_mode":"custom","upstream_proxy_url":"` + customProxyURL + `"}`,
 			http.StatusCreated, "custom", customProxyURL, "",
+		},
+		{
+			"custom, credentials to a plain http proxy", false,
+			`{` + base + `,"upstream_proxy_mode":"custom","upstream_proxy_url":"` + customProxyURL + `","upstream_proxy_username":"svc","upstream_proxy_password":"pw"}`,
+			http.StatusBadRequest, "", "", "https upstream_proxy_url",
 		},
 		{
 			"custom, not allowed", false,
@@ -150,7 +163,8 @@ func TestCreateUpstreamProxy(t *testing.T) {
 				t.Errorf("upstream_proxy_password_set = %v, want %v", resp.UpstreamProxyPasswordSet, wantSet)
 			}
 
-			if tc.wantMode == "custom" && (created.UpstreamProxyPasswordEnc == "" || created.UpstreamProxyPasswordEnc == "pw") {
+			if tc.wantMode == "custom" && created.UpstreamProxyUsername != "" &&
+				(created.UpstreamProxyPasswordEnc == "" || created.UpstreamProxyPasswordEnc == "pw") {
 				t.Errorf("proxy password not encrypted: %q", created.UpstreamProxyPasswordEnc)
 			}
 		})
@@ -243,7 +257,7 @@ func TestPatchUpstreamProxy(t *testing.T) {
 	}
 	custom := func() *models.Repository {
 		r := inherit()
-		r.UpstreamProxyMode, r.UpstreamProxyURL = models.UpstreamProxyCustom, customProxyURL
+		r.UpstreamProxyMode, r.UpstreamProxyURL = models.UpstreamProxyCustom, customProxyTLSURL
 		r.UpstreamProxyUsername, r.UpstreamProxyPasswordEnc = "svc", enc
 
 		return r
@@ -270,8 +284,8 @@ func TestPatchUpstreamProxy(t *testing.T) {
 	}{
 		{
 			"inherit to custom", inherit(), false,
-			`{"upstream_proxy_mode":"custom","upstream_proxy_url":"` + customProxyURL + `","upstream_proxy_username":"svc","upstream_proxy_password":"pw"}`,
-			http.StatusOK, saved{"custom", customProxyURL, "svc", passNew},
+			`{"upstream_proxy_mode":"custom","upstream_proxy_url":"` + customProxyTLSURL + `","upstream_proxy_username":"svc","upstream_proxy_password":"pw"}`,
+			http.StatusOK, saved{"custom", customProxyTLSURL, "svc", passNew},
 		},
 		{
 			"mode change clears the credentials", custom(), false, `{"upstream_proxy_mode":"direct"}`,
@@ -279,16 +293,20 @@ func TestPatchUpstreamProxy(t *testing.T) {
 		},
 		{
 			"unrelated change keeps the proxy password", custom(), false, `{"description":"x"}`,
-			http.StatusOK, saved{"custom", customProxyURL, "svc", passKept},
+			http.StatusOK, saved{"custom", customProxyTLSURL, "svc", passKept},
 		},
 		{
 			"new username drops the password", custom(), false, `{"upstream_proxy_username":"other"}`,
-			http.StatusOK, saved{"custom", customProxyURL, "other", passNone},
+			http.StatusOK, saved{"custom", customProxyTLSURL, "other", passNone},
 		},
 		{
 			"new username with a new password keeps it", custom(), false,
 			`{"upstream_proxy_username":"other","upstream_proxy_password":"fresh"}`,
-			http.StatusOK, saved{"custom", customProxyURL, "other", passNew},
+			http.StatusOK, saved{"custom", customProxyTLSURL, "other", passNew},
+		},
+		{
+			"moving the credentials to a plain http proxy", custom(), false,
+			`{"upstream_proxy_url":"` + customProxyURL + `"}`, http.StatusBadRequest, saved{},
 		},
 		{"proxy mode needs the global proxy", inherit(), false, `{"upstream_proxy_mode":"proxy"}`, http.StatusBadRequest, saved{}},
 		{

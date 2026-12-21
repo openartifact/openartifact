@@ -415,5 +415,6 @@
   "repos.proxy.url": "Adres URL proxy",
   "repos.proxy.username": "Nazwa użytkownika proxy (opcjonalnie)",
   "repos.proxy.password": "Hasło proxy (opcjonalnie)",
-  "repos.proxy.passwordSet": "Zapisane. Pozostaw puste, aby je zachować."
+  "repos.proxy.passwordSet": "Zapisane. Zostaw puste, aby je zachować, chyba że zmienisz URL lub nazwę użytkownika.",
+  "repos.proxy.passwordDropped": "Zmiana adresu URL lub nazwy użytkownika proxy usuwa zapisane hasło. Wpisz je ponownie, aby je zachować."
 }

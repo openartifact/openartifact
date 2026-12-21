@@ -532,6 +532,7 @@ curl -X PATCH -H "Authorization: Bearer $OA_TOKEN" -H 'Content-Type: application
 - `custom` 代理的 URL 必须列在 `OPENARTIFACT_PROXY_UPSTREAM_CUSTOM_PROXIES`(`workers.proxyUpstreamCustomProxies`,逗号分隔)中。条目为 `http://host[:port]` 或 `https://host[:port]`,不含凭据、路径、查询或片段。scheme 和主机忽略大小写匹配,端口默认为 80 或 443。为空(默认)则关闭 `custom`。该列表在服务端启动时读取,并在每次请求时再次检查,而不只是在保存时。
 - 只有全局管理员能发送这些字段。项目维护者会得到 `403 forbidden`,在 Web UI 中只能只读地看到该模式。它们只适用于代理仓库。
 - 密码只写。改动 URL 或用户名而不发送密码,会移除已存的密码。`custom` 以外的任何模式都会清除 URL、用户名和密码。
+- 用户名或密码要求代理 URL 为 `https` 或回环地址:凭据在与上游的 TLS 会话开始之前就发给代理,所以普通 `http` 代理会以明文收到它们。不带凭据的普通 `http` 代理没有问题。
 - 该模式适用于该仓库的每个请求:上游抓取、每一跳重定向、registry 令牌请求以及从其他主机的下载。在 `proxy` 模式下,`NO_PROXY` 列出的主机仍然直接连接,并按直接抓取的方式检查。
 - 没有回退。如果在 `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY` 关闭时提供 `proxy` 仓库,或 `custom` 仓库的 URL 已不在列表中,或其密码无法解密,抓取会被拒绝,服务端绝不会改为直接连接。
 - 与服务端范围的代理一样,`proxy` 或 `custom` 代理会解析上游主机,所以代理的出站策略就是 SSRF 边界。指名回环、私有或元数据地址的地址字面量,仍会在询问代理之前被拒绝。

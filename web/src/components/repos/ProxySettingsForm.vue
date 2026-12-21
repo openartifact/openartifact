@@ -43,10 +43,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         v-model:username="form.proxyUsername"
         v-model:password="form.proxyPassword"
         :editable="canProxy"
-        :password-set="repo.upstream_proxy_password_set === true"
+        :password-set="repo.upstream_proxy_password_set === true && !droppingProxyPassword"
         :errors="{ url: errorOf('upstream_proxy_url'), password: errorOf('upstream_proxy_password') }"
         id-prefix="ps"
       />
+      <p v-if="droppingProxyPassword" role="status" class="text-xs text-warning" data-testid="proxy-password-drop">{{ t('repos.proxy.passwordDropped') }}</p>
     </fieldset>
 
     <fieldset class="space-y-3">
@@ -97,6 +98,7 @@ import { INPUT_CLASS, MONO_INPUT_CLASS } from '../../lib/formClasses'
 import {
   buildProxyPatch,
   dropsStoredPassword,
+  dropsStoredProxyPassword,
   effectiveSeconds,
   fieldOfServerError,
   proxyFormFrom,
@@ -128,6 +130,7 @@ const hasErrors = computed(() => Object.keys(clientErrors.value).length > 0)
 const patch = computed(() => buildProxyPatch(form, props.repo, props.canBlock, props.canProxy))
 const changed = computed(() => Object.keys(patch.value).length > 0)
 const droppingPassword = computed(() => dropsStoredPassword(form, props.repo))
+const droppingProxyPassword = computed(() => dropsStoredProxyPassword(form, props.repo))
 
 function errorOf(field: ProxyField): string {
   return serverErrors.value[field] ?? clientErrors.value[field] ?? ''

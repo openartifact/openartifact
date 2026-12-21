@@ -146,6 +146,17 @@ func TestServe_UpstreamProxyMode(t *testing.T) {
 			},
 			wantStatus: http.StatusBadGateway,
 		},
+		{
+			// The credentials would cross the network in the clear: refused, not
+			// sent, and never replaced by a direct connection.
+			name: "custom refuses credentials to a plain-http proxy that is not loopback", envProxy: false,
+			allowlist: func(string) []string { return []string{"http://proxy.corp.example:3128"} },
+			repo: func(r *models.Repository, _ string) {
+				r.UpstreamProxyMode, r.UpstreamProxyURL = models.UpstreamProxyCustom, "http://proxy.corp.example:3128"
+				r.UpstreamProxyUsername, r.UpstreamProxyPasswordEnc = "svc", enc
+			},
+			wantStatus: http.StatusBadGateway,
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t, okBody("jar-bytes"))
@@ -193,10 +204,10 @@ func TestServe_UpstreamProxyMode(t *testing.T) {
 // proxy settings change, and kept while they do not.
 func TestCustomClientFor_ReplacedWhenSettingsChange(t *testing.T) {
 	f := newFixture(t, okBody("jar-bytes"))
-	f.svc.WithUpstreamCustomProxies([]string{"http://a.corp:3128", "http://b.corp:3128"})
+	f.svc.WithUpstreamCustomProxies([]string{"https://a.corp:3128", "https://b.corp:3128"})
 
 	f.repo.UpstreamProxyMode = models.UpstreamProxyCustom
-	f.repo.UpstreamProxyURL = "http://a.corp:3128"
+	f.repo.UpstreamProxyURL = "https://a.corp:3128"
 
 	first, err := f.svc.customClientFor(f.repo)
 	if err != nil {
@@ -208,7 +219,7 @@ func TestCustomClientFor_ReplacedWhenSettingsChange(t *testing.T) {
 		t.Fatalf("unchanged settings gave a new client (err %v)", err)
 	}
 
-	f.repo.UpstreamProxyURL = "http://b.corp:3128"
+	f.repo.UpstreamProxyURL = "https://b.corp:3128"
 
 	changed, err := f.svc.customClientFor(f.repo)
 	if err != nil || changed == first {

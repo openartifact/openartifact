@@ -218,7 +218,7 @@ func TestRepositoryList(t *testing.T) {
 				"format": "npm", "repo_type": "proxy", "description": "", "public": false,
 				"project": "platform", "presign_downloads": nil, "trash_retention_days": nil,
 				"immutable_releases": false, "skip_metadata_only_findings": false,
-				"upstream_url": "https://registry.npmjs.org", "upstream_username": "bot",
+				"upstream_url": "https://registry.npmjs.org", "upstream_username": "bot", "upstream_proxy_mode": "inherit",
 				"cache_ttl_seconds": 3600.0, "negative_cache_ttl_seconds": 60.0, "max_stale_seconds": 0.0, "min_age_hours": 0.0,
 				"curation_mode": "off", "curation_rules": []any{},
 				"quota": zeroQuota, "cleanup_policies": []any{},
@@ -475,6 +475,23 @@ func assertRepoMutations(t *testing.T, fake *repoFake, want []repoFakeReq) {
 			t.Errorf("request %d (%s %s) body = %#v, want %#v", i, got[i].Method, got[i].Path, got[i].Body, want[i].Body)
 		}
 	}
+}
+
+// A new repository has no live proxy URL to keep, so custom mode without one is
+// refused before any request.
+func TestRepositoryCreateCustomProxyNeedsURL(t *testing.T) {
+	t.Parallel()
+
+	env, fake := newRepoFake(t, func(req repoFakeReq) (int, any) { return http.StatusCreated, map[string]any{"id": "new-id"} })
+
+	_, err := NewRepositoryKind().Create(context.Background(), env, &Object{Kind: KindRepository, Name: "px", Spec: map[string]any{
+		"format": "npm", "repo_type": "proxy", "upstream_url": "https://registry.npmjs.org", "upstream_proxy_mode": "custom",
+	}})
+	if err == nil || !strings.Contains(err.Error(), "needs upstream_proxy_url") {
+		t.Fatalf("err = %v, want the missing upstream_proxy_url", err)
+	}
+
+	assertRepoMutations(t, fake, nil)
 }
 
 func TestRepositoryCreateFollowUpFailureKeepsIDAndAPIError(t *testing.T) {
@@ -902,11 +919,26 @@ func TestRepositoryValidate(t *testing.T) {
 			}},
 		},
 		{
+			// A partial spec: the live repository may hold the URL (Create checks a new one).
 			name: "custom upstream proxy without url",
 			obj: &Object{Name: "r", Spec: map[string]any{
 				"format": "npm", "repo_type": "proxy", "upstream_url": "https://registry.npmjs.org", "upstream_proxy_mode": "custom",
 			}},
-			wantErr: "needs upstream_proxy_url",
+		},
+		{
+			// The omitted mode is the live one, which the server checks the field against.
+			name: "upstream proxy username without a mode",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "npm", "repo_type": "proxy", "upstream_url": "https://registry.npmjs.org", "upstream_proxy_username": "svc",
+			}},
+		},
+		{
+			name: "upstream proxy password reference without custom mode",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "npm", "repo_type": "proxy", "upstream_url": "https://registry.npmjs.org",
+				"upstream_proxy_mode": "direct", "upstream_proxy_password": SecretRef{Env: "PROXY_PW"},
+			}},
+			wantErr: "upstream_proxy_password is only valid with upstream_proxy_mode custom",
 		},
 		{
 			name: "upstream proxy url without custom mode",

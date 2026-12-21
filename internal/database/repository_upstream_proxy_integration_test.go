@@ -42,7 +42,7 @@ func TestRepositoryUpstreamProxyRoundTrip(t *testing.T) {
 	got.UpstreamProxyUsername = "svc"
 	got.UpstreamProxyPasswordEnc = "enc-proxy"
 
-	if err := pg.UpdateRepositorySettings(ctx, got, RepositorySettingsChange{}); err != nil {
+	if err := pg.UpdateRepositorySettings(ctx, got, RepositorySettingsChange{WriteUpstreamProxy: true}); err != nil {
 		t.Fatalf("UpdateRepositorySettings: %v", err)
 	}
 
@@ -63,7 +63,50 @@ func TestRepositoryUpstreamProxyRoundTrip(t *testing.T) {
 	}
 
 	again.UpstreamProxyMode = "bogus"
-	if err := pg.UpdateRepositorySettings(ctx, again, RepositorySettingsChange{}); err == nil {
+	if err := pg.UpdateRepositorySettings(ctx, again, RepositorySettingsChange{WriteUpstreamProxy: true}); err == nil {
 		t.Error("an unknown upstream proxy mode was stored")
+	}
+}
+
+// A settings update that does not write the upstream proxy keeps the stored
+// one, even from a snapshot taken before a concurrent proxy change: a stale
+// description-only PATCH must not restore obsolete routing or credentials.
+func TestRepositoryUpstreamProxyStaleSnapshotKeepsTheProxy(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	ctx := context.Background()
+
+	repo, _ := upstreamRepo(t, pg, "px-proxy-stale")
+
+	stale, err := pg.GetRepositoryByName(ctx, repo.Name)
+	if err != nil || stale == nil {
+		t.Fatalf("GetRepositoryByName: %v, %v", stale, err)
+	}
+
+	fresh := *stale
+	fresh.UpstreamProxyMode, fresh.UpstreamProxyURL = models.UpstreamProxyCustom, "https://proxy.corp.example:3129"
+	fresh.UpstreamProxyUsername, fresh.UpstreamProxyPasswordEnc = "svc", "enc-proxy"
+
+	if err := pg.UpdateRepositorySettings(ctx, &fresh, RepositorySettingsChange{WriteUpstreamProxy: true}); err != nil {
+		t.Fatalf("UpdateRepositorySettings (proxy): %v", err)
+	}
+
+	stale.Description = "changed later"
+	if err := pg.UpdateRepositorySettings(ctx, stale, RepositorySettingsChange{}); err != nil {
+		t.Fatalf("UpdateRepositorySettings (description): %v", err)
+	}
+
+	got, err := pg.GetRepositoryByName(ctx, repo.Name)
+	if err != nil || got == nil {
+		t.Fatalf("GetRepositoryByName: %v, %v", got, err)
+	}
+
+	if got.Description != "changed later" {
+		t.Errorf("description = %q, want the stale update's", got.Description)
+	}
+
+	if got.UpstreamProxyMode != models.UpstreamProxyCustom || got.UpstreamProxyURL != fresh.UpstreamProxyURL ||
+		got.UpstreamProxyUsername != "svc" || got.UpstreamProxyPasswordEnc != "enc-proxy" {
+		t.Errorf("proxy = %q %q %q %q, want the concurrent change kept",
+			got.UpstreamProxyMode, got.UpstreamProxyURL, got.UpstreamProxyUsername, got.UpstreamProxyPasswordEnc)
 	}
 }

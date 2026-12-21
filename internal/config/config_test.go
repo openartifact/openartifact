@@ -1432,7 +1432,7 @@ func TestProxyUpstreamCustomProxiesConfig(t *testing.T) {
 		{"empty", "", nil, false},
 		{"no scheme", "proxy.corp:3128", nil, true},
 		{"socks", "socks5://proxy.corp:1080", nil, true},
-		{"userinfo", "http://u:p@proxy.corp:3128", nil, true},
+		{"userinfo", "http://u:s3cret@proxy.corp:3128", nil, true},
 		{"path", "http://proxy.corp:3128/x", nil, true},
 		{"query", "http://proxy.corp:3128/?a=b", nil, true},
 		{"fragment", "http://proxy.corp:3128#f", nil, true},
@@ -1449,6 +1449,11 @@ func TestProxyUpstreamCustomProxiesConfig(t *testing.T) {
 			if tt.invalid {
 				if !errors.Is(err, errBadCustomProxy) {
 					t.Fatalf("Validate() = %v, want errBadCustomProxy", err)
+				}
+
+				// `openartifact verify` prints the error: a password stays out of it.
+				if strings.Contains(err.Error(), "s3cret") {
+					t.Errorf("Validate() = %v, which carries the password", err)
 				}
 
 				return

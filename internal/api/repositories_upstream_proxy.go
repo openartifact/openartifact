@@ -23,6 +23,8 @@ const (
 	errUpstreamProxyOther = "upstream_proxy_url, upstream_proxy_username and upstream_proxy_password " +
 		"are only valid with upstream_proxy_mode custom"
 	errUpstreamProxyList = "upstream_proxy_url is not allowed: it must match an entry of workers.proxyUpstreamCustomProxies"
+	errUpstreamProxyCred = "upstream proxy credentials need an https upstream_proxy_url; " +
+		"use https, or clear upstream_proxy_username and upstream_proxy_password"
 )
 
 // upstreamProxyInput is the upstream_proxy_* part of a create or update
@@ -86,18 +88,9 @@ func (h *RepositoriesHandler) applyUpstreamProxy(w http.ResponseWriter, repo *mo
 		return true
 	}
 
-	proxyURL := repo.UpstreamProxyURL
-	if in.url != nil {
-		proxyURL = strings.TrimSuffix(strings.TrimSpace(*in.url), "/")
-	}
-
-	if proxyURL == "" {
-		writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamProxyURL)
-		return false
-	}
-
-	if u, err := url.Parse(proxyURL); err != nil || !h.customProxies.Allows(u) {
-		writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamProxyList)
+	proxyURL, msg := h.customProxyURL(repo, in)
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, "validation_failed", msg)
 		return false
 	}
 
@@ -119,8 +112,35 @@ func (h *RepositoriesHandler) applyUpstreamProxy(w http.ResponseWriter, repo *mo
 		}
 	}
 
+	// Proxy-Authorization travels in the clear to a plain-http proxy (it is
+	// sent before the TLS session with the upstream starts).
+	if (username != "" || enc != "") && !netutil.IsHTTPSOrLoopbackURL(proxyURL) {
+		writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamProxyCred)
+		return false
+	}
+
 	repo.UpstreamProxyMode, repo.UpstreamProxyURL, repo.UpstreamProxyUsername, repo.UpstreamProxyPasswordEnc =
 		mode, proxyURL, username, enc
 
 	return true
+}
+
+// customProxyURL is the custom proxy URL repo ends up with after in (the stored
+// one unless in sets it), or the validation message refusing it: it is
+// required, and must be on the operator's allowlist.
+func (h *RepositoriesHandler) customProxyURL(repo *models.Repository, in upstreamProxyInput) (string, string) {
+	proxyURL := repo.UpstreamProxyURL
+	if in.url != nil {
+		proxyURL = strings.TrimSuffix(strings.TrimSpace(*in.url), "/")
+	}
+
+	if proxyURL == "" {
+		return "", errUpstreamProxyURL
+	}
+
+	if u, err := url.Parse(proxyURL); err != nil || !h.customProxies.Allows(u) {
+		return "", errUpstreamProxyList
+	}
+
+	return proxyURL, ""
 }

@@ -161,6 +161,15 @@ export function dropsStoredPassword(form: ProxyForm, repo: Repository): boolean 
   return originOf(form.upstreamUrl) !== originOf(repo.upstream_url ?? '') || form.upstreamUsername !== (repo.upstream_username ?? '')
 }
 
+/**
+ * The stored forward-proxy password is dropped on save: the custom proxy URL or username changed and no
+ * password was typed (the server drops a password set for another proxy or user).
+ */
+export function dropsStoredProxyPassword(form: ProxyForm, repo: Repository): boolean {
+  if (!repo.upstream_proxy_password_set || form.proxyMode !== 'custom' || form.proxyPassword !== '') return false
+  return form.proxyUrl.trim().replace(/\/$/, '') !== (repo.upstream_proxy_url ?? '') || form.proxyUsername !== (repo.upstream_proxy_username ?? '')
+}
+
 export type ProxyPatch = Partial<Pick<Repository, 'upstream_url' | 'upstream_username' | 'cache_ttl_seconds' | 'negative_cache_ttl_seconds' | 'max_stale_seconds' | 'min_age_hours' | 'blocked'>> & {
   upstream_password?: string
 } & UpstreamProxyFields
