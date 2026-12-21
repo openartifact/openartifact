@@ -104,6 +104,11 @@ func TestContractTrash(t *testing.T) {
 			out:     "Purged 5 trashed items of all repositories",
 		},
 		{
+			name: "empty repo name is refused, not widened",
+			args: []string{"trash", "purge", "--repo", "", "--all", "--yes"},
+			fail: "--repo must not be empty",
+		},
+		{
 			name: "empty the instance trash without yes fails non-interactively",
 			args: []string{"trash", "purge", "--all"}, fail: "--yes",
 		},

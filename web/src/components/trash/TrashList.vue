@@ -224,6 +224,8 @@ async function doEmpty(): Promise<void> {
     const res = await (props.repo ? emptyRepoTrash(props.repo) : emptyTrash())
     toasts.success(emptyTrashResultText(res.purged, res.remaining))
     emptyOpen.value = false
+    // Everything is gone: go back to the first page, keeping the filters.
+    query.setPage(1)
     await reload()
   } catch (err) {
     toasts.error(t('trash.emptyFailed'), err instanceof Error ? err.message : undefined)

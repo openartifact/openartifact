@@ -223,10 +223,15 @@ func trashPurgeCmd(a *app) *cobra.Command {
 
 	flagValues(cmd, "repo", a.repoNames())
 
-	cmd.Run = func(_ *cobra.Command, args []string) {
+	cmd.Run = func(cmd *cobra.Command, args []string) {
 		if len(args) == 2 {
 			trashPurge(a.client, args[0], args[1], *yes)
 			return
+		}
+
+		// An explicit empty --repo must not widen the purge to every repository.
+		if cmd.Flags().Changed("repo") && *repo == "" {
+			dief("%s", "--repo must not be empty")
 		}
 
 		trashEmpty(a.client, *repo, *all, *yes, a.outFmt)

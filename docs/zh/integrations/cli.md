@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 0f1edb143f86f8d777bdabe0a0acfc3c96992b6cef3f6914066076ef566ccd45 -->
+<!-- English source sha256: 7fd4544a50fb980000287098183562202f911470529ea47c45fb8214c51bf4a5 -->
 
 # CLI (`oa`)
 
@@ -114,7 +114,7 @@ CI 环境跳过登录:在 UI 里创建一个令牌并设置 `OA_SERVER` / `OA_TO
 |---|---|
 | `auth` | `login [--server URL] [--username U] [--password-stdin]`、`logout`、`whoami`、`passwd [--password-stdin]`(stdin:当前密码,然后新密码,每行一个)、`token list`、`token create --name N [--kind access\|deploy] [--username U] [--password-stdin]`、`token revoke <id> [--username U] [--password-stdin]` |
 | `repo` | `list`、`create <name> --format FMT [--description D] [--public] [--trash-retention-days N] [--immutable-releases] [--sign-packages]`(`--format` 必填;错误会列出所有格式)、`show <name>`、`update <name> [--description D] [--public[=false]] [--trash-retention-days N\|default] [--immutable-releases[=false]] [--sign-packages[=false]] [--merge-proxy-versions[=false]]`(只发送你传入的旗标;`--sign-packages` 用于托管 rpm 仓库;`--merge-proxy-versions` 用于组合仓库且仅管理员可用)、`delete <name> --confirm <name>`(见[删除仓库](#删除仓库))、`packages <name>`、`members <name>`(组合仓库的成员仓库) |
-| `trash` | `list [--repo NAME] [--kind K]`、`restore <kind> <id> [--repo NAME]`、`purge <kind> <id> [--yes]`、`purge --repo NAME --all [--yes]`(见[回收站](#回收站)) |
+| `trash` | `list [--repo NAME] [--kind K]`、`restore <kind> <id> [--repo NAME]`、`purge <kind> <id> [--yes]`、`purge [--repo NAME] --all [--yes]`(见[回收站](#回收站)) |
 | `artifact` | `list <repo>`、`upload <repo> <file>`、`delete <repo> <id>`(除非仓库保留期为 0,否则移入[回收站](../operations/trash.md)) |
 | `search` | `[--repo R] [--fmt F] [--limit N] <query>`(默认 limit 50;旗标放在查询之前) |
 | `user` *管理员* | `list`、`create --username U --email E [--password-stdin] [--full-name N]`、`show <id>`、`update <id> [--email E] [--full-name N] [--disabled[=false]]`、`delete <id>` |
@@ -203,7 +203,7 @@ oa trash purge --all --yes                     # empty the whole trash: items of
 - `list` 打印 `ID`、`KIND`、`REPOSITORY`、`NAME`、`VERSION`、`SIZE`、`DELETED_AT`、`DELETED_BY` 和 `PURGE_AT`(`--format json` 时是所有字段)。不带 `--repo` 时使用管理员端点;带 `--repo` 时使用仓库端点,它只需要该仓库的删除权限。`--kind` 按 kind 过滤(`repository`、`maven_artifact`、`npm_version`、`docker_manifest` 等;完整列表见[回收站](../operations/trash.md#类别))。
 - `restore <kind> <id>` 恢复一项,并用 `--format json` 打印它。冲突(路径或版本在此期间被重新发布,或仓库本身在回收站中)会以 1 退出并显示服务端的 `409` 消息。恢复仓库需要管理员端点(不带 `--repo`)。
 - `purge <kind> <id>` 立即永久删除该项。没有 `--yes` 时,它会在终端上要求确认,stdin 不是终端时拒绝运行。
-- `purge --repo NAME --all` 清空仓库的所有回收站项(`DELETE /api/v1/repositories/{name}/trash`),需要仓库 `manage` 权限而不是管理员;`--all` 要求 `--repo`,并且它要求同样的确认(`--yes` 跳过)。服务端每个请求最多清除 1000 项;CLI 重复直到不剩任何项,并打印总数。
+- `purge --repo NAME --all` 清空仓库的所有回收站项(`DELETE /api/v1/repositories/{name}/trash`),需要仓库 `manage` 权限而不是管理员。不带 `--repo` 的 `purge --all` 清空所有仓库的回收站(`DELETE /api/v1/trash`,仅管理员;只清除项,回收站中的仓库需用 `purge <kind> <id>` 逐个清除)。`--repo` 要求 `--all`,两者都要求同样的确认(`--yes` 跳过)。服务端每个请求最多清除 1000 项;CLI 重复直到不剩任何项,并打印总数。
 - `oa repo create|update --trash-retention-days N` 设置按仓库的保留期(`0` 立即删除,`update` 上的 `default` 回到服务端范围的设置);`--immutable-releases[=false]` 阻止删除或覆盖已发布版本。见[不可变发布](../operations/trash.md#不可变发布)。
 
 ### 复制与移动
