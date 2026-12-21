@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 1d4db07b269ec5c443def363d2b4df15b244405473c30f489d4c4a52e44ef5f4 -->
+<!-- English source sha256: 70c3c187a3dffbb168b289d23e4bdfc38761e1f234371518ec52f4179d152c89 -->
 
 # RBAC：用户、用户组与权限目标
 
@@ -35,6 +35,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `anonymous-read` | `.*`, `.*` | read | 当 `ALLOW_ANONYMOUS_READ` 打开时，供匿名调用方查询 |
 
 **“Admin” 不是一个标志位**：只要主体在仓库 `""` 和路径 `""` 上持有 `manage`，它就是管理员，也就是通过一个仓库过滤匹配一切、动作包含 `manage` 的目标获得的。`GET /api/v1/auth/me` 以 `is_admin` 报告这一点。
+
+### 在 Web UI 中管理目标
+
+**设置 > 权限** 列出每个目标以及它所指派给的用户和用户组。每一行有三个操作：
+
+- **编辑**更改目标的名称、过滤和动作（`PATCH /api/v1/permission-targets/{id}`）。`admin-all` 和 `anonymous-read` 没有编辑操作，服务器也会拒绝更改它们。
+- **管理指派**显示持有该目标的用户和用户组，并可以把它指派给另一个用户或用户组，或从某一个上收回（`/api/v1/permission-targets/{id}/assignments`）。移除使最后一个已启用的管理员成为管理员的那条指派会被拒绝。
+- **撤销**删除该目标。
+
+**设置 > 用户组** 的**权限目标**列显示指派给每个用户组的目标，**设置 > 用户** 的**直接权限**列显示直接指派给该用户本人的目标。用户列表不解析用户组授予的权限：用户还同时持有其所属用户组持有的一切。
 
 ## 一个请求需要哪个动作
 
@@ -101,7 +111,7 @@ curl -sS -X POST HOST/api/v1/permission-targets/<TARGET_ID>/assignments -H 'Auth
 
 - 它有名称和描述，但没有密码，也没有邮箱。它无法登录 Web UI，也不会出现在用户列表里。
 - 除此之外它表现得像用户：你可以把权限目标指派给它（`principal_type: "user"` 加上它的 id），它可以是用用户组的成员并持有[项目角色](projects.md)，它还拥有 API 令牌（`/api/v1/users/{id}/tokens`；deploy 令牌是有用的那种）。
-- 管理员在 `/api/v1/service-accounts` 或 **管理 > 服务账号** 下管理服务账号。创建、更改和删除分别审计为 `service_account.created`、`service_account.updated` 和 `service_account.deleted`。
+- 管理员在 `/api/v1/service-accounts` 或 **设置 > 服务账号** 下管理服务账号。创建、更改和删除分别审计为 `service_account.created`、`service_account.updated` 和 `service_account.deleted`。
 - 禁用它会让它的令牌立刻失效。删除它会移除它的令牌、指派、成员身份和[信任策略](../integrations/ci.md#免令牌-cioidc-令牌交换)。
 
 服务账号通常的用途是 [CI OIDC 信任策略](../integrations/ci.md#免令牌-cioidc-令牌交换)，它让 CI 作业无需存储的密钥就能获得一个短期令牌。
@@ -174,7 +184,7 @@ curl -sS -X POST HOST/api/v1/permission-targets/<TARGET_ID>/assignments -H 'Auth
 | `GET /api/v1/projects/{project}/repositories` | viewer+；分页（`page`、`limit`） |
 | `GET/POST /api/v1/projects/{project}/members`、`PATCH/DELETE /api/v1/projects/{project}/members/{user_id}` | 列出 viewer+，更改 maintainer+（见提权规则）；`POST` 接受 `user_id` 或精确的 `username`；`PATCH` 请求体 `{"role"}`；角色 `viewer`（默认）、`developer`、`maintainer`、`owner` |
 | `GET /api/v1/projects/{project}/groups`、`PUT/DELETE /api/v1/projects/{project}/groups/{group}` | 用户组授权；`{group}` 是用户组 id 或它的精确名称；`PUT` 请求体 `{"role":"viewer\|developer\|maintainer"}`；更改需要 maintainer+ |
-| `GET /api/v1/repositories/{name}/activity` | 对仓库的 read；读者看到制品事件（上传、删除、回收站、晋级、隔离、扫描），仓库管理员还能看到设置、清理和联邦事件以及按 actor 过滤；匿名调用方拿不到 actor 名称（[项目](projects.md#项目活动)） |
+| `GET /api/v1/repositories/{name}/activity` | 对仓库的 read；读者看到制品事件（上传、删除、回收站、晋级、隔离），仓库管理员还能看到设置、清理和联邦事件以及按 actor 过滤；匿名调用方拿不到 actor 名称（[项目](projects.md#项目活动)） |
 | `GET /api/v1/projects/{project}/activity` | viewer+；项目及其仓库的审计事件，keyset 分页，不含客户端地址（[项目](projects.md#项目活动)） |
 | `GET/PUT /api/v1/admin/projects/settings` | 管理员；`{"self_create": bool}` |
 
