@@ -268,6 +268,7 @@ Quarantine (`quarantined: true`) or approve (`quarantined: false`) the artifact 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `if_updated_at` | string (date-time) | no | The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`). |
 | `quarantined` | boolean | yes | - |
 
 **Responses**
@@ -278,6 +279,7 @@ Quarantine (`quarantined: true`) or approve (`quarantined: false`) the artifact 
 | `400` | Invalid body | - |
 | `403` | Admin access required | - |
 | `404` | Repository or scan not found | - |
+| `409` | The scan changed since `if_updated_at` | - |
 
 ### `POST /api/v1/repositories/{name}/secrets/scan`
 
@@ -430,6 +432,15 @@ Quarantine an artifact found in a secrets scan
 | `name` | path | string | yes | - |
 | `id` | path | string (uuid) | yes | - |
 
+**Request body** (required)
+
+`application/json`: object
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `if_updated_at` | string (date-time) | no | The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`). |
+| `quarantined` | boolean | yes | - |
+
 **Responses**
 
 | Status | Description | Body |
@@ -438,12 +449,13 @@ Quarantine an artifact found in a secrets scan
 | `400` | Invalid request | `application/json`: [Error](schemas.md#error) |
 | `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository or addressed resource not found | `application/json`: [Error](schemas.md#error) |
+| `409` | The scan changed since `if_updated_at` | - |
 
 ### `GET /api/v1/repositories/{name}/security/summary`
 
 Security summary of a repository, package or version
 
-Counts only: vulnerabilities by severity, license violations, secret findings, AI flags and whether a result is quarantined. It carries no finding ids, titles or other details, so it needs only read access to the repository: it is what viewers, developers and tokens that cannot list findings show. Narrow it to a package with `package_name` and to one version with `version`.
+Counts only: vulnerabilities by severity, license violations, secret findings, AI flags and whether a result is quarantined. It carries no finding ids, titles or other details, so it needs only read access to the repository: it is what viewers, developers and tokens that cannot list findings show. Narrow it to a package with `package_name` and to one version with `version`; add the manifest digests of a docker version with `digest` to count its image scans.
 
 **Security:** `bearerAuth` or `cookieAuth` or .
 
@@ -454,6 +466,7 @@ Counts only: vulnerabilities by severity, license violations, secret findings, A
 | `name` | path | string | yes | - |
 | `package_name` | query | string | no | Only this package. |
 | `version` | query | string | no | Only this version of the package; needs `package_name`. |
+| `digest` | query | array of string | no | Docker manifest digest whose results are counted too (repeatable, at most 32): an image is scanned from its SBOM under its manifest digest, not under a package and version. Items: pattern: `^sha256:[0-9a-f]{64}$`. |
 
 **Responses**
 
@@ -684,6 +697,7 @@ Quarantine (`quarantined: true`) or release (`quarantined: false`) the artifact 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `if_updated_at` | string (date-time) | no | The `updated_at` of the scan the decision is about. When the scan was decided on or scanned again since, nothing is changed and the answer is `409` (`scan_changed`). |
 | `quarantined` | boolean | yes | - |
 
 **Responses**
@@ -694,6 +708,7 @@ Quarantine (`quarantined: true`) or release (`quarantined: false`) the artifact 
 | `400` | Invalid body | - |
 | `403` | Admin access required | - |
 | `404` | Repository or scan not found | - |
+| `409` | The scan changed since `if_updated_at` | - |
 
 ### `GET /api/v1/security/exploit-feeds`
 

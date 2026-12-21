@@ -13,7 +13,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <p v-else-if="ctx.detail.value" class="text-sm text-muted">{{ t('artifact.overview.noDescription') }}</p>
       <ul class="mt-4 flex flex-wrap gap-x-8 gap-y-3" :aria-label="t('artifact.overview.glance')">
         <li v-for="g in glance" :key="g.tab">
-          <router-link :to="{ query: { tab: g.tab } }" class="flex min-h-11 flex-col justify-center hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
+          <router-link :to="{ query: { tab: g.tab, digest: route.query.digest } }" class="flex min-h-11 flex-col justify-center hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary">
             <span class="font-mono text-lg font-semibold tabular-nums">{{ g.value }}</span>
             <span class="text-xs text-muted">{{ g.label }}</span>
           </router-link>
@@ -83,6 +83,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { PencilIcon } from '@heroicons/vue/24/outline'
 import AppButton from '../AppButton.vue'
 import ListTable, { type ListColumn } from '../ui/ListTable.vue'
@@ -96,6 +97,7 @@ import { useToastStore } from '../../stores/toast'
 import { t } from '../../i18n'
 
 const ctx = useArtifactContext()
+const route = useRoute()
 const toasts = useToastStore()
 
 const KV_COLUMNS: ListColumn[] = [

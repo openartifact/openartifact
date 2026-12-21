@@ -6,9 +6,15 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"regexp"
+	"strings"
+	"time"
 
+	"github.com/openartifact/openartifact/internal/audit"
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/vuln"
 	"github.com/openartifact/openartifact/internal/webhook"
 )
 
@@ -65,10 +71,20 @@ func reviewQuarantine(quarantined bool, kind webhook.ScanKind, artifactID, pkg, 
 	}
 }
 
+// announceTimeout bounds announcing one scan, however many tags its image has:
+// a full audit buffer makes every event wait.
+const announceTimeout = 10 * time.Second
+
 // announceScan announces a stored vulnerability scan that reached a final
-// status: scan.completed, and vulnerability.found when it has findings.
+// status: scan.completed, and vulnerability.found when it has findings. The
+// audit events left once announceTimeout (or ctx) is over are dropped, but never
+// the first, so the findings are always mentioned.
 func (h *VulnHandler) announceScan(ctx context.Context, res *models.VulnScanResult) {
-	if h.publisher == nil {
+	ctx, cancel := context.WithTimeout(ctx, announceTimeout)
+	defer cancel()
+
+	auditLog := audit.Default()
+	if h.publisher == nil && (auditLog == nil || res.VulnCount == 0) {
 		return
 	}
 
@@ -78,21 +94,110 @@ func (h *VulnHandler) announceScan(ctx context.Context, res *models.VulnScanResu
 		return
 	}
 
-	s := webhook.ScanCompleted{
-		Repository: repo.Name, Format: repo.Format, RepoType: repo.RepoType,
-		ScanID: res.ID, Kind: webhook.ScanKindVulnerability, Status: res.ScanStatus,
-		ArtifactID: res.ArtifactID, Package: res.PackageName, Version: res.PackageVersion,
-		Counts: map[string]int{
-			"total": res.VulnCount, "critical": res.CriticalCount, "high": res.HighCount,
-			"medium": res.MediumCount, "low": res.LowCount,
-		},
+	if h.publisher != nil {
+		s := webhook.ScanCompleted{
+			Repository: repo.Name, Format: repo.Format, RepoType: repo.RepoType,
+			ScanID: res.ID, Kind: webhook.ScanKindVulnerability, Status: res.ScanStatus,
+			ArtifactID: res.ArtifactID, Package: res.PackageName, Version: res.PackageVersion,
+			Counts: map[string]int{
+				"total": res.VulnCount, "critical": res.CriticalCount, "high": res.HighCount,
+				"medium": res.MediumCount, "low": res.LowCount,
+			},
+		}
+
+		webhook.Emit(ctx, h.publisher, repo.ID, webhook.EventScanCompleted, webhook.ScanPayload(webhook.EventScanCompleted, s))
+
+		if vulnFindingStatus(res.ScanStatus) && res.VulnCount > 0 {
+			webhook.Emit(ctx, h.publisher, repo.ID, webhook.EventVulnerabilityFound,
+				webhook.ScanPayload(webhook.EventVulnerabilityFound, s))
+		}
 	}
 
-	webhook.Emit(ctx, h.publisher, repo.ID, webhook.EventScanCompleted, webhook.ScanPayload(webhook.EventScanCompleted, s))
-
-	if vulnFindingStatus(res.ScanStatus) && res.VulnCount > 0 {
-		webhook.Emit(ctx, h.publisher, repo.ID, webhook.EventVulnerabilityFound, webhook.ScanPayload(webhook.EventVulnerabilityFound, s))
+	if auditLog == nil || !vulnFindingStatus(res.ScanStatus) || res.VulnCount == 0 {
+		return
 	}
+
+	events := h.scanFindingEvents(ctx, repo, res)
+
+	for i, event := range events {
+		if i > 0 && ctx.Err() != nil {
+			h.log.Warnw("vuln scan: out of time recording the findings; activity events dropped",
+				"repository_id", repo.ID, "artifact_id", res.ArtifactID, "dropped", len(events)-i)
+
+			return
+		}
+
+		auditLog.Log(ctx, event)
+	}
+}
+
+// scanFindingEvents returns the audit events of a scan with findings: one per live tag of a scanned image, else one
+// for the artifact. An image without a live tag, or whose tags cannot be read, is recorded under its digest, so its
+// findings never go unmentioned. A tag's event names the digest too: the tag may move to another image later. The
+// message ends with it, and the web activity view reads it there (scannedDigest) to link the tag with that digest.
+func (h *VulnHandler) scanFindingEvents(ctx context.Context, repo *models.Repository, res *models.VulnScanResult) []audit.AuditEvent {
+	details := scanFindingDetails(res)
+	event := func(resourceType, resourceID, pkg, version, subject string) audit.AuditEvent {
+		return audit.AuditEvent{
+			Action: audit.ActionScanVulnDetected, ActorType: "system", Actor: "vulnerability-scanner",
+			RepositoryID: &repo.ID, ResourceType: &resourceType, ResourceID: &resourceID,
+			Details: details, Package: pkg, Version: version, Subject: subject,
+		}
+	}
+
+	if !strings.EqualFold(res.Ecosystem, vuln.ImageEcosystem) {
+		return []audit.AuditEvent{
+			event("artifact", res.ArtifactID, res.PackageName, res.PackageVersion, spaced(res.PackageName, res.PackageVersion)),
+		}
+	}
+
+	tags, err := h.db.ListDockerTagsByDigest(ctx, repo.ID, res.ArtifactID)
+	if err != nil {
+		h.log.Errorw("vuln scan: reading docker tags for activity; recording the digest",
+			"repository_id", repo.ID, "digest", res.ArtifactID, "error", err)
+	}
+
+	if err != nil || len(tags) == 0 {
+		return []audit.AuditEvent{event("docker_manifest", res.ArtifactID, "", "", res.ArtifactID)}
+	}
+
+	details += " in " + res.ArtifactID
+	events := make([]audit.AuditEvent, 0, len(tags))
+
+	for _, tag := range tags {
+		pkg := repo.Name
+		if tag.Image != "" {
+			pkg += "/" + tag.Image
+		}
+
+		events = append(events, event("docker_tag", tag.ID, pkg, tag.Name, spaced(pkg, tag.Name)))
+	}
+
+	return events
+}
+
+// spaced joins a package name and its version, which may be empty.
+func spaced(name, version string) string {
+	if version == "" {
+		return name
+	}
+
+	return name + " " + version
+}
+
+// scanFindingDetailsRe matches exactly what scanFindingEvents writes: counts and
+// the digest of a tagged image, no advisory. Only such a message is shown to readers (readerMessage).
+var scanFindingDetailsRe = regexp.MustCompile(
+	`\A\d+ vulnerabilit(?:y|ies) found \(\d+ critical, \d+ high, \d+ medium, \d+ low\)(?: in sha256:[0-9a-f]{64})?\z`)
+
+func scanFindingDetails(res *models.VulnScanResult) string {
+	noun := "vulnerabilities"
+	if res.VulnCount == 1 {
+		noun = "vulnerability"
+	}
+
+	return fmt.Sprintf("%d %s found (%d critical, %d high, %d medium, %d low)",
+		res.VulnCount, noun, res.CriticalCount, res.HighCount, res.MediumCount, res.LowCount)
 }
 
 // priorLicenseScan reads the stored license scan of an artifact before it is

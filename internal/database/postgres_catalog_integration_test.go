@@ -10,7 +10,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -129,6 +131,177 @@ func TestCatalogArtifactSecurity(t *testing.T) {
 
 	if _, ok := sec[f.ids["alpha@1.0.0"]]; ok {
 		t.Fatal("an unscanned row must have no entry")
+	}
+}
+
+func TestCatalogArtifactSecurityResolvesDockerTagDigest(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	db := pg.GetDB()
+	ctx := context.Background()
+	seed := newQuotaSeeder(t, pg, "catalog-docker", "docker")
+	repo := seed.repo
+	digest := "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	tagID := seed.queryID(`INSERT INTO docker_tags (repository_id, image, name, manifest_digest)
+		VALUES ($1, 'openartifact/oa-scanner', '20261214-4', $2) RETURNING id`, repo, digest)
+
+	job := seedScanJob(t, db, repo, digest, "vuln", "trivy", "completed", time.Now().UTC())
+	seedVulnResult(t, db, job, `[]`, 0, 1, 0, 0, false)
+
+	security, err := pg.ArtifactSecurity(ctx, repo, []string{tagID})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, ok := security[tagID]
+	if !ok || got.High != 1 || got.ScannedAt == nil || got.Quarantined {
+		t.Fatalf("docker tag security = %+v, ok=%v; want one high finding and scanned time", got, ok)
+	}
+}
+
+// A scan of an image can be recorded under its tag and under its digest: the
+// newest one gives the counts, but a clean one hides no quarantine of the other.
+func TestCatalogArtifactSecurityQuarantineOverTagAndDigest(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	db := pg.GetDB()
+	ctx := context.Background()
+	seed := newQuotaSeeder(t, pg, "catalog-quarantine", "docker")
+	now := time.Now().UTC()
+
+	result := map[string]string{
+		"vuln": `INSERT INTO vuln_results (scan_job_id, vulnerabilities, vuln_count, critical_count, high_count, medium_count,
+			low_count, quarantined) VALUES ($1, '[]', $2::int, 0, $2::int, 0, 0, $3)`,
+		"secret":  `INSERT INTO secret_results (scan_job_id, findings, finding_count, quarantined) VALUES ($1, '[]', $2::int, $3)`,
+		"license": `INSERT INTO license_results (scan_job_id, licenses, quarantined) VALUES ($1, array_fill('MIT'::text, ARRAY[$2::int]), $3)`,
+	}
+
+	// scan records a scan of path by scanner, created age ago.
+	scan := func(path, scanType, scanner string, age time.Duration, findings int, quarantined bool) {
+		job := seedScanJob(t, db, seed.repo, path, scanType, scanner, "completed", now.Add(-age))
+		seed.exec(`UPDATE scan_jobs SET created_at = $2 WHERE id = $1`, job, now.Add(-age))
+		seed.exec(result[scanType], job, findings, quarantined)
+	}
+
+	i := 0
+	// image tags a new image and returns the id of the tag and the digest.
+	image := func() (string, string) {
+		i++
+		digest := fmt.Sprintf("sha256:%064x", i)
+
+		return seed.queryID(`INSERT INTO docker_tags (repository_id, image, name, manifest_digest)
+			VALUES ($1, 'app', $2, $3) RETURNING id`, seed.repo, fmt.Sprintf("v%d", i), digest), digest
+	}
+
+	check := func(t *testing.T, tagID string, findings int64, scanType string, quarantined bool) {
+		t.Helper()
+
+		security, err := pg.ArtifactSecurity(ctx, seed.repo, []string{tagID})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		got := security[tagID]
+		if got.Quarantined != quarantined || (scanType == "vuln" && got.High != findings) ||
+			(scanType == "secret" && got.Secrets != findings) {
+			t.Fatalf("security = %+v, want quarantined=%t and %d findings", got, quarantined, findings)
+		}
+	}
+
+	for scanType := range result {
+		t.Run(scanType+" quarantined tag, newer clean digest", func(t *testing.T) {
+			tagID, digest := image()
+			scan(tagID, scanType, "a", time.Hour, 3, true)
+			scan(digest, scanType, "a", 0, 0, false)
+			check(t, tagID, 0, scanType, true)
+		})
+		t.Run(scanType+" quarantined digest, newer clean tag", func(t *testing.T) {
+			tagID, digest := image()
+			scan(digest, scanType, "a", time.Hour, 3, true)
+			scan(tagID, scanType, "a", 0, 0, false)
+			check(t, tagID, 0, scanType, true)
+		})
+		t.Run(scanType+" superseded job of one ref does not count", func(t *testing.T) {
+			tagID, digest := image()
+			scan(digest, scanType, "a", time.Hour, 3, true)
+			scan(digest, scanType, "b", 0, 1, false)
+			check(t, tagID, 1, scanType, false)
+		})
+	}
+}
+
+// The flagged filter keeps the images the list shows as flagged, whether their
+// scans are recorded under the tag, the digest or both.
+func TestCatalogRollupFlaggedImages(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	db := pg.GetDB()
+	ctx := context.Background()
+	seed := newQuotaSeeder(t, pg, "catalog-flagged", "docker")
+	now := time.Now().UTC()
+
+	tags := map[string]string{}
+	digests := map[string]string{}
+
+	for i, name := range []string{
+		"clean", "digest-high", "digest-low", "tag-high", "tag-high-digest-clean", "tag-quarantined-digest-clean", "unscanned",
+		"tag-high-digest-pending", "tag-high-tag-pending",
+	} {
+		digests[name] = fmt.Sprintf("sha256:%064x", i+1)
+		tags[name] = seed.queryID(`INSERT INTO docker_tags (repository_id, image, name, manifest_digest)
+			VALUES ($1, $2, 'v1', $3) RETURNING id`, seed.repo, name, digests[name])
+	}
+
+	scan := func(path string, age time.Duration, high, low int, quarantined bool) {
+		job := seedScanJob(t, db, seed.repo, path, "vuln", "osv", "completed", now.Add(-age))
+		seed.exec(`UPDATE scan_jobs SET created_at = $2 WHERE id = $1`, job, now.Add(-age))
+		seedVulnResult(t, db, job, `[]`, 0, high, 0, low, quarantined)
+	}
+
+	scan(digests["clean"], 0, 0, 0, false)
+	scan(digests["digest-high"], 0, 1, 0, false)
+	scan(digests["digest-low"], 0, 0, 1, false)
+	scan(tags["tag-high"], 0, 1, 0, false)
+	scan(tags["tag-high-digest-clean"], time.Hour, 1, 0, false)
+	scan(digests["tag-high-digest-clean"], 0, 0, 0, false)
+	scan(tags["tag-quarantined-digest-clean"], time.Hour, 0, 0, true)
+	scan(digests["tag-quarantined-digest-clean"], 0, 0, 0, false)
+
+	// A newer job without a result yet hides nothing: the list still shows the finding it has, under either key.
+	pending := func(path, scanner string) {
+		job := seedScanJob(t, db, seed.repo, path, "vuln", scanner, "pending", now)
+		seed.exec(`UPDATE scan_jobs SET completed_at = NULL WHERE id = $1`, job)
+	}
+
+	scan(tags["tag-high-digest-pending"], time.Hour, 1, 0, false)
+	pending(digests["tag-high-digest-pending"], "osv")
+	scan(tags["tag-high-tag-pending"], time.Hour, 1, 0, false)
+	pending(tags["tag-high-tag-pending"], "grype")
+
+	rows, total, err := pg.ListRepoPackageRollup(ctx, models.PackageRollupOptions{
+		RepoID: seed.repo, RepoFormat: "docker", Flagged: true, SortByName: true, Page: 1, Limit: 50,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+	for _, r := range rows {
+		got = append(got, strings.TrimPrefix(r.Name, "catalog-flagged/"))
+	}
+
+	want := []string{"digest-high", "tag-high", "tag-high-digest-pending", "tag-high-tag-pending", "tag-quarantined-digest-clean"}
+	if !slices.Equal(got, want) || total != len(want) {
+		t.Fatalf("flagged images = %v (total %d), want %v", got, total, want)
+	}
+
+	security, err := pg.ArtifactSecurity(ctx, seed.repo, slices.Collect(maps.Values(tags)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for name, id := range tags {
+		sec := security[id]
+		if shown := sec.Critical+sec.High+sec.Secrets > 0 || sec.Quarantined; shown != slices.Contains(got, name) {
+			t.Errorf("%s: the list shows flagged=%t, the filter %t", name, shown, !shown)
+		}
 	}
 }
 

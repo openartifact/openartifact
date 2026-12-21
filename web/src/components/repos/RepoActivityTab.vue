@@ -110,8 +110,8 @@ import StateBlock from '../ui/StateBlock.vue'
 import type { RepoActivityEntry } from '../../api/repositories'
 import { useRepoActivity } from '../../composables/useRepoActivity'
 import { actionLabel } from '../../lib/activity'
-import { artifactPath } from '../../lib/artifactPath'
-import { actionVisual, entryDetail, groupByDay, toneClasses, visibleCategories, type RepoActivityCategory } from '../../lib/repoActivity'
+import { subjectPath } from '../../lib/auditSubject'
+import { actionVisual, entryDetail, groupByDay, scannedDigest, toneClasses, visibleCategories, type RepoActivityCategory } from '../../lib/repoActivity'
 import { tDynamic, t } from '../../i18n'
 
 const props = defineProps<{
@@ -143,10 +143,13 @@ function subjectText(e: RepoActivityEntry): string {
   return s.version ? `${s.name} ${s.version}` : s.name
 }
 
-// Packages link to their artifact page; other subjects are plain text.
+// Packages link to their artifact page; other subjects, and an image named only by its digest, are plain text. A tag's
+// finding links with the digest it was found in, so the page tells when the tag points to another image by now.
 function subjectLink(e: RepoActivityEntry): string | null {
   const s = e.subject
-  return s?.kind === 'package' && s.name ? artifactPath(props.repo, s.name, s.version) : null
+  const path = s?.kind === 'package' ? subjectPath({ ...s, repository: props.repo }) : null
+  const digest = path ? scannedDigest(e) : null
+  return digest ? `${path}?digest=${encodeURIComponent(digest)}` : path
 }
 
 // Infinite scroll: the sentinel under the list loads the next page when it comes into view. Without

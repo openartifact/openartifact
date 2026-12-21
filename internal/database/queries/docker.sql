@@ -192,6 +192,13 @@ WHERE t.repository_id = $1 AND t.image = $2 AND t.name = $3
 SELECT t.id FROM docker_tags t
 WHERE t.repository_id = $1 AND t.image = $2 AND t.manifest_digest = $3 AND t.deleted_at IS NULL;
 
+-- name: ListDockerTagsByDigest :many
+-- The live tag names of every image in a repository that point at a manifest.
+SELECT id, repository_id, image, name, manifest_digest, created_at, updated_at
+FROM docker_tags
+WHERE repository_id = $1 AND manifest_digest = $2 AND deleted_at IS NULL
+ORDER BY image, name, id;
+
 -- name: DeleteDockerTag :exec
 DELETE FROM docker_tags WHERE repository_id = $1 AND image = $2 AND name = $3 AND deleted_at IS NULL;
 

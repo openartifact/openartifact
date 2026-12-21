@@ -8,9 +8,14 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/openartifact/openartifact/internal/audit"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/licensepolicy/policytest"
 	"github.com/openartifact/openartifact/internal/secrets"
@@ -23,6 +28,21 @@ type eventsDB struct{ *scanPolicyDB }
 
 func (db eventsDB) GetRepositoryByID(_ context.Context, id string) (*models.Repository, error) {
 	return &models.Repository{ID: id, Name: "repo", Format: "npm", RepoType: "hosted"}, nil
+}
+
+type dockerEventsDB struct {
+	eventsDB
+
+	tags []*models.DockerTag
+	err  error
+}
+
+func (db dockerEventsDB) GetRepositoryByID(_ context.Context, id string) (*models.Repository, error) {
+	return &models.Repository{ID: id, Name: "repo", Format: "docker", RepoType: "hosted"}, nil
+}
+
+func (db dockerEventsDB) ListDockerTagsByDigest(context.Context, string, string) ([]*models.DockerTag, error) {
+	return db.tags, db.err
 }
 
 // eventNames lists the events a publisher saw, in order.
@@ -97,6 +117,150 @@ func TestVulnScanEmitsScanEvents(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestVulnImageScanAuditsFindingsForEachLiveTag(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("a", 64)
+	rows := recordAudit(t)
+	db := dockerEventsDB{
+		eventsDB: eventsDB{newScanPolicyDB()},
+		tags: []*models.DockerTag{
+			{ID: "tag-1", Image: "openartifact/oa-scanner", Name: "20261214-4"},
+			{ID: "tag-2", Image: "openartifact/oa-scanner", Name: "stable"},
+			{ID: "tag-3", Name: "latest"},
+		},
+	}
+	h := &VulnHandler{db: db, log: newFixTestLogger(t)}
+
+	h.announceScan(t.Context(), &models.VulnScanResult{
+		RepositoryID: testRepoID, ArtifactID: digest,
+		Ecosystem: "docker", ScanStatus: "completed", VulnCount: 1, HighCount: 1,
+	})
+
+	got := rows()
+	if len(got) != 3 {
+		t.Fatalf("audit rows = %d, want one per live tag", len(got))
+	}
+
+	for i, row := range got {
+		if row.Action != audit.ActionScanVulnDetected || row.RepositoryID == nil || *row.RepositoryID != testRepoID ||
+			row.ResourceType == nil || *row.ResourceType != "docker_tag" {
+			t.Errorf("audit row %d = %+v", i, row)
+		}
+
+		details := parseAuditDetails(row.DetailsJSON)
+		pkg := "repo"
+		if db.tags[i].Image != "" {
+			pkg += "/" + db.tags[i].Image
+		}
+		subject := pkg
+		if db.tags[i].Name != "" {
+			subject += " " + db.tags[i].Name
+		}
+		if want := "1 vulnerability found (0 critical, 1 high, 0 medium, 0 low) in " + digest; details.Message != want {
+			t.Errorf("audit message %d = %q, want %q", i, details.Message, want)
+		}
+
+		if details.Package != pkg || details.Version != db.tags[i].Name || details.Subject != subject {
+			t.Errorf("audit details %d = %+v", i, details)
+		}
+	}
+}
+
+func TestVulnImageScanAuditsTheDigestWithoutReadableTags(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("a", 64)
+
+	for name, err := range map[string]error{"no live tag": nil, "tag lookup fails": errScannerBroke} {
+		t.Run(name, func(t *testing.T) {
+			rows := recordAudit(t)
+			h := &VulnHandler{db: dockerEventsDB{eventsDB: eventsDB{newScanPolicyDB()}, err: err}, log: newFixTestLogger(t)}
+
+			h.announceScan(t.Context(), &models.VulnScanResult{
+				RepositoryID: testRepoID, ArtifactID: digest, PackageName: digest,
+				Ecosystem: "docker", ScanStatus: "completed", VulnCount: 2, HighCount: 2,
+			})
+
+			got := rows()
+			if len(got) != 1 {
+				t.Fatalf("audit rows = %d, want one for the digest", len(got))
+			}
+
+			entry := resolveAuditEntries(t.Context(), noAuditNames{}, newFixTestLogger(t), got)[0]
+			if got[0].Action != audit.ActionScanVulnDetected || derefOr(got[0].ResourceID) != digest ||
+				entry.subject == nil || entry.subject.Kind != "package" || derefOr(entry.subject.Name) != digest || entry.subject.Version != "" {
+				t.Errorf("row = %+v, subject = %+v", got[0], entry.subject)
+			}
+		})
+	}
+}
+
+// stuckAuditStore is an audit store whose inserts never end before release.
+type stuckAuditStore struct{ release chan struct{} }
+
+func (s stuckAuditStore) InsertAuditLog(context.Context, *models.AuditLog) error {
+	<-s.release
+	return nil
+}
+
+// A full audit buffer makes every event wait; the events of one scan share one
+// time limit, also for an image with many tags.
+func TestAnnounceScanIsBoundedForManyTags(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := stuckAuditStore{release: make(chan struct{})}
+		l := audit.NewLogger(store, newFixTestLogger(t), nil, 1)
+		audit.SetDefault(l)
+
+		defer func() {
+			audit.SetDefault(nil)
+			close(store.release)
+			_ = l.Shutdown(context.Background())
+		}()
+
+		db := dockerEventsDB{eventsDB: eventsDB{newScanPolicyDB()}}
+		for i := range 100 {
+			db.tags = append(db.tags, &models.DockerTag{ID: strconv.Itoa(i), Name: strconv.Itoa(i)})
+		}
+
+		h := &VulnHandler{db: db, log: newFixTestLogger(t)}
+		start := time.Now()
+
+		// An import has no deadline of its own.
+		h.announceScan(context.Background(), &models.VulnScanResult{
+			RepositoryID: testRepoID, ArtifactID: "sha256:" + strings.Repeat("a", 64),
+			Ecosystem: "docker", ScanStatus: "completed", VulnCount: 1, HighCount: 1,
+		})
+
+		// The event under way when the time is up may still wait for its turn.
+		if took := time.Since(start); took < announceTimeout || took > announceTimeout+3*time.Second {
+			t.Errorf("announcing took %v, want about %v", took, announceTimeout)
+		}
+	})
+}
+
+// Findings are mentioned even when no time is left.
+func TestAnnounceScanAlwaysRecordsTheFirstEvent(t *testing.T) {
+	rows := recordAudit(t)
+	db := dockerEventsDB{eventsDB: eventsDB{newScanPolicyDB()}, tags: []*models.DockerTag{{ID: "1", Name: "a"}, {ID: "2", Name: "b"}}}
+	h := &VulnHandler{db: db, log: newFixTestLogger(t)}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	h.announceScan(ctx, &models.VulnScanResult{
+		RepositoryID: testRepoID, ArtifactID: "sha256:" + strings.Repeat("a", 64),
+		Ecosystem: "docker", ScanStatus: "completed", VulnCount: 1, HighCount: 1,
+	})
+
+	if got := rows(); len(got) != 1 {
+		t.Errorf("audit rows = %d, want 1", len(got))
+	}
+}
+
+// noAuditNames resolves no name, as for a subject with no row of its own.
+type noAuditNames struct{}
+
+func (noAuditNames) ResolveAuditNames(context.Context, models.AuditNameRefs) (*models.AuditNames, error) {
+	return models.NewAuditNames(), nil
 }
 
 func TestLicenseScanEmitsEvents(t *testing.T) {

@@ -1705,6 +1705,57 @@ func (q *Queries) ListDockerTagsAfter(ctx context.Context, arg ListDockerTagsAft
 	return items, nil
 }
 
+const listDockerTagsByDigest = `-- name: ListDockerTagsByDigest :many
+SELECT id, repository_id, image, name, manifest_digest, created_at, updated_at
+FROM docker_tags
+WHERE repository_id = $1 AND manifest_digest = $2 AND deleted_at IS NULL
+ORDER BY image, name, id
+`
+
+type ListDockerTagsByDigestParams struct {
+	RepositoryID   string `db:"repository_id" json:"repository_id"`
+	ManifestDigest string `db:"manifest_digest" json:"manifest_digest"`
+}
+
+type ListDockerTagsByDigestRow struct {
+	ID             string    `db:"id" json:"id"`
+	RepositoryID   string    `db:"repository_id" json:"repository_id"`
+	Image          string    `db:"image" json:"image"`
+	Name           string    `db:"name" json:"name"`
+	ManifestDigest string    `db:"manifest_digest" json:"manifest_digest"`
+	CreatedAt      time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at" json:"updated_at"`
+}
+
+// The live tag names of every image in a repository that point at a manifest.
+func (q *Queries) ListDockerTagsByDigest(ctx context.Context, arg ListDockerTagsByDigestParams) ([]ListDockerTagsByDigestRow, error) {
+	rows, err := q.db.Query(ctx, listDockerTagsByDigest, arg.RepositoryID, arg.ManifestDigest)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDockerTagsByDigestRow{}
+	for rows.Next() {
+		var i ListDockerTagsByDigestRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RepositoryID,
+			&i.Image,
+			&i.Name,
+			&i.ManifestDigest,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDockerTagsByRepo = `-- name: ListDockerTagsByRepo :many
 SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by
 FROM docker_tags t
