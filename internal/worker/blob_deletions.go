@@ -61,6 +61,14 @@ type BlobDeletionStats struct {
 	PendingBytes int64
 }
 
+// logFields are the pass counters as structured log fields.
+func (s BlobDeletionStats) logFields() []any {
+	return []any{
+		"deleted", s.Deleted, "kept", s.Kept, "held", s.Held, "failed", s.Failed,
+		"pending", s.Pending, "pendingBytes", s.PendingBytes,
+	}
+}
+
 // BlobDeletionSweeperStore is the part of the database BlobDeletionSweeper needs.
 type BlobDeletionSweeperStore interface {
 	BlobReferenceCount(ctx context.Context, sha256 string) (int, error)
@@ -146,21 +154,7 @@ func (w *BlobDeletionSweeper) runScheduled() {
 	}
 
 	if stats.Deleted > 0 || stats.Kept > 0 || stats.Failed > 0 {
-		w.log.Infow(
-			"blob deletion sweep finished",
-			"deleted",
-			stats.Deleted,
-			"kept",
-			stats.Kept,
-			"held",
-			stats.Held,
-			"failed",
-			stats.Failed,
-			"pending",
-			stats.Pending,
-			"pendingBytes",
-			stats.PendingBytes,
-		)
+		w.log.Infow("blob deletion sweep finished", stats.logFields()...)
 	}
 }
 
