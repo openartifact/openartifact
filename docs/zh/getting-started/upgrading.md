@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 30e35298cc83d34abb771b0ecd91fd13a6c56992c94f033ae50390b50bb82816 -->
+<!-- English source sha256: c93eace32f778ce708e388ed485c00b70e0d47daf4bd464bc5f5f5b2317e015c -->
 
 # 升级
 
@@ -230,6 +230,8 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 无。所有代理仓库都保持 `inherit` 模式,所以它们的上游请求与之前一样。
 
 - **Composer 策展规则匹配版本的每一种写法。** Composer 代理上针对 `1.1.0` 的规则现在也会挡住 `v1.1.0`、`1.1`、`1.1.0.0` 和 `1.1.0+build1`(Composer 把它们读作同一个版本),稳定性修饰符也不区分大小写。此前只挡住完全相同的写法,所以被阻止的版本换一种写法仍可安装。`allow` 规则同样变宽。参见[软件包策展](../repositories/hosted-proxy-group.md#软件包策展)。
+- 迁移 `045` 给 `group_package_owners` 加上可为空的 `sha256` 列,只改动目录(不重写表)。与 `042` 一样,它最多等待 5 秒获取锁。升级后每个 apk、deb、pacman 或 RPM 组合仓库的第一次完整重新生成,会把校验和一次性写入该组合仓库的每一行所有者记录。
+- **Debian 组合仓库单独添加新发行版。** 对组合仓库尚未发布的发行版的首次请求只生成该发行版;已发布的发行版保持原样,直到下一次后台重新生成([#637](https://github.com/openartifact/openartifact/issues/637))。后台重新生成发现组合仓库的锁被占用时,现在会等待正在运行的生成,而不是大约 20 秒后放弃。参见 [Deb、RPM 和 pacman 组合仓库](../repositories/hosted-proxy-group.md#debrpm-和-pacman-组合仓库)。
 - 迁移 `043` 给延迟删除队列 `blob_deletions` 加上 `size_bytes` 列（`NOT NULL DEFAULT 0`）。与 `042` 一样，它最多等待 5 秒获取锁。运行迁移时已在队列中的条目按 0 字节计，因为它们的大小已无从得知；宽限期只是最短等待时间，这类条目可能在队列里停留得更久（备份租约占用、删除失败后重试，或清扫器已关闭），不承诺移除期限。新条目会记录大小。
 - **存储页面显示待删除内容。** `GET /api/v1/admin/storage` 和 `/api/v1/admin/storage/primary` 返回 `pending_deletion`（`blob_count`、`size_bytes`），设置 > 存储后端把它显示在用量旁边，新指标 `openartifact_blob_deletions_pending_bytes` 导出字节数（[#645](https://github.com/openartifact/openartifact/issues/645)）。见[延迟删除 blob](../operations/storage.md#延迟删除-blob)。
 - 迁移 `042` 只是给仓库表加四列。它最多等待 5 秒获取锁;如果超过这个时间,新版本会在启动时以 `migration failed` 停止。请再次启动,如果再次发生,请在更空闲的时候启动。

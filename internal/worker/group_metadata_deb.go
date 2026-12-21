@@ -294,6 +294,45 @@ func (j *groupJob) buildDeb(ctx context.Context, extra, known []string) error {
 	return nil
 }
 
+// errDistUnreadable is returned when no member could be read for the
+// distribution a generation adds, so it has nothing to publish yet.
+var errDistUnreadable = errors.New("no member could be read for the distribution")
+
+// addDebDist generates dist alone, for a group whose index is published and
+// does not have it yet. The owners of the published distributions are pinned
+// (pinPublishedOwners): dist's files are claimed against them, so the files
+// they serve and the indexes listing them do not change.
+func (j *groupJob) addDebDist(ctx context.Context, dist string) error {
+	j.hostedNames = make(map[string]struct{})
+
+	hosted, err := j.loadHostedDeb(ctx)
+	if err != nil {
+		return err
+	}
+
+	if j.group.MergeProxyVersions {
+		j.hostedNames = nil
+	}
+
+	found, err := j.buildDebDist(ctx, dist, hosted)
+	if err != nil {
+		return err
+	}
+
+	if !found {
+		if j.partial {
+			return fmt.Errorf("group worker: %s/%s: %w", j.group.Name, dist, errDistUnreadable)
+		}
+
+		return group.ErrDistNotFound
+	}
+
+	j.dists = []string{dist}
+	j.addPublicKey()
+
+	return nil
+}
+
 // addPublicKey publishes the signing key clients import to verify the group.
 func (j *groupJob) addPublicKey() {
 	if j.signer == nil {
