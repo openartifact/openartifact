@@ -254,11 +254,10 @@ func (h *HTTPHandler) servePackage(w http.ResponseWriter, r *http.Request, repo 
 		return
 	}
 
-	h.DB.CountFileDownload(pkg.ID)
-
 	if h.TryPresign(w, r, presign.Blob{
 		SHA256: pkg.BlobKey, Size: pkg.SizeBytes, Filename: t.file, ContentType: "application/vnd.alpine.apk", Repository: repo,
 	}) {
+		h.DB.CountFileDownload(pkg.ID)
 		return
 	}
 
@@ -270,6 +269,8 @@ func (h *HTTPHandler) servePackage(w http.ResponseWriter, r *http.Request, repo 
 		return
 	}
 	defer base.CloseLog(blob, h.Log)
+
+	h.DB.CountFileDownload(pkg.ID)
 
 	writePackageHeaders(w, pkg, t.file)
 	w.WriteHeader(http.StatusOK)

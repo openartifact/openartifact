@@ -1310,10 +1310,11 @@ One package version with the metadata and dependencies its format stores. Format
 | `dependencies[].name` | string | yes | - |
 | `dependencies[].version` | string | no | Version requirement as the format writes it. |
 | `description` | string | no | - |
+| `download_count` | integer (int64) | no | Cumulative counted downloads of all files of this version. Omitted where downloads are not counted: only hosted APK, Cargo, Conda, Git LFS, Nix, NuGet, PyPI and Terraform repositories count them. Counts reach the database in batches, so a download shows after the next flush (5 seconds by default). |
 | `filename` | string | yes | - |
 | `files` | array of object | yes | All the files of this version (one per architecture, classifier or distribution), this one included; at most 200. |
 | `files[].arch` | string | yes | - |
-| `files[].download_count` | integer (int64) | no | Cumulative downloads of this file in hosted Conda and PyPI repositories. Omitted when not tracked. |
+| `files[].download_count` | integer (int64) | no | Cumulative counted downloads of this file. Omitted where downloads are not counted: only hosted APK, Cargo, Conda, Git LFS, Nix, NuGet, PyPI and Terraform repositories count them. |
 | `files[].filename` | string | yes | - |
 | `files[].id` | string (uuid) | yes | - |
 | `files[].sha256` | string | yes | - |
@@ -1321,6 +1322,7 @@ One package version with the metadata and dependencies its format stores. Format
 | `format` | string | yes | - |
 | `homepage` | string | no | - |
 | `id` | string (uuid) | yes | - |
+| `last_downloaded_at` | string (date-time) | no | When any file of this version was last downloaded (RFC 3339). Omitted where downloads are not counted, and while no download has been counted since this field exists. |
 | `latest_version` | string | yes | - |
 | `license` | string | no | - |
 | `md5` | string | no | Only for the formats that record it. |

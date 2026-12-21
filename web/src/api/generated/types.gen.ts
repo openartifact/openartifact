@@ -864,11 +864,19 @@ export type PackageDetail = {
         arch: string;
         size: number;
         /**
-         * Cumulative downloads of this file in hosted Conda and PyPI repositories. Omitted when not tracked.
+         * Cumulative counted downloads of this file. Omitted where downloads are not counted: only hosted APK, Cargo, Conda, Git LFS, Nix, NuGet, PyPI and Terraform repositories count them.
          */
         download_count?: number;
         sha256: string;
     }>;
+    /**
+     * Cumulative counted downloads of all files of this version. Omitted where downloads are not counted: only hosted APK, Cargo, Conda, Git LFS, Nix, NuGet, PyPI and Terraform repositories count them. Counts reach the database in batches, so a download shows after the next flush (5 seconds by default).
+     */
+    download_count?: number;
+    /**
+     * When any file of this version was last downloaded (RFC 3339). Omitted where downloads are not counted, and while no download has been counted since this field exists.
+     */
+    last_downloaded_at?: string;
     /**
      * Versions of the package this one belongs to.
      */

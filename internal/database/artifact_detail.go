@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/database/dbsqlc"
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -39,7 +40,7 @@ func (p *CatalogStore) GetRepoComponentDetail(ctx context.Context, repoID, id st
 	}
 
 	detail := &models.ComponentDetail{
-		ID: row.ID, Format: row.Format, Name: row.Name, Version: row.Version, Arch: row.Arch,
+		ID: row.ID, VersionID: row.VersionID, Format: row.Format, Name: row.Name, Version: row.Version, Arch: row.Arch,
 		Filename: row.Filename, SHA256: row.Sha256, SizeBytes: row.SizeBytes,
 		CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
 		Info: map[string]string{},
@@ -97,4 +98,23 @@ func (p *CatalogStore) GetRepoComponentDetail(ctx context.Context, repoID, id st
 	}
 
 	return detail, nil
+}
+
+// VersionDownloadStats totals the downloads of the listed live files of a
+// package version of repoID and finds the latest one. The totals are only as
+// current as the last flush of the batched download counter.
+func (p *CatalogStore) VersionDownloadStats(ctx context.Context, repoID, versionID string) (models.VersionDownloads, error) {
+	row, err := p.q.GetVersionDownloadStats(ctx, dbsqlc.GetVersionDownloadStatsParams{VersionID: versionID, RepoID: repoID})
+	if err != nil {
+		return models.VersionDownloads{}, fmt.Errorf("failed to get version download stats: %w", err)
+	}
+
+	out := models.VersionDownloads{Total: row.Downloads}
+
+	// sqlc types MAX(timestamptz) as any; the driver yields a time.Time, or nil when no file was downloaded.
+	if at, ok := row.LastDownloadedAt.(time.Time); ok {
+		out.LastDownloadedAt = &at
+	}
+
+	return out, nil
 }

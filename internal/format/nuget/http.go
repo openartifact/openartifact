@@ -748,15 +748,12 @@ func (h *HTTPHandler) handleDownloadPackage(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	// Count the download before the blob is opened or redirected to: a
-	// presigned response never reaches the streaming code below.
-	h.DB.CountFileDownload(pkg.ID)
-
 	if h.TryPresign(
 		w,
 		r,
 		presign.Blob{SHA256: pkg.BlobKey, Size: pkg.PackageSize, Filename: nupkgName(packageID, version), ContentType: "application/zip"},
 	) {
+		h.DB.CountFileDownload(pkg.ID)
 		return
 	}
 
@@ -769,6 +766,8 @@ func (h *HTTPHandler) handleDownloadPackage(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	defer func() { _ = rc.Close() }()
+
+	h.DB.CountFileDownload(pkg.ID)
 
 	w.Header().Set("Content-Type", "application/zip")
 	w.Header().Set("Content-Length", strconv.FormatInt(pkg.PackageSize, 10))

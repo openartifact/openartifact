@@ -258,10 +258,6 @@ func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Count the download before the blob is opened or redirected to: a
-	// presigned response never reaches the streaming code below.
-	h.DB.CountFileDownload(crate.ID)
-
 	if h.TryPresign(
 		w,
 		r,
@@ -272,6 +268,7 @@ func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 			ContentType: "application/octet-stream",
 		},
 	) {
+		h.DB.CountFileDownload(crate.ID)
 		return
 	}
 
@@ -284,6 +281,8 @@ func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = rc.Close() }()
+
+	h.DB.CountFileDownload(crate.ID)
 
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("ETag", `"`+crate.Checksum+`"`)

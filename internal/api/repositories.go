@@ -78,6 +78,7 @@ type RepositoriesStore interface {
 	collectOrphansAsyncStore
 	reclaimMetadataBlobsStore
 	CountFileDownload(fileID string)
+	VersionDownloadStats(ctx context.Context, repoID, versionID string) (models.VersionDownloads, error)
 	ArtifactSecurity(ctx context.Context, repoID string, artifactIDs []string) (map[string]models.ArtifactSecurity, error)
 	CreateProjectRepository(ctx context.Context, repo *models.Repository, memberIDs []string, maxRepositories int) error
 	CreateRepositoryWithMembers(ctx context.Context, repo *models.Repository, memberIDs []string) error
@@ -1988,10 +1989,6 @@ func (h *RepositoriesHandler) servePackageDownload(
 	blob *models.ComponentBlob,
 ) {
 	preflight := r.URL.Query().Get("preflight") == "true"
-	// Match native downloads, excluding the UI's filename lookup.
-	if !preflight && r.Method == http.MethodGet && tracksFileDownloads(repo, blob.Format) {
-		h.db.CountFileDownload(blob.ID)
-	}
 
 	reader, err := h.blobStore.Get(r.Context(), blob.SHA256)
 	if err != nil {
@@ -2002,6 +1999,11 @@ func (h *RepositoriesHandler) servePackageDownload(
 	}
 
 	defer func() { _ = reader.Close() }()
+
+	// Count once the blob is opened, as native downloads do, excluding the UI's filename lookup.
+	if !preflight && r.Method == http.MethodGet && tracksFileDownloads(repo, blob.Format) {
+		h.db.CountFileDownload(blob.ID)
+	}
 
 	w.Header().Set("Content-Type", downloadContentType(blob.MediaType))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -2024,9 +2026,18 @@ func (h *RepositoriesHandler) servePackageDownload(
 	}
 }
 
+// downloadCountedFormats are the formats whose hosted native handler counts every
+// complete download in package_files.download_count.
+//
+//nolint:gochecknoglobals // immutable lookup table
+var downloadCountedFormats = map[string]bool{
+	"apk": true, "cargo": true, "conda": true, "gitlfs": true,
+	"nix": true, "nuget": true, "pypi": true, "terraform": true,
+}
+
 // Only expose totals where the native and generic download paths both count files.
 func tracksFileDownloads(repo *models.Repository, format string) bool {
-	return repo.RepoType == repotype.Hosted && (format == "conda" || format == "pypi")
+	return repo.RepoType == repotype.Hosted && downloadCountedFormats[format]
 }
 
 // downloadContentType returns the blob's stored media type, or
