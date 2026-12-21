@@ -173,7 +173,7 @@ The answer is the one of `GET /api/v1/repositories/{name}/availability` (see [mi
 
 `get_sbom` returns the stored SBOM's `report_id`, `format`, `spec_version`, `generated_at`, `component_count` and its components (`name`, `version`, `purl`, `licenses`): at most `limit` of them (default 100, max 500), with `truncated: true` when the document has more. `format` is `cyclonedx`, `spdx-json`, `spdx3-json` or `spdx`; the newest stored one is used by default and `available_formats` lists the others. An artifact without a stored SBOM is a tool error: [generate one](../security/sbom.md) first. `get_licenses` takes the same `artifact_id` and never returns the scan's error text.
 
-`get_repository_activity` pages with `next_cursor`, passed back as `cursor`. The categories open to anyone who can read the repository are `uploads`, `deletions`, `trash`, `promotions` and `quarantine`. Asking for `cleanup`, `settings`, `curation` or `federation` without repository admin is a tool error. Without `category` you get every category you may see.
+`get_repository_activity` pages with `next_cursor`, passed back as `cursor`. The categories open to anyone who can read the repository are `uploads`, `deletions`, `trash`, `promotions`, `quarantine` and `scans`. Asking for `cleanup`, `settings`, `curation` or `federation` without repository admin is a tool error. Without `category` you get every category you may see.
 
 The three AI tools take the repository **UUID** (`repository_id`), not its name, and `artifact_id` is the package/component ID. They only produce results when AI analysis is enabled; see [AI analysis](ai-analysis.md).
 

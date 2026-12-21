@@ -158,8 +158,12 @@ type ProxyCacheEntry struct {
 	HitCount     int
 	LastHitAt    *time.Time
 	ExpiresAt    time.Time
-	CreatedAt    time.Time
-	UpdatedAt    time.Time
+	// Upstream is what the entry was fetched from. A write whose Upstream is no
+	// longer the repository's is dropped. It is not stored, so it is empty on
+	// an entry read back.
+	Upstream  ProxyUpstream
+	CreatedAt time.Time
+	UpdatedAt time.Time
 	// Origin is who caused the first fill; the zero value on a new entry means
 	// "no request" (a worker), nil on one read from a row cached before the
 	// origin was recorded.
@@ -167,6 +171,14 @@ type ProxyCacheEntry struct {
 	// LastDownloadedAt is when the file was last served, as of the throttled
 	// refresh (nil: never recorded).
 	LastDownloadedAt *time.Time
+}
+
+// ProxyUpstream is the upstream of a proxy repository: where it fetches from and
+// as whom. The password is the encrypted one, as stored.
+type ProxyUpstream struct {
+	URL         string
+	Username    string
+	PasswordEnc string
 }
 
 // Actor types of a ProxyCacheOrigin.

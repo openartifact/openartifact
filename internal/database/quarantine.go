@@ -6,7 +6,10 @@ package database
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/quarantine"
@@ -119,28 +122,86 @@ func (p *QuarantineStore) QuarantinedKeys(ctx context.Context, repoID string, ke
 	return out, nil
 }
 
-// QuarantineArtifact updates the quarantine status of an artifact.
-func (p *QuarantineStore) QuarantineArtifact(ctx context.Context, repoID, artifactID string, quarantined bool) error {
-	_, err := p.db.ExecContext(ctx, `
-		WITH target AS (
-			SELECT sr.id AS result_id, sj.id AS job_id
-			FROM secret_results sr
-			JOIN scan_jobs sj ON sj.id = sr.scan_job_id
-			JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
-			WHERE sj.scan_type = 'secret' AND ref.repository_id = $2 AND ref.artifact_path = $3
-		), upd1 AS (
-			UPDATE secret_results SET quarantined = $1
-			WHERE id = (SELECT result_id FROM target)
-			RETURNING id
+// SetSecretScanQuarantine sets the quarantined flag of exactly one secret scan
+// result (by ID, scoped to repoID), see setScanQuarantine. Returns
+// ErrSecretScanNotFound when nothing matched.
+func (p *QuarantineStore) SetSecretScanQuarantine(
+	ctx context.Context, repoID, id string, quarantined bool, unchangedSince *time.Time,
+) (*models.SecretScanResult, error) {
+	return setScanQuarantine(
+		ctx, p.core, setSecretQuarantineSQL, scanSecretResult, ErrSecretScanNotFound, repoID, id, quarantined, unchangedSince)
+}
+
+// ErrScanChanged is returned by a quarantine decision made on condition that the
+// scan is unchanged, when it was decided, scanned again or deleted meanwhile.
+var ErrScanChanged = errors.New("scan result changed meanwhile")
+
+// The statements of setScanQuarantine. The job row is the lock and the revision
+// of a decision: every decision and re-scan sets its updated_at (a trigger), so
+// a decision that repeats the current flag is a new revision too. Every writer of
+// both rows takes the job first (a re-scan's upsert, UpdateVulnScanResult, a
+// delete cascading from the job): the other order deadlocks with them.
+const (
+	setVulnQuarantineSQL = `
+		WITH job AS (
+			UPDATE scan_jobs sj SET updated_at = now()
+			FROM vuln_results res, artifact_refs ref
+			WHERE res.id = $2 AND sj.id = res.scan_job_id AND sj.scan_type = 'vuln'
+			  AND ref.id = sj.artifact_ref_id AND ref.repository_id = $1
+			  AND ($4::timestamptz IS NULL OR sj.updated_at = $4)
+			RETURNING sj.*
 		)
-		UPDATE scan_jobs SET updated_at = now() WHERE id = (SELECT job_id FROM target)`,
-		quarantined, repoID, artifactID,
-	)
-	if err != nil {
-		return fmt.Errorf("failed to quarantine artifact: %w", err)
+		UPDATE vuln_results vr SET quarantined = $3
+		FROM job sj JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
+		WHERE vr.scan_job_id = sj.id RETURNING ` + vulnResultColumns
+
+	setSecretQuarantineSQL = `
+		WITH job AS (
+			UPDATE scan_jobs sj SET updated_at = now()
+			FROM secret_results res, artifact_refs ref
+			WHERE res.id = $2 AND sj.id = res.scan_job_id AND sj.scan_type = 'secret'
+			  AND ref.id = sj.artifact_ref_id AND ref.repository_id = $1
+			  AND ($4::timestamptz IS NULL OR sj.updated_at = $4)
+			RETURNING sj.*
+		)
+		UPDATE secret_results sr SET quarantined = $3
+		FROM job sj JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
+		WHERE sr.scan_job_id = sj.id RETURNING ` + secretResultColumns
+
+	setLicenseQuarantineSQL = `
+		WITH job AS (
+			UPDATE scan_jobs sj SET updated_at = now()
+			FROM license_results res, artifact_refs ref
+			WHERE res.id = $2 AND sj.id = res.scan_job_id AND sj.scan_type = 'license'
+			  AND ref.id = sj.artifact_ref_id AND ref.repository_id = $1
+			  AND ($4::timestamptz IS NULL OR sj.updated_at = $4)
+			RETURNING sj.*
+		)
+		UPDATE license_results lr SET quarantined = $3, quarantine_approved = NOT $3
+		FROM job sj JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
+		WHERE lr.scan_job_id = sj.id RETURNING ` + licenseResultColumns
+)
+
+// setScanQuarantine stores a quarantine decision and returns the scan as that
+// decision left it, so its state and updated_at belong together. With
+// unchangedSince (the updated_at the caller saw) it stores nothing and returns
+// ErrScanChanged unless the scan still has that updated_at.
+func setScanQuarantine[T any](
+	ctx context.Context, p *core, query string, scan func(rowScanner) (*T, error), notFound error,
+	repoID, id string, quarantined bool, unchangedSince *time.Time,
+) (*T, error) {
+	result, err := scan(p.db.QueryRowContext(ctx, query, repoID, id, quarantined, unchangedSince))
+
+	switch {
+	case errors.Is(err, sql.ErrNoRows) && unchangedSince != nil:
+		return nil, ErrScanChanged
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, notFound
+	case err != nil:
+		return nil, fmt.Errorf("failed to set scan quarantine: %w", err)
 	}
 
-	return nil
+	return result, nil
 }
 
 // PackageVersionHolds reports the scan holds of the live files of one version of

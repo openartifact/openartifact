@@ -198,6 +198,27 @@ func (p *core) BeginTx(ctx context.Context) (Transaction, error) {
 	return &PostgresTx{tx: tx}, nil
 }
 
+// inTx runs fn in a transaction: it commits when fn returns nil and rolls back
+// when fn returns an error.
+func (p *core) inTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	if err := fn(tx); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit transaction: %w", err)
+	}
+
+	return nil
+}
+
 // Migrate runs database migrations.
 func (p *core) Migrate(ctx context.Context) error {
 	return NewMigrator(p.db).Apply(ctx)

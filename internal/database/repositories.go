@@ -7,6 +7,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/openartifact/openartifact/internal/curation"
@@ -132,43 +133,59 @@ func (p *RepositoryStore) UpdateRepository(ctx context.Context, repo *models.Rep
 	// Cached auth lookups must not outlive this write.
 	defer p.authCache.invalidate()
 
-	return updateRepositoryRow(ctx, p.db, repo, true)
-}
-
-// repoExecer is the part of *sql.DB and *sql.Tx the repository update needs.
-type repoExecer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	return p.inTx(ctx, func(tx *sql.Tx) error {
+		return updateRepositoryRow(ctx, tx, repo, true)
+	})
 }
 
 // updateRepositoryRow writes the settings of repo. When the upstream URL,
-// username or password of a proxy repository changes, the same statement drops
-// the repository's proxy cache rows (cached metadata and negative entries
+// username or password of a proxy repository changes, it also drops the
+// repository's proxy cache rows (cached metadata and negative entries
 // included): they describe the old upstream, and a 404 or a document it served
 // must not outlive the change. A repository that retains its cached files
 // keeps the rows of those files: they are permanent by the repository's own
 // setting, so only its negative entries are dropped. Cached blobs are
 // reclaimed by the blob cleanup.
+//
+// The row is locked first and the cache rows go in a statement of their own,
+// because a fetch from the old upstream may be storing its file right now
+// (UpsertProxyCacheEntry takes a share lock on the same row). One that came
+// first is committed when the lock is granted, and only a later statement sees
+// its row; one that comes after waits, finds the new upstream and writes
+// nothing.
+//
 // project_id is written only when writeProject is set: a settings update from a
 // stale snapshot must not revert a concurrent project transfer.
-func updateRepositoryRow(ctx context.Context, db repoExecer, repo *models.Repository, writeProject bool) error {
-	_, err := db.ExecContext(
+func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repository, writeProject bool) error {
+	var upstreamChanged bool
+
+	err := tx.QueryRowContext(
 		ctx,
-		`WITH old AS (
-			SELECT upstream_url, upstream_username, upstream_password_enc FROM repositories
-			 WHERE id = $14 AND deleted_at IS NULL
-		), upd AS (
-		UPDATE repositories SET description = $1, public = $2, repo_type = $3, upstream_url = NULLIF($4,''), upstream_username =
+		`SELECT upstream_url IS DISTINCT FROM NULLIF($2,'')
+		     OR upstream_username IS DISTINCT FROM NULLIF($3,'')
+		     OR upstream_password_enc IS DISTINCT FROM NULLIF($4,'')
+		   FROM repositories WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE`,
+		repo.ID,
+		repo.UpstreamURL,
+		repo.UpstreamUsername,
+		repo.UpstreamPasswordEnc,
+	).Scan(&upstreamChanged)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+
+	if err != nil {
+		return fmt.Errorf("failed to lock repository: %w", err)
+	}
+
+	if _, err := tx.ExecContext(
+		ctx,
+		`UPDATE repositories SET description = $1, public = $2, repo_type = $3, upstream_url = NULLIF($4,''), upstream_username =
 			NULLIF($5,''), upstream_password_enc = NULLIF($6,''), cache_ttl_seconds = $7, negative_cache_ttl_seconds = $8,
 			max_stale_seconds = $9, blocked = $10, project_id = CASE WHEN $20::boolean THEN $11 ELSE project_id END, trash_retention_days = $12,
 			immutable_releases = $13, presign_downloads = $15, merge_proxy_versions = $16, sign_packages = $17, updated_at = now(),
 			min_age_hours = $18, curation_mode = $19, honour_quay_expiry = $21, retain_cached_files = $22,
-			skip_metadata_only_findings = $23 WHERE id = $14 AND deleted_at IS NULL
-		) DELETE FROM proxy_cache_entries
-		 WHERE repository_id = $14
-		   AND NOT ($22::boolean AND blob_key IS NOT NULL)
-		   AND EXISTS (SELECT 1 FROM old WHERE old.upstream_url IS DISTINCT FROM NULLIF($4,'')
-		                                    OR old.upstream_username IS DISTINCT FROM NULLIF($5,'')
-		                                    OR old.upstream_password_enc IS DISTINCT FROM NULLIF($6,''))`,
+			skip_metadata_only_findings = $23 WHERE id = $14 AND deleted_at IS NULL`,
 		repo.Description,
 		repo.Public,
 		repo.RepoType,
@@ -192,9 +209,21 @@ func updateRepositoryRow(ctx context.Context, db repoExecer, repo *models.Reposi
 		repo.HonourQuayExpiry,
 		repo.RetainCachedFiles,
 		repo.SkipMetadataOnlyFindings,
-	)
-	if err != nil {
+	); err != nil {
 		return fmt.Errorf("failed to update repository: %w", err)
+	}
+
+	if !upstreamChanged {
+		return nil
+	}
+
+	if _, err := tx.ExecContext(
+		ctx,
+		`DELETE FROM proxy_cache_entries WHERE repository_id = $1 AND NOT ($2::boolean AND blob_key IS NOT NULL)`,
+		repo.ID,
+		repo.RetainCachedFiles,
+	); err != nil {
+		return fmt.Errorf("failed to clear the proxy cache: %w", err)
 	}
 
 	return nil

@@ -416,6 +416,7 @@ func backdateCRAN(t *testing.T, f *fixture, key string, d time.Duration) {
 	}
 
 	e.UpdatedAt = e.UpdatedAt.Add(-d)
+	e.Upstream = upstreamOf(f.repo)
 
 	if err := f.db.UpsertProxyCacheEntry(context.Background(), e); err != nil {
 		t.Fatal(err)
@@ -537,6 +538,7 @@ func expireCRAN(t *testing.T, f *fixture, key string) {
 	}
 
 	e.ExpiresAt = time.Now().Add(-time.Second)
+	e.Upstream = upstreamOf(f.repo)
 
 	if err := f.db.UpsertProxyCacheEntry(context.Background(), e); err != nil {
 		t.Fatal(err)
@@ -644,7 +646,7 @@ func TestCRAN_ConcurrentArchiveRefreshesShareOneFetch(t *testing.T) {
 	}
 
 	// Every request but the one fetching waits on the same flight.
-	key := f.repo.ID + "\x00" + f.svc.cranArchiveDoc(f.repo, "glue").key
+	key := flightKey(f.repo, f.svc.cranArchiveDoc(f.repo, "glue").key)
 	for deadline := time.Now().Add(5 * time.Second); ; {
 		f.svc.flights.mu.Lock()
 		fl := f.svc.flights.calls[key]

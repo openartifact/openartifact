@@ -131,10 +131,10 @@ func raReader() *auth.Principal {
 var raReaderActions = []string{
 	audit.ActionArtifactDeleted, audit.ActionArtifactPromoted, audit.ActionArtifactPurged, audit.ActionArtifactQuarantined,
 	audit.ActionArtifactReleased, audit.ActionArtifactRestored, audit.ActionArtifactUploaded, audit.ActionBundlePromoted,
-	audit.ActionRepositoryRestored,
+	audit.ActionRepositoryRestored, audit.ActionScanVulnDetected, audit.ActionScanVulnResolved,
 }
 
-func TestRepoActivityReaderSeesOnlyArtifactEvents(t *testing.T) {
+func TestRepoActivityReaderSeesArtifactAndScanEvents(t *testing.T) {
 	db := newRepoActivityDB()
 
 	code, body := serveRepoActivity(t, db, raReader(), "/api/v1/repositories/libs/activity")
@@ -221,6 +221,13 @@ func TestRepoActivityCategoryFilter(t *testing.T) {
 		t.Errorf("admin curation: status = %d, actions = %v", code, db.params.Actions)
 	}
 
+	db = newRepoActivityDB()
+	wantScans := []string{audit.ActionScanVulnDetected, audit.ActionScanVulnResolved}
+	if code, _ := serveRepoActivity(t, db, raReader(), "/api/v1/repositories/libs/activity?category=scans"); code != http.StatusOK ||
+		!slices.Equal(db.params.Actions, wantScans) {
+		t.Errorf("reader scans: status = %d, actions = %v", code, db.params.Actions)
+	}
+
 	if code, _ := serveRepoActivity(
 		t,
 		db,
@@ -297,6 +304,88 @@ func TestRepoActivityUnknownRepository(t *testing.T) {
 
 	if code, _ := serveRepoActivity(t, db, raAdmin(), "/api/v1/repositories/nope/activity"); code != http.StatusNotFound {
 		t.Errorf("status = %d, want 404", code)
+	}
+}
+
+// Rows of the OSV mirror name the advisories; they stay with the repository's
+// admins, also for rows stored before readers could see scan events.
+func TestRepoActivityReaderGetsNoAdvisories(t *testing.T) {
+	counts := scanFindingDetails(&models.VulnScanResult{VulnCount: 1, HighCount: 1})
+	inImage := counts + " in sha256:" + strings.Repeat("a", 64)
+	rows := []struct{ action, message, reader string }{
+		{audit.ActionScanVulnDetected, "OSV mirror: GHSA-aaaa-bbbb-cccc (HIGH), CVE-2026-1 (LOW)", ""},
+		{audit.ActionScanVulnResolved, "OSV mirror, no longer affected or withdrawn: GHSA-aaaa-bbbb-cccc", ""},
+		{audit.ActionScanVulnDetected, counts + ": GHSA-aaaa-bbbb-cccc", ""},
+		{audit.ActionScanVulnDetected, counts + "\nGHSA-aaaa-bbbb-cccc", ""},
+		{audit.ActionScanVulnDetected, counts, counts},
+		{audit.ActionScanVulnDetected, inImage, inImage},
+		{audit.ActionScanVulnDetected, inImage + " GHSA-aaaa-bbbb-cccc", ""},
+		{audit.ActionArtifactUploaded, "uploaded: lib 1.0", "uploaded: lib 1.0"},
+	}
+
+	db := newRepoActivityDB()
+	db.page.Logs = nil
+	resourceType := "artifact"
+
+	for _, row := range rows {
+		details, err := json.Marshal(map[string]string{"message": row.message, "package": "lib", "version": "1.0"})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		db.page.Logs = append(
+			db.page.Logs,
+			&models.AuditLog{ResourceType: &resourceType, Action: row.action, DetailsJSON: details, CreatedAt: activityCreated()},
+		)
+	}
+
+	maintainer := raReader()
+	maintainerID := "dddddddd-4444-4444-8444-dddddddddddd"
+	maintainer.UserID = &maintainerID
+	db.grants[maintainerID] = []*models.ProjectGrant{{ProjectID: raProjectID, Role: models.ProjectRoleMaintainer}}
+
+	callers := map[string]struct {
+		principal *auth.Principal
+		admin     bool
+	}{
+		"anonymous": {azAnon(), false}, "reader": {raReader(), false}, "maintainer": {maintainer, true}, "admin": {raAdmin(), true},
+	}
+
+	for name, caller := range callers {
+		for _, query := range []string{"", "?category=scans"} {
+			t.Run(name+query, func(t *testing.T) {
+				code, body := serveRepoActivity(t, db, caller.principal, "/api/v1/repositories/libs/activity"+query)
+				if code != http.StatusOK {
+					t.Fatalf("status = %d, body = %v", code, body)
+				}
+
+				entries, ok := body["data"].([]any)
+				if !ok || len(entries) != len(rows) {
+					t.Fatalf("data = %v, want %d entries", body["data"], len(rows))
+				}
+
+				for i, row := range rows {
+					want := row.reader
+					if caller.admin {
+						want = row.message
+					}
+
+					entry, ok := entries[i].(map[string]any)
+					if !ok {
+						t.Fatalf("data[%d] = %v, want an object", i, entries[i])
+					}
+
+					subject, ok := entry["subject"].(map[string]any)
+					if !ok {
+						t.Fatalf("data[%d].subject = %v, want an object", i, entry["subject"])
+					}
+
+					if entry["message"] != want || subject["name"] != "lib" {
+						t.Errorf("entry %d = %v, want message %q", i, entry, want)
+					}
+				}
+			})
+		}
 	}
 }
 

@@ -240,6 +240,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - 把它们逐个改为 `https`。删除凭据也适用于第一类,但不适用于其 registry 要求令牌的 docker 代理:它需要 `https` registry。
 - 包含此类代理的 apk、deb、pacman 或 rpm 组,在代理修复之前可能在其发布的索引中缺少该成员的包。修复代理后,检查每个这样的组的索引是否重新列出这些包。
 - 修改上游 URL 或凭据会清空代理的缓存,raw 代理的保留文件除外。请在缓存可以重新填充的时候做这项修改。
+- 滚动升级时,请等所有副本都运行新版本之后再修改上游 URL 或凭据。仍在运行旧版本的副本可能会缓存旧上游的文件,而该文件在升级完成后依然保留。
 
 **升级期间排队或运行中的漏洞扫描。** 除表中说明的情况外,你不需要重新启动它们:
 
@@ -263,6 +264,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - **镜像扫描不再丢失。** 在镜像扫描期间或所有扫描槽位都被占用时到达的 SBOM,之后会得到自己的一次扫描;被服务器停止中断的镜像扫描也是如此。一旦有空闲的扫描槽位,worker 就会启动这类扫描,并每 5 分钟查找一次遗留的扫描。
 - **上游凭据需要 `https`。** 创建带凭据且 `upstream_url` 为非回环地址 `http://` 的代理会被以 `400` 拒绝。发送了 `upstream_url`、`upstream_username` 或 `upstream_password` 并留下这种组合的更新也一样([#627](https://github.com/openartifact/openartifact/pull/627))。见[上游地址与凭据](../repositories/hosted-proxy-group.md#上游地址与凭据)。
 - **凭据不走明文 `http`。** 代理绝不会通过明文 `http` 把凭据或 registry 令牌发往非回环地址,重定向之后也一样。
+- **来自旧上游的下载不会被缓存。** 当代理的上游地址或凭据变更时,仍在使用旧设置进行的下载不再与使用新设置的请求共用,其文件也不会被缓存。
 
 ### 0.29.0
 

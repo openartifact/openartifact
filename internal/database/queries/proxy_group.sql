@@ -67,9 +67,21 @@ LIMIT sqlc.arg(max_keys)::int;
 -- fill of a row that already held a file (a renewal, a refetch) keeps the
 -- origin of the first one, and a legacy row stays unknown. The file is being
 -- served now, so last_downloaded_at starts at the fill.
+-- $16..$18 are the upstream the file came from: nothing is written (no row is
+-- returned) when the repository has another one by now. The share lock makes a
+-- write and an upstream change (updateRepositoryRow) wait for each other, so
+-- the change either sees this row and drops it or is seen here.
+WITH repo AS (
+    SELECT r.id FROM repositories r
+    WHERE r.id = $1
+      AND r.upstream_url IS NOT DISTINCT FROM NULLIF($16::text, '')
+      AND r.upstream_username IS NOT DISTINCT FROM NULLIF($17::text, '')
+      AND r.upstream_password_enc IS NOT DISTINCT FROM NULLIF($18::text, '')
+    FOR SHARE OF r
+)
 INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, content_type, status_code, size_bytes, hit_count, last_hit_at, expires_at,
                                  filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at)
-VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now())
+SELECT repo.id, $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now() FROM repo
 ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     blob_key = NULLIF($3, ''),
     content_type = NULLIF($4, ''),
@@ -86,17 +98,28 @@ ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     filled_user_agent = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_user_agent ELSE proxy_cache_entries.filled_user_agent END,
     last_downloaded_at = now(),
     updated_at = now()
-RETURNING id, created_at, updated_at;
+RETURNING proxy_cache_entries.id, proxy_cache_entries.created_at, proxy_cache_entries.updated_at;
 
 -- name: UpsertNegativeProxyCacheEntry :exec
 -- Records a 404 for a missing upstream path, but never lets one repository hold
 -- more than $4 live negative rows: a public proxy would otherwise store one
 -- row per unique path a reader probes. An existing row is always refreshed.
+-- Like UpsertProxyCacheEntry, it writes nothing when the upstream that answered
+-- ($5..$7) is no longer the repository's.
+WITH repo AS (
+    SELECT r.id FROM repositories r
+    WHERE r.id = $1
+      AND r.upstream_url IS NOT DISTINCT FROM NULLIF($5::text, '')
+      AND r.upstream_username IS NOT DISTINCT FROM NULLIF($6::text, '')
+      AND r.upstream_password_enc IS NOT DISTINCT FROM NULLIF($7::text, '')
+    FOR SHARE OF r
+)
 INSERT INTO proxy_cache_entries (repository_id, cache_key, status_code, size_bytes, hit_count, last_hit_at, expires_at)
-SELECT $1, $2, 404, 0, 0, now(), $3
-WHERE EXISTS (SELECT 1 FROM proxy_cache_entries WHERE repository_id = $1 AND cache_key = $2)
-   OR (SELECT count(*) FROM (SELECT 1 FROM proxy_cache_entries
-                             WHERE repository_id = $1 AND status_code = 404 AND expires_at > now()
+SELECT repo.id, $2, 404, 0, 0, now(), $3
+FROM repo
+WHERE EXISTS (SELECT 1 FROM proxy_cache_entries e WHERE e.repository_id = $1 AND e.cache_key = $2)
+   OR (SELECT count(*) FROM (SELECT 1 FROM proxy_cache_entries e
+                             WHERE e.repository_id = $1 AND e.status_code = 404 AND e.expires_at > now()
                              LIMIT $4) n) < $4
 ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     blob_key = NULL,
@@ -115,6 +138,9 @@ ON CONFLICT (repository_id, cache_key) DO UPDATE SET
 
 -- name: DeleteProxyCacheEntry :exec
 DELETE FROM proxy_cache_entries WHERE repository_id = $1 AND cache_key = $2;
+
+-- name: DeleteProxyCacheEntryByID :exec
+DELETE FROM proxy_cache_entries WHERE id = $1;
 
 -- name: DeleteExpiredProxyCacheEntries :execrows
 -- Cached files stay past their expiry for the repository's max_stale_seconds so

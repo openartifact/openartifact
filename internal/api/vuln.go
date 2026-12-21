@@ -43,6 +43,7 @@ type VulnStore interface {
 	GetRepositoryByID(ctx context.Context, id string) (*models.Repository, error)
 	GetDebPackageByID(ctx context.Context, id string) (*models.DebPackage, error)
 	GetDebianDistributionsByRepo(ctx context.Context, repoID string) ([]models.DebianDistribution, error)
+	ListDockerTagsByDigest(ctx context.Context, repoID, digest string) ([]*models.DockerTag, error)
 	GetProxyCacheProvenance(ctx context.Context, repoID string, id string) (*models.ProxyCacheProvenance, error)
 	GetVulnScanResult(ctx context.Context, repoID string, artifactID string) (*models.VulnScanResult, error)
 	GetVulnScanResultByScanner(ctx context.Context, repoID, artifactID, scanner string) (*models.VulnScanResult, error)
@@ -51,7 +52,12 @@ type VulnStore interface {
 	ListLicensePolicies(ctx context.Context, repoID string) ([]*models.LicensePolicy, error)
 	ListVulnScanOverview(ctx context.Context, params models.VulnScanListParams) (*models.VulnScanOverviewPage, error)
 	ListVulnScanResults(ctx context.Context, repoID string, vulnerableOnly bool) ([]*models.VulnScanResult, error)
-	SetVulnScanQuarantine(ctx context.Context, repoID string, id string, quarantined bool) error
+	SetVulnScanQuarantine(
+		ctx context.Context,
+		repoID, id string,
+		quarantined bool,
+		unchangedSince *time.Time,
+	) (*models.VulnScanResult, error)
 	UpdateVulnScanResult(ctx context.Context, result *models.VulnScanResult) error
 	UpdateVulnScanResultForAttempt(ctx context.Context, result *models.VulnScanResult) (bool, error)
 	RestoreVulnScanResultForAttempt(ctx context.Context, before *models.VulnScanResult, attemptID string) error
@@ -728,6 +734,9 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 		return false, nil
 	}
 
+	// Announced before onScanned on purpose: the events report the stored scan. With
+	// a full audit buffer this can hold back the onScanned work (Dependency-Track
+	// push, attestation) by up to announceTimeout plus the DB round trips, about 12s.
 	h.announceScan(persistCtx, scanResult)
 
 	if h.onScanned != nil && (scanResult.ScanStatus == "completed" || scanResult.ScanStatus == "partial") {
@@ -878,10 +887,12 @@ func (h *VulnHandler) handleQuarantine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	quarantined, ok := decodeQuarantineBody(w, r)
+	decision, ok := decodeQuarantineBody(w, r)
 	if !ok {
 		return
 	}
+
+	quarantined := decision.quarantined
 
 	if !requireUUID(w, id, "vuln scan") {
 		return
@@ -902,29 +913,9 @@ func (h *VulnHandler) handleQuarantine(w http.ResponseWriter, r *http.Request) {
 
 	// Quarantine exactly the addressed scan result; the artifact-wide helper
 	// would fail (multiple rows) when several scanners scanned the artifact.
-	if err := h.db.SetVulnScanQuarantine(ctx, repo.ID, id, quarantined); err != nil {
-		if errors.Is(err, database.ErrVulnScanNotFound) {
-			writeError(w, http.StatusNotFound, "not_found", "vuln scan not found")
-			return
-		}
-
-		h.log.Errorw("quarantine vuln artifact: db error", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
-
-		return
-	}
-
-	// Fetch updated result
-	updated, err := h.db.GetVulnScanResultByID(ctx, repo.ID, id)
+	updated, err := h.db.SetVulnScanQuarantine(ctx, repo.ID, id, quarantined, decision.unchangedSince)
 	if err != nil {
-		h.log.Errorw("quarantine vuln artifact: db error fetching updated result", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
-
-		return
-	}
-
-	if updated == nil {
-		writeError(w, http.StatusNotFound, "not_found", "vuln scan not found")
+		writeQuarantineError(w, h.log, err, database.ErrVulnScanNotFound, "vuln")
 		return
 	}
 
@@ -938,13 +929,31 @@ func (h *VulnHandler) handleQuarantine(w http.ResponseWriter, r *http.Request) {
 			quarantined, webhook.ScanKindVulnerability, updated.ArtifactID, updated.PackageName, updated.PackageVersion))
 	}
 
+	// The decision is committed: a failed read of the exploit signals must not
+	// answer it as failed, or the client, which takes back only the decisions it
+	// was answered (if_updated_at), could not undo it. The findings then carry
+	// the priority of their severity alone.
 	resp, err := h.scanResponse(ctx, updated)
 	if err != nil {
-		h.dbError(w, "quarantine vuln artifact: exploit signals", err)
-		return
+		h.log.Errorw("quarantine vuln artifact: exploit signals; answering without them", "error", err)
+
+		threshold := h.exploit.Threshold()
+		resp = vulnScanResultToMap(updated, unannotatedFindings(updated.Vulnerabilities, threshold), threshold)
 	}
 
 	writeJSON(w, http.StatusOK, resp)
+}
+
+// unannotatedFindings are vulns without exploit signals: each with the priority
+// of its severity.
+func unannotatedFindings(vulns []models.Vulnerability, threshold float64) []exploit.Vulnerability {
+	out := make([]exploit.Vulnerability, len(vulns))
+	for i, v := range vulns {
+		out[i] = exploit.Vulnerability{Vulnerability: v}
+		out[i].Priority = exploit.PriorityOf(v.Severity, v.CVSS, false, nil, threshold)
+	}
+
+	return out
 }
 
 // handleDeleteScan deletes a vulnerability scan result.

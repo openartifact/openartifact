@@ -283,6 +283,7 @@ func (s *Service) renewDigestEntry(ctx context.Context, repo *models.Repository,
 
 	renewed := *current
 	renewed.ExpiresAt = time.Now().Add(ttl)
+	renewed.Upstream = upstreamOf(repo)
 
 	if err := s.db.UpsertProxyCacheEntry(ctx, &renewed); err != nil {
 		s.log.Warnw("failed to renew docker digest cache entry", "repo", repo.Name, "path", entry.CacheKey, "error", err)
@@ -406,6 +407,7 @@ func (s *Service) revalidateOCITag(
 		entry := *prior
 		entry.ExpiresAt = now.Add(time.Duration(repo.CacheTTLSeconds) * time.Second)
 		entry.UpdatedAt = now
+		entry.Upstream = upstreamOf(repo)
 
 		if uerr := s.db.UpsertProxyCacheEntry(ctx, &entry); uerr != nil {
 			s.log.Errorw("failed to refresh proxy cache entry", "repo", repo.Name, "path", key, "error", uerr)
@@ -561,6 +563,7 @@ func (s *Service) storeOCI(
 
 	entry := &models.ProxyCacheEntry{
 		RepositoryID: repo.ID,
+		Upstream:     upstreamOf(repo),
 		CacheKey:     key,
 		BlobKey:      sum,
 		ContentType:  contentType,
