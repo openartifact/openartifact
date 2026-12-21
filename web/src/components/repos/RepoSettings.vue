@@ -15,7 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <FormField :label="t('repos.settings.description')" id="rl-description">
         <textarea id="rl-description" v-model="form.description" rows="2" :class="INPUT_CLASS" />
       </FormField>
-      <RepoDefaultsRows v-model="form" mode="edit" :is-admin="session.isAdmin" :policy="null" :candidates="candidates" :hosted="hostedNames" />
+      <RepoDefaultsRows v-model="form" mode="edit" :is-admin="session.isAdmin" :policy="null" :candidates="candidates" :hosted="hostedNames" :members-state="membersState" :catalog-ready="catalogReady" @retry-members="loadMembers" />
       <p v-if="saveError" role="alert" class="text-sm text-danger">{{ saveError }}</p>
       <div class="flex justify-end">
         <AppButton type="submit" :disabled="!dirty || !valid" :loading="saving">{{ saving ? t('common.saving') : t('common.save') }}</AppButton>
@@ -87,6 +87,7 @@ import {
   deleteRepository,
   getRepositoryUsage,
   listAllRepositories,
+  listRepoMembers,
   updateRepoMembers,
   updateRepository,
   type Repository,
@@ -113,6 +114,12 @@ const curates = computed(() => props.repo.repo_type === 'proxy' && (session.isAd
 // The attestation trust is read and written by the repository's admins (and global admins), docker repositories only.
 const trusts = computed(() => props.repo.format === 'docker' && (session.isAdmin || props.repo.permissions?.admin === true))
 
+// The complete member list of a group, null while unknown. The server leaves member_repos out of a response
+// when the caller may not see it or the lookup failed: absent is not empty, and saving a list built on an
+// empty guess would drop the existing members.
+const knownMembers = ref<string[] | null>(props.repo.repo_type === 'group' ? (props.repo.member_repos ?? null) : [])
+const membersState = ref<'ready' | 'loading' | 'failed'>(knownMembers.value === null ? 'loading' : 'ready')
+
 const form = ref(repoFormFrom(props.repo))
 const initial = ref(JSON.stringify(form.value))
 const dirty = computed(() => JSON.stringify(form.value) !== initial.value)
@@ -121,13 +128,41 @@ const valid = computed(() => formValid(form.value, '', false))
 const saving = ref(false)
 const saveError = ref('')
 
+// Bumped by every commit of a member list, so a members GET that finishes after a newer list is known
+// is dropped instead of overwriting it.
+let membersGeneration = 0
+
 function reset(repo: Repository): void {
-  form.value = repoFormFrom(repo)
+  // A response without member_repos keeps the list already known.
+  if (repo.repo_type === 'group' && repo.member_repos) {
+    membersGeneration++
+    knownMembers.value = [...repo.member_repos]
+    membersState.value = 'ready'
+  }
+  form.value = repoFormFrom({ ...repo, member_repos: knownMembers.value ?? undefined })
   initial.value = JSON.stringify(form.value)
 }
 watch(() => props.repo, reset)
 
+// Reads the complete list from the members route; the form's members are not touched by the user until then.
+async function loadMembers(): Promise<void> {
+  const generation = ++membersGeneration
+  membersState.value = 'loading'
+  try {
+    const names = (await listRepoMembers(props.repo.name)).map((m) => m.name)
+    if (generation !== membersGeneration) return
+    knownMembers.value = names
+    form.value = { ...form.value, members: [...names] }
+    initial.value = JSON.stringify({ ...JSON.parse(initial.value), members: names })
+    membersState.value = 'ready'
+  } catch {
+    if (generation === membersGeneration) membersState.value = 'failed'
+  }
+}
+
 const others = ref<Repository[]>([])
+// A failed catalog stays not ready: an empty list from a failure must not clear the deploy target.
+const catalogReady = ref(props.repo.repo_type !== 'group')
 const candidates = computed(() =>
   others.value.filter((r) => r.format === props.repo.format && r.repo_type !== 'group' && r.name !== props.repo.name).map((r) => r.name),
 )
@@ -153,8 +188,10 @@ async function loadUsage(): Promise<void> {
 onMounted(async () => {
   void loadUsage()
   if (props.repo.repo_type === 'group') {
+    if (knownMembers.value === null) void loadMembers()
     try {
       others.value = await listAllRepositories()
+      catalogReady.value = true
     } catch {
       others.value = []
     }
@@ -167,11 +204,22 @@ async function save(): Promise<void> {
   saveError.value = ''
   try {
     // The members go first: the deploy target sent with the settings must be one of them.
-    const before = props.repo.member_repos ?? []
-    const membersChanged = props.repo.repo_type === 'group' && form.value.members.join('\n') !== before.join('\n')
+    const before = knownMembers.value
+    // Members are only written once the complete list is known (the editor is locked until then).
+    const membersChanged = props.repo.repo_type === 'group' && before !== null && form.value.members.join('\n') !== before.join('\n')
     if (membersChanged) await updateRepoMembers(props.repo.name, form.value.members)
     let updated = await updateRepository(props.repo.name, buildUpdateBody(form.value, props.repo, { isAdmin: session.isAdmin }))
-    if (membersChanged) updated = { ...updated, member_repos: [...form.value.members] }
+    // The PATCH answer is the current list when it has one (even []); only when it omits the members,
+    // report the list this save stored or already knew.
+    if (props.repo.repo_type === 'group') {
+      const stored = updated.member_repos ?? (membersChanged ? [...form.value.members] : (before ?? undefined))
+      if (stored) {
+        membersGeneration++
+        knownMembers.value = [...stored]
+        membersState.value = 'ready'
+        updated = { ...updated, member_repos: [...stored] }
+      }
+    }
     toasts.success(t('rl.settings.saved'))
     emit('saved', updated)
   } catch (err) {

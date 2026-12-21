@@ -7,7 +7,7 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import RepoSettings from '../RepoSettings.vue'
-import type { Repository } from '../../../api/repositories'
+import { getRepository, type Repository } from '../../../api/repositories'
 import { useSessionStore, type User } from '../../../stores/session'
 import { useToastStore } from '../../../stores/toast'
 
@@ -327,7 +327,8 @@ describe('RepoSettings: group payload', () => {
     c.path === '/api/v1/repositories'
       ? json({ repositories: [repo({ name: 'a' }), repo({ name: 'b' }), repo({ name: 'c' })], total: 3 })
       : c.method === 'PATCH'
-        ? json(group())
+        ? // An answer without the members: the editor reports the list it stored.
+          json(group({ member_repos: undefined }))
         : c.method === 'PUT'
           ? json({ members: [] })
           : undefined
@@ -351,6 +352,32 @@ describe('RepoSettings: group payload', () => {
     expect(writes(calls).map((c) => `${c.method} ${c.path}`)).toEqual(['PUT /api/v1/repositories/all/members', 'PATCH /api/v1/repository/all'])
     expect(writes(calls)[0].body).toEqual({ member_repos: ['b', 'a', 'c'] })
     expect((w.emitted('saved')![0][0] as Repository).member_repos).toEqual(['b', 'a', 'c'])
+  })
+
+  it('a group loaded from GET /repository/{name} lists its members, and adding one keeps them in the PUT', async () => {
+    // The shape the server answers for a group: the members arrive as member_repos (#609).
+    const served = {
+      id: 'g1',
+      name: 'all',
+      format: 'npm',
+      repo_type: 'group',
+      description: '',
+      public: false,
+      project: 'system',
+      member_repos: ['b', 'a'],
+      created_at: '2026-01-01T00:00:00Z',
+      updated_at: '2026-01-01T00:00:00Z',
+    }
+    const calls = serve((c) => (c.path === '/api/v1/repository/all' && c.method === 'GET' ? json(served) : candidates()(c)))
+    const w = await mountSettings(await getRepository('all'))
+    const listed = () => w.findAll('[data-testid="members-selected"] li').map((li) => li.text())
+    expect(listed()).toHaveLength(2)
+    expect(listed()[0]).toContain('b')
+    expect(listed()[1]).toContain('a')
+
+    await w.findAll('[data-testid="members-available"] button')[0].trigger('click')
+    await save(w)
+    expect(writes(calls)[0].body).toEqual({ member_repos: ['b', 'a', 'c'] })
   })
 
   it('removing every member is saved as an empty list', async () => {
@@ -485,5 +512,111 @@ describe('RepoSettings: usage and deletion', () => {
     await flushPromises()
     expect(push).not.toHaveBeenCalled()
     expect(useToastStore().queue.map((t) => [t.level, t.description])).toEqual([['error', 'repository is locked']])
+  })
+})
+
+describe('RepoSettings: a group whose members are not in the response', () => {
+  const unknown = (over: Partial<Repository> = {}) => repo({ name: 'all', repo_type: 'group', ...over })
+  const members = (...names: string[]) => json({ members: names.map((name) => ({ id: name, name, format: 'npm', repo_type: 'hosted', priority: 0 })) })
+  const answer = (membersAnswer: () => Response) => (c: Call) =>
+    c.path === '/api/v1/repositories'
+      ? json({ repositories: [repo({ name: 'a' }), repo({ name: 'b' }), repo({ name: 'c' })], total: 3 })
+      : c.path === '/api/v1/repositories/all/members' && c.method === 'GET'
+        ? membersAnswer()
+        : c.method === 'PUT'
+          ? json({ members: [] })
+          : c.method === 'PATCH'
+            ? json(unknown())
+            : undefined
+  const selected = (w: VueWrapper) => w.findAll('[data-testid="members-selected"] li').map((li) => li.text())
+
+  it('loads the list from the members endpoint, so adding one keeps the existing members in the PUT', async () => {
+    const calls = serve(answer(() => members('b', 'a')))
+    const w = await mountSettings(unknown())
+    expect(calls.some((c) => c.method === 'GET' && c.path === '/api/v1/repositories/all/members')).toBe(true)
+    expect(selected(w)).toHaveLength(2)
+
+    await w.findAll('[data-testid="members-available"] button')[0].trigger('click')
+    await save(w)
+    expect(writes(calls)[0].body).toEqual({ member_repos: ['b', 'a', 'c'] })
+  })
+
+  it('locks member editing with a retry while the list cannot be loaded, and unlocks after a successful retry', async () => {
+    let healthy = false
+    const calls = serve(answer(() => (healthy ? members('a') : json({ error: 'boom' }, 500))))
+    const w = await mountSettings(unknown())
+    expect(w.find('[data-testid="members-unknown"]').exists()).toBe(true)
+    expect(w.find('[data-testid="members-available"]').exists()).toBe(false)
+    expect(w.find('[data-testid="members-selected"]').exists()).toBe(false)
+
+    await w.find('#rl-description').setValue('x')
+    await save(w)
+    expect(writes(calls).map((c) => c.method)).toEqual(['PATCH'])
+
+    healthy = true
+    await w.find('[data-testid="members-retry"]').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="members-unknown"]').exists()).toBe(false)
+    expect(selected(w)).toHaveLength(1)
+  })
+
+  it('keeps the known members when the settings answer leaves them out', async () => {
+    const calls = serve(answer(() => members('a')))
+    const w = await mountSettings(unknown({ member_repos: ['a'] }))
+    await w.find('#rl-description').setValue('x')
+    await save(w)
+    expect((w.emitted('saved')![0][0] as Repository).member_repos).toEqual(['a'])
+
+    // The parent adopts that answer; a later member edit still starts from the stored list.
+    await w.setProps({ repo: w.emitted('saved')![0][0] as Repository })
+    await w.findAll('[data-testid="members-available"] button')[0].trigger('click')
+    await save(w)
+    expect(writes(calls).find((c) => c.method === 'PUT')!.body).toEqual({ member_repos: ['a', 'b'] })
+  })
+
+  it('takes the member list of the settings answer over the one it knew', async () => {
+    // Another update added b since the editor loaded [a]: the PATCH answer has the current list.
+    serve((c) => (c.method === 'PATCH' ? json(unknown({ member_repos: ['a', 'b'] })) : answer(() => members('a'))(c)))
+    const w = await mountSettings(unknown({ member_repos: ['a'] }))
+    await w.find('#rl-description').setValue('x')
+    await save(w)
+    expect((w.emitted('saved')![0][0] as Repository).member_repos).toEqual(['a', 'b'])
+  })
+
+  it('drops a members GET that finishes after a newer list is known', async () => {
+    let finish!: (r: Response) => void
+    const late = new Promise<Response>((resolve) => (finish = resolve))
+    const calls = serve(answer(() => late as unknown as Response))
+    const w = await mountSettings(unknown())
+    // A repository answer with the list arrives first, and the user adds b.
+    await w.setProps({ repo: unknown({ member_repos: ['a'] }) })
+    await w.findAll('[data-testid="members-available"] button')[0].trigger('click')
+    finish(members('a'))
+    await flushPromises()
+    expect(selected(w)).toHaveLength(2)
+    await save(w)
+    expect(writes(calls).find((c) => c.method === 'PUT')!.body).toEqual({ member_repos: ['a', 'b'] })
+  })
+
+  it('keeps the deploy target when the catalog fails', async () => {
+    let finish!: (r: Response) => void
+    const late = new Promise<Response>((resolve) => (finish = resolve))
+    const calls = serve((c) => (c.path === '/api/v1/repositories' ? json({ error: 'boom' }, 500) : answer(() => late as unknown as Response)(c)))
+    const w = await mountSettings(unknown({ deploy_target: 'a' }))
+    finish(members('a', 'b'))
+    await flushPromises()
+    await w.find('#rl-description').setValue('x')
+    await save(w)
+    expect(writes(calls).find((c) => c.method === 'PATCH')!.body).toMatchObject({ deploy_target: 'a' })
+  })
+
+  it('keeps the list it knew when the parent passes a repository without members', async () => {
+    const calls = serve(answer(() => members()))
+    const w = await mountSettings(unknown({ member_repos: ['a'] }))
+    await w.setProps({ repo: unknown({ description: 'fresh' }) })
+    expect(selected(w)).toHaveLength(1)
+    await w.findAll('[data-testid="members-available"] button')[0].trigger('click')
+    await save(w)
+    expect(writes(calls).find((c) => c.method === 'PUT')!.body).toEqual({ member_repos: ['a', 'b'] })
   })
 })

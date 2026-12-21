@@ -76,6 +76,11 @@ type repoCreateMockDB struct {
 	created   *models.Repository
 }
 
+// ListGroupMemberNames is not exercised by the tests: no group has members.
+func (*repoCreateMockDB) ListGroupMemberNames(context.Context, []string) (map[string][]string, error) {
+	return nil, nil
+}
+
 // GetProject is not exercised by the tests.
 func (*repoCreateMockDB) GetProject(context.Context, string) (*models.Project, error) {
 	return nil, errNotImplemented
