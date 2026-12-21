@@ -691,7 +691,7 @@ func TestReclaimMetadataBlobKeepsBytesOfARunningBackupsBlob(t *testing.T) {
 	// metadata worker reclaims the same content (no row, no reference left).
 	r.remove(sha)
 
-	if err := storage.ReclaimMetadataBlob(ctx, r.pg, r.store, sha); err != nil {
+	if err := storage.ReclaimMetadataBlob(ctx, r.pg, r.store, sha, 0); err != nil {
 		t.Fatalf("ReclaimMetadataBlob: %v", err)
 	}
 
@@ -731,7 +731,7 @@ func TestReclaimMetadataBlobKeepsBytesReferencedAgain(t *testing.T) {
 		t.Fatalf("insert repository_metadata: %v", err)
 	}
 
-	if err := storage.ReclaimMetadataBlob(ctx, r.pg, r.store, sha); err != nil {
+	if err := storage.ReclaimMetadataBlob(ctx, r.pg, r.store, sha, 0); err != nil {
 		t.Fatalf("ReclaimMetadataBlob: %v", err)
 	}
 
@@ -750,7 +750,7 @@ func TestReclaimMetadataBlobLeavesAnUnreferencedBlobsRowIntact(t *testing.T) {
 
 	sha := r.upload("metadata identical to a raw upload")
 
-	if err := storage.ReclaimMetadataBlob(ctx, r.pg, r.store, sha); err != nil {
+	if err := storage.ReclaimMetadataBlob(ctx, r.pg, r.store, sha, 0); err != nil {
 		t.Fatalf("ReclaimMetadataBlob: %v", err)
 	}
 

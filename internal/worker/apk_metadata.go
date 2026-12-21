@@ -256,7 +256,9 @@ func (w *ApkMetadataWorker) commit(ctx context.Context, repoID string, blobs map
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	oldSHA, err := listApkMetadata(ctx, tx, repoID)
+	oldSHA, oldSize, err := snapshotMetadata(ctx, tx, "apk worker", func() (map[string]string, error) {
+		return listApkMetadata(ctx, tx, repoID)
+	})
 	if err != nil {
 		return err
 	}
@@ -311,7 +313,7 @@ func (w *ApkMetadataWorker) commit(ctx context.Context, repoID string, blobs map
 	}
 
 	w.blobs().ensure(ctx, repoID, changed, newSHA, func(path, sum string) map[string]string { return apkBlobAttrs(repoID, path, sum) })
-	w.blobs().reclaim(ctx, reclaim)
+	w.blobs().reclaim(ctx, reclaim, oldSize)
 
 	w.log.Infow("apk metadata regeneration complete", "repo_id", repoID, "indexes", len(blobs), "packages", packages)
 

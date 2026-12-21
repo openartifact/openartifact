@@ -1856,13 +1856,13 @@ func (h *RepositoriesHandler) softDeleteRepository(ctx context.Context, repo *mo
 func (h *RepositoriesHandler) hardDeleteRepository(ctx context.Context, w http.ResponseWriter, repo *models.Repository) bool {
 	// The generated-metadata blobs are only reachable through the rows the
 	// cascade is about to remove, so note them first.
-	var metadataSHAs []string
+	var metadataBlobs []models.MetadataBlobRef
 
 	if metas, err := h.db.GetRepoMetadataByRepo(ctx, repo.ID); err != nil {
 		h.log.Warnw("delete repository: listing metadata blobs failed; they will leak", "repository", repo.Name, "error", err)
 	} else {
 		for _, m := range metas {
-			metadataSHAs = append(metadataSHAs, m.BlobSHA256)
+			metadataBlobs = append(metadataBlobs, models.MetadataBlobRef{SHA256: m.BlobSHA256, Size: m.BlobSize})
 		}
 	}
 
@@ -1878,7 +1878,7 @@ func (h *RepositoriesHandler) hardDeleteRepository(ctx context.Context, w http.R
 		return false
 	}
 
-	reclaimMetadataBlobs(context.WithoutCancel(ctx), h.db, h.blobStore, h.log, repo.Name, metadataSHAs)
+	reclaimMetadataBlobs(context.WithoutCancel(ctx), h.db, h.blobStore, h.log, repo.Name, metadataBlobs)
 
 	return true
 }
@@ -1898,15 +1898,17 @@ func reclaimMetadataBlobs(
 	store storage.BlobStore,
 	log *logger.Logger,
 	repo string,
-	shas []string,
+	blobs []models.MetadataBlobRef,
 ) {
 	if store == nil {
 		return
 	}
 
-	for _, sha := range slices.Compact(slices.Sorted(slices.Values(shas))) {
-		if err := storage.ReclaimMetadataBlob(ctx, db, store, sha); err != nil {
-			log.Warnw("delete repository: reclaiming metadata blob failed", "repository", repo, "sha256", sha, "error", err)
+	sorted := slices.SortedFunc(slices.Values(blobs), func(a, b models.MetadataBlobRef) int { return strings.Compare(a.SHA256, b.SHA256) })
+
+	for _, ref := range slices.CompactFunc(sorted, func(a, b models.MetadataBlobRef) bool { return a.SHA256 == b.SHA256 }) {
+		if err := storage.ReclaimMetadataBlob(ctx, db, store, ref.SHA256, ref.Size); err != nil {
+			log.Warnw("delete repository: reclaiming metadata blob failed", "repository", repo, "sha256", ref.SHA256, "error", err)
 		}
 	}
 }

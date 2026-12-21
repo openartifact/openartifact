@@ -127,16 +127,18 @@ func TestSafeDeleteBlobDefersByteRemovalToTheQueue(t *testing.T) {
 type enqueueDB struct {
 	queued []string
 	scopes []string
+	sizes  []int64
 	err    error
 }
 
-func (d *enqueueDB) EnqueueBlobDeletion(_ context.Context, sha, scope string) error {
+func (d *enqueueDB) EnqueueBlobDeletionSized(_ context.Context, sha, scope string, size int64) error {
 	if d.err != nil {
 		return d.err
 	}
 
 	d.queued = append(d.queued, sha)
 	d.scopes = append(d.scopes, scope)
+	d.sizes = append(d.sizes, size)
 
 	return nil
 }
@@ -147,11 +149,11 @@ func TestDiscardUnreferencedBytes(t *testing.T) {
 	t.Run("queue present: bytes are queued, never removed at once", func(t *testing.T) {
 		db, store := &enqueueDB{}, &deleteRecorder{}
 
-		if err := DiscardUnreferencedBytes(context.Background(), db, store, sha); err != nil {
+		if err := DiscardUnreferencedBytes(context.Background(), db, store, sha, 42); err != nil {
 			t.Fatal(err)
 		}
 
-		if len(db.queued) != 1 || db.queued[0] != sha || db.scopes[0] != database.BlobDeletionScopeAll {
+		if len(db.queued) != 1 || db.queued[0] != sha || db.scopes[0] != database.BlobDeletionScopeAll || db.sizes[0] != 42 {
 			t.Errorf("queued = %v scopes = %v", db.queued, db.scopes)
 		}
 
@@ -163,7 +165,7 @@ func TestDiscardUnreferencedBytes(t *testing.T) {
 	t.Run("queue failure is reported and bytes survive", func(t *testing.T) {
 		db, store := &enqueueDB{err: errors.New("db down")}, &deleteRecorder{}
 
-		if err := DiscardUnreferencedBytes(context.Background(), db, store, sha); err == nil {
+		if err := DiscardUnreferencedBytes(context.Background(), db, store, sha, 42); err == nil {
 			t.Fatal("expected an error")
 		}
 
@@ -175,7 +177,7 @@ func TestDiscardUnreferencedBytes(t *testing.T) {
 	t.Run("no queue: bytes deleted directly", func(t *testing.T) {
 		store := &deleteRecorder{}
 
-		if err := DiscardUnreferencedBytes(context.Background(), &orphanDB{}, store, sha); err != nil {
+		if err := DiscardUnreferencedBytes(context.Background(), &orphanDB{}, store, sha, 0); err != nil {
 			t.Fatal(err)
 		}
 
@@ -187,7 +189,7 @@ func TestDiscardUnreferencedBytes(t *testing.T) {
 	t.Run("no queue: store failure is reported", func(t *testing.T) {
 		store := &deleteRecorder{failOn: sha}
 
-		if err := DiscardUnreferencedBytes(context.Background(), &orphanDB{}, store, sha); err == nil {
+		if err := DiscardUnreferencedBytes(context.Background(), &orphanDB{}, store, sha, 0); err == nil {
 			t.Fatal("expected an error")
 		}
 	})

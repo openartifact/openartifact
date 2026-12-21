@@ -8,6 +8,8 @@ package worker
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -201,5 +203,74 @@ func TestMavenRegenerateIsScopedToItsArtifact(t *testing.T) {
 
 	if got := s.metadataXML(repoID, "g/two/maven-metadata.xml"); !strings.Contains(got, "<release>2.0</release>") {
 		t.Errorf("a neighbouring artifact's metadata was damaged:\n%s", got)
+	}
+}
+
+// pendingDeletionSize returns the size_bytes recorded for sha in the deferred
+// deletion queue and whether it is queued at all.
+func (s *cleanupSeed) pendingDeletionSize(sha string) (int64, bool) {
+	s.t.Helper()
+
+	var size int64
+
+	err := s.pg.GetDB().QueryRowContext(context.Background(),
+		`SELECT size_bytes FROM blob_deletions WHERE sha256 = $1`, sha).Scan(&size)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, false
+	}
+
+	if err != nil {
+		s.t.Fatal(err)
+	}
+
+	return size, true
+}
+
+// A generated metadata blob has no blobs row and its repository_metadata row is
+// replaced (or pruned) before the blob is reclaimed, so the deferred-deletion
+// queue must get the size the worker read from the old row, not 0.
+func TestMavenReclaimRecordsSizeOfReplacedAndPrunedMetadata(t *testing.T) {
+	s := newCleanupSeed(t)
+	ctx := context.Background()
+
+	repoID := s.repo("maven-pending-size")
+	w := NewMavenMetadataWorker(s.pg, s.blobs, s.pg.GetDB(), testLogger(t), nil)
+
+	defer w.Stop()
+
+	rel10, _ := s.mvn(repoID, mvnRow{artifact: "a", version: "1.0", ext: "jar", ageDays: 5})
+
+	if err := w.regenerate(ctx, repoID, "g", "a"); err != nil {
+		t.Fatal(err)
+	}
+
+	first, _ := s.pg.GetRepoMetadataByPath(ctx, repoID, "g/a/maven-metadata.xml")
+	if first == nil || first.BlobSize <= 0 {
+		t.Fatalf("seed metadata row = %+v, want a sized row", first)
+	}
+
+	// Replace: a new version changes the document, the row moves to a new blob.
+	s.mvn(repoID, mvnRow{artifact: "a", version: "1.1", ext: "jar", ageDays: 4})
+
+	if err := w.regenerate(ctx, repoID, "g", "a"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, ok := s.pendingDeletionSize(first.BlobSHA256); !ok || got != first.BlobSize {
+		t.Errorf("replaced metadata queued with size %d (queued=%v), want %d", got, ok, first.BlobSize)
+	}
+
+	// Prune: the last versions go and the artifact's metadata row is removed.
+	second, _ := s.pg.GetRepoMetadataByPath(ctx, repoID, "g/a/maven-metadata.xml")
+
+	s.deleteMavenWhere(`repository_id = $1 AND id <> $2`, repoID, rel10)
+	s.deleteMaven(rel10)
+
+	if err := w.regenerate(ctx, repoID, "g", "a"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, ok := s.pendingDeletionSize(second.BlobSHA256); !ok || got != second.BlobSize {
+		t.Errorf("pruned metadata queued with size %d (queued=%v), want %d", got, ok, second.BlobSize)
 	}
 }

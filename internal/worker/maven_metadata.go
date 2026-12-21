@@ -331,7 +331,7 @@ func (w *MavenMetadataWorker) storeMetadata(
 	}
 
 	if prev != nil && prev.BlobSHA256 != sha {
-		w.reclaim(ctx, prev.BlobSHA256)
+		w.reclaim(ctx, prev.BlobSHA256, prev.BlobSize)
 	}
 
 	return nil
@@ -339,8 +339,8 @@ func (w *MavenMetadataWorker) storeMetadata(
 
 // reclaim frees a superseded metadata blob; failures are logged, the next
 // regeneration of another path cannot retry it, but the object is only space.
-func (w *MavenMetadataWorker) reclaim(ctx context.Context, sha string) {
-	if err := storage.ReclaimMetadataBlob(ctx, w.db, w.blobStore, sha); err != nil {
+func (w *MavenMetadataWorker) reclaim(ctx context.Context, sha string, size int64) {
+	if err := storage.ReclaimMetadataBlob(ctx, w.db, w.blobStore, sha, size); err != nil {
 		w.log.Warnw("maven worker: failed to reclaim superseded metadata blob", "sha256", sha, "error", err)
 	}
 }
@@ -349,7 +349,7 @@ func (w *MavenMetadataWorker) reclaim(ctx context.Context, sha string) {
 // the database can (the PostgreSQL implementation does).
 func (w *MavenMetadataWorker) pruneMetadata(ctx context.Context, repoID, dir string, keep []string) error {
 	pruner, ok := w.db.(interface {
-		PruneMavenMetadata(ctx context.Context, repositoryID, dir string, keep []string) ([]string, error)
+		PruneMavenMetadata(ctx context.Context, repositoryID, dir string, keep []string) ([]models.MetadataBlobRef, error)
 	})
 	if !ok {
 		return nil
@@ -360,8 +360,8 @@ func (w *MavenMetadataWorker) pruneMetadata(ctx context.Context, repoID, dir str
 		return fmt.Errorf("maven worker: %w", err)
 	}
 
-	for _, sha := range pruned {
-		w.reclaim(ctx, sha)
+	for _, ref := range pruned {
+		w.reclaim(ctx, ref.SHA256, ref.Size)
 	}
 
 	return nil

@@ -257,3 +257,91 @@ func TestDebRegenerateReclaimsOnlyUnreferencedMetadataBlobs(t *testing.T) {
 		t.Fatalf("blob %s is unreferenced but still stored (exists=%v err=%v)", empty, ok, err)
 	}
 }
+
+// The shared reclaim path (metadataBlobs.reclaimOne) runs after the commit has
+// replaced or removed the rows, so it needs the sizes read beforehand: the
+// queued deletions must carry them, not 0.
+func TestDebRegenerateReclaimRecordsMetadataSizes(t *testing.T) {
+	pg := newTrashPurgeTestDB(t)
+	store := formattest.NewBlobStore()
+	ctx := context.Background()
+
+	repoID, distID := debRepo(t, pg, "deb-reclaim-size")
+
+	w := NewDebMetadataWorker(pg, store, nil, testLogger(t))
+	t.Cleanup(w.Stop)
+
+	if err := w.regenerate(ctx, repoID); err != nil {
+		t.Fatal(err)
+	}
+
+	type row struct {
+		path string
+		size int64
+	}
+
+	old := map[string]row{} // sha -> row
+
+	rows, err := pg.GetDB().QueryContext(ctx,
+		`SELECT blob_sha256, path, blob_size FROM repository_metadata WHERE repository_id = $1`, repoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	for rows.Next() {
+		var sha string
+
+		var r row
+		if err := rows.Scan(&sha, &r.path, &r.size); err != nil {
+			t.Fatal(err)
+		}
+
+		old[sha] = r
+	}
+
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := pg.GetDB().ExecContext(ctx, `DELETE FROM debian_components WHERE distribution_id = $1`, distID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := w.regenerate(ctx, repoID); err != nil {
+		t.Fatal(err)
+	}
+
+	current := metadataSHAs(t, pg, repoID)
+	still := map[string]bool{}
+
+	for _, sha := range current {
+		still[sha] = true
+	}
+
+	var nonEmpty int
+
+	for sha, r := range old {
+		if still[sha] {
+			continue
+		}
+
+		var got int64
+		if err := pg.GetDB().QueryRowContext(ctx, `SELECT size_bytes FROM blob_deletions WHERE sha256 = $1`, sha).Scan(&got); err != nil {
+			t.Fatalf("%s (%s) was not queued: %v", r.path, sha[:8], err)
+		}
+
+		if got != r.size {
+			t.Errorf("%s queued with size %d, want %d", r.path, got, r.size)
+		}
+
+		if r.size > 0 {
+			nonEmpty++
+		}
+	}
+
+	if nonEmpty == 0 {
+		t.Fatal("no reclaimed metadata blob had a size; the test proves nothing")
+	}
+}

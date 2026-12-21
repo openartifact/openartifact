@@ -253,7 +253,7 @@
   "sx.usage.stored": "已存储",
   "sx.usage.blobs": "Blob：{n}",
   "sx.usage.none": "未报告用量",
-  "sx.usage.pending": "待删除：{size}（{n} 个 blob）",
+  "sx.usage.pending_other": "待删除：{size}（{n} 个 blob）",
   "sx.usage.pendingHint": "已删除 blob 的字节会保留在存储中，直到宽限期结束且没有正在运行的备份需要它们。不计入已存储大小。",
   "sa.tabs": "服务账号视图",
   "sa.tab.accounts": "服务账号",

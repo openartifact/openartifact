@@ -825,7 +825,13 @@ func (h *RPMUploadHandler) handleCompsUpload(w http.ResponseWriter, r *http.Requ
 	}
 
 	if previous != nil && previous.BlobSHA256 != compsSHA {
-		if err := storage.ReclaimMetadataBlob(context.WithoutCancel(r.Context()), h.db, h.blobStore, previous.BlobSHA256); err != nil {
+		if err := storage.ReclaimMetadataBlob(
+			context.WithoutCancel(r.Context()),
+			h.db,
+			h.blobStore,
+			previous.BlobSHA256,
+			previous.BlobSize,
+		); err != nil {
 			h.log.Warnw("failed to reclaim superseded comps blob", "sha256", previous.BlobSHA256, "error", err)
 		}
 	}

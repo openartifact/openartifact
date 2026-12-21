@@ -48,9 +48,9 @@ type MavenStore struct{ *core }
 // and the one of each snapshot version directory, except the paths in keep. The
 // regeneration calls it with the paths it just wrote, so metadata of an
 // artifact (or snapshot version) that has no live file left disappears
-// instead of advertising versions that were deleted or trashed. The blob shas of
-// the deleted rows are returned so the caller can reclaim the objects.
-func (p *MavenStore) PruneMavenMetadata(ctx context.Context, repositoryID, dir string, keep []string) ([]string, error) {
+// instead of advertising versions that were deleted or trashed. The blob shas and
+// sizes of the deleted rows are returned so the caller can reclaim the objects.
+func (p *MavenStore) PruneMavenMetadata(ctx context.Context, repositoryID, dir string, keep []string) ([]models.MetadataBlobRef, error) {
 	if keep == nil {
 		keep = []string{}
 	}
@@ -61,7 +61,7 @@ func (p *MavenStore) PruneMavenMetadata(ctx context.Context, repositoryID, dir s
 		    AND (substr(path, length($2) + 1) = 'maven-metadata.xml'
 		         OR (substr(path, length($2) + 1) LIKE '%-SNAPSHOT/maven-metadata.xml'
 		             AND position('/' IN substr(path, length($2) + 1)) = length(substr(path, length($2) + 1)) - length('maven-metadata.xml')))
-		RETURNING blob_sha256`,
+		RETURNING blob_sha256, blob_size`,
 		repositoryID, dir, keep,
 	)
 	if err != nil {
@@ -70,15 +70,15 @@ func (p *MavenStore) PruneMavenMetadata(ctx context.Context, repositoryID, dir s
 
 	defer func() { _ = rows.Close() }()
 
-	var shas []string
+	var shas []models.MetadataBlobRef
 
 	for rows.Next() {
-		var sha string
-		if err := rows.Scan(&sha); err != nil {
+		var ref models.MetadataBlobRef
+		if err := rows.Scan(&ref.SHA256, &ref.Size); err != nil {
 			return nil, fmt.Errorf("failed to scan pruned maven metadata: %w", err)
 		}
 
-		shas = append(shas, sha)
+		shas = append(shas, ref)
 	}
 
 	if err := rows.Err(); err != nil {

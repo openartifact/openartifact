@@ -148,6 +148,13 @@ type Component struct {
 	UpdatedAt time.Time
 }
 
+// MetadataBlobRef names a generated-metadata blob and its size, remembered
+// from the repository_metadata row that is being removed.
+type MetadataBlobRef struct {
+	SHA256 string
+	Size   int64
+}
+
 type RepoMetadata struct {
 	ID            string
 	RepositoryID  string
