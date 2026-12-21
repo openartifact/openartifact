@@ -220,7 +220,7 @@ func TestSecurityFindings_DockerImageUsesTaggedName(t *testing.T) {
 	mustExec(t, f.db, `UPDATE vuln_results SET package_name = $2, ecosystem = 'docker' WHERE id = $1`, orphanResultID, orphanArtifactID)
 
 	page := listAll(t, f, models.FindingListParams{Types: []string{models.FindingVuln}})
-	foundTagged, foundUntagged, foundUUID, foundOrphan := false, false, false, false
+	foundTagged, foundUUID := false, false
 	for _, finding := range page.Findings {
 		switch finding.ID {
 		case resultID:
@@ -229,25 +229,19 @@ func TestSecurityFindings_DockerImageUsesTaggedName(t *testing.T) {
 				t.Fatalf("Docker finding = %+v, want docker-main/team/api@stable with artifact %s", finding, digest)
 			}
 		case untaggedResultID:
-			foundUntagged = true
-			if finding.PackageName != "" || finding.PackageVersion != "" {
-				t.Fatalf("untagged Docker finding = %+v, want no package name or version", finding)
-			}
+			t.Fatalf("finding of a digest no tag or manifest has is listed: %+v", finding)
 		case uuidResultID:
 			foundUUID = true
 			if finding.PackageName != "docker-main/team/web" || finding.PackageVersion != "v1" {
 				t.Fatalf("Docker UUID finding = %+v, want docker-main/team/web@v1", finding)
 			}
 		case orphanResultID:
-			foundOrphan = true
-			if finding.PackageName != "" || finding.PackageVersion != "" {
-				t.Fatalf("orphan Docker UUID finding = %+v, want no package name or version", finding)
-			}
+			t.Fatalf("finding of a purged tag id is listed: %+v", finding)
 		}
 	}
 
-	if !foundTagged || !foundUntagged || !foundUUID || !foundOrphan {
-		t.Fatalf("findings found: tagged=%t, untagged=%t, uuid=%t, orphan=%t", foundTagged, foundUntagged, foundUUID, foundOrphan)
+	if !foundTagged || !foundUUID {
+		t.Fatalf("findings found: tagged=%t, uuid=%t", foundTagged, foundUUID)
 	}
 }
 
@@ -631,8 +625,8 @@ func TestSecurityFindings_ResolvesPackageRowIDs(t *testing.T) {
 		t.Fatalf("license finding of a package row id = %+v, want data-pipeline@2.3.1", got)
 	}
 
-	if got := byID[gone]; got == nil || got.PackageName != "" || got.PackageVersion != "" {
-		t.Fatalf("finding of a purged package = %+v, want no name", got)
+	if got := byID[gone]; got != nil {
+		t.Fatalf("finding of a purged package is listed: %+v", got)
 	}
 
 	// name@version artifact ids keep working untouched
@@ -651,6 +645,156 @@ func TestSecurityFindings_ResolvesPackageRowIDs(t *testing.T) {
 		if got != want {
 			t.Errorf("q=%q finds the license finding of data-pipeline@2.3.1 = %v, want %v", q, got, want)
 		}
+	}
+}
+
+func repoHighCount(t *testing.T, f *securityFixture, repoID string) int64 {
+	t.Helper()
+
+	rows, err := f.pg.q.RepoSecurityCounts(context.Background(), []string{repoID})
+	if err != nil || len(rows) != 1 {
+		t.Fatalf("counts: %v %v", rows, err)
+	}
+
+	return rows[0].High
+}
+
+func summaryHighCount(t *testing.T, f *securityFixture, repo string) int {
+	t.Helper()
+
+	s, err := f.pg.SecurityFindingsSummary(context.Background(), models.FindingFilter{Scope: models.FindingScope{All: true}, Repo: repo})
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+
+	return s.ByType[models.FindingVuln].High
+}
+
+// A finding of an artifact clients can no longer fetch is not an open finding:
+// not in the inbox, its summary or the repository counts. Trash hides it until
+// the artifact is restored; the scan rows stay either way.
+func TestSecurityFindings_HideGoneArtifacts(t *testing.T) {
+	f := newSecurityFixture(t)
+	repo := seedRepo(t, f.db, "docker-gone", "docker")
+	blob := mustScan[string](t, f.db,
+		`INSERT INTO blobs (sha256, size_bytes, blob_key) VALUES (repeat('c', 64), 3, repeat('c', 64)) RETURNING id`)
+	pkgID := mustScan[string](t, f.db, `INSERT INTO packages (repository_id, format, name, name_key)
+		VALUES ($1, 'pypi', 'trashme', 'trashme') RETURNING id`, f.repoB)
+	verID := mustScan[string](t, f.db, `INSERT INTO package_versions (package_id, repository_id, version, version_key)
+		VALUES ($1, $2, '1.0', '1.0') RETURNING id`, pkgID, f.repoB)
+	file := mustScan[string](t, f.db, `INSERT INTO package_files (version_id, repository_id, path, filename, blob_id)
+		VALUES ($1, $2, 'trashme/1.0/trashme-1.0.tar.gz', 'trashme-1.0.tar.gz', $3) RETURNING id`, verID, f.repoB, blob)
+
+	trashed := seedVulnResult(t, f.db, seedScanJob(t, f.db, f.repoB, file, "vuln", "osv", "completed", f.now),
+		`[{"id":"CVE-T","severity":"HIGH"}]`, 0, 1, 0, 0, false)
+	purged := seedVulnResult(
+		t,
+		f.db,
+		seedScanJob(t, f.db, f.repoB, "00000000-0000-4000-8000-0000000000aa", "vuln", "osv", "completed", f.now),
+		`[{"id":"CVE-P","severity":"HIGH"}]`,
+		0,
+		1,
+		0,
+		0,
+		false,
+	)
+
+	liveDigest, goneDigest, manifestOnly := "sha256:"+strings.Repeat(
+		"1",
+		64,
+	), "sha256:"+strings.Repeat(
+		"2",
+		64,
+	), "sha256:"+strings.Repeat(
+		"3",
+		64,
+	)
+	mustExec(
+		t,
+		f.db,
+		`INSERT INTO docker_tags (repository_id, image, name, manifest_digest) VALUES ($1, 'app', 'v1', $2)`,
+		repo,
+		liveDigest,
+	)
+
+	image := func(digest string) string {
+		return seedVulnResult(t, f.db, seedScanJob(t, f.db, repo, digest, "vuln", "osv", "completed", f.now),
+			`[{"id":"CVE-I","severity":"HIGH"}]`, 0, 1, 0, 0, false)
+	}
+	live, gone := image(liveDigest), image(goneDigest)
+
+	mustExec(t, f.db, `INSERT INTO blobs (sha256, size_bytes, blob_key) VALUES (repeat('d', 64), 3, repeat('d', 64))`)
+	mustExec(t, f.db, `INSERT INTO docker_manifests (repository_id, digest, media_type, blob_id)
+		VALUES ($1, $2, 'application/vnd.oci.image.manifest.v1+json', (SELECT id FROM blobs WHERE sha256 = repeat('d', 64)))`, repo, manifestOnly)
+	byManifest := image(manifestOnly)
+
+	listed := func() map[string]bool {
+		out := map[string]bool{}
+		for _, fd := range listAll(t, f, models.FindingListParams{Types: []string{models.FindingVuln}}).Findings {
+			out[fd.ID] = true
+		}
+
+		return out
+	}
+	counts := func(repoID string) int64 { return repoHighCount(t, f, repoID) }
+	summaryHigh := func() int { return summaryHighCount(t, f, "pypi-main") }
+
+	got := listed()
+	if !got[trashed] || got[purged] || !got[live] || got[gone] || !got[byManifest] {
+		t.Fatalf(
+			"listed = trashed:%t purged:%t live:%t gone:%t manifest:%t",
+			got[trashed],
+			got[purged],
+			got[live],
+			got[gone],
+			got[byManifest],
+		)
+	}
+
+	// requests@2.0 (raw counts ignore VEX) and the live trashme; the purged one is not counted.
+	if h, s := counts(f.repoB), summaryHigh(); h != 2 || s != 2 {
+		t.Fatalf("pypi-main high: counts %d summary %d, want 2 and 2", h, s)
+	}
+
+	if h := counts(repo); h != 2 {
+		t.Fatalf("docker high = %d, want 2 (live tag and live manifest)", h)
+	}
+
+	mustExec(t, f.db, `UPDATE package_files SET deleted_at = now() WHERE id = $1`, file)
+
+	if got := listed(); got[trashed] {
+		t.Fatal("finding of a trashed package is listed")
+	}
+
+	if h, s := counts(f.repoB), summaryHigh(); h != 1 || s != 1 {
+		t.Fatalf("pypi-main high after trash: counts %d summary %d, want 1 and 1", h, s)
+	}
+
+	mustExec(t, f.db, `UPDATE package_files SET deleted_at = NULL WHERE id = $1`, file)
+
+	if got := listed(); !got[trashed] {
+		t.Fatal("finding of a restored package is not listed again")
+	}
+
+	if h, s := counts(f.repoB), summaryHigh(); h != 2 || s != 2 {
+		t.Fatalf("pypi-main after restore: counts %d summary %d, want 2 and 2", h, s)
+	}
+
+	// The tag is retired and the manifest garbage-collected: the images go.
+	mustExec(t, f.db, `UPDATE docker_tags SET deleted_at = now() WHERE repository_id = $1`, repo)
+	mustExec(t, f.db, `DELETE FROM docker_manifests WHERE repository_id = $1`, repo)
+
+	if got := listed(); got[live] || got[byManifest] {
+		t.Fatal("image findings without a live tag or manifest are listed")
+	}
+
+	if h := counts(repo); h != 0 {
+		t.Fatalf("docker high after gc = %d, want 0", h)
+	}
+
+	// The scans themselves are kept.
+	if n := mustScan[int](t, f.db, `SELECT count(*) FROM vuln_results WHERE id = ANY($1::uuid[])`, "{"+purged+","+gone+"}"); n != 2 {
+		t.Fatalf("stored scans = %d, want 2", n)
 	}
 }
 

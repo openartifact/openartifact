@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 8f1bbac0ee308bde7e119e89bcaf8306528ce74eecbc6ecdd59fb6ea8fcb6cb7 -->
+<!-- English source sha256: 8e6e0819cc3885bcc61ab03d35cc70ef9702e46a98754adb383231dbc82276fa -->
 
 # 安全问题汇总
 
@@ -37,6 +37,8 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 ## 什么算一个发现项
 
 一个发现项是**每一条已存储的扫描结果一行**,也就是每个软件包版本和每种类型一行,而不是每个 CVE 一行。要查看各个漏洞,请打开该行的扫描(`GET …/vuln/scans/{id}` 及等同的路由)。没有报告任何内容的结果不算发现项,不会被列出或计数。
+
+客户端已无法获取的制品,其发现项同样不会被列出或计数:回收站中的软件包文件、已被清除的文件、摘要下已没有存活标签或清单的 Docker 镜像(标签已移除、清单已被垃圾回收)。已存储的扫描结果会保留以供审计,从回收站恢复制品后其发现项会重新出现。若发现项的制品是无法与已存储文件核对的 `name@version` 坐标,则仍会列出。
 
 | 类型 | 什么情况下算发现项 | 计数 |
 |---|---|---|

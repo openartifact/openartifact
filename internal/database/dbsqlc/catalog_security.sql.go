@@ -221,6 +221,7 @@ WITH latest AS (
     JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id AND sj.is_latest
     WHERE ref.repository_id = ANY($1::uuid[])
       AND sj.scan_type IN ('vuln', 'secret', 'license')
+      AND artifact_ref_is_live(ref.repository_id, ref.artifact_path)
 ), vuln_agg AS (
     SELECT l.repository_id,
            SUM(vr.critical_count)::bigint AS critical, SUM(vr.high_count)::bigint AS high,
@@ -253,6 +254,7 @@ WITH latest AS (
       AND sj.scan_type IN ('vuln', 'secret', 'license')
       AND sj.status IN ('completed', 'partial')
       AND sj.completed_at IS NOT NULL
+      AND artifact_ref_is_live(ref.repository_id, ref.artifact_path)
     GROUP BY ref.repository_id
 )
 SELECT r.id::uuid AS repository_id,
@@ -299,7 +301,9 @@ type RepoSecurityCountsRow struct {
 // FlaggedArtifactPredicate in internal/database/catalog_sql.go.
 // One row per requested repository (all zero for one never scanned): the scan
 // figures the repo stats worker stores in repo_stats. The list endpoint never
-// runs it. Only the latest job of each type counts (scan_jobs.is_latest).
+// runs it. Only the latest job of each type counts (scan_jobs.is_latest), and
+// only of an artifact that is not trashed, purged or garbage-collected
+// (artifact_ref_is_live); the scan rows stay for audit.
 func (q *Queries) RepoSecurityCounts(ctx context.Context, repoIds []string) ([]RepoSecurityCountsRow, error) {
 	rows, err := q.db.Query(ctx, repoSecurityCounts, repoIds)
 	if err != nil {

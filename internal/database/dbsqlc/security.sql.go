@@ -123,6 +123,7 @@ FROM (
         SELECT CASE WHEN $2::boolean THEN pk.priority_rank ELSE sr.severity_rank END::int AS sort_rank
     ) k
     WHERE sr.is_finding
+      AND artifact_ref_is_live(sr.repository_id, sr.artifact_id)
       AND sr.kind = ANY($3::text[])
       AND ($4::boolean OR r.project_id = ANY($5::uuid[]))
       AND ($6::text IS NULL OR r.name = $6::text)
@@ -217,6 +218,9 @@ type ListSecurityFindingsRow struct {
 // rank); priority_rank is always the exploit rank (the priority filter).
 // Non-vuln kinds have kev_count 0, max_epss NULL and metadata_only false. The caller asks for one row more than the page size. Titles are read
 // for the page rows only.
+//
+// Findings of an artifact that is trashed, purged or garbage-collected are left
+// out (artifact_ref_is_live); the scan rows stay for audit.
 //
 // Docker image scan results are keyed by manifest digest; resolve their
 // displayed package name and version from a live tag after paging.
@@ -373,6 +377,7 @@ FROM security_results sr
 JOIN repositories r ON r.id = sr.repository_id
 JOIN projects pr ON pr.id = r.project_id
 WHERE sr.is_finding
+  AND artifact_ref_is_live(sr.repository_id, sr.artifact_id)
   AND ($1::boolean OR r.project_id = ANY($2::uuid[]))
   AND ($3::text IS NULL OR r.name = $3::text)
   AND ($4::text IS NULL OR pr.name = $4::text)

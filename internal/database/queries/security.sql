@@ -8,6 +8,9 @@
 -- Non-vuln kinds have kev_count 0, max_epss NULL and metadata_only false. The caller asks for one row more than the page size. Titles are read
 -- for the page rows only.
 --
+-- Findings of an artifact that is trashed, purged or garbage-collected are left
+-- out (artifact_ref_is_live); the scan rows stay for audit.
+--
 -- Docker image scan results are keyed by manifest digest; resolve their
 -- displayed package name and version from a live tag after paging.
 --
@@ -110,6 +113,7 @@ FROM (
         SELECT CASE WHEN @sort_priority::boolean THEN pk.priority_rank ELSE sr.severity_rank END::int AS sort_rank
     ) k
     WHERE sr.is_finding
+      AND artifact_ref_is_live(sr.repository_id, sr.artifact_id)
       AND sr.kind = ANY(@kinds::text[])
       AND (@scope_all::boolean OR r.project_id = ANY(@scope_projects::uuid[]))
       AND (sqlc.narg('repo')::text IS NULL OR r.name = sqlc.narg('repo')::text)
@@ -160,6 +164,7 @@ FROM security_results sr
 JOIN repositories r ON r.id = sr.repository_id
 JOIN projects pr ON pr.id = r.project_id
 WHERE sr.is_finding
+  AND artifact_ref_is_live(sr.repository_id, sr.artifact_id)
   AND (@scope_all::boolean OR r.project_id = ANY(@scope_projects::uuid[]))
   AND (sqlc.narg('repo')::text IS NULL OR r.name = sqlc.narg('repo')::text)
   AND (sqlc.narg('project')::text IS NULL OR pr.name = sqlc.narg('project')::text)
