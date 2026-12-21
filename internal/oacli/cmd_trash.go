@@ -86,8 +86,8 @@ func confirmPurge(kind, id string, yes, interactive bool, in *bufio.Reader, prom
 func stderrPrompt(s string) { fmt.Fprint(os.Stderr, s) }
 
 const (
-	purgeUsage      = "Usage: oa trash purge <kind> <id> [--yes]  |  oa trash purge --repo NAME --all [--yes]"
-	purgeEmptyUsage = "Usage: oa trash purge --repo NAME --all [--yes] (--all requires --repo)"
+	purgeUsage      = "Usage: oa trash purge <kind> <id> [--yes]  |  oa trash purge [--repo NAME] --all [--yes]"
+	purgeEmptyUsage = "Usage: oa trash purge [--repo NAME] --all [--yes] (--repo requires --all)"
 )
 
 // trashKinds are the kinds of trashed item the server knows (the TrashKind
@@ -186,16 +186,19 @@ func trashRestore(client *Client, kind, id, repo, outFmt string) {
 }
 
 // trashPurgeCmd is one command with two modes: purge one item (administrators)
-// or, with --repo and --all, empty a repository's trash (repository manage
-// permission).
+// or, with --all, empty the trash of one repository (--repo, repository manage
+// permission) or of the whole instance (administrators).
 func trashPurgeCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
-		Use:   "purge <kind> <id> | --repo NAME --all",
+		Use:   "purge <kind> <id> | [--repo NAME] --all",
 		Short: "Permanently delete trashed items",
 		Long: "Permanently delete one trashed item (administrators):\n\n" +
 			"  oa trash purge <kind> <id> [--yes]\n\n" +
 			"or empty the trash of one repository (repository manage permission):\n\n" +
 			"  oa trash purge --repo NAME --all [--yes]\n\n" +
+			"or empty the trash of every repository (administrators):\n\n" +
+			"  oa trash purge --all [--yes]\n\n" +
+			"Emptying purges items only: trashed repositories stay until purged one by one.\n" +
 			"Both ask for confirmation unless --yes is given; without a terminal --yes is required.",
 		Args: func(cmd *cobra.Command, args []string) error {
 			switch {
@@ -215,15 +218,20 @@ func trashPurgeCmd(a *app) *cobra.Command {
 	}
 
 	repo := cmd.Flags().StringP("repo", "r", "", "Repository whose trash to empty")
-	all := cmd.Flags().Bool("all", false, "Purge every trashed item of --repo")
+	all := cmd.Flags().Bool("all", false, "Purge every trashed item of --repo, or of all repositories without it")
 	yes := cmd.Flags().BoolP("yes", "y", false, "Do not ask for confirmation")
 
 	flagValues(cmd, "repo", a.repoNames())
 
-	cmd.Run = func(_ *cobra.Command, args []string) {
+	cmd.Run = func(cmd *cobra.Command, args []string) {
 		if len(args) == 2 {
 			trashPurge(a.client, args[0], args[1], *yes)
 			return
+		}
+
+		// An explicit empty --repo must not widen the purge to every repository.
+		if cmd.Flags().Changed("repo") && *repo == "" {
+			dief("%s", "--repo must not be empty")
 		}
 
 		trashEmpty(a.client, *repo, *all, *yes, a.outFmt)
@@ -242,19 +250,30 @@ func trashPurge(client *Client, kind, id string, yes bool) {
 }
 
 // trashEmpty purges every trashed item of one repository
-// (DELETE /api/v1/repositories/{name}/trash, repository manage permission).
+// (DELETE /api/v1/repositories/{name}/trash, repository manage permission) or,
+// without a repository, of the instance (DELETE /api/v1/trash, administrators;
+// trashed repositories are left alone).
 // The server purges a capped number per request; the call is repeated until
 // nothing remains.
 func trashEmpty(client *Client, repo string, all, yes bool, outFmt string) {
-	if !all || repo == "" {
+	if !all {
 		dief("%s", purgeEmptyUsage)
 	}
 
-	if err := confirmPurge("all trashed items of repository", repo, yes, stdinIsTerminal(), stdinReader, stderrPrompt); err != nil {
+	path, scope := "/api/v1/trash", "all repositories"
+	if repo != "" {
+		path, scope = "/api/v1/repositories/"+escape(repo)+"/trash", repo
+	}
+
+	confirmKind, confirmID := "all trashed items of repository", repo
+	if repo == "" {
+		confirmKind, confirmID = "all trashed items of", scope
+	}
+
+	if err := confirmPurge(confirmKind, confirmID, yes, stdinIsTerminal(), stdinReader, stderrPrompt); err != nil {
 		dief("%v", err)
 	}
 
-	path := "/api/v1/repositories/" + escape(repo) + "/trash"
 	total := 0
 
 	for {
@@ -271,7 +290,7 @@ func trashEmpty(client *Client, repo string, all, yes bool, outFmt string) {
 				return
 			}
 
-			fmt.Printf("Purged %d trashed items of %s (%d remaining).\n", total, repo, int(remaining))
+			fmt.Printf("Purged %d trashed items of %s (%d remaining).\n", total, scope, int(remaining))
 
 			return
 		}

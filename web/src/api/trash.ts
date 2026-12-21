@@ -52,6 +52,14 @@ export function purgeTrash(item: Pick<TrashItem, 'kind' | 'id'>): Promise<void> 
 }
 
 /**
+ * Permanently destroys the trashed items of every repository (admin only); trashed
+ * repositories are left alone. The server purges a capped number per call.
+ */
+export function emptyTrash(): Promise<TrashEmpty> {
+  return request<TrashEmpty>('/api/v1/trash', { method: 'DELETE' })
+}
+
+/**
  * Permanently destroys every trashed item of a repository (repository manage
  * permission). The server purges a capped number per call; `remaining` says how many are left.
  */

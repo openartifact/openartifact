@@ -15390,6 +15390,29 @@ export type PostApiV1RepositoriesByNameUploadsByIdAbortResponses = {
 
 export type PostApiV1RepositoriesByNameUploadsByIdAbortResponse = PostApiV1RepositoriesByNameUploadsByIdAbortResponses[keyof PostApiV1RepositoriesByNameUploadsByIdAbortResponses];
 
+export type DeleteApiV1TrashData = {
+    body?: never;
+    path?: never;
+    query?: never;
+    url: '/api/v1/trash';
+};
+
+export type DeleteApiV1TrashErrors = {
+    /**
+     * Admin access required
+     */
+    403: unknown;
+};
+
+export type DeleteApiV1TrashResponses = {
+    /**
+     * Items purged by this request and items still in the trash
+     */
+    200: TrashEmpty;
+};
+
+export type DeleteApiV1TrashResponse = DeleteApiV1TrashResponses[keyof DeleteApiV1TrashResponses];
+
 export type GetApiV1TrashData = {
     body?: never;
     path?: never;

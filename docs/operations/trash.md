@@ -134,6 +134,7 @@ A list is `{"items":[...],"total":N,"page":P,"limit":L}` (`page` from 1).
 | `POST /api/v1/trash/{kind}/{id}/restore` | admin | Restore any item or a repository; `200` with the item |
 | `POST /api/v1/repositories/{name}/trash/{kind}/{id}/restore` | `delete` on the repository | Restore an item of that repository (not for kind `repository`) |
 | `DELETE /api/v1/trash/{kind}/{id}` | admin | Purge now, permanently; `204` |
+| `DELETE /api/v1/trash` | admin | Empty the whole trash: purge the trashed items of every repository now (not the trashed repositories). `200` `{"purged": N, "remaining": M}` |
 | `DELETE /api/v1/repositories/{name}/trash` | `manage` on the repository (or admin) | Empty the repository's trash: purge all its trashed items now. `200` `{"purged": N, "remaining": M}` |
 
 ```sh
@@ -171,6 +172,7 @@ oa trash restore maven_artifact <id> --repo releases
 oa trash restore repository <id>                 # admin
 oa trash purge docker_tag <id> --yes             # admin; prompts without --yes
 oa trash purge --repo releases --all --yes       # empty a repository's trash (repository manage permission)
+oa trash purge --all --yes                       # empty the whole trash (admin; items only, trashed repositories stay)
 oa repo delete old-repo --confirm old-repo
 ```
 
@@ -216,6 +218,10 @@ The purge worker runs every `OPENARTIFACT_TRASH_PURGE_INTERVAL` (default `15m`) 
 ### Empty a repository's trash
 
 `DELETE /api/v1/repositories/{name}/trash` purges every trashed item of one repository now (UI: Empty trash on the repository's Trash tab; CLI: `oa trash purge --repo NAME --all`). It takes the same steps as a single purge for each item: the record is removed, blobs are freed through the reference-counted path, the [quota](#quota) is released, an `artifact.purged` audit entry is written and the webhook event is emitted. It needs the repository-scoped `manage` permission (global admins have it everywhere), because it is destructive in bulk. Only items are purged: the repository itself, and a repository that is itself in the trash (`404`), are not touched. A request purges at most 1000 items and answers `{"purged": N, "remaining": M}`; repeat it while `remaining` is above 0 (the CLI does this itself).
+
+### Empty the whole trash
+
+`DELETE /api/v1/trash` purges the trashed items of every repository now (UI: Empty trash on Settings > Trash; CLI: `oa trash purge --all`). Each item takes the same steps as a single purge: record removed, blobs freed through the reference-counted path, quota released, `artifact.purged` audit entry written and webhook event emitted. It is admin only. Like the repository variant it purges items only: repositories in the trash stay until you purge them one by one, and the kind filter of the list does not apply. A request purges at most 1000 items and answers `{"purged": N, "remaining": M}`; repeat it while `remaining` is above 0 (the CLI does this itself).
 
 Purging removes the record, releases the repository's [quota](#quota) (for npm it also prunes dist-tags and packages left with no versions), and frees blobs through the usual reference-counted path. Blobs are content-addressed and deduplicated: a blob is removed from storage only when no other row references it, including rows of other repositories and other formats, and including other items still in the trash. Purging one copy of a shared file therefore frees nothing.
 
