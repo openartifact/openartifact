@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, it, expect, spyOn, afterEach, type Mock } from 'bun:test'
-import { getSecuritySummary, listArtifactActivity, setVersionQuarantine, undoVersionQuarantine } from '../artifact'
+import { getSecuritySummary, listArtifactActivity, listPackageDependents, setVersionQuarantine, undoVersionQuarantine } from '../artifact'
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -34,6 +34,18 @@ describe('artifact api', () => {
   it('ends paging when the cursor is missing', async () => {
     spy = spyOn(globalThis, 'fetch').mockImplementation(async () => json({ data: [], has_more: true }))
     expect(await listArtifactActivity('r', 'p', '1')).toEqual({ entries: [], hasMore: false, nextCursor: null })
+  })
+})
+
+describe('listPackageDependents', () => {
+  it('asks for every declared version, or one exactly', async () => {
+    spy = spyOn(globalThis, 'fetch').mockImplementation(async () => json({ package: 'g:a', version: '', dependents: [], page: 1, limit: 50, has_more: false }))
+    await listPackageDependents('my repo', 'row/1')
+    await listPackageDependents('r', 'p1', { version: '1.0.0', page: 2, limit: 25 })
+    expect(calls().map((c) => c.url)).toEqual([
+      '/api/v1/repositories/my%20repo/packages/row%2F1/dependents',
+      '/api/v1/repositories/r/packages/p1/dependents?version=1.0.0&page=2&limit=25',
+    ])
   })
 })
 

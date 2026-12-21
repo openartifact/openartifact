@@ -48,6 +48,7 @@ var driftTable = []driftDecision{
 	{pattern: "repositories", tools: []string{"list_repositories"}},
 	{pattern: "repository", tools: []string{"get_repository"}},
 	{pattern: "repositories/packages", tools: []string{"list_packages", "get_package"}},
+	{pattern: "repositories/packages/dependents", tools: []string{"get_package_dependents"}},
 	{pattern: "search", tools: []string{"search_artifacts"}},
 	{pattern: "repositories/ai-analysis", tools: []string{"list_ai_analyses", "get_artifact_analysis"}},
 	{pattern: "repositories/vuln/scans", tools: []string{"get_vulnerabilities"}},

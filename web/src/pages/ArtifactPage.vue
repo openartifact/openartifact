@@ -84,6 +84,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <template #panel-versions><ArtifactVersionsTab /></template>
             <template #panel-files><ArtifactFilesTab /></template>
             <template #panel-dependencies><ArtifactDependenciesTab /></template>
+            <template #panel-dependents><ArtifactDependentsTab /></template>
             <template #panel-security><ArtifactSecurityTab /></template>
             <template #panel-sbom><ArtifactSbomTab /></template>
             <template #panel-attestations><ArtifactAttestationsTab /></template>
@@ -123,6 +124,7 @@ import { t, tp } from '../i18n'
 const ArtifactVersionsTab = asyncTab(() => import('../components/artifact/ArtifactVersionsTab.vue'))
 const ArtifactFilesTab = asyncTab(() => import('../components/artifact/ArtifactFilesTab.vue'))
 const ArtifactDependenciesTab = asyncTab(() => import('../components/artifact/ArtifactDependenciesTab.vue'))
+const ArtifactDependentsTab = asyncTab(() => import('../components/artifact/ArtifactDependentsTab.vue'))
 const ArtifactSecurityTab = asyncTab(() => import('../components/artifact/ArtifactSecurityTab.vue'))
 const ArtifactSbomTab = asyncTab(() => import('../components/artifact/ArtifactSbomTab.vue'))
 const ArtifactAttestationsTab = asyncTab(() => import('../components/artifact/ArtifactAttestationsTab.vue'))
@@ -168,6 +170,7 @@ const tabs = computed(() =>
     canSeeActivity: caps.value.maintain,
     canSeeSbom: caps.value.admin,
     canSeeAttestations: format.value === 'docker',
+    canSeeDependents: format.value === 'maven',
   }),
 )
 

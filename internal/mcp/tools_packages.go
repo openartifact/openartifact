@@ -26,6 +26,10 @@ const (
 	maxGetPackageScanPages = 50
 	maxPackageVersions     = 200
 
+	// defaultDependentsLimit and maxDependentsLimit are the page size of get_package_dependents.
+	defaultDependentsLimit = 50
+	maxDependentsLimit     = 200
+
 	maxFindings       = 100
 	maxFindingRefs    = 5
 	maxFindingSummary = 500
@@ -97,6 +101,56 @@ func (s *Server) getPackage(ctx context.Context, in getPackageIn) (packageDetail
 		Versions:   versions,
 		Truncated:  truncated,
 	}, nil
+}
+
+// getPackageDependents lists the package versions of a Maven repository whose
+// poms declare a direct dependency on in.Package, as GET
+// /api/v1/repositories/{name}/packages/{id}/dependents does.
+func (s *Server) getPackageDependents(ctx context.Context, in packageDependentsIn) (packageDependentsResult, error) {
+	repo, err := s.resolveRepo(ctx, in.Repository)
+	if err != nil {
+		return packageDependentsResult{}, err
+	}
+
+	if repo.Format != "maven" {
+		return packageDependentsResult{}, errNotMaven
+	}
+
+	page := clampInt(in.Page, 1, 1, maxPage)
+	limit := clampInt(in.Limit, defaultDependentsLimit, 1, maxDependentsLimit)
+
+	// One more than a page tells whether another follows.
+	rows, err := s.db.ListPackageDependents(ctx, models.PackageDependentsOptions{
+		RepoID: repo.ID, Name: in.Package, Version: in.Version, Limit: limit + 1, Offset: (page - 1) * limit,
+	})
+	if err != nil {
+		return packageDependentsResult{}, s.internalError("get package dependents", err, "repository", repo.Name, "package", in.Package)
+	}
+
+	incomplete, err := s.db.CountIncompletePackageDependencySources(ctx, repo.ID)
+	if err != nil {
+		return packageDependentsResult{}, s.internalError("count incomplete poms", err, "repository", repo.Name)
+	}
+
+	hasMore := len(rows) > limit
+	rows = rows[:min(len(rows), limit)]
+
+	out := packageDependentsResult{
+		provenance: newProvenance(), Repository: repo.Name, Package: in.Package, Version: in.Version,
+		Page: page, Limit: limit, HasMore: hasMore, IncompleteSources: incomplete, Dependents: make([]packageDependentDTO, len(rows)),
+	}
+
+	for i, d := range rows {
+		out.Dependents[i] = packageDependentDTO{
+			ID:              d.ID,
+			Name:            d.Name,
+			Version:         d.Version,
+			DeclaredVersion: d.DeclaredVersion,
+			Scope:           d.Scope,
+		}
+	}
+
+	return out, nil
 }
 
 // findPackageVersions scans the repository listing for components named name.

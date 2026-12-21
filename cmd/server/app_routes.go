@@ -243,6 +243,7 @@ func (a *app) restUploadHandlers() map[string]any {
 
 	maven := api.NewMavenUploadHandler(log, db, blobStore, reg).WithTasks(a.tasks)
 	maven.SetMavenWorker(wk.maven)
+	maven.SetDependencyRecorder(db)
 
 	return map[string]any{"rpm": rpm, "deb": deb, "raw": raw, "npm": npm, "maven": maven}
 }

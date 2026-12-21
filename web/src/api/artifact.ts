@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { ApiError, request } from './client'
-import type { ActivityEntry, PackageDetail as GeneratedPackageDetail, RepoSecuritySummary } from './generated/types.gen'
+import type { ActivityEntry, PackageDependent, PackageDependents, PackageDetail as GeneratedPackageDetail, RepoSecuritySummary } from './generated/types.gen'
 import { listLicenseScans, listSecretScans, listVulnScans, setLicenseQuarantine, setSecretQuarantine, setVulnQuarantine } from './security'
 
 // Reads behind the artifact page that the package listing cannot give: the
@@ -19,6 +19,26 @@ export type PackageFile = PackageDetail['files'][number]
 /** `id` is the row id of the package listing. */
 export function getPackageDetail(repo: string, id: string): Promise<PackageDetail> {
   return request<PackageDetail>(`${repoBase(repo)}/packages/${encodeURIComponent(id)}`)
+}
+
+export type { PackageDependent }
+
+/**
+ * The package versions of a Maven repository whose poms declare a direct
+ * dependency on the package of listing row `id`. `version` keeps only the
+ * dependents that declare exactly that version; omitted, every declared version counts.
+ */
+export function listPackageDependents(
+  repo: string,
+  id: string,
+  opts: { version?: string; page?: number; limit?: number } = {},
+): Promise<PackageDependents> {
+  const qs = new URLSearchParams()
+  if (opts.version) qs.set('version', opts.version)
+  if (opts.page) qs.set('page', String(opts.page))
+  if (opts.limit) qs.set('limit', String(opts.limit))
+  const query = qs.size > 0 ? `?${qs}` : ''
+  return request<PackageDependents>(`${repoBase(repo)}/packages/${encodeURIComponent(id)}/dependents${query}`)
 }
 
 /**

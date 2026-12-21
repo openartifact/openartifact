@@ -244,6 +244,10 @@ var NotJournaled = map[string]string{
 	"group_package_owners": "derived from the group members; regenerated",
 	"gpg_key_repositories": "signing key assignment; keys themselves are secrets outside the journal",
 	"license_policies":     "operator policy configuration; `oa apply` or database backups",
+	"package_dependencies": "derived from the stored and cached poms (the dependents of a package); the pom " +
+		"dependencies worker reads the poms again after a rebuild",
+	"package_dependency_sources": "which poms were read for package_dependencies; derived, the pom dependencies " +
+		"worker rebuilds it",
 	"package_deltas": "derived delta packages; regenerated on demand. The delta objects have no blobs row, so " +
 		"the blob GC never reads them as orphans",
 	"presigned_uploads": "transient in-flight uploads",

@@ -1714,6 +1714,87 @@
           "created_at"
         ]
       },
+      "PackageDependents": {
+        "type": "object",
+        "description": "The direct dependents of a package, one page.",
+        "properties": {
+          "package": {
+            "type": "string",
+            "description": "The group:artifact the dependents declare."
+          },
+          "version": {
+            "type": "string",
+            "description": "The declared-version filter of the request; empty when none."
+          },
+          "dependents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PackageDependent"
+            }
+          },
+          "page": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "has_more": {
+            "type": "boolean",
+            "description": "Another page follows."
+          },
+          "incomplete_sources": {
+            "type": "integer",
+            "description": "How many poms of the repository could not be read completely (malformed, or past a limit on references or dependencies). When it is not zero the list may miss dependents; poms not read yet are not counted."
+          }
+        },
+        "required": [
+          "package",
+          "version",
+          "dependents",
+          "page",
+          "limit",
+          "has_more",
+          "incomplete_sources"
+        ]
+      },
+      "PackageDependent": {
+        "type": "object",
+        "description": "A package version whose pom declares a dependency on the package asked about.",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Listing row id of a pom of the dependent (GET .../packages/{id})."
+          },
+          "name": {
+            "type": "string",
+            "description": "group:artifact of the dependent."
+          },
+          "version": {
+            "type": "string",
+            "description": "Version of the dependent."
+          },
+          "declared_version": {
+            "type": "string",
+            "description": "The version or version range the pom declares; empty when the pom names none it states itself."
+          },
+          "scope": {
+            "type": "string",
+            "description": "The Maven scope of the declaration (compile, runtime, test, ...)."
+          },
+          "path": {
+            "type": "string",
+            "description": "In a proxy repository, the upstream path of the cached pom: the name its package page is addressed by. Absent in a hosted repository."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "version",
+          "declared_version",
+          "scope"
+        ]
+      },
       "PackageDetail": {
         "type": "object",
         "description": "One package version with the metadata and dependencies its format stores. Formats store different things: metadata lists what the format's table holds, dependencies what it declares (see the endpoint description for the formats that store none).",
@@ -24062,6 +24143,106 @@
         ]
       }
     },
+    "/api/v1/repositories/{name}/packages/{id}/dependents": {
+      "get": {
+        "summary": "List the dependents of a package",
+        "description": "The package versions of a Maven repository whose poms declare a direct dependency on the package of the given listing row (its group:artifact; for a proxy repository the cached file's coordinates). Read from the poms stored in a hosted repository or cached by a proxy repository, as written there: the properties and project coordinates of the pom itself are substituted, a version the pom leaves to a parent or an imported BOM is listed with an empty declared_version, and dependencyManagement entries are not dependencies. Only the repository itself is searched, and only direct dependents are returned. Without version every declared version counts; with it only a pom that declares exactly that version matches, so a version range or a managed version never does. Dependents of poms stored before this was recorded appear once the background worker has read them. Requires read access to the repository. Other formats answer 400.",
+        "tags": [
+          "Repositories",
+          "Packages"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "Repository name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Row id from the package listing",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "description": "Only dependents that declare exactly this version of the package (at most 256 characters). Absent: every declared version.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Page number, from 1",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size, 1 to 200",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The dependents, ordered by name, version, declared version and scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageDependents"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a Maven repository, or a version longer than 256 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No read access to the repository"
+          },
+          "404": {
+            "description": "Repository or package not found, or the cached file of a proxy repository is not a package file"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          },
+          {}
+        ]
+      }
+    },
     "/api/v1/repository/{name}": {
       "get": {
         "summary": "Get repository",
@@ -29435,7 +29616,7 @@
     "/api/v1/repositories/{name}/packages/{id}": {
       "get": {
         "summary": "Get a package version",
-        "description": "One package version, by the row id of the package listing: the metadata its format stores, its declared dependencies and the files of the version. Requires read access to the repository. Dependencies are returned for cargo, conda, deb (Depends, Pre-Depends), go (go.mod require directives), npm (dependencies, devDependencies, peerDependencies, optionalDependencies), nuget (kind is the target framework), rpm (requires) and rubygems; the other formats do not store them server-side and return an empty list. Metadata holds only what the format's table stores: for conan, docker, helm, maven and pypi there are no declared dependencies, and docker layers or the image config are not part of the response.",
+        "description": "One package version, by the row id of the package listing: the metadata its format stores, its declared dependencies and the files of the version. Requires read access to the repository. Dependencies are returned for cargo, conda, deb (Depends, Pre-Depends), go (go.mod require directives), npm (dependencies, devDependencies, peerDependencies, optionalDependencies), nuget (kind is the target framework), rpm (requires) and rubygems; the other formats do not store them server-side and return an empty list. Metadata holds only what the format's table stores: for conan, docker, helm, maven and pypi there are no declared dependencies (the Maven packages that depend on a package are listed by the dependents endpoint), and docker layers or the image config are not part of the response.",
         "tags": [
           "Repositories",
           "Packages"

@@ -16,6 +16,13 @@ function encodeSegments(value: string): string {
  * this, never through `{ name, params }` (the router would encode `/` as `%2F`).
  */
 export function artifactPath(repo: string, pkg: string, version?: string): string {
-  const base = `/repos/${encodeURIComponent(repo)}/packages/${encodeSegments(pkg)}`
+  // A `versions` segment inside the name, in any case (routes match case-insensitively), would
+  // match the `/versions/` delimiter of the version route; its first letter is percent-encoded
+  // (the router decodes it back).
+  const name = encodeSegments(pkg)
+    .split('/')
+    .map((s) => (s.toLowerCase() === 'versions' ? `%${s.charCodeAt(0).toString(16)}${s.slice(1)}` : s))
+    .join('/')
+  const base = `/repos/${encodeURIComponent(repo)}/packages/${name}`
   return version ? `${base}/versions/${encodeSegments(version)}` : base
 }

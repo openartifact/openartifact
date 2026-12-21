@@ -39,6 +39,13 @@ it('shows the attestations tab for docker images only', () => {
   expect(find().hidden).toBe(true)
 })
 
+it('shows the dependents tab for maven repositories only', () => {
+  const find = (maven?: boolean) => packageTabDefs({ canSeeActivity: true, canSeeSbom: true, canSeeDependents: maven }).find((tab) => tab.id === 'dependents')!
+  expect(find(true).hidden).toBe(false)
+  expect(find(false).hidden).toBe(true)
+  expect(find().hidden).toBe(true)
+})
+
 describe('tab resolution', () => {
   const tabs = packageTabDefs({ canSeeActivity: false, canSeeSbom: true })
 

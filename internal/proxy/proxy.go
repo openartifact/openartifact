@@ -39,6 +39,7 @@ import (
 	"github.com/openartifact/openartifact/internal/middleware"
 	"github.com/openartifact/openartifact/internal/netutil"
 	"github.com/openartifact/openartifact/internal/pathseg"
+	"github.com/openartifact/openartifact/internal/pomdeps"
 	"github.com/openartifact/openartifact/internal/presign"
 	"github.com/openartifact/openartifact/internal/quarantine"
 	"github.com/openartifact/openartifact/internal/storage"
@@ -173,6 +174,10 @@ type Service struct {
 
 	// curation supplies the curation rules of proxy repositories (WithCuration).
 	curation CurationSource
+
+	// dependencies records the dependencies a cached Maven pom declares
+	// (WithDependencyRecorder); nil records none.
+	dependencies pomdeps.Store
 
 	nuget nugetIndexCache // parsed NuGet upstream service indexes
 
@@ -1034,6 +1039,8 @@ func (s *Service) store(
 		s.log.Errorw("failed to cache proxied file", "repo", repo.Name, "path", key, "sha256", sum, "error", perr)
 		return nil, errInternal
 	}
+
+	s.recordPOMDependencies(ctx, repo, entry, spool)
 
 	return entry, nil
 }

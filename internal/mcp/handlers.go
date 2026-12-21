@@ -415,6 +415,7 @@ var (
 	errArtifactNotFound    = errors.New("artifact not found in this repository")
 	errManifestUnsupported = errors.New("manifest extraction is not supported for this artifact; supply manifest_text")
 	errPackageNotFound     = errors.New("package not found")
+	errNotMaven            = errors.New("dependents are recorded for maven repositories only")
 )
 
 // tooBroadError reports a search that matches more than search.MaxSearchResults

@@ -111,6 +111,23 @@ describe('useListQuery (page paging)', () => {
     expect(list.loading.value).toBe(false)
   })
 
+  it('keeps the meta of the current response only, and clears it with the rows', async () => {
+    const list = await setup('/')
+    const withMeta = (id: string, meta: number) => ({ rows: [{ id }], meta }) as unknown as ListResponse<Row>
+    list.setFilter('severity', 'high')
+    await flushPromises()
+    calls[1].resolve(withMeta('new', 2))
+    await flushPromises()
+    calls[0].resolve(withMeta('stale', 9))
+    await flushPromises()
+    expect(list.meta.value as unknown).toBe(2)
+    void list.reload()
+    await flushPromises()
+    calls[2].reject(new Error('boom'))
+    await flushPromises()
+    expect(list.meta.value).toBeUndefined()
+  })
+
   it('ignores a stale failure too', async () => {
     const list = await setup('/')
     list.setFilter('severity', 'high')
