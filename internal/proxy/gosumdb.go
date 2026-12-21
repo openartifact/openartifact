@@ -23,6 +23,7 @@ import (
 	"golang.org/x/mod/sumdb/dirhash"
 	modzip "golang.org/x/mod/zip"
 
+	"github.com/openartifact/openartifact/internal/netutil"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
@@ -80,7 +81,8 @@ type sumDB struct {
 	client  *http.Client
 	log     *logger.Logger
 	// envProxy: the client goes through a forward proxy (see validateOutbound).
-	envProxy bool
+	envProxy   bool
+	proxyHosts *netutil.ProxyHosts
 
 	mu        sync.Mutex
 	latest    []byte
@@ -158,7 +160,7 @@ func (o *sumdbOps) ReadRemote(path string) ([]byte, error) {
 
 	target := o.db.baseURL + path
 
-	if err := validateOutbound(ctx, target, o.db.envProxy); err != nil {
+	if err := validateOutbound(ctx, target, o.db.envProxy, o.db.proxyHosts); err != nil {
 		return nil, fmt.Errorf("checksum database url rejected: %w", err)
 	}
 

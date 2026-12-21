@@ -53,6 +53,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           {{ row.disabled ? t('adm.users.statusDisabled') : t('adm.users.statusActive') }}
         </span>
       </template>
+      <template #cell-permissions="{ row }"><NameSummary :names="targetNamesHeldBy(permissions, 'user', row.id)" /></template>
       <template #cell-created_at="{ row }"><RelativeTime :value="row.created_at" /></template>
       <template #cell-actions="{ row }">
         <RowActions :actions="rowActions(row)" :subject="row.username" @action="(key) => onAction(key, row)" />
@@ -103,7 +104,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { PlusIcon } from '@heroicons/vue/24/outline'
 import { CheckIcon, KeyIcon, NoSymbolIcon, PencilSquareIcon, TrashIcon } from '@heroicons/vue/20/solid'
 import { createUser, deleteUser, forceUserPasswordReset, listAllUsers, setUserDisabled, updateUser } from '../../../api/admin'
@@ -111,6 +112,7 @@ import type { User } from '../../../api/generated/types.gen'
 import AppButton from '../../../components/AppButton.vue'
 import ConfirmDialog from '../../../components/ConfirmDialog.vue'
 import SectionActions from '../../../components/SectionActions.vue'
+import NameSummary from '../../../components/permissions/NameSummary.vue'
 import Drawer from '../../../components/ui/Drawer.vue'
 import FilterBar from '../../../components/ui/FilterBar.vue'
 import ListTable, { type ListColumn } from '../../../components/ui/ListTable.vue'
@@ -124,10 +126,15 @@ import { useToastStore } from '../../../stores/toast'
 import { t, tp } from '../../../i18n'
 import { compareText } from '../../../lib/intl'
 import { compareTimestamps } from '../../../lib/datetime'
+import { tryLoadPermissionOverview, targetNamesHeldBy, type PermissionOverview } from '../../../lib/permissionAssignments'
+import { latestOnly } from '../../../lib/latest'
+import { retryOn429 } from '../../../lib/paced'
 
 type UserItem = User & { id: string }
 
 const toasts = useToastStore()
+// Permission targets assigned to each user directly; group grants are not resolved here.
+const permissions = shallowRef<PermissionOverview | null>(null)
 const inputClass = 'w-full rounded-lg border border-border-strong bg-surface px-3 py-2 text-foreground placeholder:text-muted focus:ring-2 focus:ring-primary/50 max-md:min-h-11'
 
 function rowActions(row: UserItem): RowAction[] {
@@ -152,18 +159,27 @@ const columns: ListColumn[] = [
   { key: 'username', label: t('admin.users.column.username'), sortable: true, grow: true },
   { key: 'email', label: t('admin.users.column.email'), dropOrder: 2 },
   { key: 'status', label: t('adm.users.column.status') },
+  { key: 'permissions', label: t('adm.users.column.permissions'), dropOrder: 3 },
   { key: 'created_at', label: t('admin.users.column.created'), sortable: true, dropOrder: 1 },
   { key: 'actions', label: t('common.actions'), actions: true },
 ]
 
 // The server pages /users but does not filter by status or sort, so the page walks every user once and
-// filters, sorts and pages in memory: user lists are short and the counts stay exact.
+// filters, sorts and pages in memory: user lists are short and the counts stay exact. The permission columns load
+// beside the list and never hold it back: if they fail they read "Unavailable" and the rows keep their actions.
+const nextLoad = latestOnly()
 const { list, all, refresh } = useLocalList({
   filters: { q: strParam(), status: enumParam(['all', 'active', 'disabled'] as const, 'all') },
   debounce: ['q'],
   sorts: ['username', 'created_at'],
   limit: 25,
-  load: async () => (await listAllUsers()).items as UserItem[],
+  load: async () => {
+    const current = nextLoad()
+    void tryLoadPermissionOverview().then((overview) => {
+      if (current()) permissions.value = overview
+    })
+    return (await retryOn429(listAllUsers)).items as UserItem[]
+  },
   match: (u, f) => matchesUser(u, f.q, f.status),
   compare: (a, b, sort) => {
     const key = sort === 'created_at' ? 'created_at' : 'username'

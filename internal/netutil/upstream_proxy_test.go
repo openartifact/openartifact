@@ -138,24 +138,40 @@ func TestUpstreamClient_DirectHostIsStillFilteredAtDial(t *testing.T) {
 	}
 }
 
-// Without EnvProxy the transport has no proxy at all, so nothing in the
-// environment changes how upstreams are reached; with it, the environment
-// decides.
+// Without EnvProxy nothing in the environment changes how upstreams are
+// reached; with it, the proxy function decides, per request.
 func TestUpstreamClient_ProxyOnlyWhenRequested(t *testing.T) {
-	off := NewUpstreamClient(time.Second, time.Second, 0, ClientOptions{})
-	if off.Transport.(*http.Transport).Proxy != nil {
-		t.Error("a proxy is configured although EnvProxy is off")
-	}
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, "served")
+	}))
+	defer srv.Close()
 
-	on := NewUpstreamClient(time.Second, time.Second, time.Minute, ClientOptions{EnvProxy: true})
+	pool := x509.NewCertPool()
+	pool.AddCert(srv.Certificate())
 
-	tr, ok := on.Transport.(*stallTransport).base.(*http.Transport)
-	if !ok || tr.Proxy == nil {
-		t.Fatal("EnvProxy does not set a proxy function")
-	}
+	for _, tc := range []struct {
+		name     string
+		envProxy bool
+		connects int
+	}{
+		{"off", false, 0},
+		{"on", true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			proxy := newConnectProxy(t, srv.Listener.Addr().String())
 
-	if tr.ResponseHeaderTimeout != time.Second || tr.HTTP2 == nil {
-		t.Errorf("the proxy client lost its transport settings: %+v", tr)
+			c := NewUpstreamClient(5*time.Second, 5*time.Second, time.Minute, ClientOptions{
+				EnvProxy: tc.envProxy, ProxyFunc: fixedProxy(t, proxy), RootCAs: pool, AllowPrivate: true,
+			})
+
+			if body, err := fetch(t, c, "https://127.0.0.1:"+portOf(t, srv)+"/"); err != nil || body != "served" {
+				t.Fatalf("body = %q, err = %v", body, err)
+			}
+
+			if got := proxy.requested(); len(got) != tc.connects {
+				t.Errorf("proxy CONNECT hosts = %v, want %d", got, tc.connects)
+			}
+		})
 	}
 }
 

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { Group, Project, ProjectMember, UnifiedToken, User } from '../../api/generated/types.gen'
+import type { Group, PermissionTarget, Project, ProjectMember, UnifiedToken, User } from '../../api/generated/types.gen'
 import { ago, uid } from './time'
 
 export const USERS: User[] = [
@@ -27,6 +27,33 @@ export const GROUPS: DemoGroup[] = [
   { name: 'data', description: 'Data science and ML serving', members: ['fatima.khan'] },
   { name: 'security', description: 'Security reviews and vulnerability triage', members: ['erik.nilsson'] },
 ].map((g, i) => ({ id: uid('group', i + 1), created_at: ago(24 * (300 - i * 20)), updated_at: ago(24 * 10), ...g }))
+
+export interface DemoPermissionTarget extends PermissionTarget {
+  /** Users (by username) and groups (by name) the target is assigned to. */
+  assignments: { principal_type: 'user' | 'group'; name: string }[]
+}
+
+export const PERMISSION_TARGETS: DemoPermissionTarget[] = ([
+  { name: 'admin-all', repository_filter: '.*', path_pattern: '.*', actions: ['read', 'write', 'delete', 'manage', 'annotate'], assignments: [{ principal_type: 'user', name: 'admin' }] },
+  { name: 'anonymous-read', repository_filter: '^npmjs$', path_pattern: '.*', actions: ['read'], assignments: [] },
+  { name: 'platform-publish', repository_filter: '^(npm|maven|containers).*$', path_pattern: '.*', actions: ['read', 'write'], assignments: [{ principal_type: 'group', name: 'platform' }] },
+  {
+    name: 'payments-write',
+    repository_filter: '^(containers|maven-releases)$',
+    path_pattern: '^payments/.*$',
+    actions: ['read', 'write', 'delete'],
+    assignments: [
+      { principal_type: 'group', name: 'payments' },
+      { principal_type: 'user', name: 'bob.martin' },
+    ],
+  },
+  { name: 'security-review', repository_filter: '.*', path_pattern: '.*', actions: ['read', 'annotate'], assignments: [{ principal_type: 'group', name: 'security' }] },
+] satisfies Pick<DemoPermissionTarget, 'name' | 'repository_filter' | 'path_pattern' | 'actions' | 'assignments'>[]).map((p, i) => ({
+  id: uid('permission', i + 1),
+  created_at: ago(24 * 200),
+  updated_at: ago(24 * 20),
+  ...p,
+}))
 
 type Role = NonNullable<ProjectMember['role']>
 

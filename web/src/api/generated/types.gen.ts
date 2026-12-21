@@ -613,7 +613,7 @@ export type Repository = {
      */
     blocked?: boolean;
     /**
-     * Member repositories (for group repos)
+     * Group repositories only: the names of the member repositories in priority order (first hit wins), possibly an empty list. Present only for a caller allowed to manage the group's membership (a global admin or the repository's delegated admin, the callers GET /api/v1/repositories/{name}/members admits), in GET /api/v1/repository/{name}, the list and the repository write responses. Absent means unknown, not empty: for any other caller, for another repository type, and when the member lookup failed (read GET /api/v1/repositories/{name}/members then).
      */
     member_repos?: Array<string>;
     /**
