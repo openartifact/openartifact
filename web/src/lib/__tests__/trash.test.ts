@@ -81,7 +81,7 @@ describe('trashCapabilities', () => {
     expect(trashCapabilities('repo', false, undefined)).toEqual({ restore: false, empty: false, purge: false })
   })
   it('global scope is admin-only and has no empty action', () => {
-    expect(trashCapabilities('global', true, undefined)).toEqual({ restore: true, empty: false, purge: true })
+    expect(trashCapabilities('global', true, undefined)).toEqual({ restore: true, empty: true, purge: true })
     expect(trashCapabilities('global', false, { write: true, delete: true, manage: true }).restore).toBe(false)
   })
 })

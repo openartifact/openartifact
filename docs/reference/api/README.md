@@ -10,7 +10,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 REST API of the OpenArtifact artifact repository manager.
 
-This reference is generated from the embedded OpenAPI document `internal/api/openapi.json` and lists 342 endpoints in 32 tags. Authentication, token kinds, CSRF handling and worked examples are in the [REST API guide](../../integrations/api.md).
+This reference is generated from the embedded OpenAPI document `internal/api/openapi.json` and lists 343 endpoints in 32 tags. Authentication, token kinds, CSRF handling and worked examples are in the [REST API guide](../../integrations/api.md).
 
 ## Security
 
@@ -58,7 +58,7 @@ Unless an endpoint says otherwise, a request must satisfy one of: `bearerAuth` o
 | [Storage](storage.md) | 25 | - |
 | [System](system.md) | 7 | - |
 | [Tokens](tokens.md) | 10 | - |
-| [Trash](trash.md) | 6 | - |
+| [Trash](trash.md) | 7 | - |
 | [Users](users.md) | 9 | - |
 | [Webhooks](webhooks.md) | 9 | - |
 

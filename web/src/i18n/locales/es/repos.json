@@ -214,6 +214,7 @@
   "trash.purgeBody": "¿Eliminar definitivamente “{name}”? Esta acción no se puede deshacer.",
   "trash.purgeRepoBody": "¿Eliminar definitivamente el repositorio “{name}” y todo su contenido? El contenido se destruye y esta acción no se puede deshacer.",
   "trash.emptyTitle": "Vaciar la papelera",
+  "trash.emptyAllBody": "¿Eliminar permanentemente todos los elementos de la papelera de todos los repositorios? Los repositorios eliminados se conservan en la papelera: purgue uno por uno. Los elementos se destruyen y esta acción no se puede deshacer.",
   "trash.emptyFailed": "No se pudo vaciar la papelera",
   "trash.emptiedCount_one": "Se purgó {n} elemento de la papelera.",
   "trash.emptiedCount_other": "Se purgaron {n} elementos de la papelera.",

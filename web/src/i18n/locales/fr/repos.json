@@ -214,6 +214,7 @@
   "trash.purgeBody": "Supprimer définitivement « {name} » ? Cette action est irréversible.",
   "trash.purgeRepoBody": "Supprimer définitivement le dépôt « {name} » et tout son contenu ? Le contenu sera détruit et cette action est irréversible.",
   "trash.emptyTitle": "Vider la corbeille",
+  "trash.emptyAllBody": "Supprimer définitivement tous les éléments de la corbeille de tous les dépôts ? Les dépôts supprimés restent dans la corbeille : purgez-les un par un. Les éléments sont détruits et cette action est irréversible.",
   "trash.emptyFailed": "Échec du vidage de la corbeille",
   "trash.emptiedCount_one": "{n} élément purgé de la corbeille.",
   "trash.emptiedCount_other": "{n} éléments purgés de la corbeille.",

@@ -212,6 +212,7 @@
   "trash.purgeBody": "要永久删除“{name}”吗？此操作无法撤销。",
   "trash.purgeRepoBody": "要永久删除仓库“{name}”及其所有内容吗？内容将被销毁，此操作无法撤销。",
   "trash.emptyTitle": "清空回收站",
+  "trash.emptyAllBody": "确定永久删除所有仓库回收站中的全部项目吗？已删除的仓库会保留在回收站中，需逐个清除。这些项目将被销毁，且无法撤销。",
   "trash.emptyFailed": "清空回收站失败",
   "trash.emptiedCount_other": "已从回收站清除 {n} 项。",
   "trash.emptiedRemaining_other": "仍剩余 {n} 项；请再次清空回收站。",

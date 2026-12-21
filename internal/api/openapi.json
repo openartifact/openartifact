@@ -28057,6 +28057,28 @@
             "description": "Admin access required"
           }
         }
+      },
+      "delete": {
+        "summary": "Empty the trash (admin)",
+        "description": "Permanently purges the trashed items of every repository now (blobs freed, quota released, audit artifact.purged and webhook events as for a single purge). Items only: trashed repositories stay until purged one by one, and the kind filter does not apply. At most 1000 items are purged per request; `remaining` says how many are left, so repeat the call until it is 0.",
+        "tags": [
+          "Trash"
+        ],
+        "responses": {
+          "200": {
+            "description": "Items purged by this request and items still in the trash",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrashEmpty"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin access required"
+          }
+        }
       }
     },
     "/api/v1/trash/{kind}/{id}/restore": {
