@@ -226,16 +226,44 @@ Newest first. Each version starts with **What you must do**; the text below it l
 
 **What you must do**
 
+- Stop every old process before you start any process of the new version, whatever its role (`all`, `web` or `worker`) and however many replicas you run. Do not use a rolling update for this upgrade; on Kubernetes, scale the old version to zero first. An old process that runs beside a new one can spoil scan results:
+  - An old `all` or `worker` process does not check that its scan is still the current one, so its late result can replace a newer one.
+  - An old `all` or `web` process that starts a scan overwrites the scan a new process is running and clears its findings until a scan finishes.
+  - An old `all` or `web` process that receives a new SBOM for an image being scanned does not ask for another scan, so the newer SBOM is not scanned.
+
+  Scans queued for a worker while the processes are stopped are kept, and the new workers run them.
+
+- The database change needs no action. It only adds fields and rewrites no existing data. It waits at most 5 seconds for other work on scans to finish; if that takes longer, the new version stops at startup with `migration failed`. Start it again, at a quieter moment if it happens again.
 - Before you upgrade, look for two kinds of proxy repositories: those with upstream credentials and an `http://` `upstream_url` that is not a loopback address, and docker proxies of a non-loopback `http://` registry that asks for a token.
 - After the upgrade these proxies refuse each upstream request that would carry credentials or a token, and the server log says why. A refused request gets a fresh cached file, an expired one only per [serve-stale](../repositories/hosted-proxy-group.md#upstream-failures-and-serve-stale), and otherwise `502`.
 - Switch each one to `https`. Removing the credentials also works for the first kind, but not for a docker proxy whose registry asks for a token: it needs an `https` registry.
 - An apk, deb, pacman or rpm group that includes such a proxy can leave that member's packages out of its published index until the proxy is fixed. After fixing it, check that each such group's index lists them again.
 - Changing the upstream URL or credentials clears the proxy's cache, except a raw proxy's retained files. Make the change when that cache can be filled again.
+- In a rolling upgrade, change an upstream URL or credentials only when every replica runs the new version. A replica on the old version can still cache a file of the former upstream, and that file stays after the rollout.
+
+**Vulnerability scans queued or running during the upgrade.** You do not need to start these again, except where the table says so:
+
+| Scan at the time of the upgrade | What the new version does |
+|---|---|
+| Queued by an old process and not finished | A new worker takes it over and runs it once. If a newer scan of the same artifact started first, the queued one is dropped. |
+| Image scan shown as `scanning` whose process stopped | Started again automatically, about 30 to 36 minutes after the scan's last change. |
+| Package scan shown as `scanning` whose process stopped | Not started again by itself. Until about 13 minutes after the scan's last change, a new scan of it answers `409 conflict`; after that, start the scan again. |
+| Image or package scan that an old process cut short when it was stopped, now shown as `failed` or `partial` | Not started again by itself. Start the scan again. |
+| Image that may have received an SBOM while an old process was scanning it | The old version did not record that another scan was needed. Scan the image again, whatever the dates of its scan and SBOM say: the old scan can finish after the SBOM arrived without having read it. |
+
+Start a scan again yourself only in these cases:
+
+- A package scan still shown as `scanning` about 13 minutes after its last change. For a scan the old version started, any change to it, such as a quarantine decision, restarts that wait.
+- An image or package scan that stopping the old version cut short, shown as `failed` or `partial` with a time around the stop.
+- An image that may have received an SBOM during a scan by the old version, even if its scan looks newer than its SBOM.
 
 **Changes.**
 
+- **A second scan of an artifact that is being scanned is refused.** `POST /api/v1/repositories/{name}/vuln/scan` answers `409 conflict` while a scan with the same scanners runs, for packages and images alike. When every scan slot is taken it answers `429 too_many_scans` instead, also for such a second scan. A `409` can also come back when no scan runs, because the stored result changed at the same moment, for example through a quarantine decision: send the request again. The earlier findings stay visible until the new scan finishes.
+- **Image scans are no longer lost.** An SBOM that arrives during a scan of the image, or when every scan slot is taken, gets its own scan afterwards, and so does an image scan that a server stop cuts short. A worker starts such a scan once a scan slot is free, and looks for any left over every 5 minutes.
 - **Upstream credentials need `https`.** Creating a proxy with credentials and an `http://` `upstream_url` that is not a loopback address is refused with `400`. So is an update that sends `upstream_url`, `upstream_username` or `upstream_password` and leaves that combination ([#627](https://github.com/openartifact/openartifact/pull/627)). See [Upstream URL and credentials](../repositories/hosted-proxy-group.md#upstream-url-and-credentials).
 - **No credentials over plain `http`.** The proxy never sends credentials or a registry token over plain `http` to an address that is not loopback, also after a redirect.
+- **A download from the former upstream is not cached.** When the upstream URL or credentials of a proxy change, a download still running with the old ones is no longer shared with requests that use the new ones, and its file is not cached.
 
 ### 0.29.0
 

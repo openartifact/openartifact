@@ -572,6 +572,10 @@ func (w *OSVMirrorWorker) matchBatch(ctx context.Context, run *rematchRun, pkgs 
 		queries[i] = vuln.NameVersion{Name: p.Name, Version: p.Version}
 	}
 
+	// Taken before the match: a scan that started later may read newer
+	// advisories, so the re-match does not take its result over.
+	matchedAt := time.Now()
+
 	matches, err := w.mirror.Match(ctx, run.eco, queries)
 	if err != nil {
 		return fmt.Errorf("match packages: %w", err)
@@ -595,7 +599,19 @@ func (w *OSVMirrorWorker) matchBatch(ctx context.Context, run *rematchRun, pkgs 
 	run.stats.Evaluated += len(pkgs)
 
 	for i, p := range pkgs {
-		if err := w.reconcile(ctx, run, p, existing[database.OSVResultKey(p.RepositoryID, p.ArtifactID)], matches[i]); err != nil {
+		stored := existing[database.OSVResultKey(p.RepositoryID, p.ArtifactID)]
+
+		// An empty match is saved only over a stored result, so only then does it
+		// need classifying. It stays under the id that result was found by.
+		if stored != nil && len(matches[i]) == 0 {
+			if err := w.classifyProxyVersion(ctx, run.format, &p); err != nil {
+				return err
+			}
+
+			p.ArtifactID = stored.ArtifactID
+		}
+
+		if err := w.reconcile(ctx, run, p, stored, matches[i], matchedAt); err != nil {
 			return err
 		}
 	}
@@ -604,9 +620,11 @@ func (w *OSVMirrorWorker) matchBatch(ctx context.Context, run *rematchRun, pkgs 
 }
 
 // reconcile brings the stored osv result of one package version in line with
-// the advisories that affect it now, and raises the events of what changed.
+// the advisories that affected it at matchedAt, and raises the events of what
+// changed.
 func (w *OSVMirrorWorker) reconcile(
 	ctx context.Context, run *rematchRun, p models.StoredPackage, stored *models.VulnScanResult, now []models.Vulnerability,
+	matchedAt time.Time,
 ) error {
 	if stored == nil && len(now) == 0 {
 		return nil
@@ -635,11 +653,22 @@ func (w *OSVMirrorWorker) reconcile(
 	res := &models.VulnScanResult{
 		RepositoryID: p.RepositoryID, ArtifactID: p.ArtifactID, PackageName: p.Name, PackageVersion: p.Version,
 		Ecosystem: run.format, Scanner: "osv", Vulnerabilities: now, VulnCount: len(now), MetadataOnly: p.MetadataOnly,
+		ScanStatus: "completed", ScannedAt: &matchedAt,
 	}
 	res.CriticalCount, res.HighCount, res.MediumCount, res.LowCount = vuln.CountSeverities(now)
 
-	if err := w.store.SaveOSVScanResult(ctx, res); err != nil {
+	// A requested scan reports the findings the repository opted out of here, so
+	// an empty skipped match does not stand in for it.
+	outcome, err := w.store.SaveOSVScanResult(ctx, res, !skipped)
+	if err != nil {
 		return fmt.Errorf("save finding: %w", err)
+	}
+
+	// The scan that kept the row stores, and announces, its own findings.
+	// The completion of one that was taken over is raised from the request
+	// stored with the result (database.VulnScanCompletedKind).
+	if outcome == database.OSVScanKept {
+		return nil
 	}
 
 	run.stats.Detected += len(added)

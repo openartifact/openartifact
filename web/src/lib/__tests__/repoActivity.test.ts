@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, it, expect } from 'bun:test'
-import { actionVisual, entryDetail, groupByDay, toneClasses, visibleCategories } from '../repoActivity'
+import { actionVisual, entryDetail, groupByDay, scannedDigest, toneClasses, visibleCategories } from '../repoActivity'
 import { formatDate } from '../datetime'
 
 const at = (y: number, m: number, d: number, h = 12): { timestamp: string } => ({ timestamp: new Date(y, m - 1, d, h).toISOString() })
@@ -40,9 +40,9 @@ describe('groupByDay', () => {
 })
 
 describe('categories and visuals', () => {
-  it('offers the operational categories only to admins', () => {
-    expect(visibleCategories(false)).toEqual(['uploads', 'deletions', 'trash', 'promotions', 'quarantine'])
-    expect(visibleCategories(true)).toEqual(['uploads', 'deletions', 'trash', 'promotions', 'quarantine', 'cleanup', 'settings', 'curation', 'federation'])
+  it('offers scans to readers and operational categories only to admins', () => {
+    expect(visibleCategories(false)).toEqual(['uploads', 'deletions', 'trash', 'promotions', 'quarantine', 'scans'])
+    expect(visibleCategories(true)).toEqual(['uploads', 'deletions', 'trash', 'promotions', 'quarantine', 'scans', 'cleanup', 'settings', 'curation', 'federation'])
   })
 
   it('gives every action a design-token tone, and unknown ones a neutral icon', () => {
@@ -60,5 +60,21 @@ describe('categories and visuals', () => {
     expect(entryDetail({ action: 'cleanup.run_completed', message: 'removed 5 versions', subject: null })).toBe('removed 5 versions')
     expect(entryDetail({ action: 'artifact.quarantined', message: 'quarantined after license review', subject: pkg })).toBe('quarantined after license review')
     expect(entryDetail({ action: 'artifact.uploaded', subject: pkg })).toBe('')
+  })
+})
+
+describe('scannedDigest', () => {
+  const digest = `sha256:${'b'.repeat(64)}`
+  const counts = '1 vulnerability found (0 critical, 1 high, 0 medium, 0 low)'
+
+  it('reads the digest a tag notice was recorded for', () => {
+    expect(scannedDigest({ action: 'scan.vuln_detected', message: `${counts} in ${digest}` })).toBe(digest)
+  })
+
+  it('finds none in a notice without one, another event or a digest that does not end the message', () => {
+    expect(scannedDigest({ action: 'scan.vuln_detected', message: counts })).toBeNull()
+    expect(scannedDigest({ action: 'scan.vuln_detected' })).toBeNull()
+    expect(scannedDigest({ action: 'artifact.uploaded', message: `uploaded in ${digest}` })).toBeNull()
+    expect(scannedDigest({ action: 'scan.vuln_detected', message: `${counts} in ${digest} (old)` })).toBeNull()
   })
 })

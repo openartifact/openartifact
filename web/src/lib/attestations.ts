@@ -23,6 +23,26 @@ export function subjectDigest(sha: string | undefined): string | null {
   return /^[0-9a-f]{64}$/.test(hex) ? `sha256:${hex}` : null
 }
 
+/**
+ * The manifest digest of a listed docker file. The server lists it as the filename; the sha256 is the
+ * hash of the manifest's blob, empty when the manifest row is gone while its tag is still live. A
+ * cached proxy file has a path for a filename, so its hash is the fallback.
+ */
+export function manifestDigest(file: { filename?: string; sha256?: string }): string | null {
+  return subjectDigest(file.filename) ?? subjectDigest(file.sha256)
+}
+
+/**
+ * The manifest digests of a docker version's files. An image's SBOMs, scans and attachments are kept
+ * under its manifest digest, not under the file id, so the image page looks them up by these too.
+ * Empty for every other format.
+ */
+export function imageDigests(format: string, files: readonly { filename?: string; sha256?: string }[]): string[] {
+  if (format !== 'docker') return []
+  const digests = files.map(manifestDigest).filter((d): d is string => d !== null)
+  return [...new Set(digests)]
+}
+
 export type IdentityMatch = 'subject' | 'regexp'
 
 export interface IdentityForm {

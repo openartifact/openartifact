@@ -145,9 +145,18 @@ func (s *Service) fetchNix(ctx context.Context, repo *models.Repository, key, ta
 	return s.fetchURL(ctx, repo, key, target, fetchOpts{})
 }
 
+// errNixUpstreamChanged is a narinfo fetch overtaken by a change of the
+// repository's upstream. It is a plain errUpstream: the copy a stale answer
+// would come from belongs to the former upstream too.
+var errNixUpstreamChanged = fmt.Errorf("%w: the repository's upstream changed during the fetch", errUpstream)
+
 // fetchNarinfo fetches and caches a narinfo, then records what its NAR must
-// look like. When that record cannot be written the narinfo is dropped again:
-// the client would otherwise be given a NAR location the proxy refuses to serve.
+// look like: a client that has the narinfo asks for the NAR, which the proxy
+// refuses without that record. The record comes last, so that an upstream change
+// that clears it has cleared the narinfo too, even when the upstream is changed
+// back meanwhile. When the record cannot be written the narinfo is dropped
+// again; when it is not written because the upstream changed, the request fails
+// and the client can ask again.
 func (s *Service) fetchNarinfo(ctx context.Context, repo *models.Repository, key, target string) (*models.ProxyCacheEntry, error) {
 	var info *pkgnix.NarInfo
 
@@ -165,19 +174,43 @@ func (s *Service) fetchNarinfo(ctx context.Context, repo *models.Repository, key
 		return nil, err
 	}
 
-	if exp, ok := nixExpectation(info); ok {
-		if serr := s.writeNixSidecar(ctx, repo, info.URL, exp); serr != nil {
-			s.log.Errorw("failed to record the NAR expectation of a narinfo", "repo", repo.Name, "path", key, "error", serr)
+	exp, ok := nixExpectation(info)
+	if !ok {
+		return entry, nil
+	}
 
-			if derr := s.db.DeleteProxyCacheEntry(ctx, repo.ID, key); derr != nil {
-				s.log.Errorw("failed to drop proxy cache entry", "repo", repo.Name, "path", key, "error", derr)
-			}
+	recorded, serr := s.writeNixSidecar(ctx, repo, info.URL, exp)
+	if serr != nil {
+		s.log.Errorw("failed to record the NAR expectation of a narinfo", "repo", repo.Name, "path", key, "error", serr)
+		s.dropOwnEntry(ctx, repo, entry)
 
-			return nil, errInternal
-		}
+		return nil, errInternal
+	}
+
+	if !recorded {
+		return nil, errNixUpstreamChanged
 	}
 
 	return entry, nil
+}
+
+// dropEntryTimeout bounds the removal of a cache row after a failed fetch.
+const dropEntryTimeout = 10 * time.Second
+
+// dropOwnEntry removes the cache row this fetch wrote, and not one that a fetch
+// from another upstream stored under the same key since. It has a time limit of
+// its own: the fetch may have failed because its time ran out.
+func (s *Service) dropOwnEntry(ctx context.Context, repo *models.Repository, entry *models.ProxyCacheEntry) {
+	if entry.ID == "" {
+		return // the write was dropped
+	}
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), dropEntryTimeout)
+	defer cancel()
+
+	if err := s.db.DeleteProxyCacheEntryByID(ctx, entry.ID); err != nil {
+		s.log.Errorw("failed to drop proxy cache entry", "repo", repo.Name, "path", entry.CacheKey, "error", err)
+	}
 }
 
 // verifyNarinfo parses the spooled narinfo of the store path key names and
@@ -205,8 +238,11 @@ func verifyNarinfo(spool io.ReadSeeker, key string) (*pkgnix.NarInfo, error) {
 }
 
 // writeNixSidecar stores the expectation of the NAR at url as a cache entry of
-// its own, valid as long as an immutable file.
-func (s *Service) writeNixSidecar(ctx context.Context, repo *models.Repository, url string, exp nixNarExpectation) error {
+// its own, valid as long as an immutable file. It reports false when the
+// repository has another upstream by now, so nothing was written.
+func (s *Service) writeNixSidecar(
+	ctx context.Context, repo *models.Repository, url string, exp nixNarExpectation,
+) (bool, error) {
 	body := exp.record()
 	digest := sha256.Sum256(body)
 	sum := hex.EncodeToString(digest[:])
@@ -214,6 +250,7 @@ func (s *Service) writeNixSidecar(ctx context.Context, repo *models.Repository, 
 
 	entry := &models.ProxyCacheEntry{
 		RepositoryID: repo.ID,
+		Upstream:     upstreamOf(repo),
 		CacheKey:     nixSidecarKey(url),
 		BlobKey:      sum,
 		ContentType:  "text/plain",
@@ -224,7 +261,11 @@ func (s *Service) writeNixSidecar(ctx context.Context, repo *models.Repository, 
 		UpdatedAt:    now,
 	}
 
-	return s.persist(ctx, bytes.NewReader(body), sum, "text/plain", entry)
+	if err := s.persist(ctx, bytes.NewReader(body), sum, "text/plain", entry); err != nil {
+		return false, err
+	}
+
+	return entry.ID != "", nil
 }
 
 // readNixSidecar returns the recorded expectation of the NAR at url; ok is

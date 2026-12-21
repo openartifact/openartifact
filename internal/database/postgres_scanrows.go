@@ -30,7 +30,8 @@ func nonNilStrings(s []string) []string {
 const vulnResultColumns = `vr.id, ref.repository_id, ref.artifact_path, vr.package_name, vr.package_version, vr.ecosystem,
 	       sj.scanner, sj.status, vr.vulnerabilities, vr.vuln_count, vr.critical_count, vr.high_count, vr.medium_count, vr.low_count,
 	       vr.quarantined, sj.error_message, vr.failed_scanners, sj.completed_at, sj.created_at, sj.updated_at,
-	       vr.kev_count, vr.max_epss, vr.metadata_only`
+	       vr.kev_count, vr.max_epss, vr.metadata_only, COALESCE(sj.scan_attempt_id::text, ''),
+	       sj.rescan_requested, sj.attempt_started_at`
 
 // nullStringPtr returns a pointer to the string of a valid NullString, or nil.
 func nullStringPtr(ns sql.NullString) *string {
@@ -70,6 +71,8 @@ func scanVulnResult(row rowScanner) (*models.VulnScanResult, error) {
 		vulnsRaw  []byte
 		jobStatus string
 		maxEPSS   sql.NullFloat64
+
+		attemptStartedAt sql.NullTime
 	)
 
 	if err := row.Scan(
@@ -96,12 +99,19 @@ func scanVulnResult(row rowScanner) (*models.VulnScanResult, error) {
 		&result.KEVCount,
 		&maxEPSS,
 		&result.MetadataOnly,
+		&result.AttemptID,
+		&result.RescanRequested,
+		&attemptStartedAt,
 	); err != nil {
 		return nil, err //nolint:wrapcheck // callers wrap with their own context and test sql.ErrNoRows
 	}
 
 	if maxEPSS.Valid {
 		result.MaxEPSS = &maxEPSS.Float64
+	}
+
+	if attemptStartedAt.Valid {
+		result.AttemptStartedAt = &attemptStartedAt.Time
 	}
 
 	result.ScanStatus = vulnScanStatusFromJob(jobStatus)
@@ -114,6 +124,45 @@ func scanVulnResult(row rowScanner) (*models.VulnScanResult, error) {
 	if len(vulnsRaw) > 0 {
 		if err := json.Unmarshal(vulnsRaw, &result.Vulnerabilities); err != nil {
 			return nil, fmt.Errorf("failed to unmarshal vulnerabilities: %w", err)
+		}
+	}
+
+	return result, nil
+}
+
+// secretResultColumns is the column list scanSecretResult reads. Queries select
+// it FROM secret_results sr JOIN scan_jobs sj JOIN artifact_refs ref.
+//
+//nolint:gosec // G101: a column list of the secret scan results, no credential
+const secretResultColumns = `sr.id, ref.repository_id, ref.artifact_path, sj.status, sr.findings, sr.finding_count, sr.quarantined,
+	       sj.error_message, sj.completed_at, sj.created_at, sj.updated_at`
+
+// scanSecretResult reads one row selected with secretResultColumns.
+func scanSecretResult(row rowScanner) (*models.SecretScanResult, error) {
+	result := &models.SecretScanResult{}
+
+	var (
+		scannedAt   sql.NullTime
+		errMsg      sql.NullString
+		findingsRaw []byte
+		jobStatus   string
+	)
+
+	if err := row.Scan(&result.ID, &result.RepositoryID, &result.ArtifactID, &jobStatus, &findingsRaw, &result.FindingCount,
+		&result.Quarantined, &errMsg, &scannedAt, &result.CreatedAt, &result.UpdatedAt); err != nil {
+		return nil, err //nolint:wrapcheck // callers wrap with their own context and test sql.ErrNoRows
+	}
+
+	result.ScanStatus = secretScanStatusFromJob(jobStatus, result.FindingCount)
+	result.ScanError = errMsg.String
+
+	if scannedAt.Valid {
+		result.ScannedAt = &scannedAt.Time
+	}
+
+	if len(findingsRaw) > 0 {
+		if err := json.Unmarshal(findingsRaw, &result.Findings); err != nil {
+			return nil, fmt.Errorf("failed to unmarshal findings: %w", err)
 		}
 	}
 

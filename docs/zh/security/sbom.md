@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: aa0abb256ba9a58d184118f51ffc1a99e6111be2ce6e7e7279c379ce0dfe9196 -->
+<!-- English source sha256: 307fcb286f4597aa1f611c1fc33cd51073b39c2831916f7946398246a35b0cc5 -->
 
 # SBOM 与 VEX
 
@@ -107,6 +107,8 @@ SBOM 有三种可识别的形式:
 每个被接收的文档都按写入的样子保留(不带它的信封)。一个镜像每种 SBOM 格式和规范版本各保留一份报告,所以一份 SPDX 2.3 和一份 CycloneDX 1.5 文档并排存在,而同一格式同一版本的新文档会替换旧的;扫描或门禁读取时,所有报告的软件包会被合并,不留重复。OpenArtifact 自己索引的签名和证明不会被当作 SBOM 读取。
 
 扫描用的就是组件的 Package URL 和许可证:见[生态系统表](scanning.md#容器镜像)。没有 Package URL 的组件,以及 Alpine(`apk`)软件包,会列在 SBOM 里但不被扫描。
+
+在镜像版本的页面上,**SBOM** 和 **安全** 标签页会在该版本文件的报告和扫描旁边,列出该版本清单摘要(manifest digest)的报告和扫描,版本的安全计数也包含它们。对于多平台镜像,这是标签所指向的镜像索引(image index)的摘要;每个平台清单的报告和扫描仍留在该清单自己的摘要之下。
 
 ## VEX
 

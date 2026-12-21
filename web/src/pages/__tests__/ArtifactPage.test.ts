@@ -8,6 +8,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ArtifactPage from '../ArtifactPage.vue'
 import { useSessionStore } from '../../stores/session'
+import { useToastStore } from '../../stores/toast'
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -267,6 +268,189 @@ describe('ArtifactPage', () => {
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/repos/web/packages/@acme/widget')
     wrapper.unmount()
+  })
+
+  describe('of an image opened from a finding', () => {
+    const SCANNED = `sha256:${'c'.repeat(64)}`
+    const NOW = `sha256:${'d'.repeat(64)}`
+
+    function serveImage(digest: string): void {
+      const row = { id: 'tag-1', name: 'oci/api', version: 'stable', format: 'docker', filename: digest, sha256: '', created_at: '2026-02-01T00:00:00Z' }
+      fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url = String(input)
+        if (url === '/api/v1/repository/oci') return json({ name: 'oci', format: 'docker', repo_type: 'hosted', permissions: { write: true, delete: true, manage: true, admin: true } })
+        if (url.startsWith('/api/v1/repositories/oci/packages?')) return json({ packages: [row], total: 1 })
+        if (url.includes('/packages/tag-1')) return json({ id: 'tag-1', filename: digest, sha256: '', files: [], metadata: [], dependencies: [], version_count: 1, latest_version: 'stable' })
+        if (url.includes('/security/summary')) return json({ ...SUMMARY, quarantined: true })
+        if (url.includes('/vuln/scans')) return json({ scans: [] })
+        return json({}, 404)
+      })
+    }
+
+    const menuHas = async (w: Awaited<ReturnType<typeof mountAt>>['wrapper'], id: string): Promise<boolean> => {
+      await w.get('[data-testid=artifact-menu]').trigger('click')
+      await flushPromises()
+      const found = document.body.querySelector(`[data-testid=${id}]`) !== null
+      await w.get('[data-testid=artifact-menu]').trigger('click')
+      await flushPromises()
+      return found
+    }
+    const openTab = async (w: Awaited<ReturnType<typeof mountAt>>['wrapper'], name: string): Promise<void> => {
+      await w.findAll('[role=tab]').find((b) => b.text().startsWith(name))!.trigger('click')
+      await flushPromises()
+    }
+    const url = `/repos/oci/packages/oci/api/versions/stable?tab=security&digest=${SCANNED}`
+
+    it('shows and quarantines nothing of the image its tag was moved to, on any tab', async () => {
+      serveImage(NOW)
+      const { wrapper, router } = await mountAt(url, true)
+      const withheld = async (): Promise<void> => {
+        expect(wrapper.find('[data-testid=badge-tag-moved]').exists()).toBe(true)
+        expect(wrapper.find('[data-testid=badge-quarantined]').exists()).toBe(false)
+        expect(wrapper.get('[role=tablist]').text()).not.toContain('2 critical')
+        expect(await menuHas(wrapper, 'action-quarantine')).toBe(false)
+        expect(await menuHas(wrapper, 'action-delete')).toBe(true)
+      }
+      await withheld()
+      // What pulling the tag gives is still told.
+      expect(wrapper.find('[data-testid=install-quarantined]').exists()).toBe(true)
+
+      await openTab(wrapper, 'Versions')
+      expect(router.currentRoute.value.query).toEqual({ tab: 'versions', digest: SCANNED })
+      await withheld()
+
+      // Through the overview's tiles as well as the tab bar.
+      await openTab(wrapper, 'Overview')
+      await withheld()
+      const tile = wrapper.findAll('[aria-label="At a glance"] a').find((a) => a.attributes('href')!.includes('tab=security'))!
+      expect(tile.text()).toContain('–')
+      await router.push(tile.attributes('href')!)
+      await flushPromises()
+      expect(wrapper.find('[data-testid=sec-tag-moved]').exists()).toBe(true)
+
+      await router.push(wrapper.get('[data-testid=sec-moved-current]').attributes('href')!)
+      await flushPromises()
+      expect(wrapper.find('[data-testid=badge-tag-moved]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid=badge-quarantined]').exists()).toBe(true)
+      expect(await menuHas(wrapper, 'action-quarantine')).toBe(true)
+      wrapper.unmount()
+    })
+
+    it('promises no working pull after a release, as another tag of the manifest can still hold it', async () => {
+      serveImage(SCANNED)
+      const base = fetchSpy.getMockImplementation()!
+      let laterDecision = false
+      const held = [{ id: 's-own', artifact_id: SCANNED, quarantined: true }, { id: 's-sibling', artifact_id: 'tag-2', quarantined: true }]
+      fetchSpy.mockImplementation((async (input: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          if (laterDecision) return json({ error: 'changed', code: 'scan_changed' }, 409)
+          return json({ ...held[0], quarantined: false, updated_at: 'released' })
+        }
+        if (String(input).endsWith('/vuln/scans')) return json({ scans: held })
+        if (/\/(license|secrets)\/scans(\?|$)/.test(String(input))) return json({ scans: [] })
+        return base(input, init)
+      }) as typeof fetch)
+      const { wrapper } = await mountAt(url, true)
+      await wrapper.get('[data-testid=artifact-menu]').trigger('click')
+      await flushPromises()
+      document.body.querySelector<HTMLElement>('[data-testid=action-quarantine]')!.click()
+      await flushPromises()
+
+      const writes = sent().filter((c) => c.startsWith('POST'))
+      expect(writes).toHaveLength(1)
+      expect(writes[0]).toContain('s-own')
+      const toast = useToastStore().queue.at(-1)!
+      expect(toast.title).toBe('Scan quarantine of version stable lifted')
+      expect(toast.description).toContain('another tag of the same image')
+
+      // Undo takes back this release only, and not once someone decided on the scan again.
+      laterDecision = true
+      toast.action!.run()
+      await flushPromises()
+      const undo = fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST')
+      expect(undo).toHaveLength(2)
+      expect(String(undo[1]![0])).toContain('s-own')
+      expect(JSON.parse(String(undo[1]![1]!.body))).toEqual({ quarantined: true, if_updated_at: 'released' })
+      expect(useToastStore().queue.at(-1)).toMatchObject({ level: 'warning', title: 'Undo left newer changes in place' })
+      wrapper.unmount()
+    })
+
+    it('offers Undo for the releases that landed when others failed', async () => {
+      serveImage(SCANNED)
+      const base = fetchSpy.getMockImplementation()!
+      const held = [{ id: 's-ok', artifact_id: SCANNED, quarantined: true }, { id: 's-raced', artifact_id: SCANNED, quarantined: true }]
+      fetchSpy.mockImplementation((async (input: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          if (String(input).includes('s-raced')) return json({ error: 'changed', code: 'scan_changed' }, 409)
+          return json({ ...held[0], quarantined: false, updated_at: 'released' })
+        }
+        if (String(input).endsWith('/vuln/scans')) return json({ scans: held })
+        if (/\/(license|secrets)\/scans(\?|$)/.test(String(input))) return json({ scans: [] })
+        return base(input, init)
+      }) as typeof fetch)
+      const { wrapper } = await mountAt(url, true)
+      await wrapper.get('[data-testid=artifact-menu]').trigger('click')
+      await flushPromises()
+      document.body.querySelector<HTMLElement>('[data-testid=action-quarantine]')!.click()
+      await flushPromises()
+
+      const toast = useToastStore().queue.at(-1)!
+      expect(toast.level).toBe('error')
+      expect(toast.action?.label).toBe('Undo')
+
+      // Undo puts back only the release that landed.
+      toast.action!.run()
+      await flushPromises()
+      const undo = fetchSpy.mock.calls.filter(([, init]) => init?.method === 'POST').slice(2)
+      expect(undo).toHaveLength(1)
+      expect(String(undo[0]![0])).toContain('s-ok')
+      expect(JSON.parse(String(undo[0]![1]!.body))).toEqual({ quarantined: true, if_updated_at: 'released' })
+      wrapper.unmount()
+    })
+
+    it('reports what an Undo left alone when some of its writes also failed', async () => {
+      serveImage(SCANNED)
+      const base = fetchSpy.getMockImplementation()!
+      const held = ['s-back', 's-decided', 's-broken'].map((id) => ({ id, artifact_id: SCANNED, quarantined: true }))
+      let undoing = false
+      fetchSpy.mockImplementation((async (input: string, init?: RequestInit) => {
+        if (init?.method === 'POST') {
+          const id = held.find((s) => String(input).includes(s.id))!.id
+          if (undoing && id === 's-decided') return json({ error: 'changed', code: 'scan_changed' }, 409)
+          if (undoing && id === 's-broken') return json({ error: 'boom', code: 'internal' }, 500)
+          return json({ id, artifact_id: SCANNED, quarantined: undoing, updated_at: `released-${id}` })
+        }
+        if (String(input).endsWith('/vuln/scans')) return json({ scans: held })
+        if (/\/(license|secrets)\/scans(\?|$)/.test(String(input))) return json({ scans: [] })
+        return base(input, init)
+      }) as typeof fetch)
+      const { wrapper } = await mountAt(url, true)
+      await wrapper.get('[data-testid=artifact-menu]').trigger('click')
+      await flushPromises()
+      document.body.querySelector<HTMLElement>('[data-testid=action-quarantine]')!.click()
+      await flushPromises()
+
+      undoing = true
+      useToastStore().queue.at(-1)!.action!.run()
+      await flushPromises()
+      const toasts = useToastStore().queue
+      expect(toasts.at(-1)).toMatchObject({
+        level: 'error',
+        title: 'Quarantine changed for 1 scan results, 1 failed, 1 left alone because they changed since',
+      })
+      // The error path still ends the report: no kept warning or success after it.
+      expect(toasts.filter((t) => t.title === 'Undo left newer changes in place')).toHaveLength(0)
+      wrapper.unmount()
+    })
+
+    it('is the normal page while the tag still points to the digest', async () => {
+      serveImage(SCANNED)
+      const { wrapper } = await mountAt(url, true)
+      expect(wrapper.find('[data-testid=badge-tag-moved]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid=badge-quarantined]').exists()).toBe(true)
+      expect(await menuHas(wrapper, 'action-quarantine')).toBe(true)
+      wrapper.unmount()
+    })
   })
 
   it('says so when the package or the version does not exist', async () => {
