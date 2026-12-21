@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: a55823d0b83246ba7e7bf74c2834b6635819c0c42d76fd9ef65f9dfb3b2262b6 -->
+<!-- English source sha256: f95ec9e7030fc2050e2ee206290eff9bd878e22620de4b5f6a31a10fd0358f0d -->
 
 # 配置
 
@@ -351,6 +351,8 @@ Dependency-Track 集成没有文件或环境变量设置:它在**设置 > Depend
 | 环境变量 | YAML 键 | 默认值 | 含义 |
 |---|---|---|---|
 | `OPENARTIFACT_METADATA_REGEN_CONCURRENCY` | `workers.metadataRegenConcurrency` | `4` | 并发元数据重新生成的最大数(deb、maven、npm、rpm 共用);每个大约占用两个数据库连接 |
+| `OPENARTIFACT_GROUP_METADATA_WAIT_TIMEOUT` | `workers.groupMetadataWaitTimeout` | `2m` | 请求等待尚不存在的 deb、rpm、pacman 或 apk 组合仓库元数据生成的最长时间,超时后返回带 `Retry-After` 的 `503`;生成会在后台继续。必须为正数 |
+| `OPENARTIFACT_GROUP_METADATA_GENERATION_TIMEOUT` | `workers.groupMetadataGenerationTimeout` | `15m` | 一次组合仓库元数据生成(无论由请求还是成员变更触发)的最长运行时间;被放弃的运行会在下一次请求或变更时重新开始,并复用代理缓存中已有的内容。必须为正数且不短于等待超时。见[组合仓库的生成元数据](../repositories/hosted-proxy-group.md) |
 | `OPENARTIFACT_DOCKER_GC_INTERVAL` | `workers.dockerGcInterval` | `1h` | 对所有 docker 仓库执行 Docker 仓库垃圾回收的两轮之间的暂停时长;`0` 表示关闭该调度(管理员仍可通过 API 运行)。见 [Docker 仓库 GC](../formats/docker.md#垃圾回收) |
 | `OPENARTIFACT_DOCKER_GC_GRACE_PERIOD` | `workers.dockerGcGracePeriod` | `24h` | 未打标签的清单或未被引用的 blob 在被 GC 删除前必须空闲多久;把它设得长于你最慢的推送,以及对未打标签镜像的任何按摘要固定引用。不能为负数 |
 | `OPENARTIFACT_REPO_STATS_INTERVAL` | `workers.repoStatsInterval` | `15s` | 重算仓库列表的软件包数量、最新发布时间和安全计数(针对发生变化的仓库)的工作进程两轮之间的暂停时长。列表会滞后上传、删除和扫描大约这么长时间(存储的大小和配额始终是最新的)。必须为正数 |

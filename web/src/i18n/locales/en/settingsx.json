@@ -253,6 +253,8 @@
   "sx.usage.stored": "Stored",
   "sx.usage.blobs": "Blobs: {n}",
   "sx.usage.none": "No usage reported",
+  "sx.usage.pending": "Pending deletion: {size} ({n} blobs)",
+  "sx.usage.pendingHint": "Deleted blobs whose bytes stay in the store until the grace period has passed and no running backup needs them. Not part of the stored size.",
   "sa.tabs": "Service account views",
   "sa.tab.accounts": "Service accounts",
   "sa.tab.policies": "Trust policies",

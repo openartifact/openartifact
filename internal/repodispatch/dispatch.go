@@ -9,6 +9,8 @@
 package repodispatch
 
 import (
+	"time"
+
 	"context"
 	"net/http"
 	"strings"
@@ -103,6 +105,14 @@ func (d *Dispatcher) WithDeployRouters(routers map[string]http.Handler) *Dispatc
 // metadata, stored in blobs.
 func (d *Dispatcher) WithGroupMetadata(blobs storage.BlobStore, gen group.MetadataGenerator) *Dispatcher {
 	d.group.WithMetadata(blobs, gen)
+
+	return d
+}
+
+// WithGroupMetadataWait sets how long a request waits for the on-demand
+// generation of group metadata before it is answered 503 with Retry-After.
+func (d *Dispatcher) WithGroupMetadataWait(wait time.Duration) *Dispatcher {
+	d.group.WithMetadataWait(wait)
 
 	return d
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/openartifact/openartifact/internal/database/dbsqlc"
+	"github.com/openartifact/openartifact/internal/database/models"
 )
 
 // BlobRefStore owns the blobs table: upsert, reference counting, blob locks and the deferred-deletion queue.
@@ -158,7 +159,12 @@ func (p *BlobRefStore) DeleteBlobIfUnreferenced(ctx context.Context, sha256 stri
 		return false, nil
 	}
 
-	if _, err := tx.ExecContext(ctx, `DELETE FROM blobs WHERE sha256 = $1`, sha256); err != nil {
+	var size int64
+
+	err = tx.QueryRowContext(ctx, `DELETE FROM blobs WHERE sha256 = $1 RETURNING size_bytes`, sha256).Scan(&size)
+	if errors.Is(err, sql.ErrNoRows) {
+		size = 0 // no row: the bytes are queued all the same, size unknown
+	} else if err != nil {
 		if IsForeignKeyViolation(err) {
 			return false, nil // still referenced by a table not covered by the count
 		}
@@ -166,7 +172,7 @@ func (p *BlobRefStore) DeleteBlobIfUnreferenced(ctx context.Context, sha256 stri
 		return false, fmt.Errorf("delete blobs row: %w", err)
 	}
 
-	if _, err := tx.ExecContext(ctx, enqueueBlobDeletionSQL, sha256, BlobDeletionScopeAll, p.deletionGraceSeconds()); err != nil {
+	if _, err := tx.ExecContext(ctx, enqueueBlobDeletionSQL, sha256, BlobDeletionScopeAll, p.deletionGraceSeconds(), size); err != nil {
 		return false, fmt.Errorf("queue blob bytes for deletion: %w", err)
 	}
 
@@ -331,12 +337,13 @@ func (p *BlobRefStore) deleteBlobChunk(ctx context.Context, keys []string) (int,
 //nolint:gochecknoglobals // built once, read-only
 var deleteUnreferencedBlobsSQL = `WITH gone AS (
     DELETE FROM blobs b WHERE b.sha256 = ANY($1::text[]) AND ` + blobUnreferencedExpr + `
-    RETURNING b.sha256
+    RETURNING b.sha256, b.size_bytes
 )
-INSERT INTO blob_deletions (sha256, scope, not_before)
-SELECT sha256, $2::text, now() + make_interval(secs => $3::float8) FROM gone
+INSERT INTO blob_deletions (sha256, scope, not_before, size_bytes)
+SELECT sha256, $2::text, now() + make_interval(secs => $3::float8), size_bytes FROM gone
 ON CONFLICT (sha256, scope) DO UPDATE
-SET queued_at = now(),
+SET size_bytes = GREATEST(blob_deletions.size_bytes, EXCLUDED.size_bytes),
+    queued_at = now(),
     deleted_xid = (pg_current_xact_id()::text)::bigint,
     not_before = EXCLUDED.not_before,
     claimed_until = NULL,
@@ -454,10 +461,12 @@ func blobReferenced(ctx context.Context, q rowQuerier, sha256 string) (bool, err
 // enqueueBlobDeletionSQL is the statement behind sqlc's EnqueueBlobDeletion,
 // run inside the transaction that removes the blobs row (sqlc's pgx queries
 // cannot join a database/sql transaction). Keep the two in sync.
-const enqueueBlobDeletionSQL = `INSERT INTO blob_deletions (sha256, scope, not_before)
-VALUES ($1::text, $2::text, now() + make_interval(secs => $3::float8))
+// $4 is the size of the blobs row the caller has just removed.
+const enqueueBlobDeletionSQL = `INSERT INTO blob_deletions (sha256, scope, not_before, size_bytes)
+VALUES ($1::text, $2::text, now() + make_interval(secs => $3::float8), $4::bigint)
 ON CONFLICT (sha256, scope) DO UPDATE
-SET queued_at = now(),
+SET size_bytes = GREATEST(blob_deletions.size_bytes, EXCLUDED.size_bytes),
+    queued_at = now(),
     deleted_xid = (pg_current_xact_id()::text)::bigint,
     not_before = EXCLUDED.not_before,
     claimed_until = NULL,
@@ -537,12 +546,29 @@ func (p *BlobRefStore) DeleteBlobDeletion(ctx context.Context, sha256, scope str
 	return nil
 }
 
-// CountBlobDeletions returns how many deletions are queued.
-func (p *BlobRefStore) CountBlobDeletions(ctx context.Context) (int64, error) {
-	n, err := p.q.CountBlobDeletions(ctx)
+// BlobDeletionBacklog returns how many deletions are queued and the bytes they
+// wait to remove (rows queued before sizes were recorded count 0 bytes).
+func (p *BlobRefStore) BlobDeletionBacklog(ctx context.Context) (models.PendingDeletion, error) {
+	r, err := p.q.BlobDeletionBacklog(ctx)
 	if err != nil {
-		return 0, fmt.Errorf("count blob deletions: %w", err)
+		return models.PendingDeletion{}, fmt.Errorf("blob deletion backlog: %w", err)
 	}
 
-	return n, nil
+	return models.PendingDeletion{Blobs: r.BlobCount, Bytes: r.SizeBytes}, nil
+}
+
+// BlobDeletionBacklogByScope returns the queue per scope (BlobDeletionScope*, or
+// the id of the tier backend whose copy is retired).
+func (p *BlobRefStore) BlobDeletionBacklogByScope(ctx context.Context) (map[string]models.PendingDeletion, error) {
+	rows, err := p.q.BlobDeletionBacklogByScope(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("blob deletion backlog by scope: %w", err)
+	}
+
+	out := make(map[string]models.PendingDeletion, len(rows))
+	for _, r := range rows {
+		out[r.Scope] = models.PendingDeletion{Blobs: r.BlobCount, Bytes: r.SizeBytes}
+	}
+
+	return out, nil
 }

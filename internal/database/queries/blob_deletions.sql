@@ -4,10 +4,19 @@
 -- Queues the copies named by scope for deletion once not_before has passed and
 -- no live backup snapshot can still need them. Deleting the same blob again
 -- refreshes the row, so deleted_xid always belongs to the latest deletion.
-INSERT INTO blob_deletions (sha256, scope, not_before)
-VALUES (@sha256::text, @scope::text, now() + make_interval(secs => @grace_seconds::float8))
+INSERT INTO blob_deletions (sha256, scope, not_before, size_bytes)
+VALUES (
+    @sha256::text, @scope::text, now() + make_interval(secs => @grace_seconds::float8),
+    COALESCE(
+        (SELECT b.size_bytes FROM blobs b WHERE b.sha256 = @sha256::text),
+        (SELECT m.blob_size FROM repository_metadata m WHERE m.blob_sha256 = @sha256::text LIMIT 1),
+        (SELECT d.delta_size FROM package_deltas d WHERE d.delta_sha256 = @sha256::text LIMIT 1),
+        0
+    )
+)
 ON CONFLICT (sha256, scope) DO UPDATE
-SET queued_at = now(),
+SET size_bytes = GREATEST(blob_deletions.size_bytes, EXCLUDED.size_bytes),
+    queued_at = now(),
     deleted_xid = (pg_current_xact_id()::text)::bigint,
     not_before = EXCLUDED.not_before,
     claimed_until = NULL,
@@ -59,8 +68,15 @@ SELECT EXISTS (
 -- name: DeleteBlobDeletion :exec
 DELETE FROM blob_deletions WHERE sha256 = @sha256::text AND scope = @scope::text;
 
--- name: CountBlobDeletions :one
-SELECT count(*) FROM blob_deletions;
+-- name: BlobDeletionBacklog :one
+-- The queue length and the bytes it waits to remove (rows queued before size_bytes
+-- existed count 0).
+SELECT count(*)::bigint AS blob_count, COALESCE(sum(size_bytes), 0)::bigint AS size_bytes FROM blob_deletions;
+
+-- name: BlobDeletionBacklogByScope :many
+SELECT scope, count(*)::bigint AS blob_count, COALESCE(sum(size_bytes), 0)::bigint AS size_bytes
+FROM blob_deletions
+GROUP BY scope;
 
 -- name: CreateBackupLease :one
 INSERT INTO backup_leases (expires_at)

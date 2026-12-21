@@ -48,8 +48,8 @@ type BlobDeletionStore interface {
 	BlobDeletionDue(ctx context.Context, sha256, scope string) (bool, error)
 	// DeleteBlobDeletion removes a queued deletion.
 	DeleteBlobDeletion(ctx context.Context, sha256, scope string) error
-	// CountBlobDeletions returns the queue length.
-	CountBlobDeletions(ctx context.Context) (int64, error)
+	// BlobDeletionBacklog returns the queue length and the bytes it waits to remove.
+	BlobDeletionBacklog(ctx context.Context) (models.PendingDeletion, error)
 	// PurgeExpiredBackupLeases removes leases of backups that stopped renewing.
 	PurgeExpiredBackupLeases(ctx context.Context) (int64, error)
 }

@@ -253,6 +253,8 @@
   "sx.usage.stored": "저장됨",
   "sx.usage.blobs": "블롭: {n}",
   "sx.usage.none": "보고된 사용량 없음",
+  "sx.usage.pending": "삭제 대기: {size} ({n}개 blob)",
+  "sx.usage.pendingHint": "삭제된 blob의 바이트는 유예 기간이 지나고 실행 중인 백업이 더 이상 필요로 하지 않을 때까지 저장소에 남습니다. 저장된 크기에는 포함되지 않습니다.",
   "sa.tabs": "서비스 계정 보기",
   "sa.tab.accounts": "서비스 계정",
   "sa.tab.policies": "신뢰 정책",

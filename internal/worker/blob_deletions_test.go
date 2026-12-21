@@ -17,6 +17,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/openartifact/openartifact/internal/database"
+	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/metrics"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/pkg/logger"
@@ -100,11 +101,11 @@ func (d *queueDB) DeleteBlobDeletion(_ context.Context, sha, scope string) error
 	return nil
 }
 
-func (d *queueDB) CountBlobDeletions(context.Context) (int64, error) {
+func (d *queueDB) BlobDeletionBacklog(context.Context) (models.PendingDeletion, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
-	return int64(len(d.rows)), nil
+	return models.PendingDeletion{Blobs: int64(len(d.rows)), Bytes: int64(len(d.rows)) * 10}, nil
 }
 
 func (d *queueDB) PurgeExpiredBackupLeases(context.Context) (int64, error) { return 0, nil }
@@ -360,6 +361,10 @@ func TestSweeperPublishesMetrics(t *testing.T) {
 
 	if got := testutil.ToFloat64(reg.BlobDeletionsPending); got != 1 {
 		t.Errorf("pending gauge = %v, want 1 (the held one)", got)
+	}
+
+	if got := testutil.ToFloat64(reg.BlobDeletionsPendingBytes); got != 10 {
+		t.Errorf("pending bytes gauge = %v, want 10 (the held one)", got)
 	}
 
 	if got := testutil.ToFloat64(reg.BlobDeletionsSwept.WithLabelValues("deleted")); got != 1 {

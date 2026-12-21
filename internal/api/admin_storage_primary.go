@@ -157,7 +157,7 @@ func (p *primaryStore) probe(ctx context.Context) (string, storageTestResult) {
 }
 
 // response is the API form of the primary store. force re-probes it.
-func (p *primaryStore) response(ctx context.Context, usage *responses.StorageBackendUsage, force bool) responses.StoragePrimaryResponse {
+func (p *primaryStore) response(ctx context.Context, usage backendUsage, force bool) responses.StoragePrimaryResponse {
 	status, result, checked := p.health(ctx, force)
 
 	resp := responses.StoragePrimaryResponse{
@@ -167,7 +167,9 @@ func (p *primaryStore) response(ctx context.Context, usage *responses.StorageBac
 		Location:      p.location(),
 		Status:        status,
 		LastCheckedAt: formatTimePtr(&checked),
-		Usage:         usage,
+		Usage:         usage.of(""),
+
+		PendingDeletion: usage.pendingOf(""),
 	}
 
 	if status == statusUnreachable {
@@ -196,7 +198,7 @@ func (h *AdminStorageHandler) handleGetPrimary(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	writeJSON(w, http.StatusOK, h.primary.response(r.Context(), usage.of(""), false))
+	writeJSON(w, http.StatusOK, h.primary.response(r.Context(), usage, false))
 }
 
 // handleTestPrimary probes the primary store now, through the process's own

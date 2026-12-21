@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: c6895be4b274bcf1575d7818767ce18770fd998ac6ef6c6975293f8c62228464 -->
+<!-- English source sha256: b0e6398829adca76b4ac759b5dde9de176df000eebbdd79b22665373a5e51485 -->
 
 # 存储
 
@@ -160,7 +160,7 @@ Azure 和 OCI 客户端使用 30 秒的 HTTP 超时。
 
 - 磁盘用量和存储桶大小会滞后于删除,滞后时间为宽限期。
 - 仓库的[存储配额](../repositories/cleanup-and-quotas.md#计入配额的内容)只统计软件包行,所以在删除时就释放。
-- `openartifact_blob_deletions_pending` 导出队列长度([监控](monitoring.md#指标))。
+- `openartifact_blob_deletions_pending` 导出队列长度，`openartifact_blob_deletions_pending_bytes` 导出其字节数([监控](monitoring.md#指标))。**设置 > 存储后端**和[存储 API](#管理员-api-里的主存储) 的 `pending_deletion` 字段按后端显示同样的数字，与被引用 blob 的用量分开。大小在条目入队时记录，所以在加入大小列之前已入队的条目按 0 字节计，已没有任何行引用的生成元数据 blob 也是如此。
 - 没有任何行引用、也从未入队的字节(一次崩溃的上传)由孤儿收集器找到,并按同样的方式入队。
 
 ## 预签名 URL
@@ -569,18 +569,20 @@ Azure 的 `account` 必须是真实的存储账号名（3-24 个小写字母和�
   "name": "primary", "kind": "s3", "source": "config",
   "location": {"endpoint": "https://s3.example.com", "bucket": "artifacts", "region": "eu-west-1"},
   "status": "healthy", "status_message": null, "last_checked_at": "2026-10-27T09:00:00Z",
-  "usage": {"blob_count": 1204, "size_bytes": 3407872}
+  "usage": {"blob_count": 1204, "size_bytes": 3407872},
+  "pending_deletion": {"blob_count": 12, "size_bytes": 52428800}
 }
 ```
 
 - `location` 是 blob 所在的位置：`path`，或 `endpoint`、`bucket` 和 `region`，或 `account` 和 `container`，或 `repository`，取决于类型。它绝不保存凭据。访问密钥和秘密密钥、HMAC 与账号密钥以及 OCI 密码都不在其中，端点 URL 也会丢掉它的用户信息、查询串和片段。
 - `status` 是对服务每个请求的那个存储所做的实时健康检查：对 `filesystem` 写探测目录，对对象存储做存储桶或容器检查，对 `oci` 做 `GET /v2/`。取值是 `healthy`、`unreachable`（附固定的 `status_message`；原始错误只记入日志）或 `unknown`。读取会复用最近 10 秒内的那次探测结果。
 - `usage` 统计放在主存储上的 blob，也就是没有被迁移到[分层](storage-tiering.md)的那些。
+- `pending_deletion` 是[延迟删除队列](#延迟删除-blob)中属于主存储的部分：仍在等待的已删除 blob 数及其字节数。它与 `usage` 分开，`usage` 只统计数据库仍引用的 blob。队列不记录被删除的 blob 在哪个层级，所以“删除该 blob 的所有副本”的条目计在这里。`items` 里的每条记录（`GET /api/v1/admin/storage` 和 `/{name}`）也带同样的对象，其内容是该层级后端上排队等待删除的已退役副本。
 - `POST /api/v1/admin/storage/primary/test` 立即探测，刷新状态，返回结果与记录的测试相同：`{"ok": true}`，或 `{"ok": false, "error": "connection_failed", "message": ...}`。
 - 主存储是只读的。对 `/api/v1/admin/storage/primary` 的 `PATCH` 和 `DELETE` 返回 `405 read_only`。请改 `STORAGE_*` 并重启。
 - `primary` 和 `replication` 是保留名，因为它们是 `/api/v1/admin/storage` 下的静态路径，优先于 `/{name}`。不能创建或重命名记录为这两个名字。
 
-**设置 > 存储后端**把主存储列在第一位，并带一个 *配置*徽标。
+**设置 > 存储后端**把主存储列在第一位，并带一个 *配置*徽标。后端有待删除内容时，会在其已存储大小下方显示“待删除”的数量和字节数。
 
 ## 健康
 

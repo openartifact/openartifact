@@ -43,6 +43,7 @@ type AdminStorageStore interface {
 	ListStorageBackends(ctx context.Context) ([]*models.StorageBackend, error)
 	StorageBackendBusyReason(ctx context.Context, backendID string) (string, error)
 	StorageTierUsage(ctx context.Context) ([]models.TierUsage, error)
+	BlobDeletionBacklogByScope(ctx context.Context) (map[string]models.PendingDeletion, error)
 	UpdateStorageBackendIfIdle(ctx context.Context, backend *models.StorageBackend, requireIdle bool) (string, error)
 	UpdateStorageBackendStatus(ctx context.Context, id string, status string, message *string) error
 }
@@ -347,6 +348,7 @@ func (h *AdminStorageHandler) handleList(w http.ResponseWriter, r *http.Request)
 	for i, b := range backends {
 		data[i] = storageBackendToResponse(b)
 		data[i].Usage = usage.of(b.ID)
+		data[i].PendingDeletion = usage.pendingOf(b.ID)
 	}
 
 	resp := map[string]any{
@@ -355,7 +357,7 @@ func (h *AdminStorageHandler) handleList(w http.ResponseWriter, r *http.Request)
 	}
 
 	if h.primary != nil {
-		resp["primary"] = h.primary.response(r.Context(), usage.of(""), false)
+		resp["primary"] = h.primary.response(r.Context(), usage, false)
 	}
 
 	writeJSON(w, http.StatusOK, resp)
@@ -441,28 +443,53 @@ func (h *AdminStorageHandler) handleGet(w http.ResponseWriter, r *http.Request) 
 
 	resp := storageBackendToResponse(backend)
 	resp.Usage = usage.of(backend.ID)
+	resp.PendingDeletion = usage.pendingOf(backend.ID)
 
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// backendUsageByID maps a storage backend id to what it holds.
-type backendUsageByID map[string]models.TierUsage
+// backendUsage is what each storage backend holds and what waits for deferred
+// deletion from it.
+type backendUsage struct {
+	placed  map[string]models.TierUsage
+	pending map[string]models.PendingDeletion
+}
 
 // of returns the usage of one backend; a backend holding nothing reports zeros.
-func (u backendUsageByID) of(id string) *responses.StorageBackendUsage {
-	t := u[id]
+func (u backendUsage) of(id string) *responses.StorageBackendUsage {
+	t := u.placed[id]
 	return &responses.StorageBackendUsage{BlobCount: t.Blobs, SizeBytes: t.Bytes}
 }
 
-func (h *AdminStorageHandler) backendUsage(ctx context.Context) (backendUsageByID, error) {
-	rows, err := h.db.StorageTierUsage(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("storage backend usage: %w", err)
+// pendingOf returns what is queued for deferred deletion from one backend. The
+// queue names a tier's retired copy by the tier's id; an entry for every copy of
+// a deleted blob ("*") and one for the primary copy ("") are the primary
+// store's: the queue does not record which tier the deleted blob was on.
+func (u backendUsage) pendingOf(id string) *responses.StorageBackendUsage {
+	p := u.pending[id]
+	if id == "" {
+		all := u.pending[database.BlobDeletionScopeAll]
+		p.Blobs += all.Blobs
+		p.Bytes += all.Bytes
 	}
 
-	out := make(backendUsageByID, len(rows))
+	return &responses.StorageBackendUsage{BlobCount: p.Blobs, SizeBytes: p.Bytes}
+}
+
+func (h *AdminStorageHandler) backendUsage(ctx context.Context) (backendUsage, error) {
+	rows, err := h.db.StorageTierUsage(ctx)
+	if err != nil {
+		return backendUsage{}, fmt.Errorf("storage backend usage: %w", err)
+	}
+
+	pending, err := h.db.BlobDeletionBacklogByScope(ctx)
+	if err != nil {
+		return backendUsage{}, fmt.Errorf("storage backend pending deletions: %w", err)
+	}
+
+	out := backendUsage{placed: make(map[string]models.TierUsage, len(rows)), pending: pending}
 	for _, u := range rows {
-		out[u.BackendID] = u
+		out.placed[u.BackendID] = u
 	}
 
 	return out, nil

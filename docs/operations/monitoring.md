@@ -183,6 +183,7 @@ The generated [metrics reference](../reference/metrics.md) lists every family wi
 | `openartifact_blob_operation_duration_seconds` | histogram | `operation`, `result` |
 | `openartifact_blob_downloads_total` | counter | `mode`, `reason` |
 | `openartifact_blob_deletions_pending` | gauge | none |
+| `openartifact_blob_deletions_pending_bytes` | gauge | none |
 | `openartifact_blob_deletions_swept_total` | counter | `result` |
 
 - `blob_bytes_total` counts bytes written (`operation="put"`) and read (`get`).
@@ -190,6 +191,7 @@ The generated [metrics reference](../reference/metrics.md) lists every family wi
 - `put` includes reading the client's body, so a slow client inflates it. `get` is the time to open the object, not to stream it.
 - `blob_downloads_total` counts blob `GET`s by delivery. `mode=redirect` has `reason=presigned`. `mode=stream` has a `reason` of `disabled`, `unsupported`, `below_min_size`, `sign_failed`, `repo_lookup_failed` or `missing_object`. See [presigned URLs](storage.md#presigned-urls).
 - `blob_deletions_pending` is the number of blob copies queued for [deferred deletion](storage.md#deferred-blob-deletion). It grows during the grace period and while a backup runs, and should fall back afterwards.
+- `blob_deletions_pending_bytes` is the size of those copies, recorded when they were queued. Entries queued before sizes were recorded count 0 bytes. It falls when the sweeper deletes the bytes or drops an entry because the blob was uploaded again.
 - `blob_deletions_swept_total` counts sweeper decisions: `deleted` (bytes removed) or `kept` (the blob was referenced or placed there again, so the entry was dropped).
 
 #### Storage tiers

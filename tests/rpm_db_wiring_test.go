@@ -2131,6 +2131,10 @@ func (m *MockDatabase) CreateStorageBackend(ctx context.Context, backend *models
 	return nil
 }
 
+func (m *MockDatabase) BlobDeletionBacklogByScope(context.Context) (map[string]models.PendingDeletion, error) {
+	return nil, nil
+}
+
 func (m *MockDatabase) StorageTierUsage(ctx context.Context) ([]models.TierUsage, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

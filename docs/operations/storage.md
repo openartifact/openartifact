@@ -156,7 +156,7 @@ What this means for you:
 
 - Disk usage and bucket size lag behind a delete by the grace period.
 - The repository [storage quota](../repositories/cleanup-and-quotas.md#what-counts) counts package rows, so it is released at the delete.
-- `openartifact_blob_deletions_pending` exports the queue length ([monitoring](monitoring.md#metrics)).
+- `openartifact_blob_deletions_pending` exports the queue length and `openartifact_blob_deletions_pending_bytes` the bytes it holds ([monitoring](monitoring.md#metrics)). **Settings > Storage backends** and the `pending_deletion` field of the [storage API](#the-primary-store-in-the-admin-api) show the same figures per backend, next to the usage of referenced blobs. The size is recorded when an entry is queued, so entries that were already queued when the size column was added count 0 bytes, and so do generated metadata blobs that no row names any more.
 - Bytes that no row references and that were never queued (a crashed upload) are found by the orphan collector, which queues them the same way.
 
 ## Presigned URLs
@@ -564,18 +564,20 @@ The store configured with `STORAGE_*` is not a record, but the API shows it. `GE
   "name": "primary", "kind": "s3", "source": "config",
   "location": {"endpoint": "https://s3.example.com", "bucket": "artifacts", "region": "eu-west-1"},
   "status": "healthy", "status_message": null, "last_checked_at": "2026-10-27T09:00:00Z",
-  "usage": {"blob_count": 1204, "size_bytes": 3407872}
+  "usage": {"blob_count": 1204, "size_bytes": 3407872},
+  "pending_deletion": {"blob_count": 12, "size_bytes": 52428800}
 }
 ```
 
 - `location` is where the blobs live: `path`, or `endpoint`, `bucket` and `region`, or `account` and `container`, or `repository`, depending on the kind. It never holds a credential. Access and secret keys, HMAC and account keys and the OCI password are not part of it, and an endpoint URL loses its user info, query and fragment.
 - `status` is a live health check through the store that serves every request: a write probe of the directory for `filesystem`, a bucket or container check for the object stores, `GET /v2/` for `oci`. The values are `healthy`, `unreachable` (with a fixed `status_message`; the raw error is only logged) or `unknown`. Reads reuse the last probe for 10 seconds.
 - `usage` counts the blobs placed on the primary store, that is those not moved to a [tier](storage-tiering.md).
+- `pending_deletion` is the part of the [deferred deletion queue](#deferred-blob-deletion) that belongs to the primary store: how many deleted blobs still wait and the bytes they hold. It is separate from `usage`, which counts only the blobs the database still references. The queue does not record which tier a deleted blob was on, so the entries that delete every copy of a blob count here. The same object is on every record in `items` (`GET /api/v1/admin/storage` and `/{name}`), where it holds the retired copies queued for that tier backend.
 - `POST /api/v1/admin/storage/primary/test` probes now, refreshes the status and answers like the test of a record: `{"ok": true}`, or `{"ok": false, "error": "connection_failed", "message": ...}`.
 - The primary store is read-only. `PATCH` and `DELETE` on `/api/v1/admin/storage/primary` answer `405 read_only`. Change `STORAGE_*` and restart instead.
 - The names `primary` and `replication` are reserved, because they are static paths under `/api/v1/admin/storage` that win over `/{name}`. You cannot create or rename a record to either.
 
-**Settings > Storage backends** lists the primary store first, with a *configuration* badge.
+**Settings > Storage backends** lists the primary store first, with a *configuration* badge. Under the stored size of a backend it shows the *Pending deletion* count and bytes while that backend has any.
 
 ## Health
 

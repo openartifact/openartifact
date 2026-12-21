@@ -10,6 +10,56 @@ import (
 	"time"
 )
 
+const blobDeletionBacklog = `-- name: BlobDeletionBacklog :one
+SELECT count(*)::bigint AS blob_count, COALESCE(sum(size_bytes), 0)::bigint AS size_bytes FROM blob_deletions
+`
+
+type BlobDeletionBacklogRow struct {
+	BlobCount int64 `db:"blob_count" json:"blob_count"`
+	SizeBytes int64 `db:"size_bytes" json:"size_bytes"`
+}
+
+// The queue length and the bytes it waits to remove (rows queued before size_bytes
+// existed count 0).
+func (q *Queries) BlobDeletionBacklog(ctx context.Context) (BlobDeletionBacklogRow, error) {
+	row := q.db.QueryRow(ctx, blobDeletionBacklog)
+	var i BlobDeletionBacklogRow
+	err := row.Scan(&i.BlobCount, &i.SizeBytes)
+	return i, err
+}
+
+const blobDeletionBacklogByScope = `-- name: BlobDeletionBacklogByScope :many
+SELECT scope, count(*)::bigint AS blob_count, COALESCE(sum(size_bytes), 0)::bigint AS size_bytes
+FROM blob_deletions
+GROUP BY scope
+`
+
+type BlobDeletionBacklogByScopeRow struct {
+	Scope     string `db:"scope" json:"scope"`
+	BlobCount int64  `db:"blob_count" json:"blob_count"`
+	SizeBytes int64  `db:"size_bytes" json:"size_bytes"`
+}
+
+func (q *Queries) BlobDeletionBacklogByScope(ctx context.Context) ([]BlobDeletionBacklogByScopeRow, error) {
+	rows, err := q.db.Query(ctx, blobDeletionBacklogByScope)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []BlobDeletionBacklogByScopeRow{}
+	for rows.Next() {
+		var i BlobDeletionBacklogByScopeRow
+		if err := rows.Scan(&i.Scope, &i.BlobCount, &i.SizeBytes); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const blobDeletionDue = `-- name: BlobDeletionDue :one
 SELECT EXISTS (
     SELECT 1 FROM blob_deletions c
@@ -106,17 +156,6 @@ func (q *Queries) ClaimDueBlobDeletions(ctx context.Context, arg ClaimDueBlobDel
 	return items, nil
 }
 
-const countBlobDeletions = `-- name: CountBlobDeletions :one
-SELECT count(*) FROM blob_deletions
-`
-
-func (q *Queries) CountBlobDeletions(ctx context.Context) (int64, error) {
-	row := q.db.QueryRow(ctx, countBlobDeletions)
-	var count int64
-	err := row.Scan(&count)
-	return count, err
-}
-
 const countBlobs = `-- name: CountBlobs :one
 SELECT count(*) FROM (
     SELECT sha256 FROM blobs
@@ -185,10 +224,19 @@ func (q *Queries) DeleteExpiredBackupLeases(ctx context.Context) (int64, error) 
 
 const enqueueBlobDeletion = `-- name: EnqueueBlobDeletion :exec
 
-INSERT INTO blob_deletions (sha256, scope, not_before)
-VALUES ($1::text, $2::text, now() + make_interval(secs => $3::float8))
+INSERT INTO blob_deletions (sha256, scope, not_before, size_bytes)
+VALUES (
+    $1::text, $2::text, now() + make_interval(secs => $3::float8),
+    COALESCE(
+        (SELECT b.size_bytes FROM blobs b WHERE b.sha256 = $1::text),
+        (SELECT m.blob_size FROM repository_metadata m WHERE m.blob_sha256 = $1::text LIMIT 1),
+        (SELECT d.delta_size FROM package_deltas d WHERE d.delta_sha256 = $1::text LIMIT 1),
+        0
+    )
+)
 ON CONFLICT (sha256, scope) DO UPDATE
-SET queued_at = now(),
+SET size_bytes = GREATEST(blob_deletions.size_bytes, EXCLUDED.size_bytes),
+    queued_at = now(),
     deleted_xid = (pg_current_xact_id()::text)::bigint,
     not_before = EXCLUDED.not_before,
     claimed_until = NULL,

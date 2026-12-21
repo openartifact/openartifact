@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 559d79a1e92199d6e20b5d02ae7e18f1faf8826460fe72dfeee66d6609adfb0d -->
+<!-- English source sha256: 877a142873cd7d377779babe74eae40502e7502d586821371477d17e7e9ee8aa -->
 
 # 监控与日志
 
@@ -187,6 +187,7 @@ increase(openartifact_scanner_db_update_attempts_total{result="failure"}[6h]) > 
 | `openartifact_blob_operation_duration_seconds` | histogram | `operation`、`result` |
 | `openartifact_blob_downloads_total` | counter | `mode`、`reason` |
 | `openartifact_blob_deletions_pending` | gauge | 无 |
+| `openartifact_blob_deletions_pending_bytes` | gauge | 无 |
 | `openartifact_blob_deletions_swept_total` | counter | `result` |
 
 - `blob_bytes_total` 统计写入（`operation="put"`）和读取（`get`）的字节数。
@@ -194,6 +195,7 @@ increase(openartifact_scanner_db_update_attempts_total{result="failure"}[6h]) > 
 - `put` 包含读取客户端请求体的时间，所以慢客户端会把它抬大。`get` 是打开对象的时间，不是流式传输的时间。
 - `blob_downloads_total` 按投递方式统计 blob 的 `GET`。`mode=redirect` 时 `reason=presigned`。`mode=stream` 时 `reason` 为 `disabled`、`unsupported`、`below_min_size`、`sign_failed`、`repo_lookup_failed` 或 `missing_object`。见[预签名 URL](storage.md#预签名-url)。
 - `blob_deletions_pending` 是排队等待[延迟删除](storage.md#延迟删除-blob)的 blob 副本数。它在宽限期内以及备份运行期间增长，之后应该回落。
+- `blob_deletions_pending_bytes` 是这些副本入队时记录的大小。在记录大小之前已入队的条目按 0 字节计。清理器删除字节，或因 blob 被重新上传而丢弃条目时，它会下降。
 - `blob_deletions_swept_total` 统计清理器的决定：`deleted`（字节已移除）或 `kept`（该 blob 又被引用或又被放回，因此条目被丢弃）。
 
 #### 存储分层
