@@ -117,9 +117,11 @@ func (h *TrashHandler) RegisterAuthed(r chi.Router) {
 	r.Post("/api/v1/trash/{kind}/{id}/restore", h.handleRestoreGlobal)
 	r.Delete("/api/v1/trash", h.handleEmptyGlobal)
 	r.Delete("/api/v1/trash/{kind}/{id}", h.handlePurge)
-	r.Get("/api/v1/repositories/{name}/trash", h.handleListRepo)
-	r.Post("/api/v1/repositories/{name}/trash/{kind}/{id}/restore", h.handleRestoreRepo)
-	r.Delete("/api/v1/repositories/{name}/trash", h.handleEmptyRepo)
+
+	const repoTrash = "/api/v1/repositories/{name}/trash"
+	r.Get(repoTrash, h.handleListRepo)
+	r.Post(repoTrash+"/{kind}/{id}/restore", h.handleRestoreRepo)
+	r.Delete(repoTrash, h.handleEmptyRepo)
 }
 
 func trashItemResponse(it *models.TrashItem) responses.TrashItemResponse {
