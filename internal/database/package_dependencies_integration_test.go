@@ -327,7 +327,7 @@ func (f *proxyDepsFixture) fill(t *testing.T, sha string) {
 
 	f.entry = &models.ProxyCacheEntry{
 		RepositoryID: f.repo, CacheKey: "com/acme/app/1.0/app-1.0.pom", BlobKey: sha, StatusCode: 200, SizeBytes: 3,
-		ExpiresAt: time.Now().Add(time.Hour),
+		ExpiresAt: time.Now().Add(time.Hour), Upstream: models.ProxyUpstream{URL: "https://repo.example/"},
 	}
 	if err := f.pg.UpsertProxyCacheEntry(ctx, f.entry); err != nil {
 		t.Fatal(err)
