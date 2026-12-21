@@ -179,7 +179,9 @@ func (w *DebMetadataWorker) regenerate(ctx context.Context, repoID string) error
 	}
 
 	// Existing generated metadata, so rows/blobs for removed paths can be reclaimed.
-	oldSHA, err := listOldMetadata(ctx, tx, repoID)
+	oldSHA, oldSize, err := snapshotMetadata(ctx, tx, "deb worker", func() (map[string]string, error) {
+		return listOldMetadata(ctx, tx, repoID)
+	})
 	if err != nil {
 		return err
 	}
@@ -248,7 +250,7 @@ func (w *DebMetadataWorker) regenerate(ctx context.Context, repoID string) error
 			"sha256":  sum,
 		}
 	})
-	w.blobs().reclaim(ctx, reclaim)
+	w.blobs().reclaim(ctx, reclaim, oldSize)
 
 	w.log.Infow("deb metadata regeneration complete", "repo_id", repoID, "distributions", len(distributions))
 

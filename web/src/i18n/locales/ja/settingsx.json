@@ -253,7 +253,7 @@
   "sx.usage.stored": "保存済み",
   "sx.usage.blobs": "BLOB: {n}",
   "sx.usage.none": "使用量の報告なし",
-  "sx.usage.pending": "削除待ち: {size}（{n} 個の blob）",
+  "sx.usage.pending_other": "削除待ち: {size}（{n} 個の blob）",
   "sx.usage.pendingHint": "削除済みの blob のバイトは、猶予期間が過ぎ、実行中のバックアップが必要としなくなるまでストアに残ります。保存サイズには含まれません。",
   "sa.tabs": "サービスアカウントのビュー",
   "sa.tab.accounts": "サービスアカウント",

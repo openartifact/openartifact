@@ -360,7 +360,10 @@ type ReclaimMetadataBlobStore interface {
 // another repository may share) and the package tables are checked here, under
 // the per-blob lock a generator holds while it stores the blob and commits its
 // row, so a concurrent regeneration of the same content is never undercut.
-func ReclaimMetadataBlob(ctx context.Context, db ReclaimMetadataBlobStore, blobStore BlobStore, sha string) error {
+// size is the byte size the caller read from the row it replaced or removed
+// (that row is gone by now); 0 when unknown. It only feeds the pending-deletion
+// accounting.
+func ReclaimMetadataBlob(ctx context.Context, db ReclaimMetadataBlobStore, blobStore BlobStore, sha string, size int64) error {
 	if err := ValidateBlobID(sha); err != nil {
 		return err
 	}
@@ -390,12 +393,12 @@ func ReclaimMetadataBlob(ctx context.Context, db ReclaimMetadataBlobStore, blobS
 			return nil
 		}
 
-		return DiscardUnreferencedBytes(ctx, db, blobStore, sha)
+		return DiscardUnreferencedBytes(ctx, db, blobStore, sha, size)
 	})
 }
 
 type blobDeletionQueue interface {
-	EnqueueBlobDeletion(ctx context.Context, sha256, scope string) error
+	EnqueueBlobDeletionSized(ctx context.Context, sha256, scope string, sizeHint int64) error
 }
 
 // DiscardUnreferencedBytes frees the bytes of a blob the caller has just found
@@ -404,10 +407,11 @@ type blobDeletionQueue interface {
 // removed at once: a running backup may still list a blobs row of the same
 // content (an upload of byte-identical content that was deleted since) and must
 // find its bytes. The sweeper re-checks references before it removes anything.
+// size is the caller's remembered size of the removed metadata row (0 unknown).
 // Databases without the queue (test doubles) delete right away.
-func DiscardUnreferencedBytes(ctx context.Context, db any, blobStore BlobStore, sha string) error {
+func DiscardUnreferencedBytes(ctx context.Context, db any, blobStore BlobStore, sha string, size int64) error {
 	if q, ok := db.(blobDeletionQueue); ok {
-		if err := q.EnqueueBlobDeletion(ctx, sha, database.BlobDeletionScopeAll); err != nil {
+		if err := q.EnqueueBlobDeletionSized(ctx, sha, database.BlobDeletionScopeAll, size); err != nil {
 			return fmt.Errorf("queue metadata blob %s for deletion: %w", sha, err)
 		}
 

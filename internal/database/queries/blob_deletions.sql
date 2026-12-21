@@ -4,6 +4,9 @@
 -- Queues the copies named by scope for deletion once not_before has passed and
 -- no live backup snapshot can still need them. Deleting the same blob again
 -- refreshes the row, so deleted_xid always belongs to the latest deletion.
+-- size_hint is the caller's own knowledge of the size, for a blob whose
+-- row is already gone (generated metadata: its repository_metadata row was
+-- replaced or removed before the reclaim); 0 means unknown.
 INSERT INTO blob_deletions (sha256, scope, not_before, size_bytes)
 VALUES (
     @sha256::text, @scope::text, now() + make_interval(secs => @grace_seconds::float8),
@@ -11,7 +14,7 @@ VALUES (
         (SELECT b.size_bytes FROM blobs b WHERE b.sha256 = @sha256::text),
         (SELECT m.blob_size FROM repository_metadata m WHERE m.blob_sha256 = @sha256::text LIMIT 1),
         (SELECT d.delta_size FROM package_deltas d WHERE d.delta_sha256 = @sha256::text LIMIT 1),
-        0
+        @size_hint::bigint
     )
 )
 ON CONFLICT (sha256, scope) DO UPDATE

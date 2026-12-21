@@ -91,7 +91,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               :title="t('sx.usage.pendingHint')"
               data-testid="pending-deletion-primary"
             >
-              {{ tp('sx.usage.pending', { size: formatBytes(primary.pending_deletion.size_bytes), n: formatNumber(primary.pending_deletion.blob_count) }) }}
+              {{ tpn('sx.usage.pending', primary.pending_deletion.blob_count, { size: formatBytes(primary.pending_deletion.size_bytes) }) }}
             </p>
           </template>
           <span v-else class="text-xs text-muted" :title="t('sx.usage.none')">—</span>
@@ -180,7 +180,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               :title="t('sx.usage.pendingHint')"
               :data-testid="`pending-deletion-${backend.name}`"
             >
-              {{ tp('sx.usage.pending', { size: formatBytes(backend.pending_deletion.size_bytes), n: formatNumber(backend.pending_deletion.blob_count) }) }}
+              {{ tpn('sx.usage.pending', backend.pending_deletion.blob_count, { size: formatBytes(backend.pending_deletion.size_bytes) }) }}
             </p>
           </template>
           <span v-else class="text-xs text-muted" :title="t('sx.usage.none')">—</span>
@@ -203,7 +203,7 @@ import RowActions, { type RowAction } from './ui/RowActions.vue'
 import TableScroller from './ui/TableScroller.vue'
 import { ACTIONS_CELL, ACTIONS_HEAD, GROW_CELL } from './ui/tableStyles'
 import type { StoragePrimary } from '../api/storage'
-import { t, tp } from '../i18n'
+import { t, tp, tpn } from '../i18n'
 import { timeAgo } from '../lib/datetime'
 import { formatNumber } from '../lib/intl'
 import { formatBytes } from '../lib/quota'

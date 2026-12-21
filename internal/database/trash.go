@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -692,13 +693,17 @@ func (p *TrashStore) purgeRepository(ctx context.Context, id string, mode trashL
 	var (
 		deleted int
 		shas    string
+		sizes   string
 	)
 
 	if err := p.db.QueryRowContext(ctx,
-		`WITH del AS (DELETE FROM repositories WHERE id = $1::uuid AND deleted_at IS NOT NULL`+expired+` RETURNING id)
+		`WITH del AS (DELETE FROM repositories WHERE id = $1::uuid AND deleted_at IS NOT NULL`+expired+` RETURNING id),
+		      m AS (SELECT blob_sha256, max(blob_size) AS blob_size FROM repository_metadata
+		             WHERE repository_id = $1::uuid GROUP BY blob_sha256 ORDER BY blob_sha256)
 		 SELECT (SELECT COUNT(*) FROM del),
-		        COALESCE((SELECT string_agg(DISTINCT blob_sha256, ',') FROM repository_metadata WHERE repository_id = $1::uuid), '')`,
-		args...).Scan(&deleted, &shas); err != nil {
+		        COALESCE((SELECT string_agg(blob_sha256, ',' ORDER BY blob_sha256) FROM m), ''),
+		        COALESCE((SELECT string_agg(blob_size::text, ',' ORDER BY blob_sha256) FROM m), '')`,
+		args...).Scan(&deleted, &shas, &sizes); err != nil {
 		return nil, fmt.Errorf("purge repository: %w", err)
 	}
 
@@ -712,7 +717,16 @@ func (p *TrashStore) purgeRepository(ctx context.Context, id string, mode trashL
 	}
 
 	if shas != "" {
-		out.MetadataBlobSHA256 = strings.Split(shas, ",")
+		sizeList := strings.Split(sizes, ",")
+
+		for i, sha := range strings.Split(shas, ",") {
+			size, err := strconv.ParseInt(sizeList[i], 10, 64)
+			if err != nil {
+				return nil, fmt.Errorf("purge repository: metadata blob size %q: %w", sizeList[i], err)
+			}
+
+			out.MetadataBlobs = append(out.MetadataBlobs, models.MetadataBlobRef{SHA256: sha, Size: size})
+		}
 	}
 
 	return out, nil

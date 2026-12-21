@@ -449,7 +449,9 @@ func (w *PacmanMetadataWorker) publish(ctx context.Context, repoID string, blobs
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	oldSHA, err := listPacmanMetadata(ctx, tx, repoID)
+	oldSHA, oldSize, err := snapshotMetadata(ctx, tx, "pacman worker", func() (map[string]string, error) {
+		return listPacmanMetadata(ctx, tx, repoID)
+	})
 	if err != nil {
 		return err
 	}
@@ -504,7 +506,7 @@ func (w *PacmanMetadataWorker) publish(ctx context.Context, repoID string, blobs
 	}
 
 	w.blobs().ensure(ctx, repoID, changed, newSHA, attrs)
-	w.blobs().reclaim(ctx, reclaim)
+	w.blobs().reclaim(ctx, reclaim, oldSize)
 
 	w.log.Infow("pacman metadata regeneration complete", "repo_id", repoID, "documents", len(blobs))
 

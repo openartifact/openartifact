@@ -231,7 +231,7 @@ VALUES (
         (SELECT b.size_bytes FROM blobs b WHERE b.sha256 = $1::text),
         (SELECT m.blob_size FROM repository_metadata m WHERE m.blob_sha256 = $1::text LIMIT 1),
         (SELECT d.delta_size FROM package_deltas d WHERE d.delta_sha256 = $1::text LIMIT 1),
-        0
+        $4::bigint
     )
 )
 ON CONFLICT (sha256, scope) DO UPDATE
@@ -247,14 +247,23 @@ type EnqueueBlobDeletionParams struct {
 	Sha256       string  `db:"sha256" json:"sha256"`
 	Scope        string  `db:"scope" json:"scope"`
 	GraceSeconds float64 `db:"grace_seconds" json:"grace_seconds"`
+	SizeHint     int64   `db:"size_hint" json:"size_hint"`
 }
 
 // Deferred blob deletion and backup leases (migration 035).
 // Queues the copies named by scope for deletion once not_before has passed and
 // no live backup snapshot can still need them. Deleting the same blob again
 // refreshes the row, so deleted_xid always belongs to the latest deletion.
+// size_hint is the caller's own knowledge of the size, for a blob whose
+// row is already gone (generated metadata: its repository_metadata row was
+// replaced or removed before the reclaim); 0 means unknown.
 func (q *Queries) EnqueueBlobDeletion(ctx context.Context, arg EnqueueBlobDeletionParams) error {
-	_, err := q.db.Exec(ctx, enqueueBlobDeletion, arg.Sha256, arg.Scope, arg.GraceSeconds)
+	_, err := q.db.Exec(ctx, enqueueBlobDeletion,
+		arg.Sha256,
+		arg.Scope,
+		arg.GraceSeconds,
+		arg.SizeHint,
+	)
 	return err
 }
 

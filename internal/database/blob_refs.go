@@ -491,8 +491,16 @@ func (p *BlobRefStore) deletionGraceSeconds() float64 {
 // re-checks the placement under the lock before it deletes anything. The bytes
 // stay until the grace period has passed and no live backup can still need them.
 func (p *BlobRefStore) EnqueueBlobDeletion(ctx context.Context, sha256, scope string) error {
+	return p.EnqueueBlobDeletionSized(ctx, sha256, scope, 0)
+}
+
+// EnqueueBlobDeletionSized is EnqueueBlobDeletion for a caller that still knows
+// the size of bytes whose row it has already replaced or removed (generated
+// metadata). sizeHint is used when no blobs, metadata or delta row still
+// records the size; 0 means unknown.
+func (p *BlobRefStore) EnqueueBlobDeletionSized(ctx context.Context, sha256, scope string, sizeHint int64) error {
 	err := p.q.EnqueueBlobDeletion(ctx, dbsqlc.EnqueueBlobDeletionParams{
-		Sha256: sha256, Scope: scope, GraceSeconds: p.deletionGraceSeconds(),
+		Sha256: sha256, Scope: scope, GraceSeconds: p.deletionGraceSeconds(), SizeHint: max(sizeHint, 0),
 	})
 	if err != nil {
 		return fmt.Errorf("enqueue blob deletion: %w", err)

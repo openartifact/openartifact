@@ -541,7 +541,7 @@ func (h *TrashHandler) purgeBatch(ctx context.Context, store database.TrashOps, 
 // the quota back.
 func (h *TrashHandler) afterPurge(ctx context.Context, res *models.TrashPurgeResult) {
 	if res.Kind == models.TrashKindRepository {
-		h.reclaimMetadataBlobs(ctx, res.RepositoryName, res.MetadataBlobSHA256)
+		h.reclaimMetadataBlobs(ctx, res.RepositoryName, res.MetadataBlobs)
 		collectOrphansAsync(h.tasks, h.db, h.blobStore, &h.orphanCursor, h.log)
 
 		return
@@ -566,8 +566,8 @@ func (h *TrashHandler) afterPurge(ctx context.Context, res *models.TrashPurgeRes
 
 // reclaimMetadataBlobs frees the generated-metadata blobs a purged repository
 // owned; best effort, they are only space.
-func (h *TrashHandler) reclaimMetadataBlobs(ctx context.Context, repo string, shas []string) {
-	reclaimMetadataBlobs(ctx, h.db, h.blobStore, h.log, repo, shas)
+func (h *TrashHandler) reclaimMetadataBlobs(ctx context.Context, repo string, blobs []models.MetadataBlobRef) {
+	reclaimMetadataBlobs(ctx, h.db, h.blobStore, h.log, repo, blobs)
 }
 
 func (h *TrashHandler) emitPurged(ctx context.Context, res *models.TrashPurgeResult) {

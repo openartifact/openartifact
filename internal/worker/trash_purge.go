@@ -327,13 +327,13 @@ func (w *TrashPurgeWorker) freeMetadataBlobs(ctx context.Context, res *models.Tr
 
 	failed := 0
 
-	for _, sha := range res.MetadataBlobSHA256 {
+	for _, ref := range res.MetadataBlobs {
 		if ctx.Err() != nil {
 			return failed + 1
 		}
 
-		if err := storage.ReclaimMetadataBlob(ctx, w.db, w.blobStore, sha); err != nil {
-			w.log.Warnw("trash purge: freeing metadata blob failed", "sha256", sha, "repository", res.RepositoryName, "error", err)
+		if err := storage.ReclaimMetadataBlob(ctx, w.db, w.blobStore, ref.SHA256, ref.Size); err != nil {
+			w.log.Warnw("trash purge: freeing metadata blob failed", "sha256", ref.SHA256, "repository", res.RepositoryName, "error", err)
 
 			failed++
 		}

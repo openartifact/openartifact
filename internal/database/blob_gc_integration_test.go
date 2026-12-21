@@ -347,3 +347,55 @@ func TestEnqueueBlobDeletionRecordsSize(t *testing.T) {
 		t.Errorf("backlog after the tier entry left = %+v (err %v), want 2 blobs, 30 bytes", bl, err)
 	}
 }
+
+// A size hint covers bytes whose row is already gone (generated metadata); an
+// existing row wins over it, 0 stays "unknown", and a re-queue keeps the larger.
+func TestEnqueueBlobDeletionSizedUsesTheHint(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	ctx := context.Background()
+
+	hinted, rowless, zero := fmt.Sprintf("%064x", 51), fmt.Sprintf("%064x", 52), fmt.Sprintf("%064x", 53)
+	s := newQuotaSeeder(t, pg, "gc-hint", "helm")
+	s.exec(
+		`INSERT INTO repository_metadata (repository_id, path, blob_sha256, blob_size) VALUES ($1, 'index.yaml', $2, 30)`,
+		s.repo, rowless,
+	)
+
+	for _, e := range []struct {
+		sha  string
+		hint int64
+	}{{hinted, 500}, {rowless, 999}, {zero, 0}} {
+		if err := pg.EnqueueBlobDeletionSized(ctx, e.sha, BlobDeletionScopeAll, e.hint); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	size := func(sha string) int64 {
+		var n int64
+		if err := pg.GetDB().QueryRowContext(ctx, `SELECT size_bytes FROM blob_deletions WHERE sha256 = $1`, sha).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+
+		return n
+	}
+
+	if got := size(hinted); got != 500 {
+		t.Errorf("hinted size = %d, want 500", got)
+	}
+
+	if got := size(rowless); got != 30 {
+		t.Errorf("size with a metadata row = %d, want the row's 30 over the hint", got)
+	}
+
+	if got := size(zero); got != 0 {
+		t.Errorf("unknown size = %d, want 0", got)
+	}
+
+	if err := pg.EnqueueBlobDeletionSized(ctx, hinted, BlobDeletionScopeAll, 200); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := size(hinted); got != 500 {
+		t.Errorf("re-queue with a smaller hint = %d, want 500 kept", got)
+	}
+}

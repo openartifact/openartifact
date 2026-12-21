@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 6f9b7fe95dce5ca89e62295be76a0022978cf6b63068e1e051847d51ee14a561 -->
+<!-- English source sha256: eb53063a340210b12ed3211e043f75464ee51c8ecba54bae8399c257799eeda6 -->
 
 # 升级
 
@@ -229,7 +229,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 无。所有代理仓库都保持 `inherit` 模式,所以它们的上游请求与之前一样。
 
-- 迁移 `043` 给延迟删除队列 `blob_deletions` 加上 `size_bytes` 列（`NOT NULL DEFAULT 0`）。与 `042` 一样，它最多等待 5 秒获取锁。运行迁移时已在队列中的条目按 0 字节计，因为它们的大小已无从得知；它们会在宽限期内离开队列。新条目会记录大小。
+- 迁移 `043` 给延迟删除队列 `blob_deletions` 加上 `size_bytes` 列（`NOT NULL DEFAULT 0`）。与 `042` 一样，它最多等待 5 秒获取锁。运行迁移时已在队列中的条目按 0 字节计，因为它们的大小已无从得知；宽限期只是最短等待时间，这类条目可能在队列里停留得更久（备份租约占用、删除失败后重试，或清扫器已关闭），不承诺移除期限。新条目会记录大小。
 - **存储页面显示待删除内容。** `GET /api/v1/admin/storage` 和 `/api/v1/admin/storage/primary` 返回 `pending_deletion`（`blob_count`、`size_bytes`），设置 > 存储后端把它显示在用量旁边，新指标 `openartifact_blob_deletions_pending_bytes` 导出字节数（[#645](https://github.com/openartifact/openartifact/issues/645)）。见[延迟删除 blob](../operations/storage.md#延迟删除-blob)。
 - 迁移 `042` 只是给仓库表加四列。它最多等待 5 秒获取锁;如果超过这个时间,新版本会在启动时以 `migration failed` 停止。请再次启动,如果再次发生,请在更空闲的时候启动。
 - **按仓库设置正向代理。** 全局管理员可以给代理仓库设置自己的模式(`inherit`、`direct`、`proxy` 或 `custom`)。新增的 `OPENARTIFACT_PROXY_UPSTREAM_CUSTOM_PROXIES`(`workers.proxyUpstreamCustomProxies`)列出 `custom` 可以使用的代理 URL;为空(默认)则关闭 `custom`([#601](https://github.com/openartifact/openartifact/issues/601))。见[按仓库选择正向代理](../repositories/hosted-proxy-group.md#按仓库选择正向代理)。

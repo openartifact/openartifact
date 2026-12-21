@@ -68,15 +68,17 @@ func (m metadataBlobs) ensure(
 }
 
 // reclaim deletes superseded metadata blobs that nothing references any more.
-func (m metadataBlobs) reclaim(ctx context.Context, shas []string) {
+// sizes maps a checksum to the size its row recorded before the generation
+// replaced it (see metadataSizes); a missing entry counts as unknown (0).
+func (m metadataBlobs) reclaim(ctx context.Context, shas []string, sizes map[string]int64) {
 	for _, sum := range shas {
-		if err := m.reclaimOne(ctx, sum); err != nil {
+		if err := m.reclaimOne(ctx, sum, sizes[sum]); err != nil {
 			m.log.Warnw(m.who+": failed to delete superseded metadata blob", "sha256", sum, "error", err)
 		}
 	}
 }
 
-func (m metadataBlobs) reclaimOne(ctx context.Context, sum string) error {
+func (m metadataBlobs) reclaimOne(ctx context.Context, sum string, size int64) error {
 	if err := storage.ValidateBlobID(sum); err != nil {
 		return fmt.Errorf("invalid blob id: %w", err)
 	}
@@ -102,7 +104,7 @@ func (m metadataBlobs) reclaimOne(ctx context.Context, sum string) error {
 			return nil
 		}
 
-		return storage.DiscardUnreferencedBytes(ctx, m.db, m.store, sum)
+		return storage.DiscardUnreferencedBytes(ctx, m.db, m.store, sum, size)
 	})
 }
 
@@ -148,6 +150,62 @@ func supersededMetadata(oldSHA, newSHA map[string]string) ([]string, []string) {
 	sort.Strings(reclaim)
 
 	return stalePaths, reclaim
+}
+
+// metadataSizes reads, inside the generation's transaction and before any row
+// is replaced or removed, the sizes of the blobs the old rows point to
+// (checksum -> bytes). The reclaim after the commit has no row left to ask, and
+// the pending-deletion accounting needs the size.
+func metadataSizes(ctx context.Context, tx sq.Transaction, oldSHA map[string]string) (map[string]int64, error) {
+	shas := make([]string, 0, len(oldSHA))
+	for _, sum := range oldSHA {
+		shas = append(shas, sum)
+	}
+
+	rows, err := tx.QueryContext(ctx,
+		`SELECT blob_sha256, max(blob_size) FROM repository_metadata WHERE blob_sha256 = ANY($1::text[]) GROUP BY blob_sha256`,
+		shas)
+	if err != nil {
+		return nil, fmt.Errorf("reading metadata blob sizes: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	sizes := make(map[string]int64, len(shas))
+
+	for rows.Next() {
+		var sum string
+
+		var size int64
+		if err := rows.Scan(&sum, &size); err != nil {
+			return nil, fmt.Errorf("scanning metadata blob sizes: %w", err)
+		}
+
+		sizes[sum] = size
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading metadata blob sizes: %w", err)
+	}
+
+	return sizes, nil
+}
+
+// snapshotMetadata lists the old rows with list and reads their blob sizes in
+// the same transaction (see metadataSizes); who only labels the error.
+func snapshotMetadata(
+	ctx context.Context, tx sq.Transaction, who string, list func() (map[string]string, error),
+) (map[string]string, map[string]int64, error) {
+	oldSHA, err := list()
+	if err != nil {
+		return nil, nil, err
+	}
+
+	sizes, err := metadataSizes(ctx, tx, oldSHA)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%s: %w", who, err)
+	}
+
+	return oldSHA, sizes, nil
 }
 
 // queryMetadataSums runs a query selecting (path, blob_sha256) from

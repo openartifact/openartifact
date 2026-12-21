@@ -845,7 +845,9 @@ func (w *GroupMetadataWorker) publish(ctx context.Context, j *groupJob, st *mode
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	oldSHA, err := listOldGroupMetadata(ctx, tx, groupID, j.scope)
+	oldSHA, oldSize, err := snapshotMetadata(ctx, tx, "group worker", func() (map[string]string, error) {
+		return listOldGroupMetadata(ctx, tx, groupID, j.scope)
+	})
 	if err != nil {
 		return err
 	}
@@ -921,7 +923,7 @@ func (w *GroupMetadataWorker) publish(ctx context.Context, j *groupJob, st *mode
 
 	blobs := metadataBlobs{db: w.db, store: w.blobStore, log: w.log, who: "group worker"}
 	blobs.ensure(ctx, groupID, changed, newSHA, attrs)
-	blobs.reclaim(ctx, reclaim)
+	blobs.reclaim(ctx, reclaim, oldSize)
 
 	return nil
 }
