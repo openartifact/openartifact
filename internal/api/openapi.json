@@ -1328,6 +1328,28 @@
             "type": "boolean",
             "description": "Proxy repos: true when an upstream password is stored. The password is write-only (`upstream_password` on create and update) and is never returned."
           },
+          "upstream_proxy_mode": {
+            "type": "string",
+            "enum": [
+              "inherit",
+              "direct",
+              "proxy",
+              "custom"
+            ],
+            "description": "Proxy repos: how upstream requests reach the network (see `upstream_proxy_mode` on create)."
+          },
+          "upstream_proxy_url": {
+            "type": "string",
+            "description": "Proxy repos, mode custom: the repository's forward proxy."
+          },
+          "upstream_proxy_username": {
+            "type": "string",
+            "description": "Proxy repos, mode custom: the forward proxy username."
+          },
+          "upstream_proxy_password_set": {
+            "type": "boolean",
+            "description": "Proxy repos, mode custom: true when a proxy password is stored. The password is write-only (`upstream_proxy_password`) and is never returned."
+          },
           "cache_ttl_seconds": {
             "type": "integer",
             "description": "Cache TTL in seconds"
@@ -10175,6 +10197,28 @@
                   "upstream_password": {
                     "type": "string",
                     "description": "See upstream_url: credentials need an https upstream."
+                  },
+                  "upstream_proxy_mode": {
+                    "type": "string",
+                      "enum": [
+                        "inherit",
+                        "direct",
+                        "proxy",
+                        "custom"
+                      ],
+                      "description": "Proxy repositories only, global administrators only (403 forbidden for a project maintainer; 400 validation_failed for another repository type). How upstream requests reach the network: inherit (default: the workers.proxyUpstreamEnvProxy and workers.proxyUpstreamProxyHosts settings), direct (never a forward proxy), proxy (HTTP_PROXY/HTTPS_PROXY/NO_PROXY for every host; needs workers.proxyUpstreamEnvProxy=true) or custom (the proxy named by upstream_proxy_url). A mode other than custom clears the proxy URL, username and password."
+                  },
+                  "upstream_proxy_url": {
+                    "type": "string",
+                      "description": "Mode custom only: the forward proxy, http://host[:port] or https://host[:port], which must match an entry of workers.proxyUpstreamCustomProxies (400 validation_failed otherwise). Changing it drops the stored proxy password unless upstream_proxy_password is sent again."
+                  },
+                  "upstream_proxy_username": {
+                    "type": "string",
+                      "description": "Mode custom only: the forward proxy username, sent as Proxy-Authorization. Changing it drops the stored proxy password unless upstream_proxy_password is sent again."
+                  },
+                  "upstream_proxy_password": {
+                    "type": "string",
+                      "description": "Mode custom only: the forward proxy password. Write-only: it is stored encrypted and never returned."
                   },
                   "cache_ttl_seconds": {
                     "type": "integer"
@@ -22391,6 +22435,28 @@
                     "type": "string",
                     "description": "See upstream_url: credentials need an https upstream."
                   },
+                  "upstream_proxy_mode": {
+                    "type": "string",
+                      "enum": [
+                        "inherit",
+                        "direct",
+                        "proxy",
+                        "custom"
+                      ],
+                      "description": "Proxy repositories only, global administrators only (403 forbidden for a project maintainer; 400 validation_failed for another repository type). How upstream requests reach the network: inherit (default: the workers.proxyUpstreamEnvProxy and workers.proxyUpstreamProxyHosts settings), direct (never a forward proxy), proxy (HTTP_PROXY/HTTPS_PROXY/NO_PROXY for every host; needs workers.proxyUpstreamEnvProxy=true) or custom (the proxy named by upstream_proxy_url). A mode other than custom clears the proxy URL, username and password."
+                  },
+                  "upstream_proxy_url": {
+                    "type": "string",
+                      "description": "Mode custom only: the forward proxy, http://host[:port] or https://host[:port], which must match an entry of workers.proxyUpstreamCustomProxies (400 validation_failed otherwise). Changing it drops the stored proxy password unless upstream_proxy_password is sent again."
+                  },
+                  "upstream_proxy_username": {
+                    "type": "string",
+                      "description": "Mode custom only: the forward proxy username, sent as Proxy-Authorization. Changing it drops the stored proxy password unless upstream_proxy_password is sent again."
+                  },
+                  "upstream_proxy_password": {
+                    "type": "string",
+                      "description": "Mode custom only: the forward proxy password. Write-only: it is stored encrypted and never returned."
+                  },
                   "cache_ttl_seconds": {
                     "type": "integer"
                   },
@@ -24345,6 +24411,28 @@
                   "upstream_password": {
                     "type": "string",
                     "description": "See upstream_url: credentials need an https upstream."
+                  },
+                  "upstream_proxy_mode": {
+                    "type": "string",
+                      "enum": [
+                        "inherit",
+                        "direct",
+                        "proxy",
+                        "custom"
+                      ],
+                      "description": "Proxy repositories only, global administrators only (403 forbidden for a project maintainer; 400 validation_failed for another repository type). How upstream requests reach the network: inherit (default: the workers.proxyUpstreamEnvProxy and workers.proxyUpstreamProxyHosts settings), direct (never a forward proxy), proxy (HTTP_PROXY/HTTPS_PROXY/NO_PROXY for every host; needs workers.proxyUpstreamEnvProxy=true) or custom (the proxy named by upstream_proxy_url). A mode other than custom clears the proxy URL, username and password."
+                  },
+                  "upstream_proxy_url": {
+                    "type": "string",
+                      "description": "Mode custom only: the forward proxy, http://host[:port] or https://host[:port], which must match an entry of workers.proxyUpstreamCustomProxies (400 validation_failed otherwise). Changing it drops the stored proxy password unless upstream_proxy_password is sent again."
+                  },
+                  "upstream_proxy_username": {
+                    "type": "string",
+                      "description": "Mode custom only: the forward proxy username, sent as Proxy-Authorization. Changing it drops the stored proxy password unless upstream_proxy_password is sent again."
+                  },
+                  "upstream_proxy_password": {
+                    "type": "string",
+                      "description": "Mode custom only: the forward proxy password. Write-only: it is stored encrypted and never returned."
                   },
                   "cache_ttl_seconds": {
                     "type": "integer"

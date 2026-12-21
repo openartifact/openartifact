@@ -9,7 +9,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   whoever may PATCH the repository an "Edit proxy settings" form in its place.
 -->
 <template>
-  <ProxySettingsForm v-if="editing" ref="form" :repo="repo" :can-block="canBlock" @saved="onSaved" @cancel="stopEditing" />
+  <ProxySettingsForm v-if="editing" ref="form" :repo="repo" :can-block="canBlock" :can-proxy="session.isAdmin" @saved="onSaved" @cancel="stopEditing" />
   <section v-else class="flex items-start justify-between gap-4 rounded-lg border border-border bg-surface px-4 py-3" :aria-label="t('repoDetail.proxy.title')">
     <dl class="grid min-w-0 grid-cols-[max-content_1fr] gap-x-6 gap-y-1.5 text-xs">
       <dt class="text-muted">{{ t('repoDetail.proxy.url') }}</dt>
@@ -17,6 +17,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         {{ repo.upstream_url || '—' }}
         <span v-if="repo.upstream_username" class="font-sans text-muted">· {{ tp('repoDetail.proxy.authenticatedAs', { user: repo.upstream_username }) }}</span>
       </dd>
+      <dt class="text-muted">{{ t('repos.proxy.mode') }}</dt>
+      <dd class="text-foreground" data-testid="proxy-mode">{{ t(`repos.proxy.mode.${modeOf(repo.upstream_proxy_mode)}` as 'repos.proxy.mode.inherit') }}</dd>
       <dt class="text-muted">{{ t('repoDetail.proxy.cacheTtl') }}</dt>
       <dd class="text-foreground">{{ formatDuration(repo.cache_ttl_seconds) }}</dd>
       <dt class="text-muted">{{ t('repoDetail.proxy.negativeCacheTtl') }}</dt>
@@ -37,6 +39,7 @@ import { computed, nextTick, ref, type ComponentPublicInstance } from 'vue'
 import AppButton from '../AppButton.vue'
 import ProxySettingsForm from './ProxySettingsForm.vue'
 import { t, tp } from '../../i18n'
+import { modeOf } from '../../lib/upstreamProxy'
 import { formatDuration } from '../../lib/duration'
 import { useToastStore } from '../../stores/toast'
 import { useSessionStore } from '../../stores/session'

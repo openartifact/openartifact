@@ -508,6 +508,31 @@ NO_PROXY=localhost
 - The list needs `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true` and is ignored without it. Empty (the default) keeps the all-upstreams behavior. It is read when the server starts.
 - The security note above applies to the listed hosts only: for them the proxy's egress policy is the SSRF boundary.
 
+#### Choosing the forward proxy per repository
+
+A global administrator can set the forward proxy of one proxy repository, instead of the server-wide setting, with `upstream_proxy_mode`:
+
+```sh
+curl -X PATCH -H "Authorization: Bearer $OA_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"upstream_proxy_mode":"custom","upstream_proxy_url":"http://proxy.corp.example:3128"}' \
+  https://artifacts.example.com/api/v1/repository/npm-proxy
+```
+
+| Mode | Meaning |
+|---|---|
+| `inherit` | The server-wide behavior above. The default for every repository. |
+| `direct` | Never a forward proxy, whatever the server-wide setting. |
+| `proxy` | `HTTP_PROXY` and `HTTPS_PROXY` for every host of this repository. Needs `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true`. |
+| `custom` | The repository's own proxy, `upstream_proxy_url`, with optional `upstream_proxy_username` and `upstream_proxy_password`. |
+
+- A `custom` proxy URL must be listed in `OPENARTIFACT_PROXY_UPSTREAM_CUSTOM_PROXIES` (`workers.proxyUpstreamCustomProxies`, comma-separated). An entry is `http://host[:port]` or `https://host[:port]`, without credentials, path, query or fragment. Scheme and host match ignoring case, and the port defaults to 80 or 443. Empty, the default, turns `custom` off. The list is read when the server starts and checked again at every request, not only when you save.
+- Only global administrators can send these fields. A project maintainer gets `403 forbidden`, and sees the mode read-only in the web UI. They apply to proxy repositories only.
+- The password is write-only. Changing the URL or username without sending the password removes the stored one. Any mode other than `custom` clears the URL, username and password.
+- The mode applies to every request for the repository: upstream fetches, each redirect hop, registry token requests and downloads from other hosts. In `proxy` mode, `NO_PROXY` still sends the hosts it lists direct, and those are checked like a direct fetch.
+- There is no fallback. If a `proxy` repository is served while `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY` is off, or the URL of a `custom` repository is no longer in the list, or its password cannot be decrypted, the fetch is refused and the server never connects directly.
+- As with the server-wide proxy, a `proxy` or `custom` proxy resolves the upstream host, so the proxy's egress policy is the SSRF boundary. An address literal that names a loopback, private or metadata address is still refused before the proxy is asked.
+- The server's own Go checksum-database verifier is not tied to a repository and follows the server-wide setting. The checksum-database relay of a Go proxy repository follows that repository's mode.
+
 ## Group repositories
 
 A group is an ordered list of hosted and proxy members of the same format. Groups cannot be nested, cannot contain themselves or duplicates, and hold at most 200 members; violations are `400 validation_failed`.

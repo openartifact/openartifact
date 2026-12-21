@@ -232,7 +232,8 @@ func (s *Service) ociDo(
 
 // ociRequest performs one upstream request with the given Authorization value.
 func (s *Service) ociRequest(ctx context.Context, repo *models.Repository, method, target, accept, authz string) (*http.Response, error) {
-	if err := s.validateOutbound(ctx, target); err != nil {
+	client, err := s.outbound(ctx, repo, target)
+	if err != nil {
 		s.log.Warnw("docker proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", err)
 		return nil, outboundError(err)
 	}
@@ -254,7 +255,7 @@ func (s *Service) ociRequest(ctx context.Context, repo *models.Repository, metho
 		req.Header.Set("Authorization", authz)
 	}
 
-	resp, err := s.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		s.log.Warnw("docker proxy upstream request failed", "repo", repo.Name, "url", target, "error", err)
 		return nil, errUpstreamDown
@@ -393,7 +394,8 @@ func (s *Service) fetchToken(ctx context.Context, repo *models.Repository, targe
 // ociRequestBasic GETs a token endpoint, with the stored credentials as HTTP
 // Basic when the repository has any and withCreds allows sending them.
 func (s *Service) ociRequestBasic(ctx context.Context, repo *models.Repository, target string, withCreds bool) (*http.Response, error) {
-	if err := s.validateOutbound(ctx, target); err != nil {
+	client, err := s.outbound(ctx, repo, target)
+	if err != nil {
 		s.log.Warnw("docker proxy token endpoint rejected by outbound URL policy", "repo", repo.Name, "error", err)
 		return nil, outboundError(err)
 	}
@@ -415,7 +417,7 @@ func (s *Service) ociRequestBasic(ctx context.Context, repo *models.Repository, 
 		req.SetBasicAuth(user, pass)
 	}
 
-	resp, err := s.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		s.log.Warnw("docker proxy token request failed", "repo", repo.Name, "error", err)
 		return nil, errUpstreamDown

@@ -58,6 +58,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <input id="rl-upstream-pass" v-model="form.upstreamPassword" type="password" autocomplete="new-password" :class="INPUT_CLASS" />
         </FormField>
       </div>
+      <UpstreamProxyFields
+        v-if="isAdmin"
+        v-model:mode="form.proxyMode"
+        v-model:url="form.proxyUrl"
+        v-model:username="form.proxyUsername"
+        v-model:password="form.proxyPassword"
+        :editable="isAdmin"
+        id-prefix="rl"
+      />
     </FormRow>
 
     <FormRow v-if="form.type === 'group'" id="members" :label="t('rl.row.members')" :summary="membersSummary(form)">
@@ -145,6 +154,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 import { computed, ref, watch } from 'vue'
 import AppButton from '../AppButton.vue'
 import FormField from '../FormField.vue'
+import UpstreamProxyFields from './UpstreamProxyFields.vue'
 import ProjectSelect from '../ProjectSelect.vue'
 import FormRow from './FormRow.vue'
 import RepoMembersEditor from './RepoMembersEditor.vue'

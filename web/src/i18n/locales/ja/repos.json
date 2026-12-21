@@ -391,5 +391,17 @@
   "repos.trust.require.hint": "検証済みの SLSA プロビナンスがないイメージのプロモートを拒否します。プッシュはブロックされません。",
   "repos.trust.reverify": "既存のアテステーションを再検証",
   "repos.settings.skipMetadataOnlyFindings": "メタデータのみの検出をスキップ",
-  "repos.settings.skipMetadataOnlyFindingsHint": "プロキシが .pom だけをキャッシュし jar がないバージョンについては、脆弱性の検出を記録しません。そのようなバージョンについて記録済みの検出はクローズされます。"
+  "repos.settings.skipMetadataOnlyFindingsHint": "プロキシが .pom だけをキャッシュし jar がないバージョンについては、脆弱性の検出を記録しません。そのようなバージョンについて記録済みの検出はクローズされます。",
+  "repos.proxy.title": "アップストリーム用フォワードプロキシ",
+  "repos.proxy.mode": "アップストリーム用フォワードプロキシ",
+  "repos.proxy.mode.inherit": "グローバル設定を継承",
+  "repos.proxy.mode.direct": "直接接続(プロキシなし)",
+  "repos.proxy.mode.proxy": "グローバルプロキシ",
+  "repos.proxy.mode.custom": "カスタムプロキシ",
+  "repos.proxy.hint": "カスタムプロキシの URL は、サーバーの許可リスト (workers.proxyUpstreamCustomProxies) に含まれている必要があります。グローバルプロキシを使うには、サーバーで HTTP(S)_PROXY を有効にする必要があります。",
+  "repos.proxy.adminOnly": "変更できるのはグローバル管理者のみです。",
+  "repos.proxy.url": "プロキシ URL",
+  "repos.proxy.username": "プロキシのユーザー名(任意)",
+  "repos.proxy.password": "プロキシのパスワード(任意)",
+  "repos.proxy.passwordSet": "保存済みです。変更しない場合は空のままにしてください。"
 }

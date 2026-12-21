@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: a9ea4ed6eef0e3263b8492bfe43c22d29dd367b7ea2888d279c71031a061c094 -->
+<!-- English source sha256: 17aecca6af2543b65ed926486bef44360cc44eefba417647a82a6936856a8a41 -->
 
 # 托管、代理与组合仓库
 
@@ -511,6 +511,31 @@ NO_PROXY=localhost
 - 该规则按每个请求自己的主机生效,重定向也一样:列出的主机重定向到未列出的主机时,后续请求直接连接,反之亦然。registry 令牌请求和 Go 校验和数据库中继同样适用。
 - 该列表需要 `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true`,否则被忽略。为空(默认)则保持所有上游都经代理的行为。它在服务端启动时读取。
 - 上面的安全提示只适用于列出的主机:对它们而言,代理的出站策略就是 SSRF 边界。
+
+#### 按仓库选择正向代理
+
+全局管理员可以用 `upstream_proxy_mode` 为单个代理仓库设置正向代理,而不使用服务端范围的设置:
+
+```sh
+curl -X PATCH -H "Authorization: Bearer $OA_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"upstream_proxy_mode":"custom","upstream_proxy_url":"http://proxy.corp.example:3128"}' \
+  https://artifacts.example.com/api/v1/repository/npm-proxy
+```
+
+| 模式 | 含义 |
+|---|---|
+| `inherit` | 上文服务端范围的行为。所有仓库的默认值。 |
+| `direct` | 不使用正向代理,无论服务端范围的设置如何。 |
+| `proxy` | 该仓库的所有主机都使用 `HTTP_PROXY` 和 `HTTPS_PROXY`。需要 `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true`。 |
+| `custom` | 该仓库自己的代理 `upstream_proxy_url`,可选 `upstream_proxy_username` 和 `upstream_proxy_password`。 |
+
+- `custom` 代理的 URL 必须列在 `OPENARTIFACT_PROXY_UPSTREAM_CUSTOM_PROXIES`(`workers.proxyUpstreamCustomProxies`,逗号分隔)中。条目为 `http://host[:port]` 或 `https://host[:port]`,不含凭据、路径、查询或片段。scheme 和主机忽略大小写匹配,端口默认为 80 或 443。为空(默认)则关闭 `custom`。该列表在服务端启动时读取,并在每次请求时再次检查,而不只是在保存时。
+- 只有全局管理员能发送这些字段。项目维护者会得到 `403 forbidden`,在 Web UI 中只能只读地看到该模式。它们只适用于代理仓库。
+- 密码只写。改动 URL 或用户名而不发送密码,会移除已存的密码。`custom` 以外的任何模式都会清除 URL、用户名和密码。
+- 该模式适用于该仓库的每个请求:上游抓取、每一跳重定向、registry 令牌请求以及从其他主机的下载。在 `proxy` 模式下,`NO_PROXY` 列出的主机仍然直接连接,并按直接抓取的方式检查。
+- 没有回退。如果在 `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY` 关闭时提供 `proxy` 仓库,或 `custom` 仓库的 URL 已不在列表中,或其密码无法解密,抓取会被拒绝,服务端绝不会改为直接连接。
+- 与服务端范围的代理一样,`proxy` 或 `custom` 代理会解析上游主机,所以代理的出站策略就是 SSRF 边界。指名回环、私有或元数据地址的地址字面量,仍会在询问代理之前被拒绝。
+- 服务端自己的 Go 校验和数据库验证器不属于任何仓库,遵循服务端范围的设置。Go 代理仓库的校验和数据库中继遵循该仓库的模式。
 
 ## 组合仓库
 

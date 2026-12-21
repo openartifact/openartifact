@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: fb2f7f3b2219851cead9af0f70dcc3ffb90c4759af010a955a6dfeb3624409de -->
+<!-- English source sha256: dc8ad432b674bd72f1ba24a6bae51f0f90b5c9be774fada5f4f0b4ea321b58f3 -->
 
 # 声明式配置(`oa apply`)
 
@@ -52,7 +52,7 @@ spec:
 | `ServiceAccount` | `name` | 账号名(用户名和服务账号名共用一个命名空间) | `description`、`disabled` |
 | `Group` | `name` | 用户组名 | `description`、`members`(用户名或服务账号名) |
 | `Project` | `name` | 项目名 | `display_name`、`description`、`allowed_formats`、`allowed_repo_types`、`repo_name_prefix`、`allow_public_repos`、`max_repositories`、`token_max_ttl_days`、`members`(`username` 或服务账号名、`role`)、`groups`(`group`、`role`) |
-| `Repository` | `name`、`project`(可选) | 仓库名 | `format` 和 `repo_type`(不可变)、`description`、`public`、`presign_downloads`、`trash_retention_days`、`immutable_releases`、`quota`、`cleanup_policies`;代理:`upstream_url`、`upstream_username`、`upstream_password`、`cache_ttl_seconds`、`negative_cache_ttl_seconds`、`max_stale_seconds`、`min_age_hours`、`curation_mode`、`curation_rules`(`action`、`package_pattern`、`version_pattern`、`reason`);Raw 代理:`retain_cached_files`([保留文件](../repositories/hosted-proxy-group.md#保留文件));代理:`skip_metadata_only_findings`([仅元数据的版本](../security/findings.md#仅元数据的版本与缓存来源));组合:`member_repos`、`merge_proxy_versions`;托管 rpm:`sign_packages`;托管 docker:`honour_quay_expiry`(不能与 `immutable_releases` 同时使用;见 [Quay 镜像过期](../formats/docker.md#quay-镜像过期)) |
+| `Repository` | `name`、`project`(可选) | 仓库名 | `format` 和 `repo_type`(不可变)、`description`、`public`、`presign_downloads`、`trash_retention_days`、`immutable_releases`、`quota`、`cleanup_policies`;代理:`upstream_url`、`upstream_username`、`upstream_password`、`upstream_proxy_mode`、`upstream_proxy_url`、`upstream_proxy_username`、`upstream_proxy_password`、`cache_ttl_seconds`、`negative_cache_ttl_seconds`、`max_stale_seconds`、`min_age_hours`、`curation_mode`、`curation_rules`(`action`、`package_pattern`、`version_pattern`、`reason`);Raw 代理:`retain_cached_files`([保留文件](../repositories/hosted-proxy-group.md#保留文件));代理:`skip_metadata_only_findings`([仅元数据的版本](../security/findings.md#仅元数据的版本与缓存来源));组合:`member_repos`、`merge_proxy_versions`;托管 rpm:`sign_packages`;托管 docker:`honour_quay_expiry`(不能与 `immutable_releases` 同时使用;见 [Quay 镜像过期](../formats/docker.md#quay-镜像过期)) |
 | `PermissionTarget` | `name` | 目标名(全局唯一) | `repository_filter`、`path_pattern`(两者都是正则表达式)、`actions`、`assignments`(`users` 和 `groups` 里的用户名或服务账号名) |
 | `OIDCTrustPolicy` | `name` | 策略名(全局唯一) | `issuer`、`audience`、`service_account`(名称)、`conditions`(`claim`、`patterns`)、`token_ttl_seconds`、`enabled`、`discovery`(`mode`、`jwks`)、`allow_private_issuer`、`token_kind` |
 | `SSOProvider` | `name`(即 slug) | slug | `kind`(不可变)、`display_name`、`icon`、`enabled`、`auto_provision_users`、`link_by_email`、`claim_mapping`、`group_mapping`、`permission_mapping`、`oidc_config`、`saml_config` |
@@ -129,7 +129,7 @@ spec:
 - 所有将要发送的密钥都会在做出第一处变更之前解析,所以缺少变量会中止整次运行,不改变任何内容。
 - 服务端从不返回密钥。服务端报告为已设置的密钥不会被比较,也不会再次发送,除非你传 `--force-secrets`。要轮换一个,就改它的值并运行 `oa apply --force-secrets`。
 - 计划、表格和 `-o json` 输出把密钥显示为 `(secret, will be sent)`,绝不显示其值。
-- 服务端不说明密钥是否已设置的地方(代理仓库的 `upstream_password`),`oa` 在创建该对象时发送它,或配合 `--force-secrets` 发送。改动 `upstream_url`(它的源)或 `upstream_username` 会让服务端丢弃已存的密码,所以 `oa apply` 在没有 `--force-secrets` 时拒绝该更新,并告诉你传上它。
+- 服务端不说明密钥是否已设置的地方(代理仓库的 `upstream_password` 和 `upstream_proxy_password`),`oa` 在创建该对象时发送它,或配合 `--force-secrets` 发送。改动 `upstream_url`(它的源)或 `upstream_username` 会让服务端丢弃已存的密码,所以 `oa apply` 在没有 `--force-secrets` 时拒绝该更新,并告诉你传上它。
 
 ## 读懂计划
 
@@ -191,7 +191,7 @@ oa export --kind Repository --kind Webhook
 oa export --with-members               # include Group members
 ```
 
-导出写出的清单格式与 `apply` 读取的相同,所以 `oa export -o exported/ && oa diff -f exported/ -R` 退出码为 0(文件按类型写入各自的子目录,所以需要 `-R`)。密钥会被占位符替换,占位符指明一个环境变量,例如 `secretRef: {env: OA_WEBHOOK_AUDIT_SINK_SECRET}`。把导出应用到另一个服务端之前先设置该变量。服务端不说明代理仓库是否设了 `upstream_password`,所以导出会省略它;你自己为它加上 `secretRef`。仓库导出时 `metadata.project` 设为其所在项目(默认仓库为 `system`)。把导出应用到一个其中部分对象已存在的服务端,会接管它们。`User` 对象只在你指名 `--kind User` 时才导出;服务账号和信任策略默认导出,所以一次导出只要在某个用户组、项目或权限目标里写到了服务账号,也会包含该账号。令牌不导出。
+导出写出的清单格式与 `apply` 读取的相同,所以 `oa export -o exported/ && oa diff -f exported/ -R` 退出码为 0(文件按类型写入各自的子目录,所以需要 `-R`)。密钥会被占位符替换,占位符指明一个环境变量,例如 `secretRef: {env: OA_WEBHOOK_AUDIT_SINK_SECRET}`。把导出应用到另一个服务端之前先设置该变量。服务端不说明代理仓库是否设了 `upstream_password` 或 `upstream_proxy_password`,所以导出会省略它们;你自己为每个加上 `secretRef`。仓库导出时 `metadata.project` 设为其所在项目(默认仓库为 `system`)。把导出应用到一个其中部分对象已存在的服务端,会接管它们。`User` 对象只在你指名 `--kind User` 时才导出;服务账号和信任策略默认导出,所以一次导出只要在某个用户组、项目或权限目标里写到了服务账号,也会包含该账号。令牌不导出。
 
 ## Web UI
 

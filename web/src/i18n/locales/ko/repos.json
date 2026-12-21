@@ -391,5 +391,17 @@
   "repos.trust.require.hint": "검증된 SLSA 출처 증명이 없는 이미지의 승격을 거부합니다. 푸시는 차단되지 않습니다.",
   "repos.trust.reverify": "기존 증명 다시 검증",
   "repos.settings.skipMetadataOnlyFindings": "메타데이터 전용 결과 건너뛰기",
-  "repos.settings.skipMetadataOnlyFindingsHint": "프록시가 jar 없이 .pom만 캐시한 버전에는 취약점 결과를 기록하지 않습니다. 해당 버전에 이미 기록된 결과는 닫힙니다."
+  "repos.settings.skipMetadataOnlyFindingsHint": "프록시가 jar 없이 .pom만 캐시한 버전에는 취약점 결과를 기록하지 않습니다. 해당 버전에 이미 기록된 결과는 닫힙니다.",
+  "repos.proxy.title": "업스트림 포워드 프록시",
+  "repos.proxy.mode": "업스트림 포워드 프록시",
+  "repos.proxy.mode.inherit": "전역 설정 상속",
+  "repos.proxy.mode.direct": "직접 연결(프록시 없음)",
+  "repos.proxy.mode.proxy": "전역 프록시",
+  "repos.proxy.mode.custom": "사용자 지정 프록시",
+  "repos.proxy.hint": "사용자 지정 프록시 URL은 서버의 허용 목록(workers.proxyUpstreamCustomProxies)에 있어야 합니다. 전역 프록시를 사용하려면 서버에서 HTTP(S)_PROXY가 활성화되어 있어야 합니다.",
+  "repos.proxy.adminOnly": "전역 관리자만 변경할 수 있습니다.",
+  "repos.proxy.url": "프록시 URL",
+  "repos.proxy.username": "프록시 사용자 이름(선택)",
+  "repos.proxy.password": "프록시 비밀번호(선택)",
+  "repos.proxy.passwordSet": "저장되어 있습니다. 유지하려면 비워 두세요."
 }

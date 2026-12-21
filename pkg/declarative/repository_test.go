@@ -112,7 +112,7 @@ func repoNotFound(req repoFakeReq) (int, any) {
 }
 
 func repoListFixture() map[string]any {
-	return map[string]any{"total": 3, "page": 1, "limit": 100, "repositories": []any{
+	return map[string]any{"total": 4, "page": 1, "limit": 100, "repositories": []any{
 		map[string]any{
 			"id": "id-rpm", "name": "rpm-hosted", "format": "rpm", "description": "Internal", "public": true,
 			"repo_type": "hosted", "project": "platform", "presign_downloads": true, "trash_retention_days": 7,
@@ -122,13 +122,21 @@ func repoListFixture() map[string]any {
 		map[string]any{
 			"id": "id-px", "name": "npm-proxy", "format": "npm", "description": nil, "public": false,
 			"repo_type": "proxy", "project": "platform", "presign_downloads": nil, "trash_retention_days": nil,
-			"upstream_url": "https://registry.npmjs.org", "upstream_username": "bot",
+			"upstream_url": "https://registry.npmjs.org", "upstream_username": "bot", "upstream_proxy_mode": "inherit",
 			"cache_ttl_seconds": 3600, "negative_cache_ttl_seconds": 60, "max_stale_seconds": 0, "min_age_hours": 0,
 		},
 		map[string]any{
 			"id": "id-grp", "name": "npm-all", "format": "npm", "description": "", "public": false,
 			"repo_type": "group", "project": "platform", "merge_proxy_versions": true, "deploy_target": "npm-local",
 			"cache_ttl_seconds": 3600,
+		},
+		map[string]any{
+			"id": "id-cp", "name": "npm-custom", "format": "npm", "description": "", "public": false,
+			"repo_type": "proxy", "project": "platform", "presign_downloads": nil, "trash_retention_days": nil,
+			"upstream_url": "https://registry.npmjs.org", "upstream_username": "",
+			"upstream_proxy_mode": "custom", "upstream_proxy_url": "http://proxy.corp.example:3128",
+			"upstream_proxy_username": "svc", "upstream_proxy_password_set": true,
+			"cache_ttl_seconds": 3600, "negative_cache_ttl_seconds": 60, "max_stale_seconds": 0, "min_age_hours": 0,
 		},
 	}}
 }
@@ -223,6 +231,20 @@ func TestRepositoryList(t *testing.T) {
 				"project": "platform", "presign_downloads": nil, "trash_retention_days": nil,
 				"immutable_releases": false, "merge_proxy_versions": true,
 				"member_repos": []any{"npm-local", "npm-proxy"}, "deploy_target": "npm-local",
+				"quota": zeroQuota, "cleanup_policies": []any{},
+			},
+		},
+		{
+			key: "npm-custom", id: "id-cp",
+			want: map[string]any{
+				"format": "npm", "repo_type": "proxy", "description": "", "public": false,
+				"project": "platform", "presign_downloads": nil, "trash_retention_days": nil,
+				"immutable_releases": false, "skip_metadata_only_findings": false,
+				"upstream_url": "https://registry.npmjs.org", "upstream_username": "",
+				"upstream_proxy_mode": "custom", "upstream_proxy_url": "http://proxy.corp.example:3128",
+				"upstream_proxy_username": "svc",
+				"cache_ttl_seconds":       3600.0, "negative_cache_ttl_seconds": 60.0, "max_stale_seconds": 0.0, "min_age_hours": 0.0,
+				"curation_mode": "off", "curation_rules": []any{},
 				"quota": zeroQuota, "cleanup_policies": []any{},
 			},
 		},
@@ -871,6 +893,33 @@ func TestRepositoryValidate(t *testing.T) {
 					"skip_metadata_only_findings": true,
 				},
 			},
+		},
+		{
+			name: "custom upstream proxy",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "npm", "repo_type": "proxy", "upstream_url": "https://registry.npmjs.org",
+				"upstream_proxy_mode": "custom", "upstream_proxy_url": "http://proxy.corp.example:3128", "upstream_proxy_username": "svc",
+			}},
+		},
+		{
+			name: "custom upstream proxy without url",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "npm", "repo_type": "proxy", "upstream_url": "https://registry.npmjs.org", "upstream_proxy_mode": "custom",
+			}},
+			wantErr: "needs upstream_proxy_url",
+		},
+		{
+			name: "upstream proxy url without custom mode",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "npm", "repo_type": "proxy", "upstream_url": "https://registry.npmjs.org",
+				"upstream_proxy_mode": "direct", "upstream_proxy_url": "http://proxy.corp.example:3128",
+			}},
+			wantErr: "only valid with upstream_proxy_mode custom",
+		},
+		{
+			name:    "upstream proxy mode on a hosted repository",
+			obj:     &Object{Name: "r", Spec: map[string]any{"format": "npm", "upstream_proxy_mode": "direct"}},
+			wantErr: "upstream_proxy_mode is only valid for proxy",
 		},
 		{name: "sign_packages on hosted rpm", obj: &Object{Name: "r", Spec: map[string]any{"format": "rpm", "sign_packages": true}}},
 		{

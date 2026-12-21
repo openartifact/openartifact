@@ -1288,6 +1288,14 @@ type Repository struct {
 	RetainCachedFiles bool `db:"retain_cached_files" json:"retain_cached_files"`
 	// Proxy repositories only: the OSV re-match records no finding for a package version whose cache holds only metadata files (a Maven .pom without the artifact).
 	SkipMetadataOnlyFindings bool `db:"skip_metadata_only_findings" json:"skip_metadata_only_findings"`
+	// Proxy repositories only: how upstream requests reach the network (inherit, direct, proxy, custom).
+	UpstreamProxyMode string `db:"upstream_proxy_mode" json:"upstream_proxy_mode"`
+	// Custom mode only: the repository's forward proxy URL.
+	UpstreamProxyUrl string `db:"upstream_proxy_url" json:"upstream_proxy_url"`
+	// Custom mode only: the forward proxy username.
+	UpstreamProxyUsername string `db:"upstream_proxy_username" json:"upstream_proxy_username"`
+	// Custom mode only: the forward proxy password, encrypted.
+	UpstreamProxyPasswordEnc string `db:"upstream_proxy_password_enc" json:"upstream_proxy_password_enc"`
 }
 
 type RepositoryAttestationAttach struct {

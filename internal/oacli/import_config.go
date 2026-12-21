@@ -243,6 +243,13 @@ func classifyConfigDoc(d declarative.ExportDoc) (mappingEntry, error) {
 					"authenticates to its upstream as " + u + ": the password is not readable from the source; add upstream_password to the manifest",
 				)
 			}
+
+			if u, _ := doc.Spec["upstream_proxy_username"].(string); u != "" && doc.Spec["upstream_proxy_password"] == nil {
+				approx(
+					"authenticates to its upstream forward proxy as " + u +
+						": the password is not readable from the source; add upstream_proxy_password to the manifest",
+				)
+			}
 		case "group":
 			e.Reasons = append(e.Reasons, "members are recreated by name; hosted members need their content from `oa import`")
 		default:

@@ -131,6 +131,9 @@ type RepositoriesHandler struct {
 	// upstreamProxyHosts limits upstreamEnvProxy to the hosts it matches
 	// (workers.proxyUpstreamProxyHosts; nil: all).
 	upstreamProxyHosts *netutil.ProxyHosts
+	// customProxies is the allowlist of the forward proxies a repository may
+	// name (workers.proxyUpstreamCustomProxies).
+	customProxies *netutil.ProxyAllowlist
 }
 
 func NewRepositoriesHandler(db RepositoriesStore, log *logger.Logger, evaluator *auth.Evaluator) *RepositoriesHandler {
@@ -437,14 +440,23 @@ func (h *RepositoriesHandler) resolveProject(ctx context.Context, w http.Respons
 	return project
 }
 
-// validateUpstreamURL rejects non-http(s) schemes and private/metadata hosts.
-// Behind a forward proxy (proxyUpstreamEnvProxy, for the hosts in
-// proxyUpstreamProxyHosts when set) the host name is not resolved here: the
-// proxy resolves it, and this server may not resolve public names.
-func (h *RepositoriesHandler) validateUpstreamURL(ctx context.Context, raw string) error {
+// validateUpstreamURL rejects non-http(s) schemes and private/metadata hosts,
+// checked as the repository's upstream proxy mode will route it. Behind a
+// forward proxy the host name is not resolved here: the proxy resolves it, and
+// this server may not resolve public names. That is the case for the proxy and
+// custom modes, and for inherit with proxyUpstreamEnvProxy (for the hosts in
+// proxyUpstreamProxyHosts when set); the direct mode always resolves it.
+func (h *RepositoriesHandler) validateUpstreamURL(ctx context.Context, raw, proxyMode string) error {
 	check := netutil.ValidateOutboundURLContext
-	if h.upstreamEnvProxy && h.upstreamViaProxy(raw) {
-		check = func(_ context.Context, raw string) error { return netutil.ValidateOutboundURLLiteral(raw) }
+
+	switch proxyMode {
+	case models.UpstreamProxyDirect:
+	case models.UpstreamProxyEnv, models.UpstreamProxyCustom:
+		check = literalOutboundCheck
+	default:
+		if h.upstreamEnvProxy && h.upstreamViaProxy(raw) {
+			check = literalOutboundCheck
+		}
 	}
 
 	if err := check(ctx, raw); err != nil {
@@ -460,6 +472,10 @@ func (h *RepositoriesHandler) validateUpstreamURL(ctx context.Context, raw strin
 	}
 
 	return nil
+}
+
+func literalOutboundCheck(_ context.Context, raw string) error {
+	return netutil.ValidateOutboundURLLiteral(raw)
 }
 
 // upstreamViaProxy reports whether a fetch of raw goes through the forward
@@ -870,6 +886,13 @@ type createRepositoryBody struct {
 	// SkipMetadataOnlyFindings (proxy only) records no vulnerability finding for a
 	// package version whose cache holds only metadata files.
 	SkipMetadataOnlyFindings bool `json:"skip_metadata_only_findings"`
+	// UpstreamProxyMode (proxy only, administrators only) is how upstream
+	// requests reach the network: inherit (default), direct, proxy or custom.
+	// The URL, username and password name the custom forward proxy.
+	UpstreamProxyMode     string `json:"upstream_proxy_mode"`
+	UpstreamProxyURL      string `json:"upstream_proxy_url"`
+	UpstreamProxyUsername string `json:"upstream_proxy_username"`
+	UpstreamProxyPassword string `json:"upstream_proxy_password"`
 	// Federated (hosted repositories of a federation-capable format) starts the
 	// repository's change log so it can replicate with peer instances.
 	Federated bool `json:"federated"`
@@ -1001,6 +1024,16 @@ func (h *RepositoriesHandler) createRepository(
 		return
 	}
 
+	proxyIn := upstreamProxyInput{
+		mode: nonEmptyString(body.UpstreamProxyMode), url: nonEmptyString(body.UpstreamProxyURL),
+		username: nonEmptyString(body.UpstreamProxyUsername), password: nonEmptyString(body.UpstreamProxyPassword),
+	}
+
+	if proxyIn.any() && repoType != repotype.Proxy {
+		writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamProxyType)
+		return
+	}
+
 	if msg, status := h.checkFederated(&body, repoType, actor); status != 0 {
 		writeError(w, status, "validation_failed", msg)
 		return
@@ -1009,6 +1042,11 @@ func (h *RepositoriesHandler) createRepository(
 	if actor != nil {
 		if body.MergeProxyVersions {
 			writeError(w, http.StatusForbidden, "forbidden", errMergeProxyVersionsAdmin)
+			return
+		}
+
+		if proxyIn.any() {
+			writeError(w, http.StatusForbidden, "forbidden", errUpstreamProxyAdmin)
 			return
 		}
 
@@ -1047,7 +1085,11 @@ func (h *RepositoriesHandler) createRepository(
 			return
 		}
 
-		if err := h.validateUpstreamURL(r.Context(), body.UpstreamURL); err != nil {
+		if !h.applyUpstreamProxy(w, repo, proxyIn, "create repository") {
+			return
+		}
+
+		if err := h.validateUpstreamURL(r.Context(), body.UpstreamURL, repo.UpstreamProxyMode); err != nil {
 			writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
 			return
 		}
@@ -1252,6 +1294,22 @@ type updateRepositoryBody struct {
 	// SkipMetadataOnlyFindings (proxy only): no finding for a version cached as
 	// metadata only.
 	SkipMetadataOnlyFindings *bool `json:"skip_metadata_only_findings"`
+	// UpstreamProxyMode, UpstreamProxyURL, UpstreamProxyUsername and
+	// UpstreamProxyPassword (proxy only, administrators only): see
+	// createRepositoryBody.
+	UpstreamProxyMode     *string `json:"upstream_proxy_mode"`
+	UpstreamProxyURL      *string `json:"upstream_proxy_url"`
+	UpstreamProxyUsername *string `json:"upstream_proxy_username"`
+	UpstreamProxyPassword *string `json:"upstream_proxy_password"`
+}
+
+func (b *updateRepositoryBody) upstreamProxy() upstreamProxyInput {
+	return upstreamProxyInput{
+		mode:     b.UpstreamProxyMode,
+		url:      b.UpstreamProxyURL,
+		username: b.UpstreamProxyUsername,
+		password: b.UpstreamProxyPassword,
+	}
 }
 
 // changedFields names the settings the request sets, in a fixed order, for the
@@ -1271,6 +1329,10 @@ func (b *updateRepositoryBody) changedFields() []string {
 		{"upstream URL", b.UpstreamURL != nil},
 		{"upstream username", b.UpstreamUsername != nil},
 		{"upstream password", b.UpstreamPassword != nil},
+		{"upstream proxy mode", b.UpstreamProxyMode != nil},
+		{"upstream proxy URL", b.UpstreamProxyURL != nil},
+		{"upstream proxy username", b.UpstreamProxyUsername != nil},
+		{"upstream proxy password", b.UpstreamProxyPassword != nil},
 		{"cache TTL", b.CacheTTLSeconds != nil},
 		{"negative cache TTL", b.NegativeCacheTTLSeconds != nil},
 		{"max stale", b.MaxStaleSeconds != nil},
@@ -1349,6 +1411,11 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if actor != nil && body.upstreamProxy().any() {
+		writeError(w, http.StatusForbidden, "forbidden", errUpstreamProxyAdmin)
+		return
+	}
+
 	if body.MergeProxyVersions != nil {
 		if repo.RepoType != "group" {
 			writeError(w, http.StatusBadRequest, "validation_failed", "merge_proxy_versions is only valid for group repositories")
@@ -1418,6 +1485,11 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 	touchesUpstream := body.UpstreamURL != nil || body.UpstreamUsername != nil || body.UpstreamPassword != nil ||
 		body.CacheTTLSeconds != nil || body.NegativeCacheTTLSeconds != nil || body.MaxStaleSeconds != nil ||
 		body.MinAgeHours != nil || body.CurationMode != nil
+	if body.upstreamProxy().any() && repo.RepoType != repotype.Proxy {
+		writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamProxyType)
+		return
+	}
+
 	if touchesUpstream && repo.RepoType != "proxy" {
 		writeError(w, http.StatusBadRequest, "validation_failed", "upstream and cache fields are only valid for proxy repositories")
 		return
@@ -1436,6 +1508,20 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		repo.Public = *body.Public
 	}
 
+	proxyModeBefore := repo.UpstreamProxyMode
+
+	if in := body.upstreamProxy(); in.any() && !h.applyUpstreamProxy(w, repo, in, "update repository") {
+		return
+	}
+
+	// The stored upstream URL is re-checked as the new mode routes it.
+	if body.UpstreamURL == nil && repo.RepoType == repotype.Proxy && repo.UpstreamProxyMode != proxyModeBefore {
+		if err := h.validateUpstreamURL(ctx, repo.UpstreamURL, repo.UpstreamProxyMode); err != nil {
+			writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
+			return
+		}
+	}
+
 	credsRetarget := false
 
 	if body.UpstreamURL != nil {
@@ -1444,7 +1530,7 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 			return
 		}
 
-		if err := h.validateUpstreamURL(r.Context(), *body.UpstreamURL); err != nil {
+		if err := h.validateUpstreamURL(r.Context(), *body.UpstreamURL, repo.UpstreamProxyMode); err != nil {
 			writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
 			return
 		}
@@ -2249,6 +2335,10 @@ func RepositoryToResponse(r *models.Repository) responses.RepositoryResponse {
 		resp.UpstreamURL = r.UpstreamURL
 		resp.UpstreamUsername = r.UpstreamUsername
 		resp.UpstreamPasswordSet = r.UpstreamPasswordEnc != ""
+		resp.UpstreamProxyMode = r.UpstreamProxyMode
+		resp.UpstreamProxyURL = r.UpstreamProxyURL
+		resp.UpstreamProxyUsername = r.UpstreamProxyUsername
+		resp.UpstreamProxyPasswordSet = r.UpstreamProxyPasswordEnc != ""
 		resp.CacheTTLSeconds = &ttl
 		resp.NegativeCacheTTLSeconds = &negTTL
 		resp.MaxStaleSeconds = &maxStale

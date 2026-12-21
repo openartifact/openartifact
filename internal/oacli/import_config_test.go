@@ -40,6 +40,7 @@ func fakeConfigSource(t *testing.T) *httptest.Server {
 			{
 				"id": "r2", "name": "npm-mirror", "format": "npm", "repo_type": "proxy", "upstream_url": "https://registry.npmjs.org",
 				"upstream_username": "bot", "cache_ttl_seconds": 3600,
+				"upstream_proxy_mode": "custom", "upstream_proxy_url": "http://proxy.corp.example:3128", "upstream_proxy_username": "svc",
 			},
 			{"id": "r3", "name": "all-npm", "format": "npm", "repo_type": "group"},
 		}},
@@ -133,6 +134,9 @@ spec:
     warn_threshold_percent: 0
   repo_type: proxy
   skip_metadata_only_findings: false
+  upstream_proxy_mode: custom
+  upstream_proxy_url: http://proxy.corp.example:3128
+  upstream_proxy_username: svc
   upstream_url: https://registry.npmjs.org
   upstream_username: bot
 `,

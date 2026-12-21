@@ -33,6 +33,7 @@ func redactRepositorySecrets(repos []*models.Repository) []*models.Repository {
 
 		c := *r
 		c.UpstreamPasswordEnc = ""
+		c.UpstreamProxyPasswordEnc = ""
 		out[i] = &c
 	}
 

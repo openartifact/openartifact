@@ -304,17 +304,17 @@ func TestValidateUpstreamURLBehindForwardProxy(t *testing.T) {
 
 	h := (&RepositoriesHandler{}).WithUpstreamEnvProxy(true)
 
-	if err := h.validateUpstreamURL(ctx, "https://repo.upstream.invalid/maven2/"); err != nil {
+	if err := h.validateUpstreamURL(ctx, "https://repo.upstream.invalid/maven2/", ""); err != nil {
 		t.Errorf("an upstream name for the proxy to resolve: %v", err)
 	}
 
 	for _, raw := range []string{"http://169.254.169.254/latest/", "http://10.0.0.5/", "ftp://93.184.216.34/"} {
-		if err := h.validateUpstreamURL(ctx, raw); err == nil {
+		if err := h.validateUpstreamURL(ctx, raw, ""); err == nil {
 			t.Errorf("%s accepted", raw)
 		}
 	}
 
-	if err := (&RepositoriesHandler{}).validateUpstreamURL(ctx, "https://repo.upstream.invalid/maven2/"); err == nil {
+	if err := (&RepositoriesHandler{}).validateUpstreamURL(ctx, "https://repo.upstream.invalid/maven2/", ""); err == nil {
 		t.Error("an unresolvable upstream name was accepted without the forward proxy")
 	}
 }
@@ -330,15 +330,15 @@ func TestValidateUpstreamURLWithProxyHosts(t *testing.T) {
 
 	h := (&RepositoriesHandler{}).WithUpstreamEnvProxy(true).WithUpstreamProxyHosts([]string{"*.corp.invalid"})
 
-	if err := h.validateUpstreamURL(ctx, "https://repo.corp.invalid/maven2/"); err != nil {
+	if err := h.validateUpstreamURL(ctx, "https://repo.corp.invalid/maven2/", ""); err != nil {
 		t.Errorf("a listed upstream name for the proxy to resolve: %v", err)
 	}
 
-	if err := h.validateUpstreamURL(ctx, "https://repo.other.invalid/maven2/"); err == nil {
+	if err := h.validateUpstreamURL(ctx, "https://repo.other.invalid/maven2/", ""); err == nil {
 		t.Error("an unlisted, unresolvable upstream name was accepted")
 	}
 
-	if err := h.validateUpstreamURL(ctx, "http://169.254.169.254/latest/"); err == nil {
+	if err := h.validateUpstreamURL(ctx, "http://169.254.169.254/latest/", ""); err == nil {
 		t.Error("a blocked literal address was accepted")
 	}
 }

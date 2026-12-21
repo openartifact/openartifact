@@ -306,6 +306,7 @@ func (a *app) registerRepositoryRoutes() {
 		WithGroupMetadata(w.groupMeta).
 		WithUpstreamEnvProxy(a.cfg.Workers.ProxyUpstreamEnvProxy).
 		WithUpstreamProxyHosts(a.cfg.Workers.ProxyUpstreamProxyHosts).
+		WithUpstreamCustomProxies(a.cfg.Workers.ProxyUpstreamCustomProxies).
 		WithTasks(a.tasks)
 	if a.cfg.Federation.Enabled {
 		repoHandler.WithFederation(a.feat.fed.store)

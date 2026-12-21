@@ -395,5 +395,17 @@
   "repos.trust.require.hint": "Rechaza promover imágenes sin procedencia SLSA verificada. Los push nunca se bloquean.",
   "repos.trust.reverify": "Verificar de nuevo las atestaciones existentes",
   "repos.settings.skipMetadataOnlyFindings": "Omitir hallazgos solo de metadatos",
-  "repos.settings.skipMetadataOnlyFindingsHint": "No se registra ningún hallazgo de vulnerabilidad para una versión que el proxy guardó en caché solo como .pom, sin jar. Los hallazgos ya registrados de esas versiones se cierran."
+  "repos.settings.skipMetadataOnlyFindingsHint": "No se registra ningún hallazgo de vulnerabilidad para una versión que el proxy guardó en caché solo como .pom, sin jar. Los hallazgos ya registrados de esas versiones se cierran.",
+  "repos.proxy.title": "Proxy de reenvío upstream",
+  "repos.proxy.mode": "Proxy de reenvío upstream",
+  "repos.proxy.mode.inherit": "Heredar la configuración global",
+  "repos.proxy.mode.direct": "Directo (sin proxy)",
+  "repos.proxy.mode.proxy": "Proxy global",
+  "repos.proxy.mode.custom": "Proxy personalizado",
+  "repos.proxy.hint": "La URL de un proxy personalizado debe estar en la lista de permitidos del servidor (workers.proxyUpstreamCustomProxies). El proxy global requiere que HTTP(S)_PROXY esté habilitado en el servidor.",
+  "repos.proxy.adminOnly": "Solo un administrador global puede cambiarlo.",
+  "repos.proxy.url": "URL del proxy",
+  "repos.proxy.username": "Usuario del proxy (opcional)",
+  "repos.proxy.password": "Contraseña del proxy (opcional)",
+  "repos.proxy.passwordSet": "Guardada. Déjalo vacío para conservarla."
 }

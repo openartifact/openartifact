@@ -244,7 +244,8 @@ func (s *Service) ansibleVersionsTransform(ctx context.Context, repo *models.Rep
 func (s *Service) ansiblePage(ctx context.Context, repo *models.Repository, target string, offset int) (*pkgansible.VersionPage, error) {
 	pageURL := target + "?limit=" + strconv.Itoa(ansiblePageSize) + "&offset=" + strconv.Itoa(offset)
 
-	if verr := s.validateOutbound(ctx, pageURL); verr != nil {
+	client, verr := s.outbound(ctx, repo, pageURL)
+	if verr != nil {
 		s.log.Warnw("proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", verr)
 		return nil, outboundError(verr)
 	}
@@ -254,7 +255,7 @@ func (s *Service) ansiblePage(ctx context.Context, repo *models.Repository, targ
 		return nil, err
 	}
 
-	resp, err := s.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		s.log.Warnw("proxy upstream request failed", "repo", repo.Name, "error", err)
 		return nil, errUpstreamDown

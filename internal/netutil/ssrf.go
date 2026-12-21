@@ -412,6 +412,13 @@ type ClientOptions struct {
 	// choice of the forward proxy for a request, which tests use because the
 	// environment is read only once per process. Nil reads the environment.
 	ProxyFunc func(*http.Request) (*url.URL, error)
+	// ForwardProxy sends every request through this one forward proxy,
+	// whatever EnvProxy, ProxyHosts and ProxyFunc say. Its user info, if any,
+	// is sent as Proxy-Authorization. Only requests sent through it dial the
+	// proxy without the address filter (the caller vouches for the address, as
+	// the operator allowlist does for repository proxies); a literal blocked
+	// destination is refused before the proxy is asked.
+	ForwardProxy *url.URL
 }
 
 // SafeHTTPClientWithOptions is SafeHTTPClient with the exceptions in opts.
@@ -428,7 +435,9 @@ func NewUpstreamClient(timeout, responseHeaderTimeout, stallTimeout time.Duratio
 
 func newSafeHTTPClient(timeout, responseHeaderTimeout, stallTimeout time.Duration, opts ClientOptions) *http.Client {
 	var proxy func(*http.Request) (*url.URL, error)
-	if opts.EnvProxy {
+	if fp := opts.ForwardProxy; fp != nil {
+		proxy = func(*http.Request) (*url.URL, error) { return fp, nil }
+	} else if opts.EnvProxy {
 		env := opts.ProxyFunc
 		if env == nil {
 			env = http.ProxyFromEnvironment

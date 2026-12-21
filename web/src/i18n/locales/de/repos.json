@@ -395,5 +395,17 @@
   "repos.trust.require.hint": "Die Promotion von Images ohne verifizierte SLSA-Provenance ablehnen. Pushes werden nie blockiert.",
   "repos.trust.reverify": "Vorhandene Attestierungen erneut verifizieren",
   "repos.settings.skipMetadataOnlyFindings": "Befunde nur zu Metadaten überspringen",
-  "repos.settings.skipMetadataOnlyFindingsHint": "Für eine Version, die der Proxy nur als .pom ohne Jar zwischengespeichert hat, wird kein Schwachstellenbefund erfasst. Bereits erfasste Befunde solcher Versionen werden geschlossen."
+  "repos.settings.skipMetadataOnlyFindingsHint": "Für eine Version, die der Proxy nur als .pom ohne Jar zwischengespeichert hat, wird kein Schwachstellenbefund erfasst. Bereits erfasste Befunde solcher Versionen werden geschlossen.",
+  "repos.proxy.title": "Upstream-Forward-Proxy",
+  "repos.proxy.mode": "Upstream-Forward-Proxy",
+  "repos.proxy.mode.inherit": "Globale Einstellung übernehmen",
+  "repos.proxy.mode.direct": "Direkt (kein Proxy)",
+  "repos.proxy.mode.proxy": "Globaler Proxy",
+  "repos.proxy.mode.custom": "Eigener Proxy",
+  "repos.proxy.hint": "Die URL eines eigenen Proxys muss in der Allowlist des Servers stehen (workers.proxyUpstreamCustomProxies). Der globale Proxy setzt voraus, dass HTTP(S)_PROXY auf dem Server aktiviert ist.",
+  "repos.proxy.adminOnly": "Nur ein globaler Administrator kann dies ändern.",
+  "repos.proxy.url": "Proxy-URL",
+  "repos.proxy.username": "Proxy-Benutzername (optional)",
+  "repos.proxy.password": "Proxy-Passwort (optional)",
+  "repos.proxy.passwordSet": "Gespeichert. Leer lassen, um es beizubehalten."
 }

@@ -44,6 +44,17 @@ describe('repo form', () => {
     expect(buildCreateBody(emptyRepoForm({ name: 'g', type: 'group', project: 'acme' }), { isAdmin: true }).project).toBe('acme')
   })
 
+  it('sends the upstream forward proxy on create for a global administrator only', () => {
+    const custom = emptyRepoForm({ name: 'p', type: 'proxy', format: 'npm', proxyMode: 'custom', proxyUrl: ' http://px:3128 ', proxyUsername: 'u', proxyPassword: 's' })
+    expect(buildCreateBody(custom, { isAdmin: true })).toMatchObject({ upstream_proxy_mode: 'custom', upstream_proxy_url: 'http://px:3128', upstream_proxy_username: 'u', upstream_proxy_password: 's' })
+    const direct = buildCreateBody({ ...custom, proxyMode: 'direct' }, { isAdmin: true })
+    expect(direct.upstream_proxy_mode).toBe('direct')
+    expect(direct.upstream_proxy_url).toBeUndefined()
+    expect(buildCreateBody(emptyRepoForm({ name: 'p', type: 'proxy', format: 'npm' }), { isAdmin: true }).upstream_proxy_mode).toBeUndefined()
+    expect(buildCreateBody(custom, { isAdmin: false }).upstream_proxy_mode).toBeUndefined()
+    expect(formValid({ ...custom, proxyUrl: '' }, '', false)).toBe(false)
+  })
+
   it('sends the deploy target of a group of a supporting format only', () => {
     const group = (format: string, over = {}) => emptyRepoForm({ name: 'g', type: 'group', format: format as 'npm', members: ['a'], deployTarget: 'a', ...over })
     expect(buildCreateBody(group('npm'), { isAdmin: false }).deploy_target).toBe('a')

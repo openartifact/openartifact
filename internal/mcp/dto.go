@@ -271,6 +271,8 @@ func toRepositoryDTO(r *models.Repository) responses.RepositoryResponse {
 	resp := api.RepositoryToResponse(r)
 	resp.UpstreamURL = ""
 	resp.UpstreamUsername = ""
+	resp.UpstreamProxyURL = ""
+	resp.UpstreamProxyUsername = ""
 
 	return resp
 }
