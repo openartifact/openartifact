@@ -218,6 +218,7 @@
   "trash.purgeBody": "Trwale usunąć „{name}”? Tej operacji nie można cofnąć.",
   "trash.purgeRepoBody": "Trwale usunąć repozytorium „{name}” wraz z całą zawartością? Zawartość zostanie zniszczona i nie będzie można tego cofnąć.",
   "trash.emptyTitle": "Opróżnij kosz",
+  "trash.emptyAllBody": "Trwale usunąć wszystkie elementy z kosza wszystkich repozytoriów? Usunięte repozytoria pozostają w koszu: usuń je pojedynczo. Elementy zostaną zniszczone, a tej operacji nie można cofnąć.",
   "trash.emptyFailed": "Nie udało się opróżnić kosza",
   "trash.emptiedCount_one": "Trwale usunięto z kosza {n} element.",
   "trash.emptiedCount_other": "Trwale usunięto z kosza {n} elementu.",

@@ -214,6 +214,7 @@
   "trash.purgeBody": "„{name}“ endgültig löschen? Dies kann nicht rückgängig gemacht werden.",
   "trash.purgeRepoBody": "Repository „{name}“ und seinen gesamten Inhalt endgültig löschen? Der Inhalt wird zerstört und dies kann nicht rückgängig gemacht werden.",
   "trash.emptyTitle": "Papierkorb leeren",
+  "trash.emptyAllBody": "Alle Elemente im Papierkorb aller Repositories endgültig löschen? Gelöschte Repositories bleiben im Papierkorb: Löschen Sie sie einzeln. Die Elemente werden vernichtet; das lässt sich nicht rückgängig machen.",
   "trash.emptyFailed": "Papierkorb konnte nicht geleert werden",
   "trash.emptiedCount_one": "{n} Element aus dem Papierkorb endgültig gelöscht.",
   "trash.emptiedCount_other": "{n} Elemente aus dem Papierkorb endgültig gelöscht.",

@@ -214,6 +214,7 @@
   "trash.purgeBody": "Eliminare definitivamente \"{name}\"? L'operazione non può essere annullata.",
   "trash.purgeRepoBody": "Eliminare definitivamente il repository \"{name}\" e tutto il suo contenuto? Il contenuto viene distrutto e l'operazione non può essere annullata.",
   "trash.emptyTitle": "Svuota il cestino",
+  "trash.emptyAllBody": "Eliminare definitivamente ogni elemento del cestino di tutti i repository? I repository eliminati restano nel cestino: eliminali uno alla volta. Gli elementi vengono distrutti e l'operazione non può essere annullata.",
   "trash.emptyFailed": "Impossibile svuotare il cestino",
   "trash.emptiedCount_one": "{n} elemento rimosso definitivamente dal cestino.",
   "trash.emptiedCount_other": "{n} elementi rimossi definitivamente dal cestino.",

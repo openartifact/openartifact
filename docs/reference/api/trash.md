@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Trash API
 
-6 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+7 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -102,6 +102,19 @@ Every soft-deleted package and repository, newest first.
 |---|---|---|
 | `200` | A page of trashed items, newest deletion first | `application/json`: [TrashList](schemas.md#trashlist) |
 | `400` | Invalid request | `application/json`: [Error](schemas.md#error) |
+| `403` | Admin access required | - |
+
+### `DELETE /api/v1/trash`
+
+Empty the trash (admin)
+
+Permanently purges the trashed items of every repository now (blobs freed, quota released, audit artifact.purged and webhook events as for a single purge). Items only: trashed repositories stay until purged one by one, and the kind filter does not apply. At most 1000 items are purged per request; `remaining` says how many are left, so repeat the call until it is 0.
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | Items purged by this request and items still in the trash | `application/json`: [TrashEmpty](schemas.md#trashempty) |
 | `403` | Admin access required | - |
 
 ### `DELETE /api/v1/trash/{kind}/{id}`
