@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 3265bbeeeb66966984b3d038eb10a9bf363bb3ac99f66179da432a4a89e382d9 -->
+<!-- English source sha256: b59fe8b1c083d8dcb2346f06290ca284fcd777c2830fed589f61f611869673c5 -->
 
 # 升级
 
@@ -232,11 +232,13 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - 把它们逐个改为 `https`。删除凭据也适用于第一类,但不适用于其 registry 要求令牌的 docker 代理:它需要 `https` registry。
 - 包含此类代理的 apk、deb、pacman 或 rpm 组,在代理修复之前可能在其发布的索引中缺少该成员的包。修复代理后,检查每个这样的组的索引是否重新列出这些包。
 - 修改上游 URL 或凭据会清空代理的缓存,raw 代理的保留文件除外。请在缓存可以重新填充的时候做这项修改。
+- 滚动升级时,请等所有副本都运行新版本之后再修改上游 URL 或凭据。仍在运行旧版本的副本可能会缓存旧上游的文件,而该文件在升级完成后依然保留。
 
 **变更。**
 
 - **上游凭据需要 `https`。** 创建带凭据且 `upstream_url` 为非回环地址 `http://` 的代理会被以 `400` 拒绝。发送了 `upstream_url`、`upstream_username` 或 `upstream_password` 并留下这种组合的更新也一样([#627](https://github.com/openartifact/openartifact/pull/627))。见[上游地址与凭据](../repositories/hosted-proxy-group.md#上游地址与凭据)。
 - **凭据不走明文 `http`。** 代理绝不会通过明文 `http` 把凭据或 registry 令牌发往非回环地址,重定向之后也一样。
+- **来自旧上游的下载不会被缓存。** 当代理的上游地址或凭据变更时,仍在使用旧设置进行的下载不再与使用新设置的请求共用,其文件也不会被缓存。
 
 ### 0.29.0
 

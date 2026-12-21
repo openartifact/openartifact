@@ -1041,6 +1041,7 @@ func TestOCI_PullRenewsDigestEntriesPastHalfTheirLife(t *testing.T) {
 			e := f.db.entry("docker-1", key)
 			set := time.Now().Add(tc.remaining)
 			e.ExpiresAt = set
+			e.Upstream = upstreamOf(f.repo)
 
 			if err := f.db.UpsertProxyCacheEntry(context.Background(), e); err != nil {
 				t.Fatal(err)
