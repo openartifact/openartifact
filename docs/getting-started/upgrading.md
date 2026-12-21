@@ -222,7 +222,7 @@ An older binary does not refuse a database with newer migrations, because it onl
 
 Newest first. Each version starts with **What you must do**; the text below it lists the details. When you skip versions, read every section between yours and the target.
 
-### Unreleased
+### 0.30.0
 
 **What you must do**
 
@@ -233,13 +233,13 @@ Newest first. Each version starts with **What you must do**; the text below it l
 
   Scans queued for a worker while the processes are stopped are kept, and the new workers run them.
 
-- The database change needs no action. It only adds fields and rewrites no existing data. It waits at most 5 seconds for other work on scans to finish; if that takes longer, the new version stops at startup with `migration failed`. Start it again, at a quieter moment if it happens again.
+- Migrations `037` to `041` need no action. They only add columns and two new tables and rewrite no existing data. Each waits at most 5 seconds for its lock; if that takes longer, the new version stops at startup with `migration failed`. Start it again, at a quieter moment if it happens again.
+- After the upgrade a background job reads the Maven poms already stored, hosted and cached, to list their dependents. It runs at startup and every 6 hours, a few poms at a time, so on a large instance the Dependents tab fills in over several passes.
 - Before you upgrade, look for two kinds of proxy repositories: those with upstream credentials and an `http://` `upstream_url` that is not a loopback address, and docker proxies of a non-loopback `http://` registry that asks for a token.
 - After the upgrade these proxies refuse each upstream request that would carry credentials or a token, and the server log says why. A refused request gets a fresh cached file, an expired one only per [serve-stale](../repositories/hosted-proxy-group.md#upstream-failures-and-serve-stale), and otherwise `502`.
 - Switch each one to `https`. Removing the credentials also works for the first kind, but not for a docker proxy whose registry asks for a token: it needs an `https` registry.
 - An apk, deb, pacman or rpm group that includes such a proxy can leave that member's packages out of its published index until the proxy is fixed. After fixing it, check that each such group's index lists them again.
 - Changing the upstream URL or credentials clears the proxy's cache, except a raw proxy's retained files. Make the change when that cache can be filled again.
-- In a rolling upgrade, change an upstream URL or credentials only when every replica runs the new version. A replica on the old version can still cache a file of the former upstream, and that file stays after the rollout.
 
 **Vulnerability scans queued or running during the upgrade.** You do not need to start these again, except where the table says so:
 
@@ -259,11 +259,22 @@ Start a scan again yourself only in these cases:
 
 **Changes.**
 
-- **A second scan of an artifact that is being scanned is refused.** `POST /api/v1/repositories/{name}/vuln/scan` answers `409 conflict` while a scan with the same scanners runs, for packages and images alike. When every scan slot is taken it answers `429 too_many_scans` instead, also for such a second scan. A `409` can also come back when no scan runs, because the stored result changed at the same moment, for example through a quarantine decision: send the request again. The earlier findings stay visible until the new scan finishes.
-- **Image scans are no longer lost.** An SBOM that arrives during a scan of the image, or when every scan slot is taken, gets its own scan afterwards, and so does an image scan that a server stop cuts short. A worker starts such a scan once a scan slot is free, and looks for any left over every 5 minutes.
+- **Only some upstreams through the forward proxy.** With `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true`, `OPENARTIFACT_PROXY_UPSTREAM_PROXY_HOSTS` (`workers.proxyUpstreamProxyHosts`) lists the hosts that use the proxy (`host`, `*.domain`); every other host is fetched directly. Empty, the default, keeps every upstream on the proxy ([#620](https://github.com/openartifact/openartifact/pull/620), [#601](https://github.com/openartifact/openartifact/issues/601)). See [Sending only some upstreams through the proxy](../repositories/hosted-proxy-group.md#sending-only-some-upstreams-through-the-proxy).
+- **Maven dependents.** The artifact page of a Maven repository has a Dependents tab listing the packages whose pom declares this one, and `GET /api/v1/repositories/{name}/packages/{id}/dependents` returns them (migration `041`, [#624](https://github.com/openartifact/openartifact/pull/624), [#599](https://github.com/openartifact/openartifact/issues/599)). See [Maven](../formats/maven.md).
+- **Download counts.** Hosted Conda and PyPI files now count downloads ([#603](https://github.com/openartifact/openartifact/pull/603)). For hosted apk, cargo, conda, gitlfs, nix, nuget, pypi and terraform repositories the version page shows the version's downloads and when it was last downloaded, and `GET /api/v1/repositories/{name}/packages/{id}` returns `download_count` and `last_downloaded_at` (migration `040`, [#623](https://github.com/openartifact/openartifact/pull/623), [#602](https://github.com/openartifact/openartifact/issues/602)).
+- **Image scans and SBOMs on the version page.** The Security and SBOM tabs, the summary counts and quarantine of a docker tag read the results stored under its manifest digest, the findings page names an image by a live tag, and scans with findings appear in the repository activity under `scans` ([#625](https://github.com/openartifact/openartifact/pull/625)).
+- **Quarantine decisions can name the scan they are about.** `POST /api/v1/repositories/{name}/{vuln,license,secrets}/scans/{id}/quarantine` takes an optional `if_updated_at`; when the scan changed since then, nothing changes and the answer is `409 scan_changed` ([#625](https://github.com/openartifact/openartifact/pull/625)).
+- **Edit permission targets in the UI.** The Permissions page edits a target and manages who holds it; the Groups and Users pages show their permission targets ([#621](https://github.com/openartifact/openartifact/pull/621), [#610](https://github.com/openartifact/openartifact/issues/610)).
+- **Group members in the API.** Repository responses of a group carry `member_repos`, its members in priority order. The group settings form no longer opens with an empty member list, where adding one member dropped the others ([#622](https://github.com/openartifact/openartifact/pull/622), [#609](https://github.com/openartifact/openartifact/issues/609)).
+- **Proxy repository size includes the cache.** `size_bytes` of a proxy repository in the repository list and usage counts its cached files; project usage reports them separately as `cache_size_bytes` (migrations `037` and `038`, [#613](https://github.com/openartifact/openartifact/pull/613)).
+- **CRAN proxy versions.** A CRAN proxy serves `Archive/<pkg>/`, so `remotes::install_version` works through it, and `oa check` and the MCP `check_dependencies` tool list its versions instead of `unknown` ([#600](https://github.com/openartifact/openartifact/pull/600), [#617](https://github.com/openartifact/openartifact/pull/617)).
+- **PostgreSQL 18 to 19.** The compose file has run PostgreSQL 19 since 0.27.0, which does not start on a PostgreSQL 18 volume; [Move a PostgreSQL 18 volume to PostgreSQL 19](#move-a-postgresql-18-volume-to-postgresql-19) describes the move ([#619](https://github.com/openartifact/openartifact/pull/619), [#597](https://github.com/openartifact/openartifact/issues/597)).
+- **A second scan of an artifact that is being scanned is refused.** `POST /api/v1/repositories/{name}/vuln/scan` answers `409 conflict` while a scan with the same scanners runs, for packages and images alike. When every scan slot is taken it answers `429 too_many_scans` instead, also for such a second scan. A `409` can also come back when no scan runs, because the stored result changed at the same moment, for example through a quarantine decision: send the request again. The earlier findings stay visible until the new scan finishes (migration `039`, [#626](https://github.com/openartifact/openartifact/pull/626)).
+- **Image scans are no longer lost.** An SBOM that arrives during a scan of the image, or when every scan slot is taken, gets its own scan afterwards, and so does an image scan that a server stop cuts short. A worker starts such a scan once a scan slot is free, and looks for any left over every 5 minutes ([#626](https://github.com/openartifact/openartifact/pull/626)).
 - **Upstream credentials need `https`.** Creating a proxy with credentials and an `http://` `upstream_url` that is not a loopback address is refused with `400`. So is an update that sends `upstream_url`, `upstream_username` or `upstream_password` and leaves that combination ([#627](https://github.com/openartifact/openartifact/pull/627)). See [Upstream URL and credentials](../repositories/hosted-proxy-group.md#upstream-url-and-credentials).
 - **No credentials over plain `http`.** The proxy never sends credentials or a registry token over plain `http` to an address that is not loopback, also after a redirect.
-- **A download from the former upstream is not cached.** When the upstream URL or credentials of a proxy change, a download still running with the old ones is no longer shared with requests that use the new ones, and its file is not cached.
+- **A download from the former upstream is not cached.** When the upstream URL or credentials of a proxy change, a download still running with the old ones is no longer shared with requests that use the new ones, and its file is not cached ([#635](https://github.com/openartifact/openartifact/pull/635)).
+- **`golang.org/x/net` v0.65.0 and `golang.org/x/crypto` v0.61.0** ([#633](https://github.com/openartifact/openartifact/pull/633)).
 
 ### 0.29.0
 

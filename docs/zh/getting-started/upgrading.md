@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: dd716858629cc0e374e17ebdef367df5ea44d10db0711977455c73805f2dc607 -->
+<!-- English source sha256: 30d8ad8c88533ae7aa2546caeaaf1b99435ef2961f9d4627971bfbe73adb1b54 -->
 
 # 升级
 
@@ -223,7 +223,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 最新的在前。每个版本以 **必须做的事** 开头；其下的文字列出细节。跳过版本时，读你当前版本与目标版本之间的每一节。
 
-### 未发布
+### 0.30.0
 
 **必须做的事**
 
@@ -234,13 +234,13 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
   进程停止期间,为 worker 排队的扫描会保留,由新的 worker 运行。
 
-- 数据库变更不需要任何操作。它只添加字段,不重写任何已有数据。它最多等待 5 秒,让其他扫描相关的工作完成;如果超时,新版本会在启动时以 `migration failed` 停止。请再次启动它;如果再次发生,请换一个较空闲的时间。
+- 迁移 `037` 到 `041` 不需要任何操作。它们只添加列和两张新表,不重写任何已有数据。每个迁移最多等待锁 5 秒;如果超时,新版本会在启动时以 `migration failed` 停止。请再次启动它;如果再次发生,请换一个较空闲的时间。
+- 升级后,一个后台任务会读取已存储的 Maven pom(托管的和缓存的),以列出它们的依赖方。它在启动时以及每 6 小时运行一次,每次处理少量 pom,所以在大型实例上,依赖方标签页会在几轮之后才填满。
 - 升级前,找出两类代理仓库:带上游凭据且 `upstream_url` 为非回环地址 `http://` 的代理,以及要求令牌的非回环 `http://` registry 的 docker 代理。
 - 升级后这些代理会拒绝每个会携带凭据或令牌的上游请求,服务器日志会说明原因。被拒绝的请求会得到未过期的缓存文件,过期文件只按[继续提供陈旧副本](../repositories/hosted-proxy-group.md#上游故障与继续提供陈旧副本)所述提供,否则返回 `502`。
 - 把它们逐个改为 `https`。删除凭据也适用于第一类,但不适用于其 registry 要求令牌的 docker 代理:它需要 `https` registry。
 - 包含此类代理的 apk、deb、pacman 或 rpm 组,在代理修复之前可能在其发布的索引中缺少该成员的包。修复代理后,检查每个这样的组的索引是否重新列出这些包。
 - 修改上游 URL 或凭据会清空代理的缓存,raw 代理的保留文件除外。请在缓存可以重新填充的时候做这项修改。
-- 滚动升级时,请等所有副本都运行新版本之后再修改上游 URL 或凭据。仍在运行旧版本的副本可能会缓存旧上游的文件,而该文件在升级完成后依然保留。
 
 **升级期间排队或运行中的漏洞扫描。** 除表中说明的情况外,你不需要重新启动它们:
 
@@ -260,11 +260,22 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 **变更。**
 
-- **正在扫描的制品会拒绝第二次扫描。** 使用相同扫描器的扫描仍在运行时,`POST /api/v1/repositories/{name}/vuln/scan` 返回 `409 conflict`,软件包和镜像都是如此。当所有扫描槽位都被占用时,则返回 `429 too_many_scans`,对这样的第二次扫描也一样。没有扫描在运行时也可能返回 `409`,因为已存储的结果恰好同时被更改(例如隔离决定):请重新发送请求。在新扫描完成之前,先前的发现保持可见。
-- **镜像扫描不再丢失。** 在镜像扫描期间或所有扫描槽位都被占用时到达的 SBOM,之后会得到自己的一次扫描;被服务器停止中断的镜像扫描也是如此。一旦有空闲的扫描槽位,worker 就会启动这类扫描,并每 5 分钟查找一次遗留的扫描。
+- **只让部分上游经过转发代理。** 在 `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY=true` 时,`OPENARTIFACT_PROXY_UPSTREAM_PROXY_HOSTS`(`workers.proxyUpstreamProxyHosts`)列出使用代理的主机(`host`、`*.domain`);其他主机都直接获取。为空(默认)时所有上游仍经过代理([#620](https://github.com/openartifact/openartifact/pull/620)、[#601](https://github.com/openartifact/openartifact/issues/601))。见[只让部分上游经过代理](../repositories/hosted-proxy-group.md#只让部分上游经过代理)。
+- **Maven 依赖方。** Maven 仓库的制品页面新增依赖方标签页,列出其 pom 声明了本包的包;`GET /api/v1/repositories/{name}/packages/{id}/dependents` 返回它们(迁移 `041`,[#624](https://github.com/openartifact/openartifact/pull/624)、[#599](https://github.com/openartifact/openartifact/issues/599))。见 [Maven](../formats/maven.md#依赖方)。
+- **下载次数。** 托管的 Conda 和 PyPI 文件现在会统计下载次数([#603](https://github.com/openartifact/openartifact/pull/603))。对于托管的 apk、cargo、conda、gitlfs、nix、nuget、pypi 和 terraform 仓库,版本页面显示该版本的下载次数和最后一次下载时间,`GET /api/v1/repositories/{name}/packages/{id}` 返回 `download_count` 和 `last_downloaded_at`(迁移 `040`,[#623](https://github.com/openartifact/openartifact/pull/623)、[#602](https://github.com/openartifact/openartifact/issues/602))。
+- **版本页面显示镜像扫描和 SBOM。** docker 标签的安全和 SBOM 标签页、汇总计数以及隔离读取存储在其清单摘要下的结果;发现项页面用一个现存标签来命名镜像;有发现项的扫描会出现在仓库活动的 `scans` 类别中([#625](https://github.com/openartifact/openartifact/pull/625))。
+- **隔离决定可以指明所针对的扫描。** `POST /api/v1/repositories/{name}/{vuln,license,secrets}/scans/{id}/quarantine` 接受可选的 `if_updated_at`;如果扫描在此之后发生了变化,则不做任何更改并返回 `409 scan_changed`([#625](https://github.com/openartifact/openartifact/pull/625))。
+- **在界面中编辑权限目标。** 权限页面可以编辑目标并管理其持有者;用户组和用户页面显示其权限目标([#621](https://github.com/openartifact/openartifact/pull/621)、[#610](https://github.com/openartifact/openartifact/issues/610))。
+- **API 返回组的成员。** 组仓库的响应带有 `member_repos`,即按优先级排列的成员。组设置表单不再以空的成员列表打开(此前添加一个成员会丢掉其他成员)([#622](https://github.com/openartifact/openartifact/pull/622)、[#609](https://github.com/openartifact/openartifact/issues/609))。
+- **代理仓库大小包含缓存。** 仓库列表和用量中代理仓库的 `size_bytes` 计入其缓存文件;项目用量则单独以 `cache_size_bytes` 报告(迁移 `037` 和 `038`,[#613](https://github.com/openartifact/openartifact/pull/613))。
+- **CRAN 代理的版本。** CRAN 代理提供 `Archive/<pkg>/`,因此 `remotes::install_version` 可以通过它工作,`oa check` 和 MCP `check_dependencies` 工具会列出其版本而不再是 `unknown`([#600](https://github.com/openartifact/openartifact/pull/600)、[#617](https://github.com/openartifact/openartifact/pull/617))。
+- **PostgreSQL 18 到 19。** compose 文件自 0.27.0 起运行 PostgreSQL 19,它不会在 PostgreSQL 18 的卷上启动;迁移方法见[把 PostgreSQL 18 卷迁移到 PostgreSQL 19](#把-postgresql-18-卷迁移到-postgresql-19)([#619](https://github.com/openartifact/openartifact/pull/619)、[#597](https://github.com/openartifact/openartifact/issues/597))。
+- **正在扫描的制品会拒绝第二次扫描。** 使用相同扫描器的扫描仍在运行时,`POST /api/v1/repositories/{name}/vuln/scan` 返回 `409 conflict`,软件包和镜像都是如此。当所有扫描槽位都被占用时,则返回 `429 too_many_scans`,对这样的第二次扫描也一样。没有扫描在运行时也可能返回 `409`,因为已存储的结果恰好同时被更改(例如隔离决定):请重新发送请求。在新扫描完成之前,先前的发现保持可见(迁移 `039`,[#626](https://github.com/openartifact/openartifact/pull/626))。
+- **镜像扫描不再丢失。** 在镜像扫描期间或所有扫描槽位都被占用时到达的 SBOM,之后会得到自己的一次扫描;被服务器停止中断的镜像扫描也是如此。一旦有空闲的扫描槽位,worker 就会启动这类扫描,并每 5 分钟查找一次遗留的扫描([#626](https://github.com/openartifact/openartifact/pull/626))。
 - **上游凭据需要 `https`。** 创建带凭据且 `upstream_url` 为非回环地址 `http://` 的代理会被以 `400` 拒绝。发送了 `upstream_url`、`upstream_username` 或 `upstream_password` 并留下这种组合的更新也一样([#627](https://github.com/openartifact/openartifact/pull/627))。见[上游地址与凭据](../repositories/hosted-proxy-group.md#上游地址与凭据)。
 - **凭据不走明文 `http`。** 代理绝不会通过明文 `http` 把凭据或 registry 令牌发往非回环地址,重定向之后也一样。
-- **来自旧上游的下载不会被缓存。** 当代理的上游地址或凭据变更时,仍在使用旧设置进行的下载不再与使用新设置的请求共用,其文件也不会被缓存。
+- **来自旧上游的下载不会被缓存。** 当代理的上游地址或凭据变更时,仍在使用旧设置进行的下载不再与使用新设置的请求共用,其文件也不会被缓存([#635](https://github.com/openartifact/openartifact/pull/635))。
+- **`golang.org/x/net` v0.65.0 和 `golang.org/x/crypto` v0.61.0**([#633](https://github.com/openartifact/openartifact/pull/633))。
 
 ### 0.29.0
 
