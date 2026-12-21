@@ -516,6 +516,16 @@ func TestReuploadDuringGraceKeepsBytes(t *testing.T) {
 		t.Fatalf("within the grace period: %+v exists=%v, want nothing deleted", st, r.exists(sha))
 	}
 
+	// The queue recorded the size the blobs row had when it was removed.
+	wantBytes := int64(len("uploaded, deleted, uploaded again"))
+	if bl, err := r.pg.BlobDeletionBacklog(ctx); err != nil || bl.Blobs != 1 || bl.Bytes != wantBytes {
+		t.Fatalf("backlog = %+v (err %v), want 1 blob of %d bytes", bl, err, wantBytes)
+	}
+
+	if st := r.sweep(r.sweeper); st.PendingBytes != wantBytes {
+		t.Fatalf("PendingBytes = %d, want %d", st.PendingBytes, wantBytes)
+	}
+
 	// The same bytes are uploaded again: a new blobs row, the stored object is reused.
 	r.upload("uploaded, deleted, uploaded again")
 
@@ -527,6 +537,10 @@ func TestReuploadDuringGraceKeepsBytes(t *testing.T) {
 	st := r.sweep(r.sweeper)
 	if st.Kept != 1 || st.Deleted != 0 || st.Pending != 0 || !r.exists(sha) {
 		t.Fatalf("after grace with a live re-upload: %+v exists=%v, want the bytes kept and the entry dropped", st, r.exists(sha))
+	}
+
+	if st.PendingBytes != 0 {
+		t.Fatalf("PendingBytes = %d after the queued deletion was dropped, want 0", st.PendingBytes)
 	}
 
 	// Deleting it once more starts a fresh grace period.
@@ -550,6 +564,10 @@ func TestZeroGraceDeletesOnceNoBackupHoldsTheBlob(t *testing.T) {
 
 	if st := r.sweep(r.sweeper); st.Deleted != 1 || r.exists(sha) {
 		t.Fatalf("sweep = %+v exists=%v, want the bytes deleted", st, r.exists(sha))
+	}
+
+	if st := r.sweep(r.sweeper); st.PendingBytes != 0 || st.Pending != 0 {
+		t.Fatalf("after the sweep the backlog is %d blobs / %d bytes, want empty", st.Pending, st.PendingBytes)
 	}
 }
 
@@ -620,8 +638,8 @@ func TestConcurrentSweepersDoNotDoubleProcess(t *testing.T) {
 		}
 	}
 
-	if left, err := r.pg.CountBlobDeletions(context.Background()); err != nil || left != 0 {
-		t.Errorf("queue left %d (err %v)", left, err)
+	if bl, err := r.pg.BlobDeletionBacklog(context.Background()); err != nil || bl.Blobs != 0 {
+		t.Errorf("queue left %d (err %v)", bl.Blobs, err)
 	}
 }
 
@@ -744,8 +762,8 @@ func TestReclaimMetadataBlobLeavesAnUnreferencedBlobsRowIntact(t *testing.T) {
 		t.Fatalf("blobs row after reclaim: found=%v err=%v, want it intact", found, err)
 	}
 
-	if left, err := r.pg.CountBlobDeletions(ctx); err != nil || left != 0 {
-		t.Fatalf("queue left %d (err %v), want the reclaim's entry settled", left, err)
+	if bl, err := r.pg.BlobDeletionBacklog(ctx); err != nil || bl.Blobs != 0 {
+		t.Fatalf("queue left %d (err %v), want the reclaim's entry settled", bl.Blobs, err)
 	}
 
 	removed, err := storage.CollectOrphanBlobs(ctx, r.pg, r.store, &storage.OrphanCursor{}, 0, storage.OrphanBatch)

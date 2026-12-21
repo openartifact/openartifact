@@ -253,6 +253,8 @@
   "sx.usage.stored": "Stocké",
   "sx.usage.blobs": "Blobs : {n}",
   "sx.usage.none": "Aucun usage signalé",
+  "sx.usage.pending": "Suppression en attente : {size} ({n} blobs)",
+  "sx.usage.pendingHint": "Blobs supprimés dont les octets restent dans le stockage jusqu'à la fin du délai de grâce et tant qu'aucune sauvegarde en cours n'en a besoin. Non inclus dans la taille stockée.",
   "sa.tabs": "Vues des comptes de service",
   "sa.tab.accounts": "Comptes de service",
   "sa.tab.policies": "Politiques de confiance",

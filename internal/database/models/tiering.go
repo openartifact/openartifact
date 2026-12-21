@@ -71,6 +71,13 @@ type TierUsage struct {
 	Bytes     int64
 }
 
+// PendingDeletion is the blob copies waiting in the deferred deletion queue and
+// the bytes they hold (0 for rows queued before sizes were recorded).
+type PendingDeletion struct {
+	Blobs int64
+	Bytes int64
+}
+
 // BlobFacts are the per-blob facts a lifecycle policy is evaluated against.
 type BlobFacts struct {
 	SHA256         string

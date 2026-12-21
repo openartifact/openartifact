@@ -241,6 +241,8 @@ type BlobDeletion struct {
 	NotBefore    time.Time  `db:"not_before" json:"not_before"`
 	ClaimedUntil *time.Time `db:"claimed_until" json:"claimed_until"`
 	Attempts     int32      `db:"attempts" json:"attempts"`
+	// Size of the queued bytes when the deletion was queued; 0 when unknown (rows queued before this column existed, generated blobs without a blobs row).
+	SizeBytes int64 `db:"size_bytes" json:"size_bytes"`
 }
 
 // Pending blob replication work: one row per blob, op = copy or delete; the latest operation wins.

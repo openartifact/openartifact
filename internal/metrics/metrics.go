@@ -50,7 +50,9 @@ type Registry struct {
 	// wait in a queue until the grace period has passed and no running backup
 	// can still need them.
 	BlobDeletionsPending prometheus.Gauge
-	BlobDeletionsSwept   *prometheus.CounterVec
+	// BlobDeletionsPendingBytes is the size of the queued bytes (rows queued before sizes were recorded count 0).
+	BlobDeletionsPendingBytes prometheus.Gauge
+	BlobDeletionsSwept        *prometheus.CounterVec
 
 	// Replication holds the collectors of async blob replication to a replica.
 	Replication *ReplicationMetrics
@@ -240,6 +242,10 @@ func NewRegistryOn(reg prometheus.Registerer) *Registry {
 			Name: "openartifact_blob_deletions_pending",
 			Help: "Blob copies queued for deletion (in their grace period, or held back by a running backup).",
 		}),
+		BlobDeletionsPendingBytes: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "openartifact_blob_deletions_pending_bytes",
+			Help: "Bytes of the blob copies queued for deletion, as recorded when queued (entries queued before sizes were recorded count 0).",
+		}),
 		BlobDeletionsSwept: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "openartifact_blob_deletions_swept_total",
 			Help: "Queued blob deletions the sweeper finished, by result: deleted (bytes removed) or kept (the blob was re-uploaded " +
@@ -308,6 +314,7 @@ func NewRegistryOn(reg prometheus.Registerer) *Registry {
 		r.TierMovedBytesTotal,
 		r.TierMovesPending,
 		r.BlobDeletionsPending,
+		r.BlobDeletionsPendingBytes,
 		r.BlobDeletionsSwept,
 		r.ScannerInstallAttemptsTotal,
 		r.ScannerDBUpdateAttemptsTotal,

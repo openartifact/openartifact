@@ -253,6 +253,8 @@
   "sx.usage.stored": "Przechowywane",
   "sx.usage.blobs": "Bloby: {n}",
   "sx.usage.none": "Brak danych o użyciu",
+  "sx.usage.pending": "Oczekuje na usunięcie: {size} ({n} blobów)",
+  "sx.usage.pendingHint": "Usunięte bloby, których bajty pozostają w magazynie do końca okresu karencji i dopóki potrzebuje ich uruchomiona kopia zapasowa. Nie wlicza się do przechowywanego rozmiaru.",
   "sa.tabs": "Widoki kont usługowych",
   "sa.tab.accounts": "Konta usługowe",
   "sa.tab.policies": "Polityki zaufania",

@@ -57,8 +57,8 @@ func TestBlobReferencesCoverMetadataAndDeltas(t *testing.T) {
 		}
 	}
 
-	if n, err := pg.CountBlobDeletions(ctx); err != nil || n != 0 {
-		t.Fatalf("referenced blobs queued %d deletions (err %v), want 0", n, err)
+	if bl, err := pg.BlobDeletionBacklog(ctx); err != nil || bl.Blobs != 0 {
+		t.Fatalf("referenced blobs queued %d deletions (err %v), want 0", bl.Blobs, err)
 	}
 
 	// Only the blob nothing points at is an orphan.
@@ -84,8 +84,8 @@ func TestBlobReferencesCoverMetadataAndDeltas(t *testing.T) {
 		t.Fatalf("unreferenced sha without a blobs row: removed=%v err=%v; want removed", removed, err)
 	}
 
-	if n, err := pg.CountBlobDeletions(ctx); err != nil || n != 1 {
-		t.Fatalf("queued deletions = %d (err %v), want the ghost's bytes queued", n, err)
+	if bl, err := pg.BlobDeletionBacklog(ctx); err != nil || bl.Blobs != 1 {
+		t.Fatalf("queued deletions = %d (err %v), want the ghost's bytes queued", bl.Blobs, err)
 	}
 }
 

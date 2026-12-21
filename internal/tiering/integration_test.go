@@ -476,8 +476,8 @@ func TestIntegrationWriteRacingAMoveLeavesNoStrayCopy(t *testing.T) {
 		t.Fatalf("setup: the racing write was meant to recreate the hot copy")
 	}
 
-	if n, err := r.pg.CountBlobDeletions(context.Background()); err != nil || n != 1 {
-		t.Fatalf("queued deletions = %d, %v; want the stray hot copy", n, err)
+	if bl, err := r.pg.BlobDeletionBacklog(context.Background()); err != nil || bl.Blobs != 1 {
+		t.Fatalf("queued deletions = %d, %v; want the stray hot copy", bl.Blobs, err)
 	}
 
 	r.sweep()

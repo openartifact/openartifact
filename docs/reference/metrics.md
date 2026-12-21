@@ -28,6 +28,7 @@ The Go runtime (`go_*`) and process (`process_*`) metrics of the standard client
 |---|---|---|---|
 | `openartifact_blob_bytes_total` | counter | `operation` | Total bytes transferred to/from the blob store. |
 | `openartifact_blob_deletions_pending` | gauge | none | Blob copies queued for deletion (in their grace period, or held back by a running backup). |
+| `openartifact_blob_deletions_pending_bytes` | gauge | none | Bytes of the blob copies queued for deletion, as recorded when queued (entries queued before sizes were recorded count 0). |
 | `openartifact_blob_deletions_swept_total` | counter | `result` | Queued blob deletions the sweeper finished, by result: deleted (bytes removed) or kept (the blob was re-uploaded or the copy is authoritative again). |
 | `openartifact_blob_downloads_total` | counter | `mode`, `reason` | Blob download GET requests by delivery mode: mode=redirect (307 to a presigned URL) or mode=stream (served by this server); reason says why a download was streamed. |
 | `openartifact_blob_operation_duration_seconds` | histogram | `operation`, `result` | Blob store operation latency by operation (put, get, exists, exists_by_sha256, delete, size, metadata) and result (ok, error). |

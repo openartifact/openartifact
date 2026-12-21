@@ -253,6 +253,8 @@
   "sx.usage.stored": "Almacenado",
   "sx.usage.blobs": "Blobs: {n}",
   "sx.usage.none": "Sin uso notificado",
+  "sx.usage.pending": "Eliminación pendiente: {size} ({n} blobs)",
+  "sx.usage.pendingHint": "Blobs eliminados cuyos bytes permanecen en el almacén hasta que pase el periodo de gracia y ninguna copia de seguridad en curso los necesite. No forma parte del tamaño almacenado.",
   "sa.tabs": "Vistas de cuentas de servicio",
   "sa.tab.accounts": "Cuentas de servicio",
   "sa.tab.policies": "Políticas de confianza",
