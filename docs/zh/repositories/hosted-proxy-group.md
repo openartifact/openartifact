@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 17aecca6af2543b65ed926486bef44360cc44eefba417647a82a6936856a8a41 -->
+<!-- English source sha256: 68c2e738cfc7710060c6af6c38ec1659fec8d4a458603c399f2234197e193eba -->
 
 # 托管、代理与组合仓库
 

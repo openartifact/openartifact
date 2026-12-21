@@ -70,6 +70,25 @@ describe('TrashList', () => {
     expect(noManage.text()).not.toContain('Empty trash')
   })
 
+  it('empties the whole trash from the global admin view only', async () => {
+    const respond = (url: string, init?: RequestInit): Response =>
+      init?.method === 'DELETE' ? json({ purged: 2, remaining: 0 }) : json({ items: [item('a')], total: 1, page: 1, limit: 25 })
+    const w = await mountList({}, true, respond)
+    const button = w.findAll('button').find((b) => b.text().includes('Empty trash'))
+    expect(button).toBeDefined()
+    await button!.trigger('click')
+    await flushPromises()
+    const confirm = Array.from(document.body.querySelectorAll('button')).find((b) => b.textContent?.includes('Empty trash') && b !== button!.element)
+    expect(confirm).toBeDefined()
+    confirm!.click()
+    await flushPromises()
+    const del = spy.mock.calls.find(([, init]) => init?.method === 'DELETE')
+    expect(String(del![0])).toMatch(/\/api\/v1\/trash$/)
+
+    const nonEmpty = await mountList({}, true, () => json({ items: [], total: 0 }))
+    expect(nonEmpty.text()).not.toContain('Empty trash')
+  })
+
   it('says so when the caller may not view the trash', async () => {
     const w = await mountList({ repo: 'web' }, false, () => json({ error: 'forbidden' }, 403))
     expect(w.find('[role=alert]').text()).toContain('permission')

@@ -1040,3 +1040,87 @@ func TestTrashListUnknownKindIs400(t *testing.T) {
 		t.Fatalf("status = %d, want 400; body = %s", rw.Code, rw.Body.String())
 	}
 }
+
+func TestTrashEmptyGlobal(t *testing.T) {
+	setup := func(targets []*models.PermissionTarget, n int) (*fakeTrashDB, *pubRecorder, chi.Router) {
+		db, _, pub, r := newTrashFixture(t, targets)
+		db.statefulList = true
+
+		for i := range n {
+			repo := "app"
+			if i%2 == 1 {
+				repo = "other"
+			}
+
+			db.listItems = append(db.listItems, mavenItem(trashRepoID, repo))
+		}
+
+		db.purgeRes = &models.TrashPurgeResult{
+			Kind: models.TrashKindMaven, ID: trashItemID, RepositoryID: trashRepoID, RepositoryName: "app",
+			Format: "maven", Name: trashPkgName, Version: "1.0", SizeBytes: 42, QuotaArtifacts: 1, QuotaBytes: 42,
+		}
+
+		return db, pub, r
+	}
+
+	decode := func(t *testing.T, rw *httptest.ResponseRecorder) responses.TrashEmptyResponse {
+		t.Helper()
+
+		var body responses.TrashEmptyResponse
+		if err := json.Unmarshal(rw.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+
+		return body
+	}
+
+	t.Run("admin purges items across repositories", func(t *testing.T) {
+		db, pub, r := setup(adminOnlyTargets(), 3)
+
+		rw := serve(r, trashRequest(http.MethodDelete, "/api/v1/trash?kind=docker_tag", ""))
+		if rw.Code != http.StatusOK {
+			t.Fatalf("status = %d; body = %s", rw.Code, rw.Body.String())
+		}
+
+		if body := decode(t, rw); body.Purged != 3 || body.Remaining != 0 {
+			t.Errorf("body = %+v, want purged 3 remaining 0", body)
+		}
+
+		if f := db.listFilter; f.RepositoryID != "" || f.IncludeRepositories || f.Kind != "" {
+			t.Errorf("list filter = %+v, want items of every repository, no repositories, no kind", f)
+		}
+
+		if len(db.decrements) != 3 {
+			t.Errorf("quota decrements = %v, want 3", db.decrements)
+		}
+
+		if got := pub.names(); len(got) != 3 || got[0] != "artifact.purged" {
+			t.Errorf("events = %v, want 3x artifact.purged", got)
+		}
+	})
+
+	t.Run("capped per request", func(t *testing.T) {
+		db, _, r := setup(adminOnlyTargets(), maxEmptyTrashItems+5)
+
+		rw := serve(r, trashRequest(http.MethodDelete, "/api/v1/trash", ""))
+		if rw.Code != http.StatusOK {
+			t.Fatalf("status = %d; body = %s", rw.Code, rw.Body.String())
+		}
+
+		if body := decode(t, rw); body.Purged != maxEmptyTrashItems || body.Remaining != 5 || db.purgeCalls != maxEmptyTrashItems {
+			t.Errorf("body = %+v purgeCalls = %d, want purged %d remaining 5", body, db.purgeCalls, maxEmptyTrashItems)
+		}
+	})
+
+	t.Run("repository permission is not enough", func(t *testing.T) {
+		manageApp := []*models.PermissionTarget{
+			{RepositoryFilter: `^app$`, PathPattern: `.*`, Actions: []string{"read", "delete", "manage"}},
+		}
+		db, _, r := setup(manageApp, 3)
+
+		rw := serve(r, trashRequest(http.MethodDelete, "/api/v1/trash", ""))
+		if rw.Code != http.StatusForbidden || db.purgeCalls != 0 {
+			t.Fatalf("status = %d purgeCalls = %d", rw.Code, db.purgeCalls)
+		}
+	})
+}

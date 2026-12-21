@@ -550,15 +550,22 @@ or empty the trash of one repository (repository manage permission):
   oa trash purge --repo NAME --all [--yes]
 ```
 
+or empty the trash of every repository (administrators):
+
+```text
+  oa trash purge --all [--yes]
+```
+
+Emptying purges items only: trashed repositories stay until purged one by one.
 Both ask for confirmation unless --yes is given; without a terminal --yes is required.
 
 ```text
-oa trash purge <kind> <id> | --repo NAME --all [flags]
+oa trash purge <kind> <id> | [--repo NAME] --all [flags]
 ```
 
 | Flag | Value | Description |
 |---|---|---|
-| `--all` | none | Purge every trashed item of --repo |
+| `--all` | none | Purge every trashed item of --repo, or of all repositories without it |
 | `-r`, `--repo` | `string` | Repository whose trash to empty |
 | `-y`, `--yes` | none | Do not ask for confirmation |
 

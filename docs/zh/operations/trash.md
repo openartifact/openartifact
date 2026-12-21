@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: ea603b837ebff8c71f28c3a24adc61c7f3f05d59a14b6d4ad9c71a2ffe1f5629 -->
+<!-- English source sha256: 659a2c4b51a13c580083a2baeb7576cdd480dd2fafba1a3dc0706286461bc7cb -->
 
 # 回收站:软删除与删除保护
 
@@ -138,6 +138,7 @@ JSON 是 snake_case。一个条目:
 | `POST /api/v1/trash/{kind}/{id}/restore` | admin | Restore any item or a repository; `200` with the item |
 | `POST /api/v1/repositories/{name}/trash/{kind}/{id}/restore` | `delete` on the repository | Restore an item of that repository (not for kind `repository`) |
 | `DELETE /api/v1/trash/{kind}/{id}` | admin | Purge now, permanently; `204` |
+| `DELETE /api/v1/trash` | admin | Empty the whole trash: purge the trashed items of every repository now (not the trashed repositories). `200` `{"purged": N, "remaining": M}` |
 | `DELETE /api/v1/repositories/{name}/trash` | `manage` on the repository (or admin) | Empty the repository's trash: purge all its trashed items now. `200` `{"purged": N, "remaining": M}` |
 
 ```sh
@@ -175,6 +176,7 @@ oa trash restore maven_artifact <id> --repo releases
 oa trash restore repository <id>                 # admin
 oa trash purge docker_tag <id> --yes             # admin; prompts without --yes
 oa trash purge --repo releases --all --yes       # empty a repository's trash (repository manage permission)
+oa trash purge --all --yes                       # empty the whole trash (admin; items only, trashed repositories stay)
 oa repo delete old-repo --confirm old-repo
 ```
 
@@ -220,6 +222,10 @@ curl -X DELETE "$HOST/api/v1/repository/old-repo" -H "Authorization: Bearer <TOK
 ### 清空仓库的回收站
 
 `DELETE /api/v1/repositories/{name}/trash` 立即清除某个仓库的所有回收站条目(UI:仓库回收站标签页上的 Empty trash;CLI:`oa trash purge --repo NAME --all`)。它会对每个条目执行与单次清除相同的步骤:记录被移除,blob 通过引用计数路径释放,[配额](#配额)被释放,写入一条 `artifact.purged` 审计条目,并发出 Webhook 事件。它需要仓库范围的 `manage` 权限(全局管理员处处都有),因为这是批量的破坏性操作。只清除条目:仓库本身,以及本身就在回收站中的仓库(`404`),都不会被触碰。一次请求最多清除 1000 个条目,并返回 `{"purged": N, "remaining": M}`;当 `remaining` 大于 0 时重复请求(CLI 会自行处理)。
+
+### 清空整个回收站
+
+`DELETE /api/v1/trash` 立即清除所有仓库的回收站条目(UI:设置 > 回收站上的 Empty trash;CLI:`oa trash purge --all`)。每个条目执行与单次清除相同的步骤:记录被移除,blob 通过引用计数路径释放,配额被释放,写入一条 `artifact.purged` 审计条目,并发出 Webhook 事件。仅管理员可用。与仓库版本一样,只清除条目:回收站中的仓库会保留,需逐个清除;列表的类型过滤器不适用。一次请求最多清除 1000 个条目,并返回 `{"purged": N, "remaining": M}`;当 `remaining` 大于 0 时重复请求(CLI 会自行处理)。
 
 清除会移除记录,释放仓库的[配额](#配额)(对 npm 它还会删掉没有版本的 dist-tag 和包),并通过通常的引用计数路径释放 blob。blob 是内容寻址且去重的:只有当没有任何其他行引用某个 blob 时,它才会从存储中移除,这些行包括其他仓库和其他格式的行,也包括仍在回收站中的其他条目。因此,清除共享文件的其中一份副本不会释放任何空间。
 

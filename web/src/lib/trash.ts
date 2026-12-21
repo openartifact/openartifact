@@ -56,14 +56,15 @@ interface TrashCapabilities {
 /**
  * What the trash UI offers. Repo scope: restore needs repository `delete`, emptying needs
  * `manage` (admins have both); purging a single item is always administrative. The global
- * view is admin-only, so everything it shows is actionable.
+ * view is admin-only, so everything it shows is actionable; its empty action purges items only,
+ * never the trashed repositories.
  */
 export function trashCapabilities(
   scope: 'repo' | 'global',
   isAdmin: boolean,
   permissions: Partial<RepoPermissions> | null | undefined,
 ): TrashCapabilities {
-  if (scope === 'global') return { restore: isAdmin, empty: false, purge: isAdmin }
+  if (scope === 'global') return { restore: isAdmin, empty: isAdmin, purge: isAdmin }
   return {
     restore: isAdmin || permissions?.delete === true,
     empty: isAdmin || permissions?.manage === true,

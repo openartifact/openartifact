@@ -193,6 +193,7 @@ oa trash restore raw_artifact <id> --repo my-repo
 oa trash restore repository <id>               # admin
 oa trash purge docker_tag <id>                 # asks "Type 'yes' to confirm"; --yes skips the prompt (admin)
 oa trash purge --repo my-repo --all --yes      # empty that repository's trash (repository manage permission)
+oa trash purge --all --yes                     # empty the whole trash: items of every repository, not trashed repositories (admin)
 ```
 
 - `list` prints `ID`, `KIND`, `REPOSITORY`, `NAME`, `VERSION`, `SIZE`, `DELETED_AT`, `DELETED_BY` and `PURGE_AT` (all fields with `--format json`). Without `--repo` it uses the admin endpoint; with `--repo` it uses the repository endpoint, which needs only the delete permission on that repository. `--kind` filters by kind (`repository`, `maven_artifact`, `npm_version`, `docker_manifest`, ...; the full list is in [Trash](../operations/trash.md#kinds)).

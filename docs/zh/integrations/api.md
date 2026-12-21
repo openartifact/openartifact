@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 692fc7ec1201a01e4226c8677f6d8ff64db7197db0a5e78183e3db2b7dda50d2 -->
+<!-- English source sha256: c7ba186fa1c7dafc86919e224f95557f575e928b27a3bf2729fa6e51aede8013 -->
 
 # REST API
 
@@ -160,6 +160,7 @@ curl -X DELETE "$HOST/api/v1/repository/old-repo" -H "Authorization: Bearer <TOK
 | `GET /api/v1/repositories/{name}/trash` | 对该仓库的 `delete` | 列出该仓库的回收站条目。查询参数:`page`、`limit`、`kind` |
 | `POST /api/v1/trash/{kind}/{id}/restore` | 管理员 | 恢复一个条目或一个仓库;返回 `200` 和该条目 |
 | `POST /api/v1/repositories/{name}/trash/{kind}/{id}/restore` | 对该仓库的 `delete` | 恢复该仓库的一个条目(kind 为 `repository` 时不适用) |
+| `DELETE /api/v1/trash` | 管理员 | 清空整个回收站(仅条目,不含回收站中的仓库;每次调用最多 1000 个);返回 `200` `{"purged":N,"remaining":M}` |
 | `DELETE /api/v1/trash/{kind}/{id}` | 管理员 | 立即清除(永久);返回 `204` |
 | `DELETE /api/v1/repositories/{name}/trash` | 对该仓库的 `manage`(或管理员) | 清空该仓库的回收站(仅条目;每次调用最多 1000 个);返回 `200` `{"purged":N,"remaining":M}` |
 

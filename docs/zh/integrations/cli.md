@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 61aa6bfe8f8f1ebf33e77a1d35b4cface2d6a8101aef8518f4c5f6c3b7820376 -->
+<!-- English source sha256: 0f1edb143f86f8d777bdabe0a0acfc3c96992b6cef3f6914066076ef566ccd45 -->
 
 # CLI (`oa`)
 
@@ -197,6 +197,7 @@ oa trash restore raw_artifact <id> --repo my-repo
 oa trash restore repository <id>               # admin
 oa trash purge docker_tag <id>                 # asks "Type 'yes' to confirm"; --yes skips the prompt (admin)
 oa trash purge --repo my-repo --all --yes      # empty that repository's trash (repository manage permission)
+oa trash purge --all --yes                     # empty the whole trash: items of every repository, not trashed repositories (admin)
 ```
 
 - `list` 打印 `ID`、`KIND`、`REPOSITORY`、`NAME`、`VERSION`、`SIZE`、`DELETED_AT`、`DELETED_BY` 和 `PURGE_AT`(`--format json` 时是所有字段)。不带 `--repo` 时使用管理员端点;带 `--repo` 时使用仓库端点,它只需要该仓库的删除权限。`--kind` 按 kind 过滤(`repository`、`maven_artifact`、`npm_version`、`docker_manifest` 等;完整列表见[回收站](../operations/trash.md#类别))。

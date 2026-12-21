@@ -22,6 +22,7 @@ func registerTrashRoutes(r chi.Router) {
 
 	r.Get("/api/v1/trash", noop)
 	r.Post("/api/v1/trash/{kind}/{id}/restore", noop)
+	r.Delete("/api/v1/trash", noop)
 	r.Delete("/api/v1/trash/{kind}/{id}", noop)
 	r.Get("/api/v1/repositories/{name}/trash", noop)
 	r.Post("/api/v1/repositories/{name}/trash/{kind}/{id}/restore", noop)
@@ -96,10 +97,18 @@ func TestContractTrash(t *testing.T) {
 			fail: "--yes",
 		},
 		{
-			name: "all requires repo", args: []string{"trash", "purge", "--all", "--yes"}, fail: "--all requires --repo",
+			name:    "empty the instance trash",
+			args:    []string{"trash", "purge", "--all", "--yes"},
+			replies: map[string]reply{"DELETE /api/v1/trash": ok(`{"purged":5,"remaining":0}`)},
+			calls:   []call{{method: "DELETE", pattern: "/api/v1/trash"}},
+			out:     "Purged 5 trashed items of all repositories",
 		},
 		{
-			name: "repo without all is refused", args: []string{"trash", "purge", "--repo", "r", "--yes"}, fail: "--all requires --repo",
+			name: "empty the instance trash without yes fails non-interactively",
+			args: []string{"trash", "purge", "--all"}, fail: "--yes",
+		},
+		{
+			name: "repo without all is refused", args: []string{"trash", "purge", "--repo", "r", "--yes"}, fail: "--repo requires --all",
 		},
 		{
 			name: "restore needs kind and id", args: []string{"trash", "restore", "repository"}, fail: "Usage: oa trash restore",

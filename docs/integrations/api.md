@@ -156,6 +156,7 @@ The repository then moves to the trash for its retention period (unless that is 
 | `GET /api/v1/repositories/{name}/trash` | `delete` on the repository | List that repository's trashed items. Query: `page`, `limit`, `kind` |
 | `POST /api/v1/trash/{kind}/{id}/restore` | admin | Restore an item or a repository; `200` with the item |
 | `POST /api/v1/repositories/{name}/trash/{kind}/{id}/restore` | `delete` on the repository | Restore an item of that repository (not for kind `repository`) |
+| `DELETE /api/v1/trash` | admin | Empty the whole trash (items only, not trashed repositories; at most 1000 per call); `200` `{"purged":N,"remaining":M}` |
 | `DELETE /api/v1/trash/{kind}/{id}` | admin | Purge now (permanent); `204` |
 | `DELETE /api/v1/repositories/{name}/trash` | `manage` on the repository (or admin) | Empty that repository's trash (items only; at most 1000 per call); `200` `{"purged":N,"remaining":M}` |
 

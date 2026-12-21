@@ -115,6 +115,7 @@ func (h *TrashHandler) WithGroupMetadata(n GroupMetadataNotifier) *TrashHandler 
 func (h *TrashHandler) RegisterAuthed(r chi.Router) {
 	r.Get("/api/v1/trash", h.handleListGlobal)
 	r.Post("/api/v1/trash/{kind}/{id}/restore", h.handleRestoreGlobal)
+	r.Delete("/api/v1/trash", h.handleEmptyGlobal)
 	r.Delete("/api/v1/trash/{kind}/{id}", h.handlePurge)
 	r.Get("/api/v1/repositories/{name}/trash", h.handleListRepo)
 	r.Post("/api/v1/repositories/{name}/trash/{kind}/{id}/restore", h.handleRestoreRepo)
@@ -443,8 +444,33 @@ func (h *TrashHandler) handleEmptyRepo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.emptyTrash(w, r, store, repo.ID, repo.Name)
+}
+
+// handleEmptyGlobal purges the trashed items of every repository now (admin
+// only). Like the repository variant it never purges the repositories in the
+// trash, ignores the kind filter and purges at most maxEmptyTrashItems per
+// request; the caller repeats until `remaining` is 0.
+//
+//	DELETE /api/v1/trash
+func (h *TrashHandler) handleEmptyGlobal(w http.ResponseWriter, r *http.Request) {
+	if !requireAdmin(w, r, h.evaluator) {
+		return
+	}
+
+	store, ok := h.store(w)
+	if !ok {
+		return
+	}
+
+	h.emptyTrash(w, r, store, "", "")
+}
+
+// emptyTrash purges the items of one repository, or of all when repoID is
+// empty, up to maxEmptyTrashItems, and answers with the count left.
+func (h *TrashHandler) emptyTrash(w http.ResponseWriter, r *http.Request, store database.TrashOps, repoID, repoName string) {
 	ctx := r.Context()
-	filter := models.TrashFilter{RepositoryID: repo.ID, Page: 1, Limit: emptyTrashBatch}
+	filter := models.TrashFilter{RepositoryID: repoID, Page: 1, Limit: emptyTrashBatch}
 	purged := 0
 
 	for purged < maxEmptyTrashItems && ctx.Err() == nil {
@@ -452,7 +478,7 @@ func (h *TrashHandler) handleEmptyRepo(w http.ResponseWriter, r *http.Request) {
 
 		items, _, err := store.ListTrash(ctx, filter)
 		if err != nil {
-			h.log.Errorw("empty trash: list failed", "repository", repo.Name, "error", err)
+			h.log.Errorw("empty trash: list failed", "repository", repoName, "error", err)
 			writeError(w, http.StatusInternalServerError, "internal_error", "database error")
 
 			return
@@ -471,9 +497,9 @@ func (h *TrashHandler) handleEmptyRepo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	_, remaining, err := store.ListTrash(ctx, models.TrashFilter{RepositoryID: repo.ID, Page: 1, Limit: 1})
+	_, remaining, err := store.ListTrash(ctx, models.TrashFilter{RepositoryID: repoID, Page: 1, Limit: 1})
 	if err != nil {
-		h.log.Errorw("empty trash: count failed", "repository", repo.Name, "error", err)
+		h.log.Errorw("empty trash: count failed", "repository", repoName, "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
 
 		return
