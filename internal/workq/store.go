@@ -44,7 +44,19 @@ func NewStore(db *sql.DB) *Store { return &Store{db: db} }
 // Put records a request for (kind, key), refreshing the one already there. The
 // payload is JSON or nil.
 func (s *Store) Put(ctx context.Context, kind, key string, payload []byte) error {
-	_, err := s.db.ExecContext(ctx, `
+	return put(ctx, s.db, kind, key, payload)
+}
+
+// PutTx is Store.Put as part of tx: the request exists only if tx commits.
+func PutTx(ctx context.Context, tx *sql.Tx, kind, key string, payload []byte) error {
+	return put(ctx, tx, kind, key, payload)
+}
+
+func put(ctx context.Context, db interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}, kind, key string, payload []byte,
+) error {
+	_, err := db.ExecContext(ctx, `
 		INSERT INTO worker_requests (kind, key, payload)
 		VALUES ($1, $2, $3)
 		ON CONFLICT (kind, key) DO UPDATE

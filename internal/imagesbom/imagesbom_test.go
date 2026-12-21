@@ -17,8 +17,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/sbom"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
@@ -237,7 +239,7 @@ func (f *fakeBlobs) Get(_ context.Context, id string) (io.ReadCloser, error) {
 
 	b, ok := f.data[id]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, fmt.Errorf("%w: %s", storage.ErrBlobNotFound, id)
 	}
 
 	return io.NopCloser(bytes.NewReader(b)), nil
@@ -364,6 +366,52 @@ func TestReaderWithoutSBOM(t *testing.T) {
 
 	if _, err := rd.Components(t.Context(), "r1", subject); !errors.Is(err, ErrNoSBOM) {
 		t.Fatalf("err = %v, want ErrNoSBOM", err)
+	}
+}
+
+// getBlobs answers every Get with get.
+type getBlobs struct {
+	storage.BlobStore
+
+	get func() (io.ReadCloser, error)
+}
+
+func (b getBlobs) Get(context.Context, string) (io.ReadCloser, error) { return b.get() }
+
+// A stored document that does not decode, or whose blob is gone, is unreadable
+// for good; one the storage failed to deliver, at once or halfway, is not.
+func TestReaderTellsADamagedSBOMFromAStorageFailure(t *testing.T) {
+	outage := errors.New("storage outage")
+	content := func(r io.Reader) func() (io.ReadCloser, error) {
+		return func() (io.ReadCloser, error) { return io.NopCloser(r), nil }
+	}
+	fails := func(err error) func() (io.ReadCloser, error) {
+		return func() (io.ReadCloser, error) { return nil, err }
+	}
+
+	for _, tt := range []struct {
+		name       string
+		get        func() (io.ReadCloser, error)
+		unreadable bool
+	}{
+		{"not a document", content(strings.NewReader("damaged")), true},
+		{"a document cut short", content(strings.NewReader(spdxDoc[:len(spdxDoc)/2])), true},
+		{"the blob is gone", fails(fmt.Errorf("%w: x", storage.ErrBlobNotFound)), true},
+		{"the cache is unavailable", fails(fmt.Errorf("%w: %w", storage.ErrBlobNotFound, storage.ErrGitHubCacheUnavailable)), false},
+		{"the storage is down", fails(outage), false},
+		{"the read fails at once", content(iotest.ErrReader(outage)), false},
+		{"the read fails halfway", content(io.MultiReader(strings.NewReader(spdxDoc[:len(spdxDoc)/2]), iotest.ErrReader(outage))), false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			reports := &fakeReports{reports: []*models.SBOMReport{
+				{RepositoryID: "r1", ArtifactID: ArtifactID(subject), Format: "spdx-json", BlobSHA256: "x"},
+			}}
+
+			_, err := NewReader(reports, getBlobs{get: tt.get}).Components(t.Context(), "r1", subject)
+			if err == nil || errors.Is(err, sbom.ErrUnreadable) != tt.unreadable {
+				t.Fatalf("err = %v, want one that is ErrUnreadable: %t", err, tt.unreadable)
+			}
+		})
 	}
 }
 

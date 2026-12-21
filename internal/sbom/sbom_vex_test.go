@@ -25,14 +25,19 @@ type fakeDB struct {
 	vulns []*models.VulnScanResult
 	stmts []*models.VEXStatement
 	comps []*models.Component
+	held  bool // another scan than vuln holds the artifact
 }
 
 func (f *fakeDB) GetLicenseScanResult(context.Context, string, string) (*models.LicenseScanResult, error) {
 	return f.lic, nil
 }
 
-func (f *fakeDB) GetVulnScanResult(context.Context, string, string) (*models.VulnScanResult, error) {
+func (f *fakeDB) GetFinishedVulnScanResult(context.Context, string, string) (*models.VulnScanResult, error) {
 	return f.vuln, nil
+}
+
+func (f *fakeDB) HasVulnQuarantine(context.Context, string, string) (bool, error) {
+	return f.held || f.vuln != nil && f.vuln.Quarantined, nil
 }
 
 func (f *fakeDB) ListVulnScanResults(context.Context, string, bool) ([]*models.VulnScanResult, error) {
@@ -73,6 +78,50 @@ var testVuln = models.Vulnerability{
 
 func newFakeGen(db *fakeDB) *Generator {
 	return NewGenerator(db, nil).WithToolVersion("9.9.9")
+}
+
+// A repository document carries the scan of an artifact that finished last, as
+// the document of that artifact does, not the one created last.
+func TestVEXInputsUseTheScanThatFinishedLast(t *testing.T) {
+	newerRow, olderRow, undated := scanned(), scanned(testVuln), scanned()
+	finished := newerRow.ScannedAt.Add(time.Hour)
+	newerRow.Scanner, olderRow.ScannedAt, undated.ScannedAt = "trivy", &finished, nil
+
+	// The list is in creation order, newest first.
+	gen := newFakeGen(&fakeDB{vulns: []*models.VulnScanResult{undated, newerRow, olderRow}})
+
+	all, err := gen.VEXInputs(context.Background(), "r", "npm")
+	if err != nil || len(all) != 1 || all[0].Scan != olderRow {
+		t.Fatalf("inputs = %+v, %v; want the scan that finished last", all, err)
+	}
+}
+
+// The quarantine of any scanner's scan marks the documents, not only that of the
+// scan whose findings they carry.
+func TestQuarantineOfAnotherScanMarksTheExports(t *testing.T) {
+	ctx := context.Background()
+	rescanning := scanned()
+	rescanning.ScanStatus, rescanning.Scanner, rescanning.Quarantined = "scanning", "trivy", true
+
+	gen := newFakeGen(&fakeDB{
+		vuln: scanned(testVuln), held: true,
+		vulns: []*models.VulnScanResult{scanned(testVuln), rescanning},
+	})
+
+	one, err := gen.VEXInput(ctx, "r", "npm", "lib@1.0.0", nil)
+	if err != nil || !one.Quarantined || one.Scan == nil || one.Scan.Scanner != "osv" {
+		t.Errorf("artifact input = %+v, %v; want quarantined with the osv findings", one, err)
+	}
+
+	all, err := gen.VEXInputs(ctx, "r", "npm")
+	if err != nil || len(all) != 1 || !all[0].Quarantined || all[0].Scan.Scanner != "osv" {
+		t.Errorf("repository inputs = %+v, %v; want one, quarantined with the osv findings", all, err)
+	}
+
+	res, err := gen.GenerateCycloneDX(ctx, "r", "lib@1.0.0", "npm", nil, "1.6")
+	if err != nil || !strings.Contains(string(res.Body), "openartifact:quarantined") {
+		t.Errorf("CycloneDX lacks the quarantine marker (%v)", err)
+	}
 }
 
 //nolint:gocyclo,cyclop // one scenario asserting every part of the document

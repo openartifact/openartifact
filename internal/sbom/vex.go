@@ -75,23 +75,23 @@ func (g *Generator) VEXInputs(ctx context.Context, repoID, format string) ([]*In
 		return in
 	}
 
-	// ListVulnScanResults is newest first: the first scan of an artifact is its latest.
-	scanned := map[string]struct{}{}
+	// Any scan, of any state, can hold the artifact in quarantine.
+	quarantined := map[string]bool{}
 
 	for _, vs := range scans {
+		if vs.Quarantined {
+			quarantined[vs.ArtifactID] = true
+		}
+
 		if vs.ScanStatus != "completed" && vs.ScanStatus != "partial" {
 			continue
 		}
 
-		if _, ok := scanned[vs.ArtifactID]; ok {
-			continue
+		// The scan that finished last, as GetFinishedVulnScanResult picks it for
+		// one artifact; of two that finished together the list has the newer first.
+		if in := get(vs.ArtifactID); in.Scan == nil || finishedAt(vs).After(finishedAt(in.Scan)) {
+			in.Scan = vs
 		}
-
-		scanned[vs.ArtifactID] = struct{}{}
-
-		in := get(vs.ArtifactID)
-		in.Scan = vs
-		in.Quarantined = vs.Quarantined
 	}
 
 	for _, s := range stmts {
@@ -102,6 +102,8 @@ func (g *Generator) VEXInputs(ctx context.Context, repoID, format string) ([]*In
 
 	for _, id := range order {
 		in := byID[id]
+		in.Quarantined = quarantined[id]
+
 		if len(in.Findings()) == 0 {
 			continue
 		}
@@ -114,6 +116,15 @@ func (g *Generator) VEXInputs(ctx context.Context, repoID, format string) ([]*In
 	}
 
 	return out, nil
+}
+
+// finishedAt is when the scan finished, the zero time when that is unknown.
+func finishedAt(vs *models.VulnScanResult) time.Time {
+	if vs.ScannedAt == nil {
+		return time.Time{}
+	}
+
+	return *vs.ScannedAt
 }
 
 // VEXInput returns the input of one artifact for a VEX document: its

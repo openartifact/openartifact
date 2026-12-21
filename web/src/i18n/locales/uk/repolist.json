@@ -161,6 +161,7 @@
   "rl.activity.category.settings": "Налаштування",
   "rl.activity.category.curation": "Курування",
   "rl.activity.category.federation": "Федерація",
+  "rl.activity.category.scans": "Сканування",
   "rl.activity.loadFailed": "Не вдалося завантажити активність.",
   "rl.activity.loadMoreFailed": "Не вдалося завантажити більше подій.",
   "rl.activity.loadMore": "Завантажити ще",

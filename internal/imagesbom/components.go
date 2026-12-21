@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -47,7 +48,9 @@ func (r *Reader) HasSBOM(ctx context.Context, repoID, digest string) (bool, erro
 
 // Components returns the union of the packages every SBOM report of the image
 // (named by its manifest digest) lists, without duplicates, in document order.
-// It returns ErrNoSBOM when the image has no report.
+// It returns ErrNoSBOM when the image has no report, and an error that is
+// sbom.ErrUnreadable when a stored document does not decode or its blob is gone:
+// reading again fails the same way, unlike after a storage failure.
 func (r *Reader) Components(ctx context.Context, repoID, digest string) ([]sbom.Component, error) {
 	reports, err := r.db.GetSBOMReportsByArtifact(ctx, repoID, ArtifactID(digest))
 	if err != nil {
@@ -100,15 +103,26 @@ func (r *Reader) Components(ctx context.Context, repoID, digest string) ([]sbom.
 
 func (r *Reader) read(ctx context.Context, rep *models.SBOMReport) ([]sbom.Component, error) {
 	rc, err := r.blobs.Get(ctx, rep.BlobSHA256)
+	if errors.Is(err, storage.ErrBlobNotFound) && !errors.Is(err, storage.ErrGitHubCacheUnavailable) {
+		return nil, fmt.Errorf("%w: SBOM blob: %w", sbom.ErrUnreadable, err)
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("read SBOM blob: %w", err)
 	}
 
 	defer func() { _ = rc.Close() }()
 
-	comps, truncated, err := sbom.ReadComponents(rc, rep.Format, MaxComponents)
+	src := &blobReader{r: rc}
+
+	comps, truncated, err := sbom.ReadComponents(src, rep.Format, MaxComponents)
+	if err != nil && src.err != nil {
+		// The decoder reports a failed read as a malformed document.
+		return nil, fmt.Errorf("read SBOM blob: %w", src.err)
+	}
+
 	if err != nil {
-		return nil, fmt.Errorf("read SBOM components: %w", err)
+		return nil, fmt.Errorf("%w: SBOM components: %w", sbom.ErrUnreadable, err)
 	}
 
 	if truncated {
@@ -116,4 +130,19 @@ func (r *Reader) read(ctx context.Context, rep *models.SBOMReport) ([]sbom.Compo
 	}
 
 	return comps, nil
+}
+
+// blobReader remembers the error a read of r failed with, io.EOF aside.
+type blobReader struct {
+	r   io.Reader
+	err error
+}
+
+func (b *blobReader) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) {
+		b.err = err
+	}
+
+	return n, err //nolint:wrapcheck // a reader hands its source's errors through
 }

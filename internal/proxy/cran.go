@@ -241,7 +241,7 @@ func (s *Service) cranArchiveState(ctx context.Context, repo *models.Repository,
 // listing current, and then the cached entry is the flight's result. A failed
 // refresh is logged and the caller serves the cached copy.
 func (s *Service) refreshCRANArchive(ctx context.Context, repo *models.Repository, pkg string, doc metaDoc) {
-	_, err := s.flights.do(ctx, repo.ID+"\x00"+doc.key, func() (*resolution, error) {
+	_, err := s.flights.do(ctx, flightKey(repo, doc.key), func() (*resolution, error) {
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
 		defer cancel()
 

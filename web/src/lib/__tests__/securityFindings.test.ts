@@ -93,15 +93,23 @@ describe('securityFindings', () => {
   })
 
   it('labels a finding with its package and links its Security tab', () => {
-    const f = { repository: 'npm-internal', package_name: '@acme/ui-kit', package_version: '1.1.0' }
+    const f = { repository: 'npm-internal', package_name: '@acme/ui-kit', package_version: '1.1.0', artifact_id: 'f3b1' }
     expect(findingArtifact(f)).toBe('@acme/ui-kit@1.1.0')
     expect(findingLink(f)).toBe('/repos/npm-internal/packages/@acme/ui-kit/versions/1.1.0?tab=security')
     expect(findingArtifact({ package_name: 'keys/deploy.env', package_version: '' })).toBe('keys/deploy.env')
   })
 
   it('falls back to the repository when the package is gone', () => {
-    const f = { repository: 'raw-assets', package_name: '', package_version: '' }
+    const f = { repository: 'raw-assets', package_name: '', package_version: '', artifact_id: 'f3b1' }
     expect(findingArtifact(f)).toBe('')
     expect(findingLink(f)).toBe('/repos/raw-assets?tab=security')
+  })
+
+  it('carries the digest of an image finding, as its tag can move', () => {
+    const digest = `sha256:${'a'.repeat(64)}`
+    const f = { repository: 'oci', package_name: 'oci/team/api', package_version: 'stable', artifact_id: digest }
+    const url = new URL(findingLink(f), 'http://localhost')
+    expect(url.pathname).toBe('/repos/oci/packages/oci/team/api/versions/stable')
+    expect(Object.fromEntries(url.searchParams)).toEqual({ tab: 'security', digest })
   })
 })

@@ -45,3 +45,29 @@ func TestListDockerTagIDsByDigest(t *testing.T) {
 		t.Errorf("ListDockerTagIDsByDigest = %v, want %v", got, want)
 	}
 }
+
+func TestListDockerTagsByDigest(t *testing.T) {
+	pg := newQuotaTestDB(t, 8)
+	ctx := context.Background()
+	s := newQuotaSeeder(t, pg, "tag-names", "docker")
+
+	tag := func(image, name, digest string) string {
+		return s.queryID(`INSERT INTO docker_tags (repository_id, image, name, manifest_digest)
+		        VALUES ($1, $2, $3, $4) RETURNING id`, s.repo, image, name, digest)
+	}
+
+	first := tag("app", "latest", "sha256:a")
+	second := tag("lib", "v1", "sha256:a")
+	gone := tag("app", "old", "sha256:a")
+	s.exec(`UPDATE docker_tags SET deleted_at = now() WHERE id = $1`, gone)
+
+	got, err := pg.ListDockerTagsByDigest(ctx, s.repo, "sha256:a")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(got) != 2 || got[0].ID != first || got[0].Image != "app" || got[0].Name != "latest" ||
+		got[1].ID != second || got[1].Image != "lib" || got[1].Name != "v1" {
+		t.Fatalf("ListDockerTagsByDigest = %+v, want the two live aliases in image/name order", got)
+	}
+}

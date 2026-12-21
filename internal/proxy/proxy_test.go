@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -44,11 +45,18 @@ type memDB struct {
 	entries map[string]*models.ProxyCacheEntry
 	blobs   map[string]int64
 	touches int
+	// upstreams is the current upstream of each repository a test changed
+	// (changeUpstream); the others accept every write.
+	upstreams map[string]models.ProxyUpstream
+	// cleared counts the upstream changes: a row inserted after one has another id.
+	cleared int
 }
 
 func newMemDB() *memDB {
-	return &memDB{entries: map[string]*models.ProxyCacheEntry{}, blobs: map[string]int64{}}
+	return &memDB{entries: map[string]*models.ProxyCacheEntry{}, blobs: map[string]int64{}, upstreams: map[string]models.ProxyUpstream{}}
 }
+
+var errNoEntryUpstream = errors.New("cache entry without an upstream")
 
 // testEntryID is the row id the memDB gives the cache entry of a key, as the
 // database does on insert.
@@ -96,9 +104,22 @@ func (d *memDB) UpsertProxyCacheEntry(_ context.Context, e *models.ProxyCacheEnt
 	d.mu.Lock()
 	defer d.mu.Unlock()
 
+	// The database drops an entry that does not name the repository's upstream,
+	// so one without any would never be cached.
+	if e.Upstream.URL == "" {
+		return errNoEntryUpstream
+	}
+
+	// Like the database: a write from an upstream the repository left is dropped.
+	if up, ok := d.upstreams[e.RepositoryID]; ok && up != e.Upstream {
+		return nil
+	}
+
 	cp := *e
+	cp.Upstream = models.ProxyUpstream{} // not stored
+
 	if cp.ID == "" {
-		cp.ID = testEntryID(e.CacheKey)
+		cp.ID = testEntryID(e.CacheKey) + strings.Repeat("'", d.cleared)
 		e.ID = cp.ID
 	}
 
@@ -143,6 +164,20 @@ func (d *memDB) DeleteProxyCacheEntry(_ context.Context, repoID, key string) err
 	defer d.mu.Unlock()
 
 	delete(d.entries, repoID+"|"+key)
+
+	return nil
+}
+
+// DeleteProxyCacheEntryByID fails, like the database, when ctx is over.
+func (d *memDB) DeleteProxyCacheEntryByID(ctx context.Context, id string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	maps.DeleteFunc(d.entries, func(_ string, e *models.ProxyCacheEntry) bool { return e.ID == id })
 
 	return nil
 }
@@ -595,7 +630,7 @@ func TestServe_ConcurrentMissesSingleFlight(t *testing.T) {
 		_, _ = io.WriteString(w, "shared-bytes")
 	})
 
-	key := f.repo.ID + "\x00" + "g/a/1.0/a-1.0.jar"
+	key := flightKey(f.repo, "g/a/1.0/a-1.0.jar")
 	codes := make(chan int, clients)
 	bodies := make(chan string, clients)
 

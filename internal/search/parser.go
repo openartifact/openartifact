@@ -13,7 +13,7 @@ type SearchFilter struct {
 	Repos        []string
 	SHA256Prefix string
 	// Flagged keeps the packages with a critical or high vulnerability, a secret
-	// finding or a quarantined scan result (database.FlaggedArtifactPredicate).
+	// finding or a quarantined scan result (database.FlaggedArtifactPredicate, FlaggedTagPredicate).
 	Flagged bool
 	// Projects keeps the repositories of these projects (name or slug), and
 	// ProjectRoles those of the projects where the caller's effective role is one
