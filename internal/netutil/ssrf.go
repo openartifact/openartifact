@@ -19,6 +19,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"golang.org/x/net/idna"
 )
 
 const (
@@ -260,6 +262,11 @@ func ValidateOutboundURLContextWith(ctx context.Context, raw string, private boo
 			return ErrBlockedAddress
 		}
 		return nil
+	}
+	// The transport connects to the ASCII (IDNA) form of a Unicode name, so
+	// that is the name resolved and checked here too.
+	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
+		host = ascii
 	}
 	ips, err := (&net.Resolver{}).LookupIPAddr(ctx, host)
 	if err != nil {

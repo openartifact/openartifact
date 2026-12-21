@@ -109,9 +109,14 @@ func normalizeProxyHost(host string) (string, bool) {
 	}
 
 	// A name IDNA refuses (an underscore, say) is kept as it is: it can only
-	// match an entry written the same way.
+	// match an entry written the same way. The conversion maps look-alikes
+	// (an ideographic full stop, full-width digits) onto ASCII, so its result
+	// may end in a dot or be an IP literal and is normalized again.
 	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
-		host = ascii
+		host = strings.TrimSuffix(ascii, ".")
+		if ip, err := netip.ParseAddr(host); err == nil {
+			return ip.Unmap().String(), true
+		}
 	}
 
 	return host, false

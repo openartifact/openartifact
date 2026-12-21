@@ -22,6 +22,7 @@ func TestProxyHosts_Match(t *testing.T) {
 	hosts := NewProxyHosts([]string{
 		"Registry.Corp.Example", "*.pkgs.example", ".cdn.example.", " 10.0.0.5 ", "", "[::1]",
 		"2001:4860:4860::8888", "[2001:db8:0:0:0:0:0:1]", "::ffff:192.0.2.7", "bücher.example", "*.exämple.org",
+		"mirror.example。", "*.wide.example。", "*.8.8.8",
 	})
 
 	for _, tc := range []struct {
@@ -56,6 +57,10 @@ func TestProxyHosts_Match(t *testing.T) {
 		{"IDN suffix by punycode", "a.xn--exmple-cua.org", true},
 		{"IDN suffix by unicode", "a.exämple.org", true},
 		{"IDN suffix itself", "xn--exmple-cua.org", false},
+		{"entry ending in an ideographic full stop", "mirror.example", true},
+		{"suffix ending in an ideographic full stop", "a.wide.example", true},
+		{"full-width IPv4 is an IP, not under *.8.8.8", "８.８.８.８", false},
+		{"ASCII IPv4 is not under *.8.8.8", "8.8.8.8", false},
 		{"unrelated", "example.org", false},
 		{"empty", "", false},
 	} {
