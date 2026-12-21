@@ -46,6 +46,7 @@ var (
 	errNegativeDockerGCGrace    = errors.New("workers.dockerGcGracePeriod must not be negative")
 	errRepoStatsInterval        = errors.New("workers.repoStatsInterval must be positive")
 	errNegativeStallTimeout     = errors.New("workers.proxyUpstreamStallTimeout must not be negative")
+	errBadCustomProxy           = errors.New("workers.proxyUpstreamCustomProxies entries must be http://host[:port] or https://host[:port]")
 	errBadProxyHostPattern      = errors.New("workers.proxyUpstreamProxyHosts entries must be a host name, *.domain or .domain")
 	errBadGoSumdbHost           = errors.New("workers.proxyGoSumdbHosts entries must be host names without scheme or path")
 	errNegativeDigestTTL        = errors.New("workers.proxyDockerDigestTtl must not be negative")
@@ -252,6 +253,16 @@ type WorkersConfig struct {
 	// host. Empty (the default) sends every upstream through the proxy. Has no
 	// effect while proxyUpstreamEnvProxy is false.
 	ProxyUpstreamProxyHosts []string `yaml:"proxyUpstreamProxyHosts"`
+	// ProxyUpstreamCustomProxies lists the forward proxies a global admin may
+	// pick for a single proxy repository ("custom" upstream proxy mode). An
+	// entry is http://host[:port] or https://host[:port] (a trailing "/" is
+	// tolerated; no user info, path, query or fragment). A repository's proxy
+	// URL must match an entry by scheme, host (case-insensitive) and port (the
+	// scheme's default when omitted); the list is re-checked on every fetch.
+	// A listed proxy is dialled without the address filter and resolves the
+	// upstream host itself, so its egress policy is the SSRF boundary for that
+	// repository. Empty (the default) turns the custom mode off.
+	ProxyUpstreamCustomProxies []string `yaml:"proxyUpstreamCustomProxies"`
 	// ProxyGoSumdbHosts lists the Go checksum databases that Go proxy and group
 	// repositories relay under /sumdb/<host>/ (the GOPROXY sumdb protocol). A
 	// request for any other host is 404. Each entry is a bare host name (with
@@ -1037,6 +1048,7 @@ func applyEnvOverrides(cfg *Config) {
 	overrideDuration(&cfg.Workers.ProxyUpstreamStallTimeout, "OPENARTIFACT_PROXY_UPSTREAM_STALL_TIMEOUT")
 	overrideBool(&cfg.Workers.ProxyUpstreamEnvProxy, "OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY")
 	overrideSlice(&cfg.Workers.ProxyUpstreamProxyHosts, "OPENARTIFACT_PROXY_UPSTREAM_PROXY_HOSTS")
+	overrideSlice(&cfg.Workers.ProxyUpstreamCustomProxies, "OPENARTIFACT_PROXY_UPSTREAM_CUSTOM_PROXIES")
 	overrideSlice(&cfg.Workers.ProxyGoSumdbHosts, "OPENARTIFACT_PROXY_GO_SUMDB_HOSTS")
 	overrideDuration(&cfg.Workers.DockerUploadTTL, "OPENARTIFACT_DOCKER_UPLOAD_TTL")
 	overrideString(&cfg.Workers.DockerUploadDir, "OPENARTIFACT_DOCKER_UPLOAD_DIR")
@@ -1162,6 +1174,17 @@ func (c *Config) validateProxyWorkers() error {
 	for _, h := range c.Workers.ProxyUpstreamProxyHosts {
 		if err := netutil.ValidateProxyHostPattern(h); err != nil {
 			return fmt.Errorf("%w: %q", errBadProxyHostPattern, h)
+		}
+	}
+
+	for _, p := range c.Workers.ProxyUpstreamCustomProxies {
+		if _, err := netutil.NormalizeProxyURL(p); err != nil {
+			// An entry with user info is refused; its password stays out of the error.
+			if u, perr := url.Parse(p); perr == nil {
+				p = u.Redacted()
+			}
+
+			return fmt.Errorf("%w: %q", errBadCustomProxy, p)
 		}
 	}
 

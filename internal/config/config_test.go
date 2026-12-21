@@ -1421,6 +1421,55 @@ func TestProxyUpstreamProxyHostsConfig(t *testing.T) {
 	}
 }
 
+func TestProxyUpstreamCustomProxiesConfig(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		env     string
+		want    []string
+		invalid bool
+	}{
+		{"list", " http://proxy.corp:3128 , https://p.example/,", []string{"http://proxy.corp:3128", "https://p.example/"}, false},
+		{"empty", "", nil, false},
+		{"no scheme", "proxy.corp:3128", nil, true},
+		{"socks", "socks5://proxy.corp:1080", nil, true},
+		{"userinfo", "http://u:s3cret@proxy.corp:3128", nil, true},
+		{"path", "http://proxy.corp:3128/x", nil, true},
+		{"query", "http://proxy.corp:3128/?a=b", nil, true},
+		{"fragment", "http://proxy.corp:3128#f", nil, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("OPENARTIFACT_PROXY_UPSTREAM_CUSTOM_PROXIES", tt.env)
+
+			cfg, err := Load("")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			err = cfg.Validate()
+			if tt.invalid {
+				if !errors.Is(err, errBadCustomProxy) {
+					t.Fatalf("Validate() = %v, want errBadCustomProxy", err)
+				}
+
+				// `openartifact verify` prints the error: a password stays out of it.
+				if strings.Contains(err.Error(), "s3cret") {
+					t.Errorf("Validate() = %v, which carries the password", err)
+				}
+
+				return
+			}
+
+			if err != nil {
+				t.Fatalf("Validate() = %v", err)
+			}
+
+			if got := cfg.Workers.ProxyUpstreamCustomProxies; !slices.Equal(got, tt.want) {
+				t.Errorf("proxies = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestValidate_MCPHTTPPath(t *testing.T) {
 	tests := []struct {
 		path    string

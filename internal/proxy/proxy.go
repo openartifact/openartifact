@@ -144,8 +144,15 @@ type Service struct {
 	db        ServiceStore
 	blobStore storage.BlobStore
 	client    *http.Client
-	stall     time.Duration // upstream body stall timeout, kept to rebuild client
-	envProxy  bool          // upstream fetches go through the HTTP(S)_PROXY forward proxy
+	// directClient never uses a forward proxy (upstream proxy mode "direct")
+	// and envClient sends every host through the environment's one (mode
+	// "proxy"); custom holds the per-repository clients of mode "custom".
+	directClient  *http.Client
+	envClient     *http.Client
+	custom        customClients
+	customProxies *netutil.ProxyAllowlist
+	stall         time.Duration // upstream body stall timeout, kept to rebuild client
+	envProxy      bool          // upstream fetches go through the HTTP(S)_PROXY forward proxy
 	// proxyHosts, with envProxy, limits the forward proxy to the hosts it
 	// matches (nil: all); the other hosts are fetched directly.
 	proxyHosts *netutil.ProxyHosts
@@ -227,17 +234,19 @@ var renderIDs atomic.Uint64 //nolint:gochecknoglobals // process-wide counter
 // client: blocked destination addresses are refused at dial time and on every
 // redirect hop.
 func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore) *Service {
-	client := upstreamClient(DefaultUpstreamStallTimeout, false, nil, nil)
+	client := upstreamClient(DefaultUpstreamStallTimeout, false, nil, nil, nil)
 
 	s := &Service{
-		renderID:  renderIDs.Add(1),
-		log:       log,
-		db:        db,
-		blobStore: blobStore,
-		client:    client,
-		stall:     DefaultUpstreamStallTimeout,
-		maxBody:   DefaultMaxBody,
-		maxMeta:   DefaultMaxMetadata,
+		renderID:     renderIDs.Add(1),
+		log:          log,
+		db:           db,
+		blobStore:    blobStore,
+		client:       client,
+		directClient: client,
+		envClient:    client,
+		stall:        DefaultUpstreamStallTimeout,
+		maxBody:      DefaultMaxBody,
+		maxMeta:      DefaultMaxMetadata,
 
 		maxCondaIndex: DefaultMaxCondaIndex,
 
@@ -249,12 +258,16 @@ func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore
 	return s.WithGoSumdbHosts([]string{sumdbName})
 }
 
+// upstreamClient is the client of the upstream fetches: through the
+// environment's forward proxy (envProxy, limited to hosts, nil for all), through
+// the fixed forward proxy fixed, or direct.
 func upstreamClient(
 	stall time.Duration, envProxy bool, hosts *netutil.ProxyHosts, proxyFunc func(*http.Request) (*url.URL, error),
+	fixed *url.URL,
 ) *http.Client {
 	c := netutil.NewUpstreamClient(
 		fetchTimeout, responseHeaderTimeout, stall,
-		netutil.ClientOptions{EnvProxy: envProxy, ProxyHosts: hosts, ProxyFunc: proxyFunc},
+		netutil.ClientOptions{EnvProxy: envProxy, ProxyHosts: hosts, ProxyFunc: proxyFunc, ForwardProxy: fixed},
 	)
 	c.Transport = credentialsNeedTLS{base: c.Transport}
 
@@ -287,7 +300,14 @@ func (t credentialsNeedTLS) RoundTrip(req *http.Request) (*http.Response, error)
 // resetClient rebuilds the upstream client from the service's settings and
 // hands it to the checksum database client too.
 func (s *Service) resetClient() *Service {
-	s.client = upstreamClient(s.stall, s.envProxy, s.proxyHosts, s.proxyFunc)
+	s.client = upstreamClient(s.stall, s.envProxy, s.proxyHosts, s.proxyFunc, nil)
+	s.directClient = upstreamClient(s.stall, false, nil, nil, nil)
+	s.envClient = upstreamClient(s.stall, s.envProxy, nil, s.proxyFunc, nil)
+
+	s.custom.mu.Lock()
+	clear(s.custom.m)
+	s.custom.mu.Unlock()
+
 	if s.sumdb != nil {
 		s.sumdb.client = s.client
 		s.sumdb.envProxy = s.envProxy
@@ -297,14 +317,11 @@ func (s *Service) resetClient() *Service {
 	return s
 }
 
-// validateOutbound is the outbound URL check that precedes an upstream fetch.
-// For a host that goes through a forward proxy it does not resolve the name:
-// the proxy does, and the local resolver may not know public names. A host the
-// proxy is not used for is resolved and checked here, as without a proxy.
-func (s *Service) validateOutbound(ctx context.Context, target string) error {
-	return validateOutbound(ctx, target, s.envProxy, s.proxyHosts)
-}
-
+// validateOutbound is the outbound URL check of the global proxy settings (see
+// Service.outbound for a repository's). For a host that goes through a forward
+// proxy it does not resolve the name: the proxy does, and the local resolver
+// may not know public names. A host the proxy is not used for is resolved and
+// checked here, as without a proxy.
 func validateOutbound(ctx context.Context, target string, envProxy bool, hosts *netutil.ProxyHosts) error {
 	if envProxy && viaProxy(target, hosts) {
 		return netutil.ValidateOutboundURLLiteral(target)
@@ -766,7 +783,8 @@ func outboundError(err error) error {
 
 // fetchURL is fetch for an explicit target URL.
 func (s *Service) fetchURL(ctx context.Context, repo *models.Repository, key, target string, o fetchOpts) (*models.ProxyCacheEntry, error) {
-	if verr := s.validateOutbound(ctx, target); verr != nil {
+	client, verr := s.outbound(ctx, repo, target)
+	if verr != nil {
 		s.log.Warnw("proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", verr)
 		return nil, outboundError(verr)
 	}
@@ -781,7 +799,7 @@ func (s *Service) fetchURL(ctx context.Context, repo *models.Repository, key, ta
 	}
 	defer s.fetches.Release()
 
-	resp, err := s.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		s.log.Warnw("proxy upstream request failed", "repo", repo.Name, "path", key, "error", err)
 		return nil, errUpstreamDown

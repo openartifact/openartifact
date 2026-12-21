@@ -222,6 +222,15 @@ An older binary does not refuse a database with newer migrations, because it onl
 
 Newest first. Each version starts with **What you must do**; the text below it lists the details. When you skip versions, read every section between yours and the target.
 
+### Unreleased
+
+**What you must do**
+
+Nothing. Every proxy repository keeps the `inherit` mode, so its upstream requests behave as before.
+
+- Migration `042` only adds four columns to the repositories. It waits at most 5 seconds for its lock; if that takes longer, the new version stops at startup with `migration failed`. Start it again, at a quieter moment if it happens again.
+- **Forward proxy per repository.** A global administrator can give a proxy repository its own mode (`inherit`, `direct`, `proxy` or `custom`). The new `OPENARTIFACT_PROXY_UPSTREAM_CUSTOM_PROXIES` (`workers.proxyUpstreamCustomProxies`) lists the proxy URLs that `custom` may use; empty, the default, turns `custom` off ([#601](https://github.com/openartifact/openartifact/issues/601)). See [Choosing the forward proxy per repository](../repositories/hosted-proxy-group.md#choosing-the-forward-proxy-per-repository).
+
 ### 0.30.0
 
 **What you must do**

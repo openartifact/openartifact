@@ -403,5 +403,18 @@
   "repos.trust.require.hint": "Відхиляти просування образів без перевіреного походження SLSA. Надсилання ніколи не блокується.",
   "repos.trust.reverify": "Перевірити наявні атестації знову",
   "repos.settings.skipMetadataOnlyFindings": "Пропускати знахідки лише для метаданих",
-  "repos.settings.skipMetadataOnlyFindingsHint": "Для версії, яку проксі кешував лише як .pom без jar, знахідка вразливості не записується. Уже записані знахідки таких версій закриваються."
+  "repos.settings.skipMetadataOnlyFindingsHint": "Для версії, яку проксі кешував лише як .pom без jar, знахідка вразливості не записується. Уже записані знахідки таких версій закриваються.",
+  "repos.proxy.title": "Висхідний forward-проксі",
+  "repos.proxy.mode": "Висхідний forward-проксі",
+  "repos.proxy.mode.inherit": "Успадкувати глобальне налаштування",
+  "repos.proxy.mode.direct": "Напряму (без проксі)",
+  "repos.proxy.mode.proxy": "Глобальний проксі",
+  "repos.proxy.mode.custom": "Власний проксі",
+  "repos.proxy.hint": "URL власного проксі має бути в списку дозволених сервера (workers.proxyUpstreamCustomProxies). Для глобального проксі на сервері має бути ввімкнено HTTP(S)_PROXY.",
+  "repos.proxy.adminOnly": "Змінити це може лише глобальний адміністратор.",
+  "repos.proxy.url": "URL проксі",
+  "repos.proxy.username": "Ім'я користувача проксі (необов'язково)",
+  "repos.proxy.password": "Пароль проксі (необов'язково)",
+  "repos.proxy.passwordSet": "Збережено. Залиште порожнім, щоб зберегти, якщо не змінюєте URL чи ім'я користувача.",
+  "repos.proxy.passwordDropped": "Зміна URL або імені користувача проксі видаляє збережений пароль. Введіть його знову, щоб зберегти."
 }

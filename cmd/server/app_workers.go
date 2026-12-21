@@ -146,7 +146,7 @@ func (a *app) startMetadataWorkers() {
 	// proxy members' caches.
 	w.proxySvc = proxy.NewService(log, db, a.store.served).WithDockerDigestTTL(a.cfg.Workers.ProxyDockerDigestTTL).
 		WithGoSumdbHosts(a.cfg.Workers.ProxyGoSumdbHosts).WithUpstreamEnvProxy(a.cfg.Workers.ProxyUpstreamEnvProxy).
-		WithUpstreamProxyHosts(a.cfg.Workers.ProxyUpstreamProxyHosts).
+		WithUpstreamProxyHosts(a.cfg.Workers.ProxyUpstreamProxyHosts).WithUpstreamCustomProxies(a.cfg.Workers.ProxyUpstreamCustomProxies).
 		WithUpstreamStallTimeout(a.cfg.Workers.ProxyUpstreamStallTimeout).WithCuration(db).WithDependencyRecorder(db)
 	w.groupMeta = worker.NewGroupMetadataWorker(db, blobStore, w.proxySvc, w.rpm, w.gpgKeys, log).
 		WithApkSigners(w.apkKeys).WithMetrics(reg).WithRegenLimiter(regenLimiter)

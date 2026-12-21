@@ -275,3 +275,47 @@ describe('ProxySettingsCard: keyboard focus', () => {
     w.unmount()
   })
 })
+
+describe('ProxySettingsCard: upstream forward proxy', () => {
+  it('shows the mode read-only to a delegated administrator and never sends it', async () => {
+    const w = mountCard(proxy({ upstream_proxy_mode: 'direct', permissions: { admin: true } as Repository['permissions'] }))
+    await open(w)
+    expect(input(w, 'ps-proxy-mode').element.tagName).not.toBe('SELECT')
+    expect(w.find('[data-testid="proxy-mode-readonly"]').text()).toContain('Direct')
+    const writes = serve((b) => json({ ...proxy(), ...b }))
+    await input(w, 'ps-cache-ttl').setValue('120')
+    await submit(w)
+    expect(writes[0].body).toEqual({ cache_ttl_seconds: 120 })
+  })
+
+  it('sends only the mode when it changes to something other than custom', async () => {
+    const w = mountCard(proxy({ upstream_proxy_mode: 'custom', upstream_proxy_url: 'http://px:3128', upstream_proxy_password_set: true }), { admin: true })
+    await open(w)
+    expect((input(w, 'ps-proxy-pass').element as HTMLInputElement).placeholder).not.toBe('')
+    const writes = serve((b) => json({ ...proxy(), ...b }))
+    await input(w, 'ps-proxy-mode').setValue('direct')
+    await submit(w)
+    expect(writes[0].body).toEqual({ upstream_proxy_mode: 'direct' })
+  })
+
+  it('sends the custom proxy URL and credentials, the password only when typed', async () => {
+    const w = mountCard(proxy(), { admin: true })
+    await open(w)
+    await input(w, 'ps-proxy-mode').setValue('custom')
+    expect(submitDisabled(w)).toBe(true)
+    await input(w, 'ps-proxy-url').setValue('http://px:3128')
+    await input(w, 'ps-proxy-user').setValue('bob')
+    const writes = serve((b) => json({ ...proxy(), ...b }))
+    await submit(w)
+    expect(writes[0].body).toEqual({ upstream_proxy_mode: 'custom', upstream_proxy_url: 'http://px:3128', upstream_proxy_username: 'bob' })
+  })
+
+  it('sends a typed proxy password alone for an unchanged custom proxy', async () => {
+    const w = mountCard(proxy({ upstream_proxy_mode: 'custom', upstream_proxy_url: 'http://px:3128' }), { admin: true })
+    await open(w)
+    await input(w, 'ps-proxy-pass').setValue('pw')
+    const writes = serve((b) => json({ ...proxy(), ...b }))
+    await submit(w)
+    expect(writes[0].body).toEqual({ upstream_proxy_password: 'pw' })
+  })
+})

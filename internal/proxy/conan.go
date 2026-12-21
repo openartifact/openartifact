@@ -288,7 +288,8 @@ func (s *Service) fetchConanDocument(ctx context.Context, repo *models.Repositor
 }
 
 func (s *Service) getConanDocument(ctx context.Context, repo *models.Repository, target, authz string) ([]byte, error) {
-	if verr := s.validateOutbound(ctx, target); verr != nil {
+	client, verr := s.outbound(ctx, repo, target)
+	if verr != nil {
 		s.log.Warnw("proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", verr)
 		return nil, outboundError(verr)
 	}
@@ -303,7 +304,7 @@ func (s *Service) getConanDocument(ctx context.Context, repo *models.Repository,
 	}
 	defer s.packuments.Release()
 
-	resp, err := s.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		s.log.Warnw("proxy upstream request failed", "repo", repo.Name, "error", err)
 		return nil, errUpstreamDown
@@ -406,7 +407,8 @@ func (s *Service) conanLogin(ctx context.Context, repo *models.Repository, passw
 		return "", errInternal
 	}
 
-	if verr := s.validateOutbound(ctx, target); verr != nil {
+	client, verr := s.outbound(ctx, repo, target)
+	if verr != nil {
 		s.log.Warnw("proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", verr)
 		return "", outboundError(verr)
 	}
@@ -416,7 +418,7 @@ func (s *Service) conanLogin(ctx context.Context, repo *models.Repository, passw
 		return "", err
 	}
 
-	resp, err := s.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		s.log.Warnw("proxy upstream login failed", "repo", repo.Name, "error", err)
 		return "", errUpstreamDown

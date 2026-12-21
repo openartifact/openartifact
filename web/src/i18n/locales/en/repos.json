@@ -395,5 +395,18 @@
   "repos.trust.require.hint": "Refuse to promote images without verified SLSA provenance. Pushes are never blocked.",
   "repos.trust.reverify": "Verify existing attestations again",
   "repos.settings.skipMetadataOnlyFindings": "Skip metadata-only findings",
-  "repos.settings.skipMetadataOnlyFindingsHint": "Record no vulnerability finding for a version the proxy cached only as a .pom, with no jar. Findings already recorded for such versions are closed."
+  "repos.settings.skipMetadataOnlyFindingsHint": "Record no vulnerability finding for a version the proxy cached only as a .pom, with no jar. Findings already recorded for such versions are closed.",
+  "repos.proxy.title": "Upstream forward proxy",
+  "repos.proxy.mode": "Upstream forward proxy",
+  "repos.proxy.mode.inherit": "Inherit global setting",
+  "repos.proxy.mode.direct": "Direct (no proxy)",
+  "repos.proxy.mode.proxy": "Global proxy",
+  "repos.proxy.mode.custom": "Custom proxy",
+  "repos.proxy.hint": "A custom proxy URL must be in the server's allowlist (workers.proxyUpstreamCustomProxies). Global proxy needs the server's HTTP(S)_PROXY to be enabled.",
+  "repos.proxy.adminOnly": "Only a global administrator can change this.",
+  "repos.proxy.url": "Proxy URL",
+  "repos.proxy.username": "Proxy username (optional)",
+  "repos.proxy.password": "Proxy password (optional)",
+  "repos.proxy.passwordSet": "Stored. Leave empty to keep it unless you change the URL or username.",
+  "repos.proxy.passwordDropped": "Changing the proxy URL or username removes the stored password. Type it again to keep it."
 }

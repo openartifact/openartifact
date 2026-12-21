@@ -589,6 +589,22 @@ export type Repository = {
      */
     upstream_password_set?: boolean;
     /**
+     * Proxy repos: how upstream requests reach the network (see `upstream_proxy_mode` on create).
+     */
+    upstream_proxy_mode?: 'inherit' | 'direct' | 'proxy' | 'custom';
+    /**
+     * Proxy repos, mode custom: the repository's forward proxy.
+     */
+    upstream_proxy_url?: string;
+    /**
+     * Proxy repos, mode custom: the forward proxy username.
+     */
+    upstream_proxy_username?: string;
+    /**
+     * Proxy repos, mode custom: true when a proxy password is stored. The password is write-only (`upstream_proxy_password`) and is never returned.
+     */
+    upstream_proxy_password_set?: boolean;
+    /**
      * Cache TTL in seconds
      */
     cache_ttl_seconds?: number;
@@ -4943,6 +4959,22 @@ export type PostApiV1RepositoriesData = {
          * See upstream_url: credentials need an https upstream.
          */
         upstream_password?: string;
+        /**
+         * Proxy repositories only, global administrators only (403 forbidden for a project maintainer; 400 validation_failed for another repository type). How upstream requests reach the network: inherit (default: the workers.proxyUpstreamEnvProxy and workers.proxyUpstreamProxyHosts settings), direct (never a forward proxy), proxy (HTTP_PROXY/HTTPS_PROXY/NO_PROXY for every host; needs workers.proxyUpstreamEnvProxy=true) or custom (the proxy named by upstream_proxy_url). A mode other than custom clears the proxy URL, username and password.
+         */
+        upstream_proxy_mode?: 'inherit' | 'direct' | 'proxy' | 'custom';
+        /**
+         * Mode custom only: the forward proxy, http://host[:port] or https://host[:port], which must match an entry of workers.proxyUpstreamCustomProxies (400 validation_failed otherwise). Changing it drops the stored proxy password unless upstream_proxy_password is sent again.
+         */
+        upstream_proxy_url?: string;
+        /**
+         * Mode custom only: the forward proxy username, sent as Proxy-Authorization. Changing it drops the stored proxy password unless upstream_proxy_password is sent again.
+         */
+        upstream_proxy_username?: string;
+        /**
+         * Mode custom only: the forward proxy password. Write-only: it is stored encrypted and never returned.
+         */
+        upstream_proxy_password?: string;
         cache_ttl_seconds?: number;
         negative_cache_ttl_seconds?: number;
         /**
@@ -12126,6 +12158,22 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
          * See upstream_url: credentials need an https upstream.
          */
         upstream_password?: string;
+        /**
+         * Proxy repositories only, global administrators only (403 forbidden for a project maintainer; 400 validation_failed for another repository type). How upstream requests reach the network: inherit (default: the workers.proxyUpstreamEnvProxy and workers.proxyUpstreamProxyHosts settings), direct (never a forward proxy), proxy (HTTP_PROXY/HTTPS_PROXY/NO_PROXY for every host; needs workers.proxyUpstreamEnvProxy=true) or custom (the proxy named by upstream_proxy_url). A mode other than custom clears the proxy URL, username and password.
+         */
+        upstream_proxy_mode?: 'inherit' | 'direct' | 'proxy' | 'custom';
+        /**
+         * Mode custom only: the forward proxy, http://host[:port] or https://host[:port], which must match an entry of workers.proxyUpstreamCustomProxies (400 validation_failed otherwise). Changing it drops the stored proxy password unless upstream_proxy_password is sent again.
+         */
+        upstream_proxy_url?: string;
+        /**
+         * Mode custom only: the forward proxy username, sent as Proxy-Authorization. Changing it drops the stored proxy password unless upstream_proxy_password is sent again.
+         */
+        upstream_proxy_username?: string;
+        /**
+         * Mode custom only: the forward proxy password. Write-only: it is stored encrypted and never returned.
+         */
+        upstream_proxy_password?: string;
         cache_ttl_seconds?: number;
         negative_cache_ttl_seconds?: number;
         max_stale_seconds?: number;
@@ -13418,6 +13466,22 @@ export type PatchApiV1RepositoryByNameData = {
          * See upstream_url: credentials need an https upstream.
          */
         upstream_password?: string;
+        /**
+         * Proxy repositories only, global administrators only (403 forbidden for a project maintainer; 400 validation_failed for another repository type). How upstream requests reach the network: inherit (default: the workers.proxyUpstreamEnvProxy and workers.proxyUpstreamProxyHosts settings), direct (never a forward proxy), proxy (HTTP_PROXY/HTTPS_PROXY/NO_PROXY for every host; needs workers.proxyUpstreamEnvProxy=true) or custom (the proxy named by upstream_proxy_url). A mode other than custom clears the proxy URL, username and password.
+         */
+        upstream_proxy_mode?: 'inherit' | 'direct' | 'proxy' | 'custom';
+        /**
+         * Mode custom only: the forward proxy, http://host[:port] or https://host[:port], which must match an entry of workers.proxyUpstreamCustomProxies (400 validation_failed otherwise). Changing it drops the stored proxy password unless upstream_proxy_password is sent again.
+         */
+        upstream_proxy_url?: string;
+        /**
+         * Mode custom only: the forward proxy username, sent as Proxy-Authorization. Changing it drops the stored proxy password unless upstream_proxy_password is sent again.
+         */
+        upstream_proxy_username?: string;
+        /**
+         * Mode custom only: the forward proxy password. Write-only: it is stored encrypted and never returned.
+         */
+        upstream_proxy_password?: string;
         cache_ttl_seconds?: number;
         negative_cache_ttl_seconds?: number;
         /**

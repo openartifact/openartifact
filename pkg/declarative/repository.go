@@ -5,6 +5,7 @@
 package declarative
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -58,6 +59,7 @@ var (
 //nolint:gochecknoglobals // immutable lookup table
 var repoProxyOnly = []string{
 	"upstream_url", "upstream_username", "upstream_password",
+	"upstream_proxy_mode", "upstream_proxy_url", "upstream_proxy_username", "upstream_proxy_password",
 	"cache_ttl_seconds", "negative_cache_ttl_seconds", "max_stale_seconds", "min_age_hours",
 	"curation_mode", repoFieldCuration, "retain_cached_files", "skip_metadata_only_findings",
 }
@@ -119,6 +121,10 @@ func (repositoryKind) Schema() *Field {
 		"upstream_url":                repoStrField(),
 		"upstream_username":           repoStrField(),
 		"upstream_password":           {Type: TString, Secret: true},
+		"upstream_proxy_mode":         {Type: TString, Enum: []string{"inherit", "direct", "proxy", "custom"}},
+		"upstream_proxy_url":          repoStrField(),
+		"upstream_proxy_username":     repoStrField(),
+		"upstream_proxy_password":     {Type: TString, Secret: true},
 		"cache_ttl_seconds":           repoIntField(1),
 		"negative_cache_ttl_seconds":  repoIntField(1),
 		"max_stale_seconds":           repoIntField(0),
@@ -190,6 +196,7 @@ func (repositoryKind) Validate(o *Object) []error {
 	errs = append(errs, repoValidateMembers(o)...)
 	errs = append(errs, repoValidateCleanup(o)...)
 	errs = append(errs, repoValidateCuration(o)...)
+	errs = append(errs, repoValidateUpstreamProxy(o)...)
 
 	return errs
 }
@@ -257,6 +264,39 @@ func repoValidateType(o *Object, repoType, format string) []error {
 
 	if raw := Str(o.Spec, "upstream_url"); raw != "" && !plainBaseURL(raw) {
 		add("upstream_url must be a plain http(s) base URL without credentials, query or fragment")
+	}
+
+	return errs
+}
+
+// Upstream proxy modes the declarative engine tells apart.
+const (
+	repoProxyModeInherit = "inherit"
+	repoProxyModeCustom  = "custom"
+)
+
+// repoValidateUpstreamProxy rejects the upstream_proxy_* combinations that
+// contradict each other on their own: a URL, username or password next to an
+// explicit mode other than custom. An omitted mode keeps the live one (partial
+// specs), so the fields are checked against it by the server; that a new
+// custom-mode repository names its URL is checked by Create.
+func repoValidateUpstreamProxy(o *Object) []error {
+	mode := Str(o.Spec, "upstream_proxy_mode")
+	if mode == "" || mode == repoProxyModeCustom {
+		return nil
+	}
+
+	var errs []error
+
+	for _, f := range []string{"upstream_proxy_url", "upstream_proxy_username"} {
+		if Str(o.Spec, f) != "" {
+			errs = append(errs, invalidf(errRepositoryInvalid, "%s is only valid with upstream_proxy_mode custom", f))
+		}
+	}
+
+	// The password is a secret reference until it is resolved, never a string.
+	if _, ok := o.Spec["upstream_proxy_password"]; ok {
+		errs = append(errs, invalidf(errRepositoryInvalid, "upstream_proxy_password is only valid with upstream_proxy_mode custom"))
 	}
 
 	return errs
@@ -415,6 +455,9 @@ type repoAPI struct {
 	SkipMetadataOnlyFindings bool    `json:"skip_metadata_only_findings"`
 	UpstreamURL              string  `json:"upstream_url"`
 	UpstreamUsername         string  `json:"upstream_username"`
+	UpstreamProxyMode        string  `json:"upstream_proxy_mode"`
+	UpstreamProxyURL         string  `json:"upstream_proxy_url"`
+	UpstreamProxyUsername    string  `json:"upstream_proxy_username"`
 	CacheTTLSeconds          *int    `json:"cache_ttl_seconds"`
 	NegativeCacheTTLSeconds  *int    `json:"negative_cache_ttl_seconds"`
 	MaxStaleSeconds          *int    `json:"max_stale_seconds"`
@@ -466,6 +509,15 @@ func (r *repoAPI) spec() map[string]any {
 	case repoTypeProxy:
 		s["upstream_url"] = r.UpstreamURL
 		s["upstream_username"] = r.UpstreamUsername
+
+		// The effective mode is always live (like curation_mode), so a manifest
+		// that names the default compares equal.
+		s["upstream_proxy_mode"] = cmp.Or(r.UpstreamProxyMode, repoProxyModeInherit)
+		if r.UpstreamProxyMode == repoProxyModeCustom {
+			s["upstream_proxy_url"] = r.UpstreamProxyURL
+			s["upstream_proxy_username"] = r.UpstreamProxyUsername
+		}
+
 		s["cache_ttl_seconds"] = repoNum(r.CacheTTLSeconds)
 		s["negative_cache_ttl_seconds"] = repoNum(r.NegativeCacheTTLSeconds)
 		s["max_stale_seconds"] = repoNum(r.MaxStaleSeconds)
@@ -758,6 +810,10 @@ func repoLive(ctx context.Context, c API, r *repoAPI) (*Live, error) {
 // policies and curation rules. When a follow-up step fails the repository id is still returned
 // with the error: the repository exists and a later apply completes it.
 func (repositoryKind) Create(ctx context.Context, env *Env, o *Object) (string, error) {
+	if Str(o.Spec, "upstream_proxy_mode") == repoProxyModeCustom && Str(o.Spec, "upstream_proxy_url") == "" {
+		return "", invalidf(errRepositoryInvalid, "upstream_proxy_mode custom needs upstream_proxy_url")
+	}
+
 	body := Omit(o.Spec, repoFieldQuota, repoFieldCleanup, repoFieldCuration)
 	body["name"] = o.Name
 
@@ -840,10 +896,29 @@ func (repositoryKind) Update(ctx context.Context, env *Env, live *Live, o *Objec
 }
 
 // repoCheckCredentials refuses an update the server would answer by silently
-// dropping the stored upstream password: moving a proxy to another origin or
-// username invalidates it, and the manifest cannot say it is unchanged.
+// dropping a stored password: moving a proxy to another origin or username
+// invalidates its upstream password, and changing the custom upstream proxy's
+// URL or username invalidates that proxy's password; the manifest cannot say
+// the password is unchanged.
 func repoCheckCredentials(live *Live, o *Object, scalar []Change) error {
-	if _, managed := o.Spec["upstream_password"]; !managed {
+	if err := repoCheckPassword(live, o, scalar, "upstream_password", "upstream_username", "upstream_url", repoSameOrigin); err != nil {
+		return err
+	}
+
+	return repoCheckPassword(live, o, scalar, "upstream_proxy_password", "upstream_proxy_username", "upstream_proxy_url",
+		func(a, b string) bool { return a == b })
+}
+
+// repoCheckPassword is repoCheckCredentials for one password: sameTarget says
+// whether two values of urlKey keep it valid.
+func repoCheckPassword(
+	live *Live,
+	o *Object,
+	scalar []Change,
+	passwordKey, usernameKey, urlKey string,
+	sameTarget func(a, b string) bool,
+) error {
+	if _, managed := o.Spec[passwordKey]; !managed {
 		return nil
 	}
 
@@ -851,12 +926,12 @@ func repoCheckCredentials(live *Live, o *Object, scalar []Change) error {
 
 	for _, c := range scalar {
 		switch c.Path {
-		case "upstream_password":
+		case passwordKey:
 			return nil
-		case "upstream_username":
+		case usernameKey:
 			retarget = true
-		case "upstream_url":
-			if !repoSameOrigin(Str(live.Spec, "upstream_url"), fmt.Sprint(c.New)) {
+		case urlKey:
+			if !sameTarget(Str(live.Spec, urlKey), fmt.Sprint(c.New)) {
 				retarget = true
 			}
 		}
@@ -864,9 +939,9 @@ func repoCheckCredentials(live *Live, o *Object, scalar []Change) error {
 
 	if retarget {
 		return fmt.Errorf(
-			"update repository %q: changing upstream_url origin or upstream_username makes the server drop the stored "+
-				"upstream_password; re-run with --force-secrets to send it again: %w",
-			live.Key,
+			"update repository %q: changing %s or %s makes the server drop the stored "+
+				"%s; re-run with --force-secrets to send it again: %w",
+			live.Key, urlKey, usernameKey, passwordKey,
 			errRepositoryInvalid,
 		)
 	}

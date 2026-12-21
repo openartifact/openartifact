@@ -771,7 +771,8 @@ func (c *hfCall) fetchMeta(sha string) fetchFunc {
 		s, repo := c.s, c.repo
 		target := c.fileURL(repo.UpstreamURL, sha, c.req.path)
 
-		if verr := s.validateOutbound(fctx, target); verr != nil {
+		client, verr := s.outbound(fctx, repo, target)
+		if verr != nil {
 			s.log.Warnw("proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", verr)
 			return nil, outboundError(verr)
 		}
@@ -788,10 +789,10 @@ func (c *hfCall) fetchMeta(sha string) fetchFunc {
 		}
 		defer s.fetches.Release()
 
-		client := *s.client
-		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		hc := *client
+		hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
-		resp, err := client.Do(req)
+		resp, err := hc.Do(req)
 		if err != nil {
 			s.log.Warnw("proxy upstream request failed", "repo", repo.Name, "path", key, "error", err)
 			return nil, errUpstreamDown

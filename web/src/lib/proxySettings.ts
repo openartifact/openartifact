@@ -10,6 +10,7 @@ import type { Repository } from '../api/repositories'
 import { formatDuration } from './duration'
 import { formatNumber } from './intl'
 import { t, tp } from '../i18n'
+import { modeOf, type UpstreamProxyFields, type UpstreamProxyMode } from './upstreamProxy'
 
 /** Server defaults and ceilings of the numeric fields (seconds, hours for the minimum age). */
 export const PROXY_LIMITS = {
@@ -28,6 +29,12 @@ export interface ProxyForm {
   passwordMode: PasswordMode
   /** Write-only; only read while `passwordMode` is 'replace'. */
   upstreamPassword: string
+  /** Upstream forward proxy (global administrators); URL, username and password only matter for 'custom'. */
+  proxyMode: UpstreamProxyMode
+  proxyUrl: string
+  proxyUsername: string
+  /** Write-only; sent only when typed. */
+  proxyPassword: string
   /** Seconds as typed; '' is the server default. */
   cacheTtl: string
   negativeCacheTtl: string
@@ -42,6 +49,9 @@ export type ProxyField =
   | 'upstream_url'
   | 'upstream_username'
   | 'upstream_password'
+  | 'upstream_proxy_url'
+  | 'upstream_proxy_username'
+  | 'upstream_proxy_password'
   | 'cache_ttl_seconds'
   | 'negative_cache_ttl_seconds'
   | 'max_stale_seconds'
@@ -57,6 +67,10 @@ export function proxyFormFrom(repo: Repository): ProxyForm {
     upstreamUsername: repo.upstream_username ?? '',
     passwordMode: 'keep',
     upstreamPassword: '',
+    proxyMode: modeOf(repo.upstream_proxy_mode),
+    proxyUrl: repo.upstream_proxy_url ?? '',
+    proxyUsername: repo.upstream_proxy_username ?? '',
+    proxyPassword: '',
     cacheTtl: num(repo.cache_ttl_seconds),
     negativeCacheTtl: num(repo.negative_cache_ttl_seconds),
     maxStale: num(repo.max_stale_seconds),
@@ -109,8 +123,9 @@ export function upstreamUrlError(raw: string): string {
 }
 
 /** Client-side errors per field; empty when the form can be sent. */
-export function validateProxyForm(form: ProxyForm): ProxyErrors {
+export function validateProxyForm(form: ProxyForm, canProxy = false): ProxyErrors {
   const errors: ProxyErrors = {}
+  if (canProxy && form.proxyMode === 'custom' && form.proxyUrl.trim() === '') errors.upstream_proxy_url = t('repoDetail.proxy.error.urlRequired')
   const url = upstreamUrlError(form.upstreamUrl)
   if (url) errors.upstream_url = url
   const cache = secondsError(form.cacheTtl, 'cacheTtl')
@@ -146,16 +161,26 @@ export function dropsStoredPassword(form: ProxyForm, repo: Repository): boolean 
   return originOf(form.upstreamUrl) !== originOf(repo.upstream_url ?? '') || form.upstreamUsername !== (repo.upstream_username ?? '')
 }
 
+/**
+ * The stored forward-proxy password is dropped on save: the custom proxy URL or username changed and no
+ * password was typed (the server drops a password set for another proxy or user).
+ */
+export function dropsStoredProxyPassword(form: ProxyForm, repo: Repository): boolean {
+  if (!repo.upstream_proxy_password_set || form.proxyMode !== 'custom' || form.proxyPassword !== '') return false
+  return form.proxyUrl.trim().replace(/\/$/, '') !== (repo.upstream_proxy_url ?? '') || form.proxyUsername !== (repo.upstream_proxy_username ?? '')
+}
+
 export type ProxyPatch = Partial<Pick<Repository, 'upstream_url' | 'upstream_username' | 'cache_ttl_seconds' | 'negative_cache_ttl_seconds' | 'max_stale_seconds' | 'min_age_hours' | 'blocked'>> & {
   upstream_password?: string
-}
+} & UpstreamProxyFields
 
 /**
  * Body of the PATCH: only the fields that differ from the repository, so an untouched field is never
  * rewritten (and a maintainer who does not touch `blocked` never sends it). An empty TTL is sent as the
- * server default, an empty minimum age as 0; `blocked` only when `canBlock`.
+ * server default, an empty minimum age as 0; `blocked` only when `canBlock`; the forward proxy fields only when `canProxy` (global
+ * administrators: a delegated admin sending them gets a 403), and only the mode unless it is 'custom'.
  */
-export function buildProxyPatch(form: ProxyForm, repo: Repository, canBlock: boolean): ProxyPatch {
+export function buildProxyPatch(form: ProxyForm, repo: Repository, canBlock: boolean, canProxy = false): ProxyPatch {
   const patch: ProxyPatch = {}
   const url = form.upstreamUrl.trim()
   if (url !== (repo.upstream_url ?? '')) patch.upstream_url = url
@@ -174,6 +199,19 @@ export function buildProxyPatch(form: ProxyForm, repo: Repository, canBlock: boo
 
   if (form.passwordMode === 'replace') patch.upstream_password = form.upstreamPassword
   else if (form.passwordMode === 'clear' && repo.upstream_password_set) patch.upstream_password = ''
+
+  if (canProxy) {
+    const was = modeOf(repo.upstream_proxy_mode)
+    if (form.proxyMode !== was) patch.upstream_proxy_mode = form.proxyMode
+    if (form.proxyMode === 'custom') {
+      const proxyUrl = form.proxyUrl.trim()
+      if (proxyUrl !== (repo.upstream_proxy_url ?? '')) patch.upstream_proxy_url = proxyUrl
+      if (form.proxyUsername !== (repo.upstream_proxy_username ?? '')) patch.upstream_proxy_username = form.proxyUsername
+      if (form.proxyPassword !== '') patch.upstream_proxy_password = form.proxyPassword
+      // Selecting custom needs the URL whatever the form holds already.
+      if (patch.upstream_proxy_mode && patch.upstream_proxy_url === undefined) patch.upstream_proxy_url = proxyUrl
+    }
+  }
   return patch
 }
 
@@ -181,6 +219,9 @@ const FIELDS: readonly ProxyField[] = [
   'upstream_url',
   'upstream_username',
   'upstream_password',
+  'upstream_proxy_url',
+  'upstream_proxy_username',
+  'upstream_proxy_password',
   'cache_ttl_seconds',
   'negative_cache_ttl_seconds',
   'max_stale_seconds',

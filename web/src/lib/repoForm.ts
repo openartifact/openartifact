@@ -13,6 +13,7 @@ import { toBytes, splitBytes, formatBytes, type SizeUnit } from './quota'
 import { parseRetentionInput } from './trash'
 import { federationAvailable, groupDeployAvailable, type RepoType } from './repoTypes'
 import { t, tp, tpn } from '../i18n'
+import type { UpstreamProxyFields, UpstreamProxyMode } from './upstreamProxy'
 
 export interface RepoForm {
   name: string
@@ -26,6 +27,11 @@ export interface RepoForm {
   upstreamUsername: string
   /** Write-only: empty keeps the stored secret on update. */
   upstreamPassword: string
+  /** Upstream forward proxy (global administrators; custom mode carries the URL and credentials). */
+  proxyMode: UpstreamProxyMode
+  proxyUrl: string
+  proxyUsername: string
+  proxyPassword: string
   /** Ordered member repository names (group). */
   members: string[]
   /** Hosted member a publish through the group is served by (group); '' is none. */
@@ -66,6 +72,10 @@ export function emptyRepoForm(overrides: Partial<RepoForm> = {}): RepoForm {
     upstreamUrl: '',
     upstreamUsername: '',
     upstreamPassword: '',
+    proxyMode: 'inherit',
+    proxyUrl: '',
+    proxyUsername: '',
+    proxyPassword: '',
     members: [],
     deployTarget: '',
     retentionDays: '',
@@ -138,10 +148,11 @@ export function formValid(form: RepoForm, prefix: string, upstreamRequired: bool
   if (retentionError(form.retentionDays) !== '') return false
   if (form.quotaValue !== '' && !(Number(form.quotaValue) >= 0)) return false
   if (form.type === 'proxy' && upstreamRequired && form.upstreamUrl.trim() === '') return false
+  if (form.type === 'proxy' && form.proxyMode === 'custom' && form.proxyUrl.trim() === '') return false
   return true
 }
 
-type CreateBody = Partial<Repository> & { upstream_password?: string }
+type CreateBody = Partial<Repository> & { upstream_password?: string } & UpstreamProxyFields
 
 /** Body of POST /repositories (and of the project-scoped create). */
 export function buildCreateBody(form: RepoForm, ctx: { isAdmin: boolean }): CreateBody {
@@ -167,6 +178,17 @@ export function buildCreateBody(form: RepoForm, ctx: { isAdmin: boolean }): Crea
           upstream_username: form.upstreamUsername || undefined,
           upstream_password: form.upstreamPassword || undefined,
         }
+      : {}),
+    // Global administrators only: a delegated actor sending these gets a 403.
+    ...(form.type === 'proxy' && ctx.isAdmin && form.proxyMode !== 'inherit'
+      ? form.proxyMode === 'custom'
+        ? {
+            upstream_proxy_mode: 'custom' as const,
+            upstream_proxy_url: form.proxyUrl.trim(),
+            upstream_proxy_username: form.proxyUsername || undefined,
+            upstream_proxy_password: form.proxyPassword || undefined,
+          }
+        : { upstream_proxy_mode: form.proxyMode }
       : {}),
     ...(form.type === 'group' ? { member_repos: form.members } : {}),
     ...(form.type === 'group' && groupDeployAvailable(form.format) && form.deployTarget !== '' ? { deploy_target: form.deployTarget } : {}),

@@ -137,11 +137,18 @@ type RepositoryResponse struct {
 	UpstreamUsername string `json:"upstream_username,omitempty"`
 	// UpstreamPasswordSet says a password is stored for the upstream. The
 	// password itself is write-only: no response ever carries it.
-	UpstreamPasswordSet     bool `json:"upstream_password_set,omitempty"`
-	CacheTTLSeconds         *int `json:"cache_ttl_seconds,omitempty"`
-	NegativeCacheTTLSeconds *int `json:"negative_cache_ttl_seconds,omitempty"`
-	MaxStaleSeconds         *int `json:"max_stale_seconds,omitempty"`
-	MinAgeHours             *int `json:"min_age_hours,omitempty"`
+	UpstreamPasswordSet bool `json:"upstream_password_set,omitempty"`
+	// UpstreamProxyMode is how upstream requests reach the network: inherit
+	// (the global settings), direct, proxy (the process-wide HTTP(S)_PROXY) or
+	// custom (the proxy below). The proxy password is write-only too.
+	UpstreamProxyMode        string `json:"upstream_proxy_mode,omitempty"`
+	UpstreamProxyURL         string `json:"upstream_proxy_url,omitempty"`
+	UpstreamProxyUsername    string `json:"upstream_proxy_username,omitempty"`
+	UpstreamProxyPasswordSet bool   `json:"upstream_proxy_password_set,omitempty"`
+	CacheTTLSeconds          *int   `json:"cache_ttl_seconds,omitempty"`
+	NegativeCacheTTLSeconds  *int   `json:"negative_cache_ttl_seconds,omitempty"`
+	MaxStaleSeconds          *int   `json:"max_stale_seconds,omitempty"`
+	MinAgeHours              *int   `json:"min_age_hours,omitempty"`
 	// CurationMode: "off", "denylist" or "allowlist" (see CurationRuleResponse).
 	CurationMode *string `json:"curation_mode,omitempty"`
 }

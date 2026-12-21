@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'bun:test'
 import type { Repository } from '../../api/repositories'
-import { buildProxyPatch, dropsStoredPassword, effectiveSeconds, fieldOfServerError, proxyFormFrom, validateProxyForm } from '../proxySettings'
+import { buildProxyPatch, dropsStoredPassword, dropsStoredProxyPassword, effectiveSeconds, fieldOfServerError, proxyFormFrom, validateProxyForm } from '../proxySettings'
 
 const repo = (over: Partial<Repository> = {}): Repository =>
   ({
@@ -125,6 +125,28 @@ describe('dropsStoredPassword', () => {
     expect(dropsStoredPassword({ ...form, passwordMode: 'replace' }, stored)).toBe(false)
     expect(dropsStoredPassword({ ...form, passwordMode: 'clear' }, stored)).toBe(false)
     expect(dropsStoredPassword(form, repo())).toBe(false)
+  })
+})
+
+describe('dropsStoredProxyPassword', () => {
+  const stored = repo({
+    upstream_proxy_mode: 'custom', upstream_proxy_url: 'https://proxy.corp.example:3129',
+    upstream_proxy_username: 'svc', upstream_proxy_password_set: true,
+  })
+
+  it('warns when the proxy URL or username changes without a new password', () => {
+    const form = proxyFormFrom(stored)
+    expect(dropsStoredProxyPassword(form, stored)).toBe(false)
+    expect(dropsStoredProxyPassword({ ...form, proxyUrl: 'https://proxy.corp.example:3129/' }, stored)).toBe(false)
+    expect(dropsStoredProxyPassword({ ...form, proxyUrl: 'https://other.corp.example:3129' }, stored)).toBe(true)
+    expect(dropsStoredProxyPassword({ ...form, proxyUsername: 'other' }, stored)).toBe(true)
+  })
+
+  it('does not warn when a password is typed, the mode leaves custom, or none is stored', () => {
+    const form = { ...proxyFormFrom(stored), proxyUsername: 'other' }
+    expect(dropsStoredProxyPassword({ ...form, proxyPassword: 'fresh' }, stored)).toBe(false)
+    expect(dropsStoredProxyPassword({ ...form, proxyMode: 'direct' }, stored)).toBe(false)
+    expect(dropsStoredProxyPassword(form, { ...stored, upstream_proxy_password_set: false })).toBe(false)
   })
 })
 

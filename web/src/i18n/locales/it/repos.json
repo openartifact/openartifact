@@ -395,5 +395,18 @@
   "repos.trust.require.hint": "Rifiuta la promozione di immagini senza provenance SLSA verificata. I push non vengono mai bloccati.",
   "repos.trust.reverify": "Verifica di nuovo le attestazioni esistenti",
   "repos.settings.skipMetadataOnlyFindings": "Ignora i risultati solo metadati",
-  "repos.settings.skipMetadataOnlyFindingsHint": "Non registra alcun risultato di vulnerabilità per una versione che il proxy ha messo in cache solo come .pom, senza jar. I risultati già registrati per tali versioni vengono chiusi."
+  "repos.settings.skipMetadataOnlyFindingsHint": "Non registra alcun risultato di vulnerabilità per una versione che il proxy ha messo in cache solo come .pom, senza jar. I risultati già registrati per tali versioni vengono chiusi.",
+  "repos.proxy.title": "Proxy di inoltro upstream",
+  "repos.proxy.mode": "Proxy di inoltro upstream",
+  "repos.proxy.mode.inherit": "Eredita l'impostazione globale",
+  "repos.proxy.mode.direct": "Diretto (nessun proxy)",
+  "repos.proxy.mode.proxy": "Proxy globale",
+  "repos.proxy.mode.custom": "Proxy personalizzato",
+  "repos.proxy.hint": "L'URL di un proxy personalizzato deve essere nella allowlist del server (workers.proxyUpstreamCustomProxies). Il proxy globale richiede HTTP(S)_PROXY abilitato sul server.",
+  "repos.proxy.adminOnly": "Solo un amministratore globale può modificarlo.",
+  "repos.proxy.url": "URL del proxy",
+  "repos.proxy.username": "Nome utente del proxy (facoltativo)",
+  "repos.proxy.password": "Password del proxy (facoltativa)",
+  "repos.proxy.passwordSet": "Salvata. Lascia vuoto per mantenerla, salvo che tu cambi URL o nome utente.",
+  "repos.proxy.passwordDropped": "Modificando l'URL o il nome utente del proxy la password salvata viene rimossa. Digitala di nuovo per mantenerla."
 }

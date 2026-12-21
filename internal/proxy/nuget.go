@@ -695,7 +695,8 @@ func verifyNupkg(spool io.ReadSeeker, digest pkgnuget.Digest) error {
 // fetchNuGetDocument GETs a small JSON document without caching it (catalog
 // entries, search results) and returns it decompressed.
 func (s *Service) fetchNuGetDocument(ctx context.Context, repo *models.Repository, target string) ([]byte, error) {
-	if verr := s.validateOutbound(ctx, target); verr != nil {
+	client, verr := s.outbound(ctx, repo, target)
+	if verr != nil {
 		s.log.Warnw("proxy upstream rejected by outbound URL policy", "repo", repo.Name, "error", verr)
 		return nil, outboundError(verr)
 	}
@@ -708,7 +709,7 @@ func (s *Service) fetchNuGetDocument(ctx context.Context, repo *models.Repositor
 		return nil, err
 	}
 
-	resp, err := s.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		s.log.Warnw("proxy upstream request failed", "repo", repo.Name, "error", err)
 		return nil, errUpstreamDown

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 30d8ad8c88533ae7aa2546caeaaf1b99435ef2961f9d4627971bfbe73adb1b54 -->
+<!-- English source sha256: fdd67fe5d5ca521c6e40a63944ca56a47e9fad1ede05f88c605c1e8a28dd2a91 -->
 
 # 升级
 
@@ -222,6 +222,15 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 ## 版本说明
 
 最新的在前。每个版本以 **必须做的事** 开头；其下的文字列出细节。跳过版本时，读你当前版本与目标版本之间的每一节。
+
+### 未发布
+
+**必须做的事**
+
+无。所有代理仓库都保持 `inherit` 模式,所以它们的上游请求与之前一样。
+
+- 迁移 `042` 只是给仓库表加四列。它最多等待 5 秒获取锁;如果超过这个时间,新版本会在启动时以 `migration failed` 停止。请再次启动,如果再次发生,请在更空闲的时候启动。
+- **按仓库设置正向代理。** 全局管理员可以给代理仓库设置自己的模式(`inherit`、`direct`、`proxy` 或 `custom`)。新增的 `OPENARTIFACT_PROXY_UPSTREAM_CUSTOM_PROXIES`(`workers.proxyUpstreamCustomProxies`)列出 `custom` 可以使用的代理 URL;为空(默认)则关闭 `custom`([#601](https://github.com/openartifact/openartifact/issues/601))。见[按仓库选择正向代理](../repositories/hosted-proxy-group.md#按仓库选择正向代理)。
 
 ### 0.30.0
 

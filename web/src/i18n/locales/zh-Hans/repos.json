@@ -391,5 +391,18 @@
   "repos.trust.require.hint": "拒绝晋升没有已验证 SLSA 来源证明的镜像。推送不会被阻止。",
   "repos.trust.reverify": "重新验证现有证明",
   "repos.settings.skipMetadataOnlyFindings": "跳过仅含元数据的发现",
-  "repos.settings.skipMetadataOnlyFindingsHint": "对于代理仅缓存了 .pom 而没有 jar 的版本,不记录漏洞发现。此类版本已记录的发现会被关闭。"
+  "repos.settings.skipMetadataOnlyFindingsHint": "对于代理仅缓存了 .pom 而没有 jar 的版本,不记录漏洞发现。此类版本已记录的发现会被关闭。",
+  "repos.proxy.title": "上游正向代理",
+  "repos.proxy.mode": "上游正向代理",
+  "repos.proxy.mode.inherit": "继承全局设置",
+  "repos.proxy.mode.direct": "直连(不使用代理)",
+  "repos.proxy.mode.proxy": "全局代理",
+  "repos.proxy.mode.custom": "自定义代理",
+  "repos.proxy.hint": "自定义代理的 URL 必须在服务器的允许列表(workers.proxyUpstreamCustomProxies)中。全局代理需要服务器启用 HTTP(S)_PROXY。",
+  "repos.proxy.adminOnly": "只有全局管理员可以修改。",
+  "repos.proxy.url": "代理 URL",
+  "repos.proxy.username": "代理用户名(可选)",
+  "repos.proxy.password": "代理密码(可选)",
+  "repos.proxy.passwordSet": "已保存。留空即保留,除非你更改了 URL 或用户名。",
+  "repos.proxy.passwordDropped": "更改代理 URL 或用户名会移除已保存的密码。请重新输入以保留它。"
 }

@@ -36,6 +36,21 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     </fieldset>
 
     <fieldset class="space-y-3">
+      <legend class="text-sm font-semibold text-foreground">{{ t('repos.proxy.title') }}</legend>
+      <UpstreamProxyFields
+        v-model:mode="form.proxyMode"
+        v-model:url="form.proxyUrl"
+        v-model:username="form.proxyUsername"
+        v-model:password="form.proxyPassword"
+        :editable="canProxy"
+        :password-set="repo.upstream_proxy_password_set === true && !droppingProxyPassword"
+        :errors="{ url: errorOf('upstream_proxy_url'), password: errorOf('upstream_proxy_password') }"
+        id-prefix="ps"
+      />
+      <p v-if="droppingProxyPassword" role="status" class="text-xs text-warning" data-testid="proxy-password-drop">{{ t('repos.proxy.passwordDropped') }}</p>
+    </fieldset>
+
+    <fieldset class="space-y-3">
       <legend class="text-sm font-semibold text-foreground">{{ t('repoDetail.proxy.caching') }}</legend>
       <div class="grid gap-3 sm:grid-cols-2">
         <FormField :label="t('repoDetail.proxy.cacheTtl')" id="ps-cache-ttl" :error="errorOf('cache_ttl_seconds')" :hint="secondsHint('cacheTtl')">
@@ -75,6 +90,7 @@ import { computed, reactive, ref, watch } from 'vue'
 import AppButton from '../AppButton.vue'
 import AppToggle from '../AppToggle.vue'
 import FormField from '../FormField.vue'
+import UpstreamProxyFields from './UpstreamProxyFields.vue'
 import SegmentedControl from '../ui/SegmentedControl.vue'
 import { updateRepository, type Repository } from '../../api/repositories'
 import { formatDuration } from '../../lib/duration'
@@ -82,6 +98,7 @@ import { INPUT_CLASS, MONO_INPUT_CLASS } from '../../lib/formClasses'
 import {
   buildProxyPatch,
   dropsStoredPassword,
+  dropsStoredProxyPassword,
   effectiveSeconds,
   fieldOfServerError,
   proxyFormFrom,
@@ -97,6 +114,8 @@ const props = defineProps<{
   repo: Repository
   /** Only a global administrator may block a repository; a project maintainer may edit the rest. */
   canBlock: boolean
+  /** Only a global administrator may change the upstream forward proxy; others see the mode read-only. */
+  canProxy?: boolean
 }>()
 const emit = defineEmits<{ saved: [repo: Repository]; cancel: [] }>()
 
@@ -106,11 +125,12 @@ const formError = ref('')
 // What the server said about a field; cleared as soon as the form changes.
 const serverErrors = ref<ProxyErrors>({})
 
-const clientErrors = computed(() => validateProxyForm(form))
+const clientErrors = computed(() => validateProxyForm(form, props.canProxy))
 const hasErrors = computed(() => Object.keys(clientErrors.value).length > 0)
-const patch = computed(() => buildProxyPatch(form, props.repo, props.canBlock))
+const patch = computed(() => buildProxyPatch(form, props.repo, props.canBlock, props.canProxy))
 const changed = computed(() => Object.keys(patch.value).length > 0)
 const droppingPassword = computed(() => dropsStoredPassword(form, props.repo))
+const droppingProxyPassword = computed(() => dropsStoredProxyPassword(form, props.repo))
 
 function errorOf(field: ProxyField): string {
   return serverErrors.value[field] ?? clientErrors.value[field] ?? ''

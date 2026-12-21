@@ -162,7 +162,8 @@ func (s *Service) fetchIvyDigest(ctx context.Context, repo *models.Repository, k
 	ctx, cancel := context.WithTimeout(ctx, ivySidecarTimeout)
 	defer cancel()
 
-	if verr := s.validateOutbound(ctx, target); verr != nil {
+	client, verr := s.outbound(ctx, repo, target)
+	if verr != nil {
 		return "", false, fmt.Errorf("checksum url: %w", verr)
 	}
 
@@ -171,7 +172,7 @@ func (s *Service) fetchIvyDigest(ctx context.Context, repo *models.Repository, k
 		return "", false, err
 	}
 
-	resp, err := s.client.Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", false, fmt.Errorf("fetch %s checksum: %w", d.ext, err)
 	}

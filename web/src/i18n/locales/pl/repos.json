@@ -403,5 +403,18 @@
   "repos.trust.require.hint": "Odrzucaj promocję obrazów bez zweryfikowanego pochodzenia SLSA. Przesyłanie nigdy nie jest blokowane.",
   "repos.trust.reverify": "Zweryfikuj ponownie istniejące atesty",
   "repos.settings.skipMetadataOnlyFindings": "Pomijaj wyniki tylko dla metadanych",
-  "repos.settings.skipMetadataOnlyFindingsHint": "Dla wersji, którą proxy zapisało w pamięci podręcznej tylko jako .pom, bez pliku jar, nie jest rejestrowany wynik podatności. Wcześniej zapisane wyniki takich wersji są zamykane."
+  "repos.settings.skipMetadataOnlyFindingsHint": "Dla wersji, którą proxy zapisało w pamięci podręcznej tylko jako .pom, bez pliku jar, nie jest rejestrowany wynik podatności. Wcześniej zapisane wyniki takich wersji są zamykane.",
+  "repos.proxy.title": "Nadrzędny serwer proxy (forward)",
+  "repos.proxy.mode": "Nadrzędny serwer proxy (forward)",
+  "repos.proxy.mode.inherit": "Dziedzicz ustawienie globalne",
+  "repos.proxy.mode.direct": "Bezpośrednio (bez proxy)",
+  "repos.proxy.mode.proxy": "Proxy globalne",
+  "repos.proxy.mode.custom": "Własne proxy",
+  "repos.proxy.hint": "Adres URL własnego proxy musi znajdować się na liście dozwolonych serwera (workers.proxyUpstreamCustomProxies). Proxy globalne wymaga włączonego na serwerze HTTP(S)_PROXY.",
+  "repos.proxy.adminOnly": "Zmienić to może tylko administrator globalny.",
+  "repos.proxy.url": "Adres URL proxy",
+  "repos.proxy.username": "Nazwa użytkownika proxy (opcjonalnie)",
+  "repos.proxy.password": "Hasło proxy (opcjonalnie)",
+  "repos.proxy.passwordSet": "Zapisane. Zostaw puste, aby je zachować, chyba że zmienisz URL lub nazwę użytkownika.",
+  "repos.proxy.passwordDropped": "Zmiana adresu URL lub nazwy użytkownika proxy usuwa zapisane hasło. Wpisz je ponownie, aby je zachować."
 }

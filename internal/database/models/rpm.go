@@ -6,6 +6,14 @@ package models
 
 import "time"
 
+// The upstream forward-proxy modes of a proxy repository (Repository.UpstreamProxyMode).
+const (
+	UpstreamProxyInherit = "inherit"
+	UpstreamProxyDirect  = "direct"
+	UpstreamProxyEnv     = "proxy"
+	UpstreamProxyCustom  = "custom"
+)
+
 type Repository struct {
 	ID                      string
 	Name                    string
@@ -34,6 +42,15 @@ type Repository struct {
 	// finding for a package version whose cache holds only metadata files (a
 	// Maven .pom without the artifact).
 	SkipMetadataOnlyFindings bool
+	// UpstreamProxyMode is proxy only: "inherit" (the global settings),
+	// "direct", "proxy" (the process-wide HTTP(S)_PROXY) or "custom" (the
+	// repository's own forward proxy below).
+	UpstreamProxyMode string
+	// UpstreamProxyURL, UpstreamProxyUsername and UpstreamProxyPasswordEnc
+	// (encrypted) are the custom forward proxy; empty in the other modes.
+	UpstreamProxyURL         string
+	UpstreamProxyUsername    string
+	UpstreamProxyPasswordEnc string
 	// CurationMode is proxy only: "off" (default), "denylist" or "allowlist"
 	// (internal/curation); the rules live in curation_rules.
 	CurationMode string

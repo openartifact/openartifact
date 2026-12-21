@@ -134,8 +134,15 @@ func (p *RepositoryStore) UpdateRepository(ctx context.Context, repo *models.Rep
 	defer p.authCache.invalidate()
 
 	return p.inTx(ctx, func(tx *sql.Tx) error {
-		return updateRepositoryRow(ctx, tx, repo, true)
+		return updateRepositoryRow(ctx, tx, repo, rowWrites{project: true, upstreamProxy: true})
 	})
+}
+
+// rowWrites names the repository columns updateRepositoryRow writes besides
+// the settings every update carries.
+type rowWrites struct {
+	project       bool // project_id
+	upstreamProxy bool // upstream_proxy_mode, _url, _username, _password_enc
 }
 
 // updateRepositoryRow writes the settings of repo. When the upstream URL,
@@ -154,9 +161,10 @@ func (p *RepositoryStore) UpdateRepository(ctx context.Context, repo *models.Rep
 // its row; one that comes after waits, finds the new upstream and writes
 // nothing.
 //
-// project_id is written only when writeProject is set: a settings update from a
-// stale snapshot must not revert a concurrent project transfer.
-func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repository, writeProject bool) error {
+// The columns in rowWrites are written only when their flag is set: a settings
+// update from a stale snapshot must not revert a concurrent project transfer or
+// a concurrent change of the upstream proxy (routing and credentials).
+func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repository, w rowWrites) error {
 	var upstreamChanged bool
 
 	err := tx.QueryRowContext(
@@ -178,14 +186,22 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 		return fmt.Errorf("failed to lock repository: %w", err)
 	}
 
-	if _, err := tx.ExecContext(
+	// The proxy columns are read back: when they were not written, repo gets
+	// the stored ones, so the caller answers with what the row holds.
+	if err := tx.QueryRowContext(
 		ctx,
 		`UPDATE repositories SET description = $1, public = $2, repo_type = $3, upstream_url = NULLIF($4,''), upstream_username =
 			NULLIF($5,''), upstream_password_enc = NULLIF($6,''), cache_ttl_seconds = $7, negative_cache_ttl_seconds = $8,
 			max_stale_seconds = $9, blocked = $10, project_id = CASE WHEN $20::boolean THEN $11 ELSE project_id END, trash_retention_days = $12,
 			immutable_releases = $13, presign_downloads = $15, merge_proxy_versions = $16, sign_packages = $17, updated_at = now(),
 			min_age_hours = $18, curation_mode = $19, honour_quay_expiry = $21, retain_cached_files = $22,
-			skip_metadata_only_findings = $23 WHERE id = $14 AND deleted_at IS NULL`,
+			skip_metadata_only_findings = $23,
+			upstream_proxy_mode = CASE WHEN $28::boolean THEN $24 ELSE upstream_proxy_mode END,
+			upstream_proxy_url = CASE WHEN $28::boolean THEN $25 ELSE upstream_proxy_url END,
+			upstream_proxy_username = CASE WHEN $28::boolean THEN $26 ELSE upstream_proxy_username END,
+			upstream_proxy_password_enc = CASE WHEN $28::boolean THEN $27 ELSE upstream_proxy_password_enc END
+			WHERE id = $14 AND deleted_at IS NULL
+			RETURNING upstream_proxy_mode, upstream_proxy_url, upstream_proxy_username, upstream_proxy_password_enc`,
 		repo.Description,
 		repo.Public,
 		repo.RepoType,
@@ -205,11 +221,16 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 		repo.SignPackages,
 		repo.MinAgeHours,
 		curationModeOrOff(repo.CurationMode),
-		writeProject,
+		w.project,
 		repo.HonourQuayExpiry,
 		repo.RetainCachedFiles,
 		repo.SkipMetadataOnlyFindings,
-	); err != nil {
+		upstreamProxyModeOrInherit(repo.UpstreamProxyMode),
+		repo.UpstreamProxyURL,
+		repo.UpstreamProxyUsername,
+		repo.UpstreamProxyPasswordEnc,
+		w.upstreamProxy,
+	).Scan(&repo.UpstreamProxyMode, &repo.UpstreamProxyURL, &repo.UpstreamProxyUsername, &repo.UpstreamProxyPasswordEnc); err != nil {
 		return fmt.Errorf("failed to update repository: %w", err)
 	}
 
@@ -255,9 +276,11 @@ func (p *RepositoryStore) CreateRepository(ctx context.Context, repo *models.Rep
 		`INSERT INTO repositories (id, name, format, description, public, repo_type, upstream_url, upstream_username,
 			upstream_password_enc, cache_ttl_seconds, negative_cache_ttl_seconds, max_stale_seconds, min_age_hours, curation_mode,
 			blocked, project_id, trash_retention_days, immutable_releases, presign_downloads, allow_full_unpublish, merge_proxy_versions,
-			sign_packages, honour_quay_expiry, retain_cached_files, skip_metadata_only_findings)
+			sign_packages, honour_quay_expiry, retain_cached_files, skip_metadata_only_findings, upstream_proxy_mode, upstream_proxy_url,
+			upstream_proxy_username, upstream_proxy_password_enc)
 			VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, NULLIF($6,''), NULLIF($7,''),
-			NULLIF($8,''), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24) RETURNING id, created_at, updated_at`,
+			NULLIF($8,''), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24,
+			$25, $26, $27, $28) RETURNING id, created_at, updated_at`,
 		repo.Name,
 		repo.Format,
 		repo.Description,
@@ -282,7 +305,20 @@ func (p *RepositoryStore) CreateRepository(ctx context.Context, repo *models.Rep
 		repo.HonourQuayExpiry,
 		repo.RetainCachedFiles,
 		repo.SkipMetadataOnlyFindings,
+		upstreamProxyModeOrInherit(repo.UpstreamProxyMode),
+		repo.UpstreamProxyURL,
+		repo.UpstreamProxyUsername,
+		repo.UpstreamProxyPasswordEnc,
 	).Scan(&repo.ID, &repo.CreatedAt, &repo.UpdatedAt)
+}
+
+// upstreamProxyModeOrInherit is mode, or "inherit" for a model that never set it.
+func upstreamProxyModeOrInherit(mode string) string {
+	if mode == "" {
+		return models.UpstreamProxyInherit
+	}
+
+	return mode
 }
 
 // curationModeOrOff is mode, or "off" for a model that never set it.

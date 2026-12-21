@@ -67,7 +67,7 @@ func TestTheUpstreamClientRefusesCredentialsOverPlainHTTP(t *testing.T) {
 
 	req.SetBasicAuth("u", "p")
 
-	resp, err := upstreamClient(0, false, nil, nil).Do(req)
+	resp, err := upstreamClient(0, false, nil, nil, nil).Do(req)
 	if resp != nil {
 		_ = resp.Body.Close()
 	}
@@ -135,7 +135,7 @@ func TestCredentialsNotSentOverPlainHTTPViaForwardProxy(t *testing.T) {
 	}
 
 	hosts := netutil.NewProxyHosts([]string{"mirror.example"})
-	client := upstreamClient(0, true, hosts, func(*http.Request) (*url.URL, error) { return pu, nil })
+	client := upstreamClient(0, true, hosts, func(*http.Request) (*url.URL, error) { return pu, nil }, nil)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://mirror.example/pkg", http.NoBody)
 	if err != nil {
