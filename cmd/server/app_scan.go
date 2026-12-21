@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/api"
 	"github.com/openartifact/openartifact/internal/attest"
@@ -20,6 +21,10 @@ import (
 // Dependency-Track and of an attestation is theirs. Where this process does not
 // run the workers they only queue a request for one that does; where it does
 // they start and serve the requests (see role.go).
+
+// rescanRecoveryInterval is how often a worker process looks for image scans
+// to start again (api.VulnHandler.RecoverRescans).
+const rescanRecoveryInterval = 5 * time.Minute
 
 // scanServices are the supply-chain services shared by the API routes and the
 // background work.
@@ -99,6 +104,9 @@ func (a *app) buildVulnScanning() *api.VulnHandler {
 		a.extraStops = append(a.extraStops, scanners.Stop)
 
 		handler.ServeScansFrom(requests)
+		// Image scans whose requested follow-up or whose attempt a stop
+		// interrupted are started again.
+		handler.RunRescanRecovery(rescanRecoveryInterval)
 	} else {
 		handler.ForwardScansTo(a.workers.queue)
 	}

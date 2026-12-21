@@ -72,9 +72,19 @@ const (
 
 // narrowSearchView is the union of every format table reduced to
 // searchColumns, without touching the blobs table: no row is widened by a join
-// until the caller has filtered and paged the union.
-func narrowSearchView() string {
-	return `(` + strings.Join(unifiedSearchBranches(), "\n\tUNION ALL\n\t") + `)`
+// until the caller has filtered and paged the union. With flagged each branch
+// keeps its flagged rows only: the scans of a docker tag are found by its id and
+// by its digest, those of any other row by its id.
+func narrowSearchView(flagged bool) string {
+	branches := unifiedSearchBranches()
+	if flagged {
+		branches = []string{
+			genericSearchBranch + " AND " + database.FlaggedArtifactPredicate("f.repository_id", "f.id"),
+			dockerSearchBranch + " AND " + database.FlaggedTagPredicate("dt"),
+		}
+	}
+
+	return `(` + strings.Join(branches, "\n\tUNION ALL\n\t") + `)`
 }
 
 // searchSource returns the FROM source of the filter's predicates, aliased s,
@@ -89,12 +99,12 @@ func searchSource(filter SearchFilter) (string, bool) {
 	joinRepo := len(filter.Repos) > 0
 
 	if filter.SHA256Prefix == "" {
-		return narrowSearchView(), joinRepo
+		return narrowSearchView(filter.Flagged), joinRepo
 	}
 
 	//nolint:unqueryvet // n.* is the narrow view above: its columns are the fixed, documented search columns
 	return `(SELECT n.*, ` + searchSHA256Expr + ` AS sha256, ` + searchSizeExpr + ` AS size
-		FROM ` + narrowSearchView() + ` AS n ` + fmt.Sprintf(searchBlobJoins, "n") + `)`, joinRepo
+		FROM ` + narrowSearchView(filter.Flagged) + ` AS n ` + fmt.Sprintf(searchBlobJoins, "n") + `)`, joinRepo
 }
 
 // genericSearchBranch is every format but docker: one row per live, listed
@@ -838,7 +848,8 @@ func escapeLike(s string) string {
 	return likeEscaper.Replace(s)
 }
 
-// buildWhereClause returns the filter predicate for both CountResults and
+// buildWhereClause returns the filter predicate (the flagged filter excepted,
+// which searchSource applies) for both CountResults and
 // Search, the join that scopes a large readable set (empty otherwise; see
 // whereBuilder.addReadable) and the positional arguments of both.
 // readableRepos must be non-empty (callers short-circuit before calling this)
@@ -877,11 +888,6 @@ func buildWhereClause(filter SearchFilter, readableRepos map[uuid.UUID]struct{})
 				b.addPropExists(key, value)
 			}
 		}
-	}
-
-	// Last: it probes the scan tables per remaining row.
-	if filter.Flagged {
-		b.clauses = append(b.clauses, database.FlaggedArtifactPredicate("s.repository_id", "s.id"))
 	}
 
 	return b.String(), b.join, b.args

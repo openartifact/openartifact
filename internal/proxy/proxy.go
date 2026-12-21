@@ -126,6 +126,7 @@ const staleWarning = `110 - "Response is Stale"`
 type ServiceStore interface {
 	quarantine.Checker
 	DeleteProxyCacheEntry(ctx context.Context, repoID string, cacheKey string) error
+	DeleteProxyCacheEntryByID(ctx context.Context, id string) error
 	EnsureBlob(ctx context.Context, sha256 string, mediaType string, size int64) (string, error)
 	GetProxyCacheEntry(ctx context.Context, repoID string, cacheKey string) (*models.ProxyCacheEntry, error)
 	// ListCachedProxyKeys lists the cache keys of the cached files of repoID that
@@ -559,7 +560,7 @@ func (s *Service) resolveEntry(ctx context.Context, repo *models.Repository, key
 		return &resolution{entry: fresh, fromCache: true}, nil
 	}
 
-	res, err := s.flights.do(ctx, repo.ID+"\x00"+key, func() (*resolution, error) {
+	res, err := s.flights.do(ctx, flightKey(repo, key), func() (*resolution, error) {
 		// The flight outlives the request that started it: other requests
 		// are waiting on it.
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
@@ -981,6 +982,7 @@ func (s *Service) store(
 
 	entry := &models.ProxyCacheEntry{
 		RepositoryID: repo.ID,
+		Upstream:     upstreamOf(repo),
 		CacheKey:     key,
 		BlobKey:      sum,
 		ContentType:  contentType,
@@ -1049,6 +1051,7 @@ func (s *Service) recordNegative(ctx context.Context, repo *models.Repository, k
 
 	err := s.db.UpsertProxyCacheEntry(ctx, &models.ProxyCacheEntry{
 		RepositoryID: repo.ID,
+		Upstream:     upstreamOf(repo),
 		CacheKey:     key,
 		StatusCode:   http.StatusNotFound,
 		ExpiresAt:    now.Add(ttl),
@@ -1153,6 +1156,19 @@ func resolveDocLink(docURL, ref, what string, invalid error) (string, error) {
 	target.Fragment = ""
 
 	return target.String(), nil
+}
+
+// upstreamOf is the upstream a request that loaded repo fetches from. Every
+// cache entry written for that request carries it.
+func upstreamOf(repo *models.Repository) models.ProxyUpstream {
+	return models.ProxyUpstream{URL: repo.UpstreamURL, Username: repo.UpstreamUsername, PasswordEnc: repo.UpstreamPasswordEnc}
+}
+
+// flightKey names the shared fetch of a cache key. It includes the upstream, so
+// that a request made after the repository's upstream URL or credentials changed
+// does not join a fetch that still runs with the old ones.
+func flightKey(repo *models.Repository, key string) string {
+	return strings.Join([]string{repo.ID, repo.UpstreamURL, repo.UpstreamUsername, repo.UpstreamPasswordEnc, key}, "\x00")
 }
 
 // flightGroup collapses concurrent fetches of the same key into one.

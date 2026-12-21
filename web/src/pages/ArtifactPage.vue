@@ -57,6 +57,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           </select>
           <span v-if="entry.latest" class="rounded-full border border-info/30 bg-info-soft px-2 py-0.5 text-xs text-info">{{ t('artifact.badge.latest') }}</span>
           <span v-if="entry.prerelease" class="rounded-full border border-border px-2 py-0.5 text-xs text-muted">{{ t('artifact.badge.prerelease') }}</span>
+          <router-link v-if="movedFrom" :to="{ query: { ...route.query, tab: 'security' } }" class="rounded-full border border-warning/30 bg-warning-soft px-2 py-0.5 text-xs text-warning hover:underline" data-testid="badge-tag-moved">{{ t('artifact.badge.tagMoved') }}</router-link>
           <SeverityBadge v-if="worst !== 'none'" :severity="worst" :count="worstCount(summary?.vuln)" />
           <span v-if="summary?.quarantined" class="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning-soft px-2 py-0.5 text-xs text-warning" data-testid="badge-quarantined">
             <LockClosedIcon class="h-3 w-3" aria-hidden="true" />{{ t('artifact.badge.quarantined') }}
@@ -75,10 +76,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             :pkg="pkgName"
             :version="entry.version"
             :sha256="detail?.sha256"
-            :quarantined="summary?.quarantined === true"
-            :critical="summary?.vuln.critical ?? 0"
+            :quarantined="currentSummary?.quarantined === true"
+            :critical="currentSummary?.vuln.critical ?? 0"
           />
-          <AppTabs :key="entry.version" :tabs="tabs" :label="t('artifact.tabs')">
+          <AppTabs :key="entry.version" :tabs="tabs" :keep="['digest']" :label="t('artifact.tabs')">
             <template #panel-overview><ArtifactOverviewTab /></template>
             <template #panel-versions><ArtifactVersionsTab /></template>
             <template #panel-files><ArtifactFilesTab /></template>
@@ -139,10 +140,11 @@ const param = (name: string): string | undefined => {
 }
 const requestedVersion = computed(() => param('v'))
 
-const { repoName, pkgName, versions, entry, detail, summary, proxyVersions, format, repository, caps, loading, error, reload, metadataOnly } = useArtifact({
+const { repoName, pkgName, versions, entry, detail, summary, currentSummary, movedFrom, proxyVersions, format, repository, caps, loading, error, reload, metadataOnly } = useArtifact({
   repo: () => param('repo') ?? '',
   pkg: () => param('pkg') ?? '',
   version: () => requestedVersion.value,
+  digest: () => route.query.digest,
 })
 
 // A group repository has no verdict of its own: its members answer.

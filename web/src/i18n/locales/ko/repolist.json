@@ -149,6 +149,7 @@
   "rl.activity.category.settings": "설정",
   "rl.activity.category.curation": "큐레이션",
   "rl.activity.category.federation": "페더레이션",
+  "rl.activity.category.scans": "스캔",
   "rl.activity.loadFailed": "활동을 불러오지 못했습니다.",
   "rl.activity.loadMoreFailed": "이벤트를 더 불러오지 못했습니다.",
   "rl.activity.loadMore": "더 불러오기",

@@ -5,7 +5,6 @@
 package api
 
 import (
-	"errors"
 	"net/http"
 	"time"
 
@@ -44,7 +43,12 @@ type LicenseStore interface {
 	ListUnresolvedLicenseScanResults(ctx context.Context, repoID string, limit int) ([]*models.LicenseScanResult, error)
 	SearchByProperty(ctx context.Context, repoID string, key string, value string) ([]models.PropertyMatch, error)
 	SetArtifactProperties(ctx context.Context, repoID string, artifactID string, props map[string]string, replace bool) error
-	SetLicenseScanQuarantine(ctx context.Context, repoID string, id string, quarantined bool) error
+	SetLicenseScanQuarantine(
+		ctx context.Context,
+		repoID, id string,
+		quarantined bool,
+		unchangedSince *time.Time,
+	) (*models.LicenseScanResult, error)
 	UpdateLicensePolicy(ctx context.Context, policy *models.LicensePolicy) error
 }
 
@@ -188,10 +192,12 @@ func (h *LicenseHandler) handleQuarantine(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	quarantined, ok := decodeQuarantineBody(w, r)
+	decision, ok := decodeQuarantineBody(w, r)
 	if !ok {
 		return
 	}
+
+	quarantined := decision.quarantined
 
 	if !requireUUID(w, id, "license scan") {
 		return
@@ -208,24 +214,9 @@ func (h *LicenseHandler) handleQuarantine(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	if err := h.db.SetLicenseScanQuarantine(ctx, repo.ID, id, quarantined); err != nil {
-		if errors.Is(err, database.ErrLicenseScanNotFound) {
-			writeError(w, http.StatusNotFound, "not_found", "license scan not found")
-			return
-		}
-
-		h.dbError(w, "quarantine license scan: db error", err)
-		return
-	}
-
-	updated, err := h.db.GetLicenseScanResultByID(ctx, repo.ID, id)
+	updated, err := h.db.SetLicenseScanQuarantine(ctx, repo.ID, id, quarantined, decision.unchangedSince)
 	if err != nil {
-		h.dbError(w, "quarantine license scan: db error fetching updated result", err)
-		return
-	}
-
-	if updated == nil {
-		writeError(w, http.StatusNotFound, "not_found", "license scan not found")
+		writeQuarantineError(w, h.log, err, database.ErrLicenseScanNotFound, "license")
 		return
 	}
 

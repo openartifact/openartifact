@@ -46,7 +46,10 @@ type SecurityStore interface {
 	GetSystemSetting(ctx context.Context, key string) (string, error)
 	LatestFinishedDependencyTrackPush(ctx context.Context) (*models.DependencyTrackLastPush, error)
 	ListSecurityFindings(ctx context.Context, params models.FindingListParams) (*models.FindingPage, error)
-	RepoSecuritySummary(ctx context.Context, repoID string, packageName string, version string) (*models.RepoSecuritySummary, error)
+	// RepoSecuritySummary counts the results of a repository, narrowed to a
+	// package and version when given; the results of the docker manifest
+	// digests are counted with them.
+	RepoSecuritySummary(ctx context.Context, repoID, packageName, version string, digests []string) (*models.RepoSecuritySummary, error)
 	SecurityFindingsSummary(ctx context.Context, filter models.FindingFilter) (*models.FindingsSummary, error)
 	SecurityHealthStats(ctx context.Context) (*models.SecurityHealthStats, error)
 	SetSystemSetting(ctx context.Context, key string, value string) error

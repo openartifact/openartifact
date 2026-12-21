@@ -13,7 +13,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/workq"
 )
 
 // OSVStore owns the mirrored OSV advisories and per-package OSV scan results.
@@ -89,11 +92,39 @@ type OSVMirror interface {
 	// package versions, keyed by OSVResultKey.
 	GetOSVScanResults(ctx context.Context, pkgs []models.StoredPackage) (map[string]*models.VulnScanResult, error)
 
-	// SaveOSVScanResult stores a result of the osv scanner for its artifact:
-	// it creates the result or replaces the findings of the existing one and
-	// leaves its quarantine flag alone (policies own it).
-	SaveOSVScanResult(ctx context.Context, result *models.VulnScanResult) error
+	// SaveOSVScanResult stores a result of the osv scanner for its artifact,
+	// matched at result.ScannedAt (now when nil): it creates the result or
+	// replaces the findings of the existing one and leaves its quarantine flag
+	// alone (policies own it). A scan queued or running on that result is
+	// superseded only with takeOver, when it was asked for the same package and
+	// started before the match, whose advisories are then at least as new as
+	// the ones it reads; the attempt then stores nothing
+	// (UpdateVulnScanResultForAttempt reports false), and a worker request
+	// (VulnScanCompletedKind) written with the result raises the completion of
+	// the scan. Any other scan keeps the row and nothing is stored
+	// (OSVScanKept). A rescan request stays.
+	SaveOSVScanResult(ctx context.Context, result *models.VulnScanResult, takeOver bool) (OSVSaveOutcome, error)
 }
+
+// VulnScanCompletedKind is the kind of the worker request that raises the
+// completion (events, scan hook) of a scan the OSV re-match took over. Its
+// payload is the stored models.VulnScanResult without its findings.
+const VulnScanCompletedKind = "vuln:completed"
+
+// OSVSaveOutcome is what SaveOSVScanResult did.
+type OSVSaveOutcome int
+
+const (
+	// OSVSaved stored the result; no scan was waiting for it.
+	OSVSaved OSVSaveOutcome = iota
+	// OSVCompletedScan stored the result in place of a queued or running scan
+	// that started before the match: that scan is over.
+	OSVCompletedScan
+	// OSVScanKept stored nothing: a queued or running scan the match does not
+	// stand in for (it started later, or scans another package) owns the result
+	// and stores its own findings.
+	OSVScanKept
+)
 
 // OSVResultKey is the GetOSVScanResults key of a stored package.
 func OSVResultKey(repositoryID, artifactID string) string {
@@ -764,7 +795,7 @@ func (p *OSVStore) GetOSVScanResults(ctx context.Context, pkgs []models.StoredPa
 }
 
 // SaveOSVScanResult implements OSVMirror.
-func (p *OSVStore) SaveOSVScanResult(ctx context.Context, result *models.VulnScanResult) error {
+func (p *OSVStore) SaveOSVScanResult(ctx context.Context, result *models.VulnScanResult, takeOver bool) (OSVSaveOutcome, error) {
 	vulns := result.Vulnerabilities
 	if vulns == nil {
 		vulns = []models.Vulnerability{}
@@ -772,10 +803,49 @@ func (p *OSVStore) SaveOSVScanResult(ctx context.Context, result *models.VulnSca
 
 	vulnsJSON, err := json.Marshal(vulns)
 	if err != nil {
-		return fmt.Errorf("marshal vulnerabilities: %w", err)
+		return OSVSaved, fmt.Errorf("marshal vulnerabilities: %w", err)
 	}
 
-	err = p.db.QueryRowContext(ctx, `
+	matchedAt := time.Now()
+	if result.ScannedAt != nil {
+		matchedAt = *result.ScannedAt
+	}
+
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return OSVSaved, fmt.Errorf("save osv scan result: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// The scan the row holds, locked until the write: whether one waits, whether
+	// it started after the match (its lease start, as abandoned scans count it),
+	// and whether it scans another package than the match (the coordinates of a
+	// scan are the caller's, stored when it starts).
+	var waiting, newer, otherPackage bool
+
+	err = tx.QueryRowContext(ctx, `
+		SELECT sj.status IN ('pending', 'running'),
+		       sj.scan_attempt_id IS NOT NULL AND COALESCE(sj.attempt_started_at, sj.updated_at) >= $3,
+		       (vr.package_name, vr.package_version, lower(vr.ecosystem)) IS DISTINCT FROM ($4::text, $5::text, lower($6::text))
+		FROM scan_jobs sj
+		JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
+		LEFT JOIN vuln_results vr ON vr.scan_job_id = sj.id
+		WHERE ref.repository_id = $1 AND ref.artifact_path = $2 AND sj.scan_type = 'vuln' AND sj.scanner = 'osv'
+		FOR UPDATE OF sj`,
+		result.RepositoryID, result.ArtifactID, matchedAt, result.PackageName, result.PackageVersion, result.Ecosystem,
+	).Scan(&waiting, &newer, &otherPackage)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return OSVSaved, fmt.Errorf("read the osv scan of %s: %w", result.ArtifactID, err)
+	}
+
+	if waiting && (newer || otherPackage || !takeOver) {
+		return OSVScanKept, nil
+	}
+
+	// $13: the waiting scan read above is superseded. A row that had none then
+	// and has one now was created by a scan that started after the match: the
+	// conflict update skips it and the statement returns no row.
+	err = tx.QueryRowContext(ctx, `
 		WITH ref AS (
 			INSERT INTO artifact_refs (repository_id, artifact_path, format)
 			VALUES ($1, $2, COALESCE((SELECT format FROM repositories WHERE id = $1), 'unknown'))
@@ -785,7 +855,10 @@ func (p *OSVStore) SaveOSVScanResult(ctx context.Context, result *models.VulnSca
 			INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, completed_at)
 			SELECT ref.id, 'vuln', 'osv', 'completed', now() FROM ref
 			ON CONFLICT (artifact_ref_id, scan_type, scanner) DO UPDATE SET
-				status = 'completed', error_message = NULL, completed_at = now(), updated_at = now()
+				status = 'completed', error_message = NULL, completed_at = now(), updated_at = now(),
+				-- The superseded attempt, which reads older advisories, stores nothing.
+				scan_attempt_id = NULL, attempt_started_at = NULL
+			WHERE $13::boolean OR scan_jobs.status NOT IN ('pending', 'running')
 			RETURNING id
 		)
 		INSERT INTO vuln_results (scan_job_id, vulnerabilities, vuln_count, critical_count, high_count, medium_count, low_count,
@@ -800,9 +873,48 @@ func (p *OSVStore) SaveOSVScanResult(ctx context.Context, result *models.VulnSca
 		RETURNING id`,
 		result.RepositoryID, result.ArtifactID, vulnsJSON, result.VulnCount, result.CriticalCount, result.HighCount,
 		result.MediumCount, result.LowCount, result.PackageName, result.PackageVersion, result.Ecosystem, result.MetadataOnly,
+		waiting,
 	).Scan(&result.ID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return OSVScanKept, nil
+	}
+
 	if err != nil {
-		return fmt.Errorf("save osv scan result: %w", err)
+		return OSVSaved, fmt.Errorf("save osv scan result: %w", err)
+	}
+
+	if waiting {
+		if err := requestScanCompletion(ctx, tx, result); err != nil {
+			return OSVSaved, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return OSVSaved, fmt.Errorf("save osv scan result: %w", err)
+	}
+
+	if waiting {
+		return OSVCompletedScan, nil
+	}
+
+	return OSVSaved, nil
+}
+
+// requestScanCompletion records, with the takeover of a scan, that its
+// completion is still to be raised: the scan itself can no longer do it, and
+// this process may stop right after the commit.
+func requestScanCompletion(ctx context.Context, tx *sql.Tx, result *models.VulnScanResult) error {
+	done := *result
+	done.ScanStatus, done.Vulnerabilities = "completed", nil
+
+	payload, err := json.Marshal(done)
+	if err != nil {
+		return fmt.Errorf("encode scan completion: %w", err)
+	}
+
+	// A key of its own: a later takeover of the same result is another completion.
+	if err := workq.PutTx(ctx, tx, VulnScanCompletedKind, result.ID+"/"+uuid.NewString(), payload); err != nil {
+		return fmt.Errorf("request scan completion: %w", err)
 	}
 
 	return nil

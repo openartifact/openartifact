@@ -31,6 +31,7 @@ export const REPO_ACTIVITY_CATEGORIES = [
   'trash',
   'promotions',
   'quarantine',
+  'scans',
   'cleanup',
   'settings',
   'curation',
@@ -65,6 +66,8 @@ const VISUALS: Record<string, ActionVisual> = {
   'artifact.moved': { icon: ArrowRightCircleIcon, tone: 'info' },
   'artifact.quarantined': { icon: ShieldExclamationIcon, tone: 'warning' },
   'artifact.released': { icon: ShieldCheckIcon, tone: 'success' },
+  'scan.vuln_detected': { icon: ShieldExclamationIcon, tone: 'danger' },
+  'scan.vuln_resolved': { icon: ShieldCheckIcon, tone: 'success' },
   'repository.created': { icon: PlusCircleIcon, tone: 'success' },
   'repository.updated': { icon: Cog6ToothIcon, tone: 'neutral' },
   'repository.blocked': { icon: NoSymbolIcon, tone: 'warning' },
@@ -141,6 +144,18 @@ export function groupByDay<T extends { timestamp: string }>(entries: T[], now: D
   }
 
   return groups
+}
+
+/** How the server ends the message of a tag's vulnerability notice (scanFindingEvents, pinned by scanFindingDetailsRe). */
+const SCANNED_DIGEST = / in (sha256:[0-9a-f]{64})$/
+
+/**
+ * The image a vulnerability notice of a tag was recorded for. The tag can move to another image since, so a link to
+ * its version page carries this digest, as a finding's does, and the page then warns instead of showing the new image.
+ */
+export function scannedDigest(e: { action: string; message?: string }): string | null {
+  if (e.action !== 'scan.vuln_detected' || !e.message) return null
+  return SCANNED_DIGEST.exec(e.message)?.[1] ?? null
 }
 
 /** Events whose message only restates the package line ("uploaded: lib 1.0"); the others carry detail (counts, changed settings, review kind). */
