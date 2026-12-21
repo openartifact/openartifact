@@ -7348,6 +7348,10 @@ export type PostApiV1RepositoriesByNameVulnScanErrors = {
      */
     404: unknown;
     /**
+     * `conflict`: a scan with the same scanners is already running for the artifact, or its result changed while the scan was being started
+     */
+    409: unknown;
+    /**
      * `no_sbom`: the image has no ingested SBOM
      */
     422: unknown;

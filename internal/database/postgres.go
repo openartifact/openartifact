@@ -71,9 +71,12 @@ type core struct {
 	blobDeletionGrace atomic.Int64
 
 	// lockSlots bounds how many blob-lock transactions (WithBlobLocks,
-	// DeleteBlobIfUnreferenced) may hold a pooled connection at once. The
-	// callback of a blob lock needs further connections of the same pool; if
-	// every connection were pinned by a lock holder waiting for one, the pool
+	// DeleteBlobIfUnreferenced) and vulnerability scan attempt locks
+	// (LockVulnScanAttempt, held for a whole scan, which writes its result
+	// through the same pool; it takes a slot without waiting) may hold a pooled
+	// connection at once. The callback of a blob lock, and the writes of a
+	// scan, need further connections of the same pool; if every connection
+	// were pinned by a lock holder waiting for one, the pool
 	// would deadlock. Keeping holders at half the pool leaves the rest for
 	// their callbacks. nil means the pool is unbounded.
 	//

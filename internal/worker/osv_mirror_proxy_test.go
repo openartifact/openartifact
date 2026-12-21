@@ -7,6 +7,7 @@ package worker
 import (
 	"context"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -34,6 +35,10 @@ type fakeOSVStore struct {
 	files   []models.ProxyCacheKey
 	results map[string]*models.VulnScanResult
 	saves   int
+	// outcome is what every save reports; OSVScanKept stores nothing.
+	outcome database.OSVSaveOutcome
+	// takeOver is what the last save was allowed to do.
+	takeOver bool
 }
 
 func newFakeOSVStore() *fakeOSVStore {
@@ -114,16 +119,24 @@ func (s *fakeOSVStore) GetOSVScanResults(_ context.Context, pkgs []models.Stored
 	return out, nil
 }
 
-func (s *fakeOSVStore) SaveOSVScanResult(_ context.Context, r *models.VulnScanResult) error {
+func (s *fakeOSVStore) SaveOSVScanResult(
+	_ context.Context, r *models.VulnScanResult, takeOver bool,
+) (database.OSVSaveOutcome, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+
+	s.takeOver = takeOver
+
+	if s.outcome == database.OSVScanKept {
+		return s.outcome, nil
+	}
 
 	cp := *r
 	cp.ScanStatus = "completed"
 	s.results[database.OSVResultKey(r.RepositoryID, r.ArtifactID)] = &cp
 	s.saves++
 
-	return nil
+	return s.outcome, nil
 }
 
 // result is the stored result of the file id, nil when none is stored.
@@ -281,6 +294,10 @@ func TestRematchProxySkipOptionClosesAnExistingMetadataOnlyFindingQuietly(t *tes
 		t.Fatalf("setup: result = %+v, want one finding", r)
 	}
 
+	if !store.takeOver {
+		t.Error("a match without a skip policy must be able to end a waiting scan")
+	}
+
 	hooks := &webhookCount{}
 
 	matchProxy(t, store, mavenRepo(true), hooks)
@@ -289,7 +306,62 @@ func TestRematchProxySkipOptionClosesAnExistingMetadataOnlyFindingQuietly(t *tes
 		t.Fatalf("result = %+v, want the finding closed", r)
 	}
 
+	if store.takeOver {
+		t.Error("findings suppressed by policy must not stand in for a requested scan")
+	}
+
 	if hooks.n != 0 {
 		t.Errorf("%d webhooks raised, closing by policy is not an advisory resolution", hooks.n)
+	}
+}
+
+// A version no advisory affects is classified like an affected one when its
+// empty match replaces a stored result: the result keeps the flag, and a
+// repository that skips metadata-only findings leaves a waiting scan alone.
+func TestRematchProxyClassifiesAnUnaffectedVersionWithAStoredResult(t *testing.T) {
+	t.Parallel()
+
+	const (
+		pom = "org/example/lib/2.0/lib-2.0.pom"
+		jar = "org/example/lib/2.0/lib-2.0.jar"
+	)
+
+	for _, tt := range []struct {
+		name         string
+		files        []string
+		skip         bool
+		metadataOnly bool
+		takeOver     bool
+	}{
+		{"pom only", []string{pom}, false, true, true},
+		{"pom only, findings skipped", []string{pom}, true, true, false},
+		{"with its jar, findings skipped", []string{pom, jar}, true, false, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := newFakeOSVStore()
+			for i, f := range tt.files {
+				store.cache("0"+strconv.Itoa(i+1), f)
+			}
+
+			store.results[database.OSVResultKey(testMavenRepo, "01")] = &models.VulnScanResult{
+				RepositoryID: testMavenRepo, ArtifactID: "01", ScanStatus: "scanning",
+			}
+
+			matchProxy(t, store, mavenRepo(tt.skip), &webhookCount{})
+
+			if store.saves != 1 {
+				t.Fatalf("%d saves, want 1", store.saves)
+			}
+
+			if r := store.result("01"); r.MetadataOnly != tt.metadataOnly || r.VulnCount != 0 {
+				t.Errorf("result = %+v, want no finding and metadata-only %t", r, tt.metadataOnly)
+			}
+
+			if store.takeOver != tt.takeOver {
+				t.Errorf("may end a waiting scan = %t, want %t", store.takeOver, tt.takeOver)
+			}
+		})
 	}
 }

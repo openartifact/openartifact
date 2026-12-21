@@ -152,8 +152,14 @@ func (db *securityMockDB) GetLicenseScanResult(context.Context, string, string) 
 	return nil, nil
 }
 
-func (db *securityMockDB) GetVulnScanResult(_ context.Context, _, artifactID string) (*models.VulnScanResult, error) {
+func (db *securityMockDB) GetFinishedVulnScanResult(_ context.Context, _, artifactID string) (*models.VulnScanResult, error) {
 	return db.vulnScans[artifactID], nil
+}
+
+func (db *securityMockDB) HasVulnQuarantine(_ context.Context, _, artifactID string) (bool, error) {
+	scan := db.vulnScans[artifactID]
+
+	return scan != nil && scan.Quarantined, nil
 }
 
 func (db *securityMockDB) ListVEXStatements(context.Context, string, string) ([]*models.VEXStatement, error) {
