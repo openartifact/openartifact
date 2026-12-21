@@ -212,6 +212,7 @@
   "trash.purgeBody": "\"{name}\"을(를) 영구 삭제하시겠습니까? 되돌릴 수 없습니다.",
   "trash.purgeRepoBody": "저장소 \"{name}\"과(와) 모든 콘텐츠를 영구 삭제하시겠습니까? 콘텐츠는 완전히 삭제되며 되돌릴 수 없습니다.",
   "trash.emptyTitle": "휴지통 비우기",
+  "trash.emptyAllBody": "모든 저장소의 휴지통에 있는 항목을 영구 삭제하시겠습니까? 삭제된 저장소는 휴지통에 남으므로 하나씩 영구 삭제해야 합니다. 항목은 파기되며 되돌릴 수 없습니다.",
   "trash.emptyFailed": "휴지통을 비우지 못했습니다",
   "trash.emptiedCount_other": "휴지통에서 항목 {n}개를 영구 삭제했습니다.",
   "trash.emptiedRemaining_other": "항목 {n}개가 남아 있습니다. 휴지통을 다시 비우세요.",

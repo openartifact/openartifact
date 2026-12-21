@@ -25,7 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <option v-for="k in kindOptions" :key="k" :value="k">{{ kindLabel(k) }}</option>
         </select>
       </label>
-      <template v-if="repo && caps.empty && query.total.value > 0" #after>
+      <template v-if="caps.empty && query.total.value > 0" #after>
         <AppButton variant="danger-outline" size="sm" class="max-md:h-11" :disabled="busyKey !== ''" @click="emptyOpen = true">
           <TrashIcon class="h-4 w-4" aria-hidden="true" />
           {{ t('rl.trash.emptyAction') }}
@@ -90,7 +90,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <ConfirmDialog
       :open="emptyOpen"
       :title="t('trash.emptyTitle')"
-      :description="tp('rl.trash.emptyBody', { name: repo ?? '' })"
+      :description="repo ? tp('rl.trash.emptyBody', { name: repo }) : t('trash.emptyAllBody')"
       :confirm-label="t('rl.trash.emptyAction')"
       :busy="busyKey === 'empty'"
       @confirm="doEmpty"
@@ -110,7 +110,7 @@ import RowActions from '../ui/RowActions.vue'
 import ListTable, { type ListColumn } from '../ui/ListTable.vue'
 import RelativeTime from '../ui/RelativeTime.vue'
 import { ApiError } from '../../api/client'
-import { emptyRepoTrash, listTrash, purgeTrash, restoreTrash, type TrashItem, type TrashKind } from '../../api/trash'
+import { emptyRepoTrash, emptyTrash, listTrash, purgeTrash, restoreTrash, type TrashItem, type TrashKind } from '../../api/trash'
 import { useListQuery } from '../../composables/useListQuery'
 import { strParam } from '../../composables/useUrlState'
 import { formatDateTime } from '../../lib/datetime'
@@ -219,12 +219,13 @@ async function doPurge(): Promise<void> {
 }
 
 async function doEmpty(): Promise<void> {
-  if (!props.repo) return
   busyKey.value = 'empty'
   try {
-    const res = await emptyRepoTrash(props.repo)
+    const res = await (props.repo ? emptyRepoTrash(props.repo) : emptyTrash())
     toasts.success(emptyTrashResultText(res.purged, res.remaining))
     emptyOpen.value = false
+    // Everything is gone: go back to the first page, keeping the filters.
+    query.setPage(1)
     await reload()
   } catch (err) {
     toasts.error(t('trash.emptyFailed'), err instanceof Error ? err.message : undefined)

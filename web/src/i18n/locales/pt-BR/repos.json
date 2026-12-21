@@ -214,6 +214,7 @@
   "trash.purgeBody": "Excluir \"{name}\" permanentemente? Esta ação não pode ser desfeita.",
   "trash.purgeRepoBody": "Excluir permanentemente o repositório \"{name}\" e todo o seu conteúdo? O conteúdo será destruído e esta ação não pode ser desfeita.",
   "trash.emptyTitle": "Esvaziar a lixeira",
+  "trash.emptyAllBody": "Excluir permanentemente todos os itens da lixeira de todos os repositórios? Os repositórios excluídos permanecem na lixeira: remova-os um a um. Os itens são destruídos e isso não pode ser desfeito.",
   "trash.emptyFailed": "Falha ao esvaziar a lixeira",
   "trash.emptiedCount_one": "{n} item removido definitivamente da lixeira.",
   "trash.emptiedCount_other": "{n} itens removidos definitivamente da lixeira.",

@@ -214,6 +214,7 @@
   "trash.purgeBody": "Permanently delete \"{name}\"? This cannot be undone.",
   "trash.purgeRepoBody": "Permanently delete repository \"{name}\" and all of its contents? The contents are destroyed and this cannot be undone.",
   "trash.emptyTitle": "Empty the trash",
+  "trash.emptyAllBody": "Permanently delete every item in the trash of all repositories? Deleted repositories are kept in the trash: purge them one by one. The items are destroyed and this cannot be undone.",
   "trash.emptyFailed": "Failed to empty the trash",
   "trash.emptiedCount_one": "Purged {n} item from the trash.",
   "trash.emptiedCount_other": "Purged {n} items from the trash.",

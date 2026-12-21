@@ -212,6 +212,7 @@
   "trash.purgeBody": "「{name}」を完全に削除しますか?この操作は元に戻せません。",
   "trash.purgeRepoBody": "リポジトリ「{name}」とその内容をすべて完全に削除しますか?内容は破棄され、元に戻せません。",
   "trash.emptyTitle": "ゴミ箱を空にする",
+  "trash.emptyAllBody": "すべてのリポジトリのごみ箱にあるアイテムを完全に削除しますか？削除済みのリポジトリはごみ箱に残るため、個別に完全削除してください。アイテムは破棄され、元に戻せません。",
   "trash.emptyFailed": "ゴミ箱を空にできませんでした",
   "trash.emptiedCount_other": "ゴミ箱から {n} 件を完全削除しました。",
   "trash.emptiedRemaining_other": "{n} 件が残っています。もう一度ゴミ箱を空にしてください。",
