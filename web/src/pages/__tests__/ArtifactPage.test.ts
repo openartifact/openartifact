@@ -139,6 +139,42 @@ describe('ArtifactPage', () => {
     wrapper.unmount()
   })
 
+  it('shows the version download total and last download in the aside', async () => {
+    const serveDownloads = (extra: Record<string, unknown>): void => {
+      fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+        const url = String(input)
+        if (url === '/api/v1/repository/web') return json({ name: 'web', format: 'cargo', repo_type: 'hosted', permissions: {} })
+        if (url.startsWith('/api/v1/repositories/web/packages?')) {
+          return json({ packages: [{ ...PACKAGES[0], name: 'demo', format: 'cargo' }], total: 1 })
+        }
+        if (url.includes('/packages/f-')) return json({ id: 'f-new-amd64', files: [], metadata: [], dependencies: [], ...extra })
+        if (url.includes('/security/summary')) return json(SUMMARY)
+        return json({}, 404)
+      })
+    }
+    serveDownloads({ download_count: 1234, last_downloaded_at: '2026-03-04T05:06:07Z' })
+    let mounted = await mountAt('/repos/web/packages/demo')
+    expect(mounted.wrapper.get('[data-testid=aside-downloads]').text()).toBe('1,234')
+    expect(mounted.wrapper.get('[data-testid=aside-last-downloaded]').text()).toMatch(/2026/)
+    mounted.wrapper.unmount()
+    fetchSpy.mockRestore()
+
+    // Tracked but never downloaded: a zero total, not a missing one.
+    serveDownloads({ download_count: 0 })
+    mounted = await mountAt('/repos/web/packages/demo')
+    expect(mounted.wrapper.get('[data-testid=aside-downloads]').text()).toBe('0')
+    expect(mounted.wrapper.get('[data-testid=aside-last-downloaded]').text()).toBe('Never downloaded')
+    mounted.wrapper.unmount()
+  })
+
+  it('omits download facts from the aside where downloads are not counted', async () => {
+    serve({})
+    const { wrapper } = await mountAt('/repos/web/packages/@acme/widget')
+    expect(wrapper.find('[data-testid=aside-downloads]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid=aside-last-downloaded]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('never shows the cached upstream metadata row of a proxy package as a version', async () => {
     const meta = { id: 'f-meta', name: '@acme/widget', version: '', format: 'npm', size: 9, created_at: '2026-03-01T00:00:00Z' }
     serveProxy([meta, ...PACKAGES])

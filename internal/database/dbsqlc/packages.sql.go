@@ -13,28 +13,35 @@ import (
 
 const addFileDownloads = `-- name: AddFileDownloads :exec
 WITH due AS (
-    SELECT f.id, v.n
+    SELECT f.id, v.n, v.last
     FROM package_files f
-    JOIN (SELECT unnest($1::uuid[]) AS id, unnest($2::bigint[]) AS n) v ON f.id = v.id
+    JOIN (
+        SELECT unnest($1::uuid[]) AS id, unnest($2::bigint[]) AS n,
+               unnest($3::timestamptz[]) AS last
+    ) v ON f.id = v.id
     WHERE f.deleted_at IS NULL
     ORDER BY f.id
     FOR UPDATE OF f
 )
-UPDATE package_files f SET download_count = f.download_count + due.n
+UPDATE package_files f SET download_count = f.download_count + due.n,
+                           last_downloaded_at = GREATEST(f.last_downloaded_at, due.last)
 FROM due WHERE f.id = due.id
 `
 
 type AddFileDownloadsParams struct {
-	Ids    []string `db:"ids" json:"ids"`
-	Counts []int64  `db:"counts" json:"counts"`
+	Ids    []string    `db:"ids" json:"ids"`
+	Counts []int64     `db:"counts" json:"counts"`
+	Lasts  []time.Time `db:"lasts" json:"lasts"`
 }
 
-// Adds the batched download counts of the flush (ids[i] gained counts[i]). The
-// rows are locked in id order so two replicas flushing overlapping sets cannot
-// deadlock each other. A trashed file is skipped, and updated_at is left alone:
-// a download is not a modification (the table trigger agrees).
+// Adds the batched download counts of the flush (ids[i] gained counts[i], the
+// latest at lasts[i]) and moves last_downloaded_at forward to the latest of the
+// stored and the flushed time (replicas flush independently and out of order).
+// The rows are locked in id order so two replicas flushing overlapping sets
+// cannot deadlock each other. A trashed file is skipped, and updated_at is left
+// alone: a download is not a modification (the table trigger agrees).
 func (q *Queries) AddFileDownloads(ctx context.Context, arg AddFileDownloadsParams) error {
-	_, err := q.db.Exec(ctx, addFileDownloads, arg.Ids, arg.Counts)
+	_, err := q.db.Exec(ctx, addFileDownloads, arg.Ids, arg.Counts, arg.Lasts)
 	return err
 }
 
@@ -91,6 +98,33 @@ func (q *Queries) GetLiveVersionID(ctx context.Context, arg GetLiveVersionIDPara
 	var id string
 	err := row.Scan(&id)
 	return id, err
+}
+
+const getVersionDownloadStats = `-- name: GetVersionDownloadStats :one
+
+SELECT COALESCE(SUM(f.download_count), 0)::bigint AS downloads, MAX(f.last_downloaded_at) AS last_downloaded_at
+FROM package_files f
+WHERE f.version_id = $1::uuid AND f.repository_id = $2::uuid
+  AND f.deleted_at IS NULL AND f.listed
+`
+
+type GetVersionDownloadStatsParams struct {
+	VersionID string `db:"version_id" json:"version_id"`
+	RepoID    string `db:"repo_id" json:"repo_id"`
+}
+
+type GetVersionDownloadStatsRow struct {
+	Downloads        int64       `db:"downloads" json:"downloads"`
+	LastDownloadedAt interface{} `db:"last_downloaded_at" json:"last_downloaded_at"`
+}
+
+// The downloads of a package version: the total of its listed live files and the
+// latest download of any of them (NULL when none was counted).
+func (q *Queries) GetVersionDownloadStats(ctx context.Context, arg GetVersionDownloadStatsParams) (GetVersionDownloadStatsRow, error) {
+	row := q.db.QueryRow(ctx, getVersionDownloadStats, arg.VersionID, arg.RepoID)
+	var i GetVersionDownloadStatsRow
+	err := row.Scan(&i.Downloads, &i.LastDownloadedAt)
+	return i, err
 }
 
 const insertPackageFile = `-- name: InsertPackageFile :one

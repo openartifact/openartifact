@@ -78,6 +78,7 @@ type RepositoriesStore interface {
 	collectOrphansAsyncStore
 	reclaimMetadataBlobsStore
 	CountFileDownload(fileID string)
+	VersionDownloadStats(ctx context.Context, repoID, versionID string) (models.VersionDownloads, error)
 	ArtifactSecurity(ctx context.Context, repoID string, artifactIDs []string) (map[string]models.ArtifactSecurity, error)
 	CreateProjectRepository(ctx context.Context, repo *models.Repository, memberIDs []string, maxRepositories int) error
 	CreateRepositoryWithMembers(ctx context.Context, repo *models.Repository, memberIDs []string) error
@@ -92,6 +93,7 @@ type RepositoriesStore interface {
 	GetRepositoryByID(ctx context.Context, id string) (*models.Repository, error)
 	GetRepositoryByName(ctx context.Context, name string) (*models.Repository, error)
 	ListComponentsByRepo(ctx context.Context, repoID string, formatFilter string, page int, limit int) ([]*models.Component, int, error)
+	ListGroupMemberNames(ctx context.Context, groupRepoIDs []string) (map[string][]string, error)
 	ListGroupMembers(ctx context.Context, groupRepoID string) ([]*models.RepositoryGroupMember, error)
 	ListMetadataGroupsOfMember(ctx context.Context, memberRepoID string) ([]string, error)
 	ListPackageDependents(ctx context.Context, opts models.PackageDependentsOptions) ([]models.PackageDependent, error)
@@ -126,6 +128,9 @@ type RepositoriesHandler struct {
 	// upstreamEnvProxy: proxy upstreams are fetched through a forward proxy
 	// (workers.proxyUpstreamEnvProxy), which resolves their host names.
 	upstreamEnvProxy bool
+	// upstreamProxyHosts limits upstreamEnvProxy to the hosts it matches
+	// (workers.proxyUpstreamProxyHosts; nil: all).
+	upstreamProxyHosts *netutil.ProxyHosts
 }
 
 func NewRepositoriesHandler(db RepositoriesStore, log *logger.Logger, evaluator *auth.Evaluator) *RepositoriesHandler {
@@ -145,6 +150,16 @@ func (h *RepositoriesHandler) WithTasks(tasks *bgtask.Runner) *RepositoriesHandl
 // resolved when the repository is saved.
 func (h *RepositoriesHandler) WithUpstreamEnvProxy(on bool) *RepositoriesHandler {
 	h.upstreamEnvProxy = on
+
+	return h
+}
+
+// WithUpstreamProxyHosts limits WithUpstreamEnvProxy to the upstream hosts
+// matching patterns (workers.proxyUpstreamProxyHosts): the host name of any
+// other upstream is not fetched through the proxy, so it is resolved when the
+// repository is saved.
+func (h *RepositoriesHandler) WithUpstreamProxyHosts(patterns []string) *RepositoriesHandler {
+	h.upstreamProxyHosts = netutil.NewProxyHosts(patterns)
 
 	return h
 }
@@ -249,7 +264,11 @@ func (h *RepositoriesHandler) handleGet(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	resp := h.repositoryResponse(ctx, repo, map[string]string{})
+	items := []responses.RepositoryResponse{h.repositoryResponse(ctx, repo, map[string]string{})}
+
+	h.fillMemberRepos(ctx, p, items)
+
+	resp := items[0]
 
 	if p != nil {
 		perms, err := h.repositoryPermissions(ctx, *p, repo.Name)
@@ -330,6 +349,75 @@ func (h *RepositoriesHandler) repositoryResponse(
 	return resp
 }
 
+// fillMemberRepos sets MemberRepos of the group repositories among items that
+// p may administer (the caller the dedicated GET /repositories/{name}/members
+// route admits: a global admin or the repository's delegated admin), from one
+// batched query. For those callers an empty group answers an empty list.
+// Everyone else, and every caller when the lookup fails, gets the field
+// omitted: absent means unknown, not empty. A failure is logged and never
+// fails the response.
+func (h *RepositoriesHandler) fillMemberRepos(ctx context.Context, p *auth.Principal, items []responses.RepositoryResponse) {
+	if p == nil || p.IsAnonymous {
+		return
+	}
+
+	var groupIDs []string
+
+	for i := range items {
+		if items[i].RepoType != repotype.Group {
+			continue
+		}
+
+		admin, err := h.evaluator.EvaluateRepoAdmin(ctx, *p, items[i].Name)
+		if err != nil {
+			h.log.Errorw("member repos: admin check failed", "repository", items[i].Name, "error", err)
+			continue
+		}
+
+		if admin {
+			groupIDs = append(groupIDs, items[i].ID)
+		}
+	}
+
+	if len(groupIDs) == 0 {
+		return
+	}
+
+	names, err := h.db.ListGroupMemberNames(ctx, groupIDs)
+	if err != nil {
+		h.log.Errorw("member repos: member lookup failed", "error", err)
+		return
+	}
+
+	for i := range items {
+		if !slices.Contains(groupIDs, items[i].ID) {
+			continue
+		}
+
+		items[i].MemberRepos = names[items[i].ID]
+		if items[i].MemberRepos == nil {
+			items[i].MemberRepos = []string{}
+		}
+	}
+}
+
+// writeRepositoryResponse writes the response of a repository write that has
+// already been applied. A failed member lookup leaves the members out rather
+// than failing a write that took effect, which a client would retry into a
+// conflict.
+func (h *RepositoriesHandler) writeRepositoryResponse(
+	ctx context.Context,
+	w http.ResponseWriter,
+	p *auth.Principal,
+	status int,
+	repo *models.Repository,
+) {
+	items := []responses.RepositoryResponse{h.repositoryResponse(ctx, repo, map[string]string{})}
+	h.fillMemberRepos(ctx, p, items)
+
+	writeJSON(w, status, items[0])
+}
+
 // resolveProject looks a project up by name for a create/move request. It
 // writes the error response (404 for an unknown name) and returns nil on failure.
 func (h *RepositoriesHandler) resolveProject(ctx context.Context, w http.ResponseWriter, name string) *models.Project {
@@ -350,11 +438,12 @@ func (h *RepositoriesHandler) resolveProject(ctx context.Context, w http.Respons
 }
 
 // validateUpstreamURL rejects non-http(s) schemes and private/metadata hosts.
-// Behind a forward proxy (proxyUpstreamEnvProxy) the host name is not resolved
-// here: the proxy resolves it, and this server may not resolve public names.
+// Behind a forward proxy (proxyUpstreamEnvProxy, for the hosts in
+// proxyUpstreamProxyHosts when set) the host name is not resolved here: the
+// proxy resolves it, and this server may not resolve public names.
 func (h *RepositoriesHandler) validateUpstreamURL(ctx context.Context, raw string) error {
 	check := netutil.ValidateOutboundURLContext
-	if h.upstreamEnvProxy {
+	if h.upstreamEnvProxy && h.upstreamViaProxy(raw) {
 		check = func(_ context.Context, raw string) error { return netutil.ValidateOutboundURLLiteral(raw) }
 	}
 
@@ -371,6 +460,19 @@ func (h *RepositoriesHandler) validateUpstreamURL(ctx context.Context, raw strin
 	}
 
 	return nil
+}
+
+// upstreamViaProxy reports whether a fetch of raw goes through the forward
+// proxy. A URL that does not parse is treated as proxied: the check that
+// follows rejects it either way.
+func (h *RepositoriesHandler) upstreamViaProxy(raw string) bool {
+	if h.upstreamProxyHosts == nil {
+		return true
+	}
+
+	u, err := url.Parse(raw)
+
+	return err != nil || h.upstreamProxyHosts.Match(u.Hostname())
 }
 
 // errUpstreamCredsPlainHTTP refuses upstream credentials (or a token) for a
@@ -1108,7 +1210,7 @@ func (h *RepositoriesHandler) createRepository(
 		)
 	}
 
-	writeJSON(w, http.StatusCreated, h.repositoryResponse(r.Context(), repo, map[string]string{}))
+	h.writeRepositoryResponse(r.Context(), w, currentPrincipal(r), http.StatusCreated, repo)
 }
 
 // updateRepositoryBody is the body of PATCH /api/v1/repository/{name}. A
@@ -1525,7 +1627,7 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		auditRepository(r, repo, audit.ActionRepositoryUpdated, "repository", repo.ID, "settings changed: "+strings.Join(fields, ", "))
 	}
 
-	writeJSON(w, http.StatusOK, h.repositoryResponse(ctx, repo, map[string]string{}))
+	h.writeRepositoryResponse(ctx, w, currentPrincipal(r), http.StatusOK, repo)
 }
 
 // curationModeOf is the curation mode of repo, "off" for a repository that
@@ -1890,10 +1992,6 @@ func (h *RepositoriesHandler) servePackageDownload(
 	blob *models.ComponentBlob,
 ) {
 	preflight := r.URL.Query().Get("preflight") == "true"
-	// Match native downloads, excluding the UI's filename lookup.
-	if !preflight && r.Method == http.MethodGet && tracksFileDownloads(repo, blob.Format) {
-		h.db.CountFileDownload(blob.ID)
-	}
 
 	reader, err := h.blobStore.Get(r.Context(), blob.SHA256)
 	if err != nil {
@@ -1904,6 +2002,11 @@ func (h *RepositoriesHandler) servePackageDownload(
 	}
 
 	defer func() { _ = reader.Close() }()
+
+	// Count once the blob is opened, as native downloads do, excluding the UI's filename lookup.
+	if !preflight && r.Method == http.MethodGet && tracksFileDownloads(repo, blob.Format) {
+		h.db.CountFileDownload(blob.ID)
+	}
 
 	w.Header().Set("Content-Type", downloadContentType(blob.MediaType))
 	w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -1926,9 +2029,18 @@ func (h *RepositoriesHandler) servePackageDownload(
 	}
 }
 
+// downloadCountedFormats are the formats whose hosted native handler counts every
+// complete download in package_files.download_count.
+//
+//nolint:gochecknoglobals // immutable lookup table
+var downloadCountedFormats = map[string]bool{
+	"apk": true, "cargo": true, "conda": true, "gitlfs": true,
+	"nix": true, "nuget": true, "pypi": true, "terraform": true,
+}
+
 // Only expose totals where the native and generic download paths both count files.
 func tracksFileDownloads(repo *models.Repository, format string) bool {
-	return repo.RepoType == repotype.Hosted && (format == "conda" || format == "pypi")
+	return repo.RepoType == repotype.Hosted && downloadCountedFormats[format]
 }
 
 // downloadContentType returns the blob's stored media type, or

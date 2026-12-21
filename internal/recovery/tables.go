@@ -118,7 +118,7 @@ func headTables() []Table {
 		{Name: "debian_architectures", Key: idKey()},
 		{Name: "packages", Key: idKey()},
 		{Name: "package_versions", Key: idKey()},
-		{Name: "package_files", Key: idKey(), Exclude: []string{"download_count"}, BlobRefs: []string{"blob_id"}},
+		{Name: "package_files", Key: idKey(), Exclude: []string{"download_count", "last_downloaded_at"}, BlobRefs: []string{"blob_id"}},
 		{Name: "package_tags", Key: idKey()},
 	}
 }

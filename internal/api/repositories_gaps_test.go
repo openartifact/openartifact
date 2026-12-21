@@ -82,6 +82,10 @@ func (db *repoLifecycleDB) GetPermissionTargetsForPrincipal(context.Context, str
 	return db.targets, nil
 }
 
+func (*repoLifecycleDB) ListGroupMemberNames(context.Context, []string) (map[string][]string, error) {
+	return nil, nil
+}
+
 func (db *repoLifecycleDB) CreateRepositoryWithMembers(_ context.Context, repo *models.Repository, _ []string) error {
 	repo.ID = "repo-new"
 	db.repo = repo
@@ -146,7 +150,12 @@ type memBlobs struct {
 }
 
 func (s *memBlobs) Get(_ context.Context, id string) (io.ReadCloser, error) {
-	return io.NopCloser(strings.NewReader(s.content[id])), nil
+	body, ok := s.content[id]
+	if !ok {
+		return nil, storage.ErrBlobNotFound
+	}
+
+	return io.NopCloser(strings.NewReader(body)), nil
 }
 
 func (s *memBlobs) Delete(_ context.Context, id string) error {
@@ -439,9 +448,16 @@ func TestRepositoryDownloadCounts(t *testing.T) {
 		format, kind string
 		want         []string
 	}{
+		{"apk", "hosted", []string{"file1"}},
+		{"cargo", "hosted", []string{"file1"}},
 		{"conda", "hosted", []string{"file1"}},
+		{"gitlfs", "hosted", []string{"file1"}},
+		{"nix", "hosted", []string{"file1"}},
+		{"nuget", "hosted", []string{"file1"}},
 		{"pypi", "hosted", []string{"file1"}},
+		{"terraform", "hosted", []string{"file1"}},
 		{"pypi", "proxy", nil},
+		{"cargo", "group", nil},
 		{"npm", "hosted", nil},
 	} {
 		t.Run(tc.format+"/"+tc.kind, func(t *testing.T) {
@@ -484,6 +500,13 @@ func TestRepositoryDownloadCounts(t *testing.T) {
 			get("", http.StatusForbidden)
 			if !slices.Equal(db.downloads, slices.Concat(tc.want, tc.want)) {
 				t.Fatalf("zero-size metadata should count, quarantine should not: %v", db.downloads)
+			}
+
+			db.quarantined["file1"] = false
+			delete(store.content, "abc")
+			get("", http.StatusInternalServerError)
+			if !slices.Equal(db.downloads, slices.Concat(tc.want, tc.want)) {
+				t.Fatalf("an unreadable blob should not count: %v", db.downloads)
 			}
 		})
 	}

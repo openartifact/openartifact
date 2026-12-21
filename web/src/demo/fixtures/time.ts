@@ -9,7 +9,7 @@ export function ago(hours: number): string {
   return new Date(Date.now() - hours * HOUR).toISOString()
 }
 
-const KINDS = ['user', 'group', 'project', 'token', 'repo', 'file', 'finding', 'audit'] as const
+const KINDS = ['user', 'group', 'project', 'token', 'repo', 'file', 'finding', 'audit', 'permission'] as const
 
 /** A stable UUID per kind and number: `uid('repo', 3)`. */
 export function uid(kind: (typeof KINDS)[number], n: number): string {

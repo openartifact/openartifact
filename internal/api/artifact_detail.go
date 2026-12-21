@@ -91,6 +91,15 @@ func (h *RepositoriesHandler) packageDetailResponse(
 		Files:        files,
 	}
 
+	if tracksFileDownloads(repo, d.Format) && d.VersionID != "" {
+		stats, err := h.db.VersionDownloadStats(ctx, repo.ID, d.VersionID)
+		if err != nil {
+			return nil, err //nolint:wrapcheck // logged by the caller
+		}
+
+		resp.DownloadCount, resp.LastDownloadedAt = &stats.Total, formatTimePtr(stats.LastDownloadedAt)
+	}
+
 	if len(rollup) > 0 {
 		resp.VersionCount = rollup[0].VersionCount
 		resp.LatestVersion = rollup[0].LatestVersion

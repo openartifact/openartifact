@@ -156,7 +156,10 @@ type RecentPackage struct {
 // the metadata its format's storage.Detail descriptor reads out of the generic
 // tables.
 type ComponentDetail struct {
-	ID          string
+	ID string
+	// VersionID is the package version the file belongs to; empty for a proxy
+	// cache entry or a docker tag.
+	VersionID   string
 	Format      string
 	Name        string
 	Version     string
@@ -181,6 +184,14 @@ type ComponentDetail struct {
 	// Files are the listed files of the version (the row itself for a proxy
 	// cache entry or a docker tag), newest first, at most MaxDetailFiles.
 	Files []ComponentFile
+}
+
+// VersionDownloads is the download statistics of one package version.
+type VersionDownloads struct {
+	// Total is the downloads of all listed live files of the version.
+	Total int64
+	// LastDownloadedAt is the latest download of any of them; nil when none was counted.
+	LastDownloadedAt *time.Time
 }
 
 // MaxDetailFiles bounds the files ComponentDetail lists for one version.

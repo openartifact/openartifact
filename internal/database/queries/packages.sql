@@ -79,20 +79,35 @@ WHERE p.id = ANY(sqlc.arg(ids)::uuid[])
   AND NOT EXISTS (SELECT 1 FROM package_versions v WHERE v.package_id = p.id);
 
 -- name: AddFileDownloads :exec
--- Adds the batched download counts of the flush (ids[i] gained counts[i]). The
--- rows are locked in id order so two replicas flushing overlapping sets cannot
--- deadlock each other. A trashed file is skipped, and updated_at is left alone:
--- a download is not a modification (the table trigger agrees).
+-- Adds the batched download counts of the flush (ids[i] gained counts[i], the
+-- latest at lasts[i]) and moves last_downloaded_at forward to the latest of the
+-- stored and the flushed time (replicas flush independently and out of order).
+-- The rows are locked in id order so two replicas flushing overlapping sets
+-- cannot deadlock each other. A trashed file is skipped, and updated_at is left
+-- alone: a download is not a modification (the table trigger agrees).
 WITH due AS (
-    SELECT f.id, v.n
+    SELECT f.id, v.n, v.last
     FROM package_files f
-    JOIN (SELECT unnest(sqlc.arg(ids)::uuid[]) AS id, unnest(sqlc.arg(counts)::bigint[]) AS n) v ON f.id = v.id
+    JOIN (
+        SELECT unnest(sqlc.arg(ids)::uuid[]) AS id, unnest(sqlc.arg(counts)::bigint[]) AS n,
+               unnest(sqlc.arg(lasts)::timestamptz[]) AS last
+    ) v ON f.id = v.id
     WHERE f.deleted_at IS NULL
     ORDER BY f.id
     FOR UPDATE OF f
 )
-UPDATE package_files f SET download_count = f.download_count + due.n
+UPDATE package_files f SET download_count = f.download_count + due.n,
+                           last_downloaded_at = GREATEST(f.last_downloaded_at, due.last)
 FROM due WHERE f.id = due.id;
+
+-- The downloads of a package version: the total of its listed live files and the
+-- latest download of any of them (NULL when none was counted).
+
+-- name: GetVersionDownloadStats :one
+SELECT COALESCE(SUM(f.download_count), 0)::bigint AS downloads, MAX(f.last_downloaded_at) AS last_downloaded_at
+FROM package_files f
+WHERE f.version_id = sqlc.arg(version_id)::uuid AND f.repository_id = sqlc.arg(repo_id)::uuid
+  AND f.deleted_at IS NULL AND f.listed;
 
 -- The packument-style validator of a package: every write that changes what a
 -- package page shows bumps it.

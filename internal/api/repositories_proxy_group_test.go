@@ -318,3 +318,27 @@ func TestValidateUpstreamURLBehindForwardProxy(t *testing.T) {
 		t.Error("an unresolvable upstream name was accepted without the forward proxy")
 	}
 }
+
+// With a host list only the listed hosts are left to the forward proxy to
+// resolve; any other upstream is fetched directly, so its name must resolve
+// here and a name that does not is refused when the repository is saved.
+func TestValidateUpstreamURLWithProxyHosts(t *testing.T) {
+	t.Setenv("OPENARTIFACT_ALLOW_PRIVATE_UPSTREAMS", "")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	h := (&RepositoriesHandler{}).WithUpstreamEnvProxy(true).WithUpstreamProxyHosts([]string{"*.corp.invalid"})
+
+	if err := h.validateUpstreamURL(ctx, "https://repo.corp.invalid/maven2/"); err != nil {
+		t.Errorf("a listed upstream name for the proxy to resolve: %v", err)
+	}
+
+	if err := h.validateUpstreamURL(ctx, "https://repo.other.invalid/maven2/"); err == nil {
+		t.Error("an unlisted, unresolvable upstream name was accepted")
+	}
+
+	if err := h.validateUpstreamURL(ctx, "http://169.254.169.254/latest/"); err == nil {
+		t.Error("a blocked literal address was accepted")
+	}
+}

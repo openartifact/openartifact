@@ -1337,10 +1337,11 @@ One package version with the metadata and dependencies its format stores. Format
 | `dependencies[].name` | string | yes | - |
 | `dependencies[].version` | string | no | Version requirement as the format writes it. |
 | `description` | string | no | - |
+| `download_count` | integer (int64) | no | Cumulative counted downloads of all files of this version. Omitted where downloads are not counted: only hosted APK, Cargo, Conda, Git LFS, Nix, NuGet, PyPI and Terraform repositories count them. Counts reach the database in batches, so a download shows after the next flush (5 seconds by default). |
 | `filename` | string | yes | - |
 | `files` | array of object | yes | All the files of this version (one per architecture, classifier or distribution), this one included; at most 200. |
 | `files[].arch` | string | yes | - |
-| `files[].download_count` | integer (int64) | no | Cumulative downloads of this file in hosted Conda and PyPI repositories. Omitted when not tracked. |
+| `files[].download_count` | integer (int64) | no | Cumulative counted downloads of this file. Omitted where downloads are not counted: only hosted APK, Cargo, Conda, Git LFS, Nix, NuGet, PyPI and Terraform repositories count them. |
 | `files[].filename` | string | yes | - |
 | `files[].id` | string (uuid) | yes | - |
 | `files[].sha256` | string | yes | - |
@@ -1348,6 +1349,7 @@ One package version with the metadata and dependencies its format stores. Format
 | `format` | string | yes | - |
 | `homepage` | string | no | - |
 | `id` | string (uuid) | yes | - |
+| `last_downloaded_at` | string (date-time) | no | When any file of this version was last downloaded (RFC 3339). Omitted where downloads are not counted, and while no download has been counted since this field exists. |
 | `latest_version` | string | yes | - |
 | `license` | string | no | - |
 | `md5` | string | no | Only for the formats that record it. |
@@ -2013,7 +2015,7 @@ Counts only; no finding ids, titles or other details.
 | `id` | string (uuid) | yes | Repository unique identifier |
 | `immutable_releases` | boolean | no | When true, deleting or overwriting a released version is refused with 409 (SNAPSHOT/pre-release versions stay mutable). An admin can override with ?force=true. |
 | `max_stale_seconds` | integer | no | Seconds past a cached file's expiry during which it may still be served, with a Warning: 110 header, when the upstream is unreachable, times out or answers 5xx. 0 disables serve-stale; default 604800 (7 days); max 31536000. |
-| `member_repos` | array of string | no | Member repositories (for group repos) |
+| `member_repos` | array of string | no | Group repositories only: the names of the member repositories in priority order (first hit wins), possibly an empty list. Present only for a caller allowed to manage the group's membership (a global admin or the repository's delegated admin, the callers GET /api/v1/repositories/{name}/members admits), in GET /api/v1/repository/{name}, the list and the repository write responses. Absent means unknown, not empty: for any other caller, for another repository type, and when the member lookup failed (read GET /api/v1/repositories/{name}/members then). |
 | `merge_proxy_versions` | boolean | no | Group repositories only. false (default): for a package name held by a readable hosted member, proxy members' versions of that name are hidden (hosted members win, dependency-confusion protection). true: merge proxy versions with the hosted ones. Only administrators can set it. |
 | `min_age_hours` | integer | no | Proxy repositories only. A version the upstream published less than this many hours ago is hidden from the rendered metadata and its files are refused on download (403). Versions with an unknown publish time are not hidden. 0 disables the gate (default); max 87600. |
 | `name` | string | yes | Repository name (1-100 letters, digits, dots, hyphens or underscores; starts with a letter or digit) |

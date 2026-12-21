@@ -19,11 +19,20 @@ interface Call {
   body?: unknown
 }
 
-function mockApi(): Call[] {
+function mockApi(opts: { permissionsStatus?: number } = {}): Call[] {
   const calls: Call[] = []
   spyOn(globalThis, 'fetch').mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     if (method === 'GET') {
+      const url = String(input)
+      if (opts.permissionsStatus && url.startsWith('/api/v1/permission-targets')) return new Response(JSON.stringify({ error: 'boom' }), { status: opts.permissionsStatus })
+      if (url === '/api/v1/permission-targets') return new Response(JSON.stringify({ data: [{ id: 't1', name: 'ci-publish' }, { id: 't2', name: 'group-only' }] }), { status: 200 })
+      if (url === '/api/v1/permission-targets/t1/assignments') {
+        return new Response(JSON.stringify({ data: [{ principal_type: 'user', principal_id: 'u1', principal_name: 'alice' }] }), { status: 200 })
+      }
+      if (url.startsWith('/api/v1/permission-targets/')) {
+        return new Response(JSON.stringify({ data: [{ principal_type: 'group', principal_id: 'u1', principal_name: 'a group with the id of alice' }] }), { status: 200 })
+      }
       return new Response(JSON.stringify({ data: USERS, total: USERS.length, page: 1, per_page: 200 }), { status: 200 })
     }
     calls.push({ method, url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined })
@@ -64,6 +73,31 @@ describe('UsersPage', () => {
     await flushPromises()
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
     expect(wrapper.find('tbody tr').text()).toContain('alice')
+    wrapper.unmount()
+  })
+
+  it('lists the permission targets assigned directly to each user', async () => {
+    mockApi()
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    const [alice, bob] = wrapper.findAll('tbody tr')
+    expect(alice!.text()).toContain('ci-publish')
+    expect(alice!.text()).not.toContain('group-only')
+    expect(bob!.text()).not.toContain('ci-publish')
+    wrapper.unmount()
+  })
+
+  it('keeps the users and their actions when the permission overview cannot be read', async () => {
+    mockApi({ permissionsStatus: 500 })
+    const wrapper = await mountPage()
+    await flushPromises()
+
+    const [alice, bob] = wrapper.findAll('tbody tr')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+    expect(alice!.text()).toContain('Unavailable')
+    expect(bob!.text()).toContain('Unavailable')
+    expect(alice!.find('button[aria-label="Edit: alice"]').exists()).toBe(true)
     wrapper.unmount()
   })
 

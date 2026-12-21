@@ -91,6 +91,7 @@ CREATE TABLE package_files (
     checksums      jsonb       NOT NULL DEFAULT '{}',  -- {"sha1":..,"md5":..,"shasum":..,"integrity":..} for checksum search; sha256 is the blob's
     unit_key       text,                           -- federation unit key when the unit is the file (or the version's primary file)
     download_count bigint      NOT NULL DEFAULT 0,  -- journal Exclude; federation ignores it
+    last_downloaded_at timestamptz,                -- written with download_count; journal Exclude; federation ignores it
     created_at     timestamptz NOT NULL DEFAULT now(),
     updated_at     timestamptz NOT NULL DEFAULT now(),
     deleted_at     timestamptz,
@@ -134,7 +135,7 @@ Design rules that follow:
 - **A version is live iff it has a live file.** Trashing files stamps the same `deleted_at`/`deleted_by` on the file and, when none is left live, on the version; restoring a file re-attaches it to the live version of the same `version_key` when there is one (merge), otherwise revives its own. A purge of the last file deletes the version, and of the last version the package.
 - **Counting.** A repository's artifact count is the number of live-or-trashed `package_files` with `role = 'primary'`; bytes are the sum of the blob sizes of all files. Soft delete releases nothing; hard delete and purge do, through the `quota_pending` protocol (the baseline triggers on `package_files` only consume or queue reservation entries, matched by exact `(size, count)`). A store reserves **per file**: a go module reserves `(zip size, 1)` and `(go.mod size, 0)`.
 - **`size_bytes`** is NULL unless the format's own size must win over the blob's (rpm `package_size`, rubygems `size`); the listing computes `COALESCE(size_bytes, blob.size_bytes, 0)`.
-- **Volatile state is excluded from the journal and federation** by naming it: `download_count` (journal `Exclude`, never replicated) and npm's `packages.attrs` keys `latest_version` and `packument_stale` (never replicated; the journal records `packument_stale` because it can only exclude whole columns).
+- **Volatile state is excluded from the journal and federation** by naming it: `download_count` and `last_downloaded_at` (journal `Exclude`, never replicated) and npm's `packages.attrs` keys `latest_version` and `packument_stale` (never replicated; the journal records `packument_stale` because it can only exclude whole columns).
 
 ### Side tables and the dedicated tables that stay (each justified)
 
