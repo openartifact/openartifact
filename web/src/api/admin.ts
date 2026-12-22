@@ -4,7 +4,7 @@
 
 import { request, ApiError, JSON_HEADERS } from './client'
 import { pagedResponse, type PagedResult } from './transform'
-import type { User, Group, PermissionAssignment, PermissionTarget, PublicSystemInfo, SystemInfo } from './generated/types.gen'
+import type { User, Group, SsoLoginGroups, PermissionAssignment, PermissionTarget, PublicSystemInfo, SystemInfo } from './generated/types.gen'
 
 export type UserItem = User
 export type GroupItem = Group
@@ -111,6 +111,10 @@ export const removeGroupMember = (groupId: string | number, userId: string | num
     `/api/v1/groups/${encodeURIComponent(String(groupId))}/members/${encodeURIComponent(String(userId))}`,
     { method: 'DELETE' },
   )
+
+/** The groups the identity provider sent at the user's last SSO sign-in; null when none is recorded (admin only). */
+export const getUserSSOLogin = async (userId: string): Promise<SsoLoginGroups | null> =>
+  (await request<{ login: SsoLoginGroups | null }>(`/api/v1/users/${encodeURIComponent(userId)}/sso-login`)).login
 
 // Permission targets
 export const listPermissions = (p?: ListParams) => paged<PermissionItem>(buildQs(p), '/api/v1/permission-targets')

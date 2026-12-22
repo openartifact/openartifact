@@ -7,6 +7,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -170,6 +171,42 @@ func (p *UserStore) UpdateUserSSOProfile(ctx context.Context, id string, email, 
 	}
 
 	return nil
+}
+
+// SetSSOLoginGroups stores what the last SSO sign-in said about the user's groups.
+func (p *UserStore) SetSSOLoginGroups(ctx context.Context, userID string, login *models.SSOLoginGroups) error {
+	raw, err := json.Marshal(login)
+	if err != nil {
+		return fmt.Errorf("failed to marshal sso login groups: %w", err)
+	}
+
+	if _, err := p.db.ExecContext(ctx, `UPDATE auth_users SET sso_login_groups=$2::jsonb WHERE id=$1`, userID, string(raw)); err != nil {
+		return fmt.Errorf("failed to store sso login groups: %w", err)
+	}
+
+	return nil
+}
+
+// GetSSOLoginGroups returns what SetSSOLoginGroups stored, or nil when the user
+// does not exist or has no recorded SSO sign-in.
+func (p *UserStore) GetSSOLoginGroups(ctx context.Context, userID string) (*models.SSOLoginGroups, error) {
+	var raw []byte
+
+	err := p.db.QueryRowContext(ctx, `SELECT sso_login_groups FROM auth_users WHERE id=$1`, userID).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && raw == nil) {
+		return nil, nil //nolint:nilnil // nil means "no recorded sign-in"
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("failed to read sso login groups: %w", err)
+	}
+
+	login := &models.SSOLoginGroups{}
+	if err := json.Unmarshal(raw, login); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal sso login groups: %w", err)
+	}
+
+	return login, nil
 }
 
 // UpdateUserPassword sets only password_hash and must_change_password.

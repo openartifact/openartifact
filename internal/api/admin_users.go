@@ -32,6 +32,7 @@ type AdminUsersStore interface {
 	CreateUser(ctx context.Context, user *models.User) (*models.User, error)
 	DeleteSessionsByUser(ctx context.Context, userID string) error
 	DeleteUser(ctx context.Context, id string) (bool, error)
+	GetSSOLoginGroups(ctx context.Context, userID string) (*models.SSOLoginGroups, error)
 	GetUserByID(ctx context.Context, id string) (*models.User, error)
 	ListUsers(ctx context.Context, page int, perPage int) ([]*models.User, int, error)
 	PatchUser(ctx context.Context, id string, patch database.UserPatch) (*models.User, error)
@@ -51,6 +52,7 @@ func (h *AdminUsersHandler) Register(r chi.Router) {
 	r.Post("/api/v1/users", h.handleCreate)
 	r.Get("/api/v1/users", h.handleList)
 	r.With(requireUUIDParams("id")).Get("/api/v1/users/{id}", h.handleGet)
+	r.With(requireUUIDParams("id")).Get("/api/v1/users/{id}/sso-login", h.handleGetSSOLogin)
 	r.With(requireUUIDParams("id")).Patch("/api/v1/users/{id}", h.handlePatch)
 	r.With(requireUUIDParams("id")).Delete("/api/v1/users/{id}", h.handleDelete)
 }
@@ -153,24 +155,49 @@ func (h *AdminUsersHandler) handleList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *AdminUsersHandler) handleGet(w http.ResponseWriter, r *http.Request) {
+	if user := h.adminUser(w, r); user != nil {
+		writeJSON(w, http.StatusOK, userToResponse(user))
+	}
+}
+
+// adminUser returns the user of the URL to an administrator, or answers the
+// error and returns nil.
+func (h *AdminUsersHandler) adminUser(w http.ResponseWriter, r *http.Request) *models.User {
 	if !requireAdmin(w, r, h.evaluator) {
-		return
+		return nil
 	}
 
-	id := urlparams.Vars(r)["id"]
-
-	user, err := h.db.GetUserByID(r.Context(), id)
+	user, err := h.db.GetUserByID(r.Context(), urlparams.Vars(r)["id"])
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
-		return
+		return nil
 	}
 
 	if user == nil || !user.IsHuman() {
 		writeError(w, http.StatusNotFound, "not_found", "user not found")
+		return nil
+	}
+
+	return user
+}
+
+// handleGetSSOLogin answers what the last SSO sign-in said about the user's
+// groups; login is null when none is recorded.
+func (h *AdminUsersHandler) handleGetSSOLogin(w http.ResponseWriter, r *http.Request) {
+	user := h.adminUser(w, r)
+	if user == nil {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, userToResponse(user))
+	login, err := h.db.GetSSOLoginGroups(r.Context(), user.ID)
+	if err != nil {
+		h.log.Errorw("admin user sso login: db error", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"login": login})
 }
 
 //nolint:gocyclo,cyclop // protocol handler: branching mirrors spec state machine

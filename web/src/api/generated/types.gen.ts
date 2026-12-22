@@ -2085,6 +2085,29 @@ export type OidcConfig = {
     allowed_orgs?: Array<string>;
 };
 
+export type SsoLoginGroups = {
+    provider_slug: string;
+    signed_in_at: string;
+    /**
+     * False when the identity provider sent no groups; existing memberships were kept.
+     */
+    claim_present: boolean;
+    /**
+     * Number of groups in the claim.
+     */
+    total: number;
+    /**
+     * The groups of the claim, mapped ones first; at most 256.
+     */
+    groups: Array<{
+        name: string;
+        /**
+         * The local group it was mapped to; absent when group_mapping has no entry for it.
+         */
+        local_group?: string;
+    }>;
+};
+
 export type SsoProvider = {
     id?: string;
     slug?: string;
@@ -8663,6 +8686,46 @@ export type PatchApiV1UsersByIdResponses = {
 };
 
 export type PatchApiV1UsersByIdResponse = PatchApiV1UsersByIdResponses[keyof PatchApiV1UsersByIdResponses];
+
+export type GetApiV1UsersByIdSsoLoginData = {
+    body?: never;
+    path: {
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/users/{id}/sso-login';
+};
+
+export type GetApiV1UsersByIdSsoLoginErrors = {
+    /**
+     * Invalid request, including a NUL byte in the URL or the body
+     */
+    400: Error;
+    /**
+     * Forbidden
+     */
+    403: Error;
+    /**
+     * User not found
+     */
+    404: Error;
+};
+
+export type GetApiV1UsersByIdSsoLoginError = GetApiV1UsersByIdSsoLoginErrors[keyof GetApiV1UsersByIdSsoLoginErrors];
+
+export type GetApiV1UsersByIdSsoLoginResponses = {
+    /**
+     * The last SSO sign-in
+     */
+    200: {
+        /**
+         * Null when no SSO sign-in is recorded for the user.
+         */
+        login: SsoLoginGroups | null;
+    };
+};
+
+export type GetApiV1UsersByIdSsoLoginResponse = GetApiV1UsersByIdSsoLoginResponses[keyof GetApiV1UsersByIdSsoLoginResponses];
 
 export type GetApiV1UsersByIdGroupsData = {
     body?: never;

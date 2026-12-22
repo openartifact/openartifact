@@ -36,7 +36,7 @@ describe('icon round trip', () => {
   it('is sent for SAML too', () => {
     const form = { ...emptyForm(), kind: 'saml' as const, icon: 'saml' }
     expect(buildSSOConfig(form, null)).toEqual({
-      config: expect.objectContaining({ icon: 'saml', saml_config: { idp_metadata_url: '', idp_metadata_xml: '' } }),
+      config: expect.objectContaining({ icon: 'saml', saml_config: { idp_metadata_url: '', idp_metadata_xml: '', groups_attribute: '' } }),
     })
   })
 })

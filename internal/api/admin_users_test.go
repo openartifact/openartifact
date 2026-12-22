@@ -116,3 +116,57 @@ func TestAdminUsersPatchEmptyEmailClearsIt(t *testing.T) {
 		})
 	}
 }
+
+type ssoLoginMockDB struct {
+	userPatchMockDBStore
+
+	user  *models.User
+	login *models.SSOLoginGroups
+}
+
+func (db *ssoLoginMockDB) GetUserByID(context.Context, string) (*models.User, error) {
+	return db.user, nil
+}
+
+func (db *ssoLoginMockDB) GetSSOLoginGroups(context.Context, string) (*models.SSOLoginGroups, error) {
+	return db.login, nil
+}
+
+func TestAdminUsersSSOLogin(t *testing.T) {
+	const id = "6f1c2f0e-3b52-4c1e-9a8e-0a7d5d3e2b11"
+
+	human := &models.User{ID: id, Username: "someone"}
+	login := &models.SSOLoginGroups{
+		ProviderSlug: "entra",
+		ClaimPresent: true,
+		Total:        1,
+		Groups:       []models.SSOLoginGroup{{Name: "CORP-devs"}},
+	}
+
+	for _, tc := range []struct {
+		name string
+		db   ssoLoginMockDB
+		code int
+		body string
+	}{
+		{"recorded", ssoLoginMockDB{user: human, login: login}, http.StatusOK, `"groups":[{"name":"CORP-devs"}]`},
+		{"never signed in through SSO", ssoLoginMockDB{user: human}, http.StatusOK, `"login":null`},
+		{"unknown user", ssoLoginMockDB{}, http.StatusNotFound, `not_found`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			log := newFixTestLogger(t)
+			r := chi.NewRouter()
+			NewAdminUsersHandler(&tc.db, log, auth.NewEvaluator(&tc.db, log, false)).Register(r)
+
+			req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/api/v1/users/"+id+"/sso-login", nil)
+			req = req.WithContext(middleware.WithPrincipal(req.Context(), &auth.Principal{Username: "admin", IsLegacy: true}))
+
+			rw := httptest.NewRecorder()
+			r.ServeHTTP(rw, req)
+
+			if rw.Code != tc.code || !strings.Contains(rw.Body.String(), tc.body) {
+				t.Errorf("GET = %d %s, want %d with %s", rw.Code, rw.Body.String(), tc.code, tc.body)
+			}
+		})
+	}
+}

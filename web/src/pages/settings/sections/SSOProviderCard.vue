@@ -52,6 +52,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         {{ testResult.message }}
       </p>
 
+      <ul v-if="mapped.length" class="mb-4 space-y-1 font-mono text-xs text-foreground" :aria-label="t('adm.sso.mapping.title')" data-testid="sso-mappings">
+        <li v-for="m in mapped.slice(0, MAX_MAPPINGS)" :key="m.idpGroup" class="break-words">{{ describe(m) }}</li>
+        <li v-if="mapped.length > MAX_MAPPINGS" class="text-muted">+{{ mapped.length - MAX_MAPPINGS }}</li>
+      </ul>
+      <p v-else-if="provisionsWithoutGroups(provider)" class="mb-4 text-xs text-warning" data-testid="sso-mapping-none">{{ t('adm.sso.mapping.none') }}</p>
+
       <div class="flex items-center gap-2">
         <AppButton variant="secondary" size="xs" :loading="testing" @click="emit('test')">
           <BoltIcon class="w-3.5 h-3.5" aria-hidden="true" />
@@ -83,6 +89,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
 import { BoltIcon, PencilIcon, TrashIcon } from '@heroicons/vue/24/outline'
 import AppButton from '../../../components/AppButton.vue'
 import AppToggle from '../../../components/AppToggle.vue'
@@ -90,8 +97,14 @@ import SsoIcon from '../../../components/SsoIcon.vue'
 import type { SSOProvider } from '../../../api/sso'
 import { t } from '../../../i18n'
 import { timeAgo } from '../../../lib/datetime'
+import { mappedGroups, provisionsWithoutGroups, type MappedGroup } from '../../../lib/ssoMappings'
 import { ssoVendorLabel, type SSOTestOutcome } from '../../../lib/ssoProviderForm'
 
-defineProps<{ provider: SSOProvider; testResult?: SSOTestOutcome; testing: boolean }>()
+const props = defineProps<{ provider: SSOProvider; testResult?: SSOTestOutcome; testing: boolean }>()
 const emit = defineEmits<{ test: []; edit: []; toggle: []; delete: [] }>()
+
+/** Mappings listed on the card; the edit form shows them all. */
+const MAX_MAPPINGS = 5
+const mapped = computed(() => mappedGroups(props.provider))
+const describe = (m: MappedGroup): string => [m.idpGroup, m.localGroup, m.target].filter(Boolean).join(' → ')
 </script>
