@@ -214,9 +214,11 @@ func TestUploadRefusals(t *testing.T) {
 		"wrong arch":     {"hello-1.0_1.aarch64.xbps", pkg},
 		"no arch suffix": {"hello-1.0_1.xbps", pkg},
 	} {
-		if w := f.do(http.MethodPut, "/repos/myrepo/"+tc.file, tc.body); w.Code != http.StatusBadRequest {
-			t.Errorf("%s: status = %d, want 400", name, w.Code)
-		}
+		t.Run(name, func(t *testing.T) {
+			if w := f.do(http.MethodPut, "/repos/myrepo/"+tc.file, tc.body); w.Code != http.StatusBadRequest {
+				t.Errorf("status = %d, want 400", w.Code)
+			}
+		})
 	}
 
 	if len(f.db.pkgs) != 0 || f.db.used != 0 || len(f.regen.repos) != 0 {

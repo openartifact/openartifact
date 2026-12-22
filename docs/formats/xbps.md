@@ -8,17 +8,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 Use an xbps repository to host Void Linux packages, or to cache a Void mirror, and install them with `xbps-install`. The repository is flat, like Void's own mirrors: one `<arch>-repodata` index per architecture, the `.xbps` package files and their `.sig2` signatures. The server generates the index and signs the packages.
 
-| Item | Value |
-|---|---|
-| Repo URL | `HOST/repos/xbps/REPO` (no trailing slash) |
-| Index | `<arch>-repodata` |
-| Packages | `<name>-<version>_<revision>.<arch>.xbps` and `.xbps.sig2` |
-| Format id | `xbps` |
-| Repository types | hosted, proxy (no group) |
-| Default upstream (proxy) | `https://repo-default.voidlinux.org/current` |
-
-`<arch>` is for example `x86_64`, `x86_64-musl`, `aarch64` or `armv7l`; a `noarch` package is listed in the index of every architecture that has a package of its own.
-
 ## Client setup
 
 `xbps-install` refuses a remote repository whose index carries no key, so a hosted repository needs `OPENARTIFACT_SECRET_KEY` to be set: the server generates an RSA key per repository on first use, seals the private half with that secret and puts the public half in every index. Without the secret the index carries no key and clients reject it.
@@ -30,6 +19,19 @@ xbps-install PACKAGE
 ```
 
 The fingerprint is the one `xbps-install` stores under `/var/db/xbps/keys/`. `-y` does not answer that question; in a script, pipe the answer: `yes | xbps-install -S`. For a private repository put the credentials in the URL (`https://USER:TOKEN@HOST/repos/xbps/REPO`); the user name is not checked.
+
+## Reference
+
+| Item | Value |
+|---|---|
+| Repo URL | `HOST/repos/xbps/REPO` (no trailing slash) |
+| Index | `<arch>-repodata` |
+| Packages | `<name>-<version>_<revision>.<arch>.xbps` and `.xbps.sig2` |
+| Format id | `xbps` |
+| Repository types | hosted, proxy (no group) |
+| Default upstream (proxy) | `https://repo-default.voidlinux.org/current` |
+
+`<arch>` is for example `x86_64`, `x86_64-musl`, `aarch64` or `armv7l`; a `noarch` package is listed in the index of every architecture that has a package of its own.
 
 ## Upload
 
@@ -55,7 +57,7 @@ After an upload the index of the architecture is regenerated in the background, 
 
 ## Proxy repositories
 
-A proxy mirrors an xbps repository (set `upstream_url`, or leave it empty for `https://repo-default.voidlinux.org/current`; Void's sub-repositories are separate upstreams such as `.../current/nonfree`, `.../current/musl` and `.../current/aarch64`). The files are served as the upstream published them, **with the upstream's signatures**: clients keep verifying with the Void keys that ship in the image, and no key comes from the proxy. Indexes are revalidated against the upstream at least every five minutes, packages use the repository TTL. A proxy is read-only, and [curation](../repositories/hosted-proxy-group.md#package-curation) rules match `name` and `version_revision`.
+A proxy mirrors an xbps repository (set `upstream_url`, or leave it empty for `https://repo-default.voidlinux.org/current`; Void's sub-repositories are separate upstreams such as `.../current/nonfree`, `.../current/musl` and `.../current/aarch64`). The files are served as the upstream published them, **with the upstream's signatures**: clients keep verifying with the Void keys that ship in the image, and no key comes from the proxy. A cached index expires after five minutes at most and is refreshed by the next request for it; while the upstream is unreachable the old copy is served, within the [stale limit](../repositories/hosted-proxy-group.md#upstream-failures-and-serve-stale) of the repository. Packages use the repository TTL. A proxy is read-only, and [curation](../repositories/hosted-proxy-group.md#package-curation) rules match `name` and `version_revision`.
 
 ## Not supported
 

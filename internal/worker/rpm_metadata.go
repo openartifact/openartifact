@@ -105,6 +105,9 @@ func (w *RPMetadataWorker) Stop() {
 	w.q.Stop()
 }
 
+// RegenError reports the regenerations that failed or that Stop abandoned.
+func (w *RPMetadataWorker) RegenError() error { return w.q.failure() }
+
 // Regenerate synchronously rebuilds the repository's RPM metadata, including
 // writing new metadata blobs and reclaiming superseded ones. NotifyStale is the
 // debounced asynchronous entry point.

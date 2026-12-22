@@ -122,6 +122,9 @@ func (w *ApkMetadataWorker) NotifyStale(repoID string) {
 // Stop drains pending regenerations and waits for running ones (bounded).
 func (w *ApkMetadataWorker) Stop() { w.q.Stop() }
 
+// RegenError reports the regenerations that failed or that Stop abandoned.
+func (w *ApkMetadataWorker) RegenError() error { return w.q.failure() }
+
 func (w *ApkMetadataWorker) blobs() metadataBlobs {
 	return metadataBlobs{db: w.db, store: w.blobStore, log: w.log, who: "apk worker"}
 }

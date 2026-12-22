@@ -4,24 +4,13 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 3fe9613a50377ffc32a290e6cfc9867e543c8e06133fa0872b7e468974b09c4a -->
+<!-- English source sha256: 201bedae71109d8d58f52c96370452668e66504d86397371520a87737e53eab1 -->
 
 # Void Linux (xbps)
 
 > 简体中文 · [English](../../formats/xbps.md)
 
 用 xbps 仓库托管 Void Linux 软件包,或缓存 Void 镜像,并用 `xbps-install` 安装。仓库是扁平的,与 Void 官方镜像一致:每个架构一个 `<arch>-repodata` 索引,以及 `.xbps` 软件包和它们的 `.sig2` 签名。服务器生成索引并为软件包签名。
-
-| 项目 | 值 |
-|---|---|
-| 仓库 URL | `HOST/repos/xbps/REPO`(末尾不带斜杠) |
-| 索引 | `<arch>-repodata` |
-| 软件包 | `<name>-<version>_<revision>.<arch>.xbps` 与 `.xbps.sig2` |
-| 格式 id | `xbps` |
-| 仓库类型 | 托管、代理(无组合) |
-| 默认上游(代理) | `https://repo-default.voidlinux.org/current` |
-
-`<arch>` 例如 `x86_64`、`x86_64-musl`、`aarch64` 或 `armv7l`;`noarch` 软件包会列入每个有自有软件包的架构的索引。
 
 ## 配置客户端
 
@@ -34,6 +23,19 @@ xbps-install PACKAGE
 ```
 
 指纹与 `xbps-install` 保存在 `/var/db/xbps/keys/` 下的一致。`-y` 不会回答该问题;在脚本中请管道输入答案:`yes | xbps-install -S`。私有仓库把凭据放进 URL(`https://USER:TOKEN@HOST/repos/xbps/REPO`);用户名不会被检查。
+
+## 参考
+
+| 项目 | 值 |
+|---|---|
+| 仓库 URL | `HOST/repos/xbps/REPO`(末尾不带斜杠) |
+| 索引 | `<arch>-repodata` |
+| 软件包 | `<name>-<version>_<revision>.<arch>.xbps` 与 `.xbps.sig2` |
+| 格式 id | `xbps` |
+| 仓库类型 | 托管、代理(无组合) |
+| 默认上游(代理) | `https://repo-default.voidlinux.org/current` |
+
+`<arch>` 例如 `x86_64`、`x86_64-musl`、`aarch64` 或 `armv7l`;`noarch` 软件包会列入每个有自有软件包的架构的索引。
 
 ## 上传
 
@@ -59,7 +61,7 @@ curl -H "Authorization: Bearer <TOKEN>" -T hello-1.0_1.x86_64.xbps HOST/repos/xb
 
 ## 代理仓库
 
-代理镜像一个 xbps 仓库(设置 `upstream_url`,或留空使用 `https://repo-default.voidlinux.org/current`;Void 的子仓库是独立的上游,如 `.../current/nonfree`、`.../current/musl`、`.../current/aarch64`)。文件按上游发布的原样提供,**并保留上游的签名**:客户端继续用镜像中自带的 Void 密钥验证,代理不提供密钥。索引至少每五分钟向上游重新验证一次,软件包使用仓库 TTL。代理是只读的,[策展](../repositories/hosted-proxy-group.md#软件包策展)规则匹配 `name` 和 `version_revision`。
+代理镜像一个 xbps 仓库(设置 `upstream_url`,或留空使用 `https://repo-default.voidlinux.org/current`;Void 的子仓库是独立的上游,如 `.../current/nonfree`、`.../current/musl`、`.../current/aarch64`)。文件按上游发布的原样提供,**并保留上游的签名**:客户端继续用镜像中自带的 Void 密钥验证,代理不提供密钥。缓存的索引最多五分钟后过期,并在下一次请求时刷新;上游不可达时,会在仓库的[陈旧副本窗口](../repositories/hosted-proxy-group.md#上游故障与继续提供陈旧副本)内继续提供旧副本。软件包使用仓库 TTL。代理是只读的,[策展](../repositories/hosted-proxy-group.md#软件包策展)规则匹配 `name` 和 `version_revision`。
 
 ## 不支持
 

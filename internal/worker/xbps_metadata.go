@@ -101,6 +101,9 @@ func (w *XbpsMetadataWorker) NotifyStale(repoID string) {
 // Stop drains pending regenerations and waits for running ones (bounded).
 func (w *XbpsMetadataWorker) Stop() { w.q.Stop() }
 
+// RegenError reports the regenerations that failed or that Stop abandoned.
+func (w *XbpsMetadataWorker) RegenError() error { return w.q.failure() }
+
 func (w *XbpsMetadataWorker) regenerate(ctx context.Context, repoID string) error {
 	if sqlDB := w.db.GetDB(); sqlDB != nil {
 		release, err := lockForRegeneration(ctx, sqlDB, "xbps:"+repoID)

@@ -58,9 +58,9 @@ var XbpsHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 		return ttl
 	},
 	WriteEntry: func(
-		_ *Service, w http.ResponseWriter, r *http.Request, _ *models.Repository, entry *models.ProxyCacheEntry, key string, _ io.Reader,
+		_ *Service, w http.ResponseWriter, r *http.Request, repo *models.Repository, entry *models.ProxyCacheEntry, key string, _ io.Reader,
 	) bool {
-		return isXbpsIndex(key) && answerNotModified(w, r, entry)
+		return isXbpsIndex(key) && answerNotModified(w, r, repo.Public, entry)
 	},
 	BlobPath:    presign.XbpsBlobPath,
 	Coordinates: xbpsCoordinates,

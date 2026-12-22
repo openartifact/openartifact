@@ -444,7 +444,7 @@ export const CLIENT_SETUP: Readonly<Record<string, ClientSetupVariants>> = {
     hosted: [
       {
         client: 'xbps',
-        configure: '# private repository: the credentials in the URL are sent by xbps-install\necho "repository={{authBase}}" > /etc/xbps.d/10-openartifact-{{repo}}.conf\nxbps-install -S    # asks once to trust the repository key; -y accepts it unattended\nxbps-install PACKAGE',
+        configure: '# private repository: the credentials in the URL are sent by xbps-install\necho "repository={{authBase}}" > /etc/xbps.d/10-openartifact-{{repo}}.conf\nxbps-install -S    # asks once to trust the repository key; in a script: yes | xbps-install -S\nxbps-install PACKAGE',
         publish: 'curl -H "Authorization: Bearer <TOKEN>" -T NAME-1.0_1.x86_64.xbps {{base}}/NAME-1.0_1.x86_64.xbps',
       },
     ],

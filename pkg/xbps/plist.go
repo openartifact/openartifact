@@ -162,7 +162,7 @@ func DecodeEach(r io.Reader, fn func(key string, v any) error) error {
 
 		switch t := tok.(type) {
 		case xml.EndElement:
-			return nil
+			return expectPlistEnd(dec)
 		case xml.StartElement:
 			if t.Name.Local != "key" {
 				return fmt.Errorf("%w: expected <key>, found <%s>", ErrPlist, t.Name.Local)
@@ -187,7 +187,7 @@ func DecodeEach(r io.Reader, fn func(key string, v any) error) error {
 
 // expectPlistRoot consumes the prolog, <plist> and the opening <dict> of the root.
 func expectPlistRoot(dec *xml.Decoder) error {
-	for {
+	for _, want := range []string{"plist", "dict"} {
 		tok, err := nextToken(dec)
 		if err != nil {
 			return err
@@ -195,18 +195,30 @@ func expectPlistRoot(dec *xml.Decoder) error {
 
 		start, ok := tok.(xml.StartElement)
 		if !ok {
-			continue
+			return fmt.Errorf("%w: <%s> is missing", ErrPlist, want)
 		}
 
-		switch start.Name.Local {
-		case "plist":
-			continue
-		case "dict":
-			return nil
-		default:
-			return fmt.Errorf("%w: the root is <%s>, not a dictionary", ErrPlist, start.Name.Local)
+		if start.Name.Local != want {
+			return fmt.Errorf("%w: expected <%s>, found <%s>", ErrPlist, want, start.Name.Local)
 		}
 	}
+
+	return nil
+}
+
+// expectPlistEnd consumes the </plist> after the root dictionary: without it
+// the document was cut short, or holds a second root.
+func expectPlistEnd(dec *xml.Decoder) error {
+	tok, err := nextToken(dec)
+	if err != nil {
+		return err
+	}
+
+	if start, ok := tok.(xml.StartElement); ok {
+		return fmt.Errorf("%w: <%s> after the root dictionary", ErrPlist, start.Name.Local)
+	}
+
+	return nil
 }
 
 // nextToken returns the next significant token: character data between

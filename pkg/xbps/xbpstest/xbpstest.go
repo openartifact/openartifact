@@ -105,6 +105,10 @@ func ReadRepodata(r io.Reader, fn func(name string, entry xbps.Dict) error) (xbp
 			return nil, fmt.Errorf("repodata: %w", err)
 		}
 
+		if hdr.Size == 0 {
+			continue // BuildRepodata writes an empty dictionary as an empty member
+		}
+
 		switch strings.TrimPrefix(hdr.Name, "./") {
 		case "index.plist":
 			err = xbps.DecodeEach(tr, func(name string, v any) error {

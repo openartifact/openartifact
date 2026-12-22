@@ -538,11 +538,13 @@ func (s *Service) failWithoutValidators(w http.ResponseWriter, r *http.Request, 
 	s.writeResolveError(w, r, err)
 }
 
+// entryETag is the validator of a cached file: its content hash.
+func entryETag(entry *models.ProxyCacheEntry) string { return `"` + entry.BlobKey + `"` }
+
 // writeEntry streams a cached blob. Like every metadata answer it carries
 // Cache-Control and Vary: Authorization from the shared policy (base.Revalidate):
 // only an anonymous read of a public repository is shared-cacheable.
 func writeEntry(w http.ResponseWriter, r *http.Request, repoPublic bool, entry *models.ProxyCacheEntry, body io.Reader) {
-	etag := `"` + entry.BlobKey + `"`
 	h := w.Header()
 
 	ct := entry.ContentType
@@ -552,7 +554,7 @@ func writeEntry(w http.ResponseWriter, r *http.Request, repoPublic bool, entry *
 
 	h.Set("Content-Type", ct)
 
-	if base.Revalidate(w, r, repoPublic, etag, 0) {
+	if base.Revalidate(w, r, repoPublic, entryETag(entry), 0) {
 		return
 	}
 

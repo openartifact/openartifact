@@ -105,9 +105,8 @@ func (d *deweyVersion) component(s string) string {
 		return s[i:]
 	}
 
-	lower := strings.ToLower(s)
 	for _, m := range deweyModifiers {
-		if strings.HasPrefix(lower, m.name) {
+		if len(s) >= len(m.name) && strings.EqualFold(s[:len(m.name)], m.name) {
 			d.v = append(d.v, m.value)
 			return s[len(m.name):]
 		}
@@ -124,7 +123,8 @@ func (d *deweyVersion) component(s string) string {
 		return s[i:]
 	}
 
-	if c := lower[0]; c >= 'a' && c <= 'z' {
+	// Setting bit 0x20 lowercases an ASCII letter and maps no other byte to one.
+	if c := s[0] | 0x20; c >= 'a' && c <= 'z' {
 		d.v = append(d.v, deweyDot, int(c-'a')+1)
 	}
 

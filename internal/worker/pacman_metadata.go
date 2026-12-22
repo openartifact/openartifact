@@ -114,6 +114,9 @@ func (w *PacmanMetadataWorker) NotifyStale(repoID string) {
 // Stop drains pending regenerations and waits for running ones (bounded).
 func (w *PacmanMetadataWorker) Stop() { w.q.Stop() }
 
+// RegenError reports the regenerations that failed or that Stop abandoned.
+func (w *PacmanMetadataWorker) RegenError() error { return w.q.failure() }
+
 func (w *PacmanMetadataWorker) blobs() metadataBlobs {
 	return metadataBlobs{db: w.db, store: w.blobStore, log: w.log, who: "pacman worker"}
 }

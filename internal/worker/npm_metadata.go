@@ -77,6 +77,9 @@ func (w *NPMMetadataWorker) Stop() {
 	w.q.Stop()
 }
 
+// RegenError reports the regenerations that failed or that Stop abandoned.
+func (w *NPMMetadataWorker) RegenError() error { return w.q.failure() }
+
 func (w *NPMMetadataWorker) regenerate(ctx context.Context, packageID string) error {
 	if w.sqlDB != nil {
 		release, err := lockForRegeneration(ctx, w.sqlDB, "npm:"+packageID)

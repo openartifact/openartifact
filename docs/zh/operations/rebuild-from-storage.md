@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 94bdc8faa6d780130254fec48f445a1092129c43aae57130cc8bfbdc306b2ce0 -->
+<!-- English source sha256: 83c11932787100a2369168db6893d4df7468b312e2021ec67523b34b398f212c -->
 
 # 从存储重建
 
@@ -127,7 +127,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 - **列出:** 重建会列出它读取的那个存储。OCI 仓库后端无法列出,会被明确报错拒绝。使用分层存储时,只能看到你指向的那个存储的对象,所以只存在于冷层级的 blob 会被报告为缺失;请用持有它们的层级配置来重建。
 - **RPO 就是日志滞后。** 灾难前不到 `interval`(加上排队时间)所做的变更还没有边车记录;留意 `oldest_dirty_age_seconds`。这个窗口内的删除同样看不到,所以旧的边车记录可能让已删除的行复活。
 - **被取代的边车记录与删除。** 已删除行的边车记录会被工作进程移除,但一个熬过了崩溃、或写到了一个此后被切断的副本上的边车记录,可能把已删除的行带回来。如果这很重要,用 `--prune-superseded` 运行一次并检查报告;回收站条目(软删除)会以回收站的形式回来,因为删除标记是行的一部分。
-- **生成的元数据**(Debian 索引、Maven metadata、npm packument、RPM 索引)由重建的工作进程那一趟重新生成,在大型仓库上要花些时间;组合仓库在下次服务端启动时重新生成。
+- **生成的元数据**(Debian 索引、Maven metadata、npm packument、RPM 索引)由重建的工作进程那一趟重新生成,在大型仓库上要花些时间;组合仓库在下次服务端启动时重新生成。如果某个索引无法写入,报告会把它列为失败(`regenerate metadata`),退出状态为 `1`;软件包已恢复,下一次向该仓库上传或从中删除时会重新生成索引。
 - **组合仓库的部署目标**不记入日志(一行指向另一个仓库的仓库行无法按独立分块重新插入):重建出来的组合仓库在你重新设置 `deploy_target` 之前是只读的(`oa repo update <group> --deploy-target <member>`)。
 - **Docker 标签**即使它们指向的 manifest 无法恢复也会恢复(它的 blob 缺失);在 `missing_blobs` 里检查 manifest 并删除悬空标签。
 - **数据库的时间点恢复**是另一套机制;能做数据库恢复时就优先用它,因为它还保留用户和设置。可以在恢复后的数据库之上运行重建,补上恢复缺失的行(仅合并)。

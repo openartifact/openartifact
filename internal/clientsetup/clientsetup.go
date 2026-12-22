@@ -849,7 +849,7 @@ func SwiftBuilder(c target) []Snippet {
 func XbpsBuilder(c target) []Snippet {
 	conf := fmt.Sprintf("echo \"repository=%s\" > /etc/xbps.d/10-openartifact-%s.conf\n", c.authBase, c.repo)
 	note := "# private repository: the credentials in the URL are sent by xbps-install\n"
-	trust := "xbps-install -S    # asks once to trust the repository key; -y accepts it unattended\nxbps-install PACKAGE"
+	trust := "xbps-install -S    # asks once to trust the repository key; in a script: yes | xbps-install -S\nxbps-install PACKAGE"
 
 	if c.repoType == "proxy" {
 		// The index keeps the upstream's signature, so no key comes from this

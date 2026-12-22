@@ -272,6 +272,16 @@ func newRebuildWorkers(db *database.PostgresDB, cfg *config.Config, log *logger.
 	return w
 }
 
+// regenerator is what a rebuild needs of a metadata worker once it is notified.
+type regenerator interface {
+	Stop()
+	RegenError() error
+}
+
+func (w *rebuildWorkers) regenerators() []regenerator {
+	return []regenerator{w.rpm, w.deb, w.apk, w.xbps, w.pacman, w.maven, w.npm}
+}
+
 // stop drains the pending regenerations and stops the workers; idempotent.
 func (w *rebuildWorkers) stop() {
 	w.once.Do(func() {
@@ -281,8 +291,8 @@ func (w *rebuildWorkers) stop() {
 
 		var wg sync.WaitGroup
 
-		for _, stop := range []func(){w.rpm.Stop, w.deb.Stop, w.apk.Stop, w.xbps.Stop, w.pacman.Stop, w.maven.Stop, w.npm.Stop} {
-			wg.Go(stop)
+		for _, r := range w.regenerators() {
+			wg.Go(r.Stop)
 		}
 
 		wg.Wait()
@@ -290,7 +300,8 @@ func (w *rebuildWorkers) stop() {
 }
 
 // regenerate schedules the regeneration of the hosted repositories that
-// received rows, then waits for the workers to drain.
+// received rows, waits for the workers to drain and reports what they could not
+// publish.
 func (w *rebuildWorkers) regenerate(db *database.PostgresDB) func(ctx context.Context, repoIDs, npmIDs []string) error {
 	return func(ctx context.Context, repoIDs, npmIDs []string) error {
 		if w.rpm == nil {
@@ -318,7 +329,14 @@ func (w *rebuildWorkers) regenerate(db *database.PostgresDB) func(ctx context.Co
 
 		w.stop()
 
-		return nil
+		// The queues only log a failed regeneration, and nothing schedules it
+		// again after the rebuild: the report must say so.
+		var errs []error
+		for _, r := range w.regenerators() {
+			errs = append(errs, r.RegenError())
+		}
+
+		return errors.Join(errs...)
 	}
 }
 

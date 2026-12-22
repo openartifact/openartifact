@@ -17,40 +17,42 @@ import (
 
 func TestXbpsKeyClassification(t *testing.T) {
 	for key, want := range map[string]bool{
-		"x86_64-repodata":                      true,
-		"x86_64-musl-repodata":                 true,
-		"aarch64-stagedata":                    true,
-		"nonfree/x86_64-repodata":              true,
-		"-repodata":                            false,
-		"clang-21_3.x86_64.xbps":               false,
-		"clang-21_3.x86_64.xbps.sig2":          false,
-		"x86_64-repodata.sig2":                 true,
+		"x86_64-repodata":             true,
+		"x86_64-musl-repodata":        true,
+		"aarch64-stagedata":           true,
+		"nonfree/x86_64-repodata":     true,
+		"-repodata":                   false,
+		"clang-21_3.x86_64.xbps":      false,
+		"clang-21_3.x86_64.xbps.sig2": false,
+		// The index of Void carries its signature inside; there is no detached one.
+		"x86_64-repodata.sig2":                 false,
 		"some-repodata-tool-1.0_1.noarch.xbps": false,
 	} {
-		// The index of Void carries its signature inside; there is no detached one.
-		if key == "x86_64-repodata.sig2" {
-			want = false
-		}
-
-		if got := isXbpsIndex(key); got != want {
-			t.Errorf("isXbpsIndex(%q) = %v, want %v", key, got, want)
-		}
+		t.Run("index "+key, func(t *testing.T) {
+			if got := isXbpsIndex(key); got != want {
+				t.Errorf("isXbpsIndex(%q) = %v, want %v", key, got, want)
+			}
+		})
 	}
 
 	for key, want := range map[string][2]string{
 		"clang-21_3.x86_64.xbps":             {"clang", "21_3"},
 		"libfoo-2-devel-1.2.3_1.noarch.xbps": {"libfoo-2-devel", "1.2.3_1"},
 	} {
-		name, version, ok := xbpsCoordinates(key)
-		if !ok || name != want[0] || version != want[1] {
-			t.Errorf("xbpsCoordinates(%q) = %q %q %v, want %v", key, name, version, ok, want)
-		}
+		t.Run("package "+key, func(t *testing.T) {
+			name, version, ok := xbpsCoordinates(key)
+			if !ok || name != want[0] || version != want[1] {
+				t.Errorf("xbpsCoordinates(%q) = %q %q %v, want %v", key, name, version, ok, want)
+			}
+		})
 	}
 
 	for _, key := range []string{"x86_64-repodata", "clang-21_3.x86_64.xbps.sig2", "garbage.xbps"} {
-		if _, _, ok := xbpsCoordinates(key); ok {
-			t.Errorf("xbpsCoordinates(%q) names a package", key)
-		}
+		t.Run("not a package "+key, func(t *testing.T) {
+			if _, _, ok := xbpsCoordinates(key); ok {
+				t.Errorf("xbpsCoordinates(%q) names a package", key)
+			}
+		})
 	}
 }
 
