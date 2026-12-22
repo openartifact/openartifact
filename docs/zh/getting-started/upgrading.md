@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: b4a4292014d954489b305f158daa98517da5ea053d14974073367eaf709f8aad -->
+<!-- English source sha256: 4dadbe62ced6c8a2e36ca972aaef275e3aa5ad953c5c612cf46a80f686ac35f4 -->
 
 # 升级
 
@@ -17,7 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 ## 升级前
 
 1. 读你跳过的每个版本的说明，从每节顶部的 **必须做的事** 列表开始。版本及其生成的说明见 [GitHub releases 页面](https://github.com/openartifact/openartifact/releases)。
-2. 备份数据库和 blob 存储（[备份](../operations/backup.md)）。回滚两者都需要。
+2. 备份数据库和 blob 存储（[备份](../operations/backup.md)）。回滚两者都需要。blob 存储的副本请使用存储桶或卷的快照：`oa backup create` 生成的归档不包含[恢复日志](../operations/rebuild-from-storage.md)的边车记录。
 3. 妥善保存[必须保留的机密](#必须保留的机密)，升级时原样复用。
 4. 如果你运行多个副本，请查看版本说明里是否有 **Recreate 升级** 警告。有些版本（0.5.0 和 0.6.0）无法让新旧副本同时运行。
 5. 可选：先单独跑一次迁移（[分开执行迁移](#与发布分开执行迁移)）。
@@ -214,7 +214,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 1. 停掉新版本。
 2. 恢复升级前做的数据库备份。
-3. 恢复与该备份匹配的 blob 存储快照——如果其间有制品被上传或删除。
+3. 恢复与该备份匹配的 blob 存储快照——如果其间有制品被上传或删除，或者[恢复日志](../operations/rebuild-from-storage.md)运行过：它会把边车记录写入 blob 存储。恢复日志默认开启。
 4. 启动较旧的版本。
 
 较旧的二进制不会拒绝迁移更新的数据库，因为它只检查自己知道的迁移。较新的 schema 不保证能配合它，所以不要跳过恢复。另见[灾难恢复](../operations/disaster-recovery.md)。
@@ -234,6 +234,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - **同时编辑 SSO 提供商。** 带 `oidc_config` 的 `PATCH /api/v1/admin/sso-providers/{slug}` 在另一个请求同时更改它时返回 `409`。重新加载提供商后再试。
 - **在 UI 中设置 SSO 用户组映射和权限映射。** 提供商表单可以编辑 `group_mapping`、`permission_mapping`、用户组 claim 和 SAML 用户组属性。用户组页面显示哪个提供商对应某个用户组,用户表单显示上次 SSO 登录时发送的用户组;升级后用户重新登录之前,该列表为空。迁移 `047` 为用户表添加一个空列。见[在 UI 中映射用户组](../security/sso.md#在-ui-中映射用户组)。
 - **`oa apply` 创建停用的 SSO 提供商时直接就是停用的。** 它不再先启用。
+- **`openartifact rebuild` 的版本不能低于写入边车记录的服务端。** 较旧的二进制不会恢复它无法读取的边车记录中的行,并把这些边车记录列为无效或不支持;它还会忽略自己不认识的列。重建只做合并:用当前的二进制再运行一次会恢复被跳过的行,但不会补上缺失的列;0.15 之前写入的边车记录[始终不会恢复](#0150)。如果较旧的二进制已经运行过重建,请让服务端保持停止,并先为 blob 存储做快照:服务端一旦启动,恢复日志就会替换仍保存着缺失值的原始边车记录。要找回这些值,请用当前的二进制从该快照重建到一个空数据库([#663](https://github.com/openartifact/openartifact/pull/663))。
 
 ### 0.31.0
 

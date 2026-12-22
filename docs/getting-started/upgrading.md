@@ -13,7 +13,7 @@ Start with [Before you upgrade](#before-you-upgrade), follow the steps for [your
 ## Before you upgrade
 
 1. Read the notes of every version you skip, starting with the **What you must do** list at the top of each. Releases and their generated notes are on the [GitHub releases page](https://github.com/openartifact/openartifact/releases).
-2. Back up the database and the blob store ([backup](../operations/backup.md)). A rollback needs both.
+2. Back up the database and the blob store ([backup](../operations/backup.md)). A rollback needs both. Take the blob store copy as a snapshot of the bucket or volume: an archive made by `oa backup create` does not contain the sidecars of the [recovery journal](../operations/rebuild-from-storage.md).
 3. Store the [secrets to preserve](#secrets-to-preserve) safely and reuse them unchanged.
 4. If you run several replicas, check the notes for a **Recreate upgrade** warning. Some versions (0.5.0 and 0.6.0) cannot run old and new replicas together.
 5. Optional: run the migrations as a separate step first ([migrating separately](#migrating-separately-from-the-rollout)).
@@ -213,7 +213,7 @@ Migrations are forward-only, so going back means restoring the backup you took b
 
 1. Stop the new version.
 2. Restore the database backup taken before the upgrade.
-3. Restore the blob store snapshot that matches that backup, if artifacts were uploaded or deleted in between.
+3. Restore the blob store snapshot that matches that backup if artifacts were uploaded or deleted in between, or if the [recovery journal](../operations/rebuild-from-storage.md) ran: it writes sidecars to the blob store. The journal is on by default.
 4. Start the older version.
 
 An older binary does not refuse a database with newer migrations, because it only checks the migrations it knows. A newer schema is not guaranteed to work with it, so do not skip the restore. See also [disaster recovery](../operations/disaster-recovery.md).
@@ -233,6 +233,7 @@ Nothing. Every existing SSO provider keeps `client_auth: client_secret` and keep
 - **Concurrent edits of an SSO provider.** `PATCH /api/v1/admin/sso-providers/{slug}` with an `oidc_config` answers `409` when another request changed it at the same moment. Reload the provider and try again.
 - **SSO group and permission mappings in the UI.** The provider form edits `group_mapping`, `permission_mapping`, the groups claim and the SAML groups attribute. The Groups page shows which provider feeds a group, and the user form shows the groups sent at the last SSO sign-in; that list stays empty until the user signs in again after the upgrade. Migration `047` adds one empty column to the users table. See [Map groups in the UI](../security/sso.md#map-groups-in-the-ui).
 - **`oa apply` creates a disabled SSO provider disabled.** It no longer enables it first.
+- **`openartifact rebuild` must be at least as new as the server that wrote the sidecars.** An older binary does not restore the rows of sidecars it cannot read and lists them as invalid or unsupported, and it leaves out columns it does not know. The rebuild is merge-only: running it again with the current binary restores the skipped rows but does not fill in the missing columns, and sidecars written before 0.15 are [never restored](#0150). If an older binary already ran a rebuild, keep the server stopped and take a snapshot of the blob store first: once the server starts, the journal replaces the original sidecars, which still hold the missing values. To recover those values, rebuild from that snapshot into an empty database with the current binary ([#663](https://github.com/openartifact/openartifact/pull/663)).
 
 ### 0.31.0
 
