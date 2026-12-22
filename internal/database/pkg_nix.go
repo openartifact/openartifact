@@ -272,11 +272,8 @@ func (p *NixStore) CreateNixSigningKeyIfAbsent(ctx context.Context, k *models.Ni
 	n, err := p.q.CreateNixSigningKeyIfAbsent(ctx, dbsqlc.CreateNixSigningKeyIfAbsentParams{
 		RepositoryID: k.RepositoryID, KeyName: k.KeyName, PublicKey: k.PublicKey, PrivateKey: k.PrivateKeyEnc, CreatedBy: k.CreatedBy,
 	})
-	if err != nil {
-		return false, fmt.Errorf("failed to create nix signing key: %w", err)
-	}
 
-	return n > 0, nil
+	return rowInserted(n, err, "create nix signing key")
 }
 
 // ReplaceNixSigningKey stores the key, replacing the repository's current one.

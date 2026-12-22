@@ -7,7 +7,6 @@ package worker
 import (
 	"context"
 	"fmt"
-	"sort"
 	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -194,43 +193,18 @@ func renderXbpsRepodata(pkgs []*models.XbpsPackage, meta xbps.Dict) (map[string]
 // keeps one entry per name. At the same version the architecture-specific
 // package wins.
 func xbpsIndex(pkgs []*models.XbpsPackage, arch string) (map[string]xbps.Dict, error) {
-	newest := make(map[string]*models.XbpsPackage)
+	newest := newestByName(pkgs, arch, xbps.ArchNoarch,
+		func(p *models.XbpsPackage) (string, string, string) { return p.Name, p.Version, p.Arch }, xbps.CompareVersions)
 
-	for _, p := range pkgs {
-		if p.Arch != arch && p.Arch != xbps.ArchNoarch {
-			continue
-		}
+	index := make(map[string]xbps.Dict, len(newest))
 
-		cur, ok := newest[p.Name]
-		if !ok {
-			newest[p.Name] = p
-			continue
-		}
-
-		cmp := xbps.CompareVersions(p.Version, cur.Version)
-		if cmp > 0 || (cmp == 0 && cur.Arch == xbps.ArchNoarch && p.Arch != xbps.ArchNoarch) {
-			newest[p.Name] = p
-		}
-	}
-
-	names := make([]string, 0, len(newest))
-	for name := range newest {
-		names = append(names, name)
-	}
-
-	sort.Strings(names)
-
-	index := make(map[string]xbps.Dict, len(names))
-
-	for _, name := range names {
-		p := newest[name]
-
+	for _, p := range newest {
 		props, err := xbps.FromJSON(p.Props)
 		if err != nil {
 			return nil, fmt.Errorf("xbps worker: properties of %s: %w", p.Filename, err)
 		}
 
-		index[name] = xbps.IndexEntry(props, p.BlobSHA256, p.SizeBytes)
+		index[p.Name] = xbps.IndexEntry(props, p.BlobSHA256, p.SizeBytes)
 	}
 
 	return index, nil

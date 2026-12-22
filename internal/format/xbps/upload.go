@@ -35,7 +35,7 @@ func (h *HTTPHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repo := h.resolveRepo(w, r)
+	repo := h.ResolveRepoOrRespond(w, r, urlparams.Vars(r)["name"])
 	if repo == nil {
 		return
 	}
@@ -197,7 +197,7 @@ func (h *HTTPHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repo := h.resolveRepo(w, r)
+	repo := h.ResolveRepoOrRespond(w, r, urlparams.Vars(r)["name"])
 	if repo == nil {
 		return
 	}

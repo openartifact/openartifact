@@ -106,27 +106,6 @@ func (h *HTTPHandler) RegisterRepoRoutes(r chi.Router) {
 	r.Delete("/{file}", h.handleDelete)
 }
 
-// resolveRepo returns the xbps repository named in the URL. When there is none
-// it writes the response and returns nil.
-func (h *HTTPHandler) resolveRepo(w http.ResponseWriter, r *http.Request) *models.Repository {
-	name := urlparams.Vars(r)["name"]
-
-	repo, err := h.ResolveRepo(r.Context(), name)
-	if err != nil {
-		h.Log.Errorw("failed to resolve repo", "name", name, "error", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-
-		return nil
-	}
-
-	if repo == nil {
-		http.NotFound(w, r)
-		return nil
-	}
-
-	return repo
-}
-
 func (h *HTTPHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 	file := urlparams.Vars(r)["file"]
 
@@ -136,7 +115,7 @@ func (h *HTTPHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	repo := h.resolveRepo(w, r)
+	repo := h.ResolveRepoOrRespond(w, r, urlparams.Vars(r)["name"])
 	if repo == nil {
 		return
 	}

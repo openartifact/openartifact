@@ -331,3 +331,13 @@ func storeRow[R, T any](dst *T, row R, err error, action string, mapf func(R) *T
 
 	return nil
 }
+
+// rowInserted reports whether an INSERT ... ON CONFLICT DO NOTHING wrote a row,
+// n being its affected rows, and wraps an error as "failed to <action>".
+func rowInserted(n int64, err error, action string) (bool, error) {
+	if err != nil {
+		return false, fmt.Errorf("failed to %s: %w", action, err)
+	}
+
+	return n > 0, nil
+}

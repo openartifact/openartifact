@@ -216,11 +216,8 @@ func (p *APKStore) CreateApkSigningKeyIfAbsent(ctx context.Context, k *models.Ap
 		RepositoryID: k.RepositoryID, KeyName: k.KeyName, Fingerprint: k.Fingerprint,
 		PublicKey: k.PublicKeyPEM, PrivateKey: k.PrivateKeyEnc, CreatedBy: k.CreatedBy,
 	})
-	if err != nil {
-		return false, fmt.Errorf("failed to create apk signing key: %w", err)
-	}
 
-	return n > 0, nil
+	return rowInserted(n, err, "create apk signing key")
 }
 
 // ReplaceApkSigningKey stores the key, replacing the repository's current one.

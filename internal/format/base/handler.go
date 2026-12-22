@@ -127,19 +127,31 @@ func (h *Handler) ResolveRepoID(ctx context.Context, name string) (string, error
 // themselves: on a lookup failure it writes a 500, for an unknown repository a
 // 404, and returns "" in both cases; the caller MUST then return immediately.
 func (h *Handler) ResolveRepoIDOrRespond(w http.ResponseWriter, r *http.Request, name string) string {
-	repoID, err := h.ResolveRepoID(r.Context(), name)
+	repo := h.ResolveRepoOrRespond(w, r, name)
+	if repo == nil {
+		return ""
+	}
+
+	return repo.ID
+}
+
+// ResolveRepoOrRespond is ResolveRepo for handlers that answer the request
+// themselves: on a lookup failure it writes a 500, for an unknown repository a
+// 404, and returns nil in both cases; the caller MUST then return immediately.
+func (h *Handler) ResolveRepoOrRespond(w http.ResponseWriter, r *http.Request, name string) *models.Repository {
+	repo, err := h.ResolveRepo(r.Context(), name)
 	if err != nil {
 		h.Log.Errorw("failed to resolve repo", "name", name, "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 
-		return ""
+		return nil
 	}
 
-	if repoID == "" {
+	if repo == nil {
 		http.NotFound(w, r)
 	}
 
-	return repoID
+	return repo
 }
 
 // ReserveQuotaOrRespond reserves size bytes (one artifact) of the repository's

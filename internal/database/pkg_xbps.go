@@ -147,9 +147,6 @@ func (p *XbpsStore) CreateXbpsSigningKeyIfAbsent(ctx context.Context, k *models.
 		RepositoryID: k.RepositoryID, Fingerprint: k.Fingerprint,
 		PublicKey: k.PublicKeyPEM, PrivateKey: k.PrivateKeyEnc, CreatedBy: k.CreatedBy,
 	})
-	if err != nil {
-		return false, fmt.Errorf("failed to create xbps signing key: %w", err)
-	}
 
-	return n > 0, nil
+	return rowInserted(n, err, "create xbps signing key")
 }
