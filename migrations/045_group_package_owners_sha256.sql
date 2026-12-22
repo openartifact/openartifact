@@ -16,11 +16,15 @@ ALTER TABLE public.group_package_owners ADD COLUMN sha256 text;
 
 -- A worker of the previous release moves a path to another member without
 -- knowing the column: the checksum then describes the old member's file, so a
--- member change that does not write a checksum clears it.
+-- member change clears it unless the writer stores checksums. A writer that
+-- does sets openartifact.owner_sha256 = 'on' in its transaction, so a
+-- checksum it writes unchanged with a new member (A/X to B/X) is kept.
 CREATE FUNCTION public.group_package_owners_clear_sha256() RETURNS trigger
     LANGUAGE plpgsql AS $$
 BEGIN
-    IF NEW.member_repo_id IS DISTINCT FROM OLD.member_repo_id AND NEW.sha256 IS NOT DISTINCT FROM OLD.sha256 THEN
+    IF NEW.member_repo_id IS DISTINCT FROM OLD.member_repo_id
+       AND NEW.sha256 IS NOT DISTINCT FROM OLD.sha256
+       AND current_setting('openartifact.owner_sha256', true) IS DISTINCT FROM 'on' THEN
         NEW.sha256 := NULL;
     END IF;
     RETURN NEW;

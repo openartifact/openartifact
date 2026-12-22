@@ -390,6 +390,25 @@ func TestGroupDebAddedDistributionGuards(t *testing.T) {
 		t.Errorf("checksum written with the member change = %q, want kept", got)
 	}
 
+	// The owner writer moves a path to another member offering the same file
+	// (A/X to B/X): the checksum it writes unchanged stays.
+	tx, err := f.pg.BeginTx(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := syncOwners(ctx, tx, grp.ID, "", map[string]groupOwner{fooPath: {member: b.ID, sha256: shaA}}, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := f.ownerSHA(grp.ID, fooPath); got != shaA {
+		t.Errorf("checksum after the owner writer moved A/X to B/X = %q, want kept", got)
+	}
+
 	// The addition leaves the group stale: a full regeneration that waited for
 	// it must not take it for its own.
 	before := time.Now()

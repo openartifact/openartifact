@@ -1108,6 +1108,13 @@ func syncOwners(ctx context.Context, tx database.Transaction, groupID, scope str
 		return err
 	}
 
+	// This writer stores the checksum of every owner it writes, an unchanged
+	// one included: the trigger of migration 045 then keeps it (it clears the
+	// checksum only for a writer that does not know the column).
+	if _, err := tx.ExecContext(ctx, `SET LOCAL openartifact.owner_sha256 = 'on'`); err != nil {
+		return fmt.Errorf("group worker: marking the owner writer: %w", err)
+	}
+
 	var drop []string
 
 	for path := range current {
