@@ -10,7 +10,7 @@ Sign in through an external identity provider; provisioned users get a normal se
 
 Providers are database rows managed through the admin API (admin only), not config-file entries. Sessions, CSRF and tokens behave as for local login: see [authentication.md](authentication.md).
 
-Contents: [Prerequisites](#prerequisites) · [Provider API](#provider-api) · [`oidc_config`](#oidc_config) · [`saml_config`](#saml_config) · [Logout](#logout) · [Admin UI: presets, icons and the callback URL](#admin-ui-presets-icons-and-the-callback-url) · [Vendor compatibility](#vendor-compatibility) · [Vendor setup](#vendor-setup) · [Dex](#dex) · [Provisioning rules](#provisioning-rules) · [Groups and permissions](#groups-and-permissions)
+Contents: [Prerequisites](#prerequisites) · [Provider API](#provider-api) · [`oidc_config`](#oidc_config) · [`saml_config`](#saml_config) · [Logout](#logout) · [Admin UI: presets, icons and the callback URL](#admin-ui-presets-icons-and-the-callback-url) · [Map groups in the UI](#map-groups-in-the-ui) · [Vendor compatibility](#vendor-compatibility) · [Vendor setup](#vendor-setup) · [Dex](#dex) · [Provisioning rules](#provisioning-rules) · [Groups and permissions](#groups-and-permissions)
 
 ## Prerequisites
 
@@ -188,6 +188,18 @@ The icons come from the open-source Simple Icons set, which has no glyph for Mic
 ### Callback URL
 
 Every provider needs one URL registered at the identity provider: the redirect URI for OIDC, the ACS URL for SAML. The edit form and the provider card show it with a copy button; the API returns it as `callback_url`. It is built from `BASE_URL`, so it is only right once `BASE_URL` is set to the public address (see [Prerequisites](#prerequisites)). Before the first save the form shows the address you are browsing from, which may differ.
+
+### Map groups in the UI
+
+A new provider maps nothing, so signing in gives no groups and no permissions. People without an account can sign in only if **Auto-provision users** is on. Give access under **Groups and permissions** in the provider form:
+
+1. Under **Group mapping**, enter a group of the identity provider and the local group its members join. Entra needs the object ID (GUID) of the group, GitHub `org` or `org/team-slug`. For SAML, also set the **Groups attribute**; without it no groups are read.
+2. Under **Permission mapping**, choose the permission target the local group gets.
+3. Save, then sign in again: mappings apply at sign-in.
+
+The provider card lists each mapping as IdP group → local group → permission target, and warns when users are created without any group mapping. The **SSO source** column on the Groups page shows which provider and IdP group feed a local group.
+
+**When a user gets no groups,** open the user (Settings, Users, Edit). **Last SSO sign-in** lists the groups the identity provider sent and what each was mapped to. A group marked **Not mapped** has no entry in the group mapping, often because the provider sends another format, such as `CORP\devs` instead of the object ID. The API returns the same list at `GET /api/v1/users/{id}/sso-login` (admin only, at most 256 groups, mapped ones first).
 
 ## Vendor compatibility
 
@@ -654,7 +666,7 @@ When the IdP itself answers the authorization request with an error (`?error=` o
 
 ### Groups and permissions
 
-- `group_mapping` creates missing local groups and **replaces** the user's SSO-managed memberships on login, but **only when the IdP actually sent a groups claim/attribute**. An absent claim (or an unresolved Entra overage) keeps the existing memberships and logs a warning. A present but empty claim clears them. For SAML this applies only when `groups_attribute` is configured and present in the assertion. Memberships added manually are always kept.
+- `group_mapping` creates missing local groups and **replaces** the user's SSO-managed memberships on login, but **only when the IdP actually sent a groups claim/attribute**. An absent claim (or an unresolved Entra overage) keeps the existing memberships and logs a warning. A claim that lists groups, none of them mapped, is logged too, with the number of groups but not their names. A present but empty claim clears them. For SAML this applies only when `groups_attribute` is configured and present in the assertion. Memberships added manually are always kept.
 - `permission_mapping` assigns the named permission target to the local group. It is **add-only**: removing a mapping never removes an assignment. Unknown target names are logged and skipped.
 - Sync failures do not block the login.
 

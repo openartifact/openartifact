@@ -4443,6 +4443,52 @@
           }
         }
       },
+      "SSOLoginGroups": {
+        "type": "object",
+        "required": [
+          "provider_slug",
+          "signed_in_at",
+          "claim_present",
+          "total",
+          "groups"
+        ],
+        "properties": {
+          "provider_slug": {
+            "type": "string"
+          },
+          "signed_in_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "claim_present": {
+            "type": "boolean",
+            "description": "False when the identity provider sent no groups; existing memberships were kept."
+          },
+          "total": {
+            "type": "integer",
+            "description": "Number of groups in the claim."
+          },
+          "groups": {
+            "type": "array",
+            "description": "The groups of the claim, mapped ones first; at most 256.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "local_group": {
+                  "type": "string",
+                  "description": "The local group it was mapped to; absent when group_mapping has no entry for it."
+                }
+              }
+            }
+          }
+        }
+      },
       "SSOProvider": {
         "type": "object",
         "properties": {
@@ -16935,6 +16981,84 @@
           },
           "409": {
             "description": "Cannot delete the last enabled admin"
+          }
+        }
+      }
+    },
+    "/api/v1/users/{id}/sso-login": {
+      "get": {
+        "summary": "Get a user's last SSO sign-in",
+        "description": "The groups the identity provider sent at the user's last SSO sign-in and the local group each one was mapped to (admin only). Use it to find a groups claim that does not match the provider's group_mapping.",
+        "tags": [
+          "Users"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The last SSO sign-in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "login"
+                  ],
+                  "properties": {
+                    "login": {
+                      "description": "Null when no SSO sign-in is recorded for the user.",
+                      "oneOf": [
+                        {
+                          "$ref": "#/components/schemas/SSOLoginGroups"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, including a NUL byte in the URL or the body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "User not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }

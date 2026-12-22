@@ -7,7 +7,7 @@ import { guessDexConnectorType, inferPreset, type DexConnectorType, type SSOPres
 
 // List-valued settings are edited as one comma/space-separated text field.
 export type OIDCTextKey =
-  | 'scopes' | 'allowed_tenants' | 'allowed_orgs' | 'hosted_domain' | 'graph_endpoint'
+  | 'scopes' | 'groups_claim' | 'allowed_tenants' | 'allowed_orgs' | 'hosted_domain' | 'graph_endpoint'
   | 'authorization_url' | 'token_url' | 'userinfo_url' | 'auth_base_url' | 'api_base_url'
   | 'dex_connector_id'
 
@@ -36,7 +36,7 @@ export function emptyOIDCForm(): OIDCForm {
   return {
     type: '', issuer: '', client_id: '', client_secret: '',
     client_auth: 'client_secret', client_key: '', federated_source: 'file', federated_token_file: '', federated_audience: '',
-    scopes: '', allowed_tenants: '', allowed_orgs: '', hosted_domain: '', graph_endpoint: '',
+    scopes: '', groups_claim: '', allowed_tenants: '', allowed_orgs: '', hosted_domain: '', graph_endpoint: '',
     authorization_url: '', token_url: '', userinfo_url: '', auth_base_url: '', api_base_url: '',
     dex_connector_id: '',
     require_email_verified: false, graph_groups: false, preset: 'oidc', dex_connector_type: 'other',
@@ -77,6 +77,8 @@ export function buildOIDCPayload(f: OIDCForm, includeSecret: boolean): OIDCConfi
     token_url: f.type === 'oauth2' ? f.token_url : '',
     userinfo_url: f.type === 'oauth2' ? f.userinfo_url : '',
     scopes: splitList(f.scopes),
+    // GitHub groups are the organizations and teams, not a claim.
+    groups_claim: f.type === 'github' ? '' : f.groups_claim.trim(),
     dex_connector_id: oidc && f.preset === 'dex' ? f.dex_connector_id.trim() : '',
   }
   if (includeSecret && auth === 'client_secret') payload.client_secret = f.client_secret
@@ -107,6 +109,7 @@ export function oidcFormFrom(cfg: OIDCConfigInput | undefined): OIDCForm {
   form.dex_connector_id = cfg.dex_connector_id ?? ''
   form.preset = inferPreset(cfg)
   form.dex_connector_type = guessDexConnectorType(form.dex_connector_id)
+  form.groups_claim = cfg.groups_claim ?? ''
   form.scopes = (cfg.scopes ?? []).join(' ')
   form.allowed_tenants = (cfg.allowed_tenants ?? []).join(', ')
   form.allowed_orgs = (cfg.allowed_orgs ?? []).join(', ')

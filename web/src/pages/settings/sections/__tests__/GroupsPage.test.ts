@@ -57,6 +57,8 @@ const ASSIGNMENTS: Record<string, { principal_type: string; principal_id: string
   t3: [{ principal_type: 'user', principal_id: 'u1', principal_name: 'alice' }],
 }
 
+const SSO_PROVIDERS = [{ slug: 'corp', display_name: 'Corp', group_mapping: { 'guid-1': 'devs' } }]
+
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
 
 const tooMany = () => new Response(JSON.stringify({ error: 'rate limited' }), { status: 429, headers: { 'Retry-After': '0' } })
@@ -122,6 +124,7 @@ function startServer(init: Partial<Pick<Server, 'groups' | 'members' | 'permissi
       if (server.rateLimitedOnce.delete('groups')) return tooMany()
       return json({ data: server.groups })
     }
+    if (url === '/api/v1/admin/sso-providers') return json({ providers: SSO_PROVIDERS })
     const del = /^\/api\/v1\/groups\/([^/]+)$/.exec(url)
     if (del && method === 'DELETE') {
       server.groups = server.groups.filter((g) => g.id !== del[1])

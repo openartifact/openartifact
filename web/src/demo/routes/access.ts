@@ -297,6 +297,7 @@ export const accessRoutes: DemoRoute[] = [
     }),
   ],
   ['GET', '/api/v1/users/:id/groups', withUser(userGroups)],
+  ['GET', '/api/v1/users/:id/sso-login', withUser(() => ({ login: null }))],
   ['GET', '/api/v1/groups', ({ state }): Ok<GetApiV1GroupsResponses> => ({ data: state.groups.map(groupView) })],
   ['POST', '/api/v1/groups', createGroup],
   [

@@ -2111,6 +2111,18 @@ Catalog figures of a repository. Only present in the repository list (GET /api/v
 | `spec_version` | string | no | - |
 | `updated_at` | string (date-time) | no | - |
 
+### SSOLoginGroups
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `claim_present` | boolean | yes | False when the identity provider sent no groups; existing memberships were kept. |
+| `groups` | array of object | yes | The groups of the claim, mapped ones first; at most 256. |
+| `groups[].local_group` | string | no | The local group it was mapped to; absent when group_mapping has no entry for it. |
+| `groups[].name` | string | yes | - |
+| `provider_slug` | string | yes | - |
+| `signed_in_at` | string (date-time) | yes | - |
+| `total` | integer | yes | Number of groups in the claim. |
+
 ### SSOProvider
 
 | Field | Type | Required | Description |

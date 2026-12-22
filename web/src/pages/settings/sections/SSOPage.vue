@@ -151,6 +151,8 @@ function closeDrawer(): void {
 const CONFIG_ERRORS = {
   dexConnectorInvalid: 'adm.sso.error.dexConnectorInvalid',
   dexScopesFederated: 'adm.sso.error.dexScopesFederated',
+  mappingDuplicate: 'adm.sso.error.mappingDuplicate',
+  mappingIncomplete: 'adm.sso.error.mappingIncomplete',
   secretRequired: 'adm.sso.secretRequired',
 } as const
 

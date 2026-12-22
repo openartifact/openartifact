@@ -5,6 +5,7 @@
 import type { SSOConfigInput, SSOProvider } from '../api/sso'
 import { tp } from '../i18n'
 import { ssoIconLabel } from './brandIcons'
+import { mappingFrom, mappingRows, sameMapping, storedNames, type MappingError, type MappingRow } from './ssoMappings'
 import { buildOIDCPayload, emptyOIDCForm, oidcFormFrom, validateOIDCForm, type OIDCFormError } from './ssoOidcForm'
 
 export interface SSOTestOutcome {
@@ -21,9 +22,11 @@ export function emptyForm() {
     /** The stored icon key; `''` is automatic. */
     icon: '',
     oidc_config: emptyOIDCForm(),
-    saml_config: { idp_metadata_url: '', idp_metadata_xml: '' },
+    saml_config: { idp_metadata_url: '', idp_metadata_xml: '', groups_attribute: '' },
     auto_provision_users: false,
     link_by_email: false,
+    group_mapping: [] as MappingRow[],
+    permission_mapping: [] as MappingRow[],
   }
 }
 
@@ -39,13 +42,16 @@ export function formFromProvider(provider: SSOProvider): SSOFormState {
     saml_config: {
       idp_metadata_url: provider.saml_config?.idp_metadata_url ?? '',
       idp_metadata_xml: provider.saml_config?.idp_metadata_xml ?? '',
+      groups_attribute: provider.saml_config?.groups_attribute ?? '',
     },
     auto_provision_users: provider.auto_provision_users,
     link_by_email: provider.link_by_email,
+    group_mapping: mappingRows(provider.group_mapping),
+    permission_mapping: mappingRows(provider.permission_mapping),
   }
 }
 
-export type SSOConfigError = OIDCFormError | 'secretRequired'
+export type SSOConfigError = OIDCFormError | MappingError | 'secretRequired'
 
 /**
  * The top-level config fields shared by POST and PATCH, or the reason the form
@@ -58,11 +64,19 @@ export function buildSSOConfig(
   f: SSOFormState,
   editing: SSOProvider | null,
 ): { config: Partial<SSOConfigInput> } | { error: SSOConfigError } {
+  const stored = storedNames(editing)
+  const groups = mappingFrom(f.group_mapping, stored)
+  if ('error' in groups) return groups
+  const permissions = mappingFrom(f.permission_mapping, stored)
+  if ('error' in permissions) return permissions
   const config: Partial<SSOConfigInput> = {
     icon: f.icon,
     auto_provision_users: f.auto_provision_users,
     link_by_email: f.link_by_email,
   }
+  // An untouched mapping is left out, so saving another field cannot undo a change made elsewhere meanwhile.
+  if (!sameMapping(groups.map, editing?.group_mapping)) config.group_mapping = groups.map
+  if (!sameMapping(permissions.map, editing?.permission_mapping)) config.permission_mapping = permissions.map
   if (f.kind === 'saml') {
     config.saml_config = { ...f.saml_config }
     return { config }

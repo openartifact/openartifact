@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +32,8 @@ type provMockDB struct {
 	updateSSOFn    func(userID, extID, slug string) error
 	syncGroupsFn   func(userID string, groupIDs []string) error
 	syncGroupsErr  error
+	loginGroups    *models.SSOLoginGroups
+	loginGroupsErr error
 	createdUsers   []*models.User
 	updatedUsers   []*models.User
 	syncGroupsArgs []struct {
@@ -237,6 +240,11 @@ func (m *provMockDB) SyncSSOGroups(_ context.Context, userID string, groupIDs []
 	}{userID, groupIDs})
 
 	return nil
+}
+
+func (m *provMockDB) SetSSOLoginGroups(_ context.Context, _ string, login *models.SSOLoginGroups) error {
+	m.loginGroups = login
+	return m.loginGroupsErr
 }
 
 func (m *provMockDB) GetDB() *sql.DB                                          { return nil }
@@ -1336,5 +1344,81 @@ func TestProvisioner_UsernameCollisionGetsSuffix(t *testing.T) {
 
 	if user.Username == "newuser" || !strings.HasPrefix(user.Username, "newuser-") {
 		t.Errorf("expected suffixed username, got %q", user.Username)
+	}
+}
+
+func TestProvisioner_RecordsLoginGroups(t *testing.T) {
+	mapping := map[string]string{"guid-1": "developers"}
+
+	many := make([]string, 0, 301)
+	for i := range 300 {
+		many = append(many, fmt.Sprintf("other-%d", i))
+	}
+
+	many = append(many, "guid-1")
+
+	for _, tc := range []struct {
+		name    string
+		mapping map[string]string
+		groups  []string
+		absent  bool
+		total   int
+		stored  int
+		first   models.SSOLoginGroup
+	}{
+		{name: "mapped group first", mapping: mapping, groups: []string{"CORP\\devs", "guid-1"}, total: 2, stored: 2,
+			first: models.SSOLoginGroup{Name: "guid-1", LocalGroup: "developers"}},
+		{name: "nothing matches", mapping: mapping, groups: []string{"CORP\\devs"}, total: 1, stored: 1,
+			first: models.SSOLoginGroup{Name: "CORP\\devs"}},
+		{name: "no mapping", groups: []string{"guid-1"}, total: 1, stored: 1, first: models.SSOLoginGroup{Name: "guid-1"}},
+		{name: "a long claim keeps the mapped group", mapping: mapping, groups: many, total: 301, stored: 256,
+			first: models.SSOLoginGroup{Name: "guid-1", LocalGroup: "developers"}},
+		{name: "a name the database refuses", mapping: mapping, groups: []string{"a\x00b\xff"}, total: 1, stored: 1,
+			first: models.SSOLoginGroup{Name: "ab"}},
+		{name: "a repeated group counts once", mapping: mapping, groups: append(slices.Repeat([]string{"x"}, 256), "guid-1"), total: 2, stored: 2,
+			first: models.SSOLoginGroup{Name: "guid-1", LocalGroup: "developers"}},
+		{name: "empty claim", mapping: mapping, groups: []string{}},
+		{name: "claim absent", mapping: mapping, absent: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newProvMockDB()
+			claims := testClaims("sub|rec", "rec@example.com", "recorded", tc.groups)
+			claims.GroupsPresent = !tc.absent
+
+			provider := testProvider(true, false, tc.mapping)
+			if _, err := newTestProvisioner(db).Provision(context.Background(), provider, claims); err != nil {
+				t.Fatal(err)
+			}
+
+			got := db.loginGroups
+			if got == nil || got.ProviderSlug != provider.Slug || got.SignedInAt.IsZero() || got.ClaimPresent == tc.absent {
+				t.Fatalf("recorded = %+v", got)
+			}
+
+			if got.Groups == nil || got.Total != tc.total || len(got.Groups) != tc.stored {
+				t.Fatalf("total %d, stored %d; want %d and %d", got.Total, len(got.Groups), tc.total, tc.stored)
+			}
+
+			if tc.stored > 0 && got.Groups[0] != tc.first {
+				t.Errorf("first group = %+v, want %+v", got.Groups[0], tc.first)
+			}
+		})
+	}
+}
+
+func TestProvisioner_LoginGroupsFailureDoesNotBlockLogin(t *testing.T) {
+	db := newProvMockDB()
+	db.loginGroupsErr = errors.New("database is down")
+
+	provider := testProvider(true, false, map[string]string{"a": "local-a"})
+
+	user, err := newTestProvisioner(db).Provision(
+		context.Background(), provider, testClaims("sub|rec", "rec@example.com", "recorded", []string{"a"}))
+	if err != nil || user == nil {
+		t.Fatalf("login = %v, %v", user, err)
+	}
+
+	if len(db.syncGroupsArgs) != 1 || len(db.syncGroupsArgs[0].groupIDs) != 1 {
+		t.Errorf("group sync = %+v, want the mapped group", db.syncGroupsArgs)
 	}
 }

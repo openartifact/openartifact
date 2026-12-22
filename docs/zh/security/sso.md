@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: cc1ad2677e50d6354f0dbe1719edf2378aaefd9dc9949d2dcbdfde654be9d7b7 -->
+<!-- English source sha256: 4ddf11eb59cf6e5c9b22534beaa115a88eb2a955b9571de878165a2c3cbea879 -->
 
 # 单点登录(OIDC、SAML 与 GitHub OAuth)
 
@@ -14,7 +14,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 提供商是数据库行,通过管理 API(仅管理员)管理,不是配置文件条目。会话、CSRF 和令牌的行为与本地登录一致:见 [authentication.md](authentication.md)。
 
-目录:[前提条件](#前提条件) · [提供商 API](#提供商-api) · [`oidc_config`](#oidc_config) · [`saml_config`](#saml_config) · [注销](#注销) · [管理 UI:预设、图标与回调 URL](#管理-ui预设图标与回调-url) · [厂商兼容性](#厂商兼容性) · [厂商配置](#厂商配置) · [Dex](#dex) · [预置规则](#预置规则) · [用户组与权限](#用户组与权限)
+目录:[前提条件](#前提条件) · [提供商 API](#提供商-api) · [`oidc_config`](#oidc_config) · [`saml_config`](#saml_config) · [注销](#注销) · [管理 UI:预设、图标与回调 URL](#管理-ui预设图标与回调-url) · [在 UI 中映射用户组](#在-ui-中映射用户组) · [厂商兼容性](#厂商兼容性) · [厂商配置](#厂商配置) · [Dex](#dex) · [预置规则](#预置规则) · [用户组与权限](#用户组与权限)
 
 ## 前提条件
 
@@ -192,6 +192,18 @@ SAML 通过 fork [openartifact/saml](https://github.com/openartifact/saml) 使�
 ### 回调 URL
 
 每个提供商都需要在身份提供商处注册一个 URL:OIDC 的重定向 URI,SAML 的 ACS URL。编辑表单和提供商卡片会显示它并带复制按钮;API 以 `callback_url` 返回它。它由 `BASE_URL` 构建,所以只有在 `BASE_URL` 设为公开地址之后才是对的(见[前提条件](#前提条件))。首次保存之前,表单显示的是你当前浏览用的地址,可能不一致。
+
+### 在 UI 中映射用户组
+
+新的提供商不映射任何内容,所以登录不会授予用户组和权限。没有账号的人只有在开启**自动创建用户**后才能登录。在提供商表单的**用户组与权限**中授予访问权限:
+
+1. 在**用户组映射**中,输入身份提供商的用户组,以及其成员要加入的本地用户组。Entra 需要用户组的对象 ID(GUID),GitHub 需要 `org` 或 `org/team-slug`。对 SAML 还要设置**用户组属性**;没有它就不读取任何用户组。
+2. 在**权限映射**中,选择本地用户组获得的权限目标。
+3. 保存,然后重新登录:映射在登录时生效。
+
+提供商卡片把每个映射显示为 IdP 用户组 → 本地用户组 → 权限目标,并在自动创建用户却没有用户组映射时发出警告。用户组页面的 **SSO 来源**列显示哪个提供商和哪个 IdP 用户组对应某个本地用户组。
+
+**用户没有得到用户组时,**打开该用户(设置、用户、编辑)。**上次 SSO 登录**列出身份提供商发送的用户组以及各自映射到什么。标为**未映射**的用户组在用户组映射中没有条目,通常是因为提供商发送的是另一种格式,例如 `CORP\devs` 而不是对象 ID。API 在 `GET /api/v1/users/{id}/sso-login` 返回同样的列表(仅管理员,最多 256 个用户组,已映射的在前)。
 
 ## 厂商兼容性
 
@@ -658,7 +670,7 @@ Dex 监听 `127.0.0.1:5556`,issuer 为 `http://127.0.0.1:5556/dex`。客户端�
 
 ### 用户组与权限
 
-- `group_mapping` 会创建缺失的本地用户组,并在登录时**替换**用户由 SSO 管理的成员关系,但**仅当 IdP 真的发送了 groups claim/属性**。claim 缺席(或 Entra 超限未解析)时保留既有成员关系并记录一条警告。claim 存在但为空时会清空它们。对 SAML,这仅当配置了 `groups_attribute` 且断言中存在它时才适用。手工添加的成员关系始终保留。
+- `group_mapping` 会创建缺失的本地用户组,并在登录时**替换**用户由 SSO 管理的成员关系,但**仅当 IdP 真的发送了 groups claim/属性**。claim 缺席(或 Entra 超限未解析)时保留既有成员关系并记录一条警告。claim 列出了用户组但没有一个被映射时也会记录日志,只写用户组的数量,不写名称。claim 存在但为空时会清空它们。对 SAML,这仅当配置了 `groups_attribute` 且断言中存在它时才适用。手工添加的成员关系始终保留。
 - `permission_mapping` 把指定的权限目标赋给本地用户组。它是**只增**的:删除映射绝不会移除已有的赋值。未知的目标名会被记录并跳过。
 - 同步失败不会阻断登录。
 

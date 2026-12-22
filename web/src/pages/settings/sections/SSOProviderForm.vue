@@ -76,6 +76,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           class="w-full px-3 py-2 bg-bg border border-border-strong rounded-lg text-sm font-mono text-foreground placeholder-muted focus:ring-2 focus:ring-primary focus:border-primary resize-none"
         />
       </div>
+      <div>
+        <label for="saml-groups-attribute" class="block text-sm font-medium text-foreground mb-2">{{ t('adm.sso.field.groupsAttribute') }}</label>
+        <input
+          id="saml-groups-attribute"
+          v-model="form.saml_config.groups_attribute"
+          type="text"
+          class="w-full px-3 py-2 bg-bg border border-border-strong rounded-lg text-sm font-mono text-foreground placeholder-muted focus:ring-2 focus:ring-primary focus:border-primary"
+          placeholder="groups"
+        />
+        <p class="text-xs text-muted mt-1">{{ t('adm.sso.field.groupsAttributeHint') }}</p>
+      </div>
     </template>
 
     <SSOIconPicker v-model="form.icon" :resolved="editing?.resolved_icon" />
@@ -93,6 +104,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <AppToggle v-model="form.link_by_email" labelledby="sso-linkemail-label" />
       <span id="sso-linkemail-label" class="text-sm font-medium text-foreground">{{ t('adm.sso.field.linkByEmail') }}</span>
     </div>
+
+    <SSOMappingFields v-model="form" />
   </form>
 </template>
 
@@ -106,6 +119,7 @@ import { t } from '../../../i18n'
 import SSOCallbackUrl from './SSOCallbackUrl.vue'
 import SSODexSnippet from './SSODexSnippet.vue'
 import SSOIconPicker from './SSOIconPicker.vue'
+import SSOMappingFields from './SSOMappingFields.vue'
 import SSOPresetFields from './SSOPresetFields.vue'
 import { publicOrigin } from '../../../lib/basePath'
 

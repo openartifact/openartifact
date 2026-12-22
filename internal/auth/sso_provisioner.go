@@ -49,6 +49,7 @@ type ProvisionerStore interface {
 	GetUserByEmail(ctx context.Context, email string) (*models.User, error)
 	GetUserByExternalID(ctx context.Context, externalID string, providerSlug string) (*models.User, error)
 	GetUserByUsername(ctx context.Context, username string) (*models.User, error)
+	SetSSOLoginGroups(ctx context.Context, userID string, login *models.SSOLoginGroups) error
 	SyncSSOGroups(ctx context.Context, userID string, groupIDs []string) error
 	UpdateUserSSO(ctx context.Context, userID string, externalID string, providerSlug string) error
 	UpdateUserSSOProfile(ctx context.Context, id string, email *string, fullName *string, lastLogin time.Time) error
@@ -195,6 +196,11 @@ func (p *Provisioner) Provision(ctx context.Context, provider *models.SSOProvide
 // syncGroups applies the IdP group set. Failures are non-fatal: a transient
 // error must not block an otherwise valid login.
 func (p *Provisioner) syncGroups(ctx context.Context, user *models.User, provider *models.SSOProvider, claims SSOClaims) {
+	login, matched := loginGroups(provider, claims)
+	if err := p.db.SetSSOLoginGroups(ctx, user.ID, login); err != nil {
+		p.log.Warnw("sso login groups not recorded; login continues", "user_id", user.ID, "error", err)
+	}
+
 	if !claims.GroupsPresent {
 		// Keep whatever the previous login granted; an absent claim is not
 		// evidence that the user left every group.
@@ -206,6 +212,10 @@ func (p *Provisioner) syncGroups(ctx context.Context, user *models.User, provide
 		return
 	}
 
+	if matched == 0 && len(claims.Groups) > 0 {
+		p.logNoGroupMatched(user, provider, len(claims.Groups))
+	}
+
 	if err := p.SyncSSOGroupsFromClaims(ctx, user.ID, provider, claims.Groups); err != nil {
 		p.log.Warnw("sso group sync failed; login continues", "user_id", user.ID, "error", err)
 	}
@@ -213,6 +223,71 @@ func (p *Provisioner) syncGroups(ctx context.Context, user *models.User, provide
 	if err := p.SyncSSOPermissionsFromGroups(ctx, provider, claims.Groups); err != nil {
 		p.log.Warnw("sso permission sync failed; login continues", "user_id", user.ID, "error", err)
 	}
+}
+
+// logNoGroupMatched reports a groups claim that gave the user nothing. A provider
+// without a mapping may be meant that way, so it is a warning only with one. The
+// group names stay out of the log; an administrator sees them on the user.
+func (p *Provisioner) logNoGroupMatched(user *models.User, provider *models.SSOProvider, groups int) {
+	kv := []any{"user_id", user.ID, "provider_slug", provider.Slug, "groups", groups}
+
+	if len(provider.GroupMapping) == 0 {
+		p.log.Infow("sso login: the provider has no group_mapping, so the user's groups are ignored", kv...)
+		return
+	}
+
+	p.log.Warnw("sso login: none of the user's groups is in group_mapping", kv...)
+}
+
+const (
+	// maxLoginGroups bounds the groups recorded per user; a claim can hold thousands.
+	maxLoginGroups = 256
+	// maxLoginGroupName is the longest group_mapping key the admin API accepts.
+	maxLoginGroupName = 512
+)
+
+// loginGroups describes the groups claim of a login for the administrator, the
+// mapped groups first so that the bound never hides one, and counts the mapped ones.
+func loginGroups(provider *models.SSOProvider, claims SSOClaims) (*models.SSOLoginGroups, int) {
+	var mapped, unmapped []models.SSOLoginGroup
+
+	seen := make(map[string]struct{}, len(claims.Groups))
+
+	for _, name := range claims.Groups {
+		if _, dup := seen[name]; dup {
+			continue
+		}
+
+		seen[name] = struct{}{}
+
+		if local, ok := provider.GroupMapping[name]; ok {
+			mapped = append(mapped, models.SSOLoginGroup{Name: name, LocalGroup: local})
+		} else if len(unmapped) < maxLoginGroups {
+			unmapped = append(unmapped, models.SSOLoginGroup{Name: loginGroupName(name)})
+		}
+	}
+
+	// Never nil: the API serves the list as an array.
+	groups := append(append([]models.SSOLoginGroup{}, mapped...), unmapped...)
+
+	return &models.SSOLoginGroups{
+		ProviderSlug: provider.Slug,
+		SignedInAt:   time.Now().UTC(),
+		ClaimPresent: claims.GroupsPresent,
+		Total:        len(seen),
+		Groups:       groups[:min(len(groups), maxLoginGroups)],
+	}, len(mapped)
+}
+
+// loginGroupName makes an IdP-supplied name storable: jsonb refuses NUL and the
+// length is up to the IdP.
+func loginGroupName(name string) string {
+	name = strings.ReplaceAll(name, "\x00", "")
+	if len(name) > maxLoginGroupName {
+		name = name[:maxLoginGroupName]
+	}
+
+	return strings.ToValidUTF8(name, "")
 }
 
 // maxUsernameAttempts bounds the suffix search on username collisions.

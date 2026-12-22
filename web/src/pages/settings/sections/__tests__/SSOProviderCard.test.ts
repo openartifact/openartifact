@@ -28,6 +28,14 @@ describe('SSOProviderCard', () => {
     expect(w.get('[data-testid="sso-vendor"]').text()).toBe('LDAP via Dex')
   })
 
+  it('lists the mappings end to end, or warns that new users get nothing', () => {
+    const w = card({ auto_provision_users: true, group_mapping: { g1: 'devs', g2: 'ops' }, permission_mapping: { devs: 'publish' } })
+    expect(w.findAll('[data-testid="sso-mappings"] li').map((li) => li.text())).toEqual(['g1 → devs → publish', 'g2 → ops'])
+    expect(w.find('[data-testid="sso-mapping-none"]').exists()).toBe(false)
+    expect(card({ auto_provision_users: true }).find('[data-testid="sso-mapping-none"]').exists()).toBe(true)
+    expect(card({}).find('[data-testid="sso-mapping-none"]').exists()).toBe(false)
+  })
+
   it('says just Dex when the icon is the generic OpenID one', () => {
     const w = card({ resolved_icon: 'openid', oidc_config: { type: '', dex_connector_id: 'corp-sso' } })
     expect(w.get('[data-testid="sso-vendor"]').text()).toBe('Dex')
