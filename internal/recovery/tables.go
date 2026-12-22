@@ -48,6 +48,8 @@ type Table struct {
 	// BlobRefs lists columns holding a blobs.id: a row is only restorable when
 	// the bytes of every blob it references exist in storage.
 	BlobRefs []string
+	// EmptyKey lists text key columns whose value may be the empty string.
+	EmptyKey []string
 }
 
 func idKey() []KeyColumn { return []KeyColumn{{"id", keyUUID}} }
@@ -128,9 +130,19 @@ func headTables() []Table {
 func tailTables() []Table {
 	return []Table{
 		{Name: "docker_blobs", Key: idKey(), Exclude: []string{"last_used_at"}, BlobRefs: []string{"blob_id"}},
-		{Name: "docker_blob_images", Key: []KeyColumn{{"repository_id", keyUUID}, {"image", keyText}, {"digest", keyText}}},
+		// A blob of the repository's default image has an empty image.
+		{
+			Name:     "docker_blob_images",
+			Key:      []KeyColumn{{"repository_id", keyUUID}, {"image", keyText}, {"digest", keyText}},
+			EmptyKey: []string{"image"},
+		},
 		{Name: "docker_manifests", Key: idKey(), BlobRefs: []string{"blob_id"}},
-		{Name: "docker_manifest_refs", Key: []KeyColumn{{"manifest_id", keyUUID}, {"kind", keyText}, {"digest", keyText}}},
+		// The kind=indexed marker of a manifest has an empty digest.
+		{
+			Name:     "docker_manifest_refs",
+			Key:      []KeyColumn{{"manifest_id", keyUUID}, {"kind", keyText}, {"digest", keyText}},
+			EmptyKey: []string{"digest"},
+		},
 		{Name: "docker_tags", Key: idKey()},
 		{Name: "artifact_refs", Key: idKey()},
 		{Name: "artifact_properties", Key: idKey()},
@@ -337,6 +349,10 @@ func (t *Table) SplitKey(key string) ([]string, bool) {
 	}
 
 	for i, k := range t.Key {
+		if parts[i] == "" && slices.Contains(t.EmptyKey, k.Name) {
+			continue
+		}
+
 		if !validKeyPart(k.Type, parts[i]) {
 			return nil, false
 		}

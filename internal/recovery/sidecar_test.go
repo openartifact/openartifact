@@ -138,6 +138,11 @@ func TestSplitKey(t *testing.T) {
 		t.Fatal("docker_manifest_refs missing")
 	}
 
+	blobImages, ok := NewRegistry().Lookup("docker_blob_images")
+	if !ok {
+		t.Fatal("docker_blob_images missing")
+	}
+
 	tests := []struct {
 		name  string
 		table *Table
@@ -150,6 +155,11 @@ func TestSplitKey(t *testing.T) {
 		{"composite", composite, `["` + testID + `","manifest","sha256:abc"]`, true},
 		{"composite wrong arity", composite, `["` + testID + `"]`, false},
 		{"composite bad uuid", composite, `["zz","manifest","sha256:abc"]`, false},
+		{"indexed marker", composite, `["` + testID + `","indexed",""]`, true},
+		{"empty kind", composite, `["` + testID + `","","sha256:abc"]`, false},
+		{"default image", blobImages, `["` + testID + `","","sha256:abc"]`, true},
+		{"empty blob digest", blobImages, `["` + testID + `","app",""]`, false},
+		{"empty uuid", fileTable(t), "", false},
 	}
 
 	for _, tc := range tests {

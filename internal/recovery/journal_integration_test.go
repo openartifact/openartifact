@@ -264,3 +264,68 @@ func readTrackedSidecar(t *testing.T, j *Journal, store storage.BlobStore, table
 
 	return sc
 }
+
+// The indexed marker of a manifest has an empty digest and a blob of a
+// repository's default image an empty image: both are valid keys.
+func TestJournalEmptyTextKeyParts(t *testing.T) {
+	db, store := newTestDB(t), newFSStore(t)
+	j := newTestJournal(t, db, store)
+	ctx := context.Background()
+	s := seedRaw(t, db, store, "raw1", "a.txt", []byte("hello"))
+
+	const digest = "sha256:0000000000000000000000000000000000000000000000000000000000000001"
+
+	var repoID, manifestID string
+	if err := db.QueryRowContext(ctx, `INSERT INTO repositories (name, format, project_id) VALUES ('d1', 'docker', $1) RETURNING id`,
+		systemProjectID).Scan(&repoID); err != nil {
+		t.Fatalf("insert repository: %v", err)
+	}
+
+	mustExec(t, db, `INSERT INTO docker_blobs (repository_id, digest, blob_id) VALUES ($1, $2, $3)`, repoID, digest, s.blobID)
+	mustExec(t, db, `INSERT INTO docker_blob_images (repository_id, image, digest) VALUES ($1, '', $2)`, repoID, digest)
+
+	if err := db.QueryRowContext(ctx, `INSERT INTO docker_manifests (repository_id, digest, media_type, blob_id)
+		VALUES ($1, $2, 'application/vnd.oci.image.manifest.v1+json', $3) RETURNING id`, repoID, digest, s.blobID).Scan(&manifestID); err != nil {
+		t.Fatalf("insert manifest: %v", err)
+	}
+
+	mustExec(t, db, `INSERT INTO docker_manifest_refs (manifest_id, repository_id, kind, digest) VALUES ($1, $2, 'indexed', '')`,
+		manifestID, repoID)
+	drain(t, j)
+
+	tracked := func(table, key string) bool {
+		return mustCount(t, db, `SELECT count(*) FROM recovery_sidecars WHERE table_name = $1 AND row_key = $2`, table, key) == 1
+	}
+
+	keys := map[string]string{
+		"docker_manifest_refs": `["` + manifestID + `", "indexed", ""]`,
+		"docker_blob_images":   `["` + repoID + `", "", "` + digest + `"]`,
+	}
+	for table, key := range keys {
+		if !tracked(table, key) {
+			t.Errorf("%s row %s has no sidecar", table, key)
+		}
+	}
+
+	// A reconcile page that ends on such a row resumes after it.
+	mustExec(t, db, `DELETE FROM recovery_sidecars`)
+
+	for {
+		res, err := j.ReconcileStep(ctx, 1)
+		if err != nil {
+			t.Fatalf("reconcile: %v", err)
+		}
+
+		drain(t, j)
+
+		if res.Idle {
+			break
+		}
+	}
+
+	for table, key := range keys {
+		if !tracked(table, key) {
+			t.Errorf("%s row %s not backfilled", table, key)
+		}
+	}
+}
