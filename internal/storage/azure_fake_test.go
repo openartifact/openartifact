@@ -6,6 +6,7 @@ package storage
 
 import (
 	"bytes"
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -63,6 +64,14 @@ type fakeAzure struct {
 	prefix    string // URL path before the container: "" or "/devstoreaccount1"
 	server    *httptest.Server
 
+	// entra makes the fake accept only fakeAzureBearer instead of Shared Key,
+	// and serve user delegation keys.
+	entra bool
+	// delegationValue is the secret of the delegation key it hands out.
+	delegationValue []byte
+	// delegationExpiry is the SignedExpiry of the last key handed out.
+	delegationExpiry time.Time
+
 	clock atomic.Int64 // frozen time in unix nanos; 0 = the real clock
 
 	mu       sync.Mutex
@@ -85,7 +94,24 @@ type fakeAzureOptions struct {
 	account string // default fakeAzureAccount
 	prefix  string // path-style account segment, e.g. "/devstoreaccount1"
 	tls     bool
+	// entra authenticates with a bearer token and signs SAS URLs with user
+	// delegation keys, with no account key anywhere.
+	entra bool
 }
+
+// fakeAzureBearer is the only token the Entra fake accepts.
+const fakeAzureBearer = "fake-entra-token"
+
+// fakeAzureDelegationOID and TID identify the user delegation key of the fake.
+const (
+	fakeAzureDelegationOID = "11111111-2222-3333-4444-555555555555"
+	fakeAzureDelegationTID = "66666666-7777-8888-9999-000000000000"
+)
+
+// staticAzureToken is a token source that always yields one token.
+type staticAzureToken string
+
+func (s staticAzureToken) token(context.Context) (string, error) { return string(s), nil }
 
 // newAzureFixture starts a fake Blob service and returns it with a store that
 // talks to it through AzureEndpoint.
@@ -110,6 +136,9 @@ func newAzureFixture(t *testing.T, opts fakeAzureOptions) (*fakeAzure, *AzureBlo
 		blobs:     map[string]*fakeAzureBlob{},
 		staged:    map[string]map[string][]byte{},
 		ops:       map[string]int{},
+		entra:     opts.entra,
+
+		delegationValue: []byte("user-delegation-secret-0123456789"),
 	}
 
 	if opts.tls {
@@ -120,14 +149,24 @@ func newAzureFixture(t *testing.T, opts fakeAzureOptions) (*fakeAzure, *AzureBlo
 
 	t.Cleanup(f.server.Close)
 
-	s, err := NewAzureBlobStore(StorageConfig{
+	cfg := StorageConfig{
 		AzureAccountName:   opts.account,
 		AzureAccountKey:    fakeAzureKey,
 		AzureContainerName: fakeAzureContainer,
 		AzureEndpoint:      f.server.URL + opts.prefix,
-	})
+	}
+	if opts.entra {
+		cfg.AzureAccountKey = ""
+		cfg.AzureAuth = AzureAuthManagedIdentity
+	}
+
+	s, err := NewAzureBlobStore(cfg)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if opts.entra {
+		s.tokens = staticAzureToken(fakeAzureBearer)
 	}
 
 	s.client = f.server.Client()
@@ -288,6 +327,20 @@ func (f *fakeAzure) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	if r.Method == http.MethodPost && r.URL.Query().Get("comp") == "userdelegationkey" &&
+		(r.URL.Path == f.prefix || r.URL.Path == f.prefix+"/") {
+		f.ops["delegation-key"]++
+
+		if err := f.checkBearer(r); err != nil {
+			f.fail(w, http.StatusForbidden, "AuthenticationFailed", err.Error())
+			return
+		}
+
+		f.serveDelegationKey(w, r)
+
+		return
+	}
+
 	blob, ok := f.blobName(r.URL.Path)
 	if !ok {
 		f.fail(w, http.StatusNotFound, "ResourceNotFound", "no such path "+r.URL.Path)
@@ -297,14 +350,7 @@ func (f *fakeAzure) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	op := classifyAzureOp(r, blob)
 	f.ops[op.name]++
 
-	var err error
-	if r.URL.Query().Has("sig") {
-		err = f.checkSAS(r, blob, op)
-	} else {
-		err = f.checkSharedKey(r)
-	}
-
-	if err != nil {
+	if err := f.authenticate(r, blob, op); err != nil {
 		f.fail(w, http.StatusForbidden, "AuthenticationFailed", err.Error())
 		return
 	}
@@ -427,6 +473,69 @@ func (f *fakeAzure) checkSharedKey(r *http.Request) error {
 	return nil
 }
 
+// authenticate checks a SAS, a bearer token or a Shared Key as configured.
+func (f *fakeAzure) authenticate(r *http.Request, blob string, op fakeAzureOp) error {
+	switch {
+	case r.URL.Query().Has("sig"):
+		return f.checkSAS(r, blob, op)
+	case f.entra:
+		return f.checkBearer(r)
+	default:
+		return f.checkSharedKey(r)
+	}
+}
+
+// checkBearer verifies an Entra authorized request.
+func (f *fakeAzure) checkBearer(r *http.Request) error {
+	if !f.entra {
+		return errors.New("bearer authorization is not enabled")
+	}
+
+	if auth := r.Header.Get("Authorization"); auth != "Bearer "+fakeAzureBearer {
+		return fmt.Errorf("unexpected authorization %q", auth)
+	}
+
+	if v := r.Header.Get("X-Ms-Version"); v != azureAPIVersion {
+		return fmt.Errorf("x-ms-version %q", v)
+	}
+
+	return nil
+}
+
+// serveDelegationKey answers Get User Delegation Key for the requested window.
+func (f *fakeAzure) serveDelegationKey(w http.ResponseWriter, r *http.Request) {
+	var info struct {
+		Start  string `xml:"Start"`
+		Expiry string `xml:"Expiry"`
+	}
+
+	if err := xml.NewDecoder(r.Body).Decode(&info); err != nil {
+		f.fail(w, http.StatusBadRequest, "InvalidXmlDocument", err.Error())
+		return
+	}
+
+	expiry, err := time.Parse("2006-01-02T15:04:05Z", info.Expiry)
+	if err != nil {
+		f.fail(w, http.StatusBadRequest, "InvalidXmlNodeValue", err.Error())
+		return
+	}
+
+	if expiry.Sub(f.now()) > 7*24*time.Hour {
+		f.fail(w, http.StatusBadRequest, "InvalidXmlNodeValue", "key lifetime above 7 days")
+		return
+	}
+
+	f.delegationExpiry = expiry
+
+	w.WriteHeader(http.StatusOK)
+	_, _ = fmt.Fprintf(w,
+		"<?xml version=\"1.0\" encoding=\"utf-8\"?><UserDelegationKey><SignedOid>%s</SignedOid><SignedTid>%s</SignedTid>"+
+			"<SignedStart>%s</SignedStart><SignedExpiry>%s</SignedExpiry><SignedService>b</SignedService>"+
+			"<SignedVersion>%s</SignedVersion><Value>%s</Value></UserDelegationKey>",
+		fakeAzureDelegationOID, fakeAzureDelegationTID, info.Start, info.Expiry, azureAPIVersion,
+		base64.StdEncoding.EncodeToString(f.delegationValue))
+}
+
 func (f *fakeAzure) hmac(s string) string {
 	mac := hmac.New(sha256.New, f.key)
 	mac.Write([]byte(s))
@@ -464,6 +573,14 @@ func (f *fakeAzure) checkSAS(r *http.Request, blob string, op fakeAzureOp) error
 		return errors.New("the SAS only accepts https")
 	}
 
+	if q.Has("skoid") {
+		return f.checkDelegationSAS(q, blob, sp)
+	}
+
+	if f.entra {
+		return errors.New("only user delegation SAS URLs are valid without an account key")
+	}
+
 	// Documented order for sv >= 2018-11-09 and < 2020-12-06.
 	stringToSign := sp + "\n" +
 		q.Get("st") + "\n" +
@@ -482,6 +599,43 @@ func (f *fakeAzure) checkSAS(r *http.Request, blob string, op fakeAzureOp) error
 		q.Get("rsct")
 
 	if want := f.hmac(stringToSign); q.Get("sig") != want {
+		return fmt.Errorf("SAS signature mismatch; the service computed it over %q", stringToSign)
+	}
+
+	return nil
+}
+
+// checkDelegationSAS verifies a user delegation SAS (sv 2020-10-02): the string
+// to sign is the documented one for sv 2020-02-10 and later below 2020-12-06.
+func (f *fakeAzure) checkDelegationSAS(q url.Values, blob, sp string) error {
+	if q.Get("skoid") != fakeAzureDelegationOID || q.Get("sktid") != fakeAzureDelegationTID || q.Get("sks") != "b" ||
+		q.Get("skv") != azureAPIVersion {
+		return errors.New("unknown user delegation key")
+	}
+
+	keyExpiry, err := time.Parse("2006-01-02T15:04:05Z", q.Get("ske"))
+	if err != nil || !f.now().Before(keyExpiry) {
+		return fmt.Errorf("the delegation key expired or is malformed: %q", q.Get("ske"))
+	}
+
+	if se, _ := time.Parse("2006-01-02T15:04:05Z", q.Get("se")); se.After(keyExpiry) {
+		return fmt.Errorf("the SAS outlives its delegation key (%s > %s)", se, keyExpiry)
+	}
+
+	stringToSign := strings.Join([]string{
+		sp, q.Get("st"), q.Get("se"),
+		"/blob/" + f.account + "/" + f.container + "/" + blob,
+		q.Get("skoid"), q.Get("sktid"), q.Get("skt"), q.Get("ske"), q.Get("sks"), q.Get("skv"),
+		q.Get("saoid"), q.Get("suoid"), q.Get("scid"),
+		q.Get("sip"), q.Get("spr"), q.Get("sv"), q.Get("sr"),
+		"", // snapshot
+		q.Get("rscc"), q.Get("rscd"), q.Get("rsce"), q.Get("rscl"), q.Get("rsct"),
+	}, "\n")
+
+	mac := hmac.New(sha256.New, f.delegationValue)
+	mac.Write([]byte(stringToSign))
+
+	if want := base64.StdEncoding.EncodeToString(mac.Sum(nil)); q.Get("sig") != want {
 		return fmt.Errorf("SAS signature mismatch; the service computed it over %q", stringToSign)
 	}
 
