@@ -206,19 +206,30 @@ func expectPlistRoot(dec *xml.Decoder) error {
 	return nil
 }
 
-// expectPlistEnd consumes the </plist> after the root dictionary: without it
-// the document was cut short, or holds a second root.
+// expectPlistEnd consumes </plist> and the rest of the document: without the end
+// tag it was cut short, and nothing but white space and comments may follow.
 func expectPlistEnd(dec *xml.Decoder) error {
 	tok, err := nextToken(dec)
 	if err != nil {
 		return err
 	}
 
-	if start, ok := tok.(xml.StartElement); ok {
-		return fmt.Errorf("%w: <%s> after the root dictionary", ErrPlist, start.Name.Local)
-	}
+	for {
+		switch t := tok.(type) {
+		case xml.StartElement:
+			return fmt.Errorf("%w: <%s> after the root dictionary", ErrPlist, t.Name.Local)
+		case xml.CharData:
+			if len(bytes.TrimSpace(t)) > 0 {
+				return fmt.Errorf("%w: text after </plist>", ErrPlist)
+			}
+		}
 
-	return nil
+		if tok, err = dec.Token(); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("%w: %w", ErrPlist, err)
+		}
+	}
 }
 
 // nextToken returns the next significant token: character data between

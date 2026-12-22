@@ -310,8 +310,49 @@ func TestRebuildWarnsWhenNoSidecarIsMarked(t *testing.T) {
 	}
 }
 
+// TestRebuildRetryRegeneratesMetadata: a run that restored the rows and then
+// failed to publish the metadata is repaired by running it again, although the
+// second run inserts nothing.
+func TestRebuildRetryRegeneratesMetadata(t *testing.T) {
+	store := newFSStore(t)
+	_, _, a, b := seedSource(t, store)
+	db := newTestDB(t)
+
+	run := func(regenerate func(context.Context, []string, []string) error) *Report {
+		t.Helper()
+
+		rep, err := NewRebuilder(
+			db,
+			store,
+			testLog(t),
+			RebuildOptions{Concurrency: 2},
+			Hooks{Regenerate: regenerate},
+		).Run(context.Background())
+		if err != nil {
+			t.Fatalf("rebuild: %v", err)
+		}
+
+		return rep
+	}
+
+	if rep := run(func(context.Context, []string, []string) error { return errors.New("regen broke") }); rep.ExitCode() != ExitFailed {
+		t.Fatalf("exit of the failed run = %d, want %d", rep.ExitCode(), ExitFailed)
+	}
+
+	var repos []string
+
+	rep := run(func(_ context.Context, r, _ []string) error { repos = r; return nil })
+	if tr := tableReport(rep, "package_files"); tr.Inserted != 0 || len(rep.ReposRecovered) != 0 {
+		t.Fatalf("the retry restored rows: %+v, repositories %v", tr, rep.ReposRecovered)
+	}
+
+	if want := sortedStrings(a.repoID, b.repoID); rep.ExitCode() != ExitOK || !slices.Equal(repos, want) {
+		t.Errorf("retry: exit %d, regenerated %v, want %v", rep.ExitCode(), repos, want)
+	}
+}
+
 // TestRebuildHooks: the post-restore steps run only on a real run, with the
-// repositories that received rows, and a failing step fails the run.
+// repositories found in storage, and a failing step fails the run.
 func TestRebuildHooks(t *testing.T) {
 	store := newFSStore(t)
 	_, _, a, b := seedSource(t, store)

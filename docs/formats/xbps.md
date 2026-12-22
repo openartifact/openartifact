@@ -18,7 +18,12 @@ xbps-install -S            # shows the key fingerprint and asks once to trust it
 xbps-install PACKAGE
 ```
 
-The fingerprint is the one `xbps-install` stores under `/var/db/xbps/keys/`. `-y` does not answer that question; in a script, pipe the answer: `yes | xbps-install -S`. For a private repository put the credentials in the URL (`https://USER:TOKEN@HOST/repos/xbps/REPO`); the user name is not checked.
+The fingerprint is the one `xbps-install` stores under `/var/db/xbps/keys/`. `-y` does not answer that question; in a script, pipe the answer: `yes | xbps-install -S`. For a private repository put the credentials in the URL; the user name is not checked. Create the file so that only root can read it before you write the token:
+
+```sh
+install -m 600 /dev/null /etc/xbps.d/10-openartifact-REPO.conf
+echo "repository=https://USER:TOKEN@HOST/repos/xbps/REPO" > /etc/xbps.d/10-openartifact-REPO.conf
+```
 
 ## Reference
 

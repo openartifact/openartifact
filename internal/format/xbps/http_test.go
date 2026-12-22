@@ -62,10 +62,12 @@ func (d *xbpsDB) DeleteXbpsPackage(_ context.Context, _, id string) error {
 	for name, p := range d.pkgs {
 		if p.ID == id {
 			delete(d.pkgs, name)
+
+			return nil
 		}
 	}
 
-	return nil
+	return database.ErrTrashNotFound
 }
 
 func (d *xbpsDB) GetRepoMetadataByPath(_ context.Context, _, path string) (*models.RepoMetadata, error) {
@@ -199,6 +201,31 @@ func hexOf(b []byte) string {
 	return string(out)
 }
 
+// lostRaceDB still finds the package a concurrent request has just deleted.
+type lostRaceDB struct {
+	*xbpsDB
+
+	stale *models.XbpsPackage
+}
+
+func (d *lostRaceDB) GetXbpsPackageByFilename(context.Context, string, string) (*models.XbpsPackage, error) {
+	return d.stale, nil
+}
+
+func TestDeleteLosingARaceKeepsTheQuota(t *testing.T) {
+	f := newFixture(t)
+	f.db.used = 100
+	f.h.DB = &lostRaceDB{xbpsDB: f.db, stale: &models.XbpsPackage{ID: "gone", Name: "hello", Filename: helloFile, SizeBytes: 40}}
+
+	if w := f.do(http.MethodDelete, "/repos/myrepo/"+helloFile, nil); w.Code != http.StatusNotFound {
+		t.Errorf("delete = %d, want 404", w.Code)
+	}
+
+	if f.db.used != 100 || len(f.regen.repos) != 0 {
+		t.Errorf("quota used %d, regenerations %v; want 100 and none", f.db.used, f.regen.repos)
+	}
+}
+
 func TestUploadRefusals(t *testing.T) {
 	f := newFixture(t)
 	pkg := xbpstest.Package(t, "hello", "1.0_1", "x86_64", nil)
@@ -294,6 +321,17 @@ func TestServeRepodata(t *testing.T) {
 		w.Header().Get("ETag"),
 	); w.Code != http.StatusNotModified {
 		t.Errorf("revalidated repodata = %d, want 304", w.Code)
+	}
+
+	since := f.do(http.MethodGet, "/repos/myrepo/x86_64-repodata", nil, "If-Modified-Since", w.Header().Get("Last-Modified"))
+	if since.Code != http.StatusNotModified {
+		t.Errorf("If-Modified-Since = Last-Modified: %d, want 304", since.Code)
+	}
+
+	for _, h := range []string{"ETag", "Cache-Control", "Vary"} {
+		if got, want := since.Header().Get(h), w.Header().Get(h); want == "" || got != want {
+			t.Errorf("%s of the 304 = %q, want %q as on the 200", h, got, want)
+		}
 	}
 
 	for _, p := range []string{"/repos/myrepo/nothing", "/repos/other/x86_64-repodata"} {

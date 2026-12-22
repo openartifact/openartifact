@@ -448,7 +448,7 @@ func TestRebuildRestoresSideTableRows(t *testing.T) {
 }
 
 // TestRebuildTouchesPackagesAndRepositories: the Regenerate hook receives the
-// repositories that got rows and, of the npm packages among the restored
+// repositories found in storage and, of the npm packages among the restored
 // packages (rows, versions or tags), their ids, found through the generic tables.
 func TestRebuildTouchesPackagesAndRepositories(t *testing.T) {
 	store := newFSStore(t)

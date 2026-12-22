@@ -56,6 +56,10 @@ func TestXbpsStore(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := pg.DeleteXbpsPackage(ctx, repo.ID, pkg.ID); !errors.Is(err, ErrTrashNotFound) {
+		t.Errorf("second delete: %v, want ErrTrashNotFound", err)
+	}
+
 	if got, err := pg.GetXbpsPackageByFilename(ctx, repo.ID, pkg.Filename); err != nil || got != nil {
 		t.Errorf("after delete: %+v, %v; want no package", got, err)
 	}

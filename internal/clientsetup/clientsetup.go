@@ -847,8 +847,10 @@ func SwiftBuilder(c target) []Snippet {
 
 // XbpsBuilder is the snippet builder of the xbps format.
 func XbpsBuilder(c target) []Snippet {
-	conf := fmt.Sprintf("echo \"repository=%s\" > /etc/xbps.d/10-openartifact-%s.conf\n", c.authBase, c.repo)
-	note := "# private repository: the credentials in the URL are sent by xbps-install\n"
+	file := fmt.Sprintf("/etc/xbps.d/10-openartifact-%s.conf", c.repo)
+	conf := fmt.Sprintf("echo \"repository=%s\" > %s\n", c.base, file) +
+		"# private repository: put the credentials in the URL, in a file only root can read\n" +
+		fmt.Sprintf("# install -m 600 /dev/null %[1]s && echo \"repository=%[2]s\" > %[1]s\n", file, c.authBase)
 	trust := "xbps-install -S    # asks once to trust the repository key; in a script: yes | xbps-install -S\nxbps-install PACKAGE"
 
 	if c.repoType == "proxy" {
@@ -864,7 +866,7 @@ func XbpsBuilder(c target) []Snippet {
 		publish = "" // proxy repositories are read-only
 	}
 
-	return []Snippet{{Client: "xbps", Configure: note + conf + trust, Publish: publish}}
+	return []Snippet{{Client: "xbps", Configure: conf + trust, Publish: publish}}
 }
 
 // IvyBuilder is the snippet builder of the ivy format.

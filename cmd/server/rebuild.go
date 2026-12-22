@@ -299,8 +299,8 @@ func (w *rebuildWorkers) stop() {
 	})
 }
 
-// regenerate schedules the regeneration of the hosted repositories that
-// received rows, waits for the workers to drain and reports what they could not
+// regenerate schedules the regeneration of the hosted repositories
+// found in storage, waits for the workers to drain and reports what they could not
 // publish.
 func (w *rebuildWorkers) regenerate(db *database.PostgresDB) func(ctx context.Context, repoIDs, npmIDs []string) error {
 	return func(ctx context.Context, repoIDs, npmIDs []string) error {
@@ -340,8 +340,7 @@ func (w *rebuildWorkers) regenerate(db *database.PostgresDB) func(ctx context.Co
 	}
 }
 
-// notifyRepo refreshes the generated metadata of a repository that received
-// rows, through the stale hook of its format.
+// notifyRepo refreshes the generated metadata of a repository, through the stale hook of its format.
 func (w *rebuildWorkers) notifyRepo(ctx context.Context, db *database.PostgresDB, id, format string) error {
 	hooks, ok := lifecycle.Lookup(format)
 	if !ok || hooks.Stale == nil {

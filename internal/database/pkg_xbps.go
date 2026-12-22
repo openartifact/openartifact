@@ -109,10 +109,16 @@ func (p *XbpsStore) ListXbpsPackages(ctx context.Context, repoID string) ([]*mod
 }
 
 // DeleteXbpsPackage removes one live package row (and its version and package
-// when nothing else holds them).
+// when nothing else holds them). ErrTrashNotFound means no live row was left to
+// remove: a concurrent delete has it, and has given its quota back.
 func (p *XbpsStore) DeleteXbpsPackage(ctx context.Context, repoID, id string) error {
-	if _, err := p.deleteLiveFiles(ctx, repoID, nil, []string{id}); err != nil {
+	n, err := p.deleteLiveFiles(ctx, repoID, nil, []string{id})
+	if err != nil {
 		return fmt.Errorf("failed to delete xbps package: %w", err)
+	}
+
+	if n == 0 {
+		return ErrTrashNotFound
 	}
 
 	return nil

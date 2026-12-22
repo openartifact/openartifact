@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 201bedae71109d8d58f52c96370452668e66504d86397371520a87737e53eab1 -->
+<!-- English source sha256: ecf625fcd8dfc71c1be0216323bad09704a86b23388de569bef9bd8967fd9fd1 -->
 
 # Void Linux (xbps)
 
@@ -22,7 +22,12 @@ xbps-install -S            # 显示密钥指纹并询问一次是否信任
 xbps-install PACKAGE
 ```
 
-指纹与 `xbps-install` 保存在 `/var/db/xbps/keys/` 下的一致。`-y` 不会回答该问题;在脚本中请管道输入答案:`yes | xbps-install -S`。私有仓库把凭据放进 URL(`https://USER:TOKEN@HOST/repos/xbps/REPO`);用户名不会被检查。
+指纹与 `xbps-install` 保存在 `/var/db/xbps/keys/` 下的一致。`-y` 不会回答该问题;在脚本中请管道输入答案:`yes | xbps-install -S`。私有仓库把凭据放进 URL;用户名不会被检查。写入令牌之前,先创建只有 root 能读取的文件:
+
+```sh
+install -m 600 /dev/null /etc/xbps.d/10-openartifact-REPO.conf
+echo "repository=https://USER:TOKEN@HOST/repos/xbps/REPO" > /etc/xbps.d/10-openartifact-REPO.conf
+```
 
 ## 参考
 

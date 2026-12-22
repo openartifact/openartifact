@@ -96,14 +96,16 @@ func ServeRepoMetadata(
 
 	if opts.LastModified {
 		w.Header().Set("Last-Modified", meta.LastGenerated.UTC().Format(http.TimeFormat))
-
-		if r.Header.Get("If-None-Match") == "" && notModifiedSince(r, meta.LastGenerated) {
-			w.WriteHeader(http.StatusNotModified)
-			return true
-		}
 	}
 
 	if Revalidate(w, r, repo.Public, `"`+meta.BlobSHA256+`"`, opts.MaxAge) {
+		return true
+	}
+
+	// The date is asked after Revalidate, so its 304 carries the headers too.
+	if opts.LastModified && r.Header.Get("If-None-Match") == "" && notModifiedSince(r, meta.LastGenerated) {
+		w.WriteHeader(http.StatusNotModified)
+
 		return true
 	}
 
