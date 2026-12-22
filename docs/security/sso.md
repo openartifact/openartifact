@@ -223,7 +223,7 @@ Single-tenant OIDC:
 - Overage: above 200 groups (JWT) the token has `_claim_names`/`_claim_sources` instead of `groups`. Set `"graph_groups": true`, add a Graph scope (for example `https://graph.microsoft.com/User.Read` plus a group-read permission) to `scopes` and grant admin consent; the default `graph_endpoint` is Microsoft Graph. Without it (or if the call fails) groups are absent and memberships are kept. Simplest fix: assign groups to the application and emit only assigned groups.
 - Logout: `end_session_endpoint` is advertised; register `BASE_URL/login` as a front-channel/post-logout URL.
 
-Without a client secret (a tenant policy can forbid secrets on app registrations). Leave `client_secret` out and use one of the two credentials below; sources: [certificate credentials](https://learn.microsoft.com/en-us/entra/identity-platform/certificate-credentials) and [workload identity federation](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation) (not fetched in this session: unverified).
+Without a client secret (a tenant policy can forbid secrets on app registrations). Leave `client_secret` out and use one of the two credentials below; sources: [certificate credentials](https://learn.microsoft.com/en-us/entra/identity-platform/certificate-credentials) and [workload identity federation](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation) (unverified).
 
 - Certificate: set `"client_auth": "private_key_jwt"`, save the provider and download `client_certificate` (see [Client authentication](#client-authentication)). In the app registration open Certificates & secrets, Certificates, Upload certificate, and upload the PEM. Entra shows the thumbprint, which equals `client_cert_sha1_thumbprint`.
 - Federated credential: in the app registration open Certificates & secrets, Federated credentials, Add credential. For a Kubernetes pod pick the scenario "Kubernetes accessing Azure resources" (cluster issuer URL, namespace, service account name) and mount a projected service account token with audience `api://AzureADTokenExchange` (or let the Azure workload identity webhook do it). Then set `"client_auth": "federated", "federated_source": "file", "federated_token_file": "/var/run/secrets/azure/tokens/azure-identity-token"` (the value of `AZURE_FEDERATED_TOKEN_FILE`). For a workload on AWS pick "Other issuer", enter the issuer URL and subject of your AWS account's outbound identity federation, and set `"federated_source": "aws_sts", "federated_audience": "api://AzureADTokenExchange"`.
@@ -304,7 +304,7 @@ Source: [Google OpenID Connect](https://developers.google.com/identity/openid-co
 
 ### Keycloak
 
-Sources: Keycloak Server Administration Guide (not fetched in this session: unverified).
+Sources: Keycloak Server Administration Guide (unverified).
 
 OIDC (`issuer` is the realm URL: `https://kc.example.com/realms/<realm>`; older Quarkus-less distributions use `/auth/realms/<realm>`):
 
@@ -324,7 +324,7 @@ OIDC (`issuer` is the realm URL: `https://kc.example.com/realms/<realm>`; older 
 
 ### Auth0
 
-Sources: Auth0 docs (not fetched in this session: unverified).
+Sources: Auth0 docs (unverified).
 
 ```json
 { "slug": "auth0", "kind": "oidc", "display_name": "Auth0",
@@ -356,7 +356,7 @@ Sources: [PingOne discovery](https://developer.pingidentity.com/pingone-api/auth
 
 ### AD FS
 
-Sources: Microsoft AD FS docs (not fetched in this session: unverified).
+Sources: Microsoft AD FS docs (unverified).
 
 ```json
 { "slug": "adfs", "kind": "oidc", "display_name": "Corporate",

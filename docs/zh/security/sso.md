@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: a0c6248683c4d2f211f1229d68e94452f6ea367767702be325ba6acaf79ce13b -->
+<!-- English source sha256: 81efe9d34822e48711ebd11a96e97221e39ed431632b5d0638e5ba0055712ded -->
 
 # 单点登录(OIDC、SAML 与 GitHub OAuth)
 
@@ -227,7 +227,7 @@ SAML 通过 fork [openartifact/saml](https://github.com/openartifact/saml) 使�
 - 超限:超过 200 个用户组(JWT)时,token 用 `_claim_names`/`_claim_sources` 代替 `groups`。设置 `"graph_groups": true`,往 `scopes` 加一个 Graph scope(例如 `https://graph.microsoft.com/User.Read` 加一个读用户组的权限)并授予管理员同意;默认 `graph_endpoint` 是 Microsoft Graph。没有它(或调用失败)时用户组缺席,成员关系保留。最简单的办法:把用户组分配到应用,只发出已分配的用户组。
 - 注销:声明了 `end_session_endpoint`;注册 `BASE_URL/login` 作为 front-channel/注销后 URL。
 
-不用客户端密钥(租户策略可能禁止应用注册使用密钥)。省略 `client_secret`,使用下面两种凭据之一;来源:[证书凭据](https://learn.microsoft.com/en-us/entra/identity-platform/certificate-credentials)和[工作负载身份联合](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation)(本次会话未抓取:unverified)。
+不用客户端密钥(租户策略可能禁止应用注册使用密钥)。省略 `client_secret`,使用下面两种凭据之一;来源:[证书凭据](https://learn.microsoft.com/en-us/entra/identity-platform/certificate-credentials)和[工作负载身份联合](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation)(unverified)。
 
 - 证书:设置 `"client_auth": "private_key_jwt"`,保存提供商,下载 `client_certificate`(见[客户端身份验证](#客户端身份验证))。在应用注册中打开 Certificates & secrets、Certificates、Upload certificate,上传该 PEM。Entra 显示的指纹等于 `client_cert_sha1_thumbprint`。
 - 联合凭据:在应用注册中打开 Certificates & secrets、Federated credentials、Add credential。对 Kubernetes Pod 选择场景 "Kubernetes accessing Azure resources"(集群 issuer URL、命名空间、服务账户名),并挂载受众为 `api://AzureADTokenExchange` 的投射服务账户令牌(或交给 Azure workload identity webhook)。然后设置 `"client_auth": "federated", "federated_source": "file", "federated_token_file": "/var/run/secrets/azure/tokens/azure-identity-token"`(即 `AZURE_FEDERATED_TOKEN_FILE` 的值)。对运行在 AWS 上的工作负载选择 "Other issuer",填入你的 AWS 账户出站身份联合的 issuer URL 和主体,并设置 `"federated_source": "aws_sts", "federated_audience": "api://AzureADTokenExchange"`。
@@ -308,7 +308,7 @@ SAML:创建 SAML 2.0 应用,Single sign-on URL = ACS,Audience URI = entity ID,Na
 
 ### Keycloak
 
-来源:Keycloak Server Administration Guide(本次会话未抓取:unverified)。
+来源:Keycloak Server Administration Guide(unverified)。
 
 OIDC(`issuer` 是 realm URL:`https://kc.example.com/realms/<realm>`;较老的、无 Quarkus 的发行版用 `/auth/realms/<realm>`):
 
@@ -328,7 +328,7 @@ OIDC(`issuer` 是 realm URL:`https://kc.example.com/realms/<realm>`;较老的、
 
 ### Auth0
 
-来源:Auth0 文档(本次会话未抓取:unverified)。
+来源:Auth0 文档(unverified)。
 
 ```json
 { "slug": "auth0", "kind": "oidc", "display_name": "Auth0",
@@ -360,7 +360,7 @@ OIDC(`issuer` 是 realm URL:`https://kc.example.com/realms/<realm>`;较老的、
 
 ### AD FS
 
-来源:Microsoft AD FS 文档(本次会话未抓取:unverified)。
+来源:Microsoft AD FS 文档(unverified)。
 
 ```json
 { "slug": "adfs", "kind": "oidc", "display_name": "Corporate",
