@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Void Linux (xbps)
 
-Use an xbps repository to host Void Linux packages, or to cache a Void mirror, and install them with `xbps-install`. The repository is flat, like Void's own mirrors: one `<arch>-repodata` index per architecture, the `.xbps` package files and their `.sig2` signatures. The index and the signatures are generated and signed by the server.
+Use an xbps repository to host Void Linux packages, or to cache a Void mirror, and install them with `xbps-install`. The repository is flat, like Void's own mirrors: one `<arch>-repodata` index per architecture, the `.xbps` package files and their `.sig2` signatures. The server generates the index and signs the packages.
 
 | Item | Value |
 |---|---|
@@ -21,7 +21,7 @@ Use an xbps repository to host Void Linux packages, or to cache a Void mirror, a
 
 ## Client setup
 
-`xbps-install` refuses a remote repository whose index is unsigned, so a hosted repository needs `OPENARTIFACT_SECRET_KEY` to be set: the server generates an RSA key per repository on first use, seals the private half with that secret and puts the public half in every index. Without the secret the index carries no key and clients reject it.
+`xbps-install` refuses a remote repository whose index carries no key, so a hosted repository needs `OPENARTIFACT_SECRET_KEY` to be set: the server generates an RSA key per repository on first use, seals the private half with that secret and puts the public half in every index. Without the secret the index carries no key and clients reject it.
 
 ```sh
 echo "repository=HOST/repos/xbps/REPO" > /etc/xbps.d/10-openartifact-REPO.conf
@@ -47,10 +47,11 @@ After an upload the index of the architecture is regenerated in the background, 
 
 ## Signing
 
-- The index (`index-meta.plist`) carries the repository's public key; `xbps-install` verifies the index with it.
+- The index (`index-meta.plist`) carries the repository's public key, which `xbps-install` asks to trust and then checks every package signature with. The index itself is not signed (the format has no index signature), so serve the repository over HTTPS.
 - Each package has a signature at `<package>.xbps.sig2`: RSA PKCS#1 v1.5 over the SHA-256 digest of the file, made with the repository key when the file is requested.
 - The key is 4096 bits. Its fingerprint is the MD5 of the SSH wire encoding of the public key, as `xbps-install` shows it.
 - Key rotation through the API is not available yet.
+- The key is not part of [backups](../operations/backup.md) or a [rebuild from storage](../operations/rebuild-from-storage.md). The server then generates a new key on first use, and every client has to trust it again. A PostgreSQL dump keeps the key, if you also keep `OPENARTIFACT_SECRET_KEY`.
 
 ## Proxy repositories
 

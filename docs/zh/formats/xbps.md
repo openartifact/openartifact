@@ -4,15 +4,13 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: adeaceb4be2d62ae6e63684abae45c8d585a1a482b03507a6383dec45817de7f -->
-
-<!-- English source sha256: 0 -->
+<!-- English source sha256: 3fe9613a50377ffc32a290e6cfc9867e543c8e06133fa0872b7e468974b09c4a -->
 
 # Void Linux (xbps)
 
 > 简体中文 · [English](../../formats/xbps.md)
 
-用 xbps 仓库托管 Void Linux 软件包,或缓存 Void 镜像,并用 `xbps-install` 安装。仓库是扁平的,与 Void 官方镜像一致:每个架构一个 `<arch>-repodata` 索引,以及 `.xbps` 软件包和它们的 `.sig2` 签名。索引和签名由服务器生成并签名。
+用 xbps 仓库托管 Void Linux 软件包,或缓存 Void 镜像,并用 `xbps-install` 安装。仓库是扁平的,与 Void 官方镜像一致:每个架构一个 `<arch>-repodata` 索引,以及 `.xbps` 软件包和它们的 `.sig2` 签名。服务器生成索引并为软件包签名。
 
 | 项目 | 值 |
 |---|---|
@@ -27,7 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ## 配置客户端
 
-`xbps-install` 会拒绝索引未签名的远程仓库,因此托管仓库必须设置 `OPENARTIFACT_SECRET_KEY`:服务器在首次使用时为每个仓库生成一个 RSA 密钥,用该密钥封存私钥,并把公钥放入每个索引。未设置时索引不含公钥,客户端会拒绝它。
+`xbps-install` 会拒绝索引不含公钥的远程仓库,因此托管仓库必须设置 `OPENARTIFACT_SECRET_KEY`:服务器在首次使用时为每个仓库生成一个 RSA 密钥,用该密钥封存私钥,并把公钥放入每个索引。未设置时索引不含公钥,客户端会拒绝它。
 
 ```sh
 echo "repository=HOST/repos/xbps/REPO" > /etc/xbps.d/10-openartifact-REPO.conf
@@ -53,10 +51,11 @@ curl -H "Authorization: Bearer <TOKEN>" -T hello-1.0_1.x86_64.xbps HOST/repos/xb
 
 ## 签名
 
-- 索引(`index-meta.plist`)携带仓库公钥;`xbps-install` 用它验证索引。
+- 索引(`index-meta.plist`)携带仓库公钥,`xbps-install` 会询问是否信任它,然后用它检查每个软件包的签名。索引本身没有签名(该格式没有索引签名),因此请通过 HTTPS 提供仓库。
 - 每个软件包在 `<package>.xbps.sig2` 有签名:对文件 SHA-256 摘要的 RSA PKCS#1 v1.5 签名,在请求文件时用仓库密钥生成。
 - 密钥为 4096 位。指纹是公钥 SSH 线路编码的 MD5,与 `xbps-install` 显示的一致。
 - 暂不支持通过 API 轮换密钥。
+- 密钥不包含在[备份](../operations/backup.md)中,也不会随[从存储重建](../operations/rebuild-from-storage.md)恢复。之后服务器会在首次使用时生成新密钥,每个客户端都必须重新信任它。PostgreSQL 转储会保留密钥,前提是你也保留了 `OPENARTIFACT_SECRET_KEY`。
 
 ## 代理仓库
 
