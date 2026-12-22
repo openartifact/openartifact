@@ -25,10 +25,10 @@ const ssoOIDCSecret = "oidc_config.client_secret" //nolint:gosec // field path, 
 const ssoOIDCKey = "oidc_config.client_key"
 
 // ssoCreateKeys are the spec fields POST /admin/sso-providers accepts besides
-// the slug; "enabled" is left out because the server forces true on create.
+// the slug.
 func ssoCreateKeys() []string {
 	return []string{
-		"kind", "display_name", "icon", "oidc_config", "saml_config", "claim_mapping",
+		"kind", "display_name", "icon", "enabled", "oidc_config", "saml_config", "claim_mapping",
 		"group_mapping", "permission_mapping", "auto_provision_users", "link_by_email",
 	}
 }
@@ -187,36 +187,61 @@ func ssoValidateOIDC(cfg map[string]any, present bool) []error {
 }
 
 // ssoValidateClientAuth mirrors the server's token endpoint authentication
-// rules: the secret for client_secret, the federated source for federated.
+// rules: github only takes the secret, each method only its own fields, and
+// client_secret and federated need theirs.
 func ssoValidateClientAuth(cfg map[string]any) []error {
-	hasSecret := ssoHasSecret(cfg["client_secret"])
+	method := Str(cfg, "client_auth")
+	if method == "" {
+		method = "client_secret"
+	}
 
-	switch Str(cfg, "client_auth") {
-	case "", "client_secret":
-		if !hasSecret {
-			return []error{fmt.Errorf("%w: oidc_config.client_secret is required (use secretRef)", errSSOInvalid)}
-		}
-	case "private_key_jwt":
-		if hasSecret {
-			return []error{fmt.Errorf("%w: oidc_config.client_secret is only valid with client_auth client_secret", errSSOInvalid)}
-		}
-	case "federated":
-		if hasSecret {
-			return []error{fmt.Errorf("%w: oidc_config.client_secret is only valid with client_auth client_secret", errSSOInvalid)}
-		}
+	if Str(cfg, "type") == "github" && method != "client_secret" {
+		return []error{fmt.Errorf("%w: oidc_config.client_auth must be client_secret for type github", errSSOInvalid)}
+	}
 
-		switch Str(cfg, "federated_source") {
-		case "file":
-			if !strings.HasPrefix(Str(cfg, "federated_token_file"), "/") {
-				return []error{fmt.Errorf("%w: oidc_config.federated_token_file must be an absolute path", errSSOInvalid)}
-			}
-		case "aws_sts":
-			if Str(cfg, "federated_audience") == "" {
-				return []error{fmt.Errorf("%w: oidc_config.federated_audience is required for aws_sts", errSSOInvalid)}
-			}
-		default:
-			return []error{fmt.Errorf("%w: oidc_config.federated_source must be file or aws_sts", errSSOInvalid)}
+	var errs []error
+
+	source := Str(cfg, "federated_source")
+
+	for _, f := range []struct {
+		field     string
+		set       bool
+		by, value string
+		allowed   bool
+	}{
+		{"client_secret", ssoHasSecret(cfg["client_secret"]), "client_auth", "client_secret", method == "client_secret"},
+		{"client_key", ssoHasSecret(cfg["client_key"]), "client_auth", "private_key_jwt", method == "private_key_jwt"},
+		{"federated_source", source != "", "client_auth", "federated", method == "federated"},
+		{"federated_token_file", Str(cfg, "federated_token_file") != "", "federated_source", "file", method == "federated" && source == "file"},
+		{"federated_audience", Str(cfg, "federated_audience") != "", "federated_source", "aws_sts", method == "federated" && source == "aws_sts"},
+	} {
+		if f.set && !f.allowed {
+			errs = append(errs, fmt.Errorf("%w: oidc_config.%s is only valid with %s %s", errSSOInvalid, f.field, f.by, f.value))
 		}
+	}
+
+	switch {
+	case method == "client_secret" && !ssoHasSecret(cfg["client_secret"]):
+		errs = append(errs, fmt.Errorf("%w: oidc_config.client_secret is required (use secretRef)", errSSOInvalid))
+	case method == "federated":
+		errs = append(errs, ssoValidateFederatedSource(cfg, source)...)
+	}
+
+	return errs
+}
+
+func ssoValidateFederatedSource(cfg map[string]any, source string) []error {
+	switch source {
+	case "file":
+		if !strings.HasPrefix(Str(cfg, "federated_token_file"), "/") {
+			return []error{fmt.Errorf("%w: oidc_config.federated_token_file must be an absolute path", errSSOInvalid)}
+		}
+	case "aws_sts":
+		if Str(cfg, "federated_audience") == "" {
+			return []error{fmt.Errorf("%w: oidc_config.federated_audience is required for aws_sts", errSSOInvalid)}
+		}
+	default:
+		return []error{fmt.Errorf("%w: oidc_config.federated_source must be file or aws_sts", errSSOInvalid)}
 	}
 
 	return nil
@@ -353,27 +378,13 @@ func (ssoKind) List(ctx context.Context, env *Env) ([]*Live, error) {
 	return out, nil
 }
 
-// Create posts the provider and, when the manifest asks for enabled: false,
-// disables it afterwards because the server always creates providers enabled.
-// When that follow-up fails the provider id is still returned with the error.
+// Create posts the provider. enabled goes into the same request, so a provider
+// the manifest disables never serves a sign-in.
 func (ssoKind) Create(ctx context.Context, env *Env, o *Object) (string, error) {
 	body := Pick(o.Spec, ssoCreateKeys()...)
 	body["slug"] = o.Name
 
-	id, err := create(ctx, env.Client, ssoPath, body, "SSO provider", o.Name)
-	if err != nil {
-		return "", err
-	}
-
-	if enabled, ok := o.Spec["enabled"].(bool); ok && !enabled {
-		patch := map[string]any{"enabled": false}
-
-		if err := env.Client.Do(ctx, http.MethodPatch, ssoPath+"/"+PathEscape(o.Name), patch, nil); err != nil {
-			return id, fmt.Errorf("disable new SSO provider %q: %w", o.Name, err)
-		}
-	}
-
-	return id, nil
+	return create(ctx, env.Client, ssoPath, body, "SSO provider", o.Name)
 }
 
 // Update PATCHes only the changed fields; the server merges the config blocks

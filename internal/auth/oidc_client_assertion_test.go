@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -280,19 +282,21 @@ func TestClientAssertion_FederatedTokenFileIsReadFresh(t *testing.T) {
 		}
 	}
 
-	write("projected-token-1")
+	token1, token2 := fakeWorkloadJWT("1"), fakeWorkloadJWT("2")
+
+	write(token1)
 
 	first := redeemWith(t, idp, &oidcRowDB{}, "fed", cfg)
 	assertNoSecretSent(t, first)
 
-	if got := first.form.Get("client_assertion"); got != "projected-token-1" {
+	if got := first.form.Get("client_assertion"); got != token1 {
 		t.Errorf("client_assertion = %q, want the file content", got)
 	}
 
-	write("projected-token-2")
+	write(token2)
 
 	second := redeemWith(t, idp, &oidcRowDB{}, "fed", cfg)
-	if got := second.form.Get("client_assertion"); got != "projected-token-2" {
+	if got := second.form.Get("client_assertion"); got != token2 {
 		t.Errorf("rotated token not picked up: client_assertion = %q", got)
 	}
 }
@@ -305,7 +309,21 @@ func TestClientAssertion_FederatedTokenFileErrors(t *testing.T) {
 		t.Fatalf("write: %v", err)
 	}
 
-	for name, path := range map[string]string{"missing": filepath.Join(dir, "none"), "empty": empty} {
+	// Files that are not a token must never reach the identity provider.
+	files := map[string]string{"missing": filepath.Join(dir, "none"), "empty": empty}
+
+	for name, content := range map[string]string{
+		"password file":  "root:x:0:0:root:/root:/bin/bash",
+		"three words":    "a.b.c",
+		"unsigned token": strings.TrimSuffix(fakeWorkloadJWT("1"), "c2ln"),
+	} {
+		files[name] = filepath.Join(dir, strings.ReplaceAll(name, " ", "-"))
+		if err := os.WriteFile(files[name], []byte(content), 0o600); err != nil {
+			t.Fatalf("write: %v", err)
+		}
+	}
+
+	for name, path := range files {
 		t.Run(name, func(t *testing.T) {
 			if tok, err := federatedAssertion(context.Background(), models.OIDCConfig{
 				FederatedSource: models.OIDCFederatedFile, FederatedTokenFile: path,
@@ -419,25 +437,49 @@ func TestClientAssertion_RefusesPlainHTTPTokenEndpoint(t *testing.T) {
 	enableEncryption(t)
 
 	tokenFile := filepath.Join(t.TempDir(), "token")
-	if err := os.WriteFile(tokenFile, []byte("workload-token"), 0o600); err != nil {
+	if err := os.WriteFile(tokenFile, []byte(fakeWorkloadJWT("1")), 0o600); err != nil {
 		t.Fatal(err)
 	}
 
-	for _, cfg := range []models.OIDCConfig{
-		{ClientAuth: models.OIDCClientAuthPrivateKeyJWT},
-		{ClientAuth: models.OIDCClientAuthFederated, FederatedSource: models.OIDCFederatedFile, FederatedTokenFile: tokenFile},
+	const (
+		httpsEndpoint = "https://idp.example/token"
+		httpEndpoint  = "http://idp.example/token"
+	)
+
+	keyJWT := models.OIDCConfig{ClientAuth: models.OIDCClientAuthPrivateKeyJWT}
+	federated := models.OIDCConfig{
+		ClientAuth: models.OIDCClientAuthFederated, FederatedSource: models.OIDCFederatedFile, FederatedTokenFile: tokenFile,
+	}
+
+	for _, tc := range []struct {
+		name     string
+		cfg      models.OIDCConfig
+		endpoint string
+		refused  bool
+	}{
+		{"private_key_jwt over https", keyJWT, httpsEndpoint, false},
+		{"private_key_jwt over http", keyJWT, httpEndpoint, true},
+		{"federated over https", federated, httpsEndpoint, false},
+		{"federated over http", federated, httpEndpoint, true},
 	} {
-		for endpoint, ok := range map[string]bool{"https://idp.example/token": true, "http://idp.example/token": false} {
-			p := &OIDCProvider{Cfg: cfg, Config: oauth2.Config{Endpoint: oauth2.Endpoint{TokenURL: endpoint}}}
+		t.Run(tc.name, func(t *testing.T) {
+			p := &OIDCProvider{Cfg: tc.cfg, Config: oauth2.Config{Endpoint: oauth2.Endpoint{TokenURL: tc.endpoint}}}
 
 			opts, err := p.clientAuthOptions(context.Background(), &oidcRowDB{})
-			if ok && err != nil {
-				t.Errorf("%s to %s: %v", cfg.ClientAuth, endpoint, err)
+			if !tc.refused && err != nil {
+				t.Errorf("unexpected error: %v", err)
 			}
 
-			if !ok && (!errors.Is(err, ErrOIDCConfigInvalid) || opts != nil) {
-				t.Errorf("%s to %s = %v, %v; want a refusal", cfg.ClientAuth, endpoint, opts, err)
+			if tc.refused && (!errors.Is(err, ErrOIDCConfigInvalid) || opts != nil) {
+				t.Errorf("got %v, %v; want a refusal", opts, err)
 			}
-		}
+		})
 	}
+}
+
+// fakeWorkloadJWT has the shape of a workload identity token for subject sub.
+func fakeWorkloadJWT(sub string) string {
+	enc := base64.RawURLEncoding.EncodeToString
+
+	return enc([]byte(`{"alg":"RS256"}`)) + "." + enc([]byte(`{"sub":"`+sub+`"}`)) + ".c2ln"
 }

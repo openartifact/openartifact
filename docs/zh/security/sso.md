@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 267dcbe213f8fbc3d16e156d3b9a064e7a61ab4dd3e1848f9c5acd335976b5cf -->
+<!-- English source sha256: 542be23c5719ed598797aed30879ce2d9fab74b707028ed8130ddc41e3ee4b40 -->
 
 # 单点登录(OIDC、SAML 与 GitHub OAuth)
 
@@ -102,14 +102,25 @@ curl -H "Authorization: Bearer $OA_TOKEN" https://oa.example.com/api/v1/admin/ss
   | jq -r .oidc_config.client_certificate > openartifact-client.pem
 ```
 
-轮换时,更改 `client_key`,并先在身份提供商处注册新证书;旧证书在你移除之前仍然有效。
+要在轮换时不出现登录失败,请自己创建密钥和证书,这样可以先注册证书:
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -days 730 -subj /CN=openartifact \
+  -keyout client.key -out client.crt
+```
+
+1. 在身份提供商处注册 `client.crt`,与旧证书并存。
+2. 把 `client_key` 设为两个文件的内容(`cat client.key client.crt`)。
+3. 登录一次,然后在身份提供商处移除旧证书。
+
+如果 `client_key` 只含私钥,OpenArtifact 会在保存时创建证书,所以在你注册响应中的 `client_certificate` 之前登录会失败。再次发送同一个私钥会保留该证书。
 
 **`federated`。** `federated_source` 指明断言的来源:
 
-- `file`:`federated_token_file` 中的令牌,每次令牌请求都重新读取,所以轮换后的令牌立即生效。用于 Kubernetes 投射的服务账户令牌,或 `AZURE_FEDERATED_TOKEN_FILE` 指向的文件。路径必须是绝对路径。
+- `file`:`federated_token_file` 中的令牌,每次令牌请求都重新读取,所以轮换后的令牌立即生效。用于 Kubernetes 投射的服务账户令牌,或 `AZURE_FEDERATED_TOKEN_FILE` 指向的文件。路径必须是绝对路径,文件内容必须是已签名的 JWT;其他内容会被拒绝,绝不会发送。
 - `aws_sts`:来自 AWS IAM 出站身份联合(`sts:GetWebIdentityToken`)、面向 `federated_audience` 的令牌,RS256 签名,使用服务器进程的 AWS 凭据(实例角色、IRSA、环境变量)申请。需要为 AWS 账户启用出站身份联合,允许该角色调用 `sts:GetWebIdentityToken`,并为进程设置 AWS 区域(`AWS_REGION`)。
 
-只有管理员可以设置这些字段。令牌无法读取或签发时,登录失败。
+只有管理员可以设置这些字段。它们决定哪个身份提供商收到令牌,所以管理员可以把服务器进程能读取的任何 JWT 发送到自己选择的端点。只挂载为此用途签发的令牌;OpenArtifact 不需要默认的 Kubernetes 服务账户令牌时,请关闭它(`automountServiceAccountToken: false`)。令牌无法读取或签发时,登录失败。
 
 ### `saml_config`
 

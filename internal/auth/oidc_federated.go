@@ -6,6 +6,8 @@ package auth
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -47,7 +49,8 @@ func federatedAssertion(ctx context.Context, cfg models.OIDCConfig) (string, err
 
 // readFederatedTokenFile reads the token fresh from disk. The path is admin
 // configuration (absolute, validated on write); only its failure class is
-// reported, never the content.
+// reported, never the content. The content leaves the server, so anything that
+// is not a JWT (a key, a password file) is refused.
 func readFederatedTokenFile(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -66,7 +69,40 @@ func readFederatedTokenFile(path string) (string, error) {
 		return "", fmt.Errorf("%w: federated token file is empty or too large", errClientAuthConfig)
 	}
 
+	if !isSignedJWT(token) {
+		return "", fmt.Errorf("%w: federated token file does not contain a signed JWT", errClientAuthConfig)
+	}
+
 	return token, nil
+}
+
+// isSignedJWT reports whether token has the shape of a compact JWS with a JSON
+// header naming an algorithm and a JSON payload. The signature is the identity
+// provider's to verify.
+func isSignedJWT(token string) bool {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 || parts[2] == "" {
+		return false
+	}
+
+	var header struct {
+		Alg string `json:"alg"`
+	}
+
+	var claims map[string]json.RawMessage
+
+	for i, dst := range []any{&header, &claims} {
+		raw, err := base64.RawURLEncoding.DecodeString(parts[i])
+		if err != nil || json.Unmarshal(raw, dst) != nil {
+			return false
+		}
+	}
+
+	if _, err := base64.RawURLEncoding.DecodeString(parts[2]); err != nil {
+		return false
+	}
+
+	return header.Alg != "" && claims != nil
 }
 
 // awsWebIdentityToken asks AWS STS for an outbound identity federation token

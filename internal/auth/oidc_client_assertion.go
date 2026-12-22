@@ -152,39 +152,9 @@ func (k *clientAssertionKey) sign(clientID, tokenURL string) (string, error) {
 // canonical bundle to store. A key without certificate gets a self-signed one,
 // so the thumbprint an admin registers at the IdP stays stable.
 func PrepareClientKeyBundle(keyMaterial string) (string, error) {
-	var (
-		keyPEM  []byte
-		certPEM []byte
-		keys    int
-		certs   int
-	)
-
-	rest := []byte(keyMaterial)
-
-	for {
-		var block *pem.Block
-
-		block, rest = pem.Decode(rest)
-		if block == nil {
-			break
-		}
-
-		switch block.Type {
-		case pemRSAPrivateKey, pemPKCS8PrivateKey:
-			keys++
-			keyPEM = pem.EncodeToMemory(block)
-		case pemCertificate:
-			certs++
-			certPEM = pem.EncodeToMemory(block)
-		}
-	}
-
-	if keys == 0 {
-		return "", errClientKeyNoKey
-	}
-
-	if keys > 1 || certs > 1 {
-		return "", errClientKeyMulti
+	keyPEM, certPEM, err := splitClientKeyMaterial(keyMaterial)
+	if err != nil {
+		return "", err
 	}
 
 	if certPEM == nil {
@@ -211,6 +181,73 @@ func PrepareClientKeyBundle(keyMaterial string) (string, error) {
 	}
 
 	return encodeKeypairPEM(key, cert)
+}
+
+// splitClientKeyMaterial returns the one private key block of keyMaterial and
+// its certificate block (nil when there is none), both PEM encoded.
+func splitClientKeyMaterial(keyMaterial string) ([]byte, []byte, error) {
+	var (
+		keyPEM, certPEM []byte
+		keys, certs     int
+	)
+
+	rest := []byte(keyMaterial)
+
+	for {
+		var block *pem.Block
+
+		block, rest = pem.Decode(rest)
+		if block == nil {
+			break
+		}
+
+		switch block.Type {
+		case pemRSAPrivateKey, pemPKCS8PrivateKey:
+			keys++
+			keyPEM = pem.EncodeToMemory(block)
+		case pemCertificate:
+			certs++
+			certPEM = pem.EncodeToMemory(block)
+		}
+	}
+
+	if keys == 0 {
+		return nil, nil, errClientKeyNoKey
+	}
+
+	if keys > 1 || certs > 1 {
+		return nil, nil, errClientKeyMulti
+	}
+
+	return keyPEM, certPEM, nil
+}
+
+// IsStoredClientKey reports whether keyMaterial is the private key of the stored
+// bundle, sent without a certificate. Preparing it again would sign a new
+// certificate and invalidate the one registered at the identity provider.
+func IsStoredClientKey(keyMaterial, storedClientKey string) bool {
+	if storedClientKey == "" {
+		return false
+	}
+
+	keyPEM, certPEM, err := splitClientKeyMaterial(keyMaterial)
+	if err != nil || certPEM != nil {
+		return false
+	}
+
+	key, err := parseClientKeyOnly(keyPEM)
+	if err != nil {
+		return false
+	}
+
+	bundle, err := crypto.Decrypt(storedClientKey)
+	if err != nil {
+		return false
+	}
+
+	stored, _, err := splitSAMLKeypairPEM(bundle)
+
+	return err == nil && key.Equal(stored)
 }
 
 // parseClientKeyOnly parses a lone RSA private key PEM (PKCS#1 or PKCS#8).

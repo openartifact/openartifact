@@ -11937,6 +11937,10 @@ export type PatchApiV1AdminSsoProvidersBySlugErrors = {
      * SSO provider not found
      */
     404: unknown;
+    /**
+     * The provider was changed at the same time by another request; reload it and try again
+     */
+    409: Error;
 };
 
 export type PatchApiV1AdminSsoProvidersBySlugError = PatchApiV1AdminSsoProvidersBySlugErrors[keyof PatchApiV1AdminSsoProvidersBySlugErrors];

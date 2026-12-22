@@ -98,14 +98,25 @@ curl -H "Authorization: Bearer $OA_TOKEN" https://oa.example.com/api/v1/admin/ss
   | jq -r .oidc_config.client_certificate > openartifact-client.pem
 ```
 
-To rotate, change `client_key` and register the new certificate at the identity provider first; the old one keeps working there until you remove it.
+To rotate without failed logins, create the key and its certificate yourself, so you can register the certificate first:
+
+```sh
+openssl req -x509 -newkey rsa:2048 -nodes -days 730 -subj /CN=openartifact \
+  -keyout client.key -out client.crt
+```
+
+1. Register `client.crt` at the identity provider, next to the old certificate.
+2. Set `client_key` to the content of both files (`cat client.key client.crt`).
+3. Sign in once, then remove the old certificate at the identity provider.
+
+If you set `client_key` to a private key alone, OpenArtifact creates its certificate when you save, so logins fail until you register the `client_certificate` of the response. Sending the same private key again keeps that certificate.
 
 **`federated`.** `federated_source` says where the assertion comes from:
 
-- `file`: the token in `federated_token_file`, read again for every token request, so a rotated token is used right away. Use it for a Kubernetes projected service account token or the file named by `AZURE_FEDERATED_TOKEN_FILE`. The path must be absolute.
+- `file`: the token in `federated_token_file`, read again for every token request, so a rotated token is used right away. Use it for a Kubernetes projected service account token or the file named by `AZURE_FEDERATED_TOKEN_FILE`. The path must be absolute and the file must hold a signed JWT; anything else is refused and never sent.
 - `aws_sts`: a token from AWS IAM outbound identity federation (`sts:GetWebIdentityToken`) for `federated_audience`, signed RS256 and requested with the AWS credentials of the server process (instance role, IRSA, environment). Enable outbound identity federation for the AWS account, allow the role to call `sts:GetWebIdentityToken` and set the AWS region for the process (`AWS_REGION`).
 
-Only administrators can set these fields. A token that cannot be read or issued makes the login fail.
+Only administrators can set these fields. They decide which identity provider receives the token, so an administrator can send any JWT the server process can read to an endpoint of their choice. Mount only tokens made for this purpose, and turn off the default Kubernetes service account token (`automountServiceAccountToken: false`) when OpenArtifact does not need it. A token that cannot be read or issued makes the login fail.
 
 ### `saml_config`
 

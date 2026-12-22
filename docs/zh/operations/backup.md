@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 7c32bc9abca316533f34aeafd4bb14b8969d07c09204b3ac7cc44a6c69eacb2e -->
+<!-- English source sha256: 767087b35e18075da6179c5be3eee6f3b318086a65afbe6d518b5668f90931ad -->
 
 # 备份与恢复
 
@@ -101,7 +101,15 @@ UI 的恢复对话框做同样的事,并要求输入一句确认短语。清单�
 2. 上传归档,盯住日志直到它结束。
 3. 登录并重建归档里没有的内容(见[不包含的内容](#不包含的内容))。重新输入 Webhook 密钥、
    单点登录客户端密钥、单点登录 `client_key` 私钥和存储凭据。
-4. 检查仓库、每种格式下载一次,并核对 blob 数量。
+4. 启用不用客户端密钥的 SSO 提供商。`client_auth` 为 `private_key_jwt` 或 `federated` 的提供商恢复后是停用的,
+   因为目标实例的签名密钥或工作负载身份与源实例不同。对每个提供商:
+   - 带自己 `client_key` 的 `private_key_jwt`:重新输入私钥及其证书。如果只输入私钥,OpenArtifact 会为它创建新证书;
+     请注册保存后该提供商显示的 `client_certificate`。
+   - 没有 `client_key` 的 `private_key_jwt`:注册该提供商显示的 `client_certificate`。它是新实例所生成密钥的证书。
+   - `federated`:确认该身份提供商确实是你想把本服务器令牌发给的对象。`federated_source: file` 时,把令牌挂载到同一个
+     `federated_token_file` 路径,并让服务器能读取它。`aws_sts` 时,给服务器一个可以申请该令牌的角色。见
+     [客户端身份验证](../security/sso.md#客户端身份验证)。
+5. 检查仓库、每种格式下载一次,并核对 blob 数量。
 
 ### 恢复会做什么
 
@@ -177,9 +185,8 @@ UI 的恢复对话框做同样的事,并要求输入一句确认短语。清单�
 - Webhook 签名密钥被移除,所以恢复的 Webhook 没有密钥。重新设置它们。见 [Webhook](webhooks.md)。
 - SSO OIDC 的 `client_secret`、`client_key` 和存储后端凭据键(任何含 secret、key、password 或 token 的)
   会被丢掉。重新输入它们。
-- OpenArtifact 为 OIDC `private_key_jwt` 生成的密钥对同样不在归档里:新实例会创建自己的密钥对。在重新输入
-  提供商的 `client_key` 之前,该提供商也用这个生成的密钥签名。在有人登录之前,先在身份提供商处注册新证书
-  (见[客户端身份验证](../security/sso.md#客户端身份验证))。
+- OpenArtifact 为 OIDC `private_key_jwt` 生成的密钥对同样不在归档里:新实例会创建自己的密钥对。使用
+  `private_key_jwt` 或 `federated` 的提供商恢复后是停用的;启用之前要检查什么,见[恢复步骤](#恢复)。
 - 代理仓库的上游密码不导出,只导出地址和用户名。恢复后重新设置它。确实带上了已存储值的归档
   会在恢复时保留它;这时在目标实例上用同一个 `OPENARTIFACT_SECRET_KEY`(见
   [存储](storage.md#存储的密钥))。

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: c6702770c3f4be46b9935894170dbff029a5d08295d3696796e77389f7f99789 -->
+<!-- English source sha256: a922dbafcf2d99f5f93516a7f81d0fc415226d486a329e822f982b093e503c7c -->
 
 # 升级
 
@@ -229,7 +229,10 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 无。所有现有的 SSO 提供商都保持 `client_auth: client_secret`,继续发送客户端密钥。
 
-- **无客户端密钥的 SSO。** OIDC 提供商可以把 `oidc_config.client_auth` 设为 `private_key_jwt`(OpenArtifact 用一次性生成并加密保存在数据库中的密钥签署客户端断言,并在提供商表单和 API 中公布证书)或 `federated`(令牌文件,例如 Kubernetes 投射的服务账户令牌,每次登录都读取;或 AWS IAM 出站身份联合令牌)。两者都不需要 `client_secret`。新字段:`client_auth`、`client_key`、`federated_source`、`federated_token_file`、`federated_audience`。无迁移。`oa export` 和备份从不包含 `client_key`。见[客户端身份验证](../security/sso.md#客户端身份验证)。
+- **无客户端密钥的 SSO。** OIDC 提供商可以把 `oidc_config.client_auth` 设为 `private_key_jwt`(OpenArtifact 用一次性生成并加密保存在数据库中的密钥签署客户端断言,并在提供商表单和 API 中公布证书)或 `federated`(令牌文件,例如 Kubernetes 投射的服务账户令牌,每次登录都读取;或 AWS IAM 出站身份联合令牌)。两者都不需要 `client_secret`。新字段:`client_auth`、`client_key`、`federated_source`、`federated_token_file`、`federated_audience`。无迁移。`oa export` 和备份从不包含 `client_key`,恢复后这些提供商是停用的。见[客户端身份验证](../security/sso.md#客户端身份验证)。
+- **所有副本都运行新版本之后再切换提供商。** 旧版本会忽略 `client_auth`,不发送断言,所以在旧版本上通过已切换的提供商登录会失败。回退到旧版本之前,先把提供商改回 `client_secret`。旧版本保存提供商时会删除新字段。
+- **同时编辑 SSO 提供商。** 带 `oidc_config` 的 `PATCH /api/v1/admin/sso-providers/{slug}` 在另一个请求同时更改它时返回 `409`。重新加载提供商后再试。
+- **`oa apply` 创建停用的 SSO 提供商时直接就是停用的。** 它不再先启用。
 
 ### 0.31.0
 

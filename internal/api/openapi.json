@@ -22017,6 +22017,16 @@
           },
           "404": {
             "description": "SSO provider not found"
+          },
+          "409": {
+            "description": "The provider was changed at the same time by another request; reload it and try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       },

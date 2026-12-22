@@ -432,8 +432,9 @@ func isJSONObject(raw json.RawMessage) bool {
 
 // mergeOIDCPatch overlays the patch onto the stored config: fields absent from
 // the patch keep their stored values, and an absent or empty client_secret or
-// client_key keeps the stored (encrypted) value. A newly supplied one is
-// encrypted. Changing client_auth drops the credentials of the old method.
+// client_key keeps the stored (encrypted) value, as does sending the stored
+// private key again without its certificate. A newly supplied one is encrypted.
+// Changing client_auth drops the credentials of the old method.
 func mergeOIDCPatch(ctx context.Context, stored json.RawMessage, patch json.RawMessage) (json.RawMessage, error) {
 	if !isJSONObject(patch) {
 		return nil, errors.New("oidc_config must be a JSON object") //nolint:err113 // validation message surfaced to the admin
@@ -459,7 +460,7 @@ func mergeOIDCPatch(ctx context.Context, stored json.RawMessage, patch json.RawM
 		merged.ClientSecret = storedSecret
 	}
 
-	if merged.ClientKey == "" {
+	if merged.ClientKey == "" || auth.IsStoredClientKey(merged.ClientKey, storedKey) {
 		merged.ClientKey = storedKey
 	}
 
@@ -577,6 +578,11 @@ func (h *AdminSSOHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 
 	existing, err = h.db.PatchSSOProvider(ctx, existing.ID, dbPatch)
+	if errors.Is(err, database.ErrSSOProviderChanged) {
+		writeError(w, http.StatusConflict, "conflict", "the SSO provider was changed at the same time; reload it and try again")
+		return
+	}
+
 	if err != nil {
 		h.log.Errorw("admin sso update: db update", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
@@ -650,6 +656,7 @@ func buildSSOPatch(
 		}
 
 		out.OIDCConfig = merged
+		out.OIDCConfigBase = existing.OIDCConfig
 	}
 
 	if v, ok := patch["saml_config"]; ok {

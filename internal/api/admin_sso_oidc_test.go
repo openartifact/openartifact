@@ -5,7 +5,11 @@
 package api
 
 import (
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"strings"
 	"testing"
@@ -404,5 +408,65 @@ func TestPrivateKeyJWTNeedsSecretKey(t *testing.T) {
 	cfg = models.OIDCConfig{Issuer: testIssuer, ClientID: "id", ClientSecret: "s"}
 	if err := validateOIDCConfig(t.Context(), &cfg); err != nil {
 		t.Errorf("client_secret: %v", err)
+	}
+}
+
+// Sending the stored private key again must not sign a new certificate: the
+// identity provider trusts the one it was given. Another key, or the same key
+// with its own certificate, does replace the stored bundle.
+func TestMergeOIDCPatch_SameBareKeyKeepsCertificate(t *testing.T) {
+	enableSecretEncryption(t)
+
+	bareKey := func() string {
+		key, err := rsa.GenerateKey(rand.Reader, 2048)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return string(pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)}))
+	}
+
+	patchKey := func(stored json.RawMessage, key string) (json.RawMessage, string) {
+		patch, err := json.Marshal(map[string]string{"client_auth": "private_key_jwt", "client_key": key})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		merged, err := mergeOIDCPatch(t.Context(), stored, patch)
+		if err != nil {
+			t.Fatalf("merge: %v", err)
+		}
+
+		var cfg models.OIDCConfig
+		if err := json.Unmarshal(merged, &cfg); err != nil {
+			t.Fatal(err)
+		}
+
+		bundle, err := crypto.Decrypt(cfg.ClientKey)
+		if err != nil || !crypto.IsEncrypted(cfg.ClientKey) {
+			t.Fatalf("client_key is not stored encrypted: %v", err)
+		}
+
+		return merged, bundle
+	}
+
+	first := bareKey()
+	stored, bundle := patchKey(json.RawMessage(`{"issuer":"`+testIssuer+`","client_id":"id","client_secret":"s"}`), first)
+
+	if _, again := patchKey(stored, first); again != bundle {
+		t.Error("the same key got a new certificate")
+	}
+
+	if _, other := patchKey(stored, bareKey()); other == bundle {
+		t.Error("a different key was ignored")
+	}
+
+	otherCert, err := auth.PrepareClientKeyBundle(first)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, got := patchKey(stored, otherCert); got != otherCert {
+		t.Error("a certificate supplied with the key was ignored")
 	}
 }

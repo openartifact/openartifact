@@ -214,25 +214,22 @@ func TestSSOCreate(t *testing.T) {
 			}}},
 		},
 		{
-			name: "enabled true is not sent",
+			name: "enabled true is sent with the create",
 			spec: oidcSpec(true),
 			wantReqs: []ssoTierReq{{Method: http.MethodPost, Path: ssoPath, Body: map[string]any{
-				"slug": "corp", "kind": "oidc", "display_name": "Corp",
+				"slug": "corp", "enabled": true, "kind": "oidc", "display_name": "Corp",
 				"oidc_config":   map[string]any{"issuer": "https://idp", "client_id": "cid", "client_secret": "s3cret"},
 				"group_mapping": map[string]any{"eng": "dev"}, "link_by_email": true,
 			}}},
 		},
 		{
-			name: "enabled false is patched after create",
+			name: "enabled false is sent with the create, never patched afterwards",
 			spec: oidcSpec(false),
-			wantReqs: []ssoTierReq{
-				{Method: http.MethodPost, Path: ssoPath, Body: map[string]any{
-					"slug": "corp", "kind": "oidc", "display_name": "Corp",
-					"oidc_config":   map[string]any{"issuer": "https://idp", "client_id": "cid", "client_secret": "s3cret"},
-					"group_mapping": map[string]any{"eng": "dev"}, "link_by_email": true,
-				}},
-				{Method: http.MethodPatch, Path: ssoPath + "/corp", Body: map[string]any{"enabled": false}},
-			},
+			wantReqs: []ssoTierReq{{Method: http.MethodPost, Path: ssoPath, Body: map[string]any{
+				"slug": "corp", "enabled": false, "kind": "oidc", "display_name": "Corp",
+				"oidc_config":   map[string]any{"issuer": "https://idp", "client_id": "cid", "client_secret": "s3cret"},
+				"group_mapping": map[string]any{"eng": "dev"}, "link_by_email": true,
+			}}},
 		},
 	}
 
@@ -416,6 +413,65 @@ func TestSSOValidate(t *testing.T) {
 			})},
 			true,
 		},
+		{
+			"private_key_jwt rejects federated fields",
+			"corp",
+			map[string]any{"kind": "oidc", "oidc_config": oidcCfg(map[string]any{
+				"client_auth": "private_key_jwt", "client_secret": nil, "federated_token_file": "/t",
+			})},
+			true,
+		},
+		{
+			"client_secret rejects a client key",
+			"corp",
+			map[string]any{"kind": "oidc", "oidc_config": oidcCfg(map[string]any{
+				"client_key": secret,
+			})},
+			true,
+		},
+		{
+			"client_secret rejects federated fields",
+			"corp",
+			map[string]any{"kind": "oidc", "oidc_config": oidcCfg(map[string]any{
+				"federated_source": "file",
+			})},
+			true,
+		},
+		{
+			"federated rejects a client key",
+			"corp",
+			map[string]any{"kind": "oidc", "oidc_config": oidcCfg(map[string]any{
+				"client_auth": "federated", "client_secret": nil, "client_key": secret,
+				"federated_source": "file", "federated_token_file": "/t",
+			})},
+			true,
+		},
+		{
+			"federated file rejects an audience",
+			"corp",
+			map[string]any{"kind": "oidc", "oidc_config": oidcCfg(map[string]any{
+				"client_auth": "federated", "client_secret": nil, "federated_source": "file",
+				"federated_token_file": "/t", "federated_audience": "api://x",
+			})},
+			true,
+		},
+		{
+			"federated aws rejects a token file",
+			"corp",
+			map[string]any{"kind": "oidc", "oidc_config": oidcCfg(map[string]any{
+				"client_auth": "federated", "client_secret": nil, "federated_source": "aws_sts",
+				"federated_token_file": "/t", "federated_audience": "api://x",
+			})},
+			true,
+		},
+		{
+			"github rejects private_key_jwt",
+			"corp",
+			map[string]any{"kind": "oidc", "oidc_config": oidcCfg(map[string]any{
+				"type": "github", "allowed_orgs": []any{"acme"}, "client_auth": "private_key_jwt", "client_secret": nil,
+			})},
+			true,
+		},
 		{"saml without metadata", "okta", map[string]any{"kind": "saml", "saml_config": map[string]any{}}, true},
 		{"saml without config", "okta", map[string]any{"kind": "saml"}, true},
 		{
@@ -468,31 +524,46 @@ func TestSSOSchemaCoversLiveSpec(t *testing.T) {
 // A server without the field and one that reports the default read alike, so
 // client_auth: client_secret in a manifest is never a diff.
 func TestSSOLiveClientAuthDefault(t *testing.T) {
-	for _, cfg := range []map[string]any{{}, {"client_auth": ""}, {"client_auth": "client_secret"}} {
-		live := ssoLive(map[string]any{"slug": "corp", "kind": "oidc", "oidc_config": cfg})
+	for name, cfg := range map[string]map[string]any{
+		"absent": {}, "empty": {"client_auth": ""}, "explicit": {"client_auth": "client_secret"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			live := ssoLive(map[string]any{"slug": "corp", "kind": "oidc", "oidc_config": cfg})
 
-		got, _ := live.Spec["oidc_config"].(map[string]any)
-		if got["client_auth"] != "client_secret" {
-			t.Errorf("client_auth of %v = %v, want client_secret", cfg, got["client_auth"])
-		}
+			got, _ := live.Spec["oidc_config"].(map[string]any)
+			if got["client_auth"] != "client_secret" {
+				t.Errorf("client_auth of %v = %v, want client_secret", cfg, got["client_auth"])
+			}
+		})
 	}
 }
 
 // An explicit empty client_auth would differ from the "client_secret" the API
 // reports on every plan, so a manifest leaves the field out instead.
 func TestSSOManifestClientAuthValues(t *testing.T) {
-	for value, ok := range map[string]bool{"client_secret": true, "private_key_jwt": true, "federated": true, "": false, "none": false} {
-		spec := `  {kind: oidc, oidc_config: {issuer: "https://idp.example", client_id: c, client_auth: "` + value + `"}}`
+	for _, tc := range []struct {
+		name, value string
+		ok          bool
+	}{
+		{"client_secret", "client_secret", true},
+		{"private_key_jwt", "private_key_jwt", true},
+		{"federated", "federated", true},
+		{"empty", "", false},
+		{"unknown", "none", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			spec := `  {kind: oidc, oidc_config: {issuer: "https://idp.example", client_id: c, client_auth: "` + tc.value + `"}}`
 
-		// Other fields a method needs are missing on purpose: only complaints
-		// about the client_auth value itself count.
-		_, err := ParseObject(DefaultRegistry(), []byte(manifestOf(KindSSOProvider, "corp", spec)))
-		if err != nil && strings.Contains(err.Error(), "invalid YAML") {
-			t.Fatal(err)
-		}
+			// Other fields a method needs are missing on purpose: only complaints
+			// about the client_auth value itself count.
+			_, err := ParseObject(DefaultRegistry(), []byte(manifestOf(KindSSOProvider, "corp", spec)))
+			if err != nil && strings.Contains(err.Error(), "invalid YAML") {
+				t.Fatal(err)
+			}
 
-		if refused := err != nil && strings.Contains(err.Error(), "invalid value"); refused == ok {
-			t.Errorf("client_auth %q: err = %v, want accepted = %v", value, err, ok)
-		}
+			if refused := err != nil && strings.Contains(err.Error(), "invalid value"); refused == tc.ok {
+				t.Errorf("client_auth %q: err = %v, want accepted = %v", tc.value, err, tc.ok)
+			}
+		})
 	}
 }

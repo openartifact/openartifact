@@ -86,7 +86,11 @@ Procedure for a new instance:
 1. Start the target as described above.
 2. Upload the archive and watch the log until it finishes.
 3. Log in and re-create what is not in the archive (see [what is not included](#what-is-not-included)). Re-enter webhook secrets, SSO client secrets, SSO `client_key` private keys and storage credentials.
-4. Check the repositories, a download per format and the blob count.
+4. Enable the SSO providers without a client secret. A provider with `client_auth` `private_key_jwt` or `federated` comes back disabled, because the target has another signing key or workload identity than the source. For each one:
+   - `private_key_jwt` with its own `client_key`: enter the key and its certificate again. If you enter the key alone, OpenArtifact creates a new certificate for it; register the `client_certificate` the provider shows after you save it.
+   - `private_key_jwt` without a `client_key`: register the `client_certificate` the provider shows. It is the certificate of the key the new instance generated.
+   - `federated`: check that the identity provider is the one you want to send this server's token to. For `federated_source: file`, mount the token at the same `federated_token_file` path and let the server read it. For `aws_sts`, give the server a role that may request the token. See [Client authentication](../security/sso.md#client-authentication).
+5. Check the repositories, a download per format and the blob count.
 
 ### What a restore does
 
@@ -140,7 +144,7 @@ Lists are read in pages of 1000 rows, so no table is cut off by a single query.
 - `users` and `tokens` carry the password hashes and API token hashes. Treat the archive as sensitive and store it encrypted.
 - Webhook signing secrets are removed, so restored webhooks have no secret. Set them again. See [webhooks](webhooks.md).
 - SSO OIDC `client_secret` and `client_key`, and storage backend credential keys (anything containing secret, key, password or token), are dropped. Re-enter them.
-- The key pair OpenArtifact generates for OIDC `private_key_jwt` is not in the archive either: the new instance creates its own. Until you re-enter a provider's `client_key`, that provider signs with the generated key too. Register the new certificate at the identity provider before anyone signs in (see [Client authentication](../security/sso.md#client-authentication)).
+- The key pair OpenArtifact generates for OIDC `private_key_jwt` is not in the archive either: the new instance creates its own. Providers that use `private_key_jwt` or `federated` are restored disabled; the [restore procedure](#restore) says what to check before you enable them.
 - A proxy repository's upstream password is not exported, only the URL and username. Set it again after a restore. An archive that does carry the stored value keeps it on restore; use the same `OPENARTIFACT_SECRET_KEY` on the target then (see [storage](storage.md#stored-secrets)).
 
 ### When a backup fails
