@@ -172,7 +172,7 @@
   "adm.users.sso.title": "Ostatnie logowanie SSO",
   "adm.users.sso.noClaim": "Dostawca tożsamości nie przesłał grup. Zachowano istniejące członkostwa.",
   "adm.users.sso.empty": "Dostawca tożsamości przesłał pustą listę grup.",
-  "adm.users.sso.noMatch": "Żadna z tych grup nie jest zmapowana, więc logowanie nie nadało grup. Porównaj je z mapowaniem grup dostawcy.",
+  "adm.users.sso.noMatch": "Żadna z tych grup nie jest zmapowana. Porównaj je z mapowaniem grup dostawcy.",
   "adm.users.sso.unmapped": "Niezmapowana",
   "adm.users.sso.loadFailed": "Nie udało się wczytać ostatniego logowania SSO",
   "adm.groups.listTitle": "Grupy",

@@ -169,7 +169,7 @@
   "adm.users.sso.title": "마지막 SSO 로그인",
   "adm.users.sso.noClaim": "ID 공급자가 그룹을 보내지 않았습니다. 기존 멤버십이 유지되었습니다.",
   "adm.users.sso.empty": "ID 공급자가 빈 그룹 목록을 보냈습니다.",
-  "adm.users.sso.noMatch": "매핑된 그룹이 없어 로그인 시 그룹이 부여되지 않았습니다. 공급자의 그룹 매핑과 비교하세요.",
+  "adm.users.sso.noMatch": "이 그룹 중 매핑된 그룹이 없습니다. 공급자의 그룹 매핑과 비교하세요.",
   "adm.users.sso.unmapped": "매핑되지 않음",
   "adm.users.sso.loadFailed": "마지막 SSO 로그인을 불러오지 못했습니다",
   "adm.groups.listTitle": "그룹",

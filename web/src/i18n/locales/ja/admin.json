@@ -169,7 +169,7 @@
   "adm.users.sso.title": "前回の SSO サインイン",
   "adm.users.sso.noClaim": "ID プロバイダーはグループを送信しませんでした。既存のメンバーシップは維持されました。",
   "adm.users.sso.empty": "ID プロバイダーは空のグループ一覧を送信しました。",
-  "adm.users.sso.noMatch": "これらのグループはどれもマッピングされていないため、サインインでグループは付与されませんでした。プロバイダーのグループマッピングと比較してください。",
+  "adm.users.sso.noMatch": "これらのグループはどれもマッピングされていません。プロバイダーのグループマッピングと比較してください。",
   "adm.users.sso.unmapped": "未マッピング",
   "adm.users.sso.loadFailed": "前回の SSO サインインを読み込めませんでした",
   "adm.groups.listTitle": "グループ",

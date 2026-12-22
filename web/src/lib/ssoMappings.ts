@@ -19,18 +19,30 @@ export function mappingRows(map: Record<string, string> | undefined): MappingRow
   return Object.entries(map ?? {}).map(([from, to]) => ({ from, to }))
 }
 
-/** The map the rows describe (blank rows are dropped), or why it cannot be saved. */
-export function mappingFrom(rows: readonly MappingRow[]): { map: Record<string, string> } | { error: MappingError } {
+/**
+ * The map the rows describe (blank rows are dropped), or why it cannot be saved.
+ * Typed text is trimmed; stored text is kept as it is, because sign-in matches it exactly.
+ */
+export function mappingFrom(rows: readonly MappingRow[], stored: Record<string, string> = {}): { map: Record<string, string> } | { error: MappingError } {
+  const known = new Set(Object.entries(stored).flat())
+  const clean = (text: string) => (known.has(text) ? text : text.trim())
   const map = new Map<string, string>()
   for (const row of rows) {
-    const from = row.from.trim()
-    const to = row.to.trim()
+    const from = clean(row.from)
+    const to = clean(row.to)
     if (!from && !to) continue
     if (!from || !to) return { error: 'mappingIncomplete' }
     if (map.has(from)) return { error: 'mappingDuplicate' }
     map.set(from, to)
   }
   return { map: Object.fromEntries(map) }
+}
+
+/** Whether two mappings hold the same entries, in any order. */
+export function sameMapping(a: Record<string, string>, b: Record<string, string> = {}): boolean {
+  const other = new Map(Object.entries(b))
+  const entries = Object.entries(a)
+  return entries.length === other.size && entries.every(([key, value]) => other.get(key) === value)
 }
 
 /** Local groups a permission row names although no IdP group leads to them: the row never applies. */
@@ -50,10 +62,11 @@ type Mappings = Pick<SSOProvider, 'group_mapping' | 'permission_mapping'>
 
 /** What a provider maps, end to end. */
 export function mappedGroups(provider: Mappings): MappedGroup[] {
+  const targets = new Map(Object.entries(provider.permission_mapping ?? {}))
   return Object.entries(provider.group_mapping ?? {}).map(([idpGroup, localGroup]) => ({
     idpGroup,
     localGroup,
-    target: provider.permission_mapping?.[localGroup],
+    target: targets.get(localGroup),
   }))
 }
 

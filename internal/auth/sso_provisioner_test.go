@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1374,6 +1375,8 @@ func TestProvisioner_RecordsLoginGroups(t *testing.T) {
 			first: models.SSOLoginGroup{Name: "guid-1", LocalGroup: "developers"}},
 		{name: "a name the database refuses", mapping: mapping, groups: []string{"a\x00b\xff"}, total: 1, stored: 1,
 			first: models.SSOLoginGroup{Name: "ab"}},
+		{name: "a repeated group counts once", mapping: mapping, groups: append(slices.Repeat([]string{"x"}, 256), "guid-1"), total: 2, stored: 2,
+			first: models.SSOLoginGroup{Name: "guid-1", LocalGroup: "developers"}},
 		{name: "empty claim", mapping: mapping, groups: []string{}},
 		{name: "claim absent", mapping: mapping, absent: true},
 	} {

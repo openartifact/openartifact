@@ -41,10 +41,12 @@ describe('SSOMappingFields', () => {
   })
 
   it('removing the last row saves an empty map, so the server clears it', async () => {
-    const form = formFromProvider(stored({ group_mapping: { a: 'devs' } }))
+    const provider = stored({ group_mapping: { a: 'devs' } })
+    const form = formFromProvider(provider)
+    expect(buildSSOConfig(form, provider)).not.toHaveProperty('config.group_mapping')
     const { wrapper } = await mountFields({ form })
     await wrapper.get('[aria-label="Remove mapping: a"]').trigger('click')
-    expect(buildSSOConfig(form, stored({}))).toMatchObject({ config: { group_mapping: {} } })
+    expect(buildSSOConfig(form, provider)).toMatchObject({ config: { group_mapping: {} } })
   })
 
   it('keeps a stored target that no longer exists selected', async () => {

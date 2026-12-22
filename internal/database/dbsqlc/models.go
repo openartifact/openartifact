@@ -179,6 +179,8 @@ type AuthUser struct {
 	ProjectID *string `db:"project_id" json:"project_id"`
 	// After this instant the password is rejected at login (generated bootstrap password); NULL = never. Cleared whenever the password changes.
 	PasswordExpiresAt *time.Time `db:"password_expires_at" json:"password_expires_at"`
+	// Groups claim of the last SSO sign-in and what it was mapped to; diagnostic only.
+	SsoLoginGroups []byte `db:"sso_login_groups" json:"sso_login_groups"`
 }
 
 // Many-to-many membership between users and groups

@@ -169,7 +169,7 @@
   "adm.users.sso.title": "上次 SSO 登录",
   "adm.users.sso.noClaim": "身份提供商没有发送用户组。已保留现有的成员关系。",
   "adm.users.sso.empty": "身份提供商发送的用户组列表为空。",
-  "adm.users.sso.noMatch": "这些用户组都没有映射，所以此次登录没有授予任何用户组。请与提供商的用户组映射进行比较。",
+  "adm.users.sso.noMatch": "这些用户组都没有映射。请与提供商的用户组映射进行比较。",
   "adm.users.sso.unmapped": "未映射",
   "adm.users.sso.loadFailed": "无法加载上次 SSO 登录",
   "adm.groups.listTitle": "用户组",

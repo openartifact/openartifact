@@ -251,7 +251,15 @@ const (
 func loginGroups(provider *models.SSOProvider, claims SSOClaims) (*models.SSOLoginGroups, int) {
 	var mapped, unmapped []models.SSOLoginGroup
 
+	seen := make(map[string]struct{}, len(claims.Groups))
+
 	for _, name := range claims.Groups {
+		if _, dup := seen[name]; dup {
+			continue
+		}
+
+		seen[name] = struct{}{}
+
 		if local, ok := provider.GroupMapping[name]; ok {
 			mapped = append(mapped, models.SSOLoginGroup{Name: name, LocalGroup: local})
 		} else if len(unmapped) < maxLoginGroups {
@@ -266,7 +274,7 @@ func loginGroups(provider *models.SSOProvider, claims SSOClaims) (*models.SSOLog
 		ProviderSlug: provider.Slug,
 		SignedInAt:   time.Now().UTC(),
 		ClaimPresent: claims.GroupsPresent,
-		Total:        len(claims.Groups),
+		Total:        len(seen),
 		Groups:       groups[:min(len(groups), maxLoginGroups)],
 	}, len(mapped)
 }

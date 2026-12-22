@@ -170,7 +170,7 @@
   "adm.users.sso.title": "Dernière connexion SSO",
   "adm.users.sso.noClaim": "Le fournisseur d'identité n'a envoyé aucun groupe. Les appartenances existantes ont été conservées.",
   "adm.users.sso.empty": "Le fournisseur d'identité a envoyé une liste de groupes vide.",
-  "adm.users.sso.noMatch": "Aucun de ces groupes n'est associé, la connexion n'a donc attribué aucun groupe. Comparez-les avec l'association des groupes du fournisseur.",
+  "adm.users.sso.noMatch": "Aucun de ces groupes n'est associé. Comparez-les avec l'association des groupes du fournisseur.",
   "adm.users.sso.unmapped": "Non associé",
   "adm.users.sso.loadFailed": "Impossible de charger la dernière connexion SSO",
   "adm.groups.listTitle": "Groupes",

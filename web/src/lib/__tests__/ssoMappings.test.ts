@@ -16,6 +16,10 @@ describe('mappingFrom', () => {
     expect(mappingFrom([{ from: 'a', to: 'x' }, { from: 'a ', to: 'y' }])).toEqual({ error: 'mappingDuplicate' })
   })
 
+  it('keeps stored text exactly as sign-in matches it', () => {
+    expect(mappingFrom([{ from: ' team ', to: 'devs' }, { from: ' new ', to: 'ops' }], { ' team ': 'devs' })).toEqual({ map: { ' team ': 'devs', new: 'ops' } })
+  })
+
   it('keeps a group named like an object property', () => {
     const built = mappingFrom([{ from: '__proto__', to: 'devs' }])
     expect('map' in built && Object.entries(built.map)).toEqual([['__proto__', 'devs']])
@@ -31,6 +35,10 @@ describe('mapping views', () => {
       { idpGroup: 'g2', localGroup: 'ops', target: undefined },
       { idpGroup: 'g3', localGroup: 'devs', target: 'publish' },
     ])
+  })
+
+  it('does not take an object property for a target', () => {
+    expect(mappedGroups({ group_mapping: { g: 'constructor' }, permission_mapping: { devs: 'x' } })[0]?.target).toBeUndefined()
   })
 
   it('lists every provider and IdP group that feeds a local group', () => {

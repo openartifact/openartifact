@@ -170,7 +170,7 @@
   "adm.users.sso.title": "Último login SSO",
   "adm.users.sso.noClaim": "O provedor de identidade não enviou grupos. As associações existentes foram mantidas.",
   "adm.users.sso.empty": "O provedor de identidade enviou uma lista de grupos vazia.",
-  "adm.users.sso.noMatch": "Nenhum desses grupos está mapeado, então o login não concedeu grupos. Compare-os com o mapeamento de grupos do provedor.",
+  "adm.users.sso.noMatch": "Nenhum desses grupos está mapeado. Compare-os com o mapeamento de grupos do provedor.",
   "adm.users.sso.unmapped": "Não mapeado",
   "adm.users.sso.loadFailed": "Falha ao carregar o último login SSO",
   "adm.groups.listTitle": "Grupos",

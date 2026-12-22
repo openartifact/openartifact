@@ -5,7 +5,7 @@
 import type { SSOConfigInput, SSOProvider } from '../api/sso'
 import { tp } from '../i18n'
 import { ssoIconLabel } from './brandIcons'
-import { mappingFrom, mappingRows, type MappingError, type MappingRow } from './ssoMappings'
+import { mappingFrom, mappingRows, sameMapping, type MappingError, type MappingRow } from './ssoMappings'
 import { buildOIDCPayload, emptyOIDCForm, oidcFormFrom, validateOIDCForm, type OIDCFormError } from './ssoOidcForm'
 
 export interface SSOTestOutcome {
@@ -64,17 +64,18 @@ export function buildSSOConfig(
   f: SSOFormState,
   editing: SSOProvider | null,
 ): { config: Partial<SSOConfigInput> } | { error: SSOConfigError } {
-  const groups = mappingFrom(f.group_mapping)
+  const groups = mappingFrom(f.group_mapping, editing?.group_mapping)
   if ('error' in groups) return groups
-  const permissions = mappingFrom(f.permission_mapping)
+  const permissions = mappingFrom(f.permission_mapping, editing?.permission_mapping)
   if ('error' in permissions) return permissions
   const config: Partial<SSOConfigInput> = {
     icon: f.icon,
     auto_provision_users: f.auto_provision_users,
     link_by_email: f.link_by_email,
-    group_mapping: groups.map,
-    permission_mapping: permissions.map,
   }
+  // An untouched mapping is left out, so saving another field cannot undo a change made elsewhere meanwhile.
+  if (!sameMapping(groups.map, editing?.group_mapping)) config.group_mapping = groups.map
+  if (!sameMapping(permissions.map, editing?.permission_mapping)) config.permission_mapping = permissions.map
   if (f.kind === 'saml') {
     config.saml_config = { ...f.saml_config }
     return { config }

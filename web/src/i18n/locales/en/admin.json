@@ -170,7 +170,7 @@
   "adm.users.sso.title": "Last SSO sign-in",
   "adm.users.sso.noClaim": "The identity provider sent no groups. Existing memberships were kept.",
   "adm.users.sso.empty": "The identity provider sent an empty list of groups.",
-  "adm.users.sso.noMatch": "None of these groups is mapped, so the sign-in gave no groups. Compare them with the group mapping of the provider.",
+  "adm.users.sso.noMatch": "None of these groups is mapped. Compare them with the group mapping of the provider.",
   "adm.users.sso.unmapped": "Not mapped",
   "adm.users.sso.loadFailed": "Failed to load the last SSO sign-in",
   "adm.groups.listTitle": "Groups",

@@ -170,7 +170,7 @@
   "adm.users.sso.title": "Ultimo accesso SSO",
   "adm.users.sso.noClaim": "Il provider di identità non ha inviato gruppi. Le appartenenze esistenti sono state mantenute.",
   "adm.users.sso.empty": "Il provider di identità ha inviato un elenco di gruppi vuoto.",
-  "adm.users.sso.noMatch": "Nessuno di questi gruppi è associato, quindi l'accesso non ha assegnato gruppi. Confrontali con l'associazione dei gruppi del provider.",
+  "adm.users.sso.noMatch": "Nessuno di questi gruppi è associato. Confrontali con l'associazione dei gruppi del provider.",
   "adm.users.sso.unmapped": "Non associato",
   "adm.users.sso.loadFailed": "Impossibile caricare l'ultimo accesso SSO",
   "adm.groups.listTitle": "Gruppi",

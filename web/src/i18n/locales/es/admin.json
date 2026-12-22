@@ -170,7 +170,7 @@
   "adm.users.sso.title": "Último inicio de sesión SSO",
   "adm.users.sso.noClaim": "El proveedor de identidad no envió grupos. Se conservaron las pertenencias existentes.",
   "adm.users.sso.empty": "El proveedor de identidad envió una lista de grupos vacía.",
-  "adm.users.sso.noMatch": "Ninguno de estos grupos está asignado, así que el inicio de sesión no dio grupos. Compáralos con la asignación de grupos del proveedor.",
+  "adm.users.sso.noMatch": "Ninguno de estos grupos está asignado. Compáralos con la asignación de grupos del proveedor.",
   "adm.users.sso.unmapped": "Sin asignar",
   "adm.users.sso.loadFailed": "No se pudo cargar el último inicio de sesión SSO",
   "adm.groups.listTitle": "Grupos",

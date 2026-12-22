@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: af75be61411f770b07fbbdd547a61924b4873aa87034a1e200f83988bb4acfc4 -->
+<!-- English source sha256: 4ddf11eb59cf6e5c9b22534beaa115a88eb2a955b9571de878165a2c3cbea879 -->
 
 # 单点登录(OIDC、SAML 与 GitHub OAuth)
 
@@ -195,7 +195,7 @@ SAML 通过 fork [openartifact/saml](https://github.com/openartifact/saml) 使�
 
 ### 在 UI 中映射用户组
 
-新的提供商不映射任何内容:用户可以登录,但没有用户组和权限。在提供商表单的**用户组与权限**中授予访问权限:
+新的提供商不映射任何内容,所以登录不会授予用户组和权限。没有账号的人只有在开启**自动创建用户**后才能登录。在提供商表单的**用户组与权限**中授予访问权限:
 
 1. 在**用户组映射**中,输入身份提供商的用户组,以及其成员要加入的本地用户组。Entra 需要用户组的对象 ID(GUID),GitHub 需要 `org` 或 `org/team-slug`。对 SAML 还要设置**用户组属性**;没有它就不读取任何用户组。
 2. 在**权限映射**中,选择本地用户组获得的权限目标。
@@ -670,7 +670,7 @@ Dex 监听 `127.0.0.1:5556`,issuer 为 `http://127.0.0.1:5556/dex`。客户端�
 
 ### 用户组与权限
 
-- `group_mapping` 会创建缺失的本地用户组,并在登录时**替换**用户由 SSO 管理的成员关系,但**仅当 IdP 真的发送了 groups claim/属性**。claim 缺席(或 Entra 超限未解析)时保留既有成员关系并记录一条警告。claim 中没有任何用户组被映射时也会记录日志,只写用户组的数量,不写名称。claim 存在但为空时会清空它们。对 SAML,这仅当配置了 `groups_attribute` 且断言中存在它时才适用。手工添加的成员关系始终保留。
+- `group_mapping` 会创建缺失的本地用户组,并在登录时**替换**用户由 SSO 管理的成员关系,但**仅当 IdP 真的发送了 groups claim/属性**。claim 缺席(或 Entra 超限未解析)时保留既有成员关系并记录一条警告。claim 列出了用户组但没有一个被映射时也会记录日志,只写用户组的数量,不写名称。claim 存在但为空时会清空它们。对 SAML,这仅当配置了 `groups_attribute` 且断言中存在它时才适用。手工添加的成员关系始终保留。
 - `permission_mapping` 把指定的权限目标赋给本地用户组。它是**只增**的:删除映射绝不会移除已有的赋值。未知的目标名会被记录并跳过。
 - 同步失败不会阻断登录。
 

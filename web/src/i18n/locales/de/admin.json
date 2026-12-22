@@ -170,7 +170,7 @@
   "adm.users.sso.title": "Letzte SSO-Anmeldung",
   "adm.users.sso.noClaim": "Der Identitätsanbieter hat keine Gruppen gesendet. Bestehende Mitgliedschaften wurden beibehalten.",
   "adm.users.sso.empty": "Der Identitätsanbieter hat eine leere Gruppenliste gesendet.",
-  "adm.users.sso.noMatch": "Keine dieser Gruppen ist zugeordnet, daher hat die Anmeldung keine Gruppen vergeben. Vergleichen Sie sie mit der Gruppenzuordnung des Anbieters.",
+  "adm.users.sso.noMatch": "Keine dieser Gruppen ist zugeordnet. Vergleichen Sie sie mit der Gruppenzuordnung des Anbieters.",
   "adm.users.sso.unmapped": "Nicht zugeordnet",
   "adm.users.sso.loadFailed": "Letzte SSO-Anmeldung konnte nicht geladen werden",
   "adm.groups.listTitle": "Gruppen",

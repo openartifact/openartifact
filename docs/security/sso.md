@@ -191,7 +191,7 @@ Every provider needs one URL registered at the identity provider: the redirect U
 
 ### Map groups in the UI
 
-A new provider maps nothing: people can sign in, but they get no groups and no permissions. Give them access under **Groups and permissions** in the provider form:
+A new provider maps nothing, so signing in gives no groups and no permissions. People without an account can sign in only if **Auto-provision users** is on. Give access under **Groups and permissions** in the provider form:
 
 1. Under **Group mapping**, enter a group of the identity provider and the local group its members join. Entra needs the object ID (GUID) of the group, GitHub `org` or `org/team-slug`. For SAML, also set the **Groups attribute**; without it no groups are read.
 2. Under **Permission mapping**, choose the permission target the local group gets.
@@ -666,7 +666,7 @@ When the IdP itself answers the authorization request with an error (`?error=` o
 
 ### Groups and permissions
 
-- `group_mapping` creates missing local groups and **replaces** the user's SSO-managed memberships on login, but **only when the IdP actually sent a groups claim/attribute**. An absent claim (or an unresolved Entra overage) keeps the existing memberships and logs a warning. A claim in which no group is mapped is logged too, with the number of groups but not their names. A present but empty claim clears them. For SAML this applies only when `groups_attribute` is configured and present in the assertion. Memberships added manually are always kept.
+- `group_mapping` creates missing local groups and **replaces** the user's SSO-managed memberships on login, but **only when the IdP actually sent a groups claim/attribute**. An absent claim (or an unresolved Entra overage) keeps the existing memberships and logs a warning. A claim that lists groups, none of them mapped, is logged too, with the number of groups but not their names. A present but empty claim clears them. For SAML this applies only when `groups_attribute` is configured and present in the assertion. Memberships added manually are always kept.
 - `permission_mapping` assigns the named permission target to the local group. It is **add-only**: removing a mapping never removes an assignment. Unknown target names are logged and skipped.
 - Sync failures do not block the login.
 
