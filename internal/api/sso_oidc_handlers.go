@@ -28,11 +28,13 @@ import (
 type OIDCStore interface {
 	completeLogoutStore
 	establishSSOSessionStore
+	CreateSystemSettingIfAbsent(ctx context.Context, key string, value string) (bool, error)
 	CreateUser(ctx context.Context, user *models.User) (*models.User, error)
 	GetGroupByName(ctx context.Context, name string) (*models.Group, error)
 	GetOrCreateGroup(ctx context.Context, name string) (*models.Group, error)
 	GetOrCreatePermissionAssignment(ctx context.Context, targetID string, principalType string, principalID string) error
 	GetPermissionTargetByName(ctx context.Context, name string) (*models.PermissionTarget, error)
+	GetSystemSetting(ctx context.Context, key string) (string, error)
 	GetUserByEmail(ctx context.Context, email string) (*models.User, error)
 	GetUserByExternalID(ctx context.Context, externalID string, providerSlug string) (*models.User, error)
 	GetUserByUsername(ctx context.Context, username string) (*models.User, error)

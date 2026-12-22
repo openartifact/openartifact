@@ -9,12 +9,23 @@ import { request, ApiError, JSON_HEADERS } from './client'
 /** `''` is a standards-compliant OIDC provider (issuer discovery). */
 export type OIDCType = '' | 'github' | 'oauth2'
 
-/** Mirrors models.OIDCConfig; `client_secret` is write-only (omit it to keep the stored one). */
+/** How the client authenticates at the token endpoint. */
+export type OIDCClientAuth = 'client_secret' | 'private_key_jwt' | 'federated'
+/** Where a `federated` client assertion comes from. */
+export type OIDCFederatedSource = '' | 'file' | 'aws_sts'
+
+/** Mirrors models.OIDCConfig; `client_secret` and `client_key` are write-only (omit them to keep the stored ones). */
 export interface OIDCConfigInput {
   type?: OIDCType
   issuer?: string
   client_id?: string
   client_secret?: string
+  client_auth?: OIDCClientAuth
+  /** PEM private key for `private_key_jwt`; empty uses the instance key. */
+  client_key?: string
+  federated_source?: OIDCFederatedSource
+  federated_token_file?: string
+  federated_audience?: string
   scopes?: string[]
   allowed_tenants?: string[]
   hosted_domain?: string
@@ -29,6 +40,15 @@ export interface OIDCConfigInput {
   allowed_orgs?: string[]
   /** Dex connector `id` (plain OIDC only): sign in through that one connector. */
   dex_connector_id?: string
+}
+
+/** The public half of the `private_key_jwt` signing key, to register at the identity provider (read-only). */
+export interface OIDCClientKeyInfo {
+  client_certificate?: string
+  client_key_id?: string
+  client_cert_sha1_thumbprint?: string
+  client_cert_sha256_thumbprint?: string
+  client_jwks?: { keys: unknown[] }
 }
 
 export interface SAMLConfigInput {
@@ -61,7 +81,7 @@ export interface SSOProvider {
   resolved_icon: string
   /** Redirect URI (OIDC) or ACS URL (SAML) to register with the identity provider, built from BASE_URL. */
   callback_url: string
-  oidc_config?: OIDCConfigInput & { has_secret?: boolean }
+  oidc_config?: OIDCConfigInput & OIDCClientKeyInfo & { has_secret?: boolean; has_client_key?: boolean }
   saml_config?: SAMLConfigInput
   auto_provision_users: boolean
   link_by_email: boolean

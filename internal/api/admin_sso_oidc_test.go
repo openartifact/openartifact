@@ -238,3 +238,134 @@ func TestMergeOIDCPatch(t *testing.T) {
 		}
 	})
 }
+
+func TestValidateOIDCConfig_ClientAuth(t *testing.T) {
+	base := func(mut func(*models.OIDCConfig)) models.OIDCConfig {
+		c := models.OIDCConfig{Issuer: testIssuer, ClientID: "id"}
+		mut(&c)
+
+		return c
+	}
+
+	tests := []struct {
+		name    string
+		cfg     models.OIDCConfig
+		wantErr string // substring; empty means valid
+	}{
+		{"default needs the secret", base(func(*models.OIDCConfig) {}), "client_secret"},
+		{"explicit client_secret", base(func(c *models.OIDCConfig) { c.ClientAuth = "client_secret"; c.ClientSecret = "s" }), ""},
+		{"unknown method", base(func(c *models.OIDCConfig) { c.ClientAuth = "tls_client_auth" }), "client_auth"},
+		{"private_key_jwt needs no secret", base(func(c *models.OIDCConfig) { c.ClientAuth = "private_key_jwt" }), ""},
+		{
+			"private_key_jwt rejects a secret",
+			base(func(c *models.OIDCConfig) { c.ClientAuth = "private_key_jwt"; c.ClientSecret = "s" }),
+			"client_secret is only valid",
+		},
+		{
+			"private_key_jwt rejects garbage key material",
+			base(func(c *models.OIDCConfig) { c.ClientAuth = "private_key_jwt"; c.ClientKey = "not a pem" }),
+			"client_key",
+		},
+		{
+			"private_key_jwt rejects federated fields",
+			base(func(c *models.OIDCConfig) { c.ClientAuth = "private_key_jwt"; c.FederatedAudience = "api://x" }),
+			"federated",
+		},
+		{"key material needs private_key_jwt", base(func(c *models.OIDCConfig) { c.ClientSecret = "s"; c.ClientKey = "k" }), "client_key"},
+		{
+			"federated file",
+			base(func(c *models.OIDCConfig) {
+				c.ClientAuth, c.FederatedSource, c.FederatedTokenFile = "federated", "file", "/var/run/secrets/token"
+			}),
+			"",
+		},
+		{
+			"federated file needs an absolute path",
+			base(func(c *models.OIDCConfig) {
+				c.ClientAuth, c.FederatedSource, c.FederatedTokenFile = "federated", "file", "../token"
+			}),
+			"absolute",
+		},
+		{
+			"federated aws needs an audience",
+			base(func(c *models.OIDCConfig) { c.ClientAuth, c.FederatedSource = "federated", "aws_sts" }),
+			"federated_audience",
+		},
+		{
+			"federated aws",
+			base(func(c *models.OIDCConfig) {
+				c.ClientAuth, c.FederatedSource, c.FederatedAudience = "federated", "aws_sts", "api://AzureADTokenExchange"
+			}),
+			"",
+		},
+		{"federated needs a source", base(func(c *models.OIDCConfig) { c.ClientAuth = "federated" }), "federated_source"},
+		{
+			"federated rejects a secret",
+			base(func(c *models.OIDCConfig) {
+				c.ClientAuth, c.FederatedSource, c.FederatedTokenFile, c.ClientSecret = "federated", "file", "/t", "s"
+			}),
+			"client_secret is only valid",
+		},
+		{
+			"github only supports the secret",
+			models.OIDCConfig{
+				Type: "github", ClientID: "id", AllowedOrgs: []string{"acme"}, ClientAuth: "private_key_jwt",
+			},
+			"github",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateOIDCConfig(t.Context(), &tc.cfg)
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Fatalf("unexpected error: %v", err)
+			case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+				t.Fatalf("error = %v, want one containing %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestMergeOIDCPatch_ClientAuthSwitchDropsOldCredentials(t *testing.T) {
+	stored := json.RawMessage(`{"issuer":"` + testIssuer + `","client_id":"id","client_secret":"old-secret"}`)
+
+	merged, err := mergeOIDCPatch(t.Context(), stored, json.RawMessage(`{"client_auth":"private_key_jwt"}`))
+	if err != nil {
+		t.Fatalf("merge: %v", err)
+	}
+
+	var cfg models.OIDCConfig
+	if err := json.Unmarshal(merged, &cfg); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	if cfg.ClientSecret != "" || cfg.ClientAuth != "private_key_jwt" {
+		t.Errorf("the old secret must not survive the switch: %+v", cfg)
+	}
+
+	back, err := mergeOIDCPatch(t.Context(), merged, json.RawMessage(`{"client_auth":"client_secret"}`))
+	if err == nil || !strings.Contains(err.Error(), "client_secret") {
+		t.Fatalf("switching back without a secret must fail, got %s, %v", back, err)
+	}
+}
+
+func TestSSOProviderToResponse_NeverReturnsClientKey(t *testing.T) {
+	raw := json.RawMessage(`{"issuer":"` + testIssuer + `","client_id":"id","client_auth":"private_key_jwt","client_key":"PEM-SECRET"}`)
+
+	resp := ssoProviderToResponse(&models.SSOProvider{Kind: "oidc", OIDCConfig: raw})
+
+	b, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+
+	if strings.Contains(string(b), "PEM-SECRET") {
+		t.Fatalf("client_key leaked: %s", b)
+	}
+
+	if resp.OIDCConfig["has_client_key"] != true || resp.OIDCConfig["client_auth"] != "private_key_jwt" {
+		t.Errorf("oidc_config = %v", resp.OIDCConfig)
+	}
+}

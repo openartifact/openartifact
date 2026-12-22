@@ -222,6 +222,14 @@ An older binary does not refuse a database with newer migrations, because it onl
 
 Newest first. Each version starts with **What you must do**; the text below it lists the details. When you skip versions, read every section between yours and the target.
 
+### Unreleased
+
+**What you must do**
+
+Nothing. Every existing SSO provider keeps `client_auth: client_secret` and keeps sending its client secret.
+
+- **SSO without a client secret.** An OIDC provider can set `oidc_config.client_auth` to `private_key_jwt` (OpenArtifact signs a client assertion with a key it generates once and keeps encrypted in the database, and publishes the certificate in the provider form and API) or `federated` (a token file such as a Kubernetes projected service account token, read on every login, or an AWS IAM outbound identity federation token). Neither needs `client_secret`. New fields: `client_auth`, `client_key`, `federated_source`, `federated_token_file`, `federated_audience`. No migration. `oa export` and backups never contain `client_key`. See [Client authentication](../security/sso.md#client-authentication).
+
 ### 0.31.0
 
 **What you must do**

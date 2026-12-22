@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strings"
 )
 
 const ssoPath = "/api/v1/admin/sso-providers"
@@ -19,6 +20,9 @@ var ssoSlugRe = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
 
 // ssoOIDCSecret is the dotted path of the OIDC client secret.
 const ssoOIDCSecret = "oidc_config.client_secret" //nolint:gosec // field path, not a credential
+
+// ssoOIDCKey is the dotted path of the optional private_key_jwt private key.
+const ssoOIDCKey = "oidc_config.client_key"
 
 // ssoCreateKeys are the spec fields POST /admin/sso-providers accepts besides
 // the slug; "enabled" is left out because the server forces true on create.
@@ -68,6 +72,11 @@ func ssoOIDCFields() map[string]*Field {
 		"issuer":                 ssoStr(),
 		"client_id":              ssoStr(),
 		"client_secret":          {Type: TString, Secret: true},
+		"client_auth":            {Type: TString, Enum: []string{"", "client_secret", "private_key_jwt", "federated"}},
+		"client_key":             {Type: TString, Secret: true},
+		"federated_source":       {Type: TString, Enum: []string{"", "file", "aws_sts"}},
+		"federated_token_file":   ssoStr(),
+		"federated_audience":     ssoStr(),
 		"scopes":                 ssoStrSet(true),
 		"username_claim":         ssoStr(),
 		"email_claim":            ssoStr(),
@@ -174,11 +183,43 @@ func ssoValidateOIDC(cfg map[string]any, present bool) []error {
 		need("userinfo_url")
 	}
 
-	if !ssoHasSecret(cfg["client_secret"]) {
-		errs = append(errs, fmt.Errorf("%w: oidc_config.client_secret is required (use secretRef)", errSSOInvalid))
+	return append(errs, ssoValidateClientAuth(cfg)...)
+}
+
+// ssoValidateClientAuth mirrors the server's token endpoint authentication
+// rules: the secret for client_secret, the federated source for federated.
+func ssoValidateClientAuth(cfg map[string]any) []error {
+	hasSecret := ssoHasSecret(cfg["client_secret"])
+
+	switch Str(cfg, "client_auth") {
+	case "", "client_secret":
+		if !hasSecret {
+			return []error{fmt.Errorf("%w: oidc_config.client_secret is required (use secretRef)", errSSOInvalid)}
+		}
+	case "private_key_jwt":
+		if hasSecret {
+			return []error{fmt.Errorf("%w: oidc_config.client_secret is only valid with client_auth client_secret", errSSOInvalid)}
+		}
+	case "federated":
+		if hasSecret {
+			return []error{fmt.Errorf("%w: oidc_config.client_secret is only valid with client_auth client_secret", errSSOInvalid)}
+		}
+
+		switch Str(cfg, "federated_source") {
+		case "file":
+			if !strings.HasPrefix(Str(cfg, "federated_token_file"), "/") {
+				return []error{fmt.Errorf("%w: oidc_config.federated_token_file must be an absolute path", errSSOInvalid)}
+			}
+		case "aws_sts":
+			if Str(cfg, "federated_audience") == "" {
+				return []error{fmt.Errorf("%w: oidc_config.federated_audience is required for aws_sts", errSSOInvalid)}
+			}
+		default:
+			return []error{fmt.Errorf("%w: oidc_config.federated_source must be file or aws_sts", errSSOInvalid)}
+		}
 	}
 
-	return errs
+	return nil
 }
 
 func ssoHasSecret(v any) bool {
@@ -278,6 +319,7 @@ func ssoLive(m map[string]any) *Live {
 	if oidc, ok := m["oidc_config"].(map[string]any); ok {
 		spec["oidc_config"] = ssoNormalizeConfig(oidc, ssoOIDCFields())
 		live.Secrets[ssoOIDCSecret] = Bool(oidc, "has_secret")
+		live.Secrets[ssoOIDCKey] = Bool(oidc, "has_client_key")
 	}
 
 	if saml, ok := m["saml_config"].(map[string]any); ok {

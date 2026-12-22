@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: f7ae96fd5af47c8cbab0145f7560198195bc000e9820667a7721edfe704c97cc -->
+<!-- English source sha256: c6702770c3f4be46b9935894170dbff029a5d08295d3696796e77389f7f99789 -->
 
 # 升级
 
@@ -222,6 +222,14 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 ## 版本说明
 
 最新的在前。每个版本以 **必须做的事** 开头；其下的文字列出细节。跳过版本时，读你当前版本与目标版本之间的每一节。
+
+### Unreleased
+
+**必须做的事**
+
+无。所有现有的 SSO 提供商都保持 `client_auth: client_secret`,继续发送客户端密钥。
+
+- **无客户端密钥的 SSO。** OIDC 提供商可以把 `oidc_config.client_auth` 设为 `private_key_jwt`(OpenArtifact 用一次性生成并加密保存在数据库中的密钥签署客户端断言,并在提供商表单和 API 中公布证书)或 `federated`(令牌文件,例如 Kubernetes 投射的服务账户令牌,每次登录都读取;或 AWS IAM 出站身份联合令牌)。两者都不需要 `client_secret`。新字段:`client_auth`、`client_key`、`federated_source`、`federated_token_file`、`federated_audience`。无迁移。`oa export` 和备份从不包含 `client_key`。见[客户端身份验证](../security/sso.md#客户端身份验证)。
 
 ### 0.31.0
 

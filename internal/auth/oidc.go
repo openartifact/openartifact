@@ -151,6 +151,7 @@ func LoadOIDCProviderRow(ctx context.Context, row *models.SSOProvider, baseURL s
 	}
 
 	cfg.ClientSecret = secret
+	cfg.ClientAuth = cfg.EffectiveClientAuth()
 	redirectURL := OIDCCallbackURL(baseURL, slug)
 
 	var p *OIDCProvider
@@ -166,6 +167,13 @@ func LoadOIDCProviderRow(ctx context.Context, row *models.SSOProvider, baseURL s
 
 	if err != nil {
 		return nil, err
+	}
+
+	if cfg.ClientAuth != models.OIDCClientAuthSecret {
+		// The assertion replaces the secret: oauth2 must send client_id in the
+		// body and neither client_secret nor an Authorization header.
+		p.Config.ClientSecret = ""
+		p.Config.Endpoint.AuthStyle = oauth2.AuthStyleInParams
 	}
 
 	p.UpdatedAt = row.UpdatedAt
@@ -294,8 +302,15 @@ type ExchangeResult struct {
 
 // redeem exchanges the (single-use) authorization code. For OIDC providers it
 // also extracts the raw ID token, which is not yet verified.
-func (p *OIDCProvider) redeem(ctx context.Context, code, codeVerifier string) (*ExchangeResult, error) {
-	token, err := p.Config.Exchange(oidcContext(ctx), code, oauth2.SetAuthURLParam("code_verifier", codeVerifier))
+func (p *OIDCProvider) redeem(ctx context.Context, keys SettingsStore, code, codeVerifier string) (*ExchangeResult, error) {
+	opts, err := p.clientAuthOptions(ctx, keys)
+	if err != nil {
+		return nil, err
+	}
+
+	opts = append(opts, oauth2.SetAuthURLParam("code_verifier", codeVerifier))
+
+	token, err := p.Config.Exchange(oidcContext(ctx), code, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("code exchange: %w", err)
 	}
@@ -388,6 +403,8 @@ func (p *OIDCProvider) EndSession(idTokenHint, postLogoutRedirectURI string) (st
 // ExchangeWithRetryStore is the part of the database ExchangeWithRetry needs.
 type ExchangeWithRetryStore interface {
 	LoadOIDCProviderStore
+	// SettingsStore holds the generated client assertion key (private_key_jwt).
+	SettingsStore
 }
 
 // ExchangeWithRetry redeems the authorization code exactly once. If the ID
@@ -402,7 +419,7 @@ func ExchangeWithRetry(ctx context.Context, db ExchangeWithRetryStore, slug, bas
 		return nil, err
 	}
 
-	res, err := p.redeem(ctx, code, codeVerifier)
+	res, err := p.redeem(ctx, db, code, codeVerifier)
 	if err != nil {
 		return nil, err
 	}

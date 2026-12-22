@@ -1165,7 +1165,7 @@ Result of POST .../license/scan: the recorded license scan plus the policy viola
 
 ### OIDCConfig
 
-OIDC/OAuth 2.0 provider settings. client_secret is write-only: responses carry has_secret instead.
+OIDC/OAuth 2.0 provider settings. client_secret and client_key are write-only: responses carry has_secret and has_client_key instead.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
@@ -1174,13 +1174,24 @@ OIDC/OAuth 2.0 provider settings. client_secret is write-only: responses carry h
 | `api_base_url` | string | no | type github: API base URL (default https://api.github.com). |
 | `auth_base_url` | string | no | type github: base URL of GitHub Enterprise Server (default https://github.com). |
 | `authorization_url` | string | no | type oauth2: authorization endpoint. |
+| `client_auth` | string | no | How the client authenticates at the token endpoint. client_secret (default) sends client_secret. private_key_jwt signs a short-lived RFC 7523 client assertion with a key OpenArtifact generated once (or client_key) and publishes its certificate. federated sends a workload identity token (federated_source) as the client assertion. The assertion methods need no client_secret and are not available for type github. Switching the method drops the credentials of the old one. One of: `client_secret`, `private_key_jwt`, `federated`. |
+| `client_cert_sha1_thumbprint` | string | no | Hex SHA-1 thumbprint of client_certificate (Entra shows it as the certificate thumbprint). |
+| `client_cert_sha256_thumbprint` | string | no | Hex SHA-256 thumbprint of client_certificate. |
+| `client_certificate` | string | no | PEM certificate of the private_key_jwt signing key, to register at the identity provider (Entra certificate credential, Keycloak certificate). |
 | `client_id` | string | no | - |
+| `client_jwks` | object | no | Public JWKS (with x5c, x5t and x5t#S256) of the private_key_jwt signing key, for providers that take a JWK or JWKS. |
+| `client_key` | string | no | Optional PEM RSA private key (PKCS#1 or PKCS#8, optionally followed by its certificate; a self-signed one is added when missing) for private_key_jwt. Empty uses the instance key. Encrypted at rest and never returned. |
+| `client_key_id` | string | no | kid header of the client assertions (base64url SHA-256 certificate thumbprint). |
 | `client_secret` | string | no | - |
 | `dex_connector_id` | string | no | Dex only (type empty): the Dex connector this provider signs in through. Sent as connector_id so Dex skips its connector chooser, and the ID token's federated_claims.connector_id must match or the login is denied. Scopes default to openid email profile groups federated:id; explicit scopes must include federated:id. Pattern: `^[A-Za-z0-9_-]{1,64}$`. |
 | `email_claim` | string | no | - |
+| `federated_audience` | string | no | Audience of the AWS-issued token, as the identity provider expects it, e.g. api://AzureADTokenExchange for Entra (federated_source aws_sts). |
+| `federated_source` | string | no | Where the federated client assertion comes from. file: the token file federated_token_file, re-read on every token request (Kubernetes projected service account token, AZURE_FEDERATED_TOKEN_FILE). aws_sts: an AWS IAM outbound identity federation token (sts:GetWebIdentityToken) for federated_audience, using the server's ambient AWS credentials. One of: ``, `file`, `aws_sts`. |
+| `federated_token_file` | string | no | Absolute path of the workload identity token file (federated_source file). |
 | `graph_endpoint` | string | no | Microsoft Graph base URL (default https://graph.microsoft.com). |
 | `graph_groups` | boolean | no | Resolve Entra groups overage through Microsoft Graph (needs a delegated User.Read access token; group_mapping keys are group object IDs). |
 | `groups_claim` | string | no | - |
+| `has_client_key` | boolean | no | - |
 | `has_secret` | boolean | no | - |
 | `hosted_domain` | string | no | Google Workspace domain: sent as the hd authorization parameter and required in the hd claim. |
 | `issuer` | string | no | Issuer URL (required for type ""). https://accounts.google.com enforces email_verified; https://login.microsoftonline.com/{common\|organizations\|consumers}/v2.0 is a multi-tenant Entra authority and requires allowed_tenants. |

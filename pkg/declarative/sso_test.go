@@ -140,8 +140,9 @@ func TestSSOListNormalizesProviders(t *testing.T) {
 		}
 	}
 
-	if len(cfg) != len(ssoOIDCFields())-1 {
-		t.Errorf("oidc_config has %d keys, want every non-secret schema field (%d)", len(cfg), len(ssoOIDCFields())-1)
+	// client_secret and client_key are the secret fields.
+	if len(cfg) != len(ssoOIDCFields())-2 {
+		t.Errorf("oidc_config has %d keys, want every non-secret schema field (%d)", len(cfg), len(ssoOIDCFields())-2)
 	}
 
 	if _, ok := oidc.Spec["saml_config"]; ok {
@@ -376,6 +377,42 @@ func TestSSOValidate(t *testing.T) {
 			"oauth2 without urls",
 			"o2",
 			map[string]any{"kind": "oidc", "oidc_config": map[string]any{"type": "oauth2", "client_id": "c", "client_secret": secret}},
+			true,
+		},
+		{
+			"private_key_jwt needs no secret",
+			"corp",
+			map[string]any{"kind": "oidc", "oidc_config": oidcCfg(map[string]any{"client_auth": "private_key_jwt", "client_secret": nil})},
+			false,
+		},
+		{
+			"private_key_jwt rejects a secret",
+			"corp",
+			map[string]any{"kind": "oidc", "oidc_config": oidcCfg(map[string]any{"client_auth": "private_key_jwt"})},
+			true,
+		},
+		{
+			"federated file",
+			"corp",
+			map[string]any{"kind": "oidc", "oidc_config": oidcCfg(map[string]any{
+				"client_auth": "federated", "client_secret": nil, "federated_source": "file", "federated_token_file": "/var/run/token",
+			})},
+			false,
+		},
+		{
+			"federated file needs an absolute path",
+			"corp",
+			map[string]any{"kind": "oidc", "oidc_config": oidcCfg(map[string]any{
+				"client_auth": "federated", "client_secret": nil, "federated_source": "file", "federated_token_file": "token",
+			})},
+			true,
+		},
+		{
+			"federated aws needs an audience",
+			"corp",
+			map[string]any{"kind": "oidc", "oidc_config": oidcCfg(map[string]any{
+				"client_auth": "federated", "client_secret": nil, "federated_source": "aws_sts",
+			})},
 			true,
 		},
 		{"saml without metadata", "okta", map[string]any{"kind": "saml", "saml_config": map[string]any{}}, true},

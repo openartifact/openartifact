@@ -35,6 +35,30 @@ describe('buildOIDCPayload', () => {
     expect('client_secret' in payload).toBe(false)
   })
 
+  it('private_key_jwt sends no secret, clears the federated settings and sends a supplied key', () => {
+    const form = {
+      ...emptyOIDCForm(), issuer: 'https://idp.example', client_id: 'c', client_secret: 'stale',
+      client_auth: 'private_key_jwt' as const, client_key: ' PEM \n', federated_token_file: '/ignored',
+    }
+    const payload = buildOIDCPayload(form, true)
+    expect(payload).toMatchObject({ client_auth: 'private_key_jwt', client_key: 'PEM', federated_source: '', federated_token_file: '' })
+    expect('client_secret' in payload).toBe(false)
+    expect('client_key' in buildOIDCPayload({ ...form, client_key: '' }, true)).toBe(false)
+  })
+
+  it('federated sends only the settings of the selected source', () => {
+    const base = { ...emptyOIDCForm(), issuer: 'https://idp.example', client_id: 'c', client_auth: 'federated' as const }
+    expect(buildOIDCPayload({ ...base, federated_source: 'file', federated_token_file: ' /var/run/t ', federated_audience: 'x' }, true))
+      .toMatchObject({ federated_source: 'file', federated_token_file: '/var/run/t', federated_audience: '' })
+    expect(buildOIDCPayload({ ...base, federated_source: 'aws_sts', federated_token_file: '/x', federated_audience: 'api://a' }, true))
+      .toMatchObject({ federated_source: 'aws_sts', federated_token_file: '', federated_audience: 'api://a' })
+  })
+
+  it('github always uses the client secret', () => {
+    const form = { ...emptyOIDCForm(), type: 'github' as const, client_id: 'c', client_secret: 's', client_auth: 'federated' as const }
+    expect(buildOIDCPayload(form, true)).toMatchObject({ client_auth: 'client_secret', client_secret: 's' })
+  })
+
   it('github keeps its organizations and enterprise URLs, and drops the issuer and Graph settings', () => {
     const form = {
       ...emptyOIDCForm(),

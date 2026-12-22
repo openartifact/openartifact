@@ -1981,7 +1981,7 @@ export type EndSessionResponse = {
 };
 
 /**
- * OIDC/OAuth 2.0 provider settings. client_secret is write-only: responses carry has_secret instead.
+ * OIDC/OAuth 2.0 provider settings. client_secret and client_key are write-only: responses carry has_secret and has_client_key instead.
  */
 export type OidcConfig = {
     /**
@@ -1994,6 +1994,39 @@ export type OidcConfig = {
     issuer?: string;
     client_id?: string;
     readonly has_secret?: boolean;
+    /**
+     * How the client authenticates at the token endpoint. client_secret (default) sends client_secret. private_key_jwt signs a short-lived RFC 7523 client assertion with a key OpenArtifact generated once (or client_key) and publishes its certificate. federated sends a workload identity token (federated_source) as the client assertion. The assertion methods need no client_secret and are not available for type github. Switching the method drops the credentials of the old one.
+     */
+    client_auth?: 'client_secret' | 'private_key_jwt' | 'federated';
+    readonly has_client_key?: boolean;
+    /**
+     * PEM certificate of the private_key_jwt signing key, to register at the identity provider (Entra certificate credential, Keycloak certificate).
+     */
+    readonly client_certificate?: string;
+    /**
+     * kid header of the client assertions (base64url SHA-256 certificate thumbprint).
+     */
+    readonly client_key_id?: string;
+    /**
+     * Hex SHA-1 thumbprint of client_certificate (Entra shows it as the certificate thumbprint).
+     */
+    readonly client_cert_sha1_thumbprint?: string;
+    /**
+     * Hex SHA-256 thumbprint of client_certificate.
+     */
+    readonly client_cert_sha256_thumbprint?: string;
+    /**
+     * Where the federated client assertion comes from. file: the token file federated_token_file, re-read on every token request (Kubernetes projected service account token, AZURE_FEDERATED_TOKEN_FILE). aws_sts: an AWS IAM outbound identity federation token (sts:GetWebIdentityToken) for federated_audience, using the server's ambient AWS credentials.
+     */
+    federated_source?: '' | 'file' | 'aws_sts';
+    /**
+     * Absolute path of the workload identity token file (federated_source file).
+     */
+    federated_token_file?: string;
+    /**
+     * Audience of the AWS-issued token, as the identity provider expects it, e.g. api://AzureADTokenExchange for Entra (federated_source aws_sts).
+     */
+    federated_audience?: string;
     /**
      * Default: openid email profile (github: read:user user:email read:org). Request groups explicitly if the IdP needs it.
      */
@@ -4308,7 +4341,7 @@ export type OidcDiscovery = {
 };
 
 /**
- * OIDC/OAuth 2.0 provider settings. client_secret is write-only: responses carry has_secret instead.
+ * OIDC/OAuth 2.0 provider settings. client_secret and client_key are write-only: responses carry has_secret and has_client_key instead.
  */
 export type OidcConfigWritable = {
     /**
@@ -4321,6 +4354,26 @@ export type OidcConfigWritable = {
     issuer?: string;
     client_id?: string;
     client_secret?: string;
+    /**
+     * How the client authenticates at the token endpoint. client_secret (default) sends client_secret. private_key_jwt signs a short-lived RFC 7523 client assertion with a key OpenArtifact generated once (or client_key) and publishes its certificate. federated sends a workload identity token (federated_source) as the client assertion. The assertion methods need no client_secret and are not available for type github. Switching the method drops the credentials of the old one.
+     */
+    client_auth?: 'client_secret' | 'private_key_jwt' | 'federated';
+    /**
+     * Optional PEM RSA private key (PKCS#1 or PKCS#8, optionally followed by its certificate; a self-signed one is added when missing) for private_key_jwt. Empty uses the instance key. Encrypted at rest and never returned.
+     */
+    client_key?: string;
+    /**
+     * Where the federated client assertion comes from. file: the token file federated_token_file, re-read on every token request (Kubernetes projected service account token, AZURE_FEDERATED_TOKEN_FILE). aws_sts: an AWS IAM outbound identity federation token (sts:GetWebIdentityToken) for federated_audience, using the server's ambient AWS credentials.
+     */
+    federated_source?: '' | 'file' | 'aws_sts';
+    /**
+     * Absolute path of the workload identity token file (federated_source file).
+     */
+    federated_token_file?: string;
+    /**
+     * Audience of the AWS-issued token, as the identity provider expects it, e.g. api://AzureADTokenExchange for Entra (federated_source aws_sts).
+     */
+    federated_audience?: string;
     /**
      * Default: openid email profile (github: read:user user:email read:org). Request groups explicitly if the IdP needs it.
      */

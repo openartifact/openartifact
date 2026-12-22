@@ -193,7 +193,8 @@ func validateJSONObjectOrNull(field string, raw json.RawMessage) error {
 	return nil
 }
 
-// sealOIDCConfig returns cfg marshalled with the client secret encrypted.
+// sealOIDCConfig returns cfg marshalled with the client secret and client key
+// encrypted.
 func sealOIDCConfig(cfg models.OIDCConfig) (json.RawMessage, error) {
 	enc, err := crypto.Encrypt(cfg.ClientSecret)
 	if err != nil {
@@ -201,6 +202,10 @@ func sealOIDCConfig(cfg models.OIDCConfig) (json.RawMessage, error) {
 	}
 
 	cfg.ClientSecret = enc
+
+	if cfg.ClientKey, err = crypto.Encrypt(cfg.ClientKey); err != nil {
+		return nil, fmt.Errorf("encrypt client_key: %w", err)
+	}
 
 	b, err := json.Marshal(cfg) //nolint:gosec // G117: the secret is encrypted (or key-less passthrough) for storage
 	if err != nil {
@@ -218,7 +223,7 @@ func (h *AdminSSOHandler) prepareCreateConfig(w http.ResponseWriter, r *http.Req
 	case "oidc":
 		var cfg models.OIDCConfig
 		if err := json.Unmarshal(p.OIDCConfig, &cfg); err != nil {
-			writeError(w, http.StatusBadRequest, "validation_failed", "oidc_config requires issuer, client_id, and client_secret")
+			writeError(w, http.StatusBadRequest, "validation_failed", "oidc_config requires issuer, client_id and a client authentication")
 			return false
 		}
 
@@ -334,7 +339,7 @@ func (h *AdminSSOHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 
 	auditAdmin(r, audit.ActionSSOProviderCreated, "sso_provider", body.ID, "sso provider "+body.Slug+" created")
 
-	writeJSON(w, http.StatusCreated, h.providerResponse(&body))
+	writeJSON(w, http.StatusCreated, h.providerResponse(r.Context(), &body))
 }
 
 func (h *AdminSSOHandler) handleList(w http.ResponseWriter, r *http.Request) {
@@ -352,7 +357,7 @@ func (h *AdminSSOHandler) handleList(w http.ResponseWriter, r *http.Request) {
 
 	resp := make([]any, 0, len(providers))
 	for _, p := range providers {
-		resp = append(resp, h.providerResponse(p))
+		resp = append(resp, h.providerResponse(r.Context(), p))
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"providers": resp})
@@ -398,7 +403,7 @@ func (h *AdminSSOHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, h.providerResponse(provider))
+	writeJSON(w, http.StatusOK, h.providerResponse(r.Context(), provider))
 }
 
 // patchString decodes a JSON string patch field; ok is false on a type error.
@@ -426,8 +431,9 @@ func isJSONObject(raw json.RawMessage) bool {
 }
 
 // mergeOIDCPatch overlays the patch onto the stored config: fields absent from
-// the patch keep their stored values, and an absent or empty client_secret
-// keeps the stored (encrypted) secret. A newly supplied secret is encrypted.
+// the patch keep their stored values, and an absent or empty client_secret or
+// client_key keeps the stored (encrypted) value. A newly supplied one is
+// encrypted. Changing client_auth drops the credentials of the old method.
 func mergeOIDCPatch(ctx context.Context, stored json.RawMessage, patch json.RawMessage) (json.RawMessage, error) {
 	if !isJSONObject(patch) {
 		return nil, errors.New("oidc_config must be a JSON object") //nolint:err113 // validation message surfaced to the admin
@@ -440,7 +446,9 @@ func mergeOIDCPatch(ctx context.Context, stored json.RawMessage, patch json.RawM
 		}
 	}
 
-	storedSecret := merged.ClientSecret
+	dropCredentialsOnAuthSwitch(&merged, patch)
+
+	storedSecret, storedKey := merged.ClientSecret, merged.ClientKey
 
 	// Unmarshalling into the populated struct only touches fields present in the patch.
 	if err := json.Unmarshal(patch, &merged); err != nil {
@@ -451,17 +459,30 @@ func mergeOIDCPatch(ctx context.Context, stored json.RawMessage, patch json.RawM
 		merged.ClientSecret = storedSecret
 	}
 
-	// Untouched encrypted secret: keep the ciphertext verbatim (it cannot be
-	// validated as plaintext, so validate everything else with a placeholder).
-	if merged.ClientSecret == storedSecret && crypto.IsEncrypted(storedSecret) {
+	if merged.ClientKey == "" {
+		merged.ClientKey = storedKey
+	}
+
+	// Untouched encrypted credential: keep the ciphertext verbatim (it cannot be
+	// validated as plaintext, so validate everything else without it).
+	secretKept := merged.ClientSecret != "" && merged.ClientSecret == storedSecret && crypto.IsEncrypted(storedSecret)
+	keyKept := merged.ClientKey != "" && merged.ClientKey == storedKey && crypto.IsEncrypted(storedKey)
+
+	if secretKept || keyKept {
 		probe := merged
-		probe.ClientSecret = "placeholder"
+		if secretKept {
+			probe.ClientSecret = "placeholder"
+		}
+
+		if keyKept {
+			probe.ClientKey = ""
+		}
 
 		if err := validateOIDCConfig(ctx, &probe); err != nil {
 			return nil, err
 		}
 
-		b, err := json.Marshal(merged) //nolint:gosec // G117: stored secret is carried through unchanged (encrypted at rest)
+		b, err := json.Marshal(merged) //nolint:gosec // G117: stored credentials are carried through unchanged (encrypted at rest)
 		if err != nil {
 			return nil, fmt.Errorf("marshal oidc_config: %w", err)
 		}
@@ -469,12 +490,29 @@ func mergeOIDCPatch(ctx context.Context, stored json.RawMessage, patch json.RawM
 		return b, nil
 	}
 
-	// New secret, or a legacy plaintext one that is sealed on this write.
+	// New credential, or a legacy plaintext one that is sealed on this write.
 	if err := validateOIDCConfig(ctx, &merged); err != nil {
 		return nil, err
 	}
 
 	return sealOIDCConfig(merged)
+}
+
+// dropCredentialsOnAuthSwitch clears the credentials of the old client
+// authentication method when the patch changes client_auth.
+func dropCredentialsOnAuthSwitch(merged *models.OIDCConfig, patch json.RawMessage) {
+	var peek struct {
+		ClientAuth *string `json:"client_auth"`
+	}
+
+	if err := json.Unmarshal(patch, &peek); err != nil || peek.ClientAuth == nil {
+		return
+	}
+
+	if next := (&models.OIDCConfig{ClientAuth: *peek.ClientAuth}).EffectiveClientAuth(); next != merged.EffectiveClientAuth() {
+		merged.ClientSecret, merged.ClientKey = "", ""
+		merged.FederatedSource, merged.FederatedTokenFile, merged.FederatedAudience = "", "", ""
+	}
 }
 
 func mergeSAMLPatch(ctx context.Context, stored json.RawMessage, patch json.RawMessage) (json.RawMessage, error) {
@@ -553,7 +591,7 @@ func (h *AdminSSOHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 
 	auditAdmin(r, audit.ActionSSOProviderUpdated, "sso_provider", existing.ID, "sso provider "+existing.Slug+" updated")
 
-	writeJSON(w, http.StatusOK, h.providerResponse(existing))
+	writeJSON(w, http.StatusOK, h.providerResponse(r.Context(), existing))
 }
 
 // buildSSOPatch validates patch against the stored provider, exactly as create
@@ -768,8 +806,9 @@ func (h *AdminSSOHandler) writeTestResult(
 
 // providerResponse is the admin view of p, with the icon the login page shows
 // and the URL to register with the identity provider.
-func (h *AdminSSOHandler) providerResponse(p *models.SSOProvider) responses.SSOProviderResponse {
+func (h *AdminSSOHandler) providerResponse(ctx context.Context, p *models.SSOProvider) responses.SSOProviderResponse {
 	resp := ssoProviderToResponse(p)
+	h.addClientKeyInfo(ctx, p, resp.OIDCConfig)
 	resp.ResolvedIcon = auth.ResolveSSOIcon(p)
 
 	if p.Kind == "saml" {
@@ -781,6 +820,32 @@ func (h *AdminSSOHandler) providerResponse(p *models.SSOProvider) responses.SSOP
 	return resp
 }
 
+// addClientKeyInfo publishes the public half of the assertion key of a
+// private_key_jwt provider in its oidc_config view: the certificate, the key id,
+// the thumbprints and the JWKS an admin registers at the identity provider.
+func (h *AdminSSOHandler) addClientKeyInfo(ctx context.Context, p *models.SSOProvider, view map[string]any) {
+	if view == nil || view["client_auth"] != models.OIDCClientAuthPrivateKeyJWT {
+		return
+	}
+
+	var cfg models.OIDCConfig
+	if err := json.Unmarshal(p.OIDCConfig, &cfg); err != nil {
+		return
+	}
+
+	info, err := auth.OIDCClientKeyInfo(ctx, h.db, cfg.ClientKey)
+	if err != nil {
+		h.log.Warnw("admin sso: client assertion key", "slug", p.Slug, "error", err)
+		return
+	}
+
+	view["client_certificate"] = info.CertificatePEM
+	view["client_key_id"] = info.KeyID
+	view["client_cert_sha1_thumbprint"] = info.SHA1Thumbprint
+	view["client_cert_sha256_thumbprint"] = info.SHA256Thumbprint
+	view["client_jwks"] = info.JWKS
+}
+
 func ssoProviderToResponse(p *models.SSOProvider) responses.SSOProviderResponse {
 	var oidcCfg map[string]any
 
@@ -788,7 +853,9 @@ func ssoProviderToResponse(p *models.SSOProvider) responses.SSOProviderResponse 
 		var cfg models.OIDCConfig
 		if err := json.Unmarshal(p.OIDCConfig, &cfg); err == nil {
 			hasSecret := cfg.ClientSecret != ""
-			cfg.ClientSecret = ""
+			hasKey := cfg.ClientKey != ""
+			cfg.ClientSecret, cfg.ClientKey = "", ""
+			cfg.ClientAuth = cfg.EffectiveClientAuth()
 
 			if b, err := json.Marshal( //nolint:gosec // G117: ClientSecret is cleared above; the value is never serialized
 				cfg,
@@ -798,9 +865,11 @@ func ssoProviderToResponse(p *models.SSOProvider) responses.SSOProviderResponse 
 
 			// Secrets are write-only: report presence, never the value.
 			delete(oidcCfg, "client_secret")
+			delete(oidcCfg, "client_key")
 
 			if oidcCfg != nil {
 				oidcCfg["has_secret"] = hasSecret
+				oidcCfg["has_client_key"] = hasKey
 			}
 		}
 	}

@@ -158,11 +158,12 @@ func dropSecretKeys(v any, isSecret func(key string) bool) {
 	}
 }
 
-// redactOIDCSecret blanks client_secret (and any other secret member) inside an
+// redactOIDCSecret blanks client_secret and client_key (and any other secret member) inside an
 // OIDC config JSON blob.
 func redactOIDCSecret(raw json.RawMessage) (json.RawMessage, error) {
 	return redactJSONSecrets(raw, func(key string) bool {
-		return strings.Contains(strings.ToLower(key), "secret")
+		k := strings.ToLower(key)
+		return strings.Contains(k, "secret") || k == "client_key"
 	})
 }
 

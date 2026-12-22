@@ -55,7 +55,13 @@ Create body:
 |---|---|
 | `type` | `""` (standard OIDC with discovery), `github` or `oauth2` (see [GitHub](#github-oauth2-githubcom-and-enterprise-server)) |
 | `issuer` (must be `https://`; `http://` only for a loopback host; validated against SSRF rules) | required for standard OIDC. The ID token `iss` must match it exactly (a trailing slash matters) |
-| `client_id`, `client_secret` | required. The secret is never returned (`has_secret` is); an empty value in a `PATCH` keeps the stored one |
+| `client_id` | required |
+| `client_auth` | how the client proves itself at the token endpoint: `client_secret` (default, also for providers created before this field existed), `private_key_jwt` or `federated`. See [Client authentication](#client-authentication). Not available for `github`. Changing it drops the credentials of the old method |
+| `client_secret` | required for `client_secret`, rejected for the other methods. Never returned (`has_secret` is); an empty value in a `PATCH` keeps the stored one |
+| `client_key` | `private_key_jwt` only, optional: an RSA private key in PEM format (PKCS#1 or PKCS#8), optionally followed by its certificate. Empty uses the key OpenArtifact generated for the instance. Encrypted at rest, never returned (`has_client_key` is); an empty value in a `PATCH` keeps the stored one |
+| `federated_source` | `federated` only: `file` or `aws_sts` |
+| `federated_token_file` | `federated_source: file`: absolute path of the token file |
+| `federated_audience` | `federated_source: aws_sts`: audience of the token AWS issues, as the identity provider expects it |
 | `scopes` | `openid email profile` (`openid` is always added). `groups` or any IdP-specific scope is **opt-in**: add it explicitly. For `github` the default is `read:user user:email read:org`; with `dex_connector_id` it is `openid email profile groups federated:id` |
 | `username_claim` / `email_claim` / `name_claim` / `groups_claim` | `preferred_username` / `email` / `name` / `groups` |
 | `allowed_tenants` | Entra multi-tenant only: list of tenant IDs (GUIDs) allowed to sign in. **Required** when the issuer is `https://login.microsoftonline.com/{common\|organizations\|consumers}/v2.0`. The `tid` claim must be in the list and `iss` must equal `https://login.microsoftonline.com/<tid>/v2.0`. For these providers the external ID becomes `<tid>:<sub>`; single-tenant issuers are unchanged |
@@ -74,6 +80,32 @@ Register the redirect URI `BASE_URL/api/v1/auth/sso/oidc/{slug}/callback` with t
 | `GET /api/v1/auth/sso/oidc/{slug}/login?redirect=/path` | start login; the sign-in page passes the page the user was heading to (`?next=`) as `redirect`, so a deep link survives the round trip |
 | `GET /api/v1/auth/sso/oidc/{slug}/callback` | IdP return |
 | `POST /api/v1/auth/sso/oidc/{slug}/logout` | same-origin only; see [Logout](#logout) |
+
+### Client authentication
+
+By default OpenArtifact proves who it is at the token endpoint with the client secret. If your identity provider policy forbids long-lived secrets, set `client_auth` to one of the secretless methods. Both send a signed `client_assertion` (RFC 7523) with `client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer` and never a `client_secret`. The authorization code flow, PKCE included, is unchanged. They work for standard OIDC providers and for `oauth2` providers whose token endpoint supports client assertions; GitHub does not.
+
+| `client_auth` | The assertion is | You register at the identity provider |
+|---|---|---|
+| `client_secret` | none: the client secret is sent | the client secret, in `client_secret` |
+| `private_key_jwt` | signed by OpenArtifact for every token request: `iss` and `sub` are the `client_id`, `aud` is the token endpoint, with a unique `jti` and an expiry five minutes ahead, signed RS256 | the public certificate |
+| `federated` | a token issued to the workload OpenArtifact runs as, read or requested for every token request | a federated credential that trusts that issuer and subject |
+
+**`private_key_jwt`.** OpenArtifact creates a key pair once, the first time a provider needs it, and keeps it encrypted in the database (`OPENARTIFACT_SECRET_KEY`), so every replica uses the same one. All `private_key_jwt` providers share it; give a provider its own with `client_key`. The key is never returned. Its public half is: the admin response of the provider (and the provider form, after you save it) carries `client_certificate` (PEM), `client_key_id`, `client_cert_sha1_thumbprint`, `client_cert_sha256_thumbprint` and `client_jwks` (a JWKS with `x5c`, `x5t` and `x5t#S256`). Every assertion has the header `kid` (the SHA-256 thumbprint of the certificate), `x5t` and `x5t#S256`. Entra needs the thumbprint headers; Keycloak and Okta match on `kid`. When you supply a `client_key` without a certificate, OpenArtifact adds a self-signed one when it stores the key, so the thumbprint stays the same.
+
+```sh
+curl -H "Authorization: Bearer $OA_TOKEN" https://oa.example.com/api/v1/admin/sso-providers/entra \
+  | jq -r .oidc_config.client_certificate > openartifact-client.pem
+```
+
+To rotate, change `client_key` and register the new certificate at the identity provider first; the old one keeps working there until you remove it.
+
+**`federated`.** `federated_source` says where the assertion comes from:
+
+- `file`: the token in `federated_token_file`, read again for every token request, so a rotated token is used right away. Use it for a Kubernetes projected service account token or the file named by `AZURE_FEDERATED_TOKEN_FILE`. The path must be absolute.
+- `aws_sts`: a token from AWS IAM outbound identity federation (`sts:GetWebIdentityToken`) for `federated_audience`, signed RS256 and requested with the AWS credentials of the server process (instance role, IRSA, environment). Enable outbound identity federation for the AWS account, allow the role to call `sts:GetWebIdentityToken` and set the AWS region for the process (`AWS_REGION`).
+
+Only administrators can set these fields. A token that cannot be read or issued makes the login fail.
 
 ### `saml_config`
 
@@ -191,6 +223,18 @@ Single-tenant OIDC:
 - Overage: above 200 groups (JWT) the token has `_claim_names`/`_claim_sources` instead of `groups`. Set `"graph_groups": true`, add a Graph scope (for example `https://graph.microsoft.com/User.Read` plus a group-read permission) to `scopes` and grant admin consent; the default `graph_endpoint` is Microsoft Graph. Without it (or if the call fails) groups are absent and memberships are kept. Simplest fix: assign groups to the application and emit only assigned groups.
 - Logout: `end_session_endpoint` is advertised; register `BASE_URL/login` as a front-channel/post-logout URL.
 
+Without a client secret (a tenant policy can forbid secrets on app registrations). Leave `client_secret` out and use one of the two credentials below; sources: [certificate credentials](https://learn.microsoft.com/en-us/entra/identity-platform/certificate-credentials) and [workload identity federation](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation) (not fetched in this session: unverified).
+
+- Certificate: set `"client_auth": "private_key_jwt"`, save the provider and download `client_certificate` (see [Client authentication](#client-authentication)). In the app registration open Certificates & secrets, Certificates, Upload certificate, and upload the PEM. Entra shows the thumbprint, which equals `client_cert_sha1_thumbprint`.
+- Federated credential: in the app registration open Certificates & secrets, Federated credentials, Add credential. For a Kubernetes pod pick the scenario "Kubernetes accessing Azure resources" (cluster issuer URL, namespace, service account name) and mount a projected service account token with audience `api://AzureADTokenExchange` (or let the Azure workload identity webhook do it). Then set `"client_auth": "federated", "federated_source": "file", "federated_token_file": "/var/run/secrets/azure/tokens/azure-identity-token"` (the value of `AZURE_FEDERATED_TOKEN_FILE`). For a workload on AWS pick "Other issuer", enter the issuer URL and subject of your AWS account's outbound identity federation, and set `"federated_source": "aws_sts", "federated_audience": "api://AzureADTokenExchange"`.
+
+```json
+{ "slug": "entra", "kind": "oidc", "display_name": "Microsoft",
+  "oidc_config": { "issuer": "https://login.microsoftonline.com/<tenant-id>/v2.0",
+    "client_id": "<app-id>", "client_auth": "federated",
+    "federated_source": "file", "federated_token_file": "/var/run/secrets/azure/tokens/azure-identity-token" } }
+```
+
 Multi-tenant OIDC (issuer `common`, `organizations` or `consumers`):
 
 ```json
@@ -237,6 +281,7 @@ OIDC:
 - Issuer: the **authorization server** URL (`https://<org>.okta.com` for the org server, `.../oauth2/default` for the custom `default` server); it must equal the `iss` in tokens. The org server does not allow custom claims; use a custom server for groups.
 - Groups: on the authorization server add a `groups` scope and a claim "groups" in ID token, "Matches regex" filter (for example `.*`), so the claim is present. Without that claim OpenArtifact sees no groups (memberships kept).
 - Sign-in redirect URI as above; sign-out redirect URI `BASE_URL/login`. `end_session_endpoint` is advertised.
+- Without a client secret: in the app's General settings set Client authentication to "Public key / Private key", add a key and paste the JWKS of the provider (`client_jwks`, or the single key in it), and use `"client_auth": "private_key_jwt"`. Okta finds the key by `kid`. Okta has no federated credentials for this: use `private_key_jwt`.
 
 SAML: create a SAML 2.0 app with Single sign-on URL = ACS, Audience URI = entity ID, Name ID format `EmailAddress`; attribute statements `uid`/`mail`/`displayName` (the defaults) and a group attribute statement (name `groups`, filter e.g. `Matches regex .*`) with `"groups_attribute": "groups"`. Use the "Identity Provider metadata" URL. Add an attribute `email_verified` = `"true"` for `link_by_email`. IdP-initiated works from the Okta dashboard with `allow_idp_initiated: true`.
 
@@ -274,6 +319,7 @@ OIDC (`issuer` is the realm URL: `https://kc.example.com/realms/<realm>`; older 
 - Client: Client authentication on, Standard flow, valid redirect URI as above, valid post-logout redirect URI `BASE_URL/login`.
 - Groups: add a **Group Membership** mapper to the client's dedicated scope (token claim name `groups`, add to ID token) and turn **Full group path off**; with it on, values look like `/parent/child` and `group_mapping` keys must match those.
 - Keycloak sends `email_verified` per user; mark emails verified for `link_by_email`.
+- Without a client secret: in the client's Credentials tab set Client Authenticator to "Signed Jwt", then in the Keys tab import the certificate of the provider (`client_certificate`) or use the JWKS (`client_jwks`), and use `"client_auth": "private_key_jwt"`. Keycloak accepts the token endpoint as audience and matches the key by `kid`. Newer Keycloak versions can also trust a federated identity provider as client authenticator (a preview feature in some releases: check yours); with it, `"client_auth": "federated"` sends the workload token.
 - SAML: client of type SAML, Client ID = entity ID, valid redirect URIs / ACS as above, "Sign assertions" on, Name ID format `email` or `username`; add mappers "User Property" (`email`, `username`) and "Group list" (attribute `groups`, Full group path off) and set `groups_attribute: "groups"`. Metadata: `https://kc.example.com/realms/<realm>/protocol/saml/descriptor`. IdP-initiated: set "IDP-Initiated SSO URL name" in the client and `allow_idp_initiated: true`.
 
 ### Auth0

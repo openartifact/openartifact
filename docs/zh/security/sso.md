@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 87632238132992272354eb1f5ce232e0ee6e6b223b1583733a9f518291515d11 -->
+<!-- English source sha256: a0c6248683c4d2f211f1229d68e94452f6ea367767702be325ba6acaf79ce13b -->
 
 # 单点登录(OIDC、SAML 与 GitHub OAuth)
 
@@ -59,7 +59,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 |---|---|
 | `type` | `""`(带 discovery 的标准 OIDC)、`github` 或 `oauth2`(见 [GitHub](#githuboauth2githubcom-与-enterprise-server)) |
 | `issuer`(必须是 `https://`;`http://` 仅限回环主机;按 SSRF 规则校验) | 标准 OIDC 必填。ID token 的 `iss` 必须与它完全一致(末尾斜杠有影响) |
-| `client_id`、`client_secret` | 必填。密钥从不返回(只返回 `has_secret`);`PATCH` 中为空值表示保留原值 |
+| `client_id` | 必填 |
+| `client_auth` | 客户端在令牌端点如何证明身份:`client_secret`(默认,此字段出现之前创建的提供商也是它)、`private_key_jwt` 或 `federated`。见[客户端身份验证](#客户端身份验证)。`github` 不可用。更改它会丢弃旧方式的凭据 |
+| `client_secret` | `client_secret` 方式必填,其他方式会被拒绝。从不返回(只返回 `has_secret`);`PATCH` 中为空值表示保留原值 |
+| `client_key` | 仅 `private_key_jwt`,可选:PEM 格式的 RSA 私钥(PKCS#1 或 PKCS#8),后面可附带其证书。为空则使用 OpenArtifact 为实例生成的密钥。静态加密,从不返回(只返回 `has_client_key`);`PATCH` 中为空值表示保留原值 |
+| `federated_source` | 仅 `federated`:`file` 或 `aws_sts` |
+| `federated_token_file` | `federated_source: file`:令牌文件的绝对路径 |
+| `federated_audience` | `federated_source: aws_sts`:AWS 签发令牌的受众,取身份提供商期望的值 |
 | `scopes` | `openid email profile`(`openid` 始终会加上)。`groups` 或任何 IdP 专有的 scope 都是**可选**:要显式添加。对 `github` 默认是 `read:user user:email read:org`;带 `dex_connector_id` 时是 `openid email profile groups federated:id` |
 | `username_claim` / `email_claim` / `name_claim` / `groups_claim` | `preferred_username` / `email` / `name` / `groups` |
 | `allowed_tenants` | 仅 Entra 多租户:允许登录的租户 ID(GUID)列表。issuer 为 `https://login.microsoftonline.com/{common\|organizations\|consumers}/v2.0` 时**必填**。`tid` claim 必须在列表中,且 `iss` 必须等于 `https://login.microsoftonline.com/<tid>/v2.0`。对这些提供商,外部 ID 变成 `<tid>:<sub>`;单租户 issuer 不变 |
@@ -78,6 +84,32 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `GET /api/v1/auth/sso/oidc/{slug}/login?redirect=/path` | 开始登录;登录页把用户原本要去的页面(`?next=`)作为 `redirect` 传入,因此深链接能撑过这次往返 |
 | `GET /api/v1/auth/sso/oidc/{slug}/callback` | IdP 回跳 |
 | `POST /api/v1/auth/sso/oidc/{slug}/logout` | 仅同源;见[注销](#注销) |
+
+### 客户端身份验证
+
+默认情况下,OpenArtifact 在令牌端点用客户端密钥证明身份。如果身份提供商的策略禁止长期密钥,可以把 `client_auth` 设为无密钥方式之一。两者都发送签名的 `client_assertion`(RFC 7523),`client_assertion_type=urn:ietf:params:oauth:client-assertion-type:jwt-bearer`,绝不发送 `client_secret`。授权码流程(包括 PKCE)不变。它们适用于标准 OIDC 提供商,以及令牌端点支持客户端断言的 `oauth2` 提供商;GitHub 不支持。
+
+| `client_auth` | 断言 | 在身份提供商处注册 |
+|---|---|---|
+| `client_secret` | 无:发送客户端密钥 | 客户端密钥,填入 `client_secret` |
+| `private_key_jwt` | 每次令牌请求由 OpenArtifact 签名:`iss` 和 `sub` 是 `client_id`,`aud` 是令牌端点,带唯一的 `jti`,五分钟后过期,RS256 签名 | 公钥证书 |
+| `federated` | 颁发给 OpenArtifact 所运行工作负载的令牌,每次令牌请求都读取或申请 | 信任该颁发者和主体的联合凭据 |
+
+**`private_key_jwt`。** 提供商第一次需要时,OpenArtifact 一次性生成密钥对,并加密保存在数据库中(`OPENARTIFACT_SECRET_KEY`),所有副本共用同一个。所有 `private_key_jwt` 提供商共享它;用 `client_key` 可为某个提供商指定自己的密钥。私钥从不返回,但公开部分会:提供商的管理员响应(以及保存之后的提供商表单)带有 `client_certificate`(PEM)、`client_key_id`、`client_cert_sha1_thumbprint`、`client_cert_sha256_thumbprint` 和 `client_jwks`(含 `x5c`、`x5t`、`x5t#S256` 的 JWKS)。每个断言的头部都有 `kid`(证书的 SHA-256 指纹)、`x5t` 和 `x5t#S256`。Entra 需要指纹头;Keycloak 和 Okta 按 `kid` 匹配。提供 `client_key` 但不带证书时,OpenArtifact 在存储密钥时补上自签名证书,所以指纹保持不变。
+
+```sh
+curl -H "Authorization: Bearer $OA_TOKEN" https://oa.example.com/api/v1/admin/sso-providers/entra \
+  | jq -r .oidc_config.client_certificate > openartifact-client.pem
+```
+
+轮换时,更改 `client_key`,并先在身份提供商处注册新证书;旧证书在你移除之前仍然有效。
+
+**`federated`。** `federated_source` 指明断言的来源:
+
+- `file`:`federated_token_file` 中的令牌,每次令牌请求都重新读取,所以轮换后的令牌立即生效。用于 Kubernetes 投射的服务账户令牌,或 `AZURE_FEDERATED_TOKEN_FILE` 指向的文件。路径必须是绝对路径。
+- `aws_sts`:来自 AWS IAM 出站身份联合(`sts:GetWebIdentityToken`)、面向 `federated_audience` 的令牌,RS256 签名,使用服务器进程的 AWS 凭据(实例角色、IRSA、环境变量)申请。需要为 AWS 账户启用出站身份联合,允许该角色调用 `sts:GetWebIdentityToken`,并为进程设置 AWS 区域(`AWS_REGION`)。
+
+只有管理员可以设置这些字段。令牌无法读取或签发时,登录失败。
 
 ### `saml_config`
 
@@ -195,6 +227,18 @@ SAML 通过 fork [openartifact/saml](https://github.com/openartifact/saml) 使�
 - 超限:超过 200 个用户组(JWT)时,token 用 `_claim_names`/`_claim_sources` 代替 `groups`。设置 `"graph_groups": true`,往 `scopes` 加一个 Graph scope(例如 `https://graph.microsoft.com/User.Read` 加一个读用户组的权限)并授予管理员同意;默认 `graph_endpoint` 是 Microsoft Graph。没有它(或调用失败)时用户组缺席,成员关系保留。最简单的办法:把用户组分配到应用,只发出已分配的用户组。
 - 注销:声明了 `end_session_endpoint`;注册 `BASE_URL/login` 作为 front-channel/注销后 URL。
 
+不用客户端密钥(租户策略可能禁止应用注册使用密钥)。省略 `client_secret`,使用下面两种凭据之一;来源:[证书凭据](https://learn.microsoft.com/en-us/entra/identity-platform/certificate-credentials)和[工作负载身份联合](https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation)(本次会话未抓取:unverified)。
+
+- 证书:设置 `"client_auth": "private_key_jwt"`,保存提供商,下载 `client_certificate`(见[客户端身份验证](#客户端身份验证))。在应用注册中打开 Certificates & secrets、Certificates、Upload certificate,上传该 PEM。Entra 显示的指纹等于 `client_cert_sha1_thumbprint`。
+- 联合凭据:在应用注册中打开 Certificates & secrets、Federated credentials、Add credential。对 Kubernetes Pod 选择场景 "Kubernetes accessing Azure resources"(集群 issuer URL、命名空间、服务账户名),并挂载受众为 `api://AzureADTokenExchange` 的投射服务账户令牌(或交给 Azure workload identity webhook)。然后设置 `"client_auth": "federated", "federated_source": "file", "federated_token_file": "/var/run/secrets/azure/tokens/azure-identity-token"`(即 `AZURE_FEDERATED_TOKEN_FILE` 的值)。对运行在 AWS 上的工作负载选择 "Other issuer",填入你的 AWS 账户出站身份联合的 issuer URL 和主体,并设置 `"federated_source": "aws_sts", "federated_audience": "api://AzureADTokenExchange"`。
+
+```json
+{ "slug": "entra", "kind": "oidc", "display_name": "Microsoft",
+  "oidc_config": { "issuer": "https://login.microsoftonline.com/<tenant-id>/v2.0",
+    "client_id": "<app-id>", "client_auth": "federated",
+    "federated_source": "file", "federated_token_file": "/var/run/secrets/azure/tokens/azure-identity-token" } }
+```
+
 多租户 OIDC(issuer 为 `common`、`organizations` 或 `consumers`):
 
 ```json
@@ -241,6 +285,7 @@ OIDC:
 - issuer:**授权服务器** URL(组织服务器是 `https://<org>.okta.com`,自定义的 `default` 服务器是 `.../oauth2/default`);它必须等于 token 中的 `iss`。组织服务器不允许自定义 claim;用自定义服务器来传用户组。
 - 用户组:在授权服务器上加一个 `groups` scope,并在 ID token 里加一个 "groups" claim、"Matches regex" 过滤(例如 `.*`),claim 才会出现。没有这个 claim 时 OpenArtifact 看不到任何用户组(成员关系保留)。
 - 登录重定向 URI 同上;注销重定向 URI `BASE_URL/login`。声明了 `end_session_endpoint`。
+- 不用客户端密钥:在应用的 General 设置中把 Client authentication 设为 "Public key / Private key",添加密钥并粘贴提供商的 JWKS(`client_jwks`,或其中的那把密钥),并使用 `"client_auth": "private_key_jwt"`。Okta 按 `kid` 找到密钥。Okta 对此没有联合凭据:请用 `private_key_jwt`。
 
 SAML:创建 SAML 2.0 应用,Single sign-on URL = ACS,Audience URI = entity ID,Name ID 格式 `EmailAddress`;属性语句 `uid`/`mail`/`displayName`(默认值)和一个用户组属性语句(名称 `groups`,过滤例如 `Matches regex .*`),并设 `"groups_attribute": "groups"`。使用 "Identity Provider metadata" URL。为 `link_by_email` 加上属性 `email_verified` = `"true"`。IdP 发起在 Okta 仪表盘上配合 `allow_idp_initiated: true` 可用。
 
@@ -278,6 +323,7 @@ OIDC(`issuer` 是 realm URL:`https://kc.example.com/realms/<realm>`;较老的、
 - 客户端:打开 Client authentication,Standard flow,有效重定向 URI 同上,有效注销后重定向 URI `BASE_URL/login`。
 - 用户组:给客户端的专用 scope 加一个 **Group Membership** mapper(token claim 名 `groups`,加入 ID token),并把 **Full group path 关掉**;开着时值形如 `/parent/child`,`group_mapping` 的键必须与之一致。
 - Keycloak 按用户发送 `email_verified`;为 `link_by_email` 把邮箱标为已验证。
+- 不用客户端密钥:在客户端的 Credentials 标签中把 Client Authenticator 设为 "Signed Jwt",然后在 Keys 标签中导入提供商的证书(`client_certificate`)或使用 JWKS(`client_jwks`),并使用 `"client_auth": "private_key_jwt"`。Keycloak 接受令牌端点作为受众,并按 `kid` 匹配密钥。较新的 Keycloak 版本还可以信任联合身份提供商作为客户端验证器(部分版本中是预览功能:请核对你的版本);使用它时,`"client_auth": "federated"` 会发送工作负载令牌。
 - SAML:类型为 SAML 的客户端,Client ID = entity ID,有效重定向 URI / ACS 同上,打开 "Sign assertions",Name ID 格式 `email` 或 `username`;加 mapper "User Property"(`email`、`username`)和 "Group list"(属性 `groups`,Full group path 关闭)并设 `groups_attribute: "groups"`。元数据:`https://kc.example.com/realms/<realm>/protocol/saml/descriptor`。IdP 发起:在客户端里设 "IDP-Initiated SSO URL name" 并设 `allow_idp_initiated: true`。
 
 ### Auth0

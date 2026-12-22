@@ -51,30 +51,50 @@ type samlKeypairCache struct {
 //nolint:gochecknoglobals // process-lifetime cache of the persisted SP keypair
 var spKeypair samlKeypairCache
 
-func generateSelfSignedCert() (*rsa.PrivateKey, *x509.Certificate, error) {
+func generateSelfSignedCert(commonName string) (*rsa.PrivateKey, *x509.Certificate, error) {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		return nil, nil, err
 	}
 
+	cert, err := selfSignedCert(key, commonName)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return key, cert, nil
+}
+
+// selfSignedCert wraps key in a ten-year self-signed certificate.
+func selfSignedCert(key *rsa.PrivateKey, commonName string) (*x509.Certificate, error) {
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "openartifact-saml-sp"},
+		Subject:      pkix.Name{CommonName: commonName},
 		NotBefore:    time.Now().Add(-time.Minute),
 		NotAfter:     time.Now().Add(10 * 365 * 24 * time.Hour),
 	}
 
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
-	cert, err := x509.ParseCertificate(der)
-	if err != nil {
-		return nil, nil, err
+	return x509.ParseCertificate(der)
+}
+
+// encodeKeypairPEM serializes key and cert as one PEM bundle.
+func encodeKeypairPEM(key *rsa.PrivateKey, cert *x509.Certificate) (string, error) {
+	var buf bytes.Buffer
+
+	if err := pem.Encode(&buf, &pem.Block{Type: pemRSAPrivateKey, Bytes: x509.MarshalPKCS1PrivateKey(key)}); err != nil {
+		return "", fmt.Errorf("encode private key: %w", err)
 	}
 
-	return key, cert, nil
+	if err := pem.Encode(&buf, &pem.Block{Type: pemCertificate, Bytes: cert.Raw}); err != nil {
+		return "", fmt.Errorf("encode certificate: %w", err)
+	}
+
+	return buf.String(), nil
 }
 
 // loadOrGenerateSAMLKeypair returns the SP keypair. OPENARTIFACT_SAML_SP_CERT
@@ -136,22 +156,12 @@ func loadOrGenerateSAMLKeypair(
 
 // generateSAMLKeypairPEM creates a keypair serialized as one PEM bundle.
 func generateSAMLKeypairPEM() (string, error) {
-	key, cert, err := generateSelfSignedCert()
+	key, cert, err := generateSelfSignedCert("openartifact-saml-sp")
 	if err != nil {
 		return "", fmt.Errorf("generate saml sp keypair: %w", err)
 	}
 
-	var buf bytes.Buffer
-
-	if err := pem.Encode(&buf, &pem.Block{Type: pemRSAPrivateKey, Bytes: x509.MarshalPKCS1PrivateKey(key)}); err != nil {
-		return "", fmt.Errorf("encode saml sp key: %w", err)
-	}
-
-	if err := pem.Encode(&buf, &pem.Block{Type: pemCertificate, Bytes: cert.Raw}); err != nil {
-		return "", fmt.Errorf("encode saml sp certificate: %w", err)
-	}
-
-	return buf.String(), nil
+	return encodeKeypairPEM(key, cert)
 }
 
 // splitSAMLKeypairPEM parses the bundle written by generateSAMLKeypairPEM.
