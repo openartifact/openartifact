@@ -1427,6 +1427,10 @@ func (m *MockDatabase) UpdateUserSSO(ctx context.Context, userID string, externa
 	return nil
 }
 
+func (m *MockDatabase) SetSSOLoginGroups(context.Context, string, *models.SSOLoginGroups) error {
+	return nil
+}
+
 func (m *MockDatabase) SyncSSOGroups(ctx context.Context, userID string, groupIDs []string) error {
 	m.authUserGroupsSSO[userID] = make(map[string]bool)
 	for _, gid := range groupIDs {

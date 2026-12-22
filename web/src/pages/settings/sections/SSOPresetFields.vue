@@ -88,6 +88,8 @@ function field(key: OIDCTextKey): ExtraField {
   switch (key) {
     case 'scopes':
       return { key, label: t('adm.sso.field.scopes'), hint: oidc.value.preset === 'dex' ? t('adm.sso.field.dexScopesHint') : t('adm.sso.field.scopesHint') }
+    case 'groups_claim':
+      return { key, label: t('adm.sso.field.groupsClaim'), hint: t('adm.sso.field.groupsClaimHint') }
     case 'allowed_orgs':
       return { key, label: t('adm.sso.field.allowedOrgs'), hint: t('adm.sso.field.allowedOrgsHint'), required: true }
     case 'auth_base_url':
@@ -114,6 +116,8 @@ function field(key: OIDCTextKey): ExtraField {
 // The scopes come first, except behind Dex where the connector ID matters more.
 const extraFields = computed<ExtraField[]>(() => {
   const keys: OIDCTextKey[] = oidc.value.preset === 'dex' ? [...preset.value.fields, 'scopes'] : ['scopes', ...preset.value.fields]
+  // GitHub groups are the organizations and teams, not a claim.
+  if (oidc.value.type !== 'github') keys.push('groups_claim')
   return keys.map(field)
 })
 

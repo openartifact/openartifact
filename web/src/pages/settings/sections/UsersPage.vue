@@ -83,6 +83,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <span>{{ t('adm.users.field.forceChange') }}</span>
         </label>
       </form>
+      <UserSsoLogin v-if="editingUser" :key="editingUser.id" class="mt-5" :user-id="editingUser.id" />
       <template #footer>
         <AppButton variant="secondary" size="sm" :disabled="saving" @click="closeDrawer">{{ t('common.cancel') }}</AppButton>
         <AppButton variant="primary" size="sm" type="submit" form="user-form" :loading="saving">
@@ -112,6 +113,7 @@ import type { User } from '../../../api/generated/types.gen'
 import AppButton from '../../../components/AppButton.vue'
 import ConfirmDialog from '../../../components/ConfirmDialog.vue'
 import SectionActions from '../../../components/SectionActions.vue'
+import UserSsoLogin from '../../../components/users/UserSsoLogin.vue'
 import NameSummary from '../../../components/permissions/NameSummary.vue'
 import Drawer from '../../../components/ui/Drawer.vue'
 import FilterBar from '../../../components/ui/FilterBar.vue'

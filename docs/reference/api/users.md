@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Users API
 
-9 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+10 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -174,6 +174,33 @@ Fields of the `200` response (`application/json`):
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `data` | array of [Group](schemas.md#group) | no | - |
+
+### `GET /api/v1/users/{id}/sso-login`
+
+Get a user's last SSO sign-in
+
+The groups the identity provider sent at the user's last SSO sign-in and the local group each one was mapped to (admin only). Use it to find a groups claim that does not match the provider's group_mapping.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `id` | path | string (uuid) | yes | - |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | The last SSO sign-in | `application/json`: object |
+| `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
+| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `404` | User not found | `application/json`: [Error](schemas.md#error) |
+
+Fields of the `200` response (`application/json`):
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `login` | any | yes | Null when no SSO sign-in is recorded for the user. |
 
 ### `GET /api/v1/users/{id}/tokens`
 

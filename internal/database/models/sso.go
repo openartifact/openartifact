@@ -29,6 +29,26 @@ type SSOProvider struct {
 	UpdatedAt          time.Time         `json:"updated_at"`
 }
 
+// SSOLoginGroups is what the identity provider said about a user's groups at the
+// last SSO sign-in. It is kept so an administrator can compare it with the
+// provider's group mapping; authorization never reads it.
+type SSOLoginGroups struct {
+	ProviderSlug string    `json:"provider_slug"`
+	SignedInAt   time.Time `json:"signed_in_at"`
+	// ClaimPresent is false when the provider sent no groups claim or attribute.
+	ClaimPresent bool `json:"claim_present"`
+	// Total counts the groups of the claim; Groups may hold fewer.
+	Total  int             `json:"total"`
+	Groups []SSOLoginGroup `json:"groups"`
+}
+
+// SSOLoginGroup is one group of the claim. LocalGroup is empty when the group
+// matched no entry of the group mapping.
+type SSOLoginGroup struct {
+	Name       string `json:"name"`
+	LocalGroup string `json:"local_group,omitempty"`
+}
+
 // OIDCConfig configures an "oidc" kind provider. Type selects the flavour:
 // empty is a standards-compliant OIDC provider (discovery + ID token);
 // "github" and "oauth2" are plain OAuth 2.0 providers without an ID token

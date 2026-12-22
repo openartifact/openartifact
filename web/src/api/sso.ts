@@ -27,6 +27,8 @@ export interface OIDCConfigInput {
   federated_token_file?: string
   federated_audience?: string
   scopes?: string[]
+  /** ID token (or userinfo) claim that carries the groups; empty means `groups`. */
+  groups_claim?: string
   allowed_tenants?: string[]
   hosted_domain?: string
   require_email_verified?: boolean
@@ -54,6 +56,8 @@ export interface OIDCClientKeyInfo {
 export interface SAMLConfigInput {
   idp_metadata_url?: string
   idp_metadata_xml?: string
+  /** Assertion attribute that carries the groups; without it no groups are read. */
+  groups_attribute?: string
 }
 
 export interface SSOConfigInput {
@@ -66,6 +70,10 @@ export interface SSOConfigInput {
   saml_config?: SAMLConfigInput
   auto_provision_users?: boolean
   link_by_email?: boolean
+  /** IdP group -> local group. A PATCH replaces the whole map. */
+  group_mapping?: Record<string, string>
+  /** Local group -> permission target name. A PATCH replaces the whole map. */
+  permission_mapping?: Record<string, string>
 }
 
 /** Response shape of the admin SSO API: the client secret is never returned, so `oidc_config.client_secret` is always absent. */
@@ -85,6 +93,9 @@ export interface SSOProvider {
   saml_config?: SAMLConfigInput
   auto_provision_users: boolean
   link_by_email: boolean
+  /** Absent when empty. */
+  group_mapping?: Record<string, string>
+  permission_mapping?: Record<string, string>
   created_at: string
   updated_at: string
 }

@@ -39,6 +39,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </button>
       </template>
       <template #cell-permissions="{ row }"><NameSummary :names="targetNamesHeldBy(permissions, 'group', row.id)" /></template>
+      <template #cell-sso="{ row }"><NameSummary :names="ssoProviders && groupSources(ssoProviders, row.name)" :max="1" /></template>
       <template #cell-created_at="{ row }"><RelativeTime :value="row.created_at" /></template>
       <template #cell-actions="{ row }">
         <RowActions :actions="rowActions" :subject="row.name" @action="(key) => onAction(key, row)" />
@@ -171,6 +172,7 @@ import {
   type GroupItem,
   type UserItem,
 } from '../../../api/admin'
+import { listAdminSSOProviders, type SSOProvider } from '../../../api/sso'
 import NameSummary from '../../../components/permissions/NameSummary.vue'
 import Drawer from '../../../components/ui/Drawer.vue'
 import FilterBar from '../../../components/ui/FilterBar.vue'
@@ -191,12 +193,15 @@ import RowActions, { type RowAction } from '../../../components/ui/RowActions.vu
 import { compareText } from '../../../lib/intl'
 import { compareTimestamps } from '../../../lib/datetime'
 import { tryLoadPermissionOverview, targetNamesHeldBy, type PermissionOverview } from '../../../lib/permissionAssignments'
+import { groupSources } from '../../../lib/ssoMappings'
 import { latestOnly } from '../../../lib/latest'
 import { paced, retryOn429 } from '../../../lib/paced'
 
 const toasts = useToastStore()
 
 const permissions = shallowRef<PermissionOverview | null>(null)
+// The providers whose group mapping can feed a group; null when they could not be read.
+const ssoProviders = shallowRef<SSOProvider[] | null | undefined>()
 const memberCounts = ref<Record<string, number>>({})
 const allUsers = ref<UserItem[]>([])
 const saving = ref(false)
@@ -221,6 +226,7 @@ const columns: ListColumn[] = [
   { key: 'name', label: t('admin.groups.column.name'), sortable: true, grow: true },
   { key: 'members', label: t('admin.groups.column.members') },
   { key: 'permissions', label: t('adm.groups.column.permissions'), dropOrder: 2 },
+  { key: 'sso', label: t('adm.groups.column.sso'), dropOrder: 3 },
   { key: 'created_at', label: t('admin.groups.column.created'), sortable: true, dropOrder: 1 },
   { key: 'actions', label: t('common.actions'), actions: true },
 ]
@@ -239,6 +245,9 @@ const { list, all, refresh: load } = useLocalList({
     const current = nextLoad()
     void tryLoadPermissionOverview().then((overview) => {
       if (current()) permissions.value = overview
+    })
+    void listAdminSSOProviders().catch(() => null).then((providers) => {
+      if (current()) ssoProviders.value = providers
     })
     const [groupsRes, usersRes] = await Promise.all([retryOn429(listGroups), retryOn429(listAllUsers)])
     const lists = await Promise.all(groupsRes.items.map((g) => paced(() => listGroupMembers(String(g.id)))))

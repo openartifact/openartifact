@@ -38,6 +38,7 @@ type SAMLStore interface {
 	GetUserByEmail(ctx context.Context, email string) (*models.User, error)
 	GetUserByExternalID(ctx context.Context, externalID string, providerSlug string) (*models.User, error)
 	GetUserByUsername(ctx context.Context, username string) (*models.User, error)
+	SetSSOLoginGroups(ctx context.Context, userID string, login *models.SSOLoginGroups) error
 	SyncSSOGroups(ctx context.Context, userID string, groupIDs []string) error
 	UpdateUserSSO(ctx context.Context, userID string, externalID string, providerSlug string) error
 	UpdateUserSSOProfile(ctx context.Context, id string, email *string, fullName *string, lastLogin time.Time) error

@@ -74,6 +74,7 @@ export const sessionRoutes: DemoRoute[] = [
     },
   ],
   ['GET', '/api/v1/auth/sso/providers', () => ({ providers: [] })],
+  ['GET', '/api/v1/admin/sso-providers', () => ({ providers: [] })],
   ['GET', '/api/v1/system/info', () => systemInfo],
   ['GET', '/api/v1/branding', () => branding],
   ['GET', '/api/v1/admin/system/info', () => adminSystemInfo],

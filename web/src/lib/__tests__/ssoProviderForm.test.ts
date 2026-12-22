@@ -36,8 +36,17 @@ describe('icon round trip', () => {
   it('is sent for SAML too', () => {
     const form = { ...emptyForm(), kind: 'saml' as const, icon: 'saml' }
     expect(buildSSOConfig(form, null)).toEqual({
-      config: expect.objectContaining({ icon: 'saml', saml_config: { idp_metadata_url: '', idp_metadata_xml: '' } }),
+      config: expect.objectContaining({ icon: 'saml', saml_config: { idp_metadata_url: '', idp_metadata_xml: '', groups_attribute: '' } }),
     })
+  })
+})
+
+describe('mappings', () => {
+  it('a new permission row can name a stored local group exactly', () => {
+    const stored = provider({ kind: 'saml', group_mapping: { g: ' devs ' } })
+    const form = formFromProvider(stored)
+    form.permission_mapping.push({ from: ' devs ', to: ' publish' })
+    expect(buildSSOConfig(form, stored)).toMatchObject({ config: { permission_mapping: { ' devs ': 'publish' } } })
   })
 })
 
