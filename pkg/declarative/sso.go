@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strings"
 )
 
 const ssoPath = "/api/v1/admin/sso-providers"
@@ -20,11 +21,14 @@ var ssoSlugRe = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
 // ssoOIDCSecret is the dotted path of the OIDC client secret.
 const ssoOIDCSecret = "oidc_config.client_secret" //nolint:gosec // field path, not a credential
 
+// ssoOIDCKey is the dotted path of the optional private_key_jwt private key.
+const ssoOIDCKey = "oidc_config.client_key"
+
 // ssoCreateKeys are the spec fields POST /admin/sso-providers accepts besides
-// the slug; "enabled" is left out because the server forces true on create.
+// the slug.
 func ssoCreateKeys() []string {
 	return []string{
-		"kind", "display_name", "icon", "oidc_config", "saml_config", "claim_mapping",
+		"kind", "display_name", "icon", "enabled", "oidc_config", "saml_config", "claim_mapping",
 		"group_mapping", "permission_mapping", "auto_provision_users", "link_by_email",
 	}
 }
@@ -68,6 +72,11 @@ func ssoOIDCFields() map[string]*Field {
 		"issuer":                 ssoStr(),
 		"client_id":              ssoStr(),
 		"client_secret":          {Type: TString, Secret: true},
+		"client_auth":            {Type: TString, Enum: []string{"client_secret", "private_key_jwt", "federated"}},
+		"client_key":             {Type: TString, Secret: true},
+		"federated_source":       {Type: TString, Enum: []string{"", "file", "aws_sts"}},
+		"federated_token_file":   ssoStr(),
+		"federated_audience":     ssoStr(),
 		"scopes":                 ssoStrSet(true),
 		"username_claim":         ssoStr(),
 		"email_claim":            ssoStr(),
@@ -174,11 +183,68 @@ func ssoValidateOIDC(cfg map[string]any, present bool) []error {
 		need("userinfo_url")
 	}
 
-	if !ssoHasSecret(cfg["client_secret"]) {
+	return append(errs, ssoValidateClientAuth(cfg)...)
+}
+
+// ssoValidateClientAuth mirrors the server's token endpoint authentication
+// rules: github only takes the secret, each method only its own fields, and
+// client_secret and federated need theirs.
+func ssoValidateClientAuth(cfg map[string]any) []error {
+	method := Str(cfg, "client_auth")
+	if method == "" {
+		method = "client_secret"
+	}
+
+	if Str(cfg, "type") == "github" && method != "client_secret" {
+		return []error{fmt.Errorf("%w: oidc_config.client_auth must be client_secret for type github", errSSOInvalid)}
+	}
+
+	var errs []error
+
+	source := Str(cfg, "federated_source")
+
+	for _, f := range []struct {
+		field     string
+		set       bool
+		by, value string
+		allowed   bool
+	}{
+		{"client_secret", ssoHasSecret(cfg["client_secret"]), "client_auth", "client_secret", method == "client_secret"},
+		{"client_key", ssoHasSecret(cfg["client_key"]), "client_auth", "private_key_jwt", method == "private_key_jwt"},
+		{"federated_source", source != "", "client_auth", "federated", method == "federated"},
+		{"federated_token_file", Str(cfg, "federated_token_file") != "", "federated_source", "file", method == "federated" && source == "file"},
+		{"federated_audience", Str(cfg, "federated_audience") != "", "federated_source", "aws_sts", method == "federated" && source == "aws_sts"},
+	} {
+		if f.set && !f.allowed {
+			errs = append(errs, fmt.Errorf("%w: oidc_config.%s is only valid with %s %s", errSSOInvalid, f.field, f.by, f.value))
+		}
+	}
+
+	switch {
+	case method == "client_secret" && !ssoHasSecret(cfg["client_secret"]):
 		errs = append(errs, fmt.Errorf("%w: oidc_config.client_secret is required (use secretRef)", errSSOInvalid))
+	case method == "federated":
+		errs = append(errs, ssoValidateFederatedSource(cfg, source)...)
 	}
 
 	return errs
+}
+
+func ssoValidateFederatedSource(cfg map[string]any, source string) []error {
+	switch source {
+	case "file":
+		if !strings.HasPrefix(Str(cfg, "federated_token_file"), "/") {
+			return []error{fmt.Errorf("%w: oidc_config.federated_token_file must be an absolute path", errSSOInvalid)}
+		}
+	case "aws_sts":
+		if Str(cfg, "federated_audience") == "" {
+			return []error{fmt.Errorf("%w: oidc_config.federated_audience is required for aws_sts", errSSOInvalid)}
+		}
+	default:
+		return []error{fmt.Errorf("%w: oidc_config.federated_source must be file or aws_sts", errSSOInvalid)}
+	}
+
+	return nil
 }
 
 func ssoHasSecret(v any) bool {
@@ -276,8 +342,15 @@ func ssoLive(m map[string]any) *Live {
 	live := &Live{Kind: KindSSOProvider, Key: Str(m, "slug"), ID: Str(m, "id"), Spec: spec, Secrets: map[string]bool{}}
 
 	if oidc, ok := m["oidc_config"].(map[string]any); ok {
-		spec["oidc_config"] = ssoNormalizeConfig(oidc, ssoOIDCFields())
+		cfg := ssoNormalizeConfig(oidc, ssoOIDCFields())
+		// A server that predates the field reports none.
+		if Str(cfg, "client_auth") == "" {
+			cfg["client_auth"] = "client_secret"
+		}
+
+		spec["oidc_config"] = cfg
 		live.Secrets[ssoOIDCSecret] = Bool(oidc, "has_secret")
+		live.Secrets[ssoOIDCKey] = Bool(oidc, "has_client_key")
 	}
 
 	if saml, ok := m["saml_config"].(map[string]any); ok {
@@ -305,27 +378,13 @@ func (ssoKind) List(ctx context.Context, env *Env) ([]*Live, error) {
 	return out, nil
 }
 
-// Create posts the provider and, when the manifest asks for enabled: false,
-// disables it afterwards because the server always creates providers enabled.
-// When that follow-up fails the provider id is still returned with the error.
+// Create posts the provider. enabled goes into the same request, so a provider
+// the manifest disables never serves a sign-in.
 func (ssoKind) Create(ctx context.Context, env *Env, o *Object) (string, error) {
 	body := Pick(o.Spec, ssoCreateKeys()...)
 	body["slug"] = o.Name
 
-	id, err := create(ctx, env.Client, ssoPath, body, "SSO provider", o.Name)
-	if err != nil {
-		return "", err
-	}
-
-	if enabled, ok := o.Spec["enabled"].(bool); ok && !enabled {
-		patch := map[string]any{"enabled": false}
-
-		if err := env.Client.Do(ctx, http.MethodPatch, ssoPath+"/"+PathEscape(o.Name), patch, nil); err != nil {
-			return id, fmt.Errorf("disable new SSO provider %q: %w", o.Name, err)
-		}
-	}
-
-	return id, nil
+	return create(ctx, env.Client, ssoPath, body, "SSO provider", o.Name)
 }
 
 // Update PATCHes only the changed fields; the server merges the config blocks

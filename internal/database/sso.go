@@ -127,7 +127,16 @@ type SSOProviderPatch struct {
 	ClaimMapping       json.RawMessage
 	GroupMapping       *map[string]string
 	PermissionMapping  *map[string]string
+
+	// OIDCConfigBase is the stored document OIDCConfig was merged from. When it
+	// is set the patch only applies while the row still holds it; otherwise
+	// PatchSSOProvider returns ErrSSOProviderChanged and writes nothing.
+	OIDCConfigBase json.RawMessage
 }
+
+// ErrSSOProviderChanged reports a patch whose OIDCConfigBase is no longer the
+// stored document: another edit won, or the provider was deleted.
+var ErrSSOProviderChanged = errors.New("sso provider changed since it was read")
 
 // marshalOptional is nil for an absent value, else its JSON encoding.
 func marshalOptional[T any](v *T, field string) (any, error) {
@@ -179,7 +188,7 @@ func (p *SSOStore) PatchSSOProvider(ctx context.Context, id string, patch SSOPro
 			permission_mapping = COALESCE($9::jsonb, permission_mapping),
 			auto_provision_users = COALESCE($10, auto_provision_users),
 			link_by_email = COALESCE($11, link_by_email)
-		WHERE id = $1
+		WHERE id = $1 AND ($12::jsonb IS NULL OR oidc_config = $12::jsonb)
 		RETURNING id, slug, kind, display_name, icon, enabled, oidc_config, saml_config, claim_mapping, group_mapping, permission_mapping,
 			auto_provision_users, link_by_email, created_at, updated_at`,
 		id,
@@ -193,9 +202,13 @@ func (p *SSOStore) PatchSSOProvider(ctx context.Context, id string, patch SSOPro
 		permissionMapping,
 		patch.AutoProvisionUsers,
 		patch.LinkByEmail,
+		rawOptional(patch.OIDCConfigBase),
 	)
 
 	provider, err := scanSSOProvider(row)
+	if errors.Is(err, sql.ErrNoRows) && len(patch.OIDCConfigBase) > 0 {
+		return nil, ErrSSOProviderChanged
+	}
 
 	return orNotFound(provider, err, "update sso provider")
 }

@@ -26,7 +26,20 @@ import (
 )
 
 type oidcRowDB struct {
-	row *models.SSOProvider
+	row      *models.SSOProvider
+	settings keySettingsStore
+}
+
+func (d *oidcRowDB) GetSystemSetting(ctx context.Context, key string) (string, error) {
+	return d.settings.GetSystemSetting(ctx, key)
+}
+
+func (d *oidcRowDB) CreateSystemSettingIfAbsent(ctx context.Context, key, value string) (bool, error) {
+	if d.settings.m == nil {
+		d.settings.m = map[string]string{}
+	}
+
+	return d.settings.CreateSystemSettingIfAbsent(ctx, key, value)
 }
 
 func (d *oidcRowDB) GetSSOProviderBySlug(_ context.Context, _ string) (*models.SSOProvider, error) {

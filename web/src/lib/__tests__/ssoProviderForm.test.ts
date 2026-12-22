@@ -84,6 +84,36 @@ describe('buildSSOConfig', () => {
   })
 })
 
+describe('client authentication', () => {
+  it('a certificate or federated provider needs no secret, new or edited', () => {
+    const form = { ...emptyForm(), slug: 'corp' }
+    form.oidc_config = { ...form.oidc_config, issuer: 'https://idp.example.org', client_id: 'c', client_auth: 'private_key_jwt' }
+    const created = buildSSOConfig(form, null)
+    expect('config' in created && created.config.oidc_config).toMatchObject({ client_auth: 'private_key_jwt' })
+    expect('config' in created && 'client_secret' in (created.config.oidc_config ?? {})).toBe(false)
+
+    const stored = provider({ oidc_config: { type: '', issuer: 'https://idp.example.org', client_id: 'c', has_secret: true } as SSOProvider['oidc_config'] })
+    expect('config' in buildSSOConfig(form, stored)).toBe(true)
+  })
+
+  it('switching back to a client secret needs one', () => {
+    const stored = provider({ oidc_config: { type: '', issuer: 'https://idp.example.org', client_id: 'c', client_auth: 'federated' } })
+    const form = formFromProvider(stored)
+    form.oidc_config.client_auth = 'client_secret'
+    expect(buildSSOConfig(form, stored)).toEqual({ error: 'secretRequired' })
+    form.oidc_config.client_secret = 'new'
+    expect('config' in buildSSOConfig(form, stored)).toBe(true)
+  })
+
+  it('an edit loads the stored method and federated source', () => {
+    const form = formFromProvider(provider({
+      oidc_config: { type: '', client_id: 'c', client_auth: 'federated', federated_source: 'aws_sts', federated_audience: 'api://a' },
+    }))
+    expect(form.oidc_config).toMatchObject({ client_auth: 'federated', federated_source: 'aws_sts', federated_audience: 'api://a' })
+    expect(formFromProvider(provider()).oidc_config.client_auth).toBe('client_secret')
+  })
+})
+
 describe('ssoVendorLabel', () => {
   it('shows the plain vendor, or "<vendor> via Dex" behind a Dex connector', () => {
     expect(ssoVendorLabel({ resolved_icon: 'okta' })).toBe('Okta')

@@ -4281,7 +4281,7 @@
       },
       "OIDCConfig": {
         "type": "object",
-        "description": "OIDC/OAuth 2.0 provider settings. client_secret is write-only: responses carry has_secret instead.",
+        "description": "OIDC/OAuth 2.0 provider settings. client_secret and client_key are write-only: responses carry has_secret and has_client_key instead.",
         "properties": {
           "type": {
             "type": "string",
@@ -4306,6 +4306,66 @@
           "has_secret": {
             "type": "boolean",
             "readOnly": true
+          },
+          "client_auth": {
+            "type": "string",
+            "enum": [
+              "client_secret",
+              "private_key_jwt",
+              "federated"
+            ],
+            "description": "How the client authenticates at the token endpoint. client_secret (default) sends client_secret. private_key_jwt signs a short-lived RFC 7523 client assertion with a key OpenArtifact generated once (or client_key) and publishes its certificate. federated sends a workload identity token (federated_source) as the client assertion. The assertion methods need no client_secret and are not available for type github. Switching the method drops the credentials of the old one."
+          },
+          "client_key": {
+            "type": "string",
+            "writeOnly": true,
+            "description": "Optional PEM RSA private key (PKCS#1 or PKCS#8, optionally followed by its certificate; a self-signed one is added when missing) for private_key_jwt. Empty uses the instance key. Encrypted at rest and never returned."
+          },
+          "has_client_key": {
+            "type": "boolean",
+            "readOnly": true
+          },
+          "client_certificate": {
+            "type": "string",
+            "readOnly": true,
+            "description": "PEM certificate of the private_key_jwt signing key, to register at the identity provider (Entra certificate credential, Keycloak certificate)."
+          },
+          "client_key_id": {
+            "type": "string",
+            "readOnly": true,
+            "description": "kid header of the client assertions (base64url SHA-256 certificate thumbprint)."
+          },
+          "client_cert_sha1_thumbprint": {
+            "type": "string",
+            "readOnly": true,
+            "description": "Hex SHA-1 thumbprint of client_certificate (Entra shows it as the certificate thumbprint)."
+          },
+          "client_cert_sha256_thumbprint": {
+            "type": "string",
+            "readOnly": true,
+            "description": "Hex SHA-256 thumbprint of client_certificate."
+          },
+          "client_jwks": {
+            "type": "object",
+            "readOnly": true,
+            "description": "Public JWKS (with x5c, x5t and x5t#S256) of the private_key_jwt signing key, for providers that take a JWK or JWKS."
+          },
+          "federated_source": {
+            "type": "string",
+            "enum": [
+              "",
+              "file",
+              "aws_sts"
+            ],
+            "description": "Where the federated client assertion comes from. file: the token file federated_token_file, re-read on every token request (Kubernetes projected service account token, AZURE_FEDERATED_TOKEN_FILE). aws_sts: an AWS IAM outbound identity federation token (sts:GetWebIdentityToken) for federated_audience, using the server's ambient AWS credentials."
+          },
+          "federated_token_file": {
+            "type": "string",
+            "description": "Absolute path of the workload identity token file (federated_source file)."
+          },
+          "federated_audience": {
+            "type": "string",
+            "description": "Audience of the AWS-issued token, as the identity provider expects it, e.g. api://AzureADTokenExchange for Entra (federated_source aws_sts)."
           },
           "scopes": {
             "type": "array",
@@ -21961,6 +22021,16 @@
           },
           "404": {
             "description": "SSO provider not found"
+          },
+          "409": {
+            "description": "The provider was changed at the same time by another request; reload it and try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       },

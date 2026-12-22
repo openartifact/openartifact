@@ -52,7 +52,7 @@ export type SSOConfigError = OIDCFormError | 'secretRequired'
  * cannot be saved. The icon is always sent, so a PATCH can set it back to
  * automatic with `''`. On edit the stored client secret cannot be read back:
  * leaving it blank keeps it (the server merges the patch) unless the type,
- * issuer or client ID changed.
+ * issuer, client ID or client authentication method changed.
  */
 export function buildSSOConfig(
   f: SSOFormState,
@@ -70,6 +70,11 @@ export function buildSSOConfig(
   const invalid = validateOIDCForm(f.oidc_config)
   if (invalid) return { error: invalid }
   const existing = editing?.oidc_config
+  if (f.oidc_config.client_auth !== 'client_secret' && f.oidc_config.type !== 'github') {
+    // The assertion methods have no secret to enter or to keep.
+    config.oidc_config = buildOIDCPayload(f.oidc_config, false)
+    return { config }
+  }
   if (f.oidc_config.client_secret || !editing) {
     config.oidc_config = buildOIDCPayload(f.oidc_config, true)
     return { config }
@@ -78,7 +83,8 @@ export function buildSSOConfig(
   const changed =
     f.oidc_config.type !== (existing?.type ?? '') ||
     f.oidc_config.issuer !== (existing?.issuer ?? '') ||
-    f.oidc_config.client_id !== (existing?.client_id ?? '')
+    f.oidc_config.client_id !== (existing?.client_id ?? '') ||
+    (existing?.client_auth ?? 'client_secret') !== 'client_secret'
   if (changed) return { error: 'secretRequired' }
   config.oidc_config = buildOIDCPayload(f.oidc_config, false)
   return { config }

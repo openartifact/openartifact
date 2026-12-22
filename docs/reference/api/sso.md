@@ -111,6 +111,7 @@ Update an SSO provider (admin only)
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
 | `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
 | `404` | SSO provider not found | - |
+| `409` | The provider was changed at the same time by another request; reload it and try again | `application/json`: [Error](schemas.md#error) |
 
 ### `DELETE /api/v1/admin/sso-providers/{slug}`
 

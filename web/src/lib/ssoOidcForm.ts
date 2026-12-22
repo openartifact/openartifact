@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { OIDCConfigInput, OIDCType } from '../api/sso'
+import type { OIDCClientAuth, OIDCConfigInput, OIDCFederatedSource, OIDCType } from '../api/sso'
 import { guessDexConnectorType, inferPreset, type DexConnectorType, type SSOPresetId } from './ssoPresets'
 
 // List-valued settings are edited as one comma/space-separated text field.
@@ -16,6 +16,12 @@ interface OIDCForm extends Record<OIDCTextKey, string> {
   issuer: string
   client_id: string
   client_secret: string
+  client_auth: OIDCClientAuth
+  /** Write-only PEM for `private_key_jwt`; blank keeps the stored key (or the instance key). */
+  client_key: string
+  federated_source: OIDCFederatedSource
+  federated_token_file: string
+  federated_audience: string
   require_email_verified: boolean
   graph_groups: boolean
   /** UI only, never stored: the vendor preset that decides which settings are shown. `dex` is a plain OIDC provider signing in through one Dex connector. */
@@ -29,6 +35,7 @@ const DEX_CONNECTOR_RE = /^[A-Za-z0-9_-]{1,64}$/
 export function emptyOIDCForm(): OIDCForm {
   return {
     type: '', issuer: '', client_id: '', client_secret: '',
+    client_auth: 'client_secret', client_key: '', federated_source: 'file', federated_token_file: '', federated_audience: '',
     scopes: '', allowed_tenants: '', allowed_orgs: '', hosted_domain: '', graph_endpoint: '',
     authorization_url: '', token_url: '', userinfo_url: '', auth_base_url: '', api_base_url: '',
     dex_connector_id: '',
@@ -47,8 +54,15 @@ function splitList(value: string): string[] {
  */
 export function buildOIDCPayload(f: OIDCForm, includeSecret: boolean): OIDCConfigInput {
   const oidc = f.type === ''
+  // GitHub only does client secrets; the other methods send their own settings and clear the rest.
+  const auth: OIDCClientAuth = f.type === 'github' ? 'client_secret' : f.client_auth
+  const federated = auth === 'federated'
   const payload: OIDCConfigInput = {
     type: f.type,
+    client_auth: auth,
+    federated_source: federated ? f.federated_source : '',
+    federated_token_file: federated && f.federated_source === 'file' ? f.federated_token_file.trim() : '',
+    federated_audience: federated && f.federated_source === 'aws_sts' ? f.federated_audience.trim() : '',
     issuer: oidc ? f.issuer : '',
     client_id: f.client_id,
     require_email_verified: f.require_email_verified,
@@ -65,7 +79,8 @@ export function buildOIDCPayload(f: OIDCForm, includeSecret: boolean): OIDCConfi
     scopes: splitList(f.scopes),
     dex_connector_id: oidc && f.preset === 'dex' ? f.dex_connector_id.trim() : '',
   }
-  if (includeSecret) payload.client_secret = f.client_secret
+  if (includeSecret && auth === 'client_secret') payload.client_secret = f.client_secret
+  if (auth === 'private_key_jwt' && f.client_key.trim()) payload.client_key = f.client_key.trim()
   return payload
 }
 
@@ -76,6 +91,10 @@ export function oidcFormFrom(cfg: OIDCConfigInput | undefined): OIDCForm {
   form.type = cfg.type ?? ''
   form.issuer = cfg.issuer ?? ''
   form.client_id = cfg.client_id ?? ''
+  form.client_auth = cfg.client_auth ?? 'client_secret'
+  form.federated_source = cfg.federated_source || 'file'
+  form.federated_token_file = cfg.federated_token_file ?? ''
+  form.federated_audience = cfg.federated_audience ?? ''
   form.require_email_verified = cfg.require_email_verified ?? false
   form.graph_groups = cfg.graph_groups ?? false
   form.hosted_domain = cfg.hosted_domain ?? ''
