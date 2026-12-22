@@ -177,8 +177,8 @@ func checkKey(t *Table, key string, row map[string]json.RawMessage) error {
 	}
 
 	for i, k := range t.Key {
-		var got string
-		if err := json.Unmarshal(row[k.Name], &got); err != nil || got != want[i] {
+		var got *string
+		if err := json.Unmarshal(row[k.Name], &got); err != nil || got == nil || *got != want[i] {
 			return fmt.Errorf("%w: column %s", ErrSidecarKey, k.Name)
 		}
 	}
