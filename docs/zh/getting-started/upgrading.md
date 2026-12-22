@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: a91a2858e471a7a9b4d93622980a05981dcdb5682a95680b69e4931607e105dc -->
+<!-- English source sha256: f0c6adbe2a4f1b32ba2292d8d3ff4942fcb7b4df3a44820884745c944e59cdab -->
 
 # 升级
 
@@ -237,7 +237,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - **在 UI 中设置 SSO 用户组映射和权限映射。** 提供商表单可以编辑 `group_mapping`、`permission_mapping`、用户组 claim 和 SAML 用户组属性。用户组页面显示哪个提供商对应某个用户组,用户表单显示上次 SSO 登录时发送的用户组;升级后用户重新登录之前,该列表为空。迁移 `047` 为用户表添加一个空列,最多等待 5 秒获取锁([#669](https://github.com/openartifact/openartifact/pull/669)、[#646](https://github.com/openartifact/openartifact/issues/646))。见[在 UI 中映射用户组](../security/sso.md#在-ui-中映射用户组)。
 - **`oa apply` 创建停用的 SSO 提供商时直接就是停用的。** 它不再先启用。
 - **Void Linux(xbps)仓库。** 新格式 `xbps` 支持托管仓库和代理仓库;服务器生成索引并为软件包签名。托管仓库需要设置 `OPENARTIFACT_SECRET_KEY`。它的签名密钥不包含在备份或从存储重建中;PostgreSQL 转储会保留它。迁移 `046` 添加该格式和一个存放签名密钥的表,最多等待 10 秒获取锁([#667](https://github.com/openartifact/openartifact/pull/667))。见 [Void Linux (xbps)](../formats/xbps.md)。
-- **恢复日志覆盖所有 Docker 行。** 此前它会跳过仓库默认镜像的 blob 和已索引 manifest 的标记,一致性扫描也可能以 `sidecar key does not match its row` 停止。下一次完整扫描(`recovery.journal.reconcileInterval`,默认 24 小时)会写入缺失的边车记录;在此之前,从存储重建会缺少这些行([#663](https://github.com/openartifact/openartifact/pull/663)、[#657](https://github.com/openartifact/openartifact/issues/657))。
+- **恢复日志覆盖所有 Docker 行。** 此前它会跳过仓库默认镜像的 blob 和已索引 manifest 的标记,一致性扫描也可能以 `sidecar key does not match its row` 停止。下一次完整扫描(`recovery.journal.reconcileInterval`,默认 24 小时)会把缺失的边车记录加入队列,随后在后台写入。在该次扫描之后 `GET /api/v1/admin/recovery/status` 的 `backlog` 和 `retrying_rows` 都为 0 之前,从存储重建可能缺少这些行([#663](https://github.com/openartifact/openartifact/pull/663)、[#657](https://github.com/openartifact/openartifact/issues/657))。
 - **Tekton:跳过的测试是错误。** `oa-report-check` 任务现在按文档所述,把 `SKIPPED` 的 `TEST_OUTPUT` 结果报告为 `error`,而不是 `success`。要报告其他状态,请设置 `STATUS`([#662](https://github.com/openartifact/openartifact/pull/662)、[#661](https://github.com/openartifact/openartifact/issues/661))。
 - **`openartifact rebuild` 的版本不能低于写入边车记录的服务端。** 较旧的二进制不会恢复它无法读取的边车记录中的行,并把这些边车记录列为无效或不支持;它还会忽略自己不认识的列。重建只做合并:用当前的二进制再运行一次会恢复被跳过的行,但不会补上缺失的列;0.15 之前写入的边车记录[始终不会恢复](#0150)。如果较旧的二进制已经运行过重建,请让服务端保持停止,并先为 blob 存储做快照:服务端一旦启动,恢复日志就会替换仍保存着缺失值的原始边车记录。要找回这些值,请用当前的二进制从该快照重建到一个空数据库([#663](https://github.com/openartifact/openartifact/pull/663))。
 
