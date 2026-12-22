@@ -13,6 +13,11 @@ export interface MappingRow {
 /** Longest local group name the database stores. */
 export const LOCAL_GROUP_MAX = 64
 
+/** Every group and target name a provider's mappings hold, as stored. */
+export function storedNames(provider: Mappings | null): string[] {
+  return [provider?.group_mapping, provider?.permission_mapping].flatMap((map) => Object.entries(map ?? {}).flat())
+}
+
 export type MappingError = 'mappingIncomplete' | 'mappingDuplicate'
 
 export function mappingRows(map: Record<string, string> | undefined): MappingRow[] {
@@ -23,8 +28,8 @@ export function mappingRows(map: Record<string, string> | undefined): MappingRow
  * The map the rows describe (blank rows are dropped), or why it cannot be saved.
  * Typed text is trimmed; stored text is kept as it is, because sign-in matches it exactly.
  */
-export function mappingFrom(rows: readonly MappingRow[], stored: Record<string, string> = {}): { map: Record<string, string> } | { error: MappingError } {
-  const known = new Set(Object.entries(stored).flat())
+export function mappingFrom(rows: readonly MappingRow[], stored: readonly string[] = []): { map: Record<string, string> } | { error: MappingError } {
+  const known = new Set(stored)
   const clean = (text: string) => (known.has(text) ? text : text.trim())
   const map = new Map<string, string>()
   for (const row of rows) {

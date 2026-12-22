@@ -17,7 +17,7 @@ describe('mappingFrom', () => {
   })
 
   it('keeps stored text exactly as sign-in matches it', () => {
-    expect(mappingFrom([{ from: ' team ', to: 'devs' }, { from: ' new ', to: 'ops' }], { ' team ': 'devs' })).toEqual({ map: { ' team ': 'devs', new: 'ops' } })
+    expect(mappingFrom([{ from: ' team ', to: 'devs' }, { from: ' new ', to: 'ops' }], [' team ', 'devs'])).toEqual({ map: { ' team ': 'devs', new: 'ops' } })
   })
 
   it('keeps a group named like an object property', () => {

@@ -5,7 +5,7 @@
 import type { SSOConfigInput, SSOProvider } from '../api/sso'
 import { tp } from '../i18n'
 import { ssoIconLabel } from './brandIcons'
-import { mappingFrom, mappingRows, sameMapping, type MappingError, type MappingRow } from './ssoMappings'
+import { mappingFrom, mappingRows, sameMapping, storedNames, type MappingError, type MappingRow } from './ssoMappings'
 import { buildOIDCPayload, emptyOIDCForm, oidcFormFrom, validateOIDCForm, type OIDCFormError } from './ssoOidcForm'
 
 export interface SSOTestOutcome {
@@ -64,9 +64,10 @@ export function buildSSOConfig(
   f: SSOFormState,
   editing: SSOProvider | null,
 ): { config: Partial<SSOConfigInput> } | { error: SSOConfigError } {
-  const groups = mappingFrom(f.group_mapping, editing?.group_mapping)
+  const stored = storedNames(editing)
+  const groups = mappingFrom(f.group_mapping, stored)
   if ('error' in groups) return groups
-  const permissions = mappingFrom(f.permission_mapping, editing?.permission_mapping)
+  const permissions = mappingFrom(f.permission_mapping, stored)
   if ('error' in permissions) return permissions
   const config: Partial<SSOConfigInput> = {
     icon: f.icon,

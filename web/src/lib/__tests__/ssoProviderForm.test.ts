@@ -41,6 +41,15 @@ describe('icon round trip', () => {
   })
 })
 
+describe('mappings', () => {
+  it('a new permission row can name a stored local group exactly', () => {
+    const stored = provider({ kind: 'saml', group_mapping: { g: ' devs ' } })
+    const form = formFromProvider(stored)
+    form.permission_mapping.push({ from: ' devs ', to: ' publish' })
+    expect(buildSSOConfig(form, stored)).toMatchObject({ config: { permission_mapping: { ' devs ': 'publish' } } })
+  })
+})
+
 describe('editing infers the preset only from stored data', () => {
   it('maps type and connector id back to a preset', () => {
     expect(formFromProvider(provider({ oidc_config: { type: 'github', client_id: 'c' } })).oidc_config.preset).toBe('github')
