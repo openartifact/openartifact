@@ -37,6 +37,24 @@ type OIDCConfig struct {
 	Issuer       string `json:"issuer"`
 	ClientID     string `json:"client_id"`
 	ClientSecret string `json:"client_secret"`
+	// ClientAuth selects how the client authenticates at the token endpoint:
+	// OIDCClientAuthSecret (default, also when empty), OIDCClientAuthPrivateKeyJWT
+	// (RFC 7523 assertion signed by OpenArtifact) or OIDCClientAuthFederated
+	// (assertion issued by a workload identity source). Only the first sends
+	// ClientSecret.
+	ClientAuth string `json:"client_auth,omitempty"`
+	// ClientKey is an optional PEM RSA private key (plus certificate; one is
+	// generated when missing) for private_key_jwt. Empty uses the instance
+	// key that OpenArtifact generates once. Write-only, encrypted at rest.
+	ClientKey string `json:"client_key,omitempty"`
+	// FederatedSource is OIDCFederatedFile or OIDCFederatedAWS (federated).
+	FederatedSource string `json:"federated_source,omitempty"`
+	// FederatedTokenFile is the absolute path of the token file, re-read on
+	// every token request (OIDCFederatedFile).
+	FederatedTokenFile string `json:"federated_token_file,omitempty"`
+	// FederatedAudience is the audience of the AWS-issued token, which the
+	// identity provider must expect (OIDCFederatedAWS).
+	FederatedAudience string `json:"federated_audience,omitempty"`
 	// Scopes defaults to "openid email profile"; "groups" and any other
 	// IdP-specific scope are opt-in.
 	Scopes        []string `json:"scopes"`
@@ -93,6 +111,28 @@ const (
 	OIDCTypeGitHub = "github"
 	OIDCTypeOAuth2 = "oauth2"
 )
+
+// Client authentication methods (OIDCConfig.ClientAuth).
+const (
+	OIDCClientAuthSecret        = "client_secret"
+	OIDCClientAuthPrivateKeyJWT = "private_key_jwt"
+	OIDCClientAuthFederated     = "federated"
+)
+
+// Federated assertion sources (OIDCConfig.FederatedSource).
+const (
+	OIDCFederatedFile = "file"
+	OIDCFederatedAWS  = "aws_sts"
+)
+
+// EffectiveClientAuth is ClientAuth with the default applied.
+func (c *OIDCConfig) EffectiveClientAuth() string {
+	if c.ClientAuth == "" {
+		return OIDCClientAuthSecret
+	}
+
+	return c.ClientAuth
+}
 
 type SAMLConfig struct {
 	IDPMetadataURL string `json:"idp_metadata_url"`

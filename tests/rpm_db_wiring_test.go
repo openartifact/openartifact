@@ -1322,6 +1322,10 @@ func (m *MockDatabase) PatchSSOProvider(
 		return nil, nil
 	}
 
+	if patch.OIDCConfigBase != nil && !bytes.Equal(patch.OIDCConfigBase, p.OIDCConfig) {
+		return nil, database.ErrSSOProviderChanged
+	}
+
 	for dst, src := range map[*bool]*bool{
 		&p.Enabled: patch.Enabled, &p.AutoProvisionUsers: patch.AutoProvisionUsers, &p.LinkByEmail: patch.LinkByEmail,
 	} {

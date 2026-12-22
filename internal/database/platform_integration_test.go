@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -530,5 +531,45 @@ func TestSSOProviderIconColumn(t *testing.T) {
 	listed, err := pg.ListEnabledSSOProviders(ctx)
 	if err != nil || len(listed) == 0 {
 		t.Fatalf("ListEnabledSSOProviders: %d, %v", len(listed), err)
+	}
+}
+
+// Two edits merged from the same document: the first wins, the second must not
+// bring the replaced credential back.
+func TestPatchSSOProviderRefusesStaleOIDCConfig(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	ctx := context.Background()
+
+	created := &models.SSOProvider{
+		Slug: "kc", Kind: "oidc", DisplayName: "KC", Enabled: true, OIDCConfig: json.RawMessage(`{"client_secret":"old"}`),
+	}
+	if err := pg.CreateSSOProvider(ctx, created); err != nil {
+		t.Fatalf("CreateSSOProvider: %v", err)
+	}
+
+	got, err := pg.GetSSOProviderBySlug(ctx, "kc")
+	if err != nil || got == nil {
+		t.Fatalf("GetSSOProviderBySlug: %+v, %v", got, err)
+	}
+
+	base := got.OIDCConfig
+
+	switched, err := pg.PatchSSOProvider(ctx, created.ID, SSOProviderPatch{
+		OIDCConfig: json.RawMessage(`{"client_auth":"private_key_jwt"}`), OIDCConfigBase: base,
+	})
+	if err != nil || switched == nil {
+		t.Fatalf("patch on the current document: %+v, %v", switched, err)
+	}
+
+	_, err = pg.PatchSSOProvider(ctx, created.ID, SSOProviderPatch{
+		OIDCConfig: json.RawMessage(`{"client_secret":"old"}`), OIDCConfigBase: base,
+	})
+	if !errors.Is(err, ErrSSOProviderChanged) {
+		t.Fatalf("stale patch: err = %v, want ErrSSOProviderChanged", err)
+	}
+
+	got, err = pg.GetSSOProviderBySlug(ctx, "kc")
+	if err != nil || string(got.OIDCConfig) != string(switched.OIDCConfig) {
+		t.Fatalf("a stale patch changed the document: %s, %v", got.OIDCConfig, err)
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -23,16 +24,12 @@ import (
 func validateOIDCConfig(ctx context.Context, cfg *models.OIDCConfig) error {
 	switch cfg.Type {
 	case models.OIDCTypeOIDC:
-		if cfg.Issuer == "" || cfg.ClientID == "" || cfg.ClientSecret == "" {
-			return errors.New( //nolint:err113 // validation message surfaced to the admin
-				"oidc_config requires issuer, client_id, and client_secret",
-			)
+		if cfg.Issuer == "" || cfg.ClientID == "" {
+			return errors.New("oidc_config requires issuer and client_id") //nolint:err113 // validation message surfaced to the admin
 		}
 	case models.OIDCTypeGitHub, models.OIDCTypeOAuth2:
-		if cfg.ClientID == "" || cfg.ClientSecret == "" {
-			return errors.New( //nolint:err113 // validation message surfaced to the admin
-				"oidc_config requires client_id and client_secret",
-			)
+		if cfg.ClientID == "" {
+			return errors.New("oidc_config requires client_id") //nolint:err113 // validation message surfaced to the admin
 		}
 	default:
 		return errors.New( //nolint:err113 // validation message surfaced to the admin
@@ -40,10 +37,8 @@ func validateOIDCConfig(ctx context.Context, cfg *models.OIDCConfig) error {
 		)
 	}
 
-	if crypto.IsEncrypted(cfg.ClientSecret) {
-		return errors.New( //nolint:err113 // validation message surfaced to the admin
-			"oidc_config.client_secret must be the plaintext secret",
-		)
+	if err := validateOIDCClientAuth(cfg); err != nil {
+		return err
 	}
 
 	if err := validateOIDCURLs(ctx, cfg); err != nil {
@@ -74,6 +69,130 @@ func validateOIDCConfig(ctx context.Context, cfg *models.OIDCConfig) error {
 				"oidc_config.scopes entries must be non-empty and contain no whitespace",
 			)
 		}
+	}
+
+	return nil
+}
+
+// validateOIDCClientAuth checks the token endpoint authentication: the secret
+// for client_secret, nothing secret for the assertion methods (the key and the
+// federated source are validated instead). cfg.ClientKey is replaced by its
+// canonical bundle.
+func validateOIDCClientAuth(cfg *models.OIDCConfig) error {
+	switch cfg.ClientAuth {
+	case "", models.OIDCClientAuthSecret:
+		return validateOIDCSecretAuth(cfg)
+	case models.OIDCClientAuthPrivateKeyJWT, models.OIDCClientAuthFederated:
+	default:
+		return errors.New( //nolint:err113 // validation message surfaced to the admin
+			`oidc_config.client_auth must be "client_secret", "private_key_jwt" or "federated"`,
+		)
+	}
+
+	if cfg.Type == models.OIDCTypeGitHub {
+		return errors.New( //nolint:err113 // validation message surfaced to the admin
+			"oidc_config.client_auth must be client_secret for type github",
+		)
+	}
+
+	if cfg.ClientSecret != "" {
+		return errors.New( //nolint:err113 // validation message surfaced to the admin
+			"oidc_config.client_secret is only valid with client_auth client_secret",
+		)
+	}
+
+	if cfg.ClientAuth == models.OIDCClientAuthPrivateKeyJWT {
+		return validateOIDCPrivateKeyJWT(cfg)
+	}
+
+	return validateOIDCFederated(cfg)
+}
+
+func validateOIDCSecretAuth(cfg *models.OIDCConfig) error {
+	if cfg.ClientSecret == "" {
+		return errors.New("oidc_config requires client_secret") //nolint:err113 // validation message surfaced to the admin
+	}
+
+	if crypto.IsEncrypted(cfg.ClientSecret) {
+		return errors.New( //nolint:err113 // validation message surfaced to the admin
+			"oidc_config.client_secret must be the plaintext secret",
+		)
+	}
+
+	if cfg.ClientKey != "" || cfg.FederatedSource != "" || cfg.FederatedTokenFile != "" || cfg.FederatedAudience != "" {
+		return errors.New( //nolint:err113 // validation message surfaced to the admin
+			"oidc_config.client_key and federated_* need client_auth private_key_jwt or federated",
+		)
+	}
+
+	return nil
+}
+
+func validateOIDCPrivateKeyJWT(cfg *models.OIDCConfig) error {
+	if cfg.FederatedSource != "" || cfg.FederatedTokenFile != "" || cfg.FederatedAudience != "" {
+		return errors.New( //nolint:err113 // validation message surfaced to the admin
+			"oidc_config.federated_* is only valid with client_auth federated",
+		)
+	}
+
+	if !crypto.Enabled() {
+		return auth.ErrClientKeyNeedsSecretKey
+	}
+
+	if cfg.ClientKey == "" {
+		return nil
+	}
+
+	if crypto.IsEncrypted(cfg.ClientKey) {
+		return errors.New("oidc_config.client_key must be the plaintext PEM") //nolint:err113 // validation message surfaced to the admin
+	}
+
+	bundle, err := auth.PrepareClientKeyBundle(cfg.ClientKey)
+	if err != nil {
+		return fmt.Errorf("oidc_config.client_key: %w", err)
+	}
+
+	cfg.ClientKey = bundle
+
+	return nil
+}
+
+func validateOIDCFederated(cfg *models.OIDCConfig) error {
+	if cfg.ClientKey != "" {
+		return errors.New( //nolint:err113 // validation message surfaced to the admin
+			"oidc_config.client_key is only valid with client_auth private_key_jwt",
+		)
+	}
+
+	switch cfg.FederatedSource {
+	case models.OIDCFederatedFile:
+		if !filepath.IsAbs(cfg.FederatedTokenFile) {
+			return errors.New( //nolint:err113 // validation message surfaced to the admin
+				"oidc_config.federated_token_file must be an absolute path for federated_source file",
+			)
+		}
+
+		if cfg.FederatedAudience != "" {
+			return errors.New( //nolint:err113 // validation message surfaced to the admin
+				"oidc_config.federated_audience is only valid for federated_source aws_sts",
+			)
+		}
+	case models.OIDCFederatedAWS:
+		if cfg.FederatedAudience == "" {
+			return errors.New( //nolint:err113 // validation message surfaced to the admin
+				"oidc_config.federated_audience is required for federated_source aws_sts",
+			)
+		}
+
+		if cfg.FederatedTokenFile != "" {
+			return errors.New( //nolint:err113 // validation message surfaced to the admin
+				"oidc_config.federated_token_file is only valid for federated_source file",
+			)
+		}
+	default:
+		return errors.New( //nolint:err113 // validation message surfaced to the admin
+			`oidc_config.federated_source must be "file" or "aws_sts" for client_auth federated`,
+		)
 	}
 
 	return nil

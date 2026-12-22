@@ -33,19 +33,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <label for="client-id" class="block text-sm font-medium text-foreground mb-2">{{ t('adm.sso.field.clientId') }}</label>
     <input id="client-id" v-model="oidc.client_id" type="text" required :class="inputClass" />
   </div>
-  <div>
-    <label for="client-secret" class="block text-sm font-medium text-foreground mb-2">{{ t('adm.sso.field.clientSecret') }}</label>
-    <input
-      id="client-secret"
-      v-model="oidc.client_secret"
-      type="password"
-      autocomplete="new-password"
-      :required="!editing"
-      :class="inputClass"
-      placeholder="••••••••••••••••"
-    />
-    <p v-if="editing" class="text-xs text-muted mt-1">{{ t('adm.sso.field.secretEditHint') }}</p>
-  </div>
+  <SSOClientAuthFields v-model="form" :editing="editing" />
   <div v-for="field in extraFields" :key="field.key">
     <label :for="`oidc-${field.key}`" class="block text-sm font-medium text-foreground mb-2">{{ field.label }}</label>
     <input
@@ -72,6 +60,7 @@ import { computed } from 'vue'
 import AppToggle from '../../../components/AppToggle.vue'
 import type { SSOProvider } from '../../../api/sso'
 import { t } from '../../../i18n'
+import SSOClientAuthFields from './SSOClientAuthFields.vue'
 import type { OIDCTextKey } from '../../../lib/ssoOidcForm'
 import {
   DEX_CONNECTOR_TYPES, SSO_PRESETS, SSO_PRESET_IDS, applyDexConnectorType, applyPreset, dexConnectorLabel, presetLabel,

@@ -158,11 +158,12 @@ func dropSecretKeys(v any, isSecret func(key string) bool) {
 	}
 }
 
-// redactOIDCSecret blanks client_secret (and any other secret member) inside an
+// redactOIDCSecret blanks client_secret and client_key (and any other secret member) inside an
 // OIDC config JSON blob.
 func redactOIDCSecret(raw json.RawMessage) (json.RawMessage, error) {
 	return redactJSONSecrets(raw, func(key string) bool {
-		return strings.Contains(strings.ToLower(key), "secret")
+		k := strings.ToLower(key)
+		return strings.Contains(k, "secret") || k == "client_key"
 	})
 }
 
@@ -1658,12 +1659,31 @@ func (e *Engine) restoreSSOProviders(ctx context.Context, r io.Reader, _ *restor
 			return fmt.Errorf("failed to decode sso providers: %w", decodeErr)
 		}
 
+		if it.Enabled && usesClientAssertion(it) {
+			it.Enabled = false
+
+			e.log.Warnw("restored sso provider is disabled: check its client credentials, then enable it", "slug", it.Slug)
+		}
+
 		if err := e.db.CreateSSOProvider(ctx, it); err != nil {
 			e.restoreWarn("failed to restore sso provider", "slug", it.Slug, "error", err)
 		}
 	}
 
 	return nil
+}
+
+// usesClientAssertion reports whether p authenticates with something the archive
+// does not carry but the target would silently replace: another signing key
+// (private_key_jwt) or the target's own workload identity (federated). A
+// provider with a client secret just fails without it.
+func usesClientAssertion(p *models.SSOProvider) bool {
+	var cfg models.OIDCConfig
+	if len(p.OIDCConfig) == 0 || json.Unmarshal(p.OIDCConfig, &cfg) != nil {
+		return false
+	}
+
+	return cfg.EffectiveClientAuth() != models.OIDCClientAuthSecret
 }
 
 // restoreTokens remaps UserID (a raw FK, unlike the username-resolved

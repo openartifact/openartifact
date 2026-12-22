@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: dc8ad432b674bd72f1ba24a6bae51f0f90b5c9be774fada5f4f0b4ea321b58f3 -->
+<!-- English source sha256: 7398e76c191719373bd00b70de5f9bd2fb6401618ee1f1a47ac98459571f39b3 -->
 
 # 声明式配置(`oa apply`)
 
@@ -69,7 +69,7 @@ spec:
 - **ServiceAccount**: 用于自动化的非人类账号。它不能登录,没有密码和邮箱;清单只创建账号,它的令牌通过 API 或 [CI 信任策略](ci.md)签发。名称由 3 到 64 个字母、数字、`-` 或 `_` 组成,且不能修改;没有用户能与之共用。凡是接受用户名的地方都可以写服务账号名:`Group` 的 `members`、`Project` 的 `members` 和 `PermissionTarget` 的 `assignments.users`。与用户不同,服务账号会被彻底删除:`--prune` 连同它的令牌、用户组成员关系、项目角色、权限分配和信任策略一起移除,而且即使它已停用,`oa` 也会清理它。
 - **PermissionTarget**: `assignments.users` 和 `assignments.groups` 是集合;目标会被调和为恰好列出这些主体。
 - **OIDCTrustPolicy**: 让一条流水线的 CI 作业用它自己的 OIDC ID 令牌换取 `service_account` 的短期令牌,该账号必须是清单中或服务端已有的 `ServiceAccount`。`conditions` 按 `claim` 比较(一个 claim 只出现一次):所有条件都必须通过,而一个条件只要它的任一 `patterns` 匹配就算通过;两个列表的顺序都无关紧要。`token_ttl_seconds` 为 60 到 3600,默认 900,`enabled` 默认为 true。`oa` 离线检查字段的限值;对于每个客户共用的 CI 签发方(GitHub Actions、gitlab.com),除非某个条件用一条以字面字符开头的模式锁定诸如 `repository` 这样的身份 claim,否则服务端会拒绝该策略,`oa` 原样打印那个错误。`claim` 可以是指向嵌套 claim 的点分路径,例如 `kubernetes.io.namespace`。`discovery.mode` 取 `anonymous`(默认)、`serviceaccount`(Kubernetes API 服务器,用服务端自己的服务账号令牌读取)或 `static`(内联公钥 `jwks`,从不获取);`allow_private_issuer` 为该策略放行私有签发方地址,与 `static` 一起使用时会被拒绝。`token_kind` 为 `deploy`(默认)或 `access`;`access` 策略在服务账号拥有 `manage` 时签发可使用管理 API 的令牌([能管理的令牌](ci.md#能管理的令牌))。更新时 `discovery` 对象整体替换。策略的 `issuer`、`audience`、条件和 discovery 见 [CI 信任策略](ci.md#kubernetes-与-tekton-服务账号)。
-- **SSOProvider**: OIDC 的 `client_secret` 在 `oidc_config` 中是必填的(写作 `secretRef`)。用 `enabled: false` 创建提供方时,会先以启用状态创建,再停用它,因为 API 没有别的路径。
+- **SSOProvider**: OIDC 的 `client_secret` 在 `oidc_config` 中是必填的(写作 `secretRef`),除非 `client_auth` 是 `private_key_jwt` 或 `federated`(见[客户端身份验证](../security/sso.md#客户端身份验证))。`client_key` 也写作 `secretRef`。
 - **Webhook**: Webhook 名在每个仓库内唯一;`oa` 把仓库 Webhook 报告为 `repository/name`。
 - **StorageTier** 和 **TierPolicy**:见[存储分层](../operations/storage-tiering.md)。层级的 `backend` 必须在 `oa apply` 运行之前已存在;用 `oa storage create` 创建它。主层级由服务端创建,`--prune` 永远不会改动它。
 
