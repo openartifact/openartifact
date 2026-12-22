@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 775cdb56ed1ac03679647bbdc8c2971b496d407079d3e4ed19cd4061013af4ba -->
+<!-- English source sha256: c1345424ce1e075d29b320f626f0d1d06046cf428cec72bc229dc77643926ce8 -->
 
 # OpenArtifact 文档
 
@@ -36,7 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | [Ansible](formats/ansible.md) · [Alpine (apk)](formats/apk.md) · [Cargo](formats/cargo.md) · [Composer](formats/composer.md) · [Conan](formats/conan.md) · [Conda](formats/conda.md) · [CRAN (R)](formats/cran.md) · [Debian](formats/debian.md) | 客户端设置与发布 |
 | [CocoaPods](formats/cocoapods.md) · [Docker/OCI](formats/docker.md) · [Git LFS](formats/gitlfs.md) · [Go](formats/go.md) · [Helm](formats/helm.md) · [Hugging Face](formats/huggingface.md) · [Ivy 与 sbt](formats/ivy-sbt.md) · [Maven](formats/maven.md) · [Nix](formats/nix.md) · [Eclipse p2](formats/p2.md) · [Pub](formats/pub.md) | 客户端设置与发布 |
 | [npm](formats/npm.md) · [NuGet](formats/nuget.md) · [Arch Linux](formats/pacman.md) · [PyPI](formats/pypi.md) · [Raw](formats/raw.md) · [RPM](formats/rpm.md) | 客户端设置与发布 |
-| [RubyGems](formats/rubygems.md) · [Swift](formats/swift.md) · [Terraform/OpenTofu](formats/terraform.md) | 客户端设置与发布 |
+| [RubyGems](formats/rubygems.md) · [Swift](formats/swift.md) · [Terraform/OpenTofu](formats/terraform.md) · [Void Linux (xbps)](formats/xbps.md) | 客户端设置与发布 |
 
 ## 仓库
 

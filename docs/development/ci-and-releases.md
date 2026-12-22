@@ -89,7 +89,7 @@ Every format is verified with its real client once, when it is added. `client-ma
 4. Installs or resolves the package back.
 5. Compares the content and prints the client version.
 
-The clients are apt, dnf, apk, pacman, npm, pip, mvn, docker, helm, cargo, go, dotnet, gem, composer, conda, terraform, ansible-galaxy, nix, conan, sbt (for both ivy and sbt), swift and curl. The shared plumbing (repository creation and cleanup, container start, image overrides) is `scripts/smoke/lib.sh`. The client logic exists only in the format's script.
+The clients are apt, dnf, apk, pacman, npm, pip, mvn, docker, helm, cargo, go, dotnet, gem, composer, conda, terraform, ansible-galaxy, nix, conan, sbt (for both ivy and sbt), swift, xbps and curl. The shared plumbing (repository creation and cleanup, container start, image overrides) is `scripts/smoke/lib.sh`. The client logic exists only in the format's script.
 
 ### Run it locally
 

@@ -47,6 +47,12 @@ var documentedUploads = map[string]documentedUpload{ //nolint:gochecknoglobals /
 		"swift package-registry publish",
 		"PUT /repos/swift/REPO/<scope>/<name>/<version>",
 	},
+	"xbps": {
+		http.MethodPut,
+		"/repos/xbps/{name}/{file}",
+		"PUT <pkgver>.<arch>.xbps",
+		"-T hello-1.0_1.x86_64.xbps HOST/repos/xbps/REPO/hello-1.0_1.x86_64.xbps",
+	},
 	"ivy": {http.MethodPut, "/repos/ivy/{name}/*", "ivy:publish", "HOST/repos/ivy/REPO"},
 	"cran": {
 		http.MethodPut,

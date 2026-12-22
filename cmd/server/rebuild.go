@@ -27,6 +27,7 @@ import (
 	"github.com/openartifact/openartifact/internal/recovery"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/internal/worker"
+	"github.com/openartifact/openartifact/internal/xbpskeys"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
@@ -212,6 +213,7 @@ type rebuildWorkers struct {
 	rpm    *worker.RPMetadataWorker
 	deb    *worker.DebMetadataWorker
 	apk    *worker.ApkMetadataWorker
+	xbps   *worker.XbpsMetadataWorker
 	pacman *worker.PacmanMetadataWorker
 	maven  *worker.MavenMetadataWorker
 	npm    *worker.NPMMetadataWorker
@@ -250,6 +252,10 @@ func newRebuildWorkers(db *database.PostgresDB, cfg *config.Config, log *logger.
 			WithMetrics(reg).
 			WithRegenLimiter(limiter).
 			WithDrainTimeout(rebuildRegenDrain),
+		xbps: worker.NewXbpsMetadataWorker(db, blobs, xbpskeys.New(db, log), log).
+			WithMetrics(reg).
+			WithRegenLimiter(limiter).
+			WithDrainTimeout(rebuildRegenDrain),
 		maven: worker.NewMavenMetadataWorker(db, blobs, db.GetDB(), log, reg).WithRegenLimiter(limiter).WithDrainTimeout(rebuildRegenDrain),
 		npm:   worker.NewNPMMetadataWorker(db, log, db.GetDB(), reg).WithRegenLimiter(limiter).WithDrainTimeout(rebuildRegenDrain),
 	}
@@ -259,6 +265,7 @@ func newRebuildWorkers(db *database.PostgresDB, cfg *config.Config, log *logger.
 	w.metadata.Bind("deb", w.deb)
 	w.metadata.Bind("pacman", w.pacman)
 	w.metadata.Bind("apk", w.apk)
+	w.metadata.Bind("xbps", w.xbps)
 	w.metadata.Bind("maven", w.maven)
 	w.metadata.Bind("npm", w.npm)
 
@@ -274,7 +281,7 @@ func (w *rebuildWorkers) stop() {
 
 		var wg sync.WaitGroup
 
-		for _, stop := range []func(){w.rpm.Stop, w.deb.Stop, w.apk.Stop, w.pacman.Stop, w.maven.Stop, w.npm.Stop} {
+		for _, stop := range []func(){w.rpm.Stop, w.deb.Stop, w.apk.Stop, w.xbps.Stop, w.pacman.Stop, w.maven.Stop, w.npm.Stop} {
 			wg.Go(stop)
 		}
 

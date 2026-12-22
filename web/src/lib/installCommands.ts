@@ -195,6 +195,8 @@ export function pullCommand(
       return `resolvers += "${repo}" at "${base}"`
     case 'swift':
       return `.package(id: ${JSON.stringify(pkg)}, from: ${JSON.stringify(version)})`
+    case 'xbps':
+      return `xbps-install -S ${q(`${pkg}-${version}`)}`
     case 'terraform':
       return terraformUsage(hostOf(origin), repo, pkg, version)
     default:

@@ -86,6 +86,7 @@
   "upload.apk.invalid": "영문자, 숫자, 점, 대시, 밑줄만 사용할 수 있으며 영문자 또는 숫자로 시작해야 합니다(최대 64자).",
   "upload.hint.deb": ".deb 패키지를 업로드합니다.",
   "upload.hint.pacman": ".pkg.tar.zst, .pkg.tar.xz 또는 .pkg.tar.gz 패키지와 선택 사항인 .sig 서명 파일을 업로드합니다.",
+  "upload.hint.xbps": ".xbps 패키지를 업로드합니다. 저장소 인덱스와 패키지 서명은 자동으로 생성됩니다.",
   "upload.pacman.arch": "아키텍처 디렉터리",
   "upload.pacman.archHint": "\"any\" 패키지와 파일 이름에 아키텍처가 없는 파일에 사용됩니다.",
   "upload.hint.rpm": ".rpm 패키지를 업로드합니다.",

@@ -86,6 +86,7 @@
   "upload.apk.invalid": "Letras, dígitos, puntos, guiones y guiones bajos; empieza por letra o dígito (hasta 64 caracteres).",
   "upload.hint.deb": "Sube paquetes .deb.",
   "upload.hint.pacman": "Sube paquetes .pkg.tar.zst, .pkg.tar.xz o .pkg.tar.gz y archivos de firma .sig opcionales.",
+  "upload.hint.xbps": "Sube paquetes .xbps. El índice del repositorio y las firmas de los paquetes se generan.",
   "upload.pacman.arch": "Directorio de arquitectura",
   "upload.pacman.archHint": "Se usa para paquetes «any» y para archivos cuyo nombre no indica la arquitectura.",
   "upload.hint.rpm": "Sube paquetes .rpm.",

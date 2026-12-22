@@ -112,6 +112,13 @@ var credentials = map[string]map[string]Credential{ //nolint:gochecknoglobals //
 			Note:  "A private repository: the credential goes in the repository URL; publishing uses a Bearer header.",
 		},
 	},
+	"xbps": {
+		"xbps": {
+			Env:   []string{token},
+			Files: []string{"/etc/xbps.d/*.conf"},
+			Note:  "A private repository: the credential goes in the repository URL; publishing uses a Bearer header.",
+		},
+	},
 	"cargo": {
 		"cargo": {
 			Env:   []string{"CARGO_REGISTRIES_<NAME>_TOKEN"},

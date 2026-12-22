@@ -73,6 +73,7 @@ type PostgresDB struct {
 	*RPMStore
 	*APKStore
 	*PacmanStore
+	*XbpsStore
 	*MavenStore
 	*NPMStore
 	*TerraformStore
@@ -153,6 +154,7 @@ func newPostgresDB(c *core) *PostgresDB {
 		RPMStore:               &RPMStore{core: c},
 		APKStore:               &APKStore{core: c},
 		PacmanStore:            &PacmanStore{core: c},
+		XbpsStore:              &XbpsStore{core: c},
 		MavenStore:             &MavenStore{core: c},
 		NPMStore:               &NPMStore{core: c},
 		TerraformStore:         &TerraformStore{core: c},

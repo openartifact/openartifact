@@ -86,6 +86,7 @@
   "upload.apk.invalid": "字母、数字、点、连字符和下划线；以字母或数字开头（最多 64 个字符）。",
   "upload.hint.deb": "上传 .deb 软件包。",
   "upload.hint.pacman": "上传 .pkg.tar.zst、.pkg.tar.xz 或 .pkg.tar.gz 软件包以及可选的 .sig 签名文件。",
+  "upload.hint.xbps": "上传 .xbps 软件包。仓库索引和软件包签名会自动生成。",
   "upload.pacman.arch": "架构目录",
   "upload.pacman.archHint": "用于“any”软件包以及文件名中不含架构的文件。",
   "upload.hint.rpm": "上传 .rpm 软件包。",

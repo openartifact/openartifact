@@ -20,7 +20,7 @@ Start here:
 Replace `HOST` with your server (for example `http://localhost:8080`) and `REPO` with the repository name (`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$`).
 
 - Every repository is served under `/repos/REPO/...`.
-- CRAN, Eclipse p2, Git LFS, Ivy, Maven, Pub, raw, sbt and Swift are served under a format prefix: `/repos/cran/REPO`, `/repos/gitlfs/REPO`, `/repos/ivy/REPO`, `/repos/maven/REPO`, `/repos/p2/REPO`, `/repos/pub/REPO`, `/repos/raw/REPO`, `/repos/sbt/REPO`, `/repos/swift/REPO`. Repositories named like these prefixes are not reachable by the generic URL.
+- CRAN, Eclipse p2, Git LFS, Ivy, Maven, Pub, raw, sbt, Swift and xbps are served under a format prefix: `/repos/cran/REPO`, `/repos/gitlfs/REPO`, `/repos/ivy/REPO`, `/repos/maven/REPO`, `/repos/p2/REPO`, `/repos/pub/REPO`, `/repos/raw/REPO`, `/repos/sbt/REPO`, `/repos/swift/REPO`, `/repos/xbps/REPO`. Repositories named like these prefixes are not reachable by the generic URL.
 - Docker / OCI is the exception: the registry API is at `HOST/v2/`, and the first path segment after `/v2/` is the repository name ([details](docker.md)).
 - `BASE_URL` (`baseUrl`) is optional for package clients. Set it when the server sits behind a proxy that does not forward the original host.
   - Helm, PyPI and Terraform metadata use relative references and need no host.
@@ -61,6 +61,7 @@ Replace `HOST` with your server (for example `http://localhost:8080`) and `REPO`
 | RubyGems | `rubygems` | `HOST/repos/REPO/` | hosted, proxy, group | `gem push` (`POST /api/v1/gems`) | [rubygems](rubygems.md) |
 | sbt | `sbt` | `HOST/repos/sbt/REPO` | hosted, proxy, group | `PUT` per file (`sbt publish`) | [ivy-sbt](ivy-sbt.md) |
 | Swift | `swift` | `HOST/repos/swift/REPO` (Swift Package Registry, ids `scope.name`) | hosted, proxy, group (a proxy needs an `upstream_url`) | `swift package-registry publish` (`PUT /repos/swift/REPO/<scope>/<name>/<version>`) | [swift](swift.md) |
+| Void Linux (xbps) | `xbps` | `HOST/repos/xbps/REPO` (`<arch>-repodata`, packages, `.sig2`) | hosted, proxy | `PUT <pkgver>.<arch>.xbps` (`curl -T`) | [xbps](xbps.md) |
 | Terraform / OpenTofu | `terraform` | registry host `HOST`, source `HOST/REPO/...` (discovery at `/.well-known/terraform.json`) | hosted, proxy, group | `PUT /_api/modules/MODULE/SYSTEM/VERSION`, `PUT /_api/providers/TYPE/VERSION/OS/ARCH` (relative to `HOST/repos/REPO`) | [terraform](terraform.md) |
 
 ## Upload from the web UI
@@ -78,6 +79,7 @@ The *Upload* button on a hosted repository (users with write permission) sends t
 | Composer | `vendor/name` and version | nothing |
 | Terraform | module or provider; module name, system and version | provider type, version, OS and arch from `terraform-provider-TYPE_VERSION_OS_ARCH.zip` |
 | Go | none | module path and version from the first entry of the module zip |
+| xbps | none | name, version and architecture from `props.plist` of the package |
 | APK, Debian, RPM, pacman | branch/repo/arch (apk), architecture (pacman) | the package |
 
 Not available in the browser:
@@ -94,7 +96,7 @@ Debian and RPM have no upload route under `/repos/REPO/`. Upload them through th
 
 ## Proxy and group repositories
 
-Every format in the matrix but Git LFS can be a proxy repository, and every format but CocoaPods, Eclipse p2 and Git LFS a group; Hugging Face exists only as proxy and group, CocoaPods and Eclipse p2 only as proxy, Git LFS only as hosted. Proxy and group repositories are read-only: writes answer `405`. Each format page has a Proxy and a Group section with the format-specific behaviour.
+Every format in the matrix but Git LFS can be a proxy repository, and every format but CocoaPods, Eclipse p2, Git LFS and xbps a group; Hugging Face exists only as proxy and group, CocoaPods and Eclipse p2 only as proxy, Git LFS only as hosted; xbps has no group. Proxy and group repositories are read-only: writes answer `405`. Each format page has a Proxy and a Group section with the format-specific behaviour.
 
 ## Authentication
 

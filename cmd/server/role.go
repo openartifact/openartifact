@@ -74,7 +74,7 @@ func (a *app) setupWorkRequests() {
 func (a *app) linkRegens() {
 	w := &a.workers
 
-	remotes := []worker.RegenRemote{w.rpm, w.deb, w.pacman, w.apk, w.groupMeta, w.maven, w.npm}
+	remotes := []worker.RegenRemote{w.rpm, w.deb, w.pacman, w.apk, w.xbps, w.groupMeta, w.maven, w.npm}
 
 	for _, r := range remotes {
 		if w.requests == nil {

@@ -1296,7 +1296,8 @@
               "rubygems",
               "sbt",
               "swift",
-              "terraform"
+              "terraform",
+              "xbps"
             ],
             "description": "Package format"
           },
@@ -7707,7 +7708,8 @@
               "deb_package",
               "gitlfs_object",
               "cran_package",
-              "swift_release"
+              "swift_release",
+              "xbps_package"
             ]
           },
           "repository_id": {
@@ -10016,7 +10018,8 @@
                 "rubygems",
                 "sbt",
                 "swift",
-                "terraform"
+                "terraform",
+                "xbps"
               ]
             }
           },
@@ -10206,7 +10209,8 @@
                       "rubygems",
                       "sbt",
                       "swift",
-                      "terraform"
+                      "terraform",
+                      "xbps"
                     ]
                   },
                   "description": {

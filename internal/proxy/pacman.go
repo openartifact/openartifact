@@ -42,14 +42,20 @@ func isPacmanDatabase(key string) bool {
 	return false
 }
 
-// pacmanNotModified answers a database request of pacman. pacman stores the
-// Last-Modified of a database as the mtime of its copy and asks for it again
-// with If-Modified-Since, so a database the proxy has not refreshed since is
-// answered with 304 instead of its megabytes. The time is the one the entry was
-// last stored or revalidated, never older than the upstream copy it holds, and
-// a refresh always moves it forward. It reports whether the request is answered.
+// pacmanNotModified answers a database request of pacman: see answerNotModified.
 func pacmanNotModified(w http.ResponseWriter, r *http.Request, entry *models.ProxyCacheEntry, key string) bool {
-	if !isPacmanDatabase(key) || entry.UpdatedAt.IsZero() {
+	return isPacmanDatabase(key) && answerNotModified(w, r, entry)
+}
+
+// answerNotModified answers a request for an index with 304 when the client's
+// copy is as new as the proxy's. pacman and xbps-install store the Last-Modified
+// of an index as the mtime of their copy and ask for it again with
+// If-Modified-Since, so an index the proxy has not refreshed since is answered
+// with 304 instead of its megabytes. The time is the one the entry was last
+// stored or revalidated, never older than the upstream copy it holds, and a
+// refresh always moves it forward. It reports whether the request is answered.
+func answerNotModified(w http.ResponseWriter, r *http.Request, entry *models.ProxyCacheEntry) bool {
+	if entry.UpdatedAt.IsZero() {
 		return false
 	}
 

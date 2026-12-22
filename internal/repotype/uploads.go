@@ -134,6 +134,9 @@ var (
 		// swift package-registry login: a credential check, nothing is stored.
 		notUpload("/repos/swift/{name}/login"),
 	}
+	xbpsUploads = []UploadRoute{
+		counted("/repos/xbps/{name}/{file}", http.MethodPut),
+	}
 	terraformUploads = []UploadRoute{
 		counted("/repos/{name}/_api/modules/{mod}/{system}/{version}", http.MethodPut),
 		counted("/repos/{name}/_api/providers/{type}/{version}/{os}/{arch}", http.MethodPut),

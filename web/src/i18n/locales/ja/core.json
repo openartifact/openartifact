@@ -86,6 +86,7 @@
   "upload.apk.invalid": "英数字、ドット、ハイフン、アンダースコアが使えます。英数字で始め、64 文字以内にしてください。",
   "upload.hint.deb": ".deb パッケージをアップロードします。",
   "upload.hint.pacman": "*.pkg.tar.zst、*.pkg.tar.xz、*.pkg.tar.gz のパッケージと、任意の .sig 署名ファイルをアップロードします。",
+  "upload.hint.xbps": ".xbps パッケージをアップロードします。リポジトリのインデックスとパッケージの署名は自動生成されます。",
   "upload.pacman.arch": "アーキテクチャのディレクトリ",
   "upload.pacman.archHint": "「any」パッケージと、ファイル名にアーキテクチャを含まないファイルに使用されます。",
   "upload.hint.rpm": ".rpm パッケージをアップロードします。",

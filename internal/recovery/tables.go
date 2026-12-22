@@ -235,8 +235,9 @@ var NotJournaled = map[string]string{
 		"its permission targets and assignments on its next reconcile",
 	"quay_robots": "Quay API facade robot accounts and their sealed tokens; the image-controller recreates them " +
 		"and the service account behind them on its next reconcile",
-	"quay_teams":       "Quay API facade teams and the groups behind them; recreated by the image-controller",
-	"apk_signing_keys": "holds the encrypted private key of the repository index; a secret outside the journal",
+	"quay_teams":        "Quay API facade teams and the groups behind them; recreated by the image-controller",
+	"xbps_signing_keys": "holds the encrypted private key of the repository index; a secret outside the journal",
+	"apk_signing_keys":  "holds the encrypted private key of the repository index; a secret outside the journal",
 	"nix_pending_nars": "staging of NAR files that await their narinfo; swept by the cleanup worker. A rebuilt " +
 		"instance loses the row, the NAR blob becomes an orphan the blob GC collects, and the narinfo PUT of an " +
 		"interrupted push answers 409 until the client uploads the NAR again",

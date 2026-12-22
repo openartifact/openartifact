@@ -1246,7 +1246,7 @@ type RepoStatsDirty struct {
 type Repository struct {
 	ID   string `db:"id" json:"id"`
 	Name string `db:"name" json:"name"`
-	// Package format: rpm, deb, maven, npm, docker, helm, pypi, nuget, go, cargo, composer, rubygems, raw, conda, conan, ivy, sbt, terraform, apk, pacman, nix, ansible, huggingface, cocoapods, cran, gitlfs, p2, pub, swift. Constrained by chk_repo_format.
+	// Package format: rpm, deb, maven, npm, docker, helm, pypi, nuget, go, cargo, composer, rubygems, raw, conda, conan, ivy, sbt, terraform, apk, pacman, nix, ansible, huggingface, cocoapods, cran, gitlfs, p2, pub, swift, xbps. Constrained by chk_repo_format.
 	Format      string    `db:"format" json:"format"`
 	Description *string   `db:"description" json:"description"`
 	CreatedAt   time.Time `db:"created_at" json:"created_at"`
@@ -1657,4 +1657,15 @@ type WorkerRequest struct {
 	RequestedAt time.Time `db:"requested_at" json:"requested_at"`
 	// While in the future, a worker holds the request; a worker that died leaves it to expire and another takes it over. Null: unclaimed.
 	ClaimedUntil *time.Time `db:"claimed_until" json:"claimed_until"`
+}
+
+// XBPS repository package signing keys; private_key is sealed with internal/crypto.
+type XbpsSigningKey struct {
+	RepositoryID string    `db:"repository_id" json:"repository_id"`
+	Fingerprint  string    `db:"fingerprint" json:"fingerprint"`
+	PublicKey    string    `db:"public_key" json:"public_key"`
+	PrivateKey   []byte    `db:"private_key" json:"private_key"`
+	CreatedBy    string    `db:"created_by" json:"created_by"`
+	CreatedAt    time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt    time.Time `db:"updated_at" json:"updated_at"`
 }

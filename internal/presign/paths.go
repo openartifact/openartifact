@@ -126,6 +126,9 @@ func PacmanBlobPath(rel string) bool {
 	return strings.Contains(base, ".pkg.tar") && !strings.HasSuffix(base, ".sig")
 }
 
+// XbpsBlobPath accepts package files, not their signatures or the indexes.
+func XbpsBlobPath(rel string) bool { return strings.HasSuffix(path.Base(rel), ".xbps") }
+
 // PyPIBlobPath accepts distribution files only; the PEP 658 .metadata siblings
 // and the simple index pages are streamed.
 func PyPIBlobPath(rel string) bool {

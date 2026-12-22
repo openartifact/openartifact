@@ -36,6 +36,7 @@ export const BASE_TEMPLATES: Readonly<Record<string, string>> = {
   raw: '{{origin}}/repos/raw/{{esc}}',
   sbt: '{{origin}}/repos/sbt/{{esc}}',
   swift: '{{origin}}/repos/swift/{{esc}}',
+  xbps: '{{origin}}/repos/xbps/{{esc}}',
 }
 
 /** Snippets of a format the registry does not know: the bare repository URL. */
@@ -436,6 +437,21 @@ export const CLIENT_SETUP: Readonly<Record<string, ClientSetupVariants>> = {
         client: 'OpenTofu',
         configure: '# terraform and tofu need HTTPS and a hostname with a dot\n# ~/.tofurc\ncredentials "{{host}}" {\n  token = "<TOKEN>"\n}\n\n# modules from this repository\nmodule "x" {\n  source  = "{{host}}/{{repo}}/NAME/SYSTEM"\n  version = "1.0.0"\n}\n\n# provider\nterraform {\n  required_providers {\n    TYPE = {\n      source  = "{{host}}/{{repo}}/TYPE"\n      version = "1.0.0"\n    }\n  }\n}',
         publish: '# module archive (.tar.gz or .zip)\ncurl -X PUT -H "Authorization: Bearer <TOKEN>" --data-binary @module.tar.gz {{base}}/_api/modules/NAME/SYSTEM/1.0.0\n\n# provider zip, one per platform\ncurl -X PUT -H "Authorization: Bearer <TOKEN>" --data-binary @provider.zip {{base}}/_api/providers/TYPE/1.0.0/linux/amd64',
+      },
+    ],
+  },
+  xbps: {
+    hosted: [
+      {
+        client: 'xbps',
+        configure: '# private repository: the credentials in the URL are sent by xbps-install\necho "repository={{authBase}}" > /etc/xbps.d/10-openartifact-{{repo}}.conf\nxbps-install -S    # asks once to trust the repository key; -y accepts it unattended\nxbps-install PACKAGE',
+        publish: 'curl -H "Authorization: Bearer <TOKEN>" -T NAME-1.0_1.x86_64.xbps {{base}}/NAME-1.0_1.x86_64.xbps',
+      },
+    ],
+    proxy: [
+      {
+        client: 'xbps',
+        configure: '# private repository: the credentials in the URL are sent by xbps-install\necho "repository={{authBase}}" > /etc/xbps.d/10-openartifact-{{repo}}.conf\n# the mirror\'s own signatures are kept: Void\'s keys are already installed in official images\nxbps-install -S\nxbps-install PACKAGE',
       },
     ],
   },

@@ -122,7 +122,7 @@ func TestRemovalRefreshesGeneratedMetadata(t *testing.T) {
 	t.Parallel()
 
 	// Formats whose Removed hook acts on a worker, with the worker they use.
-	acting := map[string]bool{"apk": true, "deb": true, "maven": true, "pacman": true, "rpm": true, "docker": true}
+	acting := map[string]bool{"apk": true, "deb": true, "maven": true, "pacman": true, "rpm": true, "xbps": true, "docker": true}
 
 	for _, f := range plugin.All() {
 		t.Run(f.Name(), func(t *testing.T) {

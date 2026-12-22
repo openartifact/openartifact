@@ -5,7 +5,9 @@
 package worker
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"sort"
 
@@ -234,4 +236,88 @@ func queryMetadataSums(ctx context.Context, tx sq.Transaction, who, table, query
 	}
 
 	return old, nil
+}
+
+// generatedMetadataStore is the part of the database publishGenerated needs.
+type generatedMetadataStore interface {
+	metadataBlobsStore
+	BeginTx(ctx context.Context) (sq.Transaction, error)
+}
+
+// publishGenerated makes blobs (by repository_metadata path) the generated
+// metadata of a repository: it stores the changed blobs, points the
+// repository_metadata rows at them, drops the rows of paths that are no longer
+// generated and reclaims the superseded blobs. listOld is a query over
+// repository_metadata, with the repository id as $1, selecting (path,
+// blob_sha256) of the rows this generation owns. who labels errors and logs.
+func publishGenerated(
+	ctx context.Context,
+	db generatedMetadataStore,
+	store storage.BlobStore,
+	log *logger.Logger,
+	who, format, repoID, listOld string,
+	blobs map[string][]byte,
+) error {
+	tx, err := db.BeginTx(ctx)
+	if err != nil {
+		return fmt.Errorf("%s: begin tx: %w", who, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	oldSHA, oldSize, err := snapshotMetadata(ctx, tx, who, func() (map[string]string, error) {
+		return queryMetadataSums(ctx, tx, who, "repo_metadata", listOld, repoID)
+	})
+	if err != nil {
+		return err
+	}
+
+	attrs := func(path, sum string) map[string]string {
+		return map[string]string{"path": path, "format": format, "repo_id": repoID, "sha256": sum}
+	}
+
+	newSHA := make(map[string]string, len(blobs))
+	changed := make(map[string][]byte, len(blobs))
+
+	for path, data := range blobs {
+		sum := fmt.Sprintf("%x", sha256.Sum256(data))
+		newSHA[path] = sum
+
+		if oldSHA[path] == sum {
+			continue
+		}
+
+		changed[path] = data
+
+		if _, err := store.Put(ctx, bytes.NewReader(data), attrs(path, sum)); err != nil {
+			return fmt.Errorf("%s: storing blob %s: %w", who, path, err)
+		}
+
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO repository_metadata (id, repository_id, path, blob_sha256, blob_size, last_generated)
+			VALUES (gen_random_uuid(), $1, $2, $3, $4, now())
+			ON CONFLICT (repository_id, path) DO UPDATE
+			SET blob_sha256 = $3, blob_size = $4, last_generated = now()
+		`, repoID, path, sum, int64(len(data))); err != nil {
+			return fmt.Errorf("%s: updating repo_metadata for %s: %w", who, path, err)
+		}
+	}
+
+	stalePaths, reclaim := supersededMetadata(oldSHA, newSHA)
+
+	for _, path := range stalePaths {
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM repository_metadata WHERE repository_id = $1 AND path = $2`, repoID, path); err != nil {
+			return fmt.Errorf("%s: deleting stale repo_metadata %s: %w", who, path, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("%s: commit: %w", who, err)
+	}
+
+	blobStoreRefs := metadataBlobs{db: db, store: store, log: log, who: who}
+	blobStoreRefs.ensure(ctx, repoID, changed, newSHA, attrs)
+	blobStoreRefs.reclaim(ctx, reclaim, oldSize)
+
+	return nil
 }

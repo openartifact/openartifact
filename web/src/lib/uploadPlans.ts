@@ -132,6 +132,12 @@ const PLANS: Record<string, UploadPlan> = {
     order: pacmanUploadOrder,
     request: (repo, file, v) => ({ url: pacmanUploadUrl(repo, file.name, v.arch.trim() || PACMAN_DEFAULT_ARCH), method: 'PUT', mode: 'raw' }),
   },
+  xbps: {
+    hint: 'upload.hint.xbps',
+    accept: '.xbps',
+    fields: [],
+    request: (repo, file) => ({ url: `/repos/xbps/${enc(repo)}/${enc(file.name)}`, method: 'PUT', mode: 'raw' }),
+  },
   raw: {
     hint: 'upload.hint.raw',
     fields: [{ key: 'dir', label: 'upload.raw.dir', hint: 'upload.raw.dirHint', placeholder: 'releases/1.0', value: '', optional: true, invalid: 'upload.raw.dirInvalid', valid: validDirectory }],
