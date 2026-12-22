@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 11eb3dd40164ea682933b23490a7185a3820c5c185bebe864fec85bbe2a71493 -->
+<!-- English source sha256: 4b31a5e32f5433f54ab4903fb3e0a17798bb49f26d0ecc7c531acd3d54597501 -->
 
 # 安装
 
@@ -348,13 +348,13 @@ cp openartifact.example.yaml openartifact.yaml   # edit database.*, baseUrl, sto
 
 ```sh
 # Debian 12/13
-sudo apt install ./openartifact_0.30.0_amd64.deb ./oa_0.30.0_amd64.deb
+sudo apt install ./openartifact_0.31.0_amd64.deb ./oa_0.31.0_amd64.deb
 
 # Fedora / RHEL / CentOS
-sudo dnf install ./openartifact-0.30.0-1.x86_64.rpm ./oa-0.30.0-1.x86_64.rpm
+sudo dnf install ./openartifact-0.31.0-1.x86_64.rpm ./oa-0.31.0-1.x86_64.rpm
 
 # openSUSE
-sudo zypper install ./openartifact-0.30.0-1.x86_64.rpm ./oa-0.30.0-1.x86_64.rpm
+sudo zypper install ./openartifact-0.31.0-1.x86_64.rpm ./oa-0.31.0-1.x86_64.rpm
 ```
 
 服务端软件包创建系统用户 `openartifact`、`/var/lib` 下的状态目录、systemd unit `/usr/lib/systemd/system/openartifact.service`,以及配置 `/etc/openartifact/openartifact.yaml`(conffile:升级会保留你的修改;由于它存放数据库密码,只有 root 和 `openartifact` 用户组可读)。首次安装时它还会把 `OPENARTIFACT_SECRET_KEY` 生成到 `/etc/openartifact/openartifact.env`,由 systemd unit 加载。该密钥加密静态存储的上游密码、Webhook 机密和签名密钥:请备份该文件且绝不更改(见[升级](upgrading.md#必须保留的机密));卸载软件包会保留它。其他环境变量覆盖也可以放进同一个文件。完成安装:
