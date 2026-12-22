@@ -637,8 +637,12 @@ func (w *GroupMetadataWorker) freshSince(ctx context.Context, grp *models.Reposi
 		return false
 	}
 
+	// A generation that added one distribution (markDistAdded) advances
+	// generated_at but leaves the group stale: it did not refresh the rest.
 	if hint == "" {
-		return true
+		st, err := w.db.GetGroupMetadataState(ctx, grp.ID)
+
+		return err == nil && st != nil && !st.Stale
 	}
 
 	meta, err := w.db.GetRepoMetadataByPath(ctx, grp.ID, groupAnchor(grp.Format, hint))
@@ -759,7 +763,7 @@ func (w *GroupMetadataWorker) run(
 func (j *groupJob) build(ctx context.Context, st *models.GroupMetadataState, hint string, dists, known []string) error {
 	switch j.group.Format {
 	case "deb":
-		if j.scope == "" && st.GeneratedAt != nil && hint != "" && !slices.Contains(known, hint) {
+		if j.scope == "" && st.GeneratedAt != nil && hint != "" && !slices.Contains(known, hint) && j.publishedKeyIsCurrent(ctx) {
 			if err := j.pinPublishedOwners(ctx); err != nil {
 				return err
 			}

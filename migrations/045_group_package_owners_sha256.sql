@@ -14,4 +14,21 @@ SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE public.group_package_owners ADD COLUMN sha256 text;
 
+-- A worker of the previous release moves a path to another member without
+-- knowing the column: the checksum then describes the old member's file, so a
+-- member change that does not write a checksum clears it.
+CREATE FUNCTION public.group_package_owners_clear_sha256() RETURNS trigger
+    LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.member_repo_id IS DISTINCT FROM OLD.member_repo_id AND NEW.sha256 IS NOT DISTINCT FROM OLD.sha256 THEN
+        NEW.sha256 := NULL;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER group_package_owners_clear_sha256
+    BEFORE UPDATE OF member_repo_id ON public.group_package_owners
+    FOR EACH ROW EXECUTE FUNCTION public.group_package_owners_clear_sha256();
+
 COMMENT ON COLUMN public.group_package_owners.sha256 IS 'SHA-256 the published group index lists for the file; NULL when written before the column existed';

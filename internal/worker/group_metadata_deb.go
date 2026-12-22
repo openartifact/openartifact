@@ -333,6 +333,31 @@ func (j *groupJob) addDebDist(ctx context.Context, dist string) error {
 	return nil
 }
 
+// publishedKeyIsCurrent reports whether the public.key the group publishes is
+// the key that signs now. Adding one distribution keeps the other
+// distributions' Release files as they were signed; after a key change they
+// must be signed again, by a full generation, so that public.key verifies them
+// all.
+func (j *groupJob) publishedKeyIsCurrent(ctx context.Context) bool {
+	meta, err := j.w.db.GetRepoMetadataByPath(ctx, j.group.ID, "public.key")
+	if err != nil {
+		return false
+	}
+
+	if j.signer == nil {
+		return meta == nil
+	}
+
+	key, err := j.signer.PublicKey()
+	if err != nil || meta == nil {
+		return false
+	}
+
+	sum := sha256.Sum256(key)
+
+	return meta.BlobSHA256 == hex.EncodeToString(sum[:])
+}
+
 // addPublicKey publishes the signing key clients import to verify the group.
 func (j *groupJob) addPublicKey() {
 	if j.signer == nil {

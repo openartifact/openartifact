@@ -336,3 +336,104 @@ func debListingOf(t *testing.T, md map[string][]byte, dist string) []packageRow 
 
 	return rows
 }
+
+// TestGroupDebAddedDistributionGuards: a distribution is added alone only
+// while that cannot publish something inconsistent, and an addition does not
+// pass for the full regeneration a waiter asked for.
+func TestGroupDebAddedDistributionGuards(t *testing.T) {
+	f := newGroupFixture(t)
+	ctx := context.Background()
+
+	a := f.repo("deb-a", "deb", "proxy")
+	b := f.repo("deb-b", "deb", "proxy")
+	grp := f.repo("deb-group", "deb", "group", a.ID, b.ID)
+
+	opener := &recordingOpener{up: mergeUpstreams(
+		upstreamDebDist(t, a.ID, "bookworm", "foo 1.0 "+shaA),
+		upstreamDebDist(t, a.ID, "trixie", "baz 3.0 "+shaA),
+		upstreamDebDist(t, a.ID, "noble", "baz 3.0 "+shaA),
+	)}
+
+	signer, _ := pacmanSigner(t)
+
+	w := NewGroupMetadataWorker(f.pg, f.blobs, opener, nil, fixedResolver{signer}, testLogger(t))
+	t.Cleanup(w.Stop)
+
+	if err := w.Generate(ctx, grp.ID, "bookworm", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	db := f.pg.GetDB()
+
+	// A worker of the previous release moves a path to another member without
+	// writing the checksum: the stale checksum is cleared. A writer that knows
+	// the column keeps the one it writes.
+	if _, err := db.ExecContext(
+		ctx,
+		`UPDATE group_package_owners SET member_repo_id = $2 WHERE group_repo_id = $1`,
+		grp.ID,
+		b.ID,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := f.ownerSHA(grp.ID, fooPath); got != "" {
+		t.Errorf("checksum after a member change without one = %q, want cleared", got)
+	}
+
+	if _, err := db.ExecContext(ctx, `UPDATE group_package_owners SET member_repo_id = $2, sha256 = $3 WHERE group_repo_id = $1`,
+		grp.ID, a.ID, shaA); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := f.ownerSHA(grp.ID, fooPath); got != shaA {
+		t.Errorf("checksum written with the member change = %q, want kept", got)
+	}
+
+	// The addition leaves the group stale: a full regeneration that waited for
+	// it must not take it for its own.
+	before := time.Now()
+
+	if err := f.pg.MarkGroupMetadataStale(ctx, grp.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := w.Generate(ctx, grp.ID, "trixie", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if w.freshSince(ctx, grp, "", "", before) {
+		t.Error("a distribution addition passed for a full regeneration")
+	}
+
+	// After a signing key change, the published distributions must be signed
+	// again: adding one regenerates them all.
+	if _, err := db.ExecContext(ctx, `UPDATE repository_metadata SET blob_sha256 = $2 WHERE repository_id = $1 AND path = 'public.key'`,
+		grp.ID, shaB); err != nil {
+		t.Fatal(err)
+	}
+
+	opener.reset()
+
+	if err := w.Generate(ctx, grp.ID, "noble", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if !opener.read("dists/bookworm/") {
+		t.Error("after a key change, adding noble did not regenerate bookworm")
+	}
+}
+
+// ownerSHA is the stored checksum of path in the group, "" when NULL.
+func (f *groupFixture) ownerSHA(groupID, path string) string {
+	f.t.Helper()
+
+	var sum string
+	if err := f.pg.GetDB().QueryRowContext(context.Background(),
+		`SELECT COALESCE(sha256, '') FROM group_package_owners WHERE group_repo_id = $1 AND path = $2`, groupID, path).
+		Scan(&sum); err != nil {
+		f.t.Fatal(err)
+	}
+
+	return sum
+}
