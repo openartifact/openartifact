@@ -401,9 +401,12 @@ func (b *availabilityBatch) advance(i int, need cacheNeed) {
 		}
 
 		// A format that refuses a curated version from the request path answers
-		// 403 whether or not it has the version: the hold decides here, without
-		// the cached metadata.
-		if hold, held := b.pathCurationHold(m, q); held {
+		// 403 whether or not it has the version. A block rule holds every
+		// spelling of the version, so it decides here without the cached
+		// metadata; an allowlist that does not list this spelling may still list
+		// the one the metadata uses, so that hold waits for the lookup below.
+		hold, pathHeld := b.pathCurationHold(m, q)
+		if pathHeld && hold.Rule != nil {
 			b.decideCurated(i, m, hold)
 			return
 		}
@@ -416,8 +419,15 @@ func (b *availabilityBatch) advance(i int, need cacheNeed) {
 			return
 		}
 
+		// A version the cached metadata lists is judged as it spells it, as the
+		// proxy does when it serves the files and as the single check does.
 		if listed, has := cv.versions[proxy.VersionKey(m.Format, q.Version)]; has {
 			b.decideProxy(i, m, listed)
+			return
+		}
+
+		if pathHeld {
+			b.decideCurated(i, m, hold)
 			return
 		}
 

@@ -27,6 +27,9 @@ type fakePackagist struct {
 	files    map[string]string // dist path -> bytes
 	shasum   map[string]string // version -> shasum published ("" = none)
 	zipball  bool              // serve the dist of 1.0.0 as a redirect, like GitHub
+	// spellings are further releases listed in the release document, each
+	// with its own dist ("lib <spelling> bytes").
+	spellings []string
 }
 
 func newFakePackagist(t *testing.T) *fakePackagist {
@@ -89,6 +92,11 @@ func (p *fakePackagist) handler(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/p2/acme/lib.json":
 		versions = []pkgcomposer.Version{p.version("1.1.0", "1.1.0.0"), p.version("1.0.0", "1.0.0.0")}
+
+		for _, v := range p.spellings {
+			normalized, _ := pkgcomposer.Normalize(v)
+			versions = append(versions, p.version(v, normalized))
+		}
 	case "/p2/acme/lib~dev.json":
 		versions = []pkgcomposer.Version{p.version("dev-main", "dev-main")}
 	default:

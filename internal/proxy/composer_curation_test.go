@@ -118,6 +118,56 @@ func TestComposerCuration_MetadataAndDistFollowTheRules(t *testing.T) {
 	}
 }
 
+// Composer reads "v1.1.0", "1.1" and "1.1.0.0" as the version "1.1.0", and
+// ignores build metadata: a rule for one version holds every spelling of it,
+// in the document and at the dist, whichever spelling the rule uses.
+func TestComposerCuration_EverySpellingOfACuratedVersionIsHeld(t *testing.T) {
+	spellings := []string{"v1.1.0", "V1.1.0", "1.1", "1.1.0.0", "1.1.0+build1"}
+
+	for _, tc := range []struct {
+		name  string
+		mode  string
+		rules []curation.Rule
+	}{
+		{"denylist", curation.ModeDenylist, []curation.Rule{blockRule("acme/lib", "1.1.0")}},
+		{"denylist, rule in another spelling", curation.ModeDenylist, []curation.Rule{blockRule("acme/lib", "v1.1")}},
+		{"denylist, glob", curation.ModeDenylist, []curation.Rule{blockRule("acme/lib", "1.1.*")}},
+		{"allowlist, block beats a broader allow", curation.ModeAllowlist,
+			[]curation.Rule{allowRule("acme/lib", ""), blockRule("acme/lib", "1.1.0")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newFakePackagist(t)
+			p.spellings = spellings
+
+			for _, v := range spellings {
+				p.files["/zip/"+v] = "lib " + v + " bytes"
+				p.shasum[v] = ""
+			}
+
+			f := composerFixture(t, p)
+			f.useCuration(tc.mode, tc.rules...)
+
+			if got := composerServedVersions(t, f); !slices.Equal(got, []string{"1.0.0"}) {
+				t.Errorf("versions = %v, want only 1.0.0", got)
+			}
+
+			for _, v := range append([]string{"1.1.0"}, spellings...) {
+				if w := f.do(http.MethodGet, composerDist(p, v)); w.Code != http.StatusForbidden {
+					t.Errorf("dist %s = %d %q, want 403", v, w.Code, w.Body.String())
+				}
+			}
+
+			if w := f.do(http.MethodGet, composerDist(p, "1.0.0")); w.Code != http.StatusOK {
+				t.Errorf("dist 1.0.0 = %d, want 200", w.Code)
+			}
+
+			if n := p.distHits.Load(); n != 1 {
+				t.Errorf("dist host hits = %d, want 1 (1.0.0 only)", n)
+			}
+		})
+	}
+}
+
 func TestComposerCuration_RefusedDistNamesTheReasonAndIsNeverFetched(t *testing.T) {
 	p := newFakePackagist(t)
 	f := composerFixture(t, p)

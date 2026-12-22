@@ -330,6 +330,19 @@ var ComposerHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 	Published:   (*Service).composerPublished,
 	Versions:    (*Service).composerVersions,
 	PackageKeys: (*Service).composerPackageKeys,
+	VersionKey:  composerVersionKey,
+}
+
+// composerVersionKey is the form Composer compares a version in
+// (pkgcomposer.Normalize, lowercased), so "1.1.0" in a lockfile finds the
+// "v1.1.0" the p2 document spells; a string Composer cannot normalize stays as
+// it is.
+func composerVersionKey(version string) string {
+	if n, err := pkgcomposer.Normalize(version); err == nil {
+		return strings.ToLower(n)
+	}
+
+	return version
 }
 
 // composerPublished dates version of the package name from the cached p2

@@ -783,3 +783,36 @@ func TestAvailabilitySingleAndBatchAgreeOnPyPISpellings(t *testing.T) {
 		t.Error("0.7.0 is held")
 	}
 }
+
+// TestAvailabilitySingleAndBatchAgreeOnComposerSpellings: an allowlist glob
+// written against the p2 spelling ("v1.*") admits the version a lockfile names
+// normalized ("1.1.0") in both checks, as the proxy serves it; a version the
+// allowlist does not reach is held in both, and a block rule holds every
+// spelling without the cached document.
+func TestAvailabilitySingleAndBatchAgreeOnComposerSpellings(t *testing.T) {
+	day := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	php := &models.Repository{ID: "p-c", Name: "php-proxy", Format: "composer", RepoType: "proxy", CurationMode: "allowlist"}
+	st := &batchStore{rules: map[string][]curation.Rule{php.ID: {
+		{ID: "a", Action: curation.ActionAllow, Package: "acme/lib", Version: "v1.*"},
+		{ID: "b", Action: curation.ActionBlock, Package: "acme/lib", Version: "1.2.0", Reason: "broken"},
+	}}}
+	cache := &batchCache{versions: map[string]map[string][]proxy.DatedVersion{php.ID: {
+		"acme/lib": {{Version: "v1.1.0", Published: day}, {Version: "v1.2.0", Published: day}, {Version: "2.0.0", Published: day}},
+	}}}
+
+	for v, held := range map[string]bool{"1.1.0": false, "v1.1.0": false, "1.2.0": true, "v1.2": true, "2.0.0": true} {
+		single, err := ExplainAvailability(context.Background(), st, cache, php, "acme/lib", v)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		batch, err := ExplainAvailabilityBatch(context.Background(), st, cache, php, q("acme/lib", v), readable)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if single.Available == held || (batch.Results[0].Status == StatusHeld) != held {
+			t.Errorf("%s: single available = %v, batch %s; want held = %v", v, single.Available, batch.Results[0].Status, held)
+		}
+	}
+}

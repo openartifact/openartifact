@@ -148,7 +148,7 @@ After the first install fills the cache, later installs are served from it, incl
 
 Rules and `min_age_hours` follow [Minimum age](../repositories/hosted-proxy-group.md#minimum-age) and [Package curation](../repositories/hosted-proxy-group.md#package-curation). The format-specific parts:
 
-- **Names.** Rules name a package as lower-case `vendor/name` and a version as the p2 document shows it (`1.2.3`, `v1.2.3`, `dev-main`).
+- **Names.** Rules name a package as lower-case `vendor/name`. A version matches in any spelling Composer reads as the same version: the rule `1.1.0` also holds `v1.1.0`, `1.1`, `1.1.0.0` and `1.1.0+build1`, and `1.1.0-rc1` matches `1.1.0-RC1` ([curation rules](../repositories/hosted-proxy-group.md#package-curation)).
 - **Minimum age date.** The server uses `time` of the version in the p2 document. A version that only inherits its `time` from the previous entry of the upstream's compact document is dated by the inherited value. A version without a `time` is not held back.
 - **Dev versions.** They are dated by `time` too. A branch with a recent commit stays hidden until that commit is old enough.
 - **Hidden version.** It leaves the p2 document. Its dist answers `403` with the reason. A cached dist is still served when only the minimum age hides it. Curation refuses it even when cached.
