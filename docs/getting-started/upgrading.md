@@ -213,7 +213,7 @@ Migrations are forward-only, so going back means restoring the backup you took b
 
 1. Stop the new version.
 2. Restore the database backup taken before the upgrade.
-3. Restore the blob store snapshot that matches that backup, if artifacts were uploaded or deleted in between.
+3. Restore the blob store snapshot that matches that backup if artifacts were uploaded or deleted in between, or if the [recovery journal](../operations/rebuild-from-storage.md) ran: it writes sidecars to the blob store. The journal is on by default.
 4. Start the older version.
 
 An older binary does not refuse a database with newer migrations, because it only checks the migrations it knows. A newer schema is not guaranteed to work with it, so do not skip the restore. See also [disaster recovery](../operations/disaster-recovery.md).
@@ -232,6 +232,7 @@ Nothing. Every existing SSO provider keeps `client_auth: client_secret` and keep
 - **Switch a provider only when every replica runs the new version.** Older versions ignore `client_auth` and send no assertion, so sign-in through a switched provider fails on them. Before you go back to an older version, set the provider to `client_secret` again. An older version that saves the provider removes the new fields.
 - **Concurrent edits of an SSO provider.** `PATCH /api/v1/admin/sso-providers/{slug}` with an `oidc_config` answers `409` when another request changed it at the same moment. Reload the provider and try again.
 - **`oa apply` creates a disabled SSO provider disabled.** It no longer enables it first.
+- **`openartifact rebuild` must be at least as new as the server that wrote the sidecars.** An older binary does not restore the rows of sidecars it cannot read and lists them as invalid or unsupported. The rebuild is merge-only, so running it again with the current binary restores the remaining rows ([#663](https://github.com/openartifact/openartifact/pull/663)).
 
 ### 0.31.0
 

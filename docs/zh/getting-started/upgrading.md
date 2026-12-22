@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: a922dbafcf2d99f5f93516a7f81d0fc415226d486a329e822f982b093e503c7c -->
+<!-- English source sha256: 8e9621b1b4d6b0f788a30cb2f59a1b7a07218fe0a821e8532433608188db9082 -->
 
 # 升级
 
@@ -214,7 +214,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 1. 停掉新版本。
 2. 恢复升级前做的数据库备份。
-3. 恢复与该备份匹配的 blob 存储快照——如果其间有制品被上传或删除。
+3. 恢复与该备份匹配的 blob 存储快照——如果其间有制品被上传或删除，或者[恢复日志](../operations/rebuild-from-storage.md)运行过：它会把边车记录写入 blob 存储。恢复日志默认开启。
 4. 启动较旧的版本。
 
 较旧的二进制不会拒绝迁移更新的数据库，因为它只检查自己知道的迁移。较新的 schema 不保证能配合它，所以不要跳过恢复。另见[灾难恢复](../operations/disaster-recovery.md)。
@@ -233,6 +233,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - **所有副本都运行新版本之后再切换提供商。** 旧版本会忽略 `client_auth`,不发送断言,所以在旧版本上通过已切换的提供商登录会失败。回退到旧版本之前,先把提供商改回 `client_secret`。旧版本保存提供商时会删除新字段。
 - **同时编辑 SSO 提供商。** 带 `oidc_config` 的 `PATCH /api/v1/admin/sso-providers/{slug}` 在另一个请求同时更改它时返回 `409`。重新加载提供商后再试。
 - **`oa apply` 创建停用的 SSO 提供商时直接就是停用的。** 它不再先启用。
+- **`openartifact rebuild` 的版本不能低于写入边车记录的服务端。** 较旧的二进制不会恢复它无法读取的边车记录中的行,并把这些边车记录列为无效或不支持。重建只做合并,所以用当前的二进制再运行一次即可恢复其余的行([#663](https://github.com/openartifact/openartifact/pull/663))。
 
 ### 0.31.0
 
