@@ -11,6 +11,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -22,7 +23,9 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 	josejwt "github.com/go-jose/go-jose/v4/jwt"
+	"golang.org/x/oauth2"
 
+	"github.com/openartifact/openartifact/internal/crypto"
 	"github.com/openartifact/openartifact/internal/database/models"
 )
 
@@ -164,6 +167,8 @@ func verifyAssertion(t *testing.T, raw string, jwks jose.JSONWebKeySet) (josejwt
 }
 
 func TestClientAssertion_PrivateKeyJWT_InstanceKey(t *testing.T) {
+	enableEncryption(t)
+
 	idp := newAssertionIdP(t)
 	db := &oidcRowDB{}
 	cfg := models.OIDCConfig{ClientAuth: models.OIDCClientAuthPrivateKeyJWT}
@@ -214,6 +219,8 @@ func TestClientAssertion_PrivateKeyJWT_InstanceKey(t *testing.T) {
 }
 
 func TestClientAssertion_PrivateKeyJWT_SuppliedKey(t *testing.T) {
+	enableEncryption(t)
+
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatalf("generate key: %v", err)
@@ -365,6 +372,8 @@ func TestClientAssertion_ClientSecretStillSent(t *testing.T) {
 
 // The instance key is shared by every replica and persisted once.
 func TestClientAssertion_InstanceKeyIsPersistedOnce(t *testing.T) {
+	enableEncryption(t)
+
 	db := &oidcRowDB{}
 
 	a, err := OIDCClientKeyInfo(context.Background(), db, "")
@@ -379,5 +388,56 @@ func TestClientAssertion_InstanceKeyIsPersistedOnce(t *testing.T) {
 
 	if a.KeyID != b.KeyID || db.settings.m[SettingOIDCClientKeypair] == "" {
 		t.Errorf("key not stable or not persisted: %q vs %q", a.KeyID, b.KeyID)
+	}
+}
+
+func enableEncryption(t *testing.T) {
+	t.Helper()
+
+	if err := crypto.Init("0123456789abcdef0123456789abcdef"); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = crypto.Init("") })
+}
+
+// Without an encryption key the private key would be stored in plaintext.
+func TestClientAssertion_PrivateKeyJWTNeedsEncryption(t *testing.T) {
+	db := &oidcRowDB{}
+
+	if _, err := OIDCClientKeyInfo(context.Background(), db, ""); !errors.Is(err, ErrClientKeyNeedsSecretKey) {
+		t.Fatalf("err = %v, want ErrClientKeyNeedsSecretKey", err)
+	}
+
+	if db.settings.m[SettingOIDCClientKeypair] != "" {
+		t.Error("a key was stored without encryption")
+	}
+}
+
+// An issuer that advertises a plain http token endpoint gets no assertion.
+func TestClientAssertion_RefusesPlainHTTPTokenEndpoint(t *testing.T) {
+	enableEncryption(t)
+
+	tokenFile := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(tokenFile, []byte("workload-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, cfg := range []models.OIDCConfig{
+		{ClientAuth: models.OIDCClientAuthPrivateKeyJWT},
+		{ClientAuth: models.OIDCClientAuthFederated, FederatedSource: models.OIDCFederatedFile, FederatedTokenFile: tokenFile},
+	} {
+		for endpoint, ok := range map[string]bool{"https://idp.example/token": true, "http://idp.example/token": false} {
+			p := &OIDCProvider{Cfg: cfg, Config: oauth2.Config{Endpoint: oauth2.Endpoint{TokenURL: endpoint}}}
+
+			opts, err := p.clientAuthOptions(context.Background(), &oidcRowDB{})
+			if ok && err != nil {
+				t.Errorf("%s to %s: %v", cfg.ClientAuth, endpoint, err)
+			}
+
+			if !ok && (!errors.Is(err, ErrOIDCConfigInvalid) || opts != nil) {
+				t.Errorf("%s to %s = %v, %v; want a refusal", cfg.ClientAuth, endpoint, opts, err)
+			}
+		}
 	}
 }

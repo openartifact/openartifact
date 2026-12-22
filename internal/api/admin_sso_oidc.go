@@ -135,6 +135,10 @@ func validateOIDCPrivateKeyJWT(cfg *models.OIDCConfig) error {
 		)
 	}
 
+	if !crypto.Enabled() {
+		return auth.ErrClientKeyNeedsSecretKey
+	}
+
 	if cfg.ClientKey == "" {
 		return nil
 	}

@@ -72,7 +72,7 @@ func ssoOIDCFields() map[string]*Field {
 		"issuer":                 ssoStr(),
 		"client_id":              ssoStr(),
 		"client_secret":          {Type: TString, Secret: true},
-		"client_auth":            {Type: TString, Enum: []string{"", "client_secret", "private_key_jwt", "federated"}},
+		"client_auth":            {Type: TString, Enum: []string{"client_secret", "private_key_jwt", "federated"}},
 		"client_key":             {Type: TString, Secret: true},
 		"federated_source":       {Type: TString, Enum: []string{"", "file", "aws_sts"}},
 		"federated_token_file":   ssoStr(),
@@ -317,7 +317,13 @@ func ssoLive(m map[string]any) *Live {
 	live := &Live{Kind: KindSSOProvider, Key: Str(m, "slug"), ID: Str(m, "id"), Spec: spec, Secrets: map[string]bool{}}
 
 	if oidc, ok := m["oidc_config"].(map[string]any); ok {
-		spec["oidc_config"] = ssoNormalizeConfig(oidc, ssoOIDCFields())
+		cfg := ssoNormalizeConfig(oidc, ssoOIDCFields())
+		// A server that predates the field reports none.
+		if Str(cfg, "client_auth") == "" {
+			cfg["client_auth"] = "client_secret"
+		}
+
+		spec["oidc_config"] = cfg
 		live.Secrets[ssoOIDCSecret] = Bool(oidc, "has_secret")
 		live.Secrets[ssoOIDCKey] = Bool(oidc, "has_client_key")
 	}

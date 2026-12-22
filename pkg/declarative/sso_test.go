@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -461,5 +462,37 @@ func TestSSOSchemaCoversLiveSpec(t *testing.T) {
 
 	if !schema.Fields["kind"].Immutable {
 		t.Error("kind must be immutable")
+	}
+}
+
+// A server without the field and one that reports the default read alike, so
+// client_auth: client_secret in a manifest is never a diff.
+func TestSSOLiveClientAuthDefault(t *testing.T) {
+	for _, cfg := range []map[string]any{{}, {"client_auth": ""}, {"client_auth": "client_secret"}} {
+		live := ssoLive(map[string]any{"slug": "corp", "kind": "oidc", "oidc_config": cfg})
+
+		got, _ := live.Spec["oidc_config"].(map[string]any)
+		if got["client_auth"] != "client_secret" {
+			t.Errorf("client_auth of %v = %v, want client_secret", cfg, got["client_auth"])
+		}
+	}
+}
+
+// An explicit empty client_auth would differ from the "client_secret" the API
+// reports on every plan, so a manifest leaves the field out instead.
+func TestSSOManifestClientAuthValues(t *testing.T) {
+	for value, ok := range map[string]bool{"client_secret": true, "private_key_jwt": true, "federated": true, "": false, "none": false} {
+		spec := `  {kind: oidc, oidc_config: {issuer: "https://idp.example", client_id: c, client_auth: "` + value + `"}}`
+
+		// Other fields a method needs are missing on purpose: only complaints
+		// about the client_auth value itself count.
+		_, err := ParseObject(DefaultRegistry(), []byte(manifestOf(KindSSOProvider, "corp", spec)))
+		if err != nil && strings.Contains(err.Error(), "invalid YAML") {
+			t.Fatal(err)
+		}
+
+		if refused := err != nil && strings.Contains(err.Error(), "invalid value"); refused == ok {
+			t.Errorf("client_auth %q: err = %v, want accepted = %v", value, err, ok)
+		}
 	}
 }

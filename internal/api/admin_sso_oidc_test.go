@@ -6,9 +6,12 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
+	"github.com/openartifact/openartifact/internal/auth"
+	"github.com/openartifact/openartifact/internal/crypto"
 	"github.com/openartifact/openartifact/internal/database/models"
 )
 
@@ -240,6 +243,8 @@ func TestMergeOIDCPatch(t *testing.T) {
 }
 
 func TestValidateOIDCConfig_ClientAuth(t *testing.T) {
+	enableSecretEncryption(t)
+
 	base := func(mut func(*models.OIDCConfig)) models.OIDCConfig {
 		c := models.OIDCConfig{Issuer: testIssuer, ClientID: "id"}
 		mut(&c)
@@ -329,6 +334,8 @@ func TestValidateOIDCConfig_ClientAuth(t *testing.T) {
 }
 
 func TestMergeOIDCPatch_ClientAuthSwitchDropsOldCredentials(t *testing.T) {
+	enableSecretEncryption(t)
+
 	stored := json.RawMessage(`{"issuer":"` + testIssuer + `","client_id":"id","client_secret":"old-secret"}`)
 
 	merged, err := mergeOIDCPatch(t.Context(), stored, json.RawMessage(`{"client_auth":"private_key_jwt"}`))
@@ -367,5 +374,35 @@ func TestSSOProviderToResponse_NeverReturnsClientKey(t *testing.T) {
 
 	if resp.OIDCConfig["has_client_key"] != true || resp.OIDCConfig["client_auth"] != "private_key_jwt" {
 		t.Errorf("oidc_config = %v", resp.OIDCConfig)
+	}
+}
+
+func enableSecretEncryption(t *testing.T) {
+	t.Helper()
+
+	if err := crypto.Init(strings.Repeat("s", 32)); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = crypto.Init("") })
+}
+
+// Without OPENARTIFACT_SECRET_KEY a signing key would be stored in plaintext:
+// private_key_jwt is refused on create and on update, the other methods work.
+func TestPrivateKeyJWTNeedsSecretKey(t *testing.T) {
+	cfg := models.OIDCConfig{Issuer: testIssuer, ClientID: "id", ClientAuth: "private_key_jwt"}
+	if err := validateOIDCConfig(t.Context(), &cfg); !errors.Is(err, auth.ErrClientKeyNeedsSecretKey) {
+		t.Errorf("create: err = %v", err)
+	}
+
+	stored := json.RawMessage(`{"issuer":"` + testIssuer + `","client_id":"id","client_secret":"old-secret"}`)
+	if _, err := mergeOIDCPatch(t.Context(), stored, json.RawMessage(`{"client_auth":"private_key_jwt"}`)); !errors.Is(
+		err, auth.ErrClientKeyNeedsSecretKey) {
+		t.Errorf("patch: err = %v", err)
+	}
+
+	cfg = models.OIDCConfig{Issuer: testIssuer, ClientID: "id", ClientSecret: "s"}
+	if err := validateOIDCConfig(t.Context(), &cfg); err != nil {
+		t.Errorf("client_secret: %v", err)
 	}
 }

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 81efe9d34822e48711ebd11a96e97221e39ed431632b5d0638e5ba0055712ded -->
+<!-- English source sha256: 267dcbe213f8fbc3d16e156d3b9a064e7a61ab4dd3e1848f9c5acd335976b5cf -->
 
 # 单点登录(OIDC、SAML 与 GitHub OAuth)
 
@@ -95,7 +95,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `private_key_jwt` | 每次令牌请求由 OpenArtifact 签名:`iss` 和 `sub` 是 `client_id`,`aud` 是令牌端点,带唯一的 `jti`,五分钟后过期,RS256 签名 | 公钥证书 |
 | `federated` | 颁发给 OpenArtifact 所运行工作负载的令牌,每次令牌请求都读取或申请 | 信任该颁发者和主体的联合凭据 |
 
-**`private_key_jwt`。** 提供商第一次需要时,OpenArtifact 一次性生成密钥对,并加密保存在数据库中(`OPENARTIFACT_SECRET_KEY`),所有副本共用同一个。所有 `private_key_jwt` 提供商共享它;用 `client_key` 可为某个提供商指定自己的密钥。私钥从不返回,但公开部分会:提供商的管理员响应(以及保存之后的提供商表单)带有 `client_certificate`(PEM)、`client_key_id`、`client_cert_sha1_thumbprint`、`client_cert_sha256_thumbprint` 和 `client_jwks`(含 `x5c`、`x5t`、`x5t#S256` 的 JWKS)。每个断言的头部都有 `kid`(证书的 SHA-256 指纹)、`x5t` 和 `x5t#S256`。Entra 需要指纹头;Keycloak 和 Okta 按 `kid` 匹配。提供 `client_key` 但不带证书时,OpenArtifact 在存储密钥时补上自签名证书,所以指纹保持不变。
+**`private_key_jwt`。** 提供商第一次需要时,OpenArtifact 一次性生成密钥对,并加密保存在数据库中(`OPENARTIFACT_SECRET_KEY`),所有副本共用同一个。没有设置 `OPENARTIFACT_SECRET_KEY` 时,服务器拒绝 `private_key_jwt`,因为它从不以未加密的形式保存密钥。所有 `private_key_jwt` 提供商共享它;用 `client_key` 可为某个提供商指定自己的密钥。私钥从不返回,但公开部分会:提供商的管理员响应(以及保存之后的提供商表单)带有 `client_certificate`(PEM)、`client_key_id`、`client_cert_sha1_thumbprint`、`client_cert_sha256_thumbprint` 和 `client_jwks`(含 `x5c`、`x5t`、`x5t#S256` 的 JWKS)。每个断言的头部都有 `kid`(证书的 SHA-256 指纹)、`x5t` 和 `x5t#S256`。Entra 需要指纹头;Keycloak 和 Okta 按 `kid` 匹配。提供 `client_key` 但不带证书时,OpenArtifact 在存储密钥时补上自签名证书,所以指纹保持不变。
 
 ```sh
 curl -H "Authorization: Bearer $OA_TOKEN" https://oa.example.com/api/v1/admin/sso-providers/entra \

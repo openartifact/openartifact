@@ -24,6 +24,7 @@ import (
 
 	"github.com/openartifact/openartifact/internal/crypto"
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/netutil"
 )
 
 // SettingOIDCClientKeypair is the system_settings key holding the generated
@@ -42,6 +43,11 @@ const (
 )
 
 var (
+	// ErrClientKeyNeedsSecretKey is returned for private_key_jwt when the server
+	// cannot encrypt the signing key.
+	ErrClientKeyNeedsSecretKey = errors.New(
+		"client_auth private_key_jwt needs OPENARTIFACT_SECRET_KEY to be set: the signing key is only stored encrypted")
+
 	errClientKeyNoKey   = errors.New("client_key must contain an RSA private key in PEM format")
 	errClientKeyExpired = errors.New("client_key certificate has expired")
 	errClientKeyMulti   = errors.New("client_key must contain exactly one private key and at most one certificate")
@@ -234,7 +240,14 @@ func parseClientKeyOnly(keyPEM []byte) (*rsa.PrivateKey, error) {
 // resolveClientAssertionKey returns the key that signs a provider's assertions:
 // its own client_key (stored encrypted) or the instance key generated once and
 // kept in system_settings, so every replica publishes the same certificate.
+//
+// Without OPENARTIFACT_SECRET_KEY there is no key: crypto.Encrypt would store the
+// private key in plaintext.
 func resolveClientAssertionKey(ctx context.Context, store SettingsStore, storedClientKey string) (*clientAssertionKey, error) {
+	if !crypto.Enabled() {
+		return nil, ErrClientKeyNeedsSecretKey
+	}
+
 	var bundle string
 
 	if storedClientKey != "" {
@@ -308,6 +321,12 @@ func (p *OIDCProvider) clientAssertion(ctx context.Context, keys SettingsStore) 
 func (p *OIDCProvider) clientAuthOptions(ctx context.Context, keys SettingsStore) ([]oauth2.AuthCodeOption, error) {
 	if p.Cfg.EffectiveClientAuth() == models.OIDCClientAuthSecret {
 		return nil, nil
+	}
+
+	// The assertion is a bearer credential, and the endpoint comes from the
+	// provider's discovery document: never send it in the clear.
+	if !netutil.IsHTTPSOrLoopbackURL(p.Config.Endpoint.TokenURL) {
+		return nil, fmt.Errorf("%w: client_auth %s needs an https token endpoint", ErrOIDCConfigInvalid, p.Cfg.ClientAuth)
 	}
 
 	assertion, err := p.clientAssertion(ctx, keys)
