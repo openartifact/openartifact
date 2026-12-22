@@ -644,6 +644,8 @@ type GroupPackageOwner struct {
 	GroupRepoID  string `db:"group_repo_id" json:"group_repo_id"`
 	Path         string `db:"path" json:"path"`
 	MemberRepoID string `db:"member_repo_id" json:"member_repo_id"`
+	// SHA-256 the published group index lists for the file; NULL when written before the column existed
+	Sha256 *string `db:"sha256" json:"sha256"`
 }
 
 // CISA Known Exploited Vulnerabilities catalog, keyed by upper-case CVE id (CC0 1.0).

@@ -397,7 +397,7 @@ func (q *regenQueue[K]) retryLocked(key K, e *regenEntry) bool {
 		return false
 	}
 
-	delay := min(q.retryBackoff<<(e.attempts-1), maxRegenRetryBackoff)
+	delay := q.retryDelay(e.attempts)
 
 	q.log.Debugw("metadata regeneration deferred: advisory lock busy",
 		"format", q.format, "key", fmt.Sprint(key), "attempt", e.attempts, "retry_in", delay)
@@ -409,6 +409,19 @@ func (q *regenQueue[K]) retryLocked(key K, e *regenEntry) bool {
 	q.armLocked(key, e, delay)
 
 	return true
+}
+
+// retryDelay is the backoff before retry number attempt (from 1): it doubles up
+// to maxRegenRetryBackoff and stays there. Shifting by the attempt count would
+// overflow into a zero or negative delay once a long retry budget
+// (groupLockRetries) runs past 30-odd attempts.
+func (q *regenQueue[K]) retryDelay(attempt int) time.Duration {
+	delay := q.retryBackoff
+	for i := 1; i < attempt && delay < maxRegenRetryBackoff; i++ {
+		delay *= 2
+	}
+
+	return min(delay, maxRegenRetryBackoff)
 }
 
 func (q *regenQueue[K]) runSafe(key K) (err error) {

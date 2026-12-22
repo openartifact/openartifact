@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -150,6 +151,7 @@ func NewGroupMetadataWorker(
 		return err
 	})
 	w.q.setCodec(stringRegenCodec())
+	w.q.maxRetries = w.groupLockRetries(w.genTimeout)
 
 	return w
 }
@@ -179,9 +181,33 @@ func (w *GroupMetadataWorker) WithDebounce(d time.Duration) *GroupMetadataWorker
 func (w *GroupMetadataWorker) WithGenerationTimeout(d time.Duration) *GroupMetadataWorker {
 	if d > 0 {
 		w.genTimeout = d
+		w.q.maxRetries = w.groupLockRetries(d)
 	}
 
 	return w
+}
+
+// groupLockRetries is how many times a queued regeneration retries a busy group
+// lock: enough for the backoff to outlast a generation of at most d, the time
+// the holder may keep the lock. A retry is one lock attempt and holds no
+// regeneration slot while it waits, and a retry that finds the index up to date
+// does nothing (upToDate), so outlasting a long generation costs little; giving
+// up would leave a change unpublished until the next request or change.
+func (w *GroupMetadataWorker) groupLockRetries(d time.Duration) int {
+	n, wait := 0, time.Duration(0)
+
+	for wait < d {
+		n++
+
+		step := w.q.retryDelay(n)
+		if step <= 0 {
+			break
+		}
+
+		wait += step
+	}
+
+	return max(n, defaultRegenMaxRetries)
 }
 
 // WithMetrics records regeneration counts and durations in reg.
@@ -441,11 +467,19 @@ type groupJob struct {
 	// directories) the pacman architectures, the
 	// generation produced.
 	dists []string
+	// added is the Debian distribution a generation that adds one distribution
+	// to the published index produces; "" for a generation of the whole group.
+	// Such a generation keeps every other file and owner as published.
+	added string
 }
 
 type groupOwner struct {
 	member string
 	sha256 string
+	// pinned marks an owner a published index already serves the file from
+	// (a generation that adds one distribution keeps the others'): it is
+	// never moved to another member.
+	pinned bool
 }
 
 // claim registers member as the owner of path; false means another member
@@ -456,6 +490,17 @@ func (j *groupJob) claim(path, member, sum string) bool {
 	}
 
 	if cur, ok := j.owners[path]; ok {
+		if cur.pinned {
+			// An owner stored without its checksum (before the column existed)
+			// can only be matched by member: the same member serves the same
+			// pool file.
+			if cur.sha256 == "" {
+				return cur.member == member
+			}
+
+			return cur.sha256 == sum || sum == ""
+		}
+
 		if cur.sha256 == "" && sum != "" {
 			// The earlier claim had no checksum: the first one with content
 			// decides, so later members are compared against it.
@@ -513,7 +558,25 @@ func (w *GroupMetadataWorker) generate(ctx context.Context, groupID, hint string
 		return nil
 	}
 
+	// A background regeneration (no caller waiting) that waited for the lock
+	// may find that the generation it waited for covered it.
+	if !wait && scope == "" && w.upToDate(ctx, groupID) {
+		return nil
+	}
+
 	return w.run(ctx, grp, hint, members, scope)
+}
+
+// upToDate reports whether the group's index needs no regeneration: it was
+// generated, no change was recorded since, and no proxy member's cache
+// lifetime has run out.
+func (w *GroupMetadataWorker) upToDate(ctx context.Context, groupID string) bool {
+	st, err := w.db.GetGroupMetadataState(ctx, groupID)
+	if err != nil || st == nil || st.GeneratedAt == nil || st.Stale {
+		return false
+	}
+
+	return st.RefreshAfter == nil || time.Now().Before(*st.RefreshAfter)
 }
 
 // lock takes the group's advisory lock; with wait set it retries until ctx
@@ -574,8 +637,12 @@ func (w *GroupMetadataWorker) freshSince(ctx context.Context, grp *models.Reposi
 		return false
 	}
 
+	// A generation that added one distribution (markDistAdded) advances
+	// generated_at but leaves the group stale: it did not refresh the rest.
 	if hint == "" {
-		return true
+		st, err := w.db.GetGroupMetadataState(ctx, grp.ID)
+
+		return err == nil && st != nil && !st.Stale
 	}
 
 	meta, err := w.db.GetRepoMetadataByPath(ctx, grp.ID, groupAnchor(grp.Format, hint))
@@ -673,18 +740,7 @@ func (w *GroupMetadataWorker) run(
 		dists = append(slices.Clone(dists), hint)
 	}
 
-	switch grp.Format {
-	case "deb":
-		err = j.buildDeb(ctx, dists, known)
-	case "rpm":
-		err = j.buildRPM(ctx)
-	case "pacman":
-		err = j.buildPacman(ctx, known, hint)
-	case "apk":
-		err = j.buildApk(ctx, dists)
-	}
-
-	if err != nil {
+	if err := j.build(ctx, st, hint, dists, known); err != nil {
 		return err
 	}
 
@@ -695,7 +751,36 @@ func (w *GroupMetadataWorker) run(
 	}
 
 	w.log.Infow("group metadata regeneration complete", "group_id", grp.ID, "group", grp.Name, "format", grp.Format,
-		"members", len(members), "files", len(j.owners), "partial", j.partial)
+		"members", len(members), "files", len(j.owners), "partial", j.partial, "added_distribution", j.added)
+
+	return nil
+}
+
+// build produces the job's files. A Debian distribution requested for the
+// first time is added to the published index on its own: the request waits for
+// that distribution only, and the others are refreshed by the background
+// regeneration as usual.
+func (j *groupJob) build(ctx context.Context, st *models.GroupMetadataState, hint string, dists, known []string) error {
+	switch j.group.Format {
+	case "deb":
+		if j.scope == "" && st.GeneratedAt != nil && hint != "" && !slices.Contains(known, hint) && j.publishedKeyIsCurrent(ctx) {
+			if err := j.pinPublishedOwners(ctx); err != nil {
+				return err
+			}
+
+			j.added = hint
+
+			return j.addDebDist(ctx, hint)
+		}
+
+		return j.buildDeb(ctx, dists, known)
+	case "rpm":
+		return j.buildRPM(ctx)
+	case "pacman":
+		return j.buildPacman(ctx, known, hint)
+	case "apk":
+		return j.buildApk(ctx, dists)
+	}
 
 	return nil
 }
@@ -822,6 +907,18 @@ func (j *groupJob) carryOver(oldSHA, newSHA map[string]string) error {
 		}
 	}
 
+	// Adding a distribution leaves every file it did not produce as it is: the
+	// other distributions and the variants, which it does not change.
+	if j.added != "" {
+		dir := "dists/" + j.added + "/"
+
+		for path, sum := range oldSHA {
+			if _, ok := newSHA[path]; !ok && !strings.HasPrefix(path, dir) {
+				newSHA[path] = sum
+			}
+		}
+	}
+
 	for rel, sum := range j.unchanged {
 		if oldSHA[j.scope+rel] != sum {
 			return fmt.Errorf("group worker: %s changed while the group was generated", j.scope+rel) //nolint:err113 // dynamic context
@@ -906,12 +1003,22 @@ func (w *GroupMetadataWorker) publish(ctx context.Context, j *groupJob, st *mode
 		}
 	}
 
-	if err := syncOwners(ctx, tx, groupID, j.scope, j.owners, j.keptPrefixes()); err != nil {
+	keep := j.keptPrefixes()
+	if j.added != "" {
+		keep = []string{""} // every published owner stays
+	}
+
+	if err := syncOwners(ctx, tx, groupID, j.scope, j.owners, keep); err != nil {
 		return err
 	}
 
 	// A variant is derived from the shared index's state and does not change it.
-	if j.scope == "" {
+	switch {
+	case j.added != "":
+		if err := markDistAdded(ctx, tx, groupID, j.added, refresh); err != nil {
+			return err
+		}
+	case j.scope == "":
 		if err := markGenerated(ctx, tx, groupID, st, j.dists, refresh); err != nil {
 			return err
 		}
@@ -1001,6 +1108,13 @@ func syncOwners(ctx context.Context, tx database.Transaction, groupID, scope str
 		return err
 	}
 
+	// This writer stores the checksum of every owner it writes, an unchanged
+	// one included: the trigger of migration 045 then keeps it (it clears the
+	// checksum only for a writer that does not know the column).
+	if _, err := tx.ExecContext(ctx, `SET LOCAL openartifact.owner_sha256 = 'on'`); err != nil {
+		return fmt.Errorf("group worker: marking the owner writer: %w", err)
+	}
+
 	var drop []string
 
 	for path := range current {
@@ -1029,7 +1143,7 @@ func syncOwners(ctx context.Context, tx database.Transaction, groupID, scope str
 	var write []string
 
 	for p, o := range owners {
-		if member, ok := current[scope+p]; !ok || member != o.member {
+		if cur, ok := current[scope+p]; !ok || cur.member != o.member || cur.sha256 != o.sha256 {
 			write = append(write, p)
 		}
 	}
@@ -1043,17 +1157,19 @@ func syncOwners(ctx context.Context, tx database.Transaction, groupID, scope str
 
 		members := make([]string, n)
 		scoped := make([]string, n)
+		sums := make([]string, n)
 
 		for i, p := range chunk {
 			scoped[i] = scope + p
 			members[i] = owners[p].member
+			sums[i] = owners[p].sha256
 		}
 
 		if _, err := tx.ExecContext(ctx, `
-			INSERT INTO group_package_owners (group_repo_id, path, member_repo_id)
-			SELECT $1, t.p, t.m::uuid FROM unnest($2::text[], $3::text[]) AS t(p, m)
-			ON CONFLICT (group_repo_id, path) DO UPDATE SET member_repo_id = EXCLUDED.member_repo_id
-		`, groupID, scoped, members); err != nil {
+			INSERT INTO group_package_owners (group_repo_id, path, member_repo_id, sha256)
+			SELECT $1, t.p, t.m::uuid, NULLIF(t.s, '') FROM unnest($2::text[], $3::text[], $4::text[]) AS t(p, m, s)
+			ON CONFLICT (group_repo_id, path) DO UPDATE SET member_repo_id = EXCLUDED.member_repo_id, sha256 = EXCLUDED.sha256
+		`, groupID, scoped, members, sums); err != nil {
 			return fmt.Errorf("group worker: storing owners: %w", err)
 		}
 	}
@@ -1061,12 +1177,19 @@ func syncOwners(ctx context.Context, tx database.Transaction, groupID, scope str
 	return nil
 }
 
-// loadOwners returns the stored owners (path -> member id) of the group: all of
-// them for the shared index (so that regenerating it drops the variants'), those
-// under scope for a variant.
-func loadOwners(ctx context.Context, tx database.Transaction, groupID, scope string) (map[string]string, error) {
-	rows, err := tx.QueryContext(ctx,
-		`SELECT path, member_repo_id FROM group_package_owners WHERE group_repo_id = $1 AND ($2 = '' OR starts_with(path, $2))`,
+// ownerQuerier runs the owner queries inside or outside a transaction.
+type ownerQuerier interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+// loadOwners returns the stored owners (path -> member id and checksum, "" when
+// stored before the checksum was) of the group: all of them for the shared
+// index (so that regenerating it drops the variants'), those under scope for a
+// variant.
+func loadOwners(ctx context.Context, q ownerQuerier, groupID, scope string) (map[string]groupOwner, error) {
+	rows, err := q.QueryContext(ctx,
+		`SELECT path, member_repo_id, COALESCE(sha256, '') FROM group_package_owners
+		 WHERE group_repo_id = $1 AND ($2 = '' OR starts_with(path, $2))`,
 		groupID, scope)
 	if err != nil {
 		return nil, fmt.Errorf("group worker: listing owners: %w", err)
@@ -1074,15 +1197,15 @@ func loadOwners(ctx context.Context, tx database.Transaction, groupID, scope str
 
 	defer func() { _ = rows.Close() }()
 
-	current := make(map[string]string)
+	current := make(map[string]groupOwner)
 
 	for rows.Next() {
-		var path, member string
-		if err := rows.Scan(&path, &member); err != nil {
+		var path, member, sum string
+		if err := rows.Scan(&path, &member, &sum); err != nil {
 			return nil, fmt.Errorf("group worker: scanning owners: %w", err)
 		}
 
-		current[path] = member
+		current[path] = groupOwner{member: member, sha256: sum}
 	}
 
 	if err := rows.Err(); err != nil {
@@ -1090,6 +1213,27 @@ func loadOwners(ctx context.Context, tx database.Transaction, groupID, scope str
 	}
 
 	return current, nil
+}
+
+// pinPublishedOwners seeds the job's owners with those the published shared
+// index serves its files from, pinned: a generation that adds a distribution
+// claims its files against them and never moves them.
+func (j *groupJob) pinPublishedOwners(ctx context.Context) error {
+	current, err := loadOwners(ctx, j.w.db.GetDB(), j.group.ID, "")
+	if err != nil {
+		return err
+	}
+
+	for path, o := range current {
+		if strings.HasPrefix(path, variantPrefix) {
+			continue
+		}
+
+		o.pinned = true
+		j.owners[path] = o
+	}
+
+	return nil
 }
 
 func hasAnyPrefix(s string, prefixes []string) bool {
@@ -1121,6 +1265,28 @@ func markGenerated(
 		SET generated_at = now(), refresh_after = $2, dists = $3::jsonb, stale = (stale AND updated_at <> $4)
 		WHERE repository_id = $1
 	`, groupID, refresh, distJSON, st.UpdatedAt); err != nil {
+		return fmt.Errorf("group worker: updating state: %w", err)
+	}
+
+	return nil
+}
+
+// markDistAdded records a generation that added dist to the published index.
+// The rest of the index is as old as it was, so the stale flag stays and the
+// refresh is not pushed back: it only comes earlier when dist needs it sooner
+// (a partial read, a shorter cache lifetime).
+func markDistAdded(ctx context.Context, tx database.Transaction, groupID, dist string, refresh *time.Time) error {
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE group_metadata_state
+		SET generated_at = now(),
+			dists = CASE WHEN dists ? $2 THEN dists ELSE COALESCE(dists, '[]'::jsonb) || jsonb_build_array($2::text) END,
+			refresh_after = CASE
+				WHEN refresh_after IS NULL THEN $3
+				WHEN $3::timestamptz IS NULL THEN refresh_after
+				ELSE LEAST(refresh_after, $3)
+			END
+		WHERE repository_id = $1
+	`, groupID, dist, refresh); err != nil {
 		return fmt.Errorf("group worker: updating state: %w", err)
 	}
 
