@@ -232,7 +232,7 @@ Nothing. Every existing SSO provider keeps `client_auth: client_secret` and keep
 - **Switch a provider only when every replica runs the new version.** Older versions ignore `client_auth` and send no assertion, so sign-in through a switched provider fails on them. Before you go back to an older version, set the provider to `client_secret` again. An older version that saves the provider removes the new fields.
 - **Concurrent edits of an SSO provider.** `PATCH /api/v1/admin/sso-providers/{slug}` with an `oidc_config` answers `409` when another request changed it at the same moment. Reload the provider and try again.
 - **`oa apply` creates a disabled SSO provider disabled.** It no longer enables it first.
-- **`openartifact rebuild` must be at least as new as the server that wrote the sidecars.** An older binary does not restore the rows of sidecars it cannot read and lists them as invalid or unsupported. The rebuild is merge-only, so running it again with the current binary restores the remaining rows ([#663](https://github.com/openartifact/openartifact/pull/663)).
+- **`openartifact rebuild` must be at least as new as the server that wrote the sidecars.** An older binary does not restore the rows of sidecars it cannot read and lists them as invalid or unsupported, and it leaves out columns it does not know. The rebuild is merge-only: running it again with the current binary restores the remaining rows but does not fill in the missing columns, which needs a rebuild into an empty database ([#663](https://github.com/openartifact/openartifact/pull/663)).
 
 ### 0.31.0
 
