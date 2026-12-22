@@ -101,7 +101,7 @@ spec:
         status="$STATUS"
         if [ -z "$status" ]; then
           case "$(jq -r '.result // empty' <<<"${TEST_OUTPUT:-{\}}")" in
-            SUCCESS | WARNING | SKIPPED) status=success ;;
+            SUCCESS | WARNING) status=success ;;
             FAILURE) status=failure ;;
             *) status=error ;;
           esac
