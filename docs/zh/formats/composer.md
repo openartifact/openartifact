@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 933353bd61df3f83842b03e5e97de06ebfdce50c1f18f483f4bceb8b2cc01775 -->
+<!-- English source sha256: 70eb22bce5620e95250e191ca68da0c6baa734b1467703d0c33600f433d21e0d -->
 
 # Composer (PHP)
 
@@ -152,7 +152,7 @@ composer require VENDOR/NAME
 
 规则和 `min_age_hours` 遵循[最小发布时长](../repositories/hosted-proxy-group.md#最短发布时长)和[软件包策展](../repositories/hosted-proxy-group.md#软件包策展)。各格式特有的部分:
 
-- **名称。** 规则用小写的 `vendor/name` 指名软件包,版本则按 p2 文档显示的形式(`1.2.3`、`v1.2.3`、`dev-main`)。
+- **名称。** 规则用小写的 `vendor/name` 指名软件包。版本按 Composer 视为同一版本的任意写法匹配:规则 `1.1.0` 也会挡住 `v1.1.0`、`1.1`、`1.1.0.0` 和 `1.1.0+build1`,`1.1.0-rc1` 匹配 `1.1.0-RC1`([策展规则](../repositories/hosted-proxy-group.md#软件包策展))。
 - **最小发布时长日期。** 服务端使用 p2 文档里该版本的 `time`。只从上游紧凑文档的前一条目继承 `time` 的版本,按继承来的值定日期。没有 `time` 的版本不被拦下。
 - **dev 版本。** 它们也按 `time` 定日期。带有近期提交的分支会一直隐藏,直到那次提交足够旧。
 - **隐藏的版本。** 它会离开 p2 文档。它的 dist 带着原因应答 `403`。当只有最小发布时长隐藏它时,缓存的 dist 仍然提供。策展即使在缓存时也拒绝它。

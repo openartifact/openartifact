@@ -127,8 +127,9 @@ type Hooks struct {
 
 	// VersionKey maps a version to the form two spellings of one version share
 	// (pypi: the PEP 440 normalized form, so "1.0.0rc1" in a lockfile finds the
-	// "1.0.0-rc1" a file name spells). Nil means versions are compared as
-	// spelled. See VersionKey.
+	// "1.0.0-rc1" a file name spells; composer: the normalized form, so "1.1.0"
+	// finds "v1.1.0"). Nil means versions are compared as spelled. See
+	// VersionKey.
 	VersionKey func(version string) string
 
 	// VersionDated says that Published reads a document of the version itself,

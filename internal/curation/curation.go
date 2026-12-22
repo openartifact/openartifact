@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/openartifact/openartifact/pkg/composer"
 	"github.com/openartifact/openartifact/pkg/pyversion"
 )
 
@@ -189,10 +190,19 @@ func matchesAny(pattern []rune, forms [][]rune) bool {
 // version pattern is canonical too (versionPattern), so it matches any
 // spelling; a glob is matched as written, against the spelling and the
 // canonical form (see versionPattern).
+//
+// composer: Composer compares versions in normalized form
+// (composer.Normalize), so "1.1.0", "v1.1.0", "V1.1.0", "1.1", "1.1.0.0" and
+// "1.1.0+build1" are one version ("1.1.0.0"), and "master" is "dev-master".
+// The forms are the spelling, its lowercase and the normalized form,
+// lowercased: a plain version pattern is normalized and lowercased too
+// (versionPattern), so it matches any spelling, and stability modifiers match
+// in any case ("1.1.0-rc1" and "1.1.0-RC1"); a glob is lowercased and matched
+// against the spelling and the normalized form.
 func versionForms(format, version string) [][]rune {
 	forms := [][]rune{[]rune(version)}
 
-	if format != "pypi" {
+	if format != "pypi" && format != "composer" {
 		return forms
 	}
 
@@ -207,6 +217,14 @@ func versionForms(format, version string) [][]rune {
 	}
 
 	add(strings.ToLower(version))
+
+	if format == "composer" {
+		if n, err := composer.Normalize(version); err == nil {
+			add(strings.ToLower(n))
+		}
+
+		return forms
+	}
 
 	if pyversion.Valid(version) {
 		canonical := pyversion.Canonical(version)
@@ -228,17 +246,33 @@ func versionForms(format, version string) [][]rune {
 // trailing zeros, so "2.0.*" matches "2.0.0" and "2.0.5" through their
 // spelling but not a release spelled "2.0" (canonical "2"). A rule for one
 // release is therefore best written as a plain version.
+//
+// composer: a plain version is normalized (composer.Normalize) and lowercased,
+// so the rule "1.1.0" matches every spelling of that version ("v1.1.0", "1.1",
+// "1.1.0.0", "1.1.0+build1"); a glob or a string Composer cannot normalize is
+// lowercased and otherwise kept. A glob is matched against the spelling and the
+// normalized form, so "1.1.*" matches "1.1.0", "v1.1.5" (normalized "1.1.5.0")
+// and "1.1" (normalized "1.1.0.0").
 func versionPattern(format, pattern string) string {
-	if format != "pypi" {
+	switch format {
+	case "pypi":
+		if strings.ContainsAny(pattern, "*?") {
+			return strings.ToLower(pattern)
+		}
+
+		if pyversion.Valid(pattern) {
+			return pyversion.Canonical(pattern)
+		}
+
 		return pattern
-	}
+	case "composer":
+		if !strings.ContainsAny(pattern, "*?") {
+			if n, err := composer.Normalize(pattern); err == nil {
+				return strings.ToLower(n)
+			}
+		}
 
-	if strings.ContainsAny(pattern, "*?") {
 		return strings.ToLower(pattern)
-	}
-
-	if pyversion.Valid(pattern) {
-		return pyversion.Canonical(pattern)
 	}
 
 	return pattern

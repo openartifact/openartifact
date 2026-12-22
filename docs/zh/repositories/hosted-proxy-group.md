@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: cb3cd9b07d924b0b39240b9924b987a39e8b58886ef5e9dc4dcfa3242ce6499a -->
+<!-- English source sha256: 4c79072b96f7ebf69f0642e2dd9f9969888468f8c8bce3c96a736e1542ff7913 -->
 
 # 托管、代理与组合仓库
 
@@ -232,7 +232,7 @@ raw 代理默认把每个文件都视为可变:它在 `cache_ttl_seconds` 后重
 |---|---|---|
 | npm | 小写并带 scope:`@scope/name` | 同 packument |
 | pypi | 按 PEP 503 规范化:小写,连续的 `-`、`_`、`.` 视为一个 `-` | 该发行版的任意 PEP 440 写法(见下文) |
-| composer | `vendor/name`,小写 | 同 p2 文档所显示(`1.2.3`、`v1.2.3`、`dev-main`) |
+| composer | `vendor/name`,小写 | Composer 视为该版本的任意写法(见下文) |
 | helm | chart 名(`entries` 下的键) | 同索引 |
 | nuget | 软件包 id,小写 | 规范化(`1.0` 即 `1.0.0`) |
 | rubygems | gem 名 | 不含平台 |
@@ -252,6 +252,11 @@ PyPI 版本有很多写法:pip 把 `2.0`、`2.0.0`、`2.0.0.0`、`02.0.0` 和 `v
 
 - 普通的版本模式(没有 `*` 或 `?`)匹配该发行版的每一种写法及其本地构建:`2.0.0` 也会扣住 `requests-2.0-py3-none-any.whl` 和 `requests-2.0.0+cpu-cp312-…whl`。`2.0.0+cpu` 只扣住那个本地构建。为单个发行版写规则就按这种方式。
 - glob 会按书写形式以及其规范形式匹配,规范形式会去掉末尾的零(`2.0.0` 即 `2`)。所以 `2.0.*` 匹配 `2.0.0`、`2.0.5` 和 `2.0.0.post1`,但不匹配文件书写为 `2.0`(规范形式 `2`)的发行版:要用 glob 也覆盖 `2.0` 发行版,请再加上普通规则 `2.0`。
+
+Composer 版本同样有很多写法:Composer 把 `1.1.0`、`v1.1.0`、`V1.1.0`、`1.1`、`1.1.0.0` 和 `1.1.0+build1` 读作同一个版本(规范化为 `1.1.0.0`),把 `1.1.0-rc1` 读作 `1.1.0-RC1`,把 `master` 读作 `dev-master`。因此 Composer 规则既按规范化形式、也按书写形式匹配版本,且忽略大小写:
+
+- 普通版本模式(不含 `*` 或 `?`)匹配该版本的每一种写法:`1.1.0` 也会挡住 `v1.1.0`、`1.1` 和 `1.1.0+build1`,`v1.1` 表示同一条规则。针对单个版本的规则请这样写。
+- 通配模式既与书写的版本匹配,也与其规范化形式匹配,所以 `1.1.*` 匹配 `1.1.0`、`v1.1.5` 和 `1.1`(规范化为 `1.1.0.0`),但不匹配 `1.10.0`。
 
 规则如何应用:
 
@@ -373,7 +378,7 @@ curl -X POST HOST/api/v1/repositories/php/availability -H "Authorization: Bearer
 
 策展规则可以在没有缓存的情况下做出判定。某些格式的代理仅凭请求路径就能拒绝被策展的版本(apk、Composer、Conan、Debian、Ivy、Maven、pacman、PyPI、RPM、sbt),无论其上游是否有该版本都会回答 `403`,所以这样的版本在这种代理上即使从未被获取过也是 `held`,在组合仓库里即使后面的成员有它也是如此。其他格式(npm、Helm 等)会先在缓存元数据里找到版本再应用规则;对于它们尚未获取的软件包,回答仍是 `unknown`。
 
-`version_pattern` 是按你发送的版本来匹配的,而这些代理则是按文件名里书写的版本来匹配。当规则带有版本模式时,请用那种形式发送版本:Debian 和 RPM 的文件名会省略 epoch(`2.0-1`,而不是 `1:2.0-1`),RPM 和 pacman 的版本则包含 release(`2.0-1`)。PyPI 是例外:它匹配该发行版的任意 PEP 440 写法(见上面的策展规则),而单个检查和批量检查按缓存项目页里书写的版本来判定。
+`version_pattern` 是按你发送的版本来匹配的,而这些代理则是按文件名里书写的版本来匹配。当规则带有版本模式时,请用那种形式发送版本:Debian 和 RPM 的文件名会省略 epoch(`2.0-1`,而不是 `1:2.0-1`),RPM 和 pacman 的版本则包含 release(`2.0-1`)。PyPI 和 Composer 是例外:它们匹配该版本的任意写法(PyPI 按 PEP 440,Composer 按其规范化形式;见上面的策展规则),而单个检查和批量检查按缓存项目页或 p2 文档里书写的版本来判定。
 
 和单个检查一样,它只读取已缓存的元数据,从不请求上游。它需要对仓库的读权限。请求体最大 1 MiB(超过则 `413`);超过 1000 条,或者缺少 `package`、`version`,都是 `400 validation_failed`,docker 仓库也是,因为批量检查不支持它。编码代理可以通过 MCP 工具 `check_dependencies` 使用同样的检查([MCP 服务器](../integrations/mcp.md))。
 

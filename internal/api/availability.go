@@ -230,8 +230,8 @@ func explainProxy(
 
 // listedSpelling is the spelling the cached metadata of proxy repository repo
 // gives version of pkg (proxy.VersionKey: for pypi any PEP 440 spelling of the
-// release), or version itself when the metadata is not cached or does not
-// list it.
+// release, for composer any spelling with the same normalized form), or
+// version itself when the metadata is not cached or does not list it.
 func listedSpelling(ctx context.Context, published PublishTimeSource, repo *models.Repository, pkg, version string) string {
 	if published == nil {
 		return version

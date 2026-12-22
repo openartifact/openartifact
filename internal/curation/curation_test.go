@@ -367,9 +367,69 @@ func TestPyPIVersionSpellings(t *testing.T) {
 		}
 	}
 
-	// Other formats compare versions as written.
+	// Other formats compare versions as written (composer: see
+	// TestComposerVersionSpellings).
 	npm := NewSet("npm", ModeDenylist, []Rule{{ID: "r", Action: ActionBlock, Package: "acme", Version: "2.0.0"}})
 	if npm.Evaluate("acme", "2.0").Hidden || !npm.Evaluate("acme", "2.0.0").Hidden {
 		t.Error("an npm rule is not matched as written")
+	}
+}
+
+// TestComposerVersionSpellings: Composer compares versions in normalized form,
+// so a rule for a version must hold every spelling that normalizes to it.
+func TestComposerVersionSpellings(t *testing.T) {
+	block := func(version string) *Set {
+		return NewSet("composer", ModeDenylist, []Rule{{ID: "r", Action: ActionBlock, Package: "acme/lib", Version: version}})
+	}
+
+	for _, tc := range []struct {
+		rule      string
+		blocked   []string
+		available []string
+	}{
+		// The report: a plain version.
+		{"1.1.0",
+			[]string{"1.1.0", "v1.1.0", "V1.1.0", "1.1", "1.1.0.0", "1.1.0+build1", " 1.1.0 "},
+			[]string{"1.1.1", "1.1.0-RC1", "1.1.0.1", "1.10.0", "11.0", "dev-1.1.0"}},
+		// Written in another spelling, it means the same version.
+		{"v1.1", []string{"1.1.0", "1.1.0.0"}, []string{"1.1.1"}},
+		// Stability modifiers in any case and abbreviation.
+		{"1.1.0-RC1", []string{"1.1.0-rc1", "v1.1.0RC1", "1.1.0.0-RC1"}, []string{"1.1.0", "1.1.0-rc2", "1.1.0-beta1"}},
+		{"1.1.0-beta", []string{"1.1.0-b", "1.1.0-BETA"}, []string{"1.1.0"}},
+		// Branch aliases.
+		{"dev-master", []string{"dev-master", "master", "DEV-master"}, []string{"dev-main"}},
+		// Globs: matched against the spelling (lowercased) and the normalized
+		// form.
+		{"1.1.*", []string{"1.1.0", "v1.1.5", "1.1", "1.1.0-RC1"}, []string{"1.10.0", "1.2.0", "11.0"}},
+		{"*-rc*", []string{"1.0.0-RC1", "v2.0RC3"}, []string{"1.0.0"}},
+		// Not a Composer version: matched as written, ignoring case.
+		{"not a version", []string{"not a version", "Not A Version"}, []string{"1.1.0"}},
+	} {
+		s := block(tc.rule)
+
+		for _, v := range tc.blocked {
+			if !s.Evaluate("acme/lib", v).Hidden {
+				t.Errorf("rule %q: %q is not blocked", tc.rule, v)
+			}
+		}
+
+		for _, v := range tc.available {
+			if s.Evaluate("acme/lib", v).Hidden {
+				t.Errorf("rule %q: %q is blocked", tc.rule, v)
+			}
+		}
+	}
+
+	// Allowlist: an allow rule admits every spelling of the version, and a
+	// block rule on any spelling still wins.
+	allow := NewSet("composer", ModeAllowlist, []Rule{
+		{ID: "a", Action: ActionAllow, Package: "acme/lib", Version: "1.*"},
+		{ID: "b", Action: ActionBlock, Package: "acme/lib", Version: "1.1.0"},
+	})
+
+	for v, hidden := range map[string]bool{"1.0": false, "v1.2.0": false, "v1.1.0": true, "1.1": true, "2.0.0": true} {
+		if got := allow.Evaluate("acme/lib", v).Hidden; got != hidden {
+			t.Errorf("allowlist: %q hidden = %v, want %v", v, got, hidden)
+		}
 	}
 }
