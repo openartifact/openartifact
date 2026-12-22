@@ -1,0 +1,8 @@
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata:
+  name: generic-local
+spec:
+  format: raw
+  public: true
+  repo_type: hosted

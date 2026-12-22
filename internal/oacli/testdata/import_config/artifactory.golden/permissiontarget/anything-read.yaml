@@ -1,0 +1,12 @@
+apiVersion: openartifact.io/v1
+kind: PermissionTarget
+metadata:
+  name: anything-read
+spec:
+  actions:
+    - read
+  assignments:
+    groups:
+      - readers
+  path_pattern: '*'
+  repository_filter: '*'

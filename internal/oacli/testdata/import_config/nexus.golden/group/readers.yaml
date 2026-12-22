@@ -1,0 +1,9 @@
+apiVersion: openartifact.io/v1
+kind: Group
+metadata:
+  name: readers
+spec:
+  description: Read everything in the maven and npm repositories
+  members:
+    - alice
+    - bob

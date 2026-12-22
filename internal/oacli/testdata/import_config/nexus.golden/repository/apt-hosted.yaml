@@ -1,0 +1,8 @@
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata:
+  name: apt-hosted
+spec:
+  format: deb
+  public: false
+  repo_type: hosted

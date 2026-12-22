@@ -1,0 +1,7 @@
+apiVersion: openartifact.io/v1
+kind: Group
+metadata:
+  name: developers
+spec:
+  members:
+    - alice

@@ -1,0 +1,13 @@
+apiVersion: openartifact.io/v1
+kind: PermissionTarget
+metadata:
+  name: npm-team
+spec:
+  actions:
+    - manage
+    - read
+  assignments:
+    groups:
+      - developers
+  path_pattern: '*'
+  repository_filter: deb-fed|generic-local|libs-release-local|libs-snapshot-local|npm-local

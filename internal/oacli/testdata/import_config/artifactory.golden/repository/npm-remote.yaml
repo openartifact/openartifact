@@ -1,0 +1,11 @@
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata:
+  name: npm-remote
+spec:
+  cache_ttl_seconds: 7200
+  format: npm
+  negative_cache_ttl_seconds: 1800
+  public: true
+  repo_type: proxy
+  upstream_url: https://registry.npmjs.org
