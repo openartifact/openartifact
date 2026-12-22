@@ -77,7 +77,7 @@ func readFederatedTokenFile(path string) (string, error) {
 }
 
 // isSignedJWT reports whether token has the shape of a compact JWS with a JSON
-// header naming an algorithm and a JSON payload. The signature is the identity
+// header naming a signature algorithm and a JSON payload. The signature is the identity
 // provider's to verify.
 func isSignedJWT(token string) bool {
 	parts := strings.Split(token, ".")
@@ -102,7 +102,7 @@ func isSignedJWT(token string) bool {
 		return false
 	}
 
-	return header.Alg != "" && claims != nil
+	return header.Alg != "" && !strings.EqualFold(header.Alg, "none") && claims != nil
 }
 
 // awsWebIdentityToken asks AWS STS for an outbound identity federation token

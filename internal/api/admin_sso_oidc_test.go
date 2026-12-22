@@ -362,6 +362,41 @@ func TestMergeOIDCPatch_ClientAuthSwitchDropsOldCredentials(t *testing.T) {
 	}
 }
 
+func TestMergeOIDCPatch_FederatedSourceSwitchDropsOldSetting(t *testing.T) {
+	const base = `"issuer":"` + testIssuer + `","client_id":"id","client_auth":"federated",`
+
+	file := `{` + base + `"federated_source":"file","federated_token_file":"/run/token"}`
+	sts := `{` + base + `"federated_source":"aws_sts","federated_audience":"api://x"}`
+
+	for _, tc := range []struct{ name, stored, patch, source, file, audience string }{
+		{"file to aws_sts", file, `{"federated_source":"aws_sts","federated_audience":"api://x"}`, "aws_sts", "", "api://x"},
+		{"aws_sts to file", sts, `{"federated_source":"file","federated_token_file":"/run/token"}`, "file", "/run/token", ""},
+		{"same source keeps its setting", file, `{"federated_source":"file"}`, "file", "/run/token", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			merged, err := mergeOIDCPatch(t.Context(), json.RawMessage(tc.stored), json.RawMessage(tc.patch))
+			if err != nil {
+				t.Fatalf("merge: %v", err)
+			}
+
+			var cfg models.OIDCConfig
+			if err := json.Unmarshal(merged, &cfg); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+
+			if cfg.FederatedSource != tc.source || cfg.FederatedTokenFile != tc.file || cfg.FederatedAudience != tc.audience {
+				t.Errorf("merged = %+v", cfg)
+			}
+		})
+	}
+
+	t.Run("new source without its setting", func(t *testing.T) {
+		if _, err := mergeOIDCPatch(t.Context(), json.RawMessage(file), json.RawMessage(`{"federated_source":"aws_sts"}`)); err == nil {
+			t.Error("accepted aws_sts without an audience")
+		}
+	})
+}
+
 func TestSSOProviderToResponse_NeverReturnsClientKey(t *testing.T) {
 	raw := json.RawMessage(`{"issuer":"` + testIssuer + `","client_id":"id","client_auth":"private_key_jwt","client_key":"PEM-SECRET"}`)
 

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 542be23c5719ed598797aed30879ce2d9fab74b707028ed8130ddc41e3ee4b40 -->
+<!-- English source sha256: cc1ad2677e50d6354f0dbe1719edf2378aaefd9dc9949d2dcbdfde654be9d7b7 -->
 
 # 单点登录(OIDC、SAML 与 GitHub OAuth)
 
@@ -63,7 +63,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `client_auth` | 客户端在令牌端点如何证明身份:`client_secret`(默认,此字段出现之前创建的提供商也是它)、`private_key_jwt` 或 `federated`。见[客户端身份验证](#客户端身份验证)。`github` 不可用。更改它会丢弃旧方式的凭据 |
 | `client_secret` | `client_secret` 方式必填,其他方式会被拒绝。从不返回(只返回 `has_secret`);`PATCH` 中为空值表示保留原值 |
 | `client_key` | 仅 `private_key_jwt`,可选:PEM 格式的 RSA 私钥(PKCS#1 或 PKCS#8),后面可附带其证书。为空则使用 OpenArtifact 为实例生成的密钥。静态加密,从不返回(只返回 `has_client_key`);`PATCH` 中为空值表示保留原值 |
-| `federated_source` | 仅 `federated`:`file` 或 `aws_sts` |
+| `federated_source` | 仅 `federated`:`file` 或 `aws_sts`。更改它会丢弃旧来源的设置 |
 | `federated_token_file` | `federated_source: file`:令牌文件的绝对路径 |
 | `federated_audience` | `federated_source: aws_sts`:AWS 签发令牌的受众,取身份提供商期望的值 |
 | `scopes` | `openid email profile`(`openid` 始终会加上)。`groups` 或任何 IdP 专有的 scope 都是**可选**:要显式添加。对 `github` 默认是 `read:user user:email read:org`;带 `dex_connector_id` 时是 `openid email profile groups federated:id` |
@@ -111,13 +111,13 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 730 -subj /CN=openartifact \
 
 1. 在身份提供商处注册 `client.crt`,与旧证书并存。
 2. 把 `client_key` 设为两个文件的内容(`cat client.key client.crt`)。
-3. 登录一次,然后在身份提供商处移除旧证书。
+3. 登录一次,然后在身份提供商处移除旧证书。在第 2 步之前开始的登录仍使用旧密钥,可能失败一次;该用户重新登录即可。
 
 如果 `client_key` 只含私钥,OpenArtifact 会在保存时创建证书,所以在你注册响应中的 `client_certificate` 之前登录会失败。再次发送同一个私钥会保留该证书。
 
 **`federated`。** `federated_source` 指明断言的来源:
 
-- `file`:`federated_token_file` 中的令牌,每次令牌请求都重新读取,所以轮换后的令牌立即生效。用于 Kubernetes 投射的服务账户令牌,或 `AZURE_FEDERATED_TOKEN_FILE` 指向的文件。路径必须是绝对路径,文件内容必须是已签名的 JWT;其他内容会被拒绝,绝不会发送。
+- `file`:`federated_token_file` 中的令牌,每次令牌请求都重新读取,所以轮换后的令牌立即生效。用于 Kubernetes 投射的服务账户令牌,或 `AZURE_FEDERATED_TOKEN_FILE` 指向的文件。路径必须是绝对路径,文件内容必须是已签名 JWT 形式的令牌;其他内容(包括 `alg: none` 的 JWT)会被拒绝,绝不会发送。OpenArtifact 只检查形式:签名由身份提供商验证。
 - `aws_sts`:来自 AWS IAM 出站身份联合(`sts:GetWebIdentityToken`)、面向 `federated_audience` 的令牌,RS256 签名,使用服务器进程的 AWS 凭据(实例角色、IRSA、环境变量)申请。需要为 AWS 账户启用出站身份联合,允许该角色调用 `sts:GetWebIdentityToken`,并为进程设置 AWS 区域(`AWS_REGION`)。
 
 只有管理员可以设置这些字段。它们决定哪个身份提供商收到令牌,所以管理员可以把服务器进程能读取的任何 JWT 发送到自己选择的端点。只挂载为此用途签发的令牌;OpenArtifact 不需要默认的 Kubernetes 服务账户令牌时,请关闭它(`automountServiceAccountToken: false`)。令牌无法读取或签发时,登录失败。

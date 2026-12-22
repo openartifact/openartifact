@@ -59,7 +59,7 @@ Create body:
 | `client_auth` | how the client proves itself at the token endpoint: `client_secret` (default, also for providers created before this field existed), `private_key_jwt` or `federated`. See [Client authentication](#client-authentication). Not available for `github`. Changing it drops the credentials of the old method |
 | `client_secret` | required for `client_secret`, rejected for the other methods. Never returned (`has_secret` is); an empty value in a `PATCH` keeps the stored one |
 | `client_key` | `private_key_jwt` only, optional: an RSA private key in PEM format (PKCS#1 or PKCS#8), optionally followed by its certificate. Empty uses the key OpenArtifact generated for the instance. Encrypted at rest, never returned (`has_client_key` is); an empty value in a `PATCH` keeps the stored one |
-| `federated_source` | `federated` only: `file` or `aws_sts` |
+| `federated_source` | `federated` only: `file` or `aws_sts`. Changing it drops the setting of the old source |
 | `federated_token_file` | `federated_source: file`: absolute path of the token file |
 | `federated_audience` | `federated_source: aws_sts`: audience of the token AWS issues, as the identity provider expects it |
 | `scopes` | `openid email profile` (`openid` is always added). `groups` or any IdP-specific scope is **opt-in**: add it explicitly. For `github` the default is `read:user user:email read:org`; with `dex_connector_id` it is `openid email profile groups federated:id` |
@@ -107,13 +107,13 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 730 -subj /CN=openartifact \
 
 1. Register `client.crt` at the identity provider, next to the old certificate.
 2. Set `client_key` to the content of both files (`cat client.key client.crt`).
-3. Sign in once, then remove the old certificate at the identity provider.
+3. Sign in once, then remove the old certificate at the identity provider. A login that started before step 2 still uses the old key and can fail once; that user signs in again.
 
 If you set `client_key` to a private key alone, OpenArtifact creates its certificate when you save, so logins fail until you register the `client_certificate` of the response. Sending the same private key again keeps that certificate.
 
 **`federated`.** `federated_source` says where the assertion comes from:
 
-- `file`: the token in `federated_token_file`, read again for every token request, so a rotated token is used right away. Use it for a Kubernetes projected service account token or the file named by `AZURE_FEDERATED_TOKEN_FILE`. The path must be absolute and the file must hold a signed JWT; anything else is refused and never sent.
+- `file`: the token in `federated_token_file`, read again for every token request, so a rotated token is used right away. Use it for a Kubernetes projected service account token or the file named by `AZURE_FEDERATED_TOKEN_FILE`. The path must be absolute and the file must hold a token in the form of a signed JWT; anything else, also a JWT with `alg: none`, is refused and never sent. OpenArtifact checks the form only: the identity provider verifies the signature.
 - `aws_sts`: a token from AWS IAM outbound identity federation (`sts:GetWebIdentityToken`) for `federated_audience`, signed RS256 and requested with the AWS credentials of the server process (instance role, IRSA, environment). Enable outbound identity federation for the AWS account, allow the role to call `sts:GetWebIdentityToken` and set the AWS region for the process (`AWS_REGION`).
 
 Only administrators can set these fields. They decide which identity provider receives the token, so an administrator can send any JWT the server process can read to an endpoint of their choice. Mount only tokens made for this purpose, and turn off the default Kubernetes service account token (`automountServiceAccountToken: false`) when OpenArtifact does not need it. A token that cannot be read or issued makes the login fail.

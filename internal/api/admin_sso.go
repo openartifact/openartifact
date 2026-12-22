@@ -434,7 +434,8 @@ func isJSONObject(raw json.RawMessage) bool {
 // the patch keep their stored values, and an absent or empty client_secret or
 // client_key keeps the stored (encrypted) value, as does sending the stored
 // private key again without its certificate. A newly supplied one is encrypted.
-// Changing client_auth drops the credentials of the old method.
+// Changing client_auth drops the credentials of the old method, and changing
+// federated_source the setting of the old source.
 func mergeOIDCPatch(ctx context.Context, stored json.RawMessage, patch json.RawMessage) (json.RawMessage, error) {
 	if !isJSONObject(patch) {
 		return nil, errors.New("oidc_config must be a JSON object") //nolint:err113 // validation message surfaced to the admin
@@ -500,19 +501,28 @@ func mergeOIDCPatch(ctx context.Context, stored json.RawMessage, patch json.RawM
 }
 
 // dropCredentialsOnAuthSwitch clears the credentials of the old client
-// authentication method when the patch changes client_auth.
+// authentication method when the patch changes client_auth, and the setting of
+// the old source when it changes federated_source: a client that sends only what
+// changed (oa apply) cannot know that the old one must go.
 func dropCredentialsOnAuthSwitch(merged *models.OIDCConfig, patch json.RawMessage) {
 	var peek struct {
-		ClientAuth *string `json:"client_auth"`
+		ClientAuth      *string `json:"client_auth"`
+		FederatedSource *string `json:"federated_source"`
 	}
 
-	if err := json.Unmarshal(patch, &peek); err != nil || peek.ClientAuth == nil {
+	if err := json.Unmarshal(patch, &peek); err != nil {
 		return
 	}
 
-	if next := (&models.OIDCConfig{ClientAuth: *peek.ClientAuth}).EffectiveClientAuth(); next != merged.EffectiveClientAuth() {
-		merged.ClientSecret, merged.ClientKey = "", ""
-		merged.FederatedSource, merged.FederatedTokenFile, merged.FederatedAudience = "", "", ""
+	if peek.ClientAuth != nil {
+		if next := (&models.OIDCConfig{ClientAuth: *peek.ClientAuth}).EffectiveClientAuth(); next != merged.EffectiveClientAuth() {
+			merged.ClientSecret, merged.ClientKey = "", ""
+			merged.FederatedSource, merged.FederatedTokenFile, merged.FederatedAudience = "", "", ""
+		}
+	}
+
+	if peek.FederatedSource != nil && *peek.FederatedSource != merged.FederatedSource {
+		merged.FederatedTokenFile, merged.FederatedAudience = "", ""
 	}
 }
 

@@ -316,6 +316,7 @@ func TestClientAssertion_FederatedTokenFileErrors(t *testing.T) {
 		"password file":  "root:x:0:0:root:/root:/bin/bash",
 		"three words":    "a.b.c",
 		"unsigned token": strings.TrimSuffix(fakeWorkloadJWT("1"), "c2ln"),
+		"alg none":       "eyJhbGciOiJub25lIn0.e30.AA",
 	} {
 		files[name] = filepath.Join(dir, strings.ReplaceAll(name, " ", "-"))
 		if err := os.WriteFile(files[name], []byte(content), 0o600); err != nil {
