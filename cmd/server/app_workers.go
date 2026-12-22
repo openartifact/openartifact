@@ -31,6 +31,7 @@ import (
 	"github.com/openartifact/openartifact/internal/webhook"
 	"github.com/openartifact/openartifact/internal/worker"
 	"github.com/openartifact/openartifact/internal/workq"
+	"github.com/openartifact/openartifact/internal/xbpskeys"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
@@ -39,6 +40,7 @@ type workerSet struct {
 	gpgKeys  *gpgkeys.Service
 	apkKeys  *apkkeys.Service
 	nixKeys  *nixkeys.Service
+	xbpsKeys *xbpskeys.Service
 	proxySvc *proxy.Service
 
 	webhook *webhook.Dispatcher
@@ -47,6 +49,7 @@ type workerSet struct {
 	deb       *worker.DebMetadataWorker
 	pacman    *worker.PacmanMetadataWorker
 	apk       *worker.ApkMetadataWorker
+	xbps      *worker.XbpsMetadataWorker
 	groupMeta *worker.GroupMetadataWorker
 	maven     *worker.MavenMetadataWorker
 	npm       *worker.NPMMetadataWorker
@@ -135,6 +138,8 @@ func (a *app) startMetadataWorkers() {
 	// Alpine apk repositories sign their index with a key of their own, not a GPG one.
 	w.apkKeys = apkkeys.New(db, log)
 	w.nixKeys = nixkeys.New(db, log)
+	w.xbpsKeys = xbpskeys.New(db, log)
+	w.xbps = worker.NewXbpsMetadataWorker(db, blobStore, w.xbpsKeys, log).WithMetrics(reg).WithRegenLimiter(regenLimiter)
 	w.apk = worker.NewApkMetadataWorker(db, blobStore, w.apkKeys, log).WithMetrics(reg).WithRegenLimiter(regenLimiter)
 
 	if a.cfg.GPG.AutoGenerate {
@@ -216,6 +221,7 @@ func (a *app) startHousekeepingWorkers() {
 	w.metadata.Bind("deb", w.deb)
 	w.metadata.Bind("pacman", w.pacman)
 	w.metadata.Bind("apk", w.apk)
+	w.metadata.Bind("xbps", w.xbps)
 	w.metadata.Bind("maven", w.maven)
 	w.metadata.Bind("npm", w.npm)
 	w.metadata.Bind("docker", w.dockerGC)

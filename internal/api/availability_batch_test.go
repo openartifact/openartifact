@@ -623,7 +623,23 @@ func TestCuratesFromPathFormats(t *testing.T) {
 
 	slices.Sort(got)
 
-	want := []string{"apk", "cocoapods", "composer", "conan", "cran", "deb", "ivy", "maven", "p2", "pacman", "pypi", "rpm", "sbt", "swift"}
+	want := []string{
+		"apk",
+		"cocoapods",
+		"composer",
+		"conan",
+		"cran",
+		"deb",
+		"ivy",
+		"maven",
+		"p2",
+		"pacman",
+		"pypi",
+		"rpm",
+		"sbt",
+		"swift",
+		"xbps",
+	}
 	if !slices.Equal(got, want) {
 		t.Errorf("formats that curate from the path = %v, want %v", got, want)
 	}

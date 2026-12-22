@@ -122,6 +122,9 @@ func (w *DebMetadataWorker) Stop() {
 	w.q.Stop()
 }
 
+// RegenError reports the regenerations that failed or that Stop abandoned.
+func (w *DebMetadataWorker) RegenError() error { return w.q.failure() }
+
 func (w *DebMetadataWorker) regenerate(ctx context.Context, repoID string) error {
 	if sqlDB := w.db.GetDB(); sqlDB != nil {
 		release, err := lockForRegeneration(ctx, sqlDB, "deb:"+repoID)

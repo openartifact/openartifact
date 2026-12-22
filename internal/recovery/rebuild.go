@@ -39,7 +39,7 @@ type Hooks struct {
 	// ReconcileUsage recomputes storage usage counters, as a backup restore does.
 	ReconcileUsage func(ctx context.Context) error
 	// Regenerate schedules the derived metadata (repodata, dists, maven-metadata,
-	// packuments) of the repositories that received rows and returns once the
+	// packuments) of the repositories found in storage and returns once the
 	// work is done.
 	Regenerate func(ctx context.Context, repoIDs, npmPackageIDs []string) error
 }

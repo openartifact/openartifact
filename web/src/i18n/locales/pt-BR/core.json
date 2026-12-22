@@ -86,6 +86,7 @@
   "upload.apk.invalid": "Letras, dígitos, pontos, hífens e sublinhados; começa com letra ou dígito (até 64 caracteres).",
   "upload.hint.deb": "Envie pacotes .deb.",
   "upload.hint.pacman": "Envie pacotes .pkg.tar.zst, .pkg.tar.xz ou .pkg.tar.gz e arquivos de assinatura .sig opcionais.",
+  "upload.hint.xbps": "Envie pacotes .xbps. O índice do repositório e as assinaturas dos pacotes são gerados.",
   "upload.pacman.arch": "Diretório de arquitetura",
   "upload.pacman.archHint": "Usado para pacotes «any» e para arquivos cujo nome não indica a arquitetura.",
   "upload.hint.rpm": "Envie pacotes .rpm.",

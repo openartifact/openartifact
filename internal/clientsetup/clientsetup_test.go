@@ -23,6 +23,7 @@ func TestRepoBaseURL(t *testing.T) {
 		{"sbt", "libs", origin + "/repos/sbt/libs"},
 		{"ivy", "libs", origin + "/repos/ivy/libs"},
 		{"swift", "libs", origin + "/repos/swift/libs"},
+		{"xbps", "void", origin + "/repos/xbps/void"},
 		{"raw", "files", origin + "/repos/raw/files"},
 		{"pypi", "my repo", origin + "/repos/my%20repo"},
 	}
@@ -58,7 +59,7 @@ func allFormats() []string {
 		"rpm",
 		"rubygems",
 		"sbt",
-		"swift", "terraform",
+		"swift", "terraform", "xbps",
 	}
 }
 

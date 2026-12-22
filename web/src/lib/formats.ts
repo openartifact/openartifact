@@ -8,7 +8,7 @@
 // uses the Apache mark (Ivy is an Apache project with no mark of its own).
 // Ansible uses the Ansible mark, apk the Alpine Linux mark, Cargo the Rust mark,
 // Cocoapods the CocoaPods mark, Composer the Composer mark, pub the Dart mark, CRAN the R mark, Hugging Face the Hugging Face mark, Git LFS the Git LFS mark, Conda the Anaconda mark, nix the NixOS mark, pacman the Arch Linux mark,
-// RPM the Red Hat mark, sbt the Scala mark, Swift the Swift mark and Terraform the Terraform mark (also used for OpenTofu
+// RPM the Red Hat mark, sbt the Scala mark, Swift the Swift mark, xbps the Void Linux mark and Terraform the Terraform mark (also used for OpenTofu
 // repositories: one `terraform` format serves both clients).
 
 import {
@@ -40,6 +40,7 @@ import {
   siScala,
   siSwift,
   siTerraform,
+  siVoidlinux,
 } from 'simple-icons'
 
 import { relativeLuminance } from './brandColors'
@@ -99,6 +100,7 @@ export const FORMAT_META: Record<FormatId, FormatMeta> = {
   sbt: brand('sbt', siScala),
   swift: brand('Swift', siSwift),
   terraform: brand('Terraform', siTerraform),
+  xbps: brand('Void Linux (xbps)', siVoidlinux),
 }
 
 /** Ordered format ids — drives the format pickers on repo-create screens. Generated from the Go registry. */

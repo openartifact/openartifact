@@ -845,6 +845,30 @@ func SwiftBuilder(c target) []Snippet {
 	return []Snippet{{Client: "swift", Configure: configure, Publish: publish}}
 }
 
+// XbpsBuilder is the snippet builder of the xbps format.
+func XbpsBuilder(c target) []Snippet {
+	file := fmt.Sprintf("/etc/xbps.d/10-openartifact-%s.conf", c.repo)
+	conf := fmt.Sprintf("echo \"repository=%s\" > %s\n", c.base, file) +
+		"# private repository: put the credentials in the URL, in a file only root can read\n" +
+		fmt.Sprintf("# install -m 600 /dev/null %[1]s && echo \"repository=%[2]s\" > %[1]s\n", file, c.authBase)
+	trust := "xbps-install -S    # asks once to trust the repository key; in a script: yes | xbps-install -S\nxbps-install PACKAGE"
+
+	if c.repoType == "proxy" {
+		// The index keeps the upstream's signature, so no key comes from this
+		// server: the client verifies it with the keys it already trusts.
+		trust = "# the mirror's own signatures are kept: Void's keys are already installed in official images\n" +
+			"xbps-install -S\nxbps-install PACKAGE"
+	}
+
+	publish := fmt.Sprintf(
+		"curl -H \"Authorization: Bearer <TOKEN>\" -T NAME-1.0_1.x86_64.xbps %s/NAME-1.0_1.x86_64.xbps", c.base)
+	if c.repoType == "proxy" {
+		publish = "" // proxy repositories are read-only
+	}
+
+	return []Snippet{{Client: "xbps", Configure: conf + trust, Publish: publish}}
+}
+
 // IvyBuilder is the snippet builder of the ivy format.
 func IvyBuilder(c target) []Snippet {
 	return []Snippet{

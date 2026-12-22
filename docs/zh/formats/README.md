@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: b14ce3f578fe28849acc372a7596bc94da92194aa69c111986ccfa957445a68e -->
+<!-- English source sha256: 24d3bfad61867e5d186624d643c5addcf574ec666172789ced6d79f20ae80bc9 -->
 
 # 包格式
 
@@ -24,7 +24,7 @@ OpenArtifact 原生支持多种包格式,每种都位于其客户端期望的 UR
 把 `HOST` 换成你的服务端(例如 `http://localhost:8080`),把 `REPO` 换成仓库名称(`^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$`)。
 
 - 每个仓库都在 `/repos/REPO/...` 下提供服务。
-- CRAN、Eclipse p2、Git LFS、Ivy、Maven、Pub、Raw、sbt 和 Swift 位于格式前缀之下:`/repos/cran/REPO`、`/repos/gitlfs/REPO`、`/repos/ivy/REPO`、`/repos/maven/REPO`、`/repos/p2/REPO`、`/repos/pub/REPO`、`/repos/raw/REPO`、`/repos/sbt/REPO`、`/repos/swift/REPO`。以这些前缀命名的仓库无法通过通用 URL 访问。
+- CRAN、Eclipse p2、Git LFS、Ivy、Maven、Pub、Raw、sbt、Swift 和 xbps 位于格式前缀之下:`/repos/cran/REPO`、`/repos/gitlfs/REPO`、`/repos/ivy/REPO`、`/repos/maven/REPO`、`/repos/p2/REPO`、`/repos/pub/REPO`、`/repos/raw/REPO`、`/repos/sbt/REPO`、`/repos/swift/REPO`、`/repos/xbps/REPO`。以这些前缀命名的仓库无法通过通用 URL 访问。
 - Docker / OCI 是例外:仓库 API 位于 `HOST/v2/`,`/v2/` 之后的第一个路径段就是仓库名称([详情](docker.md))。
 - 对包客户端来说,`BASE_URL`(`baseUrl`)是可选的。当服务端位于不转发原始主机的代理之后时,才需要设置它。
   - Helm、PyPI 和 Terraform 元数据使用相对引用,不需要主机。
@@ -65,6 +65,7 @@ OpenArtifact 原生支持多种包格式,每种都位于其客户端期望的 UR
 | RubyGems | `rubygems` | `HOST/repos/REPO/` | 托管、代理、组合 | `gem push`(`POST /api/v1/gems`) | [rubygems](rubygems.md) |
 | sbt | `sbt` | `HOST/repos/sbt/REPO` | 托管、代理、组合 | 逐文件 `PUT`(`sbt publish`) | [ivy-sbt](ivy-sbt.md) |
 | Swift | `swift` | `HOST/repos/swift/REPO`(Swift Package Registry,id 形如 `scope.name`) | 托管、代理、组合(代理需要 `upstream_url`) | `swift package-registry publish`(`PUT /repos/swift/REPO/<scope>/<name>/<version>`) | [swift](swift.md) |
+| Void Linux (xbps) | `xbps` | `HOST/repos/xbps/REPO`(`<arch>-repodata`、软件包、`.sig2`) | 托管、代理 | `PUT <pkgver>.<arch>.xbps`(`curl -T`) | [xbps](xbps.md) |
 | Terraform / OpenTofu | `terraform` | 仓库主机 `HOST`,源 `HOST/REPO/...`(发现于 `/.well-known/terraform.json`) | 托管、代理、组合 | `PUT /_api/modules/MODULE/SYSTEM/VERSION`、`PUT /_api/providers/TYPE/VERSION/OS/ARCH`(相对于 `HOST/repos/REPO`) | [terraform](terraform.md) |
 
 ## 从 Web UI 上传
@@ -82,6 +83,7 @@ OpenArtifact 原生支持多种包格式,每种都位于其客户端期望的 UR
 | Composer | `vendor/name` 和版本 | 无 |
 | Terraform | 模块或 provider;模块名、system 和版本 | 从 `terraform-provider-TYPE_VERSION_OS_ARCH.zip` 读取 provider 类型、版本、OS 和 arch |
 | Go | 无 | 从模块 zip 的第一个条目读取模块路径和版本 |
+| xbps | 无 | 软件包 `props.plist` 中的名称、版本和架构 |
 | APK、Debian、RPM、pacman | branch/repo/arch(apk)、架构(pacman) | 软件包本身 |
 
 浏览器中不可用:
@@ -98,7 +100,7 @@ Debian 和 RPM 在 `/repos/REPO/` 下没有上传路由。请通过 `/api/v1/rep
 
 ## 代理与组合仓库
 
-矩阵中除 Git LFS 外,每种格式都能作为代理仓库;除 CocoaPods、Eclipse p2 和 Git LFS 外,每种格式都能作为组合仓库。Hugging Face 只作为代理和组合存在,CocoaPods 和 Eclipse p2 只作为代理,Git LFS 只作为托管。代理和组合仓库是只读的:写入返回 `405`。每个格式页面都有 Proxy 和 Group 小节,说明该格式特有的行为。
+矩阵中除 Git LFS 外,每种格式都能作为代理仓库;除 CocoaPods、Eclipse p2、Git LFS 和 xbps 外,每种格式都能作为组合仓库。Hugging Face 只作为代理和组合存在,CocoaPods 和 Eclipse p2 只作为代理,Git LFS 只作为托管;xbps 没有组合。代理和组合仓库是只读的:写入返回 `405`。每个格式页面都有 Proxy 和 Group 小节,说明该格式特有的行为。
 
 ## 认证
 

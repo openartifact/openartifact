@@ -86,6 +86,7 @@
   "upload.apk.invalid": "Letters, digits, dots, dashes and underscores; start with a letter or digit (up to 64 characters).",
   "upload.hint.deb": "Upload .deb packages.",
   "upload.hint.pacman": "Upload .pkg.tar.zst, .pkg.tar.xz or .pkg.tar.gz packages and optional .sig signature files.",
+  "upload.hint.xbps": "Upload .xbps packages. The repository index and the package signatures are generated.",
   "upload.pacman.arch": "Architecture directory",
   "upload.pacman.archHint": "Used for \"any\" packages and for files whose name carries no architecture.",
   "upload.hint.rpm": "Upload .rpm packages.",

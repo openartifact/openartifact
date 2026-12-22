@@ -40,6 +40,7 @@ const (
 	FormatPub       = "pub"
 	FormatCRAN      = "cran"
 	FormatSwift     = "swift"
+	FormatXbps      = "xbps"
 )
 
 // Upload result label values of openartifact_uploads_total.

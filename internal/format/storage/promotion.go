@@ -17,6 +17,7 @@ const (
 	RegenMaven  RegenKind = "maven"
 	RegenNPM    RegenKind = "npm"
 	RegenPacman RegenKind = "pacman"
+	RegenXbps   RegenKind = "xbps"
 )
 
 // Promotion is how the promotion engine copies a format's rows between two

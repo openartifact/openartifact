@@ -86,6 +86,7 @@
   "upload.apk.invalid": "Lettres, chiffres, points, tirets et traits de soulignement ; commence par une lettre ou un chiffre (64 caractères au plus).",
   "upload.hint.deb": "Téléversez des paquets .deb.",
   "upload.hint.pacman": "Téléversez des paquets .pkg.tar.zst, .pkg.tar.xz ou .pkg.tar.gz et, en option, des fichiers de signature .sig.",
+  "upload.hint.xbps": "Téléversez des paquets .xbps. L'index du dépôt et les signatures des paquets sont générés.",
   "upload.pacman.arch": "Répertoire d'architecture",
   "upload.pacman.archHint": "Utilisé pour les paquets « any » et les fichiers dont le nom n'indique pas l'architecture.",
   "upload.hint.rpm": "Téléversez des paquets .rpm.",

@@ -86,6 +86,7 @@
   "upload.apk.invalid": "Litery, cyfry, kropki, myślniki i podkreślenia; zacznij od litery lub cyfry (do 64 znaków).",
   "upload.hint.deb": "Prześlij pakiety .deb.",
   "upload.hint.pacman": "Prześlij pakiety .pkg.tar.zst, .pkg.tar.xz lub .pkg.tar.gz oraz opcjonalne pliki podpisów .sig.",
+  "upload.hint.xbps": "Prześlij pakiety .xbps. Indeks repozytorium i podpisy pakietów są generowane.",
   "upload.pacman.arch": "Katalog architektury",
   "upload.pacman.archHint": "Używany dla pakietów „any” i plików, których nazwa nie zawiera architektury.",
   "upload.hint.rpm": "Prześlij pakiety .rpm.",

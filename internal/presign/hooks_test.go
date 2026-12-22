@@ -34,6 +34,7 @@ func TestMain(m *testing.M) {
 		"rpm":       RPMBlobPath,
 		"rubygems":  RubyGemsBlobPath,
 		"terraform": TerraformBlobPath,
+		"xbps":      XbpsBlobPath,
 	} {
 		Register(format, blobPath)
 	}

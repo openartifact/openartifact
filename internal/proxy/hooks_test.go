@@ -39,6 +39,7 @@ func init() { //nolint:gochecknoinits // test-only format registry, see above
 		"sbt":         SbtHooks,
 		"swift":       SwiftHooks,
 		"terraform":   TerraformHooks,
+		"xbps":        XbpsHooks,
 	} {
 		Register(format, h)
 	}

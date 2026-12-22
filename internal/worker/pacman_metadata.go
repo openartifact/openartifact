@@ -10,7 +10,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
@@ -114,6 +113,9 @@ func (w *PacmanMetadataWorker) NotifyStale(repoID string) {
 
 // Stop drains pending regenerations and waits for running ones (bounded).
 func (w *PacmanMetadataWorker) Stop() { w.q.Stop() }
+
+// RegenError reports the regenerations that failed or that Stop abandoned.
+func (w *PacmanMetadataWorker) RegenError() error { return w.q.failure() }
 
 func (w *PacmanMetadataWorker) blobs() metadataBlobs {
 	return metadataBlobs{db: w.db, store: w.blobStore, log: w.log, who: "pacman worker"}
@@ -364,37 +366,12 @@ func renderArchDatabases(blobs map[string][]byte, arch string, entries []pacman.
 // version of every package name that is built for it or for any architecture.
 // When both exist at the same version the architecture-specific one is listed.
 func pacmanEntries(pkgs []*models.PacmanPackage, lists map[string]string, arch string) []pacman.DBEntry {
-	newest := make(map[string]*models.PacmanPackage)
+	newest := newestByName(pkgs, arch, pacman.ArchAny,
+		func(p *models.PacmanPackage) (string, string, string) { return p.Name, p.Version, p.Arch }, pacman.Vercmp)
 
-	for _, p := range pkgs {
-		if p.Arch != arch && p.Arch != pacman.ArchAny {
-			continue
-		}
+	entries := make([]pacman.DBEntry, 0, len(newest))
 
-		cur, ok := newest[p.Name]
-		if !ok {
-			newest[p.Name] = p
-			continue
-		}
-
-		cmp := pacman.Vercmp(p.Version, cur.Version)
-		if cmp > 0 || (cmp == 0 && cur.Arch == pacman.ArchAny && p.Arch != pacman.ArchAny) {
-			newest[p.Name] = p
-		}
-	}
-
-	names := make([]string, 0, len(newest))
-	for name := range newest {
-		names = append(names, name)
-	}
-
-	sort.Strings(names)
-
-	entries := make([]pacman.DBEntry, 0, len(names))
-
-	for _, name := range names {
-		p := newest[name]
-
+	for _, p := range newest {
 		var files []string
 		if list := lists[p.ID]; list != "" {
 			files = strings.Split(list, "\n")

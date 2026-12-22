@@ -201,6 +201,10 @@ func (a *app) formatDeps() *plugin.Deps {
 		deps.APKKeys = wk.apkKeys
 	}
 
+	if wk.xbpsKeys != nil {
+		deps.XbpsKeys = wk.xbpsKeys
+	}
+
 	if wk.nixKeys != nil {
 		deps.NixKeys = wk.nixKeys
 	}

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/presign"
 )
 
@@ -42,26 +43,37 @@ func isPacmanDatabase(key string) bool {
 	return false
 }
 
-// pacmanNotModified answers a database request of pacman. pacman stores the
-// Last-Modified of a database as the mtime of its copy and asks for it again
-// with If-Modified-Since, so a database the proxy has not refreshed since is
-// answered with 304 instead of its megabytes. The time is the one the entry was
-// last stored or revalidated, never older than the upstream copy it holds, and
-// a refresh always moves it forward. It reports whether the request is answered.
-func pacmanNotModified(w http.ResponseWriter, r *http.Request, entry *models.ProxyCacheEntry, key string) bool {
-	if !isPacmanDatabase(key) || entry.UpdatedAt.IsZero() {
+// answerNotModified answers a request for an index with 304 when the client's
+// copy is as new as the proxy's. pacman and xbps-install store the Last-Modified
+// of an index as the mtime of their copy and ask for it again with
+// If-Modified-Since, so an index the proxy has not refreshed since is answered
+// with 304 instead of its megabytes. The time is the one the entry was last
+// stored or revalidated, never older than the upstream copy it holds, and a
+// refresh always moves it forward. If-None-Match takes precedence over the date
+// (RFC 9110, 13.2.2) and is left to writeEntry. It reports whether the request
+// is answered.
+func answerNotModified(w http.ResponseWriter, r *http.Request, repoPublic bool, entry *models.ProxyCacheEntry) bool {
+	if entry.UpdatedAt.IsZero() {
 		return false
 	}
 
 	modified := entry.UpdatedAt.UTC().Truncate(time.Second)
 	w.Header().Set("Last-Modified", modified.Format(http.TimeFormat))
 
+	if len(r.Header.Values("If-None-Match")) > 0 {
+		return false
+	}
+
 	since, err := http.ParseTime(r.Header.Get("If-Modified-Since"))
 	if err != nil || modified.After(since) {
 		return false
 	}
 
-	w.WriteHeader(http.StatusNotModified)
+	// A 304 carries the validator and cache headers of the 200 it stands for;
+	// without If-None-Match this only sets them.
+	if !base.Revalidate(w, r, repoPublic, entryETag(entry), 0) {
+		w.WriteHeader(http.StatusNotModified)
+	}
 
 	return true
 }
@@ -80,9 +92,9 @@ var PacmanHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 		return ttl
 	},
 	WriteEntry: func(
-		_ *Service, w http.ResponseWriter, r *http.Request, _ *models.Repository, entry *models.ProxyCacheEntry, key string, _ io.Reader,
+		_ *Service, w http.ResponseWriter, r *http.Request, repo *models.Repository, entry *models.ProxyCacheEntry, key string, _ io.Reader,
 	) bool {
-		return pacmanNotModified(w, r, entry, key)
+		return isPacmanDatabase(key) && answerNotModified(w, r, repo.Public, entry)
 	},
 	BlobPath:    presign.PacmanBlobPath,
 	Coordinates: pacmanCoordinates,

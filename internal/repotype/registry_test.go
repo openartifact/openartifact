@@ -90,7 +90,7 @@ func TestPolicy(t *testing.T) {
 	// gitlfs is hosted only. cocoapods and p2 are proxy only: CDN shards cannot
 	// be merged by a group, and update sites are merged by a composite repository.
 	proxies := "ansible, apk, cargo, cocoapods, composer, conan, conda, cran, deb, docker, go, helm, huggingface, ivy, maven, nix, npm, " +
-		"nuget, p2, pacman, pub, pypi, raw, rpm, rubygems, sbt, swift, terraform"
+		"nuget, p2, pacman, pub, pypi, raw, rpm, rubygems, sbt, swift, terraform, xbps"
 	groups := "ansible, apk, cargo, composer, conan, conda, cran, deb, docker, go, helm, huggingface, ivy, maven, nix, npm, nuget, " +
 		"pacman, pub, pypi, raw, rpm, rubygems, sbt, swift, terraform"
 
@@ -128,6 +128,7 @@ func TestPolicy(t *testing.T) {
 		"pub":         "https://pub.dev",
 		"cocoapods":   "https://cdn.cocoapods.org",
 		"cran":        "https://cloud.r-project.org",
+		"xbps":        "https://repo-default.voidlinux.org/current",
 	}
 
 	for _, name := range repotype.Names() {

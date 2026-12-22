@@ -16,6 +16,7 @@ import (
 	formatdocker "github.com/openartifact/openartifact/internal/format/docker"
 	"github.com/openartifact/openartifact/internal/format/lifecycle"
 	formatnix "github.com/openartifact/openartifact/internal/format/nix"
+	formatxbps "github.com/openartifact/openartifact/internal/format/xbps"
 	"github.com/openartifact/openartifact/internal/metrics"
 	"github.com/openartifact/openartifact/internal/proxy"
 	"github.com/openartifact/openartifact/internal/storage"
@@ -56,6 +57,8 @@ type Deps struct {
 	// APKKeys and NixKeys provide the signing keys of apk and nix repositories.
 	APKKeys formatapk.KeyProvider
 	NixKeys formatnix.KeyProvider
+	// XbpsKeys provides the signing keys of xbps repositories.
+	XbpsKeys formatxbps.KeyProvider
 	// GPG resolves the signer of Terraform repositories; nil when none.
 	GPG gpgresolver.Resolver
 	// Proxy serves the Terraform tickets of proxy repositories; nil when the

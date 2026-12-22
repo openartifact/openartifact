@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -116,6 +117,51 @@ func TestServe_PacmanDatabaseIfModifiedSince(t *testing.T) {
 	// Package files carry no Last-Modified of ours.
 	if w := f.do(http.MethodGet, "extra/os/x86_64/a-1-1-any.pkg.tar.zst"); w.Header().Get("Last-Modified") != "" {
 		t.Error("Last-Modified on a package")
+	}
+}
+
+// TestServe_IndexConditionalRequests: the date only decides when the client sent
+// no entity-tag, and a 304 given from it carries the headers of the 200.
+func TestServe_IndexConditionalRequests(t *testing.T) {
+	for format, key := range map[string]string{"pacman": "extra/os/x86_64/extra.db", "xbps": "x86_64-repodata"} {
+		t.Run(format, func(t *testing.T) {
+			f := newFixture(t, okBody("index"))
+			f.repo.Format = format
+			f.repo.UpstreamURL = f.upstream.URL
+
+			full := f.do(http.MethodGet, key).Header()
+
+			for name, tc := range map[string]struct {
+				etag string
+				want int
+			}{
+				"date only":              {"", http.StatusNotModified},
+				"other tag, same date":   {`"other"`, http.StatusOK},
+				"current tag, same date": {full.Get("ETag"), http.StatusNotModified},
+			} {
+				t.Run(name, func(t *testing.T) {
+					req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+					req.Header.Set("If-Modified-Since", full.Get("Last-Modified"))
+
+					if tc.etag != "" {
+						req.Header.Set("If-None-Match", tc.etag)
+					}
+
+					w := httptest.NewRecorder()
+					f.svc.Serve(w, req, f.repo, key)
+
+					if w.Code != tc.want {
+						t.Fatalf("status = %d, want %d", w.Code, tc.want)
+					}
+
+					for _, h := range []string{"ETag", "Cache-Control", "Vary", "Last-Modified"} {
+						if got, want := w.Header().Values(h), full.Values(h); len(want) == 0 || !slices.Equal(got, want) {
+							t.Errorf("%s = %q, want %q as on the full answer", h, got, want)
+						}
+					}
+				})
+			}
+		})
 	}
 }
 

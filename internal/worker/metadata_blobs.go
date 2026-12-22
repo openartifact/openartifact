@@ -6,6 +6,7 @@ package worker
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"sort"
 
@@ -234,4 +235,112 @@ func queryMetadataSums(ctx context.Context, tx sq.Transaction, who, table, query
 	}
 
 	return old, nil
+}
+
+// generatedMetadataStore is the part of the database publishGenerated needs.
+type generatedMetadataStore interface {
+	metadataBlobsStore
+	BeginTx(ctx context.Context) (sq.Transaction, error)
+}
+
+// publishGenerated makes blobs (by repository_metadata path) the generated
+// metadata of a repository: it stores them, points the repository_metadata rows
+// at them, drops the rows of paths that are no longer generated and reclaims
+// the superseded blobs. The rows are written under the locks of all the blobs,
+// the unchanged ones included, so every committed row has its object: a reclaim
+// of another repository cannot remove one in between, and an object that went
+// missing is stored again. listOld is a query over repository_metadata, with
+// the repository id as $1, selecting (path, blob_sha256) of the rows this
+// generation owns. who labels errors and logs.
+func publishGenerated(
+	ctx context.Context,
+	db generatedMetadataStore,
+	store storage.BlobStore,
+	log *logger.Logger,
+	who, format, repoID, listOld string,
+	blobs map[string][]byte,
+) error {
+	newSHA := make(map[string]string, len(blobs))
+	stored := make([]storage.Blob, 0, len(blobs))
+
+	for path, data := range blobs {
+		sum := fmt.Sprintf("%x", sha256.Sum256(data))
+		newSHA[path] = sum
+		stored = append(stored, storage.BytesBlob(sum, data, map[string]string{"path": path, "format": format, "repo_id": repoID}))
+	}
+
+	var (
+		reclaim []string
+		oldSize map[string]int64
+	)
+
+	err := storage.CommitBlobs(ctx, db, store, stored, func(ctx context.Context, _ []string) error {
+		var err error
+
+		reclaim, oldSize, err = replaceMetadataRows(ctx, db, who, repoID, listOld, blobs, newSHA)
+
+		return err
+	})
+	if err != nil {
+		return fmt.Errorf("%s: publishing metadata: %w", who, err)
+	}
+
+	metadataBlobs{db: db, store: store, log: log, who: who}.reclaim(ctx, reclaim, oldSize)
+
+	return nil
+}
+
+// replaceMetadataRows points the repository_metadata rows of a repository at
+// blobs in one transaction and removes the rows of paths that are no longer
+// generated. It returns the checksums that were superseded and the sizes their
+// rows recorded. It runs under blob locks and takes none itself.
+func replaceMetadataRows(
+	ctx context.Context,
+	db generatedMetadataStore,
+	who, repoID, listOld string,
+	blobs map[string][]byte,
+	newSHA map[string]string,
+) ([]string, map[string]int64, error) {
+	tx, err := db.BeginTx(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("begin tx: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	oldSHA, oldSize, err := snapshotMetadata(ctx, tx, who, func() (map[string]string, error) {
+		return queryMetadataSums(ctx, tx, who, "repo_metadata", listOld, repoID)
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	for path, data := range blobs {
+		if oldSHA[path] == newSHA[path] {
+			continue
+		}
+
+		if _, err := tx.ExecContext(ctx, `
+			INSERT INTO repository_metadata (id, repository_id, path, blob_sha256, blob_size, last_generated)
+			VALUES (gen_random_uuid(), $1, $2, $3, $4, now())
+			ON CONFLICT (repository_id, path) DO UPDATE
+			SET blob_sha256 = $3, blob_size = $4, last_generated = now()
+		`, repoID, path, newSHA[path], int64(len(data))); err != nil {
+			return nil, nil, fmt.Errorf("updating repo_metadata for %s: %w", path, err)
+		}
+	}
+
+	stalePaths, reclaim := supersededMetadata(oldSHA, newSHA)
+
+	for _, path := range stalePaths {
+		if _, err := tx.ExecContext(ctx,
+			`DELETE FROM repository_metadata WHERE repository_id = $1 AND path = $2`, repoID, path); err != nil {
+			return nil, nil, fmt.Errorf("deleting stale repo_metadata %s: %w", path, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, nil, fmt.Errorf("commit: %w", err)
+	}
+
+	return reclaim, oldSize, nil
 }

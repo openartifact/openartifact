@@ -39,6 +39,7 @@ import (
 	formatsbt "github.com/openartifact/openartifact/internal/format/sbt"
 	formatswift "github.com/openartifact/openartifact/internal/format/swift"
 	formatterraform "github.com/openartifact/openartifact/internal/format/terraform"
+	formatxbps "github.com/openartifact/openartifact/internal/format/xbps"
 	"github.com/openartifact/openartifact/internal/metrics"
 	"github.com/openartifact/openartifact/internal/middleware"
 	"github.com/openartifact/openartifact/internal/repotype"
@@ -85,6 +86,7 @@ func serverRoutes(t *testing.T) chi.Router {
 	r.Route("/repos/pub/{name}", func(r chi.Router) { formatpub.NewHTTPHandler(nil, nil, nil, "").RegisterRepoRoutes(r) })
 	r.Route("/repos/cran/{name}", func(r chi.Router) { formatcran.NewHTTPHandler(nil, nil, nil, "").RegisterRepoRoutes(r) })
 	r.Route("/repos/swift/{name}", func(r chi.Router) { formatswift.NewHTTPHandler(nil, nil, nil, "").RegisterRepoRoutes(r) })
+	r.Route("/repos/xbps/{name}", func(r chi.Router) { formatxbps.NewHTTPHandler(nil, nil, nil, "").RegisterRepoRoutes(r) })
 	r.Route("/repos/ivy/{name}", func(r chi.Router) { formativy.NewHTTPHandler(nil, nil, nil, "").RegisterRepoRoutes(r) })
 	r.Route("/repos/gitlfs/{name}", func(r chi.Router) { formatgitlfs.NewHTTPHandler(nil, nil, nil, "").RegisterRepoRoutes(r) })
 	formatdocker.NewHTTPHandler(nil, nil, nil).RegisterRoutes(r)
@@ -185,6 +187,7 @@ func TestEveryFormatHasUploadLabel(t *testing.T) {
 		"rubygems": metrics.FormatRubyGems,
 		"sbt":      metrics.FormatSBT,
 		"swift":    metrics.FormatSwift, "terraform": metrics.FormatTerraform,
+		"xbps": metrics.FormatXbps,
 	}
 
 	entries, err := os.ReadDir("../format")

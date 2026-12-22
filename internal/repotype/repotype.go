@@ -332,6 +332,10 @@ var specs = [...]Spec{
 		Proxy: true, Group: true, DefaultUpstream: "https://registry.terraform.io",
 		Signing: SigningGPG, Versioning: VersionSemver,
 	},
+	{
+		Name: "xbps", Mount: MountIsolated, Uploads: xbpsUploads,
+		Proxy: true, DefaultUpstream: "https://repo-default.voidlinux.org/current", Signing: SigningRSA,
+	},
 }
 
 //nolint:gochecknoglobals // immutable index over specs

@@ -6,6 +6,7 @@ package worker
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -95,8 +96,16 @@ func TestRegenQueueFailedRunIsNotRetried(t *testing.T) {
 		t.Fatalf("failed run was retried: %d runs", got)
 	}
 
+	if err := q.failure(); !errors.Is(err, errTestBoom) {
+		t.Errorf("failure() after a failed run = %v, want its error", err)
+	}
+
 	q.Notify("k")
 	pollUntil(t, "second run", func() bool { return runs.Load() == 2 && q.idle() })
+
+	if err := q.failure(); err != nil {
+		t.Errorf("failure() after the key succeeded = %v, want nil", err)
+	}
 }
 
 // Only finished regenerations are counted; a deferred (lock busy) attempt is
@@ -163,5 +172,20 @@ func TestNewRegenLimiterDefaultsInvalidSize(t *testing.T) {
 
 	if got := cap(NewRegenLimiter(7).slots); got != 7 {
 		t.Errorf("NewRegenLimiter(7) capacity = %d", got)
+	}
+}
+
+// A key the drain never got to is reported: nothing will run it any more.
+func TestRegenQueueFailureReportsAbandonedKeys(t *testing.T) {
+	q := newRegenQueue("test", testLogger(t), func(context.Context, string) error { return errLockBusy })
+	q.debounce = time.Millisecond
+	q.retryBackoff = time.Hour
+	q.drainTimeout = 20 * time.Millisecond
+
+	q.Notify("k")
+	q.Stop()
+
+	if err := q.failure(); !errors.Is(err, errRegenUnfinished) {
+		t.Errorf("failure() = %v, want errRegenUnfinished", err)
 	}
 }

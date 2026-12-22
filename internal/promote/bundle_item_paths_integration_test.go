@@ -83,6 +83,7 @@ var itemFormatCases = []itemFormatCase{
 	},
 	{"swift", "swift", "mona.LinkedList", "1.0.0", "mona/linkedlist/1.0.0.zip", "LinkedList-1.0.0.zip", nil},
 	{"terraform", "terraform", "ns/name/aws", "1.0.0", "ns/name/aws/1.0.0/name-1.0.0.tar.gz", "name-1.0.0.tar.gz", nil},
+	{"xbps", "xbps", "foo", "1.0_1", "foo-1.0_1.x86_64.xbps", "foo-1.0_1.x86_64.xbps", nil},
 }
 
 // gitlfsOID is the oid of a Git LFS object: its package name, file name and

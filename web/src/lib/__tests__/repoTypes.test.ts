@@ -46,8 +46,8 @@ describe('allowedFormats', () => {
     expect(isFormatAllowed('group', 'cocoapods')).toBe(false)
     expect(coerceFormat('group', 'cocoapods')).toBe(allowedFormats('group')[0])
   })
-  it('restricts proxy to ansible, apk, cargo, cocoapods, composer, conan, conda, cran, deb, docker, go, helm, huggingface, ivy, maven, nix, npm, nuget, p2, pacman, pub, pypi, raw, rpm, rubygems, sbt, swift and terraform in picker order', () => {
-    expect(allowedFormats('proxy')).toEqual(['ansible', 'apk', 'cargo', 'cocoapods', 'composer', 'conan', 'conda', 'cran', 'deb', 'docker', 'go', 'helm', 'huggingface', 'ivy', 'maven', 'nix', 'npm', 'nuget', 'p2', 'pacman', 'pub', 'pypi', 'raw', 'rpm', 'rubygems', 'sbt', 'swift', 'terraform'])
+  it('restricts proxy to ansible, apk, cargo, cocoapods, composer, conan, conda, cran, deb, docker, go, helm, huggingface, ivy, maven, nix, npm, nuget, p2, pacman, pub, pypi, raw, rpm, rubygems, sbt, swift, terraform and xbps in picker order', () => {
+    expect(allowedFormats('proxy')).toEqual(['ansible', 'apk', 'cargo', 'cocoapods', 'composer', 'conan', 'conda', 'cran', 'deb', 'docker', 'go', 'helm', 'huggingface', 'ivy', 'maven', 'nix', 'npm', 'nuget', 'p2', 'pacman', 'pub', 'pypi', 'raw', 'rpm', 'rubygems', 'sbt', 'swift', 'terraform', 'xbps'])
   })
   it('offers p2 for proxy repositories only', () => {
     expect(allowedFormats('proxy')).toContain('p2')

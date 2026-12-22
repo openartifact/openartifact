@@ -31,8 +31,8 @@ type applyState struct {
 	ids          idSet
 	missingBlob  map[string]string // blobs.id -> sha256 whose bytes are gone
 	touchedRepos map[string]struct{}
-	// packages are the ids of the packages that received a row of their own, a
-	// version or a tag.
+	// packages are the ids of the packages with a row of their own, a version or
+	// a tag in storage.
 	packages  map[string]struct{}
 	recovered []string
 	columns   map[string][]string
@@ -125,7 +125,7 @@ func (r *Rebuilder) regenerate(ctx context.Context, rep *Report, st *applyState)
 	rep.PostSteps = append(rep.PostSteps, "metadata regeneration")
 }
 
-// resolvePackages adds the repositories of the packages that received rows to
+// resolvePackages adds the repositories of the packages found in storage to
 // the touched set (package_tags rows carry no repository id) and returns the
 // ids of the packages among them whose format regenerates its metadata per
 // package (its descriptor's Backup.Regen is RegenNPM, the packument), sorted.
@@ -217,6 +217,13 @@ func (r *Rebuilder) applyTable(ctx context.Context, rep *Report, st *applyState,
 		tr.Inserted += len(inserted)
 
 		r.note(st, t, inserted)
+		r.note(st, t, have)
+
+		if t.Name == "repositories" {
+			for _, c := range inserted {
+				st.recovered = append(st.recovered, strField(c.m, "name"))
+			}
+		}
 
 		if !r.opts.DryRun {
 			if err := r.adopt(ctx, t, inserted, have); err != nil {
@@ -317,13 +324,15 @@ func (r *Rebuilder) checkBlobs(rep *Report, st *applyState, t *Table, cs []*cand
 	return out
 }
 
-// note records which repositories and packages received rows.
-func (r *Rebuilder) note(st *applyState, t *Table, inserted []*cand) {
-	for _, c := range inserted {
+// note records the repositories and packages whose metadata has to be generated.
+// The ones whose rows were already there count too: an earlier run may have
+// restored the rows and then failed to publish the metadata, and a retry inserts
+// nothing for them.
+func (r *Rebuilder) note(st *applyState, t *Table, cs []*cand) {
+	for _, c := range cs {
 		switch t.Name {
 		case "repositories":
 			st.touchedRepos[c.e.key] = struct{}{}
-			st.recovered = append(st.recovered, strField(c.m, "name"))
 		case "packages":
 			st.packages[c.e.key] = struct{}{}
 		case "package_versions", "package_tags":

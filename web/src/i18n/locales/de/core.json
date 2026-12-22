@@ -86,6 +86,7 @@
   "upload.apk.invalid": "Buchstaben, Ziffern, Punkte, Bindestriche und Unterstriche; beginnt mit Buchstabe oder Ziffer (bis 64 Zeichen).",
   "upload.hint.deb": "Laden Sie .deb-Pakete hoch.",
   "upload.hint.pacman": "Laden Sie Pakete (.pkg.tar.zst, .pkg.tar.xz oder .pkg.tar.gz) und optionale .sig-Signaturdateien hoch.",
+  "upload.hint.xbps": "Laden Sie .xbps-Pakete hoch. Der Repository-Index und die Paketsignaturen werden erzeugt.",
   "upload.pacman.arch": "Architekturverzeichnis",
   "upload.pacman.archHint": "Wird für „any“-Pakete und für Dateien ohne Architektur im Namen verwendet.",
   "upload.hint.rpm": "Laden Sie .rpm-Pakete hoch.",

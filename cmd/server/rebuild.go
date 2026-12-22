@@ -27,6 +27,7 @@ import (
 	"github.com/openartifact/openartifact/internal/recovery"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/internal/worker"
+	"github.com/openartifact/openartifact/internal/xbpskeys"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
@@ -212,6 +213,7 @@ type rebuildWorkers struct {
 	rpm    *worker.RPMetadataWorker
 	deb    *worker.DebMetadataWorker
 	apk    *worker.ApkMetadataWorker
+	xbps   *worker.XbpsMetadataWorker
 	pacman *worker.PacmanMetadataWorker
 	maven  *worker.MavenMetadataWorker
 	npm    *worker.NPMMetadataWorker
@@ -250,6 +252,10 @@ func newRebuildWorkers(db *database.PostgresDB, cfg *config.Config, log *logger.
 			WithMetrics(reg).
 			WithRegenLimiter(limiter).
 			WithDrainTimeout(rebuildRegenDrain),
+		xbps: worker.NewXbpsMetadataWorker(db, blobs, xbpskeys.New(db, log), log).
+			WithMetrics(reg).
+			WithRegenLimiter(limiter).
+			WithDrainTimeout(rebuildRegenDrain),
 		maven: worker.NewMavenMetadataWorker(db, blobs, db.GetDB(), log, reg).WithRegenLimiter(limiter).WithDrainTimeout(rebuildRegenDrain),
 		npm:   worker.NewNPMMetadataWorker(db, log, db.GetDB(), reg).WithRegenLimiter(limiter).WithDrainTimeout(rebuildRegenDrain),
 	}
@@ -259,10 +265,21 @@ func newRebuildWorkers(db *database.PostgresDB, cfg *config.Config, log *logger.
 	w.metadata.Bind("deb", w.deb)
 	w.metadata.Bind("pacman", w.pacman)
 	w.metadata.Bind("apk", w.apk)
+	w.metadata.Bind("xbps", w.xbps)
 	w.metadata.Bind("maven", w.maven)
 	w.metadata.Bind("npm", w.npm)
 
 	return w
+}
+
+// regenerator is what a rebuild needs of a metadata worker once it is notified.
+type regenerator interface {
+	Stop()
+	RegenError() error
+}
+
+func (w *rebuildWorkers) regenerators() []regenerator {
+	return []regenerator{w.rpm, w.deb, w.apk, w.xbps, w.pacman, w.maven, w.npm}
 }
 
 // stop drains the pending regenerations and stops the workers; idempotent.
@@ -274,16 +291,17 @@ func (w *rebuildWorkers) stop() {
 
 		var wg sync.WaitGroup
 
-		for _, stop := range []func(){w.rpm.Stop, w.deb.Stop, w.apk.Stop, w.pacman.Stop, w.maven.Stop, w.npm.Stop} {
-			wg.Go(stop)
+		for _, r := range w.regenerators() {
+			wg.Go(r.Stop)
 		}
 
 		wg.Wait()
 	})
 }
 
-// regenerate schedules the regeneration of the hosted repositories that
-// received rows, then waits for the workers to drain.
+// regenerate schedules the regeneration of the hosted repositories
+// found in storage, waits for the workers to drain and reports what they could not
+// publish.
 func (w *rebuildWorkers) regenerate(db *database.PostgresDB) func(ctx context.Context, repoIDs, npmIDs []string) error {
 	return func(ctx context.Context, repoIDs, npmIDs []string) error {
 		if w.rpm == nil {
@@ -311,12 +329,18 @@ func (w *rebuildWorkers) regenerate(db *database.PostgresDB) func(ctx context.Co
 
 		w.stop()
 
-		return nil
+		// The queues only log a failed regeneration, and nothing schedules it
+		// again after the rebuild: the report must say so.
+		var errs []error
+		for _, r := range w.regenerators() {
+			errs = append(errs, r.RegenError())
+		}
+
+		return errors.Join(errs...)
 	}
 }
 
-// notifyRepo refreshes the generated metadata of a repository that received
-// rows, through the stale hook of its format.
+// notifyRepo refreshes the generated metadata of a repository, through the stale hook of its format.
 func (w *rebuildWorkers) notifyRepo(ctx context.Context, db *database.PostgresDB, id, format string) error {
 	hooks, ok := lifecycle.Lookup(format)
 	if !ok || hooks.Stale == nil {

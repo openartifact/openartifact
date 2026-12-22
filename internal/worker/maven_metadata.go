@@ -132,6 +132,9 @@ func (w *MavenMetadataWorker) Stop() {
 	w.q.Stop()
 }
 
+// RegenError reports the regenerations that failed or that Stop abandoned.
+func (w *MavenMetadataWorker) RegenError() error { return w.q.failure() }
+
 //nolint:gocyclo,cyclop // protocol handler: branching mirrors spec state machine
 func (w *MavenMetadataWorker) regenerate(ctx context.Context, repoID, groupID, artifactID string) error {
 	if w.sqlDB != nil {

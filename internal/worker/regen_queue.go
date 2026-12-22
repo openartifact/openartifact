@@ -18,8 +18,8 @@ import (
 )
 
 // Defaults for the metadata regeneration queue. Each regeneration pins at most
-// two database connections (advisory lock + transaction), so the default pool
-// of four runners keeps the total well below the default 25-connection pool.
+// three database connections (advisory lock, blob locks, transaction), so the
+// default pool of four runners keeps the total well below the default 25-connection pool.
 const (
 	defaultRegenConcurrency  = 4
 	defaultRegenDebounce     = 500 * time.Millisecond
@@ -35,7 +35,10 @@ const (
 // with a bounded backoff instead of dropping the notification.
 var errLockBusy = errors.New("could not acquire advisory lock")
 
-var errRegenPanic = errors.New("metadata regeneration panicked")
+var (
+	errRegenPanic      = errors.New("metadata regeneration panicked")
+	errRegenUnfinished = errors.New("regenerations unfinished")
+)
 
 // RegenLimiter caps how many regenerations run at once. Share one limiter
 // between workers (WithRegenLimiter) so every format together respects a
@@ -125,6 +128,8 @@ type regenQueue[K comparable] struct {
 
 	mu      sync.Mutex
 	entries map[K]*regenEntry
+	// failed holds the error of every key whose last run failed; see failure.
+	failed map[K]error
 	// forwarded is when notifyIfIdle last wrote a request for a key, in
 	// forwarding mode.
 	forwarded map[K]time.Time
@@ -155,6 +160,7 @@ func newRegenQueue[K comparable](format string, log *logger.Logger, run func(ctx
 		baseCtx:      ctx,
 		cancel:       cancel,
 		entries:      make(map[K]*regenEntry),
+		failed:       make(map[K]error),
 		drained:      make(chan struct{}),
 	}
 }
@@ -365,6 +371,12 @@ func (q *regenQueue[K]) execute(key K) {
 		return
 	}
 
+	if err != nil {
+		q.failed[key] = err
+	} else {
+		delete(q.failed, key)
+	}
+
 	e.attempts = 0
 
 	if e.dirty {
@@ -444,6 +456,24 @@ func (q *regenQueue[K]) runSafe(key K) (err error) {
 	}()
 
 	return q.run(q.baseCtx, key)
+}
+
+// failure reports the keys whose latest regeneration failed and, after Stop,
+// the ones the drain abandoned; nil when all of them are up to date. Each
+// failure is logged when it happens, so the error names only one.
+func (q *regenQueue[K]) failure() error {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+
+	for key, err := range q.failed {
+		return fmt.Errorf("%s metadata: %d failed, %d unfinished; %v: %w", q.format, len(q.failed), len(q.entries), key, err)
+	}
+
+	if len(q.entries) > 0 {
+		return fmt.Errorf("%s metadata: %w: %d", q.format, errRegenUnfinished, len(q.entries))
+	}
+
+	return nil
 }
 
 func (q *regenQueue[K]) maybeDrainedLocked() {
