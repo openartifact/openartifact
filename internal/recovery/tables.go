@@ -48,8 +48,9 @@ type Table struct {
 	// BlobRefs lists columns holding a blobs.id: a row is only restorable when
 	// the bytes of every blob it references exist in storage.
 	BlobRefs []string
-	// EmptyKey lists text key columns whose value may be the empty string.
-	EmptyKey []string
+	// EmptyKey reports whether text key part i of the decoded key parts may be
+	// the empty string. Nil means no part may be empty.
+	EmptyKey func(parts []string, i int) bool
 }
 
 func idKey() []KeyColumn { return []KeyColumn{{"id", keyUUID}} }
@@ -134,14 +135,14 @@ func tailTables() []Table {
 		{
 			Name:     "docker_blob_images",
 			Key:      []KeyColumn{{"repository_id", keyUUID}, {"image", keyText}, {"digest", keyText}},
-			EmptyKey: []string{"image"},
+			EmptyKey: func(_ []string, i int) bool { return i == 1 },
 		},
 		{Name: "docker_manifests", Key: idKey(), BlobRefs: []string{"blob_id"}},
-		// The kind=indexed marker of a manifest has an empty digest.
+		// Only the kind=indexed marker of a manifest has an empty digest.
 		{
 			Name:     "docker_manifest_refs",
 			Key:      []KeyColumn{{"manifest_id", keyUUID}, {"kind", keyText}, {"digest", keyText}},
-			EmptyKey: []string{"digest"},
+			EmptyKey: func(p []string, i int) bool { return i == 2 && p[1] == "indexed" },
 		},
 		{Name: "docker_tags", Key: idKey()},
 		{Name: "artifact_refs", Key: idKey()},
@@ -349,7 +350,7 @@ func (t *Table) SplitKey(key string) ([]string, bool) {
 	}
 
 	for i, k := range t.Key {
-		if parts[i] == "" && slices.Contains(t.EmptyKey, k.Name) {
+		if parts[i] == "" && t.EmptyKey != nil && t.EmptyKey(parts, i) {
 			continue
 		}
 
@@ -361,11 +362,21 @@ func (t *Table) SplitKey(key string) ([]string, bool) {
 	return parts, true
 }
 
-// decodeKeyArray parses the jsonb array form of a composite row key.
+// decodeKeyArray parses the jsonb array form of a composite row key. A null
+// element is refused: it would otherwise decode as "".
 func decodeKeyArray(key string) ([]string, bool) {
-	var parts []string
-	if err := json.Unmarshal([]byte(key), &parts); err != nil {
+	var elems []*string
+	if err := json.Unmarshal([]byte(key), &elems); err != nil {
 		return nil, false
+	}
+
+	parts := make([]string, len(elems))
+	for i, e := range elems {
+		if e == nil {
+			return nil, false
+		}
+
+		parts[i] = *e
 	}
 
 	return parts, true

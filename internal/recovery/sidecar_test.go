@@ -91,6 +91,11 @@ func TestDecodeSidecarRejects(t *testing.T) {
 		"key mismatch":   {`{"openartifact_sidecar":2,"table":"package_files","key":"` + strings.Replace(testID, "6f", "7f", 1) + `","row":` + testRow + `}`, ErrSidecarKey},
 		"bad key shape":  {`{"openartifact_sidecar":2,"table":"package_files","key":"not-a-uuid","row":{"id":"not-a-uuid"}}`, ErrSidecarKey},
 		"row not object": {`{"openartifact_sidecar":2,"table":"package_files","key":"` + testID + `","row":[1]}`, ErrSidecarRow},
+		"null key column": {
+			`{"openartifact_sidecar":2,"table":"docker_blob_images","key":"[\"` + testID + `\",\"\",\"sha256:abc\"]",` +
+				`"row":{"repository_id":"` + testID + `","image":null,"digest":"sha256:abc"}}`,
+			ErrSidecarKey,
+		},
 	} {
 		d, id := mk(doc.doc)
 		tests = append(tests, struct {
@@ -157,6 +162,9 @@ func TestSplitKey(t *testing.T) {
 		{"composite bad uuid", composite, `["zz","manifest","sha256:abc"]`, false},
 		{"indexed marker", composite, `["` + testID + `","indexed",""]`, true},
 		{"empty kind", composite, `["` + testID + `","","sha256:abc"]`, false},
+		{"empty blob ref digest", composite, `["` + testID + `","blob",""]`, false},
+		{"empty manifest ref digest", composite, `["` + testID + `","manifest",""]`, false},
+		{"null digest", composite, `["` + testID + `","indexed",null]`, false},
 		{"default image", blobImages, `["` + testID + `","","sha256:abc"]`, true},
 		{"empty blob digest", blobImages, `["` + testID + `","app",""]`, false},
 		{"empty uuid", fileTable(t), "", false},
