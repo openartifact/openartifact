@@ -396,6 +396,9 @@ func TestComposerVersionSpellings(t *testing.T) {
 		// Stability modifiers in any case and abbreviation.
 		{"1.1.0-RC1", []string{"1.1.0-rc1", "v1.1.0RC1", "1.1.0.0-RC1"}, []string{"1.1.0", "1.1.0-rc2", "1.1.0-beta1"}},
 		{"1.1.0-beta", []string{"1.1.0-b", "1.1.0-BETA"}, []string{"1.1.0"}},
+		// "stable" is no modifier at all, in any case, from either side.
+		{"1.1.0", []string{"1.1.0-stable", "1.1.0-STABLE", "v1.1.0-Stable"}, nil},
+		{"1.1.0-STABLE", []string{"1.1.0", "1.1.0-stable", "1.1"}, []string{"1.1.0-RC1"}},
 		// Branch aliases.
 		{"dev-master", []string{"dev-master", "master", "DEV-master"}, []string{"dev-main"}},
 		// Globs: matched against the spelling (lowercased) and the normalized

@@ -219,7 +219,9 @@ func versionForms(format, version string) [][]rune {
 	add(strings.ToLower(version))
 
 	if format == "composer" {
-		if n, err := composer.Normalize(version); err == nil {
+		// Lowercased first: Normalize recognizes "stable" in lower case only,
+		// and every other part of a Composer version ignores case.
+		if n, err := composer.Normalize(strings.ToLower(version)); err == nil {
 			add(strings.ToLower(n))
 		}
 
@@ -267,7 +269,7 @@ func versionPattern(format, pattern string) string {
 		return pattern
 	case "composer":
 		if !strings.ContainsAny(pattern, "*?") {
-			if n, err := composer.Normalize(pattern); err == nil {
+			if n, err := composer.Normalize(strings.ToLower(pattern)); err == nil {
 				return strings.ToLower(n)
 			}
 		}
