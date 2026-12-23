@@ -12,9 +12,10 @@
 #
 # Usage: scripts/fuzz-issue.sh WORKFLOW-NAME RESULT
 #   RESULT  success | failure | cancelled  (the aggregate of the fuzz jobs)
-# Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SERVER_URL.
+# Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_SERVER_URL,
+#   GITHUB_API_URL.
 #   DRY_RUN=1  print what would be done instead of calling the API.
-#   LOG_FILE   read the failed log from this file instead of `gh run view`.
+#   LOG_FILE   read the failed log from this file instead of the API.
 # Test: scripts/fuzz-issue_test.sh.
 set -euo pipefail
 
@@ -33,22 +34,35 @@ gh_() {
 	fi
 }
 
+# failed_log: the logs of the failed jobs. Read job by job: this script runs in a
+# job of the same run, and `gh run view --log-failed` refuses a run that is still
+# in progress. curl because `gh api` may refuse to print escape sequences; it
+# drops the token on the redirect to the log storage. A stalled download is cut
+# off, so that the issue is still updated before the job times out.
+failed_log() {
+	local id
+	if [ -n "${LOG_FILE:-}" ]; then
+		cat "$LOG_FILE"
+		return
+	fi
+	for id in $(run_jobs | jq -r 'select(.conclusion == "failure") | .id'); do
+		curl -fsSL --max-time 60 --retry 2 -H "Authorization: Bearer ${GH_TOKEN:-}" \
+			"${GITHUB_API_URL:-https://api.github.com}/repos/$repo/actions/jobs/$id/logs" ||
+			echo "fuzz-issue: cannot read the log of job $id" >&2
+	done
+}
+
 # failure_details: the lines of the failed log that name the crashing target,
 # the failing input and the seed, or the error that stopped the run when it was
 # no crash (a git or ClusterFuzzLite error, a Python traceback, a failed step),
 # without ANSI colours and the log prefix.
 failure_details() {
-	local log
-	if [ -n "${LOG_FILE:-}" ]; then
-		log="$(cat "$LOG_FILE")"
-	else
-		log="$(gh run view "$run_id" --repo "$repo" --log-failed 2>/dev/null || true)"
-	fi
-	# Strip "job<TAB>step<TAB>timestamp " and escape sequences.
-	printf '%s\n' "$log" |
-		sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g; s/^[^\t]*\t[^\t]*\t[0-9T:.Z-]+ ?//' |
+	# Strip "timestamp " (with "job<TAB>step<TAB>" before it in a log saved from
+	# `gh run view`) and escape sequences.
+	failed_log |
+		sed -E 's/\x1b\[[0-9;]*[A-Za-z]//g; s/^([^\t]*\t[^\t]*\t)?[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z ?//' |
 		grep -aE \
-			'^(panic:|fatal error:|fatal: |Traceback \(most recent call last\)|[A-Za-z_.]+(Error|Exception): |##\[error\]|--- FAIL: |FAIL\s+github\.com|SUMMARY: |Base64: |Seed: |Reproduce with|api-fuzz: (mode=|=== pass)|[0-9]+\. Test Case ID|- [A-Z]|\[[0-9]{3}\] |\s+(Expected|Received|Documented|curl -X)|_{3,} )|Test unit written to|Uploading crashes in|ERROR: (AddressSanitizer|libFuzzer)| - root - (ERROR|CRITICAL) - ' |
+			'^(panic:|fatal error:|fatal: |Traceback \(most recent call last\)|[A-Za-z_.]+(Error|Exception): |##\[error\]|--- FAIL: |FAIL\s+github\.com|SUMMARY: |Base64: |Seed: |Reproduce with|api-fuzz: (mode=|=== pass|incomplete pass)|Network Error$|Read timed out|[0-9]+\. Test Case ID|- [A-Z]|\[[0-9]{3}\] |\s+(Expected|Received|Documented|curl -X)|_{3,} )|Test unit written to|Uploading crashes in|ERROR: (AddressSanitizer|libFuzzer)| - root - (ERROR|CRITICAL) - ' |
 		awk '!seen[$0]++ && n++ < 40 { print substr($0, 1, 300) }' ||
 		true
 }

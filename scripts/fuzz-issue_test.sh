@@ -17,8 +17,7 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin" "$tmp/fix"
 fix=$tmp/fix
 
-# The stub answers the calls the script makes: the failed log, the jobs of the
-# run, a job's annotations and the issue list come from $FIX; issue writes are
+# The stub answers the calls the script makes: the jobs of the run, a job's annotations and the issue list come from $FIX; issue writes are
 # appended to $FIX/calls. --jq is applied as gh does (strings raw, else JSON).
 cat > "$tmp/bin/gh" << 'STUB'
 #!/bin/bash -eu
@@ -29,7 +28,10 @@ for ((i = 0; i < ${#args[@]}; i++)); do
 done
 serve() { jq -r "($expr) | if type == \"string\" then . else tojson end" "$1"; }
 case "$1 $2" in
-"run view") cat "$FIX/log" ;;
+"run view")
+  echo "run 77 is still in progress; logs will be available when it is complete" >&2
+  exit 1
+  ;;
 "api repos/"*"/actions/runs/"*"/jobs"*) serve "$FIX/jobs.json" ;;
 "api repos/"*"/check-runs/"*"/annotations") serve "$FIX/annotations-$(basename "$(dirname "$2")").json" ;;
 "issue list") serve "$FIX/issues.json" ;;
@@ -40,7 +42,14 @@ case "$1 $2" in
   ;;
 esac
 STUB
-chmod +x "$tmp/bin/gh"
+# The log of a job is fetched with curl; only the failed jobs may be asked for.
+cat > "$tmp/bin/curl" << 'STUB'
+#!/bin/bash -eu
+id=$(basename "$(dirname "${*: -1}")")
+jq -e --arg id "$id" 'any(.jobs[]; .conclusion == "failure" and (.id | tostring) == $id)' "$FIX/jobs.json" > /dev/null
+cat "$FIX/log"
+STUB
+chmod +x "$tmp/bin/gh" "$tmp/bin/curl"
 
 fail=0
 check() { # <name> <want> <got>
@@ -136,15 +145,15 @@ cat > "$fix/jobs.json" << 'JSON'
   {"name":"Run fuzzers","conclusion":"failure","started_at":"2026-11-20T11:00:59Z","completed_at":"2026-11-20T11:01:33Z"}]}]}
 JSON
 {
-  printf 'batch fuzzing\tUNKNOWN STEP\t2026-11-20T11:01:00.6808922Z fatal: unable to access %s: The requested URL returned error: 403\n' \
+  printf '2026-11-20T11:01:00.6808922Z fatal: unable to access %s: The requested URL returned error: 403\n' \
     "'https://github.com/openartifact/openartifact-fuzz-storage.git/'"
-  printf 'batch fuzzing\tUNKNOWN STEP\t2026-11-20T11:01:01.7546278Z fatal: unable to access %s: The requested URL returned error: 403\n' \
+  printf '2026-11-20T11:01:01.7546278Z fatal: unable to access %s: The requested URL returned error: 403\n' \
     "'https://github.com/openartifact/openartifact-fuzz-storage.git/'"
-  printf 'batch fuzzing\tUNKNOWN STEP\t2026-11-20T11:01:32.0421255Z 2026-11-20 11:01:32,041 - root - ERROR - Retrying on GitFilestore._clone failed with Command returned non-zero exit status 128.\n'
-  printf 'batch fuzzing\tUNKNOWN STEP\t2026-11-20T11:01:32.0422164Z Traceback (most recent call last):\n'
-  printf 'batch fuzzing\tUNKNOWN STEP\t2026-11-20T11:01:32.0422999Z   File "/usr/local/lib/python3.10/site-packages/retry/api.py", line 33, in __retry_internal\n'
-  printf 'batch fuzzing\tUNKNOWN STEP\t2026-11-20T11:01:32.0458422Z subprocess.CalledProcessError: Command returned non-zero exit status 128.\n'
-  printf 'batch fuzzing\tUNKNOWN STEP\t2026-11-20T11:01:33.1000000Z ##[error]Process completed with exit code 1.\n'
+  printf '2026-11-20T11:01:32.0421255Z 2026-11-20 11:01:32,041 - root - ERROR - Retrying on GitFilestore._clone failed with Command returned non-zero exit status 128.\n'
+  printf '2026-11-20T11:01:32.0422164Z Traceback (most recent call last):\n'
+  printf '2026-11-20T11:01:32.0422999Z   File "/usr/local/lib/python3.10/site-packages/retry/api.py", line 33, in __retry_internal\n'
+  printf '2026-11-20T11:01:32.0458422Z subprocess.CalledProcessError: Command returned non-zero exit status 128.\n'
+  printf '2026-11-20T11:01:33.1000000Z ##[error]Process completed with exit code 1.\n'
 } > "$fix/log"
 echo "$open_issue" > "$fix/issues.json"
 
@@ -167,10 +176,10 @@ cat > "$fix/jobs.json" << 'JSON'
   {"name":"Run fuzzers","conclusion":"failure","started_at":"2026-11-21T11:59:00Z","completed_at":"2026-11-21T13:30:00Z"}]}]}
 JSON
 {
-  printf 'batch fuzzing\tUNKNOWN STEP\t2026-11-21T11:59:22.2898117Z panic: gems/x.gem?; served the wrong gem\n'
-  printf 'batch fuzzing\tUNKNOWN STEP\t2026-11-21T11:59:22.2898118Z SUMMARY: libFuzzer: deadly signal\n'
-  printf 'batch fuzzing\tUNKNOWN STEP\t2026-11-21T11:59:22.2898119Z Base64: Z2Vtcy94Lmdlbj87\n'
-  printf 'batch fuzzing\tUNKNOWN STEP\t2026-11-21T11:59:22.2898120Z unrelated log line\n'
+  printf '2026-11-21T11:59:22.2898117Z panic: gems/x.gem?; served the wrong gem\n'
+  printf '2026-11-21T11:59:22.2898118Z SUMMARY: libFuzzer: deadly signal\n'
+  printf '2026-11-21T11:59:22.2898119Z Base64: Z2Vtcy94Lmdlbj87\n'
+  printf '2026-11-21T11:59:22.2898120Z unrelated log line\n'
 } > "$fix/log"
 echo "$no_issue" > "$fix/issues.json"
 
@@ -179,6 +188,24 @@ has "crash: opens the issue" "gh issue create" "$calls"
 has "crash: shows the panic" "panic: gems/x.gem?; served the wrong gem" "$calls"
 has "crash: shows the input" "Base64: Z2Vtcy94Lmdlbj87" "$calls"
 hasnt "crash: leaves out the rest of the log" "unrelated log line" "$calls"
+
+# 2026-12-23: Schemathesis got no answer in time, and a pass that stopped early.
+{
+  printf '2026-12-23T09:12:16.0000000Z Network Error\n'
+  printf '2026-12-23T09:12:16.0000001Z Read timed out after 20.0 seconds\n'
+  printf "2026-12-23T09:12:16.0000002Z     curl -X POST -d '{}' http://127.0.0.1:18080/api/v1/webhooks\n"
+  printf '2026-12-23T09:12:16.0000003Z api-fuzz: incomplete pass admin: tested 43 of 332 operations\n'
+} > "$fix/log"
+calls=$(run failure)
+has "api-fuzz: shows the network error" "Network Error" "$calls"
+has "api-fuzz: shows the timeout" "Read timed out after 20.0 seconds" "$calls"
+has "api-fuzz: shows the reproducer" "curl -X POST" "$calls"
+has "api-fuzz: shows the incomplete pass" "incomplete pass admin: tested 43 of 332" "$calls"
+
+# A log saved with `gh run view --log-failed` has the job and step in front.
+printf 'api-fuzz\tFuzz the API\t2026-12-23T09:12:16.0000000Z Traceback (most recent call last):\n' > "$fix/saved"
+calls=$(LOG_FILE=$fix/saved run failure)
+has "LOG_FILE: strips the job and step" $'\nTraceback (most recent call last):' "$calls"
 
 # A failure with nothing in the log still says which job failed.
 : > "$fix/log"

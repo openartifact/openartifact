@@ -39,7 +39,7 @@ The script wipes `$OA_TESTENV_DIR` but not the database: drop and recreate it be
 - **Developer**: no admin route may answer 2xx.
 - **Anonymous**: only operations the spec marks `security: []` and public-repository reads may answer 2xx.
 
-Checks are `not_a_server_error`, `response_schema_conformance`, `status_code_conformance` and the authentication checks in `tests/apifuzz/hooks.py`. Operations that would break the run (restore, logout, password change) or call out to the network (webhook, storage, SSO and AI tests) are disabled in `tests/apifuzz/schemathesis.toml`, each with a reason. Known deferred issues live in the same file.
+Checks are `not_a_server_error`, `response_schema_conformance`, `status_code_conformance` and the authentication checks in `tests/apifuzz/hooks.py`. Operations that would break the run (restore, logout, password change) or call out to the network (webhook, storage, SSO and AI tests) are disabled in `tests/apifuzz/schemathesis.toml`, each with a reason. Known deferred issues live in the same file. A pass also fails when Schemathesis leaves a selected operation untested (`api-fuzz: incomplete pass`): that is a crash of Schemathesis itself, with a traceback in the log.
 
 ```sh
 . "$OA_TESTENV_DIR/env"
