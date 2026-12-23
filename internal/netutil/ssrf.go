@@ -30,6 +30,10 @@ const (
 	// HTTP2PingTimeout is how long an HTTP/2 health-check ping may go
 	// unanswered before the connection is closed.
 	HTTP2PingTimeout = 15 * time.Second
+	// lookupTimeout bounds the name resolution of a URL check. The system
+	// resolver gives up only after every server, attempt and search domain has
+	// timed out; this leaves room for one retry (5s per attempt by default).
+	lookupTimeout = 10 * time.Second
 )
 
 // EnvAllowPrivate, when "true", permits outbound requests to private,
@@ -268,9 +272,9 @@ func ValidateOutboundURLContextWith(ctx context.Context, raw string, private boo
 	if ascii, err := idna.Lookup.ToASCII(host); err == nil {
 		host = ascii
 	}
-	ips, err := (&net.Resolver{}).LookupIPAddr(ctx, host)
+	ips, err := lookupHost(ctx, &net.Resolver{}, host)
 	if err != nil {
-		return fmt.Errorf("%w %q", ErrCannotResolve, host)
+		return err
 	}
 	for _, ipAddr := range ips {
 		if a, ok := netip.AddrFromSlice(ipAddr.IP); ok && blockedIPWith(a, private) {
@@ -278,6 +282,19 @@ func ValidateOutboundURLContextWith(ctx context.Context, raw string, private boo
 		}
 	}
 	return nil
+}
+
+// lookupHost resolves host with r, waiting at most lookupTimeout.
+func lookupHost(ctx context.Context, r *net.Resolver, host string) ([]net.IPAddr, error) {
+	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
+	defer cancel()
+
+	ips, err := r.LookupIPAddr(ctx, host)
+	if err != nil {
+		return nil, fmt.Errorf("%w %q", ErrCannotResolve, host)
+	}
+
+	return ips, nil
 }
 
 // ValidateOutboundURLLiteral is ValidateOutboundURLContext without name

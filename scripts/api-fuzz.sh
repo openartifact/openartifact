@@ -10,7 +10,8 @@
 # Usage:
 #   scripts/api-fuzz.sh [pr|nightly]     # default: pr
 #
-# Three passes, each failing the script when Schemathesis reports a failure:
+# Three passes, each failing the script when Schemathesis reports a failure or
+# leaves a selected operation untested:
 #   admin      Bearer admin token. not_a_server_error, response_schema_conformance,
 #              status_code_conformance and ignored_auth (the built-in check that
 #              replays each successful request without/with invalid credentials
@@ -121,10 +122,23 @@ fi
 
 status=0
 
+# all_tested NAME LOG: fail when the summary does not say that every selected
+# operation was tested. A Schemathesis worker thread that dies on an exception
+# skips the rest of the operations and still exits 0.
+all_tested() {
+	local selected tested
+	selected="$(sed -nE 's/^ *Selected: ([0-9]+).*/\1/p' "$2" | tail -n 1)"
+	tested="$(sed -nE 's/^ *Tested: ([0-9]+).*/\1/p' "$2" | tail -n 1)"
+	if [ -z "$selected" ] || [ "$selected" != "$tested" ]; then
+		echo "api-fuzz: incomplete pass $1: tested ${tested:-no} of ${selected:-unknown} operations (look for a traceback above)"
+		return 1
+	fi
+}
+
 # run NAME CHECKS [extra schemathesis args...]; keeps going after a failing pass
 # so one run reports every problem.
 run() {
-	local name="$1" checks="$2"
+	local name="$1" checks="$2" log="$report_dir/$1.log"
 	shift 2
 	echo "api-fuzz: === pass $name ==="
 	OA_FUZZ_PROTECTED_IDS="$(protected_ids)"
@@ -132,7 +146,8 @@ run() {
 	schemathesis --config-file "$fuzz/schemathesis.toml" run "$spec" --url "$OA_URL" \
 		--checks "$checks" --max-examples "$examples" --seed "$seed" \
 		--phases examples,coverage,fuzzing --workers 1 --request-timeout 20 \
-		--report junit,vcr --report-dir "$out/$name" --no-color "$@" || status=1
+		--report junit,vcr --report-dir "$out/$name" --no-color "$@" 2>&1 | tee "$log" || status=1
+	all_tested "$name" "$log" || status=1
 }
 
 builtin=not_a_server_error,response_schema_conformance,status_code_conformance,ignored_auth

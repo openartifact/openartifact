@@ -11,6 +11,8 @@ schemathesis.toml.
 import os
 
 import schemathesis
+from schemathesis.core.deserialization import deserialize_yaml
+from schemathesis.core.media_types import YAML_MEDIA_TYPES
 
 # Operations that legitimately answer 2xx without credentials although the spec
 # does not mark them public (`security: []`): reads of PUBLIC repositories.
@@ -55,6 +57,21 @@ def before_call(context, case, kwargs):
         for name, value in params.items():
             if isinstance(value, str) and value in PROTECTED_IDS:
                 params[name] = UNKNOWN_ID
+
+
+# The declarative export is a stream of YAML documents, declared as a string in
+# the spec. The built-in deserializer reads exactly one document and its
+# exception kills the only worker thread: every operation after the export is
+# then skipped without failing the run.
+YAML_TEXT_OPERATIONS = frozenset({"GET /api/v1/admin/declarative/export"})
+
+
+@schemathesis.deserializer(*YAML_MEDIA_TYPES)  # the first registered type of the family wins
+def yaml_body(ctx, response):
+    text = response.content.decode(response.encoding or "utf-8")
+    if ctx.operation.label in YAML_TEXT_OPERATIONS:
+        return text
+    return deserialize_yaml(text)
 
 
 # Operations that must not be reachable by a non-admin principal (the

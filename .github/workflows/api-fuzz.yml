@@ -72,6 +72,9 @@ jobs:
         env:
           OA_BIN: ${{ runner.temp }}/oa-server
           OA_TESTENV_DIR: ${{ runner.temp }}/oa-testenv
+          # The fuzzer stores URLs with random hosts, which the server resolves:
+          # do not wait long for the ones whose DNS servers do not answer.
+          OA_EXTRA_ENV: RES_OPTIONS=timeout:1
         run: scripts/testenv.sh start
 
       - name: Fuzz the API
