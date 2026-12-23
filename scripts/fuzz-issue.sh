@@ -37,7 +37,8 @@ gh_() {
 # failed_log: the logs of the failed jobs. Read job by job: this script runs in a
 # job of the same run, and `gh run view --log-failed` refuses a run that is still
 # in progress. curl because `gh api` may refuse to print escape sequences; it
-# drops the token on the redirect to the log storage.
+# drops the token on the redirect to the log storage. A stalled download is cut
+# off, so that the issue is still updated before the job times out.
 failed_log() {
 	local id
 	if [ -n "${LOG_FILE:-}" ]; then
@@ -45,7 +46,7 @@ failed_log() {
 		return
 	fi
 	for id in $(run_jobs | jq -r 'select(.conclusion == "failure") | .id'); do
-		curl -fsSL --retry 3 -H "Authorization: Bearer ${GH_TOKEN:-}" \
+		curl -fsSL --max-time 60 --retry 2 -H "Authorization: Bearer ${GH_TOKEN:-}" \
 			"${GITHUB_API_URL:-https://api.github.com}/repos/$repo/actions/jobs/$id/logs" ||
 			echo "fuzz-issue: cannot read the log of job $id" >&2
 	done
