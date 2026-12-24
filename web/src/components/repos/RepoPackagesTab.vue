@@ -77,7 +77,7 @@ import { listPackageGroups, type PackageGroup, type Repository } from '../../api
 import { useListQuery } from '../../composables/useListQuery'
 import { boolParam, strParam } from '../../composables/useUrlState'
 import { artifactPath } from '../../lib/artifactPath'
-import { clientSetup } from '../../lib/installCommands'
+import { clientSetup, repoBaseUrl } from '../../lib/installCommands'
 import { formatBytesOrDash } from '../../lib/quota'
 import { t, tp } from '../../i18n'
 import { publicOrigin } from '../../lib/basePath'
@@ -93,7 +93,11 @@ const proxy = computed(() => props.repo.repo_type === 'proxy')
 const emptyCommand = computed(() => {
   const command = clientSetup(props.repo.format, publicOrigin(), props.repo.name, 'proxy')[0]?.configure
   const first = props.repo.upstream_urls?.[0]
-  return first ? command?.replace('/path/to/', `/${new URL(first).host}/path/to/`) : command
+  if (!first) return command
+  // The host as the server matches it: URL.host would drop a default port.
+  const host = first.split('/')[2]
+  const base = repoBaseUrl(props.repo.format, publicOrigin(), props.repo.name)
+  return command?.replace(`${base}/`, () => `${base}/${host}/`)
 })
 
 const list = useListQuery({
