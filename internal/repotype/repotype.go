@@ -258,7 +258,7 @@ var specs = [...]Spec{
 	{
 		Name: "helm", GroupDeploy: true, Uploads: helmUploads,
 		Proxy: true, Group: true, Federation: true,
-		Versioning: VersionSemver, PURLType: "helm", OSVEcosystem: "Helm",
+		Versioning: VersionSemver, PURLType: "helm",
 	},
 	{
 		Name: "huggingface", Proxy: true, Group: true, NoHosted: true, DefaultUpstream: "https://huggingface.co",
