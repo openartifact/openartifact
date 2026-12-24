@@ -149,6 +149,15 @@ func TestAuthCache_ReturnsIsolatedCopies(t *testing.T) {
 	}
 }
 
+func TestCloneRepositoryOwnsUpstreamURLs(t *testing.T) {
+	stored := &models.Repository{UpstreamURLs: []string{"https://a.example"}}
+	cloneRepository(stored).UpstreamURLs[0] = "https://b.example"
+
+	if stored.UpstreamURLs[0] != "https://a.example" {
+		t.Fatalf("stored repository was changed through its copy: %v", stored.UpstreamURLs)
+	}
+}
+
 func TestAuthCache_BoundedSize(t *testing.T) {
 	c := &authCache{ttl: time.Minute}
 	calls := 0

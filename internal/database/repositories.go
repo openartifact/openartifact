@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/openartifact/openartifact/internal/curation"
 
@@ -21,7 +22,15 @@ type RepositoryStore struct{ *core }
 // GetRepositoryByName returns the repository with the given name, from the
 // auth cache when fresh.
 func (p *RepositoryStore) GetRepositoryByName(ctx context.Context, name string) (*models.Repository, error) {
-	return cachedPtr(ctx, &p.authCache, &p.authCache.repos, name, cloneShallow, p.GetRepositoryByNameUncached)
+	return cachedPtr(ctx, &p.authCache, &p.authCache.repos, name, cloneRepository, p.GetRepositoryByNameUncached)
+}
+
+// cloneRepository copies r with its own list of upstreams.
+func cloneRepository(r *models.Repository) *models.Repository {
+	cp := cloneShallow(r)
+	cp.UpstreamURLs = slices.Clone(r.UpstreamURLs)
+
+	return cp
 }
 
 func (p *RepositoryStore) GetRepositoryByNameUncached(ctx context.Context, name string) (*models.Repository, error) {
