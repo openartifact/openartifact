@@ -119,7 +119,7 @@ func (repositoryKind) Schema() *Field {
 		"description":                 repoStrField(),
 		"public":                      repoBoolField(),
 		"upstream_url":                repoStrField(),
-		"upstream_urls":               {Type: TList, Elem: repoStrField()},
+		"upstream_urls":               {Type: TSet, Elem: repoStrField()},
 		"upstream_username":           repoStrField(),
 		"upstream_password":           {Type: TString, Secret: true},
 		"upstream_proxy_mode":         {Type: TString, Enum: []string{"inherit", "direct", "proxy", "custom"}},
@@ -288,7 +288,12 @@ func repoValidateUpstreams(o *Object) []error {
 		add("upstream_urls is only valid for raw proxy repositories")
 	}
 
-	if Str(o.Spec, "upstream_url") != "" {
+	if len(urls) > repotype.MaxUpstreamURLs {
+		add("upstream_urls holds at most %d entries", repotype.MaxUpstreamURLs)
+	}
+
+	// An empty upstream_url counts too: it would differ from the live state forever.
+	if _, ok := o.Spec["upstream_url"]; ok {
 		add("upstream_url and upstream_urls cannot be combined")
 	}
 
@@ -301,7 +306,7 @@ func repoValidateUpstreams(o *Object) []error {
 
 	for i, raw := range urls {
 		u, err := url.Parse(raw)
-		if err != nil || !plainBaseURL(raw) || strings.Trim(u.Path, "/") != "" {
+		if err != nil || !plainBaseURL(raw) || strings.Trim(u.Path, "/") != "" || strings.ContainsAny(raw, "?#") {
 			add("upstream_urls[%d] must be scheme and host only, like https://example.org", i)
 			continue
 		}

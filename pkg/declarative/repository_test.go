@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/openartifact/openartifact/internal/repotype"
 )
 
 // repoFakeReq is one request the fake REST API received.
@@ -932,6 +934,33 @@ func TestRepositoryValidate(t *testing.T) {
 			wantErr: "cannot be combined",
 		},
 		{
+			name: "several upstreams and an empty one",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_url": "", "upstream_urls": []any{"https://a.example"},
+			}},
+			wantErr: "cannot be combined",
+		},
+		{
+			name: "most upstreams",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_urls": manyUpstreams(repotype.MaxUpstreamURLs),
+			}},
+		},
+		{
+			name: "too many upstreams",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_urls": manyUpstreams(repotype.MaxUpstreamURLs + 1),
+			}},
+			wantErr: "at most 256 entries",
+		},
+		{
+			name: "upstream with an empty query in the list",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_urls": []any{"https://a.example?"},
+			}},
+			wantErr: "scheme and host only",
+		},
+		{
 			name: "several upstreams with a password",
 			obj: &Object{Name: "r", Spec: map[string]any{
 				"format":            "raw",
@@ -1072,5 +1101,26 @@ func TestRepositoryValidate(t *testing.T) {
 				t.Fatalf("errors = %v, want one containing %q", joined, tc.wantErr)
 			}
 		})
+	}
+}
+
+func manyUpstreams(n int) []any {
+	urls := make([]any, n)
+	for i := range urls {
+		urls[i] = fmt.Sprintf("https://h%d.example", i)
+	}
+
+	return urls
+}
+
+// The order of upstream_urls has no meaning, so reordering it is not a change.
+func TestRepositoryUpstreamURLsOrder(t *testing.T) {
+	f := repositoryKind{}.Schema().Fields["upstream_urls"]
+	if !equalValue(f, []any{"https://b.example", "https://a.example"}, []any{"https://a.example", "https://b.example"}, true) {
+		t.Error("a reordered list is a change")
+	}
+
+	if equalValue(f, []any{"https://a.example"}, []any{"https://a.example", "https://b.example"}, true) {
+		t.Error("a shorter list is not a change")
 	}
 }

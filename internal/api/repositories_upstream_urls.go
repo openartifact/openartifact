@@ -7,15 +7,13 @@ package api
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/netutil"
 	"github.com/openartifact/openartifact/internal/repotype"
 )
-
-// maxUpstreamURLs bounds the upstream_urls of one repository.
-const maxUpstreamURLs = 256
 
 const (
 	errUpstreamURLsRaw   = "upstream_urls is only valid for raw proxy repositories"
@@ -37,8 +35,8 @@ func upstreamURLsError(repoType, format string, urls []string) string {
 		return errUpstreamURLsRaw
 	}
 
-	if len(urls) > maxUpstreamURLs {
-		return fmt.Sprintf("upstream_urls holds at most %d entries", maxUpstreamURLs)
+	if len(urls) > repotype.MaxUpstreamURLs {
+		return fmt.Sprintf("upstream_urls holds at most %d entries", repotype.MaxUpstreamURLs)
 	}
 
 	seen := make(map[string]bool, len(urls))
@@ -62,6 +60,13 @@ func upstreamURLsError(repoType, format string, urls []string) string {
 	}
 
 	return ""
+}
+
+// sortedUpstreamURLs is urls in the order they are stored. The order has no
+// meaning, so sending the same list in another one must not count as a change of
+// upstream, which clears the cache.
+func sortedUpstreamURLs(urls []string) []string {
+	return slices.Sorted(slices.Values(urls))
 }
 
 // applyUpstreamURLs moves repo between one upstream_url and a list of
@@ -97,7 +102,7 @@ func applyUpstreamURLs(repo *models.Repository, body *updateRepositoryBody) stri
 		return errUpstreamURLsBoth
 	}
 
-	repo.UpstreamURLs = urls
+	repo.UpstreamURLs = sortedUpstreamURLs(urls)
 	repo.UpstreamURL = ""
 	body.UpstreamURL = nil
 

@@ -1156,7 +1156,7 @@ func (h *RepositoriesHandler) createRepository(
 		}
 
 		repo.UpstreamURL = normalizeUpstreamURL(body.Format, body.UpstreamURL)
-		repo.UpstreamURLs = body.UpstreamURLs
+		repo.UpstreamURLs = sortedUpstreamURLs(body.UpstreamURLs)
 		repo.UpstreamUsername = body.UpstreamUsername
 		repo.UpstreamPasswordEnc = encPassword
 

@@ -19,7 +19,7 @@ func TestCreateRepositoryUpstreamURLs(t *testing.T) {
 	cases := []struct {
 		name, fields, wantErr string
 	}{
-		{"two hosts", `"format":"raw","upstream_urls":["https://a.example","https://b.example/"]`, ""},
+		{"two hosts", `"format":"raw","upstream_urls":["https://b.example/","https://a.example"]`, ""},
 		{
 			"with upstream_url",
 			`"format":"raw","upstream_url":"https://93.184.216.34","upstream_urls":["https://a.example"]`,
@@ -80,6 +80,12 @@ func TestPatchUpstreamURLs(t *testing.T) {
 			repo:     several,
 			body:     `{"upstream_urls":["https://a.example","https://b.example"]}`,
 			wantURLs: []string{"https://a.example", "https://b.example"},
+		},
+		{
+			name:     "stored sorted",
+			repo:     several,
+			body:     `{"upstream_urls":["https://c.example","https://a.example","https://b.example"]}`,
+			wantURLs: []string{"https://a.example", "https://b.example", "https://c.example"},
 		},
 		{name: "unrelated field", repo: several, body: `{"description":"x"}`, wantURLs: several.UpstreamURLs},
 		{name: "proxy mode", repo: several, body: `{"upstream_proxy_mode":"direct"}`, wantURLs: several.UpstreamURLs},
