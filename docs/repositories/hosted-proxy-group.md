@@ -28,7 +28,7 @@ Proxy and group repositories use the same client URLs as hosted ones.
 
 Every format except gitlfs can be a proxy, every format except cocoapods, gitlfs and p2 can be a group, and every format except cocoapods, huggingface and p2 can be hosted (a hosted cocoapods, huggingface or p2 repository, a group cocoapods or p2 repository and a proxy or group gitlfs repository are refused with `400 validation_failed`). Proxy repositories are read-only: uploads and deletes answer `405`. So are groups, unless a [deploy target](#publishing-through-a-group-deploy-target) is set: then a publish sent to the group is stored in that hosted member (deletes still answer `405`).
 
-A proxy needs an `upstream_url`. These formats have a default, so you may leave it out:
+A proxy needs an `upstream_url`; a raw proxy can take [several](#several-upstreams-in-one-raw-proxy) instead. These formats have a default, so you may leave it out:
 
 | Format | Default upstream |
 |---|---|
@@ -49,7 +49,7 @@ A proxy needs an `upstream_url`. These formats have a default, so you may leave 
 | rubygems | `https://rubygems.org` |
 | terraform | `https://registry.terraform.io` |
 
-All other formats need an explicit `upstream_url`. A conda proxy takes a channel URL such as `https://conda.anaconda.org/conda-forge`.
+All other formats need an explicit `upstream_url` (raw: or `upstream_urls`). A conda proxy takes a channel URL such as `https://conda.anaconda.org/conda-forge`.
 
 ## Creating repositories
 
@@ -86,7 +86,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 |---|---|---|
 | `name`, `format`, `description`, `public` | all | `public` grants anonymous read ([see below](#public-repositories-and-rbac)). |
 | `repo_type` | all | `hosted` (default), `proxy`, `group`. Any other value: `400`. |
-| `upstream_url` | proxy | Plain `http(s)` base URL. Required unless the format has a [default upstream](#type-and-format-support). |
+| `upstream_url` | proxy | Plain `http(s)` base URL. Required unless the format has a [default upstream](#type-and-format-support) or `upstream_urls` is set. |
 | `upstream_urls` | raw proxy | Several upstreams instead of one `upstream_url` ([Several upstreams](#several-upstreams-in-one-raw-proxy)). `400` for any other repository. |
 | `upstream_username`, `upstream_password` | proxy | HTTP Basic credentials sent upstream (for docker: sent to the registry's token service). Stored encrypted, never returned. |
 | `cache_ttl_seconds` | proxy | Default 3600 (1 h), max 2592000 (30 d). |
@@ -217,10 +217,10 @@ A raw proxy can stand in front of several servers. Give it `upstream_urls` inste
 `https://nginx.org/download/nginx-1.28.0.tar.gz` is served at `/repos/raw/sources/nginx.org/download/nginx-1.28.0.tar.gz`.
 
 - Each entry is a scheme and host, with a port if it is not the default one. A path, query or credentials is `400`, and so is the same host twice. At most 256 entries.
-- A host that is not in the list is `404`, and no request leaves the server.
+- A host that is not in the list is `404`, and no request leaves the server. The exception is a file already kept by [`retain_cached_files`](#retained-files): it is still served.
 - `upstream_username` and `upstream_password` cannot be set, because they would go to every upstream.
 - Setting `upstream_urls` replaces `upstream_url`, and the other way round.
-- Changing the list, also to add a host, clears the cache like any [upstream change](#creating-repositories). Files kept by [`retain_cached_files`](#retained-files) stay, including those of a host you remove.
+- The order of the list has no meaning; it is stored sorted. Changing the list, also to add a host, clears the cache like any [upstream change](#creating-repositories). Files kept by [`retain_cached_files`](#retained-files) stay, including those of a host you remove.
 
 ### Minimum age
 
