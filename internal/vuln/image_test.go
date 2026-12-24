@@ -32,6 +32,10 @@ func TestPackageFromPURL(t *testing.T) {
 		{"pkg:composer/symfony/console@5.0.0", Package{Name: "symfony/console", Version: "5.0.0", Ecosystem: "composer"}, true},
 		{"pkg:deb/debian/openssl@3.0.7-1?arch=amd64&distro=debian-12", Package{Name: "openssl", Version: "3.0.7-1", Ecosystem: "deb",
 			Distro: "debian-12"}, true},
+		{"pkg:deb/debian/git@2.39.5-0%2Bdeb12u3?arch=amd64&distro=debian-12.15&epoch=1", Package{Name: "git", Version: "1:2.39.5-0+deb12u3",
+			Ecosystem: "deb", Distro: "debian-12.15"}, true},
+		{"pkg:deb/debian/vim@2%3A9.0.1378-2?distro=debian-12&epoch=2", Package{Name: "vim", Version: "2:9.0.1378-2", Ecosystem: "deb",
+			Distro: "debian-12"}, true},
 		{"pkg:deb/ubuntu/curl@7.81.0-1ubuntu1.15~esm1", Package{Name: "curl", Version: "7.81.0-1ubuntu1.15~esm1", Ecosystem: "deb"}, true},
 		{
 			"pkg:rpm/redhat/openssl@3.0.7-27.el9?epoch=1&distro=redhat-9.2",
