@@ -1225,7 +1225,9 @@ func resolveDocLink(docURL, ref, what string, invalid error) (string, error) {
 func upstreamOf(repo *models.Repository) models.ProxyUpstream {
 	url := repo.UpstreamURL
 	if len(repo.UpstreamURLs) > 0 {
-		url = strings.Join(repo.UpstreamURLs, "\n")
+		// The final newline tells a list of one from the same single upstream,
+		// which serves other files at the same path.
+		url = strings.Join(repo.UpstreamURLs, "\n") + "\n"
 	}
 
 	return models.ProxyUpstream{URL: url, Username: repo.UpstreamUsername, PasswordEnc: repo.UpstreamPasswordEnc}

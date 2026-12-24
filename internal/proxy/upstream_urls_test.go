@@ -10,6 +10,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/openartifact/openartifact/internal/database/models"
 )
 
 // The first path segment picks the upstream; a host that is not listed is a 404
@@ -53,5 +55,16 @@ func TestServe_SeveralUpstreamsArePickedByHost(t *testing.T) {
 
 	if got := f.hits.Load(); got != 1 {
 		t.Errorf("a path without a listed host reached an upstream (%d requests)", got)
+	}
+}
+
+// One upstream and a list of only that one serve different files at the same
+// path, so they share neither a fetch nor a cache write.
+func TestUpstreamOf_ListOfOneIsNotTheSingleUpstream(t *testing.T) {
+	single := &models.Repository{ID: "r", UpstreamURL: "https://a.example"}
+	list := &models.Repository{ID: "r", UpstreamURLs: []string{"https://a.example"}}
+
+	if upstreamOf(single) == upstreamOf(list) || flightKey(single, "a.example/x") == flightKey(list, "a.example/x") {
+		t.Error("a list of one upstream has the identity of the single upstream")
 	}
 }

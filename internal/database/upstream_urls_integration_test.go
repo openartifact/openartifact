@@ -47,7 +47,7 @@ func TestUpstreamURLsRoundTrip(t *testing.T) {
 			}
 			check(repo.UpstreamURLs)
 
-			former := models.ProxyUpstream{URL: strings.Join(repo.UpstreamURLs, "\n")}
+			former := models.ProxyUpstream{URL: strings.Join(repo.UpstreamURLs, "\n") + "\n"}
 			fill := func(key string) {
 				t.Helper()
 
@@ -88,6 +88,18 @@ func TestUpstreamURLsRoundTrip(t *testing.T) {
 			}
 
 			check(nil)
+
+			former.URL = repo.UpstreamURL
+			repo.UpstreamURL, repo.UpstreamURLs = "", []string{"https://c.example"}
+			if err := pg.UpdateRepository(ctx, repo); err != nil {
+				t.Fatalf("UpdateRepository to a list of the same upstream: %v", err)
+			}
+
+			fill("c.example/late")
+
+			if n := proxyRows(t, pg, repo.ID); n != 0 {
+				t.Errorf("%d late entries of the former single upstream recorded, want 0", n)
+			}
 		})
 	}
 }

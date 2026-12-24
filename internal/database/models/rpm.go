@@ -204,7 +204,7 @@ type ProxyCacheEntry struct {
 // ProxyUpstream is the upstream of a proxy repository: where it fetches from and
 // as whom. The password is the encrypted one, as stored.
 type ProxyUpstream struct {
-	URL         string // several upstreams: all of them, one per line
+	URL         string // several upstreams: all of them, each ending in a newline
 	Username    string
 	PasswordEnc string
 }
