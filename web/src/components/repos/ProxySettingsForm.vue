@@ -12,26 +12,31 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   <form class="space-y-5 rounded-lg border border-border bg-surface p-4" novalidate :aria-label="t('repoDetail.proxy.editTitle')" @submit.prevent="save">
     <fieldset class="space-y-3">
       <legend class="text-sm font-semibold text-foreground">{{ t('repoDetail.proxy.title') }}</legend>
-      <FormField :label="t('repos.new.upstreamUrl')" id="ps-upstream-url" :error="errorOf('upstream_url')">
-        <input id="ps-upstream-url" v-model="form.upstreamUrl" type="url" :class="MONO_INPUT_CLASS" :aria-invalid="!!errorOf('upstream_url')" :aria-describedby="describedBy('upstream_url', 'ps-upstream-url')" />
-      </FormField>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <FormField :label="t('repoDetail.proxy.username')" id="ps-upstream-user" :error="errorOf('upstream_username')">
-          <input id="ps-upstream-user" v-model="form.upstreamUsername" type="text" autocomplete="off" :class="INPUT_CLASS" :aria-invalid="!!errorOf('upstream_username')" />
+      <ul v-if="form.upstreamUrls.length > 0" class="break-all font-mono text-xs text-foreground" data-testid="upstream-urls">
+        <li v-for="url in form.upstreamUrls" :key="url">{{ url }}</li>
+      </ul>
+      <template v-else>
+        <FormField :label="t('repos.new.upstreamUrl')" id="ps-upstream-url" :error="errorOf('upstream_url')">
+          <input id="ps-upstream-url" v-model="form.upstreamUrl" type="url" :class="MONO_INPUT_CLASS" :aria-invalid="!!errorOf('upstream_url')" :aria-describedby="describedBy('upstream_url', 'ps-upstream-url')" />
         </FormField>
-        <FormField :label="t('repos.new.upstreamPassword')" id="ps-upstream-pass" :error="serverErrors.upstream_password" :hint="passwordHint">
-          <SegmentedControl v-if="repo.upstream_password_set" v-model="form.passwordMode" class="self-start" :options="passwordOptions" :label="t('repoDetail.proxy.password.mode')" data-testid="password-mode" />
-          <input
-            v-if="!repo.upstream_password_set || form.passwordMode === 'replace'"
-            id="ps-upstream-pass"
-            v-model="form.upstreamPassword"
-            type="password"
-            autocomplete="new-password"
-            :class="[INPUT_CLASS, repo.upstream_password_set ? 'mt-2' : '']"
-            :aria-invalid="!!serverErrors.upstream_password"
-          />
-        </FormField>
-      </div>
+        <div class="grid gap-3 sm:grid-cols-2">
+          <FormField :label="t('repoDetail.proxy.username')" id="ps-upstream-user" :error="errorOf('upstream_username')">
+            <input id="ps-upstream-user" v-model="form.upstreamUsername" type="text" autocomplete="off" :class="INPUT_CLASS" :aria-invalid="!!errorOf('upstream_username')" />
+          </FormField>
+          <FormField :label="t('repos.new.upstreamPassword')" id="ps-upstream-pass" :error="serverErrors.upstream_password" :hint="passwordHint">
+            <SegmentedControl v-if="repo.upstream_password_set" v-model="form.passwordMode" class="self-start" :options="passwordOptions" :label="t('repoDetail.proxy.password.mode')" data-testid="password-mode" />
+            <input
+              v-if="!repo.upstream_password_set || form.passwordMode === 'replace'"
+              id="ps-upstream-pass"
+              v-model="form.upstreamPassword"
+              type="password"
+              autocomplete="new-password"
+              :class="[INPUT_CLASS, repo.upstream_password_set ? 'mt-2' : '']"
+              :aria-invalid="!!serverErrors.upstream_password"
+            />
+          </FormField>
+        </div>
+      </template>
       <p v-if="droppingPassword" role="status" class="text-xs text-warning" data-testid="password-drop">{{ t('repoDetail.proxy.password.dropped') }}</p>
     </fieldset>
 

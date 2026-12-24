@@ -25,6 +25,8 @@ export type PasswordMode = 'keep' | 'replace' | 'clear'
 
 export interface ProxyForm {
   upstreamUrl: string
+  /** Several upstreams instead of one URL; shown, never edited here. */
+  upstreamUrls: string[]
   upstreamUsername: string
   passwordMode: PasswordMode
   /** Write-only; only read while `passwordMode` is 'replace'. */
@@ -64,6 +66,7 @@ export function proxyFormFrom(repo: Repository): ProxyForm {
   const num = (v: number | undefined): string => (v == null ? '' : String(v))
   return {
     upstreamUrl: repo.upstream_url ?? '',
+    upstreamUrls: repo.upstream_urls ?? [],
     upstreamUsername: repo.upstream_username ?? '',
     passwordMode: 'keep',
     upstreamPassword: '',
@@ -126,7 +129,7 @@ export function upstreamUrlError(raw: string): string {
 export function validateProxyForm(form: ProxyForm, canProxy = false): ProxyErrors {
   const errors: ProxyErrors = {}
   if (canProxy && form.proxyMode === 'custom' && form.proxyUrl.trim() === '') errors.upstream_proxy_url = t('repoDetail.proxy.error.urlRequired')
-  const url = upstreamUrlError(form.upstreamUrl)
+  const url = form.upstreamUrls.length > 0 ? '' : upstreamUrlError(form.upstreamUrl)
   if (url) errors.upstream_url = url
   const cache = secondsError(form.cacheTtl, 'cacheTtl')
   if (cache) errors.cache_ttl_seconds = cache

@@ -36,7 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       :query="list"
       :row-key="(r) => `${r.format}:${r.name}`"
       :empty-title="proxy ? t('repoDetail.proxy.emptyTitle') : t('rl.packages.empty')"
-      :empty-hint="proxy ? tp('repoDetail.proxy.emptyFetch', { upstream: repo.upstream_url ?? '' }) : t('rl.packages.emptyHint')"
+      :empty-hint="proxy ? tp('repoDetail.proxy.emptyFetch', { upstream: repo.upstream_urls?.join(', ') || (repo.upstream_url ?? '') }) : t('rl.packages.emptyHint')"
       :empty-command="proxy ? emptyCommand : undefined"
     >
       <template v-if="!proxy" #empty>

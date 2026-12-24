@@ -2052,6 +2052,7 @@ Counts only; no finding ids, titles or other details.
 | `upstream_proxy_url` | string | no | Proxy repos, mode custom: the repository's forward proxy. |
 | `upstream_proxy_username` | string | no | Proxy repos, mode custom: the forward proxy username. |
 | `upstream_url` | string | no | Upstream repository URL (for proxy repos) |
+| `upstream_urls` | array of string | no | Raw proxy repos with several upstreams: their origins, picked by the first path segment. Returned instead of `upstream_url`. |
 | `upstream_username` | string | no | - |
 
 ### RepositoryMember

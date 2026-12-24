@@ -133,8 +133,11 @@ type RepositoryResponse struct {
 	Federated bool `json:"federated"`
 
 	// Proxy repositories only. The upstream password is never returned.
-	UpstreamURL      string `json:"upstream_url,omitempty"`
-	UpstreamUsername string `json:"upstream_username,omitempty"`
+	UpstreamURL string `json:"upstream_url,omitempty"`
+	// UpstreamURLs (raw only) replaces UpstreamURL: the upstream origins, picked
+	// by the first path segment.
+	UpstreamURLs     []string `json:"upstream_urls,omitempty"`
+	UpstreamUsername string   `json:"upstream_username,omitempty"`
 	// UpstreamPasswordSet says a password is stored for the upstream. The
 	// password itself is write-only: no response ever carries it.
 	UpstreamPasswordSet bool `json:"upstream_password_set,omitempty"`

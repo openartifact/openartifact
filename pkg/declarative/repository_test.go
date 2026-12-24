@@ -912,6 +912,50 @@ func TestRepositoryValidate(t *testing.T) {
 			},
 		},
 		{
+			name: "several upstreams",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_urls": []any{"https://a.example", "https://b.example"},
+			}},
+		},
+		{
+			name: "several upstreams on npm",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "npm", "repo_type": "proxy", "upstream_urls": []any{"https://a.example"},
+			}},
+			wantErr: "only valid for raw proxy",
+		},
+		{
+			name: "several upstreams and one",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_url": "https://c.example", "upstream_urls": []any{"https://a.example"},
+			}},
+			wantErr: "cannot be combined",
+		},
+		{
+			name: "several upstreams with a password",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format":            "raw",
+				"repo_type":         "proxy",
+				"upstream_urls":     []any{"https://a.example"},
+				"upstream_password": SecretRef{Env: "PW"},
+			}},
+			wantErr: "upstream credentials",
+		},
+		{
+			name: "upstream with a path in the list",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_urls": []any{"https://a.example/dir"},
+			}},
+			wantErr: "scheme and host only",
+		},
+		{
+			name: "upstream host twice",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_urls": []any{"https://a.example", "http://a.example"},
+			}},
+			wantErr: "twice",
+		},
+		{
 			name: "custom upstream proxy",
 			obj: &Object{Name: "r", Spec: map[string]any{
 				"format": "npm", "repo_type": "proxy", "upstream_url": "https://registry.npmjs.org",

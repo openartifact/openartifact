@@ -270,6 +270,7 @@ func formatTime(t time.Time) string { return t.Format(time.RFC3339Nano) }
 func toRepositoryDTO(r *models.Repository) responses.RepositoryResponse {
 	resp := api.RepositoryToResponse(r)
 	resp.UpstreamURL = ""
+	resp.UpstreamURLs = nil
 	resp.UpstreamUsername = ""
 	resp.UpstreamProxyURL = ""
 	resp.UpstreamProxyUsername = ""

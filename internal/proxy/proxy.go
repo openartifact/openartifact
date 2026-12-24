@@ -717,7 +717,12 @@ func (s *Service) staleUsable(repo *models.Repository, entry *models.ProxyCacheE
 // entry. It returns errNotFound for an upstream 404/410 and errUpstream for
 // anything else the upstream answers or fails with.
 func (s *Service) fetch(ctx context.Context, repo *models.Repository, key string) (*models.ProxyCacheEntry, error) {
-	target, err := upstreamURL(repo.UpstreamURL, key)
+	upstream, path, ok := upstreamFor(repo, key)
+	if !ok {
+		return nil, errNotFound
+	}
+
+	target, err := upstreamURL(upstream, path)
 	if err != nil {
 		s.log.Errorw("invalid proxy upstream url", "repo", repo.Name, "error", err)
 		return nil, errInternal
@@ -1218,14 +1223,21 @@ func resolveDocLink(docURL, ref, what string, invalid error) (string, error) {
 // upstreamOf is the upstream a request that loaded repo fetches from. Every
 // cache entry written for that request carries it.
 func upstreamOf(repo *models.Repository) models.ProxyUpstream {
-	return models.ProxyUpstream{URL: repo.UpstreamURL, Username: repo.UpstreamUsername, PasswordEnc: repo.UpstreamPasswordEnc}
+	url := repo.UpstreamURL
+	if len(repo.UpstreamURLs) > 0 {
+		url = strings.Join(repo.UpstreamURLs, "\n")
+	}
+
+	return models.ProxyUpstream{URL: url, Username: repo.UpstreamUsername, PasswordEnc: repo.UpstreamPasswordEnc}
 }
 
 // flightKey names the shared fetch of a cache key. It includes the upstream, so
 // that a request made after the repository's upstream URL or credentials changed
 // does not join a fetch that still runs with the old ones.
 func flightKey(repo *models.Repository, key string) string {
-	return strings.Join([]string{repo.ID, repo.UpstreamURL, repo.UpstreamUsername, repo.UpstreamPasswordEnc, key}, "\x00")
+	up := upstreamOf(repo)
+
+	return strings.Join([]string{repo.ID, up.URL, up.Username, up.PasswordEnc, key}, "\x00")
 }
 
 // flightGroup collapses concurrent fetches of the same key into one.

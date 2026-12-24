@@ -583,6 +583,10 @@ export type Repository = {
      * Upstream repository URL (for proxy repos)
      */
     upstream_url?: string;
+    /**
+     * Raw proxy repos with several upstreams: their origins, picked by the first path segment. Returned instead of `upstream_url`.
+     */
+    upstream_urls?: Array<string>;
     upstream_username?: string;
     /**
      * Proxy repos: true when an upstream password is stored. The password is write-only (`upstream_password` on create and update) and is never returned.
@@ -5047,6 +5051,10 @@ export type PostApiV1RepositoriesData = {
          * Required for proxy repos, except for formats with a default upstream: ansible (https://galaxy.ansible.com), cargo (https://index.crates.io), cocoapods (https://cdn.cocoapods.org), composer (https://repo.packagist.org), conan (https://center2.conan.io), cran (https://cloud.r-project.org), docker (https://registry-1.docker.io), go (https://proxy.golang.org), huggingface (https://huggingface.co), nix (https://cache.nixos.org), nuget (https://api.nuget.org/v3/index.json), pacman (https://geo.mirror.pkgbuild.com), pub (https://pub.dev), pypi (https://pypi.org/simple), rubygems (https://rubygems.org) and terraform (https://registry.terraform.io). Plain http(s) base URL without credentials, query or fragment; validated against the outbound (SSRF) policy. Upstream credentials need an https upstream_url: with upstream_username or upstream_password set, an http URL is rejected with 400 unless its host is a loopback address.
          */
         upstream_url?: string;
+        /**
+         * Raw proxy repositories only, instead of upstream_url: several upstreams behind one repository. Each entry is a scheme and host, like https://example.org, without a path, credentials, query or fragment, and no host may appear twice. The first path segment of a request is the host of the upstream: https://example.org/dir/file is served at /repos/raw/{repo}/example.org/dir/file. A host that is not listed is 404. Cannot be combined with upstream_url, upstream_username or upstream_password. Host names are checked against the outbound (SSRF) policy when a file is fetched.
+         */
+        upstream_urls?: Array<string>;
         /**
          * See upstream_url: credentials need an https upstream.
          */
@@ -12291,6 +12299,10 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
          */
         upstream_url?: string;
         /**
+         * Raw proxy repositories only, instead of upstream_url: several upstreams behind one repository. Each entry is a scheme and host, like https://example.org, without a path, credentials, query or fragment, and no host may appear twice. The first path segment of a request is the host of the upstream: https://example.org/dir/file is served at /repos/raw/{repo}/example.org/dir/file. A host that is not listed is 404. Cannot be combined with upstream_url, upstream_username or upstream_password. Host names are checked against the outbound (SSRF) policy when a file is fetched.
+         */
+        upstream_urls?: Array<string>;
+        /**
          * See upstream_url: credentials need an https upstream.
          */
         upstream_username?: string;
@@ -13598,6 +13610,10 @@ export type PatchApiV1RepositoryByNameData = {
          * Upstream credentials need an https upstream_url: a request that sends upstream_url, upstream_username or upstream_password and leaves the repository with credentials and an http URL whose host is not a loopback address is rejected with 400. A request that sends none of the three is accepted even if the repository already has that combination.
          */
         upstream_url?: string;
+        /**
+         * Raw proxy repositories only: several upstreams behind one repository, see `upstream_urls` on create. A non-empty list replaces upstream_url, and setting upstream_url replaces the list. A repository with upstream credentials must clear them in the same request.
+         */
+        upstream_urls?: Array<string>;
         /**
          * See upstream_url: credentials need an https upstream.
          */

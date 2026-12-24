@@ -227,7 +227,8 @@ func (p *core) Migrate(ctx context.Context) error {
 // repoColumns is the column list every repository read selects; repoScanDest
 // returns the matching Scan destinations.
 const repoColumns = `id, name, format, description, COALESCE(public, false), COALESCE(allow_full_unpublish, false),
-	COALESCE(repo_type, 'hosted'), COALESCE(upstream_url, ''), COALESCE(upstream_username, ''), COALESCE(upstream_password_enc,
+	COALESCE(repo_type, 'hosted'), COALESCE(upstream_url, ''), array_to_string(upstream_urls, E'\n'),
+	COALESCE(upstream_username, ''), COALESCE(upstream_password_enc,
 	''), COALESCE(cache_ttl_seconds, 3600), COALESCE(negative_cache_ttl_seconds, 60), COALESCE(max_stale_seconds, 604800),
 	min_age_hours, retain_cached_files, skip_metadata_only_findings, upstream_proxy_mode, upstream_proxy_url,
 	upstream_proxy_username, upstream_proxy_password_enc, curation_mode, COALESCE(blocked, false), project_id,
@@ -246,6 +247,7 @@ func repoScanDest(r *models.Repository) []any {
 		&r.AllowFullUnpublish,
 		&r.RepoType,
 		&r.UpstreamURL,
+		(*textLines)(&r.UpstreamURLs),
 		&r.UpstreamUsername,
 		&r.UpstreamPasswordEnc,
 		&r.CacheTTLSeconds,
@@ -275,6 +277,25 @@ func repoScanDest(r *models.Repository) []any {
 		&r.DeployTargetID,
 		&r.DeployTarget,
 	}
+}
+
+// textLines scans a text[] column selected with array_to_string(col, E'\n'),
+// for values that cannot hold a newline. An empty array is nil.
+type textLines []string
+
+// Scan implements sql.Scanner.
+func (l *textLines) Scan(src any) error {
+	var s sql.NullString
+	if err := s.Scan(src); err != nil {
+		return fmt.Errorf("scan text array: %w", err)
+	}
+
+	*l = nil
+	if s.String != "" {
+		*l = strings.Split(s.String, "\n")
+	}
+
+	return nil
 }
 
 func isUUID(s string) bool { return uuid.Validate(s) == nil }
