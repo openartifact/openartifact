@@ -6,7 +6,6 @@ package api
 
 import (
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 
@@ -46,14 +45,14 @@ func upstreamURLsError(repoType, format string, urls []string) string {
 			return fmt.Sprintf("upstream_urls entry %q is not allowed: %v", raw, err)
 		}
 
-		u, err := url.Parse(raw)
-		if err != nil || u.User != nil || strings.Trim(u.Path, "/") != "" || strings.ContainsAny(raw, "?#") {
+		origin, ok := repotype.UpstreamOriginHost(raw)
+		if !ok {
 			return fmt.Sprintf("upstream_urls entry %q must be scheme and host only, like https://example.org", raw)
 		}
 
-		host := strings.ToLower(u.Host)
+		host := strings.ToLower(origin)
 		if seen[host] {
-			return fmt.Sprintf("upstream_urls lists the host %q twice", u.Host)
+			return fmt.Sprintf("upstream_urls lists the host %q twice", origin)
 		}
 
 		seen[host] = true

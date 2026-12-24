@@ -1115,12 +1115,34 @@ func manyUpstreams(n int) []any {
 
 // The order of upstream_urls has no meaning, so reordering it is not a change.
 func TestRepositoryUpstreamURLsOrder(t *testing.T) {
-	f := repositoryKind{}.Schema().Fields["upstream_urls"]
-	if !equalValue(f, []any{"https://b.example", "https://a.example"}, []any{"https://a.example", "https://b.example"}, true) {
-		t.Error("a reordered list is a change")
-	}
+	t.Parallel()
 
-	if equalValue(f, []any{"https://a.example"}, []any{"https://a.example", "https://b.example"}, true) {
-		t.Error("a shorter list is not a change")
+	obj := parseOne(t, "Repository", "src", "  format: raw\n  repo_type: proxy\n"+
+		"  upstream_urls: [\"https://b.example\", \"https://a.example\"]\n")
+
+	for _, c := range []struct {
+		live     []string
+		upToDate bool
+	}{
+		{[]string{"https://a.example", "https://b.example"}, true},
+		{[]string{"https://a.example"}, false},
+	} {
+		api := newFakeAPI(map[string]func(any) (any, error){
+			"GET /api/v1/repositories?limit=100&page=1": fixed(map[string]any{"total": 1, "repositories": []map[string]any{
+				{"name": "src", "format": "raw", "repo_type": "proxy", "upstream_urls": c.live},
+			}}),
+			"GET /api/v1/repositories/src/curation-rules":   fixed(map[string]any{"rules": []any{}}),
+			"GET /api/v1/repositories/src/quota":            fixed(map[string]any{}),
+			"GET /api/v1/repositories/src/cleanup-policies": fixed(map[string]any{"policies": []any{}}),
+		})
+
+		obs, err := NewReconciler(DefaultRegistry(), api).Observe(context.Background(), obj)
+		if err != nil {
+			t.Fatalf("Observe: %v", err)
+		}
+
+		if obs.UpToDate != c.upToDate {
+			t.Errorf("live %v: up to date = %v, want %v (%+v)", c.live, obs.UpToDate, c.upToDate, obs)
+		}
 	}
 }

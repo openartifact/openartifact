@@ -29,6 +29,7 @@ func TestCreateRepositoryUpstreamURLs(t *testing.T) {
 		{"other format", `"format":"npm","upstream_urls":["https://a.example"]`, errUpstreamURLsRaw},
 		{"path", `"format":"raw","upstream_urls":["https://a.example/dir"]`, "scheme and host only"},
 		{"query", `"format":"raw","upstream_urls":["https://a.example?x=1"]`, "scheme and host only"},
+		{"shell characters", `"format":"raw","upstream_urls":["https://a.example$(id)"]`, "scheme and host only"},
 		{"same host twice", `"format":"raw","upstream_urls":["https://a.example","http://A.example"]`, "twice"},
 		{"metadata address", `"format":"raw","upstream_urls":["http://169.254.169.254"]`, "not allowed"},
 		{"private address", `"format":"raw","upstream_urls":["http://10.0.0.1"]`, "not allowed"},

@@ -305,15 +305,15 @@ func repoValidateUpstreams(o *Object) []error {
 	seen := make(map[string]bool, len(urls))
 
 	for i, raw := range urls {
-		u, err := url.Parse(raw)
-		if err != nil || !plainBaseURL(raw) || strings.Trim(u.Path, "/") != "" || strings.ContainsAny(raw, "?#") {
+		origin, ok := repotype.UpstreamOriginHost(raw)
+		if !ok {
 			add("upstream_urls[%d] must be scheme and host only, like https://example.org", i)
 			continue
 		}
 
-		host := strings.ToLower(u.Host)
+		host := strings.ToLower(origin)
 		if seen[host] {
-			add("upstream_urls lists the host %q twice", u.Host)
+			add("upstream_urls lists the host %q twice", origin)
 		}
 
 		seen[host] = true

@@ -216,7 +216,7 @@ A raw proxy can stand in front of several servers. Give it `upstream_urls` inste
 
 `https://nginx.org/download/nginx-1.28.0.tar.gz` is served at `/repos/raw/sources/nginx.org/download/nginx-1.28.0.tar.gz`.
 
-- Each entry is a scheme and host, with a port if it is not the default one. A path, query or credentials is `400`, and so is the same host twice. At most 256 entries.
+- Each entry is a scheme and host, with a port if it is not the default one. A path, query or credentials is `400`, and so is the same host twice. Write a host name with non-ASCII letters in its `xn--` form. At most 256 entries.
 - A host that is not in the list is `404`, and no request leaves the server. The exception is a file already kept by [`retain_cached_files`](#retained-files): it is still served.
 - `upstream_username` and `upstream_password` cannot be set, because they would go to every upstream.
 - Setting `upstream_urls` replaces `upstream_url`, and the other way round.
