@@ -89,7 +89,12 @@ const SEVERITIES = ['critical', 'high', 'medium', 'low'] as const
 const proxy = computed(() => props.repo.repo_type === 'proxy')
 
 // A proxy with nothing cached yet teaches how to use it: the first client's configure line for this repository.
-const emptyCommand = computed(() => clientSetup(props.repo.format, publicOrigin(), props.repo.name, 'proxy')[0]?.configure)
+// With a list of upstreams the path starts with the host of one of them.
+const emptyCommand = computed(() => {
+  const command = clientSetup(props.repo.format, publicOrigin(), props.repo.name, 'proxy')[0]?.configure
+  const first = props.repo.upstream_urls?.[0]
+  return first ? command?.replace('/path/to/', `/${new URL(first).host}/path/to/`) : command
+})
 
 const list = useListQuery({
   filters: { q: strParam(), flagged: boolParam() },
