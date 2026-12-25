@@ -34,7 +34,7 @@ func TestMapEcosystem(t *testing.T) {
 		{"nuget", "NuGet"},
 		{"deb", "Debian"},
 		{"rpm", "Red Hat"},
-		{"helm", "Helm"},
+		{"helm", ""},
 		{"unknown", ""},
 	}
 	for _, tt := range tests {

@@ -82,7 +82,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ### 生态系统与扫描器
 
-`osv` 接受 `cargo`、`deb`、`go`、`helm`、`maven`、`npm`、`nuget`、`pypi`、`rpm` 和 `rubygems`。`trivy` 和 `grype` 支持的更少:
+`osv` 接受 `cargo`、`deb`、`go`、`maven`、`npm`、`nuget`、`pypi`、`rpm` 和 `rubygems`。`trivy` 和 `grype` 支持的更少:
 
 | 扫描器 | 生态系统 |
 |---|---|
