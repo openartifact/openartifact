@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from 'bun:test'
-import { formToTrust, imageDigests, predicateLabel, subjectDigest, trustToForm } from '../attestations'
+import { formToTrust, imageDigests, imageInRepo, predicateLabel, subjectDigest, trustToForm } from '../attestations'
 
 const HEX = 'a'.repeat(64)
 
@@ -18,6 +18,20 @@ describe('predicateLabel', () => {
   it('leaves anything else raw', () => {
     expect(predicateLabel('https://example.com/custom/v1')).toBe('other')
     expect(predicateLabel(undefined)).toBe('other')
+  })
+})
+
+describe('imageInRepo', () => {
+  it('takes the repository off the front, once', () => {
+    expect(imageInRepo('docker-demo', 'docker-demo/app')).toBe('app')
+    expect(imageInRepo('docker-demo', 'docker-demo/team/app')).toBe('team/app')
+    expect(imageInRepo('app', 'app/app/app')).toBe('app/app')
+  })
+  it('is empty for the default image', () => {
+    expect(imageInRepo('docker-demo', 'docker-demo')).toBe('')
+  })
+  it('leaves a name without the repository as it is', () => {
+    expect(imageInRepo('docker', 'docker-demo/app')).toBe('docker-demo/app')
   })
 })
 

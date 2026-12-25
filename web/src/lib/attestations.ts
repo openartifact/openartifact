@@ -24,6 +24,15 @@ export function subjectDigest(sha: string | undefined): string | null {
 }
 
 /**
+ * The image inside repository `repo` that a docker package name stands for. The name is `<repo>/<image>`,
+ * or just `<repo>` for the default image, whose own name is empty.
+ */
+export function imageInRepo(repo: string, pkgName: string): string {
+  if (pkgName === repo) return ''
+  return pkgName.startsWith(`${repo}/`) ? pkgName.slice(repo.length + 1) : pkgName
+}
+
+/**
  * The manifest digest of a listed docker file. The server lists it as the filename; the sha256 is the
  * hash of the manifest's blob, empty when the manifest row is gone while its tag is still live. A
  * cached proxy file has a path for a filename, so its hash is the fallback.
