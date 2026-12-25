@@ -336,6 +336,16 @@ func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Refused before anything is stored: a scan no scanner can run is not a
+	// failed scan. When only some scanners support the ecosystem the scan runs
+	// and ends partial, naming the ones that do not.
+	if !slices.ContainsFunc(scanners, func(n string) bool { return vuln.SupportsEcosystem(n, body.Ecosystem) }) {
+		writeError(w, http.StatusBadRequest, "validation_failed",
+			fmt.Sprintf("ecosystem %q is not supported by the requested scanners: %s", body.Ecosystem, strings.Join(scanners, ", ")))
+
+		return
+	}
+
 	// Grype needs the distribution of a deb or rpm; when it is unknown osv
 	// scans instead, and the stored scan names the scanners that really run.
 	pkg, scanners, err := h.scanPlan(ctx, repo, body.ArtifactID,

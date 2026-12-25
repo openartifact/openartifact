@@ -355,13 +355,13 @@ func printScanResult(result map[string]any, outFmt, format string, keys ...strin
 // VULN
 // ═══════════════════════════════════════════════════════════════════════════════
 
-// osvEcosystems lists the OSV ecosystem names of the registered package formats.
-func osvEcosystems() []string {
+// scanEcosystems lists the ecosystems the server scans, by the format id it takes.
+func scanEcosystems() []string {
 	var out []string
 
 	for _, name := range repotype.Names() {
-		if spec, ok := repotype.Lookup(name); ok && spec.OSVEcosystem != "" && !slices.Contains(out, spec.OSVEcosystem) {
-			out = append(out, spec.OSVEcosystem)
+		if spec, ok := repotype.Lookup(name); ok && spec.OSVEcosystem != "" {
+			out = append(out, name)
 		}
 	}
 
@@ -398,10 +398,10 @@ func vulnScanCmd(a *app) *cobra.Command {
 	artifactID := fl.String("artifact-id", "", "Artifact (package) id")
 	pkg := fl.String("package", "", "Package name")
 	ver := fl.String("version", "", "Package version")
-	ecosystem := fl.String("ecosystem", "", "Package ecosystem (e.g. npm, PyPI, Maven, Go)")
+	ecosystem := fl.String("ecosystem", "", "Package ecosystem (e.g. npm, pypi, maven, cargo)")
 	scanner := fl.String("scanner", "osv", "Scanner: osv|trivy|grype")
 
-	flagEnum(cmd, "ecosystem", osvEcosystems()...)
+	flagEnum(cmd, "ecosystem", scanEcosystems()...)
 	flagEnum(cmd, "scanner", "osv", "trivy", "grype")
 
 	cmd.Run = func(_ *cobra.Command, args []string) {

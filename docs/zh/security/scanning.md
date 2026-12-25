@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 0eeb9a3c047394bfa5e51b5a562c3ab43a074cca518bd6f5b7f8771d373c86cb -->
+<!-- English source sha256: 234a0bc6a21ac7d553dbd8f88d4e5359951194441e54270aff2ce7f2130520ab -->
 
 # 扫描、许可证与隔离
 
@@ -72,6 +72,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 - `scanner` 为 `osv`(默认)、`trivy` 或 `grype`。
 - `scanners` 是这些名字的列表,用于一次运行多个。
 - 未知的扫描器名返回 `400 validation_failed`。
+- 如果请求的扫描器都不[支持](#生态系统与扫描器)该 `ecosystem`,返回 `400 validation_failed`,不会存储任何扫描。只有部分扫描器支持时,扫描照常运行,以 `partial` 结束,并在 `failed_scanners` 中列出其余扫描器。
 
 扫描如何运行:
 
@@ -82,12 +83,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ### 生态系统与扫描器
 
-`osv` 接受 `cargo`、`deb`、`go`、`maven`、`npm`、`nuget`、`pypi`、`rpm` 和 `rubygems`。`trivy` 和 `grype` 支持的更少:
+`osv` 接受 `cargo`、`composer`、`cran`、`deb`、`go`、`maven`、`npm`、`nuget`、`pub`、`pypi`、`rpm`、`rubygems` 和 `swift`。`trivy` 和 `grype` 支持的更少:
 
 | 扫描器 | 生态系统 |
 |---|---|
-| `trivy` | `cargo`、`go`、`maven`、`npm`、`nuget`、`pypi`、`rubygems`;Debian、Ubuntu、RHEL 和 Amazon Linux 发行版的 `deb` 和 `rpm` |
-| `grype` | `cargo`、`go`、`maven`、`npm`、`nuget`、`pypi`、`rubygems`;发行版已知时的 `deb` 和 `rpm` |
+| `trivy` | `cargo`、`composer`、`go`、`maven`、`npm`、`nuget`、`pub`、`pypi`、`rubygems`;Debian、Ubuntu、RHEL 和 Amazon Linux 发行版的 `deb` 和 `rpm` |
+| `grype` | `cargo`、`composer`、`go`、`maven`、`npm`、`nuget`、`pub`、`pypi`、`rubygems`;发行版已知时的 `deb` 和 `rpm` |
 
 发行版如何确定见 [Debian 与 RPM 软件包](#debian-与-rpm-软件包)。两个扫描器都只检查你指定的那一个软件包,不检查它的依赖。
 

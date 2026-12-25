@@ -481,7 +481,7 @@ Counts only: vulnerabilities by severity, license violations, secret findings, A
 
 Scan vulnerabilities
 
-Start a vulnerability scan for an artifact. The scan runs in the background: poll the scan until `scan_status` is `completed`, `partial` or `failed`. A scanner that cannot run (not installed, timeout, non-zero exit, unreadable output, upstream error, unsupported ecosystem) is recorded as failed instead of `completed` with zero findings. With ecosystem `docker` the scan covers every package of the image's SBOM (cosign `.sbom`/`.att` or an SBOM referrer); see the scanning guide for the ecosystems covered.
+Start a vulnerability scan for an artifact. The scan runs in the background: poll the scan until `scan_status` is `completed`, `partial` or `failed`. A scanner that cannot run (not installed, timeout, non-zero exit, unreadable output, upstream error, unsupported ecosystem) is recorded as failed instead of `completed` with zero findings. When none of the requested scanners supports the ecosystem, the request is refused and no scan is stored. With ecosystem `docker` the scan covers every package of the image's SBOM (cosign `.sbom`/`.att` or an SBOM referrer); see the scanning guide for the ecosystems covered.
 
 **Parameters**
 
@@ -498,7 +498,7 @@ Start a vulnerability scan for an artifact. The scan runs in the background: pol
 | Status | Description | Body |
 |---|---|---|
 | `200` | Vulnerability scan started (`scan_status` is `scanning`) | `application/json`: [VulnScanResult](schemas.md#vulnscanresult) |
-| `400` | Invalid body or unknown scanner | - |
+| `400` | Invalid body, unknown scanner, or an ecosystem none of the requested scanners supports | - |
 | `403` | Admin access required | - |
 | `404` | Repository not found | - |
 | `409` | `conflict`: a scan with the same scanners is already running for the artifact, or its result changed while the scan was being started | - |

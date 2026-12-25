@@ -569,6 +569,26 @@ func TestVulnScan_ScannersValidation(t *testing.T) {
 			`{"artifact_id":"a","package_name":"p","package_version":"1","ecosystem":"npm","scanner":"OSV","scanners":["osv","trivy"]}`,
 			http.StatusOK,
 		},
+		{
+			"ecosystem the default scanner does not support",
+			`{"artifact_id":"a","package_name":"p","package_version":"1","ecosystem":"helm"}`,
+			http.StatusBadRequest,
+		},
+		{
+			"ecosystem no requested scanner supports",
+			`{"artifact_id":"a","package_name":"p","package_version":"1","ecosystem":"conda","scanners":["osv","trivy","grype"]}`,
+			http.StatusBadRequest,
+		},
+		{
+			"unknown ecosystem",
+			`{"artifact_id":"a","package_name":"p","package_version":"1","ecosystem":"nope"}`,
+			http.StatusBadRequest,
+		},
+		{
+			"ecosystem only osv supports still runs",
+			`{"artifact_id":"a","package_name":"p","package_version":"1","ecosystem":"CRAN","scanners":["osv","trivy"]}`,
+			http.StatusOK,
+		},
 	}
 
 	for _, tt := range tests {
