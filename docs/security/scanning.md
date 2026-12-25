@@ -68,6 +68,7 @@ The request body of `POST …/vuln/scan` has these fields:
 - `scanner` is `osv` (default), `trivy` or `grype`.
 - `scanners` is a list of those names, to run several at once.
 - An unknown scanner name is `400 validation_failed`.
+- An `ecosystem` that none of the requested scanners [supports](#ecosystems-and-scanners) is `400 validation_failed`, and no scan is stored. When only some of them support it, the scan runs and lists the others in `failed_scanners`. It ends as `partial` when at least one scanner succeeds, and as `failed` when none does.
 
 How a scan runs:
 
@@ -78,12 +79,12 @@ How a scan runs:
 
 ### Ecosystems and scanners
 
-`osv` accepts `cargo`, `deb`, `go`, `maven`, `npm`, `nuget`, `pypi`, `rpm` and `rubygems`. `trivy` and `grype` support fewer:
+`osv` accepts `cargo`, `composer`, `cran`, `deb`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rpm`, `rubygems` and `swift`. `trivy` and `grype` support fewer:
 
 | Scanner | Ecosystems |
 |---|---|
-| `trivy` | `cargo`, `go`, `maven`, `npm`, `nuget`, `pypi`, `rubygems`; `deb` and `rpm` for Debian, Ubuntu, RHEL and Amazon Linux releases |
-| `grype` | `cargo`, `go`, `maven`, `npm`, `nuget`, `pypi`, `rubygems`; `deb` and `rpm` once the distribution release is known |
+| `trivy` | `cargo`, `composer`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rubygems`; `deb` and `rpm` for Debian, Ubuntu, RHEL and Amazon Linux releases |
+| `grype` | `cargo`, `composer`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rubygems`; `deb` and `rpm` once the distribution release is known |
 
 See [Debian and RPM packages](#debian-and-rpm-packages) for how the release is found. Both scanners check the one package you name, not its dependencies.
 

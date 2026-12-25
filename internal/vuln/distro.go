@@ -22,6 +22,28 @@ func NeedsDistro(ecosystem string) bool {
 	return s.DistroScoped
 }
 
+// SupportsEcosystem reports whether the scanner can scan packages of the
+// ecosystem at all. A deb or rpm counts as supported whatever its distribution
+// release: ScannersFor replaces a scanner that cannot use the release.
+func SupportsEcosystem(scanner, ecosystem string) bool {
+	ecosystem = strings.ToLower(ecosystem)
+
+	switch scanner {
+	case scannerOSV:
+		return mapEcosystem(ecosystem) != ""
+	case scannerTrivy:
+		h, ok := hooks.Lookup(ecosystem)
+
+		return NeedsDistro(ecosystem) || ok && h.TrivyManifest != nil
+	case scannerGrype:
+		s, _ := repotype.Lookup(ecosystem)
+
+		return s.GrypeScan
+	}
+
+	return false
+}
+
 // distroPattern is grype's distro qualifier: "<id>-<version>". The version is
 // required, "bookworm" alone matches nothing.
 var distroPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(?:-[a-z][a-z0-9_]*)*-[0-9]+(?:\.[0-9]+)*$`)

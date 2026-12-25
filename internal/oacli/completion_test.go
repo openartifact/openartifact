@@ -122,6 +122,31 @@ func TestCompleteFlagEnums(t *testing.T) {
 	}
 }
 
+// The server takes format ids as ecosystems, not the names OSV gives them.
+func TestCompleteScanEcosystems(t *testing.T) {
+	srv, _ := countingServer(t)
+	completionEnv(t, srv.URL, secretToken)
+
+	got, _ := complete(t, "vuln", "scan", "r", "--ecosystem", "")
+
+	for _, tt := range []struct {
+		name, value string
+		want        bool
+	}{
+		{"cargo by format id", "cargo", true},
+		{"composer by format id", "composer", true},
+		{"cargo by OSV name", "crates.io", false},
+		{"composer by OSV name", "Packagist", false},
+		{"format without an OSV ecosystem", "helm", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if slices.Contains(got, tt.value) != tt.want {
+				t.Errorf("completion = %v, contains %q should be %v", got, tt.value, tt.want)
+			}
+		})
+	}
+}
+
 func TestCompleteRepoNames(t *testing.T) {
 	srv, _ := repoListServer(t, http.StatusOK, `{"repositories":[{"name":"alpha"},{"name":"beta"},{"name":"alpine"}],"total":3}`, 0)
 	completionEnv(t, srv.URL, secretToken)

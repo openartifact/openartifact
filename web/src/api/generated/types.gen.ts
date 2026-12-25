@@ -7527,7 +7527,7 @@ export type PostApiV1RepositoriesByNameVulnScanData = {
 
 export type PostApiV1RepositoriesByNameVulnScanErrors = {
     /**
-     * Invalid body or unknown scanner
+     * Invalid body, unknown scanner, or an ecosystem none of the requested scanners supports
      */
     400: unknown;
     /**

@@ -1398,7 +1398,7 @@ oa vuln scan <repo> [flags]
 | Flag | Value | Description |
 |---|---|---|
 | `--artifact-id` | `string` | Artifact (package) id |
-| `--ecosystem` | `string` | Package ecosystem (e.g. npm, PyPI, Maven, Go) |
+| `--ecosystem` | `string` | Package ecosystem (e.g. npm, pypi, maven, cargo) |
 | `--package` | `string` | Package name |
 | `--scanner` | `string` | Scanner: osv\|trivy\|grype (default "osv") |
 | `--version` | `string` | Package version |

@@ -5,9 +5,12 @@
 package vuln
 
 import (
+	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
+	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
@@ -193,5 +196,49 @@ func TestValidPackageToken(t *testing.T) {
 		if validPackageToken(bad) {
 			t.Errorf("%q should be invalid", bad)
 		}
+	}
+}
+
+// SupportsEcosystem must agree with what trivy and grype refuse when they run,
+// or a request is refused that would have worked, or stored as a failed scan.
+func TestSupportsEcosystem(t *testing.T) {
+	for _, format := range repotype.Names() {
+		t.Run("agrees with the scanners/"+format, func(t *testing.T) {
+			pkg := Package{Name: "a/b", Version: "1.0.0", Ecosystem: strings.ToUpper(format), Distro: "debian-12"}
+
+			_, err := buildPURL(pkg)
+			if got, want := SupportsEcosystem("grype", pkg.Ecosystem), !errors.Is(err, errUnsupportedEcosystem); got != want {
+				t.Errorf("grype = %v, want %v", got, want)
+			}
+
+			if NeedsDistro(format) {
+				_, err = buildTrivySBOM(pkg)
+			} else {
+				err = (&TrivyScanner{}).writeManifest(t.TempDir(), pkg.Name, pkg.Version, pkg.Ecosystem)
+			}
+
+			if got, want := SupportsEcosystem("trivy", pkg.Ecosystem), !errors.Is(err, errUnsupportedEcosystem); got != want {
+				t.Errorf("trivy = %v, want %v", got, want)
+			}
+		})
+	}
+
+	for _, tt := range []struct {
+		name, ecosystem string
+		want            bool
+	}{
+		{"npm", "npm", true},
+		{"upper case", "CRAN", true},
+		{"distribution scoped", "deb", true},
+		{"helm", "helm", false},
+		{"conda", "conda", false},
+		{"not a format", "nope", false},
+		{"empty", "", false},
+	} {
+		t.Run("osv/"+tt.name, func(t *testing.T) {
+			if got := SupportsEcosystem("osv", tt.ecosystem); got != tt.want {
+				t.Errorf("osv supports %q = %v, want %v", tt.ecosystem, got, tt.want)
+			}
+		})
 	}
 }

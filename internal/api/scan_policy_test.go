@@ -327,6 +327,20 @@ func TestVulnScan_FailureIsRecordedNotClean(t *testing.T) {
 			wantErrParts: []string{"grype: scanner exited with an error", "trivy: scanner output could not be parsed"},
 		},
 		{
+			// The real trivy backend refuses the ecosystem before it needs its binary.
+			name: "only some scanners support the ecosystem",
+			body: `{"artifact_id":"a","package_name":"p","package_version":"1","ecosystem":"cran","scanners":["osv","trivy"]}`,
+			backends: map[string]vuln.ScannerBackend{
+				"osv":   stubScanner{name: "osv", vulns: []models.Vulnerability{{ID: "RSEC-1", Severity: "HIGH"}}},
+				"trivy": &vuln.TrivyScanner{},
+			},
+			wantScanner:  "osv,trivy",
+			wantStatus:   "partial",
+			wantFailed:   []string{"trivy"},
+			wantVulns:    1,
+			wantErrParts: []string{"trivy: ecosystem is not supported by this scanner"},
+		},
+		{
 			name: "every scanner works",
 			body: `{"artifact_id":"left-pad@1.0.0","package_name":"left-pad","package_version":"1.0.0","ecosystem":"npm","scanners":["osv","grype"]}`,
 			backends: map[string]vuln.ScannerBackend{
@@ -568,6 +582,21 @@ func TestVulnScan_ScannersValidation(t *testing.T) {
 			"scanner and scanners merge, duplicates collapse",
 			`{"artifact_id":"a","package_name":"p","package_version":"1","ecosystem":"npm","scanner":"OSV","scanners":["osv","trivy"]}`,
 			http.StatusOK,
+		},
+		{
+			"ecosystem the default scanner does not support",
+			`{"artifact_id":"a","package_name":"p","package_version":"1","ecosystem":"helm"}`,
+			http.StatusBadRequest,
+		},
+		{
+			"ecosystem no requested scanner supports",
+			`{"artifact_id":"a","package_name":"p","package_version":"1","ecosystem":"conda","scanners":["osv","trivy","grype"]}`,
+			http.StatusBadRequest,
+		},
+		{
+			"unknown ecosystem",
+			`{"artifact_id":"a","package_name":"p","package_version":"1","ecosystem":"nope"}`,
+			http.StatusBadRequest,
 		},
 	}
 

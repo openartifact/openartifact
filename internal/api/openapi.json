@@ -14868,7 +14868,7 @@
     "/api/v1/repositories/{name}/vuln/scan": {
       "post": {
         "summary": "Scan vulnerabilities",
-        "description": "Start a vulnerability scan for an artifact. The scan runs in the background: poll the scan until `scan_status` is `completed`, `partial` or `failed`. A scanner that cannot run (not installed, timeout, non-zero exit, unreadable output, upstream error, unsupported ecosystem) is recorded as failed instead of `completed` with zero findings. With ecosystem `docker` the scan covers every package of the image's SBOM (cosign `.sbom`/`.att` or an SBOM referrer); see the scanning guide for the ecosystems covered.",
+        "description": "Start a vulnerability scan for an artifact. The scan runs in the background: poll the scan until `scan_status` is `completed`, `partial` or `failed`. A scanner that cannot run (not installed, timeout, non-zero exit, unreadable output, upstream error, unsupported ecosystem) is recorded as failed instead of `completed` with zero findings. When none of the requested scanners supports the ecosystem, the request is refused and no scan is stored. With ecosystem `docker` the scan covers every package of the image's SBOM (cosign `.sbom`/`.att` or an SBOM referrer); see the scanning guide for the ecosystems covered.",
         "tags": [
           "Repositories",
           "Scanning"
@@ -14895,7 +14895,7 @@
             }
           },
           "400": {
-            "description": "Invalid body or unknown scanner"
+            "description": "Invalid body, unknown scanner, or an ecosystem none of the requested scanners supports"
           },
           "403": {
             "description": "Admin access required"
