@@ -216,7 +216,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <span class="text-sm text-muted">{{ (row as FindingRow).scanners.join(', ') || '—' }}</span>
         </template>
         <template #cell-counts="{ row }">
-          <span class="text-sm tabular-nums text-muted">{{ countsText((row as FindingRow).source.counts) || '—' }}</span>
+          <div class="flex flex-wrap gap-x-1 text-xs tabular-nums text-muted">
+            <span v-for="count in countsOf(row as FindingRow)" :key="count" class="whitespace-nowrap">{{ count }}</span>
+          </div>
         </template>
         <template #cell-status="{ row }">
           <StatusBadge :label="tDynamic(`security.status.${(row as FindingRow).status}`)" :variant="statusVariant((row as FindingRow).status)" />
@@ -285,7 +287,7 @@ import SegmentedControl from '../../components/ui/SegmentedControl.vue'
 import SeverityBadge from '../../components/ui/SeverityBadge.vue'
 import StateBlock from '../../components/ui/StateBlock.vue'
 import { listAllRepositories } from '../../api/repositories'
-import { FINDINGS_EXPORT_FORMATS, findingsExportUrl, type FindingCounts, type FindingsExportFormat, type SecurityFinding } from '../../api/security'
+import { FINDINGS_EXPORT_FORMATS, findingsExportUrl, type FindingsExportFormat, type SecurityFinding } from '../../api/security'
 import { useAiAvailable } from '../../composables/useAppVersion'
 import { useSecurityInbox } from '../../composables/useSecurityInbox'
 import { formatDateTime, timeAgo } from '../../lib/datetime'
@@ -294,7 +296,7 @@ import {
   SEVERITY_FILTERS,
   SORTS,
   STATUS_FILTERS,
-  countsLabel,
+  countLabels,
   findingLink,
   hasNarrowingFilters,
   statusVariant,
@@ -358,7 +360,10 @@ function clearAll(): void {
 
 const linkOf = (row: FindingRow): string => findingLink(row.source)
 
-const countsText = (c: FindingCounts): string => countsLabel(c, (s) => t(`ui.severity.${s}`))
+const countsOf = (row: FindingRow): string[] => {
+  const labels = countLabels(row.source.counts, (s) => t(`ui.severity.${s}`))
+  return labels.length > 0 ? labels : ['—']
+}
 
 function onChanged(): void {
   vexKey.value++

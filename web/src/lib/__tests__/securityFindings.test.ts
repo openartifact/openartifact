@@ -4,7 +4,7 @@
 
 import { describe, it, expect } from 'bun:test'
 import {
-  countsLabel,
+  countLabels,
   findingArtifact,
   findingLink,
   hasNarrowingFilters,
@@ -88,8 +88,8 @@ describe('securityFindings', () => {
   })
 
   it('lists only non-zero counts', () => {
-    expect(countsLabel({ critical: 2, high: 0, medium: 0, low: 1 }, (s) => s)).toBe('2 critical, 1 low')
-    expect(countsLabel({ critical: 0, high: 0, medium: 0, low: 0 }, (s) => s)).toBe('')
+    expect(countLabels({ critical: 2, high: 0, medium: 0, low: 1 }, (s) => s)).toEqual(['2 critical,', '1 low'])
+    expect(countLabels({ critical: 0, high: 0, medium: 0, low: 0 }, (s) => s)).toEqual([])
   })
 
   it('labels a finding with its package and links its Security tab', () => {
