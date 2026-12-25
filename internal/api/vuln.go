@@ -338,7 +338,7 @@ func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 
 	// Refused before anything is stored: a scan no scanner can run is not a
 	// failed scan. When only some scanners support the ecosystem the scan runs
-	// and ends partial, naming the ones that do not.
+	// and records the others as failed scanners.
 	if !slices.ContainsFunc(scanners, func(n string) bool { return vuln.SupportsEcosystem(n, body.Ecosystem) }) {
 		writeError(w, http.StatusBadRequest, "validation_failed",
 			fmt.Sprintf("ecosystem %q is not supported by the requested scanners: %s", body.Ecosystem, strings.Join(scanners, ", ")))

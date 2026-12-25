@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 234a0bc6a21ac7d553dbd8f88d4e5359951194441e54270aff2ce7f2130520ab -->
+<!-- English source sha256: 62d0050278d56e7f9f0e74d2bb05a25b7d39b8cc79f37716f19d5f00e891b551 -->
 
 # 扫描、许可证与隔离
 
@@ -72,7 +72,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 - `scanner` 为 `osv`(默认)、`trivy` 或 `grype`。
 - `scanners` 是这些名字的列表,用于一次运行多个。
 - 未知的扫描器名返回 `400 validation_failed`。
-- 如果请求的扫描器都不[支持](#生态系统与扫描器)该 `ecosystem`,返回 `400 validation_failed`,不会存储任何扫描。只有部分扫描器支持时,扫描照常运行,以 `partial` 结束,并在 `failed_scanners` 中列出其余扫描器。
+- 如果请求的扫描器都不[支持](#生态系统与扫描器)该 `ecosystem`,返回 `400 validation_failed`,不会存储任何扫描。只有部分扫描器支持时,扫描照常运行,并在 `failed_scanners` 中列出其余扫描器。至少一个扫描器成功时以 `partial` 结束,全部失败时以 `failed` 结束。
 
 扫描如何运行:
 
