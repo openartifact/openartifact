@@ -38,6 +38,7 @@ func TestMapEcosystem(t *testing.T) {
 		{"deb", "Debian"},
 		{"rpm", "Red Hat"},
 		{"helm", ""},
+		{"swift", ""},
 		{"unknown", ""},
 	}
 	for _, tt := range tests {
@@ -231,6 +232,7 @@ func TestSupportsEcosystem(t *testing.T) {
 		{"upper case", "CRAN", true},
 		{"distribution scoped", "deb", true},
 		{"helm", "helm", false},
+		{"swift", "swift", false},
 		{"conda", "conda", false},
 		{"not a format", "nope", false},
 		{"empty", "", false},

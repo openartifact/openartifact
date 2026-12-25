@@ -79,7 +79,7 @@ How a scan runs:
 
 ### Ecosystems and scanners
 
-`osv` accepts `cargo`, `composer`, `cran`, `deb`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rpm`, `rubygems` and `swift`. `trivy` and `grype` support fewer:
+`osv` accepts `cargo`, `composer`, `cran`, `deb`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rpm` and `rubygems`. `trivy` and `grype` support fewer:
 
 | Scanner | Ecosystems |
 |---|---|

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 62d0050278d56e7f9f0e74d2bb05a25b7d39b8cc79f37716f19d5f00e891b551 -->
+<!-- English source sha256: 75fb3b6c32094ddfca6dd3527b447952ea3aff255cd74f1b71655d6c25d982be -->
 
 # 扫描、许可证与隔离
 
@@ -83,7 +83,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ### 生态系统与扫描器
 
-`osv` 接受 `cargo`、`composer`、`cran`、`deb`、`go`、`maven`、`npm`、`nuget`、`pub`、`pypi`、`rpm`、`rubygems` 和 `swift`。`trivy` 和 `grype` 支持的更少:
+`osv` 接受 `cargo`、`composer`、`cran`、`deb`、`go`、`maven`、`npm`、`nuget`、`pub`、`pypi`、`rpm` 和 `rubygems`。`trivy` 和 `grype` 支持的更少:
 
 | 扫描器 | 生态系统 |
 |---|---|

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 783241b784fd89d0d6512f9ba93e894c0736b5ac3b73a759e8a5e9dbbf95bb06 -->
+<!-- English source sha256: 91ec5606306b57e997d0fa33d2a1c9e569a4eee02086192867ed2f73d314c747 -->
 
 # Swift
 
@@ -143,7 +143,7 @@ upstream_url: https://other.example.com/repos/swift/libs
 
 ## 安全扫描
 
-Swift 映射到 OSV 生态 `SwiftURL` 和 Package URL 类型 `swift`:SBOM 把发布版本列为 `pkg:swift/scope.name@version`。OSV 按源码仓库 URL 命名 Swift 软件包,而仓库用 `scope.name` 标识它们,所以基于名称的[漏洞扫描](../security/scanning.md)无法把公告匹配到 Swift 发布版本。不要依赖它为 Swift 软件包工作。
+Swift 映射到 Package URL 类型 `swift`:SBOM 把发布版本列为 `pkg:swift/scope.name@version`。OSV 按源码仓库 URL 命名 Swift 软件包,而仓库用 `scope.name` 标识它们,所以基于名称的[漏洞扫描](../security/scanning.md)无法把公告匹配到 Swift 发布版本。对 Swift 软件包的扫描会被拒绝,并返回 `400 validation_failed`。
 
 ## 不支持的内容
 

@@ -139,7 +139,7 @@ Delete a release from the web UI or through the REST API; it goes to the [trash]
 
 ## Security scanning
 
-Swift is mapped to the OSV ecosystem `SwiftURL` and to the Package URL type `swift`: SBOMs list a release as `pkg:swift/scope.name@version`. OSV names Swift packages by their source repository URL, while a registry identifies them as `scope.name`, so the name-based [vulnerability scan](../security/scanning.md) does not match advisories to Swift releases. Do not rely on it for Swift packages.
+Swift is mapped to the Package URL type `swift`: SBOMs list a release as `pkg:swift/scope.name@version`. OSV names Swift packages by their source repository URL, while a registry identifies them as `scope.name`, so the name-based [vulnerability scan](../security/scanning.md) cannot match advisories to Swift releases. A scan of a Swift package is refused with `400 validation_failed`.
 
 ## Not supported
 
