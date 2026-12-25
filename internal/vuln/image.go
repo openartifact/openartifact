@@ -76,6 +76,10 @@ func PackageFromPURL(purl string) (Package, bool) {
 		pkg.Name = strings.ReplaceAll(strings.ToLower(name), "_", "-")
 	case "deb":
 		pkg.Distro = firstValid(quals.Get("distro"), DebDistro(version, ""))
+
+		if e, err := strconv.Atoi(quals.Get("epoch")); err == nil && e > 0 && !strings.Contains(version, ":") {
+			pkg.Version = strconv.Itoa(e) + ":" + version
+		}
 	case "rpm":
 		pkg.Distro = firstValid(rpmQualifierDistro(quals.Get("distro"), namespace), RPMDistro(version, ""))
 
