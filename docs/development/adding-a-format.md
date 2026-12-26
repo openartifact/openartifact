@@ -45,7 +45,7 @@ The example is the Swift Package Registry, hosted only. Assume one package per `
 
 | # | File | What goes in it |
 |---|---|---|
-| 1 | `internal/repotype/repotype.go` | `{Name: "swift", PURLType: "swift", OSVEcosystem: "SwiftURL", Mount: MountIsolated}` |
+| 1 | `internal/repotype/repotype.go` | `{Name: "swift", PURLType: "swift", Mount: MountIsolated}` |
 | 1 | `internal/repotype/uploads.go` | The `PUT /repos/{repo}/{scope}/{name}/{version}` route as an upload endpoint |
 | 2 | `migrations/NNN_swift.sql` | Drop and re-add `chk_repo_format` with `'swift'` in the list, `NOT VALID` |
 | 2 | `migrations/NNN_swift_validate.no_tx.sql` | `ALTER TABLE repositories VALIDATE CONSTRAINT chk_repo_format;` |

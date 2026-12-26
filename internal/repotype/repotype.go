@@ -186,7 +186,8 @@ type Spec struct {
 	// formats without one (their packages use the "generic" type).
 	PURLType string
 	// OSVEcosystem is the OSV ecosystem name the OSV scanner queries, "" for
-	// formats OSV has no ecosystem for.
+	// formats OSV has no ecosystem for or names differently (swift: OSV uses
+	// the source repository URL, not scope.name).
 	OSVEcosystem string
 	// GrypeScan reports whether grype can scan the format's packages through
 	// their Package URL.
@@ -328,7 +329,7 @@ var specs = [...]Spec{
 	},
 	{
 		Name: "swift", Mount: MountIsolated, Uploads: swiftUploads,
-		Proxy: true, Group: true, Versioning: VersionSemver, PURLType: "swift", OSVEcosystem: "SwiftURL",
+		Proxy: true, Group: true, Versioning: VersionSemver, PURLType: "swift",
 	},
 	{
 		Name: "terraform", GroupDeploy: true, NoCuration: true, Uploads: terraformUploads,
