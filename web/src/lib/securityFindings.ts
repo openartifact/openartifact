@@ -119,11 +119,9 @@ export function isCellActive(filters: Pick<InboxFilters, 'severity' | 'status'>,
   return cell === 'quarantined' ? filters.status === 'quarantined' : filters.severity === cell
 }
 
-/** "2 critical, 1 high"; the counts that are zero are left out. */
-export function countsLabel(counts: FindingCounts, label: (severity: SeverityFilter) => string): string {
-  return SEVERITY_FILTERS.filter((s) => counts[s] > 0)
-    .map((s) => `${counts[s]} ${label(s)}`)
-    .join(', ')
+/** ["2 critical,", "1 high"], so that a cell can wrap between the counts only; the counts that are zero are left out. */
+export function countLabels(counts: FindingCounts, label: (severity: SeverityFilter) => string): string[] {
+  return SEVERITY_FILTERS.filter((s) => counts[s] > 0).map((s, i, shown) => `${counts[s]} ${label(s)}${i < shown.length - 1 ? ',' : ''}`)
 }
 
 export function statusVariant(status: SecurityFinding['status']): BadgeVariant {

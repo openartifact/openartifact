@@ -67,6 +67,14 @@ afterEach(() => {
 })
 
 describe('SecurityPage', () => {
+  it('keeps each count on one line with its severity', async () => {
+    mockApi({ findings: { findings: [{ ...FINDING, counts: { critical: 33, high: 150, medium: 128, low: 17 } }], has_more: false } })
+    const { w } = await mountPage()
+    const counts = w.findAll('tbody .tabular-nums > .whitespace-nowrap').map((s) => s.text())
+    expect(counts).toEqual(['33 Critical,', '150 High,', '128 Medium,', '17 Low'])
+    w.unmount()
+  })
+
   it('lists findings from every repository by default', async () => {
     const spy = mockApi()
     const { w } = await mountPage()
