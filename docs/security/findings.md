@@ -126,7 +126,7 @@ The origin is returned as `cache_origin` by `GET /api/v1/repositories/{name}/pac
 
 Per type, `critical`, `high`, `medium` and `low` count findings by their worst severity, so they add up to `total`; `quarantined` counts the findings with the quarantine flag. Every type is present, also with zeros.
 
-`total_repositories` counts the repositories in the scope that can hold artifacts, which is every repository but the group ones. A repository is **scanned** when at least one vulnerability, license, secret or AI scan of one of its artifacts completed (also partially); the others are **unscanned**. `last_scan_at` is when the last such scan finished, or `null`.
+`total_repositories` counts the repositories in the scope that hold artifacts; group repositories and empty ones are left out. A repository is **scanned** when at least one vulnerability, license, secret or AI scan of one of its artifacts completed (also partially); the others are **unscanned**. `last_scan_at` is when the last such scan finished, or `null`.
 
 ## Exporting
 

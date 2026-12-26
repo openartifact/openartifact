@@ -109,7 +109,8 @@ func newSecurityFixture(t *testing.T) *securityFixture {
 
 	// a failed scan and a repository nobody scanned
 	seedScanJob(t, db, f.repoB, "broken@1", "vuln", "osv", "failed", done(time.Hour))
-	seedRepo(t, db, "raw-empty", "raw")
+	seedRepo(t, db, "raw-unscanned", "raw")
+	mustExec(t, db, `INSERT INTO repo_stats (repository_id, package_count) SELECT id, 1 FROM repositories`)
 
 	return f
 }
@@ -471,6 +472,43 @@ func TestSecurityFindings_Summary(t *testing.T) {
 	if scoped.ByType["vuln"].Total != 1 || scoped.ByType["license"].Total != 0 || scoped.TotalRepositories != 1 {
 		t.Fatalf("scoped = %+v", scoped)
 	}
+}
+
+// An empty repository cannot be scanned, so it is not counted; one that holds an
+// artifact no scan was requested for (no artifact_refs row) is.
+func TestSecurityCoverage_EmptyRepositories(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	ctx := context.Background()
+
+	coverage := func(wantScanned, wantTotal int) {
+		t.Helper()
+		reconcileRepoStats(t, pg)
+
+		s, err := pg.SecurityFindingsSummary(ctx, models.FindingFilter{Scope: models.FindingScope{All: true}})
+		if err != nil {
+			t.Fatalf("summary: %v", err)
+		}
+
+		st, err := pg.SecurityHealthStats(ctx)
+		if err != nil {
+			t.Fatalf("health stats: %v", err)
+		}
+
+		if s.ScannedRepositories != wantScanned || s.TotalRepositories != wantTotal || st.UnscannedRepositories != wantTotal-wantScanned {
+			t.Fatalf("coverage = %d/%d, unscanned = %d, want %d/%d",
+				s.ScannedRepositories, s.TotalRepositories, st.UnscannedRepositories, wantScanned, wantTotal)
+		}
+	}
+
+	repo := seedRepo(t, pg.GetDB(), "npm-main", "npm")
+	seedRepo(t, pg.GetDB(), "raw-empty", "raw")
+	coverage(0, 0)
+
+	file := seedPackageFile(t, pg, packageSeed{repo: repo, format: "npm", name: "lodash", version: "4.0.0", filename: "lodash-4.0.0.tgz"})
+	coverage(0, 1)
+
+	seedScanJob(t, pg.GetDB(), repo, file, "vuln", "osv", "completed", time.Now())
+	coverage(1, 1)
 }
 
 func TestSecurityHealthStats(t *testing.T) {

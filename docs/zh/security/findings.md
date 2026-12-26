@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 8e6e0819cc3885bcc61ab03d35cc70ef9702e46a98754adb383231dbc82276fa -->
+<!-- English source sha256: 738a351eb87f7d970ccec47e0599ce289b03d0cea9e8c48e8cfbfe5db5b78428 -->
 
 # 安全问题汇总
 
@@ -130,7 +130,7 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 
 按类型,`critical`、`high`、`medium` 和 `low` 按最严重程度统计发现项,所以它们加起来等于 `total`;`quarantined` 统计带隔离标记的发现项。每种类型都会出现,零值也会出现。
 
-`total_repositories` 统计范围内能够存放制品的仓库,也就是除组合仓库外的每个仓库。当某个仓库的至少一个制品完成(也包括部分完成)过一次漏洞、许可证、机密或 AI 扫描时,该仓库就是**已扫描**;其余的是**未扫描**。`last_scan_at` 是最后一次此类扫描完成的时间,或 `null`。
+`total_repositories` 统计范围内存有制品的仓库,不包括组合仓库和空仓库。当某个仓库的至少一个制品完成(也包括部分完成)过一次漏洞、许可证、机密或 AI 扫描时,该仓库就是**已扫描**;其余的是**未扫描**。`last_scan_at` 是最后一次此类扫描完成的时间,或 `null`。
 
 ## 导出
 

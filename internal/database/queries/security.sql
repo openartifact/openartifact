@@ -171,13 +171,14 @@ WHERE sr.is_finding
 GROUP BY sr.kind;
 
 -- name: SecurityScanCoverage :one
--- How many repositories that can hold artifacts (everything but group
--- repositories) of the scope have a completed scan of any finding type, and when
--- the last one finished.
+-- How many repositories of the scope that hold artifacts (repo_stats, as in the
+-- repository list) have a completed scan of any finding type, and when the last
+-- one finished.
 WITH scoped AS (
     SELECT r.id
     FROM repositories r
     JOIN projects pr ON pr.id = r.project_id
+    JOIN repo_stats st ON st.repository_id = r.id AND st.package_count > 0
     WHERE r.repo_type <> 'group'
       AND (@scope_all::boolean OR r.project_id = ANY(@scope_projects::uuid[]))
       AND (sqlc.narg('repo')::text IS NULL OR r.name = sqlc.narg('repo')::text)
@@ -210,6 +211,7 @@ SELECT (SELECT count(*) FROM scan_jobs
                                      ORDER BY COALESCE(sj.completed_at, sj.updated_at) DESC LIMIT 1) latest),
                 'epoch'::timestamptz)::timestamptz AS last_scan_at,
        (SELECT count(*) FROM repositories r
+        JOIN repo_stats st ON st.repository_id = r.id AND st.package_count > 0
         WHERE r.repo_type <> 'group'
           AND NOT EXISTS (SELECT 1 FROM artifact_refs ref
                           JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
