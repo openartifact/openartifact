@@ -13,7 +13,7 @@ Use a raw repository as a generic file store addressed by path, for any file typ
 | Repo URL | `HOST/repos/raw/REPO/<path>` |
 | Format id | `raw` |
 | Repository types | hosted, proxy, group; see [hosted, proxy, group](../repositories/hosted-proxy-group.md) |
-| Default upstream (proxy) | none; `upstream_url` is required |
+| Default upstream (proxy) | none; `upstream_url` or `upstream_urls` is required |
 
 ## Client setup
 
@@ -73,10 +73,11 @@ Hosted raw `GET` and `HEAD` send a strong `ETag` (the file's sha256 in quotes), 
 
 ## Proxy
 
-A raw proxy mirrors files by path from `upstream_url`. Create one with `"format":"raw","repo_type":"proxy"` and an `upstream_url`.
+A raw proxy mirrors files by path from `upstream_url`. Create one with `"format":"raw","repo_type":"proxy"` and an `upstream_url`, or `upstream_urls` for several upstreams.
 
 - Raw files are mutable, so nothing is treated as immutable. Every file is cached for `cache_ttl_seconds` (default 1 hour) and refetched afterwards.
 - Set `retain_cached_files` to `true` to keep every cached file for good instead. It is then served without asking the upstream, kept when the upstream removes it and never evicted. A response without a declared length is refused. See [retained files](../repositories/hosted-proxy-group.md#retained-files).
+- One raw proxy can serve several upstreams: give it `upstream_urls` instead of `upstream_url`, and start each path with the host. See [several upstreams](../repositories/hosted-proxy-group.md#several-upstreams-in-one-raw-proxy).
 - A raw proxy answers `If-None-Match` with `304`.
 - Stale-serve, negative caching and the rules for upstream addresses are in [hosted, proxy, group](../repositories/hosted-proxy-group.md).
 

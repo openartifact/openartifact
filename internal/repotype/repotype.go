@@ -34,6 +34,9 @@ const (
 // without an explicit upstream_url.
 const DockerHubUpstream = "https://registry-1.docker.io"
 
+// MaxUpstreamURLs bounds the upstream_urls of one raw proxy repository.
+const MaxUpstreamURLs = 256
+
 // Signing is how a format's repository metadata is signed.
 type Signing string
 

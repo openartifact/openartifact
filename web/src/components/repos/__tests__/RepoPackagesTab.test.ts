@@ -29,6 +29,16 @@ describe('RepoPackagesTab: empty proxy', () => {
     expect(w.find('[data-testid="state-command"]').text()).toContain(`${window.location.origin}/repos/npm-proxy`)
   })
 
+  it('starts the path with an upstream host when the repository has several', async () => {
+    const w = await mountTab({ repo_type: 'proxy', name: 'src', format: 'raw', upstream_urls: ['https://a.example', 'https://b.example'] })
+    expect(w.find('[data-testid="state-command"]').text()).toContain(`${window.location.origin}/repos/raw/src/a.example/path/to/file.bin`)
+  })
+
+  it('keeps the port the server matches, also a default one', async () => {
+    const w = await mountTab({ repo_type: 'proxy', name: 'src', format: 'raw', upstream_urls: ['https://a.example:443/'] })
+    expect(w.find('[data-testid="state-command"]').text()).toContain('/repos/raw/src/a.example:443/path/to/file.bin')
+  })
+
   it('shows no cached-proxy command for an empty hosted repository', async () => {
     const w = await mountTab({ repo_type: 'hosted' })
     expect(w.find('[data-testid="state-command"]').exists()).toBe(false)

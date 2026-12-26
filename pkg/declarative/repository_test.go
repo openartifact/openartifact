@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/openartifact/openartifact/internal/repotype"
 )
 
 // repoFakeReq is one request the fake REST API received.
@@ -912,6 +914,77 @@ func TestRepositoryValidate(t *testing.T) {
 			},
 		},
 		{
+			name: "several upstreams",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_urls": []any{"https://a.example", "https://b.example"},
+			}},
+		},
+		{
+			name: "several upstreams on npm",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "npm", "repo_type": "proxy", "upstream_urls": []any{"https://a.example"},
+			}},
+			wantErr: "only valid for raw proxy",
+		},
+		{
+			name: "several upstreams and one",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_url": "https://c.example", "upstream_urls": []any{"https://a.example"},
+			}},
+			wantErr: "cannot be combined",
+		},
+		{
+			name: "several upstreams and an empty one",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_url": "", "upstream_urls": []any{"https://a.example"},
+			}},
+			wantErr: "cannot be combined",
+		},
+		{
+			name: "most upstreams",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_urls": manyUpstreams(repotype.MaxUpstreamURLs),
+			}},
+		},
+		{
+			name: "too many upstreams",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_urls": manyUpstreams(repotype.MaxUpstreamURLs + 1),
+			}},
+			wantErr: "at most 256 entries",
+		},
+		{
+			name: "upstream with an empty query in the list",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_urls": []any{"https://a.example?"},
+			}},
+			wantErr: "scheme and host only",
+		},
+		{
+			name: "several upstreams with a password",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format":            "raw",
+				"repo_type":         "proxy",
+				"upstream_urls":     []any{"https://a.example"},
+				"upstream_password": SecretRef{Env: "PW"},
+			}},
+			wantErr: "upstream credentials",
+		},
+		{
+			name: "upstream with a path in the list",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_urls": []any{"https://a.example/dir"},
+			}},
+			wantErr: "scheme and host only",
+		},
+		{
+			name: "upstream host twice",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_urls": []any{"https://a.example", "http://a.example"},
+			}},
+			wantErr: "twice",
+		},
+		{
 			name: "custom upstream proxy",
 			obj: &Object{Name: "r", Spec: map[string]any{
 				"format": "npm", "repo_type": "proxy", "upstream_url": "https://registry.npmjs.org",
@@ -1028,5 +1101,48 @@ func TestRepositoryValidate(t *testing.T) {
 				t.Fatalf("errors = %v, want one containing %q", joined, tc.wantErr)
 			}
 		})
+	}
+}
+
+func manyUpstreams(n int) []any {
+	urls := make([]any, n)
+	for i := range urls {
+		urls[i] = fmt.Sprintf("https://h%d.example", i)
+	}
+
+	return urls
+}
+
+// The order of upstream_urls has no meaning, so reordering it is not a change.
+func TestRepositoryUpstreamURLsOrder(t *testing.T) {
+	t.Parallel()
+
+	obj := parseOne(t, "Repository", "src", "  format: raw\n  repo_type: proxy\n"+
+		"  upstream_urls: [\"https://b.example\", \"https://a.example\"]\n")
+
+	for _, c := range []struct {
+		live     []string
+		upToDate bool
+	}{
+		{[]string{"https://a.example", "https://b.example"}, true},
+		{[]string{"https://a.example"}, false},
+	} {
+		api := newFakeAPI(map[string]func(any) (any, error){
+			"GET /api/v1/repositories?limit=100&page=1": fixed(map[string]any{"total": 1, "repositories": []map[string]any{
+				{"name": "src", "format": "raw", "repo_type": "proxy", "upstream_urls": c.live},
+			}}),
+			"GET /api/v1/repositories/src/curation-rules":   fixed(map[string]any{"rules": []any{}}),
+			"GET /api/v1/repositories/src/quota":            fixed(map[string]any{}),
+			"GET /api/v1/repositories/src/cleanup-policies": fixed(map[string]any{"policies": []any{}}),
+		})
+
+		obs, err := NewReconciler(DefaultRegistry(), api).Observe(context.Background(), obj)
+		if err != nil {
+			t.Fatalf("Observe: %v", err)
+		}
+
+		if obs.UpToDate != c.upToDate {
+			t.Errorf("live %v: up to date = %v, want %v (%+v)", c.live, obs.UpToDate, c.upToDate, obs)
+		}
 	}
 }

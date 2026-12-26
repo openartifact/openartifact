@@ -107,6 +107,16 @@ describe('buildProxyPatch', () => {
   })
 })
 
+describe('a repository with several upstreams', () => {
+  const several = repo({ upstream_url: undefined, upstream_urls: ['https://a.example.org', 'https://b.example.org'] })
+
+  it('needs no upstream URL and never sends one', () => {
+    const form = { ...proxyFormFrom(several), cacheTtl: '120' }
+    expect(validateProxyForm(form)).toEqual({})
+    expect(buildProxyPatch(form, several, true)).toEqual({ cache_ttl_seconds: 120 })
+  })
+})
+
 describe('dropsStoredPassword', () => {
   const stored = repo({ upstream_password_set: true, upstream_username: 'svc' })
 

@@ -170,7 +170,7 @@ func repoShow(client *Client, name, outFmt string) {
 	w := newTabWriter()
 
 	for _, k := range []string{
-		"name", "format", "repo_type", "description", "public", "upstream_url", "trash_retention_days",
+		"name", "format", "repo_type", "description", "public", "upstream_url", "upstream_urls", "trash_retention_days",
 		"immutable_releases", "merge_proxy_versions", "deploy_target", "sign_packages", "honour_quay_expiry", "created_at", "updated_at",
 	} {
 		if v, ok := result[k]; ok {

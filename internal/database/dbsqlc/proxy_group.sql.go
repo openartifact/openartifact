@@ -475,7 +475,7 @@ const upsertNegativeProxyCacheEntry = `-- name: UpsertNegativeProxyCacheEntry :e
 WITH repo AS (
     SELECT r.id FROM repositories r
     WHERE r.id = $1
-      AND r.upstream_url IS NOT DISTINCT FROM NULLIF($5::text, '')
+      AND COALESCE(r.upstream_url, NULLIF(array_to_string(r.upstream_urls, E'\n') || E'\n', E'\n')) IS NOT DISTINCT FROM NULLIF($5::text, '')
       AND r.upstream_username IS NOT DISTINCT FROM NULLIF($6::text, '')
       AND r.upstream_password_enc IS NOT DISTINCT FROM NULLIF($7::text, '')
     FOR SHARE OF r
@@ -535,7 +535,7 @@ const upsertProxyCacheEntry = `-- name: UpsertProxyCacheEntry :one
 WITH repo AS (
     SELECT r.id FROM repositories r
     WHERE r.id = $1
-      AND r.upstream_url IS NOT DISTINCT FROM NULLIF($16::text, '')
+      AND COALESCE(r.upstream_url, NULLIF(array_to_string(r.upstream_urls, E'\n') || E'\n', E'\n')) IS NOT DISTINCT FROM NULLIF($16::text, '')
       AND r.upstream_username IS NOT DISTINCT FROM NULLIF($17::text, '')
       AND r.upstream_password_enc IS NOT DISTINCT FROM NULLIF($18::text, '')
     FOR SHARE OF r

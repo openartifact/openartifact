@@ -28,7 +28,7 @@ Proxy and group repositories use the same client URLs as hosted ones.
 
 Every format except gitlfs can be a proxy, every format except cocoapods, gitlfs and p2 can be a group, and every format except cocoapods, huggingface and p2 can be hosted (a hosted cocoapods, huggingface or p2 repository, a group cocoapods or p2 repository and a proxy or group gitlfs repository are refused with `400 validation_failed`). Proxy repositories are read-only: uploads and deletes answer `405`. So are groups, unless a [deploy target](#publishing-through-a-group-deploy-target) is set: then a publish sent to the group is stored in that hosted member (deletes still answer `405`).
 
-A proxy needs an `upstream_url`. These formats have a default, so you may leave it out:
+A proxy needs an `upstream_url`; a raw proxy can take [several](#several-upstreams-in-one-raw-proxy) instead. These formats have a default, so you may leave it out:
 
 | Format | Default upstream |
 |---|---|
@@ -49,7 +49,7 @@ A proxy needs an `upstream_url`. These formats have a default, so you may leave 
 | rubygems | `https://rubygems.org` |
 | terraform | `https://registry.terraform.io` |
 
-All other formats need an explicit `upstream_url`. A conda proxy takes a channel URL such as `https://conda.anaconda.org/conda-forge`.
+All other formats need an explicit `upstream_url` (raw: or `upstream_urls`). A conda proxy takes a channel URL such as `https://conda.anaconda.org/conda-forge`.
 
 ## Creating repositories
 
@@ -86,7 +86,8 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 |---|---|---|
 | `name`, `format`, `description`, `public` | all | `public` grants anonymous read ([see below](#public-repositories-and-rbac)). |
 | `repo_type` | all | `hosted` (default), `proxy`, `group`. Any other value: `400`. |
-| `upstream_url` | proxy | Plain `http(s)` base URL. Required unless the format has a [default upstream](#type-and-format-support). |
+| `upstream_url` | proxy | Plain `http(s)` base URL. Required unless the format has a [default upstream](#type-and-format-support) or `upstream_urls` is set. |
+| `upstream_urls` | raw proxy | Several upstreams instead of one `upstream_url` ([Several upstreams](#several-upstreams-in-one-raw-proxy)). `400` for any other repository. |
 | `upstream_username`, `upstream_password` | proxy | HTTP Basic credentials sent upstream (for docker: sent to the registry's token service). Stored encrypted, never returned. |
 | `cache_ttl_seconds` | proxy | Default 3600 (1 h), max 2592000 (30 d). |
 | `negative_cache_ttl_seconds` | proxy | Default 60, max 86400 (1 d). |
@@ -108,7 +109,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 - `upstream_*`, TTL fields, `min_age_hours`, `curation_mode` and `member_repos` on a repository of another type are `400 validation_failed`; so is `retain_cached_files: true` on anything but a raw proxy. A name that already exists is `409 conflict`, including the name of a repository that is still in the [trash](../operations/trash.md#repositories) (names stay reserved until the repository is purged or restored).
 - The response shows `upstream_url`, `upstream_username`, the three TTL fields, `min_age_hours` and `curation_mode` for proxies only (`retain_cached_files` is always present); the password is never included. `upstream_password_set` is `true` when a password is stored, so a client can show that without ever seeing the secret.
 
-Update with `PATCH /api/v1/repository/{repo}` (note the singular `repository`; admin only). Accepted fields: `description`, `public`, `blocked`, `trash_retention_days`, `immutable_releases`, the proxy fields above (`upstream_url` may not be emptied; changing `upstream_url`, `upstream_username` or `upstream_password` drops the repository's cached upstream responses, 404s included, so nothing of the old upstream is served; a raw proxy with `retain_cached_files` keeps its cached files and drops only the 404s), `merge_proxy_versions` for groups (global admins only), and `member_repos` for groups (replaces the list; `[]` clears it, an absent field leaves it unchanged). Name, format and type cannot change. A blocked repository answers `403` on proxy requests and is skipped as a group member. `GET /api/v1/repository/{repo}` returns one repository; `GET /api/v1/repositories` lists the ones the caller may read.
+Update with `PATCH /api/v1/repository/{repo}` (note the singular `repository`; admin only). Accepted fields: `description`, `public`, `blocked`, `trash_retention_days`, `immutable_releases`, the proxy fields above (`upstream_url` may not be emptied; changing `upstream_url`, `upstream_urls`, `upstream_username` or `upstream_password` drops the repository's cached upstream responses, 404s included, so nothing of the old upstream is served; a raw proxy with `retain_cached_files` keeps its cached files and drops only the 404s), `merge_proxy_versions` for groups (global admins only), and `member_repos` for groups (replaces the list; `[]` clears it, an absent field leaves it unchanged). Name, format and type cannot change. A blocked repository answers `403` on proxy requests and is skipped as a group member. `GET /api/v1/repository/{repo}` returns one repository; `GET /api/v1/repositories` lists the ones the caller may read.
 
 Every repository type also accepts `presign_downloads` on create and `PATCH`: `true` redirects blob downloads to presigned object-store URLs, `false` always streams, `null` inherits the global `storage.presignDownloads` (in a `PATCH`, omit it to leave it unchanged). It only has an effect on S3 and GCS storage; see [Presigned URLs](../operations/storage.md#presigned-urls).
 
@@ -198,6 +199,28 @@ Set `retain_cached_files` to `true` on a raw proxy to make every cached file per
 - A response without `Content-Length` and not chunked is refused with `502` and not cached, because a body cut off by a closed connection cannot be told from a complete one and would stay for good.
 
 The setting acts on files already cached when you turn it on. Turning it off hands every file back to the normal TTL, serve-stale and eviction rules; nothing is deleted at that moment. Retained files take space until the repository is deleted or the setting is turned off, so size the storage for them. A proxy cannot delete one cached file on its own.
+
+### Several upstreams in one raw proxy
+
+A raw proxy can stand in front of several servers. Give it `upstream_urls` instead of `upstream_url`; the first path segment of a request is then the host of the upstream:
+
+```json
+{
+  "name": "sources",
+  "format": "raw",
+  "repo_type": "proxy",
+  "retain_cached_files": true,
+  "upstream_urls": ["https://nginx.org", "https://github.com"]
+}
+```
+
+`https://nginx.org/download/nginx-1.28.0.tar.gz` is served at `/repos/raw/sources/nginx.org/download/nginx-1.28.0.tar.gz`.
+
+- Each entry is a scheme and host, with a port if it is not the default one. A path, query or credentials is `400`, and so is the same host twice. Write a host name with non-ASCII letters in its `xn--` form. At most 256 entries.
+- A host that is not in the list is `404`, and no request leaves the server. The exception is a file already kept by [`retain_cached_files`](#retained-files): it is still served.
+- `upstream_username` and `upstream_password` cannot be set, because they would go to every upstream.
+- Setting `upstream_urls` replaces `upstream_url`, and the other way round.
+- The order of the list has no meaning; it is stored sorted. Changing the list, also to add a host, clears the cache like any [upstream change](#creating-repositories). Files kept by [`retain_cached_files`](#retained-files) stay, including those of a host you remove.
 
 ### Minimum age
 

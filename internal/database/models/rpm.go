@@ -15,14 +15,18 @@ const (
 )
 
 type Repository struct {
-	ID                      string
-	Name                    string
-	Format                  string
-	Description             string
-	Public                  bool
-	AllowFullUnpublish      bool
-	RepoType                string // "hosted", "proxy", "group"
-	UpstreamURL             string // proxy only
+	ID                 string
+	Name               string
+	Format             string
+	Description        string
+	Public             bool
+	AllowFullUnpublish bool
+	RepoType           string // "hosted", "proxy", "group"
+	UpstreamURL        string // proxy only
+	// UpstreamURLs (raw proxy only) are the upstream origins of a repository
+	// without an UpstreamURL: the first path segment is the host of the one a
+	// file is fetched from. Never combined with upstream credentials.
+	UpstreamURLs            []string
 	UpstreamUsername        string // proxy only
 	UpstreamPasswordEnc     string // proxy only — AES-256-GCM encrypted
 	CacheTTLSeconds         int    // proxy only, default 3600
@@ -200,7 +204,7 @@ type ProxyCacheEntry struct {
 // ProxyUpstream is the upstream of a proxy repository: where it fetches from and
 // as whom. The password is the encrypted one, as stored.
 type ProxyUpstream struct {
-	URL         string
+	URL         string // several upstreams: all of them, each ending in a newline
 	Username    string
 	PasswordEnc string
 }

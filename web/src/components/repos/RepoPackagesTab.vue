@@ -36,7 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       :query="list"
       :row-key="(r) => `${r.format}:${r.name}`"
       :empty-title="proxy ? t('repoDetail.proxy.emptyTitle') : t('rl.packages.empty')"
-      :empty-hint="proxy ? tp('repoDetail.proxy.emptyFetch', { upstream: repo.upstream_url ?? '' }) : t('rl.packages.emptyHint')"
+      :empty-hint="proxy ? tp('repoDetail.proxy.emptyFetch', { upstream: repo.upstream_urls?.join(', ') || (repo.upstream_url ?? '') }) : t('rl.packages.emptyHint')"
       :empty-command="proxy ? emptyCommand : undefined"
     >
       <template v-if="!proxy" #empty>
@@ -77,7 +77,7 @@ import { listPackageGroups, type PackageGroup, type Repository } from '../../api
 import { useListQuery } from '../../composables/useListQuery'
 import { boolParam, strParam } from '../../composables/useUrlState'
 import { artifactPath } from '../../lib/artifactPath'
-import { clientSetup } from '../../lib/installCommands'
+import { clientSetup, repoBaseUrl } from '../../lib/installCommands'
 import { formatBytesOrDash } from '../../lib/quota'
 import { t, tp } from '../../i18n'
 import { publicOrigin } from '../../lib/basePath'
@@ -89,7 +89,16 @@ const SEVERITIES = ['critical', 'high', 'medium', 'low'] as const
 const proxy = computed(() => props.repo.repo_type === 'proxy')
 
 // A proxy with nothing cached yet teaches how to use it: the first client's configure line for this repository.
-const emptyCommand = computed(() => clientSetup(props.repo.format, publicOrigin(), props.repo.name, 'proxy')[0]?.configure)
+// With a list of upstreams the path starts with the host of one of them.
+const emptyCommand = computed(() => {
+  const command = clientSetup(props.repo.format, publicOrigin(), props.repo.name, 'proxy')[0]?.configure
+  const first = props.repo.upstream_urls?.[0]
+  if (!first) return command
+  // The host as the server matches it: URL.host would drop a default port.
+  const host = first.split('/')[2]
+  const base = repoBaseUrl(props.repo.format, publicOrigin(), props.repo.name)
+  return command?.replace(`${base}/`, () => `${base}/${host}/`)
+})
 
 const list = useListQuery({
   filters: { q: strParam(), flagged: boolParam() },

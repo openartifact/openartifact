@@ -686,6 +686,7 @@ Create a repository owned by the project. Requires the maintainer or owner role 
 | `upstream_proxy_url` | string | no | Mode custom only: the forward proxy, http://host[:port] or https://host[:port], which must match an entry of workers.proxyUpstreamCustomProxies (400 validation_failed otherwise). Changing it drops the stored proxy password unless upstream_proxy_password is sent again. |
 | `upstream_proxy_username` | string | no | Mode custom only: the forward proxy username, sent as Proxy-Authorization. Changing it drops the stored proxy password unless upstream_proxy_password is sent again. |
 | `upstream_url` | string | no | Upstream credentials need an https upstream_url: with upstream_username or upstream_password set, an http URL is rejected with 400 unless its host is a loopback address. |
+| `upstream_urls` | array of string | no | Raw proxy repositories only, instead of upstream_url: several upstreams behind one repository. Each entry is a scheme and host, like https://example.org, without a path, credentials, query or fragment, and no host may appear twice. The first path segment of a request is the host of the upstream: https://example.org/dir/file is served at /repos/raw/{repo}/example.org/dir/file. A host that is not listed is 404. Cannot be combined with upstream_url, upstream_username or upstream_password. Host names are checked against the outbound (SSRF) policy when a file is fetched. |
 | `upstream_username` | string | no | See upstream_url: credentials need an https upstream. |
 
 **Responses**

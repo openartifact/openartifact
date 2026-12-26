@@ -58,7 +58,7 @@ var (
 //
 //nolint:gochecknoglobals // immutable lookup table
 var repoProxyOnly = []string{
-	"upstream_url", "upstream_username", "upstream_password",
+	"upstream_url", "upstream_urls", "upstream_username", "upstream_password",
 	"upstream_proxy_mode", "upstream_proxy_url", "upstream_proxy_username", "upstream_proxy_password",
 	"cache_ttl_seconds", "negative_cache_ttl_seconds", "max_stale_seconds", "min_age_hours",
 	"curation_mode", repoFieldCuration, "retain_cached_files", "skip_metadata_only_findings",
@@ -119,6 +119,7 @@ func (repositoryKind) Schema() *Field {
 		"description":                 repoStrField(),
 		"public":                      repoBoolField(),
 		"upstream_url":                repoStrField(),
+		"upstream_urls":               {Type: TSet, Elem: repoStrField()},
 		"upstream_username":           repoStrField(),
 		"upstream_password":           {Type: TString, Secret: true},
 		"upstream_proxy_mode":         {Type: TString, Enum: []string{"inherit", "direct", "proxy", "custom"}},
@@ -197,6 +198,7 @@ func (repositoryKind) Validate(o *Object) []error {
 	errs = append(errs, repoValidateCleanup(o)...)
 	errs = append(errs, repoValidateCuration(o)...)
 	errs = append(errs, repoValidateUpstreamProxy(o)...)
+	errs = append(errs, repoValidateUpstreams(o)...)
 
 	return errs
 }
@@ -264,6 +266,57 @@ func repoValidateType(o *Object, repoType, format string) []error {
 
 	if raw := Str(o.Spec, "upstream_url"); raw != "" && !plainBaseURL(raw) {
 		add("upstream_url must be a plain http(s) base URL without credentials, query or fragment")
+	}
+
+	return errs
+}
+
+// repoValidateUpstreams rejects an upstream_urls list the server would refuse.
+func repoValidateUpstreams(o *Object) []error {
+	urls := StrList(o.Spec, "upstream_urls")
+	if len(urls) == 0 {
+		return nil
+	}
+
+	var errs []error
+
+	add := func(format string, args ...any) {
+		errs = append(errs, invalidf(errRepositoryInvalid, format, args...))
+	}
+
+	if Str(o.Spec, "format") != "raw" {
+		add("upstream_urls is only valid for raw proxy repositories")
+	}
+
+	if len(urls) > repotype.MaxUpstreamURLs {
+		add("upstream_urls holds at most %d entries", repotype.MaxUpstreamURLs)
+	}
+
+	// An empty upstream_url counts too: it would differ from the live state forever.
+	if _, ok := o.Spec["upstream_url"]; ok {
+		add("upstream_url and upstream_urls cannot be combined")
+	}
+
+	// The password is a secret reference until it is resolved, never a string.
+	if _, ok := o.Spec["upstream_password"]; ok || Str(o.Spec, "upstream_username") != "" {
+		add("upstream_urls cannot be combined with upstream credentials")
+	}
+
+	seen := make(map[string]bool, len(urls))
+
+	for i, raw := range urls {
+		origin, ok := repotype.UpstreamOriginHost(raw)
+		if !ok {
+			add("upstream_urls[%d] must be scheme and host only, like https://example.org", i)
+			continue
+		}
+
+		host := strings.ToLower(origin)
+		if seen[host] {
+			add("upstream_urls lists the host %q twice", origin)
+		}
+
+		seen[host] = true
 	}
 
 	return errs
@@ -437,32 +490,33 @@ func repoValidateCuration(o *Object) []error {
 
 // repoAPI is the repository object of GET /api/v1/repositories.
 type repoAPI struct {
-	ID                       string  `json:"id"`
-	Name                     string  `json:"name"`
-	Format                   string  `json:"format"`
-	Description              *string `json:"description"`
-	Public                   bool    `json:"public"`
-	RepoType                 string  `json:"repo_type"`
-	Project                  string  `json:"project"`
-	PresignDownloads         *bool   `json:"presign_downloads"`
-	TrashRetentionDays       *int    `json:"trash_retention_days"`
-	ImmutableReleases        bool    `json:"immutable_releases"`
-	MergeProxyVersions       bool    `json:"merge_proxy_versions"`
-	DeployTarget             string  `json:"deploy_target"`
-	SignPackages             bool    `json:"sign_packages"`
-	HonourQuayExpiry         bool    `json:"honour_quay_expiry"`
-	RetainCachedFiles        bool    `json:"retain_cached_files"`
-	SkipMetadataOnlyFindings bool    `json:"skip_metadata_only_findings"`
-	UpstreamURL              string  `json:"upstream_url"`
-	UpstreamUsername         string  `json:"upstream_username"`
-	UpstreamProxyMode        string  `json:"upstream_proxy_mode"`
-	UpstreamProxyURL         string  `json:"upstream_proxy_url"`
-	UpstreamProxyUsername    string  `json:"upstream_proxy_username"`
-	CacheTTLSeconds          *int    `json:"cache_ttl_seconds"`
-	NegativeCacheTTLSeconds  *int    `json:"negative_cache_ttl_seconds"`
-	MaxStaleSeconds          *int    `json:"max_stale_seconds"`
-	MinAgeHours              *int    `json:"min_age_hours"`
-	CurationMode             *string `json:"curation_mode"`
+	ID                       string   `json:"id"`
+	Name                     string   `json:"name"`
+	Format                   string   `json:"format"`
+	Description              *string  `json:"description"`
+	Public                   bool     `json:"public"`
+	RepoType                 string   `json:"repo_type"`
+	Project                  string   `json:"project"`
+	PresignDownloads         *bool    `json:"presign_downloads"`
+	TrashRetentionDays       *int     `json:"trash_retention_days"`
+	ImmutableReleases        bool     `json:"immutable_releases"`
+	MergeProxyVersions       bool     `json:"merge_proxy_versions"`
+	DeployTarget             string   `json:"deploy_target"`
+	SignPackages             bool     `json:"sign_packages"`
+	HonourQuayExpiry         bool     `json:"honour_quay_expiry"`
+	RetainCachedFiles        bool     `json:"retain_cached_files"`
+	SkipMetadataOnlyFindings bool     `json:"skip_metadata_only_findings"`
+	UpstreamURL              string   `json:"upstream_url"`
+	UpstreamURLs             []string `json:"upstream_urls"`
+	UpstreamUsername         string   `json:"upstream_username"`
+	UpstreamProxyMode        string   `json:"upstream_proxy_mode"`
+	UpstreamProxyURL         string   `json:"upstream_proxy_url"`
+	UpstreamProxyUsername    string   `json:"upstream_proxy_username"`
+	CacheTTLSeconds          *int     `json:"cache_ttl_seconds"`
+	NegativeCacheTTLSeconds  *int     `json:"negative_cache_ttl_seconds"`
+	MaxStaleSeconds          *int     `json:"max_stale_seconds"`
+	MinAgeHours              *int     `json:"min_age_hours"`
+	CurationMode             *string  `json:"curation_mode"`
 }
 
 // repoNum converts an optional API integer into its canonical form (nil stays
@@ -507,7 +561,18 @@ func (r *repoAPI) spec() map[string]any {
 
 	switch repoType {
 	case repoTypeProxy:
-		s["upstream_url"] = r.UpstreamURL
+		// Only the one in use is live, so that naming the other is a change.
+		if len(r.UpstreamURLs) > 0 {
+			urls := make([]any, len(r.UpstreamURLs))
+			for i, u := range r.UpstreamURLs {
+				urls[i] = u
+			}
+
+			s["upstream_urls"] = urls
+		} else {
+			s["upstream_url"] = r.UpstreamURL
+		}
+
 		s["upstream_username"] = r.UpstreamUsername
 
 		// The effective mode is always live (like curation_mode), so a manifest

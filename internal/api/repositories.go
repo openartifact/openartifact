@@ -849,12 +849,15 @@ func (h *RepositoriesHandler) protectUpstreamPassword(w http.ResponseWriter, op,
 // createRepositoryBody is the body of POST /api/v1/repositories and of
 // POST /api/v1/projects/{project}/repositories.
 type createRepositoryBody struct {
-	Name                    string   `json:"name"`
-	Format                  string   `json:"format"`
-	Description             string   `json:"description"`
-	Public                  bool     `json:"public"`
-	RepoType                string   `json:"repo_type"`
-	UpstreamURL             string   `json:"upstream_url"`
+	Name        string `json:"name"`
+	Format      string `json:"format"`
+	Description string `json:"description"`
+	Public      bool   `json:"public"`
+	RepoType    string `json:"repo_type"`
+	UpstreamURL string `json:"upstream_url"`
+	// UpstreamURLs (raw proxy only) replaces UpstreamURL with several upstream
+	// origins; the first path segment of a request is the host of one of them.
+	UpstreamURLs            []string `json:"upstream_urls"`
 	UpstreamUsername        string   `json:"upstream_username"`
 	UpstreamPassword        string   `json:"upstream_password"`
 	CacheTTLSeconds         int      `json:"cache_ttl_seconds"`
@@ -1072,15 +1075,31 @@ func (h *RepositoriesHandler) createRepository(
 		SkipMetadataOnlyFindings: body.SkipMetadataOnlyFindings,
 	}
 
-	hasUpstream := body.UpstreamURL != "" || body.UpstreamUsername != "" || body.UpstreamPassword != ""
+	hasURLs := len(body.UpstreamURLs) > 0
+	hasUpstream := body.UpstreamURL != "" || hasURLs || body.UpstreamUsername != "" || body.UpstreamPassword != ""
 
 	switch repoType {
 	case "proxy":
+		if msg := upstreamURLsError(repoType, body.Format, body.UpstreamURLs); msg != "" {
+			writeError(w, http.StatusBadRequest, "validation_failed", msg)
+			return
+		}
+
+		if hasURLs && body.UpstreamURL != "" {
+			writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamURLsBoth)
+			return
+		}
+
+		if hasURLs && (body.UpstreamUsername != "" || body.UpstreamPassword != "") {
+			writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamURLsCreds)
+			return
+		}
+
 		if body.UpstreamURL == "" {
 			body.UpstreamURL = repotype.DefaultUpstreamURL(body.Format)
 		}
 
-		if body.UpstreamURL == "" {
+		if body.UpstreamURL == "" && !hasURLs {
 			writeError(w, http.StatusBadRequest, "validation_failed", "upstream_url is required for proxy repositories")
 			return
 		}
@@ -1089,9 +1108,11 @@ func (h *RepositoriesHandler) createRepository(
 			return
 		}
 
-		if err := h.validateUpstreamURL(r.Context(), body.UpstreamURL, repo.UpstreamProxyMode); err != nil {
-			writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
-			return
+		if !hasURLs {
+			if err := h.validateUpstreamURL(r.Context(), body.UpstreamURL, repo.UpstreamProxyMode); err != nil {
+				writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
+				return
+			}
 		}
 
 		ttl, err := normalizeTTL("cache_ttl_seconds", body.CacheTTLSeconds, defaultCacheTTLSeconds, maxCacheTTLSeconds)
@@ -1135,6 +1156,7 @@ func (h *RepositoriesHandler) createRepository(
 		}
 
 		repo.UpstreamURL = normalizeUpstreamURL(body.Format, body.UpstreamURL)
+		repo.UpstreamURLs = sortedUpstreamURLs(body.UpstreamURLs)
 		repo.UpstreamUsername = body.UpstreamUsername
 		repo.UpstreamPasswordEnc = encPassword
 
@@ -1260,9 +1282,11 @@ func (h *RepositoriesHandler) createRepository(
 // pointer so that an explicit empty list ([]) clears the group while an
 // absent/null field leaves it unchanged.
 type updateRepositoryBody struct {
-	Description             *string   `json:"description"`
-	Public                  *bool     `json:"public"`
-	UpstreamURL             *string   `json:"upstream_url"`
+	Description *string `json:"description"`
+	Public      *bool   `json:"public"`
+	UpstreamURL *string `json:"upstream_url"`
+	// UpstreamURLs replaces UpstreamURL, and the other way round.
+	UpstreamURLs            *[]string `json:"upstream_urls"`
 	UpstreamUsername        *string   `json:"upstream_username"`
 	UpstreamPassword        *string   `json:"upstream_password"`
 	CacheTTLSeconds         *int      `json:"cache_ttl_seconds"`
@@ -1327,6 +1351,7 @@ func (b *updateRepositoryBody) changedFields() []string {
 		{"blocked", b.Blocked != nil},
 		{"project", b.Project != nil},
 		{"upstream URL", b.UpstreamURL != nil},
+		{"upstream URLs", b.UpstreamURLs != nil},
 		{"upstream username", b.UpstreamUsername != nil},
 		{"upstream password", b.UpstreamPassword != nil},
 		{"upstream proxy mode", b.UpstreamProxyMode != nil},
@@ -1482,7 +1507,8 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		repo.SkipMetadataOnlyFindings = *body.SkipMetadataOnlyFindings
 	}
 
-	touchesUpstream := body.UpstreamURL != nil || body.UpstreamUsername != nil || body.UpstreamPassword != nil ||
+	touchesUpstream := body.UpstreamURL != nil || body.UpstreamURLs != nil ||
+		body.UpstreamUsername != nil || body.UpstreamPassword != nil ||
 		body.CacheTTLSeconds != nil || body.NegativeCacheTTLSeconds != nil || body.MaxStaleSeconds != nil ||
 		body.MinAgeHours != nil || body.CurationMode != nil
 	if body.upstreamProxy().any() && repo.RepoType != repotype.Proxy {
@@ -1508,6 +1534,11 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		repo.Public = *body.Public
 	}
 
+	if msg := applyUpstreamURLs(repo, &body); msg != "" {
+		writeError(w, http.StatusBadRequest, "validation_failed", msg)
+		return
+	}
+
 	proxyModeBefore := repo.UpstreamProxyMode
 
 	if in := body.upstreamProxy(); in.any() && !h.applyUpstreamProxy(w, repo, in, "update repository") {
@@ -1515,14 +1546,14 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 	}
 
 	// The stored upstream URL is re-checked as the new mode routes it.
-	if body.UpstreamURL == nil && repo.RepoType == repotype.Proxy && repo.UpstreamProxyMode != proxyModeBefore {
+	if body.UpstreamURL == nil && repo.UpstreamURL != "" && repo.UpstreamProxyMode != proxyModeBefore {
 		if err := h.validateUpstreamURL(ctx, repo.UpstreamURL, repo.UpstreamProxyMode); err != nil {
 			writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
 			return
 		}
 	}
 
-	credsRetarget := false
+	credsRetarget := len(repo.UpstreamURLs) > 0
 
 	if body.UpstreamURL != nil {
 		if *body.UpstreamURL == "" {
@@ -1564,6 +1595,11 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		}
 
 		repo.UpstreamPasswordEnc = enc
+	}
+
+	if upstreamURLsWithCreds(repo) {
+		writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamURLsCreds)
+		return
 	}
 
 	// Checked only when the request sends an upstream field, so a proxy saved
@@ -2335,6 +2371,7 @@ func RepositoryToResponse(r *models.Repository) responses.RepositoryResponse {
 	if r.RepoType == repotype.Proxy {
 		ttl, negTTL, maxStale := r.CacheTTLSeconds, r.NegativeCacheTTLSeconds, r.MaxStaleSeconds
 		resp.UpstreamURL = r.UpstreamURL
+		resp.UpstreamURLs = r.UpstreamURLs
 		resp.UpstreamUsername = r.UpstreamUsername
 		resp.UpstreamPasswordSet = r.UpstreamPasswordEnc != ""
 		resp.UpstreamProxyMode = r.UpstreamProxyMode

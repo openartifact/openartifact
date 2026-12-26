@@ -14,7 +14,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <dl class="grid min-w-0 grid-cols-[max-content_1fr] gap-x-6 gap-y-1.5 text-xs">
       <dt class="text-muted">{{ t('repoDetail.proxy.url') }}</dt>
       <dd class="min-w-0 break-all font-mono text-foreground">
-        {{ repo.upstream_url || '—' }}
+        <template v-if="repo.upstream_urls?.length"><div v-for="url in repo.upstream_urls" :key="url">{{ url }}</div></template>
+        <template v-else>{{ repo.upstream_url || '—' }}</template>
         <span v-if="repo.upstream_username" class="font-sans text-muted">· {{ tp('repoDetail.proxy.authenticatedAs', { user: repo.upstream_username }) }}</span>
       </dd>
       <dt class="text-muted">{{ t('repos.proxy.mode') }}</dt>
