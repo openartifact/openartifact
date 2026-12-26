@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -20,10 +21,58 @@ import (
 	"github.com/santhosh-tekuri/jsonschema/v6"
 )
 
-// sarifSchemaURL is the official OASIS SARIF 2.1.0 schema. It is fetched, not
-// vendored: the repository's license terms (OASIS IPR policy, RF on RAND) are
-// not an SPDX license we can redistribute under.
-const sarifSchemaURL = "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/main/sarif-2.1/schema/sarif-schema-2.1.0.json"
+// sarifSchemaURL is the official OASIS SARIF 2.1.0 schema, pinned to a commit so
+// that an upstream edit cannot change the test. It is fetched, not vendored: the
+// repository's license terms (OASIS IPR policy, RF on RAND) are not an SPDX
+// license we can redistribute under.
+const sarifSchemaURL = "https://raw.githubusercontent.com/oasis-tcs/sarif-spec/" +
+	"a560296ca8c921f3bdb8d4a8db57ab83dae968a7/sarif-2.1/schema/sarif-schema-2.1.0.json"
+
+const schemaAttempts = 5
+
+// download fetches url, trying again with a growing pause after a transport
+// error, a 429 or a 5xx: shared CI runners get rate limited.
+func download(ctx context.Context, url string) ([]byte, error) {
+	pause := time.Second
+
+	for attempt := 1; ; attempt++ {
+		raw, retry, err := downloadOnce(ctx, url)
+		if err == nil || !retry || attempt == schemaAttempts {
+			return raw, err
+		}
+
+		select {
+		case <-ctx.Done():
+			return nil, err
+		case <-time.After(pause):
+			pause *= 2
+		}
+	}
+}
+
+// downloadOnce also reports whether a failure is worth another attempt.
+func downloadOnce(ctx context.Context, url string) ([]byte, bool, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	if err != nil {
+		return nil, false, err
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, true, err
+	}
+
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		retry := resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= http.StatusInternalServerError
+		return nil, retry, fmt.Errorf("unexpected status %s", resp.Status)
+	}
+
+	raw, err := io.ReadAll(resp.Body)
+
+	return raw, true, err
+}
 
 func fetchSchema(t *testing.T) *jsonschema.Schema {
 	t.Helper()
@@ -31,25 +80,13 @@ func fetchSchema(t *testing.T) *jsonschema.Schema {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, sarifSchemaURL, http.NoBody)
+	raw, err := download(ctx, sarifSchemaURL)
 	if err != nil {
-		t.Fatal(err)
-	}
-
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil || resp.StatusCode != http.StatusOK {
 		if os.Getenv("CI") == "" {
 			t.Skipf("SARIF schema not reachable: %v", err)
 		}
 
 		t.Fatalf("fetch SARIF schema: %v", err)
-	}
-
-	defer resp.Body.Close()
-
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatal(err)
 	}
 
 	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(raw))
