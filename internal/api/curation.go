@@ -44,6 +44,7 @@ type PublishTimeSource interface {
 	ListProxyVersions(ctx context.Context, repo *models.Repository, pkg string) (proxy.ProxyVersions, error)
 	CachedVersions(ctx context.Context, repo *models.Repository, pkg string) ([]proxy.DatedVersion, bool)
 	PackageMissing(ctx context.Context, repo *models.Repository, pkg string) bool
+	CachedVersion(ctx context.Context, repo *models.Repository, pkg, version string) (time.Time, bool, error)
 }
 
 // CurationHandler serves the curation rules of proxy repositories and the

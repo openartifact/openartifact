@@ -14,6 +14,7 @@ import (
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/pypisimple"
 	pkgcocoapods "github.com/openartifact/openartifact/pkg/cocoapods"
+	pkgmaven "github.com/openartifact/openartifact/pkg/maven"
 )
 
 // maxCachedKeys bounds the cache keys read for one package: more files than
@@ -34,8 +35,12 @@ var cacheKeyPrefixes = map[string]func(pkg string) (string, bool){ //nolint:goch
 		esc, err := module.EscapePath(pkg)
 		return esc + "/@v/", err == nil
 	},
-	"cran":     func(pkg string) (string, bool) { return cranSourcePrefix + pkg + "_", true },
-	"helm":     func(string) (string, bool) { return helmChartsDir, true },
+	"cran": func(pkg string) (string, bool) { return cranSourcePrefix + pkg + "_", true },
+	"helm": func(string) (string, bool) { return helmChartsDir, true },
+	mavenFormat: func(pkg string) (string, bool) {
+		dir, ok := pkgmaven.PackageDir(pkg)
+		return dir + "/", ok
+	},
 	"npm":      func(pkg string) (string, bool) { return pkg + "/-/", true },
 	"nuget":    func(pkg string) (string, bool) { return "v3/package/" + strings.ToLower(pkg) + "/", true },
 	"pypi":     func(pkg string) (string, bool) { return "files/" + pypisimple.NormalizeName(pkg) + "/", true },

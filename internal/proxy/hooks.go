@@ -21,7 +21,7 @@ import (
 // has one value (CargoHooks, NPMHooks, ...), defined next to the format's code
 // and registered with Register at startup; nothing is registered implicitly. A
 // nil field is the default documented on it, which is what the formats with
-// nothing to say there (apk, deb, ivy, maven, nix, pacman, raw, rpm, sbt)
+// nothing to say there (apk, deb, ivy, nix, pacman, raw, rpm, sbt)
 // always had.
 //
 // A format that is not registered is served by the path-mirroring default with
@@ -136,8 +136,20 @@ type Hooks struct {
 	// which a client fetches without the document Versions reads (go: a build
 	// requests each version's ".info" and never "@v/list"). A version Published
 	// dates is then one the proxy has, whether or not Versions lists it. See
-	// DatesVersionsAlone.
+	// ProvesVersionsAlone.
 	VersionDated bool
+
+	// VersionCached reports whether the cache holds a document of version of pkg
+	// that shows the proxy has it, for a format that states no publish time
+	// (maven: the POM). The version then exists whether or not Versions lists it,
+	// also when the upstream has no list of the package. An error means the cache
+	// could not be read, which says nothing about the version. See
+	// Service.CachedVersion.
+	VersionCached func(s *Service, ctx context.Context, repo *models.Repository, pkg, version string) (bool, error)
+
+	// CompareVersions orders two versions the upstream states no publish time for,
+	// in the lists of versions. Nil means they are ordered as strings.
+	CompareVersions func(a, b string) int
 
 	// Unlisted reports whether the document Versions reads never names version
 	// although the upstream serves it (go: "@v/list" names no pseudo-version).

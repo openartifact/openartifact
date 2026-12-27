@@ -52,26 +52,28 @@ func (q *Queries) CountStorageTierMoves(ctx context.Context) (int64, error) {
 const createStoragePolicy = `-- name: CreateStoragePolicy :exec
 INSERT INTO storage_policies (id, name, enabled, position, target_tier_id, from_tier_id,
                               min_age_seconds, min_idle_seconds, min_size_bytes, max_size_bytes,
-                              repo_glob, formats, path_glob)
-VALUES ($1, $2, $3, $4, $5, $7,
-        $8, $9, $10, $11,
-        $12, $6, $13)
+                              repo_glob, formats, path_glob, repo_types, exclude_repo_glob)
+VALUES ($1, $2, $3, $4, $5, $8,
+        $9, $10, $11, $12,
+        $13, $6, $14, $7, $15)
 `
 
 type CreateStoragePolicyParams struct {
-	ID             string   `db:"id" json:"id"`
-	Name           string   `db:"name" json:"name"`
-	Enabled        bool     `db:"enabled" json:"enabled"`
-	Position       int32    `db:"position" json:"position"`
-	TargetTierID   string   `db:"target_tier_id" json:"target_tier_id"`
-	Formats        []string `db:"formats" json:"formats"`
-	FromTierID     *string  `db:"from_tier_id" json:"from_tier_id"`
-	MinAgeSeconds  *int64   `db:"min_age_seconds" json:"min_age_seconds"`
-	MinIdleSeconds *int64   `db:"min_idle_seconds" json:"min_idle_seconds"`
-	MinSizeBytes   *int64   `db:"min_size_bytes" json:"min_size_bytes"`
-	MaxSizeBytes   *int64   `db:"max_size_bytes" json:"max_size_bytes"`
-	RepoGlob       *string  `db:"repo_glob" json:"repo_glob"`
-	PathGlob       *string  `db:"path_glob" json:"path_glob"`
+	ID              string   `db:"id" json:"id"`
+	Name            string   `db:"name" json:"name"`
+	Enabled         bool     `db:"enabled" json:"enabled"`
+	Position        int32    `db:"position" json:"position"`
+	TargetTierID    string   `db:"target_tier_id" json:"target_tier_id"`
+	Formats         []string `db:"formats" json:"formats"`
+	RepoTypes       []string `db:"repo_types" json:"repo_types"`
+	FromTierID      *string  `db:"from_tier_id" json:"from_tier_id"`
+	MinAgeSeconds   *int64   `db:"min_age_seconds" json:"min_age_seconds"`
+	MinIdleSeconds  *int64   `db:"min_idle_seconds" json:"min_idle_seconds"`
+	MinSizeBytes    *int64   `db:"min_size_bytes" json:"min_size_bytes"`
+	MaxSizeBytes    *int64   `db:"max_size_bytes" json:"max_size_bytes"`
+	RepoGlob        *string  `db:"repo_glob" json:"repo_glob"`
+	PathGlob        *string  `db:"path_glob" json:"path_glob"`
+	ExcludeRepoGlob *string  `db:"exclude_repo_glob" json:"exclude_repo_glob"`
 }
 
 func (q *Queries) CreateStoragePolicy(ctx context.Context, arg CreateStoragePolicyParams) error {
@@ -82,6 +84,7 @@ func (q *Queries) CreateStoragePolicy(ctx context.Context, arg CreateStoragePoli
 		arg.Position,
 		arg.TargetTierID,
 		arg.Formats,
+		arg.RepoTypes,
 		arg.FromTierID,
 		arg.MinAgeSeconds,
 		arg.MinIdleSeconds,
@@ -89,6 +92,7 @@ func (q *Queries) CreateStoragePolicy(ctx context.Context, arg CreateStoragePoli
 		arg.MaxSizeBytes,
 		arg.RepoGlob,
 		arg.PathGlob,
+		arg.ExcludeRepoGlob,
 	)
 	return err
 }
@@ -171,7 +175,7 @@ func (q *Queries) GetBlobPlacement(ctx context.Context, sha256 string) (GetBlobP
 const getStoragePolicy = `-- name: GetStoragePolicy :one
 SELECT p.id, p.name, p.enabled, p.position, p.target_tier_id, p.from_tier_id,
        p.min_age_seconds, p.min_idle_seconds, p.min_size_bytes, p.max_size_bytes,
-       p.repo_glob, p.formats, p.path_glob, p.created_at, p.updated_at
+       p.repo_glob, p.formats, p.path_glob, p.created_at, p.updated_at, p.repo_types, p.exclude_repo_glob
 FROM storage_policies p
 WHERE p.id = $1
 `
@@ -195,6 +199,8 @@ func (q *Queries) GetStoragePolicy(ctx context.Context, id string) (StoragePolic
 		&i.PathGlob,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.RepoTypes,
+		&i.ExcludeRepoGlob,
 	)
 	return i, err
 }
@@ -311,7 +317,7 @@ func (q *Queries) ListRecoverableStorageTierMoves(ctx context.Context, arg ListR
 const listStoragePolicies = `-- name: ListStoragePolicies :many
 SELECT p.id, p.name, p.enabled, p.position, p.target_tier_id, p.from_tier_id,
        p.min_age_seconds, p.min_idle_seconds, p.min_size_bytes, p.max_size_bytes,
-       p.repo_glob, p.formats, p.path_glob, p.created_at, p.updated_at
+       p.repo_glob, p.formats, p.path_glob, p.created_at, p.updated_at, p.repo_types, p.exclude_repo_glob
 FROM storage_policies p
 ORDER BY p.position ASC, p.name ASC
 `
@@ -341,6 +347,8 @@ func (q *Queries) ListStoragePolicies(ctx context.Context) ([]StoragePolicy, err
 			&i.PathGlob,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.RepoTypes,
+			&i.ExcludeRepoGlob,
 		); err != nil {
 			return nil, err
 		}
@@ -478,27 +486,30 @@ func (q *Queries) StorageTierUsage(ctx context.Context) ([]StorageTierUsageRow, 
 
 const updateStoragePolicy = `-- name: UpdateStoragePolicy :exec
 UPDATE storage_policies SET
-    name = $2, enabled = $3, position = $4, target_tier_id = $5, from_tier_id = $7,
-    min_age_seconds = $8, min_idle_seconds = $9,
-    min_size_bytes = $10, max_size_bytes = $11,
-    repo_glob = $12, formats = $6, path_glob = $13
+    name = $2, enabled = $3, position = $4, target_tier_id = $5, from_tier_id = $8,
+    min_age_seconds = $9, min_idle_seconds = $10,
+    min_size_bytes = $11, max_size_bytes = $12,
+    repo_glob = $13, formats = $6, path_glob = $14,
+    repo_types = $7, exclude_repo_glob = $15
 WHERE id = $1
 `
 
 type UpdateStoragePolicyParams struct {
-	ID             string   `db:"id" json:"id"`
-	Name           string   `db:"name" json:"name"`
-	Enabled        bool     `db:"enabled" json:"enabled"`
-	Position       int32    `db:"position" json:"position"`
-	TargetTierID   string   `db:"target_tier_id" json:"target_tier_id"`
-	Formats        []string `db:"formats" json:"formats"`
-	FromTierID     *string  `db:"from_tier_id" json:"from_tier_id"`
-	MinAgeSeconds  *int64   `db:"min_age_seconds" json:"min_age_seconds"`
-	MinIdleSeconds *int64   `db:"min_idle_seconds" json:"min_idle_seconds"`
-	MinSizeBytes   *int64   `db:"min_size_bytes" json:"min_size_bytes"`
-	MaxSizeBytes   *int64   `db:"max_size_bytes" json:"max_size_bytes"`
-	RepoGlob       *string  `db:"repo_glob" json:"repo_glob"`
-	PathGlob       *string  `db:"path_glob" json:"path_glob"`
+	ID              string   `db:"id" json:"id"`
+	Name            string   `db:"name" json:"name"`
+	Enabled         bool     `db:"enabled" json:"enabled"`
+	Position        int32    `db:"position" json:"position"`
+	TargetTierID    string   `db:"target_tier_id" json:"target_tier_id"`
+	Formats         []string `db:"formats" json:"formats"`
+	RepoTypes       []string `db:"repo_types" json:"repo_types"`
+	FromTierID      *string  `db:"from_tier_id" json:"from_tier_id"`
+	MinAgeSeconds   *int64   `db:"min_age_seconds" json:"min_age_seconds"`
+	MinIdleSeconds  *int64   `db:"min_idle_seconds" json:"min_idle_seconds"`
+	MinSizeBytes    *int64   `db:"min_size_bytes" json:"min_size_bytes"`
+	MaxSizeBytes    *int64   `db:"max_size_bytes" json:"max_size_bytes"`
+	RepoGlob        *string  `db:"repo_glob" json:"repo_glob"`
+	PathGlob        *string  `db:"path_glob" json:"path_glob"`
+	ExcludeRepoGlob *string  `db:"exclude_repo_glob" json:"exclude_repo_glob"`
 }
 
 func (q *Queries) UpdateStoragePolicy(ctx context.Context, arg UpdateStoragePolicyParams) error {
@@ -509,6 +520,7 @@ func (q *Queries) UpdateStoragePolicy(ctx context.Context, arg UpdateStoragePoli
 		arg.Position,
 		arg.TargetTierID,
 		arg.Formats,
+		arg.RepoTypes,
 		arg.FromTierID,
 		arg.MinAgeSeconds,
 		arg.MinIdleSeconds,
@@ -516,6 +528,7 @@ func (q *Queries) UpdateStoragePolicy(ctx context.Context, arg UpdateStoragePoli
 		arg.MaxSizeBytes,
 		arg.RepoGlob,
 		arg.PathGlob,
+		arg.ExcludeRepoGlob,
 	)
 	return err
 }

@@ -261,7 +261,7 @@ func TestGoGate_ZeroGateIsUnchanged(t *testing.T) {
 // TestGoVersionsADocumentOfTheirOwn: what a build leaves in the cache is the
 // ".info" of each version, not the list; that document alone dates a version,
 // and a pseudo-version is never in the list. The batch availability check
-// relies on both (DatesVersionsAlone, Unlisted).
+// relies on both (ProvesVersionsAlone, Unlisted).
 func TestGoVersionsADocumentOfTheirOwn(t *testing.T) {
 	const pseudo = "v0.0.0-20260102030405-0123456789ab"
 
@@ -299,7 +299,7 @@ func TestGoVersionsADocumentOfTheirOwn(t *testing.T) {
 		t.Errorf("CachedVersions = %+v, %v; want only v1.0.0", list, ok)
 	}
 
-	if !DatesVersionsAlone("go") || DatesVersionsAlone("composer") || DatesVersionsAlone("npm") {
+	if !ProvesVersionsAlone("go") || ProvesVersionsAlone("composer") || ProvesVersionsAlone("npm") {
 		t.Error("only go dates a version from a document of its own")
 	}
 

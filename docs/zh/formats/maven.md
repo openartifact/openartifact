@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 0e55f15e875b5657859bbdad711799ba7d89ee50316ee3667ab3ef8ba1bf0dbd -->
+<!-- English source sha256: b20365d6723e7ca127de7b746f46f74af49db30927bb3621abfe07aa1e9151e1 -->
 
 # Maven
 
@@ -122,6 +122,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 - 已发布的制品一旦缓存就不可变。这涵盖它们的 `.md5`、`.sha1`、`.sha256`、`.sha512` 和 `.asc` 文件。
 - `maven-metadata.xml`、`archetype-catalog.xml` 和 `-SNAPSHOT` 文件(及其校验和)在 `cache_ttl_seconds` 之后重新抓取。
 - `.jar`、`.pom` 或 `.zip` 路径得到 HTML 应答(强制门户页面)时,以 `502` 拒绝且不缓存。
+- 软件包的 `maven-metadata.xml` 缓存后,[可用性检查](../repositories/hosted-proxy-group.md#一次检查多个版本)就知道它有哪些版本。
 
 负缓存、继续提供陈旧副本和上游凭据见[托管、代理、组合](../repositories/hosted-proxy-group.md)。
 

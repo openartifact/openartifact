@@ -7,7 +7,7 @@
 // bytes), the policy form model and the plain-words condition summary.
 
 import type { StoragePolicy, StoragePolicyInput } from '../api/tiering'
-import { tp, type TranslationKey } from '../i18n'
+import { t, tp, type TranslationKey } from '../i18n'
 import { formatNumber } from './intl'
 import { formatExactDuration } from './duration'
 import { formatBytes, SIZE_UNITS } from './quota'
@@ -16,6 +16,11 @@ export const SECONDS_PER_DAY = 86_400
 
 /** The quota size units plus KB, the granularity tier policies can use. */
 export const TIER_SIZE_UNITS = [{ label: 'KB', bytes: 1024 }, ...SIZE_UNITS] as const
+
+/** Repository types a policy can be narrowed to. */
+export const TIER_REPO_TYPES = ['hosted', 'proxy'] as const
+
+export type TierRepoType = (typeof TIER_REPO_TYPES)[number]
 
 type TierSizeUnit = (typeof TIER_SIZE_UNITS)[number]['label']
 
@@ -82,6 +87,9 @@ export interface PolicyForm {
   minSize: SizeField
   maxSize: SizeField
   repoGlob: string
+  /** Empty = any repository type. */
+  repoTypes: TierRepoType[]
+  excludeRepoGlob: string
   formats: string[]
   pathGlob: string
   /**
@@ -104,6 +112,8 @@ export function emptyPolicyForm(targetTier = ''): PolicyForm {
     minSize: { value: null, unit: 'GB' },
     maxSize: { value: null, unit: 'GB' },
     repoGlob: '',
+    repoTypes: [],
+    excludeRepoGlob: '',
     formats: [],
     pathGlob: '',
     orig: { ageSeconds: null, idleSeconds: null, minBytes: null, maxBytes: null },
@@ -122,6 +132,8 @@ export function formFromPolicy(p: StoragePolicy): PolicyForm {
     minSize: bytesToSize(p.min_size_bytes),
     maxSize: bytesToSize(p.max_size_bytes),
     repoGlob: p.repo_glob ?? '',
+    repoTypes: [...(p.repo_types ?? [])],
+    excludeRepoGlob: p.exclude_repo_glob ?? '',
     formats: [...(p.formats ?? [])],
     pathGlob: p.path_glob ?? '',
     orig: {
@@ -157,6 +169,8 @@ export function formToInput(f: PolicyForm): StoragePolicyInput {
     min_size_bytes: bytes(f.minSize, f.orig.minBytes),
     max_size_bytes: bytes(f.maxSize, f.orig.maxBytes),
     repo_glob: f.repoGlob.trim() || null,
+    repo_types: [...f.repoTypes],
+    exclude_repo_glob: f.excludeRepoGlob.trim() || null,
     formats: [...f.formats],
     path_glob: f.pathGlob.trim() || null,
   }
@@ -172,7 +186,9 @@ export function hasCondition(input: StoragePolicyInput): boolean {
       input.max_size_bytes ||
       input.repo_glob ||
       input.path_glob ||
-      input.formats?.length,
+      input.formats?.length ||
+      input.repo_types?.length ||
+      input.exclude_repo_glob,
   )
 }
 
@@ -199,6 +215,10 @@ export function policyConditions(p: StoragePolicy): string[] {
   else if (min) out.push(tp('tiering.cond.sizeMin', { min: min }))
   else if (max) out.push(tp('tiering.cond.sizeMax', { max: max }))
   if (p.repo_glob) out.push(tp('tiering.cond.repo', { glob: p.repo_glob }))
+  if (p.repo_types?.length) {
+    out.push(tp('tiering.cond.repoTypes', { types: p.repo_types.map((type) => t(`artifact.repoType.${type}`)).join(', ') }))
+  }
+  if (p.exclude_repo_glob) out.push(tp('tiering.cond.excludeRepo', { glob: p.exclude_repo_glob }))
   if (p.path_glob) out.push(tp('tiering.cond.path', { glob: p.path_glob }))
   return out
 }

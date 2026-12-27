@@ -72,11 +72,12 @@ func TestPackageMissing(t *testing.T) {
 
 	t.Run("a format with no document per package", func(t *testing.T) {
 		f := newFixture(t, http.NotFound)
+		f.repo.Format = "raw"
 
 		f.do(http.MethodGet, "g/a/1.0/a-1.0.jar")
 
 		if f.svc.PackageMissing(ctx, f.repo, "g:a") {
-			t.Error("a maven package is missing from one cached 404")
+			t.Error("a raw package is missing from one cached 404")
 		}
 	})
 }

@@ -1445,6 +1445,8 @@ export type StoragePolicy = {
     repo_glob?: string | null;
     formats?: Array<string>;
     path_glob?: string | null;
+    repo_types?: Array<'hosted' | 'proxy'>;
+    exclude_repo_glob?: string | null;
     created_at?: string;
     updated_at?: string;
 };
@@ -1480,6 +1482,14 @@ export type StoragePolicyInput = {
      * Package path glob (same syntax as repo_glob).
      */
     path_glob?: string | null;
+    /**
+     * Match only references from repositories of these types. Empty means any.
+     */
+    repo_types?: Array<'hosted' | 'proxy'>;
+    /**
+     * A blob referenced by a repository matching this glob is not moved by the policy (same syntax as repo_glob).
+     */
+    exclude_repo_glob?: string | null;
 };
 
 export type TierDryRun = {

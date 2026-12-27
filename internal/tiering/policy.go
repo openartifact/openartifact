@@ -85,9 +85,11 @@ type Policy struct {
 	RepoGlob     string
 	Formats      []string
 	PathGlob     string
+	RepoTypes    []string
 
-	repo *regexp.Regexp
-	path *regexp.Regexp
+	repo    *regexp.Regexp
+	exclude *regexp.Regexp
+	path    *regexp.Regexp
 }
 
 // CompilePolicy validates and compiles a stored policy.
@@ -97,6 +99,7 @@ func CompilePolicy(m *models.StoragePolicy) (*Policy, error) {
 		TargetTierID: m.TargetTierID, FromTierID: m.FromTierID,
 		MinSize: m.MinSizeBytes, MaxSize: m.MaxSizeBytes,
 		RepoGlob: m.RepoGlob, Formats: slices.Clone(m.Formats), PathGlob: m.PathGlob,
+		RepoTypes: slices.Clone(m.RepoTypes),
 	}
 
 	if m.MinAgeSeconds != nil {
@@ -114,6 +117,12 @@ func CompilePolicy(m *models.StoragePolicy) (*Policy, error) {
 	if m.RepoGlob != "" {
 		if p.repo, err = CompileGlob(m.RepoGlob); err != nil {
 			return nil, fmt.Errorf("repo_glob: %w", err)
+		}
+	}
+
+	if m.ExcludeRepoGlob != "" {
+		if p.exclude, err = CompileGlob(m.ExcludeRepoGlob); err != nil {
+			return nil, fmt.Errorf("exclude_repo_glob: %w", err)
 		}
 	}
 
@@ -138,7 +147,12 @@ func secondsDuration(s int64) time.Duration {
 
 // NeedsRefs reports whether matching reads the blob's repository references.
 func (p *Policy) NeedsRefs() bool {
-	return p.repo != nil || p.path != nil || len(p.Formats) > 0
+	return p.exclude != nil || p.selectsRefs()
+}
+
+// selectsRefs reports whether a reference has to satisfy a condition.
+func (p *Policy) selectsRefs() bool {
+	return p.repo != nil || p.path != nil || len(p.Formats) > 0 || len(p.RepoTypes) > 0
 }
 
 // Facts is everything a policy is evaluated against for one blob.
@@ -191,16 +205,29 @@ func (p *Policy) Matches(f *Facts, now time.Time) bool {
 		return false
 	}
 
-	if !p.NeedsRefs() {
-		return true
+	// An exclusion wins over any matching reference.
+	if p.exclude != nil && slices.ContainsFunc(f.Refs, p.excludesRef) {
+		return false
 	}
 
-	return slices.ContainsFunc(f.Refs, p.matchesRef)
+	return !p.selectsRefs() || slices.ContainsFunc(f.Refs, p.matchesRef)
+}
+
+func (p *Policy) excludesRef(r models.BlobRef) bool {
+	return p.exclude.MatchString(r.Repo)
 }
 
 // matchesRef reports whether one repository entry satisfies every set
 // repository, format and path condition.
 func (p *Policy) matchesRef(r models.BlobRef) bool {
+	if r.Indirect {
+		return false
+	}
+
+	if len(p.RepoTypes) > 0 && !slices.Contains(p.RepoTypes, r.RepoType) {
+		return false
+	}
+
 	if p.repo != nil && !p.repo.MatchString(r.Repo) {
 		return false
 	}
