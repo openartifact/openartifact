@@ -116,7 +116,9 @@ describe('TierPolicyDialog', () => {
     await type('tp-age', '30')
     await type('tp-idle', '7')
     await type('tp-repo', 'team-*')
+    await type('tp-exclude-repo', 'release-*')
     click('tp-format-maven')
+    click('tp-repo-type-proxy')
     await flushPromises()
 
     document.getElementById('tier-policy-form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
@@ -131,6 +133,8 @@ describe('TierPolicyDialog', () => {
       min_age_seconds: 30 * 86_400,
       min_idle_seconds: 7 * 86_400,
       repo_glob: 'team-*',
+      repo_types: ['proxy'],
+      exclude_repo_glob: 'release-*',
       formats: ['maven'],
     })
     expect(wrapper!.emitted('saved')).toHaveLength(1)

@@ -38,8 +38,14 @@ type StoragePolicy struct {
 	RepoGlob       string
 	Formats        []string
 	PathGlob       string
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// RepoTypes restricts matching to references from these repository types
+	// ("hosted", "proxy"); empty = any.
+	RepoTypes []string
+	// ExcludeRepoGlob keeps the policy off a blob with any reference from a
+	// matching repository; "" = none.
+	ExcludeRepoGlob string
+	CreatedAt       time.Time
+	UpdatedAt       time.Time
 }
 
 // Storage tier move states (see storage_tier_moves).
@@ -90,9 +96,13 @@ type BlobFacts struct {
 
 // BlobRef is one repository entry referencing a blob.
 type BlobRef struct {
-	Repo   string
-	Format string
-	Path   string
+	Repo     string
+	RepoType string
+	Format   string
+	Path     string
+	// Indirect marks a reference that is not a repository entry (a release
+	// bundle item, generated metadata, ...). Only exclusions consider it.
+	Indirect bool
 }
 
 // TierScanClause is the SQL-expressible part of one policy: a blob is a

@@ -141,7 +141,7 @@ func (policyKind) Order(*Object) int { return 0 }
 func policyFields() []string {
 	return []string{
 		"enabled", "position", "target_tier", "from_tier", "min_age_seconds", "min_idle_seconds",
-		"min_size_bytes", "max_size_bytes", "repo_glob", "formats", "path_glob",
+		"min_size_bytes", "max_size_bytes", "repo_glob", "formats", "path_glob", "repo_types", "exclude_repo_glob",
 	}
 }
 
@@ -150,17 +150,19 @@ func policyNullableInt() *Field { return &Field{Type: TInt, Nullable: true, HasM
 // Schema describes the spec of a TierPolicy.
 func (policyKind) Schema() *Field {
 	return &Field{Type: TObject, Fields: map[string]*Field{
-		"enabled":          {Type: TBool},
-		"position":         {Type: TInt, HasMin: true},
-		"target_tier":      {Type: TString, Required: true},
-		"from_tier":        {Type: TString, Nullable: true},
-		"min_age_seconds":  policyNullableInt(),
-		"min_idle_seconds": policyNullableInt(),
-		"min_size_bytes":   policyNullableInt(),
-		"max_size_bytes":   policyNullableInt(),
-		"repo_glob":        {Type: TString, Nullable: true},
-		"formats":          {Type: TSet, Elem: &Field{Type: TString}},
-		"path_glob":        {Type: TString, Nullable: true},
+		"enabled":           {Type: TBool},
+		"position":          {Type: TInt, HasMin: true},
+		"target_tier":       {Type: TString, Required: true},
+		"from_tier":         {Type: TString, Nullable: true},
+		"min_age_seconds":   policyNullableInt(),
+		"min_idle_seconds":  policyNullableInt(),
+		"min_size_bytes":    policyNullableInt(),
+		"max_size_bytes":    policyNullableInt(),
+		"repo_glob":         {Type: TString, Nullable: true},
+		"formats":           {Type: TSet, Elem: &Field{Type: TString}},
+		"path_glob":         {Type: TString, Nullable: true},
+		"repo_types":        {Type: TSet, Elem: &Field{Type: TString}},
+		"exclude_repo_glob": {Type: TString, Nullable: true},
 	}}
 }
 
@@ -196,8 +198,10 @@ func policyLive(m map[string]any) *Live {
 		spec["from_tier"] = nil
 	}
 
-	if _, ok := spec["formats"].([]any); !ok {
-		spec["formats"] = []any{}
+	for _, f := range []string{"formats", "repo_types"} {
+		if _, ok := spec[f].([]any); !ok {
+			spec[f] = []any{}
+		}
 	}
 
 	spec["enabled"] = Bool(m, "enabled")

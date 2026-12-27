@@ -228,6 +228,7 @@ func policyFromRow(r dbsqlc.StoragePolicy) *models.StoragePolicy {
 		FromTierID: backendIDString(r.FromTierID), MinAgeSeconds: r.MinAgeSeconds, MinIdleSeconds: r.MinIdleSeconds,
 		MinSizeBytes: r.MinSizeBytes, MaxSizeBytes: r.MaxSizeBytes, RepoGlob: backendIDString(r.RepoGlob),
 		Formats: slices.Clone(r.Formats), PathGlob: backendIDString(r.PathGlob), CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+		RepoTypes: slices.Clone(r.RepoTypes), ExcludeRepoGlob: backendIDString(r.ExcludeRepoGlob),
 	}
 }
 
@@ -273,6 +274,7 @@ func storagePolicyParams(pol *models.StoragePolicy) dbsqlc.CreateStoragePolicyPa
 		MinAgeSeconds: pol.MinAgeSeconds, MinIdleSeconds: pol.MinIdleSeconds,
 		MinSizeBytes: pol.MinSizeBytes, MaxSizeBytes: pol.MaxSizeBytes,
 		RepoGlob: nullableString(pol.RepoGlob), PathGlob: nullableString(pol.PathGlob),
+		RepoTypes: nonNilStrings(pol.RepoTypes), ExcludeRepoGlob: nullableString(pol.ExcludeRepoGlob),
 	}
 }
 
@@ -723,27 +725,38 @@ func (p *TieringStore) ListPromotionCandidates(
 	return scanBlobFacts(rows)
 }
 
-// blobRefScopeSpec describes how one referrer table names the repository entry
-// that references a blob: the SQL for the repository id, the blob join
-// condition and the artifact path policies match with path_glob.
+// blobRefScopeSpec describes how one referrer table names the repository that
+// references a blob: the SQL for the repository id, the blob join condition and
+// the artifact path policies match with path_glob.
 type blobRefScopeSpec struct {
 	from     string // FROM/JOIN clause giving alias t (and aliases it needs)
 	repoID   string
 	blobCond string // condition on blobs alias b
 	path     string
+	// indirect marks a table whose rows are not repository entries: only a
+	// policy's exclusion considers them.
+	indirect bool
 }
 
 // blobRefScopeSpecs lists where a blob's repository, format and path come from.
-// It parallels blobRefSpecs (which only counts references); a table missing
-// here still blocks deletion but is invisible to repo/format/path conditions of
-// tiering policies. Every package format except docker shares package_files,
-// whose path is the artifact path of the format (maven repo path, npm
-// name/-/tarball, pypi and rpm file names, ...).
+// It covers every table of blobRefSpecs (which only counts references), so an
+// excluded repository keeps its blobs however it references them. Every package
+// format except docker shares package_files, whose path is the artifact path of
+// the format (maven repo path, npm name/-/tarball, pypi and rpm file names,
+// ...). Each repository column is a foreign key, so every reference resolves.
 var blobRefScopeSpecs = []blobRefScopeSpec{ //nolint:gochecknoglobals // built once, read-only
-	{"package_files t", "t.repository_id", "t.blob_id = b.id", "t.path"},
-	{"docker_blobs t", "t.repository_id", "t.blob_id = b.id", "t.digest"},
-	{"docker_manifests t", "t.repository_id", "t.blob_id = b.id", "t.digest"},
-	{"proxy_cache_entries t", "t.repository_id", "t.blob_key = b.sha256", "t.cache_key"},
+	{from: "package_files t", repoID: "t.repository_id", blobCond: "t.blob_id = b.id", path: "t.path"},
+	{from: "docker_blobs t", repoID: "t.repository_id", blobCond: "t.blob_id = b.id", path: "t.digest"},
+	{from: "docker_manifests t", repoID: "t.repository_id", blobCond: "t.blob_id = b.id", path: "t.digest"},
+	{from: "proxy_cache_entries t", repoID: "t.repository_id", blobCond: "t.blob_key = b.sha256", path: "t.cache_key"},
+	{from: "nix_pending_nars t", repoID: "t.repository_id", blobCond: "t.blob_id = b.id", path: "t.nar_file", indirect: true},
+	{from: "release_bundle_items t", repoID: "t.source_repo_id", blobCond: "t.sha256 = b.sha256", path: "t.artifact_path", indirect: true},
+	{
+		from:   "(sbom_results t JOIN scan_jobs j ON j.id = t.scan_job_id JOIN artifact_refs a ON a.id = j.artifact_ref_id)",
+		repoID: "a.repository_id", blobCond: "t.blob_id = b.id", path: "a.artifact_path", indirect: true,
+	},
+	{from: "repository_metadata t", repoID: "t.repository_id", blobCond: "t.blob_sha256 = b.sha256", path: "t.path", indirect: true},
+	{from: "package_deltas t", repoID: "t.repository_id", blobCond: "t.delta_sha256 = b.sha256", path: "t.to_filename", indirect: true},
 }
 
 var blobRefsSQL = buildBlobRefsSQL() //nolint:gochecknoglobals // built once, read-only
@@ -752,9 +765,10 @@ func buildBlobRefsSQL() string {
 	parts := make([]string, len(blobRefScopeSpecs))
 	for i, s := range blobRefScopeSpecs {
 		parts[i] = fmt.Sprintf(
-			`SELECT b.sha256, r.name, r.format, %s::text FROM blobs b JOIN %s ON %s JOIN repositories r ON r.id = %s WHERE b.sha256 =
-				ANY($1::text[])`,
+			`SELECT b.sha256, r.name, r.repo_type, r.format, %s::text, %t FROM blobs b JOIN %s ON %s
+				JOIN repositories r ON r.id = %s WHERE b.sha256 = ANY($1::text[])`,
 			s.path,
+			s.indirect,
 			s.from,
 			s.blobCond,
 			s.repoID,
@@ -765,7 +779,7 @@ func buildBlobRefsSQL() string {
 }
 
 // ListBlobRefs returns, per blob, the repository entries referencing it
-// (repository name, format and artifact path).
+// (repository name and type, format and artifact path).
 func (p *TieringStore) ListBlobRefs(ctx context.Context, shas []string) (map[string][]models.BlobRef, error) {
 	out := make(map[string][]models.BlobRef, len(shas))
 	if len(shas) == 0 {
@@ -785,7 +799,7 @@ func (p *TieringStore) ListBlobRefs(ctx context.Context, shas []string) (map[str
 			ref models.BlobRef
 		)
 
-		if err := rows.Scan(&sha, &ref.Repo, &ref.Format, &ref.Path); err != nil {
+		if err := rows.Scan(&sha, &ref.Repo, &ref.RepoType, &ref.Format, &ref.Path, &ref.Indirect); err != nil {
 			return nil, fmt.Errorf("scan blob ref: %w", err)
 		}
 
