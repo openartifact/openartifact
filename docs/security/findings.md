@@ -70,6 +70,7 @@ A finding has these fields:
 
 Notes on the fields:
 
+- A finding of a Docker image is shown with a tag that points to the scanned digest: `repository/image` and the tag. When no tag points to it any more (for example `latest` was pushed again), `package_version` is the digest, and `package_name` is the image the manifest was pushed to. The inbox shortens the digest and links to the image.
 - A scan started from a package page records the package row id as `artifact_id`. The list resolves it to the package's name and version. If the package no longer exists, both are empty. An id is never returned as a name.
 - `title` names what was found: the id of the worst vulnerability, the unresolved licenses (else the licenses), the description of the worst secret, or the first line of the AI notes (at most 160 characters).
 

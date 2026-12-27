@@ -25,6 +25,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <AppButton variant="secondary" :to="`/repos/${encodeURIComponent(repoName)}`">{{ t('artifact.notFound.repo') }}</AppButton>
         </template>
       </StateBlock>
+      <StateBlock v-else-if="untaggedDigest" variant="empty" :title="t('artifact.untagged.title')" :hint="tp('artifact.untagged.hint', { digest: untaggedDigest, name: pkgName })" data-testid="image-untagged">
+        <template #action>
+          <AppButton v-if="caps.maintain" :to="{ path: '/security', query: { repo: repoName, q: untaggedDigest } }" data-testid="untagged-finding">{{ t('artifact.security.moved.openFinding') }}</AppButton>
+          <AppButton variant="secondary" :to="`/repos/${encodeURIComponent(repoName)}`">{{ t('artifact.notFound.repo') }}</AppButton>
+        </template>
+      </StateBlock>
       <StateBlock v-else variant="empty" :title="t('artifact.notFound.title')" :hint="tp('artifact.notFound.hint', { name: pkgName, repo: repoName })">
         <template #action>
           <AppButton :to="{ path: '/packages', query: { q: pkgName } }">{{ t('artifact.notFound.search') }}</AppButton>
@@ -116,6 +122,7 @@ import StateBlock from '../components/ui/StateBlock.vue'
 import { useArtifact } from '../composables/useArtifact'
 import { artifactPath } from '../lib/artifactPath'
 import { securityFlag } from '../lib/artifactSecurity'
+import { subjectDigest } from '../lib/attestations'
 import { worstCount, worstSeverity } from '../lib/artifactVersions'
 import { asyncTab } from '../lib/asyncTab'
 import { packageTabDefs } from '../lib/packageTabs'
@@ -145,6 +152,12 @@ const { repoName, pkgName, versions, entry, detail, summary, currentSummary, mov
   pkg: () => param('pkg') ?? '',
   version: () => requestedVersion.value,
   digest: () => route.query.digest,
+})
+
+// An image no tag points to has no versions to list: a link of a finding still names its digest.
+const untaggedDigest = computed(() => {
+  const digest = route.query.digest
+  return format.value === 'docker' && typeof digest === 'string' ? subjectDigest(digest) : null
 })
 
 // A group repository has no verdict of its own: its members answer.

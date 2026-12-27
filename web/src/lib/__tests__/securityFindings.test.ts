@@ -99,6 +99,15 @@ describe('securityFindings', () => {
     expect(findingArtifact({ package_name: 'keys/deploy.env', package_version: '' })).toBe('keys/deploy.env')
   })
 
+  it('shows an untagged image with a short digest and links its image page, which needs no tag', () => {
+    const digest = `sha256:${'a'.repeat(64)}`
+    const f = { repository: 'oci', package_name: 'oci/team/api', package_version: digest, artifact_id: digest }
+    expect(findingArtifact(f)).toBe(`oci/team/api@sha256:${'a'.repeat(12)}`)
+    const url = new URL(findingLink(f), 'http://localhost')
+    expect(url.pathname).toBe('/repos/oci/packages/oci/team/api')
+    expect(Object.fromEntries(url.searchParams)).toEqual({ tab: 'security', digest })
+  })
+
   it('falls back to the repository when the package is gone', () => {
     const f = { repository: 'raw-assets', package_name: '', package_version: '', artifact_id: 'f3b1' }
     expect(findingArtifact(f)).toBe('')

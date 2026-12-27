@@ -7,6 +7,8 @@
   "artifact.notFound.hint": "{repo} non contiene alcun pacchetto chiamato {name}. Potrebbe essere stato eliminato o spostato nel cestino.",
   "artifact.notFound.search": "Cerca pacchetti",
   "artifact.notFound.repo": "Apri repository",
+  "artifact.untagged.title": "Nessun tag punta a questa immagine",
+  "artifact.untagged.hint": "Nessun tag di {name} punta a {digest}.",
   "artifact.metadataOnly.title": "Pacchetto in proxy",
   "artifact.metadataOnly.hint": "{repo} serve {name} dal suo upstream su richiesta, quindi le sue versioni non sono salvate qui come pacchetti separati.",
   "artifact.versionNotFound.title": "Versione non trovata",

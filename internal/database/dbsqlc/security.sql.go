@@ -67,24 +67,38 @@ WITH q_candidates AS MATERIALIZED (
           AND sr.package_name = sr.artifact_id
           AND sr.artifact_id ~ '^sha256:[0-9a-f]{64}$'
     ) i
-    CROSS JOIN LATERAL (
-        SELECT CASE WHEN t.image = '' THEN i.repository_name ELSE i.repository_name || '/' || t.image END AS package_name,
-               t.name AS package_version
+    LEFT JOIN LATERAL (
+        SELECT t.image, t.name
         FROM docker_tags t
         WHERE t.repository_id = i.repository_id
           AND t.manifest_digest = i.artifact_id
           AND t.deleted_at IS NULL
         ORDER BY t.updated_at DESC, t.name, t.id
         LIMIT 1
-    ) tag
-    WHERE (tag.package_name || '@' || tag.package_version) ILIKE $14::text
+    ) tag ON true
+    LEFT JOIN LATERAL (
+        SELECT m.image
+        FROM docker_manifests m
+        WHERE tag.name IS NULL
+          AND m.repository_id = i.repository_id
+          AND m.digest = i.artifact_id
+          AND m.deleted_at IS NULL
+        ORDER BY m.updated_at DESC, m.image, m.id
+        LIMIT 1
+    ) manifest ON true
+    -- NULL, so no match, when neither a tag nor a manifest has the digest.
+    WHERE (CASE WHEN COALESCE(tag.image, manifest.image) = '' THEN i.repository_name
+                ELSE i.repository_name || '/' || COALESCE(tag.image, manifest.image) END
+           || '@' || COALESCE(tag.name, i.artifact_id)) ILIKE $14::text
 )
 SELECT p.kind, p.id, p.repository_id, p.repository_name, p.repository_format, p.artifact_id,
        CASE WHEN docker_tag.package_name IS NOT NULL THEN docker_tag.package_name
+            WHEN docker_manifest.package_name IS NOT NULL THEN docker_manifest.package_name
             WHEN p.repository_format = 'docker' AND p.package_name = p.artifact_id
                  AND p.artifact_id ~ '^sha256:[0-9a-f]{64}$' THEN ''
             ELSE p.package_name END::text AS package_name,
        CASE WHEN docker_tag.package_name IS NOT NULL THEN docker_tag.package_version
+            WHEN docker_manifest.package_name IS NOT NULL THEN p.artifact_id
             WHEN p.repository_format = 'docker' AND p.package_name = p.artifact_id
                  AND p.artifact_id ~ '^sha256:[0-9a-f]{64}$' THEN ''
             ELSE p.package_version END::text AS package_version,
@@ -159,6 +173,18 @@ LEFT JOIN LATERAL (
     ORDER BY t.updated_at DESC, t.name, t.id
     LIMIT 1
 ) docker_tag ON true
+LEFT JOIN LATERAL (
+    SELECT CASE WHEN m.image = '' THEN p.repository_name ELSE p.repository_name || '/' || m.image END AS package_name
+    FROM docker_manifests m
+    WHERE docker_tag.package_name IS NULL
+      AND p.repository_format = 'docker'
+      AND p.package_name = p.artifact_id
+      AND m.repository_id = p.repository_id
+      AND m.digest = p.artifact_id
+      AND m.deleted_at IS NULL
+    ORDER BY m.updated_at DESC, m.image, m.id
+    LIMIT 1
+) docker_manifest ON true
 ORDER BY p.sort_rank DESC, p.scanned_at DESC, p.id
 `
 
@@ -223,7 +249,9 @@ type ListSecurityFindingsRow struct {
 // out (artifact_ref_is_live); the scan rows stay for audit.
 //
 // Docker image scan results are keyed by manifest digest; resolve their
-// displayed package name and version from a live tag after paging.
+// displayed package name and version after paging: from a live tag, else (the
+// tag moved or was removed) the image of a live manifest with that digest, with
+// the digest as version. Manifests are read only when no live tag has the digest.
 //
 // A result of a scan started from a package page is
 // recorded against the package row id, so the view's package_name is that id.
@@ -232,7 +260,7 @@ type ListSecurityFindingsRow struct {
 // "name@version" matches (the names are packages.name and
 // package_versions.version, as ResolveComponentNames reports them). q_image_match
 // are the image results, keyed by digest, whose displayed "name@version" (the
-// same live tag as below) matches. All read nothing without a filter.
+// same live tag or manifest as below) matches. All read nothing without a filter.
 func (q *Queries) ListSecurityFindings(ctx context.Context, arg ListSecurityFindingsParams) ([]ListSecurityFindingsRow, error) {
 	rows, err := q.db.Query(ctx, listSecurityFindings,
 		arg.EpssThreshold,

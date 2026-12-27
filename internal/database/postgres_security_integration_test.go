@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -243,6 +244,73 @@ func TestSecurityFindings_DockerImageUsesTaggedName(t *testing.T) {
 
 	if !foundTagged || !foundUUID {
 		t.Fatalf("findings found: tagged=%t, uuid=%t", foundTagged, foundUUID)
+	}
+}
+
+// A finding of a digest no live tag points to is shown, and found by the text
+// filter, under the image of its live manifest and the digest.
+func TestSecurityFindings_UntaggedImageUsesManifestName(t *testing.T) {
+	f := newSecurityFixture(t)
+	repoID := seedRepo(t, f.db, "docker-main", "docker")
+	mustExec(t, f.db, `INSERT INTO blobs (sha256, size_bytes, blob_key) VALUES (repeat('e', 64), 3, repeat('e', 64))`)
+
+	manifest := func(image, digest string) {
+		mustExec(t, f.db, `INSERT INTO docker_manifests (repository_id, image, digest, media_type, blob_id)
+			VALUES ($1, $2, $3, 'application/vnd.oci.image.manifest.v1+json', (SELECT id FROM blobs WHERE sha256 = repeat('e', 64)))`,
+			repoID, image, digest)
+	}
+	finding := func(digest string) string {
+		id := seedVulnResult(t, f.db, seedScanJob(t, f.db, repoID, digest, "vuln", "osv", "completed", f.now),
+			`[{"id":"GHSA-1234","severity":"HIGH"}]`, 0, 1, 0, 0, false)
+		mustExec(t, f.db, `UPDATE vuln_results SET package_name = $2, package_version = '', ecosystem = 'docker' WHERE id = $1`, id, digest)
+
+		return id
+	}
+	digest := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+	old, current, root, shared, trashed := digest("1"), digest("2"), digest("3"), digest("4"), digest("5")
+
+	manifest("team/api", old)
+	manifest("team/api", current)
+	manifest("", root)
+	manifest("zeta", shared)
+	manifest("alpha", shared)
+	manifest("gone", trashed)
+	mustExec(t, f.db, `UPDATE docker_manifests SET deleted_at = now() WHERE image = 'gone'`)
+	// The tag was pushed again: it has left the old digest.
+	mustExec(t, f.db, `INSERT INTO docker_tags (repository_id, image, name, manifest_digest) VALUES ($1, 'team/api', 'latest', $2)`,
+		repoID, current)
+
+	ids := map[string]string{}
+	for _, d := range []string{old, current, root, shared, trashed} {
+		ids[finding(d)] = d
+	}
+
+	shown := func(q string) map[string]string {
+		out := map[string]string{}
+		for _, fd := range listAll(t, f, models.FindingListParams{Q: q, Types: []string{models.FindingVuln}}).Findings {
+			if d, ok := ids[fd.ID]; ok {
+				out[d] = fd.PackageName + "@" + fd.PackageVersion
+			}
+		}
+
+		return out
+	}
+
+	for q, want := range map[string]map[string]string{
+		"": {
+			old:     "docker-main/team/api@" + old,
+			current: "docker-main/team/api@latest",
+			root:    "docker-main@" + root,
+			shared:  "docker-main/alpha@" + shared,
+		},
+		"team/api":               {old: "docker-main/team/api@" + old, current: "docker-main/team/api@latest"},
+		"docker-main@sha256:333": {root: "docker-main@" + root},
+		"alpha@":                 {shared: "docker-main/alpha@" + shared},
+		"gone@":                  {},
+	} {
+		if got := shown(q); !maps.Equal(got, want) {
+			t.Errorf("q=%q: findings = %v, want %v", q, got, want)
+		}
 	}
 }
 

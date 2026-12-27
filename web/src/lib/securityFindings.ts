@@ -165,19 +165,29 @@ export interface FindingRow {
   source: SecurityFinding
 }
 
-/** `name@version`, the bare name for formats without versions, '' when the package is gone (the API never sends an id as the name). */
+/** The version of an image finding no tag points to is its manifest digest. */
+const UNTAGGED_VERSION = /^sha256:[0-9a-f]{64}$/
+
+/**
+ * `name@version`, the bare name for formats without versions, '' when the package is gone (the API never sends an id as the name).
+ * A digest is cut to 12 hex digits.
+ */
 export function findingArtifact(f: Pick<SecurityFinding, 'package_name' | 'package_version'>): string {
-  return f.package_version ? `${f.package_name}@${f.package_version}` : f.package_name
+  if (!f.package_version) return f.package_name
+  const version = UNTAGGED_VERSION.test(f.package_version) ? f.package_version.slice(0, 'sha256:'.length + 12) : f.package_version
+  return `${f.package_name}@${version}`
 }
 
 /**
  * Where a finding's package is reviewed: its Security tab, or the repository's when the package no longer exists.
  * An image finding is of a manifest digest but is named by a tag, which can move: the link carries the digest, so
- * the tab can tell when the tag points to another image by now.
+ * the tab can tell when the tag points to another image by now. An untagged image has no version page (those are
+ * tags), so its finding links to the image's page.
  */
 export function findingLink(f: Pick<SecurityFinding, 'repository' | 'package_name' | 'package_version' | 'artifact_id'>): string {
   if (!f.package_name) return `/repos/${encodeURIComponent(f.repository)}?tab=security`
-  const link = `${artifactPath(f.repository, f.package_name, f.package_version)}?tab=security`
+  const version = UNTAGGED_VERSION.test(f.package_version) ? undefined : f.package_version
+  const link = `${artifactPath(f.repository, f.package_name, version)}?tab=security`
   return f.artifact_id.startsWith('sha256:') ? `${link}&digest=${encodeURIComponent(f.artifact_id)}` : link
 }
 
