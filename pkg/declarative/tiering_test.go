@@ -201,6 +201,32 @@ func TestPolicyList(t *testing.T) {
 	}
 }
 
+// An empty glob is no condition, which the server reports as null: a manifest
+// that spells it "" must not plan the same change again and again.
+func TestPolicyEmptyGlobConverges(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name string
+		live any
+		want int
+	}{
+		{"no stored glob", nil, 0},
+		{"stored glob is cleared", "release-*", 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			for _, field := range []string{"repo_glob", "path_glob", "exclude_repo_glob"} {
+				res := diffSpec(policyKind{}.Schema(), map[string]any{field: ""}, map[string]any{field: tt.live}, nil, false)
+				if len(res.Changes) != tt.want {
+					t.Errorf("%s: changes = %+v, want %d", field, res.Changes, tt.want)
+				}
+			}
+		})
+	}
+}
+
 func TestPolicyCreate(t *testing.T) {
 	t.Parallel()
 
