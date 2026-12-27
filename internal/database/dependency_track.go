@@ -17,7 +17,7 @@ import (
 type DependencyTrackStore struct{ *core }
 
 func dtrackConfigFromRow(r dbsqlc.RepositoryDependencyTrack) *models.RepositoryDependencyTrack {
-	return &models.RepositoryDependencyTrack{
+	c := &models.RepositoryDependencyTrack{
 		RepositoryID:   r.RepositoryID,
 		Enabled:        r.Enabled,
 		BaseURL:        r.BaseUrl,
@@ -26,12 +26,12 @@ func dtrackConfigFromRow(r dbsqlc.RepositoryDependencyTrack) *models.RepositoryD
 		ProjectVersion: r.ProjectVersion,
 		AutoPush:       r.AutoPush,
 		PushVEX:        r.PushVex,
-		ReleasesOnly:   r.ReleasesOnly,
-		NamePattern:    r.NamePattern,
-		VersionPattern: r.VersionPattern,
 		CreatedAt:      r.CreatedAt,
 		UpdatedAt:      r.UpdatedAt,
 	}
+	c.ReleasesOnly, c.NamePattern, c.VersionPattern = r.ReleasesOnly, r.NamePattern, r.VersionPattern
+
+	return c
 }
 
 func dtrackPushFromRow(r dbsqlc.DependencyTrackPush) *models.DependencyTrackPush {

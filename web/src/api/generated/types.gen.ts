@@ -4019,7 +4019,7 @@ export type DependencyTrackSettings = {
      */
     push_vex?: boolean;
     /**
-     * Automatic pushes skip pre-releases and snapshots (the immutable_releases rule; a docker tag with a `-` part counts as a pre-release).
+     * Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker).
      */
     releases_only?: boolean;
     /**
@@ -4041,7 +4041,7 @@ export type DependencyTrackOverride = {
     auto_push?: boolean | null;
     push_vex?: boolean | null;
     /**
-     * Automatic pushes skip pre-releases and snapshots (the immutable_releases rule; a docker tag with a `-` part counts as a pre-release).
+     * Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker).
      */
     releases_only?: boolean | null;
     /**
@@ -4068,7 +4068,7 @@ export type DependencyTrackEffective = {
     auto_push?: boolean;
     push_vex?: boolean;
     /**
-     * Automatic pushes skip pre-releases and snapshots (the immutable_releases rule; a docker tag with a `-` part counts as a pre-release).
+     * Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker).
      */
     releases_only?: boolean;
     /**
@@ -16893,7 +16893,7 @@ export type PutApiV1AdminDependencyTrackData = {
         auto_push?: boolean;
         push_vex?: boolean;
         /**
-         * Automatic pushes skip pre-releases and snapshots (the immutable_releases rule; a docker tag with a `-` part counts as a pre-release).
+         * Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker).
          */
         releases_only?: boolean;
         /**
@@ -17039,7 +17039,7 @@ export type PutApiV1RepositoriesByNameDependencyTrackData = {
         auto_push?: boolean | null;
         push_vex?: boolean | null;
         /**
-         * Automatic pushes skip pre-releases and snapshots (the immutable_releases rule; a docker tag with a `-` part counts as a pre-release).
+         * Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker).
          */
         releases_only?: boolean | null;
         /**
