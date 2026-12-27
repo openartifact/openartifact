@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -150,19 +151,40 @@ type fakeSources struct {
 	gate     chan struct{} // when set, BOM blocks until it is closed
 	resolved map[string]sbom.VulnRef
 	vexCount int
+	tags     map[string][]string // tags of an image by the id naming its digest
+	bomErr   error
+	digest   string // the image a tag points to; BOM moves the tag
+	vexOf    string // the digest VEX was asked for
 }
 
-func (f *fakeSources) BOM(_ context.Context, _ *models.Repository, id string) ([]byte, int, error) {
+func (f *fakeSources) ImageTags(_ context.Context, _ *models.Repository, id string) ([]string, error) {
+	return f.tags[id], nil
+}
+
+func (f *fakeSources) ImageDigest(context.Context, *models.Repository, string) (string, error) {
+	return f.digest, nil
+}
+
+func (f *fakeSources) BOM(_ context.Context, _ *models.Repository, id, digest string) ([]byte, int, error) {
 	f.bomCalls.Add(1)
 
 	if f.gate != nil {
 		<-f.gate
 	}
 
+	if f.bomErr != nil {
+		return nil, 0, f.bomErr
+	}
+
+	if digest != "" {
+		f.digest = "sha256:moved"
+	}
+
 	return []byte(`{"bomFormat":"CycloneDX","specVersion":"1.5","x":"` + id + `"}`), 3, nil
 }
 
-func (f *fakeSources) VEX(_ context.Context, _ *models.Repository, _ string, o sbom.VEXOptions) ([]byte, int, error) {
+func (f *fakeSources) VEX(_ context.Context, _ *models.Repository, _, digest string, o sbom.VEXOptions) ([]byte, int, error) {
+	f.vexOf = digest
 	f.resolved = map[string]sbom.VulnRef{}
 
 	for _, id := range []string{"CVE-2026-1", "GHSA-none"} {
@@ -439,6 +461,95 @@ func TestPusherCoalescesAndRerunsRequestsMadeWhileRunning(t *testing.T) {
 	st.waitState(t, "r1", "left-pad@1.3.0", models.DTrackPushDone)
 
 	checkNever(t, func() bool { return src.bomCalls.Load() > 2 }, 100*time.Millisecond, 10*time.Millisecond)
+}
+
+const imageDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+
+// newDockerPusher is a pusher with an enabled docker repository "r1".
+func newDockerPusher(t *testing.T, src Sources) (*Pusher, *fakeStore, *fakeDT) {
+	t.Helper()
+	useEncryption(t)
+
+	st, dt := newFakeStore(), newFakeDT(t)
+	st.repos["r1"].Format = "docker"
+	st.enableGlobal(t, dt.srv.URL, false)
+
+	return newTestPusher(t, st, src), st, dt
+}
+
+func TestPusherPushesAnImageDigestToItsTags(t *testing.T) {
+	src := &fakeSources{tags: map[string][]string{imageDigest: {"libs/app@1.0", "libs/app@latest"}}}
+	p, st, _ := newDockerPusher(t, src)
+
+	p.EnqueueIfEnabled(context.Background(), Job{RepoID: "r1", ArtifactID: imageDigest, Trigger: TriggerScan})
+	st.waitState(t, "r1", "libs/app@latest", models.DTrackPushDone)
+	tagged := st.waitState(t, "r1", "libs/app@1.0", models.DTrackPushDone)
+	checkEqual(t, "libs/libs/app", tagged.ProjectName)
+	checkEqual(t, "1.0", tagged.ProjectVersion)
+	checkEqual(t, int64(2), int64(src.bomCalls.Load()))
+	checkNil(t, st.push("r1", imageDigest))
+
+	// A record the digest already has (a manual push) does not stay queued.
+	mustNoErr(t, st.UpsertDependencyTrackPush(context.Background(),
+		&models.DependencyTrackPush{RepositoryID: "r1", ArtifactID: imageDigest, State: models.DTrackPushQueued}))
+	p.Enqueue(Job{RepoID: "r1", ArtifactID: imageDigest, Trigger: TriggerManual})
+	st.waitState(t, "r1", imageDigest, models.DTrackPushSkipped)
+}
+
+func TestPusherReadsBOMAndVEXOfOneImageWhenTheTagMoves(t *testing.T) {
+	src := &fakeSources{digest: imageDigest}
+	p, st, dt := newDockerPusher(t, src)
+	st.enableGlobal(t, dt.srv.URL, true)
+
+	p.Enqueue(Job{RepoID: "r1", ArtifactID: "libs/app@1.0", Trigger: TriggerUpload})
+	st.waitState(t, "r1", "libs/app@1.0", models.DTrackPushDone)
+	checkEqual(t, imageDigest, src.vexOf)
+}
+
+func TestPusherPushesTheTagsWhenTheQueueIsFull(t *testing.T) {
+	src := &fakeSources{tags: map[string][]string{imageDigest: {"libs/app@1.0", "libs/app@latest"}}}
+	_, st, _ := newDockerPusher(t, src)
+
+	p := NewPusher(st, src, testLogger(t)).WithTimings(time.Millisecond, 5*time.Second) // no workers: nothing leaves the queue
+	for i := range queueSize {
+		mustTrue(t, p.Enqueue(Job{RepoID: "r1", ArtifactID: "other@" + strconv.Itoa(i)}))
+	}
+
+	p.process(context.Background(), Job{RepoID: "r1", ArtifactID: imageDigest, Trigger: TriggerScan})
+
+	for _, id := range src.tags[imageDigest] {
+		got := st.push("r1", id)
+		checkNotNil(t, got)
+		checkEqual(t, models.DTrackPushDone, got.State)
+	}
+}
+
+func TestPusherSkipCreatesNoProject(t *testing.T) {
+	p, st, dt := newDockerPusher(t, &fakeSources{bomErr: SkipError("the image has no SBOM")})
+
+	p.Enqueue(Job{RepoID: "r1", ArtifactID: "libs/app@1.0", Trigger: TriggerUpload})
+	got := st.waitState(t, "r1", "libs/app@1.0", models.DTrackPushSkipped, models.DTrackPushDone, models.DTrackPushFailed)
+	checkEqual(t, models.DTrackPushSkipped, got.State)
+	checkEqual(t, "the image has no SBOM", got.Detail)
+
+	dt.mu.Lock()
+	defer dt.mu.Unlock()
+	checkEmpty(t, dt.bomBody)
+}
+
+func TestUploadPublisherPushesOnlyImageTags(t *testing.T) {
+	src := &fakeSources{}
+	p, st, _ := newDockerPusher(t, src)
+	pub := NewUploadPublisher(nil, p)
+	hexTag := "sha256-" + strings.TrimPrefix(imageDigest, "sha256:")
+
+	for _, version := range []string{hexTag + ".sig", hexTag + ".att", hexTag + ".sbom", hexTag, imageDigest, "1.0"} {
+		pub.Dispatch(context.Background(), "r1", webhook.EventArtifactUploaded, webhook.ArtifactPayload(webhook.EventArtifactUploaded,
+			webhook.Artifact{Repository: "libs", Format: "docker", Name: "libs/app", Version: version}))
+	}
+
+	st.waitState(t, "r1", "libs/app@1.0", models.DTrackPushDone)
+	checkNever(t, func() bool { return src.bomCalls.Load() > 1 }, 100*time.Millisecond, 10*time.Millisecond)
 }
 
 type recordingPublisher struct{ events atomic.Int32 }

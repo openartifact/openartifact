@@ -56,6 +56,7 @@ type cdxComponent struct {
 	BOMRef     string       `json:"bom-ref,omitempty"`
 	Name       string       `json:"name"`
 	Version    string       `json:"version,omitempty"`
+	CPE        string       `json:"cpe,omitempty"`
 	PURL       string       `json:"purl,omitempty"`
 	Hashes     []cdxHash    `json:"hashes,omitempty"`
 	Licenses   []cdxLicense `json:"licenses,omitempty"`
@@ -243,6 +244,11 @@ func (g *Generator) GenerateCycloneDX(
 		return nil, err
 	}
 
+	return g.renderCycloneDX(in, spec)
+}
+
+// renderCycloneDX renders the CycloneDX SBOM of in; spec is a supported version.
+func (g *Generator) renderCycloneDX(in *Input, spec string) (*SBOMResult, error) {
 	root := in.cdxComponent()
 	bom := &cdxBOM{
 		BOMFormat:    "CycloneDX",
@@ -260,7 +266,7 @@ func (g *Generator) GenerateCycloneDX(
 	refs := make([]string, 0, len(in.Deps))
 
 	for _, d := range in.Deps {
-		c := cdxComponent{Type: "library", BOMRef: d.PURL, Name: d.Name, PURL: d.PURL, Licenses: cdxLicenses(d.Licenses)}
+		c := cdxComponent{Type: "library", BOMRef: d.ref(), Name: d.Name, CPE: d.CPE, PURL: d.PURL, Licenses: cdxLicenses(d.Licenses)}
 		if d.Version != "" {
 			c.Version = d.Version
 		}
@@ -274,7 +280,7 @@ func (g *Generator) GenerateCycloneDX(
 		}
 
 		bom.Components = append(bom.Components, c)
-		refs = append(refs, d.PURL)
+		refs = append(refs, d.ref())
 	}
 
 	bom.Dependencies = append(bom.Dependencies, cdxDependency{Ref: root.BOMRef, DependsOn: refs})

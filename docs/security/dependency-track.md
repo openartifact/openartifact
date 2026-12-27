@@ -28,6 +28,16 @@ For one artifact (`name@version`), a push does, in order:
 
 Pushes are queued in the background, de-duplicated per artifact (several uploads or scans in a row collapse into one push; a request that arrives while a push runs triggers one more afterwards) and never delay an upload. The outcome of the last push of every artifact (`queued`, `running`, `done`, `skipped`, `failed`, with a sanitized reason, the DT project and the counts) is kept and shown in the Dependency-Track settings and by `GET /api/v1/repositories/{name}/dependency-track/pushes` or `oa dtrack pushes REPO`.
 
+### Container images
+
+A docker image is pushed with the packages of its own SBOM, the one [ingested](sbom.md#container-image-sboms) for its manifest digest (SPDX or CycloneDX). Without one, the packages come from the image's `dependencies` property, if it is set.
+
+- **One project per tag.** An SBOM and a scan belong to a manifest digest, so they push every tag that points to it. A digest without a tag gets a project of its own.
+- **No packages, no project.** Without an SBOM and without a `dependencies` property, the push is `skipped` with the reason `the image has no SBOM`. When the SBOM arrives later, the image is pushed again. A project that already exists is left as it is.
+- **Not pushed on upload**: cosign tags (`sha256-<hex>.sig`, `.att`, `.sbom`) and manifests uploaded by digest, such as attestations and the platforms of a multi-platform image.
+
+For a multi-platform image, attach the SBOM to the index the tag points at. An SBOM attached to one platform is pushed to the project of that platform's digest.
+
 ### How the VEX is matched
 
 DT applies a VEX statement only when the statement's vulnerability source and id match its own record. A CVE can be known to DT as `NVD`, `GITHUB` (a `GHSA-...` id with the CVE as alias) or `INTERNAL`.

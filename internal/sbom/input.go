@@ -24,6 +24,17 @@ type Dep struct {
 	// package file when the file pins no exact version.
 	Range    string
 	Licenses []licenseEntry
+	// CPE is set for a component read from the SBOM of an image.
+	CPE string
+}
+
+// ref is the CycloneDX bom-ref of the dependency.
+func (d Dep) ref() string {
+	if d.PURL != "" {
+		return d.PURL
+	}
+
+	return d.Name + "@" + d.Version
 }
 
 // Input is everything the SBOM and VEX documents of one artifact are built

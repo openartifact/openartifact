@@ -12,6 +12,7 @@ import (
 	"github.com/openartifact/openartifact/internal/attest"
 	"github.com/openartifact/openartifact/internal/dtrack"
 	formatdocker "github.com/openartifact/openartifact/internal/format/docker"
+	"github.com/openartifact/openartifact/internal/imagesbom"
 	"github.com/openartifact/openartifact/internal/sbom"
 	"github.com/openartifact/openartifact/internal/vuln"
 )
@@ -60,7 +61,7 @@ func (a *app) buildSupplyChain(docker api.ReferrerRegistry) {
 // on upload and scan, then the VEX decisions. Where the workers run it starts;
 // else it hands its pushes to a worker process.
 func (a *app) buildDependencyTrack() {
-	dtPusher := dtrack.NewPusher(a.db, api.NewDTrackSources(a.db, a.feat.sbomGen), a.log)
+	dtPusher := dtrack.NewPusher(a.db, api.NewDTrackSources(a.db, a.feat.sbomGen, imagesbom.NewReader(a.db, a.store.blobs)), a.log)
 
 	if requests := a.workers.requests; requests != nil {
 		dtPusher.ServeFrom(requests)

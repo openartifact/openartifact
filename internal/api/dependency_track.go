@@ -7,6 +7,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"time"
@@ -19,7 +20,10 @@ import (
 	"github.com/openartifact/openartifact/internal/crypto"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/dtrack"
+	"github.com/openartifact/openartifact/internal/imagesbom"
 	"github.com/openartifact/openartifact/internal/netutil"
+	"github.com/openartifact/openartifact/internal/ocipath"
+	"github.com/openartifact/openartifact/internal/ociref"
 	"github.com/openartifact/openartifact/internal/sbom"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
@@ -578,30 +582,138 @@ func (h *DependencyTrackHandler) handleListPushes(w http.ResponseWriter, r *http
 // DTrackSourcesStore is the part of the database DTrackSources needs.
 type DTrackSourcesStore interface {
 	storedArtifactMetadataStore
+	GetDockerTag(ctx context.Context, repoID, image, name string) (*models.DockerTag, error)
+	ListDockerTagsByDigest(ctx context.Context, repoID, digest string) ([]*models.DockerTag, error)
 }
 
 // DTrackSources builds the documents pushed to Dependency-Track from stored state.
 type DTrackSources struct {
-	db  DTrackSourcesStore
-	gen *sbom.Generator
+	db     DTrackSourcesStore
+	gen    *sbom.Generator
+	images ImageSBOMs
 }
 
-// NewDTrackSources creates the sources over db and the SBOM generator.
-func NewDTrackSources(db DTrackSourcesStore, gen *sbom.Generator) *DTrackSources {
-	return &DTrackSources{db: db, gen: gen}
+// NewDTrackSources creates the sources over db, the SBOM generator and the
+// SBOMs ingested for container images.
+func NewDTrackSources(db DTrackSourcesStore, gen *sbom.Generator, images ImageSBOMs) *DTrackSources {
+	return &DTrackSources{db: db, gen: gen, images: images}
+}
+
+// ImageTags implements dtrack.Sources. The helper tags of cosign are left out.
+func (s *DTrackSources) ImageTags(ctx context.Context, repo *models.Repository, artifactID string) ([]string, error) {
+	name, digest := splitDockerArtifact(artifactID)
+	if imageDigestRe.MatchString(artifactID) {
+		name, digest = "", artifactID
+	}
+
+	if repo.Format != "docker" || !imageDigestRe.MatchString(digest) {
+		return nil, nil
+	}
+
+	tags, err := s.db.ListDockerTagsByDigest(ctx, repo.ID, digest)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // wrapped by the pusher
+	}
+
+	var ids []string
+
+	for _, tag := range tags {
+		tagged := repo.Name
+		if tag.Image != "" {
+			tagged += "/" + tag.Image
+		}
+
+		if _, _, helper := ociref.ParseCosignTag(tag.Name); helper || (name != "" && name != tagged) {
+			continue
+		}
+
+		ids = append(ids, tagged+"@"+tag.Name)
+	}
+
+	return ids, nil
+}
+
+// ImageDigest implements dtrack.Sources: it returns the manifest digest of the docker image artifactID names,
+// by digest or by tag; "" when it names none.
+func (s *DTrackSources) ImageDigest(ctx context.Context, repo *models.Repository, artifactID string) (string, error) {
+	if repo.Format != "docker" {
+		return "", nil
+	}
+
+	if imageDigestRe.MatchString(artifactID) {
+		return artifactID, nil
+	}
+
+	name, version := splitDockerArtifact(artifactID)
+	if imageDigestRe.MatchString(version) {
+		return version, nil
+	}
+
+	repoName, image := ocipath.SplitName(name)
+	if version == "" || repoName != repo.Name {
+		return "", nil
+	}
+
+	tag, err := s.db.GetDockerTag(ctx, repo.ID, image, version)
+	if err != nil || tag == nil {
+		return "", err //nolint:wrapcheck // wrapped by the pusher
+	}
+
+	return tag.ManifestDigest, nil
+}
+
+// imageBOM builds the SBOM of a docker image from the packages of its own.
+func (s *DTrackSources) imageBOM(
+	ctx context.Context, repo *models.Repository, artifactID string, metadata map[string]any, comps []sbom.Component,
+) (*sbom.SBOMResult, error) {
+	res, err := s.gen.GenerateImageCycloneDX(ctx, repo.ID, artifactID, repo.Format, metadata, comps, dtrackBOMSpec)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // wrapped by the pusher
+	}
+
+	if res.Components == 0 {
+		return nil, dtrack.SkipError("the SBOM of the image lists no packages")
+	}
+
+	return res, nil
+}
+
+// generateBOM builds the SBOM of an artifact. The components of a docker image
+// come from the SBOM ingested for it, else from its "dependencies" property; an
+// image with neither is skipped, as an empty project looks like a clean image.
+func (s *DTrackSources) generateBOM(
+	ctx context.Context, repo *models.Repository, artifactID, digest string, metadata map[string]any,
+) (*sbom.SBOMResult, error) {
+	if digest != "" {
+		comps, err := s.images.Components(ctx, repo.ID, digest)
+		if err == nil {
+			return s.imageBOM(ctx, repo, artifactID, metadata, comps)
+		}
+
+		if !errors.Is(err, imagesbom.ErrNoSBOM) {
+			return nil, fmt.Errorf("image SBOM: %w", err)
+		}
+	}
+
+	res, err := s.gen.GenerateCycloneDX(ctx, repo.ID, artifactID, repo.Format, metadata, dtrackBOMSpec)
+	if err == nil && repo.Format == "docker" && res.Components == 0 {
+		return nil, dtrack.SkipError("the image has no SBOM")
+	}
+
+	return res, err //nolint:wrapcheck // wrapped by the pusher
 }
 
 // BOM implements dtrack.Sources: the CycloneDX SBOM without its vulnerabilities
 // (Dependency-Track runs its own analysis and receives the decisions as VEX).
-func (s *DTrackSources) BOM(ctx context.Context, repo *models.Repository, artifactID string) ([]byte, int, error) {
+func (s *DTrackSources) BOM(ctx context.Context, repo *models.Repository, artifactID, digest string) ([]byte, int, error) {
 	metadata, err := storedArtifactMetadata(ctx, s.db, repo.ID, artifactID)
 	if err != nil {
 		return nil, 0, err
 	}
 
-	res, err := s.gen.GenerateCycloneDX(ctx, repo.ID, artifactID, repo.Format, metadata, dtrackBOMSpec)
+	res, err := s.generateBOM(ctx, repo, artifactID, digest, metadata)
 	if err != nil {
-		return nil, 0, err //nolint:wrapcheck // wrapped by the pusher
+		return nil, 0, err
 	}
 
 	var doc map[string]json.RawMessage
@@ -619,16 +731,32 @@ func (s *DTrackSources) BOM(ctx context.Context, repo *models.Repository, artifa
 	return out, res.Components, nil
 }
 
-// VEX implements dtrack.Sources.
-func (s *DTrackSources) VEX(ctx context.Context, repo *models.Repository, artifactID string, opts sbom.VEXOptions) ([]byte, int, error) {
-	metadata, err := storedArtifactMetadata(ctx, s.db, repo.ID, artifactID)
-	if err != nil {
-		return nil, 0, err
+// vexInput reads the scan and the VEX decisions of an artifact. Those of a
+// docker image are kept under its manifest digest; those of the tag itself (an
+// imported scan) are used when the digest has neither.
+func (s *DTrackSources) vexInput(ctx context.Context, repo *models.Repository, artifactID, digest string) (*sbom.Input, error) {
+	if digest != "" && digest != artifactID {
+		in, err := s.gen.VEXInput(ctx, repo.ID, repo.Format, digest, nil)
+		if err != nil || in.Scan != nil || len(in.Decisions) > 0 {
+			return in, err //nolint:wrapcheck // wrapped by the pusher
+		}
 	}
 
-	in, err := s.gen.VEXInput(ctx, repo.ID, repo.Format, artifactID, metadata)
+	metadata, err := storedArtifactMetadata(ctx, s.db, repo.ID, artifactID)
 	if err != nil {
-		return nil, 0, err //nolint:wrapcheck // wrapped by the pusher
+		return nil, err
+	}
+
+	return s.gen.VEXInput(ctx, repo.ID, repo.Format, artifactID, metadata) //nolint:wrapcheck // wrapped by the pusher
+}
+
+// VEX implements dtrack.Sources.
+func (s *DTrackSources) VEX(
+	ctx context.Context, repo *models.Repository, artifactID, digest string, opts sbom.VEXOptions,
+) ([]byte, int, error) {
+	in, err := s.vexInput(ctx, repo, artifactID, digest)
+	if err != nil {
+		return nil, 0, err
 	}
 
 	res, err := s.gen.GenerateCycloneDXVEXWith([]*sbom.Input{in}, dtrackBOMSpec, opts)

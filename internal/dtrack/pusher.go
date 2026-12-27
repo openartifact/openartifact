@@ -23,15 +23,31 @@ const (
 	defaultWorkers   = 2
 	defaultPollEvery = 2 * time.Second
 	defaultMaxWait   = 5 * time.Minute
+
+	dockerFormat = "docker"
 )
 
 // Sources builds the documents a push sends, from an artifact's stored state.
+// digest is what ImageDigest returned for artifactID.
 type Sources interface {
 	// BOM returns the artifact's CycloneDX SBOM (without vulnerabilities:
-	// Dependency-Track runs its own analysis) and its component count.
-	BOM(ctx context.Context, repo *models.Repository, artifactID string) (doc []byte, components int, err error)
+	// Dependency-Track runs its own analysis) and its component count. A
+	// SkipError says there is nothing to push.
+	BOM(ctx context.Context, repo *models.Repository, artifactID, digest string) (doc []byte, components int, err error)
 	// VEX returns the artifact's CycloneDX VEX shaped by opts and its statement count.
-	VEX(ctx context.Context, repo *models.Repository, artifactID string, opts sbom.VEXOptions) (doc []byte, statements int, err error)
+	VEX(
+		ctx context.Context,
+		repo *models.Repository,
+		artifactID, digest string,
+		opts sbom.VEXOptions,
+	) (doc []byte, statements int, err error)
+	// ImageDigest returns the manifest digest of the docker image artifactID
+	// names, "" for any other id. A push resolves it once: a tag that moves
+	// meanwhile must not pair the BOM of one image with the VEX of another.
+	ImageDigest(ctx context.Context, repo *models.Repository, artifactID string) (string, error)
+	// ImageTags returns the artifact ids of the tags of a docker image that
+	// artifactID names by its manifest digest; none for any other id.
+	ImageTags(ctx context.Context, repo *models.Repository, artifactID string) ([]string, error)
 }
 
 // Store is the database part the pusher needs.
@@ -49,6 +65,7 @@ type Trigger string
 const (
 	TriggerUpload Trigger = "upload"
 	TriggerScan   Trigger = "scan"
+	TriggerSBOM   Trigger = "sbom"
 	TriggerManual Trigger = "manual"
 )
 
@@ -204,25 +221,37 @@ func (p *Pusher) EnqueueIfEnabled(ctx context.Context, j Job) {
 
 // ---- one push ------------------------------------------------------------
 
-// skipError aborts a push that has nothing to do; its message is the detail.
-type skipError string
+// SkipError aborts a push that has nothing to do; its message is the detail
+// shown to the operator.
+type SkipError string
 
-func (e skipError) Error() string { return string(e) }
+func (e SkipError) Error() string { return string(e) }
 
 func (p *Pusher) process(ctx context.Context, j Job) {
+	repo, tags, resolveErr := p.resolve(ctx, j)
+	if len(tags) > 0 {
+		p.pushTags(ctx, j, tags)
+		return
+	}
+
 	rec, err := p.begin(ctx, j)
 	if err != nil {
 		p.log.Warnw("dependency-track: recording push start failed", "repository_id", j.RepoID, "artifact", j.ArtifactID, "error", err)
 		return
 	}
 
-	err = p.run(ctx, j, rec)
+	err = resolveErr
+	if err == nil {
+		err = p.run(ctx, repo, j, rec)
+	}
+
+	var skip SkipError
 
 	switch {
 	case err == nil:
 		rec.State = models.DTrackPushDone
-	case errors.As(err, new(skipError)):
-		rec.State, rec.Detail = models.DTrackPushSkipped, err.Error()
+	case errors.As(err, &skip):
+		rec.State, rec.Detail = models.DTrackPushSkipped, string(skip)
 	default:
 		p.log.Warnw("dependency-track: push failed", "repository_id", j.RepoID, "artifact", j.ArtifactID, "error", err)
 		rec.State, rec.Detail = models.DTrackPushFailed, failureDetail(err)
@@ -230,6 +259,53 @@ func (p *Pusher) process(ctx context.Context, j Job) {
 
 	// The run's context may be the reason it failed (shutdown): record regardless.
 	if err := p.db.UpsertDependencyTrackPush(context.WithoutCancel(ctx), rec); err != nil {
+		p.log.Warnw("dependency-track: recording push result failed", "repository_id", j.RepoID, "artifact", j.ArtifactID, "error", err)
+	}
+}
+
+// resolve reads the repository of j and, for a docker image named by its digest
+// (as scans and SBOMs name it), the tags that point to it.
+func (p *Pusher) resolve(ctx context.Context, j Job) (*models.Repository, []string, error) {
+	repo, err := p.db.GetRepositoryByID(ctx, j.RepoID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read repository: %w", err)
+	}
+
+	if repo == nil {
+		return nil, nil, SkipError("repository no longer exists")
+	}
+
+	if repo.Format != dockerFormat {
+		return repo, nil, nil
+	}
+
+	tags, err := p.src.ImageTags(ctx, repo, j.ArtifactID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read image tags: %w", err)
+	}
+
+	return repo, tags, nil
+}
+
+// pushTags schedules the push of every tag of the image j names by its digest,
+// so the image has one project per tag and none for the digest. A record the
+// digest already has (a manual push, or one of an older version) is closed.
+func (p *Pusher) pushTags(ctx context.Context, j Job, tags []string) {
+	for _, id := range tags {
+		// With the queue full the tag is pushed here: waiting for room could block
+		// every worker, as they are what empties the queue.
+		if tagJob := (Job{RepoID: j.RepoID, ArtifactID: id, Trigger: j.Trigger}); !p.Enqueue(tagJob) {
+			p.finish(ctx, tagJob)
+		}
+	}
+
+	rec, err := p.db.GetDependencyTrackPush(ctx, j.RepoID, j.ArtifactID)
+	if err == nil && rec != nil {
+		rec.State, rec.Detail = models.DTrackPushSkipped, "the image is pushed to the projects of its tags"
+		err = p.db.UpsertDependencyTrackPush(ctx, rec)
+	}
+
+	if err != nil {
 		p.log.Warnw("dependency-track: recording push result failed", "repository_id", j.RepoID, "artifact", j.ArtifactID, "error", err)
 	}
 }
@@ -277,23 +353,14 @@ func (p *Pusher) begin(ctx context.Context, j Job) (*models.DependencyTrackPush,
 	return rec, nil
 }
 
-func (p *Pusher) run(ctx context.Context, j Job, rec *models.DependencyTrackPush) error {
-	repo, err := p.db.GetRepositoryByID(ctx, j.RepoID)
-	if err != nil {
-		return fmt.Errorf("read repository: %w", err)
-	}
-
-	if repo == nil {
-		return skipError("repository no longer exists")
-	}
-
+func (p *Pusher) run(ctx context.Context, repo *models.Repository, j Job, rec *models.DependencyTrackPush) error {
 	eff, err := EffectiveFor(ctx, p.db, j.RepoID)
 	if err != nil {
 		return err
 	}
 
 	if !eff.Ready() {
-		return skipError("Dependency-Track is not enabled or not fully configured for this repository")
+		return SkipError("Dependency-Track is not enabled or not fully configured for this repository")
 	}
 
 	cl, err := NewClient(eff.BaseURL, eff.APIKey)
@@ -307,10 +374,15 @@ func (p *Pusher) run(ctx context.Context, j Job, rec *models.DependencyTrackPush
 	rec.ProjectVersion = Render(eff.ProjectVersion, DefaultProjectVersion, vars)
 
 	if rec.ProjectName == "" {
-		return skipError("the project name template renders empty for this artifact")
+		return SkipError("the project name template renders empty for this artifact")
 	}
 
-	if err := p.pushBOM(ctx, cl, repo, j, rec); err != nil {
+	digest, err := p.src.ImageDigest(ctx, repo, j.ArtifactID)
+	if err != nil {
+		return fmt.Errorf("resolve image: %w", err)
+	}
+
+	if err := p.pushBOM(ctx, cl, repo, j, digest, rec); err != nil {
 		return err
 	}
 
@@ -318,7 +390,7 @@ func (p *Pusher) run(ctx context.Context, j Job, rec *models.DependencyTrackPush
 		return nil
 	}
 
-	return p.pushVEX(ctx, cl, repo, j, rec)
+	return p.pushVEX(ctx, cl, repo, j, digest, rec)
 }
 
 func artifactNameVersion(artifactID string) (string, string) {
@@ -329,8 +401,10 @@ func artifactNameVersion(artifactID string) (string, string) {
 	return artifactID, ""
 }
 
-func (p *Pusher) pushBOM(ctx context.Context, cl *Client, repo *models.Repository, j Job, rec *models.DependencyTrackPush) error {
-	bom, components, err := p.src.BOM(ctx, repo, j.ArtifactID)
+func (p *Pusher) pushBOM(
+	ctx context.Context, cl *Client, repo *models.Repository, j Job, digest string, rec *models.DependencyTrackPush,
+) error {
+	bom, components, err := p.src.BOM(ctx, repo, j.ArtifactID, digest)
 	if err != nil {
 		return fmt.Errorf("build BOM: %w", err)
 	}
@@ -359,7 +433,9 @@ func (p *Pusher) pushBOM(ctx context.Context, cl *Client, repo *models.Repositor
 
 // pushVEX sends the admin's VEX decisions for the vulnerabilities
 // Dependency-Track itself found in the project, and counts the analyses it applied.
-func (p *Pusher) pushVEX(ctx context.Context, cl *Client, repo *models.Repository, j Job, rec *models.DependencyTrackPush) error {
+func (p *Pusher) pushVEX(
+	ctx context.Context, cl *Client, repo *models.Repository, j Job, digest string, rec *models.DependencyTrackPush,
+) error {
 	findings, err := cl.Findings(ctx, rec.ProjectUUID)
 	if err != nil {
 		return err
@@ -367,7 +443,7 @@ func (p *Pusher) pushVEX(ctx context.Context, cl *Client, repo *models.Repositor
 
 	known := newVulnIndex(findings)
 
-	doc, statements, err := p.src.VEX(ctx, repo, j.ArtifactID, sbom.VEXOptions{DecidedOnly: true, ResolveVuln: known.resolve})
+	doc, statements, err := p.src.VEX(ctx, repo, j.ArtifactID, digest, sbom.VEXOptions{DecidedOnly: true, ResolveVuln: known.resolve})
 	if err != nil {
 		return fmt.Errorf("build VEX: %w", err)
 	}
