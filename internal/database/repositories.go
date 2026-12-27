@@ -217,6 +217,7 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 			min_age_hours = $18, curation_mode = $19, honour_quay_expiry = $21, retain_cached_files = $22,
 			skip_metadata_only_findings = $23, upstream_urls = COALESCE($29::text[], '{}'),
 			allow_full_unpublish = CASE WHEN $31::boolean THEN $30 ELSE allow_full_unpublish END,
+			login_challenge = $32,
 			upstream_proxy_mode = CASE WHEN $28::boolean THEN $24 ELSE upstream_proxy_mode END,
 			upstream_proxy_url = CASE WHEN $28::boolean THEN $25 ELSE upstream_proxy_url END,
 			upstream_proxy_username = CASE WHEN $28::boolean THEN $26 ELSE upstream_proxy_username END,
@@ -255,6 +256,7 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 		repo.UpstreamURLs,
 		repo.AllowFullUnpublish,
 		w.allowFullUnpublish,
+		repo.LoginChallenge,
 	).Scan(&repo.UpstreamProxyMode, &repo.UpstreamProxyURL, &repo.UpstreamProxyUsername, &repo.UpstreamProxyPasswordEnc,
 		&repo.AllowFullUnpublish); err != nil {
 		return fmt.Errorf("failed to update repository: %w", err)
@@ -303,10 +305,10 @@ func (p *RepositoryStore) CreateRepository(ctx context.Context, repo *models.Rep
 			upstream_password_enc, cache_ttl_seconds, negative_cache_ttl_seconds, max_stale_seconds, min_age_hours, curation_mode,
 			blocked, project_id, trash_retention_days, immutable_releases, presign_downloads, allow_full_unpublish, merge_proxy_versions,
 			sign_packages, honour_quay_expiry, retain_cached_files, skip_metadata_only_findings, upstream_proxy_mode, upstream_proxy_url,
-			upstream_proxy_username, upstream_proxy_password_enc, upstream_urls)
+			upstream_proxy_username, upstream_proxy_password_enc, upstream_urls, login_challenge)
 			VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, NULLIF($6,''), NULLIF($7,''),
 			NULLIF($8,''), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24,
-			$25, $26, $27, $28, COALESCE($29::text[], '{}')) RETURNING id, created_at, updated_at`,
+			$25, $26, $27, $28, COALESCE($29::text[], '{}'), $30) RETURNING id, created_at, updated_at`,
 		repo.Name,
 		repo.Format,
 		repo.Description,
@@ -336,6 +338,7 @@ func (p *RepositoryStore) CreateRepository(ctx context.Context, repo *models.Rep
 		repo.UpstreamProxyUsername,
 		repo.UpstreamProxyPasswordEnc,
 		repo.UpstreamURLs,
+		repo.LoginChallenge,
 	).Scan(&repo.ID, &repo.CreatedAt, &repo.UpdatedAt)
 }
 

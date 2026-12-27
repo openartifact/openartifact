@@ -58,6 +58,8 @@ type Dispatcher struct {
 	proxy *proxy.Service
 	group *group.Handler
 	authz Authorizer
+	// baseURL is the explicit BASE_URL override (WithBaseURL).
+	baseURL string
 
 	// hosted serves a hosted repository of a format (by format name) from a
 	// router that takes the repository name as the "name" URL parameter and
@@ -86,6 +88,7 @@ func New(log *logger.Logger, db DispatcherStore, proxySvc *proxy.Service, authz 
 // none) for the origin of rewritten metadata such as npm tarball URLs; without
 // it the origin follows the request (see internal/publicurl).
 func (d *Dispatcher) WithBaseURL(baseURL string) *Dispatcher {
+	d.baseURL = baseURL
 	d.proxy.SetBaseURL(baseURL)
 	d.group.SetBaseURL(baseURL)
 
@@ -213,10 +216,7 @@ func (d *Dispatcher) Middleware(next http.Handler) http.Handler {
 				return
 			}
 
-			d.group.Serve(w, r, repo, tail, group.Backend{
-				Authorize:   d.authorize,
-				ServeMember: d.serveMember,
-			})
+			d.group.Serve(w, r, repo, tail, d.backend(r, repo))
 		default:
 			next.ServeHTTP(w, r)
 		}
@@ -326,14 +326,26 @@ func (d *Dispatcher) OCIMiddleware(next http.Handler) http.Handler {
 		case repotype.Proxy:
 			d.proxy.ServeOCI(w, r, repo, req)
 		case repotype.Group:
-			d.group.ServeOCI(w, r, repo, req, ocipath.Resource(rest, req.Name), group.Backend{
-				Authorize:   d.authorize,
-				ServeMember: d.serveMember,
-			})
+			d.group.ServeOCI(w, r, repo, req, ocipath.Resource(rest, req.Name), d.backend(r, repo))
 		default:
 			next.ServeHTTP(w, r)
 		}
 	})
+}
+
+// backend is what the group grp needs to answer r. An anonymous caller of a
+// group with login_challenge can be challenged; who the caller is comes from the
+// principal RBAC put in the context, never from the request's headers.
+func (d *Dispatcher) backend(r *http.Request, grp *models.Repository) group.Backend {
+	be := group.Backend{Authorize: d.authorize, ServeMember: d.serveMember}
+
+	if p := middleware.PrincipalFromContext(r.Context()); grp.LoginChallenge && p != nil && p.IsAnonymous {
+		be.Challenge = func(w http.ResponseWriter, r *http.Request) {
+			middleware.WriteUnauthorized(w, r, d.baseURL, "read", grp.Format)
+		}
+	}
+
+	return be
 }
 
 // serveDockerMember serves relPath ("<image>/manifests/<ref>", …) of a docker

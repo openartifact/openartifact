@@ -139,6 +139,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <span v-if="!isAdmin" class="block text-xs text-muted">{{ t('repos.settings.mergeProxyVersionsAdminOnly') }}</span>
         </span>
       </label>
+      <label v-if="form.type === 'group'" class="flex min-h-11 items-start gap-3 text-sm text-foreground">
+        <input v-model="form.loginChallenge" type="checkbox" class="mt-0.5 h-4 w-4 rounded accent-[rgb(var(--color-primary))]" />
+        <span>{{ t('repos.settings.loginChallenge') }}<span class="block text-xs text-muted">{{ t('repos.settings.loginChallengeHint') }}</span></span>
+      </label>
       <label v-if="mode === 'create' && canFederate" class="flex min-h-11 items-start gap-3 text-sm text-foreground">
         <input v-model="form.federated" type="checkbox" class="mt-0.5 h-4 w-4 rounded accent-[rgb(var(--color-primary))]" />
         <span>{{ t('federation.create.label') }}<span class="block text-xs text-muted">{{ t('federation.create.hint') }}</span></span>

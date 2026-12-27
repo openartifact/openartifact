@@ -492,6 +492,7 @@ oa repo update <name> [flags]
 | `--description` | `string` | Description |
 | `--honour-quay-expiry` | none | Hosted docker repositories: delete images once their quay.expires-after time has passed (--honour-quay-expiry=false to stop) |
 | `--immutable-releases` | none | Block deleting or overwriting released versions (--immutable-releases=false to allow) |
+| `--login-challenge` | none | Group repositories: answer anonymous requests for missing files with 401 when a member is not public (--login-challenge=false restores 404) |
 | `--merge-proxy-versions` | none | Group repositories, administrators only: merge proxy members' versions of names a hosted member holds (--merge-proxy-versions=false restores hosted-wins) |
 | `--public` | none | Public (--public=false to make private) |
 | `--sign-packages` | none | Hosted rpm repositories: sign uploaded RPMs with the active GPG key (--sign-packages=false to stop) |

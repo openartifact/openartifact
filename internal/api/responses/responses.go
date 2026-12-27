@@ -114,6 +114,9 @@ type RepositoryResponse struct {
 	// package name and proxy members' versions of it are hidden; true merges
 	// every member's versions.
 	MergeProxyVersions bool `json:"merge_proxy_versions"`
+	// LoginChallenge (groups only): an anonymous request that would get 404 gets
+	// 401 when a member is not readable anonymously.
+	LoginChallenge bool `json:"login_challenge"`
 	// MemberRepos (groups only) lists the member repositories by name in
 	// priority order (first hit wins). It is present, possibly empty, only for a
 	// caller who may manage the group's membership; absent means unknown.

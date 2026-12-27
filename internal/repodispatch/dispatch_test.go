@@ -104,6 +104,8 @@ type env struct {
 	router   http.Handler
 	upstream *int
 	nextHit  *bool
+	db       *fakeDB
+	oci      http.Handler
 }
 
 func newEnv(t *testing.T, authz Authorizer) *env {
@@ -180,7 +182,7 @@ func newEnv(t *testing.T, authz Authorizer) *env {
 		})
 	})
 
-	return &env{router: r, upstream: &upstreamHits, nextHit: &nextHit}
+	return &env{router: r, upstream: &upstreamHits, nextHit: &nextHit, db: db, oci: d.OCIMiddleware(http.NotFoundHandler())}
 }
 
 func (e *env) do(method, path string) *httptest.ResponseRecorder {

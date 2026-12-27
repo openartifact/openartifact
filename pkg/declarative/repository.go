@@ -137,6 +137,7 @@ func (repositoryKind) Schema() *Field {
 		"trash_retention_days":        {Type: TInt, Nullable: true, Min: 0, HasMin: true},
 		"immutable_releases":          repoBoolField(),
 		"merge_proxy_versions":        repoBoolField(),
+		"login_challenge":             repoBoolField(),
 		"sign_packages":               repoBoolField(),
 		"honour_quay_expiry":          repoBoolField(),
 		"allow_full_unpublish":        repoBoolField(),
@@ -263,7 +264,7 @@ func repoValidateType(o *Object, repoType, format string) []error {
 	}
 
 	if repoType != repoTypeGroup {
-		for _, k := range []string{"member_repos", "merge_proxy_versions", "deploy_target"} {
+		for _, k := range []string{"member_repos", "merge_proxy_versions", "login_challenge", "deploy_target"} {
 			if _, ok := o.Spec[k]; ok {
 				add("%s is only valid for group repositories", k)
 			}
@@ -519,6 +520,7 @@ type repoAPI struct {
 	TrashRetentionDays       *int     `json:"trash_retention_days"`
 	ImmutableReleases        bool     `json:"immutable_releases"`
 	MergeProxyVersions       bool     `json:"merge_proxy_versions"`
+	LoginChallenge           bool     `json:"login_challenge"`
 	DeployTarget             string   `json:"deploy_target"`
 	SignPackages             bool     `json:"sign_packages"`
 	HonourQuayExpiry         bool     `json:"honour_quay_expiry"`
@@ -619,6 +621,7 @@ func (r *repoAPI) spec() map[string]any {
 		s["skip_metadata_only_findings"] = r.SkipMetadataOnlyFindings
 	case repoTypeGroup:
 		s["merge_proxy_versions"] = r.MergeProxyVersions
+		s["login_challenge"] = r.LoginChallenge
 		s["deploy_target"] = r.DeployTarget
 	case repoTypeHosted:
 		if repotype.PackageSigning(r.Format) {

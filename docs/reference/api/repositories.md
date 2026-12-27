@@ -96,6 +96,7 @@ Create a new repository (admin only)
 | `format` | string | yes | One of: `ansible`, `apk`, `cargo`, `cocoapods`, `composer`, `conan`, `conda`, `cran`, `deb`, `docker`, `gitlfs`, `go`, `helm`, `huggingface`, `ivy`, `maven`, `nix`, `npm`, `nuget`, `p2`, `pacman`, `pub`, `pypi`, `raw`, `rpm`, `rubygems`, `sbt`, `swift`, `terraform`, `xbps`. |
 | `honour_quay_expiry` | boolean | no | Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed. |
 | `immutable_releases` | boolean | no | When true, deleting or overwriting a released version is refused with 409 (SNAPSHOT/pre-release versions stay mutable). An admin can override with ?force=true. |
+| `login_challenge` | boolean | no | Group repositories only (400 otherwise). Default false. true: an anonymous request that would get 404 gets 401 with the login challenge when a member is not readable anonymously. |
 | `max_stale_seconds` | integer | no | Seconds past a cached file's expiry during which it may still be served, with a Warning: 110 header, when the upstream is unreachable, times out or answers 5xx. 0 disables serve-stale; default 604800 (7 days); max 31536000. |
 | `member_repos` | array of string | no | For group repos: ordered member repository names (first hit wins). Members must be hosted or proxy repositories of the group's format; groups cannot be nested. |
 | `merge_proxy_versions` | boolean | no | Group repositories only, administrators only (403 otherwise). Default false: hosted members win a package name and proxy versions of the same name are hidden. true merges proxy versions into the group. |
@@ -2149,6 +2150,7 @@ Update repository configuration. Requires global admin, or the maintainer or own
 | `description` | string | no | - |
 | `honour_quay_expiry` | boolean | no | Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed. |
 | `immutable_releases` | boolean | no | When true, deleting or overwriting a released version is refused with 409 (SNAPSHOT/pre-release versions stay mutable). An admin can override with ?force=true. |
+| `login_challenge` | boolean | no | Group repositories only (400 otherwise). Absent leaves it unchanged. true: an anonymous request that would get 404 gets 401 with the login challenge when a member is not readable anonymously. |
 | `max_stale_seconds` | integer | no | Seconds past a cached file's expiry during which it may still be served, with a Warning: 110 header, when the upstream is unreachable, times out or answers 5xx. 0 disables serve-stale; default 604800 (7 days); max 31536000. |
 | `member_repos` | array of string | no | - |
 | `merge_proxy_versions` | boolean | no | Group repositories only, administrators only (403 otherwise). Absent leaves it unchanged. |

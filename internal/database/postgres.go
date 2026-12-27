@@ -233,7 +233,8 @@ const repoColumns = `id, name, format, description, COALESCE(public, false), COA
 	min_age_hours, retain_cached_files, skip_metadata_only_findings, upstream_proxy_mode, upstream_proxy_url,
 	upstream_proxy_username, upstream_proxy_password_enc, curation_mode, COALESCE(blocked, false), project_id,
 	presign_downloads, trash_retention_days,
-	immutable_releases, merge_proxy_versions, sign_packages, honour_quay_expiry, federated, deleted_at, COALESCE(deleted_by, ''),
+	immutable_releases, merge_proxy_versions, login_challenge, sign_packages, honour_quay_expiry, federated, deleted_at,
+	COALESCE(deleted_by, ''),
 	created_at, updated_at, deploy_target_id,
 	COALESCE((SELECT t.name FROM repositories t WHERE t.id = repositories.deploy_target_id AND t.deleted_at IS NULL), '')`
 
@@ -267,6 +268,7 @@ func repoScanDest(r *models.Repository) []any {
 		&r.TrashRetentionDays,
 		&r.ImmutableReleases,
 		&r.MergeProxyVersions,
+		&r.LoginChallenge,
 		&r.SignPackages,
 		&r.HonourQuayExpiry,
 		&r.Federated,

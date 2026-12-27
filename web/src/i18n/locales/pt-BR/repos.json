@@ -294,6 +294,8 @@
   "repos.settings.allowFullUnpublish": "Permitir despublicar em qualquer idade",
   "repos.settings.allowFullUnpublishHint": "O npm unpublish pode remover versões com mais de 72 horas. Os releases imutáveis continuam bloqueando.",
   "repos.settings.mergeProxyVersionsAdminOnly": "Somente administradores podem alterar esta configuração.",
+  "repos.settings.loginChallenge": "Pedir login a clientes anônimos",
+  "repos.settings.loginChallengeHint": "Responder 401 em vez de 404 a uma requisição anônima quando algum membro não é público. Assim, clientes como o Maven enviam suas credenciais. Deixe desativado se os clientes anônimos devem seguir para outro repositório: Maven e Go param em um 401.",
   "quota.noneHint": "Este repositório não tem limite de armazenamento. Defina uma cota para controlar quanto espaço ele pode usar.",
   "quota.unlimited": "Ilimitada",
   "quota.countUsage": "Quantidade de artefatos",

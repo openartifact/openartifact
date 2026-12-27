@@ -290,6 +290,8 @@
   "repos.settings.allowFullUnpublish": "経過時間に関係なく公開取り消しを許可",
   "repos.settings.allowFullUnpublishHint": "npm unpublish で公開から72時間を超えたバージョンも削除できます。不変リリースが有効な場合は引き続き拒否されます。",
   "repos.settings.mergeProxyVersionsAdminOnly": "この設定を変更できるのは管理者のみです。",
+  "repos.settings.loginChallenge": "匿名クライアントにログインを求める",
+  "repos.settings.loginChallengeHint": "公開されていないメンバーがある場合、匿名リクエストに 404 ではなく 401 を返します。これにより Maven などのクライアントは認証情報を送ります。匿名クライアントを別のリポジトリへ進ませたい場合はオフのままにしてください。Maven と Go は 401 で停止します。",
   "quota.noneHint": "このリポジトリにはストレージの上限がありません。クォータを設定すると、使用できる容量を制御できます。",
   "quota.unlimited": "無制限",
   "quota.countUsage": "アーティファクト数",

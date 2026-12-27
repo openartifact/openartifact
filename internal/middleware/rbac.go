@@ -513,46 +513,15 @@ func writeAccessDenied(
 	)
 
 	if principal.IsAnonymous {
-		if isRegistryPath(r.URL.Path) {
-			// The registry authenticates through its token service: docker and
-			// podman send credentials only for the schemes the ping announces,
-			// so a Basic challenge here stops an anonymous pull of a public
-			// repository with "no basic auth credentials". A Bearer challenge
-			// is one every client can answer, with credentials for the token
-			// endpoint or without. Basic credentials sent unprompted
-			// (curl, kaniko) are still honored; they are never offered.
-			w.Header().Add("WWW-Authenticate", registryChallenge(w, r, cfg, scope))
-		} else {
-			w.Header().Add("WWW-Authenticate", `Bearer realm="`+AuthRealm+`"`)
+		var format string
 
-			// Package managers (helm, maven, pip) only send credentials after a
-			// Basic challenge. Never challenge /api/ with Basic: browsers would
-			// pop a native login dialog over the SPA on every expired session.
-			if !strings.HasPrefix(r.URL.Path, "/api/") {
-				w.Header().Add("WWW-Authenticate", `Basic realm="`+AuthRealm+`"`)
-			}
-		}
-
-		// git-lfs reads the credential challenge of its own header first.
-		if strings.HasPrefix(r.URL.Path, "/repos/gitlfs/") {
-			w.Header().Add("Lfs-Authenticate", `Basic realm="`+AuthRealm+`"`)
-		}
-
-		// Cargo only sends its token after a challenge naming its login page
-		// (RFC 3139 auth-required flow).
 		if scope.repoName != "" {
-			if repo, err := db.GetRepositoryByName(r.Context(), scope.repoName); err == nil && repo != nil && repo.Format == "cargo" {
-				w.Header().Add("WWW-Authenticate", `Cargo login_url="`+publicurl.Resolve(w, r, cfg.ClientBaseURL)+`/login"`)
+			if repo, err := db.GetRepositoryByName(r.Context(), scope.repoName); err == nil && repo != nil {
+				format = repo.Format
 			}
 		}
 
-		if isRegistryPath(r.URL.Path) {
-			ocipath.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
-
-			return
-		}
-
-		httpx.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
+		WriteUnauthorized(w, r, cfg.ClientBaseURL, scope.action, format)
 
 		return
 	}
@@ -562,6 +531,51 @@ func writeAccessDenied(
 		"action": scope.action,
 		"path":   scope.artifactPath,
 	})
+}
+
+// WriteUnauthorized answers an anonymous request with the 401 and the login
+// challenge of its route. action is what the request needs ("read", "write" or
+// "delete"), format the format of the repository it names ("" for none), and
+// clientBaseURL the explicit BASE_URL override.
+func WriteUnauthorized(w http.ResponseWriter, r *http.Request, clientBaseURL, action, format string) {
+	if isRegistryPath(r.URL.Path) {
+		// The registry authenticates through its token service: docker and
+		// podman send credentials only for the schemes the ping announces,
+		// so a Basic challenge here stops an anonymous pull of a public
+		// repository with "no basic auth credentials". A Bearer challenge
+		// is one every client can answer, with credentials for the token
+		// endpoint or without. Basic credentials sent unprompted
+		// (curl, kaniko) are still honored; they are never offered.
+		w.Header().Add("WWW-Authenticate", registryChallenge(w, r, clientBaseURL, action))
+	} else {
+		w.Header().Add("WWW-Authenticate", `Bearer realm="`+AuthRealm+`"`)
+
+		// Package managers (helm, maven, pip) only send credentials after a
+		// Basic challenge. Never challenge /api/ with Basic: browsers would
+		// pop a native login dialog over the SPA on every expired session.
+		if !strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Add("WWW-Authenticate", `Basic realm="`+AuthRealm+`"`)
+		}
+	}
+
+	// git-lfs reads the credential challenge of its own header first.
+	if strings.HasPrefix(r.URL.Path, "/repos/gitlfs/") {
+		w.Header().Add("Lfs-Authenticate", `Basic realm="`+AuthRealm+`"`)
+	}
+
+	// Cargo only sends its token after a challenge naming its login page
+	// (RFC 3139 auth-required flow).
+	if format == "cargo" {
+		w.Header().Add("WWW-Authenticate", `Cargo login_url="`+publicurl.Resolve(w, r, clientBaseURL)+`/login"`)
+	}
+
+	if isRegistryPath(r.URL.Path) {
+		ocipath.WriteError(w, http.StatusUnauthorized, "UNAUTHORIZED", "authentication required")
+
+		return
+	}
+
+	httpx.WriteJSON(w, http.StatusUnauthorized, map[string]string{"error": "unauthorized"})
 }
 
 // isRegistryPath reports whether urlPath is under the registry API.
@@ -574,16 +588,16 @@ func isRegistryPath(urlPath string) bool {
 // the request's origin unless BASE_URL overrides it), the service, and for a
 // request that names a repository or the catalog the scope the client must ask
 // the token service for.
-func registryChallenge(w http.ResponseWriter, r *http.Request, cfg RBACConfig, scope routeScope) string {
+func registryChallenge(w http.ResponseWriter, r *http.Request, clientBaseURL, action string) string {
 	var b strings.Builder
 
 	b.WriteString(`Bearer realm="`)
-	b.WriteString(challengeParam(publicurl.Resolve(w, r, cfg.ClientBaseURL) + RegistryTokenPath))
+	b.WriteString(challengeParam(publicurl.Resolve(w, r, clientBaseURL) + RegistryTokenPath))
 	b.WriteString(`",service="`)
 	b.WriteString(auth.RegistryService)
 	b.WriteByte('"')
 
-	if need := registryScope(r.URL.Path, scope.action); need != "" {
+	if need := registryScope(r.URL.Path, action); need != "" {
 		b.WriteString(`,scope="`)
 		b.WriteString(challengeParam(need))
 		b.WriteByte('"')
