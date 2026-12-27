@@ -7,8 +7,11 @@ package proxy
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	pkgmaven "github.com/openartifact/openartifact/pkg/maven"
@@ -23,6 +26,86 @@ func mavenMetadataKey(pkg string) (string, bool) {
 	dir, ok := pkgmaven.PackageDir(pkg)
 
 	return dir + "/maven-metadata.xml", ok
+}
+
+// mavenListedPackage is the package ("group:artifact") whose versions the
+// maven-metadata.xml at doc lists; ok is false for the document of a SNAPSHOT
+// version and for a path too short to name an artifact.
+func mavenListedPackage(doc string) (string, bool) {
+	dir := path.Dir(doc)
+
+	groupDir, artifact := path.Split(dir)
+	if groupDir == "" || strings.HasSuffix(artifact, "-SNAPSHOT") {
+		return "", false
+	}
+
+	return strings.ReplaceAll(strings.TrimSuffix(groupDir, "/"), "/", ".") + ":" + artifact, true
+}
+
+// serveMaven is Hooks.Serve: everything is the upstream's own file, except the
+// artifact-level maven-metadata.xml of a repository with curation on. That one
+// is rendered without the versions the rules hold back, whose files are refused,
+// and its checksum files are computed from the rendering. The .asc signature
+// stays the upstream's.
+func (s *Service) serveMaven(w http.ResponseWriter, r *http.Request, repo *models.Repository, rel string) {
+	key, _ := CleanPath(rel)
+
+	doc, suffix, isMetadata := pkgmaven.SplitMetadataPath(key)
+
+	pkg, listed := mavenListedPackage(doc)
+	if !isMetadata || !listed {
+		s.serveMirrored(w, r, repo, rel)
+		return
+	}
+
+	g, err := s.gateFor(r.Context(), repo, time.Now())
+	if err != nil {
+		s.writeResolveError(w, r, err)
+		return
+	}
+
+	if !g.Set.Active() {
+		s.serveMirrored(w, r, repo, rel)
+		return
+	}
+
+	s.serveRendered(w, r, repo, renderedDoc{
+		key: doc, limit: maxMavenMetadataBytes, what: "maven metadata",
+		quarantine: true,
+		etag:       func(blobKey string) string { return `"` + blobKey + "-" + g.Stamp() + suffix + `"` },
+		render: func(body []byte, _ *resolution) ([]byte, string, error) {
+			out, err := dropHeldMaven(body, pkg, g)
+			if err != nil || suffix == "" {
+				return out, "application/xml", err
+			}
+
+			return []byte(pkgmaven.Checksum(suffix, out) + "  " + path.Base(doc) + "\n"), "text/plain", nil
+		},
+	})
+}
+
+// dropHeldMaven is the maven-metadata.xml body without the versions of pkg the
+// gate holds back: the same bytes when it holds none, errNotFound when nothing
+// is left to list.
+func dropHeldMaven(body []byte, pkg string, g versionGate) ([]byte, error) {
+	meta, err := pkgmaven.ParseMetadata(body)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errUnusableDoc, err)
+	}
+
+	changed := meta.DropVersions(func(version string) bool {
+		hidden, _ := g.Hidden(pkg, version, time.Time{})
+		return hidden
+	})
+
+	switch {
+	case !changed:
+		return body, nil
+	case (meta.Versioning == nil || len(meta.Versioning.Versions) == 0) && len(meta.Plugins) == 0:
+		return nil, errNotFound
+	}
+
+	return meta.Marshal() //nolint:wrapcheck // caller logs
 }
 
 // mavenVersions is Hooks.Versions: the versions the cached artifact-level

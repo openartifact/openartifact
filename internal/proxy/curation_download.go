@@ -26,7 +26,7 @@ import (
 // Serve. The ones below mirror the upstream byte for byte: their package files
 // are refused here, before the cache is read (a rule added after a file was
 // cached applies at once), and the indexes that list those packages are served
-// as the upstream has them. A blocked package therefore stays listed in apt,
+// as the upstream has them, except the version list of Maven (serveMaven). A blocked package therefore stays listed in apt,
 // dnf, apk and pacman indexes but its file answers 403 with the reason. Only
 // files of exactly one package version are gated: indexes, metadata, checksum
 // and signature files pass untouched. Each parser below names what it gates.

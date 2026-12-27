@@ -295,8 +295,8 @@ Coverage differs by format:
 
 | Formats | Metadata | Download |
 |---|---|---|
-| npm, pypi, composer, helm, nuget, rubygems, go, cargo, conda, ansible, pub | Blocked versions are left out of what the proxy renders | `403`, also for cached files |
-| maven, ivy, sbt, deb, rpm, apk, pacman, conan | Served as the upstream has them: a client may still list a blocked package | `403`, also for cached files |
+| npm, pypi, composer, helm, nuget, rubygems, go, cargo, conda, ansible, pub, maven | Blocked versions are left out of what the proxy renders | `403`, also for cached files |
+| ivy, sbt, deb, rpm, apk, pacman, conan | Served as the upstream has them: a client may still list a blocked package | `403`, also for cached files |
 | docker | Tag lists pass through | Manifests: `403 DENIED`; blobs addressed by digest are not gated |
 | huggingface | A blocked revision answers `403` | `403` |
 | cocoapods | Blocked versions are left out of the shards; the podspec answers `403` | `403`, also for cached files |

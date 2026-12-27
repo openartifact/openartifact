@@ -14,7 +14,7 @@ import (
 )
 
 // Checksum returns the hex digest of data for one Maven checksum file suffix
-// (".md5", ".sha1" or ".sha512"), hashing with that algorithm only. Any other
+// (".md5", ".sha1", ".sha256" or ".sha512"), hashing with that algorithm only. Any other
 // suffix returns "".
 func Checksum(suffix string, data []byte) string {
 	switch suffix {
@@ -24,6 +24,10 @@ func Checksum(suffix string, data []byte) string {
 		return hex.EncodeToString(sum[:])
 	case ".sha1":
 		sum := sha1.Sum(data) //nolint:gosec // required by protocol specification
+
+		return hex.EncodeToString(sum[:])
+	case ".sha256":
+		sum := sha256.Sum256(data)
 
 		return hex.EncodeToString(sum[:])
 	case ".sha512":

@@ -65,7 +65,7 @@ var dlLayouts = []dlLayout{ //nolint:gochecknoglobals // test table
 		},
 		allowed: []string{"org/acme/lib/2.0/lib-2.0.jar", "org/acme/lib/2.0/lib-2.0.pom"},
 		neutral: []string{
-			"org/acme/lib/maven-metadata.xml", "org/acme/lib/1.0/lib-1.0.jar.sha1", "org/acme/lib/1.0/lib-1.0.jar.asc",
+			"org/acme/lib/1.0-SNAPSHOT/maven-metadata.xml", "org/acme/lib/1.0/lib-1.0.jar.sha1", "org/acme/lib/1.0/lib-1.0.jar.asc",
 		},
 		stranger: "org/acme/other/1.0/other-1.0.jar",
 	},

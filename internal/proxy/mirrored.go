@@ -11,8 +11,8 @@ import (
 	pkgmaven "github.com/openartifact/openartifact/pkg/maven"
 )
 
-// The formats below mirror an upstream by path: no Serve hook, so the generic
-// resolve and serveResolved pipeline answers them (proxy.go).
+// The formats below mirror an upstream by path (Service.serveMirrored). Only
+// Maven has a Serve hook, for the version list of a curated repository.
 
 // mavenSidecarExts are the checksum and signature files published next to a
 // Maven file; each is immutable exactly when the file it belongs to is.
@@ -58,6 +58,7 @@ var DebHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 
 // MavenHooks is the proxy hooks of the maven format.
 var MavenHooks = Hooks{ //nolint:gochecknoglobals // format hook table
+	Serve:       (*Service).serveMaven,
 	Immutable:   mavenImmutable,
 	IsMetadata:  func(key string) bool { return strings.HasPrefix(keyName(key), "maven-metadata") },
 	PackageExts: []string{".jar", ".pom", ".zip", ".war", ".ear", ".aar", ".module", ".gz"},

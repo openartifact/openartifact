@@ -419,6 +419,12 @@ func (s *Service) Serve(w http.ResponseWriter, r *http.Request, repo *models.Rep
 		return
 	}
 
+	s.serveMirrored(w, r, repo, relPath)
+}
+
+// serveMirrored answers a request with the upstream file of the same path,
+// through the cache.
+func (s *Service) serveMirrored(w http.ResponseWriter, r *http.Request, repo *models.Repository, relPath string) {
 	key, ok := CleanPath(relPath)
 	if !ok {
 		http.NotFound(w, r)

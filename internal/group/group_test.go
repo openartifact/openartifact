@@ -314,23 +314,6 @@ func TestServe_MavenArtifactsUseFirstHitNotMerge(t *testing.T) {
 	}
 }
 
-func TestMavenMetadataPath(t *testing.T) {
-	cases := map[string]bool{
-		"g/a/maven-metadata.xml":        true,
-		"g/a/maven-metadata.xml.sha1":   true,
-		"g/a/maven-metadata.xml.sha512": true,
-		"g/a/maven-metadata.xml.asc":    false,
-		"g/a/1.0/a-1.0.jar":             false,
-		"g/a/other-maven-metadata.xml":  false,
-	}
-
-	for p, want := range cases {
-		if _, _, ok := mavenMetadataPath(p); ok != want {
-			t.Errorf("mavenMetadataPath(%q) = %v, want %v", p, ok, want)
-		}
-	}
-}
-
 func TestServe_HitIsNotSniffableAsHTML(t *testing.T) {
 	f := newFixture(t, "raw", member("a", "raw", "hosted"))
 	f.set("a", "x.html", 200, "<script>alert(1)</script>")

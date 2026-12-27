@@ -28,3 +28,24 @@ func TestPackageDir(t *testing.T) {
 		})
 	}
 }
+
+func TestSplitMetadataPath(t *testing.T) {
+	for _, tt := range []struct {
+		name, in, doc, suffix string
+	}{
+		{"document", "g/a/maven-metadata.xml", "g/a/maven-metadata.xml", ""},
+		{"leading slash", "/g/a/maven-metadata.xml", "g/a/maven-metadata.xml", ""},
+		{"sha1", "g/a/maven-metadata.xml.sha1", "g/a/maven-metadata.xml", ".sha1"},
+		{"sha512", "g/a/maven-metadata.xml.sha512", "g/a/maven-metadata.xml", ".sha512"},
+		{"signature", "g/a/maven-metadata.xml.asc", "", ""},
+		{"artifact", "g/a/1.0/a-1.0.jar", "", ""},
+		{"similar name", "g/a/other-maven-metadata.xml", "", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			doc, suffix, ok := SplitMetadataPath(tt.in)
+			if ok != (tt.doc != "") || doc != tt.doc || suffix != tt.suffix {
+				t.Errorf("SplitMetadataPath(%q) = %q, %q, %v", tt.in, doc, suffix, ok)
+			}
+		})
+	}
+}

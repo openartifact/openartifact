@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: b20365d6723e7ca127de7b746f46f74af49db30927bb3621abfe07aa1e9151e1 -->
+<!-- English source sha256: 8cefe4ff4aab204588cc8d0ab2a0cd12c70eaa72048e1a4ed360745ad7525361 -->
 
 # Maven
 
@@ -134,8 +134,9 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 
 - 规则把制品命名为 `group:artifact`,版本按版本目录所显示的写。
 - 被阻止版本的文件返回 `403` 并附带原因,即使已被缓存也一样。这涵盖 `.jar`、`.pom`、`.module`、classifier 文件和归档。
-- `maven-metadata.xml` 仍然列出被阻止的版本。
-- 校验和与签名文件不受管控。
+- 制品的 `maven-metadata.xml` 不列出被阻止的版本,所以版本范围、Gradle 动态版本和更新工具会选择允许的版本。`latest` 和 `release` 指向允许的版本时保持不变。否则 `latest` 移到剩下的最新版本,`release` 移到剩下的最新非快照版本。`.md5`、`.sha1`、`.sha256` 和 `.sha512` 文件与所提供的文档一致。没有版本剩下时应答 `404`。
+- `-SNAPSHOT` 版本的 `maven-metadata.xml` 按上游原样提供。
+- 制品的校验和与签名文件不受管控。
 
 ## 组合
 
