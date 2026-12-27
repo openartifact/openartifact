@@ -31659,7 +31659,7 @@
           {
             "name": "image",
             "in": "query",
-            "description": "Image name inside the repository",
+            "description": "Image name inside the repository; empty for the default image (pushed as `<repo>:<tag>`). Without the parameter every image matches",
             "schema": {
               "type": "string"
             }
@@ -31749,9 +31749,19 @@
             }
           },
           {
+            "name": "subject",
+            "in": "query",
+            "required": false,
+            "description": "Image manifest digest (sha256:<64 hex>) the statement is about, for an attachment indexed under several",
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            }
+          },
+          {
             "name": "image",
             "in": "query",
-            "description": "Image name inside the repository",
+            "description": "Image name inside the repository; empty for the default image (pushed as `<repo>:<tag>`). Without the parameter every image matches",
             "schema": {
               "type": "string"
             }
@@ -31804,7 +31814,7 @@
     "/api/v1/repositories/{name}/attestations/reverify": {
       "post": {
         "summary": "Verify the attestations of an image again",
-        "description": "Re-reads the cosign tags (.sig, .att, .sbom) and the referrers of the image digest and judges them against the current trust configuration; without `subject` every indexed image of the repository is re-verified. With `subject` and `image` it also re-indexes an image whose rows are gone. Needs manage, or maintainer/owner of the repository's project.",
+        "description": "Re-reads the cosign tags (.sig, .att, .sbom) and the referrers of the image digest and judges them against the current trust configuration; without `subject` every indexed image of the repository is re-verified, or only the one `image` names. With `subject` and `image` it also re-indexes an image whose rows are gone. Needs manage, or maintainer/owner of the repository's project.",
         "tags": [
           "Repositories",
           "Attestations"
@@ -31831,7 +31841,7 @@
           {
             "name": "image",
             "in": "query",
-            "description": "Image name inside the repository",
+            "description": "Image name inside the repository; empty for the default image (pushed as `<repo>:<tag>`). Without the parameter every image matches",
             "schema": {
               "type": "string"
             }

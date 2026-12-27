@@ -90,18 +90,19 @@ SELECT a.id, a.repository_id, a.image, a.subject_digest, a.attestation_digest, a
 FROM oci_attestations a
 JOIN docker_manifests m ON m.id = a.manifest_id
 WHERE a.repository_id = $1::uuid AND a.subject_digest = $2::text
-  AND ($3::text = '' OR a.image = $3::text)
+  AND ($3::text IS NULL OR a.image = $3::text)
   AND m.deleted_at IS NULL
 ORDER BY a.created_at, a.attestation_digest
 `
 
 type ListOCIAttestationsParams struct {
-	RepositoryID  string `db:"repository_id" json:"repository_id"`
-	SubjectDigest string `db:"subject_digest" json:"subject_digest"`
-	Image         string `db:"image" json:"image"`
+	RepositoryID  string  `db:"repository_id" json:"repository_id"`
+	SubjectDigest string  `db:"subject_digest" json:"subject_digest"`
+	Image         *string `db:"image" json:"image"`
 }
 
-// The attestations of one subject digest (of one image when image is set),
+// The attestations of one subject digest (of one image when image is not
+// NULL; the default image has an empty name),
 // carried by manifests that are not in the trash.
 func (q *Queries) ListOCIAttestations(ctx context.Context, arg ListOCIAttestationsParams) ([]OciAttestation, error) {
 	rows, err := q.db.Query(ctx, listOCIAttestations, arg.RepositoryID, arg.SubjectDigest, arg.Image)

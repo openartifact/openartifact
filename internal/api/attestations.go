@@ -7,6 +7,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -52,6 +53,18 @@ func (h *OCIAttestationsHandler) RegisterAuthed(r chi.Router) {
 	r.Put("/api/v1/repositories/{name}/attestation-trust", h.handleSetTrust)
 }
 
+// imageParam is the image a request names: nil without the parameter (any
+// image), "" for the default image, which has no name inside the repository.
+func imageParam(q url.Values) *string {
+	if !q.Has("image") {
+		return nil
+	}
+
+	image := q.Get("image")
+
+	return &image
+}
+
 func attestationToMap(a *models.OCIAttestation) map[string]any {
 	return map[string]any{
 		"digest":          a.AttestationDigest,
@@ -81,7 +94,7 @@ func (h *OCIAttestationsHandler) handleList(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	rows, err := h.svc.List(r.Context(), repo.ID, subject, q.Get("image"))
+	rows, err := h.svc.List(r.Context(), repo.ID, subject, imageParam(q))
 	if err != nil {
 		h.dbError(w, "list attestations: db error", err)
 		return
@@ -90,7 +103,9 @@ func (h *OCIAttestationsHandler) handleList(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]any{"attestations": mapList(rows, attestationToMap)})
 }
 
-// handleGet answers the in-toto statement of an attachment, decoded.
+// handleGet answers the in-toto statement of an attachment, decoded. One
+// attachment can be indexed for several images and subjects: image and subject
+// choose the one the statement is about.
 func (h *OCIAttestationsHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 	repo, ok := h.loadRepo(w, r, "get attestation")
 	if !ok {
@@ -103,18 +118,26 @@ func (h *OCIAttestationsHandler) handleGet(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	q := r.URL.Query()
+
+	subject := q.Get("subject")
+	if subject != "" && !sha256DigestRe.MatchString(subject) {
+		writeError(w, http.StatusBadRequest, "validation_failed", "subject must be an image digest (sha256:<64 hex>)")
+		return
+	}
+
 	rows, err := h.svc.Lookup(r.Context(), repo.ID, digest)
 	if err != nil {
 		h.dbError(w, "get attestation: db error", err)
 		return
 	}
 
-	image := r.URL.Query().Get("image")
+	image := imageParam(q)
 
 	var row *models.OCIAttestation
 
 	for _, c := range rows {
-		if image == "" || c.Image == image {
+		if (image == nil || c.Image == *image) && (subject == "" || c.SubjectDigest == subject) {
 			row = c
 			break
 		}
@@ -160,7 +183,7 @@ func (h *OCIAttestationsHandler) handleReverify(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	n, err := h.svc.Reverify(r.Context(), repo.ID, subject, q.Get("image"))
+	n, err := h.svc.Reverify(r.Context(), repo.ID, subject, imageParam(q))
 	if err != nil {
 		h.dbError(w, "reverify attestations", err)
 		return

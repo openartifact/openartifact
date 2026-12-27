@@ -72,7 +72,7 @@ export function useImageAttestations(source: Source) {
     statementError.value = ''
     statementLoading.value = true
     try {
-      const res = await getAttestationStatement(source.repo(), row.digest, source.image())
+      const res = await getAttestationStatement(source.repo(), row.digest, row.subject, row.image)
       if (mine === statementGeneration) statement.value = JSON.stringify(res, null, 2)
     } catch (err) {
       if (mine === statementGeneration) statementError.value = err instanceof Error ? err.message : t('artifact.attestations.statementFailed')

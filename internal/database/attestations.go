@@ -96,8 +96,11 @@ func (p *AttestationStore) GetOCIAttestationFirstSeen(
 }
 
 // ListOCIAttestations lists the attachments of a subject digest carried by
-// manifests that are not in the trash, of one image when image is not empty.
-func (p *AttestationStore) ListOCIAttestations(ctx context.Context, repoID, subject, image string) ([]*models.OCIAttestation, error) {
+// manifests that are not in the trash, of one image when image is not nil (the
+// default image has an empty name).
+func (p *AttestationStore) ListOCIAttestations(
+	ctx context.Context, repoID, subject string, image *string,
+) ([]*models.OCIAttestation, error) {
 	rows, err := p.q.ListOCIAttestations(ctx, dbsqlc.ListOCIAttestationsParams{
 		RepositoryID: repoID, SubjectDigest: subject, Image: image,
 	})

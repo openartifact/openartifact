@@ -48,7 +48,7 @@ var (
 type Store interface {
 	UpsertOCIAttestation(ctx context.Context, a *models.OCIAttestation) error
 	GetOCIAttestationFirstSeen(ctx context.Context, repoID, image, subject, attestationDigest string) (time.Time, bool, error)
-	ListOCIAttestations(ctx context.Context, repoID, subject, image string) ([]*models.OCIAttestation, error)
+	ListOCIAttestations(ctx context.Context, repoID, subject string, image *string) ([]*models.OCIAttestation, error)
 	ListOCIAttestationsByDigest(ctx context.Context, repoID, attestationDigest string) ([]*models.OCIAttestation, error)
 	ListOCIAttestationsPage(ctx context.Context, repoID, afterID string, limit int) ([]*models.OCIAttestation, error)
 	HasVerifiedOCIAttestation(ctx context.Context, repoID, subject string, predicateTypes []string) (bool, error)
@@ -151,8 +151,9 @@ func (s *Service) SetTrustConfig(ctx context.Context, repoID string, cfg *TrustC
 	return nil
 }
 
-// List returns the attestations of a subject digest, optionally of one image only.
-func (s *Service) List(ctx context.Context, repoID, subject, image string) ([]*models.OCIAttestation, error) {
+// List returns the attestations of a subject digest, of one image when image is
+// not nil. The default image has an empty name.
+func (s *Service) List(ctx context.Context, repoID, subject string, image *string) ([]*models.OCIAttestation, error) {
 	rows, err := s.db.ListOCIAttestations(ctx, repoID, subject, image)
 	if err != nil {
 		return nil, fmt.Errorf("list attestations: %w", err)

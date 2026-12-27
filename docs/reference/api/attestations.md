@@ -71,7 +71,7 @@ Lists the signatures, attestations (SLSA provenance and others) and SBOMs indexe
 |---|---|---|---|---|
 | `name` | path | string | yes | - |
 | `subject` | query | string | yes | Image manifest digest (sha256:`<64 hex>`). Pattern: `^sha256:[a-f0-9]{64}$`. |
-| `image` | query | string | no | Image name inside the repository |
+| `image` | query | string | no | Image name inside the repository; empty for the default image (pushed as `<repo>:<tag>`). Without the parameter every image matches |
 
 **Responses**
 
@@ -92,7 +92,7 @@ Fields of the `200` response (`application/json`):
 
 Verify the attestations of an image again
 
-Re-reads the cosign tags (.sig, .att, .sbom) and the referrers of the image digest and judges them against the current trust configuration; without `subject` every indexed image of the repository is re-verified. With `subject` and `image` it also re-indexes an image whose rows are gone. Needs manage, or maintainer/owner of the repository's project.
+Re-reads the cosign tags (.sig, .att, .sbom) and the referrers of the image digest and judges them against the current trust configuration; without `subject` every indexed image of the repository is re-verified, or only the one `image` names. With `subject` and `image` it also re-indexes an image whose rows are gone. Needs manage, or maintainer/owner of the repository's project.
 
 **Parameters**
 
@@ -100,7 +100,7 @@ Re-reads the cosign tags (.sig, .att, .sbom) and the referrers of the image dige
 |---|---|---|---|---|
 | `name` | path | string | yes | - |
 | `subject` | query | string | no | Image manifest digest (sha256:`<64 hex>`). Pattern: `^sha256:[a-f0-9]{64}$`. |
-| `image` | query | string | no | Image name inside the repository |
+| `image` | query | string | no | Image name inside the repository; empty for the default image (pushed as `<repo>:<tag>`). Without the parameter every image matches |
 
 **Responses**
 
@@ -131,7 +131,8 @@ Returns the decoded in-toto statement of an indexed attachment (an SBOM or signa
 |---|---|---|---|---|
 | `name` | path | string | yes | - |
 | `digest` | path | string | yes | Attestation digest as listed (sha256:`<64 hex>`) |
-| `image` | query | string | no | Image name inside the repository |
+| `subject` | query | string | no | Image manifest digest (sha256:`<64 hex>`) the statement is about, for an attachment indexed under several. Pattern: `^sha256:[a-f0-9]{64}$`. |
+| `image` | query | string | no | Image name inside the repository; empty for the default image (pushed as `<repo>:<tag>`). Without the parameter every image matches |
 
 **Responses**
 

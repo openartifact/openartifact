@@ -57,7 +57,7 @@ func (a *app) attachImageSBOMs(handler *api.VulnHandler) {
 type attestationSummaries struct{ svc *attestation.Service }
 
 func (s attestationSummaries) AttestationSummary(ctx context.Context, repoID, subject string) (api.AttestationSummary, error) {
-	rows, err := s.svc.List(ctx, repoID, subject, "")
+	rows, err := s.svc.List(ctx, repoID, subject, nil)
 	if err != nil {
 		return api.AttestationSummary{}, err //nolint:wrapcheck // the gate names the check
 	}

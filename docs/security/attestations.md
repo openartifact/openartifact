@@ -62,6 +62,16 @@ curl -H "Authorization: Bearer $OA_TOKEN" \
 
 Each entry has `kind` (`signature`, `attestation` or `sbom`), `predicate_type`, `signer_identity`, `issuer`, `verified`, `verify_error` and `created_at`. Fetch the decoded in-toto statement of one with `GET .../attestations/{digest}`. The `oa attestations` command prints the same list.
 
+Two images of a repository can have the same digest, for example `konflux:1.0` and `konflux/app:1.0` pushed from one build. Add `image` to choose one:
+
+| Query | Attachments of |
+|---|---|
+| no `image` | every image with the digest |
+| `image=app` | the image `app` |
+| `image=` | the default image, pushed without an image name (`konflux:1.0`) |
+
+`reverify` and the statement request read `image` the same way. The statement request also accepts `subject`, for an attachment that belongs to several digests.
+
 In the web UI the image detail page shows the attachments with a verified badge, the signer and the predicate.
 
 ## Verify again after you change the trust
