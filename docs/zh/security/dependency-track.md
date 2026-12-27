@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 7eccbf39e12087b7c2faa3d3965d3ebc722fa8d81eee7d5a87a5e74abe6a47d9 -->
+<!-- English source sha256: 7ee5ce9f7a8b8a896999d27bc525996d7a1f0d60c093a67805c3ea4098379325 -->
 
 # Dependency-Track
 
@@ -31,6 +31,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 5. 再次读取发现项,统计有多少条带分析:那就是 UI 和 API 中显示的 `vex_applied` 数字。
 
 推送在后台排队,按制品去重(连续多次上传或扫描合并成一次推送;一次推送运行期间到达的请求会在它之后再触发一次),并且从不拖延上传。每个制品最后一次推送的结果(`queued`、`running`、`done`、`skipped`、`failed`,带一个经过净化的原因、DT 项目和计数)被保留,并显示在 Dependency-Track 设置中,以及通过 `GET /api/v1/repositories/{name}/dependency-track/pushes` 或 `oa dtrack pushes REPO`。
+
+### 容器镜像
+
+docker 镜像推送时使用它自己的 SBOM 中的软件包,即为其 manifest digest [接收](sbom.md#容器镜像-sbom)的那份(SPDX 或 CycloneDX)。没有 SBOM 时,使用镜像的 `dependencies` 属性。
+
+- **每个标签一个项目。** SBOM 和扫描属于 manifest digest,因此它们会推送指向该 digest 的每个标签。没有标签的 digest 有自己的项目。
+- **没有 SBOM 就没有项目。** 推送记为 `skipped`,原因是 `the image has no SBOM`。SBOM 之后到达时,镜像会再次推送。已存在的项目保持不变。
+- **上传时不推送**:cosign 标签(`sha256-<hex>.sig`、`.att`、`.sbom`)以及按 digest 上传的 manifest,例如证明和多平台镜像的各个平台。
+
+对于多平台镜像,请把 SBOM 附加到标签指向的索引上。附加到某个平台的 SBOM 会推送到该平台 digest 的项目。
 
 ### VEX 如何匹配
 

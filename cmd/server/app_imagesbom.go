@@ -9,6 +9,7 @@ import (
 
 	"github.com/openartifact/openartifact/internal/api"
 	"github.com/openartifact/openartifact/internal/attestation"
+	"github.com/openartifact/openartifact/internal/dtrack"
 	formatdocker "github.com/openartifact/openartifact/internal/format/docker"
 	"github.com/openartifact/openartifact/internal/imagesbom"
 )
@@ -36,8 +37,8 @@ func (a *app) imageSBOMHook() formatdocker.ManifestPutHook {
 }
 
 // attachImageSBOMs lets the vulnerability handler scan and evaluate the
-// ingested SBOMs of images, scan an image when an SBOM arrives, and report the
-// attestations of an image in the digest gate.
+// ingested SBOMs of images, push an image to Dependency-Track and scan it when an
+// SBOM arrives, and report the attestations of an image in the digest gate.
 func (a *app) attachImageSBOMs(handler *api.VulnHandler) {
 	handler.WithImages(imagesbom.NewReader(a.db, a.store.blobs)).
 		WithAttestations(attestationSummaries{svc: attestation.NewService(a.log, a.db, a.store.blobs)})
@@ -47,6 +48,10 @@ func (a *app) attachImageSBOMs(handler *api.VulnHandler) {
 	}
 
 	a.feat.imageSBOM.OnIngested(func(ctx context.Context, repoID, digest string) {
+		// Not left to the scan: an SBOM no scanner covers fails it, and a failed
+		// scan is not pushed.
+		a.feat.dtPusher.EnqueueIfEnabled(ctx, dtrack.Job{RepoID: repoID, ArtifactID: digest, Trigger: dtrack.TriggerSBOM})
+
 		if err := handler.ScanImage(ctx, repoID, digest); err != nil {
 			a.log.Warnw("image scan after SBOM ingest was not started", "repository_id", repoID, "digest", digest, "error", err)
 		}

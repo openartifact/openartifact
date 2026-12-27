@@ -23,6 +23,8 @@ type Component struct {
 	Version  string   `json:"version,omitempty"`
 	PURL     string   `json:"purl,omitempty"`
 	Licenses []string `json:"licenses,omitempty"`
+	// CPE is the first CPE the document gives the package.
+	CPE string `json:"-"`
 }
 
 // maxTextLine bounds one line of an SPDX tag-value document.
@@ -131,6 +133,7 @@ func cdxEntry(raw json.RawMessage) (Component, bool, error) {
 		Name     string `json:"name"`
 		Version  string `json:"version"`
 		PURL     string `json:"purl"`
+		CPE      string `json:"cpe"`
 		Licenses []struct {
 			License *struct {
 				ID   string `json:"id"`
@@ -144,7 +147,7 @@ func cdxEntry(raw json.RawMessage) (Component, bool, error) {
 		return Component{}, false, fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 
-	c := Component{Name: e.Name, Version: e.Version, PURL: e.PURL}
+	c := Component{Name: e.Name, Version: e.Version, PURL: e.PURL, CPE: e.CPE}
 
 	for _, l := range e.Licenses {
 		switch {
@@ -180,9 +183,11 @@ func spdxEntry(raw json.RawMessage) (Component, bool, error) {
 	c := Component{Name: e.Name, Version: e.VersionInfo}
 
 	for _, ref := range e.ExternalRefs {
-		if ref.Type == "purl" {
+		switch {
+		case ref.Type == "purl" && c.PURL == "":
 			c.PURL = ref.Locator
-			break
+		case isSPDXCPE(ref.Type) && c.CPE == "":
+			c.CPE = ref.Locator
 		}
 	}
 
@@ -190,6 +195,9 @@ func spdxEntry(raw json.RawMessage) (Component, bool, error) {
 
 	return c, true, nil
 }
+
+// isSPDXCPE reports whether an SPDX 2.x external reference type is a CPE.
+func isSPDXCPE(t string) bool { return t == "cpe23Type" || t == "cpe22Type" }
 
 // spdxLicenses is the concluded license, else the declared one; NOASSERTION and
 // NONE state nothing.
@@ -210,6 +218,10 @@ func spdx3Entry(raw json.RawMessage) (Component, bool, error) {
 		Name    string `json:"name"`
 		Version string `json:"software_packageVersion"`
 		PURL    string `json:"software_packageUrl"`
+		IDs     []struct {
+			Type  string `json:"externalIdentifierType"`
+			Value string `json:"identifier"`
+		} `json:"externalIdentifier"`
 	}
 
 	if err := json.Unmarshal(raw, &e); err != nil {
@@ -220,7 +232,31 @@ func spdx3Entry(raw json.RawMessage) (Component, bool, error) {
 		return Component{}, false, nil
 	}
 
-	return Component{Name: e.Name, Version: e.Version, PURL: e.PURL}, true, nil
+	c := Component{Name: e.Name, Version: e.Version, PURL: e.PURL}
+
+	for _, id := range e.IDs {
+		if id.Type == "cpe23" || id.Type == "cpe22" {
+			c.CPE = id.Value
+			break
+		}
+	}
+
+	return c, true, nil
+}
+
+// externalRef applies the fields of an SPDX tag-value ExternalRef line (category,
+// type, locator). A nil c, a line before the first package, is ignored.
+func (c *Component) externalRef(fields []string) {
+	if c == nil || len(fields) != 3 {
+		return
+	}
+
+	switch {
+	case fields[1] == "purl":
+		c.PURL = fields[2]
+	case isSPDXCPE(fields[1]) && c.CPE == "":
+		c.CPE = fields[2]
+	}
 }
 
 // readTagValue reads the packages of an SPDX tag-value document: each
@@ -270,9 +306,7 @@ func readTagValue(r io.Reader, limit int) ([]Component, bool, error) {
 		case "PackageLicenseDeclared":
 			declared = value
 		case "ExternalRef":
-			if fields := strings.Fields(value); cur != nil && len(fields) == 3 && fields[1] == "purl" {
-				cur.PURL = fields[2]
-			}
+			cur.externalRef(strings.Fields(value))
 		}
 	}
 
