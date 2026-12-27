@@ -24,6 +24,9 @@ func mavenFixture(t *testing.T) *fixture {
 		switch p := strings.TrimPrefix(r.URL.Path, "/maven2/"); {
 		case p == "org/ex/lib/maven-metadata.xml":
 			_, _ = io.WriteString(w, mavenTestMetadata)
+		case p == "org/ex/many/maven-metadata.xml":
+			_, _ = io.WriteString(w, "<metadata><versioning><versions><version>1.9</version><version>1.10-rc1</version>"+
+				"<version>1.10</version><version>1.2</version></versions></versioning></metadata>")
 		case p == "org/ex/broken/maven-metadata.xml":
 			_, _ = io.WriteString(w, "<metadata><versioning><versions><version>1.0")
 		case strings.HasSuffix(p, ".pom") || strings.HasSuffix(p, ".jar"):
@@ -83,6 +86,28 @@ func TestMavenCachedVersions(t *testing.T) {
 	}
 }
 
+// TestMavenVersionOrder: the version list of a package is newest first by
+// Maven's order, as the versions have no publish times.
+func TestMavenVersionOrder(t *testing.T) {
+	f := mavenFixture(t)
+	f.do(http.MethodGet, "org/ex/many/maven-metadata.xml")
+
+	list, err := f.svc.ListProxyVersions(context.Background(), f.repo, "org.ex:many")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+
+	for _, v := range list.Versions {
+		got = append(got, v.Version)
+	}
+
+	if want := []string{"1.10", "1.10-rc1", "1.9", "1.2"}; !slices.Equal(got, want) {
+		t.Errorf("versions = %v, want %v", got, want)
+	}
+}
+
 // TestMavenCachedPOM: only a cached POM shows that a version exists.
 func TestMavenCachedPOM(t *testing.T) {
 	f := mavenFixture(t)
@@ -108,8 +133,8 @@ func TestMavenCachedPOM(t *testing.T) {
 		{"version with a path", "org.ex:lib", "3.0/lib-3.0.pom", false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			if _, ok := f.svc.CachedVersion(context.Background(), f.repo, tt.pkg, tt.version); ok != tt.want {
-				t.Errorf("CachedVersion(%q, %q) = %v, want %v", tt.pkg, tt.version, ok, tt.want)
+			if _, ok, err := f.svc.CachedVersion(context.Background(), f.repo, tt.pkg, tt.version); err != nil || ok != tt.want {
+				t.Errorf("CachedVersion(%q, %q) = %v, %v; want %v", tt.pkg, tt.version, ok, err, tt.want)
 			}
 		})
 	}

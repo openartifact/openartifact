@@ -142,9 +142,14 @@ type Hooks struct {
 	// VersionCached reports whether the cache holds a document of version of pkg
 	// that shows the proxy has it, for a format that states no publish time
 	// (maven: the POM). The version then exists whether or not Versions lists it,
-	// also when the upstream has no list of the package. See
+	// also when the upstream has no list of the package. An error means the cache
+	// could not be read, which says nothing about the version. See
 	// Service.CachedVersion.
-	VersionCached func(s *Service, ctx context.Context, repo *models.Repository, pkg, version string) bool
+	VersionCached func(s *Service, ctx context.Context, repo *models.Repository, pkg, version string) (bool, error)
+
+	// CompareVersions orders two versions the upstream states no publish time for,
+	// in the lists of versions. Nil means they are ordered as strings.
+	CompareVersions func(a, b string) int
 
 	// Unlisted reports whether the document Versions reads never names version
 	// although the upstream serves it (go: "@v/list" names no pseudo-version).

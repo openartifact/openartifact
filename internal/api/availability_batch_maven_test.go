@@ -6,6 +6,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -62,4 +63,37 @@ func TestAvailabilityBatchMaven(t *testing.T) {
 			})
 		})
 	}
+}
+
+// brokenPOMCache is a cache whose lookup of a single version fails.
+type brokenPOMCache struct{ *batchCache }
+
+func (brokenPOMCache) CachedVersion(context.Context, *models.Repository, string, string) (time.Time, bool, error) {
+	return time.Time{}, false, errors.New("database is down")
+}
+
+// TestAvailabilityBatchMavenLookupFails: a failed lookup of the POM does not
+// prove that the version is missing.
+func TestAvailabilityBatchMavenLookupFails(t *testing.T) {
+	central := &models.Repository{ID: "m-p", Name: "central", Format: "maven", RepoType: "proxy"}
+	cache := brokenPOMCache{&batchCache{
+		versions: map[string]map[string][]proxy.DatedVersion{central.ID: {"g:listed": {{Version: "1"}}}},
+		missing:  map[string]map[string]bool{central.ID: {"g:gone": true}},
+	}}
+
+	got, err := ExplainAvailabilityBatch(
+		t.Context(),
+		&batchStore{},
+		cache,
+		central,
+		q("g:listed", "1", "g:listed", "9", "g:gone", "1"),
+		readable,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	check(t, got, []wantResult{
+		{StatusAvailable, "central", ""}, {StatusUnknown, "central", sourceUnknown}, {StatusUnknown, "central", sourceUnknown},
+	})
 }

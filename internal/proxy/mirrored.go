@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/presign"
+	pkgmaven "github.com/openartifact/openartifact/pkg/maven"
 )
 
 // The formats below mirror an upstream by path: no Serve hook, so the generic
@@ -64,9 +65,10 @@ var MavenHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 	Coordinates: mavenDownloadCoordinates,
 	// The version list states no publish time, so there is no Published: the
 	// minimum age cannot date a Maven version.
-	Versions:      (*Service).mavenVersions,
-	PackageKeys:   (*Service).mavenPackageKeys,
-	VersionCached: (*Service).mavenVersionCached,
+	Versions:        (*Service).mavenVersions,
+	PackageKeys:     (*Service).mavenPackageKeys,
+	VersionCached:   (*Service).mavenVersionCached,
+	CompareVersions: pkgmaven.CompareVersions,
 }
 
 // RawHooks is the proxy hooks of the raw format: every file is a download,

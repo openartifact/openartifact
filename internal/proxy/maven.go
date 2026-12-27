@@ -6,6 +6,7 @@ package proxy
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -63,20 +64,20 @@ func (s *Service) mavenPackageKeys(_ context.Context, _ *models.Repository, pkg 
 
 // mavenVersionCached is Hooks.VersionCached: the cache holds a POM of the
 // version (of a timestamped build, in a SNAPSHOT directory).
-func (s *Service) mavenVersionCached(ctx context.Context, repo *models.Repository, pkg, version string) bool {
+func (s *Service) mavenVersionCached(ctx context.Context, repo *models.Repository, pkg, version string) (bool, error) {
 	dir, ok := pkgmaven.PackageDir(pkg)
 	if !ok {
-		return false
+		return false, nil
 	}
 
 	keys, err := s.db.ListCachedProxyKeys(ctx, repo.ID, dir+"/"+version+"/", maxCachedKeys)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("list cached files of %s %s: %w", pkg, version, err)
 	}
 
 	return slices.ContainsFunc(keys, func(key string) bool {
 		name, v, ok := mavenCoordinates(key)
 
 		return ok && name == pkg && v == version && strings.HasSuffix(key, ".pom")
-	})
+	}), nil
 }

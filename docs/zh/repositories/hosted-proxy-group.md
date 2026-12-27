@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 28a1d9b00efead65fa1e614ab71097c201af3329add639e2a5aacdd063f53f78 -->
+<!-- English source sha256: 7378a694e95a61bfca38a6c596ea6c4509b41ee6cbbc7d190f7dea409b966dc7 -->
 
 # 托管、代理与组合仓库
 
@@ -383,7 +383,7 @@ curl -X POST HOST/api/v1/repositories/php/availability -H "Authorization: Bearer
 
 该检查从不询问上游。代理只有在客户端(或 `oa check --fetch`)通过它请求该软件包的元数据并得到回答时,才得知其上游缺少某个软件包:代理会在 `negative_cache_ttl_seconds` 内记住 `404` 或 `410`(见[缓存 TTL](#缓存-ttl)),在这段时间里该软件包为 `not_found`。之后,或者对于没有自己的每软件包元数据的格式(Debian 之类),该软件包又变成 `unknown`。无法到达的上游永远不会被记住,所以它绝不会让某个软件包变成 `not_found`。
 
-对 Maven,软件包名写作 `group:artifact`,例如 `org.apache.commons:commons-lang3`。代理从缓存的 `group/path/artifact/maven-metadata.xml` 读取版本,所以请先通过仓库请求该文件(`oa check` 不读取任何 Maven 锁文件)。`.pom` 已缓存的版本视为存在,即使该文件没有列出它。该文件没有发布时间,所以最短发布时长不适用于 Maven。
+对 Maven,软件包名写作 `group:artifact`,例如 `org.apache.commons:commons-lang3`。代理从缓存的 `group/path/artifact/maven-metadata.xml` 读取版本,所以请先通过仓库请求该文件(`oa check` 不读取任何 Maven 锁文件)。`.pom` 已缓存的版本视为存在,即使该文件没有列出它、未被缓存或得到的回答是 `404`。该文件没有发布时间,所以最短发布时长不适用于 Maven。
 
 #### 漏洞
 
@@ -428,7 +428,7 @@ curl 'HOST/api/v1/repositories/npm-proxy/held-back-versions?package=left-pad' \
 }
 ```
 
-该列表按新到旧排列,用与下载相同的闸门计算,数据来自已缓存的上游元数据(从不请求上游);所以当该软件包还没有任何内容被缓存,或者该格式无法列出各个版本时,列表为空并带 `"supported": false`。Maven 代理从缓存的 `maven-metadata.xml` 列出版本,没有时间,所以只有策展能扣住它们。凡是闸门会过滤的格式也都能列:npm、cargo、composer、helm、rubygems、ansible 和 conda 来自它们的缓存元数据;PyPI 代理只有在其缓存的项目页是 JSON 时才行(HTML 页面不给出上传时间);NuGet 代理针对缓存的 registration 索引里内联的那些页面;Go 代理来自缓存的 `@v/list`,其中从未获取过 `.info` 的版本没有时间(最短发布时长扣不住它,策展仍可以);conda 版本以其最早的 build 作为时间。它需要对仓库的读权限;不是代理的仓库会得到 `400`。Web UI 的软件包页面会在 Versions 标签页里把这些版本置灰显示,并标出 "available in X" 或被阻止的原因。
+该列表按新到旧排列,用与下载相同的闸门计算,数据来自已缓存的上游元数据(从不请求上游);所以当该软件包还没有任何内容被缓存,或者该格式无法列出各个版本时,列表为空并带 `"supported": false`。Maven 代理从缓存的 `maven-metadata.xml` 列出版本,没有时间,所以只有策展能扣住它们;只能从已缓存的 `.pom` 得知的版本不在列表中。凡是闸门会过滤的格式也都能列:npm、cargo、composer、helm、rubygems、ansible 和 conda 来自它们的缓存元数据;PyPI 代理只有在其缓存的项目页是 JSON 时才行(HTML 页面不给出上传时间);NuGet 代理针对缓存的 registration 索引里内联的那些页面;Go 代理来自缓存的 `@v/list`,其中从未获取过 `.info` 的版本没有时间(最短发布时长扣不住它,策展仍可以);conda 版本以其最早的 build 作为时间。它需要对仓库的读权限;不是代理的仓库会得到 `400`。Web UI 的软件包页面会在 Versions 标签页里把这些版本置灰显示,并标出 "available in X" 或被阻止的原因。
 
 要列出仓库已知的某个软件包的全部版本(不只是被扣留的),以及哪些已经缓存:
 
@@ -450,7 +450,7 @@ curl 'HOST/api/v1/repositories/npm-proxy/proxy-versions?package=left-pad' \
 }
 ```
 
-和扣留列表一样,它只读取缓存(从不请求上游),按新到旧排列,并遵循相同的 `supported` 规则和格式覆盖范围。`status` 为 `available`(客户端可以安装它)或 `held`(闸门阻止客户端获取它;`reasons` 说明原因,可用的版本该字段为空)。当该版本的某个文件已存储在代理缓存中时,`cached` 为 `true`,安装它无需从上游下载;它从缓存键读取,对 npm、PyPI、cargo、Go、Helm、Maven、NuGet 和 RubyGems 这些缓存键会给出与版本对应的名称。对其他格式,`cache_known` 为 `false`,且每个版本的 `cached` 都为 `false`。代理的软件包页面会展示这份列表,带有可用、已缓存和已扣留徽章,并为每个可安装的版本给出安装命令。
+和扣留列表一样,它只读取缓存(从不请求上游),按新到旧排列,并遵循相同的 `supported` 规则和格式覆盖范围。`status` 为 `available`(客户端可以安装它)或 `held`(闸门阻止客户端获取它;`reasons` 说明原因,可用的版本该字段为空)。当该版本的某个文件已存储在代理缓存中时,`cached` 为 `true`(对 Maven 可能只有 `.pom`,所以安装时仍可能要下载 `.jar`);它从缓存键读取,对 npm、PyPI、cargo、Go、Helm、Maven、NuGet 和 RubyGems 这些缓存键会给出与版本对应的名称。对其他格式,`cache_known` 为 `false`,且每个版本的 `cached` 都为 `false`。代理的软件包页面会展示这份列表,带有可用、已缓存和已扣留徽章,并为每个可安装的版本给出安装命令。
 
 ### 被阻止的下载
 

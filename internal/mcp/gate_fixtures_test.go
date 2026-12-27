@@ -88,8 +88,10 @@ func (u *fakeUpstream) PublishTime(_ context.Context, _ *models.Repository, pkg,
 	return t, ok
 }
 
-func (u *fakeUpstream) CachedVersion(ctx context.Context, repo *models.Repository, pkg, version string) (time.Time, bool) {
-	return u.PublishTime(ctx, repo, pkg, version)
+func (u *fakeUpstream) CachedVersion(ctx context.Context, repo *models.Repository, pkg, version string) (time.Time, bool, error) {
+	t, ok := u.PublishTime(ctx, repo, pkg, version)
+
+	return t, ok, nil
 }
 
 func (u *fakeUpstream) HeldBackVersions(context.Context, *models.Repository, string) ([]proxy.HeldBack, bool, error) {

@@ -170,6 +170,8 @@ type cacheNeed struct {
 type datedVersion struct {
 	published time.Time
 	ok        bool
+	// failed is true when the cache could not be read: ok says nothing then.
+	failed bool
 }
 
 // cachedVersions is what the cached metadata of a proxy says about a package:
@@ -458,7 +460,7 @@ func (b *availabilityBatch) advance(i int, need cacheNeed) {
 				return
 			}
 
-			if proxy.Unlisted(m.Format, q.Version) {
+			if dv.failed || proxy.Unlisted(m.Format, q.Version) {
 				b.decide(i, m.Name, StatusUnknown, unknownResponse())
 				return
 			}
@@ -475,9 +477,8 @@ func (b *availabilityBatch) advance(i int, need cacheNeed) {
 
 // readCached reads the cached metadata of the (proxy member, package) pairs in
 // need, and the cached documents of its single versions, at most
-// proxyReadConcurrency at a time. A read has no error to report: CachedVersions
-// and CachedVersion answer ok=false when they cannot say, which is the "unknown"
-// state, so the reads run under a plain WaitGroup and semaphore.
+// proxyReadConcurrency at a time. A read that cannot say (CachedVersions answers
+// ok=false, CachedVersion an error) is the "unknown" state, not a failure, so the reads run under a plain WaitGroup and semaphore.
 func (b *availabilityBatch) readCached(ctx context.Context, need cacheNeed) error {
 	var (
 		mu  sync.Mutex
@@ -494,7 +495,10 @@ func (b *availabilityBatch) readCached(ctx context.Context, need cacheNeed) erro
 			dv := datedVersion{}
 
 			if b.published != nil {
-				dv.published, dv.ok = b.published.CachedVersion(ctx, m, key.pkg, key.version)
+				var err error
+
+				dv.published, dv.ok, err = b.published.CachedVersion(ctx, m, key.pkg, key.version)
+				dv.failed = err != nil
 			}
 
 			mu.Lock()
