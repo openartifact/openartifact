@@ -149,6 +149,10 @@ func (fakePublished) ListProxyVersions(context.Context, *models.Repository, stri
 	return proxy.ProxyVersions{}, nil
 }
 
+func (f fakePublished) CachedVersion(ctx context.Context, repo *models.Repository, pkg, version string) (time.Time, bool) {
+	return f.PublishTime(ctx, repo, pkg, version)
+}
+
 func (fakePublished) PackageMissing(context.Context, *models.Repository, string) bool { return false }
 
 func (fakePublished) CachedVersions(context.Context, *models.Repository, string) ([]proxy.DatedVersion, bool) {

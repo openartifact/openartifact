@@ -62,6 +62,11 @@ var MavenHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 	PackageExts: []string{".jar", ".pom", ".zip", ".war", ".ear", ".aar", ".module", ".gz"},
 	BlobPath:    presign.MavenBlobPath,
 	Coordinates: mavenDownloadCoordinates,
+	// The version list states no publish time, so there is no Published: the
+	// minimum age cannot date a Maven version.
+	Versions:      (*Service).mavenVersions,
+	PackageKeys:   (*Service).mavenPackageKeys,
+	VersionCached: (*Service).mavenVersionCached,
 }
 
 // RawHooks is the proxy hooks of the raw format: every file is a download,

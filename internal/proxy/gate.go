@@ -245,14 +245,41 @@ func VersionKey(format, version string) string {
 	return version
 }
 
-// DatesVersionsAlone reports whether a version of format that PublishTime dates
-// exists in the proxy even when CachedVersions does not list it
-// (Hooks.VersionDated): the batch availability check then asks PublishTime
-// about a version the list does not name, or when no list is cached.
-func DatesVersionsAlone(format string) bool {
+// ProvesVersionsAlone reports whether a cached document of one version of format
+// shows that the proxy has it even when CachedVersions does not list it
+// (Hooks.VersionDated, Hooks.VersionCached): the batch availability check then
+// asks CachedVersion about a version the list does not name, or when no list is
+// cached.
+func ProvesVersionsAlone(format string) bool {
 	h, found := hooks.Lookup(format)
 
-	return found && h.VersionDated && h.Published != nil
+	return found && (h.VersionCached != nil || h.VersionDated && h.Published != nil)
+}
+
+// OutlivesPackage reports whether a cached version of format still exists when
+// the upstream has no list of its package (PackageMissing).
+func OutlivesPackage(format string) bool {
+	h, found := hooks.Lookup(format)
+
+	return found && h.VersionCached != nil
+}
+
+// CachedVersion is what the cached document of one version says, for the
+// formats of ProvesVersionsAlone; ok is false when it is not cached. It never
+// fetches. The time is zero when the format states no publish time.
+func (s *Service) CachedVersion(ctx context.Context, repo *models.Repository, pkg, version string) (time.Time, bool) {
+	h, found := hooks.Lookup(repo.Format)
+
+	switch {
+	case !found:
+		return time.Time{}, false
+	case h.VersionCached != nil:
+		return time.Time{}, h.VersionCached(s, ctx, repo, pkg, version)
+	case h.VersionDated && h.Published != nil:
+		return h.Published(s, ctx, repo, pkg, version)
+	}
+
+	return time.Time{}, false
 }
 
 // Unlisted reports whether the version list of format never names version
