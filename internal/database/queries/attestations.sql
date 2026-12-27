@@ -22,14 +22,15 @@ SELECT created_at FROM oci_attestations
 WHERE repository_id = $1 AND image = $2 AND subject_digest = $3 AND attestation_digest = $4;
 
 -- name: ListOCIAttestations :many
--- The attestations of one subject digest (of one image when image is set),
+-- The attestations of one subject digest (of one image when image is not
+-- NULL; the default image has an empty name),
 -- carried by manifests that are not in the trash.
 SELECT a.id, a.repository_id, a.image, a.subject_digest, a.attestation_digest, a.manifest_id, a.predicate_type, a.kind,
        a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at
 FROM oci_attestations a
 JOIN docker_manifests m ON m.id = a.manifest_id
 WHERE a.repository_id = sqlc.arg(repository_id)::uuid AND a.subject_digest = sqlc.arg(subject_digest)::text
-  AND (sqlc.arg(image)::text = '' OR a.image = sqlc.arg(image)::text)
+  AND (sqlc.narg(image)::text IS NULL OR a.image = sqlc.narg(image)::text)
   AND m.deleted_at IS NULL
 ORDER BY a.created_at, a.attestation_digest;
 

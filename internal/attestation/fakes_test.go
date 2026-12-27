@@ -96,11 +96,11 @@ func (f *fakeDB) sorted() []*models.OCIAttestation {
 	return out
 }
 
-func (f *fakeDB) ListOCIAttestations(_ context.Context, repoID, subject, image string) ([]*models.OCIAttestation, error) {
+func (f *fakeDB) ListOCIAttestations(_ context.Context, repoID, subject string, image *string) ([]*models.OCIAttestation, error) {
 	var out []*models.OCIAttestation
 
 	for _, r := range f.sorted() {
-		if r.RepositoryID == repoID && r.SubjectDigest == subject && (image == "" || r.Image == image) {
+		if r.RepositoryID == repoID && r.SubjectDigest == subject && (image == nil || r.Image == *image) {
 			out = append(out, r)
 		}
 	}

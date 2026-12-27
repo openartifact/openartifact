@@ -49,22 +49,23 @@ export interface AttestationStatement {
 
 const base = (repo: string): string => `/api/v1/repositories/${encodeURIComponent(repo)}`
 
+/** An empty value is sent (`image=` is the default image), an undefined one is left out. */
 function query(params: Record<string, string | undefined>): string {
   const q = new URLSearchParams()
-  for (const [k, v] of Object.entries(params)) if (v) q.set(k, v)
+  for (const [k, v] of Object.entries(params)) if (v !== undefined) q.set(k, v)
   const s = q.toString()
   return s ? `?${s}` : ''
 }
 
-/** The attachments of the image manifest `subject` (`sha256:<hex>`). */
+/** The attachments of the image manifest `subject` (`sha256:<hex>`), of one image when `image` is given ('' is the default image). */
 export async function listAttestations(repo: string, subject: string, image?: string): Promise<ImageAttestation[]> {
   const res = await request<{ attestations: ImageAttestation[] | null }>(`${base(repo)}/attestations${query({ subject, image })}`)
   return res.attestations ?? []
 }
 
-/** The decoded in-toto statement of one attachment; rejects with 404 when it cannot be read. */
-export function getAttestationStatement(repo: string, digest: string, image?: string): Promise<AttestationStatement> {
-  return request<AttestationStatement>(`${base(repo)}/attestations/${encodeURIComponent(digest)}${query({ image })}`)
+/** The decoded in-toto statement of one attachment about the manifest `subject` of `image`; rejects with 404 when it cannot be read. */
+export function getAttestationStatement(repo: string, digest: string, subject: string, image: string): Promise<AttestationStatement> {
+  return request<AttestationStatement>(`${base(repo)}/attestations/${encodeURIComponent(digest)}${query({ subject, image })}`)
 }
 
 /** Verifies the attachments again against the current trust (one manifest, or the whole repository); returns how many were checked. */

@@ -17581,7 +17581,7 @@ export type GetApiV1RepositoriesByNameAttestationsData = {
          */
         subject: string;
         /**
-         * Image name inside the repository
+         * Image name inside the repository; empty for the default image (pushed as `<repo>:<tag>`). Without the parameter every image matches
          */
         image?: string;
     };
@@ -17627,7 +17627,11 @@ export type GetApiV1RepositoriesByNameAttestationsByDigestData = {
     };
     query?: {
         /**
-         * Image name inside the repository
+         * Image manifest digest (sha256:<64 hex>) the statement is about, for an attachment indexed under several
+         */
+        subject?: string;
+        /**
+         * Image name inside the repository; empty for the default image (pushed as `<repo>:<tag>`). Without the parameter every image matches
          */
         image?: string;
     };
@@ -17671,7 +17675,7 @@ export type PostApiV1RepositoriesByNameAttestationsReverifyData = {
          */
         subject?: string;
         /**
-         * Image name inside the repository
+         * Image name inside the repository; empty for the default image (pushed as `<repo>:<tag>`). Without the parameter every image matches
          */
         image?: string;
     };

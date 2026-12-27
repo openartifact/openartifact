@@ -144,7 +144,7 @@ func TestIngestKeyless(t *testing.T) {
 	// reverification runs, the verdict stays.
 	s.now = func() time.Time { return now.Add(2 * time.Hour) }
 
-	if n, err := s.Reverify(context.Background(), testRepo, testSubject, ""); err != nil || n != 1 {
+	if n, err := s.Reverify(context.Background(), testRepo, testSubject, nil); err != nil || n != 1 {
 		t.Fatalf("Reverify = %d, %v", n, err)
 	}
 
@@ -393,7 +393,7 @@ func TestReverifyAppliesChangedTrust(t *testing.T) {
 	setTrust(t, s, TrustConfig{Keys: []string{pemPublic(t, signer)}})
 
 	for _, subject := range []string{testSubject, ""} {
-		if n, err := s.Reverify(context.Background(), testRepo, subject, ""); err != nil || n != 1 {
+		if n, err := s.Reverify(context.Background(), testRepo, subject, nil); err != nil || n != 1 {
 			t.Fatalf("Reverify(%q) = %d, %v", subject, n, err)
 		}
 	}
