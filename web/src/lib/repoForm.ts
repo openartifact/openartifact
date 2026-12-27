@@ -217,7 +217,10 @@ export function buildUpdateBody(form: RepoForm, repo: Repository, ctx: { isAdmin
     // The API answers 403 to non-admins that send these, so only admins send them.
     ...(type === 'hosted' && repo.format === 'rpm' ? { sign_packages: form.signPackages } : {}),
     ...(type === 'hosted' && repo.format === 'docker' ? { honour_quay_expiry: form.honourQuayExpiry } : {}),
-    ...(fullUnpublishable(type, repo.format) ? { allow_full_unpublish: form.allowFullUnpublish } : {}),
+    // Only when changed: a form loaded before someone turned it off must not turn it on again.
+    ...(fullUnpublishable(type, repo.format) && form.allowFullUnpublish !== (repo.allow_full_unpublish ?? false)
+      ? { allow_full_unpublish: form.allowFullUnpublish }
+      : {}),
     ...(retainable(type, repo.format) ? { retain_cached_files: form.retainCachedFiles } : {}),
     ...(metadataOnlyFindable(type, repo.format) ? { skip_metadata_only_findings: form.skipMetadataOnlyFindings } : {}),
     ...(type === 'group' && ctx.isAdmin ? { merge_proxy_versions: form.mergeProxyVersions } : {}),

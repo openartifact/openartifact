@@ -244,6 +244,10 @@ type RepositorySettingsChange struct {
 	// set one of them); false keeps the stored ones, so an unrelated change
 	// from a stale snapshot cannot revert a concurrent proxy change.
 	WriteUpstreamProxy bool
+	// WriteAllowFullUnpublish writes allow_full_unpublish of repo; false keeps
+	// the stored one, so an unrelated change from a stale snapshot cannot
+	// turn it on again.
+	WriteAllowFullUnpublish bool
 }
 
 // UpdateRepositorySettings writes the settings of repo, optionally moves it to
@@ -269,7 +273,9 @@ func (p *RepositoryStore) UpdateRepositorySettings(ctx context.Context, repo *mo
 		}
 	}
 
-	if err := updateRepositoryRow(ctx, tx, repo, rowWrites{upstreamProxy: change.WriteUpstreamProxy}); err != nil {
+	if err := updateRepositoryRow(ctx, tx, repo, rowWrites{
+		upstreamProxy: change.WriteUpstreamProxy, allowFullUnpublish: change.WriteAllowFullUnpublish,
+	}); err != nil {
 		return err
 	}
 

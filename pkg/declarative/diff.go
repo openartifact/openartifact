@@ -137,13 +137,18 @@ func (r *diffResult) add(path string, f *Field, old, nw any) {
 // equalValue reports whether the desired value is satisfied by the live one.
 // Desired objects only have to be a subset of the live ones (omitted keys
 // inside list elements are left alone); sets ignore order; empty and absent
-// lists and maps are equal.
+// lists and maps are equal, and so are false and an absent flag: the live spec
+// leaves out the flags that do not apply to the object.
 func equalValue(f *Field, want, have any, present bool) bool {
 	if want == nil {
 		return have == nil || !present
 	}
 
 	switch f.Type {
+	case TBool:
+		if !present && !f.Nullable && want == false {
+			return true
+		}
 	case TObject:
 		wm, wok := want.(map[string]any)
 		hm, hok := have.(map[string]any)

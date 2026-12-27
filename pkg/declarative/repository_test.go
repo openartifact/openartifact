@@ -411,6 +411,30 @@ func TestRepositoryAllowFullUnpublishRoundTrip(t *testing.T) {
 	}
 }
 
+// A flag that does not apply to the repository can be written as false: the
+// server never reports it, and that is not a change.
+func TestRepositoryInapplicableFalseFlagIsNoChange(t *testing.T) {
+	t.Parallel()
+
+	raw := &repoAPI{Name: "files", Format: "raw", RepoType: "hosted"}
+	npm := &repoAPI{Name: "npm-local", Format: "npm", RepoType: "hosted", AllowFullUnpublish: true}
+
+	for _, tt := range []struct {
+		name string
+		live *repoAPI
+		want map[string]any
+		n    int
+	}{
+		{"false on raw", raw, map[string]any{"allow_full_unpublish": false, "sign_packages": false, "honour_quay_expiry": false}, 0},
+		{"true on raw", raw, map[string]any{"allow_full_unpublish": true}, 1},
+		{"false on npm that allows it", npm, map[string]any{"allow_full_unpublish": false}, 1},
+	} {
+		if got := diffSpec(NewRepositoryKind().Schema(), tt.want, tt.live.spec(), nil, false).Changes; len(got) != tt.n {
+			t.Errorf("%s: changes = %+v, want %d", tt.name, got, tt.n)
+		}
+	}
+}
+
 func TestRepositoryCreate(t *testing.T) {
 	t.Parallel()
 

@@ -183,7 +183,6 @@ describe('RepoSettings: saving', () => {
       presign_downloads: null,
       trash_retention_days: null,
       immutable_releases: false,
-      allow_full_unpublish: false,
     })
     expect(w.emitted('saved')![0][0]).toMatchObject({ description: 'new' })
     expect(useToastStore().queue.map((t) => t.level)).toEqual(['success'])
@@ -211,6 +210,11 @@ describe('RepoSettings: saving', () => {
     await w.find('[data-row="policies"] input[type="checkbox"]').setValue(true)
     await save(w)
     expect(writes(calls)[0].body).toMatchObject({ allow_full_unpublish: true })
+
+    const on = await mountSettings(repo({ format: 'npm', allow_full_unpublish: true }))
+    await on.find('#rl-description').setValue('new')
+    await save(on)
+    expect(writes(calls)[1].body).not.toHaveProperty('allow_full_unpublish')
 
     for (const other of [repo({ format: 'raw' }), repo({ format: 'npm', repo_type: 'proxy', upstream_url: 'https://registry.example.org' })]) {
       const wo = await mountSettings(other)

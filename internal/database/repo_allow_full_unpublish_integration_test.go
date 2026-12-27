@@ -49,6 +49,30 @@ func TestRepositoryAllowFullUnpublishRoundTrip(t *testing.T) {
 		t.Fatal("update did not persist allow_full_unpublish")
 	}
 
+	// A settings change that does not name it keeps the stored value, even from
+	// a snapshot read before another request changed it, and reads it back.
+	stale := get("n-plain")
+	stale.AllowFullUnpublish = true
+	stale.Description = "changed"
+
+	if err := db.UpdateRepositorySettings(ctx, stale, RepositorySettingsChange{}); err != nil {
+		t.Fatalf("update settings: %v", err)
+	}
+
+	if got := get("n-plain"); got.AllowFullUnpublish || got.Description != "changed" || stale.AllowFullUnpublish {
+		t.Fatalf("stale settings update: stored %v, returned %v, description %q",
+			got.AllowFullUnpublish, stale.AllowFullUnpublish, got.Description)
+	}
+
+	stale.AllowFullUnpublish = true
+	if err := db.UpdateRepositorySettings(ctx, stale, RepositorySettingsChange{WriteAllowFullUnpublish: true}); err != nil {
+		t.Fatalf("update settings: %v", err)
+	}
+
+	if !get("n-plain").AllowFullUnpublish {
+		t.Fatal("settings update did not persist allow_full_unpublish")
+	}
+
 	api := &models.Repository{Name: "n-api", Format: "npm", RepoType: "hosted", ProjectID: &sys, AllowFullUnpublish: true}
 	if err := db.CreateRepositoryWithMembers(ctx, api, nil); err != nil {
 		t.Fatalf("create with members: %v", err)
