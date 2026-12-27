@@ -227,7 +227,7 @@ After the manifests, a blob record of the repository is deleted when no remainin
 
 **On demand.** A global administrator can run it for one hosted repository and preview it first, in the web UI, with the CLI or through the API.
 
-In the web UI, open the repository's **Settings** tab and find **Garbage collection**. **Preview** lists what a run would delete. **Run garbage collection** appears after a preview and asks for confirmation. It uses the configured grace period.
+In the web UI, open the repository's **Settings** tab and find **Garbage collection**. **Preview** lists what a run would delete. **Run garbage collection** appears after a preview and asks for confirmation. It uses the configured grace period. A run also deletes [expired images](#quay-image-expiry), tagged or not, if the repository honours `quay.expires-after`.
 
 With the [`oa` CLI](../integrations/cli.md#docker-garbage-collection):
 

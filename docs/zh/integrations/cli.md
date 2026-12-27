@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 02964731b04e0a9990f41fabb99898d0b68adda3f1f907df9b5776b8f1cb7ee2 -->
+<!-- English source sha256: 034352886709dabc17d7115b57469afee77e2a74ee1b317d8073732107443d76 -->
 
 # CLI (`oa`)
 
@@ -200,6 +200,7 @@ oa repo gc images --yes            # 脚本和 CI
 
 - 不带 `--yes` 时，删除前会询问；标准输入不是终端时拒绝运行。
 - `--grace` 接受整秒的时长（`24h`、`90m`）。不指定时使用服务器配置的宽限期。`0` 会关闭宽限期，可能删掉正在进行的推送内容。
+- 如果仓库会删除已过期的镜像，超过 [`quay.expires-after`](../formats/docker.md#quay-镜像过期) 时间的镜像也会被删除，即使带有标签或仍在宽限期内。
 - 命令会等到运行结束。停止命令不会停止服务器上的运行。其间再次运行会以 `409` 失败。
 - `--format json` 打印服务器的报告。释放的数据在 `blobDeletion.grace`（默认 24 小时）之后才从存储后端删除。
 

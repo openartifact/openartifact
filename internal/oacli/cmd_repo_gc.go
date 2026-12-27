@@ -50,7 +50,9 @@ func repoGCCmd(a *app) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "gc <name>",
 		Short: "Run garbage collection on a hosted Docker repository (administrators)",
-		Long: "Delete the untagged manifests of a hosted Docker repository and the blobs only they used.\n\n" +
+		Long: "Delete the untagged manifests of a hosted Docker repository and the blobs only they used. " +
+			"If the repository deletes expired images (honour_quay_expiry), images past their quay.expires-after time are deleted too, " +
+			"even when tagged or younger than the grace period.\n\n" +
 			"Without --yes it asks before deleting and refuses to run when stdin is not a terminal. " +
 			"--dry-run only reports what would be deleted. The run continues on the server if the CLI is stopped.",
 		Args:              usageArgs(1, 1),
@@ -59,7 +61,8 @@ func repoGCCmd(a *app) *cobra.Command {
 
 	dryRun := cmd.Flags().Bool("dry-run", false, "Report what would be deleted and delete nothing")
 	grace := cmd.Flags().String("grace", "",
-		"Only delete content older than this, e.g. 24h (default: the server setting; 0 = no grace period)")
+		"Only delete untagged content older than this, e.g. 24h (default: the server setting; 0 = no grace period; "+
+			"expired images are deleted regardless)")
 	yes := cmd.Flags().BoolP("yes", "y", false, "Do not ask for confirmation")
 
 	flagEnum(cmd, "grace", "24h", "72h", "168h")
@@ -109,6 +112,8 @@ func confirmGC(name string, noGrace, interactive bool, in *bufio.Reader, prompt 
 	if noGrace {
 		prompt("Warning: without a grace period, a push in progress and untagged manifests pulled by digest can be lost.\n")
 	}
+
+	prompt("Images past their quay.expires-after time are deleted too, even when tagged, if the repository deletes expired images.\n")
 
 	return askYes(fmt.Sprintf("Delete the untagged manifests and unused blobs of %s?", name), errGCNotConfirmed, in, prompt)
 }
@@ -179,7 +184,8 @@ func printGCReport(repo string, r *gcReport) {
 		freed, humanBytes(r.BytesFreed), r.BlobsFreed, time.Duration(r.GracePeriodSeconds)*time.Second)
 
 	if r.Truncated {
-		fmt.Println("The lists above are truncated; the totals are complete.")
+		fmt.Println("The lists above are truncated. The totals count more than is listed, " +
+			"but a dry run counts at most 1,048,576 blob records.")
 	}
 
 	if r.Failures > 0 {

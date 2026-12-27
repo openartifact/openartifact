@@ -5,7 +5,9 @@
 package oacli
 
 import (
+	"bufio"
 	"net/http"
+	"strings"
 	"testing"
 )
 
@@ -15,6 +17,9 @@ func TestContractRepoGC(t *testing.T) {
 		report = `{"repository":"r","manifests_deleted":1,"blobs_freed":1,"bytes_freed":2048,` +
 			`"manifests":[{"image":"app","digest":"sha256:abc","size":2048}],"blobs":[]}`
 	)
+
+	const preview = `{"repository":"r","dry_run":true,"grace_period_seconds":86400,"manifests_deleted":2,"manifests_expired":1,` +
+		`"manifests":[{"image":"app","digest":"sha256:abc","size":2048}],"blobs":[]}`
 
 	const rootImage = `{"repository":"images","manifests":[{"image":"","digest":"sha256:def","size":1}]}`
 
@@ -26,9 +31,9 @@ func TestContractRepoGC(t *testing.T) {
 		{
 			name:    "dry run asks nothing",
 			args:    []string{"repo", "gc", "r", "--dry-run"},
-			replies: map[string]reply{route: ok(report)},
+			replies: map[string]reply{route: ok(preview)},
 			calls:   post(m{"dry_run": true}),
-			out:     "sha256:abc",
+			out:     "Would delete 2 manifests (1 expired)",
 		},
 		{
 			name:    "default image is named after the repository",
@@ -65,4 +70,17 @@ func TestContractRepoGC(t *testing.T) {
 			fail:  "already running",
 		},
 	})
+}
+
+func TestConfirmGCNamesExpiredImages(t *testing.T) {
+	var asked strings.Builder
+
+	err := confirmGC("r", false, true, bufio.NewReader(strings.NewReader("yes\n")), func(s string) { asked.WriteString(s) })
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(asked.String(), "quay.expires-after time are deleted too, even when tagged") {
+		t.Errorf("prompt = %q", asked.String())
+	}
 }

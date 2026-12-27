@@ -196,6 +196,7 @@ oa repo gc images --yes            # scripts and CI
 
 - Without `--yes` it asks before deleting, and refuses to run when stdin is not a terminal.
 - `--grace` takes a duration in whole seconds (`24h`, `90m`). Without it the server's configured grace period applies. `0` disables the grace period and can remove content of a push in progress.
+- If the repository deletes expired images, images past their [`quay.expires-after`](../formats/docker.md#quay-image-expiry) time are deleted too, even when tagged or younger than the grace period.
 - The command waits for the run to finish. Stopping it does not stop the run on the server. A second run meanwhile fails with `409`.
 - `--format json` prints the server's report. Freed bytes leave the storage backend after `blobDeletion.grace` (24 hours by default).
 

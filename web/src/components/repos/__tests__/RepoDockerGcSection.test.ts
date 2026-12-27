@@ -71,6 +71,18 @@ describe('RepoDockerGcSection', () => {
     expect(wrapper.find('[data-testid="gc-run"]').exists()).toBe(false)
   })
 
+  it('tells that expired images go too, tagged or not', async () => {
+    spy = spyOn(globalThis, 'fetch').mockImplementation(async () => json({ ...report(true), manifests_expired: 1 }))
+    const wrapper = render()
+    await wrapper.get('[data-testid="gc-preview"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="gc-report"]').text()).toContain('Of these, expired1')
+
+    await wrapper.get('[data-testid="gc-run"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[role="dialog"]')!.textContent).toContain('past their quay.expires-after time are deleted too, even when tagged')
+  })
+
   it.each([
     ['a 409', async () => json({ error: 'busy', code: 'conflict' }, 409), 'already running'],
     ['a gateway timeout', async () => json({}, 504), 'Nothing was deleted'],

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 79d815a5d53c176b3df6041dcfd94ce0d0a9756b75202392c9e60f3bb873b1d9 -->
+<!-- English source sha256: 31f7f29d94f796710e130d8fc45509a7d7709d6d950289584529355f9dfcfc0e -->
 
 # Docker / OCI
 
@@ -231,7 +231,7 @@ manifest 处理完之后，仓库的某个 blob 记录在没有任何剩余 mani
 
 **按需运行。** 全局管理员可以针对一个托管仓库运行它，并先预览：在 Web UI、CLI 或 API 中进行。
 
-在 Web UI 中，打开仓库的**设置**标签页，找到**垃圾回收**。**预览**列出一次运行将删除的内容。预览之后出现**运行垃圾回收**，并要求确认。它使用配置的宽限期。
+在 Web UI 中，打开仓库的**设置**标签页，找到**垃圾回收**。**预览**列出一次运行将删除的内容。预览之后出现**运行垃圾回收**，并要求确认。它使用配置的宽限期。如果仓库遵循 `quay.expires-after`，运行还会删除[已过期的镜像](#quay-镜像过期)，无论有无标签。
 
 使用 [`oa` CLI](../integrations/cli.md#docker-垃圾回收)：
 

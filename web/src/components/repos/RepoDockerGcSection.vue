@@ -97,6 +97,8 @@ const totals = computed(() => {
   if (!r) return []
   const rows = [
     { label: t('dockerGc.manifests'), value: formatNumber(r.manifests_deleted ?? 0) },
+    // Images past quay.expires-after, which can be tagged: only repositories that honour it have any.
+    ...(r.manifests_expired ? [{ label: t('dockerGc.expired'), value: formatNumber(r.manifests_expired) }] : []),
     { label: t('dockerGc.blobs'), value: formatNumber(r.blob_refs_deleted ?? 0) },
     { label: r.dry_run ? t('dockerGc.wouldFree') : t('dockerGc.freed'), value: formatBytes(r.bytes_freed ?? 0) },
   ]
