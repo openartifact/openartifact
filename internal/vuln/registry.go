@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -50,6 +51,25 @@ const (
 	scannerTrivy = "trivy"
 	scannerGrype = "grype"
 )
+
+// NormalizeScanners returns the scanner names lower-cased, sorted and without
+// duplicates. ok is false when a name is not a known scanner.
+func NormalizeScanners(names []string) ([]string, bool) {
+	out := make([]string, 0, len(names))
+
+	for _, n := range names {
+		switch n = strings.ToLower(strings.TrimSpace(n)); n {
+		case scannerOSV, scannerTrivy, scannerGrype:
+			out = append(out, n)
+		default:
+			return nil, false
+		}
+	}
+
+	slices.Sort(out)
+
+	return slices.Compact(out), true
+}
 
 // Options configures the external scanners and their vulnerability databases.
 // The zero value runs trivy and grype from PATH, keeps their databases under a

@@ -882,6 +882,7 @@ func defaultConfig() *Config {
 		Scanners: ScannersConfig{
 			UpdateInterval:  6 * time.Hour,
 			DownloadBaseURL: DefaultScannerDownloadBaseURL,
+			Image:           []string{"osv"},
 			Trivy:           TrivyScanner{Install: InstallNone},
 			Grype:           GrypeScanner{Install: InstallNone},
 		},
@@ -1133,6 +1134,7 @@ func applyEnvOverrides(cfg *Config) {
 	overrideString(&cfg.Scanners.DownloadBaseURL, "OPENARTIFACT_SCANNER_DOWNLOAD_BASE_URL")
 	overrideString(&cfg.Scanners.Trivy.Install, "OPENARTIFACT_TRIVY_INSTALL")
 	overrideString(&cfg.Scanners.Grype.Install, "OPENARTIFACT_GRYPE_INSTALL")
+	overrideSlice(&cfg.Scanners.Image, "OPENARTIFACT_IMAGE_SCANNERS")
 	overrideBool(&cfg.Exploit.Enabled, "OPENARTIFACT_EXPLOIT_ENABLED")
 	overrideString(&cfg.Exploit.KEVURL, "OPENARTIFACT_EXPLOIT_KEV_URL")
 	overrideString(&cfg.Exploit.EPSSURL, "OPENARTIFACT_EXPLOIT_EPSS_URL")
@@ -1303,6 +1305,10 @@ func (c *Config) Validate() error {
 // validateFeatures checks the scanner and presign settings.
 func (c *Config) validateFeatures() error {
 	if err := c.Scanners.validate(); err != nil {
+		return err
+	}
+
+	if err := c.Scanners.normalizeImage(); err != nil {
 		return err
 	}
 

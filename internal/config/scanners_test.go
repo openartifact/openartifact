@@ -5,8 +5,11 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -55,6 +58,7 @@ func TestLoad_ScannersYAMLAndEnv(t *testing.T) {
 	}
 
 	want := ScannersConfig{
+		Image:           []string{"osv"},
 		CacheDir:        "/data/scanners",
 		UpdateInterval:  12 * time.Hour,
 		DownloadBaseURL: "https://mirror.example/github",
@@ -66,7 +70,7 @@ func TestLoad_ScannersYAMLAndEnv(t *testing.T) {
 		},
 		Grype: GrypeScanner{Path: "grype", Install: "none", DBURL: "https://mirror.example/grype/listing.json"},
 	}
-	if cfg.Scanners != want {
+	if !reflect.DeepEqual(cfg.Scanners, want) {
 		t.Fatalf("yaml: got %+v, want %+v", cfg.Scanners, want)
 	}
 
@@ -88,6 +92,7 @@ func TestLoad_ScannersYAMLAndEnv(t *testing.T) {
 	}
 
 	want = ScannersConfig{
+		Image:           []string{"osv"},
 		CacheDir:        "/env/cache",
 		UpdateInterval:  24 * time.Hour,
 		Offline:         true,
@@ -100,7 +105,7 @@ func TestLoad_ScannersYAMLAndEnv(t *testing.T) {
 		},
 		Grype: GrypeScanner{Path: "/env/grype", Install: "auto", DBURL: "https://env.example/listing.json"},
 	}
-	if cfg.Scanners != want {
+	if !reflect.DeepEqual(cfg.Scanners, want) {
 		t.Fatalf("env: got %+v, want %+v", cfg.Scanners, want)
 	}
 
@@ -164,6 +169,54 @@ func TestValidate_Scanners(t *testing.T) {
 
 			if err := cfg.Validate(); (err != nil) != tt.wantErr {
 				t.Errorf("Validate() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestLoad_ImageScanners(t *testing.T) {
+	tests := []struct {
+		name    string
+		yaml    string
+		env     *string
+		want    []string
+		wantErr bool
+	}{
+		{name: "default", want: []string{"osv"}},
+		{name: "yaml list", yaml: "scanners:\n  image: [Trivy, osv, trivy]\n", want: []string{"osv", "trivy"}},
+		{name: "env overrides yaml", yaml: "scanners:\n  image: [osv]\n", env: new(" GRYPE , trivy"), want: []string{"grype", "trivy"}},
+		{name: "unknown name", env: new("trivy,clair"), wantErr: true},
+		{name: "empty env", env: new(""), wantErr: true},
+		{name: "empty yaml list", yaml: "scanners:\n  image: []\n", wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if tt.env != nil {
+				t.Setenv("OPENARTIFACT_IMAGE_SCANNERS", *tt.env)
+			}
+
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			if err := os.WriteFile(path, []byte(tt.yaml), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			cfg, err := Load(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			err = cfg.Validate()
+			if tt.wantErr {
+				if !errors.Is(err, errScannerImage) {
+					t.Fatalf("validate() = %v, want errScannerImage", err)
+				}
+
+				return
+			}
+
+			if err != nil || !slices.Equal(cfg.Scanners.Image, tt.want) {
+				t.Fatalf("image scanners = %v (%v), want %v", cfg.Scanners.Image, err, tt.want)
 			}
 		})
 	}

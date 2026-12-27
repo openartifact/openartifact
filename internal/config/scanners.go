@@ -28,6 +28,7 @@ var (
 	errScannerURL      = errors.New("must be an absolute http(s) URL")
 	errScannerInstall  = errors.New(`must be "none" or "auto"`)
 	errScannerBaseURL  = errors.New("must be an absolute https URL without credentials, query or fragment")
+	errScannerImage    = errors.New("must list one or more of osv, trivy, grype")
 )
 
 // Install modes of a scanner binary.
@@ -43,7 +44,8 @@ const (
 const DefaultScannerDownloadBaseURL = "https://github.com"
 
 // ScannersConfig configures the external vulnerability scanners (trivy, grype)
-// used by on-demand scans (see docs/security/scanner-setup.md). OSV needs none of it.
+// (see docs/security/scanner-setup.md), and the scanners of the automatic image
+// scan. OSV needs no setup.
 type ScannersConfig struct {
 	// CacheDir is where the scanners keep their vulnerability databases
 	// (<cacheDir>/trivy, <cacheDir>/grype). It must be writable unless offline
@@ -59,9 +61,12 @@ type ScannersConfig struct {
 	// DownloadBaseURL is the https origin the pinned release archives are
 	// downloaded from when a scanner's install mode is "auto". A mirror must
 	// serve GitHub's release paths (/<owner>/<repo>/releases/download/<tag>/<file>).
-	DownloadBaseURL string       `yaml:"downloadBaseUrl"`
-	Trivy           TrivyScanner `yaml:"trivy"`
-	Grype           GrypeScanner `yaml:"grype"`
+	DownloadBaseURL string `yaml:"downloadBaseUrl"`
+	// Image lists the scanners (osv, trivy, grype) of the scan that starts when
+	// the SBOM of a container image arrives. The default is osv.
+	Image []string     `yaml:"image"`
+	Trivy TrivyScanner `yaml:"trivy"`
+	Grype GrypeScanner `yaml:"grype"`
 }
 
 // TrivyScanner configures the trivy binary and its database sources.
@@ -109,6 +114,19 @@ func (s ScannersConfig) VulnOptions() vuln.Options {
 		},
 		Grype: vuln.GrypeOptions{Path: s.Grype.Path, Install: s.Grype.Install == InstallAuto, DBURL: s.Grype.DBURL},
 	}
+}
+
+// normalizeImage normalizes the image scanner names and refuses an unknown one
+// or an empty list.
+func (s *ScannersConfig) normalizeImage() error {
+	image, ok := vuln.NormalizeScanners(s.Image)
+	if !ok || len(image) == 0 {
+		return fmt.Errorf("scanners.image %q: %w", s.Image, errScannerImage)
+	}
+
+	s.Image = image
+
+	return nil
 }
 
 func (s ScannersConfig) validate() error {
