@@ -176,6 +176,10 @@ func (d attImagesDB) ListOCIAttestations(_ context.Context, _, subject string, i
 	return out, nil
 }
 
+func (d attImagesDB) ListOCIAttestationsPage(context.Context, string, string, int) ([]*models.OCIAttestation, error) {
+	return d.rows, nil
+}
+
 func (d attImagesDB) ListOCIAttestationsByDigest(context.Context, string, string) ([]*models.OCIAttestation, error) {
 	return d.rows, nil
 }
@@ -256,11 +260,13 @@ func TestAttestationsSelectTheImage(t *testing.T) {
 				t.Errorf("listed images = %q, want %q", listed, tt.images)
 			}
 
-			clear(db.read)
-			call(t, http.MethodPost, base+"/reverify?subject="+subject+tt.query, http.StatusOK)
+			for _, scope := range []string{"subject=" + subject, "subject="} { // one digest, the whole repository
+				clear(db.read)
+				call(t, http.MethodPost, base+"/reverify?"+scope+tt.query, http.StatusOK)
 
-			if read := slices.Sorted(maps.Keys(db.read)); !slices.Equal(read, tt.images) {
-				t.Errorf("verified images = %q, want %q", read, tt.images)
+				if read := slices.Sorted(maps.Keys(db.read)); !slices.Equal(read, tt.images) {
+					t.Errorf("reverify?%s: images = %q, want %q", scope, read, tt.images)
+				}
 			}
 		})
 	}

@@ -92,7 +92,7 @@ Fields of the `200` response (`application/json`):
 
 Verify the attestations of an image again
 
-Re-reads the cosign tags (.sig, .att, .sbom) and the referrers of the image digest and judges them against the current trust configuration; without `subject` every indexed image of the repository is re-verified. With `subject` and `image` it also re-indexes an image whose rows are gone. Needs manage, or maintainer/owner of the repository's project.
+Re-reads the cosign tags (.sig, .att, .sbom) and the referrers of the image digest and judges them against the current trust configuration; without `subject` every indexed image of the repository is re-verified, or only the one `image` names. With `subject` and `image` it also re-indexes an image whose rows are gone. Needs manage, or maintainer/owner of the repository's project.
 
 **Parameters**
 

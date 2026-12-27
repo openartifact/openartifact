@@ -470,8 +470,8 @@ func (s *Service) manifestBody(ctx context.Context, repoID, digest string) ([]by
 
 // Reverify judges the indexed attachments again against the current trust
 // configuration: of one subject digest, or, with an empty subject, of the whole
-// repository. image, when not nil, narrows a subject to one image (the default
-// image has an empty name) and is how a subject whose rows are gone is re-indexed. It returns the number of manifests processed.
+// repository. image, when not nil, narrows either to one image (the default image
+// has an empty name); with a subject it also re-indexes one whose rows are gone. It returns the number of manifests processed.
 func (s *Service) Reverify(ctx context.Context, repoID, subject string, image *string) (int, error) {
 	if subject != "" {
 		return s.reverifySubject(ctx, repoID, subject, image)
@@ -491,7 +491,7 @@ func (s *Service) Reverify(ctx context.Context, repoID, subject string, image *s
 
 		for _, r := range rows {
 			key := [2]string{r.Image, r.SubjectDigest}
-			if seen[key] {
+			if seen[key] || (image != nil && r.Image != *image) {
 				continue
 			}
 

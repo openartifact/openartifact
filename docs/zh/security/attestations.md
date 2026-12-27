@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: f2990c87263cebc3eb4b3a6eeed09cc4cb272cbb56b04eb65318f12bd38b4e4d -->
+<!-- English source sha256: bae2b0914b108c6694deb5991d65fb89c940df4fc797cac3724f282ae4f3b21d -->
 
 # 镜像证明
 
@@ -74,7 +74,7 @@ curl -H "Authorization: Bearer $OA_TOKEN" \
 | `image=app` | 镜像 `app` |
 | `image=` | 默认镜像,即推送时不带镜像名的镜像(`konflux:1.0`) |
 
-带 `subject` 的 `reverify` 和声明请求以同样方式读取 `image`。声明请求还接受 `subject`,用于属于多个摘要的附件。
+`reverify` 和声明请求以同样方式读取 `image`。声明请求还接受 `subject`,用于属于多个摘要的附件。
 
 在 Web UI 中,镜像详情页显示这些附件,带一个已验证徽标、签名者和谓词。
 

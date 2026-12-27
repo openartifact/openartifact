@@ -70,7 +70,7 @@ Two images of a repository can have the same digest, for example `konflux:1.0` a
 | `image=app` | the image `app` |
 | `image=` | the default image, pushed without an image name (`konflux:1.0`) |
 
-`reverify` with a `subject` and the statement request read `image` the same way. The statement request also accepts `subject`, for an attachment that belongs to several digests.
+`reverify` and the statement request read `image` the same way. The statement request also accepts `subject`, for an attachment that belongs to several digests.
 
 In the web UI the image detail page shows the attachments with a verified badge, the signer and the predicate.
 
