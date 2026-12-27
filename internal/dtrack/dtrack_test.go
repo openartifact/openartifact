@@ -13,6 +13,7 @@ import (
 	"reflect"
 	"runtime"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -152,13 +153,19 @@ type fakeSources struct {
 	vexCount int
 	tags     map[string][]string // tags of an image by the id naming its digest
 	bomErr   error
+	digest   string // the image a tag points to; BOM moves the tag
+	vexOf    string // the digest VEX was asked for
 }
 
 func (f *fakeSources) ImageTags(_ context.Context, _ *models.Repository, id string) ([]string, error) {
 	return f.tags[id], nil
 }
 
-func (f *fakeSources) BOM(_ context.Context, _ *models.Repository, id string) ([]byte, int, error) {
+func (f *fakeSources) ImageDigest(context.Context, *models.Repository, string) (string, error) {
+	return f.digest, nil
+}
+
+func (f *fakeSources) BOM(_ context.Context, _ *models.Repository, id, digest string) ([]byte, int, error) {
 	f.bomCalls.Add(1)
 
 	if f.gate != nil {
@@ -169,10 +176,15 @@ func (f *fakeSources) BOM(_ context.Context, _ *models.Repository, id string) ([
 		return nil, 0, f.bomErr
 	}
 
+	if digest != "" {
+		f.digest = "sha256:moved"
+	}
+
 	return []byte(`{"bomFormat":"CycloneDX","specVersion":"1.5","x":"` + id + `"}`), 3, nil
 }
 
-func (f *fakeSources) VEX(_ context.Context, _ *models.Repository, _ string, o sbom.VEXOptions) ([]byte, int, error) {
+func (f *fakeSources) VEX(_ context.Context, _ *models.Repository, _, digest string, o sbom.VEXOptions) ([]byte, int, error) {
+	f.vexOf = digest
 	f.resolved = map[string]sbom.VulnRef{}
 
 	for _, id := range []string{"CVE-2026-1", "GHSA-none"} {
@@ -482,6 +494,34 @@ func TestPusherPushesAnImageDigestToItsTags(t *testing.T) {
 		&models.DependencyTrackPush{RepositoryID: "r1", ArtifactID: imageDigest, State: models.DTrackPushQueued}))
 	p.Enqueue(Job{RepoID: "r1", ArtifactID: imageDigest, Trigger: TriggerManual})
 	st.waitState(t, "r1", imageDigest, models.DTrackPushSkipped)
+}
+
+func TestPusherReadsBOMAndVEXOfOneImageWhenTheTagMoves(t *testing.T) {
+	src := &fakeSources{digest: imageDigest}
+	p, st, dt := newDockerPusher(t, src)
+	st.enableGlobal(t, dt.srv.URL, true)
+
+	p.Enqueue(Job{RepoID: "r1", ArtifactID: "libs/app@1.0", Trigger: TriggerUpload})
+	st.waitState(t, "r1", "libs/app@1.0", models.DTrackPushDone)
+	checkEqual(t, imageDigest, src.vexOf)
+}
+
+func TestPusherPushesTheTagsWhenTheQueueIsFull(t *testing.T) {
+	src := &fakeSources{tags: map[string][]string{imageDigest: {"libs/app@1.0", "libs/app@latest"}}}
+	_, st, _ := newDockerPusher(t, src)
+
+	p := NewPusher(st, src, testLogger(t)).WithTimings(time.Millisecond, 5*time.Second) // no workers: nothing leaves the queue
+	for i := range queueSize {
+		mustTrue(t, p.Enqueue(Job{RepoID: "r1", ArtifactID: "other@" + strconv.Itoa(i)}))
+	}
+
+	p.process(context.Background(), Job{RepoID: "r1", ArtifactID: imageDigest, Trigger: TriggerScan})
+
+	for _, id := range src.tags[imageDigest] {
+		got := st.push("r1", id)
+		checkNotNil(t, got)
+		checkEqual(t, models.DTrackPushDone, got.State)
+	}
 }
 
 func TestPusherSkipCreatesNoProject(t *testing.T) {

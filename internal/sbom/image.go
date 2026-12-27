@@ -39,7 +39,7 @@ func (g *Generator) GenerateImageCycloneDX(
 		return nil, err
 	}
 
-	in.Scan = nil
+	in.Scan, in.Decisions = nil, nil // both are rendered as vulnerabilities
 	in.Deps = componentDeps(comps, in.PURL)
 
 	return g.renderCycloneDX(in, spec)

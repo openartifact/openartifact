@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 7ee5ce9f7a8b8a896999d27bc525996d7a1f0d60c093a67805c3ea4098379325 -->
+<!-- English source sha256: bf5f9f19170811b42788ebaa9662c91fa562620b1430f917a86aca9598b6b58a -->
 
 # Dependency-Track
 
@@ -34,10 +34,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ### 容器镜像
 
-docker 镜像推送时使用它自己的 SBOM 中的软件包,即为其 manifest digest [接收](sbom.md#容器镜像-sbom)的那份(SPDX 或 CycloneDX)。没有 SBOM 时,使用镜像的 `dependencies` 属性。
+docker 镜像推送时使用它自己的 SBOM 中的软件包,即为其 manifest digest [接收](sbom.md#容器镜像-sbom)的那份(SPDX 或 CycloneDX)。没有 SBOM 时,软件包来自镜像的 `dependencies` 属性(如果已设置)。
 
 - **每个标签一个项目。** SBOM 和扫描属于 manifest digest,因此它们会推送指向该 digest 的每个标签。没有标签的 digest 有自己的项目。
-- **没有 SBOM 就没有项目。** 推送记为 `skipped`,原因是 `the image has no SBOM`。SBOM 之后到达时,镜像会再次推送。已存在的项目保持不变。
+- **没有软件包就没有项目。** 既没有 SBOM 也没有 `dependencies` 属性时,推送记为 `skipped`,原因是 `the image has no SBOM`。SBOM 之后到达时,镜像会再次推送。已存在的项目保持不变。
 - **上传时不推送**:cosign 标签(`sha256-<hex>.sig`、`.att`、`.sbom`)以及按 digest 上传的 manifest,例如证明和多平台镜像的各个平台。
 
 对于多平台镜像,请把 SBOM 附加到标签指向的索引上。附加到某个平台的 SBOM 会推送到该平台 digest 的项目。

@@ -28,13 +28,23 @@ const (
 )
 
 // Sources builds the documents a push sends, from an artifact's stored state.
+// digest is what ImageDigest returned for artifactID.
 type Sources interface {
 	// BOM returns the artifact's CycloneDX SBOM (without vulnerabilities:
 	// Dependency-Track runs its own analysis) and its component count. A
 	// SkipError says there is nothing to push.
-	BOM(ctx context.Context, repo *models.Repository, artifactID string) (doc []byte, components int, err error)
+	BOM(ctx context.Context, repo *models.Repository, artifactID, digest string) (doc []byte, components int, err error)
 	// VEX returns the artifact's CycloneDX VEX shaped by opts and its statement count.
-	VEX(ctx context.Context, repo *models.Repository, artifactID string, opts sbom.VEXOptions) (doc []byte, statements int, err error)
+	VEX(
+		ctx context.Context,
+		repo *models.Repository,
+		artifactID, digest string,
+		opts sbom.VEXOptions,
+	) (doc []byte, statements int, err error)
+	// ImageDigest returns the manifest digest of the docker image artifactID
+	// names, "" for any other id. A push resolves it once: a tag that moves
+	// meanwhile must not pair the BOM of one image with the VEX of another.
+	ImageDigest(ctx context.Context, repo *models.Repository, artifactID string) (string, error)
 	// ImageTags returns the artifact ids of the tags of a docker image that
 	// artifactID names by its manifest digest; none for any other id.
 	ImageTags(ctx context.Context, repo *models.Repository, artifactID string) ([]string, error)
@@ -282,8 +292,10 @@ func (p *Pusher) resolve(ctx context.Context, j Job) (*models.Repository, []stri
 // digest already has (a manual push, or one of an older version) is closed.
 func (p *Pusher) pushTags(ctx context.Context, j Job, tags []string) {
 	for _, id := range tags {
-		if !p.Enqueue(Job{RepoID: j.RepoID, ArtifactID: id, Trigger: j.Trigger}) {
-			p.log.Warnw("dependency-track: push queue full, dropping", "repository_id", j.RepoID, "artifact", id)
+		// With the queue full the tag is pushed here: waiting for room could block
+		// every worker, as they are what empties the queue.
+		if tagJob := (Job{RepoID: j.RepoID, ArtifactID: id, Trigger: j.Trigger}); !p.Enqueue(tagJob) {
+			p.finish(ctx, tagJob)
 		}
 	}
 
@@ -365,7 +377,12 @@ func (p *Pusher) run(ctx context.Context, repo *models.Repository, j Job, rec *m
 		return SkipError("the project name template renders empty for this artifact")
 	}
 
-	if err := p.pushBOM(ctx, cl, repo, j, rec); err != nil {
+	digest, err := p.src.ImageDigest(ctx, repo, j.ArtifactID)
+	if err != nil {
+		return fmt.Errorf("resolve image: %w", err)
+	}
+
+	if err := p.pushBOM(ctx, cl, repo, j, digest, rec); err != nil {
 		return err
 	}
 
@@ -373,7 +390,7 @@ func (p *Pusher) run(ctx context.Context, repo *models.Repository, j Job, rec *m
 		return nil
 	}
 
-	return p.pushVEX(ctx, cl, repo, j, rec)
+	return p.pushVEX(ctx, cl, repo, j, digest, rec)
 }
 
 func artifactNameVersion(artifactID string) (string, string) {
@@ -384,8 +401,10 @@ func artifactNameVersion(artifactID string) (string, string) {
 	return artifactID, ""
 }
 
-func (p *Pusher) pushBOM(ctx context.Context, cl *Client, repo *models.Repository, j Job, rec *models.DependencyTrackPush) error {
-	bom, components, err := p.src.BOM(ctx, repo, j.ArtifactID)
+func (p *Pusher) pushBOM(
+	ctx context.Context, cl *Client, repo *models.Repository, j Job, digest string, rec *models.DependencyTrackPush,
+) error {
+	bom, components, err := p.src.BOM(ctx, repo, j.ArtifactID, digest)
 	if err != nil {
 		return fmt.Errorf("build BOM: %w", err)
 	}
@@ -414,7 +433,9 @@ func (p *Pusher) pushBOM(ctx context.Context, cl *Client, repo *models.Repositor
 
 // pushVEX sends the admin's VEX decisions for the vulnerabilities
 // Dependency-Track itself found in the project, and counts the analyses it applied.
-func (p *Pusher) pushVEX(ctx context.Context, cl *Client, repo *models.Repository, j Job, rec *models.DependencyTrackPush) error {
+func (p *Pusher) pushVEX(
+	ctx context.Context, cl *Client, repo *models.Repository, j Job, digest string, rec *models.DependencyTrackPush,
+) error {
 	findings, err := cl.Findings(ctx, rec.ProjectUUID)
 	if err != nil {
 		return err
@@ -422,7 +443,7 @@ func (p *Pusher) pushVEX(ctx context.Context, cl *Client, repo *models.Repositor
 
 	known := newVulnIndex(findings)
 
-	doc, statements, err := p.src.VEX(ctx, repo, j.ArtifactID, sbom.VEXOptions{DecidedOnly: true, ResolveVuln: known.resolve})
+	doc, statements, err := p.src.VEX(ctx, repo, j.ArtifactID, digest, sbom.VEXOptions{DecidedOnly: true, ResolveVuln: known.resolve})
 	if err != nil {
 		return fmt.Errorf("build VEX: %w", err)
 	}

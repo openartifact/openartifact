@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/openartifact/openartifact/internal/database/models"
 )
 
 const opensslCPE = "cpe:2.3:a:openssl:openssl:3.0.15-1\\~deb12u1:*:*:*:*:*:*:*"
@@ -94,7 +96,9 @@ func TestImageCycloneDXStaysValid(t *testing.T) {
 func imageBOM(t *testing.T, comps []Component) cdxBOM {
 	t.Helper()
 
-	res, err := newFakeGen(&fakeDB{}).GenerateImageCycloneDX(context.Background(), "r", "imgs/app@1", "docker", nil, comps, CycloneDX15)
+	decided := &fakeDB{stmts: []*models.VEXStatement{{ArtifactID: "imgs/app@1", VulnID: "CVE-2026-1", Status: "not_affected"}}}
+
+	res, err := newFakeGen(decided).GenerateImageCycloneDX(context.Background(), "r", "imgs/app@1", "docker", nil, comps, CycloneDX15)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,6 +106,10 @@ func imageBOM(t *testing.T, comps []Component) cdxBOM {
 	var bom cdxBOM
 	if err := json.Unmarshal(res.Body, &bom); err != nil {
 		t.Fatal(err)
+	}
+
+	if len(bom.Vulnerabilities) != 0 {
+		t.Errorf("vulnerabilities = %+v, want none", bom.Vulnerabilities)
 	}
 
 	if res.Components != len(bom.Components) {

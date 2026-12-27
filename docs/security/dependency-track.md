@@ -30,10 +30,10 @@ Pushes are queued in the background, de-duplicated per artifact (several uploads
 
 ### Container images
 
-A docker image is pushed with the packages of its own SBOM, the one [ingested](sbom.md#container-image-sboms) for its manifest digest (SPDX or CycloneDX). Without one, the image's `dependencies` property is used.
+A docker image is pushed with the packages of its own SBOM, the one [ingested](sbom.md#container-image-sboms) for its manifest digest (SPDX or CycloneDX). Without one, the packages come from the image's `dependencies` property, if it is set.
 
 - **One project per tag.** An SBOM and a scan belong to a manifest digest, so they push every tag that points to it. A digest without a tag gets a project of its own.
-- **No SBOM, no project.** The push is `skipped` with the reason `the image has no SBOM`. When the SBOM arrives later, the image is pushed again. A project that already exists is left as it is.
+- **No packages, no project.** Without an SBOM and without a `dependencies` property, the push is `skipped` with the reason `the image has no SBOM`. When the SBOM arrives later, the image is pushed again. A project that already exists is left as it is.
 - **Not pushed on upload**: cosign tags (`sha256-<hex>.sig`, `.att`, `.sbom`) and manifests uploaded by digest, such as attestations and the platforms of a multi-platform image.
 
 For a multi-platform image, attach the SBOM to the index the tag points at. An SBOM attached to one platform is pushed to the project of that platform's digest.

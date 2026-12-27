@@ -22,7 +22,8 @@ import (
 type dtImageDB struct {
 	sbom.GeneratorStore
 
-	props map[string]string
+	props  map[string]string
+	noScan bool
 }
 
 func (d *dtImageDB) ListArtifactProperties(context.Context, string, string) (map[string]string, error) {
@@ -54,7 +55,7 @@ func (d *dtImageDB) GetLicenseScanResult(context.Context, string, string) (*mode
 }
 
 func (d *dtImageDB) GetFinishedVulnScanResult(_ context.Context, _, id string) (*models.VulnScanResult, error) {
-	if id != imageDigest {
+	if id != imageDigest || d.noScan {
 		return nil, nil
 	}
 
@@ -110,12 +111,22 @@ func TestDependencyTrackImageBOM(t *testing.T) {
 		{"no SBOM", "imgs/app@1.0", nil, nil, ""},
 		{"unknown tag", "imgs/app@2.0", ingested, nil, ""},
 		{"no SBOM but a dependencies property", "imgs/app@1.0", nil, property, "zlib"},
+		{"an SBOM that lists only the image", "imgs/app@1.0", digestImages{imageDigest: {{
+			Name: "app", PURL: sbom.ArtifactPURL("docker", "imgs/app@1.0"),
+		}}}, nil, ""},
 		{"an SBOM without packages", "imgs/app@1.0", digestImages{imageDigest: {}}, nil, ""},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			doc, n, err := dtImageSources(&dtImageDB{props: tt.props}, tt.images).BOM(context.Background(), repo, tt.id)
+			src := dtImageSources(&dtImageDB{props: tt.props}, tt.images)
+
+			digest, err := src.ImageDigest(context.Background(), repo, tt.id)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			doc, n, err := src.BOM(context.Background(), repo, tt.id, digest)
 
 			if tt.want == "" {
 				if !errors.As(err, new(dtrack.SkipError)) {
@@ -135,9 +146,15 @@ func TestDependencyTrackImageBOM(t *testing.T) {
 func TestDependencyTrackImageVEXReadsTheDigest(t *testing.T) {
 	repo := &models.Repository{ID: "r", Name: "imgs", Format: "docker"}
 
-	doc, n, err := dtImageSources(&dtImageDB{}, nil).VEX(context.Background(), repo, "imgs/app@1.0", sbom.VEXOptions{DecidedOnly: true})
-	if err != nil || n != 1 || !strings.Contains(string(doc), "CVE-2026-1") {
-		t.Fatalf("VEX = %s (%d statements), error %v, want the decision on the digest", doc, n, err)
+	for name, noScan := range map[string]bool{"scanned": false, "decided without a scan": true} {
+		t.Run(name, func(t *testing.T) {
+			src := dtImageSources(&dtImageDB{noScan: noScan}, nil)
+
+			doc, n, err := src.VEX(context.Background(), repo, "imgs/app@1.0", imageDigest, sbom.VEXOptions{DecidedOnly: true})
+			if err != nil || n != 1 || !strings.Contains(string(doc), "CVE-2026-1") {
+				t.Fatalf("VEX = %s (%d statements), error %v, want the decision on the digest", doc, n, err)
+			}
+		})
 	}
 }
 
