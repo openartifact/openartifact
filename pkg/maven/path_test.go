@@ -28,3 +28,20 @@ func TestPackageDir(t *testing.T) {
 		})
 	}
 }
+
+func TestSplitMetadataPath(t *testing.T) {
+	cases := map[string]bool{
+		"g/a/maven-metadata.xml":        true,
+		"g/a/maven-metadata.xml.sha1":   true,
+		"g/a/maven-metadata.xml.sha512": true,
+		"g/a/maven-metadata.xml.asc":    false,
+		"g/a/1.0/a-1.0.jar":             false,
+		"g/a/other-maven-metadata.xml":  false,
+	}
+
+	for p, want := range cases {
+		if _, _, ok := SplitMetadataPath(p); ok != want {
+			t.Errorf("SplitMetadataPath(%q) = %v, want %v", p, ok, want)
+		}
+	}
+}

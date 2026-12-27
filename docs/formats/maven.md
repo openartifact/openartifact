@@ -130,8 +130,9 @@ Minimum age has no effect on Maven proxies: the upstream metadata dates no versi
 
 - Rules name the artifact as `group:artifact` and the version as the version directory shows it.
 - The files of a blocked version answer `403` with the reason, even when cached. This covers `.jar`, `.pom`, `.module`, classifier files and archives.
-- `maven-metadata.xml` still lists the blocked version.
-- Checksum and signature files are not gated.
+- The `maven-metadata.xml` of an artifact leaves the blocked versions out, so version ranges, Gradle dynamic versions and update tools choose an allowed one. `latest` and `release` move to the newest version left. The `.md5`, `.sha1`, `.sha256` and `.sha512` files match the served document. When no version is left, the answer is `404`.
+- The `maven-metadata.xml` of a `-SNAPSHOT` version is served as the upstream has it.
+- Checksum and signature files of artifacts are not gated.
 
 ## Group
 

@@ -18,20 +18,6 @@ import (
 // maxMetadataBytes bounds one member's maven-metadata.xml held in memory.
 const maxMetadataBytes = 16 << 20
 
-// mavenMetadataPath splits a maven-metadata.xml request path into the document
-// path and its optional checksum suffix.
-func mavenMetadataPath(relPath string) (string, string, bool) {
-	p := strings.TrimPrefix(relPath, "/")
-
-	for _, s := range []string{"", ".md5", ".sha1", ".sha256", ".sha512"} {
-		if doc, found := strings.CutSuffix(p, s); found && path.Base(doc) == "maven-metadata.xml" {
-			return doc, s, true
-		}
-	}
-
-	return "", "", false
-}
-
 // MavenHooks is the maven group: merged maven-metadata.xml, everything else first-hit.
 var MavenHooks = Hooks{ //nolint:gochecknoglobals // immutable format hook value
 	ServeMerged: func(
@@ -43,7 +29,7 @@ var MavenHooks = Hooks{ //nolint:gochecknoglobals // immutable format hook value
 		readable []*models.Repository,
 		be Backend,
 	) bool {
-		base, suffix, ok := mavenMetadataPath(relPath)
+		base, suffix, ok := pkgmaven.SplitMetadataPath(relPath)
 		if ok {
 			h.serveMavenMetadata(w, r, grp, readable, base, suffix, be)
 		}
@@ -224,7 +210,7 @@ func (c *captureWriter) Write(b []byte) (int, error) {
 }
 
 func mavenRef(relPath string) (PkgRef, bool) {
-	if doc, _, ok := mavenMetadataPath(relPath); ok {
+	if doc, _, ok := pkgmaven.SplitMetadataPath(relPath); ok {
 		return PkgRef{probe: doc}, true
 	}
 

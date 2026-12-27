@@ -6,6 +6,7 @@ package maven
 
 import (
 	"errors"
+	"path"
 	"slices"
 	"strings"
 	"unicode"
@@ -25,8 +26,8 @@ func RepositoryPath(c Coordinate) string {
 		c.ArtifactID + "-" + c.Version + maybeClassifier + "." + c.Extension
 }
 
-func ParseRepositoryPath(path string) (string, string, string, string, error) {
-	parts := strings.Split(path, "/")
+func ParseRepositoryPath(repoPath string) (string, string, string, string, error) {
+	parts := strings.Split(repoPath, "/")
 	if len(parts) < 3 {
 		return "", "", "", "", errInvalidPath
 	}
@@ -55,4 +56,19 @@ func PackageDir(name string) (string, bool) {
 	}
 
 	return strings.ReplaceAll(group, ".", "/") + "/" + artifact, true
+}
+
+// SplitMetadataPath splits the path of a maven-metadata.xml or of one of its
+// checksum files into the path of the document and the checksum suffix ("" for
+// the document itself); ok is false for any other path.
+func SplitMetadataPath(p string) (string, string, bool) {
+	p = strings.TrimPrefix(p, "/")
+
+	for _, suffix := range []string{"", ".md5", ".sha1", ".sha256", ".sha512"} {
+		if doc, found := strings.CutSuffix(p, suffix); found && path.Base(doc) == "maven-metadata.xml" {
+			return doc, suffix, true
+		}
+	}
+
+	return "", "", false
 }

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 17ac5e6e8fd6f186d7433f0e478892433e94c8c4c779a6ddf51b90f7f00653ec -->
+<!-- English source sha256: 41c7dac0814b496bb8f3c446801e733b520ff4c860b49aa24221d639f665ab5e -->
 
 # 托管、代理与组合仓库
 
@@ -299,8 +299,8 @@ Composer 版本同样有很多写法:Composer 把 `1.1.0`、`v1.1.0`、`V1.1.0`�
 
 | 格式 | 元数据 | 下载 |
 |---|---|---|
-| npm、pypi、composer、helm、nuget、rubygems、go、cargo、conda、ansible、pub | 被阻止的版本不出现在代理渲染的内容里 | `403`,已缓存文件同样 |
-| maven、ivy、sbt、deb、rpm、apk、pacman、conan | 按上游的样子提供:客户端仍可能列出被阻止的软件包 | `403`,已缓存文件同样 |
+| npm、pypi、composer、helm、nuget、rubygems、go、cargo、conda、ansible、pub、maven | 被阻止的版本不出现在代理渲染的内容里 | `403`,已缓存文件同样 |
+| ivy、sbt、deb、rpm、apk、pacman、conan | 按上游的样子提供:客户端仍可能列出被阻止的软件包 | `403`,已缓存文件同样 |
 | docker | tag 列表透传 | manifest:`403 DENIED`;按 digest 寻址的 blob 不受闸门限制 |
 | huggingface | 被阻止的 revision 返回 `403` | `403` |
 | cocoapods | 被阻止的版本不出现在 shard 里;podspec 返回 `403` | `403`,已缓存文件同样 |

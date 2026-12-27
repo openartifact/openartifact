@@ -5,10 +5,11 @@
 package maven
 
 import (
+	"bytes"
 	"encoding/xml"
 	"errors"
 	"fmt"
-	"slices"
+	"io"
 	"strings"
 )
 
@@ -66,7 +67,13 @@ type Plugin struct {
 // ParseMetadata decodes a maven-metadata.xml document.
 func ParseMetadata(data []byte) (*Metadata, error) {
 	var m Metadata
-	if err := xml.Unmarshal(data, &m); err != nil {
+
+	dec := xml.NewDecoder(bytes.NewReader(data))
+	// Coordinates and versions are ASCII in every encoding old documents declare
+	// (ISO-8859-1); encoding/xml alone refuses anything but UTF-8.
+	dec.CharsetReader = func(_ string, in io.Reader) (io.Reader, error) { return in, nil }
+
+	if err := dec.Decode(&m); err != nil {
 		return nil, fmt.Errorf("maven: parsing metadata: %w", err)
 	}
 
@@ -209,16 +216,7 @@ func mergeVersioning(docs []*Metadata) *Versioning {
 	SortVersions(versions)
 
 	out := &Versioning{Versions: versions, LastUpdated: updated}
-	if len(versions) > 0 {
-		out.Latest = versions[len(versions)-1]
-	}
-
-	for _, v := range slices.Backward(versions) {
-		if !strings.HasSuffix(v, "-SNAPSHOT") {
-			out.Release = v
-			break
-		}
-	}
+	out.Latest, out.Release = newestVersions(versions)
 
 	return out
 }
