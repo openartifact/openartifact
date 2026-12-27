@@ -677,11 +677,14 @@ One curation rule of a proxy repository. Package and version patterns are globs 
 | `auto_push` | boolean | no | - |
 | `base_url` | string | no | - |
 | `enabled` | boolean | no | - |
+| `name_pattern` | string | no | Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits. |
 | `project_name` | string | no | - |
 | `project_version` | string | no | - |
 | `push_vex` | boolean | no | - |
 | `ready` | boolean | no | Enabled with a URL and an API key. |
+| `releases_only` | boolean | no | Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker). |
 | `source` | string | no | One of: `none`, `global`, `repository`. |
+| `version_pattern` | string | no | Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits. |
 
 ### DependencyTrackOverride
 
@@ -691,9 +694,12 @@ One curation rule of a proxy repository. Package and version patterns are globs 
 | `auto_push` | boolean | no | Nullable. |
 | `base_url` | string | no | - |
 | `enabled` | boolean | no | - |
+| `name_pattern` | string | no | Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits. |
 | `project_name` | string | no | - |
 | `project_version` | string | no | - |
 | `push_vex` | boolean | no | Nullable. |
+| `releases_only` | boolean | no | Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker). Nullable. |
+| `version_pattern` | string | no | Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits. |
 
 ### DependencyTrackPush
 
@@ -727,9 +733,12 @@ One curation rule of a proxy repository. Package and version patterns are globs 
 | `auto_push` | boolean | no | Push the BOM on upload and after each scan. |
 | `base_url` | string | no | - |
 | `enabled` | boolean | no | - |
+| `name_pattern` | string | no | Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits. |
 | `project_name` | string | no | Project name template; empty means `{repo}/{name}`. |
 | `project_version` | string | no | Project version template; empty means `{version}`. |
 | `push_vex` | boolean | no | After Dependency-Track's analysis, push the VEX decisions. |
+| `releases_only` | boolean | no | Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker). |
+| `version_pattern` | string | no | Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits. |
 
 ### DependencyTrackTest
 

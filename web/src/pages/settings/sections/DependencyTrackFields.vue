@@ -59,6 +59,16 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <input :id="ids.projectVersion" v-model="form.project_version" type="text" :placeholder="t('adm.dt.projectVersionPlaceholder')" :class="MONO_INPUT_CLASS" />
   </div>
   <p class="col-span-2 text-caption text-muted -mt-2">{{ t('adm.dt.templateHint') }}</p>
+
+  <div class="col-span-2 sm:col-span-1">
+    <label :for="ids.namePattern" class="block text-xs font-semibold text-foreground mb-1.5">{{ t('adm.dt.namePattern') }}</label>
+    <input :id="ids.namePattern" v-model="form.name_pattern" type="text" :class="MONO_INPUT_CLASS" />
+  </div>
+  <div class="col-span-2 sm:col-span-1">
+    <label :for="ids.versionPattern" class="block text-xs font-semibold text-foreground mb-1.5">{{ t('adm.dt.versionPattern') }}</label>
+    <input :id="ids.versionPattern" v-model="form.version_pattern" type="text" :class="MONO_INPUT_CLASS" />
+  </div>
+  <p class="col-span-2 text-caption text-muted -mt-2">{{ t(global ? 'adm.dt.patternHint' : 'adm.dt.patternHintRepo') }}</p>
 </template>
 
 <script setup lang="ts">
@@ -73,14 +83,16 @@ const props = defineProps<{
   saving: boolean
 }>()
 
-const form = defineModel<{ base_url: string; project_name: string; project_version: string }>('form', { required: true })
+type Fields = { base_url: string; project_name: string; project_version: string; name_pattern: string; version_pattern: string }
+
+const form = defineModel<Fields>('form', { required: true })
 const apiKey = defineModel<string>('apiKey', { required: true })
 
 const emit = defineEmits<{ removeKey: [] }>()
 
 const ids = computed(() =>
   props.global
-    ? { baseUrl: 'dt-base-url', apiKey: 'dt-api-key', projectName: 'dt-project-name', projectVersion: 'dt-project-version' }
-    : { baseUrl: 'dt-ovr-url', apiKey: 'dt-ovr-key', projectName: 'dt-ovr-name', projectVersion: 'dt-ovr-version' },
+    ? { baseUrl: 'dt-base-url', apiKey: 'dt-api-key', projectName: 'dt-project-name', projectVersion: 'dt-project-version', namePattern: 'dt-name-pattern', versionPattern: 'dt-version-pattern' }
+    : { baseUrl: 'dt-ovr-url', apiKey: 'dt-ovr-key', projectName: 'dt-ovr-name', projectVersion: 'dt-ovr-version', namePattern: 'dt-ovr-name-pattern', versionPattern: 'dt-ovr-version-pattern' },
 )
 </script>

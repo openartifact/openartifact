@@ -55,7 +55,14 @@ func (p *Pusher) forward(j Job) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), forwardTimeout)
 	defer cancel()
 
-	if err := p.fwd.Put(ctx, RequestKind, j.RepoID+"/"+j.ArtifactID, payload); err != nil {
+	// A manual request has a key of its own: an event for the same artifact must
+	// not overwrite it, as the filters do not apply to it.
+	key := j.RepoID + "/" + j.ArtifactID
+	if j.Trigger == TriggerManual {
+		key = "manual/" + key
+	}
+
+	if err := p.fwd.Put(ctx, RequestKind, key, payload); err != nil {
 		p.log.Errorw(
 			"dependency-track: queueing a push for the worker failed",
 			"repository_id",

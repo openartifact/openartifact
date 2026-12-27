@@ -50,7 +50,7 @@ func isImagePart(payload map[string]any) bool {
 	version, _ := a["version"].(string)
 	_, _, helper := ociref.ParseCosignTag(version)
 
-	return helper || strings.HasPrefix(version, "sha256:")
+	return helper || strings.HasPrefix(version, digestPrefix)
 }
 
 // ArtifactIDFromPayload is the "name@version" id of an artifact event, "" when

@@ -206,7 +206,8 @@ func TestDependencyTrackGlobalSettingsNeverReturnTheKey(t *testing.T) {
 	mustEqual(t, http.StatusOK, rw.Code)
 	expectJSONEq(
 		t,
-		`{"enabled":false,"base_url":"","api_key_set":false,"project_name":"","project_version":"","auto_push":false,"push_vex":false}`,
+		`{"enabled":false,"base_url":"","api_key_set":false,"project_name":"","project_version":"","auto_push":false,"push_vex":false,`+
+			`"releases_only":false,"name_pattern":"","version_pattern":""}`,
 		rw.Body.String(),
 	)
 
@@ -339,6 +340,32 @@ func TestDependencyTrackRepositoryOverride(t *testing.T) {
 	expectEqual(t, http.StatusNotFound, f.do(t, http.MethodGet, "/api/v1/repositories/nope/dependency-track", "", true).Code)
 	expectEqual(t, http.StatusNoContent, f.do(t, http.MethodDelete, dtRepo, "", true).Code)
 	expectEqual(t, http.StatusNotFound, f.do(t, http.MethodDelete, dtRepo, "", true).Code)
+}
+
+func TestDependencyTrackFilters(t *testing.T) {
+	f := newDTFixture(t)
+
+	rw := f.do(t, http.MethodPut, dtGlobal, `{"releases_only":true,"name_pattern":"lib*","version_pattern":"1.*"}`, true)
+	mustEqual(t, http.StatusOK, rw.Code, rw.Body.String())
+
+	// The override inherits what it leaves empty or null.
+	rw = f.do(t, http.MethodPut, dtRepo, `{"enabled":true,"version_pattern":"2.*"}`, true)
+	mustEqual(t, http.StatusOK, rw.Code, rw.Body.String())
+	expectContains(t, rw.Body.String(), `"releases_only":true,"name_pattern":"lib*","version_pattern":"2.*"}}`)
+
+	rw = f.do(t, http.MethodPut, dtRepo, `{"enabled":true,"releases_only":false}`, true)
+	mustEqual(t, http.StatusOK, rw.Code, rw.Body.String())
+	expectContains(t, rw.Body.String(), `"releases_only":false,"name_pattern":"lib*","version_pattern":"1.*"}}`)
+
+	for _, tt := range []struct{ name, target string }{
+		{"global rejects an invalid pattern", dtGlobal},
+		{"repository rejects an invalid pattern", dtRepo},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rw := f.do(t, http.MethodPut, tt.target, `{"enabled":false,"name_pattern":"a b"}`, true)
+			expectEqual(t, http.StatusBadRequest, rw.Code)
+		})
+	}
 }
 
 func TestDependencyTrackManualPush(t *testing.T) {

@@ -1081,6 +1081,9 @@ type DependencyTrackSettingsResponse struct {
 	ProjectVersion string `json:"project_version"`
 	AutoPush       bool   `json:"auto_push"`
 	PushVEX        bool   `json:"push_vex"`
+	ReleasesOnly   bool   `json:"releases_only"`
+	NamePattern    string `json:"name_pattern"`
+	VersionPattern string `json:"version_pattern"`
 }
 
 // DependencyTrackOverrideResponse is a repository's override of the global
@@ -1093,6 +1096,9 @@ type DependencyTrackOverrideResponse struct {
 	ProjectVersion string `json:"project_version"`
 	AutoPush       *bool  `json:"auto_push"`
 	PushVEX        *bool  `json:"push_vex"`
+	ReleasesOnly   *bool  `json:"releases_only"`
+	NamePattern    string `json:"name_pattern"`
+	VersionPattern string `json:"version_pattern"`
 }
 
 // DependencyTrackEffectiveResponse is the configuration that applies to a repository.
@@ -1106,6 +1112,9 @@ type DependencyTrackEffectiveResponse struct {
 	ProjectVersion string `json:"project_version"`
 	AutoPush       bool   `json:"auto_push"`
 	PushVEX        bool   `json:"push_vex"`
+	ReleasesOnly   bool   `json:"releases_only"`
+	NamePattern    string `json:"name_pattern"`
+	VersionPattern string `json:"version_pattern"`
 }
 
 // DependencyTrackRepositoryResponse is a repository's override and the effective configuration.

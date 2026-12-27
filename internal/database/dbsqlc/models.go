@@ -1331,6 +1331,9 @@ type RepositoryDependencyTrack struct {
 	PushVex        *bool     `db:"push_vex" json:"push_vex"`
 	CreatedAt      time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt      time.Time `db:"updated_at" json:"updated_at"`
+	ReleasesOnly   *bool     `db:"releases_only" json:"releases_only"`
+	NamePattern    string    `db:"name_pattern" json:"name_pattern"`
+	VersionPattern string    `db:"version_pattern" json:"version_pattern"`
 }
 
 type RepositoryGroupMember struct {

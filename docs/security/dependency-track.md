@@ -32,7 +32,7 @@ Pushes are queued in the background, de-duplicated per artifact (several uploads
 
 A docker image is pushed with the packages of its own SBOM, the one [ingested](sbom.md#container-image-sboms) for its manifest digest (SPDX or CycloneDX). Without one, the packages come from the image's `dependencies` property, if it is set.
 
-- **One project per tag.** An SBOM and a scan belong to a manifest digest, so they push every tag that points to it. A digest without a tag gets a project of its own.
+- **One project per tag.** An SBOM and a scan belong to a manifest digest, so they push every tag that points to it. A digest without a tag gets a project of its own, unless a [filter](#choose-what-is-pushed) is set.
 - **No packages, no project.** Without an SBOM and without a `dependencies` property, the push is `skipped` with the reason `the image has no SBOM`. When the SBOM arrives later, the image is pushed again. A project that already exists is left as it is.
 - **Not pushed on upload**: cosign tags (`sha256-<hex>.sig`, `.att`, `.sbom`) and manifests uploaded by digest, such as attestations and the platforms of a multi-platform image.
 
@@ -79,6 +79,7 @@ curl -sS -X POST HOST/api/v1/admin/dependency-track/test -H 'Authorization: Bear
 | `project_name`, `project_version` | templates, below |
 | `auto_push` | push on upload and after each scan; off still allows manual pushes |
 | `push_vex` | also push the VEX decisions after the BOM |
+| `releases_only`, `name_pattern`, `version_pattern` | limit automatic pushes, see [Choose what is pushed](#choose-what-is-pushed) |
 
 **Test connection** calls `/api/version` and `/api/v1/team/self` and lists the key's permissions and the ones missing for the enabled features. The key's team needs:
 
@@ -89,13 +90,35 @@ curl -sS -X POST HOST/api/v1/admin/dependency-track/test -H 'Authorization: Bear
 
 `PORTFOLIO_MANAGEMENT` covers all of them.
 
+### Choose what is pushed
+
+By default `auto_push` sends every artifact. Three filters narrow that down. An artifact must pass all that are set.
+
+| Field | Pushes only |
+|---|---|
+| `releases_only` | releases, by the same rule per format as [immutable releases](../operations/trash.md#immutable-releases): for example no Maven `-SNAPSHOT` and no npm or Helm pre-release |
+| `name_pattern` | artifacts whose name matches. Empty matches all |
+| `version_pattern` | artifacts whose version matches. Empty matches all |
+
+- Patterns work as in [curation rules](../repositories/hosted-proxy-group.md#package-curation): `*` is any text, `?` is one character, and the whole value must match. Names are compared the way curation compares them (for example npm ignores case). Versions are case-sensitive.
+- The name is the artifact's name: `group:artifact` for Maven, `@scope/name` for npm, the image (without the repository) for docker. The default image of a docker repository has an empty name, which only `*` matches.
+- **Docker: every tag counts as a release**, so `releases_only` keeps `1.1-rc1` too. Use `version_pattern` in docker repositories.
+- Docker scans and SBOMs belong to a digest. The filters are applied to each tag of that digest. With any filter set, a digest without a tag is not pushed; it is pushed once it gets a tag that passes.
+- A manual push ignores the filters.
+- Filtering does not remove projects that already exist in Dependency-Track.
+
+```sh
+curl -sS -X PUT HOST/api/v1/repositories/REPO/dependency-track -H 'Authorization: Bearer <TOKEN>' \
+  -H 'Content-Type: application/json' -d '{"enabled": true, "releases_only": true, "version_pattern": "2.*"}'
+```
+
 ### Project naming
 
 The DT project is `project_name` + `project_version`, rendered per artifact from the placeholders `{repo}` (repository name), `{name}` and `{version}` (the artifact id is split at its last `@`), `{artifact_id}` and `{format}`. Defaults: `{repo}/{name}` and `{version}`, so `libs/left-pad` `1.3.0`. Unknown placeholders are rejected when saving; a version of `unknown` renders as an empty version; a name that renders empty skips the push. The same name and version always address the same DT project, so a repeated push updates it.
 
 ### Per repository
 
-A repository can override any of it (UI: *Per-repository override* in the Dependency-Track settings; API: `PUT /api/v1/repositories/{name}/dependency-track`; `DELETE` removes the override): its own URL and key (a repository can feed another DT), name and version templates, and `auto_push` / `push_vex` as *inherit*, on or off. An override applies explicitly, and its `enabled` flag wins, so a repository can opt in when the global integration is off, or opt out when it is on. Empty strings and unset booleans inherit the global value. `GET` returns the override and the **effective** configuration (never a key).
+A repository can override any of it (UI: *Per-repository override* in the Dependency-Track settings; API: `PUT /api/v1/repositories/{name}/dependency-track`; `DELETE` removes the override): its own URL and key (a repository can feed another DT), name and version templates, name and version patterns, and `auto_push` / `push_vex` / `releases_only` as *inherit*, on or off. An empty pattern inherits the global one; use `*` to match everything in one repository. An override applies explicitly, and its `enabled` flag wins, so a repository can opt in when the global integration is off, or opt out when it is on. Empty strings and unset booleans inherit the global value. `GET` returns the override and the **effective** configuration (never a key).
 
 `POST /api/v1/repositories/{name}/dependency-track/push` with `{"artifact_id":"my-lib@1.2.3"}` (`oa dtrack push REPO --artifact-id my-lib@1.2.3`) pushes one artifact now.
 

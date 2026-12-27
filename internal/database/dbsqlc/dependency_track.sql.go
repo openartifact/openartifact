@@ -87,7 +87,7 @@ func (q *Queries) GetRepositoryAttestationAttach(ctx context.Context, repository
 
 const getRepositoryDependencyTrack = `-- name: GetRepositoryDependencyTrack :one
 SELECT repository_id, enabled, base_url, api_key, project_name, project_version,
-       auto_push, push_vex, created_at, updated_at
+       auto_push, push_vex, created_at, updated_at, releases_only, name_pattern, version_pattern
 FROM repository_dependency_track
 WHERE repository_id = $1
 `
@@ -106,6 +106,9 @@ func (q *Queries) GetRepositoryDependencyTrack(ctx context.Context, repositoryID
 		&i.PushVex,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ReleasesOnly,
+		&i.NamePattern,
+		&i.VersionPattern,
 	)
 	return i, err
 }
@@ -248,8 +251,9 @@ func (q *Queries) UpsertDependencyTrackPush(ctx context.Context, arg UpsertDepen
 
 const upsertRepositoryDependencyTrack = `-- name: UpsertRepositoryDependencyTrack :one
 INSERT INTO repository_dependency_track (repository_id, enabled, base_url, api_key,
-                                         project_name, project_version, auto_push, push_vex)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                                         project_name, project_version, auto_push, push_vex,
+                                         releases_only, name_pattern, version_pattern)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 ON CONFLICT (repository_id) DO UPDATE SET
     enabled = EXCLUDED.enabled,
     base_url = EXCLUDED.base_url,
@@ -258,9 +262,12 @@ ON CONFLICT (repository_id) DO UPDATE SET
     project_version = EXCLUDED.project_version,
     auto_push = EXCLUDED.auto_push,
     push_vex = EXCLUDED.push_vex,
+    releases_only = EXCLUDED.releases_only,
+    name_pattern = EXCLUDED.name_pattern,
+    version_pattern = EXCLUDED.version_pattern,
     updated_at = now()
 RETURNING repository_id, enabled, base_url, api_key, project_name, project_version,
-          auto_push, push_vex, created_at, updated_at
+          auto_push, push_vex, created_at, updated_at, releases_only, name_pattern, version_pattern
 `
 
 type UpsertRepositoryDependencyTrackParams struct {
@@ -272,6 +279,9 @@ type UpsertRepositoryDependencyTrackParams struct {
 	ProjectVersion string `db:"project_version" json:"project_version"`
 	AutoPush       *bool  `db:"auto_push" json:"auto_push"`
 	PushVex        *bool  `db:"push_vex" json:"push_vex"`
+	ReleasesOnly   *bool  `db:"releases_only" json:"releases_only"`
+	NamePattern    string `db:"name_pattern" json:"name_pattern"`
+	VersionPattern string `db:"version_pattern" json:"version_pattern"`
 }
 
 func (q *Queries) UpsertRepositoryDependencyTrack(ctx context.Context, arg UpsertRepositoryDependencyTrackParams) (RepositoryDependencyTrack, error) {
@@ -284,6 +294,9 @@ func (q *Queries) UpsertRepositoryDependencyTrack(ctx context.Context, arg Upser
 		arg.ProjectVersion,
 		arg.AutoPush,
 		arg.PushVex,
+		arg.ReleasesOnly,
+		arg.NamePattern,
+		arg.VersionPattern,
 	)
 	var i RepositoryDependencyTrack
 	err := row.Scan(
@@ -297,6 +310,9 @@ func (q *Queries) UpsertRepositoryDependencyTrack(ctx context.Context, arg Upser
 		&i.PushVex,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ReleasesOnly,
+		&i.NamePattern,
+		&i.VersionPattern,
 	)
 	return i, err
 }
