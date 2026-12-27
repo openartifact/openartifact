@@ -362,7 +362,20 @@ describe('ArtifactPage', () => {
 
     it('opens the tag that points to the digest when the link names none', async () => {
       serveImage(SCANNED)
+      const base = fetchSpy.getMockImplementation()!
+      const tag = { name: 'oci/api', format: 'docker', sha256: '' }
+      fetchSpy.mockImplementation((async (input: string, init?: RequestInit) =>
+        String(input).startsWith('/api/v1/repositories/oci/packages?')
+          ? json({
+              packages: [
+                { ...tag, id: 'tag-2', version: 'newer', filename: NOW, created_at: '2026-03-01T00:00:00Z' },
+                { ...tag, id: 'tag-1', version: 'stable', filename: SCANNED, created_at: '2026-02-01T00:00:00Z' },
+              ],
+              total: 2,
+            })
+          : base(input, init)) as typeof fetch)
       const { wrapper } = await mountAt(`/repos/oci/packages/oci/api?tab=security&digest=${SCANNED}`, true)
+      expect((wrapper.get('[data-testid=version-select]').element as HTMLSelectElement).value).toBe('stable')
       expect(wrapper.find('[data-testid=sec-tag-moved]').exists()).toBe(false)
       expect(wrapper.find('[data-testid=badge-tag-moved]').exists()).toBe(false)
       expect(wrapper.find('[data-testid=badge-quarantined]').exists()).toBe(true)
