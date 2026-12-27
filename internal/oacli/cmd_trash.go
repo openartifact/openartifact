@@ -69,7 +69,12 @@ func confirmPurge(kind, id string, yes, interactive bool, in *bufio.Reader, prom
 		return fmt.Errorf("%w; pass --yes", errPurgeNeedsYes)
 	}
 
-	prompt(fmt.Sprintf("Permanently delete %s %s? This cannot be undone. Type 'yes' to confirm: ", kind, id))
+	return askYes(fmt.Sprintf("Permanently delete %s %s? This cannot be undone.", kind, id), errPurgeNotConfirmed, in, prompt)
+}
+
+// askYes prompts question and returns declined unless the answer is "yes".
+func askYes(question string, declined error, in *bufio.Reader, prompt func(string)) error {
+	prompt(question + " Type 'yes' to confirm: ")
 
 	line, err := readLine(in)
 	if err != nil {
@@ -77,7 +82,7 @@ func confirmPurge(kind, id string, yes, interactive bool, in *bufio.Reader, prom
 	}
 
 	if !strings.EqualFold(strings.TrimSpace(line), "yes") {
-		return errPurgeNotConfirmed
+		return declined
 	}
 
 	return nil

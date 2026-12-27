@@ -44,6 +44,7 @@ func newRepoCmd(a *app) *cobra.Command {
 		},
 		repoUpdateCmd(a),
 		repoDeleteCmd(a),
+		repoGCCmd(a),
 		&cobra.Command{
 			Use:               "packages <name>",
 			Short:             "List packages in a repository",

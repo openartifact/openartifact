@@ -426,6 +426,24 @@ oa repo delete <name> [flags]
 |---|---|---|
 | `--confirm` | `string` | Repository name, as confirmation |
 
+#### `oa repo gc`
+
+Run garbage collection on a hosted Docker repository (administrators).
+
+Delete the untagged manifests of a hosted Docker repository and the blobs only they used.
+
+Without --yes it asks before deleting and refuses to run when stdin is not a terminal. --dry-run only reports what would be deleted. The run continues on the server if the CLI is stopped.
+
+```text
+oa repo gc <name> [flags]
+```
+
+| Flag | Value | Description |
+|---|---|---|
+| `--dry-run` | none | Report what would be deleted and delete nothing |
+| `--grace` | `string` | Only delete content older than this, e.g. 24h (default: the server setting; 0 = no grace period) |
+| `-y`, `--yes` | none | Do not ask for confirmation |
+
 #### `oa repo list`
 
 List repositories.

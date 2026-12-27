@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 7beadc607e034c2109c2e684a4170eb48db735cb56e41b06c326329860498fb6 -->
+<!-- English source sha256: 79d815a5d53c176b3df6041dcfd94ce0d0a9756b75202392c9e60f3bb873b1d9 -->
 
 # Docker / OCI
 
@@ -229,7 +229,21 @@ manifest 处理完之后，仓库的某个 blob 记录在没有任何剩余 mani
 
 **调度。** 后台 worker 每隔 `OPENARTIFACT_DOCKER_GC_INTERVAL`（默认 `1h`；`0` 禁用该调度）用 `OPENARTIFACT_DOCKER_GC_GRACE_PERIOD`（默认 `24h`）回收每个 Docker 仓库。见[配置](../getting-started/configuration.md#工作进程workers)。
 
-**按需运行。** 管理员可以对一个仓库同步运行它，并先预览：
+**按需运行。** 全局管理员可以针对一个托管仓库运行它，并先预览：在 Web UI、CLI 或 API 中进行。
+
+在 Web UI 中，打开仓库的**设置**标签页，找到**垃圾回收**。**预览**列出一次运行将删除的内容。预览之后出现**运行垃圾回收**，并要求确认。它使用配置的宽限期。
+
+使用 [`oa` CLI](../integrations/cli.md#docker-垃圾回收)：
+
+```sh
+oa repo gc REPO --dry-run        # 将删除哪些内容
+oa repo gc REPO                  # 删除前询问
+oa repo gc REPO --grace 72h --yes
+```
+
+运行是同步的；即使客户端或代理放弃等待，它也会在服务器上继续。blob 数据要在 [`blobDeletion.grace`](../getting-started/configuration.md)（默认 24 小时）之后才从存储后端删除。
+
+通过 API：
 
 ```sh
 # what would be deleted, using the configured grace period
