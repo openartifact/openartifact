@@ -41,7 +41,7 @@ When the fuzzer finds a failing input, it writes the input to `testdata/fuzz/Fuz
 
 ### Pull request run
 
-- It selects the targets the change can reach, builds only those and fuzzes them for 5 minutes in `code-change` mode, starting from the stored corpus. A run takes 8 to 15 minutes; the job times out after 30.
+- It selects the targets the change can reach, builds only those and fuzzes them for 5 minutes in `code-change` mode, starting from the stored corpus. A run usually takes 10 to 30 minutes, most of it the build, which can take much longer on a slow runner; the job times out after 60.
 - A target is affected when its package, or a package it imports, contains a changed file. Non-Go files count for the closest package above them, for example seeds and embedded assets.
 - A change no target sees skips the build and the run.
 - A `go.mod` or `go.sum` change selects only the targets that link a package of a module whose requirement or checksum changed. A change to the `go` or `toolchain` directive, or to `.clusterfuzzlite/`, affects every target.
