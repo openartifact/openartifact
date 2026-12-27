@@ -90,17 +90,24 @@ func TestRunComponentsNamesReplacedScanners(t *testing.T) {
 	purls := []string{"pkg:deb/debian/openssl@3.0.11", "pkg:deb/debian/curl@7.88.1?distro=debian-12", "pkg:npm/lodash@4.17.20"}
 
 	for _, tt := range []struct {
+		name     string
 		scanners []string
 		want     string
 	}{
-		{[]string{"osv"}, ""},
-		{[]string{"trivy"}, "scanned with osv instead (distribution release unknown or not supported): 1 trivy"},
-		{[]string{"grype", "osv", "trivy"}, "scanned with osv instead (distribution release unknown or not supported): 1 grype, 1 trivy"},
+		{"osv replaces nothing", []string{"osv"}, ""},
+		{"one scanner", []string{"trivy"}, "scanned with osv instead (distribution release unknown or not supported): 1 trivy"},
+		{
+			"several scanners",
+			[]string{"grype", "osv", "trivy"},
+			"scanned with osv instead (distribution release unknown or not supported): 1 grype, 1 trivy",
+		},
 	} {
-		out := RunComponents(t.Context(), log, func(string) ScannerBackend { return byPackage{} }, tt.scanners, purls)
-		if got := out.ReplacedNote(); out.Status != StatusCompleted || got != tt.want {
-			t.Errorf("%v: status %s, note %q, want %q", tt.scanners, out.Status, got, tt.want)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			out := RunComponents(t.Context(), log, func(string) ScannerBackend { return byPackage{} }, tt.scanners, purls)
+			if got := out.ReplacedNote(); out.Status != StatusCompleted || got != tt.want {
+				t.Errorf("status %s, note %q, want %q", out.Status, got, tt.want)
+			}
+		})
 	}
 }
 
