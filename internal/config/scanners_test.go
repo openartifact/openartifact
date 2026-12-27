@@ -32,6 +32,8 @@ func TestLoad_ScannersDefaults(t *testing.T) {
 }
 
 func TestLoad_ScannersYAMLAndEnv(t *testing.T) {
+	t.Setenv("OPENARTIFACT_IMAGE_SCANNERS", "osv")
+
 	yamlText := `scanners:
   cacheDir: /data/scanners
   updateInterval: 12h
