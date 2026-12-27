@@ -18,6 +18,9 @@ type RepositoryDependencyTrack struct {
 	ProjectVersion string    `json:"project_version"`
 	AutoPush       *bool     `json:"auto_push"`
 	PushVEX        *bool     `json:"push_vex"`
+	ReleasesOnly   *bool     `json:"releases_only"`
+	NamePattern    string    `json:"name_pattern"`
+	VersionPattern string    `json:"version_pattern"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
 }

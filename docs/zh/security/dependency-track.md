@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: bf5f9f19170811b42788ebaa9662c91fa562620b1430f917a86aca9598b6b58a -->
+<!-- English source sha256: 06cfc0a02b1f4fc15d8357155ed46e65c1e4abfe4e4cf0926d5e2f3d7d1ea8fb -->
 
 # Dependency-Track
 
@@ -36,7 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 docker 镜像推送时使用它自己的 SBOM 中的软件包,即为其 manifest digest [接收](sbom.md#容器镜像-sbom)的那份(SPDX 或 CycloneDX)。没有 SBOM 时,软件包来自镜像的 `dependencies` 属性(如果已设置)。
 
-- **每个标签一个项目。** SBOM 和扫描属于 manifest digest,因此它们会推送指向该 digest 的每个标签。没有标签的 digest 有自己的项目。
+- **每个标签一个项目。** SBOM 和扫描属于 manifest digest,因此它们会推送指向该 digest 的每个标签。没有标签的 digest 有自己的项目,除非设置了[过滤器](#选择推送内容)。
 - **没有软件包就没有项目。** 既没有 SBOM 也没有 `dependencies` 属性时,推送记为 `skipped`,原因是 `the image has no SBOM`。SBOM 之后到达时,镜像会再次推送。已存在的项目保持不变。
 - **上传时不推送**:cosign 标签(`sha256-<hex>.sig`、`.att`、`.sbom`)以及按 digest 上传的 manifest,例如证明和多平台镜像的各个平台。
 
@@ -83,6 +83,7 @@ curl -sS -X POST HOST/api/v1/admin/dependency-track/test -H 'Authorization: Bear
 | `project_name`、`project_version` | 模板,见下 |
 | `auto_push` | 上传时和每次扫描后推送;关闭时仍允许手动推送 |
 | `push_vex` | 在 BOM 之后也推送 VEX 决策 |
+| `releases_only`、`name_pattern`、`version_pattern` | 限制自动推送,见[选择推送内容](#选择推送内容) |
 
 **测试连接**调用 `/api/version` 和 `/api/v1/team/self`,并列出密钥的权限以及已启用功能所缺的权限。密钥所属团队需要:
 
@@ -93,13 +94,35 @@ curl -sS -X POST HOST/api/v1/admin/dependency-track/test -H 'Authorization: Bear
 
 `PORTFOLIO_MANAGEMENT` 覆盖以上全部。
 
+### 选择推送内容
+
+默认情况下 `auto_push` 会发送每个制品。三个过滤器可以缩小范围。制品必须通过所有已设置的过滤器。
+
+| 字段 | 只推送 |
+|---|---|
+| `releases_only` | 正式版本,按每种格式与[不可变发布](../operations/trash.md#不可变发布)相同的规则判断:例如不推送 Maven 的 `-SNAPSHOT` 版本,也不推送 npm 或 Helm 的预发布版本 |
+| `name_pattern` | 名称匹配的制品。留空匹配全部 |
+| `version_pattern` | 版本匹配的制品。留空匹配全部 |
+
+- 匹配模式与[软件包策展规则](../repositories/hosted-proxy-group.md#软件包策展)相同:`*` 是任意文本,`?` 是一个字符,并且必须匹配整个值。名称按策展规则的方式比较(例如 npm 忽略大小写)。版本区分大小写。
+- 名称是制品的名称:Maven 为 `group:artifact`,npm 为 `@scope/name`,docker 为镜像名(不含仓库名)。
+- **Docker:每个标签都算正式版本**,因此 `releases_only` 也会保留 `1.1-rc1`。在 docker 仓库中请使用 `version_pattern`。
+- Docker 的扫描和 SBOM 属于某个 digest。过滤器会应用到该 digest 的每个标签上。设置了任一过滤器时,没有标签的 digest 不会被推送;等它获得一个能通过过滤的标签后才会推送。
+- 手动推送忽略过滤器。
+- 过滤不会删除 Dependency-Track 中已存在的项目。
+
+```sh
+curl -sS -X PUT HOST/api/v1/repositories/REPO/dependency-track -H 'Authorization: Bearer <TOKEN>' \
+  -H 'Content-Type: application/json' -d '{"enabled": true, "releases_only": true, "version_pattern": "2.*"}'
+```
+
 ### 项目命名
 
 DT 项目是 `project_name` + `project_version`,按制品从占位符 `{repo}`(仓库名)、`{name}` 和 `{version}`(制品 id 在最后一个 `@` 处拆分)、`{artifact_id}` 和 `{format}` 渲染。默认值:`{repo}/{name}` 和 `{version}`,所以 `libs/left-pad`、`1.3.0`。未知占位符在保存时被拒绝;`unknown` 版本渲染为空版本;渲染为空的名称会跳过推送。相同的名称和版本始终指向同一个 DT 项目,所以重复推送会更新它。
 
 ### 按仓库
 
-一个仓库可以覆盖其中任何一项(UI:Dependency-Track 设置中的*按仓库覆盖*;API:`PUT /api/v1/repositories/{name}/dependency-track`;`DELETE` 移除覆盖):它自己的 URL 和密钥(一个仓库可以喂给另一个 DT)、名称和版本模板,以及 `auto_push` / `push_vex` 的*继承*、开或关。覆盖显式生效,且它的 `enabled` 标志胜出,所以一个仓库可以在全局集成关闭时选择加入,或在它开启时选择退出。空字符串和未设置的布尔值继承全局值。`GET` 返回覆盖和**生效**配置(绝不是密钥)。
+一个仓库可以覆盖其中任何一项(UI:Dependency-Track 设置中的*按仓库覆盖*;API:`PUT /api/v1/repositories/{name}/dependency-track`;`DELETE` 移除覆盖):它自己的 URL 和密钥(一个仓库可以喂给另一个 DT)、名称和版本模板,名称和版本匹配模式,以及 `auto_push` / `push_vex` / `releases_only` 的*继承*、开或关。匹配模式留空则继承全局值;要在某个仓库中匹配全部,请用 `*`。覆盖显式生效,且它的 `enabled` 标志胜出,所以一个仓库可以在全局集成关闭时选择加入,或在它开启时选择退出。空字符串和未设置的布尔值继承全局值。`GET` 返回覆盖和**生效**配置(绝不是密钥)。
 
 用 `{"artifact_id":"my-lib@1.2.3"}`(`oa dtrack push REPO --artifact-id my-lib@1.2.3`)调用 `POST /api/v1/repositories/{name}/dependency-track/push` 会立即推送一个制品。
 

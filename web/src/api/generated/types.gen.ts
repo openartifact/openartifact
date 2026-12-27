@@ -4018,6 +4018,18 @@ export type DependencyTrackSettings = {
      * After Dependency-Track's analysis, push the VEX decisions.
      */
     push_vex?: boolean;
+    /**
+     * Automatic pushes skip pre-releases and snapshots (the immutable_releases rule; a docker tag with a `-` part counts as a pre-release).
+     */
+    releases_only?: boolean;
+    /**
+     * Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits.
+     */
+    name_pattern?: string;
+    /**
+     * Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits.
+     */
+    version_pattern?: string;
 };
 
 export type DependencyTrackOverride = {
@@ -4028,6 +4040,18 @@ export type DependencyTrackOverride = {
     project_version?: string;
     auto_push?: boolean | null;
     push_vex?: boolean | null;
+    /**
+     * Automatic pushes skip pre-releases and snapshots (the immutable_releases rule; a docker tag with a `-` part counts as a pre-release).
+     */
+    releases_only?: boolean | null;
+    /**
+     * Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits.
+     */
+    name_pattern?: string;
+    /**
+     * Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits.
+     */
+    version_pattern?: string;
 };
 
 export type DependencyTrackEffective = {
@@ -4043,6 +4067,18 @@ export type DependencyTrackEffective = {
     project_version?: string;
     auto_push?: boolean;
     push_vex?: boolean;
+    /**
+     * Automatic pushes skip pre-releases and snapshots (the immutable_releases rule; a docker tag with a `-` part counts as a pre-release).
+     */
+    releases_only?: boolean;
+    /**
+     * Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits.
+     */
+    name_pattern?: string;
+    /**
+     * Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits.
+     */
+    version_pattern?: string;
 };
 
 export type DependencyTrackRepository = {
@@ -16856,6 +16892,18 @@ export type PutApiV1AdminDependencyTrackData = {
         project_version?: string;
         auto_push?: boolean;
         push_vex?: boolean;
+        /**
+         * Automatic pushes skip pre-releases and snapshots (the immutable_releases rule; a docker tag with a `-` part counts as a pre-release).
+         */
+        releases_only?: boolean;
+        /**
+         * Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits.
+         */
+        name_pattern?: string;
+        /**
+         * Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits.
+         */
+        version_pattern?: string;
     };
     path?: never;
     query?: never;
@@ -16990,6 +17038,18 @@ export type PutApiV1RepositoriesByNameDependencyTrackData = {
         project_version?: string;
         auto_push?: boolean | null;
         push_vex?: boolean | null;
+        /**
+         * Automatic pushes skip pre-releases and snapshots (the immutable_releases rule; a docker tag with a `-` part counts as a pre-release).
+         */
+        releases_only?: boolean | null;
+        /**
+         * Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits.
+         */
+        name_pattern?: string;
+        /**
+         * Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits.
+         */
+        version_pattern?: string;
     };
     path: {
         name: string;

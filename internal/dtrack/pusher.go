@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -93,8 +94,9 @@ type Pusher struct {
 	// request for a worker process to push instead of queueing the job here.
 	fwd *workq.Store
 
-	mu      sync.Mutex
-	waiting map[string]struct{}
+	mu sync.Mutex
+	// waiting maps a queued job to whether a manual push asked for it too.
+	waiting map[string]bool
 	running map[string]*Job // value non-nil: rerun requested
 
 	wg     sync.WaitGroup
@@ -107,7 +109,7 @@ func NewPusher(db Store, src Sources, log *logger.Logger) *Pusher {
 		db: db, src: src, log: log,
 		poll: defaultPollEvery, maxWait: defaultMaxWait,
 		jobs:    make(chan Job, queueSize),
-		waiting: map[string]struct{}{}, running: map[string]*Job{},
+		waiting: map[string]bool{}, running: map[string]*Job{},
 	}
 }
 
@@ -151,6 +153,10 @@ func (p *Pusher) finish(ctx context.Context, j Job) {
 	k := j.key()
 
 	p.mu.Lock()
+	if p.waiting[k] {
+		j.Trigger = TriggerManual
+	}
+
 	delete(p.waiting, k)
 	p.running[k] = nil
 	p.mu.Unlock()
@@ -179,20 +185,26 @@ func (p *Pusher) Enqueue(j Job) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 
-	if _, ok := p.waiting[k]; ok {
+	manual := j.Trigger == TriggerManual
+
+	if asked, ok := p.waiting[k]; ok {
+		p.waiting[k] = asked || manual
 		return true
 	}
 
-	if _, ok := p.running[k]; ok {
-		again := j
-		p.running[k] = &again
+	if prev, ok := p.running[k]; ok {
+		// A manual rerun must stay manual: the filters do not apply to it.
+		if prev == nil || prev.Trigger != TriggerManual {
+			again := j
+			p.running[k] = &again
+		}
 
 		return true
 	}
 
 	select {
 	case p.jobs <- j:
-		p.waiting[k] = struct{}{}
+		p.waiting[k] = manual
 		return true
 	default:
 		return false
@@ -200,8 +212,8 @@ func (p *Pusher) Enqueue(j Job) bool {
 }
 
 // EnqueueIfEnabled schedules a push when the repository's effective
-// configuration is ready and has auto-push on; it is what upload and scan
-// events call. Configuration errors are logged, never returned: an event must
+// configuration is ready, has auto-push on and its filters let the artifact
+// through; it is what upload, scan and SBOM events call. Configuration errors are logged, never returned: an event must
 // not fail because of the integration.
 func (p *Pusher) EnqueueIfEnabled(ctx context.Context, j Job) {
 	eff, err := EffectiveFor(ctx, p.db, j.RepoID)
@@ -210,13 +222,33 @@ func (p *Pusher) EnqueueIfEnabled(ctx context.Context, j Job) {
 		return
 	}
 
-	if !eff.Ready() || !eff.AutoPush {
+	if !eff.Ready() || !eff.AutoPush || !p.passes(ctx, eff, j) {
 		return
 	}
 
 	if !p.Enqueue(j) {
 		p.log.Warnw("dependency-track: push queue full, dropping", "repository_id", j.RepoID, "artifact", j.ArtifactID)
 	}
+}
+
+// passes reports whether the filters let j take a place in the queue. A docker
+// image named by its digest passes when any of its tags does.
+func (p *Pusher) passes(ctx context.Context, eff Effective, j Job) bool {
+	if !eff.filtered() {
+		return true
+	}
+
+	repo, tags, err := p.resolve(ctx, j)
+	if err != nil {
+		p.log.Warnw("dependency-track: filtering failed, not pushing", "repository_id", j.RepoID, "artifact", j.ArtifactID, "error", err)
+		return false
+	}
+
+	if len(tags) == 0 {
+		return eff.allows(repo, j.ArtifactID)
+	}
+
+	return slices.ContainsFunc(tags, func(id string) bool { return eff.allows(repo, id) })
 }
 
 // ---- one push ------------------------------------------------------------
@@ -229,6 +261,26 @@ func (e SkipError) Error() string { return string(e) }
 
 func (p *Pusher) process(ctx context.Context, j Job) {
 	repo, tags, resolveErr := p.resolve(ctx, j)
+
+	// The filters judge the tags of an image, not the digest that named it.
+	if resolveErr == nil && j.Trigger != TriggerManual && repo.Format == dockerFormat && strings.Contains(j.ArtifactID, digestPrefix) {
+		var eff Effective
+
+		if eff, resolveErr = EffectiveFor(ctx, p.db, j.RepoID); resolveErr == nil {
+			rejected := func(id string) bool { return !eff.allows(repo, id) }
+
+			if len(tags) == 0 && rejected(j.ArtifactID) {
+				return
+			}
+
+			if len(tags) > 0 {
+				if tags = slices.DeleteFunc(tags, rejected); len(tags) == 0 {
+					return
+				}
+			}
+		}
+	}
+
 	if len(tags) > 0 {
 		p.pushTags(ctx, j, tags)
 		return
@@ -287,7 +339,7 @@ func (p *Pusher) resolve(ctx context.Context, j Job) (*models.Repository, []stri
 	return repo, tags, nil
 }
 
-// pushTags schedules the push of every tag of the image j names by its digest,
+// pushTags schedules the push of the given tags of the image j names by its digest,
 // so the image has one project per tag and none for the digest. A record the
 // digest already has (a manual push, or one of an older version) is closed.
 func (p *Pusher) pushTags(ctx context.Context, j Job, tags []string) {

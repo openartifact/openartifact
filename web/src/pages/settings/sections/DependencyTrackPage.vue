@@ -44,6 +44,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           </div>
         </div>
         <div class="flex items-start gap-4">
+          <AppToggle v-model="form.releases_only" labelledby="dt-releases-label" class="mt-0.5" />
+          <div class="min-w-0">
+            <p id="dt-releases-label" class="text-sm font-semibold text-foreground leading-tight">{{ t('adm.dt.releasesOnly') }}</p>
+            <p class="text-xs text-muted mt-0.5">{{ t('adm.dt.releasesOnlyHint') }}</p>
+          </div>
+        </div>
+        <div class="flex items-start gap-4">
           <AppToggle v-model="form.push_vex" labelledby="dt-vex-label" class="mt-0.5" />
           <div class="min-w-0">
             <p id="dt-vex-label" class="text-sm font-semibold text-foreground leading-tight">{{ t('adm.dt.pushVex') }}</p>
@@ -92,6 +99,9 @@ const form = reactive({
   project_version: '',
   auto_push: false,
   push_vex: false,
+  releases_only: false,
+  name_pattern: '',
+  version_pattern: '',
 })
 // Write-only: empty means "keep the stored key".
 const apiKey = ref('')
@@ -104,6 +114,9 @@ function apply(s: DependencyTrackSettings): void {
   form.project_version = s.project_version ?? ''
   form.auto_push = s.auto_push ?? false
   form.push_vex = s.push_vex ?? false
+  form.releases_only = s.releases_only ?? false
+  form.name_pattern = s.name_pattern ?? ''
+  form.version_pattern = s.version_pattern ?? ''
   apiKeySet.value = s.api_key_set ?? false
   apiKey.value = ''
 }

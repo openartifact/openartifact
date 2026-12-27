@@ -26,6 +26,9 @@ func dtrackConfigFromRow(r dbsqlc.RepositoryDependencyTrack) *models.RepositoryD
 		ProjectVersion: r.ProjectVersion,
 		AutoPush:       r.AutoPush,
 		PushVEX:        r.PushVex,
+		ReleasesOnly:   r.ReleasesOnly,
+		NamePattern:    r.NamePattern,
+		VersionPattern: r.VersionPattern,
 		CreatedAt:      r.CreatedAt,
 		UpdatedAt:      r.UpdatedAt,
 	}
@@ -79,6 +82,9 @@ func dtrackConfigParams(c *models.RepositoryDependencyTrack) dbsqlc.UpsertReposi
 		ProjectVersion: c.ProjectVersion,
 		AutoPush:       c.AutoPush,
 		PushVex:        c.PushVEX,
+		ReleasesOnly:   c.ReleasesOnly,
+		NamePattern:    c.NamePattern,
+		VersionPattern: c.VersionPattern,
 	}
 }
 

@@ -41,6 +41,30 @@ func TestForwardingPusherWritesAWorkerRequest(t *testing.T) {
 	}
 }
 
+func TestForwardedManualPushIsNotOverwrittenByAnEvent(t *testing.T) {
+	db, mock, err := sqlmock.New()
+	if err != nil {
+		t.Fatalf("sqlmock: %v", err)
+	}
+
+	t.Cleanup(func() { _ = db.Close() })
+
+	p := NewPusher(newFakeStore(), &fakeSources{}, testLogger(t))
+	p.ForwardTo(workq.NewStore(db))
+
+	for _, key := range []string{"manual/repo-1/a", "repo-1/a"} {
+		mock.ExpectExec("INSERT INTO worker_requests").WithArgs(RequestKind, key, sqlmock.AnyArg()).
+			WillReturnResult(sqlmock.NewResult(0, 1))
+	}
+
+	p.Enqueue(Job{RepoID: "repo-1", ArtifactID: "a", Trigger: TriggerManual})
+	p.Enqueue(Job{RepoID: "repo-1", ArtifactID: "a", Trigger: TriggerScan})
+
+	if err := mock.ExpectationsWereMet(); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestHandleRequestQueuesTheJobOfTheWorkerRequest(t *testing.T) {
 	p := NewPusher(newFakeStore(), &fakeSources{}, testLogger(t))
 

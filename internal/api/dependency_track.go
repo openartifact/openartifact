@@ -5,6 +5,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -18,6 +19,7 @@ import (
 	"github.com/openartifact/openartifact/internal/audit"
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/crypto"
+	"github.com/openartifact/openartifact/internal/curation"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/dtrack"
 	"github.com/openartifact/openartifact/internal/imagesbom"
@@ -100,6 +102,9 @@ type dtrackSettingsRequest struct {
 	ProjectVersion string  `json:"project_version"`
 	AutoPush       bool    `json:"auto_push"`
 	PushVEX        bool    `json:"push_vex"`
+	ReleasesOnly   bool    `json:"releases_only"`
+	NamePattern    string  `json:"name_pattern"`
+	VersionPattern string  `json:"version_pattern"`
 }
 
 type dtrackOverrideRequest struct {
@@ -110,6 +115,22 @@ type dtrackOverrideRequest struct {
 	ProjectVersion string  `json:"project_version"`
 	AutoPush       *bool   `json:"auto_push"`
 	PushVEX        *bool   `json:"push_vex"`
+	ReleasesOnly   *bool   `json:"releases_only"`
+	NamePattern    string  `json:"name_pattern"`
+	VersionPattern string  `json:"version_pattern"`
+}
+
+// validateDTrackPatterns checks the include patterns of a request.
+func validateDTrackPatterns(name, version string) string {
+	if !curation.ValidPattern(name, curation.MaxPackagePattern) {
+		return fmt.Sprintf("name_pattern must be at most %d bytes of printable text without spaces", curation.MaxPackagePattern)
+	}
+
+	if !curation.ValidPattern(version, curation.MaxVersionPattern) {
+		return fmt.Sprintf("version_pattern must be at most %d bytes of printable text without spaces", curation.MaxVersionPattern)
+	}
+
+	return ""
 }
 
 // validateDTrackFields checks the fields shared by the global and per-repo requests.
@@ -152,6 +173,7 @@ func settingsResponse(s dtrack.Settings) responses.DependencyTrackSettingsRespon
 		Enabled: s.Enabled, BaseURL: s.BaseURL, APIKeySet: s.APIKey != "",
 		ProjectName: s.ProjectName, ProjectVersion: s.ProjectVersion,
 		AutoPush: s.AutoPush, PushVEX: s.PushVEX,
+		ReleasesOnly: s.ReleasesOnly, NamePattern: s.NamePattern, VersionPattern: s.VersionPattern,
 	}
 }
 
@@ -184,7 +206,11 @@ func (h *DependencyTrackHandler) handlePutGlobal(w http.ResponseWriter, r *http.
 
 	ctx := r.Context()
 
-	if msg := validateDTrackFields(ctx, body.BaseURL, body.APIKey, body.ProjectName, body.ProjectVersion); msg != "" {
+	msg := cmp.Or(
+		validateDTrackFields(ctx, body.BaseURL, body.APIKey, body.ProjectName, body.ProjectVersion),
+		validateDTrackPatterns(body.NamePattern, body.VersionPattern),
+	)
+	if msg != "" {
 		writeError(w, http.StatusBadRequest, "validation_failed", msg)
 		return
 	}
@@ -201,6 +227,7 @@ func (h *DependencyTrackHandler) handlePutGlobal(w http.ResponseWriter, r *http.
 		Enabled: body.Enabled, BaseURL: body.BaseURL, APIKey: cur.APIKey,
 		ProjectName: body.ProjectName, ProjectVersion: body.ProjectVersion,
 		AutoPush: body.AutoPush, PushVEX: body.PushVEX,
+		ReleasesOnly: body.ReleasesOnly, NamePattern: body.NamePattern, VersionPattern: body.VersionPattern,
 	}
 
 	// The API key is write-only: absent keeps the stored one, "" clears it.
@@ -306,6 +333,7 @@ func overrideResponse(o *models.RepositoryDependencyTrack) *responses.Dependency
 	return &responses.DependencyTrackOverrideResponse{
 		Enabled: o.Enabled, BaseURL: o.BaseURL, APIKeySet: o.APIKey != "",
 		ProjectName: o.ProjectName, ProjectVersion: o.ProjectVersion, AutoPush: o.AutoPush, PushVEX: o.PushVEX,
+		ReleasesOnly: o.ReleasesOnly, NamePattern: o.NamePattern, VersionPattern: o.VersionPattern,
 	}
 }
 
@@ -322,6 +350,7 @@ func effectiveResponse(e dtrack.Effective) responses.DependencyTrackEffectiveRes
 	return responses.DependencyTrackEffectiveResponse{
 		Enabled: e.Enabled, Ready: e.Ready(), Source: e.Source, BaseURL: e.BaseURL, APIKeySet: e.APIKey != "",
 		ProjectName: name, ProjectVersion: version, AutoPush: e.AutoPush, PushVEX: e.PushVEX,
+		ReleasesOnly: e.ReleasesOnly, NamePattern: e.NamePattern, VersionPattern: e.VersionPattern,
 	}
 }
 
@@ -375,7 +404,11 @@ func (h *DependencyTrackHandler) handlePutRepo(w http.ResponseWriter, r *http.Re
 
 	ctx := r.Context()
 
-	if msg := validateDTrackFields(ctx, body.BaseURL, body.APIKey, body.ProjectName, body.ProjectVersion); msg != "" {
+	msg := cmp.Or(
+		validateDTrackFields(ctx, body.BaseURL, body.APIKey, body.ProjectName, body.ProjectVersion),
+		validateDTrackPatterns(body.NamePattern, body.VersionPattern),
+	)
+	if msg != "" {
 		writeError(w, http.StatusBadRequest, "validation_failed", msg)
 		return
 	}
@@ -392,6 +425,7 @@ func (h *DependencyTrackHandler) handlePutRepo(w http.ResponseWriter, r *http.Re
 		RepositoryID: repo.ID, Enabled: body.Enabled, BaseURL: body.BaseURL,
 		ProjectName: body.ProjectName, ProjectVersion: body.ProjectVersion,
 		AutoPush: body.AutoPush, PushVEX: body.PushVEX,
+		ReleasesOnly: body.ReleasesOnly, NamePattern: body.NamePattern, VersionPattern: body.VersionPattern,
 	}
 	if row != nil {
 		next.APIKey = row.APIKey

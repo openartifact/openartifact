@@ -41,9 +41,12 @@ Admin only. Replaces the non-secret fields; `api_key` is write-only (omitted kee
 | `auto_push` | boolean | no | - |
 | `base_url` | string | no | - |
 | `enabled` | boolean | yes | - |
+| `name_pattern` | string | no | Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits. |
 | `project_name` | string | no | - |
 | `project_version` | string | no | - |
 | `push_vex` | boolean | no | - |
+| `releases_only` | boolean | no | Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker). |
+| `version_pattern` | string | no | Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits. |
 
 **Responses**
 
@@ -109,9 +112,12 @@ Admin only. Empty strings and null booleans inherit the global settings.
 | `auto_push` | boolean | no | Nullable. |
 | `base_url` | string | no | - |
 | `enabled` | boolean | yes | false opts the repository out even when the global integration is on. |
+| `name_pattern` | string | no | Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits. |
 | `project_name` | string | no | - |
 | `project_version` | string | no | - |
 | `push_vex` | boolean | no | Nullable. |
+| `releases_only` | boolean | no | Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker). Nullable. |
+| `version_pattern` | string | no | Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits. |
 
 **Responses**
 
