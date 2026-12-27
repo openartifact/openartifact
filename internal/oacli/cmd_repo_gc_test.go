@@ -80,7 +80,7 @@ func TestConfirmGCNamesExpiredImages(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if !strings.Contains(asked.String(), "quay.expires-after time are deleted too, even when tagged") {
+	if !strings.Contains(asked.String(), "quay.expires-after time are deleted too, even when tagged or younger than the grace period") {
 		t.Errorf("prompt = %q", asked.String())
 	}
 }

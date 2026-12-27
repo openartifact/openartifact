@@ -113,7 +113,8 @@ func confirmGC(name string, noGrace, interactive bool, in *bufio.Reader, prompt 
 		prompt("Warning: without a grace period, a push in progress and untagged manifests pulled by digest can be lost.\n")
 	}
 
-	prompt("Images past their quay.expires-after time are deleted too, even when tagged, if the repository deletes expired images.\n")
+	prompt("If the repository deletes expired images, images past their quay.expires-after time are deleted too, " +
+		"even when tagged or younger than the grace period.\n")
 
 	return askYes(fmt.Sprintf("Delete the untagged manifests and unused blobs of %s?", name), errGCNotConfirmed, in, prompt)
 }
