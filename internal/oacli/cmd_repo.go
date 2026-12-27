@@ -223,7 +223,7 @@ func repoUpdateCmd(a *app) *cobra.Command {
 	loginChallenge := fl.Bool(
 		"login-challenge",
 		false,
-		"Group repositories: answer anonymous requests for missing files with 401 when a member is not public "+
+		"Group repositories: answer anonymous requests for missing files with 401 when they cannot read every member "+
 			"(--login-challenge=false restores 404)",
 	)
 	deployTarget := fl.String(

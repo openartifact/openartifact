@@ -47,7 +47,12 @@ describe('repo form', () => {
   it('sends login_challenge for groups, from administrators and delegated maintainers alike', () => {
     const group = emptyRepoForm({ name: 'g', type: 'group', format: 'npm', loginChallenge: true })
     expect(buildCreateBody(group, { isAdmin: false }).login_challenge).toBe(true)
-    expect(buildUpdateBody({ ...group, loginChallenge: false }, { name: 'g', format: 'npm', repo_type: 'group' } as never, { isAdmin: false }).login_challenge).toBe(false)
+    const update = (stored: boolean, chosen: boolean) =>
+      buildUpdateBody({ ...group, loginChallenge: chosen }, { name: 'g', format: 'npm', repo_type: 'group', login_challenge: stored } as never, { isAdmin: false })
+    expect(update(false, true).login_challenge).toBe(true)
+    expect(update(true, false).login_challenge).toBe(false)
+    // Unchanged: a save must not revert what another session set meanwhile.
+    expect(update(false, false)).not.toHaveProperty('login_challenge')
     expect(buildCreateBody(emptyRepoForm({ name: 'h', loginChallenge: true }), { isAdmin: true }).login_challenge).toBeUndefined()
   })
 

@@ -228,7 +228,7 @@ export function buildUpdateBody(form: RepoForm, repo: Repository, ctx: { isAdmin
     ...(retainable(type, repo.format) ? { retain_cached_files: form.retainCachedFiles } : {}),
     ...(metadataOnlyFindable(type, repo.format) ? { skip_metadata_only_findings: form.skipMetadataOnlyFindings } : {}),
     ...(type === 'group' && ctx.isAdmin ? { merge_proxy_versions: form.mergeProxyVersions } : {}),
-    ...(type === 'group' ? { login_challenge: form.loginChallenge } : {}),
+    ...(type === 'group' && form.loginChallenge !== (repo.login_challenge ?? false) ? { login_challenge: form.loginChallenge } : {}),
     // '' clears the target.
     ...(type === 'group' && groupDeployAvailable(repo.format) ? { deploy_target: form.deployTarget } : {}),
     ...(ctx.isAdmin && form.project !== (repo.project === SYSTEM_PROJECT_NAME ? '' : (repo.project ?? ''))

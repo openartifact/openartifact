@@ -49,6 +49,28 @@ func TestRepositoryLoginChallengeRoundTrip(t *testing.T) {
 		t.Fatal("update did not persist login_challenge")
 	}
 
+	// A settings update that does not carry the field keeps the stored value, and
+	// reads it back.
+	stale := *plain
+	stale.LoginChallenge = false
+
+	if err := db.UpdateRepositorySettings(ctx, &stale, RepositorySettingsChange{}); err != nil {
+		t.Fatalf("settings update: %v", err)
+	}
+
+	if !stored("c-default") || !stale.LoginChallenge {
+		t.Fatal("a stale settings update reverted login_challenge")
+	}
+
+	stale.LoginChallenge = false
+	if err := db.UpdateRepositorySettings(ctx, &stale, RepositorySettingsChange{WriteLoginChallenge: true}); err != nil {
+		t.Fatalf("settings update: %v", err)
+	}
+
+	if stored("c-default") {
+		t.Fatal("settings update did not persist login_challenge")
+	}
+
 	for name, create := range map[string]func(*models.Repository) error{
 		"c-plain":   func(r *models.Repository) error { return db.CreateRepository(ctx, r) },
 		"c-members": func(r *models.Repository) error { return db.CreateRepositoryWithMembers(ctx, r, nil) },

@@ -601,7 +601,7 @@ curl -X PATCH HOST/api/v1/repository/maven-all -H "Authorization: Bearer <TOKEN>
 The group then answers `401`, with the same login challenge as a private repository, instead of `404` when all of these are true:
 
 - The request is anonymous. This includes a token that is wrong or expired.
-- At least one member is not public: anonymous clients cannot read all of it.
+- Anonymous clients cannot read all of at least one member.
 
 The answer does not depend on the requested name, so it does not reveal which packages a private member holds. Signed-in users still get `404`, and files that a readable member has are served as before.
 

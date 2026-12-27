@@ -250,6 +250,8 @@ type RepositorySettingsChange struct {
 	// the stored one, so an unrelated change from a stale snapshot cannot
 	// turn it on again.
 	WriteAllowFullUnpublish bool
+	// WriteLoginChallenge does the same for login_challenge.
+	WriteLoginChallenge bool
 }
 
 // UpdateRepositorySettings writes the settings of repo, optionally moves it to
@@ -277,6 +279,7 @@ func (p *RepositoryStore) UpdateRepositorySettings(ctx context.Context, repo *mo
 
 	if err := updateRepositoryRow(ctx, tx, repo, rowWrites{
 		upstreamProxy: change.WriteUpstreamProxy, allowFullUnpublish: change.WriteAllowFullUnpublish,
+		loginChallenge: change.WriteLoginChallenge,
 	}); err != nil {
 		return err
 	}

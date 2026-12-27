@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: e28558f76a1621a527e804dd640e7a54c18671d78b7f0b3eaa501a2062c3c322 -->
+<!-- English source sha256: 3e28ae1585af9c26392ec4fb7e77055ff0ab75820dd13f4f6b4074284b3fa0da -->
 
 # 托管、代理与组合仓库
 
@@ -605,7 +605,7 @@ curl -X PATCH HOST/api/v1/repository/maven-all -H "Authorization: Bearer <TOKEN>
 当以下条件全部成立时,组合仓库返回 `401`(登录质询与私有仓库相同)而不是 `404`:
 
 - 请求是匿名的。错误或过期的令牌也算匿名。
-- 至少有一个成员不是公开的:匿名客户端无法读取它的全部内容。
+- 至少有一个成员,匿名客户端无法读取其全部内容。
 
 该响应与请求的名称无关,因此不会透露私有成员持有哪些软件包。已登录用户仍然得到 `404`,可读成员拥有的文件照常提供。
 

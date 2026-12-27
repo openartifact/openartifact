@@ -295,7 +295,7 @@
   "repos.settings.allowFullUnpublishHint": "npm unpublish puede eliminar versiones de más de 72 horas. Las versiones inmutables siguen impidiéndolo.",
   "repos.settings.mergeProxyVersionsAdminOnly": "Solo los administradores pueden cambiar este ajuste.",
   "repos.settings.loginChallenge": "Pedir a los clientes anónimos que inicien sesión",
-  "repos.settings.loginChallengeHint": "Responder 401 en lugar de 404 a una petición anónima cuando algún miembro no es público. Así, clientes como Maven envían sus credenciales. Déjelo desactivado si los clientes anónimos deben pasar a otro repositorio: Maven y Go se detienen ante un 401.",
+  "repos.settings.loginChallengeHint": "Responder 401 en lugar de 404 a una petición anónima cuando algún miembro no se puede leer de forma anónima. Así, clientes como Maven envían sus credenciales. Déjelo desactivado si los clientes anónimos deben pasar a otro repositorio: Maven y Go se detienen ante un 401.",
   "quota.noneHint": "Este repositorio no tiene límite de almacenamiento. Define una cuota para controlar cuánto espacio puede usar.",
   "quota.unlimited": "Ilimitada",
   "quota.countUsage": "Cantidad de artefactos",

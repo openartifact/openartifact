@@ -291,7 +291,7 @@
   "repos.settings.allowFullUnpublishHint": "npm unpublish로 72시간이 지난 버전도 삭제할 수 있습니다. 불변 릴리스는 계속 삭제를 막습니다.",
   "repos.settings.mergeProxyVersionsAdminOnly": "관리자만 이 설정을 변경할 수 있습니다.",
   "repos.settings.loginChallenge": "익명 클라이언트에 로그인 요청",
-  "repos.settings.loginChallengeHint": "공개되지 않은 멤버가 있으면 익명 요청에 404 대신 401로 응답합니다. 그러면 Maven 같은 클라이언트가 자격 증명을 보냅니다. 익명 클라이언트가 다른 저장소로 넘어가야 한다면 끈 상태로 두세요. Maven과 Go는 401에서 멈춥니다.",
+  "repos.settings.loginChallengeHint": "익명으로 읽을 수 없는 멤버가 있으면 익명 요청에 404 대신 401로 응답합니다. 그러면 Maven 같은 클라이언트가 자격 증명을 보냅니다. 익명 클라이언트가 다른 저장소로 넘어가야 한다면 끈 상태로 두세요. Maven과 Go는 401에서 멈춥니다.",
   "quota.noneHint": "이 저장소에는 스토리지 한도가 없습니다. 할당량을 설정해 사용할 수 있는 공간을 제어하세요.",
   "quota.unlimited": "무제한",
   "quota.countUsage": "아티팩트 수",

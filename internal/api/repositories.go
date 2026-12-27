@@ -1733,6 +1733,7 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		RematchFindings:         rematchFindings,
 		WriteUpstreamProxy:      body.upstreamProxy().any(),
 		WriteAllowFullUnpublish: body.AllowFullUnpublish != nil,
+		WriteLoginChallenge:     body.LoginChallenge != nil,
 	}
 
 	if body.Project != nil {
