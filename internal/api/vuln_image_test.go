@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -1088,6 +1089,32 @@ func TestSameScanResult(t *testing.T) {
 // The recovery starts again the image scans a stop left behind: one that ended
 // with a rescan request no follow-up met, and one abandoned while running. A
 // scan still running within its lease is left alone.
+// The scan an SBOM starts runs the configured scanners; one that is not
+// installed is a recorded failure, not an osv scan.
+func TestScanImageRunsTheConfiguredScanners(t *testing.T) {
+	db := &imageDB{}
+	h := newImageHandler(t, db).
+		WithImages(fakeImages{comps: []sbom.Component{{Name: "lodash", PURL: "pkg:npm/lodash@4.17.20"}}}).
+		WithImageScanners([]string{"trivy"})
+	log, _ := newBundlesScansEnv(t, &bundlesScansMockDB{})
+	missing := filepath.Join(t.TempDir(), "trivy")
+	h.newBackend = vuln.NewRegistry(log, vuln.Options{CacheDir: t.TempDir(), Trivy: vuln.TrivyOptions{Path: missing}}).Backend
+
+	if err := h.ScanImage(t.Context(), testRepoID, imageDigest); err != nil {
+		t.Fatal(err)
+	}
+
+	if !h.tasks.Shutdown(10 * time.Second) {
+		t.Fatal("the scan did not finish")
+	}
+
+	scan := db.lastScan()
+	if scan.Scanner != "trivy" || scan.ScanStatus != "failed" || !strings.Contains(scan.ScanError, vuln.CodeScannerUnavailable) {
+		t.Fatalf("scan = scanner %q status %q error %q, want a failed trivy scan with %s",
+			scan.Scanner, scan.ScanStatus, scan.ScanError, vuln.CodeScannerUnavailable)
+	}
+}
+
 func TestRecoverRescansStartsTheScansAStopLeftBehind(t *testing.T) {
 	const (
 		otherDigest = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"

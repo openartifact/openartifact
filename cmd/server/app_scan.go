@@ -93,7 +93,8 @@ func (a *app) buildVulnScanning() *api.VulnHandler {
 		WithScanHook(a.onScanned).
 		WithPublisher(a.workers.webhook).
 		WithExploit(a.workers.exploit).
-		WithOSVMirror(a.cfg.OSVMirror)
+		WithOSVMirror(a.cfg.OSVMirror).
+		WithImageScanners(a.cfg.Scanners.Image)
 
 	a.attachImageSBOMs(handler)
 

@@ -36,7 +36,7 @@ Use the identifier the artifact is served under as `artifact_id` (at most 1024 c
 
 ## What can be scanned
 
-Scans are started through the API and never run on upload. The one automatic check is a [license policy with action `block`](#blocking-licenses), which rejects an upload whose package metadata declares a blocked license. All scan endpoints live under `/api/v1/repositories/{name}/…`, need an admin and store results in the database.
+Scans are started through the API and do not run on upload. The exception is a [container image SBOM](#container-images): a vulnerability scan of the image starts when it arrives. The one check at upload time is a [license policy with action `block`](#blocking-licenses), which rejects an upload whose package metadata declares a blocked license. All scan endpoints live under `/api/v1/repositories/{name}/…`, need an admin and store results in the database.
 
 | Scan | Input | Source of data |
 |---|---|---|
@@ -133,7 +133,19 @@ A stored scan does not keep the release it ran against. Reports and exports name
 
 ### Container images
 
-A docker repository is scanned from the SBOM its image was pushed with, not from a package name: see [container image SBOMs](sbom.md#container-image-sboms) for how an SBOM is ingested. When an SBOM arrives, OpenArtifact starts a scan of the image with `osv`. You can also start one yourself, with an admin:
+A docker repository is scanned from the SBOM its image was pushed with, not from a package name: see [container image SBOMs](sbom.md#container-image-sboms) for how an SBOM is ingested. When an SBOM arrives, OpenArtifact starts a scan of the image.
+
+The automatic scan uses `osv` unless you choose other scanners for the whole server:
+
+```sh
+OPENARTIFACT_IMAGE_SCANNERS=trivy   # osv (default), trivy, grype, or a list such as osv,trivy
+```
+
+The YAML key is `scanners.image`. The server does not start with an unknown name or an empty list. `trivy` and `grype` need [scanner setup](scanner-setup.md). A scanner that is not ready is not replaced by `osv`: it is recorded as a [scanner failure](#scanner-failures) (`scanner_unavailable` or `scanner_db_unavailable`).
+
+A `deb` or `rpm` whose release the SBOM does not show (or a Fedora rpm with `trivy`) is matched by `osv` instead, as in [Debian and RPM packages](#debian-and-rpm-packages). The `scanner` field of an image scan still shows the chosen scanners, and `scan_error` says how many packages `osv` scanned in place of each, also when the scan completed: `scanned with osv instead (distribution release unknown or not supported): 12 trivy`.
+
+You can also start a scan yourself, with an admin:
 
 ```sh
 curl -sS -X POST -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: application/json' \
