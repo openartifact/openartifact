@@ -101,7 +101,7 @@ By default `auto_push` sends every artifact. Three filters narrow that down. An 
 | `version_pattern` | artifacts whose version matches. Empty matches all |
 
 - Patterns work as in [curation rules](../repositories/hosted-proxy-group.md#package-curation): `*` is any text, `?` is one character, and the whole value must match. Names are compared the way curation compares them (for example npm ignores case). Versions are case-sensitive.
-- The name is the artifact's name: `group:artifact` for Maven, `@scope/name` for npm, the image (without the repository) for docker.
+- The name is the artifact's name: `group:artifact` for Maven, `@scope/name` for npm, the image (without the repository) for docker. The default image of a docker repository has an empty name, which only `*` matches.
 - **Docker: every tag counts as a release**, so `releases_only` keeps `1.1-rc1` too. Use `version_pattern` in docker repositories.
 - Docker scans and SBOMs belong to a digest. The filters are applied to each tag of that digest. With any filter set, a digest without a tag is not pushed; it is pushed once it gets a tag that passes.
 - A manual push ignores the filters.

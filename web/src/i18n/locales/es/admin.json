@@ -562,6 +562,7 @@
   "adm.dt.namePattern": "Patrón de nombre",
   "adm.dt.versionPattern": "Patrón de versión",
   "adm.dt.patternHint": "Solo para envíos automáticos. * coincide con cualquier texto, ? con un carácter. Vacío coincide con todo.",
+  "adm.dt.patternHintRepo": "Solo para envíos automáticos. * coincide con cualquier texto, ? con un carácter. Vacío hereda el patrón global, * coincide con todo.",
   "adm.dt.patternAll": "Todos",
   "adm.dt.projectNamePlaceholder": "{repo}/{name}",
   "adm.dt.projectVersionPlaceholder": "{version}",

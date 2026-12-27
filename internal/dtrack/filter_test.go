@@ -6,6 +6,7 @@ package dtrack
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -34,6 +35,8 @@ func TestFiltersSelectAutomaticallyPushedArtifacts(t *testing.T) {
 		{"name match", "npm", Settings{NamePattern: "@Acme/*"}, "@acme/x@1.0.0", true},
 		{"name mismatch", "npm", Settings{NamePattern: "@acme/*"}, "left-pad@1.0.0", false},
 		{"docker name is the image", "docker", Settings{NamePattern: "app*"}, "libs/app@1.0", true},
+		{"docker default image has no name", "docker", Settings{NamePattern: "libs*"}, "libs@1.0", false},
+		{"docker default image, any name", "docker", Settings{NamePattern: "*"}, "libs@1.0", true},
 		{"version match", "npm", Settings{VersionPattern: "1.?"}, "a@1.0", true},
 		{"version mismatch", "npm", Settings{VersionPattern: "1.?"}, "a@1.10", false},
 		{"no version", "raw", Settings{VersionPattern: "1*"}, "dir/file", false},
@@ -113,6 +116,30 @@ func TestImageDigestIsFilteredByItsTags(t *testing.T) {
 			checkEqual(t, tt.pushed, pushed)
 		})
 	}
+}
+
+// brokenConfigStore cannot read the Dependency-Track settings.
+type brokenConfigStore struct{ *fakeStore }
+
+func (brokenConfigStore) GetRepositoryDependencyTrack(context.Context, string) (*models.RepositoryDependencyTrack, error) {
+	return nil, errors.New("database is down")
+}
+
+// The filters cannot be read when the job of a digest runs: none of its tags
+// may be pushed, as some of them could be filtered out.
+func TestDigestWithUnreadableFiltersPushesNoTag(t *testing.T) {
+	src := &fakeSources{tags: map[string][]string{imageDigest: {"libs/app@1.0", "libs/app@1.1-rc1"}}}
+	_, st, dt := newDockerPusher(t, src)
+	saveFiltered(t, st, dt.srv.URL, Settings{VersionPattern: "1.0"})
+
+	p := NewPusher(brokenConfigStore{st}, src, testLogger(t)) // no workers
+	p.finish(context.Background(), Job{RepoID: "r1", ArtifactID: imageDigest, Trigger: TriggerScan})
+
+	checkEqual(t, 0, len(p.jobs))
+
+	rec := st.push("r1", imageDigest)
+	checkNotNil(t, rec)
+	checkEqual(t, models.DTrackPushFailed, rec.State)
 }
 
 func TestManualPushIsNotFiltered(t *testing.T) {

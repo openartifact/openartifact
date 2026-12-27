@@ -357,9 +357,14 @@ func TestDependencyTrackFilters(t *testing.T) {
 	mustEqual(t, http.StatusOK, rw.Code, rw.Body.String())
 	expectContains(t, rw.Body.String(), `"releases_only":false,"name_pattern":"lib*","version_pattern":"1.*"}}`)
 
-	for _, target := range []string{dtGlobal, dtRepo} {
-		rw = f.do(t, http.MethodPut, target, `{"enabled":false,"name_pattern":"a b"}`, true)
-		expectEqual(t, http.StatusBadRequest, rw.Code, target)
+	for _, tt := range []struct{ name, target string }{
+		{"global rejects an invalid pattern", dtGlobal},
+		{"repository rejects an invalid pattern", dtRepo},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			rw := f.do(t, http.MethodPut, tt.target, `{"enabled":false,"name_pattern":"a b"}`, true)
+			expectEqual(t, http.StatusBadRequest, rw.Code)
+		})
 	}
 }
 

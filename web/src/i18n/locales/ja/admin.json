@@ -560,6 +560,7 @@
   "adm.dt.namePattern": "名前パターン",
   "adm.dt.versionPattern": "バージョンパターン",
   "adm.dt.patternHint": "自動プッシュのみに適用します。* は任意の文字列、? は 1 文字に一致します。空欄はすべてに一致します。",
+  "adm.dt.patternHintRepo": "自動プッシュのみに適用します。* は任意の文字列、? は 1 文字に一致します。空欄はグローバルのパターンを継承し、* はすべてに一致します。",
   "adm.dt.patternAll": "すべて",
   "adm.dt.projectNamePlaceholder": "{repo}/{name}",
   "adm.dt.projectVersionPlaceholder": "{version}",

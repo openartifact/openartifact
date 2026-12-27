@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 06cfc0a02b1f4fc15d8357155ed46e65c1e4abfe4e4cf0926d5e2f3d7d1ea8fb -->
+<!-- English source sha256: a93a4dde46a2db9fb8dea7971975de483529dbc0c4da7741f18245a88cf8c3ec -->
 
 # Dependency-Track
 
@@ -105,7 +105,7 @@ curl -sS -X POST HOST/api/v1/admin/dependency-track/test -H 'Authorization: Bear
 | `version_pattern` | 版本匹配的制品。留空匹配全部 |
 
 - 匹配模式与[软件包策展规则](../repositories/hosted-proxy-group.md#软件包策展)相同:`*` 是任意文本,`?` 是一个字符,并且必须匹配整个值。名称按策展规则的方式比较(例如 npm 忽略大小写)。版本区分大小写。
-- 名称是制品的名称:Maven 为 `group:artifact`,npm 为 `@scope/name`,docker 为镜像名(不含仓库名)。
+- 名称是制品的名称:Maven 为 `group:artifact`,npm 为 `@scope/name`,docker 为镜像名(不含仓库名)。docker 仓库的默认镜像名称为空,只有 `*` 能匹配。
 - **Docker:每个标签都算正式版本**,因此 `releases_only` 也会保留 `1.1-rc1`。在 docker 仓库中请使用 `version_pattern`。
 - Docker 的扫描和 SBOM 属于某个 digest。过滤器会应用到该 digest 的每个标签上。设置了任一过滤器时,没有标签的 digest 不会被推送;等它获得一个能通过过滤的标签后才会推送。
 - 手动推送忽略过滤器。

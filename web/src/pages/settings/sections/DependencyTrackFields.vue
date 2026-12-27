@@ -68,7 +68,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <label :for="ids.versionPattern" class="block text-xs font-semibold text-foreground mb-1.5">{{ t('adm.dt.versionPattern') }}</label>
     <input :id="ids.versionPattern" v-model="form.version_pattern" type="text" :class="MONO_INPUT_CLASS" />
   </div>
-  <p class="col-span-2 text-caption text-muted -mt-2">{{ t('adm.dt.patternHint') }}</p>
+  <p class="col-span-2 text-caption text-muted -mt-2">{{ t(global ? 'adm.dt.patternHint' : 'adm.dt.patternHintRepo') }}</p>
 </template>
 
 <script setup lang="ts">

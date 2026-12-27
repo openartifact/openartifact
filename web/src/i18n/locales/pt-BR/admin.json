@@ -562,6 +562,7 @@
   "adm.dt.namePattern": "Padrão de nome",
   "adm.dt.versionPattern": "Padrão de versão",
   "adm.dt.patternHint": "Somente envios automáticos. * corresponde a qualquer texto, ? a um caractere. Vazio corresponde a tudo.",
+  "adm.dt.patternHintRepo": "Somente envios automáticos. * corresponde a qualquer texto, ? a um caractere. Vazio herda o padrão global, * corresponde a tudo.",
   "adm.dt.patternAll": "Todos",
   "adm.dt.projectNamePlaceholder": "{repo}/{name}",
   "adm.dt.projectVersionPlaceholder": "{version}",

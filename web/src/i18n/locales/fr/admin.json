@@ -562,6 +562,7 @@
   "adm.dt.namePattern": "Motif de nom",
   "adm.dt.versionPattern": "Motif de version",
   "adm.dt.patternHint": "Envois automatiques uniquement. * correspond à un texte quelconque, ? à un caractère. Vide correspond à tout.",
+  "adm.dt.patternHintRepo": "Envois automatiques uniquement. * correspond à un texte quelconque, ? à un caractère. Vide hérite du motif global, * correspond à tout.",
   "adm.dt.patternAll": "Tout",
   "adm.dt.projectNamePlaceholder": "{repo}/{name}",
   "adm.dt.projectVersionPlaceholder": "{version}",

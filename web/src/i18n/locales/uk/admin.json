@@ -566,6 +566,7 @@
   "adm.dt.namePattern": "Шаблон назви",
   "adm.dt.versionPattern": "Шаблон версії",
   "adm.dt.patternHint": "Лише для автоматичного надсилання. * відповідає будь-якому тексту, ? — одному символу. Порожнє значення відповідає всьому.",
+  "adm.dt.patternHintRepo": "Лише для автоматичного надсилання. * відповідає будь-якому тексту, ? — одному символу. Порожнє значення успадковує глобальний шаблон, * відповідає всьому.",
   "adm.dt.patternAll": "Усі",
   "adm.dt.projectNamePlaceholder": "{repo}/{name}",
   "adm.dt.projectVersionPlaceholder": "{version}",

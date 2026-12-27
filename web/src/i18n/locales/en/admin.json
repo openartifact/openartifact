@@ -562,6 +562,7 @@
   "adm.dt.namePattern": "Name pattern",
   "adm.dt.versionPattern": "Version pattern",
   "adm.dt.patternHint": "Automatic pushes only. * matches any text, ? one character. Empty matches everything.",
+  "adm.dt.patternHintRepo": "Automatic pushes only. * matches any text, ? one character. Empty inherits the global pattern, * matches everything.",
   "adm.dt.patternAll": "All",
   "adm.dt.projectNamePlaceholder": "{repo}/{name}",
   "adm.dt.projectVersionPlaceholder": "{version}",

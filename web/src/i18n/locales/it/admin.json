@@ -562,6 +562,7 @@
   "adm.dt.namePattern": "Modello del nome",
   "adm.dt.versionPattern": "Modello della versione",
   "adm.dt.patternHint": "Solo per i push automatici. * corrisponde a qualsiasi testo, ? a un carattere. Vuoto corrisponde a tutto.",
+  "adm.dt.patternHintRepo": "Solo per i push automatici. * corrisponde a qualsiasi testo, ? a un carattere. Vuoto eredita il pattern globale, * corrisponde a tutto.",
   "adm.dt.patternAll": "Tutti",
   "adm.dt.projectNamePlaceholder": "{repo}/{name}",
   "adm.dt.projectVersionPlaceholder": "{version}",

@@ -266,7 +266,9 @@ func (p *Pusher) process(ctx context.Context, j Job) {
 	if resolveErr == nil && j.Trigger != TriggerManual && repo.Format == dockerFormat && strings.Contains(j.ArtifactID, digestPrefix) {
 		var eff Effective
 
-		if eff, resolveErr = EffectiveFor(ctx, p.db, j.RepoID); resolveErr == nil {
+		if eff, resolveErr = EffectiveFor(ctx, p.db, j.RepoID); resolveErr != nil {
+			tags = nil // unfiltered: record the failure instead of pushing them
+		} else {
 			rejected := func(id string) bool { return !eff.allows(repo, id) }
 
 			if len(tags) == 0 && rejected(j.ArtifactID) {

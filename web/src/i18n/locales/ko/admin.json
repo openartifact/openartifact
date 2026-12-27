@@ -560,6 +560,7 @@
   "adm.dt.namePattern": "이름 패턴",
   "adm.dt.versionPattern": "버전 패턴",
   "adm.dt.patternHint": "자동 푸시에만 적용됩니다. *는 임의의 텍스트, ?는 한 글자와 일치합니다. 비워 두면 모두 일치합니다.",
+  "adm.dt.patternHintRepo": "자동 푸시에만 적용됩니다. *는 임의의 텍스트, ?는 한 글자와 일치합니다. 비워 두면 전역 패턴을 상속하고, *는 모두 일치합니다.",
   "adm.dt.patternAll": "전체",
   "adm.dt.projectNamePlaceholder": "{repo}/{name}",
   "adm.dt.projectVersionPlaceholder": "{version}",

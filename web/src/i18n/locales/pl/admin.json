@@ -566,6 +566,7 @@
   "adm.dt.namePattern": "Wzorzec nazwy",
   "adm.dt.versionPattern": "Wzorzec wersji",
   "adm.dt.patternHint": "Tylko dla automatycznego wysyłania. * pasuje do dowolnego tekstu, ? do jednego znaku. Puste pasuje do wszystkiego.",
+  "adm.dt.patternHintRepo": "Tylko dla automatycznego wysyłania. * pasuje do dowolnego tekstu, ? do jednego znaku. Puste dziedziczy wzorzec globalny, * pasuje do wszystkiego.",
   "adm.dt.patternAll": "Wszystkie",
   "adm.dt.projectNamePlaceholder": "{repo}/{name}",
   "adm.dt.projectVersionPlaceholder": "{version}",

@@ -562,6 +562,7 @@
   "adm.dt.namePattern": "Namensmuster",
   "adm.dt.versionPattern": "Versionsmuster",
   "adm.dt.patternHint": "Nur für automatische Übertragungen. * steht für beliebigen Text, ? für ein Zeichen. Leer passt auf alles.",
+  "adm.dt.patternHintRepo": "Nur für automatische Übertragungen. * steht für beliebigen Text, ? für ein Zeichen. Leer übernimmt das globale Muster, * passt auf alles.",
   "adm.dt.patternAll": "Alle",
   "adm.dt.projectNamePlaceholder": "{repo}/{name}",
   "adm.dt.projectVersionPlaceholder": "{version}",

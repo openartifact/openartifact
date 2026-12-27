@@ -9,6 +9,7 @@ import (
 
 	"github.com/openartifact/openartifact/internal/curation"
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/ocipath"
 	"github.com/openartifact/openartifact/internal/trash"
 )
 
@@ -38,7 +39,7 @@ func (s Settings) allows(repo *models.Repository, artifactID string) bool {
 			return false
 		}
 
-		name = strings.TrimPrefix(name, repo.Name+"/")
+		_, name = ocipath.SplitName(name) // "" for the default image
 	}
 
 	if s.ReleasesOnly && !trash.IsRelease(repo.Format, version) {

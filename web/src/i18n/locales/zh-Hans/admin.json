@@ -560,6 +560,7 @@
   "adm.dt.namePattern": "名称匹配模式",
   "adm.dt.versionPattern": "版本匹配模式",
   "adm.dt.patternHint": "仅用于自动推送。* 匹配任意文本,? 匹配一个字符。留空匹配全部。",
+  "adm.dt.patternHintRepo": "仅用于自动推送。* 匹配任意文本,? 匹配一个字符。留空则继承全局模式,* 匹配全部。",
   "adm.dt.patternAll": "全部",
   "adm.dt.projectNamePlaceholder": "{repo}/{name}",
   "adm.dt.projectVersionPlaceholder": "{version}",
