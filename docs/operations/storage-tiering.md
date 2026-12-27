@@ -67,12 +67,16 @@ A policy says "blobs matching all of these conditions belong on `target_tier`". 
 | `min_idle_seconds` | Time since the last recorded download is at least this many seconds. A blob never downloaded counts from its creation time. |
 | `min_size_bytes`, `max_size_bytes` | Blob size bounds, inclusive. `min <= max` is required. |
 | `repo_glob` | Repository name glob. |
+| `exclude_repo_glob` | Repository name glob to protect. A blob that a matching repository references is not moved by this policy. |
+| `repo_types` | List of `hosted` and `proxy`. Only references from these repository types match. Empty means any type. |
 | `formats` | Package formats (`docker`, `maven`, `npm`, ...). Any of them matches. |
 | `path_glob` | Glob on the artifact path inside the repository: the image name for Docker, the repository path for Maven, the package name for npm. |
 
 A policy needs at least one condition. A policy with only a target would move every blob.
 
-Blobs are deduplicated, so one blob can be referenced from several repositories and formats. The repository, format and path conditions match if **any** reference matches. Age and idle apply to the blob itself.
+Blobs are deduplicated, so one blob can be referenced from several repositories and formats. The repository, type, format and path conditions match if **any** single reference satisfies all of them. Age and idle apply to the blob itself.
+
+`exclude_repo_glob` wins over a match: if **any** reference comes from a matching repository, the policy leaves the blob alone. This covers package files, Docker data and the proxy cache, and also release bundle items, generated metadata, deltas, SBOMs and pending Nix uploads, including those of repositories in the trash. A later policy without the exclusion can still move the blob.
 
 Glob syntax:
 
@@ -93,6 +97,20 @@ Example, "releases to the S3 tier after 90 days":
   "formats": ["maven"]
 }
 ```
+
+Example, "move files cached from upstream registries after 60 idle days, keep our own packages hot". It covers proxy repositories you add later, and never moves a blob that one of the excluded repositories also holds:
+
+```json
+{
+  "name": "cold-upstream-cache",
+  "target_tier": "cold",
+  "min_idle_seconds": 5184000,
+  "repo_types": ["proxy"],
+  "exclude_repo_glob": "internal-*"
+}
+```
+
+`repo_types` alone does not protect a blob that a hosted and a proxy repository share: the proxy reference matches. Name the repositories to protect with `exclude_repo_glob`.
 
 ### Dry run
 
@@ -319,7 +337,7 @@ The gauges and the pending-moves gauge are published by the server replica that 
 
 ## Limitations
 
-- **Any-reference matching.** A deduplicated blob matches a repository, format or path condition if any of its references does.
+- **Any-reference matching.** A deduplicated blob matches a repository, type, format or path condition if any of its references does. Use `exclude_repo_glob` to keep a shared blob where it is.
 - **Live stats.** The tier list computes its stats when you open it. On very large installations that is a scan of the blob table.
 - **Access tracking covers native protocol downloads only**, at one-hour resolution. Blobs read only through the admin API or by presigned URL are not counted as accessed.
 - **Presigned downloads from a cold backend.** Presigned and redirect downloads that go straight to a cold backend work only when that backend supports presigning. Otherwise the server streams the object.

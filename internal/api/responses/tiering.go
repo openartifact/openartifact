@@ -43,6 +43,9 @@ type StoragePolicyResponse struct {
 	PathGlob       *string   `json:"path_glob"`
 	CreatedAt      time.Time `json:"created_at"`
 	UpdatedAt      time.Time `json:"updated_at"`
+
+	RepoTypes       []string `json:"repo_types"`
+	ExcludeRepoGlob *string  `json:"exclude_repo_glob"`
 }
 
 // TierRouteResponse totals the moves between one pair of tiers.

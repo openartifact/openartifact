@@ -79,6 +79,8 @@ describe('policy form', () => {
       min_size_bytes: 10 * MB,
       max_size_bytes: null,
       repo_glob: 'team-*',
+      repo_types: [],
+      exclude_repo_glob: null,
       formats: ['maven'],
       path_glob: null,
     })
@@ -118,6 +120,18 @@ describe('policy form', () => {
     form.minSize = { value: 2, unit: 'GB' }
     form.maxSize = { value: 1, unit: 'GB' }
     expect(policyFormError(form)).toBe('tiering.policy.error.sizeRange')
+  })
+
+  it('round-trips repository types and the exclusion, and counts each as a condition', () => {
+    const form = formFromPolicy({ name: 'x', target_tier: 'cold', repo_types: ['proxy'], exclude_repo_glob: 'release-*' })
+    expect(formToInput(form)).toMatchObject({ repo_types: ['proxy'], exclude_repo_glob: 'release-*' })
+    for (const only of [{ repo_types: ['proxy' as const] }, { exclude_repo_glob: 'release-*' }]) {
+      expect(hasCondition(formToInput(formFromPolicy({ name: 'x', target_tier: 'cold', ...only })))).toBe(true)
+    }
+    expect(policyConditions({ repo_types: ['hosted', 'proxy'], exclude_repo_glob: 'release-*' })).toEqual([
+      'repository type Hosted, Proxy',
+      'excluding repository release-*',
+    ])
   })
 
   it('counts from_tier alone as a condition, like the server', () => {

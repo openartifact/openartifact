@@ -3157,6 +3157,16 @@
           "path_glob": {
             "type": ["string", "null"]
           },
+          "repo_types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["hosted", "proxy"]
+            }
+          },
+          "exclude_repo_glob": {
+            "type": ["string", "null"]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -3222,6 +3232,18 @@
           "path_glob": {
             "type": ["string", "null"],
             "description": "Package path glob (same syntax as repo_glob)."
+          },
+          "repo_types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["hosted", "proxy"]
+            },
+            "description": "Match only references from repositories of these types. Empty means any."
+          },
+          "exclude_repo_glob": {
+            "type": ["string", "null"],
+            "description": "A blob referenced by a repository matching this glob is not moved by the policy (same syntax as repo_glob)."
           }
         }
       },

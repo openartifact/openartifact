@@ -2334,6 +2334,7 @@ One stored scan result (a package version of one type) that reports something.
 |---|---|---|---|
 | `created_at` | string (date-time) | no | - |
 | `enabled` | boolean | no | - |
+| `exclude_repo_glob` | string | no | Nullable. |
 | `formats` | array of string | no | - |
 | `from_tier` | string | no | Nullable. |
 | `id` | string (uuid) | no | - |
@@ -2345,6 +2346,7 @@ One stored scan result (a package version of one type) that reports something.
 | `path_glob` | string | no | Nullable. |
 | `position` | integer | no | - |
 | `repo_glob` | string | no | Nullable. |
+| `repo_types` | array of string | no | Items: one of: `hosted`, `proxy`. |
 | `target_tier` | string | no | - |
 | `updated_at` | string (date-time) | no | - |
 
@@ -2353,6 +2355,7 @@ One stored scan result (a package version of one type) that reports something.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | no | Defaults to true. |
+| `exclude_repo_glob` | string | no | A blob referenced by a repository matching this glob is not moved by the policy (same syntax as repo_glob). Nullable. |
 | `formats` | array of string | no | - |
 | `from_tier` | string | no | Only blobs currently on this tier. Nullable. |
 | `max_size_bytes` | integer (int64) | no | Nullable. |
@@ -2363,6 +2366,7 @@ One stored scan result (a package version of one type) that reports something.
 | `path_glob` | string | no | Package path glob (same syntax as repo_glob). Nullable. |
 | `position` | integer | no | Evaluation order, lowest first. New policies default to after the last one. |
 | `repo_glob` | string | no | Repository name glob: * matches within a segment, ** across '/', ? one character. Nullable. |
+| `repo_types` | array of string | no | Match only references from repositories of these types. Empty means any. Items: one of: `hosted`, `proxy`. |
 | `target_tier` | string | yes | Name of the tier matching blobs belong on. |
 
 ### StoragePrimary

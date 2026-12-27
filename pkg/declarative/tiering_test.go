@@ -149,7 +149,8 @@ func policyAPIItems() map[string]any {
 		map[string]any{
 			"id": "p1", "name": "archive-old", "enabled": true, "position": 10, "target_tier": "cold", "from_tier": "hot",
 			"min_age_seconds": 86400, "min_idle_seconds": nil, "min_size_bytes": nil, "max_size_bytes": 1000,
-			"repo_glob": "docker-*", "formats": []any{"docker", "maven"}, "path_glob": nil, "created_at": "2026-01-01T00:00:00Z",
+			"repo_glob": "docker-*", "formats": []any{"docker", "maven"}, "path_glob": nil,
+			"repo_types": []any{"proxy"}, "exclude_repo_glob": "release-*", "created_at": "2026-01-01T00:00:00Z",
 		},
 		map[string]any{
 			"id": "p2", "name": "minimal", "enabled": false, "position": 20, "target_tier": "cold", "from_tier": nil,
@@ -178,11 +179,13 @@ func TestPolicyList(t *testing.T) {
 			"enabled": true, "position": float64(10), "target_tier": "cold", "from_tier": "hot",
 			"min_age_seconds": float64(86400), "min_idle_seconds": nil, "min_size_bytes": nil, "max_size_bytes": float64(1000),
 			"repo_glob": "docker-*", "formats": []any{"docker", "maven"}, "path_glob": nil,
+			"repo_types": []any{"proxy"}, "exclude_repo_glob": "release-*",
 		}},
 		{Kind: KindTierPolicy, Key: "minimal", ID: "p2", Spec: map[string]any{
 			"enabled": false, "position": float64(20), "target_tier": "cold", "from_tier": nil,
 			"min_age_seconds": nil, "min_idle_seconds": nil, "min_size_bytes": nil, "max_size_bytes": nil,
 			"repo_glob": nil, "formats": []any{}, "path_glob": "*.iso",
+			"repo_types": []any{}, "exclude_repo_glob": nil,
 		}},
 	}
 
@@ -241,6 +244,7 @@ func TestPolicyUpdateMergesIntoFullPut(t *testing.T) {
 		"name": "archive-old", "enabled": true, "position": float64(10), "target_tier": "cold", "from_tier": "hot",
 		"min_age_seconds": nil, "min_idle_seconds": nil, "min_size_bytes": nil, "max_size_bytes": float64(1000),
 		"repo_glob": "docker-*", "formats": []any{"docker", "maven"}, "path_glob": "*.bin",
+		"repo_types": []any{"proxy"}, "exclude_repo_glob": "release-*",
 	}}}
 
 	if got := fake.requests(); !reflect.DeepEqual(got, want) {
