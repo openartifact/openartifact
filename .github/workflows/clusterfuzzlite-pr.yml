@@ -11,7 +11,7 @@
 # a module whose requirement changed; a change to the go directive or the fuzzing
 # setup affects every target. At most FUZZ_MAX_TARGETS targets are built, the
 # nearest to the change first (the changed package, then its importers), so the
-# job stays well under half an hour whatever the change; the daily batch run
+# job stays within its timeout whatever the change; the daily batch run
 # fuzzes all of them. A change no target can see (a Go file nothing fuzzed
 # imports) skips the build and the run. 5 minutes, not the batch job's hour: the
 # deep fuzzing is done daily on main, a pull request only has to catch a
@@ -45,7 +45,7 @@ jobs:
   fuzz:
     name: fuzz (code change)
     runs-on: ubuntu-latest
-    timeout-minutes: 30 # worst case: FUZZ_MAX_TARGETS targets, a few minutes to build, 5 to fuzz
+    timeout-minutes: 60 # FUZZ_MAX_TARGETS targets take 4 to over 29 minutes to build, depending on the runner, and about 7 to fuzz
     env:
       # Upper bound of targets built and fuzzed (select-targets.sh); 0 = no limit.
       FUZZ_MAX_TARGETS: "30"
