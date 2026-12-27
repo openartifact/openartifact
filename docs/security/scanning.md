@@ -143,7 +143,7 @@ OPENARTIFACT_IMAGE_SCANNERS=trivy   # osv (default), trivy, grype, or a list suc
 
 The YAML key is `scanners.image`. The server does not start with an unknown name or an empty list. `trivy` and `grype` need [scanner setup](scanner-setup.md). A scanner that is not ready is not replaced by `osv`: it is recorded as a [scanner failure](#scanner-failures) (`scanner_unavailable` or `scanner_db_unavailable`).
 
-A `deb` or `rpm` whose release the SBOM does not show (or a Fedora rpm with `trivy`) is matched by `osv` instead, as in [Debian and RPM packages](#debian-and-rpm-packages). The `scanner` field of an image scan still shows the chosen scanners.
+A `deb` or `rpm` whose release the SBOM does not show (or a Fedora rpm with `trivy`) is matched by `osv` instead, as in [Debian and RPM packages](#debian-and-rpm-packages). The `scanner` field of an image scan still shows the chosen scanners, and `scan_error` says how many packages `osv` scanned in place of each, also when the scan completed: `scanned with osv instead (distribution release unknown or not supported): 12 trivy`.
 
 You can also start a scan yourself, with an admin:
 

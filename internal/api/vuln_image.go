@@ -404,7 +404,7 @@ func (h *VulnHandler) imageOutcome(ctx context.Context, scan *models.VulnScanRes
 	}
 
 	out := vuln.RunComponents(ctx, h.log, h.newBackend, scanners, purls)
-	note := out.SkippedNote()
+	note := joinScanErrors(out.ReplacedNote(), out.SkippedNote())
 
 	// A shutdown (the lifecycle context cancelled, not the scan timeout) that cut
 	// the scanners short says nothing of the image either: the scan stays owed.

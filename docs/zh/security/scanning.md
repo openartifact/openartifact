@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: ea1a61f6ee8079a5cf411fd02aecea14469f332aefe5fd340be9e2b2213074cd -->
+<!-- English source sha256: b7b73d0d42f9fed624dd90223f52346c99c20d738d44814e8415a26a3e981bd7 -->
 
 # 扫描、许可证与隔离
 
@@ -147,7 +147,7 @@ OPENARTIFACT_IMAGE_SCANNERS=trivy   # osv(默认)、trivy、grype,或列表,例�
 
 对应的 YAML 键是 `scanners.image`。名称未知或列表为空时,服务器不会启动。`trivy` 和 `grype` 需要[扫描器设置](scanner-setup.md)。未就绪的扫描器不会由 `osv` 代替:它会记录为[扫描器失败](#扫描器失败)(`scanner_unavailable` 或 `scanner_db_unavailable`)。
 
-如果 SBOM 没有表明某个 `deb` 或 `rpm` 的发行版(或 `trivy` 遇到 Fedora 的 rpm),则改由 `osv` 匹配,见 [Debian 与 RPM 软件包](#debian-与-rpm-软件包)。镜像扫描的 `scanner` 字段仍显示所选的扫描器。
+如果 SBOM 没有表明某个 `deb` 或 `rpm` 的发行版(或 `trivy` 遇到 Fedora 的 rpm),则改由 `osv` 匹配,见 [Debian 与 RPM 软件包](#debian-与-rpm-软件包)。镜像扫描的 `scanner` 字段仍显示所选的扫描器,而 `scan_error` 会说明 `osv` 代替每个扫描器扫描了多少个软件包,扫描完成时也是如此:`scanned with osv instead (distribution release unknown or not supported): 12 trivy`。
 
 你也可以用管理员自己启动一次扫描:
 

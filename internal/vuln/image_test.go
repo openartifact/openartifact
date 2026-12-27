@@ -79,6 +79,31 @@ func (b byPackage) Scan(_ context.Context, pkg Package) ([]models.Vulnerability,
 	return b.vulns[pkg.Name], nil
 }
 
+// A deb whose release the SBOM does not name is looked up by osv; the outcome
+// says so for each scanner it replaced.
+func TestRunComponentsNamesReplacedScanners(t *testing.T) {
+	log, err := logger.New("error", "json", "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	purls := []string{"pkg:deb/debian/openssl@3.0.11", "pkg:deb/debian/curl@7.88.1?distro=debian-12", "pkg:npm/lodash@4.17.20"}
+
+	for _, tt := range []struct {
+		scanners []string
+		want     string
+	}{
+		{[]string{"osv"}, ""},
+		{[]string{"trivy"}, "scanned with osv instead (distribution release unknown or not supported): 1 trivy"},
+		{[]string{"grype", "osv", "trivy"}, "scanned with osv instead (distribution release unknown or not supported): 1 grype, 1 trivy"},
+	} {
+		out := RunComponents(t.Context(), log, func(string) ScannerBackend { return byPackage{} }, tt.scanners, purls)
+		if got := out.ReplacedNote(); out.Status != StatusCompleted || got != tt.want {
+			t.Errorf("%v: status %s, note %q, want %q", tt.scanners, out.Status, got, tt.want)
+		}
+	}
+}
+
 func TestRunComponents(t *testing.T) {
 	log, err := logger.New("error", "json", "stderr")
 	if err != nil {

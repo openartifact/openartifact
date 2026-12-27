@@ -192,8 +192,12 @@ func TestLoad_ImageScanners(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("OPENARTIFACT_IMAGE_SCANNERS", "") // restores the original value afterwards
+
 			if tt.env != nil {
 				t.Setenv("OPENARTIFACT_IMAGE_SCANNERS", *tt.env)
+			} else if err := os.Unsetenv("OPENARTIFACT_IMAGE_SCANNERS"); err != nil {
+				t.Fatal(err)
 			}
 
 			path := filepath.Join(t.TempDir(), "config.yaml")
