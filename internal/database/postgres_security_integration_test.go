@@ -274,6 +274,8 @@ func TestSecurityFindings_UntaggedImageUsesManifestName(t *testing.T) {
 	manifest("", root)
 	manifest("zeta", shared)
 	manifest("alpha", shared)
+	// One statement, one updated_at: the image name decides.
+	mustExec(t, f.db, `UPDATE docker_manifests SET updated_at = now() WHERE digest = $1`, shared)
 	manifest("gone", trashed)
 	mustExec(t, f.db, `UPDATE docker_manifests SET deleted_at = now() WHERE image = 'gone'`)
 	// The tag was pushed again: it has left the old digest.
@@ -308,9 +310,11 @@ func TestSecurityFindings_UntaggedImageUsesManifestName(t *testing.T) {
 		"alpha@":                 {shared: "docker-main/alpha@" + shared},
 		"gone@":                  {},
 	} {
-		if got := shown(q); !maps.Equal(got, want) {
-			t.Errorf("q=%q: findings = %v, want %v", q, got, want)
-		}
+		t.Run("q="+q, func(t *testing.T) {
+			if got := shown(q); !maps.Equal(got, want) {
+				t.Errorf("findings = %v, want %v", got, want)
+			}
+		})
 	}
 }
 
