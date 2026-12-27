@@ -86,6 +86,7 @@ Create a new repository (admin only)
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `allow_full_unpublish` | boolean | no | Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions. |
 | `blocked` | boolean | no | - |
 | `cache_ttl_seconds` | integer | no | - |
 | `curation_mode` | string | no | Proxy repositories only (400 for other types). off ignores the curation rules (default), denylist hides the versions a block rule matches, allowlist serves only the versions an allow rule matches. One of: `off`, `denylist`, `allowlist`. |
@@ -2139,6 +2140,7 @@ Update repository configuration. Requires global admin, or the maintainer or own
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `allow_full_unpublish` | boolean | no | Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions. |
 | `blocked` | boolean | no | - |
 | `cache_ttl_seconds` | integer | no | - |
 | `curation_mode` | string | no | Proxy repositories only (400 for other types). off ignores the curation rules, denylist hides the versions a block rule matches, allowlist serves only the versions an allow rule matches. A change is audited as repository.updated. One of: `off`, `denylist`, `allowlist`. |

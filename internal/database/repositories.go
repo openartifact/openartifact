@@ -206,7 +206,7 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 			max_stale_seconds = $9, blocked = $10, project_id = CASE WHEN $20::boolean THEN $11 ELSE project_id END, trash_retention_days = $12,
 			immutable_releases = $13, presign_downloads = $15, merge_proxy_versions = $16, sign_packages = $17, updated_at = now(),
 			min_age_hours = $18, curation_mode = $19, honour_quay_expiry = $21, retain_cached_files = $22,
-			skip_metadata_only_findings = $23, upstream_urls = COALESCE($29::text[], '{}'),
+			skip_metadata_only_findings = $23, allow_full_unpublish = $30, upstream_urls = COALESCE($29::text[], '{}'),
 			upstream_proxy_mode = CASE WHEN $28::boolean THEN $24 ELSE upstream_proxy_mode END,
 			upstream_proxy_url = CASE WHEN $28::boolean THEN $25 ELSE upstream_proxy_url END,
 			upstream_proxy_username = CASE WHEN $28::boolean THEN $26 ELSE upstream_proxy_username END,
@@ -242,6 +242,7 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 		repo.UpstreamProxyPasswordEnc,
 		w.upstreamProxy,
 		repo.UpstreamURLs,
+		repo.AllowFullUnpublish,
 	).Scan(&repo.UpstreamProxyMode, &repo.UpstreamProxyURL, &repo.UpstreamProxyUsername, &repo.UpstreamProxyPasswordEnc); err != nil {
 		return fmt.Errorf("failed to update repository: %w", err)
 	}

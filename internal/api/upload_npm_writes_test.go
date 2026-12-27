@@ -694,6 +694,17 @@ func TestNPMUnpublish(t *testing.T) {
 			true,
 		},
 		{
+			"immutable release wins over full unpublish",
+			npmUser(),
+			"/repos/myrepo/demo/-rev/1-x",
+			func(r *models.Repository) { r.ImmutableReleases, r.AllowFullUnpublish = true, true },
+			old,
+			http.StatusConflict,
+			[]string{"1.0.0", "2.0.0"},
+			nil,
+			false,
+		},
+		{
 			"immutable release",
 			npmUser(),
 			"/repos/myrepo/demo/-rev/1-x",

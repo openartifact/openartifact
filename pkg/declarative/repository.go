@@ -139,6 +139,7 @@ func (repositoryKind) Schema() *Field {
 		"merge_proxy_versions":        repoBoolField(),
 		"sign_packages":               repoBoolField(),
 		"honour_quay_expiry":          repoBoolField(),
+		"allow_full_unpublish":        repoBoolField(),
 		"retain_cached_files":         repoBoolField(),
 		"skip_metadata_only_findings": repoBoolField(),
 		repoFieldQuota: {Type: TObject, Fields: map[string]*Field{
@@ -193,6 +194,7 @@ func (repositoryKind) Validate(o *Object) []error {
 	format := Str(o.Spec, "format")
 
 	errs = append(errs, repoValidateType(o, repoType, format)...)
+	errs = append(errs, repoValidateHostedFlags(o, repoType, format)...)
 	errs = append(errs, repoValidateRanges(o)...)
 	errs = append(errs, repoValidateMembers(o)...)
 	errs = append(errs, repoValidateCleanup(o)...)
@@ -220,6 +222,31 @@ func unsupportedRepoType(repoType, format string) string {
 	return ""
 }
 
+// repoValidateHostedFlags checks the settings only hosted repositories of one
+// format can turn on.
+func repoValidateHostedFlags(o *Object, repoType, format string) []error {
+	var errs []error
+
+	add := func(msg string) {
+		errs = append(errs, invalidf(errRepositoryInvalid, "%s", msg))
+	}
+
+	if Bool(o.Spec, "honour_quay_expiry") {
+		switch {
+		case repoType != repoTypeHosted || format != "docker":
+			add("honour_quay_expiry is only valid for hosted docker repositories")
+		case Bool(o.Spec, "immutable_releases"):
+			add("honour_quay_expiry cannot be combined with immutable_releases")
+		}
+	}
+
+	if Bool(o.Spec, "allow_full_unpublish") && (repoType != repoTypeHosted || format != "npm") {
+		add("allow_full_unpublish is only valid for hosted npm repositories")
+	}
+
+	return errs
+}
+
 func repoValidateType(o *Object, repoType, format string) []error {
 	var errs []error
 
@@ -245,15 +272,6 @@ func repoValidateType(o *Object, repoType, format string) []error {
 
 	if _, ok := o.Spec["sign_packages"]; ok && (repoType != repoTypeHosted || !repotype.PackageSigning(format)) {
 		add("sign_packages is only valid for hosted rpm repositories")
-	}
-
-	if Bool(o.Spec, "honour_quay_expiry") {
-		switch {
-		case repoType != repoTypeHosted || format != "docker":
-			add("honour_quay_expiry is only valid for hosted docker repositories")
-		case Bool(o.Spec, "immutable_releases"):
-			add("honour_quay_expiry cannot be combined with immutable_releases")
-		}
 	}
 
 	if repoType == repoTypeProxy && format != "raw" && Bool(o.Spec, "retain_cached_files") {
@@ -504,6 +522,7 @@ type repoAPI struct {
 	DeployTarget             string   `json:"deploy_target"`
 	SignPackages             bool     `json:"sign_packages"`
 	HonourQuayExpiry         bool     `json:"honour_quay_expiry"`
+	AllowFullUnpublish       bool     `json:"allow_full_unpublish"`
 	RetainCachedFiles        bool     `json:"retain_cached_files"`
 	SkipMetadataOnlyFindings bool     `json:"skip_metadata_only_findings"`
 	UpstreamURL              string   `json:"upstream_url"`
@@ -608,6 +627,10 @@ func (r *repoAPI) spec() map[string]any {
 
 		if r.Format == "docker" {
 			s["honour_quay_expiry"] = r.HonourQuayExpiry
+		}
+
+		if r.Format == "npm" {
+			s["allow_full_unpublish"] = r.AllowFullUnpublish
 		}
 	}
 

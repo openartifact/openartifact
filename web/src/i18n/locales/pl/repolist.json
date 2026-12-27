@@ -65,6 +65,7 @@
   "rl.policies.mutable": "Zmienne wydania",
   "rl.policies.federated": "Sfederowane",
   "rl.policies.retained": "Pamięć podręczna zachowana",
+  "rl.policies.fullUnpublish": "Wycofanie bez limitu",
   "rl.upstream.default": "Domyślny dla formatu",
   "rl.upstream.needed": "Wymagany, ustaw go, aby kontynuować",
   "rl.upstream.required": "Wymagany dla tego formatu.",

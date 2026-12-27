@@ -44,6 +44,7 @@ export interface RepoForm {
   immutableReleases: boolean
   signPackages: boolean
   honourQuayExpiry: boolean
+  allowFullUnpublish: boolean
   retainCachedFiles: boolean
   skipMetadataOnlyFindings: boolean
   mergeProxyVersions: boolean
@@ -59,6 +60,11 @@ export function retainable(type: RepoType, format: string): boolean {
 /** Only a Maven proxy can cache a version as a descriptor (.pom) alone, so only there is a finding of one to skip. */
 export function metadataOnlyFindable(type: RepoType, format: string): boolean {
   return type === 'proxy' && format === 'maven'
+}
+
+/** Only a hosted npm repository can lift the 72-hour unpublish limit. */
+export function fullUnpublishable(type: RepoType, format: string): boolean {
+  return type === 'hosted' && format === 'npm'
 }
 
 export function emptyRepoForm(overrides: Partial<RepoForm> = {}): RepoForm {
@@ -84,6 +90,7 @@ export function emptyRepoForm(overrides: Partial<RepoForm> = {}): RepoForm {
     immutableReleases: false,
     signPackages: false,
     honourQuayExpiry: false,
+    allowFullUnpublish: false,
     retainCachedFiles: false,
     skipMetadataOnlyFindings: false,
     mergeProxyVersions: false,
@@ -108,6 +115,7 @@ export function repoFormFrom(r: Repository): RepoForm {
     immutableReleases: r.immutable_releases ?? false,
     signPackages: r.sign_packages ?? false,
     honourQuayExpiry: r.honour_quay_expiry ?? false,
+    allowFullUnpublish: r.allow_full_unpublish ?? false,
     retainCachedFiles: r.retain_cached_files ?? false,
     skipMetadataOnlyFindings: r.skip_metadata_only_findings ?? false,
     mergeProxyVersions: r.merge_proxy_versions ?? false,
@@ -167,6 +175,7 @@ export function buildCreateBody(form: RepoForm, ctx: { isAdmin: boolean }): Crea
     ...(form.immutableReleases ? { immutable_releases: true } : {}),
     ...(form.type === 'hosted' && form.format === 'rpm' && form.signPackages ? { sign_packages: true } : {}),
     ...(form.type === 'hosted' && form.format === 'docker' && form.honourQuayExpiry ? { honour_quay_expiry: true } : {}),
+    ...(fullUnpublishable(form.type, form.format) && form.allowFullUnpublish ? { allow_full_unpublish: true } : {}),
     ...(retainable(form.type, form.format) && form.retainCachedFiles ? { retain_cached_files: true } : {}),
     ...(metadataOnlyFindable(form.type, form.format) && form.skipMetadataOnlyFindings ? { skip_metadata_only_findings: true } : {}),
     ...(form.type === 'group' && ctx.isAdmin && form.mergeProxyVersions ? { merge_proxy_versions: true } : {}),
@@ -208,6 +217,7 @@ export function buildUpdateBody(form: RepoForm, repo: Repository, ctx: { isAdmin
     // The API answers 403 to non-admins that send these, so only admins send them.
     ...(type === 'hosted' && repo.format === 'rpm' ? { sign_packages: form.signPackages } : {}),
     ...(type === 'hosted' && repo.format === 'docker' ? { honour_quay_expiry: form.honourQuayExpiry } : {}),
+    ...(fullUnpublishable(type, repo.format) ? { allow_full_unpublish: form.allowFullUnpublish } : {}),
     ...(retainable(type, repo.format) ? { retain_cached_files: form.retainCachedFiles } : {}),
     ...(metadataOnlyFindable(type, repo.format) ? { skip_metadata_only_findings: form.skipMetadataOnlyFindings } : {}),
     ...(type === 'group' && ctx.isAdmin ? { merge_proxy_versions: form.mergeProxyVersions } : {}),
@@ -252,6 +262,7 @@ export function policiesSummary(form: RepoForm): string {
   if (form.type === 'hosted' && form.format === 'rpm') parts.push(form.signPackages ? t('rl.policies.signed') : t('rl.policies.unsigned'))
   if (retainable(form.type, form.format) && form.retainCachedFiles) parts.push(t('rl.policies.retained'))
   if (metadataOnlyFindable(form.type, form.format) && form.skipMetadataOnlyFindings) parts.push(t('rl.policies.skipMetadataOnly'))
+  if (fullUnpublishable(form.type, form.format) && form.allowFullUnpublish) parts.push(t('rl.policies.fullUnpublish'))
   parts.push(form.immutableReleases ? t('rl.policies.immutable') : t('rl.policies.mutable'))
   if (federationAvailable(form.type, form.format) && form.federated) parts.push(t('rl.policies.federated'))
   return parts.join(' · ')

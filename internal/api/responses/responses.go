@@ -125,6 +125,8 @@ type RepositoryResponse struct {
 	SignPackages bool `json:"sign_packages"`
 	// HonourQuayExpiry (hosted docker only): images with quay.expires-after are deleted when due.
 	HonourQuayExpiry bool `json:"honour_quay_expiry"`
+	// AllowFullUnpublish (hosted npm only): versions of any age can be unpublished.
+	AllowFullUnpublish bool `json:"allow_full_unpublish"`
 	// RetainCachedFiles (raw proxy only): cached files are never refetched, dropped or evicted.
 	RetainCachedFiles bool `json:"retain_cached_files"`
 	// SkipMetadataOnlyFindings (proxy only): no vulnerability finding for a package version whose cache holds only metadata files.

@@ -63,6 +63,7 @@
   "rl.policies.mutable": "Versiones mutables",
   "rl.policies.federated": "Federado",
   "rl.policies.retained": "Caché conservado",
+  "rl.policies.fullUnpublish": "Retirada sin plazo",
   "rl.upstream.default": "Valor del formato",
   "rl.upstream.needed": "Obligatorio, defínelo para continuar",
   "rl.upstream.required": "Obligatorio para este formato.",

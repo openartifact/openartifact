@@ -183,6 +183,7 @@ describe('RepoSettings: saving', () => {
       presign_downloads: null,
       trash_retention_days: null,
       immutable_releases: false,
+      allow_full_unpublish: false,
     })
     expect(w.emitted('saved')![0][0]).toMatchObject({ description: 'new' })
     expect(useToastStore().queue.map((t) => t.level)).toEqual(['success'])
@@ -202,6 +203,19 @@ describe('RepoSettings: saving', () => {
     await w.find('[data-row="policies"] input[type="checkbox"]').setValue(true)
     await save(w)
     expect(writes(calls)[0].body).toMatchObject({ honour_quay_expiry: true })
+  })
+
+  it('shows and sends allow_full_unpublish only for a hosted npm repository', async () => {
+    const calls = serve((c) => (c.method === 'PATCH' ? json(repo()) : undefined))
+    const w = await mountSettings(repo({ format: 'npm', allow_full_unpublish: false }))
+    await w.find('[data-row="policies"] input[type="checkbox"]').setValue(true)
+    await save(w)
+    expect(writes(calls)[0].body).toMatchObject({ allow_full_unpublish: true })
+
+    for (const other of [repo({ format: 'raw' }), repo({ format: 'npm', repo_type: 'proxy', upstream_url: 'https://registry.example.org' })]) {
+      const wo = await mountSettings(other)
+      expect(wo.text()).not.toContain('Allow unpublishing at any age')
+    }
   })
 
   it('sends retain_cached_files only for a raw proxy repository', async () => {

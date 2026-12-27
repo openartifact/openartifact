@@ -406,6 +406,7 @@ oa repo create <name> --format <fmt> [flags]
 
 | Flag | Value | Description |
 |---|---|---|
+| `--allow-full-unpublish` | none | Hosted npm repositories: allow unpublishing versions older than 72 hours |
 | `--description` | `string` | Description |
 | `--format` | `string` | Repository format (required) |
 | `--honour-quay-expiry` | none | Hosted docker repositories: delete images once their quay.expires-after time has passed (not with --immutable-releases) |
@@ -468,6 +469,7 @@ oa repo update <name> [flags]
 
 | Flag | Value | Description |
 |---|---|---|
+| `--allow-full-unpublish` | none | Hosted npm repositories: allow unpublishing versions older than 72 hours (--allow-full-unpublish=false to stop) |
 | `--deploy-target` | `string` | Group repositories: the hosted member that publishes sent to the group are served by (--deploy-target= clears it) |
 | `--description` | `string` | Description |
 | `--honour-quay-expiry` | none | Hosted docker repositories: delete images once their quay.expires-after time has passed (--honour-quay-expiry=false to stop) |

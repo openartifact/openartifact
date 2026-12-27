@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 7fd4544a50fb980000287098183562202f911470529ea47c45fb8214c51bf4a5 -->
+<!-- English source sha256: 360f84029f2696af7a5f8e415bc298b1a76a194931cfacc05661f5e428fe0ae9 -->
 
 # CLI (`oa`)
 
@@ -113,7 +113,7 @@ CI 环境跳过登录:在 UI 里创建一个令牌并设置 `OA_SERVER` / `OA_TO
 | 命令 | 子命令与关键旗标 |
 |---|---|
 | `auth` | `login [--server URL] [--username U] [--password-stdin]`、`logout`、`whoami`、`passwd [--password-stdin]`(stdin:当前密码,然后新密码,每行一个)、`token list`、`token create --name N [--kind access\|deploy] [--username U] [--password-stdin]`、`token revoke <id> [--username U] [--password-stdin]` |
-| `repo` | `list`、`create <name> --format FMT [--description D] [--public] [--trash-retention-days N] [--immutable-releases] [--sign-packages]`(`--format` 必填;错误会列出所有格式)、`show <name>`、`update <name> [--description D] [--public[=false]] [--trash-retention-days N\|default] [--immutable-releases[=false]] [--sign-packages[=false]] [--merge-proxy-versions[=false]]`(只发送你传入的旗标;`--sign-packages` 用于托管 rpm 仓库;`--merge-proxy-versions` 用于组合仓库且仅管理员可用)、`delete <name> --confirm <name>`(见[删除仓库](#删除仓库))、`packages <name>`、`members <name>`(组合仓库的成员仓库) |
+| `repo` | `list`、`create <name> --format FMT [--description D] [--public] [--trash-retention-days N] [--immutable-releases] [--sign-packages] [--allow-full-unpublish]`(`--format` 必填;错误会列出所有格式)、`show <name>`、`update <name> [--description D] [--public[=false]] [--trash-retention-days N\|default] [--immutable-releases[=false]] [--sign-packages[=false]] [--allow-full-unpublish[=false]] [--merge-proxy-versions[=false]]`(只发送你传入的旗标;`--sign-packages` 用于托管 rpm 仓库;`--allow-full-unpublish` 用于托管 npm 仓库;`--merge-proxy-versions` 用于组合仓库且仅管理员可用)、`delete <name> --confirm <name>`(见[删除仓库](#删除仓库))、`packages <name>`、`members <name>`(组合仓库的成员仓库) |
 | `trash` | `list [--repo NAME] [--kind K]`、`restore <kind> <id> [--repo NAME]`、`purge <kind> <id> [--yes]`、`purge [--repo NAME] --all [--yes]`(见[回收站](#回收站)) |
 | `artifact` | `list <repo>`、`upload <repo> <file>`、`delete <repo> <id>`(除非仓库保留期为 0,否则移入[回收站](../operations/trash.md)) |
 | `search` | `[--repo R] [--fmt F] [--limit N] <query>`(默认 limit 50;旗标放在查询之前) |

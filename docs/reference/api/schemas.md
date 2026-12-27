@@ -2014,6 +2014,7 @@ Counts only; no finding ids, titles or other details.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `allow_full_unpublish` | boolean | no | Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions. |
 | `blocked` | boolean | no | Whether the repository is blocked |
 | `cache_ttl_seconds` | integer | no | Cache TTL in seconds |
 | `created_at` | string (date-time) | no | Creation timestamp |

@@ -696,6 +696,10 @@ export type Repository = {
     federated?: boolean;
     stats?: RepositoryStats;
     /**
+     * Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions.
+     */
+    allow_full_unpublish?: boolean;
+    /**
      * Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed.
      */
     honour_quay_expiry?: boolean;
@@ -5130,6 +5134,10 @@ export type PostApiV1RepositoriesData = {
          * Enable federation at creation. Only valid for hosted repositories of the formats cargo, docker, go, helm, maven, npm, nuget, pypi and raw (400 otherwise when true).
          */
         federated?: boolean;
+        /**
+         * Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions.
+         */
+        allow_full_unpublish?: boolean;
         /**
          * Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed.
          */
@@ -12358,6 +12366,10 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
          */
         federated?: boolean;
         /**
+         * Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions.
+         */
+        allow_full_unpublish?: boolean;
+        /**
          * Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed.
          */
         honour_quay_expiry?: boolean;
@@ -13682,6 +13694,10 @@ export type PatchApiV1RepositoryByNameData = {
          * Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed.
          */
         sign_packages?: boolean;
+        /**
+         * Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions.
+         */
+        allow_full_unpublish?: boolean;
         /**
          * Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed.
          */
