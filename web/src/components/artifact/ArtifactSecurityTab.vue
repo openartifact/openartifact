@@ -13,7 +13,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   to another image by now, nothing of that other image is shown as if it were the finding's.
 -->
 <template>
-  <StateBlock v-if="movedFrom" variant="empty" :title="t('artifact.security.moved.title')" :hint="tp('artifact.security.moved.hint', { digest: movedFrom })" data-testid="sec-tag-moved">
+  <StateBlock v-if="movedFrom" variant="empty" :title="untagged ? t('artifact.untagged.title') : t('artifact.security.moved.title')" :hint="untagged ? tp('artifact.untagged.hint', { digest: movedFrom, name: ctx.pkgName.value }) : tp('artifact.security.moved.hint', { digest: movedFrom })" data-testid="sec-tag-moved">
     <template #action>
       <AppButton v-if="ctx.caps.value.maintain" :to="{ path: '/security', query: { repo: ctx.repoName.value, q: movedFrom } }" data-testid="sec-moved-finding">{{ t('artifact.security.moved.openFinding') }}</AppButton>
       <AppButton variant="secondary" :to="{ path: route.path, query: { tab: 'security' } }" data-testid="sec-moved-current">{{ t('artifact.security.moved.showCurrent') }}</AppButton>
@@ -130,6 +130,7 @@ const ctx = useArtifactContext()
 const route = useRoute()
 
 const movedFrom = computed(() => ctx.movedFrom.value)
+const untagged = computed(() => ctx.untaggedDigest.value !== null)
 const summary = computed(() => ctx.summary.value)
 const level = computed(() => securityLevel(summary.value))
 

@@ -96,7 +96,7 @@ describe('securityFindings', () => {
     const f = { repository: 'npm-internal', package_name: '@acme/ui-kit', package_version: '1.1.0', artifact_id: 'f3b1' }
     expect(findingArtifact(f)).toBe('@acme/ui-kit@1.1.0')
     expect(findingLink(f)).toBe('/repos/npm-internal/packages/@acme/ui-kit/versions/1.1.0?tab=security')
-    expect(findingArtifact({ package_name: 'keys/deploy.env', package_version: '' })).toBe('keys/deploy.env')
+    expect(findingArtifact({ package_name: 'keys/deploy.env', package_version: '', artifact_id: 'f3b1' })).toBe('keys/deploy.env')
   })
 
   it('shows an untagged image with a short digest and links its image page, which needs no tag', () => {
@@ -106,6 +106,13 @@ describe('securityFindings', () => {
     const url = new URL(findingLink(f), 'http://localhost')
     expect(url.pathname).toBe('/repos/oci/packages/oci/team/api')
     expect(Object.fromEntries(url.searchParams)).toEqual({ tab: 'security', digest })
+  })
+
+  it('keeps a version that only looks like a digest', () => {
+    const version = `sha256:${'a'.repeat(64)}`
+    const f = { repository: 'mvn', package_name: 'org.acme:lib', package_version: version, artifact_id: 'f3b1' }
+    expect(findingArtifact(f)).toBe(`org.acme:lib@${version}`)
+    expect(decodeURIComponent(findingLink(f))).toContain(`/versions/${version}`)
   })
 
   it('falls back to the repository when the package is gone', () => {

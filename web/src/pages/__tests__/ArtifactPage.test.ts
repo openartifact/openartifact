@@ -348,6 +348,27 @@ describe('ArtifactPage', () => {
       wrapper.unmount()
     })
 
+    it('says so too when the image has other tags, whose scans it does not show', async () => {
+      serveImage(NOW)
+      const { wrapper } = await mountAt(`/repos/oci/packages/oci/api?tab=security&digest=${SCANNED}`, true)
+      const notice = wrapper.get('[data-testid=sec-tag-moved]').text()
+      expect(notice).toContain('No tag points to this image')
+      expect(notice).toContain(SCANNED)
+      expect(wrapper.text()).not.toContain('now points to another image')
+      expect(wrapper.text()).not.toContain('Tag moved')
+      expect(wrapper.find('[data-testid=badge-quarantined]').exists()).toBe(false)
+      wrapper.unmount()
+    })
+
+    it('opens the tag that points to the digest when the link names none', async () => {
+      serveImage(SCANNED)
+      const { wrapper } = await mountAt(`/repos/oci/packages/oci/api?tab=security&digest=${SCANNED}`, true)
+      expect(wrapper.find('[data-testid=sec-tag-moved]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid=badge-tag-moved]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid=badge-quarantined]').exists()).toBe(true)
+      wrapper.unmount()
+    })
+
     it('promises no working pull after a release, as another tag of the manifest can still hold it', async () => {
       serveImage(SCANNED)
       const base = fetchSpy.getMockImplementation()!
