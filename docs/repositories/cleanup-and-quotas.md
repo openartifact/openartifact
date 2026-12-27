@@ -119,7 +119,7 @@ Deleting a Docker tag (a tag moved to the [trash](../operations/trash.md) includ
 | `workers.dockerGcInterval` | `OPENARTIFACT_DOCKER_GC_INTERVAL` | `1h` (`0` disables the schedule) |
 | `workers.dockerGcGracePeriod` | `OPENARTIFACT_DOCKER_GC_GRACE_PERIOD` | `24h` |
 
-An admin can run it on demand, with a dry run, through `POST /api/v1/repositories/{repo}/registry-gc` (body `{"dry_run": bool, "grace_period_seconds": int}`, both optional; `409` while a run is in progress, `400` for a non-Docker repository). What is kept, the safety guarantees and the request and response format are in [Docker / OCI: garbage collection](../formats/docker.md#garbage-collection).
+A global administrator can run it on demand, with a dry run: under **Garbage collection** on the repository's **Settings** tab, with `oa repo gc NAME [--dry-run]`, or through `POST /api/v1/repositories/{repo}/registry-gc` (body `{"dry_run": bool, "grace_period_seconds": int}`, both optional; `409` while a run is in progress, `400` for a non-Docker repository). What is kept, the safety guarantees and the request and response format are in [Docker / OCI: garbage collection](../formats/docker.md#garbage-collection).
 
 Repositories that opt in to [`quay.expires-after`](../formats/docker.md#quay-image-expiry) also have the images whose deadline passed deleted by this worker, without the grace period; the response counts them in `manifests_expired`.
 

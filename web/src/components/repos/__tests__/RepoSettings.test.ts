@@ -620,3 +620,17 @@ describe('RepoSettings: a group whose members are not in the response', () => {
     expect(writes(calls).find((c) => c.method === 'PUT')!.body).toEqual({ member_repos: ['a', 'b'] })
   })
 })
+
+describe('RepoSettings: registry garbage collection', () => {
+  it.each([
+    ['a global admin of a hosted docker repository', { format: 'docker' }, true, true],
+    ['a non-admin maintainer', { format: 'docker', permissions: { admin: true } }, false, false],
+    ['another format', { format: 'npm' }, true, false],
+    ['a proxy', { format: 'docker', repo_type: 'proxy' }, true, false],
+    ['a group', { format: 'docker', repo_type: 'group', member_repos: [] }, true, false],
+  ] as [string, Partial<Repository>, boolean, boolean][])('%s', async (_name, over, admin, shown) => {
+    serve()
+    const w = await mountSettings(repo(over), { admin })
+    expect(w.find('[data-testid="gc-preview"]').exists()).toBe(shown)
+  })
+})

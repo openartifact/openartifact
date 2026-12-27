@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 7fd4544a50fb980000287098183562202f911470529ea47c45fb8214c51bf4a5 -->
+<!-- English source sha256: 034352886709dabc17d7115b57469afee77e2a74ee1b317d8073732107443d76 -->
 
 # CLI (`oa`)
 
@@ -113,7 +113,7 @@ CI 环境跳过登录:在 UI 里创建一个令牌并设置 `OA_SERVER` / `OA_TO
 | 命令 | 子命令与关键旗标 |
 |---|---|
 | `auth` | `login [--server URL] [--username U] [--password-stdin]`、`logout`、`whoami`、`passwd [--password-stdin]`(stdin:当前密码,然后新密码,每行一个)、`token list`、`token create --name N [--kind access\|deploy] [--username U] [--password-stdin]`、`token revoke <id> [--username U] [--password-stdin]` |
-| `repo` | `list`、`create <name> --format FMT [--description D] [--public] [--trash-retention-days N] [--immutable-releases] [--sign-packages]`(`--format` 必填;错误会列出所有格式)、`show <name>`、`update <name> [--description D] [--public[=false]] [--trash-retention-days N\|default] [--immutable-releases[=false]] [--sign-packages[=false]] [--merge-proxy-versions[=false]]`(只发送你传入的旗标;`--sign-packages` 用于托管 rpm 仓库;`--merge-proxy-versions` 用于组合仓库且仅管理员可用)、`delete <name> --confirm <name>`(见[删除仓库](#删除仓库))、`packages <name>`、`members <name>`(组合仓库的成员仓库) |
+| `repo` | `list`、`create <name> --format FMT [--description D] [--public] [--trash-retention-days N] [--immutable-releases] [--sign-packages]`(`--format` 必填;错误会列出所有格式)、`show <name>`、`update <name> [--description D] [--public[=false]] [--trash-retention-days N\|default] [--immutable-releases[=false]] [--sign-packages[=false]] [--merge-proxy-versions[=false]]`(只发送你传入的旗标;`--sign-packages` 用于托管 rpm 仓库;`--merge-proxy-versions` 用于组合仓库且仅管理员可用)、`delete <name> --confirm <name>`(见[删除仓库](#删除仓库))、`gc <name> [--dry-run] [--grace 24h] [--yes]`（见 [Docker 垃圾回收](#docker-垃圾回收)）、`packages <name>`、`members <name>`(组合仓库的成员仓库) |
 | `trash` | `list [--repo NAME] [--kind K]`、`restore <kind> <id> [--repo NAME]`、`purge <kind> <id> [--yes]`、`purge [--repo NAME] --all [--yes]`(见[回收站](#回收站)) |
 | `artifact` | `list <repo>`、`upload <repo> <file>`、`delete <repo> <id>`(除非仓库保留期为 0,否则移入[回收站](../operations/trash.md)) |
 | `search` | `[--repo R] [--fmt F] [--limit N] <query>`(默认 limit 50;旗标放在查询之前) |
@@ -187,6 +187,22 @@ oa repo delete old-repo                        # on a terminal: prompts "Type th
 ```
 
 `--confirm` 必须等于名称;不匹配会在本地失败,不发请求。没有 `--confirm` 且 stdin 不是终端时,命令退出 1 并提示你传入 `--confirm <name>`。CLI 把该值作为 `?confirm=` 发送。仓库会移入[回收站](../operations/trash.md)并保留其保留期(默认 7 天),而不是被销毁,除非它的保留期为 0。
+
+### Docker 垃圾回收
+
+`oa repo gc <name>` 对托管 Docker 仓库运行[仓库垃圾回收](../formats/docker.md#垃圾回收)（全局管理员）。
+
+```sh
+oa repo gc images --dry-run        # 列出将删除的内容
+oa repo gc images                  # 在终端中：询问 "Type 'yes' to confirm"
+oa repo gc images --yes            # 脚本和 CI
+```
+
+- 不带 `--yes` 时，删除前会询问；标准输入不是终端时拒绝运行。
+- `--grace` 接受整秒的时长（`24h`、`90m`）。不指定时使用服务器配置的宽限期。`0` 会关闭宽限期，可能删掉正在进行的推送内容。
+- 如果仓库会删除已过期的镜像，超过 [`quay.expires-after`](../formats/docker.md#quay-镜像过期) 时间的镜像也会被删除，即使带有标签或仍在宽限期内。
+- 命令会等到运行结束。停止命令不会停止服务器上的运行。其间再次运行会以 `409` 失败。
+- `--format json` 打印服务器的报告。释放的数据在 `blobDeletion.grace`（默认 24 小时）之后才从存储后端删除。
 
 ### 回收站
 

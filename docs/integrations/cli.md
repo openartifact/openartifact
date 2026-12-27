@@ -109,7 +109,7 @@ Commands marked *admin* need the global `manage` permission. IDs are the values 
 | Command | Subcommands and key flags |
 |---|---|
 | `auth` | `login [--server URL] [--username U] [--password-stdin]`, `logout`, `whoami`, `passwd [--password-stdin]` (stdin: current password, then new, one per line), `token list`, `token create --name N [--kind access\|deploy] [--username U] [--password-stdin]`, `token revoke <id> [--username U] [--password-stdin]` |
-| `repo` | `list`, `create <name> --format FMT [--description D] [--public] [--trash-retention-days N] [--immutable-releases] [--sign-packages]` (`--format` is required; the error lists the formats), `show <name>`, `update <name> [--description D] [--public[=false]] [--trash-retention-days N\|default] [--immutable-releases[=false]] [--sign-packages[=false]] [--merge-proxy-versions[=false]]` (only the flags you pass are sent; `--sign-packages` is for hosted rpm repositories; `--merge-proxy-versions` is for group repositories and administrators only), `delete <name> --confirm <name>` (see [Deleting a repository](#deleting-a-repository)), `packages <name>`, `members <name>` (the member repositories of a group repository) |
+| `repo` | `list`, `create <name> --format FMT [--description D] [--public] [--trash-retention-days N] [--immutable-releases] [--sign-packages]` (`--format` is required; the error lists the formats), `show <name>`, `update <name> [--description D] [--public[=false]] [--trash-retention-days N\|default] [--immutable-releases[=false]] [--sign-packages[=false]] [--merge-proxy-versions[=false]]` (only the flags you pass are sent; `--sign-packages` is for hosted rpm repositories; `--merge-proxy-versions` is for group repositories and administrators only), `delete <name> --confirm <name>` (see [Deleting a repository](#deleting-a-repository)), `gc <name> [--dry-run] [--grace 24h] [--yes]` (see [Docker garbage collection](#docker-garbage-collection)), `packages <name>`, `members <name>` (the member repositories of a group repository) |
 | `trash` | `list [--repo NAME] [--kind K]`, `restore <kind> <id> [--repo NAME]`, `purge <kind> <id> [--yes]`, `purge [--repo NAME] --all [--yes]` (see [Trash](#trash)) |
 | `artifact` | `list <repo>`, `upload <repo> <file>`, `delete <repo> <id>` (moved to the [trash](../operations/trash.md) unless the repository retention is 0) |
 | `search` | `[--repo R] [--fmt F] [--limit N] <query>` (default limit 50; put flags before the query) |
@@ -183,6 +183,22 @@ oa repo delete old-repo                        # on a terminal: prompts "Type th
 ```
 
 `--confirm` must equal the name; a mismatch fails locally without a request. With no `--confirm` and stdin not a terminal, the command exits 1 and tells you to pass `--confirm <name>`. The CLI sends the value as `?confirm=`. The repository is moved to the [trash](../operations/trash.md) for its retention period (default 7 days) instead of being destroyed, unless its retention is 0.
+
+### Docker garbage collection
+
+`oa repo gc <name>` runs [registry garbage collection](../formats/docker.md#garbage-collection) on a hosted Docker repository (global administrators).
+
+```sh
+oa repo gc images --dry-run        # list what would be deleted
+oa repo gc images                  # on a terminal: asks "Type 'yes' to confirm"
+oa repo gc images --yes            # scripts and CI
+```
+
+- Without `--yes` it asks before deleting, and refuses to run when stdin is not a terminal.
+- `--grace` takes a duration in whole seconds (`24h`, `90m`). Without it the server's configured grace period applies. `0` disables the grace period and can remove content of a push in progress.
+- If the repository deletes expired images, images past their [`quay.expires-after`](../formats/docker.md#quay-image-expiry) time are deleted too, even when tagged or younger than the grace period.
+- The command waits for the run to finish. Stopping it does not stop the run on the server. A second run meanwhile fails with `409`.
+- `--format json` prints the server's report. Freed bytes leave the storage backend after `blobDeletion.grace` (24 hours by default).
 
 ### Trash
 
