@@ -1333,6 +1333,9 @@ type RepositoryDependencyTrack struct {
 	PushVex        *bool     `db:"push_vex" json:"push_vex"`
 	CreatedAt      time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt      time.Time `db:"updated_at" json:"updated_at"`
+	ReleasesOnly   *bool     `db:"releases_only" json:"releases_only"`
+	NamePattern    string    `db:"name_pattern" json:"name_pattern"`
+	VersionPattern string    `db:"version_pattern" json:"version_pattern"`
 }
 
 type RepositoryGroupMember struct {
@@ -1447,21 +1450,23 @@ type StorageBackend struct {
 
 // Ordered lifecycle policies: the first enabled policy whose conditions match a blob names the tier it belongs on.
 type StoragePolicy struct {
-	ID             string    `db:"id" json:"id"`
-	Name           string    `db:"name" json:"name"`
-	Enabled        bool      `db:"enabled" json:"enabled"`
-	Position       int32     `db:"position" json:"position"`
-	TargetTierID   string    `db:"target_tier_id" json:"target_tier_id"`
-	FromTierID     *string   `db:"from_tier_id" json:"from_tier_id"`
-	MinAgeSeconds  *int64    `db:"min_age_seconds" json:"min_age_seconds"`
-	MinIdleSeconds *int64    `db:"min_idle_seconds" json:"min_idle_seconds"`
-	MinSizeBytes   *int64    `db:"min_size_bytes" json:"min_size_bytes"`
-	MaxSizeBytes   *int64    `db:"max_size_bytes" json:"max_size_bytes"`
-	RepoGlob       *string   `db:"repo_glob" json:"repo_glob"`
-	Formats        []string  `db:"formats" json:"formats"`
-	PathGlob       *string   `db:"path_glob" json:"path_glob"`
-	CreatedAt      time.Time `db:"created_at" json:"created_at"`
-	UpdatedAt      time.Time `db:"updated_at" json:"updated_at"`
+	ID              string    `db:"id" json:"id"`
+	Name            string    `db:"name" json:"name"`
+	Enabled         bool      `db:"enabled" json:"enabled"`
+	Position        int32     `db:"position" json:"position"`
+	TargetTierID    string    `db:"target_tier_id" json:"target_tier_id"`
+	FromTierID      *string   `db:"from_tier_id" json:"from_tier_id"`
+	MinAgeSeconds   *int64    `db:"min_age_seconds" json:"min_age_seconds"`
+	MinIdleSeconds  *int64    `db:"min_idle_seconds" json:"min_idle_seconds"`
+	MinSizeBytes    *int64    `db:"min_size_bytes" json:"min_size_bytes"`
+	MaxSizeBytes    *int64    `db:"max_size_bytes" json:"max_size_bytes"`
+	RepoGlob        *string   `db:"repo_glob" json:"repo_glob"`
+	Formats         []string  `db:"formats" json:"formats"`
+	PathGlob        *string   `db:"path_glob" json:"path_glob"`
+	CreatedAt       time.Time `db:"created_at" json:"created_at"`
+	UpdatedAt       time.Time `db:"updated_at" json:"updated_at"`
+	RepoTypes       []string  `db:"repo_types" json:"repo_types"`
+	ExcludeRepoGlob *string   `db:"exclude_repo_glob" json:"exclude_repo_glob"`
 }
 
 // Storage quotas and usage tracking per repository

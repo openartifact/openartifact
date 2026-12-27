@@ -26,7 +26,7 @@ func TestDependencyTrackOverrideRoundTripAndCascade(t *testing.T) {
 	yes := true
 	row := &models.RepositoryDependencyTrack{
 		RepositoryID: s.repo, Enabled: true, BaseURL: "https://dt.example", APIKey: "enc:ciphertext",
-		ProjectName: "x/{name}", AutoPush: &yes,
+		ProjectName: "x/{name}", AutoPush: &yes, ReleasesOnly: &yes, NamePattern: "lib*", VersionPattern: "1.*",
 	}
 	if err := pg.UpsertRepositoryDependencyTrack(ctx, row); err != nil {
 		t.Fatal(err)
@@ -42,13 +42,15 @@ func TestDependencyTrackOverrideRoundTripAndCascade(t *testing.T) {
 		t.Fatalf("override = %+v; want stored values with push_vex NULL (inherit)", got)
 	}
 
+	checkStoredDTrackFilters(t, got)
+
 	// Upsert replaces, including turning a boolean back to inherit.
-	row.AutoPush, row.Enabled = nil, false
+	row.AutoPush, row.ReleasesOnly, row.Enabled = nil, nil, false
 	if err := pg.UpsertRepositoryDependencyTrack(ctx, row); err != nil {
 		t.Fatal(err)
 	}
 
-	if got, _ = pg.GetRepositoryDependencyTrack(ctx, s.repo); got.Enabled || got.AutoPush != nil {
+	if got, _ = pg.GetRepositoryDependencyTrack(ctx, s.repo); got.Enabled || got.AutoPush != nil || got.ReleasesOnly != nil {
 		t.Fatalf("after upsert = %+v; want disabled, auto_push NULL", got)
 	}
 
@@ -58,6 +60,14 @@ func TestDependencyTrackOverrideRoundTripAndCascade(t *testing.T) {
 
 	if existed, _ := pg.DeleteRepositoryDependencyTrack(ctx, s.repo); existed {
 		t.Fatal("second delete reported an existing override")
+	}
+}
+
+func checkStoredDTrackFilters(t *testing.T, got *models.RepositoryDependencyTrack) {
+	t.Helper()
+
+	if got.ReleasesOnly == nil || !*got.ReleasesOnly || got.NamePattern != "lib*" || got.VersionPattern != "1.*" {
+		t.Fatalf("override filters = %+v; want stored values", got)
 	}
 }
 

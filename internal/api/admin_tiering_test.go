@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -387,6 +388,10 @@ func TestTieringPolicyCreateValidatesAndRoundTrips(t *testing.T) {
 	}{
 		{"idle policy", `{"name":"cooldown","target_tier":"cold","min_idle_seconds":2592000}`, http.StatusCreated},
 		{"release glob", `{"name":"rel","target_tier":"cold","min_age_seconds":7776000,"repo_glob":"releases*","formats":["maven"],"path_glob":"com/**"}`, http.StatusCreated},
+		{"repo types and exclusion", `{"name":"x","target_tier":"cold","repo_types":["proxy"],"exclude_repo_glob":"release*"}`, http.StatusCreated},
+		{"group repo type", `{"name":"x","target_tier":"cold","repo_types":["group"]}`, http.StatusBadRequest},
+		{"unknown repo type", `{"name":"x","target_tier":"cold","repo_types":["proxy","Hosted"]}`, http.StatusBadRequest},
+		{"over-long exclusion glob", `{"name":"x","target_tier":"cold","min_age_seconds":1,"exclude_repo_glob":"` + strings.Repeat("a", 257) + `"}`, http.StatusBadRequest},
 		{"no condition", `{"name":"all","target_tier":"cold"}`, http.StatusBadRequest},
 		{"unknown target", `{"name":"x","target_tier":"nowhere","min_age_seconds":1}`, http.StatusBadRequest},
 		{"unknown from", `{"name":"x","target_tier":"cold","from_tier":"nowhere","min_age_seconds":1}`, http.StatusBadRequest},
@@ -418,6 +423,17 @@ func TestTieringPolicyCreateValidatesAndRoundTrips(t *testing.T) {
 
 			if body["target_tier"] != "cold" || body["enabled"] != true {
 				t.Errorf("response = %v", body)
+			}
+
+			var sent map[string]any
+			if err := json.Unmarshal([]byte(tc.body), &sent); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, field := range []string{"repo_types", "exclude_repo_glob"} {
+				if v, ok := sent[field]; ok && !reflect.DeepEqual(body[field], v) {
+					t.Errorf("%s = %v, want %v", field, body[field], v)
+				}
 			}
 		})
 	}

@@ -44,6 +44,11 @@ type Settings struct {
 	ProjectVersion string `json:"project_version"`
 	AutoPush       bool   `json:"auto_push"`
 	PushVEX        bool   `json:"push_vex"`
+	// ReleasesOnly and the two include patterns ("" matches all) limit what is
+	// pushed automatically; see allows.
+	ReleasesOnly   bool   `json:"releases_only"`
+	NamePattern    string `json:"name_pattern"`
+	VersionPattern string `json:"version_pattern"`
 }
 
 // SettingsStore is the part of the database the configuration lives in.
@@ -154,6 +159,18 @@ func Resolve(global Settings, repo *models.RepositoryDependencyTrack) (Effective
 
 	if repo.PushVEX != nil {
 		eff.PushVEX = *repo.PushVEX
+	}
+
+	if repo.ReleasesOnly != nil {
+		eff.ReleasesOnly = *repo.ReleasesOnly
+	}
+
+	if repo.NamePattern != "" {
+		eff.NamePattern = repo.NamePattern
+	}
+
+	if repo.VersionPattern != "" {
+		eff.VersionPattern = repo.VersionPattern
 	}
 
 	return eff, nil

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 86b06c3a44517b8a958e87b925940ba482560bb7299d5bba34c6af1bd566663b -->
+<!-- English source sha256: c2bd69fa158c5329a387158f4c1c319c1548bc6819e4923daac7ba52047fd263 -->
 
 # 存储层级与生命周期策略
 
@@ -71,12 +71,16 @@ curl -sS -H "Authorization: Bearer $TOKEN" -X POST "$OA/api/v1/admin/tiering/run
 | `min_idle_seconds` | 距上次记录到的下载至少为这么多秒。从未被下载过的 blob 从创建时间算起。 |
 | `min_size_bytes`, `max_size_bytes` | blob 大小的界限,含端点。要求 `min <= max`。 |
 | `repo_glob` | 仓库名的 glob。 |
+| `exclude_repo_glob` | 要保护的仓库名 glob。只要匹配的仓库引用了某个 blob,此策略就不会移动它。 |
+| `repo_types` | `hosted` 和 `proxy` 的列表。只有来自这些类型仓库的引用才匹配。为空表示任意类型。 |
 | `formats` | 包格式(`docker`, `maven`, `npm`, ...)。匹配其中之一即可。 |
 | `path_glob` | 对仓库内制品路径的 glob: Docker 是镜像名,Maven 是仓库路径,npm 是软件包名。 |
 
 一条策略至少需要一个条件。只有目标层级、没有条件的策略会迁移每一个 blob。
 
-blob 会去重,所以一个 blob 可能被多个仓库和格式引用。只要**任意**一个引用匹配,仓库、格式和路径条件就算匹配。年龄和空闲作用于 blob 本身。
+blob 会去重,所以一个 blob 可能被多个仓库和格式引用。只要**任意**一个引用同时满足仓库、类型、格式和路径条件,就算匹配。年龄和空闲作用于 blob 本身。
+
+`exclude_repo_glob` 优先于匹配: 只要**任意**一个引用来自匹配的仓库,此策略就不动这个 blob。这包括软件包文件、Docker 数据和代理缓存,也包括发布包条目、生成的元数据、增量包、SBOM 和待处理的 Nix 上传,回收站中的仓库同样算在内。不带该排除项的后续策略仍可以移动这个 blob。
 
 Glob 语法:
 
@@ -97,6 +101,20 @@ Glob 语法:
   "formats": ["maven"]
 }
 ```
+
+示例,"从上游注册表缓存的文件空闲 60 天后迁走,我们自己的软件包留在热层"。它也适用于以后新增的代理仓库,并且永远不会移动某个被排除的仓库同时持有的 blob:
+
+```json
+{
+  "name": "cold-upstream-cache",
+  "target_tier": "cold",
+  "min_idle_seconds": 5184000,
+  "repo_types": ["proxy"],
+  "exclude_repo_glob": "internal-*"
+}
+```
+
+仅用 `repo_types` 无法保护托管仓库和代理仓库共享的 blob: 代理引用会匹配。请用 `exclude_repo_glob` 指定要保护的仓库。
 
 ### 模拟
 
@@ -323,7 +341,7 @@ gauge 和待处理迁移 gauge 由运行某一轮的服务端副本发布。抓�
 
 ## 限制
 
-- **任意引用匹配。** 一个去重后的 blob,只要它的任意一个引用匹配,仓库、格式或路径条件就算匹配。
+- **任意引用匹配。** 一个去重后的 blob,只要它的任意一个引用匹配,仓库、类型、格式或路径条件就算匹配。要让共享的 blob 保持原位,请使用 `exclude_repo_glob`。
 - **实时统计。** 层级列表在你打开它时计算统计。在非常大的安装上,这意味着扫描 blob 表。
 - **访问跟踪只覆盖原生协议下载**,分辨率为一小时。仅通过管理 API 或预签名 URL 读取的 blob 不算作已访问。
 - **从冷后端预签名下载。** 直接发往冷后端的预签名和重定向下载,只有当该后端支持预签名时才可用。否则服务端会流式传输对象。

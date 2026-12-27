@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: e136ccdeef0c9bf06e8ad1edd740583a99b650ae121addd63112f9d1501b87b4 -->
+<!-- English source sha256: e97d88328e7e00971754204708cfa5b43dea60b0b574eee3848ac2e1af48d041 -->
 
 # 声明式配置(`oa apply`)
 
@@ -58,7 +58,7 @@ spec:
 | `SSOProvider` | `name`(即 slug) | slug | `kind`(不可变)、`display_name`、`icon`、`enabled`、`auto_provision_users`、`link_by_email`、`claim_mapping`、`group_mapping`、`permission_mapping`、`oidc_config`、`saml_config` |
 | `Webhook` | `name`、`repository`(全局 Webhook 留空) | `name`,或 `repository/name` | `url`、`events`、`secret`、`content_type`、`payload_format`、`ssl_verify`、`max_retries`、`timeout_seconds`、`enabled` |
 | `StorageTier` | `name` | 层级名 | `backend`(不可变,必须是已有的[存储后端](../operations/storage-tiering.md))、`rank`、`promote_on_read` |
-| `TierPolicy` | `name` | 策略名 | `target_tier`、`from_tier`、`enabled`、`position`、`min_age_seconds`、`min_idle_seconds`、`min_size_bytes`、`max_size_bytes`、`repo_glob`、`path_glob`、`formats` |
+| `TierPolicy` | `name` | 策略名 | `target_tier`、`from_tier`、`enabled`、`position`、`min_age_seconds`、`min_idle_seconds`、`min_size_bytes`、`max_size_bytes`、`repo_glob`、`exclude_repo_glob`、`repo_types`、`path_glob`、`formats` |
 
 字段名和取值与 REST API 相同(见 [REST API](api.md) 和 `internal/api/openapi.json`)。各类型的说明:
 

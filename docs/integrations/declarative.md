@@ -54,7 +54,7 @@ spec:
 | `SSOProvider` | `name` (the slug) | slug | `kind` (immutable), `display_name`, `icon`, `enabled`, `auto_provision_users`, `link_by_email`, `claim_mapping`, `group_mapping`, `permission_mapping`, `oidc_config`, `saml_config` |
 | `Webhook` | `name`, `repository` (empty for a global webhook) | `name`, or `repository/name` | `url`, `events`, `secret`, `content_type`, `payload_format`, `ssl_verify`, `max_retries`, `timeout_seconds`, `enabled` |
 | `StorageTier` | `name` | tier name | `backend` (immutable, must be an existing [storage backend](../operations/storage-tiering.md)), `rank`, `promote_on_read` |
-| `TierPolicy` | `name` | policy name | `target_tier`, `from_tier`, `enabled`, `position`, `min_age_seconds`, `min_idle_seconds`, `min_size_bytes`, `max_size_bytes`, `repo_glob`, `path_glob`, `formats` |
+| `TierPolicy` | `name` | policy name | `target_tier`, `from_tier`, `enabled`, `position`, `min_age_seconds`, `min_idle_seconds`, `min_size_bytes`, `max_size_bytes`, `repo_glob`, `exclude_repo_glob`, `repo_types`, `path_glob`, `formats` |
 
 Field names and values are those of the REST API (see [REST API](api.md) and `internal/api/openapi.json`). Notes per kind:
 

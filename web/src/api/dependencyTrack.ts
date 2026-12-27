@@ -21,6 +21,9 @@ interface DependencyTrackSettingsInput {
   project_version: string
   auto_push: boolean
   push_vex: boolean
+  releases_only: boolean
+  name_pattern: string
+  version_pattern: string
 }
 
 /** Override body: empty strings and `null` inherit the global value. */
@@ -32,6 +35,9 @@ interface DependencyTrackOverrideInput {
   project_version: string
   auto_push: boolean | null
   push_vex: boolean | null
+  releases_only: boolean | null
+  name_pattern: string
+  version_pattern: string
 }
 
 function repoPath(repo: string): string {

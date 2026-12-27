@@ -84,7 +84,31 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <input id="tp-path" v-model="form.pathGlob" type="text" autocomplete="off" placeholder="**/*.jar" :class="[inputClass, 'font-mono']" />
           </div>
         </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="tp-exclude-repo" class="block text-xs text-muted mb-1">{{ t('tiering.policy.field.excludeRepoGlob') }}</label>
+            <input id="tp-exclude-repo" v-model="form.excludeRepoGlob" type="text" autocomplete="off" placeholder="release-*" :class="[inputClass, 'font-mono']" />
+          </div>
+          <div>
+            <p class="text-xs text-muted mb-1">{{ t('tiering.policy.field.repoTypes') }}</p>
+            <div class="flex gap-1.5" role="group" :aria-label="t('tiering.policy.field.repoTypes')">
+              <button
+                v-for="type in TIER_REPO_TYPES"
+                :key="type"
+                type="button"
+                :aria-pressed="form.repoTypes.includes(type)"
+                class="h-9 px-3 rounded-lg border text-sm text-foreground focus-visible:ring-2 focus-visible:ring-primary transition-colors"
+                :class="form.repoTypes.includes(type) ? 'border-primary bg-primary-soft/40' : 'border-border opacity-70 hover:opacity-100'"
+                :data-testid="`tp-repo-type-${type}`"
+                @click="toggle(form.repoTypes, type)"
+              >
+                {{ t(`artifact.repoType.${type}`) }}
+              </button>
+            </div>
+          </div>
+        </div>
         <p class="text-caption text-muted">{{ t('tiering.policy.globHint') }}</p>
+        <p class="text-caption text-muted">{{ t('tiering.policy.excludeHint') }}</p>
 
         <div>
           <p class="text-xs text-muted mb-1.5">{{ t('tiering.policy.field.formats') }}</p>
@@ -97,7 +121,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               class="rounded-md border px-0.5 py-0.5 focus-visible:ring-2 focus-visible:ring-primary transition-colors"
               :class="form.formats.includes(fmt) ? 'border-primary bg-primary-soft/40' : 'border-border opacity-70 hover:opacity-100'"
               :data-testid="`tp-format-${fmt}`"
-              @click="toggleFormat(fmt)"
+              @click="toggle(form.formats, fmt)"
             >
               <FormatBadge :format="fmt" size="sm" />
             </button>
@@ -151,6 +175,7 @@ import { useToastStore } from '../stores/toast'
 import { t, tp } from '../i18n'
 import { ALL_FORMATS } from '../lib/formats'
 import {
+  TIER_REPO_TYPES,
   TIER_SIZE_UNITS,
   emptyPolicyForm,
   formFromPolicy,
@@ -199,10 +224,10 @@ watch(
 // A result describes the draft it was computed from; any edit makes it stale.
 watch(form, () => dry.reset(), { deep: true })
 
-function toggleFormat(fmt: string): void {
-  const i = form.formats.indexOf(fmt)
-  if (i === -1) form.formats.push(fmt)
-  else form.formats.splice(i, 1)
+function toggle<T>(list: T[], value: T): void {
+  const i = list.indexOf(value)
+  if (i === -1) list.push(value)
+  else list.splice(i, 1)
 }
 
 async function simulate(): Promise<void> {

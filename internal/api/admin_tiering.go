@@ -425,6 +425,9 @@ type tierPolicyBody struct {
 	RepoGlob       *string  `json:"repo_glob"`
 	Formats        []string `json:"formats"`
 	PathGlob       *string  `json:"path_glob"`
+
+	RepoTypes       []string `json:"repo_types"`
+	ExcludeRepoGlob *string  `json:"exclude_repo_glob"`
 }
 
 func policyErr(msg string) error { return errors.Join(errTierValidation, validationError(msg)) }
@@ -449,7 +452,7 @@ func (b *tierPolicyBody) toModel(tiers []*models.StorageTier) (*models.StoragePo
 	p := &models.StoragePolicy{
 		Name: b.Name, Enabled: b.Enabled == nil || *b.Enabled, TargetTierID: target.ID,
 		MinAgeSeconds: b.MinAgeSeconds, MinIdleSeconds: b.MinIdleSeconds, MinSizeBytes: b.MinSizeBytes, MaxSizeBytes: b.MaxSizeBytes,
-		Formats: slices.Clone(b.Formats),
+		Formats: slices.Clone(b.Formats), RepoTypes: slices.Clone(b.RepoTypes),
 	}
 
 	if b.Position != nil {
@@ -471,6 +474,10 @@ func (b *tierPolicyBody) toModel(tiers []*models.StorageTier) (*models.StoragePo
 
 	if b.RepoGlob != nil {
 		p.RepoGlob = *b.RepoGlob
+	}
+
+	if b.ExcludeRepoGlob != nil {
+		p.ExcludeRepoGlob = *b.ExcludeRepoGlob
 	}
 
 	if b.PathGlob != nil {
@@ -517,12 +524,18 @@ func validatePolicyConditions(p *models.StoragePolicy) error {
 		}
 	}
 
+	for _, t := range p.RepoTypes {
+		if t != models.ProjectRepoTypeHosted && t != models.ProjectRepoTypeProxy {
+			return policyErr("repo_types may only contain hosted and proxy")
+		}
+	}
+
 	if _, err := tiering.CompilePolicy(p); err != nil {
 		return policyErr(err.Error())
 	}
 
 	if p.FromTierID == "" && p.MinAgeSeconds == nil && p.MinIdleSeconds == nil && p.MinSizeBytes == nil && p.MaxSizeBytes == nil &&
-		p.RepoGlob == "" && len(p.Formats) == 0 && p.PathGlob == "" {
+		p.RepoGlob == "" && len(p.Formats) == 0 && p.PathGlob == "" && len(p.RepoTypes) == 0 && p.ExcludeRepoGlob == "" {
 		return policyErr("a policy needs at least one condition; one without any would move every blob")
 	}
 
@@ -555,11 +568,19 @@ func policyToResponse(p *models.StoragePolicy, tierNames map[string]string) resp
 	resp := responses.StoragePolicyResponse{
 		ID: p.ID, Name: p.Name, Enabled: p.Enabled, Position: p.Position, TargetTier: tierNames[p.TargetTierID],
 		MinAgeSeconds: p.MinAgeSeconds, MinIdleSeconds: p.MinIdleSeconds, MinSizeBytes: p.MinSizeBytes, MaxSizeBytes: p.MaxSizeBytes,
-		Formats: p.Formats, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
+		Formats: p.Formats, RepoTypes: p.RepoTypes, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt,
 	}
 
 	if resp.Formats == nil {
 		resp.Formats = []string{}
+	}
+
+	if resp.RepoTypes == nil {
+		resp.RepoTypes = []string{}
+	}
+
+	if p.ExcludeRepoGlob != "" {
+		resp.ExcludeRepoGlob = &p.ExcludeRepoGlob
 	}
 
 	if p.FromTierID != "" {

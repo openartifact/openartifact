@@ -3161,6 +3161,16 @@
           "path_glob": {
             "type": ["string", "null"]
           },
+          "repo_types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["hosted", "proxy"]
+            }
+          },
+          "exclude_repo_glob": {
+            "type": ["string", "null"]
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
@@ -3226,6 +3236,18 @@
           "path_glob": {
             "type": ["string", "null"],
             "description": "Package path glob (same syntax as repo_glob)."
+          },
+          "repo_types": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["hosted", "proxy"]
+            },
+            "description": "Match only references from repositories of these types. Empty means any."
+          },
+          "exclude_repo_glob": {
+            "type": ["string", "null"],
+            "description": "A blob referenced by a repository matching this glob is not moved by the policy (same syntax as repo_glob)."
           }
         }
       },
@@ -8644,6 +8666,18 @@
           "push_vex": {
             "type": "boolean",
             "description": "After Dependency-Track's analysis, push the VEX decisions."
+          },
+          "releases_only": {
+            "type": "boolean",
+            "description": "Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker)."
+          },
+          "name_pattern": {
+            "type": "string",
+            "description": "Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits."
+          },
+          "version_pattern": {
+            "type": "string",
+            "description": "Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits."
           }
         }
       },
@@ -8670,6 +8704,18 @@
           },
           "push_vex": {
             "type": ["boolean", "null"]
+          },
+          "releases_only": {
+            "type": ["boolean", "null"],
+            "description": "Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker)."
+          },
+          "name_pattern": {
+            "type": "string",
+            "description": "Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits."
+          },
+          "version_pattern": {
+            "type": "string",
+            "description": "Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits."
           }
         }
       },
@@ -8708,6 +8754,18 @@
           },
           "push_vex": {
             "type": "boolean"
+          },
+          "releases_only": {
+            "type": "boolean",
+            "description": "Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker)."
+          },
+          "name_pattern": {
+            "type": "string",
+            "description": "Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits."
+          },
+          "version_pattern": {
+            "type": "string",
+            "description": "Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits."
           }
         }
       },
@@ -30544,6 +30602,18 @@
                   },
                   "push_vex": {
                     "type": "boolean"
+                  },
+                  "releases_only": {
+                    "type": "boolean",
+                    "description": "Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker)."
+                  },
+                  "name_pattern": {
+                    "type": "string",
+                    "description": "Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits."
+                  },
+                  "version_pattern": {
+                    "type": "string",
+                    "description": "Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits."
                   }
                 },
                 "required": [
@@ -30703,6 +30773,18 @@
                   },
                   "push_vex": {
                     "type": ["boolean", "null"]
+                  },
+                  "releases_only": {
+                    "type": ["boolean", "null"],
+                    "description": "Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker)."
+                  },
+                  "name_pattern": {
+                    "type": "string",
+                    "description": "Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits."
+                  },
+                  "version_pattern": {
+                    "type": "string",
+                    "description": "Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits."
                   }
                 },
                 "required": [

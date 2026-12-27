@@ -166,6 +166,14 @@ func globRunes(p, t []rune) bool {
 	return pi == len(p)
 }
 
+// Glob reports whether s matches pattern in the glob syntax of the rules: "*"
+// is any run of characters, "?" one character; matching is case-sensitive.
+func Glob(pattern, s string) bool { return globRunes([]rune(pattern), []rune(s)) }
+
+// ValidPattern reports whether p can be a pattern of at most maxLen bytes:
+// printable text without spaces. The empty string is valid.
+func ValidPattern(p string, maxLen int) bool { return len(p) <= maxLen && cleanText(p) }
+
 // matchesAny reports whether pattern matches one of forms.
 func matchesAny(pattern []rune, forms [][]rune) bool {
 	for _, f := range forms {

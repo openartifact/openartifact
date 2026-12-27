@@ -677,11 +677,14 @@ One curation rule of a proxy repository. Package and version patterns are globs 
 | `auto_push` | boolean | no | - |
 | `base_url` | string | no | - |
 | `enabled` | boolean | no | - |
+| `name_pattern` | string | no | Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits. |
 | `project_name` | string | no | - |
 | `project_version` | string | no | - |
 | `push_vex` | boolean | no | - |
 | `ready` | boolean | no | Enabled with a URL and an API key. |
+| `releases_only` | boolean | no | Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker). |
 | `source` | string | no | One of: `none`, `global`, `repository`. |
+| `version_pattern` | string | no | Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits. |
 
 ### DependencyTrackOverride
 
@@ -691,9 +694,12 @@ One curation rule of a proxy repository. Package and version patterns are globs 
 | `auto_push` | boolean | no | Nullable. |
 | `base_url` | string | no | - |
 | `enabled` | boolean | no | - |
+| `name_pattern` | string | no | Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits. |
 | `project_name` | string | no | - |
 | `project_version` | string | no | - |
 | `push_vex` | boolean | no | Nullable. |
+| `releases_only` | boolean | no | Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker). Nullable. |
+| `version_pattern` | string | no | Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits. |
 
 ### DependencyTrackPush
 
@@ -727,9 +733,12 @@ One curation rule of a proxy repository. Package and version patterns are globs 
 | `auto_push` | boolean | no | Push the BOM on upload and after each scan. |
 | `base_url` | string | no | - |
 | `enabled` | boolean | no | - |
+| `name_pattern` | string | no | Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits. |
 | `project_name` | string | no | Project name template; empty means `{repo}/{name}`. |
 | `project_version` | string | no | Project version template; empty means `{version}`. |
 | `push_vex` | boolean | no | After Dependency-Track's analysis, push the VEX decisions. |
+| `releases_only` | boolean | no | Automatic pushes skip pre-releases and snapshots (the immutable_releases rule, by which every docker tag is a release: use version_pattern for docker). |
+| `version_pattern` | string | no | Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits. |
 
 ### DependencyTrackTest
 
@@ -2335,6 +2344,7 @@ One stored scan result (a package version of one type) that reports something.
 |---|---|---|---|
 | `created_at` | string (date-time) | no | - |
 | `enabled` | boolean | no | - |
+| `exclude_repo_glob` | string | no | Nullable. |
 | `formats` | array of string | no | - |
 | `from_tier` | string | no | Nullable. |
 | `id` | string (uuid) | no | - |
@@ -2346,6 +2356,7 @@ One stored scan result (a package version of one type) that reports something.
 | `path_glob` | string | no | Nullable. |
 | `position` | integer | no | - |
 | `repo_glob` | string | no | Nullable. |
+| `repo_types` | array of string | no | Items: one of: `hosted`, `proxy`. |
 | `target_tier` | string | no | - |
 | `updated_at` | string (date-time) | no | - |
 
@@ -2354,6 +2365,7 @@ One stored scan result (a package version of one type) that reports something.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | no | Defaults to true. |
+| `exclude_repo_glob` | string | no | A blob referenced by a repository matching this glob is not moved by the policy (same syntax as repo_glob). Nullable. |
 | `formats` | array of string | no | - |
 | `from_tier` | string | no | Only blobs currently on this tier. Nullable. |
 | `max_size_bytes` | integer (int64) | no | Nullable. |
@@ -2364,6 +2376,7 @@ One stored scan result (a package version of one type) that reports something.
 | `path_glob` | string | no | Package path glob (same syntax as repo_glob). Nullable. |
 | `position` | integer | no | Evaluation order, lowest first. New policies default to after the last one. |
 | `repo_glob` | string | no | Repository name glob: * matches within a segment, ** across '/', ? one character. Nullable. |
+| `repo_types` | array of string | no | Match only references from repositories of these types. Empty means any. Items: one of: `hosted`, `proxy`. |
 | `target_tier` | string | yes | Name of the tier matching blobs belong on. |
 
 ### StoragePrimary

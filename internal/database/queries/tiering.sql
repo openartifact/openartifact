@@ -26,31 +26,32 @@ UPDATE storage_tiers SET name = $1, rank = $2, promote_on_read = $3 WHERE id = $
 -- name: ListStoragePolicies :many
 SELECT p.id, p.name, p.enabled, p.position, p.target_tier_id, p.from_tier_id,
        p.min_age_seconds, p.min_idle_seconds, p.min_size_bytes, p.max_size_bytes,
-       p.repo_glob, p.formats, p.path_glob, p.created_at, p.updated_at
+       p.repo_glob, p.formats, p.path_glob, p.created_at, p.updated_at, p.repo_types, p.exclude_repo_glob
 FROM storage_policies p
 ORDER BY p.position ASC, p.name ASC;
 
 -- name: GetStoragePolicy :one
 SELECT p.id, p.name, p.enabled, p.position, p.target_tier_id, p.from_tier_id,
        p.min_age_seconds, p.min_idle_seconds, p.min_size_bytes, p.max_size_bytes,
-       p.repo_glob, p.formats, p.path_glob, p.created_at, p.updated_at
+       p.repo_glob, p.formats, p.path_glob, p.created_at, p.updated_at, p.repo_types, p.exclude_repo_glob
 FROM storage_policies p
 WHERE p.id = $1;
 
 -- name: CreateStoragePolicy :exec
 INSERT INTO storage_policies (id, name, enabled, position, target_tier_id, from_tier_id,
                               min_age_seconds, min_idle_seconds, min_size_bytes, max_size_bytes,
-                              repo_glob, formats, path_glob)
+                              repo_glob, formats, path_glob, repo_types, exclude_repo_glob)
 VALUES ($1, $2, $3, $4, $5, sqlc.narg('from_tier_id'),
         sqlc.narg('min_age_seconds'), sqlc.narg('min_idle_seconds'), sqlc.narg('min_size_bytes'), sqlc.narg('max_size_bytes'),
-        sqlc.narg('repo_glob'), $6, sqlc.narg('path_glob'));
+        sqlc.narg('repo_glob'), $6, sqlc.narg('path_glob'), $7, sqlc.narg('exclude_repo_glob'));
 
 -- name: UpdateStoragePolicy :exec
 UPDATE storage_policies SET
     name = $2, enabled = $3, position = $4, target_tier_id = $5, from_tier_id = sqlc.narg('from_tier_id'),
     min_age_seconds = sqlc.narg('min_age_seconds'), min_idle_seconds = sqlc.narg('min_idle_seconds'),
     min_size_bytes = sqlc.narg('min_size_bytes'), max_size_bytes = sqlc.narg('max_size_bytes'),
-    repo_glob = sqlc.narg('repo_glob'), formats = $6, path_glob = sqlc.narg('path_glob')
+    repo_glob = sqlc.narg('repo_glob'), formats = $6, path_glob = sqlc.narg('path_glob'),
+    repo_types = $7, exclude_repo_glob = sqlc.narg('exclude_repo_glob')
 WHERE id = $1;
 
 -- name: DeleteStoragePolicy :execrows

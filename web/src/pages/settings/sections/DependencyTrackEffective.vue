@@ -22,6 +22,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <dd class="font-mono text-foreground">{{ effective.project_version || '—' }}</dd>
       <dt class="text-muted">{{ t('adm.dt.autoPush') }}</dt>
       <dd class="text-foreground">{{ effective.auto_push ? t('adm.dt.on') : t('adm.dt.off') }}</dd>
+      <dt class="text-muted">{{ t('adm.dt.releasesOnly') }}</dt>
+      <dd class="text-foreground">{{ effective.releases_only ? t('adm.dt.on') : t('adm.dt.off') }}</dd>
+      <dt class="text-muted">{{ t('adm.dt.namePattern') }}</dt>
+      <dd class="font-mono text-foreground break-all">{{ effective.name_pattern || t('adm.dt.patternAll') }}</dd>
+      <dt class="text-muted">{{ t('adm.dt.versionPattern') }}</dt>
+      <dd class="font-mono text-foreground break-all">{{ effective.version_pattern || t('adm.dt.patternAll') }}</dd>
       <dt class="text-muted">{{ t('adm.dt.pushVex') }}</dt>
       <dd class="text-foreground">{{ effective.push_vex ? t('adm.dt.on') : t('adm.dt.off') }}</dd>
     </dl>
