@@ -83,13 +83,14 @@ type BatchAvailabilityStore interface {
 // A go proxy lists versions from "@v/list", which a build never requests and
 // which names no pseudo-version; a build caches the ".info" of each version it
 // uses. So a version the cached list does not name (or with no list cached) is
-// looked up by that document (proxy.DatesVersionsAlone): cached, the member
+// looked up by that document (proxy.ProvesVersionsAlone): cached, the member
 // has the version; not cached, a pseudo-version is unknown and a release the
-// cached list lacks is not there.
+// cached list lacks is not there. A maven proxy is looked up the same way by the
+// version's POM, also when the upstream has no maven-metadata.xml of the package.
 //
 // The cost does not grow with the queries by more than one cached-metadata read
-// per proxy member and distinct package (and, for go, one per version the list
-// does not name), run at most proxyReadConcurrency at a time and only for
+// per proxy member and distinct package (and, for go and maven, one per version
+// the list does not name), run at most proxyReadConcurrency at a time and only for
 // queries no earlier member decided: the members, the curation rules of each
 // proxy member and the hosted data (two queries) are loaded once.
 func ExplainAvailabilityBatch(
@@ -153,7 +154,7 @@ type cacheKey struct {
 
 // versionKey names the read of the cached document of one version of a
 // package in a proxy member, for the formats that date a version from a
-// document of its own (proxy.DatesVersionsAlone).
+// document of its own (proxy.ProvesVersionsAlone).
 type versionKey struct {
 	repoID, pkg, version string
 }
@@ -169,6 +170,8 @@ type cacheNeed struct {
 type datedVersion struct {
 	published time.Time
 	ok        bool
+	// failed is true when the cache could not be read: ok says nothing then.
+	failed bool
 }
 
 // cachedVersions is what the cached metadata of a proxy says about a package:
@@ -432,17 +435,18 @@ func (b *availabilityBatch) advance(i int, need cacheNeed) {
 		}
 
 		// The upstream has no such package (its 404 is in the negative cache): the
-		// member has no version of it, whatever else a document of a version says.
-		if cv.missing {
+		// member has no version of it, whatever else a document of a version says,
+		// unless the format's cached version outlives the list (maven's POM).
+		if cv.missing && !proxy.OutlivesPackage(m.Format) {
 			continue
 		}
 
-		// The list does not name the version, or is not cached. A format that
-		// dates a version from a document of its own (go's ".info", which a build
-		// fetches without the list) has the version when that document is
-		// cached; when it is not, a version the list never names (a go
+		// The list does not name the version, or is not cached. A format with a
+		// document per version (go's ".info", which a build fetches without the
+		// list; maven's POM) has the version when that document is cached; when
+		// it is not, a version the list never names (a go
 		// pseudo-version) is unknown, not missing.
-		if proxy.DatesVersionsAlone(m.Format) {
+		if proxy.ProvesVersionsAlone(m.Format) {
 			vkey := versionKey{m.ID, q.Name, q.Version}
 
 			dv, read := b.dated[vkey]
@@ -456,13 +460,13 @@ func (b *availabilityBatch) advance(i int, need cacheNeed) {
 				return
 			}
 
-			if proxy.Unlisted(m.Format, q.Version) {
+			if dv.failed || proxy.Unlisted(m.Format, q.Version) {
 				b.decide(i, m.Name, StatusUnknown, unknownResponse())
 				return
 			}
 		}
 
-		if !cv.ok {
+		if !cv.ok && !cv.missing {
 			b.decide(i, m.Name, StatusUnknown, unknownResponse())
 			return
 		}
@@ -473,9 +477,8 @@ func (b *availabilityBatch) advance(i int, need cacheNeed) {
 
 // readCached reads the cached metadata of the (proxy member, package) pairs in
 // need, and the cached documents of its single versions, at most
-// proxyReadConcurrency at a time. A read has no error to report: CachedVersions
-// and PublishTime answer ok=false when they cannot say, which is the "unknown"
-// state, so the reads run under a plain WaitGroup and semaphore.
+// proxyReadConcurrency at a time. A read that cannot say (CachedVersions answers
+// ok=false, CachedVersion an error) is the "unknown" state, not a failure, so the reads run under a plain WaitGroup and semaphore.
 func (b *availabilityBatch) readCached(ctx context.Context, need cacheNeed) error {
 	var (
 		mu  sync.Mutex
@@ -492,7 +495,10 @@ func (b *availabilityBatch) readCached(ctx context.Context, need cacheNeed) erro
 			dv := datedVersion{}
 
 			if b.published != nil {
-				dv.published, dv.ok = b.published.PublishTime(ctx, m, key.pkg, key.version)
+				var err error
+
+				dv.published, dv.ok, err = b.published.CachedVersion(ctx, m, key.pkg, key.version)
+				dv.failed = err != nil
 			}
 
 			mu.Lock()

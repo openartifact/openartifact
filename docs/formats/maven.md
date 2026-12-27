@@ -118,6 +118,7 @@ Requests are mirrored by path from `upstream_url`, cached and recorded under the
 - Released artifacts are immutable once cached. This covers their `.md5`, `.sha1`, `.sha256`, `.sha512` and `.asc` files.
 - `maven-metadata.xml`, `archetype-catalog.xml` and `-SNAPSHOT` files (with their checksums) are refetched after `cache_ttl_seconds`.
 - An HTML answer for a `.jar`, `.pom` or `.zip` path (a captive portal page) is refused with `502` and not cached.
+- The [availability check](../repositories/hosted-proxy-group.md#check-many-versions-at-once) knows a package's versions once its `maven-metadata.xml` is cached.
 
 Negative caching, stale serving and upstream credentials are described in [hosted, proxy, group](../repositories/hosted-proxy-group.md).
 

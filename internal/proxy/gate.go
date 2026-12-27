@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/openartifact/openartifact/internal/blockreason"
@@ -245,14 +246,46 @@ func VersionKey(format, version string) string {
 	return version
 }
 
-// DatesVersionsAlone reports whether a version of format that PublishTime dates
-// exists in the proxy even when CachedVersions does not list it
-// (Hooks.VersionDated): the batch availability check then asks PublishTime
-// about a version the list does not name, or when no list is cached.
-func DatesVersionsAlone(format string) bool {
+// ProvesVersionsAlone reports whether a cached document of one version of format
+// shows that the proxy has it even when CachedVersions does not list it
+// (Hooks.VersionDated, Hooks.VersionCached): the batch availability check then
+// asks CachedVersion about a version the list does not name, or when no list is
+// cached.
+func ProvesVersionsAlone(format string) bool {
 	h, found := hooks.Lookup(format)
 
-	return found && h.VersionDated && h.Published != nil
+	return found && (h.VersionCached != nil || h.VersionDated && h.Published != nil)
+}
+
+// OutlivesPackage reports whether a cached version of format still exists when
+// the upstream has no list of its package (PackageMissing).
+func OutlivesPackage(format string) bool {
+	h, found := hooks.Lookup(format)
+
+	return found && h.VersionCached != nil
+}
+
+// CachedVersion is what the cached document of one version says, for the
+// formats of ProvesVersionsAlone; ok is false when it is not cached. It never
+// fetches. The time is zero when the format states no publish time. An error
+// means the cache could not be read, which says nothing about the version.
+func (s *Service) CachedVersion(ctx context.Context, repo *models.Repository, pkg, version string) (time.Time, bool, error) {
+	h, found := hooks.Lookup(repo.Format)
+
+	switch {
+	case !found:
+		return time.Time{}, false, nil
+	case h.VersionCached != nil:
+		ok, err := h.VersionCached(s, ctx, repo, pkg, version)
+
+		return time.Time{}, ok, err
+	case h.VersionDated && h.Published != nil:
+		published, ok := h.Published(s, ctx, repo, pkg, version)
+
+		return published, ok, nil
+	}
+
+	return time.Time{}, false, nil
 }
 
 // Unlisted reports whether the version list of format never names version
@@ -323,12 +356,17 @@ func (s *Service) gatedVersions(ctx context.Context, repo *models.Repository, pk
 		out[i] = ProxyVersion{Version: v.Version, Published: v.Published, Held: hidden, Hold: hold}
 	}
 
+	compare := h.CompareVersions
+	if compare == nil {
+		compare = strings.Compare
+	}
+
 	sort.Slice(out, func(i, j int) bool {
 		if !out[i].Published.Equal(out[j].Published) {
 			return out[i].Published.After(out[j].Published)
 		}
 
-		return out[i].Version > out[j].Version
+		return compare(out[i].Version, out[j].Version) > 0
 	})
 
 	return out, true, nil
