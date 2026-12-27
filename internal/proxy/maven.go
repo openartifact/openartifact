@@ -71,7 +71,8 @@ func (s *Service) serveMaven(w http.ResponseWriter, r *http.Request, repo *model
 
 	s.serveRendered(w, r, repo, renderedDoc{
 		key: doc, limit: maxMavenMetadataBytes, what: "maven metadata",
-		etag: func(blobKey string) string { return `"` + blobKey + "-" + g.Stamp() + suffix + `"` },
+		quarantine: true,
+		etag:       func(blobKey string) string { return `"` + blobKey + "-" + g.Stamp() + suffix + `"` },
 		render: func(body []byte, _ *resolution) ([]byte, string, error) {
 			out, err := dropHeldMaven(body, pkg, g)
 			if err != nil || suffix == "" {
@@ -100,7 +101,7 @@ func dropHeldMaven(body []byte, pkg string, g versionGate) ([]byte, error) {
 	switch {
 	case !changed:
 		return body, nil
-	case len(meta.Versioning.Versions) == 0 && len(meta.Plugins) == 0:
+	case (meta.Versioning == nil || len(meta.Versioning.Versions) == 0) && len(meta.Plugins) == 0:
 		return nil, errNotFound
 	}
 

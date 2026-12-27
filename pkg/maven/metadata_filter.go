@@ -11,44 +11,43 @@ import (
 
 // DropVersions removes the versions held reports from an artifact-level
 // document, the way a repository that refuses them presents the artifact:
-// latest and release stay when they name a version that is left, else they move
-// to the newest one left (release: the newest that is no SNAPSHOT). It reports
-// whether the document changed; one without a version list never does.
+// latest and release stay when they name an allowed version, else they move to
+// the newest one left (release: the newest that is no SNAPSHOT). It reports
+// whether the document changed.
 func (m *Metadata) DropVersions(held func(version string) bool) bool {
-	v := m.Versioning
-	if v == nil || len(v.Versions) == 0 {
-		return false
-	}
-
 	gone := func(version string) bool {
 		version = strings.TrimSpace(version)
 		return version != "" && held(version)
 	}
 
-	left := slices.DeleteFunc(slices.Clone(v.Versions), gone)
-	latestGone, releaseGone, versionGone := gone(v.Latest), gone(v.Release), gone(m.Version)
-
-	if len(left) == len(v.Versions) && !latestGone && !releaseGone && !versionGone {
-		return false
-	}
-
-	v.Versions = left
-	latest, release := newestVersions(left)
-
-	if latestGone {
-		v.Latest = latest
-	}
-
-	if releaseGone {
-		v.Release = release
-	}
+	changed := false
 
 	// Old documents also name one version at the top.
-	if versionGone {
-		m.Version = ""
+	if gone(m.Version) {
+		m.Version, changed = "", true
 	}
 
-	return true
+	v := m.Versioning
+	if v == nil {
+		return changed
+	}
+
+	left := slices.DeleteFunc(slices.Clone(v.Versions), gone)
+	if len(left) != len(v.Versions) {
+		v.Versions, changed = left, true
+	}
+
+	latest, release := newestVersions(left)
+
+	if gone(v.Latest) {
+		v.Latest, changed = latest, true
+	}
+
+	if gone(v.Release) {
+		v.Release, changed = release, true
+	}
+
+	return changed
 }
 
 // newestVersions is the highest version and the highest that is no SNAPSHOT,

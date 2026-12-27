@@ -9,6 +9,34 @@ import (
 	"testing"
 )
 
+func TestParseMetadataEncodings(t *testing.T) {
+	doc := func(encoding, name string) string {
+		return `<?xml version="1.0" encoding="` + encoding + `"?><metadata><plugins><plugin><name>` + name +
+			"</name><prefix>p</prefix><artifactId>p-plugin</artifactId></plugin></plugins></metadata>"
+	}
+
+	for _, tt := range []struct{ name, doc, want string }{
+		{"UTF-8", doc("UTF-8", "Caf\u00e9"), "Caf\u00e9"},
+		{"ISO-8859-1", doc("iso-8859-1", "Caf\xe9"), "Caf\u00e9"},
+		{"unsupported", doc("UTF-7", "Cafe"), ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m, err := ParseMetadata([]byte(tt.doc))
+			if tt.want == "" {
+				if err == nil {
+					t.Fatal("parsed")
+				}
+
+				return
+			}
+
+			if err != nil || m.Plugins[0].Name != tt.want {
+				t.Errorf("= %+v, %v", m, err)
+			}
+		})
+	}
+}
+
 func TestDropVersions(t *testing.T) {
 	const (
 		head = "<metadata><groupId>g</groupId><artifactId>a</artifactId>"
@@ -45,6 +73,10 @@ func TestDropVersions(t *testing.T) {
 			doc: `<?xml version="1.0" encoding="ISO-8859-1"?>` + head +
 				"<version>1.0</version><versioning><versions><version> 1.0 </version><version>1.1</version></versions></versioning></metadata>",
 			held: []string{"1.0"}, changed: true, versions: []string{"1.1"},
+		},
+		{
+			name: "pointers without a list", doc: head + "<versioning><latest>1.0</latest><release>1.0</release></versioning></metadata>",
+			held: []string{"1.0"}, changed: true,
 		},
 		{
 			name: "everything held", doc: head + "<versioning><latest>1.10</latest>" + list + "</versioning></metadata>",

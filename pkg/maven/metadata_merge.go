@@ -18,6 +18,7 @@ var (
 	ErrNoMetadata = errors.New("maven: no metadata documents to merge")
 
 	errNotMetadata = errors.New("maven: not a maven-metadata document")
+	errCharset     = errors.New("unsupported encoding")
 )
 
 // Metadata is a maven-metadata.xml document at any of its three levels:
@@ -64,14 +65,36 @@ type Plugin struct {
 	ArtifactID string `xml:"artifactId"`
 }
 
+// latin1Reader is the xml.Decoder.CharsetReader of the encodings old documents
+// declare besides UTF-8, which encoding/xml reads alone: ISO-8859-1, whose
+// bytes are the code points, and its subset US-ASCII.
+func latin1Reader(charset string, in io.Reader) (io.Reader, error) {
+	if !strings.EqualFold(charset, "ISO-8859-1") && !strings.EqualFold(charset, "US-ASCII") {
+		return nil, fmt.Errorf("%w: %s", errCharset, charset)
+	}
+
+	raw, err := io.ReadAll(in)
+	if err != nil {
+		return nil, fmt.Errorf("read document: %w", err)
+	}
+
+	var out bytes.Buffer
+
+	out.Grow(len(raw))
+
+	for _, b := range raw {
+		out.WriteRune(rune(b))
+	}
+
+	return &out, nil
+}
+
 // ParseMetadata decodes a maven-metadata.xml document.
 func ParseMetadata(data []byte) (*Metadata, error) {
 	var m Metadata
 
 	dec := xml.NewDecoder(bytes.NewReader(data))
-	// Coordinates and versions are ASCII in every encoding old documents declare
-	// (ISO-8859-1); encoding/xml alone refuses anything but UTF-8.
-	dec.CharsetReader = func(_ string, in io.Reader) (io.Reader, error) { return in, nil }
+	dec.CharsetReader = latin1Reader
 
 	if err := dec.Decode(&m); err != nil {
 		return nil, fmt.Errorf("maven: parsing metadata: %w", err)

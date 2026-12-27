@@ -16,6 +16,7 @@ import (
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/base"
+	"github.com/openartifact/openartifact/internal/quarantine"
 )
 
 // The proxy pipeline.
@@ -247,6 +248,9 @@ type renderedDoc struct {
 	// maxAge is how long shared caches may reuse the rendering of a public
 	// repository.
 	maxAge int
+	// quarantine refuses the document while a scan of its path or cache entry
+	// holds it, as serveResolved does for a file served as the upstream has it.
+	quarantine bool
 	// vary names the request header the rendering depends on (Accept), if any.
 	vary string
 	// etag is the validator of the rendering of the cached blob blobKey: it
@@ -287,6 +291,10 @@ func (s *Service) serveRendered(w http.ResponseWriter, r *http.Request, repo *mo
 	res, err := s.resolveDoc(r.Context(), repo, rd.metaDoc)
 	if err != nil {
 		s.writeResolveError(w, r, err)
+		return
+	}
+
+	if rd.quarantine && s.enforceQuarantine(w, r, repo, rd.key, quarantine.PathKeys(rd.key, res.entry.ID)) {
 		return
 	}
 

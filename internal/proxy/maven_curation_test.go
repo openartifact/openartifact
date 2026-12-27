@@ -8,6 +8,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -130,8 +131,14 @@ func TestMavenCurationRuleChangeAppliesAtOnce(t *testing.T) {
 	src.set(blockRule("org.ex:lib", "1.10"))
 
 	after := f.do(http.MethodGet, mavenCuratedDoc)
-	if strings.Contains(after.Body.String(), "1.10") {
-		t.Errorf("blocked version is listed: %s", after.Body)
+
+	meta, err := pkgmaven.ParseMetadata(after.Body.Bytes())
+	if after.Code != http.StatusOK || err != nil {
+		t.Fatalf("status %d, %v: %s", after.Code, err, after.Body)
+	}
+
+	if v := meta.Versioning; !slices.Equal(v.Versions, []string{"1.2", "1.9"}) || v.Latest != "1.9" || v.Release != "1.9" {
+		t.Errorf("versioning = %+v", v)
 	}
 
 	if after.Header().Get("ETag") == before.Header().Get("ETag") {
@@ -140,6 +147,34 @@ func TestMavenCurationRuleChangeAppliesAtOnce(t *testing.T) {
 
 	if f.hits.Load() != hits {
 		t.Error("the upstream was asked again")
+	}
+}
+
+// A quarantined document is refused, also to a client that revalidates its copy.
+func TestMavenCurationKeepsQuarantine(t *testing.T) {
+	f := mavenCurationFixture(t)
+	f.useCuration(curation.ModeDenylist, blockRule("org.ex:lib", "1.10"))
+	etag := f.do(http.MethodGet, mavenCuratedDoc).Header().Get("ETag")
+	f.svc.db = &quarantineDB{memDB: f.db, blocked: mavenCuratedDoc}
+
+	for _, tt := range []struct{ name, path, etag string }{
+		{"document", mavenCuratedDoc, ""},
+		{"revalidation", mavenCuratedDoc, etag},
+		{"checksum", mavenCuratedDoc + ".sha1", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+			if tt.etag != "" {
+				r.Header.Set("If-None-Match", tt.etag)
+			}
+
+			w := httptest.NewRecorder()
+			f.svc.Serve(w, r, f.repo, tt.path)
+
+			if w.Code != http.StatusForbidden {
+				t.Errorf("status %d: %s", w.Code, w.Body)
+			}
+		})
 	}
 }
 
