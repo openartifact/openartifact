@@ -1304,6 +1304,8 @@ type Repository struct {
 	UpstreamProxyPasswordEnc string `db:"upstream_proxy_password_enc" json:"upstream_proxy_password_enc"`
 	// Raw proxy repositories only: the upstream origins, picked by the first path segment (instead of upstream_url, never with credentials).
 	UpstreamUrls []string `db:"upstream_urls" json:"upstream_urls"`
+	// Groups only: answer an anonymous 404 with 401 when a member is not readable anonymously.
+	LoginChallenge bool `db:"login_challenge" json:"login_challenge"`
 }
 
 type RepositoryAttestationAttach struct {
