@@ -5733,10 +5733,12 @@
             "description": "Format of the repository (maven, npm, pypi, ...)."
           },
           "package_name": {
-            "type": "string"
+            "type": "string",
+            "description": "Name of the scanned package. For a docker image: repository/image (the repository alone for the default image)."
           },
           "package_version": {
-            "type": "string"
+            "type": "string",
+            "description": "Version of the scanned package. For a docker image: a tag that points to the scanned digest, or the digest itself when no tag does."
           },
           "artifact_id": {
             "type": "string",

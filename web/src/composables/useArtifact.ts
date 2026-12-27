@@ -38,6 +38,8 @@ export interface ArtifactContext {
    * now; null otherwise. The page then shows and changes no scan state of that other image.
    */
   movedFrom: ComputedRef<string | null>
+  /** The digest the page was opened for when no listed tag of the image points to it (a link without a version); null otherwise. */
+  untaggedDigest: ComputedRef<string | null>
   caps: ComputedRef<ArtifactCapabilities>
   /** Reloads the version list and everything of the shown version. */
   reload: () => Promise<void>
@@ -96,14 +98,23 @@ export function useArtifact(source: ArtifactSource) {
     () => realRows.value.length === 0 && (rows.value.length > 0 || (repository.value?.repo_type === 'proxy' && proxyVersions.value.length > 0)),
   )
   const versions = computed(() => groupVersions(realRows.value))
-  const entry = computed(() => selectVersion(versions.value, source.version()))
+  const wantedDigest = computed(() => {
+    const wanted = source.digest?.()
+    return format.value === 'docker' && typeof wanted === 'string' ? subjectDigest(wanted) : null
+  })
+  // Without a version the digest chooses the tag: the image may have been tagged since the link was made.
+  const entry = computed(() => {
+    const digest = source.version() ? null : wantedDigest.value
+    const tagged = digest ? versions.value.find((v) => imageDigestsOf(format.value, v.files).includes(digest)) : undefined
+    return tagged ?? selectVersion(versions.value, source.version())
+  })
   const imageDigests = computed(() => imageDigestsOf(format.value, entry.value?.files ?? []))
   const movedFrom = computed(() => {
-    const wanted = source.digest?.()
-    const digest = typeof wanted === 'string' ? subjectDigest(wanted) : null
-    if (!digest || format.value !== 'docker' || !entry.value) return null
+    const digest = wantedDigest.value
+    if (!digest || !entry.value) return null
     return imageDigests.value.includes(digest) ? null : digest
   })
+  const untaggedDigest = computed(() => (source.version() || (entry.value && !movedFrom.value) ? null : wantedDigest.value))
   const summary = computed(() => (movedFrom.value ? null : currentSummary.value))
   const caps = computed(() => artifactCapabilities({ isAdmin: session.isAdmin, permissions: repository.value?.permissions }))
 
@@ -212,6 +223,7 @@ export function useArtifact(source: ArtifactSource) {
     summary,
     imageDigests,
     movedFrom,
+    untaggedDigest,
     proxyVersions,
     cacheKnown,
     heldBack,

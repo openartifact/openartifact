@@ -25,6 +25,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <AppButton variant="secondary" :to="`/repos/${encodeURIComponent(repoName)}`">{{ t('artifact.notFound.repo') }}</AppButton>
         </template>
       </StateBlock>
+      <StateBlock v-else-if="untaggedDigest" variant="empty" :title="t('artifact.untagged.title')" :hint="tp('artifact.untagged.hint', { digest: untaggedDigest, name: pkgName })" data-testid="image-untagged">
+        <template #action>
+          <AppButton v-if="caps.maintain" :to="{ path: '/security', query: { repo: repoName, q: untaggedDigest } }" data-testid="untagged-finding">{{ t('artifact.security.moved.openFinding') }}</AppButton>
+          <AppButton variant="secondary" :to="`/repos/${encodeURIComponent(repoName)}`">{{ t('artifact.notFound.repo') }}</AppButton>
+        </template>
+      </StateBlock>
       <StateBlock v-else variant="empty" :title="t('artifact.notFound.title')" :hint="tp('artifact.notFound.hint', { name: pkgName, repo: repoName })">
         <template #action>
           <AppButton :to="{ path: '/packages', query: { q: pkgName } }">{{ t('artifact.notFound.search') }}</AppButton>
@@ -57,7 +63,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           </select>
           <span v-if="entry.latest" class="rounded-full border border-info/30 bg-info-soft px-2 py-0.5 text-xs text-info">{{ t('artifact.badge.latest') }}</span>
           <span v-if="entry.prerelease" class="rounded-full border border-border px-2 py-0.5 text-xs text-muted">{{ t('artifact.badge.prerelease') }}</span>
-          <router-link v-if="movedFrom" :to="{ query: { ...route.query, tab: 'security' } }" class="rounded-full border border-warning/30 bg-warning-soft px-2 py-0.5 text-xs text-warning hover:underline" data-testid="badge-tag-moved">{{ t('artifact.badge.tagMoved') }}</router-link>
+          <router-link v-if="movedFrom" :to="{ query: { ...route.query, tab: 'security' } }" class="rounded-full border border-warning/30 bg-warning-soft px-2 py-0.5 text-xs text-warning hover:underline" data-testid="badge-tag-moved">{{ untaggedDigest ? tp('artifact.untagged.hint', { digest: untaggedDigest.slice(0, 'sha256:'.length + 12), name: pkgName }) : t('artifact.badge.tagMoved') }}</router-link>
           <SeverityBadge v-if="worst !== 'none'" :severity="worst" :count="worstCount(summary?.vuln)" />
           <span v-if="summary?.quarantined" class="inline-flex items-center gap-1 rounded-full border border-warning/30 bg-warning-soft px-2 py-0.5 text-xs text-warning" data-testid="badge-quarantined">
             <LockClosedIcon class="h-3 w-3" aria-hidden="true" />{{ t('artifact.badge.quarantined') }}
@@ -140,7 +146,7 @@ const param = (name: string): string | undefined => {
 }
 const requestedVersion = computed(() => param('v'))
 
-const { repoName, pkgName, versions, entry, detail, summary, currentSummary, movedFrom, proxyVersions, format, repository, caps, loading, error, reload, metadataOnly } = useArtifact({
+const { repoName, pkgName, versions, entry, detail, summary, currentSummary, movedFrom, untaggedDigest, proxyVersions, format, repository, caps, loading, error, reload, metadataOnly } = useArtifact({
   repo: () => param('repo') ?? '',
   pkg: () => param('pkg') ?? '',
   version: () => requestedVersion.value,
