@@ -7,6 +7,8 @@
   "artifact.notFound.hint": "{repo} não tem um pacote chamado {name}. Ele pode ter sido excluído ou movido para a lixeira.",
   "artifact.notFound.search": "Buscar pacotes",
   "artifact.notFound.repo": "Abrir repositório",
+  "artifact.untagged.title": "Nenhuma tag aponta para esta imagem",
+  "artifact.untagged.hint": "Nenhuma tag de {name} aponta para {digest}.",
   "artifact.metadataOnly.title": "Pacote em proxy",
   "artifact.metadataOnly.hint": "{repo} serve {name} do seu upstream sob demanda, então suas versões não são armazenadas aqui como pacotes separados.",
   "artifact.versionNotFound.title": "Versão não encontrada",

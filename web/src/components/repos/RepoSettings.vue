@@ -47,6 +47,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <RepoCleanupTab :repo-name="repo.name" />
     </section>
 
+    <RepoDockerGcSection v-if="collects" :repo-name="repo.name" />
+
     <section v-if="session.isAdmin && showsFederation(repo)" class="space-y-4 rounded-lg border border-border bg-surface p-5" :aria-label="t('federation.tab')">
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="min-w-0">
@@ -80,6 +82,7 @@ import RepoAttestationTrust from './RepoAttestationTrust.vue'
 import QuotaBar from './QuotaBar.vue'
 import RepoCleanupTab from './RepoCleanupTab.vue'
 import RepoCurationSection from './RepoCurationSection.vue'
+import RepoDockerGcSection from './RepoDockerGcSection.vue'
 import RepoDefaultsRows from './RepoDefaultsRows.vue'
 import RepoFederationTab from './RepoFederationTab.vue'
 import RepoQuotaTab from './RepoQuotaTab.vue'
@@ -113,6 +116,9 @@ const curates = computed(() => props.repo.repo_type === 'proxy' && (session.isAd
 
 // The attestation trust is read and written by the repository's admins (and global admins), docker repositories only.
 const trusts = computed(() => props.repo.format === 'docker' && (session.isAdmin || props.repo.permissions?.admin === true))
+
+// Registry garbage collection is a global administrator's action on a hosted docker repository.
+const collects = computed(() => session.isAdmin && props.repo.format === 'docker' && (props.repo.repo_type ?? 'hosted') === 'hosted')
 
 // The complete member list of a group, null while unknown. The server leaves member_repos out of a response
 // when the caller may not see it or the lookup failed: absent is not empty, and saving a list built on an

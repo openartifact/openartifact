@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 75fb3b6c32094ddfca6dd3527b447952ea3aff255cd74f1b71655d6c25d982be -->
+<!-- English source sha256: b7b73d0d42f9fed624dd90223f52346c99c20d738d44814e8415a26a3e981bd7 -->
 
 # 扫描、许可证与隔离
 
@@ -40,7 +40,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ## 可以扫描哪些内容
 
-扫描通过 API 启动,从不在上传时运行。唯一的自动检查是 action 为 `block` 的[许可证策略](#阻止许可证),它会拒绝软件包元数据声明了被阻止许可证的上传。所有扫描端点都位于 `/api/v1/repositories/{name}/…` 下,需要管理员,结果存入数据库。
+扫描通过 API 启动,不在上传时运行。例外是[容器镜像 SBOM](#容器镜像):它到达时会启动一次镜像漏洞扫描。上传时唯一的检查是 action 为 `block` 的[许可证策略](#阻止许可证),它会拒绝软件包元数据声明了被阻止许可证的上传。所有扫描端点都位于 `/api/v1/repositories/{name}/…` 下,需要管理员,结果存入数据库。
 
 | 扫描 | 输入 | 数据来源 |
 |---|---|---|
@@ -137,7 +137,19 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ### 容器镜像
 
-docker 仓库按镜像推送时附带的 SBOM 扫描,而不是按软件包名称:SBOM 如何被接收见[容器镜像 SBOM](sbom.md#容器镜像-sbom)。SBOM 到达时,OpenArtifact 会用 `osv` 启动一次镜像扫描。你也可以用管理员自己启动一次:
+docker 仓库按镜像推送时附带的 SBOM 扫描,而不是按软件包名称:SBOM 如何被接收见[容器镜像 SBOM](sbom.md#容器镜像-sbom)。SBOM 到达时,OpenArtifact 会启动一次镜像扫描。
+
+自动扫描使用 `osv`,除非你为整个服务器选择了其他扫描器:
+
+```sh
+OPENARTIFACT_IMAGE_SCANNERS=trivy   # osv(默认)、trivy、grype,或列表,例如 osv,trivy
+```
+
+对应的 YAML 键是 `scanners.image`。名称未知或列表为空时,服务器不会启动。`trivy` 和 `grype` 需要[扫描器设置](scanner-setup.md)。未就绪的扫描器不会由 `osv` 代替:它会记录为[扫描器失败](#扫描器失败)(`scanner_unavailable` 或 `scanner_db_unavailable`)。
+
+如果 SBOM 没有表明某个 `deb` 或 `rpm` 的发行版(或 `trivy` 遇到 Fedora 的 rpm),则改由 `osv` 匹配,见 [Debian 与 RPM 软件包](#debian-与-rpm-软件包)。镜像扫描的 `scanner` 字段仍显示所选的扫描器,而 `scan_error` 会说明 `osv` 代替每个扫描器扫描了多少个软件包,扫描完成时也是如此:`scanned with osv instead (distribution release unknown or not supported): 12 trivy`。
+
+你也可以用管理员自己启动一次扫描:
 
 ```sh
 curl -sS -X POST -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: application/json' \

@@ -198,7 +198,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </template>
         <template #cell-artifact="{ row }">
           <div class="min-w-0">
-            <router-link :to="linkOf(row as FindingRow)" class="font-medium text-primary hover:underline">{{ (row as FindingRow).artifact || t('security.table.removedPackage') }}</router-link>
+            <router-link :to="linkOf(row as FindingRow)" :title="(row as FindingRow).source.package_version || undefined" class="break-words font-medium text-primary hover:underline">{{ (row as FindingRow).artifact || t('security.table.removedPackage') }}</router-link>
             <div class="mt-0.5 flex items-center gap-1.5 text-caption text-muted">
               <FormatBadge v-if="(row as FindingRow).format" :format="(row as FindingRow).format" size="sm" />
               {{ (row as FindingRow).repository }}

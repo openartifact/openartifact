@@ -412,7 +412,7 @@ This page lists every configuration key with its type, built-in default and the 
 
 ## scanners
 
-`scanners` configures the external vulnerability scanners (trivy, grype) used by on-demand scans (see [security/scanner-setup.md](../security/scanner-setup.md)). OSV needs none of it.
+`scanners` configures the external vulnerability scanners (trivy, grype) (see [security/scanner-setup.md](../security/scanner-setup.md)), and the scanners of the automatic image scan. OSV needs no setup.
 
 | YAML key | Env | Type | Default | Description |
 |---|---|---|---|---|
@@ -420,6 +420,7 @@ This page lists every configuration key with its type, built-in default and the 
 | `scanners.updateInterval` | `OPENARTIFACT_SCANNER_UPDATE_INTERVAL` | duration | `6h` | `updateInterval` is the pause between database refreshes. 0 downloads only when the server starts and never again; otherwise at least 1h. |
 | `scanners.offline` | `OPENARTIFACT_SCANNER_OFFLINE` | bool | `false` | `offline` stops the server from downloading databases: scans use what cacheDir already holds and fail while it holds none. |
 | `scanners.downloadBaseUrl` | `OPENARTIFACT_SCANNER_DOWNLOAD_BASE_URL` | string | `https://github.com` | `downloadBaseUrl` is the https origin the pinned release archives are downloaded from when a scanner's install mode is "auto". A mirror must serve GitHub's release paths (/\<owner>/\<repo>/releases/download/\<tag>/\<file>). |
+| `scanners.image` | `OPENARTIFACT_IMAGE_SCANNERS` | list | `osv` | `image` lists the scanners (osv, trivy, grype) of the scan that starts when the SBOM of a container image arrives. The default is osv. |
 
 ### `scanners.trivy`
 

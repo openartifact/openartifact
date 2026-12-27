@@ -2656,7 +2656,13 @@ export type SecurityFinding = {
      * Format of the repository (maven, npm, pypi, ...).
      */
     format: string;
+    /**
+     * Name of the scanned package. For a docker image: repository/image (the repository alone for the default image).
+     */
     package_name: string;
+    /**
+     * Version of the scanned package. For a docker image: a tag that points to the scanned digest, or the digest itself when no tag does.
+     */
     package_version: string;
     /**
      * The artifact the result belongs to, `name@version`.

@@ -2218,8 +2218,8 @@ One stored scan result (a package version of one type) that reports something.
 | `kev_count` | integer | yes | Vulnerabilities of a vuln finding that are in the CISA KEV catalog; 0 for the other types. Minimum: 0. |
 | `max_epss` | number | yes | Highest FIRST EPSS score among the vulnerabilities of a vuln finding; null when none is scored (and for the other types). Nullable. Minimum: 0. Maximum: 1. |
 | `metadata_only` | boolean | yes | True when the package version is cached by a proxy repository as metadata files only (a Maven version with a .pom and no jar or other file): the finding was matched against a descriptor, and the vulnerable code may never have been downloaded. Always false for the other finding types. |
-| `package_name` | string | yes | - |
-| `package_version` | string | yes | - |
+| `package_name` | string | yes | Name of the scanned package. For a docker image: repository/image (the repository alone for the default image). |
+| `package_version` | string | yes | Version of the scanned package. For a docker image: a tag that points to the scanned digest, or the digest itself when no tag does. |
 | `priority` | [ExploitPriority](#exploitpriority) | yes | - |
 | `quarantined` | boolean | yes | - |
 | `repository` | string | yes | Repository name. |

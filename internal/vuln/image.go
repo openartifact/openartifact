@@ -6,6 +6,7 @@ package vuln
 
 import (
 	"context"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -180,6 +181,9 @@ type ImageOutcome struct {
 	// type without a scanner mapping), by Package URL type ("none" for a
 	// component without one).
 	Skipped map[string]int
+	// Replaced counts, by requested scanner, the packages osv looked up in its
+	// place (ScannersFor).
+	Replaced map[string]int
 }
 
 // SkippedNote is the client-safe sentence naming the skipped components, ""
@@ -204,6 +208,21 @@ func (o ImageOutcome) SkippedNote() string {
 	return "not scanned (no scanner covers them): " + strings.Join(parts, ", ")
 }
 
+// ReplacedNote is the client-safe sentence saying how many packages osv looked
+// up in place of a requested scanner, "" when none.
+func (o ImageOutcome) ReplacedNote() string {
+	parts := make([]string, 0, len(o.Replaced))
+	for _, name := range slices.Sorted(maps.Keys(o.Replaced)) {
+		parts = append(parts, strconv.Itoa(o.Replaced[name])+" "+name)
+	}
+
+	if len(parts) == 0 {
+		return ""
+	}
+
+	return "scanned with osv instead (distribution release unknown or not supported): " + strings.Join(parts, ", ")
+}
+
 // RunComponents scans every package of the SBOM components (named by their Package URLs, "" for a component without one) with the requested
 // scanners (routed per package like a single-package scan) and combines the
 // findings, each stamped with its package. The status is failed when no package
@@ -214,7 +233,17 @@ func RunComponents(
 	ctx context.Context, log *logger.Logger, backend func(name string) ScannerBackend, scanners []string, purls []string,
 ) ImageOutcome {
 	pkgs, skipped := imagePackages(purls)
-	out := ImageOutcome{Scanned: len(pkgs), Skipped: skipped}
+	out := ImageOutcome{Scanned: len(pkgs), Skipped: skipped, Replaced: map[string]int{}}
+
+	for _, pkg := range pkgs {
+		names := ScannersFor(scanners, pkg)
+
+		for _, requested := range scanners {
+			if !slices.Contains(names, requested) {
+				out.Replaced[requested]++
+			}
+		}
+	}
 
 	results := make([]Outcome, len(pkgs))
 	jobs := make(chan int)

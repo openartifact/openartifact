@@ -7,6 +7,8 @@
   "artifact.notFound.hint": "У {repo} немає пакета з назвою {name}. Його могли видалити або перемістити до кошика.",
   "artifact.notFound.search": "Пошук пакетів",
   "artifact.notFound.repo": "Відкрити репозиторій",
+  "artifact.untagged.title": "Жоден тег не вказує на цей образ",
+  "artifact.untagged.hint": "Жоден тег {name} не вказує на {digest}.",
   "artifact.metadataOnly.title": "Пакет через проксі",
   "artifact.metadataOnly.hint": "{repo} віддає {name} зі свого upstream на вимогу, тому його версії не зберігаються тут як окремі пакети.",
   "artifact.versionNotFound.title": "Версію не знайдено",

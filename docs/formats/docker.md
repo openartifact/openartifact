@@ -225,7 +225,21 @@ After the manifests, a blob record of the repository is deleted when no remainin
 
 **Schedule.** A background worker collects every Docker repository each `OPENARTIFACT_DOCKER_GC_INTERVAL` (default `1h`; `0` disables the schedule) with `OPENARTIFACT_DOCKER_GC_GRACE_PERIOD` (default `24h`). See [configuration](../getting-started/configuration.md#workers-workers).
 
-**On demand.** An admin can run it for one repository, synchronously, and preview it first:
+**On demand.** A global administrator can run it for one hosted repository and preview it first, in the web UI, with the CLI or through the API.
+
+In the web UI, open the repository's **Settings** tab and find **Garbage collection**. **Preview** lists what a run would delete. **Run garbage collection** appears after a preview and asks for confirmation. It uses the configured grace period. A run also deletes [expired images](#quay-image-expiry), tagged or not, if the repository honours `quay.expires-after`.
+
+With the [`oa` CLI](../integrations/cli.md#docker-garbage-collection):
+
+```sh
+oa repo gc REPO --dry-run        # what would be deleted
+oa repo gc REPO                  # asks before deleting
+oa repo gc REPO --grace 72h --yes
+```
+
+The run is synchronous and continues on the server if the client or a proxy gives up waiting. Blob bytes leave the storage backend later, after [`blobDeletion.grace`](../getting-started/configuration.md) (24 hours by default).
+
+Through the API:
 
 ```sh
 # what would be deleted, using the configured grace period

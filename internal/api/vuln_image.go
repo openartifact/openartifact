@@ -30,11 +30,6 @@ var imageDigestRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 // errScanSlots is returned when all background-scan slots are taken.
 var errScanSlots = errors.New("too many vulnerability scans in progress")
 
-// defaultImageScanners are the scanners that scan an image started by an SBOM
-// ingest: osv answers the language ecosystems from the local mirror and the
-// operating system packages by name and version.
-func defaultImageScanners() []string { return []string{"osv"} }
-
 // ImageSBOMs reads the SBOMs ingested for container images.
 type ImageSBOMs interface {
 	// HasSBOM reports whether the image has a stored SBOM.
@@ -65,6 +60,13 @@ func (h *VulnHandler) WithImages(images ImageSBOMs) *VulnHandler {
 	return h
 }
 
+// WithImageScanners sets the scanners of the image scans an SBOM ingest starts
+// (ScanImage), normalized (vuln.NormalizeScanners). The default is osv.
+func (h *VulnHandler) WithImageScanners(scanners []string) *VulnHandler {
+	h.imageScanners = scanners
+	return h
+}
+
 // WithAttestations adds the attestation check to the digest gate.
 func (h *VulnHandler) WithAttestations(a AttestationLookup) *VulnHandler {
 	h.attestations = a
@@ -82,7 +84,7 @@ func (h *VulnHandler) WithAttestations(a AttestationLookup) *VulnHandler {
 // by the rescan recovery (RecoverRescans); only when even that record fails is
 // the error returned.
 func (h *VulnHandler) ScanImage(ctx context.Context, repoID, digest string) error {
-	scanners := defaultImageScanners()
+	scanners := h.imageScanners
 
 	err := h.scanImageNow(ctx, repoID, digest, scanners)
 	if err == nil {
@@ -402,7 +404,7 @@ func (h *VulnHandler) imageOutcome(ctx context.Context, scan *models.VulnScanRes
 	}
 
 	out := vuln.RunComponents(ctx, h.log, h.newBackend, scanners, purls)
-	note := out.SkippedNote()
+	note := joinScanErrors(out.ReplacedNote(), out.SkippedNote())
 
 	// A shutdown (the lifecycle context cancelled, not the scan timeout) that cut
 	// the scanners short says nothing of the image either: the scan stays owed.

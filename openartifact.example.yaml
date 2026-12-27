@@ -454,6 +454,7 @@ osvMirror:
 # their vulnerability databases in cacheDir, downloading them in the background;
 # scans never download. See docs/security/scanning.md.
 scanners:
+  image: [osv]             # scanners of the scan an image SBOM starts: osv, trivy, grype
   cacheDir: ""             # absolute; default <user cache dir>/openartifact/scanners (the image sets /var/cache/openartifact/scanners)
   updateInterval: 6h       # database refresh interval, at least 1h; 0 downloads once and stops
   offline: false           # never download; the databases must already be in cacheDir

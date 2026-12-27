@@ -7,6 +7,8 @@
   "artifact.notFound.hint": "{repo} enthält kein Paket namens {name}. Es wurde möglicherweise gelöscht oder in den Papierkorb verschoben.",
   "artifact.notFound.search": "Pakete suchen",
   "artifact.notFound.repo": "Repository öffnen",
+  "artifact.untagged.title": "Kein Tag verweist auf dieses Image",
+  "artifact.untagged.hint": "Kein Tag von {name} verweist auf {digest}.",
   "artifact.metadataOnly.title": "Proxy-Paket",
   "artifact.metadataOnly.hint": "{repo} liefert {name} bei Bedarf aus dem Upstream, daher sind seine Versionen hier nicht als eigene Pakete gespeichert.",
   "artifact.versionNotFound.title": "Version nicht gefunden",

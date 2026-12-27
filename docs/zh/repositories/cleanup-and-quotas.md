@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 218ce8d28c01473bae059d8dfdfaef3d40303495adea55a5ad5f67449f92cbba -->
+<!-- English source sha256: 148efa72b3e90d8ee20aaaf478e67d6a25d59c401886cffd61adacc9e3ac7aad -->
 
 # 清理策略与存储配额
 
@@ -123,7 +123,7 @@ curl -X POST HOST/api/v1/projects/PROJECT/cleanup-policies \
 | `workers.dockerGcInterval` | `OPENARTIFACT_DOCKER_GC_INTERVAL` | `1h`(`0` 禁用该计划) |
 | `workers.dockerGcGracePeriod` | `OPENARTIFACT_DOCKER_GC_GRACE_PERIOD` | `24h` |
 
-管理员可以通过 `POST /api/v1/repositories/{repo}/registry-gc` 按需运行它,并支持试运行(请求体 `{"dry_run": bool, "grace_period_seconds": int}`,两者都可选;运行进行中返回 `409`,非 Docker 仓库返回 `400`)。保留哪些内容、安全保证以及请求和响应格式见 [Docker / OCI:垃圾回收](../formats/docker.md#垃圾回收)。
+全局管理员可以按需运行它并支持试运行：在仓库**设置**标签页的**垃圾回收**中、用 `oa repo gc NAME [--dry-run]`，或通过 `POST /api/v1/repositories/{repo}/registry-gc`(请求体 `{"dry_run": bool, "grace_period_seconds": int}`,两者都可选;运行进行中返回 `409`,非 Docker 仓库返回 `400`)。保留哪些内容、安全保证以及请求和响应格式见 [Docker / OCI:垃圾回收](../formats/docker.md#垃圾回收)。
 
 选择启用 [`quay.expires-after`](../formats/docker.md#quay-镜像过期) 的仓库,其已过期的镜像也会被这个工作进程删除,不受宽限期限制;响应在 `manifests_expired` 中统计它们。
 

@@ -95,6 +95,9 @@ type VulnHandler struct {
 	// newBackend builds the scanner backend for a scanner name; tests replace it.
 	newBackend func(name string) vuln.ScannerBackend
 
+	// imageScanners scan an image an SBOM ingest starts (WithImageScanners).
+	imageScanners []string
+
 	// osvMirror is the mirror configuration reported by the status endpoint.
 	osvMirror config.OSVMirrorConfig
 
@@ -175,15 +178,6 @@ const (
 	vulnPersistTimeout = 30 * time.Second
 )
 
-func isValidVulnScanner(scanner string) bool {
-	switch scanner {
-	case "osv", "trivy", "grype":
-		return true
-	}
-
-	return false
-}
-
 // normalizeVulnScanners merges the request's scanner and scanners into a
 // sorted, duplicate-free list (default: osv). ok is false when any name is not
 // a known scanner.
@@ -199,16 +193,7 @@ func normalizeVulnScanners(single string, list []string) ([]string, bool) {
 		return []string{"osv"}, true
 	}
 
-	for i, n := range names {
-		names[i] = strings.ToLower(strings.TrimSpace(n))
-		if !isValidVulnScanner(names[i]) {
-			return nil, false
-		}
-	}
-
-	slices.Sort(names)
-
-	return slices.Compact(names), true
+	return vuln.NormalizeScanners(names)
 }
 
 // NewVulnHandler creates a new vulnerability handler. scanners provides the
@@ -228,6 +213,7 @@ func NewVulnHandler(db VulnStore, log *logger.Logger, evaluator *auth.Evaluator,
 		rescanWakeGap: 15 * time.Second,
 		scanners:      scanners,
 		newBackend:    scanners.Backend,
+		imageScanners: []string{"osv"},
 		tasks:         bgtask.New(context.Background()),
 		exploit:       exploit.NewEnricher(nil, exploit.DefaultEPSSThreshold), db: db,
 	}

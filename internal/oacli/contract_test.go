@@ -60,6 +60,7 @@ func realRouter() chi.Router {
 	api.NewAdminGPGHandler(nil, nil, nil, nil).Register(r)
 	api.NewProjectsHandler(nil, nil, nil, nil).RegisterRoutes(r)
 	api.NewRepositoriesHandler(nil, nil, nil).RegisterAuthed(r)
+	api.NewDockerGCHandler(nil, nil, nil, nil).RegisterAuthed(r)
 	api.NewCleanupHandler(nil, nil, nil, nil).RegisterAuthed(r)
 	api.NewSBOMHandler(nil, nil, nil, nil, nil).RegisterAuthed(r)
 	api.NewVEXHandler(nil, nil, nil, nil).RegisterAuthed(r)

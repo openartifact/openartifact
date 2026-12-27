@@ -7,6 +7,8 @@
   "artifact.notFound.hint": "{repo} nie zawiera pakietu o nazwie {name}. Mógł zostać usunięty lub przeniesiony do kosza.",
   "artifact.notFound.search": "Szukaj pakietów",
   "artifact.notFound.repo": "Otwórz repozytorium",
+  "artifact.untagged.title": "Żaden tag nie wskazuje na ten obraz",
+  "artifact.untagged.hint": "Żaden tag {name} nie wskazuje na {digest}.",
   "artifact.metadataOnly.title": "Pakiet proxy",
   "artifact.metadataOnly.hint": "{repo} udostępnia {name} na żądanie z upstreamu, więc jego wersje nie są tu przechowywane jako osobne pakiety.",
   "artifact.versionNotFound.title": "Nie znaleziono wersji",
