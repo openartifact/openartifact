@@ -429,9 +429,13 @@ func TestRepositoryInapplicableFalseFlagIsNoChange(t *testing.T) {
 		{"true on raw", raw, map[string]any{"allow_full_unpublish": true}, 1},
 		{"false on npm that allows it", npm, map[string]any{"allow_full_unpublish": false}, 1},
 	} {
-		if got := diffSpec(NewRepositoryKind().Schema(), tt.want, tt.live.spec(), nil, false).Changes; len(got) != tt.n {
-			t.Errorf("%s: changes = %+v, want %d", tt.name, got, tt.n)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := diffSpec(NewRepositoryKind().Schema(), tt.want, tt.live.spec(), nil, false).Changes; len(got) != tt.n {
+				t.Errorf("changes = %+v, want %d", got, tt.n)
+			}
+		})
 	}
 }
 

@@ -143,7 +143,12 @@ func (p *RepositoryStore) UpdateRepository(ctx context.Context, repo *models.Rep
 	defer p.authCache.invalidate()
 
 	return p.inTx(ctx, func(tx *sql.Tx) error {
-		return updateRepositoryRow(ctx, tx, repo, rowWrites{project: true, upstreamProxy: true, allowFullUnpublish: true})
+		err := updateRepositoryRow(ctx, tx, repo, rowWrites{project: true, upstreamProxy: true, allowFullUnpublish: true})
+		if errors.Is(err, ErrRepositoryNotFound) {
+			return nil // a missing or trashed repository is left alone
+		}
+
+		return err
 	})
 }
 
@@ -175,6 +180,8 @@ type rowWrites struct {
 // update from a stale snapshot must not revert a concurrent project transfer, a
 // concurrent change of the upstream proxy (routing and credentials) or of
 // allow_full_unpublish.
+//
+// A missing or trashed repository is ErrRepositoryNotFound.
 func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repository, w rowWrites) error {
 	var upstreamChanged bool
 
@@ -192,7 +199,7 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 		repo.UpstreamURLs,
 	).Scan(&upstreamChanged)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return ErrRepositoryNotFound
 	}
 
 	if err != nil {

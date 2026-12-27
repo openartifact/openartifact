@@ -8,6 +8,7 @@ package database
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -71,6 +72,13 @@ func TestRepositoryAllowFullUnpublishRoundTrip(t *testing.T) {
 
 	if !get("n-plain").AllowFullUnpublish {
 		t.Fatal("settings update did not persist allow_full_unpublish")
+	}
+
+	// A repository trashed since it was read is not reported as updated.
+	mustExec(t, db.db, `UPDATE repositories SET deleted_at = now() WHERE id = $1`, stale.ID)
+
+	if err := db.UpdateRepositorySettings(ctx, stale, RepositorySettingsChange{}); !errors.Is(err, ErrRepositoryNotFound) {
+		t.Fatalf("settings update of a trashed repository: %v, want ErrRepositoryNotFound", err)
 	}
 
 	api := &models.Repository{Name: "n-api", Format: "npm", RepoType: "hosted", ProjectID: &sys, AllowFullUnpublish: true}
