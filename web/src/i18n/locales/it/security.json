@@ -298,5 +298,14 @@
   "security.filter.cacheOnly": "Solo metadati",
   "security.filter.cacheHide": "Nascondi solo metadati",
   "security.metadataOnly.badge": "Solo metadati",
-  "security.metadataOnly.title": "Il proxy ha messo in cache solo i metadati di questa versione (un .pom, nessun jar). Il risultato deriva dal descrittore: il codice vulnerabile potrebbe non essere mai stato scaricato."
+  "security.metadataOnly.title": "Il proxy ha messo in cache solo i metadati di questa versione (un .pom, nessun jar). Il risultato deriva dal descrittore: il codice vulnerabile potrebbe non essere mai stato scaricato.",
+  "security.filter.tags": "Tag delle immagini",
+  "security.filter.tagsTagged": "Nascondi immagini senza tag",
+  "security.filter.tagsAll": "Immagini con e senza tag",
+  "security.filter.tagsUntagged": "Solo immagini senza tag",
+  "security.untagged.badge": "Senza tag",
+  "security.untagged.title": "Nessun tag punta più a questa immagine: il tag è stato spostato o eliminato. L'immagine si può ancora scaricare tramite il digest.",
+  "security.untagged.show": "Mostra",
+  "security.untagged.hidden_one": "{n} risultato di immagini senza tag è nascosto e non conteggiato.",
+  "security.untagged.hidden_other": "{n} risultati di immagini senza tag sono nascosti e non conteggiati."
 }

@@ -39,6 +39,7 @@ function listFindings({ state, query }: DemoRequest): Ok<GetApiV1SecurityFinding
       (!query.get('status') || f.status === query.get('status')) &&
       (!query.get('priority') || f.priority === query.get('priority')) &&
       (query.get('metadata_only') === null || (query.get('metadata_only') === 'true') === f.metadata_only) &&
+      (query.get('untagged') === null || (query.get('untagged') === 'true') === f.untagged) &&
       (query.get('kev') === null || (query.get('kev') === 'true') === f.kev_count > 0) &&
       (epssMin === null || (f.max_epss ?? 0) >= Number(epssMin)) &&
       (matches(f.package_name, query.get('q')) || matches(f.title, query.get('q'))),
@@ -55,7 +56,7 @@ function summary({ state, query }: DemoRequest): Ok<GetApiV1SecurityFindingsSumm
   const of = (type: SecurityFinding['type']) => {
     const rows = findings.filter((f) => f.type === type)
     const count = (s: SecurityFinding['severity']) => rows.filter((f) => f.severity === s).length
-    return { total: rows.length, critical: count('critical'), high: count('high'), medium: count('medium'), low: count('low'), quarantined: rows.filter((f) => f.quarantined).length }
+    return { total: rows.length, critical: count('critical'), high: count('high'), medium: count('medium'), low: count('low'), quarantined: rows.filter((f) => f.quarantined).length, untagged: 0 }
   }
   const hosted = state.repositories.filter((r) => r.repo_type !== 'group' && (!repo || r.name === repo))
   return {

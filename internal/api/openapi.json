@@ -5844,6 +5844,10 @@
             "type": "boolean",
             "description": "True when the package version is cached by a proxy repository as metadata files only (a Maven version with a .pom and no jar or other file): the finding was matched against a descriptor, and the vulnerable code may never have been downloaded. Always false for the other finding types."
           },
+          "untagged": {
+            "type": "boolean",
+            "description": "True for a finding of a Docker image no tag points to, neither directly nor through a tagged multi-platform image. Always false for the other formats."
+          },
           "scanned_at": {
             "type": "string",
             "format": "date-time"
@@ -5867,6 +5871,7 @@
           "max_epss",
           "priority",
           "metadata_only",
+          "untagged",
           "scanned_at"
         ]
       },
@@ -5933,6 +5938,10 @@
                   },
                   "quarantined": {
                     "type": "integer"
+                  },
+                  "untagged": {
+                    "type": "integer",
+                    "description": "Findings of untagged Docker images, whatever the `untagged` filter is."
                   }
                 },
                 "required": [
@@ -5941,7 +5950,8 @@
                   "high",
                   "medium",
                   "low",
-                  "quarantined"
+                  "quarantined",
+                  "untagged"
                 ]
               },
               "license": {
@@ -5965,6 +5975,10 @@
                   },
                   "quarantined": {
                     "type": "integer"
+                  },
+                  "untagged": {
+                    "type": "integer",
+                    "description": "Findings of untagged Docker images, whatever the `untagged` filter is."
                   }
                 },
                 "required": [
@@ -5973,7 +5987,8 @@
                   "high",
                   "medium",
                   "low",
-                  "quarantined"
+                  "quarantined",
+                  "untagged"
                 ]
               },
               "secret": {
@@ -5997,6 +6012,10 @@
                   },
                   "quarantined": {
                     "type": "integer"
+                  },
+                  "untagged": {
+                    "type": "integer",
+                    "description": "Findings of untagged Docker images, whatever the `untagged` filter is."
                   }
                 },
                 "required": [
@@ -6005,7 +6024,8 @@
                   "high",
                   "medium",
                   "low",
-                  "quarantined"
+                  "quarantined",
+                  "untagged"
                 ]
               },
               "ai": {
@@ -6029,6 +6049,10 @@
                   },
                   "quarantined": {
                     "type": "integer"
+                  },
+                  "untagged": {
+                    "type": "integer",
+                    "description": "Findings of untagged Docker images, whatever the `untagged` filter is."
                   }
                 },
                 "required": [
@@ -6037,7 +6061,8 @@
                   "high",
                   "medium",
                   "low",
-                  "quarantined"
+                  "quarantined",
+                  "untagged"
                 ]
               }
             },
@@ -14309,6 +14334,14 @@
             }
           },
           {
+            "name": "untagged",
+            "in": "query",
+            "description": "`true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
             "name": "epss_min",
             "in": "query",
             "description": "Only findings whose highest EPSS score (`max_epss`) is at least this value. Findings without a score, including every non-vulnerability finding, are dropped.",
@@ -14415,6 +14448,14 @@
             "description": "Only the findings of the repositories of this project (by name).",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "untagged",
+            "in": "query",
+            "description": "`true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged. The `untagged` count of each type stays the same.",
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -14530,6 +14571,14 @@
             "name": "metadata_only",
             "in": "query",
             "description": "`true`: only findings of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "untagged",
+            "in": "query",
+            "description": "`true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged.",
             "schema": {
               "type": "boolean"
             }

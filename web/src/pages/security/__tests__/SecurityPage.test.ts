@@ -12,7 +12,7 @@ import { useSessionStore, type User } from '../../../stores/session'
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 
-const zero = { total: 0, critical: 0, high: 0, medium: 0, low: 0, quarantined: 0 }
+const zero = { total: 0, critical: 0, high: 0, medium: 0, low: 0, quarantined: 0, untagged: 0 }
 const summary = (over: Record<string, unknown> = {}, scanned = 3) => ({
   by_type: { vuln: { ...zero }, license: { ...zero }, secret: { ...zero }, ai: { ...zero }, ...over },
   scanned_repositories: scanned,
@@ -80,7 +80,7 @@ describe('SecurityPage', () => {
     const { w } = await mountPage()
     expect(w.text()).toContain('CVE-2026-0001')
     expect(w.text()).toContain('left-pad@1.0.0')
-    expect(calls(spy, '/api/v1/security/findings').at(-1)!.search).toBe('?limit=25')
+    expect(calls(spy, '/api/v1/security/findings').at(-1)!.search).toBe('?untagged=false&limit=25')
     w.unmount()
   })
 
@@ -88,8 +88,8 @@ describe('SecurityPage', () => {
     const spy = mockApi()
     const { w } = await mountPage('/security?type=secret&severity=high&status=open&repo=libs')
     const q = calls(spy, '/api/v1/security/findings').at(-1)!.searchParams
-    expect(Object.fromEntries(q)).toEqual({ type: 'secret', severity: 'high', status: 'open', repo: 'libs', limit: '25' })
-    expect(Object.fromEntries(calls(spy, '/api/v1/security/findings/summary').at(-1)!.searchParams)).toEqual({ repo: 'libs' })
+    expect(Object.fromEntries(q)).toEqual({ type: 'secret', severity: 'high', status: 'open', repo: 'libs', untagged: 'false', limit: '25' })
+    expect(Object.fromEntries(calls(spy, '/api/v1/security/findings/summary').at(-1)!.searchParams)).toEqual({ repo: 'libs', untagged: 'false' })
     w.unmount()
   })
 
@@ -117,6 +117,41 @@ describe('SecurityPage', () => {
     const { w } = await mountPage('/security?severity=critical')
     expect(w.find('[data-testid="all-clear"]').exists()).toBe(false)
     expect(w.find('[data-state="filtered"]').exists()).toBe(true)
+    w.unmount()
+  })
+
+  it('leaves out untagged images, says how many, and shows them on request', async () => {
+    const spy = mockApi({ summary: summary({ vuln: { ...zero, untagged: 2 }, secret: { ...zero, untagged: 1 } }), findings: { findings: [], has_more: false } })
+    const { w, router } = await mountPage()
+    const last = (path: string) => calls(spy, path).at(-1)!.searchParams.get('untagged')
+    expect([last('/api/v1/security/findings'), last('/api/v1/security/findings/summary')]).toEqual(['false', 'false'])
+    expect(w.get('[data-testid="untagged-hidden"]').text()).toContain('3 findings')
+    expect(w.find('[data-testid="all-clear"]').exists()).toBe(false)
+
+    await w.get('[data-testid="untagged-show"]').trigger('click')
+    await flushPromises()
+    expect(router.currentRoute.value.query.tags).toBe('all')
+    expect([last('/api/v1/security/findings'), last('/api/v1/security/findings/summary')]).toEqual([null, null])
+    expect(w.find('[data-testid="untagged-hidden"]').exists()).toBe(false)
+    w.unmount()
+  })
+
+  it('counts only the hidden findings of the selected type', async () => {
+    mockApi({ summary: summary({ vuln: { ...zero, untagged: 2 }, secret: { ...zero, untagged: 1 } }) })
+    const { w } = await mountPage('/security?type=secret')
+    expect(w.get('[data-testid="untagged-hidden"]').text()).toContain('1 finding ')
+    w.unmount()
+  })
+
+  it('filters for untagged images and marks them', async () => {
+    const spy = mockApi({ findings: { findings: [{ ...FINDING, untagged: true }], has_more: false } })
+    const { w } = await mountPage()
+    const sel = w.get('[data-testid="filter-tags"]')
+    ;(sel.element as HTMLSelectElement).value = 'untagged'
+    await sel.trigger('change')
+    await flushPromises()
+    expect(calls(spy, '/api/v1/security/findings').at(-1)!.searchParams.get('untagged')).toBe('true')
+    expect(w.findAll('[data-testid="untagged-badge"]')).toHaveLength(1)
     w.unmount()
   })
 
@@ -282,13 +317,13 @@ describe('SecurityPage', () => {
     it('restores sort and filters from the URL and clears the filters but keeps the order', async () => {
       const spy = mockApi()
       const { w, router } = await mountPage('/security?sort=priority&kev=1&epss_min=0.5&priority=kev')
-      expect(lastQuery(spy)).toEqual({ sort: 'priority', kev: 'true', epss_min: '0.5', priority: 'kev', limit: '25' })
+      expect(lastQuery(spy)).toEqual({ sort: 'priority', kev: 'true', epss_min: '0.5', priority: 'kev', untagged: 'false', limit: '25' })
       expect((w.get('[data-testid="filter-kev"]').element as HTMLInputElement).checked).toBe(true)
       expect((w.get('[data-testid="filter-epss"]').element as HTMLSelectElement).value).toBe('0.5')
       await w.get('[role="search"] button').trigger('click')
       await flushPromises()
       expect(router.currentRoute.value.query).toEqual({ sort: 'priority' })
-      expect(lastQuery(spy)).toEqual({ sort: 'priority', limit: '25' })
+      expect(lastQuery(spy)).toEqual({ sort: 'priority', untagged: 'false', limit: '25' })
       w.unmount()
     })
 
@@ -298,7 +333,7 @@ describe('SecurityPage', () => {
       await w.get('[data-testid="export-csv"]').trigger('click')
       await flushPromises()
       expect(Object.fromEntries(calls(spy, '/api/v1/security/findings/export').at(-1)!.searchParams)).toEqual({
-        type: 'vuln', sort: 'priority', kev: 'true', format: 'csv',
+        type: 'vuln', sort: 'priority', kev: 'true', untagged: 'false', format: 'csv',
       })
       w.unmount()
     })

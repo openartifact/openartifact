@@ -298,5 +298,14 @@
   "security.filter.cacheOnly": "Métadonnées seules",
   "security.filter.cacheHide": "Masquer les métadonnées seules",
   "security.metadataOnly.badge": "Métadonnées seules",
-  "security.metadataOnly.title": "Le proxy n'a mis en cache que les métadonnées de cette version (un .pom, pas de jar). Le constat vient du descripteur : le code vulnérable n'a peut-être jamais été téléchargé."
+  "security.metadataOnly.title": "Le proxy n'a mis en cache que les métadonnées de cette version (un .pom, pas de jar). Le constat vient du descripteur : le code vulnérable n'a peut-être jamais été téléchargé.",
+  "security.filter.tags": "Tags d'image",
+  "security.filter.tagsTagged": "Masquer les images sans tag",
+  "security.filter.tagsAll": "Images avec et sans tag",
+  "security.filter.tagsUntagged": "Images sans tag uniquement",
+  "security.untagged.badge": "Sans tag",
+  "security.untagged.title": "Aucun tag ne pointe plus vers cette image : le tag a été déplacé ou supprimé. L'image peut encore être téléchargée par son digest.",
+  "security.untagged.show": "Afficher",
+  "security.untagged.hidden_one": "{n} constat d'images sans tag est masqué et non compté.",
+  "security.untagged.hidden_other": "{n} constats d'images sans tag sont masqués et non comptés."
 }

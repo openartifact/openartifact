@@ -15,7 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 <template>
   <StateBlock v-if="movedFrom" variant="empty" :title="untagged ? t('artifact.untagged.title') : t('artifact.security.moved.title')" :hint="untagged ? tp('artifact.untagged.hint', { digest: movedFrom, name: ctx.pkgName.value }) : tp('artifact.security.moved.hint', { digest: movedFrom })" data-testid="sec-tag-moved">
     <template #action>
-      <AppButton v-if="ctx.caps.value.maintain" :to="{ path: '/security', query: { repo: ctx.repoName.value, q: movedFrom } }" data-testid="sec-moved-finding">{{ t('artifact.security.moved.openFinding') }}</AppButton>
+      <AppButton v-if="ctx.caps.value.maintain" :to="{ path: '/security', query: { repo: ctx.repoName.value, q: movedFrom, tags: 'all' } }" data-testid="sec-moved-finding">{{ t('artifact.security.moved.openFinding') }}</AppButton>
       <AppButton variant="secondary" :to="{ path: route.path, query: { tab: 'security' } }" data-testid="sec-moved-current">{{ t('artifact.security.moved.showCurrent') }}</AppButton>
     </template>
   </StateBlock>

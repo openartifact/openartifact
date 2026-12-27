@@ -298,5 +298,14 @@
   "security.filter.cacheOnly": "Metadata only",
   "security.filter.cacheHide": "Hide metadata-only",
   "security.metadataOnly.badge": "Metadata only",
-  "security.metadataOnly.title": "The proxy cached only the metadata of this version (a .pom, no jar). The finding comes from the descriptor: the vulnerable code may never have been downloaded."
+  "security.metadataOnly.title": "The proxy cached only the metadata of this version (a .pom, no jar). The finding comes from the descriptor: the vulnerable code may never have been downloaded.",
+  "security.filter.tags": "Image tags",
+  "security.filter.tagsTagged": "Hide untagged images",
+  "security.filter.tagsAll": "Tagged and untagged images",
+  "security.filter.tagsUntagged": "Untagged images only",
+  "security.untagged.badge": "Untagged",
+  "security.untagged.title": "No tag points to this image any more: the tag was moved or deleted. The image can still be pulled by its digest.",
+  "security.untagged.show": "Show them",
+  "security.untagged.hidden_one": "{n} finding of untagged images is hidden and not counted.",
+  "security.untagged.hidden_other": "{n} findings of untagged images are hidden and not counted."
 }

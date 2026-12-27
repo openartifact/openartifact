@@ -318,6 +318,120 @@ func TestSecurityFindings_UntaggedImageUsesManifestName(t *testing.T) {
 	}
 }
 
+// An image is untagged when no live tag has its digest, neither directly nor
+// through a live index that lists it. The list flag, the list filter and the
+// summary agree on it.
+func TestSecurityFindings_Untagged(t *testing.T) {
+	f := newSecurityFixture(t)
+	repoID, npmID := seedRepo(t, f.db, "docker-main", "docker"), seedRepo(t, f.db, "npm-digest", "npm")
+	mustExec(t, f.db, `INSERT INTO blobs (sha256, size_bytes, blob_key) VALUES (repeat('e', 64), 3, repeat('e', 64))`)
+
+	digest := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+	manifest := func(d string, children ...string) {
+		id := mustScan[string](t, f.db, `INSERT INTO docker_manifests (repository_id, image, digest, media_type, blob_id)
+			VALUES ($1, 'api', $2, 'application/vnd.oci.image.manifest.v1+json', (SELECT id FROM blobs WHERE sha256 = repeat('e', 64)))
+			RETURNING id`, repoID, d)
+		for _, c := range children {
+			mustExec(t, f.db, `INSERT INTO docker_manifest_refs (manifest_id, repository_id, image, kind, digest)
+				VALUES ($1, $2, 'api', 'manifest', $3)`, id, repoID, c)
+		}
+	}
+	tag := func(name, d string) {
+		mustExec(
+			t,
+			f.db,
+			`INSERT INTO docker_tags (repository_id, image, name, manifest_digest) VALUES ($1, 'api', $2, $3)`,
+			repoID,
+			name,
+			d,
+		)
+	}
+
+	names := map[string]string{}
+	scan := func(name, repo, d string) {
+		id := seedVulnResult(t, f.db, seedScanJob(t, f.db, repo, d, "vuln", "osv", "completed", f.now),
+			`[{"id":"GHSA-1234","severity":"HIGH"}]`, 0, 1, 0, 0, false)
+		mustExec(t, f.db, `UPDATE vuln_results SET package_name = $2, package_version = '' WHERE id = $1`, id, d)
+		names[id] = name
+	}
+
+	for name, d := range map[string]string{
+		"tagged": digest("1"), "moved": digest("2"), "tag trashed": digest("3"),
+		"platform": digest("4"), "old platform": digest("5"), "shared platform": digest("6"), "platform of a trashed index": digest("7"),
+	} {
+		manifest(d)
+		scan(name, repoID, d)
+	}
+	// Not a docker repository: a digest-like path is no image.
+	scan("npm", npmID, digest("9"))
+
+	manifest(digest("a"), digest("4"), digest("6"))
+	manifest(digest("b"), digest("5"), digest("6"))
+	manifest(digest("c"), digest("7"))
+	tag("1.0", digest("1"))
+	tag("old", digest("3"))
+	mustExec(t, f.db, `UPDATE docker_tags SET deleted_at = now() WHERE name = 'old'`)
+	tag("multi", digest("a"))
+	tag("gone", digest("c"))
+	mustExec(t, f.db, `UPDATE docker_manifests SET deleted_at = now() WHERE digest = $1`, digest("c"))
+
+	untagged := []string{"moved", "old platform", "platform of a trashed index", "tag trashed"}
+	tagged := []string{"npm", "platform", "shared platform", "tagged"}
+	yes, no := true, false
+
+	for _, tc := range []struct {
+		name   string
+		filter *bool
+		want   []string
+	}{
+		{"any", nil, slices.Sorted(slices.Values(slices.Concat(untagged, tagged)))},
+		{"untagged only", &yes, untagged},
+		{"tagged only", &no, tagged},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			filter := models.FindingFilter{Scope: models.FindingScope{All: true}, Untagged: tc.filter}
+			for _, repo := range []string{"docker-main", "npm-digest"} {
+				filter.Repo = repo
+
+				var got, want []string
+
+				for _, fd := range listAll(t, f, models.FindingListParams{FindingFilter: filter}).Findings {
+					got = append(got, names[fd.ID])
+					if flagged := slices.Contains(untagged, names[fd.ID]); fd.Untagged != flagged {
+						t.Errorf("%s: Untagged = %t, want %t", names[fd.ID], fd.Untagged, flagged)
+					}
+				}
+
+				slices.Sort(got)
+
+				for _, n := range tc.want {
+					if (n == "npm") == (repo == "npm-digest") {
+						want = append(want, n)
+					}
+				}
+
+				if !slices.Equal(got, want) {
+					t.Errorf("%s: findings = %v, want %v", repo, got, want)
+				}
+
+				s, err := f.pg.SecurityFindingsSummary(context.Background(), filter)
+				if err != nil {
+					t.Fatalf("summary: %v", err)
+				}
+
+				wantUntagged := len(untagged)
+				if repo == "npm-digest" {
+					wantUntagged = 0
+				}
+
+				if v := s.ByType["vuln"]; v.Total != len(want) || v.High != len(want) || v.Untagged != wantUntagged {
+					t.Errorf("%s: summary = %+v, want total %d, untagged %d", repo, v, len(want), wantUntagged)
+				}
+			}
+		})
+	}
+}
+
 // The text filter matches the image name and tag a finding is shown with, and
 // only those: not a deleted tag, nor a tag of the same digest elsewhere.
 func TestSecurityFindings_SearchMatchesTheImageTag(t *testing.T) {

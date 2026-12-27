@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 6ed58331bd2844a667763202bb68cb1e106480ed7832cd32bd6c6c17b36c56f8 -->
+<!-- English source sha256: 71b4ad60e1b2bbb5f99759e48d1e91863c3ca5796bac75033705c8abfd75f417 -->
 
 # 安全问题汇总
 
@@ -71,6 +71,7 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 - `title`、`scanner`、`status`、`quarantined`、`scanned_at`
 - `vex_status`,设置时出现
 - `metadata_only`:代理缓存的版本只有元数据文件时为 `true`([见下](#仅元数据的版本与缓存来源));其他类型始终为 `false`
+- `untagged`:没有标签指向的 Docker 镜像的发现项为 `true`([见下](#无标签镜像));其他格式始终为 `false`
 
 字段说明:
 
@@ -101,6 +102,14 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 
 加上 `metadata_only=true` 只列出仅元数据版本的发现项,`metadata_only=false` 则排除它们。导出和 `GET /api/v1/vuln/scans` 接受同一个参数。收件箱里有对应的"缓存内容"筛选器,并显示"仅元数据"徽标。
 
+## 无标签镜像
+
+标签被再次推送或删除后,它原来指向的镜像会留在仓库中,直到[清理](../repositories/cleanup-and-quotas.md)将其移除,客户端仍可通过摘要拉取它。它的发现项仍会列出,并带有 `untagged: true`。只要有标签指向某个多平台镜像,它的各平台镜像就算作有标签。
+
+加上 `untagged=false` 可排除这些发现项,`untagged=true` 则只列出它们。该参数适用于列表、汇总和导出。不带它时,API 两者都返回。
+
+收件箱默认在列表、严重程度卡片和导出中排除无标签镜像,仪表盘的数字也是如此。卡片下方的一行文字会说明隐藏了多少条发现项。如果你按摘要部署镜像,请在"镜像标签"筛选器中选择"有标签和无标签的镜像":正在使用的镜像可能没有标签。收件箱用"无标签"徽标标记这些发现项。
+
 ## 仅元数据的版本与缓存来源
 
 代理仓库的 OSV 重新匹配基于代理已缓存的文件。Maven 代理可能只缓存了某个版本的 `.pom`,例如构建只解析了父 POM 或 BOM,或者依赖解析器只读取了描述文件而从未获取 jar。这类版本的发现项来自描述文件:存在漏洞的代码可能从未被下载。这些发现项带有 `metadata_only: true`(有 jar 或 `.pom` 之外任何文件的版本为 `false`)。该标志跟随缓存:jar 到达后,下一次重新匹配会清除它。目前只有 Maven 版本可能是仅元数据的;完全没有 jar 的父 POM 或 BOM 也会被标记。
@@ -113,15 +122,15 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 
 ## 汇总
 
-`GET /api/v1/security/findings/summary`(可选的 `repo` 和 `project`)返回:
+`GET /api/v1/security/findings/summary`(可选的 `repo`、`project` 和 `untagged`)返回:
 
 ```json
 {
   "by_type": {
-    "vuln":    {"total": 9, "critical": 1, "high": 2, "medium": 3, "low": 3, "quarantined": 4},
-    "license": {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "quarantined": 0},
-    "secret":  {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "quarantined": 0},
-    "ai":      {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "quarantined": 0}
+    "vuln":    {"total": 9, "critical": 1, "high": 2, "medium": 3, "low": 3, "quarantined": 4, "untagged": 2},
+    "license": {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "quarantined": 0, "untagged": 0},
+    "secret":  {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "quarantined": 0, "untagged": 0},
+    "ai":      {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "quarantined": 0, "untagged": 0}
   },
   "scanned_repositories": 5,
   "total_repositories": 7,
@@ -129,15 +138,15 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 }
 ```
 
-按类型,`critical`、`high`、`medium` 和 `low` 按最严重程度统计发现项,所以它们加起来等于 `total`;`quarantined` 统计带隔离标记的发现项。每种类型都会出现,零值也会出现。
+按类型,`critical`、`high`、`medium` 和 `low` 按最严重程度统计发现项,所以它们加起来等于 `total`;`quarantined` 统计带隔离标记的发现项。`untagged` 统计[无标签镜像](#无标签镜像)的发现项,即使 `untagged` 筛选器已把它们排除在其他数字之外。每种类型都会出现,零值也会出现。
 
 `total_repositories` 统计范围内存有制品的仓库,不包括组合仓库和空仓库。当某个仓库的至少一个制品完成(也包括部分完成)过一次漏洞、许可证、机密或 AI 扫描时,该仓库就是**已扫描**;其余的是**未扫描**。`last_scan_at` 是最后一次此类扫描完成的时间,或 `null`。
 
 ## 导出
 
-`GET /api/v1/security/findings/export?format=csv|json|vex` 接受列表的筛选器(`type`、`repo`、`project`、`severity`、`status`、`q`;`limit` 和 `cursor` 被忽略)以及相同的范围。响应为附件。默认格式是 `json`;其他任何值都是 `400 validation_failed`。
+`GET /api/v1/security/findings/export?format=csv|json|vex` 接受列表的筛选器(`type`、`repo`、`project`、`severity`、`status`、`q`、`metadata_only`、`untagged` 等;`limit` 和 `cursor` 被忽略)以及相同的范围。响应为附件。默认格式是 `json`;其他任何值都是 `400 validation_failed`。
 
-- **csv** 每条发现项一行,列为 `type, repository, format, package_name, package_version, artifact_id, severity, critical, high, medium, low, title, scanner, status, quarantined, vex_status, scanned_at, id`,其后是 `kev_count, max_epss, priority, metadata_only`。以 `=`、`+`、`-`、`@`、制表符或回车开头的单元格会加上 `'` 前缀,这样电子表格不会对它求值。
+- **csv** 每条发现项一行,列为 `type, repository, format, package_name, package_version, artifact_id, severity, critical, high, medium, low, title, scanner, status, quarantined, vex_status, scanned_at, id`,其后是 `kev_count, max_epss, priority, metadata_only, untagged`。以 `=`、`+`、`-`、`@`、制表符或回车开头的单元格会加上 `'` 前缀,这样电子表格不会对它求值。
 - **json** 是 `{"findings": [...], "truncated": false}`,包含列表的发现项对象。
 - **vex** 是 **漏洞**发现项的 CycloneDX VEX 文档:每个选中制品的漏洞及其 VEX 决策。`type` 筛选器被强制为 `vuln`。筛选器挑选制品,而每个制品的文档包含它的全部漏洞。出现在多个仓库中的软件包(相同的 package URL)只列出一次。
 

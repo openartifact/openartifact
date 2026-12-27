@@ -81,6 +81,7 @@ function seedFindings(files: DemoFile[]): DemoStoredFinding[] {
       scanned_at: file?.scanned_at ?? ago(1),
       quarantined: f.status === 'quarantined',
       metadata_only: false,
+      untagged: false,
     }
   })
 }

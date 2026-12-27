@@ -175,7 +175,7 @@ describe('security api', () => {
 
   it('reads the findings summary for an optional repository', async () => {
     spy = spyOn(globalThis, 'fetch').mockImplementation(async () => json({}))
-    await getFindingsSummary('r 1')
+    await getFindingsSummary({ repo: 'r 1' })
     expect(lastUrl()).toBe('/api/v1/security/findings/summary?repo=r+1')
     await getFindingsSummary()
     expect(lastUrl()).toBe('/api/v1/security/findings/summary')

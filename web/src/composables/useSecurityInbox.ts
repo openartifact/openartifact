@@ -18,6 +18,8 @@ import {
   stripPatch,
   toFindingFilters,
   toFindingRow,
+  summaryTotals,
+  untaggedParam,
   type InboxFilters,
   type SeverityFilter,
 } from '../lib/securityFindings'
@@ -29,7 +31,7 @@ export const INBOX_PAGE_LIMIT = 25
 
 /**
  * The security inbox: URL-bound filters and the cursor-paged findings list, the
- * summary strip (which follows the repository filter only and sets filters when
+ * summary strip (which follows the repository and tag filters only and sets filters when
  * clicked), the scanner health (administrators), and the all-clear / forbidden
  * decisions that tell an empty scope from an empty filter result.
  */
@@ -57,7 +59,7 @@ export function useSecurityInbox() {
 
   const filters = computed(() => list.filters.value as InboxFilters)
 
-  // ─── Summary: follows the repository filter only ──────────────────────────
+  // ─── Summary: follows the repository and tag filters only ──────────────────────────
 
   const summary = ref<SecuritySummary | null>(null)
   const summaryError = ref('')
@@ -66,7 +68,7 @@ export function useSecurityInbox() {
   async function loadSummary(): Promise<void> {
     const seq = ++summarySeq
     try {
-      const result = await getFindingsSummary(filters.value.repo || undefined)
+      const result = await getFindingsSummary({ repo: filters.value.repo || undefined, untagged: untaggedParam(filters.value.tags) })
       if (seq !== summarySeq) return
       summary.value = result
       summaryError.value = ''
@@ -77,7 +79,12 @@ export function useSecurityInbox() {
     }
   }
 
-  watch(() => filters.value.repo, () => void loadSummary(), { immediate: true })
+  /** Findings of untagged images the tag filter leaves out of the cards and the list, of the selected type. */
+  const hiddenUntagged = computed(() =>
+    summary.value && filters.value.tags === 'tagged' ? summaryTotals(summary.value, filters.value.type).untagged : 0,
+  )
+
+  watch(() => [filters.value.repo, filters.value.tags], () => void loadSummary(), { immediate: true })
 
   // ─── Health (administrators): scanner readiness, backlog, AI switch ───────
 
@@ -120,7 +127,7 @@ export function useSecurityInbox() {
   /** Scope has nothing to triage: the list is empty, no filter narrows it, and the summary agrees. */
   const allClear = computed(() => {
     if (list.loading.value || list.error.value || list.rows.value.length > 0) return false
-    if (hasNarrowingFilters(filters.value)) return false
+    if (hasNarrowingFilters(filters.value) || hiddenUntagged.value > 0) return false
     const s = summary.value
     if (!s) return false
     return s.scanned_repositories > 0 && (filters.value.type === 'all' ? Object.values(s.by_type) : [s.by_type[filters.value.type]]).every((x) => x.total === 0)
@@ -153,6 +160,7 @@ export function useSecurityInbox() {
     forbidden,
     summary,
     summaryError,
+    hiddenUntagged,
     health,
     vexLabels,
     allClear,

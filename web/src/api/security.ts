@@ -280,6 +280,8 @@ export interface FindingFilters {
   priority?: Exclude<ExploitPriority, 'none'>
   /** `true`: only findings of proxy versions cached as metadata files only; `false`: only the others. */
   metadata_only?: boolean
+  /** `true`: only findings of Docker images no tag points to; `false`: only the others. */
+  untagged?: boolean
 }
 
 interface FindingsPage {
@@ -298,9 +300,9 @@ export async function listFindings(params: FindingFilters & { limit?: number; cu
   return { findings: res.findings ?? [], has_more: res.has_more ?? false, next_cursor: res.next_cursor }
 }
 
-/** Counts per type and severity; follows the repository filter only. */
-export function getFindingsSummary(repo?: string): Promise<SecuritySummary> {
-  return request<SecuritySummary>(`/api/v1/security/findings/summary${queryString({ repo })}`)
+/** Counts per type and severity; follows the repository and the untagged filter only. */
+export function getFindingsSummary(filters: Pick<FindingFilters, 'repo' | 'untagged'> = {}): Promise<SecuritySummary> {
+  return request<SecuritySummary>(`/api/v1/security/findings/summary${queryString({ ...filters })}`)
 }
 
 /** State of the KEV and EPSS feeds and the EPSS score from which a finding has priority `epss`. */

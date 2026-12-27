@@ -743,6 +743,7 @@ Vulnerability, license, secret and AI findings across repositories, worst first:
 | `sort` | query | string | no | Order: `severity` (default: highest severity, newest scan, id) or `priority` (exploit rank first: findings with a vulnerability in the CISA KEV catalog, then those whose highest EPSS score reaches the configured threshold, then by severity; same tie-breakers). A cursor only works under the sort it was issued for (400 otherwise). One of: `severity`, `priority`. Default: `severity`. |
 | `kev` | query | boolean | no | `true`: only findings with at least one vulnerability in the CISA KEV catalog; `false`: only those without. Only vulnerability findings can be in KEV: the other types have `kev_count` 0, so `kev=true` drops them. |
 | `metadata_only` | query | boolean | no | `true`: only findings of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others. |
+| `untagged` | query | boolean | no | `true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged. |
 | `epss_min` | query | number | no | Only findings whose highest EPSS score (`max_epss`) is at least this value. Findings without a score, including every non-vulnerability finding, are dropped. Minimum: 0. Maximum: 1. |
 | `priority` | query | string | no | Only findings whose `priority` is exactly this one. `kev` and `epss` can only match vulnerability findings; the severity priorities match the findings of every type whose highest severity it is and that are neither in KEV nor at the EPSS threshold. One of: `kev`, `epss`, `critical`, `high`, `medium`, `low`. |
 | `limit` | query | integer | no | Page size, default 50. Minimum: 1. Maximum: 200. |
@@ -783,6 +784,7 @@ Every finding the list's filters select (no paging), as CSV, JSON or a CycloneDX
 | `sort` | query | string | no | Order: `severity` (default: highest severity, newest scan, id) or `priority` (exploit rank first: findings with a vulnerability in the CISA KEV catalog, then those whose highest EPSS score reaches the configured threshold, then by severity; same tie-breakers). A cursor only works under the sort it was issued for (400 otherwise). One of: `severity`, `priority`. Default: `severity`. |
 | `kev` | query | boolean | no | `true`: only findings with at least one vulnerability in the CISA KEV catalog; `false`: only those without. Only vulnerability findings can be in KEV: the other types have `kev_count` 0, so `kev=true` drops them. |
 | `metadata_only` | query | boolean | no | `true`: only findings of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others. |
+| `untagged` | query | boolean | no | `true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged. |
 | `epss_min` | query | number | no | Only findings whose highest EPSS score (`max_epss`) is at least this value. Findings without a score, including every non-vulnerability finding, are dropped. Minimum: 0. Maximum: 1. |
 | `priority` | query | string | no | Only findings whose `priority` is exactly this one. `kev` and `epss` can only match vulnerability findings; the severity priorities match the findings of every type whose highest severity it is and that are neither in KEV nor at the EPSS threshold. One of: `kev`, `epss`, `critical`, `high`, `medium`, `low`. |
 | `format` | query | string | no | `csv`, `json` (default) or `vex` (CycloneDX VEX of the vulnerability findings). One of: `csv`, `json`, `vex`. Default: `json`. |
@@ -807,6 +809,7 @@ Findings per type (total, by highest severity, quarantined) and how many of the 
 |---|---|---|---|---|
 | `repo` | query | string | no | Only the findings of this repository (by name). |
 | `project` | query | string | no | Only the findings of the repositories of this project (by name). |
+| `untagged` | query | boolean | no | `true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged. The `untagged` count of each type stays the same. |
 
 **Responses**
 

@@ -295,5 +295,13 @@
   "security.filter.cacheOnly": "메타데이터만",
   "security.filter.cacheHide": "메타데이터 전용 숨기기",
   "security.metadataOnly.badge": "메타데이터만",
-  "security.metadataOnly.title": "프록시가 이 버전의 메타데이터(.pom, jar 없음)만 캐시했습니다. 이 결과는 디스크립터에서 나온 것이므로 취약한 코드는 다운로드된 적이 없을 수 있습니다."
+  "security.metadataOnly.title": "프록시가 이 버전의 메타데이터(.pom, jar 없음)만 캐시했습니다. 이 결과는 디스크립터에서 나온 것이므로 취약한 코드는 다운로드된 적이 없을 수 있습니다.",
+  "security.filter.tags": "이미지 태그",
+  "security.filter.tagsTagged": "태그 없는 이미지 숨기기",
+  "security.filter.tagsAll": "태그 있는 이미지와 없는 이미지",
+  "security.filter.tagsUntagged": "태그 없는 이미지만",
+  "security.untagged.badge": "태그 없음",
+  "security.untagged.title": "이 이미지를 가리키는 태그가 더 이상 없습니다. 태그가 이동되었거나 삭제되었습니다. 이미지는 여전히 다이제스트로 가져올 수 있습니다.",
+  "security.untagged.show": "표시",
+  "security.untagged.hidden_other": "태그 없는 이미지의 결과 {n}개가 숨겨져 있으며 집계에 포함되지 않습니다."
 }

@@ -154,7 +154,7 @@ func (h *SecurityHandler) findingScope(w http.ResponseWriter, r *http.Request) (
 	return models.FindingScope{ProjectIDs: ids}, true
 }
 
-// securityFilter reads ?repo and ?project; it returns the message of the first
+// securityFilter reads ?repo, ?project and ?untagged; it returns the message of the first
 // invalid value, or "".
 func securityFilter(r *http.Request, scope models.FindingScope) (models.FindingFilter, string) {
 	q := r.URL.Query()
@@ -166,6 +166,11 @@ func securityFilter(r *http.Request, scope models.FindingScope) (models.FindingF
 
 	if len(f.Project) > maxNameLen {
 		return f, "project is too long"
+	}
+
+	var ok bool
+	if f.Untagged, ok = optionalBoolParam(q, "untagged"); !ok {
+		return f, "untagged must be true or false"
 	}
 
 	return f, ""
@@ -367,7 +372,7 @@ func (h *SecurityHandler) handleList(w http.ResponseWriter, r *http.Request) {
 }
 
 // handleSummary counts findings per type and the scanned repositories of the
-// caller's scope, optionally narrowed by ?repo and ?project.
+// caller's scope, optionally narrowed by ?repo, ?project and ?untagged.
 func (h *SecurityHandler) handleSummary(w http.ResponseWriter, r *http.Request) {
 	scope, ok := h.findingScope(w, r)
 	if !ok {
@@ -393,6 +398,7 @@ func (h *SecurityHandler) handleSummary(w http.ResponseWriter, r *http.Request) 
 
 		return responses.SecurityTypeSummaryResponse{
 			Total: v.Total, Critical: v.Critical, High: v.High, Medium: v.Medium, Low: v.Low, Quarantined: v.Quarantined,
+			Untagged: v.Untagged,
 		}
 	}
 
@@ -430,6 +436,7 @@ func (h *SecurityHandler) findingToResponse(f *models.Finding) responses.Securit
 		KEVCount:       f.KEVCount,
 		MaxEPSS:        f.MaxEPSS,
 		MetadataOnly:   f.MetadataOnly,
+		Untagged:       f.Untagged,
 		Priority:       string(exploit.RowPriority(f.KEVCount, f.MaxEPSS, f.SeverityRank, h.exploit.Threshold())),
 		ScannedAt:      formatTime(f.ScannedAt),
 	}

@@ -26,6 +26,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <StatusBadge :label="tDynamic(`security.status.${quarantined ? 'quarantined' : finding.status}`)" :variant="statusVariant(quarantined ? 'quarantined' : finding.status)" />
         <VexStatusBadge v-if="finding.vex_status" :status="finding.vex_status" />
         <MetadataOnlyBadge v-if="finding.metadata_only" />
+        <UntaggedBadge v-if="finding.untagged" />
       </div>
 
       <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
@@ -113,6 +114,7 @@ import FindingLicenseDetail from './FindingLicenseDetail.vue'
 import FindingSecretDetail from './FindingSecretDetail.vue'
 import KevBadge from './KevBadge.vue'
 import MetadataOnlyBadge from './MetadataOnlyBadge.vue'
+import UntaggedBadge from './UntaggedBadge.vue'
 import PriorityBadge from './PriorityBadge.vue'
 import {
   deleteSecretScan,

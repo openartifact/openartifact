@@ -1110,6 +1110,7 @@ func (p *VulnStore) ListSecurityFindings(ctx context.Context, params models.Find
 		Kev:           params.KEV,
 		EpssMin:       params.EPSSMin,
 		MetadataOnly:  params.MetadataOnly,
+		Untagged:      params.Untagged,
 		// The cursor parameters are cast even when unused; a placeholder keeps the uuid cast valid.
 		AfterID: "00000000-0000-0000-0000-000000000000",
 		AfterAt: noScanTime,
@@ -1230,6 +1231,7 @@ func findingFromRow(r dbsqlc.ListSecurityFindingsRow) *models.Finding {
 		KEVCount:       int(r.KevCount),
 		MaxEPSS:        r.MaxEpss,
 		MetadataOnly:   r.MetadataOnly,
+		Untagged:       r.Untagged,
 		SortRank:       int(r.SortRank),
 		Title:          r.Title,
 		ScannedAt:      r.ScannedAt,
@@ -1240,6 +1242,7 @@ func findingFromRow(r dbsqlc.ListSecurityFindingsRow) *models.Finding {
 // how many of its repositories were scanned.
 func (p *VulnStore) SecurityFindingsSummary(ctx context.Context, f models.FindingFilter) (*models.FindingsSummary, error) {
 	rows, err := p.q.SecurityFindingsSummary(ctx, dbsqlc.SecurityFindingsSummaryParams{
+		Untagged:      f.Untagged,
 		ScopeAll:      f.Scope.All,
 		ScopeProjects: scopeProjects(f.Scope),
 		Repo:          optionalText(f.Repo),
@@ -1258,7 +1261,7 @@ func (p *VulnStore) SecurityFindingsSummary(ctx context.Context, f models.Findin
 	for _, r := range rows {
 		out.ByType[r.Kind] = models.FindingTypeSummary{
 			Total: int(r.Total), Critical: int(r.Critical), High: int(r.High),
-			Medium: int(r.Medium), Low: int(r.Low), Quarantined: int(r.Quarantined),
+			Medium: int(r.Medium), Low: int(r.Low), Quarantined: int(r.Quarantined), Untagged: int(r.Untagged),
 		}
 	}
 
