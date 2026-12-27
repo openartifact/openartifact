@@ -143,15 +143,21 @@ func (p *RepositoryStore) UpdateRepository(ctx context.Context, repo *models.Rep
 	defer p.authCache.invalidate()
 
 	return p.inTx(ctx, func(tx *sql.Tx) error {
-		return updateRepositoryRow(ctx, tx, repo, rowWrites{project: true, upstreamProxy: true})
+		err := updateRepositoryRow(ctx, tx, repo, rowWrites{project: true, upstreamProxy: true, allowFullUnpublish: true})
+		if errors.Is(err, ErrRepositoryNotFound) {
+			return nil // a missing or trashed repository is left alone
+		}
+
+		return err
 	})
 }
 
 // rowWrites names the repository columns updateRepositoryRow writes besides
 // the settings every update carries.
 type rowWrites struct {
-	project       bool // project_id
-	upstreamProxy bool // upstream_proxy_mode, _url, _username, _password_enc
+	project            bool // project_id
+	upstreamProxy      bool // upstream_proxy_mode, _url, _username, _password_enc
+	allowFullUnpublish bool // allow_full_unpublish
 }
 
 // updateRepositoryRow writes the settings of repo. When the upstream URL,
@@ -171,8 +177,11 @@ type rowWrites struct {
 // nothing.
 //
 // The columns in rowWrites are written only when their flag is set: a settings
-// update from a stale snapshot must not revert a concurrent project transfer or
-// a concurrent change of the upstream proxy (routing and credentials).
+// update from a stale snapshot must not revert a concurrent project transfer, a
+// concurrent change of the upstream proxy (routing and credentials) or of
+// allow_full_unpublish.
+//
+// A missing or trashed repository is ErrRepositoryNotFound.
 func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repository, w rowWrites) error {
 	var upstreamChanged bool
 
@@ -190,14 +199,14 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 		repo.UpstreamURLs,
 	).Scan(&upstreamChanged)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return ErrRepositoryNotFound
 	}
 
 	if err != nil {
 		return fmt.Errorf("failed to lock repository: %w", err)
 	}
 
-	// The proxy columns are read back: when they were not written, repo gets
+	// These columns are read back: when they were not written, repo gets
 	// the stored ones, so the caller answers with what the row holds.
 	if err := tx.QueryRowContext(
 		ctx,
@@ -207,12 +216,14 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 			immutable_releases = $13, presign_downloads = $15, merge_proxy_versions = $16, sign_packages = $17, updated_at = now(),
 			min_age_hours = $18, curation_mode = $19, honour_quay_expiry = $21, retain_cached_files = $22,
 			skip_metadata_only_findings = $23, upstream_urls = COALESCE($29::text[], '{}'),
+			allow_full_unpublish = CASE WHEN $31::boolean THEN $30 ELSE allow_full_unpublish END,
 			upstream_proxy_mode = CASE WHEN $28::boolean THEN $24 ELSE upstream_proxy_mode END,
 			upstream_proxy_url = CASE WHEN $28::boolean THEN $25 ELSE upstream_proxy_url END,
 			upstream_proxy_username = CASE WHEN $28::boolean THEN $26 ELSE upstream_proxy_username END,
 			upstream_proxy_password_enc = CASE WHEN $28::boolean THEN $27 ELSE upstream_proxy_password_enc END
 			WHERE id = $14 AND deleted_at IS NULL
-			RETURNING upstream_proxy_mode, upstream_proxy_url, upstream_proxy_username, upstream_proxy_password_enc`,
+			RETURNING upstream_proxy_mode, upstream_proxy_url, upstream_proxy_username, upstream_proxy_password_enc,
+				allow_full_unpublish`,
 		repo.Description,
 		repo.Public,
 		repo.RepoType,
@@ -242,7 +253,10 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 		repo.UpstreamProxyPasswordEnc,
 		w.upstreamProxy,
 		repo.UpstreamURLs,
-	).Scan(&repo.UpstreamProxyMode, &repo.UpstreamProxyURL, &repo.UpstreamProxyUsername, &repo.UpstreamProxyPasswordEnc); err != nil {
+		repo.AllowFullUnpublish,
+		w.allowFullUnpublish,
+	).Scan(&repo.UpstreamProxyMode, &repo.UpstreamProxyURL, &repo.UpstreamProxyUsername, &repo.UpstreamProxyPasswordEnc,
+		&repo.AllowFullUnpublish); err != nil {
 		return fmt.Errorf("failed to update repository: %w", err)
 	}
 

@@ -373,6 +373,72 @@ func TestRepositoryListPagesThroughEveryRepository(t *testing.T) {
 	}
 }
 
+// An exported hosted npm repository keeps allow_full_unpublish when applied
+// to another server.
+func TestRepositoryAllowFullUnpublishRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	env, fake := newRepoFake(t, func(req repoFakeReq) (int, any) {
+		switch {
+		case req.Method == http.MethodGet && req.Path == "/api/v1/repositories":
+			return http.StatusOK, map[string]any{"total": 1, "repositories": []any{map[string]any{
+				"id": "id-npm", "name": "npm-local", "format": "npm", "repo_type": "hosted", "allow_full_unpublish": true,
+			}}}
+		case req.Method == http.MethodPost:
+			return http.StatusCreated, map[string]any{"id": "new"}
+		}
+
+		if status, resp, ok := repoSubAnswer(req); ok {
+			return status, resp
+		}
+
+		return repoNotFound(req)
+	})
+
+	lives, err := NewRepositoryKind().List(context.Background(), env)
+	if err != nil || len(lives) != 1 {
+		t.Fatalf("list: %v %v", lives, err)
+	}
+
+	spec := Omit(lives[0].Spec, repoFieldQuota, repoFieldCleanup, repoFieldCuration)
+	if _, err := NewRepositoryKind().Create(context.Background(), env, &Object{Name: "npm-local", Spec: spec}); err != nil {
+		t.Fatalf("create: %v", err)
+	}
+
+	sent := fake.mutations()
+	if len(sent) != 1 || sent[0].Body["allow_full_unpublish"] != true {
+		t.Fatalf("create requests = %+v, want allow_full_unpublish true", sent)
+	}
+}
+
+// A flag that does not apply to the repository can be written as false: the
+// server never reports it, and that is not a change.
+func TestRepositoryInapplicableFalseFlagIsNoChange(t *testing.T) {
+	t.Parallel()
+
+	raw := &repoAPI{Name: "files", Format: "raw", RepoType: "hosted"}
+	npm := &repoAPI{Name: "npm-local", Format: "npm", RepoType: "hosted", AllowFullUnpublish: true}
+
+	for _, tt := range []struct {
+		name string
+		live *repoAPI
+		want map[string]any
+		n    int
+	}{
+		{"false on raw", raw, map[string]any{"allow_full_unpublish": false, "sign_packages": false, "honour_quay_expiry": false}, 0},
+		{"true on raw", raw, map[string]any{"allow_full_unpublish": true}, 1},
+		{"false on npm that allows it", npm, map[string]any{"allow_full_unpublish": false}, 1},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := diffSpec(NewRepositoryKind().Schema(), tt.want, tt.live.spec(), nil, false).Changes; len(got) != tt.n {
+				t.Errorf("changes = %+v, want %d", got, tt.n)
+			}
+		})
+	}
+}
+
 func TestRepositoryCreate(t *testing.T) {
 	t.Parallel()
 
@@ -865,6 +931,22 @@ func TestRepositoryValidate(t *testing.T) {
 		{
 			name: "honour_quay_expiry on hosted docker",
 			obj:  &Object{Name: "r", Spec: map[string]any{"format": "docker", "honour_quay_expiry": true}},
+		},
+		{
+			name:    "allow_full_unpublish on hosted raw",
+			obj:     &Object{Name: "r", Spec: map[string]any{"format": "raw", "allow_full_unpublish": true}},
+			wantErr: "allow_full_unpublish is only valid for hosted npm",
+		},
+		{
+			name: "allow_full_unpublish on an npm group",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "npm", "repo_type": "group", "member_repos": []any{"a"}, "allow_full_unpublish": true,
+			}},
+			wantErr: "allow_full_unpublish is only valid for hosted npm",
+		},
+		{
+			name: "allow_full_unpublish on hosted npm",
+			obj:  &Object{Name: "r", Spec: map[string]any{"format": "npm", "allow_full_unpublish": true}},
 		},
 		{
 			name: "retain_cached_files on an npm proxy",

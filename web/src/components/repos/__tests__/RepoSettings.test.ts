@@ -204,6 +204,24 @@ describe('RepoSettings: saving', () => {
     expect(writes(calls)[0].body).toMatchObject({ honour_quay_expiry: true })
   })
 
+  it('shows and sends allow_full_unpublish only for a hosted npm repository', async () => {
+    const calls = serve((c) => (c.method === 'PATCH' ? json(repo()) : undefined))
+    const w = await mountSettings(repo({ format: 'npm', allow_full_unpublish: false }))
+    await w.find('[data-row="policies"] input[type="checkbox"]').setValue(true)
+    await save(w)
+    expect(writes(calls)[0].body).toMatchObject({ allow_full_unpublish: true })
+
+    const on = await mountSettings(repo({ format: 'npm', allow_full_unpublish: true }))
+    await on.find('#rl-description').setValue('new')
+    await save(on)
+    expect(writes(calls)[1].body).not.toHaveProperty('allow_full_unpublish')
+
+    for (const other of [repo({ format: 'raw' }), repo({ format: 'npm', repo_type: 'proxy', upstream_url: 'https://registry.example.org' })]) {
+      const wo = await mountSettings(other)
+      expect(wo.text()).not.toContain('Allow unpublishing at any age')
+    }
+  })
+
   it('sends retain_cached_files only for a raw proxy repository', async () => {
     const calls = serve((c) => (c.method === 'PATCH' ? json(repo()) : undefined))
     const rawProxy = repo({ format: 'raw', repo_type: 'proxy', upstream_url: 'https://dl.example.org', retain_cached_files: false })

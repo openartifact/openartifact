@@ -594,6 +594,8 @@ const errRetainCachedFilesRaw = "retain_cached_files is only valid for raw proxy
 
 const errSkipMetadataOnlyProxy = "skip_metadata_only_findings is only valid for proxy repositories"
 
+const errAllowFullUnpublishNPM = "allow_full_unpublish is only valid for hosted npm repositories"
+
 const errSignPackagesRPMOnly = "sign_packages is only valid for hosted rpm repositories"
 
 const errMergeProxyVersionsAdmin = "only an administrator can change merge_proxy_versions"
@@ -884,6 +886,8 @@ type createRepositoryBody struct {
 	SignPackages bool `json:"sign_packages"`
 	// HonourQuayExpiry (hosted docker only) deletes images carrying quay.expires-after.
 	HonourQuayExpiry bool `json:"honour_quay_expiry"`
+	// AllowFullUnpublish (hosted npm only) lifts the 72-hour unpublish limit.
+	AllowFullUnpublish bool `json:"allow_full_unpublish"`
 	// RetainCachedFiles (raw proxy only) keeps every cached file for good.
 	RetainCachedFiles bool `json:"retain_cached_files"`
 	// SkipMetadataOnlyFindings (proxy only) records no vulnerability finding for a
@@ -1012,6 +1016,11 @@ func (h *RepositoriesHandler) createRepository(
 		return
 	}
 
+	if body.AllowFullUnpublish && !allowsFullUnpublish(repoType, body.Format) {
+		writeError(w, http.StatusBadRequest, "validation_failed", errAllowFullUnpublishNPM)
+		return
+	}
+
 	if msg := honourQuayExpiryError(body.HonourQuayExpiry, repoType, body.Format, body.ImmutableReleases); msg != "" {
 		writeError(w, http.StatusBadRequest, "validation_failed", msg)
 		return
@@ -1071,6 +1080,7 @@ func (h *RepositoriesHandler) createRepository(
 		MergeProxyVersions:       body.MergeProxyVersions,
 		SignPackages:             body.SignPackages,
 		HonourQuayExpiry:         body.HonourQuayExpiry,
+		AllowFullUnpublish:       body.AllowFullUnpublish,
 		RetainCachedFiles:        body.RetainCachedFiles,
 		SkipMetadataOnlyFindings: body.SkipMetadataOnlyFindings,
 	}
@@ -1312,6 +1322,8 @@ type updateRepositoryBody struct {
 	MergeProxyVersions *bool `json:"merge_proxy_versions"`
 	SignPackages       *bool `json:"sign_packages"`
 	HonourQuayExpiry   *bool `json:"honour_quay_expiry"`
+	// AllowFullUnpublish: hosted npm only.
+	AllowFullUnpublish *bool `json:"allow_full_unpublish"`
 	// RetainCachedFiles (raw proxy only): cached files are never refetched,
 	// dropped or evicted.
 	RetainCachedFiles *bool `json:"retain_cached_files"`
@@ -1370,6 +1382,7 @@ func (b *updateRepositoryBody) changedFields() []string {
 		{"merged proxy versions", b.MergeProxyVersions != nil},
 		{"package signing", b.SignPackages != nil},
 		{"quay expiry", b.HonourQuayExpiry != nil},
+		{"full unpublish", b.AllowFullUnpublish != nil},
 		{"retain cached files", b.RetainCachedFiles != nil},
 		{"skip metadata-only findings", b.SkipMetadataOnlyFindings != nil},
 	} {
@@ -1475,6 +1488,15 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 
 	if body.ImmutableReleases != nil {
 		repo.ImmutableReleases = *body.ImmutableReleases
+	}
+
+	if body.AllowFullUnpublish != nil {
+		if *body.AllowFullUnpublish && !allowsFullUnpublish(repo.RepoType, repo.Format) {
+			writeError(w, http.StatusBadRequest, "validation_failed", errAllowFullUnpublishNPM)
+			return
+		}
+
+		repo.AllowFullUnpublish = *body.AllowFullUnpublish
 	}
 
 	if body.HonourQuayExpiry != nil {
@@ -1684,7 +1706,11 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 
 	// Everything is validated before the first write; the project move, the
 	// settings and the member list are then written in one transaction.
-	change := database.RepositorySettingsChange{RematchFindings: rematchFindings, WriteUpstreamProxy: body.upstreamProxy().any()}
+	change := database.RepositorySettingsChange{
+		RematchFindings:         rematchFindings,
+		WriteUpstreamProxy:      body.upstreamProxy().any(),
+		WriteAllowFullUnpublish: body.AllowFullUnpublish != nil,
+	}
 
 	if body.Project != nil {
 		project := h.resolveProject(ctx, w, *body.Project)
@@ -2362,6 +2388,7 @@ func RepositoryToResponse(r *models.Repository) responses.RepositoryResponse {
 		MergeProxyVersions:       r.MergeProxyVersions,
 		SignPackages:             r.SignPackages,
 		HonourQuayExpiry:         r.HonourQuayExpiry,
+		AllowFullUnpublish:       r.AllowFullUnpublish,
 		RetainCachedFiles:        r.RetainCachedFiles,
 		SkipMetadataOnlyFindings: r.SkipMetadataOnlyFindings,
 		Federated:                r.Federated,
@@ -2465,6 +2492,12 @@ func parseIntClamp(s string, defaultVal, minVal, maxVal int) int { //nolint:unpa
 // retain its cached files: only raw proxy repositories can.
 func retainsCachedFiles(repoType, format string) bool {
 	return repoType == repotype.Proxy && format == "raw"
+}
+
+// allowsFullUnpublish reports whether a repository of repoType and format may
+// lift the npm unpublish limit: only hosted npm repositories can.
+func allowsFullUnpublish(repoType, format string) bool {
+	return repoType == repotype.Hosted && format == "npm"
 }
 
 // honourQuayExpiryError returns the validation message for an invalid

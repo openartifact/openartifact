@@ -287,6 +287,8 @@
   "repos.settings.honourQuayExpiryHint": "quay.expires-after アノテーションまたはラベルを持つイメージは、その時刻を過ぎると署名やアテステーションとともに削除されます。イミュータブルリリースとは併用できません。",
   "repos.settings.retainCachedFiles": "キャッシュ済みファイルを永続的に保持",
   "repos.settings.retainCachedFilesHint": "キャッシュ済みのファイルはアップストリームに再確認せずに配信され、アップストリームから削除されても残り、キャッシュのクリーンアップで削除されることもありません。オフにすると通常のキャッシュ期間に戻ります。",
+  "repos.settings.allowFullUnpublish": "経過時間に関係なく公開取り消しを許可",
+  "repos.settings.allowFullUnpublishHint": "npm unpublish で公開から72時間を超えたバージョンも削除できます。不変リリースが有効な場合は引き続き拒否されます。",
   "repos.settings.mergeProxyVersionsAdminOnly": "この設定を変更できるのは管理者のみです。",
   "quota.noneHint": "このリポジトリにはストレージの上限がありません。クォータを設定すると、使用できる容量を制御できます。",
   "quota.unlimited": "無制限",

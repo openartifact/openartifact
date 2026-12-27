@@ -62,6 +62,7 @@
   "rl.policies.mutable": "リリースは変更可",
   "rl.policies.federated": "フェデレーション済み",
   "rl.policies.retained": "キャッシュを保持",
+  "rl.policies.fullUnpublish": "公開取り消し無制限",
   "rl.upstream.default": "フォーマットの既定",
   "rl.upstream.needed": "必須です。続行するには設定してください",
   "rl.upstream.required": "このフォーマットでは必須です。",

@@ -406,6 +406,20 @@ func TestContractRepo(t *testing.T) {
 			calls:   []call{{method: "PATCH", pattern: "/api/v1/repository/{name}", body: m{"honour_quay_expiry": false}}},
 		},
 		{
+			name:    "create with full unpublish",
+			args:    []string{"repo", "create", "r", "--format", "npm", "--allow-full-unpublish"},
+			replies: map[string]reply{"POST /api/v1/repositories": {status: 201, body: one}},
+			calls: []call{{method: "POST", pattern: "/api/v1/repositories", body: m{
+				"name": "r", "format": "npm", "description": "", "public": false, "allow_full_unpublish": true,
+			}}},
+		},
+		{
+			name:    "update full unpublish",
+			args:    []string{"repo", "update", "r", "--allow-full-unpublish=false"},
+			replies: map[string]reply{"PATCH /api/v1/repository/{name}": ok(one)},
+			calls:   []call{{method: "PATCH", pattern: "/api/v1/repository/{name}", body: m{"allow_full_unpublish": false}}},
+		},
+		{
 			name:    "update merge proxy versions",
 			args:    []string{"repo", "update", "g", "--merge-proxy-versions"},
 			replies: map[string]reply{"PATCH /api/v1/repository/{name}": ok(one)},

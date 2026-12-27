@@ -1464,6 +1464,10 @@
           "stats": {
             "$ref": "#/components/schemas/RepositoryStats"
           },
+          "allow_full_unpublish": {
+            "type": "boolean",
+            "description": "Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions."
+          },
           "honour_quay_expiry": {
             "type": "boolean",
             "description": "Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed."
@@ -10447,6 +10451,10 @@
                   "federated": {
                     "type": "boolean",
                     "description": "Enable federation at creation. Only valid for hosted repositories of the formats cargo, docker, go, helm, maven, npm, nuget, pypi and raw (400 otherwise when true)."
+                  },
+                  "allow_full_unpublish": {
+                    "type": "boolean",
+                    "description": "Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions."
                   },
                   "honour_quay_expiry": {
                     "type": "boolean",
@@ -22767,6 +22775,10 @@
                     "type": "boolean",
                     "description": "Enable federation at creation. Only valid for hosted repositories of the formats cargo, docker, go, helm, maven, npm, nuget, pypi and raw (400 otherwise when true)."
                   },
+                  "allow_full_unpublish": {
+                    "type": "boolean",
+                    "description": "Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions."
+                  },
                   "honour_quay_expiry": {
                     "type": "boolean",
                     "description": "Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed."
@@ -24760,6 +24772,10 @@
                   "sign_packages": {
                     "type": "boolean",
                     "description": "Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed."
+                  },
+                  "allow_full_unpublish": {
+                    "type": "boolean",
+                    "description": "Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions."
                   },
                   "honour_quay_expiry": {
                     "type": "boolean",

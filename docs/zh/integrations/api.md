@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: c7ba186fa1c7dafc86919e224f95557f575e928b27a3bf2729fa6e51aede8013 -->
+<!-- English source sha256: 760e0fb95a3bd3f5e8c2a8f897037c2c729419354227f8361648f0e1cbba2e7e -->
 
 # REST API
 
@@ -140,6 +140,7 @@ curl -sS -H "Authorization: Bearer <TOKEN>" "$HOST/api/v1/repositories?limit=10"
 | `merge_proxy_versions` | bool | 仅组合仓库,默认 `false`;仅全局管理员可设(其他人返回 `403`)。默认情况下托管成员占用某个软件包名,同名的代理版本会被隐藏;设为 `true` 则合并它们([语义](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)) |
 | `sign_packages` | bool | 仅托管的 `rpm` 仓库,默认 `false`(其他情况设为 `true` 时返回 `400`)。为 `true` 时,上传的 RPM 会用当前激活的 GPG 密钥签名;已有软件包不会重新签名 |
 | `honour_quay_expiry` | bool | 仅托管的 `docker` 仓库,默认 `false`(其他情况设为 `true` 时返回 `400`,与 `immutable_releases` 组合时也返回 `400`)。为 `true` 时,带 `quay.expires-after` 的镜像会在该时间之后被删除;见 [Quay 镜像过期](../formats/docker.md#quay-镜像过期) |
+| `allow_full_unpublish` | bool | 仅托管的 `npm` 仓库,默认 `false`(其他情况设为 `true` 时返回 `400`)。为 `true` 时,[任意时间的版本都可以撤回](../formats/npm.md#撤回发布与弃用);`immutable_releases` 仍然优先 |
 | `federated` | bool | 仅支持联邦的格式的托管仓库,默认 `false`;仅全局管理员可设。会启动复制日志([联邦](../operations/federation.md));服务端关闭联邦或该仓库不符合条件时返回 `400` |
 
 `DELETE /api/v1/repository/{name}` 要求以仓库名作为确认,可以通过查询参数或 JSON 请求体传入;没有确认时返回 `400 confirmation_required`:

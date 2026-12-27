@@ -97,12 +97,15 @@ func repoCreateCmd(a *app) *cobra.Command {
 	honourQuay := cmd.Flags().Bool("honour-quay-expiry", false,
 		"Hosted docker repositories: delete images once their quay.expires-after time has passed (not with --immutable-releases)")
 
+	fullUnpublish := cmd.Flags().Bool("allow-full-unpublish", false,
+		"Hosted npm repositories: allow unpublishing versions older than 72 hours")
+
 	flagEnum(cmd, "format", hostedFormatNames()...)
 
 	cmd.Run = func(cmd *cobra.Command, args []string) {
 		repoCreate(a.client, args[0], a.outFmt, cmd.Flags().Changed, repoCreateFlags{
 			format: *repoFmt, description: *desc, public: *public, retention: *retention, immutable: *immutable, signPackages: *signPkgs,
-			honourQuay: *honourQuay,
+			honourQuay: *honourQuay, fullUnpublish: *fullUnpublish,
 		})
 	}
 
@@ -112,6 +115,7 @@ func repoCreateCmd(a *app) *cobra.Command {
 type repoCreateFlags struct {
 	format, description, retention              string
 	public, immutable, signPackages, honourQuay bool
+	fullUnpublish                               bool
 }
 
 func repoCreate(client *Client, name, outFmt string, changed func(string) bool, f repoCreateFlags) {
@@ -149,6 +153,10 @@ func repoCreate(client *Client, name, outFmt string, changed func(string) bool, 
 		body["honour_quay_expiry"] = f.honourQuay
 	}
 
+	if changed("allow-full-unpublish") {
+		body["allow_full_unpublish"] = f.fullUnpublish
+	}
+
 	result := sendJSON(client, "POST", "/api/v1/repositories", body, http.StatusCreated)
 
 	if outFmt == "json" {
@@ -172,7 +180,8 @@ func repoShow(client *Client, name, outFmt string) {
 
 	for _, k := range []string{
 		"name", "format", "repo_type", "description", "public", "upstream_url", "upstream_urls", "trash_retention_days",
-		"immutable_releases", "merge_proxy_versions", "deploy_target", "sign_packages", "honour_quay_expiry", "created_at", "updated_at",
+		"immutable_releases", "merge_proxy_versions", "deploy_target", "sign_packages", "honour_quay_expiry",
+		"allow_full_unpublish", "created_at", "updated_at",
 	} {
 		if v, ok := result[k]; ok {
 			_, _ = fmt.Fprintf(w, "%s\t%s\n", k, cell(v))
@@ -228,6 +237,12 @@ func repoUpdateCmd(a *app) *cobra.Command {
 		"Hosted docker repositories: delete images once their quay.expires-after time has passed (--honour-quay-expiry=false to stop)",
 	)
 
+	fullUnpublish := fl.Bool(
+		"allow-full-unpublish",
+		false,
+		"Hosted npm repositories: allow unpublishing versions older than 72 hours (--allow-full-unpublish=false to stop)",
+	)
+
 	flagEnum(cmd, "trash-retention-days", "default", "0", "7", "30")
 
 	cmd.Run = func(cmd *cobra.Command, args []string) {
@@ -271,10 +286,15 @@ func repoUpdateCmd(a *app) *cobra.Command {
 			body["honour_quay_expiry"] = *honourQuay
 		}
 
+		if set("allow-full-unpublish") {
+			body["allow_full_unpublish"] = *fullUnpublish
+		}
+
 		if len(body) == 0 {
 			dief(
 				"nothing to update: pass --description, --public[=false], --trash-retention-days, " +
-					"--immutable-releases[=false], --sign-packages[=false], --honour-quay-expiry[=false], --deploy-target " +
+					"--immutable-releases[=false], --sign-packages[=false], --honour-quay-expiry[=false], " +
+					"--allow-full-unpublish[=false], --deploy-target " +
 					"or --merge-proxy-versions[=false]",
 			)
 		}

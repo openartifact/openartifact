@@ -291,6 +291,8 @@
   "repos.settings.honourQuayExpiryHint": "Les images portant l'annotation ou le label quay.expires-after sont supprimées après ce délai, avec leurs signatures et attestations. Incompatible avec les versions immuables.",
   "repos.settings.retainCachedFiles": "Conserver définitivement les fichiers en cache",
   "repos.settings.retainCachedFilesHint": "Les fichiers déjà en cache sont servis sans réinterroger l'amont, restent disponibles quand l'amont les supprime et ne sont jamais évincés par le nettoyage du cache. Désactivez l'option pour revenir à la durée de vie normale du cache.",
+  "repos.settings.allowFullUnpublish": "Autoriser le retrait quel que soit l'âge",
+  "repos.settings.allowFullUnpublishHint": "npm unpublish peut supprimer des versions de plus de 72 heures. Les versions immuables le bloquent toujours.",
   "repos.settings.mergeProxyVersionsAdminOnly": "Seuls les administrateurs peuvent modifier ce paramètre.",
   "quota.noneHint": "Ce dépôt n'a aucune limite de stockage. Définissez un quota pour contrôler l'espace qu'il peut utiliser.",
   "quota.unlimited": "Illimité",
