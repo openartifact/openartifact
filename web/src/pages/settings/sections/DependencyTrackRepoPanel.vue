@@ -40,21 +40,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
         <div class="grid grid-cols-2 gap-x-4 gap-y-4">
           <DependencyTrackFields v-model:form="form" v-model:api-key="apiKey" :api-key-set="apiKeySet" :saving="saving" @remove-key="saveOverride('')" />
-          <div class="col-span-2 sm:col-span-1">
-            <label for="dt-ovr-auto" class="block text-xs font-semibold text-foreground mb-1.5">{{ t('adm.dt.autoPush') }}</label>
-            <select id="dt-ovr-auto" v-model="form.auto_push" :class="MONO_INPUT_CLASS">
-              <option v-for="o in triOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
-          </div>
-          <div class="col-span-2 sm:col-span-1">
-            <label for="dt-ovr-releases" class="block text-xs font-semibold text-foreground mb-1.5">{{ t('adm.dt.releasesOnly') }}</label>
-            <select id="dt-ovr-releases" v-model="form.releases_only" :class="MONO_INPUT_CLASS">
-              <option v-for="o in triOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
-            </select>
-          </div>
-          <div class="col-span-2 sm:col-span-1">
-            <label for="dt-ovr-vex" class="block text-xs font-semibold text-foreground mb-1.5">{{ t('adm.dt.pushVex') }}</label>
-            <select id="dt-ovr-vex" v-model="form.push_vex" :class="MONO_INPUT_CLASS">
+          <div v-for="flag in triFlags" :key="flag.id" class="col-span-2 sm:col-span-1">
+            <label :for="flag.id" class="block text-xs font-semibold text-foreground mb-1.5">{{ flag.label }}</label>
+            <select :id="flag.id" v-model="form[flag.field]" :class="MONO_INPUT_CLASS">
               <option v-for="o in triOptions" :key="o.value" :value="o.value">{{ o.label }}</option>
             </select>
           </div>
@@ -164,6 +152,12 @@ const triOptions = computed<Array<{ value: Tri; label: string }>>(() => [
   { value: 'inherit', label: t('adm.dt.inherit') },
   { value: 'on', label: t('adm.dt.on') },
   { value: 'off', label: t('adm.dt.off') },
+])
+
+const triFlags = computed<Array<{ id: string; field: 'auto_push' | 'releases_only' | 'push_vex'; label: string }>>(() => [
+  { id: 'dt-ovr-auto', field: 'auto_push', label: t('adm.dt.autoPush') },
+  { id: 'dt-ovr-releases', field: 'releases_only', label: t('adm.dt.releasesOnly') },
+  { id: 'dt-ovr-vex', field: 'push_vex', label: t('adm.dt.pushVex') },
 ])
 
 function toTri(v: boolean | null | undefined): Tri {
