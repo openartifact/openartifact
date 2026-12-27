@@ -290,6 +290,8 @@
   "repos.settings.allowFullUnpublish": "允许撤回任意时间的版本",
   "repos.settings.allowFullUnpublishHint": "npm unpublish 可以删除发布超过 72 小时的版本。不可变发布仍会阻止删除。",
   "repos.settings.mergeProxyVersionsAdminOnly": "只有管理员可以更改此设置。",
+  "repos.settings.loginChallenge": "要求匿名客户端登录",
+  "repos.settings.loginChallengeHint": "当有成员不可匿名读取时,对匿名请求返回 401 而不是 404。这样 Maven 等客户端就会发送凭据。如果希望匿名客户端继续尝试其他仓库,请保持关闭:Maven 和 Go 遇到 401 会停止。",
   "quota.noneHint": "此仓库没有存储限制。设置配额以控制其可使用的空间。",
   "quota.unlimited": "无限制",
   "quota.countUsage": "制品数量",

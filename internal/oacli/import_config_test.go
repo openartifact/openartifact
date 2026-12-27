@@ -150,6 +150,7 @@ spec:
   description: ""
   format: npm
   immutable_releases: false
+  login_challenge: false
   member_repos:
     - npm-mirror
   merge_proxy_versions: false

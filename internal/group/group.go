@@ -37,6 +37,11 @@ type Backend struct {
 	// ServeMember serves a GET/HEAD for relPath from member into w, the way a
 	// direct request to that member would (404 when it has no such file).
 	ServeMember func(w http.ResponseWriter, r *http.Request, member *models.Repository, relPath string)
+
+	// Challenge answers 401 with the login challenge of the group's format. It
+	// is set only for an anonymous caller of a group with login_challenge, and
+	// takes the place of a 404 when the caller cannot read a member.
+	Challenge func(w http.ResponseWriter, r *http.Request)
 }
 
 // HandlerStore is the part of the database Handler needs.
@@ -121,6 +126,8 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, grp *models.Repo
 
 		return
 	}
+
+	w = challengeHidden(w, r, members, be)
 
 	hk, _ := Lookup(grp.Format)
 	readable := make([]*models.Repository, 0, len(members))

@@ -302,6 +302,8 @@
   "repos.settings.allowFullUnpublish": "Zezwalaj na wycofanie publikacji w dowolnym wieku",
   "repos.settings.allowFullUnpublishHint": "npm unpublish może usuwać wersje starsze niż 72 godziny. Niezmienne wydania nadal to blokują.",
   "repos.settings.mergeProxyVersionsAdminOnly": "Tylko administratorzy mogą zmienić to ustawienie.",
+  "repos.settings.loginChallenge": "Proś anonimowych klientów o zalogowanie",
+  "repos.settings.loginChallengeHint": "Na anonimowe żądanie odpowiadaj 401 zamiast 404, gdy któregoś elementu członkowskiego nie można odczytać anonimowo. Klienty takie jak Maven wyślą wtedy swoje dane logowania. Zostaw wyłączone, jeśli anonimowi klienci mają przejść do innego repozytorium: Maven i Go zatrzymują się na 401.",
   "quota.noneHint": "To repozytorium nie ma limitu przechowywania. Ustaw limit, aby kontrolować, ile miejsca może zajmować.",
   "quota.unlimited": "Bez ograniczeń",
   "quota.countUsage": "Liczba artefaktów",

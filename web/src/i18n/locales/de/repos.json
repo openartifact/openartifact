@@ -294,6 +294,8 @@
   "repos.settings.allowFullUnpublish": "Zurückziehen in jedem Alter erlauben",
   "repos.settings.allowFullUnpublishHint": "npm unpublish kann Versionen entfernen, die älter als 72 Stunden sind. Unveränderliche Releases verhindern das weiterhin.",
   "repos.settings.mergeProxyVersionsAdminOnly": "Nur Administratoren können diese Einstellung ändern.",
+  "repos.settings.loginChallenge": "Anonyme Clients zur Anmeldung auffordern",
+  "repos.settings.loginChallengeHint": "Eine anonyme Anfrage mit 401 statt 404 beantworten, wenn ein Mitglied nicht anonym lesbar ist. Clients wie Maven senden dann ihre Zugangsdaten. Deaktiviert lassen, wenn anonyme Clients zu einem anderen Repository weitergehen sollen: Maven und Go brechen bei 401 ab.",
   "quota.noneHint": "Dieses Repository hat kein Speicherlimit. Legen Sie ein Kontingent fest, um zu steuern, wie viel Speicherplatz es nutzen darf.",
   "quota.unlimited": "Unbegrenzt",
   "quota.countUsage": "Artefaktanzahl",

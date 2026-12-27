@@ -294,6 +294,8 @@
   "repos.settings.allowFullUnpublish": "Allow unpublishing at any age",
   "repos.settings.allowFullUnpublishHint": "npm unpublish can remove versions older than 72 hours. Immutable releases still block it.",
   "repos.settings.mergeProxyVersionsAdminOnly": "Only administrators can change this setting.",
+  "repos.settings.loginChallenge": "Ask anonymous clients to log in",
+  "repos.settings.loginChallengeHint": "Answer 401 instead of 404 to an anonymous request when a member is not readable anonymously. Clients such as Maven then send their credentials. Leave it off if anonymous clients should move on to another repository: Maven and Go stop at a 401.",
   "quota.noneHint": "This repository has no storage limit. Set a quota to control how much space it can use.",
   "quota.unlimited": "Unlimited",
   "quota.countUsage": "Artifact count",

@@ -221,7 +221,8 @@ describe('RepoDefaultsRows: policies and summaries', () => {
   it('lets only admins change merge-proxy-versions on a group', async () => {
     const member = await mountRows({ form: { type: 'group' }, isAdmin: false })
     const boxes = member.wrapper.findAll('[data-row="policies"] input[type="checkbox"]')
-    expect((boxes[boxes.length - 1].element as HTMLInputElement).disabled).toBe(true)
+    // The last box is login_challenge, which maintainers may change.
+    expect((boxes[boxes.length - 2].element as HTMLInputElement).disabled).toBe(true)
     const admin = await mountRows({ form: { type: 'group' }, isAdmin: true })
     const aboxes = admin.wrapper.findAll('[data-row="policies"] input[type="checkbox"]')
     expect((aboxes[aboxes.length - 1].element as HTMLInputElement).disabled).toBe(false)

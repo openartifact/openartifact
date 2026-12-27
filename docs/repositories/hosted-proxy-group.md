@@ -101,6 +101,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 | `trash_retention_days` | all | Days deleted items stay in the [trash](../operations/trash.md). Integer `>= 0`, or `null`/omitted for the server default (`OPENARTIFACT_TRASH_RETENTION`, 7); `0` deletes permanently and immediately. Negative is `400`. |
 | `immutable_releases` | all | Default `false`. When `true`, deleting or overwriting a released version is `409` unless an admin passes `?force=true` ([per format](../operations/trash.md#immutable-releases)). |
 | `merge_proxy_versions` | group | Default `false`: for a package name held by a readable hosted member, the group hides what proxy members offer under that name (hosted members win, see [hosted wins](#hosted-members-win-a-package-name)). `true` merges proxy versions with the hosted ones. Global admins only: a delegated project maintainer sending it gets `403`. Ignored/refused on other repository types. |
+| `login_challenge` | group | Default `false`. When `true`, an anonymous request can be answered `401` instead of `404` ([Login challenge](#login-challenge)). `400` for a hosted or proxy repository. |
 | `sign_packages` | hosted rpm | Default `false`. When `true`, new RPM uploads are signed with the active GPG key; existing packages are not re-signed. `400` for any other repository. |
 | `honour_quay_expiry` | hosted docker | Default `false`. When `true`, images carrying `quay.expires-after` are deleted after that time ([Quay image expiry](../formats/docker.md#quay-image-expiry)). `400` for any other repository or together with `immutable_releases`. |
 | `allow_full_unpublish` | hosted npm | Default `false`. When `true`, [versions of any age can be unpublished](../formats/npm.md#unpublish-and-deprecate); `immutable_releases` still wins. `400` for any other repository. |
@@ -110,7 +111,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 - `upstream_*`, TTL fields, `min_age_hours`, `curation_mode` and `member_repos` on a repository of another type are `400 validation_failed`; so is `retain_cached_files: true` on anything but a raw proxy. A name that already exists is `409 conflict`, including the name of a repository that is still in the [trash](../operations/trash.md#repositories) (names stay reserved until the repository is purged or restored).
 - The response shows `upstream_url`, `upstream_username`, the three TTL fields, `min_age_hours` and `curation_mode` for proxies only (`retain_cached_files` is always present); the password is never included. `upstream_password_set` is `true` when a password is stored, so a client can show that without ever seeing the secret.
 
-Update with `PATCH /api/v1/repository/{repo}` (note the singular `repository`; admin only). Accepted fields: `description`, `public`, `blocked`, `trash_retention_days`, `immutable_releases`, `allow_full_unpublish` for hosted npm, the proxy fields above (`upstream_url` may not be emptied; changing `upstream_url`, `upstream_urls`, `upstream_username` or `upstream_password` drops the repository's cached upstream responses, 404s included, so nothing of the old upstream is served; a raw proxy with `retain_cached_files` keeps its cached files and drops only the 404s), `merge_proxy_versions` for groups (global admins only), and `member_repos` for groups (replaces the list; `[]` clears it, an absent field leaves it unchanged). Name, format and type cannot change. A blocked repository answers `403` on proxy requests and is skipped as a group member. `GET /api/v1/repository/{repo}` returns one repository; `GET /api/v1/repositories` lists the ones the caller may read.
+Update with `PATCH /api/v1/repository/{repo}` (note the singular `repository`; admin only). Accepted fields: `description`, `public`, `blocked`, `trash_retention_days`, `immutable_releases`, `allow_full_unpublish` for hosted npm, the proxy fields above (`upstream_url` may not be emptied; changing `upstream_url`, `upstream_urls`, `upstream_username` or `upstream_password` drops the repository's cached upstream responses, 404s included, so nothing of the old upstream is served; a raw proxy with `retain_cached_files` keeps its cached files and drops only the 404s), `merge_proxy_versions` for groups (global admins only), `login_challenge` for groups, and `member_repos` for groups (replaces the list; `[]` clears it, an absent field leaves it unchanged). Name, format and type cannot change. A blocked repository answers `403` on proxy requests and is skipped as a group member. `GET /api/v1/repository/{repo}` returns one repository; `GET /api/v1/repositories` lists the ones the caller may read.
 
 Every repository type also accepts `presign_downloads` on create and `PATCH`: `true` redirects blob downloads to presigned object-store URLs, `false` always streams, `null` inherits the global `storage.presignDownloads` (in a `PATCH`, omit it to leave it unchanged). It only has an effect on S3 and GCS storage; see [Presigned URLs](../operations/storage.md#presigned-urls).
 
@@ -586,6 +587,27 @@ This setting (`merge_proxy_versions`, default `false`) protects against dependen
 - Set `merge_proxy_versions` to `true` to merge the versions of all members again. This brings back the dependency-confusion risk.
 
 Each format page says what "package name" means for it. Formats whose group answers first-hit, such as raw, do not merge versions and ignore this setting.
+
+### Login challenge
+
+<a id="login-challenge"></a>
+
+Turn on `login_challenge` when clients of a public group send credentials only after a `401`, or when a missing token should not look like a missing package:
+
+```bash
+curl -X PATCH HOST/api/v1/repository/maven-all -H "Authorization: Bearer <TOKEN>" \
+  -H 'Content-Type: application/json' -d '{"login_challenge":true}'
+# oa repo update maven-all --login-challenge
+```
+
+The group then answers `401`, with the same login challenge as a private repository, instead of `404` when all of these are true:
+
+- The request is anonymous. This includes a token that is wrong or expired.
+- Anonymous clients cannot read all of at least one member.
+
+The answer does not depend on the requested name, so it does not reveal which packages a private member holds. Signed-in users still get `404`, and files that a readable member has are served as before.
+
+It is off by default because a `404` lets a client try its next repository, and a `401` can stop it: Maven fails the build, and the Go command does not move on to the next `GOPROXY` entry. Turn it on only for groups whose anonymous users have nowhere else to go.
 
 ### Group URLs
 

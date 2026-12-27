@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 7378a694e95a61bfca38a6c596ea6c4509b41ee6cbbc7d190f7dea409b966dc7 -->
+<!-- English source sha256: 17ac5e6e8fd6f186d7433f0e478892433e94c8c4c779a6ddf51b90f7f00653ec -->
 
 # 托管、代理与组合仓库
 
@@ -105,6 +105,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 | `trash_retention_days` | 全部 | 已删除条目在[回收站](../operations/trash.md)中保留的天数。整数 `>= 0`,或 `null`/省略表示服务端默认值(`OPENARTIFACT_TRASH_RETENTION`,7);`0` 立即永久删除。负数返回 `400`。 |
 | `immutable_releases` | 全部 | 默认 `false`。为 `true` 时,删除或覆盖已发布的版本返回 `409`,除非管理员传入 `?force=true`([按格式](../operations/trash.md#不可变发布))。 |
 | `merge_proxy_versions` | group | 默认 `false`:对于某个可读托管成员持有的软件包名,组合仓库隐藏代理成员在该名称下提供的内容(托管成员优先,见[托管成员优先](#托管成员优先获得软件包名称))。为 `true` 时把代理版本与托管版本合并。仅全局管理员:被委派的项目维护者发送它会得到 `403`。在其他仓库类型上被忽略或拒绝。 |
+| `login_challenge` | group | 默认 `false`。为 `true` 时,匿名请求可能收到 `401` 而不是 `404`([登录质询](#登录质询))。托管或代理仓库返回 `400`。 |
 | `sign_packages` | hosted rpm | 默认 `false`。为 `true` 时,新的 RPM 上传用当前激活的 GPG 密钥签名;已有软件包不会重新签名。对其他任何仓库都是 `400`。 |
 | `honour_quay_expiry` | hosted docker | 默认 `false`。为 `true` 时,带 `quay.expires-after` 的镜像在那之后被删除([Quay 镜像过期](../formats/docker.md#quay-镜像过期))。对其他任何仓库,或与 `immutable_releases` 同时使用,都是 `400`。 |
 | `allow_full_unpublish` | hosted npm | 默认 `false`。为 `true` 时,[任意时间的版本都可以撤回](../formats/npm.md#撤回发布与弃用);`immutable_releases` 仍然优先。其他仓库返回 `400`。 |
@@ -114,7 +115,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 - 在其他类型的仓库上给出 `upstream_*`、各 TTL 字段、`min_age_hours`、`curation_mode` 和 `member_repos` 都会返回 `400 validation_failed`;在非 raw 代理上给出 `retain_cached_files: true` 同样如此。已存在的名称返回 `409 conflict`,包括仍在[回收站](../operations/trash.md#仓库)中的仓库名(名称一直保留到该仓库被清除或恢复)。
 - 响应中只对代理显示 `upstream_url`、`upstream_username`、三个 TTL 字段、`min_age_hours` 和 `curation_mode`(`retain_cached_files` 总是存在);密码从不包含在内。存储了密码时 `upstream_password_set` 为 `true`,这样客户端无需看到机密就能显示这一点。
 
-用 `PATCH /api/v1/repository/{repo}` 更新(注意是单数 `repository`;仅管理员)。接受的字段:`description`、`public`、`blocked`、`trash_retention_days`、`immutable_releases`、托管 npm 仓库的 `allow_full_unpublish`、上面的代理字段(`upstream_url` 不可清空;更改 `upstream_url`、`upstream_urls`、`upstream_username` 或 `upstream_password` 会丢弃仓库已缓存的上游响应,包括 404,所以不会再提供旧上游的任何内容;带 `retain_cached_files` 的 raw 代理保留其已缓存的文件,只丢弃 404)、组合仓库的 `merge_proxy_versions`(仅全局管理员),以及组合仓库的 `member_repos`(替换列表;`[]` 清空它,缺失该字段则保持不变)。名称、格式和类型不能更改。被封锁的仓库对代理请求返回 `403`,并作为组合成员被跳过。`GET /api/v1/repository/{repo}` 返回一个仓库;`GET /api/v1/repositories` 列出调用方可以读取的那些。
+用 `PATCH /api/v1/repository/{repo}` 更新(注意是单数 `repository`;仅管理员)。接受的字段:`description`、`public`、`blocked`、`trash_retention_days`、`immutable_releases`、托管 npm 仓库的 `allow_full_unpublish`、上面的代理字段(`upstream_url` 不可清空;更改 `upstream_url`、`upstream_urls`、`upstream_username` 或 `upstream_password` 会丢弃仓库已缓存的上游响应,包括 404,所以不会再提供旧上游的任何内容;带 `retain_cached_files` 的 raw 代理保留其已缓存的文件,只丢弃 404)、组合仓库的 `merge_proxy_versions`(仅全局管理员)、组合仓库的 `login_challenge`,以及组合仓库的 `member_repos`(替换列表;`[]` 清空它,缺失该字段则保持不变)。名称、格式和类型不能更改。被封锁的仓库对代理请求返回 `403`,并作为组合成员被跳过。`GET /api/v1/repository/{repo}` 返回一个仓库;`GET /api/v1/repositories` 列出调用方可以读取的那些。
 
 每种仓库类型在创建和 `PATCH` 时还接受 `presign_downloads`:`true` 把 blob 下载重定向到预签名的对象存储 URL,`false` 始终流式传输,`null` 继承全局的 `storage.presignDownloads`(在 `PATCH` 中省略它表示保持不变)。它只在 S3 和 GCS 存储上有效果;见[预签名 URL](../operations/storage.md#预签名-url)。
 
@@ -590,6 +591,27 @@ curl -X PATCH -H "Authorization: Bearer $OA_TOKEN" -H 'Content-Type: application
 - 把 `merge_proxy_versions` 设为 `true` 可重新合并所有成员的版本。这会让依赖混淆风险重新出现。
 
 每个格式页面都会说明对它而言"软件包名称"指什么。组合仓库按首个命中回答的格式(例如 raw)不合并版本,并忽略该设置。
+
+### 登录质询
+
+<a id="登录质询"></a>
+
+如果公开组合仓库的客户端只在收到 `401` 之后才发送凭据,或者你不希望缺少令牌看起来像软件包不存在,请开启 `login_challenge`:
+
+```bash
+curl -X PATCH HOST/api/v1/repository/maven-all -H "Authorization: Bearer <TOKEN>" \
+  -H 'Content-Type: application/json' -d '{"login_challenge":true}'
+# oa repo update maven-all --login-challenge
+```
+
+当以下条件全部成立时,组合仓库返回 `401`(登录质询与私有仓库相同)而不是 `404`:
+
+- 请求是匿名的。错误或过期的令牌也算匿名。
+- 至少有一个成员,匿名客户端无法读取其全部内容。
+
+该响应与请求的名称无关,因此不会透露私有成员持有哪些软件包。已登录用户仍然得到 `404`,可读成员拥有的文件照常提供。
+
+它默认关闭,因为 `404` 允许客户端尝试下一个仓库,而 `401` 可能让客户端停下:Maven 会使构建失败,Go 命令不会转到 `GOPROXY` 中的下一项。只应对匿名用户别无其他来源的组合仓库开启。
 
 ### 组合仓库 URL
 

@@ -668,6 +668,7 @@ Create a repository owned by the project. Requires the maintainer or owner role 
 | `format` | string | yes | - |
 | `honour_quay_expiry` | boolean | no | Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed. |
 | `immutable_releases` | boolean | no | - |
+| `login_challenge` | boolean | no | Group repositories only (400 otherwise). Default false. true: an anonymous request that would get 404 gets 401 with the login challenge when a member is not readable anonymously. |
 | `max_stale_seconds` | integer | no | - |
 | `member_repos` | array of string | no | - |
 | `merge_proxy_versions` | boolean | no | Group repositories only, administrators only (403 otherwise). Default false: hosted members win a package name and proxy versions of the same name are hidden. true merges proxy versions into the group. |

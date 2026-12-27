@@ -48,6 +48,7 @@ export interface RepoForm {
   retainCachedFiles: boolean
   skipMetadataOnlyFindings: boolean
   mergeProxyVersions: boolean
+  loginChallenge: boolean
   federated: boolean
   presign: PresignMode
 }
@@ -94,6 +95,7 @@ export function emptyRepoForm(overrides: Partial<RepoForm> = {}): RepoForm {
     retainCachedFiles: false,
     skipMetadataOnlyFindings: false,
     mergeProxyVersions: false,
+    loginChallenge: false,
     federated: false,
     presign: 'inherit',
     ...overrides,
@@ -119,6 +121,7 @@ export function repoFormFrom(r: Repository): RepoForm {
     retainCachedFiles: r.retain_cached_files ?? false,
     skipMetadataOnlyFindings: r.skip_metadata_only_findings ?? false,
     mergeProxyVersions: r.merge_proxy_versions ?? false,
+    loginChallenge: r.login_challenge ?? false,
     federated: r.federated ?? false,
     presign: presignModeOf(r),
   })
@@ -179,6 +182,7 @@ export function buildCreateBody(form: RepoForm, ctx: { isAdmin: boolean }): Crea
     ...(retainable(form.type, form.format) && form.retainCachedFiles ? { retain_cached_files: true } : {}),
     ...(metadataOnlyFindable(form.type, form.format) && form.skipMetadataOnlyFindings ? { skip_metadata_only_findings: true } : {}),
     ...(form.type === 'group' && ctx.isAdmin && form.mergeProxyVersions ? { merge_proxy_versions: true } : {}),
+    ...(form.type === 'group' && form.loginChallenge ? { login_challenge: true } : {}),
     ...(federationAvailable(form.type, form.format) && form.federated ? { federated: true } : {}),
     ...(form.project && ctx.isAdmin ? { project: form.project } : {}),
     ...(form.type === 'proxy'
@@ -224,6 +228,7 @@ export function buildUpdateBody(form: RepoForm, repo: Repository, ctx: { isAdmin
     ...(retainable(type, repo.format) ? { retain_cached_files: form.retainCachedFiles } : {}),
     ...(metadataOnlyFindable(type, repo.format) ? { skip_metadata_only_findings: form.skipMetadataOnlyFindings } : {}),
     ...(type === 'group' && ctx.isAdmin ? { merge_proxy_versions: form.mergeProxyVersions } : {}),
+    ...(type === 'group' && form.loginChallenge !== (repo.login_challenge ?? false) ? { login_challenge: form.loginChallenge } : {}),
     // '' clears the target.
     ...(type === 'group' && groupDeployAvailable(repo.format) ? { deploy_target: form.deployTarget } : {}),
     ...(ctx.isAdmin && form.project !== (repo.project === SYSTEM_PROJECT_NAME ? '' : (repo.project ?? ''))

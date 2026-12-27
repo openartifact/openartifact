@@ -61,6 +61,8 @@ func (h *Handler) ServeOCI(
 		return
 	}
 
+	w = challengeHidden(w, r, members, be)
+
 	readable := make([]*models.Repository, 0, len(members))
 
 	for _, m := range members {

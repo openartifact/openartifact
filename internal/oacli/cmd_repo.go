@@ -180,7 +180,7 @@ func repoShow(client *Client, name, outFmt string) {
 
 	for _, k := range []string{
 		"name", "format", "repo_type", "description", "public", "upstream_url", "upstream_urls", "trash_retention_days",
-		"immutable_releases", "merge_proxy_versions", "deploy_target", "sign_packages", "honour_quay_expiry",
+		"immutable_releases", "merge_proxy_versions", "login_challenge", "deploy_target", "sign_packages", "honour_quay_expiry",
 		"allow_full_unpublish", "created_at", "updated_at",
 	} {
 		if v, ok := result[k]; ok {
@@ -219,6 +219,12 @@ func repoUpdateCmd(a *app) *cobra.Command {
 		false,
 		"Group repositories, administrators only: merge proxy members' versions of names a hosted member holds "+
 			"(--merge-proxy-versions=false restores hosted-wins)",
+	)
+	loginChallenge := fl.Bool(
+		"login-challenge",
+		false,
+		"Group repositories: answer anonymous requests for missing files with 401 when they cannot read every member "+
+			"(--login-challenge=false restores 404)",
 	)
 	deployTarget := fl.String(
 		"deploy-target",
@@ -272,6 +278,10 @@ func repoUpdateCmd(a *app) *cobra.Command {
 
 		if set("merge-proxy-versions") {
 			body["merge_proxy_versions"] = *mergeProxy
+		}
+
+		if set("login-challenge") {
+			body["login_challenge"] = *loginChallenge
 		}
 
 		if set("deploy-target") {

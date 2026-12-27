@@ -600,6 +600,8 @@ const errSignPackagesRPMOnly = "sign_packages is only valid for hosted rpm repos
 
 const errMergeProxyVersionsAdmin = "only an administrator can change merge_proxy_versions"
 
+const errLoginChallengeGroup = "login_challenge is only valid for group repositories"
+
 var errUpstreamURLShape = errors.New("upstream_url must be a plain base URL without credentials, query or fragment")
 
 // normalizeTTL validates a cache TTL: negative values are rejected, values
@@ -882,6 +884,9 @@ type createRepositoryBody struct {
 	// MergeProxyVersions (groups only, administrators only) turns the
 	// hosted-members-win rule off: versions of every member are merged.
 	MergeProxyVersions bool `json:"merge_proxy_versions"`
+	// LoginChallenge (groups only) answers an anonymous 404 with 401 when a
+	// member is not readable anonymously.
+	LoginChallenge bool `json:"login_challenge"`
 	// SignPackages (hosted rpm only) signs uploads with the active GPG key.
 	SignPackages bool `json:"sign_packages"`
 	// HonourQuayExpiry (hosted docker only) deletes images carrying quay.expires-after.
@@ -1011,6 +1016,11 @@ func (h *RepositoriesHandler) createRepository(
 		return
 	}
 
+	if body.LoginChallenge && repoType != repotype.Group {
+		writeError(w, http.StatusBadRequest, "validation_failed", errLoginChallengeGroup)
+		return
+	}
+
 	if body.SignPackages && (repoType != "hosted" || !repotype.PackageSigning(body.Format)) {
 		writeError(w, http.StatusBadRequest, "validation_failed", errSignPackagesRPMOnly)
 		return
@@ -1078,6 +1088,7 @@ func (h *RepositoriesHandler) createRepository(
 		TrashRetentionDays:       body.TrashRetentionDays,
 		ImmutableReleases:        body.ImmutableReleases,
 		MergeProxyVersions:       body.MergeProxyVersions,
+		LoginChallenge:           body.LoginChallenge,
 		SignPackages:             body.SignPackages,
 		HonourQuayExpiry:         body.HonourQuayExpiry,
 		AllowFullUnpublish:       body.AllowFullUnpublish,
@@ -1320,8 +1331,10 @@ type updateRepositoryBody struct {
 	ImmutableReleases  *bool       `json:"immutable_releases"`
 	// MergeProxyVersions: groups only, administrators only.
 	MergeProxyVersions *bool `json:"merge_proxy_versions"`
-	SignPackages       *bool `json:"sign_packages"`
-	HonourQuayExpiry   *bool `json:"honour_quay_expiry"`
+	// LoginChallenge: groups only.
+	LoginChallenge   *bool `json:"login_challenge"`
+	SignPackages     *bool `json:"sign_packages"`
+	HonourQuayExpiry *bool `json:"honour_quay_expiry"`
 	// AllowFullUnpublish: hosted npm only.
 	AllowFullUnpublish *bool `json:"allow_full_unpublish"`
 	// RetainCachedFiles (raw proxy only): cached files are never refetched,
@@ -1380,6 +1393,7 @@ func (b *updateRepositoryBody) changedFields() []string {
 		{"trash retention", b.TrashRetentionDays.Set},
 		{"immutable releases", b.ImmutableReleases != nil},
 		{"merged proxy versions", b.MergeProxyVersions != nil},
+		{"login challenge", b.LoginChallenge != nil},
 		{"package signing", b.SignPackages != nil},
 		{"quay expiry", b.HonourQuayExpiry != nil},
 		{"full unpublish", b.AllowFullUnpublish != nil},
@@ -1461,6 +1475,15 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		}
 
 		repo.MergeProxyVersions = *body.MergeProxyVersions
+	}
+
+	if body.LoginChallenge != nil {
+		if repo.RepoType != repotype.Group {
+			writeError(w, http.StatusBadRequest, "validation_failed", errLoginChallengeGroup)
+			return
+		}
+
+		repo.LoginChallenge = *body.LoginChallenge
 	}
 
 	if actor != nil {
@@ -1710,6 +1733,7 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		RematchFindings:         rematchFindings,
 		WriteUpstreamProxy:      body.upstreamProxy().any(),
 		WriteAllowFullUnpublish: body.AllowFullUnpublish != nil,
+		WriteLoginChallenge:     body.LoginChallenge != nil,
 	}
 
 	if body.Project != nil {
@@ -2386,6 +2410,7 @@ func RepositoryToResponse(r *models.Repository) responses.RepositoryResponse {
 		TrashRetentionDays:       r.TrashRetentionDays,
 		ImmutableReleases:        r.ImmutableReleases,
 		MergeProxyVersions:       r.MergeProxyVersions,
+		LoginChallenge:           r.LoginChallenge,
 		SignPackages:             r.SignPackages,
 		HonourQuayExpiry:         r.HonourQuayExpiry,
 		AllowFullUnpublish:       r.AllowFullUnpublish,

@@ -44,6 +44,18 @@ describe('repo form', () => {
     expect(buildCreateBody(emptyRepoForm({ name: 'g', type: 'group', project: 'acme' }), { isAdmin: true }).project).toBe('acme')
   })
 
+  it('sends login_challenge for groups, from administrators and delegated maintainers alike', () => {
+    const group = emptyRepoForm({ name: 'g', type: 'group', format: 'npm', loginChallenge: true })
+    expect(buildCreateBody(group, { isAdmin: false }).login_challenge).toBe(true)
+    const update = (stored: boolean, chosen: boolean) =>
+      buildUpdateBody({ ...group, loginChallenge: chosen }, { name: 'g', format: 'npm', repo_type: 'group', login_challenge: stored } as never, { isAdmin: false })
+    expect(update(false, true).login_challenge).toBe(true)
+    expect(update(true, false).login_challenge).toBe(false)
+    // Unchanged: a save must not revert what another session set meanwhile.
+    expect(update(false, false)).not.toHaveProperty('login_challenge')
+    expect(buildCreateBody(emptyRepoForm({ name: 'h', loginChallenge: true }), { isAdmin: true }).login_challenge).toBeUndefined()
+  })
+
   it('sends the upstream forward proxy on create for a global administrator only', () => {
     const custom = emptyRepoForm({ name: 'p', type: 'proxy', format: 'npm', proxyMode: 'custom', proxyUrl: ' http://px:3128 ', proxyUsername: 'u', proxyPassword: 's' })
     expect(buildCreateBody(custom, { isAdmin: true })).toMatchObject({ upstream_proxy_mode: 'custom', upstream_proxy_url: 'http://px:3128', upstream_proxy_username: 'u', upstream_proxy_password: 's' })
