@@ -621,5 +621,14 @@
   "adm.dt.state.running": "실행 중",
   "adm.dt.state.done": "완료",
   "adm.dt.state.skipped": "건너뜀",
-  "adm.dt.state.failed": "실패"
+  "adm.dt.state.failed": "실패",
+  "adm.dt.bundles": "릴리스 번들",
+  "adm.dt.bundlePush": "봉인할 때 번들 전송",
+  "adm.dt.bundlePushHint": "봉인된 번들을 번들 이름의 프로젝트 하나로 전송합니다. 아티팩트 자동 전송과는 별개입니다.",
+  "adm.dt.bundleLatest": "가장 새로운 버전을 최신으로 표시",
+  "adm.dt.bundleLatestHint": "번들에서 가장 최근에 봉인된 버전의 프로젝트를 최신으로 표시합니다. Dependency-Track 4.12 이상이 필요합니다.",
+  "adm.dt.bundleParentName": "상위 프로젝트 이름",
+  "adm.dt.bundleParentVersion": "상위 프로젝트 버전",
+  "adm.dt.bundleTags": "프로젝트 태그",
+  "adm.dt.bundleTagsHint": "쉼표로 구분합니다."
 }

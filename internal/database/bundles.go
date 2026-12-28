@@ -164,10 +164,12 @@ func (p *BundleStore) CreateReleaseBundle(ctx context.Context, b *models.Release
 	}
 
 	return p.db.QueryRowContext(ctx,
-		`INSERT INTO release_bundles (name, version, description, state, pipeline_id, current_stage, creator_id, created_at, updated_at)
-		 VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM auth_users WHERE username = $7), $8, $9)
+		`INSERT INTO release_bundles (name, version, description, state, pipeline_id, current_stage, creator_id,
+		                              created_at, updated_at, sealed_at, archived_at)
+		 VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM auth_users WHERE username = $7), $8, $9, $10, $11)
 		 RETURNING id`,
 		b.Name, b.Version, b.Description, b.State, b.PipelineID, b.CurrentStage, b.CreatedBy, b.CreatedAt, b.UpdatedAt,
+		b.SealedAt, b.ArchivedAt,
 	).Scan(&b.ID)
 }
 
@@ -177,20 +179,17 @@ func (p *BundleStore) CreateReleaseBundle(ctx context.Context, b *models.Release
 // via a join against auth_users so callers keep seeing plain username strings.
 const releaseBundleSelect = `SELECT rb.id, rb.name, rb.version, COALESCE(rb.description,''), rb.state, rb.pipeline_id, rb.current_stage,
 	        COALESCE(uc.username,''), COALESCE(rb.creator_id::text,''), rb.sealed_at, us.username, rb.archived_at, ua.username,
-	        rb.gpg_key_id, rb.gpg_signature, rb.created_at, rb.updated_at
+	        rb.gpg_key_id, rb.gpg_signature, rb.created_at, rb.updated_at,
+	        x.id::text, bl.sha256, bl.size_bytes, x.spec_version, x.components, x.uploaded_by, x.uploaded_at
 	 FROM release_bundles rb
+	 LEFT JOIN release_bundle_boms x ON x.bundle_id = rb.id
+	 LEFT JOIN blobs bl ON bl.id = x.blob_id
 	 LEFT JOIN auth_users uc ON uc.id = rb.creator_id
 	 LEFT JOIN auth_users us ON us.id = rb.sealer_id
 	 LEFT JOIN auth_users ua ON ua.id = rb.archiver_id`
 
 func (p *BundleStore) GetReleaseBundle(ctx context.Context, name, version string) (*models.ReleaseBundle, error) {
-	b := &models.ReleaseBundle{}
-
-	err := p.db.QueryRowContext(ctx,
-		releaseBundleSelect+` WHERE rb.name=$1 AND rb.version=$2`, name, version,
-	).Scan(&b.ID, &b.Name, &b.Version, &b.Description, &b.State, &b.PipelineID, &b.CurrentStage,
-		&b.CreatedBy, &b.CreatorID, &b.SealedAt, &b.SealedBy, &b.ArchivedAt, &b.ArchivedBy,
-		&b.GPGKeyID, &b.GPGSignature, &b.CreatedAt, &b.UpdatedAt)
+	b, err := scanReleaseBundle(p.db.QueryRowContext(ctx, releaseBundleSelect+` WHERE rb.name=$1 AND rb.version=$2`, name, version))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil //nolint:nilnil // standard Go not-found pattern: nil pointer with nil error
 	}
@@ -203,13 +202,7 @@ func (p *BundleStore) GetReleaseBundle(ctx context.Context, name, version string
 }
 
 func (p *BundleStore) GetReleaseBundleByID(ctx context.Context, id string) (*models.ReleaseBundle, error) {
-	b := &models.ReleaseBundle{}
-
-	err := p.db.QueryRowContext(ctx,
-		releaseBundleSelect+` WHERE rb.id=$1`, id,
-	).Scan(&b.ID, &b.Name, &b.Version, &b.Description, &b.State, &b.PipelineID, &b.CurrentStage,
-		&b.CreatedBy, &b.CreatorID, &b.SealedAt, &b.SealedBy, &b.ArchivedAt, &b.ArchivedBy,
-		&b.GPGKeyID, &b.GPGSignature, &b.CreatedAt, &b.UpdatedAt)
+	b, err := scanReleaseBundle(p.db.QueryRowContext(ctx, releaseBundleSelect+` WHERE rb.id=$1`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil //nolint:nilnil // standard Go not-found pattern: nil pointer with nil error
 	}
@@ -219,6 +212,33 @@ func (p *BundleStore) GetReleaseBundleByID(ctx context.Context, id string) (*mod
 	}
 
 	return b, nil
+}
+
+// scanReleaseBundle reads one row of releaseBundleSelect.
+func scanReleaseBundle(row interface{ Scan(dest ...any) error }) (*models.ReleaseBundle, error) {
+	var (
+		b                            models.ReleaseBundle
+		bomID, sha, spec, uploadedBy sql.NullString
+		size, components             sql.NullInt64
+		uploadedAt                   sql.NullTime
+	)
+
+	err := row.Scan(&b.ID, &b.Name, &b.Version, &b.Description, &b.State, &b.PipelineID, &b.CurrentStage,
+		&b.CreatedBy, &b.CreatorID, &b.SealedAt, &b.SealedBy, &b.ArchivedAt, &b.ArchivedBy,
+		&b.GPGKeyID, &b.GPGSignature, &b.CreatedAt, &b.UpdatedAt,
+		&bomID, &sha, &size, &spec, &components, &uploadedBy, &uploadedAt)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // callers wrap, and test for sql.ErrNoRows
+	}
+
+	if bomID.Valid {
+		b.BOM = &models.BundleBOM{
+			ID: bomID.String, BundleID: b.ID, SHA256: sha.String, SizeBytes: size.Int64, SpecVersion: spec.String,
+			Components: int(components.Int64), UploadedBy: uploadedBy.String, UploadedAt: uploadedAt.Time,
+		}
+	}
+
+	return &b, nil
 }
 
 // ArchiveReleaseBundle moves a sealed bundle to archived with a conditional
@@ -289,10 +309,8 @@ func (p *BundleStore) ListReleaseBundles(
 	var result []*models.ReleaseBundle
 
 	for rows.Next() {
-		b := &models.ReleaseBundle{}
-		if err := rows.Scan(&b.ID, &b.Name, &b.Version, &b.Description, &b.State, &b.PipelineID, &b.CurrentStage,
-			&b.CreatedBy, &b.CreatorID, &b.SealedAt, &b.SealedBy, &b.ArchivedAt, &b.ArchivedBy,
-			&b.GPGKeyID, &b.GPGSignature, &b.CreatedAt, &b.UpdatedAt); err != nil {
+		b, err := scanReleaseBundle(rows)
+		if err != nil {
 			return nil, 0, fmt.Errorf("failed to scan release bundle: %w", err)
 		}
 
@@ -556,6 +574,27 @@ func (p *BundleStore) ListBundlePromotions(ctx context.Context, bundleID string)
 	return result, rows.Err()
 }
 
+// lockDraftBundle row-locks the bundle for the rest of tx. It returns
+// ErrBundleNotFound or ErrBundleNotDraft for a bundle that cannot change.
+func lockDraftBundle(ctx context.Context, tx *sql.Tx, bundleID string) error {
+	var state string
+
+	err := tx.QueryRowContext(ctx, `SELECT state FROM release_bundles WHERE id = $1 FOR UPDATE`, bundleID).Scan(&state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrBundleNotFound
+	}
+
+	if err != nil {
+		return fmt.Errorf("failed to lock release bundle: %w", err)
+	}
+
+	if state != string(models.BundleStateDraft) {
+		return ErrBundleNotDraft
+	}
+
+	return nil
+}
+
 // AddBundleItems inserts all items atomically. The bundle row is locked and
 // must be in draft state; otherwise ErrBundleNotDraft / ErrBundleNotFound is
 // returned and nothing is inserted. Items whose (bundle_id, sha256) already
@@ -568,19 +607,8 @@ func (p *BundleStore) AddBundleItems(ctx context.Context, bundleID string, items
 
 	defer func() { _ = tx.Rollback() }()
 
-	var state string
-
-	err = tx.QueryRowContext(ctx, `SELECT state FROM release_bundles WHERE id = $1 FOR UPDATE`, bundleID).Scan(&state)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrBundleNotFound
-	}
-
-	if err != nil {
-		return fmt.Errorf("failed to lock release bundle: %w", err)
-	}
-
-	if state != string(models.BundleStateDraft) {
-		return ErrBundleNotDraft
+	if err := lockDraftBundle(ctx, tx, bundleID); err != nil {
+		return err
 	}
 
 	for _, item := range items {
@@ -628,14 +656,29 @@ func (p *BundleStore) SealReleaseBundle(
 	sealedAt time.Time,
 	sig *models.BundleSignature,
 ) (bool, error) {
-	var keyID, signature, itemIDs *string
+	var keyID, signature, itemIDs, bomSHA *string
 
 	if sig != nil {
 		ids := strings.Join(sig.ItemIDs, ",")
-		keyID, signature, itemIDs = &sig.KeyFingerprint, &sig.Signature, &ids
+		keyID, signature, itemIDs, bomSHA = &sig.KeyFingerprint, &sig.Signature, &ids, &sig.BOMSHA256
 	}
 
-	res, err := p.db.ExecContext(ctx, `
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, fmt.Errorf("failed to seal release bundle: %w", err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	// The row is locked before the UPDATE, so the UPDATE's snapshot sees every
+	// item and BOM change committed by a writer that held the lock.
+	if err := lockDraftBundle(ctx, tx, bundleID); errors.Is(err, ErrBundleNotDraft) || errors.Is(err, ErrBundleNotFound) {
+		return false, nil
+	} else if err != nil {
+		return false, fmt.Errorf("failed to seal release bundle: %w", err)
+	}
+
+	res, err := tx.ExecContext(ctx, `
 		UPDATE release_bundles
 		SET state = 'sealed', sealed_at = $2, sealer_id = (SELECT id FROM auth_users WHERE username = $3),
 		    gpg_key_id = $4, gpg_signature = $5, updated_at = now()
@@ -643,14 +686,21 @@ func (p *BundleStore) SealReleaseBundle(
 		  AND EXISTS (SELECT 1 FROM release_bundle_items WHERE bundle_id = $1)
 		  AND ($6::text IS NULL OR $6::text = (
 		        SELECT COALESCE(string_agg(id::text, ',' ORDER BY id::text COLLATE "C"), '')
-		        FROM release_bundle_items WHERE bundle_id = $1))`,
-		bundleID, sealedAt, sealedBy, keyID, signature, itemIDs)
+		        FROM release_bundle_items WHERE bundle_id = $1))
+		  AND ($7::text IS NULL OR $7::text = COALESCE((
+		        SELECT bl.sha256 FROM release_bundle_boms x JOIN blobs bl ON bl.id = x.blob_id
+		        WHERE x.bundle_id = $1), ''))`,
+		bundleID, sealedAt, sealedBy, keyID, signature, itemIDs, bomSHA)
 	if err != nil {
 		return false, fmt.Errorf("failed to seal release bundle: %w", err)
 	}
 
 	n, err := res.RowsAffected()
 	if err != nil {
+		return false, fmt.Errorf("failed to seal release bundle: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("failed to seal release bundle: %w", err)
 	}
 

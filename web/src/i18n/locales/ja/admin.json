@@ -621,5 +621,14 @@
   "adm.dt.state.running": "実行中",
   "adm.dt.state.done": "完了",
   "adm.dt.state.skipped": "スキップ",
-  "adm.dt.state.failed": "失敗"
+  "adm.dt.state.failed": "失敗",
+  "adm.dt.bundles": "リリースバンドル",
+  "adm.dt.bundlePush": "シール時にバンドルを送信",
+  "adm.dt.bundlePushHint": "シールされたバンドルを、バンドル名の 1 つのプロジェクトとして送信します。アーティファクトの自動送信とは独立しています。",
+  "adm.dt.bundleLatest": "最新バージョンを latest にする",
+  "adm.dt.bundleLatestHint": "バンドルの最後にシールされたバージョンのプロジェクトを latest にします。Dependency-Track 4.12 以降が必要です。",
+  "adm.dt.bundleParentName": "親プロジェクト名",
+  "adm.dt.bundleParentVersion": "親プロジェクトのバージョン",
+  "adm.dt.bundleTags": "プロジェクトのタグ",
+  "adm.dt.bundleTagsHint": "カンマ区切り。"
 }

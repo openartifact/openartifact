@@ -627,5 +627,14 @@
   "adm.dt.state.running": "W toku",
   "adm.dt.state.done": "Gotowe",
   "adm.dt.state.skipped": "Pominięte",
-  "adm.dt.state.failed": "Nieudane"
+  "adm.dt.state.failed": "Nieudane",
+  "adm.dt.bundles": "Pakiety wydań",
+  "adm.dt.bundlePush": "Wysyłaj pakiety po zapieczętowaniu",
+  "adm.dt.bundlePushHint": "Wysyła zapieczętowany pakiet jako jeden projekt o nazwie pakietu. Niezależnie od automatycznej wysyłki artefaktów.",
+  "adm.dt.bundleLatest": "Oznaczaj najnowszą wersję jako aktualną",
+  "adm.dt.bundleLatestHint": "Oznacza projekt ostatnio zapieczętowanej wersji pakietu jako najnowszy. Wymaga Dependency-Track 4.12 lub nowszego.",
+  "adm.dt.bundleParentName": "Nazwa projektu nadrzędnego",
+  "adm.dt.bundleParentVersion": "Wersja projektu nadrzędnego",
+  "adm.dt.bundleTags": "Tagi projektu",
+  "adm.dt.bundleTagsHint": "Rozdzielone przecinkami."
 }

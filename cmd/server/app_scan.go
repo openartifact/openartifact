@@ -61,7 +61,9 @@ func (a *app) buildSupplyChain(docker api.ReferrerRegistry) {
 // on upload and scan, then the VEX decisions. Where the workers run it starts;
 // else it hands its pushes to a worker process.
 func (a *app) buildDependencyTrack() {
-	dtPusher := dtrack.NewPusher(a.db, api.NewDTrackSources(a.db, a.feat.sbomGen, imagesbom.NewReader(a.db, a.store.blobs)), a.log)
+	sources := api.NewDTrackSources(a.db, a.feat.sbomGen, imagesbom.NewReader(a.db, a.store.blobs)).
+		WithBundles(a.db, a.store.blobs)
+	dtPusher := dtrack.NewPusher(a.db, sources, a.log).WithBundles(a.db, sources)
 
 	if requests := a.workers.requests; requests != nil {
 		dtPusher.ServeFrom(requests)

@@ -44,6 +44,9 @@ type bundleManifest struct {
 	Version     string               `json:"version"`
 	Description string               `json:"description"`
 	Items       []bundleManifestItem `json:"items"`
+	// BOMSHA256 is the digest of the attached CycloneDX document, so that the
+	// signature covers it too.
+	BOMSHA256 string `json:"bom_sha256,omitempty"`
 }
 
 type bundleManifestItem struct {
@@ -61,7 +64,7 @@ type bundleManifestItem struct {
 func buildBundleManifest(b *models.ReleaseBundle, items []*models.ReleaseBundleItem) ([]byte, error) {
 	m := bundleManifest{
 		Schema: bundleManifestSchema, Name: b.Name, Version: b.Version, Description: b.Description,
-		Items: make([]bundleManifestItem, 0, len(items)),
+		Items: make([]bundleManifestItem, 0, len(items)), BOMSHA256: b.BOMSHA256(),
 	}
 
 	for _, i := range items {
@@ -304,7 +307,12 @@ func (h *BundlesHandler) signBundle(
 
 	sort.Strings(ids)
 
-	return &models.BundleSignature{KeyFingerprint: signer.KeyFingerprint(), Signature: string(sig), ItemIDs: ids}, nil
+	return &models.BundleSignature{
+		KeyFingerprint: signer.KeyFingerprint(),
+		Signature:      string(sig),
+		ItemIDs:        ids,
+		BOMSHA256:      b.BOMSHA256(),
+	}, nil
 }
 
 // loadBundleForRead resolves {name}/{version} for the read-only signing routes.

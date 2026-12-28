@@ -1426,14 +1426,29 @@ func isBundleRoute(method string, segs []string) bool {
 	case 3:
 		return method == http.MethodGet || method == http.MethodDelete
 	case 4:
-		switch segs[3] {
-		case "items", "promotions", "manifest", "manifest.asc", "checks":
-			return isSafeMethod(method) || ((segs[3] == "items" || segs[3] == "checks") && method == http.MethodPost)
-		case "seal", "promote", "archive":
-			return method == http.MethodPost
-		}
+		return isBundleSubroute(method, segs[3])
 	case 5:
+		if segs[3] == "dependency-track" {
+			return segs[4] == "push" && method == http.MethodPost
+		}
+
 		return segs[3] == "items" && method == http.MethodDelete
+	}
+
+	return false
+}
+
+// isBundleSubroute is isBundleRoute for bundles/{name}/{version}/{sub}.
+func isBundleSubroute(method, sub string) bool {
+	switch sub {
+	case "items", "checks":
+		return isSafeMethod(method) || method == http.MethodPost
+	case "promotions", "manifest", "manifest.asc", "dependency-track":
+		return isSafeMethod(method)
+	case "seal", "promote", "archive":
+		return method == http.MethodPost
+	case "bom":
+		return isSafeMethod(method) || method == http.MethodPut || method == http.MethodDelete
 	}
 
 	return false

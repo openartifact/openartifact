@@ -11,7 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 
@@ -27,6 +30,7 @@ import (
 	"github.com/openartifact/openartifact/internal/ocipath"
 	"github.com/openartifact/openartifact/internal/ociref"
 	"github.com/openartifact/openartifact/internal/sbom"
+	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
@@ -35,6 +39,10 @@ const (
 	dtrackTestTime  = 30 * time.Second
 	maxDTrackURLLen = 2048
 	maxDTrackKeyLen = 512
+	// maxDTrackProjectLen is Dependency-Track's limit of a project name,
+	// version or tag.
+	maxDTrackProjectLen = 255
+	maxDTrackTags       = 20
 	// dtrackBOMSpec is the CycloneDX version of the BOM sent to Dependency-Track.
 	dtrackBOMSpec = sbom.CycloneDX15
 )
@@ -105,6 +113,46 @@ type dtrackSettingsRequest struct {
 	ReleasesOnly   bool    `json:"releases_only"`
 	NamePattern    string  `json:"name_pattern"`
 	VersionPattern string  `json:"version_pattern"`
+
+	BundlePush          bool     `json:"bundle_push"`
+	BundleLatest        bool     `json:"bundle_latest"`
+	BundleParentName    string   `json:"bundle_parent_name"`
+	BundleParentVersion string   `json:"bundle_parent_version"`
+	BundleTags          []string `json:"bundle_tags"`
+}
+
+// validateDTrackBundle checks the bundle settings of a request and returns the
+// trimmed tags.
+func validateDTrackBundle(parentName, parentVersion string, tags []string) ([]string, string) {
+	printable := func(s string) bool {
+		return len(s) <= maxDTrackProjectLen && utf8.ValidString(s) && !strings.ContainsFunc(s, unicode.IsControl)
+	}
+
+	if !printable(parentName) || !printable(parentVersion) {
+		return nil, fmt.Sprintf("bundle_parent_name and bundle_parent_version must be at most %d bytes of printable text",
+			maxDTrackProjectLen)
+	}
+
+	if parentVersion != "" && parentName == "" {
+		return nil, "bundle_parent_version requires bundle_parent_name"
+	}
+
+	if len(tags) > maxDTrackTags {
+		return nil, fmt.Sprintf("bundle_tags must have at most %d entries", maxDTrackTags)
+	}
+
+	out := make([]string, 0, len(tags))
+
+	for _, t := range tags {
+		t = strings.TrimSpace(t)
+		if t == "" || strings.Contains(t, ",") || !printable(t) {
+			return nil, fmt.Sprintf("a bundle tag must be 1 to %d bytes of printable text without commas", maxDTrackProjectLen)
+		}
+
+		out = append(out, t)
+	}
+
+	return out, ""
 }
 
 type dtrackOverrideRequest struct {
@@ -174,6 +222,9 @@ func settingsResponse(s dtrack.Settings) responses.DependencyTrackSettingsRespon
 		ProjectName: s.ProjectName, ProjectVersion: s.ProjectVersion,
 		AutoPush: s.AutoPush, PushVEX: s.PushVEX,
 		ReleasesOnly: s.ReleasesOnly, NamePattern: s.NamePattern, VersionPattern: s.VersionPattern,
+		BundlePush: s.BundlePush, BundleLatest: s.BundleLatest,
+		BundleParentName: s.BundleParentName, BundleParentVersion: s.BundleParentVersion,
+		BundleTags: append([]string{}, s.BundleTags...),
 	}
 }
 
@@ -210,7 +261,9 @@ func (h *DependencyTrackHandler) handlePutGlobal(w http.ResponseWriter, r *http.
 		validateDTrackFields(ctx, body.BaseURL, body.APIKey, body.ProjectName, body.ProjectVersion),
 		validateDTrackPatterns(body.NamePattern, body.VersionPattern),
 	)
-	if msg != "" {
+	tags, bundleMsg := validateDTrackBundle(body.BundleParentName, body.BundleParentVersion, body.BundleTags)
+
+	if msg = cmp.Or(msg, bundleMsg); msg != "" {
 		writeError(w, http.StatusBadRequest, "validation_failed", msg)
 		return
 	}
@@ -228,6 +281,8 @@ func (h *DependencyTrackHandler) handlePutGlobal(w http.ResponseWriter, r *http.
 		ProjectName: body.ProjectName, ProjectVersion: body.ProjectVersion,
 		AutoPush: body.AutoPush, PushVEX: body.PushVEX,
 		ReleasesOnly: body.ReleasesOnly, NamePattern: body.NamePattern, VersionPattern: body.VersionPattern,
+		BundlePush: body.BundlePush, BundleLatest: body.BundleLatest,
+		BundleParentName: body.BundleParentName, BundleParentVersion: body.BundleParentVersion, BundleTags: tags,
 	}
 
 	// The API key is write-only: absent keeps the stored one, "" clears it.
@@ -625,6 +680,10 @@ type DTrackSources struct {
 	db     DTrackSourcesStore
 	gen    *sbom.Generator
 	images ImageSBOMs
+
+	// bundles and blobs serve BundleBOM; nil when bundles are not pushed.
+	bundles DTrackBundleStore
+	blobs   storage.BlobStore
 }
 
 // NewDTrackSources creates the sources over db, the SBOM generator and the

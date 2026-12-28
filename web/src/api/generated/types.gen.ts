@@ -120,6 +120,10 @@ export type ReleaseBundle = {
     gpg_signature?: string | null;
     created_at: string;
     updated_at: string;
+    /**
+     * The attached CycloneDX BOM; null when none is.
+     */
+    bom: BundleBom | null;
 };
 
 export type ReleaseBundleItem = {
@@ -4064,6 +4068,26 @@ export type DependencyTrackSettings = {
      * Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits.
      */
     version_pattern?: string;
+    /**
+     * Push a release bundle to its own project when it is sealed.
+     */
+    bundle_push?: boolean;
+    /**
+     * Mark the newest sealed version of a bundle as the latest version of its project (Dependency-Track 4.12 or later; applies when the push creates the project).
+     */
+    bundle_latest?: boolean;
+    /**
+     * Name of an existing project that bundle projects are created under.
+     */
+    bundle_parent_name?: string;
+    /**
+     * Version of the parent project.
+     */
+    bundle_parent_version?: string;
+    /**
+     * Tags of bundle projects (Dependency-Track 4.12 or later).
+     */
+    bundle_tags?: Array<string>;
 };
 
 export type DependencyTrackOverride = {
@@ -4445,6 +4469,38 @@ export type OidcDiscovery = {
     jwks?: {
         [key: string]: unknown;
     };
+};
+
+export type BundleBom = {
+    sha256: string;
+    size_bytes: number;
+    spec_version: string;
+    components: number;
+    uploaded_by: string;
+    uploaded_at: string;
+};
+
+export type BundleDependencyTrackPush = {
+    state: 'queued' | 'running' | 'done' | 'skipped' | 'failed';
+    detail: string;
+    project_uuid: string;
+    project_name: string;
+    project_version: string;
+    components: number;
+    /**
+     * The push asked for the project to be marked as the latest version.
+     */
+    latest: boolean;
+    bom_pushed_at: string | null;
+    updated_at: string;
+};
+
+export type BundleDependencyTrack = {
+    /**
+     * Whether the server can push bundles.
+     */
+    configured: boolean;
+    push: BundleDependencyTrackPush | null;
 };
 
 /**
@@ -16962,6 +17018,26 @@ export type PutApiV1AdminDependencyTrackData = {
          * Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits.
          */
         version_pattern?: string;
+        /**
+         * Push a release bundle to its own project when it is sealed.
+         */
+        bundle_push?: boolean;
+        /**
+         * Mark the newest sealed version of a bundle as the latest version of its project (Dependency-Track 4.12 or later; applies when the push creates the project).
+         */
+        bundle_latest?: boolean;
+        /**
+         * Name of an existing project that bundle projects are created under.
+         */
+        bundle_parent_name?: string;
+        /**
+         * Version of the parent project.
+         */
+        bundle_parent_version?: string;
+        /**
+         * Tags of bundle projects (Dependency-Track 4.12 or later).
+         */
+        bundle_tags?: Array<string>;
     };
     path?: never;
     query?: never;
@@ -18054,3 +18130,147 @@ export type ImportVulnScanResponses = {
 };
 
 export type ImportVulnScanResponse = ImportVulnScanResponses[keyof ImportVulnScanResponses];
+
+export type DeleteApiV1BundlesByNameByVersionBomData = {
+    body?: never;
+    path: {
+        name: string;
+        version: string;
+    };
+    query?: never;
+    url: '/api/v1/bundles/{name}/{version}/bom';
+};
+
+export type DeleteApiV1BundlesByNameByVersionBomErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type DeleteApiV1BundlesByNameByVersionBomError = DeleteApiV1BundlesByNameByVersionBomErrors[keyof DeleteApiV1BundlesByNameByVersionBomErrors];
+
+export type DeleteApiV1BundlesByNameByVersionBomResponses = {
+    /**
+     * Success
+     */
+    204: void;
+};
+
+export type DeleteApiV1BundlesByNameByVersionBomResponse = DeleteApiV1BundlesByNameByVersionBomResponses[keyof DeleteApiV1BundlesByNameByVersionBomResponses];
+
+export type GetApiV1BundlesByNameByVersionBomData = {
+    body?: never;
+    path: {
+        name: string;
+        version: string;
+    };
+    query?: never;
+    url: '/api/v1/bundles/{name}/{version}/bom';
+};
+
+export type GetApiV1BundlesByNameByVersionBomErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetApiV1BundlesByNameByVersionBomError = GetApiV1BundlesByNameByVersionBomErrors[keyof GetApiV1BundlesByNameByVersionBomErrors];
+
+export type GetApiV1BundlesByNameByVersionBomResponses = {
+    /**
+     * Success
+     */
+    200: {
+        [key: string]: unknown;
+    };
+};
+
+export type GetApiV1BundlesByNameByVersionBomResponse = GetApiV1BundlesByNameByVersionBomResponses[keyof GetApiV1BundlesByNameByVersionBomResponses];
+
+export type PutApiV1BundlesByNameByVersionBomData = {
+    body: {
+        [key: string]: unknown;
+    };
+    path: {
+        name: string;
+        version: string;
+    };
+    query?: never;
+    url: '/api/v1/bundles/{name}/{version}/bom';
+};
+
+export type PutApiV1BundlesByNameByVersionBomErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type PutApiV1BundlesByNameByVersionBomError = PutApiV1BundlesByNameByVersionBomErrors[keyof PutApiV1BundlesByNameByVersionBomErrors];
+
+export type PutApiV1BundlesByNameByVersionBomResponses = {
+    /**
+     * Success
+     */
+    200: BundleBom;
+};
+
+export type PutApiV1BundlesByNameByVersionBomResponse = PutApiV1BundlesByNameByVersionBomResponses[keyof PutApiV1BundlesByNameByVersionBomResponses];
+
+export type GetApiV1BundlesByNameByVersionDependencyTrackData = {
+    body?: never;
+    path: {
+        name: string;
+        version: string;
+    };
+    query?: never;
+    url: '/api/v1/bundles/{name}/{version}/dependency-track';
+};
+
+export type GetApiV1BundlesByNameByVersionDependencyTrackErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type GetApiV1BundlesByNameByVersionDependencyTrackError = GetApiV1BundlesByNameByVersionDependencyTrackErrors[keyof GetApiV1BundlesByNameByVersionDependencyTrackErrors];
+
+export type GetApiV1BundlesByNameByVersionDependencyTrackResponses = {
+    /**
+     * Success
+     */
+    200: BundleDependencyTrack;
+};
+
+export type GetApiV1BundlesByNameByVersionDependencyTrackResponse = GetApiV1BundlesByNameByVersionDependencyTrackResponses[keyof GetApiV1BundlesByNameByVersionDependencyTrackResponses];
+
+export type PostApiV1BundlesByNameByVersionDependencyTrackPushData = {
+    body?: never;
+    path: {
+        name: string;
+        version: string;
+    };
+    query?: never;
+    url: '/api/v1/bundles/{name}/{version}/dependency-track/push';
+};
+
+export type PostApiV1BundlesByNameByVersionDependencyTrackPushErrors = {
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type PostApiV1BundlesByNameByVersionDependencyTrackPushError = PostApiV1BundlesByNameByVersionDependencyTrackPushErrors[keyof PostApiV1BundlesByNameByVersionDependencyTrackPushErrors];
+
+export type PostApiV1BundlesByNameByVersionDependencyTrackPushResponses = {
+    /**
+     * Success
+     */
+    202: BundleDependencyTrackPush;
+};
+
+export type PostApiV1BundlesByNameByVersionDependencyTrackPushResponse = PostApiV1BundlesByNameByVersionDependencyTrackPushResponses[keyof PostApiV1BundlesByNameByVersionDependencyTrackPushResponses];

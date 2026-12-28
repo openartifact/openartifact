@@ -113,6 +113,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <BundleScansTable :rows="scans.rows.value" :loading="scans.loading.value" />
         </template>
 
+        <template #panel-sbom>
+          <BundleSupplyPanel :bundle="bundle" :name="name" :version="version" @changed="detail.reload()" />
+        </template>
+
         <template #panel-verification>
           <BundleVerificationPanel :bundle="bundle" :name="name" :version="version" />
         </template>
@@ -188,6 +192,7 @@ import BundlePromoteDrawer from '../components/bundles/BundlePromoteDrawer.vue'
 import BundlePromotionsTable from '../components/bundles/BundlePromotionsTable.vue'
 import BundleScansTable from '../components/bundles/BundleScansTable.vue'
 import BundleSealDrawer from '../components/bundles/BundleSealDrawer.vue'
+import BundleSupplyPanel from '../components/bundles/BundleSupplyPanel.vue'
 import BundleVerificationPanel from '../components/bundles/BundleVerificationPanel.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import FormatBadge from '../components/FormatBadge.vue'
@@ -279,6 +284,7 @@ const tabs = computed<TabDef[]>(() => {
       hidden: scans.rows.value.length === 0 && !scans.loading.value,
       flag: critical > 0 ? tp('bundles.scans.criticalFlag', { count: critical }) : undefined,
     },
+    { id: 'sbom', label: t('bundles.tab.sbom') },
     { id: 'verification', label: t('bundles.tab.verification') },
   ]
 })

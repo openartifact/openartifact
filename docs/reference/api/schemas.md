@@ -345,6 +345,17 @@ Partial update: an absent field is left alone, a string sets the runtime overrid
 | `source_url` | string | no | http(s) URL; cannot be empty. Nullable. |
 | `support_url` | string | no | http(s) or mailto URL; empty string hides the link. Nullable. |
 
+### BundleBOM
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `components` | integer | yes | - |
+| `sha256` | string | yes | - |
+| `size_bytes` | integer (int64) | yes | - |
+| `spec_version` | string | yes | - |
+| `uploaded_at` | string (date-time) | yes | - |
+| `uploaded_by` | string | yes | - |
+
 ### BundleCheck
 
 | Field | Type | Required | Description |
@@ -366,6 +377,27 @@ Partial update: an absent field is left alone, a string sets the runtime overrid
 | `name` | string | yes | Check name, matched against a stage's `required_checks`. Maximum length: 64. |
 | `status` | string | yes | One of: `pending`, `success`, `failure`, `error`. |
 | `summary` | string | no | Maximum length: 2000. |
+
+### BundleDependencyTrack
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `configured` | boolean | yes | Whether the server can push bundles. |
+| `push` | [BundleDependencyTrackPush](#bundledependencytrackpush) | yes | Nullable. |
+
+### BundleDependencyTrackPush
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `bom_pushed_at` | string (date-time) | yes | Nullable. |
+| `components` | integer | yes | - |
+| `detail` | string | yes | - |
+| `latest` | boolean | yes | The push asked for the project to be marked as the latest version. |
+| `project_name` | string | yes | - |
+| `project_uuid` | string | yes | - |
+| `project_version` | string | yes | - |
+| `state` | string | yes | One of: `queued`, `running`, `done`, `skipped`, `failed`. |
+| `updated_at` | string (date-time) | yes | - |
 
 ### BundlePromotion
 
@@ -732,6 +764,11 @@ One curation rule of a proxy repository. Package and version patterns are globs 
 | `api_key_set` | boolean | no | The API key is write-only; this tells whether one is stored. |
 | `auto_push` | boolean | no | Push the BOM on upload and after each scan. |
 | `base_url` | string | no | - |
+| `bundle_latest` | boolean | no | Mark the newest sealed version of a bundle as the latest version of its project (Dependency-Track 4.12 or later; applies when the push creates the project). |
+| `bundle_parent_name` | string | no | Name of an existing project that bundle projects are created under. |
+| `bundle_parent_version` | string | no | Version of the parent project. |
+| `bundle_push` | boolean | no | Push a release bundle to its own project when it is sealed. |
+| `bundle_tags` | array of string | no | Tags of bundle projects (Dependency-Track 4.12 or later). |
 | `enabled` | boolean | no | - |
 | `name_pattern` | string | no | Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits. |
 | `project_name` | string | no | Project name template; empty means `{repo}/{name}`. |
@@ -1929,6 +1966,7 @@ Includes all fields of [QuotaLine](#quotaline).
 |---|---|---|---|
 | `archived_at` | string (date-time) | yes | Nullable. |
 | `archived_by` | string | yes | Nullable. |
+| `bom` | [BundleBOM](#bundlebom) | yes | The attached CycloneDX BOM; null when none is. Nullable. |
 | `created_at` | string (date-time) | yes | - |
 | `created_by` | string | yes | - |
 | `current_stage` | string | yes | Nullable. |

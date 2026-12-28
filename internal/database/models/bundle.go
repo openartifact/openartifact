@@ -65,6 +65,48 @@ type ReleaseBundle struct {
 	GPGSignature *string    `db:"gpg_signature"`
 	CreatedAt    time.Time  `db:"created_at"`
 	UpdatedAt    time.Time  `db:"updated_at"`
+	// BOM is the CycloneDX document attached to the bundle, nil when none is.
+	BOM *BundleBOM `db:"-" json:"-"`
+}
+
+// BOMSHA256 is the digest of the attached BOM, "" without one.
+func (b *ReleaseBundle) BOMSHA256() string {
+	if b.BOM == nil {
+		return ""
+	}
+
+	return b.BOM.SHA256
+}
+
+// BundleBOM is the CycloneDX JSON document attached to a release bundle. Its
+// bytes are the blob with SHA256; it cannot change once the bundle is sealed.
+type BundleBOM struct {
+	ID          string    `json:"id"`
+	BundleID    string    `json:"bundle_id"`
+	SHA256      string    `json:"sha256"`
+	SizeBytes   int64     `json:"size_bytes"`
+	SpecVersion string    `json:"spec_version"`
+	Components  int       `json:"components"`
+	UploadedBy  string    `json:"uploaded_by"`
+	UploadedAt  time.Time `json:"uploaded_at"`
+}
+
+// BundleDependencyTrackPush is the last push of a release bundle to
+// Dependency-Track. State is one of the DTrackPush* values.
+type BundleDependencyTrackPush struct {
+	BundleID       string
+	State          string
+	Detail         string
+	ProjectUUID    string
+	ProjectName    string
+	ProjectVersion string
+	Components     int
+	// Latest is whether the push asked for the project to be marked as the
+	// latest version.
+	Latest      bool
+	BOMPushedAt *time.Time
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
 }
 
 // IsMutable returns true only for draft bundles.
@@ -105,4 +147,21 @@ type BundleSignature struct {
 	KeyFingerprint string
 	Signature      string
 	ItemIDs        []string
+	// BOMSHA256 is the digest of the attached BOM the manifest names, "" for
+	// none.
+	BOMSHA256 string
+}
+
+// BundleItemArtifact is the stored artifact a bundle item names.
+type BundleItemArtifact struct {
+	// ArtifactID is what SBOMs, scans and properties of the artifact are kept
+	// under: "name@version", or "repository[/image]@tag" (else the manifest
+	// digest) for a docker image.
+	ArtifactID string
+	Name       string
+	Version    string
+	// Filename is the stored file name of a package file.
+	Filename string
+	// Digest is the manifest digest ("sha256:...") of a docker image, "" else.
+	Digest string
 }

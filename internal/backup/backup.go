@@ -233,6 +233,7 @@ type EngineStore interface {
 	UpdateStorageQuota(ctx context.Context, quota *models.StorageQuota) error
 	UpsertAIAnalysis(ctx context.Context, analysis *models.AIAnalysis) error
 	UpsertBlob(ctx context.Context, sha256 string, blobKey string, sizeBytes int64) (string, error)
+	RestoreReleaseBundleBOM(ctx context.Context, bom *models.BundleBOM) error
 	UpsertDockerTag(ctx context.Context, tag *models.DockerTag) error
 	UpsertVEXStatement(ctx context.Context, s *models.VEXStatement) error
 }
@@ -905,7 +906,14 @@ func (e *exporter) exportBundles(ctx context.Context, tw *tar.Writer, manifest *
 
 	var bundlePromotions []*models.BundlePromotion
 
+	// The documents themselves are archived with the other blobs.
+	var bundleBOMs []*models.BundleBOM
+
 	for _, b := range bundles {
+		if b.BOM != nil {
+			bundleBOMs = append(bundleBOMs, b.BOM)
+		}
+
 		items, err := e.db.ListBundleItems(ctx, b.ID)
 		if err != nil {
 			return fmt.Errorf("failed to list items of bundle %s: %w", b.ID, err)
@@ -922,6 +930,10 @@ func (e *exporter) exportBundles(ctx context.Context, tw *tar.Writer, manifest *
 	}
 
 	if err := e.writeTable(tw, manifest, "release_bundle_items", bundleItems, len(bundleItems)); err != nil {
+		return err
+	}
+
+	if err := e.writeTable(tw, manifest, "release_bundle_boms", bundleBOMs, len(bundleBOMs)); err != nil {
 		return err
 	}
 
@@ -1335,6 +1347,7 @@ func (e *Engine) restoreSteps() map[string]restoreFunc {
 		"promotion_pipelines.jsonl":      e.restorePromotionPipelines,
 		"release_bundles.jsonl":          e.restoreReleaseBundles,
 		"release_bundle_items.jsonl":     e.restoreReleaseBundleItems,
+		"release_bundle_boms.jsonl":      e.restoreReleaseBundleBOMs,
 		"bundle_promotions.jsonl":        e.restoreBundlePromotions,
 		"projects.jsonl":                 e.restoreProjects,
 		"project_members.jsonl":          e.restoreProjectMembers,
@@ -1809,6 +1822,35 @@ func (e *Engine) restoreReleaseBundleItems(ctx context.Context, r io.Reader, st 
 
 		if err := e.db.AddBundleItem(ctx, it); err != nil {
 			e.restoreWarn("failed to restore release bundle item", "sha256", it.SHA256, "error", err)
+		}
+	}
+
+	return nil
+}
+
+func (e *Engine) restoreReleaseBundleBOMs(ctx context.Context, r io.Reader, st *restoreState) error {
+	for it, decodeErr := range decodeEach[*models.BundleBOM](r) {
+		if decodeErr != nil {
+			return fmt.Errorf("failed to decode release bundle BOMs: %w", decodeErr)
+		}
+
+		newBundleID, ok := st.bundleIDMap[it.BundleID]
+		if !ok {
+			e.restoreWarn("skipping release bundle BOM: source bundle not restored", "bundle_id", it.BundleID, "sha256", it.SHA256)
+			continue
+		}
+
+		it.BundleID = newBundleID
+
+		var blobID string
+
+		err := linkRowBlob(ctx, "release bundle BOM", it.SHA256, &blobID, it.SHA256, it.SizeBytes, e.db.UpsertBlob)
+		if err == nil {
+			err = e.db.RestoreReleaseBundleBOM(ctx, it)
+		}
+
+		if err != nil {
+			e.restoreWarn("failed to restore release bundle BOM", "sha256", it.SHA256, "error", err)
 		}
 	}
 

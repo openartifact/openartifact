@@ -157,6 +157,7 @@ func tailTables() []Table {
 		{Name: "promotion_pipelines", Key: idKey(), Exclude: []string{"creator_id"}},
 		{Name: "release_bundles", Key: idKey(), Exclude: []string{"creator_id", "sealer_id", "archiver_id"}},
 		{Name: "release_bundle_items", Key: idKey(), Exclude: []string{"adder_id"}},
+		{Name: "release_bundle_boms", Key: idKey(), BlobRefs: []string{"blob_id"}},
 		// The latest result of each external check gating a promotion; a
 		// rebuild that lost them would refuse every gated promotion until the
 		// pipelines report again.
@@ -247,6 +248,7 @@ var NotJournaled = map[string]string{
 		"the journal restores; POST /attestations/reverify?subject=&image= rebuilds the rows of an image",
 	"repository_attestation_trust": "operator policy (trusted keys, Fulcio roots and identities) of a repository; " +
 		"kept by database backups",
+	"release_bundle_dependency_track_pushes": "integration state: the last push of a bundle, redone on request",
 	"bundle_promotions": "promotion history of a release bundle (its stage rides with release_bundles); " +
 		"operational data covered by database backups",
 	"cleanup_policies": "operator policy configuration; recreated with `oa apply` or restored from a database " +

@@ -338,6 +338,7 @@ var blobRefSpecs = []struct{ table, cond string }{ //nolint:gochecknoglobals // 
 	{"release_bundle_items", "sha256 = b.sha256"},
 	{"proxy_cache_entries", "blob_key = b.sha256"},
 	{"sbom_results", "blob_id = b.id"},
+	{"release_bundle_boms", "blob_id = b.id"},
 	// Generated metadata (maven-metadata.xml, Packages, ...) lives in the same
 	// content-addressed key space but has no blobs row; a blobs row created for
 	// byte-identical content must not let its object be deleted.

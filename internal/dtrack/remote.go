@@ -58,6 +58,10 @@ func (p *Pusher) forward(j Job) bool {
 	// A manual request has a key of its own: an event for the same artifact must
 	// not overwrite it, as the filters do not apply to it.
 	key := j.RepoID + "/" + j.ArtifactID
+	if j.BundleID != "" {
+		key = "bundle/" + j.BundleID
+	}
+
 	if j.Trigger == TriggerManual {
 		key = "manual/" + key
 	}
@@ -69,6 +73,8 @@ func (p *Pusher) forward(j Job) bool {
 			j.RepoID,
 			"artifact",
 			j.ArtifactID,
+			"bundle_id",
+			j.BundleID,
 			"error",
 			err,
 		)

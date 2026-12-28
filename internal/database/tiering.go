@@ -755,6 +755,10 @@ var blobRefScopeSpecs = []blobRefScopeSpec{ //nolint:gochecknoglobals // built o
 		from:   "(sbom_results t JOIN scan_jobs j ON j.id = t.scan_job_id JOIN artifact_refs a ON a.id = j.artifact_ref_id)",
 		repoID: "a.repository_id", blobCond: "t.blob_id = b.id", path: "a.artifact_path", indirect: true,
 	},
+	{
+		from: "(release_bundle_boms t JOIN release_bundle_items i ON i.bundle_id = t.bundle_id)", repoID: "i.source_repo_id",
+		blobCond: "t.blob_id = b.id", path: "i.artifact_path", indirect: true,
+	},
 	{from: "repository_metadata t", repoID: "t.repository_id", blobCond: "t.blob_sha256 = b.sha256", path: "t.path", indirect: true},
 	{from: "package_deltas t", repoID: "t.repository_id", blobCond: "t.delta_sha256 = b.sha256", path: "t.to_filename", indirect: true},
 }

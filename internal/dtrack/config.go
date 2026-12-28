@@ -49,6 +49,26 @@ type Settings struct {
 	ReleasesOnly   bool   `json:"releases_only"`
 	NamePattern    string `json:"name_pattern"`
 	VersionPattern string `json:"version_pattern"`
+
+	// The Bundle settings are global: they govern pushing release bundles, one
+	// project per bundle named after it, and are independent of AutoPush.
+
+	// BundlePush pushes a bundle when it is sealed.
+	BundlePush bool `json:"bundle_push"`
+	// BundleLatest marks the newest sealed version of a bundle as the latest
+	// version of its project.
+	BundleLatest bool `json:"bundle_latest"`
+	// BundleParentName and BundleParentVersion name an existing project the
+	// bundle projects are created under.
+	BundleParentName    string `json:"bundle_parent_name"`
+	BundleParentVersion string `json:"bundle_parent_version"`
+	// BundleTags are the tags of the bundle projects.
+	BundleTags []string `json:"bundle_tags"`
+}
+
+// Ready reports whether pushing can work: enabled with a URL and an API key.
+func (s Settings) Ready() bool {
+	return s.Enabled && s.BaseURL != "" && s.APIKey != ""
 }
 
 // SettingsStore is the part of the database the configuration lives in.
@@ -109,11 +129,6 @@ type Effective struct {
 	// Source is where Enabled came from: SourceRepository (an override row),
 	// SourceGlobal, or SourceNone (nothing configured).
 	Source string
-}
-
-// Ready reports whether pushing can work: enabled with a URL and an API key.
-func (e Effective) Ready() bool {
-	return e.Enabled && e.BaseURL != "" && e.APIKey != ""
 }
 
 // Resolve layers the repository override over the global settings. An override

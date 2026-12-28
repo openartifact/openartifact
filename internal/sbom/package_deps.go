@@ -58,7 +58,9 @@ func (g *Generator) loadSBOM(ctx context.Context, repoID string, in *Input) erro
 		return nil
 	}
 
-	return g.loadPackageDeps(ctx, repoID, in, file)
+	_, err := g.loadPackageDeps(ctx, repoID, in, file)
+
+	return err
 }
 
 // identify finds the stored package file of the artifact. artifact_id is
@@ -141,10 +143,11 @@ func pickPackageFile(comps []*models.Component, version string) *packageFile {
 // loadPackageDeps reads the package file and appends the dependencies it
 // declares to those the properties listed. A file that cannot be read (damaged,
 // not the archive its name says) leaves the properties as the only source; one
-// that is unsafe to read fails the SBOM.
-func (g *Generator) loadPackageDeps(ctx context.Context, repoID string, in *Input, file *packageFile) error {
+// that is unsafe to read fails the SBOM. read reports whether the file's
+// manifest was read, whatever it declares.
+func (g *Generator) loadPackageDeps(ctx context.Context, repoID string, in *Input, file *packageFile) (bool, error) {
 	if !pkgdeps.Supported(file.Format, file.Filename) {
-		return nil
+		return false, nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, packageReadTimeout)
@@ -165,16 +168,16 @@ func (g *Generator) loadPackageDeps(ctx context.Context, repoID string, in *Inpu
 	switch {
 	case err == nil:
 	case errors.Is(err, pkgdeps.ErrUnsafe):
-		return fmt.Errorf("read package dependencies: %w", err)
+		return false, fmt.Errorf("read package dependencies: %w", err)
 	case errors.Is(err, manifest.ErrNotFound), errors.Is(err, pkgdeps.ErrUnsupported):
-		return nil
+		return false, nil
 	default:
 		if g.log != nil {
 			g.log.Warnw("sbom: package file unreadable, using properties only",
 				"repository_id", repoID, "artifact_id", in.ArtifactID, "format", file.Format, "error", err)
 		}
 
-		return nil
+		return false, nil
 	}
 
 	// The package file tells its distribution or vendor better than its version
@@ -185,7 +188,7 @@ func (g *Generator) loadPackageDeps(ctx context.Context, repoID string, in *Inpu
 
 	in.addPackageDeps(res)
 
-	return nil
+	return true, nil
 }
 
 // conanSibling opens a recipe file stored next to the conanmanifest.txt the
