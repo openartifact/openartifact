@@ -162,6 +162,13 @@ type BundleItemArtifact struct {
 	Version    string
 	// Filename is the stored file name of a package file.
 	Filename string
+	// Files are the files of the package version the pinned file belongs to.
+	Files []BundleArtifactFile
 	// Digest is the manifest digest ("sha256:...") of a docker image, "" else.
 	Digest string
+}
+
+// BundleArtifactFile is one stored file of a package version.
+type BundleArtifactFile struct {
+	Format, Filename, SHA256 string
 }

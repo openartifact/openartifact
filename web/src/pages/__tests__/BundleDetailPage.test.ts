@@ -65,6 +65,7 @@ let getStatus = 200
 let promoteStatus = 200
 let checks: unknown[] = CHECKS
 let dtPush: Record<string, unknown> | null = null
+let dtStatus = 200
 const KEY = { id: 'k-1', fingerprint: 'ABCDEF0123456789', key_id: 'ABCDEF0123456789', name: 'Release key', user_id: 'rel', algorithm: 'ed25519', active_global: true }
 // What the server answers for the keys the user may seal with, and whether the seal itself is refused.
 let signingKeys: unknown[] = [KEY]
@@ -85,7 +86,7 @@ function route(url: string, method: string, body?: string): Response {
   if (url.endsWith('/items') && method === 'POST') return json({ items: [] }, 201)
   if (url.includes('/items/') && method === 'DELETE') return new Response(null, { status: 204 })
   if (url.endsWith('/promotions')) return json({ promotions: [{ id: 'm1', bundle_id: 'b1', from_stage: null, to_stage: 'qa', status: 'success', promoted_by: 'ann', notes: 'ship it', item_count: 1, started_at: '2026-10-03T10:00:00Z' }] })
-  if (url.endsWith('/dependency-track') && method === 'GET') return json({ configured: true, push: dtPush })
+  if (url.endsWith('/dependency-track') && method === 'GET') return dtStatus === 200 ? json({ configured: true, push: dtPush }) : json({ error: 'boom' }, dtStatus)
   if (url.endsWith('/dependency-track/push') && method === 'POST') {
     dtPush = { state: 'queued', detail: '', project_name: 'shop', project_version: '1.0.0', components: 0, latest: false, bom_pushed_at: null, updated_at: '2026-10-03T10:00:00Z' }
     return json(dtPush, 202)
@@ -156,6 +157,7 @@ describe('BundleDetailPage', () => {
     signingKeysStatus = 200
     sealRefused = false
     dtPush = null
+    dtStatus = 200
     state = bundle()
     items = [ITEM]
   })
@@ -537,6 +539,19 @@ describe('BundleDetailPage', () => {
     await flushPromises()
     expect(sent()).toContain('POST /api/v1/bundles/shop/1.0.0/dependency-track/push')
     expect(wrapper.get('[data-testid="bundle-dtrack"]').text()).toContain('Queued')
+    wrapper.unmount()
+  })
+
+  it('reads the push status again after it could not be read', async () => {
+    state = bundle(SEALED)
+    dtStatus = 500
+    const { wrapper } = await mountPage('/bundles/shop/1.0.0?tab=sbom')
+    expect(testid('dtrack-push')).toBeNull()
+    dtStatus = 200
+    testid('dtrack-refresh')!.click()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="bundle-dtrack"]').text()).toContain('Never pushed')
+    expect(testid('dtrack-push')).not.toBeNull()
     wrapper.unmount()
   })
 })

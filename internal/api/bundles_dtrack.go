@@ -271,8 +271,26 @@ func (h *BundlesHandler) handleGetBundlePush(w http.ResponseWriter, r *http.Requ
 	}
 
 	writeJSON(w, http.StatusOK, responses.BundleDependencyTrackResponse{
-		Configured: h.pusher != nil && settings.Ready(), Push: bundlePushResponse(push),
+		Configured: h.pusher != nil && settings.Ready(), Push: bundlePushResponse(abandonedPush(push, time.Now())),
 	})
+}
+
+// bundlePushAbandonedAfter is how long a push may stay queued or running
+// without news: far beyond the longest wait for Dependency-Track.
+const bundlePushAbandonedAfter = time.Hour
+
+// abandonedPush reports a push no worker will finish (the process running it
+// stopped) as failed. The stored record is left to whoever pushes next.
+func abandonedPush(rec *models.BundleDependencyTrackPush, now time.Time) *models.BundleDependencyTrackPush {
+	if rec == nil || now.Sub(rec.UpdatedAt) < bundlePushAbandonedAfter ||
+		(rec.State != models.DTrackPushQueued && rec.State != models.DTrackPushRunning) {
+		return rec
+	}
+
+	out := *rec
+	out.State, out.Detail = models.DTrackPushFailed, "the push was interrupted; push the bundle again"
+
+	return &out
 }
 
 func (h *BundlesHandler) handleBundlePush(w http.ResponseWriter, r *http.Request) {

@@ -121,6 +121,7 @@ func (s *DTrackSources) bundlePart(
 
 	a := sbom.ReleaseArtifact{
 		Format: repo.Format, ArtifactID: art.ArtifactID, Name: art.Name, Version: art.Version, SHA256: item.SHA256,
+		Files: art.Files,
 	}
 
 	var part sbom.ReleasePart
@@ -136,7 +137,7 @@ func (s *DTrackSources) bundlePart(
 			return none, fmt.Errorf("image SBOM: %w", cerr)
 		}
 
-		part, err = s.gen.ImagePart(ctx, repo.ID, a, metadata, comps)
+		part, err = s.gen.ImagePart(ctx, repo.ID, a, metadata, comps, cerr == nil)
 	} else {
 		part, err = s.gen.PackagePart(ctx, repo.ID, a, metadata)
 	}

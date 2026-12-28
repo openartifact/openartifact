@@ -25,11 +25,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           {{ t('bundles.bom.download') }}
         </AppButton>
         <template v-if="bundle.state === 'draft'">
-          <AppButton variant="secondary" size="sm" class="max-md:h-11" data-testid="bom-attach" :loading="uploading" @click="input?.click()">
+          <AppButton variant="secondary" size="sm" class="max-md:h-11" data-testid="bom-attach" :loading="uploading" :disabled="removing" @click="input?.click()">
             {{ bundle.bom ? t('bundles.bom.replace') : t('bundles.bom.attach') }}
           </AppButton>
           <input ref="input" type="file" accept=".json,application/json" class="hidden" data-testid="bom-file" @change="attach" />
-          <AppButton v-if="bundle.bom" variant="secondary" size="sm" class="max-md:h-11" data-testid="bom-remove" :disabled="uploading" @click="remove">
+          <AppButton v-if="bundle.bom" variant="secondary" size="sm" class="max-md:h-11" data-testid="bom-remove" :loading="removing" :disabled="uploading" @click="remove">
             {{ t('bundles.bom.remove') }}
           </AppButton>
         </template>
@@ -60,24 +60,24 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <p v-else class="text-sm text-muted">{{ t('bundles.dtrack.never') }}</p>
         <p v-if="!status.configured" class="text-xs text-muted">{{ t('bundles.dtrack.notConfigured') }}</p>
         <p v-else-if="bundle.state !== 'sealed'" class="text-xs text-muted">{{ t('bundles.dtrack.sealedOnly') }}</p>
-        <div class="flex flex-wrap gap-2">
-          <AppButton
-            v-if="status.configured && bundle.state === 'sealed'"
-            variant="secondary"
-            size="sm"
-            class="max-md:h-11"
-            data-testid="dtrack-push"
-            :loading="pushing"
-            @click="push"
-          >
-            {{ t('bundles.dtrack.push') }}
-          </AppButton>
-          <AppButton variant="secondary" size="sm" class="max-md:h-11" data-testid="dtrack-refresh" @click="load">
-            {{ t('bundles.dtrack.refresh') }}
-          </AppButton>
-        </div>
       </template>
       <p v-else class="text-sm text-muted" role="status">{{ t('common.loading') }}</p>
+      <div v-if="status || failed" class="flex flex-wrap gap-2">
+        <AppButton
+          v-if="!failed && status?.configured && bundle.state === 'sealed'"
+          variant="secondary"
+          size="sm"
+          class="max-md:h-11"
+          data-testid="dtrack-push"
+          :loading="pushing"
+          @click="push"
+        >
+          {{ t('bundles.dtrack.push') }}
+        </AppButton>
+        <AppButton variant="secondary" size="sm" class="max-md:h-11" data-testid="dtrack-refresh" @click="load">
+          {{ t('bundles.dtrack.refresh') }}
+        </AppButton>
+      </div>
     </section>
   </div>
 </template>
@@ -118,6 +118,7 @@ const emit = defineEmits<{ changed: [] }>()
 const toasts = useToastStore()
 const input = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
+const removing = ref(false)
 const pushing = ref(false)
 const status = ref<BundleDependencyTrack | null>(null)
 const failed = ref('')
@@ -126,14 +127,18 @@ function message(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback
 }
 
+// Only the answer to the newest status request is shown.
+let latestLoad = 0
+
 async function load(): Promise<void> {
-  const { name, version } = props
+  const request = ++latestLoad
   try {
-    const res = await getBundleDependencyTrack(name, version)
-    if (name !== props.name || version !== props.version) return
+    const res = await getBundleDependencyTrack(props.name, props.version)
+    if (request !== latestLoad) return
     status.value = res
     failed.value = ''
   } catch (err) {
+    if (request !== latestLoad) return
     failed.value = message(err, t('bundles.dtrack.loadFailed'))
   }
 }
@@ -143,6 +148,7 @@ watch(
   () => [props.name, props.version, props.bundle.state],
   () => {
     status.value = null
+    failed.value = ''
     void load()
   },
   { immediate: true },
@@ -180,12 +186,15 @@ async function attach(event: Event): Promise<void> {
 }
 
 async function remove(): Promise<void> {
+  removing.value = true
   try {
     await removeBundleBom(props.name, props.version)
     toasts.success(t('bundles.bom.removed'))
     emit('changed')
   } catch (err) {
     toasts.error(message(err, t('bundles.action.failed')))
+  } finally {
+    removing.value = false
   }
 }
 

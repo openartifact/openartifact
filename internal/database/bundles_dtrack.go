@@ -137,8 +137,16 @@ func (p *BundleStore) HasLaterSealedBundle(ctx context.Context, b *models.Releas
 
 // WithBundlePushLock runs fn while no other process or goroutine pushes a
 // bundle of that name, so that deciding which version is the latest and
-// uploading it cannot interleave. fn uses other pooled connections.
+// uploading it cannot interleave. fn uses other pooled connections, so holders
+// share the lock slots that keep enough of the pool free for them. An error
+// means the lock may not have been held for the whole of fn.
 func (p *BundleStore) WithBundlePushLock(ctx context.Context, name string, fn func(ctx context.Context) error) error {
+	release, err := p.acquireLockSlot(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("lock bundle push: %w", err)
@@ -146,11 +154,24 @@ func (p *BundleStore) WithBundlePushLock(ctx context.Context, name string, fn fu
 
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('bundle-push:' || $1, 0))`, name); err != nil {
+	// The transaction idles while fn uploads: a server-side idle timeout must
+	// not drop the lock under it.
+	if _, err := tx.ExecContext(ctx,
+		`SELECT set_config('idle_in_transaction_session_timeout', '0', true),
+		        pg_advisory_xact_lock(hashtextextended('bundle-push:' || $1, 0))`, name,
+	); err != nil {
 		return fmt.Errorf("lock bundle push: %w", err)
 	}
 
-	return fn(ctx)
+	if err := fn(ctx); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("release bundle push lock: %w", err)
+	}
+
+	return nil
 }
 
 // GetBundleDependencyTrackPush returns the last push of a bundle, nil when it
@@ -230,7 +251,7 @@ func (p *BundleStore) BundleItemArtifact(
 }
 
 const bundleItemArtifactFilesSQL = `
-SELECT f.id::text, f.path, f.filename, pk.name, v.version
+SELECT f.id::text, f.path, f.filename, pk.name, v.version, v.id::text
   FROM package_files f
   JOIN blobs b ON b.id = f.blob_id
   JOIN package_versions v ON v.id = f.version_id
@@ -241,20 +262,37 @@ SELECT f.id::text, f.path, f.filename, pk.name, v.version
 func (p *BundleStore) fileArtifact(
 	ctx context.Context, repoID, sha256 string, loc itempath.Locator,
 ) (*models.BundleItemArtifact, error) {
-	rows, err := p.db.QueryContext(ctx, bundleItemArtifactFilesSQL, repoID, sha256)
+	art, versionID, err := p.pinnedFile(ctx, repoID, sha256, loc)
+	if err != nil || art == nil {
+		return nil, err
+	}
+
+	art.Files, err = p.versionFiles(ctx, versionID)
 	if err != nil {
 		return nil, err
+	}
+
+	return art, nil
+}
+
+// pinnedFile is the stored file the item names and the id of its version.
+func (p *BundleStore) pinnedFile(
+	ctx context.Context, repoID, sha256 string, loc itempath.Locator,
+) (*models.BundleItemArtifact, string, error) {
+	rows, err := p.db.QueryContext(ctx, bundleItemArtifactFilesSQL, repoID, sha256)
+	if err != nil {
+		return nil, "", err
 	}
 	defer rows.Close()
 
 	for rows.Next() {
 		var (
-			f             itempath.File
-			name, version string
+			f                        itempath.File
+			name, version, versionID string
 		)
 
-		if err := rows.Scan(&f.ID, &f.Path, &f.Filename, &name, &version); err != nil {
-			return nil, err
+		if err := rows.Scan(&f.ID, &f.Path, &f.Filename, &name, &version, &versionID); err != nil {
+			return nil, "", err
 		}
 
 		if loc.File(f) {
@@ -265,11 +303,47 @@ func (p *BundleStore) fileArtifact(
 				id += "@" + version
 			}
 
-			return &models.BundleItemArtifact{ArtifactID: id, Name: name, Version: version, Filename: f.Filename}, nil
+			return &models.BundleItemArtifact{ArtifactID: id, Name: name, Version: version, Filename: f.Filename},
+				versionID, nil
 		}
 	}
 
-	return nil, rows.Err()
+	return nil, "", rows.Err()
+}
+
+// maxVersionFiles bounds the files of one package version looked at for the
+// one that declares its dependencies.
+const maxVersionFiles = 1000
+
+// versionFiles lists the files stored under one package version (for a Maven
+// snapshot: one build).
+func (p *BundleStore) versionFiles(ctx context.Context, versionID string) ([]models.BundleArtifactFile, error) {
+	rows, err := p.db.QueryContext(ctx,
+		`SELECT pk.format, f.filename, b.sha256
+		   FROM package_files f
+		   JOIN blobs b ON b.id = f.blob_id
+		   JOIN package_versions v ON v.id = f.version_id
+		   JOIN packages pk ON pk.id = v.package_id
+		  WHERE f.version_id = $1::uuid AND f.deleted_at IS NULL AND f.listed
+		  ORDER BY f.filename, f.id
+		  LIMIT $2`, versionID, maxVersionFiles)
+	if err != nil {
+		return nil, fmt.Errorf("list version files: %w", err)
+	}
+	defer rows.Close()
+
+	var files []models.BundleArtifactFile
+
+	for rows.Next() {
+		var f models.BundleArtifactFile
+		if err := rows.Scan(&f.Format, &f.Filename, &f.SHA256); err != nil {
+			return nil, fmt.Errorf("scan version file: %w", err)
+		}
+
+		files = append(files, f)
+	}
+
+	return files, rows.Err()
 }
 
 func (p *BundleStore) manifestArtifact(
@@ -304,13 +378,34 @@ func (p *BundleStore) manifestArtifact(
 			name += "/" + m.Image
 		}
 
-		version := m.Digest
-		if len(m.Tags) > 0 {
-			version = m.Tags[0]
-		}
+		version := namedTag(loc, m)
 
 		return &models.BundleItemArtifact{ArtifactID: name + "@" + version, Name: name, Version: version, Digest: m.Digest}, nil
 	}
 
 	return nil, rows.Err()
+}
+
+// namedTag is the tag an image is known by for an item: the one the item's path
+// names, else (a digest or bare image path) its first tag, else its digest.
+func namedTag(loc itempath.Locator, m itempath.Manifest) string {
+	bare := m
+	bare.Tags = nil
+
+	if !loc.Docker(bare) {
+		for _, t := range m.Tags {
+			one := bare
+			one.Tags = []string{t}
+
+			if loc.Docker(one) {
+				return t
+			}
+		}
+	}
+
+	if len(m.Tags) > 0 {
+		return m.Tags[0]
+	}
+
+	return m.Digest
 }

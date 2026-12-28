@@ -15,7 +15,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/openartifact/openartifact/internal/database"
+	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/pkgdeps"
 )
 
@@ -78,6 +78,8 @@ type ReleaseArtifact struct {
 	Version    string
 	// SHA256 is the digest the release pins.
 	SHA256 string
+	// Files are the files of the package version of a package artifact.
+	Files []models.BundleArtifactFile
 }
 
 // ReleasePart is what one artifact adds to the SBOM of a release: itself and
@@ -111,10 +113,11 @@ func (in *Input) releasePart() ReleasePart {
 }
 
 // ImagePart is the part of a container image: comps are the packages its own
-// SBOM lists; without any, the "dependencies" property is used. ErrNoSBOM
-// means the image has neither.
+// SBOM lists, scanned whether it has one (which may list none). Without
+// packages the "dependencies" property is used. ErrNoSBOM means the image has
+// neither an SBOM nor the property.
 func (g *Generator) ImagePart(
-	ctx context.Context, repoID string, a ReleaseArtifact, metadata map[string]any, comps []Component,
+	ctx context.Context, repoID string, a ReleaseArtifact, metadata map[string]any, comps []Component, scanned bool,
 ) (ReleasePart, error) {
 	in, err := g.releaseInput(ctx, repoID, a, metadata)
 	if err != nil {
@@ -123,7 +126,7 @@ func (g *Generator) ImagePart(
 
 	if len(comps) > 0 {
 		in.Deps = componentDeps(comps, in.PURL)
-	} else if _, listed := metadata["dependencies"].([]any); !listed {
+	} else if _, listed := metadata["dependencies"].([]any); !listed && !scanned {
 		return ReleasePart{}, ErrNoSBOM
 	}
 
@@ -143,11 +146,7 @@ func (g *Generator) PackagePart(
 
 	_, listed := metadata["dependencies"].([]any)
 
-	file, err := g.releaseFile(ctx, repoID, a)
-	if err != nil {
-		return ReleasePart{}, err
-	}
-
+	file := releaseFile(a)
 	read := false
 
 	if file != nil && g.blobs != nil {
@@ -164,28 +163,22 @@ func (g *Generator) PackagePart(
 }
 
 // releaseFile is the file to read the dependencies of a release artifact from:
-// the pinned file itself when it carries the manifest, else the descriptor of
-// its package (a .pom beside a jar).
-func (g *Generator) releaseFile(ctx context.Context, repoID string, a ReleaseArtifact) (*packageFile, error) {
-	searcher, ok := g.db.(database.ComponentSearcher)
-	if !ok {
-		return nil, nil //nolint:nilnil // the store cannot list packages
-	}
+// the pinned file itself when it carries the manifest, else the descriptor
+// stored under the same package version (a .pom beside a jar).
+func releaseFile(a ReleaseArtifact) *packageFile {
+	comps := make([]*models.Component, 0, len(a.Files))
 
-	comps, _, err := searcher.SearchComponents(ctx, repoID, database.ComponentListOptions{
-		Name: a.Name, Query: a.Version, Page: 1, Limit: maxHashLookup,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("resolve artifact: %w", err)
-	}
-
-	for _, c := range comps {
-		if c.Version == a.Version && strings.EqualFold(c.SHA256, a.SHA256) && pkgdeps.Eligible(c.Format, c.Filename) {
-			return &packageFile{Format: c.Format, Filename: c.Filename, SHA256: c.SHA256}, nil
+	for _, f := range a.Files {
+		if strings.EqualFold(f.SHA256, a.SHA256) && pkgdeps.Eligible(f.Format, f.Filename) {
+			return &packageFile{Format: f.Format, Filename: f.Filename, SHA256: f.SHA256}
 		}
+
+		comps = append(comps, &models.Component{
+			Format: f.Format, Filename: f.Filename, SHA256: f.SHA256, Version: a.Version,
+		})
 	}
 
-	return pickPackageFile(comps, a.Version), nil
+	return pickPackageFile(comps, a.Version)
 }
 
 // ReleaseCycloneDX merges the parts of a release into one CycloneDX document

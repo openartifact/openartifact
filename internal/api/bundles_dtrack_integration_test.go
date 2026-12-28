@@ -569,3 +569,35 @@ SELECT id, $1, 'tool.bin', 'tool.bin', $2, 4, 'primary' FROM v`, repo.ID, blobID
 	require.Equal(t, models.DTrackPushDone, push.State, push.Detail)
 	require.ElementsMatch(t, []string{"tool.bin", "zlib"}, env.dt.received()[0].components(t))
 }
+
+func TestBundlePushReportsAnAbandonedPushAsFailed(t *testing.T) {
+	env := newBundleDTEnv(t, nil)
+	env.create("1.0")
+
+	var id string
+	require.NoError(t, env.pg.GetDB().QueryRowContext(context.Background(),
+		`SELECT id FROM release_bundles WHERE name = 'my-product' AND version = '1.0'`).Scan(&id))
+
+	state := func(age string) string {
+		_, err := env.pg.GetDB().ExecContext(context.Background(),
+			`INSERT INTO release_bundle_dependency_track_pushes (bundle_id, state, updated_at)
+			 VALUES ($1, 'running', now() - $2::interval)
+			 ON CONFLICT (bundle_id) DO UPDATE SET updated_at = EXCLUDED.updated_at`, id, age)
+		require.NoError(t, err)
+
+		rec := env.do(http.MethodGet, "/api/v1/bundles/my-product/1.0/dependency-track", "")
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+		var out struct {
+			Push struct {
+				State string `json:"state"`
+			} `json:"push"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+
+		return out.Push.State
+	}
+
+	require.Equal(t, "running", state("1 minute"))
+	require.Equal(t, "failed", state("2 hours"))
+}

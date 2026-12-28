@@ -22,12 +22,12 @@ func TestReleaseCycloneDXMergesByPURLAndKeepsTheGraph(t *testing.T) {
 
 	api, err := g.ImagePart(ctx, "repo", ReleaseArtifact{
 		Format: "docker", ArtifactID: "images/api@1", Name: "images/api", Version: "1", SHA256: "aa",
-	}, nil, []Component{lodash})
+	}, nil, []Component{lodash}, true)
 	require.NoError(t, err)
 
 	web, err := g.ImagePart(ctx, "repo", ReleaseArtifact{
 		Format: "docker", ArtifactID: "images/web@1", Name: "images/web", Version: "1", SHA256: "bb",
-	}, nil, []Component{lodash, vue})
+	}, nil, []Component{lodash, vue}, true)
 	require.NoError(t, err)
 
 	result, err := g.ReleaseCycloneDX("my-product", "2.4.0", []ReleasePart{api, web})
@@ -82,8 +82,12 @@ func TestReleasePartsWithoutASBOMAreRefused(t *testing.T) {
 	ctx := context.Background()
 	a := ReleaseArtifact{Format: "raw", ArtifactID: "a@1", Name: "a", Version: "1", SHA256: "aa"}
 
-	_, err := g.ImagePart(ctx, "repo", a, nil, nil)
+	_, err := g.ImagePart(ctx, "repo", a, nil, nil, false)
 	require.ErrorIs(t, err, ErrNoSBOM)
+
+	// An image whose SBOM lists no package has an SBOM all the same.
+	_, err = g.ImagePart(ctx, "repo", a, nil, nil, true)
+	require.NoError(t, err)
 
 	_, err = g.PackagePart(ctx, "repo", a, nil)
 	require.ErrorIs(t, err, ErrNoSBOM)
