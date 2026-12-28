@@ -83,6 +83,24 @@ func (f *pomDepsFake) ListCachedPOMsWithoutDependencies(_ context.Context, after
 	return out, nil
 }
 
+// The fake records no parents or BOMs, so there is nothing to resolve or to
+// announce.
+func (*pomDepsFake) AnnouncePOMs(context.Context, int) (int, error) { return 0, nil }
+
+func (*pomDepsFake) RebuildMavenPulledIn(context.Context) (bool, error) { return false, nil }
+
+func (*pomDepsFake) ListStalePOMs(context.Context, string, int) ([]models.StalePOM, error) {
+	return nil, nil
+}
+
+func (*pomDepsFake) GetMavenPOMModel(context.Context, string, string, string) ([]byte, string, error) {
+	return nil, "", nil
+}
+
+func (*pomDepsFake) SaveResolvedPOM(context.Context, models.StalePOM, []string, bool, []models.PackageDependency) error {
+	return nil
+}
+
 func pomWith(dep string) string {
 	return `<project><groupId>g</groupId><artifactId>a</artifactId><version>1</version><dependencies><dependency>` +
 		`<groupId>org.dep</groupId><artifactId>` + dep + `</artifactId><version>3</version></dependency></dependencies></project>`

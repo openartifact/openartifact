@@ -149,17 +149,21 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 
 ## 依赖方
 
-Maven 软件包的制品页有一个 **依赖方** 标签页:同一仓库中,其 pom 直接声明依赖该软件包的软件包。列表直接从 pom 读取,因此无需任何解析步骤,就能回答某个存在漏洞的版本被谁引入。
+Maven 软件包的制品页有一个 **依赖方** 标签页:列出你可读取的所有托管和代理 Maven 仓库中,pom 声明依赖该软件包的软件包。列表上方显示从托管软件包出发的依赖链,例如 `app@1.0 → bar@2.0 → commons-collections`,其中 `bar` 可以是代理仓库缓存的库。安全收件箱的发现项抽屉为该发现项的软件包版本显示同样的内容。
 
-- pom 在上传到托管仓库、或被代理仓库缓存时读取。功能上线之前已存储或已缓存的 pom,以及记录的内容与文件不再一致的 pom,由后台任务读取,该任务在服务器启动时运行,之后每六小时运行一次,因此升级后需要过一段时间才会显示。
-- 每一行是一个依赖方的软件包版本、其 pom 声明的版本或版本范围,以及 Maven 作用域(`compile`、`runtime`、`test` 等)。`dependencyManagement` 条目不是依赖,不会被列出,但其中的条目会为同一 pom 中未写版本的依赖提供版本。
-- 同一 pom 中的属性和 `${project.*}` 坐标会被替换。groupId 或 artifactId 无法这样解析的依赖会被跳过;版本无法解析的依赖,以及把版本交给父 pom 或导入的 BOM 的依赖,显示为“在别处管理”。父 pom 和 profile 不会被读取。
-- 格式错误、属性引用展开后单个值超过 1 KiB 或总计超过 4 MiB、或声明超过 10,000 个依赖(保留前 10,000 个)的 pom 只被不完整地读取。标签页会说明这一点并给出仓库中此类 pom 的数量,而不是把列表当作完整的呈现;该数量即 API 中的 `incomplete_sources`。工作任务尚未读取的 pom 不计入。
-- 仅列出同一仓库中的直接依赖方。传递依赖方、其他仓库或组合仓库中的依赖方不会列出。
-- 列表旁的过滤器(“声明”加当前版本号)只保留 pom 声明的版本恰好等于该版本的依赖方。版本范围,或交给父 pom 或导入的 BOM 的版本,永远不是精确匹配,需要查找它们时请使用不带过滤的列表。
+**这是 pom 所声明的内容,而不是构建解析出的依赖树。** 不应用 Maven 的版本仲裁、`exclusions` 和版本范围,也不读取 profile。列出的软件包只是需要检查的地方,并不证明该版本会进入它的构建;构建也可能引入任何依赖链都未显示的版本。
+
+- pom 在上传到托管仓库、或被代理仓库缓存时读取。升级之前已存储或已缓存的 pom 由后台任务分批重新读取,因此升级后需要过一段时间才会显示。
+- 版本只根据 OpenArtifact 中已存储的 pom 解析:属性、父 pom、`dependencyManagement` 和导入的 BOM。不会为此从上游获取任何内容。无法这样解析版本的依赖(父 pom 或 BOM 未存储,或版本是一个范围)会被列出并标记为**未解析**。之后到达的父 pom 或 BOM 会由后台任务处理。
+- 每一行带有 Maven 作用域(`compile`、`runtime`、`test`、`provided` 等)以及依赖是否可选。依赖链只沿非可选的 `compile` 和 `runtime` 依赖延伸;`test`、`provided` 和可选依赖仅在链起点处作为托管软件包自身的声明时计入。
+- 依赖链最长 10 个软件包,最多返回 100 条(每个托管软件包版本一条),非常大的依赖图会被截断;此时响应会说明(`paths_truncated`)。
+- 列表旁的过滤器(“声明”加当前版本号)保留声明该版本的依赖方,以及版本未解析的依赖方。
+- 你无法读取的仓库绝不会出现:不以名称出现,不作为链中的一环,也不计入任何数量。仅限某些路径的角色在这里视为无访问权限。
+- 格式错误或过大而无法完整读取的 pom 计入 `incomplete_sources`,标签页会说明这一点,而不是把列表当作完整的呈现。后台任务尚未读取的 pom 不计入。
 - Gradle、sbt 和 Ivy 项目发布的 pom 以同样方式读取;`ivy.xml` 描述文件不会被读取。
+- 其他格式不记录依赖图。它们的页面没有依赖方标签页,API 返回 `400`。
 
-同样的列表由 `GET /api/v1/repositories/{name}/packages/{id}/dependents` 提供,见 [API 参考](../../reference/api/packages.md)。
+API 通过 `GET /api/v1/repositories/{name}/packages/{id}/dependents` 提供同样的列表,也可以按名称查询:`GET /api/v1/repositories/{name}/packages/dependents?package=group:artifact&version=1.0`;加上 `paths=true` 返回依赖链。见 [API 参考](../../reference/api/packages.md)。[发现项列表](../security/findings.md#托管软件包的依赖)可以按托管软件包引入的内容过滤。
 
 ## 限制与行为
 

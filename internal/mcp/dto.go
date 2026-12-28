@@ -69,10 +69,14 @@ type packageListResult struct {
 
 type packageDependentDTO struct {
 	ID              string `json:"id"`
+	Repository      string `json:"repository"`
 	Name            string `json:"name"`
 	Version         string `json:"version"`
 	DeclaredVersion string `json:"declared_version"`
-	Scope           string `json:"scope"`
+	// Resolved is false when the declaration names no one exact version.
+	Resolved bool   `json:"resolved"`
+	Scope    string `json:"scope"`
+	Optional bool   `json:"optional"`
 }
 
 type packageDependentsResult struct {

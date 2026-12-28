@@ -43,7 +43,7 @@ export function useSecurityInbox() {
     filters: INBOX_FILTERS,
     paging: 'cursor',
     limit: INBOX_PAGE_LIMIT,
-    debounce: ['q'],
+    debounce: ['q', 'by'],
     fetch: async (req) => {
       try {
         const page = await listFindings({ ...toFindingFilters(req.filters as InboxFilters), limit: req.limit, cursor: req.cursor })

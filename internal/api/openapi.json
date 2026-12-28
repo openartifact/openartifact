@@ -1754,7 +1754,7 @@
       },
       "PackageDependents": {
         "type": "object",
-        "description": "The direct dependents of a package, one page.",
+        "description": "Who declares a dependency on a package, one page. It is what the stored poms declare, not a resolved build tree: version mediation, exclusions and ranges are not applied.",
         "properties": {
           "package": {
             "type": "string",
@@ -1762,7 +1762,7 @@
           },
           "version": {
             "type": "string",
-            "description": "The declared-version filter of the request; empty when none."
+            "description": "The version filter of the request; empty when none."
           },
           "dependents": {
             "type": "array",
@@ -1780,9 +1780,23 @@
             "type": "boolean",
             "description": "Another page follows."
           },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "array",
+              "items": {
+                "$ref": "#/components/schemas/PackageDependent"
+              }
+            },
+            "description": "With paths=true: chains of declarations from a hosted package (first) down to a direct dependent of the package (last), one shortest chain per hosted package version, at most 100 of at most 10 links. Absent when there are none."
+          },
+          "paths_truncated": {
+            "type": "boolean",
+            "description": "A bound on depth, size or number of paths was hit: paths may be missing."
+          },
           "incomplete_sources": {
             "type": "integer",
-            "description": "How many poms of the repository could not be read completely (malformed, or past a limit on references or dependencies). When it is not zero the list may miss dependents; poms not read yet are not counted."
+            "description": "How many poms of the Maven repositories you may read could not be read completely (malformed, or past a limit on references or dependencies). When it is not zero the list may miss dependents; poms not read yet are not counted."
           }
         },
         "required": [
@@ -1804,6 +1818,14 @@
             "format": "uuid",
             "description": "Listing row id of a pom of the dependent (GET .../packages/{id})."
           },
+          "repository": {
+            "type": "string",
+            "description": "Repository holding the pom."
+          },
+          "repository_type": {
+            "type": "string",
+            "description": "Its type: hosted or proxy."
+          },
           "name": {
             "type": "string",
             "description": "group:artifact of the dependent."
@@ -1814,11 +1836,19 @@
           },
           "declared_version": {
             "type": "string",
-            "description": "The version or version range the pom declares; empty when the pom names none it states itself."
+            "description": "The version or version range declared, taken from a parent or imported BOM when those are stored; empty when none is known."
+          },
+          "resolved": {
+            "type": "boolean",
+            "description": "False when the declaration names no one exact version (a range, LATEST or RELEASE, a parent or BOM that is not stored): it may or may not select the version asked for."
           },
           "scope": {
             "type": "string",
             "description": "The Maven scope of the declaration (compile, runtime, test, ...)."
+          },
+          "optional": {
+            "type": "boolean",
+            "description": "Optional dependencies, like test and provided ones, are not passed on to the dependents of the dependent."
           },
           "path": {
             "type": "string",
@@ -1827,10 +1857,14 @@
         },
         "required": [
           "id",
+          "repository",
+          "repository_type",
           "name",
           "version",
           "declared_version",
-          "scope"
+          "resolved",
+          "scope",
+          "optional"
         ]
       },
       "PackageDetail": {
@@ -5847,6 +5881,41 @@
           "untagged": {
             "type": "boolean",
             "description": "True for a finding of a Docker image no tag points to, neither directly nor through a tagged multi-platform image. Always false for the other formats."
+          },
+          "pulled_in_by": {
+            "type": "object",
+            "description": "One hosted Maven package that declares a chain of dependencies down to the finding's package version, through repositories the caller may read; absent when there is none.",
+            "properties": {
+              "repository": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string",
+                "description": "group:artifact of the hosted package."
+              },
+              "version": {
+                "type": "string"
+              },
+              "scope": {
+                "type": "string",
+                "description": "Scope of the hosted package's own declaration at the start of the chain."
+              },
+              "optional": {
+                "type": "boolean"
+              },
+              "resolved": {
+                "type": "boolean",
+                "description": "False when a link of the chain names no exact version."
+              }
+            },
+            "required": [
+              "repository",
+              "name",
+              "version",
+              "scope",
+              "optional",
+              "resolved"
+            ]
           },
           "scanned_at": {
             "type": "string",
@@ -14334,6 +14403,23 @@
             }
           },
           {
+            "name": "pulled_in",
+            "in": "query",
+            "description": "`true`: only findings of Maven package versions that a hosted package pulls in through declared dependencies, in repositories you may read; `false`: all others.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "pulled_in_by",
+            "in": "query",
+            "description": "`group:artifact` of a hosted Maven package: only findings of the package versions it pulls in (declared dependencies, not a resolved build tree).",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
+            }
+          },
+          {
             "name": "untagged",
             "in": "query",
             "description": "`true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged.",
@@ -14404,6 +14490,10 @@
                       "type": "boolean",
                       "description": "True when findings follow this page."
                     },
+                    "pulled_in_truncated": {
+                      "type": "boolean",
+                      "description": "The chains below pulled_in_by were cut at a size limit: findings may be missing."
+                    },
                     "next_cursor": {
                       "type": "string",
                       "description": "Pass as `cursor` to fetch the next page. Absent when `has_more` is false."
@@ -14448,6 +14538,23 @@
             "description": "Only the findings of the repositories of this project (by name).",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "pulled_in",
+            "in": "query",
+            "description": "`true`: only findings of Maven package versions that a hosted package pulls in through declared dependencies, in repositories you may read; `false`: all others.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "pulled_in_by",
+            "in": "query",
+            "description": "`group:artifact` of a hosted Maven package: only findings of the package versions it pulls in (declared dependencies, not a resolved build tree).",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
             }
           },
           {
@@ -14573,6 +14680,23 @@
             "description": "`true`: only findings of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others.",
             "schema": {
               "type": "boolean"
+            }
+          },
+          {
+            "name": "pulled_in",
+            "in": "query",
+            "description": "`true`: only findings of Maven package versions that a hosted package pulls in through declared dependencies, in repositories you may read; `false`: all others.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "pulled_in_by",
+            "in": "query",
+            "description": "`group:artifact` of a hosted Maven package: only findings of the package versions it pulls in (declared dependencies, not a resolved build tree).",
+            "schema": {
+              "type": "string",
+              "maxLength": 255
             }
           },
           {
@@ -24601,10 +24725,10 @@
         ]
       }
     },
-    "/api/v1/repositories/{name}/packages/{id}/dependents": {
+    "/api/v1/repositories/{name}/packages/dependents": {
       "get": {
-        "summary": "List the dependents of a package",
-        "description": "The package versions of a Maven repository whose poms declare a direct dependency on the package of the given listing row (its group:artifact; for a proxy repository the cached file's coordinates). Read from the poms stored in a hosted repository or cached by a proxy repository, as written there: the properties and project coordinates of the pom itself are substituted, a version the pom leaves to a parent or an imported BOM is listed with an empty declared_version, and dependencyManagement entries are not dependencies. Only the repository itself is searched, and only direct dependents are returned. Without version every declared version counts; with it only a pom that declares exactly that version matches, so a version range or a managed version never does. Dependents of poms stored before this was recorded appear once the background worker has read them. Requires read access to the repository. Other formats answer 400.",
+        "summary": "List the dependents of a Maven package by name",
+        "description": "The same as GET /api/v1/repositories/{name}/packages/{id}/dependents, for a package named by its coordinates, as a security finding names it.",
         "tags": [
           "Repositories",
           "Packages"
@@ -24620,22 +24744,32 @@
             }
           },
           {
-            "name": "id",
-            "in": "path",
+            "name": "package",
+            "in": "query",
             "required": true,
-            "description": "Row id from the package listing",
+            "description": "group:artifact, or the path of one of its files in the Maven repository layout.",
             "schema": {
               "type": "string",
-              "format": "uuid"
+              "maxLength": 512
             }
           },
           {
             "name": "version",
             "in": "query",
             "required": false,
-            "description": "Only dependents that declare exactly this version of the package (at most 256 characters). Absent: every declared version.",
+            "description": "Only dependents that declare exactly this version of the package or an unresolved one (at most 256 characters). Absent: every declared version.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "paths",
+            "in": "query",
+            "required": false,
+            "description": "`true`: also list the chains from hosted packages.",
+            "schema": {
+              "type": "boolean",
+              "default": false
             }
           },
           {
@@ -24664,7 +24798,117 @@
         ],
         "responses": {
           "200": {
-            "description": "The dependents, ordered by name, version, declared version and scope",
+            "description": "The dependents, ordered by name, version, repository, declared version and scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageDependents"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a Maven repository, package is not group:artifact, or version is longer than 256 characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No read access to the repository"
+          },
+          "404": {
+            "description": "Repository not found, or the path names no package"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          },
+          {}
+        ]
+      }
+    },
+    "/api/v1/repositories/{name}/packages/{id}/dependents": {
+      "get": {
+        "summary": "List the dependents of a package",
+        "description": "The package versions whose Maven poms declare a direct dependency on the package of the given listing row (its group:artifact; for a proxy repository the cached file's coordinates), in every hosted and proxy Maven repository the caller may read; dependents elsewhere are neither listed nor counted. Read from the poms stored in hosted repositories and cached by proxy repositories, resolved against the parent poms and imported BOMs stored on the server only (nothing is fetched). This is what the poms declare, not a resolved build tree: version mediation, exclusions and ranges are not applied. A declaration that names no one exact version is listed with resolved=false. dependencyManagement entries are not dependencies. With paths=true the chains up to hosted packages are listed too; test, provided and optional dependencies appear only as the first link of a chain. Maven repositories only.",
+        "tags": [
+          "Repositories",
+          "Packages"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "Repository name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Row id from the package listing",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": false,
+            "description": "Only dependents that declare exactly this version of the package or an unresolved one (at most 256 characters). Absent: every declared version.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "paths",
+            "in": "query",
+            "required": false,
+            "description": "`true`: also list the chains from hosted packages.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "required": false,
+            "description": "Page number, from 1",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Page size, 1 to 200",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The dependents, ordered by name, version, repository, declared version and scope",
             "content": {
               "application/json": {
                 "schema": {

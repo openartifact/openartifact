@@ -170,6 +170,7 @@
   "security.table.caption": "Constats de sécurité",
   "security.table.untitled": "Constat sans titre",
   "security.table.removedPackage": "Paquet supprimé",
+  "security.table.pulledInBy": "Tiré par {package}",
   "security.empty.title": "Aucun constat",
   "security.empty.hint": "Les résultats d'analyse apparaissent ici dès qu'un paquet est analysé.",
   "security.clear.title": "Tout est en ordre",
@@ -303,9 +304,18 @@
   "security.filter.tagsTagged": "Masquer les images sans tag",
   "security.filter.tagsAll": "Images avec et sans tag",
   "security.filter.tagsUntagged": "Images sans tag uniquement",
+  "security.filter.pulled": "Tiré",
+  "security.filter.pulledAny": "Tiré ou non",
+  "security.filter.pulledOnly": "Tiré par un paquet hébergé",
+  "security.filter.pulledHide": "Non tiré par un paquet hébergé",
+  "security.filter.pulledBy": "Tiré par group:artifact",
   "security.untagged.badge": "Sans tag",
   "security.untagged.title": "Aucun tag ne pointe vers cette image. Elle peut encore être téléchargée par son digest.",
   "security.untagged.show": "Afficher",
   "security.untagged.hidden_one": "{n} constat d'images sans tag est masqué et non compté.",
-  "security.untagged.hidden_other": "{n} constats d'images sans tag sont masqués et non comptés."
+  "security.untagged.hidden_other": "{n} constats d'images sans tag sont masqués et non comptés.",
+  "security.dependents.title": "Dépendants déclarés",
+  "security.dependents.direct": "Dépendants directs",
+  "security.dependents.none": "Aucun POM stocké que vous pouvez lire ne déclare cette version.",
+  "security.dependents.failed": "Impossible de charger les dépendants."
 }

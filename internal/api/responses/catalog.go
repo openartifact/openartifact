@@ -222,23 +222,37 @@ type ProxyCacheOriginResponse struct {
 type PackageDependentResponse struct {
 	// ID is the listing row id of the dependent (GET .../packages/{id}).
 	ID string `json:"id"`
+	// Repository is the repository holding the dependent's pom, and
+	// RepositoryType its type (hosted or proxy).
+	Repository     string `json:"repository"`
+	RepositoryType string `json:"repository_type"`
 	// Name and Version are the "group:artifact" and version of the dependent.
 	Name    string `json:"name"`
 	Version string `json:"version"`
-	// DeclaredVersion is the version or range the dependent's pom declares for
-	// the dependency; empty when the pom names none it states itself (it is
-	// inherited from a parent or imported BOM).
+	// DeclaredVersion is the version or range the dependent declares for the
+	// dependency, taken from a parent or imported BOM when those are stored; empty
+	// when none is known.
 	DeclaredVersion string `json:"declared_version"`
+	// Resolved is false when the declaration names no one exact version (a range,
+	// LATEST or RELEASE, a parent or BOM that is not stored): it may or may not
+	// select the version asked for.
+	Resolved bool `json:"resolved"`
 	// Scope is the Maven scope of the declaration (compile, runtime, test, ...).
 	Scope string `json:"scope"`
+	// Optional dependencies, like test and provided ones, are not passed on to
+	// the dependents of the dependent.
+	Optional bool `json:"optional"`
 	// Path is, in a proxy repository, the upstream path of the cached pom: the
 	// name its package page is addressed by. Absent in a
 	// hosted repository, where the package page is addressed by Name and Version.
 	Path string `json:"path,omitempty"`
 }
 
-// PackageDependentsResponse lists the direct dependents of a package, read from
-// the poms of the repository: GET /api/v1/repositories/{name}/packages/{id}/dependents.
+// PackageDependentsResponse lists who declares a dependency on a package, read
+// from the poms stored and cached in the Maven repositories the caller may read:
+// GET /api/v1/repositories/{name}/packages/{id}/dependents. It is what the poms
+// declare, not a resolved build tree: version mediation, exclusions and ranges
+// are not applied.
 type PackageDependentsResponse struct {
 	// Package is the "group:artifact" the dependents declare.
 	Package string `json:"package"`
@@ -250,7 +264,14 @@ type PackageDependentsResponse struct {
 	Limit      int                        `json:"limit"`
 	// HasMore is set when another page follows.
 	HasMore bool `json:"has_more"`
-	// IncompleteSources counts the poms of the repository that could not be read
+	// Paths, asked for with paths=true, are chains of declarations from a hosted
+	// package (first) down to a direct dependent of the package (last), one
+	// shortest chain per hosted package version.
+	Paths [][]PackageDependentResponse `json:"paths,omitempty"`
+	// PathsTruncated is set when a bound on depth, size or number of paths was
+	// hit and paths may be missing.
+	PathsTruncated bool `json:"paths_truncated,omitempty"`
+	// IncompleteSources counts the poms of those repositories that could not be read
 	// completely (malformed, or past a limit on references or dependencies):
 	// when it is not zero the list may miss dependents. It does not count the
 	// poms not read yet.

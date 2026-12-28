@@ -10,6 +10,7 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -44,6 +45,26 @@ type securityMockDBStore interface {
 
 // securityMockDB serves the findings, summary, health and repository summary
 // queries and records what the handlers asked.
+// ListRepositories serves the mock's repositories of one format, by name.
+func (m *securityMockDB) ListRepositories(_ context.Context, page, limit int, format string) ([]*models.Repository, error) {
+	var out []*models.Repository
+
+	for _, name := range slices.Sorted(maps.Keys(m.repos)) {
+		if repo := m.repos[name]; repo.Format == format {
+			out = append(out, repo)
+		}
+	}
+
+	from := min((page-1)*limit, len(out))
+
+	return out[from:min(from+limit, len(out))], nil
+}
+
+// ListMavenDependencies reports that nothing depends on anything.
+func (*securityMockDB) ListMavenDependencies(context.Context, []string, []string, []string, bool, int) ([]models.MavenDependency, error) {
+	return nil, nil
+}
+
 type securityMockDB struct {
 	securityMockDBStore
 
@@ -1266,5 +1287,33 @@ func TestSecurityRepoSummary_ImageDigests(t *testing.T) {
 
 	if len(db.repoSumDigests) != 0 {
 		t.Fatalf("digests = %v, want none", db.repoSumDigests)
+	}
+}
+
+// The pulled-in filters walk only the Maven repositories the caller may read
+// and refuse malformed values before any query.
+func TestSecurityFindingsPulledInParams(t *testing.T) {
+	admin := &auth.Principal{UserID: new(uAdmin1), Username: "admin-1"}
+
+	for _, query := range []string{
+		"pulled_in=maybe", "pulled_in_by=app", "pulled_in_by=a:b:c", "pulled_in_by=:app",
+		"pulled_in_by=g:" + strings.Repeat("a", securityQueryMaxLen),
+	} {
+		db := newSecurityMockDB()
+
+		rw := serveSecurity(t, db, admin, "/api/v1/security/findings?"+query)
+		if rw.Code != http.StatusBadRequest || len(db.listCalls) != 0 {
+			t.Errorf("%s: status %d, %d queries", query, rw.Code, len(db.listCalls))
+		}
+	}
+
+	db := newSecurityMockDB()
+	if rw := serveSecurity(t, db, admin, "/api/v1/security/findings?pulled_in=true"); rw.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rw.Code, rw.Body)
+	}
+
+	got := db.listCalls[0].FindingFilter
+	if got.PulledIn == nil || !*got.PulledIn || got.Readable == nil {
+		t.Fatalf("filter %+v", got)
 	}
 }

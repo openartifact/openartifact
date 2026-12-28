@@ -54,6 +54,19 @@ type FindingFilter struct {
 	// Untagged, when set, keeps the findings that are (true) or are not (false)
 	// of an untagged image (see Finding.Untagged).
 	Untagged *bool
+	// PulledIn, when set, keeps the findings of Maven package versions that are
+	// (true), or all findings that are not (false), pulled in by a hosted
+	// package through repositories in Readable.
+	PulledIn *bool
+	// PulledInKeys and PulledInNames, when PulledInKeys is not nil, keep the
+	// findings of the Maven package versions "name@version" and of any version
+	// of the names (what one hosted package pulls in).
+	PulledInKeys  []string
+	PulledInNames []string
+	// Readable are the ids of the Maven repositories the caller may read: the
+	// chains through any other are ignored. When not nil, listed findings also
+	// carry Finding.PulledInBy.
+	Readable []string
 }
 
 // FindingListParams selects one keyset page of findings. Empty filters match
@@ -106,6 +119,8 @@ type FindingCursor struct {
 
 // Finding is one stored scan result that reports something.
 type Finding struct {
+	// PulledInBy is one hosted package that pulls a Maven finding's version in.
+	PulledInBy     *PulledIn
 	ID             string
 	Type           string
 	RepositoryID   string

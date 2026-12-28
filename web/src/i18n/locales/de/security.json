@@ -170,6 +170,7 @@
   "security.table.caption": "Sicherheitsbefunde",
   "security.table.untitled": "Unbenannter Befund",
   "security.table.removedPackage": "Entferntes Paket",
+  "security.table.pulledInBy": "Eingebunden von {package}",
   "security.empty.title": "Keine Befunde",
   "security.empty.hint": "Scan-Ergebnisse erscheinen hier, sobald ein Paket gescannt wurde.",
   "security.clear.title": "Alles in Ordnung",
@@ -303,9 +304,18 @@
   "security.filter.tagsTagged": "Images ohne Tag ausblenden",
   "security.filter.tagsAll": "Images mit und ohne Tag",
   "security.filter.tagsUntagged": "Nur Images ohne Tag",
+  "security.filter.pulled": "Eingebunden",
+  "security.filter.pulledAny": "Eingebunden oder nicht",
+  "security.filter.pulledOnly": "Von einem gehosteten Paket eingebunden",
+  "security.filter.pulledHide": "Von keinem gehosteten Paket eingebunden",
+  "security.filter.pulledBy": "Eingebunden von group:artifact",
   "security.untagged.badge": "Ohne Tag",
   "security.untagged.title": "Kein Tag zeigt auf dieses Image. Es kann weiterhin über seinen Digest abgerufen werden.",
   "security.untagged.show": "Anzeigen",
   "security.untagged.hidden_one": "{n} Befund zu Images ohne Tag ist ausgeblendet und nicht mitgezählt.",
-  "security.untagged.hidden_other": "{n} Befunde zu Images ohne Tag sind ausgeblendet und nicht mitgezählt."
+  "security.untagged.hidden_other": "{n} Befunde zu Images ohne Tag sind ausgeblendet und nicht mitgezählt.",
+  "security.dependents.title": "Deklarierte Abhängige",
+  "security.dependents.direct": "Direkte Abhängige",
+  "security.dependents.none": "Kein für Sie lesbares gespeichertes POM deklariert diese Version.",
+  "security.dependents.failed": "Die Abhängigen konnten nicht geladen werden."
 }

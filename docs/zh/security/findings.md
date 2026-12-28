@@ -102,6 +102,14 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 
 加上 `metadata_only=true` 只列出仅元数据版本的发现项,`metadata_only=false` 则排除它们。导出和 `GET /api/v1/vuln/scans` 接受同一个参数。收件箱里有对应的"缓存内容"筛选器,并显示"仅元数据"徽标。
 
+## 托管软件包的依赖
+
+对于 Maven,收件箱可以把你自己的软件包所依赖的发现项,与代理缓存的其他内容区分开。当从托管仓库中的某个软件包出发、沿声明的依赖链可以到达某个版本时,该版本即被**引入**。加上 `pulled_in=true` 只列出这些发现项,`pulled_in=false` 列出其余全部(所有非 Maven 发现项都在其中);`pulled_in_by=group:artifact` 列出某个托管软件包引入的内容。两者适用于列表和导出。收件箱里有对应的筛选器。
+
+列出的发现项可能带有 `pulled_in_by`(`repository`、`name`、`version`、`scope`、`optional`、`resolved`):引入该版本的一个托管软件包。列表上的 `pulled_in_truncated: true` 表示 `pulled_in_by` 指定软件包的依赖过多,未能完整遍历。
+
+这是 pom 所声明的内容,而不是解析后的构建依赖树:不应用版本仲裁、排除和版本范围。版本如何解析见[依赖方](../formats/maven.md#依赖方)。不会沿经过你无法读取的仓库的链继续查找,因此某个发现项可能被你看不到的软件包引入。`pulled_in` 筛选器读取预先计算的表:新上传的内容约一分钟内出现,删除最长可能需要一小时才反映。
+
 ## 无标签镜像
 
 没有任何标签指向的镜像就是无标签镜像:它的最后一个标签被再次推送或删除,或者它只按摘要推送过。它会留在仓库中,直到[清理](../repositories/cleanup-and-quotas.md)将其移除,客户端仍可通过摘要拉取它。它的发现项仍会列出,并带有 `untagged: true`。仍有其他标签的镜像不算无标签;只要有标签指向某个多平台镜像,它的各平台镜像就算作有标签。

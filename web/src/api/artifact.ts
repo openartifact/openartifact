@@ -23,22 +23,37 @@ export function getPackageDetail(repo: string, id: string): Promise<PackageDetai
 
 export type { PackageDependent }
 
-/**
- * The package versions of a Maven repository whose poms declare a direct
- * dependency on the package of listing row `id`. `version` keeps only the
- * dependents that declare exactly that version; omitted, every declared version counts.
- */
-export function listPackageDependents(
-  repo: string,
-  id: string,
-  opts: { version?: string; page?: number; limit?: number } = {},
-): Promise<PackageDependents> {
+export interface DependentsOptions {
+  /** Only dependents that declare exactly this version, or an unresolved one; omitted, every declared version counts. */
+  version?: string
+  page?: number
+  limit?: number
+  /** Also the chains from hosted packages down to the package. */
+  paths?: boolean
+}
+
+function dependentsQueryString(opts: DependentsOptions, pkg?: string): string {
   const qs = new URLSearchParams()
+  if (pkg) qs.set('package', pkg)
   if (opts.version) qs.set('version', opts.version)
   if (opts.page) qs.set('page', String(opts.page))
   if (opts.limit) qs.set('limit', String(opts.limit))
-  const query = qs.size > 0 ? `?${qs}` : ''
-  return request<PackageDependents>(`${repoBase(repo)}/packages/${encodeURIComponent(id)}/dependents${query}`)
+  if (opts.paths) qs.set('paths', 'true')
+  return qs.size > 0 ? `?${qs}` : ''
+}
+
+/**
+ * The package versions whose Maven poms declare a direct dependency on the
+ * package of listing row `id` of a repository, in every Maven repository the
+ * caller may read.
+ */
+export function listPackageDependents(repo: string, id: string, opts: DependentsOptions = {}): Promise<PackageDependents> {
+  return request<PackageDependents>(`${repoBase(repo)}/packages/${encodeURIComponent(id)}/dependents${dependentsQueryString(opts)}`)
+}
+
+/** The same for a package named by `group:artifact` or by the path of one of its files, as a finding names it. */
+export function listDependentsByName(repo: string, pkg: string, opts: DependentsOptions = {}): Promise<PackageDependents> {
+  return request<PackageDependents>(`${repoBase(repo)}/packages/dependents${dependentsQueryString(opts, pkg)}`)
 }
 
 /**

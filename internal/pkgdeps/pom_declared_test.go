@@ -7,6 +7,7 @@ package pkgdeps
 import (
 	"encoding/xml"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"testing"
@@ -169,4 +170,19 @@ func TestPOMDepsIgnoresOversizedValueOfExcludedScope(t *testing.T) {
 	if _, err := DeclaredDependencies(strings.NewReader(pom)); !errors.Is(err, ErrExpansionLimit) {
 		t.Errorf("DeclaredDependencies err = %v, want ErrExpansionLimit", err)
 	}
+}
+
+// DeclaredDependencies is the resolution of a pom alone.
+func DeclaredDependencies(r io.Reader) ([]POMDependency, error) {
+	m, err := ReadPOM(r)
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := ResolvePOM(m, "", nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return res.Deps, nil
 }

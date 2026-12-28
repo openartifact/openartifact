@@ -26,7 +26,7 @@ type dependentsDB struct {
 	opts       models.PackageDependentsOptions
 }
 
-func (db *dependentsDB) CountIncompletePackageDependencySources(context.Context, string) (int, error) {
+func (db *dependentsDB) CountIncompletePackageDependencySources(context.Context, []string) (int, error) {
 	return db.incomplete, nil
 }
 
@@ -38,6 +38,15 @@ func (db *dependentsDB) ListPackageDependents(_ context.Context, opts models.Pac
 	to := min(from+opts.Limit, len(db.dependents))
 
 	return db.dependents[from:to], nil
+}
+
+// ListRepositories serves the one repository of the mock.
+func (db *dependentsDB) ListRepositories(_ context.Context, page, _ int, format string) ([]*models.Repository, error) {
+	if page > 1 || db.repo == nil || db.repo.Format != format {
+		return nil, nil
+	}
+
+	return []*models.Repository{db.repo}, nil
 }
 
 type dependentsBody struct {
@@ -69,6 +78,7 @@ func getDependents(
 	h.db = db
 
 	router := chi.NewRouter()
+	router.Get("/api/v1/repositories/{name}/packages/dependents", h.handleDependentsByName)
 	router.Get("/api/v1/repositories/{name}/packages/{id}/dependents", h.handlePackageDependents)
 
 	rw := httptest.NewRecorder()
@@ -107,7 +117,7 @@ func TestPackageDependentsHosted(t *testing.T) {
 		t.Fatalf("status %d body %s", rw.Code, rw.Body.String())
 	}
 
-	if db.opts.RepoID != "r1" || db.opts.Name != "org.example:lib" || db.opts.Version != "" {
+	if !slices.Equal(db.opts.Readable, []string{"r1"}) || db.opts.Name != "org.example:lib" || db.opts.Version != "" {
 		t.Fatalf("query %+v", db.opts)
 	}
 
@@ -230,6 +240,47 @@ func TestPackageDependentsRejects(t *testing.T) {
 				t.Fatalf("status %d, want %d (%s)", rw.Code, tc.want, rw.Body.String())
 			}
 		})
+	}
+}
+
+// A finding names its package by coordinates or, of a proxy, by the path of a
+// file; both find the same dependents.
+func TestPackageDependentsByName(t *testing.T) {
+	cases := []struct {
+		query         string
+		want          int
+		name, version string
+	}{
+		{"?package=org.example:lib&version=1.2.0", http.StatusOK, "org.example:lib", "1.2.0"},
+		{"?package=org/example/lib/1.2.0/lib-1.2.0.jar", http.StatusOK, "org.example:lib", "1.2.0"},
+		{"?package=org.example", http.StatusBadRequest, "", ""},
+		{"", http.StatusBadRequest, "", ""},
+		{"?package=g:" + strings.Repeat("a", maxDependentsNameLen), http.StatusBadRequest, "", ""},
+		{"?package=org/example/maven-metadata.xml", http.StatusNotFound, "", ""},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.query, func(t *testing.T) {
+			db := hostedDependentsDB()
+
+			rw, _ := getDependents(t, db, adminTargets(), "/api/v1/repositories/libs/packages/dependents"+tc.query)
+			if rw.Code != tc.want || db.opts.Name != tc.name || db.opts.Version != tc.version {
+				t.Fatalf("status %d (%s) query %+v", rw.Code, rw.Body.String(), db.opts)
+			}
+		})
+	}
+
+	// Asking by name needs read access like asking by row.
+	other := func() []*models.PermissionTarget {
+		return []*models.PermissionTarget{{RepositoryFilter: `other`, PathPattern: `.*`, Actions: []string{"read"}}}
+	}
+	if rw, _ := getDependents(
+		t,
+		hostedDependentsDB(),
+		other(),
+		"/api/v1/repositories/libs/packages/dependents?package=g:a",
+	); rw.Code != http.StatusForbidden {
+		t.Fatalf("status %d, want 403", rw.Code)
 	}
 }
 

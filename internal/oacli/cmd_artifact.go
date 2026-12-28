@@ -23,6 +23,7 @@ func newArtifactCmd(a *app) *cobra.Command {
 			Run:               func(_ *cobra.Command, args []string) { repoPackages(a.client, args[0], a.outFmt) },
 		},
 		artifactUploadCmd(a, runArtifactUpload),
+		artifactDependentsCmd(a),
 		&cobra.Command{
 			Use:               "delete <repo> <id>",
 			Short:             "Delete a package by id",

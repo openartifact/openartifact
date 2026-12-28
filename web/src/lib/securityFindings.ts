@@ -34,6 +34,13 @@ export type CacheFilter = (typeof CACHE_FILTERS)[number]
 export const TAG_FILTERS = ['tagged', 'all', 'untagged'] as const
 export type TagFilter = (typeof TAG_FILTERS)[number]
 
+/** `yes`: the findings of Maven versions a hosted package pulls in; `no`: all the others. */
+export const PULLED_FILTERS = ['yes', 'no'] as const
+export type PulledFilter = (typeof PULLED_FILTERS)[number]
+
+/** A complete `group:artifact`; anything else is still being typed and filters nothing. */
+export const isPackageName = (value: string): boolean => /^[^:\s]+:[^:\s]+$/.test(value)
+
 export const SORTS = ['severity', 'priority'] as const
 export type InboxSort = (typeof SORTS)[number]
 
@@ -53,6 +60,8 @@ export const INBOX_FILTERS = {
   priority: enumParam<PriorityFilter | ''>(['', ...PRIORITY_FILTERS], ''),
   cache: enumParam<CacheFilter | ''>(['', ...CACHE_FILTERS], ''),
   tags: enumParam<TagFilter>(TAG_FILTERS, 'tagged'),
+  pulled: enumParam<PulledFilter | ''>(['', ...PULLED_FILTERS], ''),
+  by: strParam(),
 }
 
 export interface InboxFilters {
@@ -67,6 +76,8 @@ export interface InboxFilters {
   priority: PriorityFilter | ''
   cache: CacheFilter | ''
   tags: TagFilter
+  pulled: PulledFilter | ''
+  by: string
 }
 
 /** The `untagged` parameter of the list, the summary and the export for a tag filter. */
@@ -86,12 +97,14 @@ export function toFindingFilters(f: InboxFilters): FindingFilters {
     priority: f.priority || undefined,
     metadata_only: f.cache ? f.cache === 'only' : undefined,
     untagged: untaggedParam(f.tags),
+    pulled_in: f.pulled ? f.pulled === 'yes' : undefined,
+    pulled_in_by: isPackageName(f.by.trim()) ? f.by.trim() : undefined,
   }
 }
 
 /** A filter beyond the type switch narrows the list: an empty result is then "no matches", not "all clear". The sort order does not. */
 export function hasNarrowingFilters(f: InboxFilters): boolean {
-  return f.severity !== '' || f.status !== '' || f.q.trim() !== '' || f.kev || f.epss_min !== '' || f.priority !== '' || f.cache !== '' || f.tags === 'untagged'
+  return f.severity !== '' || f.status !== '' || f.q.trim() !== '' || f.kev || f.epss_min !== '' || f.priority !== '' || f.cache !== '' || f.tags === 'untagged' || f.pulled !== '' || isPackageName(f.by.trim())
 }
 
 const EMPTY_COUNTS = { total: 0, critical: 0, high: 0, medium: 0, low: 0, quarantined: 0, untagged: 0 }
@@ -174,6 +187,8 @@ export interface FindingRow {
   /** The quarantine toggle exists for this type (AI analyses only recommend). */
   canQuarantine: boolean
   quarantined: boolean
+  /** One hosted package that pulls a Maven version in, `name@version`; '' when none is known. */
+  pulledInBy: string
   source: SecurityFinding
 }
 
@@ -226,6 +241,7 @@ export function toFindingRow(f: SecurityFinding): FindingRow {
     untagged: f.untagged === true,
     canQuarantine: f.type !== 'ai',
     quarantined: f.quarantined,
+    pulledInBy: f.pulled_in_by ? `${f.pulled_in_by.name}@${f.pulled_in_by.version}` : '',
     source: f,
   }
 }

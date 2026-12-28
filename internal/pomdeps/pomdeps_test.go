@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 	"testing/iotest"
@@ -68,9 +69,28 @@ func TestRecordStoresDeclaredDependencies(t *testing.T) {
 	}
 
 	for i := range want {
-		if db.deps[i] != want[i] {
-			t.Errorf("dep %d = %+v, want %+v", i, db.deps[i], want[i])
+		if got := db.deps[i]; got.Name != want[i].Name || got.DeclaredVersion != want[i].DeclaredVersion || got.Scope != want[i].Scope {
+			t.Errorf("dep %d = %+v, want %+v", i, got, want[i])
 		}
+	}
+}
+
+// Only an exact version is a resolved one: a range and a version left to a parent
+// stay unresolved.
+func TestRecordResolvesExactVersionsOnly(t *testing.T) {
+	db := &fakeStore{}
+
+	if err := Record(context.Background(), db, &models.PackageDependencySource{}, strings.NewReader(samplePOM)); err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+	for _, d := range db.deps {
+		got = append(got, d.ResolvedVersion)
+	}
+
+	if !slices.Equal(got, []string{"1.4", "4.13", "", ""}) {
+		t.Fatalf("resolved %q", got)
 	}
 }
 

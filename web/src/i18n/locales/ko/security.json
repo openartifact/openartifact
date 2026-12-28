@@ -170,6 +170,7 @@
   "security.table.caption": "보안 발견 항목",
   "security.table.untitled": "제목 없는 발견 항목",
   "security.table.removedPackage": "삭제된 패키지",
+  "security.table.pulledInBy": "{package}에서 끌어옴",
   "security.empty.title": "발견 항목 없음",
   "security.empty.hint": "패키지를 스캔하면 결과가 바로 여기에 표시됩니다.",
   "security.clear.title": "이상 없음",
@@ -300,8 +301,17 @@
   "security.filter.tagsTagged": "태그 없는 이미지 숨기기",
   "security.filter.tagsAll": "태그 있는 이미지와 없는 이미지",
   "security.filter.tagsUntagged": "태그 없는 이미지만",
+  "security.filter.pulled": "포함 여부",
+  "security.filter.pulledAny": "포함 여부 전체",
+  "security.filter.pulledOnly": "호스팅 패키지가 끌어오는 항목",
+  "security.filter.pulledHide": "호스팅 패키지가 끌어오지 않는 항목",
+  "security.filter.pulledBy": "끌어온 패키지 group:artifact",
   "security.untagged.badge": "태그 없음",
   "security.untagged.title": "이 이미지를 가리키는 태그가 없습니다. 여전히 다이제스트로 가져올 수 있습니다.",
   "security.untagged.show": "표시",
-  "security.untagged.hidden_other": "태그 없는 이미지의 결과 {n}개가 숨겨져 있으며 집계에 포함되지 않습니다."
+  "security.untagged.hidden_other": "태그 없는 이미지의 결과 {n}개가 숨겨져 있으며 집계에 포함되지 않습니다.",
+  "security.dependents.title": "선언된 의존 패키지",
+  "security.dependents.direct": "직접 의존 패키지",
+  "security.dependents.none": "읽을 수 있는 저장된 POM 중 이 버전을 선언한 것이 없습니다.",
+  "security.dependents.failed": "의존 패키지를 불러오지 못했습니다."
 }

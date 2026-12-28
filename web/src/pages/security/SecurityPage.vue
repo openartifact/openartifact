@@ -131,6 +131,27 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <option value="all">{{ t('security.filter.tagsAll') }}</option>
           <option value="untagged">{{ t('security.filter.tagsUntagged') }}</option>
         </select>
+        <select
+          :value="filters.pulled"
+          :aria-label="t('security.filter.pulled')"
+          :class="SELECT"
+          data-testid="filter-pulled"
+          @change="list.setFilter('pulled', ($event.target as HTMLSelectElement).value as InboxFilters['pulled'])"
+        >
+          <option value="">{{ t('security.filter.pulledAny') }}</option>
+          <option value="yes">{{ t('security.filter.pulledOnly') }}</option>
+          <option value="no">{{ t('security.filter.pulledHide') }}</option>
+        </select>
+        <input
+          type="text"
+          :value="list.text.by ?? filters.by"
+          :aria-label="t('security.filter.pulledBy')"
+          :placeholder="t('security.filter.pulledBy')"
+          maxlength="255"
+          :class="SELECT"
+          data-testid="filter-pulled-by"
+          @input="list.setFilter('by', ($event.target as HTMLInputElement).value)"
+        />
         <label class="inline-flex h-9 items-center gap-2 rounded-lg border border-border-strong bg-surface px-3 text-sm text-foreground max-md:h-11">
           <input
             type="checkbox"
@@ -219,6 +240,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <div class="mt-0.5 flex items-center gap-1.5 text-caption text-muted">
               <FormatBadge v-if="(row as FindingRow).format" :format="(row as FindingRow).format" size="sm" />
               {{ (row as FindingRow).repository }}
+            </div>
+            <div v-if="(row as FindingRow).pulledInBy" class="mt-0.5 break-all text-caption text-muted" data-testid="pulled-in-by">
+              {{ tp('security.table.pulledInBy', { package: (row as FindingRow).pulledInBy }) }}
             </div>
           </div>
         </template>
@@ -373,7 +397,7 @@ const blockState = computed<'never' | 'ai-off' | 'clear' | null>(() => {
 })
 
 function clearAll(): void {
-  list.setFilters({ severity: '', status: '', repo: '', q: '', kev: false, epss_min: '', priority: '', cache: '', tags: 'tagged' })
+  list.setFilters({ severity: '', status: '', repo: '', q: '', kev: false, epss_min: '', priority: '', cache: '', tags: 'tagged', pulled: '', by: '' })
 }
 
 const linkOf = (row: FindingRow): string => findingLink(row.source)

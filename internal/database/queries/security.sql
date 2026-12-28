@@ -144,6 +144,19 @@ FROM (
       AND (sqlc.narg('untagged')::boolean IS NULL
            OR (r.format = 'docker' AND docker_artifact_is_untagged(sr.repository_id, sr.artifact_id)) = sqlc.narg('untagged')::boolean)
       AND (sqlc.narg('priority_rank')::int IS NULL OR pk.priority_rank = sqlc.narg('priority_rank')::int)
+      AND (sqlc.narg('pulled_in')::boolean IS NULL
+           OR (r.format = 'maven' AND EXISTS (
+                   SELECT 1
+                   FROM (SELECT maven_finding_coordinates(sr.repository_id, sr.artifact_id, sr.package_name, sr.package_version) AS coords) c
+                   JOIN maven_pulled_in mp ON mp.dependency_name = split_part(c.coords, '@', 1)
+                                          AND mp.version IN (split_part(c.coords, '@', 2), '')
+                   WHERE mp.repos <@ @readable::uuid[])) = sqlc.narg('pulled_in')::boolean)
+      AND (sqlc.narg('pulled_in_keys')::text[] IS NULL
+           OR (r.format = 'maven' AND EXISTS (
+                   SELECT 1
+                   FROM (SELECT maven_finding_coordinates(sr.repository_id, sr.artifact_id, sr.package_name, sr.package_version) AS coords) c
+                   WHERE c.coords = ANY(sqlc.narg('pulled_in_keys')::text[])
+                      OR split_part(c.coords, '@', 1) = ANY(sqlc.narg('pulled_in_names')::text[]))))
       AND (sqlc.narg('q')::text IS NULL
            OR (sr.package_name || '@' || sr.package_version) ILIKE sqlc.narg('q')::text
            OR r.name ILIKE sqlc.narg('q')::text
@@ -210,6 +223,19 @@ WHERE sr.is_finding
   AND (@scope_all::boolean OR r.project_id = ANY(@scope_projects::uuid[]))
   AND (sqlc.narg('repo')::text IS NULL OR r.name = sqlc.narg('repo')::text)
   AND (sqlc.narg('project')::text IS NULL OR pr.name = sqlc.narg('project')::text)
+  AND (sqlc.narg('pulled_in')::boolean IS NULL
+       OR (r.format = 'maven' AND EXISTS (
+               SELECT 1
+               FROM (SELECT maven_finding_coordinates(sr.repository_id, sr.artifact_id, sr.package_name, sr.package_version) AS coords) c
+               JOIN maven_pulled_in mp ON mp.dependency_name = split_part(c.coords, '@', 1)
+                                      AND mp.version IN (split_part(c.coords, '@', 2), '')
+               WHERE mp.repos <@ @readable::uuid[])) = sqlc.narg('pulled_in')::boolean)
+  AND (sqlc.narg('pulled_in_keys')::text[] IS NULL
+       OR (r.format = 'maven' AND EXISTS (
+               SELECT 1
+               FROM (SELECT maven_finding_coordinates(sr.repository_id, sr.artifact_id, sr.package_name, sr.package_version) AS coords) c
+               WHERE c.coords = ANY(sqlc.narg('pulled_in_keys')::text[])
+                  OR split_part(c.coords, '@', 1) = ANY(sqlc.narg('pulled_in_names')::text[]))))
 GROUP BY sr.kind;
 
 -- name: SecurityScanCoverage :one

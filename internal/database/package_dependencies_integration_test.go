@@ -105,11 +105,17 @@ func (f *depsFixture) record(t *testing.T, repo, file, version, sha string, deps
 func (f *depsFixture) dependents(t *testing.T, name, version string) []string {
 	t.Helper()
 
-	return dependentIDs(t, f.pg, models.PackageDependentsOptions{RepoID: f.hosted, Name: name, Version: version})
+	return dependentIDs(t, f.pg, models.PackageDependentsOptions{Readable: []string{f.hosted}, Name: name, Version: version})
 }
 
+// depOf is a dependency as the pom alone states it; a range stays unresolved.
 func depOf(name, version, scope string) models.PackageDependency {
-	return models.PackageDependency{Name: name, DeclaredVersion: version, Scope: scope}
+	d := models.PackageDependency{Name: name, DeclaredVersion: version, Scope: scope}
+	if !strings.ContainsAny(version, "[](),") {
+		d.ResolvedVersion = version
+	}
+
+	return d
 }
 
 const libName = "org.example:lib"
@@ -145,17 +151,25 @@ func TestPackageDependentsListing(t *testing.T) {
 		t.Fatalf("dependents %v, want %v (another repository's poms must not show)", got, want)
 	}
 
-	if got := f.dependents(t, libName, "1.0"); !slices.Equal(got, want[:1]) {
-		t.Fatalf("exact version filter: %v", got)
+	// A version filter keeps the unresolved ones: a range may include it.
+	if got := f.dependents(t, libName, "1.0"); !slices.Equal(got, want) {
+		t.Fatalf("version filter: %v", got)
 	}
 
-	page := models.PackageDependentsOptions{RepoID: f.hosted, Name: libName, Limit: 1, Offset: 1}
+	if got := f.dependents(t, libName, "9"); !slices.Equal(got, want[1:]) {
+		t.Fatalf("another version: %v", got)
+	}
+
+	page := models.PackageDependentsOptions{Readable: []string{f.hosted}, Name: libName, Limit: 1, Offset: 1}
 	if got := dependentIDs(t, f.pg, page); !slices.Equal(got, want[1:]) {
 		t.Fatalf("second page: %v", got)
 	}
 
 	// The id of a dependent is the row of its pom, which resolves like any row.
-	rows, err := f.pg.ListPackageDependents(ctx, models.PackageDependentsOptions{RepoID: f.hosted, Name: "junit:junit", Limit: 10})
+	rows, err := f.pg.ListPackageDependents(
+		ctx,
+		models.PackageDependentsOptions{Readable: []string{f.hosted}, Name: "junit:junit", Limit: 10},
+	)
 	if err != nil || len(rows) != 1 || rows[0].ID != f.app1 || rows[0].Scope != "test" {
 		t.Fatalf("junit dependents %+v, %v", rows, err)
 	}
@@ -236,7 +250,7 @@ func TestPackageDependentsReplace(t *testing.T) {
 		t.Fatalf("stale edge survived: %v", got)
 	}
 
-	if got := f.dependents(t, libName, "1.1"); len(got) != 1 {
+	if got := f.dependents(t, libName, "1.1"); len(got) != 2 {
 		t.Fatalf("new edge missing: %v", got)
 	}
 
@@ -260,7 +274,7 @@ func TestPackageDependentsIncompleteAndTrash(t *testing.T) {
 	}
 
 	count := func(repo string) int {
-		n, err := f.pg.CountIncompletePackageDependencySources(ctx, repo)
+		n, err := f.pg.CountIncompletePackageDependencySources(ctx, []string{repo})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -363,7 +377,10 @@ func (f *proxyDepsFixture) pending(t *testing.T) []models.PendingCachedPOM {
 func (f *proxyDepsFixture) dependents(t *testing.T, lib string) []models.PackageDependent {
 	t.Helper()
 
-	rows, err := f.pg.ListPackageDependents(context.Background(), models.PackageDependentsOptions{RepoID: f.repo, Name: lib, Limit: 10})
+	rows, err := f.pg.ListPackageDependents(
+		context.Background(),
+		models.PackageDependentsOptions{Readable: []string{f.repo}, Name: lib, Limit: 10},
+	)
 	if err != nil {
 		t.Fatal(err)
 	}

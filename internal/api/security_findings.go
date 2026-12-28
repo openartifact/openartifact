@@ -24,6 +24,7 @@ import (
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/exploit"
+	"github.com/openartifact/openartifact/internal/pomdeps"
 	"github.com/openartifact/openartifact/internal/sbom"
 	"github.com/openartifact/openartifact/internal/vuln"
 	"github.com/openartifact/openartifact/pkg/logger"
@@ -51,6 +52,13 @@ type SecurityStore interface {
 	// digests are counted with them.
 	RepoSecuritySummary(ctx context.Context, repoID, packageName, version string, digests []string) (*models.RepoSecuritySummary, error)
 	SecurityFindingsSummary(ctx context.Context, filter models.FindingFilter) (*models.FindingsSummary, error)
+	ListRepositories(ctx context.Context, page, limit int, formatFilter string) ([]*models.Repository, error)
+	ListMavenDependencies(
+		ctx context.Context,
+		readable, names, versions []string,
+		hostedOnly bool,
+		limit int,
+	) ([]models.MavenDependency, error)
 	SecurityHealthStats(ctx context.Context) (*models.SecurityHealthStats, error)
 	SetSystemSetting(ctx context.Context, key string, value string) error
 }
@@ -152,6 +160,70 @@ func (h *SecurityHandler) findingScope(w http.ResponseWriter, r *http.Request) (
 	slices.Sort(ids)
 
 	return models.FindingScope{ProjectIDs: ids}, true
+}
+
+// securityPulledIn are the ?pulled_in_by and ?pulled_in filters.
+type securityPulledIn struct {
+	by string
+	in *bool
+}
+
+// securityPulledInParams reads ?pulled_in and ?pulled_in_by; it returns the
+// message of the first invalid value, or "".
+func securityPulledInParams(q url.Values) (securityPulledIn, string) {
+	p := securityPulledIn{by: q.Get("pulled_in_by")}
+
+	if group, artifact, ok := strings.Cut(p.by, ":"); p.by != "" &&
+		(!ok || group == "" || artifact == "" || strings.Contains(artifact, ":") || len(p.by) > securityQueryMaxLen) {
+		return p, "pulled_in_by must be group:artifact"
+	}
+
+	var ok bool
+	if p.in, ok = optionalBoolParam(q, "pulled_in"); !ok {
+		return p, "pulled_in must be true or false"
+	}
+
+	return p, ""
+}
+
+// pulledInFilter fills the pulled in part of the filter from the query, with the
+// Maven repositories the caller may read: chains through any other are never
+// followed. column also asks for Finding.PulledInBy without a filter. truncated
+// reports that the walk of ?pulled_in_by hit a bound. It writes the error
+// response and returns false as the second result on failure.
+func (h *SecurityHandler) pulledInFilter(
+	w http.ResponseWriter, r *http.Request, f *models.FindingFilter, column bool,
+) (bool, bool) {
+	p, msg := securityPulledInParams(r.URL.Query())
+	if msg != "" {
+		writeError(w, http.StatusBadRequest, "validation_failed", msg)
+		return false, false
+	}
+
+	if !column && p.in == nil && p.by == "" {
+		return false, true
+	}
+
+	ctx := r.Context()
+	truncated := false
+
+	readable, err := readableMavenRepositories(ctx, h.db, h.evaluator, currentPrincipal(r))
+	if err == nil {
+		f.Readable, f.PulledIn = readable, p.in
+
+		if p.by != "" {
+			f.PulledInKeys, f.PulledInNames, truncated, err = pomdeps.PulledBy(ctx, h.db, readable, p.by)
+		}
+	}
+
+	if err != nil {
+		h.log.Errorw("security findings: pulled in filter", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+
+		return false, false
+	}
+
+	return truncated, true
 }
 
 // securityFilter reads ?repo, ?project and ?untagged; it returns the message of the first
@@ -341,6 +413,11 @@ func (h *SecurityHandler) handleList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	truncated, ok := h.pulledInFilter(w, r, &params.FindingFilter, true)
+	if !ok {
+		return
+	}
+
 	page, err := h.db.ListSecurityFindings(r.Context(), params)
 	if err != nil {
 		if errors.Is(err, database.ErrInvalidFindingFilter) {
@@ -357,6 +434,8 @@ func (h *SecurityHandler) handleList(w http.ResponseWriter, r *http.Request) {
 	resp := responses.SecurityFindingsResponse{
 		Findings: make([]responses.SecurityFindingResponse, 0, len(page.Findings)),
 		HasMore:  page.Next != nil,
+
+		PulledInTruncated: truncated,
 	}
 
 	for _, f := range page.Findings {
@@ -382,6 +461,10 @@ func (h *SecurityHandler) handleSummary(w http.ResponseWriter, r *http.Request) 
 	filter, msg := securityFilter(r, scope)
 	if msg != "" {
 		writeError(w, http.StatusBadRequest, "validation_failed", msg)
+		return
+	}
+
+	if _, ok := h.pulledInFilter(w, r, &filter, false); !ok {
 		return
 	}
 
@@ -439,6 +522,18 @@ func (h *SecurityHandler) findingToResponse(f *models.Finding) responses.Securit
 		Untagged:       f.Untagged,
 		Priority:       string(exploit.RowPriority(f.KEVCount, f.MaxEPSS, f.SeverityRank, h.exploit.Threshold())),
 		ScannedAt:      formatTime(f.ScannedAt),
+		PulledInBy:     pulledInResponse(f.PulledInBy),
+	}
+}
+
+func pulledInResponse(p *models.PulledIn) *responses.SecurityPulledInResponse {
+	if p == nil {
+		return nil
+	}
+
+	return &responses.SecurityPulledInResponse{
+		Repository: p.Repository, Name: p.Name, Version: p.Version, Scope: p.Scope,
+		Optional: p.Optional, Resolved: p.Resolved,
 	}
 }
 

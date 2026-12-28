@@ -63,7 +63,7 @@ func TestServe_CachedPOMRecordsItsDependencies(t *testing.T) {
 		t.Fatalf("source %+v", got.src)
 	}
 
-	if len(got.deps) != 1 || got.deps[0] != (models.PackageDependency{Name: "org.bar:bar", DeclaredVersion: "2.1", Scope: "runtime"}) {
+	if len(got.deps) != 1 || got.deps[0].Name != "org.bar:bar" || got.deps[0].ResolvedVersion != "2.1" || got.deps[0].Scope != "runtime" {
 		t.Fatalf("deps %+v", got.deps)
 	}
 

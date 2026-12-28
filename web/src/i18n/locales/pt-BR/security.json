@@ -170,6 +170,7 @@
   "security.table.caption": "Achados de segurança",
   "security.table.untitled": "Achado sem título",
   "security.table.removedPackage": "Pacote removido",
+  "security.table.pulledInBy": "Incluído por {package}",
   "security.empty.title": "Nenhum achado",
   "security.empty.hint": "Os resultados das varreduras aparecem aqui assim que um pacote é varrido.",
   "security.clear.title": "Tudo limpo",
@@ -303,9 +304,18 @@
   "security.filter.tagsTagged": "Ocultar imagens sem tag",
   "security.filter.tagsAll": "Imagens com e sem tag",
   "security.filter.tagsUntagged": "Somente imagens sem tag",
+  "security.filter.pulled": "Incluído",
+  "security.filter.pulledAny": "Incluído ou não",
+  "security.filter.pulledOnly": "Incluído por um pacote hospedado",
+  "security.filter.pulledHide": "Não incluído por um pacote hospedado",
+  "security.filter.pulledBy": "Incluído por group:artifact",
   "security.untagged.badge": "Sem tag",
   "security.untagged.title": "Nenhuma tag aponta para esta imagem. Ela ainda pode ser baixada pelo digest.",
   "security.untagged.show": "Mostrar",
   "security.untagged.hidden_one": "{n} achado de imagens sem tag está oculto e não é contado.",
-  "security.untagged.hidden_other": "{n} achados de imagens sem tag estão ocultos e não são contados."
+  "security.untagged.hidden_other": "{n} achados de imagens sem tag estão ocultos e não são contados.",
+  "security.dependents.title": "Dependentes declarados",
+  "security.dependents.direct": "Dependentes diretos",
+  "security.dependents.none": "Nenhum POM armazenado que você pode ler declara esta versão.",
+  "security.dependents.failed": "Não foi possível carregar os dependentes."
 }

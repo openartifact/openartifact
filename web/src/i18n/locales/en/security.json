@@ -170,6 +170,7 @@
   "security.table.caption": "Security findings",
   "security.table.untitled": "Untitled finding",
   "security.table.removedPackage": "Removed package",
+  "security.table.pulledInBy": "Pulled in by {package}",
   "security.empty.title": "No findings",
   "security.empty.hint": "Scan results appear here as soon as a package is scanned.",
   "security.clear.title": "All clear",
@@ -303,9 +304,18 @@
   "security.filter.tagsTagged": "Hide untagged images",
   "security.filter.tagsAll": "Tagged and untagged images",
   "security.filter.tagsUntagged": "Untagged images only",
+  "security.filter.pulled": "Pulled in",
+  "security.filter.pulledAny": "Pulled in or not",
+  "security.filter.pulledOnly": "Pulled in by a hosted package",
+  "security.filter.pulledHide": "Not pulled in by a hosted package",
+  "security.filter.pulledBy": "Pulled in by group:artifact",
   "security.untagged.badge": "Untagged",
   "security.untagged.title": "No tag points to this image. It can still be pulled by its digest.",
   "security.untagged.show": "Show them",
   "security.untagged.hidden_one": "{n} finding of untagged images is hidden and not counted.",
-  "security.untagged.hidden_other": "{n} findings of untagged images are hidden and not counted."
+  "security.untagged.hidden_other": "{n} findings of untagged images are hidden and not counted.",
+  "security.dependents.title": "Declared dependents",
+  "security.dependents.direct": "Direct dependents",
+  "security.dependents.none": "No stored POM you can read declares this version.",
+  "security.dependents.failed": "Could not load the dependents."
 }

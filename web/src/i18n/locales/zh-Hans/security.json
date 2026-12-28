@@ -170,6 +170,7 @@
   "security.table.caption": "安全发现项",
   "security.table.untitled": "未命名发现项",
   "security.table.removedPackage": "已移除的软件包",
+  "security.table.pulledInBy": "由 {package} 引入",
   "security.empty.title": "没有发现项",
   "security.empty.hint": "软件包一旦被扫描，扫描结果就会显示在此处。",
   "security.clear.title": "一切正常",
@@ -300,8 +301,17 @@
   "security.filter.tagsTagged": "隐藏无标签镜像",
   "security.filter.tagsAll": "有标签和无标签的镜像",
   "security.filter.tagsUntagged": "仅无标签镜像",
+  "security.filter.pulled": "引入情况",
+  "security.filter.pulledAny": "不限是否被引入",
+  "security.filter.pulledOnly": "被托管软件包引入",
+  "security.filter.pulledHide": "未被托管软件包引入",
+  "security.filter.pulledBy": "引入方 group:artifact",
   "security.untagged.badge": "无标签",
   "security.untagged.title": "没有标签指向此镜像。仍可通过摘要拉取该镜像。",
   "security.untagged.show": "显示",
-  "security.untagged.hidden_other": "{n} 条无标签镜像的发现项已隐藏,不计入统计。"
+  "security.untagged.hidden_other": "{n} 条无标签镜像的发现项已隐藏,不计入统计。",
+  "security.dependents.title": "声明的依赖方",
+  "security.dependents.direct": "直接依赖方",
+  "security.dependents.none": "你可读取的已存储 POM 中没有声明此版本的。",
+  "security.dependents.failed": "无法加载依赖方。"
 }

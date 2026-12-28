@@ -1111,6 +1111,10 @@ func (p *VulnStore) ListSecurityFindings(ctx context.Context, params models.Find
 		EpssMin:       params.EPSSMin,
 		MetadataOnly:  params.MetadataOnly,
 		Untagged:      params.Untagged,
+		PulledIn:      params.PulledIn,
+		Readable:      nonNil(params.Readable),
+		PulledInKeys:  params.PulledInKeys,
+		PulledInNames: nonNil(params.PulledInNames),
 		// The cursor parameters are cast even when unused; a placeholder keeps the uuid cast valid.
 		AfterID: "00000000-0000-0000-0000-000000000000",
 		AfterAt: noScanTime,
@@ -1153,11 +1157,54 @@ func (p *VulnStore) ListSecurityFindings(ctx context.Context, params models.Find
 		page.Findings = append(page.Findings, findingFromRow(r))
 	}
 
+	// Before resolveFindingPackages: the coordinates are derived from the names
+	// the view records.
+	if params.Readable != nil {
+		if err := p.pulledInBy(ctx, params.Readable, page.Findings); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := p.resolveFindingPackages(ctx, page.Findings); err != nil {
 		return nil, err
 	}
 
 	return page, nil
+}
+
+// pulledInBy sets Finding.PulledInBy of the Maven findings.
+func (p *VulnStore) pulledInBy(ctx context.Context, readable []string, findings []*models.Finding) error {
+	var (
+		maven []*models.Finding
+		coord []models.FindingCoordinates
+	)
+
+	for _, f := range findings {
+		if f.Format == "maven" {
+			maven = append(maven, f)
+			coord = append(coord, models.FindingCoordinates{
+				RepositoryID: f.RepositoryID, ArtifactID: f.ArtifactID,
+				PackageName: f.PackageName, PackageVersion: f.PackageVersion,
+			})
+		}
+	}
+
+	if len(maven) == 0 {
+		return nil
+	}
+
+	deps := PackageDependencyStore{core: p.core}
+
+	found, err := deps.ListFindingPulledIn(ctx, readable, coord)
+	if err != nil {
+		return err
+	}
+
+	for i, by := range found {
+		maven[i].PulledInBy = &by
+	}
+
+	return nil
 }
 
 // resolveFindingPackages replaces the package name of findings recorded against
@@ -1243,6 +1290,10 @@ func findingFromRow(r dbsqlc.ListSecurityFindingsRow) *models.Finding {
 func (p *VulnStore) SecurityFindingsSummary(ctx context.Context, f models.FindingFilter) (*models.FindingsSummary, error) {
 	rows, err := p.q.SecurityFindingsSummary(ctx, dbsqlc.SecurityFindingsSummaryParams{
 		Untagged:      f.Untagged,
+		PulledIn:      f.PulledIn,
+		Readable:      nonNil(f.Readable),
+		PulledInKeys:  f.PulledInKeys,
+		PulledInNames: nonNil(f.PulledInNames),
 		ScopeAll:      f.Scope.All,
 		ScopeProjects: scopeProjects(f.Scope),
 		Repo:          optionalText(f.Repo),

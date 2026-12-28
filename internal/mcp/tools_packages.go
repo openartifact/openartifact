@@ -103,8 +103,8 @@ func (s *Server) getPackage(ctx context.Context, in getPackageIn) (packageDetail
 	}, nil
 }
 
-// getPackageDependents lists the package versions of a Maven repository whose
-// poms declare a direct dependency on in.Package, as GET
+// getPackageDependents lists the package versions whose poms declare a direct
+// dependency on in.Package, in the Maven repositories the caller may read, as GET
 // /api/v1/repositories/{name}/packages/{id}/dependents does.
 func (s *Server) getPackageDependents(ctx context.Context, in packageDependentsIn) (packageDependentsResult, error) {
 	repo, err := s.resolveRepo(ctx, in.Repository)
@@ -119,15 +119,25 @@ func (s *Server) getPackageDependents(ctx context.Context, in packageDependentsI
 	page := clampInt(in.Page, 1, 1, maxPage)
 	limit := clampInt(in.Limit, defaultDependentsLimit, 1, maxDependentsLimit)
 
+	repos, err := s.readableRepos(ctx, "maven")
+	if err != nil {
+		return packageDependentsResult{}, s.internalError("list readable repositories", err)
+	}
+
+	readable := make([]string, len(repos))
+	for i, r := range repos {
+		readable[i] = r.ID
+	}
+
 	// One more than a page tells whether another follows.
 	rows, err := s.db.ListPackageDependents(ctx, models.PackageDependentsOptions{
-		RepoID: repo.ID, Name: in.Package, Version: in.Version, Limit: limit + 1, Offset: (page - 1) * limit,
+		Readable: readable, Name: in.Package, Version: in.Version, Limit: limit + 1, Offset: (page - 1) * limit,
 	})
 	if err != nil {
 		return packageDependentsResult{}, s.internalError("get package dependents", err, "repository", repo.Name, "package", in.Package)
 	}
 
-	incomplete, err := s.db.CountIncompletePackageDependencySources(ctx, repo.ID)
+	incomplete, err := s.db.CountIncompletePackageDependencySources(ctx, readable)
 	if err != nil {
 		return packageDependentsResult{}, s.internalError("count incomplete poms", err, "repository", repo.Name)
 	}
@@ -143,10 +153,13 @@ func (s *Server) getPackageDependents(ctx context.Context, in packageDependentsI
 	for i, d := range rows {
 		out.Dependents[i] = packageDependentDTO{
 			ID:              d.ID,
+			Repository:      d.Repository,
 			Name:            d.Name,
 			Version:         d.Version,
 			DeclaredVersion: d.DeclaredVersion,
+			Resolved:        d.ResolvedVersion != "",
 			Scope:           d.Scope,
+			Optional:        d.Optional,
 		}
 	}
 

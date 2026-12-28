@@ -282,6 +282,10 @@ export interface FindingFilters {
   metadata_only?: boolean
   /** `true`: only findings of Docker images no tag points to; `false`: only the others. */
   untagged?: boolean
+  /** `true`: only findings of Maven versions a hosted package pulls in; `false`: only the others. */
+  pulled_in?: boolean
+  /** `group:artifact` of a hosted package: only findings of the versions it pulls in. */
+  pulled_in_by?: string
 }
 
 interface FindingsPage {

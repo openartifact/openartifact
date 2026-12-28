@@ -54,6 +54,25 @@ type SecurityFindingResponse struct {
 	// neither directly nor through a tagged multi-platform index.
 	Untagged  bool   `json:"untagged"`
 	ScannedAt string `json:"scanned_at"`
+	// PulledInBy is one hosted package that declares a chain of dependencies
+	// down to this Maven package version, through repositories the caller may
+	// read; absent when there is none.
+	PulledInBy *SecurityPulledInResponse `json:"pulled_in_by,omitempty"`
+}
+
+// SecurityPulledInResponse is a hosted package that pulls a package version in,
+// as its poms declare it (not a resolved build tree).
+type SecurityPulledInResponse struct {
+	Repository string `json:"repository"`
+	// Name and Version are the "group:artifact" and version of the hosted package.
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	// Scope and Optional are those of the hosted package's own declaration at
+	// the start of the chain.
+	Scope    string `json:"scope"`
+	Optional bool   `json:"optional"`
+	// Resolved is false when a link of the chain names no exact version.
+	Resolved bool `json:"resolved"`
 }
 
 // SecurityFindingsResponse is one keyset page of findings.
@@ -62,6 +81,9 @@ type SecurityFindingsResponse struct {
 	HasMore  bool                      `json:"has_more"`
 	// NextCursor is the opaque cursor of the next page, present when HasMore.
 	NextCursor *string `json:"next_cursor,omitempty"`
+	// PulledInTruncated is set when the chains below ?pulled_in_by were cut at a
+	// size limit, so findings may be missing.
+	PulledInTruncated bool `json:"pulled_in_truncated,omitempty"`
 }
 
 // SecurityTypeSummaryResponse counts the findings of one type; the severities

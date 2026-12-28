@@ -152,7 +152,7 @@ func (m *mockDB) ListPackageDependents(_ context.Context, opts models.PackageDep
 	return m.dependents[min(opts.Offset, len(m.dependents)):min(opts.Offset+opts.Limit, len(m.dependents))], nil
 }
 
-func (m *mockDB) CountIncompletePackageDependencySources(context.Context, string) (int, error) {
+func (m *mockDB) CountIncompletePackageDependencySources(context.Context, []string) (int, error) {
 	return m.incompleteSources, m.err
 }
 

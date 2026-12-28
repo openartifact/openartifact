@@ -97,7 +97,14 @@ type RepositoriesStore interface {
 	ListGroupMembers(ctx context.Context, groupRepoID string) ([]*models.RepositoryGroupMember, error)
 	ListMetadataGroupsOfMember(ctx context.Context, memberRepoID string) ([]string, error)
 	ListPackageDependents(ctx context.Context, opts models.PackageDependentsOptions) ([]models.PackageDependent, error)
-	CountIncompletePackageDependencySources(ctx context.Context, repoID string) (int, error)
+	CountIncompletePackageDependencySources(ctx context.Context, readable []string) (int, error)
+	ListMavenDependentEdges(ctx context.Context, readable, names, versions []string, limit int) ([]models.MavenDependentEdge, error)
+	ListMavenDependencies(
+		ctx context.Context,
+		readable, names, versions []string,
+		hostedOnly bool,
+		limit int,
+	) ([]models.MavenDependency, error)
 	ListRecentPackages(ctx context.Context, repoIDs []string, limit int) ([]models.RecentPackage, error)
 	ListRepoPackageRollup(ctx context.Context, opts models.PackageRollupOptions) ([]models.PackageRollup, int, error)
 	ListRepositories(ctx context.Context, page int, limit int, formatFilter string) ([]*models.Repository, error)
@@ -233,6 +240,7 @@ func (h *RepositoriesHandler) RegisterAuthed(r chi.Router) {
 	r.Post("/api/v1/projects/{project}/repositories", h.handleCreateInProject)
 	r.Post("/api/v1/projects/{project}/repositories/{name}/transfer", h.handleTransfer)
 	r.Get("/api/v1/repositories/{name}/packages", h.handlePackages)
+	r.Get("/api/v1/repositories/{name}/packages/dependents", h.handleDependentsByName)
 	r.Get("/api/v1/repositories/{name}/packages/{id}", h.handlePackageDetail)
 	r.Get("/api/v1/repositories/{name}/packages/{id}/dependents", h.handlePackageDependents)
 	r.Get("/api/v1/packages/recent", h.handleRecentPackages)
