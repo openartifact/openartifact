@@ -240,6 +240,10 @@ function updateTarget({ state, body }: DemoRequest, target: DemoPermissionTarget
     if (patch.actions.length === 0) return failure(400, 'actions must contain at least one of read, write, delete, manage, annotate, security_read', 'validation_failed')
     if (bad) return failure(400, `invalid action: ${bad}; must be one of read, write, delete, manage, annotate, security_read`, 'validation_failed')
   }
+  const actions = patch.actions ?? target.actions ?? []
+  if (actions.includes('security_read') && !['*', '.*'].includes(patch.path_pattern ?? target.path_pattern ?? '')) {
+    return failure(400, "security_read needs path_pattern '*': security results cannot be limited to a path", 'validation_failed')
+  }
   if (name && state.permissionTargets.some((p) => p !== target && p.name === name)) {
     return failure(409, 'a permission target with this name already exists', 'conflict')
   }

@@ -39,9 +39,11 @@ func TestSecurityReadGrantsNothingElse(t *testing.T) {
 	}
 
 	for _, action := range []string{"read", "write", "delete", "annotate", "distribute", "manage"} {
-		if evaluate(only, user, "docker-a", action) {
-			t.Errorf("security_read implies %q", action)
-		}
+		t.Run("does not imply "+action, func(t *testing.T) {
+			if evaluate(only, user, "docker-a", action) {
+				t.Errorf("security_read implies %q", action)
+			}
+		})
 	}
 
 	if evaluate([]*models.PermissionTarget{full}, user, "docker-a", ActionSecurityRead) {
@@ -124,8 +126,10 @@ func TestSecurityReadFilter(t *testing.T) {
 	}
 
 	for repo, want := range map[string]bool{"docker-a": true, "maven": false} {
-		if got, err := match(repo); err != nil || got != want {
-			t.Errorf("match(%s) = %v, %v, want %v", repo, got, err, want)
-		}
+		t.Run(repo, func(t *testing.T) {
+			if got, err := match(repo); err != nil || got != want {
+				t.Errorf("match(%s) = %v, %v, want %v", repo, got, err, want)
+			}
+		})
 	}
 }

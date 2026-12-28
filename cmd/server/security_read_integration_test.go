@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database"
@@ -39,6 +40,14 @@ func newSecurityServer(t *testing.T) *securityServer {
 	t.Helper()
 
 	freshDatabase(t)
+
+	// Every server registers its metrics once per registry: give this one its
+	// own, or the next test booting a server panics.
+	registerer, gatherer := prometheus.DefaultRegisterer, prometheus.DefaultGatherer
+	registry := prometheus.NewRegistry()
+	prometheus.DefaultRegisterer, prometheus.DefaultGatherer = registry, registry
+
+	t.Cleanup(func() { prometheus.DefaultRegisterer, prometheus.DefaultGatherer = registerer, gatherer })
 	t.Setenv("OPENARTIFACT_BOOTSTRAP_ADMIN_PASSWORD", strongPassword)
 	t.Setenv("ALLOW_ANONYMOUS_READ", "true")
 
@@ -532,6 +541,31 @@ func TestSecurityReadRoutes(t *testing.T) {
 
 		if code, body := s.do(sr, http.MethodGet, "/api/v1/security/findings", ""); code != http.StatusForbidden {
 			t.Errorf("findings after revoke = %d, want 403: %s", code, body)
+		}
+	})
+
+	t.Run("who filled a proxy cache stays with administrators", func(t *testing.T) {
+		// Made a proxy before the server first looks it up.
+		ids["mirror"] = s.seed("mirror", system)
+		// The scan of a cached file is keyed by its cache entry.
+		_, err := s.pg.GetDB().ExecContext(ctx, `WITH repo AS (
+			UPDATE repositories SET repo_type = 'proxy' WHERE name = 'mirror' RETURNING id
+		), entry AS (
+			INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, expires_at, filled_at, filled_actor_type, filled_by, filled_ip)
+			SELECT id, 'mirror-marker', 'blob', now() + interval '1 hour', now(), 'user', 'someone', '192.0.2.1' FROM repo
+			RETURNING id, repository_id
+		)
+		UPDATE artifact_refs SET artifact_path = entry.id::text FROM entry
+		WHERE artifact_refs.repository_id = entry.repository_id`)
+		s.must(err)
+		s.target(admin, "sr-mirror", "mirror", reader, "security_read")
+
+		path := expand("mirror", "vuln/scans/{vuln}")
+		for token, want := range map[string]bool{admin: true, sr: false} {
+			code, body := s.do(token, http.MethodGet, path, "")
+			if code != http.StatusOK || strings.Contains(body, "192.0.2.1") != want {
+				t.Errorf("GET %s = %d, origin address wanted %v: %s", path, code, want, body)
+			}
 		}
 	})
 }

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 8486b76e3ef77d7b57e5f12744817693174e935480975095889332a715c2a5af -->
+<!-- English source sha256: 1e8f42928286dcb129c7796bccda7d9b06ef9e6f31df4ccfbd941323704b3548 -->
 
 # RBAC：用户、用户组与权限目标
 
@@ -48,7 +48,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ## 读取安全结果
 
-`security_read` 适用于只需要扫描结果、不需要其他任何权限的工具和人员，例如仪表板或 SIEM 导出。可以把它指派给用户、用户组或服务账号，也可以在令牌的 `scopes` 中指定带有它的目标。在目标匹配的仓库上，它允许对以下内容发起 `GET`（和 `HEAD`）：
+`security_read` 适用于只需要扫描结果、不需要其他任何权限的工具和人员，例如仪表板或 SIEM 导出。可以把它指派给用户、用户组或服务账号，也可以在令牌的 `scopes` 中指定带有它的目标。在目标匹配的仓库上，它允许对以下内容发起 `GET`：
 
 - [发现项列表、汇总和导出](findings.md)（`/api/v1/security/findings…`），且只显示这些仓库；
 - 漏洞、许可证和机密扫描结果及其导出（`/api/v1/repositories/{name}/vuln/scans…`、`…/license/scans…`、`…/secrets/scans…`）；
@@ -66,7 +66,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `/api/v1/*`（管理、扫描、用户、设置……） | `manage` | 全局 |
 | `GET/HEAD /api/v1/repositories`、`/api/v1/search` | 任何已认证主体 | 结果按仓库用 `read` 过滤 |
 | `GET/HEAD /api/v1/repository/{name}` | `read` | `{name}` |
-| 安全结果的 `GET/HEAD`：`/api/v1/security/findings…`，以及某仓库的 `…/vuln/scans…`、`…/license/scans…`、`…/secrets/scans…`、`…/sbom…`、`…/vex…`（不含 `…/gate`、`…/vex/suggestions`、`…/license/policies`） | `security_read` 或全局 `manage`；发现项路由还包括项目维护者（[安全结果](#读取安全结果)） | 匹配的仓库 |
+| 安全结果的 `GET`：`/api/v1/security/findings…`，以及某仓库的 `…/vuln/scans…`、`…/license/scans…`、`…/secrets/scans…`、`…/sbom…`、`…/vex…`（不含 `…/gate`、`…/vex/suggestions`、`…/license/policies`） | `security_read` 或全局 `manage`；发现项路由还包括项目维护者（[安全结果](#读取安全结果)） | 匹配的仓库 |
 | `/api/v1/repositories/{name}/debs…`、`…/packages…`、`…/comps…`（Debian/RPM 上传）、`…/uploads…`（预签名的 Raw 上传：创建并完成） | GET/HEAD `read`，POST/PUT `write`，DELETE `delete` | `{name}`，空路径 |
 | `GET/PUT/PATCH /api/v1/repositories/{name}/artifacts/{id}/properties`、`DELETE …/properties/{key}`、`GET …/artifacts/search`（制品属性） | GET `read`；PUT、PATCH 和 DELETE `annotate` 或 `write`（二者之一） | `{name}`，空路径 |
 | `POST /api/v1/bundles`、`/api/v1/bundles/{name}/{version}…`（发布捆绑包） | 任何已认证主体，之后由处理程序按捆绑包判定，见[捆绑包权限](../repositories/release-bundles.md#权限) | 捆绑包的源仓库和目标仓库 |
@@ -104,7 +104,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 - 包含 `..` 段的路径，或者在用于命名仓库的段里含编码的 `/` 或 `\`，都会以 400 `invalid_path` 被拒绝。
 - 用户设置了 `must_change_password` 时，除改密码和注销之外的一切都返回 403 `password_change_required`。
 - 通过代理仓库和组合仓库的读取，会针对每个成员仓库按直接请求重新授权，所以公开的组合仓库绝不会暴露私有成员。见[托管、代理与组合仓库](../repositories/hosted-proxy-group.md)。
-- [MCP 服务器](../integrations/mcp.md)使用同一个求值器，按工具而不是按 HTTP 方法：HTTP 层只要求一个已认证主体，各工具需要对仓库的 `read`，`trigger_ai_analysis` 需要 `write`，而 `get_vulnerabilities`、`get_licenses` 和 `get_sbom` 需要全局 `manage`。`get_repository_activity` 把管理员类别留给仓库管理员。仓库被拒绝或不存在时返回 `not found or access denied`。
+- [MCP 服务器](../integrations/mcp.md)使用同一个求值器，按工具而不是按 HTTP 方法：HTTP 层只要求一个已认证主体，各工具需要对仓库的 `read`，`trigger_ai_analysis` 需要 `write`，而 `get_vulnerabilities`、`get_licenses` 和 `get_sbom` 需要全局 `manage`，或对该仓库的 `security_read`（[安全结果](#读取安全结果)）。`get_repository_activity` 把管理员类别留给仓库管理员。仓库被拒绝或不存在时返回 `not found or access denied`。
 - 静态 Web UI 资源不经 RBAC 直接提供。自助端点（修改自己的密码、自己的令牌、编辑自己的资料）跳过权限目标，但需要会话。
 - 令牌的 `scopes` 只能收窄其所有者的权限：一个请求需要一个覆盖它的 scope 目标和一个允许它的所有者目标，无论该 scope 目标是否指派给所有者。`deploy` 令牌永远不会获得 `manage`（[令牌](authentication.md#api-令牌)）。
 

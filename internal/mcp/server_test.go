@@ -868,7 +868,7 @@ func TestSecurityToolsAllowSecurityReaders(t *testing.T) {
 		t.Errorf("security reader refused: %q", text)
 	}
 
-	for _, repo := range []string{"other", "no-such-repo"} {
+	for _, repo := range []string{"hidden", "no-such-repo"} {
 		text, isErr := h.call(t, "get_vulnerabilities", map[string]any{"repository": repo})
 		if !isErr || text != msgAdminRequired {
 			t.Errorf("%s: got (%q, %v), want %q", repo, text, isErr, msgAdminRequired)
