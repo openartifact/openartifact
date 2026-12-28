@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: eac15f5d1a4f611559310cc7a7006cac83eb02a82ad62e8ddfb6b90719869ec7 -->
+<!-- English source sha256: 778d404c331fde77b269c570ab531bbe0abe2b876bde3360483b104af8e5cc39 -->
 
 # Raw 文件
 
@@ -17,7 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | 仓库 URL | `HOST/repos/raw/REPO/<path>` |
 | 格式 id | `raw` |
 | 仓库类型 | 托管、代理、组合;见[托管、代理、组合](../repositories/hosted-proxy-group.md) |
-| 默认上游(代理) | 无;必须提供 `upstream_url` |
+| 默认上游(代理) | 无;必须提供 `upstream_url` 或 `upstream_urls` |
 
 ## 配置客户端
 
@@ -77,11 +77,12 @@ oa artifact upload --presigned REPO file.bin
 
 ## 代理
 
-Raw 代理按键路径从 `upstream_url` 镜像文件。用 `"format":"raw","repo_type":"proxy"` 和 `upstream_url` 创建。
+Raw 代理按键路径从 `upstream_url` 镜像文件。用 `"format":"raw","repo_type":"proxy"` 和 `upstream_url` 创建;有多个上游时用 `upstream_urls`。
 
 - Raw 文件可变,所以不把任何内容当作不可变。每个文件按 `cache_ttl_seconds`(默认 1 小时)缓存,之后重新获取。
 - 把 `retain_cached_files` 设为 `true` 则改为永久保留每个已缓存的文件。此后不再询问上游,上游删除它时也继续保留,并且永不淘汰。未声明长度的响应会被拒绝。见[保留文件](../repositories/hosted-proxy-group.md#保留文件)。
 - Raw 代理对 `If-None-Match` 返回 `304`。
+- 一个 raw 代理可以服务多个上游:用 `upstream_urls` 代替 `upstream_url`,并让每个路径以主机名开头。见[多个上游](../repositories/hosted-proxy-group.md#一个-raw-代理中的多个上游)。
 - 继续提供陈旧副本、负缓存和上游地址的规则见[托管、代理、组合](../repositories/hosted-proxy-group.md)。
 
 ### 最小发布时长与策展
