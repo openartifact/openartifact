@@ -95,3 +95,34 @@ describe('repo form', () => {
     expect(buildUpdateBody(form, repo, { isAdmin: false }).project).toBeUndefined()
   })
 })
+
+describe('repo form: proxy cache retention', () => {
+  const proxy = { id: 'r1', name: 'npm-proxy', format: 'npm', repo_type: 'proxy', upstream_url: 'https://r.example' } as Repository
+  const form = (over: Partial<ReturnType<typeof emptyRepoForm>> = {}) => ({ ...repoFormFrom(proxy), ...over })
+
+  it('saves the typed days and switches an emptied setting off with null', () => {
+    const stored = repoFormFrom({ ...proxy, cache_max_age_days: 180, cache_max_idle_days: 90 })
+    expect(buildUpdateBody({ ...stored, cacheMaxAgeDays: '' }, proxy, { isAdmin: true })).toMatchObject({
+      cache_max_age_days: null,
+      cache_max_idle_days: 90,
+    })
+  })
+
+  it('sends nothing for a hosted repository', () => {
+    const hosted = { ...proxy, repo_type: 'hosted' } as Repository
+    const body = buildUpdateBody({ ...repoFormFrom(hosted), cacheMaxIdleDays: '90' }, hosted, { isAdmin: true })
+    expect(body).not.toHaveProperty('cache_max_idle_days')
+  })
+
+  it('refuses zero, negatives, fractions and out of range days', () => {
+    for (const bad of ['0', '-1', '1.5', '36501']) expect(formValid(form({ cacheMaxIdleDays: bad }), '', false)).toBe(false)
+    expect(formValid(form({ cacheMaxIdleDays: '1' }), '', false)).toBe(true)
+  })
+
+  it('refuses retention together with keeping cached files', () => {
+    const raw = { ...proxy, format: 'raw' } as Repository
+    const both = { ...repoFormFrom(raw), retainCachedFiles: true, cacheMaxIdleDays: '90' }
+    expect(formValid(both, '', false)).toBe(false)
+    expect(formValid({ ...both, cacheMaxIdleDays: '' }, '', false)).toBe(true)
+  })
+})

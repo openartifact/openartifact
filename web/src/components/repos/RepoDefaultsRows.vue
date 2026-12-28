@@ -104,6 +104,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           </select>
         </div>
       </FormField>
+      <CacheRetentionFields v-if="form.type === 'proxy'" v-model="form" :repo="mode === 'edit' ? form.name : ''" />
     </FormRow>
 
     <FormRow id="policies" :label="t('rl.row.policies')" :summary="policiesSummary(form)">
@@ -161,6 +162,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import AppButton from '../AppButton.vue'
+import CacheRetentionFields from './CacheRetentionFields.vue'
 import FormField from '../FormField.vue'
 import UpstreamProxyFields from './UpstreamProxyFields.vue'
 import ProjectSelect from '../ProjectSelect.vue'

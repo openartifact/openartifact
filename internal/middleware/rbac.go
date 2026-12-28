@@ -1311,6 +1311,8 @@ func isDelegatedRepoSubroute(method string, segs []string) bool {
 		return len(segs) <= 5
 	case "curation-rules":
 		return len(segs) <= 4
+	case "proxy-cache":
+		return len(segs) <= 5
 	case "attestation-trust":
 		return len(segs) == 3
 	case "attestations":
@@ -1323,7 +1325,8 @@ func isDelegatedRepoSubroute(method string, segs []string) bool {
 // delegatedRepoName returns the repository of a route whose administration is
 // delegated to project maintainers and owners (global manage still passes):
 // PATCH/DELETE repository/{name}, the cleanup-policy and curation-rule routes,
-// the quota routes, the GET usage and members routes, the attestation trust
+// the quota routes, the proxy-cache
+// routes, the GET usage and members routes, the attestation trust
 // routes and POST attestations/reverify of the repository, or
 // "" for any other route. The one exception in the
 // quota family, POST .../quota/reconcile, stays administrative.
