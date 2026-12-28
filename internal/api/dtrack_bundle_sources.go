@@ -13,10 +13,12 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/dtrack"
 	"github.com/openartifact/openartifact/internal/imagesbom"
+	"github.com/openartifact/openartifact/internal/ocimanifest"
 	"github.com/openartifact/openartifact/internal/sbom"
 	"github.com/openartifact/openartifact/internal/storage"
 )
@@ -127,17 +129,20 @@ func (s *DTrackSources) bundlePart(
 	var part sbom.ReleasePart
 
 	if art.Digest != "" {
-		comps, cerr := s.images.Components(ctx, repo.ID, art.Digest)
+		comps, scanned, cerr := s.imageComponents(ctx, repo.ID, art.Digest, item.SHA256)
+
+		var reason dtrack.FailError
 
 		switch {
-		case errors.Is(cerr, imagesbom.ErrNoSBOM):
+		case errors.As(cerr, &reason):
+			return none, fail(string(reason))
 		case errors.Is(cerr, imagesbom.ErrTooLarge), errors.Is(cerr, sbom.ErrUnreadable):
 			return none, fail("has an SBOM that cannot be read")
 		case cerr != nil:
 			return none, fmt.Errorf("image SBOM: %w", cerr)
 		}
 
-		part, err = s.gen.ImagePart(ctx, repo.ID, a, metadata, comps, cerr == nil)
+		part, err = s.gen.ImagePart(ctx, repo.ID, a, metadata, comps, scanned)
 	} else {
 		part, err = s.gen.PackagePart(ctx, repo.ID, a, metadata)
 	}
@@ -150,6 +155,106 @@ func (s *DTrackSources) bundlePart(
 	}
 
 	return part, err //nolint:wrapcheck // wrapped by the pusher
+}
+
+const (
+	// maxIndexBytes bounds the manifest body read to find the platforms of an
+	// image, maxIndexPlatforms the platforms merged.
+	maxIndexBytes     = 4 << 20
+	maxIndexPlatforms = 100
+)
+
+// imageComponents lists the packages of the image the item pins; scanned tells
+// whether it has an SBOM. An image index without one of its own has those of
+// its platform images, all of them: a FailError names the platforms missing
+// when only some have one. The platforms are read from the pinned manifest.
+func (s *DTrackSources) imageComponents(
+	ctx context.Context, repoID, digest, sha string,
+) ([]sbom.Component, bool, error) {
+	comps, err := s.images.Components(ctx, repoID, digest)
+	if err == nil {
+		return comps, true, nil
+	}
+
+	if !errors.Is(err, imagesbom.ErrNoSBOM) {
+		return nil, false, err //nolint:wrapcheck // wrapped by the caller
+	}
+
+	children, err := s.indexPlatforms(ctx, sha)
+	if err != nil {
+		return nil, false, err
+	}
+
+	var (
+		missing []string
+		scanned int
+	)
+
+	seen := map[string]bool{}
+
+	for _, child := range children {
+		list, err := s.images.Components(ctx, repoID, child.Digest)
+		if errors.Is(err, imagesbom.ErrNoSBOM) {
+			missing = append(missing, child.Platform)
+			continue
+		}
+
+		if err != nil {
+			return nil, false, err //nolint:wrapcheck // wrapped by the caller
+		}
+
+		scanned++
+
+		for _, c := range list {
+			key := cmp.Or(c.PURL, c.Name+"@"+c.Version)
+			if !seen[key] {
+				seen[key] = true
+
+				comps = append(comps, c)
+			}
+		}
+
+		if len(comps) > imagesbom.MaxComponents {
+			return nil, false, imagesbom.ErrTooLarge
+		}
+	}
+
+	if scanned > 0 && len(missing) > 0 {
+		return nil, false, dtrack.FailError("has no SBOM for the platforms " + strings.Join(missing, ", "))
+	}
+
+	return comps, scanned > 0, nil
+}
+
+// indexPlatforms reads the platform images of the manifest stored under sha; an
+// image manifest has none.
+func (s *DTrackSources) indexPlatforms(ctx context.Context, sha string) ([]ocimanifest.Child, error) {
+	rc, err := s.blobs.Get(ctx, sha)
+	if errors.Is(err, storage.ErrBlobNotFound) {
+		return nil, dtrack.FailError("is no longer stored")
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("open image manifest: %w", err)
+	}
+
+	defer func() { _ = rc.Close() }()
+
+	body, err := io.ReadAll(io.LimitReader(rc, maxIndexBytes+1))
+	if err != nil {
+		return nil, fmt.Errorf("read image manifest: %w", err)
+	}
+
+	if sum := sha256.Sum256(body); hex.EncodeToString(sum[:]) != sha {
+		return nil, fmt.Errorf("image manifest %s: stored content does not match its digest", sha) //nolint:err113 // integrity failure
+	}
+
+	children := ocimanifest.PlatformChildren(body)
+	if len(children) > maxIndexPlatforms {
+		return nil, dtrack.FailError("lists too many platforms")
+	}
+
+	return children, nil
 }
 
 // readBundleBOM reads the attached BOM and checks it is the pinned content.

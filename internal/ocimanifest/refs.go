@@ -17,6 +17,13 @@ type descriptor struct {
 	Digest    string   `json:"digest"`
 	MediaType string   `json:"mediaType"` //nolint:tagliatelle // OCI/Docker wire format is camelCase
 	URLs      []string `json:"urls"`
+	// Platform and Annotations are set on the entries of an index.
+	Platform *struct {
+		OS           string `json:"os"`
+		Architecture string `json:"architecture"`
+		Variant      string `json:"variant"`
+	} `json:"platform"`
+	Annotations map[string]string `json:"annotations"`
 }
 
 // foreign reports whether the layer's bytes live elsewhere (Windows base
@@ -108,6 +115,57 @@ func ParseRefs(body []byte) models.DockerManifestRefs {
 	}
 
 	return models.DockerManifestRefs{Blobs: blobs.list, Manifests: manifests.list}
+}
+
+// Child is an image an index lists.
+type Child struct {
+	Digest string
+	// Platform is "os/arch[/variant]", the digest for an entry without one.
+	Platform string
+}
+
+// PlatformChildren returns the images an index or manifest list body lists,
+// each digest once, leaving out what is not an image of a platform:
+// attestation manifests and entries for an unknown platform. Any other body
+// yields none.
+func PlatformChildren(body []byte) []Child {
+	var m manifestBody
+
+	if err := json.Unmarshal(body, &m); err != nil {
+		return nil
+	}
+
+	var out []Child
+
+	seen := newSet()
+
+	for _, d := range m.Manifests {
+		if d.Annotations["vnd.docker.reference.type"] != "" {
+			continue
+		}
+
+		name := d.Digest
+
+		if p := d.Platform; p != nil {
+			if p.OS == "unknown" || p.Architecture == "unknown" {
+				continue
+			}
+
+			name = p.OS + "/" + p.Architecture
+			if p.Variant != "" {
+				name += "/" + p.Variant
+			}
+		}
+
+		before := len(seen.list)
+		seen.add(d.Digest)
+
+		if len(seen.list) > before {
+			out = append(out, Child{Digest: d.Digest, Platform: name})
+		}
+	}
+
+	return out
 }
 
 // set is an insertion-ordered string set that ignores empty values.

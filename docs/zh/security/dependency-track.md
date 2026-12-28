@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: d28845f8e1b2cb2db807b0a82f1a771a80a1dfc32c98fd66a8ac6db6c543a8cd -->
+<!-- English source sha256: 82a480ce8b7c0ab0cc702430f9643c8a14d8693074730288f79111de988d2725 -->
 
 # Dependency-Track
 
@@ -139,7 +139,7 @@ DT 项目是 `project_name` + `project_version`,按制品从占位符 `{repo}`(�
 
 Dependency-Track 仅在推送**创建**项目时应用父项目和 latest 标记;重新推送已有版本不会改变它们。`bundle_latest` 和 `bundle_tags` 需要 Dependency-Track 4.12 或更高版本(旧服务器会忽略),修改已有项目的标签需要 `PORTFOLIO_MANAGEMENT`。
 
-**发送内容。** [附加到捆绑包](../repositories/release-bundles.md#附加的-sbom)的 CycloneDX 文档,原样发送。没有附加时,合并所有条目的 SBOM:每个 purl 一个组件,并保留每个条目的依赖。镜像需要附加的 SBOM(或 `dependencies` 属性),软件包需要其格式声明了依赖的文件(或该属性)。只要有条目两者皆无,就不发送任何内容,推送失败并指出该条目。多平台镜像的 SBOM 必须附加到索引上。
+**发送内容。** [附加到捆绑包](../repositories/release-bundles.md#附加的-sbom)的 CycloneDX 文档,原样发送。没有附加时,合并所有条目的 SBOM:每个 purl 一个组件,并保留每个条目的依赖。镜像需要附加的 SBOM(或 `dependencies` 属性),软件包需要其格式声明了依赖的文件(或该属性)。只要有条目两者皆无,就不发送任何内容,推送失败并指出该条目。多平台镜像使用附加到其索引上的 SBOM;索引没有时,合并其所有平台镜像的 SBOM(忽略证明 manifest 和未知平台)。如果只有部分平台有 SBOM,推送失败,并指出该镜像和缺少 SBOM 的平台。
 
 推送在后台运行:即使 Dependency-Track 不可用,封存也会成功,推送记录为 `failed`。不会自动重试;请用 `POST /api/v1/bundles/{name}/{version}/dependency-track/push` 或 `oa bundle dtrack push NAME VERSION` 再次推送。`GET /api/v1/bundles/{name}/{version}/dependency-track`、`oa bundle dtrack status NAME VERSION` 和捆绑包的 **SBOM** 标签页显示最近一次推送。
 

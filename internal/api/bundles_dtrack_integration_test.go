@@ -14,10 +14,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -279,6 +281,8 @@ func (e *bundleDTEnv) image(version, name string, packages ...string) {
 	sha := hex.EncodeToString(sum[:])
 	digest := "sha256:" + sha
 
+	_, err := e.blobs.Put(ctx, strings.NewReader(content), nil)
+	require.NoError(e.t, err)
 	blobID, err := e.pg.EnsureBlob(ctx, sha, "application/vnd.oci.image.manifest.v1+json", int64(len(content)))
 	require.NoError(e.t, err)
 	require.NoError(e.t, e.pg.CreateDockerManifest(ctx, &models.DockerManifest{
@@ -292,6 +296,49 @@ func (e *bundleDTEnv) image(version, name string, packages ...string) {
 
 	rw := e.do(http.MethodPost, "/api/v1/bundles/my-product/"+version+"/items",
 		`{"items":[{"source_repo_id":"`+e.repo.ID+`","sha256":"`+sha+`","artifact_path":"`+digest+`","format":"docker"}]}`)
+	require.Equal(e.t, http.StatusCreated, rw.Code, rw.Body.String())
+}
+
+// index stores an image index named name listing a manifest per platform and
+// an attestation of each, and adds it to the bundle version. platforms maps an
+// architecture to the packages its SBOM lists; none means it has no SBOM.
+func (e *bundleDTEnv) index(version, name string, platforms map[string][]string) {
+	e.t.Helper()
+
+	ctx := context.Background()
+	digestOf := func(s string) string {
+		sum := sha256.Sum256([]byte(s))
+		return "sha256:" + hex.EncodeToString(sum[:])
+	}
+
+	var entries []string
+
+	for _, arch := range slices.Sorted(maps.Keys(platforms)) {
+		child := digestOf(name + arch)
+		for _, p := range platforms[arch] {
+			e.images[child] = append(e.images[child], sbom.Component{Name: p, Version: "1.0.0", PURL: "pkg:npm/" + p + "@1.0.0"})
+		}
+
+		entries = append(entries,
+			`{"digest":"`+child+`","platform":{"os":"linux","architecture":"`+arch+`"}}`,
+			`{"digest":"`+digestOf(child)+`","platform":{"os":"unknown","architecture":"unknown"},`+
+				`"annotations":{"vnd.docker.reference.type":"attestation-manifest"}}`)
+	}
+
+	const mediaType = "application/vnd.oci.image.index.v1+json"
+
+	content := `{"schemaVersion":2,"mediaType":"` + mediaType + `","manifests":[` + strings.Join(entries, ",") + `]}`
+	sha, err := e.blobs.Put(ctx, strings.NewReader(content), nil)
+	require.NoError(e.t, err)
+	blobID, err := e.pg.EnsureBlob(ctx, sha, mediaType, int64(len(content)))
+	require.NoError(e.t, err)
+	require.NoError(e.t, e.pg.CreateDockerManifest(ctx, &models.DockerManifest{
+		RepositoryID: e.repo.ID, Image: name, Digest: "sha256:" + sha, BlobID: blobID,
+		MediaType: mediaType, Size: int64(len(content)),
+	}))
+
+	rw := e.do(http.MethodPost, "/api/v1/bundles/my-product/"+version+"/items",
+		`{"items":[{"source_repo_id":"`+e.repo.ID+`","sha256":"`+sha+`","artifact_path":"sha256:`+sha+`","format":"docker"}]}`)
 	require.Equal(e.t, http.StatusCreated, rw.Code, rw.Body.String())
 }
 
@@ -435,6 +482,35 @@ func TestBundlePushFailsForAnItemWithoutSBOM(t *testing.T) {
 	require.Equal(t, models.DTrackPushFailed, push.State)
 	require.Contains(t, push.Detail, "has no SBOM")
 	require.Contains(t, push.Detail, "item sha256:")
+	require.Empty(t, env.dt.received(), "no partial BOM may be sent")
+}
+
+func TestBundlePushMergesThePlatformsOfAnImageIndex(t *testing.T) {
+	env := newBundleDTEnv(t, nil)
+	env.create("2.4.0")
+	env.index("2.4.0", "api", map[string][]string{"amd64": {"express", "vue"}, "arm64": {"express", "bull"}})
+	env.seal("2.4.0")
+
+	push := env.waitPush("2.4.0")
+	require.Equal(t, models.DTrackPushDone, push.State, push.Detail)
+
+	// The image and each package once; the attestations add nothing.
+	names := env.dt.received()[0].components(t)
+	require.Len(t, names, 4, "%v", names)
+	require.Subset(t, names, []string{"express", "vue", "bull"})
+}
+
+func TestBundlePushFailsForAnImageIndexMissingAPlatformSBOM(t *testing.T) {
+	env := newBundleDTEnv(t, nil)
+	env.create("2.4.0")
+	env.index("2.4.0", "api", map[string][]string{"amd64": {"express"}, "arm64": nil})
+	env.seal("2.4.0")
+
+	push := env.waitPush("2.4.0")
+	require.Equal(t, models.DTrackPushFailed, push.State)
+	require.Contains(t, push.Detail, "item sha256:")
+	require.Contains(t, push.Detail, "has no SBOM for the platforms linux/arm64")
+	require.NotContains(t, push.Detail, "linux/amd64")
 	require.Empty(t, env.dt.received(), "no partial BOM may be sent")
 }
 
