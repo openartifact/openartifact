@@ -74,6 +74,7 @@ type PomDependenciesStore interface {
 	GetDB() *sql.DB
 	ListStalePOMs(ctx context.Context, afterID string, limit int) ([]models.StalePOM, error)
 	AnnouncePOMs(ctx context.Context, limit int) (int, error)
+	MarkChangedPOMReferences(ctx context.Context) (int64, error)
 	RebuildMavenPulledIn(ctx context.Context) (truncated bool, err error)
 	ListHostedPOMsWithoutDependencies(ctx context.Context, afterID string, limit int) ([]models.PendingHostedPOM, error)
 	ListCachedPOMsWithoutDependencies(ctx context.Context, afterID string, limit int) ([]models.PendingCachedPOM, error)
@@ -226,6 +227,14 @@ func (w *PomDependenciesWorker) settle(ctx context.Context, pass *PomDependencie
 
 		if n < pomDependenciesBatch {
 			break
+		}
+	}
+
+	// Deleted poms announce nothing: what depends on them is looked for with
+	// the periodic rebuild.
+	if time.Since(w.rebuilt) >= pomPulledInInterval {
+		if _, err := w.db.MarkChangedPOMReferences(ctx); err != nil {
+			return fmt.Errorf("mark changed pom references: %w", err)
 		}
 	}
 

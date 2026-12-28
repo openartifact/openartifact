@@ -119,14 +119,9 @@ func (s *Server) getPackageDependents(ctx context.Context, in packageDependentsI
 	page := clampInt(in.Page, 1, 1, maxPage)
 	limit := clampInt(in.Limit, defaultDependentsLimit, 1, maxDependentsLimit)
 
-	repos, err := s.readableRepos(ctx, "maven")
+	readable, err := s.wholeReadableRepos(ctx, "maven")
 	if err != nil {
 		return packageDependentsResult{}, s.internalError("list readable repositories", err)
-	}
-
-	readable := make([]string, len(repos))
-	for i, r := range repos {
-		readable[i] = r.ID
 	}
 
 	// One more than a page tells whether another follows.
@@ -164,6 +159,42 @@ func (s *Server) getPackageDependents(ctx context.Context, in packageDependentsI
 	}
 
 	return out, nil
+}
+
+// wholeReadableRepos returns the ids of every repository of the format the
+// caller may read in full.
+func (s *Server) wholeReadableRepos(ctx context.Context, format string) ([]string, error) {
+	ids := []string{}
+
+	if s.wholeRead == nil {
+		return ids, nil
+	}
+
+	canRead, err := s.wholeRead(ctx)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // logged by the caller with context
+	}
+
+	for page := 1; ; page++ {
+		batch, err := s.db.ListRepositories(ctx, page, repoScanBatch, format)
+		if err != nil {
+			return nil, err //nolint:wrapcheck // logged by the caller with context
+		}
+
+		for _, r := range batch {
+			if r == nil {
+				continue
+			}
+
+			if ok, rerr := canRead(r); rerr == nil && ok {
+				ids = append(ids, r.ID)
+			}
+		}
+
+		if len(batch) < repoScanBatch {
+			return ids, nil
+		}
+	}
 }
 
 // findPackageVersions scans the repository listing for components named name.

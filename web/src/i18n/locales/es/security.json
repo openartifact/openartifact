@@ -309,6 +309,7 @@
   "security.filter.pulledOnly": "Incorporado por un paquete alojado",
   "security.filter.pulledHide": "No incorporado por un paquete alojado",
   "security.filter.pulledBy": "Incorporado por group:artifact",
+  "security.filter.pulledByTruncated": "Demasiados paquetes dependen de este para seguirlos todos: pueden faltar hallazgos en la lista.",
   "security.untagged.badge": "Sin etiqueta",
   "security.untagged.title": "Ninguna etiqueta apunta a esta imagen. Aún se puede descargar por su digest.",
   "security.untagged.show": "Mostrar",

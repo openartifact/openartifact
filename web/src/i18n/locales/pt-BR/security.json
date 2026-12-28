@@ -309,6 +309,7 @@
   "security.filter.pulledOnly": "Incluído por um pacote hospedado",
   "security.filter.pulledHide": "Não incluído por um pacote hospedado",
   "security.filter.pulledBy": "Incluído por group:artifact",
+  "security.filter.pulledByTruncated": "Há pacotes demais que dependem deste para seguir todos: podem faltar achados na lista.",
   "security.untagged.badge": "Sem tag",
   "security.untagged.title": "Nenhuma tag aponta para esta imagem. Ela ainda pode ser baixada pelo digest.",
   "security.untagged.show": "Mostrar",

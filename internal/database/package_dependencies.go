@@ -240,7 +240,7 @@ func (p *PackageDependencyStore) GetMavenPOMModel(
 // SaveResolvedPOM replaces the dependencies of a pom with those of its
 // resolution, unless the pom changed or was marked again since it was listed.
 func (p *PackageDependencyStore) SaveResolvedPOM(
-	ctx context.Context, pom models.StalePOM, refs []string, incomplete bool, deps []models.PackageDependency,
+	ctx context.Context, pom models.StalePOM, refs, found []string, incomplete bool, deps []models.PackageDependency,
 ) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -252,7 +252,7 @@ func (p *PackageDependencyStore) SaveResolvedPOM(
 	q := p.q.WithTx(tx)
 
 	repoID, err := q.MarkPackageDependencySourceResolved(ctx, dbsqlc.MarkPackageDependencySourceResolvedParams{
-		ID: pom.ID, Revision: pom.Revision, Refs: refs, Incomplete: incomplete,
+		ID: pom.ID, Revision: pom.Revision, Refs: refs, FoundRefs: found, Incomplete: incomplete,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
@@ -309,6 +309,17 @@ func (p *PackageDependencyStore) AnnouncePOMs(ctx context.Context, limit int) (i
 	return len(ids), nil
 }
 
+// MarkChangedPOMReferences marks the poms whose parents or BOMs disappeared or
+// came back since they were resolved.
+func (p *PackageDependencyStore) MarkChangedPOMReferences(ctx context.Context) (int64, error) {
+	n, err := p.q.MarkPackageDependencySourcesWithChangedRefs(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("mark changed pom references: %w", err)
+	}
+
+	return n, nil
+}
+
 const (
 	// maxPulledInDepth and maxPulledInRows bound the precomputed chains of
 	// maven_pulled_in.
@@ -335,13 +346,13 @@ func (p *PackageDependencyStore) RebuildMavenPulledIn(ctx context.Context) (bool
 
 	truncated := false
 
-	total, err := q.SeedMavenPulledInBuild(ctx)
+	total, err := q.SeedMavenPulledInBuild(ctx, maxPulledInRows+1)
 	if err != nil {
 		return false, fmt.Errorf("seed pulled in: %w", err)
 	}
 
 	for depth, added := int32(1), total; added > 0; depth++ {
-		if depth >= maxPulledInDepth || total >= maxPulledInRows {
+		if depth >= maxPulledInDepth || total > maxPulledInRows {
 			truncated = true
 			break
 		}
@@ -351,7 +362,9 @@ func (p *PackageDependencyStore) RebuildMavenPulledIn(ctx context.Context) (bool
 			return false, fmt.Errorf("analyze pulled in build: %w", err)
 		}
 
-		if added, err = q.ExpandMavenPulledInBuild(ctx, depth); err != nil {
+		if added, err = q.ExpandMavenPulledInBuild(ctx, dbsqlc.ExpandMavenPulledInBuildParams{
+			Depth: depth, MaxRows: int32(maxPulledInRows + 1 - total), //nolint:gosec // G115: below the row budget
+		}); err != nil {
 			return false, fmt.Errorf("expand pulled in: %w", err)
 		}
 

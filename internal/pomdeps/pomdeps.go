@@ -38,7 +38,7 @@ type Store interface {
 // ResolveStore is the part of the database Resolve needs.
 type ResolveStore interface {
 	GetMavenPOMModel(ctx context.Context, name, version, preferred string) (model []byte, repositoryID string, err error)
-	SaveResolvedPOM(ctx context.Context, pom models.StalePOM, refs []string, incomplete bool, deps []models.PackageDependency) error
+	SaveResolvedPOM(ctx context.Context, pom models.StalePOM, refs, found []string, incomplete bool, deps []models.PackageDependency) error
 }
 
 // failureReader remembers the first error of the reader other than its end, to
@@ -140,7 +140,7 @@ func Resolve(ctx context.Context, db ResolveStore, pom models.StalePOM) error {
 
 	deps, cut := dependencies(res.Deps, own.Deps)
 
-	if err := db.SaveResolvedPOM(ctx, pom, res.Refs, incomplete || cut, deps); err != nil {
+	if err := db.SaveResolvedPOM(ctx, pom, res.Refs, res.Found, incomplete || cut, deps); err != nil {
 		return fmt.Errorf("save resolved pom: %w", err)
 	}
 
@@ -178,7 +178,7 @@ func dependencies(resolved, own []pkgdeps.POMDependency) ([]models.PackageDepend
 		}
 
 		if ok {
-			row.Own, row.OwnDeclared, row.OwnScope = true, o.Version+o.Range, o.Scope
+			row.Own, row.OwnDeclared, row.OwnScope, row.OwnOptional = true, o.Version+o.Range, o.Scope, o.Optional
 		}
 
 		rows = append(rows, row)

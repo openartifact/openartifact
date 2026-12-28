@@ -82,6 +82,8 @@ type ResolvedPOM struct {
 	// Refs are the "group:artifact:version" of the parents and imported BOMs the
 	// resolution looked for, found or not.
 	Refs []string
+	// Found are the Refs that name a stored pom.
+	Found []string
 }
 
 // ReadPOM reads the model of a pom.
@@ -168,6 +170,7 @@ type pomResolver struct {
 	repo    string
 	lookup  POMLookup
 	refs    map[string]struct{}
+	found   map[string]struct{}
 	budget  int
 	poms    int
 	managed int
@@ -210,6 +213,10 @@ func (r *pomResolver) load(group, artifact, version string) (*POMModel, string) 
 		return nil, ""
 	}
 
+	if model != nil {
+		r.found[ref] = struct{}{}
+	}
+
 	return model, repo
 }
 
@@ -221,8 +228,16 @@ func (r *pomResolver) chain(m *POMModel, via []string) ([]pomLevel, bool) {
 
 	for cur := m; cur.Parent != nil; {
 		c := *cur.Parent
-		// CI friendly versions name the parent by a property of the child.
-		if v, ok := expandProps(c.Version, mapProps(m.Properties)); ok {
+		// CI friendly versions name the parent by a property of the child or of
+		// the pom that declares the parent.
+		props := maps.Clone(cur.Properties)
+		if props == nil {
+			props = map[string]string{}
+		}
+
+		maps.Copy(props, m.Properties)
+
+		if v, ok := expandProps(c.Version, mapProps(props)); ok {
 			c.Version = v
 		}
 
@@ -406,7 +421,13 @@ func declaredDep(name, v string) Dep {
 // and a dependency whose group or artifact id cannot be resolved is left out.
 // Profiles are not read, and dependencyManagement entries are not dependencies.
 func ResolvePOM(m *POMModel, repositoryID string, lookup POMLookup) (ResolvedPOM, error) {
-	r := &pomResolver{repo: repositoryID, lookup: lookup, refs: map[string]struct{}{}, budget: maxExpandedTotal}
+	r := &pomResolver{
+		repo:   repositoryID,
+		lookup: lookup,
+		refs:   map[string]struct{}{},
+		found:  map[string]struct{}{},
+		budget: maxExpandedTotal,
+	}
 
 	levels, incomplete := r.chain(m, nil)
 	ctx := r.effective(levels)
@@ -472,7 +493,7 @@ func ResolvePOM(m *POMModel, repositoryID string, lookup POMLookup) (ResolvedPOM
 		}
 	}
 
-	out.Refs = slices.Sorted(maps.Keys(r.refs))
+	out.Refs, out.Found = slices.Sorted(maps.Keys(r.refs)), slices.Sorted(maps.Keys(r.found))
 
 	if r.err != nil && !errors.Is(r.err, ErrExpansionLimit) {
 		return ResolvedPOM{}, fmt.Errorf("resolve pom: %w", r.err)

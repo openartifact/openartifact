@@ -257,6 +257,7 @@ func TestPackageDependentsByName(t *testing.T) {
 		{"", http.StatusBadRequest, "", ""},
 		{"?package=g:" + strings.Repeat("a", maxDependentsNameLen), http.StatusBadRequest, "", ""},
 		{"?package=org/example/maven-metadata.xml", http.StatusNotFound, "", ""},
+		{"?package=org/example/lib/" + longVersion() + "/lib-" + longVersion() + ".pom", http.StatusBadRequest, "", ""},
 	}
 
 	for _, tc := range cases {
@@ -281,6 +282,20 @@ func TestPackageDependentsByName(t *testing.T) {
 		"/api/v1/repositories/libs/packages/dependents?package=g:a",
 	); rw.Code != http.StatusForbidden {
 		t.Fatalf("status %d, want 403", rw.Code)
+	}
+}
+
+// A grant limited to some paths shows nothing of the repository, even when its
+// pattern matches the empty path and so lets the caller see the repository.
+func TestPackageDependentsNeedReadOfTheWholeRepository(t *testing.T) {
+	for pattern, want := range map[string][]string{`^($|org/allowed/.*)`: {}, `.*`: {"r1"}, `*`: {"r1"}} {
+		db := hostedDependentsDB()
+		targets := []*models.PermissionTarget{{RepositoryFilter: `libs`, PathPattern: pattern, Actions: []string{"read"}}}
+
+		rw, _ := getDependents(t, db, targets, "/api/v1/repositories/libs/packages/dependents?package=g:a")
+		if rw.Code != http.StatusOK || !slices.Equal(db.opts.Readable, want) {
+			t.Errorf("%s: status %d, readable %v, want %v", pattern, rw.Code, db.opts.Readable, want)
+		}
 	}
 }
 

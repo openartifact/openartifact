@@ -306,6 +306,7 @@
   "security.filter.pulledOnly": "被托管软件包引入",
   "security.filter.pulledHide": "未被托管软件包引入",
   "security.filter.pulledBy": "引入方 group:artifact",
+  "security.filter.pulledByTruncated": "依赖此包的包太多，无法全部追踪：列表中可能缺少部分发现项。",
   "security.untagged.badge": "无标签",
   "security.untagged.title": "没有标签指向此镜像。仍可通过摘要拉取该镜像。",
   "security.untagged.show": "显示",

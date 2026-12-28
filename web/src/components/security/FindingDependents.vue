@@ -20,7 +20,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <div v-if="result.paths?.length">
         <h4 class="mb-1 text-xs font-semibold text-muted">{{ t('artifact.dependents.paths') }}</h4>
         <DependentPaths :paths="result.paths" :target="target" />
-        <p v-if="result.paths_truncated" class="mt-1 text-caption text-muted">{{ t('artifact.dependents.pathsTruncated') }}</p>
       </div>
       <div>
         <h4 class="mb-1 text-xs font-semibold text-muted">{{ t('security.dependents.direct') }}</h4>
@@ -34,6 +33,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <p v-if="result.has_more" class="mt-1 text-caption text-muted">{{ tp('artifact.dependents.more', { count: result.dependents.length }) }}</p>
       </div>
     </div>
+    <p v-if="result?.paths_truncated" class="mt-2 text-caption text-muted">{{ t('artifact.dependents.pathsTruncated') }}</p>
     <p v-if="result && result.incomplete_sources > 0" class="mt-2 text-caption text-muted">{{ tpn('artifact.dependents.incomplete', result.incomplete_sources) }}</p>
   </section>
 </template>

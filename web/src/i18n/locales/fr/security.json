@@ -309,6 +309,7 @@
   "security.filter.pulledOnly": "Tiré par un paquet hébergé",
   "security.filter.pulledHide": "Non tiré par un paquet hébergé",
   "security.filter.pulledBy": "Tiré par group:artifact",
+  "security.filter.pulledByTruncated": "Trop de paquets dépendent de celui-ci pour tous les suivre : des résultats peuvent manquer dans la liste.",
   "security.untagged.badge": "Sans tag",
   "security.untagged.title": "Aucun tag ne pointe vers cette image. Elle peut encore être téléchargée par son digest.",
   "security.untagged.show": "Afficher",

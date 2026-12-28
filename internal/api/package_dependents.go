@@ -91,6 +91,11 @@ func (h *RepositoriesHandler) handleDependentsByName(w http.ResponseWriter, r *h
 		if query.version == "" {
 			query.version = version
 		}
+
+		if len(query.version) > maxDependentsVersionLen {
+			writeError(w, http.StatusBadRequest, "bad_request", "version is too long")
+			return
+		}
 	}
 
 	if group, artifact, ok := strings.Cut(name, ":"); !ok || group == "" || artifact == "" || len(name) > maxDependentsNameLen {
@@ -237,7 +242,7 @@ func readableMavenRepositories(
 	canRead := func(*models.Repository) (bool, error) { return true, nil }
 
 	if p != nil {
-		filter, err := evaluator.RepoReadFilter(ctx, *p)
+		filter, err := evaluator.WholeRepoReadFilter(ctx, *p)
 		if err != nil {
 			return nil, fmt.Errorf("load read grants: %w", err)
 		}

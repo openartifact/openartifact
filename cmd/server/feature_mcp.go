@@ -115,6 +115,14 @@ func (a *app) configureMCPAuth(rbacCfg *middleware.RBACConfig) {
 
 		return evaluator.RepoReadFilter(ctx, *principal)
 	})
+	mcpServer.SetWholeReadFilter(func(ctx context.Context) (func(*models.Repository) (bool, error), error) {
+		principal := middleware.PrincipalFromContext(ctx)
+		if principal == nil {
+			return func(*models.Repository) (bool, error) { return false, nil }, nil
+		}
+
+		return evaluator.WholeRepoReadFilter(ctx, *principal)
+	})
 	mcpServer.SetSearcher(search.NewExecutor(db.GetDB()))
 	mcpServer.SetProjectScope(search.NewProjectScope(db.GetDB(), evaluator))
 }

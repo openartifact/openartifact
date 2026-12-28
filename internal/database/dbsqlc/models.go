@@ -913,6 +913,7 @@ type PackageDependency struct {
 	Own         bool   `db:"own" json:"own"`
 	OwnDeclared string `db:"own_declared" json:"own_declared"`
 	OwnScope    string `db:"own_scope" json:"own_scope"`
+	OwnOptional bool   `db:"own_optional" json:"own_optional"`
 }
 
 // A pom read for its declared dependencies: a hosted package file or a proxy cache entry, with the package version it describes.
@@ -934,6 +935,8 @@ type PackageDependencySource struct {
 	Model  []byte `db:"model" json:"model"`
 	// group:artifact:version of the parents and imported BOMs the resolution of this pom looks for, found or not.
 	Refs []string `db:"refs" json:"refs"`
+	// The refs whose pom the last resolution found; it is redone when one disappears or comes back.
+	FoundRefs []string `db:"found_refs" json:"found_refs"`
 	// Raised when the edges must be resolved again; resolved_revision is the one they were resolved at.
 	Revision         int64 `db:"revision" json:"revision"`
 	ResolvedRevision int64 `db:"resolved_revision" json:"resolved_revision"`

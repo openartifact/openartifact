@@ -306,6 +306,7 @@
   "security.filter.pulledOnly": "호스팅 패키지가 끌어오는 항목",
   "security.filter.pulledHide": "호스팅 패키지가 끌어오지 않는 항목",
   "security.filter.pulledBy": "끌어온 패키지 group:artifact",
+  "security.filter.pulledByTruncated": "이 패키지에 의존하는 패키지가 너무 많아 모두 추적할 수 없습니다. 목록에서 일부 발견 항목이 빠졌을 수 있습니다.",
   "security.untagged.badge": "태그 없음",
   "security.untagged.title": "이 이미지를 가리키는 태그가 없습니다. 여전히 다이제스트로 가져올 수 있습니다.",
   "security.untagged.show": "표시",

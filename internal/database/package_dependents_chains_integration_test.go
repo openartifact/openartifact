@@ -450,14 +450,109 @@ func TestSecurityFindingsPulledIn(t *testing.T) {
 			models.FindingFilter{Readable: f.all(), PulledInKeys: []string{}, PulledInNames: []string{}}, []string{},
 		},
 	} {
-		got := list(tc.filter)
-		if name == "by package" {
-			// The example hosted package is reported whatever selected the row.
-			got = []string{strings.TrimSuffix(got[0], " by com.acme:app")}
-		}
-
-		if !slices.Equal(got, tc.want) {
+		if got := list(tc.filter); !slices.Equal(got, tc.want) {
 			t.Errorf("%s: %v, want %v", name, got, tc.want)
 		}
+	}
+}
+
+// A hidden parent decides nothing a caller sees, the optional flag included.
+func TestMavenDependentsHideHiddenOptional(t *testing.T) {
+	f := newChainsFixture(t)
+	f.add(t, f.secret, "com.acme:parent:1", "", "<dependencyManagement>"+deps(
+		"<dependency><groupId>commons-collections</groupId><artifactId>commons-collections</artifactId>"+
+			"<version>2.0</version></dependency>")+"</dependencyManagement><properties><opt>true</opt></properties>")
+	f.add(t, f.apps, "com.acme:app:1.0", "com.acme:parent:1", deps(
+		"<dependency><groupId>commons-collections</groupId><artifactId>commons-collections</artifactId>"+
+			"<version>2.0</version><optional>${opt}</optional></dependency>"))
+	f.settle(t)
+
+	for _, tc := range []struct {
+		readable []string
+		optional bool
+	}{{f.all(), true}, {[]string{f.apps}, false}} {
+		rows, err := f.pg.ListPackageDependents(context.Background(), models.PackageDependentsOptions{
+			Readable: tc.readable, Name: ccName, Limit: 10,
+		})
+		if err != nil || len(rows) != 1 || rows[0].Optional != tc.optional {
+			t.Fatalf("readable %d: %+v %v", len(tc.readable), rows, err)
+		}
+	}
+}
+
+// Deleting a parent takes back what it supplied, and storing it again returns it.
+func TestMavenChainsFollowDeletedParents(t *testing.T) {
+	ctx := context.Background()
+	f := newChainsFixture(t)
+	f.add(t, f.apps, "com.acme:parent:1", "", "<properties><cc.version>2.0</cc.version></properties>")
+	f.add(t, f.apps, "com.acme:app:1.0", "com.acme:parent:1", deps(dep(ccName, "${cc.version}", "")))
+	f.settle(t)
+
+	want := []string{"apps:com.acme:app@1.0 2.0"}
+	if got := f.direct(t, f.all(), ccName, ""); !slices.Equal(got, want) {
+		t.Fatalf("resolved %v", got)
+	}
+
+	if n, err := f.pg.MarkChangedPOMReferences(ctx); err != nil || n != 0 {
+		t.Fatalf("nothing changed: %d, %v", n, err)
+	}
+
+	for _, step := range []struct {
+		deleted string
+		want    []string
+	}{{"now()", []string{"apps:com.acme:app@1.0 "}}, {"NULL", want}} {
+		mustExec(t, f.pg.GetDB(), `UPDATE package_files SET deleted_at = `+step.deleted+` WHERE path LIKE 'com/acme/parent/%'`)
+
+		if n, err := f.pg.MarkChangedPOMReferences(ctx); err != nil || n != 1 {
+			t.Fatalf("marked %d, %v", n, err)
+		}
+
+		f.settle(t)
+
+		if got := f.direct(t, f.all(), ccName, ""); !slices.Equal(got, step.want) {
+			t.Fatalf("deleted_at %s: %v, want %v", step.deleted, got, step.want)
+		}
+	}
+}
+
+// Of the builds of a snapshot, the newest is the parent.
+func TestMavenPOMModelOfASnapshotIsTheNewestBuild(t *testing.T) {
+	ctx := context.Background()
+	f := newChainsFixture(t)
+
+	// Stored newest first, so neither upload order nor row ids decide.
+	for _, b := range []struct {
+		stamp string
+		build int
+	}{{"20260102.000000", 2}, {"20260101.000000", 1}, {"20251231.000000", 3}} {
+		content := pom("g:parent:1-SNAPSHOT", "", "<properties><build>"+b.stamp+"</build></properties>")
+		sum := sha256.Sum256([]byte(content))
+		sha := hex.EncodeToString(sum[:])
+
+		blob, err := f.pg.EnsureBlob(ctx, sha, "application/xml", int64(len(content)))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		artifact := &models.MavenArtifact{
+			RepositoryID: f.apps, BlobID: blob, GroupID: "g", ArtifactCoord: "parent", Version: "1-SNAPSHOT", Extension: "pom",
+			RepoPath: "g/parent/1-SNAPSHOT/parent-1-" + b.stamp + ".pom", SHA256: sha, IsSnapshot: true,
+			SnapshotTimestamp: b.stamp, SnapshotBuildNumber: b.build,
+		}
+		if err := f.pg.CreateMavenArtifact(ctx, artifact); err != nil {
+			t.Fatal(err)
+		}
+
+		src := &models.PackageDependencySource{
+			RepositoryID: f.apps, FileID: artifact.ID, DependentName: "g:parent", DependentVersion: "1-SNAPSHOT", SHA256: sha,
+		}
+		if err := pomdeps.Record(ctx, f.pg, src, strings.NewReader(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	model, _, err := f.pg.GetMavenPOMModel(ctx, "g:parent", "1-SNAPSHOT", f.apps)
+	if err != nil || !strings.Contains(string(model), "20260102.000000") {
+		t.Fatalf("model %s %v", model, err)
 	}
 }

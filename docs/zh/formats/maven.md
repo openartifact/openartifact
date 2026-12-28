@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 12301097cb483a31db1145019ab1f5654d670663e60134f9390786576ee9ff00 -->
+<!-- English source sha256: ba7e44d5c477f02d357ecb582d317a0190e404a3545c2e012567867d66181196 -->
 
 # Maven
 
@@ -154,7 +154,7 @@ Maven 软件包的制品页有一个 **依赖方** 标签页:列出你可读取�
 **这是 pom 所声明的内容,而不是构建解析出的依赖树。** 不应用 Maven 的版本仲裁、`exclusions` 和版本范围,也不读取 profile。列出的软件包只是需要检查的地方,并不证明该版本会进入它的构建;构建也可能引入任何依赖链都未显示的版本。
 
 - pom 在上传到托管仓库、或被代理仓库缓存时读取。升级之前已存储或已缓存的 pom 由后台任务分批重新读取,因此升级后需要过一段时间才会显示。
-- 版本只根据 OpenArtifact 中已存储的 pom 解析:属性、父 pom、`dependencyManagement` 和导入的 BOM。不会为此从上游获取任何内容。无法这样解析版本的依赖(父 pom 或 BOM 未存储,或版本是一个范围)会被列出并标记为**未解析**。之后到达的父 pom 或 BOM 会由后台任务处理。
+- 版本只根据 OpenArtifact 中已存储的 pom 解析:属性、父 pom、`dependencyManagement` 和导入的 BOM。不会为此从上游获取任何内容。无法这样解析版本的依赖(父 pom 或 BOM 未存储,或版本是一个范围)会被列出并标记为**未解析**。之后到达的父 pom 或 BOM 会由后台任务处理。被删除的父 POM 或 BOM 大约在一小时内不再生效。
 - 每一行带有 Maven 作用域(`compile`、`runtime`、`test`、`provided` 等)以及依赖是否可选。依赖链只沿非可选的 `compile` 和 `runtime` 依赖延伸;`test`、`provided` 和可选依赖仅在链起点处作为托管软件包自身的声明时计入。
 - 依赖链最长 10 个软件包,最多返回 100 条(每个托管软件包版本一条),非常大的依赖图会被截断;此时响应会说明(`paths_truncated`)。
 - 列表旁的过滤器(“声明”加当前版本号)保留声明该版本的依赖方,以及版本未解析的依赖方。

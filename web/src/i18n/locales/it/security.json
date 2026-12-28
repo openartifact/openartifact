@@ -309,6 +309,7 @@
   "security.filter.pulledOnly": "Incluso da un pacchetto ospitato",
   "security.filter.pulledHide": "Non incluso da un pacchetto ospitato",
   "security.filter.pulledBy": "Incluso da group:artifact",
+  "security.filter.pulledByTruncated": "Troppi pacchetti dipendono da questo per seguirli tutti: nell’elenco potrebbero mancare dei risultati.",
   "security.untagged.badge": "Senza tag",
   "security.untagged.title": "Nessun tag punta a questa immagine. Si può ancora scaricare tramite il digest.",
   "security.untagged.show": "Mostra",

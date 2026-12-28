@@ -48,10 +48,11 @@ type PackageDependency struct {
 	// derived from.
 	Via []string `json:"-"`
 	// Own is set when the pom declares it with a name the pom alone resolves;
-	// OwnDeclared and OwnScope are then what the pom alone states.
+	// OwnDeclared, OwnScope and OwnOptional are then what the pom alone states.
 	Own         bool   `json:"own"`
 	OwnDeclared string `json:"own_declared"`
 	OwnScope    string `json:"own_scope"`
+	OwnOptional bool   `json:"own_optional"`
 }
 
 // PackageDependentsOptions selects the dependents of a package.

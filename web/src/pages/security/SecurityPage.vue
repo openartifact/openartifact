@@ -172,6 +172,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           />
         </template>
       </FilterBar>
+      <p v-if="list.meta.value?.pulledInTruncated" class="mb-2 text-xs text-warning" role="status" data-testid="pulled-in-truncated">
+        {{ t('security.filter.pulledByTruncated') }}
+      </p>
 
       <!-- Distinct non-list states: nothing scanned yet, all clear, AI off. -->
       <div v-if="blockState" class="rounded-lg border border-border bg-surface" data-testid="security-state">

@@ -309,6 +309,7 @@
   "security.filter.pulledOnly": "Von einem gehosteten Paket eingebunden",
   "security.filter.pulledHide": "Von keinem gehosteten Paket eingebunden",
   "security.filter.pulledBy": "Eingebunden von group:artifact",
+  "security.filter.pulledByTruncated": "Zu viele Pakete hängen von diesem ab, um alle zu verfolgen: In der Liste können Befunde fehlen.",
   "security.untagged.badge": "Ohne Tag",
   "security.untagged.title": "Kein Tag zeigt auf dieses Image. Es kann weiterhin über seinen Digest abgerufen werden.",
   "security.untagged.show": "Anzeigen",

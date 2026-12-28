@@ -315,6 +315,7 @@
   "security.filter.pulledOnly": "Залучені розміщеним пакетом",
   "security.filter.pulledHide": "Не залучені розміщеним пакетом",
   "security.filter.pulledBy": "Залучені пакетом group:artifact",
+  "security.filter.pulledByTruncated": "Від цього пакета залежить забагато пакетів, щоб простежити всі: у списку можуть бути відсутні деякі знахідки.",
   "security.untagged.badge": "Без тегу",
   "security.untagged.title": "Жоден тег не вказує на цей образ. Його й далі можна отримати за дайджестом.",
   "security.untagged.show": "Показати",

@@ -198,6 +198,7 @@ type ServerStore interface {
 type Server struct {
 	authorizer Authorizer            // nil denies every repository-scoped call
 	readFilter ReadFilterFunc        // nil hides every repository from listings
+	wholeRead  ReadFilterFunc        // nil: no dependents are listed from any repository
 	searcher   ArtifactSearcher      // nil disables cross-repository search
 	projects   ProjectScope          // nil: a search with project: or project_role: finds nothing
 	repoAdmin  RepoAdminFunc         // nil: nobody administers a repository
@@ -265,6 +266,11 @@ func (s *Server) SetAuthorizer(a Authorizer) { s.authorizer = a }
 // repositories. Without it repository listings and cross-repository search
 // return nothing.
 func (s *Server) SetReadFilter(f ReadFilterFunc) { s.readFilter = f }
+
+// SetWholeReadFilter installs the check of the repositories the caller may read
+// in full (auth.Evaluator.WholeRepoReadFilter), for answers drawn from any
+// artifact of a repository.
+func (s *Server) SetWholeReadFilter(f ReadFilterFunc) { s.wholeRead = f }
 
 // SetSearcher installs the SQL search backend for cross-repository search.
 func (s *Server) SetSearcher(a ArtifactSearcher) { s.searcher = a }

@@ -30,8 +30,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <div v-if="paths.length" class="mb-3 rounded-lg border border-border bg-surface p-3">
       <h3 class="mb-1.5 text-xs font-semibold text-muted">{{ t('artifact.dependents.paths') }}</h3>
       <DependentPaths :paths="paths" :target="ctx.pkgName.value" />
-      <p v-if="list.meta.value?.truncated" class="mt-1 text-caption text-muted">{{ t('artifact.dependents.pathsTruncated') }}</p>
     </div>
+    <p v-if="list.meta.value?.truncated" class="mb-2 text-caption text-muted">{{ t('artifact.dependents.pathsTruncated') }}</p>
     <p v-if="incomplete > 0" class="mb-2 text-xs text-muted" data-testid="dependents-incomplete">
       {{ tpn('artifact.dependents.incomplete', incomplete) }}
     </p>

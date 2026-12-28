@@ -186,3 +186,41 @@ func DeclaredDependencies(r io.Reader) ([]POMDependency, error) {
 
 	return res.Deps, nil
 }
+
+// A parent may name its own parent by one of its properties.
+func TestResolvePOMExpandsParentVersionsFromTheDeclaringPOM(t *testing.T) {
+	poms := map[string]string{
+		"g:parent:1": `<project><parent><groupId>g</groupId><artifactId>grand</artifactId><version>${grand.version}</version></parent>` +
+			`<artifactId>parent</artifactId><properties><grand.version>5</grand.version></properties></project>`,
+		"g:grand:5": `<project><groupId>g</groupId><artifactId>grand</artifactId><version>5</version>` +
+			`<properties><lib.version>2.0</lib.version></properties></project>`,
+	}
+	parse := func(content string) *POMModel {
+		m, err := ReadPOM(strings.NewReader(content))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return m
+	}
+
+	child := parse(`<project><parent><groupId>g</groupId><artifactId>parent</artifactId><version>1</version></parent>` +
+		`<artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>lib</artifactId>` +
+		`<version>${lib.version}</version></dependency></dependencies></project>`)
+
+	res, err := ResolvePOM(child, "r", func(group, artifact, version string) (*POMModel, string, error) {
+		content, ok := poms[group+":"+artifact+":"+version]
+		if !ok {
+			return nil, "", nil
+		}
+
+		return parse(content), "r", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(res.Deps) != 1 || res.Deps[0].Version != "2.0" || !slices.Equal(res.Found, []string{"g:grand:5", "g:parent:1"}) {
+		t.Fatalf("deps %+v found %v", res.Deps, res.Found)
+	}
+}

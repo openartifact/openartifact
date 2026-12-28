@@ -309,6 +309,7 @@
   "security.filter.pulledOnly": "Pulled in by a hosted package",
   "security.filter.pulledHide": "Not pulled in by a hosted package",
   "security.filter.pulledBy": "Pulled in by group:artifact",
+  "security.filter.pulledByTruncated": "Too many packages depend on this one to follow them all: some findings may be missing from the list.",
   "security.untagged.badge": "Untagged",
   "security.untagged.title": "No tag points to this image. It can still be pulled by its digest.",
   "security.untagged.show": "Show them",

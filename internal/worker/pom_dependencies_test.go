@@ -87,6 +87,8 @@ func (f *pomDepsFake) ListCachedPOMsWithoutDependencies(_ context.Context, after
 // announce.
 func (*pomDepsFake) AnnouncePOMs(context.Context, int) (int, error) { return 0, nil }
 
+func (*pomDepsFake) MarkChangedPOMReferences(context.Context) (int64, error) { return 0, nil }
+
 func (*pomDepsFake) RebuildMavenPulledIn(context.Context) (bool, error) { return false, nil }
 
 func (*pomDepsFake) ListStalePOMs(context.Context, string, int) ([]models.StalePOM, error) {
@@ -97,7 +99,7 @@ func (*pomDepsFake) GetMavenPOMModel(context.Context, string, string, string) ([
 	return nil, "", nil
 }
 
-func (*pomDepsFake) SaveResolvedPOM(context.Context, models.StalePOM, []string, bool, []models.PackageDependency) error {
+func (*pomDepsFake) SaveResolvedPOM(context.Context, models.StalePOM, []string, []string, bool, []models.PackageDependency) error {
 	return nil
 }
 

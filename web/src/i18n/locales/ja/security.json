@@ -306,6 +306,7 @@
   "security.filter.pulledOnly": "ホストされたパッケージが取り込むもの",
   "security.filter.pulledHide": "ホストされたパッケージが取り込まないもの",
   "security.filter.pulledBy": "取り込み元 group:artifact",
+  "security.filter.pulledByTruncated": "このパッケージに依存するパッケージが多すぎて、すべてはたどれません。一覧に表示されない検出結果がある可能性があります。",
   "security.untagged.badge": "タグなし",
   "security.untagged.title": "このイメージを指すタグはありません。ダイジェストで引き続き取得できます。",
   "security.untagged.show": "表示する",

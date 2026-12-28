@@ -19,12 +19,14 @@ ALTER TABLE public.package_dependency_sources
     ADD COLUMN parser            integer NOT NULL DEFAULT 1,
     ADD COLUMN model             jsonb,
     ADD COLUMN refs              text[]  NOT NULL DEFAULT '{}',
+    ADD COLUMN found_refs        text[]  NOT NULL DEFAULT '{}',
     ADD COLUMN revision          bigint  NOT NULL DEFAULT 1,
     ADD COLUMN resolved_revision bigint  NOT NULL DEFAULT 1,
     ADD COLUMN announced         boolean NOT NULL DEFAULT true;
 
 COMMENT ON COLUMN public.package_dependency_sources.parser IS 'Version of the pom reader that wrote the row; a row of an older version is read again.';
 COMMENT ON COLUMN public.package_dependency_sources.refs IS 'group:artifact:version of the parents and imported BOMs the resolution of this pom looks for, found or not.';
+COMMENT ON COLUMN public.package_dependency_sources.found_refs IS 'The refs whose pom the last resolution found; it is redone when one disappears or comes back.';
 COMMENT ON COLUMN public.package_dependency_sources.revision IS 'Raised when the edges must be resolved again; resolved_revision is the one they were resolved at.';
 COMMENT ON COLUMN public.package_dependency_sources.announced IS 'False until the poms that refer to this one (refs) were marked to be resolved again.';
 
@@ -34,7 +36,8 @@ ALTER TABLE public.package_dependencies
     ADD COLUMN via              uuid[]  NOT NULL DEFAULT '{}',
     ADD COLUMN own              boolean NOT NULL DEFAULT true,
     ADD COLUMN own_declared     text    NOT NULL DEFAULT '',
-    ADD COLUMN own_scope        text    NOT NULL DEFAULT 'compile';
+    ADD COLUMN own_scope        text    NOT NULL DEFAULT 'compile',
+    ADD COLUMN own_optional     boolean NOT NULL DEFAULT false;
 
 COMMENT ON COLUMN public.package_dependencies.resolved_version IS 'The exact version declared, after properties, parents and BOMs stored here; empty when unresolved (a range, or a missing pom).';
 COMMENT ON COLUMN public.package_dependencies.via IS 'Repositories other than the pom''s own whose poms this row was derived from; a caller who cannot read all of them sees only the own_* values.';
@@ -47,7 +50,7 @@ CREATE VIEW public.maven_dependency_edges AS
 SELECT e.source_id, e.dependency_name, e.resolved_version AS version, e.scope, e.optional, e.via AS needs
 FROM public.package_dependencies e
 UNION ALL
-SELECT e.source_id, e.dependency_name, e.own_declared, e.own_scope, e.optional, '{}'::uuid[]
+SELECT e.source_id, e.dependency_name, e.own_declared, e.own_scope, e.own_optional, '{}'::uuid[]
 FROM public.package_dependencies e
 WHERE e.own AND e.via <> '{}' AND e.own_declared <> '' AND e.own_declared !~ '[][(),]';
 

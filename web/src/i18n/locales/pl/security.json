@@ -315,6 +315,7 @@
   "security.filter.pulledOnly": "Dołączane przez pakiet hostowany",
   "security.filter.pulledHide": "Niedołączane przez pakiet hostowany",
   "security.filter.pulledBy": "Dołączane przez group:artifact",
+  "security.filter.pulledByTruncated": "Zbyt wiele pakietów zależy od tego, aby prześledzić je wszystkie: na liście może brakować niektórych wyników.",
   "security.untagged.badge": "Bez tagu",
   "security.untagged.title": "Żaden tag nie wskazuje na ten obraz. Nadal można go pobrać według skrótu (digest).",
   "security.untagged.show": "Pokaż",
