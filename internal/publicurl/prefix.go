@@ -51,7 +51,9 @@ func PrefixMiddleware(prefix string) func(http.Handler) http.Handler {
 			_, mapped := MappedRepository(r.Context())
 
 			switch p := r.URL.Path; {
-			case !mapped && strings.HasPrefix(p, "/v2"+decoded+"/"):
+			case mapped && strings.HasPrefix(p, "/v2/"):
+				// Its image names start at the root, whatever the prefix.
+			case strings.HasPrefix(p, "/v2"+decoded+"/"):
 				r = withPath(r, "/v2", "/v2"+decoded, "/v2"+prefix)
 			case p == decoded:
 				r = withPath(r, "/", decoded, prefix)

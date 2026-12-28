@@ -247,7 +247,7 @@ docker:
   # dockerhub.example.com, /v2/library/alpine is /v2/<repository>/library/alpine.
   # Names are lower case, without scheme, port or path, and not the host of
   # BASE_URL. DNS and a TLS certificate for each are yours to set up.
-  # Env: OPENARTIFACT_DOCKER_HOSTNAMES="host=repository,host=repository".
+  # Env: OPENARTIFACT_DOCKER_HOSTNAMES="host1=repository1,host2=repository2".
   # See docs/formats/docker.md.
   # hostnames:
   #   dockerhub.artifacts.example.com: dockerhub

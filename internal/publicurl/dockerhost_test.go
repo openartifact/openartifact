@@ -97,3 +97,24 @@ func TestDockerHostMiddleware(t *testing.T) {
 		})
 	}
 }
+
+// A path prefix is never cut off a registry path of a mapped host, even one
+// that would match it.
+func TestDockerHostPathPrefix(t *testing.T) {
+	for _, prefix := range []string{"/v2", "/v2/hub", "/artifacts"} {
+		var got string
+
+		h := publicurl.DockerHostMiddleware(map[string]string{"hub.example.com": "hub"}, "", nil)(
+			publicurl.PrefixMiddleware(prefix)(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				got = r.URL.Path
+			})))
+
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/v2/v2/artifacts/manifests/1", http.NoBody)
+		req.Host = "hub.example.com"
+		h.ServeHTTP(httptest.NewRecorder(), req)
+
+		if want := "/v2/hub/v2/artifacts/manifests/1"; got != want {
+			t.Errorf("prefix %q: path = %q, want %q", prefix, got, want)
+		}
+	}
+}
