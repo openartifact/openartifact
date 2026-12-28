@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 0db69213c9f2f029ffa35e4fc16d9e87612fe4031433e5d8ca5053a16973c17b -->
+<!-- English source sha256: 0319bbf33f3ae16fe6a4b1e1dd91157b2d8b1180b726d5ae6d0acc7ee6b68d37 -->
 
 # 升级
 
@@ -231,7 +231,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 - **漏洞扫描的 API 客户端。** 如果所请求的扫描器都不支持某个生态系统(例如 Helm 或 Swift),扫描现在返回 `400 validation_failed`。此前它会被保存为失败的扫描,对 Swift 则保存为没有漏洞的扫描。
 - **证明(attestation)的 API 客户端。** 空的 `image=` 现在只表示默认镜像。要获取所有镜像,请省略该参数。
-- **Dependency-Track 与容器镜像。** 旧版本创建的空项目会留在 Dependency-Track 中,请在那里删除。已有 SBOM 的镜像会在下次扫描时连同其组件一起推送,也可以用 `oa dtrack push` 推送。
+- **Dependency-Track 与容器镜像。** 旧版本创建的空项目会留在 Dependency-Track 中,请在那里删除。如果 `auto_push` 已开启且镜像通过过滤器,已有 SBOM 的镜像会在下次扫描时连同其组件一起推送;否则请用 `oa dtrack push` 推送。
 - **含 `deb` 软件包的镜像。** 请重新扫描,以清除仅因缺少软件包 epoch 而报告的发现。
 - **按 digest 部署的镜像。** 安全收件箱现在默认隐藏没有标签的镜像的发现。要查看它们,请在“镜像标签”筛选器中选择“有标签和无标签的镜像”。
 
@@ -249,7 +249,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - **无标签镜像的发现。** 发现带有 `untagged` 字段,`untagged=true` 或 `untagged=false` 可筛选列表、汇总和导出。仪表板也不计入无标签镜像。CSV 导出新增最后一列 `untagged`([#724](https://github.com/openartifact/openartifact/pull/724)、[#692](https://github.com/openartifact/openartifact/issues/692))。标签已移动的镜像,其发现会保留名称([#713](https://github.com/openartifact/openartifact/pull/713))。见[安全发现](../security/findings.md)。
 - **自动镜像扫描的扫描器。** `OPENARTIFACT_IMAGE_SCANNERS`(`scanners.image`,默认 `osv`)可从 `osv`、`trivy` 和 `grype` 中选择([#712](https://github.com/openartifact/openartifact/pull/712)、[#676](https://github.com/openartifact/openartifact/issues/676))。见[扫描](../security/scanning.md)。
 - **漏洞扫描修复。** 镜像扫描保留 `deb` 软件包的 epoch([#695](https://github.com/openartifact/openartifact/pull/695)、[#677](https://github.com/openartifact/openartifact/issues/677))。Helm chart 和 Swift 软件包不再发送给无法匹配它们的 OSV([#696](https://github.com/openartifact/openartifact/pull/696)、[#693](https://github.com/openartifact/openartifact/issues/693)、[#706](https://github.com/openartifact/openartifact/pull/706)、[#694](https://github.com/openartifact/openartifact/issues/694)),不受支持的生态系统会被拒绝([#705](https://github.com/openartifact/openartifact/pull/705)、[#704](https://github.com/openartifact/openartifact/issues/704))。空仓库不再算作未扫描([#709](https://github.com/openartifact/openartifact/pull/709)、[#691](https://github.com/openartifact/openartifact/issues/691))。
-- **Dependency-Track。** 容器镜像连同其 SBOM 的组件一起推送,每个标签一个项目;没有 SBOM 的镜像为 `skipped`([#718](https://github.com/openartifact/openartifact/pull/718)、[#702](https://github.com/openartifact/openartifact/issues/702))。`releases_only`、`name_pattern` 和 `version_pattern` 限制自动推送([#721](https://github.com/openartifact/openartifact/pull/721)、[#686](https://github.com/openartifact/openartifact/issues/686))。见 [Dependency-Track](../security/dependency-track.md)。
+- **Dependency-Track。** 容器镜像连同其 SBOM 的组件一起推送,每个标签一个项目。没有 SBOM 时,组件取自镜像的 `dependencies` 属性;完全没有组件的镜像为 `skipped`([#718](https://github.com/openartifact/openartifact/pull/718)、[#702](https://github.com/openartifact/openartifact/issues/702))。`releases_only`、`name_pattern` 和 `version_pattern` 限制自动推送([#721](https://github.com/openartifact/openartifact/pull/721)、[#686](https://github.com/openartifact/openartifact/issues/686))。见 [Dependency-Track](../security/dependency-track.md)。
 - **Docker 镜像的证明。** Docker 镜像的 Attestations 标签页此前始终为空,现在会列出证明([#707](https://github.com/openartifact/openartifact/pull/707)、[#701](https://github.com/openartifact/openartifact/issues/701)),并且可以单独选择默认镜像([#717](https://github.com/openartifact/openartifact/pull/717)、[#710](https://github.com/openartifact/openartifact/issues/710))。见[证明](../security/attestations.md)。
 - **DNS 查询有时间上限。** 保存主机名无法解析的 URL 时,10 秒后失败([#690](https://github.com/openartifact/openartifact/pull/690))。
 
