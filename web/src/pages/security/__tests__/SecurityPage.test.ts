@@ -75,6 +75,18 @@ describe('SecurityPage', () => {
     w.unmount()
   })
 
+  it('warns that findings may be missing when the dependency walk was cut', async () => {
+    mockApi({ findings: { findings: [], has_more: false, pulled_in_truncated: true } })
+    const { w } = await mountPage('/security?by=com.acme:app')
+    expect(w.find('[data-testid="pulled-in-truncated"]').exists()).toBe(true)
+    w.unmount()
+
+    mockApi()
+    const full = await mountPage('/security?by=com.acme:app')
+    expect(full.w.find('[data-testid="pulled-in-truncated"]').exists()).toBe(false)
+    full.w.unmount()
+  })
+
   it('lists findings from every repository by default', async () => {
     const spy = mockApi()
     const { w } = await mountPage()
