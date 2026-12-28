@@ -551,8 +551,71 @@ func TestMavenPOMModelOfASnapshotIsTheNewestBuild(t *testing.T) {
 		}
 	}
 
-	model, _, err := f.pg.GetMavenPOMModel(ctx, "g:parent", "1-SNAPSHOT", f.apps)
-	if err != nil || !strings.Contains(string(model), "20260102.000000") {
-		t.Fatalf("model %s %v", model, err)
+	f.add(t, f.apps, "g:app:1", "g:parent:1-SNAPSHOT", deps(dep(ccName, "${build}", "")))
+	f.settle(t)
+
+	// Deleting the newest build leaves the one before it as the parent.
+	for _, want := range []string{"20260102.000000", "20260101.000000"} {
+		model, _, err := f.pg.GetMavenPOMModel(ctx, "g:parent", "1-SNAPSHOT", f.apps)
+		if err != nil || !strings.Contains(string(model), want) {
+			t.Fatalf("model %s %v, want %s", model, err, want)
+		}
+
+		if got := f.direct(t, f.all(), ccName, ""); !slices.Equal(got, []string{"apps:g:app@1 " + want}) {
+			t.Fatalf("resolved %v, want %s", got, want)
+		}
+
+		mustExec(t, f.pg.GetDB(), `UPDATE package_files SET deleted_at = now() WHERE path LIKE '%' || $1 || '.pom'`, want)
+
+		if _, err := f.pg.MarkChangedPOMReferences(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		f.settle(t)
+	}
+}
+
+// The inbox follows what a pom states alone only for readers who cannot read
+// what resolving it used.
+func TestMavenPulledInFollowsWhatTheReaderSees(t *testing.T) {
+	const cc = "<dependency><groupId>commons-collections</groupId><artifactId>commons-collections</artifactId>"
+
+	for name, tc := range map[string]struct {
+		hidden, lib   string
+		full, partial int
+	}{
+		// The hidden parent makes it optional, so only the pom alone passes it on.
+		"optional from a parent": {
+			"<properties><opt>true</opt></properties>",
+			deps(cc + "<version>2.0</version><optional>${opt}</optional></dependency>"), 0, 1,
+		},
+		"test scope from a parent": {
+			"<dependencyManagement>" + deps(cc+"<scope>test</scope></dependency>") + "</dependencyManagement>",
+			deps(cc + "<version>2.0</version></dependency>"), 0, 1,
+		},
+		// Without the parent the version is unknown, which may be this one.
+		"version from a parent": {
+			"<dependencyManagement>" + deps(dep(ccName, "2.0", "")) + "</dependencyManagement>",
+			deps(dep(ccName, "", "")), 1, 1,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newChainsFixture(t)
+			finding := []models.FindingCoordinates{{RepositoryID: f.central, PackageName: ccName, ArtifactID: "x", PackageVersion: "2.0"}}
+			f.add(t, f.secret, "g:parent:1", "", tc.hidden)
+			f.add(t, f.central, "g:b:1", "g:parent:1", tc.lib)
+			f.add(t, f.apps, "com.acme:app:1.0", "", deps(dep("g:b", "1", "")))
+			f.settle(t)
+
+			for _, reader := range []struct {
+				readable []string
+				want     int
+			}{{f.all(), tc.full}, {[]string{f.apps, f.central}, tc.partial}} {
+				got, err := f.pg.ListFindingPulledIn(context.Background(), reader.readable, finding)
+				if err != nil || len(got) != reader.want {
+					t.Errorf("readable %d: %+v %v, want %d", len(reader.readable), got, err, reader.want)
+				}
+			}
+		})
 	}
 }

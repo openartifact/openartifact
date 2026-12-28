@@ -82,8 +82,6 @@ type ResolvedPOM struct {
 	// Refs are the "group:artifact:version" of the parents and imported BOMs the
 	// resolution looked for, found or not.
 	Refs []string
-	// Found are the Refs that name a stored pom.
-	Found []string
 }
 
 // ReadPOM reads the model of a pom.
@@ -170,7 +168,6 @@ type pomResolver struct {
 	repo    string
 	lookup  POMLookup
 	refs    map[string]struct{}
-	found   map[string]struct{}
 	budget  int
 	poms    int
 	managed int
@@ -211,10 +208,6 @@ func (r *pomResolver) load(group, artifact, version string) (*POMModel, string) 
 	if err != nil {
 		r.err = err
 		return nil, ""
-	}
-
-	if model != nil {
-		r.found[ref] = struct{}{}
 	}
 
 	return model, repo
@@ -425,7 +418,6 @@ func ResolvePOM(m *POMModel, repositoryID string, lookup POMLookup) (ResolvedPOM
 		repo:   repositoryID,
 		lookup: lookup,
 		refs:   map[string]struct{}{},
-		found:  map[string]struct{}{},
 		budget: maxExpandedTotal,
 	}
 
@@ -493,7 +485,7 @@ func ResolvePOM(m *POMModel, repositoryID string, lookup POMLookup) (ResolvedPOM
 		}
 	}
 
-	out.Refs, out.Found = slices.Sorted(maps.Keys(r.refs)), slices.Sorted(maps.Keys(r.found))
+	out.Refs = slices.Sorted(maps.Keys(r.refs))
 
 	if r.err != nil && !errors.Is(r.err, ErrExpansionLimit) {
 		return ResolvedPOM{}, fmt.Errorf("resolve pom: %w", r.err)

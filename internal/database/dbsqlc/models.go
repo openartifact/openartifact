@@ -698,6 +698,7 @@ type MavenDependencyEdge struct {
 	Scope          string   `db:"scope" json:"scope"`
 	Optional       bool     `db:"optional" json:"optional"`
 	Needs          []string `db:"needs" json:"needs"`
+	UnlessRepos    []string `db:"unless_repos" json:"unless_repos"`
 }
 
 type MavenDependencySource struct {
@@ -734,6 +735,7 @@ type MavenPulledIn struct {
 	Version          string   `db:"version" json:"version"`
 	Exact            bool     `db:"exact" json:"exact"`
 	Repos            []string `db:"repos" json:"repos"`
+	UnlessRepos      []string `db:"unless_repos" json:"unless_repos"`
 	RootRepositoryID string   `db:"root_repository_id" json:"root_repository_id"`
 	RootName         string   `db:"root_name" json:"root_name"`
 	RootVersion      string   `db:"root_version" json:"root_version"`
@@ -746,6 +748,7 @@ type MavenPulledInBuild struct {
 	Version          string   `db:"version" json:"version"`
 	Exact            bool     `db:"exact" json:"exact"`
 	Repos            []string `db:"repos" json:"repos"`
+	UnlessRepos      []string `db:"unless_repos" json:"unless_repos"`
 	RootRepositoryID string   `db:"root_repository_id" json:"root_repository_id"`
 	RootName         string   `db:"root_name" json:"root_name"`
 	RootVersion      string   `db:"root_version" json:"root_version"`
@@ -935,8 +938,8 @@ type PackageDependencySource struct {
 	Model  []byte `db:"model" json:"model"`
 	// group:artifact:version of the parents and imported BOMs the resolution of this pom looks for, found or not.
 	Refs []string `db:"refs" json:"refs"`
-	// The refs whose pom the last resolution found; it is redone when one disappears or comes back.
-	FoundRefs []string `db:"found_refs" json:"found_refs"`
+	// maven_refs_state of refs at the last resolution; it is redone when another pom is selected for one of them.
+	RefsState string `db:"refs_state" json:"refs_state"`
 	// Raised when the edges must be resolved again; resolved_revision is the one they were resolved at.
 	Revision         int64 `db:"revision" json:"revision"`
 	ResolvedRevision int64 `db:"resolved_revision" json:"resolved_revision"`

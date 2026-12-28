@@ -193,17 +193,12 @@ WHERE refs && ARRAY(
         FROM package_dependency_sources n WHERE n.id = ANY(sqlc.arg(ids)::uuid[]))
   AND model IS NOT NULL;
 
--- Marks the poms one of whose parents or BOMs was there at the last resolution
--- and is gone (deleted, trashed), or the reverse, to be resolved again.
+-- Marks the poms for which another pom, or none, now stands for one of their
+-- parents or BOMs than at the last resolution, to be resolved again.
 -- name: MarkPackageDependencySourcesWithChangedRefs :execrows
-UPDATE package_dependency_sources s SET revision = s.revision + 1
-WHERE s.refs <> '{}' AND s.model IS NOT NULL AND s.revision = s.resolved_revision
-  AND EXISTS (
-        SELECT 1 FROM unnest(s.refs) AS ref
-        WHERE (ref = ANY(s.found_refs)) <> EXISTS (
-                SELECT 1 FROM maven_dependency_sources m
-                WHERE m.dependent_name = split_part(ref, ':', 1) || ':' || split_part(ref, ':', 2)
-                  AND m.dependent_version = split_part(ref, ':', 3) AND m.model IS NOT NULL));
+UPDATE package_dependency_sources SET revision = revision + 1
+WHERE refs <> '{}' AND model IS NOT NULL AND revision = resolved_revision
+  AND refs_state <> maven_refs_state(refs, repository_id);
 
 -- The poms to resolve again, in id order after the given id.
 -- name: ListStalePackageDependencySources :many
@@ -213,22 +208,17 @@ WHERE revision <> resolved_revision AND id > sqlc.arg(after_id)::uuid
 ORDER BY id
 LIMIT sqlc.arg(max_rows)::int;
 
--- The stored pom of a package version, preferring the given repository and, of
--- a snapshot, the newest build.
+-- The stored pom of a package version, as maven_pom_source picks it.
 -- name: GetMavenPOMModel :one
-SELECT s.repository_id, s.model
-FROM maven_dependency_sources s
-LEFT JOIN maven_files m ON m.id = s.row_id
-WHERE s.dependent_name = sqlc.arg(name)::text AND s.dependent_version = sqlc.arg(version)::text AND s.model IS NOT NULL
-ORDER BY (s.repository_id = sqlc.arg(preferred_repository)::uuid) DESC, s.repository_id,
-         m.snapshot_timestamp DESC NULLS LAST, m.snapshot_build_number DESC NULLS LAST, s.cache_key DESC, s.id
-LIMIT 1;
+SELECT repository_id, model
+FROM maven_dependency_sources
+WHERE id = maven_pom_source(sqlc.arg(name)::text, sqlc.arg(version)::text, sqlc.arg(preferred_repository)::uuid);
 
 -- Records the resolution of a pom read at revision; no row when it changed since.
 -- name: MarkPackageDependencySourceResolved :one
 UPDATE package_dependency_sources
 SET resolved_revision = revision, refs = COALESCE(sqlc.arg(refs)::text[], '{}'),
-    found_refs = COALESCE(sqlc.arg(found_refs)::text[], '{}'), incomplete = incomplete OR sqlc.arg(incomplete)::boolean
+    refs_state = maven_refs_state(COALESCE(sqlc.arg(refs)::text[], '{}'), repository_id), incomplete = incomplete OR sqlc.arg(incomplete)::boolean
 WHERE id = sqlc.arg(id)::uuid AND revision = sqlc.arg(revision)::bigint
 RETURNING repository_id;
 
@@ -239,51 +229,60 @@ DELETE FROM maven_pulled_in_build;
 -- max_rows rows.
 -- name: SeedMavenPulledInBuild :execrows
 INSERT INTO maven_pulled_in_build
-SELECT DISTINCT ON (c.dependency_name, c.version, c.exact, c.repos) c.*
+SELECT DISTINCT ON (c.dependency_name, c.version, c.exact, c.repos, c.unless_repos) c.*
 FROM (
     SELECT e.dependency_name, e.version, e.version <> '' AS exact,
            ARRAY(SELECT DISTINCT u FROM unnest(s.repository_id || e.needs) AS u ORDER BY u) AS repos,
+           ARRAY(SELECT DISTINCT u FROM unnest(e.unless_repos) AS u ORDER BY u) AS unless_repos,
            s.repository_id AS root_repository_id, s.dependent_name AS root_name, s.dependent_version AS root_version,
            e.scope AS root_scope, e.optional AS root_optional, 1 AS depth
     FROM maven_dependency_sources s
     JOIN maven_dependency_edges e ON e.source_id = s.id
     WHERE s.repository_type = 'hosted'
 ) AS c
-ORDER BY c.dependency_name, c.version, c.exact, c.repos,
+WHERE c.unless_repos = '{}' OR NOT c.unless_repos <@ c.repos
+ORDER BY c.dependency_name, c.version, c.exact, c.repos, c.unless_repos,
          (c.root_scope IN ('test', 'provided', 'system') OR c.root_optional), c.root_name, c.root_version DESC
 LIMIT sqlc.arg(max_rows)::int
 ON CONFLICT DO NOTHING;
 
 -- The next level: what the poms of the packages reached at depth pass on, at
--- most max_rows new rows.
+-- most max_rows new rows. A row carries one condition unless_repos, so a chain
+-- that would need two different ones is left out.
 -- name: ExpandMavenPulledInBuild :execrows
 INSERT INTO maven_pulled_in_build
-SELECT DISTINCT ON (c.dependency_name, c.version, c.exact, c.repos) c.*
+SELECT DISTINCT ON (c.dependency_name, c.version, c.exact, c.repos, c.unless_repos) c.*
 FROM (
     SELECT e.dependency_name, e.version, n.exact AND e.version <> '' AS exact,
            ARRAY(SELECT DISTINCT u FROM unnest(n.repos || s.repository_id || e.needs) AS u ORDER BY u) AS repos,
+           ARRAY(SELECT DISTINCT u FROM unnest(n.unless_repos || e.unless_repos) AS u ORDER BY u) AS unless_repos,
            n.root_repository_id, n.root_name, n.root_version, n.root_scope, n.root_optional, n.depth + 1 AS depth
     FROM maven_pulled_in_build n
     JOIN maven_dependency_sources s ON s.dependent_name = n.dependency_name AND (n.version = '' OR s.dependent_version = n.version)
     JOIN maven_dependency_edges e ON e.source_id = s.id
     WHERE n.depth = sqlc.arg(depth)::int AND e.scope IN ('compile', 'runtime') AND NOT e.optional
+      AND (n.unless_repos = '{}' OR e.unless_repos = '{}'
+           OR (n.unless_repos @> e.unless_repos AND n.unless_repos <@ e.unless_repos))
 ) AS c
-WHERE NOT EXISTS (SELECT 1 FROM maven_pulled_in_build b
-                  WHERE b.dependency_name = c.dependency_name AND b.version = c.version AND b.exact = c.exact AND b.repos = c.repos)
-ORDER BY c.dependency_name, c.version, c.exact, c.repos
+WHERE (c.unless_repos = '{}' OR NOT c.unless_repos <@ c.repos)
+  AND NOT EXISTS (SELECT 1 FROM maven_pulled_in_build b
+                  WHERE b.dependency_name = c.dependency_name AND b.version = c.version AND b.exact = c.exact
+                    AND b.repos = c.repos AND b.unless_repos = c.unless_repos)
+ORDER BY c.dependency_name, c.version, c.exact, c.repos, c.unless_repos
 LIMIT sqlc.arg(max_rows)::int
 ON CONFLICT DO NOTHING;
 
 -- name: DeleteStaleMavenPulledIn :exec
 DELETE FROM maven_pulled_in p
 WHERE NOT EXISTS (SELECT 1 FROM maven_pulled_in_build b
-                  WHERE b.dependency_name = p.dependency_name AND b.version = p.version AND b.exact = p.exact AND b.repos = p.repos);
+                  WHERE b.dependency_name = p.dependency_name AND b.version = p.version AND b.exact = p.exact AND b.repos = p.repos
+                    AND b.unless_repos = p.unless_repos);
 
 -- name: UpsertMavenPulledIn :exec
 INSERT INTO maven_pulled_in AS p
-SELECT dependency_name, version, exact, repos, root_repository_id, root_name, root_version, root_scope, root_optional
+SELECT dependency_name, version, exact, repos, unless_repos, root_repository_id, root_name, root_version, root_scope, root_optional
 FROM maven_pulled_in_build
-ON CONFLICT (dependency_name, version, exact, repos) DO UPDATE
+ON CONFLICT (dependency_name, version, exact, repos, unless_repos) DO UPDATE
 SET root_repository_id = EXCLUDED.root_repository_id, root_name = EXCLUDED.root_name, root_version = EXCLUDED.root_version,
     root_scope = EXCLUDED.root_scope, root_optional = EXCLUDED.root_optional
 WHERE (p.root_repository_id, p.root_name, p.root_version, p.root_scope, p.root_optional)
@@ -302,5 +301,5 @@ FROM (
 ) AS f
 JOIN maven_pulled_in p ON p.dependency_name = split_part(f.coords, '@', 1) AND p.version IN (split_part(f.coords, '@', 2), '')
 JOIN repositories r ON r.id = p.root_repository_id AND r.deleted_at IS NULL
-WHERE p.repos <@ sqlc.arg(readable)::uuid[]
+WHERE p.repos <@ sqlc.arg(readable)::uuid[] AND (p.unless_repos = '{}' OR NOT p.unless_repos <@ sqlc.arg(readable)::uuid[])
 ORDER BY f.idx, p.exact DESC, p.root_optional, (p.root_scope IN ('test', 'provided', 'system')), p.root_name, p.root_version DESC;

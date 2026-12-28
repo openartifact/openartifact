@@ -240,7 +240,7 @@ func (p *PackageDependencyStore) GetMavenPOMModel(
 // SaveResolvedPOM replaces the dependencies of a pom with those of its
 // resolution, unless the pom changed or was marked again since it was listed.
 func (p *PackageDependencyStore) SaveResolvedPOM(
-	ctx context.Context, pom models.StalePOM, refs, found []string, incomplete bool, deps []models.PackageDependency,
+	ctx context.Context, pom models.StalePOM, refs []string, incomplete bool, deps []models.PackageDependency,
 ) error {
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
@@ -252,7 +252,7 @@ func (p *PackageDependencyStore) SaveResolvedPOM(
 	q := p.q.WithTx(tx)
 
 	repoID, err := q.MarkPackageDependencySourceResolved(ctx, dbsqlc.MarkPackageDependencySourceResolvedParams{
-		ID: pom.ID, Revision: pom.Revision, Refs: refs, FoundRefs: found, Incomplete: incomplete,
+		ID: pom.ID, Revision: pom.Revision, Refs: refs, Incomplete: incomplete,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

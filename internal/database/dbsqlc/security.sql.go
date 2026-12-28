@@ -158,7 +158,7 @@ FROM (
                    FROM (SELECT maven_finding_coordinates(sr.repository_id, sr.artifact_id, sr.package_name, sr.package_version) AS coords) c
                    JOIN maven_pulled_in mp ON mp.dependency_name = split_part(c.coords, '@', 1)
                                           AND mp.version IN (split_part(c.coords, '@', 2), '')
-                   WHERE mp.repos <@ $16::uuid[])) = $15::boolean)
+                   WHERE mp.repos <@ $16::uuid[] AND (mp.unless_repos = '{}' OR NOT mp.unless_repos <@ $16::uuid[]))) = $15::boolean)
       AND ($17::text[] IS NULL
            OR (r.format = 'maven' AND EXISTS (
                    SELECT 1
@@ -452,7 +452,7 @@ WHERE sr.is_finding
                FROM (SELECT maven_finding_coordinates(sr.repository_id, sr.artifact_id, sr.package_name, sr.package_version) AS coords) c
                JOIN maven_pulled_in mp ON mp.dependency_name = split_part(c.coords, '@', 1)
                                       AND mp.version IN (split_part(c.coords, '@', 2), '')
-               WHERE mp.repos <@ $7::uuid[])) = $6::boolean)
+               WHERE mp.repos <@ $7::uuid[] AND (mp.unless_repos = '{}' OR NOT mp.unless_repos <@ $7::uuid[]))) = $6::boolean)
   AND ($8::text[] IS NULL
        OR (r.format = 'maven' AND EXISTS (
                SELECT 1

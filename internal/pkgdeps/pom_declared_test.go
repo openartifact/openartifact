@@ -220,7 +220,7 @@ func TestResolvePOMExpandsParentVersionsFromTheDeclaringPOM(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(res.Deps) != 1 || res.Deps[0].Version != "2.0" || !slices.Equal(res.Found, []string{"g:grand:5", "g:parent:1"}) {
-		t.Fatalf("deps %+v found %v", res.Deps, res.Found)
+	if len(res.Deps) != 1 || res.Deps[0].Version != "2.0" {
+		t.Fatalf("deps %+v", res.Deps)
 	}
 }

@@ -19,14 +19,14 @@ ALTER TABLE public.package_dependency_sources
     ADD COLUMN parser            integer NOT NULL DEFAULT 1,
     ADD COLUMN model             jsonb,
     ADD COLUMN refs              text[]  NOT NULL DEFAULT '{}',
-    ADD COLUMN found_refs        text[]  NOT NULL DEFAULT '{}',
+    ADD COLUMN refs_state        text    NOT NULL DEFAULT '',
     ADD COLUMN revision          bigint  NOT NULL DEFAULT 1,
     ADD COLUMN resolved_revision bigint  NOT NULL DEFAULT 1,
     ADD COLUMN announced         boolean NOT NULL DEFAULT true;
 
 COMMENT ON COLUMN public.package_dependency_sources.parser IS 'Version of the pom reader that wrote the row; a row of an older version is read again.';
 COMMENT ON COLUMN public.package_dependency_sources.refs IS 'group:artifact:version of the parents and imported BOMs the resolution of this pom looks for, found or not.';
-COMMENT ON COLUMN public.package_dependency_sources.found_refs IS 'The refs whose pom the last resolution found; it is redone when one disappears or comes back.';
+COMMENT ON COLUMN public.package_dependency_sources.refs_state IS 'maven_refs_state of refs at the last resolution; it is redone when another pom is selected for one of them.';
 COMMENT ON COLUMN public.package_dependency_sources.revision IS 'Raised when the edges must be resolved again; resolved_revision is the one they were resolved at.';
 COMMENT ON COLUMN public.package_dependency_sources.announced IS 'False until the poms that refer to this one (refs) were marked to be resolved again.';
 
@@ -43,16 +43,21 @@ COMMENT ON COLUMN public.package_dependencies.resolved_version IS 'The exact ver
 COMMENT ON COLUMN public.package_dependencies.via IS 'Repositories other than the pom''s own whose poms this row was derived from; a caller who cannot read all of them sees only the own_* values.';
 COMMENT ON COLUMN public.package_dependencies.own IS 'The pom declares the dependency itself, resolvable without any other pom.';
 
--- The dependencies of a pom as a reader may see them: as resolved, which needs
--- the repositories in needs, and, where resolving used another repository but
--- the pom alone already states the version, as the pom states it.
+-- The dependencies of a pom as readers may see them: as resolved, which needs
+-- the repositories in needs, and, where resolving used another repository, as
+-- the pom alone states them. unless_repos is set when the two differ: the pom's
+-- own statement holds only for a reader who cannot read all of them.
 CREATE VIEW public.maven_dependency_edges AS
-SELECT e.source_id, e.dependency_name, e.resolved_version AS version, e.scope, e.optional, e.via AS needs
+SELECT e.source_id, e.dependency_name, e.resolved_version AS version, e.scope, e.optional, e.via AS needs,
+       '{}'::uuid[] AS unless_repos
 FROM public.package_dependencies e
 UNION ALL
-SELECT e.source_id, e.dependency_name, e.own_declared, e.own_scope, e.own_optional, '{}'::uuid[]
+SELECT e.source_id, e.dependency_name, o.version, e.own_scope, e.own_optional, '{}'::uuid[],
+       CASE WHEN o.version = e.resolved_version AND e.own_scope = e.scope AND e.own_optional = e.optional
+            THEN '{}'::uuid[] ELSE e.via END
 FROM public.package_dependencies e
-WHERE e.own AND e.via <> '{}' AND e.own_declared <> '' AND e.own_declared !~ '[][(),]';
+CROSS JOIN LATERAL (SELECT CASE WHEN e.own_declared !~ '[][(),]' THEN e.own_declared ELSE '' END AS version) AS o
+WHERE e.own AND e.via <> '{}';
 
 -- The poms that count: of a live file or cache entry of a live repository.
 CREATE VIEW public.maven_dependency_sources AS
@@ -68,21 +73,51 @@ LEFT JOIN public.proxy_cache_entries c ON c.id = s.cache_entry_id
 WHERE (f.id IS NOT NULL AND f.deleted_at IS NULL AND v.deleted_at IS NULL)
    OR (c.id IS NOT NULL AND c.status_code = 200 AND c.blob_key IS NOT NULL);
 
+-- The source whose pom stands for a package version: of the preferred
+-- repository when it has one, and of a snapshot the newest build.
+CREATE FUNCTION public.maven_pom_source(p_name text, p_version text, p_preferred uuid)
+RETURNS uuid
+LANGUAGE sql STABLE
+AS $$
+    SELECT s.id
+    FROM public.maven_dependency_sources s
+    LEFT JOIN public.maven_files m ON m.id = s.row_id
+    WHERE s.dependent_name = p_name AND s.dependent_version = p_version AND s.model IS NOT NULL
+    ORDER BY (s.repository_id = p_preferred) DESC, s.repository_id,
+             m.snapshot_timestamp DESC NULLS LAST, m.snapshot_build_number DESC NULLS LAST, s.cache_key DESC, s.id
+    LIMIT 1
+$$;
+
+-- Which poms stand for the "group:artifact:version" refs of a pom of the
+-- preferred repository; it changes when one is deleted, restored or replaced.
+CREATE FUNCTION public.maven_refs_state(p_refs text[], p_preferred uuid)
+RETURNS text
+LANGUAGE sql STABLE
+AS $$
+    SELECT COALESCE(md5(string_agg(ref || '=' || COALESCE(p.id::text || p.pom_sha256, ''), ',' ORDER BY ref)), '')
+    FROM unnest(p_refs) AS ref
+    LEFT JOIN public.package_dependency_sources p
+      ON p.id = public.maven_pom_source(split_part(ref, ':', 1) || ':' || split_part(ref, ':', 2),
+                                        split_part(ref, ':', 3), p_preferred)
+$$;
+
 -- What the poms of hosted repositories pull in: one row per package version
 -- reached (version '' when a link names none), per set of repositories the chain
 -- reads, with one example of a hosted package that starts such a chain. A caller
--- sees a row only if they can read every repository in repos.
+-- sees a row only if they can read every repository in repos and, when
+-- unless_repos is set, not every repository in it.
 CREATE TABLE public.maven_pulled_in (
     dependency_name  text    NOT NULL,
     version          text    NOT NULL,
     exact            boolean NOT NULL,
     repos            uuid[]  NOT NULL,
+    unless_repos     uuid[]  NOT NULL,
     root_repository_id uuid  NOT NULL,
     root_name        text    NOT NULL,
     root_version     text    NOT NULL,
     root_scope       text    NOT NULL,
     root_optional    boolean NOT NULL,
-    PRIMARY KEY (dependency_name, version, exact, repos)
+    PRIMARY KEY (dependency_name, version, exact, repos, unless_repos)
 );
 
 -- Work table of the rebuild of maven_pulled_in; empty between rebuilds.
@@ -91,13 +126,14 @@ CREATE UNLOGGED TABLE public.maven_pulled_in_build (
     version            text    NOT NULL,
     exact              boolean NOT NULL,
     repos              uuid[]  NOT NULL,
+    unless_repos       uuid[]  NOT NULL,
     root_repository_id uuid    NOT NULL,
     root_name          text    NOT NULL,
     root_version       text    NOT NULL,
     root_scope         text    NOT NULL,
     root_optional      boolean NOT NULL,
     depth              integer NOT NULL,
-    PRIMARY KEY (dependency_name, version, exact, repos)
+    PRIMARY KEY (dependency_name, version, exact, repos, unless_repos)
 );
 
 CREATE INDEX idx_maven_pulled_in_build_depth ON public.maven_pulled_in_build (depth);

@@ -150,7 +150,7 @@ FROM (
                    FROM (SELECT maven_finding_coordinates(sr.repository_id, sr.artifact_id, sr.package_name, sr.package_version) AS coords) c
                    JOIN maven_pulled_in mp ON mp.dependency_name = split_part(c.coords, '@', 1)
                                           AND mp.version IN (split_part(c.coords, '@', 2), '')
-                   WHERE mp.repos <@ @readable::uuid[])) = sqlc.narg('pulled_in')::boolean)
+                   WHERE mp.repos <@ @readable::uuid[] AND (mp.unless_repos = '{}' OR NOT mp.unless_repos <@ @readable::uuid[]))) = sqlc.narg('pulled_in')::boolean)
       AND (sqlc.narg('pulled_in_keys')::text[] IS NULL
            OR (r.format = 'maven' AND EXISTS (
                    SELECT 1
@@ -229,7 +229,7 @@ WHERE sr.is_finding
                FROM (SELECT maven_finding_coordinates(sr.repository_id, sr.artifact_id, sr.package_name, sr.package_version) AS coords) c
                JOIN maven_pulled_in mp ON mp.dependency_name = split_part(c.coords, '@', 1)
                                       AND mp.version IN (split_part(c.coords, '@', 2), '')
-               WHERE mp.repos <@ @readable::uuid[])) = sqlc.narg('pulled_in')::boolean)
+               WHERE mp.repos <@ @readable::uuid[] AND (mp.unless_repos = '{}' OR NOT mp.unless_repos <@ @readable::uuid[]))) = sqlc.narg('pulled_in')::boolean)
   AND (sqlc.narg('pulled_in_keys')::text[] IS NULL
        OR (r.format = 'maven' AND EXISTS (
                SELECT 1

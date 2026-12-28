@@ -99,7 +99,7 @@ func (*pomDepsFake) GetMavenPOMModel(context.Context, string, string, string) ([
 	return nil, "", nil
 }
 
-func (*pomDepsFake) SaveResolvedPOM(context.Context, models.StalePOM, []string, []string, bool, []models.PackageDependency) error {
+func (*pomDepsFake) SaveResolvedPOM(context.Context, models.StalePOM, []string, bool, []models.PackageDependency) error {
 	return nil
 }
 
