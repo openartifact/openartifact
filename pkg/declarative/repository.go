@@ -159,12 +159,13 @@ func (repositoryKind) Schema() *Field {
 			}},
 		},
 		repoFieldCleanup: {Type: TSet, KeyBy: "name", Elem: &Field{Type: TObject, Fields: map[string]*Field{
-			"name":            {Type: TString, Required: true},
-			"enabled":         repoBoolField(),
-			"keep_last_n":     repoIntField(1),
-			"keep_since_days": repoIntField(1),
-			"name_pattern":    repoStrField(),
-			"schedule_cron":   repoStrField(),
+			"name":                       {Type: TString, Required: true},
+			"enabled":                    repoBoolField(),
+			"keep_last_n":                repoIntField(1),
+			"keep_since_days":            repoIntField(1),
+			"keep_downloaded_since_days": repoIntField(1),
+			"name_pattern":               repoStrField(),
+			"schedule_cron":              repoStrField(),
 		}}},
 	}}
 }
@@ -467,6 +468,13 @@ func repoValidateCleanup(o *Object) []error {
 			errs = append(errs, fmt.Errorf("%w: %s[%d].name must not be blank", errRepositoryInvalid, repoFieldCleanup, i))
 		}
 
+		format := Str(o.Spec, "format")
+		if _, set := p["keep_downloaded_since_days"]; set && repotype.Valid(format) &&
+			repotype.Downloads(format) == repotype.DownloadsNotRecorded {
+			errs = append(errs, fmt.Errorf("%w: %s[%d].keep_downloaded_since_days is not supported for %s repositories: "+
+				"their downloads are not recorded", errRepositoryInvalid, repoFieldCleanup, i, format))
+		}
+
 		if pat := Str(p, "name_pattern"); pat != "" {
 			if _, err := regexp.Compile(pat); err != nil {
 				errs = append(
@@ -748,18 +756,17 @@ func repoRules(ctx context.Context, c API, name string) ([]repoRule, error) {
 
 // repoPolicy is a cleanup policy of GET .../cleanup-policies.
 type repoPolicy struct {
-	ID            string  `json:"id"`
-	Name          string  `json:"name"`
-	Enabled       bool    `json:"enabled"`
-	KeepLastN     *int    `json:"keep_last_n"`
-	KeepSinceDays *int    `json:"keep_since_days"`
-	NamePattern   *string `json:"name_pattern"`
-	ScheduleCron  *string `json:"schedule_cron"`
+	ID                      string  `json:"id"`
+	Name                    string  `json:"name"`
+	Enabled                 bool    `json:"enabled"`
+	KeepLastN               *int    `json:"keep_last_n"`
+	KeepSinceDays           *int    `json:"keep_since_days"`
+	KeepDownloadedSinceDays *int    `json:"keep_downloaded_since_days"`
+	NamePattern             *string `json:"name_pattern"`
+	ScheduleCron            *string `json:"schedule_cron"`
 }
 
-// elem renders the policy in manifest shape. The server cannot report
-// keep_downloaded_since_days as set (it rejects it), so it is not part of the
-// schema.
+// elem renders the policy in manifest shape.
 func (p *repoPolicy) elem() map[string]any {
 	e := map[string]any{
 		"name":          p.Name,
@@ -774,6 +781,10 @@ func (p *repoPolicy) elem() map[string]any {
 
 	if p.KeepSinceDays != nil {
 		e["keep_since_days"] = float64(*p.KeepSinceDays)
+	}
+
+	if p.KeepDownloadedSinceDays != nil {
+		e["keep_downloaded_since_days"] = float64(*p.KeepDownloadedSinceDays)
 	}
 
 	if p.NamePattern != nil {

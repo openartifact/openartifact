@@ -179,6 +179,7 @@ interface ProjectCleanupPolicyRequest {
   enabled?: boolean
   keep_last_n?: number
   keep_since_days?: number
+  keep_downloaded_since_days?: number
   name_pattern?: string
   schedule_cron?: string
 }

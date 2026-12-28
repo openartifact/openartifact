@@ -447,6 +447,7 @@ A stored GPG key the caller may seal bundles with. Never carries private key mat
 | `items` | array of [CleanupPreviewItem](#cleanuppreviewitem) | yes | - |
 | `repository` | string | yes | - |
 | `rows` | integer | yes | Package rows a run would remove (one per file for formats that store files separately) |
+| `skipped_reason` | string | no | Project dry runs only: why a run leaves this repository alone. downloads_not_recorded: the policy has keep_downloaded_since_days and the format does not record downloads. |
 | `truncated` | boolean | yes | items is capped at 500 entries |
 
 ### CleanupPreviewItem

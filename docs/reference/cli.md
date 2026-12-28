@@ -195,7 +195,7 @@ Manage cleanup policies.
 
 #### `oa cleanup create`
 
-Create a cleanup policy (needs --keep-count or --keep-days).
+Create a cleanup policy (needs --keep-count, --keep-days or --keep-downloaded-days).
 
 ```text
 oa cleanup create <repo> [flags]
@@ -206,6 +206,7 @@ oa cleanup create <repo> [flags]
 | `--enabled` | none | Enabled (--enabled=false to disable) (default true) |
 | `--keep-count` | `int` | Keep the newest N versions of each package |
 | `--keep-days` | `int` | Keep versions newer than N days |
+| `--keep-downloaded-days` | `int` | Keep versions downloaded in the last N days (formats that record downloads) |
 | `--name` | `string` | Policy name |
 | `--name-pattern` | `string` | Regular expression selecting the package names the policy applies to |
 | `--schedule` | `string` | Cron schedule (5 fields) |
@@ -255,6 +256,7 @@ oa cleanup update <repo> <id> [flags]
 | `--enabled` | none | Enabled (--enabled=false to disable) (default true) |
 | `--keep-count` | `int` | Keep the newest N versions of each package |
 | `--keep-days` | `int` | Keep versions newer than N days |
+| `--keep-downloaded-days` | `int` | Keep versions downloaded in the last N days (formats that record downloads) |
 | `--name` | `string` | Policy name |
 | `--name-pattern` | `string` | Regular expression selecting the package names the policy applies to |
 | `--schedule` | `string` | Cron schedule (5 fields) |

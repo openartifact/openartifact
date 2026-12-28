@@ -45,6 +45,9 @@ var errNoDigest = errors.New("no digest for checksum suffix")
 type HTTPStore interface {
 	quarantine.Checker
 	BlobReferenceCount(ctx context.Context, sha256 string) (int, error)
+	// CountFileDownload counts one download of a package file; it is batched and
+	// does not block.
+	CountFileDownload(fileID string)
 	DecrementStorageUsage(ctx context.Context, repoID string, sizeBytes int64, artifactCount int) error
 	GetLatestSnapshotFile(
 		ctx context.Context,
@@ -131,6 +134,7 @@ func (h *HTTPHandler) serveArtifactBlob(
 		r,
 		presign.Blob{SHA256: art.SHA256, Size: art.BlobSizeBytes, Filename: filepath.Base(art.RepoPath), ContentType: contentType},
 	) {
+		h.DB.CountFileDownload(art.ID)
 		return
 	}
 
@@ -141,6 +145,9 @@ func (h *HTTPHandler) serveArtifactBlob(
 		return
 	}
 	defer func() { _ = rc.Close() }()
+
+	// Only reached by a GET: HEAD and 304 returned above and transfer nothing.
+	h.DB.CountFileDownload(art.ID)
 
 	w.Header().Set("Content-Type", contentType)
 

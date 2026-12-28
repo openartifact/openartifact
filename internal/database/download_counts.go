@@ -5,9 +5,11 @@
 package database
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -45,8 +47,27 @@ type pendingDownloads struct {
 	last time.Time
 }
 
-// downloadCounter coalesces the download counts of package files in memory and
-// writes them with one batched UPDATE per flush, so a download costs no
+// downloadKey names what was downloaded: a package file (id is its id, image and
+// reference are empty) or the manifest of a docker image (id is the repository,
+// reference the tag name or digest pulled).
+type downloadKey struct {
+	id, image, reference string
+}
+
+// compareDownloadKeys orders the package files before the docker references.
+func compareDownloadKeys(a, b downloadKey) int {
+	switch {
+	case a.reference == "" && b.reference != "":
+		return -1
+	case a.reference != "" && b.reference == "":
+		return 1
+	}
+
+	return cmp.Or(strings.Compare(a.id, b.id), strings.Compare(a.image, b.image), strings.Compare(a.reference, b.reference))
+}
+
+// downloadCounter coalesces the download counts of package files and docker
+// manifests in memory and writes them with one batched statement per flush, so a download costs no
 // database write of its own (a hot file otherwise serializes every download on
 // one row lock). Counts are additive deltas: replicas flush independently and
 // the sums add up; last_downloaded_at only moves forward, so it is the latest
@@ -57,7 +78,7 @@ type pendingDownloads struct {
 // process that dies without shutting down loses the counts since its last flush.
 type downloadCounter struct {
 	mu      sync.Mutex
-	pending map[string]pendingDownloads
+	pending map[downloadKey]pendingDownloads
 	dropped int64
 	// interval is read once, by the first download (see core.startDownloadFlusher).
 	interval time.Duration
@@ -76,21 +97,28 @@ type downloadCounter struct {
 // CountFileDownload records one download of a package file. It never blocks on
 // the database: the count is written by the next flush (see FlushDownloadCounts).
 func (p *core) CountFileDownload(fileID string) {
-	p.countFileDownloadAt(fileID, time.Now())
+	p.countDownloadAt(downloadKey{id: fileID}, time.Now())
 }
 
-// countFileDownloadAt records a download made at now. Samples can arrive out of
+// CountDockerDownload records one pull of the manifest of image in the
+// repository, by the tag name or digest the client asked for. Batched like
+// CountFileDownload.
+func (p *core) CountDockerDownload(repoID, image, reference string) {
+	p.countDownloadAt(downloadKey{id: repoID, image: image, reference: reference}, time.Now())
+}
+
+// countDownloadAt records a download made at now. Samples can arrive out of
 // order, so the entry keeps the later of its timestamp and now.
-func (p *core) countFileDownloadAt(fileID string, now time.Time) {
+func (p *core) countDownloadAt(key downloadKey, now time.Time) {
 	c := &p.downloads
 
 	c.mu.Lock()
 
 	if c.pending == nil {
-		c.pending = make(map[string]pendingDownloads)
+		c.pending = make(map[downloadKey]pendingDownloads)
 	}
 
-	cur, known := c.pending[fileID]
+	cur, known := c.pending[key]
 	if !known && len(c.pending) >= downloadCountMaxPending {
 		c.dropped++
 		c.mu.Unlock()
@@ -98,7 +126,7 @@ func (p *core) countFileDownloadAt(fileID string, now time.Time) {
 		return
 	}
 
-	c.pending[fileID] = pendingDownloads{n: cur.n + 1, last: laterOf(cur.last, now)}
+	c.pending[key] = pendingDownloads{n: cur.n + 1, last: laterOf(cur.last, now)}
 	kick := !known && len(c.pending) == downloadCountKickAt
 	c.mu.Unlock()
 
@@ -195,66 +223,91 @@ func (p *core) FlushDownloadCounts(ctx context.Context) error {
 		return nil
 	}
 
-	ids := make([]string, 0, len(batch))
-	for id := range batch {
-		ids = append(ids, id)
+	keys := slices.Collect(maps.Keys(batch))
+
+	// Sorted keys keep the row locks of every chunk, and of every replica's
+	// flush, in one global order.
+	slices.SortFunc(keys, compareDownloadKeys)
+
+	files := len(keys)
+	if i := slices.IndexFunc(keys, func(k downloadKey) bool { return k.reference != "" }); i >= 0 {
+		files = i
 	}
 
-	// Sorted ids keep the row locks of every chunk, and of every replica's
-	// flush, in one global order.
-	slices.Sort(ids)
+	for start := 0; start < len(keys); {
+		end := min(start+downloadCountChunk, len(keys))
 
-	for start := 0; start < len(ids); start += downloadCountChunk {
-		chunk := ids[start:min(start+downloadCountChunk, len(ids))]
-		counts := make([]int64, len(chunk))
-		lasts := make([]time.Time, len(chunk))
+		var err error
 
-		for i, id := range chunk {
-			counts[i], lasts[i] = batch[id].n, batch[id].last
-		}
-
-		err := p.q.AddFileDownloads(ctx, dbsqlc.AddFileDownloadsParams{Ids: chunk, Counts: counts, Lasts: lasts})
-		if err == nil {
-			continue
+		if start < files {
+			end = min(end, files)
+			err = p.writeFileDownloads(ctx, keys[start:end], batch)
+		} else {
+			err = p.writeDockerDownloads(ctx, keys[start:end], batch)
 		}
 
 		// A malformed id would fail every retry of its chunk forever; its counts
 		// are worthless, so drop them. Anything else (database down, timeout) is
 		// transient.
 		var pgErr *pgconn.PgError
-		if errors.As(err, &pgErr) && strings.HasPrefix(pgErr.Code, "22") {
-			continue
+		if err != nil && (!errors.As(err, &pgErr) || !strings.HasPrefix(pgErr.Code, "22")) {
+			p.restoreDownloadCounts(keys[start:], batch)
+
+			return fmt.Errorf("write download counts: %w", err)
 		}
 
-		p.restoreDownloadCounts(ids[start:], batch)
-
-		return fmt.Errorf("write download counts: %w", err)
+		start = end
 	}
 
 	return nil
 }
 
+func (p *core) writeFileDownloads(ctx context.Context, keys []downloadKey, batch map[downloadKey]pendingDownloads) error {
+	params := dbsqlc.AddFileDownloadsParams{
+		Ids: make([]string, len(keys)), Counts: make([]int64, len(keys)), Lasts: make([]time.Time, len(keys)),
+	}
+
+	for i, k := range keys {
+		params.Ids[i], params.Counts[i], params.Lasts[i] = k.id, batch[k].n, batch[k].last
+	}
+
+	return p.q.AddFileDownloads(ctx, params) //nolint:wrapcheck // the caller wraps and inspects it
+}
+
+func (p *core) writeDockerDownloads(ctx context.Context, keys []downloadKey, batch map[downloadKey]pendingDownloads) error {
+	params := dbsqlc.AddDockerDownloadsParams{
+		RepositoryIds: make([]string, len(keys)), Images: make([]string, len(keys)),
+		Refs: make([]string, len(keys)), Lasts: make([]time.Time, len(keys)),
+	}
+
+	for i, k := range keys {
+		params.RepositoryIds[i], params.Images[i], params.Refs[i], params.Lasts[i] = k.id, k.image, k.reference, batch[k].last
+	}
+
+	return p.q.AddDockerDownloads(ctx, params) //nolint:wrapcheck // the caller wraps and inspects it
+}
+
 // restoreDownloadCounts puts counts that could not be written back into the
 // pending map, adding to whatever was recorded since.
-func (p *core) restoreDownloadCounts(ids []string, batch map[string]pendingDownloads) {
+func (p *core) restoreDownloadCounts(keys []downloadKey, batch map[downloadKey]pendingDownloads) {
 	c := &p.downloads
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	if c.pending == nil {
-		c.pending = make(map[string]pendingDownloads, len(ids))
+		c.pending = make(map[downloadKey]pendingDownloads, len(keys))
 	}
 
-	for _, id := range ids {
-		cur, known := c.pending[id]
+	for _, key := range keys {
+		cur, known := c.pending[key]
 		if !known && len(c.pending) >= downloadCountMaxPending {
 			c.dropped++
 			continue
 		}
 
-		failed := batch[id]
-		c.pending[id] = pendingDownloads{n: cur.n + failed.n, last: laterOf(cur.last, failed.last)}
+		failed := batch[key]
+		c.pending[key] = pendingDownloads{n: cur.n + failed.n, last: laterOf(cur.last, failed.last)}
 	}
 }
 

@@ -602,7 +602,7 @@ func TestRepositoryCreateFollowUpFailureKeepsIDAndAPIError(t *testing.T) {
 func repoPoliciesFixture() map[string]any {
 	return map[string]any{"policies": []any{
 		map[string]any{
-			"id": "p1", "name": "keep-10", "enabled": true, "keep_last_n": 10, "keep_since_days": nil,
+			"keep_downloaded_since_days": 90, "id": "p1", "name": "keep-10", "enabled": true, "keep_last_n": 10, "keep_since_days": nil,
 			"name_pattern": "", "schedule_cron": "0 2 * * *",
 		},
 		map[string]any{
@@ -660,8 +660,9 @@ func TestRepositoryUpdateSendsOnlyChanges(t *testing.T) {
 		{
 			name: "cleanup policies reconcile by name",
 			spec: map[string]any{"cleanup_policies": []any{
-				map[string]any{"name": "keep-10", "enabled": true, "keep_last_n": 20.0},
-				map[string]any{"name": "new", "enabled": true, "keep_since_days": 30.0},
+				// The unchanged download rule is read back, so it is not patched.
+				map[string]any{"name": "keep-10", "enabled": true, "keep_last_n": 20.0, "keep_downloaded_since_days": 90.0},
+				map[string]any{"name": "new", "enabled": true, "keep_downloaded_since_days": 30.0},
 			}},
 			changes: []Change{
 				{Path: "cleanup_policies[keep-10].keep_last_n", Old: 10.0, New: 20.0},
@@ -671,7 +672,7 @@ func TestRepositoryUpdateSendsOnlyChanges(t *testing.T) {
 			want: []repoFakeReq{
 				{Method: http.MethodPut, Path: base + "/cleanup-policies/p1", Body: map[string]any{"keep_last_n": 20.0}},
 				{Method: http.MethodPost, Path: base + "/cleanup-policies", Body: map[string]any{
-					"name": "new", "enabled": true, "keep_since_days": 30.0,
+					"name": "new", "enabled": true, "keep_downloaded_since_days": 30.0,
 				}},
 				{Method: http.MethodDelete, Path: base + "/cleanup-policies/p2"},
 			},
@@ -880,6 +881,16 @@ func TestRepositoryValidate(t *testing.T) {
 		wantErr string
 	}{
 		{name: "minimal hosted", obj: &Object{Name: "ok_1", Spec: map[string]any{"format": "raw"}}},
+		{name: "download rule where recorded", obj: &Object{Name: "r", Spec: map[string]any{
+			"format": "maven", "cleanup_policies": []any{map[string]any{"name": "p", "keep_downloaded_since_days": 30.0}},
+		}}},
+		{
+			name: "download rule where not recorded",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "cleanup_policies": []any{map[string]any{"name": "p", "keep_downloaded_since_days": 30.0}},
+			}},
+			wantErr: "keep_downloaded_since_days is not supported for raw",
+		},
 		{name: "bad name", obj: &Object{Name: "a/b", Spec: map[string]any{"format": "raw"}}, wantErr: "metadata.name"},
 		{name: "reserved name", obj: &Object{Name: "Maven", Spec: map[string]any{"format": "raw"}}, wantErr: "reserved"},
 		{

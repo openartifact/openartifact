@@ -38,6 +38,8 @@ type manifestFakeDB struct {
 	ledger quotaLedger // quota reservations (see quota_test.go)
 }
 
+func (*manifestFakeDB) CountDockerDownload(string, string, string) {}
+
 func newManifestFakeDB(repoID string) *manifestFakeDB {
 	return &manifestFakeDB{
 		repo:      &models.Repository{ID: repoID, Format: "docker"},

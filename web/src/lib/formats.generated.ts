@@ -31,6 +31,9 @@ export const GPG_SIGNED_FORMATS: readonly FormatId[] = ['deb', 'pacman', 'rpm', 
 /** Formats served under /repos/<format>/{repo} instead of /repos/{repo}. */
 export const ISOLATED_FORMATS: readonly FormatId[] = ['cran', 'gitlfs', 'ivy', 'maven', 'p2', 'pub', 'raw', 'sbt', 'swift', 'xbps']
 
+/** Formats whose hosted repositories record downloads (cleanup keep_downloaded_since_days). */
+export const DOWNLOAD_RECORDING_FORMATS: readonly FormatId[] = ['apk', 'cargo', 'conda', 'docker', 'gitlfs', 'maven', 'nix', 'npm', 'nuget', 'pypi', 'terraform']
+
 /** Formats the OSV scanner has an ecosystem for (format id = ecosystem id). */
 export const VULN_ECOSYSTEMS: readonly FormatId[] = ['cargo', 'composer', 'cran', 'deb', 'go', 'maven', 'npm', 'nuget', 'pub', 'pypi', 'rpm', 'rubygems']
 

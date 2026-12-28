@@ -7595,6 +7595,10 @@
           "truncated": {
             "type": "boolean",
             "description": "items is capped at 500 entries"
+          },
+          "skipped_reason": {
+            "type": "string",
+            "description": "Project dry runs only: why a run leaves this repository alone. downloads_not_recorded: the policy has keep_downloaded_since_days and the format does not record downloads."
           }
         },
         "required": [
@@ -11136,6 +11140,11 @@
                   },
                   "keep_since_days": {
                     "type": "integer"
+                  },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
                   },
                   "name_pattern": {
                     "type": "string"
@@ -24013,6 +24022,11 @@
                   "keep_since_days": {
                     "type": "integer"
                   },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
+                  },
                   "name_pattern": {
                     "type": "string"
                   },
@@ -24081,6 +24095,11 @@
                   "keep_since_days": {
                     "type": "integer",
                     "minimum": 1
+                  },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
                   },
                   "name_pattern": {
                     "type": "string"
@@ -24218,6 +24237,11 @@
                   },
                   "keep_since_days": {
                     "type": "integer"
+                  },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
                   },
                   "name_pattern": {
                     "type": "string"
@@ -27019,6 +27043,11 @@
                   "keep_since_days": {
                     "type": "integer"
                   },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
+                  },
                   "name_pattern": {
                     "type": "string"
                   },
@@ -27161,6 +27190,11 @@
                   "keep_since_days": {
                     "type": "integer",
                     "minimum": 1
+                  },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
                   },
                   "name_pattern": {
                     "type": "string"

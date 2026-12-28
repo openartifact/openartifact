@@ -3519,6 +3519,10 @@ export type CleanupPreview = {
      * items is capped at 500 entries
      */
     truncated: boolean;
+    /**
+     * Project dry runs only: why a run leaves this repository alone. downloads_not_recorded: the policy has keep_downloaded_since_days and the format does not record downloads.
+     */
+    skipped_reason?: string;
 };
 
 export type ProjectCleanupPreview = {
@@ -5528,6 +5532,10 @@ export type PostApiV1RepositoriesByNameCleanupPoliciesData = {
         name: string;
         enabled?: boolean;
         keep_since_days?: number;
+        /**
+         * Keep versions downloaded in the last N days. Only for formats that record downloads.
+         */
+        keep_downloaded_since_days?: number;
         name_pattern?: string;
         schedule_cron?: string;
         keep_last_n?: number;
@@ -13181,6 +13189,10 @@ export type PostApiV1ProjectsByProjectCleanupPoliciesData = {
         enabled?: boolean;
         keep_last_n?: number;
         keep_since_days?: number;
+        /**
+         * Keep versions downloaded in the last N days. Only for formats that record downloads.
+         */
+        keep_downloaded_since_days?: number;
         name_pattern?: string;
         schedule_cron?: string;
     };
@@ -13220,6 +13232,10 @@ export type PostApiV1ProjectsByProjectCleanupPoliciesDryRunData = {
         name?: string;
         keep_last_n?: number;
         keep_since_days?: number;
+        /**
+         * Keep versions downloaded in the last N days. Only for formats that record downloads.
+         */
+        keep_downloaded_since_days?: number;
         name_pattern?: string;
     };
     path: {
@@ -13321,6 +13337,10 @@ export type PutApiV1ProjectsByProjectCleanupPoliciesByIdData = {
         enabled?: boolean;
         keep_last_n?: number;
         keep_since_days?: number;
+        /**
+         * Keep versions downloaded in the last N days. Only for formats that record downloads.
+         */
+        keep_downloaded_since_days?: number;
         name_pattern?: string;
         schedule_cron?: string;
     };
@@ -14932,6 +14952,10 @@ export type PutApiV1RepositoriesByNameCleanupPoliciesByIdData = {
         enabled?: boolean;
         keep_last_n?: number;
         keep_since_days?: number;
+        /**
+         * Keep versions downloaded in the last N days. Only for formats that record downloads.
+         */
+        keep_downloaded_since_days?: number;
         name_pattern?: string;
         schedule_cron?: string;
     };
@@ -14990,6 +15014,10 @@ export type PostApiV1RepositoriesByNameCleanupPoliciesDryRunData = {
         name?: string;
         keep_last_n?: number;
         keep_since_days?: number;
+        /**
+         * Keep versions downloaded in the last N days. Only for formats that record downloads.
+         */
+        keep_downloaded_since_days?: number;
         name_pattern?: string;
     };
     path: {

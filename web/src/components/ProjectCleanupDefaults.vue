@@ -45,7 +45,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <td class="px-3 py-3 text-sm text-muted">
               <span v-if="p.keep_count != null">{{ t('cleanup.keepLast') }} <span class="font-mono font-semibold text-foreground">{{ p.keep_count }}</span></span>
               <span v-else-if="p.keep_days != null">{{ t('cleanup.keepFor') }} <span class="font-mono font-semibold text-foreground">{{ p.keep_days }}</span> {{ t('cleanup.days') }}</span>
-              <span v-else>—</span>
+              <span v-if="p.download_days != null">
+                <template v-if="p.keep_count != null || p.keep_days != null"> · </template>
+                {{ tp('cleanup.keepDownloaded', { n: p.download_days }) }}
+              </span>
+              <span v-if="p.keep_count == null && p.keep_days == null && p.download_days == null">—</span>
             </td>
             <td class="px-3 py-3">
               <AppToggle

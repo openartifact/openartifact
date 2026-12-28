@@ -58,6 +58,7 @@ Create a new cleanup policy for a repository. Requires global admin, or the main
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | no | - |
+| `keep_downloaded_since_days` | integer | no | Keep versions downloaded in the last N days. Only for formats that record downloads. Minimum: 1. |
 | `keep_last_n` | integer | no | Minimum: 1. |
 | `keep_since_days` | integer | no | - |
 | `name` | string | yes | - |
@@ -91,6 +92,7 @@ Takes the body of a new cleanup policy (the name may be left out), validates it 
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `keep_downloaded_since_days` | integer | no | Keep versions downloaded in the last N days. Only for formats that record downloads. Minimum: 1. |
 | `keep_last_n` | integer | no | Minimum: 1. |
 | `keep_since_days` | integer | no | Minimum: 1. |
 | `name` | string | no | - |
@@ -140,6 +142,7 @@ Update cleanup policy
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | no | - |
+| `keep_downloaded_since_days` | integer | no | Keep versions downloaded in the last N days. Only for formats that record downloads. Minimum: 1. |
 | `keep_last_n` | integer | no | - |
 | `keep_since_days` | integer | no | - |
 | `name` | string | no | - |

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 148efa72b3e90d8ee20aaaf478e67d6a25d59c401886cffd61adacc9e3ac7aad -->
+<!-- English source sha256: 1748108b22bf7264aa011a6e377867759db179e6253bac9e863b3ac54c215ede -->
 
 # 清理策略与存储配额
 
@@ -48,16 +48,27 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `enabled` | bool | 只有为 `true` 时才会按计划运行。创建时默认为 `false`;手动运行会忽略它。 |
 | `keep_last_n` | int ≥ 1 | 保留每个软件包最新的 N 个版本。 |
 | `keep_since_days` | int ≥ 1 | 保留最近 N 天内创建的所有内容。年龄取自该行的 `created_at`(导入的制品则用保留的原始创建时间;见 [Nexus/Artifactory 迁移](../migration/nexus-artifactory.md))。 |
-| `keep_downloaded_since_days` | - | 被拒绝(`400`):下载时间不被跟踪。 |
+| `keep_downloaded_since_days` | int ≥ 1 | 保留任一文件在最近 N 天内被下载过的版本。仅适用于[记录下载](#保留有下载的版本)的格式;其他格式返回 `400`。 |
 | `name_pattern` | regex | 可选,Go 正则表达式,以非锚定方式匹配软件包名;只有匹配的软件包会被删除。为空则匹配全部。 |
 | `schedule_cron` | string | 5 字段 cron(`minute hour day-of-month month day-of-week`),或 `@hourly`、`@daily`/`@midnight`、`@weekly`、`@monthly`、`@yearly`/`@annually`。按 **UTC** 计算。默认(空)`0 2 * * *`。存储的计划若无法解析,则回退为 24 小时间隔。 |
 | `last_run_at`、`last_run_deleted`、`last_run_error` | 只读 | 上次运行的结果。 |
 
-`keep_last_n` 和 `keep_since_days` 至少要设置一个;零或负值会被拒绝(它们会选中所有内容)。违反时返回 `400 validation_failed`。
+`keep_last_n`、`keep_since_days`、`keep_downloaded_since_days` 至少要设置一个;零或负值会被拒绝(它们会选中所有内容)。违反时返回 `400 validation_failed`。
+
+### 保留有下载的版本
+
+apk、cargo、conda、docker、gitlfs、maven、npm、nix、nuget、pypi 和 terraform 仓库接受 `keep_downloaded_since_days`。其他格式的 API 返回 `400 UNSUPPORTED_FORMAT` 并指明格式,`oa apply` 同样如此。
+
+- 版本中**任一**文件在期限内被下载过,整个版本就会保留:只读取过 POM 的 Maven 版本,其 jar 也会保留。
+- Docker 标签在以下任一被拉取时保留:该标签、它指向的摘要,或该摘要下的某个平台清单。清单的 `GET` 计数,`HEAD` 不计数,因此守护进程本地已有的镜像再次 `docker pull` 不计数。
+- 经组仓库的下载记在提供该文件的托管成员上。
+- 没有下载记录的版本,以其创建时间(Docker 标签为最后一次移动时间)与服务器开始记录该格式下载的时间中较晚者作为最后使用时间。因此升级后,在整个期限都有记录之前,策略不会仅因缺少下载记录而选中任何版本。
+- 下载记录分批写入([下载计数器](../operations/performance.md#下载计数器)),因此在下载后几秒内运行的策略可能看不到它。滚动升级期间,仍运行旧版本的副本所提供的下载不会被记录。
+- 下载时间不包含在备份中:恢复到新数据库后,从恢复时起重新记录。
 
 ### 哪些内容会被删除
 
-- 当某个版本既不在其软件包最新的 `keep_last_n` 个版本之内,**又**早于 `keep_since_days` 时,它会被删除(未设置的判据不提供任何保护)。只要任一判据保护它,它就会被保留;`name_pattern` 随后再缩小选择范围。
+- 当某个版本既不在其软件包最新的 `keep_last_n` 个版本之内,**又**早于 `keep_since_days`,**且**在 `keep_downloaded_since_days` 天内未被下载时,它会被删除(未设置的判据不提供任何保护)。只要任一判据保护它,它就会被保留;`name_pattern` 随后再缩小选择范围。
 - 版本按软件包分组排序:rpm 按名称和架构,deb 按名称、架构和发行版,其他情况按名称(go 用模块路径,nuget 用软件包 id)。因此较新的 `arm64` 构建永远不会挤掉唯一的 `amd64` 构建。共享同一个版本的文件(例如 PyPI 的 sdist 和 wheel)算作一个版本。
 - 被选中的版本走与 API 删除相同的路径。在默认的[回收站](../operations/trash.md)保留期下,它们会被**移入回收站**(打上 `deleted_at` 时间戳;审计条目写的是 `moved to trash`):它们像任何被删除的项目一样从仓库中消失,可以恢复,并在清除工作进程移除之前保留自己的 blob。当仓库的 `trash_retention_days` 为 `0` 时,该行会立即删除,每个 blob 只有在没有其他行仍引用它时才会从存储中移除(blob 跨仓库去重)。
 - 启用 `immutable_releases` 的仓库永远不会因策略丢失已发布的版本:release 版本会被跳过(见[不可变发布](../operations/trash.md#不可变发布));只有预发布和快照才符合条件。
@@ -95,9 +106,11 @@ curl -X POST HOST/api/v1/repositories/REPO/cleanup-policies/<ID>/run \
 
 ### 项目默认清理策略
 
-[项目](../security/projects.md)可以定义覆盖其所有仓库的默认清理策略,这样保留规则就不必复制到每个仓库。它们拥有与上面仓库策略相同的字段、校验和计划(`name`、`enabled`、`keep_last_n`、`keep_since_days`、`name_pattern`、`schedule_cron`);响应中带有 `project_id` 和空的 `repo_id`。
+[项目](../security/projects.md)可以定义覆盖其所有仓库的默认清理策略,这样保留规则就不必复制到每个仓库。它们拥有与上面仓库策略相同的字段、校验和计划(`name`、`enabled`、`keep_last_n`、`keep_since_days`、`keep_downloaded_since_days`、`name_pattern`、`schedule_cron`);响应中带有 `project_id` 和空的 `repo_id`。
 
 默认策略适用于项目中每个**没有自己启用的策略**的在用**托管**仓库。仓库自己启用的策略会覆盖默认值:它替换默认值,而不是叠加。禁用或删除仓库的策略后,该仓库会重新回退到默认值。代理仓库和组合仓库永远不会被触碰。一次运行会按每个被覆盖仓库自己的格式规则应用策略,某个仓库失败不会阻止其他仓库。
+
+带 `keep_downloaded_since_days` 的默认策略会**跳过**格式不记录下载的仓库:任何判据都不会在那里应用。试运行以 `skipped_reason: "downloads_not_recorded"` 列出这些仓库,实际运行则在策略的 `last_run_error` 中写明。要清理这类仓库,请为它单独设置不含该判据的策略。
 
 | 方法与路径 | 谁 | 用途 |
 |---|---|---|

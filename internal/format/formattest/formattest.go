@@ -453,6 +453,9 @@ type DB struct {
 	Repo *models.Repository
 }
 
+// CountDockerDownload is a no-op unless the format fake records pulls.
+func (*DB) CountDockerDownload(string, string, string) {}
+
 // CountFileDownload is a no-op unless the format fake records downloads.
 func (*DB) CountFileDownload(string) {}
 

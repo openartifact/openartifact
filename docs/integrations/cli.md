@@ -128,7 +128,7 @@ Commands marked *admin* need the global `manage` permission. IDs are the values 
 | `vuln` | `scan <repo> --artifact-id ID --package P --version V --ecosystem E [--scanner osv\|trivy\|grype]`, `list <repo>`, `show <repo> <id>`, `quarantine <repo> <id> [--release]`, `delete <repo> <id>` |
 | `license` | `scan <repo> --artifact-id ID`, `list <repo>`, `show <repo> <id>` |
 | `secret` | `scan <repo> --artifact-id ID [--content-file FILE\|-]`, `list <repo>`, `show <repo> <id>`, `quarantine <repo> <id> [--release]`, `delete <repo> <id>` |
-| `cleanup` | `list <repo>`, `create <repo> --name N (--keep-count N \| --keep-days N) [--name-pattern REGEX] [--schedule CRON] [--enabled=false]`, `show <repo> <id>`, `update <repo> <id> [same flags]` (only the flags you pass are sent), `delete <repo> <id>`, `run <repo> <id>` |
+| `cleanup` | `list <repo>`, `create <repo> --name N (--keep-count N \| --keep-days N \| --keep-downloaded-days N) [--name-pattern REGEX] [--schedule CRON] [--enabled=false]`, `show <repo> <id>`, `update <repo> <id> [same flags]` (only the flags you pass are sent), `delete <repo> <id>`, `run <repo> <id>` |
 | `quota` | `show <repo>`, `set <repo> [--limit N [--unit MB\|GB\|TB]] [--max-artifacts N] [--warn-percent P]` (default unit `GB`; at least one flag), `delete <repo>` |
 | `props` | `list <repo> <artifact-id>`, `set <repo> <artifact-id> <key> <value>`, `delete <repo> <artifact-id> <key>`, `search <repo> <key> <value>` |
 | `upload` | `<repo> <file\|glob>... [--target-path P] [--flat] [--version V] [--property k=v]... [--build-name N] [--build-number M] [--build-url U] [--vcs-revision SHA]`: upload files with build properties, see [CI commands](#ci-commands) |

@@ -11,6 +11,40 @@ import (
 	"time"
 )
 
+const addDockerDownloads = `-- name: AddDockerDownloads :exec
+INSERT INTO docker_downloads (repository_id, image, reference, last_downloaded_at)
+SELECT v.repository_id, v.image, v.reference, v.last
+FROM (
+    SELECT unnest($1::uuid[]) AS repository_id, unnest($2::text[]) AS image,
+           unnest($3::text[]) AS reference, unnest($4::timestamptz[]) AS last
+) v
+WHERE EXISTS (SELECT 1 FROM repositories r WHERE r.id = v.repository_id)
+ORDER BY v.repository_id, v.image, v.reference
+ON CONFLICT (repository_id, image, reference)
+DO UPDATE SET last_downloaded_at = GREATEST(docker_downloads.last_downloaded_at, EXCLUDED.last_downloaded_at)
+`
+
+type AddDockerDownloadsParams struct {
+	RepositoryIds []string    `db:"repository_ids" json:"repository_ids"`
+	Images        []string    `db:"images" json:"images"`
+	Refs          []string    `db:"refs" json:"refs"`
+	Lasts         []time.Time `db:"lasts" json:"lasts"`
+}
+
+// The docker half of the flush: images[i] of repository_ids[i] had its manifest
+// pulled as refs[i] (tag name or digest), the latest at lasts[i]. A repository
+// deleted meanwhile is skipped. Rows are inserted in key order so two replicas
+// cannot deadlock each other.
+func (q *Queries) AddDockerDownloads(ctx context.Context, arg AddDockerDownloadsParams) error {
+	_, err := q.db.Exec(ctx, addDockerDownloads,
+		arg.RepositoryIds,
+		arg.Images,
+		arg.Refs,
+		arg.Lasts,
+	)
+	return err
+}
+
 const addFileDownloads = `-- name: AddFileDownloads :exec
 WITH due AS (
     SELECT f.id, v.n, v.last

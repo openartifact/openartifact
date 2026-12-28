@@ -46,8 +46,8 @@ const maxCleanupPolicyNameLen = 255
 // Validate checks that the policy can safely be executed: at least one
 // retention criterion, strictly positive values (zero or negative values would
 // select every artifact for deletion), a compilable name pattern and a valid
-// cron schedule. keep_downloaded_since_days is rejected because download
-// timestamps are not tracked, so it could never be honoured.
+// cron schedule. Whether a repository's format records the downloads that
+// keep_downloaded_since_days needs is for the caller to check.
 func (p *CleanupPolicy) Validate() error {
 	if strings.TrimSpace(p.Name) == "" {
 		return fmt.Errorf("%w: name is required", ErrInvalidCleanupPolicy)
@@ -57,20 +57,30 @@ func (p *CleanupPolicy) Validate() error {
 		return fmt.Errorf("%w: name must be at most %d bytes", ErrInvalidCleanupPolicy, maxCleanupPolicyNameLen)
 	}
 
-	if p.KeepLastN != nil && (*p.KeepLastN < 1 || *p.KeepLastN > math.MaxInt32) {
-		return fmt.Errorf("%w: keep_last_n must be between 1 and %d", ErrInvalidCleanupPolicy, math.MaxInt32)
+	criteria := 0
+
+	for _, c := range []struct {
+		name  string
+		value *int
+	}{
+		{"keep_last_n", p.KeepLastN},
+		{"keep_since_days", p.KeepSinceDays},
+		{"keep_downloaded_since_days", p.KeepDownloadedSinceDays},
+	} {
+		if c.value == nil {
+			continue
+		}
+
+		if *c.value < 1 || *c.value > math.MaxInt32 {
+			return fmt.Errorf("%w: %s must be between 1 and %d", ErrInvalidCleanupPolicy, c.name, math.MaxInt32)
+		}
+
+		criteria++
 	}
 
-	if p.KeepSinceDays != nil && (*p.KeepSinceDays < 1 || *p.KeepSinceDays > math.MaxInt32) {
-		return fmt.Errorf("%w: keep_since_days must be between 1 and %d", ErrInvalidCleanupPolicy, math.MaxInt32)
-	}
-
-	if p.KeepDownloadedSinceDays != nil {
-		return fmt.Errorf("%w: keep_downloaded_since_days is not supported (download times are not tracked)", ErrInvalidCleanupPolicy)
-	}
-
-	if p.KeepLastN == nil && p.KeepSinceDays == nil {
-		return fmt.Errorf("%w: at least one of keep_last_n or keep_since_days is required", ErrInvalidCleanupPolicy)
+	if criteria == 0 {
+		return fmt.Errorf("%w: at least one of keep_last_n, keep_since_days or keep_downloaded_since_days is required",
+			ErrInvalidCleanupPolicy)
 	}
 
 	if p.NamePattern != "" {

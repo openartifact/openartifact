@@ -2203,18 +2203,9 @@ func (h *RepositoriesHandler) servePackageDownload(
 	}
 }
 
-// downloadCountedFormats are the formats whose hosted native handler counts every
-// complete download in package_files.download_count.
-//
-//nolint:gochecknoglobals // immutable lookup table
-var downloadCountedFormats = map[string]bool{
-	"apk": true, "cargo": true, "conda": true, "gitlfs": true,
-	"nix": true, "nuget": true, "pypi": true, "terraform": true,
-}
-
 // Only expose totals where the native and generic download paths both count files.
 func tracksFileDownloads(repo *models.Repository, format string) bool {
-	return repo.RepoType == repotype.Hosted && downloadCountedFormats[format]
+	return repo.RepoType == repotype.Hosted && repotype.Downloads(format) == repotype.DownloadsPerFile
 }
 
 // downloadContentType returns the blob's stored media type, or

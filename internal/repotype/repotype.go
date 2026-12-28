@@ -101,6 +101,20 @@ const (
 	MountOCI Mount = "oci"
 )
 
+// DownloadRecording is how a format records the downloads of its hosted
+// repositories. A format that starts recording also needs its row in
+// download_tracking (a migration).
+type DownloadRecording string
+
+const (
+	// DownloadsNotRecorded: downloads leave no trace.
+	DownloadsNotRecorded DownloadRecording = ""
+	// DownloadsPerFile: package_files.download_count and last_downloaded_at.
+	DownloadsPerFile DownloadRecording = "file"
+	// DownloadsPerImage: docker_downloads, the manifest pulls of a tag or digest.
+	DownloadsPerImage DownloadRecording = "image"
+)
+
 // UploadCount says who counts a write route in openartifact_uploads_total.
 type UploadCount int
 
@@ -182,6 +196,9 @@ type Spec struct {
 	Uploads []UploadRoute
 	// Versioning is the version scheme.
 	Versioning Versioning
+	// Downloads is how the hosted repositories of the format record downloads;
+	// the cleanup criterion keep_downloaded_since_days needs it.
+	Downloads DownloadRecording
 	// PURLType is the Package URL type of the format's packages, "" for
 	// formats without one (their packages use the "generic" type).
 	PURLType string
@@ -211,11 +228,11 @@ var specs = [...]Spec{
 		Proxy: true, Group: true, DefaultUpstream: "https://galaxy.ansible.com", Versioning: VersionSemver,
 	},
 	{
-		Name: "apk", Mount: MountDispatcher, Uploads: apkUploads,
+		Name: "apk", Downloads: DownloadsPerFile, Mount: MountDispatcher, Uploads: apkUploads,
 		Proxy: true, Group: true, GeneratedGroupMetadata: true, Signing: SigningRSA, PURLType: "apk",
 	},
 	{
-		Name: "cargo", GroupDeploy: true, Uploads: cargoUploads,
+		Name: "cargo", Downloads: DownloadsPerFile, GroupDeploy: true, Uploads: cargoUploads,
 		Proxy: true, Group: true, Federation: true, DefaultUpstream: "https://index.crates.io",
 		Versioning: VersionSemver, PURLType: "cargo", OSVEcosystem: "crates.io", GrypeScan: true,
 	},
@@ -233,7 +250,7 @@ var specs = [...]Spec{
 		Proxy: true, Group: true, DefaultUpstream: "https://center2.conan.io", PURLType: "conan",
 	},
 	{
-		Name: "conda", GroupDeploy: true, Uploads: condaUploads,
+		Name: "conda", Downloads: DownloadsPerFile, GroupDeploy: true, Uploads: condaUploads,
 		Proxy: true, Group: true, PURLType: "conda",
 	},
 	{
@@ -247,12 +264,12 @@ var specs = [...]Spec{
 		PURLType: "deb", OSVEcosystem: "Debian", GrypeScan: true, DistroScoped: true,
 	},
 	{
-		Name: "docker", Mount: MountOCI, Uploads: dockerUploads,
+		Name: "docker", Downloads: DownloadsPerImage, Mount: MountOCI, Uploads: dockerUploads,
 		Proxy: true, Group: true, Federation: true,
 		DefaultUpstream: DockerHubUpstream, PURLType: "docker",
 	},
 	{
-		Name: "gitlfs", Mount: MountIsolated, Uploads: gitlfsUploads,
+		Name: "gitlfs", Downloads: DownloadsPerFile, Mount: MountIsolated, Uploads: gitlfsUploads,
 	},
 	{
 		Name: "go", GroupDeploy: true, Uploads: goUploads,
@@ -273,21 +290,21 @@ var specs = [...]Spec{
 		Proxy: true, Group: true, Mount: MountIsolated, Versioning: VersionMaven, PURLType: "maven",
 	},
 	{
-		Name: "maven", GroupDeploy: true, Uploads: mavenUploads,
+		Name: "maven", Downloads: DownloadsPerFile, GroupDeploy: true, Uploads: mavenUploads,
 		Proxy: true, Group: true, Federation: true, Mount: MountIsolated,
 		Versioning: VersionMaven, PURLType: "maven", OSVEcosystem: "Maven", GrypeScan: true,
 	},
 	{
-		Name: "nix", GroupDeploy: true, NoCuration: true, Mount: MountGuarded, Signing: SigningEd25519,
+		Name: "nix", Downloads: DownloadsPerFile, GroupDeploy: true, NoCuration: true, Mount: MountGuarded, Signing: SigningEd25519,
 		Proxy: true, Group: true, DefaultUpstream: "https://cache.nixos.org",
 	},
 	{
-		Name: "npm", GroupDeploy: true, Uploads: npmUploads,
+		Name: "npm", Downloads: DownloadsPerFile, GroupDeploy: true, Uploads: npmUploads,
 		Proxy: true, Group: true, Federation: true,
 		Versioning: VersionSemver, PURLType: "npm", OSVEcosystem: "npm", GrypeScan: true,
 	},
 	{
-		Name: "nuget", GroupDeploy: true, Uploads: nugetUploads,
+		Name: "nuget", Downloads: DownloadsPerFile, GroupDeploy: true, Uploads: nugetUploads,
 		Proxy: true, Group: true, Federation: true, DefaultUpstream: "https://api.nuget.org/v3/index.json",
 		Versioning: VersionSemver, PURLType: "nuget", OSVEcosystem: "NuGet", GrypeScan: true,
 	},
@@ -305,7 +322,7 @@ var specs = [...]Spec{
 		Versioning: VersionSemver, PURLType: "pub", OSVEcosystem: "Pub", GrypeScan: true,
 	},
 	{
-		Name: "pypi", GroupDeploy: true, Uploads: pypiUploads,
+		Name: "pypi", Downloads: DownloadsPerFile, GroupDeploy: true, Uploads: pypiUploads,
 		Proxy: true, Group: true, Federation: true, DefaultUpstream: "https://pypi.org/simple",
 		Versioning: VersionPEP440, PURLType: "pypi", OSVEcosystem: "PyPI", GrypeScan: true,
 	},
@@ -332,7 +349,7 @@ var specs = [...]Spec{
 		Proxy: true, Group: true, Versioning: VersionSemver, PURLType: "swift",
 	},
 	{
-		Name: "terraform", GroupDeploy: true, NoCuration: true, Uploads: terraformUploads,
+		Name: "terraform", Downloads: DownloadsPerFile, GroupDeploy: true, NoCuration: true, Uploads: terraformUploads,
 		Proxy: true, Group: true, DefaultUpstream: "https://registry.terraform.io",
 		Signing: SigningGPG, Versioning: VersionSemver,
 	},
@@ -361,6 +378,14 @@ func Lookup(name string) (Spec, bool) {
 	}
 
 	return specs[i], true
+}
+
+// Downloads is how the format records downloads, DownloadsNotRecorded for
+// unknown formats.
+func Downloads(format string) DownloadRecording {
+	s, _ := Lookup(format)
+
+	return s.Downloads
 }
 
 // Valid reports whether name is a registered format: the values the

@@ -251,6 +251,8 @@ var NotJournaled = map[string]string{
 		"operational data covered by database backups",
 	"cleanup_policies": "operator policy configuration; recreated with `oa apply` or restored from a database " +
 		"backup (a restored policy could start deleting packages)",
+	"docker_downloads": "pull times for cleanup policies; a rebuilt instance starts recording anew (download_tracking), " +
+		"so nothing is selected as unused before the window has passed again",
 	"dependency_track_pushes": "integration state, regenerated on the next push",
 	"federation_repos": "federation log state; a rebuilt instance starts a new log (new log_id), so peers reset " +
 		"their cursor and run a full merge",

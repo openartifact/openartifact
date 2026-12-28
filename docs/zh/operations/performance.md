@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 2968051eaebec77b6a5b07a3b6cfde813a97fec088a8e7246e7cfb90d788c68d -->
+<!-- English source sha256: 1f667ccd3b803f6732581401df15261a0ccfb4fe8a930c70c9c4446e32138613 -->
 
 # 性能
 
@@ -160,7 +160,7 @@ bench-out/oabench load -state bench-out/state.json \
 
 ### 下载计数器
 
-APK、Cargo、Conda、Git LFS、Nix、NuGet、PyPI 和 Terraform 托管仓库会在 `package_files.download_count` 里统计每次下载，并在 `package_files.last_downloaded_at` 里记录最近一次下载的时间。代理仓库、组仓库和其他格式不统计。
+APK、Cargo、Conda、Git LFS、Maven、npm、Nix、NuGet、PyPI 和 Terraform 托管仓库会在 `package_files.download_count` 里统计每次下载，并在 `package_files.last_downloaded_at` 里记录最近一次下载的时间。Docker 托管仓库按标签或摘要记录最近一次清单 `GET` 的时间。代理仓库、组仓库和其他格式不统计；经组仓库的下载记在提供文件的托管成员上。[清理策略](../repositories/cleanup-and-quotas.md#保留有下载的版本)可以保留近期被下载过的内容。
 
 在制品页面上，侧栏显示该版本的下载次数（其所有文件之和）和最近一次下载时间，「文件」显示每个文件的下载次数。API 在软件包详情中以 `download_count` 和 `last_downloaded_at` 返回同样的内容（每个文件为 `files[].download_count`）。GET 请求在打开 blob 或发出预签名重定向时计一次，即使之后传输失败也计入；网页界面的文件名查询（`?preflight=true`）不计数。重定向无法确认客户端下载完成。启用统计前的下载不会补计；在 `last_downloaded_at` 出现之前已计数的文件，要到下一次下载才会显示最近下载时间。
 

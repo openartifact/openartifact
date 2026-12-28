@@ -458,7 +458,9 @@ func TestRepositoryDownloadCounts(t *testing.T) {
 		{"terraform", "hosted", []string{"file1"}},
 		{"pypi", "proxy", nil},
 		{"cargo", "group", nil},
-		{"npm", "hosted", nil},
+		{"npm", "hosted", []string{"file1"}},
+		{"maven", "hosted", []string{"file1"}},
+		{"raw", "hosted", nil},
 	} {
 		t.Run(tc.format+"/"+tc.kind, func(t *testing.T) {
 			blob := &models.ComponentBlob{ID: "file1", Format: tc.format, Filename: "pkg.bin", SHA256: "abc", Size: 3}
