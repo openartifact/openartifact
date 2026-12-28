@@ -301,7 +301,7 @@
   "security.filter.tagsAll": "タグあり・タグなしのイメージ",
   "security.filter.tagsUntagged": "タグなしイメージのみ",
   "security.untagged.badge": "タグなし",
-  "security.untagged.title": "このイメージを指すタグはもうありません。タグが移動または削除されました。イメージはダイジェストで引き続き取得できます。",
+  "security.untagged.title": "このイメージを指すタグはありません。ダイジェストで引き続き取得できます。",
   "security.untagged.show": "表示する",
   "security.untagged.hidden_other": "タグなしイメージの検出 {n} 件は非表示で、集計に含まれていません。"
 }

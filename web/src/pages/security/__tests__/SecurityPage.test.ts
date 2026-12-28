@@ -136,6 +136,22 @@ describe('SecurityPage', () => {
     w.unmount()
   })
 
+  it('reloads the summary for the repository and tag filters only', async () => {
+    const spy = mockApi()
+    const { w } = await mountPage()
+    const pick = async (filter: string, value: string) => {
+      const sel = w.get(`[data-testid="filter-${filter}"]`)
+      ;(sel.element as HTMLSelectElement).value = value
+      await sel.trigger('change')
+      await flushPromises()
+      return calls(spy, '/api/v1/security/findings/summary').length
+    }
+    expect(await pick('severity', 'high')).toBe(1)
+    expect(await pick('tags', 'all')).toBe(2)
+    expect(await pick('repo', 'libs')).toBe(3)
+    w.unmount()
+  })
+
   it('counts only the hidden findings of the selected type', async () => {
     mockApi({ summary: summary({ vuln: { ...zero, untagged: 2 }, secret: { ...zero, untagged: 1 } }) })
     const { w } = await mountPage('/security?type=secret')

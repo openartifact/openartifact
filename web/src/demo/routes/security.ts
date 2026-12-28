@@ -53,10 +53,12 @@ function listFindings({ state, query }: DemoRequest): Ok<GetApiV1SecurityFinding
 function summary({ state, query }: DemoRequest): Ok<GetApiV1SecurityFindingsSummaryResponses> {
   const repo = query.get('repo')
   const findings = state.findings.filter((f) => !repo || f.repository === repo)
+  const untagged = query.get('untagged')
   const of = (type: SecurityFinding['type']) => {
-    const rows = findings.filter((f) => f.type === type)
+    const all = findings.filter((f) => f.type === type)
+    const rows = all.filter((f) => untagged === null || (untagged === 'true') === f.untagged)
     const count = (s: SecurityFinding['severity']) => rows.filter((f) => f.severity === s).length
-    return { total: rows.length, critical: count('critical'), high: count('high'), medium: count('medium'), low: count('low'), quarantined: rows.filter((f) => f.quarantined).length, untagged: 0 }
+    return { total: rows.length, critical: count('critical'), high: count('high'), medium: count('medium'), low: count('low'), quarantined: rows.filter((f) => f.quarantined).length, untagged: all.filter((f) => f.untagged).length }
   }
   const hosted = state.repositories.filter((r) => r.repo_type !== 'group' && (!repo || r.name === repo))
   return {

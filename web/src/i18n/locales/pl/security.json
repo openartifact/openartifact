@@ -310,7 +310,7 @@
   "security.filter.tagsAll": "Obrazy z tagiem i bez tagu",
   "security.filter.tagsUntagged": "Tylko obrazy bez tagu",
   "security.untagged.badge": "Bez tagu",
-  "security.untagged.title": "Żaden tag nie wskazuje już na ten obraz: tag przeniesiono lub usunięto. Obraz nadal można pobrać według skrótu (digest).",
+  "security.untagged.title": "Żaden tag nie wskazuje na ten obraz. Nadal można go pobrać według skrótu (digest).",
   "security.untagged.show": "Pokaż",
   "security.untagged.hidden_one": "{n} wynik dla obrazów bez tagu jest ukryty i nie jest liczony.",
   "security.untagged.hidden_other": "{n} wyniku dla obrazów bez tagu jest ukryte i nie jest liczone.",

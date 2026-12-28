@@ -84,7 +84,7 @@ export function useSecurityInbox() {
     summary.value && filters.value.tags === 'tagged' ? summaryTotals(summary.value, filters.value.type).untagged : 0,
   )
 
-  watch(() => [filters.value.repo, filters.value.tags], () => void loadSummary(), { immediate: true })
+  watch([() => filters.value.repo, () => filters.value.tags], () => void loadSummary(), { immediate: true })
 
   // ─── Health (administrators): scanner readiness, backlog, AI switch ───────
 

@@ -310,7 +310,7 @@
   "security.filter.tagsAll": "Образи з тегом і без тегу",
   "security.filter.tagsUntagged": "Лише образи без тегу",
   "security.untagged.badge": "Без тегу",
-  "security.untagged.title": "Жоден тег більше не вказує на цей образ: тег переміщено або видалено. Образ і далі можна отримати за дайджестом.",
+  "security.untagged.title": "Жоден тег не вказує на цей образ. Його й далі можна отримати за дайджестом.",
   "security.untagged.show": "Показати",
   "security.untagged.hidden_one": "{n} знахідку образів без тегу приховано й не враховано.",
   "security.untagged.hidden_other": "{n} знахідки образів без тегу приховано й не враховано.",

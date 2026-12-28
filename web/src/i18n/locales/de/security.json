@@ -304,7 +304,7 @@
   "security.filter.tagsAll": "Images mit und ohne Tag",
   "security.filter.tagsUntagged": "Nur Images ohne Tag",
   "security.untagged.badge": "Ohne Tag",
-  "security.untagged.title": "Kein Tag zeigt mehr auf dieses Image: Das Tag wurde verschoben oder gelöscht. Das Image kann weiterhin über seinen Digest abgerufen werden.",
+  "security.untagged.title": "Kein Tag zeigt auf dieses Image. Es kann weiterhin über seinen Digest abgerufen werden.",
   "security.untagged.show": "Anzeigen",
   "security.untagged.hidden_one": "{n} Befund zu Images ohne Tag ist ausgeblendet und nicht mitgezählt.",
   "security.untagged.hidden_other": "{n} Befunde zu Images ohne Tag sind ausgeblendet und nicht mitgezählt."

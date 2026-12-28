@@ -100,7 +100,7 @@ Add `metadata_only=true` to list only the findings of metadata-only versions, or
 
 ## Untagged images
 
-When a tag is pushed again or deleted, the image it pointed to stays in the repository until [cleanup](../repositories/cleanup-and-quotas.md) removes it, and clients can still pull it by digest. Its findings stay listed and carry `untagged: true`. The platform images of a multi-platform image count as tagged while a tag points to that multi-platform image.
+An image is untagged when no tag points to it: its last tag was pushed again or deleted, or it was pushed by digest only. It stays in the repository until [cleanup](../repositories/cleanup-and-quotas.md) removes it, and clients can still pull it by digest. Its findings stay listed and carry `untagged: true`. An image that still has another tag is not untagged, and the platform images of a multi-platform image count as tagged while a tag points to that multi-platform image.
 
 Add `untagged=false` to leave these findings out, or `untagged=true` to list only them. The parameter works on the list, the summary and the export. Without it the API returns both.
 

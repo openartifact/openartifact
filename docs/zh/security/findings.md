@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 71b4ad60e1b2bbb5f99759e48d1e91863c3ca5796bac75033705c8abfd75f417 -->
+<!-- English source sha256: f238b840aab62ba3705c42dcf4a8db5283b37a135832fedc2091e093bd1eab07 -->
 
 # 安全问题汇总
 
@@ -104,7 +104,7 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 
 ## 无标签镜像
 
-标签被再次推送或删除后,它原来指向的镜像会留在仓库中,直到[清理](../repositories/cleanup-and-quotas.md)将其移除,客户端仍可通过摘要拉取它。它的发现项仍会列出,并带有 `untagged: true`。只要有标签指向某个多平台镜像,它的各平台镜像就算作有标签。
+没有任何标签指向的镜像就是无标签镜像:它的最后一个标签被再次推送或删除,或者它只按摘要推送过。它会留在仓库中,直到[清理](../repositories/cleanup-and-quotas.md)将其移除,客户端仍可通过摘要拉取它。它的发现项仍会列出,并带有 `untagged: true`。仍有其他标签的镜像不算无标签;只要有标签指向某个多平台镜像,它的各平台镜像就算作有标签。
 
 加上 `untagged=false` 可排除这些发现项,`untagged=true` 则只列出它们。该参数适用于列表、汇总和导出。不带它时,API 两者都返回。
 

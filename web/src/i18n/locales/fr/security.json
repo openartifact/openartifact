@@ -304,7 +304,7 @@
   "security.filter.tagsAll": "Images avec et sans tag",
   "security.filter.tagsUntagged": "Images sans tag uniquement",
   "security.untagged.badge": "Sans tag",
-  "security.untagged.title": "Aucun tag ne pointe plus vers cette image : le tag a été déplacé ou supprimé. L'image peut encore être téléchargée par son digest.",
+  "security.untagged.title": "Aucun tag ne pointe vers cette image. Elle peut encore être téléchargée par son digest.",
   "security.untagged.show": "Afficher",
   "security.untagged.hidden_one": "{n} constat d'images sans tag est masqué et non compté.",
   "security.untagged.hidden_other": "{n} constats d'images sans tag sont masqués et non comptés."

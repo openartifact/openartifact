@@ -304,7 +304,7 @@
   "security.filter.tagsAll": "Imagens com e sem tag",
   "security.filter.tagsUntagged": "Somente imagens sem tag",
   "security.untagged.badge": "Sem tag",
-  "security.untagged.title": "Nenhuma tag aponta mais para esta imagem: a tag foi movida ou excluída. A imagem ainda pode ser baixada pelo digest.",
+  "security.untagged.title": "Nenhuma tag aponta para esta imagem. Ela ainda pode ser baixada pelo digest.",
   "security.untagged.show": "Mostrar",
   "security.untagged.hidden_one": "{n} achado de imagens sem tag está oculto e não é contado.",
   "security.untagged.hidden_other": "{n} achados de imagens sem tag estão ocultos e não são contados."
