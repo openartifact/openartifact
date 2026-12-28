@@ -820,7 +820,7 @@ func sortedCopy(s []string) []string {
 
 // handleListScans lists all vulnerability scan results for a repository.
 func (h *VulnHandler) handleListScans(w http.ResponseWriter, r *http.Request) {
-	repo, ok := h.adminRepo(w, r, "list vuln scans")
+	repo, ok := h.securityRepo(w, r, "list vuln scans")
 	if !ok {
 		return
 	}
@@ -844,7 +844,7 @@ func (h *VulnHandler) handleListScans(w http.ResponseWriter, r *http.Request) {
 
 // handleGetScan gets a specific vulnerability scan result.
 func (h *VulnHandler) handleGetScan(w http.ResponseWriter, r *http.Request) {
-	repo, ok := h.adminRepo(w, r, "get vuln scan")
+	repo, ok := h.securityRepo(w, r, "get vuln scan")
 	if !ok {
 		return
 	}

@@ -278,7 +278,7 @@ func (h *VulnHandler) handleExportScan(w http.ResponseWriter, r *http.Request) {
 	id := urlparams.Vars(r)["id"]
 	ctx := r.Context()
 
-	if !requireAdmin(w, r, h.evaluator) {
+	if !h.securityGate(w, r) {
 		return
 	}
 

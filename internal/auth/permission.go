@@ -115,7 +115,7 @@ func (e *Evaluator) Evaluate(ctx context.Context, principal Principal, repoName,
 
 	// Deploy tokens are repository credentials: they must never reach the
 	// management API (/api/v1/*), which maps to the "manage" action.
-	if principal.TokenKind == TokenKindDeploy && action == "manage" {
+	if principal.TokenKind == TokenKindDeploy && (action == "manage" || action == ActionSecurityRead) {
 		return false, nil
 	}
 
@@ -231,7 +231,14 @@ func (e *Evaluator) grantsAllow(g grants, repoName, artifactPath, action string)
 		}
 	}
 
-	return e.anyTargetMatches(g.owner, repoName, artifactPath, action)
+	ok, err := e.anyTargetMatches(g.owner, repoName, artifactPath, action)
+	if ok || err != nil || !g.scoped || action != ActionSecurityRead {
+		return ok, err
+	}
+
+	// A global admin reads every security result without a security_read
+	// target, so a token of theirs scoped to one keeps the right.
+	return e.anyTargetMatches(g.owner, "", "", "manage")
 }
 
 func (e *Evaluator) anyTargetMatches(targets []*models.PermissionTarget, repoName, artifactPath, action string) (bool, error) {
@@ -250,7 +257,8 @@ func (e *Evaluator) anyTargetMatches(targets []*models.PermissionTarget, repoNam
 }
 
 func (e *Evaluator) matchTarget(target *models.PermissionTarget, repoName, artifactPath, action string) (bool, error) {
-	if !slices.Contains(target.Actions, action) {
+	if !slices.Contains(target.Actions, action) ||
+		action == ActionSecurityRead && !UniversalPathPattern(target.PathPattern) {
 		return false, nil
 	}
 

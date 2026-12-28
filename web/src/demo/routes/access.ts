@@ -206,7 +206,7 @@ function permissionAssignments({ state }: DemoRequest, target: DemoPermissionTar
   }
 }
 
-const ACTIONS = ['read', 'write', 'delete', 'manage', 'annotate'] as const
+const ACTIONS = ['read', 'write', 'delete', 'manage', 'annotate', 'security_read'] as const
 const SEEDED_TARGETS = ['admin-all', 'anonymous-read']
 
 /** Drops the assignments a deleted user or group leaves behind: the type is part of the match, a group and a user can share a name. */
@@ -237,8 +237,8 @@ function updateTarget({ state, body }: DemoRequest, target: DemoPermissionTarget
   }
   if (patch.actions !== undefined) {
     const bad = patch.actions.find((a) => !ACTIONS.includes(a))
-    if (patch.actions.length === 0) return failure(400, 'actions must contain at least one of read, write, delete, manage, annotate', 'validation_failed')
-    if (bad) return failure(400, `invalid action: ${bad}; must be one of read, write, delete, manage, annotate`, 'validation_failed')
+    if (patch.actions.length === 0) return failure(400, 'actions must contain at least one of read, write, delete, manage, annotate, security_read', 'validation_failed')
+    if (bad) return failure(400, `invalid action: ${bad}; must be one of read, write, delete, manage, annotate, security_read`, 'validation_failed')
   }
   if (name && state.permissionTargets.some((p) => p !== target && p.name === name)) {
     return failure(409, 'a permission target with this name already exists', 'conflict')

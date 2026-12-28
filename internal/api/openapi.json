@@ -3045,7 +3045,8 @@
                 "write",
                 "delete",
                 "manage",
-                "annotate"
+                "annotate",
+                "security_read"
               ]
             }
           },
@@ -11496,7 +11497,7 @@
     "/api/v1/repositories/{name}/sbom": {
       "get": {
         "summary": "List SBOM reports",
-        "description": "List SBOM reports for a repository",
+        "description": "List SBOM reports for a repository. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "SBOM"
@@ -11541,7 +11542,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -11566,7 +11567,7 @@
     "/api/v1/repositories/{name}/sbom/{id}": {
       "get": {
         "summary": "Get SBOM report",
-        "description": "Get details of a specific SBOM report",
+        "description": "Get details of a specific SBOM report. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "SBOM"
@@ -11612,7 +11613,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -11685,7 +11686,7 @@
     "/api/v1/repositories/{name}/sbom/{id}/download": {
       "get": {
         "summary": "Download SBOM report",
-        "description": "Download an SBOM report file",
+        "description": "Download an SBOM report file. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "SBOM"
@@ -11747,7 +11748,7 @@
             "description": "Invalid attest value, or the SBOM is not a JSON document (SPDX tag-value cannot be attested)"
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -11778,7 +11779,7 @@
     "/api/v1/repositories/{name}/vex": {
       "get": {
         "summary": "Download a VEX document",
-        "description": "Build an OpenVEX 0.2.0 (default) or CycloneDX VEX document from the latest vulnerability scans and the recorded VEX decisions. With `artifact_id` it covers one artifact, otherwise every scanned artifact of the repository. Status per vulnerability: the recorded decision; else `fixed` when the scan's `fixed_in` is at or below the artifact version; else `affected` when the scan quarantined the artifact; else `under_investigation`. `not_affected` only comes from a recorded decision. Admin only.",
+        "description": "Build an OpenVEX 0.2.0 (default) or CycloneDX VEX document from the latest vulnerability scans and the recorded VEX decisions. With `artifact_id` it covers one artifact, otherwise every scanned artifact of the repository. Status per vulnerability: the recorded decision; else `fixed` when the scan's `fixed_in` is at or below the artifact version; else `affected` when the scan quarantined the artifact; else `under_investigation`. `not_affected` only comes from a recorded decision. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "SBOM"
@@ -11855,7 +11856,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -11889,7 +11890,7 @@
     "/api/v1/repositories/{name}/vex/statements": {
       "get": {
         "summary": "List VEX decisions",
-        "description": "List the VEX decisions recorded for a repository, optionally for one artifact. Admin only.",
+        "description": "List the VEX decisions recorded for a repository, optionally for one artifact. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "SBOM"
@@ -11941,7 +11942,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -13031,7 +13032,7 @@
     "/api/v1/repositories/{name}/license/scans": {
       "get": {
         "summary": "List license scans",
-        "description": "List license scans for a repository",
+        "description": "List license scans for a repository. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "Scanning"
@@ -13107,7 +13108,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -13132,7 +13133,7 @@
     "/api/v1/repositories/{name}/license/scans/{id}": {
       "get": {
         "summary": "Get license scan",
-        "description": "Get details of a specific license scan",
+        "description": "Get details of a specific license scan. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "Scanning"
@@ -13178,7 +13179,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -13649,7 +13650,7 @@
     "/api/v1/repositories/{name}/secrets/scans": {
       "get": {
         "summary": "List secrets scans",
-        "description": "List secrets scans for a repository",
+        "description": "List secrets scans for a repository. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "Scanning"
@@ -13694,7 +13695,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -13719,7 +13720,7 @@
     "/api/v1/repositories/{name}/secrets/scans/export": {
       "get": {
         "summary": "Export secrets scans of a repository",
-        "description": "Findings of all (or with `flagged=true` the flagged) secrets scans of a repository as SARIF, CSV or JSON (admin only). Never contains a secret value, redacted or not.",
+        "description": "Findings of all (or with `flagged=true` the flagged) secrets scans of a repository as SARIF, CSV or JSON. Never contains a secret value, redacted or not. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Scanning"
         ],
@@ -13779,7 +13780,7 @@
             "description": "Unknown `format` or filter (`validation_failed`)"
           },
           "403": {
-            "description": "Admin access required"
+            "description": "Neither a global administrator nor a holder of security_read on the repository"
           },
           "404": {
             "description": "Repository not found"
@@ -13790,7 +13791,7 @@
     "/api/v1/repositories/{name}/secrets/scans/{id}": {
       "get": {
         "summary": "Get secrets scan",
-        "description": "Get details of a specific secrets scan",
+        "description": "Get details of a specific secrets scan. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "Scanning"
@@ -13829,7 +13830,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -13902,7 +13903,7 @@
     "/api/v1/repositories/{name}/secrets/scans/{id}/export": {
       "get": {
         "summary": "Export a secrets scan",
-        "description": "Findings of one secrets scan as SARIF, CSV or JSON (admin only). Never contains a secret value, redacted or not.",
+        "description": "Findings of one secrets scan as SARIF, CSV or JSON. Never contains a secret value, redacted or not. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Scanning"
         ],
@@ -13964,7 +13965,7 @@
             "description": "Unknown `format` or filter (`validation_failed`)"
           },
           "403": {
-            "description": "Admin access required"
+            "description": "Neither a global administrator nor a holder of security_read on the repository"
           },
           "404": {
             "description": "Scan not found"
@@ -14240,7 +14241,7 @@
     "/api/v1/security/findings": {
       "get": {
         "summary": "List security findings of all repositories",
-        "description": "Vulnerability, license, secret and AI findings across repositories, worst first: highest severity (or, with `sort=priority`, exploit priority), then newest scan, then id. One finding is one stored scan result (a package version of one type) that reports something; clean results are not listed. Keyset paging: follow `next_cursor` while `has_more` is true. The cursor is bound to the order, not to the filters: send the same filters with it. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own. Everyone else (viewers and developers, anonymous callers, scoped and deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.",
+        "description": "Vulnerability, license, secret and AI findings across repositories, worst first: highest severity (or, with `sort=priority`, exploit priority), then newest scan, then id. One finding is one stored scan result (a package version of one type) that reports something; clean results are not listed. Keyset paging: follow `next_cursor` while `has_more` is true. The cursor is bound to the order, not to the filters: send the same filters with it. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own, and a holder of the `security_read` permission action the repositories its targets match (both together when a caller is both). Everyone else (viewers and developers, anonymous callers, deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead. A scoped token needs `security_read` in its scope targets and in its owner's rights.",
         "tags": [
           "Scanning"
         ],
@@ -14421,7 +14422,7 @@
             "description": "Invalid filter or cursor (`validation_failed`)"
           },
           "403": {
-            "description": "Neither a global administrator nor a project maintainer or owner"
+            "description": "Neither a global administrator, a project maintainer or owner, nor a holder of security_read"
           }
         }
       }
@@ -14429,7 +14430,7 @@
     "/api/v1/security/findings/summary": {
       "get": {
         "summary": "Count security findings by type",
-        "description": "Findings per type (total, by highest severity, quarantined) and how many of the repositories that hold artifacts have a completed scan, within the caller's scope. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own. Everyone else (viewers and developers, anonymous callers, scoped and deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.",
+        "description": "Findings per type (total, by highest severity, quarantined) and how many of the repositories that hold artifacts have a completed scan, within the caller's scope. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own, and a holder of the `security_read` permission action the repositories its targets match (both together when a caller is both). Everyone else (viewers and developers, anonymous callers, deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead. A scoped token needs `security_read` in its scope targets and in its owner's rights.",
         "tags": [
           "Scanning"
         ],
@@ -14474,7 +14475,7 @@
             "description": "Invalid filter (`validation_failed`)"
           },
           "403": {
-            "description": "Neither a global administrator nor a project maintainer or owner"
+            "description": "Neither a global administrator, a project maintainer or owner, nor a holder of security_read"
           }
         }
       }
@@ -14482,7 +14483,7 @@
     "/api/v1/security/findings/export": {
       "get": {
         "summary": "Export security findings",
-        "description": "Every finding the list's filters select (no paging), as CSV, JSON or a CycloneDX VEX document. CSV and JSON hold at most 10000 findings; `vex` speaks about the artifacts of the vulnerability findings (at most 500 of them) with all their vulnerabilities and VEX decisions: the type filter is ignored, the other filters pick the artifacts, and an artifact hosted in several repositories appears once, keyed by its package URL. The CSV ends with the columns `kev_count`, `max_epss`, `priority` and `metadata_only` (the same fields as the list; the JSON findings carry them too); `sort`, `kev`, `epss_min`, `priority` and `metadata_only` select and order like the list. `X-Export-Truncated: true` means findings were held back. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own. Everyone else (viewers and developers, anonymous callers, scoped and deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.",
+        "description": "Every finding the list's filters select (no paging), as CSV, JSON or a CycloneDX VEX document. CSV and JSON hold at most 10000 findings; `vex` speaks about the artifacts of the vulnerability findings (at most 500 of them) with all their vulnerabilities and VEX decisions: the type filter is ignored, the other filters pick the artifacts, and an artifact hosted in several repositories appears once, keyed by its package URL. The CSV ends with the columns `kev_count`, `max_epss`, `priority` and `metadata_only` (the same fields as the list; the JSON findings carry them too); `sort`, `kev`, `epss_min`, `priority` and `metadata_only` select and order like the list. `X-Export-Truncated: true` means findings were held back. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own, and a holder of the `security_read` permission action the repositories its targets match. Everyone else (viewers and developers, anonymous callers, deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.",
         "tags": [
           "Scanning"
         ],
@@ -14649,7 +14650,7 @@
             "description": "Unknown `format` or filter (`validation_failed`)"
           },
           "403": {
-            "description": "Neither a global administrator nor a project maintainer or owner"
+            "description": "Neither a global administrator, a project maintainer or owner, nor a holder of security_read"
           }
         }
       }
@@ -15124,7 +15125,7 @@
     "/api/v1/repositories/{name}/vuln/scans": {
       "get": {
         "summary": "List vulnerability scans",
-        "description": "List vulnerability scans for a repository",
+        "description": "List vulnerability scans for a repository. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "Scanning"
@@ -15169,7 +15170,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -15286,7 +15287,7 @@
     "/api/v1/repositories/{name}/vuln/scans/{id}/export": {
       "get": {
         "summary": "Export a vulnerability scan",
-        "description": "Findings of one scan as SARIF, CSV or JSON (admin only). Every finding carries its exploitation signals: JSON as the fields of ExploitAnnotation, CSV as the last columns (`kev`, `kev_date_added`, `kev_due_date`, `epss`, `epss_percentile`, `priority`), SARIF in the result `properties` (`kev`, `kevDateAdded`, `kevDueDate`, `epss`, `epssPercentile`, `priority`, `cve`).",
+        "description": "Findings of one scan as SARIF, CSV or JSON. Every finding carries its exploitation signals: JSON as the fields of ExploitAnnotation, CSV as the last columns (`kev`, `kev_date_added`, `kev_due_date`, `epss`, `epss_percentile`, `priority`), SARIF in the result `properties` (`kev`, `kevDateAdded`, `kevDueDate`, `epss`, `epssPercentile`, `priority`, `cve`). Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Scanning"
         ],
@@ -15348,7 +15349,7 @@
             "description": "Unknown `format` or filter (`validation_failed`)"
           },
           "403": {
-            "description": "Admin access required"
+            "description": "Neither a global administrator nor a holder of security_read on the repository"
           },
           "404": {
             "description": "Scan not found"
@@ -15359,7 +15360,7 @@
     "/api/v1/repositories/{name}/vuln/scans/{id}": {
       "get": {
         "summary": "Get vulnerability scan",
-        "description": "Get details of a specific vulnerability scan",
+        "description": "Get details of a specific vulnerability scan. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "Scanning"
@@ -15405,7 +15406,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -19169,7 +19170,8 @@
                         "write",
                         "delete",
                         "manage",
-                        "annotate"
+                        "annotate",
+                        "security_read"
                       ]
                     }
                   }
@@ -19321,7 +19323,8 @@
                         "write",
                         "delete",
                         "manage",
-                        "annotate"
+                        "annotate",
+                        "security_read"
                       ]
                     }
                   }

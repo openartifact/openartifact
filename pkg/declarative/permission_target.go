@@ -61,7 +61,7 @@ func (permTargetKind) Schema() *Field {
 		"repository_filter": {Type: TString, Required: true},
 		"path_pattern":      {Type: TString, Required: true},
 		"actions": {Type: TSet, Required: true, Elem: &Field{
-			Type: TString, Enum: []string{"read", "write", "delete", "manage", "annotate"},
+			Type: TString, Enum: []string{"read", "write", "delete", "manage", "annotate", "security_read"},
 		}},
 		"assignments": {Type: TObject, Fields: map[string]*Field{
 			"users":  {Type: TSet, Elem: &Field{Type: TString}},
