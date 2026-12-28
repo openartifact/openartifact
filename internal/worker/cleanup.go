@@ -753,7 +753,11 @@ func (w *CleanupWorker) deleteArtifacts(
 		return run, totalDeleted, err
 	}
 
-	n, err := w.deleteInChunks(ctx, policy, repo, t, orphans, run)
+	// Dependents follow their image, whenever they were last pulled.
+	dependents := *policy
+	dependents.KeepDownloadedSinceDays = nil
+
+	n, err := w.deleteInChunks(ctx, &dependents, repo, t, orphans, run)
 
 	return run, totalDeleted + n, err
 }
@@ -815,6 +819,11 @@ func (w *CleanupWorker) deleteChunk(
 	}
 
 	eligible := w.eligibleCandidates(ctx, repo, chunk, facts)
+
+	if policy.KeepDownloadedSinceDays != nil && len(eligible) > 0 {
+		eligible = w.stillUnused(ctx, policy, t, eligible)
+	}
+
 	if len(eligible) == 0 {
 		return 0
 	}
@@ -941,6 +950,65 @@ nextRow:
 	}
 
 	return eligible
+}
+
+// stillUnused drops the rows downloaded since they were selected. A failed
+// lookup protects them all.
+func (w *CleanupWorker) stillUnused(
+	ctx context.Context,
+	policy *models.CleanupPolicy,
+	t cleanupTable,
+	chunk []cleanupCandidate,
+) []cleanupCandidate {
+	used, err := w.downloadedIDs(ctx, policy, t, chunk)
+	if err != nil {
+		w.log.Warnw("failed to look up downloads for cleanup, skipping batch",
+			"repository_id", policy.RepositoryID, "count", len(chunk), "error", err)
+
+		return nil
+	}
+
+	return slices.DeleteFunc(chunk, func(c cleanupCandidate) bool {
+		_, ok := used[c.id]
+		return ok
+	})
+}
+
+func (w *CleanupWorker) downloadedIDs(
+	ctx context.Context,
+	policy *models.CleanupPolicy,
+	t cleanupTable,
+	chunk []cleanupCandidate,
+) (map[string]struct{}, error) {
+	ids := make([]string, len(chunk))
+	for i, c := range chunk {
+		ids[i] = c.id
+	}
+
+	rows, err := w.db.GetDB().QueryContext(ctx, t.sql().downloadedSince(t.docker),
+		policy.RepositoryID, ids, min(*policy.KeepDownloadedSinceDays, maxKeepSinceDays))
+	if err != nil {
+		return nil, fmt.Errorf("query downloads: %w", err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	used := make(map[string]struct{})
+
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan download row: %w", err)
+		}
+
+		used[id] = struct{}{}
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate download rows: %w", err)
+	}
+
+	return used, nil
 }
 
 // quarantinedIDs returns the ids of the rows of chunk whose scan results are

@@ -598,7 +598,7 @@ func newCleanupCmd(a *app) *cobra.Command {
 				a.client,
 				repoPath(args[0], "cleanup-policies"),
 				"policies",
-				[]string{"ID", "NAME", "ENABLED", "KEEP_LAST", "KEEP_DAYS", "SCHEDULE"},
+				[]string{"ID", "NAME", "ENABLED", "KEEP_LAST", "KEEP_DAYS", "KEEP_DOWNLOADED_DAYS", "SCHEDULE"},
 				[]string{
 					"id",
 					"name",

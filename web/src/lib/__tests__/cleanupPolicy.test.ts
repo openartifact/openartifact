@@ -81,3 +81,17 @@ describe('cleanup policy helpers', () => {
     expect(cleanupFormValid({ ...f, type: 'keep-last-n', download_days: 0 })).toBe(false)
   })
 })
+
+describe('cleanup form edge cases', () => {
+  it('keeps the age rule of a policy that combines it with a count', () => {
+    const form = cleanupFormFrom(
+      cleanupPolicyFromApi({ id: 'p', name: 'p', enabled: true, keep_last_n: 3, keep_since_days: 60, keep_downloaded_since_days: 30, created_at: '' })
+    )
+    expect(cleanupPayload(form)).toMatchObject({ keep_last_n: 3, keep_since_days: 60, keep_downloaded_since_days: 30 })
+  })
+
+  it('refuses fractional values', () => {
+    const form = { ...emptyCleanupForm(), name: 'p', type: 'keep-downloaded' as const, download_days: 1.5 }
+    expect(cleanupFormValid(form)).toBe(false)
+  })
+})

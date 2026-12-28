@@ -32,6 +32,8 @@ import (
 // handful of methods this test actually drives. A method it does not drive
 // panics unless a stub answers "not implemented", which every backup/restore
 // helper here treats as "log a warning and skip".
+func (f *fakeDB) RestartDownloadTracking(context.Context) error { return nil }
+
 type fakeDB struct {
 	testEngineStore
 

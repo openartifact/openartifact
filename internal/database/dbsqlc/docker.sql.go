@@ -920,7 +920,7 @@ func (q *Queries) GetDockerManifest(ctx context.Context, arg GetDockerManifestPa
 }
 
 const getDockerTag = `-- name: GetDockerTag :one
-SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by
+SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by, t.arrived_at
 FROM docker_tags t
 WHERE t.repository_id = $1 AND t.image = $2 AND t.name = $3
   AND t.deleted_at IS NULL
@@ -950,6 +950,7 @@ func (q *Queries) GetDockerTag(ctx context.Context, arg GetDockerTagParams) (Doc
 		&i.Image,
 		&i.DeletedAt,
 		&i.DeletedBy,
+		&i.ArrivedAt,
 	)
 	return i, err
 }
@@ -1600,7 +1601,7 @@ func (q *Queries) ListDockerTagIDsByDigest(ctx context.Context, arg ListDockerTa
 }
 
 const listDockerTags = `-- name: ListDockerTags :many
-SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by
+SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by, t.arrived_at
 FROM docker_tags t
 WHERE t.repository_id = $1 AND t.image = $2
   AND t.deleted_at IS NULL
@@ -1638,6 +1639,7 @@ func (q *Queries) ListDockerTags(ctx context.Context, arg ListDockerTagsParams) 
 			&i.Image,
 			&i.DeletedAt,
 			&i.DeletedBy,
+			&i.ArrivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1650,7 +1652,7 @@ func (q *Queries) ListDockerTags(ctx context.Context, arg ListDockerTagsParams) 
 }
 
 const listDockerTagsAfter = `-- name: ListDockerTagsAfter :many
-SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by
+SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by, t.arrived_at
 FROM docker_tags t
 WHERE t.repository_id = $1 AND t.image = $2 AND t.name > $3
   AND t.deleted_at IS NULL
@@ -1694,6 +1696,7 @@ func (q *Queries) ListDockerTagsAfter(ctx context.Context, arg ListDockerTagsAft
 			&i.Image,
 			&i.DeletedAt,
 			&i.DeletedBy,
+			&i.ArrivedAt,
 		); err != nil {
 			return nil, err
 		}
@@ -1757,7 +1760,7 @@ func (q *Queries) ListDockerTagsByDigest(ctx context.Context, arg ListDockerTags
 }
 
 const listDockerTagsByRepo = `-- name: ListDockerTagsByRepo :many
-SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by
+SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by, t.arrived_at
 FROM docker_tags t
 WHERE t.repository_id = $1
   AND t.deleted_at IS NULL
@@ -1794,6 +1797,7 @@ func (q *Queries) ListDockerTagsByRepo(ctx context.Context, arg ListDockerTagsBy
 			&i.Image,
 			&i.DeletedAt,
 			&i.DeletedBy,
+			&i.ArrivedAt,
 		); err != nil {
 			return nil, err
 		}

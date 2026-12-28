@@ -47,6 +47,17 @@ type pendingDownloads struct {
 	last time.Time
 }
 
+// RestartDownloadTracking moves the time since which downloads are recorded to
+// now. A restore brings back packages but not the downloads made since its
+// source was written, so cleanup policies wait a whole window again.
+func (p *core) RestartDownloadTracking(ctx context.Context) error {
+	if _, err := p.GetDB().ExecContext(ctx, `UPDATE download_tracking SET started_at = now()`); err != nil {
+		return fmt.Errorf("restart download tracking: %w", err)
+	}
+
+	return nil
+}
+
 // downloadKey names what was downloaded: a package file (id is its id, image and
 // reference are empty) or the manifest of a docker image (id is the repository,
 // reference the tag name or digest pulled).

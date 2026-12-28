@@ -241,7 +241,7 @@ func TestRegistryFollowsDescriptors(t *testing.T) {
 	if files, _ := reg.Lookup(
 		"package_files",
 	); files == nil ||
-		!slices.Equal(files.Exclude, []string{"download_count", "last_downloaded_at"}) ||
+		!slices.Equal(files.Exclude, []string{"download_count", "last_downloaded_at", "arrived_at"}) ||
 		!slices.Equal(files.BlobRefs, []string{"blob_id"}) {
 		t.Fatalf("package_files entry = %+v", files)
 	}

@@ -86,8 +86,10 @@ type candidateSQL struct {
 	from, where string
 	// lastUse is the FROM-clause addition and the timestamp expression of the
 	// last use of a row's version, given the expression of the time since which
-	// the format records downloads. A version is used when it was created or any
-	// of its files downloaded, and never before recording started.
+	// the format records downloads. A version is used when any of its files was
+	// downloaded, was created or arrived here, and never before recording
+	// started. Arrival matters for imported and replicated rows, whose
+	// created_at is the origin's.
 	lastUse func(since string) (join, expr string)
 }
 
@@ -134,6 +136,25 @@ func (c candidateSQL) query(conds []string, since string) string {
 		used, join, c.where)
 }
 
+// downloadedSince lists which of the rows $2 of repository $1 had their version
+// downloaded in the last $3 days. A run asks it again right before deleting,
+// since a download can reach the database after the rows were selected.
+func (c candidateSQL) downloadedSince(docker bool) string {
+	if docker {
+		_, used := c.lastUse("NULL::timestamptz")
+
+		return `SELECT t.id::text FROM docker_tags t
+				WHERE t.repository_id = $1 AND t.id = ANY($2::uuid[])
+				  AND ` + used + ` >= now() - make_interval(days => $3)`
+	}
+
+	return `SELECT f.id::text FROM package_files f
+				WHERE f.repository_id = $1 AND f.id = ANY($2::uuid[]) AND EXISTS (
+					SELECT 1 FROM package_files s
+					WHERE s.version_id = f.version_id AND s.deleted_at IS NULL
+					  AND GREATEST(s.last_downloaded_at, s.arrived_at) >= now() - make_interval(days => $3))`
+}
+
 // filesFrom and filesWhere select the package_files candidates: the live,
 // listed files of one repository with their version and package.
 const (
@@ -146,18 +167,18 @@ const (
 // fileLastUse looks at every live file of the version, listed or not.
 func fileLastUse(since string) (string, string) {
 	return `JOIN (
-					SELECT version_id, MAX(GREATEST(last_downloaded_at, created_at)) AS at
+					SELECT version_id, MAX(GREATEST(last_downloaded_at, created_at, arrived_at)) AS at
 					FROM package_files WHERE repository_id = $1 AND deleted_at IS NULL
 					GROUP BY version_id
 				) used ON used.version_id = f.version_id`,
 		"GREATEST(used.at, " + since + ")"
 }
 
-// dockerLastUse: a tag is used when it was moved, when it or the digest it
+// dockerLastUse: a tag is used when it arrived or was moved, when it or the digest it
 // points at was pulled, or when a platform manifest of that digest was pulled
 // by digest.
 func dockerLastUse(since string) (string, string) {
-	return "", `GREATEST(t.updated_at, ` + since + `, (
+	return "", `GREATEST(t.updated_at, t.arrived_at, ` + since + `, (
 					SELECT MAX(d.last_downloaded_at) FROM docker_downloads d
 					WHERE d.repository_id = t.repository_id AND d.image = t.image
 					  AND d.reference = ANY(ARRAY[t.name, t.manifest_digest]::text[] || ARRAY(

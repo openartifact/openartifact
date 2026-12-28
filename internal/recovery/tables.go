@@ -121,7 +121,12 @@ func headTables() []Table {
 		{Name: "debian_architectures", Key: idKey()},
 		{Name: "packages", Key: idKey()},
 		{Name: "package_versions", Key: idKey()},
-		{Name: "package_files", Key: idKey(), Exclude: []string{"download_count", "last_downloaded_at"}, BlobRefs: []string{"blob_id"}},
+		{
+			Name:     "package_files",
+			Key:      idKey(),
+			Exclude:  []string{"download_count", "last_downloaded_at", "arrived_at"},
+			BlobRefs: []string{"blob_id"},
+		},
 		{Name: "package_tags", Key: idKey()},
 	}
 }
@@ -144,7 +149,7 @@ func tailTables() []Table {
 			Key:      []KeyColumn{{"manifest_id", keyUUID}, {"kind", keyText}, {"digest", keyText}},
 			EmptyKey: func(p []string, i int) bool { return i == 2 && p[1] == "indexed" },
 		},
-		{Name: "docker_tags", Key: idKey()},
+		{Name: "docker_tags", Key: idKey(), Exclude: []string{"arrived_at"}},
 		{Name: "artifact_refs", Key: idKey()},
 		{Name: "artifact_properties", Key: idKey()},
 		// A rebuilt instance must not serve what an administrator blocked: the
@@ -251,7 +256,7 @@ var NotJournaled = map[string]string{
 		"operational data covered by database backups",
 	"cleanup_policies": "operator policy configuration; recreated with `oa apply` or restored from a database " +
 		"backup (a restored policy could start deleting packages)",
-	"docker_downloads": "pull times for cleanup policies; a rebuilt instance starts recording anew (download_tracking), " +
+	"docker_downloads": "pull times for cleanup policies; a rebuild starts recording anew (download_tracking), " +
 		"so nothing is selected as unused before the window has passed again",
 	"dependency_track_pushes": "integration state, regenerated on the next push",
 	"federation_repos": "federation log state; a rebuilt instance starts a new log (new log_id), so peers reset " +

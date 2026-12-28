@@ -19,6 +19,18 @@ import (
 	"github.com/openartifact/openartifact/internal/repotype"
 )
 
+// arrivedDaysAgo ages the arrival of every row, which the database stamps with
+// now on insert. A tag's updated_at would move to now with that update, so its
+// trigger is off meanwhile and the tag ages too.
+func (s *cleanupSeed) arrivedDaysAgo(days int) {
+	s.t.Helper()
+	s.exec(`UPDATE package_files SET arrived_at = now() - make_interval(days => $1)`, days)
+	s.exec(`ALTER TABLE docker_tags DISABLE TRIGGER update_docker_tags_updated_at`)
+	s.exec(`UPDATE docker_tags SET arrived_at = now() - make_interval(days => $1),
+	        updated_at = LEAST(updated_at, now() - make_interval(days => $1))`, days)
+	s.exec(`ALTER TABLE docker_tags ENABLE TRIGGER update_docker_tags_updated_at`)
+}
+
 // trackedFor pretends downloads of every format have been recorded for days.
 func (s *cleanupSeed) trackedFor(days int) {
 	s.t.Helper()
@@ -32,6 +44,9 @@ func (s *cleanupSeed) downloadedDaysAgo(fileID string, days int) {
 
 func (s *cleanupSeed) downloadPolicy(p *models.CleanupPolicy) *models.CleanupPolicy {
 	s.t.Helper()
+
+	// The rows seeded so far have been here all along.
+	s.arrivedDaysAgo(365)
 
 	p.Name, p.Enabled = "downloads", true
 	if err := s.pg.CreateCleanupPolicy(context.Background(), p); err != nil {
@@ -293,5 +308,126 @@ func TestProjectCleanupSkipsFormatsWithoutDownloads(t *testing.T) {
 
 	if s.rowExists(old) || !s.rowExists(rawID) {
 		t.Errorf("maven row exists %t (want false), raw row %t (want true)", s.rowExists(old), s.rowExists(rawID))
+	}
+}
+
+// A download that lands between selecting a row and deleting it still keeps it.
+func TestCleanupRechecksDownloadsBeforeDeleting(t *testing.T) {
+	s := newCleanupSeed(t)
+	s.trackedFor(365)
+
+	repoID := s.repo("recheck")
+	pulled, _ := s.mvn(repoID, mvnRow{artifact: "a", version: "1.0", ext: "jar", ageDays: 100})
+	sibling, _ := s.mvn(repoID, mvnRow{artifact: "a", version: "1.0", ext: "pom", ageDays: 100})
+	unused, _ := s.mvn(repoID, mvnRow{artifact: "a", version: "2.0", ext: "jar", ageDays: 100})
+
+	p := s.downloadPolicy(&models.CleanupPolicy{RepositoryID: repoID, KeepDownloadedSinceDays: new(30)})
+	ctx := context.Background()
+
+	repo, err := s.pg.GetRepositoryByID(ctx, repoID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tbl, _ := cleanupTableFor(repo.Format)
+
+	selected, err := s.w.selectCandidates(ctx, p, tbl)
+	if err != nil || len(selected) != 3 {
+		t.Fatalf("selected %d rows, %v; want 3", len(selected), err)
+	}
+
+	s.downloadedDaysAgo(sibling, 0)
+
+	n, err := s.w.deleteInChunks(ctx, p, repo, tbl, selected, newCleanupRun())
+	if err != nil || n != 1 {
+		t.Fatalf("deleteInChunks = %d, %v; want only the unused version", n, err)
+	}
+
+	if !s.rowExists(pulled) || !s.rowExists(sibling) || s.rowExists(unused) {
+		t.Errorf("exists: jar %t, pom %t, unused %t", s.rowExists(pulled), s.rowExists(sibling), s.rowExists(unused))
+	}
+}
+
+// After a restore or rebuild the downloads made since its source are unknown.
+func TestRestartDownloadTrackingProtectsEverything(t *testing.T) {
+	s := newCleanupSeed(t)
+	s.trackedFor(365)
+
+	repoID := s.repo("restart")
+	s.mvn(repoID, mvnRow{artifact: "a", version: "1.0", ext: "jar", ageDays: 100})
+
+	p := s.downloadPolicy(&models.CleanupPolicy{RepositoryID: repoID, KeepDownloadedSinceDays: new(30)})
+
+	if err := s.pg.RestartDownloadTracking(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := previewIDs(s.preview(p)); len(got) != 0 {
+		t.Errorf("selected %v right after recording restarted", got)
+	}
+}
+
+// Imports and replication keep the origin's creation time, so the window counts
+// from the arrival here, which no writer can backdate.
+func TestCleanupCountsFromArrivalNotCreation(t *testing.T) {
+	s := newCleanupSeed(t)
+	s.trackedFor(365)
+
+	ctx := context.Background()
+	mavenID := s.repo("imported")
+	docker := s.formatRepo("imported-docker", "docker")
+
+	files := s.downloadPolicy(&models.CleanupPolicy{RepositoryID: mavenID, KeepDownloadedSinceDays: new(30)})
+	tags := s.downloadPolicy(&models.CleanupPolicy{RepositoryID: docker.ID, KeepDownloadedSinceDays: new(30)})
+
+	// Inserted today with a creation time of 400 days ago.
+	jar, _ := s.mvn(mavenID, mvnRow{artifact: "a", version: "1.0", ext: "jar", ageDays: 400})
+
+	var tagID string
+	if err := s.pg.GetDB().QueryRowContext(ctx,
+		`INSERT INTO docker_tags (repository_id, image, name, manifest_digest, created_at, updated_at, arrived_at)
+		 VALUES ($1, 'app', 'old', 'sha256:one', now() - interval '400 days', now() - interval '400 days',
+		         now() - interval '400 days') RETURNING id`, docker.ID).Scan(&tagID); err != nil {
+		t.Fatal(err)
+	}
+
+	selects := func(p *models.CleanupPolicy, want ...string) {
+		t.Helper()
+
+		if got := previewIDs(s.preview(p)); !slices.Equal(got, want) {
+			t.Errorf("preview = %v, want %v", got, want)
+		}
+	}
+	nothingRemoved := func() {
+		t.Helper()
+
+		for _, p := range []*models.CleanupPolicy{files, tags} {
+			selects(p)
+
+			if n, err := s.w.runPolicy(ctx, p); err != nil || n != 0 {
+				t.Errorf("runPolicy = %d, %v; want nothing removed", n, err)
+			}
+		}
+	}
+
+	nothingRemoved()
+	s.arrivedDaysAgo(29)
+	nothingRemoved()
+
+	s.arrivedDaysAgo(31)
+	selects(files, jar)
+	selects(tags, tagID)
+
+	// New content in an old row, as replication writes it, is a new arrival.
+	blobID, _ := s.blob("replaced", time.Hour)
+	s.exec(`UPDATE package_files SET blob_id = $2 WHERE id = $1`, jar, blobID)
+	s.exec(`UPDATE docker_tags SET manifest_digest = 'sha256:two', created_at = now() - interval '400 days' WHERE id = $1`, tagID)
+	nothingRemoved()
+
+	s.arrivedDaysAgo(31)
+	s.runMatchesPreview(files, map[string]string{"a/1.0": jar}, "a/1.0")
+
+	if n, err := s.w.runPolicy(ctx, tags); err != nil || n != 1 {
+		t.Errorf("runPolicy = %d, %v; want the tag removed", n, err)
 	}
 }

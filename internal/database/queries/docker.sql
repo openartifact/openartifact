@@ -175,7 +175,7 @@ ON CONFLICT (repository_id, image, name) WHERE deleted_at IS NULL DO UPDATE SET 
 RETURNING id, created_at, updated_at;
 
 -- name: GetDockerTag :one
-SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by
+SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by, t.arrived_at
 FROM docker_tags t
 WHERE t.repository_id = $1 AND t.image = $2 AND t.name = $3
   AND t.deleted_at IS NULL
@@ -206,7 +206,7 @@ DELETE FROM docker_tags WHERE repository_id = $1 AND image = $2 AND name = $3 AN
 DELETE FROM docker_tags WHERE repository_id = $1 AND image = $2 AND manifest_digest = $3 AND deleted_at IS NULL;
 
 -- name: ListDockerTags :many
-SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by
+SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by, t.arrived_at
 FROM docker_tags t
 WHERE t.repository_id = $1 AND t.image = $2
   AND t.deleted_at IS NULL
@@ -219,7 +219,7 @@ ORDER BY t.name ASC
 LIMIT $3;
 
 -- name: ListDockerTagsAfter :many
-SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by
+SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by, t.arrived_at
 FROM docker_tags t
 WHERE t.repository_id = $1 AND t.image = $2 AND t.name > $3
   AND t.deleted_at IS NULL
@@ -232,7 +232,7 @@ ORDER BY t.name ASC
 LIMIT $4;
 
 -- name: ListDockerTagsByRepo :many
-SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by
+SELECT t.id, t.repository_id, t.name, t.manifest_digest, t.created_at, t.updated_at, t.image, t.deleted_at, t.deleted_by, t.arrived_at
 FROM docker_tags t
 WHERE t.repository_id = $1
   AND t.deleted_at IS NULL

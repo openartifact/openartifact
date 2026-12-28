@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 1748108b22bf7264aa011a6e377867759db179e6253bac9e863b3ac54c215ede -->
+<!-- English source sha256: be8d69970a4b801fb02e579770a378ab3d27df98af362eb92ffb25043abc6a91 -->
 
 # 清理策略与存储配额
 
@@ -62,9 +62,9 @@ apk、cargo、conda、docker、gitlfs、maven、npm、nix、nuget、pypi 和 ter
 - 版本中**任一**文件在期限内被下载过,整个版本就会保留:只读取过 POM 的 Maven 版本,其 jar 也会保留。
 - Docker 标签在以下任一被拉取时保留:该标签、它指向的摘要,或该摘要下的某个平台清单。清单的 `GET` 计数,`HEAD` 不计数,因此守护进程本地已有的镜像再次 `docker pull` 不计数。
 - 经组仓库的下载记在提供该文件的托管成员上。
-- 没有下载记录的版本,以其创建时间(Docker 标签为最后一次移动时间)与服务器开始记录该格式下载的时间中较晚者作为最后使用时间。因此升级后,在整个期限都有记录之前,策略不会仅因缺少下载记录而选中任何版本。
+- 没有下载记录的版本,以下列时间中最晚者作为最后使用时间:其创建时间(Docker 标签为最后一次移动时间)、其内容到达本服务器的时间、服务器开始记录该格式下载的时间。因此以旧创建时间导入或复制来的制品,自到达起保留整个期限。升级时已存储的内容视为在升级时到达,因此在过去一个完整期限之前,策略不会仅因缺少下载记录而选中任何版本。
 - 下载记录分批写入([下载计数器](../operations/performance.md#下载计数器)),因此在下载后几秒内运行的策略可能看不到它。滚动升级期间,仍运行旧版本的副本所提供的下载不会被记录。
-- 下载时间不包含在备份中:恢复到新数据库后,从恢复时起重新记录。
+- 下载时间不包含在备份中。[备份恢复](../operations/backup.md)和[从存储重建](../operations/rebuild-from-storage.md)会重新开始记录,因此这类策略在此之后要再等一个完整期限。恢复数据库转储后,服务器无法得知转储之后的下载已丢失:请在一个期限内停用这类策略,或执行 `UPDATE download_tracking SET started_at = now()`。
 
 ### 哪些内容会被删除
 

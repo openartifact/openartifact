@@ -58,9 +58,9 @@ At least one of `keep_last_n`, `keep_since_days` or `keep_downloaded_since_days`
 - A version is kept when **any** of its files was downloaded in the window: a Maven version whose POM alone was read keeps its jar too.
 - A Docker tag is kept when the tag, the digest it points at or a platform manifest of that digest was pulled. A manifest `GET` counts, a `HEAD` does not, so a `docker pull` of an image the daemon already holds does not count.
 - A download through a group repository counts for the hosted member that served the file.
-- A version with no recorded download counts as last used at the later of its creation time (for a Docker tag, the time the tag was last moved) and the time the server started recording downloads of the format. After an upgrade, a policy therefore selects nothing for missing downloads until the whole window has been recorded.
+- A version with no recorded download counts as last used at the latest of: its creation time (for a Docker tag, the time the tag was last moved), the time its content arrived on this server, and the time the server started recording downloads of the format. An artifact imported or replicated with an old creation time is therefore kept for the whole window after it arrives. Content already stored when the server is upgraded counts as arriving with the upgrade, so a policy selects nothing for missing downloads until a whole window has passed.
 - Downloads are written in batches ([download counters](../operations/performance.md#download-counters)), so a policy that runs within a few seconds of a download may not see it. During a rolling upgrade, downloads served by a replica that still runs the old version are not recorded.
-- Download times are not part of a backup: after a restore into a new database, recording starts again with the restore.
+- Download times are not part of a backup. A [backup restore](../operations/backup.md) and a [rebuild from storage](../operations/rebuild-from-storage.md) start the recording again, so these policies wait a whole window after one. After restoring a database dump, the server cannot tell that downloads made since the dump are missing: disable such policies for one window, or run `UPDATE download_tracking SET started_at = now()`.
 
 ### What gets deleted
 

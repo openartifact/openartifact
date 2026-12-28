@@ -42,6 +42,8 @@ export interface CleanupPolicyForm {
   keep_days: number | undefined
   /** Required for `keep-downloaded`, optional (also keep) for the other types. */
   download_days: number | undefined
+  /** Age rule of a stored count policy that has one too: not shown, sent back unchanged. */
+  combined_days?: number
   /** Regular expression a package name must match for the rule to apply; empty means every package. */
   name_pattern: string
   enabled: boolean
@@ -67,7 +69,16 @@ export function emptyCleanupForm(): CleanupPolicyForm {
 }
 
 export function cleanupFormFrom(p: CleanupPolicyView): CleanupPolicyForm {
-  return { name: p.name, type: p.type, keep_count: p.keep_count, keep_days: p.keep_days, download_days: p.download_days, name_pattern: p.name_pattern, enabled: p.enabled }
+  return {
+    name: p.name,
+    type: p.type,
+    keep_count: p.keep_count,
+    keep_days: p.keep_days,
+    download_days: p.download_days,
+    combined_days: p.type === 'keep-last-n' ? p.keep_days : undefined,
+    name_pattern: p.name_pattern,
+    enabled: p.enabled,
+  }
 }
 
 /**
@@ -103,9 +114,9 @@ function downloadDays(f: CleanupPolicyForm): number | null {
 /** True when the rule of the selected type has a usable value and the name pattern compiles (what the server evaluates). */
 export function cleanupRuleValid(f: CleanupPolicyForm): boolean {
   const downloads = downloadDays(f)
-  const value =
-    f.type === 'keep-downloaded' ? downloads !== null : ((f.type === 'keep-last-n' ? f.keep_count : f.keep_days) ?? 0) > 0
-  return value && (downloads === null || downloads > 0) && cleanupPatternValid(f.name_pattern)
+  const positive = (n: number | null | undefined) => Number.isInteger(n) && (n as number) > 0
+  const value = f.type === 'keep-downloaded' ? downloads !== null : positive(f.type === 'keep-last-n' ? f.keep_count : f.keep_days)
+  return value && (downloads === null || positive(downloads)) && cleanupPatternValid(f.name_pattern)
 }
 
 export function cleanupFormValid(f: CleanupPolicyForm): boolean {
@@ -124,7 +135,7 @@ export function cleanupPayload(f: CleanupPolicyForm): Record<string, unknown> {
     enabled: f.enabled,
     name_pattern: f.name_pattern,
     keep_last_n: f.type === 'keep-last-n' ? f.keep_count : null,
-    keep_since_days: f.type === 'keep-by-age' ? f.keep_days : null,
+    keep_since_days: f.type === 'keep-by-age' ? f.keep_days : f.type === 'keep-last-n' ? (f.combined_days ?? null) : null,
     keep_downloaded_since_days: downloadDays(f),
   }
 }
