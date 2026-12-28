@@ -2334,6 +2334,10 @@ func TestEngineWorkerPullsPeersAndCollectsTombstones(t *testing.T) {
 	a.put(t, "w2", "second")
 	engEventually(t, "w2 to be pulled", func() bool { _, ok := b.read(t, "w2"); return ok })
 
+	// The cursor is saved after the unit is imported: stopping in between would
+	// leave it for the next pull.
+	engEventually(t, "the cursor to be saved", func() bool { return b.peer(t, peer).CursorSeq == a.state(t).HeadSeq })
+
 	w.Stop()
 
 	got := b.peer(t, peer)
