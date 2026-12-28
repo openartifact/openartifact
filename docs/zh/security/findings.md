@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: f238b840aab62ba3705c42dcf4a8db5283b37a135832fedc2091e093bd1eab07 -->
+<!-- English source sha256: 604e371a29967dbf48156e10f37feb7749ab30c025041d5a865fa12e6d556a2b -->
 
 # 安全问题汇总
 

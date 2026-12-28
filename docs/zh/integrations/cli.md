@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 0814ba3039a36807acc9b547fd9c03ff6817d579c49a0b7331856b01614ece4b -->
+<!-- English source sha256: 31db3fd9a778acff742656e83f66433770102deb24e6f48399571065f8a9ca2c -->
 
 # CLI (`oa`)
 
@@ -115,7 +115,7 @@ CI 环境跳过登录:在 UI 里创建一个令牌并设置 `OA_SERVER` / `OA_TO
 | `auth` | `login [--server URL] [--username U] [--password-stdin]`、`logout`、`whoami`、`passwd [--password-stdin]`(stdin:当前密码,然后新密码,每行一个)、`token list`、`token create --name N [--kind access\|deploy] [--username U] [--password-stdin]`、`token revoke <id> [--username U] [--password-stdin]` |
 | `repo` | `list`、`create <name> --format FMT [--description D] [--public] [--trash-retention-days N] [--immutable-releases] [--sign-packages] [--allow-full-unpublish]`(`--format` 必填;错误会列出所有格式)、`show <name>`、`update <name> [--description D] [--public[=false]] [--trash-retention-days N\|default] [--immutable-releases[=false]] [--sign-packages[=false]] [--allow-full-unpublish[=false]] [--merge-proxy-versions[=false]] [--login-challenge[=false]]`(只发送你传入的旗标;`--sign-packages` 用于托管 rpm 仓库;`--allow-full-unpublish` 用于托管 npm 仓库;`--merge-proxy-versions` 用于组合仓库且仅管理员可用)、`delete <name> --confirm <name>`(见[删除仓库](#删除仓库))、`gc <name> [--dry-run] [--grace 24h] [--yes]`（见 [Docker 垃圾回收](#docker-垃圾回收)）、`packages <name>`、`members <name>`(组合仓库的成员仓库) |
 | `trash` | `list [--repo NAME] [--kind K]`、`restore <kind> <id> [--repo NAME]`、`purge <kind> <id> [--yes]`、`purge [--repo NAME] --all [--yes]`(见[回收站](#回收站)) |
-| `artifact` | `list <repo>`、`upload <repo> <file>`、`delete <repo> <id>`(除非仓库保留期为 0,否则移入[回收站](../operations/trash.md))、`dependents <repo> <id> [--version V] [--paths]`(Maven:[谁声明了对某个包的依赖](../formats/maven.md#dependents)) |
+| `artifact` | `list <repo>`、`upload <repo> <file>`、`delete <repo> <id>`(除非仓库保留期为 0,否则移入[回收站](../operations/trash.md))、`dependents <repo> <id> [--version V] [--paths]`(Maven:[谁声明了对某个包的依赖](../formats/maven.md#依赖方)) |
 | `search` | `[--repo R] [--fmt F] [--limit N] <query>`(默认 limit 50;旗标放在查询之前) |
 | `user` *管理员* | `list`、`create --username U --email E [--password-stdin] [--full-name N]`、`show <id>`、`update <id> [--email E] [--full-name N] [--disabled[=false]]`、`delete <id>` |
 | `group` *管理员* | `list`、`create <name> [--description D]`、`show <id>`、`delete <id>`、`members <id>`、`add-member <id> <user-id>`、`rm-member <id> <user-id>` |
