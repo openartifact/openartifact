@@ -85,7 +85,7 @@ describe('ArtifactSecurityTab opened from an image finding', () => {
 
     const back = new URL(w.get('[data-testid=sec-moved-finding]').attributes('href')!, 'http://localhost')
     expect(back.pathname).toBe('/security')
-    expect(Object.fromEntries(back.searchParams)).toEqual({ repo: 'oci', q: SCANNED })
+    expect(Object.fromEntries(back.searchParams)).toEqual({ repo: 'oci', q: SCANNED, tags: 'all' })
 
     // The current image is shown once the reader asks for it.
     await go(w.get('[data-testid=sec-moved-current]').attributes('href')!)

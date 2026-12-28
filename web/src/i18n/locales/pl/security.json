@@ -304,5 +304,16 @@
   "security.filter.cacheOnly": "Tylko metadane",
   "security.filter.cacheHide": "Ukryj tylko metadane",
   "security.metadataOnly.badge": "Tylko metadane",
-  "security.metadataOnly.title": "Proxy zapisało w pamięci podręcznej tylko metadane tej wersji (.pom, bez pliku jar). Wynik pochodzi z deskryptora: podatny kod mógł nigdy nie zostać pobrany."
+  "security.metadataOnly.title": "Proxy zapisało w pamięci podręcznej tylko metadane tej wersji (.pom, bez pliku jar). Wynik pochodzi z deskryptora: podatny kod mógł nigdy nie zostać pobrany.",
+  "security.filter.tags": "Tagi obrazów",
+  "security.filter.tagsTagged": "Ukryj obrazy bez tagu",
+  "security.filter.tagsAll": "Obrazy z tagiem i bez tagu",
+  "security.filter.tagsUntagged": "Tylko obrazy bez tagu",
+  "security.untagged.badge": "Bez tagu",
+  "security.untagged.title": "Żaden tag nie wskazuje na ten obraz. Nadal można go pobrać według skrótu (digest).",
+  "security.untagged.show": "Pokaż",
+  "security.untagged.hidden_one": "{n} wynik dla obrazów bez tagu jest ukryty i nie jest liczony.",
+  "security.untagged.hidden_other": "{n} wyniku dla obrazów bez tagu jest ukryte i nie jest liczone.",
+  "security.untagged.hidden_few": "{n} wyniki dla obrazów bez tagu są ukryte i nie są liczone.",
+  "security.untagged.hidden_many": "{n} wyników dla obrazów bez tagu jest ukrytych i nie jest liczonych."
 }

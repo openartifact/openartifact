@@ -298,5 +298,14 @@
   "security.filter.cacheOnly": "Nur Metadaten",
   "security.filter.cacheHide": "Nur-Metadaten ausblenden",
   "security.metadataOnly.badge": "Nur Metadaten",
-  "security.metadataOnly.title": "Der Proxy hat von dieser Version nur die Metadaten zwischengespeichert (eine .pom, kein Jar). Der Befund stammt aus dem Deskriptor: Der verwundbare Code wurde möglicherweise nie heruntergeladen."
+  "security.metadataOnly.title": "Der Proxy hat von dieser Version nur die Metadaten zwischengespeichert (eine .pom, kein Jar). Der Befund stammt aus dem Deskriptor: Der verwundbare Code wurde möglicherweise nie heruntergeladen.",
+  "security.filter.tags": "Image-Tags",
+  "security.filter.tagsTagged": "Images ohne Tag ausblenden",
+  "security.filter.tagsAll": "Images mit und ohne Tag",
+  "security.filter.tagsUntagged": "Nur Images ohne Tag",
+  "security.untagged.badge": "Ohne Tag",
+  "security.untagged.title": "Kein Tag zeigt auf dieses Image. Es kann weiterhin über seinen Digest abgerufen werden.",
+  "security.untagged.show": "Anzeigen",
+  "security.untagged.hidden_one": "{n} Befund zu Images ohne Tag ist ausgeblendet und nicht mitgezählt.",
+  "security.untagged.hidden_other": "{n} Befunde zu Images ohne Tag sind ausgeblendet und nicht mitgezählt."
 }

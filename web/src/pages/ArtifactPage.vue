@@ -27,7 +27,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </StateBlock>
       <StateBlock v-else-if="untaggedDigest" variant="empty" :title="t('artifact.untagged.title')" :hint="tp('artifact.untagged.hint', { digest: untaggedDigest, name: pkgName })" data-testid="image-untagged">
         <template #action>
-          <AppButton v-if="caps.maintain" :to="{ path: '/security', query: { repo: repoName, q: untaggedDigest } }" data-testid="untagged-finding">{{ t('artifact.security.moved.openFinding') }}</AppButton>
+          <AppButton v-if="caps.maintain" :to="{ path: '/security', query: { repo: repoName, q: untaggedDigest, tags: 'all' } }" data-testid="untagged-finding">{{ t('artifact.security.moved.openFinding') }}</AppButton>
           <AppButton variant="secondary" :to="`/repos/${encodeURIComponent(repoName)}`">{{ t('artifact.notFound.repo') }}</AppButton>
         </template>
       </StateBlock>

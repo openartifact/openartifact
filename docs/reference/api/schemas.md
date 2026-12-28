@@ -2239,6 +2239,7 @@ One stored scan result (a package version of one type) that reports something.
 | `status` | string | yes | `quarantined` when the result's quarantine flag is set; `suppressed` when every vulnerability has a `not_affected` or `fixed` VEX decision or an admin approved a license quarantine. One of: `open`, `quarantined`, `suppressed`. |
 | `title` | string | yes | One line: the worst vulnerability id, the licenses, the worst secret finding or the AI note. |
 | `type` | string | yes | One of: `vuln`, `license`, `secret`, `ai`. |
+| `untagged` | boolean | yes | True for a finding of a Docker image no tag points to, neither directly nor through a tagged multi-platform image. Always false for the other formats. |
 | `vex_status` | string | no | Least resolved VEX decision on the vulnerabilities of a vuln finding; absent when none applies. One of: `affected`, `under_investigation`, `fixed`, `not_affected`. |
 
 ### SecurityFindingCounts
@@ -2282,6 +2283,7 @@ One stored scan result (a package version of one type) that reports something.
 | `by_type.ai.medium` | integer | yes | - |
 | `by_type.ai.quarantined` | integer | yes | - |
 | `by_type.ai.total` | integer | yes | - |
+| `by_type.ai.untagged` | integer | yes | Findings of untagged Docker images, whatever the `untagged` filter is. |
 | `by_type.license` | object | yes | Findings of one type; the severities count by each finding's highest severity. |
 | `by_type.license.critical` | integer | yes | - |
 | `by_type.license.high` | integer | yes | - |
@@ -2289,6 +2291,7 @@ One stored scan result (a package version of one type) that reports something.
 | `by_type.license.medium` | integer | yes | - |
 | `by_type.license.quarantined` | integer | yes | - |
 | `by_type.license.total` | integer | yes | - |
+| `by_type.license.untagged` | integer | yes | Findings of untagged Docker images, whatever the `untagged` filter is. |
 | `by_type.secret` | object | yes | Findings of one type; the severities count by each finding's highest severity. |
 | `by_type.secret.critical` | integer | yes | - |
 | `by_type.secret.high` | integer | yes | - |
@@ -2296,6 +2299,7 @@ One stored scan result (a package version of one type) that reports something.
 | `by_type.secret.medium` | integer | yes | - |
 | `by_type.secret.quarantined` | integer | yes | - |
 | `by_type.secret.total` | integer | yes | - |
+| `by_type.secret.untagged` | integer | yes | Findings of untagged Docker images, whatever the `untagged` filter is. |
 | `by_type.vuln` | object | yes | Findings of one type; the severities count by each finding's highest severity. |
 | `by_type.vuln.critical` | integer | yes | - |
 | `by_type.vuln.high` | integer | yes | - |
@@ -2303,6 +2307,7 @@ One stored scan result (a package version of one type) that reports something.
 | `by_type.vuln.medium` | integer | yes | - |
 | `by_type.vuln.quarantined` | integer | yes | - |
 | `by_type.vuln.total` | integer | yes | - |
+| `by_type.vuln.untagged` | integer | yes | Findings of untagged Docker images, whatever the `untagged` filter is. |
 | `last_scan_at` | string (date-time) | yes | When the latest scan of the scope finished; null when none did. Nullable. |
 | `scanned_repositories` | integer | yes | Repositories that hold artifacts (group repositories excluded) with a completed scan of any type. |
 | `total_repositories` | integer | yes | Repositories of the scope that hold artifacts. |

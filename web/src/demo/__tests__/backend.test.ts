@@ -34,6 +34,16 @@ describe('createDemoBackend', () => {
     expect(backend.unhandled).toEqual([])
   })
 
+  it('applies the untagged filter to the findings list and the summary alike', async () => {
+    const backend = createDemoBackend()
+    const get = async (path: string) => (await backend.transport(path, { method: 'GET' })).json()
+    for (const untagged of ['true', 'false']) {
+      const { findings } = (await get(`/api/v1/security/findings?limit=200&untagged=${untagged}`)) as { findings: unknown[] }
+      const { by_type } = (await get(`/api/v1/security/findings/summary?untagged=${untagged}`)) as { by_type: Record<string, { total: number }> }
+      expect(Object.values(by_type).reduce((n, t) => n + t.total, 0)).toBe(findings.length)
+    }
+  })
+
   describe('permission targets', () => {
     type Assignment = { principal_type: string; principal_id: string; principal_name: string }
     const get = async (b: ReturnType<typeof createDemoBackend>, path: string) => (await (await b.transport(path, { method: 'GET' })).json()) as { data: never }

@@ -344,7 +344,7 @@ describe('ArtifactPage', () => {
       const { wrapper } = await mountAt(`/repos/oci/packages/oci/api?tab=security&digest=${SCANNED}`, true)
       expect(wrapper.get('[data-testid=image-untagged]').text()).toContain(SCANNED)
       const href = new URL(wrapper.get('[data-testid=untagged-finding]').attributes('href')!, 'http://localhost')
-      expect([href.pathname, href.searchParams.get('q')]).toEqual(['/security', SCANNED])
+      expect([href.pathname, href.searchParams.get('q'), href.searchParams.get('tags')]).toEqual(['/security', SCANNED, 'all'])
       wrapper.unmount()
     })
 

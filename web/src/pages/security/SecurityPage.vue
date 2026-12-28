@@ -39,6 +39,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
       <SecuritySummaryStrip class="mb-2" :summary="summary" :filters="filters" :error="summaryError" @select="applyStrip" />
 
+      <p v-if="hiddenUntagged > 0" class="mb-2 text-sm text-muted" data-testid="untagged-hidden">
+        {{ tpn('security.untagged.hidden', hiddenUntagged) }}
+        <button type="button" class="text-primary hover:underline max-md:min-h-11" data-testid="untagged-show" @click="list.setFilter('tags', 'all')">{{ t('security.untagged.show') }}</button>
+      </p>
+
       <ExploitFeedStatus class="mb-4" />
 
       <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -114,6 +119,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <option value="">{{ t('security.filter.cacheAny') }}</option>
           <option value="only">{{ t('security.filter.cacheOnly') }}</option>
           <option value="hide">{{ t('security.filter.cacheHide') }}</option>
+        </select>
+        <select
+          :value="filters.tags"
+          :aria-label="t('security.filter.tags')"
+          :class="SELECT"
+          data-testid="filter-tags"
+          @change="list.setFilter('tags', ($event.target as HTMLSelectElement).value as InboxFilters['tags'])"
+        >
+          <option value="tagged">{{ t('security.filter.tagsTagged') }}</option>
+          <option value="all">{{ t('security.filter.tagsAll') }}</option>
+          <option value="untagged">{{ t('security.filter.tagsUntagged') }}</option>
         </select>
         <label class="inline-flex h-9 items-center gap-2 rounded-lg border border-border-strong bg-surface px-3 text-sm text-foreground max-md:h-11">
           <input
@@ -193,6 +209,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 <VexStatusBadge :status="(row as FindingRow).vexStatus!" />
               </span>
               <MetadataOnlyBadge v-if="(row as FindingRow).metadataOnly" />
+              <UntaggedBadge v-if="(row as FindingRow).untagged" />
             </div>
           </div>
         </template>
@@ -281,6 +298,7 @@ import EpssBadge from '../../components/security/EpssBadge.vue'
 import ExploitFeedStatus from '../../components/security/ExploitFeedStatus.vue'
 import KevBadge from '../../components/security/KevBadge.vue'
 import MetadataOnlyBadge from '../../components/security/MetadataOnlyBadge.vue'
+import UntaggedBadge from '../../components/security/UntaggedBadge.vue'
 import FilterBar from '../../components/ui/FilterBar.vue'
 import ListTable, { type ListColumn } from '../../components/ui/ListTable.vue'
 import SegmentedControl from '../../components/ui/SegmentedControl.vue'
@@ -305,7 +323,7 @@ import {
   type InboxFilters,
 } from '../../lib/securityFindings'
 import { useSessionStore } from '../../stores/session'
-import { t, tDynamic, tp } from '../../i18n'
+import { t, tDynamic, tp, tpn } from '../../i18n'
 
 const SELECT =
   'h-9 rounded-lg border border-border-strong bg-surface px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary max-md:h-11'
@@ -313,7 +331,7 @@ const SELECT =
 const session = useSessionStore()
 const isAdmin = computed(() => session.isAdmin)
 const aiAvailable = useAiAvailable()
-const { list, filters, forbidden, summary, summaryError, health, vexLabels, allClear, neverScanned, applyStrip, refresh } =
+const { list, filters, forbidden, summary, summaryError, hiddenUntagged, health, vexLabels, allClear, neverScanned, applyStrip, refresh } =
   useSecurityInbox()
 
 const selected = ref<SecurityFinding | null>(null)
@@ -355,7 +373,7 @@ const blockState = computed<'never' | 'ai-off' | 'clear' | null>(() => {
 })
 
 function clearAll(): void {
-  list.setFilters({ severity: '', status: '', repo: '', q: '', kev: false, epss_min: '', priority: '', cache: '' })
+  list.setFilters({ severity: '', status: '', repo: '', q: '', kev: false, epss_min: '', priority: '', cache: '', tags: 'tagged' })
 }
 
 const linkOf = (row: FindingRow): string => findingLink(row.source)

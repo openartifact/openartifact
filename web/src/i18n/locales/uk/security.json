@@ -304,5 +304,16 @@
   "security.filter.cacheOnly": "Лише метадані",
   "security.filter.cacheHide": "Приховати лише метадані",
   "security.metadataOnly.badge": "Лише метадані",
-  "security.metadataOnly.title": "Проксі кешував лише метадані цієї версії (.pom, без jar). Знахідка походить із дескриптора: вразливий код, можливо, ніколи не завантажувався."
+  "security.metadataOnly.title": "Проксі кешував лише метадані цієї версії (.pom, без jar). Знахідка походить із дескриптора: вразливий код, можливо, ніколи не завантажувався.",
+  "security.filter.tags": "Теги образів",
+  "security.filter.tagsTagged": "Приховати образи без тегу",
+  "security.filter.tagsAll": "Образи з тегом і без тегу",
+  "security.filter.tagsUntagged": "Лише образи без тегу",
+  "security.untagged.badge": "Без тегу",
+  "security.untagged.title": "Жоден тег не вказує на цей образ. Його й далі можна отримати за дайджестом.",
+  "security.untagged.show": "Показати",
+  "security.untagged.hidden_one": "{n} знахідку образів без тегу приховано й не враховано.",
+  "security.untagged.hidden_other": "{n} знахідки образів без тегу приховано й не враховано.",
+  "security.untagged.hidden_few": "{n} знахідки образів без тегу приховано й не враховано.",
+  "security.untagged.hidden_many": "{n} знахідок образів без тегу приховано й не враховано."
 }

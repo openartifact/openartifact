@@ -95,7 +95,9 @@ SELECT p.kind, p.id, p.repository_id, p.repository_name, p.repository_format, p.
                  AND p.artifact_id ~ '^sha256:[0-9a-f]{64}$' THEN ''
             ELSE p.package_version END::text AS package_version,
        p.scanner, p.scan_status, p.critical, p.high, p.medium, p.low,
-       p.quarantined, p.status, p.vex_rank, p.severity_rank, p.kev_count, p.max_epss, p.metadata_only, p.sort_rank, p.scanned_at,
+       p.quarantined, p.status, p.vex_rank, p.severity_rank, p.kev_count, p.max_epss, p.metadata_only,
+       (p.repository_format = 'docker' AND docker_artifact_is_untagged(p.repository_id, p.artifact_id))::boolean AS untagged,
+       p.sort_rank, p.scanned_at,
        COALESCE((CASE p.kind
             WHEN 'vuln' THEN (SELECT v ->> 'id'
                               FROM vuln_results vr, jsonb_array_elements(vr.vulnerabilities) AS v
@@ -139,6 +141,8 @@ FROM (
       AND (sqlc.narg('kev')::boolean IS NULL OR (sr.kev_count > 0) = sqlc.narg('kev')::boolean)
       AND (sqlc.narg('epss_min')::float8 IS NULL OR sr.max_epss >= sqlc.narg('epss_min')::float8)
       AND (sqlc.narg('metadata_only')::boolean IS NULL OR sr.metadata_only = sqlc.narg('metadata_only')::boolean)
+      AND (sqlc.narg('untagged')::boolean IS NULL
+           OR (r.format = 'docker' AND docker_artifact_is_untagged(sr.repository_id, sr.artifact_id)) = sqlc.narg('untagged')::boolean)
       AND (sqlc.narg('priority_rank')::int IS NULL OR pk.priority_rank = sqlc.narg('priority_rank')::int)
       AND (sqlc.narg('q')::text IS NULL
            OR (sr.package_name || '@' || sr.package_version) ILIKE sqlc.narg('q')::text
@@ -180,17 +184,27 @@ LEFT JOIN LATERAL (
 ORDER BY p.sort_rank DESC, p.scanned_at DESC, p.id;
 
 -- name: SecurityFindingsSummary :many
--- Findings per type: total, by highest severity and quarantined.
+-- Findings per type: total, by highest severity and quarantined, narrowed by
+-- the untagged filter. The untagged column counts the findings of untagged
+-- images whatever that filter is.
 SELECT sr.kind,
-       count(*)::bigint AS total,
-       (count(*) FILTER (WHERE sr.severity_rank = 4))::bigint AS critical,
-       (count(*) FILTER (WHERE sr.severity_rank = 3))::bigint AS high,
-       (count(*) FILTER (WHERE sr.severity_rank = 2))::bigint AS medium,
-       (count(*) FILTER (WHERE sr.severity_rank = 1))::bigint AS low,
-       (count(*) FILTER (WHERE sr.quarantined))::bigint AS quarantined
+       (count(*) FILTER (WHERE c.counted))::bigint AS total,
+       (count(*) FILTER (WHERE c.counted AND sr.severity_rank = 4))::bigint AS critical,
+       (count(*) FILTER (WHERE c.counted AND sr.severity_rank = 3))::bigint AS high,
+       (count(*) FILTER (WHERE c.counted AND sr.severity_rank = 2))::bigint AS medium,
+       (count(*) FILTER (WHERE c.counted AND sr.severity_rank = 1))::bigint AS low,
+       (count(*) FILTER (WHERE c.counted AND sr.quarantined))::bigint AS quarantined,
+       (count(*) FILTER (WHERE u.untagged))::bigint AS untagged
 FROM security_results sr
 JOIN repositories r ON r.id = sr.repository_id
 JOIN projects pr ON pr.id = r.project_id
+CROSS JOIN LATERAL (
+    SELECT r.format = 'docker' AND docker_artifact_is_untagged(sr.repository_id, sr.artifact_id) AS untagged
+    OFFSET 0 -- evaluate the function once per row, not once per count
+) u
+CROSS JOIN LATERAL (
+    SELECT sqlc.narg('untagged')::boolean IS NULL OR u.untagged = sqlc.narg('untagged')::boolean AS counted
+) c
 WHERE sr.is_finding
   AND artifact_ref_is_live(sr.repository_id, sr.artifact_id)
   AND (@scope_all::boolean OR r.project_id = ANY(@scope_projects::uuid[]))

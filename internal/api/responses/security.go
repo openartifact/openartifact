@@ -49,8 +49,11 @@ type SecurityFindingResponse struct {
 	Priority string `json:"priority"`
 	// MetadataOnly is true for a vuln finding of a proxy package version cached
 	// as metadata files only (a Maven .pom), without the artifact itself.
-	MetadataOnly bool   `json:"metadata_only"`
-	ScannedAt    string `json:"scanned_at"`
+	MetadataOnly bool `json:"metadata_only"`
+	// Untagged is true for a finding of a docker image no tag points to,
+	// neither directly nor through a tagged multi-platform index.
+	Untagged  bool   `json:"untagged"`
+	ScannedAt string `json:"scanned_at"`
 }
 
 // SecurityFindingsResponse is one keyset page of findings.
@@ -70,6 +73,8 @@ type SecurityTypeSummaryResponse struct {
 	Medium      int `json:"medium"`
 	Low         int `json:"low"`
 	Quarantined int `json:"quarantined"`
+	// Untagged counts the findings of untagged images, whatever ?untagged is.
+	Untagged int `json:"untagged"`
 }
 
 // SecurityByTypeResponse holds the summary of every finding type.

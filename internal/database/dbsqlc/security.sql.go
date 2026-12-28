@@ -35,7 +35,7 @@ const listSecurityFindings = `-- name: ListSecurityFindings :many
 WITH q_candidates AS MATERIALIZED (
     SELECT array_agg(DISTINCT sr.artifact_id::uuid) AS ids
     FROM security_results sr
-    WHERE $14::text IS NOT NULL
+    WHERE $15::text IS NOT NULL
       AND sr.is_finding
       AND sr.package_name = sr.artifact_id
       AND sr.artifact_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -54,14 +54,14 @@ WITH q_candidates AS MATERIALIZED (
         SELECT t.repository_id, t.id, (CASE WHEN t.image = '' THEN r.name ELSE r.name || '/' || t.image END)::text, t.name::text
         FROM docker_tags t JOIN repositories r ON r.id = t.repository_id WHERE t.id IN (SELECT unnest(ids) FROM q_candidates)
     ) AS p
-    WHERE (p.name || '@' || p.version) ILIKE $14::text
+    WHERE (p.name || '@' || p.version) ILIKE $15::text
 ), q_image_match AS MATERIALIZED (
     SELECT i.repository_id, i.artifact_id
     FROM (
         SELECT DISTINCT sr.repository_id, sr.artifact_id, r.name AS repository_name
         FROM security_results sr
         JOIN repositories r ON r.id = sr.repository_id
-        WHERE $14::text IS NOT NULL
+        WHERE $15::text IS NOT NULL
           AND sr.is_finding
           AND r.format = 'docker'
           AND sr.package_name = sr.artifact_id
@@ -89,7 +89,7 @@ WITH q_candidates AS MATERIALIZED (
     -- NULL, so no match, when neither a tag nor a manifest has the digest.
     WHERE (CASE WHEN COALESCE(tag.image, manifest.image) = '' THEN i.repository_name
                 ELSE i.repository_name || '/' || COALESCE(tag.image, manifest.image) END
-           || '@' || COALESCE(tag.name, i.artifact_id)) ILIKE $14::text
+           || '@' || COALESCE(tag.name, i.artifact_id)) ILIKE $15::text
 )
 SELECT p.kind, p.id, p.repository_id, p.repository_name, p.repository_format, p.artifact_id,
        CASE WHEN docker_tag.package_name IS NOT NULL THEN docker_tag.package_name
@@ -103,7 +103,9 @@ SELECT p.kind, p.id, p.repository_id, p.repository_name, p.repository_format, p.
                  AND p.artifact_id ~ '^sha256:[0-9a-f]{64}$' THEN ''
             ELSE p.package_version END::text AS package_version,
        p.scanner, p.scan_status, p.critical, p.high, p.medium, p.low,
-       p.quarantined, p.status, p.vex_rank, p.severity_rank, p.kev_count, p.max_epss, p.metadata_only, p.sort_rank, p.scanned_at,
+       p.quarantined, p.status, p.vex_rank, p.severity_rank, p.kev_count, p.max_epss, p.metadata_only,
+       (p.repository_format = 'docker' AND docker_artifact_is_untagged(p.repository_id, p.artifact_id))::boolean AS untagged,
+       p.sort_rank, p.scanned_at,
        COALESCE((CASE p.kind
             WHEN 'vuln' THEN (SELECT v ->> 'id'
                               FROM vuln_results vr, jsonb_array_elements(vr.vulnerabilities) AS v
@@ -147,19 +149,21 @@ FROM (
       AND ($10::boolean IS NULL OR (sr.kev_count > 0) = $10::boolean)
       AND ($11::float8 IS NULL OR sr.max_epss >= $11::float8)
       AND ($12::boolean IS NULL OR sr.metadata_only = $12::boolean)
-      AND ($13::int IS NULL OR pk.priority_rank = $13::int)
-      AND ($14::text IS NULL
-           OR (sr.package_name || '@' || sr.package_version) ILIKE $14::text
-           OR r.name ILIKE $14::text
+      AND ($13::boolean IS NULL
+           OR (r.format = 'docker' AND docker_artifact_is_untagged(sr.repository_id, sr.artifact_id)) = $13::boolean)
+      AND ($14::int IS NULL OR pk.priority_rank = $14::int)
+      AND ($15::text IS NULL
+           OR (sr.package_name || '@' || sr.package_version) ILIKE $15::text
+           OR r.name ILIKE $15::text
            OR EXISTS (SELECT 1 FROM q_match m WHERE m.repository_id = sr.repository_id AND m.id::text = sr.artifact_id)
            OR EXISTS (SELECT 1 FROM q_image_match m WHERE m.repository_id = sr.repository_id AND m.artifact_id = sr.artifact_id))
-      AND (NOT $15::boolean
-           OR k.sort_rank < $16::int
-           OR (k.sort_rank = $16::int
-               AND (sr.scanned_at < $17::timestamptz
-                    OR (sr.scanned_at = $17::timestamptz AND sr.id > $18::uuid))))
+      AND (NOT $16::boolean
+           OR k.sort_rank < $17::int
+           OR (k.sort_rank = $17::int
+               AND (sr.scanned_at < $18::timestamptz
+                    OR (sr.scanned_at = $18::timestamptz AND sr.id > $19::uuid))))
     ORDER BY k.sort_rank DESC, sr.scanned_at DESC, sr.id
-    LIMIT $19::int
+    LIMIT $20::int
 ) p
 LEFT JOIN LATERAL (
     SELECT CASE WHEN t.image = '' THEN p.repository_name ELSE p.repository_name || '/' || t.image END AS package_name,
@@ -201,6 +205,7 @@ type ListSecurityFindingsParams struct {
 	Kev           *bool     `db:"kev" json:"kev"`
 	EpssMin       *float64  `db:"epss_min" json:"epss_min"`
 	MetadataOnly  *bool     `db:"metadata_only" json:"metadata_only"`
+	Untagged      *bool     `db:"untagged" json:"untagged"`
 	PriorityRank  *int32    `db:"priority_rank" json:"priority_rank"`
 	Q             *string   `db:"q" json:"q"`
 	HasCursor     bool      `db:"has_cursor" json:"has_cursor"`
@@ -232,6 +237,7 @@ type ListSecurityFindingsRow struct {
 	KevCount         int32     `db:"kev_count" json:"kev_count"`
 	MaxEpss          *float64  `db:"max_epss" json:"max_epss"`
 	MetadataOnly     bool      `db:"metadata_only" json:"metadata_only"`
+	Untagged         bool      `db:"untagged" json:"untagged"`
 	SortRank         int32     `db:"sort_rank" json:"sort_rank"`
 	ScannedAt        time.Time `db:"scanned_at" json:"scanned_at"`
 	Title            string    `db:"title" json:"title"`
@@ -275,6 +281,7 @@ func (q *Queries) ListSecurityFindings(ctx context.Context, arg ListSecurityFind
 		arg.Kev,
 		arg.EpssMin,
 		arg.MetadataOnly,
+		arg.Untagged,
 		arg.PriorityRank,
 		arg.Q,
 		arg.HasCursor,
@@ -312,6 +319,7 @@ func (q *Queries) ListSecurityFindings(ctx context.Context, arg ListSecurityFind
 			&i.KevCount,
 			&i.MaxEpss,
 			&i.MetadataOnly,
+			&i.Untagged,
 			&i.SortRank,
 			&i.ScannedAt,
 			&i.Title,
@@ -395,24 +403,33 @@ func (q *Queries) RepoSecuritySummary(ctx context.Context, arg RepoSecuritySumma
 
 const securityFindingsSummary = `-- name: SecurityFindingsSummary :many
 SELECT sr.kind,
-       count(*)::bigint AS total,
-       (count(*) FILTER (WHERE sr.severity_rank = 4))::bigint AS critical,
-       (count(*) FILTER (WHERE sr.severity_rank = 3))::bigint AS high,
-       (count(*) FILTER (WHERE sr.severity_rank = 2))::bigint AS medium,
-       (count(*) FILTER (WHERE sr.severity_rank = 1))::bigint AS low,
-       (count(*) FILTER (WHERE sr.quarantined))::bigint AS quarantined
+       (count(*) FILTER (WHERE c.counted))::bigint AS total,
+       (count(*) FILTER (WHERE c.counted AND sr.severity_rank = 4))::bigint AS critical,
+       (count(*) FILTER (WHERE c.counted AND sr.severity_rank = 3))::bigint AS high,
+       (count(*) FILTER (WHERE c.counted AND sr.severity_rank = 2))::bigint AS medium,
+       (count(*) FILTER (WHERE c.counted AND sr.severity_rank = 1))::bigint AS low,
+       (count(*) FILTER (WHERE c.counted AND sr.quarantined))::bigint AS quarantined,
+       (count(*) FILTER (WHERE u.untagged))::bigint AS untagged
 FROM security_results sr
 JOIN repositories r ON r.id = sr.repository_id
 JOIN projects pr ON pr.id = r.project_id
+CROSS JOIN LATERAL (
+    SELECT r.format = 'docker' AND docker_artifact_is_untagged(sr.repository_id, sr.artifact_id) AS untagged
+    OFFSET 0 -- evaluate the function once per row, not once per count
+) u
+CROSS JOIN LATERAL (
+    SELECT $1::boolean IS NULL OR u.untagged = $1::boolean AS counted
+) c
 WHERE sr.is_finding
   AND artifact_ref_is_live(sr.repository_id, sr.artifact_id)
-  AND ($1::boolean OR r.project_id = ANY($2::uuid[]))
-  AND ($3::text IS NULL OR r.name = $3::text)
-  AND ($4::text IS NULL OR pr.name = $4::text)
+  AND ($2::boolean OR r.project_id = ANY($3::uuid[]))
+  AND ($4::text IS NULL OR r.name = $4::text)
+  AND ($5::text IS NULL OR pr.name = $5::text)
 GROUP BY sr.kind
 `
 
 type SecurityFindingsSummaryParams struct {
+	Untagged      *bool    `db:"untagged" json:"untagged"`
 	ScopeAll      bool     `db:"scope_all" json:"scope_all"`
 	ScopeProjects []string `db:"scope_projects" json:"scope_projects"`
 	Repo          *string  `db:"repo" json:"repo"`
@@ -427,11 +444,15 @@ type SecurityFindingsSummaryRow struct {
 	Medium      int64  `db:"medium" json:"medium"`
 	Low         int64  `db:"low" json:"low"`
 	Quarantined int64  `db:"quarantined" json:"quarantined"`
+	Untagged    int64  `db:"untagged" json:"untagged"`
 }
 
-// Findings per type: total, by highest severity and quarantined.
+// Findings per type: total, by highest severity and quarantined, narrowed by
+// the untagged filter. The untagged column counts the findings of untagged
+// images whatever that filter is.
 func (q *Queries) SecurityFindingsSummary(ctx context.Context, arg SecurityFindingsSummaryParams) ([]SecurityFindingsSummaryRow, error) {
 	rows, err := q.db.Query(ctx, securityFindingsSummary,
+		arg.Untagged,
 		arg.ScopeAll,
 		arg.ScopeProjects,
 		arg.Repo,
@@ -452,6 +473,7 @@ func (q *Queries) SecurityFindingsSummary(ctx context.Context, arg SecurityFindi
 			&i.Medium,
 			&i.Low,
 			&i.Quarantined,
+			&i.Untagged,
 		); err != nil {
 			return nil, err
 		}

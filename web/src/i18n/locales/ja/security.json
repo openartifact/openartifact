@@ -295,5 +295,13 @@
   "security.filter.cacheOnly": "メタデータのみ",
   "security.filter.cacheHide": "メタデータのみを非表示",
   "security.metadataOnly.badge": "メタデータのみ",
-  "security.metadataOnly.title": "プロキシはこのバージョンのメタデータ(.pom、jar なし)だけをキャッシュしました。この検出はディスクリプタに基づくもので、脆弱なコードは一度もダウンロードされていない可能性があります。"
+  "security.metadataOnly.title": "プロキシはこのバージョンのメタデータ(.pom、jar なし)だけをキャッシュしました。この検出はディスクリプタに基づくもので、脆弱なコードは一度もダウンロードされていない可能性があります。",
+  "security.filter.tags": "イメージのタグ",
+  "security.filter.tagsTagged": "タグなしイメージを非表示",
+  "security.filter.tagsAll": "タグあり・タグなしのイメージ",
+  "security.filter.tagsUntagged": "タグなしイメージのみ",
+  "security.untagged.badge": "タグなし",
+  "security.untagged.title": "このイメージを指すタグはありません。ダイジェストで引き続き取得できます。",
+  "security.untagged.show": "表示する",
+  "security.untagged.hidden_other": "タグなしイメージの検出 {n} 件は非表示で、集計に含まれていません。"
 }

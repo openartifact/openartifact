@@ -67,6 +67,7 @@ A finding has these fields:
 - `title`, `scanner`, `status`, `quarantined`, `scanned_at`
 - `vex_status`, when set
 - `metadata_only`: `true` for a finding of a proxy version cached as metadata files only ([below](#metadata-only-versions-and-cache-origin)); always `false` for the other types
+- `untagged`: `true` for a finding of a Docker image no tag points to ([below](#untagged-images)); always `false` for the other formats
 
 Notes on the fields:
 
@@ -97,6 +98,14 @@ The `severity` filter is an exact match, unlike the `severity` filter of the [vu
 
 Add `metadata_only=true` to list only the findings of metadata-only versions, or `metadata_only=false` to leave them out. The same parameter works on the export and on `GET /api/v1/vuln/scans`. The inbox has a matching "Cache content" filter and shows a "Metadata only" badge.
 
+## Untagged images
+
+An image is untagged when no tag points to it: its last tag was pushed again or deleted, or it was pushed by digest only. It stays in the repository until [cleanup](../repositories/cleanup-and-quotas.md) removes it, and clients can still pull it by digest. Its findings stay listed and carry `untagged: true`. An image that still has another tag is not untagged, and the platform images of a multi-platform image count as tagged while a tag points to that multi-platform image.
+
+Add `untagged=false` to leave these findings out, or `untagged=true` to list only them. The parameter works on the list, the summary and the export. Without it the API returns both.
+
+The inbox leaves untagged images out of the list, the severity cards and the export by default, and so do the dashboard numbers. A line under the cards says how many findings are hidden. If you deploy images by digest, choose "Tagged and untagged images" in the "Image tags" filter: an image in use may have no tag. The inbox marks these findings with an "Untagged" badge.
+
 ## Metadata-only versions and cache origin
 
 The OSV re-match of a proxy repository works from the files the proxy has cached. A Maven proxy can hold a version as its `.pom` alone, for example when a build only resolves a parent POM or a BOM, or when the dependency resolver reads the descriptor and never fetches the jar. A finding of such a version comes from the descriptor: the vulnerable code may never have been downloaded. These findings carry `metadata_only: true` (a version with a jar, or any file besides the `.pom`, is `false`). The flag follows the cache: when the jar arrives, the next re-match clears it. Only Maven versions can be metadata-only today; a parent or BOM POM that has no jar at all is flagged too.
@@ -109,15 +118,15 @@ The origin is returned as `cache_origin` by `GET /api/v1/repositories/{name}/pac
 
 ## The summary
 
-`GET /api/v1/security/findings/summary` (optional `repo` and `project`) returns:
+`GET /api/v1/security/findings/summary` (optional `repo`, `project` and `untagged`) returns:
 
 ```json
 {
   "by_type": {
-    "vuln":    {"total": 9, "critical": 1, "high": 2, "medium": 3, "low": 3, "quarantined": 4},
-    "license": {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "quarantined": 0},
-    "secret":  {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "quarantined": 0},
-    "ai":      {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "quarantined": 0}
+    "vuln":    {"total": 9, "critical": 1, "high": 2, "medium": 3, "low": 3, "quarantined": 4, "untagged": 2},
+    "license": {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "quarantined": 0, "untagged": 0},
+    "secret":  {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "quarantined": 0, "untagged": 0},
+    "ai":      {"total": 0, "critical": 0, "high": 0, "medium": 0, "low": 0, "quarantined": 0, "untagged": 0}
   },
   "scanned_repositories": 5,
   "total_repositories": 7,
@@ -125,15 +134,15 @@ The origin is returned as `cache_origin` by `GET /api/v1/repositories/{name}/pac
 }
 ```
 
-Per type, `critical`, `high`, `medium` and `low` count findings by their worst severity, so they add up to `total`; `quarantined` counts the findings with the quarantine flag. Every type is present, also with zeros.
+Per type, `critical`, `high`, `medium` and `low` count findings by their worst severity, so they add up to `total`; `quarantined` counts the findings with the quarantine flag. `untagged` counts the findings of [untagged images](#untagged-images), also when the `untagged` filter leaves them out of the other numbers. Every type is present, also with zeros.
 
 `total_repositories` counts the repositories in the scope that hold artifacts; group repositories and empty ones are left out. A repository is **scanned** when at least one vulnerability, license, secret or AI scan of one of its artifacts completed (also partially); the others are **unscanned**. `last_scan_at` is when the last such scan finished, or `null`.
 
 ## Exporting
 
-`GET /api/v1/security/findings/export?format=csv|json|vex` takes the list's filters (`type`, `repo`, `project`, `severity`, `status`, `q`; `limit` and `cursor` are ignored) and the same scope. Responses are attachments. The default format is `json`; any other value is `400 validation_failed`.
+`GET /api/v1/security/findings/export?format=csv|json|vex` takes the list's filters (`type`, `repo`, `project`, `severity`, `status`, `q`, `metadata_only`, `untagged`, …; `limit` and `cursor` are ignored) and the same scope. Responses are attachments. The default format is `json`; any other value is `400 validation_failed`.
 
-- **csv** has one row per finding with the columns `type, repository, format, package_name, package_version, artifact_id, severity, critical, high, medium, low, title, scanner, status, quarantined, vex_status, scanned_at, id`, then `kev_count, max_epss, priority, metadata_only`. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`, so a spreadsheet does not evaluate it.
+- **csv** has one row per finding with the columns `type, repository, format, package_name, package_version, artifact_id, severity, critical, high, medium, low, title, scanner, status, quarantined, vex_status, scanned_at, id`, then `kev_count, max_epss, priority, metadata_only, untagged`. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is prefixed with `'`, so a spreadsheet does not evaluate it.
 - **json** is `{"findings": [...], "truncated": false}` with the list's finding objects.
 - **vex** is a CycloneDX VEX document of the **vulnerability** findings: the vulnerabilities of each selected artifact with their VEX decisions. The `type` filter is forced to `vuln`. The filters pick the artifacts, and each artifact's document holds all of its vulnerabilities. A package that appears in several repositories (the same package URL) is listed once.
 

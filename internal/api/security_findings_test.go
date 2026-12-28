@@ -456,7 +456,7 @@ func TestSecurityFindings_ExploitParamsReachTheQuery(t *testing.T) {
 	}{
 		{"", func(p models.FindingListParams) bool {
 			return p.Sort == "severity" && p.KEV == nil && p.EPSSMin == nil && p.PriorityRank == nil && p.MetadataOnly == nil &&
-				p.EPSSThreshold == exploit.DefaultEPSSThreshold
+				p.Untagged == nil && p.EPSSThreshold == exploit.DefaultEPSSThreshold
 		}},
 		{"sort=priority", func(p models.FindingListParams) bool { return p.Sort == "priority" }},
 		{"sort=severity", func(p models.FindingListParams) bool { return p.Sort == "severity" }},
@@ -465,6 +465,8 @@ func TestSecurityFindings_ExploitParamsReachTheQuery(t *testing.T) {
 		{"epss_min=0.5", func(p models.FindingListParams) bool { return p.EPSSMin != nil && *p.EPSSMin == half }},
 		{"metadata_only=true", func(p models.FindingListParams) bool { return p.MetadataOnly != nil && *p.MetadataOnly == tr }},
 		{"metadata_only=false", func(p models.FindingListParams) bool { return p.MetadataOnly != nil && *p.MetadataOnly == f }},
+		{"untagged=true", func(p models.FindingListParams) bool { return p.Untagged != nil && *p.Untagged == tr }},
+		{"untagged=false", func(p models.FindingListParams) bool { return p.Untagged != nil && *p.Untagged == f }},
 		{"priority=kev", func(p models.FindingListParams) bool { return p.PriorityRank != nil && *p.PriorityRank == kevRank }},
 		{"priority=low", func(p models.FindingListParams) bool { return p.PriorityRank != nil && *p.PriorityRank == lowRank }},
 	}
@@ -586,6 +588,7 @@ func TestSecurityFindings_InvalidParams(t *testing.T) {
 		"q=" + strings.Repeat("x", securityQueryMaxLen+1), "cursor=!!!",
 		"sort=newest", "sort=PRIORITY", "kev=maybe", "kev=1", "epss_min=abc", "epss_min=-0.1", "epss_min=1.5", "epss_min=NaN",
 		"priority=none", "priority=urgent", "priority=KEV", "metadata_only=maybe", "metadata_only=1",
+		"untagged=maybe", "untagged=1",
 	} {
 		for _, path := range []string{"/api/v1/security/findings", "/api/v1/security/findings/export"} {
 			t.Run(path+"?"+q[:min(len(q), 24)], func(t *testing.T) {
@@ -719,7 +722,7 @@ func TestSecurityFindings_ResponseShape(t *testing.T) {
 
 	wantKeys := []string{
 		"artifact_id", "counts", "format", "id", "kev_count", "max_epss", "metadata_only", "package_name", "package_version", "priority",
-		"quarantined", "repository", "scanned_at", "scanner", "severity", "status", "title", "type", "vex_status",
+		"quarantined", "repository", "scanned_at", "scanner", "severity", "status", "title", "type", "untagged", "vex_status",
 	}
 
 	keys := func(m map[string]any) []string {
@@ -840,12 +843,15 @@ func TestSecuritySummary_Response(t *testing.T) {
 func requireExploitColumns(t *testing.T, rows [][]string) {
 	t.Helper()
 
-	if h := securityCSVHeader(); !slices.Equal(h[len(h)-5:], []string{"id", "kev_count", "max_epss", "priority", "metadata_only"}) ||
+	if h := securityCSVHeader(); !slices.Equal(
+		h[len(h)-6:],
+		[]string{"id", "kev_count", "max_epss", "priority", "metadata_only", "untagged"},
+	) ||
 		slices.Index(h, "id") != 17 {
 		t.Fatalf("header = %v", h)
 	}
 
-	if got := rows[1][18:]; !slices.Equal(got, []string{"1", "0.5", "kev", "false"}) {
+	if got := rows[1][18:]; !slices.Equal(got, []string{"1", "0.5", "kev", "false", "false"}) {
 		t.Fatalf("exploit columns = %v", got)
 	}
 }

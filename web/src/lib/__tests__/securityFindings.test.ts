@@ -18,8 +18,8 @@ import {
 } from '../securityFindings'
 import type { SecurityFinding, SecuritySummary } from '../../api/security'
 
-const base: InboxFilters = { type: 'all', severity: '', status: '', repo: '', q: '', sort: 'severity', kev: false, epss_min: '', priority: '', cache: '' }
-const z = { total: 0, critical: 0, high: 0, medium: 0, low: 0, quarantined: 0 }
+const base: InboxFilters = { type: 'all', severity: '', status: '', repo: '', q: '', sort: 'severity', kev: false, epss_min: '', priority: '', cache: '', tags: 'tagged' }
+const z = { total: 0, critical: 0, high: 0, medium: 0, low: 0, quarantined: 0, untagged: 0 }
 const summary = {
   by_type: { vuln: { ...z, total: 5, critical: 2, high: 3 }, license: { ...z, total: 1, low: 1 }, secret: { ...z, total: 2, high: 2, quarantined: 1 }, ai: { ...z } },
   scanned_repositories: 1,
@@ -34,8 +34,15 @@ describe('securityFindings', () => {
     expect(toFindingFilters(base).metadata_only).toBeUndefined()
     expect(hasNarrowingFilters({ ...base, cache: 'hide' })).toBe(true)
   })
+  it('leaves out untagged images by default, which does not count as narrowing', () => {
+    expect(toFindingFilters(base).untagged).toBe(false)
+    expect(toFindingFilters({ ...base, tags: 'all' }).untagged).toBeUndefined()
+    expect(toFindingFilters({ ...base, tags: 'untagged' }).untagged).toBe(true)
+    expect(hasNarrowingFilters({ ...base, tags: 'all' })).toBe(false)
+    expect(hasNarrowingFilters({ ...base, tags: 'untagged' })).toBe(true)
+  })
   it('sends only the filters that are set; "all" means every type', () => {
-    expect(toFindingFilters(base)).toEqual({ type: undefined, repo: undefined, severity: undefined, status: undefined, q: undefined })
+    expect(toFindingFilters(base)).toEqual({ type: undefined, repo: undefined, severity: undefined, status: undefined, q: undefined, untagged: false })
     expect(toFindingFilters({ ...base, type: 'vuln', repo: 'r', q: ' x ' })).toMatchObject({ type: 'vuln', repo: 'r', q: 'x' })
   })
 
@@ -50,7 +57,7 @@ describe('securityFindings', () => {
   it('sends the exploitation filters and the priority order, never the default sort', () => {
     expect(toFindingFilters({ ...base, sort: 'priority', kev: true, epss_min: '0.1', priority: 'epss' })).toEqual({
       type: undefined, repo: undefined, severity: undefined, status: undefined, q: undefined,
-      sort: 'priority', kev: true, epss_min: 0.1, priority: 'epss',
+      sort: 'priority', kev: true, epss_min: 0.1, priority: 'epss', untagged: false,
     })
     const plain = toFindingFilters(base)
     expect(plain.sort).toBeUndefined()
@@ -73,7 +80,7 @@ describe('securityFindings', () => {
   })
 
   it('sums the summary over every type or reads one', () => {
-    expect(summaryTotals(summary, 'all')).toEqual({ total: 8, critical: 2, high: 5, medium: 0, low: 1, quarantined: 1 })
+    expect(summaryTotals(summary, 'all')).toEqual({ total: 8, critical: 2, high: 5, medium: 0, low: 1, quarantined: 1, untagged: 0 })
     expect(typeTotal(summary, 'secret')).toBe(2)
     expect(typeTotal(null, 'vuln')).toBeUndefined()
   })

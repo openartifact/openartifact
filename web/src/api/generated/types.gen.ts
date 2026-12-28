@@ -2720,6 +2720,10 @@ export type SecurityFinding = {
      * True when the package version is cached by a proxy repository as metadata files only (a Maven version with a .pom and no jar or other file): the finding was matched against a descriptor, and the vulnerable code may never have been downloaded. Always false for the other finding types.
      */
     metadata_only: boolean;
+    /**
+     * True for a finding of a Docker image no tag points to, neither directly nor through a tagged multi-platform image. Always false for the other formats.
+     */
+    untagged: boolean;
     scanned_at: string;
 };
 
@@ -2747,6 +2751,10 @@ export type SecuritySummary = {
             medium: number;
             low: number;
             quarantined: number;
+            /**
+             * Findings of untagged Docker images, whatever the `untagged` filter is.
+             */
+            untagged: number;
         };
         /**
          * Findings of one type; the severities count by each finding's highest severity.
@@ -2758,6 +2766,10 @@ export type SecuritySummary = {
             medium: number;
             low: number;
             quarantined: number;
+            /**
+             * Findings of untagged Docker images, whatever the `untagged` filter is.
+             */
+            untagged: number;
         };
         /**
          * Findings of one type; the severities count by each finding's highest severity.
@@ -2769,6 +2781,10 @@ export type SecuritySummary = {
             medium: number;
             low: number;
             quarantined: number;
+            /**
+             * Findings of untagged Docker images, whatever the `untagged` filter is.
+             */
+            untagged: number;
         };
         /**
          * Findings of one type; the severities count by each finding's highest severity.
@@ -2780,6 +2796,10 @@ export type SecuritySummary = {
             medium: number;
             low: number;
             quarantined: number;
+            /**
+             * Findings of untagged Docker images, whatever the `untagged` filter is.
+             */
+            untagged: number;
         };
     };
     /**
@@ -7217,6 +7237,10 @@ export type GetApiV1SecurityFindingsData = {
          */
         metadata_only?: boolean;
         /**
+         * `true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged.
+         */
+        untagged?: boolean;
+        /**
          * Only findings whose highest EPSS score (`max_epss`) is at least this value. Findings without a score, including every non-vulnerability finding, are dropped.
          */
         epss_min?: number;
@@ -7278,6 +7302,10 @@ export type GetApiV1SecurityFindingsSummaryData = {
          * Only the findings of the repositories of this project (by name).
          */
         project?: string;
+        /**
+         * `true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged. The `untagged` count of each type stays the same.
+         */
+        untagged?: boolean;
     };
     url: '/api/v1/security/findings/summary';
 };
@@ -7342,6 +7370,10 @@ export type GetApiV1SecurityFindingsExportData = {
          * `true`: only findings of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others.
          */
         metadata_only?: boolean;
+        /**
+         * `true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged.
+         */
+        untagged?: boolean;
         /**
          * Only findings whose highest EPSS score (`max_epss`) is at least this value. Findings without a score, including every non-vulnerability finding, are dropped.
          */

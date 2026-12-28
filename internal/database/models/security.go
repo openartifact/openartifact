@@ -51,6 +51,9 @@ type FindingFilter struct {
 	Scope   FindingScope
 	Repo    string
 	Project string
+	// Untagged, when set, keeps the findings that are (true) or are not (false)
+	// of an untagged image (see Finding.Untagged).
+	Untagged *bool
 }
 
 // FindingListParams selects one keyset page of findings. Empty filters match
@@ -133,6 +136,9 @@ type Finding struct {
 	// MetadataOnly marks a vuln finding of a proxy package version whose cache
 	// holds only metadata files (a Maven .pom), not the artifact.
 	MetadataOnly bool
+	// Untagged marks a finding of a docker image no tag points to, neither
+	// directly nor through a tagged multi-platform index.
+	Untagged bool
 	// SortRank is the rank the list was ordered by: SeverityRank, or the exploit
 	// rank (kev 6, epss 5) under FindingSortPriority.
 	SortRank int
@@ -174,6 +180,9 @@ type FindingTypeSummary struct {
 	Medium      int
 	Low         int
 	Quarantined int
+	// Untagged counts the findings of untagged images, whatever
+	// FindingFilter.Untagged is.
+	Untagged int
 }
 
 // FindingsSummary counts findings per type and how much of the scope was scanned.

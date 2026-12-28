@@ -44,7 +44,8 @@ export const getSecurityHealth = () => request<SecurityHealth>('/api/v1/security
 /** `GET /api/v1/security/findings/summary`. */
 export type FindingsSummary = SecuritySummary
 
-export const getFindingsSummary = () => request<FindingsSummary>('/api/v1/security/findings/summary')
+/** Without the untagged images, like the inbox the numbers link to. */
+export const getFindingsSummary = () => request<FindingsSummary>('/api/v1/security/findings/summary?untagged=false')
 
 /** One row of `GET /api/v1/tokens`. */
 export type TokenRow = UnifiedToken
