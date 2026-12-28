@@ -134,6 +134,8 @@ type RepositoryResponse struct {
 	RetainCachedFiles bool `json:"retain_cached_files"`
 	// SkipMetadataOnlyFindings (proxy only): no vulnerability finding for a package version whose cache holds only metadata files.
 	SkipMetadataOnlyFindings bool `json:"skip_metadata_only_findings"`
+	// NPMAuditUpstream (npm proxy only): "npm audit" is forwarded to the upstream while the OSV mirror has no npm data.
+	NPMAuditUpstream bool `json:"npm_audit_upstream"`
 	// Federated: the repository replicates with peer instances (hosted only).
 	Federated bool `json:"federated"`
 

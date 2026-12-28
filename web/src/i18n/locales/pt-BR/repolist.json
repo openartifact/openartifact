@@ -187,5 +187,6 @@
   "rl.ai.col.license": "Licença",
   "rl.ai.col.tags": "Tags",
   "rl.ai.col.updated": "Atualizada",
-  "rl.policies.skipMetadataOnly": "Achados somente de metadados ignorados"
+  "rl.policies.skipMetadataOnly": "Achados somente de metadados ignorados",
+  "rl.policies.npmAuditUpstream": "npm audit encaminhado"
 }

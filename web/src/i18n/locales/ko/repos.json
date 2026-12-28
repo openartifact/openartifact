@@ -397,6 +397,8 @@
   "repos.trust.reverify": "기존 증명 다시 검증",
   "repos.settings.skipMetadataOnlyFindings": "메타데이터 전용 결과 건너뛰기",
   "repos.settings.skipMetadataOnlyFindingsHint": "프록시가 jar 없이 .pom만 캐시한 버전에는 취약점 결과를 기록하지 않습니다. 해당 버전에 이미 기록된 결과는 닫힙니다.",
+  "repos.settings.npmAuditUpstream": "npm audit를 업스트림으로 전달",
+  "repos.settings.npmAuditUpstreamHint": "이 서버에 npm 보안 권고 데이터가 없는 동안 감사 대상 패키지의 이름과 버전을 업스트림 레지스트리로 보냅니다. 이 서버에 호스팅된 패키지 이름은 절대 보내지 않습니다.",
   "repos.proxy.title": "업스트림 포워드 프록시",
   "repos.proxy.mode": "업스트림 포워드 프록시",
   "repos.proxy.mode.inherit": "전역 설정 상속",

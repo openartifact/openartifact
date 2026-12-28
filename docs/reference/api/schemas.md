@@ -2042,6 +2042,7 @@ Counts only; no finding ids, titles or other details.
 | `min_age_hours` | integer | no | Proxy repositories only. A version the upstream published less than this many hours ago is hidden from the rendered metadata and its files are refused on download (403). Versions with an unknown publish time are not hidden. 0 disables the gate (default); max 87600. |
 | `name` | string | yes | Repository name (1-100 letters, digits, dots, hyphens or underscores; starts with a letter or digit) |
 | `negative_cache_ttl_seconds` | integer | no | Negative cache TTL in seconds |
+| `npm_audit_upstream` | boolean | no | npm proxy repositories only (400 validation_failed otherwise when true). When true, npm audit of this repository, or of a group through it, is forwarded to the upstream registry while the server has no npm advisory data. Names of packages hosted on this server are not sent, nor are scoped names the repository's curation blocks. |
 | `permissions` | object | no | The caller's effective repository-scoped permissions. Only present in the single-repository GET (`/api/v1/repository/{name}`); global administrators have every flag set. |
 | `permissions.admin` | boolean | yes | Allows configuring and deleting the repository and managing its cleanup policies and quota: global administrators and maintainers or owners of the repository's project. |
 | `permissions.delete` | boolean | yes | Allows the repository's trash tab (list and restore). |

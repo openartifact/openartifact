@@ -62,6 +62,12 @@ func AuditMiddleware(auditLogger *audit.Logger, trusted ...*TrustedProxies) func
 				return
 			}
 
+			// npm sends an audit on every install, and it changes nothing;
+			// only a refused one is worth a record.
+			if IsNPMAudit(r) && wrapped.Status() != http.StatusUnauthorized && wrapped.Status() != http.StatusForbidden {
+				return
+			}
+
 			action := routeToAction(r.Method, routeTemplate)
 			// An auth.* action asserts the thing happened (token created,
 			// password changed) and so does repository.deleted (a delete

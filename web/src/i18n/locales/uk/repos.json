@@ -409,6 +409,8 @@
   "repos.trust.reverify": "Перевірити наявні атестації знову",
   "repos.settings.skipMetadataOnlyFindings": "Пропускати знахідки лише для метаданих",
   "repos.settings.skipMetadataOnlyFindingsHint": "Для версії, яку проксі кешував лише як .pom без jar, знахідка вразливості не записується. Уже записані знахідки таких версій закриваються.",
+  "repos.settings.npmAuditUpstream": "Переспрямовувати npm audit до upstream",
+  "repos.settings.npmAuditUpstreamHint": "Поки на цьому сервері немає даних про вразливості npm, надсилати назви й версії пакетів з аудиту до upstream-реєстру. Назви пакетів, розміщених на цьому сервері, ніколи не надсилаються.",
   "repos.proxy.title": "Висхідний forward-проксі",
   "repos.proxy.mode": "Висхідний forward-проксі",
   "repos.proxy.mode.inherit": "Успадкувати глобальне налаштування",

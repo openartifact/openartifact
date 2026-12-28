@@ -704,6 +704,10 @@ export type Repository = {
      */
     allow_full_unpublish?: boolean;
     /**
+     * npm proxy repositories only (400 validation_failed otherwise when true). When true, npm audit of this repository, or of a group through it, is forwarded to the upstream registry while the server has no npm advisory data. Names of packages hosted on this server are not sent, nor are scoped names the repository's curation blocks.
+     */
+    npm_audit_upstream?: boolean;
+    /**
      * Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed.
      */
     honour_quay_expiry?: boolean;
@@ -5218,6 +5222,10 @@ export type PostApiV1RepositoriesData = {
          * Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions.
          */
         allow_full_unpublish?: boolean;
+        /**
+         * npm proxy repositories only (400 validation_failed otherwise when true). When true, npm audit of this repository, or of a group through it, is forwarded to the upstream registry while the server has no npm advisory data. Names of packages hosted on this server are not sent, nor are scoped names the repository's curation blocks.
+         */
+        npm_audit_upstream?: boolean;
         /**
          * Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed.
          */
@@ -12466,6 +12474,10 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
          */
         allow_full_unpublish?: boolean;
         /**
+         * npm proxy repositories only (400 validation_failed otherwise when true). When true, npm audit of this repository, or of a group through it, is forwarded to the upstream registry while the server has no npm advisory data. Names of packages hosted on this server are not sent, nor are scoped names the repository's curation blocks.
+         */
+        npm_audit_upstream?: boolean;
+        /**
          * Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed.
          */
         honour_quay_expiry?: boolean;
@@ -13798,6 +13810,10 @@ export type PatchApiV1RepositoryByNameData = {
          * Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions.
          */
         allow_full_unpublish?: boolean;
+        /**
+         * npm proxy repositories only (400 validation_failed otherwise when true). When true, npm audit of this repository, or of a group through it, is forwarded to the upstream registry while the server has no npm advisory data. Names of packages hosted on this server are not sent, nor are scoped names the repository's curation blocks.
+         */
+        npm_audit_upstream?: boolean;
         /**
          * Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed.
          */

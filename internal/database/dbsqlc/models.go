@@ -1306,6 +1306,8 @@ type Repository struct {
 	UpstreamUrls []string `db:"upstream_urls" json:"upstream_urls"`
 	// Groups only: answer an anonymous 404 with 401 when a member is not readable anonymously.
 	LoginChallenge bool `db:"login_challenge" json:"login_challenge"`
+	// npm proxy repositories only: npm audit is forwarded to the upstream registry while the OSV mirror has no npm data. Names of packages hosted on this server are not sent.
+	NpmAuditUpstream bool `db:"npm_audit_upstream" json:"npm_audit_upstream"`
 }
 
 type RepositoryAttestationAttach struct {

@@ -187,5 +187,6 @@
   "rl.ai.col.license": "Licenza",
   "rl.ai.col.tags": "Tag",
   "rl.ai.col.updated": "Aggiornata",
-  "rl.policies.skipMetadataOnly": "Risultati solo metadati ignorati"
+  "rl.policies.skipMetadataOnly": "Risultati solo metadati ignorati",
+  "rl.policies.npmAuditUpstream": "npm audit inoltrato"
 }

@@ -250,6 +250,21 @@ describe('RepoSettings: saving', () => {
     }
   })
 
+  it('sends npm_audit_upstream only for an npm proxy repository', async () => {
+    const calls = serve((c) => (c.method === 'PATCH' ? json(repo()) : undefined))
+    const npmProxy = repo({ format: 'npm', repo_type: 'proxy', upstream_url: 'https://registry.example.org', npm_audit_upstream: false })
+    const w = await mountSettings(npmProxy)
+    const label = w.findAll('[data-row="policies"] label').find((l) => l.text().includes('npm audit'))!
+    await label.find('input[type="checkbox"]').setValue(true)
+    await save(w)
+    expect(writes(calls)[0].body).toMatchObject({ npm_audit_upstream: true })
+
+    for (const other of [repo({ format: 'npm' }), repo({ format: 'maven', repo_type: 'proxy', upstream_url: 'https://repo.example.org/maven2' })]) {
+      const wo = await mountSettings(other)
+      expect(wo.text()).not.toContain('npm audit')
+    }
+  })
+
   it('maps the trash retention input: empty resets to the default (null), 0 and N are sent, text is refused', async () => {
     const calls = serve((c) => (c.method === 'PATCH' ? json(repo()) : undefined))
     const w = await mountSettings(repo({ trash_retention_days: 7 }))

@@ -401,6 +401,8 @@
   "repos.trust.reverify": "Vorhandene Attestierungen erneut verifizieren",
   "repos.settings.skipMetadataOnlyFindings": "Befunde nur zu Metadaten überspringen",
   "repos.settings.skipMetadataOnlyFindingsHint": "Für eine Version, die der Proxy nur als .pom ohne Jar zwischengespeichert hat, wird kein Schwachstellenbefund erfasst. Bereits erfasste Befunde solcher Versionen werden geschlossen.",
+  "repos.settings.npmAuditUpstream": "npm audit an den Upstream weiterleiten",
+  "repos.settings.npmAuditUpstreamHint": "Solange dieser Server keine npm-Schwachstellendaten hat, die Paketnamen und Versionen eines Audits an die Upstream-Registry senden. Namen von Paketen, die auf diesem Server gehostet sind, werden nie gesendet.",
   "repos.proxy.title": "Upstream-Forward-Proxy",
   "repos.proxy.mode": "Upstream-Forward-Proxy",
   "repos.proxy.mode.inherit": "Globale Einstellung übernehmen",

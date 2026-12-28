@@ -401,6 +401,8 @@
   "repos.trust.reverify": "Vérifier à nouveau les attestations existantes",
   "repos.settings.skipMetadataOnlyFindings": "Ignorer les constats sur métadonnées seules",
   "repos.settings.skipMetadataOnlyFindingsHint": "Aucun constat de vulnérabilité n'est enregistré pour une version que le proxy n'a mise en cache que sous forme de .pom, sans jar. Les constats déjà enregistrés pour ces versions sont clos.",
+  "repos.settings.npmAuditUpstream": "Transmettre npm audit à l’amont",
+  "repos.settings.npmAuditUpstreamHint": "Tant que ce serveur n’a pas de données d’avis npm, envoyer les noms et versions des paquets d’un audit au registre amont. Les noms des paquets hébergés sur ce serveur ne sont jamais envoyés.",
   "repos.proxy.title": "Proxy de transfert upstream",
   "repos.proxy.mode": "Proxy de transfert upstream",
   "repos.proxy.mode.inherit": "Hériter du paramètre global",

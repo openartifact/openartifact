@@ -195,5 +195,6 @@
   "rl.ai.col.license": "Ліцензія",
   "rl.ai.col.tags": "Теги",
   "rl.ai.col.updated": "Оновлено",
-  "rl.policies.skipMetadataOnly": "Знахідки лише для метаданих пропускаються"
+  "rl.policies.skipMetadataOnly": "Знахідки лише для метаданих пропускаються",
+  "rl.policies.npmAuditUpstream": "npm audit переспрямовується"
 }

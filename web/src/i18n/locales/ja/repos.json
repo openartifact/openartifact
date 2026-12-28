@@ -397,6 +397,8 @@
   "repos.trust.reverify": "既存のアテステーションを再検証",
   "repos.settings.skipMetadataOnlyFindings": "メタデータのみの検出をスキップ",
   "repos.settings.skipMetadataOnlyFindingsHint": "プロキシが .pom だけをキャッシュし jar がないバージョンについては、脆弱性の検出を記録しません。そのようなバージョンについて記録済みの検出はクローズされます。",
+  "repos.settings.npmAuditUpstream": "npm audit をアップストリームに転送",
+  "repos.settings.npmAuditUpstreamHint": "このサーバーに npm の脆弱性情報がない間は、監査対象のパッケージ名とバージョンをアップストリームレジストリに送信します。このサーバーでホストしているパッケージの名前は送信されません。",
   "repos.proxy.title": "アップストリーム用フォワードプロキシ",
   "repos.proxy.mode": "アップストリーム用フォワードプロキシ",
   "repos.proxy.mode.inherit": "グローバル設定を継承",

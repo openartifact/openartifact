@@ -46,6 +46,9 @@ type Repository struct {
 	// finding for a package version whose cache holds only metadata files (a
 	// Maven .pom without the artifact).
 	SkipMetadataOnlyFindings bool
+	// NPMAuditUpstream (npm proxy only) forwards "npm audit" to the upstream
+	// registry while the OSV mirror has no npm data.
+	NPMAuditUpstream bool
 	// UpstreamProxyMode is proxy only: "inherit" (the global settings),
 	// "direct", "proxy" (the process-wide HTTP(S)_PROXY) or "custom" (the
 	// repository's own forward proxy below).

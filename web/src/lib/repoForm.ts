@@ -47,6 +47,7 @@ export interface RepoForm {
   allowFullUnpublish: boolean
   retainCachedFiles: boolean
   skipMetadataOnlyFindings: boolean
+  npmAuditUpstream: boolean
   mergeProxyVersions: boolean
   loginChallenge: boolean
   federated: boolean
@@ -61,6 +62,11 @@ export function retainable(type: RepoType, format: string): boolean {
 /** Only a Maven proxy can cache a version as a descriptor (.pom) alone, so only there is a finding of one to skip. */
 export function metadataOnlyFindable(type: RepoType, format: string): boolean {
   return type === 'proxy' && format === 'maven'
+}
+
+/** Only an npm proxy has an upstream registry that answers `npm audit`. */
+export function auditForwardable(type: RepoType, format: string): boolean {
+  return type === 'proxy' && format === 'npm'
 }
 
 /** Only a hosted npm repository can lift the 72-hour unpublish limit. */
@@ -94,6 +100,7 @@ export function emptyRepoForm(overrides: Partial<RepoForm> = {}): RepoForm {
     allowFullUnpublish: false,
     retainCachedFiles: false,
     skipMetadataOnlyFindings: false,
+    npmAuditUpstream: false,
     mergeProxyVersions: false,
     loginChallenge: false,
     federated: false,
@@ -120,6 +127,7 @@ export function repoFormFrom(r: Repository): RepoForm {
     allowFullUnpublish: r.allow_full_unpublish ?? false,
     retainCachedFiles: r.retain_cached_files ?? false,
     skipMetadataOnlyFindings: r.skip_metadata_only_findings ?? false,
+    npmAuditUpstream: r.npm_audit_upstream ?? false,
     mergeProxyVersions: r.merge_proxy_versions ?? false,
     loginChallenge: r.login_challenge ?? false,
     federated: r.federated ?? false,
@@ -181,6 +189,7 @@ export function buildCreateBody(form: RepoForm, ctx: { isAdmin: boolean }): Crea
     ...(fullUnpublishable(form.type, form.format) && form.allowFullUnpublish ? { allow_full_unpublish: true } : {}),
     ...(retainable(form.type, form.format) && form.retainCachedFiles ? { retain_cached_files: true } : {}),
     ...(metadataOnlyFindable(form.type, form.format) && form.skipMetadataOnlyFindings ? { skip_metadata_only_findings: true } : {}),
+    ...(auditForwardable(form.type, form.format) && form.npmAuditUpstream ? { npm_audit_upstream: true } : {}),
     ...(form.type === 'group' && ctx.isAdmin && form.mergeProxyVersions ? { merge_proxy_versions: true } : {}),
     ...(form.type === 'group' && form.loginChallenge ? { login_challenge: true } : {}),
     ...(federationAvailable(form.type, form.format) && form.federated ? { federated: true } : {}),
@@ -227,6 +236,7 @@ export function buildUpdateBody(form: RepoForm, repo: Repository, ctx: { isAdmin
       : {}),
     ...(retainable(type, repo.format) ? { retain_cached_files: form.retainCachedFiles } : {}),
     ...(metadataOnlyFindable(type, repo.format) ? { skip_metadata_only_findings: form.skipMetadataOnlyFindings } : {}),
+    ...(auditForwardable(type, repo.format) ? { npm_audit_upstream: form.npmAuditUpstream } : {}),
     ...(type === 'group' && ctx.isAdmin ? { merge_proxy_versions: form.mergeProxyVersions } : {}),
     ...(type === 'group' && form.loginChallenge !== (repo.login_challenge ?? false) ? { login_challenge: form.loginChallenge } : {}),
     // '' clears the target.
@@ -270,6 +280,7 @@ export function policiesSummary(form: RepoForm): string {
   if (form.type === 'hosted' && form.format === 'rpm') parts.push(form.signPackages ? t('rl.policies.signed') : t('rl.policies.unsigned'))
   if (retainable(form.type, form.format) && form.retainCachedFiles) parts.push(t('rl.policies.retained'))
   if (metadataOnlyFindable(form.type, form.format) && form.skipMetadataOnlyFindings) parts.push(t('rl.policies.skipMetadataOnly'))
+  if (auditForwardable(form.type, form.format) && form.npmAuditUpstream) parts.push(t('rl.policies.npmAuditUpstream'))
   if (fullUnpublishable(form.type, form.format) && form.allowFullUnpublish) parts.push(t('rl.policies.fullUnpublish'))
   parts.push(form.immutableReleases ? t('rl.policies.immutable') : t('rl.policies.mutable'))
   if (federationAvailable(form.type, form.format) && form.federated) parts.push(t('rl.policies.federated'))
