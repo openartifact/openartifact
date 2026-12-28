@@ -40,7 +40,9 @@ func AddBatchVulnerabilities(
 	resp.Vulnerabilities = responses.VulnerabilitiesUnavailable
 
 	spec, _ := repotype.Lookup(repo.Format)
-	if mirror == nil || spec.OSVEcosystem == "" {
+	// A distribution package is affected in one release, which a query does not
+	// name: matching across releases would answer wrongly either way.
+	if mirror == nil || spec.OSVEcosystem == "" || spec.DistroScoped {
 		return nil
 	}
 

@@ -196,7 +196,7 @@ type Spec struct {
 	// cover (nix, terraform): a curation_mode other than off would promise a
 	// block nothing enforces, so the API refuses it.
 	NoCuration bool
-	// DistroScoped formats (deb, rpm) are only meaningful inside a distribution
+	// DistroScoped formats (deb, rpm, apk) are only meaningful inside a distribution
 	// release: scanners need it to match advisories.
 	DistroScoped bool
 }
@@ -212,7 +212,8 @@ var specs = [...]Spec{
 	},
 	{
 		Name: "apk", Mount: MountDispatcher, Uploads: apkUploads,
-		Proxy: true, Group: true, GeneratedGroupMetadata: true, Signing: SigningRSA, PURLType: "apk",
+		Proxy: true, Group: true, GeneratedGroupMetadata: true, Signing: SigningRSA,
+		PURLType: "apk", OSVEcosystem: "Alpine", GrypeScan: true, DistroScoped: true,
 	},
 	{
 		Name: "cargo", GroupDeploy: true, Uploads: cargoUploads,

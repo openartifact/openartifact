@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: b7b73d0d42f9fed624dd90223f52346c99c20d738d44814e8415a26a3e981bd7 -->
+<!-- English source sha256: ffac48685a31795c90da19cc113be2962dbf9a1dc85d4f8c7596be9cec1cf267 -->
 
 # 扫描、许可证与隔离
 
@@ -83,16 +83,29 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ### 生态系统与扫描器
 
-`osv` 接受 `cargo`、`composer`、`cran`、`deb`、`go`、`maven`、`npm`、`nuget`、`pub`、`pypi`、`rpm` 和 `rubygems`。`trivy` 和 `grype` 支持的更少:
+`osv` 接受 `apk`(Alpine)、`cargo`、`composer`、`cran`、`deb`、`go`、`maven`、`npm`、`nuget`、`pub`、`pypi`、`rpm` 和 `rubygems`。`trivy` 和 `grype` 支持的更少:
 
 | 扫描器 | 生态系统 |
 |---|---|
-| `trivy` | `cargo`、`composer`、`go`、`maven`、`npm`、`nuget`、`pub`、`pypi`、`rubygems`;Debian、Ubuntu、RHEL 和 Amazon Linux 发行版的 `deb` 和 `rpm` |
-| `grype` | `cargo`、`composer`、`go`、`maven`、`npm`、`nuget`、`pub`、`pypi`、`rubygems`;发行版已知时的 `deb` 和 `rpm` |
+| `trivy` | `cargo`、`composer`、`go`、`maven`、`npm`、`nuget`、`pub`、`pypi`、`rubygems`;Debian、Ubuntu、RHEL 和 Amazon Linux 发行版的 `deb` 和 `rpm`;Alpine 发行版的 `apk` |
+| `grype` | `cargo`、`composer`、`go`、`maven`、`npm`、`nuget`、`pub`、`pypi`、`rubygems`;发行版已知时的 `deb` 和 `rpm`;Alpine 发行版的 `apk` |
 
 发行版如何确定见 [Debian 与 RPM 软件包](#debian-与-rpm-软件包)。两个扫描器都只检查你指定的那一个软件包,不检查它的依赖。
 
 `osv` 只需要到 `api.osv.dev` 的出站 HTTPS,除非启用了[本地 OSV 镜像](osv-mirror.md)且其中已有数据。发布镜像不含 `trivy` 或 `grype`;见[扫描器设置](scanner-setup.md)。选择了未安装、或还没有数据库的扫描器的扫描会记录为失败,并带一条 `scan_error` 告诉你该怎么做。
+
+### Alpine 软件包
+
+Alpine 按发行版和源软件包发布安全公告,因此无论用哪个扫描器,扫描 `apk` 软件包都需要这两项:
+
+- **发行版**:`3.2` 到 `3.25`。容器镜像里是 Package URL 的 `distro` 限定符(`distro=3.20.3`、`distro=alpine-3.20.3`)。托管或代理的 `apk` 仓库里是路径的分支(`v3.20/main/x86_64` 中的 `v3.20`)。
+- **源软件包**:`libssl3` 这样的子包,其公告记在 `openssl` 名下。镜像里取自 `upstream` 或 `origin` 限定符(Trivy 的源软件包声明也会读取),托管仓库里取自软件包元数据,代理里取自该目录缓存的 `APKINDEX.tar.gz`。
+
+版本按 `apk` 的规则比较,包括 `-rN` 修订号。
+
+下列软件包不被扫描,也绝不算作干净:发行版未知或不在覆盖范围内(`edge`、`latest-stable`、比上面列表更新的发行版、其他名称的分支)、代理缓存的索引不再列出该文件,或它不是 Alpine 软件包(Wolfi 和 Chainguard 软件包有自己的公告,OpenArtifact 不读取)。镜像扫描里这些软件包计入 `scan_error`;单独扫描这样的软件包会失败并说明原因。软件包只与其自身发行版的公告匹配。
+
+手动扫描已存储的 `apk` 文件时,使用列表给出的 `artifact_id`、`package_name` 和 `package_version`(代理缓存的文件不列版本,请填文件名里的版本)。
 
 ### 利用信号
 
@@ -167,9 +180,10 @@ SBOM 的每个 Package URL 类型都会映射到一个生态系统:
 | `composer` | Packagist | 仅 OSV |
 | `deb` | Debian | `distro` 限定符或版本里的发行版标记为 `grype` 和 `trivy` 选定发行版;`osv` 按名称和版本匹配 |
 | `rpm` | RPM | `distro` 限定符,或发行版的 `.elN` / `.fcN` / `.amznN` 标记;`epoch` 限定符 |
-| `apk` 及其他所有类型 | 不扫描 | OpenArtifact 的扫描器都没有 Alpine 安全公告;导入有此能力的扫描器的结果(见下) |
+| `apk` | Alpine | `distro` 限定符选定发行版,`upstream` 或 `origin` 指明源软件包;[Wolfi、Chainguard、`edge`](#alpine-软件包)和未知发行版不扫描 |
+| 其他所有类型 | 不扫描 | 导入能覆盖它的扫描器的结果(见下) |
 
-未被扫描的组件绝不算作干净:扫描会在 `scan_error` 里列出它们(`not scanned (no scanner covers them): 12 apk, 3 none`,其中 `none` 是没有 Package URL 的组件)。当 SBOM 里没有任何软件包能被扫描时,扫描为 `failed`。镜像扫描在 20 分钟后超时。
+未被扫描的组件绝不算作干净:扫描会在 `scan_error` 里列出它们(`not scanned (no scanner covers them): 12 apk, 3 none`,此处为 Wolfi 软件包;其中 `none` 是没有 Package URL 的组件)。当 SBOM 里没有任何软件包能被扫描时,扫描为 `failed`。镜像扫描在 20 分钟后超时。
 
 ### 导入扫描结果
 

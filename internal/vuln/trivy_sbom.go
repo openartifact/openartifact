@@ -21,6 +21,7 @@ var trivyOSFamily = map[string]string{
 	"ubuntu": "ubuntu",
 	"rhel":   "redhat",
 	"amzn":   "amazon",
+	"alpine": "alpine",
 }
 
 // trivyOS returns the operating system name and version of a valid distro, and
@@ -70,12 +71,28 @@ func buildTrivySBOM(pkg Package) ([]byte, error) {
 		_, version = rpmEVR(pkg)
 	}
 
+	type property struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	}
+
 	type component struct {
-		BOMRef  string `json:"bom-ref"` //nolint:tagliatelle // CycloneDX spelling
-		Type    string `json:"type"`
-		Name    string `json:"name"`
-		Version string `json:"version"`
-		PURL    string `json:"purl,omitempty"`
+		BOMRef     string     `json:"bom-ref"` //nolint:tagliatelle // CycloneDX spelling
+		Type       string     `json:"type"`
+		Name       string     `json:"name"`
+		Version    string     `json:"version"`
+		PURL       string     `json:"purl,omitempty"`
+		Properties []property `json:"properties,omitempty"`
+	}
+
+	// Trivy matches an apk against the advisories of its source package, which
+	// it reads from these properties and not from the Package URL.
+	var props []property
+	if strings.EqualFold(pkg.Ecosystem, ecosystemAPK) {
+		props = []property{
+			{Name: "aquasecurity:trivy:SrcName", Value: alpineSource(pkg)},
+			{Name: "aquasecurity:trivy:SrcVersion", Value: pkg.Version},
+		}
 	}
 
 	return json.Marshal(map[string]any{
@@ -84,7 +101,7 @@ func buildTrivySBOM(pkg Package) ([]byte, error) {
 		"version":     1,
 		"components": []component{
 			{BOMRef: "os", Type: "operating-system", Name: osName, Version: osVersion},
-			{BOMRef: "pkg", Type: "library", Name: pkg.Name, Version: version, PURL: purl},
+			{BOMRef: "pkg", Type: "library", Name: pkg.Name, Version: version, PURL: purl, Properties: props},
 		},
 		"dependencies": []map[string]any{
 			{"ref": "os", "dependsOn": []string{"pkg"}},

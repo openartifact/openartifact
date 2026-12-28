@@ -444,7 +444,9 @@ func TestVersionAtLeast(t *testing.T) {
 		{"pypi", "1.0rc1", "1.0", false, true},
 		{"gem", "1.0.0.pre", "1.0.0", false, true},
 		{"nuget", "1.0.0-beta", "1.0.0", false, true},
-		{"apk", "1.0-r1", "1.0-r2", false, false},
+		{"apk", "1.0-r1", "1.0-r2", false, true},
+		{"apk", "1.0_p1-r0", "1.0-r2", true, true},
+		{"apk", "1.0_alpha1", "1.0", false, true},
 	}
 
 	for _, c := range cases {

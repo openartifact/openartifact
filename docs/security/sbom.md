@@ -102,7 +102,7 @@ A layer may be bare SPDX 2.x JSON, SPDX 3 JSON, SPDX tag-value or CycloneDX JSON
 
 Every ingested document is kept as written (without its envelope). An image holds one report per SBOM format and spec version, so an SPDX 2.3 and a CycloneDX 1.5 document sit side by side, and a newer document of the same format and version replaces the older; the packages of all reports are merged, without duplicates, when a scan or a gate reads them. Signatures and attestations that OpenArtifact indexes itself are not read as SBOMs.
 
-The components' Package URLs and licenses are what the scans use: see the [table of ecosystems](scanning.md#container-images). Components without a Package URL, and Alpine (`apk`) packages, are listed in the SBOM but not scanned.
+The components' Package URLs and licenses are what the scans use: see the [table of ecosystems](scanning.md#container-images). Components without a Package URL, and `apk` packages [whose Alpine release is unknown](scanning.md#alpine-packages), are listed in the SBOM but not scanned.
 
 On the page of an image version, the **SBOM** and **Security** tabs list the reports and scans of the version's manifest digest next to those of its file, and the security counts of the version include them. For a multi-platform image this is the digest of the image index the tag points at; the reports and scans of each platform's manifest stay under that manifest's digest.
 
