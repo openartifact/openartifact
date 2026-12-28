@@ -986,7 +986,7 @@ func (w *CleanupWorker) downloadedIDs(
 	}
 
 	rows, err := w.db.GetDB().QueryContext(ctx, t.sql().downloadedSince(t.docker),
-		policy.RepositoryID, ids, min(*policy.KeepDownloadedSinceDays, maxKeepSinceDays))
+		policy.RepositoryID, ids, min(*policy.KeepDownloadedSinceDays, maxKeepSinceDays), t.format)
 	if err != nil {
 		return nil, fmt.Errorf("query downloads: %w", err)
 	}

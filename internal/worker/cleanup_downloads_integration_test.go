@@ -358,8 +358,27 @@ func TestRestartDownloadTrackingProtectsEverything(t *testing.T) {
 
 	p := s.downloadPolicy(&models.CleanupPolicy{RepositoryID: repoID, KeepDownloadedSinceDays: new(30)})
 
-	if err := s.pg.RestartDownloadTracking(context.Background()); err != nil {
+	ctx := context.Background()
+
+	repo, err := s.pg.GetRepositoryByID(ctx, repoID)
+	if err != nil {
 		t.Fatal(err)
+	}
+
+	tbl, _ := cleanupTableFor(repo.Format)
+
+	selected, err := s.w.selectCandidates(ctx, p, tbl)
+	if err != nil || len(selected) != 1 {
+		t.Fatalf("selected %d rows, %v; want 1", len(selected), err)
+	}
+
+	if err := s.pg.RestartDownloadTracking(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// A run that had already selected its rows leaves them too.
+	if n, err := s.w.deleteInChunks(ctx, p, repo, tbl, selected, newCleanupRun()); err != nil || n != 0 {
+		t.Fatalf("deleteInChunks = %d, %v; want nothing removed", n, err)
 	}
 
 	if got := previewIDs(s.preview(p)); len(got) != 0 {

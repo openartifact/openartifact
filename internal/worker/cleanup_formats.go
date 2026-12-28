@@ -137,11 +137,14 @@ func (c candidateSQL) query(conds []string, since string) string {
 }
 
 // downloadedSince lists which of the rows $2 of repository $1 had their version
-// downloaded in the last $3 days. A run asks it again right before deleting,
-// since a download can reach the database after the rows were selected.
+// used in the last $3 days, with format $4. A run asks it again right before
+// deleting, since a download, or a restore or rebuild that restarts recording,
+// can reach the database after the rows were selected.
 func (c candidateSQL) downloadedSince(docker bool) string {
+	const started = "(SELECT started_at FROM download_tracking WHERE format = $4)"
+
 	if docker {
-		_, used := c.lastUse("NULL::timestamptz")
+		_, used := c.lastUse(started)
 
 		return `SELECT t.id::text FROM docker_tags t
 				WHERE t.repository_id = $1 AND t.id = ANY($2::uuid[])
@@ -152,7 +155,7 @@ func (c candidateSQL) downloadedSince(docker bool) string {
 				WHERE f.repository_id = $1 AND f.id = ANY($2::uuid[]) AND EXISTS (
 					SELECT 1 FROM package_files s
 					WHERE s.version_id = f.version_id AND s.deleted_at IS NULL
-					  AND GREATEST(s.last_downloaded_at, s.arrived_at) >= now() - make_interval(days => $3))`
+					  AND GREATEST(s.last_downloaded_at, s.arrived_at, ` + started + `) >= now() - make_interval(days => $3))`
 }
 
 // filesFrom and filesWhere select the package_files candidates: the live,
