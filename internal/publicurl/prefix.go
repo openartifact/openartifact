@@ -22,7 +22,8 @@ type prefixKey struct{}
 //   - A registry request /v2/<prefix>/<repo>/... has the prefix segments
 //     removed: a docker client always talks to /v2/ at the host root and keeps
 //     the prefix as the leading part of the image name
-//     (host/artifacts/repo/image).
+//     (host/artifacts/repo/image). Not on a host DockerHostMiddleware mapped,
+//     whose image names start at the root.
 //   - The prefix is stored on the context for UIPrefix and CookiePath, so the
 //     cookies the server sets are scoped to it and the browser never sends the
 //     session to other applications on the same host.
@@ -47,8 +48,10 @@ func PrefixMiddleware(prefix string) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			r = r.WithContext(context.WithValue(r.Context(), prefixKey{}, prefix))
 
+			_, mapped := MappedRepository(r.Context())
+
 			switch p := r.URL.Path; {
-			case strings.HasPrefix(p, "/v2"+decoded+"/"):
+			case !mapped && strings.HasPrefix(p, "/v2"+decoded+"/"):
 				r = withPath(r, "/v2", "/v2"+decoded, "/v2"+prefix)
 			case p == decoded:
 				r = withPath(r, "/", decoded, prefix)

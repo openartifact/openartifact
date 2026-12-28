@@ -597,7 +597,7 @@ func registryChallenge(w http.ResponseWriter, r *http.Request, clientBaseURL, ac
 	b.WriteString(auth.RegistryService)
 	b.WriteByte('"')
 
-	if need := registryScope(r.URL.Path, action); need != "" {
+	if need := registryScope(r.Context(), r.URL.Path, action); need != "" {
 		b.WriteString(`,scope="`)
 		b.WriteString(challengeParam(need))
 		b.WriteByte('"')
@@ -607,8 +607,9 @@ func registryChallenge(w http.ResponseWriter, r *http.Request, clientBaseURL, ac
 }
 
 // registryScope is the token scope (repository:<name>:<actions>) a request to
-// urlPath needs, "" for the ping.
-func registryScope(urlPath, action string) string {
+// urlPath needs, "" for the ping, naming the repository as the client did
+// (publicurl.ClientName).
+func registryScope(ctx context.Context, urlPath, action string) string {
 	rest := strings.TrimPrefix(urlPath, "/v2/")
 
 	if rest == "_catalog" {
@@ -629,7 +630,7 @@ func registryScope(urlPath, action string) string {
 		actions = "delete"
 	}
 
-	return "repository:" + name + ":" + actions
+	return "repository:" + publicurl.ClientName(ctx, name) + ":" + actions
 }
 
 // challengeParam escapes s for a quoted-string of a WWW-Authenticate challenge.

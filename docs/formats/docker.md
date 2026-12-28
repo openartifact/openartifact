@@ -198,6 +198,65 @@ A docker group serves manifests and blobs from the first readable member that ha
 - `HEAD` is answered like `GET` without the body.
 - Hosted members win a package name: when a readable hosted member holds a repository path, `tags/list`, manifests and blobs of that path come only from hosted members. See [hosted members win a package name](../repositories/hosted-proxy-group.md#hosted-members-win-a-package-name).
 
+## A repository on its own host name
+
+A repository can also be served at the root of a host name of its own, so that `team.example.com/app:1.0` means the image `app:1.0` of one repository. This is what a Docker daemon needs to use a proxy as a registry mirror, which can only name a host.
+
+Map host names to repositories in the [configuration](../getting-started/configuration.md#docker-registry-docker) and restart the server:
+
+```yaml
+docker:
+  hostnames:
+    dockerhub.artifacts.example.com: dockerhub   # a proxy of Docker Hub
+    team.artifacts.example.com: team-images      # a hosted repository
+```
+
+or `OPENARTIFACT_DOCKER_HOSTNAMES=dockerhub.artifacts.example.com=dockerhub,team.artifacts.example.com=team-images`.
+
+### Registry mirror
+
+```json
+{
+  "registry-mirrors": ["https://dockerhub.artifacts.example.com"]
+}
+```
+
+With this in `/etc/docker/daemon.json` (restart the daemon), `docker pull alpine` is served by the proxy. For podman and Buildah, in `/etc/containers/registries.conf`:
+
+```toml
+[[registry]]
+location = "docker.io"
+
+[[registry.mirror]]
+location = "dockerhub.artifacts.example.com"
+```
+
+- Docker uses `registry-mirrors` for Docker Hub images only, and does not send the mirror your `docker login`. The proxy must be readable anonymously.
+- A client that cannot use the mirror falls back to Docker Hub without an error. Check the server's logs to see that pulls arrive.
+
+### Log in and push
+
+```sh
+echo "<TOKEN>" | docker login team.artifacts.example.com -u <USERNAME> --password-stdin
+docker push team.artifacts.example.com/app:1.0
+docker pull team.artifacts.example.com/app:1.0
+```
+
+### DNS, TLS and reverse proxies
+
+- You provide DNS for each host name and a TLS certificate that covers it (one per name, or a wildcard). OpenArtifact issues neither.
+- A reverse proxy must forward the `Host` header the client sent, or send it in `X-Forwarded-Host` and be listed in `server.trustedProxies` (`OPENARTIFACT_TRUSTED_PROXIES`). `X-Forwarded-Host` from anyone else is ignored.
+- The token realm uses the host the client addressed, not `BASE_URL`. It is `https` when `BASE_URL` is, or when the request arrived over TLS or a trusted proxy says so.
+
+### What changes on such a host
+
+- Every image name is inside the mapped repository, also one that starts like another repository's name, and also the `from=` of a cross-repository mount. No other repository can be reached through `/v2/` there.
+- [Permissions](../security/rbac.md), token scopes, rate limits and audit are those of the same request by path.
+- Names in answers leave the repository out: the Bearer challenge's `scope`, `Location` and `Link` headers, the `name` of a tag list, and the catalog, which lists the images of that repository only.
+- An image pushed by path as `HOSTPORT/REPO:tag`, with no name after the repository, has no name on the mapped host.
+- Only `/v2/` changes. The web UI, `/api/` and `/repos/` answer on the mapped host as everywhere else, and the path form `HOSTPORT/REPO/image` keeps working.
+- A host mapped to a repository that does not exist, or is not a docker repository, serves no images: requests answer as they would by path (`401`, `403` or `404`). The server logs a warning about it at startup.
+
 ## Limits and behaviour
 
 - **Delete.** Deleting a tag removes only that tag. The manifest and its blobs stay until [garbage collection](#garbage-collection) removes them. Deleting a manifest by digest removes the manifest and every tag of that image that points to it, and frees the blob when nothing else references it. Deleting a blob (`DELETE /v2/<name>/blobs/<digest>`) removes it from the image in the URL only: the repository's blob record, its quota and its storage go only when no other image of the repository links the blob and no manifest references it, so a layer shared with another image keeps working there. A blob that a live manifest of the same image references is `409 DENIED`: delete the manifest first. A successful delete answers `202`, as do tag and manifest deletes.

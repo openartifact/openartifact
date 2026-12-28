@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 31f7f29d94f796710e130d8fc45509a7d7709d6d950289584529355f9dfcfc0e -->
+<!-- English source sha256: 5f19c3a2bee60ab851a8ffcf670d9eb9d87e78b512021df13e6161adc4f1134a -->
 
 # Docker / OCI
 
@@ -201,6 +201,65 @@ Docker 组合仓库从第一个持有内容且可读取的成员提供 manifest 
 - `tags/list` 在可读取的成员之间合并：排序、去重，并用 `n` 和 `last` 分页。组合仓库会跟随成员的 `Link: rel="next"` 页面，直到列表完整。无法读到结尾的成员会让应答带上 `Cache-Control: no-store`。
 - `HEAD` 的应答与 `GET` 相同，只是没有请求体。
 - 托管成员优先赢得软件包名：当某个可读取的托管成员持有一个仓库路径时，该路径的 `tags/list`、manifest 和 blob 只来自托管成员。见[托管成员优先赢得软件包名](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
+
+## 独立主机名上的仓库
+
+仓库也可以在它自己的主机名根路径上提供服务,这样 `team.example.com/app:1.0` 就表示某个仓库中的镜像 `app:1.0`。要让 Docker 守护进程把代理仓库用作镜像加速(registry mirror),就需要这样做,因为它只能指定主机。
+
+在[配置](../getting-started/configuration.md#docker-注册表docker)中把主机名映射到仓库,然后重启服务器:
+
+```yaml
+docker:
+  hostnames:
+    dockerhub.artifacts.example.com: dockerhub   # a proxy of Docker Hub
+    team.artifacts.example.com: team-images      # a hosted repository
+```
+
+或者 `OPENARTIFACT_DOCKER_HOSTNAMES=dockerhub.artifacts.example.com=dockerhub,team.artifacts.example.com=team-images`。
+
+### 镜像加速(registry mirror)
+
+```json
+{
+  "registry-mirrors": ["https://dockerhub.artifacts.example.com"]
+}
+```
+
+把它写入 `/etc/docker/daemon.json`(并重启守护进程)后,`docker pull alpine` 由代理仓库提供。对于 podman 和 Buildah,写在 `/etc/containers/registries.conf` 中:
+
+```toml
+[[registry]]
+location = "docker.io"
+
+[[registry.mirror]]
+location = "dockerhub.artifacts.example.com"
+```
+
+- Docker 只对 Docker Hub 镜像使用 `registry-mirrors`,并且不会把你的 `docker login` 凭据发给镜像加速端。代理仓库必须允许匿名读取。
+- 无法使用镜像加速端的客户端会回退到 Docker Hub,并且不报错。请查看服务器日志,确认拉取请求确实到达了。
+
+### 登录与推送
+
+```sh
+echo "<TOKEN>" | docker login team.artifacts.example.com -u <USERNAME> --password-stdin
+docker push team.artifacts.example.com/app:1.0
+docker pull team.artifacts.example.com/app:1.0
+```
+
+### DNS、TLS 与反向代理
+
+- 每个主机名的 DNS 记录和覆盖它的 TLS 证书(每个名称一张,或使用通配符证书)由你提供。OpenArtifact 不负责签发。
+- 反向代理必须转发客户端发送的 `Host` 头,或者用 `X-Forwarded-Host` 传递它,并且该代理要列在 `server.trustedProxies`(`OPENARTIFACT_TRUSTED_PROXIES`)中。来自其他来源的 `X-Forwarded-Host` 会被忽略。
+- 令牌 realm 使用客户端访问的主机,而不是 `BASE_URL`。当 `BASE_URL` 是 `https`,或请求经由 TLS 到达,或受信任的代理如此声明时,它是 `https`。
+
+### 这类主机上有何不同
+
+- 每个镜像名都位于映射的仓库之内,即使它以另一个仓库的名称开头,跨仓库挂载的 `from=` 也一样。在这里无法通过 `/v2/` 访问任何其他仓库。
+- [权限](../security/rbac.md)、令牌 scope、速率限制和审计与按路径发出的同一请求相同。
+- 响应中的名称不带仓库名:Bearer 质询的 `scope`、`Location` 和 `Link` 头、标签列表的 `name`,以及只列出该仓库镜像的 catalog。
+- 按路径以 `HOSTPORT/REPO:tag` 推送、仓库名之后没有其他名称的镜像,在映射主机上没有对应的名称。
+- 只有 `/v2/` 有变化。Web UI、`/api/` 和 `/repos/` 在映射主机上与其他地方一样响应,路径形式 `HOSTPORT/REPO/image` 继续可用。
+- 映射到不存在的仓库或非 docker 仓库的主机不提供任何镜像:请求的响应与按路径访问时相同(`401`、`403` 或 `404`)。服务器启动时会对此记录一条警告。
 
 ## 限制与行为
 

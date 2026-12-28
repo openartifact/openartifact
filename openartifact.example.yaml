@@ -242,6 +242,16 @@ projects:
   # admins create projects. A value saved by an admin in the UI takes precedence.
   selfCreate: false
 
+docker:
+  # Serve a docker repository at the root of its own host name: on
+  # dockerhub.example.com, /v2/library/alpine is /v2/<repository>/library/alpine.
+  # Names are lower case, without scheme, port or path, and not the host of
+  # BASE_URL. DNS and a TLS certificate for each are yours to set up.
+  # Env: OPENARTIFACT_DOCKER_HOSTNAMES="host=repository,host=repository".
+  # See docs/formats/docker.md.
+  # hostnames:
+  #   dockerhub.artifacts.example.com: dockerhub
+
 ai:
   enabled: false
   autoAnalyze: false   # analyse every upload automatically; off = only on request (UI/API/MCP)
