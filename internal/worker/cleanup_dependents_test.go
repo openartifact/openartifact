@@ -22,7 +22,7 @@ func TestDockerCleanupQueriesAreWellFormed(t *testing.T) {
 	}
 
 	queries := map[string]string{
-		"candidates": table.sql().query([]string{"NOT prot", "rk > $2"}),
+		"candidates": table.sql().query([]string{"NOT prot", "rk > $2"}, ""),
 		"orphans":    orphanDependentsSQL(),
 	}
 

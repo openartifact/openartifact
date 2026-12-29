@@ -311,5 +311,14 @@
   "artifact.cacheOrigin.lastDownloaded": "最終ダウンロード",
   "artifact.cacheOrigin.actor.token": "{name}(トークン {id})",
   "artifact.cacheOrigin.actor.anonymous": "匿名",
-  "artifact.cacheOrigin.actor.system": "システム(リクエストなし)"
+  "artifact.cacheOrigin.actor.system": "システム(リクエストなし)",
+  "artifact.cacheRemove.file": "キャッシュ済みファイルを削除",
+  "artifact.cacheRemove.version": "キャッシュ済みバージョンを削除",
+  "artifact.cacheRemove.fileTitle": "{name} をキャッシュから削除しますか？",
+  "artifact.cacheRemove.versionTitle": "{name} {version} のキャッシュ済みファイルをすべて削除しますか？",
+  "artifact.cacheRemove.description": "次のリクエストでアップストリームから再取得されます。キャッシュ済みのインデックスとメタデータは残ります。",
+  "artifact.cacheRemove.confirm": "削除",
+  "artifact.cacheRemove.busy": "削除中…",
+  "artifact.cacheRemove.failed": "キャッシュからの削除に失敗しました",
+  "artifact.cacheRemove.done_other": "キャッシュ済みファイルを {n} 件削除しました"
 }

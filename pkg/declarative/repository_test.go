@@ -122,10 +122,24 @@ func repoListFixture() map[string]any {
 			"created_at": "2026-01-01T00:00:00Z",
 		},
 		map[string]any{
-			"id": "id-px", "name": "npm-proxy", "format": "npm", "description": nil, "public": false,
-			"repo_type": "proxy", "project": "platform", "presign_downloads": nil, "trash_retention_days": nil,
-			"upstream_url": "https://registry.npmjs.org", "upstream_username": "bot", "upstream_proxy_mode": "inherit",
-			"cache_ttl_seconds": 3600, "negative_cache_ttl_seconds": 60, "max_stale_seconds": 0, "min_age_hours": 0,
+			"id":                         "id-px",
+			"name":                       "npm-proxy",
+			"format":                     "npm",
+			"description":                nil,
+			"public":                     false,
+			"repo_type":                  "proxy",
+			"project":                    "platform",
+			"presign_downloads":          nil,
+			"trash_retention_days":       nil,
+			"upstream_url":               "https://registry.npmjs.org",
+			"upstream_username":          "bot",
+			"upstream_proxy_mode":        "inherit",
+			"cache_max_age_days":         nil,
+			"cache_max_idle_days":        nil,
+			"cache_ttl_seconds":          3600,
+			"negative_cache_ttl_seconds": 60,
+			"max_stale_seconds":          0,
+			"min_age_hours":              0,
 		},
 		map[string]any{
 			"id":                   "id-grp",
@@ -141,12 +155,27 @@ func repoListFixture() map[string]any {
 			"cache_ttl_seconds":    3600,
 		},
 		map[string]any{
-			"id": "id-cp", "name": "npm-custom", "format": "npm", "description": "", "public": false,
-			"repo_type": "proxy", "project": "platform", "presign_downloads": nil, "trash_retention_days": nil,
-			"upstream_url": "https://registry.npmjs.org", "upstream_username": "",
-			"upstream_proxy_mode": "custom", "upstream_proxy_url": "http://proxy.corp.example:3128",
-			"upstream_proxy_username": "svc", "upstream_proxy_password_set": true,
-			"cache_ttl_seconds": 3600, "negative_cache_ttl_seconds": 60, "max_stale_seconds": 0, "min_age_hours": 0,
+			"id":                          "id-cp",
+			"name":                        "npm-custom",
+			"format":                      "npm",
+			"description":                 "",
+			"public":                      false,
+			"repo_type":                   "proxy",
+			"project":                     "platform",
+			"presign_downloads":           nil,
+			"trash_retention_days":        nil,
+			"upstream_url":                "https://registry.npmjs.org",
+			"upstream_username":           "",
+			"upstream_proxy_mode":         "custom",
+			"upstream_proxy_url":          "http://proxy.corp.example:3128",
+			"upstream_proxy_username":     "svc",
+			"upstream_proxy_password_set": true,
+			"cache_max_age_days":          nil,
+			"cache_max_idle_days":         nil,
+			"cache_ttl_seconds":           3600,
+			"negative_cache_ttl_seconds":  60,
+			"max_stale_seconds":           0,
+			"min_age_hours":               0,
 		},
 	}}
 }
@@ -225,13 +254,29 @@ func TestRepositoryList(t *testing.T) {
 		{
 			key: "npm-proxy", id: "id-px",
 			want: map[string]any{
-				"format": "npm", "repo_type": "proxy", "description": "", "public": false,
-				"project": "platform", "presign_downloads": nil, "trash_retention_days": nil,
-				"immutable_releases": false, "skip_metadata_only_findings": false, "npm_audit_upstream": false,
-				"upstream_url": "https://registry.npmjs.org", "upstream_username": "bot", "upstream_proxy_mode": "inherit",
-				"cache_ttl_seconds": 3600.0, "negative_cache_ttl_seconds": 60.0, "max_stale_seconds": 0.0, "min_age_hours": 0.0,
-				"curation_mode": "off", "curation_rules": []any{},
-				"quota": zeroQuota, "cleanup_policies": []any{},
+				"format":                      "npm",
+				"repo_type":                   "proxy",
+				"description":                 "",
+				"public":                      false,
+				"project":                     "platform",
+				"presign_downloads":           nil,
+				"trash_retention_days":        nil,
+				"immutable_releases":          false,
+				"skip_metadata_only_findings": false,
+				"npm_audit_upstream":          false,
+				"upstream_url":                "https://registry.npmjs.org",
+				"upstream_username":           "bot",
+				"upstream_proxy_mode":         "inherit",
+				"cache_max_age_days":          nil,
+				"cache_max_idle_days":         nil,
+				"cache_ttl_seconds":           3600.0,
+				"negative_cache_ttl_seconds":  60.0,
+				"max_stale_seconds":           0.0,
+				"min_age_hours":               0.0,
+				"curation_mode":               "off",
+				"curation_rules":              []any{},
+				"quota":                       zeroQuota,
+				"cleanup_policies":            []any{},
 			},
 		},
 		{
@@ -247,15 +292,31 @@ func TestRepositoryList(t *testing.T) {
 		{
 			key: "npm-custom", id: "id-cp",
 			want: map[string]any{
-				"format": "npm", "repo_type": "proxy", "description": "", "public": false,
-				"project": "platform", "presign_downloads": nil, "trash_retention_days": nil,
-				"immutable_releases": false, "skip_metadata_only_findings": false, "npm_audit_upstream": false,
-				"upstream_url": "https://registry.npmjs.org", "upstream_username": "",
-				"upstream_proxy_mode": "custom", "upstream_proxy_url": "http://proxy.corp.example:3128",
-				"upstream_proxy_username": "svc",
-				"cache_ttl_seconds":       3600.0, "negative_cache_ttl_seconds": 60.0, "max_stale_seconds": 0.0, "min_age_hours": 0.0,
-				"curation_mode": "off", "curation_rules": []any{},
-				"quota": zeroQuota, "cleanup_policies": []any{},
+				"format":                      "npm",
+				"repo_type":                   "proxy",
+				"description":                 "",
+				"public":                      false,
+				"project":                     "platform",
+				"presign_downloads":           nil,
+				"trash_retention_days":        nil,
+				"immutable_releases":          false,
+				"skip_metadata_only_findings": false,
+				"npm_audit_upstream":          false,
+				"upstream_url":                "https://registry.npmjs.org",
+				"upstream_username":           "",
+				"upstream_proxy_mode":         "custom",
+				"upstream_proxy_url":          "http://proxy.corp.example:3128",
+				"upstream_proxy_username":     "svc",
+				"cache_max_age_days":          nil,
+				"cache_max_idle_days":         nil,
+				"cache_ttl_seconds":           3600.0,
+				"negative_cache_ttl_seconds":  60.0,
+				"max_stale_seconds":           0.0,
+				"min_age_hours":               0.0,
+				"curation_mode":               "off",
+				"curation_rules":              []any{},
+				"quota":                       zeroQuota,
+				"cleanup_policies":            []any{},
 			},
 		},
 	}
@@ -602,7 +663,7 @@ func TestRepositoryCreateFollowUpFailureKeepsIDAndAPIError(t *testing.T) {
 func repoPoliciesFixture() map[string]any {
 	return map[string]any{"policies": []any{
 		map[string]any{
-			"id": "p1", "name": "keep-10", "enabled": true, "keep_last_n": 10, "keep_since_days": nil,
+			"keep_downloaded_since_days": 90, "id": "p1", "name": "keep-10", "enabled": true, "keep_last_n": 10, "keep_since_days": nil,
 			"name_pattern": "", "schedule_cron": "0 2 * * *",
 		},
 		map[string]any{
@@ -660,8 +721,9 @@ func TestRepositoryUpdateSendsOnlyChanges(t *testing.T) {
 		{
 			name: "cleanup policies reconcile by name",
 			spec: map[string]any{"cleanup_policies": []any{
-				map[string]any{"name": "keep-10", "enabled": true, "keep_last_n": 20.0},
-				map[string]any{"name": "new", "enabled": true, "keep_since_days": 30.0},
+				// The unchanged download rule is read back, so it is not patched.
+				map[string]any{"name": "keep-10", "enabled": true, "keep_last_n": 20.0, "keep_downloaded_since_days": 90.0},
+				map[string]any{"name": "new", "enabled": true, "keep_downloaded_since_days": 30.0},
 			}},
 			changes: []Change{
 				{Path: "cleanup_policies[keep-10].keep_last_n", Old: 10.0, New: 20.0},
@@ -671,7 +733,7 @@ func TestRepositoryUpdateSendsOnlyChanges(t *testing.T) {
 			want: []repoFakeReq{
 				{Method: http.MethodPut, Path: base + "/cleanup-policies/p1", Body: map[string]any{"keep_last_n": 20.0}},
 				{Method: http.MethodPost, Path: base + "/cleanup-policies", Body: map[string]any{
-					"name": "new", "enabled": true, "keep_since_days": 30.0,
+					"name": "new", "enabled": true, "keep_downloaded_since_days": 30.0,
 				}},
 				{Method: http.MethodDelete, Path: base + "/cleanup-policies/p2"},
 			},
@@ -880,6 +942,16 @@ func TestRepositoryValidate(t *testing.T) {
 		wantErr string
 	}{
 		{name: "minimal hosted", obj: &Object{Name: "ok_1", Spec: map[string]any{"format": "raw"}}},
+		{name: "download rule where recorded", obj: &Object{Name: "r", Spec: map[string]any{
+			"format": "maven", "cleanup_policies": []any{map[string]any{"name": "p", "keep_downloaded_since_days": 30.0}},
+		}}},
+		{
+			name: "download rule where not recorded",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "cleanup_policies": []any{map[string]any{"name": "p", "keep_downloaded_since_days": 30.0}},
+			}},
+			wantErr: "keep_downloaded_since_days is not supported for raw",
+		},
 		{name: "bad name", obj: &Object{Name: "a/b", Spec: map[string]any{"format": "raw"}}, wantErr: "metadata.name"},
 		{name: "reserved name", obj: &Object{Name: "Maven", Spec: map[string]any{"format": "raw"}}, wantErr: "reserved"},
 		{
@@ -1002,6 +1074,32 @@ func TestRepositoryValidate(t *testing.T) {
 				"format": "maven", "repo_type": "proxy", "upstream_url": "https://repo1.maven.org/maven2", "npm_audit_upstream": true,
 			}},
 			wantErr: "npm_audit_upstream is only valid for npm proxy",
+		},
+		{
+			name: "cache retention on a proxy",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "npm", "repo_type": "proxy", "upstream_url": "https://registry.example.org", "cache_max_idle_days": 90,
+			}},
+		},
+		{
+			name:    "cache retention on a hosted repository",
+			obj:     &Object{Name: "r", Spec: map[string]any{"format": "npm", "cache_max_idle_days": 90}},
+			wantErr: "cache_max_idle_days",
+		},
+		{
+			name: "zero cache retention days",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "npm", "repo_type": "proxy", "upstream_url": "https://registry.example.org", "cache_max_age_days": float64(0),
+			}},
+			wantErr: "cache_max_age_days",
+		},
+		{
+			name: "cache retention with retain_cached_files",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "raw", "repo_type": "proxy", "upstream_url": "https://dl.example.org",
+				"retain_cached_files": true, "cache_max_idle_days": 30,
+			}},
+			wantErr: "retain_cached_files",
 		},
 		{
 			name:    "skip_metadata_only_findings on hosted maven",

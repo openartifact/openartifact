@@ -65,6 +65,12 @@ type regFakeDB struct {
 	// insertedOverride, when set, is what CreateDockerManifest reports as
 	// Inserted instead of whether the row was new.
 	insertedOverride *bool
+	// pulls lists the manifest pulls counted, as image:reference.
+	pulls []string
+}
+
+func (d *regFakeDB) CountDockerDownload(_, image, reference string) {
+	d.pulls = append(d.pulls, image+":"+reference)
 }
 
 func newRegFakeDB(repoNames ...string) *regFakeDB {

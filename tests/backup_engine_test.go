@@ -23,6 +23,8 @@ import (
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
+func (m *backupMockDB) RestartDownloadTracking(context.Context) error { return nil }
+
 // backupMockDB wraps MockDatabase and provides a real BackupJob for testing.
 type backupMockDB struct {
 	*MockDatabase

@@ -12,7 +12,7 @@ export type PermissionItem = PermissionTarget
 export type { PublicSystemInfo, SystemInfo }
 
 /** Actions understood by the permission-target handler (validActions in Go). */
-export const PERMISSION_ACTIONS = ['read', 'write', 'delete', 'manage', 'annotate'] as const
+export const PERMISSION_ACTIONS = ['read', 'write', 'delete', 'manage', 'annotate', 'security_read'] as const
 export type PermissionAction = (typeof PERMISSION_ACTIONS)[number]
 
 async function paged<T>(qs: URLSearchParams, path: string): Promise<PagedResult<T>> {

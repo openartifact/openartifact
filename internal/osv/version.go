@@ -9,6 +9,8 @@ import (
 
 	"golang.org/x/mod/semver"
 
+	"github.com/M0Rf30/pkgformat/apk"
+
 	"github.com/openartifact/openartifact/pkg/gemversion"
 	"github.com/openartifact/openartifact/pkg/maven"
 	"github.com/openartifact/openartifact/pkg/nuget"
@@ -25,6 +27,8 @@ func canonicalVersion(ecosystem, v string) string {
 
 	return v
 }
+
+func apkVersion(v string) bool { return v == "0" || apk.ValidVersion(v) }
 
 // compareFunc orders two versions; ok is false when either is not a valid
 // version of the scheme (such a pair never matches a range).
@@ -46,6 +50,17 @@ func comparator(rangeType, ecosystem string) compareFunc {
 }
 
 func ecosystemComparator(ecosystem string) compareFunc {
+	if strings.HasPrefix(ecosystem, "Alpine:") {
+		return func(a, b string) (int, bool) {
+			// Alpine writes "0" for a package that was never affected.
+			if !apkVersion(a) || !apkVersion(b) {
+				return 0, false
+			}
+
+			return apk.CompareVersions(a, b), true
+		}
+	}
+
 	switch ecosystem {
 	case "npm", "crates.io", "Go":
 		return compareSemver

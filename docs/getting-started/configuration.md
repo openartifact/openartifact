@@ -143,7 +143,7 @@ PostgreSQL is the only supported database.
 | `DB_CONN_MAX_LIFETIME_MINUTES` | `connMaxLifetimeMinutes` | `30` | Maximum connection lifetime |
 | `DB_CONNECT_TIMEOUT` | `connectTimeout` | `60s` | How long startup retries the initial database connection (capped backoff, each wait logged at info) before exiting; `0` fails at the first error. Replaces the Helm chart's wait-for-database init container |
 | `DB_AUTH_CACHE_TTL_MS` | `authCacheTtlMs` | `2000` | In-memory cache of per-request auth lookups; changes made on this instance apply at once, other replicas see them within this time; `0` disables |
-| `DB_DOWNLOAD_COUNT_FLUSH_INTERVAL` | `downloadCountFlushInterval` | `5s` | How often the download counters of cargo, nuget, apk, nix and terraform packages are written to the database. Downloads are counted in memory and flushed in one batched statement, so a counter lags by up to this interval and the counts of a crashed process since its last flush are lost; a clean shutdown flushes. `0` means `5s` |
+| `DB_DOWNLOAD_COUNT_FLUSH_INTERVAL` | `downloadCountFlushInterval` | `5s` | How often download counters and download times ([which formats](../operations/performance.md#download-counters)) are written to the database. Downloads are counted in memory and flushed in one batched statement, so a counter lags by up to this interval and the counts of a crashed process since its last flush are lost; a clean shutdown flushes. `0` means `5s` |
 | `DB_OPTIONS` | `options` | none | Extra libpq connection parameters; env form is comma-separated `key=value` pairs (`DB_OPTIONS=connect_timeout=5,application_name=oa`), merged over YAML keys |
 
 ### Storage (`storage`)
@@ -474,6 +474,12 @@ A Quay API facade that lets the Konflux image-controller onboard components into
 |---|---|---|---|
 | `OPENARTIFACT_QUAY_API_ENABLED` | `quayApi.enabled` | `false` | Mount the facade at `/quay/api/v1`. Needs `OPENARTIFACT_SECRET_KEY`: the server refuses to start without it |
 | `OPENARTIFACT_QUAY_API_ORGANIZATIONS` | `quayApi.organizations` | empty | Comma-separated hosted docker repositories a Quay client may use as its organization. Empty allows every hosted docker repository. Each entry must be a plain repository name |
+
+### Docker registry (`docker`)
+
+| Environment variable | YAML key | Default | Meaning |
+|---|---|---|---|
+| `OPENARTIFACT_DOCKER_HOSTNAMES` | `docker.hostnames` | empty | Host names that serve a docker repository at their root, as `host=repository` pairs separated by commas (a map in YAML); they are merged over the YAML map. Host names are lower case without scheme, port or path, each listed once, and none is the host of `BASE_URL`: the server refuses to start otherwise. See [a repository on its own host name](../formats/docker.md#a-repository-on-its-own-host-name) |
 
 ### Blob deletion (`blobDeletion`)
 

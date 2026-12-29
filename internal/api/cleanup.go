@@ -17,6 +17,7 @@ import (
 	"github.com/openartifact/openartifact/internal/audit"
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/internal/urlparams"
 	"github.com/openartifact/openartifact/internal/worker"
 	"github.com/openartifact/openartifact/pkg/logger"
@@ -115,6 +116,10 @@ func (h *CleanupHandler) handleCreate(w http.ResponseWriter, r *http.Request) {
 
 	if err := policy.Validate(); err != nil {
 		writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
+		return
+	}
+
+	if !requireDownloadRecording(w, repo, policy) {
 		return
 	}
 
@@ -258,6 +263,19 @@ func (b *cleanupPolicyPatch) onlyDisables(policy *models.CleanupPolicy) bool {
 		!b.KeepDownloadedSinceDays.Set && b.NamePattern == nil && b.ScheduleCron == nil
 }
 
+// requireDownloadRecording answers 400 when the policy keeps by download time
+// and the repository's format does not record downloads.
+func requireDownloadRecording(w http.ResponseWriter, repo *models.Repository, policy *models.CleanupPolicy) bool {
+	if policy.KeepDownloadedSinceDays == nil || repotype.Downloads(repo.Format) != repotype.DownloadsNotRecorded {
+		return true
+	}
+
+	writeError(w, http.StatusBadRequest, codeUnsupportedFormat,
+		"keep_downloaded_since_days is not supported for "+repo.Format+" repositories: their downloads are not recorded")
+
+	return false
+}
+
 // codeUnsupportedFormat is the error code for operations the repository's format does not support.
 const codeUnsupportedFormat = "UNSUPPORTED_FORMAT"
 
@@ -305,6 +323,10 @@ func (h *CleanupHandler) handleUpdate(w http.ResponseWriter, r *http.Request) {
 	if !body.onlyDisables(policy) {
 		if err := policy.Validate(); err != nil {
 			writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
+			return
+		}
+
+		if !requireDownloadRecording(w, repo, policy) {
 			return
 		}
 	}
@@ -420,6 +442,8 @@ type cleanupPreviewResponse struct {
 	Bytes      int64                        `json:"bytes"`
 	Items      []cleanupPreviewItemResponse `json:"items"`
 	Truncated  bool                         `json:"truncated"`
+	// SkippedReason is set, in a project dry run, for a repository a run leaves alone.
+	SkippedReason string `json:"skipped_reason,omitempty"`
 }
 
 type cleanupPreviewItemResponse struct {
@@ -489,6 +513,10 @@ func (h *CleanupHandler) handleDraftDryRun(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	if !requireDownloadRecording(w, repo, policy) {
+		return
+	}
+
 	if h.runner == nil {
 		writeError(w, http.StatusNotImplemented, "not_implemented", "cleanup worker is not available")
 		return
@@ -510,13 +538,14 @@ func newCleanupPreviewResponse(prev *worker.CleanupPreview) cleanupPreviewRespon
 	}
 
 	return cleanupPreviewResponse{
-		Repository: prev.Repository,
-		Format:     prev.Format,
-		DryRun:     true,
-		Rows:       prev.Rows,
-		Bytes:      prev.Bytes,
-		Items:      items,
-		Truncated:  prev.Truncated,
+		Repository:    prev.Repository,
+		Format:        prev.Format,
+		DryRun:        true,
+		Rows:          prev.Rows,
+		Bytes:         prev.Bytes,
+		Items:         items,
+		Truncated:     prev.Truncated,
+		SkippedReason: prev.Skipped,
 	}
 }
 
@@ -529,6 +558,8 @@ func writePolicyPreviewError(w http.ResponseWriter, log *logger.Logger, err erro
 	switch {
 	case errors.Is(err, worker.ErrPolicyNotFound), errors.Is(err, worker.ErrRepositoryNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "cleanup policy not found")
+	case errors.Is(err, worker.ErrDownloadsNotRecorded):
+		writeError(w, http.StatusBadRequest, codeUnsupportedFormat, err.Error())
 	case errors.Is(err, models.ErrInvalidCleanupPolicy):
 		writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
 	default:

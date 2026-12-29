@@ -858,6 +858,29 @@ func TestGetVulnerabilitiesRequiresManage(t *testing.T) {
 	}
 }
 
+func TestSecurityToolsAllowSecurityReaders(t *testing.T) {
+	h := newHarness(t, fixtureDB())
+	h.s.SetAuthorizer(func(_ context.Context, repoName, action string) bool {
+		return action == auth.ActionSecurityRead && repoName == "web-npm"
+	})
+
+	if text, isErr := h.call(t, "get_vulnerabilities", map[string]any{"repository": "web-npm"}); isErr {
+		t.Errorf("security reader refused: %q", text)
+	}
+
+	for _, repo := range []string{"hidden", "no-such-repo"} {
+		text, isErr := h.call(t, "get_vulnerabilities", map[string]any{"repository": repo})
+		if !isErr || text != msgAdminRequired {
+			t.Errorf("%s: got (%q, %v), want %q", repo, text, isErr, msgAdminRequired)
+		}
+	}
+
+	// It is not read access.
+	if _, isErr := h.call(t, "list_packages", map[string]any{"repository": "web-npm"}); !isErr {
+		t.Error("list_packages must need read")
+	}
+}
+
 // trigger_ai_analysis accepts the same artifact_format ids as the REST route:
 // the repository format ids ("go", not the old component id "gomod").
 func TestTriggerAIAnalysisValidatesFormat(t *testing.T) {

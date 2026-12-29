@@ -24,6 +24,9 @@ const (
 	distroRPMID     = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb"
 	distroDistID    = "cccccccc-cccc-cccc-cccc-cccccccccccc"
 	distroOtherRepo = "99999999-9999-9999-9999-999999999999"
+
+	distroAPKID      = "eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee"
+	distroAPKOtherID = "ffffffff-ffff-ffff-ffff-ffffffffffff"
 )
 
 var errDistroLookup = errors.New("connection refused (password=hunter2)")
@@ -283,6 +286,24 @@ func TestVulnScan_DebRPMDistro(t *testing.T) {
 			wantScanner: "grype", wantRan: []string{"grype"},
 			wantPkg: vuln.Package{Name: "left-pad", Version: "1.0.0", Ecosystem: "npm"},
 		},
+		{
+			name:        "apk takes release and source package from the stored file, for osv too",
+			body:        scanBody(distroAPKID, "v3.20/main/libssl3", "3.3.0-r2", "apk", `["osv"]`),
+			wantScanner: "osv", wantRan: []string{"osv"},
+			wantPkg: vuln.Package{Name: "libssl3", Version: "3.3.0-r2", Ecosystem: "apk", Distro: "alpine-3.20", Source: "openssl"},
+		},
+		{
+			name:        "apk request naming another version gets no release",
+			body:        scanBody(distroAPKID, "libssl3", "3.3.2-r0", "apk", `["grype"]`),
+			wantScanner: "grype", wantRan: []string{"grype"},
+			wantPkg: vuln.Package{Name: "libssl3", Version: "3.3.2-r0", Ecosystem: "apk"},
+		},
+		{
+			name:        "apk file of another repository gets no release",
+			body:        scanBody(distroAPKOtherID, "libssl3", "3.3.0-r2", "apk", `["grype"]`),
+			wantScanner: "grype", wantRan: []string{"grype"},
+			wantPkg: vuln.Package{Name: "libssl3", Version: "3.3.0-r2", Ecosystem: "apk"},
+		},
 	}
 
 	for _, tt := range tests {
@@ -301,6 +322,16 @@ func TestVulnScan_DebRPMDistro(t *testing.T) {
 
 			h := newScanPolicyVulnHandler(t, db.scanPolicyDB, backends)
 			h.db = db
+			h.WithApkSources(vuln.NewApkSources(&apkScanStore{artifacts: []models.ApkArtifact{
+				{
+					ID: distroAPKID, RepositoryID: testRepoID, Branch: "v3.20", ListName: "v3.20/main/libssl3",
+					Name: "libssl3", Version: "3.3.0-r2", Origin: "openssl",
+				},
+				{
+					ID: distroAPKOtherID, RepositoryID: distroOtherRepo, Branch: "v3.20", ListName: "v3.20/main/libssl3",
+					Name: "libssl3", Version: "3.3.0-r2", Origin: "openssl",
+				},
+			}}, nil))
 
 			register := func(r chi.Router) { h.RegisterRoutes(r, "/api/v1/repositories/{name}") }
 
@@ -405,4 +436,26 @@ func jsonField(t *testing.T, body, key string) string {
 	s, _ := m[key].(string)
 
 	return s
+}
+
+// apkScanStore is the artifacts and cached indexes a scan of an apk reads.
+type apkScanStore struct {
+	artifacts []models.ApkArtifact
+	err       error
+}
+
+func (s *apkScanStore) ListApkArtifacts(_ context.Context, ids []string) ([]models.ApkArtifact, error) {
+	var out []models.ApkArtifact
+
+	for _, a := range s.artifacts {
+		if slices.Contains(ids, a.ID) {
+			out = append(out, a)
+		}
+	}
+
+	return out, s.err
+}
+
+func (s *apkScanStore) GetProxyCacheEntry(context.Context, string, string) (*models.ProxyCacheEntry, error) {
+	return nil, s.err
 }

@@ -317,5 +317,15 @@
   "artifact.cacheOrigin.lastDownloaded": "Último download",
   "artifact.cacheOrigin.actor.token": "{name} (token {id})",
   "artifact.cacheOrigin.actor.anonymous": "Anônimo",
-  "artifact.cacheOrigin.actor.system": "Sistema (sem requisição)"
+  "artifact.cacheOrigin.actor.system": "Sistema (sem requisição)",
+  "artifact.cacheRemove.file": "Remover arquivo do cache",
+  "artifact.cacheRemove.version": "Remover versão do cache",
+  "artifact.cacheRemove.fileTitle": "Remover {name} do cache?",
+  "artifact.cacheRemove.versionTitle": "Remover todos os arquivos em cache de {name} {version}?",
+  "artifact.cacheRemove.description": "A próxima requisição o baixa do upstream novamente. Índices e metadados em cache permanecem.",
+  "artifact.cacheRemove.confirm": "Remover",
+  "artifact.cacheRemove.busy": "Removendo…",
+  "artifact.cacheRemove.failed": "Falha ao remover do cache",
+  "artifact.cacheRemove.done_one": "{n} arquivo removido do cache",
+  "artifact.cacheRemove.done_other": "{n} arquivos removidos do cache"
 }

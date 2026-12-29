@@ -41,7 +41,14 @@ type CleanupPreview struct {
 	Items []CleanupPreviewItem
 	// Truncated reports that Items is shorter than Rows.
 	Truncated bool
+	// Skipped is why a run leaves the repository alone ("" when it does not):
+	// only set by the preview of a project default policy.
+	Skipped string
 }
+
+// SkippedDownloadsNotRecorded is the CleanupPreview.Skipped of a repository
+// whose format does not record downloads.
+const SkippedDownloadsNotRecorded = "downloads_not_recorded"
 
 // PreviewDraftPolicy is PreviewPolicy for a policy that is not stored (the one
 // being edited): policy.RepositoryID names the repository and the policy is
@@ -72,7 +79,8 @@ func (w *CleanupWorker) PreviewPolicy(ctx context.Context, policyID string) (*Cl
 // PreviewProjectPolicy reports what a run of a project default policy would
 // remove, per repository: the policy expands over the live hosted repositories
 // of the project that have no enabled policy of their own, exactly as a run
-// does. Repositories of an unsupported format are left out.
+// does. Repositories of an unsupported format are left out; those the run skips
+// because downloads are not recorded are listed with Skipped set.
 func (w *CleanupWorker) PreviewProjectPolicy(ctx context.Context, policyID string) ([]*CleanupPreview, error) {
 	policy, err := w.loadPreviewPolicy(ctx, policyID)
 	if err != nil {
@@ -107,6 +115,15 @@ func (w *CleanupWorker) PreviewProjectDraftPolicy(ctx context.Context, policy *m
 		case err == nil:
 			out = append(out, prev)
 		case errors.Is(err, errUnsupportedCleanupFormat), errors.Is(err, ErrRepositoryNotFound):
+		case errors.Is(err, ErrDownloadsNotRecorded):
+			repo, rerr := w.db.GetRepositoryByID(ctx, repoID)
+			if rerr != nil {
+				return nil, fmt.Errorf("repository %s: %w", repoID, rerr)
+			}
+
+			if repo != nil {
+				out = append(out, &CleanupPreview{Repository: repo.Name, Format: repo.Format, Skipped: SkippedDownloadsNotRecorded})
+			}
 		default:
 			return nil, fmt.Errorf("repository %s: %w", repoID, err)
 		}
@@ -146,6 +163,10 @@ func (w *CleanupWorker) previewRepository(ctx context.Context, policy *models.Cl
 	t, ok := cleanupTableFor(repo.Format)
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", errUnsupportedCleanupFormat, repo.Format)
+	}
+
+	if err := requireDownloads(policy, repo); err != nil {
+		return nil, err
 	}
 
 	eligible, err := w.planCandidates(ctx, policy, repo, t)

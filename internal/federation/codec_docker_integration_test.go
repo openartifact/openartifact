@@ -831,7 +831,18 @@ func TestDockerTableColumnsAreDecided(t *testing.T) {
 			"updated_at",
 		},
 		// replicated: image, name, manifest_digest, created_at. local: the rest.
-		"docker_tags": {"created_at", "deleted_at", "deleted_by", "id", "image", "manifest_digest", "name", "repository_id", "updated_at"},
+		"docker_tags": {
+			"arrived_at",
+			"created_at",
+			"deleted_at",
+			"deleted_by",
+			"id",
+			"image",
+			"manifest_digest",
+			"name",
+			"repository_id",
+			"updated_at",
+		},
 		// replicated as refs.
 		"docker_manifest_refs": {"digest", "image", "kind", "manifest_id", "repository_id"},
 		// replicated as the blobs of a manifest: digest, blob content, size_bytes.

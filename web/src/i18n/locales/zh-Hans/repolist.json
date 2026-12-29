@@ -51,6 +51,8 @@
   "rl.retention.default": "默认保留期",
   "rl.retention.none": "永久保留",
   "rl.retention.days_other": "{n} 天",
+  "rl.cache.age_other": "缓存 {n} 天",
+  "rl.cache.idle_other": "闲置 {n} 天",
   "rl.quota.limit": "上限 {size}",
   "rl.quota.unlimited": "无限制",
   "rl.quota.of": "共 {limit}",

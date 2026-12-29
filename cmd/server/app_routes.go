@@ -330,6 +330,7 @@ func (a *app) registerRepositoryRoutes() {
 	api.NewFederationHandler(db, log, evaluator, a.feat.fed.store, a.cfg.Federation.Enabled, a.feat.fed.kick).RegisterAuthed(authedAPI)
 
 	api.NewCleanupHandler(db, log, evaluator, w.cleanup).RegisterAuthed(authedAPI)
+	api.NewProxyCacheHandler(db, log, evaluator, a.store.blobs).RegisterAuthed(authedAPI)
 
 	curationHandler := api.NewCurationHandler(db, log, evaluator, w.proxySvc)
 	if a.cfg.OSVMirror.Enabled {

@@ -95,6 +95,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 | `min_age_hours` | proxy | Default `0` (off), max 87600 (10 y). See [Minimum age](#minimum-age). |
 | `curation_mode` | proxy | `off` (default), `denylist` or `allowlist`; the [curation rules](#package-curation) take effect only in the last two. Any other value: `400`. |
 | `retain_cached_files` | raw proxy | Default `false`. When `true`, every file the proxy has cached is kept for good ([Retained files](#retained-files)). `400` for any other repository. |
+| `cache_max_age_days`, `cache_max_idle_days` | proxy | Default `null` (off), 1 to 36500. Delete cached files ([Cache retention](#cache-retention)). `400` for any other repository or together with `retain_cached_files`. |
 | `skip_metadata_only_findings` | proxy | Default `false`. When `true`, no vulnerability finding is recorded for a version the proxy cached only as metadata files ([Metadata-only versions](../security/findings.md#metadata-only-versions-and-cache-origin)). `400` for a hosted or group repository. |
 | `member_repos` | group | Member repository names in priority order, at most 200. |
 | `deploy_target` | group | Name of a hosted member (so of the group's format, and one of `member_repos`) that serves the publishes sent to the group. Absent or `""`: none, and the group is read-only. On update, `""` clears it and absent leaves it. `400 validation_failed` for a proxy, a non-member, a group, a non-supporting format or a non-group repository. See [Publishing through a group](#publishing-through-a-group-deploy-target). |
@@ -187,7 +188,7 @@ Any upstream failure other than 404/410 answers `502` with a generic message and
 
 When an expired entry cannot be revalidated because the upstream is unreachable (including a host name that does not resolve), times out (30 s for response headers), answers 5xx or 429 (rate limited, as Maven Central does to busy CI addresses) or breaks the transfer, the cached copy is served with `200` and `Warning: 110 - "Response is Stale"`, and a warning is logged. This holds for up to `max_stale_seconds` past the entry's expiry; with `0` the client gets `502`. A successful refetch replaces the entry. 401/403 from the upstream are not treated as an outage and stay `502`. A request the proxy refuses to send, because it would carry credentials over plain `http`, counts as an outage (see [Upstream URL and credentials](#upstream-url-and-credentials)).
 
-The proxy cache worker runs every 5 minutes and deletes entries expired by more than one hour. Cached files are additionally kept for the repository's `max_stale_seconds`, so a larger value trades disk for availability. Blobs no other cache entry references are then deleted. Files of a raw proxy with [`retain_cached_files`](#retained-files) are never deleted.
+The proxy cache worker runs every 5 minutes and deletes entries expired by more than one hour. Cached files are additionally kept for the repository's `max_stale_seconds`, so a larger value trades disk for availability. Blobs no other cache entry references are then deleted. The same worker applies [cache retention](#cache-retention) once an hour. Files of a raw proxy with [`retain_cached_files`](#retained-files) are never deleted.
 
 ### Retained files
 
@@ -201,7 +202,47 @@ Set `retain_cached_files` to `true` on a raw proxy to make every cached file per
 - A file the proxy has not cached yet is fetched as usual, and an unknown path is still negatively cached for `negative_cache_ttl_seconds`.
 - A response without `Content-Length` and not chunked is refused with `502` and not cached, because a body cut off by a closed connection cannot be told from a complete one and would stay for good.
 
-The setting acts on files already cached when you turn it on. Turning it off hands every file back to the normal TTL, serve-stale and eviction rules; nothing is deleted at that moment. Retained files take space until the repository is deleted or the setting is turned off, so size the storage for them. A proxy cannot delete one cached file on its own.
+The setting acts on files already cached when you turn it on. Turning it off hands every file back to the normal TTL, serve-stale and eviction rules; nothing is deleted at that moment. Retained files take space until the repository is deleted or the setting is turned off, so size the storage for them. An administrator can still [remove single cached files](#removing-cached-files).
+
+### Cache retention
+
+Expiry only decides when a mutable file is fetched again; a cached release file otherwise stays for as long as the proxy exists. Two settings of a proxy, both off by default, delete it:
+
+- `cache_max_age_days`: delete a file this many days after it was first cached. A file cached before that time was recorded counts from when its cache entry was created.
+- `cache_max_idle_days`: delete a file that has not been downloaded for this many days. A file with no recorded download counts from when it was cached. Downloads are recorded at most once an hour, so a file in use is never deleted.
+
+Either rule is enough to delete a file. The proxy cache worker applies them once an hour. A deleted file is fetched from the upstream again on the next request, so it is unavailable while the upstream is down or after the upstream has removed it. Set both with `POST` or `PATCH` (`null` switches one off), in the repository's settings (under retention), declaratively, or with `oa`:
+
+```sh
+oa repo update npm-proxy --cache-max-idle-days 90
+oa repo cache preview npm-proxy --max-idle-days 90
+```
+
+The preview (`POST /api/v1/repositories/{name}/proxy-cache/retention/dry-run`) counts the files and bytes that would be deleted now and changes nothing. Without days in the request it uses the stored settings. Bytes are the sizes of the cache entries: a blob that something else references is kept, so the storage actually freed can be smaller.
+
+As a starting point, not a measured value: 90 days idle for package proxies (npm, Maven, PyPI and the like), and a longer period or no retention for Docker images and large raw files, which are expensive to fetch again.
+
+What retention does not delete:
+
+- A file with a [quarantine](../security/scanning.md) recorded on the cache entry itself, because fetching it again would lift the quarantine.
+- The Nix sidecar records a proxy needs to verify an archive it fetches again.
+- Cached indexes and metadata that are not stored as files of the repository. They can still list a removed version.
+
+A raw proxy with [`retain_cached_files`](#retained-files) accepts neither setting.
+
+### Removing cached files
+
+An administrator of the repository can remove one cached file, or every cached file of one package version, on the package page of the web UI, with the API or with `oa`:
+
+```sh
+oa repo cache rm npm-proxy <file-id>
+oa repo cache rm npm-proxy --package left-pad --version 1.3.0
+```
+
+The API calls are `DELETE /api/v1/repositories/{name}/proxy-cache/{id}` (`id` as in the package list) and `DELETE /api/v1/repositories/{name}/proxy-cache?package=<name>&version=<version>`. Both are written to the audit log. The next request fetches the file from the upstream again.
+
+- A file quarantined on its cache entry answers `409`. Release the quarantine first.
+- Removal by version works where the file path names the version. For Docker, Hugging Face, Nix and raw proxies remove single files.
 
 ### Several upstreams in one raw proxy
 

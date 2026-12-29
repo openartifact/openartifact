@@ -42,6 +42,40 @@
       }
     },
     "schemas": {
+      "CacheRemoval": {
+        "type": "object",
+        "required": [
+          "files",
+          "bytes"
+        ],
+        "properties": {
+          "files": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size of the files. Less storage is freed when other files share their content."
+          }
+        }
+      },
+      "CacheVersion": {
+        "type": "object",
+        "description": "The package version a cached proxy file belongs to; present for repository administrators when the format's cache keys name versions.",
+        "required": [
+          "package",
+          "version"
+        ],
+        "properties": {
+          "package": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
       "DeclarativeObject": {
         "type": "object",
         "required": [
@@ -1480,6 +1514,18 @@
             "type": "boolean",
             "description": "Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed."
           },
+          "cache_max_age_days": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 36500,
+            "description": "Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed)."
+          },
+          "cache_max_idle_days": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 36500,
+            "description": "Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed)."
+          },
           "retain_cached_files": {
             "type": "boolean",
             "description": "Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached."
@@ -1841,6 +1887,9 @@
         "type": "object",
         "description": "One package version with the metadata and dependencies its format stores. Formats store different things: metadata lists what the format's table holds, dependencies what it declares (see the endpoint description for the formats that store none).",
         "properties": {
+          "cache_version": {
+            "$ref": "#/components/schemas/CacheVersion"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -3049,7 +3098,8 @@
                 "write",
                 "delete",
                 "manage",
-                "annotate"
+                "annotate",
+                "security_read"
               ]
             }
           },
@@ -7599,6 +7649,10 @@
           "truncated": {
             "type": "boolean",
             "description": "items is capped at 500 entries"
+          },
+          "skipped_reason": {
+            "type": "string",
+            "description": "Project dry runs only: why a run leaves this repository alone. downloads_not_recorded: the policy has keep_downloaded_since_days and the format does not record downloads."
           }
         },
         "required": [
@@ -10559,6 +10613,18 @@
                     "type": "boolean",
                     "description": "Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed."
                   },
+                  "cache_max_age_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500,
+                    "description": "Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed)."
+                  },
+                  "cache_max_idle_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500,
+                    "description": "Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed)."
+                  },
                   "retain_cached_files": {
                     "type": "boolean",
                     "description": "Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached."
@@ -11145,6 +11211,11 @@
                   "keep_since_days": {
                     "type": "integer"
                   },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
+                  },
                   "name_pattern": {
                     "type": "string"
                   },
@@ -11504,7 +11575,7 @@
     "/api/v1/repositories/{name}/sbom": {
       "get": {
         "summary": "List SBOM reports",
-        "description": "List SBOM reports for a repository",
+        "description": "List SBOM reports for a repository. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "SBOM"
@@ -11549,7 +11620,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -11574,7 +11645,7 @@
     "/api/v1/repositories/{name}/sbom/{id}": {
       "get": {
         "summary": "Get SBOM report",
-        "description": "Get details of a specific SBOM report",
+        "description": "Get details of a specific SBOM report. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "SBOM"
@@ -11620,7 +11691,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -11693,7 +11764,7 @@
     "/api/v1/repositories/{name}/sbom/{id}/download": {
       "get": {
         "summary": "Download SBOM report",
-        "description": "Download an SBOM report file",
+        "description": "Download an SBOM report file. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "SBOM"
@@ -11755,7 +11826,7 @@
             "description": "Invalid attest value, or the SBOM is not a JSON document (SPDX tag-value cannot be attested)"
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -11786,7 +11857,7 @@
     "/api/v1/repositories/{name}/vex": {
       "get": {
         "summary": "Download a VEX document",
-        "description": "Build an OpenVEX 0.2.0 (default) or CycloneDX VEX document from the latest vulnerability scans and the recorded VEX decisions. With `artifact_id` it covers one artifact, otherwise every scanned artifact of the repository. Status per vulnerability: the recorded decision; else `fixed` when the scan's `fixed_in` is at or below the artifact version; else `affected` when the scan quarantined the artifact; else `under_investigation`. `not_affected` only comes from a recorded decision. Admin only.",
+        "description": "Build an OpenVEX 0.2.0 (default) or CycloneDX VEX document from the latest vulnerability scans and the recorded VEX decisions. With `artifact_id` it covers one artifact, otherwise every scanned artifact of the repository. Status per vulnerability: the recorded decision; else `fixed` when the scan's `fixed_in` is at or below the artifact version; else `affected` when the scan quarantined the artifact; else `under_investigation`. `not_affected` only comes from a recorded decision. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "SBOM"
@@ -11863,7 +11934,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -11897,7 +11968,7 @@
     "/api/v1/repositories/{name}/vex/statements": {
       "get": {
         "summary": "List VEX decisions",
-        "description": "List the VEX decisions recorded for a repository, optionally for one artifact. Admin only.",
+        "description": "List the VEX decisions recorded for a repository, optionally for one artifact. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "SBOM"
@@ -11949,7 +12020,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -13039,7 +13110,7 @@
     "/api/v1/repositories/{name}/license/scans": {
       "get": {
         "summary": "List license scans",
-        "description": "List license scans for a repository",
+        "description": "List license scans for a repository. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "Scanning"
@@ -13115,7 +13186,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -13140,7 +13211,7 @@
     "/api/v1/repositories/{name}/license/scans/{id}": {
       "get": {
         "summary": "Get license scan",
-        "description": "Get details of a specific license scan",
+        "description": "Get details of a specific license scan. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "Scanning"
@@ -13186,7 +13257,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -13657,7 +13728,7 @@
     "/api/v1/repositories/{name}/secrets/scans": {
       "get": {
         "summary": "List secrets scans",
-        "description": "List secrets scans for a repository",
+        "description": "List secrets scans for a repository. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "Scanning"
@@ -13702,7 +13773,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -13727,7 +13798,7 @@
     "/api/v1/repositories/{name}/secrets/scans/export": {
       "get": {
         "summary": "Export secrets scans of a repository",
-        "description": "Findings of all (or with `flagged=true` the flagged) secrets scans of a repository as SARIF, CSV or JSON (admin only). Never contains a secret value, redacted or not.",
+        "description": "Findings of all (or with `flagged=true` the flagged) secrets scans of a repository as SARIF, CSV or JSON. Never contains a secret value, redacted or not. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Scanning"
         ],
@@ -13787,7 +13858,7 @@
             "description": "Unknown `format` or filter (`validation_failed`)"
           },
           "403": {
-            "description": "Admin access required"
+            "description": "Neither a global administrator nor a holder of security_read on the repository"
           },
           "404": {
             "description": "Repository not found"
@@ -13798,7 +13869,7 @@
     "/api/v1/repositories/{name}/secrets/scans/{id}": {
       "get": {
         "summary": "Get secrets scan",
-        "description": "Get details of a specific secrets scan",
+        "description": "Get details of a specific secrets scan. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "Scanning"
@@ -13837,7 +13908,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -13910,7 +13981,7 @@
     "/api/v1/repositories/{name}/secrets/scans/{id}/export": {
       "get": {
         "summary": "Export a secrets scan",
-        "description": "Findings of one secrets scan as SARIF, CSV or JSON (admin only). Never contains a secret value, redacted or not.",
+        "description": "Findings of one secrets scan as SARIF, CSV or JSON. Never contains a secret value, redacted or not. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Scanning"
         ],
@@ -13972,7 +14043,7 @@
             "description": "Unknown `format` or filter (`validation_failed`)"
           },
           "403": {
-            "description": "Admin access required"
+            "description": "Neither a global administrator nor a holder of security_read on the repository"
           },
           "404": {
             "description": "Scan not found"
@@ -14248,7 +14319,7 @@
     "/api/v1/security/findings": {
       "get": {
         "summary": "List security findings of all repositories",
-        "description": "Vulnerability, license, secret and AI findings across repositories, worst first: highest severity (or, with `sort=priority`, exploit priority), then newest scan, then id. One finding is one stored scan result (a package version of one type) that reports something; clean results are not listed. Keyset paging: follow `next_cursor` while `has_more` is true. The cursor is bound to the order, not to the filters: send the same filters with it. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own. Everyone else (viewers and developers, anonymous callers, scoped and deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.",
+        "description": "Vulnerability, license, secret and AI findings across repositories, worst first: highest severity (or, with `sort=priority`, exploit priority), then newest scan, then id. One finding is one stored scan result (a package version of one type) that reports something; clean results are not listed. Keyset paging: follow `next_cursor` while `has_more` is true. The cursor is bound to the order, not to the filters: send the same filters with it. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own, and a holder of the `security_read` permission action the repositories its targets match (both together when a caller is both). Everyone else (viewers and developers, anonymous callers, deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead. A scoped token needs `security_read` in its scope targets and in its owner's rights.",
         "tags": [
           "Scanning"
         ],
@@ -14429,7 +14500,7 @@
             "description": "Invalid filter or cursor (`validation_failed`)"
           },
           "403": {
-            "description": "Neither a global administrator nor a project maintainer or owner"
+            "description": "Neither a global administrator, a project maintainer or owner, nor a holder of security_read"
           }
         }
       }
@@ -14437,7 +14508,7 @@
     "/api/v1/security/findings/summary": {
       "get": {
         "summary": "Count security findings by type",
-        "description": "Findings per type (total, by highest severity, quarantined) and how many of the repositories that hold artifacts have a completed scan, within the caller's scope. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own. Everyone else (viewers and developers, anonymous callers, scoped and deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.",
+        "description": "Findings per type (total, by highest severity, quarantined) and how many of the repositories that hold artifacts have a completed scan, within the caller's scope. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own, and a holder of the `security_read` permission action the repositories its targets match (both together when a caller is both). Everyone else (viewers and developers, anonymous callers, deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead. A scoped token needs `security_read` in its scope targets and in its owner's rights.",
         "tags": [
           "Scanning"
         ],
@@ -14482,7 +14553,7 @@
             "description": "Invalid filter (`validation_failed`)"
           },
           "403": {
-            "description": "Neither a global administrator nor a project maintainer or owner"
+            "description": "Neither a global administrator, a project maintainer or owner, nor a holder of security_read"
           }
         }
       }
@@ -14490,7 +14561,7 @@
     "/api/v1/security/findings/export": {
       "get": {
         "summary": "Export security findings",
-        "description": "Every finding the list's filters select (no paging), as CSV, JSON or a CycloneDX VEX document. CSV and JSON hold at most 10000 findings; `vex` speaks about the artifacts of the vulnerability findings (at most 500 of them) with all their vulnerabilities and VEX decisions: the type filter is ignored, the other filters pick the artifacts, and an artifact hosted in several repositories appears once, keyed by its package URL. The CSV ends with the columns `kev_count`, `max_epss`, `priority` and `metadata_only` (the same fields as the list; the JSON findings carry them too); `sort`, `kev`, `epss_min`, `priority` and `metadata_only` select and order like the list. `X-Export-Truncated: true` means findings were held back. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own. Everyone else (viewers and developers, anonymous callers, scoped and deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.",
+        "description": "Every finding the list's filters select (no paging), as CSV, JSON or a CycloneDX VEX document. CSV and JSON hold at most 10000 findings; `vex` speaks about the artifacts of the vulnerability findings (at most 500 of them) with all their vulnerabilities and VEX decisions: the type filter is ignored, the other filters pick the artifacts, and an artifact hosted in several repositories appears once, keyed by its package URL. The CSV ends with the columns `kev_count`, `max_epss`, `priority` and `metadata_only` (the same fields as the list; the JSON findings carry them too); `sort`, `kev`, `epss_min`, `priority` and `metadata_only` select and order like the list. `X-Export-Truncated: true` means findings were held back. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own, and a holder of the `security_read` permission action the repositories its targets match. Everyone else (viewers and developers, anonymous callers, deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.",
         "tags": [
           "Scanning"
         ],
@@ -14657,7 +14728,7 @@
             "description": "Unknown `format` or filter (`validation_failed`)"
           },
           "403": {
-            "description": "Neither a global administrator nor a project maintainer or owner"
+            "description": "Neither a global administrator, a project maintainer or owner, nor a holder of security_read"
           }
         }
       }
@@ -15132,7 +15203,7 @@
     "/api/v1/repositories/{name}/vuln/scans": {
       "get": {
         "summary": "List vulnerability scans",
-        "description": "List vulnerability scans for a repository",
+        "description": "List vulnerability scans for a repository. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "Scanning"
@@ -15177,7 +15248,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -15294,7 +15365,7 @@
     "/api/v1/repositories/{name}/vuln/scans/{id}/export": {
       "get": {
         "summary": "Export a vulnerability scan",
-        "description": "Findings of one scan as SARIF, CSV or JSON (admin only). Every finding carries its exploitation signals: JSON as the fields of ExploitAnnotation, CSV as the last columns (`kev`, `kev_date_added`, `kev_due_date`, `epss`, `epss_percentile`, `priority`), SARIF in the result `properties` (`kev`, `kevDateAdded`, `kevDueDate`, `epss`, `epssPercentile`, `priority`, `cve`).",
+        "description": "Findings of one scan as SARIF, CSV or JSON. Every finding carries its exploitation signals: JSON as the fields of ExploitAnnotation, CSV as the last columns (`kev`, `kev_date_added`, `kev_due_date`, `epss`, `epss_percentile`, `priority`), SARIF in the result `properties` (`kev`, `kevDateAdded`, `kevDueDate`, `epss`, `epssPercentile`, `priority`, `cve`). Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Scanning"
         ],
@@ -15356,7 +15427,7 @@
             "description": "Unknown `format` or filter (`validation_failed`)"
           },
           "403": {
-            "description": "Admin access required"
+            "description": "Neither a global administrator nor a holder of security_read on the repository"
           },
           "404": {
             "description": "Scan not found"
@@ -15367,7 +15438,7 @@
     "/api/v1/repositories/{name}/vuln/scans/{id}": {
       "get": {
         "summary": "Get vulnerability scan",
-        "description": "Get details of a specific vulnerability scan",
+        "description": "Get details of a specific vulnerability scan. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "Scanning"
@@ -15413,7 +15484,7 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Neither a global administrator nor a holder of security_read on the repository",
             "content": {
               "application/json": {
                 "schema": {
@@ -19177,7 +19248,8 @@
                         "write",
                         "delete",
                         "manage",
-                        "annotate"
+                        "annotate",
+                        "security_read"
                       ]
                     }
                   }
@@ -19329,7 +19401,8 @@
                         "write",
                         "delete",
                         "manage",
-                        "annotate"
+                        "annotate",
+                        "security_read"
                       ]
                     }
                   }
@@ -22914,6 +22987,18 @@
                     "type": "boolean",
                     "description": "Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed."
                   },
+                  "cache_max_age_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500,
+                    "description": "Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed)."
+                  },
+                  "cache_max_idle_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500,
+                    "description": "Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed)."
+                  },
                   "retain_cached_files": {
                     "type": "boolean",
                     "description": "Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached."
@@ -24025,6 +24110,11 @@
                   "keep_since_days": {
                     "type": "integer"
                   },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
+                  },
                   "name_pattern": {
                     "type": "string"
                   },
@@ -24093,6 +24183,11 @@
                   "keep_since_days": {
                     "type": "integer",
                     "minimum": 1
+                  },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
                   },
                   "name_pattern": {
                     "type": "string"
@@ -24230,6 +24325,11 @@
                   },
                   "keep_since_days": {
                     "type": "integer"
+                  },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
                   },
                   "name_pattern": {
                     "type": "string"
@@ -24919,6 +25019,18 @@
                   "honour_quay_expiry": {
                     "type": "boolean",
                     "description": "Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed."
+                  },
+                  "cache_max_age_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500,
+                    "description": "Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed)."
+                  },
+                  "cache_max_idle_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500,
+                    "description": "Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed)."
                   },
                   "retain_cached_files": {
                     "type": "boolean",
@@ -27035,6 +27147,11 @@
                   "keep_since_days": {
                     "type": "integer"
                   },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
+                  },
                   "name_pattern": {
                     "type": "string"
                   },
@@ -27143,6 +27260,288 @@
         }
       }
     },
+    "/api/v1/repositories/{name}/proxy-cache/retention/dry-run": {
+      "post": {
+        "summary": "Count the cached files retention would delete now (admin; nothing is changed)",
+        "description": "Takes the settings to try in the body; with neither, or no body, the stored ones. Returns how many cached files of the proxy repository would be deleted and their size.",
+        "tags": [
+          "Repositories"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "cache_max_age_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500
+                  },
+                  "cache_max_idle_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What would be deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CacheRemoval"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a proxy repository, invalid settings, or retain_cached_files is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator of the repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Repository not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/{name}/proxy-cache/{id}": {
+      "delete": {
+        "summary": "Remove one cached file from a proxy repository (admin); the next request fetches it again",
+        "description": "id is the package id listed by GET /repositories/{name}/packages. The stored content is deleted when nothing else references it. Cached indexes and metadata that list the file stay. Audited.",
+        "tags": [
+          "Repositories"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CacheRemoval"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a proxy repository or invalid id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator of the repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such cached file in this repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A quarantine is recorded against the file; release it first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/{name}/proxy-cache": {
+      "delete": {
+        "summary": "Remove every cached file of one package version from a proxy repository (admin)",
+        "description": "For the formats whose cache keys name the version. Audited.",
+        "tags": [
+          "Repositories"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "package",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CacheRemoval"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a proxy repository, or package or version is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator of the repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No cached file of this version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A quarantine is recorded against one of the files; nothing is removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/repositories/{name}/cleanup-policies/dry-run": {
       "post": {
         "summary": "Preview what an unsaved cleanup policy would remove (admin; nothing is saved or changed)",
@@ -27177,6 +27576,11 @@
                   "keep_since_days": {
                     "type": "integer",
                     "minimum": 1
+                  },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
                   },
                   "name_pattern": {
                     "type": "string"

@@ -40,6 +40,7 @@ const (
 	repoMaxStale      = 365 * 24 * 3600
 	repoMaxMinAge     = 10 * 365 * 24
 	repoMaxTrashDays  = 36500
+	repoMaxCacheDays  = 36500
 	repoMaxWarnPct    = 100
 	repoPathPrefix    = "/api/v1/repositories/"
 	// Dots are allowed so a repository can be named after the registry it
@@ -62,6 +63,7 @@ var repoProxyOnly = []string{
 	"upstream_proxy_mode", "upstream_proxy_url", "upstream_proxy_username", "upstream_proxy_password",
 	"cache_ttl_seconds", "negative_cache_ttl_seconds", "max_stale_seconds", "min_age_hours",
 	"curation_mode", repoFieldCuration, "retain_cached_files", "skip_metadata_only_findings",
+	"cache_max_age_days", "cache_max_idle_days",
 	"npm_audit_upstream",
 }
 
@@ -143,6 +145,8 @@ func (repositoryKind) Schema() *Field {
 		"honour_quay_expiry":          repoBoolField(),
 		"allow_full_unpublish":        repoBoolField(),
 		"retain_cached_files":         repoBoolField(),
+		"cache_max_age_days":          {Type: TInt, Nullable: true, Min: 1, HasMin: true},
+		"cache_max_idle_days":         {Type: TInt, Nullable: true, Min: 1, HasMin: true},
 		"skip_metadata_only_findings": repoBoolField(),
 		"npm_audit_upstream":          repoBoolField(),
 		repoFieldQuota: {Type: TObject, Fields: map[string]*Field{
@@ -161,12 +165,13 @@ func (repositoryKind) Schema() *Field {
 			}},
 		},
 		repoFieldCleanup: {Type: TSet, KeyBy: "name", Elem: &Field{Type: TObject, Fields: map[string]*Field{
-			"name":            {Type: TString, Required: true},
-			"enabled":         repoBoolField(),
-			"keep_last_n":     repoIntField(1),
-			"keep_since_days": repoIntField(1),
-			"name_pattern":    repoStrField(),
-			"schedule_cron":   repoStrField(),
+			"name":                       {Type: TString, Required: true},
+			"enabled":                    repoBoolField(),
+			"keep_last_n":                repoIntField(1),
+			"keep_since_days":            repoIntField(1),
+			"keep_downloaded_since_days": repoIntField(1),
+			"name_pattern":               repoStrField(),
+			"schedule_cron":              repoStrField(),
 		}}},
 	}}
 }
@@ -283,6 +288,10 @@ func repoValidateType(o *Object, repoType, format string) []error {
 
 	if repoType == repoTypeProxy && format != "raw" && Bool(o.Spec, "retain_cached_files") {
 		add("retain_cached_files is only valid for raw proxy repositories")
+	}
+
+	if Bool(o.Spec, "retain_cached_files") && (o.Spec["cache_max_age_days"] != nil || o.Spec["cache_max_idle_days"] != nil) {
+		add("cache_max_age_days and cache_max_idle_days cannot be combined with retain_cached_files")
 	}
 
 	if msg := unsupportedRepoType(repoType, format); msg != "" {
@@ -404,6 +413,8 @@ func repoValidateRanges(o *Object) []error {
 		{"max_stale_seconds", 0, repoMaxStale},
 		{"min_age_hours", 0, repoMaxMinAge},
 		{"trash_retention_days", 0, repoMaxTrashDays},
+		{"cache_max_age_days", 1, repoMaxCacheDays},
+		{"cache_max_idle_days", 1, repoMaxCacheDays},
 	}
 
 	for _, r := range ranges {
@@ -473,6 +484,13 @@ func repoValidateCleanup(o *Object) []error {
 			errs = append(errs, fmt.Errorf("%w: %s[%d].name must not be blank", errRepositoryInvalid, repoFieldCleanup, i))
 		}
 
+		format := Str(o.Spec, "format")
+		if _, set := p["keep_downloaded_since_days"]; set && repotype.Valid(format) &&
+			repotype.Downloads(format) == repotype.DownloadsNotRecorded {
+			errs = append(errs, fmt.Errorf("%w: %s[%d].keep_downloaded_since_days is not supported for %s repositories: "+
+				"their downloads are not recorded", errRepositoryInvalid, repoFieldCleanup, i, format))
+		}
+
 		if pat := Str(p, "name_pattern"); pat != "" {
 			if _, err := regexp.Compile(pat); err != nil {
 				errs = append(
@@ -532,6 +550,8 @@ type repoAPI struct {
 	HonourQuayExpiry         bool     `json:"honour_quay_expiry"`
 	AllowFullUnpublish       bool     `json:"allow_full_unpublish"`
 	RetainCachedFiles        bool     `json:"retain_cached_files"`
+	CacheMaxAgeDays          *int     `json:"cache_max_age_days"`
+	CacheMaxIdleDays         *int     `json:"cache_max_idle_days"`
 	SkipMetadataOnlyFindings bool     `json:"skip_metadata_only_findings"`
 	NPMAuditUpstream         bool     `json:"npm_audit_upstream"`
 	UpstreamURL              string   `json:"upstream_url"`
@@ -626,6 +646,8 @@ func (r *repoAPI) spec() map[string]any {
 		}
 
 		s["skip_metadata_only_findings"] = r.SkipMetadataOnlyFindings
+		s["cache_max_age_days"] = repoNum(r.CacheMaxAgeDays)
+		s["cache_max_idle_days"] = repoNum(r.CacheMaxIdleDays)
 
 		if r.Format == "npm" {
 			s["npm_audit_upstream"] = r.NPMAuditUpstream
@@ -759,18 +781,17 @@ func repoRules(ctx context.Context, c API, name string) ([]repoRule, error) {
 
 // repoPolicy is a cleanup policy of GET .../cleanup-policies.
 type repoPolicy struct {
-	ID            string  `json:"id"`
-	Name          string  `json:"name"`
-	Enabled       bool    `json:"enabled"`
-	KeepLastN     *int    `json:"keep_last_n"`
-	KeepSinceDays *int    `json:"keep_since_days"`
-	NamePattern   *string `json:"name_pattern"`
-	ScheduleCron  *string `json:"schedule_cron"`
+	ID                      string  `json:"id"`
+	Name                    string  `json:"name"`
+	Enabled                 bool    `json:"enabled"`
+	KeepLastN               *int    `json:"keep_last_n"`
+	KeepSinceDays           *int    `json:"keep_since_days"`
+	KeepDownloadedSinceDays *int    `json:"keep_downloaded_since_days"`
+	NamePattern             *string `json:"name_pattern"`
+	ScheduleCron            *string `json:"schedule_cron"`
 }
 
-// elem renders the policy in manifest shape. The server cannot report
-// keep_downloaded_since_days as set (it rejects it), so it is not part of the
-// schema.
+// elem renders the policy in manifest shape.
 func (p *repoPolicy) elem() map[string]any {
 	e := map[string]any{
 		"name":          p.Name,
@@ -785,6 +806,10 @@ func (p *repoPolicy) elem() map[string]any {
 
 	if p.KeepSinceDays != nil {
 		e["keep_since_days"] = float64(*p.KeepSinceDays)
+	}
+
+	if p.KeepDownloadedSinceDays != nil {
+		e["keep_downloaded_since_days"] = float64(*p.KeepDownloadedSinceDays)
 	}
 
 	if p.NamePattern != nil {

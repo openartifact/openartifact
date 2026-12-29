@@ -30,6 +30,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <span class="text-foreground">{{ it.name }}</span> {{ it.version }}
           </li>
         </ul>
+        <p v-if="repo.skipped_reason" class="mt-1 text-xs text-muted" data-testid="dryrun-skipped">{{ t('cleanup.dryRun.skipped') }}</p>
         <p v-if="repo.truncated" class="mt-1 text-xs text-muted">{{ t('cleanup.dryRun.truncated') }}</p>
       </section>
     </div>

@@ -42,6 +42,12 @@ type Repository struct {
 	// is never revalidated, survives an upstream 404/410 and is not evicted by
 	// the proxy cache worker.
 	RetainCachedFiles bool
+	// CacheMaxAgeDays (proxy only) deletes a cached file this many days after
+	// it was first filled; nil is off.
+	CacheMaxAgeDays *int
+	// CacheMaxIdleDays (proxy only) deletes a cached file not downloaded for
+	// this many days; nil is off.
+	CacheMaxIdleDays *int
 	// SkipMetadataOnlyFindings (proxy only) makes the OSV re-match record no
 	// finding for a package version whose cache holds only metadata files (a
 	// Maven .pom without the artifact).

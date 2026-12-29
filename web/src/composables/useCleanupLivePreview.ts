@@ -26,6 +26,8 @@ export interface LivePreviewResult {
   truncated: boolean
   /** Repositories the policy covers; only set for a project. */
   repositories?: number
+  /** Repositories of a project a run leaves alone: their format records no downloads. */
+  skipped?: string[]
   items: Array<{ id: string; name: string; version: string; repository?: string }>
 }
 
@@ -36,7 +38,8 @@ async function requestPreview(target: PreviewTarget, body: Record<string, unknow
     rows: res.rows,
     bytes: res.repositories.reduce((n, r) => n + r.bytes, 0),
     truncated: res.repositories.some((r) => r.truncated),
-    repositories: res.repositories.length,
+    repositories: res.repositories.filter((r) => !r.skipped_reason).length,
+    skipped: res.repositories.filter((r) => r.skipped_reason).map((r) => r.repository),
     items: res.repositories.flatMap((r) => r.items.map((it) => ({ ...it, repository: r.repository }))),
   }
 }

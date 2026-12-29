@@ -46,6 +46,9 @@ export interface RepoForm {
   honourQuayExpiry: boolean
   allowFullUnpublish: boolean
   retainCachedFiles: boolean
+  /** Proxy cache retention in days as typed; '' is off. */
+  cacheMaxAgeDays: string
+  cacheMaxIdleDays: string
   skipMetadataOnlyFindings: boolean
   npmAuditUpstream: boolean
   mergeProxyVersions: boolean
@@ -99,6 +102,8 @@ export function emptyRepoForm(overrides: Partial<RepoForm> = {}): RepoForm {
     honourQuayExpiry: false,
     allowFullUnpublish: false,
     retainCachedFiles: false,
+    cacheMaxAgeDays: '',
+    cacheMaxIdleDays: '',
     skipMetadataOnlyFindings: false,
     npmAuditUpstream: false,
     mergeProxyVersions: false,
@@ -126,6 +131,8 @@ export function repoFormFrom(r: Repository): RepoForm {
     honourQuayExpiry: r.honour_quay_expiry ?? false,
     allowFullUnpublish: r.allow_full_unpublish ?? false,
     retainCachedFiles: r.retain_cached_files ?? false,
+    cacheMaxAgeDays: r.cache_max_age_days == null ? '' : String(r.cache_max_age_days),
+    cacheMaxIdleDays: r.cache_max_idle_days == null ? '' : String(r.cache_max_idle_days),
     skipMetadataOnlyFindings: r.skip_metadata_only_findings ?? false,
     npmAuditUpstream: r.npm_audit_upstream ?? false,
     mergeProxyVersions: r.merge_proxy_versions ?? false,
@@ -156,6 +163,27 @@ export function retentionError(raw: string): string {
   return parseRetentionInput(raw) === undefined ? t('repos.settings.trashRetentionInvalid') : ''
 }
 
+/** Days of a cache retention input; null when empty (off) or not valid. */
+export function cacheDaysOf(raw: string | number): number | null {
+  // A number input's v-model yields a number.
+  const n = String(raw).trim() === '' ? 0 : Number(raw)
+  return Number.isInteger(n) && n >= 1 && n <= 36500 ? n : null
+}
+
+/** Cache retention error text ('' when the input is empty or a valid number of days). */
+export function cacheDaysError(raw: string | number): string {
+  return String(raw).trim() === '' || cacheDaysOf(raw) !== null ? '' : t('repos.settings.cacheDaysInvalid')
+}
+
+/** The server refuses cache retention together with keeping cached files for good. */
+export function retentionConflicts(form: RepoForm): boolean {
+  return (
+    retainable(form.type, form.format) &&
+    form.retainCachedFiles &&
+    (cacheDaysOf(form.cacheMaxAgeDays) !== null || cacheDaysOf(form.cacheMaxIdleDays) !== null)
+  )
+}
+
 /** Quota in bytes from the typed value; 0 is unlimited. */
 export function quotaBytesOf(form: Pick<RepoForm, 'quotaValue' | 'quotaUnit'>): number {
   const n = Number(form.quotaValue)
@@ -166,6 +194,8 @@ export function formValid(form: RepoForm, prefix: string, upstreamRequired: bool
   if (!nameValid(form.name, prefix)) return false
   if (retentionError(form.retentionDays) !== '') return false
   if (form.quotaValue !== '' && !(Number(form.quotaValue) >= 0)) return false
+  if (form.type === 'proxy' && (cacheDaysError(form.cacheMaxAgeDays) !== '' || cacheDaysError(form.cacheMaxIdleDays) !== '')) return false
+  if (retentionConflicts(form)) return false
   if (form.type === 'proxy' && upstreamRequired && form.upstreamUrl.trim() === '') return false
   if (form.type === 'proxy' && form.proxyMode === 'custom' && form.proxyUrl.trim() === '') return false
   return true
@@ -188,6 +218,8 @@ export function buildCreateBody(form: RepoForm, ctx: { isAdmin: boolean }): Crea
     ...(form.type === 'hosted' && form.format === 'docker' && form.honourQuayExpiry ? { honour_quay_expiry: true } : {}),
     ...(fullUnpublishable(form.type, form.format) && form.allowFullUnpublish ? { allow_full_unpublish: true } : {}),
     ...(retainable(form.type, form.format) && form.retainCachedFiles ? { retain_cached_files: true } : {}),
+    ...(form.type === 'proxy' && cacheDaysOf(form.cacheMaxAgeDays) !== null ? { cache_max_age_days: cacheDaysOf(form.cacheMaxAgeDays) } : {}),
+    ...(form.type === 'proxy' && cacheDaysOf(form.cacheMaxIdleDays) !== null ? { cache_max_idle_days: cacheDaysOf(form.cacheMaxIdleDays) } : {}),
     ...(metadataOnlyFindable(form.type, form.format) && form.skipMetadataOnlyFindings ? { skip_metadata_only_findings: true } : {}),
     ...(auditForwardable(form.type, form.format) && form.npmAuditUpstream ? { npm_audit_upstream: true } : {}),
     ...(form.type === 'group' && ctx.isAdmin && form.mergeProxyVersions ? { merge_proxy_versions: true } : {}),
@@ -235,6 +267,8 @@ export function buildUpdateBody(form: RepoForm, repo: Repository, ctx: { isAdmin
       ? { allow_full_unpublish: form.allowFullUnpublish }
       : {}),
     ...(retainable(type, repo.format) ? { retain_cached_files: form.retainCachedFiles } : {}),
+    // Explicit null switches a setting off.
+    ...(type === 'proxy' ? { cache_max_age_days: cacheDaysOf(form.cacheMaxAgeDays), cache_max_idle_days: cacheDaysOf(form.cacheMaxIdleDays) } : {}),
     ...(metadataOnlyFindable(type, repo.format) ? { skip_metadata_only_findings: form.skipMetadataOnlyFindings } : {}),
     ...(auditForwardable(type, repo.format) ? { npm_audit_upstream: form.npmAuditUpstream } : {}),
     ...(type === 'group' && ctx.isAdmin ? { merge_proxy_versions: form.mergeProxyVersions } : {}),
@@ -261,7 +295,7 @@ export function projectSummary(form: Pick<RepoForm, 'project'>): string {
   return form.project || t('rl.project.system')
 }
 
-export function retentionSummary(form: Pick<RepoForm, 'retentionDays' | 'quotaValue' | 'quotaUnit'>, showQuota: boolean): string {
+export function retentionSummary(form: RepoForm, showQuota: boolean): string {
   const days = parseRetentionInput(form.retentionDays)
   const retention =
     days === undefined || days === null
@@ -269,10 +303,18 @@ export function retentionSummary(form: Pick<RepoForm, 'retentionDays' | 'quotaVa
       : days === 0
         ? t('rl.retention.none')
         : tpn('rl.retention.days', days)
-  if (!showQuota) return retention
-  const bytes = quotaBytesOf(form)
-  const quota = bytes > 0 ? tp('rl.quota.limit', { size: formatBytes(bytes) }) : t('rl.quota.unlimited')
-  return `${retention} · ${quota}`
+  const parts = [retention]
+  if (showQuota) {
+    const bytes = quotaBytesOf(form)
+    parts.push(bytes > 0 ? tp('rl.quota.limit', { size: formatBytes(bytes) }) : t('rl.quota.unlimited'))
+  }
+  if (form.type === 'proxy') {
+    const age = cacheDaysOf(form.cacheMaxAgeDays)
+    const idle = cacheDaysOf(form.cacheMaxIdleDays)
+    if (age !== null) parts.push(tpn('rl.cache.age', age))
+    if (idle !== null) parts.push(tpn('rl.cache.idle', idle))
+  }
+  return parts.join(' · ')
 }
 
 export function policiesSummary(form: RepoForm): string {

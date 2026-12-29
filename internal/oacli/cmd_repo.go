@@ -45,6 +45,7 @@ func newRepoCmd(a *app) *cobra.Command {
 		repoUpdateCmd(a),
 		repoDeleteCmd(a),
 		repoGCCmd(a),
+		repoCacheCmd(a),
 		&cobra.Command{
 			Use:               "packages <name>",
 			Short:             "List packages in a repository",
@@ -181,7 +182,7 @@ func repoShow(client *Client, name, outFmt string) {
 	for _, k := range []string{
 		"name", "format", "repo_type", "description", "public", "upstream_url", "upstream_urls", "trash_retention_days",
 		"immutable_releases", "merge_proxy_versions", "login_challenge", "deploy_target", "sign_packages", "honour_quay_expiry",
-		"allow_full_unpublish", "npm_audit_upstream", "created_at", "updated_at",
+		"allow_full_unpublish", "cache_max_age_days", "cache_max_idle_days", "npm_audit_upstream", "created_at", "updated_at",
 	} {
 		if v, ok := result[k]; ok {
 			_, _ = fmt.Fprintf(w, "%s\t%s\n", k, cell(v))
@@ -255,12 +256,38 @@ func repoUpdateCmd(a *app) *cobra.Command {
 		"npm proxy repositories: forward npm audit to the upstream while the server has no npm advisory data "+
 			"(--npm-audit-upstream=false to stop)",
 	)
+	cacheMaxAge := fl.String(
+		"cache-max-age-days",
+		"",
+		"Proxy repositories: delete cached files this many days after they were filled (off = keep)",
+	)
+	cacheMaxIdle := fl.String(
+		"cache-max-idle-days",
+		"",
+		"Proxy repositories: delete cached files not downloaded for this many days (off = keep)",
+	)
 
 	flagEnum(cmd, "trash-retention-days", "default", "0", "7", "30")
 
 	cmd.Run = func(cmd *cobra.Command, args []string) {
 		set := cmd.Flags().Changed
 		body := map[string]any{}
+
+		for _, f := range []struct{ flag, field, value string }{
+			{"cache-max-age-days", "cache_max_age_days", *cacheMaxAge},
+			{"cache-max-idle-days", "cache_max_idle_days", *cacheMaxIdle},
+		} {
+			if !set(f.flag) {
+				continue
+			}
+
+			days, err := parseCacheDays(f.value)
+			if err != nil {
+				dief("--%s: %v", f.flag, err)
+			}
+
+			body[f.field] = days
+		}
 
 		if set("description") {
 			body["description"] = *desc

@@ -65,10 +65,19 @@ const unreferencedCacheKeysSQL = `
 	SELECT k FROM unnest($1::text[]) AS k
 	WHERE NOT EXISTS (SELECT 1 FROM proxy_cache_entries WHERE blob_key = k)`
 
+// retentionInterval is how often the retention of proxy repositories is
+// enforced. Its settings count days, so once an hour is often enough to scan the
+// cached files of the repositories that have any.
+const retentionInterval = time.Hour
+
+// proxyCacheLockKey lets one replica at a time run a pass.
+const proxyCacheLockKey = "worker:proxy-cache"
+
 // ProxyCacheStore is the part of the database ProxyCacheWorker needs.
 type ProxyCacheStore interface {
 	BlobReferenceCount(ctx context.Context, sha256 string) (int, error)
 	DeleteExpiredProxyCacheEntries(ctx context.Context) (int64, error)
+	DeleteRetainedProxyCacheEntries(ctx context.Context, limit int) ([]string, error)
 	GetDB() *sql.DB
 }
 
@@ -80,6 +89,10 @@ type ProxyCacheWorker struct {
 	log       *logger.Logger
 	interval  time.Duration
 	started   bool
+
+	// nextRetention is when retention is due again; only the worker goroutine
+	// uses it.
+	nextRetention time.Time
 }
 
 // NewProxyCacheWorker creates the eviction worker. blobStore may be nil, in
@@ -112,11 +125,66 @@ func (w *ProxyCacheWorker) evictSafely() {
 	ctx, cancel := context.WithTimeout(w.runCtx, 2*time.Minute)
 	defer cancel()
 
+	release, locked, err := tryClusterLock(ctx, w.db.GetDB(), proxyCacheLockKey)
+	if err != nil {
+		w.log.Errorw("proxy cache eviction lock failed", "error", err)
+		return
+	}
+
+	if !locked {
+		return
+	}
+	defer release()
+
 	n, err := w.evict(ctx)
 	if err != nil {
 		w.log.Errorw("proxy cache eviction failed", "error", err)
 	} else if n > 0 {
 		w.log.Infow("proxy cache eviction complete", "evicted", n)
+	}
+
+	if now := time.Now(); !now.Before(w.nextRetention) {
+		n, err := w.retain(ctx)
+
+		switch {
+		case err != nil:
+			// Due again at the next pass.
+			w.log.Errorw("proxy cache retention failed", "deleted", n, "error", err)
+		default:
+			w.nextRetention = now.Add(retentionInterval)
+
+			if n > 0 {
+				w.log.Infow("proxy cache retention complete", "deleted", n)
+			}
+		}
+	}
+}
+
+// retain deletes, in bounded batches, the cached files the retention settings of
+// their repository no longer keep, and the blobs nothing else references. A run
+// without blob storage does nothing: deleting rows alone would strand the bytes.
+func (w *ProxyCacheWorker) retain(ctx context.Context) (int, error) {
+	sqlDB := w.db.GetDB()
+	if sqlDB == nil || w.blobStore == nil {
+		return 0, nil
+	}
+
+	total := 0
+
+	for {
+		keys, err := w.db.DeleteRetainedProxyCacheEntries(ctx, evictBatchSize)
+		if err != nil {
+			return total, err //nolint:wrapcheck // the caller reports it
+		}
+
+		total += len(keys)
+
+		slices.Sort(keys)
+		w.deleteUnreferencedBlobs(ctx, sqlDB, slices.Compact(keys))
+
+		if len(keys) < evictBatchSize || ctx.Err() != nil {
+			return total, ctx.Err()
+		}
 	}
 }
 
