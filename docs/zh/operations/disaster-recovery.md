@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 766eb3b9c80c83f5daf7c2569803cd70ec0040d0ba6990f48a0a0c2db4e0c447 -->
+<!-- English source sha256: 9944902268205cd70a2ee84037c4a730a5d93aedb0f520a6614da1eeeb29ba91 -->
 
 # 灾难恢复
 
@@ -152,7 +152,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact /app/openartif
 docker compose -f docker/docker-compose.yml run --rm openartifact /app/openartifact rebuild --report /tmp/rebuild-report.json
 ```
 
-`--dry-run` 不写任何行(仍会应用迁移),并打印正式运行会插入什么、以及哪些无法恢复。运行是幂等的:可以随意多次运行。退出状态为 `0` 表示找到的全部恢复成功,`1` 表示有失败(边车无效、数据库拒绝的行),`2` 表示已完成但有些行无法恢复(它们的 blob 字节不在存储里,其父行没有边车)。旗标(`--deep`、`--prune-superseded`、`--json`、`--concurrency`)见[从存储重建](rebuild-from-storage.md#旗标)。`--deep` 跳过没有有效[签名](rebuild-from-storage.md#签名)的对象时退出状态也是 `2`(`--accept-unsigned` 会应用它们)。
+`--dry-run` 不写任何行(仍会应用迁移),并打印正式运行会插入什么、以及哪些无法恢复。运行是幂等的:可以随意多次运行。退出状态为 `0` 表示找到的全部恢复成功,`1` 表示有失败(边车无效、数据库拒绝的行),`2` 表示已完成但有些行无法恢复(它们的 blob 字节不在存储里,其父行没有边车)。旗标(`--deep`、`--accept-unsigned`、`--prune-superseded`、`--json`、`--concurrency`)见[从存储重建](rebuild-from-storage.md#旗标)。`--deep` 跳过没有有效[签名](rebuild-from-storage.md#签名)的对象时退出状态也是 `2`(`--accept-unsigned` 会应用它们)。
 
 在 Kubernetes 上,把 Deployment 缩容到零,用 Deployment 自身的 pod spec 构造一个 Job 来运行同样的命令,这样它能拿到相同的环境、Secret 和卷:
 

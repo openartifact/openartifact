@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 6e818fc48a6ae1344bc2df8a8608373c963607bff51f8ba019fc9f492c4c8e32 -->
+<!-- English source sha256: 6c46fc5745917df059b0399f6a0d6432a9b0460d44bdeccbebf1b87b3a96334a -->
 
 # 从存储重建
 
@@ -112,7 +112,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `--config <file>` | YAML 配置(默认 `$OPENARTIFACT_CONFIG`);环境变量覆盖按服务端的方式生效 |
 | `--dry-run` | 只分类和报告 |
 | `--concurrency N` | 并行的存储读取数(默认 8) |
-| `--deep` | 还读取那些后端元数据丢了边车标记的对象的前几个字节(例如用会丢掉用户元数据的工具复制之后)。代价是每个未标记对象一次区间读取 |
+| `--deep` | 还读取那些后端元数据丢了边车标记的对象的前几个字节(例如用会丢掉用户元数据的工具复制之后)。代价是每个未标记对象一次区间读取。只恢复[已签名](#签名)的对象 |
 | `--accept-unsigned` | 配合 `--deep`,还恢复没有有效签名且未被标记的边车记录。任何能上传文件的人都能写出这样的对象,因此只在没有不受信任的用户拥有写权限时使用,并先检查演练结果。同一行的可信边车记录仍然优先,未验证的对象绝不会被清理 |
 | `--prune-superseded` | 删除某行较旧的边车记录,保留较新的一个。演练中绝不删除 |
 | `--report <file>` | 把 JSON 报告写入文件 |
