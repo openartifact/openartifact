@@ -312,6 +312,15 @@ func blockedOwners(r *http.Request) []*models.Repository {
 	return blocked
 }
 
+// nameOwners returns the hosted members whose package names a listing merge
+// keeps from the proxy members, the readable ones and the blocked ones (which
+// contribute nothing to the listing), and whether a proxy member is in play.
+func nameOwners(r *http.Request, readable []*models.Repository) ([]*models.Repository, bool) {
+	hosted, hasProxy := splitHosted(readable)
+
+	return append(hosted, blockedOwners(r)...), hasProxy
+}
+
 // splitHosted returns the hosted members of readable and whether it has a
 // proxy member. Everything that is not a proxy is hosted.
 func splitHosted(readable []*models.Repository) ([]*models.Repository, bool) {

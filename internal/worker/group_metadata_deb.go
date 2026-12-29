@@ -225,6 +225,17 @@ func (j *groupJob) loadHostedDeb(ctx context.Context) (map[string]map[string]*de
 		out[m.ID] = byDist
 	}
 
+	for _, m := range j.blocked {
+		files, err := j.w.stanzas.files(ctx, db, m.ID)
+		if err != nil {
+			return nil, fmt.Errorf("group worker: querying packages of %s: %w", m.Name, err)
+		}
+
+		for _, f := range files {
+			j.hostedNames[f.stamp.Name] = struct{}{}
+		}
+	}
+
 	return out, nil
 }
 

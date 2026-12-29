@@ -66,6 +66,11 @@ func (h *Handler) serveHelm(
 		return true
 	}
 
+	blocked, ok := h.blockedCharts(w, r, grp, members, be)
+	if !ok {
+		return true
+	}
+
 	h.serveMergedDoc(w, r, grp, members, be, mergedDoc{
 		ask:         memberAsk{path: samePath("index.yaml"), limit: maxHelmIndexBytes},
 		what:        "helm indexes",
@@ -100,7 +105,7 @@ func (h *Handler) serveHelm(
 					return nil, errMemberFailed
 				}
 
-				dropHostedCharts(hosted, proxies)
+				dropHostedCharts(append(hosted, blocked...), proxies)
 			}
 
 			if len(indexes) == 0 {
@@ -112,6 +117,46 @@ func (h *Handler) serveHelm(
 	})
 
 	return true
+}
+
+// blockedCharts reads the indexes of the blocked hosted members, whose chart
+// names stay hidden from the proxy members while none of their versions is
+// published. ok is false when one could not be read (502 written).
+func (h *Handler) blockedCharts(
+	w http.ResponseWriter,
+	r *http.Request,
+	grp *models.Repository,
+	readable []*models.Repository,
+	be Backend,
+) ([]*pkghelm.Index, bool) {
+	if _, hasProxy := splitHosted(readable); grp.MergeProxyVersions || !hasProxy {
+		return nil, true
+	}
+
+	sess := h.newSession(r.Context())
+	defer sess.release()
+
+	c := h.collect(r, sess, blockedOwners(r), memberAsk{path: samePath("index.yaml"), limit: maxHelmIndexBytes}, be)
+	out := make([]*pkghelm.Index, 0, len(c.docs))
+
+	for _, d := range c.docs {
+		ix, err := pkghelm.ParseIndex(d.body)
+		if err != nil {
+			h.log.Warnw("member helm index unreadable", "group", grp.Name, "member", d.member.Name, "error", err)
+			c.fail(d.member)
+
+			continue
+		}
+
+		out = append(out, ix)
+	}
+
+	if c.partial() {
+		http.Error(w, "member repository error", http.StatusBadGateway)
+		return nil, false
+	}
+
+	return out, true
 }
 
 // dropHostedCharts removes from the proxy indexes every chart name the hosted
