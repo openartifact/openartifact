@@ -127,7 +127,13 @@ func Do(c *http.Client, req *http.Request) (*http.Response, error) {
 
 		target, _ := resp.Location()
 
-		return nil, &refusedError{method: req.Method, status: resp.StatusCode, from: resp.Request.URL, target: target}
+		// A custom transport may leave the request of its response unset.
+		from := req.URL
+		if resp.Request != nil {
+			from = resp.Request.URL
+		}
+
+		return nil, &refusedError{method: req.Method, status: resp.StatusCode, from: from, target: target}
 	}
 
 	return resp, nil

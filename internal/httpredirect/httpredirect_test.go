@@ -184,20 +184,55 @@ func TestDoGetErrorsHideTheLocation(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	for path, want := range map[string]error{"/downgrade": errDowngrade, "/loop": errLimit} {
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+path, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
+	for _, tc := range []struct {
+		name, path string
+		want       error
+	}{
+		{"downgrade", "/downgrade", errDowngrade},
+		{"too many redirects", "/loop", errLimit},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-		resp, err := Do(srv.Client(), req)
-		if err == nil {
-			_ = resp.Body.Close()
-		}
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+tc.path, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
 
-		if !errors.Is(err, want) || strings.Contains(err.Error(), "secret") {
-			t.Fatalf("%s: err = %v, want %v without the Location", path, err, want)
-		}
+			resp, err := Do(srv.Client(), req)
+			if err == nil {
+				_ = resp.Body.Close()
+			}
+
+			if !errors.Is(err, tc.want) || strings.Contains(err.Error(), "secret") {
+				t.Fatalf("err = %v, want %v without the Location", err, tc.want)
+			}
+		})
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// A transport may answer without a Location and without naming the request.
+func TestDoRefusesBareRedirect(t *testing.T) {
+	t.Parallel()
+
+	c := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: http.StatusFound, Header: http.Header{}, Body: http.NoBody}, nil
+	})}
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodDelete, "https://a.example/x", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := Do(c, req)
+	if err == nil {
+		_ = resp.Body.Close()
+
+		t.Fatal("redirect reported as success")
 	}
 }
 
@@ -232,19 +267,23 @@ func TestSameHostDefaultPort(t *testing.T) {
 	t.Parallel()
 
 	for _, tc := range []struct {
-		a, b string
-		want bool
+		name, a, b string
+		want       bool
 	}{
-		{"https://a.example/x", "https://A.example:443/y", true},
-		{"http://a.example:80", "http://a.example", true},
-		{"https://a.example", "https://a.example:8443", false},
-		{"https://a.example", "https://b.example", false},
+		{"explicit https port", "https://a.example/x", "https://A.example:443/y", true},
+		{"explicit http port", "http://a.example:80", "http://a.example", true},
+		{"other port", "https://a.example", "https://a.example:8443", false},
+		{"other host", "https://a.example", "https://b.example", false},
 	} {
-		a, _ := url.Parse(tc.a)
-		b, _ := url.Parse(tc.b)
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-		if got := sameHost(a, b); got != tc.want {
-			t.Errorf("sameHost(%s, %s) = %v, want %v", tc.a, tc.b, got, tc.want)
-		}
+			a, _ := url.Parse(tc.a)
+			b, _ := url.Parse(tc.b)
+
+			if got := sameHost(a, b); got != tc.want {
+				t.Errorf("sameHost(%s, %s) = %v, want %v", tc.a, tc.b, got, tc.want)
+			}
+		})
 	}
 }
