@@ -160,6 +160,17 @@ func (d *memDB) touchCount() int {
 	return d.touches
 }
 
+func (d *memDB) MarkProxyCacheEntryGone(_ context.Context, repoID, key, blobKey string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if e := d.entries[repoID+"|"+key]; e != nil && e.BlobKey == blobKey && e.StatusCode == http.StatusOK {
+		e.StatusCode = http.StatusGone
+	}
+
+	return nil
+}
+
 func (d *memDB) DeleteProxyCacheEntry(_ context.Context, repoID, key string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()

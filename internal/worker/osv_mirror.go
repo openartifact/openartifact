@@ -260,7 +260,8 @@ type rematchPlan struct {
 	// touched are the changed packages by ecosystem (normalized names).
 	touched map[string]map[string]struct{}
 	// full marks the ecosystems whose every stored package is matched: a
-	// first import, or a pass a crash cut short.
+	// first import, a pass a crash cut short, or a last re-match by an older
+	// server.
 	full map[string]bool
 	// silent marks the first imports.
 	silent map[string]bool
@@ -293,7 +294,9 @@ func (w *OSVMirrorWorker) importAll(ctx context.Context, stats *OSVMirrorStats) 
 		}
 
 		plan.silent[eco] = st.HighWater == nil
-		plan.full[eco] = st.RematchPending || st.RematchedAt == nil
+		// The last condition: an older server completed the last re-match.
+		plan.full[eco] = st.RematchPending || st.RematchedAt == nil ||
+			st.RatedRematchAt == nil || !st.RatedRematchAt.Equal(*st.RematchedAt)
 		plan.since[eco] = st.RematchedAt
 
 		res, importErr := w.importer.Import(ctx, eco, st)

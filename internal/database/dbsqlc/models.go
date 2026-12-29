@@ -891,6 +891,7 @@ type OsvMirrorState struct {
 	LastError          string     `db:"last_error" json:"last_error"`
 	RematchPending     bool       `db:"rematch_pending" json:"rematch_pending"`
 	RematchedAt        *time.Time `db:"rematched_at" json:"rematched_at"`
+	RatedRematchAt     *time.Time `db:"rated_rematch_at" json:"rated_rematch_at"`
 }
 
 // One logical package of a repository; identity is (repository_id, name_key)

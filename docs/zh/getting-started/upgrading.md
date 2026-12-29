@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: c17a5541113345eb547ae274b92cedad6681531cbc462a8aa572318dc4aa483d -->
+<!-- English source sha256: 7dc89197c6ad7d9edb7c6bdad40d22afbf2771cc4fa0193f5b33ada6f7a266f9 -->
 
 # 升级
 
@@ -227,7 +227,9 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 **必须做的事**
 
-- 读取 `GET /api/v1/repositories/{name}/vuln/scans` 的脚本和 API 客户端要改为分页读取：它现在默认每页返回 50 次扫描（`page`、`per_page` 最多 100、`total`、`has_more`），而不是全部返回；除非传入 `include_vulnerabilities=true`，否则不含每次扫描的 `vulnerabilities`。Web UI 和 `oa vuln list` 已经分页；`oa vuln list --format json` 不再包含 `vulnerabilities`。
+- 读取 `GET /api/v1/repositories/{name}/vuln/scans` 的脚本和 API 客户端要改为分页读取：它默认每页返回 50 次扫描，而不是全部（`page`、`per_page` 最多 100、`total`、`has_more`）。
+- 如果要读取每次扫描的 `vulnerabilities`，请向该接口传入 `include_vulnerabilities=true`：默认不返回。
+- 不要再从 `oa vuln list --format json` 读取 `vulnerabilities`。该命令和 Web UI 已经分页。
 - 如果你运行代理仓库，检查临时文件的可用空间：OpenArtifact 现在同时从上游最多下载 32 个文件，而不是 16 个，其中一个仓库最多使用 16 个。元数据另有 32 个名额。
 - 设置 `OPENARTIFACT_PROXY_MAX_CONCURRENT_FETCHES=16` 可保留文件的旧上限。此时元数据也是 16 个名额，一个仓库在两者中各最多使用 8 个。
 

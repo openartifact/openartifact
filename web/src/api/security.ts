@@ -68,7 +68,9 @@ async function allScans<T>(path: string, params: Array<[string, string]> = []): 
   const scans: T[] = []
   for (let page = 1; ; page++) {
     const query = new URLSearchParams([...params, ['per_page', '100'], ['page', String(page)]])
-    const res = await request<{ scans?: T[]; has_more?: boolean }>(`${path}?${query}`)
+    const res = await request<{ scans?: T[]; page?: number; has_more?: boolean }>(`${path}?${query}`)
+    // Another page than the one asked for never ends and repeats rows.
+    if (res.page !== undefined && res.page !== page) throw new Error(`scan list answered page ${res.page} for page ${page}`)
     scans.push(...(res.scans ?? []))
     if (!res.has_more || !res.scans?.length) return scans
   }

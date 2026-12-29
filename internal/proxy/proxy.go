@@ -127,6 +127,10 @@ type ServiceStore interface {
 	DeleteProxyCacheEntryByID(ctx context.Context, id string) error
 	EnsureBlob(ctx context.Context, sha256 string, mediaType string, size int64) (string, error)
 	GetProxyCacheEntry(ctx context.Context, repoID string, cacheKey string) (*models.ProxyCacheEntry, error)
+	// MarkProxyCacheEntryGone records that the upstream no longer has the file of
+	// the entry, if it still holds blobKey: it is served until it expires and
+	// never as a stale copy.
+	MarkProxyCacheEntryGone(ctx context.Context, repoID, cacheKey, blobKey string) error
 	// ListCachedProxyKeys lists the cache keys of the cached files of repoID that
 	// start with prefix (at most limit).
 	ListCachedProxyKeys(ctx context.Context, repoID, prefix string, limit int) ([]string, error)
@@ -716,7 +720,8 @@ func (s *Service) lookup(
 	}
 
 	if !entry.ExpiresAt.After(time.Now()) {
-		if positive {
+		// A copy the upstream removed (see refreshDoc) is not one to fall back on.
+		if positive && entry.StatusCode != http.StatusGone {
 			return nil, entry, nil
 		}
 

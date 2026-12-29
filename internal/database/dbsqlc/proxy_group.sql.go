@@ -452,6 +452,26 @@ func (q *Queries) ListProxyVersionFiles(ctx context.Context, arg ListProxyVersio
 	return items, nil
 }
 
+const markProxyCacheEntryGone = `-- name: MarkProxyCacheEntryGone :exec
+UPDATE proxy_cache_entries SET status_code = 410
+WHERE repository_id = $1::uuid AND cache_key = $2::text
+  AND blob_key = $3::text AND status_code = 200
+`
+
+type MarkProxyCacheEntryGoneParams struct {
+	RepoID   string `db:"repo_id" json:"repo_id"`
+	CacheKey string `db:"cache_key" json:"cache_key"`
+	BlobKey  string `db:"blob_key" json:"blob_key"`
+}
+
+// The upstream answered 404 for a file that is still cached: status 410 keeps it
+// served until it expires and never as a stale copy. The next fill writes 200.
+// A row holding another blob by now is left alone.
+func (q *Queries) MarkProxyCacheEntryGone(ctx context.Context, arg MarkProxyCacheEntryGoneParams) error {
+	_, err := q.db.Exec(ctx, markProxyCacheEntryGone, arg.RepoID, arg.CacheKey, arg.BlobKey)
+	return err
+}
+
 const touchProxyCacheDownload = `-- name: TouchProxyCacheDownload :exec
 UPDATE proxy_cache_entries SET last_downloaded_at = now()
 WHERE id = $1::uuid

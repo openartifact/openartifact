@@ -24,6 +24,9 @@ const refreshInterval = time.Minute
 // that no longer matter are dropped.
 const maxRefreshMemo = 1024
 
+// refreshLookupTimeout bounds the database work after a failed refresh.
+const refreshLookupTimeout = 10 * time.Second
+
 // refreshDoc fetches d before its TTL ends, for a request that names a file the
 // cached copy seen does not list. It reports whether another copy is cached now,
 // which the caller reads like any other; when it is not, seen is the answer.
@@ -31,7 +34,8 @@ const maxRefreshMemo = 1024
 // newest is when the proxy last served a document that can name files d does not
 // list (zero if there is none). A copy older than that is fetched again whatever
 // its age, any other only once refreshInterval has passed since it was fetched or
-// since a refresh failed. A failed refresh leaves seen cached.
+// since a refresh failed. A failed refresh leaves seen cached; one answered 404
+// leaves it until it expires, never to be served stale.
 func (s *Service) refreshDoc(ctx context.Context, repo *models.Repository, d metaDoc, seen *resolution, newest time.Time) bool {
 	// A copy fetched for this request is current, and one served stale means
 	// that the upstream was asked just now and is down.
@@ -71,7 +75,7 @@ func (s *Service) refreshDoc(ctx context.Context, repo *models.Repository, d met
 			s.log.Warnw("proxy could not refresh a cached document that does not list a requested file",
 				"repo", repo.Name, "path", d.key, "error", err)
 
-			return s.unrefreshed(fctx, repo, d, err)
+			return s.unrefreshed(ctx, repo, d, seen.entry, err)
 		}
 
 		return &resolution{entry: entry}, nil
@@ -99,11 +103,23 @@ func keepingCached(d metaDoc) metaDoc {
 	return d
 }
 
-// unrefreshed is the outcome of a refresh of d that failed with ferr. Requests
-// for d itself wait for the same flight when the cached copy expired meanwhile:
-// they get the copy resolveEntry would answer with.
-func (s *Service) unrefreshed(ctx context.Context, repo *models.Repository, d metaDoc, ferr error) (*resolution, error) {
-	fresh, stale, err := s.lookup(context.WithoutCancel(ctx), repo, d.key)
+// unrefreshed is the outcome of a refresh of d, cached as seen, that failed
+// with ferr. Requests for d itself wait for the same flight when the cached copy
+// expired meanwhile: they get the copy resolveEntry would answer with.
+func (s *Service) unrefreshed(
+	ctx context.Context, repo *models.Repository, d metaDoc, seen *models.ProxyCacheEntry, ferr error,
+) (*resolution, error) {
+	// Its own deadline: the one of the fetch may be what failed it.
+	lctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), refreshLookupTimeout)
+	defer cancel()
+
+	if errors.Is(ferr, errNotFound) {
+		if err := s.db.MarkProxyCacheEntryGone(lctx, repo.ID, d.key, seen.BlobKey); err != nil {
+			s.log.Errorw("failed to mark a proxy cache entry removed upstream", "repo", repo.Name, "path", d.key, "error", err)
+		}
+	}
+
+	fresh, stale, err := s.lookup(lctx, repo, d.key)
 
 	switch {
 	case err != nil:
@@ -134,6 +150,9 @@ func fetchedAt(repo *models.Repository, entry *models.ProxyCacheEntry) time.Time
 type refreshMemo struct {
 	mu     sync.Mutex
 	failed map[string]time.Time
+	// swept is when the old entries were dropped last: at most once per
+	// refreshInterval, as a sweep reads them all under mu.
+	swept time.Time
 }
 
 func (m *refreshMemo) failedAt(key string) time.Time {
@@ -151,7 +170,8 @@ func (m *refreshMemo) fail(key string) {
 		m.failed = make(map[string]time.Time)
 	}
 
-	if len(m.failed) >= maxRefreshMemo {
+	if len(m.failed) >= maxRefreshMemo && time.Since(m.swept) >= refreshInterval {
+		m.swept = time.Now()
 		maps.DeleteFunc(m.failed, func(_ string, at time.Time) bool { return time.Since(at) >= refreshInterval })
 	}
 

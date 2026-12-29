@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: f2f19c0e0ec374b8f5ef04250c0530e9bcef57ae239a7b1d015df171f9dbc2a7 -->
+<!-- English source sha256: e37bb93341d26a5d8f80f67652e66e959ef0dde71cb44026a86c0ab495a47c4f -->
 
 # 扫描、许可证与隔离
 
@@ -79,7 +79,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 - 扫描在后台运行,上限 120 秒。
 - 每台服务端同时最多运行 4 次扫描。更多的请求返回 `429 too_many_scans`,带 `Retry-After: 10`。
 - 结果有 `vulnerabilities`(id、摘要、严重程度、CVSS、修复版本、参考、发布日期)、计数 `vuln_count`、`critical_count`、`high_count`、`medium_count` 和 `low_count`、实际运行的 `scanner`,以及 `failed_scanners`。
-- 已知的恶意软件包(id 或别名为 OSV `MAL-…` 公告)是 `CRITICAL`:这些公告本身不带严重程度。升级后,第一轮 [OSV 镜像](osv-mirror.md)会为你的软件包重新评定已存储的 `osv` 发现项。其他已存储的结果(没有启用镜像,或来自 `trivy`、`grype` 或导入)保持原来的严重程度,直到你重新扫描或导入。
+- 已知的恶意软件包(id 或别名为 OSV `MAL-…` 公告)是 `CRITICAL`:这些公告本身不带严重程度。
+- 升级后,第一轮 [OSV 镜像](osv-mirror.md)会为你的软件包重新评定已存储的 `osv` 发现项。
+- 其他已存储的结果(没有启用镜像,或来自 `trivy`、`grype` 或导入)保持原来的严重程度,直到你重新扫描或导入。
 - 多个扫描器运行时,`scanner` 会排序并用逗号连接列出它们,例如 `osv,trivy`。
 
 ### 列出仓库的结果

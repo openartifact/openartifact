@@ -49,6 +49,14 @@ UPDATE proxy_cache_entries SET last_downloaded_at = now()
 WHERE id = sqlc.arg(id)::uuid
   AND (last_downloaded_at IS NULL OR last_downloaded_at < now() - make_interval(secs => sqlc.arg(min_age_seconds)::int));
 
+-- name: MarkProxyCacheEntryGone :exec
+-- The upstream answered 404 for a file that is still cached: status 410 keeps it
+-- served until it expires and never as a stale copy. The next fill writes 200.
+-- A row holding another blob by now is left alone.
+UPDATE proxy_cache_entries SET status_code = 410
+WHERE repository_id = sqlc.arg(repo_id)::uuid AND cache_key = sqlc.arg(cache_key)::text
+  AND blob_key = sqlc.arg(blob_key)::text AND status_code = 200;
+
 -- name: ListCachedProxyKeys :many
 -- The cache keys of a repository's live cached files (a body in the blob store)
 -- that start with a prefix: which versions of one package are cached.

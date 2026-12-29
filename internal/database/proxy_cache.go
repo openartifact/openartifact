@@ -209,6 +209,20 @@ func (p *ProxyCacheStore) UpsertProxyCacheEntry(ctx context.Context, entry *mode
 	return nil
 }
 
+// MarkProxyCacheEntryGone implements proxy.ServiceStore.
+func (p *ProxyCacheStore) MarkProxyCacheEntryGone(ctx context.Context, repoID, cacheKey, blobKey string) error {
+	if err := p.q.MarkProxyCacheEntryGone(ctx, dbsqlc.MarkProxyCacheEntryGoneParams{
+		RepoID:   repoID,
+		CacheKey: cacheKey,
+		BlobKey:  blobKey,
+	}); err != nil {
+		return fmt.Errorf("failed to mark proxy cache entry gone: %w", err)
+	}
+
+	return nil
+}
+
+// DeleteProxyCacheEntry removes the cache entry of a key.
 func (p *ProxyCacheStore) DeleteProxyCacheEntry(ctx context.Context, repoID, cacheKey string) error {
 	if err := p.q.DeleteProxyCacheEntry(ctx, dbsqlc.DeleteProxyCacheEntryParams{
 		RepositoryID: repoID,
