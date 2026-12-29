@@ -324,5 +324,15 @@
   "artifact.cacheOrigin.lastDownloaded": "Zuletzt heruntergeladen",
   "artifact.cacheOrigin.actor.token": "{name} (Token {id})",
   "artifact.cacheOrigin.actor.anonymous": "Anonym",
-  "artifact.cacheOrigin.actor.system": "System (keine Anfrage)"
+  "artifact.cacheOrigin.actor.system": "System (keine Anfrage)",
+  "artifact.cacheRemove.file": "Datei aus dem Cache entfernen",
+  "artifact.cacheRemove.version": "Version aus dem Cache entfernen",
+  "artifact.cacheRemove.fileTitle": "{name} aus dem Cache entfernen?",
+  "artifact.cacheRemove.versionTitle": "Alle zwischengespeicherten Dateien von {name} {version} entfernen?",
+  "artifact.cacheRemove.description": "Die nächste Anfrage holt sie erneut vom Upstream. Zwischengespeicherte Indizes und Metadaten bleiben.",
+  "artifact.cacheRemove.confirm": "Entfernen",
+  "artifact.cacheRemove.busy": "Wird entfernt…",
+  "artifact.cacheRemove.failed": "Entfernen aus dem Cache fehlgeschlagen",
+  "artifact.cacheRemove.done_one": "{n} zwischengespeicherte Datei entfernt",
+  "artifact.cacheRemove.done_other": "{n} zwischengespeicherte Dateien entfernt"
 }

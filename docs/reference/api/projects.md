@@ -256,6 +256,7 @@ Owners and global admins. Same fields and validation as a repository cleanup pol
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | no | - |
+| `keep_downloaded_since_days` | integer | no | Keep versions downloaded in the last N days. Only for formats that record downloads. Minimum: 1. |
 | `keep_last_n` | integer | no | - |
 | `keep_since_days` | integer | no | - |
 | `name` | string | no | - |
@@ -289,6 +290,7 @@ Owners and global admins. Takes the body of a new project cleanup policy (the na
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `keep_downloaded_since_days` | integer | no | Keep versions downloaded in the last N days. Only for formats that record downloads. Minimum: 1. |
 | `keep_last_n` | integer | no | Minimum: 1. |
 | `keep_since_days` | integer | no | Minimum: 1. |
 | `name` | string | no | - |
@@ -322,6 +324,7 @@ Owners and global admins. Partial update.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | no | - |
+| `keep_downloaded_since_days` | integer | no | Keep versions downloaded in the last N days. Only for formats that record downloads. Minimum: 1. |
 | `keep_last_n` | integer | no | - |
 | `keep_since_days` | integer | no | - |
 | `name` | string | no | - |
@@ -660,6 +663,8 @@ Create a repository owned by the project. Requires the maintainer or owner role 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `allow_full_unpublish` | boolean | no | Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions. |
+| `cache_max_age_days` | integer | no | Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed). Nullable. Minimum: 1. Maximum: 36500. |
+| `cache_max_idle_days` | integer | no | Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed). Nullable. Minimum: 1. Maximum: 36500. |
 | `cache_ttl_seconds` | integer | no | - |
 | `curation_mode` | string | no | Proxy repositories only (400 for other types). off ignores the curation rules (default), denylist hides the versions a block rule matches, allowlist serves only the versions an allow rule matches. One of: `off`, `denylist`, `allowlist`. |
 | `deploy_target` | string | no | Group repositories only: the hosted member a publish sent to the group is served by (name of one of its members; same format). Absent when the group has none, and writes through the group are then refused with 405. Authorization is the target's: the caller needs write on the target. |

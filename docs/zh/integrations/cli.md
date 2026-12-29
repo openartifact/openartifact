@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 31db3fd9a778acff742656e83f66433770102deb24e6f48399571065f8a9ca2c -->
+<!-- English source sha256: 93a65049d549e13c8c896e5de29284015410265ed9e8fcbb444339f175ecccae -->
 
 # CLI (`oa`)
 
@@ -132,7 +132,7 @@ CI 环境跳过登录:在 UI 里创建一个令牌并设置 `OA_SERVER` / `OA_TO
 | `vuln` | `scan <repo> --artifact-id ID --package P --version V --ecosystem E [--scanner osv\|trivy\|grype]`、`list <repo>`、`show <repo> <id>`、`quarantine <repo> <id> [--release]`、`delete <repo> <id>` |
 | `license` | `scan <repo> --artifact-id ID`、`list <repo>`、`show <repo> <id>` |
 | `secret` | `scan <repo> --artifact-id ID [--content-file FILE\|-]`、`list <repo>`、`show <repo> <id>`、`quarantine <repo> <id> [--release]`、`delete <repo> <id>` |
-| `cleanup` | `list <repo>`、`create <repo> --name N (--keep-count N \| --keep-days N) [--name-pattern REGEX] [--schedule CRON] [--enabled=false]`、`show <repo> <id>`、`update <repo> <id> [same flags]`(只发送你传入的旗标)、`delete <repo> <id>`、`run <repo> <id>` |
+| `cleanup` | `list <repo>`、`create <repo> --name N (--keep-count N \| --keep-days N \| --keep-downloaded-days N) [--name-pattern REGEX] [--schedule CRON] [--enabled=false]`、`show <repo> <id>`、`update <repo> <id> [same flags]`(只发送你传入的旗标)、`delete <repo> <id>`、`run <repo> <id>` |
 | `quota` | `show <repo>`、`set <repo> [--limit N [--unit MB\|GB\|TB]] [--max-artifacts N] [--warn-percent P]`(默认单位 `GB`;至少一个旗标)、`delete <repo>` |
 | `props` | `list <repo> <artifact-id>`、`set <repo> <artifact-id> <key> <value>`、`delete <repo> <artifact-id> <key>`、`search <repo> <key> <value>` |
 | `upload` | `<repo> <file\|glob>... [--target-path P] [--flat] [--version V] [--property k=v]... [--build-name N] [--build-number M] [--build-url U] [--vcs-revision SHA]`:带着构建属性上传文件,见 [CI 命令](#ci-命令) |

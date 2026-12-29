@@ -42,6 +42,40 @@
       }
     },
     "schemas": {
+      "CacheRemoval": {
+        "type": "object",
+        "required": [
+          "files",
+          "bytes"
+        ],
+        "properties": {
+          "files": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size of the files. Less storage is freed when other files share their content."
+          }
+        }
+      },
+      "CacheVersion": {
+        "type": "object",
+        "description": "The package version a cached proxy file belongs to; present for repository administrators when the format's cache keys name versions.",
+        "required": [
+          "package",
+          "version"
+        ],
+        "properties": {
+          "package": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
       "DeclarativeObject": {
         "type": "object",
         "required": [
@@ -1476,6 +1510,18 @@
             "type": "boolean",
             "description": "Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed."
           },
+          "cache_max_age_days": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 36500,
+            "description": "Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed)."
+          },
+          "cache_max_idle_days": {
+            "type": ["integer", "null"],
+            "minimum": 1,
+            "maximum": 36500,
+            "description": "Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed)."
+          },
           "retain_cached_files": {
             "type": "boolean",
             "description": "Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached."
@@ -1871,6 +1917,9 @@
         "type": "object",
         "description": "One package version with the metadata and dependencies its format stores. Formats store different things: metadata lists what the format's table holds, dependencies what it declares (see the endpoint description for the formats that store none).",
         "properties": {
+          "cache_version": {
+            "$ref": "#/components/schemas/CacheVersion"
+          },
           "id": {
             "type": "string",
             "format": "uuid"
@@ -7665,6 +7714,10 @@
           "truncated": {
             "type": "boolean",
             "description": "items is capped at 500 entries"
+          },
+          "skipped_reason": {
+            "type": "string",
+            "description": "Project dry runs only: why a run leaves this repository alone. downloads_not_recorded: the policy has keep_downloaded_since_days and the format does not record downloads."
           }
         },
         "required": [
@@ -10621,6 +10674,18 @@
                     "type": "boolean",
                     "description": "Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed."
                   },
+                  "cache_max_age_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500,
+                    "description": "Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed)."
+                  },
+                  "cache_max_idle_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500,
+                    "description": "Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed)."
+                  },
                   "retain_cached_files": {
                     "type": "boolean",
                     "description": "Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached."
@@ -11206,6 +11271,11 @@
                   },
                   "keep_since_days": {
                     "type": "integer"
+                  },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
                   },
                   "name_pattern": {
                     "type": "string"
@@ -23029,6 +23099,18 @@
                     "type": "boolean",
                     "description": "Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed."
                   },
+                  "cache_max_age_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500,
+                    "description": "Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed)."
+                  },
+                  "cache_max_idle_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500,
+                    "description": "Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed)."
+                  },
                   "retain_cached_files": {
                     "type": "boolean",
                     "description": "Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached."
@@ -24140,6 +24222,11 @@
                   "keep_since_days": {
                     "type": "integer"
                   },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
+                  },
                   "name_pattern": {
                     "type": "string"
                   },
@@ -24208,6 +24295,11 @@
                   "keep_since_days": {
                     "type": "integer",
                     "minimum": 1
+                  },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
                   },
                   "name_pattern": {
                     "type": "string"
@@ -24345,6 +24437,11 @@
                   },
                   "keep_since_days": {
                     "type": "integer"
+                  },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
                   },
                   "name_pattern": {
                     "type": "string"
@@ -25150,6 +25247,18 @@
                   "honour_quay_expiry": {
                     "type": "boolean",
                     "description": "Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed."
+                  },
+                  "cache_max_age_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500,
+                    "description": "Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed)."
+                  },
+                  "cache_max_idle_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500,
+                    "description": "Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed)."
                   },
                   "retain_cached_files": {
                     "type": "boolean",
@@ -27266,6 +27375,11 @@
                   "keep_since_days": {
                     "type": "integer"
                   },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
+                  },
                   "name_pattern": {
                     "type": "string"
                   },
@@ -27374,6 +27488,288 @@
         }
       }
     },
+    "/api/v1/repositories/{name}/proxy-cache/retention/dry-run": {
+      "post": {
+        "summary": "Count the cached files retention would delete now (admin; nothing is changed)",
+        "description": "Takes the settings to try in the body; with neither, or no body, the stored ones. Returns how many cached files of the proxy repository would be deleted and their size.",
+        "tags": [
+          "Repositories"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "cache_max_age_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500
+                  },
+                  "cache_max_idle_days": {
+                    "type": ["integer", "null"],
+                    "minimum": 1,
+                    "maximum": 36500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What would be deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CacheRemoval"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a proxy repository, invalid settings, or retain_cached_files is set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator of the repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Repository not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/{name}/proxy-cache/{id}": {
+      "delete": {
+        "summary": "Remove one cached file from a proxy repository (admin); the next request fetches it again",
+        "description": "id is the package id listed by GET /repositories/{name}/packages. The stored content is deleted when nothing else references it. Cached indexes and metadata that list the file stay. Audited.",
+        "tags": [
+          "Repositories"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CacheRemoval"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a proxy repository or invalid id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator of the repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such cached file in this repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A quarantine is recorded against the file; release it first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/{name}/proxy-cache": {
+      "delete": {
+        "summary": "Remove every cached file of one package version from a proxy repository (admin)",
+        "description": "For the formats whose cache keys name the version. Audited.",
+        "tags": [
+          "Repositories"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "package",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "maxLength": 1024
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CacheRemoval"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a proxy repository, or package or version is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator of the repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No cached file of this version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A quarantine is recorded against one of the files; nothing is removed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/repositories/{name}/cleanup-policies/dry-run": {
       "post": {
         "summary": "Preview what an unsaved cleanup policy would remove (admin; nothing is saved or changed)",
@@ -27408,6 +27804,11 @@
                   "keep_since_days": {
                     "type": "integer",
                     "minimum": 1
+                  },
+                  "keep_downloaded_since_days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Keep versions downloaded in the last N days. Only for formats that record downloads."
                   },
                   "name_pattern": {
                     "type": "string"

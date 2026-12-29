@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"testing"
 	"time"
@@ -36,7 +37,11 @@ type tarballMockDB struct {
 
 	// quarantined lists the artifact keys IsArtifactQuarantined reports as quarantined.
 	quarantined map[string]bool
+	// downloads lists the version rows counted as downloaded.
+	downloads []string
 }
+
+func (m *tarballMockDB) CountFileDownload(id string) { m.downloads = append(m.downloads, id) }
 
 func (m *tarballMockDB) IsArtifactQuarantined(_ context.Context, _ string, keys []string) (bool, error) {
 	for _, k := range keys {
@@ -180,6 +185,10 @@ func TestHandleTarball_ContentLengthMatchesBody(t *testing.T) {
 
 	if !bytes.Equal(w.Body.Bytes(), payload) {
 		t.Error("body content does not match stored blob")
+	}
+
+	if !slices.Equal(db.downloads, []string{"v1"}) {
+		t.Errorf("counted downloads = %v, want the served version row", db.downloads)
 	}
 }
 

@@ -81,28 +81,45 @@ type candidateSQL struct {
 	// one version inside it.
 	partition   []string
 	versionExpr string
-	// from is the FROM clause with its WHERE clause; $1 is the repository id.
-	from string
+	// from is the FROM clause and where the WHERE condition; $1 is the
+	// repository id.
+	from, where string
+	// lastUse is the FROM-clause addition and the timestamp expression of the
+	// last use of a row's version, given the expression of the time since which
+	// the format records downloads. A version is used when any of its files was
+	// downloaded, was created or arrived here, and never before recording
+	// started. Arrival matters for imported and replicated rows, whose
+	// created_at is the origin's.
+	lastUse func(since string) (join, expr string)
 }
 
-// query renders the ranking query. conds are ANDed over the ranked rows.
+// query renders the ranking query. conds are ANDed over the ranked rows. since,
+// when not empty, is the SQL expression of the time downloads are recorded from:
+// the rows then carry used_at, the last use of their version, for conds.
 //
 // Inner: the newest timestamp per (partition, version) so that multi-file
 // versions rank as one. Middle: dense rank of versions within a partition.
 // Outer: protected rows stay ranked (they occupy a slot) but are never selected.
-func (c candidateSQL) query(conds []string) string {
+func (c candidateSQL) query(conds []string, since string) string {
+	join, used := "", "NULL::timestamptz"
+	if since != "" {
+		join, used = c.lastUse(since)
+	}
+
 	return fmt.Sprintf(`
 		SELECT id, cname, cver, pid, blobs, artifacts FROM (
-			SELECT id, cname, cver, pid, blobs, artifacts, created_at, prot,
+			SELECT id, cname, cver, pid, blobs, artifacts, created_at, used_at, prot,
 			       DENSE_RANK() OVER (PARTITION BY %[1]s ORDER BY vts DESC, ver DESC) AS rk
 			FROM (
 				SELECT %[2]s AS id, %[3]s AS cname, %[4]s AS cver, %[5]s AS pid, %[6]s AS blobs, %[7]s AS artifacts,
 				       %[8]s AS created_at,
+				       %[16]s AS used_at,
 				       (%[9]s) AS prot,
 				       %[10]s,
 				       (%[11]s) AS ver,
 				       MAX(%[12]s) OVER (PARTITION BY %[13]s, (%[11]s)) AS vts
-				%[14]s
+				%[14]s %[17]s
+				WHERE %[18]s
 			) base
 		) ranked
 		WHERE %[15]s`,
@@ -115,15 +132,64 @@ func (c candidateSQL) query(conds []string) string {
 		c.ranked,
 		strings.Join(c.partition, ", "),
 		c.from,
-		strings.Join(conds, " AND "))
+		strings.Join(conds, " AND "),
+		used, join, c.where)
 }
 
-// filesFrom is the FROM/WHERE of the package_files candidates: the live, listed
-// files of one repository with their version and package.
-const filesFrom = `FROM package_files f
+// downloadedSince lists which of the rows $2 of repository $1 had their version
+// used in the last $3 days, with format $4. A run asks it again right before
+// deleting, since a download, or a restore or rebuild that restarts recording,
+// can reach the database after the rows were selected.
+func (c candidateSQL) downloadedSince(docker bool) string {
+	const started = "(SELECT started_at FROM download_tracking WHERE format = $4)"
+
+	if docker {
+		_, used := c.lastUse(started)
+
+		return `SELECT t.id::text FROM docker_tags t
+				WHERE t.repository_id = $1 AND t.id = ANY($2::uuid[])
+				  AND ` + used + ` >= now() - make_interval(days => $3)`
+	}
+
+	return `SELECT f.id::text FROM package_files f
+				WHERE f.repository_id = $1 AND f.id = ANY($2::uuid[]) AND EXISTS (
+					SELECT 1 FROM package_files s
+					WHERE s.version_id = f.version_id AND s.deleted_at IS NULL
+					  AND GREATEST(s.last_downloaded_at, s.arrived_at, ` + started + `) >= now() - make_interval(days => $3))`
+}
+
+// filesFrom and filesWhere select the package_files candidates: the live,
+// listed files of one repository with their version and package.
+const (
+	filesFrom = `FROM package_files f
 				JOIN package_versions v ON v.id = f.version_id
-				JOIN packages p ON p.id = v.package_id
-				WHERE f.repository_id = $1 AND f.deleted_at IS NULL AND f.listed`
+				JOIN packages p ON p.id = v.package_id`
+	filesWhere = `f.repository_id = $1 AND f.deleted_at IS NULL AND f.listed`
+)
+
+// fileLastUse looks at every live file of the version, listed or not.
+func fileLastUse(since string) (string, string) {
+	return `JOIN (
+					SELECT version_id, MAX(GREATEST(last_downloaded_at, created_at, arrived_at)) AS at
+					FROM package_files WHERE repository_id = $1 AND deleted_at IS NULL
+					GROUP BY version_id
+				) used ON used.version_id = f.version_id`,
+		"GREATEST(used.at, " + since + ")"
+}
+
+// dockerLastUse: a tag is used when it arrived or was moved, when it or the digest it
+// points at was pulled, or when a platform manifest of that digest was pulled
+// by digest.
+func dockerLastUse(since string) (string, string) {
+	return "", `GREATEST(t.updated_at, t.arrived_at, ` + since + `, (
+					SELECT MAX(d.last_downloaded_at) FROM docker_downloads d
+					WHERE d.repository_id = t.repository_id AND d.image = t.image
+					  AND d.reference = ANY(ARRAY[t.name, t.manifest_digest]::text[] || ARRAY(
+						SELECT r.digest FROM docker_manifests m
+						JOIN docker_manifest_refs r ON r.manifest_id = m.id AND r.kind = 'manifest'
+						WHERE m.repository_id = t.repository_id AND m.image = t.image
+						  AND m.digest = t.manifest_digest AND m.deleted_at IS NULL))))`
+}
 
 // blobIDsSQL is the select expression of the comma-separated ids of the blobs
 // one candidate holds: its own file, or with ScopeVersion every live file of
@@ -153,8 +219,9 @@ func (t cleanupTable) sql() candidateSQL {
 			version: "t.name", pkg: "''::text", blobs: dockerManifestBlobSQL, artifacts: "0",
 			aged: "t.updated_at", ranked: "t.updated_at", protect: "false",
 			partition: []string{"t.image"}, versionExpr: "t.name",
-			from: `FROM docker_tags t JOIN repositories r ON r.id = t.repository_id
-				WHERE t.repository_id = $1 AND t.deleted_at IS NULL AND NOT (` + dependentTag("t.name") + `)`,
+			from:    `FROM docker_tags t JOIN repositories r ON r.id = t.repository_id`,
+			where:   `t.repository_id = $1 AND t.deleted_at IS NULL AND NOT (` + dependentTag("t.name") + `)`,
+			lastUse: dockerLastUse,
 		}
 	}
 
@@ -164,7 +231,7 @@ func (t cleanupTable) sql() candidateSQL {
 		aged: "f.created_at", ranked: "v.created_at",
 		protect:   t.cleanup.ProtectSQL(),
 		partition: t.cleanup.PartitionExprs(), versionExpr: t.cleanup.VersionSQL(),
-		from: filesFrom,
+		from: filesFrom, where: filesWhere, lastUse: fileLastUse,
 	}
 }
 

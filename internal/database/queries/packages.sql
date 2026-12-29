@@ -100,6 +100,22 @@ UPDATE package_files f SET download_count = f.download_count + due.n,
                            last_downloaded_at = GREATEST(f.last_downloaded_at, due.last)
 FROM due WHERE f.id = due.id;
 
+-- name: AddDockerDownloads :exec
+-- The docker half of the flush: images[i] of repository_ids[i] had its manifest
+-- pulled as refs[i] (tag name or digest), the latest at lasts[i]. A repository
+-- deleted meanwhile is skipped. Rows are inserted in key order so two replicas
+-- cannot deadlock each other.
+INSERT INTO docker_downloads (repository_id, image, reference, last_downloaded_at)
+SELECT v.repository_id, v.image, v.reference, v.last
+FROM (
+    SELECT unnest(sqlc.arg(repository_ids)::uuid[]) AS repository_id, unnest(sqlc.arg(images)::text[]) AS image,
+           unnest(sqlc.arg(refs)::text[]) AS reference, unnest(sqlc.arg(lasts)::timestamptz[]) AS last
+) v
+WHERE EXISTS (SELECT 1 FROM repositories r WHERE r.id = v.repository_id)
+ORDER BY v.repository_id, v.image, v.reference
+ON CONFLICT (repository_id, image, reference)
+DO UPDATE SET last_downloaded_at = GREATEST(docker_downloads.last_downloaded_at, EXCLUDED.last_downloaded_at);
+
 -- The downloads of a package version: the total of its listed live files and the
 -- latest download of any of them (NULL when none was counted).
 

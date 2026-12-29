@@ -336,5 +336,17 @@
   "artifact.cacheOrigin.lastDownloaded": "Ostatnie pobranie",
   "artifact.cacheOrigin.actor.token": "{name} (token {id})",
   "artifact.cacheOrigin.actor.anonymous": "Anonimowo",
-  "artifact.cacheOrigin.actor.system": "System (brak żądania)"
+  "artifact.cacheOrigin.actor.system": "System (brak żądania)",
+  "artifact.cacheRemove.file": "Usuń plik z pamięci podręcznej",
+  "artifact.cacheRemove.version": "Usuń wersję z pamięci podręcznej",
+  "artifact.cacheRemove.fileTitle": "Usunąć {name} z pamięci podręcznej?",
+  "artifact.cacheRemove.versionTitle": "Usunąć wszystkie zapisane pliki {name} {version}?",
+  "artifact.cacheRemove.description": "Następne żądanie pobierze go ponownie z serwera źródłowego. Zapisane indeksy i metadane pozostają.",
+  "artifact.cacheRemove.confirm": "Usuń",
+  "artifact.cacheRemove.busy": "Usuwanie…",
+  "artifact.cacheRemove.failed": "Nie udało się usunąć z pamięci podręcznej",
+  "artifact.cacheRemove.done_one": "Usunięto {n} plik z pamięci podręcznej",
+  "artifact.cacheRemove.done_few": "Usunięto {n} pliki z pamięci podręcznej",
+  "artifact.cacheRemove.done_many": "Usunięto {n} plików z pamięci podręcznej",
+  "artifact.cacheRemove.done_other": "Usunięto {n} pliku z pamięci podręcznej"
 }

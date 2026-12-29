@@ -15,6 +15,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <p class="mt-0.5 text-caption text-muted" data-testid="cleanup-preview-safe">{{ t('cleanup.preview.safe') }}</p>
 
     <div class="mt-3" aria-live="polite">
+      <p v-if="result?.skipped?.length" class="mb-2 text-caption text-warning" data-testid="cleanup-preview-skipped">
+        {{ tp('cleanup.preview.skipped', { repos: result.skipped.join(', ') }) }}
+      </p>
       <p v-if="status === 'idle'" class="text-sm text-muted" data-testid="cleanup-preview-idle">{{ t('cleanup.preview.idle') }}</p>
 
       <StateBlock

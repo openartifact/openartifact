@@ -83,8 +83,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-border bg-surface-hover text-caption font-mono font-medium"
                 :class="policy.type === 'keep-last-n' ? 'text-primary' : 'text-warning'"
               >
-                <component :is="policy.type === 'keep-last-n' ? QueueListIcon : CalendarIcon" class="w-3.5 h-3.5" />
-                {{ policy.type === 'keep-last-n' ? 'keep-last-n' : 'keep-by-age' }}
+                <component
+                  :is="policy.type === 'keep-last-n' ? QueueListIcon : policy.type === 'keep-by-age' ? CalendarIcon : ArrowDownTrayIcon"
+                  class="w-3.5 h-3.5"
+                />
+                {{ policy.type }}
               </span>
             </td>
 
@@ -97,7 +100,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               <span v-if="policy.keep_days != null">
                 {{ t('cleanup.keepFor') }} <span class="font-mono font-semibold text-foreground">{{ policy.keep_days }}</span> {{ t('cleanup.days') }}
               </span>
-              <span v-if="policy.keep_count == null && policy.keep_days == null">—</span>
+              <span v-if="policy.download_days != null">
+                <template v-if="policy.keep_count != null || policy.keep_days != null"> · </template>
+                {{ tp('cleanup.keepDownloaded', { n: policy.download_days }) }}
+              </span>
+              <span v-if="policy.keep_count == null && policy.keep_days == null && policy.download_days == null">—</span>
             </td>
 
             <!-- Enabled toggle -->
@@ -133,6 +140,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       v-model="form"
       :open="drawerOpen"
       :editing-name="editingPolicy?.name ?? null"
+      :format="format"
       :saving="savingDrawer"
       :preview-target="{ scope: 'repository', name: repoName }"
       @close="closeDrawer"
@@ -180,10 +188,11 @@ import IconEmptyState from '../ui/IconEmptyState.vue'
 import SkeletonRows from '../ui/SkeletonRows.vue'
 import TableScroller from '../ui/TableScroller.vue'
 import { ACTIONS_CELL, ACTIONS_HEAD, GROW_CELL } from '../ui/tableStyles'
-import { PlusIcon, TrashIcon, QueueListIcon, CalendarIcon } from '@heroicons/vue/20/solid'
+import { ArrowDownTrayIcon, PlusIcon, TrashIcon, QueueListIcon, CalendarIcon } from '@heroicons/vue/20/solid'
 
 const props = defineProps<{
   repoName: string
+  format?: string
 }>()
 
 const toasts = useToastStore()

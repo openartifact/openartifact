@@ -318,5 +318,14 @@
   "artifact.cacheOrigin.lastDownloaded": "最近下载",
   "artifact.cacheOrigin.actor.token": "{name}(令牌 {id})",
   "artifact.cacheOrigin.actor.anonymous": "匿名",
-  "artifact.cacheOrigin.actor.system": "系统(无请求)"
+  "artifact.cacheOrigin.actor.system": "系统(无请求)",
+  "artifact.cacheRemove.file": "删除缓存文件",
+  "artifact.cacheRemove.version": "删除缓存版本",
+  "artifact.cacheRemove.fileTitle": "从缓存中删除 {name}?",
+  "artifact.cacheRemove.versionTitle": "删除 {name} {version} 的所有缓存文件?",
+  "artifact.cacheRemove.description": "下次请求时会重新从上游获取。缓存的索引和元数据保留。",
+  "artifact.cacheRemove.confirm": "删除",
+  "artifact.cacheRemove.busy": "正在删除…",
+  "artifact.cacheRemove.failed": "从缓存中删除失败",
+  "artifact.cacheRemove.done_other": "已删除 {n} 个缓存文件"
 }

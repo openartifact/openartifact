@@ -903,6 +903,10 @@ type createRepositoryBody struct {
 	AllowFullUnpublish bool `json:"allow_full_unpublish"`
 	// RetainCachedFiles (raw proxy only) keeps every cached file for good.
 	RetainCachedFiles bool `json:"retain_cached_files"`
+	// CacheMaxAgeDays and CacheMaxIdleDays (proxy only) delete cached files;
+	// null or absent is off.
+	CacheMaxAgeDays  *int `json:"cache_max_age_days"`
+	CacheMaxIdleDays *int `json:"cache_max_idle_days"`
 	// SkipMetadataOnlyFindings (proxy only) records no vulnerability finding for a
 	// package version whose cache holds only metadata files.
 	SkipMetadataOnlyFindings bool `json:"skip_metadata_only_findings"`
@@ -1049,6 +1053,11 @@ func (h *RepositoriesHandler) createRepository(
 		return
 	}
 
+	if msg := cacheRetentionError(repoType, body.RetainCachedFiles, body.CacheMaxAgeDays, body.CacheMaxIdleDays); msg != "" {
+		writeError(w, http.StatusBadRequest, "validation_failed", msg)
+		return
+	}
+
 	if body.SkipMetadataOnlyFindings && repoType != repotype.Proxy {
 		writeError(w, http.StatusBadRequest, "validation_failed", errSkipMetadataOnlyProxy)
 		return
@@ -1101,6 +1110,8 @@ func (h *RepositoriesHandler) createRepository(
 		HonourQuayExpiry:         body.HonourQuayExpiry,
 		AllowFullUnpublish:       body.AllowFullUnpublish,
 		RetainCachedFiles:        body.RetainCachedFiles,
+		CacheMaxAgeDays:          body.CacheMaxAgeDays,
+		CacheMaxIdleDays:         body.CacheMaxIdleDays,
 		SkipMetadataOnlyFindings: body.SkipMetadataOnlyFindings,
 	}
 
@@ -1348,6 +1359,10 @@ type updateRepositoryBody struct {
 	// RetainCachedFiles (raw proxy only): cached files are never refetched,
 	// dropped or evicted.
 	RetainCachedFiles *bool `json:"retain_cached_files"`
+	// CacheMaxAgeDays and CacheMaxIdleDays (proxy only): absent leaves the
+	// setting unchanged, null switches it off.
+	CacheMaxAgeDays  nullableInt `json:"cache_max_age_days"`
+	CacheMaxIdleDays nullableInt `json:"cache_max_idle_days"`
 	// SkipMetadataOnlyFindings (proxy only): no finding for a version cached as
 	// metadata only.
 	SkipMetadataOnlyFindings *bool `json:"skip_metadata_only_findings"`
@@ -1406,6 +1421,8 @@ func (b *updateRepositoryBody) changedFields() []string {
 		{"quay expiry", b.HonourQuayExpiry != nil},
 		{"full unpublish", b.AllowFullUnpublish != nil},
 		{"retain cached files", b.RetainCachedFiles != nil},
+		{"cache max age", b.CacheMaxAgeDays.Set},
+		{"cache max idle", b.CacheMaxIdleDays.Set},
 		{"skip metadata-only findings", b.SkipMetadataOnlyFindings != nil},
 	} {
 		if f.set {
@@ -1548,6 +1565,21 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		}
 
 		repo.RetainCachedFiles = *body.RetainCachedFiles
+	}
+
+	if body.CacheMaxAgeDays.Set {
+		repo.CacheMaxAgeDays = body.CacheMaxAgeDays.Value
+	}
+
+	if body.CacheMaxIdleDays.Set {
+		repo.CacheMaxIdleDays = body.CacheMaxIdleDays.Value
+	}
+
+	// Checked on the resulting settings, so neither side of the conflict with
+	// retain_cached_files can be switched on over the other.
+	if msg := cacheRetentionError(repo.RepoType, repo.RetainCachedFiles, repo.CacheMaxAgeDays, repo.CacheMaxIdleDays); msg != "" {
+		writeError(w, http.StatusBadRequest, "validation_failed", msg)
+		return
 	}
 
 	if body.SkipMetadataOnlyFindings != nil {
@@ -2211,18 +2243,9 @@ func (h *RepositoriesHandler) servePackageDownload(
 	}
 }
 
-// downloadCountedFormats are the formats whose hosted native handler counts every
-// complete download in package_files.download_count.
-//
-//nolint:gochecknoglobals // immutable lookup table
-var downloadCountedFormats = map[string]bool{
-	"apk": true, "cargo": true, "conda": true, "gitlfs": true,
-	"nix": true, "nuget": true, "pypi": true, "terraform": true,
-}
-
 // Only expose totals where the native and generic download paths both count files.
 func tracksFileDownloads(repo *models.Repository, format string) bool {
-	return repo.RepoType == repotype.Hosted && downloadCountedFormats[format]
+	return repo.RepoType == repotype.Hosted && repotype.Downloads(format) == repotype.DownloadsPerFile
 }
 
 // downloadContentType returns the blob's stored media type, or
@@ -2423,6 +2446,8 @@ func RepositoryToResponse(r *models.Repository) responses.RepositoryResponse {
 		HonourQuayExpiry:         r.HonourQuayExpiry,
 		AllowFullUnpublish:       r.AllowFullUnpublish,
 		RetainCachedFiles:        r.RetainCachedFiles,
+		CacheMaxAgeDays:          r.CacheMaxAgeDays,
+		CacheMaxIdleDays:         r.CacheMaxIdleDays,
 		SkipMetadataOnlyFindings: r.SkipMetadataOnlyFindings,
 		Federated:                r.Federated,
 		DeployTarget:             r.DeployTarget,

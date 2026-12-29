@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 97e676f657a050f7eb342a69c1daa07f90c35c96944bce7ac079219d97d94415 -->
+<!-- English source sha256: 6ca40511eb0d8d75439d13ff5dcdd65e3d82d3365a0f1a2b2905127377de6309 -->
 
 # 配置
 
@@ -147,7 +147,7 @@ PostgreSQL 是唯一支持的数据库。
 | `DB_CONN_MAX_LIFETIME_MINUTES` | `connMaxLifetimeMinutes` | `30` | 连接的最大存活时间 |
 | `DB_CONNECT_TIMEOUT` | `connectTimeout` | `60s` | 启动时重试初始数据库连接的时长(退避有上限,每次等待以 info 级别记录),超时后退出;`0` 表示首次出错即失败。取代 Helm chart 中等待数据库的 init 容器 |
 | `DB_AUTH_CACHE_TTL_MS` | `authCacheTtlMs` | `2000` | 每次请求鉴权查询的内存缓存;在本实例上做的更改立即生效,其他副本在此时间内可见;`0` 表示禁用 |
-| `DB_DOWNLOAD_COUNT_FLUSH_INTERVAL` | `downloadCountFlushInterval` | `5s` | Cargo、NuGet、apk、Nix 和 Terraform 软件包的下载计数写入数据库的频率。下载在内存中计数,并以一条批量语句刷写,因此计数最多滞后这么长时间,崩溃进程自上次刷写以来的计数会丢失;正常关闭时会刷写。`0` 表示 `5s` |
+| `DB_DOWNLOAD_COUNT_FLUSH_INTERVAL` | `downloadCountFlushInterval` | `5s` | 下载计数和下载时间（[涉及的格式](../operations/performance.md#下载计数器)）写入数据库的频率。下载在内存中计数,并以一条批量语句刷写,因此计数最多滞后这么长时间,崩溃进程自上次刷写以来的计数会丢失;正常关闭时会刷写。`0` 表示 `5s` |
 | `DB_OPTIONS` | `options` | 无 | 额外的 libpq 连接参数;环境变量形式为逗号分隔的 `key=value` 对(`DB_OPTIONS=connect_timeout=5,application_name=oa`),会合并覆盖 YAML 键 |
 
 ### 存储(`storage`)

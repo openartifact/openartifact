@@ -44,7 +44,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
     <section class="space-y-4 rounded-lg border border-border bg-surface p-5" :aria-label="t('repoDetail.tab.cleanup')">
       <h2 class="text-sm font-semibold text-foreground">{{ t('repoDetail.tab.cleanup') }}</h2>
-      <RepoCleanupTab :repo-name="repo.name" />
+      <RepoCleanupTab :repo-name="repo.name" :format="repo.format" />
     </section>
 
     <RepoDockerGcSection v-if="collects" :repo-name="repo.name" />

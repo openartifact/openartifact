@@ -324,5 +324,15 @@
   "artifact.cacheOrigin.lastDownloaded": "Última descarga",
   "artifact.cacheOrigin.actor.token": "{name} (token {id})",
   "artifact.cacheOrigin.actor.anonymous": "Anónimo",
-  "artifact.cacheOrigin.actor.system": "Sistema (sin solicitud)"
+  "artifact.cacheOrigin.actor.system": "Sistema (sin solicitud)",
+  "artifact.cacheRemove.file": "Quitar archivo de la caché",
+  "artifact.cacheRemove.version": "Quitar versión de la caché",
+  "artifact.cacheRemove.fileTitle": "¿Quitar {name} de la caché?",
+  "artifact.cacheRemove.versionTitle": "¿Quitar todos los archivos en caché de {name} {version}?",
+  "artifact.cacheRemove.description": "La siguiente petición lo vuelve a descargar del origen. Los índices y metadatos en caché se conservan.",
+  "artifact.cacheRemove.confirm": "Quitar",
+  "artifact.cacheRemove.busy": "Quitando…",
+  "artifact.cacheRemove.failed": "No se pudo quitar de la caché",
+  "artifact.cacheRemove.done_one": "Se quitó {n} archivo de la caché",
+  "artifact.cacheRemove.done_other": "Se quitaron {n} archivos de la caché"
 }

@@ -210,7 +210,7 @@ Manage cleanup policies.
 
 #### `oa cleanup create`
 
-Create a cleanup policy (needs --keep-count or --keep-days).
+Create a cleanup policy (needs --keep-count, --keep-days or --keep-downloaded-days).
 
 ```text
 oa cleanup create <repo> [flags]
@@ -221,6 +221,7 @@ oa cleanup create <repo> [flags]
 | `--enabled` | none | Enabled (--enabled=false to disable) (default true) |
 | `--keep-count` | `int` | Keep the newest N versions of each package |
 | `--keep-days` | `int` | Keep versions newer than N days |
+| `--keep-downloaded-days` | `int` | Keep versions downloaded in the last N days (formats that record downloads) |
 | `--name` | `string` | Policy name |
 | `--name-pattern` | `string` | Regular expression selecting the package names the policy applies to |
 | `--schedule` | `string` | Cron schedule (5 fields) |
@@ -270,6 +271,7 @@ oa cleanup update <repo> <id> [flags]
 | `--enabled` | none | Enabled (--enabled=false to disable) (default true) |
 | `--keep-count` | `int` | Keep the newest N versions of each package |
 | `--keep-days` | `int` | Keep versions newer than N days |
+| `--keep-downloaded-days` | `int` | Keep versions downloaded in the last N days (formats that record downloads) |
 | `--name` | `string` | Policy name |
 | `--name-pattern` | `string` | Regular expression selecting the package names the policy applies to |
 | `--schedule` | `string` | Cron schedule (5 fields) |
@@ -407,6 +409,36 @@ oa quota show <repo> [flags]
 
 Manage repositories.
 
+#### `oa repo cache`
+
+Manage the cached files of a proxy repository.
+
+#### `oa repo cache preview`
+
+Count the cached files retention would delete now (nothing is changed).
+
+```text
+oa repo cache preview <repo> [flags]
+```
+
+| Flag | Value | Description |
+|---|---|---|
+| `--max-age-days` | `int` | Try this cache_max_age_days instead of the stored settings |
+| `--max-idle-days` | `int` | Try this cache_max_idle_days instead of the stored settings |
+
+#### `oa repo cache rm`
+
+Remove one cached file (its id from 'oa repo packages'), or every cached file of --package and --version.
+
+```text
+oa repo cache rm <repo> [<file-id>] [flags]
+```
+
+| Flag | Value | Description |
+|---|---|---|
+| `--package` | `string` | Package whose cached files to remove |
+| `--version` | `string` | Version of --package |
+
 #### `oa repo create`
 
 Create a repository.
@@ -503,6 +535,8 @@ oa repo update <name> [flags]
 | Flag | Value | Description |
 |---|---|---|
 | `--allow-full-unpublish` | none | Hosted npm repositories: allow unpublishing versions older than 72 hours (--allow-full-unpublish=false to stop) |
+| `--cache-max-age-days` | `string` | Proxy repositories: delete cached files this many days after they were filled (off = keep) |
+| `--cache-max-idle-days` | `string` | Proxy repositories: delete cached files not downloaded for this many days (off = keep) |
 | `--deploy-target` | `string` | Group repositories: the hosted member that publishes sent to the group are served by (--deploy-target= clears it) |
 | `--description` | `string` | Description |
 | `--honour-quay-expiry` | none | Hosted docker repositories: delete images once their quay.expires-after time has passed (--honour-quay-expiry=false to stop) |

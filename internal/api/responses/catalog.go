@@ -191,6 +191,9 @@ type PackageDetailResponse struct {
 	// a cached file of a proxy repository, and only for a caller who administers
 	// the repository: it carries user names and client addresses.
 	CacheOrigin *ProxyCacheOriginResponse `json:"cache_origin,omitempty"`
+	// CacheVersion names the package version of a cached proxy file, when its
+	// cache keys name versions. Present only for repository administrators.
+	CacheVersion *CacheVersionResponse `json:"cache_version,omitempty"`
 }
 
 // ProxyCacheOriginResponse is who caused a proxy repository to fetch a file

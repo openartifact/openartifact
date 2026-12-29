@@ -201,3 +201,47 @@ func TestProxyCacheEvictionKeepsRetainedFiles(t *testing.T) {
 		t.Fatalf("retained repository has %d entries after the row-only pass, want 1", got)
 	}
 }
+
+// Retention deletes a cached file and its blob, but never a blob that another
+// cache entry or a hosted package still references.
+func TestProxyCacheRetentionKeepsSharedBlobs(t *testing.T) {
+	s := newPurgeSeed(t)
+	days := 30
+	retained := s.createProxyRepo(&models.Repository{Name: "ret-npm", Format: "npm", CacheMaxIdleDays: &days})
+	other := s.proxyRepo("ret-other", 3600)
+	hosted := s.repo("ret-hosted")
+	w := NewProxyCacheWorker(s.pg, s.blobs, testLogger(t))
+
+	_, own := s.blob("only this proxy", 48*time.Hour)
+	_, cached := s.blob("also in another proxy", 48*time.Hour)
+	publishedID, published := s.blob("also published", 48*time.Hour)
+	s.maven(hosted, publishedID)
+
+	for key, sha := range map[string]string{"own": own, "cached": cached, "published": published} {
+		s.cacheEntry(retained, key, sha, -time.Hour)
+	}
+
+	s.cacheEntry(other, "cached", cached, -time.Hour)
+	s.exec(`UPDATE proxy_cache_entries SET created_at = now() - interval '40 days'`)
+
+	w.evictSafely()
+	s.sweep()
+
+	if left := s.count(`SELECT count(*) FROM proxy_cache_entries WHERE repository_id = $1`, retained); left != 0 {
+		t.Fatalf("%d files left in the repository with retention, want 0", left)
+	}
+
+	if left := s.count(`SELECT count(*) FROM proxy_cache_entries WHERE repository_id = $1`, other); left != 1 {
+		t.Fatalf("a repository without retention has %d files, want 1", left)
+	}
+
+	if _, ok := s.blobs.Blobs[own]; ok {
+		t.Fatal("blob nothing references was kept")
+	}
+
+	for name, sha := range map[string]string{"cache entry": cached, "hosted package": published} {
+		if _, ok := s.blobs.Blobs[sha]; !ok {
+			t.Errorf("blob referenced by a %s was deleted", name)
+		}
+	}
+}

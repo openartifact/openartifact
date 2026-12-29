@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Repositories API
 
-81 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+84 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -88,6 +88,8 @@ Create a new repository (admin only)
 |---|---|---|---|
 | `allow_full_unpublish` | boolean | no | Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions. |
 | `blocked` | boolean | no | - |
+| `cache_max_age_days` | integer | no | Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed). Nullable. Minimum: 1. Maximum: 36500. |
+| `cache_max_idle_days` | integer | no | Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed). Nullable. Minimum: 1. Maximum: 36500. |
 | `cache_ttl_seconds` | integer | no | - |
 | `curation_mode` | string | no | Proxy repositories only (400 for other types). off ignores the curation rules (default), denylist hides the versions a block rule matches, allowlist serves only the versions an allow rule matches. One of: `off`, `denylist`, `allowlist`. |
 | `deploy_target` | string | no | Group repositories only (400 otherwise). Name of a hosted member listed in member_repos that serves the writes (PUT/POST that publish) sent to the group, as if they had been sent to it. Supported formats: ansible, cargo, composer, conan, conda, go, helm, ivy, maven, nix, npm, nuget, pypi, raw, rubygems, sbt, terraform (400 otherwise). Authorization is the target's: the caller needs write on the target, a permission on the group neither grants nor is needed. Deletes through a group stay 405. |
@@ -1250,6 +1252,86 @@ Streams the blob of a row returned by the package listing (any format) as an att
 | `404` | Package not found in this repository, or the row has no stored file | - |
 | `501` | No blob store configured | - |
 
+### `DELETE /api/v1/repositories/{name}/proxy-cache`
+
+Remove every cached file of one package version from a proxy repository (admin)
+
+For the formats whose cache keys name the version. Audited.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+| `package` | query | string | yes | Maximum length: 1024. |
+| `version` | query | string | yes | Maximum length: 1024. |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | Removed | `application/json`: [CacheRemoval](schemas.md#cacheremoval) |
+| `400` | Not a proxy repository, or package or version is missing | `application/json`: [Error](schemas.md#error) |
+| `403` | Not an administrator of the repository | `application/json`: [Error](schemas.md#error) |
+| `404` | No cached file of this version | `application/json`: [Error](schemas.md#error) |
+| `409` | A quarantine is recorded against one of the files; nothing is removed | `application/json`: [Error](schemas.md#error) |
+| `default` | Error | `application/json`: [Error](schemas.md#error) |
+
+### `POST /api/v1/repositories/{name}/proxy-cache/retention/dry-run`
+
+Count the cached files retention would delete now (admin; nothing is changed)
+
+Takes the settings to try in the body; with neither, or no body, the stored ones. Returns how many cached files of the proxy repository would be deleted and their size.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+
+**Request body**
+
+`application/json`: object
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `cache_max_age_days` | integer | no | Nullable. Minimum: 1. Maximum: 36500. |
+| `cache_max_idle_days` | integer | no | Nullable. Minimum: 1. Maximum: 36500. |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | What would be deleted | `application/json`: [CacheRemoval](schemas.md#cacheremoval) |
+| `400` | Not a proxy repository, invalid settings, or retain_cached_files is set | `application/json`: [Error](schemas.md#error) |
+| `403` | Not an administrator of the repository | `application/json`: [Error](schemas.md#error) |
+| `404` | Repository not found | `application/json`: [Error](schemas.md#error) |
+| `default` | Error | `application/json`: [Error](schemas.md#error) |
+
+### `DELETE /api/v1/repositories/{name}/proxy-cache/{id}`
+
+Remove one cached file from a proxy repository (admin); the next request fetches it again
+
+id is the package id listed by GET /repositories/{name}/packages. The stored content is deleted when nothing else references it. Cached indexes and metadata that list the file stay. Audited.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+| `id` | path | string (uuid) | yes | - |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | Removed | `application/json`: [CacheRemoval](schemas.md#cacheremoval) |
+| `400` | Not a proxy repository or invalid id | `application/json`: [Error](schemas.md#error) |
+| `403` | Not an administrator of the repository | `application/json`: [Error](schemas.md#error) |
+| `404` | No such cached file in this repository | `application/json`: [Error](schemas.md#error) |
+| `409` | A quarantine is recorded against the file; release it first | `application/json`: [Error](schemas.md#error) |
+| `default` | Error | `application/json`: [Error](schemas.md#error) |
+
 ### `GET /api/v1/repositories/{name}/quota`
 
 Get repository quota
@@ -2173,6 +2255,8 @@ Update repository configuration. Requires global admin, or the maintainer or own
 |---|---|---|---|
 | `allow_full_unpublish` | boolean | no | Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions. |
 | `blocked` | boolean | no | - |
+| `cache_max_age_days` | integer | no | Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed). Nullable. Minimum: 1. Maximum: 36500. |
+| `cache_max_idle_days` | integer | no | Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed). Nullable. Minimum: 1. Maximum: 36500. |
 | `cache_ttl_seconds` | integer | no | - |
 | `curation_mode` | string | no | Proxy repositories only (400 for other types). off ignores the curation rules, denylist hides the versions a block rule matches, allowlist serves only the versions an allow rule matches. A change is audited as repository.updated. One of: `off`, `denylist`, `allowlist`. |
 | `deploy_target` | string | no | Group repositories only (400 otherwise). Absent leaves it unchanged; a name (a hosted member of the group after this update) sets it; an empty string clears it. A member that leaves the group stops being the target. |
