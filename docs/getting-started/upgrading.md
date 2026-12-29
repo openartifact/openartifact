@@ -222,6 +222,12 @@ An older binary does not refuse a database with newer migrations, because it onl
 
 Newest first. Each version starts with **What you must do**; the text below it lists the details. When you skip versions, read every section between yours and the target.
 
+### Unreleased
+
+**What you must do**
+
+- Page through `GET /api/v1/repositories/{name}/vuln/scans` in scripts and API clients that read it: it now returns 50 scans per page by default (`page`, `per_page` up to 100, `total`, `has_more`) instead of all of them, and leaves out each scan's `vulnerabilities` unless you pass `include_vulnerabilities=true`. The web UI and `oa vuln list` already page; `oa vuln list --format json` no longer includes `vulnerabilities`.
+
 ### 0.33.0
 
 **What you must do**
