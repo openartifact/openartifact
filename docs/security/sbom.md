@@ -132,7 +132,7 @@ Open **Security** (`/security?type=vuln`), filter by the repository and open a f
 In order:
 
 1. a **recorded decision** wins;
-2. `fixed` when the scan's `fixed_in` is less than or equal to the artifact version;
+2. `fixed` when the scan's `fixed_in` is less than or equal to the artifact version. If the scanner lists several fixes (`5.3.18, 5.2.20`), only the one of the artifact's own release line counts: `5.3.10` is not fixed by `5.2.20`;
 3. `affected` when the vulnerability scan is **quarantined** (the statement carries an action statement saying so);
 4. otherwise `under_investigation`.
 

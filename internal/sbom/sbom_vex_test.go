@@ -461,6 +461,38 @@ func TestVersionAtLeast(t *testing.T) {
 	}
 }
 
+// A scanner that lists one fix per release line names versions that are older
+// than an artifact of a newer line without fixing it.
+func TestFixedByAnyComparesWithinTheReleaseLine(t *testing.T) {
+	for _, c := range []struct {
+		format, version, fixedIn string
+		want                     bool
+	}{
+		{"maven", "5.3.10", "5.3.18, 5.2.20", false},
+		{"maven", "5.3.18", "5.3.18, 5.2.20", true},
+		{"maven", "5.2.20", "5.3.18, 5.2.20", true},
+		{"maven", "5.2.19", "5.3.18, 5.2.20", false},
+		{"npm", "3.5.0", "3.4.2, 3.5.1", false},
+		{"npm", "3.4.2", "3.4.2, 3.5.1", true},
+		{"npm", "v3.5.1", "3.4.2, 3.5.1", true},
+		{"maven", "2.13.1", "2.12.7.1, 2.13.4.2", false},
+		{"maven", "2.12.7.1", "2.12.7.1, 2.13.4.2", true},
+		{"maven", "2.13.5", "2.12.7.1, 2.13.4.2", true},
+		// No fix for the 5.3 line: at least every fix of the major version.
+		{"maven", "5.3.10", "5.2.20, 5.4.1", false},
+		{"maven", "5.5.0", "5.2.20, 5.4.1", true},
+		{"npm", "3.0.0", "1.2.9, 2.0.4", false},
+		{"npm", "1.10.0", "1.1.5, 1.10.2", false},
+		{"npm", "2.0.4", "1.2.9, , 2.0.4,", true},
+		{"npm", "1.0.0", "1.0.0,", true},
+		{"npm", "nightly", "1.2.9, 2.0.4", false},
+	} {
+		if got := fixedByAny(c.format, c.version, c.fixedIn); got != c.want {
+			t.Errorf("fixedByAny(%s, %q, %q) = %v, want %v", c.format, c.version, c.fixedIn, got, c.want)
+		}
+	}
+}
+
 func TestGeneratePURL(t *testing.T) {
 	cases := map[[3]string]string{
 		{"npm", "@babel/core", "7.0.0"}:           "pkg:npm/%40babel/core@7.0.0",

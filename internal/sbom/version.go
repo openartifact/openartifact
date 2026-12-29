@@ -76,34 +76,63 @@ func versionAtLeast(format, version, fixed string) (bool, bool) {
 	return compareTokens(a, b) >= 0, true
 }
 
-// fixedByAny handles scanners that list several fixed versions ("1.2.9, 2.0.4"):
-// the artifact is fixed when it is at least the fix of its own major line.
+// fixedByAny handles scanners that list one fixed version per release line
+// ("5.3.18, 5.2.20"): the artifact is fixed when it is at least the fix of its
+// own line, the one sharing the longest version prefix with it. 5.3.10 is newer
+// than 5.2.20 and still vulnerable. When several fixes are equally close (none
+// is for the artifact's line) it has to be at least all of them, and a fix that
+// does not share the major version says nothing about it.
 func fixedByAny(format, version, fixedIn string) bool {
+	var fixes []string
+
 	for f := range strings.SplitSeq(fixedIn, ",") {
-		f = strings.TrimSpace(f)
-		if f == "" {
-			continue
-		}
-
-		if strings.Contains(fixedIn, ",") && majorOf(f) != majorOf(version) {
-			continue
-		}
-
-		if ge, ok := versionAtLeast(format, version, f); ok && ge {
-			return true
+		if f = strings.TrimSpace(f); f != "" {
+			fixes = append(fixes, f)
 		}
 	}
 
-	return false
+	if len(fixes) == 1 {
+		ge, ok := versionAtLeast(format, version, fixes[0])
+
+		return ok && ge
+	}
+
+	closest, fixed := 0, false
+
+	for _, f := range fixes {
+		n := commonPrefix(version, f)
+		if n == 0 || n < closest {
+			continue
+		}
+
+		ge, ok := versionAtLeast(format, version, f)
+
+		if n > closest {
+			closest, fixed = n, true
+		}
+
+		fixed = fixed && ok && ge
+	}
+
+	return fixed
 }
 
-func majorOf(v string) string {
-	v = strings.TrimLeft(strings.TrimSpace(v), "vV")
-	if i := strings.IndexFunc(v, func(r rune) bool { return !unicode.IsDigit(r) }); i >= 0 {
-		return v[:i]
+// commonPrefix is the number of leading components two versions share, 0 when
+// one of them does not start with a number.
+func commonPrefix(a, b string) int {
+	x, aok := versionTokens(strings.TrimSpace(a))
+	y, bok := versionTokens(strings.TrimSpace(b))
+
+	if !aok || !bok {
+		return 0
 	}
 
-	return v
+	n := 0
+	for n < min(len(x), len(y)) && x[n] == y[n] {
+		n++
+	}
+
+	return n
 }
 
 type vtoken struct {
