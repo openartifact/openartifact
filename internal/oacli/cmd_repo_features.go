@@ -594,9 +594,22 @@ func newCleanupCmd(a *app) *cobra.Command {
 
 	return parentCmd("cleanup", "Manage cleanup policies",
 		leafCmd("list <repo>", "List cleanup policies", 1, 1, repos, func(_ *cobra.Command, args []string) {
-			listGeneric(a.client, repoPath(args[0], "cleanup-policies"), "policies",
-				[]string{"ID", "NAME", "ENABLED", "KEEP_LAST", "KEEP_DAYS", "SCHEDULE"},
-				[]string{"id", "name", "enabled", "keep_last_n", "keep_since_days", "schedule_cron"}, a.outFmt)
+			listGeneric(
+				a.client,
+				repoPath(args[0], "cleanup-policies"),
+				"policies",
+				[]string{"ID", "NAME", "ENABLED", "KEEP_LAST", "KEEP_DAYS", "KEEP_DOWNLOADED_DAYS", "SCHEDULE"},
+				[]string{
+					"id",
+					"name",
+					"enabled",
+					"keep_last_n",
+					"keep_since_days",
+					"keep_downloaded_since_days",
+					"schedule_cron",
+				},
+				a.outFmt,
+			)
 		}),
 		cleanupCreateCmd(a),
 		leafCmd("show <repo> <id>", "Show a cleanup policy", 2, 2, policies, func(_ *cobra.Command, args []string) {
@@ -617,6 +630,7 @@ func newCleanupCmd(a *app) *cobra.Command {
 type cleanupFlags struct {
 	name, pattern, schedule string
 	keepCount, keepDays     int
+	keepDownloadedDays      int
 	enabled                 bool
 }
 
@@ -625,13 +639,16 @@ func (c *cleanupFlags) bind(cmd *cobra.Command) {
 	fl.StringVar(&c.name, "name", "", "Policy name")
 	fl.IntVar(&c.keepCount, "keep-count", 0, "Keep the newest N versions of each package")
 	fl.IntVar(&c.keepDays, "keep-days", 0, "Keep versions newer than N days")
+	fl.IntVar(&c.keepDownloadedDays, "keep-downloaded-days", 0,
+		"Keep versions downloaded in the last N days (formats that record downloads)")
 	fl.StringVar(&c.pattern, "name-pattern", "", "Regular expression selecting the package names the policy applies to")
 	fl.StringVar(&c.schedule, "schedule", "", "Cron schedule (5 fields)")
 	fl.BoolVar(&c.enabled, "enabled", true, "Enabled (--enabled=false to disable)")
 }
 
 // body returns the request payload from the flags that were given. The server
-// reads keep_last_n / keep_since_days; at least one retention criterion is
+// reads keep_last_n / keep_since_days / keep_downloaded_since_days; at least one
+// retention criterion is
 // required by the server, so a missing one is reported up front on create.
 func (c *cleanupFlags) body(set func(string) bool) map[string]any {
 	body := map[string]any{}
@@ -646,6 +663,10 @@ func (c *cleanupFlags) body(set func(string) bool) map[string]any {
 
 	if set("keep-days") {
 		body["keep_since_days"] = c.keepDays
+	}
+
+	if set("keep-downloaded-days") {
+		body["keep_downloaded_since_days"] = c.keepDownloadedDays
 	}
 
 	if set("name-pattern") {
@@ -663,10 +684,22 @@ func (c *cleanupFlags) body(set func(string) bool) map[string]any {
 	return body
 }
 
+// hasAnyKey reports whether body has one of keys.
+func hasAnyKey(body map[string]any, keys ...string) bool {
+	return slices.ContainsFunc(keys, func(k string) bool { _, ok := body[k]; return ok })
+}
+
 func cleanupCreateCmd(a *app) *cobra.Command {
 	var f cleanupFlags
 
-	cmd := leafCmd("create <repo>", "Create a cleanup policy (needs --keep-count or --keep-days)", 1, 1, []completer{a.repoNames()}, nil)
+	cmd := leafCmd(
+		"create <repo>",
+		"Create a cleanup policy (needs --keep-count, --keep-days or --keep-downloaded-days)",
+		1,
+		1,
+		[]completer{a.repoNames()},
+		nil,
+	)
 	f.bind(cmd)
 
 	cmd.Run = func(cmd *cobra.Command, args []string) {
@@ -677,10 +710,8 @@ func cleanupCreateCmd(a *app) *cobra.Command {
 		body := f.body(cmd.Flags().Changed)
 		body["enabled"] = f.enabled // the flag defaults to true: send it, the server default is disabled
 
-		if _, ok := body["keep_last_n"]; !ok {
-			if _, ok := body["keep_since_days"]; !ok {
-				dief("at least one of --keep-count or --keep-days is required")
-			}
+		if !hasAnyKey(body, "keep_last_n", "keep_since_days", "keep_downloaded_since_days") {
+			dief("at least one of --keep-count, --keep-days or --keep-downloaded-days is required")
 		}
 
 		sendJSON(a.client, "POST", repoPath(args[0], "cleanup-policies"), body, http.StatusCreated)
@@ -700,7 +731,10 @@ func cleanupUpdateCmd(a *app) *cobra.Command {
 	cmd.Run = func(cmd *cobra.Command, args []string) {
 		body := f.body(cmd.Flags().Changed)
 		if len(body) == 0 {
-			dief("nothing to update: pass --name, --keep-count, --keep-days, --name-pattern, --schedule and/or --enabled[=false]")
+			dief(
+				"nothing to update: pass --name, --keep-count, --keep-days, --keep-downloaded-days, " +
+					"--name-pattern, --schedule and/or --enabled[=false]",
+			)
 		}
 
 		sendJSON(a.client, "PUT", repoPath(args[0], "cleanup-policies/"+escape(args[1])), body, http.StatusOK)

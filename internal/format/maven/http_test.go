@@ -29,7 +29,11 @@ type mavenMockDB struct {
 
 	repo *models.Repository
 	meta *models.RepoMetadata
+	// downloads lists the artifact rows counted as downloaded.
+	downloads []string
 }
+
+func (m *mavenMockDB) CountFileDownload(id string) { m.downloads = append(m.downloads, id) }
 
 func (m *mavenMockDB) GetRepositoryByName(_ context.Context, _ string) (*models.Repository, error) {
 	return m.repo, nil

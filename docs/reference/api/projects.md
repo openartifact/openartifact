@@ -256,6 +256,7 @@ Owners and global admins. Same fields and validation as a repository cleanup pol
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | no | - |
+| `keep_downloaded_since_days` | integer | no | Keep versions downloaded in the last N days. Only for formats that record downloads. Minimum: 1. |
 | `keep_last_n` | integer | no | - |
 | `keep_since_days` | integer | no | - |
 | `name` | string | no | - |
@@ -289,6 +290,7 @@ Owners and global admins. Takes the body of a new project cleanup policy (the na
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `keep_downloaded_since_days` | integer | no | Keep versions downloaded in the last N days. Only for formats that record downloads. Minimum: 1. |
 | `keep_last_n` | integer | no | Minimum: 1. |
 | `keep_since_days` | integer | no | Minimum: 1. |
 | `name` | string | no | - |
@@ -322,6 +324,7 @@ Owners and global admins. Partial update.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `enabled` | boolean | no | - |
+| `keep_downloaded_since_days` | integer | no | Keep versions downloaded in the last N days. Only for formats that record downloads. Minimum: 1. |
 | `keep_last_n` | integer | no | - |
 | `keep_since_days` | integer | no | - |
 | `name` | string | no | - |

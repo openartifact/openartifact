@@ -44,16 +44,27 @@ Policies run on **every hosted format**: ansible, apk, cargo, composer, conan, c
 | `enabled` | bool | Scheduled runs happen only when `true`. Defaults to `false` on create; manual runs ignore it. |
 | `keep_last_n` | int ≥ 1 | Keep the newest N versions of each package. |
 | `keep_since_days` | int ≥ 1 | Keep everything created in the last N days. Age is the row's `created_at` (for imported artifacts, the preserved original creation time; see [Nexus/Artifactory migration](../migration/nexus-artifactory.md)). |
-| `keep_downloaded_since_days` | - | Rejected (`400`): download times are not tracked. |
+| `keep_downloaded_since_days` | int ≥ 1 | Keep every version with a file downloaded in the last N days. Only for the formats that [record downloads](#keeping-downloaded-versions); `400` elsewhere. |
 | `name_pattern` | regex | Optional Go regular expression matched (unanchored) against the package name; only matching packages are deleted. Empty matches all. |
 | `schedule_cron` | string | 5-field cron (`minute hour day-of-month month day-of-week`) or `@hourly`, `@daily`/`@midnight`, `@weekly`, `@monthly`, `@yearly`/`@annually`. Evaluated in **UTC**. Default (empty) `0 2 * * *`. An unparsable stored schedule falls back to a 24 h interval. |
 | `last_run_at`, `last_run_deleted`, `last_run_error` | read-only | Outcome of the last run. |
 
-At least one of `keep_last_n` or `keep_since_days` is required; zero or negative values are rejected (they would select everything). Violations are `400 validation_failed`.
+At least one of `keep_last_n`, `keep_since_days` or `keep_downloaded_since_days` is required; zero or negative values are rejected (they would select everything). Violations are `400 validation_failed`.
+
+### Keeping downloaded versions
+
+`keep_downloaded_since_days` is accepted for apk, cargo, conda, docker, gitlfs, maven, npm, nix, nuget, pypi and terraform repositories. For any other format the API answers `400 UNSUPPORTED_FORMAT` naming the format, and so does `oa apply`.
+
+- A version is kept when **any** of its files was downloaded in the window: a Maven version whose POM alone was read keeps its jar too.
+- A Docker tag is kept when the tag, the digest it points at or a platform manifest of that digest was pulled. A manifest `GET` counts, a `HEAD` does not, so a `docker pull` of an image the daemon already holds does not count.
+- A download through a group repository counts for the hosted member that served the file.
+- A version with no recorded download counts as last used at the latest of: its creation time (for a Docker tag, the time the tag was last moved), the time its content arrived on this server, and the time the server started recording downloads of the format. An artifact imported or replicated with an old creation time is therefore kept for the whole window after it arrives. Content already stored when the server is upgraded counts as arriving with the upgrade, so a policy selects nothing for missing downloads until a whole window has passed.
+- Downloads are written in batches ([download counters](../operations/performance.md#download-counters)), so a policy that runs within a few seconds of a download may not see it. During a rolling upgrade, downloads served by a replica that still runs the old version are not recorded.
+- Download times are not part of a backup. A [backup restore](../operations/backup.md) and a [rebuild from storage](../operations/rebuild-from-storage.md) start the recording again, so these policies wait a whole window after one. After restoring a database dump, the server cannot tell that downloads made since the dump are missing: disable such policies for one window, or run `UPDATE download_tracking SET started_at = now()`.
 
 ### What gets deleted
 
-- A version is deleted when it is outside the newest `keep_last_n` versions of its package **and** older than `keep_since_days` (a criterion that is not set does not protect anything). It is kept when either criterion protects it; `name_pattern` then restricts the selection.
+- A version is deleted when it is outside the newest `keep_last_n` versions of its package **and** older than `keep_since_days` **and** not downloaded for `keep_downloaded_since_days` (a criterion that is not set does not protect anything). It is kept when any criterion protects it; `name_pattern` then restricts the selection.
 - Versions are ranked per package: by name and architecture for rpm, by name, architecture and distribution for deb, by name (module path for go, package id for nuget) otherwise. A newer `arm64` build therefore never evicts the only `amd64` one. Files sharing a version (for example a PyPI sdist and wheel) count as one version.
 - Selected versions go through the same path as an API delete. With the default [trash](../operations/trash.md) retention they are **moved to the trash** (`deleted_at` is stamped; the audit entry says `moved to trash`): they disappear from the repository like any deleted item, can be restored, and keep their blob until the purge worker removes them. When the repository's `trash_retention_days` is `0` the row is deleted at once and each blob is removed from storage only if no other row still references it (blobs are deduplicated across repositories).
 - A repository with `immutable_releases` enabled never loses a released version to a policy: release versions are skipped (see [immutable releases](../operations/trash.md#immutable-releases)); only pre-releases and snapshots are eligible.
@@ -91,9 +102,11 @@ curl -X POST HOST/api/v1/repositories/REPO/cleanup-policies/<ID>/run \
 
 ### Project default cleanup policies
 
-A [project](../security/projects.md) can define default cleanup policies that cover all of its repositories, so a retention rule does not have to be copied into each one. They have the same fields, validation and schedule as the repository policies above (`name`, `enabled`, `keep_last_n`, `keep_since_days`, `name_pattern`, `schedule_cron`); the response carries `project_id` and an empty `repo_id`.
+A [project](../security/projects.md) can define default cleanup policies that cover all of its repositories, so a retention rule does not have to be copied into each one. They have the same fields, validation and schedule as the repository policies above (`name`, `enabled`, `keep_last_n`, `keep_since_days`, `keep_downloaded_since_days`, `name_pattern`, `schedule_cron`); the response carries `project_id` and an empty `repo_id`.
 
 A default policy applies to every live **hosted** repository of the project that has **no enabled policy of its own**. A repository's own enabled policy overrides the defaults: it replaces them, it does not add to them. Disabling or deleting the repository's policy makes the repository fall back to the defaults again. Proxy and group repositories are never touched. A run applies the policy to each covered repository with that repository's format rules, and a failure in one repository does not stop the others.
+
+A default policy with `keep_downloaded_since_days` **skips** every repository whose format does not record downloads: none of its criteria are applied there. A dry run lists those repositories with `skipped_reason: "downloads_not_recorded"`, and a run names them in the policy's `last_run_error`. Give such a repository a policy of its own, without the criterion, to clean it up.
 
 | Method and path | Who | Purpose |
 |---|---|---|

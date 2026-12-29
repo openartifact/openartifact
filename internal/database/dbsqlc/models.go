@@ -430,6 +430,14 @@ type DockerBlobImage struct {
 	CreatedAt    time.Time `db:"created_at" json:"created_at"`
 }
 
+// Latest manifest pull per tag name or digest (reference) of a docker image
+type DockerDownload struct {
+	RepositoryID     string    `db:"repository_id" json:"repository_id"`
+	Image            string    `db:"image" json:"image"`
+	Reference        string    `db:"reference" json:"reference"`
+	LastDownloadedAt time.Time `db:"last_downloaded_at" json:"last_downloaded_at"`
+}
+
 // OCI/Docker image manifests indexed by digest
 type DockerManifest struct {
 	ID            string    `db:"id" json:"id"`
@@ -472,6 +480,8 @@ type DockerTag struct {
 	Image     string     `db:"image" json:"image"`
 	DeletedAt *time.Time `db:"deleted_at" json:"deleted_at"`
 	DeletedBy *string    `db:"deleted_by" json:"deleted_by"`
+	// When the tag got its manifest on this server, stamped by trigger
+	ArrivedAt time.Time `db:"arrived_at" json:"arrived_at"`
 }
 
 // In-progress chunked blob upload sessions
@@ -492,6 +502,12 @@ type DockerUpload struct {
 	LeaseUntil *time.Time `db:"lease_until" json:"lease_until"`
 	// Image the session was started for; NULL for sessions that predate the column, which no request can reach
 	Image *string `db:"image" json:"image"`
+}
+
+// Per format, the time since which downloads are recorded
+type DownloadTracking struct {
+	Format    string    `db:"format" json:"format"`
+	StartedAt time.Time `db:"started_at" json:"started_at"`
 }
 
 // FIRST EPSS scores (probability and percentile) keyed by upper-case CVE id; generation is the import that last saw the row.
@@ -906,6 +922,8 @@ type PackageFile struct {
 	DeletedBy     *string    `db:"deleted_by" json:"deleted_by"`
 	// Latest counted download of the file, written with download_count; NULL when never downloaded
 	LastDownloadedAt *time.Time `db:"last_downloaded_at" json:"last_downloaded_at"`
+	// When the file content arrived on this server, stamped by trigger
+	ArrivedAt time.Time `db:"arrived_at" json:"arrived_at"`
 }
 
 // Mutable named pointers to versions (npm dist-tags); version is resolved at read time

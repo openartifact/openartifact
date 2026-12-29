@@ -38,6 +38,8 @@ type cacheDB struct {
 	pypi   []*models.PyPIPackage
 }
 
+func (d *cacheDB) CountFileDownload(string) {}
+
 func (d *cacheDB) ListHelmCharts(context.Context, string) ([]*models.HelmChart, error) {
 	return d.charts, nil
 }

@@ -15,7 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     @close="emit('close')"
   >
     <div class="space-y-5">
-      <CleanupPolicyForm v-model="form" />
+      <CleanupPolicyForm v-model="form" :format="format" />
       <CleanupLivePreview v-if="previewTarget" :status="preview.status.value" :result="preview.result.value" :error="preview.error.value" />
     </div>
     <template #footer>
@@ -42,6 +42,8 @@ const props = defineProps<{
   /** Name of the policy being edited; `null` when creating. */
   editingName: string | null
   saving: boolean
+  /** Format of the repository; absent for a project default. */
+  format?: string
   /** Repository or project the policy belongs to; when set the editor shows a live preview of the policy. */
   previewTarget?: PreviewTarget
 }>()

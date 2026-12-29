@@ -190,6 +190,7 @@ type EngineStore interface {
 	AddProjectMember(ctx context.Context, projectID string, userID string, role string) error
 	AddUserToGroup(ctx context.Context, userID string, groupID string) error
 	SetGroupDeployTarget(ctx context.Context, groupRepoID string, memberRepoID string) error
+	RestartDownloadTracking(ctx context.Context) error
 	BeginBackupSnapshot(ctx context.Context, leaseTTL time.Duration) (database.SnapshotReader, error)
 	CreateBundlePromotion(ctx context.Context, p *models.BundlePromotion) error
 	CreateCleanupPolicy(ctx context.Context, policy *models.CleanupPolicy) error
@@ -1178,6 +1179,12 @@ func (e *Engine) RunRestore(ctx context.Context, backupPath string) error {
 	defer func() { base.CloseLog(gzipReader, e.log) }()
 
 	tarReader = tar.NewReader(gzipReader)
+
+	// Before anything is restored, so that a restore that fails half way is
+	// covered too.
+	if err := e.db.RestartDownloadTracking(ctx); err != nil {
+		return fmt.Errorf("restore: %w", err)
+	}
 
 	st := newRestoreState()
 	e.restoreFailures.Store(0)

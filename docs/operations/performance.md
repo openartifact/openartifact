@@ -156,7 +156,7 @@ Read and write timeouts default to 0 so large uploads and downloads are never cu
 
 ### Download counters
 
-Hosted APK, Cargo, Conda, Git LFS, Nix, NuGet, PyPI and Terraform repositories count every download in `package_files.download_count` and keep the time of the latest one in `package_files.last_downloaded_at`. Proxy and group repositories and the other formats count nothing.
+Hosted APK, Cargo, Conda, Git LFS, Maven, npm, Nix, NuGet, PyPI and Terraform repositories count every download in `package_files.download_count` and keep the time of the latest one in `package_files.last_downloaded_at`. Hosted Docker repositories keep the time of the latest manifest `GET` per tag or digest. Proxy and group repositories and the other formats count nothing; a download through a group counts for the hosted member that served it. [Cleanup policies](../repositories/cleanup-and-quotas.md#keeping-downloaded-versions) can keep what was downloaded recently.
 
 On the artifact page, the side panel shows the downloads of the version (all its files added up) and when it was last downloaded, and **Files** shows the downloads of each file. The API returns the same as `download_count` and `last_downloaded_at` on the package detail (`files[].download_count` per file). A GET counts once the blob is opened or the presigned redirect is issued, even if the transfer then fails, and the web UI's filename lookup (`?preflight=true`) does not count. A redirect does not confirm that the client finished downloading. Counts start when tracking is enabled and exclude past downloads; a file counted before `last_downloaded_at` existed shows no last download time until its next download.
 

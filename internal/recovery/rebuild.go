@@ -179,6 +179,14 @@ func (r *Rebuilder) Run(ctx context.Context) (*Report, error) {
 		}
 	}
 
+	// The sidecars do not say what was downloaded: cleanup policies that keep
+	// by download time wait a whole window again.
+	if !r.opts.DryRun {
+		if _, err := r.db.ExecContext(ctx, `UPDATE download_tracking SET started_at = now()`); err != nil {
+			return rep, fmt.Errorf("restart download tracking: %w", err)
+		}
+	}
+
 	if err := r.apply(ctx, rep, scan.ids, winners); err != nil {
 		return rep, err
 	}

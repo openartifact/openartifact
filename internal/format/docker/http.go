@@ -85,6 +85,9 @@ type HTTPStore interface {
 	DockerImageExists(ctx context.Context, repoID string, image string) (bool, error)
 	EnsureBlob(ctx context.Context, sha256 string, mediaType string, size int64) (string, error)
 	GetDockerBlob(ctx context.Context, repoID string, digest string) (*models.DockerBlob, error)
+	// CountDockerDownload records a manifest pull by tag name or digest; it is
+	// batched and does not block.
+	CountDockerDownload(repoID string, image string, reference string)
 	GetDockerManifest(ctx context.Context, repoID string, image string, digest string) (*models.DockerManifest, error)
 	GetDockerTag(ctx context.Context, repoID string, image string, name string) (*models.DockerTag, error)
 	GetDockerUpload(ctx context.Context, repositoryID string, image string, uploadUUID string) (*models.DockerUpload, error)
@@ -458,6 +461,9 @@ func (h *HTTPHandler) handleGetManifest(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	defer func() { _ = content.Close() }()
+
+	// GET only: HEAD has its own handler and does not count.
+	h.db.CountDockerDownload(repo.ID, image, reference)
 
 	w.Header().Set("Content-Type", ocipath.ServedMediaType(manifest.MediaType))
 	w.Header().Set("Docker-Content-Digest", manifest.Digest)

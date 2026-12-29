@@ -452,8 +452,10 @@ func TestPackageDetailDownloadCounts(t *testing.T) {
 		{"terraform", "hosted", true},
 		{"pypi", "proxy", false},
 		{"cargo", "group", false},
-		{"npm", "hosted", false},
-		{"maven", "hosted", false},
+		{"npm", "hosted", true},
+		{"maven", "hosted", true},
+		// Docker counts pulls per tag and digest, not per listed file.
+		{"docker", "hosted", false},
 	} {
 		t.Run(tc.format+"/"+tc.kind, func(t *testing.T) {
 			db := &detailDB{
