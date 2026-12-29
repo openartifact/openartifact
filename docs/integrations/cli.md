@@ -51,7 +51,7 @@ Help: `-h` or `--help` anywhere after the command (`oa repo create --help`) prin
 
 `oa upload` reports the server's own text for a `409` (for example `artifact already exists`); `oa cleanup create` always sends `enabled` (default true); `oa vuln|secret quarantine ... --release[=false]` takes the bool form; `oa trash list --kind` with an unknown kind is an error (`400`); `oa audit export -o /dev/null` (or any device/pipe) writes directly; `oa vuln scan` prints `started; still running` when the server has only queued the scan.
 
-Output: `--format json` prints indented JSON; anything else prints aligned tables. Errors go to stderr as `Error (<status>): <message>` and the exit code is 1. HTTP redirects that downgrade https to http are refused, and credentials are stripped when a redirect leaves the original host.
+Output: `--format json` prints indented JSON; anything else prints aligned tables. Errors go to stderr as `Error (<status>): <message>` and the exit code is 1. HTTP redirects that downgrade https to http are refused, and credentials are stripped when a redirect leaves the original host. A command that changes something on the server follows only a `307` or `308` to the same host, and only when it can send the request body again; any other redirect fails and names the address to configure. So give `--server` (or `OA_SERVER`) the URL the server is reached at, for example `https://` when a proxy redirects plain http.
 
 ## Login
 

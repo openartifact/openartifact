@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/openartifact/openartifact/internal/httpredirect"
 )
 
 // importFormat is an OpenArtifact repository format the importer can migrate.
@@ -168,7 +170,7 @@ func (s *sourceHTTP) do(ctx context.Context, method, rawURL string, body io.Read
 		}
 	}
 
-	return s.client.Do(req)
+	return httpredirect.Do(s.client, req)
 }
 
 // statusError builds an error from a non-2xx response without echoing more
