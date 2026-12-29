@@ -90,15 +90,7 @@ func TestScanJobElectionSerialisesConcurrentWriters(t *testing.T) {
 
 			go func() { done <- f.db.QueryRowContext(ctx, insert, ref, "trivy", secondAt).Scan(&second) }()
 
-			deadline := time.Now().Add(10 * time.Second)
-			for countRows(t, f.pg, `SELECT count(*) FROM pg_stat_activity
-					WHERE datname = current_database() AND wait_event_type = 'Lock'`) == 0 {
-				if time.Now().After(deadline) {
-					t.Fatal("the second writer did not wait for the first")
-				}
-
-				time.Sleep(10 * time.Millisecond)
-			}
+			waitForLockWaiter(t, f)
 
 			if err := tx.Commit(); err != nil {
 				t.Fatal(err)
@@ -117,6 +109,84 @@ func TestScanJobElectionSerialisesConcurrentWriters(t *testing.T) {
 				WHERE artifact_ref_id = $1 AND is_latest`, ref)
 			if got != want {
 				t.Fatalf("latest = %s, want %s", got, want)
+			}
+		})
+	}
+}
+
+func waitForLockWaiter(t *testing.T, f *catalogFixture) {
+	t.Helper()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for countRows(t, f.pg, `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`) == 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("the second writer did not wait for the first")
+		}
+
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+// Deleting a scan locks its artifact before the scan, the order in which a new
+// result is written, so the two cannot wait for each other.
+func TestScanDeleteLocksTheArtifactFirst(t *testing.T) {
+	const attempt = "11111111-1111-1111-1111-111111111111"
+
+	for _, tc := range []struct {
+		name, scanType, result string
+		remove                 func(ctx context.Context, pg *PostgresDB, repo, id string) error
+	}{
+		{"vuln", "vuln", "vuln_results", func(ctx context.Context, pg *PostgresDB, repo, id string) error {
+			return pg.DeleteVulnScanResult(ctx, repo, id)
+		}},
+		{"vuln attempt", "vuln", "vuln_results", func(ctx context.Context, pg *PostgresDB, repo, id string) error {
+			return pg.DeleteVulnScanResultForAttempt(ctx, repo, id, attempt)
+		}},
+		{"secret", "secret", "secret_results", func(ctx context.Context, pg *PostgresDB, repo, id string) error {
+			return pg.DeleteSecretScanResult(ctx, repo, id)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newCatalogFixture(t)
+			ctx := context.Background()
+			ref := mustScan[string](t, f.db, `INSERT INTO artifact_refs (repository_id, artifact_path, format)
+				VALUES ($1, 'a.tgz', 'raw') RETURNING id`, f.repo)
+			job := mustScan[string](t, f.db, `INSERT INTO scan_jobs (artifact_ref_id, scan_type, status, scan_attempt_id)
+				VALUES ($1, $2, 'completed', $3) RETURNING id`, ref, tc.scanType, attempt)
+			result := mustScan[string](t, f.db, `INSERT INTO `+tc.result+` (scan_job_id) VALUES ($1) RETURNING id`, job)
+
+			tx, err := f.db.BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			defer func() { _ = tx.Rollback() }()
+
+			if _, err := tx.ExecContext(ctx, `SELECT 1 FROM artifact_refs WHERE id = $1 FOR NO KEY UPDATE`, ref); err != nil {
+				t.Fatal(err)
+			}
+
+			done := make(chan error, 1)
+
+			go func() { done <- tc.remove(ctx, f.pg, f.repo, result) }()
+
+			waitForLockWaiter(t, f)
+
+			if _, err := tx.ExecContext(ctx, `SELECT 1 FROM scan_jobs WHERE id = $1 FOR UPDATE NOWAIT`, job); err != nil {
+				t.Errorf("the waiting delete already holds the scan: %v", err)
+			}
+
+			if err := tx.Rollback(); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+
+			if n := countRows(t, f.pg, `SELECT count(*) FROM scan_jobs`); n != 0 {
+				t.Fatalf("%d scans left, want 0", n)
 			}
 		})
 	}

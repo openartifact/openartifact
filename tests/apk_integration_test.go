@@ -34,7 +34,9 @@ func apkTestPackage(repoID, branch, name, version string) *models.ApkPackage {
 func requireApkRow(t *testing.T, got *models.ApkPackage) {
 	t.Helper()
 
-	if got.PkgArch != "noarch" || got.BlobKey == "" || got.BlobKey != got.BlobSHA256 || got.SizeBytes != 123 ||
+	want := apkTestPackage("", "v3.20", "zlib", "1.3.1-r0").BlobSHA256
+
+	if got.PkgArch != "noarch" || got.BlobKey != want || got.BlobSHA256 != want || got.SizeBytes != 123 ||
 		!slices.Equal(got.Depends, []string{"so:libc.musl-x86_64.so.1"}) || got.Provides == nil || got.ProviderPriority != 10 {
 		t.Errorf("unexpected package: %+v", got)
 	}

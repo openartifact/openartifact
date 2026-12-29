@@ -47,9 +47,12 @@ func TestBlobKeyIsTheDigest(t *testing.T) {
 	}
 
 	stored, written, other := strings.Repeat("a", 64), strings.Repeat("b", 64), "not-a-digest"
+	// An old filesystem object stored under another name than its digest.
+	aliased, alias := strings.Repeat("c", 64), strings.Repeat("d", 64)
 	insert := `INSERT INTO blobs (sha256, size_bytes, blob_key) VALUES ($1, 1, 'some/path')`
 
 	mustExec(t, db, insert, stored)
+	mustExec(t, db, `INSERT INTO blobs (sha256, size_bytes, blob_key) VALUES ($1, 1, $2)`, aliased, alias)
 	// A row older than the digest check constraint: the repair leaves it alone.
 	mustExec(t, db, `ALTER TABLE blobs DROP CONSTRAINT blobs_sha256_hex`)
 	mustExec(t, db, insert, other)
@@ -61,19 +64,28 @@ func TestBlobKeyIsTheDigest(t *testing.T) {
 
 	mustExec(t, db, insert, written)
 
-	key := func(sha string) string {
+	key := func(t *testing.T, sha string) string {
+		t.Helper()
+
 		return mustScan[string](t, db, `SELECT blob_key FROM blobs WHERE sha256 = $1`, sha)
 	}
 
-	for sha, want := range map[string]string{stored: stored, written: written, other: "some/path"} {
-		if got := key(sha); got != want {
-			t.Errorf("blob_key of %s = %q, want %q", sha, got, want)
-		}
+	for _, tc := range []struct{ name, sha, want string }{
+		{"repaired row", stored, stored},
+		{"new row", written, written},
+		{"object under another id", aliased, alias},
+		{"row without a digest", other, "some/path"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := key(t, tc.sha); got != tc.want {
+				t.Errorf("blob_key of %s = %q, want %q", tc.sha, got, tc.want)
+			}
+		})
 	}
 
 	mustExec(t, db, `UPDATE blobs SET blob_key = 'some/path' WHERE sha256 = $1`, stored)
 
-	if got := key(stored); got != stored {
+	if got := key(t, stored); got != stored {
 		t.Errorf("blob_key after an update = %q, want %q", got, stored)
 	}
 }
