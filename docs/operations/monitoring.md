@@ -65,7 +65,7 @@ The storage result is cached for 10 seconds and each probe is limited to 3 secon
 
 `/ready` checks the object store only for the S3-family backends (`s3`, `garage`, `seaweedfs`, `gcs`), with a 3-second timeout; the result is reused for 2 seconds, so a flood of requests costs one bucket round trip per interval. Other backends are not probed by `/ready`; `/health` covers them.
 
-With one of these as the primary store and [storage tiers](storage-tiering.md#transparent-reads), `/ready` probes every tier at the same time and one that answers is enough. Blobs on that tier stay available while the primary store is down (see [the exception right after a move](storage-tiering.md#transparent-reads)), but new uploads fail; `/health` reports that outage as `degraded`, so alert on it.
+With one of these as the primary store and [storage tiers](storage-tiering.md#transparent-reads), `/ready` probes every tier whose backend has a read or health check, all at the same time, and one that succeeds is enough. A tier without such a check is skipped. Blobs on a tier that answers stay available while the primary store is down (see [the exception right after a move](storage-tiering.md#transparent-reads)), but new uploads fail; `/health` reports that outage as `degraded`, so alert on it.
 
 ### Container healthcheck
 

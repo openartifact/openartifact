@@ -161,14 +161,21 @@ func TestStoreReportsTheFailureWhenNoOtherTierHasTheBlob(t *testing.T) {
 
 	r.tierDown("")
 
-	for _, id := range []string{sha, "ab" + sha[2:]} { // placed on the primary store, unknown
-		if _, err := r.store.Get(ctx, id); !errors.Is(err, errBackendDown) || errors.Is(err, storage.ErrBlobNotFound) {
-			t.Errorf("Get(%s) = %v, want the primary store's failure", id, err)
-		}
+	for _, tc := range []struct{ name, id string }{
+		{"placed on the primary store", sha},
+		{"unknown blob", "ab" + sha[2:]},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 
-		if ok, err := r.store.Exists(ctx, id); !errors.Is(err, errBackendDown) || ok {
-			t.Errorf("Exists(%s) = %v, %v; want the primary store's failure", id, ok, err)
-		}
+			if _, err := r.store.Get(ctx, tc.id); !errors.Is(err, errBackendDown) || errors.Is(err, storage.ErrBlobNotFound) {
+				t.Errorf("Get = %v, want the primary store's failure", err)
+			}
+
+			if ok, err := r.store.Exists(ctx, tc.id); !errors.Is(err, errBackendDown) || ok {
+				t.Errorf("Exists = %v, %v; want the primary store's failure", ok, err)
+			}
+		})
 	}
 }
 

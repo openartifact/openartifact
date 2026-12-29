@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 0b341462242564b55468359889734438a8170144d15b4f101a59ab86e58f9576 -->
+<!-- English source sha256: db447e4c8dda10d5fc6a9070ce65ced313eecc22c110c1ffba6eb39fd2759078 -->
 
 # 监控与日志
 
@@ -69,7 +69,7 @@ curl -fsS HOST/health
 
 `/ready` 只对 S3 系列后端（`s3`、`garage`、`seaweedfs`、`gcs`）检查对象存储，超时 3 秒；结果复用 2 秒，所以大量请求每 2 秒只消耗一次存储桶往返。其他后端不由 `/ready` 探测；它们由 `/health` 覆盖。
 
-主存储属于这些后端并使用[存储分层](storage-tiering.md#透明读取)时，`/ready` 会同时探测每个层级，只要有一个响应即可。主存储宕机时，该层级上的 blob 仍然可用（[迁移刚完成时的例外](storage-tiering.md#透明读取)除外），但新的上传会失败；`/health` 会把这次故障报告为 `degraded`，请据此告警。
+主存储属于这些后端并使用[存储分层](storage-tiering.md#透明读取)时，`/ready` 会同时探测后端具备读取检查或健康检查的每个层级，只要有一个成功即可。没有这类检查的层级会被跳过。主存储宕机时，有响应的层级上的 blob 仍然可用（[迁移刚完成时的例外](storage-tiering.md#透明读取)除外），但新的上传会失败；`/health` 会把这次故障报告为 `degraded`，请据此告警。
 
 ### 容器健康检查
 
