@@ -124,6 +124,7 @@
   "cleanup.col.rule": "Regla",
   "cleanup.col.enabled": "Activada",
   "cleanup.col.lastRun": "Última ejecución",
+  "cleanup.lastRun.removed": "Eliminados: {n}",
   "cleanup.col.actions": "Acciones",
   "quota.none": "Ninguna cuota configurada",
   "quota.usage": "Uso de almacenamiento",

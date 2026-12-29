@@ -234,7 +234,12 @@ func (w *CleanupWorker) eligibleInChunks(
 			return nil, fmt.Errorf("failed to look up blobs for cleanup: %w", err)
 		}
 
-		eligible = append(eligible, w.eligibleCandidates(ctx, repo, chunk, facts)...)
+		rows, err := w.eligibleCandidates(ctx, repo, chunk, facts)
+		if err != nil {
+			return nil, fmt.Errorf("failed to check the selected rows for cleanup: %w", err)
+		}
+
+		eligible = append(eligible, rows...)
 	}
 
 	return eligible, nil

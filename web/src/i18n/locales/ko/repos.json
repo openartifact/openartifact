@@ -122,6 +122,7 @@
   "cleanup.col.rule": "규칙",
   "cleanup.col.enabled": "사용",
   "cleanup.col.lastRun": "마지막 실행",
+  "cleanup.lastRun.removed": "제거됨: {n}개",
   "cleanup.col.actions": "작업",
   "quota.none": "구성된 할당량 없음",
   "quota.usage": "스토리지 사용량",

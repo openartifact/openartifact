@@ -122,6 +122,7 @@
   "cleanup.col.rule": "ルール",
   "cleanup.col.enabled": "有効",
   "cleanup.col.lastRun": "最終実行",
+  "cleanup.lastRun.removed": "削除: {n} 件",
   "cleanup.col.actions": "操作",
   "quota.none": "クォータ未設定",
   "quota.usage": "ストレージ使用量",

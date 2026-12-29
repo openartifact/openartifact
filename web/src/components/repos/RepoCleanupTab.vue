@@ -124,6 +124,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 {{ formatDateTime(policy.last_run_at) }}
               </span>
               <span v-else class="text-sm text-muted">{{ t('cleanup.never') }}</span>
+              <CleanupRunResult :policy="policy" />
             </td>
 
             <!-- Actions -->
@@ -170,6 +171,7 @@ import AppToggle from '../AppToggle.vue'
 import CleanupPolicyDrawer from '../CleanupPolicyDrawer.vue'
 import CleanupDeleteDialog from '../CleanupDeleteDialog.vue'
 import CleanupDryRunDialog from '../CleanupDryRunDialog.vue'
+import CleanupRunResult from '../CleanupRunResult.vue'
 import {
   createCleanupPolicy,
   deleteCleanupPolicy,
