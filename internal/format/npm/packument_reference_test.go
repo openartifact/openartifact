@@ -66,6 +66,7 @@ func refBuildPackument(
 
 	packument := map[string]any{
 		"_id":       packageName,
+		"_rev":      PackumentRev(versions, distTags),
 		"name":      packageName,
 		"dist-tags": distTags,
 		"versions":  versionMap,

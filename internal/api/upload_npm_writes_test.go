@@ -24,6 +24,7 @@ import (
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/formattest"
+	formatnpm "github.com/openartifact/openartifact/internal/format/npm"
 	"github.com/openartifact/openartifact/internal/middleware"
 )
 
@@ -256,6 +257,22 @@ func (d *npmMemDB) UpsertNPMDistTag(_ context.Context, t *models.NPMDistTag) (*m
 	d.tags[t.PackageID][t.Tag] = t.Version
 
 	return t, nil
+}
+
+// MoveNPMDistTag shares the failure switch of UpsertNPMDistTag.
+func (d *npmMemDB) MoveNPMDistTag(_ context.Context, pkgID, tag, from, version string) error {
+	if err := d.failure("UpsertNPMDistTag"); err != nil {
+		return err
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if cur, ok := d.tags[pkgID][tag]; !ok || cur == from {
+		d.tags[pkgID][tag] = version
+	}
+
+	return nil
 }
 
 func (d *npmMemDB) DeleteNPMDistTag(_ context.Context, pkgID, tag string) error {
@@ -931,7 +948,7 @@ func TestNPMRevPut(t *testing.T) {
 		{
 			"no version left removes the package",
 			npmUser(),
-			"/repos/myrepo/demo/-rev/1-x",
+			"/repos/myrepo/demo/-rev/{rev}",
 			npmRevBody("demo", nil),
 			time.Hour,
 			false,
@@ -940,6 +957,19 @@ func TestNPMRevPut(t *testing.T) {
 			nil,
 			true,
 			2,
+		},
+		{
+			"more than one version without a usable revision",
+			npmUser(),
+			"/repos/myrepo/demo/-rev/1-x",
+			npmRevBody("demo", nil),
+			time.Hour,
+			false,
+			http.StatusConflict,
+			[]string{"1.0.0", "2.0.0"},
+			map[string]string{"latest": "2.0.0"},
+			false,
+			0,
 		},
 		{
 			"after 72h",
@@ -1042,7 +1072,7 @@ func TestNPMRevPut(t *testing.T) {
 			demo := e.db.addPackage(npmTestRepoID, "demo", tt.age, map[string]string{"latest": "2.0.0"}, "1.0.0", "2.0.0")
 			e.db.addPackage(npmOtherRepoID, "onlyother", time.Hour, nil, "1.0.0")
 
-			rw := e.do(tt.principal, http.MethodPut, tt.target, tt.body)
+			rw := e.do(tt.principal, http.MethodPut, strings.Replace(tt.target, "{rev}", e.db.npmRev(demo.ID), 1), tt.body)
 			if rw.Code != tt.want {
 				t.Fatalf("status = %d, want %d; body = %s", rw.Code, tt.want, rw.Body.String())
 			}
@@ -1532,7 +1562,7 @@ func TestNPMWritesDatabaseFailures(t *testing.T) {
 			"rev put: package delete",
 			"DeleteNPMPackage",
 			http.MethodPut,
-			"/repos/myrepo/demo/-rev/1-x",
+			"/repos/myrepo/demo/-rev/{rev}",
 			npmRevBody("demo", nil),
 			http.StatusInternalServerError,
 		},
@@ -1541,10 +1571,12 @@ func TestNPMWritesDatabaseFailures(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			e := newNPMEnv(t)
-			e.db.addPackage(npmTestRepoID, "demo", time.Hour, map[string]string{"latest": "2.0.0", "stable": "1.0.0"}, "1.0.0", "2.0.0")
+			tags := map[string]string{"latest": "2.0.0", "stable": "1.0.0"}
+			demo := e.db.addPackage(npmTestRepoID, "demo", time.Hour, tags, "1.0.0", "2.0.0")
+			target := strings.Replace(tt.target, "{rev}", e.db.npmRev(demo.ID), 1)
 			e.db.fail[tt.fail] = boom
 
-			rw := e.do(npmUser(), tt.method, tt.target, tt.body)
+			rw := e.do(npmUser(), tt.method, target, tt.body)
 			if rw.Code != tt.want {
 				t.Fatalf("status = %d, want %d; body = %s", rw.Code, tt.want, rw.Body.String())
 			}
@@ -1602,6 +1634,74 @@ func TestNPMUnpublishWithTrash(t *testing.T) {
 
 			if tt.want == http.StatusOK && e.db.staleCount() == 0 {
 				t.Error("the packument was not marked stale")
+			}
+		})
+	}
+}
+
+// npmRev is the _rev the packument of pkgID carries now.
+func (d *npmMemDB) npmRev(pkgID string) string {
+	versions, _ := d.GetNPMVersionsByPackage(context.Background(), pkgID)
+	return formatnpm.PackumentRev(versions, d.tagsOf(pkgID))
+}
+
+// `npm unpublish demo@2.0.0` reads the packument and sends it back without that
+// version. What another client published or tagged in between must survive.
+func TestNPMUnpublishRefusesAStaleRevision(t *testing.T) {
+	const undefined = "undefined" // what npm sends for a packument without _rev
+
+	publish := func(e *npmEnv, id string) {
+		v := &models.NPMVersion{ID: "new", PackageID: id, Version: "3.0.0", CreatedAt: time.Now()}
+		_, _ = e.db.CreateNPMVersion(context.Background(), v)
+	}
+	retag := func(e *npmEnv, id string) { _ = e.db.MoveNPMDistTag(context.Background(), id, "beta", "", "1.0.0") }
+	nothing := func(*npmEnv, string) {}
+
+	for _, tc := range []struct {
+		name     string
+		method   string
+		rev      string // "" sends the revision read before the change
+		between  func(*npmEnv, string)
+		want     int
+		wantLive []string
+	}{
+		{"no change", http.MethodPut, "", nothing, http.StatusOK, []string{"1.0.0"}},
+		{"publish in between", http.MethodPut, "", publish, http.StatusConflict, []string{"1.0.0", "2.0.0", "3.0.0"}},
+		{"tag moved in between", http.MethodPut, "", retag, http.StatusConflict, []string{"1.0.0", "2.0.0"}},
+		{"no revision", http.MethodPut, undefined, nothing, http.StatusOK, []string{"1.0.0"}},
+		{"no revision, publish in between", http.MethodPut, undefined, publish, http.StatusConflict, []string{"1.0.0", "2.0.0", "3.0.0"}},
+		{"whole package", http.MethodDelete, "", nothing, http.StatusOK, nil},
+		{"whole package, publish in between", http.MethodDelete, "", publish, http.StatusConflict, []string{"1.0.0", "2.0.0", "3.0.0"}},
+		{"whole package, no revision", http.MethodDelete, undefined, nothing, http.StatusOK, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newNPMEnv(t)
+			demo := e.db.addPackage(npmTestRepoID, "demo", time.Hour, map[string]string{"latest": "2.0.0"}, "1.0.0", "2.0.0")
+
+			rev := tc.rev
+			if rev == "" {
+				rev = e.db.npmRev(demo.ID)
+			}
+
+			tc.between(e, demo.ID)
+			tags := e.db.tagsOf(demo.ID)
+
+			body := ""
+			if tc.method == http.MethodPut {
+				body = npmRevBody("demo", map[string]string{"latest": "1.0.0"}, "1.0.0")
+			}
+
+			rw := e.do(npmUser(), tc.method, "/repos/myrepo/demo/-rev/"+rev, body)
+			if rw.Code != tc.want {
+				t.Fatalf("status = %d, want %d; body = %s", rw.Code, tc.want, rw.Body.String())
+			}
+
+			if got := e.db.liveVersions(demo.ID); !slices.Equal(got, tc.wantLive) && len(got)+len(tc.wantLive) > 0 {
+				t.Errorf("versions = %v, want %v", got, tc.wantLive)
+			}
+
+			if tc.want == http.StatusConflict && !mapsEqual(e.db.tagsOf(demo.ID), tags) {
+				t.Errorf("tags = %v, want them unchanged: %v", e.db.tagsOf(demo.ID), tags)
 			}
 		})
 	}

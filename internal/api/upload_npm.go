@@ -61,6 +61,7 @@ type NPMUploadStore interface {
 	ListLicensePolicies(ctx context.Context, repoID string) ([]*models.LicensePolicy, error)
 	ListNPMVersionsByNames(ctx context.Context, packageID string, versions []string) (map[string]*models.NPMVersion, error)
 	MarkPackumentStale(ctx context.Context, packageID string) error
+	MoveNPMDistTag(ctx context.Context, packageID, tag, from, version string) error
 	ReserveStorageUsage(ctx context.Context, repoID string, sizeBytes int64, artifactCount int) (bool, error)
 	UpdateNPMVersionManifest(ctx context.Context, packageID string, version string, manifest []byte) error
 	UpsertBlob(ctx context.Context, sha256 string, blobKey string, sizeBytes int64) (string, error)
@@ -335,12 +336,7 @@ func (h *NPMUploadHandler) handlePublish(w http.ResponseWriter, r *http.Request)
 	rawPkg := vars["*"]
 
 	// `npm unpublish pkg@ver` PUTs the reduced packument to /pkg/-rev/<rev>.
-	revPut := false
-
-	if base, _, ok := strings.Cut(rawPkg, "/-rev/"); ok {
-		rawPkg = base
-		revPut = true
-	}
+	rawPkg, rev, revPut := strings.Cut(rawPkg, "/-rev/")
 
 	pkgName := npmDecodePackageName(rawPkg)
 
@@ -430,7 +426,7 @@ func (h *NPMUploadHandler) handlePublish(w http.ResponseWriter, r *http.Request)
 	}
 
 	if revPut {
-		h.handleRevPut(w, r, repo, pkg, &pub)
+		h.handleRevPut(w, r, repo, pkg, &pub, rev)
 		return
 	}
 
@@ -965,24 +961,25 @@ func (h *NPMUploadHandler) hardDeleteNPMVersions(
 }
 
 // handleRevPut handles the PUT /pkg/-rev/<rev> step of `npm unpublish pkg@ver`:
-// versions missing from the submitted packument are removed.
+// versions missing from the submitted packument are removed. rev is the revision
+// of the packument the client edited: a version published since is missing from it
+// too, so a stale one is refused. A version published after the check is not among
+// the ones removed, and a tag it moved is left alone (MoveNPMDistTag).
 func (h *NPMUploadHandler) handleRevPut(
 	w http.ResponseWriter,
 	r *http.Request,
 	repo *models.Repository,
 	pkg *models.NPMPackage,
 	pub *npmPublishBody,
+	rev string,
 ) {
 	if pkg == nil {
 		http.NotFound(w, r)
 		return
 	}
 
-	existing, err := h.db.GetNPMVersionsByPackage(r.Context(), pkg.ID)
-	if err != nil {
-		h.log.Errorw("failed to get npm versions", "pkg", pub.Name, "error", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-
+	existing, tags, ok := h.npmStateAt(w, r, pkg, rev)
+	if !ok {
 		return
 	}
 
@@ -1013,6 +1010,14 @@ func (h *NPMUploadHandler) handleRevPut(
 		}
 	}
 
+	// npm removes one version at a time this way. Without a revision to tell, more
+	// than one means that the others were published since the client read the
+	// packument.
+	if len(toRemove) > 1 && !formatnpm.IsPackumentRev(rev) {
+		writeNPMRevConflict(w)
+		return
+	}
+
 	if err := guardNPMReleases(r, repo, toRemove); err != nil {
 		h.writeNPMRemoveError(w, pub.Name, err)
 		return
@@ -1037,13 +1042,11 @@ func (h *NPMUploadHandler) handleRevPut(
 			return
 		}
 
-		for tag, ver := range pub.DistTags {
-			if _, err := h.db.UpsertNPMDistTag(r.Context(), &models.NPMDistTag{PackageID: pkg.ID, Tag: tag, Version: ver}); err != nil {
-				h.log.Errorw("failed to upsert dist-tag", "pkg", pub.Name, "tag", tag, "error", err)
-				http.Error(w, "internal error", http.StatusInternalServerError)
+		if err := h.moveNPMDistTags(r.Context(), pkg, tags, pub.DistTags); err != nil {
+			h.log.Errorw("failed to move dist-tags", "pkg", pub.Name, "error", err)
+			http.Error(w, "internal error", http.StatusInternalServerError)
 
-				return
-			}
+			return
 		}
 
 		if len(pub.DistTags) > 0 {
@@ -1056,6 +1059,61 @@ func (h *NPMUploadHandler) handleRevPut(
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "id": pub.Name, "rev": "2-" + time.Now().UTC().Format("20060102150405")})
+}
+
+// npmStateAt loads the live versions and dist-tags of pkg for a change based on
+// revision rev. It answers 409 and returns false when the package has another
+// revision by now. Anything but a revision of ours ("undefined") cannot be
+// compared and passes.
+func (h *NPMUploadHandler) npmStateAt(
+	w http.ResponseWriter,
+	r *http.Request,
+	pkg *models.NPMPackage,
+	rev string,
+) ([]*models.NPMVersion, map[string]string, bool) {
+	versions, err := h.db.GetNPMVersionsByPackage(r.Context(), pkg.ID)
+	if err != nil {
+		h.log.Errorw("failed to get npm versions", "pkg", pkg.FullName, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return nil, nil, false
+	}
+
+	tags, err := h.db.GetNPMDistTags(r.Context(), pkg.ID)
+	if err != nil {
+		h.log.Errorw("failed to get npm dist-tags", "pkg", pkg.FullName, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return nil, nil, false
+	}
+
+	if formatnpm.IsPackumentRev(rev) && rev != formatnpm.PackumentRev(versions, tags) {
+		writeNPMRevConflict(w)
+		return nil, nil, false
+	}
+
+	return versions, tags, true
+}
+
+// moveNPMDistTags sets the tags of want that differ from the ones read before.
+func (h *NPMUploadHandler) moveNPMDistTags(ctx context.Context, pkg *models.NPMPackage, before, want map[string]string) error {
+	for tag, version := range want {
+		if before[tag] == version {
+			continue
+		}
+
+		if err := h.db.MoveNPMDistTag(ctx, pkg.ID, tag, before[tag], version); err != nil {
+			return fmt.Errorf("tag %s: %w", tag, err)
+		}
+	}
+
+	return nil
+}
+
+func writeNPMRevConflict(w http.ResponseWriter) {
+	writeJSON(w, http.StatusConflict, map[string]string{
+		"error": "the package was changed since its metadata was read; nothing was removed, run the command again",
+	})
 }
 
 // handleUnpublish serves two DELETE forms:
@@ -1084,13 +1142,15 @@ func (h *NPMUploadHandler) handleUnpublish(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	base, _, _ := strings.Cut(rawPkg, "/-rev/")
+	base, rev, _ := strings.Cut(rawPkg, "/-rev/")
 
 	var tarball string
 
 	if before, after, ok := strings.Cut(base, "/-/"); ok {
 		base = before
 		tarball = after
+		// The PUT before it changed the revision the client read.
+		rev = ""
 	}
 
 	pkgName := npmDecodePackageName(base)
@@ -1108,11 +1168,8 @@ func (h *NPMUploadHandler) handleUnpublish(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	versions, err := h.db.GetNPMVersionsByPackage(r.Context(), pkg.ID)
-	if err != nil {
-		h.log.Errorw("failed to get npm versions", "pkg", pkgName, "error", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-
+	versions, _, ok := h.npmStateAt(w, r, pkg, rev)
+	if !ok {
 		return
 	}
 

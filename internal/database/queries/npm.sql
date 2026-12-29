@@ -146,6 +146,21 @@ FROM packages p WHERE p.id = sqlc.arg(package_id)
 ON CONFLICT (package_id, tag) DO UPDATE SET version = EXCLUDED.version, updated_at = now()
 RETURNING id, updated_at;
 
+-- name: MoveNPMDistTag :exec
+-- Points a tag at version unless it moved since it was read as from_version ('' when it
+-- did not exist). A tag of a trashed version is hidden, so it counts as not existing.
+WITH moved AS (
+    INSERT INTO package_tags AS t (package_id, tag, version, unit_key)
+    SELECT p.id, sqlc.arg(tag)::text, sqlc.arg(version)::text, p.name || '#' || sqlc.arg(tag)::text
+    FROM packages p WHERE p.id = sqlc.arg(package_id)
+    ON CONFLICT (package_id, tag) DO UPDATE SET version = EXCLUDED.version, updated_at = now()
+    WHERE t.version = sqlc.arg(from_version)::text
+       OR NOT EXISTS (SELECT 1 FROM package_versions v
+                      WHERE v.package_id = t.package_id AND v.version_key = t.version AND v.deleted_at IS NULL)
+    RETURNING t.package_id
+)
+UPDATE packages SET updated_at = now() WHERE id IN (SELECT package_id FROM moved);
+
 -- name: GetNPMDistTags :many
 -- Tags pointing at a trashed version are hidden but kept, so a restore brings
 -- them back.

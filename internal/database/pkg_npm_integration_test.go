@@ -353,3 +353,66 @@ func TestNPMTrashedVersionHidesTag(t *testing.T) {
 		t.Error("package with a trashed version was deleted")
 	}
 }
+
+// TestNPMMoveDistTag: a tag moves only from the version it was read at, so a tag
+// another client moved meanwhile stays; one that is gone or hidden is written.
+func TestNPMMoveDistTag(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	ctx := context.Background()
+	org := systemOrgID
+
+	repo := &models.Repository{Name: "npm-move", Format: "npm", RepoType: "hosted", ProjectID: &org}
+	if err := pg.CreateRepository(ctx, repo); err != nil {
+		t.Fatalf("CreateRepository: %v", err)
+	}
+
+	pkg, err := pg.CreateNPMPackage(ctx, &models.NPMPackage{RepositoryID: repo.ID, Name: "lib", FullName: "lib"})
+	if err != nil {
+		t.Fatalf("CreateNPMPackage: %v", err)
+	}
+
+	blobID, err := pg.UpsertBlob(ctx, "00000000000000000000000000000000000000000000000000000000000000cc", "k", 1)
+	if err != nil {
+		t.Fatalf("UpsertBlob: %v", err)
+	}
+
+	for _, version := range []string{"1.0.0", "2.0.0", "3.0.0"} {
+		if _, err := pg.CreateNPMVersion(ctx, &models.NPMVersion{
+			PackageID: pkg.ID, Version: version, ManifestJSON: []byte(`{}`), BlobID: blobID, TarballFilename: "lib-" + version + ".tgz",
+		}); err != nil {
+			t.Fatalf("CreateNPMVersion: %v", err)
+		}
+	}
+
+	move := func(from, to, want string) {
+		t.Helper()
+
+		before := npmUpdatedAt(t, pg, pkg.ID)
+
+		if err := pg.MoveNPMDistTag(ctx, pkg.ID, "latest", from, to); err != nil {
+			t.Fatalf("MoveNPMDistTag(%q, %q): %v", from, to, err)
+		}
+
+		tags, err := pg.GetNPMDistTags(ctx, pkg.ID)
+		if err != nil || tags["latest"] != want {
+			t.Errorf("after %q -> %q: latest = %q, %v; want %q", from, to, tags["latest"], err, want)
+		}
+
+		if moved := npmUpdatedAt(t, pg, pkg.ID).After(before); moved != (want == to) {
+			t.Errorf("after %q -> %q: package touched = %v, want %v", from, to, moved, want == to)
+		}
+	}
+
+	move("", "2.0.0", "2.0.0")
+	move("2.0.0", "1.0.0", "1.0.0")
+	move("2.0.0", "3.0.0", "1.0.0")
+	move("", "3.0.0", "1.0.0")
+
+	// 1.0.0 goes to the trash: its tag is hidden, so the tag reads as missing.
+	if _, err := pg.GetDB().ExecContext(ctx,
+		`UPDATE package_versions SET deleted_at = now(), deleted_by = 'x' WHERE package_id = $1 AND version_key = '1.0.0'`, pkg.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	move("", "3.0.0", "3.0.0")
+}
