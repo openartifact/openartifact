@@ -183,6 +183,8 @@ func convertOSV(osvVuln osvVulnerability, osvEcosystem, name, version string) mo
 	}
 
 	vuln.Severity, vuln.CVSS = parseSeverityFromOSV(osvVuln.Severity, osvVuln.DatabaseSpecific.Severity)
+	rateMalicious(&vuln)
+
 	vuln.FixedIn = extractFixedVersionFromOSV(osvVuln.Affected, osvEcosystem, name, version)
 
 	return vuln
@@ -670,6 +672,20 @@ func mapEcosystem(ecosystem string) string {
 	s, _ := repotype.Lookup(strings.ToLower(ecosystem))
 
 	return s.OSVEcosystem
+}
+
+// rateMalicious makes the report of a malicious package critical. OSV publishes
+// these as MAL- advisories without a severity, which would leave the most
+// urgent finding out of every count and filter.
+func rateMalicious(v *models.Vulnerability) {
+	for _, id := range findingKeys(v) {
+		if strings.HasPrefix(id, "MAL-") {
+			// The score parseSeverityFromOSV gives a critical record without one.
+			v.Severity, v.CVSS = "CRITICAL", max(v.CVSS, 9.0)
+
+			return
+		}
+	}
 }
 
 // parseSeverityFromOSV extracts severity level and CVSS score from OSV response.

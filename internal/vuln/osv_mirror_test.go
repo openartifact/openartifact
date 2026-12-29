@@ -170,3 +170,45 @@ func TestCountSeverities(t *testing.T) {
 		t.Fatalf("CountSeverities = %d %d %d %d", c, h, m, l)
 	}
 }
+
+// OSV publishes known-malicious packages without a severity. They are rated
+// critical whether they come from the mirror or from the API.
+func TestMaliciousPackageIsCritical(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name     string
+		id       string
+		aliases  []string
+		db       string
+		severity string
+		cvss     float64
+	}{
+		{"malicious", "MAL-2025-1", nil, "", "CRITICAL", 9},
+		{"malicious by alias", "GHSA-aaaa-bbbb-cccc", []string{"CVE-2025-1", "MAL-2025-1"}, "", "CRITICAL", 9},
+		{"malicious, rated lower", "MAL-2025-1", nil, "LOW", "CRITICAL", 9},
+		{"a vulnerability without a severity", "GHSA-aaaa-bbbb-cccc", []string{"CVE-2025-1"}, "", "UNKNOWN", 0},
+		{"another id with these letters", "NORMAL-1", nil, "", "UNKNOWN", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			api := osvVulnerability{ID: tc.id, Aliases: tc.aliases}
+			api.DatabaseSpecific.Severity = tc.db
+
+			for source, v := range map[string]models.Vulnerability{
+				"mirror": findingFromAdvisory(&models.OSVAdvisory{ID: tc.id, Aliases: tc.aliases, DBSeverity: tc.db}, ""),
+				"api":    convertOSV(api, "npm", "evil", "1.0.0"),
+			} {
+				if v.Severity != tc.severity || v.CVSS != tc.cvss {
+					t.Errorf("%s: %s = %s/%v, want %s/%v", source, tc.id, v.Severity, v.CVSS, tc.severity, tc.cvss)
+				}
+
+				critical, _, _, _ := CountSeverities([]models.Vulnerability{v})
+				if (critical == 1) != (tc.severity == "CRITICAL") {
+					t.Errorf("%s: %d critical findings counted for %s", source, critical, tc.severity)
+				}
+			}
+		})
+	}
+}
