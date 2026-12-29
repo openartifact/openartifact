@@ -367,8 +367,6 @@ func (h *HTTPHandler) handleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	blobKey := fmt.Sprintf("pypi/%s/%s", repoID, filename)
-
 	pkg := &models.PyPIPackage{
 		RepositoryID:   repoID,
 		Name:           normalizedName,
@@ -383,7 +381,6 @@ func (h *HTTPHandler) handleUpload(w http.ResponseWriter, r *http.Request) {
 		License:        license,
 		Keywords:       keywords,
 		Classifiers:    classifiers,
-		BlobKey:        blobKey,
 		MD5Digest:      md5Digest,
 		SHA256Digest:   sha256Digest,
 		SizeBytes:      upload.Size(),
@@ -408,7 +405,8 @@ func (h *HTTPHandler) handleUpload(w http.ResponseWriter, r *http.Request) {
 		"format": "pypi",
 	})
 
-	lockErr := storage.CommitBlob(r.Context(), h.DB, h.BlobStore, blob, func(ctx context.Context, _ string) error {
+	lockErr := storage.CommitBlob(r.Context(), h.DB, h.BlobStore, blob, func(ctx context.Context, blobKey string) error {
+		pkg.BlobKey = blobKey
 		pkg.CreatedAt = importmeta.CreatedAt(ctx)
 
 		if err := h.DB.CreatePyPIPackage(ctx, pkg); err != nil {

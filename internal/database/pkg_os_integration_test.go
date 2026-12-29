@@ -504,7 +504,7 @@ func TestApkStoreRoundTrip(t *testing.T) {
 		Checksum: "Q1abc=", DataHash: "00ff", Description: "d", URL: "https://z", License: "Zlib", Origin: "zlib",
 		Maintainer: "m", Commit: "c0ffee", BuildTime: 1700000000, InstalledSize: 4096,
 		Depends: []string{"so:libc.musl-x86_64.so.1", "b"}, ProviderPriority: 10,
-		BlobKey: "apk/zlib", BlobSHA256: sha, SizeBytes: 123,
+		BlobKey: sha, BlobSHA256: sha, SizeBytes: 123,
 	}
 	reserveOS(t, pg, repoID, 123)
 
@@ -546,14 +546,14 @@ func TestApkStoreRoundTrip(t *testing.T) {
 		got.License != "Zlib" || got.Origin != "zlib" || got.Maintainer != "m" || got.Commit != "c0ffee" ||
 		got.BuildTime != 1700000000 || got.InstalledSize != 4096 || got.ProviderPriority != 10 ||
 		!slices.Equal(got.Depends, []string{"so:libc.musl-x86_64.so.1", "b"}) || got.Provides == nil || got.InstallIf == nil ||
-		got.BlobSHA256 != sha || got.BlobKey != "apk/zlib" || got.SizeBytes != 123 || got.Name != "zlib" || got.Branch != "v3.20" ||
+		got.BlobSHA256 != sha || got.BlobKey != sha || got.SizeBytes != 123 || got.Name != "zlib" || got.Branch != "v3.20" ||
 		got.Repo != "main" {
 		t.Errorf("GetApkPackageFile = %+v", got)
 	}
 
 	if err := pg.CreateApkPackage(ctx, &models.ApkPackage{
 		RepositoryID: repoID, Branch: "v3.20", Repo: "main", Arch: "x86_64", Name: "zlib", Version: "1.3.1-r0",
-		BlobKey: "apk/zlib2", BlobSHA256: sha, SizeBytes: 123,
+		BlobKey: sha, BlobSHA256: sha, SizeBytes: 123,
 	}); !errors.Is(err, ErrDuplicate) {
 		t.Errorf("duplicate create = %v, want ErrDuplicate", err)
 	}
@@ -593,7 +593,7 @@ func TestPacmanStoreRoundTrip(t *testing.T) {
 
 	pkg := &models.PacmanPackage{
 		RepositoryID: repoID, Name: "tool", Base: "toolbase", Version: "1:2.0-1", Arch: "x86_64", RepoArch: "x86_64",
-		Filename: "tool-1:2.0-1-x86_64.pkg.tar.zst", MD5: "d41d8cd98f00b204e9800998ecf8427e", SHA256: sha, BlobKey: "pacman/tool",
+		Filename: "tool-1:2.0-1-x86_64.pkg.tar.zst", MD5: "d41d8cd98f00b204e9800998ecf8427e", SHA256: sha, BlobKey: sha,
 		SizeBytes: 100, Description: "d", URL: "https://t", Packager: "p", BuildDate: 1700000000, InstalledSize: 4096,
 		Licenses: []string{"MIT"}, Groups: []string{"base"}, Depends: []string{"glibc", "zlib"}, OptDepends: []string{"x: y"},
 	}
@@ -667,7 +667,7 @@ func TestPacmanStoreRoundTrip(t *testing.T) {
 	}
 
 	if got.ID != pkg.ID || got.Base != "toolbase" || got.RepoArch != "x86_64" || got.Arch != "x86_64" || got.SHA256 != sha ||
-		got.MD5 != "d41d8cd98f00b204e9800998ecf8427e" || got.BlobKey != "pacman/tool" || got.SizeBytes != 100 || got.URL != "https://t" ||
+		got.MD5 != "d41d8cd98f00b204e9800998ecf8427e" || got.BlobKey != sha || got.SizeBytes != 100 || got.URL != "https://t" ||
 		got.Packager != "p" || got.BuildDate != 1700000000 || got.InstalledSize != 4096 || !slices.Equal(got.Licenses, []string{"MIT"}) ||
 		!slices.Equal(got.Groups, []string{"base"}) || !slices.Equal(got.Depends, []string{"glibc", "zlib"}) ||
 		!slices.Equal(got.OptDepends, []string{"x: y"}) || got.Signature != "c2ln" || got.SignatureSource != "server" ||
