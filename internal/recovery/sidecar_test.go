@@ -5,6 +5,7 @@
 package recovery
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openartifact/openartifact/internal/crypto"
 	formatstorage "github.com/openartifact/openartifact/internal/format/storage"
 )
 
@@ -302,5 +304,52 @@ func TestIDSet(t *testing.T) {
 
 	if s.len() != 3 || !s.has(a) || !s.has(b) || !s.has(c) || s.has(strings.Repeat("11", 32)) || s.has("zz") {
 		t.Fatalf("idSet wrong: len=%d", s.len())
+	}
+}
+
+func TestSidecarAuthentic(t *testing.T) {
+	t.Cleanup(func() { _ = crypto.Init("") })
+
+	tbl, ok := NewRegistry().Lookup("repositories")
+	if !ok {
+		t.Fatal("repositories is not journaled")
+	}
+
+	const key = "33333333-3333-4333-8333-333333333333"
+
+	encode := func(secret string) (string, []byte) {
+		if err := crypto.Init(secret); err != nil {
+			t.Fatal(err)
+		}
+
+		data, id, err := EncodeSidecar(tbl, key, 1, time.Now(), []byte(`{"id":"`+key+`","name":"libs"}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return id, data
+	}
+
+	_, unsigned := encode("")
+	_, other := encode("another-secret-key-value")
+	id, signed := encode("the-server-secret-key")
+
+	if !SidecarAuthentic(signed) {
+		t.Fatal("own sidecar refused")
+	}
+
+	if _, _, err := NewRegistry().DecodeSidecar(id, signed); err != nil {
+		t.Fatalf("decode a signed sidecar: %v", err)
+	}
+
+	for name, data := range map[string][]byte{
+		"unsigned":  unsigned,
+		"other key": other,
+		"edited":    bytes.Replace(signed, []byte("libs"), []byte("evil"), 1),
+		"empty":     nil,
+	} {
+		if SidecarAuthentic(data) {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }

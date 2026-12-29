@@ -6,6 +6,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -137,6 +138,10 @@ func (p *QuayStore) DeleteQuayRepository(ctx context.Context, q *models.QuayRepo
 		return fmt.Errorf("delete quay permission targets: %w", err)
 	}
 
+	if err := revokeExcessProjectTokens(ctx, tx, ""); err != nil {
+		return err
+	}
+
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit delete quay repository: %w", err)
 	}
@@ -203,6 +208,10 @@ func (p *QuayStore) SetQuayPermission(ctx context.Context, q *models.QuayReposit
 		return fmt.Errorf("create quay permission assignment: %w", err)
 	}
 
+	if err := revokeExcessProjectTokens(ctx, tx, ""); err != nil {
+		return err
+	}
+
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit set quay permission: %w", err)
 	}
@@ -215,7 +224,17 @@ func (p *QuayStore) SetQuayPermission(ctx context.Context, q *models.QuayReposit
 func (p *QuayStore) RemoveQuayPermission(ctx context.Context, q *models.QuayRepository, principalType, principalID string) (bool, error) {
 	defer p.authCache.invalidate()
 
-	return deleteQuayAssignments(ctx, p.db, q, principalType, principalID)
+	var removed bool
+
+	err := withTokenRevocation(ctx, p.db, func(tx *sql.Tx) error {
+		var err error
+
+		removed, err = deleteQuayAssignments(ctx, tx, q, principalType, principalID)
+
+		return err
+	})
+
+	return removed, err
 }
 
 func deleteQuayAssignments(ctx context.Context, db execQuerier, q *models.QuayRepository, principalType, principalID string) (bool, error) {

@@ -217,7 +217,14 @@ func revokeProjectTokensOf(ctx context.Context, tx *sql.Tx, creatorID, projectID
 // runs in the caller's transaction after any change that can lower a user's
 // project role: demotion, group detachment, group membership removal. An empty
 // projectID checks every project.
+//
+// The advisory lock serialises the check: of two concurrent changes that each
+// leave the other's grant in place, the second one sees the first committed.
 func revokeExcessProjectTokens(ctx context.Context, tx *sql.Tx, projectID string) error {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('openartifact.project-token-revocation'))`); err != nil {
+		return fmt.Errorf("lock project token revocation: %w", err)
+	}
+
 	// Role ranks mirror models.ProjectRoleRank (viewer 1 .. owner 4).
 	_, err := tx.ExecContext(ctx,
 		`WITH held AS (

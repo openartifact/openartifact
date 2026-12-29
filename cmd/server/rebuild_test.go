@@ -27,10 +27,24 @@ func TestParseRebuildFlags(t *testing.T) {
 		check   func(*rebuildFlags) bool
 	}{
 		{"defaults", nil, false, func(f *rebuildFlags) bool { return f.concurrency == 8 && !f.dryRun }},
-		{"all flags", []string{"--dry-run", "--deep", "--prune-superseded", "--json", "--concurrency", "3", "--report", "r.json"}, false,
+		{
+			"all flags",
+			[]string{
+				"--dry-run",
+				"--deep",
+				"--prune-superseded",
+				"--accept-unsigned",
+				"--json",
+				"--concurrency",
+				"3",
+				"--report",
+				"r.json",
+			},
+			false,
 			func(f *rebuildFlags) bool {
-				return f.dryRun && f.deep && f.pruneSuperseded && f.json && f.concurrency == 3 && f.report == "r.json"
-			}},
+				return f.dryRun && f.deep && f.pruneSuperseded && f.acceptUnsigned && f.json && f.concurrency == 3 && f.report == "r.json"
+			},
+		},
 		{"concurrency is clamped", []string{"--concurrency", "0"}, false, func(f *rebuildFlags) bool { return f.concurrency == 1 }},
 		{"positional argument", []string{"extra"}, true, nil},
 		{"unknown flag", []string{"--nope"}, true, nil},
