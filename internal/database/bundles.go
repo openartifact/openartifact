@@ -14,6 +14,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/openartifact/openartifact/internal/database/dbsqlc"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/itempath"
@@ -369,9 +371,17 @@ func lockDockerPinSources(ctx context.Context, tx *sql.Tx, items ...*models.Rele
 	var repoIDs []string
 
 	for _, item := range items {
-		if item.Format == "docker" {
-			repoIDs = append(repoIDs, item.SourceRepoID)
+		if item.Format != "docker" {
+			continue
 		}
+
+		// The lock key is text: other spellings of the id must give the same one.
+		id, err := uuid.Parse(item.SourceRepoID)
+		if err != nil {
+			return fmt.Errorf("parse source repository id: %w", err)
+		}
+
+		repoIDs = append(repoIDs, id.String())
 	}
 
 	slices.Sort(repoIDs)

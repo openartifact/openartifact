@@ -9,6 +9,7 @@ package worker
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,8 +53,11 @@ func TestDockerGCBlocksPinsAndTagsUntilItsDeleteCommits(t *testing.T) {
 					return err
 				}
 
+				// Another spelling of the id must wait for the same lock.
+				repoID := strings.ToUpper(strings.ReplaceAll(s.repo.ID, "-", ""))
+
 				return s.pg.AddBundleItems(ctx, b.ID, []*models.ReleaseBundleItem{{
-					SourceRepoID: s.repo.ID, SHA256: sha, ArtifactPath: "app@" + target, Format: "docker",
+					SourceRepoID: repoID, SHA256: sha, ArtifactPath: "app@" + target, Format: "docker",
 				}})
 			},
 			check: func(t *testing.T, s *dockerSeed, err error) {
