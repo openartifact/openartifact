@@ -12,6 +12,8 @@ import (
 
 	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/pkg/logger"
+
+	"github.com/openartifact/openartifact/internal/database/models"
 )
 
 func newTestScanner(t *testing.T) *OSVScanner {
@@ -242,5 +244,48 @@ func TestSupportsEcosystem(t *testing.T) {
 				t.Errorf("osv supports %q = %v, want %v", tt.ecosystem, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestScannerOutputMaliciousPackageIsCritical(t *testing.T) {
+	t.Parallel()
+
+	related := make([]string, 0, maxAliases+1)
+	for _, id := range manyAliases(maxAliases, "MAL-2025-1") {
+		related = append(related, `{"id":"`+id+`"}`)
+	}
+
+	for name, parse := range map[string]func() ([]models.Vulnerability, error){
+		"grype": func() ([]models.Vulnerability, error) {
+			return (&GrypeScanner{}).parseGrypeOutput([]byte(`{"matches":[{"vulnerability":{"id":"MAL-2025-1","severity":"Unknown"}}]}`))
+		},
+		"grype, alias past the stored ones": func() ([]models.Vulnerability, error) {
+			return (&GrypeScanner{}).parseGrypeOutput([]byte(`{"matches":[{"vulnerability":{"id":"GHSA-a","severity":"Unknown"},
+				"relatedVulnerabilities":[` + strings.Join(related, ",") + `]}]}`))
+		},
+		"trivy": func() ([]models.Vulnerability, error) {
+			return (&TrivyScanner{}).parseTrivyOutput([]byte(`{"Results":[{"Vulnerabilities":[{"VulnerabilityID":"MAL-2025-1"}]}]}`))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			vulns, err := parse()
+			if err != nil || len(vulns) != 1 || vulns[0].Severity != "CRITICAL" {
+				t.Errorf("findings = %+v, %v, want one CRITICAL", vulns, err)
+			}
+		})
+	}
+}
+
+// Imports hand over alias lists of any length, so the rule must not collect them.
+func TestRateMaliciousDoesNotAllocate(t *testing.T) {
+	aliases := manyAliases(10_000, "MAL-2025-1")
+
+	if n := testing.AllocsPerRun(10, func() {
+		v := models.Vulnerability{ID: "GHSA-a"}
+		rateMalicious(&v, aliases)
+	}); n != 0 {
+		t.Errorf("allocations = %v, want 0", n)
 	}
 }

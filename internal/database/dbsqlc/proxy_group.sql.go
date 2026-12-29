@@ -83,7 +83,8 @@ SELECT id, repository_id, cache_key,
        COALESCE(blob_key, '') AS blob_key,
        COALESCE(content_type, '') AS content_type,
        status_code, size_bytes, hit_count, last_hit_at, expires_at, created_at, updated_at,
-       filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at
+       filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at,
+       COALESCE(upstream_gone_expires_at = expires_at, false)::boolean AS upstream_gone
 FROM proxy_cache_entries
 WHERE repository_id = $1 AND cache_key = $2
 `
@@ -113,6 +114,7 @@ type GetProxyCacheEntryRow struct {
 	FilledIp         *string    `db:"filled_ip" json:"filled_ip"`
 	FilledUserAgent  *string    `db:"filled_user_agent" json:"filled_user_agent"`
 	LastDownloadedAt *time.Time `db:"last_downloaded_at" json:"last_downloaded_at"`
+	UpstreamGone     bool       `db:"upstream_gone" json:"upstream_gone"`
 }
 
 func (q *Queries) GetProxyCacheEntry(ctx context.Context, arg GetProxyCacheEntryParams) (GetProxyCacheEntryRow, error) {
@@ -138,6 +140,7 @@ func (q *Queries) GetProxyCacheEntry(ctx context.Context, arg GetProxyCacheEntry
 		&i.FilledIp,
 		&i.FilledUserAgent,
 		&i.LastDownloadedAt,
+		&i.UpstreamGone,
 	)
 	return i, err
 }
@@ -450,6 +453,32 @@ func (q *Queries) ListProxyVersionFiles(ctx context.Context, arg ListProxyVersio
 		return nil, err
 	}
 	return items, nil
+}
+
+const markProxyCacheEntryGone = `-- name: MarkProxyCacheEntryGone :exec
+UPDATE proxy_cache_entries SET upstream_gone_expires_at = expires_at
+WHERE repository_id = $1::uuid AND cache_key = $2::text
+  AND blob_key = $3::text AND expires_at = $4::timestamptz AND status_code = 200
+`
+
+type MarkProxyCacheEntryGoneParams struct {
+	RepoID    string    `db:"repo_id" json:"repo_id"`
+	CacheKey  string    `db:"cache_key" json:"cache_key"`
+	BlobKey   string    `db:"blob_key" json:"blob_key"`
+	ExpiresAt time.Time `db:"expires_at" json:"expires_at"`
+}
+
+// The upstream answered 404 for a file that is still cached: it stays served and
+// listed until it expires, and is never a stale copy. A row filled since it was
+// read is left alone: every fill writes a new expiry, also for identical bytes.
+func (q *Queries) MarkProxyCacheEntryGone(ctx context.Context, arg MarkProxyCacheEntryGoneParams) error {
+	_, err := q.db.Exec(ctx, markProxyCacheEntryGone,
+		arg.RepoID,
+		arg.CacheKey,
+		arg.BlobKey,
+		arg.ExpiresAt,
+	)
+	return err
 }
 
 const touchProxyCacheDownload = `-- name: TouchProxyCacheDownload :exec

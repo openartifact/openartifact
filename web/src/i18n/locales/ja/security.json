@@ -4,6 +4,7 @@
   "security.common.package": "パッケージ",
   "security.common.selectPackage": "パッケージを選択",
   "security.common.noPackages": "このリポジトリにはパッケージがありません。",
+  "security.common.scanPageMismatch": "サーバーがスキャン一覧の {want} ページではなく {got} ページを返しました。",
   "security.common.loadReposFailed": "リポジトリの読み込みに失敗しました",
   "security.common.loadPackagesFailed": "パッケージの読み込みに失敗しました",
   "security.common.retry": "再試行",

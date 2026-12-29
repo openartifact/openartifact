@@ -43,6 +43,7 @@ func (p *ProxyCacheStore) GetProxyCacheEntry(ctx context.Context, repoID, cacheK
 		HitCount:     int(row.HitCount),
 		LastHitAt:    row.LastHitAt,
 		ExpiresAt:    row.ExpiresAt,
+		UpstreamGone: row.UpstreamGone,
 		CreatedAt:    row.CreatedAt,
 		UpdatedAt:    row.UpdatedAt,
 		Origin: proxyOrigin(
@@ -209,6 +210,23 @@ func (p *ProxyCacheStore) UpsertProxyCacheEntry(ctx context.Context, entry *mode
 	return nil
 }
 
+// MarkProxyCacheEntryGone implements proxy.ServiceStore.
+func (p *ProxyCacheStore) MarkProxyCacheEntryGone(
+	ctx context.Context, repoID, cacheKey, blobKey string, expiresAt time.Time,
+) error {
+	if err := p.q.MarkProxyCacheEntryGone(ctx, dbsqlc.MarkProxyCacheEntryGoneParams{
+		RepoID:    repoID,
+		CacheKey:  cacheKey,
+		BlobKey:   blobKey,
+		ExpiresAt: expiresAt,
+	}); err != nil {
+		return fmt.Errorf("failed to mark proxy cache entry gone: %w", err)
+	}
+
+	return nil
+}
+
+// DeleteProxyCacheEntry removes the cache entry of a key.
 func (p *ProxyCacheStore) DeleteProxyCacheEntry(ctx context.Context, repoID, cacheKey string) error {
 	if err := p.q.DeleteProxyCacheEntry(ctx, dbsqlc.DeleteProxyCacheEntryParams{
 		RepositoryID: repoID,

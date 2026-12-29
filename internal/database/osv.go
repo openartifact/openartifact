@@ -482,16 +482,16 @@ func osvTouchedKeys(old []models.OSVPackageKey, changed []models.OSVAdvisory) []
 }
 
 const osvStateColumns = `ecosystem, high_water, etag, archive_modified, source_url, advisories, last_checked_at, last_imported_at,
-	last_import_seconds, last_rematch_seconds, last_error, rematch_pending, rematched_at`
+	last_import_seconds, last_rematch_seconds, last_error, rematch_pending, rematched_at, rated_rematch_at`
 
 func scanOSVState(row rowScanner) (*models.OSVMirrorState, error) {
 	var (
-		st                                          models.OSVMirrorState
-		highWater, checkedAt, importedAt, rematched sql.NullTime
+		st                                                 models.OSVMirrorState
+		highWater, checkedAt, importedAt, rematched, rated sql.NullTime
 	)
 
 	if err := row.Scan(&st.Ecosystem, &highWater, &st.ETag, &st.ArchiveModified, &st.SourceURL, &st.Advisories, &checkedAt, &importedAt,
-		&st.LastImportSeconds, &st.LastRematchSeconds, &st.LastError, &st.RematchPending, &rematched); err != nil {
+		&st.LastImportSeconds, &st.LastRematchSeconds, &st.LastError, &st.RematchPending, &rematched, &rated); err != nil {
 		return nil, err //nolint:wrapcheck // callers wrap and test sql.ErrNoRows
 	}
 
@@ -509,6 +509,10 @@ func scanOSVState(row rowScanner) (*models.OSVMirrorState, error) {
 
 	if rematched.Valid {
 		st.RematchedAt = &rematched.Time
+	}
+
+	if rated.Valid {
+		st.RatedRematchAt = &rated.Time
 	}
 
 	return &st, nil
@@ -576,9 +580,14 @@ func (p *OSVStore) SaveOSVMirrorState(ctx context.Context, st *models.OSVMirrorS
 
 // FinishOSVRematch implements OSVMirror.
 func (p *OSVStore) FinishOSVRematch(ctx context.Context, ecosystem string, started time.Time, took time.Duration) error {
-	_, err := p.db.ExecContext(ctx,
-		`UPDATE osv_mirror_state SET rematch_pending = false, last_rematch_seconds = $2, rematched_at = $3 WHERE ecosystem = $1`,
-		ecosystem, took.Seconds(), started)
+	_, err := p.db.ExecContext(
+		ctx,
+		`UPDATE osv_mirror_state SET rematch_pending = false, last_rematch_seconds = $2, rematched_at = $3, rated_rematch_at = $3
+		 WHERE ecosystem = $1`,
+		ecosystem,
+		took.Seconds(),
+		started,
+	)
 	if err != nil {
 		return fmt.Errorf("finish osv re-match: %w", err)
 	}

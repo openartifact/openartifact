@@ -4,6 +4,7 @@
   "security.common.package": "Package",
   "security.common.selectPackage": "Select a package",
   "security.common.noPackages": "This repository has no packages.",
+  "security.common.scanPageMismatch": "The server answered page {got} of the scan list instead of page {want}.",
   "security.common.loadReposFailed": "Failed to load repositories",
   "security.common.loadPackagesFailed": "Failed to load packages",
   "security.common.retry": "Retry",

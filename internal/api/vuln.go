@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"strings"
@@ -832,6 +833,10 @@ func sortedCopy(s []string) []string {
 // maxScanArtifactFilter bounds the artifact_id values of one scan list request.
 const maxScanArtifactFilter = 100
 
+// maxScanPage is the highest page of a scan list: every page is served as asked,
+// and the offset of this one still fits an int.
+const maxScanPage = math.MaxInt / 100
+
 // handleListScans lists a page of the vulnerability scan results of a
 // repository, or of the artifacts named by ?artifact_id (repeatable). The
 // findings of a scan can be megabytes, so they are only included on request.
@@ -858,7 +863,7 @@ func (h *VulnHandler) handleListScans(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	page := queryIntParam(r, "page", 1, 1, 10000)
+	page := queryIntParam(r, "page", 1, 1, maxScanPage)
 	perPage := queryIntParam(r, "per_page", 50, 1, 100)
 	params := models.VulnScanResultParams{
 		RepositoryID:   repo.ID,

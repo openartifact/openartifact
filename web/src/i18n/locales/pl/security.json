@@ -4,6 +4,7 @@
   "security.common.package": "Pakiet",
   "security.common.selectPackage": "Wybierz pakiet",
   "security.common.noPackages": "To repozytorium nie ma pakietów.",
+  "security.common.scanPageMismatch": "Serwer zwrócił stronę {got} listy skanów zamiast strony {want}.",
   "security.common.loadReposFailed": "Nie udało się wczytać repozytoriów",
   "security.common.loadPackagesFailed": "Nie udało się wczytać pakietów",
   "security.common.retry": "Ponów",

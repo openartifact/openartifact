@@ -15,7 +15,8 @@ SELECT id, repository_id, cache_key,
        COALESCE(blob_key, '') AS blob_key,
        COALESCE(content_type, '') AS content_type,
        status_code, size_bytes, hit_count, last_hit_at, expires_at, created_at, updated_at,
-       filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at
+       filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at,
+       COALESCE(upstream_gone_expires_at = expires_at, false)::boolean AS upstream_gone
 FROM proxy_cache_entries
 WHERE repository_id = $1 AND cache_key = $2;
 
@@ -48,6 +49,14 @@ LIMIT sqlc.arg(max_files)::int;
 UPDATE proxy_cache_entries SET last_downloaded_at = now()
 WHERE id = sqlc.arg(id)::uuid
   AND (last_downloaded_at IS NULL OR last_downloaded_at < now() - make_interval(secs => sqlc.arg(min_age_seconds)::int));
+
+-- name: MarkProxyCacheEntryGone :exec
+-- The upstream answered 404 for a file that is still cached: it stays served and
+-- listed until it expires, and is never a stale copy. A row filled since it was
+-- read is left alone: every fill writes a new expiry, also for identical bytes.
+UPDATE proxy_cache_entries SET upstream_gone_expires_at = expires_at
+WHERE repository_id = sqlc.arg(repo_id)::uuid AND cache_key = sqlc.arg(cache_key)::text
+  AND blob_key = sqlc.arg(blob_key)::text AND expires_at = sqlc.arg(expires_at)::timestamptz AND status_code = 200;
 
 -- name: ListCachedProxyKeys :many
 -- The cache keys of a repository's live cached files (a body in the blob store)

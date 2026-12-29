@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -189,6 +190,7 @@ func TestMaliciousPackageIsCritical(t *testing.T) {
 		{"malicious, rated lower", "MAL-2025-1", nil, "LOW", "CRITICAL", 9},
 		{"a vulnerability without a severity", "GHSA-aaaa-bbbb-cccc", []string{"CVE-2025-1"}, "", "UNKNOWN", 0},
 		{"another id with these letters", "NORMAL-1", nil, "", "UNKNOWN", 0},
+		{"malicious by an alias past the stored ones", "GHSA-aaaa-bbbb-cccc", manyAliases(maxAliases, "MAL-2025-1"), "", "CRITICAL", 9},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -200,36 +202,27 @@ func TestMaliciousPackageIsCritical(t *testing.T) {
 				"mirror": findingFromAdvisory(&models.OSVAdvisory{ID: tc.id, Aliases: tc.aliases, DBSeverity: tc.db}, ""),
 				"api":    convertOSV(api, "npm", "evil", "1.0.0"),
 			} {
-				if v.Severity != tc.severity || v.CVSS != tc.cvss {
-					t.Errorf("%s: %s = %s/%v, want %s/%v", source, tc.id, v.Severity, v.CVSS, tc.severity, tc.cvss)
-				}
+				t.Run(source, func(t *testing.T) {
+					if v.Severity != tc.severity || v.CVSS != tc.cvss {
+						t.Errorf("%s = %s/%v, want %s/%v", tc.id, v.Severity, v.CVSS, tc.severity, tc.cvss)
+					}
 
-				critical, _, _, _ := CountSeverities([]models.Vulnerability{v})
-				if (critical == 1) != (tc.severity == "CRITICAL") {
-					t.Errorf("%s: %d critical findings counted for %s", source, critical, tc.severity)
-				}
+					critical, _, _, _ := CountSeverities([]models.Vulnerability{v})
+					if (critical == 1) != (tc.severity == "CRITICAL") {
+						t.Errorf("%d critical findings counted for %s", critical, tc.id)
+					}
+				})
 			}
 		})
 	}
 }
 
-// A report from another tool is rated like one of the server's own.
-func TestMaliciousPackageFromOtherToolsIsCritical(t *testing.T) {
-	t.Parallel()
-
-	for format, doc := range map[string]string{
-		ExternalOA: `{"vulnerabilities":[{"id":"GHSA-aaaa-bbbb-cccc","aliases":["MAL-2025-1"],"severity":"LOW"}]}`,
-		ExternalSARIF: `{"version":"2.1.0","runs":[{"tool":{"driver":{"rules":[{"id":"MAL-2025-1"}]}},
-			"results":[{"ruleId":"MAL-2025-1","level":"warning","message":{"text":"x"}}]}]}`,
-	} {
-		vulns, err := ParseExternal(format, []byte(doc))
-		if err != nil || len(vulns) != 1 || vulns[0].Severity != "CRITICAL" {
-			t.Errorf("%s: %+v, %v, want one CRITICAL finding", format, vulns, err)
-		}
+// manyAliases is n distinct CVE ids followed by last.
+func manyAliases(n int, last string) []string {
+	out := make([]string, 0, n+1)
+	for i := range n {
+		out = append(out, "CVE-2025-"+strconv.Itoa(1000+i))
 	}
 
-	vulns, err := (&GrypeScanner{}).parseGrypeOutput([]byte(`{"matches":[{"vulnerability":{"id":"MAL-2025-1","severity":"Unknown"}}]}`))
-	if err != nil || len(vulns) != 1 || vulns[0].Severity != "CRITICAL" {
-		t.Errorf("grype: %+v, %v, want one CRITICAL finding", vulns, err)
-	}
+	return append(out, last)
 }
