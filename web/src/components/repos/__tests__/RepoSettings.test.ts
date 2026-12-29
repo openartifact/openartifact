@@ -531,6 +531,19 @@ describe('RepoSettings: usage and deletion', () => {
     expect(push).toHaveBeenCalledWith('/repos')
   })
 
+  it.each([
+    [{ trash_retention_days: null, trash_retention_effective_days: 0 }, 'deleted permanently and cannot be restored'],
+    [{ trash_retention_days: 0 }, 'deleted permanently and cannot be restored'],
+    [{ trash_retention_days: null, trash_retention_effective_days: 7 }, 'restore them for 7 days'],
+  ])('says what a delete does under the effective trash retention %o', async (over, text) => {
+    serve()
+    const w = await mountSettings(repo({ name: 'libs', ...over }))
+    expect(w.text()).toContain(text)
+    await w.find('[data-testid="delete-repo"]').trigger('click')
+    await flushPromises()
+    expect(document.body.querySelector('[role="dialog"]')!.textContent).toContain(text)
+  })
+
   it('stays on the page and toasts when the delete fails', async () => {
     serve((c) => (c.method === 'DELETE' ? json({ error: 'repository is locked' }, 409) : undefined))
     const w = await mountSettings(repo({ name: 'libs' }))

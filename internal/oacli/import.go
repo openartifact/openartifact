@@ -1037,7 +1037,7 @@ func (im *importer) transfer(ctx context.Context, j importJob, a sourceAsset, ke
 // transient failure. Every attempt re-opens the source stream, so nothing is
 // buffered. A repeated upload is only safe when it overwrites (maven, raw) or
 // when the destination can be shown not to hold the content already (deb, rpm,
-// looked up by SHA-256 before each repeat); otherwise the failure is final.
+// looked up by the format's presence rule before each repeat); otherwise the failure is final.
 func (im *importer) uploadWithRetry(ctx context.Context, j importJob, a sourceAsset, meta uploadMeta) (uploadResult, digests, error) {
 	var (
 		res       uploadResult
@@ -1050,7 +1050,7 @@ func (im *importer) uploadWithRetry(ctx context.Context, j importJob, a sourceAs
 
 	err := im.retry.do(ctx, what, func(int) error {
 		if attempted && !overwritesInPlace(j.repo.Format) {
-			e, present, err := im.tgt.findBySHA(ctx, j.dst, j.repo.Format, a.SHA256)
+			e, present, err := im.tgt.findPresent(ctx, j.dst, j.repo.Format, a)
 			if err != nil {
 				return err
 			}

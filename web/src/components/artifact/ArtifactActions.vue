@@ -92,6 +92,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </template>
 
 <script setup lang="ts">
+import { effectiveRetention } from '../../lib/trash'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/vue'
@@ -260,9 +261,9 @@ const confirmOpen = ref(false)
 const deleting = ref(false)
 
 const deleteDescription = computed(() => {
-  const days = ctx.repository.value?.trash_retention_days
+  const days = effectiveRetention(ctx.repository.value)
   if (days === 0) return t('artifact.delete.permanent')
-  if (typeof days === 'number') return tp('artifact.delete.trashDays', { repo: ctx.repoName.value, days: days })
+  if (days !== null) return tp('artifact.delete.trashDays', { repo: ctx.repoName.value, days: days })
   return tp('artifact.delete.trash', { repo: ctx.repoName.value })
 })
 
@@ -280,7 +281,7 @@ async function remove(): Promise<void> {
   deleting.value = false
   confirmOpen.value = false
   const repo = ctx.repoName.value
-  const keeps = ctx.repository.value?.trash_retention_days !== 0
+  const keeps = effectiveRetention(ctx.repository.value) !== 0
   toasts.push({
     level: 'success',
     title: tp('artifact.delete.done', { name: pkgName.value, version: current.version }),

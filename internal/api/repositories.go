@@ -6,6 +6,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -115,6 +116,9 @@ type RepositoriesStore interface {
 }
 
 type RepositoriesHandler struct {
+	// trashDefaultDays is the server default trash retention; nil when unknown.
+	trashDefaultDays *int
+
 	db        RepositoriesStore
 	log       *logger.Logger
 	evaluator *auth.Evaluator
@@ -184,6 +188,14 @@ func (h *RepositoriesHandler) WithBlobStore(store storage.BlobStore) *Repositori
 // WithFederation lets repositories be created federated (federation.enabled).
 func (h *RepositoriesHandler) WithFederation(store *federation.Store) *RepositoriesHandler {
 	h.fed = store
+
+	return h
+}
+
+// WithTrashDefaultDays sets the server's default trash retention
+// (trash.retentionDays), reported for repositories without their own.
+func (h *RepositoriesHandler) WithTrashDefaultDays(days int) *RepositoriesHandler {
+	h.trashDefaultDays = &days
 
 	return h
 }
@@ -356,6 +368,7 @@ func (h *RepositoriesHandler) repositoryResponse(
 ) responses.RepositoryResponse {
 	resp := RepositoryToResponse(repo)
 	resp.Project = h.projectName(ctx, repo.ProjectID, projectNames)
+	resp.TrashRetentionEffectiveDays = cmp.Or(repo.TrashRetentionDays, h.trashDefaultDays)
 
 	return resp
 }

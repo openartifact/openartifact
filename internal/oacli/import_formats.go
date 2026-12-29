@@ -49,6 +49,10 @@ type formatDef struct {
 	// filtered for Artifactory dot-directories) is a payload file.
 	importable func(p string) bool
 	match      matchMode
+	// listedPath is the destination path of a listed package, for matchPath
+	// formats whose listing names a file by something else than its path. nil:
+	// the listed file name is the path.
+	listedPath func(p listedPackage) string
 	// present overrides match when a package is not identified by its path or
 	// digest alone (docker tags).
 	present func(ix *targetIndex, a sourceAsset) (indexEntry, bool)

@@ -62,11 +62,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
     <section class="space-y-3 rounded-lg border border-danger/40 bg-surface p-5" :aria-label="t('rl.settings.danger')">
       <h2 class="text-sm font-semibold text-danger">{{ t('rl.settings.danger') }}</h2>
-      <p class="max-w-xl text-sm text-muted">{{ t('rl.settings.deleteHint') }}</p>
+      <p class="max-w-xl text-sm text-muted">{{ repoDeleteHint(effectiveRetention(repo)) }}</p>
       <AppButton variant="danger-outline" data-testid="delete-repo" @click="deleteOpen = true">{{ t('rl.settings.delete') }}</AppButton>
     </section>
 
-    <RepoDeleteDialog :open="deleteOpen" :name="repo.name" :busy="deleting" @close="deleteOpen = false" @confirm="remove" />
+    <RepoDeleteDialog :open="deleteOpen" :name="repo.name" :retention-days="effectiveRetention(repo)" :busy="deleting" @close="deleteOpen = false" @confirm="remove" />
   </div>
 </template>
 
@@ -76,6 +76,7 @@ import { useRouter } from 'vue-router'
 import AppButton from '../AppButton.vue'
 import FormField from '../FormField.vue'
 import RepoDeleteDialog from '../RepoDeleteDialog.vue'
+import { effectiveRetention, repoDeleteHint } from '../../lib/trash'
 import ApkKeyPanel from './ApkKeyPanel.vue'
 import NixKeyPanel from './NixKeyPanel.vue'
 import RepoAttestationTrust from './RepoAttestationTrust.vue'
