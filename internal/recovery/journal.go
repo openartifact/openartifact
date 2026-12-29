@@ -968,7 +968,15 @@ func (j *Journal) recordFailure(ctx context.Context, table string, w *work) {
 		`UPDATE recovery_state SET last_error = $1, last_error_at = now() WHERE id`, table+": "+msg)
 }
 
-// MarkDrained records a completed drain in the status row.
+// markDrained records a completed drain in the status row. It also clears the
+// last error once no failed row is left: a drain skips rows in backoff, so it
+// can complete while one still waits for its retry.
 func (j *Journal) markDrained(ctx context.Context) {
-	_, _ = j.db.ExecContext(ctx, `UPDATE recovery_state SET last_drain_at = now() WHERE id`)
+	_, _ = j.db.ExecContext(ctx, `
+		UPDATE recovery_state
+		SET last_drain_at = now(),
+		    last_error = CASE WHEN f.waiting THEN last_error END,
+		    last_error_at = CASE WHEN f.waiting THEN last_error_at END
+		FROM (SELECT EXISTS (SELECT 1 FROM recovery_dirty WHERE attempts > 0) AS waiting) f
+		WHERE id`)
 }
