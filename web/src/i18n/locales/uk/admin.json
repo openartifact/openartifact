@@ -221,6 +221,7 @@
   "adm.permissions.field.assignTo": "Призначити",
   "adm.permissions.field.principal": "Суб’єкт",
   "adm.permissions.field.regexHint": "Регулярний вираз, що має збігатися з усім значенням, тож \"dev\" не збігається з \"devops\". Обов’язкове; одинарний \"*\" збігається з усім.",
+  "adm.permissions.securityReadHint": "security_read надає доступ лише для читання до виявлень, результатів сканування, SBOM і документів VEX. Працює лише з шаблоном шляху \"*\" або \".*\".",
   "adm.permissions.principalUser": "Користувач",
   "adm.permissions.principalGroup": "Група",
   "adm.permissions.noPrincipal": "Поки не призначати",

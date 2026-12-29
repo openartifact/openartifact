@@ -221,6 +221,7 @@
   "adm.permissions.field.assignTo": "Przypisz do",
   "adm.permissions.field.principal": "Podmiot",
   "adm.permissions.field.regexHint": "Wyrażenie regularne, które musi pasować do całej wartości, więc „dev” nie pasuje do „devops”. Wymagane; samo „*” pasuje do wszystkiego.",
+  "adm.permissions.securityReadHint": "security_read daje dostęp tylko do odczytu do wykryć, wyników skanów, SBOM i dokumentów VEX. Działa tylko ze wzorcem ścieżki „*” lub „.*”.",
   "adm.permissions.principalUser": "Użytkownik",
   "adm.permissions.principalGroup": "Grupa",
   "adm.permissions.noPrincipal": "Nie przypisuj jeszcze",

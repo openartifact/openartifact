@@ -50,7 +50,7 @@ export function useSecurityInbox() {
         forbidden.value = false
         return { rows: page.findings.map(toFindingRow), hasMore: page.has_more, nextCursor: page.next_cursor }
       } catch (err) {
-        // A caller who maintains no project has no findings scope: the server says 403.
+        // A caller who maintains no project and holds no security_read has no findings scope: the server says 403.
         if (err instanceof ApiError && err.status === 403) forbidden.value = true
         throw err
       }

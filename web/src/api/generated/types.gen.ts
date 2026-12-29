@@ -1405,7 +1405,7 @@ export type PermissionTarget = {
     name?: string;
     repository_filter?: string;
     path_pattern?: string;
-    actions?: Array<'read' | 'write' | 'delete' | 'manage' | 'annotate'>;
+    actions?: Array<'read' | 'write' | 'delete' | 'manage' | 'annotate' | 'security_read'>;
     created_at?: string;
     updated_at?: string;
 };
@@ -5716,7 +5716,7 @@ export type GetApiV1RepositoriesByNameSbomErrors = {
      */
     400: Error;
     /**
-     * Forbidden
+     * Neither a global administrator nor a holder of security_read on the repository
      */
     403: Error;
     /**
@@ -5790,7 +5790,7 @@ export type GetApiV1RepositoriesByNameSbomByIdErrors = {
      */
     400: Error;
     /**
-     * Forbidden
+     * Neither a global administrator nor a holder of security_read on the repository
      */
     403: Error;
     /**
@@ -5831,7 +5831,7 @@ export type GetApiV1RepositoriesByNameSbomByIdDownloadErrors = {
      */
     400: unknown;
     /**
-     * Forbidden
+     * Neither a global administrator nor a holder of security_read on the repository
      */
     403: Error;
     /**
@@ -5890,7 +5890,7 @@ export type GetApiV1RepositoriesByNameVexErrors = {
      */
     400: unknown;
     /**
-     * Forbidden
+     * Neither a global administrator nor a holder of security_read on the repository
      */
     403: Error;
     /**
@@ -5937,7 +5937,7 @@ export type GetApiV1RepositoriesByNameVexStatementsErrors = {
      */
     400: Error;
     /**
-     * Forbidden
+     * Neither a global administrator nor a holder of security_read on the repository
      */
     403: Error;
     /**
@@ -6552,7 +6552,7 @@ export type GetApiV1RepositoriesByNameLicenseScansErrors = {
      */
     400: Error;
     /**
-     * Forbidden
+     * Neither a global administrator nor a holder of security_read on the repository
      */
     403: Error;
     /**
@@ -6594,7 +6594,7 @@ export type GetApiV1RepositoriesByNameLicenseScansByIdErrors = {
      */
     400: Error;
     /**
-     * Forbidden
+     * Neither a global administrator nor a holder of security_read on the repository
      */
     403: Error;
     /**
@@ -6892,7 +6892,7 @@ export type GetApiV1RepositoriesByNameSecretsScansErrors = {
      */
     400: Error;
     /**
-     * Forbidden
+     * Neither a global administrator nor a holder of security_read on the repository
      */
     403: Error;
     /**
@@ -6935,7 +6935,7 @@ export type GetApiV1RepositoriesByNameSecretsScansExportErrors = {
      */
     400: unknown;
     /**
-     * Admin access required
+     * Neither a global administrator nor a holder of security_read on the repository
      */
     403: unknown;
     /**
@@ -7007,7 +7007,7 @@ export type GetApiV1RepositoriesByNameSecretsScansByIdErrors = {
      */
     400: Error;
     /**
-     * Forbidden
+     * Neither a global administrator nor a holder of security_read on the repository
      */
     403: Error;
     /**
@@ -7046,7 +7046,7 @@ export type GetApiV1RepositoriesByNameSecretsScansByIdExportErrors = {
      */
     400: unknown;
     /**
-     * Admin access required
+     * Neither a global administrator nor a holder of security_read on the repository
      */
     403: unknown;
     /**
@@ -7266,7 +7266,7 @@ export type GetApiV1SecurityFindingsErrors = {
      */
     400: unknown;
     /**
-     * Neither a global administrator nor a project maintainer or owner
+     * Neither a global administrator, a project maintainer or owner, nor a holder of security_read
      */
     403: unknown;
 };
@@ -7316,7 +7316,7 @@ export type GetApiV1SecurityFindingsSummaryErrors = {
      */
     400: unknown;
     /**
-     * Neither a global administrator nor a project maintainer or owner
+     * Neither a global administrator, a project maintainer or owner, nor a holder of security_read
      */
     403: unknown;
 };
@@ -7396,7 +7396,7 @@ export type GetApiV1SecurityFindingsExportErrors = {
      */
     400: unknown;
     /**
-     * Neither a global administrator nor a project maintainer or owner
+     * Neither a global administrator, a project maintainer or owner, nor a holder of security_read
      */
     403: unknown;
 };
@@ -7717,7 +7717,7 @@ export type GetApiV1RepositoriesByNameVulnScansErrors = {
      */
     400: Error;
     /**
-     * Forbidden
+     * Neither a global administrator nor a holder of security_read on the repository
      */
     403: Error;
     /**
@@ -7807,7 +7807,7 @@ export type GetApiV1RepositoriesByNameVulnScansByIdExportErrors = {
      */
     400: unknown;
     /**
-     * Admin access required
+     * Neither a global administrator nor a holder of security_read on the repository
      */
     403: unknown;
     /**
@@ -7879,7 +7879,7 @@ export type GetApiV1RepositoriesByNameVulnScansByIdErrors = {
      */
     400: Error;
     /**
-     * Forbidden
+     * Neither a global administrator nor a holder of security_read on the repository
      */
     403: Error;
     /**
@@ -10056,7 +10056,7 @@ export type PostApiV1PermissionTargetsData = {
         name: string;
         repository_filter?: string;
         path_pattern?: string;
-        actions?: Array<'read' | 'write' | 'delete' | 'manage' | 'annotate'>;
+        actions?: Array<'read' | 'write' | 'delete' | 'manage' | 'annotate' | 'security_read'>;
     };
     path?: never;
     query?: never;
@@ -10168,7 +10168,7 @@ export type PatchApiV1PermissionTargetsByIdData = {
         name?: string;
         repository_filter?: string;
         path_pattern?: string;
-        actions?: Array<'read' | 'write' | 'delete' | 'manage' | 'annotate'>;
+        actions?: Array<'read' | 'write' | 'delete' | 'manage' | 'annotate' | 'security_read'>;
     };
     path: {
         id: string;

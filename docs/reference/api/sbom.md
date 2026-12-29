@@ -93,7 +93,7 @@ Admin only; hosted docker repositories only. When on, a generated SBOM and a fin
 
 List SBOM reports
 
-List SBOM reports for a repository
+List SBOM reports for a repository. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -107,7 +107,7 @@ List SBOM reports for a repository
 |---|---|---|
 | `200` | List of SBOM reports | `application/json`: object |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository or addressed resource not found | `application/json`: [Error](schemas.md#error) |
 
 Fields of the `200` response (`application/json`):
@@ -153,7 +153,7 @@ Generate a Software Bill of Materials for a repository artifact. Components are 
 
 Get SBOM report
 
-Get details of a specific SBOM report
+Get details of a specific SBOM report. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -168,7 +168,7 @@ Get details of a specific SBOM report
 |---|---|---|
 | `200` | SBOM report details | `application/json`: [SBOMReport](schemas.md#sbomreport) |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | SBOM report not found | - |
 
 ### `DELETE /api/v1/repositories/{name}/sbom/{id}`
@@ -223,7 +223,7 @@ Admin only. Signs the stored SBOM (JSON formats only) and attaches the Sigstore 
 
 Download SBOM report
 
-Download an SBOM report file
+Download an SBOM report file. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -239,7 +239,7 @@ Download an SBOM report file
 |---|---|---|
 | `200` | SBOM file, or its attestation with `attest` | `application/octet-stream`: string (binary); `application/vnd.dev.sigstore.bundle.v0.3+json`: object; `application/vnd.dsse.envelope.v1+json`: object |
 | `400` | Invalid attest value, or the SBOM is not a JSON document (SPDX tag-value cannot be attested) | - |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | SBOM report not found | - |
 | `409` | OPENARTIFACT_SECRET_KEY is not set, so the attestation signing key cannot be stored (code secret_key_required) | `application/json`: [Error](schemas.md#error) |
 | `501` | Attestations are not enabled | - |
@@ -248,7 +248,7 @@ Download an SBOM report file
 
 Download a VEX document
 
-Build an OpenVEX 0.2.0 (default) or CycloneDX VEX document from the latest vulnerability scans and the recorded VEX decisions. With `artifact_id` it covers one artifact, otherwise every scanned artifact of the repository. Status per vulnerability: the recorded decision; else `fixed` when the scan's `fixed_in` is at or below the artifact version; else `affected` when the scan quarantined the artifact; else `under_investigation`. `not_affected` only comes from a recorded decision. Admin only.
+Build an OpenVEX 0.2.0 (default) or CycloneDX VEX document from the latest vulnerability scans and the recorded VEX decisions. With `artifact_id` it covers one artifact, otherwise every scanned artifact of the repository. Status per vulnerability: the recorded decision; else `fixed` when the scan's `fixed_in` is at or below the artifact version; else `affected` when the scan quarantined the artifact; else `under_investigation`. `not_affected` only comes from a recorded decision. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -266,7 +266,7 @@ Build an OpenVEX 0.2.0 (default) or CycloneDX VEX document from the latest vulne
 |---|---|---|
 | `200` | VEX document, or its attestation with `attest` | `application/json`: object; `application/vnd.dev.sigstore.bundle.v0.3+json`: object; `application/vnd.dsse.envelope.v1+json`: object |
 | `400` | Invalid format, spec_version or artifact_id | - |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository not found | - |
 | `409` | OPENARTIFACT_SECRET_KEY is not set, so the attestation signing key cannot be stored (code secret_key_required) | `application/json`: [Error](schemas.md#error) |
 | `501` | Attestations are not enabled | - |
@@ -309,7 +309,7 @@ Admin only. Builds the artifact's VEX document, signs it and attaches the Sigsto
 
 List VEX decisions
 
-List the VEX decisions recorded for a repository, optionally for one artifact. Admin only.
+List the VEX decisions recorded for a repository, optionally for one artifact. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -324,7 +324,7 @@ List the VEX decisions recorded for a repository, optionally for one artifact. A
 |---|---|---|
 | `200` | VEX decisions | `application/json`: object |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository not found | - |
 
 Fields of the `200` response (`application/json`):

@@ -69,7 +69,7 @@ func (h *VEXHandler) RegisterAuthed(r chi.Router) {
 // handleDocument returns the OpenVEX (default) or CycloneDX VEX document of
 // one artifact (?artifact_id=) or of every scanned artifact of the repository.
 func (h *VEXHandler) handleDocument(w http.ResponseWriter, r *http.Request) {
-	repo, ok := h.adminRepo(w, r, "vex document")
+	repo, ok := h.securityRepo(w, r, "vex document")
 	if !ok {
 		return
 	}
@@ -220,7 +220,7 @@ func vexResponse(s *models.VEXStatement) responses.VEXStatementResponse {
 }
 
 func (h *VEXHandler) handleListStatements(w http.ResponseWriter, r *http.Request) {
-	repo, ok := h.adminRepo(w, r, "list vex statements")
+	repo, ok := h.securityRepo(w, r, "list vex statements")
 	if !ok {
 		return
 	}

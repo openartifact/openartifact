@@ -233,7 +233,7 @@ func (h *LicenseHandler) handleQuarantine(w http.ResponseWriter, r *http.Request
 
 // handleListScans lists a page of the license scan results of a repository.
 func (h *LicenseHandler) handleListScans(w http.ResponseWriter, r *http.Request) {
-	repo, ok := h.adminRepo(w, r, "list license scans")
+	repo, ok := h.securityRepo(w, r, "list license scans")
 	if !ok {
 		return
 	}
@@ -258,7 +258,7 @@ func (h *LicenseHandler) handleListScans(w http.ResponseWriter, r *http.Request)
 
 // handleGetScan gets a specific license scan result.
 func (h *LicenseHandler) handleGetScan(w http.ResponseWriter, r *http.Request) {
-	repo, ok := h.adminRepo(w, r, "get license scan")
+	repo, ok := h.securityRepo(w, r, "get license scan")
 	if !ok {
 		return
 	}

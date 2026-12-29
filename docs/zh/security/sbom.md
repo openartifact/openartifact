@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 307fcb286f4597aa1f611c1fc33cd51073b39c2831916f7946398246a35b0cc5 -->
+<!-- English source sha256: 9150ceca0c3a3cf96195aea7dbaa3336e37aa04ffd84f83344c7a635aee6ad44 -->
 
 # SBOM 与 VEX
 
@@ -14,7 +14,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 这些文档由 OpenArtifact 已经持有的数据构建:制品的属性、软件包列表、最近一次许可证扫描和最近一次漏洞扫描。你可以[像 in-toto 证明那样对它们签名](#已签名的-sbom-与-vex-证明),并[推送到 Dependency-Track](dependency-track.md)。
 
-所有端点都只对管理员开放。生成是手动的:上传时不会存储任何内容。扫描如何运行见[扫描](scanning.md)。
+读取对全局管理员和仓库上 [`security_read`](rbac.md#读取安全结果) 的持有者开放；其他操作仅限管理员。生成是手动的:上传时不会存储任何内容。扫描如何运行见[扫描](scanning.md)。
 
 ## SBOM
 

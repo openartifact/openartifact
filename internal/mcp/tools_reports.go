@@ -64,7 +64,7 @@ func (s *Server) registerReportTools() {
 			"resolve to, the unresolved ones that need a human review, where they came from (the package file or what a client "+
 			"declared), the scan status, and whether the artifact is quarantined by a license policy (and whether an admin approved "+
 			"it). Use it for license compliance questions about one version; get_artifact_analysis gives an AI opinion instead. "+
-			"The artifact must have been scanned. Requires administrator (global manage) permission, like the REST license scan "+
+			"The artifact must have been scanned. Requires security_read on the repository or administrator permission, like the REST license scan "+
 			"endpoints.",
 	),
 		true, s.getLicenses)
@@ -76,7 +76,7 @@ func (s *Server) registerReportTools() {
 			"components it lists (name, version, purl, licenses), capped at limit (default 100, max 500) with truncated=true when "+
 			"more exist. It reads an SBOM that was already generated; it never generates one. When the artifact has SBOMs in "+
 			"several formats the most recent one is returned unless format asks for another; available_formats lists them. "+
-			"Requires administrator (global manage) permission, like the REST SBOM endpoints.",
+			"Requires security_read on the repository or administrator permission, like the REST SBOM endpoints.",
 	),
 		true, s.getSBOM)
 
@@ -96,7 +96,7 @@ func (s *Server) registerReportTools() {
 }
 
 func (s *Server) getLicenses(ctx context.Context, in artifactIn) (licenseResult, error) {
-	repo, err := s.adminArtifact(ctx, in)
+	repo, err := s.securityArtifact(ctx, in)
 	if err != nil {
 		return licenseResult{}, err
 	}
@@ -119,19 +119,19 @@ func (s *Server) getLicenses(ctx context.Context, in artifactIn) (licenseResult,
 	return licenseResult{provenance: newProvenance(), Repository: repo.Name, LicenseScanResultResponse: resp}, nil
 }
 
-// adminArtifact gates the tools that read what a scan stored for an artifact:
-// the same global-admin permission as the REST scan endpoints, then read access
-// to the repository.
-func (s *Server) adminArtifact(ctx context.Context, in artifactIn) (*models.Repository, error) {
-	if !s.allowed(ctx, "", "manage") {
-		return nil, errAdminRequired
+// securityArtifact gates the tools that read what a scan stored for an
+// artifact like the REST scan endpoints (securityRepo).
+func (s *Server) securityArtifact(ctx context.Context, in artifactIn) (*models.Repository, error) {
+	repo, err := s.securityRepo(ctx, in.Repository)
+	if err != nil {
+		return nil, err
 	}
 
 	if in.ArtifactID == "" || len(in.ArtifactID) > maxArtifactIDBytes {
 		return nil, errArtifactIDParam
 	}
 
-	return s.resolveRepo(ctx, in.Repository)
+	return repo, nil
 }
 
 // capLicenses keeps at most maxLicenseEntries entries of in, each cut to
@@ -156,7 +156,7 @@ func validSBOMFormat(format string) bool {
 }
 
 func (s *Server) getSBOM(ctx context.Context, in sbomIn) (sbomResult, error) {
-	repo, err := s.adminArtifact(ctx, artifactIn{Repository: in.Repository, ArtifactID: in.ArtifactID})
+	repo, err := s.securityArtifact(ctx, artifactIn{Repository: in.Repository, ArtifactID: in.ArtifactID})
 	if err != nil {
 		return sbomResult{}, err
 	}

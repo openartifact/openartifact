@@ -148,7 +148,7 @@ func (h *SecretsHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 
 // handleListScans lists all secret scan results for a repository.
 func (h *SecretsHandler) handleListScans(w http.ResponseWriter, r *http.Request) {
-	repo, ok := h.adminRepo(w, r, "list secret scans")
+	repo, ok := h.securityRepo(w, r, "list secret scans")
 	if !ok {
 		return
 	}
@@ -163,7 +163,7 @@ func (h *SecretsHandler) handleListScans(w http.ResponseWriter, r *http.Request)
 
 // handleGetScan gets a specific secret scan result.
 func (h *SecretsHandler) handleGetScan(w http.ResponseWriter, r *http.Request) {
-	repo, ok := h.adminRepo(w, r, "get secret scan")
+	repo, ok := h.securityRepo(w, r, "get secret scan")
 	if !ok {
 		return
 	}
@@ -303,7 +303,7 @@ type secretExport struct {
 func (h *SecretsHandler) loadExport(w http.ResponseWriter, r *http.Request, flaggedOnly bool) *secretExport {
 	ctx := r.Context()
 
-	if !requireAdmin(w, r, h.evaluator) {
+	if !h.securityGate(w, r) {
 		return nil
 	}
 
