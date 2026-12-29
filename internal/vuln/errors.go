@@ -43,6 +43,11 @@ const (
 	// FailureDatabase: the scanner's vulnerability database is missing, not yet
 	// downloaded, unreadable, or cannot be written.
 	FailureDatabase FailureKind = "database_unavailable"
+	// FailureRelease: the distribution release of an apk package is unknown or
+	// has no advisories.
+	FailureRelease FailureKind = "unknown_release"
+	// FailureVersion: the version of an apk package cannot be compared.
+	FailureVersion FailureKind = "invalid_version"
 	// FailureInternal: anything else.
 	FailureInternal FailureKind = "internal"
 )
@@ -89,6 +94,10 @@ func (e *ScanError) PublicMessage() string {
 		return "ecosystem is not supported by this scanner"
 	case FailureUpstream:
 		return "vulnerability database request failed"
+	case FailureRelease:
+		return "not scanned: the Alpine release of the package is unknown or has no advisories"
+	case FailureVersion:
+		return "not scanned: the version is not an apk version"
 	case FailureInternal:
 		return "scan failed"
 	}

@@ -39,11 +39,11 @@ func NewMirror(store database.OSVMirror) *Mirror { return &Mirror{store: store} 
 // imported, or whose first import has not finished, reports false: callers fall
 // back to the online API.
 func (m *Mirror) Ready(ctx context.Context, ecosystem string) (bool, error) {
-	if !osv.Supported(ecosystem) {
+	if !osv.Supported(osv.BaseEcosystem(ecosystem)) {
 		return false, nil
 	}
 
-	st, err := m.store.GetOSVMirrorState(ctx, ecosystem)
+	st, err := m.store.GetOSVMirrorState(ctx, osv.BaseEcosystem(ecosystem))
 	if err != nil {
 		return false, fmt.Errorf("read osv mirror state: %w", err)
 	}

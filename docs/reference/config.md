@@ -354,6 +354,14 @@ This page lists every configuration key with its type, built-in default and the 
 | `recovery.journal.concurrency` | `OPENARTIFACT_RECOVERY_JOURNAL_CONCURRENCY` | int | `32` | `concurrency` is how many sidecar blobs are written or deleted at once. |
 | `recovery.journal.reconcileInterval` | `OPENARTIFACT_RECOVERY_JOURNAL_RECONCILE_INTERVAL` | duration | `24h` | `reconcileInterval` is how often every journaled table is re-checked for rows without a sidecar (backfill) and sidecars without a row. Zero disables periodic reconciles after the first complete one. |
 
+## docker
+
+`docker` configures the docker registry (see [formats/docker.md](../formats/docker.md)).
+
+| YAML key | Env | Type | Default | Description |
+|---|---|---|---|---|
+| `docker.hostnames` | `OPENARTIFACT_DOCKER_HOSTNAMES` | map | `empty` | `hostnames` maps a host name to a docker repository served at the root of that host: there /v2/\<image> means /v2/\<repository>/\<image>. TLS and DNS for the host are the operator's task. Empty by default. |
+
 ## projects
 
 `projects` tunes project self-service (see [security/projects.md](../security/projects.md)).
@@ -472,7 +480,7 @@ This page lists every configuration key with its type, built-in default and the 
 |---|---|---|---|---|
 | `osvMirror.enabled` | `OPENARTIFACT_OSV_MIRROR_ENABLED` | bool | `false` | `enabled` turns the mirror, its worker and the local matching on. Off by default: the osv scanner then queries api.osv.dev. |
 | `osvMirror.baseUrl` | `OPENARTIFACT_OSV_MIRROR_BASE_URL` | string | `https://osv-vulnerabilities.storage.googleapis.com` | `baseUrl` is where the exports are fetched from ("\<baseUrl>/\<Ecosystem>/all.zip"). Point it at an internal mirror of the OSV bucket for air-gapped installs; the host may be on a private network. http or https, no credentials. |
-| `osvMirror.ecosystems` | `OPENARTIFACT_OSV_MIRROR_ECOSYSTEMS` | list | `npm,PyPI,Maven,crates.io,RubyGems,NuGet,Go` | `ecosystems` are the OSV ecosystems to mirror. The supported ones are listed in [security/osv-mirror.md](../security/osv-mirror.md); the others keep using api.osv.dev. |
+| `osvMirror.ecosystems` | `OPENARTIFACT_OSV_MIRROR_ECOSYSTEMS` | list | `npm,PyPI,Maven,crates.io,RubyGems,NuGet,Go,Alpine` | `ecosystems` are the OSV ecosystems to mirror. The supported ones are listed in [security/osv-mirror.md](../security/osv-mirror.md); the others keep using api.osv.dev. |
 | `osvMirror.interval` | `OPENARTIFACT_OSV_MIRROR_INTERVAL` | duration | `24h` | `interval` is the pause between imports, at least 1h. |
 | `osvMirror.tempDir` | `OPENARTIFACT_OSV_MIRROR_TEMP_DIR` | string | `empty` | `tempDir` holds the downloaded archive while it is imported (absolute). Empty means the system temporary directory. |
 | `osvMirror.maxArchiveBytes` | `OPENARTIFACT_OSV_MIRROR_MAX_ARCHIVE_BYTES` | int | `2147483648` | `maxArchiveBytes` caps the size of one downloaded archive. |

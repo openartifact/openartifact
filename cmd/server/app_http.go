@@ -16,6 +16,7 @@ import (
 	"github.com/openartifact/openartifact/internal/branding"
 	"github.com/openartifact/openartifact/internal/middleware"
 	"github.com/openartifact/openartifact/internal/publicurl"
+	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/internal/telemetry"
 	"github.com/openartifact/openartifact/internal/trash"
 	webhandler "github.com/openartifact/openartifact/web"
@@ -43,6 +44,7 @@ func (a *app) buildHTTP() (*api.HTTPServer, error) {
 
 	a.web.router = srv.GetRouter()
 
+	a.checkDockerHostnames(context.Background())
 	a.registerOperationalRoutes()
 
 	a.registerPublicRoutes()
@@ -86,6 +88,8 @@ func (a *app) newHTTPServer() *api.HTTPServer {
 		srv.EnableTLS(cfg.Server.TLSCert, cfg.Server.TLSKey)
 	}
 
+	a.web.trustedProxies = middleware.NewTrustedProxies(cfg.Server.TrustedProxies)
+
 	a.addBaseMiddleware(srv)
 	a.addAccessMiddleware(srv)
 
@@ -96,12 +100,33 @@ func (a *app) newHTTPServer() *api.HTTPServer {
 	return srv
 }
 
+// checkDockerHostnames warns about a mapped host name whose repository does not
+// exist or is no docker repository: requests on it answer 404 until it does.
+func (a *app) checkDockerHostnames(ctx context.Context) {
+	for host, name := range a.cfg.Docker.Hostnames {
+		repo, err := a.db.GetRepositoryByName(ctx, name)
+
+		switch {
+		case err != nil:
+			a.log.Warnw("docker.hostnames: cannot look up the repository", "host", host, "repository", name, "error", err)
+		case repo == nil:
+			a.log.Warnw("docker.hostnames: no such repository", "host", host, "repository", name)
+		case repotype.MountOf(repo.Format) != repotype.MountOCI:
+			a.log.Warnw("docker.hostnames: not a docker repository", "host", host, "repository", name, "format", repo.Format)
+		}
+	}
+}
+
 // addBaseMiddleware installs the middleware every request passes through:
 // limits, headers, recovery, metrics, tracing, logging and CORS.
 func (a *app) addBaseMiddleware(srv *api.HTTPServer) {
 	cfg := a.cfg
 
-	// Published under a path prefix (BASE_URL https://host/prefix): first, so
+	// Docker repositories with their own host name: before everything that
+	// reads the path, so it all sees the mapped repository.
+	srv.AddMiddleware(publicurl.DockerHostMiddleware(cfg.Docker.Hostnames, cfg.ClientBaseURL(), a.web.trustedProxies.TrustsPeer))
+
+	// Published under a path prefix (BASE_URL https://host/prefix): next, so
 	// every later middleware (the artifact sandbox headers, the MCP Origin
 	// check, RBAC) and the router see the path without it.
 	srv.AddMiddleware(publicurl.PrefixMiddleware(publicurl.PathPrefix(cfg.ClientBaseURL())))
@@ -127,8 +152,6 @@ func (a *app) addBaseMiddleware(srv *api.HTTPServer) {
 // the IP allowlist and the rate limiter.
 func (a *app) addAccessMiddleware(srv *api.HTTPServer) {
 	cfg := a.cfg
-
-	a.web.trustedProxies = middleware.NewTrustedProxies(cfg.Server.TrustedProxies)
 
 	// Package-client URLs follow the request unless BASE_URL overrides them;
 	// forwarded headers count only from a trusted proxy.

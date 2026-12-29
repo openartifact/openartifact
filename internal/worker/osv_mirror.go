@@ -6,16 +6,19 @@ package worker
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"path"
 	"strings"
 	"time"
 
 	"database/sql"
 
+	"github.com/M0Rf30/pkgformat/apk"
 	"github.com/openartifact/openartifact/internal/audit"
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -106,6 +109,9 @@ type OSVMirrorWorker struct {
 	ecosystems []string
 	publisher  webhook.Publisher
 	reg        *metrics.Registry
+	// apkSources resolves the release and source package of the apk files;
+	// without it the apk packages are not re-matched.
+	apkSources *vuln.ApkSources
 
 	// lock takes the cluster-wide lock. It is a field so tests can simulate
 	// another replica holding it.
@@ -146,6 +152,14 @@ func (w *OSVMirrorWorker) SetPublisher(p webhook.Publisher) { w.publisher = p }
 // WithMetrics records the import and re-match metrics in reg.
 func (w *OSVMirrorWorker) WithMetrics(reg *metrics.Registry) *OSVMirrorWorker {
 	w.reg = reg
+
+	return w
+}
+
+// WithApkSources lets the re-match evaluate apk packages, which needs the
+// Alpine release and source package of each. It must be called before Start.
+func (w *OSVMirrorWorker) WithApkSources(s *vuln.ApkSources) *OSVMirrorWorker {
+	w.apkSources = s
 
 	return w
 }
@@ -284,11 +298,13 @@ func (w *OSVMirrorWorker) importAll(ctx context.Context, stats *OSVMirrorStats) 
 
 		res, importErr := w.importer.Import(ctx, eco, st)
 		for k := range res.Touched {
-			if plan.touched[k.Ecosystem] == nil {
-				plan.touched[k.Ecosystem] = map[string]struct{}{}
+			// Alpine advisories of one release are keyed "Alpine:v3.20".
+			base := osv.BaseEcosystem(k.Ecosystem)
+			if plan.touched[base] == nil {
+				plan.touched[base] = map[string]struct{}{}
 			}
 
-			plan.touched[k.Ecosystem][k.NameNorm] = struct{}{}
+			plan.touched[base][k.NameNorm] = struct{}{}
 		}
 
 		w.recordImport(ctx, eco, st, res, importErr, stats)
@@ -410,6 +426,8 @@ type rematchRun struct {
 	// seen deduplicates the versions of the proxy cache (one cached file per
 	// artifact file, several per version): a hash of repository, name, version.
 	seen map[uint64]struct{}
+	// apkIndexes are the proxy APKINDEX files read during the run.
+	apkIndexes vuln.ApkIndexes
 }
 
 // rematchScope selects the package versions a re-match evaluates.
@@ -421,6 +439,9 @@ type rematchScope struct {
 	// since, when set, also selects the versions stored after it.
 	since *time.Time
 }
+
+// apkFormat is the format whose packages are matched per Alpine release.
+const apkFormat = "apk"
 
 // rematchMargin widens the since bound: a row can commit after the re-match
 // that missed it started.
@@ -449,7 +470,7 @@ func (w *OSVMirrorWorker) rematch(ctx context.Context, eco string, scope rematch
 	format, _ := osv.FormatOf(eco)
 	run := &rematchRun{
 		eco: eco, format: format, scope: scope, silent: silent,
-		repos: map[string]*models.Repository{}, seen: map[uint64]struct{}{},
+		repos: map[string]*models.Repository{}, seen: map[uint64]struct{}{}, apkIndexes: vuln.ApkIndexes{},
 	}
 	run.stats.Silent = silent
 
@@ -496,7 +517,8 @@ func (w *OSVMirrorWorker) rematchHosted(ctx context.Context, run *rematchRun) er
 		var batch []models.StoredPackage
 
 		for _, p := range page {
-			if run.candidate(p.Name, p.AddedAt) {
+			// An apk is a candidate by its source package, known in matchBatch.
+			if run.format == apkFormat || run.candidate(p.Name, p.AddedAt) {
 				batch = append(batch, p)
 			}
 		}
@@ -529,13 +551,14 @@ func (w *OSVMirrorWorker) rematchProxy(ctx context.Context, run *rematchRun) err
 		var batch []models.StoredPackage
 
 		for _, k := range page {
-			name, version, ok := proxy.PackageCoordinates(run.format, k.CacheKey)
-			if !ok || !run.candidate(name, k.CreatedAt) || !run.firstSeen(k.RepositoryID, name, version) {
+			name, version, ok := run.proxyCoordinates(k)
+			if !ok {
 				continue
 			}
 
 			batch = append(batch, models.StoredPackage{
 				RepositoryID: k.RepositoryID, ArtifactID: k.ID, Name: name, Version: version, CacheKey: k.CacheKey,
+				AddedAt: k.CreatedAt,
 			})
 		}
 
@@ -567,18 +590,13 @@ func (w *OSVMirrorWorker) matchBatch(ctx context.Context, run *rematchRun, pkgs 
 		return nil
 	}
 
-	queries := make([]vuln.NameVersion, len(pkgs))
-	for i, p := range pkgs {
-		queries[i] = vuln.NameVersion{Name: p.Name, Version: p.Version}
-	}
-
 	// Taken before the match: a scan that started later may read newer
 	// advisories, so the re-match does not take its result over.
 	matchedAt := time.Now()
 
-	matches, err := w.mirror.Match(ctx, run.eco, queries)
+	pkgs, matches, err := w.match(ctx, run, pkgs)
 	if err != nil {
-		return fmt.Errorf("match packages: %w", err)
+		return err
 	}
 
 	for i := range pkgs {
@@ -617,6 +635,106 @@ func (w *OSVMirrorWorker) matchBatch(ctx context.Context, run *rematchRun, pkgs 
 	}
 
 	return nil
+}
+
+// match returns the advisories affecting each package version, and the package
+// versions that were evaluated.
+func (w *OSVMirrorWorker) match(
+	ctx context.Context, run *rematchRun, pkgs []models.StoredPackage,
+) ([]models.StoredPackage, [][]models.Vulnerability, error) {
+	if run.format == apkFormat {
+		return w.matchApk(ctx, run, pkgs)
+	}
+
+	queries := make([]vuln.NameVersion, len(pkgs))
+	for i, p := range pkgs {
+		queries[i] = vuln.NameVersion{Name: p.Name, Version: p.Version}
+	}
+
+	matches, err := w.mirror.Match(ctx, run.eco, queries)
+	if err != nil {
+		return nil, nil, fmt.Errorf("match packages: %w", err)
+	}
+
+	return pkgs, matches, nil
+}
+
+// matchApk matches apk packages against the advisories of their own Alpine
+// release, by source package. A package of an unknown release is left out, so
+// its stored findings are not touched.
+func (w *OSVMirrorWorker) matchApk(
+	ctx context.Context, run *rematchRun, pkgs []models.StoredPackage,
+) ([]models.StoredPackage, [][]models.Vulnerability, error) {
+	if w.apkSources == nil {
+		return nil, nil, nil
+	}
+
+	ids := make([]string, len(pkgs))
+	for i := range pkgs {
+		ids[i] = pkgs[i].ArtifactID
+	}
+
+	sources, err := w.apkSources.Resolve(ctx, ids, run.apkIndexes)
+	if err != nil {
+		return nil, nil, fmt.Errorf("resolve apk packages: %w", err)
+	}
+
+	var (
+		out      []models.StoredPackage
+		releases = map[string][]int{}
+		queries  = map[string][]vuln.NameVersion{}
+	)
+
+	for _, p := range pkgs {
+		src, ok := sources[p.ArtifactID]
+		if !ok || src.Package.Distro == "" {
+			continue
+		}
+
+		source := cmp.Or(src.Package.Source, src.Package.Name)
+
+		if !run.candidate(source, p.AddedAt) {
+			continue
+		}
+
+		eco := vuln.AlpineEcosystem(src.Package.Distro)
+		releases[eco] = append(releases[eco], len(out))
+		queries[eco] = append(queries[eco], vuln.NameVersion{Name: source, Version: src.Package.Version})
+		out = append(out, p)
+	}
+
+	matches := make([][]models.Vulnerability, len(out))
+
+	for eco, at := range releases {
+		found, err := w.mirror.Match(ctx, eco, queries[eco])
+		if err != nil {
+			return nil, nil, fmt.Errorf("match packages: %w", err)
+		}
+
+		for i, j := range at {
+			matches[j] = found[i]
+		}
+	}
+
+	return out, matches, nil
+}
+
+// proxyCoordinates returns the name and version of the cached package file k
+// when the run evaluates it, false for any other file and for a version the run
+// has already seen.
+func (r *rematchRun) proxyCoordinates(k models.ProxyCacheKey) (string, string, bool) {
+	if r.format != apkFormat {
+		name, version, ok := proxy.PackageCoordinates(r.format, k.CacheKey)
+
+		return name, version, ok && r.candidate(name, k.CreatedAt) && r.firstSeen(k.RepositoryID, name, version)
+	}
+
+	// "<branch>/<repo>/<arch>/<file>". The same version in two releases is two
+	// packages, and candidacy is by source package, known in matchApk.
+	dir, file := path.Split(k.CacheKey)
+	name, version, ok := apk.ParseFileName(file)
+
+	return name, version, ok && r.firstSeen(k.RepositoryID, path.Dir(path.Clean(dir))+"/"+name, version)
 }
 
 // reconcile brings the stored osv result of one package version in line with

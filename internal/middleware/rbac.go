@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"slices"
 	"strings"
 
@@ -88,6 +89,10 @@ type routeScope struct {
 	// authorizes the route in place of action (either one suffices). Empty for
 	// every route but the property writes, which `annotate` also permits.
 	alsoAction string
+	// securityResults names the repository whose security results the route
+	// reads: security_read on it authorizes the route in place of the scope
+	// above.
+	securityResults string
 	// anyAuthenticated marks list-style endpoints whose handler filters the
 	// result per repository itself; RBAC only requires a real (non-anonymous)
 	// principal for them.
@@ -331,6 +336,10 @@ func evaluateRepoScope(ctx context.Context, evaluator *auth.Evaluator, principal
 		allowed, err = evaluator.Evaluate(ctx, *principal, scope.repoName, scope.artifactPath, scope.alsoAction)
 	}
 
+	if err == nil && !allowed && scope.securityResults != "" {
+		allowed, err = evaluator.Evaluate(ctx, *principal, scope.securityResults, "", auth.ActionSecurityRead)
+	}
+
 	if err != nil || allowed || scope.delegateRepo == "" {
 		return allowed, err
 	}
@@ -340,8 +349,9 @@ func evaluateRepoScope(ctx context.Context, evaluator *auth.Evaluator, principal
 
 // writeDelegatedHidden answers a denied delegated repository route with 404 when
 // the caller cannot even read the repository (it looks like an unknown one, so
-// a maintainer of another project learns nothing); a caller who can read it
-// gets the regular 403 from the caller. It reports whether it wrote.
+// a maintainer of another project learns nothing); a caller who can read it, or
+// its security results, gets the regular 403 from the caller. It reports
+// whether it wrote.
 func writeDelegatedHidden(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -353,8 +363,13 @@ func writeDelegatedHidden(
 		return false
 	}
 
-	canRead, err := evaluator.Evaluate(r.Context(), *principal, repoName, "", "read")
-	if err != nil || canRead {
+	canSee, err := evaluator.Evaluate(r.Context(), *principal, repoName, "", "read")
+	if err == nil && !canSee {
+		// A security reader already learns the repository from its findings.
+		canSee, err = evaluator.EvaluateSecurityRead(r.Context(), *principal, repoName)
+	}
+
+	if err != nil || canSee {
 		return false
 	}
 
@@ -597,7 +612,7 @@ func registryChallenge(w http.ResponseWriter, r *http.Request, clientBaseURL, ac
 	b.WriteString(auth.RegistryService)
 	b.WriteByte('"')
 
-	if need := registryScope(r.URL.Path, action); need != "" {
+	if need := registryScope(r.Context(), r.URL.Path, action); need != "" {
 		b.WriteString(`,scope="`)
 		b.WriteString(challengeParam(need))
 		b.WriteByte('"')
@@ -607,8 +622,9 @@ func registryChallenge(w http.ResponseWriter, r *http.Request, clientBaseURL, ac
 }
 
 // registryScope is the token scope (repository:<name>:<actions>) a request to
-// urlPath needs, "" for the ping.
-func registryScope(urlPath, action string) string {
+// urlPath needs, "" for the ping, naming the repository as the client did
+// (publicurl.ClientName).
+func registryScope(ctx context.Context, urlPath, action string) string {
 	rest := strings.TrimPrefix(urlPath, "/v2/")
 
 	if rest == "_catalog" {
@@ -629,7 +645,7 @@ func registryScope(urlPath, action string) string {
 		actions = "delete"
 	}
 
-	return "repository:" + name + ":" + actions
+	return "repository:" + publicurl.ClientName(ctx, name) + ":" + actions
 }
 
 // challengeParam escapes s for a quoted-string of a WWW-Authenticate challenge.
@@ -1128,6 +1144,8 @@ func classifyAPIRoute(method, escapedPath string) routeScope {
 		return routeScope{action: "manage", anyAuthenticated: true}
 	case isReadOnlyRoute(method, segs):
 		return classifyReadOnlyRoute(segs)
+	case isSecurityResultRoute(method, segs):
+		return routeScope{action: "manage", securityResults: segs[1]}
 	case isRepoScanImportRoute(method, segs):
 		// A CI job reports the result of a scan it ran: write access.
 		return routeScope{action: "write", repoName: segs[1]}
@@ -1228,6 +1246,39 @@ func isRepoGateRoute(segs []string) bool {
 
 	return len(segs) == 3 && segs[2] == "gate" ||
 		len(segs) == 6 && segs[2] == "vuln" && segs[3] == "scans" && segs[5] == "gate"
+}
+
+// isSecurityResultRoute reports whether (method, segs) reads the stored
+// security results of one repository: vulnerability, license and secret scans
+// with their exports, SBOMs and VEX documents and statements. Global admins and
+// holders of security_read on the repository may; starting, deleting and
+// quarantining are other methods or paths.
+func isSecurityResultRoute(method string, segs []string) bool {
+	if !isSafeMethod(method) || len(segs) < 3 || segs[0] != "repositories" || !isPlainName(segs[1]) ||
+		slices.Contains(segs, "") {
+		return false
+	}
+
+	rest := strings.Join(segs[2:], "/")
+
+	if rest == "vuln/scans/import" {
+		return false // a write route
+	}
+
+	// The read routes below repositories/{name}; "*" matches one segment.
+	for _, pattern := range [...]string{
+		"vuln/scans", "vuln/scans/*", "vuln/scans/*/export",
+		"license/scans", "license/scans/*",
+		"secrets/scans", "secrets/scans/*", "secrets/scans/*/export",
+		"sbom", "sbom/*", "sbom/*/download",
+		"vex", "vex/statements",
+	} {
+		if ok, err := path.Match(pattern, rest); ok && err == nil {
+			return true
+		}
+	}
+
+	return false
 }
 
 // isRepoScanImportRoute reports whether (method, segs) is

@@ -21,8 +21,8 @@ type ecosystem struct {
 
 // supported are the ecosystems the mirror matches locally: the ones whose
 // version ordering is implemented and whose package names are not scoped to a
-// distribution release. The other formats (apk, deb, rpm, ...) keep using
-// the online OSV API.
+// distribution release, and Alpine, whose export names the release in each
+// advisory. The other formats (deb, rpm, ...) keep using the online OSV API.
 var supported = []ecosystem{ //nolint:gochecknoglobals // constant table
 	{"npm", "npm"},
 	{"PyPI", "pypi"},
@@ -31,6 +31,19 @@ var supported = []ecosystem{ //nolint:gochecknoglobals // constant table
 	{"RubyGems", "rubygems"},
 	{"NuGet", "nuget"},
 	{"Go", "go"},
+	// One export for every release; the advisories are stored and matched as
+	// "Alpine:v<release>" (BaseEcosystem).
+	{"Alpine", "apk"},
+}
+
+// BaseEcosystem returns the mirrored ecosystem an advisory ecosystem belongs
+// to: "Alpine" for "Alpine:v3.20", otherwise the name itself.
+func BaseEcosystem(name string) string {
+	if base, _, found := strings.Cut(name, ":"); found && base == "Alpine" {
+		return base
+	}
+
+	return name
 }
 
 // Ecosystems returns the OSV names of the supported ecosystems.

@@ -1040,6 +1040,31 @@ func scopeProjects(s models.FindingScope) []string {
 	return s.ProjectIDs
 }
 
+// scopeRepos is scopeProjects for the individually visible repositories.
+func scopeRepos(s models.FindingScope) []string {
+	if s.RepositoryIDs == nil {
+		return []string{}
+	}
+
+	return s.RepositoryIDs
+}
+
+// ListSecurityRepositories returns the name of every repository not in the
+// trash, keyed by id.
+func (p *VulnStore) ListSecurityRepositories(ctx context.Context) (map[string]string, error) {
+	rows, err := p.q.ListSecurityRepositories(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list repository names: %w", err)
+	}
+
+	out := make(map[string]string, len(rows))
+	for _, r := range rows {
+		out[r.ID] = r.Name
+	}
+
+	return out, nil
+}
+
 // validFindingParams reports whether p only holds values the view knows.
 func validFindingParams(p models.FindingListParams) (*int32, bool) {
 	if p.Limit < 1 || len(p.Types) == 0 {
@@ -1100,6 +1125,7 @@ func (p *VulnStore) ListSecurityFindings(ctx context.Context, params models.Find
 		Kinds:         params.Types,
 		ScopeAll:      params.Scope.All,
 		ScopeProjects: scopeProjects(params.Scope),
+		ScopeRepos:    scopeRepos(params.Scope),
 		Repo:          optionalText(params.Repo),
 		Project:       optionalText(params.Project),
 		SeverityRank:  rank,
@@ -1245,6 +1271,7 @@ func (p *VulnStore) SecurityFindingsSummary(ctx context.Context, f models.Findin
 		Untagged:      f.Untagged,
 		ScopeAll:      f.Scope.All,
 		ScopeProjects: scopeProjects(f.Scope),
+		ScopeRepos:    scopeRepos(f.Scope),
 		Repo:          optionalText(f.Repo),
 		Project:       optionalText(f.Project),
 	})
@@ -1268,6 +1295,7 @@ func (p *VulnStore) SecurityFindingsSummary(ctx context.Context, f models.Findin
 	cov, err := p.q.SecurityScanCoverage(ctx, dbsqlc.SecurityScanCoverageParams{
 		ScopeAll:      f.Scope.All,
 		ScopeProjects: scopeProjects(f.Scope),
+		ScopeRepos:    scopeRepos(f.Scope),
 		Repo:          optionalText(f.Repo),
 		Project:       optionalText(f.Project),
 	})

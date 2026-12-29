@@ -15,12 +15,14 @@ import (
 )
 
 // scanPlan returns the package a scan looks up and the scanners that run for
-// it. Only grype and trivy need more than the name and version of a deb or rpm: the
-// distribution release (and an rpm's epoch and release), which are not part of
-// the request. They are read from the stored package the artifact_id names, or
-// from the version itself. When the release stays unknown, grype is replaced
-// by osv (as is trivy), which needs no release, so the scan is neither refused nor reported
-// clean on the strength of a database grype could not use.
+// it. An apk needs its Alpine release and source package from the stored
+// artifact, for every scanner. Only grype and trivy need more than the name and
+// version of a deb or rpm: the distribution release (and an rpm's epoch and
+// release), which are not part of the request. They are read from the stored
+// package the artifact_id names, or from the version itself. When the release
+// stays unknown, grype is replaced by osv (as is trivy), which needs no
+// release, so the scan is neither refused nor reported clean on the strength of
+// a database grype could not use.
 func (h *VulnHandler) scanPlan(
 	ctx context.Context,
 	repo *models.Repository,
@@ -28,7 +30,9 @@ func (h *VulnHandler) scanPlan(
 	pkg vuln.Package,
 	scanners []string,
 ) (vuln.Package, []string, error) {
-	if !vuln.NeedsDistro(pkg.Ecosystem) || !slices.ContainsFunc(scanners, func(n string) bool { return n == "grype" || n == "trivy" }) {
+	// An apk is matched against one release by every scanner.
+	if !vuln.NeedsDistro(pkg.Ecosystem) || !strings.EqualFold(pkg.Ecosystem, "apk") &&
+		!slices.ContainsFunc(scanners, func(n string) bool { return n == "grype" || n == "trivy" }) {
 		return pkg, scanners, nil
 	}
 
@@ -57,14 +61,14 @@ func (h *VulnHandler) scanPlan(
 	return pkg, routed, nil
 }
 
-// withDistro adds the distribution release of a deb or rpm to pkg, and for an
-// rpm its stored epoch and release.
+// withDistro adds the distribution release of a deb, rpm or apk to pkg, for an
+// rpm its stored epoch and release and for an apk its source package.
 func (h *VulnHandler) withDistro(ctx context.Context, repoID, artifactID string, pkg vuln.Package) (vuln.Package, error) {
 	// Artifact ids are free-form; a stored package's id is a UUID.
 	stored := isUUIDString(artifactID)
 
 	// An explicit case, not a plugin hook: the formats whose vulnerability match
-	// is distro-scoped (repotype.Spec.DistroScoped: deb, rpm) are a closed set,
+	// is distro-scoped (repotype.Spec.DistroScoped: deb, rpm, apk) are a closed set,
 	// and each reads its own stored identity (deb distribution, rpm epoch and
 	// release) that no other format has.
 	switch strings.ToLower(pkg.Ecosystem) {
@@ -95,9 +99,34 @@ func (h *VulnHandler) withDistro(ctx context.Context, repoID, artifactID string,
 		}
 
 		pkg.Distro = vuln.RPMDistro(pkg.Version, pkg.Release)
+	case "apk":
+		return h.withApkSource(ctx, repoID, artifactID, pkg)
 	}
 
 	return pkg, nil
+}
+
+// withApkSource returns the package of the apk artifact of the repository the
+// request names (by its listing id, name and version). Any other request keeps
+// pkg without a release, and no scanner matches it: an apk is never matched
+// across Alpine releases.
+func (h *VulnHandler) withApkSource(ctx context.Context, repoID, artifactID string, pkg vuln.Package) (vuln.Package, error) {
+	if h.apkSources == nil {
+		return pkg, nil
+	}
+
+	sources, err := h.apkSources.Resolve(ctx, []string{artifactID}, nil)
+	if err != nil {
+		return pkg, fmt.Errorf("look up apk package: %w", err)
+	}
+
+	src, ok := sources[artifactID]
+	if !ok || src.RepositoryID != repoID || pkg.Version != src.Package.Version ||
+		pkg.Name != src.Package.Name && pkg.Name != src.ListName {
+		return pkg, nil
+	}
+
+	return src.Package, nil
 }
 
 // debSuite returns the name of the repository distribution ("jammy",

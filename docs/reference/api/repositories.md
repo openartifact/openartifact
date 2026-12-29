@@ -771,7 +771,7 @@ Detect the licenses of an artifact from its stored package file (the wheel METAD
 
 List license scans
 
-List license scans for a repository
+List license scans for a repository. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -787,7 +787,7 @@ List license scans for a repository
 |---|---|---|
 | `200` | List of license scans | `application/json`: object |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository or addressed resource not found | `application/json`: [Error](schemas.md#error) |
 
 Fields of the `200` response (`application/json`):
@@ -804,7 +804,7 @@ Fields of the `200` response (`application/json`):
 
 Get license scan
 
-Get details of a specific license scan
+Get details of a specific license scan. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -819,7 +819,7 @@ Get details of a specific license scan
 |---|---|---|
 | `200` | License scan details | `application/json`: [LicenseScanResult](schemas.md#licensescanresult) |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Scan not found | - |
 
 ### `POST /api/v1/repositories/{name}/license/scans/{id}/quarantine`
@@ -1395,7 +1395,7 @@ Recompute the repository's usage counters (size and artifact count) from its pac
 
 List SBOM reports
 
-List SBOM reports for a repository
+List SBOM reports for a repository. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -1409,7 +1409,7 @@ List SBOM reports for a repository
 |---|---|---|
 | `200` | List of SBOM reports | `application/json`: object |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository or addressed resource not found | `application/json`: [Error](schemas.md#error) |
 
 Fields of the `200` response (`application/json`):
@@ -1455,7 +1455,7 @@ Generate a Software Bill of Materials for a repository artifact. Components are 
 
 Get SBOM report
 
-Get details of a specific SBOM report
+Get details of a specific SBOM report. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -1470,7 +1470,7 @@ Get details of a specific SBOM report
 |---|---|---|
 | `200` | SBOM report details | `application/json`: [SBOMReport](schemas.md#sbomreport) |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | SBOM report not found | - |
 
 ### `DELETE /api/v1/repositories/{name}/sbom/{id}`
@@ -1499,7 +1499,7 @@ Delete a specific SBOM report
 
 Download SBOM report
 
-Download an SBOM report file
+Download an SBOM report file. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -1515,7 +1515,7 @@ Download an SBOM report file
 |---|---|---|
 | `200` | SBOM file, or its attestation with `attest` | `application/octet-stream`: string (binary); `application/vnd.dev.sigstore.bundle.v0.3+json`: object; `application/vnd.dsse.envelope.v1+json`: object |
 | `400` | Invalid attest value, or the SBOM is not a JSON document (SPDX tag-value cannot be attested) | - |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | SBOM report not found | - |
 | `409` | OPENARTIFACT_SECRET_KEY is not set, so the attestation signing key cannot be stored (code secret_key_required) | `application/json`: [Error](schemas.md#error) |
 | `501` | Attestations are not enabled | - |
@@ -1545,7 +1545,7 @@ Trigger a secrets scan for a repository
 
 List secrets scans
 
-List secrets scans for a repository
+List secrets scans for a repository. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -1559,7 +1559,7 @@ List secrets scans for a repository
 |---|---|---|
 | `200` | List of secrets scans | `application/json`: object |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository or addressed resource not found | `application/json`: [Error](schemas.md#error) |
 
 Fields of the `200` response (`application/json`):
@@ -1572,7 +1572,7 @@ Fields of the `200` response (`application/json`):
 
 Get secrets scan
 
-Get details of a specific secrets scan
+Get details of a specific secrets scan. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -1587,7 +1587,7 @@ Get details of a specific secrets scan
 |---|---|---|
 | `200` | Secrets scan details | - |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Scan not found | - |
 
 ### `DELETE /api/v1/repositories/{name}/secrets/scans/{id}`
@@ -1782,7 +1782,7 @@ What the repository holds (packages, versions, stored bytes, newest publish) nex
 
 Download a VEX document
 
-Build an OpenVEX 0.2.0 (default) or CycloneDX VEX document from the latest vulnerability scans and the recorded VEX decisions. With `artifact_id` it covers one artifact, otherwise every scanned artifact of the repository. Status per vulnerability: the recorded decision; else `fixed` when the scan's `fixed_in` is at or below the artifact version; else `affected` when the scan quarantined the artifact; else `under_investigation`. `not_affected` only comes from a recorded decision. Admin only.
+Build an OpenVEX 0.2.0 (default) or CycloneDX VEX document from the latest vulnerability scans and the recorded VEX decisions. With `artifact_id` it covers one artifact, otherwise every scanned artifact of the repository. Status per vulnerability: the recorded decision; else `fixed` when the scan's `fixed_in` is at or below the artifact version; else `affected` when the scan quarantined the artifact; else `under_investigation`. `not_affected` only comes from a recorded decision. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -1800,7 +1800,7 @@ Build an OpenVEX 0.2.0 (default) or CycloneDX VEX document from the latest vulne
 |---|---|---|
 | `200` | VEX document, or its attestation with `attest` | `application/json`: object; `application/vnd.dev.sigstore.bundle.v0.3+json`: object; `application/vnd.dsse.envelope.v1+json`: object |
 | `400` | Invalid format, spec_version or artifact_id | - |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository not found | - |
 | `409` | OPENARTIFACT_SECRET_KEY is not set, so the attestation signing key cannot be stored (code secret_key_required) | `application/json`: [Error](schemas.md#error) |
 | `501` | Attestations are not enabled | - |
@@ -1809,7 +1809,7 @@ Build an OpenVEX 0.2.0 (default) or CycloneDX VEX document from the latest vulne
 
 List VEX decisions
 
-List the VEX decisions recorded for a repository, optionally for one artifact. Admin only.
+List the VEX decisions recorded for a repository, optionally for one artifact. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -1824,7 +1824,7 @@ List the VEX decisions recorded for a repository, optionally for one artifact. A
 |---|---|---|
 | `200` | VEX decisions | `application/json`: object |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository not found | - |
 
 Fields of the `200` response (`application/json`):
@@ -2019,7 +2019,7 @@ Fields of the `200` response (`application/json`):
 
 List vulnerability scans
 
-List vulnerability scans for a repository
+List vulnerability scans for a repository. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -2033,7 +2033,7 @@ List vulnerability scans for a repository
 |---|---|---|
 | `200` | List of vulnerability scans | `application/json`: object |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository or addressed resource not found | `application/json`: [Error](schemas.md#error) |
 
 Fields of the `200` response (`application/json`):
@@ -2046,7 +2046,7 @@ Fields of the `200` response (`application/json`):
 
 Get vulnerability scan
 
-Get details of a specific vulnerability scan
+Get details of a specific vulnerability scan. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -2061,7 +2061,7 @@ Get details of a specific vulnerability scan
 |---|---|---|
 | `200` | Vulnerability scan details | `application/json`: [VulnScanResult](schemas.md#vulnscanresult) |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Scan not found | - |
 
 ### `DELETE /api/v1/repositories/{name}/vuln/scans/{id}`

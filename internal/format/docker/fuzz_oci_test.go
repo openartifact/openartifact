@@ -225,7 +225,7 @@ func FuzzCollectCatalog(f *testing.F) {
 				t.Fatalf("paging did not terminate after %d pages", pages)
 			}
 
-			names, more, err := collectCatalog(context.Background(), cat, canRead, last, n)
+			names, more, err := collectCatalog(context.Background(), cat, canRead, "", last, n)
 			if err != nil {
 				t.Fatalf("collectCatalog: %v", err)
 			}
