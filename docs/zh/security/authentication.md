@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 710aaf487bbb8ff40366b9dcab1a0fa001b84cf11a5ab3587d7470eba813cb68 -->
+<!-- English source sha256: 02c74485a7857634643cce06589411caab8b92d3f1868b82f8a0ea63ea16e1fe -->
 
 # 认证
 
@@ -56,6 +56,7 @@ curl -sS -c jar -X POST HOST/api/v1/auth/login \
 - 在 TLS 上,或从可信代理收到 `X-Forwarded-Proto: https` 时,或 `BASE_URL` 为 `https://` 时,两者都带 `Secure`。只有设置了 `server.tlsEnabled` 或 `BASE_URL` 为 `https://` 时才发送 HSTS;`X-Forwarded-Proto` 头不会启用它。
 - 服务端只存储 32 字节随机会话 id 的 SHA-256。
 - 到期是滑动的:`auth.sessionDurationHours` / `SESSION_DURATION_HOURS`(默认 24),每分钟最多延长一次。无论活动与否,会话在登录 30 天后也会结束。该上限是固定的。
+- 无法读取数据库时,服务端无法判断会话或令牌是否有效。它返回带 `Retry-After` 的 `503`,绝不返回 `401`,会话仍然有效。
 - 停用用户(带 `disabled: true` 的 `PATCH /api/v1/users/{id}`)会保留账号、吊销该用户的会话,并在每种凭据类型上拒绝该用户。
 - `DELETE /api/v1/users/{id}` 会永久删除该账号及其令牌、会话、成员关系和 SSO 关联。要保留账号就改用停用。
 

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 40dad9082a367a259469bebf3eeb52776cb38f5e528ce323e62144a1bf4a7ed5 -->
+<!-- English source sha256: d77dca221a2b0b632d5695c5265421cdcec5ceefe38fe9f711eb44e2c5242fc1 -->
 
 # npm
 
@@ -73,6 +73,7 @@ npm config set @myscope:registry HOST/repos/REPO/
 
 - `npm unpublish pkg@ver` 删除该版本。如果没有版本剩下,软件包也会被删除。
 - `npm unpublish pkg` 删除所有版本和软件包。
+- 如果 npm 撤回发布期间有人发布版本或移动 dist-tag,请求会以 `409` 被拒绝,不会删除任何内容:再次运行该命令即可。完整版 packument 为此带有 `_rev`,npm 会把它发回。
 - 超过 72 小时的版本无法撤回发布:`403 cannot unpublish after 72h, use npm deprecate instead`。在托管仓库上开启 `allow_full_unpublish` 后,可以撤回任意时间的版本:在仓库“设置”标签页的“策略”行中开启,或使用 `oa repo update <name> --allow-full-unpublish`,或使用 `PATCH /api/v1/repository/{name}`。仅有发布权限还不够:撤回发布仍然需要 `delete`。开启[不可变发布](../operations/trash.md#不可变发布)时,删除正式版本仍返回 `409`。
 - `npm deprecate` 可用。不带 `_attachments`、只携带已有版本的 `PUT` 仅更新它们的 `deprecated` 字段。空消息会移除弃用标记。
 
@@ -93,6 +94,7 @@ npm config set @myscope:registry HOST/repos/REPO/
 | `GET /<pkg>/<version-or-tag>` | 某一个版本已存储的清单 |
 | `GET /<pkg>/-/<file>.tgz`, `GET /@scope/<pkg>/-/<file>.tgz` | tarball |
 
+- 版本带有非空的 `preinstall`、`install` 或 `postinstall` 脚本时,精简版 packument 中该版本有 `"hasInstallScript": true`。只有存在该字段时,npm 才会运行这些脚本。
 - tarball 名称是 `<unscoped-name>-<version>.tgz`。
 - `dist.tarball` 是绝对 URL `ORIGIN/repos/REPO/<pkg>/-/<tarball>`,因为 npm 把它存为 `resolved`。
 - `ORIGIN` 来自请求。只有当对端在 `OPENARTIFACT_TRUSTED_PROXIES` 中时,才信任 `X-Forwarded-Host` 和 `X-Forwarded-Proto`。反向代理必须在主机中转发非默认端口。
@@ -114,7 +116,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 
 - **Packument** 从上游获取,并按 `cache_ttl_seconds` 缓存。上游不可用时继续提供陈旧副本,最长到过期后再过 `max_stale_seconds`(`Warning: 110`)。
 - 精简版和完整版 packument 分开缓存。每个 `dist.tarball` 在提供时都会重写为代理地址。其他所有字段,包括 `dist.integrity` 和 `dist.shasum`,都不改动。
-- **Tarball** 从 packument 为该文件指定的 URL 获取。没有任何版本列出的文件返回 `404`,并且永远不会被获取。
+- **Tarball** 从 packument 为该文件指定的 URL 获取。已缓存的 packument 没有列出该文件时,会先重新获取 packument;每个软件包每分钟最多一次,除非已经提供过更新的精简版 packument。重新获取失败时,保留已缓存的 packument。之后仍没有任何版本列出的文件返回 `404`,并且永远不会被获取。
 - tarball 会用 `dist.integrity`(存在的算法中最强的一个)或 `dist.shasum` 校验,然后缓存。不匹配返回 `502`,且不存储任何内容。
 - 校验通过的 tarball 不可变。未声明摘要的版本会被接受,但只按仓库 TTL 缓存。
 - 上游凭据只发送到配置的上游主机,绝不发送到 packument 指向的其他主机。
@@ -192,6 +194,7 @@ pnpm 10 及更早版本和 npm 6 调用 `/-/npm/v1/security/audits` 和 `/-/npm/
 |---|---|---|
 | 发布时返回 `401` | 匿名调用,或未配置令牌 | 为仓库主机和路径设置 `_authToken` |
 | `409 version already exists` | 版本不可变 | 提升版本号 |
+| 撤回发布时返回 `409`,`the package was changed since its metadata was read` | 同时有另一次发布、撤回发布或 dist-tag 变更 | 再次运行 `npm unpublish` |
 | 发布时返回 `400` | 名称、版本、标签或完整性检查失败 | 把请求体与[发布](#发布)下的检查项对照 |
 | `413 payload too large` | 请求体超过 200 MiB | 发布更小的软件包 |
 | `403 cannot unpublish after 72h` | 版本超过 72 小时 | 改用 `npm deprecate` |

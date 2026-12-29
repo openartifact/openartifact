@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 6d1ce05b59c2abd9d5bf468e55b138f0f9c44fa665a774c9b7156210ca2e327a -->
+<!-- English source sha256: c58cf7cdc8c7684c77ae23949b8ca741a61a1eaa6d1c3afad1296e1a3f4d9e3c -->
 
 # 托管、代理与组合仓库
 
@@ -159,6 +159,7 @@ curl -X PUT HOST/api/v1/repositories/maven-all/members -H "Authorization: Bearer
 
 - **不可变**文件只获取一次,从不重新校验。即使上游宕机也会提供它。
 - **可变**文件在 `cache_ttl_seconds` 内提供,之后重新获取。
+- 已缓存文件的 blob 在存储中缺失时,会重新获取该文件。如果存储无法应答(超时或故障),请求以 `503` 和 `Retry-After` 失败;已缓存的文件会保留,存储恢复后再次提供。
 - 上游的 `404` 或 `410` 会按 `negative_cache_ttl_seconds` 缓存,并丢弃该文件的任何已缓存副本。它从不以陈旧形式提供。带 [`retain_cached_files`](#保留文件)的 raw 代理是例外:它保留其已缓存的文件。
 
 哪些文件不可变取决于格式:
@@ -190,7 +191,7 @@ curl -X PUT HOST/api/v1/repositories/maven-all/members -H "Authorization: Bearer
 
 除 404/410 外的任何上游故障都会以 `502` 和一条通用消息应答且不缓存任何内容,下文所述除外:401/403、超时、重定向到不允许的地址、超过 4 GiB 的文件、429(速率限制)或 5xx。
 
-当已过期的条目因上游不可达(包括无法解析的主机名)、超时(响应头 30 s)、应答 5xx 或 429(速率限制,就像 Maven Central 对繁忙的 CI 地址那样)或传输中断而无法重新校验时,已缓存的副本会以 `200` 和 `Warning: 110 - "Response is Stale"` 提供,并记录一条警告。这只在条目过期后最多 `max_stale_seconds` 内成立;为 `0` 时客户端得到 `502`。成功重新获取会替换该条目。来自上游的 401/403 不被视为故障,仍返回 `502`。代理因请求会通过明文 `http` 携带凭据而拒绝发送的请求,视为故障(见[上游地址与凭据](#上游地址与凭据))。
+当已过期的条目因上游不可达(包括无法解析的主机名)、超时(响应头 30 s)、应答 5xx 或 429(速率限制,就像 Maven Central 对繁忙的 CI 地址那样)或传输中断而无法重新校验时,已缓存的副本会以 `200` 和 `Warning: 110 - "Response is Stale"` 提供,并记录一条警告。2 秒内没有空出下载名额时也是如此。这只在条目过期后最多 `max_stale_seconds` 内成立;为 `0` 时客户端得到 `502`。成功重新获取会替换该条目。来自上游的 401/403 不被视为故障,仍返回 `502`。代理因请求会通过明文 `http` 携带凭据而拒绝发送的请求,视为故障(见[上游地址与凭据](#上游地址与凭据))。
 
 代理缓存 worker 每 5 分钟运行一次,删除过期超过一小时的条目。已缓存的文件还会为仓库的 `max_stale_seconds` 保留,所以更大的值用磁盘换可用性。之后会删除没有其他缓存条目引用的 blob。同一 worker 每小时应用一次[缓存保留期](#缓存保留期)。带 [`retain_cached_files`](#保留文件)的 raw 代理的文件从不删除。
 
@@ -544,7 +545,7 @@ curl 'HOST/api/v1/repositories/npm-proxy/proxy-versions?package=left-pad' \
 - 对于要求令牌的 registry,docker 代理还有一条规则:见[上游认证](../formats/docker.md#上游认证)。
 - 只要重定向到另一个 scheme、主机或端口,`Authorization` 头就会被丢弃,所以凭据绝不会跟着重定向走。凭据和令牌绝不会通过明文 `http` 发往非回环地址。
 - 在 `PATCH` 里修改 scheme、主机、端口或 `upstream_username` 会清除已存储的 `upstream_password`,除非同一个请求发送新的密码。因此维护者无法把已存储的凭据发到自己控制的主机上。
-- 并行的上游抓取数量有上限。更多的请求会等待空出的名额。
+- 并行的上游下载数量有上限:默认 32 个文件(`OPENARTIFACT_PROXY_MAX_CONCURRENT_FETCHES`),其中一个仓库最多使用一半。元数据(例如软件包索引和 docker manifest)另有同样数量的名额。更多的请求会等待空出的名额。如果请求的已过期副本可以[以陈旧形式提供](#上游故障与继续提供陈旧副本),它等待 2 秒后就得到该副本。
 
 设置见 [`../../.env.example`](../../../.env.example)。
 
