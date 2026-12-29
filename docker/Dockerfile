@@ -29,7 +29,7 @@ COPY web/ ./
 # precompress.js gzips dist/ once so the binary embeds each asset a single time.
 RUN bunx vite build && bun scripts/precompress.js
 # ---- Backend build stage ----------------------------------------------------
-FROM --platform=$BUILDPLATFORM docker.io/golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS builder
+FROM --platform=$BUILDPLATFORM docker.io/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 
 WORKDIR /app
 
