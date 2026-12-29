@@ -30,9 +30,10 @@ var (
 type refusedError struct {
 	method string
 	status int
-	// target is the Location of the answer; nil when it had none. Only its
-	// scheme and host are printed: the rest may carry credentials.
-	target *url.URL
+	// from is the address that answered, target the Location of the answer; nil
+	// when it had none. Only scheme, host and, on the same host, the path are
+	// printed: the query may carry credentials.
+	from, target *url.URL
 }
 
 func (e *refusedError) Error() string {
@@ -43,7 +44,47 @@ func (e *refusedError) Error() string {
 
 	origin := e.target.Scheme + "://" + e.target.Host
 
-	return fmt.Sprintf("%s to %s; configure the URL the server redirects to (%s) and retry", msg, origin, origin)
+	switch {
+	case !sameOrigin(e.from, e.target):
+		return fmt.Sprintf("%s to %s; the request has to be sent to that address directly", msg, origin)
+	case preserves(e.status):
+		return fmt.Sprintf("%s to %s, and the request body cannot be sent a second time", msg, origin+e.target.EscapedPath())
+	default:
+		return fmt.Sprintf("%s to %s; check the path of the configured URL", msg, origin+e.target.EscapedPath())
+	}
+}
+
+// preserves reports whether a redirect of this status keeps method and body.
+func preserves(status int) bool {
+	return status == http.StatusTemporaryRedirect || status == http.StatusPermanentRedirect
+}
+
+// followed reports whether net/http follows a redirect of this status.
+func followed(status int) bool {
+	switch status {
+	case http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther:
+		return true
+	default:
+		return preserves(status)
+	}
+}
+
+// sameHost compares host and port, an absent port being the default one.
+func sameHost(a, b *url.URL) bool {
+	return strings.EqualFold(a.Hostname(), b.Hostname()) && port(a) == port(b)
+}
+
+func sameOrigin(a, b *url.URL) bool { return a.Scheme == b.Scheme && sameHost(a, b) }
+
+func port(u *url.URL) string {
+	switch {
+	case u.Port() != "":
+		return u.Port()
+	case u.Scheme == "https":
+		return "443"
+	default:
+		return "80"
+	}
 }
 
 // Do is c.Do under the package's redirect policy. A CheckRedirect set on c
@@ -70,17 +111,23 @@ func Do(c *http.Client, req *http.Request) (*http.Response, error) {
 			return nil, refused
 		}
 
+		for _, reason := range []error{errLimit, errDowngrade} {
+			if errors.Is(err, reason) {
+				return nil, reason
+			}
+		}
+
 		return nil, err
 	}
 
 	// net/http hands back a redirect it cannot follow, such as a 307 for a body
 	// it cannot send again.
-	if !safe(req.Method) && resp.StatusCode/100 == 3 {
+	if !safe(req.Method) && followed(resp.StatusCode) {
 		_ = resp.Body.Close()
 
 		target, _ := resp.Location()
 
-		return nil, &refusedError{method: req.Method, status: resp.StatusCode, target: target}
+		return nil, &refusedError{method: req.Method, status: resp.StatusCode, from: resp.Request.URL, target: target}
 	}
 
 	return resp, nil
@@ -98,15 +145,14 @@ func check(req *http.Request, via []*http.Request) error {
 	}
 
 	first, prev := via[0], via[len(via)-1]
-	sameHost := strings.EqualFold(req.URL.Host, first.URL.Host)
+	stays := sameHost(req.URL, first.URL)
 	downgrade := prev.URL.Scheme == "https" && req.URL.Scheme != "https"
 
 	if !safe(first.Method) {
 		status := req.Response.StatusCode
-		preserved := status == http.StatusTemporaryRedirect || status == http.StatusPermanentRedirect
 
-		if !preserved || !sameHost || downgrade {
-			return &refusedError{method: first.Method, status: status, target: req.URL}
+		if !preserves(status) || !stays || downgrade {
+			return &refusedError{method: first.Method, status: status, from: prev.URL, target: req.URL}
 		}
 
 		return nil
@@ -116,7 +162,7 @@ func check(req *http.Request, via []*http.Request) error {
 		return errDowngrade
 	}
 
-	if !sameHost {
+	if !stays {
 		req.Header.Del("Authorization")
 		req.Header.Del("Cookie")
 		req.Header.Del("X-Csrf-Token")

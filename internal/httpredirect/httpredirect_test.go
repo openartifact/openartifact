@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,7 +22,7 @@ func redirector(t *testing.T, status int, target string, got *[]string) *httptes
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/start" {
-			http.Redirect(w, r, target+"/done", status)
+			http.Redirect(w, r, target+"/done?sig=secret", status)
 
 			return
 		}
@@ -32,6 +33,18 @@ func redirector(t *testing.T, status int, target string, got *[]string) *httptes
 	t.Cleanup(srv.Close)
 
 	return srv
+}
+
+// advice is what a refusal says after the address it names.
+func advice(status int, cross bool) string {
+	switch {
+	case cross:
+		return "; the request has to be sent to that address directly"
+	case status >= 307:
+		return "/done, and the request body cannot be sent a second time"
+	default:
+		return "/done; check the path of the configured URL"
+	}
 }
 
 func TestDoMutatingRequests(t *testing.T) {
@@ -91,7 +104,9 @@ func TestDoMutatingRequests(t *testing.T) {
 						want = srv.URL
 					}
 
-					if err == nil || !strings.Contains(err.Error(), "("+want+")") {
+					want += advice(status, cross)
+
+					if err == nil || !strings.Contains(err.Error(), want) || strings.Contains(err.Error(), "sig=") {
 						t.Fatalf("err = %v, want refusal naming %s", err, want)
 					}
 
@@ -147,6 +162,89 @@ func TestCheckDowngrade(t *testing.T) {
 		err := check(mk(method, "http://a.example/y"), []*http.Request{mk(method, "https://a.example/x")})
 		if err == nil || method == http.MethodGet && !errors.Is(err, errDowngrade) {
 			t.Fatalf("%s downgrade err = %v", method, err)
+		}
+	}
+}
+
+// A reason that stops a redirected GET is reported without the Location, whose
+// query may be signed.
+func TestDoGetErrorsHideTheLocation(t *testing.T) {
+	t.Parallel()
+
+	plain := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(plain.Close)
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		target := plain.URL + "/x?sig=secret"
+		if r.URL.Path == "/loop" {
+			target = "/loop?sig=secret"
+		}
+
+		http.Redirect(w, r, target, http.StatusFound)
+	}))
+	t.Cleanup(srv.Close)
+
+	for path, want := range map[string]error{"/downgrade": errDowngrade, "/loop": errLimit} {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL+path, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		resp, err := Do(srv.Client(), req)
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+
+		if !errors.Is(err, want) || strings.Contains(err.Error(), "secret") {
+			t.Fatalf("%s: err = %v, want %v without the Location", path, err, want)
+		}
+	}
+}
+
+// Only the statuses net/http follows are refused: the server may have performed
+// a request it answers with another 3xx.
+func TestDoPassesOtherStatuses(t *testing.T) {
+	t.Parallel()
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNotModified)
+	}))
+	t.Cleanup(srv.Close)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, srv.URL, strings.NewReader("data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := Do(srv.Client(), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_ = resp.Body.Close()
+
+	if resp.StatusCode != http.StatusNotModified {
+		t.Fatalf("status = %d, want 304", resp.StatusCode)
+	}
+}
+
+func TestSameHostDefaultPort(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		a, b string
+		want bool
+	}{
+		{"https://a.example/x", "https://A.example:443/y", true},
+		{"http://a.example:80", "http://a.example", true},
+		{"https://a.example", "https://a.example:8443", false},
+		{"https://a.example", "https://b.example", false},
+	} {
+		a, _ := url.Parse(tc.a)
+		b, _ := url.Parse(tc.b)
+
+		if got := sameHost(a, b); got != tc.want {
+			t.Errorf("sameHost(%s, %s) = %v, want %v", tc.a, tc.b, got, tc.want)
 		}
 	}
 }
