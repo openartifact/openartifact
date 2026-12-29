@@ -83,7 +83,8 @@ SELECT id, repository_id, cache_key,
        COALESCE(blob_key, '') AS blob_key,
        COALESCE(content_type, '') AS content_type,
        status_code, size_bytes, hit_count, last_hit_at, expires_at, created_at, updated_at,
-       filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at, upstream_gone
+       filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at,
+       COALESCE(upstream_gone_expires_at = expires_at, false)::boolean AS upstream_gone
 FROM proxy_cache_entries
 WHERE repository_id = $1 AND cache_key = $2
 `
@@ -455,7 +456,7 @@ func (q *Queries) ListProxyVersionFiles(ctx context.Context, arg ListProxyVersio
 }
 
 const markProxyCacheEntryGone = `-- name: MarkProxyCacheEntryGone :exec
-UPDATE proxy_cache_entries SET upstream_gone = true
+UPDATE proxy_cache_entries SET upstream_gone_expires_at = expires_at
 WHERE repository_id = $1::uuid AND cache_key = $2::text
   AND blob_key = $3::text AND expires_at = $4::timestamptz AND status_code = 200
 `
@@ -579,7 +580,6 @@ ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     hit_count = proxy_cache_entries.hit_count + 1,
     last_hit_at = now(),
     expires_at = $9,
-    upstream_gone = false,
     filled_at = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_at ELSE proxy_cache_entries.filled_at END,
     filled_actor_type = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_actor_type ELSE proxy_cache_entries.filled_actor_type END,
     filled_by = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_by ELSE proxy_cache_entries.filled_by END,

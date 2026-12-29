@@ -258,9 +258,14 @@ func TestMarkProxyCacheEntryGone(t *testing.T) {
 		t.Fatalf("cached keys = %v, %v; want the marked file", keys, err)
 	}
 
-	putProxyEntry(t, pg, repo, "lib", nil)
+	// An older server, during a rolling upgrade, fills the row again with a
+	// statement that does not know the mark.
+	if _, err := pg.GetDB().ExecContext(ctx,
+		`UPDATE proxy_cache_entries SET expires_at = expires_at + interval '1 minute' WHERE repository_id = $1`, repo); err != nil {
+		t.Fatal(err)
+	}
 
 	if getProxyEntry(t, pg, repo, "lib").UpstreamGone {
-		t.Error("the mark survived the next fill")
+		t.Error("the mark applies to a later fill")
 	}
 }

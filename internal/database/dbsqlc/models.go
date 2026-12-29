@@ -1187,8 +1187,8 @@ type ProxyCacheEntry struct {
 	// User-Agent of the request that first filled the cache, truncated.
 	FilledUserAgent *string `db:"filled_user_agent" json:"filled_user_agent"`
 	// When the cached file was last served; refreshed at most once per throttle window, so it can lag by that window.
-	LastDownloadedAt *time.Time `db:"last_downloaded_at" json:"last_downloaded_at"`
-	UpstreamGone     bool       `db:"upstream_gone" json:"upstream_gone"`
+	LastDownloadedAt      *time.Time `db:"last_downloaded_at" json:"last_downloaded_at"`
+	UpstreamGoneExpiresAt *time.Time `db:"upstream_gone_expires_at" json:"upstream_gone_expires_at"`
 }
 
 type QuayNotification struct {
