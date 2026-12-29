@@ -372,53 +372,66 @@ WHERE dm.repository_id = sqlc.arg(repository_id)::uuid
   )
 ORDER BY dm.created_at;
 
+-- name: ListDockerGCDeleteRequirements :many
+-- What deleting the candidates (the live manifests among ids, whose rows it
+-- locks) depends on, against the current state: a candidate (id) may be deleted
+-- only if every manifest it needs is deleted too. A candidate needs the indexes
+-- that list it, its referrers, its subject and the subjects of its dependent
+-- tags (dependent_tag_re); trashed ones count. The nil uuid, which is no
+-- manifest, marks a candidate that must stay whatever else goes: pushed within
+-- the grace period, pinned by a release bundle or held by a tag (a trashed tag
+-- included). Every candidate is listed at least once, needing itself.
+-- Must run in a transaction holding the repository's exclusive docker lock so a
+-- concurrent push cannot register new references before the delete.
+WITH candidates AS MATERIALIZED (
+    SELECT dm.id, dm.repository_id, dm.image, dm.digest, dm.subject_digest, dm.blob_id, dm.updated_at
+    FROM docker_manifests dm
+    WHERE dm.repository_id = sqlc.arg(repository_id)::uuid
+      AND dm.id = ANY(sqlc.arg(ids)::uuid[])
+      AND dm.deleted_at IS NULL
+    FOR UPDATE
+)
+SELECT c.id::uuid AS id, c.id::uuid AS needs FROM candidates c
+UNION ALL
+SELECT c.id, r.manifest_id FROM candidates c
+JOIN docker_manifest_refs r ON r.repository_id = c.repository_id AND r.kind = 'manifest'
+    AND r.image = c.image AND r.digest = c.digest
+UNION ALL
+SELECT c.id, rf.id FROM candidates c
+JOIN docker_manifests rf ON rf.repository_id = c.repository_id AND rf.image = c.image AND rf.subject_digest = c.digest
+UNION ALL
+SELECT c.id, s.id FROM candidates c
+JOIN docker_manifests s ON s.repository_id = c.repository_id AND s.image = c.image AND s.digest = c.subject_digest
+UNION ALL
+SELECT c.id, s.id FROM candidates c
+JOIN docker_tags t ON t.repository_id = c.repository_id AND t.image = c.image AND t.manifest_digest = c.digest
+    AND t.deleted_at IS NULL AND t.name ~ sqlc.arg(dependent_tag_re)::text
+JOIN docker_manifests s ON s.repository_id = c.repository_id AND s.image = c.image
+    AND s.digest = 'sha256:' || substr(t.name, 8, 64)
+UNION ALL
+SELECT c.id, '00000000-0000-0000-0000-000000000000'::uuid FROM candidates c
+WHERE c.updated_at > now() - make_interval(secs => sqlc.arg(grace_seconds)::float8)
+   OR EXISTS (
+       SELECT 1 FROM release_bundle_items rbi
+       JOIN blobs mb ON mb.sha256 = rbi.sha256
+       WHERE mb.id = c.blob_id
+   )
+   OR EXISTS (
+       SELECT 1 FROM docker_tags t
+       WHERE t.repository_id = c.repository_id AND t.image = c.image AND t.manifest_digest = c.digest
+         AND (t.deleted_at IS NOT NULL OR t.name !~ sqlc.arg(dependent_tag_re)::text)
+   );
+
 -- name: DeleteDockerManifestsForGC :many
--- Deletes the given untagged live manifests (never a trashed one nor one a release bundle pins), re-checking every condition against the
--- current state: still older than the grace period, still untagged, and not
--- adjacent (index child, index parent, subject or referrer) to a manifest that
--- is not being deleted. A dependent tag (dependent_tag_re) does not count as a tag
--- when its subject manifest is absent or among ids; the dependent tags of the
--- deleted manifests are removed with them. Must run in a transaction holding the
--- repository's exclusive docker lock so a concurrent push cannot register new
--- references between the check and the delete.
+-- Deletes the given live manifests with the live tags that point at them (only
+-- dependent tags, if any). The caller has established with
+-- ListDockerGCDeleteRequirements, in the same transaction, that each may go.
 WITH deleted AS (
-DELETE FROM docker_manifests dm
-WHERE dm.repository_id = sqlc.arg(repository_id)::uuid
-  AND dm.id = ANY(sqlc.arg(ids)::uuid[])
-  AND dm.deleted_at IS NULL
-  AND NOT EXISTS (
-      SELECT 1 FROM release_bundle_items rbi
-      JOIN blobs mb ON mb.sha256 = rbi.sha256
-      WHERE mb.id = dm.blob_id
-  )
-  AND dm.updated_at <= now() - make_interval(secs => sqlc.arg(grace_seconds)::float8)
-  AND NOT EXISTS (
-      SELECT 1 FROM docker_tags t
-      WHERE t.repository_id = dm.repository_id AND t.image = dm.image AND t.manifest_digest = dm.digest
-        AND (t.deleted_at IS NOT NULL OR t.name !~ sqlc.arg(dependent_tag_re)::text OR EXISTS (
-            SELECT 1 FROM docker_manifests s
-            WHERE s.repository_id = dm.repository_id AND s.image = dm.image
-              AND s.digest = 'sha256:' || substr(t.name, 8, 64)
-              AND s.id <> ALL(sqlc.arg(ids)::uuid[])
-        ))
-  )
-  AND NOT EXISTS (
-      SELECT 1 FROM docker_manifest_refs r
-      WHERE r.repository_id = dm.repository_id AND r.kind = 'manifest'
-        AND r.image = dm.image AND r.digest = dm.digest
-        AND r.manifest_id <> ALL(sqlc.arg(ids)::uuid[])
-  )
-  AND NOT EXISTS (
-      SELECT 1 FROM docker_manifests rf
-      WHERE rf.repository_id = dm.repository_id AND rf.image = dm.image
-        AND rf.subject_digest = dm.digest AND rf.id <> ALL(sqlc.arg(ids)::uuid[])
-  )
-  AND NOT EXISTS (
-      SELECT 1 FROM docker_manifests s
-      WHERE s.repository_id = dm.repository_id AND s.image = dm.image
-        AND s.digest = dm.subject_digest AND s.id <> ALL(sqlc.arg(ids)::uuid[])
-  )
-RETURNING dm.id, dm.image, dm.digest, dm.size, dm.blob_id
+    DELETE FROM docker_manifests dm
+    WHERE dm.repository_id = sqlc.arg(repository_id)::uuid
+      AND dm.id = ANY(sqlc.arg(ids)::uuid[])
+      AND dm.deleted_at IS NULL
+    RETURNING dm.id, dm.image, dm.digest, dm.size, dm.blob_id
 ), dropped_tags AS (
     DELETE FROM docker_tags t
     USING deleted d

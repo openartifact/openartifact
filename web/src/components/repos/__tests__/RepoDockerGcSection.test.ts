@@ -113,18 +113,27 @@ describe('RepoDockerGcSection', () => {
     expect(text).not.toContain('Nothing was deleted')
   })
 
-  it('says when selected manifests were not deleted, and only then', async () => {
-    let skipped = 0
-    spy = spyOn(globalThis, 'fetch').mockImplementation(async () => json({ ...report(false), manifests_skipped: skipped }))
+  // A preview deletes nothing and skips nothing; only the confirmed run can report skips.
+  it.each([
+    ['says when a run did not delete selected manifests', 3],
+    ['says nothing when a run deleted all selected manifests', 0],
+  ])('%s', async (_name, skipped) => {
+    spy = spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+      const dryRun = String(init?.body).includes('true')
+      return json({ ...report(dryRun), manifests_skipped: dryRun ? 0 : skipped })
+    })
     const wrapper = render()
     await wrapper.get('[data-testid="gc-preview"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('[data-testid="gc-skipped"]').exists()).toBe(false)
 
-    skipped = 3
-    await wrapper.get('[data-testid="gc-preview"]').trigger('click')
+    await wrapper.get('[data-testid="gc-run"]').trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-testid="gc-report"]').text()).toContain('Manifests not deleted3')
-    expect(wrapper.find('[data-testid="gc-skipped"]').exists()).toBe(true)
+    dialogButton('Run garbage collection')!.click()
+    await flushPromises()
+
+    expect(bodies()).toEqual([{ dry_run: true }, { dry_run: false }])
+    expect(wrapper.get('[data-testid="gc-report"]').text().includes(`Manifests not deleted${skipped}`)).toBe(skipped > 0)
+    expect(wrapper.find('[data-testid="gc-skipped"]').exists()).toBe(skipped > 0)
   })
 })

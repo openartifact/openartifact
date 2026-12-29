@@ -98,9 +98,9 @@ type DockerGCReport struct {
 	// exist, no blob of the repository is swept.
 	ManifestsMissingBody int
 
-	// ManifestsSkipped counts manifests the run selected but did not delete: they
-	// were pushed again or tagged meanwhile, or are tied to a manifest that stays,
-	// such as one in the trash.
+	// ManifestsSkipped counts manifests a real run selected but did not delete:
+	// they were pushed again or tagged meanwhile, or are tied to a manifest that
+	// stays, such as one in the trash. A dry run does not check and reports zero.
 	ManifestsSkipped int
 
 	// Manifests and Blobs list the deleted entries, capped at DockerGCReportLimit.
@@ -451,6 +451,16 @@ func (r *dockerGCRun) planDryRun(ctx context.Context, expired, doomed []*models.
 func (r *dockerGCRun) deleteManifests(ctx context.Context, doomed []*models.DockerGCManifest) error {
 	left := 0
 
+	// Deferred: a failing later batch must not lose what committed ones skipped.
+	defer func() {
+		if left > 0 {
+			r.report.ManifestsSkipped = left
+
+			r.w.log.Warnw("docker gc: some selected manifests were not deleted",
+				"repository", r.repo.Name, "selected", len(doomed), "skipped", left)
+		}
+	}()
+
 	for _, chunk := range dockerGCChunks(doomed, dockerGCManifestBatch) {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("docker gc: %w", err)
@@ -468,13 +478,6 @@ func (r *dockerGCRun) deleteManifests(ctx context.Context, doomed []*models.Dock
 
 		r.account(ctx, deleted)
 		left += len(chunk) - len(deleted)
-	}
-
-	if left > 0 {
-		r.report.ManifestsSkipped = left
-
-		r.w.log.Warnw("docker gc: some selected manifests were not deleted",
-			"repository", r.repo.Name, "selected", len(doomed), "skipped", left)
 	}
 
 	return nil

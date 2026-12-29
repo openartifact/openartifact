@@ -189,26 +189,34 @@ func TestDockerGCChunksKeepRelatedManifestsTogether(t *testing.T) {
 		m("app", "single2", "", nil, nil),
 	}
 
-	for size, want := range map[int][]string{
-		1:   {"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom", "app/single1", "web/c1", "app/single2"},
-		2:   {"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom", "app/single1 web/c1", "app/single2"},
-		7:   {"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom app/single1", "web/c1 app/single2"},
-		100: {"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom app/single1 web/c1 app/single2"},
-	} {
-		var got []string
+	cases := []struct {
+		name string
+		size int
+		want []string
+	}{
+		{"size 1", 1, []string{"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom", "app/single1", "web/c1", "app/single2"}},
+		{"size 2", 2, []string{"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom", "app/single1 web/c1", "app/single2"}},
+		{"size 7", 7, []string{"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom app/single1", "web/c1 app/single2"}},
+		{"everything fits", 100, []string{"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom app/single1 web/c1 app/single2"}},
+	}
 
-		for _, chunk := range dockerGCChunks(doomed, size) {
-			names := make([]string, len(chunk))
-			for i, c := range chunk {
-				names[i] = c.Image + "/" + c.Digest
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+
+			for _, chunk := range dockerGCChunks(doomed, tt.size) {
+				names := make([]string, len(chunk))
+				for i, c := range chunk {
+					names[i] = c.Image + "/" + c.Digest
+				}
+
+				got = append(got, strings.Join(names, " "))
 			}
 
-			got = append(got, strings.Join(names, " "))
-		}
-
-		if !slices.Equal(got, want) {
-			t.Errorf("size %d: chunks = %q, want %q", size, got, want)
-		}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("chunks = %q, want %q", got, tt.want)
+			}
+		})
 	}
 
 	if got := dockerGCChunks(nil, 10); len(got) != 0 {

@@ -56,10 +56,12 @@ type DockerGCStore interface {
 	// schema), the subject digests of those tags.
 	ListDockerGCManifests(ctx context.Context, repoID string, grace time.Duration) ([]*models.DockerGCManifest, error)
 
-	// DeleteDockerManifestsForGC deletes the given manifests (by row id) that
-	// are still older than grace, untagged (a dependent tag whose subject is
-	// absent or among ids does not count) and not adjacent to a manifest outside
-	// ids, together with their dependent tags, and returns the ones actually deleted.
+	// DeleteDockerManifestsForGC deletes those of the given manifests (by row id)
+	// that are still live, older than grace, untagged (a dependent tag whose
+	// subject is absent or deleted with them does not count) and that need no
+	// manifest that stays: an index listing them, a referrer, their subject or the
+	// subject of a dependent tag, directly or through others. Their dependent tags
+	// go with them. It returns the ones actually deleted.
 	DeleteDockerManifestsForGC(ctx context.Context, repoID string, ids []string, grace time.Duration) ([]*models.DockerGCManifest, error)
 
 	// ExpireDockerManifests deletes the live manifests whose quay.expires-after
@@ -298,12 +300,24 @@ func (p *DockerStore) DeleteDockerManifestsForGC(
 
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
-	rows, err := p.q.WithTx(tx).DeleteDockerManifestsForGC(ctx, dbsqlc.DeleteDockerManifestsForGCParams{
+	q := p.q.WithTx(tx)
+
+	needs, err := q.ListDockerGCDeleteRequirements(ctx, dbsqlc.ListDockerGCDeleteRequirementsParams{
 		RepositoryID:   repoID,
 		Ids:            ids,
 		GraceSeconds:   grace.Seconds(),
 		DependentTagRe: ociref.TagPattern,
 	})
+	if err != nil {
+		return nil, fmt.Errorf("list docker gc delete requirements: %w", err)
+	}
+
+	eligible := dockerGCEligible(needs)
+	if len(eligible) == 0 {
+		return nil, nil
+	}
+
+	rows, err := q.DeleteDockerManifestsForGC(ctx, dbsqlc.DeleteDockerManifestsForGCParams{RepositoryID: repoID, Ids: eligible})
 	if err != nil {
 		return nil, fmt.Errorf("delete docker manifests for gc: %w", err)
 	}
@@ -318,6 +332,57 @@ func (p *DockerStore) DeleteDockerManifestsForGC(
 	}
 
 	return out, nil
+}
+
+// dockerGCEligible returns the candidates that may be deleted: those that need
+// only manifests deleted with them. One needing a manifest that is not a
+// candidate stays, and so does everything that needs one that stays. Each
+// requirement is visited once, however long the chains are.
+func dockerGCEligible(needs []dbsqlc.ListDockerGCDeleteRequirementsRow) []string {
+	// stays holds every candidate, true once it is known to stay.
+	stays := make(map[string]bool, len(needs))
+	for _, n := range needs {
+		stays[n.ID] = false
+	}
+
+	neededBy := make(map[string][]string)
+
+	var queue []string
+
+	keep := func(id string) {
+		if !stays[id] {
+			stays[id] = true
+
+			queue = append(queue, id)
+		}
+	}
+
+	for _, n := range needs {
+		if _, candidate := stays[n.Needs]; candidate {
+			neededBy[n.Needs] = append(neededBy[n.Needs], n.ID)
+		} else {
+			keep(n.ID)
+		}
+	}
+
+	for len(queue) > 0 {
+		id := queue[len(queue)-1]
+		queue = queue[:len(queue)-1]
+
+		for _, dependent := range neededBy[id] {
+			keep(dependent)
+		}
+	}
+
+	eligible := make([]string, 0, len(stays))
+
+	for id, kept := range stays {
+		if !kept {
+			eligible = append(eligible, id)
+		}
+	}
+
+	return eligible
 }
 
 // expiryClosureRounds bounds how many times dependents of dependents are
