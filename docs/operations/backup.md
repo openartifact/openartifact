@@ -90,7 +90,8 @@ Procedure for a new instance:
    - `private_key_jwt` with its own `client_key`: enter the key and its certificate again. If you enter the key alone, OpenArtifact creates a new certificate for it; register the `client_certificate` the provider shows after you save it.
    - `private_key_jwt` without a `client_key`: register the `client_certificate` the provider shows. It is the certificate of the key the new instance generated.
    - `federated`: check that the identity provider is the one you want to send this server's token to. For `federated_source: file`, mount the token at the same `federated_token_file` path and let the server read it. For `aws_sts`, give the server a role that may request the token. See [Client authentication](../security/sso.md#client-authentication).
-5. Check the repositories, a download per format and the blob count.
+5. Import the GPG keys that signed release bundles. Until a bundle's key is on the server, its manifest is rendered with the new repository ids and the signature does not verify against it.
+6. Check the repositories, a download per format and the blob count.
 
 ### What a restore does
 
@@ -105,6 +106,10 @@ Procedure for a new instance:
 - **Permission targets** keep their name. A target that already exists (the built-in `admin-all` and `anonymous-read`) is kept as it is, and the archive's assignments are attached to it. Assignments and group memberships are remapped to the new user, group and target ids.
 - **SSO-managed memberships** are not restored. The next SSO login derives them.
 - **Storage quotas**: the limits (size, artifact count, warning threshold) are restored per repository, and the usage counters are recounted from the restored packages. See [quotas](../repositories/cleanup-and-quotas.md#keeping-the-counters-correct).
+- **Quarantines** follow their artifacts to the new ids. A quarantine whose artifact is not in the restored data is logged as a warning and counts as a failure. The cache of a proxy repository is not archived; a quarantine on a cached file is kept under its cache path and applies when the file is fetched again.
+- **Signed release bundles** keep their signature, and the manifest is served exactly as it was signed while it matches the bundle's items (step 5 of the procedure). An archive made by an older version does not hold the signed manifest: its bundles are restored unsigned, with a warning.
+- **Dependency-Track** settings that had an API key (global or per repository) are restored disabled. Enter the key and enable them.
+- **VEX feeds** are read again from the start by their next sync.
 - **Unknown entries** that a newer version wrote are ignored.
 - **Archives with a version below 2.0**, including those with `organizations` and `organization_members`, are refused with a pointer to `oa import`. See [upgrading](../getting-started/upgrading.md#0150).
 
@@ -126,13 +131,20 @@ Tables exported:
 
 - **Global**: repositories, repository group members (member order is kept), users, groups, tokens, SSO providers, storage backend records, promotion pipelines, release bundles with their items and promotions, projects (with their policy settings), members and group grants, webhooks, permission targets and their assignments ([RBAC](../security/rbac.md)), user-group memberships, and storage quota limits. Repositories keep their project, `trash_retention_days` and `immutable_releases`.
 - **Per format**: Alpine (apk packages), Cargo, Conan, Conda, Debian distributions, components and architectures with deb packages; Docker (blobs, manifests, tags), Go module, Helm, Ivy, Maven, npm (packages, versions, dist-tags), NuGet, PyPI, raw, rpm, RubyGems, sbt and Terraform (modules and providers) records.
-- **Per repository**: cleanup policies, SBOM, VEX decisions, license, secret and vulnerability scan results, AI analyses.
+- **Per repository**: cleanup policies, curation rules, attestation trust and attach settings, Dependency-Track settings, SBOM, VEX decisions, license, secret and vulnerability scan results, AI analyses.
+- **Policies and server settings**: license policies, storage tiers and tiering policies, release bundle checks, VEX feeds, and the server settings for AI (without the API key), project self-creation, branding and Dependency-Track (without the API key).
 
 Lists are read in pages of 1000 rows, so no table is cut off by a single query.
 
 ### What is not included
 
-- Artifact properties, sessions, the audit log, webhook delivery history, GPG keys and AI provider settings. Re-create them after a restore.
+- Artifact properties, sessions, the audit log, webhook delivery history, GPG keys (and their repository assignments), Alpine, Nix and XBPS signing keys, and the AI provider API key. Re-create them after a restore.
+- Federation peers, their tokens and federation state, and VEX suggestions received from peers. Set federation up again.
+- Quay API facade repositories, robot accounts and teams. The image-controller recreates them.
+- Declarative configuration ownership records. Run `oa apply` again.
+- The proxy cache, which refills on demand.
+- Data the server derives or fetches again: generated indexes, the attestation index of images (`POST /attestations/reverify` rebuilds it), vulnerability, EPSS and KEV feeds, imported VEX feed statements, dependency graphs, statistics and download times.
+- Job queues and in-flight work: scan jobs, pending uploads, replication and tier moves, Dependency-Track push state.
 - Project tokens and their service accounts. Mint them again.
 - Administrator service accounts, together with their tokens, permission assignments and project memberships. Create them again.
 - OIDC trust policies (workload-identity federation). Create them again.
@@ -145,6 +157,7 @@ Lists are read in pages of 1000 rows, so no table is cut off by a single query.
 - Webhook signing secrets are removed, so restored webhooks have no secret. Set them again. See [webhooks](webhooks.md).
 - SSO OIDC `client_secret` and `client_key`, and storage backend credential keys (anything containing secret, key, password or token), are dropped. Re-enter them.
 - The key pair OpenArtifact generates for OIDC `private_key_jwt` is not in the archive either: the new instance creates its own. Providers that use `private_key_jwt` or `federated` are restored disabled; the [restore procedure](#restore) says what to check before you enable them.
+- Server settings that hold private keys (session signing, SAML, OIDC client assertion and attestation keys) and the AI and Dependency-Track API keys are not exported.
 - A proxy repository's upstream password is not exported, only the URL and username. Set it again after a restore. An archive that does carry the stored value keeps it on restore; use the same `OPENARTIFACT_SECRET_KEY` on the target then (see [storage](storage.md#stored-secrets)).
 
 ### When a backup fails

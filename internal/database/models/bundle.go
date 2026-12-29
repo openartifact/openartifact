@@ -63,8 +63,11 @@ type ReleaseBundle struct {
 	ArchivedBy   *string    `db:"archived_by"`
 	GPGKeyID     *string    `db:"gpg_key_id"`
 	GPGSignature *string    `db:"gpg_signature"`
-	CreatedAt    time.Time  `db:"created_at"`
-	UpdatedAt    time.Time  `db:"updated_at"`
+	// SignedManifest holds the bytes GPGSignature covers when they cannot be
+	// rendered from the bundle's rows (restored bundles); nil otherwise.
+	SignedManifest *string   `db:"signed_manifest"`
+	CreatedAt      time.Time `db:"created_at"`
+	UpdatedAt      time.Time `db:"updated_at"`
 	// BOM is the CycloneDX document attached to the bundle, nil when none is.
 	BOM *BundleBOM `db:"-" json:"-"`
 }

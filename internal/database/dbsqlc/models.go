@@ -1303,7 +1303,8 @@ type ReleaseBundle struct {
 	// FK to auth_users.
 	SealerID *string `db:"sealer_id" json:"sealer_id"`
 	// FK to auth_users.
-	ArchiverID *string `db:"archiver_id" json:"archiver_id"`
+	ArchiverID     *string `db:"archiver_id" json:"archiver_id"`
+	SignedManifest *string `db:"signed_manifest" json:"signed_manifest"`
 }
 
 type ReleaseBundleBom struct {
