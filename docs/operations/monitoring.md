@@ -65,6 +65,8 @@ The storage result is cached for 10 seconds and each probe is limited to 3 secon
 
 `/ready` checks the object store only for the S3-family backends (`s3`, `garage`, `seaweedfs`), with a 3-second timeout; the result is reused for 2 seconds, so a flood of requests costs one bucket round trip per interval. Other backends are not probed by `/ready`; `/health` covers them.
 
+With [storage tiers](storage-tiering.md#transparent-reads), `/ready` probes every tier at the same time and one that answers is enough. Blobs on that tier stay available while the primary store is down, but new uploads fail; `/health` reports that outage as `degraded`, so alert on it.
+
 ### Container healthcheck
 
 The image has no shell and no `wget`. The Dockerfile and the compose file use the binary itself:

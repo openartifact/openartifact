@@ -21,7 +21,7 @@ import (
 )
 
 const (
-	// placementCacheTTL bounds how long a cold placement is trusted. A stale
+	// placementCacheTTL bounds how long a cached placement is trusted. A stale
 	// entry can only cause a miss on the cached tier (blobs are content
 	// addressed, so bytes found anywhere are the right bytes); the miss falls
 	// back to the authoritative placement.
@@ -97,7 +97,8 @@ func NewStore(reg *Registry, db placementDB, tracker *AccessTracker, m *metrics.
 	}
 }
 
-func (s *Store) cacheGet(sha string) string {
+// cacheGet returns the backend sha was last found on ("" = the primary store).
+func (s *Store) cacheGet(sha string) (string, bool) {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
 
@@ -105,21 +106,15 @@ func (s *Store) cacheGet(sha string) string {
 	if !ok || time.Since(e.at) > placementCacheTTL {
 		delete(s.cache, sha)
 
-		return ""
+		return "", false
 	}
 
-	return e.backend
+	return e.backend, true
 }
 
 func (s *Store) cachePut(sha, backend string) {
 	s.cacheMu.Lock()
 	defer s.cacheMu.Unlock()
-
-	if backend == "" {
-		delete(s.cache, sha)
-
-		return
-	}
 
 	if len(s.cache) >= placementCacheMax {
 		clear(s.cache)
@@ -166,41 +161,6 @@ func (s *Store) countRead(t *Tier) {
 	}
 }
 
-// sweepTiers runs fn against every usable tier not yet tried. ok reports a
-// success (and caches the placement); otherwise err is the first failure that
-// was not "not found", or nil when every tier said not found.
-func sweepTiers[T any](
-	s *Store,
-	id string,
-	snap *Snapshot,
-	tried map[string]bool,
-	fn func(st storage.BlobStore) (T, error),
-) (T, *Tier, bool, error) {
-	var (
-		zero   T
-		failed error
-	)
-
-	for _, t := range snap.Tiers {
-		if tried[t.BackendID] || t.Store == nil {
-			continue
-		}
-
-		got, err := fn(t.Store)
-		if err == nil {
-			s.cachePut(id, t.BackendID)
-
-			return got, t, true, nil
-		}
-
-		if failed == nil && !errors.Is(err, storage.ErrBlobNotFound) {
-			failed = fmt.Errorf("tier %s: %w", t.Name, err)
-		}
-	}
-
-	return zero, nil, false, failed
-}
-
 func (s *Store) touch(ctx context.Context, sha string) {
 	// Access times only feed idle-based policies and promote-on-read, which
 	// need a cold tier to act on; without one reads stay free of bookkeeping.
@@ -209,84 +169,135 @@ func (s *Store) touch(ctx context.Context, sha string) {
 	}
 }
 
-// onTiers runs fn against the tier that holds id and returns its result. It
-// tries, in order: the cached (or primary) tier, the authoritative placement
-// from the database, then every other tier, moving on only for
-// storage.ErrBlobNotFound. The tier that answered is returned.
+// onTiers runs fn against the tier that holds id and returns its result with the
+// tier that answered. It asks, in order: the cached tier, the authoritative
+// placement from the database, the primary tier, then every other tier.
 //
-// "Not found" is only reported when every tier that could be asked said so: a
-// placement on a tier this server cannot open is ErrTierUnavailable, and a
-// database or backend failure met along the way is returned instead of being
-// masked as a missing blob (which clients would take as a 404).
+// A tier that does not have the blob, or that fails, only passes the question
+// on: a blob is served as long as one reachable tier holds it, and a blob placed
+// on another tier never waits for the primary store. See finalAnswer for the
+// errors that end the search.
+//
+// "Not found" is only reported when every tier that could be asked said so: the
+// first failure met along the way (the database, a backend, a placement on a
+// tier this server cannot open) is returned instead of being masked as a missing
+// blob, which clients would take as a 404.
 func onTiers[T any](ctx context.Context, s *Store, id string, fn func(st storage.BlobStore) (T, error)) (T, *Tier, error) {
-	var zero T
+	var (
+		zero   T
+		failed error // the first failure that is not "not found"
+	)
 
 	snap := s.reg.Snapshot()
-	primary := snap.Primary()
 
 	if !snap.HasCold() {
-		v, err := fn(primary.Store)
+		v, err := fn(snap.Primary().Store)
 
-		return v, primary, err
+		return v, snap.Primary(), err
 	}
 
-	first, _ := snap.ByBackend(s.cacheGet(id))
-	if first == nil || first.Store == nil {
-		first = primary
-	}
+	tried := map[string]bool{}
 
-	v, err := fn(first.Store)
-	if err == nil || !errors.Is(err, storage.ErrBlobNotFound) {
-		return v, first, err
-	}
+	// ask reports done when the search is over: t answered, or err is final.
+	ask := func(t *Tier) (T, bool, error) {
+		tried[t.BackendID] = true
 
-	notFound := err
-	tried := map[string]bool{first.BackendID: true}
+		v, err := fn(t.Store)
 
-	var firstErr error // the first failure that is not "not found"
+		switch {
+		case err == nil:
+			s.cachePut(id, t.BackendID)
 
-	backend, _, found, perr := s.db.GetBlobPlacement(ctx, id)
-	if perr != nil {
-		firstErr = fmt.Errorf("read blob placement: %w", perr)
-	}
-
-	if perr == nil && found && !tried[backend] {
-		t, cur := s.resolveTier(ctx, snap, backend)
-		snap = cur
-
-		if t == nil || t.Store == nil {
-			return zero, first, fmt.Errorf("%w: blob %s is placed on a tier this server cannot open", ErrTierUnavailable, id)
+			return v, true, nil
+		case errors.Is(err, storage.ErrBlobNotFound):
+			return zero, false, nil
+		case finalAnswer(ctx, err):
+			return zero, true, err
 		}
 
-		tried[backend] = true
-
-		if v, err = fn(t.Store); err == nil {
-			s.cachePut(id, backend)
-
-			return v, t, nil
+		if failed == nil {
+			failed = fmt.Errorf("tier %s: %w", t.Name, err)
 		}
 
-		if !errors.Is(err, storage.ErrBlobNotFound) {
-			return zero, t, err
+		return zero, false, nil
+	}
+
+	if t := s.cachedTier(snap, id); t != nil {
+		if v, done, err := ask(t); done {
+			return v, t, err
 		}
 	}
 
-	// The placement may have just flipped (or the database was unreachable):
+	t, snap, err := s.placement(ctx, snap, id)
+
+	switch {
+	case err != nil && ctx.Err() != nil:
+		return zero, nil, err
+	case err != nil && failed == nil:
+		failed = err
+	case t != nil && !tried[t.BackendID]:
+		if v, done, err := ask(t); done {
+			return v, t, err
+		}
+	}
+
+	// No row, a placement that just flipped, or a tier or database that failed:
 	// the bytes can still be on any tier.
-	v, t, ok, sweepErr := sweepTiers(s, id, snap, tried, fn)
-	if ok {
-		return v, t, nil
+	for _, t := range append([]*Tier{snap.Primary()}, snap.Tiers...) {
+		if tried[t.BackendID] || t.Store == nil {
+			continue
+		}
+
+		if v, done, err := ask(t); done {
+			return v, t, err
+		}
 	}
 
-	if firstErr == nil {
-		firstErr = sweepErr
+	if failed != nil {
+		return zero, nil, failed
 	}
 
-	if firstErr != nil {
-		return zero, first, firstErr
+	return zero, nil, storage.ErrBlobNotFound
+}
+
+// cachedTier returns the usable tier id was last found on, nil when unknown.
+func (s *Store) cachedTier(snap *Snapshot, id string) *Tier {
+	backend, ok := s.cacheGet(id)
+	if !ok {
+		return nil
 	}
 
-	return zero, first, notFound
+	if t, known := snap.ByBackend(backend); known && t.Store != nil {
+		return t
+	}
+
+	return nil
+}
+
+// finalAnswer reports an error no other tier can improve on: the caller is gone,
+// the id is malformed, or the tier cannot sign URLs (callers then stream).
+func finalAnswer(ctx context.Context, err error) bool {
+	return ctx.Err() != nil || errors.Is(err, storage.ErrInvalidBlobID) || errors.Is(err, storage.ErrPresignNotSupported)
+}
+
+// placement returns the usable tier the database places id on, nil when the blob
+// has no row, and the snapshot that knows the tier.
+func (s *Store) placement(ctx context.Context, snap *Snapshot, id string) (*Tier, *Snapshot, error) {
+	backend, _, found, err := s.db.GetBlobPlacement(ctx, id)
+	if err != nil {
+		return nil, snap, fmt.Errorf("read blob placement: %w", err)
+	}
+
+	if !found {
+		return nil, snap, nil
+	}
+
+	t, snap := s.resolveTier(ctx, snap, backend)
+	if t == nil || t.Store == nil {
+		return nil, snap, fmt.Errorf("%w: blob %s is placed on a tier this server cannot open", ErrTierUnavailable, id)
+	}
+
+	return t, snap, nil
 }
 
 // Get implements storage.BlobStore.
@@ -781,4 +792,59 @@ func promoteToTier(
 // tier stores of backend records are probed by their own test button.
 func (s *Store) HealthCheck(ctx context.Context) error {
 	return storage.CheckHealth(ctx, s.reg.Primary())
+}
+
+// Readiness returns the store as the readiness probe sees it: healthy while any
+// tier that can be probed answers, because the blobs on that tier can be served.
+// Taking every server replica out of rotation for an outage of the primary store
+// would make those blobs unreachable too. HealthCheck still reports the outage.
+func (s *Store) Readiness() storage.BlobStore { return readiness{s} }
+
+type readiness struct{ *Store }
+
+// HealthCheck probes the tiers at the same time, so one that hangs does not use
+// up the time of the others, and returns with the first that answers.
+func (r readiness) HealthCheck(ctx context.Context) error {
+	snap := r.reg.Snapshot()
+	if !snap.HasCold() {
+		return storage.CheckHealth(ctx, snap.Primary().Store)
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	results := make(chan error, len(snap.Tiers))
+	probes := 0
+
+	for _, t := range snap.Tiers {
+		hc, ok := t.Store.(storage.HealthChecker)
+		if !ok {
+			continue
+		}
+
+		probes++
+
+		go func() {
+			if err := hc.HealthCheck(ctx); err != nil {
+				results <- fmt.Errorf("tier %s: %w", t.Name, err)
+
+				return
+			}
+
+			results <- nil
+		}()
+	}
+
+	var errs []error
+
+	for range probes {
+		err := <-results
+		if err == nil {
+			return nil
+		}
+
+		errs = append(errs, err)
+	}
+
+	return errors.Join(errs...)
 }

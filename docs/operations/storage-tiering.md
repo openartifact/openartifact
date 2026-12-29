@@ -174,11 +174,15 @@ Different prefixes inside one bucket are not distinguished, so use separate buck
 
 All blob access goes through a tiered store that wraps the primary store. A read tries these places in order:
 
-1. The tier where the blob is believed to be. This is a one-minute in-memory cache of recent placements, otherwise the primary store.
-2. The placement the database reports, when the first tier says the object is missing.
-3. The remaining tiers.
+1. The tier where the blob was last found, from a one-minute in-memory cache.
+2. The placement the database reports.
+3. The primary store, then the remaining tiers.
 
-Only "not found" moves on to the next tier. Any other error is returned as an error: a database failure while looking up the placement, a tier this server cannot open, or a backend error. A broken cold tier therefore answers `500` or `503`, never `404`. An existence check follows the same rule.
+A tier that does not have the blob, or that fails, passes the read on to the next one. A blob on a cold tier therefore stays readable while the primary store is down, and a read of it does not wait for the primary store. A tier is not a copy: a blob whose only tier is down cannot be read.
+
+When no tier serves the blob, the first failure on the way is returned: a database failure while looking up the placement, a tier this server cannot open, or a backend error. A broken tier therefore answers `500` or `503`, never `404`. An existence check follows the same rule.
+
+Uploads of new blobs still need the primary store.
 
 A move that completes while a download starts is invisible to the client. The source copy is deleted only after the placement changes. A download that opened the source just before cleanup keeps reading on a filesystem tier, because the open file survives deletion. On an object-store tier, a download that loses that race fails like any interrupted transfer and succeeds on retry.
 

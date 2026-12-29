@@ -1,0 +1,290 @@
+// SPDX-FileCopyrightText: The OpenArtifact Authors
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package tiering
+
+import (
+	"context"
+	"errors"
+	"io"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/openartifact/openartifact/internal/storage"
+)
+
+// downStore is a backend that cannot be reached: every read and its health
+// check fail, and the reads are counted.
+type downStore struct {
+	failingStore
+
+	reads *atomic.Int32
+}
+
+func (d downStore) Get(ctx context.Context, id string) (io.ReadCloser, error) {
+	d.reads.Add(1)
+
+	return d.failingStore.Get(ctx, id)
+}
+
+func (d downStore) HealthCheck(context.Context) error { return errBackendDown }
+
+// hangingStore is a backend whose health check blocks until its context ends,
+// like a host that drops packets.
+type hangingStore struct{ storage.BlobStore }
+
+func (hangingStore) HealthCheck(ctx context.Context) error {
+	<-ctx.Done()
+
+	return ctx.Err()
+}
+
+// noPresignStore has the blob but cannot sign URLs.
+type noPresignStore struct{ storage.BlobStore }
+
+func (noPresignStore) PresignURL(context.Context, string, time.Duration) (string, error) {
+	return "", storage.ErrPresignNotSupported
+}
+
+// tierDown makes the tier on backendID unreachable and returns its read counter.
+func (r *rig) tierDown(backendID string) *atomic.Int32 {
+	r.t.Helper()
+
+	reads := &atomic.Int32{}
+	r.replaceTier(backendID, func(c *Tier) {
+		c.Store = downStore{failingStore{c.Store}, reads}
+
+		if c.Primary() {
+			r.reg.primary = c.Store
+		}
+	})
+
+	return reads
+}
+
+// A blob on a cold tier does not depend on the primary store: every read of it
+// works while the primary store is down, without waiting for it.
+func TestStoreReadsColdBlobWhilePrimaryIsDown(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	ctx := context.Background()
+	data := []byte("lives on the cold tier")
+	sha := r.addBlob(data, 0)
+
+	r.moveCold(sha)
+	r.restart()
+
+	reads := r.tierDown("")
+
+	r.mustReadable(sha, data)
+
+	if n := reads.Load(); n != 0 {
+		t.Errorf("the primary store was asked %d times for a blob placed elsewhere", n)
+	}
+
+	if n, err := r.store.GetSize(ctx, sha); err != nil || n != int64(len(data)) {
+		t.Errorf("GetSize = %d, %v", n, err)
+	}
+
+	if ok, err := r.store.Exists(ctx, sha); err != nil || !ok {
+		t.Errorf("Exists = %v, %v", ok, err)
+	}
+
+	if _, err := r.store.GetMetadata(ctx, sha); err != nil {
+		t.Errorf("GetMetadata = %v", err)
+	}
+}
+
+// A failing tier does not end the search: the bytes are served from any other
+// tier that holds them, also when the placement is stale or cannot be read.
+func TestStoreFallsBackToAnotherTierOnFailure(t *testing.T) {
+	t.Parallel()
+
+	data := []byte("a copy is reachable")
+
+	for name, breakIt := range map[string]func(r *rig, sha string){
+		"stale placement on the failing tier": func(r *rig, sha string) {
+			r.db.blobs[sha].BackendID = ""
+		},
+		"database down as well": func(r *rig, _ string) {
+			r.db.placementErr = errors.New("connection refused")
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newRig(t)
+			sha := r.addBlob(data, 0)
+			r.moveCold(sha)
+			r.restart()
+			breakIt(r, sha)
+			r.tierDown("")
+
+			r.mustReadable(sha, data)
+		})
+	}
+}
+
+// With the primary store down, a blob that no reachable tier holds is a
+// failure, never a 404: clients take a 404 as "deleted".
+func TestStoreReportsTheFailureWhenNoOtherTierHasTheBlob(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	ctx := context.Background()
+	sha := r.addBlob([]byte("only on the primary store"), 0)
+
+	r.tierDown("")
+
+	for _, id := range []string{sha, "ab" + sha[2:]} { // placed on the primary store, unknown
+		if _, err := r.store.Get(ctx, id); !errors.Is(err, errBackendDown) || errors.Is(err, storage.ErrBlobNotFound) {
+			t.Errorf("Get(%s) = %v, want the primary store's failure", id, err)
+		}
+
+		if ok, err := r.store.Exists(ctx, id); !errors.Is(err, errBackendDown) || ok {
+			t.Errorf("Exists(%s) = %v, %v; want the primary store's failure", id, ok, err)
+		}
+	}
+}
+
+// A canceled caller ends the search instead of asking the remaining tiers.
+func TestStoreStopsWhenTheCallerIsGone(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	sha := r.addBlob([]byte("nobody waits for it"), 0)
+	reads := r.tierDown(testColdBackend)
+
+	r.replaceTier("", func(c *Tier) { c.Store = failingStore{c.Store} })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	if _, err := r.store.Get(ctx, sha); err == nil {
+		t.Fatal("Get succeeded")
+	}
+
+	if n := reads.Load(); n != 0 {
+		t.Errorf("another tier was asked %d times for a canceled read", n)
+	}
+}
+
+// "Cannot sign URLs" is an answer of the tier that holds the blob, not a
+// failure: callers stream instead, so it must reach them unchanged.
+func TestStorePresignNotSupportedIsNotAFailure(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	sha := r.addBlob([]byte("streamed"), 0)
+	r.moveCold(sha)
+	r.restart()
+	r.replaceTier(testColdBackend, func(c *Tier) { c.Store = noPresignStore{c.Store} })
+	r.tierDown("")
+
+	if _, err := r.store.PresignURL(context.Background(), sha, time.Minute); !errors.Is(err, storage.ErrPresignNotSupported) {
+		t.Errorf("PresignURL = %v, want ErrPresignNotSupported", err)
+	}
+}
+
+// A blob on the primary store costs one placement query per cache period, not
+// one per read.
+func TestStoreCachesPrimaryPlacement(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	data := []byte("read often")
+	sha := r.addBlob(data, 0)
+
+	r.mustReadable(sha, data)
+
+	r.db.mu.Lock()
+	r.db.placementErr = errors.New("must not be asked again")
+	r.db.mu.Unlock()
+
+	reads := r.tierDown(testColdBackend)
+
+	r.mustReadable(sha, data)
+
+	if n := reads.Load(); n != 0 {
+		t.Errorf("the cold tier was asked %d times", n)
+	}
+}
+
+// Readiness: the server can serve downloads while any tier answers.
+func TestStoreReadinessNeedsOneReachableTier(t *testing.T) {
+	t.Parallel()
+
+	check := func(r *rig, timeout time.Duration) error {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+
+		return storage.CheckHealth(ctx, r.store.Readiness())
+	}
+
+	t.Run("primary down, cold tier up", func(t *testing.T) {
+		t.Parallel()
+
+		r := newRig(t)
+		r.tierDown("")
+
+		if err := check(r, time.Minute); err != nil {
+			t.Errorf("not ready: %v", err)
+		}
+
+		if err := r.store.HealthCheck(context.Background()); err == nil {
+			t.Error("HealthCheck hides the primary store's outage")
+		}
+	})
+
+	t.Run("a hanging primary does not use up the time", func(t *testing.T) {
+		t.Parallel()
+
+		r := newRig(t)
+		r.replaceTier("", func(c *Tier) { c.Store = hangingStore{c.Store} })
+
+		if err := check(r, time.Minute); err != nil {
+			t.Errorf("not ready: %v", err)
+		}
+	})
+
+	t.Run("every tier down", func(t *testing.T) {
+		t.Parallel()
+
+		r := newRig(t)
+		r.tierDown("")
+		r.tierDown(testColdBackend)
+
+		if err := check(r, time.Minute); !errors.Is(err, errBackendDown) {
+			t.Errorf("check = %v, want the outage", err)
+		}
+	})
+
+	t.Run("a tier that cannot be probed proves nothing", func(t *testing.T) {
+		t.Parallel()
+
+		r := newRig(t)
+		r.tierDown("")
+		r.replaceTier(testColdBackend, func(c *Tier) { c.Store = struct{ storage.BlobStore }{c.Store} })
+
+		if err := check(r, time.Minute); !errors.Is(err, errBackendDown) {
+			t.Errorf("check = %v, want the primary store's outage", err)
+		}
+	})
+
+	t.Run("without a cold tier only the primary counts", func(t *testing.T) {
+		t.Parallel()
+
+		r := newRig(t)
+		r.tierDown("")
+
+		primary, _ := r.reg.Snapshot().ByBackend("")
+		r.reg.snap.Store(newSnapshot([]*Tier{primary}))
+
+		if err := check(r, time.Minute); !errors.Is(err, errBackendDown) {
+			t.Errorf("check = %v, want the primary store's outage", err)
+		}
+	})
+}

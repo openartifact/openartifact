@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 877a142873cd7d377779babe74eae40502e7502d586821371477d17e7e9ee8aa -->
+<!-- English source sha256: 1ca0adcec7768c78d6b336eff5b0706a6c3e32f822525e2ba4bfd7bc01b5e43f -->
 
 # 监控与日志
 
@@ -68,6 +68,8 @@ curl -fsS HOST/health
 - `shutting down`：收到了关闭信号，见[优雅关闭](#优雅关闭与滚动更新)。
 
 `/ready` 只对 S3 系列后端（`s3`、`garage`、`seaweedfs`）检查对象存储，超时 3 秒；结果复用 2 秒，所以大量请求每 2 秒只消耗一次存储桶往返。其他后端不由 `/ready` 探测；它们由 `/health` 覆盖。
+
+使用[存储分层](storage-tiering.md#透明读取)时，`/ready` 会同时探测每个层级，只要有一个响应即可。主存储宕机时，该层级上的 blob 仍然可用，但新的上传会失败；`/health` 会把这次故障报告为 `degraded`，请据此告警。
 
 ### 容器健康检查
 
