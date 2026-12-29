@@ -68,6 +68,10 @@ type TrashOps interface {
 	// 0: the caller then hard-deletes as before. ErrTrashNotFound means none of
 	// the rows is live in repoID.
 	TrashRows(ctx context.Context, repoID string, kind models.TrashKind, ids []string, deletedBy string) (bool, error)
+	// TrashDockerTags is TrashRows for the docker tags ids whose updated_at (as
+	// text) still is stamps[i]; it returns the ids it moved. A tag pushed again
+	// since stays.
+	TrashDockerTags(ctx context.Context, repoID string, ids, stamps []string, deletedBy string) (bool, []string, error)
 
 	// TrashRepository soft-deletes a repository (contents stay in place, hidden
 	// with it). It returns false without touching anything when retention is 0.

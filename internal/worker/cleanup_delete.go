@@ -77,7 +77,7 @@ func (w *CleanupWorker) DeletePackage(
 
 	run := newCleanupRun()
 
-	outcome, err := w.moveToTrash(ctx, repo.ID, t, rows, actor)
+	outcome, _, err := w.moveToTrash(ctx, repo.ID, t, rows, actor)
 
 	switch {
 	case errors.Is(err, database.ErrTrashNotFound):
@@ -108,8 +108,8 @@ func (w *CleanupWorker) loadUnit(ctx context.Context, repoID string, t cleanupTa
 	c := t.sql()
 
 	// The same select-list as the candidate query, restricted to the one row.
-	query := fmt.Sprintf(`SELECT %s, %s, %s, %s, %s, %s %s WHERE %s AND %s = $2::uuid`,
-		c.id, c.name, c.version, c.pkg, c.blobs, c.artifacts, c.from, c.where, t.idColumn())
+	query := fmt.Sprintf(`SELECT %s, %s, %s, %s, %s, %s, %s %s WHERE %s AND %s = $2::uuid`,
+		c.id, c.name, c.version, c.pkg, c.blobs, c.artifacts, c.stamp, c.from, c.where, t.idColumn())
 
 	rows, err := w.db.GetDB().QueryContext(ctx, query, repoID, id)
 	if err != nil {
