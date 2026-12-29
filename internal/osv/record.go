@@ -73,8 +73,10 @@ func ParseRecord(raw []byte, wanted map[string]bool) (*models.OSVAdvisory, error
 	}
 
 	adv := &models.OSVAdvisory{
-		ID:         rec.ID,
-		Modified:   rec.Modified,
+		ID: rec.ID,
+		// The database keeps microseconds; a finer time would compare as newer
+		// than its own stored copy.
+		Modified:   rec.Modified.Truncate(time.Microsecond),
 		Published:  rec.Published,
 		Withdrawn:  rec.Withdrawn,
 		Summary:    rec.Summary,

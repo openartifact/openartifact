@@ -36,9 +36,10 @@ type OSVMirror interface {
 	// re-match pending, in the same transaction.
 	ApplyOSVAdvisories(ctx context.Context, advisories []models.OSVAdvisory) ([]models.OSVPackageKey, error)
 
-	// ListOSVAdvisoryIDs returns the ids of the advisories that have an
-	// affected package in the ecosystem (withdrawn ones included).
-	ListOSVAdvisoryIDs(ctx context.Context, ecosystem string) ([]string, error)
+	// ListOSVAdvisoryModified returns, by id, the modified time of the
+	// advisories that have an affected package in the ecosystem (withdrawn ones
+	// included).
+	ListOSVAdvisoryModified(ctx context.Context, ecosystem string) (map[string]time.Time, error)
 
 	// RemoveOSVAdvisories drops the affected packages of the ecosystem from
 	// the given advisories, which its export no longer lists, and deletes the
@@ -1025,33 +1026,37 @@ func osvMirroredCond(column, ecosystem string) string {
 	return "(" + column + " = $1 OR starts_with(" + column + ", $1 || ':'))"
 }
 
-// ListOSVAdvisoryIDs implements OSVMirror.
-func (p *OSVStore) ListOSVAdvisoryIDs(ctx context.Context, ecosystem string) ([]string, error) {
+// ListOSVAdvisoryModified implements OSVMirror.
+func (p *OSVStore) ListOSVAdvisoryModified(ctx context.Context, ecosystem string) (map[string]time.Time, error) {
 	cond := osvMirroredCond("ecosystem", ecosystem)
-	query := `SELECT DISTINCT advisory_id FROM osv_affected WHERE ` + cond //nolint:gosec // literals only
+	query := `SELECT id, modified FROM osv_advisories WHERE id IN (SELECT advisory_id FROM osv_affected WHERE ` + cond + `)` //nolint:gosec // literals only
 
 	rows, err := p.db.QueryContext(ctx, query, ecosystem)
 	if err != nil {
-		return nil, fmt.Errorf("list osv advisory ids: %w", err)
+		return nil, fmt.Errorf("list osv advisories: %w", err)
 	}
 	defer rows.Close()
 
-	var ids []string
+	out := map[string]time.Time{}
 
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
-			return nil, fmt.Errorf("scan osv advisory id: %w", err)
+		var (
+			id       string
+			modified time.Time
+		)
+
+		if err := rows.Scan(&id, &modified); err != nil {
+			return nil, fmt.Errorf("scan osv advisory: %w", err)
 		}
 
-		ids = append(ids, id)
+		out[id] = modified
 	}
 
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("list osv advisory ids: %w", err)
+		return nil, fmt.Errorf("list osv advisories: %w", err)
 	}
 
-	return ids, nil
+	return out, nil
 }
 
 // RemoveOSVAdvisories implements OSVMirror.
