@@ -474,4 +474,4 @@ An artifact matches when its scan's `artifact_id` equals an identifier the downl
 | Go | the `.zip`, `.mod` and `.info` of the version |
 | Maven, npm, raw | also the file path, for example `com/acme/lib/1.0/lib-1.0.jar`, `name@version` or `name/-/<tarball>`, or the raw file path |
 
-For Docker, blob `GET` and `HEAD`, cross-repository mount and promotion are blocked. A layer shared with another image is blocked for both while the quarantined image holds it.
+For Docker, blob `GET` and `HEAD`, cross-repository mount and promotion are blocked. A layer shared with another image is blocked for both while the quarantined image holds it. Docker proxy repositories block pulls of the manifest and its blobs the same way, and the images listed by a quarantined image index too.

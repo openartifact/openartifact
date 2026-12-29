@@ -5,6 +5,7 @@
 package proxy
 
 import (
+	"container/list"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,6 +14,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/base"
@@ -85,18 +87,18 @@ func (s *Service) ociHeldByImage(ctx context.Context, repoID string, digests ...
 			return true, nil
 		}
 
-		blobs, children, err := s.ociReferences(ctx, sum)
+		refs, err := s.ociReferences(ctx, sum)
 		if err != nil {
 			return false, err
 		}
 
-		for _, d := range slices.Concat(blobs, children) {
+		for _, d := range slices.Concat(refs.blobs, refs.children) {
 			if slices.Contains(digests, d) {
 				return true, nil
 			}
 		}
 
-		for _, d := range children {
+		for _, d := range refs.children {
 			if child, ok := strings.CutPrefix(d, "sha256:"); ok {
 				queue = append(queue, child)
 			}
@@ -106,26 +108,40 @@ func (s *Service) ociHeldByImage(ctx context.Context, repoID string, digests ...
 	return false, nil
 }
 
-// ociReferences reads the digests the stored manifest sum names: its config and
-// layers, and the child manifests of an index. A blob that is gone or is not a
-// manifest names none.
-func (s *Service) ociReferences(ctx context.Context, sum string) ([]string, []string, error) {
+// ociReferences is what the stored manifest sum names: its config and layers,
+// and the child manifests of an index. The content of a digest never changes, so
+// it is read once while it stays cached; a blob that is gone or cannot be read is
+// asked for again.
+func (s *Service) ociReferences(ctx context.Context, sum string) (ociRefs, error) {
+	if refs, ok := s.manifestRefs.get(sum); ok {
+		return refs, nil
+	}
+
 	rc, err := s.blobStore.Get(ctx, sum)
 	if errors.Is(err, storage.ErrBlobNotFound) {
-		return nil, nil, nil
+		return ociRefs{}, nil
 	}
 
 	if err != nil {
-		return nil, nil, fmt.Errorf("open quarantined manifest: %w", err)
+		return ociRefs{}, fmt.Errorf("open quarantined manifest: %w", err)
 	}
 
 	defer func() { base.CloseLog(rc, s.log) }()
 
 	data, err := io.ReadAll(io.LimitReader(rc, maxManifestBody+1))
 	if err != nil {
-		return nil, nil, fmt.Errorf("read quarantined manifest: %w", err)
+		return ociRefs{}, fmt.Errorf("read quarantined manifest: %w", err)
 	}
 
+	refs := parseOCIRefs(data)
+	s.manifestRefs.put(sum, refs)
+
+	return refs, nil
+}
+
+// parseOCIRefs reads the digests a manifest names; content that is not a
+// manifest names none.
+func parseOCIRefs(data []byte) ociRefs {
 	type descriptor struct {
 		Digest string `json:"digest"`
 	}
@@ -136,23 +152,85 @@ func (s *Service) ociReferences(ctx context.Context, sum string) ([]string, []st
 		Manifests []descriptor `json:"manifests"`
 	}
 
+	var refs ociRefs
+
 	if int64(len(data)) > maxManifestBody || json.Unmarshal(data, &m) != nil {
-		return nil, nil, nil
+		return refs
 	}
 
-	var blobs, children []string
-
 	if m.Config.Digest != "" {
-		blobs = append(blobs, m.Config.Digest)
+		refs.blobs = append(refs.blobs, m.Config.Digest)
 	}
 
 	for _, d := range m.Layers {
-		blobs = append(blobs, d.Digest)
+		refs.blobs = append(refs.blobs, d.Digest)
 	}
 
 	for _, d := range m.Manifests {
-		children = append(children, d.Digest)
+		refs.children = append(refs.children, d.Digest)
 	}
 
-	return blobs, children, nil
+	return refs
+}
+
+// maxCachedRefDigests bounds the digests a refsCache holds (about 16 MiB).
+const maxCachedRefDigests = 1 << 17
+
+// ociRefs are the digests a manifest names.
+type ociRefs struct {
+	blobs, children []string
+}
+
+// cost is what the entry of a manifest counts against the bound: itself and
+// every digest it names.
+func (r ociRefs) cost() int { return 1 + len(r.blobs) + len(r.children) }
+
+// refsCache is an LRU of manifest references by manifest sha256, bounded by the
+// total number of digests. The zero value holds nothing until limit is set.
+type refsCache struct {
+	mu      sync.Mutex
+	limit   int
+	used    int
+	order   list.List // of *refsEntry, most recently used first
+	entries map[string]*list.Element
+}
+
+type refsEntry struct {
+	sum  string
+	refs ociRefs
+}
+
+func (c *refsCache) get(sum string) (ociRefs, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	el, ok := c.entries[sum]
+	if !ok {
+		return ociRefs{}, false
+	}
+
+	c.order.MoveToFront(el)
+
+	return el.Value.(*refsEntry).refs, true //nolint:forcetypeassert // only *refsEntry is stored
+}
+
+func (c *refsCache) put(sum string, refs ociRefs) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if _, ok := c.entries[sum]; ok || refs.cost() > c.limit {
+		return
+	}
+
+	if c.entries == nil {
+		c.entries = make(map[string]*list.Element)
+	}
+
+	c.entries[sum] = c.order.PushFront(&refsEntry{sum: sum, refs: refs})
+
+	for c.used += refs.cost(); c.used > c.limit; {
+		old := c.order.Remove(c.order.Back()).(*refsEntry) //nolint:forcetypeassert // only *refsEntry is stored
+		delete(c.entries, old.sum)
+		c.used -= old.refs.cost()
+	}
 }

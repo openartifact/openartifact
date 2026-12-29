@@ -187,6 +187,8 @@ type Service struct {
 
 	// curation supplies the curation rules of proxy repositories (WithCuration).
 	curation CurationSource
+	// manifestRefs caches what quarantined docker manifests reference.
+	manifestRefs refsCache
 
 	// dependencies records the dependencies a cached Maven pom declares
 	// (WithDependencyRecorder); nil records none.
@@ -255,6 +257,8 @@ func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore
 		maxMeta:      DefaultMaxMetadata,
 
 		maxCondaIndex: DefaultMaxCondaIndex,
+
+		manifestRefs: refsCache{limit: maxCachedRefDigests},
 
 		packuments: base.NewGate(maxConcurrentPackuments),
 		sumdb:      newSumDB(os.Getenv("GOSUMDB"), client, log),
