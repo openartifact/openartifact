@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 22c2ce77956f3e95af40ff49448c6b7e6d4cf8e6c031256acc610ab8ea4dfb89 -->
+<!-- English source sha256: a9036123f571dad947f208d55cf2c56fc9baff4117bfff9b1c4102eaf52e6774 -->
 
 # 本地 OSV 镜像
 
@@ -57,12 +57,12 @@ osvMirror:
 
 ## 气隙环境安装
 
-把 `baseUrl` 指向一个内部 HTTP(S) 服务器,它提供与公共存储桶相同的布局:每个生态在 `<Ecosystem>/` 下有一个 `all.zip`,用 OSV 生态名作为目录名(`crates.io`、`Go`、`Maven`、`npm`、`NuGet`、`PyPI`、`RubyGems`)。任何静态文件服务器都可以;它应发送 `ETag` 或 `Last-Modified`,这样未变化的文件不会被再次下载。
+把 `baseUrl` 指向一个内部 HTTP(S) 服务器,它提供与公共存储桶相同的布局:每个生态在 `<Ecosystem>/` 下有一个 `all.zip`,用 OSV 生态名作为目录名(`Alpine`、`crates.io`、`Go`、`Maven`、`npm`、`NuGet`、`PyPI`、`RubyGems`)。任何静态文件服务器都可以;它应发送 `ETag` 或 `Last-Modified`,这样未变化的文件不会被再次下载。
 
 在一台联网主机上构建这份副本并搬过去,然后按你想要的任何时间表重复以获得更新:
 
 ```sh
-for eco in crates.io Go Maven npm NuGet PyPI RubyGems; do
+for eco in Alpine crates.io Go Maven npm NuGet PyPI RubyGems; do
   mkdir -p /srv/osv/$eco
   curl -fsSL -o /srv/osv/$eco/all.zip "https://osv-vulnerabilities.storage.googleapis.com/$eco/all.zip"
 done
@@ -76,6 +76,7 @@ done
 
 | OSV 生态 | 仓库格式 |
 |---|---|
+| `Alpine` | apk |
 | `crates.io` | cargo |
 | `Go` | go |
 | `Maven` | maven |
@@ -84,9 +85,11 @@ done
 | `PyPI` | pypi |
 | `RubyGems` | rubygems |
 
-不镜像:`apk`、`deb`、`rpm` 及其他按发行版划分的生态(Alpine、Debian、Rocky、Ubuntu 等)、没有 OSV 生态的格式(conda、Helm),以及受影响范围是 `GIT` 范围或 `ecosystem_specific` 范围的公告。在线 API 仍通过手动扫描提供这些。
+不镜像:`deb`、`rpm` 及其他按发行版划分的生态(Debian、Rocky、Ubuntu 等)、没有 OSV 生态的格式(conda、Helm),以及受影响范围是 `GIT` 范围或 `ecosystem_specific` 范围的公告。在线 API 仍通过手动扫描提供这些。
 
-匹配按每个生态的排序规则处理 `SEMVER` 和 `ECOSYSTEM` 范围(crates.io、Go 和 npm 用语义化版本;Maven、NuGet、PyPI 和 RubyGems 用各自的原生排序),外加精确的 `versions` 列表。软件包名在比较前按生态归一化(Maven 和 NuGet 不区分大小写;PyPI 按 PEP 503;等等)。
+`Alpine` 是一个包含所有发行版公告的导出文件;已存储的软件包只按源软件包与其自身发行版的公告匹配(见 [Alpine 软件包](scanning.md#alpine-软件包))。如果你自己列出了 `ecosystems`,请把 `Alpine` 加进去。
+
+匹配按每个生态的排序规则处理 `SEMVER` 和 `ECOSYSTEM` 范围(crates.io、Go 和 npm 用语义化版本;apk、Maven、NuGet、PyPI 和 RubyGems 用各自的原生排序),外加精确的 `versions` 列表。软件包名在比较前按生态归一化(Maven 和 NuGet 不区分大小写;PyPI 按 PEP 503;等等)。
 
 ## 状态端点
 

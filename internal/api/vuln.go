@@ -101,6 +101,9 @@ type VulnHandler struct {
 	// osvMirror is the mirror configuration reported by the status endpoint.
 	osvMirror config.OSVMirrorConfig
 
+	// apkSources resolves the release and source package of a scanned apk.
+	apkSources *vuln.ApkSources
+
 	// publisher, when set, announces scan.completed, vulnerability.found and
 	// quarantine.changed (scan_events.go).
 	publisher webhook.Publisher
@@ -217,6 +220,14 @@ func NewVulnHandler(db VulnStore, log *logger.Logger, evaluator *auth.Evaluator,
 		tasks:         bgtask.New(context.Background()),
 		exploit:       exploit.NewEnricher(nil, exploit.DefaultEPSSThreshold), db: db,
 	}
+}
+
+// WithApkSources lets a scan of a stored or cached apk file find its Alpine
+// release and source package; without it an apk package is not scanned.
+func (h *VulnHandler) WithApkSources(s *vuln.ApkSources) *VulnHandler {
+	h.apkSources = s
+
+	return h
 }
 
 // RegisterRoutes registers vulnerability scanning routes.

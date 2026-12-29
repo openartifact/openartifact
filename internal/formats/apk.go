@@ -13,6 +13,7 @@ import (
 	"github.com/openartifact/openartifact/internal/format/storage"
 	"github.com/openartifact/openartifact/internal/group"
 	"github.com/openartifact/openartifact/internal/proxy"
+	"github.com/openartifact/openartifact/internal/vuln"
 )
 
 // apkFormat is the registration of the apk format.
@@ -31,7 +32,7 @@ func apkFormat() plugin.Format {
 
 			return h, nil
 		},
-		Supply:   plugin.NoAnalysis,
+		Supply:   plugin.Analysis{Vuln: &vuln.APKHooks},
 		Snippets: clientsetup.APKBuilder,
 		Mirror:   plugin.ProxyOf(proxy.APKHooks),
 		Merge:    plugin.GroupOf(&group.ApkHooks),
