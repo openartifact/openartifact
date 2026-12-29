@@ -107,8 +107,12 @@ type Dispatcher struct {
 	// to deliver (server.role=web).
 	deferred bool
 	// poll is how often the retry loop claims due deliveries.
-	poll     time.Duration
+	poll time.Duration
+	// queue holds the deliveries the workers may send now: no more than
+	// workersPerWebhook of one webhook. The rest wait in its share.
 	queue    chan *models.WebhookDelivery
+	sharesMu sync.Mutex
+	shares   map[string]*webhookShare // webhook ID -> its share; absent when idle
 	stopCh   chan struct{}
 	doneCh   chan struct{}
 	inflight sync.Map // delivery ID -> struct{}; prevents duplicate concurrent deliveries
@@ -121,8 +125,22 @@ type Dispatcher struct {
 	writeTimeout time.Duration
 }
 
+// webhookShare is what one webhook has in this process.
+type webhookShare struct {
+	// active counts its deliveries in the queue or with a worker.
+	active int
+	// waiting holds the deliveries over workersPerWebhook, oldest first.
+	waiting []*models.WebhookDelivery
+}
+
 const (
 	deliveryWorkers = 8
+	// workersPerWebhook bounds the workers one webhook can use at a time, so an
+	// endpoint that does not answer leaves the others to the other webhooks.
+	workersPerWebhook = 2
+	// maxBacklogPerWebhook bounds the deliveries of one webhook that wait in
+	// memory; further ones stay pending in the database for the retry loop.
+	maxBacklogPerWebhook = 1000
 
 	// claimLease is how long a claimed delivery stays invisible to other
 	// pollers. It must exceed the longest delivery attempt (MaxTimeoutSeconds)
@@ -153,6 +171,7 @@ func NewDispatcher(db DispatcherStore, log *logger.Logger) *Dispatcher {
 		insecureClient: newInsecureClient(30 * time.Second),
 		poll:           DefaultPollInterval,
 		queue:          make(chan *models.WebhookDelivery, 1000),
+		shares:         make(map[string]*webhookShare),
 		stopCh:         make(chan struct{}),
 		doneCh:         make(chan struct{}),
 		ctx:            ctx,
@@ -201,17 +220,78 @@ func (d *Dispatcher) record(ctx context.Context, webhookID, eventType string, pa
 }
 
 // enqueue claims the delivery (so the retry loop and Dispatch never process the
-// same row twice) and queues it. Returns false if already claimed or queue full.
+// same row twice) and queues it, or lets it wait while its webhook uses its
+// share of the workers. Returns false if already claimed or the queue is full.
 func (d *Dispatcher) enqueue(delivery *models.WebhookDelivery) bool {
 	if _, loaded := d.inflight.LoadOrStore(delivery.ID, struct{}{}); loaded {
 		return false
 	}
+
+	d.sharesMu.Lock()
+	defer d.sharesMu.Unlock()
+
+	share := d.shares[delivery.WebhookID]
+	if share == nil {
+		share = &webhookShare{}
+	}
+
+	switch {
+	case share.active < workersPerWebhook:
+		if !d.hand(share, delivery) {
+			return false
+		}
+	case len(share.waiting) < maxBacklogPerWebhook:
+		share.waiting = append(share.waiting, delivery)
+	default:
+		d.inflight.Delete(delivery.ID)
+		return false
+	}
+
+	d.shares[delivery.WebhookID] = share
+
+	return true
+}
+
+// hand gives a delivery to the workers. When their queue is full it returns
+// false and gives up the claim. The caller holds sharesMu.
+func (d *Dispatcher) hand(share *webhookShare, delivery *models.WebhookDelivery) bool {
 	select {
 	case d.queue <- delivery:
+		share.active++
 		return true
 	default:
 		d.inflight.Delete(delivery.ID)
 		return false
+	}
+}
+
+// finish releases a delivery a worker is done with and hands over the next one
+// of its webhook.
+func (d *Dispatcher) finish(delivery *models.WebhookDelivery) {
+	d.inflight.Delete(delivery.ID)
+
+	d.sharesMu.Lock()
+	defer d.sharesMu.Unlock()
+
+	share := d.shares[delivery.WebhookID]
+	if share == nil {
+		return
+	}
+
+	share.active--
+
+	for share.active < workersPerWebhook && len(share.waiting) > 0 {
+		next := share.waiting[0]
+		share.waiting[0] = nil
+		share.waiting = share.waiting[1:]
+
+		if !d.hand(share, next) {
+			d.log.Warnw("webhook delivery queue full; delivery left pending for retry loop", "webhook_id", next.WebhookID)
+		}
+	}
+
+	if share.active == 0 {
+		delete(d.shares, delivery.WebhookID)
 	}
 }
 
@@ -279,7 +359,7 @@ func (d *Dispatcher) worker() {
 }
 
 func (d *Dispatcher) process(delivery *models.WebhookDelivery) {
-	defer d.inflight.Delete(delivery.ID)
+	defer d.finish(delivery)
 	defer func() {
 		if r := recover(); r != nil {
 			d.log.Errorw("panic delivering webhook", "panic", r)
@@ -310,7 +390,7 @@ func (d *Dispatcher) process(delivery *models.WebhookDelivery) {
 	}
 
 	// A delivery can wait in the queue longer than its lease (a full batch of
-	// slow endpoints behind 8 workers): another instance may have claimed it
+	// slow endpoints, or a slow webhook at its share of the workers): another instance may have claimed it
 	// meanwhile, or will during the attempt. Leave it pending for the retry
 	// loop rather than send it twice.
 	if !leaseCoversAttempt(delivery, wh, time.Now()) {

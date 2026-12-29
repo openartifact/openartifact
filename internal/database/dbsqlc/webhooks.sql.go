@@ -12,14 +12,20 @@ import (
 )
 
 const claimPendingWebhookDeliveries = `-- name: ClaimPendingWebhookDeliveries :many
+WITH ranked AS (
+    SELECT id, row_number() OVER (PARTITION BY webhook_id ORDER BY created_at, id) AS turn
+    FROM webhook_deliveries
+    WHERE status = 'pending' AND (next_retry_at IS NULL OR next_retry_at <= now())
+)
 UPDATE webhook_deliveries
 SET next_retry_at = now() + make_interval(secs => $1::float8), updated_at = now()
 WHERE id IN (
     SELECT wd.id FROM webhook_deliveries wd
+    JOIN ranked ON ranked.id = wd.id
     WHERE wd.status = 'pending' AND (wd.next_retry_at IS NULL OR wd.next_retry_at <= now())
-    ORDER BY wd.created_at ASC
+    ORDER BY ranked.turn, wd.created_at
     LIMIT $2::int
-    FOR UPDATE SKIP LOCKED
+    FOR UPDATE OF wd SKIP LOCKED
 )
 RETURNING id, webhook_id, event_type, payload, status, response_status, response_body, attempt_count, next_retry_at, delivered_at, created_at, updated_at
 `
@@ -32,7 +38,10 @@ type ClaimPendingWebhookDeliveriesParams struct {
 // Atomically claims due deliveries by pushing next_retry_at to the end of the
 // lease. FOR UPDATE SKIP LOCKED lets several server instances poll the same
 // table without ever receiving the same row; a crashed instance's claims become
-// due again once the lease expires.
+// due again once the lease expires. The batch takes the oldest delivery of every
+// webhook, then the second oldest, and so on, so the backlog of one webhook
+// cannot fill it. The due check is repeated next to the lock, where it is
+// evaluated again on a row another instance has just claimed.
 func (q *Queries) ClaimPendingWebhookDeliveries(ctx context.Context, arg ClaimPendingWebhookDeliveriesParams) ([]WebhookDelivery, error) {
 	rows, err := q.db.Query(ctx, claimPendingWebhookDeliveries, arg.LeaseSeconds, arg.BatchSize)
 	if err != nil {
