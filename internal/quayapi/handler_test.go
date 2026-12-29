@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -398,7 +399,7 @@ func TestRepositoryTargetsScopeOneImage(t *testing.T) {
 	}
 
 	read, write := byName["read"], byName["write"]
-	if read.RepositoryFilter != "konflux" || read.PathPattern != `a\.b/c-d/.*` {
+	if read.RepositoryFilter != "konflux" || read.PathPattern != `a\.b/c-d/(manifests|blobs|tags|referrers)(/.*)?` {
 		t.Errorf("read target = %+v, want it scoped to konflux and the image path", read)
 	}
 
@@ -956,6 +957,22 @@ func TestRobotBackingAccountNameFitsUsernameLimit(t *testing.T) {
 	for username := range h.store.users {
 		if strings.HasPrefix(username, robotUserPrefix) && len(username) > 64 {
 			t.Errorf("service account username %q exceeds the 64 character limit", username)
+		}
+	}
+}
+
+// An image's target does not reach an image nested under its name.
+func TestImageTargetScope(t *testing.T) {
+	re := regexp.MustCompile("^(?:" + imageTarget("org", "app", "id", "read", nil).PathPattern + ")$")
+
+	for path, want := range map[string]bool{
+		"app/manifests/latest": true,
+		"app/tags/list":        true,
+		"app/blobs/uploads/":   true,
+		"app/sub/manifests/v1": false,
+	} {
+		if got := re.MatchString(path); got != want {
+			t.Errorf("%s: match = %v, want %v", path, got, want)
 		}
 	}
 }

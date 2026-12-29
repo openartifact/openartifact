@@ -18,8 +18,8 @@ type poolDB struct {
 	*formattest.DB
 }
 
-func (d *poolDB) GetComponentByFilename(_ context.Context, _, filename string) (*models.Component, error) {
-	if filename != "hello_1.0_amd64.deb" {
+func (d *poolDB) GetComponentByPath(_ context.Context, _, path string) (*models.Component, error) {
+	if path != "pool/main/h/hello/hello_1.0_amd64.deb" {
 		return nil, nil
 	}
 
@@ -56,5 +56,23 @@ func TestPoolFileNotQuarantined(t *testing.T) {
 	w := formattest.Do(func(r chi.Router) { h.RegisterRepoRoutes(r) }, poolRequest())
 	if w.Code != http.StatusOK || w.Body.String() != "deb-bytes" {
 		t.Fatalf("status = %d body = %q", w.Code, w.Body.String())
+	}
+}
+
+// TestPoolFileServedAtItsPathOnly: the component, prefix and package of a pool
+// request are part of the file's name, not decoration.
+func TestPoolFileServedAtItsPathOnly(t *testing.T) {
+	db := &poolDB{DB: formattest.NewDB("deb")}
+	bs := formattest.NewBlobStore()
+	bs.Blobs["abc"] = []byte("deb-bytes")
+	h := NewHTTPHandler(formattest.NewLogger(t), db, bs)
+
+	for _, dir := range []string{"contrib/h/hello", "main/x/hello", "main/h/other"} {
+		req := formattest.Request(http.MethodGet, "/repos/myrepo/pool/"+dir+"/hello_1.0_amd64.deb", nil)
+
+		w := formattest.Do(func(r chi.Router) { h.RegisterRepoRoutes(r) }, req)
+		if w.Code != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want 404", dir, w.Code)
+		}
 	}
 }

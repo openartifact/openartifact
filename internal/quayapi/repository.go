@@ -233,6 +233,11 @@ func (c *call) createRepository() {
 	writeJSON(c.w, http.StatusCreated, repositoryView(org, q))
 }
 
+// imagePathSuffix follows an image name in the path pattern of its target: the
+// registry resources of that image, and not those of an image nested under its
+// name.
+const imagePathSuffix = `/(manifests|blobs|tags|referrers)(/.*)?`
+
 // imageTarget is the permission target that scopes a principal to one image of
 // the organization: the registry authorizes an image's manifests, tags and
 // blobs by their path below the image.
@@ -240,7 +245,7 @@ func imageTarget(orgName, image, id, role string, actions []string) models.Permi
 	return models.PermissionTarget{
 		Name:             "quay-" + id + "-" + role,
 		RepositoryFilter: regexp.QuoteMeta(orgName),
-		PathPattern:      regexp.QuoteMeta(image) + "/.*",
+		PathPattern:      regexp.QuoteMeta(image) + imagePathSuffix,
 		Actions:          actions,
 	}
 }

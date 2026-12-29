@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 
 	pkgdeb "github.com/M0Rf30/pkgformat/deb"
 
@@ -29,7 +30,7 @@ type HTTPStore interface {
 	quarantine.Checker
 	StreamPackagesStore
 	StreamReleaseStore
-	GetComponentByFilename(ctx context.Context, repoID string, filename string) (*models.Component, error)
+	GetComponentByPath(ctx context.Context, repoID string, path string) (*models.Component, error)
 	GetRepoMetadataByPath(ctx context.Context, repositoryID string, path string) (*models.RepoMetadata, error)
 	GetRepositoryByName(ctx context.Context, name string) (*models.Repository, error)
 }
@@ -209,6 +210,17 @@ func (h *HTTPHandler) handlePoolFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	segments := []string{vars["comp"], vars["prefix"], vars["pkg"]}
+	for i, seg := range segments {
+		if segments[i], err = url.PathUnescape(seg); err != nil || !pathseg.Name(segments[i]) {
+			http.NotFound(w, r)
+			return
+		}
+	}
+
+	// The whole pool path names the file: access rules are written on it.
+	poolPath := "pool/" + strings.Join(segments, "/") + "/" + filename
+
 	repoID, err := h.resolveRepoID(r.Context(), name)
 	if err != nil {
 		h.log.Warnw("failed to resolve repository", "name", name, "error", err)
@@ -217,9 +229,9 @@ func (h *HTTPHandler) handlePoolFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	comp, err := h.db.GetComponentByFilename(r.Context(), repoID, filename)
+	comp, err := h.db.GetComponentByPath(r.Context(), repoID, poolPath)
 	if err != nil {
-		h.log.Errorw("failed to look up component by filename", "filename", filename, "error", err)
+		h.log.Errorw("failed to look up component by path", "path", poolPath, "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 
 		return
@@ -230,7 +242,6 @@ func (h *HTTPHandler) handlePoolFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	poolPath := "pool/" + vars["comp"] + "/" + vars["prefix"] + "/" + vars["pkg"] + "/" + filename
 	if quarantine.Enforce(w, r, h.db, repoID, quarantine.PathKeys(comp.ID, poolPath, filename, r.URL.Path)...) {
 		return
 	}
