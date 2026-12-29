@@ -231,6 +231,9 @@ Newest first. Each version starts with **What you must do**; the text below it l
 - Stop expecting `vulnerabilities` from `oa vuln list --format json`. The command and the web UI already page.
 - Check the free space for temporary files if you run proxy repositories: OpenArtifact now downloads up to 32 files from upstreams at once instead of 16, and one repository can use 16 of them. Metadata has 32 places of its own.
 - Set `OPENARTIFACT_PROXY_MAX_CONCURRENT_FETCHES=16` to keep the old limit for files. Metadata then has 16 places too, and one repository can use 8 of each.
+- Reissue project tokens that stop working after the upgrade: tokens whose role is above what their creator holds today are revoked.
+- Expect an empty `line_hint` on secret findings stored before the upgrade; new ones only name the line. Scan again if you need it.
+- Before you rely on `openartifact rebuild --deep`, [sign the existing sidecars](../operations/rebuild-from-storage.md#signatures): it now skips unsigned objects that lost their metadata.
 
 ### 0.33.0
 

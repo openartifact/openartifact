@@ -357,7 +357,7 @@ curl -sS -X POST HOST/api/v1/repositories/REPO/secrets/scan -H 'Authorization: B
 | `GET …/secrets/scans/export[?flagged=true]`、`GET …/secrets/scans/{id}/export` | 仓库中全部(或已标记的)扫描、或单次扫描的发现项,格式为 [SARIF、CSV 或 JSON](#导出发现项sarifcsvjson);绝不含机密值 |
 | `POST …/secrets/scans/{id}/quarantine` | `{"quarantined":true\|false}`;作用于该扫描的 `artifact_id` |
 
-结果有 `scan_status`(`clean` 或 `flagged`)、`finding_count` 和 `findings`。发现项绝不含机密本身:`type`、`description`、`severity`、`redacted_value`(始终为 `****`:不含值的任何部分,也不含其长度)以及匹配位置附近的 `line_hint`,窗口中每个检测到的机密都已脱敏(相接或重叠的机密按一个 `****` 脱敏)。
+结果有 `scan_status`(`clean` 或 `flagged`)、`finding_count` 和 `findings`。发现项绝不含机密本身:`type`、`description`、`severity`、`redacted_value`(始终为 `****`:不含值的任何部分,也不含其长度)以及 `line_hint`,它只指出匹配起始的行号(`line 12`),不保留任何周围文本。早期版本存储的发现项,其 `line_hint` 为空。
 
 一段文本或一个元数据对象各自最多产出 1000 条发现项:匹配更多时,扫描器先尝试的规则(`aws_access_key`、`aws_secret_key`、`github_token` 等,按内置顺序;同一规则内按文本顺序取最前面的匹配)的发现项会被报告,其余的被丢弃,在提示里仍保持脱敏,服务端记录日志 `secret scan findings truncated`。修掉展示给你的机密,再次扫描就能看到其他的。扫描本身的耗时与文本大小成线性关系。
 

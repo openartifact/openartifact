@@ -37,6 +37,8 @@ type ciTestIssuer struct {
 	jwksHits      atomic.Int32
 	jwksURI       string
 	discoveryDown atomic.Bool
+	// jwksGate, when set, holds every key set response until it is closed.
+	jwksGate atomic.Pointer[chan struct{}]
 }
 
 // jwksLocation is the advertised jwks_uri: the issuer's own unless overridden.
@@ -84,6 +86,11 @@ func newCITestIssuerOnLoopback(t *testing.T) *ciTestIssuer {
 
 	mux.HandleFunc("/jwks", func(w http.ResponseWriter, _ *http.Request) {
 		iss.jwksHits.Add(1)
+
+		if gate := iss.jwksGate.Load(); gate != nil {
+			<-*gate
+		}
+
 		iss.mu.Lock()
 		defer iss.mu.Unlock()
 
@@ -651,6 +658,74 @@ func TestCIOIDCAuthenticate_UnreachableIssuerIsRemembered(t *testing.T) {
 
 	if _, err := rig.x.Authenticate(context.Background(), rig.token(t, nil), ""); err != nil {
 		t.Fatalf("after recovery: %v", err)
+	}
+}
+
+// A request that is gone before the issuer answers must not leave a remembered
+// failure behind for the callers after it.
+func TestCIOIDCAuthenticate_CancelledRequestDoesNotPoisonTheIssuer(t *testing.T) {
+	rig := newCITestRig(t, func(issuer string) []*models.OIDCTrustPolicy {
+		return []*models.OIDCTrustPolicy{ciPolicy(issuer, "p", repoIs("acme/*"))}
+	})
+
+	cancelled, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, _ = rig.x.Authenticate(cancelled, rig.token(t, nil), "")
+
+	if _, err := rig.x.Authenticate(context.Background(), rig.token(t, nil), ""); err != nil {
+		t.Fatalf("after a cancelled request: %v", err)
+	}
+}
+
+func TestCIOIDCAuthenticate_UnknownKeyIDDoesNotBlockKnownOnes(t *testing.T) {
+	rig := newCITestRig(t, func(issuer string) []*models.OIDCTrustPolicy {
+		return []*models.OIDCTrustPolicy{ciPolicy(issuer, "p", repoIs("acme/*"))}
+	})
+
+	if _, err := rig.x.Authenticate(context.Background(), rig.token(t, nil), ""); err != nil {
+		t.Fatalf("first token: %v", err)
+	}
+
+	gate := make(chan struct{})
+	rig.iss.jwksGate.Store(&gate)
+	rig.advance(ciJWKSMinRefetch + time.Second)
+
+	unknown := ciSign(t, rig.iss.key("k1"), "nobody", rig.iss.ciClaims(rig.clock()))
+	known := rig.token(t, nil)
+	slow := make(chan struct{})
+
+	go func() {
+		defer close(slow)
+
+		_, _ = rig.x.Authenticate(context.Background(), unknown, "")
+	}()
+
+	defer func() {
+		close(gate)
+		<-slow
+	}()
+
+	for deadline := time.Now().Add(5 * time.Second); rig.iss.jwksHits.Load() < 2; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the unknown key id triggered no fetch")
+		}
+	}
+
+	served := make(chan error, 1)
+
+	go func() {
+		_, err := rig.x.Authenticate(context.Background(), known, "")
+		served <- err
+	}()
+
+	select {
+	case err := <-served:
+		if err != nil {
+			t.Fatalf("known key id: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("a known key id waited for the fetch of an unknown one")
 	}
 }
 
