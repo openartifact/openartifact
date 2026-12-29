@@ -212,3 +212,24 @@ func TestMaliciousPackageIsCritical(t *testing.T) {
 		})
 	}
 }
+
+// A report from another tool is rated like one of the server's own.
+func TestMaliciousPackageFromOtherToolsIsCritical(t *testing.T) {
+	t.Parallel()
+
+	for format, doc := range map[string]string{
+		ExternalOA: `{"vulnerabilities":[{"id":"GHSA-aaaa-bbbb-cccc","aliases":["MAL-2025-1"],"severity":"LOW"}]}`,
+		ExternalSARIF: `{"version":"2.1.0","runs":[{"tool":{"driver":{"rules":[{"id":"MAL-2025-1"}]}},
+			"results":[{"ruleId":"MAL-2025-1","level":"warning","message":{"text":"x"}}]}]}`,
+	} {
+		vulns, err := ParseExternal(format, []byte(doc))
+		if err != nil || len(vulns) != 1 || vulns[0].Severity != "CRITICAL" {
+			t.Errorf("%s: %+v, %v, want one CRITICAL finding", format, vulns, err)
+		}
+	}
+
+	vulns, err := (&GrypeScanner{}).parseGrypeOutput([]byte(`{"matches":[{"vulnerability":{"id":"MAL-2025-1","severity":"Unknown"}}]}`))
+	if err != nil || len(vulns) != 1 || vulns[0].Severity != "CRITICAL" {
+		t.Errorf("grype: %+v, %v, want one CRITICAL finding", vulns, err)
+	}
+}

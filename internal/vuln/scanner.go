@@ -648,6 +648,7 @@ func (s *GrypeScanner) parseGrypeOutput(data []byte) ([]models.Vulnerability, er
 
 		// Map severity
 		vuln.Severity = mapScannerSeverity(match.Vulnerability.Severity, cvssScore)
+		rateMalicious(&vuln)
 
 		// Extract fixed version
 		if len(match.Vulnerability.Fix.Versions) > 0 {
