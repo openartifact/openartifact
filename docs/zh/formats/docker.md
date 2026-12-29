@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 5f19c3a2bee60ab851a8ffcf670d9eb9d87e78b512021df13e6161adc4f1134a -->
+<!-- English source sha256: 45bf8c80e8387bf8c05151d435fe1a834fbad6925e249438b745e3d23b8f25af -->
 
 # Docker / OCI
 
@@ -54,7 +54,7 @@ docker pull HOSTPORT/REPO:latest
 - 仓库令牌有效期 10 分钟，用服务端的 HMAC 密钥签名（`AUTH_HMAC_KEY`，未设置时会生成并在各副本间共享）。客户端会自行获取新令牌。
 - 仓库令牌只在 `/v2/` 下有效。它不是 `/api/` 或 `/repos/` 的凭据，也不能换来一个新令牌。
 - 未经质询主动发送的凭据，无论是以 Basic 还是以访问令牌的 Bearer 形式，在 `/v2/` 上仍然可用：`curl -u user:TOKEN`，以及不遵循质询的 kaniko 和 CI 工具。
-- 令牌服务只接受 `GET`。`scope` 被接受但忽略。`service` 不是 `openartifact` 时返回 `400`。
+- 令牌服务只接受 `GET`。containerd 和 BuildKit 会先尝试 OAuth2 的 `POST`，它返回 `404`，然后它们改用 `GET`。`scope` 被接受但忽略。`service` 不是 `openartifact` 时返回 `400`。
 - `GET /v2/_catalog` 需要已认证的客户端。匿名客户端得到 `401`，并带 `scope="registry:catalog:*"`。
 
 realm 是客户端所用来源上的绝对 URL，设置了 [`BASE_URL`](../getting-started/installation.md#公共-url-与-base_url) 时则是它上面的绝对 URL。反向代理必须连同 `Host` 头把 `/v2/token` 转发过去，或转发来自受信任代理的 `X-Forwarded-Host` 与 `X-Forwarded-Proto`，并且不得对它要求自己的登录。
@@ -336,6 +336,7 @@ curl -X POST HOST/api/v1/repositories/REPO/registry-gc \
 | `blobs_freed`， `bytes_freed` | 实际移除的存储对象；试运行时是忽略与其他仓库共享的上界 |
 | `failures` | 失败并已记录的存储删除；后续的清理会重试它们 |
 | `manifests_missing_body` | 请求体在存储中缺失的 manifest。它们的层未知，所以只要还有一个存在，就不会移除该仓库的任何 blob；服务端会用摘要逐条记录。删除这些 manifest 才能让垃圾回收再次释放 blob |
+| `manifests_skipped` | 已选中但没有删除的 manifest，因为它们在运行期间被再次推送或打上标签，或者与某个保留下来的 manifest（例如回收站中的）相关联。服务端会记录一条警告，下次运行会再次检查它们 |
 | `manifests`， `blobs` | 涉及的条目，各最多 1000 条，达到上限时设置 `truncated` |
 
 `409` 表示该仓库已有一个运行在进行中。`400` 表示该仓库不是 Docker 仓库。

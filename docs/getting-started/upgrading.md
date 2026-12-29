@@ -227,6 +227,7 @@ Newest first. Each version starts with **What you must do**; the text below it l
 **What you must do**
 
 - Page through `GET /api/v1/repositories/{name}/vuln/scans` in scripts and API clients that read it: it now returns 50 scans per page by default (`page`, `per_page` up to 100, `total`, `has_more`) instead of all of them, and leaves out each scan's `vulnerabilities` unless you pass `include_vulnerabilities=true`. The web UI and `oa vuln list` already page; `oa vuln list --format json` no longer includes `vulnerabilities`.
+- Check the free space for temporary files if you run proxy repositories: OpenArtifact now downloads up to 32 files from upstreams at once instead of 16, and one repository can use 16 of them. Metadata has 32 places of its own. Set `OPENARTIFACT_PROXY_MAX_CONCURRENT_FETCHES=16` to keep the old limit for files; one repository can then use 8.
 
 ### 0.33.0
 

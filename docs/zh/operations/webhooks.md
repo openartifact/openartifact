@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: eab6024c679a1bc3f1bd516d50b77e55c97d67912119ed96347d8ffc65d35a4b -->
+<!-- English source sha256: 5825c2c3f6fe45448fb1d0d84d3f48a392edc2808d58bff66f21079441513ab9 -->
 
 # Webhook
 
@@ -318,6 +318,8 @@ Slack 和 Discord 的入站 Webhook 会忽略这些标头。它们仍会照常�
 - 一次重试可以在计划时间之后最多 30 秒才开始。
 - 一次投递以 `success` 结束,或在尝试用尽后以 `failed` 结束。
 - `timeout_seconds` 限制单次尝试:默认 30,限定在 1 到 30。
+
+每个服务端实例同时最多发送 8 个投递,其中同一个 Webhook 最多 2 个。因此,单个缓慢或无响应的端点只会延迟它自己的投递。四个或更多 Webhook 同时变慢时,它们可能占满全部 8 个名额,其他 Webhook 也要等待。为缓慢的端点调低 `timeout_seconds` 可以缩短它的积压。
 
 投递是至少一次。投递先被存储,再被发送。如果服务端停止或其队列已满,该投递保持 `pending` 并稍后发送。如果某个实例在投递中途崩溃,另一个实例会在 2 分钟后再次发送它。有多个副本时,每个待处理投递由其中一个实例认领。请让接收端保持幂等。
 

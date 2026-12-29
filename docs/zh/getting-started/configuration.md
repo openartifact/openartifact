@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 6ca40511eb0d8d75439d13ff5dcdd65e3d82d3365a0f1a2b2905127377de6309 -->
+<!-- English source sha256: ab8363629aa8d11fc36fad11b8e834acc11a4541d608ada7c35714f45fb5897d -->
 
 # 配置
 
@@ -358,6 +358,7 @@ Dependency-Track 集成没有文件或环境变量设置:它在**设置 > Depend
 | `OPENARTIFACT_REPO_STATS_INTERVAL` | `workers.repoStatsInterval` | `15s` | 重算仓库列表的软件包数量、最新发布时间和安全计数(针对发生变化的仓库)的工作进程两轮之间的暂停时长。列表会滞后上传、删除和扫描大约这么长时间(存储的大小和配额始终是最新的)。必须为正数 |
 | `OPENARTIFACT_PROXY_DOCKER_DIGEST_TTL` | `workers.proxyDockerDigestTtl` | `720h` | Docker 代理在最后一次拉取后保留按摘要寻址的清单或 blob 多久;见下方说明 |
 | `OPENARTIFACT_PROXY_UPSTREAM_STALL_TIMEOUT` | `workers.proxyUpstreamStallTimeout` | `1m` | 代理上游响应在拉取失败前可以多久不传输任何数据;`0` 表示关闭 |
+| `OPENARTIFACT_PROXY_MAX_CONCURRENT_FETCHES` | `workers.proxyMaxConcurrentFetches` | `32` | 代理仓库同时可以从上游下载多少个文件;一个仓库最多使用其中一半,元数据另有同样数量的名额。必须为正数。见[上游故障](../repositories/hosted-proxy-group.md#上游故障与继续提供陈旧副本) |
 | `OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY` | `workers.proxyUpstreamEnvProxy` | `false` | `true` 时把代理仓库的上游拉取通过 `HTTP_PROXY`、`HTTPS_PROXY` 和 `NO_PROXY` 指定的正向代理发送。见[正向代理后的上游](../repositories/hosted-proxy-group.md#正向代理后面的上游) |
 | `OPENARTIFACT_PROXY_UPSTREAM_PROXY_HOSTS` | `workers.proxyUpstreamProxyHosts` | 空 | 上一项开启时,经正向代理发送的上游主机,逗号分隔(`repo.corp.example`、`*.pkgs.example`、`.cdn.example`);其他上游主机直接连接。为空则所有上游都经代理。上一项为 `false` 时忽略。见[只让部分上游经过代理](../repositories/hosted-proxy-group.md#只让部分上游经过代理) |
 | `OPENARTIFACT_PROXY_GO_SUMDB_HOSTS` | `workers.proxyGoSumdbHosts` | `sum.golang.org` | 逗号分隔的校验和数据库主机,Go 代理和组合仓库在 `/sumdb/<host>/` 下中转;其他任何主机都返回 `404`。为空则关闭该中转。见 [Go 模块](../formats/go.md#校验和数据库中转) |

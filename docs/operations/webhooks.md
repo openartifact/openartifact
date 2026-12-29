@@ -315,7 +315,7 @@ Retry behaviour:
 - A delivery ends as `success`, or as `failed` once its attempts are used up.
 - `timeout_seconds` limits one attempt: default 30, clamped to 1 to 30.
 
-Each server instance sends up to 8 deliveries at a time, and at most 2 of them to the same webhook. An endpoint that answers slowly or not at all therefore delays its own deliveries, not those of other webhooks. Lower `timeout_seconds` for a slow endpoint to shorten its backlog.
+Each server instance sends up to 8 deliveries at a time, and at most 2 of them to the same webhook. One slow or dead endpoint therefore delays only its own deliveries. When four or more webhooks are slow at once, they can take all 8 places, and the other webhooks wait too. Lower `timeout_seconds` for a slow endpoint to shorten its backlog.
 
 Delivery is at least once. A delivery is stored before it is sent. If the server stops or its queue is full, the delivery stays `pending` and is sent later. If an instance crashes mid-delivery, another instance sends it again after 2 minutes. With several replicas, each pending delivery is claimed by one of them. Make receivers idempotent.
 

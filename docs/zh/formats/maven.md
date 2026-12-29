@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: ba7e44d5c477f02d357ecb582d317a0190e404a3545c2e012567867d66181196 -->
+<!-- English source sha256: 43a19df1e4a89ad1e58b842cc57e9d80cb727aff06a0de066b74b423effb5270 -->
 
 # Maven
 
@@ -95,6 +95,7 @@ PUT /repos/maven/REPO/<group/path>/<artifactId>/<version>/<file>
 
 客户端按路径读取文件。`HEAD` 的应答与 `GET` 一样(同样的状态码、`ETag`、隔离规则和真实的 `Content-Length`),只是没有响应体。
 
+- 托管制品文件带 `Content-Length` 发送,所以中断的传输在客户端是错误,绝不会变成一个更短的文件。`Range` 返回 `206`;文件已变更时,`If-Range` 改为返回整个文件:恢复的下载会接着继续,而不是从头开始。
 - 校验和请求(`<file>.md5`、`.sha1`、`.sha256`、`.sha512`)返回 `<hash>  <filename>`,取自上传时存储的值。
 - 对 `<artifact>-<version>-SNAPSHOT[-<classifier>].<ext>`(或其校验和)的请求会解析到该 classifier 和扩展名最新的带时间戳构建。未知 classifier 返回 `404`。
 
