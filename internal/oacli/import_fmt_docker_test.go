@@ -408,7 +408,7 @@ func TestImportDockerResumesFromStateFile(t *testing.T) {
 	}
 
 	raw, err := os.ReadFile(state)
-	if err != nil || strings.Count(string(raw), "\n") != 3 {
+	if err != nil || strings.Count(string(raw), `"key":`) != 3 {
 		t.Fatalf("state file = %q, %v", raw, err)
 	}
 }

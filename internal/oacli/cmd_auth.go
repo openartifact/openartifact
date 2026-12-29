@@ -398,7 +398,7 @@ func authWhoami(client *Client, outFmt string) {
 
 	for _, k := range []string{"id", "username", "email", "full_name", "is_admin", "last_login_at"} {
 		if v, ok := result[k]; ok {
-			_, _ = fmt.Fprintf(w, "%s\t%v\n", k, v)
+			_, _ = fmt.Fprintf(w, "%s\t%s\n", k, cell(v))
 		}
 	}
 

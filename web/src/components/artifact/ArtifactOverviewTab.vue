@@ -46,7 +46,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <section aria-labelledby="artifact-props">
       <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 id="artifact-props" class="text-base font-semibold text-foreground">{{ t('artifact.props.title') }}</h2>
-        <AppButton v-if="ctx.caps.value.write && file" variant="ghost" size="sm" data-testid="props-edit" @click="editing = true">
+        <AppButton v-if="ctx.caps.value.write && file" variant="ghost" size="sm" data-testid="props-edit" :disabled="propsLoading || propsError !== ''" @click="editing = true">
           <PencilIcon class="h-4 w-4" aria-hidden="true" />{{ t('artifact.props.edit') }}
         </AppButton>
       </div>

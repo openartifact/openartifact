@@ -261,6 +261,7 @@ function onRepoChange(): void {
 async function saveOverride(key?: string): Promise<void> {
   if (saving.value || !repo.value) return
   saving.value = true
+  const seq = loadSeq
   try {
     const typed = key ?? (apiKey.value !== '' ? apiKey.value : undefined)
     const res = await saveRepoDependencyTrack(repo.value, {
@@ -275,7 +276,8 @@ async function saveOverride(key?: string): Promise<void> {
       name_pattern: form.name_pattern,
       version_pattern: form.version_pattern,
     })
-    applyRepo(res)
+    // Another repository may have been selected while saving: the form is its own then.
+    if (seq === loadSeq) applyRepo(res)
     toasts.success(t('adm.dt.overrideSaved'))
   } catch (err) {
     toasts.error(err instanceof Error ? err.message : t('adm.dt.overrideSaveFailed'))
@@ -304,10 +306,12 @@ async function runTest(): Promise<void> {
   testing.value = true
   testResult.value = null
   testError.value = ''
+  const seq = loadSeq
   try {
-    testResult.value = await testRepoDependencyTrack(repo.value)
+    const result = await testRepoDependencyTrack(repo.value)
+    if (seq === loadSeq) testResult.value = result
   } catch (err) {
-    testError.value = err instanceof Error ? err.message : t('adm.dt.testFailed')
+    if (seq === loadSeq) testError.value = err instanceof Error ? err.message : t('adm.dt.testFailed')
   } finally {
     testing.value = false
   }

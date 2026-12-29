@@ -190,6 +190,36 @@ describe('DependencyTrackPage', () => {
     setIntervalSpy.mockRestore()
   })
 
+  it('keeps a late save answer out of the form of the repository selected meanwhile', async () => {
+    const answer = fetchSpy.getMockImplementation()! as (i: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+    let release = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    fetchSpy.mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const p = new URL(String(input), 'http://localhost').pathname
+      if (p === '/api/v1/repositories') return json({ repositories: [{ name: 'main', format: 'npm' }, { name: 'other', format: 'npm' }], total: 2 })
+      if (p === '/api/v1/repositories/other/dependency-track') return json({ override: null, effective: EFFECTIVE })
+      if (p === '/api/v1/repositories/other/dependency-track/pushes') return json({ pushes: [] })
+      if (p === '/api/v1/repositories/main/dependency-track' && init?.method === 'PUT') {
+        await held
+        return json({ override: { enabled: true, base_url: 'https://main.example.com' }, effective: EFFECTIVE })
+      }
+      return answer(input, init)
+    }) as typeof fetch)
+
+    const w = mountPage()
+    await flushPromises()
+    await w.get('#dt-repo').setValue('main')
+    await flushPromises()
+    await w.get('#dt-ovr-url').element.closest('form')!.dispatchEvent(new Event('submit'))
+    await w.get('#dt-repo').setValue('other')
+    await flushPromises()
+    release()
+    await flushPromises()
+
+    expect((w.get('#dt-ovr-url').element as HTMLInputElement).value).toBe('')
+    w.unmount()
+  })
+
   it('saves a repository override with tri-state values', async () => {
     const w = mountPage()
     await flushPromises()

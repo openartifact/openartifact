@@ -587,6 +587,20 @@ describe('RepoSettings: a group whose members are not in the response', () => {
     expect(writes(calls)[0].body).toEqual({ member_repos: ['b', 'a', 'c'] })
   })
 
+  it('says the repository catalog failed to load, and offers the candidates after a retry', async () => {
+    let healthy = false
+    const ok = answer(() => members('a'))
+    serve((c) => (c.path === '/api/v1/repositories' && !healthy ? json({ error: 'boom' }, 500) : ok(c)))
+    const w = await mountSettings(unknown())
+    expect(w.find('[data-testid="catalog-failed"]').text()).toContain('boom')
+
+    healthy = true
+    await w.find('[data-testid="catalog-failed"] button').trigger('click')
+    await flushPromises()
+    expect(w.find('[data-testid="catalog-failed"]').exists()).toBe(false)
+    expect(w.findAll('[data-testid="members-available"] li')).toHaveLength(2)
+  })
+
   it('locks member editing with a retry while the list cannot be loaded, and unlocks after a successful retry', async () => {
     let healthy = false
     const calls = serve(answer(() => (healthy ? members('a') : json({ error: 'boom' }, 500))))

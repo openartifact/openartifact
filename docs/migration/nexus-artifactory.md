@@ -87,7 +87,7 @@ OpenArtifact hosts 29 formats; these 13 have no Nexus or Artifactory importer an
 | `--dry-run` | Print the plan and a summary; no repository is created and nothing is uploaded. The source and the destination are still read. |
 | `--create-repos` | Create missing destination repositories as **hosted** repositories of the matching format. Without it they must already exist. An existing destination must be hosted and of the same format as the source. |
 | `--concurrency N` | Parallel transfers (default `4`, minimum 1). |
-| `--state-file F` | Append-only resume file (JSON lines, mode `0600`). Completed assets are skipped on the next run when their source SHA-256 is unchanged. |
+| `--state-file F` | Append-only resume file (JSON lines, mode `0600`). Completed assets are skipped on the next run when their source SHA-256 is unchanged. The file records the source and destination servers, and a run against others refuses it; a file written by an earlier version is bound to the servers of the next run that writes. |
 | `--properties` | Properties to copy: comma-separated keys or `prefix*` patterns. Default `deb.*,rpm.*,build.name,build.number,vcs.*`; `none` disables. |
 | `--deb-distribution`, `--deb-component` | Fallback Debian placement, see [Debian placement](#debian-placement). |
 | `--artifactory-listing aql\|storage` | How Artifactory is enumerated. `aql` (default) uses one AQL query per 1000 files and carries creation time and properties; `storage` uses the storage API with extra calls per file. Artifactory OSS rejects AQL sorting, so the importer repeats the query unsorted there; the storage API is Pro-only. |

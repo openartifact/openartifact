@@ -470,7 +470,8 @@ func (r *importReport) logf(format string, args ...any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	_, _ = fmt.Fprintf(r.progress, format+"\n", args...)
+	// Names and server messages are part of most lines.
+	_, _ = fmt.Fprintln(r.progress, printable(fmt.Sprintf(format, args...)))
 }
 
 func (r *importReport) add(f func(*importReport)) {
@@ -552,7 +553,7 @@ func (r *importReport) print(w io.Writer) {
 	}
 
 	for _, f := range s.Failures {
-		_, _ = fmt.Fprintf(w, "    - %s/%s: %s\n", f.Repo, f.Path, f.Error)
+		_, _ = fmt.Fprintf(w, "    - %s/%s: %s\n", printable(f.Repo), printable(f.Path), printable(f.Error))
 	}
 }
 
@@ -585,9 +586,22 @@ type importer struct {
 }
 
 func newImporter(cfg importConfig, src importSource, tgt *importTarget, progress io.Writer) (*importer, error) {
-	st, err := openImportState(cfg.StateFile)
+	var target stateTarget
+	if cfg.StateFile != "" {
+		target = stateTarget{
+			Source:      strings.TrimRight(cfg.SourceURL.String(), "/"),
+			Destination: strings.TrimRight(tgt.c.baseURL, "/"),
+		}
+	}
+
+	st, err := openImportState(cfg.StateFile, target, cfg.DryRun)
 	if err != nil {
 		return nil, err
+	}
+
+	if st.adopted {
+		_, _ = fmt.Fprintf(progress, "state file %s named no servers; it is now bound to %s -> %s\n",
+			cfg.StateFile, target.Source, target.Destination)
 	}
 
 	im := &importer{

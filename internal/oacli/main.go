@@ -408,7 +408,8 @@ func printTable(items []map[string]any, headers, fields []string, outFmt string)
 }
 
 // cell renders a JSON value for a table: nil as "-", numbers without an
-// exponent, everything else with %v.
+// exponent, everything else with %v. Control characters, which the server's
+// strings may hold, never reach the terminal.
 func cell(v any) string {
 	switch t := v.(type) {
 	case nil:
@@ -416,7 +417,7 @@ func cell(v any) string {
 	case float64:
 		return strconv.FormatFloat(t, 'f', -1, 64)
 	default:
-		return fmt.Sprintf("%v", t)
+		return printable(fmt.Sprintf("%v", t))
 	}
 }
 

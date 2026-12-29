@@ -15,7 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <FormField :label="t('repos.settings.description')" id="rl-description">
         <textarea id="rl-description" v-model="form.description" rows="2" :class="INPUT_CLASS" />
       </FormField>
-      <RepoDefaultsRows v-model="form" mode="edit" :is-admin="session.isAdmin" :policy="null" :candidates="candidates" :hosted="hostedNames" :members-state="membersState" :catalog-ready="catalogReady" @retry-members="loadMembers" />
+      <RepoDefaultsRows v-model="form" mode="edit" :is-admin="session.isAdmin" :policy="null" :candidates="candidates" :hosted="hostedNames" :members-state="membersState" :catalog-ready="catalogReady" :catalog-error="catalogError" @retry-members="loadMembers" @retry-catalog="reloadCatalog" />
       <p v-if="saveError" role="alert" class="text-sm text-danger">{{ saveError }}</p>
       <div class="flex justify-end">
         <AppButton type="submit" :disabled="!dirty || !valid" :loading="saving">{{ saving ? t('common.saving') : t('common.save') }}</AppButton>
@@ -71,6 +71,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </template>
 
 <script setup lang="ts">
+import { useLoadable } from '../../composables/useLoadable'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppButton from '../AppButton.vue'
@@ -167,9 +168,15 @@ async function loadMembers(): Promise<void> {
   }
 }
 
-const others = ref<Repository[]>([])
-// A failed catalog stays not ready: an empty list from a failure must not clear the deploy target.
-const catalogReady = ref(props.repo.repo_type !== 'group')
+// Only a group picks members from the other repositories. A failed catalog stays not ready: an empty list
+// from a failure must not clear the deploy target.
+const {
+  data: others,
+  loading: catalogLoading,
+  error: catalogError,
+  reload: reloadCatalog,
+} = useLoadable<Repository[]>(async () => (props.repo.repo_type === 'group' ? listAllRepositories() : []), [])
+const catalogReady = computed(() => props.repo.repo_type !== 'group' || (!catalogLoading.value && !catalogError.value))
 const candidates = computed(() =>
   others.value.filter((r) => r.format === props.repo.format && r.repo_type !== 'group' && r.name !== props.repo.name).map((r) => r.name),
 )
@@ -192,17 +199,9 @@ async function loadUsage(): Promise<void> {
   }
 }
 
-onMounted(async () => {
+onMounted(() => {
   void loadUsage()
-  if (props.repo.repo_type === 'group') {
-    if (knownMembers.value === null) void loadMembers()
-    try {
-      others.value = await listAllRepositories()
-      catalogReady.value = true
-    } catch {
-      others.value = []
-    }
-  }
+  if (props.repo.repo_type === 'group' && knownMembers.value === null) void loadMembers()
 })
 
 async function save(): Promise<void> {
