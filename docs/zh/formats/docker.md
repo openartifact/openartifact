@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 45bf8c80e8387bf8c05151d435fe1a834fbad6925e249438b745e3d23b8f25af -->
+<!-- English source sha256: 080cb6755624c5e046455efac80801cefe2cd051a59f451c32f5f55a78c0ad79 -->
 
 # Docker / OCI
 
