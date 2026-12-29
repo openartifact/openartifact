@@ -295,11 +295,27 @@ func unlessMoved[T any](
 		case <-timer.C:
 		}
 
-		backend, _, found, err := s.db.GetBlobPlacement(ctx, id)
-		if err != nil || !found || backend == t.BackendID {
-			a := <-answers
+		// The lookup runs next to the read, so a slow database does not hold up
+		// an answer of t.
+		lookupCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
 
+		moved := make(chan bool, 1)
+
+		go func() {
+			backend, _, found, err := s.db.GetBlobPlacement(lookupCtx, id)
+			moved <- err == nil && found && backend != t.BackendID
+		}()
+
+		select {
+		case a := <-answers:
 			return a.v, a.err
+		case elsewhere := <-moved:
+			if !elsewhere {
+				a := <-answers
+
+				return a.v, a.err
+			}
 		}
 
 		s.forget(id)

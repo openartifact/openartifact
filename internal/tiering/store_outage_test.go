@@ -333,6 +333,67 @@ func TestStoreLeavesAHangingTierTheBlobMovedOff(t *testing.T) {
 	}
 }
 
+// blockedPlacementDB does not answer a placement query until its context ends.
+type blockedPlacementDB struct {
+	placementDB
+
+	asked, canceled chan struct{}
+}
+
+func (b blockedPlacementDB) GetBlobPlacement(ctx context.Context, _ string) (string, int64, bool, error) {
+	close(b.asked)
+	<-ctx.Done()
+	close(b.canceled)
+
+	return "", 0, false, ctx.Err()
+}
+
+// The answer of a slow tier does not wait for a database that is slower still.
+func TestStoreSlowTierAnswerDoesNotWaitForTheDatabase(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	data := []byte("slow tier, slower database")
+	sha := r.addBlob(data, 0)
+	hot := slowStore{r.hot, make(chan struct{}), make(chan struct{})}
+	db := blockedPlacementDB{r.db, make(chan struct{}), make(chan struct{})}
+
+	r.replaceTier("", func(c *Tier) { c.Store = hot })
+
+	r.store.db = db
+	r.store.patience = time.Millisecond
+	r.store.cachePut(sha, "")
+
+	go func() {
+		<-db.asked
+		close(hot.release)
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	rc, err := r.store.Get(ctx, sha)
+	if err != nil {
+		t.Fatalf("Get = %v", err)
+	}
+
+	defer func() { _ = rc.Close() }()
+
+	if ctx.Err() != nil {
+		t.Error("the read waited for the database")
+	}
+
+	select {
+	case <-db.canceled:
+	case <-ctx.Done():
+		t.Error("the placement query was not canceled")
+	}
+
+	if got, err := io.ReadAll(rc); err != nil || !bytes.Equal(got, data) {
+		t.Errorf("read %q, %v", got, err)
+	}
+}
+
 // A slow tier that still holds the blob is waited for.
 func TestStoreWaitsForASlowTierThatHoldsTheBlob(t *testing.T) {
 	t.Parallel()
