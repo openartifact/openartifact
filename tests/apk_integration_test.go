@@ -27,14 +27,14 @@ func apkTestPackage(repoID, branch, name, version string) *models.ApkPackage {
 		Name: name, Version: version, Checksum: "Q1abc=", DataHash: "00ff",
 		Description: "d", License: "MIT", BuildTime: 1700000000, InstalledSize: 4096,
 		Depends: []string{"so:libc.musl-x86_64.so.1"}, ProviderPriority: 10,
-		BlobKey: "apk/" + name + version, BlobSHA256: hex.EncodeToString(sum[:]), SizeBytes: 123,
+		BlobKey: hex.EncodeToString(sum[:]), BlobSHA256: hex.EncodeToString(sum[:]), SizeBytes: 123,
 	}
 }
 
 func requireApkRow(t *testing.T, got *models.ApkPackage) {
 	t.Helper()
 
-	if got.PkgArch != "noarch" || got.BlobKey != "apk/zlib1.3.1-r0" || got.SizeBytes != 123 || got.BlobSHA256 == "" ||
+	if got.PkgArch != "noarch" || got.BlobKey == "" || got.BlobKey != got.BlobSHA256 || got.SizeBytes != 123 ||
 		!slices.Equal(got.Depends, []string{"so:libc.musl-x86_64.so.1"}) || got.Provides == nil || got.ProviderPriority != 10 {
 		t.Errorf("unexpected package: %+v", got)
 	}
