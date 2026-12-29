@@ -73,23 +73,34 @@ LEFT JOIN public.proxy_cache_entries c ON c.id = s.cache_entry_id
 WHERE (f.id IS NOT NULL AND f.deleted_at IS NULL AND v.deleted_at IS NULL)
    OR (c.id IS NOT NULL AND c.status_code = 200 AND c.blob_key IS NOT NULL);
 
+-- The source whose pom stands for a package version in each repository that
+-- has it: of a snapshot the newest build.
+CREATE VIEW public.maven_pom_choices AS
+SELECT DISTINCT ON (s.dependent_name, s.dependent_version, s.repository_id)
+       s.dependent_name, s.dependent_version, s.repository_id, s.id, p.pom_sha256
+FROM public.maven_dependency_sources s
+JOIN public.package_dependency_sources p ON p.id = s.id
+LEFT JOIN public.maven_files m ON m.id = s.row_id
+WHERE s.model IS NOT NULL
+ORDER BY s.dependent_name, s.dependent_version, s.repository_id,
+         m.snapshot_timestamp DESC NULLS LAST, m.snapshot_build_number DESC NULLS LAST, s.cache_key DESC, s.id;
+
 -- The source whose pom stands for a package version: of the preferred
--- repository when it has one, and of a snapshot the newest build.
+-- repository when it has one, else of the first that has it.
 CREATE FUNCTION public.maven_pom_source(p_name text, p_version text, p_preferred uuid)
 RETURNS uuid
 LANGUAGE sql STABLE
 AS $$
-    SELECT s.id
-    FROM public.maven_dependency_sources s
-    LEFT JOIN public.maven_files m ON m.id = s.row_id
-    WHERE s.dependent_name = p_name AND s.dependent_version = p_version AND s.model IS NOT NULL
-    ORDER BY (s.repository_id = p_preferred) DESC, s.repository_id,
-             m.snapshot_timestamp DESC NULLS LAST, m.snapshot_build_number DESC NULLS LAST, s.cache_key DESC, s.id
+    SELECT c.id
+    FROM public.maven_pom_choices c
+    WHERE c.dependent_name = p_name AND c.dependent_version = p_version
+    ORDER BY (c.repository_id = p_preferred) DESC, c.repository_id
     LIMIT 1
 $$;
 
 -- Which poms stand for the "group:artifact:version" refs of a pom of the
 -- preferred repository; it changes when one is deleted, restored or replaced.
+-- MarkPackageDependencySourcesWithChangedRefs computes the same for every pom.
 CREATE FUNCTION public.maven_refs_state(p_refs text[], p_preferred uuid)
 RETURNS text
 LANGUAGE sql STABLE

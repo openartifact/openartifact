@@ -101,6 +101,10 @@ type PomDependenciesWorker struct {
 	// rebuilt is when this replica last rebuilt the chains; zero when they are
 	// due. Only the loop goroutine and RunOnce use it.
 	rebuilt time.Time
+	// refsChecked is when this replica last looked for parents and BOMs that
+	// disappeared or were replaced. Unlike rebuilt, new poms do not reset it:
+	// they are announced.
+	refsChecked time.Time
 }
 
 // NewPomDependenciesWorker creates the worker, which runs a pass at Start and
@@ -230,12 +234,14 @@ func (w *PomDependenciesWorker) settle(ctx context.Context, pass *PomDependencie
 		}
 	}
 
-	// Deleted poms announce nothing: what depends on them is looked for with
-	// the periodic rebuild.
-	if time.Since(w.rebuilt) >= pomPulledInInterval {
+	// Deleted poms announce nothing: what depends on them is looked for by a
+	// scan of its own.
+	if time.Since(w.refsChecked) >= pomPulledInInterval {
 		if _, err := w.db.MarkChangedPOMReferences(ctx); err != nil {
 			return fmt.Errorf("mark changed pom references: %w", err)
 		}
+
+		w.refsChecked = time.Now()
 	}
 
 	if err := w.resolve(ctx, pass); err != nil {

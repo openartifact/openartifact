@@ -688,13 +688,34 @@ func (q *Queries) MarkPackageDependencySourcesReferringTo(ctx context.Context, i
 }
 
 const markPackageDependencySourcesWithChangedRefs = `-- name: MarkPackageDependencySourcesWithChangedRefs :execrows
-UPDATE package_dependency_sources SET revision = revision + 1
-WHERE refs <> '{}' AND model IS NOT NULL AND revision = resolved_revision
-  AND refs_state <> maven_refs_state(refs, repository_id)
+WITH want AS (
+    SELECT p.id, p.repository_id, p.refs_state, ref,
+           split_part(ref, ':', 1) || ':' || split_part(ref, ':', 2) AS name, split_part(ref, ':', 3) AS version
+    FROM package_dependency_sources p
+    CROSS JOIN LATERAL unnest(p.refs) AS ref
+    WHERE p.model IS NOT NULL AND p.revision = p.resolved_revision
+), choices AS (
+    SELECT dependent_name, dependent_version, repository_id, id, pom_sha256 FROM maven_pom_choices
+), firsts AS (
+    SELECT DISTINCT ON (dependent_name, dependent_version) dependent_name, dependent_version, id, pom_sha256
+    FROM choices
+    ORDER BY dependent_name, dependent_version, repository_id
+), states AS (
+    SELECT w.id, w.refs_state,
+           md5(string_agg(w.ref || '=' || COALESCE(o.id::text || o.pom_sha256, f.id::text || f.pom_sha256, ''), ',' ORDER BY w.ref)) AS state
+    FROM want w
+    LEFT JOIN choices o ON o.dependent_name = w.name AND o.dependent_version = w.version AND o.repository_id = w.repository_id
+    LEFT JOIN firsts f ON f.dependent_name = w.name AND f.dependent_version = w.version
+    GROUP BY w.id, w.refs_state
+)
+UPDATE package_dependency_sources s SET revision = s.revision + 1
+FROM states
+WHERE s.id = states.id AND states.state <> states.refs_state AND s.revision = s.resolved_revision
 `
 
 // Marks the poms for which another pom, or none, now stands for one of their
-// parents or BOMs than at the last resolution, to be resolved again.
+// parents or BOMs than at the last resolution, to be resolved again. It computes
+// maven_refs_state for all of them at once: one call per pom is far slower.
 func (q *Queries) MarkPackageDependencySourcesWithChangedRefs(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, markPackageDependencySourcesWithChangedRefs)
 	if err != nil {

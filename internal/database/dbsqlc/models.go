@@ -730,6 +730,14 @@ type MavenFile struct {
 	Sha512              string  `db:"sha512" json:"sha512"`
 }
 
+type MavenPomChoice struct {
+	DependentName    string `db:"dependent_name" json:"dependent_name"`
+	DependentVersion string `db:"dependent_version" json:"dependent_version"`
+	RepositoryID     string `db:"repository_id" json:"repository_id"`
+	ID               string `db:"id" json:"id"`
+	PomSha256        string `db:"pom_sha256" json:"pom_sha256"`
+}
+
 type MavenPulledIn struct {
 	DependencyName   string   `db:"dependency_name" json:"dependency_name"`
 	Version          string   `db:"version" json:"version"`

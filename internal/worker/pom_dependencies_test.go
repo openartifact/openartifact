@@ -28,6 +28,9 @@ type pomDepsFake struct {
 	done     map[string][]models.PackageDependency // by file or cache entry id
 	sources  map[string]models.PackageDependencySource
 	hostedQs int
+
+	announce  int // newly read poms AnnouncePOMs reports once
+	refChecks int
 }
 
 func newPomDepsFake() *pomDepsFake {
@@ -83,11 +86,19 @@ func (f *pomDepsFake) ListCachedPOMsWithoutDependencies(_ context.Context, after
 	return out, nil
 }
 
-// The fake records no parents or BOMs, so there is nothing to resolve or to
-// announce.
-func (*pomDepsFake) AnnouncePOMs(context.Context, int) (int, error) { return 0, nil }
+// The fake records no parents or BOMs, so there is nothing to resolve.
+func (f *pomDepsFake) AnnouncePOMs(context.Context, int) (int, error) {
+	n := f.announce
+	f.announce = 0
 
-func (*pomDepsFake) MarkChangedPOMReferences(context.Context) (int64, error) { return 0, nil }
+	return n, nil
+}
+
+func (f *pomDepsFake) MarkChangedPOMReferences(context.Context) (int64, error) {
+	f.refChecks++
+
+	return 0, nil
+}
 
 func (*pomDepsFake) RebuildMavenPulledIn(context.Context) (bool, error) { return false, nil }
 
@@ -228,4 +239,32 @@ func TestPomDependenciesPassSkipsWhenAnotherReplicaHoldsTheLock(t *testing.T) {
 	if err != nil || !pass.Busy || pass.Recorded != 0 || db.hostedQs != 0 {
 		t.Fatalf("pass %+v err %v queries %d", pass, err, db.hostedQs)
 	}
+}
+
+// The scan for disappeared parents reads every pom, so newly read ones must not
+// bring it forward.
+func TestPomDependenciesChecksReferencesOncePerInterval(t *testing.T) {
+	db := newPomDepsFake()
+	w := newPomDepsWorker(t, db, formattest.NewBlobStore())
+
+	pass := func(want int) {
+		t.Helper()
+
+		db.announce = 1
+
+		if _, err := w.ResolveOnce(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+
+		if db.refChecks != want {
+			t.Fatalf("checked %d times, want %d", db.refChecks, want)
+		}
+	}
+
+	pass(1)
+	pass(1)
+
+	w.refsChecked = w.refsChecked.Add(-pomPulledInInterval)
+
+	pass(2)
 }
