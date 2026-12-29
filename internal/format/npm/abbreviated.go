@@ -5,6 +5,9 @@
 package npm
 
 import (
+	"encoding/json"
+	"strings"
+
 	"github.com/openartifact/openartifact/internal/database/models"
 )
 
@@ -42,9 +45,37 @@ func isAbbreviatedField(raw []byte) bool {
 	return abbreviatedFields[string(raw)]
 }
 
+// runsInstallScript reports whether scripts, the raw member of a stored
+// manifest, names a script npm runs when it installs the package.
+func runsInstallScript(scripts []byte) bool {
+	if !isObject(scripts) {
+		return false
+	}
+
+	it := newObjectIter(scripts)
+
+	for {
+		m, ok := it.next()
+		if !ok {
+			return false
+		}
+
+		if !keyIs(m.key, "preinstall") && !keyIs(m.key, "install") && !keyIs(m.key, "postinstall") {
+			continue
+		}
+
+		var script string
+		if json.Unmarshal(m.val, &script) == nil && strings.TrimSpace(script) != "" {
+			return true
+		}
+	}
+}
+
 // BuildAbbreviatedPackument renders the application/vnd.npm.install-v1+json
 // packument: {"_id","dist-tags","name","versions"} with each version reduced to
-// abbreviatedFields and its dist rewritten as in BuildPackument.
+// abbreviatedFields and its dist rewritten as in BuildPackument. The form drops
+// "scripts", so a version that has install scripts says so in hasInstallScript:
+// npm skips them without it, and npm publish does not send it.
 func BuildAbbreviatedPackument(
 	repoName, packageName string,
 	versions []*models.NPMVersion,
@@ -71,7 +102,7 @@ func BuildAbbreviatedPackument(
 		w.buf = appendJSONString(w.buf, v.Version)
 		w.buf = append(w.buf, ':')
 
-		if err := w.version(v, isAbbreviatedField); err != nil {
+		if err := w.version(v, true); err != nil {
 			return nil, err
 		}
 	}

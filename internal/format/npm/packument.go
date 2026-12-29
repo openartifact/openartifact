@@ -43,7 +43,7 @@ func BuildPackument(
 		w.buf = appendJSONString(w.buf, v.Version)
 		w.buf = append(w.buf, ':')
 
-		if err := w.version(v, nil); err != nil {
+		if err := w.version(v, false); err != nil {
 			return nil, err
 		}
 	}
@@ -121,7 +121,7 @@ func (w *packumentWriter) times(versions, all []*models.NPMVersion) {
 func BuildVersionManifest(repoName, packageName string, v *models.NPMVersion, origin string) ([]byte, error) {
 	w := newPackumentWriter(repoName, packageName, origin, len(v.ManifestJSON)+320)
 
-	if err := w.version(v, nil); err != nil {
+	if err := w.version(v, false); err != nil {
 		return nil, err
 	}
 

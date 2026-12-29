@@ -437,13 +437,14 @@ func (w *packumentWriter) tarballURL(filename string) {
 	w.buf = append(w.buf, '"')
 }
 
-// version appends one version's manifest with its dist rewritten. When keep is
-// non-nil only the members it accepts (plus dist) are emitted.
-func (w *packumentWriter) version(v *models.NPMVersion, keep func(key []byte) bool) error {
+// version appends one version's manifest with its dist rewritten. The
+// abbreviated form has only the members of isAbbreviatedField, plus
+// hasInstallScript when the dropped scripts call for it.
+func (w *packumentWriter) version(v *models.NPMVersion, abbreviated bool) error {
 	w.buf = append(w.buf, '{')
 	first := true
 
-	var stored []byte
+	var stored, scripts, declared []byte
 
 	it := newObjectIter(v.ManifestJSON)
 
@@ -458,8 +459,17 @@ func (w *packumentWriter) version(v *models.NPMVersion, keep func(key []byte) bo
 			continue
 		}
 
-		if keep != nil && !keep(m.key) {
-			continue
+		if abbreviated {
+			switch {
+			case keyIs(m.key, "scripts"):
+				scripts = m.val
+				continue
+			case keyIs(m.key, "hasInstallScript"):
+				declared = m.val
+				continue
+			case !isAbbreviatedField(m.key):
+				continue
+			}
 		}
 
 		w.rawMember(&first, m.key, m.val)
@@ -467,6 +477,14 @@ func (w *packumentWriter) version(v *models.NPMVersion, keep func(key []byte) bo
 
 	if it.err != nil {
 		return w.manifestError(v, it.err)
+	}
+
+	if runsInstallScript(scripts) {
+		declared = []byte("true")
+	}
+
+	if declared != nil {
+		w.rawMember(&first, []byte("hasInstallScript"), declared)
 	}
 
 	w.member(&first, "dist")
