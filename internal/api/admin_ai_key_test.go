@@ -282,3 +282,45 @@ func TestAdminAITestAndModelsUseEffectiveConfig(t *testing.T) {
 		})
 	}
 }
+
+// TestAdminAITestPatchedConfigUsesEnvKey: the masked key stands for the key in
+// force, which may come from the environment, for its own endpoint only.
+func TestAdminAITestPatchedConfigUsesEnvKey(t *testing.T) {
+	t.Setenv(netutil.EnvAllowPrivate, "true")
+
+	configured, other := newRecordingLLM(t), newRecordingLLM(t)
+
+	log, err := logger.New("error", "console", "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	db := &aiSettingsDB{settings: map[string]string{}}
+	env := ai.Settings{Enabled: true, Config: ai.Config{Provider: "custom", BaseURL: configured.srv.URL, APIKey: "sk-env"}}
+
+	r := chi.NewRouter()
+	NewAdminAIHandler(db, log, auth.NewEvaluator(db, log, false)).WithRuntime(nil, env).Register(r)
+
+	post := func(baseURL string) int {
+		body := `{"provider":"custom","base_url":"` + baseURL + `","api_key":"` + aiAPIKeyMask + `"}`
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "/api/v1/admin/ai/test", strings.NewReader(body))
+		req = req.WithContext(middleware.WithPrincipal(req.Context(), &auth.Principal{Username: "admin", IsLegacy: true}))
+
+		rw := httptest.NewRecorder()
+		r.ServeHTTP(rw, req)
+
+		return rw.Code
+	}
+
+	if code := post(configured.srv.URL); code != http.StatusOK {
+		t.Fatalf("configured endpoint: status = %d, want 200", code)
+	}
+
+	if got := configured.seen(); len(got) != 1 || got[0] != "Bearer sk-env" {
+		t.Errorf("configured endpoint got %q, want the env key", got)
+	}
+
+	if code := post(other.srv.URL); code != http.StatusBadRequest || len(other.seen()) != 0 {
+		t.Errorf("other endpoint: status = %d, calls = %d; want 400 and none", code, len(other.seen()))
+	}
+}

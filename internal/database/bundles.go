@@ -264,9 +264,15 @@ func (p *BundleStore) ArchiveReleaseBundle(
 	return n > 0, nil
 }
 
-func (p *BundleStore) DeleteReleaseBundle(ctx context.Context, id string) error {
-	_, err := p.db.ExecContext(ctx, `DELETE FROM release_bundles WHERE id=$1`, id)
-	return err
+// DeleteReleaseBundle deletes a draft bundle and reports whether it did: a
+// bundle that was sealed meanwhile, or is gone, is left alone.
+func (p *BundleStore) DeleteReleaseBundle(ctx context.Context, id string) (bool, error) {
+	n, err := p.q.DeleteReleaseBundle(ctx, id)
+	if err != nil {
+		return false, fmt.Errorf("delete release bundle: %w", err)
+	}
+
+	return n > 0, nil
 }
 
 func (p *BundleStore) ListReleaseBundles(

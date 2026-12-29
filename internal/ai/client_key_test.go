@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -93,5 +94,21 @@ func TestClientNeverSendsUndecryptableKey(t *testing.T) {
 				t.Errorf("requests were sent with Authorization %q", auth)
 			}
 		})
+	}
+}
+
+// TestListModelsReadsLargeLists: an aggregator's model list runs to hundreds of
+// kilobytes.
+func TestListModelsReadsLargeLists(t *testing.T) {
+	t.Setenv(netutil.EnvAllowPrivate, "true")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"id":"m","description":"` + strings.Repeat("x", 500<<10) + `"}]}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	models, err := NewClient(Config{Provider: "custom", BaseURL: srv.URL}).ListModels(context.Background())
+	if err != nil || len(models) != 1 {
+		t.Fatalf("ListModels = %v, %v", models, err)
 	}
 }

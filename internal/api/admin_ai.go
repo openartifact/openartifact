@@ -237,16 +237,16 @@ func (h *AdminAIHandler) patchedTestConfig(ctx context.Context, body *aiConfigPa
 		}
 	}
 
-	// A masked (or empty) key means "use the stored one", but only for the
-	// stored endpoint: testing another one with the stored key would hand that
-	// key to whatever the endpoint is.
+	// A masked (or empty) key means "use the one in force" (stored, or from
+	// env), but only for its endpoint: testing another one with that key would
+	// hand it to whatever the endpoint is.
 	if cfg.APIKey == aiAPIKeyMask || cfg.APIKey == "" {
-		stored, _ := h.db.GetSystemSetting(ctx, ai.SettingAPIKey)
+		cur := ai.LoadSettings(ctx, overlayStored{h.db}, h.envAI).Config
 
 		switch {
-		case h.sameEndpointAsStored(ctx, &cfg):
-			cfg.APIKey = stored
-		case stored != "" && (body.APIKey == nil || *body.APIKey == aiAPIKeyMask):
+		case ai.EffectiveBaseURL(cfg.Provider, cfg.BaseURL) == ai.EffectiveBaseURL(cur.Provider, cur.BaseURL):
+			cfg.APIKey = cur.APIKey
+		case cur.APIKey != "" && (body.APIKey == nil || *body.APIKey == aiAPIKeyMask):
 			return ai.Config{}, aiEndpointChangedMsg
 		default:
 			// An explicitly empty key tests a keyless endpoint.
@@ -255,6 +255,20 @@ func (h *AdminAIHandler) patchedTestConfig(ctx context.Context, body *aiConfigPa
 	}
 
 	return cfg, ""
+}
+
+// overlayStored makes ai.LoadSettings lay the stored values over env's even
+// before AI was ever switched on or off: that is what an admin testing a saved
+// but not yet enabled configuration means.
+type overlayStored struct{ ai.SettingReader }
+
+func (s overlayStored) GetSystemSetting(ctx context.Context, key string) (string, error) {
+	v, err := s.SettingReader.GetSystemSetting(ctx, key)
+	if key == ai.SettingEnabled && v == "" && err == nil {
+		v = "true"
+	}
+
+	return v, err //nolint:wrapcheck // passed through
 }
 
 // aiPatchErrorCode is the error code for a message of patchedTestConfig.
@@ -286,15 +300,6 @@ func (h *AdminAIHandler) keyWouldFollowEndpoint(ctx context.Context, p *aiConfig
 	}
 
 	return ai.EffectiveBaseURL(provider, baseURL) != ai.EffectiveBaseURL(cur.Provider, cur.BaseURL)
-}
-
-// sameEndpointAsStored reports whether cfg reaches the endpoint of the stored
-// provider and base URL.
-func (h *AdminAIHandler) sameEndpointAsStored(ctx context.Context, cfg *ai.Config) bool {
-	provider, _ := h.db.GetSystemSetting(ctx, ai.SettingProvider)
-	baseURL, _ := h.db.GetSystemSetting(ctx, ai.SettingBaseURL)
-
-	return ai.EffectiveBaseURL(cfg.Provider, cfg.BaseURL) == ai.EffectiveBaseURL(provider, baseURL)
 }
 
 // putConfigProblem returns the error code and message of a PUT body that must
