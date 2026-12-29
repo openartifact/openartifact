@@ -4,6 +4,7 @@
   "security.common.package": "패키지",
   "security.common.selectPackage": "패키지 선택",
   "security.common.noPackages": "이 저장소에는 패키지가 없습니다.",
+  "security.common.scanPageMismatch": "서버가 검사 목록의 {want}페이지 대신 {got}페이지를 반환했습니다.",
   "security.common.loadReposFailed": "저장소를 불러오지 못했습니다",
   "security.common.loadPackagesFailed": "패키지를 불러오지 못했습니다",
   "security.common.retry": "다시 시도",

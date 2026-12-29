@@ -891,6 +891,7 @@ type OsvMirrorState struct {
 	LastError          string     `db:"last_error" json:"last_error"`
 	RematchPending     bool       `db:"rematch_pending" json:"rematch_pending"`
 	RematchedAt        *time.Time `db:"rematched_at" json:"rematched_at"`
+	RatedRematchAt     *time.Time `db:"rated_rematch_at" json:"rated_rematch_at"`
 }
 
 // One logical package of a repository; identity is (repository_id, name_key)
@@ -1186,7 +1187,8 @@ type ProxyCacheEntry struct {
 	// User-Agent of the request that first filled the cache, truncated.
 	FilledUserAgent *string `db:"filled_user_agent" json:"filled_user_agent"`
 	// When the cached file was last served; refreshed at most once per throttle window, so it can lag by that window.
-	LastDownloadedAt *time.Time `db:"last_downloaded_at" json:"last_downloaded_at"`
+	LastDownloadedAt      *time.Time `db:"last_downloaded_at" json:"last_downloaded_at"`
+	UpstreamGoneExpiresAt *time.Time `db:"upstream_gone_expires_at" json:"upstream_gone_expires_at"`
 }
 
 type QuayNotification struct {

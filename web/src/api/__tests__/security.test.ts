@@ -38,6 +38,16 @@ function lastUrl(): string {
 }
 
 describe('security api', () => {
+  it('stops instead of walking on when the server answers another page', async () => {
+    let calls = 0
+    spy = spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      // A looping walker fails here instead of running until the test times out.
+      if (++calls > 5) throw new Error('walked on')
+      return json({ scans: [{ id: 's' }], page: 1, has_more: true })
+    })
+    await expect(listVulnScans('r')).rejects.toThrow('The server answered page 1 of the scan list instead of page 2.')
+  })
+
   it('lists scanner readiness from the repository-scoped endpoint', async () => {
     const osv = { name: 'osv', available: true, ready: true }
     spy = spyOn(globalThis, 'fetch').mockResolvedValue(json({ scanners: [osv] }))

@@ -74,6 +74,9 @@ type OSVMirrorState struct {
 	RematchPending bool
 	// RematchedAt is when the last completed re-match started; nil before the first.
 	RematchedAt *time.Time
+	// RatedRematchAt equals RematchedAt when that re-match rated MAL- advisories;
+	// a server too old to do so moves RematchedAt only.
+	RatedRematchAt *time.Time
 }
 
 // StoredPackage is a package version held by a repository (hosted rows or the

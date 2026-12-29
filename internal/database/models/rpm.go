@@ -198,6 +198,9 @@ type ProxyCacheEntry struct {
 	HitCount     int
 	LastHitAt    *time.Time
 	ExpiresAt    time.Time
+	// UpstreamGone: the upstream answered 404 while the file was still cached,
+	// so it is not a stale fallback once it expires.
+	UpstreamGone bool
 	// Upstream is what the entry was fetched from. A write whose Upstream is no
 	// longer the repository's is dropped. It is not stored, so it is empty on
 	// an entry read back.

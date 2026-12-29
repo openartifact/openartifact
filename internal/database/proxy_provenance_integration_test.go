@@ -221,3 +221,51 @@ func TestSecurityFindings_MetadataOnlyFilter(t *testing.T) {
 		t.Fatalf("metadata_only=false kept the POM-only finding or dropped others: %d of %d", len(withoutMeta.Findings), len(all.Findings))
 	}
 }
+
+// A file its upstream removed stays listed until it expires, and a fill since
+// the row was read, even of the same bytes, is not marked.
+func TestMarkProxyCacheEntryGone(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	repo := seedRepo(t, pg.GetDB(), "npm-gone", "npm")
+	ctx := context.Background()
+
+	putProxyEntry(t, pg, repo, "lib", nil)
+	seen := getProxyEntry(t, pg, repo, "lib")
+	time.Sleep(time.Millisecond)
+	putProxyEntry(t, pg, repo, "lib", nil) // refilled with the same bytes
+
+	mark := func(e *models.ProxyCacheEntry) *models.ProxyCacheEntry {
+		t.Helper()
+
+		if err := pg.MarkProxyCacheEntryGone(ctx, repo, "lib", e.BlobKey, e.ExpiresAt); err != nil {
+			t.Fatal(err)
+		}
+
+		return getProxyEntry(t, pg, repo, "lib")
+	}
+
+	current := mark(seen)
+	if current.UpstreamGone {
+		t.Fatal("a newer fill was marked")
+	}
+
+	if got := mark(current); !got.UpstreamGone || got.StatusCode != http.StatusOK {
+		t.Fatalf("marked entry = gone %t, status %d; want gone and still 200", got.UpstreamGone, got.StatusCode)
+	}
+
+	keys, err := pg.ListCachedProxyKeys(ctx, repo, "lib", 10)
+	if err != nil || len(keys) != 1 {
+		t.Fatalf("cached keys = %v, %v; want the marked file", keys, err)
+	}
+
+	// An older server, during a rolling upgrade, fills the row again with a
+	// statement that does not know the mark.
+	if _, err := pg.GetDB().ExecContext(ctx,
+		`UPDATE proxy_cache_entries SET expires_at = expires_at + interval '1 minute' WHERE repository_id = $1`, repo); err != nil {
+		t.Fatal(err)
+	}
+
+	if getProxyEntry(t, pg, repo, "lib").UpstreamGone {
+		t.Error("the mark applies to a later fill")
+	}
+}

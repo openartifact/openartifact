@@ -5,6 +5,7 @@
 package proxy
 
 import (
+	"context"
 	"fmt"
 	"io"
 	"net/http"
@@ -282,5 +283,79 @@ func TestFetchedAt(t *testing.T) {
 
 	if at := fetchedAt(&models.Repository{CacheTTLSeconds: 60}, entry); !at.IsZero() {
 		t.Errorf("fetched at %v with a shorter TTL, want the zero time", at)
+	}
+}
+
+// The packument the upstream removed lives out its TTL and is no fallback for a
+// later outage.
+func TestNPMProxy_RemovedPackumentIsNotServedStale(t *testing.T) {
+	f, up := releasingFixture(t)
+
+	decodeDoc(t, f.do(http.MethodGet, "lib"))
+	f.age("lib", 2*refreshInterval)
+	up.removed.Store(true)
+
+	if w := f.do(http.MethodGet, "lib/-/lib-9.9.9.tgz"); w.Code != http.StatusNotFound {
+		t.Fatalf("unknown tarball = %d, want 404", w.Code)
+	}
+
+	decodeDoc(t, f.do(http.MethodGet, "lib")) // still fresh
+
+	f.age("lib", 10*time.Minute) // past cache_ttl_seconds, within max_stale_seconds
+	up.down.Store(true)
+
+	if w := f.do(http.MethodGet, "lib"); w.Code == http.StatusOK {
+		t.Fatalf("packument removed upstream = %d, want an error", w.Code)
+	}
+}
+
+// deadlineStore counts the cache reads made without a deadline once armed.
+type deadlineStore struct {
+	ServiceStore
+
+	armed     atomic.Bool
+	unbounded atomic.Int32
+}
+
+func (d *deadlineStore) GetProxyCacheEntry(ctx context.Context, repoID, key string) (*models.ProxyCacheEntry, error) {
+	if _, ok := ctx.Deadline(); d.armed.Load() && !ok {
+		d.unbounded.Add(1)
+	}
+
+	return d.ServiceStore.GetProxyCacheEntry(ctx, repoID, key)
+}
+
+func TestNPMProxy_FailedRefreshReadsTheCacheWithADeadline(t *testing.T) {
+	f, up := releasingFixture(t)
+
+	decodeDoc(t, f.do(http.MethodGet, "lib"))
+	f.age("lib", 2*refreshInterval)
+
+	store := &deadlineStore{ServiceStore: f.svc.db}
+	f.svc.db = store
+	// Armed by the upstream request: the reads before it are the request's own.
+	up.onRequest.Store(func() { store.armed.Store(true) })
+	up.down.Store(true)
+
+	f.do(http.MethodGet, "lib/-/lib-9.9.9.tgz")
+
+	if !store.armed.Load() || store.unbounded.Load() != 0 {
+		t.Errorf("refreshed %t, cache reads without a deadline = %d, want 0", store.armed.Load(), store.unbounded.Load())
+	}
+}
+
+// A sweep reads the whole memo, so failures that keep it full do not each sweep.
+func TestRefreshMemoSweepsOncePerInterval(t *testing.T) {
+	m := &refreshMemo{failed: map[string]time.Time{}}
+	for i := range maxRefreshMemo {
+		m.failed[strconv.Itoa(i)] = time.Now()
+	}
+
+	m.fail("first")                                      // sweeps, nothing is old
+	m.failed["0"] = time.Now().Add(-2 * refreshInterval) // turns old just after
+	m.fail("second")
+
+	if m.failedAt("0").IsZero() {
+		t.Error("the memo was swept again within the interval")
 	}
 }

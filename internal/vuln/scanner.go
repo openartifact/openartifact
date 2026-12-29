@@ -173,9 +173,10 @@ type osvVulnerability struct {
 // convertOSV converts an OSV advisory that affects the package version to a
 // finding.
 func convertOSV(osvVuln osvVulnerability, osvEcosystem, name, version string) models.Vulnerability {
+	aliases := osv.Aliases(osvVuln.ID, osvVuln.Aliases, osvVuln.Upstream)
 	vuln := models.Vulnerability{
 		ID:          osvVuln.ID,
-		Aliases:     cleanAliases(osvVuln.ID, osv.Aliases(osvVuln.ID, osvVuln.Aliases, osvVuln.Upstream)),
+		Aliases:     cleanAliases(osvVuln.ID, aliases),
 		Summary:     osvVuln.Summary,
 		PublishedAt: osvVuln.Published,
 		References:  extractReferencesFromOSV(osvVuln.References),
@@ -183,7 +184,7 @@ func convertOSV(osvVuln osvVulnerability, osvEcosystem, name, version string) mo
 	}
 
 	vuln.Severity, vuln.CVSS = parseSeverityFromOSV(osvVuln.Severity, osvVuln.DatabaseSpecific.Severity)
-	rateMalicious(&vuln)
+	rateMalicious(&vuln, aliases)
 
 	vuln.FixedIn = extractFixedVersionFromOSV(osvVuln.Affected, osvEcosystem, name, version)
 
@@ -466,6 +467,7 @@ func (s *TrivyScanner) parseTrivyOutput(data []byte) ([]models.Vulnerability, er
 
 			// Map trivy severity to our format
 			vuln.Severity = mapScannerSeverity(tv.Severity, cvssScore)
+			rateMalicious(&vuln, nil)
 
 			vulns = append(vulns, vuln)
 		}
@@ -648,7 +650,7 @@ func (s *GrypeScanner) parseGrypeOutput(data []byte) ([]models.Vulnerability, er
 
 		// Map severity
 		vuln.Severity = mapScannerSeverity(match.Vulnerability.Severity, cvssScore)
-		rateMalicious(&vuln)
+		rateMalicious(&vuln, related)
 
 		// Extract fixed version
 		if len(match.Vulnerability.Fix.Versions) > 0 {
@@ -677,15 +679,13 @@ func mapEcosystem(ecosystem string) string {
 
 // rateMalicious makes the report of a malicious package critical. OSV publishes
 // these as MAL- advisories without a severity, which would leave the most
-// urgent finding out of every count and filter.
-func rateMalicious(v *models.Vulnerability) {
-	for _, id := range findingKeys(v) {
-		if strings.HasPrefix(id, "MAL-") {
-			// The score parseSeverityFromOSV gives a critical record without one.
-			v.Severity, v.CVSS = "CRITICAL", max(v.CVSS, 9.0)
-
-			return
-		}
+// urgent finding out of every count and filter. aliases is the list as the
+// source gave it, before cleanAliases cuts it: any length, so one linear pass.
+func rateMalicious(v *models.Vulnerability, aliases []string) {
+	malicious := func(id string) bool { return strings.HasPrefix(strings.TrimSpace(id), "MAL-") }
+	if malicious(v.ID) || slices.ContainsFunc(aliases, malicious) {
+		// The score parseSeverityFromOSV gives a critical record without one.
+		v.Severity, v.CVSS = "CRITICAL", max(v.CVSS, 9.0)
 	}
 }
 

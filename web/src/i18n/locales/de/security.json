@@ -4,6 +4,7 @@
   "security.common.package": "Paket",
   "security.common.selectPackage": "Paket auswählen",
   "security.common.noPackages": "Dieses Repository enthält keine Pakete.",
+  "security.common.scanPageMismatch": "Der Server hat Seite {got} der Scanliste statt Seite {want} geliefert.",
   "security.common.loadReposFailed": "Repositories konnten nicht geladen werden",
   "security.common.loadPackagesFailed": "Pakete konnten nicht geladen werden",
   "security.common.retry": "Erneut versuchen",

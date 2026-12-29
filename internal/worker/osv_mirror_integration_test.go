@@ -25,7 +25,6 @@ import (
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/osv"
 	"github.com/openartifact/openartifact/internal/vuln"
-	"github.com/openartifact/openartifact/migrations"
 )
 
 // osvFixtureServer serves the OSV export of one ecosystem, like the public
@@ -582,20 +581,14 @@ func TestOSVMirrorUpgradeRatesStoredMaliciousFindings(t *testing.T) {
 
 	run()
 
-	// What an older server stored, long enough ago that the version is no
-	// longer newer than the last re-match.
+	// An older server, still running during a rolling upgrade, completes the
+	// re-match without the rating: its statement knows nothing of
+	// rated_rematch_at. The version is not newer than that re-match.
 	exec(`UPDATE vuln_results SET critical_count = 0,
 		vulnerabilities = jsonb_set(vulnerabilities, '{0,severity}', '"UNKNOWN"')`)
-	exec(`UPDATE osv_mirror_state SET rematched_at = now() + interval '1 hour'`)
-
-	upgrade, err := migrations.FS.ReadFile("062_rematch_malicious_advisories.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	exec(string(upgrade))
+	exec(`UPDATE osv_mirror_state SET rematch_pending = false, rematched_at = now() + interval '1 hour'`)
 
 	if got := run(); got != 1 {
-		t.Fatalf("critical findings after the upgrade = %d, want 1", got)
+		t.Fatalf("critical findings after an older server re-matched = %d, want 1", got)
 	}
 }

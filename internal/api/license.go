@@ -238,7 +238,7 @@ func (h *LicenseHandler) handleListScans(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	page := queryIntParam(r, "page", 1, 1, 10000)
+	page := queryIntParam(r, "page", 1, 1, maxScanPage)
 	perPage := queryIntParam(r, "per_page", 50, 1, 100)
 
 	items, total, err := h.db.ListLicenseScanResultsPage(r.Context(), repo.ID, perPage, (page-1)*perPage)

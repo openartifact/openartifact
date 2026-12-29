@@ -4,6 +4,7 @@
   "security.common.package": "Пакет",
   "security.common.selectPackage": "Виберіть пакет",
   "security.common.noPackages": "У цьому репозиторії немає пакетів.",
+  "security.common.scanPageMismatch": "Сервер повернув сторінку {got} списку сканувань замість сторінки {want}.",
   "security.common.loadReposFailed": "Не вдалося завантажити репозиторії",
   "security.common.loadPackagesFailed": "Не вдалося завантажити пакети",
   "security.common.retry": "Повторити",
