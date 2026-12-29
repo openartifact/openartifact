@@ -47,6 +47,14 @@ describe('ProjectCleanupDefaults', () => {
     expect(wrapper.find('[data-testid="action-delete"]').exists()).toBe(false)
   })
 
+  it('shows the outcome of the last run', async () => {
+    const wrapper = mountTab(false, [{ ...POLICIES[0], last_run_at: '2026-01-02T00:00:00Z', last_run_deleted: 2, last_run_error: '1 of 3 selected rows could not be removed' }])
+    await flushPromises()
+    const row = wrapper.get('[data-testid="cleanup-row"]')
+    expect(row.text()).toContain('Removed: 2')
+    expect(row.get('[data-testid="cleanup-run-error"]').text()).toContain('1 of 3')
+  })
+
   it('shows both rules of a policy that combines a count with an age', async () => {
     const wrapper = mountTab(false, [{ ...POLICIES[0], keep_since_days: 1000 }])
     await flushPromises()

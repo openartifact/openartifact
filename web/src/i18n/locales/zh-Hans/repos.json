@@ -123,6 +123,7 @@
   "cleanup.col.rule": "规则",
   "cleanup.col.enabled": "已启用",
   "cleanup.col.lastRun": "上次运行",
+  "cleanup.lastRun.removed": "已移除：{n} 项",
   "cleanup.col.actions": "操作",
   "quota.none": "未配置配额",
   "quota.usage": "存储用量",

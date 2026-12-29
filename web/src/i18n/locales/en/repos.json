@@ -125,6 +125,7 @@
   "cleanup.col.rule": "Rule",
   "cleanup.col.enabled": "Enabled",
   "cleanup.col.lastRun": "Last run",
+  "cleanup.lastRun.removed": "Removed: {n}",
   "cleanup.col.actions": "Actions",
   "quota.none": "No quota configured",
   "quota.usage": "Storage usage",

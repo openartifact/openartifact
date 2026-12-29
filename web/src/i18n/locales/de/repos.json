@@ -125,6 +125,7 @@
   "cleanup.col.rule": "Regel",
   "cleanup.col.enabled": "Aktiviert",
   "cleanup.col.lastRun": "Letzter Lauf",
+  "cleanup.lastRun.removed": "Entfernt: {n}",
   "cleanup.col.actions": "Aktionen",
   "quota.none": "Kein Kontingent konfiguriert",
   "quota.usage": "Speichernutzung",

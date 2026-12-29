@@ -129,6 +129,7 @@
   "cleanup.col.rule": "Правило",
   "cleanup.col.enabled": "Увімкнено",
   "cleanup.col.lastRun": "Останній запуск",
+  "cleanup.lastRun.removed": "Видалено: {n}",
   "cleanup.col.actions": "Дії",
   "quota.none": "Квоту не налаштовано",
   "quota.usage": "Використання сховища",

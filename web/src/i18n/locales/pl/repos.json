@@ -129,6 +129,7 @@
   "cleanup.col.rule": "Reguła",
   "cleanup.col.enabled": "Włączona",
   "cleanup.col.lastRun": "Ostatnie uruchomienie",
+  "cleanup.lastRun.removed": "Usunięto: {n}",
   "cleanup.col.actions": "Akcje",
   "quota.none": "Nie skonfigurowano limitu",
   "quota.usage": "Użycie miejsca",

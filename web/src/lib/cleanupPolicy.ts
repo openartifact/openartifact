@@ -16,6 +16,8 @@ export interface ApiCleanupPolicy {
   keep_downloaded_since_days?: number | null
   name_pattern?: string | null
   last_run_at?: string | null
+  last_run_deleted?: number | null
+  last_run_error?: string | null
   created_at: string
 }
 
@@ -32,6 +34,9 @@ export interface CleanupPolicyView {
   name_pattern: string
   enabled: boolean
   last_run_at?: string
+  /** Versions the last run removed; it may have removed some and failed on others. */
+  last_run_deleted?: number
+  last_run_error?: string
   created_at: string
 }
 
@@ -60,6 +65,8 @@ export function cleanupPolicyFromApi(p: ApiCleanupPolicy): CleanupPolicyView {
     name_pattern: p.name_pattern ?? '',
     enabled: p.enabled,
     last_run_at: p.last_run_at ?? undefined,
+    last_run_deleted: p.last_run_deleted ?? undefined,
+    last_run_error: p.last_run_error || undefined,
     created_at: p.created_at,
   }
 }

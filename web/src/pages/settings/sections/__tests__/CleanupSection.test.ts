@@ -22,7 +22,7 @@ const REPOS = {
 const POLICIES: Record<string, unknown[]> = {
   'npm-a': [
     { id: 'p1', name: 'keep five', enabled: true, keep_last_n: 5, last_run_at: null, created_at: '2026-01-01T00:00:00Z' },
-    { id: 'p2', name: 'old stuff', enabled: false, keep_since_days: 30, created_at: '2026-01-01T00:00:00Z' },
+    { id: 'p2', name: 'old stuff', enabled: false, keep_since_days: 30, created_at: '2026-01-01T00:00:00Z', last_run_at: '2026-01-02T00:00:00Z', last_run_deleted: 2, last_run_error: '1 of 3 selected rows could not be removed' },
   ],
   'deb-b': [{ id: 'p3', name: 'debs', enabled: true, keep_last_n: 3, created_at: '2026-01-01T00:00:00Z' }],
 }
@@ -66,6 +66,15 @@ beforeEach(() => {
 afterEach(() => spy?.mockRestore())
 
 describe('CleanupSection', () => {
+  it('shows the outcome of the last run', async () => {
+    serve()
+    const w = await mountPage()
+    const row = w.findAll('tbody tr').find((r) => r.text().includes('old stuff'))!
+    expect(row.text()).toContain('Removed: 2')
+    expect(row.get('[data-testid="cleanup-run-error"]').text()).toContain('1 of 3')
+    expect(w.findAll('[data-testid="cleanup-run-error"]')).toHaveLength(1)
+  })
+
   it('gathers the policies of every hosted repository and skips proxies', async () => {
     serve()
     const w = await mountPage()

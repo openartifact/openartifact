@@ -47,7 +47,7 @@ Policies run on **every hosted format**: ansible, apk, cargo, composer, conan, c
 | `keep_downloaded_since_days` | int ≥ 1 | Keep every version with a file downloaded in the last N days. Only for the formats that [record downloads](#keeping-downloaded-versions); `400` elsewhere. |
 | `name_pattern` | regex | Optional Go regular expression matched (unanchored) against the package name; only matching packages are deleted. Empty matches all. |
 | `schedule_cron` | string | 5-field cron (`minute hour day-of-month month day-of-week`) or `@hourly`, `@daily`/`@midnight`, `@weekly`, `@monthly`, `@yearly`/`@annually`. Evaluated in **UTC**. Default (empty) `0 2 * * *`. An unparsable stored schedule falls back to a 24 h interval. |
-| `last_run_at`, `last_run_deleted`, `last_run_error` | read-only | Outcome of the last run. |
+| `last_run_at`, `last_run_deleted`, `last_run_error` | read-only | Outcome of the last run. A version that cannot be removed does not stop the others: both the number removed and `last_run_error` (how many selected rows stayed and why, in general terms) are set then. `last_run_error` never contains database or storage errors; the server log has them. The web UI shows them in the **Last run** column. |
 
 At least one of `keep_last_n`, `keep_since_days` or `keep_downloaded_since_days` is required; zero or negative values are rejected (they would select everything). Violations are `400 validation_failed`.
 
