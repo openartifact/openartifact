@@ -106,11 +106,13 @@ func (*pomDepsFake) ListStalePOMs(context.Context, string, int) ([]models.StaleP
 	return nil, nil
 }
 
-func (*pomDepsFake) GetMavenPOMModel(context.Context, string, string, string) ([]byte, string, error) {
-	return nil, "", nil
+func (*pomDepsFake) GetMavenPOMModel(context.Context, string, string, string) ([]byte, string, string, error) {
+	return nil, "", "", nil
 }
 
-func (*pomDepsFake) SaveResolvedPOM(context.Context, models.StalePOM, []string, bool, []models.PackageDependency) error {
+func (*pomDepsFake) SaveResolvedPOM(
+	context.Context, models.StalePOM, []string, map[string]string, bool, []models.PackageDependency,
+) error {
 	return nil
 }
 

@@ -946,7 +946,7 @@ type PackageDependencySource struct {
 	Model  []byte `db:"model" json:"model"`
 	// group:artifact:version of the parents and imported BOMs the resolution of this pom looks for, found or not.
 	Refs []string `db:"refs" json:"refs"`
-	// maven_refs_state of refs at the last resolution; it is redone when another pom is selected for one of them.
+	// Fingerprint of the poms the last resolution read for refs; it is redone when another pom is selected for one of them.
 	RefsState string `db:"refs_state" json:"refs_state"`
 	// Raised when the edges must be resolved again; resolved_revision is the one they were resolved at.
 	Revision         int64 `db:"revision" json:"revision"`

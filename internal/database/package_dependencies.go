@@ -220,28 +220,36 @@ func (p *PackageDependencyStore) ListStalePOMs(ctx context.Context, afterID stri
 }
 
 // GetMavenPOMModel returns the model and repository of the stored pom of a
-// package version, preferring the repository preferred; a nil model when no pom
-// of it is stored.
+// package version, preferring the repository preferred, and the fingerprint
+// SaveResolvedPOM takes; a nil model when no pom of it is stored.
 func (p *PackageDependencyStore) GetMavenPOMModel(
 	ctx context.Context, name, version, preferred string,
-) ([]byte, string, error) {
+) ([]byte, string, string, error) {
 	row, err := p.q.GetMavenPOMModel(ctx, dbsqlc.GetMavenPOMModelParams{Name: name, Version: version, PreferredRepository: preferred})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, "", nil
+		return nil, "", "", nil
 	}
 
 	if err != nil {
-		return nil, "", fmt.Errorf("get maven pom model: %w", err)
+		return nil, "", "", fmt.Errorf("get maven pom model: %w", err)
 	}
 
-	return row.Model, row.RepositoryID, nil
+	return row.Model, row.RepositoryID, row.Fingerprint, nil
 }
 
 // SaveResolvedPOM replaces the dependencies of a pom with those of its
 // resolution, unless the pom changed or was marked again since it was listed.
+// seen holds, by "group:artifact:version", the fingerprint of each pom the
+// resolution looked up, "" when there was none.
 func (p *PackageDependencyStore) SaveResolvedPOM(
-	ctx context.Context, pom models.StalePOM, refs []string, incomplete bool, deps []models.PackageDependency,
+	ctx context.Context, pom models.StalePOM, refs []string, seen map[string]string,
+	incomplete bool, deps []models.PackageDependency,
 ) error {
+	lookedUp, err := json.Marshal(seen)
+	if err != nil {
+		return fmt.Errorf("encode looked up poms: %w", err)
+	}
+
 	tx, err := p.pool.Begin(ctx)
 	if err != nil {
 		return fmt.Errorf("begin resolved pom write: %w", err)
@@ -252,7 +260,7 @@ func (p *PackageDependencyStore) SaveResolvedPOM(
 	q := p.q.WithTx(tx)
 
 	repoID, err := q.MarkPackageDependencySourceResolved(ctx, dbsqlc.MarkPackageDependencySourceResolvedParams{
-		ID: pom.ID, Revision: pom.Revision, Refs: refs, Incomplete: incomplete,
+		ID: pom.ID, Revision: pom.Revision, Refs: refs, Seen: lookedUp, Incomplete: incomplete,
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

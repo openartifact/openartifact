@@ -194,8 +194,9 @@ WHERE refs && ARRAY(
   AND model IS NOT NULL;
 
 -- Marks the poms for which another pom, or none, now stands for one of their
--- parents or BOMs than at the last resolution, to be resolved again. It computes
--- maven_refs_state for all of them at once: one call per pom is far slower.
+-- parents or BOMs than the last resolution read, to be resolved again. The state
+-- is computed as MarkPackageDependencySourceResolved records it, but for all poms
+-- at once: one lookup per pom is far slower.
 -- name: MarkPackageDependencySourcesWithChangedRefs :execrows
 WITH want AS (
     SELECT p.id, p.repository_id, p.refs_state, ref,
@@ -229,19 +230,31 @@ WHERE revision <> resolved_revision AND id > sqlc.arg(after_id)::uuid
 ORDER BY id
 LIMIT sqlc.arg(max_rows)::int;
 
--- The stored pom of a package version, as maven_pom_source picks it.
+-- The stored pom of a package version, as maven_pom_source picks it, and what
+-- identifies it in refs_state.
 -- name: GetMavenPOMModel :one
-SELECT repository_id, model
-FROM maven_dependency_sources
-WHERE id = maven_pom_source(sqlc.arg(name)::text, sqlc.arg(version)::text, sqlc.arg(preferred_repository)::uuid);
+SELECT s.repository_id, s.model, (p.id::text || p.pom_sha256)::text AS fingerprint
+FROM maven_dependency_sources s
+JOIN package_dependency_sources p ON p.id = s.id
+WHERE s.id = maven_pom_source(sqlc.arg(name)::text, sqlc.arg(version)::text, sqlc.arg(preferred_repository)::uuid);
 
 -- Records the resolution of a pom read at revision; no row when it changed since.
+-- seen maps each ref looked up to the pom it read ('' none), so that a parent
+-- deleted since is noticed; a ref that was not looked up gets the current one.
 -- name: MarkPackageDependencySourceResolved :one
-UPDATE package_dependency_sources
+UPDATE package_dependency_sources s
 SET resolved_revision = revision, refs = COALESCE(sqlc.arg(refs)::text[], '{}'),
-    refs_state = maven_refs_state(COALESCE(sqlc.arg(refs)::text[], '{}'), repository_id), incomplete = incomplete OR sqlc.arg(incomplete)::boolean
-WHERE id = sqlc.arg(id)::uuid AND revision = sqlc.arg(revision)::bigint
-RETURNING repository_id;
+    refs_state = (
+        SELECT COALESCE(md5(string_agg(r.ref || '=' || COALESCE(sqlc.arg(seen)::jsonb ->> r.ref, p.id::text || p.pom_sha256, ''), ',' ORDER BY r.ref)), '')
+        FROM unnest(COALESCE(sqlc.arg(refs)::text[], '{}')) AS r(ref)
+        LEFT JOIN package_dependency_sources p
+          ON (sqlc.arg(seen)::jsonb ->> r.ref) IS NULL
+         AND p.id = maven_pom_source(split_part(r.ref, ':', 1) || ':' || split_part(r.ref, ':', 2),
+                                     split_part(r.ref, ':', 3), s.repository_id)
+    ),
+    incomplete = s.incomplete OR sqlc.arg(incomplete)::boolean
+WHERE s.id = sqlc.arg(id)::uuid AND s.revision = sqlc.arg(revision)::bigint
+RETURNING s.repository_id;
 
 -- name: ClearMavenPulledInBuild :exec
 DELETE FROM maven_pulled_in_build;

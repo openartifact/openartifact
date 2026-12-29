@@ -37,8 +37,9 @@ type Store interface {
 
 // ResolveStore is the part of the database Resolve needs.
 type ResolveStore interface {
-	GetMavenPOMModel(ctx context.Context, name, version, preferred string) (model []byte, repositoryID string, err error)
-	SaveResolvedPOM(ctx context.Context, pom models.StalePOM, refs []string, incomplete bool, deps []models.PackageDependency) error
+	GetMavenPOMModel(ctx context.Context, name, version, preferred string) (model []byte, repositoryID, fingerprint string, err error)
+	SaveResolvedPOM(ctx context.Context, pom models.StalePOM, refs []string, seen map[string]string,
+		incomplete bool, deps []models.PackageDependency) error
 }
 
 // failureReader remembers the first error of the reader other than its end, to
@@ -110,10 +111,17 @@ func Resolve(ctx context.Context, db ResolveStore, pom models.StalePOM) error {
 		return fmt.Errorf("decode pom model: %w", err)
 	}
 
+	seen := map[string]string{}
 	lookup := func(group, artifact, version string) (*pkgdeps.POMModel, string, error) {
-		raw, repoID, err := db.GetMavenPOMModel(ctx, group+":"+artifact, version, pom.RepositoryID)
-		if err != nil || raw == nil {
+		raw, repoID, fingerprint, err := db.GetMavenPOMModel(ctx, group+":"+artifact, version, pom.RepositoryID)
+		if err != nil {
 			return nil, "", err //nolint:wrapcheck // ResolvePOM wraps it
+		}
+
+		seen[group+":"+artifact+":"+version] = fingerprint
+
+		if raw == nil {
+			return nil, "", nil
 		}
 
 		var found pkgdeps.POMModel
@@ -140,7 +148,7 @@ func Resolve(ctx context.Context, db ResolveStore, pom models.StalePOM) error {
 
 	deps, cut := dependencies(res.Deps, own.Deps)
 
-	if err := db.SaveResolvedPOM(ctx, pom, res.Refs, incomplete || cut, deps); err != nil {
+	if err := db.SaveResolvedPOM(ctx, pom, res.Refs, seen, incomplete || cut, deps); err != nil {
 		return fmt.Errorf("save resolved pom: %w", err)
 	}
 

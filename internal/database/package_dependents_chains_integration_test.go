@@ -515,6 +515,59 @@ func TestMavenChainsFollowDeletedParents(t *testing.T) {
 	}
 }
 
+// lateDelete deletes the parent between its lookup and the save.
+type lateDelete struct {
+	*PostgresDB
+
+	before func()
+}
+
+func (s lateDelete) SaveResolvedPOM(
+	ctx context.Context, p models.StalePOM, refs []string, seen map[string]string,
+	incomplete bool, deps []models.PackageDependency,
+) error {
+	s.before()
+
+	return s.PostgresDB.SaveResolvedPOM(ctx, p, refs, seen, incomplete, deps)
+}
+
+func TestMavenChainsNoticeAParentDeletedWhileResolving(t *testing.T) {
+	ctx := context.Background()
+	f := newChainsFixture(t)
+	f.add(t, f.apps, "com.acme:parent:1", "", "<properties><cc.version>2.0</cc.version></properties>")
+	f.add(t, f.apps, "com.acme:app:1.0", "com.acme:parent:1", deps(dep(ccName, "${cc.version}", "")))
+
+	if _, err := f.pg.AnnouncePOMs(ctx, 100); err != nil {
+		t.Fatal(err)
+	}
+
+	stale, err := f.pg.ListStalePOMs(ctx, "", 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	store := lateDelete{f.pg, func() {
+		mustExec(t, f.pg.GetDB(), `UPDATE package_files SET deleted_at = now() WHERE path LIKE 'com/acme/parent/%'`)
+	}}
+
+	for _, p := range stale {
+		if err := pomdeps.Resolve(ctx, store, p); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if n, err := f.pg.MarkChangedPOMReferences(ctx); err != nil || n != 1 {
+		t.Fatalf("marked %d, %v", n, err)
+	}
+
+	f.settle(t)
+
+	want := []string{"apps:com.acme:app@1.0 "}
+	if got := f.direct(t, f.all(), ccName, ""); !slices.Equal(got, want) {
+		t.Fatalf("resolved %v, want %v", got, want)
+	}
+}
+
 // Of the builds of a snapshot, the newest is the parent.
 func TestMavenPOMModelOfASnapshotIsTheNewestBuild(t *testing.T) {
 	ctx := context.Background()
@@ -556,7 +609,7 @@ func TestMavenPOMModelOfASnapshotIsTheNewestBuild(t *testing.T) {
 
 	// Deleting the newest build leaves the one before it as the parent.
 	for _, want := range []string{"20260102.000000", "20260101.000000"} {
-		model, _, err := f.pg.GetMavenPOMModel(ctx, "g:parent", "1-SNAPSHOT", f.apps)
+		model, _, _, err := f.pg.GetMavenPOMModel(ctx, "g:parent", "1-SNAPSHOT", f.apps)
 		if err != nil || !strings.Contains(string(model), want) {
 			t.Fatalf("model %s %v, want %s", model, err, want)
 		}

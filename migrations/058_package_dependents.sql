@@ -26,7 +26,7 @@ ALTER TABLE public.package_dependency_sources
 
 COMMENT ON COLUMN public.package_dependency_sources.parser IS 'Version of the pom reader that wrote the row; a row of an older version is read again.';
 COMMENT ON COLUMN public.package_dependency_sources.refs IS 'group:artifact:version of the parents and imported BOMs the resolution of this pom looks for, found or not.';
-COMMENT ON COLUMN public.package_dependency_sources.refs_state IS 'maven_refs_state of refs at the last resolution; it is redone when another pom is selected for one of them.';
+COMMENT ON COLUMN public.package_dependency_sources.refs_state IS 'Fingerprint of the poms the last resolution read for refs; it is redone when another pom is selected for one of them.';
 COMMENT ON COLUMN public.package_dependency_sources.revision IS 'Raised when the edges must be resolved again; resolved_revision is the one they were resolved at.';
 COMMENT ON COLUMN public.package_dependency_sources.announced IS 'False until the poms that refer to this one (refs) were marked to be resolved again.';
 
@@ -96,20 +96,6 @@ AS $$
     WHERE c.dependent_name = p_name AND c.dependent_version = p_version
     ORDER BY (c.repository_id = p_preferred) DESC, c.repository_id
     LIMIT 1
-$$;
-
--- Which poms stand for the "group:artifact:version" refs of a pom of the
--- preferred repository; it changes when one is deleted, restored or replaced.
--- MarkPackageDependencySourcesWithChangedRefs computes the same for every pom.
-CREATE FUNCTION public.maven_refs_state(p_refs text[], p_preferred uuid)
-RETURNS text
-LANGUAGE sql STABLE
-AS $$
-    SELECT COALESCE(md5(string_agg(ref || '=' || COALESCE(p.id::text || p.pom_sha256, ''), ',' ORDER BY ref)), '')
-    FROM unnest(p_refs) AS ref
-    LEFT JOIN public.package_dependency_sources p
-      ON p.id = public.maven_pom_source(split_part(ref, ':', 1) || ':' || split_part(ref, ':', 2),
-                                        split_part(ref, ':', 3), p_preferred)
 $$;
 
 -- What the poms of hosted repositories pull in: one row per package version

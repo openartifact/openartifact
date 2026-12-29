@@ -105,9 +105,10 @@ func (q *Queries) ExpandMavenPulledInBuild(ctx context.Context, arg ExpandMavenP
 }
 
 const getMavenPOMModel = `-- name: GetMavenPOMModel :one
-SELECT repository_id, model
-FROM maven_dependency_sources
-WHERE id = maven_pom_source($1::text, $2::text, $3::uuid)
+SELECT s.repository_id, s.model, (p.id::text || p.pom_sha256)::text AS fingerprint
+FROM maven_dependency_sources s
+JOIN package_dependency_sources p ON p.id = s.id
+WHERE s.id = maven_pom_source($1::text, $2::text, $3::uuid)
 `
 
 type GetMavenPOMModelParams struct {
@@ -119,13 +120,15 @@ type GetMavenPOMModelParams struct {
 type GetMavenPOMModelRow struct {
 	RepositoryID string `db:"repository_id" json:"repository_id"`
 	Model        []byte `db:"model" json:"model"`
+	Fingerprint  string `db:"fingerprint" json:"fingerprint"`
 }
 
-// The stored pom of a package version, as maven_pom_source picks it.
+// The stored pom of a package version, as maven_pom_source picks it, and what
+// identifies it in refs_state.
 func (q *Queries) GetMavenPOMModel(ctx context.Context, arg GetMavenPOMModelParams) (GetMavenPOMModelRow, error) {
 	row := q.db.QueryRow(ctx, getMavenPOMModel, arg.Name, arg.Version, arg.PreferredRepository)
 	var i GetMavenPOMModelRow
-	err := row.Scan(&i.RepositoryID, &i.Model)
+	err := row.Scan(&i.RepositoryID, &i.Model, &i.Fingerprint)
 	return i, err
 }
 
@@ -647,24 +650,36 @@ func (q *Queries) ListUnannouncedPackageDependencySources(ctx context.Context, m
 }
 
 const markPackageDependencySourceResolved = `-- name: MarkPackageDependencySourceResolved :one
-UPDATE package_dependency_sources
+UPDATE package_dependency_sources s
 SET resolved_revision = revision, refs = COALESCE($1::text[], '{}'),
-    refs_state = maven_refs_state(COALESCE($1::text[], '{}'), repository_id), incomplete = incomplete OR $2::boolean
-WHERE id = $3::uuid AND revision = $4::bigint
-RETURNING repository_id
+    refs_state = (
+        SELECT COALESCE(md5(string_agg(r.ref || '=' || COALESCE($2::jsonb ->> r.ref, p.id::text || p.pom_sha256, ''), ',' ORDER BY r.ref)), '')
+        FROM unnest(COALESCE($1::text[], '{}')) AS r(ref)
+        LEFT JOIN package_dependency_sources p
+          ON ($2::jsonb ->> r.ref) IS NULL
+         AND p.id = maven_pom_source(split_part(r.ref, ':', 1) || ':' || split_part(r.ref, ':', 2),
+                                     split_part(r.ref, ':', 3), s.repository_id)
+    ),
+    incomplete = s.incomplete OR $3::boolean
+WHERE s.id = $4::uuid AND s.revision = $5::bigint
+RETURNING s.repository_id
 `
 
 type MarkPackageDependencySourceResolvedParams struct {
-	Refs       []string `db:"refs" json:"refs"`
-	Incomplete bool     `db:"incomplete" json:"incomplete"`
-	ID         string   `db:"id" json:"id"`
-	Revision   int64    `db:"revision" json:"revision"`
+	Refs       []string        `db:"refs" json:"refs"`
+	Seen       json.RawMessage `db:"seen" json:"seen"`
+	Incomplete bool            `db:"incomplete" json:"incomplete"`
+	ID         string          `db:"id" json:"id"`
+	Revision   int64           `db:"revision" json:"revision"`
 }
 
 // Records the resolution of a pom read at revision; no row when it changed since.
+// seen maps each ref looked up to the pom it read (” none), so that a parent
+// deleted since is noticed; a ref that was not looked up gets the current one.
 func (q *Queries) MarkPackageDependencySourceResolved(ctx context.Context, arg MarkPackageDependencySourceResolvedParams) (string, error) {
 	row := q.db.QueryRow(ctx, markPackageDependencySourceResolved,
 		arg.Refs,
+		arg.Seen,
 		arg.Incomplete,
 		arg.ID,
 		arg.Revision,
@@ -714,8 +729,9 @@ WHERE s.id = states.id AND states.state <> states.refs_state AND s.revision = s.
 `
 
 // Marks the poms for which another pom, or none, now stands for one of their
-// parents or BOMs than at the last resolution, to be resolved again. It computes
-// maven_refs_state for all of them at once: one call per pom is far slower.
+// parents or BOMs than the last resolution read, to be resolved again. The state
+// is computed as MarkPackageDependencySourceResolved records it, but for all poms
+// at once: one lookup per pom is far slower.
 func (q *Queries) MarkPackageDependencySourcesWithChangedRefs(ctx context.Context) (int64, error) {
 	result, err := q.db.Exec(ctx, markPackageDependencySourcesWithChangedRefs)
 	if err != nil {
