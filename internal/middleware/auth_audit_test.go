@@ -256,14 +256,14 @@ func TestRouteToActionAuthEvents(t *testing.T) {
 		method, route, want string
 	}{
 		{"POST", "/api/v1/auth/change-password", "auth.password_changed"},
-		{"POST", "/api/v1/auth/tokens", "auth.token_created"},
-		{"POST", "/api/v1/users/{id}/tokens", "auth.token_created"},
-		{"DELETE", "/api/v1/auth/tokens/{id}", "auth.token_revoked"},
-		{"DELETE", "/api/v1/users/{id}/tokens/{tokenId}", "auth.token_revoked"},
-		// Recorded by the handlers, which know the repository and only record successes.
+		// Recorded by the handlers, which know the target and only record successes.
+		{"POST", "/api/v1/auth/tokens", ""},
+		{"POST", "/api/v1/users/{id}/tokens", ""},
+		{"DELETE", "/api/v1/auth/tokens/{id}", ""},
+		{"DELETE", "/api/v1/users/{id}/tokens/{tokenId}", ""},
 		{"POST", "/api/v1/repositories", ""},
 		{"PUT", "/repos/{name}", ""},
-		{"DELETE", "/api/v1/repository/{name}", "repository.deleted"},
+		{"DELETE", "/api/v1/repository/{name}", ""},
 		// The trash handlers audit restore/purge themselves (internal/trash).
 		{"POST", "/api/v1/trash/{kind}/{id}/restore", ""},
 		{"DELETE", "/api/v1/trash/{kind}/{id}", ""},

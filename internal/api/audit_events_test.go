@@ -7,6 +7,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -232,4 +233,139 @@ func TestBackupRestoreIsAudited(t *testing.T) {
 	}
 
 	wantMessage(t, wantAudit(t, rows(), audit.ActionBackupRestoreStarted)[0], "nightly.tar.gz", "started")
+}
+
+func wantTarget(t *testing.T, row *models.AuditLog, kind, id string) {
+	t.Helper()
+
+	if row.ResourceType == nil || *row.ResourceType != kind || row.ResourceID == nil || *row.ResourceID != id {
+		t.Errorf("%s target = %v %v, want %s %s", row.Action, row.ResourceType, row.ResourceID, kind, id)
+	}
+}
+
+// userTokenDB is a token store that knows the owner of the tokens and stores
+// what is created.
+type userTokenDB struct {
+	revokeTokenDB
+}
+
+func (*userTokenDB) GetUserByID(_ context.Context, id string) (*models.User, error) {
+	return &models.User{ID: id, Username: "jane"}, nil
+}
+
+func (*userTokenDB) CreateToken(_ context.Context, tok *models.Token) (*models.Token, error) {
+	tok.ID = "tok-1"
+	return tok, nil
+}
+
+// Creating and revoking a token, by its owner or an administrator, names the
+// token and its owner in the audit log and never the secret.
+func TestTokenChangesAreAudited(t *testing.T) {
+	const (
+		owner   = "6f1c2f0e-3b52-4c1e-9a8e-0a7d5d3e2b11"
+		tokenID = "0b5f4a60-5d0a-4a9c-8f1e-3a1f2b9c7d11"
+	)
+
+	log := newFixTestLogger(t)
+	db := &userTokenDB{}
+	ev := auth.NewEvaluator(db, log, false)
+	admin := NewAdminTokensHandler(db, log, ev).Register
+	uid := owner
+
+	self := func(r chi.Router) {
+		r.Use(func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				p := &auth.Principal{UserID: &uid, Username: "jane", IsLegacy: true}
+				next.ServeHTTP(w, r.WithContext(middleware.WithPrincipal(r.Context(), p)))
+			})
+		})
+		NewSelfTokensHandler(db, log, ev).Register(r)
+	}
+
+	const body = `{"name":"ci","kind":"access"}`
+
+	for _, tc := range []struct {
+		name         string
+		register     func(chi.Router)
+		method, path string
+		body         string
+		status       int
+		id           string
+		actions      []string
+	}{
+		{"own token created", self, http.MethodPost, "/api/v1/auth/tokens", body, http.StatusCreated, "tok-1", []string{audit.ActionAuthTokenCreated}},
+		{
+			"created for a user", admin, http.MethodPost, "/api/v1/users/" + owner + "/tokens", body, http.StatusCreated, "tok-1",
+			[]string{audit.ActionAuthTokenCreated, audit.ActionTokenCreatedForUser},
+		},
+		{
+			"own token revoked", self, http.MethodDelete, "/api/v1/auth/tokens/" + tokenID, "", http.StatusNoContent, tokenID,
+			[]string{audit.ActionAuthTokenRevoked},
+		},
+		{
+			"revoked for a user", admin, http.MethodDelete, "/api/v1/users/" + owner + "/tokens/" + tokenID, "", http.StatusNoContent, tokenID,
+			[]string{audit.ActionAuthTokenRevoked},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows := recordAudit(t)
+
+			rw := serveAs(func(r chi.Router) { r.Group(tc.register) }, tc.method, tc.path, tc.body)
+			if rw.Code != tc.status {
+				t.Fatalf("status = %d; body = %s", rw.Code, rw.Body.String())
+			}
+
+			got := wantAudit(t, rows(), tc.actions...)
+			wantMessage(t, got[0], "token ci", "of jane")
+			wantTarget(t, got[0], "token", tc.id)
+
+			var created struct {
+				Token string `json:"token"`
+			}
+
+			if tc.method == http.MethodPost {
+				if err := json.Unmarshal(rw.Body.Bytes(), &created); err != nil || created.Token == "" {
+					t.Fatalf("no token in %s: %v", rw.Body.String(), err)
+				}
+
+				for _, row := range got {
+					if strings.Contains(string(row.DetailsJSON), created.Token) {
+						t.Errorf("%s details contain the secret", row.Action)
+					}
+				}
+			}
+		})
+	}
+}
+
+// A repository delete keeps the name in its entry. A permanently deleted
+// repository is not referenced: the row could not be written.
+func TestRepositoryDeleteIsAudited(t *testing.T) {
+	repo := &models.Repository{ID: "0b5f4a60-5d0a-4a9c-8f1e-3a1f2b9c7d11", Name: "libs"}
+
+	for name, tc := range map[string]struct {
+		soft    bool
+		message string
+	}{
+		"to the trash": {true, "repository libs moved to trash"},
+		"permanently":  {false, "repository libs deleted permanently"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows := recordAudit(t)
+
+			auditRepositoryDeleted(adminRequest(nil, http.MethodDelete, "/api/v1/repository/libs", ""), repo, tc.soft)
+
+			got := wantAudit(t, rows(), audit.ActionRepositoryDeleted)
+			wantMessage(t, got[0], tc.message)
+			wantTarget(t, got[0], "repository", repo.ID)
+
+			if !strings.Contains(string(got[0].DetailsJSON), `"subject":"libs"`) {
+				t.Errorf("details = %s, want the name as subject", got[0].DetailsJSON)
+			}
+
+			if referenced := got[0].RepositoryID != nil; referenced != tc.soft {
+				t.Errorf("entry refers to the repository = %v, want %v", referenced, tc.soft)
+			}
+		})
+	}
 }

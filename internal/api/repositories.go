@@ -1932,6 +1932,8 @@ func (h *RepositoriesHandler) handleDelete(w http.ResponseWriter, r *http.Reques
 	webhook.Emit(ctx, h.publisher, repo.ID, webhook.EventRepoDeleted,
 		webhook.RepositoryPayload(webhook.EventRepoDeleted, repo.Name, repo.Format, repo.RepoType))
 
+	auditRepositoryDeleted(r, repo, soft)
+
 	if repo.ProjectID != nil && *repo.ProjectID != models.SystemProjectID {
 		h.emitProjectRepoEvent(r, audit.ActionProjectRepositoryDeleted, *repo.ProjectID, nil, "repository "+repo.Name+" deleted")
 	}
@@ -1944,6 +1946,23 @@ func (h *RepositoriesHandler) handleDelete(w http.ResponseWriter, r *http.Reques
 	}
 
 	writeNoContent(w)
+}
+
+// auditRepositoryDeleted records the delete with the repository's name, which
+// the entry keeps after the repository is purged. A permanently deleted
+// repository is named only: its row is gone, so the entry cannot refer to it.
+func auditRepositoryDeleted(r *http.Request, repo *models.Repository, soft bool) {
+	e := adminAuditEvent{
+		action: audit.ActionRepositoryDeleted, resourceType: "repository", resourceID: repo.ID,
+		details: "repository " + repo.Name + " deleted permanently", subject: repo.Name,
+	}
+
+	if soft {
+		e.repositoryID = repo.ID
+		e.details = "repository " + repo.Name + " moved to trash"
+	}
+
+	logAdminAudit(r, e)
 }
 
 // deleteConfirmation returns the confirmation of a repository delete: the

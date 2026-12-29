@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/openartifact/openartifact/internal/audit"
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/storage"
@@ -208,12 +209,19 @@ func TestRepositoryCreateAndDeleteEmitEventsAndCollectOrphans(t *testing.T) {
 	router := chi.NewRouter()
 	router.Delete("/api/v1/repositories/{name}", h.handleDelete)
 
+	rows := recordAudit(t)
+
+	// Not confirmed: nothing happened, so nothing is recorded.
+	router.ServeHTTP(httptest.NewRecorder(), adminRequest(nil, http.MethodDelete, "/api/v1/repositories/evrepo", ""))
+
 	rw = httptest.NewRecorder()
 	router.ServeHTTP(rw, adminRequest(nil, http.MethodDelete, "/api/v1/repositories/evrepo?confirm=evrepo", ""))
 
 	if rw.Code != http.StatusNoContent {
 		t.Fatalf("delete status = %d; body = %s", rw.Code, rw.Body.String())
 	}
+
+	wantMessage(t, wantAudit(t, rows(), audit.ActionRepositoryDeleted)[0], "repository evrepo deleted permanently")
 
 	waitUntil(t, "the orphan sweep to delete the blob", func() bool { return len(blobs.deletedIDs()) > 0 })
 

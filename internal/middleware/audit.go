@@ -69,12 +69,9 @@ func AuditMiddleware(auditLogger *audit.Logger, trusted ...*TrustedProxies) func
 			}
 
 			action := routeToAction(r.Method, routeTemplate)
-			// An auth.* action asserts the thing happened (token created,
-			// password changed) and so does repository.deleted (a delete
-			// refused for a missing confirmation did not); a rejected request
-			// did not.
-			if action == "" ||
-				((strings.HasPrefix(action, "auth.") || action == "repository.deleted") && wrapped.Status() >= http.StatusBadRequest) {
+			// A named action asserts the thing happened (password changed); a
+			// rejected request did not.
+			if action == "" || wrapped.Status() >= http.StatusBadRequest {
 				action = audit.ActionHTTPRequest
 			}
 			clientIP := ClientIP(r, proxies)
@@ -102,20 +99,14 @@ func AuditMiddleware(auditLogger *audit.Logger, trusted ...*TrustedProxies) func
 }
 
 // routeToAction names the audit action of a mutating route that has no handler
-// of its own to record it. Repository creation and artifact uploads are
-// recorded by their handlers (they know the repository and the package, and
-// only record what succeeded).
+// of its own to record it. Repositories, tokens and artifact uploads are
+// recorded by their handlers (they know what was changed, and only record what
+// succeeded).
 func routeToAction(method, routeTemplate string) string {
-	switch {
-	case method == "DELETE" && routeTemplate == "/api/v1/repository/{name}":
-		return audit.ActionRepositoryDeleted
-	case method == "POST" && routeTemplate == "/api/v1/auth/change-password":
+	if method == http.MethodPost && routeTemplate == "/api/v1/auth/change-password" {
 		return audit.ActionAuthPasswordChanged
-	case method == "POST" && (routeTemplate == "/api/v1/auth/tokens" || routeTemplate == "/api/v1/users/{id}/tokens"):
-		return audit.ActionAuthTokenCreated
-	case method == "DELETE" && (routeTemplate == "/api/v1/auth/tokens/{id}" || routeTemplate == "/api/v1/users/{id}/tokens/{tokenId}"):
-		return audit.ActionAuthTokenRevoked
 	}
+
 	return ""
 }
 
