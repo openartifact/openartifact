@@ -102,6 +102,8 @@ func normalizeFinding(v models.Vulnerability) models.Vulnerability {
 		v.CVSS = 0
 	}
 
+	rateMalicious(&v)
+
 	v.References = clipList(v.References, 32, 1024)
 	v.Aliases = clipList(cleanAliases(v.ID, v.Aliases), maxAliases, 256)
 	v.CWEs = clipList(v.CWEs, 32, 64)

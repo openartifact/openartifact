@@ -25,6 +25,7 @@ import (
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/osv"
 	"github.com/openartifact/openartifact/internal/vuln"
+	"github.com/openartifact/openartifact/migrations"
 )
 
 // osvFixtureServer serves the OSV export of one ecosystem, like the public
@@ -533,5 +534,68 @@ func TestOSVMirrorSkipsWhileAnotherReplicaHoldsTheLock(t *testing.T) {
 	stats, err := w.RunOnce(ctx)
 	if err != nil || !stats.Busy || fixture.hits.Load() != 0 {
 		t.Fatalf("RunOnce under a held lock = %+v, %v, %d requests; want Busy and no download", stats, err, fixture.hits.Load())
+	}
+}
+
+// TestOSVMirrorUpgradeRatesStoredMaliciousFindings: a finding of a malicious
+// package stored without a severity is rated by the first pass after the
+// upgrade migration, though neither the advisory nor the package changed.
+func TestOSVMirrorUpgradeRatesStoredMaliciousFindings(t *testing.T) {
+	s := newOSVSeed(t)
+	ctx := context.Background()
+
+	s.addNPMVersion("4.17.20")
+
+	fixture := newOSVFixtureServer(t)
+	fixture.publish("v1", `{"id": "MAL-2025-1", "modified": "2025-01-01T00:00:00Z", "summary": "malicious",
+		"affected": [{"package": {"ecosystem": "npm", "name": "lodash"}, "versions": ["4.17.20"]}]}`)
+
+	importer, err := osv.NewImporter(s.pg, osv.Options{BaseURL: fixture.srv.URL, Ecosystems: []string{"npm"}, Client: fixture.srv.Client()},
+		testLogger(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := NewOSVMirrorWorker(s.pg, importer, []string{"npm"}, testLogger(t), 0)
+
+	exec := func(query string) {
+		t.Helper()
+
+		if _, err := s.pg.GetDB().ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func() int {
+		t.Helper()
+
+		if _, err := w.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		var critical int
+		if err := s.pg.GetDB().QueryRowContext(ctx, `SELECT critical_count FROM vuln_results`).Scan(&critical); err != nil {
+			t.Fatal(err)
+		}
+
+		return critical
+	}
+
+	run()
+
+	// What an older server stored, long enough ago that the version is no
+	// longer newer than the last re-match.
+	exec(`UPDATE vuln_results SET critical_count = 0,
+		vulnerabilities = jsonb_set(vulnerabilities, '{0,severity}', '"UNKNOWN"')`)
+	exec(`UPDATE osv_mirror_state SET rematched_at = now() + interval '1 hour'`)
+
+	upgrade, err := migrations.FS.ReadFile("062_rematch_malicious_advisories.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	exec(string(upgrade))
+
+	if got := run(); got != 1 {
+		t.Fatalf("critical findings after the upgrade = %d, want 1", got)
 	}
 }
