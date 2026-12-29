@@ -117,13 +117,28 @@ func (h *HTTPHandler) serveArtifactBlob(
 	art *models.MavenArtifact,
 	contentType string,
 ) {
-	if base.Revalidate(w, r, repoPublic, `"`+art.SHA256+`"`, metadataMaxAge) {
+	etag := `"` + art.SHA256 + `"`
+	if base.Revalidate(w, r, repoPublic, etag, metadataMaxAge) {
 		return
+	}
+
+	// The size is recorded with the blob row; only a row without one (zero) has
+	// to ask the store.
+	size := art.BlobSizeBytes
+	if size <= 0 {
+		var err error
+		if size, err = h.BlobStore.GetSize(r.Context(), art.SHA256); err != nil {
+			h.Log.Errorw("failed to stat artifact blob", "sha256", art.SHA256, "error", err)
+			http.Error(w, "blob fetch failed", http.StatusInternalServerError)
+
+			return
+		}
 	}
 
 	if r.Method == http.MethodHead {
 		w.Header().Set("Content-Type", contentType)
-		w.Header().Set("Content-Length", strconv.FormatInt(art.BlobSizeBytes, 10))
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+		w.Header().Set("Accept-Ranges", "bytes")
 		w.WriteHeader(http.StatusOK)
 
 		return
@@ -132,28 +147,28 @@ func (h *HTTPHandler) serveArtifactBlob(
 	if h.TryPresign(
 		w,
 		r,
-		presign.Blob{SHA256: art.SHA256, Size: art.BlobSizeBytes, Filename: filepath.Base(art.RepoPath), ContentType: contentType},
+		presign.Blob{SHA256: art.SHA256, Size: size, Filename: filepath.Base(art.RepoPath), ContentType: contentType},
 	) {
 		h.DB.CountFileDownload(art.ID)
 		return
 	}
 
-	rc, err := h.BlobStore.Get(r.Context(), art.SHA256)
+	// ServeBlob declares the length, so a blob store that fails halfway ends in
+	// a transport error instead of a shorter file.
+	err := base.ServeBlob(w, r, h.BlobStore, art.SHA256, base.ServeBlobOptions{
+		ContentType: contentType,
+		Size:        size,
+		ETag:        etag,
+	})
 	if err != nil {
 		h.Log.Errorw("blob fetch failed", "sha256", art.SHA256, "error", err)
 		http.Error(w, "blob fetch failed", http.StatusInternalServerError)
+
 		return
 	}
-	defer func() { _ = rc.Close() }()
 
 	// Only reached by a GET: HEAD and 304 returned above and transfer nothing.
 	h.DB.CountFileDownload(art.ID)
-
-	w.Header().Set("Content-Type", contentType)
-
-	if _, err := iocopy.Copy(w, rc); err != nil {
-		h.Log.Errorw("failed to write response", "path", art.RepoPath, "error", err)
-	}
 }
 
 //nolint:gocyclo,cyclop // protocol handler: branching mirrors spec state machine

@@ -91,6 +91,7 @@ Proxy and group repositories answer `PUT` and `DELETE` with `405` (`Allow: GET, 
 
 Clients read files by path. `HEAD` answers like `GET` (same status, `ETag`, quarantine rules and real `Content-Length`) without a body.
 
+- Hosted artifact files are sent with `Content-Length`, so a transfer that breaks off is an error on the client and never a shorter file. `Range` is answered `206`, and `If-Range` falls back to the whole file when it changed: a resumed download continues instead of starting over.
 - Checksum requests (`<file>.md5`, `.sha1`, `.sha256`, `.sha512`) return `<hash>  <filename>` from values stored at upload.
 - A request for `<artifact>-<version>-SNAPSHOT[-<classifier>].<ext>` (or its checksum) resolves to the newest timestamped build of that classifier and extension. An unknown classifier is `404`.
 
