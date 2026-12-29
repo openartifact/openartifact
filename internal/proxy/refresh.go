@@ -6,6 +6,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"sync"
@@ -30,7 +31,7 @@ const maxRefreshMemo = 1024
 // newest is when the proxy last served a document that can name files d does not
 // list (zero if there is none). A copy older than that is fetched again whatever
 // its age, any other only once refreshInterval has passed since it was fetched or
-// since a refresh failed.
+// since a refresh failed. A failed refresh leaves seen cached.
 func (s *Service) refreshDoc(ctx context.Context, repo *models.Repository, d metaDoc, seen *resolution, newest time.Time) bool {
 	// A copy fetched for this request is current, and one served stale means
 	// that the upstream was asked just now and is down.
@@ -49,8 +50,9 @@ func (s *Service) refreshDoc(ctx context.Context, repo *models.Repository, d met
 			return nil, err
 		}
 
-		// Fetched by another request in the meantime.
-		if current != nil && current.ExpiresAt.After(seen.entry.ExpiresAt) {
+		// Fetched by another request in the meantime. The new expiry can be the
+		// earlier one, when the repository's TTL was shortened.
+		if current != nil && !current.ExpiresAt.Equal(seen.entry.ExpiresAt) {
 			return &resolution{entry: current, fromCache: true}, nil
 		}
 
@@ -63,23 +65,56 @@ func (s *Service) refreshDoc(ctx context.Context, repo *models.Repository, d met
 			return seen, nil
 		}
 
-		entry, err := s.fetchDoc(repo, d)(fctx)
+		entry, err := s.fetchDoc(repo, keepingCached(d))(fctx)
 		if err != nil {
 			s.refreshes.fail(flight)
+			s.log.Warnw("proxy could not refresh a cached document that does not list a requested file",
+				"repo", repo.Name, "path", d.key, "error", err)
 
-			return nil, fmt.Errorf("refresh %s: %w", d.what, err)
+			return s.unrefreshed(fctx, repo, d, err)
 		}
 
 		return &resolution{entry: entry}, nil
 	})
-	if err != nil {
-		s.log.Warnw("proxy could not refresh a cached document that does not list a requested file",
-			"repo", repo.Name, "path", d.key, "error", err)
 
-		return false
+	// The same bytes list the same files.
+	return err == nil && res != nil && res.entry.BlobKey != seen.entry.BlobKey
+}
+
+// keepingCached is d fetched without giving up its cached copy when the
+// upstream answers 404.
+func keepingCached(d metaDoc) metaDoc {
+	opts := d.opts
+	d.opts = func(fctx context.Context, target string) fetchOpts {
+		var o fetchOpts
+		if opts != nil {
+			o = opts(fctx, target)
+		}
+
+		o.keepCached = true
+
+		return o
 	}
 
-	return res != nil && res.entry.ExpiresAt.After(seen.entry.ExpiresAt)
+	return d
+}
+
+// unrefreshed is the outcome of a refresh of d that failed with ferr. Requests
+// for d itself wait for the same flight when the cached copy expired meanwhile:
+// they get the copy resolveEntry would answer with.
+func (s *Service) unrefreshed(ctx context.Context, repo *models.Repository, d metaDoc, ferr error) (*resolution, error) {
+	fresh, stale, err := s.lookup(context.WithoutCancel(ctx), repo, d.key)
+
+	switch {
+	case err != nil:
+		return nil, err
+	case fresh != nil:
+		return &resolution{entry: fresh, fromCache: true}, nil
+	case errors.Is(ferr, errUpstreamDown) && s.staleUsable(repo, stale):
+		return &resolution{entry: stale, fromCache: true, stale: true}, nil
+	default:
+		return nil, fmt.Errorf("refresh %s: %w", d.what, ferr)
+	}
 }
 
 // fetchedAt is when the document of entry was fetched, from its expiry: the row's

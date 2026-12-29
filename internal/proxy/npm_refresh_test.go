@@ -24,6 +24,8 @@ import (
 type releasingRegistry struct {
 	latest     atomic.Value // version of the only release the packument lists
 	down       atomic.Bool
+	removed    atomic.Bool  // the packument answers 404
+	onRequest  atomic.Value // func() run before a packument request is answered
 	packuments atomic.Int32 // packument requests answered or refused
 }
 
@@ -37,6 +39,10 @@ func releasingFixture(t *testing.T) (*fixture, *releasingRegistry) {
 	f := newFixture(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/lib" {
 			up.packuments.Add(1)
+
+			if hook, ok := up.onRequest.Load().(func()); ok {
+				hook()
+			}
 		}
 
 		version, _ := up.latest.Load().(string)
@@ -45,6 +51,8 @@ func releasingFixture(t *testing.T) (*fixture, *releasingRegistry) {
 		switch {
 		case up.down.Load():
 			http.Error(w, "down", http.StatusServiceUnavailable)
+		case r.URL.Path == "/lib" && up.removed.Load():
+			http.NotFound(w, r)
 		case r.URL.Path == "/lib":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, reg.packument("lib", version, file))
@@ -168,6 +176,85 @@ func TestNPMProxy_UnknownTarballsDoNotReachTheUpstreamEachTime(t *testing.T) {
 			// The copy that could not be refreshed is still served.
 			decodeDoc(t, f.do(http.MethodGet, "lib"))
 		})
+	}
+}
+
+// A packument that still has time to live survives a 404 for its refresh:
+// without it every later request would reach the upstream.
+func TestNPMProxy_RefreshAnsweredNotFoundKeepsThePackument(t *testing.T) {
+	f, up := releasingFixture(t)
+	f.repo.NegativeCacheTTLSeconds = 0
+
+	decodeDoc(t, f.do(http.MethodGet, "lib"))
+	f.age("lib", 2*refreshInterval)
+	up.removed.Store(true)
+	up.packuments.Store(0)
+
+	for range 3 {
+		if w := f.do(http.MethodGet, "lib/-/lib-9.9.9.tgz"); w.Code != http.StatusNotFound {
+			t.Fatalf("unknown tarball = %d, want 404", w.Code)
+		}
+	}
+
+	if n := up.packuments.Load(); n != 1 {
+		t.Errorf("the packument was requested %d times, want once", n)
+	}
+
+	decodeDoc(t, f.do(http.MethodGet, "lib"))
+}
+
+// The cached packument expires while it is refreshed, and a client that asks
+// for it then waits for the same fetch. The stale copy answers it when the
+// fetch fails, as it would without the refresh.
+func TestNPMProxy_StalePackumentAnswersAClientThatJoinsAFailingRefresh(t *testing.T) {
+	f, up := releasingFixture(t)
+
+	decodeDoc(t, f.do(http.MethodGet, "lib"))
+	f.age("lib", 2*refreshInterval)
+	up.down.Store(true)
+	up.packuments.Store(0)
+
+	joined := make(chan *httptest.ResponseRecorder, 1)
+
+	up.onRequest.Store(func() {
+		f.age("lib", 10*time.Minute) // past cache_ttl_seconds, within max_stale_seconds
+
+		go func() { joined <- f.do(http.MethodGet, "lib") }()
+
+		for deadline := time.Now().Add(5 * time.Second); f.svc.flights.waiting(flightKey(f.repo, "lib")) == 0; time.Sleep(time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Error("no client joined the refresh")
+				return
+			}
+		}
+	})
+
+	if w := f.do(http.MethodGet, "lib/-/lib-9.9.9.tgz"); w.Code != http.StatusNotFound {
+		t.Errorf("unknown tarball = %d, want 404", w.Code)
+	}
+
+	w := <-joined
+	if w.Code != http.StatusOK || w.Header().Get("Warning") == "" {
+		t.Errorf("packument = %d with Warning %q, want the stale copy", w.Code, w.Header().Get("Warning"))
+	}
+
+	if n := up.packuments.Load(); n != 1 {
+		t.Errorf("the packument was requested %d times, want once", n)
+	}
+}
+
+// The refreshed copy of a repository whose TTL was shortened expires before the
+// copy it replaces.
+func TestNPMProxy_TarballIsServedAfterTheTTLWasShortened(t *testing.T) {
+	f, up := releasingFixture(t)
+
+	decodeDoc(t, f.do(http.MethodGet, "lib"))
+	f.age("lib", 2*refreshInterval)
+	f.repo.CacheTTLSeconds = 120
+	up.latest.Store("1.0.1")
+
+	if w := f.do(http.MethodGet, "lib/-/lib-1.0.1.tgz"); w.Code != http.StatusOK {
+		t.Fatalf("tarball = %d, want 200", w.Code)
 	}
 }
 
