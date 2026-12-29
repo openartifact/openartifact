@@ -99,8 +99,8 @@ func TestCleanupRowFailure(t *testing.T) {
 				t.Errorf("deleted = %d, want the 2 rows that can be removed", deleted)
 			}
 
-			if !strings.Contains(runErr, "1 of") || !strings.Contains(runErr, "row refused") {
-				t.Errorf("last_run_error = %q, want the number of failed rows and the cause", runErr)
+			if !strings.Contains(runErr, "1 of") || strings.Contains(runErr, "row refused") {
+				t.Errorf("last_run_error = %q, want the number of failed rows without the database error", runErr)
 			}
 
 			for i, id := range ids {
@@ -123,6 +123,7 @@ func TestCleanupLookupFailure(t *testing.T) {
 	}{
 		{"release bundles", "release_bundle_items"},
 		{"quarantine", "secret_results"},
+		{"candidate query", "package_files"},
 	}
 
 	for _, tc := range tests {
@@ -134,13 +135,42 @@ func TestCleanupLookupFailure(t *testing.T) {
 
 			s.exec(`ALTER TABLE ` + tc.table + ` RENAME TO test_gone`)
 
-			if deleted, runErr := s.runRecorded(p); deleted != 0 || runErr == "" || !s.rowExists(id) {
-				t.Errorf("deleted = %d, last_run_error = %q, row kept %t; want an error and the row kept", deleted, runErr, s.rowExists(id))
+			deleted, runErr := s.runRecorded(p)
+			if deleted != 0 || runErr == "" {
+				t.Errorf("deleted = %d, last_run_error = %q; want an error", deleted, runErr)
 			}
+
+			// The API shows the field: nothing of the database error may be in it.
+			if strings.Contains(runErr, "SQLSTATE") || strings.Contains(runErr, tc.table) {
+				t.Errorf("last_run_error = %q, carries the database error", runErr)
+			}
+
+			s.exec(`ALTER TABLE test_gone RENAME TO ` + tc.table)
+
+			if !s.rowExists(id) {
+				t.Error("the row was removed although it could not be checked")
+			}
+
+			s.exec(`ALTER TABLE ` + tc.table + ` RENAME TO test_gone`)
 
 			if _, err := s.w.PreviewPolicy(context.Background(), p.ID); err == nil {
 				t.Error("the preview reported nothing to remove, want the error")
 			}
 		})
+	}
+}
+
+// TestProjectCleanupWithoutFailuresRecordsNoError: a project default run that
+// went well leaves last_run_error empty.
+func TestProjectCleanupWithoutFailuresRecordsNoError(t *testing.T) {
+	s := newCleanupSeed(t)
+	repoID := s.repo("clean")
+	old, _ := s.mvn(repoID, mvnRow{artifact: "a", version: "1.0", ext: "jar", ageDays: 100})
+	s.mvn(repoID, mvnRow{artifact: "a", version: "2.0", ext: "jar", ageDays: 1})
+
+	p := s.downloadPolicy(&models.CleanupPolicy{ProjectID: trashTestOrgID, KeepLastN: new(1)})
+
+	if deleted, err := s.w.runPolicy(context.Background(), p); deleted != 1 || err != nil || s.rowExists(old) {
+		t.Errorf("runPolicy = %d, %v, old row kept %t; want 1 removed and no error", deleted, err, s.rowExists(old))
 	}
 }

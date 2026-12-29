@@ -303,7 +303,7 @@ func (w *CleanupWorker) runAndRecord(ctx context.Context, policy *models.Cleanup
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), policyRecordTimeout)
 	defer cancel()
 
-	if err := w.db.UpdateCleanupPolicyRunResult(rctx, policy.ID, deletedCount, runErr); err != nil {
+	if err := w.db.UpdateCleanupPolicyRunResult(rctx, policy.ID, deletedCount, storedRunError(runErr)); err != nil {
 		w.log.Errorw("failed to update cleanup policy run result", "policy_id", policy.ID, "error", err)
 	}
 
@@ -480,7 +480,7 @@ func (w *CleanupWorker) runProjectPolicy(ctx context.Context, policy *models.Cle
 		case errors.Is(err, ErrDownloadsNotRecorded):
 			skipped = append(skipped, w.repositoryLabel(ctx, repoID))
 		default:
-			errs = append(errs, fmt.Errorf("repository %s: %w", repoID, err))
+			errs = append(errs, &repositoryError{repoID: repoID, err: err})
 		}
 	}
 
@@ -489,11 +489,14 @@ func (w *CleanupWorker) runProjectPolicy(ctx context.Context, policy *models.Cle
 	}
 
 	// Alone, the skip report stays unwrapped so it is logged as a warning.
-	if len(errs) == 1 {
+	switch len(errs) {
+	case 0:
+		return total, nil
+	case 1:
 		return total, errs[0]
+	default:
+		return total, runErrors(errs)
 	}
-
-	return total, errors.Join(errs...)
 }
 
 // repositoryLabel is "name (format)", the id when the repository cannot be read.
@@ -656,7 +659,7 @@ func (w *CleanupWorker) trashCandidates(
 		return nil, nil
 	case len(cs) == 1 || ctx.Err() != nil:
 		w.log.Warnw("failed to move artifacts to trash", "count", len(cs), "first_id", cs[0].id, "error", err)
-		failed.add(len(cs), fmt.Errorf("move to trash: %w", err))
+		failed.add(failedTrash, len(cs))
 
 		return nil, nil
 	}
@@ -703,31 +706,6 @@ func (w *CleanupWorker) moveToTrash(
 	default:
 		return trashHard, nil
 	}
-}
-
-// cleanupFailures counts the selected rows a run left in place because of an
-// error. Only the first error is kept: the outcome is stored with the policy,
-// and a fault that hits every row would otherwise repeat itself there.
-type cleanupFailures struct {
-	rows  int
-	first error
-}
-
-func (f *cleanupFailures) add(rows int, err error) {
-	f.rows += rows
-
-	if f.first == nil {
-		f.first = err
-	}
-}
-
-// err is nil when nothing failed. selected is the number of rows handled.
-func (f *cleanupFailures) err(selected int) error {
-	if f.first == nil {
-		return nil
-	}
-
-	return fmt.Errorf("%d of %d selected rows could not be removed, first error: %w", f.rows, selected, f.first)
 }
 
 // cleanupRun is the state of one policy run on one repository: the usage the
@@ -797,7 +775,7 @@ func (w *CleanupWorker) deleteArtifacts(
 			return run, deleted, failed
 		}
 
-		err = errors.Join(err, failed)
+		err = runErrors{err, failed}
 	}
 
 	return run, deleted, err
@@ -933,7 +911,7 @@ func (w *CleanupWorker) deleteChunk(
 // returns the number of rows removed: none.
 func (w *CleanupWorker) skipBatch(run *cleanupRun, repoID string, count int, err error) int {
 	w.log.Warnw("cleanup check failed, skipping batch", "repository_id", repoID, "count", count, "error", err)
-	run.failed.add(count, err)
+	run.failed.add(failedCheck, count)
 
 	return 0
 }
@@ -1208,7 +1186,7 @@ func (w *CleanupWorker) deleteRows(
 		one, err := w.db.HardDeleteFiles(ctx, repoID, []string{id})
 		if err != nil {
 			w.log.Warnw("failed to delete artifact from database", "id", id, "error", err)
-			failed.add(1, fmt.Errorf("delete artifact: %w", err))
+			failed.add(failedDelete, 1)
 
 			continue
 		}
@@ -1241,7 +1219,7 @@ func (w *CleanupWorker) deleteDockerTags(
 			var id string
 			if scanErr := rows.Scan(&id); scanErr != nil {
 				w.log.Warnw("failed to read deleted tag id", "error", scanErr)
-				failed.add(len(ids)-len(out), fmt.Errorf("read deleted tags: %w", scanErr))
+				failed.add(failedDelete, len(ids)-len(out))
 
 				return out
 			}
@@ -1251,7 +1229,7 @@ func (w *CleanupWorker) deleteDockerTags(
 
 		if rowsErr := rows.Err(); rowsErr != nil {
 			w.log.Warnw("failed to read deleted tag ids", "error", rowsErr)
-			failed.add(len(ids)-len(out), fmt.Errorf("read deleted tags: %w", rowsErr))
+			failed.add(failedDelete, len(ids)-len(out))
 		}
 
 		return out
@@ -1263,7 +1241,7 @@ func (w *CleanupWorker) deleteDockerTags(
 		res, err := conn.ExecContext(ctx, `DELETE FROM docker_tags WHERE id = $1 AND repository_id = $2 AND deleted_at IS NULL`, id, repoID)
 		if err != nil {
 			w.log.Warnw("failed to delete tag from database", "id", id, "error", err)
-			failed.add(1, fmt.Errorf("delete tag: %w", err))
+			failed.add(failedDelete, 1)
 
 			continue
 		}
