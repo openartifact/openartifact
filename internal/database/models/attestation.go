@@ -39,4 +39,20 @@ type OCIAttestation struct {
 	// time too (an existing row keeps its own).
 	CreatedAt time.Time
 	UpdatedAt time.Time
+	// SignatureSeen is when keyless signatures of the envelope were first seen,
+	// keyed by signature and certificate. It is only set on writes.
+	SignatureSeen map[string]time.Time
+}
+
+// OCIAttestationState is what a new judgement of an indexed attachment needs to
+// know about the stored one.
+type OCIAttestationState struct {
+	CreatedAt time.Time
+	// SignatureSeen is nil when no keyless signature was recorded.
+	SignatureSeen map[string]time.Time
+	// ManifestID and ManifestDigest are the manifest the row points to.
+	ManifestID     string
+	ManifestDigest string
+	// Trashed is set when that manifest is in the trash.
+	Trashed bool
 }

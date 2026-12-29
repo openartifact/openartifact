@@ -128,6 +128,8 @@ type ComponentBlob struct {
 	SHA256    string
 	Size      int64
 	MediaType string
+	Release   string // rpm release ("" for other rows)
+	Epoch     int    // rpm epoch
 }
 
 type Component struct {

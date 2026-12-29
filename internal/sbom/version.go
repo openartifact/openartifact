@@ -60,7 +60,7 @@ func versionAtLeast(format, version, fixed string) (bool, bool) {
 	case name == "deb":
 		return dpkgCompare(version, fixed) >= 0, true
 	case name == "rpm", name == "pacman":
-		return rpmCompare(version, fixed) >= 0, true
+		return rpmAtLeast(version, fixed)
 	case name == "apk":
 		// apk orders "_rc"/"_p" suffixes and "-rN" releases its own way.
 		return apkAtLeast(version, fixed)
@@ -74,6 +74,25 @@ func versionAtLeast(format, version, fixed string) (bool, bool) {
 	}
 
 	return compareTokens(a, b) >= 0, true
+}
+
+// rpmAtLeast is versionAtLeast for rpm and pacman versions. Without the
+// installed release the same upstream version says nothing about a fix made in
+// a release.
+func rpmAtLeast(version, fixed string) (bool, bool) {
+	c := rpmCompare(version, fixed)
+	if c == 0 && !hasRelease(version) && hasRelease(fixed) {
+		return false, false
+	}
+
+	return c >= 0, true
+}
+
+// hasRelease reports whether an rpm or pacman version carries a release.
+func hasRelease(v string) bool {
+	_, v = splitEpoch(v)
+
+	return strings.Contains(v, "-")
 }
 
 // fixedByAny handles scanners that list one fixed version per release line
@@ -120,8 +139,11 @@ func fixedByAny(format, version, fixedIn string) bool {
 // commonPrefix is the number of leading components two versions share, 0 when
 // one of them does not start with a number.
 func commonPrefix(a, b string) int {
-	x, aok := versionTokens(strings.TrimSpace(a))
-	y, bok := versionTokens(strings.TrimSpace(b))
+	// An epoch is not part of the release line.
+	_, a = splitEpoch(strings.TrimSpace(a))
+	_, b = splitEpoch(strings.TrimSpace(b))
+	x, aok := versionTokens(a)
+	y, bok := versionTokens(b)
 
 	if !aok || !bok {
 		return 0

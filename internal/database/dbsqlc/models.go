@@ -824,6 +824,8 @@ type OciAttestation struct {
 	// When the envelope was first seen; the verification time of a short-lived Fulcio certificate
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+	// First seen time of each keyless signature of the payload, keyed by sha256 of signature and certificate
+	SignatureSeen []byte `db:"signature_seen" json:"signature_seen"`
 }
 
 // Rules exchanging a CI OIDC ID token for a short-lived token of a service account.
