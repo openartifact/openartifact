@@ -34,6 +34,7 @@ type gcReport struct {
 	BytesFreed           int64 `json:"bytes_freed"`
 	Failures             int   `json:"failures"`
 	ManifestsMissingBody int   `json:"manifests_missing_body"`
+	ManifestsSkipped     int   `json:"manifests_skipped"`
 	Manifests            []struct {
 		Image  string `json:"image"`
 		Digest string `json:"digest"`
@@ -196,6 +197,11 @@ func printGCReport(repo string, r *gcReport) {
 	if r.ManifestsMissingBody > 0 {
 		fmt.Printf("Manifests with a missing body: %d. No blob is removed while any exists; "+
 			"delete the manifests named in the server log.\n", r.ManifestsMissingBody)
+	}
+
+	if r.ManifestsSkipped > 0 {
+		fmt.Printf("Manifests selected but not deleted: %d. They changed during the run or are tied to a manifest that stays; "+
+			"the next run checks them again.\n", r.ManifestsSkipped)
 	}
 
 	if !r.DryRun && r.BlobsFreed > 0 {

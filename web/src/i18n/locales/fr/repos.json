@@ -458,6 +458,8 @@
   "dockerGc.gracePeriod": "Délai de grâce : {duration}",
   "dockerGc.failuresHint": "Certaines suppressions dans le stockage ont échoué. Le journal du serveur donne les détails ; un nettoyage ultérieur les réessaie.",
   "dockerGc.missingBodyHint": "Aucun blob n'est supprimé tant qu'un manifeste n'a pas de contenu. Supprimez les manifestes cités dans le journal du serveur.",
+  "dockerGc.skipped": "Manifestes non supprimés",
+  "dockerGc.skippedHint": "Certains manifestes sélectionnés n'ont pas été supprimés : ils ont changé pendant l'exécution ou sont liés à un manifeste conservé. La prochaine exécution les vérifiera à nouveau.",
   "dockerGc.sweeper": "Le stockage libère l'espace plus tard : le sweeper supprime les octets après blobDeletion.grace (24 heures par défaut).",
   "dockerGc.truncated": "Les listes sont tronquées. Les totaux comptent plus que ce qui est listé, mais un aperçu compte au maximum 1 048 576 blobs.",
   "dockerGc.confirmTitle": "Lancer le ramasse-miettes ?",

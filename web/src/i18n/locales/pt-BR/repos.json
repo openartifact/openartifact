@@ -458,6 +458,8 @@
   "dockerGc.gracePeriod": "Período de carência: {duration}",
   "dockerGc.failuresHint": "Algumas exclusões no armazenamento falharam. O log do servidor tem os detalhes; uma limpeza posterior tenta de novo.",
   "dockerGc.missingBodyHint": "Nenhum blob é removido enquanto um manifesto estiver sem conteúdo. Exclua os manifestos citados no log do servidor.",
+  "dockerGc.skipped": "Manifestos não excluídos",
+  "dockerGc.skippedHint": "Alguns manifestos selecionados não foram excluídos: eles mudaram durante a execução ou estão vinculados a um manifesto que permanece. A próxima execução os verificará novamente.",
   "dockerGc.sweeper": "O armazenamento libera o espaço depois: o sweeper remove os bytes após blobDeletion.grace (24 horas por padrão).",
   "dockerGc.truncated": "As listas estão truncadas. Os totais contam mais do que é listado, mas uma prévia conta no máximo 1.048.576 blobs.",
   "dockerGc.confirmTitle": "Executar a coleta de lixo?",

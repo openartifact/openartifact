@@ -453,6 +453,8 @@
   "dockerGc.gracePeriod": "猶予期間：{duration}",
   "dockerGc.failuresHint": "一部のストレージ削除に失敗しました。詳細はサーバーログにあります。後のクリーンアップで再試行されます。",
   "dockerGc.missingBodyHint": "本体がないマニフェストがある間は、blob は削除されません。サーバーログに記載されたマニフェストを削除してください。",
+  "dockerGc.skipped": "削除されなかったマニフェスト",
+  "dockerGc.skippedHint": "選択されたマニフェストの一部は削除されませんでした。実行中に変更されたか、残るマニフェストに関連付けられています。次回の実行で再確認されます。",
   "dockerGc.sweeper": "ストレージの空き容量は後で増えます。スイーパーが blobDeletion.grace（既定は 24 時間）の経過後にデータを削除します。",
   "dockerGc.truncated": "一覧は省略されています。合計には一覧にないものも含まれますが、プレビューで数える blob は最大 1,048,576 個です。",
   "dockerGc.confirmTitle": "ガベージコレクションを実行しますか？",

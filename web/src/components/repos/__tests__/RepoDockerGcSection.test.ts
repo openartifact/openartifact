@@ -112,4 +112,19 @@ describe('RepoDockerGcSection', () => {
     expect(text).toContain('may still be going on')
     expect(text).not.toContain('Nothing was deleted')
   })
+
+  it('says when selected manifests were not deleted, and only then', async () => {
+    let skipped = 0
+    spy = spyOn(globalThis, 'fetch').mockImplementation(async () => json({ ...report(false), manifests_skipped: skipped }))
+    const wrapper = render()
+    await wrapper.get('[data-testid="gc-preview"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="gc-skipped"]').exists()).toBe(false)
+
+    skipped = 3
+    await wrapper.get('[data-testid="gc-preview"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="gc-report"]').text()).toContain('Manifests not deleted3')
+    expect(wrapper.find('[data-testid="gc-skipped"]').exists()).toBe(true)
+  })
 })

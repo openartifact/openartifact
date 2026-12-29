@@ -6,6 +6,7 @@ package worker
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -166,5 +167,51 @@ func TestSelectUnreferencedManifests(t *testing.T) {
 				t.Errorf("collected %v, want %v", got, tt.want)
 			}
 		})
+	}
+}
+
+// Related manifests are deleted in one transaction, whatever the batch size.
+func TestDockerGCChunksKeepRelatedManifestsTogether(t *testing.T) {
+	m := func(image, digest, subject string, children, dependentOf []string) *models.DockerGCManifest {
+		return &models.DockerGCManifest{Image: image, Digest: digest, SubjectDigest: subject, Children: children, DependentOf: dependentOf}
+	}
+
+	doomed := []*models.DockerGCManifest{
+		m("app", "idx1", "", []string{"c1", "shared"}, nil),
+		m("app", "idx2", "", []string{"shared", "gone"}, nil),
+		m("app", "single1", "", nil, nil),
+		m("app", "c1", "", nil, nil),
+		m("app", "shared", "", nil, nil),
+		m("app", "sig", "", nil, []string{"c1"}),
+		m("app", "sbom", "sig", nil, nil),
+		// Another image: the same digest is another manifest.
+		m("web", "c1", "", nil, nil),
+		m("app", "single2", "", nil, nil),
+	}
+
+	for size, want := range map[int][]string{
+		1:   {"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom", "app/single1", "web/c1", "app/single2"},
+		2:   {"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom", "app/single1 web/c1", "app/single2"},
+		7:   {"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom app/single1", "web/c1 app/single2"},
+		100: {"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom app/single1 web/c1 app/single2"},
+	} {
+		var got []string
+
+		for _, chunk := range dockerGCChunks(doomed, size) {
+			names := make([]string, len(chunk))
+			for i, c := range chunk {
+				names[i] = c.Image + "/" + c.Digest
+			}
+
+			got = append(got, strings.Join(names, " "))
+		}
+
+		if !slices.Equal(got, want) {
+			t.Errorf("size %d: chunks = %q, want %q", size, got, want)
+		}
+	}
+
+	if got := dockerGCChunks(nil, 10); len(got) != 0 {
+		t.Errorf("chunks of nothing = %v", got)
 	}
 }

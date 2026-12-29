@@ -27,7 +27,8 @@ const (
 
 	// dockerGCIndexBatch bounds how many legacy manifests are indexed per query.
 	dockerGCIndexBatch = 200
-	// dockerGCManifestBatch bounds the manifests deleted per transaction.
+	// dockerGCManifestBatch bounds the manifests deleted per transaction; only a
+	// larger group of related manifests exceeds it (dockerGCChunks).
 	dockerGCManifestBatch = 1000
 	// dockerGCBlobBatch bounds the blob records deleted per transaction.
 	dockerGCBlobBatch = 500
@@ -96,6 +97,11 @@ type DockerGCReport struct {
 	// Their references are unknown, so they stay unindexed and, while they
 	// exist, no blob of the repository is swept.
 	ManifestsMissingBody int
+
+	// ManifestsSkipped counts manifests the run selected but did not delete: they
+	// were pushed again or tagged meanwhile, or are tied to a manifest that stays,
+	// such as one in the trash.
+	ManifestsSkipped int
 
 	// Manifests and Blobs list the deleted entries, capped at DockerGCReportLimit.
 	Manifests []DockerGCManifest
@@ -443,7 +449,9 @@ func (r *dockerGCRun) planDryRun(ctx context.Context, expired, doomed []*models.
 }
 
 func (r *dockerGCRun) deleteManifests(ctx context.Context, doomed []*models.DockerGCManifest) error {
-	for chunk := range slices.Chunk(doomed, dockerGCManifestBatch) {
+	left := 0
+
+	for _, chunk := range dockerGCChunks(doomed, dockerGCManifestBatch) {
 		if err := ctx.Err(); err != nil {
 			return fmt.Errorf("docker gc: %w", err)
 		}
@@ -459,6 +467,14 @@ func (r *dockerGCRun) deleteManifests(ctx context.Context, doomed []*models.Dock
 		}
 
 		r.account(ctx, deleted)
+		left += len(chunk) - len(deleted)
+	}
+
+	if left > 0 {
+		r.report.ManifestsSkipped = left
+
+		r.w.log.Warnw("docker gc: some selected manifests were not deleted",
+			"repository", r.repo.Name, "selected", len(doomed), "skipped", left)
 	}
 
 	return nil
@@ -601,8 +617,7 @@ type imageDigest struct{ image, digest string }
 // of a kept index, the subject of a kept referrer and the referrers of a kept
 // subject, and the manifests held only by dependent tags (cosign signatures,
 // attestations, SBOMs) of a kept subject; a dependent never keeps its subject,
-// so those of a collected subject are collected with it. Indexes come first in the result so a chunked delete never sees a
-// still-listed parent for an already-deleted child.
+// so those of a collected subject are collected with it. Indexes come first in the result.
 func selectUnreferencedManifests(manifests []*models.DockerGCManifest) []*models.DockerGCManifest {
 	byKey := make(map[imageDigest]int, len(manifests))
 	referrers := make(map[imageDigest][]int)
@@ -678,4 +693,69 @@ func selectUnreferencedManifests(manifests []*models.DockerGCManifest) []*models
 	}
 
 	return append(indexes, images...)
+}
+
+// dockerGCChunks splits doomed into the batches deleted in one transaction each.
+// A delete refuses a manifest while a manifest it is tied to is outside the
+// batch, so manifests that are tied (an index and its children, a subject and
+// its referrers and dependents), directly or through others, always share one.
+// A batch exceeds size only for a single group that does.
+func dockerGCChunks(doomed []*models.DockerGCManifest, size int) [][]*models.DockerGCManifest {
+	byKey := make(map[imageDigest]int, len(doomed))
+	parent := make([]int, len(doomed))
+
+	for i, m := range doomed {
+		byKey[imageDigest{m.Image, m.Digest}] = i
+		parent[i] = i
+	}
+
+	root := func(i int) int {
+		for parent[i] != i {
+			parent[i] = parent[parent[i]]
+			i = parent[i]
+		}
+
+		return i
+	}
+
+	for i, m := range doomed {
+		for _, digest := range slices.Concat(m.Children, m.DependentOf, []string{m.SubjectDigest}) {
+			if j, ok := byKey[imageDigest{m.Image, digest}]; ok {
+				parent[root(j)] = root(i)
+			}
+		}
+	}
+
+	groups := make(map[int][]*models.DockerGCManifest)
+
+	var order []int
+
+	for i, m := range doomed {
+		r := root(i)
+		if groups[r] == nil {
+			order = append(order, r)
+		}
+
+		groups[r] = append(groups[r], m)
+	}
+
+	var (
+		chunks  [][]*models.DockerGCManifest
+		current []*models.DockerGCManifest
+	)
+
+	for _, r := range order {
+		if len(current) > 0 && len(current)+len(groups[r]) > size {
+			chunks = append(chunks, current)
+			current = nil
+		}
+
+		current = append(current, groups[r]...)
+	}
+
+	if len(current) > 0 {
+		chunks = append(chunks, current)
+	}
+
+	return chunks
 }

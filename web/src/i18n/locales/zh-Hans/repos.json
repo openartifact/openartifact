@@ -453,6 +453,8 @@
   "dockerGc.gracePeriod": "宽限期：{duration}",
   "dockerGc.failuresHint": "部分存储删除操作失败。详情见服务器日志；之后的清理会重试。",
   "dockerGc.missingBodyHint": "只要有清单缺少内容，就不会删除任何 blob。请删除服务器日志中列出的清单。",
+  "dockerGc.skipped": "未删除的清单",
+  "dockerGc.skippedHint": "部分选中的清单未被删除：它们在运行期间发生了变化，或与保留的清单相关联。下次运行会再次检查。",
   "dockerGc.sweeper": "存储后端稍后才释放空间：清扫程序在 blobDeletion.grace（默认 24 小时）之后删除数据。",
   "dockerGc.truncated": "列表已截断。总数包含未列出的条目，但预览最多统计 1,048,576 个 blob。",
   "dockerGc.confirmTitle": "运行垃圾回收？",

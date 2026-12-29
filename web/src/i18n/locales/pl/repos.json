@@ -468,6 +468,8 @@
   "dockerGc.gracePeriod": "Okres karencji: {duration}",
   "dockerGc.failuresHint": "Niektórych obiektów nie udało się usunąć z magazynu. Szczegóły są w dzienniku serwera; późniejsze czyszczenie ponowi próbę.",
   "dockerGc.missingBodyHint": "Dopóki któremuś manifestowi brakuje treści, żaden blob nie jest usuwany. Usuń manifesty wymienione w dzienniku serwera.",
+  "dockerGc.skipped": "Nieusunięte manifesty",
+  "dockerGc.skippedHint": "Niektóre wybrane manifesty nie zostały usunięte: zmieniły się w trakcie działania lub są powiązane z manifestem, który pozostaje. Następne uruchomienie sprawdzi je ponownie.",
   "dockerGc.sweeper": "Magazyn zwalnia miejsce później: sweeper usuwa dane po upływie blobDeletion.grace (domyślnie 24 godziny).",
   "dockerGc.truncated": "Listy są skrócone. Sumy obejmują więcej, niż pokazano, ale podgląd liczy najwyżej 1 048 576 blobów.",
   "dockerGc.confirmTitle": "Uruchomić odśmiecanie?",
