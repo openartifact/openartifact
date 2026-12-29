@@ -369,3 +369,55 @@ func TestRepositoryDeleteIsAudited(t *testing.T) {
 		})
 	}
 }
+
+// The entries the handlers record carry the client address the audit
+// middleware resolves, so a trusted proxy's X-Forwarded-For counts.
+func TestHandlerAuditEntriesCarryClientIP(t *testing.T) {
+	const (
+		tokenID = "0b5f4a60-5d0a-4a9c-8f1e-3a1f2b9c7d11"
+		client  = "203.0.113.7"
+	)
+
+	log := newFixTestLogger(t)
+	db := &userTokenDB{}
+	uid := "6f1c2f0e-3b52-4c1e-9a8e-0a7d5d3e2b11"
+	repo := &models.Repository{ID: tokenID, Name: "libs"}
+	proxies := middleware.NewTrustedProxies([]string{"192.0.2.0/24"})
+
+	for _, tc := range []struct {
+		action, method, path, body string
+	}{
+		{audit.ActionAuthTokenCreated, http.MethodPost, "/api/v1/auth/tokens", `{"name":"ci","kind":"access"}`},
+		{audit.ActionAuthTokenRevoked, http.MethodDelete, "/api/v1/auth/tokens/" + tokenID, ""},
+		{audit.ActionRepositoryDeleted, http.MethodDelete, "/api/v1/repository/libs", ""},
+	} {
+		t.Run(tc.action, func(t *testing.T) {
+			rows := recordAudit(t)
+
+			r := chi.NewRouter()
+			r.Use(func(next http.Handler) http.Handler {
+				return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					p := &auth.Principal{UserID: &uid, Username: "jane", IsLegacy: true}
+					next.ServeHTTP(w, r.WithContext(middleware.WithPrincipal(r.Context(), p)))
+				})
+			}, middleware.AuditMiddleware(audit.Default(), proxies))
+			NewSelfTokensHandler(db, log, auth.NewEvaluator(db, log, false)).Register(r)
+			r.Delete("/api/v1/repository/{name}", func(w http.ResponseWriter, r *http.Request) {
+				auditRepositoryDeleted(r, repo, false)
+				w.WriteHeader(http.StatusNoContent)
+			})
+
+			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, strings.NewReader(tc.body))
+			req.RemoteAddr = "192.0.2.1:1234"
+			req.Header.Set("X-Forwarded-For", client)
+			r.ServeHTTP(httptest.NewRecorder(), req)
+
+			got := wantAudit(t, rows(), tc.action, audit.ActionHTTPRequest)
+			for _, row := range got {
+				if row.IPAddress == nil || *row.IPAddress != client {
+					t.Errorf("%s client ip = %v, want %s", row.Action, row.IPAddress, client)
+				}
+			}
+		})
+	}
+}
