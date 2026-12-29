@@ -13,6 +13,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/openartifact/openartifact/internal/ai/manifest"
+	"github.com/openartifact/openartifact/internal/headerfold"
 )
 
 var (
@@ -61,34 +62,13 @@ func parsePyPI(parts []manifest.Part) Result {
 // headerValues returns the values of an RFC 822 style header, joining folded
 // continuation lines and stopping at the end of the header block.
 func headerValues(text, key string) []string {
-	var (
-		out []string
-		cur *string
-	)
+	var out []string
 
-	prefix := strings.ToLower(key) + ":"
-
-	for line := range strings.SplitSeq(text, "\n") {
-		line = strings.TrimRight(line, "\r")
-		if line == "" {
-			break
+	headerfold.Each(text, " ", func(name, value string) {
+		if strings.EqualFold(name, key) {
+			out = append(out, value)
 		}
-
-		if line[0] == ' ' || line[0] == '\t' {
-			if cur != nil {
-				*cur += " " + strings.TrimSpace(line)
-			}
-
-			continue
-		}
-
-		cur = nil
-
-		if strings.HasPrefix(strings.ToLower(line), prefix) {
-			out = append(out, strings.TrimSpace(line[len(prefix):]))
-			cur = &out[len(out)-1]
-		}
-	}
+	})
 
 	return out
 }

@@ -211,7 +211,7 @@ The call needs **write** access to the repository, so a deploy token can make it
 | `osv-scanner` | the JSON output of `osv-scanner` |
 | `oa` | `{"vulnerabilities":[{"id","severity","summary","cvss","fixed_in","package","references","aliases"}]}` |
 
-The body is limited to 32 MiB and 50 000 findings. The result is stored as a completed scan of the digest with the scanner `external:<scanner>` (`external:<format>` without `scanner`), so the gate, quarantine, exports and webhooks treat it like a scan of this server. A document that cannot be read answers `422 invalid_scan_result`. The gate uses the newest scan of a digest that ran, with any scanner. A scan that has not run yet (a first scan still running, or one waiting for a free scan slot) counts only when the digest has no other.
+The body is limited to 32 MiB and 50 000 findings. A result with more than 50 000 entries in one list (runs' rules or results, packages, vulnerabilities) or more than 4 000 000 JSON values is refused. The result is stored as a completed scan of the digest with the scanner `external:<scanner>` (`external:<format>` without `scanner`), so the gate, quarantine, exports and webhooks treat it like a scan of this server. A document that cannot be read answers `422 invalid_scan_result`. The gate uses the newest scan of a digest that ran, with any scanner. A scan that has not run yet (a first scan still running, or one waiting for a free scan slot) counts only when the digest has no other.
 
 ### Gates for pipelines
 
