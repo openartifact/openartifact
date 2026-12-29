@@ -5,6 +5,9 @@
 package terraform
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strings"
@@ -281,9 +284,28 @@ func (h *HTTPHandler) handleModuleDownload(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	wrapper, err := h.moduleWrapper(r.Context(), m)
+	if err != nil {
+		if _, refused := errors.AsType[*archiveError](err); refused {
+			writeArchiveError(w, err)
+			return
+		}
+
+		h.Log.Errorw("failed to read terraform module archive", "repo", repo.Name, "module", name, "error", err)
+		writeErrors(w, http.StatusInternalServerError, "internal error")
+
+		return
+	}
+
 	link, ok := h.mintURL(w, ticket{repoID: repo.ID, kind: kindModule, a: name, b: system, c: version}, file)
 	if !ok {
 		return
+	}
+
+	// A module packed inside a directory: "//DIR" makes the client install
+	// that directory. The stored archive is served as it was published.
+	if wrapper != "" {
+		link += "//" + wrapper
 	}
 
 	h.DB.CountFileDownload(m.ID)
@@ -291,6 +313,36 @@ func (h *HTTPHandler) handleModuleDownload(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Cache-Control", "private, no-store")
 	w.Header().Set("X-Terraform-Get", link)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// moduleWrapper returns the directory of the module inside its stored archive.
+// The archive is read once per blob; the answer is kept for later downloads.
+func (h *HTTPHandler) moduleWrapper(ctx context.Context, m *models.TerraformModule) (string, error) {
+	if w, ok := h.wrappers.Load(m.BlobKey); ok {
+		wrapper, _ := w.(string)
+		return wrapper, nil
+	}
+
+	blob, err := h.BlobStore.Get(ctx, m.BlobKey)
+	if err != nil {
+		return "", fmt.Errorf("get module blob: %w", err)
+	}
+	defer func() { _ = blob.Close() }()
+
+	spool, err := base.SpoolLimited(blob, maxModuleBytes)
+	if err != nil {
+		return "", fmt.Errorf("spool module blob: %w", err)
+	}
+	defer spool.Close()
+
+	info, err := validateModuleArchive(spool, spool.Size())
+	if err != nil {
+		return "", err
+	}
+
+	h.wrappers.Store(m.BlobKey, info.wrapper)
+
+	return info.wrapper, nil
 }
 
 // mintURL builds the ticketed download URL of one file. It writes a 503 and

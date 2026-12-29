@@ -44,7 +44,8 @@ func hexSHA(data []byte) string {
 }
 
 // ticketPathOf checks that link is a path-absolute ticket reference (no
-// origin: the client resolves it against the document URL) and returns it.
+// origin: the client resolves it against the document URL) and returns the
+// URL a client fetches: without the "//DIR" module directory selector.
 func ticketPathOf(t *testing.T, link string) string {
 	t.Helper()
 
@@ -52,7 +53,9 @@ func ticketPathOf(t *testing.T, link string) string {
 		t.Fatalf("%q is not a path-absolute ticket URL", link)
 	}
 
-	return link
+	file, _, _ := strings.Cut(link, "//")
+
+	return file
 }
 
 func TestDiscovery(t *testing.T) {
