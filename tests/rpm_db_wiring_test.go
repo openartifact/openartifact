@@ -782,6 +782,16 @@ func (m *MockDatabase) UpsertNPMDistTag(ctx context.Context, t *models.NPMDistTa
 	return t, nil
 }
 
+func (m *MockDatabase) MoveNPMDistTag(ctx context.Context, packageID, tag, from, version string) error {
+	if m.npmDistTags[packageID][tag] != from {
+		return nil
+	}
+
+	_, err := m.UpsertNPMDistTag(ctx, &models.NPMDistTag{PackageID: packageID, Tag: tag, Version: version})
+
+	return err
+}
+
 func (m *MockDatabase) GetNPMDistTags(ctx context.Context, packageID string) (map[string]string, error) {
 	tags := m.npmDistTags[packageID]
 	if tags == nil {

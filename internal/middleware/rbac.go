@@ -150,6 +150,12 @@ func RBACMiddleware(cfg RBACConfig, db RBACMiddlewareStore, evaluator *auth.Eval
 				return
 			}
 
+			if isRegistryTokenPost(r) {
+				httpx.WriteError(w, http.StatusNotFound, "not_found", "the token service takes GET only")
+
+				return
+			}
+
 			principal, credential, err := resolvePrincipal(ctx, r, cfg, db, log)
 			if err != nil {
 				serveUndecided(w, r, next, cfg, log, credential, err)
@@ -407,6 +413,15 @@ const RegistryTokenPath = "/v2/token"
 // isRegistryTokenRequest reports whether r is a request to the token service.
 func isRegistryTokenRequest(r *http.Request) bool {
 	return r.Method == http.MethodGet && r.URL.Path == RegistryTokenPath
+}
+
+// isRegistryTokenPost reports whether r is the OAuth2 form of the token request,
+// which the token service does not offer. containerd and BuildKit send it first
+// when they have credentials and use GET after a 404, the status the
+// distribution specification names for this. It is answered before the
+// repository rules, which would read it as a write to a repository "token".
+func isRegistryTokenPost(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.URL.Path == RegistryTokenPath
 }
 
 // isDockerPing reports whether r is the distribution API version check
@@ -1189,10 +1204,15 @@ func repoDataSegments() []string {
 	return []string{"debs", "apks", "packages", "comps", "uploads"}
 }
 
+// apiSegments splits the part of escapedPath below /api/v1/.
+func apiSegments(escapedPath string) []string {
+	return strings.Split(strings.Trim(strings.TrimPrefix(escapedPath, "/api/v1/"), "/"), "/")
+}
+
 func classifyAPIRoute(method, escapedPath string) routeScope {
 	manage := routeScope{action: "manage"}
 
-	segs := strings.Split(strings.Trim(strings.TrimPrefix(escapedPath, "/api/v1/"), "/"), "/")
+	segs := apiSegments(escapedPath)
 
 	switch {
 	case isFilteredListRoute(method, segs):
@@ -1284,6 +1304,14 @@ func isRepoClientSetupRoute(segs []string) bool {
 func isRepoAvailabilityBatchRoute(method string, segs []string) bool {
 	return method == http.MethodPost && len(segs) == 3 && segs[0] == "repositories" && isPlainName(segs[1]) &&
 		segs[2] == "availability"
+}
+
+// isAvailabilityBatchRequest reports whether r is the batch availability
+// request, by the rule that authorizes it as a read.
+func isAvailabilityBatchRequest(r *http.Request) bool {
+	escapedPath := r.URL.EscapedPath()
+
+	return strings.HasPrefix(escapedPath, "/api/v1/") && isRepoAvailabilityBatchRoute(r.Method, apiSegments(escapedPath))
 }
 
 // isRepoAttestationsReadRoute reports whether segs (of an /api/v1/ path) is

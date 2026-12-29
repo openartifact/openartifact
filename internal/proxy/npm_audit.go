@@ -121,10 +121,11 @@ func (s *Service) postNPMAudit(
 	req.Body = io.NopCloser(bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 
-	if s.acquireFetch(ctx, repo, middleware.NPMAuditPath) != nil {
+	release, err := s.acquireFetch(ctx, repo, middleware.NPMAuditPath, true)
+	if err != nil {
 		return nil, ErrNPMAuditUpstream
 	}
-	defer s.fetches.Release()
+	defer release()
 
 	resp, err := client.Do(req)
 	if err != nil {

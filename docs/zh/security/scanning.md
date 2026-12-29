@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: ffac48685a31795c90da19cc113be2962dbf9a1dc85d4f8c7596be9cec1cf267 -->
+<!-- English source sha256: f2f19c0e0ec374b8f5ef04250c0530e9bcef57ae239a7b1d015df171f9dbc2a7 -->
 
 # 扫描、许可证与隔离
 
@@ -58,7 +58,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 |---|---|
 | `POST …/vuln/scan` | 启动一次扫描 |
 | `GET …/vuln/scanners` | 显示哪些扫描器现在能运行、哪些不能及原因([就绪检查](scanner-setup.md#检查扫描器就绪状态)) |
-| `GET …/vuln/scans[?vulnerable=true]` | 列出某个仓库的结果 |
+| `GET …/vuln/scans` | [列出某个仓库的结果](#列出仓库的结果) |
 | `GET /api/v1/vuln/scans` | 所有仓库的[总览](#跨仓库总览),最严重的在前 |
 | `GET /api/v1/vuln/scans/summary` | 总览卡片用的计数 |
 | `GET`、`DELETE …/vuln/scans/{id}` | 读取或删除一个结果 |
@@ -79,7 +79,17 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 - 扫描在后台运行,上限 120 秒。
 - 每台服务端同时最多运行 4 次扫描。更多的请求返回 `429 too_many_scans`,带 `Retry-After: 10`。
 - 结果有 `vulnerabilities`(id、摘要、严重程度、CVSS、修复版本、参考、发布日期)、计数 `vuln_count`、`critical_count`、`high_count`、`medium_count` 和 `low_count`、实际运行的 `scanner`,以及 `failed_scanners`。
+- 已知的恶意软件包(id 或别名为 OSV `MAL-…` 公告)是 `CRITICAL`:这些公告本身不带严重程度。升级后,第一轮 [OSV 镜像](osv-mirror.md)会为你的软件包重新评定已存储的 `osv` 发现项。其他已存储的结果(没有启用镜像,或来自 `trivy`、`grype` 或导入)保持原来的严重程度,直到你重新扫描或导入。
 - 多个扫描器运行时,`scanner` 会排序并用逗号连接列出它们,例如 `osv,trivy`。
+
+### 列出仓库的结果
+
+`GET …/vuln/scans` 返回一页结果,最新的在前,带 `page`、`per_page`、`total` 和 `has_more`。它接受这些查询参数:
+
+- `artifact_id` 只保留某个制品的结果。多个制品就重复该参数,最多 100 个。
+- `vulnerable=true` 只保留有发现项的结果。
+- `page` 和 `per_page` 选择页:默认 50 条结果,最多 100 条。
+- `include_vulnerabilities=true` 加上每个结果的 `vulnerabilities`。默认不包含它们,因为单个容器镜像的发现项就可能有数 MB。`GET …/vuln/scans/{id}` 始终返回它们。
 
 ### 生态系统与扫描器
 

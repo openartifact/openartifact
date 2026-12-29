@@ -1301,6 +1301,30 @@ func TestProxyUpstreamStallTimeoutConfig(t *testing.T) {
 	}
 }
 
+func TestProxyMaxConcurrentFetchesConfig(t *testing.T) {
+	cfg, err := Load("")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := cfg.Workers.ProxyMaxConcurrentFetches; got != 32 {
+		t.Fatalf("default = %d, want 32", got)
+	}
+
+	for value, want := range map[string]error{"1": nil, "0": errProxyMaxFetches, "-1": errProxyMaxFetches} {
+		t.Setenv("OPENARTIFACT_PROXY_MAX_CONCURRENT_FETCHES", value)
+
+		cfg, err = Load("")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if err := cfg.Validate(); !errors.Is(err, want) {
+			t.Errorf("Validate() with %s = %v, want %v", value, err, want)
+		}
+	}
+}
+
 func TestProxyUpstreamEnvProxyConfig(t *testing.T) {
 	cfg, err := Load("")
 	if err != nil {

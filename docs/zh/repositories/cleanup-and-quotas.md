@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: be8d69970a4b801fb02e579770a378ab3d27df98af362eb92ffb25043abc6a91 -->
+<!-- English source sha256: 115a64045afc72e1315887d9ca87d49ec90fa5e1e8ba45cfa38309e566b01559 -->
 
 # 清理策略与存储配额
 
@@ -19,7 +19,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ## 清理策略
 
-后台工作进程每分钟检查一次哪些已启用的策略到期(自上次运行以来其 cron 计划已经触发;若从未运行过,则以创建时间为准),然后执行它们。即使有多个服务端副本,同一个策略也不会同时运行两次,一次运行 30 分钟后超时。同一个工作进程还每 15 分钟回收一次无人引用的 blob。
+后台工作进程每分钟检查一次哪些已启用的策略到期(自上次运行以来其 cron 计划已经触发;若从未运行过,则以创建时间为准),然后执行它们。即使有多个服务端副本,同一个策略也不会同时运行两次,一次运行 30 分钟后超时。运行使用它开始时的策略,所以在那之前刚刚禁用或修改的策略会得到遵守。被服务端关闭打断的运行不会被记录:已启用且到期的策略会在重启后再次运行,其他策略需要重新手动启动。同一个工作进程还每 15 分钟回收一次无人引用的 blob。
 
 ### 支持的格式
 
@@ -51,7 +51,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `keep_downloaded_since_days` | int ≥ 1 | 保留任一文件在最近 N 天内被下载过的版本。仅适用于[记录下载](#保留有下载的版本)的格式;其他格式返回 `400`。 |
 | `name_pattern` | regex | 可选,Go 正则表达式,以非锚定方式匹配软件包名;只有匹配的软件包会被删除。为空则匹配全部。 |
 | `schedule_cron` | string | 5 字段 cron(`minute hour day-of-month month day-of-week`),或 `@hourly`、`@daily`/`@midnight`、`@weekly`、`@monthly`、`@yearly`/`@annually`。按 **UTC** 计算。默认(空)`0 2 * * *`。存储的计划若无法解析,则回退为 24 小时间隔。 |
-| `last_run_at`、`last_run_deleted`、`last_run_error` | 只读 | 上次运行的结果。 |
+| `last_run_at`、`last_run_deleted`、`last_run_error` | 只读 | 上次运行的结果。某个版本无法移除时,其他版本照常处理:此时已移除的数量和 `last_run_error`(有多少选中的行留了下来,以及大致原因)都会被设置。`last_run_error` 从不包含数据库或存储错误;它们在服务端日志里。Web UI 在**上次运行**列中显示这些字段。 |
 
 `keep_last_n`、`keep_since_days`、`keep_downloaded_since_days` 至少要设置一个;零或负值会被拒绝(它们会选中所有内容)。违反时返回 `400 validation_failed`。
 

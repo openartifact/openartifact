@@ -266,6 +266,54 @@ func TestClaimPendingWebhookDeliveriesIsExclusive(t *testing.T) {
 	}
 }
 
+// The backlog of one webhook must not fill the batch: every webhook with a due
+// delivery gets its turn, oldest first.
+func TestClaimPendingWebhookDeliveriesSpreadsTheBatch(t *testing.T) {
+	pg := freshPostgres(t, 5)
+	ctx := t.Context()
+	blocked, healthy := seedWebhook(t, pg), seedWebhook(t, pg)
+
+	add := func(wh *models.Webhook, n int) []string {
+		ids := make([]string, 0, n)
+
+		for i := range n {
+			d := &models.WebhookDelivery{
+				WebhookID: wh.ID, EventType: "artifact.uploaded", Payload: map[string]any{"i": i}, Status: "pending",
+			}
+			if err := pg.CreateWebhookDelivery(ctx, d); err != nil {
+				t.Fatalf("CreateWebhookDelivery: %v", err)
+			}
+
+			ids = append(ids, d.ID)
+		}
+
+		return ids
+	}
+
+	old := add(blocked, 30) // all older than the healthy webhook's
+	recent := add(healthy, 3)
+
+	got, err := pg.ClaimPendingWebhookDeliveries(ctx, 10, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	claimed := map[string]bool{}
+	for _, d := range got {
+		claimed[d.ID] = true
+	}
+
+	if len(claimed) != 10 {
+		t.Errorf("claimed %d deliveries, want a full batch of 10", len(claimed))
+	}
+
+	for _, id := range append(recent, old[:7]...) {
+		if !claimed[id] {
+			t.Errorf("delivery %s was not claimed", id)
+		}
+	}
+}
+
 func TestIsArtifactQuarantined(t *testing.T) {
 	pg := freshPostgres(t, 5)
 	ctx := context.Background()
