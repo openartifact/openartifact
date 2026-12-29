@@ -46,6 +46,7 @@ var (
 	errNegativeDockerGCGrace  = errors.New("workers.dockerGcGracePeriod must not be negative")
 	errRepoStatsInterval      = errors.New("workers.repoStatsInterval must be positive")
 	errNegativeStallTimeout   = errors.New("workers.proxyUpstreamStallTimeout must not be negative")
+	errProxyMaxFetches        = errors.New("workers.proxyMaxConcurrentFetches must be positive")
 	errGroupWaitTimeout       = errors.New("workers.groupMetadataWaitTimeout must be positive")
 	errGroupGenerationTimeout = errors.New(
 		"workers.groupMetadataGenerationTimeout must be positive and not shorter than workers.groupMetadataWaitTimeout",
@@ -255,6 +256,12 @@ type WorkersConfig struct {
 	// is reset on every read, so slow but steady downloads are unaffected.
 	// Zero disables the check.
 	ProxyUpstreamStallTimeout time.Duration `yaml:"proxyUpstreamStallTimeout"`
+	// ProxyMaxConcurrentFetches is how many files the proxy repositories may
+	// download from their upstreams at once. One repository may use half of
+	// them, so a slow upstream leaves the rest to the others. Metadata, such as
+	// package indexes and docker manifests, has as many slots of its own. Each
+	// download keeps a temporary file until it is stored. It must be positive.
+	ProxyMaxConcurrentFetches int `yaml:"proxyMaxConcurrentFetches"`
 	// ProxyUpstreamEnvProxy sends proxy repository upstream fetches through the
 	// forward proxy named by the HTTP_PROXY, HTTPS_PROXY and NO_PROXY
 	// environment variables, for networks whose only egress is a forward proxy.
@@ -835,6 +842,7 @@ func defaultConfig() *Config {
 			RepoStatsInterval:              15 * time.Second,
 			ProxyDockerDigestTTL:           30 * 24 * time.Hour,
 			ProxyUpstreamStallTimeout:      60 * time.Second,
+			ProxyMaxConcurrentFetches:      32,
 			ProxyGoSumdbHosts:              []string{"sum.golang.org"},
 			DockerUploadTTL:                24 * time.Hour,
 			WebhookDeliveryRetentionDays:   30,
@@ -1071,6 +1079,7 @@ func applyEnvOverrides(cfg *Config) {
 	overrideDuration(&cfg.Workers.RepoStatsInterval, "OPENARTIFACT_REPO_STATS_INTERVAL")
 	overrideDuration(&cfg.Workers.ProxyDockerDigestTTL, "OPENARTIFACT_PROXY_DOCKER_DIGEST_TTL")
 	overrideDuration(&cfg.Workers.ProxyUpstreamStallTimeout, "OPENARTIFACT_PROXY_UPSTREAM_STALL_TIMEOUT")
+	overrideInt(&cfg.Workers.ProxyMaxConcurrentFetches, "OPENARTIFACT_PROXY_MAX_CONCURRENT_FETCHES")
 	overrideBool(&cfg.Workers.ProxyUpstreamEnvProxy, "OPENARTIFACT_PROXY_UPSTREAM_ENV_PROXY")
 	overrideSlice(&cfg.Workers.ProxyUpstreamProxyHosts, "OPENARTIFACT_PROXY_UPSTREAM_PROXY_HOSTS")
 	overrideSlice(&cfg.Workers.ProxyUpstreamCustomProxies, "OPENARTIFACT_PROXY_UPSTREAM_CUSTOM_PROXIES")
@@ -1205,6 +1214,10 @@ func (c *Config) validateProxyWorkers() error {
 
 	if c.Workers.ProxyUpstreamStallTimeout < 0 {
 		return errNegativeStallTimeout
+	}
+
+	if c.Workers.ProxyMaxConcurrentFetches < 1 {
+		return errProxyMaxFetches
 	}
 
 	for _, h := range c.Workers.ProxyUpstreamProxyHosts {

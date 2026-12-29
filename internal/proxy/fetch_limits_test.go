@@ -15,7 +15,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/storage"
 )
 
@@ -160,8 +159,8 @@ func TestOCI_BlobUploadRunsOutsideTheBlobLock(t *testing.T) {
 		t.Errorf("Put calls under lock = %v, want exactly one, outside the lock", store.putHeld)
 	}
 
-	if len(f.svc.fetches) != 0 {
-		t.Errorf("%d upstream fetch slot(s) still held after the pull", len(f.svc.fetches))
+	if n := f.svc.fileSlots.inUse(); n != 0 {
+		t.Errorf("%d upstream fetch slot(s) still held after the pull", n)
 	}
 }
 
@@ -197,7 +196,7 @@ func TestServe_UpstreamFetchesAreBounded(t *testing.T) {
 
 		_, _ = io.WriteString(w, "body")
 	})
-	f.svc.fetches = base.NewGate(limit)
+	f.svc.fileSlots = newFetchSlots(limit, limit)
 
 	codes := make(chan int, clients)
 
@@ -214,7 +213,7 @@ func TestServe_UpstreamFetchesAreBounded(t *testing.T) {
 	}
 
 	// The gate is full: every further fetch is queued before its request.
-	if got := len(f.svc.fetches); got != limit {
+	if got := f.svc.fileSlots.inUse(); got != limit {
 		t.Fatalf("slots held with %d transfers in flight = %d", limit, got)
 	}
 
@@ -243,7 +242,7 @@ func TestServe_UpstreamFetchesAreBounded(t *testing.T) {
 		t.Errorf("upstream requests = %d, want %d", got, clients)
 	}
 
-	if got := len(f.svc.fetches); got != 0 {
+	if got := f.svc.fileSlots.inUse(); got != 0 {
 		t.Errorf("%d fetch slot(s) leaked", got)
 	}
 }
@@ -251,7 +250,7 @@ func TestServe_UpstreamFetchesAreBounded(t *testing.T) {
 // A failed fetch gives its slot back.
 func TestServe_FailedFetchReleasesItsSlot(t *testing.T) {
 	f := newFixture(t, http.NotFound)
-	f.svc.fetches = base.NewGate(1)
+	f.svc.fileSlots = newFetchSlots(1, 1)
 	f.repo.NegativeCacheTTLSeconds = 0
 
 	for range 3 {
@@ -260,7 +259,7 @@ func TestServe_FailedFetchReleasesItsSlot(t *testing.T) {
 		}
 	}
 
-	if got := len(f.svc.fetches); got != 0 {
+	if got := f.svc.fileSlots.inUse(); got != 0 {
 		t.Errorf("%d fetch slot(s) leaked", got)
 	}
 }
@@ -270,16 +269,16 @@ func TestServe_FailedFetchReleasesItsSlot(t *testing.T) {
 // sent upstream.
 func TestAcquireFetch_ContextEndedIsUpstreamDown(t *testing.T) {
 	f := newFixture(t, okBody("x"))
-	f.svc.fetches = base.NewGate(1)
+	f.svc.fileSlots = newFetchSlots(1, 1)
 
-	if err := f.svc.fetches.Acquire(t.Context()); err != nil {
+	if _, err := f.svc.acquireFetch(t.Context(), f.repo, "b.jar", false); err != nil {
 		t.Fatal(err)
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	if err := f.svc.acquireFetch(ctx, f.repo, "a.jar"); !errors.Is(err, errUpstreamDown) {
+	if _, err := f.svc.acquireFetch(ctx, f.repo, "a.jar", false); !errors.Is(err, errUpstreamDown) {
 		t.Fatalf("acquireFetch on a full gate with a dead context = %v, want errUpstreamDown", err)
 	}
 

@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/ocipath"
 )
 
@@ -25,7 +24,7 @@ func TestOCI_TagListsAreBoundedByTheFetchGate(t *testing.T) {
 
 	f := newOCIFixture(t)
 	f.reg.tags["alpine"] = []string{"3.19", "latest"}
-	f.svc.fetches = base.NewGate(limit)
+	f.svc.metaSlots = newFetchSlots(limit, limit)
 
 	var cur, peak atomic.Int32
 
@@ -73,7 +72,7 @@ func TestOCI_TagListsAreBoundedByTheFetchGate(t *testing.T) {
 		<-arrived
 	}
 
-	if got := len(f.svc.fetches); got != limit {
+	if got := f.svc.metaSlots.inUse(); got != limit {
 		t.Fatalf("slots held with %d listings in flight = %d", limit, got)
 	}
 
@@ -98,7 +97,7 @@ func TestOCI_TagListsAreBoundedByTheFetchGate(t *testing.T) {
 		t.Errorf("peak concurrent upstream listings = %d, want <= %d", got, limit)
 	}
 
-	if got := len(f.svc.fetches); got != 0 {
+	if got := f.svc.metaSlots.inUse(); got != 0 {
 		t.Errorf("%d fetch slot(s) leaked", got)
 	}
 }
