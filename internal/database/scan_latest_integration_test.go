@@ -10,6 +10,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"github.com/openartifact/openartifact/internal/database/models"
 )
 
 // Removing many scan jobs in one statement takes no entry of the server's shared
@@ -128,32 +130,37 @@ func waitForLockWaiter(t *testing.T, f *catalogFixture) {
 	}
 }
 
-// Deleting a scan locks its artifact before the scan, the order in which a new
-// result is written, so the two cannot wait for each other.
-func TestScanDeleteLocksTheArtifactFirst(t *testing.T) {
+// Deleting or replacing a scan locks its artifact before the scan, so that no two
+// of these can wait for each other.
+func TestScanWritersLockTheArtifactFirst(t *testing.T) {
 	const attempt = "11111111-1111-1111-1111-111111111111"
 
 	for _, tc := range []struct {
 		name, scanType, result string
-		remove                 func(ctx context.Context, pg *PostgresDB, repo, id string) error
+		write                  func(ctx context.Context, pg *PostgresDB, repo, id string) error
+		left                   int
 	}{
 		{"vuln", "vuln", "vuln_results", func(ctx context.Context, pg *PostgresDB, repo, id string) error {
 			return pg.DeleteVulnScanResult(ctx, repo, id)
-		}},
+		}, 0},
 		{"vuln attempt", "vuln", "vuln_results", func(ctx context.Context, pg *PostgresDB, repo, id string) error {
 			return pg.DeleteVulnScanResultForAttempt(ctx, repo, id, attempt)
-		}},
+		}, 0},
 		{"secret", "secret", "secret_results", func(ctx context.Context, pg *PostgresDB, repo, id string) error {
 			return pg.DeleteSecretScanResult(ctx, repo, id)
-		}},
+		}, 0},
+		{"osv match", "vuln", "vuln_results", func(ctx context.Context, pg *PostgresDB, repo, _ string) error {
+			_, err := pg.SaveOSVScanResult(ctx, &models.VulnScanResult{RepositoryID: repo, ArtifactID: "a.tgz"}, false)
+			return err
+		}, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newCatalogFixture(t)
 			ctx := context.Background()
 			ref := mustScan[string](t, f.db, `INSERT INTO artifact_refs (repository_id, artifact_path, format)
 				VALUES ($1, 'a.tgz', 'raw') RETURNING id`, f.repo)
-			job := mustScan[string](t, f.db, `INSERT INTO scan_jobs (artifact_ref_id, scan_type, status, scan_attempt_id)
-				VALUES ($1, $2, 'completed', $3) RETURNING id`, ref, tc.scanType, attempt)
+			job := mustScan[string](t, f.db, `INSERT INTO scan_jobs (artifact_ref_id, scan_type, scanner, status, scan_attempt_id)
+				VALUES ($1, $2, 'osv', 'completed', $3) RETURNING id`, ref, tc.scanType, attempt)
 			result := mustScan[string](t, f.db, `INSERT INTO `+tc.result+` (scan_job_id) VALUES ($1) RETURNING id`, job)
 
 			tx, err := f.db.BeginTx(ctx, nil)
@@ -169,12 +176,12 @@ func TestScanDeleteLocksTheArtifactFirst(t *testing.T) {
 
 			done := make(chan error, 1)
 
-			go func() { done <- tc.remove(ctx, f.pg, f.repo, result) }()
+			go func() { done <- tc.write(ctx, f.pg, f.repo, result) }()
 
 			waitForLockWaiter(t, f)
 
 			if _, err := tx.ExecContext(ctx, `SELECT 1 FROM scan_jobs WHERE id = $1 FOR UPDATE NOWAIT`, job); err != nil {
-				t.Errorf("the waiting delete already holds the scan: %v", err)
+				t.Errorf("the waiting writer already holds the scan: %v", err)
 			}
 
 			if err := tx.Rollback(); err != nil {
@@ -185,8 +192,8 @@ func TestScanDeleteLocksTheArtifactFirst(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			if n := countRows(t, f.pg, `SELECT count(*) FROM scan_jobs`); n != 0 {
-				t.Fatalf("%d scans left, want 0", n)
+			if n := countRows(t, f.pg, `SELECT count(*) FROM scan_jobs`); n != tc.left {
+				t.Fatalf("%d scans left, want %d", n, tc.left)
 			}
 		})
 	}
