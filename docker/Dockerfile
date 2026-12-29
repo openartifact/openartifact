@@ -29,7 +29,7 @@ COPY web/ ./
 # precompress.js gzips dist/ once so the binary embeds each asset a single time.
 RUN bunx vite build && bun scripts/precompress.js
 # ---- Backend build stage ----------------------------------------------------
-FROM --platform=$BUILDPLATFORM docker.io/golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS builder
+FROM --platform=$BUILDPLATFORM docker.io/golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 
 WORKDIR /app
 
@@ -87,7 +87,7 @@ RUN mkdir -p /rootfs/var/lib/artifacts /rootfs/var/lib/openartifact/backups \
 # ---- Scanner binaries (static, digest-pinned) -------------------------------
 # Selected by the SCANNERS build argument; only the chosen stage is used.
 FROM docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 AS trivy-src
-FROM docker.io/anchore/grype:v0.122.1@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c AS grype-src
+FROM docker.io/anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 AS grype-src
 
 FROM scratch AS scanners-none
 COPY --from=builder /rootfs/scanners/ /scanners/

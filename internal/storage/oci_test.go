@@ -573,6 +573,47 @@ func TestOCIPresignIsUnsupported(t *testing.T) {
 	}
 }
 
+// A registry that is up but refuses the credentials cannot serve blobs.
+func TestOCICheckRead(t *testing.T) {
+	t.Parallel()
+
+	reg := newOCIRegistry(t)
+	store := newOCIStore(t, reg, nil)
+
+	if err := store.CheckRead(context.Background()); err != nil {
+		t.Fatalf("readable registry: %v", err)
+	}
+
+	reg.mu.Lock()
+	reg.user, reg.pass = "someone", "else"
+	reg.mu.Unlock()
+
+	if err := store.HealthCheck(context.Background()); err != nil {
+		t.Fatalf("HealthCheck = %v, want reachable", err)
+	}
+
+	if err := store.CheckRead(context.Background()); err == nil {
+		t.Fatal("CheckRead accepted a registry that refuses the credentials")
+	}
+}
+
+// A server that answers 404 to everything is not a registry without the blob.
+func TestOCICheckReadNeedsARegistry(t *testing.T) {
+	t.Parallel()
+
+	reg := newOCIRegistry(t)
+	reg.pingStatus = http.StatusNotFound
+	store := newOCIStore(t, reg, nil)
+
+	if ok, err := store.Exists(context.Background(), sha256Of([]byte("missing"))); ok || err != nil {
+		t.Fatalf("Exists = %v, %v; the test needs a 404", ok, err)
+	}
+
+	if err := store.CheckRead(context.Background()); err == nil {
+		t.Fatal("CheckRead accepted a server that is not a registry")
+	}
+}
+
 func TestOCIHealthCheck(t *testing.T) {
 	t.Parallel()
 

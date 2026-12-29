@@ -7,7 +7,7 @@
 // replay one with `FC_SEED=<seed> bun test <file>` and raise the number of
 // generated cases (default 100, kept low so the unit suite stays fast) with
 // `FC_RUNS=2000`.
-import fc from 'fast-check'
+import * as fc from 'fast-check'
 
 const seed = Number(process.env.FC_SEED)
 const runs = Number(process.env.FC_RUNS)
