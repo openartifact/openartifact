@@ -219,6 +219,7 @@
   "adm.permissions.field.assignTo": "Atribuir a",
   "adm.permissions.field.principal": "Principal",
   "adm.permissions.field.regexHint": "Expressão regular que deve corresponder ao valor inteiro, portanto \"dev\" não corresponde a \"devops\". Obrigatório; \"*\" sozinho corresponde a tudo.",
+  "adm.permissions.securityReadHint": "security_read dá acesso somente leitura a achados, resultados de varreduras, SBOMs e documentos VEX. Funciona apenas com o padrão de caminho \"*\" ou \".*\".",
   "adm.permissions.principalUser": "Usuário",
   "adm.permissions.principalGroup": "Grupo",
   "adm.permissions.noPrincipal": "Não atribuir ainda",

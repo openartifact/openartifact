@@ -43,7 +43,7 @@ Create a new permission target
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `actions` | array of string | no | Items: one of: `read`, `write`, `delete`, `manage`, `annotate`. |
+| `actions` | array of string | no | Items: one of: `read`, `write`, `delete`, `manage`, `annotate`, `security_read`. |
 | `name` | string | yes | - |
 | `path_pattern` | string | no | - |
 | `repository_filter` | string | no | - |
@@ -96,7 +96,7 @@ Update a permission target
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `actions` | array of string | no | Items: one of: `read`, `write`, `delete`, `manage`, `annotate`. |
+| `actions` | array of string | no | Items: one of: `read`, `write`, `delete`, `manage`, `annotate`, `security_read`. |
 | `name` | string | no | - |
 | `path_pattern` | string | no | - |
 | `repository_filter` | string | no | - |

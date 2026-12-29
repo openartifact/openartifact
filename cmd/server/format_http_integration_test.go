@@ -60,6 +60,30 @@ type formatServer struct {
 func newFormatServer(t *testing.T) *formatServer {
 	t.Helper()
 
+	// Stand-in for the RBAC middleware: every request is an authenticated admin.
+	admin := func(*app) func(http.Handler) http.Handler {
+		return func(next http.Handler) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				p := &auth.Principal{Username: "admin", IsLegacy: true, Credential: auth.CredentialLegacy}
+				next.ServeHTTP(w, r.WithContext(middleware.WithPrincipal(r.Context(), p)))
+			})
+		}
+	}
+
+	return newFormatServerWith(t, admin, func(a *app) *repodispatch.Dispatcher {
+		return repodispatch.New(a.log, a.db, nil, nil, a.hostedRouters())
+	})
+}
+
+// newFormatServerWith is newFormatServer with the authentication middleware and
+// the repository dispatcher of the caller.
+func newFormatServerWith(
+	t *testing.T,
+	authn func(*app) func(http.Handler) http.Handler,
+	dispatcher func(*app) *repodispatch.Dispatcher,
+) *formatServer {
+	t.Helper()
+
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
 		if os.Getenv("CI") != "" {
@@ -122,19 +146,13 @@ func newFormatServer(t *testing.T) *formatServer {
 	a.store.blobs = storage.NewMetricsBlobStore(fsStore, a.reg)
 	a.store.served = presign.Wrap(a.store.blobs, pg, presign.SettingsFromConfig(a.cfg.Storage), a.reg, log)
 
-	// Stand-in for the RBAC middleware: every request is an authenticated admin.
-	a.web.authed.Use(func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			p := &auth.Principal{Username: "admin", IsLegacy: true, Credential: auth.CredentialLegacy}
-			next.ServeHTTP(w, r.WithContext(middleware.WithPrincipal(r.Context(), p)))
-		})
-	})
+	a.web.authed.Use(authn(a))
 
 	if err := a.newFormatHandlers(); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := a.mountFormats(repodispatch.New(log, pg, nil, nil, a.hostedRouters())); err != nil {
+	if err := a.mountFormats(dispatcher(a)); err != nil {
 		t.Fatal(err)
 	}
 

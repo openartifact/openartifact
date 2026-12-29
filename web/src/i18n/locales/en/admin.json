@@ -219,6 +219,7 @@
   "adm.permissions.field.assignTo": "Assign to",
   "adm.permissions.field.principal": "Principal",
   "adm.permissions.field.regexHint": "Regular expression that must match the whole value, so \"dev\" does not match \"devops\". Required; \"*\" alone matches everything.",
+  "adm.permissions.securityReadHint": "security_read gives read-only access to findings, scan results, SBOMs and VEX documents. It works only with the path pattern \"*\" or \".*\".",
   "adm.permissions.principalUser": "User",
   "adm.permissions.principalGroup": "Group",
   "adm.permissions.noPrincipal": "Do not assign yet",

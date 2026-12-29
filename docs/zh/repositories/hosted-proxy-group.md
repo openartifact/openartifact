@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 41c7dac0814b496bb8f3c446801e733b520ff4c860b49aa24221d639f665ab5e -->
+<!-- English source sha256: 6d1ce05b59c2abd9d5bf468e55b138f0f9c44fa665a774c9b7156210ca2e327a -->
 
 # 托管、代理与组合仓库
 
@@ -99,6 +99,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 | `min_age_hours` | proxy | 默认 `0`(关闭),最大 87600(10 y)。见[最短发布时长](#最短发布时长)。 |
 | `curation_mode` | proxy | `off`(默认)、`denylist` 或 `allowlist`;[策展规则](#软件包策展)只在后两者下生效。其他任何值:`400`。 |
 | `retain_cached_files` | raw proxy | 默认 `false`。为 `true` 时,代理已缓存的每个文件都永久保留([保留文件](#保留文件))。对其他任何仓库都是 `400`。 |
+| `cache_max_age_days`、`cache_max_idle_days` | proxy | 默认 `null`(关闭),取值 1 到 36500。删除缓存文件([缓存保留期](#缓存保留期))。对其他任何仓库,或与 `retain_cached_files` 同时使用,都是 `400`。 |
 | `skip_metadata_only_findings` | proxy | 默认 `false`。为 `true` 时,对代理只缓存了元数据文件的版本不记录漏洞发现项([仅元数据的版本](../security/findings.md#仅元数据的版本与缓存来源))。对 hosted 或 group 仓库是 `400`。 |
 | `member_repos` | group | 按优先级排列的成员仓库名,最多 200 个。 |
 | `deploy_target` | group | 一个托管成员的名称(因此与该组合仓库同格式,且属于 `member_repos`),由它承接发往组合仓库的发布。缺失或 `""`:没有,组合仓库只读。更新时,`""` 会清除它,缺失则保持不变。对代理、非成员、组合仓库、不支持该功能的格式或非组合仓库都是 `400 validation_failed`。见[通过组合仓库发布](#通过组合仓库发布部署目标)。 |
@@ -109,6 +110,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 | `sign_packages` | hosted rpm | 默认 `false`。为 `true` 时,新的 RPM 上传用当前激活的 GPG 密钥签名;已有软件包不会重新签名。对其他任何仓库都是 `400`。 |
 | `honour_quay_expiry` | hosted docker | 默认 `false`。为 `true` 时,带 `quay.expires-after` 的镜像在那之后被删除([Quay 镜像过期](../formats/docker.md#quay-镜像过期))。对其他任何仓库,或与 `immutable_releases` 同时使用,都是 `400`。 |
 | `allow_full_unpublish` | hosted npm | 默认 `false`。为 `true` 时,[任意时间的版本都可以撤回](../formats/npm.md#撤回发布与弃用);`immutable_releases` 仍然优先。其他仓库返回 `400`。 |
+| `npm_audit_upstream` | npm proxy | 默认 `false`。为 `true` 时,在服务器没有 npm 公告数据期间,`npm audit` 转发到上游([npm audit](../formats/npm.md#转发到上游))。其他仓库上是 `400`。 |
 | `federated` | hosted | 默认 `false`。为 `true` 时,仓库与对等实例复制([联邦](../operations/federation.md))。需要服务端开启 `federation.enabled`、支持联邦的格式以及全局管理员权限;否则 `400`。也可以之后从仓库设置标签页的联邦小节或 `PUT /api/v1/repositories/{name}/federation` 打开。 |
 
 - 对 `cache_ttl_seconds` 和 `negative_cache_ttl_seconds`,`0` 或省略该字段会选择默认值(并不会关闭缓存);负值返回 `400`;超过最大值的会被夹到最大值。对 `max_stale_seconds`,只有省略字段才选择默认值:显式 `0` 表示"从不提供陈旧副本";负数返回 `400`。
@@ -190,7 +192,7 @@ curl -X PUT HOST/api/v1/repositories/maven-all/members -H "Authorization: Bearer
 
 当已过期的条目因上游不可达(包括无法解析的主机名)、超时(响应头 30 s)、应答 5xx 或 429(速率限制,就像 Maven Central 对繁忙的 CI 地址那样)或传输中断而无法重新校验时,已缓存的副本会以 `200` 和 `Warning: 110 - "Response is Stale"` 提供,并记录一条警告。这只在条目过期后最多 `max_stale_seconds` 内成立;为 `0` 时客户端得到 `502`。成功重新获取会替换该条目。来自上游的 401/403 不被视为故障,仍返回 `502`。代理因请求会通过明文 `http` 携带凭据而拒绝发送的请求,视为故障(见[上游地址与凭据](#上游地址与凭据))。
 
-代理缓存 worker 每 5 分钟运行一次,删除过期超过一小时的条目。已缓存的文件还会为仓库的 `max_stale_seconds` 保留,所以更大的值用磁盘换可用性。之后会删除没有其他缓存条目引用的 blob。带 [`retain_cached_files`](#保留文件)的 raw 代理的文件从不删除。
+代理缓存 worker 每 5 分钟运行一次,删除过期超过一小时的条目。已缓存的文件还会为仓库的 `max_stale_seconds` 保留,所以更大的值用磁盘换可用性。之后会删除没有其他缓存条目引用的 blob。同一 worker 每小时应用一次[缓存保留期](#缓存保留期)。带 [`retain_cached_files`](#保留文件)的 raw 代理的文件从不删除。
 
 ### 保留文件
 
@@ -204,7 +206,47 @@ raw 代理默认把每个文件都视为可变:它在 `cache_ttl_seconds` 后重
 - 代理尚未缓存的文件照常获取,未知路径仍按 `negative_cache_ttl_seconds` 负缓存。
 - 没有 `Content-Length` 且不是分块的响应会以 `502` 拒绝且不缓存,因为被关闭连接截断的响应体无法与完整的区分开,会永久保留下来。
 
-打开该设置时,它对已缓存的文件生效。关闭它会把每个文件交回正常的 TTL、继续提供陈旧副本和淘汰规则;那一刻不会删除任何东西。保留文件会占用空间,直到仓库被删除或该设置被关闭,所以要按此规划存储容量。代理无法单独删除某一个已缓存文件。
+打开该设置时,它对已缓存的文件生效。关闭它会把每个文件交回正常的 TTL、继续提供陈旧副本和淘汰规则;那一刻不会删除任何东西。保留文件会占用空间,直到仓库被删除或该设置被关闭,所以要按此规划存储容量。管理员仍可以[移除单个缓存文件](#移除缓存文件)。
+
+### 缓存保留期
+
+过期时间只决定可变文件何时重新获取;已缓存的发布文件在代理存在期间会一直保留。代理有两个默认关闭的设置可以删除它:
+
+- `cache_max_age_days`:文件首次缓存指定天数后删除。在记录该时间之前缓存的文件,从其缓存条目创建时起算。
+- `cache_max_idle_days`:指定天数内没有被下载的文件会被删除。没有下载记录的文件从缓存时起算。下载记录最多每小时更新一次,所以正在使用的文件不会被删除。
+
+任一规则满足即删除。代理缓存 worker 每小时应用一次。被删除的文件会在下次请求时从上游重新获取,因此当上游不可用或上游已移除该文件时将无法提供。可以用 `POST` 或 `PATCH`(`null` 关闭某一项)、仓库设置(保留期部分)、声明式配置或 `oa` 设置:
+
+```sh
+oa repo update npm-proxy --cache-max-idle-days 90
+oa repo cache preview npm-proxy --max-idle-days 90
+```
+
+预览(`POST /api/v1/repositories/{name}/proxy-cache/retention/dry-run`)统计现在会被删除的文件数和字节数,不做任何更改。请求中不带天数时使用已保存的设置。字节数是缓存条目的大小:仍被其他内容引用的 blob 会保留,所以实际释放的存储可能更少。
+
+以下仅为起始建议而非实测值:软件包代理(npm、Maven、PyPI 等)设为 90 天无下载;Docker 镜像和大型 raw 文件重新获取代价高,可设得更长或不启用。
+
+保留期不会删除:
+
+- 在缓存条目本身记录了[隔离](../security/scanning.md)的文件,因为重新获取会解除隔离。
+- Nix 代理用来校验重新获取的归档所需的旁路记录。
+- 未作为仓库文件存储的缓存索引和元数据。它们仍可能列出已移除的版本。
+
+带 [`retain_cached_files`](#保留文件) 的 raw 代理不接受这两个设置。
+
+### 移除缓存文件
+
+仓库管理员可以在 Web 界面的软件包页面、通过 API 或 `oa` 移除一个缓存文件,或某个软件包版本的全部缓存文件:
+
+```sh
+oa repo cache rm npm-proxy <file-id>
+oa repo cache rm npm-proxy --package left-pad --version 1.3.0
+```
+
+对应的 API 是 `DELETE /api/v1/repositories/{name}/proxy-cache/{id}`(`id` 与软件包列表中的一致)和 `DELETE /api/v1/repositories/{name}/proxy-cache?package=<name>&version=<version>`。两者都会写入审计日志。下次请求会从上游重新获取文件。
+
+- 在缓存条目上被隔离的文件返回 `409`。请先解除隔离。
+- 仅当文件路径中包含版本号时才能按版本移除。Docker、Hugging Face、Nix 和 raw 代理请逐个移除文件。
 
 ### 一个 raw 代理中的多个上游
 

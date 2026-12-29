@@ -594,6 +594,8 @@ const errRetainCachedFilesRaw = "retain_cached_files is only valid for raw proxy
 
 const errSkipMetadataOnlyProxy = "skip_metadata_only_findings is only valid for proxy repositories"
 
+const errNPMAuditUpstreamProxy = "npm_audit_upstream is only valid for npm proxy repositories"
+
 const errAllowFullUnpublishNPM = "allow_full_unpublish is only valid for hosted npm repositories"
 
 const errSignPackagesRPMOnly = "sign_packages is only valid for hosted rpm repositories"
@@ -895,9 +897,16 @@ type createRepositoryBody struct {
 	AllowFullUnpublish bool `json:"allow_full_unpublish"`
 	// RetainCachedFiles (raw proxy only) keeps every cached file for good.
 	RetainCachedFiles bool `json:"retain_cached_files"`
+	// CacheMaxAgeDays and CacheMaxIdleDays (proxy only) delete cached files;
+	// null or absent is off.
+	CacheMaxAgeDays  *int `json:"cache_max_age_days"`
+	CacheMaxIdleDays *int `json:"cache_max_idle_days"`
 	// SkipMetadataOnlyFindings (proxy only) records no vulnerability finding for a
 	// package version whose cache holds only metadata files.
 	SkipMetadataOnlyFindings bool `json:"skip_metadata_only_findings"`
+	// NPMAuditUpstream (npm proxy only) forwards "npm audit" to the upstream
+	// registry while the OSV mirror has no npm data.
+	NPMAuditUpstream bool `json:"npm_audit_upstream"`
 	// UpstreamProxyMode (proxy only, administrators only) is how upstream
 	// requests reach the network: inherit (default), direct, proxy or custom.
 	// The URL, username and password name the custom forward proxy.
@@ -1041,8 +1050,18 @@ func (h *RepositoriesHandler) createRepository(
 		return
 	}
 
+	if msg := cacheRetentionError(repoType, body.RetainCachedFiles, body.CacheMaxAgeDays, body.CacheMaxIdleDays); msg != "" {
+		writeError(w, http.StatusBadRequest, "validation_failed", msg)
+		return
+	}
+
 	if body.SkipMetadataOnlyFindings && repoType != repotype.Proxy {
 		writeError(w, http.StatusBadRequest, "validation_failed", errSkipMetadataOnlyProxy)
+		return
+	}
+
+	if body.NPMAuditUpstream && !forwardsNPMAudit(repoType, body.Format) {
+		writeError(w, http.StatusBadRequest, "validation_failed", errNPMAuditUpstreamProxy)
 		return
 	}
 
@@ -1093,7 +1112,10 @@ func (h *RepositoriesHandler) createRepository(
 		HonourQuayExpiry:         body.HonourQuayExpiry,
 		AllowFullUnpublish:       body.AllowFullUnpublish,
 		RetainCachedFiles:        body.RetainCachedFiles,
+		CacheMaxAgeDays:          body.CacheMaxAgeDays,
+		CacheMaxIdleDays:         body.CacheMaxIdleDays,
 		SkipMetadataOnlyFindings: body.SkipMetadataOnlyFindings,
+		NPMAuditUpstream:         body.NPMAuditUpstream,
 	}
 
 	hasURLs := len(body.UpstreamURLs) > 0
@@ -1340,9 +1362,15 @@ type updateRepositoryBody struct {
 	// RetainCachedFiles (raw proxy only): cached files are never refetched,
 	// dropped or evicted.
 	RetainCachedFiles *bool `json:"retain_cached_files"`
+	// CacheMaxAgeDays and CacheMaxIdleDays (proxy only): absent leaves the
+	// setting unchanged, null switches it off.
+	CacheMaxAgeDays  nullableInt `json:"cache_max_age_days"`
+	CacheMaxIdleDays nullableInt `json:"cache_max_idle_days"`
 	// SkipMetadataOnlyFindings (proxy only): no finding for a version cached as
 	// metadata only.
 	SkipMetadataOnlyFindings *bool `json:"skip_metadata_only_findings"`
+	// NPMAuditUpstream: npm proxy only.
+	NPMAuditUpstream *bool `json:"npm_audit_upstream"`
 	// UpstreamProxyMode, UpstreamProxyURL, UpstreamProxyUsername and
 	// UpstreamProxyPassword (proxy only, administrators only): see
 	// createRepositoryBody.
@@ -1398,7 +1426,10 @@ func (b *updateRepositoryBody) changedFields() []string {
 		{"quay expiry", b.HonourQuayExpiry != nil},
 		{"full unpublish", b.AllowFullUnpublish != nil},
 		{"retain cached files", b.RetainCachedFiles != nil},
+		{"cache max age", b.CacheMaxAgeDays.Set},
+		{"cache max idle", b.CacheMaxIdleDays.Set},
 		{"skip metadata-only findings", b.SkipMetadataOnlyFindings != nil},
+		{"npm audit forwarding", b.NPMAuditUpstream != nil},
 	} {
 		if f.set {
 			out = append(out, f.name)
@@ -1542,6 +1573,21 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		repo.RetainCachedFiles = *body.RetainCachedFiles
 	}
 
+	if body.CacheMaxAgeDays.Set {
+		repo.CacheMaxAgeDays = body.CacheMaxAgeDays.Value
+	}
+
+	if body.CacheMaxIdleDays.Set {
+		repo.CacheMaxIdleDays = body.CacheMaxIdleDays.Value
+	}
+
+	// Checked on the resulting settings, so neither side of the conflict with
+	// retain_cached_files can be switched on over the other.
+	if msg := cacheRetentionError(repo.RepoType, repo.RetainCachedFiles, repo.CacheMaxAgeDays, repo.CacheMaxIdleDays); msg != "" {
+		writeError(w, http.StatusBadRequest, "validation_failed", msg)
+		return
+	}
+
 	if body.SkipMetadataOnlyFindings != nil {
 		if *body.SkipMetadataOnlyFindings && repo.RepoType != repotype.Proxy {
 			writeError(w, http.StatusBadRequest, "validation_failed", errSkipMetadataOnlyProxy)
@@ -1550,6 +1596,15 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 
 		rematchFindings = *body.SkipMetadataOnlyFindings != repo.SkipMetadataOnlyFindings
 		repo.SkipMetadataOnlyFindings = *body.SkipMetadataOnlyFindings
+	}
+
+	if body.NPMAuditUpstream != nil {
+		if *body.NPMAuditUpstream && !forwardsNPMAudit(repo.RepoType, repo.Format) {
+			writeError(w, http.StatusBadRequest, "validation_failed", errNPMAuditUpstreamProxy)
+			return
+		}
+
+		repo.NPMAuditUpstream = *body.NPMAuditUpstream
 	}
 
 	touchesUpstream := body.UpstreamURL != nil || body.UpstreamURLs != nil ||
@@ -2203,18 +2258,9 @@ func (h *RepositoriesHandler) servePackageDownload(
 	}
 }
 
-// downloadCountedFormats are the formats whose hosted native handler counts every
-// complete download in package_files.download_count.
-//
-//nolint:gochecknoglobals // immutable lookup table
-var downloadCountedFormats = map[string]bool{
-	"apk": true, "cargo": true, "conda": true, "gitlfs": true,
-	"nix": true, "nuget": true, "pypi": true, "terraform": true,
-}
-
 // Only expose totals where the native and generic download paths both count files.
 func tracksFileDownloads(repo *models.Repository, format string) bool {
-	return repo.RepoType == repotype.Hosted && downloadCountedFormats[format]
+	return repo.RepoType == repotype.Hosted && repotype.Downloads(format) == repotype.DownloadsPerFile
 }
 
 // downloadContentType returns the blob's stored media type, or
@@ -2415,7 +2461,10 @@ func RepositoryToResponse(r *models.Repository) responses.RepositoryResponse {
 		HonourQuayExpiry:         r.HonourQuayExpiry,
 		AllowFullUnpublish:       r.AllowFullUnpublish,
 		RetainCachedFiles:        r.RetainCachedFiles,
+		CacheMaxAgeDays:          r.CacheMaxAgeDays,
+		CacheMaxIdleDays:         r.CacheMaxIdleDays,
 		SkipMetadataOnlyFindings: r.SkipMetadataOnlyFindings,
+		NPMAuditUpstream:         r.NPMAuditUpstream,
 		Federated:                r.Federated,
 		DeployTarget:             r.DeployTarget,
 	}
@@ -2517,6 +2566,11 @@ func parseIntClamp(s string, defaultVal, minVal, maxVal int) int { //nolint:unpa
 // retain its cached files: only raw proxy repositories can.
 func retainsCachedFiles(repoType, format string) bool {
 	return repoType == repotype.Proxy && format == "raw"
+}
+
+// forwardsNPMAudit reports whether a repository can take npm_audit_upstream.
+func forwardsNPMAudit(repoType, format string) bool {
+	return repoType == repotype.Proxy && format == "npm"
 }
 
 // allowsFullUnpublish reports whether a repository of repoType and format may

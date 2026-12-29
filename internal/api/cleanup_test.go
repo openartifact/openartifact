@@ -16,6 +16,7 @@ import (
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/middleware"
+	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/internal/worker"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
@@ -152,6 +153,46 @@ func cleanupRequest(t *testing.T, db *cleanupMockDB, runner CleanupRunner, metho
 	return rw
 }
 
+// keep_downloaded_since_days is accepted where downloads are recorded and
+// refused, naming the format, everywhere else.
+func TestCleanupDownloadRuleByFormat(t *testing.T) {
+	const (
+		base = "/api/v1/repositories/r/cleanup-policies"
+		id   = "5d0c6a0e-8f6b-4f6e-9c53-2b1d2f7d4a10"
+		body = `{"name":"p","keep_downloaded_since_days":30}`
+	)
+
+	for _, format := range repotype.Names() {
+		recorded := repotype.Downloads(format) != repotype.DownloadsNotRecorded
+
+		for _, rt := range []struct {
+			method, path string
+			ok           int
+		}{
+			{http.MethodPost, base, http.StatusCreated},
+			{http.MethodPut, base + "/" + id, http.StatusOK},
+			{http.MethodPost, base + "/dry-run", http.StatusOK},
+		} {
+			n := 3
+			db := &cleanupMockDB{
+				format: format,
+				policy: &models.CleanupPolicy{ID: id, RepositoryID: "repo-1", Name: "p", KeepLastN: &n},
+			}
+			runner := &fakeRunner{preview: &worker.CleanupPreview{Repository: "r", Format: format}}
+			rw := cleanupRequest(t, db, runner, rt.method, rt.path, body)
+
+			switch {
+			case recorded:
+				if rw.Code != rt.ok {
+					t.Errorf("%s %s %s = %d, want %d: %s", format, rt.method, rt.path, rw.Code, rt.ok, rw.Body)
+				}
+			case rw.Code != http.StatusBadRequest || !strings.Contains(rw.Body.String(), format) || len(runner.drafts) != 0:
+				t.Errorf("%s %s %s = %d, want 400 naming the format: %s", format, rt.method, rt.path, rw.Code, rw.Body)
+			}
+		}
+	}
+}
+
 func TestCleanupCreateValidation(t *testing.T) {
 	const path = "/api/v1/repositories/r/cleanup-policies"
 
@@ -165,7 +206,7 @@ func TestCleanupCreateValidation(t *testing.T) {
 		"negative keep_since": `{"name":"p","keep_since_days":-1}`,
 		"bad regex":           `{"name":"p","keep_last_n":2,"name_pattern":"("}`,
 		"bad cron":            `{"name":"p","keep_last_n":2,"schedule_cron":"nope"}`,
-		"downloaded":          `{"name":"p","keep_last_n":2,"keep_downloaded_since_days":3}`,
+		"downloaded on rpm":   `{"name":"p","keep_last_n":2,"keep_downloaded_since_days":3}`,
 		"no name":             `{"keep_last_n":2}`,
 	} {
 		if rw := cleanupRequest(t, db, nil, http.MethodPost, path, body); rw.Code != http.StatusBadRequest {
@@ -342,7 +383,6 @@ func TestCleanupDraftDryRun(t *testing.T) {
 		"no rule":              `{"name":"p"}`,
 		"keep_last_n too low":  `{"keep_last_n":0}`,
 		"keep_since_days <1":   `{"keep_since_days":-3}`,
-		"download rule":        `{"keep_last_n":1,"keep_downloaded_since_days":5}`,
 		"invalid name pattern": `{"keep_last_n":1,"name_pattern":"("}`,
 	} {
 		t.Run("rejects "+name, func(t *testing.T) {

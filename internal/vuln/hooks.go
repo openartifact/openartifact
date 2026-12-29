@@ -43,7 +43,7 @@ type Hooks struct {
 }
 
 // hooks holds the Hooks of every registered format. Formats absent from it
-// (docker, helm, raw, conda, conan, ivy, sbt, terraform, apk, pacman, nix,
+// (docker, helm, raw, conda, conan, ivy, sbt, terraform, pacman, nix,
 // ansible) have no rewrite of their Package URL and no trivy lockfile.
 var hooks registry.Registry[Hooks] //nolint:gochecknoglobals // the format hook table, filled by Register at startup
 
@@ -156,6 +156,28 @@ func rpmPURL(p Package) (PURLParts, error) {
 	epoch, parts.Version = rpmEVR(p)
 	if epoch > 0 {
 		parts.Qualifiers += "&epoch=" + strconv.Itoa(epoch)
+	}
+
+	return parts, nil
+}
+
+// APKHooks: Alpine packages, with the release as the distro qualifier and the
+// source package, when it differs, as upstream.
+var APKHooks = Hooks{PURL: apkPURL} //nolint:gochecknoglobals // immutable format hook value
+
+func apkPURL(p Package) (PURLParts, error) {
+	if alpineRelease(p.Distro) == "" {
+		return PURLParts{}, errDistroRequired
+	}
+
+	parts := PURLParts{
+		Namespace:  []string{alpineID},
+		Name:       p.Name,
+		Version:    p.Version,
+		Qualifiers: "?distro=" + repotype.PURLEscape(p.Distro),
+	}
+	if source := alpineSource(p); source != p.Name {
+		parts.Qualifiers += "&upstream=" + repotype.PURLEscape(source)
 	}
 
 	return parts, nil

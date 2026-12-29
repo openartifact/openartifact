@@ -218,6 +218,7 @@
   "adm.permissions.field.assignTo": "分配给",
   "adm.permissions.field.principal": "主体",
   "adm.permissions.field.regexHint": "必须匹配整个值的正则表达式，因此 \"dev\" 不会匹配 \"devops\"。必填；单独的 \"*\" 匹配所有内容。",
+  "adm.permissions.securityReadHint": "security_read 授予对发现项、扫描结果、SBOM 和 VEX 文档的只读访问权限。仅在路径模式为 \"*\" 或 \".*\" 时生效。",
   "adm.permissions.principalUser": "用户",
   "adm.permissions.principalGroup": "用户组",
   "adm.permissions.noPrincipal": "暂不分配",

@@ -54,12 +54,12 @@ or `OPENARTIFACT_OSV_MIRROR_ENABLED=true`. The first import downloads every enab
 
 ## Air-gapped installs
 
-Point `baseUrl` at an internal HTTP(S) server that serves the same layout as the public bucket: one `all.zip` per ecosystem under `<Ecosystem>/`, using the OSV ecosystem names as directory names (`crates.io`, `Go`, `Maven`, `npm`, `NuGet`, `PyPI`, `RubyGems`). Any static file server works; it should send `ETag` or `Last-Modified` so unchanged files are not downloaded again.
+Point `baseUrl` at an internal HTTP(S) server that serves the same layout as the public bucket: one `all.zip` per ecosystem under `<Ecosystem>/`, using the OSV ecosystem names as directory names (`Alpine`, `crates.io`, `Go`, `Maven`, `npm`, `NuGet`, `PyPI`, `RubyGems`). Any static file server works; it should send `ETag` or `Last-Modified` so unchanged files are not downloaded again.
 
 Build the copy on a connected host and move it across, then repeat on whatever schedule you want updates:
 
 ```sh
-for eco in crates.io Go Maven npm NuGet PyPI RubyGems; do
+for eco in Alpine crates.io Go Maven npm NuGet PyPI RubyGems; do
   mkdir -p /srv/osv/$eco
   curl -fsSL -o /srv/osv/$eco/all.zip "https://osv-vulnerabilities.storage.googleapis.com/$eco/all.zip"
 done
@@ -73,6 +73,7 @@ With the mirror populated, the `osv` scanner needs no outbound access for the ec
 
 | OSV ecosystem | Repository formats |
 |---|---|
+| `Alpine` | apk |
 | `crates.io` | cargo |
 | `Go` | go |
 | `Maven` | maven |
@@ -81,9 +82,11 @@ With the mirror populated, the `osv` scanner needs no outbound access for the ec
 | `PyPI` | pypi |
 | `RubyGems` | rubygems |
 
-Not mirrored: `apk`, `deb`, `rpm` and the other distribution-scoped ecosystems (Alpine, Debian, Rocky, Ubuntu and so on), formats without an OSV ecosystem (conda, Helm), advisories whose affected ranges are `GIT` ranges or `ecosystem_specific` ranges. The online API still serves these through a manual scan.
+Not mirrored: `deb`, `rpm` and the other distribution-scoped ecosystems (Debian, Rocky, Ubuntu and so on), formats without an OSV ecosystem (conda, Helm), advisories whose affected ranges are `GIT` ranges or `ecosystem_specific` ranges. The online API still serves these through a manual scan.
 
-Matching handles `SEMVER` and `ECOSYSTEM` ranges with the ordering of each ecosystem (semantic versioning for crates.io, Go and npm; the native ordering of Maven, NuGet, PyPI and RubyGems), plus exact `versions` lists. Package names are normalised per ecosystem before comparing (Maven and NuGet case-insensitively; PyPI as in PEP 503; and so on).
+`Alpine` is one export holding the advisories of every release; a stored package is matched against those of its own release only, by source package (see [Alpine packages](scanning.md#alpine-packages)). If you list `ecosystems` yourself, add `Alpine` to the list.
+
+Matching handles `SEMVER` and `ECOSYSTEM` ranges with the ordering of each ecosystem (semantic versioning for crates.io, Go and npm; the native ordering of apk, Maven, NuGet, PyPI and RubyGems), plus exact `versions` lists. Package names are normalised per ecosystem before comparing (Maven and NuGet case-insensitively; PyPI as in PEP 503; and so on).
 
 ## Status endpoint
 

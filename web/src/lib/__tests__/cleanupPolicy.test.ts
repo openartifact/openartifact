@@ -36,8 +36,8 @@ describe('cleanup policy helpers', () => {
 
   it('sends the rule of the selected type and null for the other, so an update clears it', () => {
     const f = { ...emptyCleanupForm(), name: 'n', keep_count: 4, keep_days: 9 }
-    expect(cleanupPayload(f)).toEqual({ name: 'n', enabled: true, name_pattern: '', keep_last_n: 4, keep_since_days: null })
-    expect(cleanupPayload({ ...f, type: 'keep-by-age', enabled: false })).toEqual({ name: 'n', enabled: false, name_pattern: '', keep_since_days: 9, keep_last_n: null })
+    expect(cleanupPayload(f)).toEqual({ name: 'n', enabled: true, name_pattern: '', keep_last_n: 4, keep_since_days: null, keep_downloaded_since_days: null })
+    expect(cleanupPayload({ ...f, type: 'keep-by-age', enabled: false })).toEqual({ name: 'n', enabled: false, name_pattern: '', keep_since_days: 9, keep_last_n: null, keep_downloaded_since_days: null })
   })
 
   it('round-trips a policy into a form', () => {
@@ -60,5 +60,38 @@ describe('cleanup policy helpers', () => {
       expect(cleanupPatternValid(bad)).toBe(false)
     }
     expect(cleanupFormValid({ ...emptyCleanupForm(), name: 'x', name_pattern: '(' })).toBe(false)
+  })
+
+  it('keeps the download window of a policy through an edit, alone or combined', () => {
+    const only = cleanupFormFrom(cleanupPolicyFromApi({ id: '1', name: 'a', enabled: true, keep_downloaded_since_days: 90, created_at: 't' }))
+    expect(only.type).toBe('keep-downloaded')
+    expect(cleanupPayload(only)).toMatchObject({ keep_last_n: null, keep_since_days: null, keep_downloaded_since_days: 90 })
+
+    const combined = cleanupFormFrom(
+      cleanupPolicyFromApi({ id: '2', name: 'b', enabled: true, keep_last_n: 3, keep_downloaded_since_days: 30, created_at: 't' }),
+    )
+    expect(cleanupPayload(combined)).toMatchObject({ keep_last_n: 3, keep_downloaded_since_days: 30 })
+    expect(cleanupPayload({ ...combined, download_days: '' as unknown as number })).toMatchObject({ keep_downloaded_since_days: null })
+  })
+
+  it('requires the window for a download policy and rejects a non-positive one anywhere', () => {
+    const f = { ...emptyCleanupForm(), name: 'x', type: 'keep-downloaded' as const }
+    expect(cleanupFormValid(f)).toBe(false)
+    expect(cleanupFormValid({ ...f, download_days: 7 })).toBe(true)
+    expect(cleanupFormValid({ ...f, type: 'keep-last-n', download_days: 0 })).toBe(false)
+  })
+})
+
+describe('cleanup form edge cases', () => {
+  it('keeps the age rule of a policy that combines it with a count', () => {
+    const form = cleanupFormFrom(
+      cleanupPolicyFromApi({ id: 'p', name: 'p', enabled: true, keep_last_n: 3, keep_since_days: 60, keep_downloaded_since_days: 30, created_at: '' })
+    )
+    expect(cleanupPayload(form)).toMatchObject({ keep_last_n: 3, keep_since_days: 60, keep_downloaded_since_days: 30 })
+  })
+
+  it('refuses fractional values', () => {
+    const form = { ...emptyCleanupForm(), name: 'p', type: 'keep-downloaded' as const, download_days: 1.5 }
+    expect(cleanupFormValid(form)).toBe(false)
   })
 })

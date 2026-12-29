@@ -51,6 +51,8 @@
   "rl.retention.default": "기본 보존",
   "rl.retention.none": "영구 보관",
   "rl.retention.days_other": "{n}일",
+  "rl.cache.age_other": "캐시 {n}일",
+  "rl.cache.idle_other": "미사용 {n}일",
   "rl.quota.limit": "한도 {size}",
   "rl.quota.unlimited": "무제한",
   "rl.quota.of": "/ {limit}",
@@ -183,5 +185,6 @@
   "rl.ai.col.license": "라이선스",
   "rl.ai.col.tags": "태그",
   "rl.ai.col.updated": "업데이트됨",
-  "rl.policies.skipMetadataOnly": "메타데이터 전용 결과 건너뜀"
+  "rl.policies.skipMetadataOnly": "메타데이터 전용 결과 건너뜀",
+  "rl.policies.npmAuditUpstream": "npm audit 전달"
 }

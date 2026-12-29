@@ -39,6 +39,10 @@ type Package struct {
 	// them separately; zero values add nothing. Only grype and trivy read them.
 	Release string
 	Epoch   int
+	// Source is the source (origin) package an apk package was built from,
+	// which Alpine advisories name; empty means Name. Distro of an apk package
+	// is "alpine-<release>".
+	Source string
 }
 
 // ScannerBackend is the interface for vulnerability scanning backends.
@@ -146,8 +150,10 @@ type osvAffected struct {
 
 // osvVulnerability represents a vulnerability from OSV API.
 type osvVulnerability struct {
-	ID       string   `json:"id"`
-	Aliases  []string `json:"aliases"`
+	ID      string   `json:"id"`
+	Aliases []string `json:"aliases"`
+	// Upstream names the vulnerabilities a distribution record was made from.
+	Upstream []string `json:"upstream"`
 	Summary  string   `json:"summary"`
 	Severity []struct {
 		Type  string `json:"type"`
@@ -169,7 +175,7 @@ type osvVulnerability struct {
 func convertOSV(osvVuln osvVulnerability, osvEcosystem, name, version string) models.Vulnerability {
 	vuln := models.Vulnerability{
 		ID:          osvVuln.ID,
-		Aliases:     cleanAliases(osvVuln.ID, osvVuln.Aliases),
+		Aliases:     cleanAliases(osvVuln.ID, osv.Aliases(osvVuln.ID, osvVuln.Aliases, osvVuln.Upstream)),
 		Summary:     osvVuln.Summary,
 		PublishedAt: osvVuln.Published,
 		References:  extractReferencesFromOSV(osvVuln.References),
@@ -190,6 +196,17 @@ func (s *OSVScanner) Scan(ctx context.Context, pkg Package) ([]models.Vulnerabil
 	osvEcosystem := mapEcosystem(pkg.Ecosystem)
 	if osvEcosystem == "" {
 		return nil, newScanError(s.Name(), FailureUnsupported, fmt.Errorf("%w: %q", errUnsupportedEcosystem, pkg.Ecosystem))
+	}
+
+	// Alpine publishes its advisories by release and source package.
+	if strings.EqualFold(pkg.Ecosystem, ecosystemAPK) {
+		if refusal := apkScanRefusal(s.Name(), pkg); refusal != nil {
+			return nil, refusal
+		}
+
+		osvEcosystem = AlpineEcosystem(pkg.Distro)
+		packageName = alpineSource(pkg)
+		pkg.Name = packageName
 	}
 
 	if vulns, ok := s.scanMirror(ctx, osvEcosystem, pkg); ok {
@@ -324,7 +341,13 @@ func (s *TrivyScanner) Scan(ctx context.Context, pkg Package) ([]models.Vulnerab
 		return nil, newScanError(s.Name(), FailureInternal, errInvalidPackage)
 	}
 
-	// A deb or rpm is read from a CycloneDX SBOM with the operating system in
+	if strings.EqualFold(ecosystem, ecosystemAPK) {
+		if refusal := apkScanRefusal(s.Name(), pkg); refusal != nil {
+			return nil, refusal
+		}
+	}
+
+	// A deb, rpm or apk is read from a CycloneDX SBOM with the operating system in
 	// it (`trivy sbom`); every other ecosystem from a generated lockfile.
 	sbom := NeedsDistro(ecosystem)
 
@@ -533,6 +556,12 @@ func (s *GrypeScanner) Scan(ctx context.Context, pkg Package) ([]models.Vulnerab
 
 	if !validPackageToken(packageName) || !validPackageToken(version) || (pkg.Release != "" && !validPackageToken(pkg.Release)) {
 		return nil, newScanError(s.Name(), FailureInternal, errInvalidPackage)
+	}
+
+	if strings.EqualFold(ecosystem, ecosystemAPK) {
+		if refusal := apkScanRefusal(s.Name(), pkg); refusal != nil {
+			return nil, refusal
+		}
 	}
 
 	// grype takes the package as a Package URL (pkg:pypi/django@3.0). A deb or

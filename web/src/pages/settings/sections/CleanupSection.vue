@@ -61,7 +61,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <span v-if="r.keep_days != null">
               {{ t('cleanup.keepFor') }} <span class="font-mono font-semibold text-foreground">{{ formatNumber(r.keep_days) }}</span> {{ t('cleanup.days') }}
             </span>
-            <span v-if="r.keep_count == null && r.keep_days == null">{{ t('sx.cleanup.noRule') }}</span>
+            <span v-if="r.download_days != null">
+              <template v-if="r.keep_count != null || r.keep_days != null"> · </template>
+              {{ tp('cleanup.keepDownloaded', { n: formatNumber(r.download_days) }) }}
+            </span>
+            <span v-if="r.keep_count == null && r.keep_days == null && r.download_days == null">{{ t('sx.cleanup.noRule') }}</span>
           </template>
         </span>
       </template>

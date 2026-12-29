@@ -218,6 +218,7 @@
   "adm.permissions.field.assignTo": "割り当て先",
   "adm.permissions.field.principal": "プリンシパル",
   "adm.permissions.field.regexHint": "値全体に一致する正規表現です。たとえば \"dev\" は \"devops\" に一致しません。必須です。\"*\" だけの場合はすべてに一致します。",
+  "adm.permissions.securityReadHint": "security_read は、検出結果、スキャン結果、SBOM、VEX ドキュメントへの読み取り専用アクセスを与えます。パスパターンが \"*\" または \".*\" の場合にのみ有効です。",
   "adm.permissions.principalUser": "ユーザー",
   "adm.permissions.principalGroup": "グループ",
   "adm.permissions.noPrincipal": "まだ割り当てない",

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 4f7c026fbd13bb216c0f1c043ed01683d968154aa6c3d3f67916a048c4bdbc1c -->
+<!-- English source sha256: 1e8f42928286dcb129c7796bccda7d9b06ef9e6f31df4ccfbd941323704b3548 -->
 
 # RBAC：用户、用户组与权限目标
 
@@ -21,7 +21,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `name` | 最多 128 个字符 |
 | `repository_filter` | 对仓库名匹配的正则 |
 | `path_pattern` | 对制品路径匹配的正则 |
-| `actions` | `read`、`write`、`delete`、`manage`、`annotate` 中的任意组合（`annotate` 只允许编辑[制品属性](../repositories/properties.md)，见下文） |
+| `actions` | `read`、`write`、`delete`、`manage`、`annotate`、`security_read` 中的任意组合（`annotate` 只允许编辑[制品属性](../repositories/properties.md)，`security_read` 只允许读取[安全结果](#读取安全结果)，见下文） |
 
 模式会被锚定（`^(?:pattern)$`），单独的 `*` 是 `.*` 的简写，空模式会被拒绝。已存储的无效模式不授予任何权限（会记录一条警告）。
 
@@ -46,6 +46,19 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 **设置 > 用户组** 的**权限目标**列显示指派给每个用户组的目标，**设置 > 用户** 的**直接权限**列显示直接指派给该用户本人的目标。用户列表不解析用户组授予的权限：用户还同时持有其所属用户组持有的一切。
 
+## 读取安全结果
+
+`security_read` 适用于只需要扫描结果、不需要其他任何权限的工具和人员，例如仪表板或 SIEM 导出。可以把它指派给用户、用户组或服务账号，也可以在令牌的 `scopes` 中指定带有它的目标。在目标匹配的仓库上，它允许对以下内容发起 `GET`：
+
+- [发现项列表、汇总和导出](findings.md)（`/api/v1/security/findings…`），且只显示这些仓库；
+- 漏洞、许可证和机密扫描结果及其导出（`/api/v1/repositories/{name}/vuln/scans…`、`…/license/scans…`、`…/secrets/scans…`）；
+- SBOM 以及 VEX 文档和决策（`…/sbom…`、`…/vex`、`…/vex/statements`），包括它们的签名形式（`?attest=`）；
+- [MCP](../integrations/mcp.md) 工具 `get_vulnerabilities`、`get_licenses` 和 `get_sbom`。
+
+它不授予任何其他权限：不能下载制品或列出软件包（`read`），不能启动扫描、隔离或做 VEX 决策，不能推送到问题跟踪系统或 Dependency-Track，也不能更改设置。没有任何其他操作隐含它，因此不属于全局管理员的 `read`、`write` 或 `manage` 目标打不开这些路由。全局管理员和项目维护者保留原有访问权限，读者通过 `read` 已经能看到的内容也不变。
+
+扫描结果无法按制品路径精确过滤，因此目标的 `path_pattern` 必须是 `*` 或 `.*`；API 会拒绝其他值。部署令牌、项目令牌服务账号和匿名调用者永远得不到它。范围受限的令牌要求某个范围目标和令牌所有者的权限中都有 `security_read`（全局管理员的权限包含它）。
+
 ## 一个请求需要哪个动作
 
 | 请求 | 动作 | 仓库 / 路径 |
@@ -53,6 +66,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | `/api/v1/*`（管理、扫描、用户、设置……） | `manage` | 全局 |
 | `GET/HEAD /api/v1/repositories`、`/api/v1/search` | 任何已认证主体 | 结果按仓库用 `read` 过滤 |
 | `GET/HEAD /api/v1/repository/{name}` | `read` | `{name}` |
+| 安全结果的 `GET`：`/api/v1/security/findings…`，以及某仓库的 `…/vuln/scans…`、`…/license/scans…`、`…/secrets/scans…`、`…/sbom…`、`…/vex…`（不含 `…/gate`、`…/vex/suggestions`、`…/license/policies`） | `security_read` 或全局 `manage`；发现项路由还包括项目维护者（[安全结果](#读取安全结果)） | 匹配的仓库 |
 | `/api/v1/repositories/{name}/debs…`、`…/packages…`、`…/comps…`（Debian/RPM 上传）、`…/uploads…`（预签名的 Raw 上传：创建并完成） | GET/HEAD `read`，POST/PUT `write`，DELETE `delete` | `{name}`，空路径 |
 | `GET/PUT/PATCH /api/v1/repositories/{name}/artifacts/{id}/properties`、`DELETE …/properties/{key}`、`GET …/artifacts/search`（制品属性） | GET `read`；PUT、PATCH 和 DELETE `annotate` 或 `write`（二者之一） | `{name}`，空路径 |
 | `POST /api/v1/bundles`、`/api/v1/bundles/{name}/{version}…`（发布捆绑包） | 任何已认证主体，之后由处理程序按捆绑包判定，见[捆绑包权限](../repositories/release-bundles.md#权限) | 捆绑包的源仓库和目标仓库 |
@@ -90,7 +104,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 - 包含 `..` 段的路径，或者在用于命名仓库的段里含编码的 `/` 或 `\`，都会以 400 `invalid_path` 被拒绝。
 - 用户设置了 `must_change_password` 时，除改密码和注销之外的一切都返回 403 `password_change_required`。
 - 通过代理仓库和组合仓库的读取，会针对每个成员仓库按直接请求重新授权，所以公开的组合仓库绝不会暴露私有成员。见[托管、代理与组合仓库](../repositories/hosted-proxy-group.md)。
-- [MCP 服务器](../integrations/mcp.md)使用同一个求值器，按工具而不是按 HTTP 方法：HTTP 层只要求一个已认证主体，各工具需要对仓库的 `read`，`trigger_ai_analysis` 需要 `write`，而 `get_vulnerabilities`、`get_licenses` 和 `get_sbom` 需要全局 `manage`。`get_repository_activity` 把管理员类别留给仓库管理员。仓库被拒绝或不存在时返回 `not found or access denied`。
+- [MCP 服务器](../integrations/mcp.md)使用同一个求值器，按工具而不是按 HTTP 方法：HTTP 层只要求一个已认证主体，各工具需要对仓库的 `read`，`trigger_ai_analysis` 需要 `write`，而 `get_vulnerabilities`、`get_licenses` 和 `get_sbom` 需要全局 `manage`，或对该仓库的 `security_read`（[安全结果](#读取安全结果)）。`get_repository_activity` 把管理员类别留给仓库管理员。仓库被拒绝或不存在时返回 `not found or access denied`。
 - 静态 Web UI 资源不经 RBAC 直接提供。自助端点（修改自己的密码、自己的令牌、编辑自己的资料）跳过权限目标，但需要会话。
 - 令牌的 `scopes` 只能收窄其所有者的权限：一个请求需要一个覆盖它的 scope 目标和一个允许它的所有者目标，无论该 scope 目标是否指派给所有者。`deploy` 令牌永远不会获得 `manage`（[令牌](authentication.md#api-令牌)）。
 

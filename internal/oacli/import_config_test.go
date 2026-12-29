@@ -127,6 +127,7 @@ spec:
   description: ""
   format: npm
   immutable_releases: false
+  npm_audit_upstream: false
   public: false
   quota:
     max_artifact_count: 0

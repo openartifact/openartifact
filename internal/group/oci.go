@@ -15,6 +15,7 @@ import (
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/ocipath"
+	"github.com/openartifact/openartifact/internal/publicurl"
 )
 
 // maxMemberTags caps the tag listing read from one member.
@@ -153,6 +154,8 @@ func (h *Handler) serveTags(
 	slices.Sort(tags)
 	tags = slices.Compact(tags)
 
+	name := publicurl.ClientName(r.Context(), req.Name)
+
 	page, next, ok := paginateTags(tags, r.URL.Query().Get("last"), r.URL.Query().Get("n"))
 	if !ok {
 		ocipath.WriteError(w, http.StatusBadRequest, "PAGINATION_NUMBER_INVALID", "invalid n")
@@ -161,10 +164,10 @@ func (h *Handler) serveTags(
 
 	if next != "" {
 		q := url.Values{"last": {next}, "n": {strconv.Itoa(len(page))}}
-		w.Header().Set("Link", "</v2/"+req.Name+"/tags/list?"+q.Encode()+`>; rel="next"`)
+		w.Header().Set("Link", "</v2/"+name+"/tags/list?"+q.Encode()+`>; rel="next"`)
 	}
 
-	body, err := json.Marshal(map[string]any{"name": req.Name, "tags": page})
+	body, err := json.Marshal(map[string]any{"name": name, "tags": page})
 	if err != nil {
 		ocipath.WriteError(w, http.StatusInternalServerError, "UNKNOWN", "internal error")
 		return

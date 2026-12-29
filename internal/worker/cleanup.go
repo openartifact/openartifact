@@ -22,6 +22,7 @@ import (
 	formatlifecycle "github.com/openartifact/openartifact/internal/format/lifecycle"
 	"github.com/openartifact/openartifact/internal/pglock"
 	"github.com/openartifact/openartifact/internal/quota"
+	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/internal/trash"
 	"github.com/openartifact/openartifact/pkg/logger"
@@ -306,9 +307,16 @@ func (w *CleanupWorker) runAndRecord(ctx context.Context, policy *models.Cleanup
 		w.log.Errorw("failed to update cleanup policy run result", "policy_id", policy.ID, "error", err)
 	}
 
-	if runErr != nil {
+	//nolint:errorlint // only the unwrapped report: joined with a failure it is an error
+	_, onlySkipped := runErr.(*skippedError)
+
+	switch {
+	case onlySkipped:
+		w.log.Warnw("cleanup policy skipped repositories", "policy_id", policy.ID, "policy_name", policy.Name,
+			"deleted", deletedCount, "reason", runErr)
+	case runErr != nil:
 		w.log.Errorw("cleanup policy execution failed", "policy_id", policy.ID, "policy_name", policy.Name, "error", runErr)
-	} else {
+	default:
 		w.log.Infow("cleanup policy executed successfully", "policy_id", policy.ID, "policy_name", policy.Name, "deleted", deletedCount)
 	}
 }
@@ -382,6 +390,10 @@ func (w *CleanupWorker) runPolicy(ctx context.Context, policy *models.CleanupPol
 		return 0, fmt.Errorf("%w: %s", errUnsupportedCleanupFormat, repo.Format)
 	}
 
+	if err := requireDownloads(policy, repo); err != nil {
+		return 0, err
+	}
+
 	run, deleted, err := w.deleteArtifacts(ctx, policy, repo, t)
 	auditCleanupRun(ctx, policy, repo, run, deleted, err)
 
@@ -397,6 +409,40 @@ func (w *CleanupWorker) runPolicy(ctx context.Context, policy *models.CleanupPol
 // errUnsupportedCleanupFormat: the repository's format has no cleanup support.
 var errUnsupportedCleanupFormat = errors.New("unsupported format for cleanup")
 
+// ErrDownloadsNotRecorded: the policy has keep_downloaded_since_days and the
+// repository's format does not record downloads. The repository is left alone:
+// running the other criteria, or treating it as never downloaded, would remove
+// more than the policy says.
+var ErrDownloadsNotRecorded = errors.New("keep_downloaded_since_days needs recorded downloads")
+
+func requireDownloads(policy *models.CleanupPolicy, repo *models.Repository) error {
+	if policy.KeepDownloadedSinceDays == nil || repotype.Downloads(repo.Format) != repotype.DownloadsNotRecorded {
+		return nil
+	}
+
+	return fmt.Errorf("%w: %s repositories do not record them", ErrDownloadsNotRecorded, repo.Format)
+}
+
+// maxNamedSkips bounds the repositories a run result names.
+const maxNamedSkips = 10
+
+// skippedError reports the repositories a project default policy left alone
+// because their format does not record downloads.
+type skippedError struct{ repos []string }
+
+func (e *skippedError) Error() string {
+	names := e.repos
+	more := ""
+
+	if len(names) > maxNamedSkips {
+		names, more = names[:maxNamedSkips], fmt.Sprintf(" and %d more", len(e.repos)-maxNamedSkips)
+	}
+
+	return "skipped, downloads are not recorded for the format: " + strings.Join(names, ", ") + more
+}
+
+func (e *skippedError) Unwrap() error { return ErrDownloadsNotRecorded }
+
 // runProjectPolicy applies a project default policy: it is expanded into one
 // run per live hosted repository of the project that has no enabled policy of
 // its own (a repository-level policy overrides the default, it never adds to
@@ -411,7 +457,10 @@ func (w *CleanupWorker) runProjectPolicy(ctx context.Context, policy *models.Cle
 
 	total := 0
 
-	var errs []error
+	var (
+		errs    []error
+		skipped []string
+	)
 
 	for _, repoID := range repoIDs {
 		if ctx.Err() != nil {
@@ -425,12 +474,35 @@ func (w *CleanupWorker) runProjectPolicy(ctx context.Context, policy *models.Cle
 		n, err := w.runPolicy(ctx, &perRepo)
 		total += n
 
-		if err != nil && !errors.Is(err, errUnsupportedCleanupFormat) && !errors.Is(err, ErrRepositoryNotFound) {
+		switch {
+		case err == nil, errors.Is(err, errUnsupportedCleanupFormat), errors.Is(err, ErrRepositoryNotFound):
+		case errors.Is(err, ErrDownloadsNotRecorded):
+			skipped = append(skipped, w.repositoryLabel(ctx, repoID))
+		default:
 			errs = append(errs, fmt.Errorf("repository %s: %w", repoID, err))
 		}
 	}
 
+	if len(skipped) > 0 {
+		errs = append(errs, &skippedError{repos: skipped})
+	}
+
+	// Alone, the skip report stays unwrapped so it is logged as a warning.
+	if len(errs) == 1 {
+		return total, errs[0]
+	}
+
 	return total, errors.Join(errs...)
+}
+
+// repositoryLabel is "name (format)", the id when the repository cannot be read.
+func (w *CleanupWorker) repositoryLabel(ctx context.Context, repoID string) string {
+	repo, err := w.db.GetRepositoryByID(ctx, repoID)
+	if err != nil || repo == nil {
+		return repoID
+	}
+
+	return repo.Name + " (" + repo.Format + ")"
 }
 
 // cleanupCandidate is a row selected for deletion: its primary key (the listed
@@ -460,8 +532,10 @@ const maxKeepSinceDays = 1_000_000
 
 // selectCandidates returns the rows the policy would delete. A row is selected
 // when it is outside the newest keep_last_n versions of its package (if set)
-// AND older than keep_since_days (if set), i.e. it is kept when either
-// criterion protects it; name_pattern then restricts the selection.
+// AND older than keep_since_days (if set) AND its version unused for
+// keep_downloaded_since_days (if set), i.e. it is kept when any criterion
+// protects it; name_pattern then restricts the selection. The caller has
+// checked that the format records downloads (requireDownloads).
 func (w *CleanupWorker) selectCandidates(ctx context.Context, policy *models.CleanupPolicy, t cleanupTable) ([]cleanupCandidate, error) {
 	var nameRegex *regexp.Regexp
 
@@ -487,7 +561,15 @@ func (w *CleanupWorker) selectCandidates(ctx context.Context, policy *models.Cle
 		conds = append(conds, fmt.Sprintf("created_at < now() - make_interval(days => $%d)", len(args)))
 	}
 
-	rows, err := w.db.GetDB().QueryContext(ctx, t.sql().query(conds), args...)
+	since := ""
+
+	if policy.KeepDownloadedSinceDays != nil {
+		args = append(args, t.format, min(*policy.KeepDownloadedSinceDays, maxKeepSinceDays))
+		since = fmt.Sprintf("COALESCE((SELECT started_at FROM download_tracking WHERE format = $%d), now())", len(args)-1)
+		conds = append(conds, fmt.Sprintf("used_at < now() - make_interval(days => $%d)", len(args)))
+	}
+
+	rows, err := w.db.GetDB().QueryContext(ctx, t.sql().query(conds, since), args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to query artifacts for deletion: %w", err)
 	}
@@ -671,7 +753,11 @@ func (w *CleanupWorker) deleteArtifacts(
 		return run, totalDeleted, err
 	}
 
-	n, err := w.deleteInChunks(ctx, policy, repo, t, orphans, run)
+	// Dependents follow their image, whenever they were last pulled.
+	dependents := *policy
+	dependents.KeepDownloadedSinceDays = nil
+
+	n, err := w.deleteInChunks(ctx, &dependents, repo, t, orphans, run)
 
 	return run, totalDeleted + n, err
 }
@@ -733,6 +819,11 @@ func (w *CleanupWorker) deleteChunk(
 	}
 
 	eligible := w.eligibleCandidates(ctx, repo, chunk, facts)
+
+	if policy.KeepDownloadedSinceDays != nil && len(eligible) > 0 {
+		eligible = w.stillUnused(ctx, policy, t, eligible)
+	}
+
 	if len(eligible) == 0 {
 		return 0
 	}
@@ -859,6 +950,65 @@ nextRow:
 	}
 
 	return eligible
+}
+
+// stillUnused drops the rows downloaded since they were selected. A failed
+// lookup protects them all.
+func (w *CleanupWorker) stillUnused(
+	ctx context.Context,
+	policy *models.CleanupPolicy,
+	t cleanupTable,
+	chunk []cleanupCandidate,
+) []cleanupCandidate {
+	used, err := w.downloadedIDs(ctx, policy, t, chunk)
+	if err != nil {
+		w.log.Warnw("failed to look up downloads for cleanup, skipping batch",
+			"repository_id", policy.RepositoryID, "count", len(chunk), "error", err)
+
+		return nil
+	}
+
+	return slices.DeleteFunc(chunk, func(c cleanupCandidate) bool {
+		_, ok := used[c.id]
+		return ok
+	})
+}
+
+func (w *CleanupWorker) downloadedIDs(
+	ctx context.Context,
+	policy *models.CleanupPolicy,
+	t cleanupTable,
+	chunk []cleanupCandidate,
+) (map[string]struct{}, error) {
+	ids := make([]string, len(chunk))
+	for i, c := range chunk {
+		ids[i] = c.id
+	}
+
+	rows, err := w.db.GetDB().QueryContext(ctx, t.sql().downloadedSince(t.docker),
+		policy.RepositoryID, ids, min(*policy.KeepDownloadedSinceDays, maxKeepSinceDays), t.format)
+	if err != nil {
+		return nil, fmt.Errorf("query downloads: %w", err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	used := make(map[string]struct{})
+
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan download row: %w", err)
+		}
+
+		used[id] = struct{}{}
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate download rows: %w", err)
+	}
+
+	return used, nil
 }
 
 // quarantinedIDs returns the ids of the rows of chunk whose scan results are

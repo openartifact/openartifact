@@ -430,6 +430,22 @@ A stored GPG key the caller may seal bundles with. Never carries private key mat
 | `name` | string | yes | - |
 | `user_id` | string | yes | - |
 
+### CacheRemoval
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `bytes` | integer (int64) | yes | Size of the files. Less storage is freed when other files share their content. |
+| `files` | integer (int64) | yes | - |
+
+### CacheVersion
+
+The package version a cached proxy file belongs to; present for repository administrators when the format's cache keys name versions.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `package` | string | yes | - |
+| `version` | string | yes | - |
+
 ### ChecksumHit
 
 | Field | Type | Required | Description |
@@ -479,6 +495,7 @@ A stored GPG key the caller may seal bundles with. Never carries private key mat
 | `items` | array of [CleanupPreviewItem](#cleanuppreviewitem) | yes | - |
 | `repository` | string | yes | - |
 | `rows` | integer | yes | Package rows a run would remove (one per file for formats that store files separately) |
+| `skipped_reason` | string | no | Project dry runs only: why a run leaves this repository alone. downloads_not_recorded: the policy has keep_downloaded_since_days and the format does not record downloads. |
 | `truncated` | boolean | yes | items is capped at 500 entries |
 
 ### CleanupPreviewItem
@@ -1388,6 +1405,7 @@ One package version with the metadata and dependencies its format stores. Format
 |---|---|---|---|
 | `arch` | string | yes | - |
 | `cache_origin` | [ProxyCacheOrigin](#proxycacheorigin) | no | Proxy repositories only, and only for a caller who administers the repository: who caused the proxy to cache this file. |
+| `cache_version` | [CacheVersion](#cacheversion) | no | - |
 | `created_at` | string (date-time) | yes | - |
 | `dependencies` | array of object | yes | - |
 | `dependencies[].kind` | string | no | Role (runtime, dev, peer, optional, build, ...) or, for nuget, the target framework; as the format names it. |
@@ -1489,7 +1507,7 @@ Vulnerability counts by severity.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `actions` | array of string | no | Items: one of: `read`, `write`, `delete`, `manage`, `annotate`. |
+| `actions` | array of string | no | Items: one of: `read`, `write`, `delete`, `manage`, `annotate`, `security_read`. |
 | `created_at` | string (date-time) | no | - |
 | `id` | string (uuid) | no | - |
 | `name` | string | no | - |
@@ -2063,6 +2081,8 @@ Counts only; no finding ids, titles or other details.
 |---|---|---|---|
 | `allow_full_unpublish` | boolean | no | Hosted npm repositories only (400 validation_failed otherwise when true). When true, versions of any age can be unpublished; without it only versions published in the last 72 hours can. immutable_releases still refuses to delete released versions. |
 | `blocked` | boolean | no | Whether the repository is blocked |
+| `cache_max_age_days` | integer | no | Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed). Nullable. Minimum: 1. Maximum: 36500. |
+| `cache_max_idle_days` | integer | no | Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed). Nullable. Minimum: 1. Maximum: 36500. |
 | `cache_ttl_seconds` | integer | no | Cache TTL in seconds |
 | `created_at` | string (date-time) | no | Creation timestamp |
 | `curation_mode` | string | no | Proxy repositories only. How the repository's curation rules apply: off ignores them (default), denylist hides the versions a block rule matches, allowlist serves only the versions an allow rule matches. Rules are managed under /api/v1/repositories/{name}/curation-rules. One of: `off`, `denylist`, `allowlist`. |
@@ -2080,6 +2100,7 @@ Counts only; no finding ids, titles or other details.
 | `min_age_hours` | integer | no | Proxy repositories only. A version the upstream published less than this many hours ago is hidden from the rendered metadata and its files are refused on download (403). Versions with an unknown publish time are not hidden. 0 disables the gate (default); max 87600. |
 | `name` | string | yes | Repository name (1-100 letters, digits, dots, hyphens or underscores; starts with a letter or digit) |
 | `negative_cache_ttl_seconds` | integer | no | Negative cache TTL in seconds |
+| `npm_audit_upstream` | boolean | no | npm proxy repositories only (400 validation_failed otherwise when true). When true, npm audit of this repository, or of a group through it, is forwarded to the upstream registry while the server has no npm advisory data. Names of packages hosted on this server are not sent, nor are scoped names the repository's curation blocks. |
 | `permissions` | object | no | The caller's effective repository-scoped permissions. Only present in the single-repository GET (`/api/v1/repository/{name}`); global administrators have every flag set. |
 | `permissions.admin` | boolean | yes | Allows configuring and deleting the repository and managing its cleanup policies and quota: global administrators and maintainers or owners of the repository's project. |
 | `permissions.delete` | boolean | yes | Allows the repository's trash tab (list and restore). |

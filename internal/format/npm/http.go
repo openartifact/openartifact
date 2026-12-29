@@ -28,6 +28,9 @@ type HTTPStore interface {
 	quarantine.Checker
 	VersionResolverStore
 	BlobReferenceCount(ctx context.Context, sha256 string) (int, error)
+	// CountFileDownload counts one download of a package file; it is batched and
+	// does not block.
+	CountFileDownload(fileID string)
 	DecrementStorageUsage(ctx context.Context, repoID string, sizeBytes int64, artifactCount int) error
 	GetNPMPackageByName(ctx context.Context, repoID string, fullName string) (*models.NPMPackage, error)
 	GetNPMVersionsByPackage(ctx context.Context, packageID string) ([]*models.NPMVersion, error)
@@ -293,7 +296,15 @@ func (h *HTTPHandler) handleTarball(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// A GET counts once the redirect is issued or the blob is opened, as in the other formats.
+	countDownload := func() {
+		if r.Method == http.MethodGet {
+			h.DB.CountFileDownload(blob.id)
+		}
+	}
+
 	if h.TryPresign(w, r, presign.Blob{SHA256: blob.sha256, Size: size, Filename: tarball, ContentType: "application/octet-stream"}) {
+		countDownload()
 		return
 	}
 
@@ -305,6 +316,8 @@ func (h *HTTPHandler) handleTarball(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = rc.Close() }()
+
+	countDownload()
 
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))

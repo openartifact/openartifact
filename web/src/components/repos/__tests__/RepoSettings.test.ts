@@ -250,6 +250,21 @@ describe('RepoSettings: saving', () => {
     }
   })
 
+  it('sends npm_audit_upstream only for an npm proxy repository', async () => {
+    const calls = serve((c) => (c.method === 'PATCH' ? json(repo()) : undefined))
+    const npmProxy = repo({ format: 'npm', repo_type: 'proxy', upstream_url: 'https://registry.example.org', npm_audit_upstream: false })
+    const w = await mountSettings(npmProxy)
+    const label = w.findAll('[data-row="policies"] label').find((l) => l.text().includes('npm audit'))!
+    await label.find('input[type="checkbox"]').setValue(true)
+    await save(w)
+    expect(writes(calls)[0].body).toMatchObject({ npm_audit_upstream: true })
+
+    for (const other of [repo({ format: 'npm' }), repo({ format: 'maven', repo_type: 'proxy', upstream_url: 'https://repo.example.org/maven2' })]) {
+      const wo = await mountSettings(other)
+      expect(wo.text()).not.toContain('npm audit')
+    }
+  })
+
   it('maps the trash retention input: empty resets to the default (null), 0 and N are sent, text is refused', async () => {
     const calls = serve((c) => (c.method === 'PATCH' ? json(repo()) : undefined))
     const w = await mountSettings(repo({ trash_retention_days: 7 }))
@@ -650,5 +665,32 @@ describe('RepoSettings: registry garbage collection', () => {
     serve()
     const w = await mountSettings(repo(over), { admin })
     expect(w.find('[data-testid="gc-preview"]').exists()).toBe(shown)
+  })
+})
+
+describe('RepoSettings: proxy cache retention', () => {
+  const proxy = () => repo({ repo_type: 'proxy', upstream_url: 'https://registry.example.org' })
+
+  it('previews the typed values without saving them', async () => {
+    const calls = serve((c) => (c.path.endsWith('/proxy-cache/retention/dry-run') ? json({ files: 3, bytes: 2048 }) : undefined))
+    const w = await mountSettings(proxy())
+    await w.find('[data-row="retention"] button').trigger('click')
+    await w.find('#rl-cache-max-idle').setValue('90')
+    await w.find('[data-testid="cache-preview"]').trigger('click')
+    await flushPromises()
+    expect(writes(calls)).toEqual([
+      expect.objectContaining({
+        method: 'POST',
+        path: '/api/v1/repositories/libs/proxy-cache/retention/dry-run',
+        body: { cache_max_age_days: null, cache_max_idle_days: 90 },
+      }),
+    ])
+    expect(w.find('[data-testid="cache-preview-result"]').text()).toContain('3 files')
+  })
+
+  it('a hosted repository offers no cache retention', async () => {
+    const w = await mountSettings(repo())
+    await w.find('[data-row="retention"] button').trigger('click')
+    expect(w.find('[data-testid="cache-retention"]').exists()).toBe(false)
   })
 })

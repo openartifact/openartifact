@@ -52,6 +52,10 @@
   "rl.retention.none": "Conservar siempre",
   "rl.retention.days_one": "{n} día",
   "rl.retention.days_other": "{n} días",
+  "rl.cache.age_one": "caché {n} día",
+  "rl.cache.age_other": "caché {n} días",
+  "rl.cache.idle_one": "inactivo {n} día",
+  "rl.cache.idle_other": "inactivo {n} días",
   "rl.quota.limit": "Límite {size}",
   "rl.quota.unlimited": "Ilimitada",
   "rl.quota.of": "de {limit}",
@@ -187,5 +191,6 @@
   "rl.ai.col.license": "Licencia",
   "rl.ai.col.tags": "Etiquetas",
   "rl.ai.col.updated": "Actualizado",
-  "rl.policies.skipMetadataOnly": "Hallazgos solo de metadatos omitidos"
+  "rl.policies.skipMetadataOnly": "Hallazgos solo de metadatos omitidos",
+  "rl.policies.npmAuditUpstream": "npm audit reenviado"
 }

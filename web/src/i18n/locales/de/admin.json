@@ -219,6 +219,7 @@
   "adm.permissions.field.assignTo": "Zuweisen an",
   "adm.permissions.field.principal": "Prinzipal",
   "adm.permissions.field.regexHint": "Regulärer Ausdruck, der auf den gesamten Wert passen muss, sodass „dev“ nicht auf „devops“ passt. Erforderlich; „*“ allein passt auf alles.",
+  "adm.permissions.securityReadHint": "security_read gewährt ausschließlich Lesezugriff auf Befunde, Scan-Ergebnisse, SBOMs und VEX-Dokumente. Es wirkt nur mit dem Pfadmuster „*“ oder „.*“.",
   "adm.permissions.principalUser": "Benutzer",
   "adm.permissions.principalGroup": "Gruppe",
   "adm.permissions.noPrincipal": "Noch nicht zuweisen",

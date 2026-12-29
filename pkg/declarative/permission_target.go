@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -30,6 +31,8 @@ const (
 var (
 	errPermTargetName    = errors.New("metadata.name: must be 1-128 characters without leading or trailing whitespace")
 	errPermTargetActions = errors.New("actions: must contain at least one action")
+
+	errPermTargetSecurityPath = errors.New("path_pattern: must be '*' with the security_read action")
 
 	errPermTargetEmptyPattern = errors.New("must not be empty (use '*' to match everything)")
 )
@@ -61,7 +64,7 @@ func (permTargetKind) Schema() *Field {
 		"repository_filter": {Type: TString, Required: true},
 		"path_pattern":      {Type: TString, Required: true},
 		"actions": {Type: TSet, Required: true, Elem: &Field{
-			Type: TString, Enum: []string{"read", "write", "delete", "manage", "annotate"},
+			Type: TString, Enum: []string{"read", "write", "delete", "manage", "annotate", "security_read"},
 		}},
 		"assignments": {Type: TObject, Fields: map[string]*Field{
 			"users":  {Type: TSet, Elem: &Field{Type: TString}},
@@ -87,6 +90,14 @@ func (permTargetKind) Validate(o *Object) []error {
 
 	if actions, ok := o.Spec["actions"].([]any); ok && len(actions) == 0 {
 		errs = append(errs, errPermTargetActions)
+	}
+
+	// The server rejects security_read on a path pattern narrower than
+	// everything (auth.UniversalPathPattern).
+	if actions, ok := o.Spec["actions"].([]any); ok && slices.Contains(actions, any("security_read")) {
+		if pattern := Str(o.Spec, "path_pattern"); pattern != "*" && pattern != ".*" {
+			errs = append(errs, errPermTargetSecurityPath)
+		}
 	}
 
 	return errs

@@ -33,7 +33,8 @@ func TestCleanupPolicyValidate(t *testing.T) {
 		{"negative keep_since_days", CleanupPolicy{Name: "p", KeepSinceDays: new(-5)}, false},
 		{"bad regex", CleanupPolicy{Name: "p", KeepLastN: new(1), NamePattern: "("}, false},
 		{"bad cron", CleanupPolicy{Name: "p", KeepLastN: new(1), ScheduleCron: "every day"}, false},
-		{"downloaded unsupported", CleanupPolicy{Name: "p", KeepLastN: new(1), KeepDownloadedSinceDays: new(7)}, false},
+		{"downloaded alone", CleanupPolicy{Name: "p", KeepDownloadedSinceDays: new(7)}, true},
+		{"downloaded zero", CleanupPolicy{Name: "p", KeepLastN: new(1), KeepDownloadedSinceDays: new(0)}, false},
 	}
 
 	for _, c := range cases {

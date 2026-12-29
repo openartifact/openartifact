@@ -54,6 +54,14 @@
   "rl.retention.days_other": "{n} дня",
   "rl.retention.days_few": "{n} дні",
   "rl.retention.days_many": "{n} днів",
+  "rl.cache.age_one": "кеш {n} день",
+  "rl.cache.age_few": "кеш {n} дні",
+  "rl.cache.age_many": "кеш {n} днів",
+  "rl.cache.age_other": "кеш {n} дня",
+  "rl.cache.idle_one": "без запитів {n} день",
+  "rl.cache.idle_few": "без запитів {n} дні",
+  "rl.cache.idle_many": "без запитів {n} днів",
+  "rl.cache.idle_other": "без запитів {n} дня",
   "rl.quota.limit": "Ліміт {size}",
   "rl.quota.unlimited": "Без обмежень",
   "rl.quota.of": "із {limit}",
@@ -195,5 +203,6 @@
   "rl.ai.col.license": "Ліцензія",
   "rl.ai.col.tags": "Теги",
   "rl.ai.col.updated": "Оновлено",
-  "rl.policies.skipMetadataOnly": "Знахідки лише для метаданих пропускаються"
+  "rl.policies.skipMetadataOnly": "Знахідки лише для метаданих пропускаються",
+  "rl.policies.npmAuditUpstream": "npm audit переспрямовується"
 }

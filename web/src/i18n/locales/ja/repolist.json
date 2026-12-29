@@ -51,6 +51,8 @@
   "rl.retention.default": "既定の保持",
   "rl.retention.none": "無期限に保持",
   "rl.retention.days_other": "{n} 日",
+  "rl.cache.age_other": "キャッシュ {n} 日",
+  "rl.cache.idle_other": "未使用 {n} 日",
   "rl.quota.limit": "上限 {size}",
   "rl.quota.unlimited": "無制限",
   "rl.quota.of": "/ {limit}",
@@ -183,5 +185,6 @@
   "rl.ai.col.license": "ライセンス",
   "rl.ai.col.tags": "タグ",
   "rl.ai.col.updated": "更新日時",
-  "rl.policies.skipMetadataOnly": "メタデータのみの検出をスキップ中"
+  "rl.policies.skipMetadataOnly": "メタデータのみの検出をスキップ中",
+  "rl.policies.npmAuditUpstream": "npm audit を転送"
 }

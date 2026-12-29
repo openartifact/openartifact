@@ -392,3 +392,33 @@ func (s *Set) Evaluate(pkg, version string) Verdict {
 
 	return Verdict{}
 }
+
+// NameBlocked reports whether the rules refuse pkg as a whole: a block rule for
+// every version of it, or, in allowlist mode, no allow rule that names it.
+// Rules limited to some versions do not block the name.
+func (s *Set) NameBlocked(pkg string) bool {
+	if !s.Active() {
+		return false
+	}
+
+	name := []rune(NormalizePackage(s.format, pkg))
+	allowed := false
+
+	for i := range s.rules {
+		c := &s.rules[i]
+		if !globRunes(c.pkg, name) {
+			continue
+		}
+
+		switch c.rule.Action {
+		case ActionBlock:
+			if v := c.rule.Version; v == "" || v == "*" {
+				return true
+			}
+		case ActionAllow:
+			allowed = true
+		}
+	}
+
+	return s.mode == ModeAllowlist && !allowed
+}

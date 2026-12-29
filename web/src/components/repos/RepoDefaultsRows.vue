@@ -104,6 +104,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           </select>
         </div>
       </FormField>
+      <CacheRetentionFields v-if="form.type === 'proxy'" v-model="form" :repo="mode === 'edit' ? form.name : ''" />
     </FormRow>
 
     <FormRow id="policies" :label="t('rl.row.policies')" :summary="policiesSummary(form)">
@@ -126,6 +127,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <label v-if="metadataOnlyFindable(form.type, form.format)" class="flex min-h-11 items-start gap-3 text-sm text-foreground">
         <input v-model="form.skipMetadataOnlyFindings" type="checkbox" class="mt-0.5 h-4 w-4 rounded accent-[rgb(var(--color-primary))]" />
         <span>{{ t('repos.settings.skipMetadataOnlyFindings') }}<span class="block text-xs text-muted">{{ t('repos.settings.skipMetadataOnlyFindingsHint') }}</span></span>
+      </label>
+      <label v-if="auditForwardable(form.type, form.format)" class="flex min-h-11 items-start gap-3 text-sm text-foreground">
+        <input v-model="form.npmAuditUpstream" type="checkbox" class="mt-0.5 h-4 w-4 rounded accent-[rgb(var(--color-primary))]" />
+        <span>{{ t('repos.settings.npmAuditUpstream') }}<span class="block text-xs text-muted">{{ t('repos.settings.npmAuditUpstreamHint') }}</span></span>
       </label>
       <label class="flex min-h-11 items-start gap-3 text-sm text-foreground">
         <input v-model="form.immutableReleases" type="checkbox" class="mt-0.5 h-4 w-4 rounded accent-[rgb(var(--color-primary))]" />
@@ -161,6 +166,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import AppButton from '../AppButton.vue'
+import CacheRetentionFields from './CacheRetentionFields.vue'
 import FormField from '../FormField.vue'
 import UpstreamProxyFields from './UpstreamProxyFields.vue'
 import ProjectSelect from '../ProjectSelect.vue'
@@ -176,7 +182,7 @@ import {
   projectSummary,
   retentionError,
   fullUnpublishable,
-  metadataOnlyFindable,
+  auditForwardable, metadataOnlyFindable,
   retainable,
   retentionSummary,
   typeSummary,

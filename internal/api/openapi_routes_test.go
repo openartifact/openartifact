@@ -84,6 +84,7 @@ func TestOpenAPISpecMatchesRoutes(t *testing.T) {
 	registerAIRoutes(r, repoPrefix)
 	NewProjectsHandler(nil, nil, nil, nil).RegisterRoutes(r)
 	NewRepositoriesHandler(nil, nil, nil).RegisterAuthed(r)
+	NewProxyCacheHandler(nil, nil, nil, nil).RegisterAuthed(r)
 	NewFederationHandler(nil, nil, nil, nil, false, nil).RegisterAuthed(r)
 	NewCleanupHandler(nil, nil, nil, nil).RegisterAuthed(r)
 	NewCurationHandler(nil, nil, nil, nil).RegisterAuthed(r)

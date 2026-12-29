@@ -9,6 +9,7 @@ package worker
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -29,6 +30,9 @@ import (
 // osvFixtureServer serves the OSV export of one ecosystem, like the public
 // bucket: a zip with one JSON record per advisory, validated by an ETag.
 type osvFixtureServer struct {
+	// ecosystem is the export served, npm when empty.
+	ecosystem string
+
 	mu      sync.Mutex
 	records map[string]string
 	etag    string
@@ -64,7 +68,7 @@ func (f *osvFixtureServer) publish(etag string, records ...string) {
 func (f *osvFixtureServer) serve(w http.ResponseWriter, r *http.Request) {
 	f.hits.Add(1)
 
-	if r.URL.Path != "/npm/all.zip" {
+	if r.URL.Path != "/"+cmp.Or(f.ecosystem, "npm")+"/all.zip" {
 		http.NotFound(w, r)
 
 		return

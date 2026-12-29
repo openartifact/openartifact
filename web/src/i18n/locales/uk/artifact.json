@@ -329,5 +329,17 @@
   "artifact.cacheOrigin.lastDownloaded": "Останнє завантаження",
   "artifact.cacheOrigin.actor.token": "{name} (токен {id})",
   "artifact.cacheOrigin.actor.anonymous": "Анонімно",
-  "artifact.cacheOrigin.actor.system": "Система (без запиту)"
+  "artifact.cacheOrigin.actor.system": "Система (без запиту)",
+  "artifact.cacheRemove.file": "Видалити файл із кешу",
+  "artifact.cacheRemove.version": "Видалити версію з кешу",
+  "artifact.cacheRemove.fileTitle": "Видалити {name} з кешу?",
+  "artifact.cacheRemove.versionTitle": "Видалити всі кешовані файли {name} {version}?",
+  "artifact.cacheRemove.description": "Наступний запит знову завантажить його з джерела. Кешовані індекси та метадані залишаються.",
+  "artifact.cacheRemove.confirm": "Видалити",
+  "artifact.cacheRemove.busy": "Видалення…",
+  "artifact.cacheRemove.failed": "Не вдалося видалити з кешу",
+  "artifact.cacheRemove.done_one": "Видалено {n} файл із кешу",
+  "artifact.cacheRemove.done_few": "Видалено {n} файли з кешу",
+  "artifact.cacheRemove.done_many": "Видалено {n} файлів із кешу",
+  "artifact.cacheRemove.done_other": "Видалено {n} файлу з кешу"
 }

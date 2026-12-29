@@ -20,6 +20,7 @@ import (
 	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/lazyre"
 	"github.com/openartifact/openartifact/internal/ocipath"
+	"github.com/openartifact/openartifact/internal/publicurl"
 )
 
 // maxListBody caps a tag or referrer listing read from an upstream.
@@ -71,7 +72,9 @@ func (s *Service) serveOCITags(w http.ResponseWriter, r *http.Request, repo *mod
 
 	defer release()
 
-	out, err := rewriteTagList(body, req.Name)
+	name := publicurl.ClientName(r.Context(), req.Name)
+
+	out, err := rewriteTagList(body, name)
 	if err != nil {
 		s.log.Warnw("docker proxy upstream tag list unreadable", "repo", repo.Name, "error", err)
 		ocipath.WriteError(w, http.StatusBadGateway, "UNAVAILABLE", "upstream registry error")
@@ -81,7 +84,7 @@ func (s *Service) serveOCITags(w http.ResponseWriter, r *http.Request, repo *mod
 
 	release()
 
-	if next := rewriteNextLink(hdr.Get("Link"), req.Name); next != "" {
+	if next := rewriteNextLink(hdr.Get("Link"), name); next != "" {
 		w.Header().Set("Link", next)
 	}
 

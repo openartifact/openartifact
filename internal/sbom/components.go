@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/url"
 	"strings"
 )
 
@@ -130,10 +131,16 @@ func readArray(dec *json.Decoder, limit int, conv func(json.RawMessage) (Compone
 
 func cdxEntry(raw json.RawMessage) (Component, bool, error) {
 	var e struct {
-		Name     string `json:"name"`
-		Version  string `json:"version"`
-		PURL     string `json:"purl"`
-		CPE      string `json:"cpe"`
+		Name    string `json:"name"`
+		Version string `json:"version"`
+		PURL    string `json:"purl"`
+		CPE     string `json:"cpe"`
+		// Trivy states the source package of an operating system package here,
+		// not in the Package URL.
+		Properties []struct {
+			Name  string `json:"name"`
+			Value string `json:"value"`
+		} `json:"properties"`
 		Licenses []struct {
 			License *struct {
 				ID   string `json:"id"`
@@ -148,6 +155,12 @@ func cdxEntry(raw json.RawMessage) (Component, bool, error) {
 	}
 
 	c := Component{Name: e.Name, Version: e.Version, PURL: e.PURL, CPE: e.CPE}
+
+	for _, p := range e.Properties {
+		if p.Name == "aquasecurity:trivy:SrcName" {
+			c.addAPKSource(p.Value)
+		}
+	}
 
 	for _, l := range e.Licenses {
 		switch {
@@ -170,6 +183,7 @@ func spdxEntry(raw json.RawMessage) (Component, bool, error) {
 		VersionInfo      string `json:"versionInfo"`
 		LicenseConcluded string `json:"licenseConcluded"`
 		LicenseDeclared  string `json:"licenseDeclared"`
+		SourceInfo       string `json:"sourceInfo"`
 		ExternalRefs     []struct {
 			Type    string `json:"referenceType"`
 			Locator string `json:"referenceLocator"`
@@ -191,9 +205,48 @@ func spdxEntry(raw json.RawMessage) (Component, bool, error) {
 		}
 	}
 
+	c.addAPKSource(trivySourceInfo(e.SourceInfo))
 	c.Licenses = spdxLicenses(e.LicenseConcluded, e.LicenseDeclared)
 
 	return c, true, nil
+}
+
+// trivySourceInfo returns the source package of Trivy's SPDX statement "built
+// package from: <name> <version>", "" for any other text.
+func trivySourceInfo(info string) string {
+	info = strings.TrimPrefix(info, "<text>")
+
+	rest, ok := strings.CutPrefix(info, "built package from: ")
+	if !ok {
+		return ""
+	}
+
+	name, _, _ := strings.Cut(rest, " ")
+
+	return name
+}
+
+// addAPKSource records in the Package URL of an apk component the source
+// package it was built from, when the document states it elsewhere (Trivy) and
+// it is not the package itself. Alpine advisories name the source package, so
+// without it the advisories of a subpackage (libssl3 of openssl) are missed,
+// and the SBOM built from these components keeps it.
+func (c *Component) addAPKSource(source string) {
+	if source == "" || source == c.Name || !strings.HasPrefix(c.PURL, "pkg:apk/") {
+		return
+	}
+
+	sep := "?"
+
+	if _, query, found := strings.Cut(c.PURL, "?"); found {
+		sep = "&"
+
+		if q, err := url.ParseQuery(query); err != nil || q.Get("upstream") != "" || q.Get("origin") != "" {
+			return
+		}
+	}
+
+	c.PURL += sep + "upstream=" + url.QueryEscape(source)
 }
 
 // isSPDXCPE reports whether an SPDX 2.x external reference type is a CPE.
@@ -270,13 +323,15 @@ func readTagValue(r io.Reader, limit int) ([]Component, bool, error) {
 	var (
 		cur                 *Component
 		concluded, declared string
+		source              string
 		flush               = func() {
 			if cur != nil {
+				cur.addAPKSource(source)
 				cur.Licenses = spdxLicenses(concluded, declared)
 				comps = append(comps, *cur)
 			}
 
-			cur, concluded, declared = nil, "", ""
+			cur, concluded, declared, source = nil, "", "", ""
 		}
 	)
 
@@ -305,6 +360,8 @@ func readTagValue(r io.Reader, limit int) ([]Component, bool, error) {
 			concluded = value
 		case "PackageLicenseDeclared":
 			declared = value
+		case "PackageSourceInfo":
+			source = trivySourceInfo(value)
 		case "ExternalRef":
 			cur.externalRef(strings.Fields(value))
 		}

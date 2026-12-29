@@ -107,7 +107,7 @@ func render() []byte {
 
 `)
 
-	var hosted, proxy, group, deploy, federation, gpg, isolated, osv []string
+	var hosted, proxy, group, deploy, federation, gpg, isolated, osv, downloads []string
 
 	upstreams := map[string]string{}
 
@@ -120,6 +120,7 @@ func render() []byte {
 		}{
 			{!s.NoHosted, &hosted}, {s.Proxy, &proxy}, {s.Group, &group}, {s.GroupDeploy, &deploy}, {s.Federation, &federation},
 			{s.Signing == repotype.SigningGPG, &gpg}, {s.Mount == repotype.MountIsolated, &isolated}, {s.OSVEcosystem != "", &osv},
+			{s.Downloads != repotype.DownloadsNotRecorded, &downloads},
 		} {
 			if sel.on {
 				*sel.list = append(*sel.list, s.Name)
@@ -146,6 +147,7 @@ func render() []byte {
 		{"FEDERATION_FORMATS", "Formats whose hosted repositories can be federated.", federation},
 		{"GPG_SIGNED_FORMATS", "Formats whose hosted repositories can be assigned a GPG signing key.", gpg},
 		{"ISOLATED_FORMATS", "Formats served under /repos/<format>/{repo} instead of /repos/{repo}.", isolated},
+		{"DOWNLOAD_RECORDING_FORMATS", "Formats whose hosted repositories record downloads (cleanup keep_downloaded_since_days).", downloads},
 		{"VULN_ECOSYSTEMS", "Formats the OSV scanner has an ecosystem for (format id = ecosystem id).", osv},
 	} {
 		b.WriteString("/** " + l.doc + " */\n")

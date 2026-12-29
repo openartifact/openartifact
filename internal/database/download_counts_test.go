@@ -16,25 +16,25 @@ func TestRestoreDownloadCountsKeepsTheLatestDownload(t *testing.T) {
 	late := early.Add(time.Hour)
 
 	p := &core{}
-	p.downloads.pending = map[string]pendingDownloads{
-		"newer": {n: 1, last: late},
-		"older": {n: 2, last: early},
+	p.downloads.pending = map[downloadKey]pendingDownloads{
+		{id: "newer"}: {n: 1, last: late},
+		{id: "older"}: {n: 2, last: early},
 	}
 
-	p.restoreDownloadCounts([]string{"newer", "older", "absent"}, map[string]pendingDownloads{
-		"newer":  {n: 4, last: early},
-		"older":  {n: 8, last: late},
-		"absent": {n: 16, last: early},
+	p.restoreDownloadCounts([]downloadKey{{id: "newer"}, {id: "older"}, {id: "absent"}}, map[downloadKey]pendingDownloads{
+		{id: "newer"}:  {n: 4, last: early},
+		{id: "older"}:  {n: 8, last: late},
+		{id: "absent"}: {n: 16, last: early},
 	})
 
-	want := map[string]pendingDownloads{
-		"newer":  {n: 5, last: late},
-		"older":  {n: 10, last: late},
-		"absent": {n: 16, last: early},
+	want := map[downloadKey]pendingDownloads{
+		{id: "newer"}:  {n: 5, last: late},
+		{id: "older"}:  {n: 10, last: late},
+		{id: "absent"}: {n: 16, last: early},
 	}
 	for id, w := range want {
 		if got := p.downloads.pending[id]; got != w {
-			t.Errorf("pending[%s] = %+v, want %+v", id, got, w)
+			t.Errorf("pending[%v] = %+v, want %+v", id, got, w)
 		}
 	}
 }
@@ -47,10 +47,10 @@ func TestCountFileDownloadKeepsTheLatestSample(t *testing.T) {
 
 	p := &core{}
 	p.downloads.started.Do(func() {}) // no flusher goroutine
-	p.countFileDownloadAt("f", late)
-	p.countFileDownloadAt("f", early)
+	p.countDownloadAt(downloadKey{id: "f"}, late)
+	p.countDownloadAt(downloadKey{id: "f"}, early)
 
-	if got, want := p.downloads.pending["f"], (pendingDownloads{n: 2, last: late}); got != want {
+	if got, want := p.downloads.pending[downloadKey{id: "f"}], (pendingDownloads{n: 2, last: late}); got != want {
 		t.Errorf("pending = %+v, want %+v", got, want)
 	}
 }

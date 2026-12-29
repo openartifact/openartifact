@@ -15,7 +15,7 @@ func TestMain(m *testing.M) {
 	for format, h := range map[string]Hooks{
 		"npm": NPMHooks, "pypi": PyPIHooks, "maven": MavenHooks, "cargo": CargoHooks,
 		"composer": ComposerHooks, "go": GoHooks, "nuget": NuGetHooks, "rubygems": RubyGemsHooks,
-		"pub": PubHooks, "deb": DebHooks, "rpm": RPMHooks,
+		"pub": PubHooks, "deb": DebHooks, "rpm": RPMHooks, "apk": APKHooks,
 	} {
 		Register(format, h)
 	}

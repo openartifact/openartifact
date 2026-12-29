@@ -28,9 +28,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <label class="block text-xs font-semibold text-foreground mb-2">
         {{ t('cleanup.type') }} <span class="text-danger ml-0.5">*</span>
       </label>
-      <div class="grid grid-cols-2 gap-2">
+      <div class="grid gap-2" :class="policyTypes.length > 2 ? 'grid-cols-3' : 'grid-cols-2'">
         <button
-          v-for="opt in POLICY_TYPES"
+          v-for="opt in policyTypes"
           :key="opt.value"
           type="button"
           :aria-pressed="form.type === opt.value"
@@ -70,7 +70,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </div>
     </div>
 
-    <div v-else>
+    <div v-else-if="form.type === 'keep-by-age'">
       <label for="cleanup-keep-days" class="block text-xs font-semibold text-foreground mb-1.5">
         {{ t('cleanup.retention') }} <span class="text-danger ml-0.5">*</span>
       </label>
@@ -86,6 +86,29 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         />
         <span class="text-sm text-muted">{{ t('cleanup.days') }}</span>
       </div>
+    </div>
+
+    <div v-if="recordsDownloads">
+      <label for="cleanup-download-days" class="block text-xs font-semibold text-foreground mb-1.5">
+        {{ form.type === 'keep-downloaded' ? t('cleanup.downloadDays') : t('cleanup.alsoDownloadDays') }}
+        <span v-if="form.type === 'keep-downloaded'" class="text-danger ml-0.5">*</span>
+      </label>
+      <div class="flex items-center gap-2">
+        <input
+          id="cleanup-download-days"
+          v-model.number="form.download_days"
+          type="number"
+          min="1"
+          max="3650"
+          placeholder="30"
+          aria-describedby="cleanup-download-days-hint"
+          class="w-28 px-3 py-2 rounded-lg border border-border-strong bg-bg text-foreground text-sm font-mono placeholder:text-muted focus:ring-2 focus:ring-primary transition-colors"
+        />
+        <span class="text-sm text-muted">{{ t('cleanup.days') }}</span>
+      </div>
+      <p id="cleanup-download-days-hint" class="text-caption text-muted mt-1">
+        {{ format === undefined ? t('cleanup.downloadHintProject') : t('cleanup.downloadHint') }}
+      </p>
     </div>
 
     <div>
@@ -119,13 +142,20 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </template>
 
 <script setup lang="ts">
-import { CalendarIcon, QueueListIcon } from '@heroicons/vue/24/outline'
+import { ArrowDownTrayIcon, CalendarIcon, QueueListIcon } from '@heroicons/vue/24/outline'
 import AppToggle from './AppToggle.vue'
 import { computed } from 'vue'
 import { cleanupPatternValid, type CleanupPolicyForm } from '../lib/cleanupPolicy'
+import { DOWNLOAD_RECORDING_FORMATS } from '../lib/formats.generated'
 import { t } from '../i18n'
 
 const form = defineModel<CleanupPolicyForm>({ required: true })
+
+/** Format of the repository the policy belongs to; absent for a project default. */
+const props = defineProps<{ format?: string }>()
+
+const recordsDownloads = computed(() => props.format === undefined || DOWNLOAD_RECORDING_FORMATS.some((f) => f === props.format))
+const policyTypes = computed(() => POLICY_TYPES.filter((o) => o.value !== 'keep-downloaded' || recordsDownloads.value))
 
 const patternOk = computed(() => cleanupPatternValid(form.value.name_pattern))
 
@@ -143,6 +173,13 @@ const POLICY_TYPES = [
     desc: t('cleanup.type.ageDesc'),
     icon: CalendarIcon,
     color: 'rgb(var(--color-severity-medium))',
+  },
+  {
+    value: 'keep-downloaded',
+    label: t('cleanup.type.downloaded'),
+    desc: t('cleanup.type.downloadedDesc'),
+    icon: ArrowDownTrayIcon,
+    color: 'rgb(var(--color-info))',
   },
 ] as const
 </script>

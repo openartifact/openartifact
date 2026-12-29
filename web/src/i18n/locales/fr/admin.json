@@ -219,6 +219,7 @@
   "adm.permissions.field.assignTo": "Attribuer à",
   "adm.permissions.field.principal": "Principal",
   "adm.permissions.field.regexHint": "Expression régulière qui doit correspondre à la valeur entière : « dev » ne correspond donc pas à « devops ». Obligatoire ; « * » seul correspond à tout.",
+  "adm.permissions.securityReadHint": "security_read donne un accès en lecture seule aux constats, aux résultats d’analyse, aux SBOM et aux documents VEX. Il ne fonctionne qu’avec le motif de chemin « * » ou « .* ».",
   "adm.permissions.principalUser": "Utilisateur",
   "adm.permissions.principalGroup": "Groupe",
   "adm.permissions.noPrincipal": "Ne pas attribuer pour l'instant",

@@ -18,6 +18,7 @@ import (
 	"github.com/openartifact/openartifact/internal/importmeta"
 	"github.com/openartifact/openartifact/internal/license"
 	"github.com/openartifact/openartifact/internal/middleware"
+	"github.com/openartifact/openartifact/internal/npmaudit"
 	"github.com/openartifact/openartifact/internal/repodispatch"
 	"github.com/openartifact/openartifact/internal/search"
 	"github.com/openartifact/openartifact/internal/secrets"
@@ -273,6 +274,13 @@ func (a *app) registerFormatRoutes() error {
 		WithGroupMetadata(a.store.blobs, w.groupMeta).
 		WithGroupMetadataWait(a.cfg.Workers.GroupMetadataWaitTimeout).WithApkKeys(w.apkKeys).WithNixKeys(w.nixKeys)
 
+	var mirror npmaudit.Mirror
+	if a.cfg.OSVMirror.Enabled {
+		mirror = vuln.NewMirror(a.db)
+	}
+
+	repoDispatch.WithNPMAudit(npmaudit.New(a.log, a.db, mirror, w.proxySvc))
+
 	if err := a.mountFormats(repoDispatch); err != nil {
 		return a.fail("failed to mount the format handlers", err)
 	}
@@ -322,6 +330,7 @@ func (a *app) registerRepositoryRoutes() {
 	api.NewFederationHandler(db, log, evaluator, a.feat.fed.store, a.cfg.Federation.Enabled, a.feat.fed.kick).RegisterAuthed(authedAPI)
 
 	api.NewCleanupHandler(db, log, evaluator, w.cleanup).RegisterAuthed(authedAPI)
+	api.NewProxyCacheHandler(db, log, evaluator, a.store.blobs).RegisterAuthed(authedAPI)
 
 	curationHandler := api.NewCurationHandler(db, log, evaluator, w.proxySvc)
 	if a.cfg.OSVMirror.Enabled {

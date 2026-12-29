@@ -5,6 +5,7 @@
 package vuln
 
 import (
+	"cmp"
 	"context"
 	"maps"
 	"net/url"
@@ -29,8 +30,9 @@ const imageWorkers = 8
 // version ordering the scan reuses: npm, PyPI, Maven, crates.io, RubyGems,
 // NuGet, Go and Packagist (OSV, answered by the local mirror where it holds the
 // ecosystem) and, for the operating system packages, Debian and Red Hat through
-// osv, or grype and trivy when the release is known. pkg:apk (Alpine) and every
-// other type have no scanner mapping and are not scanned.
+// osv, or grype and trivy when the release is known, and Alpine through all
+// three when its release is known. Every other type has no scanner mapping and
+// is not scanned, and neither are the apk packages of other distributions.
 //
 //nolint:gochecknoglobals // constant table
 var purlEcosystems = map[string]string{
@@ -44,11 +46,13 @@ var purlEcosystems = map[string]string{
 	"composer": "composer",
 	"deb":      "deb",
 	"rpm":      "rpm",
+	"apk":      ecosystemAPK,
 }
 
 // PackageFromPURL maps the Package URL of an SBOM component to the package a
 // scan looks up. ok is false for a malformed Package URL, one without a
-// version, and a type no scanner covers (see purlEcosystems).
+// version, a type no scanner covers (see purlEcosystems) and an apk package
+// that is not of a known Alpine release.
 func PackageFromPURL(purl string) (Package, bool) {
 	typ, namespace, name, version, quals, ok := parsePURL(purl)
 	if !ok || version == "" || name == "" {
@@ -81,6 +85,10 @@ func PackageFromPURL(purl string) (Package, bool) {
 		if e, err := strconv.Atoi(quals.Get("epoch")); err == nil && e > 0 && !strings.Contains(version, ":") {
 			pkg.Version = strconv.Itoa(e) + ":" + version
 		}
+	case "apk":
+		if !apkFromPURL(&pkg, namespace, quals) {
+			return Package{}, false
+		}
 	case "rpm":
 		pkg.Distro = firstValid(rpmQualifierDistro(quals.Get("distro"), namespace), RPMDistro(version, ""))
 
@@ -90,6 +98,32 @@ func PackageFromPURL(purl string) (Package, bool) {
 	}
 
 	return pkg, true
+}
+
+// apkFromPURL completes an Alpine package from its Package URL: the release
+// from the distro qualifier and the source package from "upstream" (Syft, and
+// this server for Trivy documents) or "origin". It is false for another
+// distribution (Wolfi, Chainguard), an unknown release or a version apk cannot
+// compare.
+func apkFromPURL(pkg *Package, namespace []string, quals url.Values) bool {
+	distro := strings.ToLower(quals.Get("distro"))
+
+	switch {
+	case len(namespace) == 1 && strings.EqualFold(namespace[0], alpineID):
+	case len(namespace) == 0 && strings.HasPrefix(distro, alpineID+"-"):
+	default:
+		return false
+	}
+
+	pkg.Distro = AlpineDistro(distro)
+
+	// "upstream" may carry the source version: "openssl@3.3.0-r2".
+	source, _, _ := strings.Cut(cmp.Or(quals.Get("upstream"), quals.Get("origin")), "@")
+	if source != pkg.Name {
+		pkg.Source = source
+	}
+
+	return apkScanRefusal("", *pkg) == nil
 }
 
 // firstValid returns the first of candidates that is a valid distro, or "".

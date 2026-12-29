@@ -977,6 +977,7 @@ func (c *hfCall) serveFile(w http.ResponseWriter, r *http.Request) {
 
 		h.Set("Content-Type", "application/octet-stream")
 		h.Set("Content-Length", strconv.FormatInt(m.Size, 10))
+		c.noteFileUse(ctx, pin.sha)
 		w.WriteHeader(http.StatusOK)
 
 		return
@@ -995,6 +996,21 @@ func (c *hfCall) serveFile(w http.ResponseWriter, r *http.Request) {
 	}
 
 	c.s.serveResolved(w, r, c.repo, key, res, resolve)
+}
+
+// noteFileUse records a use of the cached file at revision sha. A client that
+// already holds the file only asks HEAD for it, which reads the metadata alone:
+// without this the cached copy would look idle to retention.
+func (c *hfCall) noteFileUse(ctx context.Context, sha string) {
+	entry, err := c.s.db.GetProxyCacheEntry(ctx, c.repo.ID, c.fileKey(sha))
+	if err != nil {
+		c.s.log.Warnw("failed to record proxy cache download", "repo", c.repo.Name, "error", err)
+		return
+	}
+
+	if entry != nil && entry.BlobKey != "" {
+		c.s.noteDownload(ctx, entry)
+	}
 }
 
 // ---- hooks ----

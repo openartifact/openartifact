@@ -36,6 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <span>{{ action }}</span>
           </label>
         </div>
+        <p v-if="form.actions.includes('security_read')" class="mt-2 text-xs text-muted">{{ t('adm.permissions.securityReadHint') }}</p>
       </fieldset>
       <fieldset v-if="!target" class="space-y-3">
         <legend class="block text-sm font-medium text-foreground mb-1">

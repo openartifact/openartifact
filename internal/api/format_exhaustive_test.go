@@ -22,14 +22,14 @@ func TestWithDistroCoversEveryFormat(t *testing.T) {
 	t.Parallel()
 
 	handled := repotypetest.Classified(t, "api.VulnHandler.withDistro",
-		[]string{"deb", "rpm"},
+		[]string{"apk", "deb", "rpm"},
 		[]string{
-			"ansible", "apk", "cargo", "cocoapods", "composer", "conan", "conda", "cran", "docker", "gitlfs", "go", "helm", "huggingface",
+			"ansible", "cargo", "cocoapods", "composer", "conan", "conda", "cran", "docker", "gitlfs", "go", "helm", "huggingface",
 			"ivy", "maven", "nix", "npm", "nuget", "p2", "pacman", "pub", "pypi", "raw", "rubygems", "sbt", "swift", "terraform", "xbps",
 		},
 	)
 
-	versions := map[string]string{"deb": "1.0-1+deb12u1", "rpm": "1.0-1.el9"}
+	versions := map[string]string{"apk": "1.0-r0", "deb": "1.0-1+deb12u1", "rpm": "1.0-1.el9"}
 
 	repotypetest.Each(t, func(t *testing.T, format string) {
 		t.Helper()
@@ -40,7 +40,10 @@ func TestWithDistroCoversEveryFormat(t *testing.T) {
 			t.Errorf("withDistro(%s): vuln.NeedsDistro disagrees with the branches", format)
 		}
 
-		h := &VulnHandler{}
+		// An apk's release is that of its stored artifact.
+		h := &VulnHandler{apkSources: vuln.NewApkSources(&apkScanStore{artifacts: []models.ApkArtifact{
+			{ID: "not-a-uuid", RepositoryID: "repo", Branch: "v3.20", Name: "p", Version: "1.0-r0"},
+		}}, nil)}
 
 		got, err := h.withDistro(t.Context(), "repo", "not-a-uuid", vuln.Package{Ecosystem: format, Name: "p", Version: versions[format]})
 		if err != nil {

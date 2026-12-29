@@ -9,6 +9,7 @@ import (
 	"strings"
 	"unicode"
 
+	pkgapk "github.com/M0Rf30/pkgformat/apk"
 	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/pkg/gemversion"
 	"github.com/openartifact/openartifact/pkg/maven"
@@ -62,7 +63,7 @@ func versionAtLeast(format, version, fixed string) (bool, bool) {
 		return rpmCompare(version, fixed) >= 0, true
 	case name == "apk":
 		// apk orders "_rc"/"_p" suffixes and "-rN" releases its own way.
-		return false, false
+		return apkAtLeast(version, fixed)
 	}
 
 	a, aok := versionTokens(version)
@@ -208,4 +209,13 @@ func cmpInt(a, b int) int {
 	}
 
 	return 0
+}
+
+// apkAtLeast is versionAtLeast for apk versions.
+func apkAtLeast(version, fixed string) (bool, bool) {
+	if !pkgapk.ValidVersion(version) || !pkgapk.ValidVersion(fixed) {
+		return false, false
+	}
+
+	return pkgapk.CompareVersions(version, fixed) >= 0, true
 }

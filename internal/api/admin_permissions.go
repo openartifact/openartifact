@@ -7,6 +7,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 //nolint:gochecknoglobals // immutable lookup table
 var validActions = map[string]bool{
 	"read": true, "write": true, "delete": true, "manage": true, "annotate": true,
+	auth.ActionSecurityRead: true,
 }
 
 // AdminPermissionsStore is the part of the database AdminPermissionsHandler needs.
@@ -469,17 +471,27 @@ func validatePermissionTarget(t *models.PermissionTarget) string {
 		}
 	}
 
-	return validateActions(t.Actions)
+	if msg := validateActions(t.Actions); msg != "" {
+		return msg
+	}
+
+	// Security results cannot be filtered exactly by artifact path, so a
+	// narrower pattern would grant nothing (auth.UniversalPathPattern).
+	if slices.Contains(t.Actions, auth.ActionSecurityRead) && !auth.UniversalPathPattern(t.PathPattern) {
+		return "security_read needs path_pattern '*': security results cannot be limited to a path"
+	}
+
+	return ""
 }
 
 func validateActions(actions []string) string {
 	if len(actions) == 0 {
-		return "actions must contain at least one of read, write, delete, manage, annotate"
+		return "actions must contain at least one of read, write, delete, manage, annotate, security_read"
 	}
 
 	for _, a := range actions {
 		if !validActions[a] {
-			return "invalid action: " + a + "; must be one of read, write, delete, manage, annotate"
+			return "invalid action: " + a + "; must be one of read, write, delete, manage, annotate, security_read"
 		}
 	}
 
