@@ -259,7 +259,7 @@ func (s *Service) refreshCRANArchive(ctx context.Context, repo *models.Repositor
 			}
 		}
 
-		entry, ferr := s.fetchDoc(repo, doc)(fctx)
+		entry, ferr := s.fetchDoc(repo, doc)(withStaleFallback(fctx, s.staleUsable(repo, stale)))
 		if ferr == nil {
 			return &resolution{entry: entry}, nil
 		}

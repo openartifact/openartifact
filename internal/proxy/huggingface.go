@@ -784,10 +784,11 @@ func (c *hfCall) fetchMeta(sha string) fetchFunc {
 
 		req.Method = http.MethodHead
 
-		if aerr := s.acquireFetch(fctx, repo, key); aerr != nil {
-			return nil, aerr
+		release, err := s.acquireFetch(fctx, repo, key, true)
+		if err != nil {
+			return nil, err
 		}
-		defer s.fetches.Release()
+		defer release()
 
 		hc := *client
 		hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

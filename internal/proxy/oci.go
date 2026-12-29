@@ -445,10 +445,11 @@ func (s *Service) getOCI(
 	target, key, accept string,
 	spec ociSpec,
 ) (*models.ProxyCacheEntry, error) {
-	if aerr := s.acquireFetch(ctx, repo, key); aerr != nil {
-		return nil, aerr
+	release, err := s.acquireFetch(ctx, repo, key, spec.manifest)
+	if err != nil {
+		return nil, err
 	}
-	defer s.fetches.Release()
+	defer release()
 
 	resp, err := s.ociDo(ctx, repo, up, http.MethodGet, target, accept)
 	if err != nil {

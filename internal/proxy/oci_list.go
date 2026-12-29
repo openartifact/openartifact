@@ -175,12 +175,13 @@ func (s *Service) fetchList(
 ) (http.Header, []byte, func(), bool) {
 	// A listing is live data and never cached, so it cannot be collapsed into a flight
 	// (those hand out cached resolutions); the download gate bounds the upstream requests instead.
-	if aerr := s.acquireFetch(r.Context(), repo, target); aerr != nil {
-		s.writeListError(w, aerr)
+	releaseSlot, err := s.acquireFetch(r.Context(), repo, target, true)
+	if err != nil {
+		s.writeListError(w, err)
 		return nil, nil, nil, false
 	}
 
-	defer s.fetches.Release()
+	defer releaseSlot()
 
 	resp, err := s.ociDo(r.Context(), repo, up, http.MethodGet, target, "application/json")
 	if err != nil {

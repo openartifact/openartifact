@@ -74,13 +74,6 @@ const (
 	// holding it until fetchTimeout.
 	DefaultUpstreamStallTimeout = 60 * time.Second
 
-	// maxConcurrentFetches bounds the upstream downloads in flight at once
-	// across every repository. Each holds an upstream connection and a spool
-	// file of up to maxBody bytes; singleflight only collapses requests for
-	// the same key, so a burst of distinct keys (a cold CI cache, a crawler)
-	// would otherwise open one connection and one temp file per key.
-	maxConcurrentFetches = 16
-
 	// immutableTTL is how long immutable files (released Maven artifacts,
 	// deb/rpm package files) stay cached: effectively until evicted by an
 	// admin or repository delete.
@@ -204,11 +197,11 @@ type Service struct {
 	// availability check read last (cranVersions).
 	cranIndex cranCurrent
 
-	// fetches bounds the upstream downloads (request, body spool, blob
-	// store) running at once. It is held only around that network section,
-	// never across a nested resolve, so a fetch that needs another cached
-	// file cannot starve itself of a slot.
-	fetches base.Gate
+	// fileSlots and metaSlots bound the upstream downloads (request, body
+	// spool, blob store) of files and of metadata running at once. A slot is
+	// held only around that network section, never across a nested resolve, so
+	// a fetch that needs another cached file cannot starve itself of a slot.
+	fileSlots, metaSlots *fetchSlots
 
 	// maxBody caps a single upstream response; DefaultMaxBody unless a test
 	// lowers it.
@@ -251,11 +244,10 @@ func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore
 		maxCondaIndex: DefaultMaxCondaIndex,
 
 		packuments: base.NewGate(maxConcurrentPackuments),
-		fetches:    base.NewGate(maxConcurrentFetches),
 		sumdb:      newSumDB(os.Getenv("GOSUMDB"), client, log),
 	}
 
-	return s.WithGoSumdbHosts([]string{sumdbName})
+	return s.WithGoSumdbHosts([]string{sumdbName}).WithMaxConcurrentFetches(DefaultMaxConcurrentFetches)
 }
 
 // upstreamClient is the client of the upstream fetches: through the
@@ -639,7 +631,7 @@ func (s *Service) resolveEntry(ctx context.Context, repo *models.Repository, key
 			return &resolution{entry: fresh, fromCache: true}, nil
 		}
 
-		entry, ferr := fetch(fctx)
+		entry, ferr := fetch(withStaleFallback(fctx, s.staleUsable(repo, stale)))
 		if ferr == nil {
 			return &resolution{entry: entry}, nil
 		}
@@ -807,10 +799,11 @@ func (s *Service) fetchURL(ctx context.Context, repo *models.Repository, key, ta
 		return nil, err
 	}
 
-	if aerr := s.acquireFetch(ctx, repo, key); aerr != nil {
-		return nil, aerr
+	release, err := s.acquireFetch(ctx, repo, key, isMetadata(repo.Format, key))
+	if err != nil {
+		return nil, err
 	}
-	defer s.fetches.Release()
+	defer release()
 
 	resp, err := client.Do(req)
 	if err != nil {
@@ -888,26 +881,6 @@ func (s *Service) upstreamStatusError(repo *models.Repository, key string, statu
 	return errUpstream
 }
 
-// acquireFetch takes a slot of the upstream-download gate; the caller releases
-// it with s.fetches.Release when its body has been spooled and stored. Only the
-// flight leader of a key gets here (waiters of the same key wait on the flight,
-// holding nothing), and callers invoke it right before the network request and
-// after any nested resolve, so no holder ever waits for another slot.
-//
-// A wait that ends with the context (the flight's fetchTimeout) is reported
-// like any other transport failure of the upstream, errUpstreamDown: the
-// upstream could not be served in time, a stale copy may stand in, and the
-// client gets the 502 it gets for an unreachable upstream rather than a
-// silent empty answer.
-func (s *Service) acquireFetch(ctx context.Context, repo *models.Repository, key string) error {
-	if err := s.fetches.Acquire(ctx); err != nil {
-		s.log.Warnw("proxy upstream fetch queue wait ended", "repo", repo.Name, "path", key, "error", err)
-		return errUpstreamDown
-	}
-
-	return nil
-}
-
 func (s *Service) newUpstreamRequest(ctx context.Context, repo *models.Repository, target string, o fetchOpts) (*http.Request, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil {
@@ -940,6 +913,13 @@ func (s *Service) newUpstreamRequest(ctx context.Context, repo *models.Repositor
 	}
 
 	return req, nil
+}
+
+// isMetadata reports whether key names an index or metadata file of format.
+func isMetadata(format, key string) bool {
+	h, _ := hooks.Lookup(format)
+
+	return (h.IsLargeMetadata != nil && h.IsLargeMetadata(key)) || (h.IsMetadata != nil && h.IsMetadata(key))
 }
 
 // bodyLimit is the largest body the proxy accepts for key: the file limit,

@@ -309,6 +309,9 @@ workers:
   # long fails the fetch and releases the requests waiting on it (reset on every
   # read; 0 disables).
   proxyUpstreamStallTimeout: 60s
+  # Files downloaded from upstreams at once; one repository may use half of
+  # them, and metadata has as many slots of its own.
+  proxyMaxConcurrentFetches: 32
   # Proxy repositories: fetch upstreams through the forward proxy named by the
   # HTTP_PROXY, HTTPS_PROXY and NO_PROXY environment variables, for networks
   # whose only egress is a forward proxy. A literal private or metadata IP
