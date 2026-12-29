@@ -152,7 +152,7 @@ func (m *mockDB) ListPackageDependents(_ context.Context, opts models.PackageDep
 	return m.dependents[min(opts.Offset, len(m.dependents)):min(opts.Offset+opts.Limit, len(m.dependents))], nil
 }
 
-func (m *mockDB) CountIncompletePackageDependencySources(context.Context, string) (int, error) {
+func (m *mockDB) CountIncompletePackageDependencySources(context.Context, []string) (int, error) {
 	return m.incompleteSources, m.err
 }
 
@@ -232,9 +232,11 @@ func newHarness(t *testing.T, db *mockDB, denied ...string) *harness {
 	s.SetAuthorizer(func(_ context.Context, repoName, _ string) bool {
 		return !slices.Contains(denied, repoName)
 	})
-	s.SetReadFilter(func(context.Context) (func(*models.Repository) (bool, error), error) {
+	filter := func(context.Context) (func(*models.Repository) (bool, error), error) {
 		return func(r *models.Repository) (bool, error) { return !slices.Contains(denied, r.Name), nil }, nil
-	})
+	}
+	s.SetReadFilter(filter)
+	s.SetWholeReadFilter(filter)
 	s.SetSearcher(fakeSearcher{})
 
 	return &harness{s: s, db: db, logs: logs, handler: withPrincipal(s.HTTPHandler())}

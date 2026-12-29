@@ -99,6 +99,14 @@ The `severity` filter is an exact match, unlike the `severity` filter of the [vu
 
 Add `metadata_only=true` to list only the findings of metadata-only versions, or `metadata_only=false` to leave them out. The same parameter works on the export and on `GET /api/v1/vuln/scans`. The inbox has a matching "Cache content" filter and shows a "Metadata only" badge.
 
+## Dependencies of hosted packages
+
+For Maven, the inbox can tell the findings your own packages depend on from the rest of what the proxies cached. A version is **pulled in** when a chain of declared dependencies leads to it from a package in a hosted repository. Add `pulled_in=true` to list only those findings, or `pulled_in=false` for all the others (every non-Maven finding is among these), and `pulled_in_by=group:artifact` to list what one hosted package pulls in. Both work on the list and the export. The inbox has matching filters.
+
+A listed finding can carry `pulled_in_by` (`repository`, `name`, `version`, `scope`, `optional`, `resolved`): one hosted package that pulls the version in. `pulled_in_truncated: true` on the list means the dependencies of the package named by `pulled_in_by` were too many to follow completely.
+
+This is what the poms declare, not a resolved build tree: version mediation, exclusions and ranges are not applied. See [Dependents](../formats/maven.md#dependents) for how versions are resolved. Chains through repositories you cannot read are not followed, so a finding can be pulled in by a package you do not see. The `pulled_in` filter reads a precomputed table: new uploads appear within about a minute, and deletions can take up to an hour.
+
 ## Untagged images
 
 An image is untagged when no tag points to it: its last tag was pushed again or deleted, or it was pushed by digest only. It stays in the repository until [cleanup](../repositories/cleanup-and-quotas.md) removes it, and clients can still pull it by digest. Its findings stay listed and carry `untagged: true`. An image that still has another tag is not untagged, and the platform images of a multi-platform image count as tagged while a tag points to that multi-platform image.

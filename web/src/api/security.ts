@@ -282,12 +282,18 @@ export interface FindingFilters {
   metadata_only?: boolean
   /** `true`: only findings of Docker images no tag points to; `false`: only the others. */
   untagged?: boolean
+  /** `true`: only findings of Maven versions a hosted package pulls in; `false`: only the others. */
+  pulled_in?: boolean
+  /** `group:artifact` of a hosted package: only findings of the versions it pulls in. */
+  pulled_in_by?: string
 }
 
 interface FindingsPage {
   findings: SecurityFinding[]
   has_more: boolean
   next_cursor?: string
+  /** The `pulled_in_by` walk hit a bound: findings may be missing. */
+  pulled_in_truncated?: boolean
 }
 
 export type { SecuritySummary, SecurityHealth }
@@ -297,7 +303,7 @@ export type FindingTypeSummary = SecuritySummary['by_type'][FindingType]
 /** The findings the caller may triage, worst first, keyset-paginated. Admins see every repository; project maintainers their own. */
 export async function listFindings(params: FindingFilters & { limit?: number; cursor?: string }): Promise<FindingsPage> {
   const res = await request<Partial<FindingsPage>>(`/api/v1/security/findings${queryString({ ...params })}`)
-  return { findings: res.findings ?? [], has_more: res.has_more ?? false, next_cursor: res.next_cursor }
+  return { findings: res.findings ?? [], has_more: res.has_more ?? false, next_cursor: res.next_cursor, ...(res.pulled_in_truncated ? { pulled_in_truncated: true } : {}) }
 }
 
 /** Counts per type and severity; follows the repository and the untagged filter only. */

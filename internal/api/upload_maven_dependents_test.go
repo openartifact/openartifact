@@ -64,7 +64,7 @@ func TestMavenUploadRecordsPOMDependencies(t *testing.T) {
 
 	// ${project.version} of the uploaded pom is substituted.
 	if len(rec.deps[0]) != 1 ||
-		rec.deps[0][0] != (models.PackageDependency{Name: "org.example:lib", DeclaredVersion: "1.0", Scope: "compile"}) {
+		rec.deps[0][0].Name != "org.example:lib" || rec.deps[0][0].ResolvedVersion != "1.0" || rec.deps[0][0].Scope != "compile" {
 		t.Fatalf("deps %+v", rec.deps[0])
 	}
 }

@@ -16,9 +16,15 @@ export function proxyPathVersion(path: string): string {
 }
 
 /**
- * Where the page of a dependent is: a hosted package by its name and version, a
- * proxy package by the upstream path of its cached pom (`path`).
+ * Where the page of a dependent is, in its own repository: a hosted package by
+ * its name and version, a proxy package by the upstream path of its cached pom
+ * (`path`).
  */
-export function dependentPath(repo: string, dependent: Pick<PackageDependent, 'name' | 'version' | 'path'>): string {
-  return dependent.path ? artifactPath(repo, dependent.path) : artifactPath(repo, dependent.name, dependent.version)
+export function dependentPath(dependent: Pick<PackageDependent, 'repository' | 'name' | 'version' | 'path'>): string {
+  return dependent.path ? artifactPath(dependent.repository, dependent.path) : artifactPath(dependent.repository, dependent.name, dependent.version)
+}
+
+/** `compile`, `test`, `compile, optional`: how a declaration applies. */
+export function scopeLabel(dependent: Pick<PackageDependent, 'scope' | 'optional'>, optional: string): string {
+  return dependent.optional ? `${dependent.scope}, ${optional}` : dependent.scope
 }

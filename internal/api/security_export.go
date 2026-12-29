@@ -103,6 +103,11 @@ func (h *SecurityHandler) handleExport(w http.ResponseWriter, r *http.Request) {
 		params.Types = slices.DeleteFunc(slices.Clone(params.Types), func(t string) bool { return t != models.FindingVuln })
 	}
 
+	walkCut, ok := h.pulledInFilter(w, r, &params.FindingFilter, false)
+	if !ok {
+		return
+	}
+
 	var (
 		findings  []*models.Finding
 		truncated bool
@@ -111,6 +116,7 @@ func (h *SecurityHandler) handleExport(w http.ResponseWriter, r *http.Request) {
 
 	if len(params.Types) > 0 {
 		findings, truncated, err = h.collectFindings(r.Context(), params, limit)
+		truncated = truncated || walkCut
 	}
 
 	if err != nil {

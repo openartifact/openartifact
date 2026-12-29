@@ -6,6 +6,7 @@ package auth
 
 import (
 	"context"
+	"slices"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 )
@@ -32,18 +33,50 @@ func (e *Evaluator) PathReadFilter(
 	ctx context.Context,
 	principal Principal,
 ) (func(repo *models.Repository, artifactPath string) (bool, error), error) {
+	return e.pathReadFilter(ctx, principal, func(t []*models.PermissionTarget) []*models.PermissionTarget { return t })
+}
+
+// WholeRepoReadFilter is RepoReadFilter for answers drawn from any artifact of
+// a repository: a permission target counts only when its path_pattern covers
+// every path.
+func (e *Evaluator) WholeRepoReadFilter(
+	ctx context.Context, principal Principal,
+) (func(repo *models.Repository) (bool, error), error) {
+	canRead, err := e.pathReadFilter(ctx, principal, everyPathTargets)
+	if err != nil {
+		return nil, err
+	}
+
+	return func(repo *models.Repository) (bool, error) { return canRead(repo, "") }, nil
+}
+
+// everyPathTargets keeps the targets that are not limited to some paths.
+func everyPathTargets(targets []*models.PermissionTarget) []*models.PermissionTarget {
+	return slices.DeleteFunc(slices.Clone(targets), func(t *models.PermissionTarget) bool {
+		return t.PathPattern != ".*" && t.PathPattern != "*"
+	})
+}
+
+// pathReadFilter is PathReadFilter over the targets usable keeps.
+func (e *Evaluator) pathReadFilter(
+	ctx context.Context,
+	principal Principal,
+	usable func([]*models.PermissionTarget) []*models.PermissionTarget,
+) (func(repo *models.Repository, artifactPath string) (bool, error), error) {
 	if principal.IsLegacy {
 		return func(*models.Repository, string) (bool, error) { return true, nil }, nil
 	}
 
 	if principal.IsAnonymous {
-		return e.anonymousReadFilter(ctx)
+		return e.anonymousReadFilter(ctx, usable)
 	}
 
 	held, err := e.principalGrants(ctx, principal)
 	if err != nil {
 		return nil, err
 	}
+
+	held.owner, held.scopes = usable(held.owner), usable(held.scopes)
 
 	roles, err := e.projectRoles(ctx, principal)
 	if err != nil {
@@ -63,7 +96,9 @@ func (e *Evaluator) PathReadFilter(
 
 // anonymousReadFilter is PathReadFilter for an anonymous principal: public
 // repositories, then the anonymous-read target when anonymous reads are on.
-func (e *Evaluator) anonymousReadFilter(ctx context.Context) (func(repo *models.Repository, artifactPath string) (bool, error), error) {
+func (e *Evaluator) anonymousReadFilter(
+	ctx context.Context, usable func([]*models.PermissionTarget) []*models.PermissionTarget,
+) (func(repo *models.Repository, artifactPath string) (bool, error), error) {
 	publicNames, err := e.db.ListPublicRepositoryNames(ctx)
 	if err != nil {
 		return nil, err
@@ -80,6 +115,10 @@ func (e *Evaluator) anonymousReadFilter(ctx context.Context) (func(repo *models.
 		target, err = e.db.GetPermissionTargetByName(ctx, "anonymous-read")
 		if err != nil {
 			return nil, err
+		}
+
+		if target != nil && len(usable([]*models.PermissionTarget{target})) == 0 {
+			target = nil
 		}
 	}
 

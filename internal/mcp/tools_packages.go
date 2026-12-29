@@ -103,8 +103,8 @@ func (s *Server) getPackage(ctx context.Context, in getPackageIn) (packageDetail
 	}, nil
 }
 
-// getPackageDependents lists the package versions of a Maven repository whose
-// poms declare a direct dependency on in.Package, as GET
+// getPackageDependents lists the package versions whose poms declare a direct
+// dependency on in.Package, in the Maven repositories the caller may read, as GET
 // /api/v1/repositories/{name}/packages/{id}/dependents does.
 func (s *Server) getPackageDependents(ctx context.Context, in packageDependentsIn) (packageDependentsResult, error) {
 	repo, err := s.resolveRepo(ctx, in.Repository)
@@ -119,15 +119,20 @@ func (s *Server) getPackageDependents(ctx context.Context, in packageDependentsI
 	page := clampInt(in.Page, 1, 1, maxPage)
 	limit := clampInt(in.Limit, defaultDependentsLimit, 1, maxDependentsLimit)
 
+	readable, err := s.wholeReadableRepos(ctx, "maven")
+	if err != nil {
+		return packageDependentsResult{}, s.internalError("list readable repositories", err)
+	}
+
 	// One more than a page tells whether another follows.
 	rows, err := s.db.ListPackageDependents(ctx, models.PackageDependentsOptions{
-		RepoID: repo.ID, Name: in.Package, Version: in.Version, Limit: limit + 1, Offset: (page - 1) * limit,
+		Readable: readable, Name: in.Package, Version: in.Version, Limit: limit + 1, Offset: (page - 1) * limit,
 	})
 	if err != nil {
 		return packageDependentsResult{}, s.internalError("get package dependents", err, "repository", repo.Name, "package", in.Package)
 	}
 
-	incomplete, err := s.db.CountIncompletePackageDependencySources(ctx, repo.ID)
+	incomplete, err := s.db.CountIncompletePackageDependencySources(ctx, readable)
 	if err != nil {
 		return packageDependentsResult{}, s.internalError("count incomplete poms", err, "repository", repo.Name)
 	}
@@ -143,14 +148,53 @@ func (s *Server) getPackageDependents(ctx context.Context, in packageDependentsI
 	for i, d := range rows {
 		out.Dependents[i] = packageDependentDTO{
 			ID:              d.ID,
+			Repository:      d.Repository,
 			Name:            d.Name,
 			Version:         d.Version,
 			DeclaredVersion: d.DeclaredVersion,
+			Resolved:        d.ResolvedVersion != "",
 			Scope:           d.Scope,
+			Optional:        d.Optional,
 		}
 	}
 
 	return out, nil
+}
+
+// wholeReadableRepos returns the ids of every repository of the format the
+// caller may read in full.
+func (s *Server) wholeReadableRepos(ctx context.Context, format string) ([]string, error) {
+	ids := []string{}
+
+	if s.wholeRead == nil {
+		return ids, nil
+	}
+
+	canRead, err := s.wholeRead(ctx)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // logged by the caller with context
+	}
+
+	for page := 1; ; page++ {
+		batch, err := s.db.ListRepositories(ctx, page, repoScanBatch, format)
+		if err != nil {
+			return nil, err //nolint:wrapcheck // logged by the caller with context
+		}
+
+		for _, r := range batch {
+			if r == nil {
+				continue
+			}
+
+			if ok, rerr := canRead(r); rerr == nil && ok {
+				ids = append(ids, r.ID)
+			}
+		}
+
+		if len(batch) < repoScanBatch {
+			return ids, nil
+		}
+	}
 }
 
 // findPackageVersions scans the repository listing for components named name.

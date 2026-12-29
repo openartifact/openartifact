@@ -42,9 +42,10 @@ func TestGetPackageDependents(t *testing.T) {
 		t.Fatalf("dependent %v", d)
 	}
 
-	want := models.PackageDependentsOptions{RepoID: "r-mvn", Name: "org.example:lib", Version: "1.2.0", Limit: defaultDependentsLimit + 1}
-	if db.dependentOpts != want {
-		t.Fatalf("query %+v, want %+v", db.dependentOpts, want)
+	got := db.dependentOpts
+	if !slices.Equal(got.Readable, []string{"r-mvn"}) || got.Name != "org.example:lib" || got.Version != "1.2.0" ||
+		got.Limit != defaultDependentsLimit+1 {
+		t.Fatalf("query %+v", got)
 	}
 }
 

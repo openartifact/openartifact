@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Repositories API
 
-83 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+84 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -1075,6 +1075,34 @@ Upload a package into a hosted rpm repository (multipart/form-data). Requires wr
 | `409` | Package already exists | `application/json`: [Error](schemas.md#error) |
 | `413` | File too large | `application/json`: [Error](schemas.md#error) |
 
+### `GET /api/v1/repositories/{name}/packages/dependents`
+
+List the dependents of a Maven package by name
+
+The same as GET /api/v1/repositories/{name}/packages/{id}/dependents, for a package named by its coordinates, as a security finding names it.
+
+**Security:** `bearerAuth` or `cookieAuth` or .
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | Repository name |
+| `package` | query | string | yes | group:artifact, or the path of one of its files in the Maven repository layout. Maximum length: 512. |
+| `version` | query | string | no | Only dependents that declare exactly this version of the package or an unresolved one (at most 256 characters). Absent: every declared version. |
+| `paths` | query | boolean | no | `true`: also list the chains from hosted packages. Default: `false`. |
+| `page` | query | integer | no | Page number, from 1. Default: `1`. Minimum: 1. |
+| `limit` | query | integer | no | Page size, 1 to 200. Default: `50`. Minimum: 1. Maximum: 200. |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | The dependents, ordered by name, version, repository, declared version and scope | `application/json`: [PackageDependents](schemas.md#packagedependents) |
+| `400` | Not a Maven repository, package is not group:artifact, or version is longer than 256 characters | `application/json`: [Error](schemas.md#error) |
+| `403` | No read access to the repository | - |
+| `404` | Repository not found, or the path names no package | - |
+
 ### `GET /api/v1/repositories/{name}/packages/{id}`
 
 Get a package version
@@ -1174,7 +1202,7 @@ List the pre-computed deltas targeting a package. Requires read access.
 
 List the dependents of a package
 
-The package versions of a Maven repository whose poms declare a direct dependency on the package of the given listing row (its group:artifact; for a proxy repository the cached file's coordinates). Read from the poms stored in a hosted repository or cached by a proxy repository, as written there: the properties and project coordinates of the pom itself are substituted, a version the pom leaves to a parent or an imported BOM is listed with an empty declared_version, and dependencyManagement entries are not dependencies. Only the repository itself is searched, and only direct dependents are returned. Without version every declared version counts; with it only a pom that declares exactly that version matches, so a version range or a managed version never does. Dependents of poms stored before this was recorded appear once the background worker has read them. Requires read access to the repository. Other formats answer 400.
+The package versions whose Maven poms declare a direct dependency on the package of the given listing row (its group:artifact; for a proxy repository the cached file's coordinates), in every hosted and proxy Maven repository the caller may read; dependents elsewhere are neither listed nor counted. Read from the poms stored in hosted repositories and cached by proxy repositories, resolved against the parent poms and imported BOMs stored on the server only (nothing is fetched). This is what the poms declare, not a resolved build tree: version mediation, exclusions and ranges are not applied. A declaration that names no one exact version is listed with resolved=false. dependencyManagement entries are not dependencies. With paths=true the chains up to hosted packages are listed too; test, provided and optional dependencies appear only as the first link of a chain. Maven repositories only.
 
 **Security:** `bearerAuth` or `cookieAuth` or .
 
@@ -1184,7 +1212,8 @@ The package versions of a Maven repository whose poms declare a direct dependenc
 |---|---|---|---|---|
 | `name` | path | string | yes | Repository name |
 | `id` | path | string (uuid) | yes | Row id from the package listing |
-| `version` | query | string | no | Only dependents that declare exactly this version of the package (at most 256 characters). Absent: every declared version. |
+| `version` | query | string | no | Only dependents that declare exactly this version of the package or an unresolved one (at most 256 characters). Absent: every declared version. |
+| `paths` | query | boolean | no | `true`: also list the chains from hosted packages. Default: `false`. |
 | `page` | query | integer | no | Page number, from 1. Default: `1`. Minimum: 1. |
 | `limit` | query | integer | no | Page size, 1 to 200. Default: `50`. Minimum: 1. Maximum: 200. |
 
@@ -1192,7 +1221,7 @@ The package versions of a Maven repository whose poms declare a direct dependenc
 
 | Status | Description | Body |
 |---|---|---|
-| `200` | The dependents, ordered by name, version, declared version and scope | `application/json`: [PackageDependents](schemas.md#packagedependents) |
+| `200` | The dependents, ordered by name, version, repository, declared version and scope | `application/json`: [PackageDependents](schemas.md#packagedependents) |
 | `400` | Not a Maven repository, or a version longer than 256 characters | `application/json`: [Error](schemas.md#error) |
 | `403` | No read access to the repository | - |
 | `404` | Repository or package not found, or the cached file of a proxy repository is not a package file | - |

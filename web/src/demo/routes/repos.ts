@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import type {
+  PackageDependents,
   GetApiV1RepositoriesByNameActivityResponses,
   GetApiV1RepositoriesByNameArtifactsByArtifactIdPropertiesResponses,
   GetApiV1RepositoriesByNameAvailabilityResponses,
@@ -264,6 +265,17 @@ function curationRules(_req: DemoRequest, repo: DemoRepository): Ok<GetApiV1Repo
   }
 }
 
+/** The demo keeps no pom graph: nothing declares a dependency. */
+const dependentsByName = ({ query }: DemoRequest): PackageDependents => ({
+  package: query.get('package') ?? '',
+  version: query.get('version') ?? '',
+  dependents: [],
+  incomplete_sources: 0,
+  page: 1,
+  limit: 50,
+  has_more: false,
+})
+
 const cleanupPolicies = (): Ok<GetApiV1RepositoriesByNameCleanupPoliciesResponses> => ({ policies: [] })
 
 export const repoRoutes: DemoRoute[] = [
@@ -275,6 +287,7 @@ export const repoRoutes: DemoRoute[] = [
   ['GET', '/api/v1/repositories/:name/members', withRepo(members)],
   ['GET', '/api/v1/repositories/:name/usage', withRepo(usage)],
   ['GET', '/api/v1/repositories/:name/quota', withRepo(quota)],
+  ['GET', '/api/v1/repositories/:name/packages/dependents', withRepo(dependentsByName)],
   ['GET', '/api/v1/repositories/:name/security/summary', withRepo(securitySummary)],
   ['GET', '/api/v1/repositories/:name/activity', withRepo(activity)],
   ['GET', '/api/v1/repositories/:name/availability', withRepo(availability)],

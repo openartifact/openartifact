@@ -872,7 +872,7 @@ export type RecentPackage = {
 };
 
 /**
- * The direct dependents of a package, one page.
+ * Who declares a dependency on a package, one page. It is what the stored poms declare, not a resolved build tree: version mediation, exclusions and ranges are not applied.
  */
 export type PackageDependents = {
     /**
@@ -880,7 +880,7 @@ export type PackageDependents = {
      */
     package: string;
     /**
-     * The declared-version filter of the request; empty when none.
+     * The version filter of the request; empty when none.
      */
     version: string;
     dependents: Array<PackageDependent>;
@@ -891,7 +891,15 @@ export type PackageDependents = {
      */
     has_more: boolean;
     /**
-     * How many poms of the repository could not be read completely (malformed, or past a limit on references or dependencies). When it is not zero the list may miss dependents; poms not read yet are not counted.
+     * With paths=true: chains of declarations from a hosted package (first) down to a direct dependent of the package (last), one shortest chain per hosted package version, at most 100 of at most 10 links. Absent when there are none.
+     */
+    paths?: Array<Array<PackageDependent>>;
+    /**
+     * A bound on depth, size or number of paths was hit: paths may be missing.
+     */
+    paths_truncated?: boolean;
+    /**
+     * How many poms of the Maven repositories you may read could not be read completely (malformed, or past a limit on references or dependencies). When it is not zero the list may miss dependents; poms not read yet are not counted.
      */
     incomplete_sources: number;
 };
@@ -905,6 +913,14 @@ export type PackageDependent = {
      */
     id: string;
     /**
+     * Repository holding the pom.
+     */
+    repository: string;
+    /**
+     * Its type: hosted or proxy.
+     */
+    repository_type: string;
+    /**
      * group:artifact of the dependent.
      */
     name: string;
@@ -913,13 +929,21 @@ export type PackageDependent = {
      */
     version: string;
     /**
-     * The version or version range the pom declares; empty when the pom names none it states itself.
+     * The version or version range declared, taken from a parent or imported BOM when those are stored; empty when none is known.
      */
     declared_version: string;
+    /**
+     * False when the declaration names no one exact version (a range, LATEST or RELEASE, a parent or BOM that is not stored): it may or may not select the version asked for.
+     */
+    resolved: boolean;
     /**
      * The Maven scope of the declaration (compile, runtime, test, ...).
      */
     scope: string;
+    /**
+     * Optional dependencies, like test and provided ones, are not passed on to the dependents of the dependent.
+     */
+    optional: boolean;
     /**
      * In a proxy repository, the upstream path of the cached pom: the name its package page is addressed by. Absent in a hosted repository.
      */
@@ -2757,6 +2781,26 @@ export type SecurityFinding = {
      * True for a finding of a Docker image no tag points to, neither directly nor through a tagged multi-platform image. Always false for the other formats.
      */
     untagged: boolean;
+    /**
+     * One hosted Maven package that declares a chain of dependencies down to the finding's package version, through repositories the caller may read; absent when there is none.
+     */
+    pulled_in_by?: {
+        repository: string;
+        /**
+         * group:artifact of the hosted package.
+         */
+        name: string;
+        version: string;
+        /**
+         * Scope of the hosted package's own declaration at the start of the chain.
+         */
+        scope: string;
+        optional: boolean;
+        /**
+         * False when a link of the chain names no exact version.
+         */
+        resolved: boolean;
+    };
     scanned_at: string;
 };
 
@@ -7342,6 +7386,14 @@ export type GetApiV1SecurityFindingsData = {
          */
         metadata_only?: boolean;
         /**
+         * `true`: only findings of Maven package versions that a hosted package pulls in through declared dependencies, in repositories you may read; `false`: all others.
+         */
+        pulled_in?: boolean;
+        /**
+         * `group:artifact` of a hosted Maven package: only findings of the package versions it pulls in (declared dependencies, not a resolved build tree).
+         */
+        pulled_in_by?: string;
+        /**
          * `true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged.
          */
         untagged?: boolean;
@@ -7387,6 +7439,10 @@ export type GetApiV1SecurityFindingsResponses = {
          */
         has_more: boolean;
         /**
+         * The chains below pulled_in_by were cut at a size limit: findings may be missing.
+         */
+        pulled_in_truncated?: boolean;
+        /**
          * Pass as `cursor` to fetch the next page. Absent when `has_more` is false.
          */
         next_cursor?: string;
@@ -7407,6 +7463,14 @@ export type GetApiV1SecurityFindingsSummaryData = {
          * Only the findings of the repositories of this project (by name).
          */
         project?: string;
+        /**
+         * `true`: only findings of Maven package versions that a hosted package pulls in through declared dependencies, in repositories you may read; `false`: all others.
+         */
+        pulled_in?: boolean;
+        /**
+         * `group:artifact` of a hosted Maven package: only findings of the package versions it pulls in (declared dependencies, not a resolved build tree).
+         */
+        pulled_in_by?: string;
         /**
          * `true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged. The `untagged` count of each type stays the same.
          */
@@ -7475,6 +7539,14 @@ export type GetApiV1SecurityFindingsExportData = {
          * `true`: only findings of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others.
          */
         metadata_only?: boolean;
+        /**
+         * `true`: only findings of Maven package versions that a hosted package pulls in through declared dependencies, in repositories you may read; `false`: all others.
+         */
+        pulled_in?: boolean;
+        /**
+         * `group:artifact` of a hosted Maven package: only findings of the package versions it pulls in (declared dependencies, not a resolved build tree).
+         */
+        pulled_in_by?: string;
         /**
          * `true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged.
          */
@@ -13700,6 +13772,65 @@ export type GetApiV1RepositoriesByNamePackagesByIdDownloadResponses = {
 
 export type GetApiV1RepositoriesByNamePackagesByIdDownloadResponse = GetApiV1RepositoriesByNamePackagesByIdDownloadResponses[keyof GetApiV1RepositoriesByNamePackagesByIdDownloadResponses];
 
+export type GetApiV1RepositoriesByNamePackagesDependentsData = {
+    body?: never;
+    path: {
+        /**
+         * Repository name
+         */
+        name: string;
+    };
+    query: {
+        /**
+         * group:artifact, or the path of one of its files in the Maven repository layout.
+         */
+        package: string;
+        /**
+         * Only dependents that declare exactly this version of the package or an unresolved one (at most 256 characters). Absent: every declared version.
+         */
+        version?: string;
+        /**
+         * `true`: also list the chains from hosted packages.
+         */
+        paths?: boolean;
+        /**
+         * Page number, from 1
+         */
+        page?: number;
+        /**
+         * Page size, 1 to 200
+         */
+        limit?: number;
+    };
+    url: '/api/v1/repositories/{name}/packages/dependents';
+};
+
+export type GetApiV1RepositoriesByNamePackagesDependentsErrors = {
+    /**
+     * Not a Maven repository, package is not group:artifact, or version is longer than 256 characters
+     */
+    400: Error;
+    /**
+     * No read access to the repository
+     */
+    403: unknown;
+    /**
+     * Repository not found, or the path names no package
+     */
+    404: unknown;
+};
+
+export type GetApiV1RepositoriesByNamePackagesDependentsError = GetApiV1RepositoriesByNamePackagesDependentsErrors[keyof GetApiV1RepositoriesByNamePackagesDependentsErrors];
+
+export type GetApiV1RepositoriesByNamePackagesDependentsResponses = {
+    /**
+     * The dependents, ordered by name, version, repository, declared version and scope
+     */
+    200: PackageDependents;
+};
+
+export type GetApiV1RepositoriesByNamePackagesDependentsResponse = GetApiV1RepositoriesByNamePackagesDependentsResponses[keyof GetApiV1RepositoriesByNamePackagesDependentsResponses];
+
 export type GetApiV1RepositoriesByNamePackagesByIdDependentsData = {
     body?: never;
     path: {
@@ -13714,9 +13845,13 @@ export type GetApiV1RepositoriesByNamePackagesByIdDependentsData = {
     };
     query?: {
         /**
-         * Only dependents that declare exactly this version of the package (at most 256 characters). Absent: every declared version.
+         * Only dependents that declare exactly this version of the package or an unresolved one (at most 256 characters). Absent: every declared version.
          */
         version?: string;
+        /**
+         * `true`: also list the chains from hosted packages.
+         */
+        paths?: boolean;
         /**
          * Page number, from 1
          */
@@ -13748,7 +13883,7 @@ export type GetApiV1RepositoriesByNamePackagesByIdDependentsError = GetApiV1Repo
 
 export type GetApiV1RepositoriesByNamePackagesByIdDependentsResponses = {
     /**
-     * The dependents, ordered by name, version, declared version and scope
+     * The dependents, ordered by name, version, repository, declared version and scope
      */
     200: PackageDependents;
 };

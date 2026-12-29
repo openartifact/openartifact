@@ -707,6 +707,31 @@ type LicenseResult struct {
 	LicenseSource string `db:"license_source" json:"license_source"`
 }
 
+type MavenDependencyEdge struct {
+	SourceID       string   `db:"source_id" json:"source_id"`
+	DependencyName string   `db:"dependency_name" json:"dependency_name"`
+	Version        string   `db:"version" json:"version"`
+	Scope          string   `db:"scope" json:"scope"`
+	Optional       bool     `db:"optional" json:"optional"`
+	Needs          []string `db:"needs" json:"needs"`
+	UnlessRepos    []string `db:"unless_repos" json:"unless_repos"`
+}
+
+type MavenDependencySource struct {
+	ID               string    `db:"id" json:"id"`
+	RepositoryID     string    `db:"repository_id" json:"repository_id"`
+	RepositoryName   string    `db:"repository_name" json:"repository_name"`
+	RepositoryType   string    `db:"repository_type" json:"repository_type"`
+	DependentName    string    `db:"dependent_name" json:"dependent_name"`
+	DependentVersion string    `db:"dependent_version" json:"dependent_version"`
+	Incomplete       *bool     `db:"incomplete" json:"incomplete"`
+	ScannedAt        time.Time `db:"scanned_at" json:"scanned_at"`
+	RowID            *string   `db:"row_id" json:"row_id"`
+	CacheKey         string    `db:"cache_key" json:"cache_key"`
+	Model            []byte    `db:"model" json:"model"`
+	Parser           int32     `db:"parser" json:"parser"`
+}
+
 // maven coordinates of a package_files row (one row per stored file)
 type MavenFile struct {
 	ID         string `db:"id" json:"id"`
@@ -719,6 +744,41 @@ type MavenFile struct {
 	Md5                 string  `db:"md5" json:"md5"`
 	Sha1                string  `db:"sha1" json:"sha1"`
 	Sha512              string  `db:"sha512" json:"sha512"`
+}
+
+type MavenPomChoice struct {
+	DependentName    string `db:"dependent_name" json:"dependent_name"`
+	DependentVersion string `db:"dependent_version" json:"dependent_version"`
+	RepositoryID     string `db:"repository_id" json:"repository_id"`
+	ID               string `db:"id" json:"id"`
+	PomSha256        string `db:"pom_sha256" json:"pom_sha256"`
+}
+
+type MavenPulledIn struct {
+	DependencyName   string   `db:"dependency_name" json:"dependency_name"`
+	Version          string   `db:"version" json:"version"`
+	Exact            bool     `db:"exact" json:"exact"`
+	Repos            []string `db:"repos" json:"repos"`
+	UnlessRepos      []string `db:"unless_repos" json:"unless_repos"`
+	RootRepositoryID string   `db:"root_repository_id" json:"root_repository_id"`
+	RootName         string   `db:"root_name" json:"root_name"`
+	RootVersion      string   `db:"root_version" json:"root_version"`
+	RootScope        string   `db:"root_scope" json:"root_scope"`
+	RootOptional     bool     `db:"root_optional" json:"root_optional"`
+}
+
+type MavenPulledInBuild struct {
+	DependencyName   string   `db:"dependency_name" json:"dependency_name"`
+	Version          string   `db:"version" json:"version"`
+	Exact            bool     `db:"exact" json:"exact"`
+	Repos            []string `db:"repos" json:"repos"`
+	UnlessRepos      []string `db:"unless_repos" json:"unless_repos"`
+	RootRepositoryID string   `db:"root_repository_id" json:"root_repository_id"`
+	RootName         string   `db:"root_name" json:"root_name"`
+	RootVersion      string   `db:"root_version" json:"root_version"`
+	RootScope        string   `db:"root_scope" json:"root_scope"`
+	RootOptional     bool     `db:"root_optional" json:"root_optional"`
+	Depth            int32    `db:"depth" json:"depth"`
 }
 
 // Uploaded NAR files waiting for their narinfo; swept by the cleanup worker.
@@ -871,6 +931,16 @@ type PackageDependency struct {
 	// The declared version or version range; empty when the pom names none that could be resolved from itself.
 	DeclaredVersion string `db:"declared_version" json:"declared_version"`
 	Scope           string `db:"scope" json:"scope"`
+	// The exact version declared, after properties, parents and BOMs stored here; empty when unresolved (a range, or a missing pom).
+	ResolvedVersion string `db:"resolved_version" json:"resolved_version"`
+	Optional        bool   `db:"optional" json:"optional"`
+	// Repositories other than the pom's own whose poms this row was derived from; a caller who cannot read all of them sees only the own_* values.
+	Via []string `db:"via" json:"via"`
+	// The pom declares the dependency itself, resolvable without any other pom.
+	Own         bool   `db:"own" json:"own"`
+	OwnDeclared string `db:"own_declared" json:"own_declared"`
+	OwnScope    string `db:"own_scope" json:"own_scope"`
+	OwnOptional bool   `db:"own_optional" json:"own_optional"`
 }
 
 // A pom read for its declared dependencies: a hosted package file or a proxy cache entry, with the package version it describes.
@@ -887,6 +957,20 @@ type PackageDependencySource struct {
 	// The pom could not be read completely (malformed, or its references or dependencies exceeded a limit): its edges are none or a part.
 	Incomplete bool      `db:"incomplete" json:"incomplete"`
 	ScannedAt  time.Time `db:"scanned_at" json:"scanned_at"`
+	// Version of the pom reader that wrote the row; a row of an older version is read again.
+	Parser int32  `db:"parser" json:"parser"`
+	Model  []byte `db:"model" json:"model"`
+	// group:artifact:version of the parents and imported BOMs the resolution of this pom looks for, found or not.
+	Refs []string `db:"refs" json:"refs"`
+	// Fingerprint of the poms the last resolution read for refs; it is redone when another pom is selected for one of them.
+	RefsState string `db:"refs_state" json:"refs_state"`
+	// Raised when the edges must be resolved again; resolved_revision is the one they were resolved at.
+	Revision         int64 `db:"revision" json:"revision"`
+	ResolvedRevision int64 `db:"resolved_revision" json:"resolved_revision"`
+	// False until the poms that refer to this one (refs) were marked to be resolved again.
+	Announced bool `db:"announced" json:"announced"`
+	// The last resolution was cut at a limit; incomplete says the same of reading the pom itself.
+	ResolveIncomplete bool `db:"resolve_incomplete" json:"resolve_incomplete"`
 }
 
 // One stored file: the unit of listing, trash, quota, blob references and scan ids

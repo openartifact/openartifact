@@ -18,7 +18,7 @@ import {
 } from '../securityFindings'
 import type { SecurityFinding, SecuritySummary } from '../../api/security'
 
-const base: InboxFilters = { type: 'all', severity: '', status: '', repo: '', q: '', sort: 'severity', kev: false, epss_min: '', priority: '', cache: '', tags: 'tagged' }
+const base: InboxFilters = { type: 'all', severity: '', status: '', repo: '', q: '', sort: 'severity', kev: false, epss_min: '', priority: '', cache: '', tags: 'tagged', pulled: '', by: '' }
 const z = { total: 0, critical: 0, high: 0, medium: 0, low: 0, quarantined: 0, untagged: 0 }
 const summary = {
   by_type: { vuln: { ...z, total: 5, critical: 2, high: 3 }, license: { ...z, total: 1, low: 1 }, secret: { ...z, total: 2, high: 2, quarantined: 1 }, ai: { ...z } },
@@ -40,6 +40,13 @@ describe('securityFindings', () => {
     expect(toFindingFilters({ ...base, tags: 'untagged' }).untagged).toBe(true)
     expect(hasNarrowingFilters({ ...base, tags: 'all' })).toBe(false)
     expect(hasNarrowingFilters({ ...base, tags: 'untagged' })).toBe(true)
+  })
+  it('filters by the hosted package only once group:artifact is complete', () => {
+    expect(toFindingFilters({ ...base, by: 'com.acme' }).pulled_in_by).toBeUndefined()
+    expect(hasNarrowingFilters({ ...base, by: 'com.acme' })).toBe(false)
+    expect(toFindingFilters({ ...base, by: ' com.acme:app ' }).pulled_in_by).toBe('com.acme:app')
+    expect(toFindingFilters({ ...base, pulled: 'no' }).pulled_in).toBe(false)
+    expect(hasNarrowingFilters({ ...base, pulled: 'yes' })).toBe(true)
   })
   it('sends only the filters that are set; "all" means every type', () => {
     expect(toFindingFilters(base)).toEqual({ type: undefined, repo: undefined, severity: undefined, status: undefined, q: undefined, untagged: false })

@@ -145,17 +145,21 @@ Clients use `HOST/repos/maven/GROUP` as the repository URL. Group repositories a
 
 ## Dependents
 
-The artifact page of a Maven package has a **Dependents** tab: the packages of the same repository whose poms declare a direct dependency on it. The list is read from the poms themselves, so it answers "who pulls this in" for a vulnerable version without any resolution step.
+The artifact page of a Maven package has a **Dependents** tab: the packages whose poms declare a dependency on it, in every hosted and proxy Maven repository you can read. Above the list, the chains from your hosted packages are shown, for example `app@1.0 → bar@2.0 → commons-collections`, where `bar` can be a library a proxy repository cached. The finding drawer of the security inbox shows the same for the package version of a finding.
 
-- A pom is read when it is uploaded to a hosted repository or when a proxy repository caches it. Poms stored or cached before the feature existed, and poms whose recorded content no longer matches the file, are read by a background worker, which runs when the server starts and then every six hours, so they show up some time after an upgrade.
-- Each row is a dependent package version, the version or range its pom declares, and the Maven scope (`compile`, `runtime`, `test`, ...). `dependencyManagement` entries are not dependencies and are not listed, but one of them supplies the version of a dependency of the same pom that names none.
-- Properties and `${project.*}` coordinates of the same pom are substituted. A dependency whose group or artifact cannot be resolved that way is skipped; one whose version cannot is listed as "managed elsewhere", as is a dependency that leaves its version to a parent pom or an imported BOM. Parent poms and profiles are not read.
-- A pom that is malformed, whose property references expand beyond 1 KiB for one value or 4 MiB in all, or that declares more than 10,000 dependencies (the first 10,000 are kept) is read incompletely. The tab says so, with the number of such poms in the repository, instead of presenting the list as complete; the same count is `incomplete_sources` in the API. Poms the worker has not read yet are not counted.
-- Only direct dependents in the same repository are listed. Transitive dependents and dependents in other repositories or in group repositories are not.
-- The filter next to the list ("Declaring" followed by the open version) keeps the dependents whose pom declares exactly that version. A version range, or a version left to a parent pom or an imported BOM, is never an exact match, so use the unfiltered list to find those.
+**This is what the poms declare, not the dependency tree a build resolves.** Maven's version mediation, `exclusions` and version ranges are not applied, and profiles are not read. A listed package is a place to look, not proof that the version ends up in its build; a build can also pull a version in that no chain shows.
+
+- A pom is read when it is uploaded to a hosted repository or when a proxy repository caches it. Poms stored or cached before an upgrade are read again by a background worker in batches, so they show up some time after the upgrade.
+- Versions are resolved from the poms stored in OpenArtifact only: properties, parent poms, `dependencyManagement` and imported BOMs. Nothing is fetched from upstream for this. A dependency whose version cannot be resolved that way (the parent or BOM is not stored, or the version is a range) is listed and marked **unresolved**. A parent or BOM that arrives later is picked up by the worker, and one that is deleted is taken out within about an hour.
+- Each row carries the Maven scope (`compile`, `runtime`, `test`, `provided`, ...) and whether the dependency is optional. A chain follows only `compile` and `runtime` dependencies that are not optional; `test`, `provided` and `optional` count only as the declaration of the hosted package at the start of a chain.
+- Chains are at most 10 packages long, at most 100 are returned (one per hosted package version) and very large graphs are cut; the answer then says so (`paths_truncated`).
+- The filter next to the list ("Declaring" followed by the open version) keeps the dependents that declare that version, and those whose version is unresolved.
+- A repository you cannot read never appears: not by name, not as a step of a chain and not in a count. A role limited to some paths of a repository counts as no access here.
+- A pom that is malformed or too large to read completely is counted in `incomplete_sources`, and the tab says so instead of presenting the list as complete. Poms the worker has not read yet are not counted.
 - Gradle, sbt and Ivy projects publish poms too, and those are read the same way; `ivy.xml` descriptors are not.
+- Other formats record no dependency graph. Their pages have no Dependents tab and the API answers `400`.
 
-The same list is served by `GET /api/v1/repositories/{name}/packages/{id}/dependents`, see the [API reference](../reference/api/packages.md).
+The API serves the same list as `GET /api/v1/repositories/{name}/packages/{id}/dependents`, or by name as `GET /api/v1/repositories/{name}/packages/dependents?package=group:artifact&version=1.0`; add `paths=true` for the chains. See the [API reference](../reference/api/packages.md). The [findings list](../security/findings.md#dependencies-of-hosted-packages) can be filtered by what your hosted packages pull in.
 
 ## Limits and behaviour
 

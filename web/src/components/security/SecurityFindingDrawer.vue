@@ -59,6 +59,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <component :is="detail" :key="finding.id" :finding="finding" :can-act="canAct" @changed="emit('changed')" />
       </section>
 
+      <FindingDependents v-if="finding.format === 'maven' && finding.package_name" :finding="finding" />
+
       <ConfirmDialog
         :open="confirmDelete"
         :title="t('security.delete.title')"
@@ -110,6 +112,7 @@ import Drawer from '../ui/Drawer.vue'
 import SeverityBadge from '../ui/SeverityBadge.vue'
 import EpssBadge from './EpssBadge.vue'
 import FindingAIDetail from './FindingAIDetail.vue'
+import FindingDependents from './FindingDependents.vue'
 import FindingLicenseDetail from './FindingLicenseDetail.vue'
 import FindingSecretDetail from './FindingSecretDetail.vue'
 import KevBadge from './KevBadge.vue'

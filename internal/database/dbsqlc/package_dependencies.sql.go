@@ -7,23 +7,37 @@ package dbsqlc
 
 import (
 	"context"
+	"encoding/json"
 )
+
+const announcePackageDependencySources = `-- name: AnnouncePackageDependencySources :exec
+UPDATE package_dependency_sources SET announced = true WHERE id = ANY($1::uuid[])
+`
+
+func (q *Queries) AnnouncePackageDependencySources(ctx context.Context, ids []string) error {
+	_, err := q.db.Exec(ctx, announcePackageDependencySources, ids)
+	return err
+}
+
+const clearMavenPulledInBuild = `-- name: ClearMavenPulledInBuild :exec
+DELETE FROM maven_pulled_in_build
+`
+
+func (q *Queries) ClearMavenPulledInBuild(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, clearMavenPulledInBuild)
+	return err
+}
 
 const countIncompletePackageDependencySources = `-- name: CountIncompletePackageDependencySources :one
 SELECT count(*)::int AS incomplete
-FROM package_dependency_sources s
-LEFT JOIN package_files f ON f.id = s.file_id
-LEFT JOIN package_versions v ON v.id = f.version_id
-LEFT JOIN proxy_cache_entries c ON c.id = s.cache_entry_id
-WHERE s.repository_id = $1::uuid AND s.incomplete
-  AND ((f.id IS NOT NULL AND f.deleted_at IS NULL AND v.deleted_at IS NULL)
-       OR (c.id IS NOT NULL AND c.status_code = 200 AND c.blob_key IS NOT NULL))
+FROM maven_dependency_sources s
+WHERE s.repository_id = ANY($1::uuid[]) AND s.incomplete
 `
 
-// How many of the poms of a repository that count as dependents were read
+// How many of the poms of the repositories that count as dependents were read
 // incompletely, so the dependents listed may miss some.
-func (q *Queries) CountIncompletePackageDependencySources(ctx context.Context, repositoryID string) (int32, error) {
-	row := q.db.QueryRow(ctx, countIncompletePackageDependencySources, repositoryID)
+func (q *Queries) CountIncompletePackageDependencySources(ctx context.Context, readable []string) (int32, error) {
+	row := q.db.QueryRow(ctx, countIncompletePackageDependencySources, readable)
 	var incomplete int32
 	err := row.Scan(&incomplete)
 	return incomplete, err
@@ -38,31 +52,105 @@ func (q *Queries) DeletePackageDependencies(ctx context.Context, sourceID string
 	return err
 }
 
-const insertPackageDependencies = `-- name: InsertPackageDependencies :exec
-INSERT INTO package_dependencies (source_id, repository_id, dependency_name, declared_version, scope)
-SELECT $1::uuid, $2::uuid, d.name, d.version, d.scope
+const deleteStaleMavenPulledIn = `-- name: DeleteStaleMavenPulledIn :exec
+DELETE FROM maven_pulled_in p
+WHERE NOT EXISTS (SELECT 1 FROM maven_pulled_in_build b
+                  WHERE b.dependency_name = p.dependency_name AND b.version = p.version AND b.exact = p.exact AND b.repos = p.repos
+                    AND b.unless_repos = p.unless_repos)
+`
+
+func (q *Queries) DeleteStaleMavenPulledIn(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteStaleMavenPulledIn)
+	return err
+}
+
+const expandMavenPulledInBuild = `-- name: ExpandMavenPulledInBuild :execrows
+INSERT INTO maven_pulled_in_build
+SELECT DISTINCT ON (c.dependency_name, c.version, c.exact, c.repos, c.unless_repos) c.dependency_name, c.version, c.exact, c.repos, c.unless_repos, c.root_repository_id, c.root_name, c.root_version, c.root_scope, c.root_optional, c.depth
 FROM (
-    SELECT unnest($3::text[]) AS name, unnest($4::text[]) AS version, unnest($5::text[]) AS scope
-) AS d
+    SELECT e.dependency_name, e.version, n.exact AND e.version <> '' AS exact,
+           ARRAY(SELECT DISTINCT u FROM unnest(n.repos || s.repository_id || e.needs) AS u ORDER BY u) AS repos,
+           ARRAY(SELECT DISTINCT u FROM unnest(n.unless_repos || e.unless_repos) AS u ORDER BY u) AS unless_repos,
+           n.root_repository_id, n.root_name, n.root_version, n.root_scope, n.root_optional, n.depth + 1 AS depth
+    FROM maven_pulled_in_build n
+    JOIN maven_dependency_sources s ON s.dependent_name = n.dependency_name AND (n.version = '' OR s.dependent_version = n.version)
+    JOIN maven_dependency_edges e ON e.source_id = s.id
+    WHERE n.depth = $1::int AND e.scope IN ('compile', 'runtime') AND NOT e.optional
+      AND (n.unless_repos = '{}' OR e.unless_repos = '{}'
+           OR (n.unless_repos @> e.unless_repos AND n.unless_repos <@ e.unless_repos))
+) AS c
+WHERE (c.unless_repos = '{}' OR NOT c.unless_repos <@ c.repos)
+  AND NOT EXISTS (SELECT 1 FROM maven_pulled_in_build b
+                  WHERE b.dependency_name = c.dependency_name AND b.version = c.version AND b.exact = c.exact
+                    AND b.repos = c.repos AND b.unless_repos = c.unless_repos)
+ORDER BY c.dependency_name, c.version, c.exact, c.repos, c.unless_repos
+LIMIT $2::int
+ON CONFLICT DO NOTHING
+`
+
+type ExpandMavenPulledInBuildParams struct {
+	Depth   int32 `db:"depth" json:"depth"`
+	MaxRows int32 `db:"max_rows" json:"max_rows"`
+}
+
+// The next level: what the poms of the packages reached at depth pass on, at
+// most max_rows new rows. A row carries one condition unless_repos, so a chain
+// that would need two different ones is left out.
+func (q *Queries) ExpandMavenPulledInBuild(ctx context.Context, arg ExpandMavenPulledInBuildParams) (int64, error) {
+	result, err := q.db.Exec(ctx, expandMavenPulledInBuild, arg.Depth, arg.MaxRows)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const getMavenPOMModel = `-- name: GetMavenPOMModel :one
+SELECT s.repository_id, s.model, (p.id::text || p.pom_sha256)::text AS fingerprint
+FROM maven_dependency_sources s
+JOIN package_dependency_sources p ON p.id = s.id
+WHERE s.id = maven_pom_source($1::text, $2::text, $3::uuid)
+`
+
+type GetMavenPOMModelParams struct {
+	Name                string `db:"name" json:"name"`
+	Version             string `db:"version" json:"version"`
+	PreferredRepository string `db:"preferred_repository" json:"preferred_repository"`
+}
+
+type GetMavenPOMModelRow struct {
+	RepositoryID string `db:"repository_id" json:"repository_id"`
+	Model        []byte `db:"model" json:"model"`
+	Fingerprint  string `db:"fingerprint" json:"fingerprint"`
+}
+
+// The stored pom of a package version, as maven_pom_source picks it, and what
+// identifies it in refs_state.
+func (q *Queries) GetMavenPOMModel(ctx context.Context, arg GetMavenPOMModelParams) (GetMavenPOMModelRow, error) {
+	row := q.db.QueryRow(ctx, getMavenPOMModel, arg.Name, arg.Version, arg.PreferredRepository)
+	var i GetMavenPOMModelRow
+	err := row.Scan(&i.RepositoryID, &i.Model, &i.Fingerprint)
+	return i, err
+}
+
+const insertPackageDependencies = `-- name: InsertPackageDependencies :exec
+INSERT INTO package_dependencies (source_id, repository_id, dependency_name, declared_version, resolved_version, scope,
+    optional, via, own, own_declared, own_scope, own_optional)
+SELECT $1::uuid, $2::uuid, d.name, d.declared, d.resolved, d.scope,
+       d.optional, d.via::uuid[], d.own, d.own_declared, d.own_scope, d.own_optional
+FROM jsonb_to_recordset($3::jsonb) AS d(
+    name text, declared text, resolved text, scope text, optional boolean, via text, own boolean,
+    own_declared text, own_scope text, own_optional boolean)
 ON CONFLICT DO NOTHING
 `
 
 type InsertPackageDependenciesParams struct {
-	SourceID     string   `db:"source_id" json:"source_id"`
-	RepositoryID string   `db:"repository_id" json:"repository_id"`
-	Names        []string `db:"names" json:"names"`
-	Versions     []string `db:"versions" json:"versions"`
-	Scopes       []string `db:"scopes" json:"scopes"`
+	SourceID     string          `db:"source_id" json:"source_id"`
+	RepositoryID string          `db:"repository_id" json:"repository_id"`
+	Dependencies json.RawMessage `db:"dependencies" json:"dependencies"`
 }
 
 func (q *Queries) InsertPackageDependencies(ctx context.Context, arg InsertPackageDependenciesParams) error {
-	_, err := q.db.Exec(ctx, insertPackageDependencies,
-		arg.SourceID,
-		arg.RepositoryID,
-		arg.Names,
-		arg.Versions,
-		arg.Scopes,
-	)
+	_, err := q.db.Exec(ctx, insertPackageDependencies, arg.SourceID, arg.RepositoryID, arg.Dependencies)
 	return err
 }
 
@@ -71,13 +159,15 @@ SELECT c.id::uuid AS cache_entry_id, c.repository_id::uuid AS repository_id, c.c
 FROM proxy_cache_entries c
 JOIN repositories r ON r.id = c.repository_id AND r.deleted_at IS NULL AND r.format = 'maven' AND r.repo_type = 'proxy'
 WHERE c.status_code = 200 AND c.blob_key IS NOT NULL AND c.cache_key LIKE '%.pom' AND c.id > $1::uuid
-  AND NOT EXISTS (SELECT 1 FROM package_dependency_sources s WHERE s.cache_entry_id = c.id AND s.pom_sha256 = c.blob_key)
+  AND NOT EXISTS (SELECT 1 FROM package_dependency_sources s
+                  WHERE s.cache_entry_id = c.id AND s.pom_sha256 = c.blob_key AND s.parser >= $2::int)
 ORDER BY c.id
-LIMIT $2::int
+LIMIT $3::int
 `
 
 type ListCachedPOMsWithoutDependenciesParams struct {
 	AfterID string `db:"after_id" json:"after_id"`
+	Parser  int32  `db:"parser" json:"parser"`
 	MaxRows int32  `db:"max_rows" json:"max_rows"`
 }
 
@@ -89,10 +179,10 @@ type ListCachedPOMsWithoutDependenciesRow struct {
 }
 
 // The cached poms of the maven proxy repositories that no source row names yet,
-// or whose source was read at another digest than the cache entry has now, in id
-// order after the given id, for the backfill.
+// or whose source was read at another digest than the cache entry has now or by
+// an older reader, in id order after the given id, for the backfill.
 func (q *Queries) ListCachedPOMsWithoutDependencies(ctx context.Context, arg ListCachedPOMsWithoutDependenciesParams) ([]ListCachedPOMsWithoutDependenciesRow, error) {
-	rows, err := q.db.Query(ctx, listCachedPOMsWithoutDependencies, arg.AfterID, arg.MaxRows)
+	rows, err := q.db.Query(ctx, listCachedPOMsWithoutDependencies, arg.AfterID, arg.Parser, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +206,75 @@ func (q *Queries) ListCachedPOMsWithoutDependencies(ctx context.Context, arg Lis
 	return items, nil
 }
 
+const listFindingPulledIn = `-- name: ListFindingPulledIn :many
+SELECT DISTINCT ON (f.idx) f.idx::int AS idx, r.name AS repository_name, p.root_name, p.root_version,
+       p.root_scope, p.root_optional, p.exact
+FROM (
+    SELECT t.idx, maven_finding_coordinates(t.repository_id, t.artifact_id, t.package_name, t.package_version) AS coords
+    FROM (SELECT generate_series(1, cardinality($1::text[])) AS idx,
+                 unnest($2::uuid[]) AS repository_id, unnest($1::text[]) AS artifact_id,
+                 unnest($3::text[]) AS package_name, unnest($4::text[]) AS package_version) AS t
+) AS f
+JOIN maven_pulled_in p ON p.dependency_name = split_part(f.coords, '@', 1) AND p.version IN (split_part(f.coords, '@', 2), '')
+JOIN repositories r ON r.id = p.root_repository_id AND r.deleted_at IS NULL
+WHERE p.repos <@ $5::uuid[] AND (p.unless_repos = '{}' OR NOT p.unless_repos <@ $5::uuid[])
+ORDER BY f.idx, p.exact DESC, p.root_optional, (p.root_scope IN ('test', 'provided', 'system')), p.root_name, p.root_version DESC
+`
+
+type ListFindingPulledInParams struct {
+	ArtifactIds     []string `db:"artifact_ids" json:"artifact_ids"`
+	RepositoryIds   []string `db:"repository_ids" json:"repository_ids"`
+	PackageNames    []string `db:"package_names" json:"package_names"`
+	PackageVersions []string `db:"package_versions" json:"package_versions"`
+	Readable        []string `db:"readable" json:"readable"`
+}
+
+type ListFindingPulledInRow struct {
+	Idx            int32  `db:"idx" json:"idx"`
+	RepositoryName string `db:"repository_name" json:"repository_name"`
+	RootName       string `db:"root_name" json:"root_name"`
+	RootVersion    string `db:"root_version" json:"root_version"`
+	RootScope      string `db:"root_scope" json:"root_scope"`
+	RootOptional   bool   `db:"root_optional" json:"root_optional"`
+	Exact          bool   `db:"exact" json:"exact"`
+}
+
+// One hosted package that pulls in each finding's version, among those whose
+// whole chain is readable. The arguments are parallel arrays of findings.
+func (q *Queries) ListFindingPulledIn(ctx context.Context, arg ListFindingPulledInParams) ([]ListFindingPulledInRow, error) {
+	rows, err := q.db.Query(ctx, listFindingPulledIn,
+		arg.ArtifactIds,
+		arg.RepositoryIds,
+		arg.PackageNames,
+		arg.PackageVersions,
+		arg.Readable,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFindingPulledInRow{}
+	for rows.Next() {
+		var i ListFindingPulledInRow
+		if err := rows.Scan(
+			&i.Idx,
+			&i.RepositoryName,
+			&i.RootName,
+			&i.RootVersion,
+			&i.RootScope,
+			&i.RootOptional,
+			&i.Exact,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listHostedPOMsWithoutDependencies = `-- name: ListHostedPOMsWithoutDependencies :many
 SELECT f.id::uuid AS file_id, f.repository_id::uuid AS repository_id, p.name::text AS dependent_name,
        v.version::text AS dependent_version, b.sha256::text AS sha256
@@ -126,13 +285,15 @@ JOIN package_versions v ON v.id = f.version_id AND v.deleted_at IS NULL
 JOIN packages p ON p.id = v.package_id
 JOIN blobs b ON b.id = f.blob_id
 WHERE f.deleted_at IS NULL AND f.id > $1::uuid
-  AND NOT EXISTS (SELECT 1 FROM package_dependency_sources s WHERE s.file_id = f.id AND s.pom_sha256 = b.sha256)
+  AND NOT EXISTS (SELECT 1 FROM package_dependency_sources s
+                  WHERE s.file_id = f.id AND s.pom_sha256 = b.sha256 AND s.parser >= $2::int)
 ORDER BY f.id
-LIMIT $2::int
+LIMIT $3::int
 `
 
 type ListHostedPOMsWithoutDependenciesParams struct {
 	AfterID string `db:"after_id" json:"after_id"`
+	Parser  int32  `db:"parser" json:"parser"`
 	MaxRows int32  `db:"max_rows" json:"max_rows"`
 }
 
@@ -145,10 +306,10 @@ type ListHostedPOMsWithoutDependenciesRow struct {
 }
 
 // The hosted maven poms (a pom without classifier) that no source row names yet,
-// or whose source was read at another digest than the blob has now, in id order
-// after the given id, for the backfill.
+// or whose source was read at another digest than the blob has now or by an
+// older reader, in id order after the given id, for the backfill.
 func (q *Queries) ListHostedPOMsWithoutDependencies(ctx context.Context, arg ListHostedPOMsWithoutDependenciesParams) ([]ListHostedPOMsWithoutDependenciesRow, error) {
-	rows, err := q.db.Query(ctx, listHostedPOMsWithoutDependencies, arg.AfterID, arg.MaxRows)
+	rows, err := q.db.Query(ctx, listHostedPOMsWithoutDependencies, arg.AfterID, arg.Parser, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
@@ -173,51 +334,214 @@ func (q *Queries) ListHostedPOMsWithoutDependencies(ctx context.Context, arg Lis
 	return items, nil
 }
 
+const listMavenDependencyNodes = `-- name: ListMavenDependencyNodes :many
+SELECT DISTINCT d.dependency_name::text AS dependency_name, x.version::text AS resolved_version,
+       x.scope::text AS scope, x.optional::boolean AS optional
+FROM (SELECT unnest($1::text[]) AS name, unnest($2::text[]) AS version) AS t
+JOIN maven_dependency_sources s ON s.dependent_name = t.name AND (t.version = '' OR s.dependent_version = t.version)
+JOIN package_dependencies d ON d.source_id = s.id
+CROSS JOIN LATERAL (
+    SELECT CASE WHEN d.via <@ $3::uuid[] THEN d.resolved_version
+                WHEN d.own_declared !~ '[][(),]' THEN d.own_declared ELSE '' END AS version,
+           CASE WHEN d.via <@ $3::uuid[] THEN d.scope ELSE d.own_scope END AS scope,
+           CASE WHEN d.via <@ $3::uuid[] THEN d.optional ELSE d.own_optional END AS optional
+) AS x
+WHERE s.repository_id = ANY($3::uuid[])
+  AND (NOT $4::boolean OR s.repository_type = 'hosted')
+  AND (d.own OR d.via <@ $3::uuid[])
+LIMIT $5::int
+`
+
+type ListMavenDependencyNodesParams struct {
+	Names      []string `db:"names" json:"names"`
+	Versions   []string `db:"versions" json:"versions"`
+	Readable   []string `db:"readable" json:"readable"`
+	HostedOnly bool     `db:"hosted_only" json:"hosted_only"`
+	MaxRows    int32    `db:"max_rows" json:"max_rows"`
+}
+
+type ListMavenDependencyNodesRow struct {
+	DependencyName  string `db:"dependency_name" json:"dependency_name"`
+	ResolvedVersion string `db:"resolved_version" json:"resolved_version"`
+	Scope           string `db:"scope" json:"scope"`
+	Optional        bool   `db:"optional" json:"optional"`
+}
+
+// One step down from a set of package versions (a version ” means any): what
+// their poms in the readable repositories declare. hosted_only starts a walk at
+// the poms of hosted repositories.
+func (q *Queries) ListMavenDependencyNodes(ctx context.Context, arg ListMavenDependencyNodesParams) ([]ListMavenDependencyNodesRow, error) {
+	rows, err := q.db.Query(ctx, listMavenDependencyNodes,
+		arg.Names,
+		arg.Versions,
+		arg.Readable,
+		arg.HostedOnly,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMavenDependencyNodesRow{}
+	for rows.Next() {
+		var i ListMavenDependencyNodesRow
+		if err := rows.Scan(
+			&i.DependencyName,
+			&i.ResolvedVersion,
+			&i.Scope,
+			&i.Optional,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMavenDependentEdges = `-- name: ListMavenDependentEdges :many
+SELECT s.repository_name, s.repository_type, s.dependent_name::text AS dependent_name,
+       s.dependent_version::text AS dependent_version, s.row_id::uuid AS id, s.cache_key::text AS cache_key,
+       d.dependency_name::text AS dependency_name, t.version::text AS target_version,
+       x.declared::text AS declared_version, x.version::text AS resolved_version, x.scope::text AS scope, x.optional::boolean AS optional
+FROM (SELECT unnest($1::text[]) AS name, unnest($2::text[]) AS version) AS t
+JOIN package_dependencies d ON d.dependency_name = t.name
+CROSS JOIN LATERAL (
+    SELECT CASE WHEN d.via <@ $3::uuid[] THEN d.resolved_version
+                WHEN d.own_declared !~ '[][(),]' THEN d.own_declared ELSE '' END AS version,
+           CASE WHEN d.via <@ $3::uuid[] THEN d.declared_version ELSE d.own_declared END AS declared,
+           CASE WHEN d.via <@ $3::uuid[] THEN d.scope ELSE d.own_scope END AS scope,
+           CASE WHEN d.via <@ $3::uuid[] THEN d.optional ELSE d.own_optional END AS optional
+) AS x
+JOIN maven_dependency_sources s ON s.id = d.source_id
+WHERE d.repository_id = ANY($3::uuid[])
+  AND (d.own OR d.via <@ $3::uuid[])
+  AND (t.version = '' OR x.version IN (t.version, ''))
+ORDER BY (x.version = ''), (s.repository_type <> 'hosted'), s.dependent_name, s.dependent_version, s.repository_name, x.scope
+LIMIT $4::int
+`
+
+type ListMavenDependentEdgesParams struct {
+	Names    []string `db:"names" json:"names"`
+	Versions []string `db:"versions" json:"versions"`
+	Readable []string `db:"readable" json:"readable"`
+	MaxRows  int32    `db:"max_rows" json:"max_rows"`
+}
+
+type ListMavenDependentEdgesRow struct {
+	RepositoryName   string `db:"repository_name" json:"repository_name"`
+	RepositoryType   string `db:"repository_type" json:"repository_type"`
+	DependentName    string `db:"dependent_name" json:"dependent_name"`
+	DependentVersion string `db:"dependent_version" json:"dependent_version"`
+	ID               string `db:"id" json:"id"`
+	CacheKey         string `db:"cache_key" json:"cache_key"`
+	DependencyName   string `db:"dependency_name" json:"dependency_name"`
+	TargetVersion    string `db:"target_version" json:"target_version"`
+	DeclaredVersion  string `db:"declared_version" json:"declared_version"`
+	ResolvedVersion  string `db:"resolved_version" json:"resolved_version"`
+	Scope            string `db:"scope" json:"scope"`
+	Optional         bool   `db:"optional" json:"optional"`
+}
+
+// One step up from a set of package versions (a version ” means any): the poms
+// of the readable repositories that declare one of them, resolved links first,
+// then hosted poms.
+func (q *Queries) ListMavenDependentEdges(ctx context.Context, arg ListMavenDependentEdgesParams) ([]ListMavenDependentEdgesRow, error) {
+	rows, err := q.db.Query(ctx, listMavenDependentEdges,
+		arg.Names,
+		arg.Versions,
+		arg.Readable,
+		arg.MaxRows,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListMavenDependentEdgesRow{}
+	for rows.Next() {
+		var i ListMavenDependentEdgesRow
+		if err := rows.Scan(
+			&i.RepositoryName,
+			&i.RepositoryType,
+			&i.DependentName,
+			&i.DependentVersion,
+			&i.ID,
+			&i.CacheKey,
+			&i.DependencyName,
+			&i.TargetVersion,
+			&i.DeclaredVersion,
+			&i.ResolvedVersion,
+			&i.Scope,
+			&i.Optional,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPackageDependents = `-- name: ListPackageDependents :many
-SELECT s.dependent_name::text AS dependent_name, s.dependent_version::text AS dependent_version,
-       d.declared_version::text AS declared_version, d.scope::text AS scope,
-       (array_agg(COALESCE(s.file_id, s.cache_entry_id) ORDER BY s.scanned_at DESC, s.id))[1]::uuid AS id,
-       COALESCE((array_agg(c.cache_key ORDER BY s.scanned_at DESC, s.id))[1], '')::text AS cache_key
+SELECT s.repository_name, s.repository_type, s.dependent_name::text AS dependent_name,
+       s.dependent_version::text AS dependent_version, x.declared::text AS declared_version,
+       x.version::text AS resolved_version, x.scope::text AS scope, x.optional::boolean AS optional,
+       (array_agg(s.row_id ORDER BY s.scanned_at DESC, s.id))[1]::uuid AS id,
+       (array_agg(s.cache_key ORDER BY s.scanned_at DESC, s.id))[1]::text AS cache_key
 FROM package_dependencies d
-JOIN package_dependency_sources s ON s.id = d.source_id
-LEFT JOIN package_files f ON f.id = s.file_id
-LEFT JOIN package_versions v ON v.id = f.version_id
-LEFT JOIN proxy_cache_entries c ON c.id = s.cache_entry_id
-WHERE d.repository_id = $1::uuid AND d.dependency_name = $2::text
-  AND ($3::text = '' OR d.declared_version = $3::text)
-  AND ((f.id IS NOT NULL AND f.deleted_at IS NULL AND v.deleted_at IS NULL)
-       OR (c.id IS NOT NULL AND c.status_code = 200 AND c.blob_key IS NOT NULL))
-GROUP BY s.dependent_name, s.dependent_version, d.declared_version, d.scope
-ORDER BY s.dependent_name, s.dependent_version, d.declared_version, d.scope
+CROSS JOIN LATERAL (
+    SELECT CASE WHEN d.via <@ $1::uuid[] THEN d.resolved_version
+                WHEN d.own_declared !~ '[][(),]' THEN d.own_declared ELSE '' END AS version,
+           CASE WHEN d.via <@ $1::uuid[] THEN d.declared_version ELSE d.own_declared END AS declared,
+           CASE WHEN d.via <@ $1::uuid[] THEN d.scope ELSE d.own_scope END AS scope,
+           CASE WHEN d.via <@ $1::uuid[] THEN d.optional ELSE d.own_optional END AS optional
+) AS x
+JOIN maven_dependency_sources s ON s.id = d.source_id
+WHERE d.dependency_name = $2::text
+  AND d.repository_id = ANY($1::uuid[])
+  AND (d.own OR d.via <@ $1::uuid[])
+  AND ($3::text = '' OR x.version IN ($3::text, ''))
+GROUP BY s.repository_name, s.repository_type, s.dependent_name, s.dependent_version, x.declared, x.version, x.scope, x.optional
+ORDER BY s.dependent_name, s.dependent_version, s.repository_name, x.declared, x.scope, x.optional
 LIMIT $5::int OFFSET $4::int
 `
 
 type ListPackageDependentsParams struct {
-	RepositoryID   string `db:"repository_id" json:"repository_id"`
-	DependencyName string `db:"dependency_name" json:"dependency_name"`
-	Version        string `db:"version" json:"version"`
-	SkipRows       int32  `db:"skip_rows" json:"skip_rows"`
-	MaxRows        int32  `db:"max_rows" json:"max_rows"`
+	Readable       []string `db:"readable" json:"readable"`
+	DependencyName string   `db:"dependency_name" json:"dependency_name"`
+	Version        string   `db:"version" json:"version"`
+	SkipRows       int32    `db:"skip_rows" json:"skip_rows"`
+	MaxRows        int32    `db:"max_rows" json:"max_rows"`
 }
 
 type ListPackageDependentsRow struct {
+	RepositoryName   string `db:"repository_name" json:"repository_name"`
+	RepositoryType   string `db:"repository_type" json:"repository_type"`
 	DependentName    string `db:"dependent_name" json:"dependent_name"`
 	DependentVersion string `db:"dependent_version" json:"dependent_version"`
 	DeclaredVersion  string `db:"declared_version" json:"declared_version"`
+	ResolvedVersion  string `db:"resolved_version" json:"resolved_version"`
 	Scope            string `db:"scope" json:"scope"`
+	Optional         bool   `db:"optional" json:"optional"`
 	ID               string `db:"id" json:"id"`
 	CacheKey         string `db:"cache_key" json:"cache_key"`
 }
 
-// The packages of a repository whose stored or cached poms declare a dependency
-// on dependency_name, one row per dependent version, declared version and scope.
-// A pom file in the trash and an uncached proxy entry do not count. version
-// restricts the rows to that declared version (” = any). id is the listing row id of
-// a pom that declares the dependency (the newest, of a snapshot's builds), and
-// cache_key the upstream path of that pom for a proxy repository (” for a hosted one).
+// The packages whose stored or cached poms declare a dependency on
+// dependency_name, in the readable repositories, one row per repository,
+// dependent version, declared version and scope. A row derived from a repository
+// outside readable shows only what the pom itself states. A pom file in the
+// trash and an uncached proxy entry do not count. version restricts the rows to
+// those declaring that version or an unresolved one (” = any). id is the listing
+// row id of a pom that declares the dependency (the newest, of a snapshot's
+// builds), and cache_key the upstream path of that pom for a proxy repository.
 func (q *Queries) ListPackageDependents(ctx context.Context, arg ListPackageDependentsParams) ([]ListPackageDependentsRow, error) {
 	rows, err := q.db.Query(ctx, listPackageDependents,
-		arg.RepositoryID,
+		arg.Readable,
 		arg.DependencyName,
 		arg.Version,
 		arg.SkipRows,
@@ -231,10 +555,14 @@ func (q *Queries) ListPackageDependents(ctx context.Context, arg ListPackageDepe
 	for rows.Next() {
 		var i ListPackageDependentsRow
 		if err := rows.Scan(
+			&i.RepositoryName,
+			&i.RepositoryType,
 			&i.DependentName,
 			&i.DependentVersion,
 			&i.DeclaredVersion,
+			&i.ResolvedVersion,
 			&i.Scope,
+			&i.Optional,
 			&i.ID,
 			&i.CacheKey,
 		); err != nil {
@@ -248,25 +576,245 @@ func (q *Queries) ListPackageDependents(ctx context.Context, arg ListPackageDepe
 	return items, nil
 }
 
+const listStalePackageDependencySources = `-- name: ListStalePackageDependencySources :many
+SELECT id, repository_id, revision, model
+FROM package_dependency_sources
+WHERE revision <> resolved_revision AND id > $1::uuid
+ORDER BY id
+LIMIT $2::int
+`
+
+type ListStalePackageDependencySourcesParams struct {
+	AfterID string `db:"after_id" json:"after_id"`
+	MaxRows int32  `db:"max_rows" json:"max_rows"`
+}
+
+type ListStalePackageDependencySourcesRow struct {
+	ID           string `db:"id" json:"id"`
+	RepositoryID string `db:"repository_id" json:"repository_id"`
+	Revision     int64  `db:"revision" json:"revision"`
+	Model        []byte `db:"model" json:"model"`
+}
+
+// The poms to resolve again, in id order after the given id.
+func (q *Queries) ListStalePackageDependencySources(ctx context.Context, arg ListStalePackageDependencySourcesParams) ([]ListStalePackageDependencySourcesRow, error) {
+	rows, err := q.db.Query(ctx, listStalePackageDependencySources, arg.AfterID, arg.MaxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListStalePackageDependencySourcesRow{}
+	for rows.Next() {
+		var i ListStalePackageDependencySourcesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.RepositoryID,
+			&i.Revision,
+			&i.Model,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnannouncedPackageDependencySources = `-- name: ListUnannouncedPackageDependencySources :many
+SELECT id FROM package_dependency_sources WHERE NOT announced ORDER BY id LIMIT $1::int FOR UPDATE
+`
+
+// Marks the poms that refer to one of up to max_rows newly read poms to be
+// resolved again. Run with AnnouncePackageDependencySources in one transaction,
+// for the same ids.
+func (q *Queries) ListUnannouncedPackageDependencySources(ctx context.Context, maxRows int32) ([]string, error) {
+	rows, err := q.db.Query(ctx, listUnannouncedPackageDependencySources, maxRows)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const markPackageDependencySourceResolved = `-- name: MarkPackageDependencySourceResolved :one
+UPDATE package_dependency_sources s
+SET resolved_revision = revision, refs = COALESCE($1::text[], '{}'),
+    refs_state = (
+        SELECT COALESCE(md5(string_agg(r.ref || '=' || COALESCE($2::jsonb ->> r.ref, p.id::text || p.pom_sha256, ''), ',' ORDER BY r.ref)), '')
+        FROM unnest(COALESCE($1::text[], '{}')) AS r(ref)
+        LEFT JOIN package_dependency_sources p
+          ON ($2::jsonb ->> r.ref) IS NULL
+         AND p.id = maven_pom_source(split_part(r.ref, ':', 1) || ':' || split_part(r.ref, ':', 2),
+                                     split_part(r.ref, ':', 3), s.repository_id)
+    ),
+    resolve_incomplete = $3::boolean
+WHERE s.id = $4::uuid AND s.revision = $5::bigint
+RETURNING s.repository_id
+`
+
+type MarkPackageDependencySourceResolvedParams struct {
+	Refs       []string        `db:"refs" json:"refs"`
+	Seen       json.RawMessage `db:"seen" json:"seen"`
+	Incomplete bool            `db:"incomplete" json:"incomplete"`
+	ID         string          `db:"id" json:"id"`
+	Revision   int64           `db:"revision" json:"revision"`
+}
+
+// Records the resolution of a pom read at revision; no row when it changed since.
+// seen maps each ref looked up to the pom it read (” none), so that a parent
+// deleted since is noticed; a ref that was not looked up gets the current one.
+func (q *Queries) MarkPackageDependencySourceResolved(ctx context.Context, arg MarkPackageDependencySourceResolvedParams) (string, error) {
+	row := q.db.QueryRow(ctx, markPackageDependencySourceResolved,
+		arg.Refs,
+		arg.Seen,
+		arg.Incomplete,
+		arg.ID,
+		arg.Revision,
+	)
+	var repository_id string
+	err := row.Scan(&repository_id)
+	return repository_id, err
+}
+
+const markPackageDependencySourcesReferringTo = `-- name: MarkPackageDependencySourcesReferringTo :exec
+UPDATE package_dependency_sources SET revision = revision + 1
+WHERE refs && ARRAY(
+        SELECT n.dependent_name || ':' || n.dependent_version
+        FROM package_dependency_sources n WHERE n.id = ANY($1::uuid[]))
+  AND model IS NOT NULL
+`
+
+func (q *Queries) MarkPackageDependencySourcesReferringTo(ctx context.Context, ids []string) error {
+	_, err := q.db.Exec(ctx, markPackageDependencySourcesReferringTo, ids)
+	return err
+}
+
+const markPackageDependencySourcesWithChangedRefs = `-- name: MarkPackageDependencySourcesWithChangedRefs :execrows
+WITH want AS (
+    SELECT p.id, p.repository_id, p.refs_state, ref,
+           split_part(ref, ':', 1) || ':' || split_part(ref, ':', 2) AS name, split_part(ref, ':', 3) AS version
+    FROM package_dependency_sources p
+    CROSS JOIN LATERAL unnest(p.refs) AS ref
+    WHERE p.model IS NOT NULL AND p.revision = p.resolved_revision
+), choices AS (
+    SELECT dependent_name, dependent_version, repository_id, id, pom_sha256 FROM maven_pom_choices
+), firsts AS (
+    SELECT DISTINCT ON (dependent_name, dependent_version) dependent_name, dependent_version, id, pom_sha256
+    FROM choices
+    ORDER BY dependent_name, dependent_version, repository_id
+), states AS (
+    SELECT w.id, w.refs_state,
+           md5(string_agg(w.ref || '=' || COALESCE(o.id::text || o.pom_sha256, f.id::text || f.pom_sha256, ''), ',' ORDER BY w.ref)) AS state
+    FROM want w
+    LEFT JOIN choices o ON o.dependent_name = w.name AND o.dependent_version = w.version AND o.repository_id = w.repository_id
+    LEFT JOIN firsts f ON f.dependent_name = w.name AND f.dependent_version = w.version
+    GROUP BY w.id, w.refs_state
+)
+UPDATE package_dependency_sources s SET revision = s.revision + 1
+FROM states
+WHERE s.id = states.id AND states.state <> states.refs_state AND s.revision = s.resolved_revision
+`
+
+// Marks the poms for which another pom, or none, now stands for one of their
+// parents or BOMs than the last resolution read, to be resolved again. The state
+// is computed as MarkPackageDependencySourceResolved records it, but for all poms
+// at once: one lookup per pom is far slower.
+func (q *Queries) MarkPackageDependencySourcesWithChangedRefs(ctx context.Context) (int64, error) {
+	result, err := q.db.Exec(ctx, markPackageDependencySourcesWithChangedRefs)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const seedMavenPulledInBuild = `-- name: SeedMavenPulledInBuild :execrows
+INSERT INTO maven_pulled_in_build
+SELECT DISTINCT ON (c.dependency_name, c.version, c.exact, c.repos, c.unless_repos) c.dependency_name, c.version, c.exact, c.repos, c.unless_repos, c.root_repository_id, c.root_name, c.root_version, c.root_scope, c.root_optional, c.depth
+FROM (
+    SELECT e.dependency_name, e.version, e.version <> '' AS exact,
+           ARRAY(SELECT DISTINCT u FROM unnest(s.repository_id || e.needs) AS u ORDER BY u) AS repos,
+           ARRAY(SELECT DISTINCT u FROM unnest(e.unless_repos) AS u ORDER BY u) AS unless_repos,
+           s.repository_id AS root_repository_id, s.dependent_name AS root_name, s.dependent_version AS root_version,
+           e.scope AS root_scope, e.optional AS root_optional, 1 AS depth
+    FROM maven_dependency_sources s
+    JOIN maven_dependency_edges e ON e.source_id = s.id
+    WHERE s.repository_type = 'hosted'
+) AS c
+WHERE c.unless_repos = '{}' OR NOT c.unless_repos <@ c.repos
+ORDER BY c.dependency_name, c.version, c.exact, c.repos, c.unless_repos,
+         (c.root_scope IN ('test', 'provided', 'system') OR c.root_optional), c.root_name, c.root_version DESC
+LIMIT $1::int
+ON CONFLICT DO NOTHING
+`
+
+// What the hosted poms declare, the first level of maven_pulled_in, at most
+// max_rows rows.
+func (q *Queries) SeedMavenPulledInBuild(ctx context.Context, maxRows int32) (int64, error) {
+	result, err := q.db.Exec(ctx, seedMavenPulledInBuild, maxRows)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const upsertMavenPulledIn = `-- name: UpsertMavenPulledIn :exec
+INSERT INTO maven_pulled_in AS p
+SELECT dependency_name, version, exact, repos, unless_repos, root_repository_id, root_name, root_version, root_scope, root_optional
+FROM maven_pulled_in_build
+ON CONFLICT (dependency_name, version, exact, repos, unless_repos) DO UPDATE
+SET root_repository_id = EXCLUDED.root_repository_id, root_name = EXCLUDED.root_name, root_version = EXCLUDED.root_version,
+    root_scope = EXCLUDED.root_scope, root_optional = EXCLUDED.root_optional
+WHERE (p.root_repository_id, p.root_name, p.root_version, p.root_scope, p.root_optional)
+      IS DISTINCT FROM (EXCLUDED.root_repository_id, EXCLUDED.root_name, EXCLUDED.root_version, EXCLUDED.root_scope, EXCLUDED.root_optional)
+`
+
+func (q *Queries) UpsertMavenPulledIn(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, upsertMavenPulledIn)
+	return err
+}
+
 const upsertPackageDependencySourceCacheEntry = `-- name: UpsertPackageDependencySourceCacheEntry :one
-INSERT INTO package_dependency_sources (repository_id, cache_entry_id, dependent_name, dependent_version, pom_sha256, incomplete)
-SELECT c.repository_id, c.id, $1::text, $2::text, c.blob_key, $3::boolean
+INSERT INTO package_dependency_sources AS s (repository_id, cache_entry_id, dependent_name, dependent_version, pom_sha256,
+    incomplete, parser, model, refs, revision, resolved_revision, announced)
+SELECT c.repository_id, c.id, $1::text, $2::text, c.blob_key,
+       $3::boolean, $4::int, $5::jsonb, COALESCE($6::text[], '{}'),
+       1, CASE WHEN $7::boolean THEN 0 ELSE 1 END, false
 FROM proxy_cache_entries c
-WHERE c.id = $4::uuid AND c.status_code = 200 AND c.blob_key = $5::text
+WHERE c.id = $8::uuid AND c.status_code = 200 AND c.blob_key = $9::text
 FOR SHARE OF c
 ON CONFLICT (cache_entry_id) WHERE cache_entry_id IS NOT NULL DO UPDATE
 SET dependent_name = EXCLUDED.dependent_name, dependent_version = EXCLUDED.dependent_version,
-    pom_sha256 = EXCLUDED.pom_sha256, incomplete = EXCLUDED.incomplete, scanned_at = now()
-WHERE package_dependency_sources.pom_sha256 IS DISTINCT FROM EXCLUDED.pom_sha256
-RETURNING id
+    pom_sha256 = EXCLUDED.pom_sha256, incomplete = EXCLUDED.incomplete, resolve_incomplete = false, scanned_at = now(),
+    parser = EXCLUDED.parser, model = EXCLUDED.model, refs = EXCLUDED.refs, revision = s.revision + 1,
+    resolved_revision = CASE WHEN $7::boolean THEN s.resolved_revision ELSE s.revision + 1 END,
+    announced = false
+WHERE s.pom_sha256 IS DISTINCT FROM EXCLUDED.pom_sha256 OR s.parser < EXCLUDED.parser
+RETURNING s.id
 `
 
 type UpsertPackageDependencySourceCacheEntryParams struct {
-	DependentName    string `db:"dependent_name" json:"dependent_name"`
-	DependentVersion string `db:"dependent_version" json:"dependent_version"`
-	Incomplete       bool   `db:"incomplete" json:"incomplete"`
-	CacheEntryID     string `db:"cache_entry_id" json:"cache_entry_id"`
-	PomSha256        string `db:"pom_sha256" json:"pom_sha256"`
+	DependentName    string   `db:"dependent_name" json:"dependent_name"`
+	DependentVersion string   `db:"dependent_version" json:"dependent_version"`
+	Incomplete       bool     `db:"incomplete" json:"incomplete"`
+	Parser           int32    `db:"parser" json:"parser"`
+	Model            []byte   `db:"model" json:"model"`
+	Refs             []string `db:"refs" json:"refs"`
+	Unresolved       bool     `db:"unresolved" json:"unresolved"`
+	CacheEntryID     string   `db:"cache_entry_id" json:"cache_entry_id"`
+	PomSha256        string   `db:"pom_sha256" json:"pom_sha256"`
 }
 
 // The same for the cache entry of a proxy repository, whose blob_key is the digest.
@@ -275,6 +823,10 @@ func (q *Queries) UpsertPackageDependencySourceCacheEntry(ctx context.Context, a
 		arg.DependentName,
 		arg.DependentVersion,
 		arg.Incomplete,
+		arg.Parser,
+		arg.Model,
+		arg.Refs,
+		arg.Unresolved,
 		arg.CacheEntryID,
 		arg.PomSha256,
 	)
@@ -286,31 +838,41 @@ func (q *Queries) UpsertPackageDependencySourceCacheEntry(ctx context.Context, a
 const upsertPackageDependencySourceFile = `-- name: UpsertPackageDependencySourceFile :one
 
 
-INSERT INTO package_dependency_sources (repository_id, file_id, dependent_name, dependent_version, pom_sha256, incomplete)
-SELECT f.repository_id, f.id, $1::text, $2::text, b.sha256, $3::boolean
+INSERT INTO package_dependency_sources AS s (repository_id, file_id, dependent_name, dependent_version, pom_sha256,
+    incomplete, parser, model, refs, revision, resolved_revision, announced)
+SELECT f.repository_id, f.id, $1::text, $2::text, b.sha256,
+       $3::boolean, $4::int, $5::jsonb, COALESCE($6::text[], '{}'),
+       1, CASE WHEN $7::boolean THEN 0 ELSE 1 END, false
 FROM package_files f
 JOIN blobs b ON b.id = f.blob_id
-WHERE f.id = $4::uuid AND f.deleted_at IS NULL AND b.sha256 = $5::text
+WHERE f.id = $8::uuid AND f.deleted_at IS NULL AND b.sha256 = $9::text
 FOR SHARE OF f
 ON CONFLICT (file_id) WHERE file_id IS NOT NULL DO UPDATE
 SET dependent_name = EXCLUDED.dependent_name, dependent_version = EXCLUDED.dependent_version,
-    pom_sha256 = EXCLUDED.pom_sha256, incomplete = EXCLUDED.incomplete, scanned_at = now()
-WHERE package_dependency_sources.pom_sha256 IS DISTINCT FROM EXCLUDED.pom_sha256
-RETURNING id
+    pom_sha256 = EXCLUDED.pom_sha256, incomplete = EXCLUDED.incomplete, resolve_incomplete = false, scanned_at = now(),
+    parser = EXCLUDED.parser, model = EXCLUDED.model, refs = EXCLUDED.refs, revision = s.revision + 1,
+    resolved_revision = CASE WHEN $7::boolean THEN s.resolved_revision ELSE s.revision + 1 END,
+    announced = false
+WHERE s.pom_sha256 IS DISTINCT FROM EXCLUDED.pom_sha256 OR s.parser < EXCLUDED.parser
+RETURNING s.id
 `
 
 type UpsertPackageDependencySourceFileParams struct {
-	DependentName    string `db:"dependent_name" json:"dependent_name"`
-	DependentVersion string `db:"dependent_version" json:"dependent_version"`
-	Incomplete       bool   `db:"incomplete" json:"incomplete"`
-	FileID           string `db:"file_id" json:"file_id"`
-	PomSha256        string `db:"pom_sha256" json:"pom_sha256"`
+	DependentName    string   `db:"dependent_name" json:"dependent_name"`
+	DependentVersion string   `db:"dependent_version" json:"dependent_version"`
+	Incomplete       bool     `db:"incomplete" json:"incomplete"`
+	Parser           int32    `db:"parser" json:"parser"`
+	Model            []byte   `db:"model" json:"model"`
+	Refs             []string `db:"refs" json:"refs"`
+	Unresolved       bool     `db:"unresolved" json:"unresolved"`
+	FileID           string   `db:"file_id" json:"file_id"`
+	PomSha256        string   `db:"pom_sha256" json:"pom_sha256"`
 }
 
 // SPDX-FileCopyrightText: The OpenArtifact Authors
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Reverse dependencies of Maven packages (migration 039): the poms that were read
+// Reverse dependencies of Maven packages (migrations 041 and 058): the poms that were read
 // (package_dependency_sources) and the direct dependencies each declares
 // (package_dependencies).
 // Records that the pom of a hosted file was read, or reads it again. The row is
@@ -318,12 +880,17 @@ type UpsertPackageDependencySourceFileParams struct {
 // file is held against a concurrent overwrite until the transaction ends), so a
 // reader that finished late cannot replace the edges of a newer pom. Nothing is
 // returned when the file is gone or has another digest, or when its pom was
-// already read at this sha256: the edges are current.
+// already read at this sha256 by this reader: the edges are current. A pom that
+// names a parent or a BOM is left to be resolved.
 func (q *Queries) UpsertPackageDependencySourceFile(ctx context.Context, arg UpsertPackageDependencySourceFileParams) (string, error) {
 	row := q.db.QueryRow(ctx, upsertPackageDependencySourceFile,
 		arg.DependentName,
 		arg.DependentVersion,
 		arg.Incomplete,
+		arg.Parser,
+		arg.Model,
+		arg.Refs,
+		arg.Unresolved,
 		arg.FileID,
 		arg.PomSha256,
 	)

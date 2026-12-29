@@ -1376,26 +1376,32 @@ A package version whose pom declares a dependency on the package asked about.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `declared_version` | string | yes | The version or version range the pom declares; empty when the pom names none it states itself. |
+| `declared_version` | string | yes | The version or version range declared, taken from a parent or imported BOM when those are stored; empty when none is known. |
 | `id` | string (uuid) | yes | Listing row id of a pom of the dependent (GET .../packages/{id}). |
 | `name` | string | yes | group:artifact of the dependent. |
+| `optional` | boolean | yes | Optional dependencies, like test and provided ones, are not passed on to the dependents of the dependent. |
 | `path` | string | no | In a proxy repository, the upstream path of the cached pom: the name its package page is addressed by. Absent in a hosted repository. |
+| `repository` | string | yes | Repository holding the pom. |
+| `repository_type` | string | yes | Its type: hosted or proxy. |
+| `resolved` | boolean | yes | False when the declaration names no one exact version (a range, LATEST or RELEASE, a parent or BOM that is not stored): it may or may not select the version asked for. |
 | `scope` | string | yes | The Maven scope of the declaration (compile, runtime, test, ...). |
 | `version` | string | yes | Version of the dependent. |
 
 ### PackageDependents
 
-The direct dependents of a package, one page.
+Who declares a dependency on a package, one page. It is what the stored poms declare, not a resolved build tree: version mediation, exclusions and ranges are not applied.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `dependents` | array of [PackageDependent](#packagedependent) | yes | - |
 | `has_more` | boolean | yes | Another page follows. |
-| `incomplete_sources` | integer | yes | How many poms of the repository could not be read completely (malformed, or past a limit on references or dependencies). When it is not zero the list may miss dependents; poms not read yet are not counted. |
+| `incomplete_sources` | integer | yes | How many poms of the Maven repositories you may read could not be read completely (malformed, or past a limit on references or dependencies). When it is not zero the list may miss dependents; poms not read yet are not counted. |
 | `limit` | integer | yes | - |
 | `package` | string | yes | The group:artifact the dependents declare. |
 | `page` | integer | yes | - |
-| `version` | string | yes | The declared-version filter of the request; empty when none. |
+| `paths` | array of array of [PackageDependent](#packagedependent) | no | With paths=true: chains of declarations from a hosted package (first) down to a direct dependent of the package (last), one shortest chain per hosted package version, at most 100 of at most 10 links. Absent when there are none. |
+| `paths_truncated` | boolean | no | A bound on depth, size or number of paths was hit: paths may be missing. |
+| `version` | string | yes | The version filter of the request; empty when none. |
 
 ### PackageDetail
 
@@ -2290,6 +2296,13 @@ One stored scan result (a package version of one type) that reports something.
 | `package_name` | string | yes | Name of the scanned package. For a docker image: repository/image (the repository alone for the default image). |
 | `package_version` | string | yes | Version of the scanned package. For a docker image: a tag that points to the scanned digest, or the digest itself when no tag does. |
 | `priority` | [ExploitPriority](#exploitpriority) | yes | - |
+| `pulled_in_by` | object | no | One hosted Maven package that declares a chain of dependencies down to the finding's package version, through repositories the caller may read; absent when there is none. |
+| `pulled_in_by.name` | string | yes | group:artifact of the hosted package. |
+| `pulled_in_by.optional` | boolean | yes | - |
+| `pulled_in_by.repository` | string | yes | - |
+| `pulled_in_by.resolved` | boolean | yes | False when a link of the chain names no exact version. |
+| `pulled_in_by.scope` | string | yes | Scope of the hosted package's own declaration at the start of the chain. |
+| `pulled_in_by.version` | string | yes | - |
 | `quarantined` | boolean | yes | - |
 | `repository` | string | yes | Repository name. |
 | `scanned_at` | string (date-time) | yes | - |

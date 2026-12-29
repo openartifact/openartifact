@@ -43,12 +43,17 @@ export function useSecurityInbox() {
     filters: INBOX_FILTERS,
     paging: 'cursor',
     limit: INBOX_PAGE_LIMIT,
-    debounce: ['q'],
+    debounce: ['q', 'by'],
     fetch: async (req) => {
       try {
         const page = await listFindings({ ...toFindingFilters(req.filters as InboxFilters), limit: req.limit, cursor: req.cursor })
         forbidden.value = false
-        return { rows: page.findings.map(toFindingRow), hasMore: page.has_more, nextCursor: page.next_cursor }
+        return {
+          rows: page.findings.map(toFindingRow),
+          hasMore: page.has_more,
+          nextCursor: page.next_cursor,
+          meta: { pulledInTruncated: page.pulled_in_truncated === true },
+        }
       } catch (err) {
         // A caller who maintains no project and holds no security_read has no findings scope: the server says 403.
         if (err instanceof ApiError && err.status === 403) forbidden.value = true

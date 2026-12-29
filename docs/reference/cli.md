@@ -149,6 +149,21 @@ Delete a package by id.
 oa artifact delete <repo> <id> [flags]
 ```
 
+#### `oa artifact dependents`
+
+List who declares a dependency on a Maven package.
+
+```text
+oa artifact dependents <repo> <id> [flags]
+```
+
+| Flag | Value | Description |
+|---|---|---|
+| `--limit` | `int` | dependents per page (at most 200) (default 50) |
+| `--page` | `int` | page of dependents (default 1) |
+| `--paths` | none | also list the chains from hosted packages |
+| `--version` | `string` | only declarations of this version, and unresolved ones |
+
 #### `oa artifact list`
 
 List packages in a repository.

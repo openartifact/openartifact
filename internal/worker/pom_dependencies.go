@@ -31,6 +31,15 @@ const (
 	// federation merge, a rebuild from storage, a restored backup).
 	pomDependenciesInterval = 6 * time.Hour
 
+	// pomResolveInterval is the time between the short passes that resolve the
+	// poms recorded since the last one.
+	pomResolveInterval = time.Minute
+
+	// pomPulledInInterval is the longest the precomputed chains go without a
+	// rebuild; a newly recorded pom rebuilds them at once, a deleted one only
+	// here.
+	pomPulledInInterval = time.Hour
+
 	// pomDependenciesBatch is the number of poms read per query.
 	pomDependenciesBatch = 200
 
@@ -49,9 +58,11 @@ const (
 type PomDependenciesPass struct {
 	// Recorded counts the poms whose dependencies were read.
 	Recorded int
-	// Failed counts the poms that could not be read from the blob store or
-	// stored; the next pass tries them again.
+	// Failed counts the poms that could not be read from the blob store, resolved
+	// or stored; the next pass tries them again.
 	Failed int
+	// Resolved counts the poms resolved against their parents and BOMs.
+	Resolved int
 	// Busy is set when another replica holds the lock; nothing was done.
 	Busy bool
 }
@@ -59,7 +70,12 @@ type PomDependenciesPass struct {
 // PomDependenciesStore is the part of the database PomDependenciesWorker needs.
 type PomDependenciesStore interface {
 	pomdeps.Store
+	pomdeps.ResolveStore
 	GetDB() *sql.DB
+	ListStalePOMs(ctx context.Context, afterID string, limit int) ([]models.StalePOM, error)
+	AnnouncePOMs(ctx context.Context, limit int) (int, error)
+	MarkChangedPOMReferences(ctx context.Context) (int64, error)
+	RebuildMavenPulledIn(ctx context.Context) (truncated bool, err error)
 	ListHostedPOMsWithoutDependencies(ctx context.Context, afterID string, limit int) ([]models.PendingHostedPOM, error)
 	ListCachedPOMsWithoutDependencies(ctx context.Context, afterID string, limit int) ([]models.PendingCachedPOM, error)
 }
@@ -67,7 +83,9 @@ type PomDependenciesStore interface {
 // PomDependenciesWorker is the backfill of the dependents of Maven packages: it
 // reads the poms that were stored in a hosted repository or cached by a proxy
 // repository without their declared dependencies being recorded, and records
-// them. Replicas are excluded from each other by a Postgres advisory lock held
+// them. It also resolves recorded poms against the parents and BOMs stored on
+// the server, and keeps the chains of hosted packages (maven_pulled_in) that the
+// findings inbox filters on. Replicas are excluded from each other by a Postgres advisory lock held
 // on a pinned connection for the pass.
 type PomDependenciesWorker struct {
 	*lifecycle
@@ -79,6 +97,14 @@ type PomDependenciesWorker struct {
 	// lock takes the cluster-wide lock; a field so tests can simulate another
 	// replica.
 	lock func(ctx context.Context) (release func(), acquired bool, err error)
+
+	// rebuilt is when this replica last rebuilt the chains; zero when they are
+	// due. Only the loop goroutine and RunOnce use it.
+	rebuilt time.Time
+	// refsChecked is when this replica last looked for parents and BOMs that
+	// disappeared or were replaced. Unlike rebuilt, new poms do not reset it:
+	// they are announced.
+	refsChecked time.Time
 }
 
 // NewPomDependenciesWorker creates the worker, which runs a pass at Start and
@@ -93,7 +119,7 @@ func NewPomDependenciesWorker(db PomDependenciesStore, blobs storage.BlobStore, 
 }
 
 // Start runs a first pass right away, so a freshly migrated database is filled
-// in without waiting, and then one per interval.
+// in without waiting, then one per interval and short passes in between.
 func (w *PomDependenciesWorker) Start() {
 	w.startOnce.Do(func() { go w.loop() })
 }
@@ -101,15 +127,20 @@ func (w *PomDependenciesWorker) Start() {
 func (w *PomDependenciesWorker) loop() {
 	defer close(w.doneCh)
 
-	w.runScheduled()
+	w.runScheduled(w.RunOnce)
 
-	ticker := time.NewTicker(pomDependenciesInterval)
-	defer ticker.Stop()
+	full := time.NewTicker(pomDependenciesInterval)
+	defer full.Stop()
+
+	short := time.NewTicker(pomResolveInterval)
+	defer short.Stop()
 
 	for {
 		select {
-		case <-ticker.C:
-			w.runScheduled()
+		case <-full.C:
+			w.runScheduled(w.RunOnce)
+		case <-short.C:
+			w.runScheduled(w.ResolveOnce)
 		case <-w.stopCh:
 			return
 		}
@@ -118,7 +149,7 @@ func (w *PomDependenciesWorker) loop() {
 
 // runScheduled runs one pass of the schedule. A panic ends the pass, not the
 // schedule.
-func (w *PomDependenciesWorker) runScheduled() {
+func (w *PomDependenciesWorker) runScheduled(run func(context.Context) (PomDependenciesPass, error)) {
 	defer func() {
 		if r := recover(); r != nil {
 			w.log.Errorw("panic in pom dependencies pass", "panic", r)
@@ -128,22 +159,46 @@ func (w *PomDependenciesWorker) runScheduled() {
 	ctx, cancel := context.WithTimeout(w.runCtx, pomDependenciesRunTimeout)
 	defer cancel()
 
-	pass, err := w.RunOnce(ctx)
+	pass, err := run(ctx)
 
 	switch {
 	case err != nil && w.runCtx.Err() == nil:
-		w.log.Errorw("pom dependencies pass failed", "error", err, "recorded", pass.Recorded, "failed", pass.Failed)
-	case pass.Recorded > 0 || pass.Failed > 0:
-		w.log.Infow("pom dependencies recorded", "recorded", pass.Recorded, "failed", pass.Failed)
+		w.log.Errorw("pom dependencies pass failed", "error", err, "recorded", pass.Recorded,
+			"resolved", pass.Resolved, "failed", pass.Failed)
+	case pass.Recorded > 0 || pass.Resolved > 0 || pass.Failed > 0:
+		w.log.Infow("pom dependencies recorded", "recorded", pass.Recorded, "resolved", pass.Resolved, "failed", pass.Failed)
 	}
 }
 
 // RunOnce reads, batch after batch, the stored poms of hosted repositories and
 // then the cached poms of proxy repositories whose dependencies are not recorded,
-// until none is left or ctx ends. A pass that finds the lock held by another
-// replica does nothing and reports Busy. The error is non-nil only when the pass
-// could not run to the end; what was recorded stays stored.
+// until none is left or ctx ends, and then does what ResolveOnce does. A pass
+// that finds the lock held by another replica does nothing and reports Busy. The
+// error is non-nil only when the pass could not run to the end; what was
+// recorded stays stored.
 func (w *PomDependenciesWorker) RunOnce(ctx context.Context) (PomDependenciesPass, error) {
+	return w.locked(ctx, func(pass *PomDependenciesPass) error {
+		if err := w.hosted(ctx, pass); err != nil {
+			return err
+		}
+
+		if err := w.cached(ctx, pass); err != nil {
+			return err
+		}
+
+		return w.settle(ctx, pass)
+	})
+}
+
+// ResolveOnce resolves the poms recorded or affected since the last pass and
+// rebuilds the chains of hosted packages when something changed or they are due.
+func (w *PomDependenciesWorker) ResolveOnce(ctx context.Context) (PomDependenciesPass, error) {
+	return w.locked(ctx, func(pass *PomDependenciesPass) error { return w.settle(ctx, pass) })
+}
+
+func (w *PomDependenciesWorker) locked(
+	ctx context.Context, run func(*PomDependenciesPass) error,
+) (PomDependenciesPass, error) {
 	var pass PomDependenciesPass
 
 	release, acquired, err := w.lock(ctx)
@@ -158,11 +213,92 @@ func (w *PomDependenciesWorker) RunOnce(ctx context.Context) (PomDependenciesPas
 	}
 	defer release()
 
-	if err := w.hosted(ctx, &pass); err != nil {
-		return pass, err
+	return pass, run(&pass)
+}
+
+// settle marks the poms that refer to newly recorded ones, resolves every pom
+// left to be resolved and rebuilds the chains.
+func (w *PomDependenciesWorker) settle(ctx context.Context, pass *PomDependenciesPass) error {
+	for {
+		n, err := w.db.AnnouncePOMs(ctx, pomDependenciesBatch)
+		if err != nil {
+			return fmt.Errorf("announce poms: %w", err)
+		}
+
+		if n > 0 {
+			w.rebuilt = time.Time{}
+		}
+
+		if n < pomDependenciesBatch {
+			break
+		}
 	}
 
-	return pass, w.cached(ctx, &pass)
+	// Deleted poms announce nothing: what depends on them is looked for by a
+	// scan of its own.
+	if time.Since(w.refsChecked) >= pomPulledInInterval {
+		if _, err := w.db.MarkChangedPOMReferences(ctx); err != nil {
+			return fmt.Errorf("mark changed pom references: %w", err)
+		}
+
+		w.refsChecked = time.Now()
+	}
+
+	if err := w.resolve(ctx, pass); err != nil {
+		return err
+	}
+
+	if time.Since(w.rebuilt) < pomPulledInInterval {
+		return nil
+	}
+
+	truncated, err := w.db.RebuildMavenPulledIn(ctx)
+	if err != nil {
+		return fmt.Errorf("rebuild pulled in packages: %w", err)
+	}
+
+	if truncated {
+		w.log.Warnw("the chains of hosted maven packages were cut at a size limit; the findings filter may miss some")
+	}
+
+	w.rebuilt = time.Now()
+
+	return nil
+}
+
+func (w *PomDependenciesWorker) resolve(ctx context.Context, pass *PomDependenciesPass) error {
+	after := ""
+
+	for {
+		if err := ctx.Err(); err != nil {
+			return fmt.Errorf("pom dependencies interrupted: %w", err)
+		}
+
+		poms, err := w.db.ListStalePOMs(ctx, after, pomDependenciesBatch)
+		if err != nil {
+			return fmt.Errorf("list stale poms: %w", err)
+		}
+
+		for _, p := range poms {
+			switch err := pomdeps.Resolve(ctx, w.db, p); {
+			case err == nil:
+				pass.Resolved++
+				w.rebuilt = time.Time{}
+			case ctx.Err() != nil:
+				return fmt.Errorf("pom dependencies interrupted: %w", ctx.Err())
+			default:
+				pass.Failed++
+
+				w.log.Warnw("pom dependencies: resolving a pom failed", "source", p.ID, "error", err)
+			}
+		}
+
+		if len(poms) < pomDependenciesBatch {
+			return nil
+		}
+
+		after = poms[len(poms)-1].ID
+	}
 }
 
 func (w *PomDependenciesWorker) hosted(ctx context.Context, pass *PomDependenciesPass) error {

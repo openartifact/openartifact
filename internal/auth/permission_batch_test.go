@@ -58,3 +58,25 @@ func TestPathReadFilterMatchesEvaluate(t *testing.T) {
 		}
 	}
 }
+
+// WholeRepoReadFilter counts no grant that is limited to some paths, whatever
+// its pattern matches.
+func TestWholeRepoReadFilterIgnoresPathLimitedGrants(t *testing.T) {
+	db := newProjDB(g(projA, models.ProjectRoleViewer))
+	db.targets = []*models.PermissionTarget{{
+		ID: "t1", Name: "some-images", RepositoryFilter: "^in-b$", PathPattern: "^($|team/.*)", Actions: []string{"read"},
+	}}
+	e := NewEvaluator(db, nil, false)
+
+	filter, err := e.WholeRepoReadFilter(context.Background(), projUser())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for repo, want := range map[string]bool{"in-a": true, "in-b": false} {
+		got, err := filter(db.repos[repo])
+		if err != nil || got != want {
+			t.Errorf("filter(%s) = %v, %v, want %v", repo, got, err, want)
+		}
+	}
+}

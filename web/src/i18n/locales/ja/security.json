@@ -170,6 +170,7 @@
   "security.table.caption": "セキュリティの検出結果",
   "security.table.untitled": "無題の検出結果",
   "security.table.removedPackage": "削除されたパッケージ",
+  "security.table.pulledInBy": "{package} が取り込み",
   "security.empty.title": "検出結果はありません",
   "security.empty.hint": "パッケージをスキャンすると、結果がここに表示されます。",
   "security.clear.title": "問題なし",
@@ -300,8 +301,18 @@
   "security.filter.tagsTagged": "タグなしイメージを非表示",
   "security.filter.tagsAll": "タグあり・タグなしのイメージ",
   "security.filter.tagsUntagged": "タグなしイメージのみ",
+  "security.filter.pulled": "取り込み",
+  "security.filter.pulledAny": "取り込みの有無を問わない",
+  "security.filter.pulledOnly": "ホストされたパッケージが取り込むもの",
+  "security.filter.pulledHide": "ホストされたパッケージが取り込まないもの",
+  "security.filter.pulledBy": "取り込み元 group:artifact",
+  "security.filter.pulledByTruncated": "このパッケージに依存するパッケージが多すぎて、すべてはたどれません。一覧に表示されない検出結果がある可能性があります。",
   "security.untagged.badge": "タグなし",
   "security.untagged.title": "このイメージを指すタグはありません。ダイジェストで引き続き取得できます。",
   "security.untagged.show": "表示する",
-  "security.untagged.hidden_other": "タグなしイメージの検出 {n} 件は非表示で、集計に含まれていません。"
+  "security.untagged.hidden_other": "タグなしイメージの検出 {n} 件は非表示で、集計に含まれていません。",
+  "security.dependents.title": "宣言上の依存元",
+  "security.dependents.direct": "直接の依存元",
+  "security.dependents.none": "読み取り可能な保存済み POM に、このバージョンを宣言するものはありません。",
+  "security.dependents.failed": "依存元を読み込めませんでした。"
 }

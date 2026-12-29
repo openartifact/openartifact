@@ -170,6 +170,7 @@
   "security.table.caption": "Hallazgos de seguridad",
   "security.table.untitled": "Hallazgo sin título",
   "security.table.removedPackage": "Paquete eliminado",
+  "security.table.pulledInBy": "Incorporado por {package}",
   "security.empty.title": "Sin hallazgos",
   "security.empty.hint": "Los resultados de los análisis aparecen aquí en cuanto se analiza un paquete.",
   "security.clear.title": "Todo en orden",
@@ -303,9 +304,19 @@
   "security.filter.tagsTagged": "Ocultar imágenes sin etiqueta",
   "security.filter.tagsAll": "Imágenes con y sin etiqueta",
   "security.filter.tagsUntagged": "Solo imágenes sin etiqueta",
+  "security.filter.pulled": "Incorporado",
+  "security.filter.pulledAny": "Incorporado o no",
+  "security.filter.pulledOnly": "Incorporado por un paquete alojado",
+  "security.filter.pulledHide": "No incorporado por un paquete alojado",
+  "security.filter.pulledBy": "Incorporado por group:artifact",
+  "security.filter.pulledByTruncated": "Demasiados paquetes dependen de este para seguirlos todos: pueden faltar hallazgos en la lista.",
   "security.untagged.badge": "Sin etiqueta",
   "security.untagged.title": "Ninguna etiqueta apunta a esta imagen. Aún se puede descargar por su digest.",
   "security.untagged.show": "Mostrar",
   "security.untagged.hidden_one": "{n} hallazgo de imágenes sin etiqueta está oculto y no se cuenta.",
-  "security.untagged.hidden_other": "{n} hallazgos de imágenes sin etiqueta están ocultos y no se cuentan."
+  "security.untagged.hidden_other": "{n} hallazgos de imágenes sin etiqueta están ocultos y no se cuentan.",
+  "security.dependents.title": "Dependientes declarados",
+  "security.dependents.direct": "Dependientes directos",
+  "security.dependents.none": "Ningún POM almacenado que pueda leer declara esta versión.",
+  "security.dependents.failed": "No se pudieron cargar los dependientes."
 }

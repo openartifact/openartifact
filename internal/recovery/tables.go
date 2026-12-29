@@ -269,6 +269,9 @@ var NotJournaled = map[string]string{
 	"license_policies":     "operator policy configuration; `oa apply` or database backups",
 	"package_dependencies": "derived from the stored and cached poms (the dependents of a package); the pom " +
 		"dependencies worker reads the poms again after a rebuild",
+	"maven_pulled_in": "what hosted packages pull in, precomputed from package_dependencies; rebuilt by the " +
+		"pom dependencies worker",
+	"maven_pulled_in_build": "work table of the rebuild of maven_pulled_in; empty between rebuilds",
 	"package_dependency_sources": "which poms were read for package_dependencies; derived, the pom dependencies " +
 		"worker rebuilds it",
 	"package_deltas": "derived delta packages; regenerated on demand. The delta objects have no blobs row, so " +

@@ -7,7 +7,10 @@ package pkgdeps
 import (
 	"encoding/xml"
 	"errors"
+	"fmt"
+	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -168,5 +171,83 @@ func TestPOMDepsIgnoresOversizedValueOfExcludedScope(t *testing.T) {
 	// All scopes are still listed, so the same pom fails there.
 	if _, err := DeclaredDependencies(strings.NewReader(pom)); !errors.Is(err, ErrExpansionLimit) {
 		t.Errorf("DeclaredDependencies err = %v, want ErrExpansionLimit", err)
+	}
+}
+
+// DeclaredDependencies is the resolution of a pom alone.
+func DeclaredDependencies(r io.Reader) ([]POMDependency, error) {
+	m, err := ReadPOM(r)
+	if err != nil {
+		return nil, err
+	}
+
+	res, err := ResolvePOM(m, "", nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return res.Deps, nil
+}
+
+// A parent may name its own parent by one of its properties.
+func TestResolvePOMExpandsParentVersionsFromTheDeclaringPOM(t *testing.T) {
+	poms := map[string]string{
+		"g:parent:1": `<project><parent><groupId>g</groupId><artifactId>grand</artifactId><version>${grand.version}</version></parent>` +
+			`<artifactId>parent</artifactId><properties><grand.version>5</grand.version></properties></project>`,
+		"g:grand:5": `<project><groupId>g</groupId><artifactId>grand</artifactId><version>5</version>` +
+			`<properties><lib.version>2.0</lib.version></properties></project>`,
+	}
+	parse := func(content string) *POMModel {
+		m, err := ReadPOM(strings.NewReader(content))
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return m
+	}
+
+	child := parse(`<project><parent><groupId>g</groupId><artifactId>parent</artifactId><version>1</version></parent>` +
+		`<artifactId>app</artifactId><dependencies><dependency><groupId>g</groupId><artifactId>lib</artifactId>` +
+		`<version>${lib.version}</version></dependency></dependencies></project>`)
+
+	res, err := ResolvePOM(child, "r", func(group, artifact, version string) (*POMModel, string, error) {
+		content, ok := poms[group+":"+artifact+":"+version]
+		if !ok {
+			return nil, "", nil
+		}
+
+		return parse(content), "r", nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(res.Deps) != 1 || res.Deps[0].Version != "2.0" {
+		t.Fatalf("deps %+v", res.Deps)
+	}
+}
+
+func TestResolvePOMReportsACutParentChain(t *testing.T) {
+	// parent(i) has parent(i+1) up to the top one.
+	level := func(i, top int) *POMModel {
+		m := &POMModel{GroupID: "g", ArtifactID: fmt.Sprintf("p%d", i), Version: "1"}
+		if i < top {
+			m.Parent = &POMCoordinates{GroupID: "g", ArtifactID: fmt.Sprintf("p%d", i+1), Version: "1"}
+		}
+
+		return m
+	}
+
+	for _, tc := range []struct {
+		top  int
+		want bool
+	}{{maxParentDepth, false}, {maxParentDepth + 1, true}} {
+		res, err := ResolvePOM(level(0, tc.top), "r", func(_, artifact, _ string) (*POMModel, string, error) {
+			i, err := strconv.Atoi(strings.TrimPrefix(artifact, "p"))
+			return level(i, tc.top), "r", err
+		})
+		if err != nil || res.Truncated != tc.want {
+			t.Errorf("%d parents: truncated %v, want %v, %v", tc.top, res.Truncated, tc.want, err)
+		}
 	}
 }

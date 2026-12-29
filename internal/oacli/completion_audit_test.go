@@ -77,7 +77,7 @@ var noSuggestion = map[string]string{
 	"oa promote#2":              "bundles have no list endpoint",
 	"oa group create#1":         "a new name",
 	"oa project create#1":       "a new name",
-	"oa repo cache rm#2":       "file ids come from the package list",
+	"oa repo cache rm#2":        "file ids come from the package list",
 	"oa repo create#1":          "a new name",
 	"oa search#1":               "free-text query",
 	"oa props delete#3":         "property keys are free text",

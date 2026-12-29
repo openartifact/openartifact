@@ -743,6 +743,8 @@ Vulnerability, license, secret and AI findings across repositories, worst first:
 | `sort` | query | string | no | Order: `severity` (default: highest severity, newest scan, id) or `priority` (exploit rank first: findings with a vulnerability in the CISA KEV catalog, then those whose highest EPSS score reaches the configured threshold, then by severity; same tie-breakers). A cursor only works under the sort it was issued for (400 otherwise). One of: `severity`, `priority`. Default: `severity`. |
 | `kev` | query | boolean | no | `true`: only findings with at least one vulnerability in the CISA KEV catalog; `false`: only those without. Only vulnerability findings can be in KEV: the other types have `kev_count` 0, so `kev=true` drops them. |
 | `metadata_only` | query | boolean | no | `true`: only findings of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others. |
+| `pulled_in` | query | boolean | no | `true`: only findings of Maven package versions that a hosted package pulls in through declared dependencies, in repositories you may read; `false`: all others. |
+| `pulled_in_by` | query | string | no | `group:artifact` of a hosted Maven package: only findings of the package versions it pulls in (declared dependencies, not a resolved build tree). Maximum length: 255. |
 | `untagged` | query | boolean | no | `true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged. |
 | `epss_min` | query | number | no | Only findings whose highest EPSS score (`max_epss`) is at least this value. Findings without a score, including every non-vulnerability finding, are dropped. Minimum: 0. Maximum: 1. |
 | `priority` | query | string | no | Only findings whose `priority` is exactly this one. `kev` and `epss` can only match vulnerability findings; the severity priorities match the findings of every type whose highest severity it is and that are neither in KEV nor at the EPSS threshold. One of: `kev`, `epss`, `critical`, `high`, `medium`, `low`. |
@@ -764,6 +766,7 @@ Fields of the `200` response (`application/json`):
 | `findings` | array of [SecurityFinding](schemas.md#securityfinding) | yes | - |
 | `has_more` | boolean | yes | True when findings follow this page. |
 | `next_cursor` | string | no | Pass as `cursor` to fetch the next page. Absent when `has_more` is false. |
+| `pulled_in_truncated` | boolean | no | The chains below pulled_in_by were cut at a size limit: findings may be missing. |
 
 ### `GET /api/v1/security/findings/export`
 
@@ -784,6 +787,8 @@ Every finding the list's filters select (no paging), as CSV, JSON or a CycloneDX
 | `sort` | query | string | no | Order: `severity` (default: highest severity, newest scan, id) or `priority` (exploit rank first: findings with a vulnerability in the CISA KEV catalog, then those whose highest EPSS score reaches the configured threshold, then by severity; same tie-breakers). A cursor only works under the sort it was issued for (400 otherwise). One of: `severity`, `priority`. Default: `severity`. |
 | `kev` | query | boolean | no | `true`: only findings with at least one vulnerability in the CISA KEV catalog; `false`: only those without. Only vulnerability findings can be in KEV: the other types have `kev_count` 0, so `kev=true` drops them. |
 | `metadata_only` | query | boolean | no | `true`: only findings of a proxy package version cached as metadata files only (a Maven .pom with no jar); `false`: only the others. |
+| `pulled_in` | query | boolean | no | `true`: only findings of Maven package versions that a hosted package pulls in through declared dependencies, in repositories you may read; `false`: all others. |
+| `pulled_in_by` | query | string | no | `group:artifact` of a hosted Maven package: only findings of the package versions it pulls in (declared dependencies, not a resolved build tree). Maximum length: 255. |
 | `untagged` | query | boolean | no | `true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged. |
 | `epss_min` | query | number | no | Only findings whose highest EPSS score (`max_epss`) is at least this value. Findings without a score, including every non-vulnerability finding, are dropped. Minimum: 0. Maximum: 1. |
 | `priority` | query | string | no | Only findings whose `priority` is exactly this one. `kev` and `epss` can only match vulnerability findings; the severity priorities match the findings of every type whose highest severity it is and that are neither in KEV nor at the EPSS threshold. One of: `kev`, `epss`, `critical`, `high`, `medium`, `low`. |
@@ -809,6 +814,8 @@ Findings per type (total, by highest severity, quarantined) and how many of the 
 |---|---|---|---|---|
 | `repo` | query | string | no | Only the findings of this repository (by name). |
 | `project` | query | string | no | Only the findings of the repositories of this project (by name). |
+| `pulled_in` | query | boolean | no | `true`: only findings of Maven package versions that a hosted package pulls in through declared dependencies, in repositories you may read; `false`: all others. |
+| `pulled_in_by` | query | string | no | `group:artifact` of a hosted Maven package: only findings of the package versions it pulls in (declared dependencies, not a resolved build tree). Maximum length: 255. |
 | `untagged` | query | boolean | no | `true`: only findings of Docker images no tag points to; `false`: only the others. The platform images of a tagged multi-platform image count as tagged. The `untagged` count of each type stays the same. |
 
 **Responses**

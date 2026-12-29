@@ -147,9 +147,7 @@ func pomDeps(doc *pomDoc) (Result, error) {
 		return Result{}, err
 	}
 
-	for _, d := range declared {
-		res.Deps = append(res.Deps, d.Dep)
-	}
+	res.Deps = declared
 
 	return res, nil
 }
@@ -162,34 +160,6 @@ func excludedScope(scope string) bool {
 	}
 
 	return false
-}
-
-// POMDependency is one dependency a pom declares directly.
-type POMDependency struct {
-	Dep
-
-	// Scope is the declared scope, "compile" when the pom names none.
-	Scope string
-}
-
-// DeclaredDependencies lists the dependencies a pom declares directly under
-// <dependencies>, in every scope, in declaration order and without duplicates
-// (one per name and scope, the first declaration wins).
-//
-// Nothing is resolved beyond the pom itself: ${...} references are replaced by
-// the pom's own <properties> and the project coordinates, and a version missing
-// from a dependency takes the one of the pom's <dependencyManagement> entry for
-// the same coordinates. A group or artifact id that still holds an unresolved
-// property drops the dependency (it has no name); an unresolved version leaves
-// Version and Range empty. Parent poms, imported BOMs and profiles are not read,
-// <dependencyManagement> entries are not dependencies.
-func DeclaredDependencies(r io.Reader) ([]POMDependency, error) {
-	var doc pomDoc
-	if err := xml.NewDecoder(io.LimitReader(r, xmlLimit)).Decode(&doc); err != nil {
-		return nil, fmt.Errorf("pom: %w", err)
-	}
-
-	return declaredPOMDeps(&doc, nil)
 }
 
 // ErrExpansionLimit means the property references of a pom expand to more than
@@ -241,25 +211,12 @@ func pomProperties(doc *pomDoc) map[string]string {
 	return props
 }
 
-// declaredDep is a dependency of the given name at the version v as a pom
-// declares it: a range, a plain version, or neither when v holds an unresolved
-// property.
-func declaredDep(name, v string) Dep {
-	switch {
-	case strings.Contains(v, "${"):
-		return Dep{Name: name} // an unresolved property is not a version
-	case strings.ContainsAny(v, "[](),"):
-		return Dep{Name: name, Range: v}
-	default:
-		return Dep{Name: name, Version: v}
-	}
-}
-
-// declaredPOMDeps is the shared core of pomDeps and DeclaredDependencies. keep
-// selects the scopes to list (nil: all); a dependency of another scope is not
-// expanded, so an oversized value in it cannot fail the dependencies that are kept.
-func declaredPOMDeps(doc *pomDoc, keep func(scope string) bool) ([]POMDependency, error) {
-	props := pomProperties(doc)
+// declaredPOMDeps lists the dependencies of one pom whose scope keep selects,
+// resolved with the pom alone, without duplicates of name and scope. A
+// dependency of another scope is not expanded, so an oversized value in it
+// cannot fail the dependencies that are kept.
+func declaredPOMDeps(doc *pomDoc, keep func(scope string) bool) ([]Dep, error) {
+	lookup := mapProps(pomProperties(doc))
 
 	budget := maxExpandedTotal
 
@@ -274,7 +231,7 @@ func declaredPOMDeps(doc *pomDoc, keep func(scope string) bool) ([]POMDependency
 			return s
 		}
 
-		out, ok := expandProps(s, props)
+		out, ok := expandProps(s, lookup)
 		if budget -= len(out); !ok || budget < 0 {
 			limitErr = ErrExpansionLimit
 			return s
@@ -290,7 +247,7 @@ func declaredPOMDeps(doc *pomDoc, keep func(scope string) bool) ([]POMDependency
 	}
 
 	var (
-		out  []POMDependency
+		out  []Dep
 		seen = map[string]struct{}{}
 	)
 
@@ -300,7 +257,7 @@ func declaredPOMDeps(doc *pomDoc, keep func(scope string) bool) ([]POMDependency
 			scope = "compile"
 		}
 
-		if keep != nil && !keep(scope) {
+		if !keep(scope) {
 			continue
 		}
 
@@ -320,7 +277,7 @@ func declaredPOMDeps(doc *pomDoc, keep func(scope string) bool) ([]POMDependency
 			v = managed[g+":"+a]
 		}
 
-		out = append(out, POMDependency{Dep: declaredDep(g+":"+a, v), Scope: scope})
+		out = append(out, declaredDep(g+":"+a, v))
 	}
 
 	if limitErr != nil {
@@ -333,7 +290,7 @@ func declaredPOMDeps(doc *pomDoc, keep func(scope string) bool) ([]POMDependency
 // expandProps substitutes ${name} references, repeating for properties that
 // refer to other properties (bounded, so a cycle cannot loop). ok is false when
 // the value would grow past maxExpandedValue; nothing that long is built.
-func expandProps(s string, props map[string]string) (string, bool) {
+func expandProps(s string, lookup func(name string) (string, bool)) (string, bool) {
 	for range 8 {
 		start := strings.Index(s, "${")
 		if start < 0 {
@@ -345,7 +302,7 @@ func expandProps(s string, props map[string]string) (string, bool) {
 			return s, true
 		}
 
-		val, ok := props[s[start+2:start+end]]
+		val, ok := lookup(s[start+2 : start+end])
 		if !ok {
 			return s, true
 		}

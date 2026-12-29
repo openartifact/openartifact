@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 10346d46f21ed9bb7bc6f53b8c1147a0be227ee9c7f90902d3204a1265053486 -->
+<!-- English source sha256: 34930230f09947e93a8ab9860c3bd067c1657fb605292cf9e349e8bb99e2e81c -->
 
 # 安全问题汇总
 
@@ -102,6 +102,14 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 `severity` 筛选器是精确匹配,不同于[漏洞总览](scanning.md#跨仓库总览)的 `severity` 筛选器,后者表示"至少"。
 
 加上 `metadata_only=true` 只列出仅元数据版本的发现项,`metadata_only=false` 则排除它们。导出和 `GET /api/v1/vuln/scans` 接受同一个参数。收件箱里有对应的"缓存内容"筛选器,并显示"仅元数据"徽标。
+
+## 托管软件包的依赖
+
+对于 Maven,收件箱可以把你自己的软件包所依赖的发现项,与代理缓存的其他内容区分开。当从托管仓库中的某个软件包出发、沿声明的依赖链可以到达某个版本时,该版本即被**引入**。加上 `pulled_in=true` 只列出这些发现项,`pulled_in=false` 列出其余全部(所有非 Maven 发现项都在其中);`pulled_in_by=group:artifact` 列出某个托管软件包引入的内容。两者适用于列表和导出。收件箱里有对应的筛选器。
+
+列出的发现项可能带有 `pulled_in_by`(`repository`、`name`、`version`、`scope`、`optional`、`resolved`):引入该版本的一个托管软件包。列表上的 `pulled_in_truncated: true` 表示 `pulled_in_by` 指定软件包的依赖过多,未能完整遍历。
+
+这是 pom 所声明的内容,而不是解析后的构建依赖树:不应用版本仲裁、排除和版本范围。版本如何解析见[依赖方](../formats/maven.md#依赖方)。不会沿经过你无法读取的仓库的链继续查找,因此某个发现项可能被你看不到的软件包引入。`pulled_in` 筛选器读取预先计算的表:新上传的内容约一分钟内出现,删除最长可能需要一小时才反映。
 
 ## 无标签镜像
 
