@@ -317,5 +317,15 @@
   "artifact.cacheOrigin.lastDownloaded": "Dernier téléchargement",
   "artifact.cacheOrigin.actor.token": "{name} (jeton {id})",
   "artifact.cacheOrigin.actor.anonymous": "Anonyme",
-  "artifact.cacheOrigin.actor.system": "Système (aucune requête)"
+  "artifact.cacheOrigin.actor.system": "Système (aucune requête)",
+  "artifact.cacheRemove.file": "Retirer le fichier du cache",
+  "artifact.cacheRemove.version": "Retirer la version du cache",
+  "artifact.cacheRemove.fileTitle": "Retirer {name} du cache ?",
+  "artifact.cacheRemove.versionTitle": "Retirer tous les fichiers en cache de {name} {version} ?",
+  "artifact.cacheRemove.description": "La prochaine requête le retélécharge depuis l'amont. Les index et métadonnées en cache sont conservés.",
+  "artifact.cacheRemove.confirm": "Retirer",
+  "artifact.cacheRemove.busy": "Suppression…",
+  "artifact.cacheRemove.failed": "Échec du retrait du cache",
+  "artifact.cacheRemove.done_one": "{n} fichier retiré du cache",
+  "artifact.cacheRemove.done_other": "{n} fichiers retirés du cache"
 }

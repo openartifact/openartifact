@@ -132,6 +132,11 @@ type RepositoryResponse struct {
 	AllowFullUnpublish bool `json:"allow_full_unpublish"`
 	// RetainCachedFiles (raw proxy only): cached files are never refetched, dropped or evicted.
 	RetainCachedFiles bool `json:"retain_cached_files"`
+	// CacheMaxAgeDays and CacheMaxIdleDays (proxy only): cached files are
+	// deleted this many days after the fill, or after that long without a
+	// download; null is off.
+	CacheMaxAgeDays  *int `json:"cache_max_age_days"`
+	CacheMaxIdleDays *int `json:"cache_max_idle_days"`
 	// SkipMetadataOnlyFindings (proxy only): no vulnerability finding for a package version whose cache holds only metadata files.
 	SkipMetadataOnlyFindings bool `json:"skip_metadata_only_findings"`
 	// Federated: the repository replicates with peer instances (hosted only).
@@ -1331,4 +1336,19 @@ type HeldBackResponse struct {
 	// of a package or the metadata is not cached yet; Versions is then empty.
 	Supported bool              `json:"supported"`
 	Versions  []HeldBackVersion `json:"versions"`
+}
+
+// CacheRemovalResponse counts cached files of a proxy repository: those removed,
+// or, for a retention dry run, those that would be.
+type CacheRemovalResponse struct {
+	Files int64 `json:"files"`
+	// Bytes is the size of the files. Less storage is freed when other files
+	// share their content.
+	Bytes int64 `json:"bytes"`
+}
+
+// CacheVersionResponse names the package version a cached proxy file belongs to.
+type CacheVersionResponse struct {
+	Package string `json:"package"`
+	Version string `json:"version"`
 }

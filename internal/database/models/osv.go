@@ -103,3 +103,14 @@ type ProxyCacheKey struct {
 	CacheKey     string
 	CreatedAt    time.Time
 }
+
+// ProxySidecarPrefix starts the cache keys of the entries a proxy keeps for its
+// own use (what the refetch of another file must look like). A client cannot
+// request them: the backslash is refused in a path.
+const ProxySidecarPrefix = `nixnar\`
+
+// RemovedProxyCacheFile is what a removed cached file held.
+type RemovedProxyCacheFile struct {
+	BlobKey   string
+	SizeBytes int64
+}

@@ -40,6 +40,7 @@ const (
 	repoMaxStale      = 365 * 24 * 3600
 	repoMaxMinAge     = 10 * 365 * 24
 	repoMaxTrashDays  = 36500
+	repoMaxCacheDays  = 36500
 	repoMaxWarnPct    = 100
 	repoPathPrefix    = "/api/v1/repositories/"
 	// Dots are allowed so a repository can be named after the registry it
@@ -62,6 +63,7 @@ var repoProxyOnly = []string{
 	"upstream_proxy_mode", "upstream_proxy_url", "upstream_proxy_username", "upstream_proxy_password",
 	"cache_ttl_seconds", "negative_cache_ttl_seconds", "max_stale_seconds", "min_age_hours",
 	"curation_mode", repoFieldCuration, "retain_cached_files", "skip_metadata_only_findings",
+	"cache_max_age_days", "cache_max_idle_days",
 }
 
 // repositoryKind implements the Repository manifest kind.
@@ -142,6 +144,8 @@ func (repositoryKind) Schema() *Field {
 		"honour_quay_expiry":          repoBoolField(),
 		"allow_full_unpublish":        repoBoolField(),
 		"retain_cached_files":         repoBoolField(),
+		"cache_max_age_days":          {Type: TInt, Nullable: true, Min: 1, HasMin: true},
+		"cache_max_idle_days":         {Type: TInt, Nullable: true, Min: 1, HasMin: true},
 		"skip_metadata_only_findings": repoBoolField(),
 		repoFieldQuota: {Type: TObject, Fields: map[string]*Field{
 			"max_size_bytes":         repoIntField(0),
@@ -279,6 +283,10 @@ func repoValidateType(o *Object, repoType, format string) []error {
 		add("retain_cached_files is only valid for raw proxy repositories")
 	}
 
+	if Bool(o.Spec, "retain_cached_files") && (o.Spec["cache_max_age_days"] != nil || o.Spec["cache_max_idle_days"] != nil) {
+		add("cache_max_age_days and cache_max_idle_days cannot be combined with retain_cached_files")
+	}
+
 	if msg := unsupportedRepoType(repoType, format); msg != "" {
 		add("%s", msg)
 	}
@@ -398,6 +406,8 @@ func repoValidateRanges(o *Object) []error {
 		{"max_stale_seconds", 0, repoMaxStale},
 		{"min_age_hours", 0, repoMaxMinAge},
 		{"trash_retention_days", 0, repoMaxTrashDays},
+		{"cache_max_age_days", 1, repoMaxCacheDays},
+		{"cache_max_idle_days", 1, repoMaxCacheDays},
 	}
 
 	for _, r := range ranges {
@@ -526,6 +536,8 @@ type repoAPI struct {
 	HonourQuayExpiry         bool     `json:"honour_quay_expiry"`
 	AllowFullUnpublish       bool     `json:"allow_full_unpublish"`
 	RetainCachedFiles        bool     `json:"retain_cached_files"`
+	CacheMaxAgeDays          *int     `json:"cache_max_age_days"`
+	CacheMaxIdleDays         *int     `json:"cache_max_idle_days"`
 	SkipMetadataOnlyFindings bool     `json:"skip_metadata_only_findings"`
 	UpstreamURL              string   `json:"upstream_url"`
 	UpstreamURLs             []string `json:"upstream_urls"`
@@ -619,6 +631,8 @@ func (r *repoAPI) spec() map[string]any {
 		}
 
 		s["skip_metadata_only_findings"] = r.SkipMetadataOnlyFindings
+		s["cache_max_age_days"] = repoNum(r.CacheMaxAgeDays)
+		s["cache_max_idle_days"] = repoNum(r.CacheMaxIdleDays)
 	case repoTypeGroup:
 		s["merge_proxy_versions"] = r.MergeProxyVersions
 		s["login_challenge"] = r.LoginChallenge

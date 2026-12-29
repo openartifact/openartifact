@@ -4,6 +4,22 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type CacheRemoval = {
+    files: number;
+    /**
+     * Size of the files. Less storage is freed when other files share their content.
+     */
+    bytes: number;
+};
+
+/**
+ * The package version a cached proxy file belongs to; present for repository administrators when the format's cache keys name versions.
+ */
+export type CacheVersion = {
+    package: string;
+    version: string;
+};
+
 export type DeclarativeObject = {
     kind: string;
     name: string;
@@ -708,6 +724,14 @@ export type Repository = {
      */
     honour_quay_expiry?: boolean;
     /**
+     * Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed).
+     */
+    cache_max_age_days?: number | null;
+    /**
+     * Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed).
+     */
+    cache_max_idle_days?: number | null;
+    /**
      * Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached.
      */
     retain_cached_files?: boolean;
@@ -898,6 +922,7 @@ export type PackageDependent = {
  * One package version with the metadata and dependencies its format stores. Formats store different things: metadata lists what the format's table holds, dependencies what it declares (see the endpoint description for the formats that store none).
  */
 export type PackageDetail = {
+    cache_version?: CacheVersion;
     id: string;
     name: string;
     version: string;
@@ -5222,6 +5247,14 @@ export type PostApiV1RepositoriesData = {
          * Hosted docker repositories only (400 validation_failed otherwise when true, and when combined with immutable_releases=true). When true, a manifest carrying the quay.expires-after annotation (or image config label) is deleted with its tags and dependents once that time has passed.
          */
         honour_quay_expiry?: boolean;
+        /**
+         * Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed).
+         */
+        cache_max_age_days?: number | null;
+        /**
+         * Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed).
+         */
+        cache_max_idle_days?: number | null;
         /**
          * Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached.
          */
@@ -12470,6 +12503,14 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
          */
         honour_quay_expiry?: boolean;
         /**
+         * Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed).
+         */
+        cache_max_age_days?: number | null;
+        /**
+         * Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed).
+         */
+        cache_max_idle_days?: number | null;
+        /**
          * Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached.
          */
         retain_cached_files?: boolean;
@@ -13803,6 +13844,14 @@ export type PatchApiV1RepositoryByNameData = {
          */
         honour_quay_expiry?: boolean;
         /**
+         * Proxy repositories only. Delete a cached file this many days after it was first filled; null is off. Either retention setting deletes. Not combinable with retain_cached_files (400 validation_failed).
+         */
+        cache_max_age_days?: number | null;
+        /**
+         * Proxy repositories only. Delete a cached file not downloaded for this many days; null is off. An entry without a recorded download counts from its fill, else from its creation. Not combinable with retain_cached_files (400 validation_failed).
+         */
+        cache_max_idle_days?: number | null;
+        /**
          * Raw proxy repositories only (400 validation_failed otherwise when true). When true, every file the proxy has cached is permanent: it is served without asking the upstream again, kept when the upstream answers 404 or 410 for it, and never evicted by the proxy cache worker; only an explicit delete or purge removes it. A file whose upstream response declares no length is not cached.
          */
         retain_cached_files?: boolean;
@@ -14984,6 +15033,138 @@ export type PostApiV1RepositoriesByNameCleanupPoliciesByIdRunResponses = {
      */
     202: unknown;
 };
+
+export type PostApiV1RepositoriesByNameProxyCacheRetentionDryRunData = {
+    body?: {
+        cache_max_age_days?: number | null;
+        cache_max_idle_days?: number | null;
+    };
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{name}/proxy-cache/retention/dry-run';
+};
+
+export type PostApiV1RepositoriesByNameProxyCacheRetentionDryRunErrors = {
+    /**
+     * Not a proxy repository, invalid settings, or retain_cached_files is set
+     */
+    400: Error;
+    /**
+     * Not an administrator of the repository
+     */
+    403: Error;
+    /**
+     * Repository not found
+     */
+    404: Error;
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type PostApiV1RepositoriesByNameProxyCacheRetentionDryRunError = PostApiV1RepositoriesByNameProxyCacheRetentionDryRunErrors[keyof PostApiV1RepositoriesByNameProxyCacheRetentionDryRunErrors];
+
+export type PostApiV1RepositoriesByNameProxyCacheRetentionDryRunResponses = {
+    /**
+     * What would be deleted
+     */
+    200: CacheRemoval;
+};
+
+export type PostApiV1RepositoriesByNameProxyCacheRetentionDryRunResponse = PostApiV1RepositoriesByNameProxyCacheRetentionDryRunResponses[keyof PostApiV1RepositoriesByNameProxyCacheRetentionDryRunResponses];
+
+export type DeleteApiV1RepositoriesByNameProxyCacheByIdData = {
+    body?: never;
+    path: {
+        name: string;
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{name}/proxy-cache/{id}';
+};
+
+export type DeleteApiV1RepositoriesByNameProxyCacheByIdErrors = {
+    /**
+     * Not a proxy repository or invalid id
+     */
+    400: Error;
+    /**
+     * Not an administrator of the repository
+     */
+    403: Error;
+    /**
+     * No such cached file in this repository
+     */
+    404: Error;
+    /**
+     * A quarantine is recorded against the file; release it first
+     */
+    409: Error;
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type DeleteApiV1RepositoriesByNameProxyCacheByIdError = DeleteApiV1RepositoriesByNameProxyCacheByIdErrors[keyof DeleteApiV1RepositoriesByNameProxyCacheByIdErrors];
+
+export type DeleteApiV1RepositoriesByNameProxyCacheByIdResponses = {
+    /**
+     * Removed
+     */
+    200: CacheRemoval;
+};
+
+export type DeleteApiV1RepositoriesByNameProxyCacheByIdResponse = DeleteApiV1RepositoriesByNameProxyCacheByIdResponses[keyof DeleteApiV1RepositoriesByNameProxyCacheByIdResponses];
+
+export type DeleteApiV1RepositoriesByNameProxyCacheData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query: {
+        package: string;
+        version: string;
+    };
+    url: '/api/v1/repositories/{name}/proxy-cache';
+};
+
+export type DeleteApiV1RepositoriesByNameProxyCacheErrors = {
+    /**
+     * Not a proxy repository, or package or version is missing
+     */
+    400: Error;
+    /**
+     * Not an administrator of the repository
+     */
+    403: Error;
+    /**
+     * No cached file of this version
+     */
+    404: Error;
+    /**
+     * A quarantine is recorded against one of the files; nothing is removed
+     */
+    409: Error;
+    /**
+     * Error
+     */
+    default: Error;
+};
+
+export type DeleteApiV1RepositoriesByNameProxyCacheError = DeleteApiV1RepositoriesByNameProxyCacheErrors[keyof DeleteApiV1RepositoriesByNameProxyCacheErrors];
+
+export type DeleteApiV1RepositoriesByNameProxyCacheResponses = {
+    /**
+     * Removed
+     */
+    200: CacheRemoval;
+};
+
+export type DeleteApiV1RepositoriesByNameProxyCacheResponse = DeleteApiV1RepositoriesByNameProxyCacheResponses[keyof DeleteApiV1RepositoriesByNameProxyCacheResponses];
 
 export type PostApiV1RepositoriesByNameCleanupPoliciesDryRunData = {
     body: {

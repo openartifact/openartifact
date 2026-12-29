@@ -70,13 +70,22 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </dd>
       </div>
     </dl>
-    <CacheOriginPanel v-if="ctx.detail.value?.cache_origin" class="border-t border-border py-2.5" :origin="ctx.detail.value.cache_origin" />
+    <div v-if="ctx.detail.value?.cache_origin" class="space-y-2 border-t border-border py-2.5">
+      <CacheOriginPanel :origin="ctx.detail.value.cache_origin" />
+      <CacheRemovePanel
+        :repo="ctx.repoName.value"
+        :id="ctx.detail.value.id"
+        :file-name="ctx.detail.value.name"
+        :cache-version="ctx.detail.value.cache_version"
+      />
+    </div>
   </aside>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
 import CacheOriginPanel from './CacheOriginPanel.vue'
+import CacheRemovePanel from './CacheRemovePanel.vue'
 import CopyButton from '../ui/CopyButton.vue'
 import { useArtifactContext } from '../../composables/useArtifact'
 import { formatDateTime } from '../../lib/datetime'
