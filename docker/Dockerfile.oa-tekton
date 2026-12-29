@@ -29,7 +29,7 @@ FROM gcr.io/projectsigstore/cosign:v3.1.7@sha256:14c59b6bf8c81a92558aef362897886
 FROM ghcr.io/oras-project/oras:v1.5.0@sha256:c5ae490bc6a3a095a6400107134433414bce6bf7f95610eaff1b82d8c935d4d4 AS oras-src
 
 # ---- Runtime ----------------------------------------------------------------
-FROM docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM docker.io/library/alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 ARG VERSION=dev
 ARG COMMIT=unknown
