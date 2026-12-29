@@ -89,6 +89,7 @@ Limits: the request body is at most 200 MiB (`413 payload too large`) and is hel
 | `GET /<pkg>/<version-or-tag>` | the stored manifest of one version |
 | `GET /<pkg>/-/<file>.tgz`, `GET /@scope/<pkg>/-/<file>.tgz` | the tarball |
 
+- The abbreviated packument has `"hasInstallScript": true` for a version with a non-empty `preinstall`, `install` or `postinstall` script. npm runs these scripts only when it is there.
 - Tarball names are `<unscoped-name>-<version>.tgz`.
 - `dist.tarball` is an absolute URL `ORIGIN/repos/REPO/<pkg>/-/<tarball>`, because npm stores it as `resolved`.
 - `ORIGIN` comes from the request. `X-Forwarded-Host` and `X-Forwarded-Proto` are trusted only from a peer in `OPENARTIFACT_TRUSTED_PROXIES`. A reverse proxy must forward a non-default port in the host.

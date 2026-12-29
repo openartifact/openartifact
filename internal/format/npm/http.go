@@ -121,7 +121,10 @@ func (h *HTTPHandler) handlePackument(w http.ResponseWriter, r *http.Request) {
 
 	etag := fmt.Sprintf(`"%x-%s"`, pkg.UpdatedAt.UnixNano(), base.OriginTag(origin))
 	if abbreviated {
-		etag = `"abbr-` + etag[1:]
+		// The 2 is the version of the abbreviated form: raise it when the same
+		// stored versions render differently, or clients that revalidate keep
+		// the document of the older server.
+		etag = `"abbr2-` + etag[1:]
 	}
 
 	w.Header().Add("Vary", "Accept")
