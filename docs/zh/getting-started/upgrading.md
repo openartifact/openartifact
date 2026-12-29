@@ -234,7 +234,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - 设置 `OPENARTIFACT_PROXY_MAX_CONCURRENT_FETCHES=16` 可保留文件的旧上限。此时元数据也是 16 个名额，一个仓库在两者中各最多使用 8 个。
 - 升级后失效的项目令牌需要重新签发:角色高于其创建者当前角色的令牌会被撤销。
 - 升级前存储的机密发现项,其 `line_hint` 为空;新的只指出行号。如有需要请重新扫描。
-- 在依赖 `openartifact rebuild --deep` 之前,先[为现有边车记录签名](../operations/rebuild-from-storage.md#signatures):它现在会跳过丢失了元数据且未签名的对象。
+- 在依赖 `openartifact rebuild --deep` 之前,先[为现有边车记录签名](../operations/rebuild-from-storage.md#签名):它现在会跳过丢失了元数据且未签名的对象。
 
 ### 0.33.0
 

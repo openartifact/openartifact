@@ -24,8 +24,6 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 边车记录和其他 blob 一样走同一套 blob 存储栈,所以它们随其他一切一起分层存储并复制。
 
-<a id="signatures"></a>
-
 ### 签名
 
 设置了 `OPENARTIFACT_SECRET_KEY` 时,写出的每个边车记录都用由它派生的密钥签名。请把该密钥和备份一起保存:重建需要它来认出丢失了存储元数据的边车记录。
