@@ -15,6 +15,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/openartifact/openartifact/internal/httpredirect"
 )
 
 // maxResponseBytes bounds what the engine reads from one API response.
@@ -48,6 +50,10 @@ type Client struct {
 // NewClient returns a client for the server at baseURL authenticated with an
 // API token. httpClient may be nil (http.DefaultClient). Every call is bounded
 // by defaultRequestTimeout, whichever http client carries it.
+//
+// A redirect of a request other than GET or HEAD is an error unless it is a 307
+// or 308 to the same host; redirects never carry the token to another host or
+// from https to http.
 func NewClient(baseURL, token string, httpClient *http.Client) *Client {
 	if httpClient == nil {
 		httpClient = http.DefaultClient
@@ -117,7 +123,7 @@ func (c *Client) Do(ctx context.Context, method, path string, body, out any) err
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
 
-	resp, err := c.http.Do(req)
+	resp, err := httpredirect.Do(c.http, req)
 	if err != nil {
 		return fmt.Errorf("%s %s: %w", method, path, err)
 	}

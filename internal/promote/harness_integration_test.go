@@ -8,6 +8,7 @@ package promote
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -19,7 +20,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib" // registers the "pgx" database/sql driver
 
@@ -66,7 +66,7 @@ func newHarness(t *testing.T) *harness {
 	t.Cleanup(func() { _ = admin.Close() })
 
 	template := migratedTemplate(t, admin, dsn)
-	dbName := fmt.Sprintf("oa_promote_%d", time.Now().UnixNano())
+	dbName := "oa_promote_" + strings.ToLower(rand.Text())
 
 	if _, err := admin.ExecContext(context.Background(), `CREATE DATABASE `+dbName+` TEMPLATE `+template); err != nil {
 		t.Fatalf("create database: %v", err)
@@ -97,7 +97,7 @@ func migratedTemplate(t *testing.T, admin *sql.DB, dsn string) string {
 
 	sharedTemplate.once.Do(func() {
 		sharedTemplate.dsn = dsn
-		sharedTemplate.name = fmt.Sprintf("oa_promote_tpl_%d", time.Now().UnixNano())
+		sharedTemplate.name = "oa_promote_tpl_" + strings.ToLower(rand.Text())
 
 		if _, err := admin.ExecContext(context.Background(), `CREATE DATABASE `+sharedTemplate.name); err != nil {
 			t.Fatalf("create template database: %v", err)

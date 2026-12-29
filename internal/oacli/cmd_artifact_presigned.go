@@ -25,6 +25,8 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"golang.org/x/term"
+
+	"github.com/openartifact/openartifact/internal/httpredirect"
 )
 
 // maxSinglePutBytes is the largest object one presigned PUT can carry (the S3
@@ -488,7 +490,7 @@ func putObject(ctx context.Context, client *Client, uploadURL string, headers ma
 		}
 	}
 
-	resp, err := client.httpClient.Do(req)
+	resp, err := httpredirect.Do(client.httpClient, req)
 	if err != nil {
 		return fmt.Errorf("uploading to object store: %w", redactURLError(err))
 	}
