@@ -1189,10 +1189,15 @@ func repoDataSegments() []string {
 	return []string{"debs", "apks", "packages", "comps", "uploads"}
 }
 
+// apiSegments splits the part of escapedPath below /api/v1/.
+func apiSegments(escapedPath string) []string {
+	return strings.Split(strings.Trim(strings.TrimPrefix(escapedPath, "/api/v1/"), "/"), "/")
+}
+
 func classifyAPIRoute(method, escapedPath string) routeScope {
 	manage := routeScope{action: "manage"}
 
-	segs := strings.Split(strings.Trim(strings.TrimPrefix(escapedPath, "/api/v1/"), "/"), "/")
+	segs := apiSegments(escapedPath)
 
 	switch {
 	case isFilteredListRoute(method, segs):
@@ -1284,6 +1289,14 @@ func isRepoClientSetupRoute(segs []string) bool {
 func isRepoAvailabilityBatchRoute(method string, segs []string) bool {
 	return method == http.MethodPost && len(segs) == 3 && segs[0] == "repositories" && isPlainName(segs[1]) &&
 		segs[2] == "availability"
+}
+
+// isAvailabilityBatchRequest reports whether r is the batch availability
+// request, by the rule that authorizes it as a read.
+func isAvailabilityBatchRequest(r *http.Request) bool {
+	escapedPath := r.URL.EscapedPath()
+
+	return strings.HasPrefix(escapedPath, "/api/v1/") && isRepoAvailabilityBatchRoute(r.Method, apiSegments(escapedPath))
 }
 
 // isRepoAttestationsReadRoute reports whether segs (of an /api/v1/ path) is

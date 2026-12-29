@@ -63,9 +63,7 @@ func AuditMiddleware(auditLogger *audit.Logger, trusted ...*TrustedProxies) func
 				return
 			}
 
-			// npm sends an audit on every install, and it changes nothing;
-			// only a refused one is worth a record.
-			if IsNPMAudit(r) && wrapped.Status() != http.StatusUnauthorized && wrapped.Status() != http.StatusForbidden {
+			if isUnauditedRead(r, wrapped.Status()) {
 				return
 			}
 
@@ -96,6 +94,21 @@ func AuditMiddleware(auditLogger *audit.Logger, trusted ...*TrustedProxies) func
 			auditLogger.Log(r.Context(), ev)
 		})
 	}
+}
+
+// isUnauditedRead reports whether r, answered with status, is a POST that changes
+// nothing and arrives so often that recording it would bury real events.
+func isUnauditedRead(r *http.Request, status int) bool {
+	switch {
+	case IsNPMAudit(r):
+		// npm sends one on every install; only a refused one is worth a record.
+		return status != http.StatusUnauthorized && status != http.StatusForbidden
+	case isAvailabilityBatchRequest(r):
+		// CI jobs and bots ask all the time; only a failure is worth a record.
+		return status < http.StatusBadRequest
+	}
+
+	return false
 }
 
 // routeToAction names the audit action of a mutating route that has no handler
