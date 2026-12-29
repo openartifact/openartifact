@@ -23,16 +23,13 @@ import (
 const (
 	configDirMode  = 0o700
 	configFileMode = 0o600
-	maxRedirects   = 10
 )
 
 var (
 	errPasswordFlag = errors.New(
 		"--password is no longer supported (it leaks into shell history and process lists); use --password-stdin or the interactive prompt",
 	)
-	errRedirectLimit  = errors.New("stopped after too many redirects")
-	errHTTPSDowngrade = errors.New("refusing redirect from https to http")
-	errEmptyPassword  = errors.New("no password supplied on stdin")
+	errEmptyPassword = errors.New("no password supplied on stdin")
 )
 
 // stdinReader is the single buffered reader over os.Stdin shared by every
@@ -111,7 +108,8 @@ func readPasswordStdin() string {
 }
 
 // newHTTPClient builds a client without a whole-request timeout (so long
-// transfers work) but with connect/handshake/response-header timeouts.
+// transfers work) but with connect/handshake/response-header timeouts. Requests
+// go through httpredirect.Do, which applies the redirect policy.
 func newHTTPClient() *http.Client {
 	return newHTTPClientWithHeaderTimeout(60 * time.Second)
 }
@@ -129,27 +127,7 @@ func newHTTPClientWithHeaderTimeout(headerTimeout time.Duration) *http.Client {
 		IdleConnTimeout:       90 * time.Second,
 	}
 
-	return &http.Client{Transport: transport, CheckRedirect: checkRedirect}
-}
-
-// checkRedirect refuses https->http downgrades and strips credentials when the
-// redirect leaves the original host.
-func checkRedirect(req *http.Request, via []*http.Request) error {
-	if len(via) >= maxRedirects {
-		return errRedirectLimit
-	}
-
-	prev := via[len(via)-1]
-	if prev.URL.Scheme == "https" && req.URL.Scheme != "https" {
-		return errHTTPSDowngrade
-	}
-
-	if req.URL.Host != via[0].URL.Host {
-		req.Header.Del("Authorization")
-		req.Header.Del("Cookie")
-	}
-
-	return nil
+	return &http.Client{Transport: transport}
 }
 
 // writeFileAtomic writes data to path via temp file + rename with fileMode.

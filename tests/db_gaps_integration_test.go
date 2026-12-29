@@ -8,10 +8,12 @@ package integration_test
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -37,7 +39,7 @@ func freshPostgresCfg(t *testing.T, maxOpen int, mutate func(*database.DatabaseC
 	admin := setupTestDB(t)
 	ctx := context.Background()
 
-	dbName := fmt.Sprintf("oa_gaps_%d", time.Now().UnixNano())
+	dbName := "oa_gaps_" + strings.ToLower(rand.Text())
 
 	if _, err := admin.ExecContext(ctx, `CREATE DATABASE `+dbName); err != nil {
 		t.Fatalf("create database: %v", err)

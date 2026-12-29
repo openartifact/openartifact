@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+
+	"github.com/openartifact/openartifact/internal/httpredirect"
 )
 
 // version is the build version Main receives from the binary that embeds the
@@ -136,7 +138,7 @@ func (c *Client) do(method, path string, body io.Reader, contentType string) (*h
 
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
 
-	return c.httpClient.Do(req)
+	return httpredirect.Do(c.httpClient, req)
 }
 
 func (c *Client) doJSON(method, path string, body any) (*http.Response, error) {

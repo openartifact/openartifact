@@ -8,12 +8,12 @@ package database
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
-	"fmt"
 	"net/url"
 	"os"
+	"strings"
 	"testing"
-	"time"
 )
 
 // scratchDB creates an empty database on the TEST_DATABASE_URL server and
@@ -37,7 +37,7 @@ func scratchDB(t *testing.T) *sql.DB {
 
 	t.Cleanup(func() { _ = admin.Close() })
 
-	dbName := fmt.Sprintf("oa_migrate_%d", time.Now().UnixNano())
+	dbName := "oa_migrate_" + strings.ToLower(rand.Text())
 
 	if _, err := admin.ExecContext(context.Background(), `CREATE DATABASE `+dbName); err != nil {
 		t.Fatalf("create database: %v", err)
