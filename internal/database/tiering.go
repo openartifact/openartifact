@@ -743,11 +743,16 @@ type blobRefScopeSpec struct {
 // excluded repository keeps its blobs however it references them. Every package
 // format except docker shares package_files, whose path is the artifact path of
 // the format (maven repo path, npm name/-/tarball, pypi and rpm file names,
-// ...). Each repository column is a foreign key, so every reference resolves.
+// ...). For docker it is the image name; a layer has one entry per image that
+// may serve it, and an empty path when no image is recorded. Each repository
+// column is a foreign key, so every reference resolves.
 var blobRefScopeSpecs = []blobRefScopeSpec{ //nolint:gochecknoglobals // built once, read-only
 	{from: "package_files t", repoID: "t.repository_id", blobCond: "t.blob_id = b.id", path: "t.path"},
-	{from: "docker_blobs t", repoID: "t.repository_id", blobCond: "t.blob_id = b.id", path: "t.digest"},
-	{from: "docker_manifests t", repoID: "t.repository_id", blobCond: "t.blob_id = b.id", path: "t.digest"},
+	{
+		from:   "(docker_blobs t LEFT JOIN docker_blob_images i ON i.repository_id = t.repository_id AND i.digest = t.digest)",
+		repoID: "t.repository_id", blobCond: "t.blob_id = b.id", path: "COALESCE(i.image, '')",
+	},
+	{from: "docker_manifests t", repoID: "t.repository_id", blobCond: "t.blob_id = b.id", path: "t.image"},
 	{from: "proxy_cache_entries t", repoID: "t.repository_id", blobCond: "t.blob_key = b.sha256", path: "t.cache_key"},
 	{from: "nix_pending_nars t", repoID: "t.repository_id", blobCond: "t.blob_id = b.id", path: "t.nar_file", indirect: true},
 	{from: "release_bundle_items t", repoID: "t.source_repo_id", blobCond: "t.sha256 = b.sha256", path: "t.artifact_path", indirect: true},
