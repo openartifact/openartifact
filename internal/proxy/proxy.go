@@ -159,6 +159,7 @@ type Service struct {
 	// proxyFunc replaces http.ProxyFromEnvironment when set (tests).
 	proxyFunc func(*http.Request) (*url.URL, error)
 	flights   flightGroup
+	refreshes refreshMemo                // refreshDoc fetches that failed
 	trusted   *middleware.TrustedProxies // proxies whose X-Forwarded-For names the client of a cache fill
 	tokens    tokenCache                 // docker upstream bearer tokens
 
