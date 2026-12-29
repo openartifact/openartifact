@@ -236,7 +236,7 @@ func (s *Service) serveNPMTarball(w http.ResponseWriter, r *http.Request, repo *
 	// was cached is refused too. Only the rules decide here: the publish time is
 	// not passed.
 	if g.Set.Active() {
-		rel, rerr := s.findNPMRelease(r.Context(), repo, p)
+		rel, _, rerr := s.findNPMRelease(r.Context(), repo, p)
 		if rerr == nil && rel != nil {
 			rerr = checkGate(g, p.Package, rel.Version, time.Time{})
 		}
@@ -254,11 +254,19 @@ func (s *Service) serveNPMTarball(w http.ResponseWriter, r *http.Request, repo *
 
 // locateNPMTarball finds p.File in the cached packument: the URL its version's
 // dist object names, cached only when the bytes match dist.integrity /
-// dist.shasum. A file no version of the packument lists is errNotFound.
+// dist.shasum. A file the cached packument does not list may belong to a version
+// published since, so the packument is fetched again (see refreshDoc) before the
+// answer is errNotFound.
 func (s *Service) locateNPMTarball(ctx context.Context, repo *models.Repository, p pkgnpm.Path, g versionGate) (download, error) {
-	rel, err := s.findNPMRelease(ctx, repo, p)
+	rel, res, err := s.findNPMRelease(ctx, repo, p)
 	if err != nil {
 		return download{}, err
+	}
+
+	if rel == nil && s.refreshDoc(ctx, repo, npmPackumentDoc(p.Package, false), res, s.abbreviatedFetchedAt(ctx, repo, p.Package)) {
+		if rel, _, err = s.findNPMRelease(ctx, repo, p); err != nil {
+			return download{}, err
+		}
 	}
 
 	if rel == nil {
@@ -289,9 +297,9 @@ func (s *Service) locateNPMTarball(ctx context.Context, repo *models.Repository,
 }
 
 // findNPMRelease is the release of the cached packument whose tarball is p.File;
-// nil when no version lists that file.
-func (s *Service) findNPMRelease(ctx context.Context, repo *models.Repository, p pkgnpm.Path) (*pkgnpm.Release, error) {
-	rel, _, err := parseDoc(ctx, s, repo, npmPackumentDoc(p.Package, false),
+// nil when no version lists that file. The resolution is the packument's.
+func (s *Service) findNPMRelease(ctx context.Context, repo *models.Repository, p pkgnpm.Path) (*pkgnpm.Release, *resolution, error) {
+	return parseDoc(ctx, s, repo, npmPackumentDoc(p.Package, false),
 		func(doc []byte, _ *resolution) (*pkgnpm.Release, error) {
 			rel, found, ferr := pkgnpm.FindRelease(doc, p.Package, p.File)
 			if ferr != nil || !found {
@@ -300,7 +308,18 @@ func (s *Service) findNPMRelease(ctx context.Context, repo *models.Repository, p
 
 			return &rel, nil
 		})
-	return rel, err
+}
+
+// abbreviatedFetchedAt is when the cached abbreviated packument of pkg was
+// fetched, the zero time when there is none. Clients pick versions from that document, so one
+// newer than the full packument can name a tarball the full one does not list.
+func (s *Service) abbreviatedFetchedAt(ctx context.Context, repo *models.Repository, pkg string) time.Time {
+	entry, err := s.db.GetProxyCacheEntry(ctx, repo.ID, npmPackumentKey(pkg, true))
+	if err != nil || entry == nil || entry.BlobKey == "" {
+		return time.Time{}
+	}
+
+	return fetchedAt(repo, entry)
 }
 
 // NPMHooks is the proxy hooks of the npm format.

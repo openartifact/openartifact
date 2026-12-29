@@ -164,6 +164,7 @@ type Service struct {
 	// proxyFunc replaces http.ProxyFromEnvironment when set (tests).
 	proxyFunc func(*http.Request) (*url.URL, error)
 	flights   flightGroup
+	refreshes refreshMemo                // refreshDoc fetches that failed
 	trusted   *middleware.TrustedProxies // proxies whose X-Forwarded-For names the client of a cache fill
 	tokens    tokenCache                 // docker upstream bearer tokens
 
@@ -808,6 +809,9 @@ type fetchOpts struct {
 	// carries more of the answer than the classification does (the upstream's
 	// error code and message). A nil return keeps err.
 	refuse func(resp *http.Response, err error) error
+	// keepCached leaves the cache entry of the key alone when the upstream
+	// answers 404, for a fetch made before the entry expired.
+	keepCached bool
 }
 
 // outboundError classifies a failed outbound URL check. A host that does not
@@ -851,7 +855,7 @@ func (s *Service) fetchURL(ctx context.Context, repo *models.Repository, key, ta
 
 	if o.transform == nil || resp.StatusCode != http.StatusNoContent {
 		if err := s.upstreamStatusError(repo, key, resp.StatusCode); err != nil {
-			if errors.Is(err, errNotFound) {
+			if errors.Is(err, errNotFound) && !o.keepCached {
 				s.recordNegative(ctx, repo, key)
 			}
 
