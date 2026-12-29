@@ -46,6 +46,8 @@ var (
 	ErrFormatMismatch = errors.New("promote: source and target repository formats differ")
 	// ErrNotHosted: a source or target repository is not a hosted repository.
 	ErrNotHosted = errors.New("promote: only hosted repositories can be promoted from or into")
+	// ErrRepoBlocked: a source or target repository is blocked.
+	ErrRepoBlocked = errors.New("promote: repository is blocked")
 	// ErrSameRepository: an item's source repository is the target repository.
 	ErrSameRepository = errors.New("promote: the target repository is the source repository of an item")
 	// ErrUnsupportedFormat: the item's format has no storage descriptor to promote by.

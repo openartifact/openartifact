@@ -141,6 +141,9 @@ type RepositoriesHandler struct {
 	// customProxies is the allowlist of the forward proxies a repository may
 	// name (workers.proxyUpstreamCustomProxies).
 	customProxies *netutil.ProxyAllowlist
+
+	// proxy applies the protocol's rules to downloads from proxy repositories.
+	proxy ProxyServer
 }
 
 func NewRepositoriesHandler(db RepositoriesStore, log *logger.Logger, evaluator *auth.Evaluator) *RepositoriesHandler {
@@ -2233,8 +2236,7 @@ func (h *RepositoriesHandler) handleDownloadPackage(w http.ResponseWriter, r *ht
 		return
 	}
 
-	// The UI scans and quarantines packages by their row id.
-	if quarantine.Enforce(w, r, h.db, repo.ID, quarantine.PathKeys(blob.ID, blob.Filename, r.URL.Path)...) {
+	if h.downloadRefused(w, r, repo, blob) {
 		return
 	}
 

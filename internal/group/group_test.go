@@ -31,6 +31,12 @@ type groupDB struct {
 	condaErr   error
 }
 
+func (d *groupDB) HostedNamesHeld(context.Context, []string, []string) ([]models.HeldName, error) {
+	return nil, nil
+}
+
+func (d *groupDB) ListRubyGems(context.Context, string) ([]*models.RubyGem, error) { return nil, nil }
+
 func (d *groupDB) ListGroupMemberRepositories(context.Context, string) ([]*models.Repository, error) {
 	repos := make([]*models.Repository, 0, len(d.links))
 

@@ -334,6 +334,7 @@ LIMIT sqlc.arg(row_limit);
 -- manifest exists outside this listing (trashed, or pinned by a release bundle):
 -- one that is in the listing is judged with it (dependent_of), so the dependents of
 -- a subject that is collected are collected with it.
+-- A quarantined manifest is kept like a tagged one.
 SELECT dm.id, dm.image, dm.digest,
        COALESCE(dm.subject_digest, '')::text AS subject_digest,
        dm.size,
@@ -360,7 +361,9 @@ SELECT dm.id, dm.image, dm.digest,
        COALESCE((
            SELECT string_agg(r.digest, ',') FROM docker_manifest_refs r
            WHERE r.manifest_id = dm.id AND r.kind = 'manifest'
-       ), '')::text AS children
+       ), '')::text AS children,
+       (repository_has_quarantine(sqlc.arg(repository_id)::uuid)
+           AND docker_manifest_quarantined(dm.repository_id, dm.image, dm.digest))::boolean AS quarantined
 FROM docker_manifests dm
 JOIN blobs b ON b.id = dm.blob_id
 WHERE dm.repository_id = sqlc.arg(repository_id)::uuid
@@ -629,7 +632,8 @@ SELECT EXISTS (
 -- name: ListDockerExpiredManifests :many
 -- The live manifests whose quay.expires-after deadline has passed. Left out: one a
 -- release bundle pins, and one that is a child of a live index that stays (an
--- index is kept when it has no deadline or a later one, or is itself pinned).
+-- index is kept when it has no deadline or a later one, or is itself pinned or
+-- quarantined). A quarantined manifest does not expire.
 SELECT dm.id, dm.image, dm.digest, dm.size, b.sha256 AS blob_sha256
 FROM docker_manifests dm
 JOIN blobs b ON b.id = dm.blob_id
@@ -637,6 +641,8 @@ WHERE dm.repository_id = $1
   AND dm.deleted_at IS NULL
   AND dm.expires_at IS NOT NULL AND dm.expires_at <= now()
   AND NOT EXISTS (SELECT 1 FROM release_bundle_items rbi WHERE rbi.sha256 = b.sha256)
+  AND NOT (repository_has_quarantine(dm.repository_id)
+      AND docker_manifest_quarantined(dm.repository_id, dm.image, dm.digest))
   AND NOT EXISTS (
       SELECT 1 FROM docker_manifest_refs r
       JOIN docker_manifests pm ON pm.id = r.manifest_id AND pm.deleted_at IS NULL

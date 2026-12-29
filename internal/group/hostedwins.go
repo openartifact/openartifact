@@ -5,7 +5,9 @@
 package group
 
 import (
+	"context"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -63,6 +65,11 @@ import (
 // asked (5xx), the request fails closed with 502: serving the proxies then
 // could hand out the very versions that must be hidden.
 //
+// A hosted member keeps the names it holds while it can serve no version of
+// them: versions quarantined (go) or yanked (rubygems) are still stored, which
+// the database answers where the package document does not (PkgRef.storedNames),
+// and a blocked member is asked like any other but serves nothing.
+//
 // Names that only index lists (cargo config.json, the nuget service index,
 // pypi simple/ index) are merged unchanged: they reveal no versions.
 
@@ -93,6 +100,10 @@ type PkgRef struct {
 	// nonEmpty requires the 200 probe answer to carry a body (go: an empty
 	// version list means the module has no versions).
 	nonEmpty bool
+	// storedNames, when set, are the package names (the alternative readings of
+	// one request) a hosted member holds as soon as it stores a version of one:
+	// for formats whose package document leaves out versions it will not serve.
+	storedNames []string
 	// condaName is set for a conda package file: ownership is then decided
 	// from the hosted members' package names in the database, in any platform.
 	condaName string
@@ -162,7 +173,7 @@ func (h *Handler) applyHostedWins(
 	r *http.Request,
 	grp *models.Repository,
 	hk Hooks,
-	readable []*models.Repository,
+	readable, blocked []*models.Repository,
 	relPath string,
 	be Backend,
 ) ([]*models.Repository, bool) {
@@ -175,7 +186,7 @@ func (h *Handler) applyHostedWins(
 		return readable, false
 	}
 
-	return h.resolveHostedWins(w, r, readable, ref, be, httpReplies())
+	return h.resolveHostedWins(w, r, readable, blocked, ref, be, httpReplies())
 }
 
 // applyHostedWinsOCI is applyHostedWins for a docker group, answering in the
@@ -184,7 +195,7 @@ func (h *Handler) applyHostedWinsOCI(
 	w http.ResponseWriter,
 	r *http.Request,
 	grp *models.Repository,
-	readable []*models.Repository,
+	readable, blocked []*models.Repository,
 	req ocipath.Request,
 	relPath string,
 	be Backend,
@@ -198,7 +209,7 @@ func (h *Handler) applyHostedWinsOCI(
 		return readable, false
 	}
 
-	return h.resolveHostedWins(w, r, readable, ref, be, replies{
+	return h.resolveHostedWins(w, r, readable, blocked, ref, be, replies{
 		unavailable: func(w http.ResponseWriter) {
 			ocipath.WriteError(w, http.StatusBadGateway, "UNAVAILABLE", "member repository error")
 		},
@@ -221,20 +232,21 @@ const (
 func (h *Handler) resolveHostedWins(
 	w http.ResponseWriter,
 	r *http.Request,
-	readable []*models.Repository,
+	readable, blocked []*models.Repository,
 	ref PkgRef,
 	be Backend,
 	rep replies,
 ) ([]*models.Repository, bool) {
 	hosted, hasProxy := splitHosted(readable)
-	if len(hosted) == 0 || !hasProxy {
+	owners := append(slices.Clip(hosted), blocked...)
+	if len(owners) == 0 || !hasProxy {
 		return readable, false
 	}
 
 	// A file the hosted members have is theirs, whatever the proxies hold.
 	hostedFailed := false
 
-	if ref.file {
+	if ref.file && len(hosted) > 0 {
 		served, failed := firstHit(w, r, hosted, ref.pathFor, be)
 		if served {
 			return nil, true
@@ -246,7 +258,7 @@ func (h *Handler) resolveHostedWins(
 	mr := probeRequest(r, ref)
 	owned, unknown := false, false
 
-	for _, m := range hosted {
+	for _, m := range owners {
 		switch h.owns(mr, m, ref, be) {
 		case ownsYes:
 			owned = true
@@ -261,7 +273,7 @@ func (h *Handler) resolveHostedWins(
 	}
 
 	switch {
-	case owned && ref.file:
+	case owned && (ref.file || len(hosted) == 0):
 		// The hosted members hold the package but not this file.
 		if hostedFailed {
 			rep.unavailable(w)
@@ -280,6 +292,24 @@ func (h *Handler) resolveHostedWins(
 	}
 
 	return readable, false
+}
+
+type blockedOwnersKey struct{}
+
+// withBlockedOwners records on r the blocked hosted members the caller can
+// read, for the merges that must know which names they hold.
+func withBlockedOwners(r *http.Request, blocked []*models.Repository) *http.Request {
+	if len(blocked) == 0 {
+		return r
+	}
+
+	return r.WithContext(context.WithValue(r.Context(), blockedOwnersKey{}, blocked))
+}
+
+func blockedOwners(r *http.Request) []*models.Repository {
+	blocked, _ := r.Context().Value(blockedOwnersKey{}).([]*models.Repository)
+
+	return blocked
 }
 
 // splitHosted returns the hosted members of readable and whether it has a
@@ -319,6 +349,18 @@ type ownerFunc func(h *Handler, mr *http.Request, m *models.Repository, ref PkgR
 // owns asks hosted member m whether it holds the package of ref, by the
 // strategy ref names.
 func (h *Handler) owns(mr *http.Request, m *models.Repository, ref PkgRef, be Backend) ownership {
+	if len(ref.storedNames) > 0 {
+		held, err := h.db.HostedNamesHeld(mr.Context(), []string{m.ID}, ref.storedNames)
+		if err != nil {
+			h.log.Warnw("hosted member package lookup failed", "member", m.Name, "error", err)
+			return ownsUnknown
+		}
+
+		if len(held) > 0 {
+			return ownsYes
+		}
+	}
+
 	if ref.owner != nil {
 		return ref.owner(h, mr, m, ref, be)
 	}

@@ -57,6 +57,13 @@ func (h *HTTPHandler) handleTicketDownload(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// This route is outside the RBAC middleware, which refuses blocked
+	// repositories everywhere else.
+	if repo.Blocked {
+		http.Error(w, "repository is blocked", http.StatusForbidden)
+		return
+	}
+
 	if repo.RepoType == repotype.Proxy {
 		h.serveProxyTicket(w, r, repo, t, chi.URLParam(r, "filename"))
 		return

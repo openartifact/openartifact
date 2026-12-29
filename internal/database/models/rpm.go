@@ -67,7 +67,7 @@ type Repository struct {
 	// CurationMode is proxy only: "off" (default), "denylist" or "allowlist"
 	// (internal/curation); the rules live in curation_rules.
 	CurationMode string
-	Blocked      bool // proxy only
+	Blocked      bool // refuses every request for the repository's content
 	ProjectID    *string
 	// PresignDownloads overrides storage.presignDownloads for this repository:
 	// nil inherits the global setting, true/false force redirect/streaming.
@@ -128,6 +128,10 @@ type ComponentBlob struct {
 	SHA256    string
 	Size      int64
 	MediaType string
+	// Path and AltID are the other names a quarantine may be recorded under:
+	// the stored file's path and version id, or a docker manifest's row id.
+	Path  string
+	AltID string
 }
 
 type Component struct {

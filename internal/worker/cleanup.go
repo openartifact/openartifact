@@ -996,7 +996,7 @@ func (w *CleanupWorker) eligibleCandidates(
 	chunk []cleanupCandidate,
 	facts map[string]blobFacts,
 ) ([]cleanupCandidate, error) {
-	quarantined, err := w.quarantinedIDs(ctx, repo.ID, chunk)
+	quarantined, err := w.quarantinedIDs(ctx, repo, chunk)
 	if err != nil {
 		return nil, fmt.Errorf("look up quarantine state: %w", err)
 	}
@@ -1092,25 +1092,26 @@ func (w *CleanupWorker) downloadedIDs(
 	return used, nil
 }
 
-// quarantinedIDs returns the ids of the rows of chunk whose scan results are
-// flagged quarantined. Scans anchor on the package row id (the id the package
-// listing shows), the same key the download path checks first.
-func (w *CleanupWorker) quarantinedIDs(ctx context.Context, repoID string, chunk []cleanupCandidate) (map[string]struct{}, error) {
+// quarantinedIDs returns the ids of the rows of chunk that are quarantined
+// under any name the format's protocol refuses them by: a scan may be anchored
+// on the row id the package pages record or on the file's path, and a docker
+// image on its manifest as well as on a tag.
+func (w *CleanupWorker) quarantinedIDs(
+	ctx context.Context,
+	repo *models.Repository,
+	chunk []cleanupCandidate,
+) (map[string]struct{}, error) {
 	ids := make([]string, len(chunk))
 	for i, c := range chunk {
 		ids[i] = c.id
 	}
 
-	rows, err := w.db.GetDB().QueryContext(ctx, `
-		SELECT DISTINCT ref.artifact_path
-		FROM artifact_refs ref
-		JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
-		WHERE ref.repository_id = $1
-		  AND ref.artifact_path = ANY($2::text[])
-		  AND (EXISTS (SELECT 1 FROM vuln_results vr WHERE vr.scan_job_id = sj.id AND vr.quarantined)
-		    OR EXISTS (SELECT 1 FROM secret_results sr WHERE sr.scan_job_id = sj.id AND sr.quarantined)
-		    OR EXISTS (SELECT 1 FROM license_results lr WHERE lr.scan_job_id = sj.id AND lr.quarantined))`,
-		repoID, "{"+strings.Join(ids, ",")+"}")
+	query := quarantinedFilesSQL
+	if repo.Format == "docker" {
+		query = quarantinedTagsSQL
+	}
+
+	rows, err := w.db.GetDB().QueryContext(ctx, query, repo.ID, "{"+strings.Join(ids, ",")+"}")
 	if err != nil {
 		return nil, fmt.Errorf("query quarantined artifacts: %w", err)
 	}
@@ -1130,6 +1131,37 @@ func (w *CleanupWorker) quarantinedIDs(ctx context.Context, repoID string, chunk
 
 	return out, rows.Err()
 }
+
+// quarantinedFilesSQL picks, from the package_files ids $2 of repository $1,
+// those quarantined.
+const quarantinedFilesSQL = `
+	SELECT f.id::text
+	FROM package_files f
+	JOIN package_versions v ON v.id = f.version_id
+	JOIN packages p ON p.id = v.package_id
+	JOIN repositories r ON r.id = f.repository_id
+	WHERE f.repository_id = $1 AND f.id = ANY($2::uuid[])
+	  AND EXISTS (
+		SELECT 1
+		FROM artifact_refs ref
+		JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
+		WHERE ref.repository_id = f.repository_id
+		  AND ref.artifact_path = ANY(ARRAY[
+			f.id::text, v.id::text, f.path, '/' || f.path, ltrim(f.path, '/'), f.filename, '/' || f.filename,
+			p.name || '@' || v.version, p.name || '/' || v.version,
+			'repos/' || r.name || '/' || ltrim(f.path, '/'), '/repos/' || r.name || '/' || ltrim(f.path, '/')])
+		  AND (EXISTS (SELECT 1 FROM vuln_results vr WHERE vr.scan_job_id = sj.id AND vr.quarantined)
+		    OR EXISTS (SELECT 1 FROM secret_results sr WHERE sr.scan_job_id = sj.id AND sr.quarantined)
+		    OR EXISTS (SELECT 1 FROM license_results lr WHERE lr.scan_job_id = sj.id AND lr.quarantined)))`
+
+// quarantinedTagsSQL picks, from the docker tag ids $2 of repository $1, those
+// whose image is quarantined.
+const quarantinedTagsSQL = `
+	SELECT t.id::text
+	FROM docker_tags t
+	WHERE t.repository_id = $1 AND t.id = ANY($2::uuid[])
+	  AND repository_has_quarantine($1)
+	  AND docker_manifest_quarantined(t.repository_id, t.image, t.manifest_digest)`
 
 // loadBlobFacts reads the release-bundle pinning of every blob the chunk's rows
 // reference, keyed by blob id, in one query. Blobs that no longer exist are

@@ -102,6 +102,8 @@ type DockerGCManifest struct {
 	Tagged bool
 	// Young: pushed or re-pushed within the grace period.
 	Young bool
+	// Quarantined: a scan or license result holds the manifest or a child of it.
+	Quarantined bool
 	// Children are the digests of the manifests an index references.
 	Children []string
 	// DependentOf are the subject digests of the live dependent tags (cosign
