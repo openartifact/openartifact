@@ -11,6 +11,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 )
@@ -118,5 +119,74 @@ func TestRestoreDockerManifestRelinksBlobs(t *testing.T) {
 				t.Errorf("visible = %v, %v; want true", ok, err)
 			}
 		})
+	}
+}
+
+// A blob delete that found no live manifest and a restore of that manifest at
+// the same time: the restore waits, so the link the delete removes comes back.
+func TestRestoreDockerManifestWaitsForBlobDelete(t *testing.T) {
+	const imageA, imageB = "team-a/app", "team-b/app"
+
+	pg := newQuotaTestDB(t, 8)
+	pg.SetTrashRetentionDays(7)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	s := newQuotaSeeder(t, pg, "trash-drace", "docker")
+	layer := "sha256:" + strings.Repeat("aa", 32)
+
+	pushDockerBlob(t, pg, s.repo, layer, imageA)
+	linkDockerBlob(t, pg, s.repo, layer, imageB)
+	pushDockerManifest(t, pg, s.repo, imageA, "sha256:"+strings.Repeat("11", 32), layer)
+
+	id := s.queryID(`SELECT id FROM docker_manifests WHERE repository_id = $1`, s.repo)
+	if soft, err := pg.TrashRows(ctx, s.repo, models.TrashKindDockerManifest, []string{id}, "bob"); err != nil || !soft {
+		t.Fatalf("TrashRows = %v, %v", soft, err)
+	}
+
+	// The delete holds the repository's lock and has checked the references.
+	tx, err := pg.beginDockerGCTx(ctx, s.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	restored := make(chan error, 1)
+	go func() {
+		_, err := pg.RestoreTrash(ctx, models.TrashKindDockerManifest, id)
+		restored <- err
+	}()
+
+	for waiting := false; !waiting; {
+		select {
+		case err := <-restored:
+			t.Fatalf("the restore did not wait for the blob delete: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+
+		if err := pg.GetDB().QueryRowContext(ctx,
+			`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE locktype = 'advisory' AND NOT granted
+			   AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if _, err := tx.Exec(ctx,
+		`DELETE FROM docker_blob_images WHERE repository_id = $1 AND image = $2 AND digest = $3`, s.repo, imageA, layer); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := <-restored; err != nil {
+		t.Fatalf("RestoreTrash: %v", err)
+	}
+
+	if ok, err := pg.DockerBlobVisible(ctx, s.repo, imageA, layer); err != nil || !ok {
+		t.Errorf("layer visible to the restored image = %v, %v; want true", ok, err)
 	}
 }

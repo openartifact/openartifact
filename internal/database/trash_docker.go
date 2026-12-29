@@ -74,6 +74,21 @@ func trashDockerRows(ctx context.Context, e interface {
 	return nil
 }
 
+// lockTrashedManifestRepo holds the docker lock of the manifest's repository
+// shared until tx ends, like a manifest push: a blob delete that saw no live
+// manifest must finish before the restore adds the missing blob links. It comes
+// before any row lock, the order of registry GC and pushes. An unknown id takes
+// no lock.
+func lockTrashedManifestRepo(ctx context.Context, tx *sql.Tx, id string) error {
+	if _, err := tx.ExecContext(ctx,
+		`SELECT pg_advisory_xact_lock_shared(hashtextextended($2::text || repository_id::text, 0))
+		 FROM docker_manifests WHERE id = $1::uuid`, id, dockerRepoLockKey("")); err != nil {
+		return fmt.Errorf("lock docker repository: %w", err)
+	}
+
+	return nil
+}
+
 // restoreDockerRow un-stamps one docker row (and, for a manifest, the tags that
 // were trashed with it).
 func restoreDockerRow(ctx context.Context, tx *sql.Tx, spec *dockerSpec, id string) error {
