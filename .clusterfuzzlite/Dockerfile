@@ -5,7 +5,7 @@
 # ClusterFuzzLite build image. Pinned by digest; Dependabot (docker ecosystem,
 # directory /.clusterfuzzlite) bumps it. It ships the Go toolchain the fuzz
 # targets are built with (go.mod needs 1.27.x).
-FROM gcr.io/oss-fuzz-base/base-builder-go:v1@sha256:01d80d3d1362fff08eae215139e7ffc5e4d8b161bab934d78fb383fee339c192
+FROM gcr.io/oss-fuzz-base/base-builder-go:v1@sha256:b8d4d29e013b4ca958062f8c7e3d9ae42112a3188e80b32edf6ee71384cef5b4
 
 # Modules in a layer of their own: it is rebuilt only when go.mod or go.sum
 # change, not on every source change of a local `docker build`.
