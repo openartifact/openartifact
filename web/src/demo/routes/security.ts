@@ -152,8 +152,18 @@ function versionHeads(files: DemoFile[]): DemoFile[] {
   return files.filter((f) => !seen.has(`${f.repository}/${f.name}/${f.version}`) && !!seen.add(`${f.repository}/${f.name}/${f.version}`))
 }
 
-function listVulnScans({ state }: DemoRequest, repo: DemoRepository): Ok<GetApiV1RepositoriesByNameVulnScansResponses> {
-  return { scans: versionHeads(repoFiles(state, repo)).map((f) => vulnScan(state, repo, f, false)) }
+function listVulnScans({ state, query }: DemoRequest, repo: DemoRepository): Ok<GetApiV1RepositoriesByNameVulnScansResponses> {
+  const ids = query.getAll('artifact_id')
+  const files = versionHeads(repoFiles(state, repo)).filter((f) => ids.length === 0 || ids.includes(f.id))
+  const page = Math.max(Number(query.get('page')) || 1, 1)
+  const perPage = Math.min(Math.max(Number(query.get('per_page')) || 50, 1), 100)
+  return {
+    scans: files.slice((page - 1) * perPage, page * perPage).map((f) => vulnScan(state, repo, f, false)),
+    page,
+    per_page: perPage,
+    total: files.length,
+    has_more: page * perPage < files.length,
+  }
 }
 
 function getVulnScan({ state, params }: DemoRequest, repo: DemoRepository): Ok<GetApiV1RepositoriesByNameVulnScansByIdResponses> | Response {

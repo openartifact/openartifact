@@ -63,9 +63,28 @@ export async function listVulnScanners(repo: string): Promise<VulnScannerStatus[
  */
 export type VulnScan = VulnScanResult
 
-export async function listVulnScans(repo: string): Promise<VulnScan[]> {
-  const res = await request<{ scans?: VulnScan[] }>(`${repoBase(repo)}/vuln/scans`)
-  return res.scans ?? []
+/** Reads every page of a scan list; the server clamps `per_page` to 100. */
+async function allScans<T>(path: string, params: Array<[string, string]> = []): Promise<T[]> {
+  const scans: T[] = []
+  for (let page = 1; ; page++) {
+    const query = new URLSearchParams([...params, ['per_page', '100'], ['page', String(page)]])
+    const res = await request<{ scans?: T[]; has_more?: boolean }>(`${path}?${query}`)
+    scans.push(...(res.scans ?? []))
+    if (!res.has_more || !res.scans?.length) return scans
+  }
+}
+
+/** Artifact ids per request: a digest takes about 90 characters of the URL. */
+const ARTIFACTS_PER_REQUEST = 50
+
+/** The repository's scans, or only those of `artifactIds`, without their findings (see {@link getVulnScan}). */
+export async function listVulnScans(repo: string, artifactIds?: readonly string[]): Promise<VulnScan[]> {
+  const path = `${repoBase(repo)}/vuln/scans`
+  if (!artifactIds) return allScans<VulnScan>(path)
+  const chunks: string[][] = []
+  for (let i = 0; i < artifactIds.length; i += ARTIFACTS_PER_REQUEST) chunks.push(artifactIds.slice(i, i + ARTIFACTS_PER_REQUEST))
+  const lists = await Promise.all(chunks.map((ids) => allScans<VulnScan>(path, ids.map((id) => ['artifact_id', id]))))
+  return lists.flat()
 }
 
 export type VulnSeverity = 'critical' | 'high' | 'medium' | 'low'
@@ -174,17 +193,8 @@ export function getVulnGate(repo: string, scanId: string, criteria: GateCriteria
 export type LicenseScan = LicenseScanResult
 export type { LicensePolicyViolation, LicenseScanRunResult }
 
-export async function listLicenseScans(repo: string): Promise<LicenseScan[]> {
-  // The server clamps per_page to 100, so walk the pages instead of truncating.
-  const scans: LicenseScan[] = []
-  for (let page = 1; ; page++) {
-    const res = await request<{ scans?: LicenseScan[]; has_more?: boolean }>(
-      `${repoBase(repo)}/license/scans?per_page=100&page=${page}`,
-    )
-    scans.push(...(res.scans ?? []))
-    if (!res.has_more || !res.scans?.length) break
-  }
-  return scans
+export function listLicenseScans(repo: string): Promise<LicenseScan[]> {
+  return allScans<LicenseScan>(`${repoBase(repo)}/license/scans`)
 }
 
 /** Licenses are derived server-side from the stored package file and the artifact's license properties. */

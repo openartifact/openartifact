@@ -937,9 +937,54 @@ func (p *VulnStore) ListVulnScanResults(ctx context.Context, repoID string, vuln
 		query += ` AND vr.vuln_count > 0`
 	}
 
-	query += ` ORDER BY sj.created_at DESC`
+	return p.queryVulnResults(ctx, query+` ORDER BY sj.created_at DESC`, repoID)
+}
 
-	rows, err := p.db.QueryContext(ctx, query, repoID)
+// ListVulnScanResultsPage lists one page of a repository's vulnerability scan
+// results, newest first, with the number of results params select.
+func (p *VulnStore) ListVulnScanResultsPage(
+	ctx context.Context, params models.VulnScanResultParams,
+) ([]*models.VulnScanResult, int, error) {
+	from := `
+		FROM vuln_results vr
+		JOIN scan_jobs sj ON sj.id = vr.scan_job_id
+		JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
+		WHERE sj.scan_type = 'vuln' AND ref.repository_id = $1`
+	args := []any{params.RepositoryID}
+
+	if len(params.ArtifactIDs) > 0 {
+		args = append(args, params.ArtifactIDs)
+		from += ` AND ref.artifact_path = ANY($2::text[])`
+	}
+
+	if params.VulnerableOnly {
+		from += ` AND vr.vuln_count > 0`
+	}
+
+	var total int
+	if err := p.db.QueryRowContext(ctx, `SELECT count(*)`+from, args...).Scan(&total); err != nil {
+		return nil, 0, fmt.Errorf("failed to count vuln scan results: %w", err)
+	}
+
+	columns := vulnResultSummaryColumns
+	if params.WithFindings {
+		columns = vulnResultColumns
+	}
+
+	n := len(args)
+	query := `SELECT ` + columns + from +
+		fmt.Sprintf(` ORDER BY sj.created_at DESC, vr.id LIMIT $%d OFFSET $%d`, n+1, n+2)
+
+	results, err := p.queryVulnResults(ctx, query, append(args, params.Limit, params.Offset)...)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return results, total, nil
+}
+
+func (p *VulnStore) queryVulnResults(ctx context.Context, query string, args ...any) ([]*models.VulnScanResult, error) {
+	rows, err := p.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list vuln scan results: %w", err)
 	}

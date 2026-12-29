@@ -158,7 +158,7 @@ async function load(): Promise<void> {
   try {
     // A docker image is scanned from its SBOM under its manifest digest, not under the file id.
     const ids = new Set([...entry.files.map((f) => f.id), ...ctx.imageDigests.value])
-    const listed = (await listVulnScans(ctx.repoName.value)).filter((s) => ids.has(s.artifact_id))
+    const listed = await listVulnScans(ctx.repoName.value, [...ids])
     const [full, vex] = await Promise.all([
       Promise.all(listed.map((s) => getVulnScan(ctx.repoName.value, s.id))),
       Promise.all(listed.map((s) => listVexStatements(ctx.repoName.value, s.artifact_id))),

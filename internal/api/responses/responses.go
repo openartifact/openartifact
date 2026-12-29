@@ -490,15 +490,16 @@ type ProjectUsageResponse struct {
 
 // VulnScanResultResponse represents a vulnerability scan result.
 type VulnScanResultResponse struct {
-	ID              string  `json:"id"`
-	RepositoryID    string  `json:"repo_id"`
-	ArtifactID      string  `json:"artifact_id"`
-	PackageName     string  `json:"package_name"`
-	PackageVersion  string  `json:"package_version"`
-	Ecosystem       string  `json:"ecosystem"`
-	Scanner         string  `json:"scanner"`
-	ScanStatus      string  `json:"scan_status"`
-	Vulnerabilities any     `json:"vulnerabilities"`
+	ID             string `json:"id"`
+	RepositoryID   string `json:"repo_id"`
+	ArtifactID     string `json:"artifact_id"`
+	PackageName    string `json:"package_name"`
+	PackageVersion string `json:"package_version"`
+	Ecosystem      string `json:"ecosystem"`
+	Scanner        string `json:"scanner"`
+	ScanStatus     string `json:"scan_status"`
+	// Vulnerabilities is left out of a list that was not asked for the findings.
+	Vulnerabilities any     `json:"vulnerabilities,omitempty"`
 	VulnCount       int     `json:"vuln_count"`
 	CriticalCount   int     `json:"critical_count"`
 	HighCount       int     `json:"high_count"`
