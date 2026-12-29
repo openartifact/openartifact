@@ -60,8 +60,13 @@ func Middleware(explicit, fallback string, trusted func(*http.Request) bool) fun
 // configured BASE_URL, "" when the operator did not set one. When the origin is
 // derived from the request the response is marked as varying on the headers it
 // came from, so a shared cache never serves it to another origin; call Resolve
-// before the response headers are written.
+// before the response headers are written. On a host mapped to a docker
+// repository (DockerHostMiddleware) it is that host, also with BASE_URL set.
 func Resolve(w http.ResponseWriter, r *http.Request, explicit string) string {
+	if h, ok := r.Context().Value(dockerHostKey{}).(dockerHost); ok {
+		return h.origin
+	}
+
 	if explicit = strings.TrimRight(explicit, "/"); explicit != "" {
 		return explicit
 	}

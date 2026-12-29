@@ -32,6 +32,7 @@ import (
 	"github.com/openartifact/openartifact/internal/ocimanifest"
 	"github.com/openartifact/openartifact/internal/ocipath"
 	"github.com/openartifact/openartifact/internal/presign"
+	"github.com/openartifact/openartifact/internal/publicurl"
 	"github.com/openartifact/openartifact/internal/quarantine"
 	"github.com/openartifact/openartifact/internal/quota"
 	"github.com/openartifact/openartifact/internal/repotype"
@@ -640,7 +641,7 @@ func (h *HTTPHandler) handlePutManifest(w http.ResponseWriter, r *http.Request) 
 		}),
 	)
 
-	w.Header().Set("Location", "/v2/"+name+"/manifests/"+digest)
+	w.Header().Set("Location", "/v2/"+publicurl.ClientName(r.Context(), name)+"/manifests/"+digest)
 	w.Header().Set("Docker-Content-Digest", digest)
 	w.Header().Set("Content-Length", "0")
 	w.WriteHeader(http.StatusCreated)
@@ -1326,7 +1327,7 @@ func (h *HTTPHandler) handleInitiateBlobUpload(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	w.Header().Set("Location", fmt.Sprintf("/v2/%s/blobs/uploads/%s", name, uploadUUID))
+	w.Header().Set("Location", fmt.Sprintf("/v2/%s/blobs/uploads/%s", publicurl.ClientName(r.Context(), name), uploadUUID))
 	w.Header().Set("Range", "0-0")
 	w.Header().Set("Docker-Upload-Uuid", uploadUUID)
 	w.WriteHeader(http.StatusAccepted)
@@ -1383,7 +1384,7 @@ func (h *HTTPHandler) tryMountBlob(w http.ResponseWriter, r *http.Request, repo 
 		}
 	}
 
-	w.Header().Set("Location", fmt.Sprintf("/v2/%s/blobs/%s", name, digest))
+	w.Header().Set("Location", fmt.Sprintf("/v2/%s/blobs/%s", publicurl.ClientName(r.Context(), name), digest))
 	w.Header().Set("Docker-Content-Digest", digest)
 	w.Header().Set("Content-Length", "0")
 	w.WriteHeader(http.StatusCreated)
@@ -1669,7 +1670,7 @@ func (h *HTTPHandler) handleGetUploadStatus(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	w.Header().Set("Location", fmt.Sprintf("/v2/%s/blobs/uploads/%s", name, uploadUUID))
+	w.Header().Set("Location", fmt.Sprintf("/v2/%s/blobs/uploads/%s", publicurl.ClientName(r.Context(), name), uploadUUID))
 	w.Header().Set("Range", uploadRange(upload.Offset))
 	w.Header().Set("Docker-Upload-Uuid", uploadUUID)
 	w.WriteHeader(http.StatusNoContent)
@@ -1793,7 +1794,7 @@ func (h *HTTPHandler) handleListTags(w http.ResponseWriter, r *http.Request) {
 		tags = tags[:n]
 
 		next := url.Values{"n": {strconv.Itoa(n)}, "last": {tags[n-1].Name}}
-		w.Header().Set("Link", fmt.Sprintf("</v2/%s/tags/list?%s>; rel=\"next\"", name, next.Encode()))
+		w.Header().Set("Link", fmt.Sprintf("</v2/%s/tags/list?%s>; rel=\"next\"", publicurl.ClientName(r.Context(), name), next.Encode()))
 	}
 
 	// A listing without a single tag is only a valid answer for an image the
@@ -1822,7 +1823,7 @@ func (h *HTTPHandler) handleListTags(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := map[string]any{
-		"name": name,
+		"name": publicurl.ClientName(r.Context(), name),
 		"tags": tagNames,
 	}
 
