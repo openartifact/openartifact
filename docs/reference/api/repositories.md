@@ -105,6 +105,7 @@ Create a new repository (admin only)
 | `min_age_hours` | integer | no | Proxy repositories only. A version the upstream published less than this many hours ago is hidden from the rendered metadata and its files are refused on download (403). Versions with an unknown publish time are not hidden. 0 disables the gate (default); max 87600. |
 | `name` | string | yes | Repository name (1-100 letters, digits, dots, hyphens or underscores; starts with a letter or digit) |
 | `negative_cache_ttl_seconds` | integer | no | - |
+| `npm_audit_upstream` | boolean | no | npm proxy repositories only (400 validation_failed otherwise when true). When true, npm audit of this repository, or of a group through it, is forwarded to the upstream registry while the server has no npm advisory data. Names of packages hosted on this server are not sent, nor are scoped names the repository's curation blocks. |
 | `presign_downloads` | boolean | no | Per-repository override of storage.presignDownloads: true always redirects eligible blob downloads to a presigned object-store URL, false always streams, null inherits the global setting. Metadata and manifests are never redirected. Nullable. |
 | `project` | string | no | Name of the owning project. Defaults to the built-in system project, whose membership grants nothing. Unknown project: 404. |
 | `public` | boolean | no | - |
@@ -2269,6 +2270,7 @@ Update repository configuration. Requires global admin, or the maintainer or own
 | `merge_proxy_versions` | boolean | no | Group repositories only, administrators only (403 otherwise). Absent leaves it unchanged. |
 | `min_age_hours` | integer | no | Proxy repositories only. A version the upstream published less than this many hours ago is hidden from the rendered metadata and its files are refused on download (403). Versions with an unknown publish time are not hidden. 0 disables the gate (default); max 87600. |
 | `negative_cache_ttl_seconds` | integer | no | - |
+| `npm_audit_upstream` | boolean | no | npm proxy repositories only (400 validation_failed otherwise when true). When true, npm audit of this repository, or of a group through it, is forwarded to the upstream registry while the server has no npm advisory data. Names of packages hosted on this server are not sent, nor are scoped names the repository's curation blocks. |
 | `presign_downloads` | boolean | no | Per-repository override of storage.presignDownloads: true always redirects eligible blob downloads to a presigned object-store URL, false always streams, null inherits the global setting. Metadata and manifests are never redirected. Omit to leave unchanged; send null to inherit. Nullable. |
 | `project` | string | no | Move the repository to the named project (global admin only; unknown project: 404). Access of the old and new project's members changes immediately. |
 | `public` | boolean | no | - |

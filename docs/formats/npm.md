@@ -115,7 +115,7 @@ Point clients at `HOST/repos/PROXY/` as shown in [Client setup](#client-setup). 
 - A verified tarball is immutable. A version that advertises no digest is accepted but cached for the repository TTL only.
 - Upstream credentials go only to the configured upstream host, never to another host a packument points at.
 - With the upstream down, cached tarballs are still served. A package never requested before answers `502`.
-- `npm publish`, `unpublish`, `deprecate` and `dist-tag` against a proxy answer `405` (`Allow: GET, HEAD`). Search, audit and login are not proxied.
+- `npm publish`, `unpublish`, `deprecate` and `dist-tag` against a proxy answer `405` (`Allow: GET, HEAD`). Search and login are not proxied; for audit see [npm audit](#npm-audit).
 
 ### Minimum age and curation
 
@@ -148,6 +148,33 @@ npm install lodash @babel/core
 ```
 
 A merge that left out a failed member is served with `Cache-Control: no-store` and no `ETag`.
+
+## npm audit
+
+`npm audit`, `npm audit --omit=dev` and `pnpm audit` (pnpm 11 and later) work with the OpenArtifact registry as the only one configured, on hosted, proxy and group repositories. They call `POST /repos/REPO/-/npm/v1/security/advisories/bulk`, which needs only `read` on the repository, so a read-only token is enough and a public repository answers anonymous callers. The request body is a JSON object of package names and installed versions, optionally gzip-encoded.
+
+The answer comes from the server's [OSV mirror](../security/findings.md): the same advisory data and matching as the findings and the availability check. Turn the mirror on with `osvMirror.enabled` and keep `npm` among its ecosystems ([configuration](../getting-started/configuration.md)). Withdrawn advisories are left out. Severities are reported as `low`, `moderate`, `high` or `critical`; a malicious package report without a rating is `critical`, any other unrated advisory is `info`.
+
+With no advisory data (the mirror is off, or has not finished its first npm import) the request fails with `503` and the audit command exits non-zero. It never reports a clean tree it did not check.
+
+### Forwarding to the upstream
+
+An npm proxy repository can set `npm_audit_upstream` to `true` (default `false`; the Policies row of its Settings tab, or `oa repo update <name> --npm-audit-upstream`). While the mirror has no npm data, an audit of that proxy is then answered by its upstream registry, with the repository's upstream credentials and forward proxy. Through a group, only members with the setting that the caller can read are asked. If an upstream does not answer, the audit fails with `502`.
+
+Forwarding sends package names and versions to the upstream, except:
+
+- names held by any hosted npm repository of this server, including ones in the trash;
+- scoped names that the proxy's [curation](#minimum-age-and-curation) blocks as a whole.
+
+The upstream is not asked about the names left out, so their advisories are missing from the answer, also for a public package that a hosted repository holds a copy of. When nothing is left to ask about, the audit fails with `503`.
+
+### Older clients
+
+pnpm 10 and earlier, and npm 6, call `/-/npm/v1/security/audits` and `/-/npm/v1/security/audits/quick`. These are not served; upgrade the client.
+
+### Limits
+
+A request is limited to 4 MiB as sent, 16 MiB decompressed, 10000 package names, 1000 versions of one name and 50000 versions in total (`413`).
 
 ## Limits and behaviour
 

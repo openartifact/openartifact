@@ -624,5 +624,14 @@
   "adm.dt.state.running": "Running",
   "adm.dt.state.done": "Done",
   "adm.dt.state.skipped": "Skipped",
-  "adm.dt.state.failed": "Failed"
+  "adm.dt.state.failed": "Failed",
+  "adm.dt.bundles": "Release bundles",
+  "adm.dt.bundlePush": "Push bundles when sealed",
+  "adm.dt.bundlePushHint": "Send a sealed bundle as one project named after the bundle. Independent of the automatic push of artifacts.",
+  "adm.dt.bundleLatest": "Mark the newest version as latest",
+  "adm.dt.bundleLatestHint": "Mark the project of the newest sealed version of a bundle as latest. Needs Dependency-Track 4.12 or later.",
+  "adm.dt.bundleParentName": "Parent project name",
+  "adm.dt.bundleParentVersion": "Parent project version",
+  "adm.dt.bundleTags": "Project tags",
+  "adm.dt.bundleTagsHint": "Comma-separated."
 }

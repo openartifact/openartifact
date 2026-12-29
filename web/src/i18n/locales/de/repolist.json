@@ -191,5 +191,6 @@
   "rl.ai.col.license": "Lizenz",
   "rl.ai.col.tags": "Tags",
   "rl.ai.col.updated": "Aktualisiert",
-  "rl.policies.skipMetadataOnly": "Befunde nur zu Metadaten übersprungen"
+  "rl.policies.skipMetadataOnly": "Befunde nur zu Metadaten übersprungen",
+  "rl.policies.npmAuditUpstream": "npm audit weitergeleitet"
 }

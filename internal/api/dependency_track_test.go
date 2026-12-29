@@ -207,7 +207,8 @@ func TestDependencyTrackGlobalSettingsNeverReturnTheKey(t *testing.T) {
 	expectJSONEq(
 		t,
 		`{"enabled":false,"base_url":"","api_key_set":false,"project_name":"","project_version":"","auto_push":false,"push_vex":false,`+
-			`"releases_only":false,"name_pattern":"","version_pattern":""}`,
+			`"releases_only":false,"name_pattern":"","version_pattern":"",`+
+			`"bundle_push":false,"bundle_latest":false,"bundle_parent_name":"","bundle_parent_version":"","bundle_tags":[]}`,
 		rw.Body.String(),
 	)
 

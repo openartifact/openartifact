@@ -602,6 +602,8 @@ const errRetainCachedFilesRaw = "retain_cached_files is only valid for raw proxy
 
 const errSkipMetadataOnlyProxy = "skip_metadata_only_findings is only valid for proxy repositories"
 
+const errNPMAuditUpstreamProxy = "npm_audit_upstream is only valid for npm proxy repositories"
+
 const errAllowFullUnpublishNPM = "allow_full_unpublish is only valid for hosted npm repositories"
 
 const errSignPackagesRPMOnly = "sign_packages is only valid for hosted rpm repositories"
@@ -910,6 +912,9 @@ type createRepositoryBody struct {
 	// SkipMetadataOnlyFindings (proxy only) records no vulnerability finding for a
 	// package version whose cache holds only metadata files.
 	SkipMetadataOnlyFindings bool `json:"skip_metadata_only_findings"`
+	// NPMAuditUpstream (npm proxy only) forwards "npm audit" to the upstream
+	// registry while the OSV mirror has no npm data.
+	NPMAuditUpstream bool `json:"npm_audit_upstream"`
 	// UpstreamProxyMode (proxy only, administrators only) is how upstream
 	// requests reach the network: inherit (default), direct, proxy or custom.
 	// The URL, username and password name the custom forward proxy.
@@ -1063,6 +1068,11 @@ func (h *RepositoriesHandler) createRepository(
 		return
 	}
 
+	if body.NPMAuditUpstream && !forwardsNPMAudit(repoType, body.Format) {
+		writeError(w, http.StatusBadRequest, "validation_failed", errNPMAuditUpstreamProxy)
+		return
+	}
+
 	proxyIn := upstreamProxyInput{
 		mode: nonEmptyString(body.UpstreamProxyMode), url: nonEmptyString(body.UpstreamProxyURL),
 		username: nonEmptyString(body.UpstreamProxyUsername), password: nonEmptyString(body.UpstreamProxyPassword),
@@ -1113,6 +1123,7 @@ func (h *RepositoriesHandler) createRepository(
 		CacheMaxAgeDays:          body.CacheMaxAgeDays,
 		CacheMaxIdleDays:         body.CacheMaxIdleDays,
 		SkipMetadataOnlyFindings: body.SkipMetadataOnlyFindings,
+		NPMAuditUpstream:         body.NPMAuditUpstream,
 	}
 
 	hasURLs := len(body.UpstreamURLs) > 0
@@ -1366,6 +1377,8 @@ type updateRepositoryBody struct {
 	// SkipMetadataOnlyFindings (proxy only): no finding for a version cached as
 	// metadata only.
 	SkipMetadataOnlyFindings *bool `json:"skip_metadata_only_findings"`
+	// NPMAuditUpstream: npm proxy only.
+	NPMAuditUpstream *bool `json:"npm_audit_upstream"`
 	// UpstreamProxyMode, UpstreamProxyURL, UpstreamProxyUsername and
 	// UpstreamProxyPassword (proxy only, administrators only): see
 	// createRepositoryBody.
@@ -1424,6 +1437,7 @@ func (b *updateRepositoryBody) changedFields() []string {
 		{"cache max age", b.CacheMaxAgeDays.Set},
 		{"cache max idle", b.CacheMaxIdleDays.Set},
 		{"skip metadata-only findings", b.SkipMetadataOnlyFindings != nil},
+		{"npm audit forwarding", b.NPMAuditUpstream != nil},
 	} {
 		if f.set {
 			out = append(out, f.name)
@@ -1590,6 +1604,15 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 
 		rematchFindings = *body.SkipMetadataOnlyFindings != repo.SkipMetadataOnlyFindings
 		repo.SkipMetadataOnlyFindings = *body.SkipMetadataOnlyFindings
+	}
+
+	if body.NPMAuditUpstream != nil {
+		if *body.NPMAuditUpstream && !forwardsNPMAudit(repo.RepoType, repo.Format) {
+			writeError(w, http.StatusBadRequest, "validation_failed", errNPMAuditUpstreamProxy)
+			return
+		}
+
+		repo.NPMAuditUpstream = *body.NPMAuditUpstream
 	}
 
 	touchesUpstream := body.UpstreamURL != nil || body.UpstreamURLs != nil ||
@@ -2449,6 +2472,7 @@ func RepositoryToResponse(r *models.Repository) responses.RepositoryResponse {
 		CacheMaxAgeDays:          r.CacheMaxAgeDays,
 		CacheMaxIdleDays:         r.CacheMaxIdleDays,
 		SkipMetadataOnlyFindings: r.SkipMetadataOnlyFindings,
+		NPMAuditUpstream:         r.NPMAuditUpstream,
 		Federated:                r.Federated,
 		DeployTarget:             r.DeployTarget,
 	}
@@ -2550,6 +2574,11 @@ func parseIntClamp(s string, defaultVal, minVal, maxVal int) int { //nolint:unpa
 // retain its cached files: only raw proxy repositories can.
 func retainsCachedFiles(repoType, format string) bool {
 	return repoType == repotype.Proxy && format == "raw"
+}
+
+// forwardsNPMAudit reports whether a repository can take npm_audit_upstream.
+func forwardsNPMAudit(repoType, format string) bool {
+	return repoType == repotype.Proxy && format == "npm"
 }
 
 // allowsFullUnpublish reports whether a repository of repoType and format may

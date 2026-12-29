@@ -624,5 +624,14 @@
   "adm.dt.state.running": "Läuft",
   "adm.dt.state.done": "Fertig",
   "adm.dt.state.skipped": "Übersprungen",
-  "adm.dt.state.failed": "Fehlgeschlagen"
+  "adm.dt.state.failed": "Fehlgeschlagen",
+  "adm.dt.bundles": "Release-Bundles",
+  "adm.dt.bundlePush": "Bundles beim Versiegeln übertragen",
+  "adm.dt.bundlePushHint": "Ein versiegeltes Bundle als ein Projekt mit dem Namen des Bundles senden. Unabhängig von der automatischen Übertragung der Artefakte.",
+  "adm.dt.bundleLatest": "Neueste Version als aktuell markieren",
+  "adm.dt.bundleLatestHint": "Das Projekt der zuletzt versiegelten Version eines Bundles als aktuell markieren. Erfordert Dependency-Track 4.12 oder neuer.",
+  "adm.dt.bundleParentName": "Name des übergeordneten Projekts",
+  "adm.dt.bundleParentVersion": "Version des übergeordneten Projekts",
+  "adm.dt.bundleTags": "Projekt-Tags",
+  "adm.dt.bundleTagsHint": "Durch Kommas getrennt."
 }

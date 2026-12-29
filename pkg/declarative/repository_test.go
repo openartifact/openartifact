@@ -263,6 +263,7 @@ func TestRepositoryList(t *testing.T) {
 				"trash_retention_days":        nil,
 				"immutable_releases":          false,
 				"skip_metadata_only_findings": false,
+				"npm_audit_upstream":          false,
 				"upstream_url":                "https://registry.npmjs.org",
 				"upstream_username":           "bot",
 				"upstream_proxy_mode":         "inherit",
@@ -300,6 +301,7 @@ func TestRepositoryList(t *testing.T) {
 				"trash_retention_days":        nil,
 				"immutable_releases":          false,
 				"skip_metadata_only_findings": false,
+				"npm_audit_upstream":          false,
 				"upstream_url":                "https://registry.npmjs.org",
 				"upstream_username":           "",
 				"upstream_proxy_mode":         "custom",
@@ -1060,6 +1062,18 @@ func TestRepositoryValidate(t *testing.T) {
 					"retain_cached_files": true,
 				},
 			},
+		},
+		{
+			name:    "npm_audit_upstream on a hosted npm repository",
+			obj:     &Object{Name: "r", Spec: map[string]any{"format": "npm", "npm_audit_upstream": true}},
+			wantErr: "npm_audit_upstream is only valid for",
+		},
+		{
+			name: "npm_audit_upstream on a maven proxy",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "maven", "repo_type": "proxy", "upstream_url": "https://repo1.maven.org/maven2", "npm_audit_upstream": true,
+			}},
+			wantErr: "npm_audit_upstream is only valid for npm proxy",
 		},
 		{
 			name: "cache retention on a proxy",

@@ -18,6 +18,7 @@ import (
 	"github.com/openartifact/openartifact/internal/importmeta"
 	"github.com/openartifact/openartifact/internal/license"
 	"github.com/openartifact/openartifact/internal/middleware"
+	"github.com/openartifact/openartifact/internal/npmaudit"
 	"github.com/openartifact/openartifact/internal/repodispatch"
 	"github.com/openartifact/openartifact/internal/search"
 	"github.com/openartifact/openartifact/internal/secrets"
@@ -273,6 +274,13 @@ func (a *app) registerFormatRoutes() error {
 		WithGroupMetadata(a.store.blobs, w.groupMeta).
 		WithGroupMetadataWait(a.cfg.Workers.GroupMetadataWaitTimeout).WithApkKeys(w.apkKeys).WithNixKeys(w.nixKeys)
 
+	var mirror npmaudit.Mirror
+	if a.cfg.OSVMirror.Enabled {
+		mirror = vuln.NewMirror(a.db)
+	}
+
+	repoDispatch.WithNPMAudit(npmaudit.New(a.log, a.db, mirror, w.proxySvc))
+
 	if err := a.mountFormats(repoDispatch); err != nil {
 		return a.fail("failed to mount the format handlers", err)
 	}
@@ -351,15 +359,6 @@ func (a *app) registerRepositoryRoutes() {
 		WithLicenseFiles(db, a.store.blobs)
 	copyMove.RegisterAuthed(authedAPI)
 	a.setMCPCopyMover(copyMove)
-
-	api.NewBundlesHandler(db, log, evaluator).
-		WithGPGKeys(w.gpgKeys).
-		WithBundleSigners(a.cfg.GPG.BundleSigners).
-		WithPublisher(w.webhook).
-		WithWorkers(w.metadata).
-		WithLicenseFiles(db, a.store.blobs).
-		WithProvenance(attestation.NewService(log, db, a.store.blobs)).
-		RegisterAuthed(authedAPI)
 }
 
 // registerSupplyChainRoutes registers SBOM, VEX and attestation routes.
@@ -382,12 +381,30 @@ func (a *app) registerSupplyChainRoutes() {
 	api.NewVEXSuggestionHandler(db, log, evaluator).RegisterAuthed(authedAPI)
 }
 
+// registerBundleRoutes registers promotion pipelines and release bundles; it
+// runs after the Dependency-Track pusher that bundles are pushed with exists.
+func (a *app) registerBundleRoutes() {
+	db, log, evaluator := a.db, a.log, a.web.evaluator
+	w := &a.workers
+
+	api.NewBundlesHandler(db, log, evaluator).
+		WithGPGKeys(w.gpgKeys).
+		WithBundleSigners(a.cfg.GPG.BundleSigners).
+		WithPublisher(w.webhook).
+		WithWorkers(w.metadata).
+		WithLicenseFiles(db, a.store.blobs).
+		WithProvenance(attestation.NewService(log, db, a.store.blobs)).
+		WithSupplyChain(db, a.store.blobs, a.feat.dtPusher).
+		RegisterAuthed(a.web.authed)
+}
+
 // registerDependencyTrack builds the Dependency-Track pusher
 // (buildDependencyTrack) and registers its API.
 func (a *app) registerDependencyTrack() {
 	a.buildDependencyTrack()
 
 	api.NewDependencyTrackHandler(a.db, a.log, a.web.evaluator, a.feat.dtPusher).RegisterAuthed(a.web.authed)
+	a.registerBundleRoutes()
 
 	// Every upload is also recorded as an audit event of its repository.
 	a.feat.dtPublisher = dtrack.NewUploadPublisher(middleware.NewUploadAuditPublisher(a.feat.uploadPublisher), a.feat.dtPusher)

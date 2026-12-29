@@ -24,6 +24,11 @@ interface DependencyTrackSettingsInput {
   releases_only: boolean
   name_pattern: string
   version_pattern: string
+  bundle_push: boolean
+  bundle_latest: boolean
+  bundle_parent_name: string
+  bundle_parent_version: string
+  bundle_tags: string[]
 }
 
 /** Override body: empty strings and `null` inherit the global value. */

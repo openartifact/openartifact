@@ -145,6 +145,8 @@ func newBundleCmd(a *app) *cobra.Command {
 		bundleSealCmd(a),
 		bundleShowCmd(a),
 		bundleCheckCmd(a),
+		bundleSBOMCmd(a),
+		bundleDTrackCmd(a),
 	)
 }
 

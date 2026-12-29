@@ -21,6 +21,7 @@ Administrators find **Bundles** in the main navigation (`/bundles`); the pages n
   - **Items**: path, source repository, format, SHA-256 and size.
   - **Promotions**: the promotion history with status, who, how many items and the notes.
   - **Security**: the vulnerability scan totals of the source repositories, linking to the filtered [security findings](../security/findings.md).
+  - **SBOM**: the [attached SBOM](#attached-sbom) (attach, replace and remove on a draft, download) and the last [push to Dependency-Track](../security/dependency-track.md#release-bundles) with a *Push now* button.
   - **Verification**: the signing key, who sealed and archived the bundle and when, and the downloads of the manifest and, for a signed bundle, the signature.
 - **Draft**: *Add items* searches the stored files you can read (by name, or `sha256:<digest>`) and adds the ticked ones; removing an item can be undone from the notification. The primary action is *Seal and sign*: it needs at least one item and offers the registered GPG keys (the globally active one is preselected; *Do not sign* seals without a signature, which cannot be added later). Sealing cannot be undone.
 - **Sealed**: the primary action is *Promote to* the next stage. The drawer shows the open findings of the source repositories (they do not block the promotion), the target stage, the target repository (a stage bound to a repository fixes it), notes, and *Replace conflicting content (force)*, which sends `?force=true` (see [Promoting a bundle](#promoting-a-bundle)). Once there is no next stage, or the bundle has no pipeline, *Archive* takes its place; until then it is in the **More** menu.
@@ -98,6 +99,26 @@ gpg --verify manifest.json.asc manifest.json
 ```
 
 The bundle's `gpg_key_id` is the signer's fingerprint (it stays meaningful after the key is deleted) and `gpg_signature` the armored signature. `GET /api/v1/bundles/signing-keys` lists the keys the caller may use (the web seal dialog offers exactly these): every stored key for an administrator, only the keys granted through `gpg.bundleSigners` for anyone else, never the `gpg.keyPath` key. A key the caller may not use, the `gpg.keyPath` key and (for non-administrators) an unknown key all answer `403` with the error code `signer_forbidden`; an administrator naming an unknown key gets `400 validation_failed`. Either way the bundle stays a draft. The seal fails with `409` if an item changed while the manifest was being signed.
+
+### Attached SBOM
+
+A draft can carry one CycloneDX JSON document (spec version 1.2 to 1.6, at most 32 MiB) that describes the release as a whole. Only its structure is checked, not the schema.
+
+```sh
+oa bundle sbom attach shop 2.4.0 bom.cdx.json
+curl -X PUT HOST/api/v1/bundles/shop/2.4.0/bom -H "Authorization: Bearer <TOKEN>" \
+  -H 'Content-Type: application/vnd.cyclonedx+json' --data-binary @bom.cdx.json
+```
+
+| Method and path | Purpose |
+|---|---|
+| `GET /api/v1/bundles/{name}/{version}/bom` | The document, unchanged. Needs `read` on every source repository. |
+| `PUT /api/v1/bundles/{name}/{version}/bom` | Attach or replace it (draft only; owner or administrator). |
+| `DELETE /api/v1/bundles/{name}/{version}/bom` | Remove it (draft only; owner or administrator). |
+| `GET /api/v1/bundles/{name}/{version}/dependency-track` | The last [push to Dependency-Track](../security/dependency-track.md#release-bundles). |
+| `POST /api/v1/bundles/{name}/{version}/dependency-track/push` | Push a sealed bundle (owner or administrator, with `read` on every source repository). |
+
+The document is frozen when the bundle is sealed. The bundle's `bom` field gives its `sha256`, and the manifest of the bundle carries it as `bom_sha256`, so a signature covers it. Attaching, removing and requesting a push are audit events (`bundle.bom_attached`, `bundle.bom_removed`, `bundle.dependency_track_push`). Backups and the recovery journal include the document. It does not count against a quota.
 
 ## Permissions
 

@@ -543,6 +543,7 @@ oa repo update <name> [flags]
 | `--immutable-releases` | none | Block deleting or overwriting released versions (--immutable-releases=false to allow) |
 | `--login-challenge` | none | Group repositories: answer anonymous requests for missing files with 401 when they cannot read every member (--login-challenge=false restores 404) |
 | `--merge-proxy-versions` | none | Group repositories, administrators only: merge proxy members' versions of names a hosted member holds (--merge-proxy-versions=false restores hosted-wins) |
+| `--npm-audit-upstream` | none | npm proxy repositories: forward npm audit to the upstream while the server has no npm advisory data (--npm-audit-upstream=false to stop) |
 | `--public` | none | Public (--public=false to make private) |
 | `--sign-packages` | none | Hosted rpm repositories: sign uploaded RPMs with the active GPG key (--sign-packages=false to stop) |
 | `--trash-retention-days` | `string` | Days deleted items stay in the trash (0 = delete immediately, default = server setting) |
@@ -1640,6 +1641,58 @@ oa bundle create <name> <version> [flags]
 |---|---|---|
 | `--description` | `string` | Bundle description |
 | `--pipeline` | `string` | Promotion pipeline, by name (needed to promote the bundle later) |
+
+#### `oa bundle dtrack`
+
+Push bundles to Dependency-Track.
+
+#### `oa bundle dtrack push`
+
+Push a sealed bundle to Dependency-Track.
+
+```text
+oa bundle dtrack push <name> <version> [flags]
+```
+
+#### `oa bundle dtrack status`
+
+Show the last push of a bundle to Dependency-Track.
+
+```text
+oa bundle dtrack status <name> <version> [flags]
+```
+
+#### `oa bundle sbom`
+
+Manage the CycloneDX BOM of a bundle.
+
+#### `oa bundle sbom attach`
+
+Attach a CycloneDX JSON BOM to a draft bundle (- reads stdin).
+
+```text
+oa bundle sbom attach <name> <version> <file> [flags]
+```
+
+#### `oa bundle sbom get`
+
+Download the BOM attached to a bundle.
+
+```text
+oa bundle sbom get <name> <version> [flags]
+```
+
+| Flag | Value | Description |
+|---|---|---|
+| `-o`, `--output` | `string` | Write to this file instead of stdout |
+
+#### `oa bundle sbom remove`
+
+Remove the BOM of a draft bundle.
+
+```text
+oa bundle sbom remove <name> <version> [flags]
+```
 
 #### `oa bundle seal`
 

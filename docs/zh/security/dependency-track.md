@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: a93a4dde46a2db9fb8dea7971975de483529dbc0c4da7741f18245a88cf8c3ec -->
+<!-- English source sha256: 82a480ce8b7c0ab0cc702430f9643c8a14d8693074730288f79111de988d2725 -->
 
 # Dependency-Track
 
@@ -125,6 +125,25 @@ DT 项目是 `project_name` + `project_version`,按制品从占位符 `{repo}`(�
 一个仓库可以覆盖其中任何一项(UI:Dependency-Track 设置中的*按仓库覆盖*;API:`PUT /api/v1/repositories/{name}/dependency-track`;`DELETE` 移除覆盖):它自己的 URL 和密钥(一个仓库可以喂给另一个 DT)、名称和版本模板,名称和版本匹配模式,以及 `auto_push` / `push_vex` / `releases_only` 的*继承*、开或关。匹配模式留空则继承全局值;要在某个仓库中匹配全部,请用 `*`。覆盖显式生效,且它的 `enabled` 标志胜出,所以一个仓库可以在全局集成关闭时选择加入,或在它开启时选择退出。空字符串和未设置的布尔值继承全局值。`GET` 返回覆盖和**生效**配置(绝不是密钥)。
 
 用 `{"artifact_id":"my-lib@1.2.3"}`(`oa dtrack push REPO --artifact-id my-lib@1.2.3`)调用 `POST /api/v1/repositories/{name}/dependency-track/push` 会立即推送一个制品。
+
+## 发布捆绑包
+
+[发布捆绑包](../repositories/release-bundles.md)可以作为**一个**项目推送:项目名是捆绑包名,版本是捆绑包版本。它与制品推送相互独立,因此在 `auto_push` 关闭时也能使用,并且只使用全局配置(按仓库覆盖不适用)。所有设置默认关闭:
+
+| 字段 | |
+|---|---|
+| `bundle_push` | 封存捆绑包时推送。关闭时仍可用 `POST …/dependency-track/push` |
+| `bundle_latest` | 把捆绑包**最近封存**版本的项目标记为 latest。之后重新推送旧版本不会夺走该标记 |
+| `bundle_parent_name`、`bundle_parent_version` | 在此项目下创建捆绑包项目,该项目必须已存在 |
+| `bundle_tags` | 捆绑包项目的标签(最多 20 个) |
+
+Dependency-Track 仅在推送**创建**项目时应用父项目和 latest 标记;重新推送已有版本不会改变它们。`bundle_latest` 和 `bundle_tags` 需要 Dependency-Track 4.12 或更高版本(旧服务器会忽略),修改已有项目的标签需要 `PORTFOLIO_MANAGEMENT`。
+
+**发送内容。** [附加到捆绑包](../repositories/release-bundles.md#附加的-sbom)的 CycloneDX 文档,原样发送。没有附加时,合并所有条目的 SBOM:每个 purl 一个组件,并保留每个条目的依赖。镜像需要附加的 SBOM(或 `dependencies` 属性),软件包需要其格式声明了依赖的文件(或该属性)。只要有条目两者皆无,就不发送任何内容,推送失败并指出该条目。多平台镜像使用附加到其索引上的 SBOM;索引没有时,合并其所有平台镜像的 SBOM(忽略证明 manifest 和未知平台)。如果只有部分平台有 SBOM,推送失败,并指出该镜像和缺少 SBOM 的平台。
+
+推送在后台运行:即使 Dependency-Track 不可用,封存也会成功,推送记录为 `failed`。不会自动重试;请用 `POST /api/v1/bundles/{name}/{version}/dependency-track/push` 或 `oa bundle dtrack push NAME VERSION` 再次推送。`GET /api/v1/bundles/{name}/{version}/dependency-track`、`oa bundle dtrack status NAME VERSION` 和捆绑包的 **SBOM** 标签页显示最近一次推送。
+
+捆绑包项目仅以捆绑包名命名,因此在 `bundle_push` 开启时,任何可以创建并封存捆绑包的人都能创建同名的 Dependency-Track 项目或为其添加版本。
 
 ## 失败
 

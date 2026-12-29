@@ -432,6 +432,8 @@
   "repos.trust.reverify": "Zweryfikuj ponownie istniejące atesty",
   "repos.settings.skipMetadataOnlyFindings": "Pomijaj wyniki tylko dla metadanych",
   "repos.settings.skipMetadataOnlyFindingsHint": "Dla wersji, którą proxy zapisało w pamięci podręcznej tylko jako .pom, bez pliku jar, nie jest rejestrowany wynik podatności. Wcześniej zapisane wyniki takich wersji są zamykane.",
+  "repos.settings.npmAuditUpstream": "Przekazuj npm audit do upstreamu",
+  "repos.settings.npmAuditUpstreamHint": "Dopóki ten serwer nie ma danych o podatnościach npm, wysyłaj nazwy i wersje pakietów z audytu do rejestru upstream. Nazwy pakietów hostowanych na tym serwerze nigdy nie są wysyłane.",
   "repos.proxy.title": "Nadrzędny serwer proxy (forward)",
   "repos.proxy.mode": "Nadrzędny serwer proxy (forward)",
   "repos.proxy.mode.inherit": "Dziedzicz ustawienie globalne",

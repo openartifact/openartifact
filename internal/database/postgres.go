@@ -231,7 +231,7 @@ const repoColumns = `id, name, format, description, COALESCE(public, false), COA
 	COALESCE(upstream_username, ''), COALESCE(upstream_password_enc,
 	''), COALESCE(cache_ttl_seconds, 3600), COALESCE(negative_cache_ttl_seconds, 60), COALESCE(max_stale_seconds, 604800),
 	min_age_hours, retain_cached_files, cache_max_age_days, cache_max_idle_days, skip_metadata_only_findings,
-	upstream_proxy_mode, upstream_proxy_url,
+	npm_audit_upstream, upstream_proxy_mode, upstream_proxy_url,
 	upstream_proxy_username, upstream_proxy_password_enc, curation_mode, COALESCE(blocked, false), project_id,
 	presign_downloads, trash_retention_days,
 	immutable_releases, merge_proxy_versions, login_challenge, sign_packages, honour_quay_expiry, federated, deleted_at,
@@ -260,6 +260,7 @@ func repoScanDest(r *models.Repository) []any {
 		&r.CacheMaxAgeDays,
 		&r.CacheMaxIdleDays,
 		&r.SkipMetadataOnlyFindings,
+		&r.NPMAuditUpstream,
 		&r.UpstreamProxyMode,
 		&r.UpstreamProxyURL,
 		&r.UpstreamProxyUsername,
@@ -341,6 +342,7 @@ var blobRefSpecs = []struct{ table, cond string }{ //nolint:gochecknoglobals // 
 	{"release_bundle_items", "sha256 = b.sha256"},
 	{"proxy_cache_entries", "blob_key = b.sha256"},
 	{"sbom_results", "blob_id = b.id"},
+	{"release_bundle_boms", "blob_id = b.id"},
 	// Generated metadata (maven-metadata.xml, Packages, ...) lives in the same
 	// content-addressed key space but has no blobs row; a blobs row created for
 	// byte-identical content must not let its object be deleted.

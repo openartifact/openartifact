@@ -422,6 +422,8 @@
   "repos.trust.reverify": "Verify existing attestations again",
   "repos.settings.skipMetadataOnlyFindings": "Skip metadata-only findings",
   "repos.settings.skipMetadataOnlyFindingsHint": "Record no vulnerability finding for a version the proxy cached only as a .pom, with no jar. Findings already recorded for such versions are closed.",
+  "repos.settings.npmAuditUpstream": "Forward npm audit to the upstream",
+  "repos.settings.npmAuditUpstreamHint": "While this server has no npm advisory data, send the package names and versions of an audit to the upstream registry. Names of packages hosted on this server are never sent.",
   "repos.proxy.title": "Upstream forward proxy",
   "repos.proxy.mode": "Upstream forward proxy",
   "repos.proxy.mode.inherit": "Inherit global setting",

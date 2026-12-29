@@ -58,22 +58,23 @@ func newCIAPI(c *Client) *ciAPI { return &ciAPI{t: &importTarget{c: c}} }
 // call sends in (nil: no body) as JSON and decodes a 2xx response into out
 // (nil: ignore it). Any other status is an error carrying the server's message.
 func (a *ciAPI) call(ctx context.Context, method, apiPath string, in, out any) error {
-	var (
-		body   io.Reader
-		length int64 = -1
-		hdr    http.Header
-	)
-
-	if in != nil {
-		data, err := json.Marshal(in)
-		if err != nil {
-			return err
-		}
-
-		body, length = bytes.NewReader(data), int64(len(data))
-		hdr = http.Header{"Content-Type": {"application/json"}}
+	if in == nil {
+		return a.send(ctx, method, apiPath, nil, -1, nil, out)
 	}
 
+	data, err := json.Marshal(in)
+	if err != nil {
+		return err
+	}
+
+	return a.send(ctx, method, apiPath, bytes.NewReader(data), int64(len(data)),
+		http.Header{"Content-Type": {"application/json"}}, out)
+}
+
+// send is call for a body that is already encoded, of length bytes.
+func (a *ciAPI) send(
+	ctx context.Context, method, apiPath string, body io.Reader, length int64, hdr http.Header, out any,
+) error {
 	resp, err := a.t.request(ctx, method, apiPath, body, length, hdr)
 	if err != nil {
 		return fmt.Errorf("%s %s: %w", method, apiPath, redactURLError(err))

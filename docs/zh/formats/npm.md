@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 6963b2b239cca640d24d2c02b6b0cdbe6ddce64b8f5a647fd0515f00a478de0d -->
+<!-- English source sha256: 40dad9082a367a259469bebf3eeb52776cb38f5e528ce323e62144a1bf4a7ed5 -->
 
 # npm
 
@@ -119,7 +119,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 - 校验通过的 tarball 不可变。未声明摘要的版本会被接受,但只按仓库 TTL 缓存。
 - 上游凭据只发送到配置的上游主机,绝不发送到 packument 指向的其他主机。
 - 上游不可用时,已缓存的 tarball 仍会提供。之前从未请求过的软件包返回 `502`。
-- 对代理执行 `npm publish`、`unpublish`、`deprecate` 和 `dist-tag` 返回 `405`(`Allow: GET, HEAD`)。搜索、审计和登录不做代理。
+- 对代理执行 `npm publish`、`unpublish`、`deprecate` 和 `dist-tag` 返回 `405`(`Allow: GET, HEAD`)。搜索和登录不做代理;审计见 [npm audit](#npm-audit)。
 
 ### 最小发布时长与策展
 
@@ -152,6 +152,33 @@ npm install lodash @babel/core
 ```
 
 如果合并时跳过了某个失败的成员,响应的 `Cache-Control: no-store`,且不带 `ETag`。
+
+## npm audit
+
+只配置 OpenArtifact 这一个 registry 时,`npm audit`、`npm audit --omit=dev` 和 `pnpm audit`(pnpm 11 及以上)在托管、代理和组合仓库上都可以使用。它们调用 `POST /repos/REPO/-/npm/v1/security/advisories/bulk`,只需要该仓库的 `read` 权限,因此只读令牌就够了,公开仓库也会应答匿名调用者。请求体是一个由软件包名到已安装版本的 JSON 对象,可以用 gzip 编码。
+
+应答来自服务器的 [OSV 镜像](../security/findings.md):与发现项和可用性检查使用同样的公告数据和匹配逻辑。用 `osvMirror.enabled` 打开镜像,并让 `npm` 保留在它的生态系统列表中([配置](../getting-started/configuration.md))。已撤回的公告不包含在内。严重级别报告为 `low`、`moderate`、`high` 或 `critical`;没有评级的恶意软件包报告为 `critical`,其他没有评级的公告为 `info`。
+
+没有公告数据时(镜像关闭,或尚未完成首次 npm 导入),请求返回 `503`,审计命令以非零状态退出。它绝不会把没有检查过的依赖树报告为干净。
+
+### 转发到上游
+
+npm 代理仓库可以把 `npm_audit_upstream` 设为 `true`(默认 `false`;在其设置页的 Policies 行,或用 `oa repo update <name> --npm-audit-upstream`)。在镜像没有 npm 数据期间,对该代理的审计由它的上游 registry 应答,使用仓库的上游凭据和转发代理。通过组合仓库时,只询问调用者可读且开启了该设置的成员。任一上游没有应答时,审计返回 `502`。
+
+转发会把软件包名和版本发送到上游,但以下名称除外:
+
+- 本服务器任一托管 npm 仓库(包括回收站中的)持有的名称;
+- 代理的[策展](#最小发布时长与策展)整体阻止的带作用域名称。
+
+被排除的名称不会询问上游,因此应答中缺少它们的公告,即使是被某个托管仓库保存了副本的公开软件包也一样。如果没有任何可询问的名称,审计返回 `503`。
+
+### 旧版客户端
+
+pnpm 10 及更早版本和 npm 6 调用 `/-/npm/v1/security/audits` 和 `/-/npm/v1/security/audits/quick`。服务器不提供这两个接口;请升级客户端。
+
+### 限制
+
+请求最大为发送大小 4 MiB、解压后 16 MiB、10000 个软件包名、每个名称 1000 个版本、总计 50000 个版本(`413`)。
 
 ## 限制与行为
 

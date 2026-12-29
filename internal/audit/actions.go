@@ -88,6 +88,13 @@ const (
 	// ActionBundleCheckReported records a required external check reported
 	// against a release bundle.
 	ActionBundleCheckReported = "bundle.check_reported"
+	// ActionBundleBOMAttached and ActionBundleBOMRemoved record the CycloneDX
+	// document of a draft release bundle.
+	ActionBundleBOMAttached = "bundle.bom_attached"
+	ActionBundleBOMRemoved  = "bundle.bom_removed"
+	// ActionBundleDependencyTrackPush records a requested push of a bundle to
+	// Dependency-Track.
+	ActionBundleDependencyTrackPush = "bundle.dependency_track_push"
 
 	// HTTP audit: the middleware logs method:path for generic request auditing.
 
@@ -206,6 +213,7 @@ var KnownActions = []string{
 	ActionScanVulnDetected, ActionScanVulnResolved,
 
 	ActionBundleCreated, ActionBundleSealed, ActionBundleArchived, ActionBundlePromoted, ActionBundleCheckReported,
+	ActionBundleBOMAttached, ActionBundleBOMRemoved, ActionBundleDependencyTrackPush,
 
 	ActionHTTPRequest,
 
