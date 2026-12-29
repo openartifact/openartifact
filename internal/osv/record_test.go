@@ -96,8 +96,8 @@ func TestEcosystemFormats(t *testing.T) {
 		}
 	}
 
-	if Supported("Debian:11") || Supported("Alpine") {
-		t.Fatal("distro ecosystems must not be supported by the local mirror")
+	if Supported("Debian:11") || Supported("Alpine:v3.20") {
+		t.Fatal("only whole ecosystems the mirror can match are supported")
 	}
 }
 

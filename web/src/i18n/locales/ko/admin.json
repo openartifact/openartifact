@@ -218,6 +218,7 @@
   "adm.permissions.field.assignTo": "할당 대상",
   "adm.permissions.field.principal": "주체",
   "adm.permissions.field.regexHint": "값 전체와 일치해야 하는 정규식이므로 \"dev\"는 \"devops\"와 일치하지 않습니다. 필수이며, \"*\"만 입력하면 모든 항목과 일치합니다.",
+  "adm.permissions.securityReadHint": "security_read는 발견 항목, 스캔 결과, SBOM, VEX 문서에 대한 읽기 전용 액세스를 부여합니다. 경로 패턴이 \"*\" 또는 \".*\"일 때만 적용됩니다.",
   "adm.permissions.principalUser": "사용자",
   "adm.permissions.principalGroup": "그룹",
   "adm.permissions.noPrincipal": "아직 할당 안 함",

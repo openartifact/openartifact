@@ -48,7 +48,7 @@ const (
 	nixCacheInfoKey    = "nix-cache-info"
 	nixNarDir          = "nar/"
 	nixNarinfoMIME     = "text/x-nix-narinfo"
-	nixSidecarPrefix   = "nixnar\\"
+	nixSidecarPrefix   = models.ProxySidecarPrefix
 	nixSidecarMaxBytes = 256
 )
 

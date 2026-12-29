@@ -219,6 +219,7 @@
   "adm.permissions.field.assignTo": "Assegna a",
   "adm.permissions.field.principal": "Principal",
   "adm.permissions.field.regexHint": "Espressione regolare che deve corrispondere all'intero valore, quindi \"dev\" non corrisponde a \"devops\". Obbligatoria; \"*\" da solo corrisponde a tutto.",
+  "adm.permissions.securityReadHint": "security_read dà accesso in sola lettura a rilevamenti, risultati delle scansioni, SBOM e documenti VEX. Funziona solo con il pattern di percorso \"*\" o \".*\".",
   "adm.permissions.principalUser": "Utente",
   "adm.permissions.principalGroup": "Gruppo",
   "adm.permissions.noPrincipal": "Non assegnare ancora",

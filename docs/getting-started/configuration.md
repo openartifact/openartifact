@@ -475,6 +475,12 @@ A Quay API facade that lets the Konflux image-controller onboard components into
 | `OPENARTIFACT_QUAY_API_ENABLED` | `quayApi.enabled` | `false` | Mount the facade at `/quay/api/v1`. Needs `OPENARTIFACT_SECRET_KEY`: the server refuses to start without it |
 | `OPENARTIFACT_QUAY_API_ORGANIZATIONS` | `quayApi.organizations` | empty | Comma-separated hosted docker repositories a Quay client may use as its organization. Empty allows every hosted docker repository. Each entry must be a plain repository name |
 
+### Docker registry (`docker`)
+
+| Environment variable | YAML key | Default | Meaning |
+|---|---|---|---|
+| `OPENARTIFACT_DOCKER_HOSTNAMES` | `docker.hostnames` | empty | Host names that serve a docker repository at their root, as `host=repository` pairs separated by commas (a map in YAML); they are merged over the YAML map. Host names are lower case without scheme, port or path, each listed once, and none is the host of `BASE_URL`: the server refuses to start otherwise. See [a repository on its own host name](../formats/docker.md#a-repository-on-its-own-host-name) |
+
 ### Blob deletion (`blobDeletion`)
 
 Bytes of deleted blobs are removed later by a sweeper; see [deferred blob deletion](../operations/storage.md#deferred-blob-deletion).

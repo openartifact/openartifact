@@ -326,6 +326,26 @@ func (s *Server) resolveRepo(ctx context.Context, name string) (*models.Reposito
 	return repo, nil
 }
 
+// securityRepo resolves a repository whose security results the caller may
+// read, like the REST endpoints: a global admin, or security_read on it. A
+// missing repository and a denied one yield the same error for a non-admin.
+func (s *Server) securityRepo(ctx context.Context, name string) (*models.Repository, error) {
+	if s.allowed(ctx, "", "manage") {
+		return s.resolveRepo(ctx, name)
+	}
+
+	repo, err := s.db.GetRepositoryByName(ctx, name)
+	if err != nil {
+		return nil, s.internalError("get repository", err, "repository", name)
+	}
+
+	if repo == nil || !s.allowed(ctx, repo.Name, oaauth.ActionSecurityRead) {
+		return nil, errAdminRequired
+	}
+
+	return repo, nil
+}
+
 // authorizeByID checks action on the repository with the given UUID.
 func (s *Server) authorizeByID(ctx context.Context, repoID, action string) error {
 	repo, err := s.db.GetRepositoryByID(ctx, repoID)

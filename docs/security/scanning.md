@@ -79,16 +79,29 @@ How a scan runs:
 
 ### Ecosystems and scanners
 
-`osv` accepts `cargo`, `composer`, `cran`, `deb`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rpm` and `rubygems`. `trivy` and `grype` support fewer:
+`osv` accepts `apk` (Alpine), `cargo`, `composer`, `cran`, `deb`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rpm` and `rubygems`. `trivy` and `grype` support fewer:
 
 | Scanner | Ecosystems |
 |---|---|
-| `trivy` | `cargo`, `composer`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rubygems`; `deb` and `rpm` for Debian, Ubuntu, RHEL and Amazon Linux releases |
-| `grype` | `cargo`, `composer`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rubygems`; `deb` and `rpm` once the distribution release is known |
+| `trivy` | `cargo`, `composer`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rubygems`; `deb` and `rpm` for Debian, Ubuntu, RHEL and Amazon Linux releases; `apk` for Alpine releases |
+| `grype` | `cargo`, `composer`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rubygems`; `deb` and `rpm` once the distribution release is known; `apk` for Alpine releases |
 
 See [Debian and RPM packages](#debian-and-rpm-packages) for how the release is found. Both scanners check the one package you name, not its dependencies.
 
 `osv` needs outbound HTTPS to `api.osv.dev` only, unless the [local OSV mirror](osv-mirror.md) is enabled and populated. The release image does not contain `trivy` or `grype`; see [scanner setup](scanner-setup.md). A scan that selects a scanner that is not installed, or has no database yet, is recorded as failed with a `scan_error` that tells you what to do.
+
+### Alpine packages
+
+Alpine publishes its advisories per release and per source package, so a scan of an `apk` package needs both, with every scanner:
+
+- **Release**: `3.2` to `3.25`. In a container image it is the `distro` qualifier of the Package URL (`distro=3.20.3`, `distro=alpine-3.20.3`). In a hosted or proxied `apk` repository it is the branch of the path (`v3.20` in `v3.20/main/x86_64`).
+- **Source package**: a subpackage such as `libssl3` has its advisories under `openssl`. It comes from the `upstream` or `origin` qualifier of an image (Trivy's source package statement is read too), from the package's metadata in a hosted repository, and from the cached `APKINDEX.tar.gz` of the directory in a proxy.
+
+Versions are compared as `apk` compares them, `-rN` revisions included.
+
+A package is not scanned, and never counted as clean, when its release is not known or not covered (`edge`, `latest-stable`, a newer release than the list above, a branch with another name), when a proxy's cached index no longer lists the file, or when it is not an Alpine package: Wolfi and Chainguard packages have their own advisories, which OpenArtifact does not read. In an image scan such packages are counted in `scan_error`; a scan of one such package fails with the reason. Packages are matched against the advisories of their own release only.
+
+A manual scan of a stored `apk` file takes the listing's `artifact_id`, `package_name` and `package_version` (a cached file of a proxy lists no version; give the one in its file name).
 
 ### Exploitation signals
 
@@ -163,9 +176,10 @@ Each Package URL type of the SBOM is mapped to an ecosystem:
 | `composer` | Packagist | OSV only |
 | `deb` | Debian | the `distro` qualifier or the release tag of the version selects the release for `grype` and `trivy`; `osv` matches by name and version |
 | `rpm` | RPM | `distro` qualifier or the `.elN` / `.fcN` / `.amznN` tag of the release; `epoch` qualifier |
-| `apk` and every other type | not scanned | no scanner of OpenArtifact has Alpine advisories; import the result of a scanner that does (below) |
+| `apk` | Alpine | the `distro` qualifier selects the release and `upstream` or `origin` names the source package; [Wolfi, Chainguard, `edge`](#alpine-packages) and unknown releases are not scanned |
+| every other type | not scanned | import the result of a scanner that covers it (below) |
 
-Components that are not scanned never count as clean: the scan names them in `scan_error` (`not scanned (no scanner covers them): 12 apk, 3 none`, `none` is a component without a Package URL). When no package of the SBOM can be scanned the scan is `failed`. Scans of an image time out after 20 minutes.
+Components that are not scanned never count as clean: the scan names them in `scan_error` (`not scanned (no scanner covers them): 12 apk, 3 none`, here Wolfi packages, `none` is a component without a Package URL). When no package of the SBOM can be scanned the scan is `failed`. Scans of an image time out after 20 minutes.
 
 ### Importing a scan result
 

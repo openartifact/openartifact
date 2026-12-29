@@ -11,11 +11,13 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/middleware"
+	"github.com/openartifact/openartifact/internal/publicurl"
 )
 
 // catalogBatch is how many catalog names one database round trip fetches. A
@@ -87,8 +89,15 @@ func (h *HTTPHandler) handleCatalog(w http.ResponseWriter, r *http.Request) {
 	names := []string{}
 	more := false
 
+	// A host mapped to a repository lists that repository's images, by the
+	// names a client of the host knows them by. Its default image has none.
+	prefix := ""
+	if repo, mapped := publicurl.MappedRepository(r.Context()); mapped {
+		prefix = repo + "/"
+	}
+
 	if n > 0 {
-		names, more, err = collectCatalog(r.Context(), catalog, canRead, last, n)
+		names, more, err = collectCatalog(r.Context(), catalog, canRead, prefix, last, n)
 		if err != nil {
 			h.log.Errorw("catalog: listing failed", "error", err)
 			h.errorResponse(w, http.StatusInternalServerError, "UNKNOWN", "internal error")
@@ -110,20 +119,20 @@ func (h *HTTPHandler) handleCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// collectCatalog returns the first n readable names after last, and whether a
-// further readable one exists.
+// collectCatalog returns the first n readable names after last among those that
+// start with prefix, without it, and whether a further readable one exists.
 func collectCatalog(
 	ctx context.Context,
 	catalog database.DockerCatalog,
 	canRead func(*models.Repository, string) (bool, error),
-	last string,
+	prefix, last string,
 	n int,
 ) ([]string, bool, error) {
 	n = min(n, maxTagPage)
 
 	// Capacity is a constant, not the requested page size.
 	names := make([]string, 0, catalogBatch)
-	cursor := last
+	cursor := prefix + last
 
 	for {
 		batch, err := catalog.ListDockerCatalog(ctx, cursor, catalogBatch)
@@ -133,6 +142,13 @@ func collectCatalog(
 
 		for _, entry := range batch {
 			cursor = entry.Name
+
+			// Names are in bytewise order: the first one outside the prefix
+			// ends the run.
+			name, ok := strings.CutPrefix(entry.Name, prefix)
+			if !ok {
+				return names, false, nil
+			}
 
 			readable, err := catalogReadable(entry, canRead)
 			if err != nil {
@@ -147,7 +163,7 @@ func collectCatalog(
 				return names, true, nil
 			}
 
-			names = append(names, entry.Name)
+			names = append(names, name)
 		}
 
 		if len(batch) < catalogBatch {

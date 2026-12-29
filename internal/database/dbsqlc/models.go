@@ -1324,6 +1324,10 @@ type Repository struct {
 	UpstreamUrls []string `db:"upstream_urls" json:"upstream_urls"`
 	// Groups only: answer an anonymous 404 with 401 when a member is not readable anonymously.
 	LoginChallenge bool `db:"login_challenge" json:"login_challenge"`
+	// Proxy repositories only: the proxy cache worker deletes a cached file this many days after it was first filled.
+	CacheMaxAgeDays *int32 `db:"cache_max_age_days" json:"cache_max_age_days"`
+	// Proxy repositories only: the proxy cache worker deletes a cached file not downloaded for this many days.
+	CacheMaxIdleDays *int32 `db:"cache_max_idle_days" json:"cache_max_idle_days"`
 }
 
 type RepositoryAttestationAttach struct {

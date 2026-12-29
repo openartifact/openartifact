@@ -17,7 +17,7 @@ A **permission target** has:
 | `name` | at most 128 characters |
 | `repository_filter` | regex matched against the repository name |
 | `path_pattern` | regex matched against the artifact path |
-| `actions` | any of `read`, `write`, `delete`, `manage`, `annotate` (`annotate` only permits editing [artifact properties](../repositories/properties.md), see below) |
+| `actions` | any of `read`, `write`, `delete`, `manage`, `annotate`, `security_read` (`annotate` only permits editing [artifact properties](../repositories/properties.md), `security_read` only reading [security results](#reading-security-results), see below) |
 
 Patterns are anchored (`^(?:pattern)$`), `*` alone is shorthand for `.*`, and an empty pattern is rejected. An invalid stored pattern grants nothing (a warning is logged).
 
@@ -42,6 +42,19 @@ Two targets are seeded by the first migration:
 
 The **Permission targets** column of **Settings > Groups** shows the targets assigned to each group, and **Direct permissions** on **Settings > Users** the targets assigned to that user themselves. The users list does not resolve group grants: a user also holds everything their groups hold.
 
+## Reading security results
+
+`security_read` is for tools and people that need what the scans found and nothing else, for example a dashboard or a SIEM export. Assign it to a user, group or service account, or name a target that has it in a token's `scopes`. On the repositories the target matches it allows `GET` of:
+
+- the [findings list, summary and export](findings.md) (`/api/v1/security/findings…`), showing those repositories only;
+- vulnerability, license and secret scan results and their exports (`/api/v1/repositories/{name}/vuln/scans…`, `…/license/scans…`, `…/secrets/scans…`);
+- SBOMs and VEX documents and decisions (`…/sbom…`, `…/vex`, `…/vex/statements`), including their signed (`?attest=`) forms;
+- the [MCP](../integrations/mcp.md) tools `get_vulnerabilities`, `get_licenses` and `get_sbom`.
+
+It grants nothing else: no artifact download or package list (`read`), no scans, quarantine or VEX decisions, no pushes to issue trackers or Dependency-Track, no settings. No other action implies it, so a `read`, `write` or `manage` target that is not a global admin one does not open these routes. Global admins and project maintainers keep the access they already have, and so does a reader for what `read` already shows.
+
+Scan results cannot be filtered exactly by artifact path, so the target's `path_pattern` must be `*` or `.*`; the API rejects anything else. Deploy tokens, project-token service accounts and anonymous callers never get it. A scoped token needs `security_read` in a scope target and in its owner's rights (a global admin's rights include it).
+
 ## Which action a request needs
 
 | Request | Action | Repository / path |
@@ -49,6 +62,7 @@ The **Permission targets** column of **Settings > Groups** shows the targets ass
 | `/api/v1/*` (management, scans, users, settings…) | `manage` | global |
 | `GET/HEAD /api/v1/repositories`, `/api/v1/search` | any authenticated principal | results are filtered per repository by `read` |
 | `GET/HEAD /api/v1/repository/{name}` | `read` | `{name}` |
+| `GET` of security results: `/api/v1/security/findings…`, and `…/vuln/scans…`, `…/license/scans…`, `…/secrets/scans…`, `…/sbom…`, `…/vex…` of a repository (not `…/gate`, `…/vex/suggestions`, `…/license/policies`) | `security_read` or global `manage`; findings also project maintainers ([security results](#reading-security-results)) | the matching repositories |
 | `/api/v1/repositories/{name}/debs…`, `…/packages…`, `…/comps…` (Debian/RPM upload), `…/uploads…` (presigned raw upload: create and complete) | GET/HEAD `read`, POST/PUT `write`, DELETE `delete` | `{name}`, empty path |
 | `GET/PUT/PATCH /api/v1/repositories/{name}/artifacts/{id}/properties`, `DELETE …/properties/{key}`, `GET …/artifacts/search` (artifact properties) | GET `read`; PUT, PATCH and DELETE `annotate` or `write` (either one) | `{name}`, empty path |
 | `POST /api/v1/bundles`, `/api/v1/bundles/{name}/{version}…` (release bundles) | any authenticated principal, then decided per bundle by the handler, see [bundle permissions](../repositories/release-bundles.md#permissions) | the bundle's source and target repositories |
@@ -86,7 +100,7 @@ Rules that apply on top:
 - Paths containing `..` segments, or an encoded `/` or `\` in a repository-naming segment, are rejected with 400 `invalid_path`.
 - While a user has `must_change_password` set, everything except change-password and logout returns 403 `password_change_required`.
 - Reads through proxy and group repositories are re-authorized for each member repository as if requested directly, so a public group never exposes a private member. See [hosted, proxy and group repositories](../repositories/hosted-proxy-group.md).
-- The [MCP server](../integrations/mcp.md) uses the same evaluator, per tool rather than per HTTP method: the HTTP layer only requires an authenticated principal, tools need `read` on the repository, `trigger_ai_analysis` needs `write`, and `get_vulnerabilities`, `get_licenses` and `get_sbom` need global `manage`. `get_repository_activity` leaves the administrator categories to repository admins. A denied or missing repository returns `not found or access denied`.
+- The [MCP server](../integrations/mcp.md) uses the same evaluator, per tool rather than per HTTP method: the HTTP layer only requires an authenticated principal, tools need `read` on the repository, `trigger_ai_analysis` needs `write`, and `get_vulnerabilities`, `get_licenses` and `get_sbom` need global `manage` or `security_read` on the repository ([security results](#reading-security-results)). `get_repository_activity` leaves the administrator categories to repository admins. A denied or missing repository returns `not found or access denied`.
 - Static web UI assets are served without RBAC. Self-service endpoints (change own password, own tokens, edit own profile) skip permission targets but need a session.
 - A token's `scopes` can only narrow its owner's rights: a request needs a scope target that covers it and an owner target that allows it, whether or not the scope target is assigned to the owner. A `deploy` token is never granted `manage` ([tokens](authentication.md#api-tokens)).
 

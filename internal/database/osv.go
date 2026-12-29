@@ -16,6 +16,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/osv"
 	"github.com/openartifact/openartifact/internal/workq"
 )
 
@@ -225,9 +226,10 @@ func (p *OSVStore) ApplyOSVAdvisories(ctx context.Context, advisories []models.O
 	seen := make(map[string]bool, len(keys))
 
 	for _, k := range keys {
-		if !seen[k.Ecosystem] {
-			seen[k.Ecosystem] = true
-			ecosystems = append(ecosystems, k.Ecosystem)
+		// The import state is per mirrored ecosystem, not per Alpine release.
+		if eco := osv.BaseEcosystem(k.Ecosystem); !seen[eco] {
+			seen[eco] = true
+			ecosystems = append(ecosystems, eco)
 		}
 	}
 
@@ -591,7 +593,7 @@ func (p *OSVStore) CountOSVAdvisories(ctx context.Context, ecosystem string) (in
 	err := p.db.QueryRowContext(ctx, `
 		SELECT count(DISTINCT af.advisory_id)
 		FROM osv_affected af JOIN osv_advisories a ON a.id = af.advisory_id
-		WHERE af.ecosystem = $1 AND a.withdrawn IS NULL`, ecosystem).Scan(&n)
+		WHERE `+osvMirroredCond("af.ecosystem", ecosystem)+` AND a.withdrawn IS NULL`, ecosystem).Scan(&n)
 	if err != nil {
 		return 0, fmt.Errorf("count osv advisories: %w", err)
 	}
@@ -1004,9 +1006,22 @@ func parsePGTextArray(s string) []string {
 	return out
 }
 
+// osvMirroredCond selects in column the advisory ecosystems of the mirrored
+// ecosystem bound to $1: itself and, for Alpine, its releases ("Alpine:v3.20").
+func osvMirroredCond(column, ecosystem string) string {
+	if osv.BaseEcosystem(ecosystem+":") != ecosystem {
+		return column + " = $1"
+	}
+
+	return "(" + column + " = $1 OR starts_with(" + column + ", $1 || ':'))"
+}
+
 // ListOSVAdvisoryIDs implements OSVMirror.
 func (p *OSVStore) ListOSVAdvisoryIDs(ctx context.Context, ecosystem string) ([]string, error) {
-	rows, err := p.db.QueryContext(ctx, `SELECT DISTINCT advisory_id FROM osv_affected WHERE ecosystem = $1`, ecosystem)
+	cond := osvMirroredCond("ecosystem", ecosystem)
+	query := `SELECT DISTINCT advisory_id FROM osv_affected WHERE ` + cond //nolint:gosec // literals only
+
+	rows, err := p.db.QueryContext(ctx, query, ecosystem)
 	if err != nil {
 		return nil, fmt.Errorf("list osv advisory ids: %w", err)
 	}
@@ -1044,7 +1059,8 @@ func (p *OSVStore) RemoveOSVAdvisories(ctx context.Context, ecosystem string, id
 	defer func() { _ = tx.Rollback() }()
 
 	rows, err := tx.QueryContext(ctx,
-		`DELETE FROM osv_affected WHERE ecosystem = $1 AND advisory_id = ANY($2) RETURNING ecosystem, name_norm`, ecosystem, ids)
+		`DELETE FROM osv_affected WHERE `+osvMirroredCond("ecosystem", ecosystem)+ //nolint:gosec // literals only
+			` AND advisory_id = ANY($2) RETURNING ecosystem, name_norm`, ecosystem, ids)
 	if err != nil {
 		return nil, fmt.Errorf("remove osv affected packages: %w", err)
 	}

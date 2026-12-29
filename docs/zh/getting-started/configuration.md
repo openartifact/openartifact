@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 710bd53241879da1868f8899661f3ed3827458bfa8615404fdb8721b6736269e -->
+<!-- English source sha256: 6ca40511eb0d8d75439d13ff5dcdd65e3d82d3365a0f1a2b2905127377de6309 -->
 
 # 配置
 
@@ -478,6 +478,12 @@ Dependency-Track 集成没有文件或环境变量设置:它在**设置 > Depend
 |---|---|---|---|
 | `OPENARTIFACT_QUAY_API_ENABLED` | `quayApi.enabled` | `false` | 在 `/quay/api/v1` 挂载该外观。需要 `OPENARTIFACT_SECRET_KEY`：没有它服务端拒绝启动 |
 | `OPENARTIFACT_QUAY_API_ORGANIZATIONS` | `quayApi.organizations` | 空 | Quay 客户端可用作其组织的托管 docker 仓库，逗号分隔。留空则允许所有托管 docker 仓库。每一项必须是纯仓库名 |
+
+### Docker 注册表(`docker`)
+
+| 环境变量 | YAML 键 | 默认值 | 含义 |
+|---|---|---|---|
+| `OPENARTIFACT_DOCKER_HOSTNAMES` | `docker.hostnames` | 空 | 在自己根路径上提供某个 docker 仓库的主机名,格式为用逗号分隔的 `host=repository` 对(YAML 中为映射);它们与 YAML 映射合并。主机名须为小写,不带协议、端口或路径,每个只能出现一次,且不能是 `BASE_URL` 的主机:否则服务器拒绝启动。参见[独立主机名上的仓库](../formats/docker.md#独立主机名上的仓库) |
 
 ### Blob 删除（`blobDeletion`）
 

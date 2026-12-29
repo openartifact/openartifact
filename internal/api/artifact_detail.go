@@ -15,6 +15,7 @@ import (
 	"github.com/openartifact/openartifact/internal/api/responses"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/middleware"
+	"github.com/openartifact/openartifact/internal/proxy"
 	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/internal/urlparams"
 )
@@ -105,7 +106,7 @@ func (h *RepositoriesHandler) packageDetailResponse(
 		resp.LatestVersion = rollup[0].LatestVersion
 	}
 
-	if err := h.addCacheOrigin(ctx, repo, d.ID, resp); err != nil {
+	if err := h.addCacheOrigin(ctx, repo, d.ID, d.Name, resp); err != nil {
 		return nil, err
 	}
 
@@ -116,7 +117,7 @@ func (h *RepositoriesHandler) packageDetailResponse(
 // file, when the caller administers the repository: the origin names users and
 // client addresses, which other readers of the repository must not see.
 func (h *RepositoriesHandler) addCacheOrigin(
-	ctx context.Context, repo *models.Repository, id string, resp *responses.PackageDetailResponse,
+	ctx context.Context, repo *models.Repository, id, cacheKey string, resp *responses.PackageDetailResponse,
 ) error {
 	if repo.RepoType != repotype.Proxy {
 		return nil
@@ -138,6 +139,10 @@ func (h *RepositoriesHandler) addCacheOrigin(
 	}
 
 	resp.CacheOrigin = cacheOriginResponse(prov)
+
+	if pkg, version, ok := proxy.CachedFileVersion(repo.Format, cacheKey); ok {
+		resp.CacheVersion = &responses.CacheVersionResponse{Package: pkg, Version: version}
+	}
 
 	return nil
 }

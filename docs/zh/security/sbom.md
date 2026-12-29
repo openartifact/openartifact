@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 307fcb286f4597aa1f611c1fc33cd51073b39c2831916f7946398246a35b0cc5 -->
+<!-- English source sha256: ecb8c27f73840b863e4944e0e9e341e03cdd2d0207550371c0246a72e095c03e -->
 
 # SBOM 与 VEX
 
@@ -14,7 +14,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 这些文档由 OpenArtifact 已经持有的数据构建:制品的属性、软件包列表、最近一次许可证扫描和最近一次漏洞扫描。你可以[像 in-toto 证明那样对它们签名](#已签名的-sbom-与-vex-证明),并[推送到 Dependency-Track](dependency-track.md)。
 
-所有端点都只对管理员开放。生成是手动的:上传时不会存储任何内容。扫描如何运行见[扫描](scanning.md)。
+读取对全局管理员和仓库上 [`security_read`](rbac.md#读取安全结果) 的持有者开放；其他操作仅限管理员。生成是手动的:上传时不会存储任何内容。扫描如何运行见[扫描](scanning.md)。
 
 ## SBOM
 
@@ -106,7 +106,7 @@ SBOM 有三种可识别的形式:
 
 每个被接收的文档都按写入的样子保留(不带它的信封)。一个镜像每种 SBOM 格式和规范版本各保留一份报告,所以一份 SPDX 2.3 和一份 CycloneDX 1.5 文档并排存在,而同一格式同一版本的新文档会替换旧的;扫描或门禁读取时,所有报告的软件包会被合并,不留重复。OpenArtifact 自己索引的签名和证明不会被当作 SBOM 读取。
 
-扫描用的就是组件的 Package URL 和许可证:见[生态系统表](scanning.md#容器镜像)。没有 Package URL 的组件,以及 Alpine(`apk`)软件包,会列在 SBOM 里但不被扫描。
+扫描用的就是组件的 Package URL 和许可证:见[生态系统表](scanning.md#容器镜像)。没有 Package URL 的组件,以及 [Alpine 发行版未知](scanning.md#alpine-软件包)的 `apk` 软件包,会列在 SBOM 里但不被扫描。
 
 在镜像版本的页面上,**SBOM** 和 **安全** 标签页会在该版本文件的报告和扫描旁边,列出该版本清单摘要(manifest digest)的报告和扫描,版本的安全计数也包含它们。对于多平台镜像,这是标签所指向的镜像索引(image index)的摘要;每个平台清单的报告和扫描仍留在该清单自己的摘要之下。
 

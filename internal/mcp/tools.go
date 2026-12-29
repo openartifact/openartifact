@@ -353,7 +353,7 @@ func (s *Server) registerTools() {
 		"get_vulnerabilities",
 		"Get vulnerabilities",
 		"Summarize known vulnerabilities from stored scan results for a repository: severity counts plus the most severe findings "+
-			"(capped at 100). Requires administrator (global manage) permission, like the REST vulnerability scan endpoints.",
+			"(capped at 100). Requires security_read on the repository or administrator permission, like the REST vulnerability scan endpoints.",
 	),
 		true, s.getVulnerabilities)
 

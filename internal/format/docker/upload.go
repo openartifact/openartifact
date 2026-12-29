@@ -20,6 +20,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/publicurl"
 	"github.com/openartifact/openartifact/internal/quota"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/internal/urlparams"
@@ -292,7 +293,7 @@ func (h *HTTPHandler) checkChunkStart(w http.ResponseWriter, r *http.Request, na
 
 	if offsetErr := validateChunkOffset(offset, start); offsetErr != nil {
 		h.log.Warnw("chunk offset mismatch", "uuid", uploadUUID, "current_offset", offset, "start", start)
-		w.Header().Set("Location", fmt.Sprintf("/v2/%s/blobs/uploads/%s", name, uploadUUID))
+		w.Header().Set("Location", fmt.Sprintf("/v2/%s/blobs/uploads/%s", publicurl.ClientName(r.Context(), name), uploadUUID))
 		w.Header().Set("Range", uploadRange(offset))
 		h.errorResponse(w, http.StatusRequestedRangeNotSatisfiable, "RANGE_INVALID", offsetErr.Error())
 
@@ -382,7 +383,7 @@ func (h *HTTPHandler) handleUploadChunk(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	w.Header().Set("Location", fmt.Sprintf("/v2/%s/blobs/uploads/%s", name, uploadUUID))
+	w.Header().Set("Location", fmt.Sprintf("/v2/%s/blobs/uploads/%s", publicurl.ClientName(r.Context(), name), uploadUUID))
 	w.Header().Set("Range", uploadRange(pos.Offset))
 	w.Header().Set("Docker-Upload-Uuid", uploadUUID)
 	w.WriteHeader(http.StatusAccepted)
@@ -591,7 +592,7 @@ func (h *HTTPHandler) commitUpload(
 	// Remove the upload's data and the session record.
 	h.discardUpload(r.Context(), repoID, uploadUUID)
 
-	w.Header().Set("Location", fmt.Sprintf("/v2/%s/blobs/%s", name, digest))
+	w.Header().Set("Location", fmt.Sprintf("/v2/%s/blobs/%s", publicurl.ClientName(r.Context(), name), digest))
 	w.Header().Set("Docker-Content-Digest", digest)
 	w.Header().Set("Content-Length", "0")
 	w.WriteHeader(http.StatusCreated)

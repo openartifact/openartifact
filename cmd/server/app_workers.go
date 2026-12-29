@@ -28,6 +28,7 @@ import (
 	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/internal/tiering"
+	"github.com/openartifact/openartifact/internal/vuln"
 	"github.com/openartifact/openartifact/internal/webhook"
 	"github.com/openartifact/openartifact/internal/worker"
 	"github.com/openartifact/openartifact/internal/workq"
@@ -254,7 +255,7 @@ func (a *app) startHousekeepingWorkers() {
 	w.trashPurge.SetPublisher(w.webhook)
 	a.start(w.trashPurge.Start)
 
-	w.buildOSVMirror(db, cfg, log, reg)
+	w.buildOSVMirror(db, blobStore, cfg, log, reg)
 	a.start(w.osvMirror.Start)
 
 	// Audit log retention: deletes entries older than audit.retentionDays in
@@ -429,7 +430,13 @@ type osvMirrorBuilderStore interface {
 // buildOSVMirror builds the OSV mirror worker; it does something only when
 // osvMirror is enabled. A disabled worker is still built (and does nothing), so
 // shutdown stops it like the others.
-func (w *workerSet) buildOSVMirror(db osvMirrorBuilderStore, cfg *config.Config, log *logger.Logger, reg *metrics.Registry) {
+func (w *workerSet) buildOSVMirror(
+	db osvMirrorBuilderStore,
+	blobs vuln.BlobReader,
+	cfg *config.Config,
+	log *logger.Logger,
+	reg *metrics.Registry,
+) {
 	var importer *osv.Importer
 
 	interval := time.Duration(0)
@@ -453,5 +460,10 @@ func (w *workerSet) buildOSVMirror(db osvMirrorBuilderStore, cfg *config.Config,
 	}
 
 	w.osvMirror = worker.NewOSVMirrorWorker(db, importer, cfg.OSVMirror.Ecosystems, log, interval).WithMetrics(reg)
+
+	if store, ok := db.(vuln.ApkStore); ok {
+		w.osvMirror.WithApkSources(vuln.NewApkSources(store, blobs))
+	}
+
 	w.osvMirror.SetPublisher(w.webhook)
 }
