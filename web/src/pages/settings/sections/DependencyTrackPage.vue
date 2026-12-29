@@ -59,6 +59,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </div>
       </section>
 
+      <DependencyTrackBundleFields v-model:form="form" v-model:tags="tags" />
+
       <DependencyTrackTestResult :result="testResult" :error="testError" />
 
       <DependencyTrackRepoPanel />
@@ -71,6 +73,7 @@ import { reactive, ref, onMounted } from 'vue'
 import SectionActions from '../../../components/SectionActions.vue'
 import AppButton from '../../../components/AppButton.vue'
 import AppToggle from '../../../components/AppToggle.vue'
+import DependencyTrackBundleFields from './DependencyTrackBundleFields.vue'
 import DependencyTrackFields from './DependencyTrackFields.vue'
 import DependencyTrackTestResult from './DependencyTrackTestResult.vue'
 import DependencyTrackRepoPanel from './DependencyTrackRepoPanel.vue'
@@ -102,7 +105,13 @@ const form = reactive({
   releases_only: false,
   name_pattern: '',
   version_pattern: '',
+  bundle_push: false,
+  bundle_latest: false,
+  bundle_parent_name: '',
+  bundle_parent_version: '',
 })
+// The tags as typed, comma-separated.
+const tags = ref('')
 // Write-only: empty means "keep the stored key".
 const apiKey = ref('')
 const apiKeySet = ref(false)
@@ -117,6 +126,11 @@ function apply(s: DependencyTrackSettings): void {
   form.releases_only = s.releases_only ?? false
   form.name_pattern = s.name_pattern ?? ''
   form.version_pattern = s.version_pattern ?? ''
+  form.bundle_push = s.bundle_push ?? false
+  form.bundle_latest = s.bundle_latest ?? false
+  form.bundle_parent_name = s.bundle_parent_name ?? ''
+  form.bundle_parent_version = s.bundle_parent_version ?? ''
+  tags.value = (s.bundle_tags ?? []).join(', ')
   apiKeySet.value = s.api_key_set ?? false
   apiKey.value = ''
 }
@@ -127,7 +141,8 @@ async function save(key?: string): Promise<boolean> {
   saving.value = true
   try {
     const typed = key ?? (apiKey.value !== '' ? apiKey.value : undefined)
-    const res = await saveDependencyTrackSettings({ ...form, ...(typed !== undefined ? { api_key: typed } : {}) })
+    const bundle_tags = tags.value.split(',').map((s) => s.trim()).filter(Boolean)
+    const res = await saveDependencyTrackSettings({ ...form, bundle_tags, ...(typed !== undefined ? { api_key: typed } : {}) })
     apply(res)
     toasts.success(t('adm.dt.saved'))
     return true

@@ -8,6 +8,9 @@ import { request, JSON_HEADERS } from './client'
 // keyed by (name, version) / pipeline name.
 
 import type {
+  BundleBom as GeneratedBundleBom,
+  BundleDependencyTrack,
+  BundleDependencyTrackPush,
   BundlePromotion,
   BundleSigningKey,
   PipelineStage as GeneratedPipelineStage,
@@ -21,7 +24,7 @@ export type BundleItem = ReleaseBundleItem
 /** A stage; `required_checks` are the bundle check names that must have succeeded before a promotion into it. */
 export type PipelineStage = GeneratedPipelineStage & { required_checks?: string[] }
 export type Pipeline = Omit<PromotionPipeline, 'stages'> & { stages: PipelineStage[] }
-export type { BundlePromotion, BundleSigningKey }
+export type { BundlePromotion, BundleSigningKey, BundleDependencyTrack, BundleDependencyTrackPush }
 
 export type BundleCheckStatus = 'pending' | 'success' | 'failure' | 'error'
 
@@ -172,6 +175,32 @@ export function promoteBundle(name: string, version: string, input: PromoteInput
 export async function listPromotions(name: string, version: string): Promise<BundlePromotion[]> {
   const res = await request<{ promotions?: BundlePromotion[] }>(`${bundlePath(name, version)}/promotions`)
   return res.promotions ?? []
+}
+
+/** Attaches a CycloneDX JSON document to a draft, replacing any previous one. */
+export function attachBundleBom(name: string, version: string, file: Blob): Promise<GeneratedBundleBom> {
+  return request<GeneratedBundleBom>(bundleBomUrl(name, version), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/vnd.cyclonedx+json' },
+    body: file,
+  })
+}
+
+export function removeBundleBom(name: string, version: string): Promise<void> {
+  return request<void>(bundleBomUrl(name, version), { method: 'DELETE' })
+}
+
+/** URL of the attached CycloneDX document (404 while there is none). */
+export function bundleBomUrl(name: string, version: string): string {
+  return `${bundlePath(name, version)}/bom`
+}
+
+export function getBundleDependencyTrack(name: string, version: string): Promise<BundleDependencyTrack> {
+  return request<BundleDependencyTrack>(`${bundlePath(name, version)}/dependency-track`)
+}
+
+export function pushBundleDependencyTrack(name: string, version: string): Promise<BundleDependencyTrackPush> {
+  return request<BundleDependencyTrackPush>(`${bundlePath(name, version)}/dependency-track/push`, { method: 'POST' })
 }
 
 /** URL of the manifest the signature covers (JSON). */

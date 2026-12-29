@@ -1220,6 +1220,30 @@ type ReleaseBundle struct {
 	ArchiverID *string `db:"archiver_id" json:"archiver_id"`
 }
 
+type ReleaseBundleBom struct {
+	ID          string    `db:"id" json:"id"`
+	BundleID    string    `db:"bundle_id" json:"bundle_id"`
+	BlobID      string    `db:"blob_id" json:"blob_id"`
+	SpecVersion string    `db:"spec_version" json:"spec_version"`
+	Components  int32     `db:"components" json:"components"`
+	UploadedBy  string    `db:"uploaded_by" json:"uploaded_by"`
+	UploadedAt  time.Time `db:"uploaded_at" json:"uploaded_at"`
+}
+
+type ReleaseBundleDependencyTrackPush struct {
+	BundleID       string     `db:"bundle_id" json:"bundle_id"`
+	State          string     `db:"state" json:"state"`
+	Detail         string     `db:"detail" json:"detail"`
+	ProjectUuid    string     `db:"project_uuid" json:"project_uuid"`
+	ProjectName    string     `db:"project_name" json:"project_name"`
+	ProjectVersion string     `db:"project_version" json:"project_version"`
+	Components     int32      `db:"components" json:"components"`
+	Latest         bool       `db:"latest" json:"latest"`
+	BomPushedAt    *time.Time `db:"bom_pushed_at" json:"bom_pushed_at"`
+	CreatedAt      time.Time  `db:"created_at" json:"created_at"`
+	UpdatedAt      time.Time  `db:"updated_at" json:"updated_at"`
+}
+
 // Artifact references (by SHA-256) that constitute a release bundle
 type ReleaseBundleItem struct {
 	ID            string    `db:"id" json:"id"`

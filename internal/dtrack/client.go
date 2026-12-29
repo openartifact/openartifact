@@ -207,9 +207,36 @@ func (c *Client) uploadToken(
 // UploadBOM uploads a CycloneDX BOM, creating the project when it does not exist.
 // It returns the processing token.
 func (c *Client) UploadBOM(ctx context.Context, projectName, projectVersion string, bom []byte) (string, error) {
-	fields := map[string]string{"projectName": projectName, "autoCreate": "true"}
-	if projectVersion != "" {
-		fields["projectVersion"] = projectVersion
+	return c.UploadProjectBOM(ctx, Project{Name: projectName, Version: projectVersion}, bom)
+}
+
+// Project names the project a BOM is uploaded to. Dependency-Track applies the
+// parent and Latest only when the upload creates the project, and Tags and
+// Latest need version 4.12.
+type Project struct {
+	Name, Version             string
+	ParentName, ParentVersion string
+	Tags                      []string
+	Latest                    bool
+}
+
+// UploadProjectBOM is UploadBOM with the project's parent, tags and latest mark.
+func (c *Client) UploadProjectBOM(ctx context.Context, p Project, bom []byte) (string, error) {
+	fields := map[string]string{"projectName": p.Name, "autoCreate": "true"}
+
+	set := func(name, value string) {
+		if value != "" {
+			fields[name] = value
+		}
+	}
+
+	set("projectVersion", p.Version)
+	set("parentName", p.ParentName)
+	set("parentVersion", p.ParentVersion)
+	set("projectTags", strings.Join(p.Tags, ","))
+
+	if p.Latest {
+		fields["isLatest"] = "true"
 	}
 
 	return c.uploadToken(ctx, "upload BOM", "/api/v1/bom", fields, "bom", "bom.json", bom)

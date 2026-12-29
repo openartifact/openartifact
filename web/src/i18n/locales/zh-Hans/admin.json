@@ -622,5 +622,14 @@
   "adm.dt.state.running": "运行中",
   "adm.dt.state.done": "完成",
   "adm.dt.state.skipped": "已跳过",
-  "adm.dt.state.failed": "失败"
+  "adm.dt.state.failed": "失败",
+  "adm.dt.bundles": "发布包",
+  "adm.dt.bundlePush": "密封时推送发布包",
+  "adm.dt.bundlePushHint": "将密封后的发布包作为一个以发布包命名的项目发送。与制品的自动推送相互独立。",
+  "adm.dt.bundleLatest": "将最新版本标记为 latest",
+  "adm.dt.bundleLatestHint": "将发布包最近密封版本的项目标记为最新。需要 Dependency-Track 4.12 或更高版本。",
+  "adm.dt.bundleParentName": "父项目名称",
+  "adm.dt.bundleParentVersion": "父项目版本",
+  "adm.dt.bundleTags": "项目标签",
+  "adm.dt.bundleTagsHint": "以逗号分隔。"
 }

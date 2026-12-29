@@ -442,6 +442,8 @@ func TestClassifyAPIRoute(t *testing.T) {
 		{http.MethodPost, "/api/v1/bundles/shop/1/checks", routeScope{action: "manage", bundles: true}, "report a check"},
 		{http.MethodGet, "/api/v1/bundles/shop/1/checks", routeScope{action: "manage", bundles: true}, "list checks"},
 		{http.MethodPost, "/api/v1/bundles/shop/1/archive", routeScope{action: "manage", bundles: true}, "archive"},
+		{http.MethodPut, "/api/v1/bundles/shop/1/bom", routeScope{action: "manage", bundles: true}, "attach BOM"},
+		{http.MethodPost, "/api/v1/bundles/shop/1/dependency-track/push", routeScope{action: "manage", bundles: true}, "dtrack push"},
 		{http.MethodGet, "/api/v1/bundles/shop/1/manifest.asc", routeScope{action: "manage", bundles: true}, "signature"},
 		{http.MethodGet, "/api/v1/bundles/shop/1/promotions", routeScope{action: "manage", bundles: true}, "promotion history"},
 		{http.MethodPut, "/api/v1/bundles/shop/1", routeScope{action: "manage"}, "unexpected method"},

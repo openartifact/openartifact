@@ -624,5 +624,14 @@
   "adm.dt.state.running": "Em execução",
   "adm.dt.state.done": "Concluído",
   "adm.dt.state.skipped": "Ignorado",
-  "adm.dt.state.failed": "Falhou"
+  "adm.dt.state.failed": "Falhou",
+  "adm.dt.bundles": "Bundles de release",
+  "adm.dt.bundlePush": "Enviar bundles ao selar",
+  "adm.dt.bundlePushHint": "Envia um bundle selado como um único projeto com o nome do bundle. Independente do envio automático de artefatos.",
+  "adm.dt.bundleLatest": "Marcar a versão mais nova como a mais recente",
+  "adm.dt.bundleLatestHint": "Marca como mais recente o projeto da última versão selada de um bundle. Requer Dependency-Track 4.12 ou posterior.",
+  "adm.dt.bundleParentName": "Nome do projeto pai",
+  "adm.dt.bundleParentVersion": "Versão do projeto pai",
+  "adm.dt.bundleTags": "Tags do projeto",
+  "adm.dt.bundleTagsHint": "Separadas por vírgulas."
 }

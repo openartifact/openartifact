@@ -628,5 +628,14 @@
   "adm.dt.state.running": "Виконується",
   "adm.dt.state.done": "Готово",
   "adm.dt.state.skipped": "Пропущено",
-  "adm.dt.state.failed": "Помилка"
+  "adm.dt.state.failed": "Помилка",
+  "adm.dt.bundles": "Пакети релізів",
+  "adm.dt.bundlePush": "Надсилати пакети після запечатування",
+  "adm.dt.bundlePushHint": "Надсилати запечатаний пакет як один проєкт із назвою пакета. Незалежно від автоматичного надсилання артефактів.",
+  "adm.dt.bundleLatest": "Позначати найновішу версію як останню",
+  "adm.dt.bundleLatestHint": "Позначати проєкт останньої запечатаної версії пакета як останній. Потрібен Dependency-Track 4.12 або новіший.",
+  "adm.dt.bundleParentName": "Назва батьківського проєкту",
+  "adm.dt.bundleParentVersion": "Версія батьківського проєкту",
+  "adm.dt.bundleTags": "Теги проєкту",
+  "adm.dt.bundleTagsHint": "Через кому."
 }

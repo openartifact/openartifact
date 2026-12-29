@@ -266,20 +266,7 @@ func (g *Generator) renderCycloneDX(in *Input, spec string) (*SBOMResult, error)
 	refs := make([]string, 0, len(in.Deps))
 
 	for _, d := range in.Deps {
-		c := cdxComponent{Type: "library", BOMRef: d.ref(), Name: d.Name, CPE: d.CPE, PURL: d.PURL, Licenses: cdxLicenses(d.Licenses)}
-		if d.Version != "" {
-			c.Version = d.Version
-		}
-
-		if d.SHA256 != "" {
-			c.Hashes = []cdxHash{{Alg: "SHA-256", Content: d.SHA256}}
-		}
-
-		if d.Range != "" {
-			c.Properties = []cdxProp{{Name: "openartifact:version_range", Value: d.Range}}
-		}
-
-		bom.Components = append(bom.Components, c)
+		bom.Components = append(bom.Components, d.cdxLibrary())
 		refs = append(refs, d.ref())
 	}
 
@@ -291,6 +278,24 @@ func (g *Generator) renderCycloneDX(in *Input, spec string) (*SBOMResult, error)
 	bom.Vulnerabilities = in.cdxVulns(root.BOMRef, spec)
 
 	return finishJSON("cyclonedx", spec, "application/json", bom, len(in.Deps))
+}
+
+// cdxLibrary is the component a dependency is listed as.
+func (d Dep) cdxLibrary() cdxComponent {
+	c := cdxComponent{Type: "library", BOMRef: d.ref(), Name: d.Name, CPE: d.CPE, PURL: d.PURL, Licenses: cdxLicenses(d.Licenses)}
+	if d.Version != "" {
+		c.Version = d.Version
+	}
+
+	if d.SHA256 != "" {
+		c.Hashes = []cdxHash{{Alg: "SHA-256", Content: d.SHA256}}
+	}
+
+	if d.Range != "" {
+		c.Properties = []cdxProp{{Name: "openartifact:version_range", Value: d.Range}}
+	}
+
+	return c
 }
 
 // cdxVulns renders the findings of the artifact as CycloneDX vulnerabilities

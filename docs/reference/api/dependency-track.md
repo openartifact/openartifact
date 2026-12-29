@@ -40,6 +40,11 @@ Admin only. Replaces the non-secret fields; `api_key` is write-only (omitted kee
 | `api_key` | string | no | Plaintext API key. Omit to keep the stored one, empty string clears it. |
 | `auto_push` | boolean | no | - |
 | `base_url` | string | no | - |
+| `bundle_latest` | boolean | no | Mark the newest sealed version of a bundle as the latest version of its project (Dependency-Track 4.12 or later; applies when the push creates the project). |
+| `bundle_parent_name` | string | no | Name of an existing project that bundle projects are created under. |
+| `bundle_parent_version` | string | no | Version of the parent project. |
+| `bundle_push` | boolean | no | Push a release bundle to its own project when it is sealed. |
+| `bundle_tags` | array of string | no | Tags of bundle projects (Dependency-Track 4.12 or later). |
 | `enabled` | boolean | yes | - |
 | `name_pattern` | string | no | Include glob (`*`, `?`) over the artifact name (docker: the image) for automatic pushes; empty matches all, in an override inherits. |
 | `project_name` | string | no | - |

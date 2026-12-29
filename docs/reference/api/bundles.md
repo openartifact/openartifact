@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Bundles API
 
-21 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+26 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -139,6 +139,72 @@ Archive bundle
 | `200` | Success | `application/json`: [ReleaseBundle](schemas.md#releasebundle) |
 | `default` | Error | `application/json`: [Error](schemas.md#error) |
 
+### `GET /api/v1/bundles/{name}/{version}/bom`
+
+Download bundle BOM
+
+The CycloneDX document attached to the bundle, unchanged. Needs `read` on every source repository of the bundle.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+| `version` | path | string | yes | - |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | Success | `application/vnd.cyclonedx+json`: object |
+| `default` | Error | `application/json`: [Error](schemas.md#error) |
+
+### `PUT /api/v1/bundles/{name}/{version}/bom`
+
+Attach bundle BOM
+
+Attaches a CycloneDX JSON document (specVersion 1.2 to 1.6, at most 32 MiB) to a draft bundle, replacing any previous one. Only the structure is checked, not the schema. It is frozen when the bundle is sealed, covered by the bundle signature and sent to Dependency-Track instead of the merged SBOMs of the items. Bundle creator or administrator.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+| `version` | path | string | yes | - |
+
+**Request body** (required)
+
+`application/json`: object
+
+`application/vnd.cyclonedx+json`: object
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | Success | `application/json`: [BundleBOM](schemas.md#bundlebom) |
+| `default` | Error | `application/json`: [Error](schemas.md#error) |
+
+### `DELETE /api/v1/bundles/{name}/{version}/bom`
+
+Remove bundle BOM
+
+Removes the document of a draft bundle. Bundle creator or administrator.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+| `version` | path | string | yes | - |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `204` | Success | - |
+| `default` | Error | `application/json`: [Error](schemas.md#error) |
+
 ### `GET /api/v1/bundles/{name}/{version}/checks`
 
 List bundle checks
@@ -191,6 +257,46 @@ Creates or replaces the check of that name (one row per bundle and name). Requir
 | `403` | The bundle is visible but the caller lacks write access to every source repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Bundle not found, or not visible to the caller | `application/json`: [Error](schemas.md#error) |
 | `409` | The bundle is archived | `application/json`: [Error](schemas.md#error) |
+
+### `GET /api/v1/bundles/{name}/{version}/dependency-track`
+
+Get bundle Dependency-Track push
+
+The last push of the bundle to Dependency-Track.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+| `version` | path | string | yes | - |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | Success | `application/json`: [BundleDependencyTrack](schemas.md#bundledependencytrack) |
+| `default` | Error | `application/json`: [Error](schemas.md#error) |
+
+### `POST /api/v1/bundles/{name}/{version}/dependency-track/push`
+
+Push bundle to Dependency-Track
+
+Queues a push of a sealed bundle to the project named after it. Bundle creator or administrator, with `read` on every source repository.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+| `version` | path | string | yes | - |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `202` | Success | `application/json`: [BundleDependencyTrackPush](schemas.md#bundledependencytrackpush) |
+| `default` | Error | `application/json`: [Error](schemas.md#error) |
 
 ### `GET /api/v1/bundles/{name}/{version}/items`
 

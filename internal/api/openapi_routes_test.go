@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/telemetry"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
@@ -90,7 +91,8 @@ func TestOpenAPISpecMatchesRoutes(t *testing.T) {
 	NewClientSetupHandler(nil, nil, nil, "").RegisterAuthed(r)
 	NewDockerGCHandler(nil, nil, nil, nil).RegisterAuthed(r)
 	NewTrashHandler(nil, nil, nil).RegisterAuthed(r)
-	NewBundlesHandler(nil, nil, nil).RegisterAuthed(r)
+	// A typed nil store: the BOM and Dependency-Track routes need one to register.
+	NewBundlesHandler(nil, nil, nil).WithSupplyChain((*database.PostgresDB)(nil), nil, nil).RegisterAuthed(r)
 	NewCopyMoveHandler(nil, nil, nil).RegisterAuthed(r)
 	NewSBOMHandler(nil, nil, nil, nil, nil).RegisterAuthed(r)
 	NewVEXHandler(nil, nil, nil, nil).RegisterAuthed(r)

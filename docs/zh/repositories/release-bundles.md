@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 02a221dfe208a74eaaec3c7d7f87289ea231f09d27d4c9184879325eb1daf09a -->
+<!-- English source sha256: 60ae5a30a24f6aa4b0b2c86631971b92f4c0b2f2c9eb9c7a7377207fa8964c3a -->
 
 # 发布捆绑包与晋升流水线
 
@@ -25,6 +25,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
   - **条目**:路径、源仓库、格式、SHA-256 和大小。
   - **晋升**:晋升历史,含状态、操作人、条目数量和备注。
   - **安全**:源仓库的漏洞扫描汇总,可链接到已筛选的[安全发现项](../security/findings.md)。
+  - **SBOM**:[附加的 SBOM](#附加的-sbom)(草稿上可附加、替换和移除,随时可下载),以及最近一次[推送到 Dependency-Track](../security/dependency-track.md#发布捆绑包)和*立即推送*按钮。
   - **验证**:签名密钥、封存和归档捆绑包的人及时间,以及清单的下载,已签名的捆绑包还可下载签名。
 - **草稿**:*添加条目*会在你有读取权限的已存储文件中搜索(按名称,或按 `sha256:<digest>`),并添加勾选的条目;移除条目可以在通知里撤销。主操作是*封存并签名*:它要求至少有一个条目,并提供已注册的 GPG 密钥(全局启用的那个会预先选中;*不签名*则不附带签名地封存,之后无法再补加)。封存无法撤销。
 - **已封存**:主操作是*晋升到*下一个阶段。抽屉会显示源仓库中未处理的发现项(它们不阻止晋升)、目标阶段、目标仓库(若阶段绑定了仓库则固定为该仓库)、备注,以及*替换冲突内容(强制)*,它会发送 `?force=true`(见[晋升捆绑包](#晋升捆绑包))。一旦没有下一个阶段,或捆绑包没有流水线,*归档*会取代它的位置;在那之前它位于 **更多** 菜单里。
@@ -102,6 +103,26 @@ gpg --verify manifest.json.asc manifest.json
 ```
 
 捆绑包的 `gpg_key_id` 是签名者的指纹(密钥删除后它仍有意义),`gpg_signature` 是 armored 形式的签名。`GET /api/v1/bundles/signing-keys` 会列出调用方可以使用的密钥(Web 封存对话框提供的正是这些):管理员可使用每个已存储密钥,其他人只能使用通过 `gpg.bundleSigners` 授予的密钥,而 `gpg.keyPath` 密钥从不列出。调用方无权使用的密钥、`gpg.keyPath` 密钥,以及(对非管理员而言)未知的密钥,都会返回 `403` 和错误码 `signer_forbidden`;管理员指定未知密钥会得到 `400 validation_failed`。无论哪种情况,捆绑包都保持草稿状态。如果清单签名期间有条目发生变化,封存会以 `409` 失败。
+
+### 附加的 SBOM
+
+草稿可以携带一个描述整个发布的 CycloneDX JSON 文档(规范版本 1.2 到 1.6,最多 32 MiB)。只检查其结构,不按模式校验。
+
+```sh
+oa bundle sbom attach shop 2.4.0 bom.cdx.json
+curl -X PUT HOST/api/v1/bundles/shop/2.4.0/bom -H "Authorization: Bearer <TOKEN>" \
+  -H 'Content-Type: application/vnd.cyclonedx+json' --data-binary @bom.cdx.json
+```
+
+| 方法与路径 | 用途 |
+|---|---|
+| `GET /api/v1/bundles/{name}/{version}/bom` | 原样返回该文档。需要对每个源仓库有 `read`。 |
+| `PUT /api/v1/bundles/{name}/{version}/bom` | 附加或替换(仅限草稿;所有者或管理员)。 |
+| `DELETE /api/v1/bundles/{name}/{version}/bom` | 移除(仅限草稿;所有者或管理员)。 |
+| `GET /api/v1/bundles/{name}/{version}/dependency-track` | 最近一次[推送到 Dependency-Track](../security/dependency-track.md#发布捆绑包)。 |
+| `POST /api/v1/bundles/{name}/{version}/dependency-track/push` | 推送已封存的捆绑包(所有者或管理员,且对每个源仓库有 `read`)。 |
+
+捆绑包封存时该文档即被冻结。捆绑包的 `bom` 字段给出其 `sha256`,清单以 `bom_sha256` 携带它,因此签名覆盖它。附加、移除和请求推送都是审计事件(`bundle.bom_attached`、`bundle.bom_removed`、`bundle.dependency_track_push`)。备份和恢复日志包含该文档。它不计入配额。
 
 ## 权限
 

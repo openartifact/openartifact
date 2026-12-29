@@ -68,16 +68,24 @@ const (
 	TriggerScan   Trigger = "scan"
 	TriggerSBOM   Trigger = "sbom"
 	TriggerManual Trigger = "manual"
+	TriggerSeal   Trigger = "seal"
 )
 
-// Job is one artifact to push.
+// Job is one artifact, or one release bundle, to push.
 type Job struct {
-	RepoID     string  `json:"repo_id"`
-	ArtifactID string  `json:"artifact_id"`
+	RepoID     string  `json:"repo_id,omitempty"`
+	ArtifactID string  `json:"artifact_id,omitempty"`
+	BundleID   string  `json:"bundle_id,omitempty"`
 	Trigger    Trigger `json:"trigger"`
 }
 
-func (j Job) key() string { return j.RepoID + "\x00" + j.ArtifactID }
+func (j Job) key() string {
+	if j.BundleID != "" {
+		return "bundle\x00" + j.BundleID
+	}
+
+	return j.RepoID + "\x00" + j.ArtifactID
+}
 
 // Pusher pushes BOMs and VEX statements in the background. Jobs are
 // de-duplicated per artifact: one waiting job absorbs further requests, and a
@@ -88,6 +96,10 @@ type Pusher struct {
 	log     *logger.Logger
 	poll    time.Duration
 	maxWait time.Duration
+
+	// bundles and bundleSrc are nil when release bundles are not pushed.
+	bundles   BundleStore
+	bundleSrc BundleSources
 
 	jobs chan Job
 	// fwd is set on a web process (server.role=web): Enqueue writes a worker
@@ -260,6 +272,11 @@ type SkipError string
 func (e SkipError) Error() string { return string(e) }
 
 func (p *Pusher) process(ctx context.Context, j Job) {
+	if j.BundleID != "" {
+		p.processBundle(ctx, j)
+		return
+	}
+
 	repo, tags, resolveErr := p.resolve(ctx, j)
 
 	// The filters judge the tags of an image, not the digest that named it.
@@ -367,9 +384,14 @@ func (p *Pusher) pushTags(ctx context.Context, j Job, tags []string) {
 // failureDetail is the operator-facing reason of a failed push: it never
 // carries response bodies or URLs, only the kind of failure.
 func failureDetail(err error) string {
-	var he *HTTPError
+	var (
+		he   *HTTPError
+		fail FailError
+	)
 
 	switch {
+	case errors.As(err, &fail):
+		return string(fail)
 	case errors.As(err, &he):
 		switch he.Status {
 		case 401, 403:

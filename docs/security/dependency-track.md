@@ -122,6 +122,25 @@ A repository can override any of it (UI: *Per-repository override* in the Depend
 
 `POST /api/v1/repositories/{name}/dependency-track/push` with `{"artifact_id":"my-lib@1.2.3"}` (`oa dtrack push REPO --artifact-id my-lib@1.2.3`) pushes one artifact now.
 
+## Release bundles
+
+A [release bundle](../repositories/release-bundles.md) can be pushed as **one** project: its name is the bundle's name and its version the bundle's version. This is separate from the push of artifacts, so it works with `auto_push` off and uses the global configuration only (per-repository overrides do not apply). All settings are off by default:
+
+| Field | |
+|---|---|
+| `bundle_push` | push a bundle when it is sealed. Without it, `POST …/dependency-track/push` still works |
+| `bundle_latest` | mark the project of the most recently **sealed** version of a bundle as latest. A later re-push of an older version does not take the mark |
+| `bundle_parent_name`, `bundle_parent_version` | create bundle projects under this project, which must exist |
+| `bundle_tags` | tags of bundle projects (at most 20) |
+
+Dependency-Track applies the parent and the latest mark only when the push **creates** the project; a re-push of an existing version does not move it. `bundle_latest` and `bundle_tags` need Dependency-Track 4.12 or later (older servers ignore them), and changing the tags of an existing project needs `PORTFOLIO_MANAGEMENT`.
+
+**What is sent.** The CycloneDX document [attached to the bundle](../repositories/release-bundles.md#attached-sbom), unchanged. Without one, the SBOMs of all items are merged: one component per purl, with the dependencies of every item. An image needs an attached SBOM (or a `dependencies` property) and a package needs a file whose format declares its dependencies (or that property). If any item has neither, nothing is sent and the push fails naming the item. A multi-platform image uses the SBOM attached to its index; without one, the SBOMs of all its platform images are merged, leaving out attestation manifests and unknown platforms. If only some platforms have an SBOM, the push fails naming the image and the missing platforms.
+
+Pushes run in the background: sealing succeeds even when Dependency-Track is down, and the push is recorded as `failed`. It is not retried by itself; push again with `POST /api/v1/bundles/{name}/{version}/dependency-track/push` or `oa bundle dtrack push NAME VERSION`. `GET /api/v1/bundles/{name}/{version}/dependency-track`, `oa bundle dtrack status NAME VERSION` and the bundle's **SBOM** tab show the last push.
+
+A bundle's project is named after the bundle alone, so anyone who may create and seal a bundle can, with `bundle_push` on, create or add a version to the Dependency-Track project of that name.
+
 ## Failures
 
 A failed push is recorded with a sanitized reason and does not affect the upload or scan that caused it: `rejected the API key or it lacks permissions (HTTP 401/403)`, `timed out waiting for dependency-track`, `dependency-track project not found after upload`, or a generic message with the details in the server log. DT's response bodies, the URL and the key are never copied into the push state or the API.

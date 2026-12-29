@@ -24,6 +24,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/openartifact/openartifact/internal/api"
+	"github.com/openartifact/openartifact/internal/database"
 	formatapk "github.com/openartifact/openartifact/internal/format/apk"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
@@ -85,7 +86,7 @@ func realRouter() chi.Router {
 
 	registerTrashRoutes(r)
 
-	api.NewBundlesHandler(nil, nil, nil).RegisterAuthed(r)
+	api.NewBundlesHandler(nil, nil, nil).WithSupplyChain((*database.PostgresDB)(nil), nil, nil).RegisterAuthed(r)
 
 	// path-addressed upload endpoints, mounted by the format handlers
 	for _, f := range []string{"raw", "maven", "ivy", "sbt"} {

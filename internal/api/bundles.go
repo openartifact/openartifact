@@ -85,6 +85,11 @@ type BundlesHandler struct {
 	licenses  promote.LicenseSource
 
 	provenance ProvenanceGate
+	// supply, blobs and pusher serve the attached BOM and Dependency-Track
+	// routes; supply is nil when they are off.
+	supply BundleSupplyStore
+	blobs  storage.BlobStore
+	pusher DTrackPusher
 }
 
 const (
@@ -255,6 +260,8 @@ func (h *BundlesHandler) RegisterAuthed(r chi.Router) {
 
 	// Promotion history
 	r.Get("/api/v1/bundles/{name}/{version}/promotions", h.handleListPromotions)
+
+	h.registerSupplyChain(r)
 
 	// Required external checks
 	r.Get("/api/v1/bundles/{name}/{version}/checks", h.handleListChecks)
@@ -624,6 +631,10 @@ func (h *BundlesHandler) handleDeleteBundle(w http.ResponseWriter, r *http.Reque
 		h.dbError(w, "delete bundle: db error", err)
 
 		return
+	}
+
+	if h.supply != nil {
+		h.releaseBOMBlob(ctx, bundle.BOMSHA256())
 	}
 
 	writeNoContent(w)
@@ -1023,6 +1034,10 @@ func (h *BundlesHandler) handleSeal(w http.ResponseWriter, r *http.Request) {
 		details += ", signed with key " + signature.KeyFingerprint
 	}
 
+	if h.pushSealedBundle(ctx, bundle) {
+		details += ", Dependency-Track push queued"
+	}
+
 	auditAdmin(r, audit.ActionBundleSealed, "bundle", bundle.ID, details)
 	writeJSON(w, http.StatusOK, bundleToMap(bundle))
 }
@@ -1266,6 +1281,7 @@ func bundleToMap(b *models.ReleaseBundle) map[string]any {
 		"archived_by":   b.ArchivedBy,
 		"gpg_key_id":    b.GPGKeyID,
 		"gpg_signature": b.GPGSignature,
+		"bom":           bomResponse(b.BOM),
 		"created_at":    formatTime(b.CreatedAt),
 		"updated_at":    formatTime(b.UpdatedAt),
 	}

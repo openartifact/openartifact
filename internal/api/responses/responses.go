@@ -1094,6 +1094,12 @@ type DependencyTrackSettingsResponse struct {
 	ReleasesOnly   bool   `json:"releases_only"`
 	NamePattern    string `json:"name_pattern"`
 	VersionPattern string `json:"version_pattern"`
+
+	BundlePush          bool     `json:"bundle_push"`
+	BundleLatest        bool     `json:"bundle_latest"`
+	BundleParentName    string   `json:"bundle_parent_name"`
+	BundleParentVersion string   `json:"bundle_parent_version"`
+	BundleTags          []string `json:"bundle_tags"`
 }
 
 // DependencyTrackOverrideResponse is a repository's override of the global
@@ -1353,4 +1359,35 @@ type CacheRemovalResponse struct {
 type CacheVersionResponse struct {
 	Package string `json:"package"`
 	Version string `json:"version"`
+}
+
+// BundleBOMResponse describes the CycloneDX document attached to a release bundle.
+type BundleBOMResponse struct {
+	SHA256      string `json:"sha256"`
+	SizeBytes   int64  `json:"size_bytes"`
+	SpecVersion string `json:"spec_version"`
+	Components  int    `json:"components"`
+	UploadedBy  string `json:"uploaded_by"`
+	UploadedAt  string `json:"uploaded_at"`
+}
+
+// BundleDependencyTrackPushResponse is the last push of a release bundle to
+// Dependency-Track.
+type BundleDependencyTrackPushResponse struct {
+	State          string  `json:"state"`
+	Detail         string  `json:"detail"`
+	ProjectUUID    string  `json:"project_uuid"`
+	ProjectName    string  `json:"project_name"`
+	ProjectVersion string  `json:"project_version"`
+	Components     int     `json:"components"`
+	Latest         bool    `json:"latest"`
+	BOMPushedAt    *string `json:"bom_pushed_at"`
+	UpdatedAt      string  `json:"updated_at"`
+}
+
+// BundleDependencyTrackResponse is what Dependency-Track knows of a bundle:
+// whether it can be pushed, and its last push (null when never pushed).
+type BundleDependencyTrackResponse struct {
+	Configured bool                               `json:"configured"`
+	Push       *BundleDependencyTrackPushResponse `json:"push"`
 }

@@ -322,7 +322,8 @@
           "archived_at",
           "archived_by",
           "created_at",
-          "updated_at"
+          "updated_at",
+          "bom"
         ],
         "properties": {
           "id": {
@@ -383,6 +384,17 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "bom": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BundleBOM"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The attached CycloneDX BOM; null when none is."
           }
         }
       },
@@ -8761,6 +8773,30 @@
           "version_pattern": {
             "type": "string",
             "description": "Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits."
+          },
+          "bundle_push": {
+            "type": "boolean",
+            "description": "Push a release bundle to its own project when it is sealed."
+          },
+          "bundle_latest": {
+            "type": "boolean",
+            "description": "Mark the newest sealed version of a bundle as the latest version of its project (Dependency-Track 4.12 or later; applies when the push creates the project)."
+          },
+          "bundle_parent_name": {
+            "type": "string",
+            "description": "Name of an existing project that bundle projects are created under."
+          },
+          "bundle_parent_version": {
+            "type": "string",
+            "description": "Version of the parent project."
+          },
+          "bundle_tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 20,
+            "description": "Tags of bundle projects (Dependency-Track 4.12 or later)."
           }
         }
       },
@@ -9572,6 +9608,109 @@
         "required": [
           "mode"
         ]
+      },
+      "BundleBOM": {
+        "type": "object",
+        "required": [
+          "sha256",
+          "size_bytes",
+          "spec_version",
+          "components",
+          "uploaded_by",
+          "uploaded_at"
+        ],
+        "properties": {
+          "sha256": {
+            "type": "string"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "spec_version": {
+            "type": "string"
+          },
+          "components": {
+            "type": "integer"
+          },
+          "uploaded_by": {
+            "type": "string"
+          },
+          "uploaded_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "BundleDependencyTrackPush": {
+        "type": "object",
+        "required": [
+          "state",
+          "detail",
+          "project_uuid",
+          "project_name",
+          "project_version",
+          "components",
+          "latest",
+          "bom_pushed_at",
+          "updated_at"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["queued", "running", "done", "skipped", "failed"]
+          },
+          "detail": {
+            "type": "string"
+          },
+          "project_uuid": {
+            "type": "string"
+          },
+          "project_name": {
+            "type": "string"
+          },
+          "project_version": {
+            "type": "string"
+          },
+          "components": {
+            "type": "integer"
+          },
+          "latest": {
+            "type": "boolean",
+            "description": "The push asked for the project to be marked as the latest version."
+          },
+          "bom_pushed_at": {
+            "type": ["string", "null"],
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "BundleDependencyTrack": {
+        "type": "object",
+        "required": [
+          "configured",
+          "push"
+        ],
+        "properties": {
+          "configured": {
+            "type": "boolean",
+            "description": "Whether the server can push bundles."
+          },
+          "push": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BundleDependencyTrackPush"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       }
     }
   },
@@ -31083,6 +31222,30 @@
                   "version_pattern": {
                     "type": "string",
                     "description": "Include glob (`*`, `?`) over the version for automatic pushes; empty matches all, in an override inherits."
+                  },
+                  "bundle_push": {
+                    "type": "boolean",
+                    "description": "Push a release bundle to its own project when it is sealed."
+                  },
+                  "bundle_latest": {
+                    "type": "boolean",
+                    "description": "Mark the newest sealed version of a bundle as the latest version of its project (Dependency-Track 4.12 or later; applies when the push creates the project)."
+                  },
+                  "bundle_parent_name": {
+                    "type": "string",
+                    "description": "Name of an existing project that bundle projects are created under."
+                  },
+                  "bundle_parent_version": {
+                    "type": "string",
+                    "description": "Version of the parent project."
+                  },
+                  "bundle_tags": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "maxItems": 20,
+                    "description": "Tags of bundle projects (Dependency-Track 4.12 or later)."
                   }
                 },
                 "required": [
@@ -32861,6 +33024,255 @@
           },
           "422": {
             "description": "`invalid_scan_result`: unknown format, bad digest or label, or a result that cannot be read in the declared format"
+          }
+        }
+      }
+    },
+    "/api/v1/bundles/{name}/{version}/bom": {
+      "get": {
+        "summary": "Download bundle BOM",
+        "description": "The CycloneDX document attached to the bundle, unchanged. Needs `read` on every source repository of the bundle.",
+        "tags": [
+          "Bundles"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/vnd.cyclonedx+json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Attach bundle BOM",
+        "description": "Attaches a CycloneDX JSON document (specVersion 1.2 to 1.6, at most 32 MiB) to a draft bundle, replacing any previous one. Only the structure is checked, not the schema. It is frozen when the bundle is sealed, covered by the bundle signature and sent to Dependency-Track instead of the merged SBOMs of the items. Bundle creator or administrator.",
+        "tags": [
+          "Bundles"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/vnd.cyclonedx+json": {
+              "schema": {
+                "type": "object"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "type": "object"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundleBOM"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove bundle BOM",
+        "description": "Removes the document of a draft bundle. Bundle creator or administrator.",
+        "tags": [
+          "Bundles"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Success"
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bundles/{name}/{version}/dependency-track": {
+      "get": {
+        "summary": "Get bundle Dependency-Track push",
+        "description": "The last push of the bundle to Dependency-Track.",
+        "tags": [
+          "Bundles"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundleDependencyTrack"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bundles/{name}/{version}/dependency-track/push": {
+      "post": {
+        "summary": "Push bundle to Dependency-Track",
+        "description": "Queues a push of a sealed bundle to the project named after it. Bundle creator or administrator, with `read` on every source repository.",
+        "tags": [
+          "Bundles"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BundleDependencyTrackPush"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }

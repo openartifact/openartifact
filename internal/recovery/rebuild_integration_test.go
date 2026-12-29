@@ -533,6 +533,11 @@ func TestRebuildRestoresReleaseBundles(t *testing.T) {
 		`INSERT INTO release_bundle_items (bundle_id, source_repo_id, artifact_ref_id, sha256, artifact_path, format, size_bytes, adder_id)
 		 VALUES ($1, $2, $3, $4, 'rel.bin', 'raw', 15, $5)`,
 		bundleID, a.repoID, refID, a.sha, userID)
+
+	// The attached BOM of the bundle: its row and its blob are both needed.
+	bom := seedRaw(t, src, store, "raw-bom", "unused.bin", []byte(`{"bomFormat":"CycloneDX","specVersion":"1.6"}`))
+	mustExec(t, src, `INSERT INTO release_bundle_boms (bundle_id, blob_id, spec_version) VALUES ($1, $2, '1.6')`,
+		bundleID, bom.blobID)
 	drain(t, j)
 
 	dst := newTestDB(t)
@@ -542,7 +547,7 @@ func TestRebuildRestoresReleaseBundles(t *testing.T) {
 		t.Fatalf("exit code %d: %+v %+v", rep.ExitCode(), rep.Failures, rep.Unrecoverable)
 	}
 
-	for _, table := range []string{"promotion_pipelines", "release_bundles", "release_bundle_items"} {
+	for _, table := range []string{"promotion_pipelines", "release_bundles", "release_bundle_items", "release_bundle_boms"} {
 		if tr := tableReport(rep, table); tr.Inserted != 1 {
 			t.Fatalf("%s report = %+v, want one inserted row", table, tr)
 		}
@@ -561,6 +566,12 @@ func TestRebuildRestoresReleaseBundles(t *testing.T) {
 		`SELECT count(*) FROM release_bundle_items rbi JOIN blobs b ON b.sha256 = rbi.sha256
 		 WHERE rbi.bundle_id = $1 AND rbi.artifact_ref_id = $2 AND rbi.adder_id IS NULL`, bundleID, refID); n != 1 {
 		t.Fatalf("restored item pins %d blobs, want 1", n)
+	}
+
+	if n := mustCount(t, dst,
+		`SELECT count(*) FROM release_bundle_boms m JOIN blobs b ON b.id = m.blob_id
+		 WHERE m.bundle_id = $1 AND b.sha256 = $2`, bundleID, bom.sha); n != 1 {
+		t.Fatalf("restored BOM pins %d blobs, want 1", n)
 	}
 
 	// Bundle changes after the rebuild are journaled again.
