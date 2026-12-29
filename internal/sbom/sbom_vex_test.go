@@ -509,3 +509,55 @@ func TestGeneratePURL(t *testing.T) {
 		}
 	}
 }
+
+// A quarantined artifact is never published as fixed, whatever fix the scanner
+// lists; a recorded decision still wins.
+func TestQuarantinedFindingIsNotExportedAsFixed(t *testing.T) {
+	fixed := testVuln
+	fixed.FixedIn = "1.2.9, 2.0.4"
+
+	for _, c := range []struct {
+		name             string
+		decisions        map[string]*models.VEXStatement
+		openVEX, cycloDX string
+	}{
+		{"derived", nil, "affected", "exploitable"},
+		{"decided", map[string]*models.VEXStatement{"CVE-2024-0001": {VulnID: "CVE-2024-0001", Status: "fixed"}}, "fixed", "resolved"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			inputs := []*Input{{
+				Format: "npm", ArtifactID: "lib@2.1.0", Name: "lib", Version: "2.1.0", PURL: "pkg:npm/lib@2.1.0",
+				Quarantined: true, Scan: scanned(fixed), Decisions: c.decisions,
+			}}
+			g := NewGenerator(nil, nil)
+
+			res, err := g.GenerateOpenVEX(inputs)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var vex openVEXDoc
+			if err := json.Unmarshal(res.Body, &vex); err != nil {
+				t.Fatal(err)
+			}
+
+			if len(vex.Statements) != 1 || vex.Statements[0].Status != c.openVEX {
+				t.Errorf("OpenVEX statements = %+v, want status %s", vex.Statements, c.openVEX)
+			}
+
+			res, err = g.GenerateCycloneDXVEX(inputs, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var bom cdxBOM
+			if err := json.Unmarshal(res.Body, &bom); err != nil {
+				t.Fatal(err)
+			}
+
+			if len(bom.Vulnerabilities) != 1 || bom.Vulnerabilities[0].Analysis.State != c.cycloDX {
+				t.Errorf("CycloneDX vulnerabilities = %+v, want state %s", bom.Vulnerabilities, c.cycloDX)
+			}
+		})
+	}
+}

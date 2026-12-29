@@ -39,10 +39,10 @@ type Finding struct {
 //   - a VEX statement (vex_statements: an operator decision, a vendor CSAF
 //     feed or a federated peer) always wins; "not_affected" exists only
 //     through such a statement, never from a scan;
+//   - otherwise "affected" when the artifact is quarantined by its
+//     vulnerability scan, whatever the scanner lists as fixed;
 //   - otherwise "fixed" when the scanner's fixed_in is at or below the
 //     artifact's version;
-//   - otherwise "affected" when the artifact is quarantined by its
-//     vulnerability scan;
 //   - otherwise "under_investigation".
 //
 // Decisions about vulnerabilities the latest scan does not report are listed
@@ -115,11 +115,11 @@ func (in *Input) finding(v models.Vulnerability, scanTime time.Time) Finding {
 	}
 
 	switch {
-	case v.FixedIn != "" && fixedByAny(in.Format, in.Version, v.FixedIn):
-		f.Status = models.VEXFixed
 	case in.Quarantined:
 		f.Status = models.VEXAffected
 		f.Action = defaultAction(v, true)
+	case v.FixedIn != "" && fixedByAny(in.Format, in.Version, v.FixedIn):
+		f.Status = models.VEXFixed
 	default:
 		f.Status = models.VEXUnderInvestigation
 	}
