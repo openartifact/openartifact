@@ -17,6 +17,7 @@ import (
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/quarantine"
+	"github.com/openartifact/openartifact/internal/storage"
 )
 
 // The proxy pipeline.
@@ -484,9 +485,10 @@ func (s *Service) readBlobCapped(ctx context.Context, blobKey, what string, limi
 // loadCachedBody reads the body of the resolved document at key (what names it
 // in logs; limit bounds it), holding one of the bounded in-memory document
 // slots; the caller must call release once it is done with the body (release
-// is nil when err != nil). When the cache row outlived its blob the row is
-// dropped and the document refetched once through refetch, with the slot given
-// up for the duration of the network fetch.
+// is nil when err != nil). When the cache row outlived its blob (or the blob
+// exceeds limit) the row is dropped and the document refetched once through
+// refetch, with the slot given up for the duration of the network fetch. A
+// store that cannot answer costs no row (blobError).
 func (s *Service) loadCachedBody(
 	ctx context.Context,
 	repo *models.Repository,
@@ -507,9 +509,10 @@ func (s *Service) loadCachedBody(
 
 	s.packuments.Release()
 
-	if !res.fromCache {
-		s.log.Errorw("failed to read fetched "+what, "repo", repo.Name, "path", key, "error", err)
-		return nil, nil, nil, errInternal
+	// errInternal is a blob over the limit.
+	unusable := errors.Is(err, storage.ErrBlobNotFound) || errors.Is(err, errInternal)
+	if !res.fromCache || !unusable {
+		return nil, nil, nil, s.docError(ctx, repo, key, what, err)
 	}
 
 	s.log.Warnw("proxy cache blob missing, refetching", "repo", repo.Name, "path", key, "error", err)
@@ -530,10 +533,20 @@ func (s *Service) loadCachedBody(
 	body, err = s.readBlobCapped(ctx, res.entry.BlobKey, what, limit)
 	if err != nil {
 		s.packuments.Release()
-		s.log.Errorw("failed to read fetched "+what, "repo", repo.Name, "path", key, "error", err)
 
-		return nil, nil, nil, errInternal
+		return nil, nil, nil, s.docError(ctx, repo, key, what, err)
 	}
 
 	return res, body, s.packuments.Release, nil
+}
+
+// docError is blobError for a document read by readBlobCapped, which reports
+// one over its limit as errInternal.
+func (s *Service) docError(ctx context.Context, repo *models.Repository, key, what string, err error) error {
+	if errors.Is(err, errInternal) {
+		s.log.Errorw("failed to read fetched "+what, "repo", repo.Name, "path", key, "error", err)
+		return errInternal
+	}
+
+	return s.blobError(ctx, repo, key, err)
 }

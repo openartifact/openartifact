@@ -150,6 +150,9 @@ func writeTFJSON(w http.ResponseWriter, v any) {
 // writeTFError answers a failed resolve in the registry's error shape.
 func (s *Service) writeTFError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errStorage):
+		w.Header().Set("Retry-After", storageRetryAfter)
+		writeTFErrors(w, http.StatusServiceUnavailable, "storage unavailable")
 	case errors.Is(err, errTFUnsupportedSource):
 		writeTFErrors(w, http.StatusNotImplemented,
 			truncate(err.Error(), tfMaxMessage)+": this proxy fetches modules only from github.com repositories and plain archive URLs "+
