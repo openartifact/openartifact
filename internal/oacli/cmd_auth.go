@@ -17,6 +17,8 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/openartifact/openartifact/internal/httpredirect"
 )
 
 func newAuthCmd(a *app) *cobra.Command {
@@ -358,7 +360,7 @@ func sessionDo(c *Client, method, path string, body any, ok ...int) *http.Respon
 		}
 	}
 
-	resp, err := c.httpClient.Do(req)
+	resp, err := httpredirect.Do(c.httpClient, req)
 	if err != nil {
 		dief("%v", err)
 	}

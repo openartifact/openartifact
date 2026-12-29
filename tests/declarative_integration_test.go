@@ -9,9 +9,9 @@ package integration_test
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -122,7 +122,7 @@ func startServerProc(t *testing.T, extraEnv []string) (*declServer, *syncBuffer)
 
 	admin := setupTestDB(t)
 	ctx := context.Background()
-	dbName := fmt.Sprintf("oa_decl_%d", time.Now().UnixNano())
+	dbName := "oa_decl_" + strings.ToLower(rand.Text())
 
 	if _, err := admin.ExecContext(ctx, `CREATE DATABASE `+dbName); err != nil {
 		t.Fatalf("create database: %v", err)

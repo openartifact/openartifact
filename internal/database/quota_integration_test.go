@@ -8,11 +8,13 @@ package database
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"fmt"
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -48,7 +50,7 @@ func newQuotaTestDB(tb testing.TB, maxConns int) *PostgresDB {
 
 	tb.Cleanup(func() { _ = admin.Close() })
 
-	dbName := fmt.Sprintf("oa_quota_%d", time.Now().UnixNano())
+	dbName := "oa_quota_" + strings.ToLower(rand.Text())
 
 	if _, err := admin.ExecContext(context.Background(), `CREATE DATABASE `+dbName); err != nil {
 		tb.Fatalf("create database: %v", err)
