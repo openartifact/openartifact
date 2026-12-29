@@ -43,6 +43,9 @@ type FindingScope struct {
 	All bool
 	// ProjectIDs are the projects whose repositories are visible when All is false.
 	ProjectIDs []string
+	// RepositoryIDs are further visible repositories when All is false: those a
+	// security_read permission target covers.
+	RepositoryIDs []string
 }
 
 // FindingFilter narrows findings by repository and project name (empty: any)

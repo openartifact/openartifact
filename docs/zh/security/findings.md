@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 604e371a29967dbf48156e10f37feb7749ab30c025041d5a865fa12e6d556a2b -->
+<!-- English source sha256: 34930230f09947e93a8ab9860c3bd067c1657fb605292cf9e349e8bb99e2e81c -->
 
 # 安全问题汇总
 
@@ -19,7 +19,7 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 
 | 路由 | 谁能看 | 返回 |
 |---|---|---|
-| `GET /api/v1/security/findings` | 全局管理员、项目维护者和所有者 | [发现项列表](#发现项列表) |
+| `GET /api/v1/security/findings` | 全局管理员、项目维护者和所有者、`security_read` 持有者 | [发现项列表](#发现项列表) |
 | `GET /api/v1/security/findings/summary` | 同上 | 相同范围内按类型的计数 |
 | `GET /api/v1/security/findings/export` | 同上 | [CSV、JSON 或 VEX](#导出) |
 | `GET /api/v1/security/health` | 全局管理员 | [扫描器与集成的健康状态](#健康状态) |
@@ -29,7 +29,8 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 
 - **全局管理员**能看到每个仓库的发现项。
 - **项目维护者和所有者**能看到他们持有其中某个角色的项目下、各仓库的发现项,除此之外没有别的。这里说的是生效角色:已记录的所有权、成员关系和用户组授权。
-- **开发者、查看者、没有项目角色的用户、匿名调用者、范围受限的令牌、部署令牌和项目令牌服务账号**在发现项路由上得到 `403 forbidden`。他们可以通过[仓库汇总](#仓库汇总)读取自己有读权限仓库的计数。
+- **[`security_read`](rbac.md#读取安全结果) 权限操作的持有者**能看到其目标匹配的仓库的发现项，再加上他们维护的仓库。范围限定到此类目标的令牌同样可用。
+- 没有 `security_read` 的**开发者、查看者、没有项目角色的用户、匿名调用者、部署令牌和项目令牌服务账号**，以及范围中不含它的受限令牌，在发现项路由上得到 `403 forbidden`。他们可以通过[仓库汇总](#仓库汇总)读取自己有读权限仓库的计数。
 - `/security/health` 需要全局 `manage` 权限;维护者会得到 `403`。
 
 范围在查询内部应用。`repo` 和 `project` 筛选器只能收窄它,绝不会放宽它:请求范围外的仓库会返回空列表,而不是错误。

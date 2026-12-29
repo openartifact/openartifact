@@ -32,6 +32,7 @@ path = [
   "internal/csaf/testdata/vex.json",
   "internal/vexsync/testdata/vendor-vex.json",
   "pkg/lockfile/testdata/**",
+  "internal/vuln/testdata/alpine/*.json",
   "pkg/swift/testdata/swiftpm-archive-source.zip",
   "VERSION",
   ".github/dup-baseline.json",

@@ -101,6 +101,9 @@ type VulnHandler struct {
 	// osvMirror is the mirror configuration reported by the status endpoint.
 	osvMirror config.OSVMirrorConfig
 
+	// apkSources resolves the release and source package of a scanned apk.
+	apkSources *vuln.ApkSources
+
 	// publisher, when set, announces scan.completed, vulnerability.found and
 	// quarantine.changed (scan_events.go).
 	publisher webhook.Publisher
@@ -217,6 +220,14 @@ func NewVulnHandler(db VulnStore, log *logger.Logger, evaluator *auth.Evaluator,
 		tasks:         bgtask.New(context.Background()),
 		exploit:       exploit.NewEnricher(nil, exploit.DefaultEPSSThreshold), db: db,
 	}
+}
+
+// WithApkSources lets a scan of a stored or cached apk file find its Alpine
+// release and source package; without it an apk package is not scanned.
+func (h *VulnHandler) WithApkSources(s *vuln.ApkSources) *VulnHandler {
+	h.apkSources = s
+
+	return h
 }
 
 // RegisterRoutes registers vulnerability scanning routes.
@@ -820,7 +831,7 @@ func sortedCopy(s []string) []string {
 
 // handleListScans lists all vulnerability scan results for a repository.
 func (h *VulnHandler) handleListScans(w http.ResponseWriter, r *http.Request) {
-	repo, ok := h.adminRepo(w, r, "list vuln scans")
+	repo, ok := h.securityRepo(w, r, "list vuln scans")
 	if !ok {
 		return
 	}
@@ -844,7 +855,7 @@ func (h *VulnHandler) handleListScans(w http.ResponseWriter, r *http.Request) {
 
 // handleGetScan gets a specific vulnerability scan result.
 func (h *VulnHandler) handleGetScan(w http.ResponseWriter, r *http.Request) {
-	repo, ok := h.adminRepo(w, r, "get vuln scan")
+	repo, ok := h.securityRepo(w, r, "get vuln scan")
 	if !ok {
 		return
 	}
@@ -860,7 +871,15 @@ func (h *VulnHandler) handleGetScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if repo.RepoType == repotype.Proxy {
+	// Who populated a proxy cache (user, token, address) is for administrators;
+	// a security reader gets the scan without it.
+	admin, err := principalIsAdmin(r.Context(), currentPrincipal(r), h.evaluator)
+	if err != nil {
+		h.dbError(w, "get vuln scan: auth evaluation", err)
+		return
+	}
+
+	if admin && repo.RepoType == repotype.Proxy {
 		prov, err := h.db.GetProxyCacheProvenance(r.Context(), repo.ID, result.ArtifactID)
 		if err != nil {
 			h.dbError(w, "get vuln scan: cache origin", err)

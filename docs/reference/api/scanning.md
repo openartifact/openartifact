@@ -198,7 +198,7 @@ Detect the licenses of an artifact from its stored package file (the wheel METAD
 
 List license scans
 
-List license scans for a repository
+List license scans for a repository. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -214,7 +214,7 @@ List license scans for a repository
 |---|---|---|
 | `200` | List of license scans | `application/json`: object |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository or addressed resource not found | `application/json`: [Error](schemas.md#error) |
 
 Fields of the `200` response (`application/json`):
@@ -231,7 +231,7 @@ Fields of the `200` response (`application/json`):
 
 Get license scan
 
-Get details of a specific license scan
+Get details of a specific license scan. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -246,7 +246,7 @@ Get details of a specific license scan
 |---|---|---|
 | `200` | License scan details | `application/json`: [LicenseScanResult](schemas.md#licensescanresult) |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Scan not found | - |
 
 ### `POST /api/v1/repositories/{name}/license/scans/{id}/quarantine`
@@ -306,7 +306,7 @@ Trigger a secrets scan for a repository
 
 List secrets scans
 
-List secrets scans for a repository
+List secrets scans for a repository. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -320,7 +320,7 @@ List secrets scans for a repository
 |---|---|---|
 | `200` | List of secrets scans | `application/json`: object |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository or addressed resource not found | `application/json`: [Error](schemas.md#error) |
 
 Fields of the `200` response (`application/json`):
@@ -333,7 +333,7 @@ Fields of the `200` response (`application/json`):
 
 Export secrets scans of a repository
 
-Findings of all (or with `flagged=true` the flagged) secrets scans of a repository as SARIF, CSV or JSON (admin only). Never contains a secret value, redacted or not.
+Findings of all (or with `flagged=true` the flagged) secrets scans of a repository as SARIF, CSV or JSON. Never contains a secret value, redacted or not. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -349,14 +349,14 @@ Findings of all (or with `flagged=true` the flagged) secrets scans of a reposito
 |---|---|---|
 | `200` | The export as a download. SARIF is `application/sarif+json`, CSV `text/csv`, JSON `application/json`. `X-Export-Truncated: true` means findings were held back (SARIF: more than 25000 results; cross-repository: more than 2000 scans). | `application/json`: object; `application/sarif+json`: object; `text/csv`: string |
 | `400` | Unknown `format` or filter (`validation_failed`) | - |
-| `403` | Admin access required | - |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | - |
 | `404` | Repository not found | - |
 
 ### `GET /api/v1/repositories/{name}/secrets/scans/{id}`
 
 Get secrets scan
 
-Get details of a specific secrets scan
+Get details of a specific secrets scan. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -371,7 +371,7 @@ Get details of a specific secrets scan
 |---|---|---|
 | `200` | Secrets scan details | - |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Scan not found | - |
 
 ### `DELETE /api/v1/repositories/{name}/secrets/scans/{id}`
@@ -400,7 +400,7 @@ Delete a secrets scan
 
 Export a secrets scan
 
-Findings of one secrets scan as SARIF, CSV or JSON (admin only). Never contains a secret value, redacted or not.
+Findings of one secrets scan as SARIF, CSV or JSON. Never contains a secret value, redacted or not. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -416,7 +416,7 @@ Findings of one secrets scan as SARIF, CSV or JSON (admin only). Never contains 
 |---|---|---|
 | `200` | The export as a download. SARIF is `application/sarif+json`, CSV `text/csv`, JSON `application/json`. `X-Export-Truncated: true` means findings were held back (SARIF: more than 25000 results; cross-repository: more than 2000 scans). | `application/json`: object; `application/sarif+json`: object; `text/csv`: string |
 | `400` | Unknown `format` or filter (`validation_failed`) | - |
-| `403` | Admin access required | - |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | - |
 | `404` | Scan not found | - |
 
 ### `POST /api/v1/repositories/{name}/secrets/scans/{id}/quarantine`
@@ -535,7 +535,7 @@ Fields of the `200` response (`application/json`):
 
 List vulnerability scans
 
-List vulnerability scans for a repository
+List vulnerability scans for a repository. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -549,7 +549,7 @@ List vulnerability scans for a repository
 |---|---|---|
 | `200` | List of vulnerability scans | `application/json`: object |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository or addressed resource not found | `application/json`: [Error](schemas.md#error) |
 
 Fields of the `200` response (`application/json`):
@@ -589,7 +589,7 @@ Store the result of a scanner that ran elsewhere (SARIF 2.1, osv-scanner JSON or
 
 Get vulnerability scan
 
-Get details of a specific vulnerability scan
+Get details of a specific vulnerability scan. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -604,7 +604,7 @@ Get details of a specific vulnerability scan
 |---|---|---|
 | `200` | Vulnerability scan details | `application/json`: [VulnScanResult](schemas.md#vulnscanresult) |
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
-| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | `application/json`: [Error](schemas.md#error) |
 | `404` | Scan not found | - |
 
 ### `DELETE /api/v1/repositories/{name}/vuln/scans/{id}`
@@ -633,7 +633,7 @@ Delete a vulnerability scan
 
 Export a vulnerability scan
 
-Findings of one scan as SARIF, CSV or JSON (admin only). Every finding carries its exploitation signals: JSON as the fields of ExploitAnnotation, CSV as the last columns (`kev`, `kev_date_added`, `kev_due_date`, `epss`, `epss_percentile`, `priority`), SARIF in the result `properties` (`kev`, `kevDateAdded`, `kevDueDate`, `epss`, `epssPercentile`, `priority`, `cve`).
+Findings of one scan as SARIF, CSV or JSON. Every finding carries its exploitation signals: JSON as the fields of ExploitAnnotation, CSV as the last columns (`kev`, `kev_date_added`, `kev_due_date`, `epss`, `epss_percentile`, `priority`), SARIF in the result `properties` (`kev`, `kevDateAdded`, `kevDueDate`, `epss`, `epssPercentile`, `priority`, `cve`). Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
@@ -649,7 +649,7 @@ Findings of one scan as SARIF, CSV or JSON (admin only). Every finding carries i
 |---|---|---|
 | `200` | The export as a download. SARIF is `application/sarif+json`, CSV `text/csv`, JSON `application/json`. `X-Export-Truncated: true` means findings were held back (SARIF: more than 25000 results; cross-repository: more than 2000 scans). | `application/json`: object; `application/sarif+json`: object; `text/csv`: string |
 | `400` | Unknown `format` or filter (`validation_failed`) | - |
-| `403` | Admin access required | - |
+| `403` | Neither a global administrator nor a holder of security_read on the repository | - |
 | `404` | Scan not found | - |
 
 ### `GET /api/v1/repositories/{name}/vuln/scans/{id}/gate`
@@ -728,7 +728,7 @@ Admin only. What is loaded from the CISA KEV catalog and the FIRST EPSS scores, 
 
 List security findings of all repositories
 
-Vulnerability, license, secret and AI findings across repositories, worst first: highest severity (or, with `sort=priority`, exploit priority), then newest scan, then id. One finding is one stored scan result (a package version of one type) that reports something; clean results are not listed. Keyset paging: follow `next_cursor` while `has_more` is true. The cursor is bound to the order, not to the filters: send the same filters with it. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own. Everyone else (viewers and developers, anonymous callers, scoped and deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.
+Vulnerability, license, secret and AI findings across repositories, worst first: highest severity (or, with `sort=priority`, exploit priority), then newest scan, then id. One finding is one stored scan result (a package version of one type) that reports something; clean results are not listed. Keyset paging: follow `next_cursor` while `has_more` is true. The cursor is bound to the order, not to the filters: send the same filters with it. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own, and a holder of the `security_read` permission action the repositories its targets match (both together when a caller is both). Everyone else (viewers and developers, anonymous callers, deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead. A scoped token needs `security_read` in its scope targets and in its owner's rights.
 
 **Parameters**
 
@@ -757,7 +757,7 @@ Vulnerability, license, secret and AI findings across repositories, worst first:
 |---|---|---|
 | `200` | One page of findings | `application/json`: object |
 | `400` | Invalid filter or cursor (`validation_failed`) | - |
-| `403` | Neither a global administrator nor a project maintainer or owner | - |
+| `403` | Neither a global administrator, a project maintainer or owner, nor a holder of security_read | - |
 
 Fields of the `200` response (`application/json`):
 
@@ -772,7 +772,7 @@ Fields of the `200` response (`application/json`):
 
 Export security findings
 
-Every finding the list's filters select (no paging), as CSV, JSON or a CycloneDX VEX document. CSV and JSON hold at most 10000 findings; `vex` speaks about the artifacts of the vulnerability findings (at most 500 of them) with all their vulnerabilities and VEX decisions: the type filter is ignored, the other filters pick the artifacts, and an artifact hosted in several repositories appears once, keyed by its package URL. The CSV ends with the columns `kev_count`, `max_epss`, `priority` and `metadata_only` (the same fields as the list; the JSON findings carry them too); `sort`, `kev`, `epss_min`, `priority` and `metadata_only` select and order like the list. `X-Export-Truncated: true` means findings were held back. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own. Everyone else (viewers and developers, anonymous callers, scoped and deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.
+Every finding the list's filters select (no paging), as CSV, JSON or a CycloneDX VEX document. CSV and JSON hold at most 10000 findings; `vex` speaks about the artifacts of the vulnerability findings (at most 500 of them) with all their vulnerabilities and VEX decisions: the type filter is ignored, the other filters pick the artifacts, and an artifact hosted in several repositories appears once, keyed by its package URL. The CSV ends with the columns `kev_count`, `max_epss`, `priority` and `metadata_only` (the same fields as the list; the JSON findings carry them too); `sort`, `kev`, `epss_min`, `priority` and `metadata_only` select and order like the list. `X-Export-Truncated: true` means findings were held back. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own, and a holder of the `security_read` permission action the repositories its targets match. Everyone else (viewers and developers, anonymous callers, deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.
 
 **Parameters**
 
@@ -800,13 +800,13 @@ Every finding the list's filters select (no paging), as CSV, JSON or a CycloneDX
 |---|---|---|
 | `200` | The export as a download. CSV is `text/csv`, JSON `application/json` (`{findings, truncated}`), VEX `application/vnd.cyclonedx+json`. | `application/json`: object; `application/vnd.cyclonedx+json`: object; `text/csv`: string |
 | `400` | Unknown `format` or filter (`validation_failed`) | - |
-| `403` | Neither a global administrator nor a project maintainer or owner | - |
+| `403` | Neither a global administrator, a project maintainer or owner, nor a holder of security_read | - |
 
 ### `GET /api/v1/security/findings/summary`
 
 Count security findings by type
 
-Findings per type (total, by highest severity, quarantined) and how many of the repositories that hold artifacts have a completed scan, within the caller's scope. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own. Everyone else (viewers and developers, anonymous callers, scoped and deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead.
+Findings per type (total, by highest severity, quarantined) and how many of the repositories that hold artifacts have a completed scan, within the caller's scope. Global administrators see every repository; a project maintainer or owner sees the repositories of the projects they maintain or own, and a holder of the `security_read` permission action the repositories its targets match (both together when a caller is both). Everyone else (viewers and developers, anonymous callers, deploy tokens) gets 403: they use `GET /api/v1/repositories/{name}/security/summary` instead. A scoped token needs `security_read` in its scope targets and in its owner's rights.
 
 **Parameters**
 
@@ -824,7 +824,7 @@ Findings per type (total, by highest severity, quarantined) and how many of the 
 |---|---|---|
 | `200` | The counts | `application/json`: [SecuritySummary](schemas.md#securitysummary) |
 | `400` | Invalid filter (`validation_failed`) | - |
-| `403` | Neither a global administrator nor a project maintainer or owner | - |
+| `403` | Neither a global administrator, a project maintainer or owner, nor a holder of security_read | - |
 
 ### `GET /api/v1/security/health`
 

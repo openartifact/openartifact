@@ -7,8 +7,10 @@ package pkgdeps
 import (
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -222,5 +224,30 @@ func TestResolvePOMExpandsParentVersionsFromTheDeclaringPOM(t *testing.T) {
 
 	if len(res.Deps) != 1 || res.Deps[0].Version != "2.0" {
 		t.Fatalf("deps %+v", res.Deps)
+	}
+}
+
+func TestResolvePOMReportsACutParentChain(t *testing.T) {
+	// parent(i) has parent(i+1) up to the top one.
+	level := func(i, top int) *POMModel {
+		m := &POMModel{GroupID: "g", ArtifactID: fmt.Sprintf("p%d", i), Version: "1"}
+		if i < top {
+			m.Parent = &POMCoordinates{GroupID: "g", ArtifactID: fmt.Sprintf("p%d", i+1), Version: "1"}
+		}
+
+		return m
+	}
+
+	for _, tc := range []struct {
+		top  int
+		want bool
+	}{{maxParentDepth, false}, {maxParentDepth + 1, true}} {
+		res, err := ResolvePOM(level(0, tc.top), "r", func(_, artifact, _ string) (*POMModel, string, error) {
+			i, err := strconv.Atoi(strings.TrimPrefix(artifact, "p"))
+			return level(i, tc.top), "r", err
+		})
+		if err != nil || res.Truncated != tc.want {
+			t.Errorf("%d parents: truncated %v, want %v, %v", tc.top, res.Truncated, tc.want, err)
+		}
 	}
 }

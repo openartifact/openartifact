@@ -86,8 +86,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           @change="list.setFilter('repo', ($event.target as HTMLSelectElement).value)"
         >
           <option value="">{{ t('security.filter.allRepos') }}</option>
-          <option v-if="filters.repo && !repoNames.includes(filters.repo)" :value="filters.repo">{{ filters.repo }}</option>
-          <option v-for="name in repoNames" :key="name" :value="name">{{ name }}</option>
+          <option v-if="filters.repo && !repoOptions.includes(filters.repo)" :value="filters.repo">{{ filters.repo }}</option>
+          <option v-for="name in repoOptions" :key="name" :value="name">{{ name }}</option>
         </select>
         <select
           :value="filters.priority"
@@ -305,7 +305,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ShieldCheckIcon } from '@heroicons/vue/24/outline'
 import AppButton from '../../components/AppButton.vue'
 import FormatBadge from '../../components/FormatBadge.vue'
@@ -373,6 +373,18 @@ onMounted(async () => {
     // The select keeps the repository from the URL; the list itself reports its own errors.
   }
 })
+
+// A security_read holder without read access gets no repository from the repository list, so the
+// repositories of the loaded findings are offered too, and stay offered once one is selected.
+const foundRepos = ref<string[]>([])
+watch(
+  () => list.rows.value,
+  (rows) => {
+    foundRepos.value = [...new Set([...foundRepos.value, ...rows.map((r) => (r as FindingRow).repository)])]
+  },
+  { immediate: true },
+)
+const repoOptions = computed(() => [...new Set([...repoNames.value, ...foundRepos.value])])
 
 const sortOptions = computed(() => SORTS.map((value) => ({ value, label: t(`security.sort.${value}`) })))
 

@@ -568,6 +568,34 @@ func TestMavenChainsNoticeAParentDeletedWhileResolving(t *testing.T) {
 	}
 }
 
+// A later, complete resolution takes back what a cut one reported.
+func TestMavenDependentsIncompleteClearsOnResolution(t *testing.T) {
+	ctx := context.Background()
+	f := newChainsFixture(t)
+	f.add(t, f.apps, "com.acme:parent:1", "", "")
+	f.add(t, f.apps, "com.acme:app:1.0", "com.acme:parent:1", "")
+
+	stale, err := f.pg.ListStalePOMs(ctx, "", 100)
+	if err != nil || len(stale) != 1 {
+		t.Fatalf("stale %d, %v", len(stale), err)
+	}
+
+	for _, cut := range []bool{true, false} {
+		if err := f.pg.SaveResolvedPOM(ctx, stale[0], nil, nil, cut, nil); err != nil {
+			t.Fatal(err)
+		}
+
+		want := 0
+		if cut {
+			want = 1
+		}
+
+		if n, err := f.pg.CountIncompletePackageDependencySources(ctx, f.all()); err != nil || n != want {
+			t.Fatalf("cut %v: %d incomplete, %v", cut, n, err)
+		}
+	}
+}
+
 // Of the builds of a snapshot, the newest is the parent.
 func TestMavenPOMModelOfASnapshotIsTheNewestBuild(t *testing.T) {
 	ctx := context.Background()

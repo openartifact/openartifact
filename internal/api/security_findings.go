@@ -37,6 +37,7 @@ const (
 	securityQueryMaxLen = 255
 	// findingPriorityCursorTag marks a cursor of the priority order.
 	findingPriorityCursorTag = "p"
+	msgFindingsAccess        = "maintainer access or the security_read permission required"
 )
 
 // SecurityStore is the part of the database SecurityHandler needs.
@@ -46,6 +47,8 @@ type SecurityStore interface {
 	GetRepositoryDependencyTrack(ctx context.Context, repoID string) (*models.RepositoryDependencyTrack, error)
 	GetSystemSetting(ctx context.Context, key string) (string, error)
 	LatestFinishedDependencyTrackPush(ctx context.Context) (*models.DependencyTrackLastPush, error)
+	// ListSecurityRepositories returns the names of the live repositories by id.
+	ListSecurityRepositories(ctx context.Context) (map[string]string, error)
 	ListSecurityFindings(ctx context.Context, params models.FindingListParams) (*models.FindingPage, error)
 	// RepoSecuritySummary counts the results of a repository, narrowed to a
 	// package and version when given; the results of the docker manifest
@@ -100,8 +103,9 @@ func (h *SecurityHandler) WithExploit(e *exploit.Enricher) *SecurityHandler {
 }
 
 // RegisterRoutes registers the security routes on the authenticated router.
-// Findings are for global admins and project maintainers or owners (each sees
-// their projects' repositories); health is administrative; the repository
+// Findings are for global admins, project maintainers or owners (their
+// projects' repositories) and security_read holders (the matching
+// repositories); health is administrative; the repository
 // summary needs read access to the repository.
 func (h *SecurityHandler) RegisterRoutes(authedRouter chi.Router) {
 	authedRouter.Get("/api/v1/security/findings", h.handleList)
@@ -112,8 +116,9 @@ func (h *SecurityHandler) RegisterRoutes(authedRouter chi.Router) {
 }
 
 // findingScope returns the repositories the caller may see: all for a global
-// admin, else those of the projects they maintain or own. Everyone else
-// (readers, anonymous callers, scoped and deploy tokens) gets 403 and false.
+// admin, else those of the projects they maintain or own plus those their
+// security_read targets match. Everyone else (readers, anonymous callers,
+// deploy tokens) gets 403 and false.
 func (h *SecurityHandler) findingScope(w http.ResponseWriter, r *http.Request) (models.FindingScope, bool) {
 	ctx := r.Context()
 	p := currentPrincipal(r)
@@ -121,7 +126,7 @@ func (h *SecurityHandler) findingScope(w http.ResponseWriter, r *http.Request) (
 	// A project token's service account is a repository credential: like deploy
 	// tokens, it gets no list endpoint (ProjectRoles refuses deploy tokens itself).
 	if p == nil || p.IsAnonymous || p.ServiceProjectID != "" {
-		writeError(w, http.StatusForbidden, "forbidden", "maintainer access required")
+		writeError(w, http.StatusForbidden, "forbidden", msgFindingsAccess)
 		return models.FindingScope{}, false
 	}
 
@@ -152,14 +157,54 @@ func (h *SecurityHandler) findingScope(w http.ResponseWriter, r *http.Request) (
 		}
 	}
 
-	if len(ids) == 0 {
-		writeError(w, http.StatusForbidden, "forbidden", "maintainer access required")
+	repoIDs, err := h.securityReadRepositories(ctx, *p)
+	if err != nil {
+		h.log.Errorw("security findings: security_read repositories", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "auth evaluation failed")
+
+		return models.FindingScope{}, false
+	}
+
+	if len(ids) == 0 && len(repoIDs) == 0 {
+		writeError(w, http.StatusForbidden, "forbidden", msgFindingsAccess)
 		return models.FindingScope{}, false
 	}
 
 	slices.Sort(ids)
 
-	return models.FindingScope{ProjectIDs: ids}, true
+	return models.FindingScope{ProjectIDs: ids, RepositoryIDs: repoIDs}, true
+}
+
+// securityReadRepositories returns the sorted ids of the repositories the
+// caller holds security_read on. Repositories are listed only for a caller with
+// such a target.
+func (h *SecurityHandler) securityReadRepositories(ctx context.Context, p auth.Principal) ([]string, error) {
+	allowed, err := h.evaluator.SecurityReadFilter(ctx, p)
+	if err != nil || allowed == nil {
+		return nil, err
+	}
+
+	repos, err := h.db.ListSecurityRepositories(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	var ids []string
+
+	for id, name := range repos {
+		ok, err := allowed(name)
+		if err != nil {
+			return nil, err
+		}
+
+		if ok {
+			ids = append(ids, id)
+		}
+	}
+
+	slices.Sort(ids)
+
+	return ids, nil
 }
 
 // securityPulledIn are the ?pulled_in_by and ?pulled_in filters.

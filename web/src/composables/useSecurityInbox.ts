@@ -55,7 +55,7 @@ export function useSecurityInbox() {
           meta: { pulledInTruncated: page.pulled_in_truncated === true },
         }
       } catch (err) {
-        // A caller who maintains no project has no findings scope: the server says 403.
+        // A caller who maintains no project and holds no security_read has no findings scope: the server says 403.
         if (err instanceof ApiError && err.status === 403) forbidden.value = true
         throw err
       }

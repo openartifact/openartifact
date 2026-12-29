@@ -13,9 +13,9 @@ import (
 )
 
 // NeedsDistro reports whether packages of the ecosystem are only meaningful
-// inside a distribution release. grype matches a deb or rpm against the
-// advisories of one release and, when it is not told which, reports no match
-// at all instead of an error.
+// inside a distribution release (deb, rpm, apk). grype matches a deb or rpm
+// against the advisories of one release and, when it is not told which, reports
+// no match at all instead of an error.
 func NeedsDistro(ecosystem string) bool {
 	s, _ := repotype.Lookup(strings.ToLower(ecosystem))
 
@@ -73,7 +73,8 @@ func distroVendor(distro string) string {
 // asked. The stored scan names the scanners returned here, so the result says
 // what ran.
 func ScannersFor(requested []string, pkg Package) []string {
-	if !NeedsDistro(pkg.Ecosystem) {
+	// An apk package is never matched without its release, by osv either.
+	if !NeedsDistro(pkg.Ecosystem) || strings.EqualFold(pkg.Ecosystem, ecosystemAPK) {
 		return requested
 	}
 

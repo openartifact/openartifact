@@ -90,6 +90,41 @@ func (a repoAccess) adminRepo(w http.ResponseWriter, r *http.Request, op string)
 	return repo, true
 }
 
+// securityGate answers 403 unless the principal is a global admin or holds
+// security_read on {name}. It only guards reads of security results.
+func (a repoAccess) securityGate(w http.ResponseWriter, r *http.Request) bool {
+	p := currentPrincipal(r)
+	if p == nil {
+		writeError(w, http.StatusForbidden, "forbidden", "admin access required")
+		return false
+	}
+
+	allowed, err := a.evaluator.EvaluateSecurityRead(r.Context(), *p, urlparams.Vars(r)["name"])
+	if err != nil {
+		a.log.Errorw("security read: auth evaluation failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "auth evaluation failed")
+
+		return false
+	}
+
+	if !allowed {
+		writeError(w, http.StatusForbidden, "forbidden", "admin access required")
+		return false
+	}
+
+	return true
+}
+
+// securityRepo authorises a read of the repository's security results
+// (securityGate), then loads the repository.
+func (a repoAccess) securityRepo(w http.ResponseWriter, r *http.Request, op string) (*models.Repository, bool) {
+	if !a.securityGate(w, r) {
+		return nil, false
+	}
+
+	return a.loadRepo(w, r, op)
+}
+
 // adminFirstRepo is adminRepo with the authorisation first (requireAdmin: 500
 // on an evaluation error), so a non-admin never learns whether the repository
 // exists.

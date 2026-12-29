@@ -251,7 +251,7 @@ func (h *SBOMHandler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SBOMHandler) handleList(w http.ResponseWriter, r *http.Request) {
-	repo, ok := h.adminRepo(w, r, "list SBOMs")
+	repo, ok := h.securityRepo(w, r, "list SBOMs")
 	if !ok {
 		return
 	}
@@ -260,7 +260,7 @@ func (h *SBOMHandler) handleList(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SBOMHandler) handleGet(w http.ResponseWriter, r *http.Request) {
-	repo, ok := h.adminRepo(w, r, "get SBOM")
+	repo, ok := h.securityRepo(w, r, "get SBOM")
 	if !ok {
 		return
 	}
@@ -276,7 +276,7 @@ func (h *SBOMHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 func (h *SBOMHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	repo, ok := h.adminRepo(w, r, "download SBOM")
+	repo, ok := h.securityRepo(w, r, "download SBOM")
 	if !ok {
 		return
 	}

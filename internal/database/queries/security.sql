@@ -133,7 +133,7 @@ FROM (
     WHERE sr.is_finding
       AND artifact_ref_is_live(sr.repository_id, sr.artifact_id)
       AND sr.kind = ANY(@kinds::text[])
-      AND (@scope_all::boolean OR r.project_id = ANY(@scope_projects::uuid[]))
+      AND (@scope_all::boolean OR r.project_id = ANY(@scope_projects::uuid[]) OR r.id = ANY(@scope_repos::uuid[]))
       AND (sqlc.narg('repo')::text IS NULL OR r.name = sqlc.narg('repo')::text)
       AND (sqlc.narg('project')::text IS NULL OR pr.name = sqlc.narg('project')::text)
       AND (sqlc.narg('severity_rank')::int IS NULL OR sr.severity_rank = sqlc.narg('severity_rank')::int)
@@ -220,7 +220,7 @@ CROSS JOIN LATERAL (
 ) c
 WHERE sr.is_finding
   AND artifact_ref_is_live(sr.repository_id, sr.artifact_id)
-  AND (@scope_all::boolean OR r.project_id = ANY(@scope_projects::uuid[]))
+  AND (@scope_all::boolean OR r.project_id = ANY(@scope_projects::uuid[]) OR r.id = ANY(@scope_repos::uuid[]))
   AND (sqlc.narg('repo')::text IS NULL OR r.name = sqlc.narg('repo')::text)
   AND (sqlc.narg('project')::text IS NULL OR pr.name = sqlc.narg('project')::text)
   AND (sqlc.narg('pulled_in')::boolean IS NULL
@@ -248,7 +248,7 @@ WITH scoped AS (
     JOIN projects pr ON pr.id = r.project_id
     JOIN repo_stats st ON st.repository_id = r.id AND st.package_count > 0
     WHERE r.repo_type <> 'group'
-      AND (@scope_all::boolean OR r.project_id = ANY(@scope_projects::uuid[]))
+      AND (@scope_all::boolean OR r.project_id = ANY(@scope_projects::uuid[]) OR r.id = ANY(@scope_repos::uuid[]))
       AND (sqlc.narg('repo')::text IS NULL OR r.name = sqlc.narg('repo')::text)
       AND (sqlc.narg('project')::text IS NULL OR pr.name = sqlc.narg('project')::text)
 ), scanned AS (
@@ -316,3 +316,8 @@ WHERE sr.repository_id = @repository_id::uuid
          AND (sqlc.narg('package_version')::text IS NULL OR sr.package_version = sqlc.narg('package_version')::text))
         OR sr.artifact_id = ANY(sqlc.arg(artifact_ids)::text[])
       );
+
+-- name: ListSecurityRepositories :many
+-- The id and name of every repository not in the trash, for matching the
+-- repository filters of permission targets.
+SELECT id, name FROM repositories WHERE deleted_at IS NULL;

@@ -15,7 +15,7 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 
 | Route | Who | Returns |
 |---|---|---|
-| `GET /api/v1/security/findings` | global admins, project maintainers and owners | the [findings list](#the-findings-list) |
+| `GET /api/v1/security/findings` | global admins, project maintainers and owners, holders of `security_read` | the [findings list](#the-findings-list) |
 | `GET /api/v1/security/findings/summary` | the same | counts per type for the same scope |
 | `GET /api/v1/security/findings/export` | the same | [CSV, JSON or VEX](#exporting) |
 | `GET /api/v1/security/health` | global admins | [scanner and integration health](#health) |
@@ -25,7 +25,8 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 
 - **Global admins** see the findings of every repository.
 - **Project maintainers and owners** see the findings of the repositories of the projects where they hold one of those roles, nothing else. The role is the effective one: recorded ownership, membership and group grants.
-- **Developers, viewers, users without a project role, anonymous callers, scoped tokens, deploy tokens and project-token service accounts** get `403 forbidden` on the findings routes. They can read the counts of a repository they may read through the [repository summary](#the-repository-summary).
+- **Holders of the [`security_read`](rbac.md#reading-security-results) permission action** see the findings of the repositories their targets match, in addition to any they maintain. A token scoped to such a target works too.
+- **Developers, viewers, users without a project role, anonymous callers, deploy tokens and project-token service accounts** without `security_read`, and scoped tokens whose scopes lack it, get `403 forbidden` on the findings routes. They can read the counts of a repository they may read through the [repository summary](#the-repository-summary).
 - `/security/health` needs the global `manage` permission; a maintainer gets `403`.
 
 The scope is applied inside the query. The `repo` and `project` filters narrow it and never widen it: asking for a repository outside the scope returns an empty list, not an error.

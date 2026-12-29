@@ -660,7 +660,7 @@ SET resolved_revision = revision, refs = COALESCE($1::text[], '{}'),
          AND p.id = maven_pom_source(split_part(r.ref, ':', 1) || ':' || split_part(r.ref, ':', 2),
                                      split_part(r.ref, ':', 3), s.repository_id)
     ),
-    incomplete = s.incomplete OR $3::boolean
+    resolve_incomplete = $3::boolean
 WHERE s.id = $4::uuid AND s.revision = $5::bigint
 RETURNING s.repository_id
 `
@@ -797,7 +797,7 @@ WHERE c.id = $8::uuid AND c.status_code = 200 AND c.blob_key = $9::text
 FOR SHARE OF c
 ON CONFLICT (cache_entry_id) WHERE cache_entry_id IS NOT NULL DO UPDATE
 SET dependent_name = EXCLUDED.dependent_name, dependent_version = EXCLUDED.dependent_version,
-    pom_sha256 = EXCLUDED.pom_sha256, incomplete = EXCLUDED.incomplete, scanned_at = now(),
+    pom_sha256 = EXCLUDED.pom_sha256, incomplete = EXCLUDED.incomplete, resolve_incomplete = false, scanned_at = now(),
     parser = EXCLUDED.parser, model = EXCLUDED.model, refs = EXCLUDED.refs, revision = s.revision + 1,
     resolved_revision = CASE WHEN $7::boolean THEN s.resolved_revision ELSE s.revision + 1 END,
     announced = false
@@ -849,7 +849,7 @@ WHERE f.id = $8::uuid AND f.deleted_at IS NULL AND b.sha256 = $9::text
 FOR SHARE OF f
 ON CONFLICT (file_id) WHERE file_id IS NOT NULL DO UPDATE
 SET dependent_name = EXCLUDED.dependent_name, dependent_version = EXCLUDED.dependent_version,
-    pom_sha256 = EXCLUDED.pom_sha256, incomplete = EXCLUDED.incomplete, scanned_at = now(),
+    pom_sha256 = EXCLUDED.pom_sha256, incomplete = EXCLUDED.incomplete, resolve_incomplete = false, scanned_at = now(),
     parser = EXCLUDED.parser, model = EXCLUDED.model, refs = EXCLUDED.refs, revision = s.revision + 1,
     resolved_revision = CASE WHEN $7::boolean THEN s.resolved_revision ELSE s.revision + 1 END,
     announced = false

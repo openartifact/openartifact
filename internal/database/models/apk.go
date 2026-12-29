@@ -6,6 +6,20 @@ package models
 
 import "time"
 
+// ApkArtifact is a listed apk file as a vulnerability scan sees it: a hosted
+// package (Branch, ListName "branch/repo/name", Name, Version, Origin) or a
+// cached file of a proxy (CacheKey "branch/repo/arch/file").
+type ApkArtifact struct {
+	ID           string
+	RepositoryID string
+	Branch       string
+	ListName     string
+	Name         string
+	Version      string
+	Origin       string
+	CacheKey     string
+}
+
 // ApkPackage is one .apk file of an Alpine repository, addressed as
 // Branch/Repo/Arch/Name-Version.apk of the mirror tree.
 type ApkPackage struct {

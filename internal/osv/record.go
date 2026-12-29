@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -20,6 +22,7 @@ type record struct {
 	Published *time.Time      `json:"published"`
 	Withdrawn *time.Time      `json:"withdrawn"`
 	Aliases   []string        `json:"aliases"`
+	Upstream  []string        `json:"upstream"`
 	Summary   string          `json:"summary"`
 	Severity  json.RawMessage `json:"severity"`
 	Affected  []struct {
@@ -44,9 +47,21 @@ var errNoRecordID = errors.New("record has no id")
 // maxRefs bounds the references kept per advisory.
 const maxRefs = 50
 
+// Aliases returns the other names of the vulnerability a record describes. An
+// Alpine record ("ALPINE-CVE-...") states its CVE as "upstream", not as an
+// alias; without it the findings of the scanners, which name the CVE, would not
+// be recognised as one.
+func Aliases(id string, aliases, upstream []string) []string {
+	if !strings.HasPrefix(id, "ALPINE-") || len(upstream) == 0 {
+		return aliases
+	}
+
+	return slices.Concat(aliases, upstream)
+}
+
 // ParseRecord decodes one OSV record. Only the affected packages of the wanted
 // ecosystems are kept, with their names normalized for matching. wanted maps
-// an OSV ecosystem name to true.
+// an OSV ecosystem name to true; "Alpine" keeps every "Alpine:v<release>".
 func ParseRecord(raw []byte, wanted map[string]bool) (*models.OSVAdvisory, error) {
 	var rec record
 	if err := json.Unmarshal(raw, &rec); err != nil {
@@ -68,7 +83,7 @@ func ParseRecord(raw []byte, wanted map[string]bool) (*models.OSVAdvisory, error
 		CWEIDs:     rec.DatabaseSpecific.CWEIDs,
 	}
 
-	for _, alias := range rec.Aliases {
+	for _, alias := range Aliases(rec.ID, rec.Aliases, rec.Upstream) {
 		if alias != "" && alias != rec.ID {
 			adv.Aliases = append(adv.Aliases, alias)
 		}
@@ -81,7 +96,7 @@ func ParseRecord(raw []byte, wanted map[string]bool) (*models.OSVAdvisory, error
 	}
 
 	for _, a := range rec.Affected {
-		if !wanted[a.Package.Ecosystem] || a.Package.Name == "" {
+		if !wanted[BaseEcosystem(a.Package.Ecosystem)] || a.Package.Name == "" {
 			continue
 		}
 

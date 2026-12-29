@@ -82,6 +82,9 @@ type ResolvedPOM struct {
 	// Refs are the "group:artifact:version" of the parents and imported BOMs the
 	// resolution looked for, found or not.
 	Refs []string
+	// Truncated is set when the pom has more stored parents than are followed,
+	// so inherited dependencies may be missing.
+	Truncated bool
 }
 
 // ReadPOM reads the model of a pom.
@@ -486,6 +489,7 @@ func ResolvePOM(m *POMModel, repositoryID string, lookup POMLookup) (ResolvedPOM
 	}
 
 	out.Refs = slices.Sorted(maps.Keys(r.refs))
+	out.Truncated = len(levels) > maxParentDepth && levels[len(levels)-1].model.Parent != nil
 
 	if r.err != nil && !errors.Is(r.err, ErrExpansionLimit) {
 		return ResolvedPOM{}, fmt.Errorf("resolve pom: %w", r.err)

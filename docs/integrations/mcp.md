@@ -103,7 +103,7 @@ Authorization is per tool, not per HTTP method. The HTTP layer only requires an 
 | `trigger_ai_analysis` | `write` on the repository |
 | `copy_artifacts` | `read` on the source at each artifact's path and `write` on the target |
 | `move_artifacts` | as `copy_artifacts`, plus `delete` on the source at each artifact's path |
-| `get_vulnerabilities`, `get_licenses`, `get_sbom` | global `manage` (administrator), matching the REST scan, license and SBOM endpoints, plus `read` |
+| `get_vulnerabilities`, `get_licenses`, `get_sbom` | `security_read` on the repository, or global `manage` (administrator) plus `read`, matching the REST scan, license and SBOM endpoints |
 | `get_repository_activity` | `read` on the repository; the categories `cleanup`, `settings`, `curation` and `federation` also need repository admin (a global administrator, or a maintainer of its project) |
 
 Token `scopes` restrict as everywhere. A repository you cannot read behaves as if it does not exist: the tool returns `not found or access denied` in both cases, and `list_repositories` and `search_artifacts` filter by `read` before paginating. Refusals are tool errors (`isError: true`), not HTTP 403. Internal errors return a generic `internal error` and are logged server-side. Results never contain upstream credentials or other secrets. `deploy`-kind tokens are never granted `manage`, so `get_vulnerabilities`, `get_licenses` and `get_sbom` are unavailable to them ([authentication](../security/authentication.md#api-tokens)).

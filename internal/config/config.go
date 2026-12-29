@@ -142,7 +142,9 @@ type Config struct {
 	BlobDeletion BlobDeletionConfig `yaml:"blobDeletion"`
 	Tiering      TieringConfig      `yaml:"tiering"`
 	// Recovery groups the disaster-recovery settings.
-	Recovery   RecoveryConfig   `yaml:"recovery"`
+	Recovery RecoveryConfig `yaml:"recovery"`
+	// Docker configures the docker registry (see docs/formats/docker.md).
+	Docker     DockerConfig     `yaml:"docker"`
 	Projects   ProjectsConfig   `yaml:"projects"`
 	Federation FederationConfig `yaml:"federation"`
 	// Telemetry configures OpenTelemetry export (off by default), see
@@ -1143,6 +1145,8 @@ func applyEnvOverrides(cfg *Config) {
 	overrideBool(&cfg.QuayAPI.Enabled, "OPENARTIFACT_QUAY_API_ENABLED")
 	overrideSlice(&cfg.QuayAPI.Organizations, "OPENARTIFACT_QUAY_API_ORGANIZATIONS")
 
+	overrideDockerHostnames(&cfg.Docker.Hostnames, "OPENARTIFACT_DOCKER_HOSTNAMES")
+
 	// Base URL
 	overrideString(&cfg.BaseURL, "BASE_URL")
 }
@@ -1322,6 +1326,10 @@ func (c *Config) validateFeatures() error {
 
 	if c.Auth.Argon2MaxConcurrent < 0 {
 		return errNegativeArgon2Concurrent
+	}
+
+	if err := c.validateDockerHostnames(); err != nil {
+		return err
 	}
 
 	if err := c.validateReplica(); err != nil {

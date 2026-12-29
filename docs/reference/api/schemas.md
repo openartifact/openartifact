@@ -1458,7 +1458,7 @@ Vulnerability counts by severity.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `actions` | array of string | no | Items: one of: `read`, `write`, `delete`, `manage`, `annotate`. |
+| `actions` | array of string | no | Items: one of: `read`, `write`, `delete`, `manage`, `annotate`, `security_read`. |
 | `created_at` | string (date-time) | no | - |
 | `id` | string (uuid) | no | - |
 | `name` | string | no | - |

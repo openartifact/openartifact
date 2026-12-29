@@ -35,7 +35,7 @@ const listSecurityFindings = `-- name: ListSecurityFindings :many
 WITH q_candidates AS MATERIALIZED (
     SELECT array_agg(DISTINCT sr.artifact_id::uuid) AS ids
     FROM security_results sr
-    WHERE $19::text IS NOT NULL
+    WHERE $20::text IS NOT NULL
       AND sr.is_finding
       AND sr.package_name = sr.artifact_id
       AND sr.artifact_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
@@ -54,14 +54,14 @@ WITH q_candidates AS MATERIALIZED (
         SELECT t.repository_id, t.id, (CASE WHEN t.image = '' THEN r.name ELSE r.name || '/' || t.image END)::text, t.name::text
         FROM docker_tags t JOIN repositories r ON r.id = t.repository_id WHERE t.id IN (SELECT unnest(ids) FROM q_candidates)
     ) AS p
-    WHERE (p.name || '@' || p.version) ILIKE $19::text
+    WHERE (p.name || '@' || p.version) ILIKE $20::text
 ), q_image_match AS MATERIALIZED (
     SELECT i.repository_id, i.artifact_id
     FROM (
         SELECT DISTINCT sr.repository_id, sr.artifact_id, r.name AS repository_name
         FROM security_results sr
         JOIN repositories r ON r.id = sr.repository_id
-        WHERE $19::text IS NOT NULL
+        WHERE $20::text IS NOT NULL
           AND sr.is_finding
           AND r.format = 'docker'
           AND sr.package_name = sr.artifact_id
@@ -89,7 +89,7 @@ WITH q_candidates AS MATERIALIZED (
     -- NULL, so no match, when neither a tag nor a manifest has the digest.
     WHERE (CASE WHEN COALESCE(tag.image, manifest.image) = '' THEN i.repository_name
                 ELSE i.repository_name || '/' || COALESCE(tag.image, manifest.image) END
-           || '@' || COALESCE(tag.name, i.artifact_id)) ILIKE $19::text
+           || '@' || COALESCE(tag.name, i.artifact_id)) ILIKE $20::text
 )
 SELECT p.kind, p.id, p.repository_id, p.repository_name, p.repository_format, p.artifact_id,
        CASE WHEN docker_tag.package_name IS NOT NULL THEN docker_tag.package_name
@@ -141,42 +141,42 @@ FROM (
     WHERE sr.is_finding
       AND artifact_ref_is_live(sr.repository_id, sr.artifact_id)
       AND sr.kind = ANY($3::text[])
-      AND ($4::boolean OR r.project_id = ANY($5::uuid[]))
-      AND ($6::text IS NULL OR r.name = $6::text)
-      AND ($7::text IS NULL OR pr.name = $7::text)
-      AND ($8::int IS NULL OR sr.severity_rank = $8::int)
-      AND ($9::text IS NULL OR sr.status = $9::text)
-      AND ($10::boolean IS NULL OR (sr.kev_count > 0) = $10::boolean)
-      AND ($11::float8 IS NULL OR sr.max_epss >= $11::float8)
-      AND ($12::boolean IS NULL OR sr.metadata_only = $12::boolean)
-      AND ($13::boolean IS NULL
-           OR (r.format = 'docker' AND docker_artifact_is_untagged(sr.repository_id, sr.artifact_id)) = $13::boolean)
-      AND ($14::int IS NULL OR pk.priority_rank = $14::int)
-      AND ($15::boolean IS NULL
+      AND ($4::boolean OR r.project_id = ANY($5::uuid[]) OR r.id = ANY($6::uuid[]))
+      AND ($7::text IS NULL OR r.name = $7::text)
+      AND ($8::text IS NULL OR pr.name = $8::text)
+      AND ($9::int IS NULL OR sr.severity_rank = $9::int)
+      AND ($10::text IS NULL OR sr.status = $10::text)
+      AND ($11::boolean IS NULL OR (sr.kev_count > 0) = $11::boolean)
+      AND ($12::float8 IS NULL OR sr.max_epss >= $12::float8)
+      AND ($13::boolean IS NULL OR sr.metadata_only = $13::boolean)
+      AND ($14::boolean IS NULL
+           OR (r.format = 'docker' AND docker_artifact_is_untagged(sr.repository_id, sr.artifact_id)) = $14::boolean)
+      AND ($15::int IS NULL OR pk.priority_rank = $15::int)
+      AND ($16::boolean IS NULL
            OR (r.format = 'maven' AND EXISTS (
                    SELECT 1
                    FROM (SELECT maven_finding_coordinates(sr.repository_id, sr.artifact_id, sr.package_name, sr.package_version) AS coords) c
                    JOIN maven_pulled_in mp ON mp.dependency_name = split_part(c.coords, '@', 1)
                                           AND mp.version IN (split_part(c.coords, '@', 2), '')
-                   WHERE mp.repos <@ $16::uuid[] AND (mp.unless_repos = '{}' OR NOT mp.unless_repos <@ $16::uuid[]))) = $15::boolean)
-      AND ($17::text[] IS NULL
+                   WHERE mp.repos <@ $17::uuid[] AND (mp.unless_repos = '{}' OR NOT mp.unless_repos <@ $17::uuid[]))) = $16::boolean)
+      AND ($18::text[] IS NULL
            OR (r.format = 'maven' AND EXISTS (
                    SELECT 1
                    FROM (SELECT maven_finding_coordinates(sr.repository_id, sr.artifact_id, sr.package_name, sr.package_version) AS coords) c
-                   WHERE c.coords = ANY($17::text[])
-                      OR split_part(c.coords, '@', 1) = ANY($18::text[]))))
-      AND ($19::text IS NULL
-           OR (sr.package_name || '@' || sr.package_version) ILIKE $19::text
-           OR r.name ILIKE $19::text
+                   WHERE c.coords = ANY($18::text[])
+                      OR split_part(c.coords, '@', 1) = ANY($19::text[]))))
+      AND ($20::text IS NULL
+           OR (sr.package_name || '@' || sr.package_version) ILIKE $20::text
+           OR r.name ILIKE $20::text
            OR EXISTS (SELECT 1 FROM q_match m WHERE m.repository_id = sr.repository_id AND m.id::text = sr.artifact_id)
            OR EXISTS (SELECT 1 FROM q_image_match m WHERE m.repository_id = sr.repository_id AND m.artifact_id = sr.artifact_id))
-      AND (NOT $20::boolean
-           OR k.sort_rank < $21::int
-           OR (k.sort_rank = $21::int
-               AND (sr.scanned_at < $22::timestamptz
-                    OR (sr.scanned_at = $22::timestamptz AND sr.id > $23::uuid))))
+      AND (NOT $21::boolean
+           OR k.sort_rank < $22::int
+           OR (k.sort_rank = $22::int
+               AND (sr.scanned_at < $23::timestamptz
+                    OR (sr.scanned_at = $23::timestamptz AND sr.id > $24::uuid))))
     ORDER BY k.sort_rank DESC, sr.scanned_at DESC, sr.id
-    LIMIT $24::int
+    LIMIT $25::int
 ) p
 LEFT JOIN LATERAL (
     SELECT CASE WHEN t.image = '' THEN p.repository_name ELSE p.repository_name || '/' || t.image END AS package_name,
@@ -211,6 +211,7 @@ type ListSecurityFindingsParams struct {
 	Kinds         []string  `db:"kinds" json:"kinds"`
 	ScopeAll      bool      `db:"scope_all" json:"scope_all"`
 	ScopeProjects []string  `db:"scope_projects" json:"scope_projects"`
+	ScopeRepos    []string  `db:"scope_repos" json:"scope_repos"`
 	Repo          *string   `db:"repo" json:"repo"`
 	Project       *string   `db:"project" json:"project"`
 	SeverityRank  *int32    `db:"severity_rank" json:"severity_rank"`
@@ -291,6 +292,7 @@ func (q *Queries) ListSecurityFindings(ctx context.Context, arg ListSecurityFind
 		arg.Kinds,
 		arg.ScopeAll,
 		arg.ScopeProjects,
+		arg.ScopeRepos,
 		arg.Repo,
 		arg.Project,
 		arg.SeverityRank,
@@ -345,6 +347,37 @@ func (q *Queries) ListSecurityFindings(ctx context.Context, arg ListSecurityFind
 			&i.ScannedAt,
 			&i.Title,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSecurityRepositories = `-- name: ListSecurityRepositories :many
+SELECT id, name FROM repositories WHERE deleted_at IS NULL
+`
+
+type ListSecurityRepositoriesRow struct {
+	ID   string `db:"id" json:"id"`
+	Name string `db:"name" json:"name"`
+}
+
+// The id and name of every repository not in the trash, for matching the
+// repository filters of permission targets.
+func (q *Queries) ListSecurityRepositories(ctx context.Context) ([]ListSecurityRepositoriesRow, error) {
+	rows, err := q.db.Query(ctx, listSecurityRepositories)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListSecurityRepositoriesRow{}
+	for rows.Next() {
+		var i ListSecurityRepositoriesRow
+		if err := rows.Scan(&i.ID, &i.Name); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -443,22 +476,22 @@ CROSS JOIN LATERAL (
 ) c
 WHERE sr.is_finding
   AND artifact_ref_is_live(sr.repository_id, sr.artifact_id)
-  AND ($2::boolean OR r.project_id = ANY($3::uuid[]))
-  AND ($4::text IS NULL OR r.name = $4::text)
-  AND ($5::text IS NULL OR pr.name = $5::text)
-  AND ($6::boolean IS NULL
+  AND ($2::boolean OR r.project_id = ANY($3::uuid[]) OR r.id = ANY($4::uuid[]))
+  AND ($5::text IS NULL OR r.name = $5::text)
+  AND ($6::text IS NULL OR pr.name = $6::text)
+  AND ($7::boolean IS NULL
        OR (r.format = 'maven' AND EXISTS (
                SELECT 1
                FROM (SELECT maven_finding_coordinates(sr.repository_id, sr.artifact_id, sr.package_name, sr.package_version) AS coords) c
                JOIN maven_pulled_in mp ON mp.dependency_name = split_part(c.coords, '@', 1)
                                       AND mp.version IN (split_part(c.coords, '@', 2), '')
-               WHERE mp.repos <@ $7::uuid[] AND (mp.unless_repos = '{}' OR NOT mp.unless_repos <@ $7::uuid[]))) = $6::boolean)
-  AND ($8::text[] IS NULL
+               WHERE mp.repos <@ $8::uuid[] AND (mp.unless_repos = '{}' OR NOT mp.unless_repos <@ $8::uuid[]))) = $7::boolean)
+  AND ($9::text[] IS NULL
        OR (r.format = 'maven' AND EXISTS (
                SELECT 1
                FROM (SELECT maven_finding_coordinates(sr.repository_id, sr.artifact_id, sr.package_name, sr.package_version) AS coords) c
-               WHERE c.coords = ANY($8::text[])
-                  OR split_part(c.coords, '@', 1) = ANY($9::text[]))))
+               WHERE c.coords = ANY($9::text[])
+                  OR split_part(c.coords, '@', 1) = ANY($10::text[]))))
 GROUP BY sr.kind
 `
 
@@ -466,6 +499,7 @@ type SecurityFindingsSummaryParams struct {
 	Untagged      *bool    `db:"untagged" json:"untagged"`
 	ScopeAll      bool     `db:"scope_all" json:"scope_all"`
 	ScopeProjects []string `db:"scope_projects" json:"scope_projects"`
+	ScopeRepos    []string `db:"scope_repos" json:"scope_repos"`
 	Repo          *string  `db:"repo" json:"repo"`
 	Project       *string  `db:"project" json:"project"`
 	PulledIn      *bool    `db:"pulled_in" json:"pulled_in"`
@@ -493,6 +527,7 @@ func (q *Queries) SecurityFindingsSummary(ctx context.Context, arg SecurityFindi
 		arg.Untagged,
 		arg.ScopeAll,
 		arg.ScopeProjects,
+		arg.ScopeRepos,
 		arg.Repo,
 		arg.Project,
 		arg.PulledIn,
@@ -577,9 +612,9 @@ WITH scoped AS (
     JOIN projects pr ON pr.id = r.project_id
     JOIN repo_stats st ON st.repository_id = r.id AND st.package_count > 0
     WHERE r.repo_type <> 'group'
-      AND ($1::boolean OR r.project_id = ANY($2::uuid[]))
-      AND ($3::text IS NULL OR r.name = $3::text)
-      AND ($4::text IS NULL OR pr.name = $4::text)
+      AND ($1::boolean OR r.project_id = ANY($2::uuid[]) OR r.id = ANY($3::uuid[]))
+      AND ($4::text IS NULL OR r.name = $4::text)
+      AND ($5::text IS NULL OR pr.name = $5::text)
 ), scanned AS (
     SELECT ref.repository_id, max(COALESCE(sj.completed_at, sj.updated_at)) AS last_at
     FROM artifact_refs ref
@@ -597,6 +632,7 @@ SELECT (SELECT count(*) FROM scoped)::bigint AS total_repositories,
 type SecurityScanCoverageParams struct {
 	ScopeAll      bool     `db:"scope_all" json:"scope_all"`
 	ScopeProjects []string `db:"scope_projects" json:"scope_projects"`
+	ScopeRepos    []string `db:"scope_repos" json:"scope_repos"`
 	Repo          *string  `db:"repo" json:"repo"`
 	Project       *string  `db:"project" json:"project"`
 }
@@ -614,6 +650,7 @@ func (q *Queries) SecurityScanCoverage(ctx context.Context, arg SecurityScanCove
 	row := q.db.QueryRow(ctx, securityScanCoverage,
 		arg.ScopeAll,
 		arg.ScopeProjects,
+		arg.ScopeRepos,
 		arg.Repo,
 		arg.Project,
 	)

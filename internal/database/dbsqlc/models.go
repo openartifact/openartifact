@@ -708,7 +708,7 @@ type MavenDependencySource struct {
 	RepositoryType   string    `db:"repository_type" json:"repository_type"`
 	DependentName    string    `db:"dependent_name" json:"dependent_name"`
 	DependentVersion string    `db:"dependent_version" json:"dependent_version"`
-	Incomplete       bool      `db:"incomplete" json:"incomplete"`
+	Incomplete       *bool     `db:"incomplete" json:"incomplete"`
 	ScannedAt        time.Time `db:"scanned_at" json:"scanned_at"`
 	RowID            *string   `db:"row_id" json:"row_id"`
 	CacheKey         string    `db:"cache_key" json:"cache_key"`
@@ -953,6 +953,8 @@ type PackageDependencySource struct {
 	ResolvedRevision int64 `db:"resolved_revision" json:"resolved_revision"`
 	// False until the poms that refer to this one (refs) were marked to be resolved again.
 	Announced bool `db:"announced" json:"announced"`
+	// The last resolution was cut at a limit; incomplete says the same of reading the pom itself.
+	ResolveIncomplete bool `db:"resolve_incomplete" json:"resolve_incomplete"`
 }
 
 // One stored file: the unit of listing, trash, quota, blob references and scan ids

@@ -22,12 +22,14 @@ ALTER TABLE public.package_dependency_sources
     ADD COLUMN refs_state        text    NOT NULL DEFAULT '',
     ADD COLUMN revision          bigint  NOT NULL DEFAULT 1,
     ADD COLUMN resolved_revision bigint  NOT NULL DEFAULT 1,
-    ADD COLUMN announced         boolean NOT NULL DEFAULT true;
+    ADD COLUMN announced         boolean NOT NULL DEFAULT true,
+    ADD COLUMN resolve_incomplete boolean NOT NULL DEFAULT false;
 
 COMMENT ON COLUMN public.package_dependency_sources.parser IS 'Version of the pom reader that wrote the row; a row of an older version is read again.';
 COMMENT ON COLUMN public.package_dependency_sources.refs IS 'group:artifact:version of the parents and imported BOMs the resolution of this pom looks for, found or not.';
 COMMENT ON COLUMN public.package_dependency_sources.refs_state IS 'Fingerprint of the poms the last resolution read for refs; it is redone when another pom is selected for one of them.';
 COMMENT ON COLUMN public.package_dependency_sources.revision IS 'Raised when the edges must be resolved again; resolved_revision is the one they were resolved at.';
+COMMENT ON COLUMN public.package_dependency_sources.resolve_incomplete IS 'The last resolution was cut at a limit; incomplete says the same of reading the pom itself.';
 COMMENT ON COLUMN public.package_dependency_sources.announced IS 'False until the poms that refer to this one (refs) were marked to be resolved again.';
 
 ALTER TABLE public.package_dependencies
@@ -62,7 +64,7 @@ WHERE e.own AND e.via <> '{}';
 -- The poms that count: of a live file or cache entry of a live repository.
 CREATE VIEW public.maven_dependency_sources AS
 SELECT s.id, s.repository_id, r.name AS repository_name, r.repo_type AS repository_type,
-       s.dependent_name, s.dependent_version, s.incomplete, s.scanned_at,
+       s.dependent_name, s.dependent_version, s.incomplete OR s.resolve_incomplete AS incomplete, s.scanned_at,
        COALESCE(s.file_id, s.cache_entry_id) AS row_id, COALESCE(c.cache_key, '') AS cache_key,
        s.model, s.parser
 FROM public.package_dependency_sources s

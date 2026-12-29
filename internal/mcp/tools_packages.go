@@ -245,13 +245,8 @@ func (s *Server) downloadURL(ctx context.Context, repoName, id string) string {
 }
 
 func (s *Server) getVulnerabilities(ctx context.Context, in vulnerabilitiesIn) (vulnerabilitiesResult, error) {
-	// Same gate as REST GET /api/v1/repositories/{name}/vuln/scans: the global
-	// `manage` permission (evaluated with no repository, like principalIsAdmin).
-	if !s.allowed(ctx, "", "manage") {
-		return vulnerabilitiesResult{}, errAdminRequired
-	}
-
-	repo, err := s.resolveRepo(ctx, in.Repository)
+	// Same gate as REST GET /api/v1/repositories/{name}/vuln/scans.
+	repo, err := s.securityRepo(ctx, in.Repository)
 	if err != nil {
 		return vulnerabilitiesResult{}, err
 	}

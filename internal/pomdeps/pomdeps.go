@@ -148,7 +148,7 @@ func Resolve(ctx context.Context, db ResolveStore, pom models.StalePOM) error {
 
 	deps, cut := dependencies(res.Deps, own.Deps)
 
-	if err := db.SaveResolvedPOM(ctx, pom, res.Refs, seen, incomplete || cut, deps); err != nil {
+	if err := db.SaveResolvedPOM(ctx, pom, res.Refs, seen, incomplete || cut || res.Truncated, deps); err != nil {
 		return fmt.Errorf("save resolved pom: %w", err)
 	}
 
