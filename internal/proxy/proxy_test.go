@@ -69,6 +69,10 @@ func (*memDB) IsArtifactQuarantined(context.Context, string, []string) (bool, er
 	return false, nil
 }
 
+func (*memDB) QuarantinedManifestDigests(context.Context, string) ([]string, error) {
+	return nil, nil
+}
+
 func (d *memDB) GetProxyCacheEntry(_ context.Context, repoID, key string) (*models.ProxyCacheEntry, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

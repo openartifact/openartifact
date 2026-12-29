@@ -123,6 +123,9 @@ const staleWarning = `110 - "Response is Stale"`
 // ServiceStore is the part of the database Service needs.
 type ServiceStore interface {
 	quarantine.Checker
+	// QuarantinedManifestDigests lists the hex sha256 digests that quarantine
+	// records of the repository point at, directly or through a cached manifest.
+	QuarantinedManifestDigests(ctx context.Context, repoID string) ([]string, error)
 	DeleteProxyCacheEntry(ctx context.Context, repoID string, cacheKey string) error
 	DeleteProxyCacheEntryByID(ctx context.Context, id string) error
 	EnsureBlob(ctx context.Context, sha256 string, mediaType string, size int64) (string, error)

@@ -109,8 +109,7 @@ func (h *Handler) serveTags(
 	// Members are read in full; pagination applies to the merged list.
 	// Always with GET: a HEAD to a member carries no body to merge, and the
 	// group drops the body itself when answering HEAD.
-	mr := r.Clone(r.Context())
-	mr.Method = http.MethodGet
+	mr := memberGetRequest(r)
 	mr.URL.RawQuery = ""
 
 	var (
