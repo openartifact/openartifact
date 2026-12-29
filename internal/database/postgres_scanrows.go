@@ -27,8 +27,16 @@ func nonNilStrings(s []string) []string {
 
 // vulnResultColumns is the column list scanVulnResult reads. Queries select it
 // FROM vuln_results vr JOIN scan_jobs sj JOIN artifact_refs ref.
-const vulnResultColumns = `vr.id, ref.repository_id, ref.artifact_path, vr.package_name, vr.package_version, vr.ecosystem,
-	       sj.scanner, sj.status, vr.vulnerabilities, vr.vuln_count, vr.critical_count, vr.high_count, vr.medium_count, vr.low_count,
+const vulnResultColumns = vulnResultHead + `vr.vulnerabilities` + vulnResultTail
+
+// vulnResultSummaryColumns is vulnResultColumns with an empty list in place of
+// the findings, which can be megabytes for one container image.
+const vulnResultSummaryColumns = vulnResultHead + `'[]'::jsonb` + vulnResultTail
+
+const vulnResultHead = `vr.id, ref.repository_id, ref.artifact_path, vr.package_name, vr.package_version, vr.ecosystem,
+	       sj.scanner, sj.status, `
+
+const vulnResultTail = `, vr.vuln_count, vr.critical_count, vr.high_count, vr.medium_count, vr.low_count,
 	       vr.quarantined, sj.error_message, vr.failed_scanners, sj.completed_at, sj.created_at, sj.updated_at,
 	       vr.kev_count, vr.max_epss, vr.metadata_only, COALESCE(sj.scan_attempt_id::text, ''),
 	       sj.rescan_requested, sj.attempt_started_at`

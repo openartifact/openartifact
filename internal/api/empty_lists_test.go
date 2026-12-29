@@ -71,8 +71,8 @@ func (*emptyListsDB) ListSecretScanResults(context.Context, string, bool) ([]*mo
 	return []*models.SecretScanResult{}, nil
 }
 
-func (*emptyListsDB) ListVulnScanResults(context.Context, string, bool) ([]*models.VulnScanResult, error) {
-	return []*models.VulnScanResult{}, nil
+func (*emptyListsDB) ListVulnScanResultsPage(context.Context, models.VulnScanResultParams) ([]*models.VulnScanResult, int, error) {
+	return []*models.VulnScanResult{}, 0, nil
 }
 
 // A list with no rows is an empty JSON array under its key, never null: the

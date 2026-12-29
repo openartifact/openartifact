@@ -3256,6 +3256,9 @@ export type VulnScanResult = {
      * `completed`: every requested scanner ran. `partial`: several scanners were requested and some failed (findings of the others are kept; see `failed_scanners`). `failed`: every scanner failed - the zero counts then mean `not scanned`, not `no vulnerabilities`.
      */
     scan_status: 'pending' | 'scanning' | 'completed' | 'partial' | 'failed';
+    /**
+     * Left out of the scan list of a repository unless `include_vulnerabilities=true`.
+     */
     vulnerabilities?: Array<AnnotatedVulnerability>;
     vuln_count: number;
     critical_count: number;
@@ -7884,7 +7887,22 @@ export type GetApiV1RepositoriesByNameVulnScansData = {
     path: {
         name: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Keep the scans of this artifact. Repeat the parameter for several artifacts, at most 100.
+         */
+        artifact_id?: Array<string>;
+        /**
+         * `true` keeps the scans that found something.
+         */
+        vulnerable?: boolean;
+        /**
+         * `true` includes the `vulnerabilities` of every scan, which can make the response very large.
+         */
+        include_vulnerabilities?: boolean;
+        page?: number;
+        per_page?: number;
+    };
     url: '/api/v1/repositories/{name}/vuln/scans';
 };
 
@@ -7911,6 +7929,10 @@ export type GetApiV1RepositoriesByNameVulnScansResponses = {
      */
     200: {
         scans?: Array<VulnScanResult>;
+        page?: number;
+        per_page?: number;
+        total?: number;
+        has_more?: boolean;
     };
 };
 

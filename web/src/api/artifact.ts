@@ -127,7 +127,7 @@ const SET_QUARANTINE = { vuln: setVulnQuarantine, license: setLicenseQuarantine,
  */
 export async function setVersionQuarantine(repo: string, artifactIds: readonly string[], quarantined: boolean): Promise<QuarantineOutcome> {
   const ids = new Set(artifactIds)
-  const [vuln, license, secret] = await Promise.all([listVulnScans(repo), listLicenseScans(repo), listSecretScans(repo)])
+  const [vuln, license, secret] = await Promise.all([listVulnScans(repo, [...ids]), listLicenseScans(repo), listSecretScans(repo)])
   const pending = (kind: QuarantineChange['kind'], scans: Array<{ id: string; artifact_id: string; quarantined: boolean; updated_at: string }>) =>
     scans.filter((s) => ids.has(s.artifact_id) && s.quarantined !== quarantined).map((s) => ({ kind, id: s.id, updatedAt: s.updated_at }))
   const results = await Promise.allSettled(

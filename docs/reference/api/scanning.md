@@ -535,13 +535,18 @@ Fields of the `200` response (`application/json`):
 
 List vulnerability scans
 
-List vulnerability scans for a repository. Global administrators and holders of `security_read` on the repository.
+List a page of the vulnerability scans of a repository, newest first. The findings are left out unless `include_vulnerabilities=true`; the endpoint of a single scan always returns them. Global administrators and holders of `security_read` on the repository.
 
 **Parameters**
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `name` | path | string | yes | - |
+| `artifact_id` | query | array of string | no | Keep the scans of this artifact. Repeat the parameter for several artifacts, at most 100. Items: minimum length: 1. Items: maximum length: 1024. |
+| `vulnerable` | query | boolean | no | `true` keeps the scans that found something. |
+| `include_vulnerabilities` | query | boolean | no | `true` includes the `vulnerabilities` of every scan, which can make the response very large. Default: `false`. |
+| `page` | query | integer | no | Default: `1`. Minimum: 1. |
+| `per_page` | query | integer | no | Default: `50`. Minimum: 1. Maximum: 100. |
 
 **Responses**
 
@@ -556,7 +561,11 @@ Fields of the `200` response (`application/json`):
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `has_more` | boolean | no | - |
+| `page` | integer | no | - |
+| `per_page` | integer | no | - |
 | `scans` | array of [VulnScanResult](schemas.md#vulnscanresult) | no | - |
+| `total` | integer | no | - |
 
 ### `POST /api/v1/repositories/{name}/vuln/scans/import`
 

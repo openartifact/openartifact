@@ -2891,7 +2891,7 @@ Result of one vulnerability scan of an artifact.
 | `scanner` | string | yes | One scanner name (osv, trivy or grype) or a sorted comma-joined list such as `osv,trivy` when several scanners were requested. |
 | `updated_at` | string (date-time) | yes | - |
 | `vuln_count` | integer | yes | - |
-| `vulnerabilities` | array of [AnnotatedVulnerability](#annotatedvulnerability) | no | - |
+| `vulnerabilities` | array of [AnnotatedVulnerability](#annotatedvulnerability) | no | Left out of the scan list of a repository unless `include_vulnerabilities=true`. |
 
 ### VulnScanSummary
 

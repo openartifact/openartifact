@@ -392,7 +392,7 @@ describe('ArtifactPage', () => {
           if (laterDecision) return json({ error: 'changed', code: 'scan_changed' }, 409)
           return json({ ...held[0], quarantined: false, updated_at: 'released' })
         }
-        if (String(input).endsWith('/vuln/scans')) return json({ scans: held })
+        if (String(input).includes('/vuln/scans?')) return json({ scans: held })
         if (/\/(license|secrets)\/scans(\?|$)/.test(String(input))) return json({ scans: [] })
         return base(input, init)
       }) as typeof fetch)
@@ -430,7 +430,7 @@ describe('ArtifactPage', () => {
           if (String(input).includes('s-raced')) return json({ error: 'changed', code: 'scan_changed' }, 409)
           return json({ ...held[0], quarantined: false, updated_at: 'released' })
         }
-        if (String(input).endsWith('/vuln/scans')) return json({ scans: held })
+        if (String(input).includes('/vuln/scans?')) return json({ scans: held })
         if (/\/(license|secrets)\/scans(\?|$)/.test(String(input))) return json({ scans: [] })
         return base(input, init)
       }) as typeof fetch)
@@ -466,7 +466,7 @@ describe('ArtifactPage', () => {
           if (undoing && id === 's-broken') return json({ error: 'boom', code: 'internal' }, 500)
           return json({ id, artifact_id: SCANNED, quarantined: undoing, updated_at: `released-${id}` })
         }
-        if (String(input).endsWith('/vuln/scans')) return json({ scans: held })
+        if (String(input).includes('/vuln/scans?')) return json({ scans: held })
         if (/\/(license|secrets)\/scans(\?|$)/.test(String(input))) return json({ scans: [] })
         return base(input, init)
       }) as typeof fetch)

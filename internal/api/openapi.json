@@ -6937,6 +6937,7 @@
           },
           "vulnerabilities": {
             "type": "array",
+            "description": "Left out of the scan list of a repository unless `include_vulnerabilities=true`.",
             "items": {
               "$ref": "#/components/schemas/AnnotatedVulnerability"
             }
@@ -15466,7 +15467,7 @@
     "/api/v1/repositories/{name}/vuln/scans": {
       "get": {
         "summary": "List vulnerability scans",
-        "description": "List vulnerability scans for a repository. Global administrators and holders of `security_read` on the repository.",
+        "description": "List a page of the vulnerability scans of a repository, newest first. The findings are left out unless `include_vulnerabilities=true`; the endpoint of a single scan always returns them. Global administrators and holders of `security_read` on the repository.",
         "tags": [
           "Repositories",
           "Scanning"
@@ -15478,6 +15479,58 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "artifact_id",
+            "in": "query",
+            "description": "Keep the scans of this artifact. Repeat the parameter for several artifacts, at most 100.",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              }
+            }
+          },
+          {
+            "name": "vulnerable",
+            "in": "query",
+            "description": "`true` keeps the scans that found something.",
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "include_vulnerabilities",
+            "in": "query",
+            "description": "`true` includes the `vulnerabilities` of every scan, which can make the response very large.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
             }
           }
         ],
@@ -15494,6 +15547,18 @@
                       "items": {
                         "$ref": "#/components/schemas/VulnScanResult"
                       }
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "per_page": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "has_more": {
+                      "type": "boolean"
                     }
                   }
                 }

@@ -377,7 +377,7 @@ func newVulnCmd(a *app) *cobra.Command {
 	return parentCmd("vuln", "Vulnerability scanning",
 		vulnScanCmd(a),
 		leafCmd("list <repo>", "List vulnerability scans", 1, 1, repos, func(_ *cobra.Command, args []string) {
-			listGeneric(a.client, repoPath(args[0], "vuln/scans"), "scans",
+			printTable(fetchAllPages(a.client, repoPath(args[0], "vuln/scans"), "scans", "per_page", 100),
 				[]string{"ID", "ARTIFACT", "STATUS", "CRITICAL", "HIGH", "QUARANTINED", "CREATED"},
 				[]string{"id", "artifact_id", "scan_status", "critical_count", "high_count", "quarantined", "created_at"}, a.outFmt)
 		}),

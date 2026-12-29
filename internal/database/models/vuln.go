@@ -96,6 +96,19 @@ const (
 	VulnSortPriority = "priority"
 )
 
+// VulnScanResultParams selects one page of the vulnerability scans of a
+// repository.
+type VulnScanResultParams struct {
+	RepositoryID string
+	// ArtifactIDs keeps the scans of these artifacts; empty keeps all.
+	ArtifactIDs []string
+	// VulnerableOnly keeps the scans that found something.
+	VulnerableOnly bool
+	// WithFindings reads the findings too; without it Vulnerabilities is empty.
+	WithFindings  bool
+	Limit, Offset int
+}
+
 // VulnScanListParams selects a page of the cross-repository scan overview.
 // Empty filters match everything.
 type VulnScanListParams struct {

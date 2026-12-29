@@ -51,7 +51,7 @@ type VulnStore interface {
 	IsArtifactQuarantined(ctx context.Context, repoID string, keys []string) (bool, error)
 	ListLicensePolicies(ctx context.Context, repoID string) ([]*models.LicensePolicy, error)
 	ListVulnScanOverview(ctx context.Context, params models.VulnScanListParams) (*models.VulnScanOverviewPage, error)
-	ListVulnScanResults(ctx context.Context, repoID string, vulnerableOnly bool) ([]*models.VulnScanResult, error)
+	ListVulnScanResultsPage(ctx context.Context, params models.VulnScanResultParams) ([]*models.VulnScanResult, int, error)
 	SetVulnScanQuarantine(
 		ctx context.Context,
 		repoID, id string,
@@ -829,28 +829,82 @@ func sortedCopy(s []string) []string {
 	return out
 }
 
-// handleListScans lists all vulnerability scan results for a repository.
+// maxScanArtifactFilter bounds the artifact_id values of one scan list request.
+const maxScanArtifactFilter = 100
+
+// handleListScans lists a page of the vulnerability scan results of a
+// repository, or of the artifacts named by ?artifact_id (repeatable). The
+// findings of a scan can be megabytes, so they are only included on request.
 func (h *VulnHandler) handleListScans(w http.ResponseWriter, r *http.Request) {
 	repo, ok := h.securityRepo(w, r, "list vuln scans")
 	if !ok {
 		return
 	}
 
-	vulnerableOnly := r.URL.Query().Get("vulnerable") == "true"
+	q := r.URL.Query()
 
-	results, err := h.db.ListVulnScanResults(r.Context(), repo.ID, vulnerableOnly)
+	artifactIDs := q["artifact_id"]
+	if len(artifactIDs) > maxScanArtifactFilter {
+		msg := fmt.Sprintf("at most %d artifact_id values are allowed", maxScanArtifactFilter)
+		writeError(w, http.StatusBadRequest, "validation_failed", msg)
+
+		return
+	}
+
+	for _, id := range artifactIDs {
+		if msg := validateArtifactID(id); msg != "" {
+			writeError(w, http.StatusBadRequest, "validation_failed", msg)
+			return
+		}
+	}
+
+	page := queryIntParam(r, "page", 1, 1, 10000)
+	perPage := queryIntParam(r, "per_page", 50, 1, 100)
+	params := models.VulnScanResultParams{
+		RepositoryID:   repo.ID,
+		ArtifactIDs:    artifactIDs,
+		VulnerableOnly: q.Get("vulnerable") == "true",
+		WithFindings:   q.Get("include_vulnerabilities") == "true",
+		Limit:          perPage,
+		Offset:         (page - 1) * perPage,
+	}
+
+	results, total, err := h.db.ListVulnScanResultsPage(r.Context(), params)
 	if err != nil {
 		h.dbError(w, "list vuln scans: db error", err)
 		return
 	}
 
-	out, err := h.scanResponses(r.Context(), results)
+	out, err := h.listedScans(r.Context(), results, params.WithFindings)
 	if err != nil {
 		h.dbError(w, "list vuln scans: exploit signals", err)
 		return
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"scans": out})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"scans":    out,
+		"page":     page,
+		"per_page": perPage,
+		"total":    total,
+		"has_more": page*perPage < total,
+	})
+}
+
+// listedScans converts the scans of a list, with their annotated findings or
+// without any.
+func (h *VulnHandler) listedScans(
+	ctx context.Context, results []*models.VulnScanResult, withFindings bool,
+) ([]responses.VulnScanResultResponse, error) {
+	if withFindings {
+		return h.scanResponses(ctx, results)
+	}
+
+	return mapList(results, func(res *models.VulnScanResult) responses.VulnScanResultResponse {
+		out := vulnScanResultToMap(res, nil, h.exploit.Threshold())
+		out.Vulnerabilities = nil
+
+		return out
+	}), nil
 }
 
 // handleGetScan gets a specific vulnerability scan result.
