@@ -104,6 +104,7 @@
   "cleanup.perPackage": "个版本（每个软件包）",
   "cleanup.retention": "保留期限",
   "cleanup.days": "天",
+  "cleanup.alsoKeepDays": "若在以下期限内创建过也保留",
   "cleanup.type.downloaded": "保留有下载的版本",
   "cleanup.type.downloadedDesc": "删除 N 天内无人下载的版本。",
   "cleanup.downloadDays": "在以下期限内下载过",
