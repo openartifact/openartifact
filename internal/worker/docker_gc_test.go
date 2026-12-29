@@ -5,9 +5,13 @@
 package worker
 
 import (
+	"context"
+	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 )
@@ -189,29 +193,79 @@ func TestDockerGCChunksKeepRelatedManifestsTogether(t *testing.T) {
 		m("app", "single2", "", nil, nil),
 	}
 
-	for size, want := range map[int][]string{
-		1:   {"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom", "app/single1", "web/c1", "app/single2"},
-		2:   {"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom", "app/single1 web/c1", "app/single2"},
-		7:   {"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom app/single1", "web/c1 app/single2"},
-		100: {"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom app/single1 web/c1 app/single2"},
-	} {
-		var got []string
+	cases := []struct {
+		name string
+		size int
+		want []string
+	}{
+		{"size 1", 1, []string{"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom", "app/single1", "web/c1", "app/single2"}},
+		{"size 2", 2, []string{"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom", "app/single1 web/c1", "app/single2"}},
+		{"size 7", 7, []string{"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom app/single1", "web/c1 app/single2"}},
+		{"everything fits", 100, []string{"app/idx1 app/idx2 app/c1 app/shared app/sig app/sbom app/single1 web/c1 app/single2"}},
+	}
 
-		for _, chunk := range dockerGCChunks(doomed, size) {
-			names := make([]string, len(chunk))
-			for i, c := range chunk {
-				names[i] = c.Image + "/" + c.Digest
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+
+			for _, chunk := range dockerGCChunks(doomed, tt.size) {
+				names := make([]string, len(chunk))
+				for i, c := range chunk {
+					names[i] = c.Image + "/" + c.Digest
+				}
+
+				got = append(got, strings.Join(names, " "))
 			}
 
-			got = append(got, strings.Join(names, " "))
-		}
-
-		if !slices.Equal(got, want) {
-			t.Errorf("size %d: chunks = %q, want %q", size, got, want)
-		}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("chunks = %q, want %q", got, tt.want)
+			}
+		})
 	}
 
 	if got := dockerGCChunks(nil, 10); len(got) != 0 {
 		t.Errorf("chunks of nothing = %v", got)
+	}
+}
+
+// failingSecondBatch keeps every manifest of the first batch and fails the next.
+type failingSecondBatch struct {
+	DockerGCDB
+
+	calls int
+}
+
+func (f *failingSecondBatch) DeleteDockerManifestsForGC(
+	context.Context, string, []string, time.Duration,
+) ([]*models.DockerGCManifest, error) {
+	f.calls++
+	if f.calls > 1 {
+		return nil, errors.New("database gone")
+	}
+
+	return nil, nil
+}
+
+// A run that fails part way still reports what its earlier batches skipped, and
+// does not count the manifests it never tried.
+func TestDockerGCReportsSkippedWhenALaterBatchFails(t *testing.T) {
+	doomed := make([]*models.DockerGCManifest, dockerGCManifestBatch+1)
+	for i := range doomed {
+		id := strconv.Itoa(i)
+		doomed[i] = &models.DockerGCManifest{ID: id, Image: "app", Digest: id}
+	}
+
+	r := &dockerGCRun{
+		w:      &DockerGCWorker{db: &failingSecondBatch{}, log: testLogger(t)},
+		repo:   &models.Repository{},
+		report: &DockerGCReport{},
+	}
+
+	if err := r.deleteManifests(context.Background(), doomed); err == nil {
+		t.Fatal("deleteManifests succeeded, want the second batch's error")
+	}
+
+	if got := r.report.ManifestsSkipped; got != dockerGCManifestBatch {
+		t.Errorf("skipped = %d, want %d", got, dockerGCManifestBatch)
 	}
 }

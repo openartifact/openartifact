@@ -889,6 +889,8 @@ func (h *BundlesHandler) handleAddItems(w http.ResponseWriter, r *http.Request) 
 			writeError(w, http.StatusConflict, "conflict", "can only add items to draft bundles")
 		case errors.Is(err, database.ErrBundleNotFound):
 			writeError(w, http.StatusNotFound, "not_found", "bundle not found")
+		case errors.Is(err, database.ErrBundleItemNotStored):
+			writeError(w, http.StatusBadRequest, "validation_failed", "an item is no longer stored in its source repository")
 		case database.IsForeignKeyViolation(err):
 			writeError(w, http.StatusBadRequest, "validation_failed", "source_repo_id does not reference an existing repository")
 		default:

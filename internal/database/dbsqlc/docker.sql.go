@@ -444,43 +444,11 @@ func (q *Queries) DeleteDockerManifest(ctx context.Context, arg DeleteDockerMani
 
 const deleteDockerManifestsForGC = `-- name: DeleteDockerManifestsForGC :many
 WITH deleted AS (
-DELETE FROM docker_manifests dm
-WHERE dm.repository_id = $1::uuid
-  AND dm.id = ANY($2::uuid[])
-  AND dm.deleted_at IS NULL
-  AND NOT EXISTS (
-      SELECT 1 FROM release_bundle_items rbi
-      JOIN blobs mb ON mb.sha256 = rbi.sha256
-      WHERE mb.id = dm.blob_id
-  )
-  AND dm.updated_at <= now() - make_interval(secs => $3::float8)
-  AND NOT EXISTS (
-      SELECT 1 FROM docker_tags t
-      WHERE t.repository_id = dm.repository_id AND t.image = dm.image AND t.manifest_digest = dm.digest
-        AND (t.deleted_at IS NOT NULL OR t.name !~ $4::text OR EXISTS (
-            SELECT 1 FROM docker_manifests s
-            WHERE s.repository_id = dm.repository_id AND s.image = dm.image
-              AND s.digest = 'sha256:' || substr(t.name, 8, 64)
-              AND s.id <> ALL($2::uuid[])
-        ))
-  )
-  AND NOT EXISTS (
-      SELECT 1 FROM docker_manifest_refs r
-      WHERE r.repository_id = dm.repository_id AND r.kind = 'manifest'
-        AND r.image = dm.image AND r.digest = dm.digest
-        AND r.manifest_id <> ALL($2::uuid[])
-  )
-  AND NOT EXISTS (
-      SELECT 1 FROM docker_manifests rf
-      WHERE rf.repository_id = dm.repository_id AND rf.image = dm.image
-        AND rf.subject_digest = dm.digest AND rf.id <> ALL($2::uuid[])
-  )
-  AND NOT EXISTS (
-      SELECT 1 FROM docker_manifests s
-      WHERE s.repository_id = dm.repository_id AND s.image = dm.image
-        AND s.digest = dm.subject_digest AND s.id <> ALL($2::uuid[])
-  )
-RETURNING dm.id, dm.image, dm.digest, dm.size, dm.blob_id
+    DELETE FROM docker_manifests dm
+    WHERE dm.repository_id = $1::uuid
+      AND dm.id = ANY($2::uuid[])
+      AND dm.deleted_at IS NULL
+    RETURNING dm.id, dm.image, dm.digest, dm.size, dm.blob_id
 ), dropped_tags AS (
     DELETE FROM docker_tags t
     USING deleted d
@@ -493,10 +461,8 @@ JOIN blobs b ON b.id = d.blob_id
 `
 
 type DeleteDockerManifestsForGCParams struct {
-	RepositoryID   string   `db:"repository_id" json:"repository_id"`
-	Ids            []string `db:"ids" json:"ids"`
-	GraceSeconds   float64  `db:"grace_seconds" json:"grace_seconds"`
-	DependentTagRe string   `db:"dependent_tag_re" json:"dependent_tag_re"`
+	RepositoryID string   `db:"repository_id" json:"repository_id"`
+	Ids          []string `db:"ids" json:"ids"`
 }
 
 type DeleteDockerManifestsForGCRow struct {
@@ -507,21 +473,11 @@ type DeleteDockerManifestsForGCRow struct {
 	BlobSha256 string `db:"blob_sha256" json:"blob_sha256"`
 }
 
-// Deletes the given untagged live manifests (never a trashed one nor one a release bundle pins), re-checking every condition against the
-// current state: still older than the grace period, still untagged, and not
-// adjacent (index child, index parent, subject or referrer) to a manifest that
-// is not being deleted. A dependent tag (dependent_tag_re) does not count as a tag
-// when its subject manifest is absent or among ids; the dependent tags of the
-// deleted manifests are removed with them. Must run in a transaction holding the
-// repository's exclusive docker lock so a concurrent push cannot register new
-// references between the check and the delete.
+// Deletes the given live manifests with the live tags that point at them (only
+// dependent tags, if any). The caller has established with
+// ListDockerGCDeleteRequirements, in the same transaction, that each may go.
 func (q *Queries) DeleteDockerManifestsForGC(ctx context.Context, arg DeleteDockerManifestsForGCParams) ([]DeleteDockerManifestsForGCRow, error) {
-	rows, err := q.db.Query(ctx, deleteDockerManifestsForGC,
-		arg.RepositoryID,
-		arg.Ids,
-		arg.GraceSeconds,
-		arg.DependentTagRe,
-	)
+	rows, err := q.db.Query(ctx, deleteDockerManifestsForGC, arg.RepositoryID, arg.Ids)
 	if err != nil {
 		return nil, err
 	}
@@ -1400,6 +1356,94 @@ func (q *Queries) ListDockerGCBlobs(ctx context.Context, arg ListDockerGCBlobsPa
 	for rows.Next() {
 		var i ListDockerGCBlobsRow
 		if err := rows.Scan(&i.Digest, &i.BlobSha256, &i.Size); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDockerGCDeleteRequirements = `-- name: ListDockerGCDeleteRequirements :many
+WITH candidates AS MATERIALIZED (
+    SELECT dm.id, dm.repository_id, dm.image, dm.digest, dm.subject_digest, dm.blob_id, dm.updated_at
+    FROM docker_manifests dm
+    WHERE dm.repository_id = $1::uuid
+      AND dm.id = ANY($2::uuid[])
+      AND dm.deleted_at IS NULL
+    FOR UPDATE
+)
+SELECT c.id::uuid AS id, c.id::uuid AS needs FROM candidates c
+UNION ALL
+SELECT c.id, r.manifest_id FROM candidates c
+JOIN docker_manifest_refs r ON r.repository_id = c.repository_id AND r.kind = 'manifest'
+    AND r.image = c.image AND r.digest = c.digest
+UNION ALL
+SELECT c.id, rf.id FROM candidates c
+JOIN docker_manifests rf ON rf.repository_id = c.repository_id AND rf.image = c.image AND rf.subject_digest = c.digest
+UNION ALL
+SELECT c.id, s.id FROM candidates c
+JOIN docker_manifests s ON s.repository_id = c.repository_id AND s.image = c.image AND s.digest = c.subject_digest
+UNION ALL
+SELECT c.id, s.id FROM candidates c
+JOIN docker_tags t ON t.repository_id = c.repository_id AND t.image = c.image AND t.manifest_digest = c.digest
+    AND t.deleted_at IS NULL AND t.name ~ $3::text
+JOIN docker_manifests s ON s.repository_id = c.repository_id AND s.image = c.image
+    AND s.digest = 'sha256:' || substr(t.name, 8, 64)
+UNION ALL
+SELECT c.id, '00000000-0000-0000-0000-000000000000'::uuid FROM candidates c
+WHERE c.updated_at > now() - make_interval(secs => $4::float8)
+   OR EXISTS (
+       SELECT 1 FROM release_bundle_items rbi
+       JOIN blobs mb ON mb.sha256 = rbi.sha256
+       WHERE mb.id = c.blob_id
+   )
+   OR EXISTS (
+       SELECT 1 FROM docker_tags t
+       WHERE t.repository_id = c.repository_id AND t.image = c.image AND t.manifest_digest = c.digest
+         AND (t.deleted_at IS NOT NULL OR t.name !~ $3::text)
+   )
+`
+
+type ListDockerGCDeleteRequirementsParams struct {
+	RepositoryID   string   `db:"repository_id" json:"repository_id"`
+	Ids            []string `db:"ids" json:"ids"`
+	DependentTagRe string   `db:"dependent_tag_re" json:"dependent_tag_re"`
+	GraceSeconds   float64  `db:"grace_seconds" json:"grace_seconds"`
+}
+
+type ListDockerGCDeleteRequirementsRow struct {
+	ID    string `db:"id" json:"id"`
+	Needs string `db:"needs" json:"needs"`
+}
+
+// What deleting the candidates (the live manifests among ids, whose rows it
+// locks) depends on, against the current state: a candidate (id) may be deleted
+// only if every manifest it needs is deleted too. A candidate needs the indexes
+// that list it, its referrers, its subject and the subjects of its dependent
+// tags (dependent_tag_re); trashed ones count. The nil uuid, which is no
+// manifest, marks a candidate that must stay whatever else goes: pushed within
+// the grace period, pinned by a release bundle or held by a tag (a trashed tag
+// included). Every candidate is listed at least once, needing itself.
+// Must run in a transaction holding the repository's exclusive docker lock so a
+// concurrent push cannot register new references before the delete.
+func (q *Queries) ListDockerGCDeleteRequirements(ctx context.Context, arg ListDockerGCDeleteRequirementsParams) ([]ListDockerGCDeleteRequirementsRow, error) {
+	rows, err := q.db.Query(ctx, listDockerGCDeleteRequirements,
+		arg.RepositoryID,
+		arg.Ids,
+		arg.DependentTagRe,
+		arg.GraceSeconds,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDockerGCDeleteRequirementsRow{}
+	for rows.Next() {
+		var i ListDockerGCDeleteRequirementsRow
+		if err := rows.Scan(&i.ID, &i.Needs); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

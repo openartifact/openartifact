@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 45bf8c80e8387bf8c05151d435fe1a834fbad6925e249438b745e3d23b8f25af -->
+<!-- English source sha256: 080cb6755624c5e046455efac80801cefe2cd051a59f451c32f5f55a78c0ad79 -->
 
 # Docker / OCI
 
@@ -336,7 +336,7 @@ curl -X POST HOST/api/v1/repositories/REPO/registry-gc \
 | `blobs_freed`， `bytes_freed` | 实际移除的存储对象；试运行时是忽略与其他仓库共享的上界 |
 | `failures` | 失败并已记录的存储删除；后续的清理会重试它们 |
 | `manifests_missing_body` | 请求体在存储中缺失的 manifest。它们的层未知，所以只要还有一个存在，就不会移除该仓库的任何 blob；服务端会用摘要逐条记录。删除这些 manifest 才能让垃圾回收再次释放 blob |
-| `manifests_skipped` | 已选中但没有删除的 manifest，因为它们在运行期间被再次推送或打上标签，或者与某个保留下来的 manifest（例如回收站中的）相关联。服务端会记录一条警告，下次运行会再次检查它们 |
+| `manifests_skipped` | 实际运行中已选中但没有删除的 manifest（预览不做此项检查，始终报告 0），因为它们在运行期间被再次推送或打上标签，或者与某个保留下来的 manifest（例如回收站中的）相关联。服务端会记录一条警告，下次运行会再次检查它们 |
 | `manifests`， `blobs` | 涉及的条目，各最多 1000 条，达到上限时设置 `truncated` |
 
 `409` 表示该仓库已有一个运行在进行中。`400` 表示该仓库不是 Docker 仓库。

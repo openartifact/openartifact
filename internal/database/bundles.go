@@ -10,8 +10,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/openartifact/openartifact/internal/database/dbsqlc"
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -326,7 +329,19 @@ func (p *BundleStore) ListReleaseBundles(
 // component_id column, so item.ComponentID never round-trips through storage.
 // The adder is stored as an adder_id UUID FK resolved from AddedBy (username) via a scalar subquery.
 func (p *BundleStore) AddBundleItem(ctx context.Context, item *models.ReleaseBundleItem) error {
-	_, err := p.db.ExecContext(ctx,
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	// No manifest check here: a restore may add the item before its content.
+	if err := lockDockerPinSources(ctx, tx, item); err != nil {
+		return err
+	}
+
+	_, err = tx.ExecContext(ctx,
 		`WITH ref AS (
 		     INSERT INTO artifact_refs (repository_id, artifact_path, format)
 		     VALUES ($3, $5, $6)
@@ -341,8 +356,68 @@ func (p *BundleStore) AddBundleItem(ctx context.Context, item *models.ReleaseBun
 		item.ID, item.BundleID, item.SourceRepoID,
 		item.SHA256, item.ArtifactPath, item.Format, item.SizeBytes, item.AddedBy, orNow(item.AddedAt),
 	)
+	if err != nil {
+		return err
+	}
 
-	return err
+	return tx.Commit()
+}
+
+// lockDockerPinSources takes, shared and until tx ends, the docker lock of the
+// source repository of every docker item. Registry GC holds it exclusively from
+// reading what is pinned to deleting, so a pin commits before that or after it.
+// The repositories are locked in id order, so two writers cannot deadlock.
+func lockDockerPinSources(ctx context.Context, tx *sql.Tx, items ...*models.ReleaseBundleItem) error {
+	var repoIDs []string
+
+	for _, item := range items {
+		if item.Format != "docker" {
+			continue
+		}
+
+		// The lock key is text: other spellings of the id must give the same one.
+		id, err := uuid.Parse(item.SourceRepoID)
+		if err != nil {
+			return fmt.Errorf("parse source repository id: %w", err)
+		}
+
+		repoIDs = append(repoIDs, id.String())
+	}
+
+	slices.Sort(repoIDs)
+
+	for _, repoID := range slices.Compact(repoIDs) {
+		if _, err := tx.ExecContext(
+			ctx,
+			`SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))`,
+			dockerRepoLockKey(repoID),
+		); err != nil {
+			return fmt.Errorf("lock docker repository: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// checkDockerItemStored reports ErrBundleItemNotStored when the manifest of a
+// docker item was removed since the caller verified it. The caller holds the
+// lock of lockDockerPinSources.
+func checkDockerItemStored(ctx context.Context, tx *sql.Tx, item *models.ReleaseBundleItem) error {
+	var repoName string
+	if err := tx.QueryRowContext(ctx, `SELECT name FROM repositories WHERE id = $1`, item.SourceRepoID).Scan(&repoName); err != nil {
+		return fmt.Errorf("read source repository: %w", err)
+	}
+
+	stored, err := manifestStored(ctx, tx, item.SourceRepoID, item.SHA256, itempath.New(item.Format, repoName, item.ArtifactPath))
+	if err != nil {
+		return fmt.Errorf("check docker manifest: %w", err)
+	}
+
+	if !stored {
+		return ErrBundleItemNotStored
+	}
+
+	return nil
 }
 
 // bundleItemFilesSQL lists the live package files of repository $1 stored as
@@ -379,7 +454,7 @@ func (p *BundleStore) BundleItemStored(ctx context.Context, repoID, repoName, fo
 	)
 
 	if format == "docker" {
-		stored, err = p.manifestStored(ctx, repoID, sha256, loc)
+		stored, err = manifestStored(ctx, p.db, repoID, sha256, loc)
 	} else {
 		stored, err = p.fileStored(ctx, repoID, sha256, loc)
 	}
@@ -412,8 +487,15 @@ func (p *BundleStore) fileStored(ctx context.Context, repoID, sha256 string, loc
 	return false, rows.Err()
 }
 
-func (p *BundleStore) manifestStored(ctx context.Context, repoID, sha256 string, loc itempath.Locator) (bool, error) {
-	rows, err := p.db.QueryContext(ctx, bundleItemManifestsSQL, repoID, sha256)
+func manifestStored(
+	ctx context.Context,
+	db interface {
+		QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+	},
+	repoID, sha256 string,
+	loc itempath.Locator,
+) (bool, error) {
+	rows, err := db.QueryContext(ctx, bundleItemManifestsSQL, repoID, sha256)
 	if err != nil {
 		return false, err
 	}
@@ -598,7 +680,8 @@ func lockDraftBundle(ctx context.Context, tx *sql.Tx, bundleID string) error {
 // AddBundleItems inserts all items atomically. The bundle row is locked and
 // must be in draft state; otherwise ErrBundleNotDraft / ErrBundleNotFound is
 // returned and nothing is inserted. Items whose (bundle_id, sha256) already
-// exists are skipped. Each item's ID is filled in.
+// exists are skipped. Each item's ID is filled in. A docker item whose manifest
+// is no longer stored yields ErrBundleItemNotStored.
 func (p *BundleStore) AddBundleItems(ctx context.Context, bundleID string, items []*models.ReleaseBundleItem) error {
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -611,7 +694,17 @@ func (p *BundleStore) AddBundleItems(ctx context.Context, bundleID string, items
 		return err
 	}
 
+	if err := lockDockerPinSources(ctx, tx, items...); err != nil {
+		return err
+	}
+
 	for _, item := range items {
+		if item.Format == "docker" {
+			if err := checkDockerItemStored(ctx, tx, item); err != nil {
+				return fmt.Errorf("failed to add bundle item %q: %w", item.SHA256, err)
+			}
+		}
+
 		err := tx.QueryRowContext(ctx, `
 			WITH ref AS (
 				INSERT INTO artifact_refs (repository_id, artifact_path, format)
