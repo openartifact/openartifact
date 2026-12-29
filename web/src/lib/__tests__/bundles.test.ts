@@ -134,6 +134,19 @@ describe('item candidates', () => {
     expect(isBundleable({ ...hit, path: '' })).toBe(false)
   })
 
+  it('a docker tag has no path: its manifest digest locates it', () => {
+    const tag: ItemCandidate = { ...hit, repository: 'docker-dev', format: 'docker', name: '1.4.0', version: '', path: '' }
+    expect(isBundleable(tag)).toBe(true)
+    expect(isBundleable({ ...tag, sha256: '' })).toBe(false)
+    expect(candidateToItem(tag, new Map([['docker-dev', 'r2']]))).toEqual({
+      source_repo_id: 'r2',
+      sha256: 'a'.repeat(64),
+      artifact_path: `sha256:${'a'.repeat(64)}`,
+      format: 'docker',
+      size_bytes: 2048,
+    })
+  })
+
   it('becomes an item of the hit repository, with a lower-case digest', () => {
     expect(candidateToItem(hit, repos)).toEqual({
       source_repo_id: 'r1',

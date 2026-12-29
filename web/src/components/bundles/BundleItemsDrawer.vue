@@ -42,7 +42,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <fieldset v-if="rows.length > 0" class="min-w-0">
         <legend class="sr-only">{{ t('bundles.items.results') }}</legend>
         <ul class="divide-y divide-border rounded-lg border border-border" data-testid="item-candidates">
-          <li v-for="row in rows" :key="`${row.repository}/${row.sha256}/${row.path}`">
+          <li v-for="row in rows" :key="row.key">
             <label
               class="flex min-h-11 items-start gap-3 px-3 py-2.5"
               :class="row.reason ? 'cursor-not-allowed' : 'cursor-pointer hover:bg-surface-hover'"
@@ -60,7 +60,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                   <span class="break-all font-mono text-sm font-medium text-foreground">{{ row.name }}</span>
                   <span class="font-mono text-xs text-muted">{{ row.version }}</span>
                 </span>
-                <span class="mt-0.5 block break-all font-mono text-xs text-muted">{{ row.path }}</span>
+                <span class="mt-0.5 block break-all font-mono text-xs text-muted">{{ candidatePath(row) }}</span>
                 <span class="mt-0.5 block text-xs text-muted">
                   {{ row.repository }} · {{ formatBytes(row.size) }}
                   <template v-if="row.reason"> · <span class="text-warning">{{ row.reason }}</span></template>
@@ -94,7 +94,7 @@ import FormatBadge from '../FormatBadge.vue'
 import Drawer from '../ui/Drawer.vue'
 import { addBundleItems, searchItemCandidates, type BundleItem, type ItemCandidate } from '../../api/bundles'
 import type { Repository } from '../../api/repositories'
-import { candidateKey, candidateToItem, isBundleable } from '../../lib/bundles'
+import { candidateKey, candidatePath, candidateToItem, isBundleable } from '../../lib/bundles'
 import { INPUT_CLASS } from '../../lib/formClasses'
 import { formatBytes } from '../../lib/quota'
 import { useToastStore } from '../../stores/toast'
@@ -135,7 +135,7 @@ const rows = computed<Row[]>(() => {
   const seen = new Set<string>()
   const out: Row[] = []
   for (const c of results.value) {
-    const key = isBundleable(c) ? candidateKey(c) : `${c.repository}/${c.path}`
+    const key = isBundleable(c) ? candidateKey(c) : `${c.repository}/${c.path || c.name}`
     // One blob under two names is one item: the first hit stands for it.
     if (seen.has(key) || have.value.has(key)) continue
     seen.add(key)

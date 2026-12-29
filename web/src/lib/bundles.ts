@@ -198,9 +198,18 @@ export function bundleRoute(b: Pick<Bundle, 'name' | 'version'>): string {
 
 const SHA256_RE = /^[0-9a-f]{64}$/i
 
+/**
+ * What locates a search hit in its repository, sent as the item's artifact_path. A docker tag has no path;
+ * its manifest digest is used, not the tag, which can move before the bundle is promoted.
+ */
+export function candidatePath(c: ItemCandidate): string {
+  if (c.path || c.format !== 'docker' || !SHA256_RE.test(c.sha256 ?? '')) return c.path
+  return `sha256:${c.sha256.toLowerCase()}`
+}
+
 /** A search hit can become an item only when it carries the digest the bundle pins. */
 export function isBundleable(c: ItemCandidate): boolean {
-  return SHA256_RE.test(c.sha256 ?? '') && Boolean(c.path)
+  return SHA256_RE.test(c.sha256 ?? '') && Boolean(candidatePath(c))
 }
 
 /** Stable identity of a candidate: the digest the bundle pins (hits of one blob in two repositories count once). */
@@ -215,7 +224,7 @@ export function candidateToItem(c: ItemCandidate, repoIdByName: ReadonlyMap<stri
   const item: BundleItemInput = {
     source_repo_id: repoId,
     sha256: c.sha256.toLowerCase(),
-    artifact_path: c.path,
+    artifact_path: candidatePath(c),
     format: c.format,
   }
   if (Number.isFinite(c.size) && c.size >= 0) item.size_bytes = c.size
