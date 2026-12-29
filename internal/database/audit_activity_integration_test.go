@@ -9,9 +9,12 @@ package database
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 )
@@ -322,5 +325,161 @@ func TestAuditRepositoryTimeline(t *testing.T) {
 	plan := explain(t, db, `EXPLAIN SELECT id FROM audit_logs `+where+` ORDER BY created_at DESC, id LIMIT 26`, args...)
 	if !strings.Contains(plan, "idx_audit_logs_repository_created") || strings.Contains(plan, "Sort") {
 		t.Errorf("plan does not read the page from idx_audit_logs_repository_created:\n%s", plan)
+	}
+}
+
+// auditProjectFixture is a log in which the project owns two repositories and
+// has written nothing lately: the newest entries all belong to others. Some of
+// its entries name the project and one of its repositories, and entries share
+// their time in groups.
+//
+// It returns the database and the ids of the project and of one repository.
+func auditProjectFixture(t *testing.T, others int) (*PostgresDB, string, string) {
+	t.Helper()
+
+	pg := newQuotaTestDB(t, 4)
+	db := pg.GetDB()
+
+	projectID := mustScan[string](t, db, `INSERT INTO projects (name, slug) VALUES ('acme', 'acme') RETURNING id`)
+	otherID := mustScan[string](t, db, `INSERT INTO projects (name, slug) VALUES ('other', 'other') RETURNING id`)
+	insertRepo := `INSERT INTO repositories (name, format, project_id) VALUES ($1, 'raw', $2) RETURNING id`
+	repoID := mustScan[string](t, db, insertRepo, "acme-a", projectID)
+	second := mustScan[string](t, db, insertRepo, "acme-b", projectID)
+	foreign := mustScan[string](t, db, insertRepo, "other-a", otherID)
+
+	mustExec(t, db, `INSERT INTO audit_logs (action, project_id, repository_id, details_json, created_at)
+		SELECT CASE g % 4 WHEN 0 THEN 'artifact.uploaded' WHEN 1 THEN 'http.request' WHEN 2 THEN 'project.token_created' ELSE 'project.updated' END,
+			CASE WHEN g % 3 <> 1 THEN $1::uuid END,
+			CASE g % 3 WHEN 0 THEN NULL WHEN 1 THEN $2::uuid ELSE $3::uuid END,
+			jsonb_build_object('actor', 'user' || g % 5),
+			now() - interval '30 days' - (g / 4 || ' minutes')::interval
+		FROM generate_series(1, 300) g`, projectID, repoID, second)
+	mustExec(t, db, `INSERT INTO audit_logs (action, project_id, repository_id, created_at)
+		SELECT 'http.request', CASE WHEN g % 2 = 0 THEN $1::uuid END, CASE WHEN g % 3 = 0 THEN $2::uuid END, now() - (g || ' seconds')::interval
+		FROM generate_series(1, $3::int) g`, otherID, foreign, others)
+	mustExec(t, db, `ANALYZE audit_logs`)
+	mustExec(t, db, `ANALYZE repositories`)
+
+	return pg, projectID, repoID
+}
+
+// The first page of a project's activity is read from the indexes of its two
+// parts and not found by walking the newest entries of everybody.
+func TestAuditProjectPageDoesNotWalkTheTable(t *testing.T) {
+	pg, projectID, _ := auditProjectFixture(t, 50_000)
+
+	filters, args := auditFilters(models.AuditListParams{ProjectID: projectID})
+	query := auditPageQuery(true, filters, len(args)+1, len(args)+2)
+	plan := explain(t, pg.GetDB(), "EXPLAIN (ANALYZE, COSTS OFF, TIMING OFF) "+query, append(args, 51, 0)...)
+
+	for _, index := range []string{"idx_audit_logs_project_created", "idx_audit_logs_repository_created"} {
+		if !strings.Contains(plan, index) {
+			t.Errorf("the plan does not use %s", index)
+		}
+	}
+
+	if strings.Contains(plan, "idx_audit_logs_created_at") || strings.Contains(plan, "Seq Scan on audit_logs") {
+		t.Error("the plan walks the whole table")
+	}
+
+	if t.Failed() {
+		t.Log(plan)
+	}
+}
+
+// Every page of a project's activity holds the entries, in the order, that the
+// plain predicate selects.
+func TestAuditProjectPagesMatchThePredicate(t *testing.T) {
+	pg, projectID, repoID := auditProjectFixture(t, 500)
+	since, until := time.Now().Add(-30*24*time.Hour-50*time.Minute), time.Now().Add(-30*24*time.Hour-10*time.Minute)
+
+	for name, params := range map[string]models.AuditListParams{
+		"all":               {},
+		"token events hid":  {HideProjectTokenEvents: true},
+		"actions":           {Actions: []string{"artifact.uploaded", "http.request"}},
+		"action substring":  {Action: "UPLOAD"},
+		"actor":             {Actor: "user3"},
+		"time range":        {Since: &since, Until: &until},
+		"one repository":    {RepositoryID: repoID},
+		"everything at all": {Actor: "user", Action: "project", Since: &since, HideProjectTokenEvents: true},
+		"nothing":           {Actor: "nobody"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			params.ProjectID = projectID
+
+			where, args := auditFilterWhere(params)
+
+			var want []string
+			if err := pg.GetDB().QueryRowContext(t.Context(),
+				`SELECT COALESCE(array_agg(id::text ORDER BY created_at DESC, id), '{}') FROM audit_logs `+where, args...,
+			).Scan(pgtype.NewMap().SQLScanner(&want)); err != nil {
+				t.Fatalf("select by predicate: %v", err)
+			}
+
+			for _, limit := range []int{1, 7, 1000} {
+				params.Limit = limit
+
+				if got := auditOffsetWalk(t, pg, params, len(want)); !slices.Equal(got, want) {
+					t.Errorf("limit %d, offset paging: %d entries, want %d in the same order", limit, len(got), len(want))
+				}
+
+				if got := auditKeysetWalk(t, pg, params); !slices.Equal(got, want) {
+					t.Errorf("limit %d, keyset paging: %d entries, want %d in the same order", limit, len(got), len(want))
+				}
+			}
+		})
+	}
+}
+
+// auditOffsetWalk reads every page by offset and checks the total of each.
+func auditOffsetWalk(t *testing.T, pg *PostgresDB, params models.AuditListParams, total int) []string {
+	t.Helper()
+
+	var ids []string
+
+	for {
+		params.Offset = len(ids)
+
+		page, err := pg.ListAuditLogs(t.Context(), params)
+		if err != nil {
+			t.Fatalf("ListAuditLogs: %v", err)
+		}
+
+		if page.Total != total || !page.TotalExact {
+			t.Fatalf("offset %d: total = %d (exact %v), want %d", params.Offset, page.Total, page.TotalExact, total)
+		}
+
+		for _, l := range page.Logs {
+			ids = append(ids, l.ID)
+		}
+
+		if page.Next == nil {
+			return ids
+		}
+	}
+}
+
+func auditKeysetWalk(t *testing.T, pg *PostgresDB, params models.AuditListParams) []string {
+	t.Helper()
+
+	params.NoTotal = true
+
+	var ids []string
+
+	for {
+		page, err := pg.ListAuditLogs(t.Context(), params)
+		if err != nil {
+			t.Fatalf("ListAuditLogs: %v", err)
+		}
+
+		for _, l := range page.Logs {
+			ids = append(ids, l.ID)
+		}
+
+		if page.Next == nil {
+			return ids
+		}
+
+		params.After = page.Next
 	}
 }
