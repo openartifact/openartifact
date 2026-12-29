@@ -38,6 +38,8 @@ type fakeDB struct {
 
 	// placementErr, when set, fails GetBlobPlacement (a database outage).
 	placementErr error
+	// placementCalls counts GetBlobPlacement calls.
+	placementCalls int
 	// usageCalls counts StorageTierUsage calls (the whole-table aggregate).
 	usageCalls int
 	// deletions are the copies queued for deferred deletion, "sha@backend".
@@ -123,6 +125,8 @@ func (f *fakeDB) StorageTierUsage(context.Context) ([]models.TierUsage, error) {
 func (f *fakeDB) GetBlobPlacement(_ context.Context, sha string) (string, int64, bool, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	f.placementCalls++
 
 	if f.placementErr != nil {
 		return "", 0, false, f.placementErr

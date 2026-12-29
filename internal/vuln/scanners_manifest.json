@@ -17,18 +17,18 @@
       }
     },
     "grype": {
-      "version": "0.122.1",
+      "version": "0.124.0",
       "binary": "grype",
       "platforms": {
         "linux/amd64": {
-          "path": "anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_amd64.tar.gz",
-          "archive_sha256": "f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538",
-          "binary_sha256": "322a7839c1c9f6c1b6ac0aa6b61a7d94139b7f24780b82a05b63caab56d4286b"
+          "path": "anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_amd64.tar.gz",
+          "archive_sha256": "eac3d7bfde660dcf286c32da3e470e1dd957fe5fe31bf4b32967587b35fb28fe",
+          "binary_sha256": "57c793f2f08a564bee4d7f89744a799e94018e66eb1d9c4d140b39419ddddcc0"
         },
         "linux/arm64": {
-          "path": "anchore/grype/releases/download/v0.122.1/grype_0.122.1_linux_arm64.tar.gz",
-          "archive_sha256": "819e5be3d9516432fedb7b6b56df7306c3a16607606dfc05826eefbb00e471da",
-          "binary_sha256": "bd313717cfe7fa6807fed57942b661b02aa1709c77faaf3079a9b217b3a3d98c"
+          "path": "anchore/grype/releases/download/v0.124.0/grype_0.124.0_linux_arm64.tar.gz",
+          "archive_sha256": "aa47fcf12b17facbb55c7d620ce2eb819e2bc4a2fd3f1b5a67c416532cb5f145",
+          "binary_sha256": "d7777221ffccd20f880e55ff727c246dc60a9c801d9aaefd2f9de223eefe28cc"
         }
       }
     }
