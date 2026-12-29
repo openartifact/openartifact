@@ -90,6 +90,19 @@ describe('cleanup form edge cases', () => {
     expect(cleanupPayload(form)).toMatchObject({ keep_last_n: 3, keep_since_days: 60, keep_downloaded_since_days: 30 })
   })
 
+  it('lets the age rule of a count policy be changed or cleared, and refuses an unusable one', () => {
+    const form = cleanupFormFrom(cleanupPolicyFromApi({ id: 'p', name: 'p', enabled: true, keep_last_n: 3, keep_since_days: 60, created_at: '' }))
+    expect(cleanupPayload({ ...form, combined_days: 90 })).toMatchObject({ keep_last_n: 3, keep_since_days: 90 })
+    // A cleared number input holds ''.
+    const cleared = { ...form, combined_days: '' as unknown as number }
+    expect(cleanupFormValid(cleared)).toBe(true)
+    expect(cleanupPayload(cleared)).toMatchObject({ keep_last_n: 3, keep_since_days: null })
+    for (const bad of [0, -1, 1.5]) {
+      expect(cleanupFormValid({ ...form, combined_days: bad })).toBe(false)
+      expect(cleanupFormValid({ ...form, type: 'keep-by-age', combined_days: bad })).toBe(true)
+    }
+  })
+
   it('refuses fractional values', () => {
     const form = { ...emptyCleanupForm(), name: 'p', type: 'keep-downloaded' as const, download_days: 1.5 }
     expect(cleanupFormValid(form)).toBe(false)

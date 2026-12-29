@@ -106,6 +106,7 @@
   "cleanup.perPackage": "versions per package",
   "cleanup.retention": "Retention period",
   "cleanup.days": "days",
+  "cleanup.alsoKeepDays": "Also keep if created within",
   "cleanup.type.downloaded": "Keep downloaded",
   "cleanup.type.downloadedDesc": "Remove versions nobody downloaded in N days.",
   "cleanup.downloadDays": "Downloaded within",

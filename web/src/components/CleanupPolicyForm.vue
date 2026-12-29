@@ -88,6 +88,22 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </div>
     </div>
 
+    <div v-if="form.type === 'keep-last-n'">
+      <label for="cleanup-combined-days" class="block text-xs font-semibold text-foreground mb-1.5">{{ t('cleanup.alsoKeepDays') }}</label>
+      <div class="flex items-center gap-2">
+        <input
+          id="cleanup-combined-days"
+          v-model.number="form.combined_days"
+          type="number"
+          min="1"
+          max="3650"
+          placeholder="30"
+          class="w-28 px-3 py-2 rounded-lg border border-border-strong bg-bg text-foreground text-sm font-mono placeholder:text-muted focus:ring-2 focus:ring-primary transition-colors"
+        />
+        <span class="text-sm text-muted">{{ t('cleanup.days') }}</span>
+      </div>
+    </div>
+
     <div v-if="recordsDownloads">
       <label for="cleanup-download-days" class="block text-xs font-semibold text-foreground mb-1.5">
         {{ form.type === 'keep-downloaded' ? t('cleanup.downloadDays') : t('cleanup.alsoDownloadDays') }}
