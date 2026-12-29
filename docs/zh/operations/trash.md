@@ -103,8 +103,7 @@ curl -X PATCH HOST/api/v1/repository/ci-scratch -H "Authorization: Bearer <TOKEN
 | `rubygems_gem` | a gem version |
 | `swift_release` | a Swift package release (its source archive) |
 | `xbps_package` | an xbps package file |
-| `terraform_module` | a Terraform/OpenTofu module version |
-| `terraform_provider` | one platform zip of a Terraform/OpenTofu provider version |
+| `terraform_module` | a Terraform/OpenTofu module version, or one platform zip of a provider version |
 
 ## API
 

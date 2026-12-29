@@ -583,3 +583,28 @@ func TestRebuildRestoresReleaseBundles(t *testing.T) {
 		t.Fatal("a change to the rebuilt bundle was not journaled")
 	}
 }
+
+// emptyPageStore answers its first listing page empty but not last.
+type emptyPageStore struct{ storage.BlobStore }
+
+func (s emptyPageStore) List(ctx context.Context, token string, limit int) ([]string, string, error) {
+	if token == "" {
+		return nil, "more", nil
+	}
+
+	if token == "more" {
+		token = ""
+	}
+
+	return s.BlobStore.List(ctx, token, limit)
+}
+
+func TestRebuildContinuesPastEmptyListPage(t *testing.T) {
+	store := newFSStore(t)
+	seedSource(t, store)
+
+	rep := runRebuild(t, newTestDB(t), emptyPageStore{store}, RebuildOptions{DryRun: true})
+	if rep.ObjectsListed != len(listAll(t, store)) {
+		t.Fatalf("listed %d objects, want %d", rep.ObjectsListed, len(listAll(t, store)))
+	}
+}

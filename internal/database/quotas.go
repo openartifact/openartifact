@@ -447,7 +447,7 @@ func (p *QuotaStore) reconcileProjects(ctx context.Context, projectID string) (i
 	return changed, nil
 }
 
-// quotaReconcileLockKey serializes ReconcileAllStorageUsage across replicas.
+// quotaReconcileLockKey serializes storage usage reconciliation across replicas.
 const quotaReconcileLockKey = `hashtext('openartifact-quota-reconcile')::bigint`
 
 // ReconcileStorageUsage recomputes the usage counters of one repository from
@@ -462,12 +462,8 @@ const quotaReconcileLockKey = `hashtext('openartifact-quota-reconcile')::bigint`
 // exact at every instant (entries older than quotaPendingReserveTTL and
 // quotaPendingReleaseTTL are abandoned operations and do not count).
 func (p *QuotaStore) ReconcileStorageUsage(ctx context.Context, repoID string) (*models.StorageQuota, error) {
-	if _, err := p.pool.Exec(ctx, purgeStalePendingSQL); err != nil {
-		return nil, fmt.Errorf("failed to purge stale pending quota entries: %w", err)
-	}
-
-	if _, err := p.pool.Exec(ctx, reconcileOneStorageSQL, repoID); err != nil {
-		return nil, fmt.Errorf("failed to reconcile storage usage: %w", err)
+	if err := p.reconcileRepoUsage(ctx, repoID); err != nil {
+		return nil, err
 	}
 
 	var projectID string
@@ -480,6 +476,36 @@ func (p *QuotaStore) ReconcileStorageUsage(ctx context.Context, repoID string) (
 	}
 
 	return p.GetOrCreateStorageQuota(ctx, repoID)
+}
+
+// reconcileRepoUsage corrects the usage of one repository. The correction is a
+// difference against what the statement read, so two of them must not overlap:
+// it waits for quotaReconcileLockKey, then runs on a snapshot taken after it.
+func (p *QuotaStore) reconcileRepoUsage(ctx context.Context, repoID string) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin storage usage reconciliation: %w", err)
+	}
+
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+quotaReconcileLockKey+`)`); err != nil {
+		return fmt.Errorf("lock storage usage reconciliation: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, purgeStalePendingSQL); err != nil {
+		return fmt.Errorf("failed to purge stale pending quota entries: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, reconcileOneStorageSQL, repoID); err != nil {
+		return fmt.Errorf("failed to reconcile storage usage: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit storage usage reconciliation: %w", err)
+	}
+
+	return nil
 }
 
 // ReconcileAllStorageUsage reconciles every repository (see

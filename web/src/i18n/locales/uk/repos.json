@@ -291,7 +291,6 @@
   "apkKey.dialog.privateKey": "Приватний ключ (необов’язково)",
   "apkKey.dialog.privateKeyHint": "Вставте приватний ключ PEM (PKCS#8 або RSA-ключ abuild), щоб імпортувати його. Залиште порожнім, щоб згенерувати новий ключ.",
   "trash.kind.terraform_module": "Модуль Terraform",
-  "trash.kind.terraform_provider": "Провайдер Terraform",
   "repoDelete.title": "Видалити репозиторій",
   "repoDelete.body": "Ви збираєтеся видалити репозиторій «{name}».",
   "repoDelete.trashHint": "Репозиторій і його вміст переміщуються до кошика й зберігаються протягом налаштованого строку. Адміністратор може відновити їх із кошика, доки їх не очищено.",
