@@ -485,6 +485,39 @@ func (q *Queries) MarkPackumentStale(ctx context.Context, id string) error {
 	return err
 }
 
+const moveNPMDistTag = `-- name: MoveNPMDistTag :exec
+WITH moved AS (
+    INSERT INTO package_tags AS t (package_id, tag, version, unit_key)
+    SELECT p.id, $1::text, $2::text, p.name || '#' || $1::text
+    FROM packages p WHERE p.id = $3
+    ON CONFLICT (package_id, tag) DO UPDATE SET version = EXCLUDED.version, updated_at = now()
+    WHERE t.version = $4::text
+       OR NOT EXISTS (SELECT 1 FROM package_versions v
+                      WHERE v.package_id = t.package_id AND v.version_key = t.version AND v.deleted_at IS NULL)
+    RETURNING t.package_id
+)
+UPDATE packages SET updated_at = now() WHERE id IN (SELECT package_id FROM moved)
+`
+
+type MoveNPMDistTagParams struct {
+	Tag         string `db:"tag" json:"tag"`
+	Version     string `db:"version" json:"version"`
+	PackageID   string `db:"package_id" json:"package_id"`
+	FromVersion string `db:"from_version" json:"from_version"`
+}
+
+// Points a tag at version unless it moved since it was read as from_version (” when it
+// did not exist). A tag of a trashed version is hidden, so it counts as not existing.
+func (q *Queries) MoveNPMDistTag(ctx context.Context, arg MoveNPMDistTagParams) error {
+	_, err := q.db.Exec(ctx, moveNPMDistTag,
+		arg.Tag,
+		arg.Version,
+		arg.PackageID,
+		arg.FromVersion,
+	)
+	return err
+}
+
 const updateNPMPackageLatestVersion = `-- name: UpdateNPMPackageLatestVersion :exec
 UPDATE packages
 SET attrs = attrs || jsonb_build_object('latest_version', $1::text, 'packument_stale', false),

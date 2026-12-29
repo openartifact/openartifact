@@ -69,6 +69,7 @@ Limits: the request body is at most 200 MiB (`413 payload too large`) and is hel
 
 - `npm unpublish pkg@ver` removes that version. The package is deleted if no version remains.
 - `npm unpublish pkg` removes every version and the package.
+- When someone publishes or moves a dist-tag while npm is unpublishing, the request is refused with `409` and nothing is removed: run the command again. The full packument carries a `_rev` for this, which npm sends back.
 - Versions older than 72 hours cannot be unpublished: `403 cannot unpublish after 72h, use npm deprecate instead`. Turn on `allow_full_unpublish` on a hosted repository to unpublish versions of any age: in the Policies row of the repository's Settings tab, with `oa repo update <name> --allow-full-unpublish`, or with `PATCH /api/v1/repository/{name}`. Publishing rights alone are not enough: unpublishing still needs `delete`. With [immutable releases](../operations/trash.md#immutable-releases) on, deleting a release stays `409`.
 - `npm deprecate` works. A `PUT` that carries existing versions without `_attachments` only updates their `deprecated` field. An empty message removes the deprecation.
 
@@ -188,6 +189,7 @@ A request is limited to 4 MiB as sent, 16 MiB decompressed, 10000 package names,
 |---|---|---|
 | `401` on publish | anonymous call, or no token configured | set `_authToken` for the registry host and path |
 | `409 version already exists` | versions are immutable | bump the version |
+| `409` on unpublish, `the package was changed since its metadata was read` | another publish, unpublish or dist-tag change ran at the same time | run `npm unpublish` again |
 | `400` on publish | name, version, tag or integrity check failed | compare the body with the checks under [Publish](#publish) |
 | `413 payload too large` | body over 200 MiB | publish a smaller package |
 | `403 cannot unpublish after 72h` | the version is older than 72 hours | use `npm deprecate` |

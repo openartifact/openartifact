@@ -409,6 +409,21 @@ func (p *NPMStore) UpsertNPMDistTag(ctx context.Context, t *models.NPMDistTag) (
 	return t, nil
 }
 
+// MoveNPMDistTag points a dist-tag at version, unless it was changed since it was
+// read as from ("" when it did not exist): then it is left as it is.
+func (p *NPMStore) MoveNPMDistTag(ctx context.Context, packageID, tag, from, version string) error {
+	if err := p.q.MoveNPMDistTag(ctx, dbsqlc.MoveNPMDistTagParams{
+		PackageID:   packageID,
+		Tag:         tag,
+		Version:     version,
+		FromVersion: from,
+	}); err != nil {
+		return fmt.Errorf("failed to move npm dist tag: %w", err)
+	}
+
+	return nil
+}
+
 func (p *NPMStore) GetNPMDistTags(ctx context.Context, packageID string) (map[string]string, error) {
 	rows, err := p.q.GetNPMDistTags(ctx, packageID)
 	if err != nil {

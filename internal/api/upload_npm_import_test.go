@@ -63,6 +63,10 @@ func (d *npmPublishDB) UpsertNPMDistTag(_ context.Context, t *models.NPMDistTag)
 	return t, nil
 }
 
+func (d *npmPublishDB) MoveNPMDistTag(context.Context, string, string, string, string) error {
+	return nil
+}
+
 func (d *npmPublishDB) MarkPackumentStale(context.Context, string) error { return nil }
 
 // TestNPMPublishHonorsImportCreatedAt: a publish carrying an origin creation

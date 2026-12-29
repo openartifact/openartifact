@@ -237,3 +237,29 @@ func TestPackumentTimes(t *testing.T) {
 		t.Fatalf("time = %v, want %v", doc.Time, want)
 	}
 }
+
+func TestPackumentRev(t *testing.T) {
+	versions := []*models.NPMVersion{{ID: "a", Version: "1.0.0"}, {ID: "b", Version: "1.1.0"}}
+	tags := map[string]string{"latest": "1.1.0", "next": "1.0.0"}
+	rev := PackumentRev(versions, tags)
+
+	if !IsPackumentRev(rev) || rev != PackumentRev([]*models.NPMVersion{versions[1], versions[0]}, tags) {
+		t.Fatalf("rev = %q, want a revision that does not depend on the order", rev)
+	}
+
+	for name, other := range map[string]string{
+		"version added":       PackumentRev(append(versions[:2:2], &models.NPMVersion{ID: "c", Version: "1.2.0"}), tags),
+		"version republished": PackumentRev([]*models.NPMVersion{versions[0], {ID: "b2", Version: "1.1.0"}}, tags),
+		"tag moved":           PackumentRev(versions, map[string]string{"latest": "1.0.0", "next": "1.0.0"}),
+	} {
+		if other == rev {
+			t.Errorf("%s: the revision did not change", name)
+		}
+	}
+
+	for _, s := range []string{"", "undefined", "1-abc", "2-20260102150405", "x-" + rev[2:], rev + "0", "2-" + strings.Repeat("z", 32)} {
+		if IsPackumentRev(s) {
+			t.Errorf("IsPackumentRev(%q) = true", s)
+		}
+	}
+}
