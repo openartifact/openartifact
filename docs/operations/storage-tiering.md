@@ -178,7 +178,7 @@ All blob access goes through a tiered store that wraps the primary store. A read
 2. The placement the database reports.
 3. The primary store, then the remaining tiers.
 
-A tier that does not have the blob, or that fails, passes the read on to the next one. A blob on a cold tier therefore stays readable while the primary store is down, and a read of it does not wait for the primary store. A tier is not a copy: a blob whose only tier is down cannot be read.
+A tier that does not have the blob, or that fails, passes the read on to the next one. A blob on a cold tier therefore stays readable while the primary store is down, and a read of it does not wait for the primary store. The exception is the first minute after a move: a server replica that read the blob shortly before still asks the primary store first, so a primary store that hangs, rather than refuses connections, can delay or fail that read. A tier is not a copy: a blob whose only tier is down cannot be read.
 
 When no tier serves the blob, the first failure on the way is returned: a database failure while looking up the placement, a tier this server cannot open, or a backend error. A broken tier therefore answers `500` or `503`, never `404`. An existence check follows the same rule.
 

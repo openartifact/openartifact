@@ -41,6 +41,28 @@ func (hangingStore) HealthCheck(ctx context.Context) error {
 	return ctx.Err()
 }
 
+// stuckStore is a backend whose health check ignores its context until release
+// is closed, like a file system call on a stalled mount.
+type stuckStore struct {
+	storage.BlobStore
+
+	probes  *atomic.Int32
+	release chan struct{}
+}
+
+func (s stuckStore) HealthCheck(context.Context) error {
+	s.probes.Add(1)
+	<-s.release
+
+	return nil
+}
+
+// unreadableStore is reachable, but refuses reads.
+type unreadableStore struct{ storage.BlobStore }
+
+func (unreadableStore) HealthCheck(context.Context) error { return nil }
+func (unreadableStore) CheckRead(context.Context) error   { return errBackendDown }
+
 // noPresignStore has the blob but cannot sign URLs.
 type noPresignStore struct{ storage.BlobStore }
 
@@ -200,9 +222,13 @@ func TestStoreCachesPrimaryPlacement(t *testing.T) {
 
 	r.mustReadable(sha, data)
 
-	r.db.mu.Lock()
-	r.db.placementErr = errors.New("must not be asked again")
-	r.db.mu.Unlock()
+	placementCalls := func() int {
+		r.db.mu.Lock()
+		defer r.db.mu.Unlock()
+
+		return r.db.placementCalls
+	}
+	before := placementCalls()
 
 	reads := r.tierDown(testColdBackend)
 
@@ -210,6 +236,10 @@ func TestStoreCachesPrimaryPlacement(t *testing.T) {
 
 	if n := reads.Load(); n != 0 {
 		t.Errorf("the cold tier was asked %d times", n)
+	}
+
+	if n := placementCalls() - before; n != 0 {
+		t.Errorf("the second read asked the database %d times", n)
 	}
 }
 
@@ -262,6 +292,18 @@ func TestStoreReadinessNeedsOneReachableTier(t *testing.T) {
 		}
 	})
 
+	t.Run("a tier that is up but refuses reads does not count", func(t *testing.T) {
+		t.Parallel()
+
+		r := newRig(t)
+		r.tierDown("")
+		r.replaceTier(testColdBackend, func(c *Tier) { c.Store = unreadableStore{c.Store} })
+
+		if err := check(r, time.Minute); !errors.Is(err, errBackendDown) {
+			t.Errorf("check = %v, want the outage", err)
+		}
+	})
+
 	t.Run("a tier that cannot be probed proves nothing", func(t *testing.T) {
 		t.Parallel()
 
@@ -287,4 +329,50 @@ func TestStoreReadinessNeedsOneReachableTier(t *testing.T) {
 			t.Errorf("check = %v, want the primary store's outage", err)
 		}
 	})
+}
+
+// A probe that ignores its context neither outlives the caller's deadline nor
+// is started again while it still runs.
+func TestStoreReadinessWithStuckProbe(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	probes, release := &atomic.Int32{}, make(chan struct{})
+
+	r.tierDown("")
+	r.replaceTier(testColdBackend, func(c *Tier) { c.Store = stuckStore{c.Store, probes, release} })
+
+	ready := r.store.Readiness()
+	check := func(timeout time.Duration) error {
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		defer cancel()
+
+		done := make(chan error, 1)
+		go func() { done <- storage.CheckHealth(ctx, ready) }()
+
+		select {
+		case err := <-done:
+			return err
+		case <-time.After(10 * time.Second):
+			t.Fatal("the check outlived its deadline")
+
+			return nil
+		}
+	}
+
+	for range 3 {
+		if err := check(50 * time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("check = %v, want the deadline", err)
+		}
+	}
+
+	if n := probes.Load(); n != 1 {
+		t.Errorf("%d probes were started, want 1", n)
+	}
+
+	close(release)
+
+	if err := check(time.Minute); err != nil {
+		t.Errorf("not ready after the backend recovered: %v", err)
+	}
 }

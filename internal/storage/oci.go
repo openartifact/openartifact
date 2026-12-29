@@ -24,6 +24,7 @@ package storage
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"io"
@@ -471,6 +472,15 @@ func (o *OCIBlobStore) HealthCheck(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// CheckRead verifies that the configured repository can be read. HealthCheck also
+// accepts a 401, which only shows that the registry is up: this asks for a blob
+// that does not exist, and an answer other than "not found" is a failure.
+func (o *OCIBlobStore) CheckRead(ctx context.Context) error {
+	_, err := o.Exists(ctx, strings.Repeat("0", sha256.Size*2))
+
+	return err
 }
 
 var (

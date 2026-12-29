@@ -798,13 +798,54 @@ func (s *Store) HealthCheck(ctx context.Context) error {
 // tier that can be probed answers, because the blobs on that tier can be served.
 // Taking every server replica out of rotation for an outage of the primary store
 // would make those blobs unreachable too. HealthCheck still reports the outage.
-func (s *Store) Readiness() storage.BlobStore { return readiness{s} }
+func (s *Store) Readiness() storage.BlobStore {
+	return &readiness{Store: s, slots: map[string]chan struct{}{}}
+}
 
-type readiness struct{ *Store }
+type readiness struct {
+	*Store
+
+	mu sync.Mutex
+	// slots holds one probe slot per backend. A probe that ignores its context
+	// (a stalled mount) keeps its slot, so later calls do not pile up on it.
+	slots map[string]chan struct{}
+}
+
+// readChecker is implemented by stores whose health check also accepts a
+// backend that is reachable but refuses reads.
+type readChecker interface {
+	CheckRead(ctx context.Context) error
+}
+
+// readProbe returns the check that shows t can serve blobs, nil when it has none.
+func readProbe(t *Tier) func(ctx context.Context) error {
+	switch st := t.Store.(type) {
+	case readChecker:
+		return st.CheckRead
+	case storage.HealthChecker:
+		return st.HealthCheck
+	default:
+		return nil
+	}
+}
+
+func (r *readiness) slot(backendID string) chan struct{} {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	slot, ok := r.slots[backendID]
+	if !ok {
+		slot = make(chan struct{}, 1)
+		r.slots[backendID] = slot
+	}
+
+	return slot
+}
 
 // HealthCheck probes the tiers at the same time, so one that hangs does not use
-// up the time of the others, and returns with the first that answers.
-func (r readiness) HealthCheck(ctx context.Context) error {
+// up the time of the others, and returns with the first that answers, or when
+// ctx ends.
+func (r *readiness) HealthCheck(ctx context.Context) error {
 	snap := r.reg.Snapshot()
 	if !snap.HasCold() {
 		return storage.CheckHealth(ctx, snap.Primary().Store)
@@ -817,15 +858,15 @@ func (r readiness) HealthCheck(ctx context.Context) error {
 	probes := 0
 
 	for _, t := range snap.Tiers {
-		hc, ok := t.Store.(storage.HealthChecker)
-		if !ok {
+		probe := readProbe(t)
+		if probe == nil {
 			continue
 		}
 
 		probes++
 
 		go func() {
-			if err := hc.HealthCheck(ctx); err != nil {
+			if err := inSlot(ctx, r.slot(t.BackendID), probe); err != nil {
 				results <- fmt.Errorf("tier %s: %w", t.Name, err)
 
 				return
@@ -838,13 +879,30 @@ func (r readiness) HealthCheck(ctx context.Context) error {
 	var errs []error
 
 	for range probes {
-		err := <-results
-		if err == nil {
-			return nil
-		}
+		select {
+		case err := <-results:
+			if err == nil {
+				return nil
+			}
 
-		errs = append(errs, err)
+			errs = append(errs, err)
+		case <-ctx.Done():
+			return errors.Join(append(errs, fmt.Errorf("probe storage tiers: %w", ctx.Err()))...)
+		}
 	}
 
 	return errors.Join(errs...)
+}
+
+// inSlot runs probe once slot is free, and gives up waiting for it when ctx ends.
+func inSlot(ctx context.Context, slot chan struct{}, probe func(ctx context.Context) error) error {
+	select {
+	case slot <- struct{}{}:
+	case <-ctx.Done():
+		return fmt.Errorf("previous probe still running: %w", ctx.Err())
+	}
+
+	defer func() { <-slot }()
+
+	return probe(ctx)
 }

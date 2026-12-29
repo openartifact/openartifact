@@ -573,6 +573,30 @@ func TestOCIPresignIsUnsupported(t *testing.T) {
 	}
 }
 
+// A registry that is up but refuses the credentials cannot serve blobs.
+func TestOCICheckRead(t *testing.T) {
+	t.Parallel()
+
+	reg := newOCIRegistry(t)
+	store := newOCIStore(t, reg, nil)
+
+	if err := store.CheckRead(context.Background()); err != nil {
+		t.Fatalf("readable registry: %v", err)
+	}
+
+	reg.mu.Lock()
+	reg.user, reg.pass = "someone", "else"
+	reg.mu.Unlock()
+
+	if err := store.HealthCheck(context.Background()); err != nil {
+		t.Fatalf("HealthCheck = %v, want reachable", err)
+	}
+
+	if err := store.CheckRead(context.Background()); err == nil {
+		t.Fatal("CheckRead accepted a registry that refuses the credentials")
+	}
+}
+
 func TestOCIHealthCheck(t *testing.T) {
 	t.Parallel()
 
