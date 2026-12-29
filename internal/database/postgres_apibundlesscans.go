@@ -21,6 +21,9 @@ var (
 
 	// ErrBundleNotDraft is returned when a bundle mutation requires the draft state.
 	ErrBundleNotDraft = errors.New("release bundle is not in draft state")
+	// ErrBundleItemNotStored means the source repository no longer holds a docker
+	// item's manifest.
+	ErrBundleItemNotStored = errors.New("artifact is no longer stored in the source repository")
 
 	// ErrBundleNotFound is returned when a release bundle does not exist.
 	ErrBundleNotFound = errors.New("release bundle not found")

@@ -469,12 +469,8 @@ func (p *DockerStore) CreateDockerManifest(ctx context.Context, m *models.Docker
 
 	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
 
-	if _, err := tx.Exec(
-		ctx,
-		`SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))`,
-		dockerRepoLockKey(m.RepositoryID),
-	); err != nil {
-		return fmt.Errorf("lock docker repository: %w", err)
+	if err := lockDockerRepoShared(ctx, tx, m.RepositoryID); err != nil {
+		return err
 	}
 
 	q := p.q.WithTx(tx)
@@ -663,7 +659,20 @@ func (p *DockerStore) DeleteDockerManifest(ctx context.Context, repoID, image, d
 // Docker tag methods
 
 func (p *DockerStore) UpsertDockerTag(ctx context.Context, tag *models.DockerTag) error {
-	row, err := p.q.UpsertDockerTag(ctx, dbsqlc.UpsertDockerTagParams{
+	// The shared docker lock keeps a tag from appearing between registry GC
+	// judging its manifest and deleting it.
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin docker tag tx: %w", err)
+	}
+
+	defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+	if err := lockDockerRepoShared(ctx, tx, tag.RepositoryID); err != nil {
+		return err
+	}
+
+	row, err := p.q.WithTx(tx).UpsertDockerTag(ctx, dbsqlc.UpsertDockerTagParams{
 		RepositoryID:   tag.RepositoryID,
 		Image:          tag.Image,
 		Name:           tag.Name,
@@ -672,6 +681,10 @@ func (p *DockerStore) UpsertDockerTag(ctx context.Context, tag *models.DockerTag
 	})
 	if err != nil {
 		return fmt.Errorf("failed to upsert docker tag: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit docker tag: %w", err)
 	}
 
 	tag.ID = row.ID

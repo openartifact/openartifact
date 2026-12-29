@@ -37,9 +37,9 @@ const (
 // from the trash never yields a dangling reference.
 //
 // Mutations take the repository's exclusive docker lock for the length of one
-// transaction. CreateDockerManifest takes the same lock shared, so a push
-// either completes before a GC transaction starts (and its references are then
-// visible to it) or starts after it ends.
+// transaction. Manifest and tag writes and the release bundle items that pin a
+// manifest take the same lock shared, so each either completes before a GC
+// transaction starts (and is then visible to it) or starts after it ends.
 type DockerGCStore interface {
 	// ListUnindexedDockerManifests returns up to limit manifests of the
 	// repository whose references have not been recorded yet, leaving out the
@@ -97,6 +97,16 @@ var _ DockerGCStore = (*PostgresDB)(nil)
 // dockerRepoLockKey is the advisory-lock key serialising registry GC
 // mutations of one repository against manifest pushes.
 func dockerRepoLockKey(repoID string) string { return "docker-repo:" + repoID }
+
+// lockDockerRepoShared holds the repository's docker lock shared until tx ends,
+// as writers that registry GC must not overlap do.
+func lockDockerRepoShared(ctx context.Context, tx pgx.Tx, repoID string) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock_shared(hashtextextended($1, 0))`, dockerRepoLockKey(repoID)); err != nil {
+		return fmt.Errorf("lock docker repository: %w", err)
+	}
+
+	return nil
+}
 
 // beginDockerGCTx starts a transaction holding the repository's exclusive
 // docker lock until it ends.
