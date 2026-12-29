@@ -1022,6 +1022,103 @@ func TestSecurityFindings_HideGoneArtifacts(t *testing.T) {
 	}
 }
 
+// RepoSecurityCounts has the rule of artifact_ref_is_live written out as joins.
+// Both must agree on every kind of artifact path.
+func TestRepoSecurityCountsMatchArtifactRefIsLive(t *testing.T) {
+	f := newSecurityFixture(t)
+	image := seedRepo(t, f.db, "docker-paths", "docker")
+	other := seedRepo(t, f.db, "docker-other", "docker")
+	hosted := f.repoB
+	digest := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+
+	blob := mustScan[string](t, f.db,
+		`INSERT INTO blobs (sha256, size_bytes, blob_key) VALUES (repeat('c', 64), 3, repeat('c', 64)) RETURNING id`)
+	pkg := mustScan[string](t, f.db,
+		`INSERT INTO packages (repository_id, format, name, name_key) VALUES ($1, 'pypi', 'paths', 'paths') RETURNING id`, hosted)
+	version := mustScan[string](t, f.db, `INSERT INTO package_versions (package_id, repository_id, version, version_key)
+		VALUES ($1, $2, '1.0', '1.0') RETURNING id`, pkg, hosted)
+	file := func(name string, deleted bool) string {
+		return mustScan[string](t, f.db, `INSERT INTO package_files (version_id, repository_id, path, filename, blob_id, deleted_at)
+			VALUES ($1, $2, $3, $3, $4, CASE WHEN $5 THEN now() END) RETURNING id`, version, hosted, name, blob, deleted)
+	}
+	tag := func(repo, name, d string, deleted bool) string {
+		return mustScan[string](t, f.db, `INSERT INTO docker_tags (repository_id, image, name, manifest_digest, deleted_at)
+			VALUES ($1, 'app', $2, $3, CASE WHEN $4 THEN now() END) RETURNING id`, repo, name, d, deleted)
+	}
+	manifest := func(repo, img, d string, deleted bool) {
+		mustExec(t, f.db, `INSERT INTO docker_manifests (repository_id, image, digest, media_type, blob_id, deleted_at)
+			VALUES ($1, $2, $3, 'application/vnd.oci.image.manifest.v1+json', $4, CASE WHEN $5 THEN now() END)`, repo, img, d, blob, deleted)
+	}
+
+	liveFile, trashedFile := file("live.whl", false), file("trashed.whl", true)
+	cached := mustScan[string](t, f.db, `INSERT INTO proxy_cache_entries (repository_id, cache_key, status_code, expires_at)
+		VALUES ($1, 'cached.whl', 200, now()) RETURNING id`, hosted)
+	liveTag, retiredTag := tag(image, "v1", digest("1"), false), tag(image, "v0", digest("2"), true)
+	foreignTag := tag(other, "v1", digest("3"), false)
+
+	// A digest with a live tag and two live manifests still counts once.
+	manifest(image, "app", digest("1"), false)
+	manifest(image, "app2", digest("1"), false)
+	manifest(image, "app", digest("4"), false)
+	manifest(image, "app", digest("5"), true)
+
+	const goneRow = "00000000-0000-4000-8000-0000000000aa"
+
+	paths := map[string][]string{
+		hosted: {
+			liveFile, strings.ToUpper(liveFile), trashedFile, cached, liveTag, goneRow, "paths@1.0", "sha256:short",
+			digest("1"), digest("9"), digest("A"),
+		},
+		image: {
+			liveTag, retiredTag, foreignTag, liveFile, goneRow, "app:v1", digest("1"), digest("2"), digest("3"), digest("4"),
+			digest("5"), digest("9"), digest("A"),
+		},
+	}
+
+	high := 1
+
+	for _, repo := range []string{hosted, image} {
+		for i, path := range paths[repo] {
+			// A power of two each, so the sum tells which artifacts were counted.
+			job := seedScanJob(t, f.db, repo, path, "vuln", "osv", "completed", f.now.Add(time.Duration(i)*time.Minute))
+			seedVulnResult(t, f.db, job, `[]`, 0, high, 0, 0, false)
+
+			high *= 2
+		}
+	}
+
+	repos := []string{f.repoA, hosted, image, other}
+
+	rows, err := f.pg.q.RepoSecurityCounts(t.Context(), repos)
+	if err != nil || len(rows) != len(repos) {
+		t.Fatalf("RepoSecurityCounts = %d rows, %v, want %d", len(rows), err, len(repos))
+	}
+
+	for _, row := range rows {
+		var (
+			wantHigh    int64
+			wantScanned *time.Time
+		)
+
+		if err := f.db.QueryRowContext(t.Context(), `SELECT COALESCE(sum(vr.high_count), 0), max(sj.completed_at) FILTER (WHERE sj.status = 'completed')
+			FROM artifact_refs ref JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id AND sj.scan_type IN ('vuln', 'secret', 'license')
+			LEFT JOIN vuln_results vr ON vr.scan_job_id = sj.id AND sj.is_latest
+			WHERE ref.repository_id = $1 AND artifact_ref_is_live(ref.repository_id, ref.artifact_path)`, row.RepositoryID,
+		).
+			Scan(&wantHigh, &wantScanned); err != nil {
+			t.Fatal(err)
+		}
+
+		if row.High != wantHigh {
+			t.Errorf("repository %s: high = %b, want %b", row.RepositoryID, row.High, wantHigh)
+		}
+
+		if got := row.ScannedAt; (got == nil) != (wantScanned == nil) || got != nil && !got.Equal(*wantScanned) {
+			t.Errorf("repository %s: scanned at %v, want %v", row.RepositoryID, got, wantScanned)
+		}
+	}
+}
+
 // seedExploitFindings adds a low-severity result whose vulnerability is in the
 // KEV catalog and a medium one with an EPSS score above the threshold, newer
 // than the fixture's results.

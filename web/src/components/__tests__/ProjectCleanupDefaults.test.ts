@@ -17,7 +17,7 @@ const POLICIES = [
 
 let spy: Mock<typeof fetch>
 
-function mountTab(canEdit: boolean, policies: unknown[] = POLICIES) {
+function mountTab(canEdit: boolean, policies: object[] = POLICIES) {
   spy = spyOn(globalThis, 'fetch').mockImplementation(async (_u, init) => {
     if (init?.method === 'POST') return json(POLICIES[0], 201)
     return json({ policies })
@@ -53,6 +53,13 @@ describe('ProjectCleanupDefaults', () => {
     const row = wrapper.get('[data-testid="cleanup-row"]')
     expect(row.text()).toContain('Removed: 2')
     expect(row.get('[data-testid="cleanup-run-error"]').text()).toContain('1 of 3')
+  })
+
+  it('shows both rules of a policy that combines a count with an age', async () => {
+    const wrapper = mountTab(false, [{ ...POLICIES[0], keep_since_days: 1000 }])
+    await flushPromises()
+    const rule = wrapper.find('[data-testid="cleanup-row"]').text().replace(/\s+/g, ' ')
+    expect(rule).toContain('Keep last 5 · Keep 1,000 days')
   })
 
   it('lets an owner create a default policy', async () => {

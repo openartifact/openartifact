@@ -75,6 +75,7 @@ How a scan runs:
 - The scan runs in the background with a 120 s limit.
 - At most 4 scans run at a time per server. More requests get `429 too_many_scans` with `Retry-After: 10`.
 - A result has `vulnerabilities` (id, summary, severity, CVSS, fixed-in version, references, published date), the counts `vuln_count`, `critical_count`, `high_count`, `medium_count` and `low_count`, the `scanner` that ran, and `failed_scanners`.
+- A known-malicious package (an OSV `MAL-…` advisory, by id or alias) is `CRITICAL`: these advisories carry no severity of their own. After an upgrade, the first [OSV mirror](osv-mirror.md) pass rates the stored `osv` findings of your packages again. Other stored results (without the mirror, or from `trivy`, `grype` or an import) keep their severity until you scan or import them again.
 - When several scanners ran, `scanner` lists them sorted and comma-joined, for example `osv,trivy`.
 
 ### Ecosystems and scanners

@@ -106,6 +106,7 @@
   "cleanup.perPackage": "versiones por paquete",
   "cleanup.retention": "Período de retención",
   "cleanup.days": "días",
+  "cleanup.alsoKeepDays": "Conservar también si se creó en los últimos",
   "cleanup.type.downloaded": "Conservar descargadas",
   "cleanup.type.downloadedDesc": "Eliminar las versiones que nadie descargó en N días.",
   "cleanup.downloadDays": "Descargada en los últimos",

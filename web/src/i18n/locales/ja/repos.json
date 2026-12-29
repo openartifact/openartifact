@@ -104,6 +104,7 @@
   "cleanup.perPackage": "パッケージごとのバージョン数",
   "cleanup.retention": "保持期間",
   "cleanup.days": "日",
+  "cleanup.alsoKeepDays": "次の期間内に作成された場合も保持",
   "cleanup.type.downloaded": "ダウンロード済みを保持",
   "cleanup.type.downloadedDesc": "N 日間ダウンロードされていないバージョンを削除します。",
   "cleanup.downloadDays": "次の期間内にダウンロード",

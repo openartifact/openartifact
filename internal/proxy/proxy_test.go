@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -591,7 +592,7 @@ type missingBlobStore struct {
 
 func (s *missingBlobStore) Get(ctx context.Context, id string) (io.ReadCloser, error) {
 	if s.missing.Load() {
-		return nil, errors.New("blob missing")
+		return nil, fmt.Errorf("%w: %s", storage.ErrBlobNotFound, id)
 	}
 
 	return s.BlobStore.Get(ctx, id)

@@ -110,6 +110,7 @@
   "cleanup.perPackage": "версій на пакет",
   "cleanup.retention": "Строк зберігання",
   "cleanup.days": "днів",
+  "cleanup.alsoKeepDays": "Також зберігати, якщо створено протягом",
   "cleanup.type.downloaded": "Зберігати завантажувані",
   "cleanup.type.downloadedDesc": "Видаляти версії, які ніхто не завантажував N днів.",
   "cleanup.downloadDays": "Завантажено протягом",

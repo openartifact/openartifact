@@ -215,13 +215,39 @@ func (q *Queries) RepoCatalogStats(ctx context.Context, repoIds []string) ([]Rep
 
 const repoSecurityCounts = `-- name: RepoSecurityCounts :many
 
-WITH latest AS (
-    SELECT ref.repository_id, sj.id AS job_id, sj.scan_type
+WITH refs AS MATERIALIZED (
+    SELECT ref.id, ref.repository_id, ref.artifact_path,
+           CASE WHEN ref.artifact_path ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'
+                THEN ref.artifact_path::uuid END AS row_id,
+           ref.artifact_path ~ '^sha256:[0-9a-f]{64}$' AS is_digest
     FROM artifact_refs ref
-    JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id AND sj.is_latest
     WHERE ref.repository_id = ANY($1::uuid[])
-      AND sj.scan_type IN ('vuln', 'secret', 'license')
-      AND artifact_ref_is_live(ref.repository_id, ref.artifact_path)
+), digests AS (
+    SELECT t.repository_id, t.manifest_digest AS digest
+    FROM docker_tags t
+    WHERE t.repository_id = ANY($1::uuid[]) AND t.deleted_at IS NULL
+    UNION
+    SELECT m.repository_id, m.digest
+    FROM docker_manifests m
+    WHERE m.repository_id = ANY($1::uuid[]) AND m.deleted_at IS NULL
+), live AS MATERIALIZED (
+    SELECT ref.id, ref.repository_id
+    FROM refs ref
+    JOIN repositories repo ON repo.id = ref.repository_id
+    LEFT JOIN package_files f ON f.id = ref.row_id AND f.repository_id = ref.repository_id AND f.deleted_at IS NULL
+    LEFT JOIN docker_tags t ON t.id = ref.row_id AND t.repository_id = ref.repository_id AND t.deleted_at IS NULL
+    LEFT JOIN proxy_cache_entries c ON c.id = ref.row_id AND c.repository_id = ref.repository_id
+    LEFT JOIN digests d ON d.repository_id = ref.repository_id AND d.digest = ref.artifact_path
+    WHERE CASE
+        WHEN ref.row_id IS NOT NULL THEN f.id IS NOT NULL OR t.id IS NOT NULL OR c.id IS NOT NULL
+        WHEN ref.is_digest THEN d.digest IS NOT NULL OR repo.format <> 'docker'
+        ELSE true
+    END
+), latest AS (
+    SELECT live.repository_id, sj.id AS job_id, sj.scan_type
+    FROM live
+    JOIN scan_jobs sj ON sj.artifact_ref_id = live.id AND sj.is_latest
+    WHERE sj.scan_type IN ('vuln', 'secret', 'license')
 ), vuln_agg AS (
     SELECT l.repository_id,
            SUM(vr.critical_count)::bigint AS critical, SUM(vr.high_count)::bigint AS high,
@@ -247,15 +273,13 @@ WITH latest AS (
     WHERE l.scan_type = 'license'
     GROUP BY l.repository_id
 ), scanned AS (
-    SELECT ref.repository_id, MAX(sj.completed_at)::timestamptz AS scanned_at
-    FROM artifact_refs ref
-    JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
-    WHERE ref.repository_id = ANY($1::uuid[])
-      AND sj.scan_type IN ('vuln', 'secret', 'license')
+    SELECT live.repository_id, MAX(sj.completed_at)::timestamptz AS scanned_at
+    FROM live
+    JOIN scan_jobs sj ON sj.artifact_ref_id = live.id
+    WHERE sj.scan_type IN ('vuln', 'secret', 'license')
       AND sj.status IN ('completed', 'partial')
       AND sj.completed_at IS NOT NULL
-      AND artifact_ref_is_live(ref.repository_id, ref.artifact_path)
-    GROUP BY ref.repository_id
+    GROUP BY live.repository_id
 )
 SELECT r.id::uuid AS repository_id,
        COALESCE(v.critical, 0)::bigint AS critical,
@@ -302,8 +326,12 @@ type RepoSecurityCountsRow struct {
 // One row per requested repository (all zero for one never scanned): the scan
 // figures the repo stats worker stores in repo_stats. The list endpoint never
 // runs it. Only the latest job of each type counts (scan_jobs.is_latest), and
-// only of an artifact that is not trashed, purged or garbage-collected
-// (artifact_ref_is_live); the scan rows stay for audit.
+// only of an artifact that is not trashed, purged or garbage-collected; the scan
+// rows stay for audit.
+//
+// live has the rule of artifact_ref_is_live as joins: PostgreSQL runs that
+// function as a query of its own for every artifact, which took most of the time
+// here. Change the two together.
 func (q *Queries) RepoSecurityCounts(ctx context.Context, repoIds []string) ([]RepoSecurityCountsRow, error) {
 	rows, err := q.db.Query(ctx, repoSecurityCounts, repoIds)
 	if err != nil {

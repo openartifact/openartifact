@@ -7,6 +7,7 @@ package proxy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -32,7 +33,7 @@ type flakyGetStore struct {
 
 func (s *flakyGetStore) Get(ctx context.Context, id string) (io.ReadCloser, error) {
 	if s.failures.Add(-1) >= 0 {
-		return nil, errors.New("blob gone")
+		return nil, fmt.Errorf("%w: blob gone", storage.ErrBlobNotFound)
 	}
 
 	return s.BlobStore.Get(ctx, id)
