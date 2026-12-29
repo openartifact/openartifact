@@ -8,6 +8,7 @@ package docker
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -15,6 +16,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -48,7 +50,7 @@ func newAttachLockDB(t *testing.T, maxOpenConns int) *database.PostgresDB {
 
 	t.Cleanup(func() { _ = admin.Close() })
 
-	dbName := fmt.Sprintf("oa_attachlock_%d", time.Now().UnixNano())
+	dbName := "oa_attachlock_" + strings.ToLower(rand.Text())
 	if _, err := admin.ExecContext(t.Context(), `CREATE DATABASE `+dbName); err != nil {
 		t.Fatalf("create database: %v", err)
 	}

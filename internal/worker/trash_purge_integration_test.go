@@ -9,6 +9,7 @@ package worker
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -16,6 +17,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -52,7 +54,7 @@ func newTrashPurgeTestDB(t *testing.T) *database.PostgresDB {
 
 	t.Cleanup(func() { _ = admin.Close() })
 
-	dbName := fmt.Sprintf("oa_trashpurge_%d", time.Now().UnixNano())
+	dbName := "oa_trashpurge_" + strings.ToLower(rand.Text())
 
 	if _, err := admin.ExecContext(context.Background(), `CREATE DATABASE `+dbName); err != nil {
 		t.Fatalf("create database: %v", err)

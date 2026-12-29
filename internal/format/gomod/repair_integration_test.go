@@ -9,10 +9,10 @@ package gomod
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"fmt"
 	"net/http"
 	"net/url"
 	"os"
@@ -49,7 +49,7 @@ func newRepairTestDB(t *testing.T) *database.PostgresDB {
 
 	t.Cleanup(func() { _ = admin.Close() })
 
-	dbName := fmt.Sprintf("oa_gomodrepair_%d", time.Now().UnixNano())
+	dbName := "oa_gomodrepair_" + strings.ToLower(rand.Text())
 	if _, err := admin.ExecContext(context.Background(), `CREATE DATABASE `+dbName); err != nil {
 		t.Fatalf("create database: %v", err)
 	}
