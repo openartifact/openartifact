@@ -94,6 +94,22 @@ func restoreDockerRow(ctx context.Context, tx *sql.Tx, spec *dockerSpec, id stri
 			         AND l.name = dt.name AND l.deleted_at IS NULL)`, id); err != nil {
 			return fmt.Errorf("restore %s companions: %w", spec.kind, err)
 		}
+
+		// A layer that another image shares can lose its link to this image while
+		// the manifest is in the trash (DeleteDockerBlobFromImage). A blob without
+		// any link is visible to every image and must stay that way.
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO docker_blob_images (repository_id, image, digest)
+			 SELECT b.repository_id, m.image, b.digest
+			 FROM docker_manifests m
+			 JOIN docker_manifest_refs r ON r.manifest_id = m.id AND r.kind = 'blob'
+			 JOIN docker_blobs b ON b.repository_id = m.repository_id AND b.digest = r.digest
+			 WHERE m.id = $1::uuid
+			   AND EXISTS (SELECT 1 FROM docker_blob_images i
+			       WHERE i.repository_id = b.repository_id AND i.digest = b.digest)
+			 ON CONFLICT DO NOTHING`, id); err != nil {
+			return fmt.Errorf("restore %s blob links: %w", spec.kind, err)
+		}
 	}
 
 	//nolint:gosec // G202: the table is a constant of the docker spec; the id is a bound argument

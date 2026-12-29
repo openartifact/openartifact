@@ -9,6 +9,7 @@ package database
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -65,5 +66,57 @@ func TestTrashDockerTagRestoreNeedsLiveManifest(t *testing.T) {
 
 	if _, err := pg.RestoreTrash(ctx, models.TrashKindDockerTag, tagID); err != nil {
 		t.Fatalf("restore tag with live manifest = %v", err)
+	}
+}
+
+// A layer shared with another image can be deleted from an image whose manifest
+// is in the trash. Restoring the manifest gives the image its layer back.
+func TestRestoreDockerManifestRelinksBlobs(t *testing.T) {
+	const imageA, imageB = "team-a/app", "team-b/app"
+
+	pg := newQuotaTestDB(t, 8)
+	pg.SetTrashRetentionDays(7)
+
+	ctx := context.Background()
+	s := newQuotaSeeder(t, pg, "trash-dlayer", "docker")
+	shared := "sha256:" + strings.Repeat("aa", 32)
+	unlinked := "sha256:" + strings.Repeat("bb", 32)
+
+	pushDockerBlob(t, pg, s.repo, shared, imageA)
+	linkDockerBlob(t, pg, s.repo, shared, imageB)
+	pushDockerBlob(t, pg, s.repo, unlinked, imageA)
+	pushDockerManifest(t, pg, s.repo, imageA, "sha256:"+strings.Repeat("11", 32), shared)
+	pushDockerManifest(t, pg, s.repo, imageA, "sha256:"+strings.Repeat("22", 32), unlinked)
+	deleteDockerBlobLinks(t, pg, s.repo, unlinked) // predates docker_blob_images
+
+	ids := []string{
+		s.queryID(`SELECT id FROM docker_manifests WHERE repository_id = $1 ORDER BY digest LIMIT 1`, s.repo),
+		s.queryID(`SELECT id FROM docker_manifests WHERE repository_id = $1 ORDER BY digest DESC LIMIT 1`, s.repo),
+	}
+	if soft, err := pg.TrashRows(ctx, s.repo, models.TrashKindDockerManifest, ids, "bob"); err != nil || !soft {
+		t.Fatalf("TrashRows = %v, %v", soft, err)
+	}
+
+	if got, err := pg.DeleteDockerBlobFromImage(ctx, s.repo, imageA, shared); err != nil || got != DockerBlobUnlinked {
+		t.Fatalf("DeleteDockerBlobFromImage = %d, %v; want %d", got, err, DockerBlobUnlinked)
+	}
+
+	for _, id := range ids {
+		if _, err := pg.RestoreTrash(ctx, models.TrashKindDockerManifest, id); err != nil {
+			t.Fatalf("RestoreTrash: %v", err)
+		}
+	}
+
+	for _, tt := range []struct{ name, image, digest string }{
+		{"shared layer in the restored image", imageA, shared},
+		{"shared layer in the other image", imageB, shared},
+		{"layer without links in the restored image", imageA, unlinked},
+		{"layer without links in the other image", imageB, unlinked},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if ok, err := pg.DockerBlobVisible(ctx, s.repo, tt.image, tt.digest); err != nil || !ok {
+				t.Errorf("visible = %v, %v; want true", ok, err)
+			}
+		})
 	}
 }
