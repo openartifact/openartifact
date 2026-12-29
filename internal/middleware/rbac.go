@@ -152,7 +152,7 @@ func RBACMiddleware(cfg RBACConfig, db RBACMiddlewareStore, evaluator *auth.Eval
 
 			principal, credential, err := resolvePrincipal(ctx, r, cfg, db, log)
 			if err != nil {
-				writeAuthUnavailable(w, r, log, "token validation error", err)
+				serveUndecided(w, r, next, cfg, log, credential, err)
 
 				return
 			}
@@ -304,6 +304,28 @@ func writeAuthUnavailable(w http.ResponseWriter, r *http.Request, log *logger.Lo
 func namesNoRepository(r *http.Request, scope routeScope) bool {
 	return scope.repoName == "" && !isDockerRootless(r) &&
 		(strings.HasPrefix(r.URL.Path, "/repos/") || strings.HasPrefix(r.URL.Path, "/v2/"))
+}
+
+// serveUndecided answers a request whose credential could not be looked up (err):
+// 503, except for the assets and page loads of the UI. They need no principal,
+// and refusing them to a browser with a session would take the UI away.
+func serveUndecided(
+	w http.ResponseWriter,
+	r *http.Request,
+	next http.Handler,
+	cfg RBACConfig,
+	log *logger.Logger,
+	credential string,
+	err error,
+) {
+	if credential == auth.CredentialSession {
+		anonymous := r.WithContext(WithPrincipal(r.Context(), anonymousPrincipal()))
+		if serveStaticOrSPA(w, anonymous, next, cfg) {
+			return
+		}
+	}
+
+	writeAuthUnavailable(w, r, log, "credential validation error", err)
 }
 
 // serveStaticOrSPA serves static assets and SPA page loads without
@@ -701,8 +723,9 @@ type resolvePrincipalStore interface {
 // deprecated legacy API key. It returns the principal and the credential kind
 // (also stored in principal.Credential so CSRF can tell ambient cookie auth
 // from explicit header auth). The error is an infrastructure failure of the
-// token lookup (never "token not found", which falls through to the next
-// credential and finally to anonymous); the caller answers it with 503.
+// session or token lookup (never "not found", which falls through to the next
+// credential and finally to anonymous); the caller answers it with 503. It
+// comes with the credential kind when that credential was the session.
 func resolvePrincipal(
 	ctx context.Context,
 	r *http.Request,
@@ -713,8 +736,8 @@ func resolvePrincipal(
 	// The token service takes only the credentials a client sends to it; the
 	// ambient session cookie is none of them.
 	if r.URL.Path != RegistryTokenPath {
-		if p := sessionPrincipal(ctx, r, db, log); p != nil {
-			return p, auth.CredentialSession, nil
+		if p, err := sessionPrincipal(ctx, r, db, log); err != nil || p != nil {
+			return p, auth.CredentialSession, err
 		}
 	}
 
@@ -750,7 +773,11 @@ func resolvePrincipal(
 		}
 	}
 
-	return &auth.Principal{IsAnonymous: true, Credential: auth.CredentialNone}, auth.CredentialNone, nil
+	return anonymousPrincipal(), auth.CredentialNone, nil
+}
+
+func anonymousPrincipal() *auth.Principal {
+	return &auth.Principal{IsAnonymous: true, Credential: auth.CredentialNone}
 }
 
 func logLegacyKeyUse(log *logger.Logger, r *http.Request) {
@@ -815,22 +842,33 @@ type sessionPrincipalStore interface {
 	UpdateSessionLastSeen(ctx context.Context, sessionID string, expiresAt time.Time) error
 }
 
-func sessionPrincipal(ctx context.Context, r *http.Request, db sessionPrincipalStore, log *logger.Logger) *auth.Principal {
+// sessionPrincipal resolves the session cookie. It returns (nil, nil) without a
+// valid session, and a non-nil error only when a lookup failed: the session may
+// be fine, so the caller must not treat the request as anonymous.
+func sessionPrincipal(ctx context.Context, r *http.Request, db sessionPrincipalStore, log *logger.Logger) (*auth.Principal, error) {
 	cookie, err := r.Cookie(auth.SessionCookieName)
 	if err != nil || cookie.Value == "" {
-		return nil
+		return nil, nil //nolint:nilnil,nilerr // no session cookie
 	}
 
 	session, err := auth.ValidateSession(ctx, db, cookie.Value)
-	if err != nil || session == nil {
-		return nil
+	if err != nil {
+		return nil, fmt.Errorf("validate session: %w", err)
+	}
+
+	if session == nil {
+		return nil, nil //nolint:nilnil // unknown or expired session
 	}
 
 	user, err := db.GetUserByID(ctx, session.UserID)
+	if err != nil {
+		return nil, fmt.Errorf("get session user: %w", err)
+	}
+
 	// Service accounts (project-token users and administrator-managed ones)
 	// have no session; never accept one.
-	if err != nil || user == nil || user.Disabled || !user.IsHuman() {
-		return nil
+	if user == nil || user.Disabled || !user.IsHuman() {
+		return nil, nil //nolint:nilnil // no longer a user who can sign in
 	}
 
 	p := principalForUser(ctx, db, log, principalUser{id: user.ID, username: user.Username, mustChangePassword: user.MustChangePassword})
@@ -842,7 +880,7 @@ func sessionPrincipal(ctx context.Context, r *http.Request, db sessionPrincipalS
 		log.Debugw("touch session error", "error", extErr, "session_id", session.ID)
 	}
 
-	return p
+	return p, nil
 }
 
 // tokenPrincipalStore is the part of the database tokenPrincipal needs.

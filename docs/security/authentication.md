@@ -52,6 +52,7 @@ curl -sS -c jar -X POST HOST/api/v1/auth/login \
 - Both are `Secure` over TLS, when `X-Forwarded-Proto: https` arrives from a trusted proxy, or when `BASE_URL` is `https://`. HSTS is sent only when `server.tlsEnabled` is set or `BASE_URL` is `https://`; the `X-Forwarded-Proto` header does not enable it.
 - The server stores only the SHA-256 of the 32-byte random session id.
 - Expiry is sliding: `auth.sessionDurationHours` / `SESSION_DURATION_HOURS` (default 24), extended at most once a minute. A session also ends 30 days after login regardless of activity. That limit is fixed.
+- When the database cannot be read, the server cannot tell whether a session or token is valid. It answers `503` with `Retry-After`, never `401`, and the session stays valid.
 - Disabling a user (`PATCH /api/v1/users/{id}` with `disabled: true`) keeps the account, revokes the user's sessions and rejects the user on every credential type.
 - `DELETE /api/v1/users/{id}` permanently removes the account with its tokens, sessions, memberships and SSO link. Use disable to keep it.
 
