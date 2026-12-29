@@ -46,6 +46,26 @@ describe('RepoCleanupTab dry run', () => {
   })
 })
 
+describe('RepoCleanupTab last run', () => {
+  it('shows what the last run removed and its error, and neither for a policy that never ran', async () => {
+    spy = spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      json({
+        policies: [
+          { id: 'c1', name: 'partial', enabled: true, keep_last_n: 1, created_at: '2026-01-01T00:00:00Z', last_run_at: '2026-01-02T00:00:00Z', last_run_deleted: 2, last_run_error: '1 of 3 selected rows could not be removed' },
+          { id: 'c2', name: 'new', enabled: true, keep_last_n: 1, created_at: '2026-01-01T00:00:00Z' },
+        ],
+      }),
+    )
+    const wrapper = mount(RepoCleanupTab, { props: { repoName: 'r' }, global: { plugins: [createPinia()] }, attachTo: document.body })
+    await flushPromises()
+    const [partial, fresh] = wrapper.findAll('tbody tr')
+    expect(partial.text()).toContain('Removed: 2')
+    expect(partial.get('[data-testid="cleanup-run-error"]').text()).toBe('1 of 3 selected rows could not be removed')
+    expect(fresh.text()).not.toContain('Removed')
+    expect(fresh.find('[data-testid="cleanup-run-error"]').exists()).toBe(false)
+  })
+})
+
 describe('RepoCleanupTab warning', () => {
   it('says that enabled policies delete on a schedule and point at the dry run and the trash', async () => {
     spy = spyOn(globalThis, 'fetch').mockImplementation(async () => json({ policies: [] }))

@@ -110,7 +110,7 @@ Point clients at `HOST/repos/PROXY/` as shown in [Client setup](#client-setup). 
 
 - **Packuments** are fetched from the upstream and cached with `cache_ttl_seconds`. They are served stale when the upstream is down, for up to `max_stale_seconds` past expiry (`Warning: 110`).
 - The abbreviated and the full packument are cached separately. Every `dist.tarball` is rewritten at serve time to the proxy. All other fields, including `dist.integrity` and `dist.shasum`, are untouched.
-- **Tarballs** are fetched from the URL the packument names for that file. A file no version lists is `404` and never fetched.
+- **Tarballs** are fetched from the URL the packument names for that file. When the cached packument does not list the file, it is fetched again first, at most once a minute per package unless a newer abbreviated packument was served. When that fails, the cached packument stays. A file no version lists is then `404` and never fetched.
 - A tarball is checked against `dist.integrity` (the strongest algorithm present) or else `dist.shasum`, then cached. A mismatch is `502` and nothing is stored.
 - A verified tarball is immutable. A version that advertises no digest is accepted but cached for the repository TTL only.
 - Upstream credentials go only to the configured upstream host, never to another host a packument points at.

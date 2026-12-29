@@ -120,3 +120,53 @@ func TestWorkerStartDrainsAndStops(t *testing.T) {
 
 	nilWorker.Stop() // a disabled journal leaves a nil worker in the stop list
 }
+
+// TestWorkerClearsLastError: the last error stays while a failed row waits for
+// its retry, also when a pass drains other rows, and goes away with the retry
+// that succeeds.
+func TestWorkerClearsLastError(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	db := newTestDB(t)
+	store := &flakyStore{BlobStore: newFSStore(t)}
+	j := newTestJournal(t, db, store)
+	w := NewWorker(j, testLog(t), time.Hour)
+
+	status := func() Status {
+		t.Helper()
+
+		if !w.RunPass(ctx) {
+			t.Fatal("pass did not run")
+		}
+
+		st, err := j.Status(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return st
+	}
+
+	store.failing.Store(true)
+	seedRaw(t, db, store.BlobStore, "raw1", "a.txt", []byte("hello"))
+
+	if st := status(); st.LastError == "" || st.LastErrorAt == nil {
+		t.Fatalf("after the failure: %+v, want the error recorded", st)
+	}
+
+	// Keep the failed rows in backoff for the next pass, however slow the test.
+	mustExec(t, db, `UPDATE recovery_dirty SET retry_at = now() + interval '1 hour'`)
+	store.failing.Store(false)
+	seedRaw(t, db, store.BlobStore, "raw2", "b.txt", []byte("world"))
+
+	if st := status(); st.RetryingRows == 0 || st.LastDrainAt == nil || st.LastError == "" || st.LastErrorAt == nil {
+		t.Fatalf("while a failed row is in backoff: %+v, want a completed drain and the error kept", st)
+	}
+
+	mustExec(t, db, `UPDATE recovery_dirty SET retry_at = now()`)
+
+	if st := status(); st.Backlog != 0 || st.LastError != "" || st.LastErrorAt != nil {
+		t.Fatalf("after the retry: %+v, want no backlog and no error", st)
+	}
+}

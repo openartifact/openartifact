@@ -91,7 +91,7 @@ func (h *AdminTokensHandler) handleCreate(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	issueToken(w, r, h.db, h.log, h.evaluator, targetUserID)
+	issueToken(w, r, h.db, h.log, h.evaluator, targetUserID, target.Username)
 }
 
 func (h *AdminTokensHandler) handleList(w http.ResponseWriter, r *http.Request) {
@@ -161,6 +161,8 @@ func (h *AdminTokensHandler) handleRevoke(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
 		return
 	}
+
+	auditToken(r, audit.ActionAuthTokenRevoked, token, h.ownerName(ctx, targetUserID), "revoked")
 
 	writeNoContent(w)
 }
@@ -364,7 +366,7 @@ func issueToken(
 	db issueTokenStore,
 	log *logger.Logger,
 	evaluator *auth.Evaluator,
-	ownerID string,
+	ownerID, ownerName string,
 ) {
 	p := currentPrincipal(r)
 	if p == nil || p.IsAnonymous {
@@ -409,6 +411,8 @@ func issueToken(
 		return
 	}
 
+	auditToken(r, audit.ActionAuthTokenCreated, record, ownerName, "created")
+
 	if p.UserID == nil || *p.UserID != ownerID {
 		auditAdmin(r, audit.ActionTokenCreatedForUser, "user", ownerID, "token "+record.Name+" created for user "+ownerID)
 	}
@@ -417,6 +421,27 @@ func issueToken(
 		TokenResponse: tokenToResponse(record),
 		Token:         tokenString,
 	})
+}
+
+// auditToken records what happened to a token with its name and owner, never
+// its secret.
+func auditToken(r *http.Request, action string, token *models.Token, owner, what string) {
+	logAdminAudit(r, adminAuditEvent{
+		action: action, resourceType: "token", resourceID: token.ID,
+		details: "token " + token.Name + " (" + token.Kind + ") of " + owner + " " + what,
+		subject: token.Name,
+	})
+}
+
+// ownerName is the username of a token's owner for the audit log, or the id
+// when the user cannot be read.
+func (h *AdminTokensHandler) ownerName(ctx context.Context, userID string) string {
+	user, err := h.db.GetUserByID(ctx, userID)
+	if err != nil || user == nil {
+		return userID
+	}
+
+	return user.Username
 }
 
 func tokenToResponse(t *models.Token) responses.TokenResponse {

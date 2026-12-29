@@ -155,6 +155,7 @@ A cached file is either immutable or mutable.
 
 - An **immutable** file is fetched once and never revalidated. It is served even when the upstream is down.
 - A **mutable** file is served for `cache_ttl_seconds`, then fetched again.
+- A cached file whose blob is missing from the storage is fetched again. If the storage cannot answer (a timeout or an outage), the request fails with `503` and `Retry-After`; the cached file is kept and served again once the storage is back.
 - An upstream `404` or `410` is cached for `negative_cache_ttl_seconds` and drops any cached copy of the file. It is never served stale. A raw proxy with [`retain_cached_files`](#retained-files) is the exception: it keeps its cached files.
 
 Which files are immutable depends on the format:

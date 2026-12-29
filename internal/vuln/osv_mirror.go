@@ -137,6 +137,7 @@ func findingFromAdvisory(adv *models.OSVAdvisory, fixed string) models.Vulnerabi
 	}
 
 	v.Severity, v.CVSS = parseSeverityFromOSV(severities, adv.DBSeverity)
+	rateMalicious(&v)
 
 	return v
 }

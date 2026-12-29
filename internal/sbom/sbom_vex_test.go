@@ -461,6 +461,38 @@ func TestVersionAtLeast(t *testing.T) {
 	}
 }
 
+// A scanner that lists one fix per release line names versions that are older
+// than an artifact of a newer line without fixing it.
+func TestFixedByAnyComparesWithinTheReleaseLine(t *testing.T) {
+	for _, c := range []struct {
+		format, version, fixedIn string
+		want                     bool
+	}{
+		{"maven", "5.3.10", "5.3.18, 5.2.20", false},
+		{"maven", "5.3.18", "5.3.18, 5.2.20", true},
+		{"maven", "5.2.20", "5.3.18, 5.2.20", true},
+		{"maven", "5.2.19", "5.3.18, 5.2.20", false},
+		{"npm", "3.5.0", "3.4.2, 3.5.1", false},
+		{"npm", "3.4.2", "3.4.2, 3.5.1", true},
+		{"npm", "v3.5.1", "3.4.2, 3.5.1", true},
+		{"maven", "2.13.1", "2.12.7.1, 2.13.4.2", false},
+		{"maven", "2.12.7.1", "2.12.7.1, 2.13.4.2", true},
+		{"maven", "2.13.5", "2.12.7.1, 2.13.4.2", true},
+		// No fix for the 5.3 line: at least every fix of the major version.
+		{"maven", "5.3.10", "5.2.20, 5.4.1", false},
+		{"maven", "5.5.0", "5.2.20, 5.4.1", true},
+		{"npm", "3.0.0", "1.2.9, 2.0.4", false},
+		{"npm", "1.10.0", "1.1.5, 1.10.2", false},
+		{"npm", "2.0.4", "1.2.9, , 2.0.4,", true},
+		{"npm", "1.0.0", "1.0.0,", true},
+		{"npm", "nightly", "1.2.9, 2.0.4", false},
+	} {
+		if got := fixedByAny(c.format, c.version, c.fixedIn); got != c.want {
+			t.Errorf("fixedByAny(%s, %q, %q) = %v, want %v", c.format, c.version, c.fixedIn, got, c.want)
+		}
+	}
+}
+
 func TestGeneratePURL(t *testing.T) {
 	cases := map[[3]string]string{
 		{"npm", "@babel/core", "7.0.0"}:           "pkg:npm/%40babel/core@7.0.0",
@@ -475,5 +507,57 @@ func TestGeneratePURL(t *testing.T) {
 		if got := generatePURL(in[0], in[1], in[2]); got != want {
 			t.Errorf("generatePURL%v = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// A quarantined artifact is never published as fixed, whatever fix the scanner
+// lists; a recorded decision still wins.
+func TestQuarantinedFindingIsNotExportedAsFixed(t *testing.T) {
+	fixed := testVuln
+	fixed.FixedIn = "1.2.9, 2.0.4"
+
+	for _, c := range []struct {
+		name             string
+		decisions        map[string]*models.VEXStatement
+		openVEX, cycloDX string
+	}{
+		{"derived", nil, "affected", "exploitable"},
+		{"decided", map[string]*models.VEXStatement{"CVE-2024-0001": {VulnID: "CVE-2024-0001", Status: "fixed"}}, "fixed", "resolved"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			inputs := []*Input{{
+				Format: "npm", ArtifactID: "lib@2.1.0", Name: "lib", Version: "2.1.0", PURL: "pkg:npm/lib@2.1.0",
+				Quarantined: true, Scan: scanned(fixed), Decisions: c.decisions,
+			}}
+			g := NewGenerator(nil, nil)
+
+			res, err := g.GenerateOpenVEX(inputs)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var vex openVEXDoc
+			if err := json.Unmarshal(res.Body, &vex); err != nil {
+				t.Fatal(err)
+			}
+
+			if len(vex.Statements) != 1 || vex.Statements[0].Status != c.openVEX {
+				t.Errorf("OpenVEX statements = %+v, want status %s", vex.Statements, c.openVEX)
+			}
+
+			res, err = g.GenerateCycloneDXVEX(inputs, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var bom cdxBOM
+			if err := json.Unmarshal(res.Body, &bom); err != nil {
+				t.Fatal(err)
+			}
+
+			if len(bom.Vulnerabilities) != 1 || bom.Vulnerabilities[0].Analysis.State != c.cycloDX {
+				t.Errorf("CycloneDX vulnerabilities = %+v, want state %s", bom.Vulnerabilities, c.cycloDX)
+			}
+		})
 	}
 }

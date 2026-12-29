@@ -320,7 +320,9 @@ func fetchList(client *Client, path, listKey string) []map[string]any {
 
 // fetchAllPages walks a page/size paginated endpoint (response carries "total"
 // and the list under listKey) and returns every item. sizeParam is the page
-// size query parameter ("limit" or "per_page").
+// size query parameter ("limit" or "per_page"). A response without "total" is the
+// whole list: a server that does not page the endpoint ignores the page
+// parameters. A page that brings nothing new also ends the walk.
 func fetchAllPages(client *Client, path, listKey, sizeParam string, size int) []map[string]any {
 	sep := "?"
 	if strings.Contains(path, "?") {
@@ -328,6 +330,8 @@ func fetchAllPages(client *Client, path, listKey, sizeParam string, size int) []
 	}
 
 	var all []map[string]any
+
+	seen := map[string]bool{}
 
 	for page := 1; ; page++ {
 		resp, err := client.do("GET", fmt.Sprintf("%s%s%s=%d&page=%d", path, sep, sizeParam, size, page), nil, "")
@@ -346,13 +350,26 @@ func fetchAllPages(client *Client, path, listKey, sizeParam string, size int) []
 		}
 
 		var meta struct {
-			Total int `json:"total"`
+			Total *int `json:"total"`
 		}
 		_ = json.Unmarshal(body, &meta)
 
+		fresh := false
+
+		for _, item := range items {
+			// fmt prints map keys sorted, so equal items print equally.
+			if key := fmt.Sprint(item); !seen[key] {
+				seen[key], fresh = true, true
+			}
+		}
+
+		if !fresh {
+			return all
+		}
+
 		all = append(all, items...)
 
-		if len(items) == 0 || len(items) < size || (meta.Total > 0 && len(all) >= meta.Total) {
+		if meta.Total == nil || len(items) < size || (*meta.Total > 0 && len(all) >= *meta.Total) {
 			return all
 		}
 	}

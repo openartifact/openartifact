@@ -162,7 +162,7 @@ func startAuditStream(t *testing.T, endpoint string) (*audit.Logger, *prometheus
 }
 
 // auditHTTPServer serves DELETE /api/v1/repository/{name} (audited by the
-// middleware as repository.deleted) behind the request id and audit middleware.
+// middleware as http.request) behind the request id and audit middleware.
 func auditHTTPServer(t *testing.T, al *audit.Logger) *httptest.Server {
 	t.Helper()
 
@@ -376,7 +376,7 @@ func TestOTLPAuditEventsArriveOnceWithTheirRow(t *testing.T) {
 		perAction[got["openartifact.audit.request_id"]]++
 
 		if got["openartifact.audit.request_id"] == httpRequestID {
-			if got["openartifact.audit.action"] != audit.ActionRepositoryDeleted || got["openartifact.audit.status"] != "204" {
+			if got["openartifact.audit.action"] != audit.ActionHTTPRequest || got["openartifact.audit.status"] != "204" {
 				t.Errorf("request event: %v", got)
 			}
 

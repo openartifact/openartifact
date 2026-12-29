@@ -85,6 +85,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           class="text-sm text-muted"
         >{{ timeAgo((row as CleanupOverviewRow).last_run_at) }}</time>
         <span v-else class="text-sm text-muted">{{ t('cleanup.never') }}</span>
+        <CleanupRunResult :policy="row as CleanupOverviewRow" />
       </template>
 
       <template #cell-actions="{ row }">
@@ -105,6 +106,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 import { computed, ref } from 'vue'
 import { ArrowTopRightOnSquareIcon, DocumentMagnifyingGlassIcon, PlayIcon } from '@heroicons/vue/20/solid'
 import CleanupDryRunDialog from '../../../components/CleanupDryRunDialog.vue'
+import CleanupRunResult from '../../../components/CleanupRunResult.vue'
 import FormatBadge from '../../../components/FormatBadge.vue'
 import StatusBadge from '../../../components/StatusBadge.vue'
 import FilterBar from '../../../components/ui/FilterBar.vue'

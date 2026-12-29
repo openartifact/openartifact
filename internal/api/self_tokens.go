@@ -118,7 +118,7 @@ func (h *SelfTokensHandler) handleCreate(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	issueToken(w, r, h.db, h.log, h.evaluator, *p.UserID)
+	issueToken(w, r, h.db, h.log, h.evaluator, *p.UserID, p.Username)
 }
 
 func (h *SelfTokensHandler) handleRevoke(w http.ResponseWriter, r *http.Request) {
@@ -160,6 +160,8 @@ func (h *SelfTokensHandler) handleRevoke(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
 		return
 	}
+
+	auditToken(r, audit.ActionAuthTokenRevoked, token, p.Username, "revoked")
 
 	writeNoContent(w)
 }

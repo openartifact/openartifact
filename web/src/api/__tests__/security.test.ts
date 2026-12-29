@@ -5,6 +5,7 @@
 import { describe, it, expect, spyOn, afterEach } from 'bun:test'
 import {
   listFindings,
+  listVulnScans,
   getFindingsSummary,
   findingsExportUrl,
   getExploitFeeds,
@@ -240,5 +241,30 @@ describe('scan exports', () => {
     await expect(downloadScanExport('/x', 'csv')).rejects.toThrow()
     expect(click).not.toHaveBeenCalled()
     click.mockRestore()
+  })
+})
+
+describe('listVulnScans', () => {
+  it('asks for the given artifacts in bounded requests and reads every page', async () => {
+    const seen: URLSearchParams[] = []
+    const fetching = spyOn(globalThis, 'fetch').mockImplementation((async (input: string) => {
+      const q = new URL(String(input), 'http://localhost').searchParams
+      seen.push(q)
+      const first = q.getAll('artifact_id')[0]
+      return new Response(JSON.stringify({ scans: [{ id: `${first}-${q.get('page')}` }], has_more: first === 'a0' && q.get('page') === '1' }), {
+        headers: { 'Content-Type': 'application/json' },
+      })
+    }) as typeof fetch)
+    try {
+      const scans = await listVulnScans('r', Array.from({ length: 60 }, (_, i) => `a${i}`))
+      expect(scans.map((s) => s.id)).toEqual(['a0-1', 'a0-2', 'a50-1'])
+      expect(Math.max(...seen.map((q) => q.getAll('artifact_id').length))).toBe(50)
+      seen.length = 0
+      // No artifacts means no scans, not every scan of the repository.
+      expect(await listVulnScans('r', [])).toEqual([])
+      expect(seen).toHaveLength(0)
+    } finally {
+      fetching.mockRestore()
+    }
   })
 })

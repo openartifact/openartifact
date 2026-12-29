@@ -1287,7 +1287,9 @@ func TestContractScans(t *testing.T) {
 			name: "vuln list reads scans",
 			args: []string{"vuln", "list", "r"},
 			replies: map[string]reply{
-				"GET /api/v1/repositories/{name}/vuln/scans": ok(`{"scans":[{"id":"v1","scan_status":"completed","critical_count":1}]}`),
+				"GET /api/v1/repositories/{name}/vuln/scans": ok(
+					`{"scans":[{"id":"v1","scan_status":"completed","critical_count":1}],"total":1}`,
+				),
 			},
 			calls: []call{{method: "GET", pattern: "/api/v1/repositories/{name}/vuln/scans"}},
 			out:   "completed",

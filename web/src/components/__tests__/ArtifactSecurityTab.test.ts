@@ -40,7 +40,10 @@ beforeEach(() => {
       const row = { id: 'tag-1', name: 'oci/team/api', version: 'stable', format: 'docker', filename: current, sha256: '', created_at: '2026-02-01T00:00:00Z' }
       return json({ packages: [row], total: 1 })
     }
-    if (url.endsWith('/vuln/scans')) return json({ scans: [scanOf('s-old', SCANNED), scanOf('s-new', REPLACEMENT)] })
+    if (url.includes('/vuln/scans?')) {
+      const ids = new URL(url, 'http://localhost').searchParams.getAll('artifact_id')
+      return json({ scans: [scanOf('s-old', SCANNED), scanOf('s-new', REPLACEMENT)].filter((s) => ids.includes(s.artifact_id)) })
+    }
     if (url.endsWith('/vuln/scans/s-old')) return json(scanOf('s-old', SCANNED))
     if (url.endsWith('/vuln/scans/s-new')) return json(scanOf('s-new', REPLACEMENT))
     if (url.includes('/security/summary')) return json(SUMMARY)
@@ -73,6 +76,14 @@ describe('ArtifactSecurityTab opened from an image finding', () => {
     const { w } = await open(link)
     expect(w.find(moved).exists()).toBe(false)
     expect(calls().some((c) => c.endsWith('/vuln/scans/s-old'))).toBe(true)
+    // Only this artifact's scans are asked for, not the whole repository's.
+    const lists = calls().filter((c) => c.includes('/vuln/scans?'))
+    expect(lists.length).toBeGreaterThan(0)
+    for (const url of lists) {
+      const ids = new URL(url, 'http://localhost').searchParams.getAll('artifact_id')
+      expect(ids).toContain(SCANNED)
+      expect(ids).not.toContain(REPLACEMENT)
+    }
     w.unmount()
   })
 

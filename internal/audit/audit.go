@@ -91,6 +91,7 @@ type Request struct {
 	ID       string
 	Username string
 	TokenID  string
+	ClientIP string
 }
 
 type requestKey struct{}
@@ -241,6 +242,10 @@ func complete(ctx context.Context, event AuditEvent) AuditEvent {
 
 		if event.TokenID == "" {
 			event.TokenID = req.TokenID
+		}
+
+		if event.IPAddress == nil && req.ClientIP != "" {
+			event.IPAddress = &req.ClientIP
 		}
 	}
 

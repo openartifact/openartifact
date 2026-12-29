@@ -54,7 +54,7 @@ Vulnerability scans look up the name and version you pass. Secret scans inspect 
 |---|---|
 | `POST …/vuln/scan` | start a scan |
 | `GET …/vuln/scanners` | show which scanners can run now and why not ([readiness](scanner-setup.md#checking-scanner-readiness)) |
-| `GET …/vuln/scans[?vulnerable=true]` | list the results of one repository |
+| `GET …/vuln/scans` | [list the results](#list-the-results-of-a-repository) of one repository |
 | `GET /api/v1/vuln/scans` | [overview](#the-overview-across-repositories) of all repositories, worst first |
 | `GET /api/v1/vuln/scans/summary` | counts for the overview cards |
 | `GET`, `DELETE …/vuln/scans/{id}` | read or delete one result |
@@ -75,7 +75,17 @@ How a scan runs:
 - The scan runs in the background with a 120 s limit.
 - At most 4 scans run at a time per server. More requests get `429 too_many_scans` with `Retry-After: 10`.
 - A result has `vulnerabilities` (id, summary, severity, CVSS, fixed-in version, references, published date), the counts `vuln_count`, `critical_count`, `high_count`, `medium_count` and `low_count`, the `scanner` that ran, and `failed_scanners`.
+- A known-malicious package (an OSV `MAL-…` advisory, by id or alias) is `CRITICAL`: these advisories carry no severity of their own. After an upgrade, the first [OSV mirror](osv-mirror.md) pass rates the stored `osv` findings of your packages again. Other stored results (without the mirror, or from `trivy`, `grype` or an import) keep their severity until you scan or import them again.
 - When several scanners ran, `scanner` lists them sorted and comma-joined, for example `osv,trivy`.
+
+### List the results of a repository
+
+`GET …/vuln/scans` returns one page of the results, newest first, with `page`, `per_page`, `total` and `has_more`. It takes these query parameters:
+
+- `artifact_id` keeps the results of one artifact. Repeat it for several artifacts, at most 100.
+- `vulnerable=true` keeps the results that found something.
+- `page` and `per_page` select the page: 50 results by default, at most 100.
+- `include_vulnerabilities=true` adds the `vulnerabilities` of every result. They are left out by default because they can be megabytes for one container image. `GET …/vuln/scans/{id}` always returns them.
 
 ### Ecosystems and scanners
 

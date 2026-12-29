@@ -17,10 +17,10 @@ const POLICIES = [
 
 let spy: Mock<typeof fetch>
 
-function mountTab(canEdit: boolean) {
+function mountTab(canEdit: boolean, policies: object[] = POLICIES) {
   spy = spyOn(globalThis, 'fetch').mockImplementation(async (_u, init) => {
     if (init?.method === 'POST') return json(POLICIES[0], 201)
-    return json({ policies: POLICIES })
+    return json({ policies })
   })
   return mount(ProjectCleanupDefaults, {
     props: { project: 'p', canEdit },
@@ -45,6 +45,21 @@ describe('ProjectCleanupDefaults', () => {
     expect(wrapper.find('[data-testid="cleanup-readonly"]').exists()).toBe(true)
     expect(wrapper.find('[data-testid="cleanup-override-note"]').text()).toContain('its own enabled cleanup policy')
     expect(wrapper.find('[data-testid="action-delete"]').exists()).toBe(false)
+  })
+
+  it('shows the outcome of the last run', async () => {
+    const wrapper = mountTab(false, [{ ...POLICIES[0], last_run_at: '2026-01-02T00:00:00Z', last_run_deleted: 2, last_run_error: '1 of 3 selected rows could not be removed' }])
+    await flushPromises()
+    const row = wrapper.get('[data-testid="cleanup-row"]')
+    expect(row.text()).toContain('Removed: 2')
+    expect(row.get('[data-testid="cleanup-run-error"]').text()).toContain('1 of 3')
+  })
+
+  it('shows both rules of a policy that combines a count with an age', async () => {
+    const wrapper = mountTab(false, [{ ...POLICIES[0], keep_since_days: 1000 }])
+    await flushPromises()
+    const rule = wrapper.find('[data-testid="cleanup-row"]').text().replace(/\s+/g, ' ')
+    expect(rule).toContain('Keep last 5 · Keep 1,000 days')
   })
 
   it('lets an owner create a default policy', async () => {

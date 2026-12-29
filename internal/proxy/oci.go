@@ -28,6 +28,7 @@ import (
 	"github.com/openartifact/openartifact/internal/ocipath"
 	"github.com/openartifact/openartifact/internal/presign"
 	"github.com/openartifact/openartifact/internal/quarantine"
+	"github.com/openartifact/openartifact/internal/storage"
 )
 
 const (
@@ -225,10 +226,8 @@ func (s *Service) serveOCIEntry(
 			break
 		}
 
-		if !res.fromCache || attempt > 0 {
-			s.log.Errorw("failed to open cached blob", "repo", repo.Name, "path", key, "blob_key", entry.BlobKey, "error", err)
-			ocipath.WriteError(w, http.StatusInternalServerError, "UNKNOWN", "internal error")
-
+		if !res.fromCache || attempt > 0 || !errors.Is(err, storage.ErrBlobNotFound) {
+			s.writeOCIResolveError(w, req.Kind, s.blobError(r.Context(), repo, key, err))
 			return
 		}
 
@@ -334,6 +333,9 @@ func writeOCIEntry(w http.ResponseWriter, req ocipath.Request, res *resolution, 
 
 func (s *Service) writeOCIResolveError(w http.ResponseWriter, kind ocipath.Kind, err error) {
 	switch {
+	case errors.Is(err, errStorage):
+		w.Header().Set("Retry-After", storageRetryAfter)
+		ocipath.WriteError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "storage unavailable")
 	case errors.Is(err, errNotFound), errors.Is(err, errUpstreamDenied):
 		code, msg := ocipath.NotFoundCode(kind)
 		ocipath.WriteError(w, http.StatusNotFound, code, msg)

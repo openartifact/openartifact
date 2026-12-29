@@ -97,6 +97,11 @@ var (
 	errUpstream = errors.New("upstream error")
 	errInternal = errors.New("internal error")
 
+	// errStorage is a blob store that could not answer. It says nothing about
+	// the cached file, whose row is kept, and is answered 503. It never wraps
+	// the cause: a timeout of the store is not a client that went away.
+	errStorage = errors.New("blob storage unavailable")
+
 	// errUpstreamDown is the errUpstream subset that justifies serving a stale
 	// cached copy: the upstream was unreachable, timed out, answered 5xx or 429
 	// (rate limited) or broke the transfer. Refusals that signal
@@ -159,6 +164,7 @@ type Service struct {
 	// proxyFunc replaces http.ProxyFromEnvironment when set (tests).
 	proxyFunc func(*http.Request) (*url.URL, error)
 	flights   flightGroup
+	refreshes refreshMemo                // refreshDoc fetches that failed
 	trusted   *middleware.TrustedProxies // proxies whose X-Forwarded-For names the client of a cache fill
 	tokens    tokenCache                 // docker upstream bearer tokens
 
@@ -475,7 +481,7 @@ func (s *Service) serveResolved(
 	}
 
 	rc, err := s.blobStore.Get(r.Context(), entry.BlobKey)
-	if err != nil && fromCache {
+	if fromCache && errors.Is(err, storage.ErrBlobNotFound) {
 		// The cache row outlived its blob (storage wiped or restored from an
 		// older backup): drop the row and refetch once.
 		s.log.Warnw("proxy cache blob missing, refetching", "repo", repo.Name, "path", key, "error", err)
@@ -500,9 +506,7 @@ func (s *Service) serveResolved(
 	}
 
 	if err != nil {
-		s.log.Errorw("failed to open cached blob", "repo", repo.Name, "path", key, "blob_key", entry.BlobKey, "error", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-
+		s.writeResolveError(w, r, s.blobError(r.Context(), repo, key, err))
 		return
 	}
 	defer func() { base.CloseLog(rc, s.log) }()
@@ -518,8 +522,33 @@ func (s *Service) serveResolved(
 	writeEntry(w, r, repo.Public, entry, rc)
 }
 
+// blobError classifies a failed read of the blob behind the cached file key:
+// the context's error when the client went away, errInternal for a blob that is
+// not there (callers that can refetch it have tried), and errStorage for
+// anything else. Only a missing blob may ever cost the file its cache row: the
+// upstream may be down or no longer have it.
+func (s *Service) blobError(ctx context.Context, repo *models.Repository, key string, err error) error {
+	if cerr := ctx.Err(); cerr != nil {
+		return cerr //nolint:wrapcheck // callers check for cancellation
+	}
+
+	s.log.Errorw("failed to read cached blob", "repo", repo.Name, "path", key, "error", err)
+
+	if errors.Is(err, storage.ErrBlobNotFound) {
+		return errInternal
+	}
+
+	return errStorage
+}
+
+// storageRetryAfter is the Retry-After (seconds) of an errStorage answer.
+const storageRetryAfter = "5"
+
 func (s *Service) writeResolveError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
+	case errors.Is(err, errStorage):
+		w.Header().Set("Retry-After", storageRetryAfter)
+		http.Error(w, "storage unavailable", http.StatusServiceUnavailable)
 	case errors.Is(err, errNotFound):
 		http.NotFound(w, r)
 	case writeGateError(w, err):
@@ -780,6 +809,9 @@ type fetchOpts struct {
 	// carries more of the answer than the classification does (the upstream's
 	// error code and message). A nil return keeps err.
 	refuse func(resp *http.Response, err error) error
+	// keepCached leaves the cache entry of the key alone when the upstream
+	// answers 404, for a fetch made before the entry expired.
+	keepCached bool
 }
 
 // outboundError classifies a failed outbound URL check. A host that does not
@@ -823,7 +855,7 @@ func (s *Service) fetchURL(ctx context.Context, repo *models.Repository, key, ta
 
 	if o.transform == nil || resp.StatusCode != http.StatusNoContent {
 		if err := s.upstreamStatusError(repo, key, resp.StatusCode); err != nil {
-			if errors.Is(err, errNotFound) {
+			if errors.Is(err, errNotFound) && !o.keepCached {
 				s.recordNegative(ctx, repo, key)
 			}
 

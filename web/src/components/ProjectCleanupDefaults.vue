@@ -36,6 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <th scope="col" class="text-left text-caption font-semibold text-muted px-4 py-2.5">{{ t('cleanup.col.name') }}</th>
             <th scope="col" class="text-left text-caption font-semibold text-muted px-3 py-2.5">{{ t('cleanup.col.rule') }}</th>
             <th scope="col" class="text-left text-caption font-semibold text-muted px-3 py-2.5">{{ t('cleanup.col.enabled') }}</th>
+            <th scope="col" class="text-left text-caption font-semibold text-muted px-3 py-2.5">{{ t('cleanup.col.lastRun') }}</th>
             <th v-if="canEdit" scope="col" class="text-right text-caption font-semibold text-muted px-4 py-2.5" :class="ACTIONS_HEAD">{{ t('cleanup.col.actions') }}</th>
           </tr>
         </thead>
@@ -43,8 +44,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <tr v-for="p in items" :key="p.id" class="group/row" data-testid="cleanup-row">
             <td class="truncate px-4 py-3 text-sm font-medium text-foreground" :class="GROW_CELL" :title="p.name">{{ p.name }}</td>
             <td class="px-3 py-3 text-sm text-muted">
-              <span v-if="p.keep_count != null">{{ t('cleanup.keepLast') }} <span class="font-mono font-semibold text-foreground">{{ p.keep_count }}</span></span>
-              <span v-else-if="p.keep_days != null">{{ t('cleanup.keepFor') }} <span class="font-mono font-semibold text-foreground">{{ p.keep_days }}</span> {{ t('cleanup.days') }}</span>
+              <span v-if="p.keep_count != null">{{ t('cleanup.keepLast') }} <span class="font-mono font-semibold text-foreground">{{ formatNumber(p.keep_count) }}</span></span>
+              <span v-if="p.keep_count != null && p.keep_days != null"> · </span>
+              <span v-if="p.keep_days != null">{{ t('cleanup.keepFor') }} <span class="font-mono font-semibold text-foreground">{{ formatNumber(p.keep_days) }}</span> {{ t('cleanup.days') }}</span>
               <span v-if="p.download_days != null">
                 <template v-if="p.keep_count != null || p.keep_days != null"> · </template>
                 {{ tp('cleanup.keepDownloaded', { n: p.download_days }) }}
@@ -61,6 +63,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 @update:model-value="toggle(p)"
               />
               <span v-else class="text-sm text-muted">{{ p.enabled ? t('projects.cleanup.enabled') : t('projects.cleanup.disabled') }}</span>
+            </td>
+            <td class="px-3 py-3">
+              <span class="text-sm text-muted">{{ p.last_run_at ? formatDateTime(p.last_run_at) : t('cleanup.never') }}</span>
+              <CleanupRunResult :policy="p" />
             </td>
             <td v-if="canEdit" class="px-4 py-3" :class="ACTIONS_CELL">
               <RowActions :actions="rowActions(p.id)" :subject="p.name" @action="(key) => onPolicyAction(key, p)" />
@@ -105,6 +111,7 @@ import AppButton from './AppButton.vue'
 import AppToggle from './AppToggle.vue'
 import CleanupPolicyDrawer from './CleanupPolicyDrawer.vue'
 import CleanupDryRunDialog from './CleanupDryRunDialog.vue'
+import CleanupRunResult from './CleanupRunResult.vue'
 import CleanupDeleteDialog from './CleanupDeleteDialog.vue'
 import RowActions from './ui/RowActions.vue'
 import TableScroller from './ui/TableScroller.vue'
@@ -118,9 +125,11 @@ import {
 } from '../api/projects'
 import { cleanupPayload, cleanupPolicyFromApi, type CleanupPolicyView } from '../lib/cleanupPolicy'
 import { useCleanupPolicyPanel } from '../composables/useCleanupPolicyPanel'
+import { formatDateTime } from '../lib/datetime'
 import { errorStatus } from '../lib/projectAccess'
 import { useToastStore } from '../stores/toast'
 import { t, tp } from '../i18n'
+import { formatNumber } from '../lib/intl'
 
 const props = defineProps<{ project: string; canEdit: boolean }>()
 
