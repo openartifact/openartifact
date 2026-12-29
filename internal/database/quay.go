@@ -108,9 +108,9 @@ func (p *QuayStore) ListQuayRepositories(ctx context.Context, repositoryID strin
 	return collectRows(rows, "failed to scan quay repository", "failed to iterate quay repositories", scanQuayRepository)
 }
 
-// DeleteQuayRepository removes a Quay repository: its tags (the manifests
-// become untagged and the docker GC reclaims them), its permission targets
-// with their assignments, and its notifications.
+// DeleteQuayRepository removes a Quay repository record: its permission targets
+// with their assignments, and its notifications. The image's tags are deleted
+// by the caller, under the rules of a tag delete.
 func (p *QuayStore) DeleteQuayRepository(ctx context.Context, q *models.QuayRepository) error {
 	defer p.authCache.invalidate()
 
@@ -120,15 +120,6 @@ func (p *QuayStore) DeleteQuayRepository(ctx context.Context, q *models.QuayRepo
 	}
 
 	defer func() { _ = tx.Rollback() }()
-
-	if _, err := tx.ExecContext(
-		ctx,
-		`DELETE FROM docker_tags WHERE repository_id = $1 AND image = $2`,
-		q.RepositoryID,
-		q.Name,
-	); err != nil {
-		return fmt.Errorf("delete quay repository tags: %w", err)
-	}
 
 	// The quay_repositories row goes with its targets (ON DELETE CASCADE), the
 	// targets' assignments and the notifications with it.
