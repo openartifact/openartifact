@@ -11,6 +11,7 @@ import (
 	"io"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/storage"
 )
 
 // ErrNotFound is returned by Open for a file the upstream does not have.
@@ -43,7 +44,7 @@ func (s *Service) Open(ctx context.Context, repo *models.Repository, relPath str
 	}
 
 	rc, err := s.blobStore.Get(ctx, res.entry.BlobKey)
-	if err != nil && res.fromCache {
+	if res.fromCache && errors.Is(err, storage.ErrBlobNotFound) {
 		// The cache row outlived its blob: drop it and fetch once more.
 		if derr := s.db.DeleteProxyCacheEntry(ctx, repo.ID, key); derr != nil {
 			s.log.Errorw("failed to drop stale proxy cache entry", "repo", repo.Name, "path", key, "error", derr)

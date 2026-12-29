@@ -18,6 +18,7 @@ import (
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/presign"
+	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/pkg/conda"
 )
 
@@ -239,8 +240,12 @@ func (s *Service) readCondaEntry(ctx context.Context, repo *models.Repository, k
 	defer s.packuments.Release()
 
 	rc, err := s.blobStore.Get(ctx, blobKey)
-	if err != nil {
+	if errors.Is(err, storage.ErrBlobNotFound) {
 		return conda.Entry{}, fmt.Errorf("%w: %w", errBlobMissing, err)
+	}
+
+	if err != nil {
+		return conda.Entry{}, s.blobError(ctx, repo, key, err)
 	}
 	defer func() { base.CloseLog(rc, s.log) }()
 
