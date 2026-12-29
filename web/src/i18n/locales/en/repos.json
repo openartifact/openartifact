@@ -456,6 +456,8 @@
   "dockerGc.gracePeriod": "Grace period: {duration}",
   "dockerGc.failuresHint": "Some storage deletions failed. The server log has the details; a later cleanup pass retries them.",
   "dockerGc.missingBodyHint": "No blob is removed while a manifest has a missing body. Delete the manifests named in the server log.",
+  "dockerGc.skipped": "Manifests not deleted",
+  "dockerGc.skippedHint": "Some selected manifests were not deleted: they changed during the run or are tied to a manifest that stays. The next run checks them again.",
   "dockerGc.sweeper": "The storage backend frees the space later: the sweeper removes the bytes after blobDeletion.grace (24 hours by default).",
   "dockerGc.truncated": "The lists are truncated. The totals count more than is listed, but a preview counts at most 1,048,576 blobs.",
   "dockerGc.confirmTitle": "Run garbage collection?",

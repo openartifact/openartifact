@@ -456,6 +456,8 @@
   "dockerGc.gracePeriod": "Karenzzeit: {duration}",
   "dockerGc.failuresHint": "Einige Löschvorgänge im Speicher sind fehlgeschlagen. Details stehen im Serverprotokoll; ein späterer Bereinigungslauf wiederholt sie.",
   "dockerGc.missingBodyHint": "Solange einem Manifest der Inhalt fehlt, wird kein Blob entfernt. Löschen Sie die im Serverprotokoll genannten Manifeste.",
+  "dockerGc.skipped": "Nicht gelöschte Manifeste",
+  "dockerGc.skippedHint": "Einige ausgewählte Manifeste wurden nicht gelöscht: Sie haben sich während des Laufs geändert oder gehören zu einem Manifest, das erhalten bleibt. Der nächste Lauf prüft sie erneut.",
   "dockerGc.sweeper": "Der Speicher gibt den Platz später frei: Der Sweeper entfernt die Bytes nach blobDeletion.grace (standardmäßig 24 Stunden).",
   "dockerGc.truncated": "Die Listen sind gekürzt. Die Summen zählen mehr, als aufgelistet ist, eine Vorschau zählt aber höchstens 1.048.576 Blobs.",
   "dockerGc.confirmTitle": "Garbage Collection ausführen?",

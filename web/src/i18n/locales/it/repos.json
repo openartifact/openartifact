@@ -456,6 +456,8 @@
   "dockerGc.gracePeriod": "Periodo di tolleranza: {duration}",
   "dockerGc.failuresHint": "Alcune eliminazioni dallo storage non sono riuscite. I dettagli sono nel log del server; una pulizia successiva le ritenta.",
   "dockerGc.missingBodyHint": "Nessun blob viene rimosso finché a un manifest manca il contenuto. Elimina i manifest indicati nel log del server.",
+  "dockerGc.skipped": "Manifest non eliminati",
+  "dockerGc.skippedHint": "Alcuni manifest selezionati non sono stati eliminati: sono cambiati durante l'esecuzione o sono collegati a un manifest che resta. La prossima esecuzione li verificherà di nuovo.",
   "dockerGc.sweeper": "Lo storage libera lo spazio più tardi: lo sweeper rimuove i byte dopo blobDeletion.grace (24 ore per impostazione predefinita).",
   "dockerGc.truncated": "Gli elenchi sono troncati. I totali contano più di quanto elencato, ma un'anteprima conta al massimo 1.048.576 blob.",
   "dockerGc.confirmTitle": "Eseguire la garbage collection?",

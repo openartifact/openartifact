@@ -3567,6 +3567,10 @@ export type DockerGcReport = {
      * Manifests whose body is missing from storage; while any exists, no blob of the repository is swept
      */
     manifests_missing_body?: number;
+    /**
+     * Manifests selected but not deleted, because they were pushed again or tagged during the run or are tied to a manifest that stays, such as one in the trash; always 0 in a dry run
+     */
+    manifests_skipped?: number;
     manifests?: Array<DockerGcManifest>;
     blobs?: Array<DockerGcBlob>;
     /**

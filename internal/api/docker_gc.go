@@ -83,6 +83,8 @@ type dockerGCResponse struct {
 	// ManifestsMissingBody counts manifests whose body is missing from storage;
 	// while any exists no blob of the repository is swept.
 	ManifestsMissingBody int `json:"manifests_missing_body"`
+	// ManifestsSkipped counts manifests the run selected but did not delete.
+	ManifestsSkipped int `json:"manifests_skipped"`
 	// Manifests and Blobs list what was deleted (would be, in a dry run), capped
 	// at worker.DockerGCReportLimit entries each; Truncated is set when capped.
 	Manifests []dockerGCManifestEntry `json:"manifests"`
@@ -152,6 +154,7 @@ func newDockerGCResponse(rep *worker.DockerGCReport) dockerGCResponse {
 		BytesFreed:           rep.BytesFreed,
 		Failures:             rep.Failures,
 		ManifestsMissingBody: rep.ManifestsMissingBody,
+		ManifestsSkipped:     rep.ManifestsSkipped,
 		Manifests:            make([]dockerGCManifestEntry, len(rep.Manifests)),
 		Blobs:                make([]dockerGCBlobEntry, len(rep.Blobs)),
 		Truncated:            rep.Truncated,

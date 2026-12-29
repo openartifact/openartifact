@@ -456,6 +456,8 @@
   "dockerGc.gracePeriod": "Periodo de gracia: {duration}",
   "dockerGc.failuresHint": "Algunas eliminaciones en el almacenamiento fallaron. El registro del servidor tiene los detalles; una limpieza posterior las reintenta.",
   "dockerGc.missingBodyHint": "No se elimina ningún blob mientras a un manifiesto le falte el contenido. Elimine los manifiestos indicados en el registro del servidor.",
+  "dockerGc.skipped": "Manifiestos no eliminados",
+  "dockerGc.skippedHint": "Algunos manifiestos seleccionados no se eliminaron: cambiaron durante la ejecución o están vinculados a un manifiesto que se conserva. La próxima ejecución los comprobará de nuevo.",
   "dockerGc.sweeper": "El almacenamiento libera el espacio más tarde: el sweeper borra los bytes después de blobDeletion.grace (24 horas de forma predeterminada).",
   "dockerGc.truncated": "Las listas están truncadas. Los totales cuentan más de lo que se muestra, pero una vista previa cuenta como máximo 1.048.576 blobs.",
   "dockerGc.confirmTitle": "¿Ejecutar la recolección de basura?",

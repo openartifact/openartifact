@@ -832,6 +832,7 @@ One curation rule of a proxy repository. Package and version patterns are globs 
 | `manifests_deleted` | integer | no | Manifests deleted (would be, in a dry run): untagged ones and expired ones |
 | `manifests_expired` | integer | yes | Of manifests_deleted, the manifests removed because their quay.expires-after deadline passed (repositories with honour_quay_expiry only), with their referrers and dependent signature manifests |
 | `manifests_missing_body` | integer | no | Manifests whose body is missing from storage; while any exists, no blob of the repository is swept |
+| `manifests_skipped` | integer | no | Manifests selected but not deleted, because they were pushed again or tagged during the run or are tied to a manifest that stays, such as one in the trash; always 0 in a dry run |
 | `repository` | string | no | - |
 | `truncated` | boolean | no | manifests/blobs are capped at 1000 entries each |
 

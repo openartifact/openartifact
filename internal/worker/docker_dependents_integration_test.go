@@ -379,3 +379,74 @@ func TestDockerGCExpiresManifests(t *testing.T) {
 		}
 	}
 }
+
+// images stores n untagged indexes of image "app", each with one child and one
+// referrer of the child, all fully indexed and old enough to collect.
+func (s *dockerSeed) images(n int) {
+	s.t.Helper()
+
+	blobID, _ := s.blob("shared body", time.Hour)
+
+	for i, kind := range []string{"index", "child", "referrer"} {
+		s.exec(`INSERT INTO docker_manifests
+		            (repository_id, image, digest, media_type, blob_id, size, subject_digest, created_at, updated_at)
+		        SELECT $1, 'app', 'sha256:' || encode(sha256(convert_to($2 || g, 'UTF8')), 'hex'),
+		               'application/vnd.oci.image.manifest.v1+json', $3, 10,
+		               CASE WHEN $2 = 'referrer' THEN 'sha256:' || encode(sha256(convert_to('child' || g, 'UTF8')), 'hex') END,
+		               now() - make_interval(days => 60 - $4), now() - interval '30 days'
+		        FROM generate_series(1, $5::int) g`, s.repo.ID, kind, blobID, i, n)
+	}
+
+	s.exec(`INSERT INTO docker_manifest_refs (manifest_id, repository_id, image, kind, digest)
+	        SELECT id, repository_id, image, 'indexed', '' FROM docker_manifests WHERE repository_id = $1`, s.repo.ID)
+	s.exec(`INSERT INTO docker_manifest_refs (manifest_id, repository_id, image, kind, digest)
+	        SELECT m.id, m.repository_id, m.image, 'manifest', 'sha256:' || encode(sha256(convert_to('child' || g, 'UTF8')), 'hex')
+	        FROM generate_series(1, $2::int) g
+	        JOIN docker_manifests m ON m.repository_id = $1 AND m.digest = 'sha256:' || encode(sha256(convert_to('index' || g, 'UTF8')), 'hex')`,
+		s.repo.ID, n)
+}
+
+// TestDockerGCCollectsMoreRelatedManifestsThanABatch: the indexes come first in
+// the selection and their children and referrers last, more than a batch apart.
+func TestDockerGCCollectsMoreRelatedManifestsThanABatch(t *testing.T) {
+	s := newDockerSeed(t, "big")
+
+	n := dockerGCManifestBatch + 100
+	s.images(n)
+
+	rep, err := s.gc().RunRepo(context.Background(), s.repo, DockerGCOptions{Grace: time.Hour})
+	if err != nil {
+		t.Fatalf("RunRepo: %v", err)
+	}
+
+	left := s.count(`SELECT COUNT(*) FROM docker_manifests WHERE repository_id = $1`, s.repo.ID)
+	if left != 0 || rep.ManifestsDeleted != 3*n {
+		t.Fatalf("deleted %d of %d manifests, %d left", rep.ManifestsDeleted, 3*n, left)
+	}
+
+	if rep.ManifestsSkipped != 0 {
+		t.Errorf("skipped = %d, want 0", rep.ManifestsSkipped)
+	}
+}
+
+// TestDockerGCReportsManifestsItCouldNotDelete: the child of an index in the
+// trash is selected (the trash is not listed) but must survive with it.
+func TestDockerGCReportsManifestsItCouldNotDelete(t *testing.T) {
+	s := newDockerSeed(t, "held")
+	s.images(1)
+	s.exec(`UPDATE docker_manifests SET deleted_at = now() WHERE repository_id = $1 AND digest = $2`, s.repo.ID, digestFor("index1"))
+
+	rep, err := s.gc().RunRepo(context.Background(), s.repo, DockerGCOptions{Grace: time.Hour})
+	if err != nil {
+		t.Fatalf("RunRepo: %v", err)
+	}
+
+	if !s.manifestLive("app", digestFor("child1")) {
+		t.Fatal("the child of a trashed index was deleted")
+	}
+
+	if rep.ManifestsSkipped == 0 || rep.ManifestsSkipped+rep.ManifestsDeleted != 2 {
+		t.Errorf("deleted %d, skipped %d; want the 2 selected manifests accounted for, one skipped at least",
+			rep.ManifestsDeleted, rep.ManifestsSkipped)
+	}
+}

@@ -42,6 +42,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <p class="text-muted">{{ tp('dockerGc.gracePeriod', { duration: formatExactDuration(report.grace_period_seconds ?? 0) }) }}</p>
       <p v-if="report.failures" class="text-danger">{{ t('dockerGc.failuresHint') }}</p>
       <p v-if="report.manifests_missing_body" class="text-danger">{{ t('dockerGc.missingBodyHint') }}</p>
+      <p v-if="report.manifests_skipped" class="text-warning" data-testid="gc-skipped">{{ t('dockerGc.skippedHint') }}</p>
       <p v-if="!report.dry_run" class="text-muted" data-testid="gc-sweeper">{{ t('dockerGc.sweeper') }}</p>
       <p v-if="report.truncated" class="text-warning" data-testid="gc-truncated">{{ t('dockerGc.truncated') }}</p>
 
@@ -106,6 +107,7 @@ const totals = computed(() => {
     rows.push(
       { label: t('dockerGc.failures'), value: formatNumber(r.failures ?? 0) },
       { label: t('dockerGc.missingBody'), value: formatNumber(r.manifests_missing_body ?? 0) },
+      ...(r.manifests_skipped ? [{ label: t('dockerGc.skipped'), value: formatNumber(r.manifests_skipped) }] : []),
     )
   }
   return rows

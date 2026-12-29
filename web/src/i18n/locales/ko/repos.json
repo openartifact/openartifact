@@ -451,6 +451,8 @@
   "dockerGc.gracePeriod": "유예 기간: {duration}",
   "dockerGc.failuresHint": "일부 스토리지 삭제에 실패했습니다. 자세한 내용은 서버 로그에 있으며 이후 정리 작업에서 다시 시도합니다.",
   "dockerGc.missingBodyHint": "본문이 없는 매니페스트가 있는 동안에는 blob이 삭제되지 않습니다. 서버 로그에 나온 매니페스트를 삭제하세요.",
+  "dockerGc.skipped": "삭제되지 않은 매니페스트",
+  "dockerGc.skippedHint": "선택된 매니페스트 중 일부가 삭제되지 않았습니다. 실행 중에 변경되었거나 남아 있는 매니페스트와 연결되어 있습니다. 다음 실행에서 다시 확인합니다.",
   "dockerGc.sweeper": "스토리지 공간은 나중에 확보됩니다. 스위퍼가 blobDeletion.grace(기본 24시간) 이후에 데이터를 삭제합니다.",
   "dockerGc.truncated": "목록이 잘렸습니다. 합계에는 목록에 없는 항목도 포함되지만, 미리보기는 blob을 최대 1,048,576개까지만 셉니다.",
   "dockerGc.confirmTitle": "가비지 컬렉션을 실행할까요?",
