@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strings"
 	"time"
 
 	"github.com/openartifact/openartifact/internal/database/dbsqlc"
@@ -93,26 +94,37 @@ const auditExactCountMax = 10_000
 // ErrInvalidAuditLimit is returned by ListAuditLogs for a page size below 1.
 var ErrInvalidAuditLimit = errors.New("audit page limit must be positive")
 
-// auditFilterWhere builds the project/actor/action predicate shared by the page
-// and count queries. Placeholders start at $1.
-func auditFilterWhere(params models.AuditListParams) (string, []any) {
-	projectID, actor, action := params.ProjectID, params.Actor, params.Action
+// auditProjectScope is the predicate of a project's activity, with the project id
+// as $1: every entry naming the project plus every entry of a repository it owns
+// now (repository events carry no project_id). The repository branch is written
+// as = ANY(ARRAY(subquery)): the owned repository ids are evaluated once into an
+// array, which lets the planner BitmapOr the project_id and repository_id indexes
+// (an IN (subquery) becomes a semi-join and forces a scan of the whole table).
+// It serves the count; a page is read by auditPageQuery.
+const auditProjectScope = " AND (project_id = $1::uuid OR " +
+	"repository_id = ANY(ARRAY(SELECT id FROM repositories WHERE project_id = $1::uuid)))"
 
-	where := "WHERE 1=1"
+// auditFilterWhere builds the project/actor/action predicate of the count query.
+// Placeholders start at $1.
+func auditFilterWhere(params models.AuditListParams) (string, []any) {
+	filters, args := auditFilters(params)
+	if params.ProjectID != "" {
+		filters = auditProjectScope + filters
+	}
+
+	return "WHERE 1=1" + filters, args
+}
+
+// auditFilters builds the predicates of params other than the project scope, each
+// with a leading AND. The project id, when there is one, is $1 all the same.
+func auditFilters(params models.AuditListParams) (string, []any) {
+	actor, action := params.Actor, params.Action
+
+	where := ""
 	args := []any{}
 
-	// A project's activity is every entry naming the project plus every entry
-	// of a repository it owns now (repository events carry no project_id).
-	// The repository branch is written as = ANY(ARRAY(subquery)): the owned
-	// repository ids are evaluated once into an array, which lets the planner
-	// BitmapOr the project_id and repository_id indexes (an IN (subquery)
-	// becomes a semi-join and forces a scan of the whole table).
-	if projectID != "" {
-		args = append(args, projectID)
-		where += fmt.Sprintf(
-			" AND (project_id = $%[1]d::uuid OR repository_id = ANY(ARRAY(SELECT id FROM repositories WHERE project_id = $%[1]d::uuid)))",
-			len(args),
-		)
+	if params.ProjectID != "" {
+		args = append(args, params.ProjectID)
 	}
 
 	// One repository's own activity: its entries only, no project fold-in.
@@ -168,6 +180,39 @@ func auditFilterWhere(params models.AuditListParams) (string, []any) {
 	return where, args
 }
 
+// auditPageQuery is the query of one page of entries that match filters, newest
+// first, with limit and offset the numbers of the last two placeholders.
+//
+// The entries of a project come from its own rows and from those of each
+// repository it owns. Both have an index in page order, but an OR over the two
+// cannot use it, and PostgreSQL then walks the whole table by created_at until
+// the page is full. So each part contributes its newest rows, as many as the page
+// can need, and the page is cut from those. A row that belongs to both parts is
+// left to the first.
+func auditPageQuery(project bool, filters string, limit, offset int) string {
+	const (
+		stored = "id, action, project_id, repository_id, actor_id, actor_type, details_json, resource_type, resource_id, ip_address, created_at"
+		shown  = "id, action, project_id, repository_id, actor_id, actor_type, details_json::text, resource_type, resource_id, " +
+			"host(ip_address) AS ip_address, created_at"
+		order = " ORDER BY created_at DESC, id"
+	)
+
+	page := fmt.Sprintf(order+" LIMIT $%d OFFSET $%d", limit, offset)
+	if !project {
+		return "SELECT " + shown + " FROM audit_logs WHERE 1=1" + filters + page
+	}
+
+	newest := fmt.Sprintf(order+" LIMIT $%d::bigint + $%d::bigint", limit, offset)
+
+	return "SELECT " + shown + " FROM (" +
+		"(SELECT " + stored + " FROM audit_logs WHERE project_id = $1::uuid" + filters + newest + ")" +
+		" UNION ALL " +
+		"(SELECT entry." + strings.ReplaceAll(stored, ", ", ", entry.") + " FROM repositories repo CROSS JOIN LATERAL (" +
+		"SELECT " + stored + " FROM audit_logs WHERE repository_id = repo.id AND project_id IS DISTINCT FROM $1::uuid" + filters + newest +
+		") entry WHERE repo.project_id = $1::uuid)" +
+		") entries" + page
+}
+
 // ListAuditLogs returns one page of audit entries, newest first. It reads
 // Limit+1 rows to learn whether more follow, so no COUNT(*) runs for keyset
 // (After) paging, and offset paging only counts when the page itself cannot
@@ -177,7 +222,7 @@ func (p *AuditStore) ListAuditLogs(ctx context.Context, params models.AuditListP
 		return nil, fmt.Errorf("list audit logs: %w, got %d", ErrInvalidAuditLimit, params.Limit)
 	}
 
-	where, args := auditFilterWhere(params)
+	filters, args := auditFilters(params)
 	filtered := len(args) > 0
 	offset := params.Offset
 
@@ -185,21 +230,14 @@ func (p *AuditStore) ListAuditLogs(ctx context.Context, params models.AuditListP
 		// created_at <= $c is the index condition; the OR only trims the
 		// rows tied with the cursor.
 		args = append(args, c.CreatedAt, c.ID)
-		where += fmt.Sprintf(" AND created_at <= $%[1]d AND (created_at < $%[1]d OR id > $%[2]d::uuid)", len(args)-1, len(args))
+		filters += fmt.Sprintf(" AND created_at <= $%[1]d AND (created_at < $%[1]d OR id > $%[2]d::uuid)", len(args)-1, len(args))
 		offset = 0
 	}
 
 	args = append(args, params.Limit+1, offset)
-	// The formatted parts are the predicate built by auditFilterWhere from
-	// constant clauses and $n placeholders (values are always bound
-	// arguments) and placeholder numbers; no caller input reaches the text.
-	query := fmt.Sprintf( //nolint:gosec // G201: where is built from constant clauses with bound placeholders
-		"SELECT id, action, project_id, repository_id, actor_id, actor_type, details_json::text, resource_type, resource_id, "+
-			"host(ip_address) AS ip_address, created_at FROM audit_logs %s ORDER BY created_at DESC, id LIMIT $%d OFFSET $%d",
-		where,
-		len(args)-1,
-		len(args),
-	)
+	// The query is built from constant clauses and $n placeholders (values are
+	// always bound arguments); no caller input reaches the text.
+	query := auditPageQuery(params.ProjectID != "", filters, len(args)-1, len(args))
 
 	rows, err := p.db.QueryContext(ctx, query, args...)
 	if err != nil {
@@ -255,8 +293,9 @@ func (p *AuditStore) ListAuditLogs(ctx context.Context, params models.AuditListP
 		return page, nil
 	}
 
-	// Count args are the filter args only (the cursor branch returned above).
-	page.Total, page.TotalExact, err = p.auditTotal(ctx, where, args[:len(args)-2], filtered, offset, len(page.Logs), hasMore)
+	where, countArgs := auditFilterWhere(params)
+
+	page.Total, page.TotalExact, err = p.auditTotal(ctx, where, countArgs, filtered, offset, len(page.Logs), hasMore)
 	if err != nil {
 		return nil, err
 	}
