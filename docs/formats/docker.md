@@ -50,7 +50,7 @@ What a token can do is not stored in it. It names who you are, as an anonymous c
 - A registry token lasts 10 minutes and is signed with the server's HMAC key (`AUTH_HMAC_KEY`, generated and shared between replicas when unset). Clients fetch a new one on their own.
 - A registry token works only under `/v2/`. It is no credential for `/api/` or `/repos/`, and it cannot be exchanged for a new one.
 - Credentials sent unprompted, as Basic or Bearer with an access token, still work on `/v2/`: `curl -u user:TOKEN`, kaniko and CI tools that do not follow the challenge.
-- The token service takes `GET` only. `scope` is accepted and ignored. A `service` other than `openartifact` is `400`.
+- The token service takes `GET` only. The OAuth2 `POST`, which containerd and BuildKit try first, is `404`, and they go on with `GET`. `scope` is accepted and ignored. A `service` other than `openartifact` is `400`.
 - `GET /v2/_catalog` needs an authenticated client. Anonymous clients get `401` with `scope="registry:catalog:*"`.
 
 The realm is an absolute URL on the origin the client used, or on [`BASE_URL`](../getting-started/installation.md#the-public-url-and-base_url) when it is set. A reverse proxy must pass `/v2/token` through with the `Host` header, or with `X-Forwarded-Host` and `X-Forwarded-Proto` from a trusted proxy, and must not require its own login for it.

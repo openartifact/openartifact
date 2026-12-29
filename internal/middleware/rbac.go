@@ -150,6 +150,12 @@ func RBACMiddleware(cfg RBACConfig, db RBACMiddlewareStore, evaluator *auth.Eval
 				return
 			}
 
+			if isRegistryTokenPost(r) {
+				httpx.WriteError(w, http.StatusNotFound, "not_found", "the token service takes GET only")
+
+				return
+			}
+
 			principal, credential, err := resolvePrincipal(ctx, r, cfg, db, log)
 			if err != nil {
 				writeAuthUnavailable(w, r, log, "token validation error", err)
@@ -385,6 +391,15 @@ const RegistryTokenPath = "/v2/token"
 // isRegistryTokenRequest reports whether r is a request to the token service.
 func isRegistryTokenRequest(r *http.Request) bool {
 	return r.Method == http.MethodGet && r.URL.Path == RegistryTokenPath
+}
+
+// isRegistryTokenPost reports whether r is the OAuth2 form of the token request,
+// which the token service does not offer. containerd and BuildKit send it first
+// when they have credentials and use GET after a 404, the status the
+// distribution specification names for this. It is answered before the
+// repository rules, which would read it as a write to a repository "token".
+func isRegistryTokenPost(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.URL.Path == RegistryTokenPath
 }
 
 // isDockerPing reports whether r is the distribution API version check
