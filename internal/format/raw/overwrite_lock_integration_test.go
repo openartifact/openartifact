@@ -8,6 +8,7 @@ package raw
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"fmt"
 	"net/http"
@@ -17,7 +18,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -67,7 +67,7 @@ func newOverwriteDB(t *testing.T) *database.PostgresDB {
 
 	t.Cleanup(func() { _ = admin.Close() })
 
-	dbName := fmt.Sprintf("oa_rawoverwrite_%d", time.Now().UnixNano())
+	dbName := "oa_rawoverwrite_" + strings.ToLower(rand.Text())
 	if _, err := admin.ExecContext(t.Context(), `CREATE DATABASE `+dbName); err != nil {
 		t.Fatalf("create database: %v", err)
 	}

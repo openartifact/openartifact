@@ -9,17 +9,18 @@ package tiering
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -68,7 +69,7 @@ func newPGTestDB(t *testing.T) *database.PostgresDB {
 
 	t.Cleanup(func() { _ = admin.Close() })
 
-	dbName := fmt.Sprintf("oa_tiering_%d", time.Now().UnixNano())
+	dbName := "oa_tiering_" + strings.ToLower(rand.Text())
 	if _, err := admin.ExecContext(context.Background(), `CREATE DATABASE `+dbName); err != nil {
 		t.Fatalf("create database: %v", err)
 	}

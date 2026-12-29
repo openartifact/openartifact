@@ -8,11 +8,11 @@ package api
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -158,7 +158,7 @@ func bundleTestDB(t *testing.T) *database.PostgresDB {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = admin.Close() })
 
-	name := fmt.Sprintf("oa_bundle_dt_%d", time.Now().UnixNano())
+	name := "oa_bundle_dt_" + strings.ToLower(rand.Text())
 	_, err = admin.ExecContext(context.Background(), `CREATE DATABASE `+name)
 	require.NoError(t, err)
 	t.Cleanup(func() {
