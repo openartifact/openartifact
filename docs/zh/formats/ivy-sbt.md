@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 122e27bf021283595738d0e954e039351abf66761ed9870b64201bd90591b36b -->
+<!-- English source sha256: 3b7fe15bbea1b65d6827ecde035ddfd2ea8273b62a4df4f44436d1125a3cbc71 -->
 
 # Ivy 与 sbt
 
