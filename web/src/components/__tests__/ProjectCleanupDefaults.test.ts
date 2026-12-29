@@ -48,10 +48,10 @@ describe('ProjectCleanupDefaults', () => {
   })
 
   it('shows both rules of a policy that combines a count with an age', async () => {
-    const wrapper = mountTab(false, [{ ...POLICIES[0], keep_since_days: 90 }])
+    const wrapper = mountTab(false, [{ ...POLICIES[0], keep_since_days: 1000 }])
     await flushPromises()
     const rule = wrapper.find('[data-testid="cleanup-row"]').text().replace(/\s+/g, ' ')
-    expect(rule).toContain('Keep last 5 · Keep 90 days')
+    expect(rule).toContain('Keep last 5 · Keep 1,000 days')
   })
 
   it('lets an owner create a default policy', async () => {

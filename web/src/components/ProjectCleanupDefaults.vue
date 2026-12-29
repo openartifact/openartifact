@@ -43,9 +43,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <tr v-for="p in items" :key="p.id" class="group/row" data-testid="cleanup-row">
             <td class="truncate px-4 py-3 text-sm font-medium text-foreground" :class="GROW_CELL" :title="p.name">{{ p.name }}</td>
             <td class="px-3 py-3 text-sm text-muted">
-              <span v-if="p.keep_count != null">{{ t('cleanup.keepLast') }} <span class="font-mono font-semibold text-foreground">{{ p.keep_count }}</span></span>
+              <span v-if="p.keep_count != null">{{ t('cleanup.keepLast') }} <span class="font-mono font-semibold text-foreground">{{ formatNumber(p.keep_count) }}</span></span>
               <span v-if="p.keep_count != null && p.keep_days != null"> · </span>
-              <span v-if="p.keep_days != null">{{ t('cleanup.keepFor') }} <span class="font-mono font-semibold text-foreground">{{ p.keep_days }}</span> {{ t('cleanup.days') }}</span>
+              <span v-if="p.keep_days != null">{{ t('cleanup.keepFor') }} <span class="font-mono font-semibold text-foreground">{{ formatNumber(p.keep_days) }}</span> {{ t('cleanup.days') }}</span>
               <span v-if="p.download_days != null">
                 <template v-if="p.keep_count != null || p.keep_days != null"> · </template>
                 {{ tp('cleanup.keepDownloaded', { n: p.download_days }) }}
@@ -122,6 +122,7 @@ import { useCleanupPolicyPanel } from '../composables/useCleanupPolicyPanel'
 import { errorStatus } from '../lib/projectAccess'
 import { useToastStore } from '../stores/toast'
 import { t, tp } from '../i18n'
+import { formatNumber } from '../lib/intl'
 
 const props = defineProps<{ project: string; canEdit: boolean }>()
 
