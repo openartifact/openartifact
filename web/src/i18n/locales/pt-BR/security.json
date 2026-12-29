@@ -4,6 +4,7 @@
   "security.common.package": "Pacote",
   "security.common.selectPackage": "Selecione um pacote",
   "security.common.noPackages": "Este repositório não tem pacotes.",
+  "security.common.scanPageMismatch": "O servidor respondeu com a página {got} da lista de varreduras em vez da página {want}.",
   "security.common.loadReposFailed": "Falha ao carregar os repositórios",
   "security.common.loadPackagesFailed": "Falha ao carregar os pacotes",
   "security.common.retry": "Tentar novamente",

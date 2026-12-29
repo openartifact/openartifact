@@ -114,7 +114,7 @@ func (s *Service) unrefreshed(
 	defer cancel()
 
 	if errors.Is(ferr, errNotFound) {
-		if err := s.db.MarkProxyCacheEntryGone(lctx, repo.ID, d.key, seen.BlobKey); err != nil {
+		if err := s.db.MarkProxyCacheEntryGone(lctx, repo.ID, d.key, seen.BlobKey, seen.ExpiresAt); err != nil {
 			s.log.Errorw("failed to mark a proxy cache entry removed upstream", "repo", repo.Name, "path", d.key, "error", err)
 		}
 	}

@@ -45,7 +45,7 @@ describe('security api', () => {
       if (++calls > 5) throw new Error('walked on')
       return json({ scans: [{ id: 's' }], page: 1, has_more: true })
     })
-    await expect(listVulnScans('r')).rejects.toThrow('answered page 1 for page 2')
+    await expect(listVulnScans('r')).rejects.toThrow('The server answered page 1 of the scan list instead of page 2.')
   })
 
   it('lists scanner readiness from the repository-scoped endpoint', async () => {

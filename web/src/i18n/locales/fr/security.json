@@ -4,6 +4,7 @@
   "security.common.package": "Paquet",
   "security.common.selectPackage": "Sélectionner un paquet",
   "security.common.noPackages": "Ce dépôt ne contient aucun paquet.",
+  "security.common.scanPageMismatch": "Le serveur a renvoyé la page {got} de la liste des analyses au lieu de la page {want}.",
   "security.common.loadReposFailed": "Échec du chargement des dépôts",
   "security.common.loadPackagesFailed": "Échec du chargement des paquets",
   "security.common.retry": "Réessayer",

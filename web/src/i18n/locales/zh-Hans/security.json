@@ -4,6 +4,7 @@
   "security.common.package": "软件包",
   "security.common.selectPackage": "选择软件包",
   "security.common.noPackages": "此仓库中没有软件包。",
+  "security.common.scanPageMismatch": "服务器返回了扫描列表的第 {got} 页，而不是第 {want} 页。",
   "security.common.loadReposFailed": "加载仓库失败",
   "security.common.loadPackagesFailed": "加载软件包失败",
   "security.common.retry": "重试",
