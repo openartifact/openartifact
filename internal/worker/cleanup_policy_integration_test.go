@@ -777,3 +777,84 @@ func TestCleanupAndGCKeepBundledDockerImage(t *testing.T) {
 		t.Error("GC kept the untagged manifest of an unbundled image")
 	}
 }
+
+// duePolicy is an enabled policy due now that would remove version 1.0 of the
+// two it seeds, together with the row as the cycle listed it.
+func (s *cleanupSeed) duePolicy(name string) (*models.CleanupPolicy, string) {
+	s.t.Helper()
+
+	repoID := s.repo(name)
+	old, _ := s.mvn(repoID, mvnRow{artifact: "a", version: "1.0", ext: "jar", ageDays: 40})
+	s.mvn(repoID, mvnRow{artifact: "a", version: "2.0", ext: "jar", ageDays: 10})
+
+	p := s.policy(repoID, new(1), nil, "")
+	s.exec(`UPDATE cleanup_policies SET created_at = now() - interval '30 days' WHERE id = $1`, p.ID)
+
+	return s.stored(p.ID), old
+}
+
+func (s *cleanupSeed) stored(policyID string) *models.CleanupPolicy {
+	s.t.Helper()
+
+	p, err := s.pg.GetCleanupPolicy(context.Background(), policyID)
+	if err != nil || p == nil {
+		s.t.Fatalf("GetCleanupPolicy = %v, %v", p, err)
+	}
+
+	return p
+}
+
+// TestCleanupUsesThePolicyAsItIsNow: a cycle lists the policies once and may take
+// long to reach the last one. What an administrator changed meanwhile applies.
+func TestCleanupUsesThePolicyAsItIsNow(t *testing.T) {
+	s := newCleanupSeed(t)
+	ctx := context.Background()
+
+	for i, tc := range []struct {
+		name    string
+		change  string
+		removed bool
+		ran     bool
+	}{
+		{"unchanged", `SELECT 1 WHERE $1::uuid IS NOT NULL`, true, true},
+		{"disabled", `UPDATE cleanup_policies SET enabled = false WHERE id = $1`, false, false},
+		{"loosened", `UPDATE cleanup_policies SET keep_last_n = 5 WHERE id = $1`, false, true},
+		{"already run", `UPDATE cleanup_policies SET last_run_at = now() WHERE id = $1`, false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			listed, old := s.duePolicy("stale-" + strconv.Itoa(i))
+
+			s.exec(tc.change, listed.ID)
+			s.w.executePolicy(ctx, listed)
+
+			if removed := !s.rowExists(old); removed != tc.removed {
+				t.Errorf("old version removed = %v, want %v", removed, tc.removed)
+			}
+
+			if ran := s.stored(listed.ID).LastRunDeleted != nil; ran != tc.ran {
+				t.Errorf("run recorded = %v, want %v", ran, tc.ran)
+			}
+		})
+	}
+}
+
+// TestCleanupInterruptedByShutdownStaysDue: a run the shutdown cut short must not
+// count as the run of its schedule, or the rest waits for the next one.
+func TestCleanupInterruptedByShutdownStaysDue(t *testing.T) {
+	s := newCleanupSeed(t)
+	listed, old := s.duePolicy("shutdown")
+
+	s.w.Stop()
+	s.w.runAndRecord(s.w.runCtx, listed)
+
+	if got := s.stored(listed.ID); got.LastRunAt != nil || !s.w.shouldRunPolicy(got) {
+		t.Fatalf("last_run_at = %v, want the policy still due", got.LastRunAt)
+	}
+
+	next := NewCleanupWorker(s.pg, s.blobs, testLogger(t))
+	next.executePolicy(context.Background(), listed)
+
+	if s.rowExists(old) {
+		t.Error("the run after the restart did not finish the cleanup")
+	}
+}

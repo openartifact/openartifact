@@ -291,15 +291,38 @@ func (w *CleanupWorker) executePolicy(ctx context.Context, policy *models.Cleanu
 	}
 	defer release()
 
-	w.runAndRecord(ctx, policy)
+	// The row was listed before the lock was taken, possibly long before: an
+	// administrator may have changed the policy since, or another replica may
+	// have run it.
+	current, err := w.db.GetCleanupPolicy(ctx, policy.ID)
+	if err != nil {
+		w.log.Warnw("could not reload cleanup policy, leaving it for the next cycle", "policy_id", policy.ID, "error", err)
+		return
+	}
+
+	if current == nil || !current.Enabled || !w.shouldRunPolicy(current) {
+		w.log.Debugw("cleanup policy is not due any more", "policy_id", policy.ID)
+		return
+	}
+
+	w.runAndRecord(ctx, current)
 }
 
-// runAndRecord executes the policy and persists the outcome. The caller must
-// hold the policy lock.
+// runAndRecord executes the policy and persists the outcome, except that of a
+// run the shutdown of the worker interrupted: recording it would count as the
+// run of the current schedule, and the rest would wait for the next one. The
+// caller must hold the policy lock.
 func (w *CleanupWorker) runAndRecord(ctx context.Context, policy *models.CleanupPolicy) {
 	deletedCount, runErr := w.runPolicy(ctx, policy)
 
-	// Persist the result even when ctx expired or was cancelled mid-run.
+	if w.runCtx.Err() != nil {
+		w.log.Infow("cleanup policy run interrupted by shutdown", "policy_id", policy.ID, "policy_name", policy.Name,
+			"deleted", deletedCount, "error", runErr)
+
+		return
+	}
+
+	// Persist the result even when ctx expired mid-run.
 	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), policyRecordTimeout)
 	defer cancel()
 
