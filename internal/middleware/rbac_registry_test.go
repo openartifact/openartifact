@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openartifact/openartifact/internal/audit"
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/pkg/logger"
@@ -360,5 +361,33 @@ func TestRegistryLegacyKeyToken(t *testing.T) {
 	off := newRegistryRig(t, RBACConfig{LegacyAPIKey: "legacy-key", RegistryTokens: rig.tokens})
 	if rw := off.do(http.MethodGet, "/v2/", bearer(token)); rw.Code != http.StatusUnauthorized {
 		t.Fatalf("legacy registry token with the key disabled = %d, want 401", rw.Code)
+	}
+}
+
+// containerd and BuildKit ask the token service with POST first. The answer has
+// to be 404, and must not look like a failed login in the audit log.
+func TestRegistryTokenPostIsNotAudited(t *testing.T) {
+	rig := newRegistryRig(t, RBACConfig{})
+	db := &auditCaptureDB{events: make(chan *models.AuditLog, 1)}
+	auditLogger := audit.NewLogger(db, nil, nil, 1)
+	handler := DenialAuditMiddleware(auditLogger)(rig.handler)
+
+	form := strings.NewReader("grant_type=password&service=openartifact&username=jane&password=" + rig.secret)
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v2/token", form)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	rw := httptest.NewRecorder()
+	handler.ServeHTTP(rw, req)
+
+	if err := auditLogger.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+
+	if rw.Code != http.StatusNotFound {
+		t.Errorf("POST /v2/token = %d, want 404", rw.Code)
+	}
+
+	if len(db.events) != 0 {
+		t.Errorf("POST /v2/token was audited: %s", (<-db.events).DetailsJSON)
 	}
 }

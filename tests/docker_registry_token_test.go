@@ -272,13 +272,18 @@ func TestRegistryTokenServiceRejectsOtherServices(t *testing.T) {
 	}
 }
 
-// Only GET is the token service: the path is not a repository route for any
-// other method.
+// Only GET is the token service. containerd and BuildKit ask with an OAuth2 POST
+// first and use GET after a 404; the POST is no write to a repository "token".
 func TestRegistryTokenServiceIsGetOnly(t *testing.T) {
 	c, _, _ := newRegistryClient(t, middleware.RBACConfig{})
 
-	if rw := c.do(http.MethodPost, "/v2/token", nil); rw.Code == http.StatusOK {
-		t.Fatalf("POST /v2/token = %d", rw.Code)
+	rw := c.do(http.MethodPost, "/v2/token", nil)
+	if rw.Code != http.StatusNotFound {
+		t.Fatalf("POST /v2/token = %d, want 404", rw.Code)
+	}
+
+	if challenge := rw.Header().Get("WWW-Authenticate"); challenge != "" {
+		t.Errorf("POST /v2/token asks for credentials: %q", challenge)
 	}
 }
 
