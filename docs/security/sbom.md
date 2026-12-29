@@ -10,7 +10,7 @@ Use this page to generate a software bill of materials (SBOM) or a vulnerability
 
 The documents are built from data OpenArtifact already holds: the artifact's properties, the package listing, the latest license scan and the latest vulnerability scan. You can [sign them as in-toto attestations](#signed-sbom-and-vex-attestations) and [push them to Dependency-Track](dependency-track.md).
 
-All endpoints are admin only. Generation is manual: nothing is stored on upload. See [Scanning](scanning.md) for how the scans run.
+Reading is open to global admins and holders of [`security_read`](rbac.md#reading-security-results) on the repository; everything else is admin only. Generation is manual: nothing is stored on upload. See [Scanning](scanning.md) for how the scans run.
 
 ## SBOM
 

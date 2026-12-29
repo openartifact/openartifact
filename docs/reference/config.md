@@ -354,6 +354,14 @@ This page lists every configuration key with its type, built-in default and the 
 | `recovery.journal.concurrency` | `OPENARTIFACT_RECOVERY_JOURNAL_CONCURRENCY` | int | `32` | `concurrency` is how many sidecar blobs are written or deleted at once. |
 | `recovery.journal.reconcileInterval` | `OPENARTIFACT_RECOVERY_JOURNAL_RECONCILE_INTERVAL` | duration | `24h` | `reconcileInterval` is how often every journaled table is re-checked for rows without a sidecar (backfill) and sidecars without a row. Zero disables periodic reconciles after the first complete one. |
 
+## docker
+
+`docker` configures the docker registry (see [formats/docker.md](../formats/docker.md)).
+
+| YAML key | Env | Type | Default | Description |
+|---|---|---|---|---|
+| `docker.hostnames` | `OPENARTIFACT_DOCKER_HOSTNAMES` | map | `empty` | `hostnames` maps a host name to a docker repository served at the root of that host: there /v2/\<image> means /v2/\<repository>/\<image>. TLS and DNS for the host are the operator's task. Empty by default. |
+
 ## projects
 
 `projects` tunes project self-service (see [security/projects.md](../security/projects.md)).
