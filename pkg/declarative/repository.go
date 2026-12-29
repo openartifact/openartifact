@@ -64,6 +64,7 @@ var repoProxyOnly = []string{
 	"cache_ttl_seconds", "negative_cache_ttl_seconds", "max_stale_seconds", "min_age_hours",
 	"curation_mode", repoFieldCuration, "retain_cached_files", "skip_metadata_only_findings",
 	"cache_max_age_days", "cache_max_idle_days",
+	"npm_audit_upstream",
 }
 
 // repositoryKind implements the Repository manifest kind.
@@ -147,6 +148,7 @@ func (repositoryKind) Schema() *Field {
 		"cache_max_age_days":          {Type: TInt, Nullable: true, Min: 1, HasMin: true},
 		"cache_max_idle_days":         {Type: TInt, Nullable: true, Min: 1, HasMin: true},
 		"skip_metadata_only_findings": repoBoolField(),
+		"npm_audit_upstream":          repoBoolField(),
 		repoFieldQuota: {Type: TObject, Fields: map[string]*Field{
 			"max_size_bytes":         repoIntField(0),
 			"max_artifact_count":     repoIntField(0),
@@ -248,6 +250,10 @@ func repoValidateHostedFlags(o *Object, repoType, format string) []error {
 
 	if Bool(o.Spec, "allow_full_unpublish") && (repoType != repoTypeHosted || format != "npm") {
 		add("allow_full_unpublish is only valid for hosted npm repositories")
+	}
+
+	if Bool(o.Spec, "npm_audit_upstream") && (repoType != repoTypeProxy || format != "npm") {
+		add("npm_audit_upstream is only valid for npm proxy repositories")
 	}
 
 	return errs
@@ -547,6 +553,7 @@ type repoAPI struct {
 	CacheMaxAgeDays          *int     `json:"cache_max_age_days"`
 	CacheMaxIdleDays         *int     `json:"cache_max_idle_days"`
 	SkipMetadataOnlyFindings bool     `json:"skip_metadata_only_findings"`
+	NPMAuditUpstream         bool     `json:"npm_audit_upstream"`
 	UpstreamURL              string   `json:"upstream_url"`
 	UpstreamURLs             []string `json:"upstream_urls"`
 	UpstreamUsername         string   `json:"upstream_username"`
@@ -641,6 +648,10 @@ func (r *repoAPI) spec() map[string]any {
 		s["skip_metadata_only_findings"] = r.SkipMetadataOnlyFindings
 		s["cache_max_age_days"] = repoNum(r.CacheMaxAgeDays)
 		s["cache_max_idle_days"] = repoNum(r.CacheMaxIdleDays)
+
+		if r.Format == "npm" {
+			s["npm_audit_upstream"] = r.NPMAuditUpstream
+		}
 	case repoTypeGroup:
 		s["merge_proxy_versions"] = r.MergeProxyVersions
 		s["login_challenge"] = r.LoginChallenge

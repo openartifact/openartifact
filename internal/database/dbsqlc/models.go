@@ -1328,6 +1328,8 @@ type Repository struct {
 	CacheMaxAgeDays *int32 `db:"cache_max_age_days" json:"cache_max_age_days"`
 	// Proxy repositories only: the proxy cache worker deletes a cached file not downloaded for this many days.
 	CacheMaxIdleDays *int32 `db:"cache_max_idle_days" json:"cache_max_idle_days"`
+	// npm proxy repositories only: npm audit is forwarded to the upstream registry while the OSV mirror has no npm data. Names of packages hosted on this server are not sent.
+	NpmAuditUpstream bool `db:"npm_audit_upstream" json:"npm_audit_upstream"`
 }
 
 type RepositoryAttestationAttach struct {

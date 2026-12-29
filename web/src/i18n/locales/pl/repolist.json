@@ -203,5 +203,6 @@
   "rl.ai.col.license": "Licencja",
   "rl.ai.col.tags": "Tagi",
   "rl.ai.col.updated": "Zaktualizowano",
-  "rl.policies.skipMetadataOnly": "Pomijane wyniki tylko dla metadanych"
+  "rl.policies.skipMetadataOnly": "Pomijane wyniki tylko dla metadanych",
+  "rl.policies.npmAuditUpstream": "npm audit przekazywany"
 }

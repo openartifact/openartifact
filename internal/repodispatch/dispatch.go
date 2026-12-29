@@ -23,6 +23,7 @@ import (
 	formatnix "github.com/openartifact/openartifact/internal/format/nix"
 	"github.com/openartifact/openartifact/internal/group"
 	"github.com/openartifact/openartifact/internal/middleware"
+	"github.com/openartifact/openartifact/internal/npmaudit"
 	"github.com/openartifact/openartifact/internal/ocipath"
 	"github.com/openartifact/openartifact/internal/proxy"
 	"github.com/openartifact/openartifact/internal/repotype"
@@ -58,6 +59,8 @@ type Dispatcher struct {
 	proxy *proxy.Service
 	group *group.Handler
 	authz Authorizer
+	// audit answers "npm audit" (WithNPMAudit).
+	audit *npmaudit.Handler
 	// baseURL is the explicit BASE_URL override (WithBaseURL).
 	baseURL string
 
@@ -93,6 +96,25 @@ func (d *Dispatcher) WithBaseURL(baseURL string) *Dispatcher {
 	d.group.SetBaseURL(baseURL)
 
 	return d
+}
+
+// WithNPMAudit enables the bulk advisory request of npm repositories.
+func (d *Dispatcher) WithNPMAudit(h *npmaudit.Handler) *Dispatcher {
+	d.audit = h
+
+	return d
+}
+
+// serveNPMAudit answers "npm audit" for hosted, proxy and group repositories
+// alike. RBAC authorized it as a read, so it never reaches a POST route of a
+// format: a repository that is not npm has no such path.
+func (d *Dispatcher) serveNPMAudit(w http.ResponseWriter, r *http.Request, repo *models.Repository) {
+	if d.audit == nil || repo == nil || repo.Format != "npm" {
+		http.NotFound(w, r)
+		return
+	}
+
+	d.audit.Serve(w, r, repo, func(member *models.Repository) bool { return d.authorize(r, member, "") })
 }
 
 // WithDeployRouters enables the deploy target of groups: writes sent to a group
@@ -151,25 +173,13 @@ func (d *Dispatcher) Middleware(next http.Handler) http.Handler {
 			return
 		}
 
+		if middleware.IsNPMAudit(r) {
+			d.serveNPMAudit(w, r, repo)
+			return
+		}
+
 		if repo == nil || repo.RepoType == repotype.Hosted || repo.RepoType == "" {
-			if hint := wrongUploadHint(repo, r); hint != "" {
-				http.Error(w, hint, http.StatusNotFound)
-				return
-			}
-
-			// A hosted repository of a format mounted on the dispatcher (apk) serves a mirror tree of free-form paths
-			// (<branch>/<repo>/<arch>/<file>) that no route of the shared
-			// /repos/{name} router can express without shadowing the other
-			// formats, so it is served here by the format's own router.
-			if repo != nil && repotype.MountOf(repo.Format) == repotype.MountDispatcher {
-				_, tail := middleware.RepoAndPath(r.URL.Path)
-				d.serveMember(w, r, repo, strings.TrimPrefix(tail, "/"))
-
-				return
-			}
-
-			next.ServeHTTP(w, r)
-
+			d.serveHosted(w, r, repo, next)
 			return
 		}
 
@@ -221,6 +231,28 @@ func (d *Dispatcher) Middleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		}
 	})
+}
+
+// serveHosted passes a request for a hosted (or unknown) repository to next,
+// except for what only the dispatcher can serve.
+func (d *Dispatcher) serveHosted(w http.ResponseWriter, r *http.Request, repo *models.Repository, next http.Handler) {
+	if hint := wrongUploadHint(repo, r); hint != "" {
+		http.Error(w, hint, http.StatusNotFound)
+		return
+	}
+
+	// A hosted repository of a format mounted on the dispatcher (apk) serves a mirror tree of free-form paths
+	// (<branch>/<repo>/<arch>/<file>) that no route of the shared
+	// /repos/{name} router can express without shadowing the other
+	// formats, so it is served here by the format's own router.
+	if repo != nil && repotype.MountOf(repo.Format) == repotype.MountDispatcher {
+		_, tail := middleware.RepoAndPath(r.URL.Path)
+		d.serveMember(w, r, repo, strings.TrimPrefix(tail, "/"))
+
+		return
+	}
+
+	next.ServeHTTP(w, r)
 }
 
 // deployTarget returns the hosted member a write sent to the group grp is

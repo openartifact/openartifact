@@ -191,5 +191,6 @@
   "rl.ai.col.license": "License",
   "rl.ai.col.tags": "Tags",
   "rl.ai.col.updated": "Updated",
-  "rl.policies.skipMetadataOnly": "Metadata-only findings skipped"
+  "rl.policies.skipMetadataOnly": "Metadata-only findings skipped",
+  "rl.policies.npmAuditUpstream": "npm audit forwarded"
 }

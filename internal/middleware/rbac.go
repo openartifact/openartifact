@@ -1087,6 +1087,11 @@ func classifyRoute(r *http.Request) routeScope {
 		action = "read"
 	}
 
+	if IsNPMAudit(r) {
+		// The whole repository is read, not a path in it.
+		return routeScope{action: "read", repoName: repoName}
+	}
+
 	return routeScope{action: action, repoName: repoName, artifactPath: artifactPath}
 }
 
@@ -1111,6 +1116,23 @@ func isPubPublishStep(method, urlPath, artifactPath string) bool {
 	}
 
 	return artifactPath == pkgpub.NewPath || artifactPath == pkgpub.FinishPath
+}
+
+// NPMAuditPath is the repository-relative path of npm's bulk advisory request.
+const NPMAuditPath = "-/npm/v1/security/advisories/bulk"
+
+// IsNPMAudit reports whether the request is npm's bulk advisory request,
+// "npm audit": a POST that only reads. It is matched on the whole path of a
+// shared mount, so no other format's POST is authorized as a read by it; the
+// repository dispatcher serves or refuses every request this reports.
+func IsNPMAudit(r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		return false
+	}
+
+	repoName, _ := extractRepoAndPath(r.URL.Path)
+
+	return repoName != "" && r.URL.Path == "/repos/"+repoName+"/"+NPMAuditPath
 }
 
 // isSwiftLogin reports whether the request is "swift package-registry login":

@@ -18,6 +18,7 @@ import (
 	"github.com/openartifact/openartifact/internal/importmeta"
 	"github.com/openartifact/openartifact/internal/license"
 	"github.com/openartifact/openartifact/internal/middleware"
+	"github.com/openartifact/openartifact/internal/npmaudit"
 	"github.com/openartifact/openartifact/internal/repodispatch"
 	"github.com/openartifact/openartifact/internal/search"
 	"github.com/openartifact/openartifact/internal/secrets"
@@ -272,6 +273,13 @@ func (a *app) registerFormatRoutes() error {
 		WithDeployRouters(plugin.WriteRouters(a.web.hosted)).
 		WithGroupMetadata(a.store.blobs, w.groupMeta).
 		WithGroupMetadataWait(a.cfg.Workers.GroupMetadataWaitTimeout).WithApkKeys(w.apkKeys).WithNixKeys(w.nixKeys)
+
+	var mirror npmaudit.Mirror
+	if a.cfg.OSVMirror.Enabled {
+		mirror = vuln.NewMirror(a.db)
+	}
+
+	repoDispatch.WithNPMAudit(npmaudit.New(a.log, a.db, mirror, w.proxySvc))
 
 	if err := a.mountFormats(repoDispatch); err != nil {
 		return a.fail("failed to mount the format handlers", err)

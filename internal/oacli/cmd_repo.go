@@ -182,7 +182,7 @@ func repoShow(client *Client, name, outFmt string) {
 	for _, k := range []string{
 		"name", "format", "repo_type", "description", "public", "upstream_url", "upstream_urls", "trash_retention_days",
 		"immutable_releases", "merge_proxy_versions", "login_challenge", "deploy_target", "sign_packages", "honour_quay_expiry",
-		"allow_full_unpublish", "cache_max_age_days", "cache_max_idle_days", "created_at", "updated_at",
+		"allow_full_unpublish", "cache_max_age_days", "cache_max_idle_days", "npm_audit_upstream", "created_at", "updated_at",
 	} {
 		if v, ok := result[k]; ok {
 			_, _ = fmt.Fprintf(w, "%s\t%s\n", k, cell(v))
@@ -250,6 +250,12 @@ func repoUpdateCmd(a *app) *cobra.Command {
 		"Hosted npm repositories: allow unpublishing versions older than 72 hours (--allow-full-unpublish=false to stop)",
 	)
 
+	npmAuditUpstream := fl.Bool(
+		"npm-audit-upstream",
+		false,
+		"npm proxy repositories: forward npm audit to the upstream while the server has no npm advisory data "+
+			"(--npm-audit-upstream=false to stop)",
+	)
 	cacheMaxAge := fl.String(
 		"cache-max-age-days",
 		"",
@@ -328,11 +334,15 @@ func repoUpdateCmd(a *app) *cobra.Command {
 			body["allow_full_unpublish"] = *fullUnpublish
 		}
 
+		if set("npm-audit-upstream") {
+			body["npm_audit_upstream"] = *npmAuditUpstream
+		}
+
 		if len(body) == 0 {
 			dief(
 				"nothing to update: pass --description, --public[=false], --trash-retention-days, " +
 					"--immutable-releases[=false], --sign-packages[=false], --honour-quay-expiry[=false], " +
-					"--allow-full-unpublish[=false], --deploy-target " +
+					"--allow-full-unpublish[=false], --npm-audit-upstream[=false], --deploy-target " +
 					"or --merge-proxy-versions[=false]",
 			)
 		}

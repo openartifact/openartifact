@@ -417,6 +417,8 @@
   "repos.trust.reverify": "重新验证现有证明",
   "repos.settings.skipMetadataOnlyFindings": "跳过仅含元数据的发现",
   "repos.settings.skipMetadataOnlyFindingsHint": "对于代理仅缓存了 .pom 而没有 jar 的版本,不记录漏洞发现。此类版本已记录的发现会被关闭。",
+  "repos.settings.npmAuditUpstream": "将 npm audit 转发到上游",
+  "repos.settings.npmAuditUpstreamHint": "当本服务器没有 npm 安全公告数据时,将审计中的包名和版本发送到上游仓库。本服务器托管的包名永远不会发送。",
   "repos.proxy.title": "上游正向代理",
   "repos.proxy.mode": "上游正向代理",
   "repos.proxy.mode.inherit": "继承全局设置",

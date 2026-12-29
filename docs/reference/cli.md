@@ -528,6 +528,7 @@ oa repo update <name> [flags]
 | `--immutable-releases` | none | Block deleting or overwriting released versions (--immutable-releases=false to allow) |
 | `--login-challenge` | none | Group repositories: answer anonymous requests for missing files with 401 when they cannot read every member (--login-challenge=false restores 404) |
 | `--merge-proxy-versions` | none | Group repositories, administrators only: merge proxy members' versions of names a hosted member holds (--merge-proxy-versions=false restores hosted-wins) |
+| `--npm-audit-upstream` | none | npm proxy repositories: forward npm audit to the upstream while the server has no npm advisory data (--npm-audit-upstream=false to stop) |
 | `--public` | none | Public (--public=false to make private) |
 | `--sign-packages` | none | Hosted rpm repositories: sign uploaded RPMs with the active GPG key (--sign-packages=false to stop) |
 | `--trash-retention-days` | `string` | Days deleted items stay in the trash (0 = delete immediately, default = server setting) |

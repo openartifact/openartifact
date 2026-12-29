@@ -422,6 +422,8 @@
   "repos.trust.reverify": "Verificar de nuevo las atestaciones existentes",
   "repos.settings.skipMetadataOnlyFindings": "Omitir hallazgos solo de metadatos",
   "repos.settings.skipMetadataOnlyFindingsHint": "No se registra ningún hallazgo de vulnerabilidad para una versión que el proxy guardó en caché solo como .pom, sin jar. Los hallazgos ya registrados de esas versiones se cierran.",
+  "repos.settings.npmAuditUpstream": "Reenviar npm audit al upstream",
+  "repos.settings.npmAuditUpstreamHint": "Mientras este servidor no tenga datos de avisos de npm, envía los nombres y versiones de los paquetes de una auditoría al registro upstream. Los nombres de los paquetes alojados en este servidor nunca se envían.",
   "repos.proxy.title": "Proxy de reenvío upstream",
   "repos.proxy.mode": "Proxy de reenvío upstream",
   "repos.proxy.mode.inherit": "Heredar la configuración global",

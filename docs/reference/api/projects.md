@@ -680,6 +680,7 @@ Create a repository owned by the project. Requires the maintainer or owner role 
 | `min_age_hours` | integer | no | Proxy repositories only. A version the upstream published less than this many hours ago is hidden from the rendered metadata and its files are refused on download (403). Versions with an unknown publish time are not hidden. 0 disables the gate (default); max 87600. |
 | `name` | string | yes | - |
 | `negative_cache_ttl_seconds` | integer | no | - |
+| `npm_audit_upstream` | boolean | no | npm proxy repositories only (400 validation_failed otherwise when true). When true, npm audit of this repository, or of a group through it, is forwarded to the upstream registry while the server has no npm advisory data. Names of packages hosted on this server are not sent, nor are scoped names the repository's curation blocks. |
 | `presign_downloads` | boolean | no | Nullable. |
 | `public` | boolean | no | - |
 | `repo_type` | string | no | One of: `hosted`, `proxy`, `group`. |
