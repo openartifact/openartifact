@@ -705,7 +705,7 @@ increase(openartifact_telemetry_log_records_dropped_total{scope="openartifact.au
 
 #### Volume
 
-Every authenticated `POST`, `PUT`, `PATCH` and `DELETE` that has no named action is an `http.request` event, which includes every file of every package upload (a Maven deploy is one per file). The stream sends them because the database stores them; drop them in the Collector if the SIEM only needs the named actions. Events are streamed as they are recorded, so the stream follows the write rate of the server, not the rate the database absorbs.
+Every authenticated `POST`, `PUT`, `PATCH` and `DELETE` that has no named action is an `http.request` event, which includes every file of every package upload (a Maven deploy is one per file). Requests that only read are left out unless they fail: `npm audit` and `POST /api/v1/repositories/{name}/availability`. The stream sends them because the database stores them; drop them in the Collector if the SIEM only needs the named actions. Events are streamed as they are recorded, so the stream follows the write rate of the server, not the rate the database absorbs.
 
 #### Collector routing
 

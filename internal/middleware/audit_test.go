@@ -113,6 +113,51 @@ func TestAuditMiddlewareSkipsTelemetryRelay(t *testing.T) {
 	}
 }
 
+// TestAuditMiddlewareAvailabilityBatch: the batch availability request is a POST
+// that only reads, so only a failed one is audited.
+func TestAuditMiddlewareAvailabilityBatch(t *testing.T) {
+	const availability = "/api/v1/repositories/{name}/availability"
+
+	tests := []struct {
+		name      string
+		method    string
+		route     string
+		path      string
+		status    int
+		wantEvent bool
+	}{
+		{"answered", http.MethodPost, availability, "/api/v1/repositories/npmjs/availability", http.StatusOK, false},
+		{"bad request", http.MethodPost, availability, "/api/v1/repositories/npmjs/availability", http.StatusBadRequest, true},
+		{"refused", http.MethodPost, availability, "/api/v1/repositories/npmjs/availability", http.StatusForbidden, true},
+		{"another method", http.MethodDelete, availability, "/api/v1/repositories/npmjs/availability", http.StatusOK, true},
+		{
+			"a write to a repository named availability", http.MethodPost, "/api/v1/repositories/{name}/debs",
+			"/api/v1/repositories/availability/debs", http.StatusOK, true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			db := &auditCaptureDB{events: make(chan *models.AuditLog, 1)}
+			logger := audit.NewLogger(db, nil, nil, 1)
+
+			r := chi.NewRouter()
+			r.Use(AuditMiddleware(logger))
+			r.Method(tt.method, tt.route, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(tt.status) }))
+
+			r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(context.Background(), tt.method, tt.path, nil))
+
+			if err := logger.Shutdown(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := len(db.events) == 1; got != tt.wantEvent {
+				t.Fatalf("audited = %v, want %v", got, tt.wantEvent)
+			}
+		})
+	}
+}
+
 // The middleware records the request id, status, username and token of its own
 // event and attaches them to the context, so a handler's event carries them.
 func TestAuditMiddlewareRecordsRequest(t *testing.T) {
