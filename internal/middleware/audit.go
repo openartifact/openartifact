@@ -30,7 +30,8 @@ func AuditMiddleware(auditLogger *audit.Logger, trusted ...*TrustedProxies) func
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			// RBAC ran first: the principal is known. Attach the request to the
 			// context so the events handlers record carry it too.
-			req := audit.Request{ID: requestIDOf(r.Header)}
+			clientIP := ClientIP(r, proxies)
+			req := audit.Request{ID: requestIDOf(r.Header), ClientIP: clientIP}
 
 			actor := "anonymous"
 			if p := PrincipalFromContext(r.Context()); p != nil && !p.IsAnonymous {
@@ -74,7 +75,6 @@ func AuditMiddleware(auditLogger *audit.Logger, trusted ...*TrustedProxies) func
 			if action == "" || wrapped.Status() >= http.StatusBadRequest {
 				action = audit.ActionHTTPRequest
 			}
-			clientIP := ClientIP(r, proxies)
 
 			details := fmt.Sprintf(`{"method":"%s","path":"%s","status":%d}`, r.Method, routeTemplate, wrapped.Status())
 			if wrapped.Status() >= 400 {
