@@ -42,6 +42,10 @@ type fakeDB struct {
 	entries map[string]*models.ProxyCacheEntry
 }
 
+func (*fakeDB) QuarantinedManifestDigests(context.Context, string) ([]string, error) {
+	return nil, nil
+}
+
 // IsArtifactQuarantined: nothing is quarantined in these tests.
 func (d *fakeDB) IsArtifactQuarantined(context.Context, string, []string) (bool, error) {
 	return false, nil

@@ -27,7 +27,6 @@ import (
 	"github.com/openartifact/openartifact/internal/lazyre"
 	"github.com/openartifact/openartifact/internal/ocipath"
 	"github.com/openartifact/openartifact/internal/presign"
-	"github.com/openartifact/openartifact/internal/quarantine"
 	"github.com/openartifact/openartifact/internal/storage"
 )
 
@@ -197,10 +196,7 @@ func (s *Service) serveOCIEntry(
 			s.renewDigestEntry(r.Context(), repo, entry)
 		}
 
-		if quarantine.EnforceWith(w, r, s.db, repo.ID, func(reason quarantine.Reason) {
-			_, image := ocipath.SplitName(req.Name)
-			newQuarantineBlock(reason, image, req.Ref).WriteOCI(w)
-		}, quarantine.PathKeys(key, entry.ID, req.Name+"/"+kindSegment(req.Kind)+"/"+req.Ref, req.Ref, r.URL.Path)...) {
+		if s.ociQuarantined(w, r, repo, req, key, entry) {
 			return
 		}
 

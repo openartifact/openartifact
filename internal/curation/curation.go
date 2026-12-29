@@ -338,6 +338,10 @@ func NewSet(format, mode string, rules []Rule) *Set {
 // Active reports whether the Set decides anything (mode is not off).
 func (s *Set) Active() bool { return s != nil && s.mode != ModeOff && s.mode != "" }
 
+// CanHide reports whether the Set can hide any version: an allowlist, or a
+// denylist that has rules.
+func (s *Set) CanHide() bool { return s.Active() && (s.mode == ModeAllowlist || len(s.rules) > 0) }
+
 // Mode is the mode the Set was built for.
 func (s *Set) Mode() string {
 	if s == nil || s.mode == "" {

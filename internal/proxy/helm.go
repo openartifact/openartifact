@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/lazyre"
 	"github.com/openartifact/openartifact/internal/pathseg"
 	"github.com/openartifact/openartifact/internal/presign"
 	pkghelm "github.com/openartifact/openartifact/pkg/helm"
@@ -245,12 +246,9 @@ func (s *Service) serveHelmChart(w http.ResponseWriter, r *http.Request, repo *m
 	// checked first anyway, from the cached index, so a version curated after
 	// the chart was cached is refused too. Only the rules decide here: the
 	// created time is not passed.
-	if g.Set.Active() {
-		_, gerr := s.findHelmFile(r.Context(), repo, file, func(cv pkghelm.ChartVersion) error {
-			return checkGate(g, cv.Name, cv.Version, time.Time{})
-		})
-		if gerr != nil && !errors.Is(gerr, errNotFound) {
-			s.writeResolveError(w, r, gerr)
+	if g.Set.CanHide() {
+		if cerr := s.checkHelmCurated(r.Context(), repo, g, file, key); cerr != nil {
+			s.writeResolveError(w, r, cerr)
 			return
 		}
 	}
@@ -258,6 +256,36 @@ func (s *Service) serveHelmChart(w http.ResponseWriter, r *http.Request, repo *m
 	s.serveDownload(w, r, repo, key, func(ctx context.Context) (download, error) {
 		return s.locateHelmChart(ctx, repo, file, key, g)
 	})
+}
+
+// helmNamerSuffix is what helmFileNamer appends to the version of a second chart
+// of the same file name.
+var helmNamerSuffix = lazyre.New(`-[0-9a-f]{8}$`)
+
+// checkHelmCurated is the curation verdict on charts/<file> before the cache is
+// read: by the versions of the cached index that list it, else (the upstream no
+// longer has it) by the name and version its file name states.
+func (s *Service) checkHelmCurated(
+	ctx context.Context, repo *models.Repository, g versionGate, file, key string,
+) error {
+	_, err := s.findHelmFile(ctx, repo, file, func(cv pkghelm.ChartVersion) error {
+		return checkGate(g, cv.Name, cv.Version, time.Time{})
+	})
+	if !errors.Is(err, errNotFound) {
+		return err
+	}
+
+	name, version, ok := helmCoordinates(strings.TrimSuffix(key, helmProvExt))
+	if !ok {
+		return s.checkUnlisted(ctx, repo, g, key, file)
+	}
+
+	versions := []string{version}
+	if plain := helmNamerSuffix().ReplaceAllString(version, ""); plain != version {
+		versions = append(versions, plain)
+	}
+
+	return s.checkUnlisted(ctx, repo, g, key, name, versions...)
 }
 
 // findHelmFile finds file in the cached index. hold is the refusal of a version

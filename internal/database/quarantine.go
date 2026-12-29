@@ -246,3 +246,61 @@ func (p *QuarantineStore) PackageVersionHolds(ctx context.Context, repoID, pkg, 
 
 	return holds, nil
 }
+
+// QuarantinedManifestDigests lists the hex sha256 digests the quarantine records
+// of a proxy repository point at: the digest a record names, or the content of
+// the cached manifest whose cache entry id or path it names.
+func (p *QuarantineStore) QuarantinedManifestDigests(ctx context.Context, repoID string) ([]string, error) {
+	rows, err := p.db.QueryContext(ctx, `
+		WITH held AS MATERIALIZED (
+			SELECT DISTINCT ltrim(ref.artifact_path, '/') AS path
+			FROM (
+				SELECT scan_job_id FROM vuln_results WHERE quarantined
+				UNION
+				SELECT scan_job_id FROM secret_results WHERE quarantined
+				UNION
+				SELECT scan_job_id FROM license_results WHERE quarantined
+			) q
+			JOIN scan_jobs sj ON sj.id = q.scan_job_id
+			JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
+			WHERE ref.repository_id = $1
+		)
+		SELECT substring(path FROM 'sha256:([a-f0-9]{64})$')
+		FROM held
+		WHERE path ~ 'sha256:[a-f0-9]{64}$'
+		UNION
+		SELECT e.blob_key
+		FROM held h
+		JOIN proxy_cache_entries e
+		  ON e.id = CASE WHEN h.path ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN h.path::uuid END
+		WHERE e.repository_id = $1 AND e.cache_key LIKE '%/manifests/%' AND e.blob_key <> ''
+		UNION
+		SELECT e.blob_key
+		FROM held h
+		JOIN repositories r ON r.id = $1
+		JOIN proxy_cache_entries e
+		  ON e.repository_id = r.id
+		 AND e.cache_key = ANY(ARRAY[h.path, regexp_replace(h.path, '^(v2/)?' || r.name || '/', '')])
+		WHERE e.cache_key LIKE '%/manifests/%' AND e.blob_key <> ''`, repoID)
+	if err != nil {
+		return nil, fmt.Errorf("list quarantined manifests: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var digests []string
+
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			return nil, fmt.Errorf("list quarantined manifests: %w", err)
+		}
+
+		digests = append(digests, d)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list quarantined manifests: %w", err)
+	}
+
+	return digests, nil
+}
