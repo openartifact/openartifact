@@ -15,7 +15,7 @@ Use cleanup policies to delete old package versions on a schedule, and quotas to
 
 ## Cleanup policies
 
-A background worker checks every minute which enabled policies are due (their cron schedule has fired since the last run, or since creation if never run) and executes them. A policy never runs twice at once, even with several server replicas, and a run times out after 30 minutes. The same worker also reclaims unreferenced blobs every 15 minutes.
+A background worker checks every minute which enabled policies are due (their cron schedule has fired since the last run, or since creation if never run) and executes them. A policy never runs twice at once, even with several server replicas, and a run times out after 30 minutes. A run uses the policy as it is when the run starts, so a policy you disable or change just before is respected. A run that a server shutdown interrupts is not recorded and starts again after the restart. The same worker also reclaims unreferenced blobs every 15 minutes.
 
 ### Supported formats
 
