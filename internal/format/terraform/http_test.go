@@ -44,10 +44,13 @@ func hexSHA(data []byte) string {
 }
 
 // ticketPathOf checks that link is a path-absolute ticket reference (no
-// origin: the client resolves it against the document URL) and returns the
-// URL a client fetches: without the "//DIR" module directory selector.
+// origin: the client resolves it against the document URL), or an absolute one
+// on the server's own origin, and returns the path a client fetches: without
+// the "//DIR" module directory selector.
 func ticketPathOf(t *testing.T, link string) string {
 	t.Helper()
+
+	link = strings.TrimPrefix(link, "http://registry.test")
 
 	if !strings.HasPrefix(link, ticketPath) {
 		t.Fatalf("%q is not a path-absolute ticket URL", link)

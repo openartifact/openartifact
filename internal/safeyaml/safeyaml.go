@@ -50,12 +50,22 @@ func Unmarshal(data []byte, v any) error {
 
 // Budget is the alias allowance shared by the documents of one input. The zero
 // value is ready to use.
-type Budget struct{ spent int }
+type Budget struct {
+	spent int
+	// anchored holds the expanded cost of each anchored node, -1 while it is
+	// being measured. The decoder keeps anchors across the documents of a
+	// stream, so an alias may name a node of an earlier one.
+	anchored map[*yaml.Node]int
+}
 
 // Check charges the aliases of doc to the budget. It must pass before doc is
 // decoded or walked through its aliases.
 func (b *Budget) Check(doc *yaml.Node) error {
-	m := measure{anchored: make(map[*yaml.Node]int)}
+	if b.anchored == nil {
+		b.anchored = make(map[*yaml.Node]int)
+	}
+
+	m := measure{anchored: b.anchored}
 
 	expanded := m.cost(doc)
 	if m.cyclic {
@@ -71,8 +81,7 @@ func (b *Budget) Check(doc *yaml.Node) error {
 }
 
 type measure struct {
-	// anchored holds the expanded cost of each anchored node, -1 while it is
-	// being measured.
+	// anchored is Budget.anchored; written and cyclic are of one document.
 	anchored map[*yaml.Node]int
 	written  int
 	cyclic   bool
@@ -85,9 +94,16 @@ func (m *measure) cost(n *yaml.Node) int {
 	m.written += own
 
 	if n.Kind == yaml.AliasNode {
-		// The target was written, and so measured, before the alias; it is
+		// The target was written before the alias; it is
 		// still being measured only when it contains the alias.
-		c := m.anchored[n.Alias]
+		c, ok := m.anchored[n.Alias]
+		if !ok {
+			// Anchored in a document that was never checked.
+			written := m.written
+			c = m.cost(n.Alias)
+			m.written = written
+		}
+
 		if c < 0 {
 			m.cyclic = true
 

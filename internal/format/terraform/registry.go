@@ -286,27 +286,24 @@ func (h *HTTPHandler) handleModuleDownload(w http.ResponseWriter, r *http.Reques
 
 	wrapper, err := h.moduleWrapper(r.Context(), m)
 	if err != nil {
-		if _, refused := errors.AsType[*archiveError](err); refused {
-			writeArchiveError(w, err)
-			return
-		}
-
 		h.Log.Errorw("failed to read terraform module archive", "repo", repo.Name, "module", name, "error", err)
 		writeErrors(w, http.StatusInternalServerError, "internal error")
 
 		return
 	}
 
-	link, ok := h.mintURL(w, ticket{repoID: repo.ID, kind: kindModule, a: name, b: system, c: version}, file)
+	t := ticket{repoID: repo.ID, kind: kindModule, a: name, b: system, c: version}
+	// The link names a directory of this archive: the ticket is for no other.
+	if wrapper != "" {
+		t.blob = m.BlobKey
+	}
+
+	link, ok := h.mintURL(w, t, file)
 	if !ok {
 		return
 	}
 
-	// A module packed inside a directory: "//DIR" makes the client install
-	// that directory. The stored archive is served as it was published.
-	if wrapper != "" {
-		link += "//" + wrapper
-	}
+	link = h.selectSubdir(w, r, link, wrapper)
 
 	h.DB.CountFileDownload(m.ID)
 
@@ -315,8 +312,28 @@ func (h *HTTPHandler) handleModuleDownload(w http.ResponseWriter, r *http.Reques
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// selectSubdir adds to link the "//DIR" that makes the client install the
+// directory a module is packed in; the stored archive is served as it was
+// published. A client resolves a relative link as a URL, escaping what it then
+// reads literally, so a name that needs escaping goes in an absolute link. A
+// name no link can carry is left out.
+func (h *HTTPHandler) selectSubdir(w http.ResponseWriter, r *http.Request, link, dir string) string {
+	switch {
+	case dir == "":
+		return link
+	case wrapperRE().MatchString(dir):
+		return link + "//" + dir
+	case literalSubdir(dir):
+		return h.PublicBase(w, r) + strings.TrimPrefix(link, h.pathPrefix()) + "//" + dir
+	default:
+		return link
+	}
+}
+
 // moduleWrapper returns the directory of the module inside its stored archive.
 // The archive is read once per blob; the answer is kept for later downloads.
+// It is "" for a stored archive whose layout cannot be read, which is then
+// linked without a directory.
 func (h *HTTPHandler) moduleWrapper(ctx context.Context, m *models.TerraformModule) (string, error) {
 	if w, ok := h.wrappers.Load(m.BlobKey); ok {
 		wrapper, _ := w.(string)
@@ -335,8 +352,8 @@ func (h *HTTPHandler) moduleWrapper(ctx context.Context, m *models.TerraformModu
 	}
 	defer spool.Close()
 
-	info, err := validateModuleArchive(spool, spool.Size())
-	if err != nil {
+	info, err := readModuleArchive(spool, spool.Size())
+	if _, unreadable := errors.AsType[*archiveError](err); err != nil && !unreadable {
 		return "", err
 	}
 

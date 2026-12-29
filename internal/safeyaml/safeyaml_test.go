@@ -95,3 +95,40 @@ func TestBudgetIsSharedAcrossDocuments(t *testing.T) {
 		t.Fatalf("second document: %v, want ErrExpansion", err)
 	}
 }
+
+func TestBudgetChargesAliasesToEarlierDocuments(t *testing.T) {
+	dec := yaml.NewDecoder(strings.NewReader(
+		"a: &a \"" + strings.Repeat("x", 100<<10) + "\"\n---\nb: [" + strings.Repeat("*a,", 100) + "]\n"))
+
+	var (
+		budget      Budget
+		first, next yaml.Node
+	)
+
+	for _, doc := range []*yaml.Node{&first, &next} {
+		if err := dec.Decode(doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := budget.Check(&first); err != nil {
+		t.Fatalf("first document: %v", err)
+	}
+
+	if err := budget.Check(&next); !errors.Is(err, ErrExpansion) {
+		t.Fatalf("second document: %v, want ErrExpansion", err)
+	}
+}
+
+func TestBudgetChargesAliasesToUncheckedDocuments(t *testing.T) {
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(repeatedScalar(100<<10, 100)), &doc); err != nil {
+		t.Fatal(err)
+	}
+
+	// Only the list of aliases is checked, not the mapping that anchors.
+	var budget Budget
+	if err := budget.Check(doc.Content[0].Content[3]); !errors.Is(err, ErrExpansion) {
+		t.Fatalf("err = %v, want ErrExpansion", err)
+	}
+}
