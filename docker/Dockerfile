@@ -87,7 +87,7 @@ RUN mkdir -p /rootfs/var/lib/artifacts /rootfs/var/lib/openartifact/backups \
 # ---- Scanner binaries (static, digest-pinned) -------------------------------
 # Selected by the SCANNERS build argument; only the chosen stage is used.
 FROM docker.io/aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 AS trivy-src
-FROM docker.io/anchore/grype:v0.122.1@sha256:661583704a253c0448ed63998b5ea2cd9d5a76ee71eedc4aed439b8ce3e93a1c AS grype-src
+FROM docker.io/anchore/grype:v0.124.0@sha256:4a04a5aa499cf7b31034a7a64adc098d642ab35b76535db878503dfacf8e9a77 AS grype-src
 
 FROM scratch AS scanners-none
 COPY --from=builder /rootfs/scanners/ /scanners/
