@@ -643,6 +643,14 @@ func TestParsePNPMSkipsAnEmptyLaterDocument(t *testing.T) {
 	}
 }
 
+func TestParsePNPMRefusesALaterDocumentThatIsNoMapping(t *testing.T) {
+	const boot = "lockfileVersion: '9.0'\npackages:\n  a@1.0.0: {}\n"
+
+	if _, err := Parse(PNPM, []byte(boot+"---\n!!null [b]\n")); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("err = %v, want ErrInvalid", err)
+	}
+}
+
 // The alias allowance is one for the file, not one for each document.
 func TestParsePNPMSharesOneAliasBudget(t *testing.T) {
 	doc := "lockfileVersion: '9.0'\nx: &a \"" + strings.Repeat("x", 100<<10) + "\"\ny: [" + strings.Repeat("*a,", 6) + "]\n"

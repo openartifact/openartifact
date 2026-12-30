@@ -132,7 +132,7 @@ func parsePNPM(data []byte) ([]Dep, error) {
 // emptyDocument reports whether a YAML document holds nothing: pnpm writes one
 // after the boot document of a project without dependencies of its own.
 func emptyDocument(doc *yaml.Node) bool {
-	return len(doc.Content) == 0 || doc.Content[0].ShortTag() == "!!null"
+	return len(doc.Content) == 0 || (doc.Content[0].Kind == yaml.ScalarNode && doc.Content[0].ShortTag() == "!!null")
 }
 
 // pnpmPackages are the registry packages of one document of a pnpm-lock.yaml.
