@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: ffc4401cb71c902291f81cad3e65720e19beb00a33d87e3a53401ffa3be5ecd5 -->
+<!-- English source sha256: e9459161828a4c0fdb37f8a7f51da99daee5c4c3eb2d72062438718459b4c37c -->
 
 # 升级
 
@@ -227,6 +227,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 **必须做的事**
 
+- 重新扫描含有 `deb` 软件包的镜像和托管仓库：扫描现在按 Debian 源软件包查找，因此可能报告以前漏掉的公告（`libssl3` 的公告记在 `openssl` 名下）。
 - 读取 `GET /api/v1/repositories/{name}/vuln/scans` 的脚本和 API 客户端要改为分页读取：它默认每页返回 50 次扫描，而不是全部（`page`、`per_page` 最多 100、`total`、`has_more`）。
 - 如果要读取每次扫描的 `vulnerabilities`，请向该接口传入 `include_vulnerabilities=true`：默认不返回。
 - 不要再从 `oa vuln list --format json` 读取 `vulnerabilities`。该命令和 Web UI 已经分页。

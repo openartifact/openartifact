@@ -524,6 +524,12 @@ func (p *TrashStore) RestoreTrash(ctx context.Context, kind models.TrashKind, id
 
 	defer func() { _ = tx.Rollback() }()
 
+	if kind == models.TrashKindDockerManifest {
+		if err := lockTrashedManifestRepo(ctx, tx, id); err != nil {
+			return nil, err
+		}
+	}
+
 	item, err := p.getTrashItem(ctx, tx, kind, id, lookupLock)
 	if err != nil {
 		return nil, err

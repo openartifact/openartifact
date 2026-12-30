@@ -30,7 +30,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <span>{{ formatLabel(format) }}</span>
           </label>
         </div>
-        <p v-if="!form.all_formats" class="text-caption text-muted">{{ t('adm.projects.policy.allowedFormatsHint') }}</p>
+        <p v-if="missingFormats(form)" role="alert" class="text-caption text-danger" data-testid="project-formats-missing">{{ t('adm.projects.policy.formatsMissing') }}</p>
+        <p v-else-if="!form.all_formats" class="text-caption text-muted">{{ t('adm.projects.policy.allowedFormatsHint') }}</p>
       </fieldset>
 
       <fieldset class="space-y-2">
@@ -88,7 +89,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     </form>
     <template #footer>
       <AppButton variant="secondary" size="sm" :disabled="saving" @click="emit('close')">{{ t('common.cancel') }}</AppButton>
-      <AppButton variant="primary" size="sm" type="submit" form="project-form" :loading="saving">{{ t('adm.projects.saveAction') }}</AppButton>
+      <AppButton variant="primary" size="sm" type="submit" form="project-form" :loading="saving" :disabled="missingFormats(form)">{{ t('adm.projects.saveAction') }}</AppButton>
     </template>
   </Drawer>
 </template>
@@ -100,7 +101,7 @@ import Drawer from './ui/Drawer.vue'
 import { PROJECT_REPO_TYPES, updateProject, type Project } from '../api/projects'
 import { t, tp } from '../i18n'
 import { ALL_FORMATS, formatLabel } from '../lib/formats'
-import { formPolicy, projectToForm } from '../lib/projectForm'
+import { formPolicy, missingFormats, projectToForm } from '../lib/projectForm'
 import { errorStatus } from '../lib/projectAccess'
 import { useToastStore } from '../stores/toast'
 
@@ -129,7 +130,7 @@ watch(
 )
 
 async function save(): Promise<void> {
-  if (saving.value || !props.project?.name) return
+  if (saving.value || !props.project?.name || missingFormats(form.value)) return
   saving.value = true
   try {
     // Only the policy: name and description are edited by owners in General.

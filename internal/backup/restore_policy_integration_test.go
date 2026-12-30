@@ -309,17 +309,19 @@ func checkRestoredPolicies(t *testing.T, dst policyDB, repoID string) {
 		t.Errorf("curation rules = %+v", rules)
 	}
 
-	for query, want := range map[string]string{
-		`SELECT name FROM license_policies`:                                                     "no-agpl",
-		`SELECT t.name FROM storage_policies p JOIN storage_tiers t ON t.id = p.target_tier_id`: "hot",
-		`SELECT count(*)::text FROM repository_attestation_trust`:                               "1",
-		`SELECT api_key || ':' || enabled::text FROM repository_dependency_track`:               ":false",
-		`SELECT value FROM system_settings WHERE key = 'ai.model'`:                              "m1",
-		`SELECT count(*)::text FROM system_settings WHERE value = 'very-secret'`:                "0",
+	for _, tc := range []struct{ name, query, want string }{
+		{"license policy", `SELECT name FROM license_policies`, "no-agpl"},
+		{"storage policy tier", `SELECT t.name FROM storage_policies p JOIN storage_tiers t ON t.id = p.target_tier_id`, "hot"},
+		{"attestation trust", `SELECT count(*)::text FROM repository_attestation_trust`, "1"},
+		{"Dependency-Track override without key", `SELECT api_key || ':' || enabled::text FROM repository_dependency_track`, ":false"},
+		{"AI model", `SELECT value FROM system_settings WHERE key = 'ai.model'`, "m1"},
+		{"no secrets", `SELECT count(*)::text FROM system_settings WHERE value = 'very-secret'`, "0"},
 	} {
-		if got := dst.one(t, query); got != want {
-			t.Errorf("%s = %q, want %q", query, got, want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			if got := dst.one(t, tc.query); got != tc.want {
+				t.Errorf("%s = %q, want %q", tc.query, got, tc.want)
+			}
+		})
 	}
 }
 

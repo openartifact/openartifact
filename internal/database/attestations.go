@@ -114,6 +114,10 @@ func (p *AttestationStore) GetOCIAttestationState(
 		CreatedAt: row.CreatedAt, ManifestID: row.ManifestID, ManifestDigest: row.ManifestDigest, Trashed: row.Trashed,
 	}
 
+	for i, id := range row.OtherIds {
+		st.Others = append(st.Others, models.OCIAttestationCarrier{ManifestID: id, ManifestDigest: row.OtherDigests[i]})
+	}
+
 	if row.SignatureSeen != nil {
 		if err := json.Unmarshal(row.SignatureSeen, &st.SignatureSeen); err != nil {
 			return nil, fmt.Errorf("failed to decode signature times: %w", err)

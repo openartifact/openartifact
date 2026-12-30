@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: de9453ebbba1a307ddb803d77ad0d18fe2aaefc5e98e43303cff84b175872ba1 -->
+<!-- English source sha256: 1e859af8cfc8b4682b353e96d00d176042d08f235a91af6623dd842179eb0a45 -->
 
 # 扫描、许可证与隔离
 
@@ -136,6 +136,7 @@ Alpine 按发行版和源软件包发布安全公告,因此无论用哪个扫描
 
 对一个 `deb`:
 
+- Debian 的公告记在源软件包名下,例如 `libssl3` 的公告在 `openssl` 名下,因此每个扫描器都按源软件包及其版本查找。它们在镜像里取自 `upstream` 限定符(Trivy 的源软件包声明也会读取),在托管仓库里取自软件包的 `Source` 字段。没有这些信息时(例如代理缓存的文件),使用软件包自身的名称和版本,可能会漏掉公告。
 - 版本里的发行版标记优先:`+deb12u1` 或 `~deb12u1` 是 Debian 12,`~bpo12+1` 是 Debian 12 backports,`ubuntu0.22.04.1` 或 `~22.04.1` 是 Ubuntu 22.04。
 - 否则,当软件包所在的发行版是 `bookworm` 或 `jammy-security` 这类发行版代号时,以它为准。`artifact_id` 必须是该软件包的 id。
 - 像 `stable`(也是上传时的默认值)这种名字,或你自己取的名字,不说明任何发行版信息。
@@ -190,7 +191,7 @@ SBOM 的每个 Package URL 类型都会映射到一个生态系统:
 |---|---|---|
 | `npm`、`pypi`、`maven`、`cargo`、`gem`、`nuget`、`golang` | npm、PyPI、Maven、crates.io、RubyGems、NuGet、Go | 启用[OSV 镜像](osv-mirror.md)时由它回答,否则由 `api.osv.dev` 回答 |
 | `composer` | Packagist | 仅 OSV |
-| `deb` | Debian | `distro` 限定符或版本里的发行版标记为 `grype` 和 `trivy` 选定发行版;`osv` 按名称和版本匹配 |
+| `deb` | Debian | `distro` 限定符或版本里的发行版标记为 `grype` 和 `trivy` 选定发行版;`upstream` 指明源软件包;`osv` 按源软件包和版本匹配 |
 | `rpm` | RPM | `distro` 限定符,或发行版的 `.elN` / `.fcN` / `.amznN` 标记;`epoch` 限定符 |
 | `apk` | Alpine | `distro` 限定符选定发行版,`upstream` 或 `origin` 指明源软件包;[Wolfi、Chainguard、`edge`](#alpine-软件包)和未知发行版不扫描 |
 | 其他所有类型 | 不扫描 | 导入能覆盖它的扫描器的结果(见下) |

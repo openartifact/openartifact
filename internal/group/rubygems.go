@@ -140,6 +140,9 @@ func (h *Handler) collectGems(
 		return h.collect(r, sess, members, ask, be)
 	}
 
+	mr := memberGetRequest(r)
+	known := h.probeProxies(sess, mr, members, ask, true, be)
+
 	var (
 		c          collection
 		proxyTaken bool
@@ -151,10 +154,18 @@ func (h *Handler) collectGems(
 			continue
 		}
 
-		one := h.collect(r, sess, []*models.Repository{m}, ask, be)
-		c.docs = append(c.docs, one.docs...)
-		c.failed = append(c.failed, one.failed...)
-		proxyTaken = proxyTaken || (isProxy && len(one.docs) > 0)
+		a, ok := known[m.ID]
+		if !ok {
+			a = h.askMember(sess, mr, m, path, limit, be)
+		}
+
+		switch {
+		case a.found:
+			c.docs = append(c.docs, a)
+			proxyTaken = proxyTaken || isProxy
+		case a.failed:
+			c.fail(m)
+		}
 	}
 
 	return c

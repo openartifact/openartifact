@@ -104,6 +104,8 @@ An attachment verifies when the signature checks against a trusted key, or again
 
 A payload can carry several signatures, as when cosign signs an image again. Each one is judged on its own, and the attachment is verified when any of them is from a trusted key or identity. A later untrusted or invalid signature does not change that; removing the trust does, on the next reverification.
 
+This also covers a signature whose `.sig` or `.att` tag has moved to a newer manifest: it keeps counting for as long as the registry stores the earlier manifest and it is not in the trash. Garbage collection removes untagged manifests, and their signatures go with them.
+
 ## Limitations
 
 - **No transparency log.** OpenArtifact does not check Rekor, so a signature's inclusion in a log is not proven. Run Tekton Chains with `transparency.enabled: "false"`, and verify with `ec validate image ... --ignore-rekor` or `cosign verify-attestation --insecure-ignore-tlog`.

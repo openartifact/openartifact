@@ -409,6 +409,10 @@ DELETE FROM quota_pending
 // reconcileProjectsSQL rewrites the counters of every project with a ceiling
 // from the (already reconciled) repository counters; $1, when not NULL,
 // restricts it to that project. It returns the number of counters changed.
+// Like the repository statement it applies only the difference to the counter's
+// current value: an upload that commits while the statement waits for the
+// project row is in neither the sums nor snap, and is kept. A project whose
+// ceiling is set meanwhile is not in snap and is left alone, its counters are new.
 // Run in its own transaction after the repository counters are committed so it
 // never holds a project row while waiting on repository rows (lock order).
 const reconcileProjectsSQL = `
@@ -420,14 +424,19 @@ WITH sums AS (
       LEFT JOIN storage_quotas sq ON sq.repository_id = r.id
      WHERE $1::uuid IS NULL OR r.project_id = $1::uuid
      GROUP BY r.project_id
+), snap AS (
+    SELECT project_id, current_size_bytes AS size_bytes, current_artifact_count AS artifacts
+      FROM project_quotas
+     WHERE max_size_bytes > 0 OR max_artifact_count > 0
 ), fixed AS (
     UPDATE project_quotas pq
-       SET current_size_bytes = s.size_bytes,
-           current_artifact_count = s.artifacts
+       SET current_size_bytes = GREATEST(0, pq.current_size_bytes + s.size_bytes - snap.size_bytes),
+           current_artifact_count = GREATEST(0, pq.current_artifact_count + s.artifacts - snap.artifacts)
       FROM sums s
+      JOIN snap ON snap.project_id = s.project_id
      WHERE s.project_id = pq.project_id
        AND (pq.max_size_bytes > 0 OR pq.max_artifact_count > 0)
-       AND (pq.current_size_bytes <> s.size_bytes OR pq.current_artifact_count <> s.artifacts)
+       AND (snap.size_bytes <> s.size_bytes OR snap.artifacts <> s.artifacts)
     RETURNING 1
 )
 SELECT COUNT(*) FROM fixed`

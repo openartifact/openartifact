@@ -305,6 +305,10 @@ func (p *ConanStore) DeleteConanPackage(ctx context.Context, id string) error {
 
 	q := p.q.WithTx(tx)
 
+	if err := lockForFileDelete(ctx, q, []string{id}); err != nil {
+		return fmt.Errorf("failed to delete conan package: %w", err)
+	}
+
 	versionID, err := q.DeleteConanFile(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {
 		return nil
