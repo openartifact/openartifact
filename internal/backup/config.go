@@ -97,9 +97,15 @@ func (e *Engine) restoreConfig(table string) restoreFunc {
 				return fmt.Errorf("failed to decode %s: %w", table, decodeErr)
 			}
 
-			if row != nil {
-				e.restoreConfigRow(ctx, st, table, row)
+			if row == nil {
+				continue
 			}
+
+			if table == tableDependencyTrack {
+				e.guardDependencyTrackOverride(ctx, row)
+			}
+
+			e.restoreConfigRow(ctx, st, table, row)
 		}
 
 		return nil
@@ -113,10 +119,6 @@ func (e *Engine) restoreConfigRow(ctx context.Context, st *restoreState, table s
 	if column := remapRow(row, st.configRefs(table)); column != "" {
 		e.restoreWarn("skipping configuration row: what it refers to was not restored", "table", table, "column", column)
 		return
-	}
-
-	if table == tableDependencyTrack {
-		e.guardDependencyTrackOverride(ctx, row)
 	}
 
 	raw, err := json.Marshal(row)

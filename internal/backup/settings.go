@@ -161,5 +161,5 @@ func (e *Engine) guardDependencyTrackOverride(ctx context.Context, row map[strin
 	row["enabled"] = json.RawMessage("false")
 
 	e.log.Warnw("a Dependency-Track override names another endpoint than the one the global API key is for; "+
-		"restoring it disabled and without the endpoint", "repository_id", string(row["repository_id"]))
+		"restoring it disabled and without the endpoint", "archived_repository_id", string(row["repository_id"]))
 }
