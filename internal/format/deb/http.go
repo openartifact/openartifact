@@ -5,10 +5,12 @@
 package deb
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
+	"strings"
 
 	pkgdeb "github.com/M0Rf30/pkgformat/deb"
 
@@ -29,7 +31,7 @@ type HTTPStore interface {
 	quarantine.Checker
 	StreamPackagesStore
 	StreamReleaseStore
-	GetComponentByFilename(ctx context.Context, repoID string, filename string) (*models.Component, error)
+	GetComponentByPath(ctx context.Context, repoID string, path string) (*models.Component, error)
 	GetRepoMetadataByPath(ctx context.Context, repositoryID string, path string) (*models.RepoMetadata, error)
 	GetRepositoryByName(ctx context.Context, name string) (*models.Repository, error)
 }
@@ -120,12 +122,23 @@ func (h *HTTPHandler) handleRelease(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Streaming fallback: generate on-the-fly from DB.
+	var body bytes.Buffer
+
+	switch err := StreamRelease(r.Context(), h.db, repo.ID, dist, &body); {
+	case errors.Is(err, errUnknownDistribution):
+		http.NotFound(w, r)
+		return
+	case err != nil:
+		h.log.Errorw("failed to stream Release", "dist", dist, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return
+	}
+
 	w.Header().Set("Content-Type", "text/plain")
 	w.Header().Set("Cache-Control", "no-cache")
 
-	if err := StreamRelease(r.Context(), h.db, repo.ID, dist, w); err != nil {
-		h.log.Errorw("failed to stream Release", "dist", dist, "error", err)
-	}
+	_, _ = w.Write(body.Bytes())
 }
 
 func (h *HTTPHandler) handleInRelease(w http.ResponseWriter, r *http.Request) {
@@ -193,21 +206,35 @@ func (h *HTTPHandler) servePackages(
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "no-cache")
 
-	if _, err := StreamPackages(r.Context(), h.db, repo.ID, dist, comp, arch, compression, w); err != nil {
+	if n, err := StreamPackages(r.Context(), h.db, repo.ID, dist, comp, arch, compression, w); err != nil {
 		h.log.Errorw("failed to stream "+label, "dist", dist, "comp", comp, "arch", arch, "error", err)
+
+		if n == 0 {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+		}
 	}
 }
 
 func (h *HTTPHandler) handlePoolFile(w http.ResponseWriter, r *http.Request) {
-	vars := urlparams.Vars(r)
+	vars := urlparams.Decoded(r)
 	name := vars["name"]
 
-	// chi hands out the raw path, so "libstdc%2b%2b6_1.deb" arrives encoded.
-	filename, err := url.PathUnescape(vars["filename"])
-	if err != nil || !pathseg.Name(filename) {
+	filename := vars["filename"]
+	if !pathseg.Name(filename) {
 		http.NotFound(w, r)
 		return
 	}
+
+	segments := []string{vars["comp"], vars["prefix"], vars["pkg"]}
+	for _, seg := range segments {
+		if !pathseg.Name(seg) {
+			http.NotFound(w, r)
+			return
+		}
+	}
+
+	// The whole pool path names the file: access rules are written on it.
+	poolPath := "pool/" + strings.Join(segments, "/") + "/" + filename
 
 	repoID, err := h.resolveRepoID(r.Context(), name)
 	if err != nil {
@@ -217,9 +244,9 @@ func (h *HTTPHandler) handlePoolFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	comp, err := h.db.GetComponentByFilename(r.Context(), repoID, filename)
+	comp, err := h.db.GetComponentByPath(r.Context(), repoID, poolPath)
 	if err != nil {
-		h.log.Errorw("failed to look up component by filename", "filename", filename, "error", err)
+		h.log.Errorw("failed to look up component by path", "path", poolPath, "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 
 		return
@@ -230,7 +257,6 @@ func (h *HTTPHandler) handlePoolFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	poolPath := "pool/" + vars["comp"] + "/" + vars["prefix"] + "/" + vars["pkg"] + "/" + filename
 	if quarantine.Enforce(w, r, h.db, repoID, quarantine.PathKeys(comp.ID, poolPath, filename, r.URL.Path)...) {
 		return
 	}

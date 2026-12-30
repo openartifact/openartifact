@@ -27,6 +27,10 @@ var (
 	errNPMBadAttachment = errors.New("invalid npm attachment")
 )
 
+// maxNPMAttachments caps the _attachments of one publish, each of which is
+// spooled to a file: npm sends the tarball and, with provenance, its bundle.
+const maxNPMAttachments = 16
+
 // npmAttachment is one decoded _attachments entry. The tarball is spooled to
 // a temp file as it is decoded, so a publish never holds the base64 text or
 // the decoded bytes in memory.
@@ -117,6 +121,10 @@ func readNPMAttachments(br *bufio.Reader, pub *npmPublishBody) error {
 	}
 
 	return forEachMember(br, func(name string) error {
+		if pub.attachmentMembers++; pub.attachmentMembers > maxNPMAttachments {
+			return fmt.Errorf("%w: more than %d attachments", errNPMBodySyntax, maxNPMAttachments)
+		}
+
 		att, err := readNPMAttachment(br)
 		if att != nil {
 			// A repeated name replaces the earlier entry; its spooled file is

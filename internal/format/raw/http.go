@@ -77,13 +77,41 @@ func (h *HTTPHandler) RegisterRoutes(r chi.Router, prefix string) {
 	h.Log.Infow("raw handler registered", "prefix", prefix)
 }
 
+// storedPath returns the path the file of the request is stored under: the
+// decoded path of the URL. Up to 0.33 a path the client escaped in another way
+// than Go does was stored as sent ("my%20file%20(1).txt"); a file that exists
+// only under such a path keeps being read, replaced and deleted there.
+func (h *HTTPHandler) storedPath(r *http.Request, repoID string) (string, error) {
+	path, sent := requestPath(r), strings.TrimPrefix(urlparams.Vars(r)["*"], "/")
+	if path == sent {
+		return path, nil
+	}
+
+	for _, p := range []string{path, sent} {
+		artifact, err := h.DB.GetRawArtifact(r.Context(), repoID, p)
+		if err != nil {
+			return path, fmt.Errorf("get raw artifact: %w", err)
+		}
+
+		if artifact != nil {
+			return p, nil
+		}
+	}
+
+	return path, nil
+}
+
+// requestPath is the decoded path of the URL below the repository, without a
+// leading slash.
+func requestPath(r *http.Request) string {
+	return strings.TrimPrefix(urlparams.Decoded(r)["*"], "/")
+}
+
 func (h *HTTPHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 	vars := urlparams.Vars(r)
 	repoName := vars["name"]
-	path := vars["*"]
+	path := requestPath(r)
 
-	// Normalize path - remove leading slash if present
-	path = strings.TrimPrefix(path, "/")
 	if path == "" {
 		http.Error(w, "path cannot be empty", http.StatusBadRequest)
 		return
@@ -98,6 +126,14 @@ func (h *HTTPHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 
 	repoID := h.ResolveRepoIDOrRespond(w, r, repoName)
 	if repoID == "" {
+		return
+	}
+
+	path, err := h.storedPath(r, repoID)
+	if err != nil {
+		h.Log.Errorw("failed to get artifact", "path", path, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
 		return
 	}
 
@@ -193,10 +229,7 @@ func (h *HTTPHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 func (h *HTTPHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 	vars := urlparams.Vars(r)
 	repoName := vars["name"]
-	path := vars["*"]
-
-	// Normalize path
-	path = strings.TrimPrefix(path, "/")
+	path := requestPath(r)
 
 	repoID := h.ResolveRepoIDOrRespond(w, r, repoName)
 	if repoID == "" {
@@ -209,7 +242,14 @@ func (h *HTTPHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get artifact
+	path, err := h.storedPath(r, repoID)
+	if err != nil {
+		h.Log.Errorw("failed to get artifact", "path", path, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return
+	}
+
 	artifact, err := h.DB.GetRawArtifact(r.Context(), repoID, path)
 	if err != nil {
 		h.Log.Errorw("failed to get artifact", "path", path, "error", err)
@@ -299,10 +339,8 @@ func (h *HTTPHandler) handleList(w http.ResponseWriter, r *http.Request, repoID,
 func (h *HTTPHandler) handleHead(w http.ResponseWriter, r *http.Request) {
 	vars := urlparams.Vars(r)
 	repoName := vars["name"]
-	path := vars["*"]
+	path := requestPath(r)
 
-	// Normalize path
-	path = strings.TrimPrefix(path, "/")
 	if path == "" {
 		http.Error(w, "path cannot be empty", http.StatusBadRequest)
 		return
@@ -313,7 +351,14 @@ func (h *HTTPHandler) handleHead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Get artifact
+	path, err := h.storedPath(r, repoID)
+	if err != nil {
+		h.Log.Errorw("failed to get artifact", "path", path, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return
+	}
+
 	artifact, err := h.DB.GetRawArtifact(r.Context(), repoID, path)
 	if err != nil {
 		h.Log.Errorw("failed to get artifact", "path", path, "error", err)
@@ -344,10 +389,8 @@ func (h *HTTPHandler) handleHead(w http.ResponseWriter, r *http.Request) {
 func (h *HTTPHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 	vars := urlparams.Vars(r)
 	repoName := vars["name"]
-	path := vars["*"]
+	path := requestPath(r)
 
-	// Normalize path
-	path = strings.TrimPrefix(path, "/")
 	if path == "" {
 		http.Error(w, "path cannot be empty", http.StatusBadRequest)
 		return
@@ -355,6 +398,14 @@ func (h *HTTPHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 	repoID := h.ResolveRepoIDOrRespond(w, r, repoName)
 	if repoID == "" {
+		return
+	}
+
+	path, err := h.storedPath(r, repoID)
+	if err != nil {
+		h.Log.Errorw("failed to get artifact", "path", path, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
 		return
 	}
 

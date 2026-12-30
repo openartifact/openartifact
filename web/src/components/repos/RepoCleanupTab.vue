@@ -29,6 +29,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <div class="w-8 h-5 rounded-full skel" />
     </SkeletonRows>
 
+    <!-- ─── Load failure ────────────────────────────────────────────────────── -->
+    <div v-else-if="loadError" class="bg-surface rounded-xl border border-border">
+      <StateBlock variant="error" :level="3" :title="t('cleanup.loadFailed')" :hint="loadError">
+        <template #action>
+          <AppButton variant="secondary" @click="load">{{ t('ui.state.retry') }}</AppButton>
+        </template>
+      </StateBlock>
+    </div>
+
     <!-- ─── Table ───────────────────────────────────────────────────────────── -->
     <div v-else class="bg-surface rounded-xl border border-border overflow-hidden">
       <!-- Empty state -->
@@ -188,6 +197,7 @@ import { useToastStore } from '../../stores/toast'
 import RowActions from '../ui/RowActions.vue'
 import IconEmptyState from '../ui/IconEmptyState.vue'
 import SkeletonRows from '../ui/SkeletonRows.vue'
+import StateBlock from '../ui/StateBlock.vue'
 import TableScroller from '../ui/TableScroller.vue'
 import { ACTIONS_CELL, ACTIONS_HEAD, GROW_CELL } from '../ui/tableStyles'
 import { ArrowDownTrayIcon, PlusIcon, TrashIcon, QueueListIcon, CalendarIcon } from '@heroicons/vue/20/solid'
@@ -201,6 +211,8 @@ const toasts = useToastStore()
 
 const items = ref<CleanupPolicy[]>([])
 const loading = ref(true)
+/** Why the policies could not be loaded: an empty list would say that none exists. */
+const loadError = ref('')
 
 const {
   drawerOpen,
@@ -223,10 +235,11 @@ const runningId = ref<string | null>(null)
 
 async function load(): Promise<void> {
   loading.value = true
+  loadError.value = ''
   try {
     items.value = (await listCleanupPolicies(props.repoName)).map(cleanupPolicyFromApi)
   } catch (err) {
-    toasts.error(err instanceof Error ? err.message : t('cleanup.loadFailed'))
+    loadError.value = err instanceof Error ? err.message : String(err)
   } finally {
     loading.value = false
   }

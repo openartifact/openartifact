@@ -343,8 +343,8 @@ func (m *tokenMockDB) GetReleaseBundleByID(ctx context.Context, id string) (*mod
 	return nil, nil
 }
 
-func (m *tokenMockDB) DeleteReleaseBundle(ctx context.Context, id string) error {
-	return nil
+func (m *tokenMockDB) DeleteReleaseBundle(ctx context.Context, id string) (bool, error) {
+	return true, nil
 }
 
 func (m *tokenMockDB) ListReleaseBundles(

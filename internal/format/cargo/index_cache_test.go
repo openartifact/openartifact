@@ -110,3 +110,28 @@ func TestSparseIndexUnknownCrateIs404WithoutValidators(t *testing.T) {
 		t.Errorf("status %d etag %q, want 404 without validator", code, hdr.Get("ETag"))
 	}
 }
+
+// Cargo reads rust_version to prefer versions the local toolchain can build.
+func TestSparseIndexRustVersion(t *testing.T) {
+	h, _ := newIndexHandler(t)
+
+	meta := `{"name":"demo","vers":"0.1.0","rust_version":"1.70"}`
+	if w := call(h, http.MethodPut, "/api/v1/crates/new", publishBody(meta, []byte("crate-1"))); w.Code != http.StatusOK {
+		t.Fatalf("publish = %d", w.Code)
+	}
+
+	publish(t, h, "demo", "0.2.0", []byte("crate-2"))
+
+	entries := indexEntries(t, h, "/index/de/mo/demo")
+	if len(entries) != 2 {
+		t.Fatalf("entries = %v, want 2", entries)
+	}
+
+	if got := entries[0]["rust_version"]; got != "1.70" {
+		t.Errorf("rust_version = %v, want 1.70", got)
+	}
+
+	if got := entries[1]["rust_version"]; got != nil {
+		t.Errorf("rust_version of a crate without one = %v, want null", got)
+	}
+}

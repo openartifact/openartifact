@@ -44,7 +44,7 @@ type BundlesStore interface {
 	CreateReleaseBundle(ctx context.Context, b *models.ReleaseBundle) error
 	DecrementStorageUsage(ctx context.Context, repoID string, sizeBytes int64, artifactCount int) error
 	DeletePromotionPipeline(ctx context.Context, id string) error
-	DeleteReleaseBundle(ctx context.Context, id string) error
+	DeleteReleaseBundle(ctx context.Context, id string) (bool, error)
 	GetBundleItem(ctx context.Context, bundleID string, sha256 string) (*models.ReleaseBundleItem, error)
 	GetOrCreateStorageQuota(ctx context.Context, repoID string) (*models.StorageQuota, error)
 	GetPromotionPipelineByID(ctx context.Context, id string) (*models.PromotionPipeline, error)
@@ -218,17 +218,26 @@ func (h *BundlesHandler) WithLicenseFiles(db LicenseStore, blobs storage.BlobSto
 // license scan reads them.
 type promoteLicenses struct{ src artifactLicenseSource }
 
-func (p promoteLicenses) Licenses(ctx context.Context, repoID, artifactID string) ([]string, error) {
+func (p promoteLicenses) Licenses(ctx context.Context, repoID, artifactID string) ([]string, []string, error) {
 	res, err := p.src.licenses(ctx, repoID, artifactID)
 
 	switch {
 	case errors.Is(err, errUnderivable), licensemeta.Unsafe(err):
-		return nil, fmt.Errorf("%w: %w", promote.ErrLicenseUnreadable, err)
+		return nil, nil, fmt.Errorf("%w: %w", promote.ErrLicenseUnreadable, err)
 	case err != nil:
+		return nil, nil, err
+	}
+
+	return res.Licenses, res.Added, nil
+}
+
+func (p promoteLicenses) Properties(ctx context.Context, repoID, artifactID string) ([]string, error) {
+	metadata, err := storedArtifactMetadata(ctx, p.src.db, repoID, artifactID)
+	if err != nil {
 		return nil, err
 	}
 
-	return res.Licenses, nil
+	return p.src.detector.DetectFromMetadata(metadata), nil
 }
 
 func (h *BundlesHandler) RegisterAuthed(r chi.Router) {
@@ -627,9 +636,16 @@ func (h *BundlesHandler) handleDeleteBundle(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if err := h.db.DeleteReleaseBundle(ctx, bundle.ID); err != nil {
+	deleted, err := h.db.DeleteReleaseBundle(ctx, bundle.ID)
+	if err != nil {
 		h.dbError(w, "delete bundle: db error", err)
 
+		return
+	}
+
+	// Sealed (or deleted) since it was loaded.
+	if !deleted {
+		writeError(w, http.StatusConflict, "conflict", "can only delete draft bundles")
 		return
 	}
 

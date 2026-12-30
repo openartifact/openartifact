@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/osv"
 )
 
 // The formats of an externally produced scan result.
@@ -32,7 +33,15 @@ const (
 	MaxExternalFindings = 50_000
 
 	maxExternalText = 2048
-	maxSARIFRuns    = 16
+	// maxMatchedVersion bounds the package version matched against advisories.
+	maxMatchedVersion = 4096
+	maxSARIFRuns      = 16
+
+	// maxExternalValues bounds the arrays, objects and elements of a scan
+	// result, and so what decoding it can allocate.
+	maxExternalValues = 4_000_000
+	// The parts of a SARIF entry read beyond its first ones are ignored.
+	maxSARIFLocations = 16
 )
 
 // ErrExternalInvalid is returned for a scan result that cannot be read in the
@@ -52,6 +61,10 @@ func ParseExternal(format string, data []byte) ([]models.Vulnerability, error) {
 		vulns []models.Vulnerability
 		err   error
 	)
+
+	if jsonValues(data) > maxExternalValues {
+		return nil, fmt.Errorf("%w: more than %d JSON values", ErrExternalInvalid, maxExternalValues)
+	}
 
 	switch format {
 	case ExternalSARIF:
@@ -148,7 +161,7 @@ func errNoArray(key, format string) error {
 
 func parseOA(data []byte) ([]models.Vulnerability, error) {
 	var doc struct {
-		Vulnerabilities []models.Vulnerability `json:"vulnerabilities"`
+		Vulnerabilities capped[models.Vulnerability] `json:"vulnerabilities"`
 	}
 
 	if err := json.Unmarshal(data, &doc); err != nil {
@@ -164,16 +177,16 @@ func parseOA(data []byte) ([]models.Vulnerability, error) {
 
 func parseOSVScanner(data []byte) ([]models.Vulnerability, error) {
 	var doc struct {
-		Results []struct {
-			Packages []struct {
+		Results capped[struct {
+			Packages capped[struct {
 				Package *struct {
 					Name      string `json:"name"`
 					Version   string `json:"version"`
 					Ecosystem string `json:"ecosystem"`
 				} `json:"package"`
-				Vulnerabilities []osvVulnerability `json:"vulnerabilities"`
-			} `json:"packages"`
-		} `json:"results"`
+				Vulnerabilities capped[osvVulnerability] `json:"vulnerabilities"`
+			}] `json:"packages"`
+		}] `json:"results"`
 	}
 
 	if err := json.Unmarshal(data, &doc); err != nil {
@@ -198,9 +211,23 @@ func parseOSVScanner(data []byte) ([]models.Vulnerability, error) {
 					ErrExternalInvalid, "package", ExternalOSVScanner)
 			}
 
+			// Every finding of the package is matched against these whole:
+			// normalize and bound what is returned once.
+			ecosystem, version := p.Package.Ecosystem, p.Package.Version
+			name := osv.NormalizeName(ecosystem, p.Package.Name)
+			label := clip(clip(p.Package.Name, 512)+"@"+clip(version, 256), 512)
+
+			// Comparing reads the version anew for every advisory; no real one
+			// is this long, and one that is goes unmatched rather than cut.
+			unmatched := len(version) > maxMatchedVersion
+
 			for _, v := range p.Vulnerabilities {
-				f := convertOSV(v, p.Package.Ecosystem, p.Package.Name, p.Package.Version)
-				f.Package = p.Package.Name + "@" + p.Package.Version
+				if unmatched {
+					v.Affected = nil
+				}
+
+				f := convertNormalizedOSV(v, ecosystem, name, version)
+				f.Package = label
 				out = append(out, f)
 
 				if len(out) > MaxExternalFindings {
@@ -214,8 +241,9 @@ func parseOSVScanner(data []byte) ([]models.Vulnerability, error) {
 }
 
 // sarifFixed finds the fixed version trivy and grype write into a rule's help
-// text or a result's message.
-var sarifFixed = regexp.MustCompile(`(?i)fixed\s+version:?\s*([^\s|,;]+)`)
+// text or a result's message. The version is on the same line: trivy leaves the
+// rest of the line empty when there is no fix.
+var sarifFixed = regexp.MustCompile(`(?i)fixed[ \t]+version(?::[ \t]*|[ \t]+)([^\s|,;:][^\s|,;]*)`)
 
 // The sarif types use lower-case tags: Go matches JSON keys case-insensitively,
 // so they read the camelCase keys of SARIF 2.1.
@@ -230,8 +258,59 @@ type sarifRule struct {
 	Help struct {
 		Text string `json:"text"`
 	} `json:"help"`
-	HelpURI    string         `json:"helpuri"`
-	Properties map[string]any `json:"properties"`
+	HelpURI    string          `json:"helpuri"`
+	Properties sarifProperties `json:"properties"`
+}
+
+// sarifProperties are the members of a property bag that are read.
+type sarifProperties struct {
+	SecuritySeverity any         `json:"security-severity"` //nolint:tagliatelle // the SARIF property name
+	Tags             tagSeverity `json:"tags"`
+}
+
+// tagSeverity is the first severity in a list of tags; the others are not kept.
+type tagSeverity string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (s *tagSeverity) UnmarshalJSON(data []byte) error {
+	*s = ""
+
+	return eachElement(data, func(dec *json.Decoder) (bool, error) {
+		var t sarifTag
+		if err := dec.Decode(&t); err != nil {
+			return false, fmt.Errorf("read tag: %w", err)
+		}
+
+		switch up := strings.ToUpper(string(t)); up {
+		case "CRITICAL", "HIGH", "MEDIUM", "LOW":
+			*s = tagSeverity(up)
+		}
+
+		return *s == "", nil
+	})
+}
+
+// sarifTag is a tag of a rule; a tag that is not a string reads as "".
+type sarifTag string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (t *sarifTag) UnmarshalJSON(data []byte) error {
+	if len(data) > 0 && data[0] == '"' {
+		return json.Unmarshal(data, (*string)(t))
+	}
+
+	return nil
+}
+
+type sarifLocation struct {
+	PhysicalLocation struct {
+		ArtifactLocation struct {
+			URI string `json:"uri"`
+		} `json:"artifactlocation"`
+	} `json:"physicallocation"`
+	LogicalLocations head[struct {
+		Name string `json:"name"`
+	}, locations] `json:"logicallocations"`
 }
 
 type sarifResult struct {
@@ -241,29 +320,77 @@ type sarifResult struct {
 	Message   struct {
 		Text string `json:"text"`
 	} `json:"message"`
-	Locations []struct {
-		PhysicalLocation struct {
-			ArtifactLocation struct {
-				URI string `json:"uri"`
-			} `json:"artifactlocation"`
-		} `json:"physicallocation"`
-		LogicalLocations []struct {
-			Name string `json:"name"`
-		} `json:"logicallocations"`
-	} `json:"locations"`
-	Properties map[string]any `json:"properties"`
+	Locations  head[sarifLocation, locations] `json:"locations"`
+	Properties sarifProperties                `json:"properties"`
 }
 
 type sarifRun struct {
 	Tool struct {
 		Driver struct {
-			Rules []sarifRule `json:"rules"`
+			Rules capped[sarifRule] `json:"rules"`
 		} `json:"driver"`
 	} `json:"tool"`
-	Invocations []struct {
+	Invocations capped[struct {
 		ExecutionSuccessful *bool `json:"executionsuccessful"`
-	} `json:"invocations"`
-	Results []sarifResult `json:"results"`
+	}] `json:"invocations"`
+	Results capped[sarifResult] `json:"results"`
+}
+
+// ruleInfo is what a rule says about every result that names it, read from the
+// rule once however many results do.
+type ruleInfo struct {
+	id, summary, helpURI, fixedIn, tagSeverity string
+	score                                      float64
+}
+
+func newRuleInfo(rule *sarifRule) ruleInfo {
+	info := ruleInfo{
+		id:      clip(strings.TrimSpace(rule.ID), 256),
+		summary: clip(firstNonEmpty(rule.ShortDescription.Text, rule.FullDescription.Text), maxExternalText),
+		helpURI: rule.HelpURI,
+		fixedIn: clip(fixedFrom(rule.Help.Text), 256),
+
+		tagSeverity: string(rule.Properties.Tags),
+	}
+
+	if score, ok := numberProp(rule.Properties.SecuritySeverity); ok && score > 0 {
+		info.score = score
+	}
+
+	return info
+}
+
+// sarifRules finds the rule of a result, by id or by index.
+type sarifRules struct {
+	list []ruleInfo
+	byID map[string]*ruleInfo
+}
+
+func indexRules(rules []sarifRule) sarifRules {
+	idx := sarifRules{list: make([]ruleInfo, len(rules)), byID: make(map[string]*ruleInfo, len(rules))}
+
+	for i := range rules {
+		idx.list[i] = newRuleInfo(&rules[i])
+
+		if _, dup := idx.byID[rules[i].ID]; !dup {
+			idx.byID[rules[i].ID] = &idx.list[i]
+		}
+	}
+
+	return idx
+}
+
+// of returns the rule a result names; nil for none.
+func (idx sarifRules) of(res *sarifResult) *ruleInfo {
+	if res.RuleID != "" {
+		return idx.byID[res.RuleID]
+	}
+
+	if res.RuleIndex >= 0 && res.RuleIndex < len(idx.list) {
+		return &idx.list[res.RuleIndex]
+	}
+
+	return nil
 }
 
 // check refuses a run that does not hold the result of a finished scan: SARIF
@@ -284,8 +411,8 @@ func (r *sarifRun) check() error {
 
 func parseSARIF(data []byte) ([]models.Vulnerability, error) {
 	var doc struct {
-		Version string     `json:"version"`
-		Runs    []sarifRun `json:"runs"`
+		Version string           `json:"version"`
+		Runs    capped[sarifRun] `json:"runs"`
 	}
 
 	if err := json.Unmarshal(data, &doc); err != nil {
@@ -311,11 +438,11 @@ func parseSARIF(data []byte) ([]models.Vulnerability, error) {
 			return nil, err
 		}
 
-		rules := doc.Runs[i].Tool.Driver.Rules
+		rules := indexRules(doc.Runs[i].Tool.Driver.Rules)
 
 		for j := range doc.Runs[i].Results {
 			res := &doc.Runs[i].Results[j]
-			out = append(out, sarifFinding(res, sarifRuleOf(rules, res)))
+			out = append(out, sarifFinding(res, rules.of(res)))
 
 			if len(out) > MaxExternalFindings {
 				return out, nil
@@ -326,43 +453,30 @@ func parseSARIF(data []byte) ([]models.Vulnerability, error) {
 	return out, nil
 }
 
-// sarifRuleOf returns the rule a result names, by id or by index; nil for none.
-func sarifRuleOf(rules []sarifRule, res *sarifResult) *sarifRule {
-	for i := range rules {
-		if res.RuleID != "" && rules[i].ID == res.RuleID {
-			return &rules[i]
-		}
-	}
-
-	if res.RuleID == "" && res.RuleIndex >= 0 && res.RuleIndex < len(rules) {
-		return &rules[res.RuleIndex]
-	}
-
-	return nil
-}
-
-func sarifFinding(res *sarifResult, rule *sarifRule) models.Vulnerability {
+func sarifFinding(res *sarifResult, rule *ruleInfo) models.Vulnerability {
 	v := models.Vulnerability{ID: res.RuleID, Summary: res.Message.Text}
 
 	if rule != nil {
 		if v.ID == "" {
-			v.ID = rule.ID
+			v.ID = rule.id
 		}
 
-		if t := firstNonEmpty(rule.ShortDescription.Text, rule.FullDescription.Text); t != "" {
-			v.Summary = t
+		if rule.summary != "" {
+			v.Summary = rule.summary
 		}
 
-		if rule.HelpURI != "" {
-			v.References = []string{rule.HelpURI}
+		if rule.helpURI != "" {
+			v.References = []string{rule.helpURI}
 		}
 
-		v.Severity, v.CVSS = sarifSeverity(res, rule)
-		v.FixedIn = fixedFrom(rule.Help.Text, res.Message.Text)
-	} else {
-		v.Severity, v.CVSS = sarifSeverity(res, nil)
+		v.FixedIn = rule.fixedIn
+	}
+
+	if v.FixedIn == "" {
 		v.FixedIn = fixedFrom(res.Message.Text)
 	}
+
+	v.Severity, v.CVSS = sarifSeverity(res, rule)
 
 	for _, loc := range res.Locations {
 		if len(loc.LogicalLocations) > 0 && loc.LogicalLocations[0].Name != "" {
@@ -382,27 +496,18 @@ func sarifFinding(res *sarifResult, rule *sarifRule) models.Vulnerability {
 // sarifSeverity reads the severity of a result: the GitHub "security-severity"
 // score (a CVSS number) of the result or its rule, then a severity word among
 // the rule's tags (trivy), then the SARIF level.
-func sarifSeverity(res *sarifResult, rule *sarifRule) (string, float64) {
-	props := []map[string]any{res.Properties}
-	if rule != nil {
-		props = append(props, rule.Properties)
+func sarifSeverity(res *sarifResult, rule *ruleInfo) (string, float64) {
+	if score, ok := numberProp(res.Properties.SecuritySeverity); ok && score > 0 {
+		return cvssScoreToSeverity(score), score
 	}
 
-	for _, p := range props {
-		if score, ok := numberProp(p["security-severity"]); ok && score > 0 {
-			return cvssScoreToSeverity(score), score
+	if rule != nil {
+		if rule.score > 0 {
+			return cvssScoreToSeverity(rule.score), rule.score
 		}
-	}
 
-	if rule != nil {
-		if tags, ok := rule.Properties["tags"].([]any); ok {
-			for _, t := range tags {
-				s, _ := t.(string)
-				switch strings.ToUpper(s) {
-				case "CRITICAL", "HIGH", "MEDIUM", "LOW":
-					return strings.ToUpper(s), 0
-				}
-			}
+		if rule.tagSeverity != "" {
+			return rule.tagSeverity, 0
 		}
 	}
 

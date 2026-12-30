@@ -16,6 +16,7 @@ SELECT id, repository_id, cache_key,
        COALESCE(content_type, '') AS content_type,
        status_code, size_bytes, hit_count, last_hit_at, expires_at, created_at, updated_at,
        filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at,
+       COALESCE(release_identity, '') AS release_identity,
        COALESCE(upstream_gone_expires_at = expires_at, false)::boolean AS upstream_gone
 FROM proxy_cache_entries
 WHERE repository_id = $1 AND cache_key = $2;
@@ -89,8 +90,8 @@ WITH repo AS (
     FOR SHARE OF r
 )
 INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, content_type, status_code, size_bytes, hit_count, last_hit_at, expires_at,
-                                 filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at)
-SELECT repo.id, $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now() FROM repo
+                                 filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at, release_identity)
+SELECT repo.id, $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now(), NULLIF($19::text, '') FROM repo
 ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     blob_key = NULLIF($3, ''),
     content_type = NULLIF($4, ''),
@@ -106,6 +107,7 @@ ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     filled_ip = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_ip ELSE proxy_cache_entries.filled_ip END,
     filled_user_agent = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_user_agent ELSE proxy_cache_entries.filled_user_agent END,
     last_downloaded_at = now(),
+    release_identity = NULLIF($19::text, ''),
     updated_at = now()
 RETURNING proxy_cache_entries.id, proxy_cache_entries.created_at, proxy_cache_entries.updated_at;
 
@@ -145,16 +147,82 @@ ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     last_downloaded_at = NULL,
     updated_at = now();
 
+-- Dropping a cached file keeps the row of a quarantined one, emptied and
+-- expired: the quarantine is anchored on the row id, so the next fetch of the
+-- same key fills this row again and stays refused.
 -- name: DeleteProxyCacheEntry :exec
-DELETE FROM proxy_cache_entries WHERE repository_id = $1 AND cache_key = $2;
+WITH held AS (
+    UPDATE proxy_cache_entries e
+    SET blob_key = NULL, content_type = NULL, status_code = 404, size_bytes = 0,
+        expires_at = 'epoch', updated_at = now()
+    WHERE e.repository_id = $1 AND e.cache_key = $2
+      AND EXISTS (
+        SELECT 1
+        FROM artifact_refs ref
+        JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
+        WHERE ref.repository_id = e.repository_id
+          AND ref.artifact_path = e.id::text
+          AND (
+            EXISTS (SELECT 1 FROM vuln_results vr WHERE vr.scan_job_id = sj.id AND vr.quarantined)
+            OR EXISTS (SELECT 1 FROM secret_results sr WHERE sr.scan_job_id = sj.id AND sr.quarantined)
+            OR EXISTS (SELECT 1 FROM license_results lr WHERE lr.scan_job_id = sj.id AND lr.quarantined)
+          )
+      )
+)
+DELETE FROM proxy_cache_entries e
+WHERE e.repository_id = $1 AND e.cache_key = $2
+  AND NOT EXISTS (
+    SELECT 1
+    FROM artifact_refs ref
+    JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
+    WHERE ref.repository_id = e.repository_id
+      AND ref.artifact_path = e.id::text
+      AND (
+        EXISTS (SELECT 1 FROM vuln_results vr WHERE vr.scan_job_id = sj.id AND vr.quarantined)
+        OR EXISTS (SELECT 1 FROM secret_results sr WHERE sr.scan_job_id = sj.id AND sr.quarantined)
+        OR EXISTS (SELECT 1 FROM license_results lr WHERE lr.scan_job_id = sj.id AND lr.quarantined)
+      )
+  );
 
 -- name: DeleteProxyCacheEntryByID :exec
-DELETE FROM proxy_cache_entries WHERE id = $1;
+WITH held AS (
+    UPDATE proxy_cache_entries e
+    SET blob_key = NULL, content_type = NULL, status_code = 404, size_bytes = 0,
+        expires_at = 'epoch', updated_at = now()
+    WHERE e.id = $1
+      AND EXISTS (
+        SELECT 1
+        FROM artifact_refs ref
+        JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
+        WHERE ref.repository_id = e.repository_id
+          AND ref.artifact_path = e.id::text
+          AND (
+            EXISTS (SELECT 1 FROM vuln_results vr WHERE vr.scan_job_id = sj.id AND vr.quarantined)
+            OR EXISTS (SELECT 1 FROM secret_results sr WHERE sr.scan_job_id = sj.id AND sr.quarantined)
+            OR EXISTS (SELECT 1 FROM license_results lr WHERE lr.scan_job_id = sj.id AND lr.quarantined)
+          )
+      )
+)
+DELETE FROM proxy_cache_entries e
+WHERE e.id = $1
+  AND NOT EXISTS (
+    SELECT 1
+    FROM artifact_refs ref
+    JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
+    WHERE ref.repository_id = e.repository_id
+      AND ref.artifact_path = e.id::text
+      AND (
+        EXISTS (SELECT 1 FROM vuln_results vr WHERE vr.scan_job_id = sj.id AND vr.quarantined)
+        OR EXISTS (SELECT 1 FROM secret_results sr WHERE sr.scan_job_id = sj.id AND sr.quarantined)
+        OR EXISTS (SELECT 1 FROM license_results lr WHERE lr.scan_job_id = sj.id AND lr.quarantined)
+      )
+  );
 
 -- name: DeleteExpiredProxyCacheEntries :execrows
 -- Cached files stay past their expiry for the repository's max_stale_seconds so
 -- they can still be served when the upstream is down; negative entries do not.
--- A repository with retain_cached_files keeps its cached files for good.
+-- A repository with retain_cached_files keeps its cached files for good, and
+-- the row of a quarantined file is never evicted (see DeleteProxyCacheEntry).
 -- The plain expires_at < now() is the sargable bound every deletable row meets
 -- (the CASE only subtracts more): it lets the planner use idx_proxy_cache_expires
 -- instead of scanning the whole table.
@@ -167,7 +235,19 @@ WHERE r.id = e.repository_id
   AND e.expires_at < now() - CASE
       WHEN e.blob_key IS NOT NULL THEN COALESCE(r.max_stale_seconds, 0) * interval '1 second'
       ELSE interval '0'
-  END;
+  END
+  AND NOT EXISTS (
+    SELECT 1
+    FROM artifact_refs ref
+    JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
+    WHERE ref.repository_id = e.repository_id
+      AND ref.artifact_path = e.id::text
+      AND (
+        EXISTS (SELECT 1 FROM vuln_results vr WHERE vr.scan_job_id = sj.id AND vr.quarantined)
+        OR EXISTS (SELECT 1 FROM secret_results sr WHERE sr.scan_job_id = sj.id AND sr.quarantined)
+        OR EXISTS (SELECT 1 FROM license_results lr WHERE lr.scan_job_id = sj.id AND lr.quarantined)
+      )
+  );
 
 -- A hosted deb repository's package files as a deb group merges them: the
 -- columns of ListDebPackageEntries without the control stanza, plus the row

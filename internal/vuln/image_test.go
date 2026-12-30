@@ -36,6 +36,13 @@ func TestPackageFromPURL(t *testing.T) {
 			Ecosystem: "deb", Distro: "debian-12.15"}, true},
 		{"pkg:deb/debian/vim@2%3A9.0.1378-2?distro=debian-12&epoch=2", Package{Name: "vim", Version: "2:9.0.1378-2", Ecosystem: "deb",
 			Distro: "debian-12"}, true},
+		{"pkg:deb/debian/libssl3@3.0.11-1~deb12u2?arch=amd64&distro=debian-12&upstream=openssl",
+			Package{Name: "libssl3", Version: "3.0.11-1~deb12u2", Ecosystem: "deb", Distro: "debian-12", Source: "openssl"}, true},
+		{"pkg:deb/debian/libdevmapper1.02.1@2%3A1.02.185-2?distro=debian-12&upstream=lvm2%402.03.16-2",
+			Package{Name: "libdevmapper1.02.1", Version: "2:1.02.185-2", Ecosystem: "deb", Distro: "debian-12",
+				Source: "lvm2", SourceVersion: "2.03.16-2"}, true},
+		{"pkg:deb/debian/git@1%3A2.39.5-0?distro=debian-12&upstream=git%401%3A2.39.5-0",
+			Package{Name: "git", Version: "1:2.39.5-0", Ecosystem: "deb", Distro: "debian-12"}, true},
 		{"pkg:deb/ubuntu/curl@7.81.0-1ubuntu1.15~esm1", Package{Name: "curl", Version: "7.81.0-1ubuntu1.15~esm1", Ecosystem: "deb"}, true},
 		{
 			"pkg:rpm/redhat/openssl@3.0.7-27.el9?epoch=1&distro=redhat-9.2",

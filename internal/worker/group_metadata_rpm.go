@@ -174,6 +174,19 @@ func (j *groupJob) loadRPMSources(ctx context.Context) ([]*rpmSource, []string, 
 		sources = append(sources, src)
 	}
 
+	if j.hostedNames != nil {
+		for _, m := range j.blocked {
+			pkgs, err := j.w.rpm.PackagesForMetadata(ctx, m.ID)
+			if err != nil {
+				return nil, nil, fmt.Errorf("group worker: loading packages of %s: %w", m.Name, err)
+			}
+
+			for i := range pkgs {
+				j.hostedNames[pkgs[i].Name] = struct{}{}
+			}
+		}
+	}
+
 	return sources, noRepodata, nil
 }
 

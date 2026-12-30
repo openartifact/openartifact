@@ -538,6 +538,14 @@ func TestEnginePromoteRejectsBadRepositories(t *testing.T) {
 		{"format mismatch", func(env *bundleEnv, p *Params) { p.Target = env.h.repo("pypi", false) }, ErrFormatMismatch},
 		{"proxy target", func(_ *bundleEnv, p *Params) { proxy := *p.Target; proxy.RepoType = "proxy"; p.Target = &proxy }, ErrNotHosted},
 		{"no items", func(_ *bundleEnv, p *Params) { p.Items = nil }, ErrEmpty},
+		{"blocked target", func(_ *bundleEnv, p *Params) {
+			target := *p.Target
+			target.Blocked = true
+			p.Target = &target
+		}, ErrRepoBlocked},
+		{"blocked source", func(env *bundleEnv, _ *Params) {
+			env.h.exec(`UPDATE repositories SET blocked = true WHERE id = $1`, env.src.ID)
+		}, ErrRepoBlocked},
 		{"item format differs from its repository", func(_ *bundleEnv, p *Params) {
 			it := *p.Items[0]
 			it.Format = "swift"

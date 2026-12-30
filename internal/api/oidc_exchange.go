@@ -120,6 +120,12 @@ func (h *OIDCExchangeHandler) handleExchange(w http.ResponseWriter, r *http.Requ
 	}
 
 	policy := match.Policy
+
+	// A policy saved under an older rule keeps working; say that it should be
+	// tightened.
+	if err := auth.CheckOwnerPinned(policy.Issuer, policy.Conditions); err != nil {
+		h.log.Warnw("oidc trust policy does not pin an owner", "policy", policy.Name, "error", err)
+	}
 	expiresAt := time.Now().Add(time.Duration(policy.TokenTTLSeconds) * time.Second)
 
 	// A policy issues deploy tokens unless an administrator set it to access

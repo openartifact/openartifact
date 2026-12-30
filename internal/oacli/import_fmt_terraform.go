@@ -28,7 +28,8 @@ func init() { //nolint:gochecknoinits // every format registers itself with the 
 	registerFormat(formatDef{
 		format:     formatTerraform,
 		importable: importableTerraform,
-		match:      matchSHA,
+		match:      matchPath,
+		listedPath: terraformListedPath,
 		upload:     terraformUpload,
 		remove: func(ctx context.Context, t *importTarget, dst string, a sourceAsset, _ uploadResult) error {
 			c, ok := parseTerraformPath(a.Path)
@@ -45,6 +46,18 @@ func importableTerraform(p string) bool {
 	_, ok := parseTerraformPath(p)
 
 	return ok
+}
+
+// terraformListedPath is the source path layout of a listing row: it names the
+// module or provider and carries a provider's platform as <os>_<arch>.
+func terraformListedPath(p listedPackage) string {
+	if strings.HasPrefix(p.Name, "providers/") {
+		osName, goArch, _ := strings.Cut(p.Arch, "_")
+
+		return p.Name + "/" + p.Version + "/" + osName + "/" + goArch
+	}
+
+	return p.Name + "/" + p.Version
 }
 
 // terraformProtocolsKey is the sourceAsset.Extra key that carries the plugin
