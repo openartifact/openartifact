@@ -431,3 +431,45 @@ func TestRecord_StoresTheLicenseSource(t *testing.T) {
 		}
 	}
 }
+
+// Each package has to satisfy the policies with its own licenses: one allowed
+// license elsewhere in the image must not cover for it.
+func TestBlockedPackages(t *testing.T) {
+	const block, warn = licensepolicy.ActionBlock, licensepolicy.ActionWarn
+
+	allowMIT := &models.LicensePolicy{ID: "p1", Name: "allow", Action: block, Enabled: true, AllowedLicenses: []string{"MIT"}}
+	denyGPL := &models.LicensePolicy{ID: "p2", Name: "deny", Action: block, Enabled: true, DeniedLicenses: []string{"GPL-3.0"}}
+	warnGPL := &models.LicensePolicy{ID: "p3", Name: "warn", Action: warn, Enabled: true, DeniedLicenses: []string{"GPL-3.0"}}
+	packages := []licensepolicy.Package{
+		{Name: "a@1", Licenses: []string{"MIT"}},
+		{Name: "b@2", Licenses: []string{"GPL-3.0-only"}},
+		{Name: "c", Licenses: []string{"Apache-2.0"}},
+		{Name: "d@4", Licenses: []string{"Apache-2.0", "MIT"}},
+		{Name: "e@5"},
+	}
+
+	for name, tc := range map[string]struct {
+		policy *models.LicensePolicy
+		want   []string
+	}{
+		"allow list":  {allowMIT, []string{"b@2", "c"}},
+		"deny list":   {denyGPL, []string{"b@2"}},
+		"warn policy": {warnGPL, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			blocked, err := licensepolicy.BlockedPackages(context.Background(), newMemStore(tc.policy), testLog(), "repo-1", packages)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var got []string
+			for _, b := range blocked {
+				got = append(got, b.Package)
+			}
+
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("blocked = %+v, want %v", blocked, tc.want)
+			}
+		})
+	}
+}

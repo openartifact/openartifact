@@ -8,7 +8,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"regexp"
 	"sort"
+	"time"
 
 	"database/sql"
 
@@ -151,6 +153,73 @@ func supersededMetadata(oldSHA, newSHA map[string]string) ([]string, []string) {
 	sort.Strings(reclaim)
 
 	return stalePaths, reclaim
+}
+
+// supersededGrace is how long an index file that is named after its checksum
+// stays after the generation that replaced it. It exceeds the 5 minutes for which
+// caches may reuse the repomd.xml that names it.
+const supersededGrace = 15 * time.Minute
+
+// checksumNamed matches the index files of rpm repositories that are named after
+// their checksum: a new generation writes them next to the old ones.
+var checksumNamed = regexp.MustCompile(`(^|/)repodata/[0-9a-f]{64}-[^/]+$`)
+
+// dropSuperseded removes the rows of stalePaths, the paths a generation (newSHA)
+// no longer has. Those named after their checksum are only marked; a later
+// generation removes them once supersededGrace has passed. The blobs of the rows
+// that stay are not reclaimed, because reclaim keeps what a row references.
+func dropSuperseded(ctx context.Context, tx sq.Transaction, repoID string, stalePaths []string, newSHA map[string]string) error {
+	var gone, retired, current []string
+
+	for _, path := range stalePaths {
+		if checksumNamed.MatchString(path) {
+			retired = append(retired, path)
+		} else {
+			gone = append(gone, path)
+		}
+	}
+
+	for path := range newSHA {
+		if checksumNamed.MatchString(path) {
+			current = append(current, path)
+		}
+	}
+
+	for _, step := range []struct {
+		query string
+		paths []string
+		args  []any
+	}{
+		{query: `DELETE FROM repository_metadata WHERE repository_id = $1 AND path = ANY($2::text[])`, paths: gone},
+		{
+			query: `DELETE FROM repository_metadata WHERE repository_id = $1 AND path = ANY($2::text[])
+				AND superseded_at < now() - make_interval(secs => $3)`,
+			paths: retired, args: []any{supersededGrace.Seconds()},
+		},
+		{
+			// clock_timestamp, not now(): the grace time counts from here, after
+			// the generation has written its blobs, not from the transaction start.
+			query: `UPDATE repository_metadata SET superseded_at = clock_timestamp()
+				WHERE repository_id = $1 AND path = ANY($2::text[]) AND superseded_at IS NULL`,
+			paths: retired,
+		},
+		{
+			// The same content as before an earlier change has the same name.
+			query: `UPDATE repository_metadata SET superseded_at = NULL
+				WHERE repository_id = $1 AND path = ANY($2::text[]) AND superseded_at IS NOT NULL`,
+			paths: current,
+		},
+	} {
+		if len(step.paths) == 0 {
+			continue
+		}
+
+		if _, err := tx.ExecContext(ctx, step.query, append([]any{repoID, step.paths}, step.args...)...); err != nil {
+			return fmt.Errorf("dropping superseded repository_metadata: %w", err)
+		}
+	}
+
+	return nil
 }
 
 // metadataSizes reads, inside the generation's transaction and before any row
