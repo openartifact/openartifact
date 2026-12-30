@@ -147,3 +147,32 @@ func TestParseSARIFSeverityBehindManyTags(t *testing.T) {
 		t.Errorf("findings = %+v, want one of severity HIGH", vulns)
 	}
 }
+
+// A version too long to compare names no fixed version, rather than one matched
+// for another version.
+func TestParseOSVScannerLongVersionHasNoFix(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ name, version, want string }{
+		{"compared", "3.0.1", "4"},
+		{"too long to compare", "3." + strings.Repeat("0.", 2100) + "1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := `{"results":[{"packages":[{"package":{"name":"g:a","version":"` + tc.version + `","ecosystem":"Maven"},` +
+				`"vulnerabilities":[{"id":"CVE-2024-1","affected":[{"package":{"name":"g:a","ecosystem":"Maven"},"ranges":[` +
+				`{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2"}]},` +
+				`{"type":"ECOSYSTEM","events":[{"introduced":"3"},{"fixed":"4"}]}]}]}]}]}]}`
+
+			vulns, err := ParseExternal(ExternalOSVScanner, []byte(doc))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(vulns) != 1 || vulns[0].FixedIn != tc.want {
+				t.Errorf("findings = %+v, want one fixed in %q", vulns, tc.want)
+			}
+		})
+	}
+}

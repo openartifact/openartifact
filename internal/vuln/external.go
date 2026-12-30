@@ -191,11 +191,13 @@ func parseOSVScanner(data []byte) ([]models.Vulnerability, error) {
 
 			// Comparing reads the version anew for every advisory; no real one
 			// is this long, and one that is goes unmatched rather than cut.
-			if len(version) > maxMatchedVersion {
-				version = ""
-			}
+			unmatched := len(version) > maxMatchedVersion
 
 			for _, v := range p.Vulnerabilities {
+				if unmatched {
+					v.Affected = nil
+				}
+
 				f := convertNormalizedOSV(v, ecosystem, name, version)
 				f.Package = label
 				out = append(out, f)
