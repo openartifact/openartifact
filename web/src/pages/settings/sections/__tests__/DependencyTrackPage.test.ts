@@ -190,6 +190,46 @@ describe('DependencyTrackPage', () => {
     setIntervalSpy.mockRestore()
   })
 
+  it.each([
+    ['keeps a late save answer out of the form of the repository selected meanwhile', ['other'], ''],
+    ['shows the saved settings when the repository was left and selected again', ['other', 'main'], 'https://main.example.com'],
+  ] as Array<[string, string[], string]>)('%s', async (_name, selections, want) => {
+    const answer = fetchSpy.getMockImplementation()! as (i: RequestInfo | URL, init?: RequestInit) => Promise<Response>
+    let release = () => {}
+    let saved = false
+    const held = new Promise<void>((r) => (release = r))
+    fetchSpy.mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const p = new URL(String(input), 'http://localhost').pathname
+      if (p === '/api/v1/repositories') return json({ repositories: [{ name: 'main', format: 'npm' }, { name: 'other', format: 'npm' }], total: 2 })
+      if (p === '/api/v1/repositories/other/dependency-track') return json({ override: null, effective: EFFECTIVE })
+      if (p === '/api/v1/repositories/other/dependency-track/pushes') return json({ pushes: [] })
+      if (p === '/api/v1/repositories/main/dependency-track' && init?.method === 'PUT') {
+        await held
+        saved = true
+        return json({ override: { enabled: true, base_url: 'https://main.example.com' }, effective: EFFECTIVE })
+      }
+      if (p === '/api/v1/repositories/main/dependency-track' && saved) {
+        return json({ override: { enabled: true, base_url: 'https://main.example.com' }, effective: EFFECTIVE })
+      }
+      return answer(input, init)
+    }) as typeof fetch)
+
+    const w = mountPage()
+    await flushPromises()
+    await w.get('#dt-repo').setValue('main')
+    await flushPromises()
+    await w.get('#dt-ovr-url').element.closest('form')!.dispatchEvent(new Event('submit'))
+    for (const name of selections) {
+      await w.get('#dt-repo').setValue(name)
+      await flushPromises()
+    }
+    release()
+    await flushPromises()
+
+    expect((w.get('#dt-ovr-url').element as HTMLInputElement).value).toBe(want)
+    w.unmount()
+  })
+
   it('saves a repository override with tri-state values', async () => {
     const w = mountPage()
     await flushPromises()

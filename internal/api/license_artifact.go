@@ -40,7 +40,10 @@ var errUnderivable = errors.New("licenses cannot be derived from the artifact")
 // resolvedLicenses are the licenses an artifact is evaluated with and where
 // they come from.
 type resolvedLicenses struct {
+	// Licenses are the ones the stored package file declares.
 	Licenses []string
+	// Added are the ones of the artifact's license properties.
+	Added []string
 	// Source is models.LicenseSourceArtifact when the stored package file
 	// declared licenses, models.LicenseSourceClientDeclared otherwise.
 	Source string
@@ -59,8 +62,9 @@ type artifactLicenseSource struct {
 }
 
 // licenses returns the licenses to evaluate for artifactID: the ones its stored
-// package file declares, then the ones of its license properties. Properties
-// can add a license; they cannot hide the file's own. An artifact id that does
+// package file declares and, apart from them, the ones of its license
+// properties. Properties can add a license; they cannot stand in for the
+// file's own. An artifact id that does
 // not resolve to a stored package file (or is not a kind of package that
 // declares licenses) is judged on its properties alone, as client-declared.
 //
@@ -85,7 +89,8 @@ func (s artifactLicenseSource) licenses(ctx context.Context, repoID, artifactID 
 	}
 
 	return resolvedLicenses{
-		Licenses: append(fromFile, s.detector.DetectFromMetadata(metadata)...),
+		Licenses: fromFile,
+		Added:    s.detector.DetectFromMetadata(metadata),
 		Source:   source,
 	}, nil
 }

@@ -20,6 +20,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/openartifact/openartifact/internal/telemetry"
@@ -445,7 +446,7 @@ func (s *S3BlobStore) uploadPart(ctx context.Context, key, uploadID string, numb
 		ContentLength: aws.Int64(int64(len(data))),
 	}, withoutDefaultChecksum)
 	if err != nil {
-		if isNoSuchUpload(err) {
+		if isNoSuchUpload(err) || s.uploadGoneAfter(ctx, err, key, uploadID) {
 			return fmt.Errorf("%w: the multipart upload of %s is gone", ErrUploadDataLost, key)
 		}
 
@@ -453,6 +454,26 @@ func (s *S3BlobStore) uploadPart(ctx context.Context, key, uploadID string, numb
 	}
 
 	return nil
+}
+
+// uploadGoneAfter reports whether a part could not be sent (err) because its
+// multipart upload does not exist. A backend may reject such a part before it
+// has read it and close the connection (Garage does); the client, still writing,
+// then sees a broken pipe instead of NoSuchUpload. A request without a body
+// gets the answer.
+func (s *S3BlobStore) uploadGoneAfter(ctx context.Context, err error, key, uploadID string) bool {
+	if _, ok := errors.AsType[*smithyhttp.RequestSendError](err); !ok || ctx.Err() != nil {
+		return false
+	}
+
+	_, err = s.client.ListParts(ctx, &s3.ListPartsInput{
+		Bucket:   aws.String(s.bucket),
+		Key:      aws.String(key),
+		UploadId: aws.String(uploadID),
+		MaxParts: aws.Int32(1),
+	})
+
+	return isNoSuchUpload(err)
 }
 
 // putObjectBytes stores data as one object.

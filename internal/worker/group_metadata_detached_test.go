@@ -74,7 +74,8 @@ func TestGroupStopWaitsForDetachedGeneration(t *testing.T) {
 
 	w.q.limiter.release()
 
-	if err := w.Generate(context.Background(), "g", "dist", nil); !errors.Is(err, errGroupWorkerStopped) {
+	// Another group: a request for "g" could still join the call that is ending.
+	if err := w.Generate(context.Background(), "other", "dist", nil); !errors.Is(err, errGroupWorkerStopped) {
 		t.Fatalf("Generate after Stop = %v, want errGroupWorkerStopped", err)
 	}
 }

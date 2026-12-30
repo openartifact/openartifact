@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 7dc89197c6ad7d9edb7c6bdad40d22afbf2771cc4fa0193f5b33ada6f7a266f9 -->
+<!-- English source sha256: e9459161828a4c0fdb37f8a7f51da99daee5c4c3eb2d72062438718459b4c37c -->
 
 # 升级
 
@@ -227,11 +227,15 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 **必须做的事**
 
+- 重新扫描含有 `deb` 软件包的镜像和托管仓库：扫描现在按 Debian 源软件包查找，因此可能报告以前漏掉的公告（`libssl3` 的公告记在 `openssl` 名下）。
 - 读取 `GET /api/v1/repositories/{name}/vuln/scans` 的脚本和 API 客户端要改为分页读取：它默认每页返回 50 次扫描，而不是全部（`page`、`per_page` 最多 100、`total`、`has_more`）。
 - 如果要读取每次扫描的 `vulnerabilities`，请向该接口传入 `include_vulnerabilities=true`：默认不返回。
 - 不要再从 `oa vuln list --format json` 读取 `vulnerabilities`。该命令和 Web UI 已经分页。
 - 如果你运行代理仓库，检查临时文件的可用空间：OpenArtifact 现在同时从上游最多下载 32 个文件，而不是 16 个，其中一个仓库最多使用 16 个。元数据另有 32 个名额。
 - 设置 `OPENARTIFACT_PROXY_MAX_CONCURRENT_FETCHES=16` 可保留文件的旧上限。此时元数据也是 16 个名额，一个仓库在两者中各最多使用 8 个。
+- 升级后失效的项目令牌需要重新签发:角色高于其创建者当前角色的令牌会被撤销。
+- 升级前存储的机密发现项,其 `line_hint` 为空;新的只指出行号。如有需要请重新扫描。
+- 在依赖 `openartifact rebuild --deep` 之前,先[为现有边车记录签名](../operations/rebuild-from-storage.md#签名):它现在会跳过丢失了元数据且未签名的对象。
 
 ### 0.33.0
 

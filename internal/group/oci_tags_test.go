@@ -33,7 +33,7 @@ func tagsGroup(t *testing.T, brokenLink, noLast bool) *httptest.ResponseRecorder
 	next := map[string]string{"": "b", "b": "d"}
 
 	be := Backend{
-		Authorize: func(*http.Request, *models.Repository, string) bool { return true },
+		Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
 		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, _ string) {
 			w.Header().Set("Content-Type", "application/json")
 
@@ -122,7 +122,7 @@ func TestOCIGroup_DeniedMemberIsNeverServed(t *testing.T) {
 	denied := map[string]bool{"hosted": true}
 
 	be := Backend{
-		Authorize: func(_ *http.Request, m *models.Repository, _ string) bool { return !denied[m.Name] },
+		Authorize: func(_ *http.Request, m *models.Repository, _ string) (bool, error) { return !denied[m.Name], nil },
 		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, _ string) {
 			if m.Name == "mirror" && !strings.HasSuffix(r.URL.Path, "/tags/list") {
 				http.NotFound(w, r)

@@ -20,7 +20,8 @@ const (
 	ExitFailed = 1
 	// ExitIncomplete: the run finished but some rows cannot be recovered
 	// (their blob bytes are gone from storage, a parent row is missing, or the
-	// row collides with a different existing row).
+	// row collides with a different existing row), or --deep skipped sidecars it
+	// could not verify.
 	ExitIncomplete = 2
 )
 
@@ -66,6 +67,9 @@ type Report struct {
 	// longer exist, so those sidecars cannot be applied.
 	SidecarsLegacy  int `json:"sidecars_legacy"`
 	SidecarsInvalid int `json:"sidecars_invalid"`
+	// SidecarsUnverified are unmarked objects found by --deep that carry no
+	// valid signature of the server's secret key; they are skipped.
+	SidecarsUnverified int `json:"sidecars_unverified"`
 	// Superseded are older sidecars of a row that has a newer one.
 	Superseded int `json:"superseded_sidecars"`
 	Pruned     int `json:"pruned_sidecars"`
@@ -80,6 +84,7 @@ type Report struct {
 	ReposRecovered []string `json:"repositories_recovered"`
 
 	Invalid       []Item `json:"invalid_sidecars,omitempty"`
+	Unverified    []Item `json:"unverified_sidecars,omitempty"`
 	Unrecoverable []Item `json:"unrecoverable,omitempty"`
 	Failures      []Item `json:"failures,omitempty"`
 	MissingBlobs  []Item `json:"missing_blobs,omitempty"`
@@ -175,12 +180,20 @@ func (r *Report) addInvalid(it Item) {
 	r.Invalid = appendListed(r.Invalid, it)
 }
 
+func (r *Report) addUnverified(it Item) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.SidecarsUnverified++
+	r.Unverified = appendListed(r.Unverified, it)
+}
+
 // ExitCode maps the report to the process exit status.
 func (r *Report) ExitCode() int {
 	switch {
 	case r.FailureCount > 0 || r.SidecarsInvalid > 0:
 		return ExitFailed
-	case r.UnrecoverableCount > 0:
+	case r.UnrecoverableCount > 0 || r.SidecarsUnverified > 0:
 		return ExitIncomplete
 	}
 

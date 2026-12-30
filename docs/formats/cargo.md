@@ -51,7 +51,7 @@ Publishing a name that differs from an existing crate only in case is refused wi
 
 The declared lengths are capped at 1 MiB for the metadata and 128 MiB for the crate; larger answers `413`. A body shorter than declared is `400`. The server does not reserve the declared length up front.
 
-The server stores `description`, `homepage`, `documentation`, `repository`, `license`, `readme`, `keywords`, `categories`, `authors`, and the raw JSON (`deps`, `features`, `links`). The SHA-256 of the crate is the index `cksum`. Each index line carries `name`, `vers`, `deps`, `cksum`, `features`, `yanked`, `links`.
+The server stores `description`, `homepage`, `documentation`, `repository`, `license`, `readme`, `keywords`, `categories`, `authors`, and the raw JSON (`deps`, `features`, `links`). The SHA-256 of the crate is the index `cksum`. Each index line carries `name`, `vers`, `deps`, `cksum`, `features`, `yanked`, `links`, `rust_version`.
 
 The [storage quota](../repositories/cleanup-and-quotas.md#what-counts) applies on publish (`507` over quota). A yanked crate keeps counting.
 

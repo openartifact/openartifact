@@ -235,21 +235,36 @@ func (s *Service) serveNPMTarball(w http.ResponseWriter, r *http.Request, repo *
 	// checked first anyway, from the packument, so a version curated after it
 	// was cached is refused too. Only the rules decide here: the publish time is
 	// not passed.
-	if g.Set.Active() {
-		rel, _, rerr := s.findNPMRelease(r.Context(), repo, p)
-		if rerr == nil && rel != nil {
-			rerr = checkGate(g, p.Package, rel.Version, time.Time{})
-		}
+	key := p.Package + "/-/" + p.File
 
-		if rerr != nil {
-			s.writeResolveError(w, r, rerr)
+	if g.Set.CanHide() {
+		if cerr := s.checkNPMCurated(r.Context(), repo, g, p, key); cerr != nil {
+			s.writeResolveError(w, r, cerr)
 			return
 		}
 	}
 
-	s.serveDownload(w, r, repo, p.Package+"/-/"+p.File, func(ctx context.Context) (download, error) {
+	s.serveDownload(w, r, repo, key, func(ctx context.Context) (download, error) {
 		return s.locateNPMTarball(ctx, repo, p, g)
 	})
+}
+
+// checkNPMCurated is the curation verdict on the tarball p.File before the
+// cache is read: by the version the cached packument lists it under, else (the
+// upstream no longer has it) by the release recorded with the cached file.
+func (s *Service) checkNPMCurated(
+	ctx context.Context, repo *models.Repository, g versionGate, p pkgnpm.Path, key string,
+) error {
+	rel, _, err := s.findNPMRelease(ctx, repo, p)
+
+	switch {
+	case err != nil && !errors.Is(err, errNotFound):
+		return err
+	case rel != nil:
+		return checkGate(g, p.Package, rel.Version, time.Time{})
+	}
+
+	return s.checkUnlisted(ctx, repo, g, key, p.Package)
 }
 
 // locateNPMTarball finds p.File in the cached packument: the URL its version's
@@ -282,6 +297,7 @@ func (s *Service) locateNPMTarball(ctx context.Context, repo *models.Repository,
 	var vouched bool
 
 	return download{url: dist.Tarball, opts: fetchOpts{
+		release: &models.ProxyRelease{Name: p.Package, Version: rel.Version},
 		vouched: &vouched,
 		verify: func(spool io.ReadSeeker) error {
 			if _, serr := spool.Seek(0, io.SeekStart); serr != nil {

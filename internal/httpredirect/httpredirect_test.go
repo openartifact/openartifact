@@ -287,3 +287,33 @@ func TestSameHostDefaultPort(t *testing.T) {
 		})
 	}
 }
+
+// A relative Location is named in full although the response names no request.
+func TestDoResolvesRelativeLocation(t *testing.T) {
+	t.Parallel()
+
+	c := &http.Client{Transport: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: http.StatusTemporaryRedirect,
+			Header:     http.Header{"Location": {"/new?sig=secret"}},
+			Body:       http.NoBody,
+		}, nil
+	})}
+
+	// A body that cannot be replayed: net/http hands the redirect back.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodPut, "https://a.example/x", io.MultiReader(strings.NewReader("x")))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	resp, err := Do(c, req)
+	if err == nil {
+		_ = resp.Body.Close()
+
+		t.Fatal("redirect reported as success")
+	}
+
+	if msg := err.Error(); !strings.Contains(msg, "https://a.example/new") || strings.Contains(msg, "secret") {
+		t.Fatalf("err = %v, want the full target without its query", err)
+	}
+}

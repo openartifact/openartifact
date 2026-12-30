@@ -29,7 +29,9 @@ import (
 // a live file answers that document, and one without does not, so the two
 // match today. A change to either side (what a hosted handler serves for a
 // package with no live file, or this predicate) must keep them equal, or the
-// batch availability answer stops following the group.
+// batch availability answer stops following the group. A group asks this
+// directly for go and rubygems, whose documents do not list a version that
+// cannot be served (PkgRef.storedNames).
 func (p *QuarantineStore) HostedNamesHeld(ctx context.Context, repoIDs, names []string) ([]models.HeldName, error) {
 	if len(repoIDs) == 0 || len(names) == 0 {
 		return nil, nil

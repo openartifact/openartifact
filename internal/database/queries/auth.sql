@@ -123,19 +123,6 @@ ORDER BY name ASC;
 SELECT id, name, repository_filter, path_pattern, actions, created_at, updated_at
 FROM permission_targets WHERE name = $1;
 
--- name: PatchPermissionTarget :one
--- Column-wise edit: a NULL argument leaves the stored value alone.
-UPDATE permission_targets SET
-       name = COALESCE(sqlc.narg(name), name),
-       repository_filter = COALESCE(sqlc.narg(repository_filter), repository_filter),
-       path_pattern = COALESCE(sqlc.narg(path_pattern), path_pattern),
-       actions = COALESCE(sqlc.narg(actions)::text[], actions)
-WHERE id = sqlc.arg(id)
-RETURNING id, name, repository_filter, path_pattern, actions, created_at, updated_at;
-
--- name: DeletePermissionTarget :exec
-DELETE FROM permission_targets WHERE id = $1;
-
 -- name: ListPermissionTargets :many
 SELECT id, name, repository_filter, path_pattern, actions, created_at, updated_at
 FROM permission_targets ORDER BY name ASC;

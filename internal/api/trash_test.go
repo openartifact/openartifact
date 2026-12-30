@@ -138,6 +138,10 @@ func (db *fakeTrashDB) TrashRows(context.Context, string, models.TrashKind, []st
 	return false, nil
 }
 
+func (db *fakeTrashDB) TrashDockerTags(context.Context, string, []string, []string, string) (bool, []string, error) {
+	return false, nil, nil
+}
+
 func (db *fakeTrashDB) TrashRepository(_ context.Context, _, by string) (bool, error) {
 	db.trashRepoCalls++
 	db.trashRepoBy = by

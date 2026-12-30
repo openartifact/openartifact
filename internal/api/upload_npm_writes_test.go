@@ -178,6 +178,19 @@ func (d *npmMemDB) ListNPMVersionsByNames(_ context.Context, pkgID string, names
 	return out, nil
 }
 
+func (d *npmMemDB) UpdateNPMVersionManifest(_ context.Context, pkgID, version string, manifest []byte) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	for _, v := range d.versions[pkgID] {
+		if v.Version == version {
+			v.ManifestJSON = manifest
+		}
+	}
+
+	return nil
+}
+
 func (d *npmMemDB) GetNPMVersionsByPackage(_ context.Context, pkgID string) ([]*models.NPMVersion, error) {
 	if err := d.failure("GetNPMVersionsByPackage"); err != nil {
 		return nil, err
@@ -1704,5 +1717,24 @@ func TestNPMUnpublishRefusesAStaleRevision(t *testing.T) {
 				t.Errorf("tags = %v, want them unchanged: %v", e.db.tagsOf(demo.ID), tags)
 			}
 		})
+	}
+}
+
+// npm deprecate sends back the tags it read earlier: a version published since
+// must stay latest.
+func TestNPMDeprecateKeepsDistTags(t *testing.T) {
+	e := newNPMEnv(t)
+	pkg := e.db.addPackage("repo-1", "demo", time.Hour, map[string]string{"latest": "2.0.0"}, "1.0.0", "2.0.0")
+	e.db.versions[pkg.ID][0].ManifestJSON = []byte(`{"name":"demo","version":"1.0.0"}`)
+
+	body := `{"name":"demo","dist-tags":{"latest":"1.0.0"},"versions":{"1.0.0":{"name":"demo","version":"1.0.0","deprecated":"old"}}}`
+
+	rw := e.do(npmUser(), http.MethodPut, "/repos/myrepo/demo", body)
+	if rw.Code != http.StatusCreated {
+		t.Fatalf("deprecate = %d %s", rw.Code, rw.Body.String())
+	}
+
+	if got := e.db.tagsOf(pkg.ID)["latest"]; got != "2.0.0" {
+		t.Errorf("latest = %q, want 2.0.0", got)
 	}
 }

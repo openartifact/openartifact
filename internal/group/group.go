@@ -31,8 +31,10 @@ import (
 type Backend struct {
 	// Authorize reports whether the caller may read relPath of member. A
 	// member the caller cannot read behaves exactly like a member without the
-	// file, so a public group never exposes a private member.
-	Authorize func(r *http.Request, member *models.Repository, relPath string) bool
+	// file, so a public group never exposes a private member. An error means
+	// the answer is not known: the request is then refused, as leaving the
+	// member out could let a proxy answer for a name it holds.
+	Authorize func(r *http.Request, member *models.Repository, relPath string) (bool, error)
 
 	// ServeMember serves a GET/HEAD for relPath from member into w, the way a
 	// direct request to that member would (404 when it has no such file).
@@ -50,9 +52,11 @@ type HandlerStore interface {
 	GetGroupPackageOwner(ctx context.Context, groupID string, path string) (string, bool, error)
 	GetRepoMetadataByPath(ctx context.Context, repositoryID string, path string) (*models.RepoMetadata, error)
 	HasCondaPackageName(ctx context.Context, repoID string, name string) (bool, error)
+	HostedNamesHeld(ctx context.Context, repoIDs, names []string) ([]models.HeldName, error)
 	IvyModuleExists(ctx context.Context, repoID string, organisation string, module string) (bool, error)
 	ListCondaPackageNames(ctx context.Context, repoID string) ([]string, error)
 	ListGroupMemberRepositories(ctx context.Context, groupRepoID string) ([]*models.Repository, error)
+	ListRubyGems(ctx context.Context, repoID string) ([]*models.RubyGem, error)
 	SBTModuleExists(ctx context.Context, repoID string, groupID string, artifactID string) (bool, error)
 }
 
@@ -119,26 +123,36 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, grp *models.Repo
 		return
 	}
 
-	members, err := h.members(r, grp)
+	members, blocked, err := h.members(r, grp)
 	if err != nil {
-		h.log.Errorw("failed to load group members", "group", grp.Name, "error", err)
+		h.logFailure(r, "failed to load group members", grp, err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 
 		return
 	}
 
-	w = challengeHidden(w, r, members, be)
-
 	hk, _ := Lookup(grp.Format)
-	readable := make([]*models.Repository, 0, len(members))
 
-	for _, m := range members {
-		if be.Authorize(r, m, hk.authPath(m, relPath)) {
-			readable = append(readable, m)
-		}
+	authPath := func(m *models.Repository) string { return hk.authPath(m, relPath) }
+
+	w, readable, err := authorizeMembers(w, r, members, be, authPath)
+	if err == nil {
+		blocked, err = readableOf(r, blocked, be, authPath)
 	}
 
-	readable, done := h.applyHostedWins(w, r, grp, hk, readable, relPath, be)
+	if err != nil {
+		h.logFailure(r, "failed to authorize group members", grp, err)
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "member authorization unavailable", http.StatusServiceUnavailable)
+
+		return
+	}
+
+	// The handlers that merge an index need to know which names the hosted
+	// members hold, blocked members included.
+	r = withBlockedOwners(r, blocked)
+
+	readable, done := h.applyHostedWins(w, r, grp, hk, readable, blocked, relPath, be)
 	if done {
 		return
 	}
@@ -150,25 +164,85 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, grp *models.Repo
 	h.serveFirstHit(w, r, readable, relPath, be)
 }
 
-// members returns grp's members in priority order. Members that cannot be
-// served from a group (nested groups, a different format) are skipped.
-func (h *Handler) members(r *http.Request, grp *models.Repository) ([]*models.Repository, error) {
+// authorizeMembers returns the members whose pathFor path the caller may read,
+// and the writer to answer r with (see challengeHidden). On an error that writer
+// is w and nothing has been written.
+func authorizeMembers(
+	w http.ResponseWriter,
+	r *http.Request,
+	members []*models.Repository,
+	be Backend,
+	pathFor func(*models.Repository) string,
+) (http.ResponseWriter, []*models.Repository, error) {
+	out, err := challengeHidden(w, r, members, be)
+	if err != nil {
+		return w, nil, err
+	}
+
+	readable, err := readableOf(r, members, be, pathFor)
+	if err != nil {
+		return w, nil, err
+	}
+
+	return out, readable, nil
+}
+
+// readableOf returns the members whose pathFor path the caller may read.
+func readableOf(
+	r *http.Request, members []*models.Repository, be Backend, pathFor func(*models.Repository) string,
+) ([]*models.Repository, error) {
+	readable := make([]*models.Repository, 0, len(members))
+
+	for _, m := range members {
+		ok, err := be.Authorize(r, m, pathFor(m))
+		if err != nil {
+			return nil, err //nolint:wrapcheck // caller logs
+		}
+
+		if ok {
+			readable = append(readable, m)
+		}
+	}
+
+	return readable, nil
+}
+
+// logFailure logs a lookup that failed a request of grp; one cut short because
+// the client went away is not an error.
+func (h *Handler) logFailure(r *http.Request, msg string, grp *models.Repository, err error) {
+	logw := h.log.Errorw
+	if r.Context().Err() != nil {
+		logw = h.log.Debugw
+	}
+
+	logw(msg, "group", grp.Name, "error", err)
+}
+
+// members returns grp's members in priority order, and apart from them its
+// blocked hosted members: these serve nothing but keep owning their package
+// names (see applyHostedWins). Members that cannot be served from a group
+// (nested groups, a different format) and blocked proxies are skipped.
+func (h *Handler) members(r *http.Request, grp *models.Repository) ([]*models.Repository, []*models.Repository, error) {
 	repos, err := h.db.ListGroupMemberRepositories(r.Context(), grp.ID)
 	if err != nil {
-		return nil, err //nolint:wrapcheck // caller logs
+		return nil, nil, err //nolint:wrapcheck // caller logs
 	}
 
 	out := make([]*models.Repository, 0, len(repos))
 
-	for _, m := range repos {
-		if m.RepoType == repotype.Group || m.Format != grp.Format || m.Blocked {
-			continue
-		}
+	var blocked []*models.Repository
 
-		out = append(out, m)
+	for _, m := range repos {
+		switch {
+		case m.RepoType == repotype.Group || m.Format != grp.Format:
+		case !m.Blocked:
+			out = append(out, m)
+		case m.RepoType != repotype.Proxy:
+			blocked = append(blocked, m)
+		}
 	}
 
-	return out, nil
+	return out, blocked, nil
 }
 
 // serveFirstHit tries each member in order behind a probeWriter. A member that

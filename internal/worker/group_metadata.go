@@ -391,8 +391,9 @@ func (w *GroupMetadataWorker) Scope(ctx context.Context, groupID string, readabl
 	}
 
 	subset, scope := scopeMembers(members, readable)
+	serving, _ := splitBlocked(subset)
 
-	return scope, len(subset) > 0, nil
+	return scope, len(serving) > 0, nil
 }
 
 // scopeMembers narrows members (in priority order) to the readable IDs and
@@ -424,11 +425,29 @@ func scopeMembers(members []*models.Repository, readable []string) ([]*models.Re
 	return subset, variantPrefix + hex.EncodeToString(sum[:16]) + "/"
 }
 
+// splitBlocked separates the blocked members from the ones that serve.
+func splitBlocked(members []*models.Repository) ([]*models.Repository, []*models.Repository) {
+	var serving, blocked []*models.Repository
+
+	for _, m := range members {
+		if m.Blocked {
+			blocked = append(blocked, m)
+		} else {
+			serving = append(serving, m)
+		}
+	}
+
+	return serving, blocked
+}
+
 // groupJob is one generation of a group.
 type groupJob struct {
 	w       *GroupMetadataWorker
 	group   *models.Repository
 	members []*models.Repository
+	// blocked are the blocked hosted members: nothing of theirs is listed, but
+	// their package names stay hidden from the proxy members.
+	blocked []*models.Repository
 	// scope is the variant prefix the files are stored under, "" for the
 	// group's shared index.
 	scope  string
@@ -533,12 +552,14 @@ func (w *GroupMetadataWorker) generate(ctx context.Context, groupID, hint string
 	}
 
 	members, scope := scopeMembers(all, readable)
-	if len(members) == 0 {
+
+	serving, _ := splitBlocked(members)
+	if len(serving) == 0 {
 		return group.ErrDistNotFound
 	}
 
 	if hint != "" {
-		if err := w.checkHint(ctx, grp, hint, members); err != nil {
+		if err := w.checkHint(ctx, grp, hint, serving); err != nil {
 			return err
 		}
 	}
@@ -709,8 +730,10 @@ func (w *GroupMetadataWorker) run(
 		return fmt.Errorf("group worker: reading state: %w", err)
 	}
 
+	serving, blocked := splitBlocked(members)
+
 	j := &groupJob{
-		w: w, group: grp, members: members, scope: scope,
+		w: w, group: grp, members: serving, blocked: blocked, scope: scope,
 		blobs:     make(map[string][]byte),
 		unchanged: make(map[string]string),
 		owners:    make(map[string]groupOwner),
@@ -751,7 +774,7 @@ func (w *GroupMetadataWorker) run(
 	}
 
 	w.log.Infow("group metadata regeneration complete", "group_id", grp.ID, "group", grp.Name, "format", grp.Format,
-		"members", len(members), "files", len(j.owners), "partial", j.partial, "added_distribution", j.added)
+		"members", len(serving), "files", len(j.owners), "partial", j.partial, "added_distribution", j.added)
 
 	return nil
 }
@@ -821,7 +844,8 @@ func (j *groupJob) resolveSigner(ctx context.Context) error {
 	return nil
 }
 
-// liveMembers returns the members a generation reads, in priority order.
+// liveMembers returns the members a generation reads, in priority order: the
+// ones that serve, and the blocked hosted ones for the names they hold.
 func (w *GroupMetadataWorker) liveMembers(ctx context.Context, grp *models.Repository) ([]*models.Repository, error) {
 	repos, err := w.db.ListGroupMemberRepositories(ctx, grp.ID)
 	if err != nil {
@@ -831,7 +855,7 @@ func (w *GroupMetadataWorker) liveMembers(ctx context.Context, grp *models.Repos
 	out := make([]*models.Repository, 0, len(repos))
 
 	for _, m := range repos {
-		if m.RepoType == repotype.Group || m.Format != grp.Format || m.Blocked {
+		if m.RepoType == repotype.Group || m.Format != grp.Format || (m.Blocked && m.RepoType == repotype.Proxy) {
 			continue
 		}
 

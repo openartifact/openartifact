@@ -706,8 +706,8 @@ func (m *sessionMockDB) GetReleaseBundleByID(ctx context.Context, id string) (*m
 	return nil, nil
 }
 
-func (m *sessionMockDB) DeleteReleaseBundle(ctx context.Context, id string) error {
-	return nil
+func (m *sessionMockDB) DeleteReleaseBundle(ctx context.Context, id string) (bool, error) {
+	return true, nil
 }
 
 func (m *sessionMockDB) ListReleaseBundles(

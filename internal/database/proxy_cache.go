@@ -7,6 +7,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -32,7 +33,13 @@ func (p *ProxyCacheStore) GetProxyCacheEntry(ctx context.Context, repoID, cacheK
 		return nil, fmt.Errorf("failed to get proxy cache entry: %w", err)
 	}
 
+	release, err := decodeProxyRelease(row.ReleaseIdentity)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read release of proxy cache entry: %w", err)
+	}
+
 	return &models.ProxyCacheEntry{
+		Release:      release,
 		ID:           row.ID,
 		RepositoryID: row.RepositoryID,
 		CacheKey:     row.CacheKey,
@@ -50,6 +57,19 @@ func (p *ProxyCacheStore) GetProxyCacheEntry(ctx context.Context, repoID, cacheK
 			row.FilledAt, row.FilledActorType, row.FilledBy, row.FilledTokenID, row.FilledIp, row.FilledUserAgent),
 		LastDownloadedAt: row.LastDownloadedAt,
 	}, nil
+}
+
+func decodeProxyRelease(stored string) (*models.ProxyRelease, error) {
+	if stored == "" {
+		return nil, nil //nolint:nilnil // nothing recorded
+	}
+
+	var release models.ProxyRelease
+	if err := json.Unmarshal([]byte(stored), &release); err != nil {
+		return nil, err //nolint:wrapcheck // wrapped by the caller
+	}
+
+	return &release, nil
 }
 
 // proxyOrigin assembles the recorded origin of a cache entry; nil when none was
@@ -173,6 +193,15 @@ func (p *ProxyCacheStore) UpsertProxyCacheEntry(ctx context.Context, entry *mode
 		filledAt = &origin.FilledAt
 	}
 
+	var release []byte
+
+	if entry.Release != nil {
+		var err error
+		if release, err = json.Marshal(entry.Release); err != nil {
+			return fmt.Errorf("failed to encode release of proxy cache entry: %w", err)
+		}
+	}
+
 	row, err := p.q.UpsertProxyCacheEntry(ctx, dbsqlc.UpsertProxyCacheEntryParams{
 		ID:         entry.RepositoryID,
 		CacheKey:   entry.CacheKey,
@@ -194,6 +223,7 @@ func (p *ProxyCacheStore) UpsertProxyCacheEntry(ctx context.Context, entry *mode
 		Column16:        entry.Upstream.URL,
 		Column17:        entry.Upstream.Username,
 		Column18:        entry.Upstream.PasswordEnc,
+		Column19:        string(release),
 	})
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil

@@ -12,6 +12,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	pkgmaven "github.com/openartifact/openartifact/pkg/maven"
 )
 
 // What a pom declares, resolved as far as the poms at hand allow: the reader of
@@ -102,7 +104,10 @@ func ReadPOM(r io.Reader) (*POMModel, error) {
 		Deps    []POMEntry `xml:"dependencies>dependency"`
 	}
 
-	if err := xml.NewDecoder(io.LimitReader(r, xmlLimit)).Decode(&doc); err != nil {
+	dec := xml.NewDecoder(io.LimitReader(r, xmlLimit))
+	dec.CharsetReader = pkgmaven.CharsetReader
+
+	if err := dec.Decode(&doc); err != nil {
 		return nil, fmt.Errorf("pom: %w", err)
 	}
 

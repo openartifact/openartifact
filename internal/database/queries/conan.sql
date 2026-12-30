@@ -7,6 +7,7 @@
 -- Upserts one stored file: re-uploading a file replaces its blob and digests (a
 -- Conan client does this for metadata and when a failed upload is retried). The
 -- path encodes every coordinate of the file, so a conflict is the same file.
+-- With keep_existing a conflict changes nothing and returns no row.
 INSERT INTO package_files (version_id, repository_id, path, filename, blob_id, role, listed, attrs, checksums, created_at)
 VALUES (sqlc.arg(version_id), sqlc.arg(repository_id), sqlc.arg(path), sqlc.arg(filename), sqlc.narg(blob_id),
         'primary', sqlc.arg(listed), sqlc.arg(attrs)::jsonb, sqlc.arg(checksums)::jsonb,
@@ -15,6 +16,7 @@ ON CONFLICT (repository_id, path) WHERE deleted_at IS NULL DO UPDATE SET
     blob_id = EXCLUDED.blob_id,
     checksums = EXCLUDED.checksums,
     updated_at = now()
+    WHERE NOT sqlc.arg(keep_existing)::boolean
 RETURNING id, created_at, updated_at;
 
 -- name: UpsertConanFileCoords :exec

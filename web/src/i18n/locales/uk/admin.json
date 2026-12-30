@@ -249,6 +249,7 @@
   "adm.projects.policy.allFormats": "Дозволити всі формати",
   "adm.projects.policy.allowedFormats": "Дозволені формати",
   "adm.projects.policy.allowedFormatsHint": "Репозиторії цього проєкту можуть використовувати лише вибрані формати.",
+  "adm.projects.policy.formatsMissing": "Виберіть щонайменше один формат.",
   "adm.projects.policy.allowedRepoTypes": "Дозволені типи репозиторіїв",
   "adm.projects.policy.repoType.hosted": "Хостований",
   "adm.projects.policy.repoType.proxy": "Проксі",

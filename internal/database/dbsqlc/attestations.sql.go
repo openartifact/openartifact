@@ -23,28 +23,55 @@ func (q *Queries) DeleteRepositoryAttestationTrust(ctx context.Context, reposito
 	return result.RowsAffected(), nil
 }
 
-const getOCIAttestationFirstSeen = `-- name: GetOCIAttestationFirstSeen :one
-SELECT created_at FROM oci_attestations
-WHERE repository_id = $1 AND image = $2 AND subject_digest = $3 AND attestation_digest = $4
+const getOCIAttestationState = `-- name: GetOCIAttestationState :one
+SELECT a.created_at, a.signature_seen, a.manifest_id, m.digest AS manifest_digest,
+       (m.deleted_at IS NOT NULL)::boolean AS trashed,
+       ARRAY(SELECT o.id::text FROM docker_manifests o
+             WHERE o.id = ANY(a.other_manifest_ids) AND o.deleted_at IS NULL
+             ORDER BY o.created_at DESC, o.id)::text[] AS other_ids,
+       ARRAY(SELECT o.digest FROM docker_manifests o
+             WHERE o.id = ANY(a.other_manifest_ids) AND o.deleted_at IS NULL
+             ORDER BY o.created_at DESC, o.id)::text[] AS other_digests
+FROM oci_attestations a
+JOIN docker_manifests m ON m.id = a.manifest_id
+WHERE a.repository_id = $1 AND a.image = $2 AND a.subject_digest = $3 AND a.attestation_digest = $4
 `
 
-type GetOCIAttestationFirstSeenParams struct {
+type GetOCIAttestationStateParams struct {
 	RepositoryID      string `db:"repository_id" json:"repository_id"`
 	Image             string `db:"image" json:"image"`
 	SubjectDigest     string `db:"subject_digest" json:"subject_digest"`
 	AttestationDigest string `db:"attestation_digest" json:"attestation_digest"`
 }
 
-func (q *Queries) GetOCIAttestationFirstSeen(ctx context.Context, arg GetOCIAttestationFirstSeenParams) (time.Time, error) {
-	row := q.db.QueryRow(ctx, getOCIAttestationFirstSeen,
+type GetOCIAttestationStateRow struct {
+	CreatedAt      time.Time `db:"created_at" json:"created_at"`
+	SignatureSeen  []byte    `db:"signature_seen" json:"signature_seen"`
+	ManifestID     string    `db:"manifest_id" json:"manifest_id"`
+	ManifestDigest string    `db:"manifest_digest" json:"manifest_digest"`
+	Trashed        bool      `db:"trashed" json:"trashed"`
+	OtherIds       []string  `db:"other_ids" json:"other_ids"`
+	OtherDigests   []string  `db:"other_digests" json:"other_digests"`
+}
+
+func (q *Queries) GetOCIAttestationState(ctx context.Context, arg GetOCIAttestationStateParams) (GetOCIAttestationStateRow, error) {
+	row := q.db.QueryRow(ctx, getOCIAttestationState,
 		arg.RepositoryID,
 		arg.Image,
 		arg.SubjectDigest,
 		arg.AttestationDigest,
 	)
-	var created_at time.Time
-	err := row.Scan(&created_at)
-	return created_at, err
+	var i GetOCIAttestationStateRow
+	err := row.Scan(
+		&i.CreatedAt,
+		&i.SignatureSeen,
+		&i.ManifestID,
+		&i.ManifestDigest,
+		&i.Trashed,
+		&i.OtherIds,
+		&i.OtherDigests,
+	)
+	return i, err
 }
 
 const getRepositoryAttestationTrust = `-- name: GetRepositoryAttestationTrust :one
@@ -86,7 +113,8 @@ func (q *Queries) HasVerifiedOCIAttestation(ctx context.Context, arg HasVerified
 
 const listOCIAttestations = `-- name: ListOCIAttestations :many
 SELECT a.id, a.repository_id, a.image, a.subject_digest, a.attestation_digest, a.manifest_id, a.predicate_type, a.kind,
-       a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at
+       a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at,
+       a.signature_seen, a.other_manifest_ids
 FROM oci_attestations a
 JOIN docker_manifests m ON m.id = a.manifest_id
 WHERE a.repository_id = $1::uuid AND a.subject_digest = $2::text
@@ -129,6 +157,8 @@ func (q *Queries) ListOCIAttestations(ctx context.Context, arg ListOCIAttestatio
 			&i.PayloadBlob,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SignatureSeen,
+			&i.OtherManifestIds,
 		); err != nil {
 			return nil, err
 		}
@@ -142,7 +172,8 @@ func (q *Queries) ListOCIAttestations(ctx context.Context, arg ListOCIAttestatio
 
 const listOCIAttestationsByDigest = `-- name: ListOCIAttestationsByDigest :many
 SELECT a.id, a.repository_id, a.image, a.subject_digest, a.attestation_digest, a.manifest_id, a.predicate_type, a.kind,
-       a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at
+       a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at,
+       a.signature_seen, a.other_manifest_ids
 FROM oci_attestations a
 JOIN docker_manifests m ON m.id = a.manifest_id
 WHERE a.repository_id = $1 AND a.attestation_digest = $2 AND m.deleted_at IS NULL
@@ -179,6 +210,8 @@ func (q *Queries) ListOCIAttestationsByDigest(ctx context.Context, arg ListOCIAt
 			&i.PayloadBlob,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SignatureSeen,
+			&i.OtherManifestIds,
 		); err != nil {
 			return nil, err
 		}
@@ -192,7 +225,8 @@ func (q *Queries) ListOCIAttestationsByDigest(ctx context.Context, arg ListOCIAt
 
 const listOCIAttestationsPage = `-- name: ListOCIAttestationsPage :many
 SELECT a.id, a.repository_id, a.image, a.subject_digest, a.attestation_digest, a.manifest_id, a.predicate_type, a.kind,
-       a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at
+       a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at,
+       a.signature_seen, a.other_manifest_ids
 FROM oci_attestations a
 JOIN docker_manifests m ON m.id = a.manifest_id
 WHERE a.repository_id = $1::uuid AND a.id > $2::uuid AND m.deleted_at IS NULL
@@ -232,6 +266,8 @@ func (q *Queries) ListOCIAttestationsPage(ctx context.Context, arg ListOCIAttest
 			&i.PayloadBlob,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.SignatureSeen,
+			&i.OtherManifestIds,
 		); err != nil {
 			return nil, err
 		}
@@ -270,8 +306,8 @@ func (q *Queries) UpdateOCIAttestationVerification(ctx context.Context, arg Upda
 
 const upsertOCIAttestation = `-- name: UpsertOCIAttestation :one
 INSERT INTO oci_attestations (repository_id, image, subject_digest, attestation_digest, manifest_id, predicate_type,
-                              kind, signer_identity, issuer, verified, verify_error, payload_blob, created_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::timestamptz)
+                              kind, signer_identity, issuer, verified, verify_error, payload_blob, created_at, signature_seen)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::timestamptz, $14::jsonb)
 ON CONFLICT (repository_id, image, subject_digest, attestation_digest) DO UPDATE SET
     manifest_id = EXCLUDED.manifest_id,
     predicate_type = EXCLUDED.predicate_type,
@@ -281,7 +317,25 @@ ON CONFLICT (repository_id, image, subject_digest, attestation_digest) DO UPDATE
     verified = EXCLUDED.verified,
     verify_error = EXCLUDED.verify_error,
     payload_blob = EXCLUDED.payload_blob,
+    signature_seen = CASE WHEN EXCLUDED.signature_seen IS NULL THEN oci_attestations.signature_seen ELSE (
+        SELECT jsonb_object_agg(e.key, e.value) FROM (
+            SELECT DISTINCT ON (u.key) u.key, u.value FROM (
+                SELECT o.key, o.value FROM jsonb_each(COALESCE(oci_attestations.signature_seen, '{}'::jsonb)) o
+                UNION ALL
+                SELECT n.key, n.value FROM jsonb_each(EXCLUDED.signature_seen) n
+            ) u
+            ORDER BY u.key, (u.value #>> '{}')::timestamptz
+        ) e
+    ) END,
+    other_manifest_ids = ARRAY(
+        SELECT m.id FROM docker_manifests m
+        WHERE m.id = ANY(oci_attestations.other_manifest_ids || oci_attestations.manifest_id || $15::uuid[])
+          AND m.id <> EXCLUDED.manifest_id
+        ORDER BY m.created_at DESC, m.id
+    ),
     updated_at = now()
+WHERE EXCLUDED.verified OR NOT oci_attestations.verified
+   OR oci_attestations.manifest_id = ANY($15::uuid[])
 RETURNING id, created_at
 `
 
@@ -299,6 +353,8 @@ type UpsertOCIAttestationParams struct {
 	VerifyError       string    `db:"verify_error" json:"verify_error"`
 	PayloadBlob       string    `db:"payload_blob" json:"payload_blob"`
 	CreatedAt         time.Time `db:"created_at" json:"created_at"`
+	SignatureSeen     []byte    `db:"signature_seen" json:"signature_seen"`
+	Replaces          []string  `db:"replaces" json:"replaces"`
 }
 
 type UpsertOCIAttestationRow struct {
@@ -307,8 +363,12 @@ type UpsertOCIAttestationRow struct {
 }
 
 // One row per (image, subject, envelope): a re-push keeps the row and its
-// created_at (the first time the envelope was seen, the verification time of a
-// short-lived certificate) and moves it to the manifest that carries it now.
+// created_at (the first time the envelope was seen) and moves it to the manifest
+// that carries it now. A verified row is only replaced by an unverified result
+// when its manifest is one of those the caller judged (replaces); no row is
+// returned when it is kept. signature_seen keeps the earliest time per key, and
+// other_manifest_ids the stored manifests that carried the envelope before or
+// beside manifest_id.
 func (q *Queries) UpsertOCIAttestation(ctx context.Context, arg UpsertOCIAttestationParams) (UpsertOCIAttestationRow, error) {
 	row := q.db.QueryRow(ctx, upsertOCIAttestation,
 		arg.RepositoryID,
@@ -324,6 +384,8 @@ func (q *Queries) UpsertOCIAttestation(ctx context.Context, arg UpsertOCIAttesta
 		arg.VerifyError,
 		arg.PayloadBlob,
 		arg.CreatedAt,
+		arg.SignatureSeen,
+		arg.Replaces,
 	)
 	var i UpsertOCIAttestationRow
 	err := row.Scan(&i.ID, &i.CreatedAt)
