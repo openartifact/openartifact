@@ -101,6 +101,7 @@ Procedure for a new instance:
 - **Existing user names** keep the existing account. This is the case for the bootstrap `admin` user of a fresh server. It is logged at info level and is not a failure. The archived grants, group memberships, tokens and project memberships of that user are skipped with it.
 - **Rows under any other skipped parent** are skipped as failures. A JSON `null` element in a table is ignored.
 - **Blobs** are checked against the SHA-256 in their entry name, then written to the configured blob store. A blob entry larger than 64 GiB is refused.
+- **Package rows** are counted and compared with `table_counts` of the manifest. A difference is logged and counts as a failure, so the restore ends as incomplete.
 - **Group repositories** get their members back, remapped to the new repository ids.
 - **Generated metadata** of hosted deb, maven and rpm repositories (`dists/`, `maven-metadata.xml`, repodata) is archived with the other blobs. The restore also queues its regeneration, so it is served right after the restore and refreshed shortly after.
 - **Permission targets** keep their name. A target that already exists (the built-in `admin-all` and `anonymous-read`) is kept as it is, and the archive's assignments are attached to it. Assignments and group memberships are remapped to the new user, group and target ids.
