@@ -298,7 +298,14 @@ func (d *docLoader) value(n *yaml.Node, f *Field, path string) any {
 			return nil
 		}
 
-		return n.Value == "true"
+		// YAML also spells a boolean True and TRUE.
+		var b bool
+		if err := n.Decode(&b); err != nil {
+			d.errorf(n, path, "must be a boolean (true or false)")
+			return nil
+		}
+
+		return b
 	case TList, TSet:
 		return d.list(n, f, path)
 	case TMap:

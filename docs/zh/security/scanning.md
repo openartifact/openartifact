@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 749e7bcff78de641c654477660ce64137eeb942d272329067b3e4ba861c3a426 -->
+<!-- English source sha256: 9577982df0f6718e258be5fda43f17bad6e002e4c45f692b5d4d08c7516d2dea -->
 
 # 扫描、许可证与隔离
 
@@ -234,7 +234,7 @@ curl -sS -X POST -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: applicatio
 | 检查项 | 通过条件 |
 |---|---|
 | `vulnerabilities` | 该摘要已运行过的最新一次扫描为 `completed`,且没有发现项满足条件;没有 `kev`、`epss_min` 或 `min_priority` 时,条件为 `min_priority=high` |
-| `license` | SBOM 的许可证没有违反任何阻止型[许可证策略](#许可证扫描与策略);有阻止型策略但没有 SBOM 时该检查不通过 |
+| `license` | SBOM 中没有任何软件包违反阻止型[许可证策略](#许可证扫描与策略);每个软件包按它自己的许可证检查,没有许可证的软件包不违反任何策略。`detail` 列出违反的软件包(最多 5 个);有阻止型策略但没有 SBOM 时该检查不通过 |
 | `quarantine` | 该镜像未被[隔离](#隔离) |
 | `attestations` | 该镜像至少有一个签名或证明,且没有一个验证失败;仅在证明索引可用时报告 |
 
