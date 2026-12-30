@@ -59,6 +59,12 @@ const calls = (): string[] => fetchSpy.mock.calls.map((c) => `${(c[1] as Request
 const bodies = (needle: string): unknown[] =>
   fetchSpy.mock.calls.filter((c) => String(c[0]).includes(needle)).map((c) => JSON.parse(String((c[1] as RequestInit).body)))
 
+/** The server lists the reports of the artifacts it is asked for. */
+function reportsFor(url: string): Report[] {
+  const ids = new URL(url, 'http://localhost').searchParams.getAll('artifact_id')
+  return reports.filter((r) => ids.includes(r.artifact_id))
+}
+
 beforeEach(() => {
   reports = []
   docs = {}
@@ -73,10 +79,9 @@ beforeEach(() => {
     if (url === '/api/v1/repository/deb-repo') return json({ name: 'deb-repo', format: 'deb', repo_type: 'hosted', permissions: { admin: true } })
     if (url === '/api/v1/repository/oci') return json({ name: 'oci', format: 'docker', repo_type: 'hosted', permissions: { admin: true } })
     if (url.startsWith('/api/v1/repositories/oci/packages?')) return json({ packages: IMAGE, total: IMAGE.length })
-    if (method === 'GET' && url === '/api/v1/repositories/oci/sbom') return json({ reports })
+    if (method === 'GET' && /^\/api\/v1\/repositories\/(oci|deb-repo)\/sbom\?/.test(url)) return json({ reports: reportsFor(url) })
     if (url.startsWith('/api/v1/repositories/deb-repo/packages?')) return json({ packages: PACKAGES, total: PACKAGES.length })
     if (url.includes('/security/summary') || url.includes('/packages/f-') || url.includes('/packages/img-')) return json({})
-    if (method === 'GET' && url === '/api/v1/repositories/deb-repo/sbom') return json({ reports })
     if (method === 'POST' && url.endsWith('/sbom/generate')) {
       const body = JSON.parse(String(init?.body)) as { artifact_id: string; format: string }
       reports = [...reports, { id: `r-${reports.length + 1}`, artifact_id: body.artifact_id, format: body.format, generated_at: '2026-03-01T00:00:00Z' }]
