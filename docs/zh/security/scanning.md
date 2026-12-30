@@ -4,11 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<<<<<<< HEAD
-<!-- English source sha256: eee23233a77dd568b4fa43d3d23d4386dcd6c22c3474ead8e54890803a39c8c2 -->
-=======
-<!-- English source sha256: 91a8e77a76968a7272d30053521370b50e4254710a0ae07856b6bbb1abe402eb -->
->>>>>>> origin/main
+<!-- English source sha256: de9453ebbba1a307ddb803d77ad0d18fe2aaefc5e98e43303cff84b175872ba1 -->
 
 # 扫描、许可证与隔离
 
