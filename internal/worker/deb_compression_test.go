@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io"
+	"slices"
 	"strings"
 	"testing"
 
@@ -73,5 +74,55 @@ func TestDebDistributionPublishesGzipOnly(t *testing.T) {
 	sum := sha256.Sum256(gz)
 	if !strings.Contains(release, hex.EncodeToString(sum[:])) {
 		t.Error("Release does not list the checksum of Packages.gz")
+	}
+}
+
+// The "all" packages of a distribution keep an index of their own when a real
+// architecture has one: a host of another architecture reads them there.
+func TestDebDistributionKeepsArchitectureAll(t *testing.T) {
+	db := &benchWorkerDB{
+		components:    []models.DebianComponent{{Name: "main"}},
+		architectures: []models.DebianArchitecture{{Name: "amd64"}, {Name: "all"}},
+	}
+	w := &DebMetadataWorker{db: db, log: testLogger(t)}
+
+	entry := func(name, arch string) models.DebPackageEntry {
+		return models.DebPackageEntry{
+			ID: name, Name: name, Version: "1.0", Arch: arch, Filename: name + "_1.0_" + arch + ".deb",
+			Distribution: "bookworm", ComponentName: "main", SHA256: strings.Repeat("a", 64), Size: 1234,
+		}
+	}
+
+	blobs := make(map[string][]byte)
+
+	err := w.generateDistribution(t.Context(), models.DebianDistribution{ID: "dist-1", Name: "bookworm"},
+		[]models.DebPackageEntry{entry("tool", "amd64"), entry("docs", "all")}, nil, blobs)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if release := string(blobs["dists/bookworm/Release"]); !strings.Contains(release, "Architectures: all amd64\n") {
+		t.Errorf("Release does not list both architectures:\n%s", release)
+	}
+
+	for arch, want := range map[string][2]bool{"amd64": {true, true}, "all": {false, true}} {
+		index := string(blobs["dists/bookworm/main/binary-"+arch+"/Packages"])
+		got := [2]bool{strings.Contains(index, "Package: tool\n"), strings.Contains(index, "Package: docs\n")}
+
+		if got != want {
+			t.Errorf("binary-%s lists tool, docs = %v, want %v", arch, got, want)
+		}
+	}
+}
+
+// A group lists the union of its members' architectures, "all" included.
+func TestDebComponentsAndArchsKeepsAll(t *testing.T) {
+	comps, archs := debComponentsAndArchs([]debContribution{
+		{hosted: &debHostedDist{components: []string{"main"}, architectures: []string{"all", "amd64"}}},
+		{hosted: &debHostedDist{components: []string{"extra", "main"}, architectures: []string{"arm64"}}},
+	})
+
+	if !slices.Equal(comps, []string{"extra", "main"}) || !slices.Equal(archs, []string{"all", "amd64", "arm64"}) {
+		t.Errorf("components %v architectures %v", comps, archs)
 	}
 }

@@ -432,12 +432,11 @@ func (j *groupJob) buildDebDist(ctx context.Context, dist string, hosted map[str
 }
 
 // debComponentsAndArchs is the union of the members' components and
-// architectures. Architecture "all" gets an index of its own only when no
-// member has a real one (its packages are listed in every real index).
+// architectures. Architecture "all" keeps an index of its own next to the real
+// ones, which list its packages too: a host whose architecture has no index
+// reads them there.
 func debComponentsAndArchs(contribs []debContribution) ([]string, []string) {
 	var comps, archs []string
-
-	hasAll := false
 
 	add := func(list *[]string, v string) {
 		if v != "" && !slices.Contains(*list, v) {
@@ -459,17 +458,8 @@ func debComponentsAndArchs(contribs []debContribution) ([]string, []string) {
 		}
 
 		for _, v := range as {
-			if v == "all" {
-				hasAll = true
-				continue
-			}
-
 			add(&archs, v)
 		}
-	}
-
-	if len(archs) == 0 && hasAll {
-		archs = []string{"all"}
 	}
 
 	sort.Strings(comps)
