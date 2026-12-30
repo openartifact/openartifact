@@ -109,6 +109,7 @@ Procedure for a new instance:
 - **Quarantines** follow their artifacts to the new ids. A quarantine whose artifact is not in the restored data is logged as a warning and counts as a failure. The cache of a proxy repository is not archived; a quarantine on a cached file is kept under its cache path and applies when the file is fetched again.
 - **Signed release bundles** keep their signature, and the manifest is served exactly as it was signed while it matches the bundle's items (step 5 of the procedure). An archive made by an older version does not hold the signed manifest: its bundles are restored unsigned, with a warning.
 - **Dependency-Track** settings that had an API key (global or per repository) are restored disabled. Enter the key and enable them.
+- **Credentials this server already holds** (a stored or environment AI key, the global Dependency-Track key) are never paired with another endpoint from the archive. If the AI endpoint differs, the server keeps its own provider and base URL and AI stays disabled. A differing global Dependency-Track configuration is not restored, and a repository override with its own URL is restored disabled and without that URL. Each case is logged as a warning.
 - **VEX feeds** are read again from the start by their next sync.
 - **Unknown entries** that a newer version wrote are ignored.
 - **Archives with a version below 2.0**, including those with `organizations` and `organization_members`, are refused with a pointer to `oa import`. See [upgrading](../getting-started/upgrading.md#0150).
@@ -143,7 +144,7 @@ Lists are read in pages of 1000 rows, so no table is cut off by a single query.
 - Quay API facade repositories, robot accounts and teams. The image-controller recreates them.
 - Declarative configuration ownership records. Run `oa apply` again.
 - The proxy cache, which refills on demand.
-- Data the server derives or fetches again: generated indexes, the attestation index of images (`POST /attestations/reverify` rebuilds it), vulnerability, EPSS and KEV feeds, imported VEX feed statements, dependency graphs, statistics and download times.
+- Data the server derives or fetches again: generated indexes, the attestation index of images (it is empty after a restore: rebuild it for each image with `POST /api/v1/repositories/{name}/attestations/reverify?subject=sha256:<DIGEST>&image=<IMAGE>`, see [attestations](../security/attestations.md#verify-again-after-you-change-the-trust)), vulnerability, EPSS and KEV feeds, imported VEX feed statements, dependency graphs, statistics and download times.
 - Job queues and in-flight work: scan jobs, pending uploads, replication and tier moves, Dependency-Track push state.
 - Project tokens and their service accounts. Mint them again.
 - Administrator service accounts, together with their tokens, permission assignments and project memberships. Create them again.

@@ -326,8 +326,12 @@ func TestBundleManifestServesTheStoredSignedText(t *testing.T) {
 	signed := serveAs(h.RegisterAuthed, http.MethodGet, "/api/v1/bundles/rel/1.0/manifest", "").Body.String()
 	db.bundle.SignedManifest = &signed
 
+	const restoredRepo = "99999999-9999-4999-8999-999999999999"
+
+	db.bundle.RestoreLineage = map[string][]string{testRepoID: {restoredRepo}}
+
 	for _, item := range db.items {
-		item.SourceRepoID = "99999999-9999-4999-8999-999999999999"
+		item.SourceRepoID = restoredRepo
 	}
 
 	verifyServedManifest(t, h, svc, key.ID)

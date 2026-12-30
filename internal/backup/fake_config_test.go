@@ -15,6 +15,8 @@ import (
 
 func (d *fakeDB) ExportConfigRows(context.Context, string, func([]byte) error) error { return nil }
 
+func (d *fakeDB) GetSystemSetting(context.Context, string) (string, error) { return "", nil }
+
 func (d *fakeDB) ProxyCacheKeys(context.Context, string, []string) (map[string]string, error) {
 	return nil, nil
 }

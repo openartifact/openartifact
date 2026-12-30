@@ -192,6 +192,8 @@ type EngineStore interface {
 	AddUserToGroup(ctx context.Context, userID string, groupID string) error
 	SetGroupDeployTarget(ctx context.Context, groupRepoID string, memberRepoID string) error
 	RestartDownloadTracking(ctx context.Context) error
+	GetSystemSetting(ctx context.Context, key string) (string, error)
+	ListStorageBackends(ctx context.Context) ([]*models.StorageBackend, error)
 	RestoreConfigRow(ctx context.Context, table string, row json.RawMessage) (string, error)
 	RestoredRowExists(ctx context.Context, id string) (bool, error)
 	ListUnindexedDockerManifests(ctx context.Context, repoID string, skipIDs []string, limit int) ([]*models.DockerGCManifest, error)
@@ -249,6 +251,7 @@ type Engine struct {
 	blobStore storage.BlobStore
 	log       *logger.Logger
 	backupDir string
+	ai        aiEnvironment
 
 	// leaseTTL is how long a running backup's blob-retention lease survives
 	// without a heartbeat (SetLeaseTTL; DefaultLeaseTTL when unset).
@@ -1117,6 +1120,7 @@ type restoreState struct {
 	targetIDMap   map[string]string             // old permission_targets id -> new (or the existing same-named target)
 	restoredRepos map[string]*models.Repository // old repository id -> the restored repository
 	tierIDMap     map[string]string             // old storage_tiers id -> new
+	backendIDMap  map[string]string             // old storage_backends id -> the one here
 	feedIDMap     map[string]string             // old vex_feeds id -> new
 	dockerIDs     map[string]string             // old docker blob, manifest and tag ids -> new
 	heldLicenses  map[string]struct{}           // artifacts restored under a license quarantine
@@ -1152,6 +1156,7 @@ func newRestoreState() *restoreState {
 		targetIDMap:   map[string]string{},
 		restoredRepos: map[string]*models.Repository{},
 		tierIDMap:     map[string]string{},
+		backendIDMap:  map[string]string{},
 		feedIDMap:     map[string]string{},
 		dockerIDs:     map[string]string{},
 		heldLicenses:  map[string]struct{}{},
@@ -1432,6 +1437,8 @@ func (e *Engine) restoreSteps() map[string]restoreFunc {
 	for _, table := range slices.Concat(repoConfigTables, linkedConfigTables) {
 		steps[table+".jsonl"] = e.restoreConfig(table)
 	}
+
+	steps[tableSystemSettings+".jsonl"] = e.restoreSystemSettings
 
 	return steps
 }
@@ -1795,25 +1802,51 @@ func (e *Engine) restoreTokens(ctx context.Context, r io.Reader, st *restoreStat
 	return nil
 }
 
-func (e *Engine) restoreStorageBackends(ctx context.Context, r io.Reader, _ *restoreState) error {
+func (e *Engine) restoreStorageBackends(ctx context.Context, r io.Reader, st *restoreState) error {
 	for it, decodeErr := range decodeEach[*models.StorageBackend](r) {
 		if decodeErr != nil {
 			return fmt.Errorf("failed to decode storage backends: %w", decodeErr)
 		}
 
 		if err := e.db.CreateStorageBackend(ctx, it); err != nil {
-			if database.IsUniqueViolation(err) {
-				// The migrations seed a backend (local); a fresh target already
-				// has it, which is not a restore failure.
-				e.log.Infow("storage backend already exists, keeping the existing one", "name", it.Name)
+			if !database.IsUniqueViolation(err) {
+				e.restoreWarn("failed to restore storage backend", "name", it.Name, "error", err)
 				continue
 			}
 
-			e.restoreWarn("failed to restore storage backend", "name", it.Name, "error", err)
+			// The migrations seed a backend (local); a fresh target already
+			// has it, which is not a restore failure.
+			e.log.Infow("storage backend already exists, keeping the existing one", "name", it.Name)
+			e.mapExistingBackend(ctx, st, it)
+
+			continue
 		}
+
+		st.backendIDMap[it.ID] = it.ID
 	}
 
 	return nil
+}
+
+// mapExistingBackend points the archived id at the backend that kept it from
+// being created: the one of the same name, else of the same id.
+func (e *Engine) mapExistingBackend(ctx context.Context, st *restoreState, archived *models.StorageBackend) {
+	backends, err := e.db.ListStorageBackends(ctx)
+	if err != nil {
+		e.restoreWarn("failed to look up the existing storage backend", "name", archived.Name, "error", err)
+		return
+	}
+
+	for _, b := range backends {
+		if b.Name == archived.Name {
+			st.backendIDMap[archived.ID] = b.ID
+			return
+		}
+
+		if b.ID == archived.ID {
+			st.backendIDMap[archived.ID] = b.ID
+		}
+	}
 }
 
 // restorePromotionPipelines remaps each pipeline stage's RepositoryID on a
@@ -1865,6 +1898,10 @@ func (e *Engine) restoreReleaseBundles(ctx context.Context, r io.Reader, st *res
 				"name", it.Name, "version", it.Version)
 
 			it.GPGKeyID, it.GPGSignature = nil, nil
+		}
+
+		if it.SignedManifest != nil {
+			it.RestoreLineage = bundlemanifest.Extend([]byte(*it.SignedManifest), it.RestoreLineage, st.repoIDMap)
 		}
 
 		if err := e.db.CreateReleaseBundle(ctx, it); err != nil {

@@ -247,18 +247,7 @@ func TestRestoreKeepsPolicies(t *testing.T) {
 
 	fx := seedPolicySource(t, src, store)
 
-	log, err := logger.New("error", "json", "stdout")
-	must(t, err)
-
-	dir := t.TempDir()
-	engine := NewEngine(src.PostgresDB, store, log, dir)
-	job := &models.BackupJob{Status: "pending", Type: "full"}
-	must(t, src.CreateBackupJob(ctx, job))
-	must(t, engine.RunBackup(ctx, job.ID, "full"))
-
-	done, err := src.GetBackupJob(ctx, job.ID)
-	must(t, err)
-	must(t, NewEngine(dst.PostgresDB, store, log, dir).RunRestore(ctx, done.StoragePath))
+	transfer(t, src, dst, store, nil)
 
 	repoID := func(name string) string { return dst.one(t, `SELECT id::text FROM repositories WHERE name = $1`, name) }
 
@@ -275,6 +264,37 @@ func TestRestoreKeepsPolicies(t *testing.T) {
 
 	checkRestoredPolicies(t, dst, repoID("files"))
 	checkRestoredBundle(t, dst)
+
+	// A backup of the restored server restores to a bundle that still matches
+	// what was signed.
+	second := newPolicyDB(t)
+	transfer(t, dst, second, store, nil)
+	checkRestoredBundle(t, second)
+}
+
+// transfer backs up src and restores the archive into dst, which prepare may
+// configure first.
+func transfer(t *testing.T, src, dst policyDB, store storage.BlobStore, prepare func(*Engine)) {
+	t.Helper()
+
+	ctx := context.Background()
+	log, err := logger.New("error", "json", "stdout")
+	must(t, err)
+
+	dir := t.TempDir()
+	job := &models.BackupJob{Status: "pending", Type: "full"}
+	must(t, src.CreateBackupJob(ctx, job))
+	must(t, NewEngine(src.PostgresDB, store, log, dir).RunBackup(ctx, job.ID, "full"))
+
+	done, err := src.GetBackupJob(ctx, job.ID)
+	must(t, err)
+
+	restore := NewEngine(dst.PostgresDB, store, log, dir)
+	if prepare != nil {
+		prepare(restore)
+	}
+
+	must(t, restore.RunRestore(ctx, done.StoragePath))
 }
 
 func checkRestoredPolicies(t *testing.T, dst policyDB, repoID string) {
@@ -320,6 +340,13 @@ func checkRestoredBundle(t *testing.T, dst policyDB) {
 
 	if !bundlemanifest.Matches([]byte(*b.SignedManifest), b, items) {
 		t.Errorf("the signed manifest does not match the restored items: %s", *b.SignedManifest)
+	}
+
+	edited := *items[0]
+	edited.ArtifactPath = "another/file"
+
+	if bundlemanifest.Matches([]byte(*b.SignedManifest), b, []*models.ReleaseBundleItem{&edited}) {
+		t.Error("the signed manifest matches an edited item")
 	}
 
 	if want := dst.one(t, `SELECT id::text FROM package_files`); len(items) != 1 || items[0].ArtifactPath != want {

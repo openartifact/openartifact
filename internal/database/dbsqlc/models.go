@@ -1307,6 +1307,7 @@ type ReleaseBundle struct {
 	// FK to auth_users.
 	ArchiverID     *string `db:"archiver_id" json:"archiver_id"`
 	SignedManifest *string `db:"signed_manifest" json:"signed_manifest"`
+	RestoreLineage []byte  `db:"restore_lineage" json:"restore_lineage"`
 }
 
 type ReleaseBundleBom struct {

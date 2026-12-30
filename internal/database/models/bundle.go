@@ -65,9 +65,12 @@ type ReleaseBundle struct {
 	GPGSignature *string    `db:"gpg_signature"`
 	// SignedManifest holds the bytes GPGSignature covers when they cannot be
 	// rendered from the bundle's rows (restored bundles); nil otherwise.
-	SignedManifest *string   `db:"signed_manifest"`
-	CreatedAt      time.Time `db:"created_at"`
-	UpdatedAt      time.Time `db:"updated_at"`
+	SignedManifest *string `db:"signed_manifest"`
+	// RestoreLineage maps each repository id named in SignedManifest to the
+	// ids restores have since given that repository, oldest first.
+	RestoreLineage map[string][]string `db:"restore_lineage"`
+	CreatedAt      time.Time           `db:"created_at"`
+	UpdatedAt      time.Time           `db:"updated_at"`
 	// BOM is the CycloneDX document attached to the bundle, nil when none is.
 	BOM *BundleBOM `db:"-" json:"-"`
 }

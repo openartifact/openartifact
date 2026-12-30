@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 18e9b796757b1b7d4cafb57af75fdbb8017d16b7e17d299f0579f1c91ad225c2 -->
+<!-- English source sha256: 671cfa3518c6fd7ee8e47ccb082868655ef62e2c5dc640ecfa1504267a4cdf39 -->
 
 # 备份与恢复
 
@@ -140,6 +140,10 @@ UI 的恢复对话框做同样的事,并要求输入一句确认短语。清单�
 - **已签名的发布捆绑包**保留签名,只要清单仍与捆绑包的条目相符(见操作步骤第 5 步),就按签名时的原样
   提供。旧版本制作的归档不含已签名的清单:其中的捆绑包恢复为未签名,并带一条警告。
 - 带 API 密钥的 **Dependency-Track** 设置(全局或按仓库)恢复后是停用的。输入密钥并启用它们。
+- **本服务器已持有的凭据**(存储或环境变量中的 AI 密钥、全局 Dependency-Track 密钥)绝不会与归档中的另一个
+  端点配对。如果 AI 端点不同,服务器保留自己的提供方和 base URL,AI 保持停用。不同的全局
+  Dependency-Track 配置不会恢复;带自己 URL 的仓库覆盖配置恢复后是停用的,且不带该 URL。每种情况都会记录
+  一条警告。
 - **VEX 订阅源**在下一次同步时从头重新读取。
 - **更新的版本写入的未知条目**会被忽略。
 - **版本低于 2.0 的归档**,包括带 `organizations` 和 `organization_members` 的,会被拒绝,
@@ -185,7 +189,7 @@ UI 的恢复对话框做同样的事,并要求输入一句确认短语。清单�
 - Quay API 门面的仓库、机器人账号和团队。image-controller 会重新创建它们。
 - 声明式配置的归属记录。重新运行 `oa apply`。
 - 代理缓存,它会按需重新填充。
-- 服务器推导或重新获取的数据:生成的索引、镜像的证明索引(`POST /attestations/reverify` 可重建它)、
+- 服务器推导或重新获取的数据:生成的索引、镜像的证明索引(恢复后它是空的:对每个镜像用 `POST /api/v1/repositories/{name}/attestations/reverify?subject=sha256:<DIGEST>&image=<IMAGE>` 重建,见[证明](../security/attestations.md#修改信任后重新校验))、
   漏洞、EPSS 和 KEV 订阅源、导入的 VEX 订阅源声明、依赖图、统计数据和下载时间。
 - 作业队列和进行中的工作:扫描作业、待处理的上传、复制和层级迁移、Dependency-Track 推送状态。
 - 项目令牌及其服务账号。重新铸造它们。

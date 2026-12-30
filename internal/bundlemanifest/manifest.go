@@ -82,9 +82,10 @@ func Build(b *models.ReleaseBundle, items []*models.ReleaseBundleItem) ([]byte, 
 }
 
 // Matches reports whether signed describes the bundle and exactly its current
-// items. The source repository ids are not compared: a restore gives
-// repositories new ids. For the same reason an artifact path that names a
-// package row may hold the id the restore derived from the signed one.
+// items. A restore gives repositories and package rows new ids, so an item's
+// source repository must be the one b.RestoreLineage leads to from the signed
+// id, and its artifact path the signed one or the row id those restores derive
+// from it.
 func Matches(signed []byte, b *models.ReleaseBundle, items []*models.ReleaseBundleItem) bool {
 	var was manifest
 	if err := json.Unmarshal(signed, &was); err != nil {
@@ -97,16 +98,58 @@ func Matches(signed []byte, b *models.ReleaseBundle, items []*models.ReleaseBund
 		return false
 	}
 
-	sortItems(was.Items)
+	// Each signed item takes one current item. Their order is not compared:
+	// items of one digest sort by path, which a restore changes.
+	left := now.Items
 
-	for i, s := range was.Items {
-		c := now.Items[i]
-		samePath := c.ArtifactPath == s.ArtifactPath || c.ArtifactPath == database.RestoredRowID(c.SourceRepoID, s.ArtifactPath)
-
-		if c.SHA256 != s.SHA256 || c.Format != s.Format || c.SizeBytes != s.SizeBytes || !samePath {
+	for _, s := range was.Items {
+		i := slices.IndexFunc(left, func(c item) bool { return restoredFrom(c, s, b.RestoreLineage[s.SourceRepoID]) })
+		if i < 0 {
 			return false
 		}
+
+		left = slices.Delete(left, i, i+1)
 	}
 
 	return true
+}
+
+// restoredFrom reports whether c is the signed item s after the restores that
+// gave its repository the ids in lineage.
+func restoredFrom(c, s item, lineage []string) bool {
+	repo, path := s.SourceRepoID, s.ArtifactPath
+	for _, id := range lineage {
+		repo, path = id, database.RestoredRowID(id, path)
+	}
+
+	return c.SHA256 == s.SHA256 && c.Format == s.Format && c.SizeBytes == s.SizeBytes &&
+		c.SourceRepoID == repo && (c.ArtifactPath == s.ArtifactPath || c.ArtifactPath == path)
+}
+
+// Extend returns lineage after a restore that replaced repository ids according
+// to repoIDs (old to new).
+func Extend(signed []byte, lineage map[string][]string, repoIDs map[string]string) map[string][]string {
+	var was manifest
+	if err := json.Unmarshal(signed, &was); err != nil {
+		return lineage
+	}
+
+	next := map[string][]string{}
+
+	for _, s := range was.Items {
+		ids := lineage[s.SourceRepoID]
+
+		current := s.SourceRepoID
+		if len(ids) > 0 {
+			current = ids[len(ids)-1]
+		}
+
+		if id, ok := repoIDs[current]; ok {
+			next[s.SourceRepoID] = append(slices.Clip(ids), id)
+		} else if len(ids) > 0 {
+			next[s.SourceRepoID] = ids
+		}
+	}
+
+	return next
 }

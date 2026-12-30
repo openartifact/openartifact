@@ -18,6 +18,8 @@ const (
 	tableStorageTiers    = "storage_tiers"
 	tableStoragePolicies = "storage_policies"
 	tableBundleChecks    = "bundle_checks"
+	tableSystemSettings  = "system_settings"
+	tableDependencyTrack = "repository_dependency_track"
 )
 
 var (
@@ -25,7 +27,9 @@ var (
 	// the rows that reference them (VEX statements reference feeds).
 	repoConfigTables = []string{ //nolint:gochecknoglobals // immutable table list
 		tableVEXFeeds, "curation_rules", "license_policies", "repository_attestation_trust",
-		"repository_attestation_attach", "repository_dependency_track", "system_settings",
+		"repository_attestation_attach",
+		// The global settings decide which repository overrides are safe.
+		tableSystemSettings, tableDependencyTrack,
 	}
 	// linkedConfigTables reference storage backends or release bundles, so they
 	// are archived after them. Tiers come before the policies naming them.
@@ -55,6 +59,8 @@ func (e *exporter) exportConfig(ctx context.Context, tw *tar.Writer, manifest *B
 // replaced, with the map from archived to restored id.
 func (st *restoreState) configRefs(table string) map[string]map[string]string {
 	switch table {
+	case tableStorageTiers:
+		return map[string]map[string]string{"backend_id": st.backendIDMap}
 	case tableStoragePolicies:
 		return map[string]map[string]string{"target_tier_id": st.tierIDMap, "from_tier_id": st.tierIDMap}
 	case tableBundleChecks:
@@ -107,6 +113,10 @@ func (e *Engine) restoreConfigRow(ctx context.Context, st *restoreState, table s
 	if column := remapRow(row, st.configRefs(table)); column != "" {
 		e.restoreWarn("skipping configuration row: what it refers to was not restored", "table", table, "column", column)
 		return
+	}
+
+	if table == tableDependencyTrack {
+		e.guardDependencyTrackOverride(ctx, row)
 	}
 
 	raw, err := json.Marshal(row)

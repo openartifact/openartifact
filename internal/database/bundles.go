@@ -166,15 +166,27 @@ func (p *BundleStore) CreateReleaseBundle(ctx context.Context, b *models.Release
 		b.State = models.BundleStateDraft
 	}
 
+	var lineage *string
+
+	if len(b.RestoreLineage) > 0 {
+		raw, err := json.Marshal(b.RestoreLineage)
+		if err != nil {
+			return fmt.Errorf("encode restore lineage: %w", err)
+		}
+
+		text := string(raw)
+		lineage = &text
+	}
+
 	return p.db.QueryRowContext(ctx,
 		`INSERT INTO release_bundles (name, version, description, state, pipeline_id, current_stage, creator_id,
 		                              created_at, updated_at, sealed_at, archived_at, gpg_key_id, gpg_signature, signed_manifest,
-		                              sealer_id, archiver_id)
+		                              sealer_id, archiver_id, restore_lineage)
 		 VALUES ($1, $2, $3, $4, $5, $6, (SELECT id FROM auth_users WHERE username = $7), $8, $9, $10, $11, $12, $13, $14,
-		         (SELECT id FROM auth_users WHERE username = $15), (SELECT id FROM auth_users WHERE username = $16))
+		         (SELECT id FROM auth_users WHERE username = $15), (SELECT id FROM auth_users WHERE username = $16), $17)
 		 RETURNING id`,
 		b.Name, b.Version, b.Description, b.State, b.PipelineID, b.CurrentStage, b.CreatedBy, b.CreatedAt, b.UpdatedAt,
-		b.SealedAt, b.ArchivedAt, b.GPGKeyID, b.GPGSignature, b.SignedManifest, b.SealedBy, b.ArchivedBy,
+		b.SealedAt, b.ArchivedAt, b.GPGKeyID, b.GPGSignature, b.SignedManifest, b.SealedBy, b.ArchivedBy, lineage,
 	).Scan(&b.ID)
 }
 
@@ -184,7 +196,7 @@ func (p *BundleStore) CreateReleaseBundle(ctx context.Context, b *models.Release
 // via a join against auth_users so callers keep seeing plain username strings.
 const releaseBundleSelect = `SELECT rb.id, rb.name, rb.version, COALESCE(rb.description,''), rb.state, rb.pipeline_id, rb.current_stage,
 	        COALESCE(uc.username,''), COALESCE(rb.creator_id::text,''), rb.sealed_at, us.username, rb.archived_at, ua.username,
-	        rb.gpg_key_id, rb.gpg_signature, rb.signed_manifest, rb.created_at, rb.updated_at,
+	        rb.gpg_key_id, rb.gpg_signature, rb.signed_manifest, rb.restore_lineage, rb.created_at, rb.updated_at,
 	        x.id::text, bl.sha256, bl.size_bytes, x.spec_version, x.components, x.uploaded_by, x.uploaded_at
 	 FROM release_bundles rb
 	 LEFT JOIN release_bundle_boms x ON x.bundle_id = rb.id
@@ -226,12 +238,17 @@ func scanReleaseBundle(row interface{ Scan(dest ...any) error }) (*models.Releas
 		bomID, sha, spec, uploadedBy sql.NullString
 		size, components             sql.NullInt64
 		uploadedAt                   sql.NullTime
+		lineage                      []byte
 	)
 
 	err := row.Scan(&b.ID, &b.Name, &b.Version, &b.Description, &b.State, &b.PipelineID, &b.CurrentStage,
 		&b.CreatedBy, &b.CreatorID, &b.SealedAt, &b.SealedBy, &b.ArchivedAt, &b.ArchivedBy,
-		&b.GPGKeyID, &b.GPGSignature, &b.SignedManifest, &b.CreatedAt, &b.UpdatedAt,
+		&b.GPGKeyID, &b.GPGSignature, &b.SignedManifest, &lineage, &b.CreatedAt, &b.UpdatedAt,
 		&bomID, &sha, &size, &spec, &components, &uploadedBy, &uploadedAt)
+	if err == nil && lineage != nil {
+		err = json.Unmarshal(lineage, &b.RestoreLineage)
+	}
+
 	if err != nil {
 		return nil, err //nolint:wrapcheck // callers wrap, and test for sql.ErrNoRows
 	}
