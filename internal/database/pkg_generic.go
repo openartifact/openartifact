@@ -59,6 +59,10 @@ type PackageWrite struct {
 	// Exclusive makes the write fail with ErrDuplicate when the live version
 	// already has a live file (a format whose upload is one file per version).
 	Exclusive bool
+	// KeepExisting makes upsertPackageFile fail with ErrDuplicate instead of
+	// repointing a live file already at the path (a released file). The
+	// decision is the insert itself, so concurrent writers cannot both win.
+	KeepExisting bool
 	// CreatedAt overrides the creation time of the rows (restores and imports).
 	CreatedAt time.Time
 	Files     []FileWrite

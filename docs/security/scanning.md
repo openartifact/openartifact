@@ -211,7 +211,7 @@ The call needs **write** access to the repository, so a deploy token can make it
 | `osv-scanner` | the JSON output of `osv-scanner` |
 | `oa` | `{"vulnerabilities":[{"id","severity","summary","cvss","fixed_in","package","references","aliases"}]}` |
 
-The body is limited to 32 MiB and 50 000 findings. The result is stored as a completed scan of the digest with the scanner `external:<scanner>` (`external:<format>` without `scanner`), so the gate, quarantine, exports and webhooks treat it like a scan of this server. A document that cannot be read answers `422 invalid_scan_result`. The gate uses the newest scan of a digest that ran, with any scanner. A scan that has not run yet (a first scan still running, or one waiting for a free scan slot) counts only when the digest has no other.
+The body is limited to 32 MiB and 50 000 findings. A result with more than 50 000 entries in one list (runs' rules or results, packages, vulnerabilities) or more than 4 000 000 JSON values is refused. The result is stored as a completed scan of the digest with the scanner `external:<scanner>` (`external:<format>` without `scanner`), so the gate, quarantine, exports and webhooks treat it like a scan of this server. A document that cannot be read answers `422 invalid_scan_result`. The gate uses the newest scan of a digest that ran, with any scanner. A scan that has not run yet (a first scan still running, or one waiting for a free scan slot) counts only when the digest has no other.
 
 ### Gates for pipelines
 
@@ -353,9 +353,9 @@ curl -sS -X POST HOST/api/v1/repositories/REPO/secrets/scan -H 'Authorization: B
 | `GET …/secrets/scans/export[?flagged=true]`, `GET …/secrets/scans/{id}/export` | findings of all (or flagged) scans of the repository, or of one scan, as [SARIF, CSV or JSON](#exporting-findings-sarif-csv-json); never a secret value |
 | `POST …/secrets/scans/{id}/quarantine` | `{"quarantined":true\|false}`; applies to the scan's `artifact_id` |
 
-The result has `scan_status` `clean` or `flagged`, `finding_count` and `findings`. Findings never contain the secret: `type`, `description`, `severity`, `redacted_value` (always `****`: no part of the value and not its length) and a `line_hint` around the match with every detected secret in the window masked (secrets that touch or overlap are masked as one `****`).
+The result has `scan_status` `clean` or `flagged`, `finding_count` and `findings`. Findings never contain the secret: `type`, `description`, `severity`, `redacted_value` (always `****`: no part of the value and not its length) and `line_hint`, which only names the line the match starts on (`line 12`); no surrounding text is kept. Findings stored by earlier releases have an empty `line_hint`.
 
-A text or a metadata object yields at most 1000 findings each: when it holds more matches, the findings of the rules the scanner tries first (`aws_access_key`, `aws_secret_key`, `github_token` and so on, in the built-in order; within a rule, the first matches in text order) are reported, the rest are dropped, still masked in the hints, and the server logs `secret scan findings truncated`. Fix the secrets you are shown and scan again to see the others. The scan itself takes time linear in the size of the text.
+A text or a metadata object yields at most 1000 findings each: when it holds more matches, the findings of the rules the scanner tries first (`aws_access_key`, `aws_secret_key`, `github_token` and so on, in the built-in order; within a rule, the first matches in text order) are reported, the rest are dropped and the server logs `secret scan findings truncated`. Fix the secrets you are shown and scan again to see the others. The scan itself takes time linear in the size of the text.
 
 | Rule (`type`) | Severity |
 |---|---|

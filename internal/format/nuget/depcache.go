@@ -13,8 +13,8 @@ import (
 const (
 	// depCacheEntries bounds how many packages' dependency groups are kept.
 	depCacheEntries = 4096
-	// maxConcurrentNuspecReads bounds the nupkg blobs read (and held in memory)
-	// at once to compute dependency groups on a cache miss.
+	// maxConcurrentNuspecReads bounds the nuspec extractions from stored
+	// packages running at once.
 	maxConcurrentNuspecReads = 2
 )
 

@@ -365,6 +365,7 @@ func (h *MavenUploadHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 		SnapshotTimestamp:   parts.timestamp,
 		SnapshotBuildNumber: parts.build,
 		IsSnapshot:          isSnapshot,
+		KeepExisting:        !isSnapshot,
 		RepoPath:            artPath,
 		SHA256:              sha256Hex,
 		SHA1:                sha1Hex,
@@ -415,7 +416,7 @@ func (h *MavenUploadHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if insertErr != nil && isUniqueViolation(insertErr) {
-			writeMavenConflict(w, "artifact already exists")
+			uploadResult = h.answerMavenRace(w, r, repoID, artPath, sha256Hex)
 
 			return
 		}
@@ -614,6 +615,29 @@ func (h *MavenUploadHandler) reevaluateWaiting(ctx context.Context, repoID strin
 // errMavenImmutableRelease is the client-facing 409 text for a delete of a
 // release artifact of an immutable repository (trash.ErrImmutableRelease).
 const errMavenImmutableRelease = "released versions are immutable in this repository; an admin may override with force"
+
+// answerMavenRace answers an upload that lost the insert of artPath to a
+// concurrent one: a success when that one stored the same content, else a
+// conflict. It returns the upload metric result.
+func (h *MavenUploadHandler) answerMavenRace(w http.ResponseWriter, r *http.Request, repoID, artPath, sha256Hex string) string {
+	winner, err := h.db.GetMavenArtifactByPath(r.Context(), repoID, artPath)
+	if err != nil {
+		h.log.Errorw("failed to check existing artifact", "path", artPath, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return "error"
+	}
+
+	if winner != nil && winner.SHA256 == sha256Hex {
+		w.WriteHeader(http.StatusOK)
+
+		return "success"
+	}
+
+	writeMavenConflict(w, "release artifact already exists with different content")
+
+	return "error"
+}
 
 func writeMavenConflict(w http.ResponseWriter, msg string) {
 	body, err := json.Marshal(map[string]string{"error": msg})

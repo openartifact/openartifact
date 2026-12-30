@@ -6,6 +6,7 @@ package quayapi
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -71,22 +72,65 @@ func (rc *repoCall) listTags() {
 // deleteTag deletes one tag the way the registry does: through the trash,
 // refused with 409 for a release of an immutable repository.
 func (rc *repoCall) deleteTag(tagName string) {
+	if err := rc.removeTag(tagName); err != nil {
+		rc.deleteTagError(err)
+		return
+	}
+
+	noContent(rc.w)
+}
+
+// deleteAllTags deletes every tag of the image as deleteTag does. It answers
+// the client and reports false when the image must be kept.
+func (rc *repoCall) deleteAllTags() bool {
+	// Every docker tag is a release, so one answer covers them all. When
+	// releases are protected nothing is deleted, not even a tag pushed while
+	// this request runs.
+	protected := trash.GuardRelease(rc.r, rc.org, "docker", "") != nil
+
+	for {
+		tags, _, err := rc.h.db.ListQuayTags(rc.r.Context(), rc.org.ID, rc.q.Name, 1, maxTagLimit)
+		if err != nil {
+			rc.internalError("list tags", err)
+			return false
+		}
+
+		if len(tags) == 0 {
+			return true
+		}
+
+		if protected {
+			rc.deleteTagError(trash.ErrImmutableRelease)
+			return false
+		}
+
+		for _, t := range tags {
+			// A tag that is already gone was deleted concurrently.
+			if err := rc.removeTag(t.Name); err != nil && !errors.Is(err, database.ErrTrashNotFound) {
+				rc.deleteTagError(err)
+				return false
+			}
+		}
+	}
+}
+
+// removeTag deletes one tag: the release guard, the trash (or the permanent
+// delete), the audit entry and the webhook. database.ErrTrashNotFound means
+// the image has no such tag.
+func (rc *repoCall) removeTag(tagName string) error {
 	ctx := rc.r.Context()
 
 	tag, err := rc.h.db.GetDockerTag(ctx, rc.org.ID, rc.q.Name, tagName)
 	if err != nil {
-		rc.internalError("look up tag", err)
-		return
+		return fmt.Errorf("look up tag: %w", err)
 	}
 
 	if tag == nil {
-		writeError(rc.w, http.StatusNotFound, "Tag not found")
-		return
+		return database.ErrTrashNotFound
 	}
 
 	if err := trash.GuardRelease(rc.r, rc.org, "docker", tagName); err != nil {
-		rc.deleteTagError(err)
-		return
+		return err
 	}
 
 	name := rc.org.Name + "/" + rc.q.Name
@@ -100,8 +144,7 @@ func (rc *repoCall) deleteTag(tagName string) {
 		return rc.h.db.DeleteDockerTag(ctx, rc.org.ID, rc.q.Name, tagName)
 	})
 	if err != nil {
-		rc.deleteTagError(err)
-		return
+		return err
 	}
 
 	webhook.Emit(ctx, rc.h.publisher, rc.org.ID, webhook.EventArtifactDeleted,
@@ -114,7 +157,7 @@ func (rc *repoCall) deleteTag(tagName string) {
 			SHA256:     strings.TrimPrefix(tag.ManifestDigest, "sha256:"),
 		}))
 
-	noContent(rc.w)
+	return nil
 }
 
 func (rc *repoCall) deleteTagError(err error) {

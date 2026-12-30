@@ -12,11 +12,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/openartifact/openartifact/internal/crypto"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
@@ -46,8 +49,11 @@ type Hooks struct {
 
 // RebuildOptions configures a Rebuilder.
 type RebuildOptions struct {
-	DryRun          bool
-	Deep            bool
+	DryRun bool
+	Deep   bool
+	// AcceptUnsigned makes Deep also apply unmarked sidecars without a valid
+	// signature. Anyone who can upload a file can write one.
+	AcceptUnsigned  bool
 	PruneSuperseded bool
 	Concurrency     int
 }
@@ -71,6 +77,13 @@ func NewRebuilder(db *sql.DB, store storage.BlobStore, log *logger.Logger, opts 
 	return &Rebuilder{db: db, store: store, log: log, opts: opts, hooks: hooks, reg: NewRegistry()}
 }
 
+// candidate is an object that may be a sidecar.
+type candidate struct {
+	id string
+	// marked: the backend metadata, which only the server writes, says so.
+	marked bool
+}
+
 // entry is a validated sidecar.
 type entry struct {
 	table *Table
@@ -78,11 +91,13 @@ type entry struct {
 	id    string
 	at    time.Time
 	row   []byte // retained row image, or nil (re-read on apply)
+	// trusted: marked or signed, so the server wrote it.
+	trusted bool
 }
 
 type scanResult struct {
 	ids        idSet
-	candidates []string
+	candidates []candidate
 }
 
 // idSet is the sorted set of 32-byte object ids found by the listing.
@@ -168,6 +183,13 @@ func (r *Rebuilder) Run(ctx context.Context) (*Report, error) {
 		return rep, err
 	}
 
+	if rep.SidecarsUnverified > 0 {
+		rep.Warnings = append(rep.Warnings, fmt.Sprintf(
+			"%d unmarked object(s) look like sidecars but are not signed with this %s and were skipped: check that it is the one "+
+				"the sidecars were written with, or, if nobody untrusted could upload files, rerun with --accept-unsigned",
+			rep.SidecarsUnverified, crypto.EnvKey))
+	}
+
 	if rep.SidecarsLegacy > 0 {
 		rep.Warnings = append(rep.Warnings, fmt.Sprintf(
 			"%d sidecar(s) were written by a release before 0.15 and are not supported (%s)", rep.SidecarsLegacy, ErrSidecarLegacy))
@@ -229,7 +251,7 @@ func (r *Rebuilder) scan(ctx context.Context, rep *Report) (*scanResult, error) 
 			wg.Go(func() {
 				defer func() { <-sem }()
 
-				ok, err := r.isSidecarCandidate(ctx, id)
+				ok, marked, err := r.isSidecarCandidate(ctx, id)
 				if err != nil {
 					firstErr.CompareAndSwap(nil, &err)
 
@@ -238,7 +260,7 @@ func (r *Rebuilder) scan(ctx context.Context, rep *Report) (*scanResult, error) 
 
 				if ok {
 					mu.Lock()
-					res.candidates = append(res.candidates, id)
+					res.candidates = append(res.candidates, candidate{id, marked})
 					mu.Unlock()
 				}
 			})
@@ -260,68 +282,83 @@ func (r *Rebuilder) scan(ctx context.Context, rep *Report) (*scanResult, error) 
 	}
 
 	res.ids.finish()
-	sort.Strings(res.candidates)
+	slices.SortFunc(res.candidates, func(a, b candidate) int { return strings.Compare(a.id, b.id) })
 	rep.SidecarCandidate = len(res.candidates)
 
 	return res, nil
 }
 
-func (r *Rebuilder) isSidecarCandidate(ctx context.Context, id string) (bool, error) {
+// isSidecarCandidate reports whether an object may be a sidecar and, if so,
+// whether its metadata marks it as one.
+func (r *Rebuilder) isSidecarCandidate(ctx context.Context, id string) (bool, bool, error) {
 	meta, err := r.store.GetMetadata(ctx, id)
 	if err == nil && IsSidecarMeta(meta) {
-		return true, nil
+		return true, true, nil
 	}
 
 	// A listed object that vanished is simply not a candidate; any other
 	// failure would silently drop a possible sidecar from the rebuild.
 	if err != nil && !errors.Is(err, storage.ErrBlobNotFound) {
-		return false, fmt.Errorf("read metadata of %s: %w", id, err)
+		return false, false, fmt.Errorf("read metadata of %s: %w", id, err)
 	}
 
 	if !r.opts.Deep {
-		return false, nil
+		return false, false, nil
 	}
 
 	rc, err := r.store.Get(ctx, id)
 	if err != nil {
 		if ctx.Err() != nil {
-			return false, ctx.Err()
+			return false, false, ctx.Err()
 		}
 
-		return false, nil // vanished or unreadable: not a sidecar we can use
+		return false, false, nil // vanished or unreadable: not a sidecar we can use
 	}
 
 	defer func() { _ = rc.Close() }()
 
 	buf := make([]byte, SidecarPrefixLen())
 	if _, err := io.ReadFull(rc, buf); err != nil {
-		return false, nil // shorter than the prefix: not a sidecar
+		return false, false, nil // shorter than the prefix: not a sidecar
 	}
 
-	return LooksLikeSidecar(buf), nil
+	return LooksLikeSidecar(buf), false, nil
 }
 
-// readSidecar fetches and validates one sidecar blob.
-func (r *Rebuilder) readSidecar(ctx context.Context, id string) (*Sidecar, *Table, error) {
-	rc, err := r.store.Get(ctx, id)
+// errUnverified is an unmarked object whose origin cannot be established.
+var errUnverified = errors.New("unmarked object without a valid signature of this server's secret key")
+
+// readSidecar fetches and validates one sidecar blob and reports whether the
+// server wrote it. An unmarked object that is not signed is refused unless
+// AcceptUnsigned.
+func (r *Rebuilder) readSidecar(ctx context.Context, c candidate) (*Sidecar, *Table, bool, error) {
+	rc, err := r.store.Get(ctx, c.id)
 	if err != nil {
-		return nil, nil, fmt.Errorf("read sidecar: %w", err)
+		return nil, nil, false, fmt.Errorf("read sidecar: %w", err)
 	}
 
 	defer func() { _ = rc.Close() }()
 
 	data, err := io.ReadAll(io.LimitReader(rc, MaxSidecarBytes+1))
 	if err != nil {
-		return nil, nil, fmt.Errorf("read sidecar: %w", err)
+		return nil, nil, false, fmt.Errorf("read sidecar: %w", err)
 	}
 
-	return r.reg.DecodeSidecar(id, data)
+	trusted := c.marked || SidecarAuthentic(data)
+	if !trusted && !r.opts.AcceptUnsigned {
+		return nil, nil, false, errUnverified
+	}
+
+	sc, t, err := r.reg.DecodeSidecar(c.id, data)
+
+	return sc, t, trusted, err
 }
 
 // fetch validates every candidate and keeps, per row, the sidecar with the
-// newest written_at (ties: the greater blob id). Older ones are reported as
-// superseded, and deleted with --prune-superseded.
-func (r *Rebuilder) fetch(ctx context.Context, rep *Report, candidates []string) (map[string]*entry, error) {
+// newest written_at (ties: the greater blob id), preferring the trusted ones.
+// The others are reported as superseded; --prune-superseded deletes the trusted
+// ones among them (an untrusted object may be someone's upload).
+func (r *Rebuilder) fetch(ctx context.Context, rep *Report, candidates []candidate) (map[string]*entry, error) {
 	var (
 		mu       sync.Mutex
 		wg       sync.WaitGroup
@@ -331,17 +368,17 @@ func (r *Rebuilder) fetch(ctx context.Context, rep *Report, candidates []string)
 
 	winners := map[string]*entry{}
 
-	var superseded []string
+	var superseded []*entry
 
 	sem := make(chan struct{}, r.opts.Concurrency)
 
-	for _, id := range candidates {
+	for _, c := range candidates {
 		sem <- struct{}{}
 
 		wg.Go(func() {
 			defer func() { <-sem }()
 
-			sc, t, err := r.readSidecar(ctx, id)
+			sc, t, trusted, err := r.readSidecar(ctx, c)
 			if err != nil {
 				if ctx.Err() != nil {
 					mu.Lock()
@@ -351,12 +388,12 @@ func (r *Rebuilder) fetch(ctx context.Context, rep *Report, candidates []string)
 					return
 				}
 
-				r.classifyBad(rep, id, err)
+				r.classifyBad(rep, c.id, err)
 
 				return
 			}
 
-			e := &entry{table: t, key: sc.Key, id: id, at: sc.WrittenAt}
+			e := &entry{table: t, key: sc.Key, id: c.id, at: sc.WrittenAt, trusted: trusted}
 			if retained.Add(int64(len(sc.Row))) <= retainBudget {
 				e.row = sc.Row
 			}
@@ -374,10 +411,10 @@ func (r *Rebuilder) fetch(ctx context.Context, rep *Report, candidates []string)
 			case !ok:
 				winners[k] = e
 			case newer(e, cur):
-				superseded = append(superseded, cur.id)
+				superseded = append(superseded, cur)
 				winners[k] = e
 			default:
-				superseded = append(superseded, e.id)
+				superseded = append(superseded, e)
 			}
 		})
 	}
@@ -391,7 +428,13 @@ func (r *Rebuilder) fetch(ctx context.Context, rep *Report, candidates []string)
 	rep.Superseded = len(superseded)
 
 	if r.opts.PruneSuperseded && !r.opts.DryRun {
-		for _, id := range superseded {
+		for _, e := range superseded {
+			if !e.trusted {
+				continue
+			}
+
+			id := e.id
+
 			// Sidecars have no blobs row (see Journal): plain Delete is correct.
 			if err := r.store.Delete(ctx, id); err != nil && !errors.Is(err, storage.ErrBlobNotFound) {
 				rep.addFailure(Item{Blob: id, Reason: "prune superseded sidecar: " + err.Error()})
@@ -407,6 +450,10 @@ func (r *Rebuilder) fetch(ctx context.Context, rep *Report, candidates []string)
 }
 
 func newer(a, b *entry) bool {
+	if a.trusted != b.trusted {
+		return a.trusted
+	}
+
 	if !a.at.Equal(b.at) {
 		return a.at.After(b.at)
 	}
@@ -416,6 +463,13 @@ func newer(a, b *entry) bool {
 
 func (r *Rebuilder) classifyBad(rep *Report, id string, err error) {
 	rep.mu.Lock()
+
+	if errors.Is(err, errUnverified) {
+		rep.mu.Unlock()
+		rep.addUnverified(Item{Blob: id, Reason: err.Error()})
+
+		return
+	}
 
 	switch {
 	case errors.Is(err, ErrSidecarLegacy):

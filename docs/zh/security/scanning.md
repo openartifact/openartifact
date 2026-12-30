@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 91a8e77a76968a7272d30053521370b50e4254710a0ae07856b6bbb1abe402eb -->
+<!-- English source sha256: de9453ebbba1a307ddb803d77ad0d18fe2aaefc5e98e43303cff84b175872ba1 -->
 
 # 扫描、许可证与隔离
 
@@ -215,7 +215,7 @@ curl -sS -X POST -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: applicatio
 | `osv-scanner` | `osv-scanner` 的 JSON 输出 |
 | `oa` | `{"vulnerabilities":[{"id","severity","summary","cvss","fixed_in","package","references","aliases"}]}` |
 
-请求体上限为 32 MiB、50 000 条发现项。结果按该摘要的一次已完成扫描存储,扫描器名为 `external:<scanner>`(不带 `scanner` 时为 `external:<format>`),所以门禁、隔离、导出和 Webhook 都把它当作本服务端的一次扫描。无法读取的文档返回 `422 invalid_scan_result`。门禁使用该摘要已运行过的最新一次扫描(任一扫描器)。尚未运行的扫描(仍在进行的首次扫描,或在等待空闲扫描槽位的扫描)仅在该摘要没有其他扫描时才被采用。
+请求体上限为 32 MiB、50 000 条发现项。某个列表(各 run 的规则或结果、软件包、漏洞)中条目超过 50 000,或 JSON 值超过 4 000 000 个的结果会被拒绝。结果按该摘要的一次已完成扫描存储,扫描器名为 `external:<scanner>`(不带 `scanner` 时为 `external:<format>`),所以门禁、隔离、导出和 Webhook 都把它当作本服务端的一次扫描。无法读取的文档返回 `422 invalid_scan_result`。门禁使用该摘要已运行过的最新一次扫描(任一扫描器)。尚未运行的扫描(仍在进行的首次扫描,或在等待空闲扫描槽位的扫描)仅在该摘要没有其他扫描时才被采用。
 
 ### 面向流水线的门禁
 
@@ -357,9 +357,9 @@ curl -sS -X POST HOST/api/v1/repositories/REPO/secrets/scan -H 'Authorization: B
 | `GET …/secrets/scans/export[?flagged=true]`、`GET …/secrets/scans/{id}/export` | 仓库中全部(或已标记的)扫描、或单次扫描的发现项,格式为 [SARIF、CSV 或 JSON](#导出发现项sarifcsvjson);绝不含机密值 |
 | `POST …/secrets/scans/{id}/quarantine` | `{"quarantined":true\|false}`;作用于该扫描的 `artifact_id` |
 
-结果有 `scan_status`(`clean` 或 `flagged`)、`finding_count` 和 `findings`。发现项绝不含机密本身:`type`、`description`、`severity`、`redacted_value`(始终为 `****`:不含值的任何部分,也不含其长度)以及匹配位置附近的 `line_hint`,窗口中每个检测到的机密都已脱敏(相接或重叠的机密按一个 `****` 脱敏)。
+结果有 `scan_status`(`clean` 或 `flagged`)、`finding_count` 和 `findings`。发现项绝不含机密本身:`type`、`description`、`severity`、`redacted_value`(始终为 `****`:不含值的任何部分,也不含其长度)以及 `line_hint`,它只指出匹配起始的行号(`line 12`),不保留任何周围文本。早期版本存储的发现项,其 `line_hint` 为空。
 
-一段文本或一个元数据对象各自最多产出 1000 条发现项:匹配更多时,扫描器先尝试的规则(`aws_access_key`、`aws_secret_key`、`github_token` 等,按内置顺序;同一规则内按文本顺序取最前面的匹配)的发现项会被报告,其余的被丢弃,在提示里仍保持脱敏,服务端记录日志 `secret scan findings truncated`。修掉展示给你的机密,再次扫描就能看到其他的。扫描本身的耗时与文本大小成线性关系。
+一段文本或一个元数据对象各自最多产出 1000 条发现项:匹配更多时,扫描器先尝试的规则(`aws_access_key`、`aws_secret_key`、`github_token` 等,按内置顺序;同一规则内按文本顺序取最前面的匹配)的发现项会被报告,其余的被丢弃,服务端记录日志 `secret scan findings truncated`。修掉展示给你的机密,再次扫描就能看到其他的。扫描本身的耗时与文本大小成线性关系。
 
 | 规则(`type`) | 严重程度 |
 |---|---|
