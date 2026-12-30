@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 9cff308e4b5766e4ab3dbf591bc0a174bfcf553f77182ee14567d1d1fa80dd3a -->
+<!-- English source sha256: 0d50e1c6bd4ff342bf6054ccbeba96aadd7c202b507cd1f746f567ca73554281 -->
 
 # 联邦:在实例之间复制仓库
 
@@ -298,7 +298,7 @@ groups:
 - 续传需要暂存目录能留存下来:使用默认设置(在操作系统临时目录下)时,部分文件活不过一次容器重启。
 - 配额在两侧各自生效。超出接收方配额的单元会被延迟,而不是强行写入。已进回收站的字节和本地删除一样继续计数。
 - 应用过来的删除遵循接收方的[回收站](trash.md)设置。
-- 处于 `blocked` 的仓库拒绝应用。
+- 处于 `blocked` 的仓库拒绝应用;作为源端时,它既不提供 feed 也不提供文件(`403`,`REPOSITORY_BLOCKED`)。
 - 在写事务持续期间,每个联邦仓库同一时刻只有一个写入者(序列号按提交顺序分配)。上传很短,但向联邦仓库大量并行写入会比普通仓库慢。
 - 在仓库上停用联邦会丢弃它的日志和对等节点;其他成员不受影响。
 

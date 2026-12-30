@@ -400,8 +400,8 @@ export const CLIENT_SETUP: Readonly<Record<string, ClientSetupVariants>> = {
     hosted: [
       {
         client: 'sbt',
-        configure: '// build.sbt\nresolvers += "{{repo}}" at "{{base}}"\ncredentials += Credentials("openartifact", "{{hostname}}", "<USERNAME>", "<TOKEN>")',
-        publish: 'ThisBuild / publishTo := Some("{{repo}}" at "{{base}}")\n// then: sbt publish',
+        configure: '// build.sbt\nresolvers += {{#http}}({{/http}}"{{repo}}" at "{{base}}"{{#http}}).withAllowInsecureProtocol(true){{/http}}\ncredentials += Credentials("openartifact", "{{hostname}}", "<USERNAME>", "<TOKEN>")',
+        publish: 'ThisBuild / publishTo := Some({{#http}}({{/http}}"{{repo}}" at "{{base}}"{{#http}}).withAllowInsecureProtocol(true){{/http}})\n// then: sbt publish',
       },
     ],
   },

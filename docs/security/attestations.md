@@ -104,10 +104,12 @@ An attachment verifies when the signature checks against a trusted key, or again
 
 A payload can carry several signatures, as when cosign signs an image again. Each one is judged on its own, and the attachment is verified when any of them is from a trusted key or identity. A later untrusted or invalid signature does not change that; removing the trust does, on the next reverification.
 
+This also covers a signature whose `.sig` or `.att` tag has moved to a newer manifest: it keeps counting for as long as the registry stores the earlier manifest and it is not in the trash. Garbage collection removes untagged manifests, and their signatures go with them.
+
 ## Limitations
 
 - **No transparency log.** OpenArtifact does not check Rekor, so a signature's inclusion in a log is not proven. Run Tekton Chains with `transparency.enabled: "false"`, and verify with `ec validate image ... --ignore-rekor` or `cosign verify-attestation --insecure-ignore-tlog`.
-- **Keyless signatures are judged when first seen.** Fulcio certificates live about ten minutes, and without a log there is no signed time. OpenArtifact checks the certificate at the moment it first indexed the envelope, and keeps that time on every verification. A new signature of the same payload gets its own time. A keyless signature imported long after it was made, or indexed after its certificate expired, shows as not verified.
+- **Keyless signatures are judged when first seen.** Fulcio certificates live about ten minutes, and without a log there is no signed time. OpenArtifact checks the certificate at the moment it first indexed the envelope, and keeps that time on every verification. A new signature of the same payload gets its own time, except while the manifest of a record made before these times were kept cannot be read: then no time is stored, and a later verification judges it at that moment. A keyless signature imported long after it was made, or indexed after its certificate expired, shows as not verified.
 - **Promotion does not index in the target.** A promoted image brings its signature and attestation tags, but the target repository's index holds nothing for it until you run `reverify` with `subject` and `image`. Provenance is judged in the source repository.
 - **Message-signature bundles are not verified.** A Sigstore bundle that signs a blob rather than an attestation is listed as a signature with the reason in `verify_error`.
 

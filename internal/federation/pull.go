@@ -31,6 +31,9 @@ const (
 	stateWriteTimeout = 10 * time.Second
 )
 
+// errRepoBlocked is the outcome of a pull into a blocked repository.
+var errRepoBlocked = errors.New("repository is blocked")
+
 // Backoff is the delay before retry n (0-based) of a failing peer: doubling
 // from the base up to max, with +-20% jitter. A peer is never given up on.
 func Backoff(n int, poll, maxDelay time.Duration) time.Duration {
@@ -84,6 +87,10 @@ func (e *Engine) PullPeer(ctx context.Context, peerID, repoID string) (err error
 	}
 
 	defer func() { e.recordOutcome(peer, repo, err) }()
+
+	if repo.Blocked {
+		return errRepoBlocked
+	}
 
 	// Registered after recordOutcome so it runs first: a panic in a codec or
 	// the engine becomes this pull's error, which recordOutcome stores as the

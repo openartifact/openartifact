@@ -294,7 +294,7 @@ Every instance generates an id when its database is first migrated, and a peer t
 - Resume needs the spool to survive: with the default (under the OS temp dir) partials do not outlive a container restart.
 - Quotas apply on each side. A unit that exceeds the receiver's quota is deferred, not forced in. Trashed bytes keep counting as for local deletes.
 - Applied deletes follow the receiver's [trash](trash.md) settings.
-- A repository that is `blocked` refuses applies.
+- A repository that is `blocked` refuses applies, and as an origin it serves neither its feed nor its files (`403`, `REPOSITORY_BLOCKED`).
 - One writer per federated repository at a time for the duration of a write transaction (sequence numbers are allocated in commit order). Uploads are short, but heavy parallel ingestion into a federated repository is slower than into a plain one.
 - Disabling federation on a repository drops its log and peers; other members are unaffected.
 

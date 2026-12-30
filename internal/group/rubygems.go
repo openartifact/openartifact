@@ -7,7 +7,9 @@ package group
 import (
 	"bytes"
 	"crypto/sha256"
+	"fmt"
 	"net/http"
+	"slices"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/repotype"
@@ -81,7 +83,9 @@ func (h *Handler) serveRubyGems(
 	case compactindex.KindVersions, compactindex.KindNames, compactindex.KindInfo:
 	}
 
-	if len(members) <= 1 {
+	// A lone member's files are passed through, unless a blocked member's names
+	// have to be kept from them.
+	if len(members) <= 1 && len(blockedOwners(r)) == 0 {
 		return false
 	}
 
@@ -229,6 +233,23 @@ func (h *Handler) serveRubyGemsNames(
 	members []*models.Repository,
 	be Backend,
 ) {
+	var (
+		blocked map[string]struct{}
+		err     error
+	)
+
+	// Only proxy members can list a name that has to be left out.
+	if _, hasProxy := splitHosted(members); hasProxy {
+		blocked, err = h.blockedGemNames(r, grp)
+	}
+
+	if err != nil {
+		h.log.Errorw("failed to list hosted gems", "group", grp.Name, "error", err)
+		writeNoDocument(w, r, true)
+
+		return
+	}
+
 	h.serveMergedDoc(w, r, grp, members, be, mergedDoc{
 		ask:         memberAsk{path: samePath("names"), limit: maxRubyGemsVersionsBytes},
 		what:        "rubygems names",
@@ -248,6 +269,13 @@ func (h *Handler) serveRubyGemsNames(
 					continue
 				}
 
+				if d.member.RepoType == repotype.Proxy {
+					list = slices.DeleteFunc(list, func(name string) bool {
+						_, held := blocked[name]
+						return held
+					})
+				}
+
 				names = append(names, list...)
 			}
 
@@ -263,6 +291,29 @@ func (h *Handler) serveRubyGemsNames(
 			return body, nil
 		},
 	})
+}
+
+// blockedGemNames are the gems the blocked hosted members store, which the
+// proxy members' names listing leaves out unless the group merges proxy
+// versions.
+func (h *Handler) blockedGemNames(r *http.Request, grp *models.Repository) (map[string]struct{}, error) {
+	names := make(map[string]struct{})
+	if grp.MergeProxyVersions {
+		return names, nil
+	}
+
+	for _, m := range blockedOwners(r) {
+		gems, err := h.db.ListRubyGems(r.Context(), m.ID)
+		if err != nil {
+			return nil, fmt.Errorf("list gems of %s: %w", m.Name, err)
+		}
+
+		for _, g := range gems {
+			names[g.Name] = struct{}{}
+		}
+	}
+
+	return names, nil
 }
 
 // versionsHolder is a member's versions entry for one gem.
@@ -319,7 +370,7 @@ func (h *Handler) serveRubyGemsVersions(
 		return
 	}
 
-	out, mergeFailed, ok := h.mergeVersions(r, sess, grp, sources, be)
+	out, mergeFailed, ok := h.mergeVersions(r, sess, grp, members, sources, be)
 	if !ok {
 		writeNoDocument(w, r, true)
 		return
@@ -336,6 +387,7 @@ func (h *Handler) mergeVersions(
 	r *http.Request,
 	sess *mergeSession,
 	grp *models.Repository,
+	members []*models.Repository,
 	sources []versionsSource,
 	be Backend,
 ) ([]byte, bool, bool) {
@@ -353,6 +405,15 @@ func (h *Handler) mergeVersions(
 			if s.member.RepoType != repotype.Proxy {
 				hostedHas[name] = struct{}{}
 			}
+		}
+	}
+
+	// A gem a hosted member stores but lists no version of (all yanked, or the
+	// member is blocked) is not taken from a proxy either.
+	if !grp.MergeProxyVersions {
+		if err := h.dropHostedGems(r, members, sources, names, hostedHas); err != nil {
+			h.log.Errorw("failed to list hosted gems", "group", grp.Name, "error", err)
+			return nil, false, false
 		}
 	}
 
@@ -384,6 +445,36 @@ func (h *Handler) mergeVersions(
 	}
 
 	return merged.Render(), failed, true
+}
+
+// dropHostedGems removes from names the gems a hosted member stores that no
+// hosted member's versions file (hostedHas) lists, so no proxy provides them.
+func (h *Handler) dropHostedGems(
+	r *http.Request,
+	members []*models.Repository,
+	sources []versionsSource,
+	names, hostedHas map[string]struct{},
+) error {
+	if !slices.ContainsFunc(sources, func(s versionsSource) bool { return s.member.RepoType == repotype.Proxy }) {
+		return nil
+	}
+
+	hosted, _ := nameOwners(r, members)
+
+	for _, m := range hosted {
+		gems, err := h.db.ListRubyGems(r.Context(), m.ID)
+		if err != nil {
+			return fmt.Errorf("list gems of %s: %w", m.Name, err)
+		}
+
+		for _, g := range gems {
+			if _, listed := hostedHas[g.Name]; !listed {
+				delete(names, g.Name)
+			}
+		}
+	}
+
+	return nil
 }
 
 // holdersOf returns the members that contribute to the merge of gem name, in
@@ -457,16 +548,17 @@ func rubygemsRef(relPath string) (PkgRef, bool) {
 
 	switch p.Kind {
 	case compactindex.KindInfo:
-		return PkgRef{probe: "info/" + p.Gem}, true
+		return PkgRef{probe: "info/" + p.Gem, storedNames: []string{p.Gem}}, true
 	case compactindex.KindGem, compactindex.KindGemspec:
 		split := compactindex.SplitFile(p.File)
 		if len(split) == 0 {
 			return PkgRef{}, false
 		}
 
-		ref := PkgRef{probe: "info/" + split[0].Name, file: true}
+		ref := PkgRef{probe: "info/" + split[0].Name, storedNames: []string{split[0].Name}, file: true}
 		for _, c := range split[1:] {
 			ref.altProbes = append(ref.altProbes, "info/"+c.Name)
+			ref.storedNames = append(ref.storedNames, c.Name)
 		}
 
 		return ref, true

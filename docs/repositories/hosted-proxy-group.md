@@ -149,7 +149,11 @@ The repository page of a proxy shows its upstream, cache TTLs, serve-stale windo
 
 A proxy with nothing cached yet shows, instead of an empty list, the client command for the repository and says that the first request fetches from its upstream and caches the result.
 
-### Cache TTLs
+#### Blocking a repository
+
+`blocked: true` refuses every read and write of the repository's content, through the package protocols, the web UI's upload and download, federation, and promotion, with `403`. It applies to hosted, proxy and group repositories. Settings, package listings and deletion stay available.
+
+## Cache TTLs
 
 A cached file is either immutable or mutable.
 
@@ -225,7 +229,7 @@ As a starting point, not a measured value: 90 days idle for package proxies (npm
 
 What retention does not delete:
 
-- A file with a [quarantine](../security/scanning.md) recorded on the cache entry itself, because fetching it again would lift the quarantine.
+- A file with a [quarantine](../security/scanning.md) recorded on the cache entry itself, because fetching it again would lift the quarantine. Where the cached bytes have to go (the upstream settings change, or the stored blob is lost), the entry stays and the file fetched again is still quarantined.
 - The Nix sidecar records a proxy needs to verify an archive it fetches again.
 - Cached indexes and metadata that are not stored as files of the repository. They can still list a removed version.
 
@@ -416,7 +420,7 @@ There is one result per entry, in request order, with the fields of the single a
 A group is answered the way it serves:
 
 1. A blocked group refuses everything.
-2. Nested groups, members of another format, blocked members and members you cannot read are skipped.
+2. Nested groups, members of another format, blocked members and members you cannot read are skipped. A blocked hosted member still keeps its names from the proxy members.
 3. Unless `merge_proxy_versions` is set, a package that a remaining hosted member holds is decided by the hosted members only (see [group repositories](#group-repositories)).
 4. Otherwise the first member in order that has the version decides, also when it holds the version back: that member's refusal reaches the client, and later members are not tried.
 5. A proxy member whose upstream answered `404` or `410` for the package has none of its versions and is passed over.
@@ -627,7 +631,8 @@ This setting (`merge_proxy_versions`, default `false`) protects against dependen
 - If a readable hosted member holds a package name, a public package of the same name on a proxy member adds no versions, metadata entries or files under that name.
 - Proxy members still serve names that no hosted member holds.
 - The rule applies per package name, not per version. Once a hosted member holds any version of `acme-lib`, no proxy version of `acme-lib` is visible, even a higher one.
-- A hosted member the caller cannot read, or that is blocked, counts as absent.
+- A hosted member the caller cannot read counts as absent.
+- A name stays with its hosted member while no version of it can be served: the member is blocked, or every version is quarantined or yanked. The group then refuses the request or answers `404`; it does not fall back to a proxy member.
 - Set `merge_proxy_versions` to `true` to merge the versions of all members again. This brings back the dependency-confusion risk.
 
 Each format page says what "package name" means for it. Formats whose group answers first-hit, such as raw, do not merge versions and ignore this setting.

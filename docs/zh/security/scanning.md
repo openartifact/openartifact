@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 1e859af8cfc8b4682b353e96d00d176042d08f235a91af6623dd842179eb0a45 -->
+<!-- English source sha256: 4522ad6d4e08bac22c90e7db57f7899924ad053b8762f09c9836fb728d86777f -->
 
 # 扫描、许可证与隔离
 
@@ -377,7 +377,7 @@ curl -sS -X POST HOST/api/v1/repositories/REPO/secrets/scan -H 'Authorization: B
 1. **已存储的软件包文件**,当 `artifact_id` 是某个格式的已存储软件包的 id,且该格式的文件会声明许可证时(Cargo、Ivy 描述符、Maven、npm、NuGet、PyPI、RubyGems):即软件包在自己元数据里声明的许可证。读取哪些内容、按什么顺序,见[许可证元数据](licenses.md)。
 2. **制品的属性**(用 properties API 设置,见[属性](../repositories/properties.md)):`license`、`License`、`spdx_id`、`spdxId`,或以逗号分隔的 `licenses` / `Licenses`。Conan、Go、raw、Terraform 和导入的制品,以及不是已存储软件包的 id,都用这种方式记录许可证。
 
-属性可以添加一个许可证;它无法隐藏软件包文件声明的那个。常见名称会归一化为 SPDX id(例如 `MIT License` → `MIT`、`Apache 2.0` → `Apache-2.0`、`gpl-3.0` → `GPL-3.0-only`);其他的按原样保留。归一化后不是 SPDX 表达式的条目(裸的 `BSD`、分类器 `BSD License`、自由文本)会列在 `unresolved_licenses` 中,并在 Web UI 里被标记:它们按原样保留,因为它们没有指明某一个许可证,所以策略只能按这段原文精确匹配它们。每个结果都带 `license_source`(`artifact`,或许可证只来自属性时的 `client_declared`)。元数据过大或有歧义的软件包文件会让扫描返回 `422 unsafe_artifact`;有阻止型策略时,无法读取的软件包文件同样如此(`422 unreadable_artifact`)。包含 `metadata` 的请求会被拒绝。
+属性可以添加一个许可证;它无法隐藏或替代软件包文件声明的那个:当文件声明了许可证时,属性可以触犯 `denied_licenses`,但不计入 `allowed_licenses`。这适用于许可证扫描、属性变更、提升、复制和发布包;提升和复制会把所复制的每个文件的属性与目标仓库的拒绝列表进行匹配。提升对每个软件包文件和版本声明分别判定,因此某一项的允许许可证不能覆盖另一项。常见名称会归一化为 SPDX id(例如 `MIT License` → `MIT`、`Apache 2.0` → `Apache-2.0`、`gpl-3.0` → `GPL-3.0-only`);其他的按原样保留。归一化后不是 SPDX 表达式的条目(裸的 `BSD`、分类器 `BSD License`、自由文本)会列在 `unresolved_licenses` 中,并在 Web UI 里被标记:它们按原样保留,因为它们没有指明某一个许可证,所以策略只能按这段原文精确匹配它们。每个结果都带 `license_source`(`artifact`,或许可证只来自属性时的 `client_declared`)。元数据过大或有歧义的软件包文件会让扫描返回 `422 unsafe_artifact`;有阻止型策略时,无法读取的软件包文件同样如此(`422 unreadable_artifact`)。包含 `metadata` 的请求会被拒绝。
 
 | 端点 | |
 |---|---|

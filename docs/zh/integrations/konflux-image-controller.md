@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 27154d5c4420471a16176ee20a0cd9a38015297c09cfb56f28147c6870127413 -->
+<!-- English source sha256: 326fefb822631dff9fc8ce367c2c3909c2f76a3a1cff833aead91010ce51c189 -->
 
 # Konflux image-controller
 
@@ -69,6 +69,8 @@ kubectl -n image-controller create secret generic quaytoken \
 驱动该 API 的令牌更强大。它可以创建机器人,并把它们授予允许仓库中任意镜像的访问权,所以请把它当作管理员凭据,只交给 image-controller。设置 `OPENARTIFACT_QUAY_API_ORGANIZATIONS` 把它限制在你打算使用的仓库上。
 
 删除机器人会移除它的服务账号、令牌和授权。
+
+删除组织对应的托管仓库会移除它的机器人账号及其令牌、它的团队和镜像权限。仓库在[回收站](../operations/trash.md)中时这些会保留,以便恢复时一并找回;清除仓库时才移除它们。
 
 ## 可见性属于组织
 

@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -112,5 +113,14 @@ func goRef(relPath string) (PkgRef, bool) {
 		return PkgRef{}, false
 	}
 
-	return PkgRef{probe: mod + "/@v/list", nonEmpty: true, file: rel != mod+"/@v/list"}, true
+	// The request spells the module path escaped ("!x" for "X"), the database
+	// stores it as written.
+	name, err := module.UnescapePath(mod)
+	if err != nil {
+		return PkgRef{}, false
+	}
+
+	return PkgRef{
+		probe: mod + "/@v/list", storedNames: []string{name}, nonEmpty: true, file: rel != mod+"/@v/list",
+	}, true
 }

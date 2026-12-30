@@ -291,7 +291,6 @@
   "apkKey.dialog.privateKey": "Klucz prywatny (opcjonalnie)",
   "apkKey.dialog.privateKeyHint": "Wklej klucz prywatny PEM (PKCS#8 lub klucz RSA abuild), aby go zaimportować. Pozostaw puste, aby wygenerować nowy klucz.",
   "trash.kind.terraform_module": "Moduł Terraform",
-  "trash.kind.terraform_provider": "Dostawca Terraform",
   "repoDelete.title": "Usuń repozytorium",
   "repoDelete.body": "Za chwilę usuniesz repozytorium „{name}”.",
   "repoDelete.trashHint": "Repozytorium i jego zawartość zostaną przeniesione do kosza i zachowane przez skonfigurowany okres retencji. Administrator może je przywrócić z kosza do czasu trwałego usunięcia.",

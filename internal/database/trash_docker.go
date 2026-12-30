@@ -18,6 +18,47 @@ import (
 // manifest by digest cascades to the tags that pointed at it (same deleted_at),
 // and restoring or purging the manifest takes those tags along.
 
+// TrashDockerTags implements TrashOps.
+func (p *TrashStore) TrashDockerTags(ctx context.Context, repoID string, ids, stamps []string, deletedBy string) (bool, []string, error) {
+	days, err := p.effectiveRetention(ctx, p.db, repoID)
+	if err != nil {
+		return false, nil, err
+	}
+
+	if days == 0 {
+		return false, nil, nil
+	}
+
+	rows, err := p.db.QueryContext(ctx,
+		`UPDATE docker_tags t SET deleted_at = now(), deleted_by = $4
+		 FROM unnest($1::uuid[], $2::text[]) AS s(id, stamp)
+		 WHERE t.id = s.id AND t.updated_at = s.stamp::timestamptz AND t.repository_id = $3::uuid AND t.deleted_at IS NULL
+		 RETURNING t.id::text`,
+		ids, stamps, repoID, deletedBy)
+	if err != nil {
+		return false, nil, fmt.Errorf("trash docker tags: %w", err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	var moved []string
+
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return false, nil, fmt.Errorf("trash docker tags: %w", err)
+		}
+
+		moved = append(moved, id)
+	}
+
+	if err := rows.Err(); err != nil {
+		return false, nil, fmt.Errorf("trash docker tags: %w", err)
+	}
+
+	return true, moved, nil
+}
+
 // TrashRowsInTx soft-deletes docker rows (manifests or tags) of repoID inside
 // the caller's transaction, whatever the repository's retention: a purge removes
 // them for good once the retention window has passed. A caller that replaces

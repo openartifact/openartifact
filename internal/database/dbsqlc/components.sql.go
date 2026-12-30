@@ -54,11 +54,12 @@ func (q *Queries) CountRepoComponents(ctx context.Context, arg CountRepoComponen
 
 const getRepoComponentBlob = `-- name: GetRepoComponentBlob :one
 
-SELECT id, format, filename, name, version, sha256, size_bytes, media_type, release, epoch
+SELECT id, format, filename, name, version, sha256, size_bytes, media_type, path, alt_id, release, epoch
 FROM (
     -- generic files: the listed live file of the repository; the size is the blob's
     SELECT f.id::uuid AS id, pk.format::text AS format, COALESCE(f.filename, '')::text AS filename, pk.name::text AS name, v.version::text AS version,
            COALESCE(b.sha256, '')::text AS sha256, COALESCE(b.size_bytes, 0)::bigint AS size_bytes, COALESCE(b.media_type, '')::text AS media_type,
+           f.path::text AS path, v.id::text AS alt_id,
            COALESCE(f.attrs->>'release', '')::text AS release, COALESCE((f.attrs->>'epoch')::int, 0)::int AS epoch
     FROM package_files f
     JOIN package_versions v ON v.id = f.version_id
@@ -68,13 +69,13 @@ FROM (
     UNION ALL
     -- proxy cache: a cached upstream file; the filename is its upstream-relative path.
     SELECT t.id::uuid, r.format::text, t.cache_key::text, t.cache_key::text, ''::text,
-           COALESCE(b.sha256, '')::text, COALESCE(b.size_bytes, t.size_bytes, 0)::bigint, COALESCE(NULLIF(t.content_type, ''), b.media_type, '')::text, ''::text, 0
+           COALESCE(b.sha256, '')::text, COALESCE(b.size_bytes, t.size_bytes, 0)::bigint, COALESCE(NULLIF(t.content_type, ''), b.media_type, '')::text, ''::text, ''::text, ''::text, 0
     FROM proxy_cache_entries t JOIN repositories r ON r.id = t.repository_id LEFT JOIN blobs b ON b.sha256 = t.blob_key
     WHERE r.deleted_at IS NULL AND t.repository_id = $2::uuid AND t.id = $1::uuid AND t.status_code = 200 AND t.blob_key IS NOT NULL
     UNION ALL
     -- docker: the manifest blob; media type is the manifest's own.
     SELECT t.id::uuid, 'docker'::text, t.manifest_digest::text, (CASE WHEN t.image = '' THEN r.name ELSE r.name || '/' || t.image END)::text, t.name::text,
-           COALESCE(b.sha256, '')::text, COALESCE(b.size_bytes, 0)::bigint, COALESCE(dm.media_type, '')::text, ''::text, 0
+           COALESCE(b.sha256, '')::text, COALESCE(b.size_bytes, 0)::bigint, COALESCE(dm.media_type, '')::text, ''::text, COALESCE(dm.id::text, '')::text, ''::text, 0
     FROM docker_tags t JOIN repositories r ON r.id = t.repository_id AND r.deleted_at IS NULL LEFT JOIN docker_manifests dm ON dm.repository_id = t.repository_id AND dm.image = t.image AND dm.digest = t.manifest_digest AND dm.deleted_at IS NULL LEFT JOIN blobs b ON b.id = dm.blob_id
     WHERE t.deleted_at IS NULL AND t.repository_id = $2::uuid AND t.id = $1::uuid
 ) AS p
@@ -95,6 +96,8 @@ type GetRepoComponentBlobRow struct {
 	Sha256    string `db:"sha256" json:"sha256"`
 	SizeBytes int64  `db:"size_bytes" json:"size_bytes"`
 	MediaType string `db:"media_type" json:"media_type"`
+	Path      string `db:"path" json:"path"`
+	AltID     string `db:"alt_id" json:"alt_id"`
 	Release   string `db:"release" json:"release"`
 	Epoch     int32  `db:"epoch" json:"epoch"`
 }
@@ -116,6 +119,8 @@ func (q *Queries) GetRepoComponentBlob(ctx context.Context, arg GetRepoComponent
 		&i.Sha256,
 		&i.SizeBytes,
 		&i.MediaType,
+		&i.Path,
+		&i.AltID,
 		&i.Release,
 		&i.Epoch,
 	)

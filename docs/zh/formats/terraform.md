@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 987d640b71413483a82b99cb2d96506edfb4588f2f21d25172165266ef809a5f -->
+<!-- English source sha256: 9c0bf08baa5a2b64393ca1f433fcd0dbe5ac1b53cf51225d15ff9224ea21591e -->
 
 # Terraform 与 OpenTofu
 
@@ -340,7 +340,7 @@ curl -fsS -X POST -H "Authorization: Bearer $OA_TOKEN" -H "Content-Type: applica
 - **配额。** [存储配额](../repositories/cleanup-and-quotas.md#计入配额的内容)在上传存储前预留,每次失败时释放。超出配额返回 `507`。一个模块版本是一个制品;每个提供商平台是一个制品。
 - **隔离与许可证策略。** 被[隔离](../security/scanning.md#上传后隔离)的模块或提供商平台不会被提供:本该签发票据的仓库调用返回 `403` 和代码 `ARTIFACT_QUARANTINED`。隔离前签发的票据在过期前一直可用,最多 15 分钟。Terraform 上传不声明许可证,所以 `block` 许可证策略不会在上传时拒绝它们。设置许可证[属性](../repositories/properties.md)以让上传后路径生效。
 - **缓存。** `versions` 端点应答 ETag/304。对公共仓库的匿名读取发送 `Cache-Control: public, max-age=N`,否则发送 `private, no-cache`。发现文档始终是 `public, max-age=300`。票据下载是 `private, no-store`。
-- **回收站。** 每个模块版本和每个提供商平台都是独立的条目(`terraform_module`、`terraform_provider`),列作 `modules/MODULE/SYSTEM` 或 `providers/TYPE`,提供商带平台 `OS_ARCH`。恢复每个平台才能带回一个版本。见[回收站](../operations/trash.md)。
+- **回收站。** 每个模块版本和每个提供商平台都是独立的 `terraform_module` 条目,列作 `modules/MODULE/SYSTEM` 或 `providers/TYPE`,提供商带平台 `OS_ARCH`。恢复每个平台才能带回一个版本。见[回收站](../operations/trash.md)。
 - **清理。** 清理策略按模块和提供商计数版本,同一提供商版本的所有平台算在一起。见[清理策略](../repositories/cleanup-and-quotas.md#支持的格式)。
 - **扫描与 SBOM。** 归档像其他制品一样被列出和搜索。不会解析模块的 `.tf` 文件来获取依赖,所以不会从它们产生 SBOM 组件或漏洞发现。
 - **Webhook 与指标。** `artifact.uploaded` 和 `artifact.deleted` 像其他格式一样触发。`openartifact_uploads_total{format="terraform"}` 统计发布请求。

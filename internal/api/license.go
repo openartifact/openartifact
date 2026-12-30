@@ -151,7 +151,8 @@ func (h *LicenseHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	scanResult, violations, err := licensepolicy.Record(ctx, h.db, h.log, repo.ID, body.ArtifactID, resolved.Licenses, resolved.Source)
+	scanResult, violations, err := licensepolicy.Record(
+		ctx, h.db, h.log, repo.ID, body.ArtifactID, resolved.Licenses, resolved.Source, resolved.Added...)
 	if err != nil {
 		h.dbError(w, "scan licenses: db error recording scan result", err)
 		return

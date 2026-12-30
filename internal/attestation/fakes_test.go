@@ -42,6 +42,9 @@ type fakeDB struct {
 	rows      map[string]*models.OCIAttestation
 	trust     json.RawMessage
 	seq       int
+	// beforeUpsert runs once, standing for a concurrent ingest.
+	beforeUpsert func()
+	others       map[string][]string // row key -> other carrier ids
 }
 
 func newFakeDB() *fakeDB {
@@ -50,6 +53,7 @@ func newFakeDB() *fakeDB {
 		manifests: map[string]*models.DockerManifest{},
 		tags:      map[string]string{},
 		rows:      map[string]*models.OCIAttestation{},
+		others:    map[string][]string{},
 	}
 }
 
@@ -58,6 +62,11 @@ func rowKey(a *models.OCIAttestation) string {
 }
 
 func (f *fakeDB) UpsertOCIAttestation(_ context.Context, a *models.OCIAttestation, replaces []string) error {
+	if hook := f.beforeUpsert; hook != nil {
+		f.beforeUpsert = nil
+		hook()
+	}
+
 	k := rowKey(a)
 	c := *a
 
@@ -74,10 +83,18 @@ func (f *fakeDB) UpsertOCIAttestation(_ context.Context, a *models.OCIAttestatio
 				c.SignatureSeen = map[string]time.Time{}
 			}
 
-			if _, ok := c.SignatureSeen[key]; !ok {
+			if first, ok := c.SignatureSeen[key]; !ok || at.Before(first) {
 				c.SignatureSeen[key] = at
 			}
 		}
+
+		for _, id := range append(slices.Clone(replaces), old.ManifestID) {
+			if id != c.ManifestID && !slices.Contains(f.others[k], id) {
+				f.others[k] = append(f.others[k], id)
+			}
+		}
+
+		f.others[k] = slices.DeleteFunc(f.others[k], func(id string) bool { return id == c.ManifestID })
 	} else {
 		f.seq++
 		c.ID = fmt.Sprintf("00000000-0000-0000-0000-%012d", f.seq)
@@ -108,6 +125,10 @@ func (f *fakeDB) GetOCIAttestationState(_ context.Context, repoID, image, subjec
 	for d, m := range f.manifests {
 		if m.ID == r.ManifestID {
 			st.ManifestDigest = d
+		}
+
+		if slices.Contains(f.others[rowKey(r)], m.ID) {
+			st.Others = append(st.Others, models.OCIAttestationCarrier{ManifestID: m.ID, ManifestDigest: d})
 		}
 	}
 

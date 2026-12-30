@@ -6,6 +6,7 @@ package group
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/ocipath"
 	"github.com/openartifact/openartifact/internal/pypisimple"
+	"github.com/openartifact/openartifact/internal/repotype"
 )
 
 // hostedWinsCase is one format's dependency-confusion scenario. The hosted
@@ -476,7 +478,7 @@ func TestHostedWins_PyPIFailuresAndUnreadable(t *testing.T) {
 	g.members.fail["hosted"] = false
 
 	be := g.members.backend()
-	be.Authorize = func(_ *http.Request, m *models.Repository, _ string) bool { return m.Name != "hosted" }
+	be.Authorize = func(_ *http.Request, m *models.Repository, _ string) (bool, error) { return m.Name != "hosted", nil }
 
 	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
 	w := httptest.NewRecorder()
@@ -587,7 +589,7 @@ func TestGroupGate_TakenLazilyOncePerRequest(t *testing.T) {
 
 	doc := packument(t, "m", "lib", map[string]string{"1.0.0": "AAAA"}, map[string]string{"latest": "1.0.0"})
 	be := Backend{
-		Authorize: func(*http.Request, *models.Repository, string) bool { return true },
+		Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
 		ServeMember: func(w http.ResponseWriter, _ *http.Request, m *models.Repository, _ string) {
 			if m.Name == "hosted" {
 				before = len(f.h.packuments) // still waiting on its upstream
@@ -637,7 +639,7 @@ func TestGroupGate_NotHeldWhileAProxyIsSlow(t *testing.T) {
 			var refreshed bool
 
 			be := Backend{
-				Authorize: func(*http.Request, *models.Repository, string) bool { return true },
+				Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
 				ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, _ string) {
 					if m.Name == "mirror" && !refreshed {
 						refreshed = true
@@ -697,8 +699,14 @@ func TestGroupGate_CanceledWhileWaitingAbortsTheMember(t *testing.T) {
 	var writeErr error
 
 	be := Backend{
-		Authorize: func(*http.Request, *models.Repository, string) bool { return true },
-		ServeMember: func(w http.ResponseWriter, _ *http.Request, _ *models.Repository, _ string) {
+		Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
+		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, _ string) {
+			// The proxy is asked before the gate: it must not have the package.
+			if m.RepoType == repotype.Proxy {
+				http.NotFound(w, r)
+				return
+			}
+
 			w.WriteHeader(http.StatusOK)
 
 			_, writeErr = io.WriteString(w, "{}")
@@ -736,4 +744,56 @@ func TestMergeSession_RequestBudgetCapsAllMembers(t *testing.T) {
 	if !s.reserve(2) || s.reserve(1) {
 		t.Errorf("budget accounting off: used %d of %d", s.used, maxRequestBytes)
 	}
+}
+
+// A member whose permissions cannot be looked up fails the request: left out,
+// it would let the proxy answer for the names it holds.
+func TestHostedWins_UnknownMemberAccessIsRefused(t *testing.T) {
+	down := func(_ *http.Request, m *models.Repository, _ string) (bool, error) {
+		if m.Name == "hosted" {
+			return false, errors.New("permissions unavailable")
+		}
+
+		return true, nil
+	}
+
+	refused := func(t *testing.T, w *httptest.ResponseRecorder) {
+		t.Helper()
+
+		if w.Code != http.StatusServiceUnavailable || w.Header().Get("Cache-Control") != "no-store" ||
+			w.Header().Get("ETag") != "" {
+			t.Errorf("= %d %q %q, want an uncacheable 503", w.Code, w.Header(), w.Body.String())
+		}
+	}
+
+	g := pypiHostedWins(t)
+	be := g.members.backend()
+	be.Authorize = down
+
+	for name, path := range map[string]string{
+		"merged index": "simple/foo/",
+		"file":         "files/foo/foo-9.9-py3-none-any.whl",
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)
+			w := httptest.NewRecorder()
+			g.h.Serve(w, r, g.grp, path, be)
+			refused(t, w)
+		})
+	}
+
+	t.Run("docker manifest", func(t *testing.T) {
+		f := ociHostedWins(t)
+		be := f.backend()
+		be.Authorize = down
+
+		r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v2/all/img/manifests/1", nil)
+		w := httptest.NewRecorder()
+		f.h.ServeOCI(w, r, f.grp, ocipath.Parse("all/img/manifests/1"), "img/manifests/1", be)
+		refused(t, w)
+
+		if !strings.Contains(w.Body.String(), `"UNAVAILABLE"`) {
+			t.Errorf("body = %q, want a registry error", w.Body.String())
+		}
+	})
 }

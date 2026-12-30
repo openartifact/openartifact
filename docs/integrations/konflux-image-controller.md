@@ -66,6 +66,8 @@ The token that drives the API is more powerful. It can create robots and grant t
 
 Deleting a robot removes its service account, tokens and grants.
 
+Deleting the organization's hosted repository removes its robot accounts and their tokens, its teams and the image permissions. While the repository is in the [trash](../operations/trash.md) they are kept, so that a restore brings them back; purging it removes them.
+
 ## Visibility belongs to the organization
 
 Quay sets visibility per image. OpenArtifact sets it per hosted repository, through the repository's `public` setting. The API reports the repository's value as `is_public` for every image.

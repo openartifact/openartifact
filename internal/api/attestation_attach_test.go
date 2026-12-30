@@ -48,6 +48,7 @@ type attachDB struct {
 	format  string
 	enabled bool
 	report  *models.SBOMReport
+	blocked bool
 }
 
 func (d *attachDB) repo() *models.Repository {
@@ -56,7 +57,7 @@ func (d *attachDB) repo() *models.Repository {
 		f = "docker"
 	}
 
-	return &models.Repository{ID: attestRepoID, Name: "reg", Format: f, RepoType: "hosted"}
+	return &models.Repository{ID: attestRepoID, Name: "reg", Format: f, RepoType: "hosted", Blocked: d.blocked}
 }
 
 func (d *attachDB) GetRepositoryByName(_ context.Context, name string) (*models.Repository, error) {
@@ -326,6 +327,14 @@ func TestAttestationAttachErrors(t *testing.T) {
 
 	f.db.format = "npm"
 	expectEqual(t, http.StatusBadRequest, f.do(http.MethodPost, url, `{"artifact_id":"reg/app@1.0"}`, true).Code)
+}
+
+func TestAttestationAttachRefusesBlockedRepository(t *testing.T) {
+	f := newAttachFixture(t)
+	f.db.blocked = true
+
+	w := f.do(http.MethodPost, "/api/v1/repositories/reg/vex/attach", `{"artifact_id":"reg/app@1.0"}`, true)
+	expectEqual(t, http.StatusForbidden, w.Code, w.Body.String())
 }
 
 func TestAttestationAttachSBOM(t *testing.T) {
