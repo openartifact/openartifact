@@ -232,7 +232,7 @@ func TestParseExternal(t *testing.T) {
 	osvScanner := `{"results":[{"packages":[{"package":{"name":"lodash","version":"4.17.20","ecosystem":"npm"},
 		"vulnerabilities":[{"id":"GHSA-1","aliases":["CVE-9"],"summary":"s","database_specific":{"severity":"HIGH"}}]}]}]}`
 
-	oa := `{"vulnerabilities":[{"id":"CVE-5","severity":"critical","cvss":99,"package":"a@1"},{"id":"","severity":"low"}]}`
+	oa := `{"vulnerabilities":[{"id":"CVE-5","severity":"critical","cvss":99,"package":"a@1"}]}`
 
 	tests := []struct {
 		name    string
@@ -246,7 +246,7 @@ func TestParseExternal(t *testing.T) {
 			[][2]string{{"CVE-2021-1", "CRITICAL"}, {"CVE-2021-2", "MEDIUM"}, {"CVE-2021-3", "LOW"}}, false,
 		},
 		{"osv-scanner", ExternalOSVScanner, osvScanner, [][2]string{{"GHSA-1", "HIGH"}}, false},
-		{"OA schema is normalized and drops id-less findings", ExternalOA, oa, [][2]string{{"CVE-5", "CRITICAL"}}, false},
+		{"OA schema is normalized", ExternalOA, oa, [][2]string{{"CVE-5", "CRITICAL"}}, false},
 		{"SARIF 1.x is refused", ExternalSARIF, `{"version":"1.0.0","runs":[]}`, nil, true},
 		{"not JSON", ExternalOA, `nope`, nil, true},
 		{"unknown format", "xml", `{}`, nil, true},

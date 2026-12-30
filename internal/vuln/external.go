@@ -43,6 +43,8 @@ var ErrExternalInvalid = errors.New("scan result is not valid")
 func ExternalFormats() []string { return []string{ExternalSARIF, ExternalOSVScanner, ExternalOA} }
 
 // ParseExternal reads the findings of a scan result produced by another tool.
+// A document that is not in the declared format is refused rather than read as
+// a scan without findings: a clean scan has its (empty) list of findings.
 // Every text is bounded and severities are normalized to CRITICAL, HIGH,
 // MEDIUM, LOW or UNKNOWN, so what is stored never depends on the producer.
 func ParseExternal(format string, data []byte) ([]models.Vulnerability, error) {
@@ -72,10 +74,12 @@ func ParseExternal(format string, data []byte) ([]models.Vulnerability, error) {
 
 	out := make([]models.Vulnerability, 0, len(vulns))
 
-	for _, v := range vulns {
-		if v = normalizeFinding(v); v.ID != "" {
-			out = append(out, v)
+	for i, v := range vulns {
+		if v = normalizeFinding(v); v.ID == "" {
+			return nil, fmt.Errorf("%w: finding %d has no id", ErrExternalInvalid, i+1)
 		}
+
+		out = append(out, v)
 	}
 
 	return out, nil
@@ -136,6 +140,12 @@ func clipList(in []string, maxLen, maxItem int) []string {
 	return out
 }
 
+// errNoArray refuses a document without the array key of its format. A key that
+// is missing or null decodes to a nil slice, an empty array does not.
+func errNoArray(key, format string) error {
+	return fmt.Errorf("%w: no %q array, so this is not a %s result", ErrExternalInvalid, key, format)
+}
+
 func parseOA(data []byte) ([]models.Vulnerability, error) {
 	var doc struct {
 		Vulnerabilities []models.Vulnerability `json:"vulnerabilities"`
@@ -145,6 +155,10 @@ func parseOA(data []byte) ([]models.Vulnerability, error) {
 		return nil, fmt.Errorf("%w: %w", ErrExternalInvalid, err)
 	}
 
+	if doc.Vulnerabilities == nil {
+		return nil, errNoArray("vulnerabilities", ExternalOA)
+	}
+
 	return doc.Vulnerabilities, nil
 }
 
@@ -152,7 +166,7 @@ func parseOSVScanner(data []byte) ([]models.Vulnerability, error) {
 	var doc struct {
 		Results []struct {
 			Packages []struct {
-				Package struct {
+				Package *struct {
 					Name      string `json:"name"`
 					Version   string `json:"version"`
 					Ecosystem string `json:"ecosystem"`
@@ -166,10 +180,24 @@ func parseOSVScanner(data []byte) ([]models.Vulnerability, error) {
 		return nil, fmt.Errorf("%w: %w", ErrExternalInvalid, err)
 	}
 
+	if doc.Results == nil {
+		return nil, errNoArray("results", ExternalOSVScanner)
+	}
+
 	var out []models.Vulnerability
 
 	for _, res := range doc.Results {
+		// Trivy's own JSON has a list named Results too, of another shape.
+		if res.Packages == nil {
+			return nil, errNoArray("packages", ExternalOSVScanner)
+		}
+
 		for _, p := range res.Packages {
+			if p.Package == nil {
+				return nil, fmt.Errorf("%w: a package entry without %q, so this is not a %s result",
+					ErrExternalInvalid, "package", ExternalOSVScanner)
+			}
+
 			for _, v := range p.Vulnerabilities {
 				f := convertOSV(v, p.Package.Ecosystem, p.Package.Name, p.Package.Version)
 				f.Package = p.Package.Name + "@" + p.Package.Version
@@ -232,7 +260,26 @@ type sarifRun struct {
 			Rules []sarifRule `json:"rules"`
 		} `json:"driver"`
 	} `json:"tool"`
+	Invocations []struct {
+		ExecutionSuccessful *bool `json:"executionsuccessful"`
+	} `json:"invocations"`
 	Results []sarifResult `json:"results"`
+}
+
+// check refuses a run that does not hold the result of a finished scan: SARIF
+// leaves results out (or null) when the tool did not scan.
+func (r *sarifRun) check() error {
+	for _, inv := range r.Invocations {
+		if inv.ExecutionSuccessful != nil && !*inv.ExecutionSuccessful {
+			return fmt.Errorf("%w: the run reports that the scanner failed", ErrExternalInvalid)
+		}
+	}
+
+	if r.Results == nil {
+		return errNoArray("results", ExternalSARIF)
+	}
+
+	return nil
 }
 
 func parseSARIF(data []byte) ([]models.Vulnerability, error) {
@@ -249,6 +296,10 @@ func parseSARIF(data []byte) ([]models.Vulnerability, error) {
 		return nil, fmt.Errorf("%w: SARIF version %q is not 2.x", ErrExternalInvalid, doc.Version)
 	}
 
+	if len(doc.Runs) == 0 {
+		return nil, fmt.Errorf("%w: the document has no run", ErrExternalInvalid)
+	}
+
 	if len(doc.Runs) > maxSARIFRuns {
 		return nil, fmt.Errorf("%w: more than %d runs", ErrExternalInvalid, maxSARIFRuns)
 	}
@@ -256,6 +307,10 @@ func parseSARIF(data []byte) ([]models.Vulnerability, error) {
 	var out []models.Vulnerability
 
 	for i := range doc.Runs {
+		if err := doc.Runs[i].check(); err != nil {
+			return nil, err
+		}
+
 		rules := doc.Runs[i].Tool.Driver.Rules
 
 		for j := range doc.Runs[i].Results {

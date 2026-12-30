@@ -231,6 +231,7 @@ Newest first. Each version starts with **What you must do**; the text below it l
 - Stop expecting `vulnerabilities` from `oa vuln list --format json`. The command and the web UI already page.
 - Check the free space for temporary files if you run proxy repositories: OpenArtifact now downloads up to 32 files from upstreams at once instead of 16, and one repository can use 16 of them. Metadata has 32 places of its own.
 - Set `OPENARTIFACT_PROXY_MAX_CONCURRENT_FETCHES=16` to keep the old limit for files. Metadata then has 16 places too, and one repository can use 8 of each.
+- Check the pipelines that import scan results (`POST …/vuln/scans/import`): a document of another format than the declared one, a SARIF run that failed or has no `results`, and a finding without an id now answer `422`. Before, they were stored as a clean scan. See [scan imports](../security/scanning.md#container-images).
 
 ### 0.33.0
 
