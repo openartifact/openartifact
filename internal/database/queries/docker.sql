@@ -172,6 +172,7 @@ DELETE FROM docker_manifests WHERE repository_id = $1 AND image = $2 AND digest 
 INSERT INTO docker_tags (repository_id, image, name, manifest_digest, created_at)
 VALUES ($1, $2, $3, $4, COALESCE(sqlc.narg(created_at)::timestamptz, NOW()))
 ON CONFLICT (repository_id, image, name) WHERE deleted_at IS NULL DO UPDATE SET manifest_digest = EXCLUDED.manifest_digest, updated_at = now()
+    WHERE NOT sqlc.arg(keep_existing)::boolean OR docker_tags.manifest_digest = EXCLUDED.manifest_digest
 RETURNING id, created_at, updated_at;
 
 -- name: GetDockerTag :one
@@ -334,6 +335,7 @@ LIMIT sqlc.arg(row_limit);
 -- manifest exists outside this listing (trashed, or pinned by a release bundle):
 -- one that is in the listing is judged with it (dependent_of), so the dependents of
 -- a subject that is collected are collected with it.
+-- A quarantined manifest is kept like a tagged one.
 SELECT dm.id, dm.image, dm.digest,
        COALESCE(dm.subject_digest, '')::text AS subject_digest,
        dm.size,
@@ -360,7 +362,9 @@ SELECT dm.id, dm.image, dm.digest,
        COALESCE((
            SELECT string_agg(r.digest, ',') FROM docker_manifest_refs r
            WHERE r.manifest_id = dm.id AND r.kind = 'manifest'
-       ), '')::text AS children
+       ), '')::text AS children,
+       (repository_has_quarantine(sqlc.arg(repository_id)::uuid)
+           AND docker_manifest_quarantined(dm.repository_id, dm.image, dm.digest))::boolean AS quarantined
 FROM docker_manifests dm
 JOIN blobs b ON b.id = dm.blob_id
 WHERE dm.repository_id = sqlc.arg(repository_id)::uuid
@@ -379,8 +383,8 @@ ORDER BY dm.created_at;
 -- that list it, its referrers, its subject and the subjects of its dependent
 -- tags (dependent_tag_re); trashed ones count. The nil uuid, which is no
 -- manifest, marks a candidate that must stay whatever else goes: pushed within
--- the grace period, pinned by a release bundle or held by a tag (a trashed tag
--- included). Every candidate is listed at least once, needing itself.
+-- the grace period, quarantined, pinned by a release bundle or held by a tag (a
+-- trashed tag included). Every candidate is listed at least once, needing itself.
 -- Must run in a transaction holding the repository's exclusive docker lock so a
 -- concurrent push cannot register new references before the delete.
 WITH candidates AS MATERIALIZED (
@@ -411,6 +415,8 @@ JOIN docker_manifests s ON s.repository_id = c.repository_id AND s.image = c.ima
 UNION ALL
 SELECT c.id, '00000000-0000-0000-0000-000000000000'::uuid FROM candidates c
 WHERE c.updated_at > now() - make_interval(secs => sqlc.arg(grace_seconds)::float8)
+   OR (repository_has_quarantine(c.repository_id)
+       AND docker_manifest_quarantined(c.repository_id, c.image, c.digest))
    OR EXISTS (
        SELECT 1 FROM release_bundle_items rbi
        JOIN blobs mb ON mb.sha256 = rbi.sha256
@@ -615,7 +621,7 @@ SELECT EXISTS (
     LEFT JOIN docker_tags t ON t.repository_id = m.repository_id AND t.image = m.image
         AND t.manifest_digest = m.digest AND t.deleted_at IS NULL
     JOIN artifact_refs ar ON ar.repository_id = r.repository_id
-        AND ar.artifact_path IN (m.id::text, m.digest, t.id::text)
+        AND ar.artifact_path IN (m.id::text, m.digest, t.id::text, '/' || m.id::text, '/' || m.digest, '/' || t.id::text)
     JOIN scan_jobs sj ON sj.artifact_ref_id = ar.id
     WHERE r.repository_id = sqlc.arg(repository_id)::uuid AND r.kind = 'blob'
       AND r.digest = sqlc.arg(digest)::text
@@ -629,7 +635,8 @@ SELECT EXISTS (
 -- name: ListDockerExpiredManifests :many
 -- The live manifests whose quay.expires-after deadline has passed. Left out: one a
 -- release bundle pins, and one that is a child of a live index that stays (an
--- index is kept when it has no deadline or a later one, or is itself pinned).
+-- index is kept when it has no deadline or a later one, or is itself pinned or
+-- quarantined). A quarantined manifest does not expire.
 SELECT dm.id, dm.image, dm.digest, dm.size, b.sha256 AS blob_sha256
 FROM docker_manifests dm
 JOIN blobs b ON b.id = dm.blob_id
@@ -637,6 +644,8 @@ WHERE dm.repository_id = $1
   AND dm.deleted_at IS NULL
   AND dm.expires_at IS NOT NULL AND dm.expires_at <= now()
   AND NOT EXISTS (SELECT 1 FROM release_bundle_items rbi WHERE rbi.sha256 = b.sha256)
+  AND NOT (repository_has_quarantine(dm.repository_id)
+      AND docker_manifest_quarantined(dm.repository_id, dm.image, dm.digest))
   AND NOT EXISTS (
       SELECT 1 FROM docker_manifest_refs r
       JOIN docker_manifests pm ON pm.id = r.manifest_id AND pm.deleted_at IS NULL
@@ -645,6 +654,8 @@ WHERE dm.repository_id = $1
         AND NOT (
             pm.expires_at IS NOT NULL AND pm.expires_at <= now()
             AND NOT EXISTS (SELECT 1 FROM release_bundle_items prbi WHERE prbi.sha256 = pb.sha256)
+            AND NOT (repository_has_quarantine(pm.repository_id)
+                AND docker_manifest_quarantined(pm.repository_id, pm.image, pm.digest))
         )
   )
 ORDER BY dm.created_at;
@@ -653,7 +664,8 @@ ORDER BY dm.created_at;
 -- The live manifests that go with the doomed manifests (ids): their referrers, the
 -- manifests held only by their dependent tags (dependent_tag_re) and the children
 -- of a doomed index that no live manifest outside ids lists. Never one a release
--- bundle pins nor one a tag of its own (trashed included) holds.
+-- bundle pins, a quarantined one, nor one a tag of its own (trashed included)
+-- holds.
 SELECT DISTINCT m.id, m.image, m.digest, m.size, b.sha256 AS blob_sha256
 FROM docker_manifests doomed
 JOIN docker_manifests m
@@ -663,6 +675,8 @@ JOIN blobs b ON b.id = m.blob_id
 WHERE doomed.repository_id = sqlc.arg(repository_id)::uuid
   AND doomed.id = ANY(sqlc.arg(ids)::uuid[])
   AND NOT EXISTS (SELECT 1 FROM release_bundle_items rbi WHERE rbi.sha256 = b.sha256)
+  AND NOT (repository_has_quarantine(m.repository_id)
+      AND docker_manifest_quarantined(m.repository_id, m.image, m.digest))
   AND NOT EXISTS (
       SELECT 1 FROM docker_tags own
       WHERE own.repository_id = m.repository_id AND own.image = m.image AND own.manifest_digest = m.digest

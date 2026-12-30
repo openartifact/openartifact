@@ -107,7 +107,7 @@ func (h *HTTPHandler) RegisterRepoRoutes(r chi.Router) {
 }
 
 func (h *HTTPHandler) handleGet(w http.ResponseWriter, r *http.Request) {
-	file := urlparams.Vars(r)["file"]
+	file := urlparams.Decoded(r)["file"]
 
 	kind, name := xbps.ClassifyFile(file)
 	if kind == xbps.FileInvalid {

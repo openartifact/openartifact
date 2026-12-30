@@ -86,12 +86,24 @@ func ReadRecords(r io.Reader, limit int64, fn func(Record) error) error {
 		rec   Record
 		total int64
 		seen  map[string]struct{}
+		// folded assembles a continued value of the last field: appending to
+		// the string itself would copy it once per line.
+		folded strings.Builder
 	)
+
+	seal := func() {
+		if folded.Len() > 0 {
+			rec[len(rec)-1].Value = folded.String()
+			folded.Reset()
+		}
+	}
 
 	flush := func() error {
 		if len(rec) == 0 {
 			return nil
 		}
+
+		seal()
 
 		out := rec
 		rec, seen = nil, nil
@@ -122,12 +134,16 @@ func ReadRecords(r io.Reader, limit int64, fn func(Record) error) error {
 				return fmt.Errorf("%w: continuation line with no field", ErrSyntax)
 			}
 
-			last := &rec[len(rec)-1]
-			if len(last.Value)+len(text) > maxFieldBytes {
+			if folded.Len() == 0 {
+				folded.WriteString(rec[len(rec)-1].Value)
+			}
+
+			if folded.Len()+len(text) > maxFieldBytes {
 				return ErrTooLarge
 			}
 
-			last.Value += "\n" + strings.TrimSpace(text)
+			folded.WriteByte('\n')
+			folded.WriteString(strings.TrimSpace(text))
 		default:
 			name, value, ok := strings.Cut(text, ":")
 			if !ok || name == "" || len(name) > maxFieldName || strings.ContainsAny(name, " \t") {
@@ -147,6 +163,8 @@ func ReadRecords(r io.Reader, limit int64, fn func(Record) error) error {
 			}
 
 			seen[name] = struct{}{}
+
+			seal()
 			rec = append(rec, Field{Name: name, Value: strings.TrimSpace(value)})
 		}
 	}

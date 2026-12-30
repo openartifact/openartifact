@@ -56,6 +56,7 @@ curl -u <USERNAME>:<TOKEN> -F file=@my-package-1.0.x86_64.rpm HOST/api/v1/reposi
 - 软件包不可读返回 `400 invalid rpm package: ...`。非 `rpm` 仓库返回 `400`。代理仓库返回 `405`。
 - 上限是 500 MiB。会强制执行[配额](../repositories/cleanup-and-quotas.md)。
 - 相同的 NEVRA,或仓库里相同的 SHA-256,返回 `409 CONFLICT`。软件包不可变。存储的名称是 `name-version-release.arch.rpm`。
+- 源码包以架构 `src` 存储;如果它缺少部分源文件,则为 `nosrc`。因此它可以和同一次构建的二进制包并存。此版本之前上传的源码包仍保留构建主机的架构:请删除后重新上传。
 - `DELETE /api/v1/repositories/REPO/packages/<id>` 按 id 删除一个软件包,仅当它属于 `REPO` 时。
 - 没有 `/repos/REPO/upload` 路由。在那里 `POST` 或 `PUT` 返回 `404`,消息会指出正确的端点。
 

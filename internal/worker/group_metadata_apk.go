@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 
@@ -205,7 +206,7 @@ func (w *GroupMetadataWorker) checkApkDir(ctx context.Context, dir string, membe
 func (j *groupJob) loadHostedApk(ctx context.Context) (map[string]map[string][]pkgapk.Package, error) {
 	out := make(map[string]map[string][]pkgapk.Package)
 
-	for _, m := range j.members {
+	for _, m := range slices.Concat(j.members, j.blocked) {
 		if m.RepoType == repotype.Proxy {
 			continue
 		}
@@ -219,7 +220,9 @@ func (j *groupJob) loadHostedApk(ctx context.Context) (map[string]map[string][]p
 
 		for _, row := range rows {
 			dir := apkRowDir(row)
-			byDir[dir] = append(byDir[dir], ApkRowPackage(row))
+			if !m.Blocked {
+				byDir[dir] = append(byDir[dir], ApkRowPackage(row))
+			}
 
 			if j.hostedApkNames != nil {
 				if j.hostedApkNames[dir] == nil {

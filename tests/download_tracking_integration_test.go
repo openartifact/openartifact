@@ -126,7 +126,7 @@ func TestMavenGroupDownloadCountsForTheMember(t *testing.T) {
 		rec := httptest.NewRecorder()
 		h.Serve(rec, httptest.NewRequestWithContext(context.Background(), method, "/repos/mvn-group/"+path, nil), grp, path,
 			group.Backend{
-				Authorize: func(*http.Request, *models.Repository, string) bool { return true },
+				Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
 				ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, relPath string) {
 					r = r.Clone(r.Context())
 					r.URL.Path = "/repos/" + m.Name + "/" + relPath

@@ -383,6 +383,16 @@ func TestPromoteDebRebuildsTheDistributionGraphInTheDestination(t *testing.T) {
 	}
 }
 
+// declaredOnce reports whether got is the one declaration want, or nothing
+// when want is empty.
+func declaredOnce(got [][]string, want []string) bool {
+	if len(want) == 0 {
+		return len(got) == 0
+	}
+
+	return len(got) == 1 && slices.Equal(got[0], want)
+}
+
 // TestPromoteExtractsLicensesPerFormat: the licenses a version declares come
 // out of its metadata whichever shape the format stores them in.
 func TestPromoteExtractsLicensesPerFormat(t *testing.T) {
@@ -424,7 +434,7 @@ func TestPromoteExtractsLicensesPerFormat(t *testing.T) {
 				t.Fatalf("promote: %v", err)
 			}
 
-			if !slices.Equal(res.Licenses, tc.want) {
+			if !declaredOnce(res.Licenses, tc.want) {
 				t.Errorf("licenses = %v, want %v", res.Licenses, tc.want)
 			}
 		})
@@ -457,7 +467,7 @@ func TestPromoteExtractsCondaLicensesFromTheFileRow(t *testing.T) {
 				t.Fatalf("promote: %v", err)
 			}
 
-			if !slices.Equal(res.Licenses, tc.want) {
+			if !declaredOnce(res.Licenses, tc.want) {
 				t.Errorf("licenses = %v, want %v", res.Licenses, tc.want)
 			}
 		})

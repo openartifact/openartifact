@@ -28,6 +28,8 @@ credentials += Credentials("openartifact", "HOST", "<USERNAME>", "<TOKEN>")
 ThisBuild / publishTo := Some("REPO" at "HOST/repos/sbt/REPO")  // then: sbt publish
 ```
 
+Over plain http, sbt also needs `.withAllowInsecureProtocol(true)` on the resolver and on `publishTo`: `("REPO" at "http://HOST/repos/sbt/REPO").withAllowInsecureProtocol(true)`.
+
 ```xml
 <!-- ivysettings.xml -->
 <ibiblio name="REPO" m2compatible="true" root="HOST/repos/ivy/REPO"/>

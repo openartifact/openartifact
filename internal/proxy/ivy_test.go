@@ -269,3 +269,59 @@ func FuzzIvyParseDigest(f *testing.F) {
 		}
 	})
 }
+
+// A checksum that cannot be fetched leaves the expired copy in place, within
+// max_stale_seconds; one that does not match refuses the file.
+func TestIvyProxy_StaleCopyWhenTheChecksumIsUnavailable(t *testing.T) {
+	for name, tc := range map[string]struct {
+		sha256   string
+		maxStale int
+		want     int
+	}{
+		"unavailable":                {"5xx", 3600, http.StatusOK},
+		"unavailable, stale is off":  {"5xx", 0, http.StatusBadGateway},
+		"checksum of another file":   {sum("other"), 3600, http.StatusBadGateway},
+		"available and matching now": {sum("jar"), 3600, http.StatusOK},
+	} {
+		t.Run(name, func(t *testing.T) {
+			files := map[string]string{ivyJar: "jar"}
+			f := newIvyFixture(t, "ivy", files)
+			f.repo.MaxStaleSeconds = tc.maxStale
+
+			if w := f.do(http.MethodGet, ivyJar); w.Code != http.StatusOK {
+				t.Fatalf("first request: status %d", w.Code)
+			}
+
+			expireEntry(t, f, ivyJar)
+
+			files[ivyJar+".sha256"] = tc.sha256
+
+			w := f.do(http.MethodGet, ivyJar)
+			if w.Code != tc.want {
+				t.Fatalf("status %d, want %d", w.Code, tc.want)
+			}
+
+			stale := tc.want == http.StatusOK && tc.sha256 == "5xx"
+			if got := w.Header().Get("Warning") == staleWarning; got != stale {
+				t.Errorf("served as stale = %v, want %v", got, stale)
+			}
+		})
+	}
+}
+
+// expireEntry lets the cached copy of path run out a minute ago.
+func expireEntry(t *testing.T, f *fixture, path string) {
+	t.Helper()
+
+	f.db.mu.Lock()
+	defer f.db.mu.Unlock()
+
+	for _, e := range f.db.entries {
+		if e.CacheKey == path {
+			e.ExpiresAt = time.Now().Add(-time.Minute)
+			return
+		}
+	}
+
+	t.Fatalf("%s is not cached", path)
+}

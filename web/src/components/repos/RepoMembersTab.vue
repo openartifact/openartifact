@@ -40,6 +40,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 import { computed, ref, watch } from 'vue'
 import ListTable, { type ListColumn } from '../ui/ListTable.vue'
 import { listRepoMembers, type RepositoryMember } from '../../api/repositories'
+import { latestOnly } from '../../lib/latest'
 import { t } from '../../i18n'
 
 const props = defineProps<{ repo: string }>()
@@ -54,16 +55,21 @@ const columns = computed<ListColumn[]>(() => [
   { key: 'type', label: t('repos.column.type') },
 ])
 
+const nextLoad = latestOnly()
+
 async function load(): Promise<void> {
+  const current = nextLoad()
   loading.value = true
   error.value = ''
   try {
-    rows.value = await listRepoMembers(props.repo)
+    const members = await listRepoMembers(props.repo)
+    if (current()) rows.value = members
   } catch (err) {
+    if (!current()) return
     rows.value = []
     error.value = err instanceof Error ? err.message : t('repoDetail.group.loadFailed')
   } finally {
-    loading.value = false
+    if (current()) loading.value = false
   }
 }
 

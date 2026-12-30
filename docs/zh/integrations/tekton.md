@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: d5a815b366d9841e9cd0f203ecd06d48bc77a59777e363da4f1b1f02729e0c25 -->
+<!-- English source sha256: 487bd8354465bf0d2b37175e12c56759459c143215832c0a5a18a7574a0c9dde -->
 
 # Tekton 目录
 
@@ -32,11 +32,11 @@ taskRef:
 | 名称 | 种类 | 做什么 |
 |---|---|---|
 | `oa-exchange-token` | StepAction | 把投影的服务账号令牌换成短期的 OpenArtifact 令牌,并写入一个 docker `config.json` |
-| `oa-upload` | StepAction | 用于 deb、ivy、maven、raw、rpm 和 sbt 仓库的 `oa upload` |
-| `oa-publish` | Task | 上传来自 Trusted Artifact 的文件,或把 Snapshot 镜像复制进一个 docker 仓库 |
+| `oa-upload` | StepAction | 用于 deb、ivy、maven、raw、rpm 和 sbt 仓库的 `oa upload`;上传失败时该步骤失败 |
+| `oa-publish` | Task | 上传来自 Trusted Artifact 的文件,或把 Snapshot 镜像复制进一个 docker 仓库;Snapshot 中有组件缺少 `containerImage` 时失败 |
 | `oa-bundle-promote` | Task | `oa bundle create`、`add --digest`、`seal` 和 `oa promote --stage`;`MODE` 把封存与晋级分开 |
-| `oa-gate` | Task | 针对 Snapshot 或一组摘要的 `oa gate`;发出 `TEST_OUTPUT`、`SCAN_OUTPUT` 和 `GATE_RESULT` |
-| `oa-sbom-fetch` | Task | 下载镜像的 SBOM 和证明 |
+| `oa-gate` | Task | 针对 Snapshot 或一组摘要的 `oa gate`;发出 `TEST_OUTPUT`、`SCAN_OUTPUT` 和 `GATE_RESULT`,Snapshot 无法读取或有组件缺少摘要时为 `ERROR` |
+| `oa-sbom-fetch` | Task | 下载镜像的 SBOM 和证明;镜像无法读取时失败 |
 | `oa-report-check` | Task | 用 `oa bundle check report` 在捆绑包上报告 Conforma 或测试结果 |
 | `oa-release` | Pipeline | 发布、设门禁、封存、报告门禁、晋级 |
 | `push-to-openartifact` | Pipeline | 具有 `push-to-external-registry` 契约的托管发布流水线 |

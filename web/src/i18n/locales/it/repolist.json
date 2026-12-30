@@ -176,7 +176,6 @@
   "rl.settings.editQuota": "Modifica quota",
   "rl.settings.hideQuota": "Nascondi editor della quota",
   "rl.settings.danger": "Zona pericolosa",
-  "rl.settings.deleteHint": "Eliminare un repository ne rimuove i pacchetti. L'operazione non può essere annullata.",
   "rl.settings.delete": "Elimina repository",
   "rl.federation.off": "La federazione è disattivata: questo repository non è condiviso con altre istanze.",
   "rl.federation.setup": "Configura la federazione",

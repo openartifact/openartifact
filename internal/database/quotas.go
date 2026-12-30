@@ -337,7 +337,7 @@ WITH counted AS (
            COALESCE(SUM(size_bytes), 0)::bigint AS size_bytes,
            COALESCE(SUM(artifact_count), 0)::bigint AS artifacts
       FROM quota_pending
-     WHERE created_at > now() - CASE kind WHEN 0 THEN interval '` + quotaPendingReserveTTL +
+     WHERE created_at > $1::timestamptz - CASE kind WHEN 0 THEN interval '` + quotaPendingReserveTTL +
 		`' ELSE interval '` + quotaPendingReleaseTTL + `' END`
 
 	reconcilePendingEndSQL = `
@@ -379,14 +379,15 @@ WITH counted AS (
 )
 SELECT (SELECT COUNT(*) FROM fixed) + (SELECT COUNT(*) FROM emptied)`
 
-	// reconcileAllStorageSQL covers every repository.
+	// reconcileAllStorageSQL covers every repository; $1 is the time pending
+	// entries expire against (see purgeStaleQuotaPending).
 	reconcileAllStorageSQL = reconcileUsageSQL + reconcilePendingSQL + reconcilePendingEndSQL + reconcileFixSQL + reconcileCountSQL
 
-	// reconcileOneStorageSQL covers only the repository passed as $1.
-	reconcileOneStorageSQL = reconcileUsageSQL + ` WHERE r.repository_id = $1::uuid` +
-		reconcilePendingSQL + ` AND repository_id = $1::uuid` + reconcilePendingEndSQL +
-		` WHERE repository_id = $1::uuid` + reconcileFixSQL + `
-       AND q.repository_id = $1::uuid` + reconcileCountSQL
+	// reconcileOneStorageSQL covers only the repository passed as $2.
+	reconcileOneStorageSQL = reconcileUsageSQL + ` WHERE r.repository_id = $2::uuid` +
+		reconcilePendingSQL + ` AND repository_id = $2::uuid` + reconcilePendingEndSQL +
+		` WHERE repository_id = $2::uuid` + reconcileFixSQL + `
+       AND q.repository_id = $2::uuid` + reconcileCountSQL
 )
 
 // Pending entries (quota_pending, migration 061) older than these were never
@@ -402,13 +403,17 @@ const (
 // repository is gone) so the table does not keep what no partner will consume.
 const purgeStalePendingSQL = `
 DELETE FROM quota_pending
- WHERE created_at <= now() - CASE kind WHEN 0 THEN interval '` + quotaPendingReserveTTL +
+ WHERE created_at <= $1::timestamptz - CASE kind WHEN 0 THEN interval '` + quotaPendingReserveTTL +
 	`' ELSE interval '` + quotaPendingReleaseTTL + `' END
     OR NOT EXISTS (SELECT 1 FROM repositories r WHERE r.id = quota_pending.repository_id)`
 
 // reconcileProjectsSQL rewrites the counters of every project with a ceiling
 // from the (already reconciled) repository counters; $1, when not NULL,
 // restricts it to that project. It returns the number of counters changed.
+// Like the repository statement it applies only the difference to the counter's
+// current value: an upload that commits while the statement waits for the
+// project row is in neither the sums nor snap, and is kept. A project whose
+// ceiling is set meanwhile is not in snap and is left alone, its counters are new.
 // Run in its own transaction after the repository counters are committed so it
 // never holds a project row while waiting on repository rows (lock order).
 const reconcileProjectsSQL = `
@@ -420,14 +425,19 @@ WITH sums AS (
       LEFT JOIN storage_quotas sq ON sq.repository_id = r.id
      WHERE $1::uuid IS NULL OR r.project_id = $1::uuid
      GROUP BY r.project_id
+), snap AS (
+    SELECT project_id, current_size_bytes AS size_bytes, current_artifact_count AS artifacts
+      FROM project_quotas
+     WHERE max_size_bytes > 0 OR max_artifact_count > 0
 ), fixed AS (
     UPDATE project_quotas pq
-       SET current_size_bytes = s.size_bytes,
-           current_artifact_count = s.artifacts
+       SET current_size_bytes = GREATEST(0, pq.current_size_bytes + s.size_bytes - snap.size_bytes),
+           current_artifact_count = GREATEST(0, pq.current_artifact_count + s.artifacts - snap.artifacts)
       FROM sums s
+      JOIN snap ON snap.project_id = s.project_id
      WHERE s.project_id = pq.project_id
        AND (pq.max_size_bytes > 0 OR pq.max_artifact_count > 0)
-       AND (pq.current_size_bytes <> s.size_bytes OR pq.current_artifact_count <> s.artifacts)
+       AND (snap.size_bytes <> s.size_bytes OR snap.artifacts <> s.artifacts)
     RETURNING 1
 )
 SELECT COUNT(*) FROM fixed`
@@ -447,7 +457,24 @@ func (p *QuotaStore) reconcileProjects(ctx context.Context, projectID string) (i
 	return changed, nil
 }
 
-// quotaReconcileLockKey serializes ReconcileAllStorageUsage across replicas.
+// purgeStaleQuotaPending purges the expired pending entries and returns the
+// time they expired against, which the recount after it must use too. It is
+// read here, under quotaReconcileLockKey: now() is the start of the
+// transaction, before the wait for that lock.
+func purgeStaleQuotaPending(ctx context.Context, tx pgx.Tx) (time.Time, error) {
+	var cutoff time.Time
+	if err := tx.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&cutoff); err != nil {
+		return cutoff, fmt.Errorf("failed to read the quota expiry time: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx, purgeStalePendingSQL, cutoff); err != nil {
+		return cutoff, fmt.Errorf("failed to purge stale pending quota entries: %w", err)
+	}
+
+	return cutoff, nil
+}
+
+// quotaReconcileLockKey serializes storage usage reconciliation across replicas.
 const quotaReconcileLockKey = `hashtext('openartifact-quota-reconcile')::bigint`
 
 // ReconcileStorageUsage recomputes the usage counters of one repository from
@@ -462,12 +489,8 @@ const quotaReconcileLockKey = `hashtext('openartifact-quota-reconcile')::bigint`
 // exact at every instant (entries older than quotaPendingReserveTTL and
 // quotaPendingReleaseTTL are abandoned operations and do not count).
 func (p *QuotaStore) ReconcileStorageUsage(ctx context.Context, repoID string) (*models.StorageQuota, error) {
-	if _, err := p.pool.Exec(ctx, purgeStalePendingSQL); err != nil {
-		return nil, fmt.Errorf("failed to purge stale pending quota entries: %w", err)
-	}
-
-	if _, err := p.pool.Exec(ctx, reconcileOneStorageSQL, repoID); err != nil {
-		return nil, fmt.Errorf("failed to reconcile storage usage: %w", err)
+	if err := p.reconcileRepoUsage(ctx, repoID); err != nil {
+		return nil, err
 	}
 
 	var projectID string
@@ -480,6 +503,37 @@ func (p *QuotaStore) ReconcileStorageUsage(ctx context.Context, repoID string) (
 	}
 
 	return p.GetOrCreateStorageQuota(ctx, repoID)
+}
+
+// reconcileRepoUsage corrects the usage of one repository. The correction is a
+// difference against what the statement read, so two of them must not overlap:
+// it waits for quotaReconcileLockKey, then runs on a snapshot taken after it.
+func (p *QuotaStore) reconcileRepoUsage(ctx context.Context, repoID string) error {
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("begin storage usage reconciliation: %w", err)
+	}
+
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+quotaReconcileLockKey+`)`); err != nil {
+		return fmt.Errorf("lock storage usage reconciliation: %w", err)
+	}
+
+	cutoff, err := purgeStaleQuotaPending(ctx, tx)
+	if err != nil {
+		return err
+	}
+
+	if _, err := tx.Exec(ctx, reconcileOneStorageSQL, cutoff, repoID); err != nil {
+		return fmt.Errorf("failed to reconcile storage usage: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("commit storage usage reconciliation: %w", err)
+	}
+
+	return nil
 }
 
 // ReconcileAllStorageUsage reconciles every repository (see
@@ -503,12 +557,13 @@ func (p *QuotaStore) ReconcileAllStorageUsage(ctx context.Context) (int64, error
 		return 0, nil
 	}
 
-	if _, err := tx.Exec(ctx, purgeStalePendingSQL); err != nil {
-		return 0, fmt.Errorf("failed to purge stale pending quota entries: %w", err)
+	cutoff, err := purgeStaleQuotaPending(ctx, tx)
+	if err != nil {
+		return 0, err
 	}
 
 	var changed int64
-	if err := tx.QueryRow(ctx, reconcileAllStorageSQL).Scan(&changed); err != nil {
+	if err := tx.QueryRow(ctx, reconcileAllStorageSQL, cutoff).Scan(&changed); err != nil {
 		return 0, fmt.Errorf("failed to reconcile storage usage: %w", err)
 	}
 

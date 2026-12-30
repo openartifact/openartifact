@@ -40,7 +40,7 @@ type pypiMembers struct {
 
 func (p *pypiMembers) backend() Backend {
 	return Backend{
-		Authorize: func(*http.Request, *models.Repository, string) bool { return true },
+		Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
 		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, path string) {
 			p.asked = append(p.asked, m.Name+" "+path)
 			p.accept = r.Header.Get("Accept")
@@ -368,9 +368,9 @@ func TestPyPIGroup_FileAuthorizedWithMemberPath(t *testing.T) {
 
 	authorized := map[string]string{}
 	be := g.members.backend()
-	be.Authorize = func(_ *http.Request, m *models.Repository, relPath string) bool {
+	be.Authorize = func(_ *http.Request, m *models.Repository, relPath string) (bool, error) {
 		authorized[m.Name] = relPath
-		return true
+		return true, nil
 	}
 
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil)

@@ -16,7 +16,7 @@ import (
 
 func TestChallengeWriter(t *testing.T) {
 	be := Backend{
-		Authorize: func(*http.Request, *models.Repository, string) bool { return false },
+		Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return false, nil },
 		Challenge: func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = io.WriteString(w, "log in")
@@ -41,7 +41,10 @@ func TestChallengeWriter(t *testing.T) {
 			rec.Header().Set("X-Outer", "kept")
 
 			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
-			w := challengeHidden(rec, r, []*models.Repository{{Name: "private"}}, be)
+			w, err := challengeHidden(rec, r, []*models.Repository{{Name: "private"}}, be)
+			if err != nil {
+				t.Fatal(err)
+			}
 
 			w.Header().Set("ETag", `"v1"`)
 			w.Header().Set("Cache-Control", "public, max-age=60")

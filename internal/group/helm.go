@@ -5,6 +5,7 @@
 package group
 
 import (
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
@@ -66,6 +67,11 @@ func (h *Handler) serveHelm(
 		return true
 	}
 
+	blocked, ok := h.blockedCharts(w, r, grp, members, be)
+	if !ok {
+		return true
+	}
+
 	h.serveMergedDoc(w, r, grp, members, be, mergedDoc{
 		ask:         memberAsk{path: samePath("index.yaml"), limit: maxHelmIndexBytes},
 		what:        "helm indexes",
@@ -100,7 +106,7 @@ func (h *Handler) serveHelm(
 					return nil, errMemberFailed
 				}
 
-				dropHostedCharts(hosted, proxies)
+				dropHostedCharts(blocked, hosted, proxies)
 			}
 
 			if len(indexes) == 0 {
@@ -114,24 +120,66 @@ func (h *Handler) serveHelm(
 	return true
 }
 
-// dropHostedCharts removes from the proxy indexes every chart name the hosted
-// indexes list. RewriteURLs drops a version for which no URLs are returned,
-// and a chart left without versions; the surviving entries keep their URLs.
-func dropHostedCharts(hosted, proxies []*pkghelm.Index) {
-	if len(hosted) == 0 || len(proxies) == 0 {
-		return
+// blockedCharts reads the chart names of the blocked hosted members, which stay
+// hidden from the proxy members while none of their versions is published. Only
+// the names are kept. ok is false when an index could not be read (502 written).
+func (h *Handler) blockedCharts(
+	w http.ResponseWriter,
+	r *http.Request,
+	grp *models.Repository,
+	readable []*models.Repository,
+	be Backend,
+) (map[string]struct{}, bool) {
+	if _, hasProxy := splitHosted(readable); grp.MergeProxyVersions || !hasProxy {
+		return nil, true
 	}
 
+	sess := h.newSession(r.Context())
+	defer sess.release()
+
+	c := h.collect(r, sess, blockedOwners(r), memberAsk{path: samePath("index.yaml"), limit: maxHelmIndexBytes}, be)
 	names := make(map[string]struct{})
 
-	for _, ix := range hosted {
-		for cv := range ix.Versions() {
-			names[cv.Name] = struct{}{}
+	for _, d := range c.docs {
+		ix, err := pkghelm.ParseIndex(d.body)
+		if err != nil {
+			h.log.Warnw("member helm index unreadable", "group", grp.Name, "member", d.member.Name, "error", err)
+			c.fail(d.member)
+
+			continue
 		}
+
+		addChartNames(names, ix)
 	}
 
-	if len(names) == 0 {
+	if c.partial() {
+		http.Error(w, "member repository error", http.StatusBadGateway)
+		return nil, false
+	}
+
+	return names, true
+}
+
+func addChartNames(names map[string]struct{}, ix *pkghelm.Index) {
+	for cv := range ix.Versions() {
+		names[cv.Name] = struct{}{}
+	}
+}
+
+// dropHostedCharts removes from the proxy indexes every chart name of blocked or
+// of the hosted indexes. RewriteURLs drops a version for which no URLs are
+// returned, and a chart left without versions; the surviving entries keep their
+// URLs.
+func dropHostedCharts(blocked map[string]struct{}, hosted, proxies []*pkghelm.Index) {
+	if len(proxies) == 0 || (len(blocked) == 0 && len(hosted) == 0) {
 		return
+	}
+
+	names := make(map[string]struct{}, len(blocked))
+	maps.Copy(names, blocked)
+
+	for _, ix := range hosted {
+		addChartNames(names, ix)
 	}
 
 	for _, ix := range proxies {

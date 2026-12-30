@@ -306,6 +306,7 @@ type formatStore interface {
 	GetAnsibleCollectionByID(ctx context.Context, repoID string, id string) (*models.AnsibleCollection, error)
 	GetCargoCrate(ctx context.Context, repoID string, name string, version string) (*models.CargoCrate, error)
 	GetComponentByFilename(ctx context.Context, repoID string, filename string) (*models.Component, error)
+	GetComponentByPath(ctx context.Context, repoID string, path string) (*models.Component, error)
 	GetComposerPackage(ctx context.Context, repoID string, name string, versionNormalized string) (*models.ComposerPackage, error)
 	GetConanPackage(ctx context.Context, repoID string, key models.ConanFileKey) (*models.ConanPackage, error)
 	GetCondaPackageFile(

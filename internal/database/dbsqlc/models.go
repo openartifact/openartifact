@@ -824,6 +824,10 @@ type OciAttestation struct {
 	// When the envelope was first seen; the verification time of a short-lived Fulcio certificate
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+	// First seen time of each keyless signature of the payload, keyed by sha256 of signature and certificate
+	SignatureSeen []byte `db:"signature_seen" json:"signature_seen"`
+	// Other docker manifests that carried the envelope
+	OtherManifestIds []string `db:"other_manifest_ids" json:"other_manifest_ids"`
 }
 
 // Rules exchanging a CI OIDC ID token for a short-lived token of a service account.
@@ -1189,6 +1193,7 @@ type ProxyCacheEntry struct {
 	// When the cached file was last served; refreshed at most once per throttle window, so it can lag by that window.
 	LastDownloadedAt      *time.Time `db:"last_downloaded_at" json:"last_downloaded_at"`
 	UpstreamGoneExpiresAt *time.Time `db:"upstream_gone_expires_at" json:"upstream_gone_expires_at"`
+	ReleaseIdentity       *string    `db:"release_identity" json:"release_identity"`
 }
 
 type QuayNotification struct {
@@ -1303,7 +1308,9 @@ type ReleaseBundle struct {
 	// FK to auth_users.
 	SealerID *string `db:"sealer_id" json:"sealer_id"`
 	// FK to auth_users.
-	ArchiverID *string `db:"archiver_id" json:"archiver_id"`
+	ArchiverID     *string `db:"archiver_id" json:"archiver_id"`
+	SignedManifest *string `db:"signed_manifest" json:"signed_manifest"`
+	RestoreLineage []byte  `db:"restore_lineage" json:"restore_lineage"`
 }
 
 type ReleaseBundleBom struct {

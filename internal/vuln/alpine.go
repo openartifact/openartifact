@@ -13,6 +13,7 @@ import (
 
 const (
 	ecosystemAPK = "apk"
+	ecosystemDeb = "deb"
 	alpineID     = "alpine"
 	// alpineOSVPrefix starts the OSV ecosystem of one Alpine release
 	// ("Alpine:v3.20").
@@ -68,16 +69,6 @@ func AlpineEcosystem(distro string) string {
 	}
 
 	return alpineOSVPrefix + release
-}
-
-// alpineSource is the name Alpine advisories are written against: the source
-// (origin) package, which subpackages such as libssl3 share.
-func alpineSource(p Package) string {
-	if p.Source != "" {
-		return p.Source
-	}
-
-	return p.Name
 }
 
 // apkScanRefusal is why no scanner can match an apk package, or nil.

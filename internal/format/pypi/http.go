@@ -180,7 +180,7 @@ func splitPyPIFilename(filename, version string) (string, bool) {
 }
 
 func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
-	vars := urlparams.Vars(r)
+	vars := urlparams.Decoded(r)
 	repoName := vars["name"]
 	filename := vars["filename"]
 
@@ -462,7 +462,7 @@ func (h *HTTPHandler) handleUpload(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *HTTPHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
-	vars := urlparams.Vars(r)
+	vars := urlparams.Decoded(r)
 	repoName := vars["name"]
 	filename := vars["filename"]
 

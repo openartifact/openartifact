@@ -18,6 +18,47 @@ import (
 // manifest by digest cascades to the tags that pointed at it (same deleted_at),
 // and restoring or purging the manifest takes those tags along.
 
+// TrashDockerTags implements TrashOps.
+func (p *TrashStore) TrashDockerTags(ctx context.Context, repoID string, ids, stamps []string, deletedBy string) (bool, []string, error) {
+	days, err := p.effectiveRetention(ctx, p.db, repoID)
+	if err != nil {
+		return false, nil, err
+	}
+
+	if days == 0 {
+		return false, nil, nil
+	}
+
+	rows, err := p.db.QueryContext(ctx,
+		`UPDATE docker_tags t SET deleted_at = now(), deleted_by = $4
+		 FROM unnest($1::uuid[], $2::text[]) AS s(id, stamp)
+		 WHERE t.id = s.id AND t.updated_at = s.stamp::timestamptz AND t.repository_id = $3::uuid AND t.deleted_at IS NULL
+		 RETURNING t.id::text`,
+		ids, stamps, repoID, deletedBy)
+	if err != nil {
+		return false, nil, fmt.Errorf("trash docker tags: %w", err)
+	}
+
+	defer func() { _ = rows.Close() }()
+
+	var moved []string
+
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return false, nil, fmt.Errorf("trash docker tags: %w", err)
+		}
+
+		moved = append(moved, id)
+	}
+
+	if err := rows.Err(); err != nil {
+		return false, nil, fmt.Errorf("trash docker tags: %w", err)
+	}
+
+	return true, moved, nil
+}
+
 // TrashRowsInTx soft-deletes docker rows (manifests or tags) of repoID inside
 // the caller's transaction, whatever the repository's retention: a purge removes
 // them for good once the retention window has passed. A caller that replaces
@@ -74,6 +115,21 @@ func trashDockerRows(ctx context.Context, e interface {
 	return nil
 }
 
+// lockTrashedManifestRepo holds the docker lock of the manifest's repository
+// shared until tx ends, like a manifest push: a blob delete that saw no live
+// manifest must finish before the restore adds the missing blob links. It comes
+// before any row lock, the order of registry GC and pushes. An unknown id takes
+// no lock.
+func lockTrashedManifestRepo(ctx context.Context, tx *sql.Tx, id string) error {
+	if _, err := tx.ExecContext(ctx,
+		`SELECT pg_advisory_xact_lock_shared(hashtextextended($2::text || repository_id::text, 0))
+		 FROM docker_manifests WHERE id = $1::uuid`, id, dockerRepoLockKey("")); err != nil {
+		return fmt.Errorf("lock docker repository: %w", err)
+	}
+
+	return nil
+}
+
 // restoreDockerRow un-stamps one docker row (and, for a manifest, the tags that
 // were trashed with it).
 func restoreDockerRow(ctx context.Context, tx *sql.Tx, spec *dockerSpec, id string) error {
@@ -93,6 +149,22 @@ func restoreDockerRow(ctx context.Context, tx *sql.Tx, spec *dockerSpec, id stri
 			       WHERE l.repository_id = dt.repository_id AND l.image = dt.image
 			         AND l.name = dt.name AND l.deleted_at IS NULL)`, id); err != nil {
 			return fmt.Errorf("restore %s companions: %w", spec.kind, err)
+		}
+
+		// A layer that another image shares can lose its link to this image while
+		// the manifest is in the trash (DeleteDockerBlobFromImage). A blob without
+		// any link is visible to every image and must stay that way.
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO docker_blob_images (repository_id, image, digest)
+			 SELECT b.repository_id, m.image, b.digest
+			 FROM docker_manifests m
+			 JOIN docker_manifest_refs r ON r.manifest_id = m.id AND r.kind = 'blob'
+			 JOIN docker_blobs b ON b.repository_id = m.repository_id AND b.digest = r.digest
+			 WHERE m.id = $1::uuid
+			   AND EXISTS (SELECT 1 FROM docker_blob_images i
+			       WHERE i.repository_id = b.repository_id AND i.digest = b.digest)
+			 ON CONFLICT DO NOTHING`, id); err != nil {
+			return fmt.Errorf("restore %s blob links: %w", spec.kind, err)
 		}
 	}
 

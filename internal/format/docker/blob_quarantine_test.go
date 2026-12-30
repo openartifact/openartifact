@@ -141,3 +141,26 @@ func (f *manifestFakeDB) DockerBlobQuarantined(ctx context.Context, repoID, dige
 func (d *regFakeDB) DockerBlobQuarantined(ctx context.Context, repoID, digest string) (bool, error) {
 	return d.fakeBlobHolds.DockerBlobQuarantined(ctx, repoID, digest)
 }
+
+// TestMountRefusesBlobOfBlockedRepository: a cross-repository mount takes
+// nothing from a blocked source, the upload falls back to a session.
+func TestMountRefusesBlobOfBlockedRepository(t *testing.T) {
+	digest := digestOf([]byte("mounted layer"))
+	db := newRegFakeDB("dst", "src")
+	db.blobs[scoped("id-src", digest)] = &models.DockerBlob{
+		ID: "b1", RepositoryID: "id-src", Digest: digest, BlobSHA256: digest[7:], Size: 13,
+	}
+	db.repos["src"].Blocked = true
+
+	g := newRegistry(t, db)
+	g.h.SetAuthorizer(&fakeAuthz{allow: true})
+
+	rec := g.do(http.MethodPost, "/v2/dst/team/app/blobs/uploads/?mount="+digest+"&from=src/lib/base", "")
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("status = %d, want 202 (upload fallback)", rec.Code)
+	}
+
+	if db.blobs[scoped("id-dst", digest)] != nil {
+		t.Fatal("a blob of a blocked repository was mounted")
+	}
+}

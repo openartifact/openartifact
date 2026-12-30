@@ -25,6 +25,7 @@ import (
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/exploit"
+	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/internal/urlparams"
 	"github.com/openartifact/openartifact/internal/vuln"
@@ -82,6 +83,9 @@ type VulnHandler struct {
 
 	// scanSem bounds the number of concurrently running background scans.
 	scanSem chan struct{}
+
+	// importGate bounds the imported scan results decoded at once.
+	importGate base.Gate
 
 	// rescanOwed is set while owed image scans wait for a scan slot: the next
 	// slot freed (freeScanSlot) wakes the rescan recovery through rescanWake,
@@ -211,6 +215,7 @@ func NewVulnHandler(db VulnStore, log *logger.Logger, evaluator *auth.Evaluator,
 	return &VulnHandler{
 		repoAccess: newRepoAccess(db, log, evaluator),
 		scanSem:    make(chan struct{}, maxConcurrentVulnScans),
+		importGate: base.NewGate(maxConcurrentImportParses),
 		rescanWake: make(chan struct{}, 1),
 		// An owed scan can fail fast (an SBOM that does not read) and be owed
 		// again: the gap keeps freed slots from restarting it in a loop.

@@ -94,6 +94,12 @@ func (p *ComponentStore) GetComponentByFilename(ctx context.Context, repoID stri
 	return p.getComponentWhere(ctx, "filename", "f.repository_id = $1 AND f.filename = $2", repoID, filename)
 }
 
+// GetComponentByPath looks up a live deb or rpm package of a repository by its
+// repository path.
+func (p *ComponentStore) GetComponentByPath(ctx context.Context, repoID, path string) (*models.Component, error) {
+	return p.getComponentWhere(ctx, "path", "f.repository_id = $1 AND f.path = $2", repoID, path)
+}
+
 // GetComponentBySHA256 finds a live deb or rpm package in a repository by the
 // sha256 of its blob.
 func (p *ComponentStore) GetComponentBySHA256(ctx context.Context, repoID, sha256 string) (*models.Component, error) {
