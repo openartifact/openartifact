@@ -246,6 +246,7 @@
   "adm.projects.policy.allFormats": "允许所有格式",
   "adm.projects.policy.allowedFormats": "允许的格式",
   "adm.projects.policy.allowedFormatsHint": "此项目的仓库只能使用所选格式。",
+  "adm.projects.policy.formatsMissing": "请至少选择一种格式。",
   "adm.projects.policy.allowedRepoTypes": "允许的仓库类型",
   "adm.projects.policy.repoType.hosted": "托管",
   "adm.projects.policy.repoType.proxy": "代理",

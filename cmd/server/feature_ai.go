@@ -14,6 +14,7 @@ import (
 
 	"github.com/openartifact/openartifact/internal/ai"
 	"github.com/openartifact/openartifact/internal/api"
+	"github.com/openartifact/openartifact/internal/backup"
 	"github.com/openartifact/openartifact/internal/worker"
 )
 
@@ -30,6 +31,9 @@ type aiFeature struct {
 // aiSettingsPollInterval is how often a process looks for AI settings that an
 // admin saved through another process.
 const aiSettingsPollInterval = 30 * time.Second
+
+// setupBackupAI gives the restore the env AI configuration.
+func (a *app) setupBackupAI(e *backup.Engine) { e.SetAIEnv(a.feat.envAI) }
 
 // setupAI builds the AI analysis worker. The effective settings (env/YAML
 // layered under the admin-saved ones) are applied at startup, by the admin API

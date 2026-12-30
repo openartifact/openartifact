@@ -33,7 +33,12 @@ func init() {
 
 			data, _ := io.ReadAll(r.Body)
 			it := f.store(r.Header.Get("X-Fake-Repo"), r.URL.Path[1:], data, r.Header.Get(headerImportCreatedAt))
-			it.name, it.version = r.PathValue("branch")+"/"+r.PathValue("repo")+"/"+r.PathValue("file"), r.PathValue("arch")
+			// listed as the server does: <branch>/<repo>/<name>, the
+			// architecture and the file name apart
+			file := r.PathValue("file")
+			name, version, _ := strings.Cut(strings.TrimSuffix(file, ".apk"), "-")
+			it.name, it.version = r.PathValue("branch")+"/"+r.PathValue("repo")+"/"+name, version
+			it.arch, it.file = r.PathValue("arch"), file
 			f.reply(w, http.StatusCreated, map[string]any{"id": it.id, "sha256": it.sha})
 		})
 	}
@@ -45,7 +50,13 @@ func init() {
 
 				data, _ := io.ReadAll(r.Body)
 				it := f.store(r.Header.Get("X-Fake-Repo"), r.URL.Path, data, r.Header.Get(headerImportCreatedAt))
-				it.name = path
+				if path == "module" {
+					it.name = "modules/" + r.PathValue("name") + "/" + r.PathValue("system")
+					it.version = r.PathValue("version")
+				} else {
+					it.name, it.version = "providers/"+r.PathValue("type"), r.PathValue("version")
+					it.arch = r.PathValue("os") + "_" + r.PathValue("arch")
+				}
 
 				if p := r.URL.Query().Get("protocols"); p != "" {
 					it.props = map[string]string{"protocols": p}
@@ -834,5 +845,60 @@ func TestParseImportFlagsOpenArtifact(t *testing.T) {
 		errImportUsage,
 	) {
 		t.Errorf("--all with a nexus source: err = %v, want a usage error", err)
+	}
+}
+
+// The same bytes are valid at several paths of an apk repository (a noarch
+// package per architecture), a Nix cache (equal NARs of two store paths) and a
+// Terraform registry (an unchanged module in two versions): a destination that
+// holds one of them still receives the others.
+func TestImportUploadsIdenticalFilesStoredAtOtherPaths(t *testing.T) {
+	fx := &oaFixture{src: newFakeOA014(t)}
+	data := []byte("same-bytes")
+	apk := func(arch string) oaSrcRow {
+		return oaSrcRow{name: "v3.20/main/hello", version: "1.0-r0", arch: arch, filename: "hello-1.0-r0.apk", data: data}
+	}
+	module := func(version string) oaSrcRow {
+		return oaSrcRow{name: "modules/vpc/aws", version: version, filename: "vpc-aws-" + version + ".tar.gz", data: data}
+	}
+
+	fx.src.add("alpine", "apk", "hosted", apk("x86_64"), apk("aarch64"))
+	fx.src.add("tf", "terraform", "hosted", module("1.0.0"), module("1.0.1"))
+
+	sum := sha256Of(data)
+	narPath := func(b byte) oaSrcRow {
+		hash := nix.EncodeBase32(bytes.Repeat([]byte{b}, 20))
+		fx.src.native["cache/"+hash+".narinfo"] = []byte("StorePath: /nix/store/" + hash + "-hello-2.12\n" +
+			"URL: nar/" + sum.Base32() + ".nar\nCompression: none\n" +
+			"FileHash: " + sum.String() + "\nFileSize: " + strconv.Itoa(len(data)) + "\n" +
+			"NarHash: " + sum.String() + "\nNarSize: " + strconv.Itoa(len(data)) + "\nReferences: \n")
+
+		return oaSrcRow{name: "hello-2.12", version: hash, filename: hash + ".narinfo", data: data}
+	}
+	fx.src.add("cache", "nix", "hosted", narPath(1), narPath(2))
+
+	oa := newFakeOA(t, map[string]*fakeRepo{})
+
+	// Only one copy of each reaches the destination at first.
+	for _, prefix := range []struct{ repo, path string }{
+		{"alpine", "v3.20/main/x86_64/"},
+		{"tf", "modules/vpc/aws/1.0.0"},
+		{"cache", nix.EncodeBase32(bytes.Repeat([]byte{1}, 20))},
+	} {
+		rep := runOAImport(t, parseOACfg(t, fx, "--repo", prefix.repo, "--create-repos", "--path-prefix", prefix.path), fx, oa)
+		if rep.failed() || rep.Uploaded != 1 {
+			t.Fatalf("seeding %s: uploaded %d, %+v", prefix.repo, rep.Uploaded, rep.Failures)
+		}
+	}
+
+	cfg := parseOACfg(t, fx, "--all", "--create-repos")
+
+	rep := runOAImport(t, cfg, fx, oa)
+	if rep.failed() || rep.Uploaded != 3 || rep.Present != 3 {
+		t.Fatalf("uploaded %d, present %d; want 3 and 3 (%+v)", rep.Uploaded, rep.Present, rep.Failures)
+	}
+
+	if rerun := runOAImport(t, cfg, fx, oa); rerun.failed() || rerun.Uploaded != 0 || rerun.Present != 6 {
+		t.Errorf("rerun: uploaded %d, present %d; want 0 and 6 (%+v)", rerun.Uploaded, rerun.Present, rerun.Failures)
 	}
 }

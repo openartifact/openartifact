@@ -75,3 +75,28 @@ func TestParsePOM_MalformedXML(t *testing.T) {
 		t.Fatal("expected error for malformed XML")
 	}
 }
+
+func TestParsePOMCharsets(t *testing.T) {
+	tests := []struct {
+		name, encoding, text, want string
+	}{
+		{"ISO-8859-1", "ISO-8859-1", "Caf\xe9", "Caf\u00e9"},
+		{"US-ASCII", "US-ASCII", "Cafe", "Cafe"},
+		{"UTF-8", "UTF-8", "Caf\u00e9", "Caf\u00e9"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			doc := `<?xml version="1.0" encoding="` + tt.encoding + `"?><project><name>` + tt.text + `</name></project>`
+
+			pom, err := ParsePOM(strings.NewReader(doc))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if pom.Name != tt.want {
+				t.Errorf("name = %q, want %q", pom.Name, tt.want)
+			}
+		})
+	}
+}

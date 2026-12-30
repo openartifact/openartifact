@@ -313,9 +313,13 @@ async function submitCreate(): Promise<void> {
   }
 }
 
+const nextMembers = latestOnly()
+
+// The list only fills the drawer while its group is still the selected one and no newer load started.
 async function refreshMembers(group: GroupItem): Promise<void> {
+  const current = selectedGroup.value?.id === group.id ? nextMembers() : () => false
   const res = await listGroupMembers(String(group.id))
-  currentMembers.value = res.items
+  if (current() && selectedGroup.value?.id === group.id) currentMembers.value = res.items
   memberCounts.value = { ...memberCounts.value, [String(group.id)]: res.items.length }
 }
 
@@ -330,7 +334,7 @@ async function openMembers(group: GroupItem): Promise<void> {
   } catch (err) {
     toasts.error(err instanceof Error ? err.message : t('adm.groups.loadMembersFailed'))
   } finally {
-    membersLoading.value = false
+    if (selectedGroup.value?.id === group.id) membersLoading.value = false
   }
 }
 

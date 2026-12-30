@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 030e3fdec6d13385a7143d0615189d969d04c069b7a3619ca8dcd40175a74e10 -->
+<!-- English source sha256: 1c445d7c218c22ede983b6361443bd5cc616c22b2d7d17f7e810a2804f0226f7 -->
 
 # 扫描、许可证与隔离
 
@@ -136,6 +136,7 @@ Alpine 按发行版和源软件包发布安全公告,因此无论用哪个扫描
 
 对一个 `deb`:
 
+- Debian 的公告记在源软件包名下,例如 `libssl3` 的公告在 `openssl` 名下,因此每个扫描器都按源软件包及其版本查找。它们在镜像里取自 `upstream` 限定符(Trivy 的源软件包声明也会读取),在托管仓库里取自软件包的 `Source` 字段。没有这些信息时(例如代理缓存的文件),使用软件包自身的名称和版本,可能会漏掉公告。
 - 版本里的发行版标记优先:`+deb12u1` 或 `~deb12u1` 是 Debian 12,`~bpo12+1` 是 Debian 12 backports,`ubuntu0.22.04.1` 或 `~22.04.1` 是 Ubuntu 22.04。
 - 否则,当软件包所在的发行版是 `bookworm` 或 `jammy-security` 这类发行版代号时,以它为准。`artifact_id` 必须是该软件包的 id。
 - 像 `stable`(也是上传时的默认值)这种名字,或你自己取的名字,不说明任何发行版信息。
@@ -190,7 +191,7 @@ SBOM 的每个 Package URL 类型都会映射到一个生态系统:
 |---|---|---|
 | `npm`、`pypi`、`maven`、`cargo`、`gem`、`nuget`、`golang` | npm、PyPI、Maven、crates.io、RubyGems、NuGet、Go | 启用[OSV 镜像](osv-mirror.md)时由它回答,否则由 `api.osv.dev` 回答 |
 | `composer` | Packagist | 仅 OSV |
-| `deb` | Debian | `distro` 限定符或版本里的发行版标记为 `grype` 和 `trivy` 选定发行版;`osv` 按名称和版本匹配 |
+| `deb` | Debian | `distro` 限定符或版本里的发行版标记为 `grype` 和 `trivy` 选定发行版;`upstream` 指明源软件包;`osv` 按源软件包和版本匹配 |
 | `rpm` | RPM | `distro` 限定符,或发行版的 `.elN` / `.fcN` / `.amznN` 标记;`epoch` 限定符 |
 | `apk` | Alpine | `distro` 限定符选定发行版,`upstream` 或 `origin` 指明源软件包;[Wolfi、Chainguard、`edge`](#alpine-软件包)和未知发行版不扫描 |
 | 其他所有类型 | 不扫描 | 导入能覆盖它的扫描器的结果(见下) |
@@ -215,7 +216,7 @@ curl -sS -X POST -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: applicatio
 | `osv-scanner` | `osv-scanner` 的 JSON 输出 |
 | `oa` | `{"vulnerabilities":[{"id","severity","summary","cvss","fixed_in","package","references","aliases"}]}` |
 
-请求体上限为 32 MiB、50 000 条发现项。结果按该摘要的一次已完成扫描存储,扫描器名为 `external:<scanner>`(不带 `scanner` 时为 `external:<format>`),所以门禁、隔离、导出和 Webhook 都把它当作本服务端的一次扫描。无法读取的文档返回 `422 invalid_scan_result`。门禁使用该摘要已运行过的最新一次扫描(任一扫描器)。尚未运行的扫描(仍在进行的首次扫描,或在等待空闲扫描槽位的扫描)仅在该摘要没有其他扫描时才被采用。
+请求体上限为 32 MiB、50 000 条发现项。某个列表(各 run 的规则或结果、软件包、漏洞)中条目超过 50 000,或 JSON 值超过 4 000 000 个的结果会被拒绝。结果按该摘要的一次已完成扫描存储,扫描器名为 `external:<scanner>`(不带 `scanner` 时为 `external:<format>`),所以门禁、隔离、导出和 Webhook 都把它当作本服务端的一次扫描。无法读取的文档返回 `422 invalid_scan_result`。门禁使用该摘要已运行过的最新一次扫描(任一扫描器)。尚未运行的扫描(仍在进行的首次扫描,或在等待空闲扫描槽位的扫描)仅在该摘要没有其他扫描时才被采用。
 
 ### 面向流水线的门禁
 
@@ -357,9 +358,9 @@ curl -sS -X POST HOST/api/v1/repositories/REPO/secrets/scan -H 'Authorization: B
 | `GET …/secrets/scans/export[?flagged=true]`、`GET …/secrets/scans/{id}/export` | 仓库中全部(或已标记的)扫描、或单次扫描的发现项,格式为 [SARIF、CSV 或 JSON](#导出发现项sarifcsvjson);绝不含机密值 |
 | `POST …/secrets/scans/{id}/quarantine` | `{"quarantined":true\|false}`;作用于该扫描的 `artifact_id` |
 
-结果有 `scan_status`(`clean` 或 `flagged`)、`finding_count` 和 `findings`。发现项绝不含机密本身:`type`、`description`、`severity`、`redacted_value`(始终为 `****`:不含值的任何部分,也不含其长度)以及匹配位置附近的 `line_hint`,窗口中每个检测到的机密都已脱敏(相接或重叠的机密按一个 `****` 脱敏)。
+结果有 `scan_status`(`clean` 或 `flagged`)、`finding_count` 和 `findings`。发现项绝不含机密本身:`type`、`description`、`severity`、`redacted_value`(始终为 `****`:不含值的任何部分,也不含其长度)以及 `line_hint`,它只指出匹配起始的行号(`line 12`),不保留任何周围文本。早期版本存储的发现项,其 `line_hint` 为空。
 
-一段文本或一个元数据对象各自最多产出 1000 条发现项:匹配更多时,扫描器先尝试的规则(`aws_access_key`、`aws_secret_key`、`github_token` 等,按内置顺序;同一规则内按文本顺序取最前面的匹配)的发现项会被报告,其余的被丢弃,在提示里仍保持脱敏,服务端记录日志 `secret scan findings truncated`。修掉展示给你的机密,再次扫描就能看到其他的。扫描本身的耗时与文本大小成线性关系。
+一段文本或一个元数据对象各自最多产出 1000 条发现项:匹配更多时,扫描器先尝试的规则(`aws_access_key`、`aws_secret_key`、`github_token` 等,按内置顺序;同一规则内按文本顺序取最前面的匹配)的发现项会被报告,其余的被丢弃,服务端记录日志 `secret scan findings truncated`。修掉展示给你的机密,再次扫描就能看到其他的。扫描本身的耗时与文本大小成线性关系。
 
 | 规则(`type`) | 严重程度 |
 |---|---|
@@ -376,7 +377,7 @@ curl -sS -X POST HOST/api/v1/repositories/REPO/secrets/scan -H 'Authorization: B
 1. **已存储的软件包文件**,当 `artifact_id` 是某个格式的已存储软件包的 id,且该格式的文件会声明许可证时(Cargo、Ivy 描述符、Maven、npm、NuGet、PyPI、RubyGems):即软件包在自己元数据里声明的许可证。读取哪些内容、按什么顺序,见[许可证元数据](licenses.md)。
 2. **制品的属性**(用 properties API 设置,见[属性](../repositories/properties.md)):`license`、`License`、`spdx_id`、`spdxId`,或以逗号分隔的 `licenses` / `Licenses`。Conan、Go、raw、Terraform 和导入的制品,以及不是已存储软件包的 id,都用这种方式记录许可证。
 
-属性可以添加一个许可证;它无法隐藏软件包文件声明的那个。常见名称会归一化为 SPDX id(例如 `MIT License` → `MIT`、`Apache 2.0` → `Apache-2.0`、`gpl-3.0` → `GPL-3.0-only`);其他的按原样保留。归一化后不是 SPDX 表达式的条目(裸的 `BSD`、分类器 `BSD License`、自由文本)会列在 `unresolved_licenses` 中,并在 Web UI 里被标记:它们按原样保留,因为它们没有指明某一个许可证,所以策略只能按这段原文精确匹配它们。每个结果都带 `license_source`(`artifact`,或许可证只来自属性时的 `client_declared`)。元数据过大或有歧义的软件包文件会让扫描返回 `422 unsafe_artifact`;有阻止型策略时,无法读取的软件包文件同样如此(`422 unreadable_artifact`)。包含 `metadata` 的请求会被拒绝。
+属性可以添加一个许可证;它无法隐藏或替代软件包文件声明的那个:当文件声明了许可证时,属性可以触犯 `denied_licenses`,但不计入 `allowed_licenses`。这适用于许可证扫描、属性变更、提升、复制和发布包;提升和复制会把所复制的每个文件的属性与目标仓库的拒绝列表进行匹配。提升对每个软件包文件和版本声明分别判定,因此某一项的允许许可证不能覆盖另一项。常见名称会归一化为 SPDX id(例如 `MIT License` → `MIT`、`Apache 2.0` → `Apache-2.0`、`gpl-3.0` → `GPL-3.0-only`);其他的按原样保留。归一化后不是 SPDX 表达式的条目(裸的 `BSD`、分类器 `BSD License`、自由文本)会列在 `unresolved_licenses` 中,并在 Web UI 里被标记:它们按原样保留,因为它们没有指明某一个许可证,所以策略只能按这段原文精确匹配它们。每个结果都带 `license_source`(`artifact`,或许可证只来自属性时的 `client_declared`)。元数据过大或有歧义的软件包文件会让扫描返回 `422 unsafe_artifact`;有阻止型策略时,无法读取的软件包文件同样如此(`422 unreadable_artifact`)。包含 `metadata` 的请求会被拒绝。
 
 | 端点 | |
 |---|---|
@@ -478,4 +479,4 @@ HTTP/1.1 403 Forbidden
 | Go | 该版本的 `.zip`、`.mod` 和 `.info` |
 | Maven、npm、raw | 还包括文件路径,例如 `com/acme/lib/1.0/lib-1.0.jar`、`name@version` 或 `name/-/<tarball>`,或 raw 的文件路径 |
 
-对 Docker,blob 的 `GET` 和 `HEAD`、跨仓库挂载和晋级都会被阻止。与其他镜像共享的层在被隔离的镜像持有它期间对两者都被阻止。
+对 Docker,blob 的 `GET` 和 `HEAD`、跨仓库挂载和晋级都会被阻止。与其他镜像共享的层在被隔离的镜像持有它期间对两者都被阻止。Docker 代理仓库以同样的方式阻止拉取该 manifest 及其 blob,被隔离的镜像索引所列出的镜像也一并阻止。为找出它们,代理会从上游获取尚未缓存的 manifest;上游没有或无法及时提供的 manifest 在能够读取之前不会阻止其他内容,并会记录一条警告。需要超过 256 次此类获取的拉取会返回 `500`,直到后续请求把它们全部读取完毕。

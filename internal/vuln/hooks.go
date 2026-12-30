@@ -143,7 +143,24 @@ func distroPURL(p Package) (PURLParts, error) {
 	}, nil
 }
 
-func debPURL(p Package) (PURLParts, error) { return distroPURL(p) }
+// debPURL names the source package, when it differs, as upstream, with its
+// version when that differs too ("openssl@3.0.11-1").
+func debPURL(p Package) (PURLParts, error) {
+	parts, err := distroPURL(p)
+	if err != nil {
+		return PURLParts{}, err
+	}
+
+	if source, version := p.sourcePackage(); source != p.Name || version != p.Version {
+		if version != p.Version {
+			source += "@" + version
+		}
+
+		parts.Qualifiers += "&upstream=" + repotype.PURLEscape(source)
+	}
+
+	return parts, nil
+}
 
 func rpmPURL(p Package) (PURLParts, error) {
 	parts, err := distroPURL(p)
@@ -176,7 +193,7 @@ func apkPURL(p Package) (PURLParts, error) {
 		Version:    p.Version,
 		Qualifiers: "?distro=" + repotype.PURLEscape(p.Distro),
 	}
-	if source := alpineSource(p); source != p.Name {
+	if source, _ := p.sourcePackage(); source != p.Name {
 		parts.Qualifiers += "&upstream=" + repotype.PURLEscape(source)
 	}
 

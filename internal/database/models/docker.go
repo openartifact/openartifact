@@ -102,6 +102,8 @@ type DockerGCManifest struct {
 	Tagged bool
 	// Young: pushed or re-pushed within the grace period.
 	Young bool
+	// Quarantined: a scan or license result holds the manifest or a child of it.
+	Quarantined bool
 	// Children are the digests of the manifests an index references.
 	Children []string
 	// DependentOf are the subject digests of the live dependent tags (cosign
@@ -127,6 +129,9 @@ type DockerTag struct {
 	ManifestDigest string    `db:"manifest_digest"`
 	CreatedAt      time.Time `db:"created_at"`
 	UpdatedAt      time.Time `db:"updated_at"`
+	// KeepExisting makes the store refuse, with database.ErrDuplicate, to
+	// move a live tag to another digest.
+	KeepExisting bool `db:"-"`
 }
 
 // DockerCatalogEntry is one name of the registry catalog: an image of a docker

@@ -275,10 +275,31 @@ func TestVulnScan_DebRPMDistro(t *testing.T) {
 			wantPkg: vuln.Package{Name: "openssl", Version: "1:3.0.7-24.el9", Ecosystem: "rpm", Distro: "rhel-9"},
 		},
 		{
-			name:        "osv alone never needs a distribution",
-			body:        scanBody(distroDebID, "openssl", "3.0.11-1", "deb", `["osv"]`),
+			name: "deb takes its source package from the stored file, for osv too",
+			mutate: func(db *distroScanDB) {
+				db.debPackages[distroDebID].Name, db.debPackages[distroDebID].Source = "libssl3", "openssl"
+			},
+			body:        scanBody(distroDebID, "libssl3", "3.0.11-1", "deb", `["osv"]`),
 			wantScanner: "osv", wantRan: []string{"osv"},
-			wantPkg: vuln.Package{Name: "openssl", Version: "3.0.11-1", Ecosystem: "deb"},
+			wantPkg:     vuln.Package{Name: "libssl3", Version: "3.0.11-1", Ecosystem: "deb", Distro: "debian-12", Source: "openssl"},
+			wantLookups: []string{"deb package", "deb distributions"},
+		},
+		{
+			name: "deb whose source package has a version of its own",
+			mutate: func(db *distroScanDB) {
+				db.debPackages[distroDebID].Name, db.debPackages[distroDebID].Source = "libdevmapper1", "lvm2 (2.03.16-2)"
+			},
+			body:        scanBody(distroDebID, "libdevmapper1", "3.0.11-1", "deb", `["grype"]`),
+			wantScanner: "grype", wantRan: []string{"grype"},
+			wantPkg: vuln.Package{Name: "libdevmapper1", Version: "3.0.11-1", Ecosystem: "deb", Distro: "debian-12",
+				Source: "lvm2", SourceVersion: "2.03.16-2"},
+			wantLookups: []string{"deb package", "deb distributions"},
+		},
+		{
+			name:        "osv alone never needs the distribution of an rpm",
+			body:        scanBody(distroRPMID, "openssl", "3.0.7", "rpm", `["osv"]`),
+			wantScanner: "osv", wantRan: []string{"osv"},
+			wantPkg: vuln.Package{Name: "openssl", Version: "3.0.7", Ecosystem: "rpm"},
 		},
 		{
 			name:        "other ecosystems are not looked up",

@@ -112,10 +112,7 @@ func (h *Handler) serveApk(
 		return
 	}
 
-	ids := make([]string, len(readable))
-	for i, m := range readable {
-		ids[i] = m.ID
-	}
+	ids := indexMemberIDs(r, readable)
 
 	scope, ok, err := h.metadata.Scope(r.Context(), grp.ID, ids)
 	if err != nil {

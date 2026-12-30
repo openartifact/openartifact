@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: e369491103be12a3026a6b24ab200971cc44322eac71604f4d5b32055ec1ccb9 -->
+<!-- English source sha256: 8bb038e832bf8d229b08cf9ba38554eb4920b444aa4c4fb0844927881bbc820e -->
 
 # Go 模块
 
@@ -167,7 +167,7 @@ go env -w GOSUMDB=sum.golang.org   # the default; the relay is chosen automatica
 |---|---|
 | 记录了该模块版本 | 哈希必须匹配;否则 `502`,不缓存 |
 | 返回 `404` 或 `410`(私有或尚未记录的模块) | 只做结构检查 |
-| 不可达或报错 | 拒绝(`502`),不缓存;已缓存的副本继续提供 |
+| 不可达或报错 | 拒绝(`502`),不缓存;已缓存的副本继续提供,过期后最多再提供 `max_stale_seconds` |
 
 数据库由服务端进程的标准 `GOSUMDB` 环境变量选择:
 

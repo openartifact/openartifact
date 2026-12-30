@@ -45,9 +45,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 <dt class="text-muted">{{ t('projects.overview.repositories') }}</dt>
                 <dd class="tabular-nums text-foreground" data-testid="fact-repositories">{{ project.repository_count ?? repoTotal }}</dd>
                 <dt class="text-muted">{{ t('projects.overview.members') }}</dt>
-                <dd class="tabular-nums text-foreground" data-testid="fact-members">{{ members.length }}</dd>
+                <dd class="tabular-nums text-foreground" data-testid="fact-members">{{ accessError ? '—' : members.length }}</dd>
                 <dt class="text-muted">{{ t('projects.overview.groups') }}</dt>
-                <dd class="tabular-nums text-foreground">{{ groups.length }}</dd>
+                <dd class="tabular-nums text-foreground">{{ accessError ? '—' : groups.length }}</dd>
                 <dt class="text-muted">{{ t('projects.overview.created') }}</dt>
                 <dd class="text-foreground" :title="formatDateTime(project.created_at)">{{ formatDate(project.created_at) }}</dd>
               </dl>
@@ -109,7 +109,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </template>
 
       <template #panel-members>
-        <MemberTable :project="project" :members="members" :groups="groups" @changed="loadAccess" />
+        <StateBlock v-if="accessError" variant="error">
+          <template #action>
+            <AppButton variant="secondary" data-testid="access-retry" @click="loadAccess">{{ t('ui.state.retry') }}</AppButton>
+          </template>
+        </StateBlock>
+        <MemberTable v-else :project="project" :members="members" :groups="groups" @changed="loadAccess" />
       </template>
 
       <template #panel-activity>
@@ -154,6 +159,7 @@ import type { Repository } from '../api/repositories'
 import type { TabDef } from '../composables/useUrlTab'
 import { asyncTab } from '../lib/asyncTab'
 import { formatDate, formatDateTime, timeAgo } from '../lib/datetime'
+import { latestOnly } from '../lib/latest'
 import { atLeast, errorStatus, visibleProjectTabs, type ProjectTab } from '../lib/projectAccess'
 import { useSessionStore } from '../stores/session'
 import { t } from '../i18n'
@@ -182,6 +188,7 @@ const repoPage = ref(1)
 const reposError = ref('')
 const members = ref<ProjectMember[]>([])
 const groups = ref<ProjectGroup[]>([])
+const accessError = ref(false)
 
 // Maintainers and owners create repositories in the project (admins reach it as owner).
 const canCreateRepo = computed(() => atLeast(project.value?.my_role, 'maintainer'))
@@ -193,7 +200,7 @@ const tabs = computed<TabDef[]>(() => {
   const defs: Record<ProjectTab, TabDef> = {
     overview: { id: 'overview', label: t('projects.tab.overview') },
     repositories: { id: 'repositories', label: t('projects.tab.repositories'), count: repoTotal.value },
-    members: { id: 'members', label: t('projects.tab.members'), count: members.value.length + groups.value.length },
+    members: { id: 'members', label: t('projects.tab.members'), count: accessError.value ? undefined : members.value.length + groups.value.length },
     activity: { id: 'activity', label: t('projects.tab.activity') },
     usage: { id: 'usage', label: t('projects.tab.usage') },
     settings: { id: 'settings', label: t('projects.tab.settings') },
@@ -210,7 +217,7 @@ const repoColumns = computed<ListColumn[]>(() => [
 ])
 
 let reposGeneration = 0
-let accessGeneration = 0
+const nextAccess = latestOnly()
 
 async function loadRepos(): Promise<void> {
   const generation = ++reposGeneration
@@ -228,16 +235,18 @@ async function loadRepos(): Promise<void> {
 }
 
 async function loadAccess(): Promise<void> {
-  const generation = ++accessGeneration
+  const current = nextAccess()
   try {
     const [m, g] = await Promise.all([listProjectMembers(projectName.value), listProjectGroups(projectName.value)])
-    if (generation !== accessGeneration) return
+    if (!current()) return
     members.value = m
     groups.value = g
+    accessError.value = false
   } catch {
-    if (generation !== accessGeneration) return
+    if (!current()) return
     members.value = []
     groups.value = []
+    accessError.value = true
   }
 }
 
@@ -284,6 +293,7 @@ watch(
     repoTotal.value = 0
     members.value = []
     groups.value = []
+    accessError.value = false
     void load()
   },
   { immediate: true },

@@ -68,6 +68,10 @@ type TrashOps interface {
 	// 0: the caller then hard-deletes as before. ErrTrashNotFound means none of
 	// the rows is live in repoID.
 	TrashRows(ctx context.Context, repoID string, kind models.TrashKind, ids []string, deletedBy string) (bool, error)
+	// TrashDockerTags is TrashRows for the docker tags ids whose updated_at (as
+	// text) still is stamps[i]; it returns the ids it moved. A tag pushed again
+	// since stays.
+	TrashDockerTags(ctx context.Context, repoID string, ids, stamps []string, deletedBy string) (bool, []string, error)
 
 	// TrashRepository soft-deletes a repository (contents stay in place, hidden
 	// with it). It returns false without touching anything when retention is 0.
@@ -116,12 +120,11 @@ var _ TrashOps = (*PostgresDB)(nil)
 // SetTrashRetentionDays sets the server-wide default retention, in days, for
 // repositories whose trash_retention_days is NULL.
 func (p *TrashStore) SetTrashRetentionDays(days int) {
-	if days < 0 {
-		days = 0
-	}
-
-	p.trashDefaultDays.Store(int32(min(days, maxTrashRetentionDays)))
+	p.trashDefaultDays.Store(ClampTrashRetentionDays(days))
 }
+
+// ClampTrashRetentionDays returns the retention applied for a configured one.
+func ClampTrashRetentionDays(days int) int32 { return int32(min(max(days, 0), maxTrashRetentionDays)) }
 
 // maxTrashRetentionDays caps retention so interval arithmetic cannot overflow.
 const maxTrashRetentionDays = 36500
@@ -525,6 +528,12 @@ func (p *TrashStore) RestoreTrash(ctx context.Context, kind models.TrashKind, id
 
 	defer func() { _ = tx.Rollback() }()
 
+	if kind == models.TrashKindDockerManifest {
+		if err := lockTrashedManifestRepo(ctx, tx, id); err != nil {
+			return nil, err
+		}
+	}
+
 	item, err := p.getTrashItem(ctx, tx, kind, id, lookupLock)
 	if err != nil {
 		return nil, err
@@ -686,6 +695,31 @@ func (p *TrashStore) purgeRepository(ctx context.Context, id string, mode trashL
 		args = append(args, p.trashDefault())
 	}
 
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin purge repository: %w", err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	var locked bool
+
+	err = tx.QueryRowContext(ctx,
+		`SELECT true FROM repositories WHERE id = $1::uuid AND deleted_at IS NOT NULL`+expired+` FOR UPDATE`,
+		args...).Scan(&locked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrTrashNotFound
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("lock repository to purge: %w", err)
+	}
+
+	dropped, err := dropQuayState(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+
 	// One statement: every sub-statement sees the same snapshot, so the
 	// repository's generated-metadata blobs are read before the cascade removes
 	// their repository_metadata rows. Those blobs have no blobs row and would
@@ -696,7 +730,7 @@ func (p *TrashStore) purgeRepository(ctx context.Context, id string, mode trashL
 		sizes   string
 	)
 
-	if err := p.db.QueryRowContext(ctx,
+	if err := tx.QueryRowContext(ctx,
 		`WITH del AS (DELETE FROM repositories WHERE id = $1::uuid AND deleted_at IS NOT NULL`+expired+` RETURNING id),
 		      m AS (SELECT blob_sha256, max(blob_size) AS blob_size FROM repository_metadata
 		             WHERE repository_id = $1::uuid GROUP BY blob_sha256 ORDER BY blob_sha256)
@@ -709,6 +743,16 @@ func (p *TrashStore) purgeRepository(ctx context.Context, id string, mode trashL
 
 	if deleted == 0 {
 		return nil, ErrTrashNotFound
+	}
+
+	if dropped {
+		if err := revokeExcessProjectTokens(ctx, tx, ""); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit purge repository: %w", err)
 	}
 
 	out := &models.TrashPurgeResult{

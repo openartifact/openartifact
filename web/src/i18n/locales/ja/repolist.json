@@ -170,7 +170,6 @@
   "rl.settings.editQuota": "クォータを編集",
   "rl.settings.hideQuota": "クォータエディターを閉じる",
   "rl.settings.danger": "危険な操作",
-  "rl.settings.deleteHint": "リポジトリを削除すると、そのパッケージも削除されます。この操作は元に戻せません。",
   "rl.settings.delete": "リポジトリを削除",
   "rl.federation.off": "フェデレーションはオフです。このリポジトリは他のインスタンスと共有されていません。",
   "rl.federation.setup": "フェデレーションを設定",

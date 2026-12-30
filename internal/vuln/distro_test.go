@@ -5,7 +5,11 @@
 package vuln
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -170,6 +174,100 @@ func TestScannersFor(t *testing.T) {
 
 			if !slices.Equal(requested, tt.requested) {
 				t.Errorf("ScannersFor modified its input: %v, was %v", requested, tt.requested)
+			}
+		})
+	}
+}
+
+// Debian advisories name the source package: OSV is asked for it, grype takes
+// it from "upstream" and trivy from the SrcName and SrcVersion properties.
+func TestDebScannerInputs(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name            string
+		pkg             Package
+		osvName, osvVer string
+		purl            string
+	}{
+		{
+			"own source", Package{Name: "openssl", Version: "3.0.11-1", Ecosystem: "deb", Distro: "debian-12"},
+			"openssl", "3.0.11-1", "pkg:deb/debian/openssl@3.0.11-1?distro=debian-12",
+		},
+		{
+			"source of the same version",
+			Package{Name: "libssl3", Version: "3.0.11-1", Ecosystem: "deb", Distro: "debian-12", Source: "openssl"},
+			"openssl", "3.0.11-1", "pkg:deb/debian/libssl3@3.0.11-1?distro=debian-12&upstream=openssl",
+		},
+		{
+			"source with a version of its own",
+			Package{Name: "libdevmapper1", Version: "2:1.02.185-2", Ecosystem: "deb", Distro: "debian-12",
+				Source: "lvm2", SourceVersion: "2.03.16-2"},
+			"lvm2", "2.03.16-2", "pkg:deb/debian/libdevmapper1@2%3A1.02.185-2?distro=debian-12&upstream=lvm2%402.03.16-2",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if purl, err := buildPURL(tc.pkg); err != nil || purl != tc.purl {
+				t.Errorf("purl = %q, %v; want %q", purl, err, tc.purl)
+			}
+
+			if back, ok := PackageFromPURL(tc.purl); !ok || back != tc.pkg {
+				t.Errorf("PackageFromPURL = %+v, %v; want %+v", back, ok, tc.pkg)
+			}
+
+			data, err := buildTrivySBOM(tc.pkg)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			for _, want := range []string{
+				`{"name":"aquasecurity:trivy:SrcName","value":"` + tc.osvName + `"}`,
+				`{"name":"aquasecurity:trivy:SrcVersion","value":"` + tc.osvVer + `"}`,
+			} {
+				if !strings.Contains(string(data), want) {
+					t.Errorf("trivy SBOM lacks %s:\n%s", want, data)
+				}
+			}
+
+			var got osvQueryRequest
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_ = json.NewDecoder(r.Body).Decode(&got)
+				_, _ = w.Write([]byte(`{}`))
+			}))
+			defer srv.Close()
+
+			if _, err := scannerFor(t, srv).Scan(t.Context(), tc.pkg); err != nil {
+				t.Fatal(err)
+			}
+
+			if got.Package.Name != tc.osvName || got.Version != tc.osvVer || got.Package.Ecosystem != "Debian" {
+				t.Errorf("osv query = %+v, want %s@%s", got, tc.osvName, tc.osvVer)
+			}
+		})
+	}
+}
+
+func TestWithDebSource(t *testing.T) {
+	t.Parallel()
+
+	for field, want := range map[string]Package{
+		"":                      {},
+		"openssl":               {Source: "openssl"},
+		"openssl (3.0.11-1)":    {Source: "openssl"},
+		"lvm2 (2.03.16-2)":      {Source: "lvm2", SourceVersion: "2.03.16-2"},
+		"lvm2(2.03.16-2)":       {Source: "lvm2", SourceVersion: "2.03.16-2"},
+		"libssl3 (1:3.0.11-1) ": {SourceVersion: "1:3.0.11-1"},
+	} {
+		want.Name, want.Version = "libssl3", "3.0.11-1"
+
+		t.Run(field, func(t *testing.T) {
+			t.Parallel()
+
+			if got := (Package{Name: "libssl3", Version: "3.0.11-1"}).WithDebSource(field); got != want {
+				t.Errorf("WithDebSource(%q) = %+v, want %+v", field, got, want)
 			}
 		})
 	}

@@ -18,6 +18,14 @@ This is the last resort, not a replacement for [backups](backup.md): users, perm
 4. **A reconcile backfills.** When the journal is first enabled (and then once per `reconcileInterval`) a keyset-paged scan marks rows that have no sidecar and tracking rows whose row no longer exists. It pauses while the backlog is large, so upgrading a big installation spreads the backfill over time instead of flooding storage.
 5. **`openartifact rebuild` reads them back.** It lists the blob store, picks the objects whose metadata marks them as sidecars, validates each (size limit, sha256 equals blob id, known table, key matches the row), keeps the newest per row, inserts the rows in foreign-key order, verifies that the blob bytes each row references exist, then recomputes storage usage and regenerates format metadata.
 
+### Signatures
+
+With `OPENARTIFACT_SECRET_KEY` set, every sidecar written is signed with a key derived from it. Keep that key with your backups: the rebuild needs it to recognise sidecars whose storage metadata was lost.
+
+Without a valid signature, `--deep` cannot tell a sidecar from a file somebody uploaded, so it skips the object, lists it as unverified and exits with status `2`. This applies to sidecars written without a secret key, with a different key, or by a release without signatures. Objects whose metadata still marks them as sidecars are restored as before.
+
+A sidecar is signed when it is next written. To sign all existing ones, start the server once with `recovery.journal.enabled: false` and then again with `true`: the resulting resync rewrites every unsigned sidecar.
+
 Sidecars go through the same blob store stack as every other blob, so they are tiered and replicated with everything else.
 
 ## Configuration
@@ -100,7 +108,8 @@ The rebuild is **merge-only and idempotent**: it never updates or deletes an exi
 | `--config <file>` | YAML config (default `$OPENARTIFACT_CONFIG`); env overrides apply as for the server |
 | `--dry-run` | Classify and report only |
 | `--concurrency N` | Parallel storage reads (default 8) |
-| `--deep` | Also read the first bytes of objects whose backend metadata lost the sidecar marker (for example after a copy with a tool that drops user metadata). Costs one ranged read per unmarked object |
+| `--deep` | Also read the first bytes of objects whose backend metadata lost the sidecar marker (for example after a copy with a tool that drops user metadata). Costs one ranged read per unmarked object. Only [signed](#signatures) objects are restored |
+| `--accept-unsigned` | With `--deep`, also restore unmarked sidecars without a valid signature. Anyone who can upload a file can write such an object, so use it only if no untrusted user had write access, and check a dry run first. A trusted sidecar of the same row still wins, and unverified objects are never pruned |
 | `--prune-superseded` | Delete older sidecars of a row that has a newer one. Never in a dry run |
 | `--report <file>` | Write the JSON report to a file |
 | `--json` | Print the JSON report on stdout (logs and the text summary go to stderr) |
@@ -113,7 +122,7 @@ The report lists objects scanned, valid / invalid / unsupported / superseded sid
 |---|---|
 | `0` | Everything found was restored |
 | `1` | Failures: invalid sidecars, rows the database rejected, or the run itself failed |
-| `2` | Completed, but some rows are unrecoverable: the blob bytes a row references are missing from storage, its parent row has no sidecar, or a unique constraint collided |
+| `2` | Completed, but some rows are unrecoverable (the blob bytes a row references are missing from storage, its parent row has no sidecar, or a unique constraint collided), or `--deep` skipped unverified objects |
 
 Rows that reference missing blobs are *not* inserted; they are listed under `missing_blobs` and `unrecoverable`.
 

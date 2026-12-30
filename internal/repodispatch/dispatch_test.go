@@ -6,6 +6,7 @@ package repodispatch
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -21,6 +22,7 @@ import (
 	"github.com/openartifact/openartifact/internal/format/nix"
 	"github.com/openartifact/openartifact/internal/middleware"
 	"github.com/openartifact/openartifact/internal/proxy"
+	"github.com/openartifact/openartifact/internal/quarantine"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
@@ -40,6 +42,12 @@ type fakeDB struct {
 	repos   map[string]*models.Repository // by name
 	links   map[string][]*models.RepositoryGroupMember
 	entries map[string]*models.ProxyCacheEntry
+	// broken is the name of a repository whose lookup fails.
+	broken string
+}
+
+func (*fakeDB) QuarantinedManifestDigests(context.Context, string) ([]quarantine.HeldManifest, error) {
+	return nil, nil
 }
 
 // IsArtifactQuarantined: nothing is quarantined in these tests.
@@ -48,6 +56,10 @@ func (d *fakeDB) IsArtifactQuarantined(context.Context, string, []string) (bool,
 }
 
 func (d *fakeDB) GetRepositoryByName(_ context.Context, name string) (*models.Repository, error) {
+	if name == d.broken {
+		return nil, errors.New("database unavailable")
+	}
+
 	return d.repos[name], nil
 }
 
@@ -98,6 +110,17 @@ type denyAuthorizer map[string]bool
 
 func (a denyAuthorizer) Evaluate(_ context.Context, _ auth.Principal, repo, _, action string) (bool, error) {
 	return action == "read" && !a[repo], nil
+}
+
+// brokenAuthorizer cannot look up the permissions of the named repositories.
+type brokenAuthorizer map[string]bool
+
+func (a brokenAuthorizer) Evaluate(_ context.Context, _ auth.Principal, repo, _, _ string) (bool, error) {
+	if a[repo] {
+		return false, errors.New("permissions unavailable")
+	}
+
+	return true, nil
 }
 
 type env struct {
@@ -296,3 +319,26 @@ func TestGroupWithoutPrincipalFailsClosed(t *testing.T) {
 		t.Errorf("status = %d, want 404", w.Code)
 	}
 }
+
+func TestGroupUnknownMemberAccessIs503(t *testing.T) {
+	e := newEnv(t, brokenAuthorizer{"private": true})
+
+	if w := e.do(http.MethodGet, "/repos/raw/all/shared.txt"); w.Code != http.StatusServiceUnavailable {
+		t.Errorf("file = %d %q, want 503", w.Code, w.Body.String())
+	}
+
+	d := newDockerEnv(t, brokenAuthorizer{"dhost": true})
+
+	for _, p := range []string{"/v2/dgrp/team/app/manifests/1", "/v2/dgrp/team/app/tags/list"} {
+		if w := d.do(http.MethodGet, p); w.Code != http.StatusServiceUnavailable {
+			t.Errorf("%s = %d %q, want 503", p, w.Code, w.Body.String())
+		}
+	}
+}
+
+// The fake's hosted members store no packages; goDB answers for Go modules.
+func (d *fakeDB) HostedNamesHeld(context.Context, []string, []string) ([]models.HeldName, error) {
+	return nil, nil
+}
+
+func (d *fakeDB) ListRubyGems(context.Context, string) ([]*models.RubyGem, error) { return nil, nil }

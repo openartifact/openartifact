@@ -171,6 +171,60 @@ func (h *HTTPHandler) serveArtifactBlob(
 	h.DB.CountFileDownload(art.ID)
 }
 
+func checksumSuffixes() []string { return []string{".md5", ".sha1", ".sha256", ".sha512"} }
+
+// storedPath returns the path the file of the request is stored under: the
+// decoded path of the URL. Up to 0.33 a path the client escaped in another way
+// than Go does ("%2B" for "+") was stored as sent; a file that exists only
+// under such a path keeps being served there.
+func (h *HTTPHandler) storedPath(r *http.Request, repoID string) (string, error) {
+	artPath, sent := urlparams.Decoded(r)["*"], urlparams.Vars(r)["*"]
+	if artPath == sent {
+		return artPath, nil
+	}
+
+	for _, p := range []string{artPath, sent} {
+		found, err := h.exists(r.Context(), repoID, p)
+		if err != nil {
+			return artPath, err
+		}
+
+		if found {
+			return p, nil
+		}
+	}
+
+	return artPath, nil
+}
+
+// exists reports whether the repository serves artPath, or the file artPath is
+// the checksum of.
+func (h *HTTPHandler) exists(ctx context.Context, repoID, artPath string) (bool, error) {
+	for _, suffix := range checksumSuffixes() {
+		artPath = strings.TrimSuffix(artPath, suffix)
+	}
+
+	if filepath.Base(artPath) == "maven-metadata.xml" {
+		meta, err := h.DB.GetRepoMetadataByPath(ctx, repoID, artPath)
+		if err != nil {
+			return false, fmt.Errorf("get repository metadata: %w", err)
+		}
+
+		return meta != nil, nil
+	}
+
+	art, err := h.DB.GetMavenArtifactByPath(ctx, repoID, artPath)
+	if err != nil {
+		return false, fmt.Errorf("get maven artifact: %w", err)
+	}
+
+	if art == nil {
+		art, err = h.latestSnapshotFile(ctx, repoID, artPath)
+	}
+
+	return art != nil, err
+}
+
 //nolint:gocyclo,cyclop // protocol handler: branching mirrors spec state machine
 func (h *HTTPHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 	vars := urlparams.Vars(r)
@@ -190,10 +244,16 @@ func (h *HTTPHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	repoID := repo.ID
-	artPath := chi.URLParam(r, "*")
 
-	checksumSuffixes := []string{".md5", ".sha1", ".sha256", ".sha512"}
-	for _, suffix := range checksumSuffixes {
+	artPath, err := h.storedPath(r, repoID)
+	if err != nil {
+		h.Log.Errorw("failed to query artifact", "path", artPath, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return
+	}
+
+	for _, suffix := range checksumSuffixes() {
 		if before, ok := strings.CutSuffix(artPath, suffix); ok { //nolint:nestif // Maven path suffix matching requires nested checks
 			underlyingPath := before
 			underlyingFilename := filepath.Base(underlyingPath)

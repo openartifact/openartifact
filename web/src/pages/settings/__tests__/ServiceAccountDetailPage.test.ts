@@ -96,6 +96,16 @@ describe('ServiceAccountDetailPage', () => {
     w.unmount()
   })
 
+  it('keeps a description that is being edited when the account is disabled', async () => {
+    const w = await mountPage()
+    const field = w.find('#sa-detail-description')
+    await field.setValue('Publishes rel')
+    await w.find('[data-testid=account-toggle]').trigger('click')
+    await flushPromises()
+    expect((field.element as HTMLInputElement).value).toBe('Publishes rel')
+    w.unmount()
+  })
+
   it('deletes only after confirming, then returns to the list', async () => {
     const w = await mountPage()
     await w.find('[data-testid=account-delete]').trigger('click')

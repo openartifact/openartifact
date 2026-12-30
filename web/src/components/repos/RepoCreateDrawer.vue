@@ -34,7 +34,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <div>
         <h3 class="text-sm font-semibold text-foreground">{{ t('rl.create.defaults') }}</h3>
         <p class="mb-2 text-xs text-muted">{{ t('rl.create.defaultsHint') }}</p>
-        <RepoDefaultsRows v-model="form" mode="create" :is-admin="session.isAdmin" :policy="policy" :candidates="candidates" :hosted="hostedNames" @project="selectedProject = $event" />
+        <RepoDefaultsRows v-model="form" mode="create" :is-admin="session.isAdmin" :policy="policy" :candidates="candidates" :hosted="hostedNames" :catalog-ready="!catalogLoading && !catalogError" :catalog-error="catalogError" @retry-catalog="reloadCatalog" @project="selectedProject = $event" />
       </div>
 
       <p v-if="failure" role="alert" class="text-sm text-danger">{{ failure }}</p>
@@ -50,6 +50,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </template>
 
 <script setup lang="ts">
+import { useLoadable } from '../../composables/useLoadable'
 import { computed, ref, watch } from 'vue'
 import AppButton from '../AppButton.vue'
 import FormField from '../FormField.vue'
@@ -81,7 +82,13 @@ const toasts = useToastStore()
 const form = ref(emptyRepoForm({ project: props.project ?? '' }))
 const submitting = ref(false)
 const failure = ref('')
-const existing = ref<{ name: string; format: string; repo_type?: string }[]>([])
+// The repositories a new group can take as members, loaded each time the drawer opens.
+const {
+  data: existing,
+  loading: catalogLoading,
+  error: catalogError,
+  reload: reloadCatalog,
+} = useLoadable<{ name: string; format: string; repo_type?: string }[]>(async () => (props.open ? listAllRepositories() : []), [])
 const selectedProject = ref<Project | null>(null)
 
 // The project policy narrows what a non-admin can choose; admins bypass it.
@@ -95,18 +102,20 @@ const candidates = computed(() =>
 const hostedNames = computed(() => existing.value.filter((r) => r.format === form.value.format && r.repo_type === 'hosted').map((r) => r.name))
 const valid = computed(() => formValid(form.value, prefix.value, upstreamUrlRequired(form.value.format)))
 
+watch(
+  () => props.open,
+  (open) => {
+    if (open) void reloadCatalog()
+  },
+)
+
 // A fresh form every time the drawer opens.
 watch(
   () => props.open,
-  async (open) => {
+  (open) => {
     if (!open) return
     form.value = emptyRepoForm({ project: props.project ?? '' })
     failure.value = ''
-    try {
-      existing.value = await listAllRepositories()
-    } catch {
-      existing.value = []
-    }
   },
   { immediate: true },
 )

@@ -56,6 +56,7 @@ type rebuildFlags struct {
 	concurrency     int
 	dryRun          bool
 	deep            bool
+	acceptUnsigned  bool
 	pruneSuperseded bool
 	json            bool
 }
@@ -69,6 +70,8 @@ func parseRebuildFlags(args []string) (*rebuildFlags, error) {
 	fs.IntVar(&f.concurrency, "concurrency", 8, "parallel storage reads")
 	fs.BoolVar(&f.dryRun, "dry-run", false, "list what would be restored; write nothing")
 	fs.BoolVar(&f.deep, "deep", false, "also scan the first bytes of blobs whose backend metadata lost the sidecar marker")
+	fs.BoolVar(&f.acceptUnsigned, "accept-unsigned", false,
+		"with --deep, also restore unmarked sidecars that are not signed (anyone who can upload a file can write one)")
 	fs.BoolVar(&f.pruneSuperseded, "prune-superseded", false, "delete older sidecars of rows that have a newer one")
 	fs.BoolVar(&f.json, "json", false, "print the report as JSON on stdout (logs go to stderr)")
 
@@ -201,7 +204,7 @@ func executeRebuild(ctx context.Context, cfg *config.Config, f *rebuildFlags, lo
 	}
 
 	rb := recovery.NewRebuilder(db.GetDB(), store, log, recovery.RebuildOptions{
-		DryRun: f.dryRun, Deep: f.deep, PruneSuperseded: f.pruneSuperseded, Concurrency: f.concurrency,
+		DryRun: f.dryRun, Deep: f.deep, AcceptUnsigned: f.acceptUnsigned, PruneSuperseded: f.pruneSuperseded, Concurrency: f.concurrency,
 	}, hooks)
 
 	return rb.Run(ctx) //nolint:wrapcheck // reported as is
@@ -420,6 +423,14 @@ func printSummary(w io.Writer, rep *recovery.Report) {
 
 	for _, it := range rep.Invalid {
 		_, _ = fmt.Fprintf(w, "INVALID SIDECAR %s: %s\n", it.Blob, it.Reason)
+	}
+
+	if rep.SidecarsUnverified > 0 {
+		_, _ = fmt.Fprintf(w, "unverified sidecars skipped: %d\n", rep.SidecarsUnverified)
+	}
+
+	for _, it := range rep.Unverified {
+		_, _ = fmt.Fprintf(w, "UNVERIFIED SIDECAR %s: %s\n", it.Blob, it.Reason)
 	}
 
 	_, _ = fmt.Fprintf(w, "post steps: %v; exit status %d\n", rep.PostSteps, rep.ExitCode())

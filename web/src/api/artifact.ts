@@ -4,6 +4,8 @@
 
 import { ApiError, request } from './client'
 import type { ActivityEntry, PackageDependent, PackageDependents, PackageDetail as GeneratedPackageDetail, RepoSecuritySummary } from './generated/types.gen'
+import { paced } from '../lib/paced'
+import { deletePackage } from './repositories'
 import { listLicenseScans, listSecretScans, listVulnScans, setLicenseQuarantine, setSecretQuarantine, setVulnQuarantine } from './security'
 
 // Reads behind the artifact page that the package listing cannot give: the
@@ -97,6 +99,25 @@ export async function listArtifactActivity(
   const res = await request<RawActivityPage>(`${repoBase(repo)}/activity?${qs}`)
   const hasMore = res.has_more === true && !!res.next_cursor
   return { entries: res.data ?? [], hasMore, nextCursor: hasMore ? (res.next_cursor ?? null) : null }
+}
+
+/** Outcome of {@link deleteVersionFiles}; `error` is the first failure. */
+export interface DeleteOutcome {
+  failed: number
+  error?: unknown
+}
+
+/**
+ * Deletes the files of a version, a few at a time. Every file is attempted even
+ * when another fails, and one that is already gone counts as deleted, so a
+ * delete that failed halfway can be repeated.
+ */
+export async function deleteVersionFiles(repo: string, fileIds: readonly string[]): Promise<DeleteOutcome> {
+  const results = await Promise.allSettled(fileIds.map((id) => paced(() => deletePackage(repo, id))))
+  const failures = results
+    .flatMap((r) => (r.status === 'rejected' ? [r.reason as unknown] : []))
+    .filter((e) => !(e instanceof ApiError && e.status === 404))
+  return { failed: failures.length, error: failures[0] }
 }
 
 /** A scan result a quarantine action changed, with the `updated_at` its decision got. */

@@ -179,7 +179,7 @@ func TestOCIGroup_HeadTagsListAsksMembersWithGet(t *testing.T) {
 	var methods []string
 
 	be := Backend{
-		Authorize: func(*http.Request, *models.Repository, string) bool { return true },
+		Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
 		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, _ string) {
 			methods = append(methods, m.Name+" "+r.Method)
 

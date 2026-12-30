@@ -116,8 +116,9 @@ type Store interface {
 	// ApplyOSVAdvisories stores the new and modified advisories and returns
 	// the packages whose advisories changed.
 	ApplyOSVAdvisories(ctx context.Context, advisories []models.OSVAdvisory) ([]models.OSVPackageKey, error)
-	// ListOSVAdvisoryIDs returns the ids of the advisories stored for an ecosystem.
-	ListOSVAdvisoryIDs(ctx context.Context, ecosystem string) ([]string, error)
+	// ListOSVAdvisoryModified returns, by id, the modified time of the
+	// advisories stored for an ecosystem.
+	ListOSVAdvisoryModified(ctx context.Context, ecosystem string) (map[string]time.Time, error)
 	// RemoveOSVAdvisories drops the given advisories from an ecosystem and
 	// returns the packages that lost one.
 	RemoveOSVAdvisories(ctx context.Context, ecosystem string, ids []string) ([]models.OSVPackageKey, error)
@@ -196,7 +197,8 @@ type Result struct {
 	NotModified bool
 	// Baseline is set for the first import of the ecosystem.
 	Baseline bool
-	// Records counts the records applied or checked against the stored copy.
+	// Records counts the records that were new or newer than the stored copy and
+	// were handed to the store.
 	Records int
 	// Skipped counts malformed records.
 	Skipped int
@@ -215,10 +217,13 @@ func (i *Importer) ArchiveURL(ecosystem string) string {
 }
 
 // Import downloads the export of ecosystem when it changed and applies the
-// records modified since the high-water mark of st. It updates st (validators,
-// high-water mark, timestamps, error) but does not save it: the caller saves
-// it once the result is accepted. A failure leaves the high-water mark where it
-// was, so the next run retries the same records.
+// records that are not stored for it or are newer than the stored copy. It
+// updates st (validators, high-water mark, timestamps, error) but does not save
+// it: the caller saves it once the result is accepted.
+//
+// The high-water mark does not select records: the source publishes them some
+// time after their modified time and not in that order, so a record can first
+// appear after newer ones were imported.
 func (i *Importer) Import(ctx context.Context, ecosystem string, st *models.OSVMirrorState) (*Result, error) {
 	start := time.Now()
 	res := &Result{Ecosystem: ecosystem, Baseline: st.HighWater == nil, Touched: map[models.OSVPackageKey]struct{}{}}
@@ -248,10 +253,10 @@ func (i *Importer) Import(ctx context.Context, ecosystem string, st *models.OSVM
 
 	// The archive lists every advisory of the ecosystem, so one that is stored
 	// and not listed any more was deleted at the source. Every record read
-	// below takes its id off this set; what is left is removed at the end.
-	stale, err := i.storedIDs(ctx, ecosystem)
+	// below takes its id off this map; what is left is removed at the end.
+	stale, err := i.store.ListOSVAdvisoryModified(ctx, ecosystem)
 	if err != nil {
-		return res, err
+		return res, fmt.Errorf("list stored osv advisories: %w", err)
 	}
 
 	highWater, listed, err := i.applyArchive(ctx, file.Name(), st.HighWater, res, stale)
@@ -369,24 +374,9 @@ func googHashes(h http.Header) map[string]string {
 	return out
 }
 
-// storedIDs returns the ids of the advisories stored for an ecosystem as a set.
-func (i *Importer) storedIDs(ctx context.Context, ecosystem string) (map[string]struct{}, error) {
-	ids, err := i.store.ListOSVAdvisoryIDs(ctx, ecosystem)
-	if err != nil {
-		return nil, fmt.Errorf("list stored osv advisories: %w", err)
-	}
-
-	set := make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		set[id] = struct{}{}
-	}
-
-	return set, nil
-}
-
 // removeStale drops the advisories left in stale, in batches, and queues the
 // packages that lost one for a re-match.
-func (i *Importer) removeStale(ctx context.Context, ecosystem string, stale map[string]struct{}, res *Result) error {
+func (i *Importer) removeStale(ctx context.Context, ecosystem string, stale map[string]time.Time, res *Result) error {
 	for batch := range slices.Chunk(slices.Sorted(maps.Keys(stale)), batchSize) {
 		keys, err := i.store.RemoveOSVAdvisories(ctx, ecosystem, batch)
 		if err != nil {
@@ -403,12 +393,12 @@ func (i *Importer) removeStale(ctx context.Context, ecosystem string, stale map[
 	return nil
 }
 
-// applyArchive reads the records of the archive modified at or after since and
-// stores them in batches. It takes the id of every record it meets, parsed or
-// not, off stale, and returns the new high-water mark and the number of
-// records that parsed.
+// applyArchive reads the records of the archive and stores, in batches, those
+// that are not in stale or are newer than the copy stale records. It takes the
+// id of every record it meets, parsed or not, off stale, and returns the new
+// high-water mark (at least since) and the number of records that parsed.
 func (i *Importer) applyArchive(
-	ctx context.Context, archive string, since *time.Time, res *Result, stale map[string]struct{},
+	ctx context.Context, archive string, since *time.Time, res *Result, stale map[string]time.Time,
 ) (*time.Time, int, error) {
 	zr, err := zip.OpenReader(archive)
 	if err != nil {
@@ -472,18 +462,19 @@ func (i *Importer) applyArchive(
 
 		read++
 
+		stored, ok := stale[adv.ID]
 		delete(stale, adv.ID)
-
-		if since != nil && adv.Modified.Before(*since) {
-			continue
-		}
-
-		res.Records++
 
 		if highWater == nil || adv.Modified.After(*highWater) {
 			m := adv.Modified
 			highWater = &m
 		}
+
+		if ok && !adv.Modified.After(stored) {
+			continue
+		}
+
+		res.Records++
 
 		if batch = append(batch, *adv); len(batch) >= batchSize {
 			if err := flush(); err != nil {

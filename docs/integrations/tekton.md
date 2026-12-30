@@ -28,11 +28,11 @@ The tasks run StepActions through `ref: {name: ...}`, so install the two StepAct
 | Name | Kind | Does |
 |---|---|---|
 | `oa-exchange-token` | StepAction | Exchanges the projected service account token for a short-lived OpenArtifact token and writes a docker `config.json` |
-| `oa-upload` | StepAction | `oa upload` for deb, ivy, maven, raw, rpm and sbt repositories |
-| `oa-publish` | Task | Uploads files from a Trusted Artifact, or copies Snapshot images into a docker repository |
+| `oa-upload` | StepAction | `oa upload` for deb, ivy, maven, raw, rpm and sbt repositories; the step fails when an upload fails |
+| `oa-publish` | Task | Uploads files from a Trusted Artifact, or copies Snapshot images into a docker repository; it fails when a component of the Snapshot has no `containerImage` |
 | `oa-bundle-promote` | Task | `oa bundle create`, `add --digest`, `seal` and `oa promote --stage`; `MODE` splits sealing from promoting |
-| `oa-gate` | Task | `oa gate` for a Snapshot or digests; emits `TEST_OUTPUT`, `SCAN_OUTPUT` and `GATE_RESULT` |
-| `oa-sbom-fetch` | Task | Downloads the SBOM and attestations of an image |
+| `oa-gate` | Task | `oa gate` for a Snapshot or digests; emits `TEST_OUTPUT`, `SCAN_OUTPUT` and `GATE_RESULT`, which is `ERROR` when the Snapshot cannot be read or a component has no digest |
+| `oa-sbom-fetch` | Task | Downloads the SBOM and attestations of an image; it fails when the image cannot be read |
 | `oa-report-check` | Task | Reports a Conforma or test result on a bundle with `oa bundle check report` |
 | `oa-release` | Pipeline | Publish, gate, seal, report the gate, promote |
 | `push-to-openartifact` | Pipeline | Managed release pipeline with the contract of `push-to-external-registry` |

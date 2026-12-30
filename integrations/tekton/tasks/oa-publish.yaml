@@ -149,11 +149,14 @@ spec:
         pairs=()
         [ -z "$SOURCE_IMAGE" ] || pairs+=("$SOURCE_IMAGE $TARGET_IMAGE")
         if [ -n "$SNAPSHOT_FILE" ]; then
+          # An assignment, so that a Snapshot jq cannot read fails the step.
+          refs="$(jq -r '.components[] | "\(.name) \(.containerImage // error("component \(.name) has no containerImage"))"' "$SNAPSHOT_FILE")"
           while read -r name image; do
+            [ -n "$name" ] || continue
             # skopeo cannot push to a digest reference; the registry keeps the digest, the tag is a handle.
             hex="${image##*@sha256:}"
             pairs+=("$image $TARGET_PREFIX/$name:build-${hex:0:12}")
-          done < <(jq -r '.components[] | "\(.name) \(.containerImage)"' "$SNAPSHOT_FILE")
+          done <<<"$refs"
         fi
         urls=() digests=()
         for pair in "${pairs[@]}"; do

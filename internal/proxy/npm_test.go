@@ -5,6 +5,7 @@
 package proxy
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha1"
 	"crypto/sha512"
@@ -47,6 +48,8 @@ type fakeRegistry struct {
 	omitSRI     bool              // advertise dist.shasum only
 	noDigest    bool              // advertise neither
 	down        atomic.Bool       // answer every request with 503
+	dropLib     atomic.Bool       // the packument of lib lists only 2.0.0
+	libRelease  string            // version lib-1.0.0.tgz is published as (default 1.0.0)
 	paths       []string          // escaped request paths seen
 	accepts     []string          // Accept headers seen on packument requests
 	auths       []string          // Authorization headers seen, per request
@@ -104,7 +107,13 @@ func (g *fakeRegistry) handler(w http.ResponseWriter, r *http.Request) {
 	switch r.URL.Path {
 	case "/lib":
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(w, g.packument("lib", "1.0.0", "lib-1.0.0.tgz"))
+
+		if g.dropLib.Load() {
+			_, _ = io.WriteString(w, g.packument("lib", "2.0.0", "lib-2.0.0.tgz"))
+			return
+		}
+
+		_, _ = io.WriteString(w, g.packument("lib", cmp.Or(g.libRelease, "1.0.0"), "lib-1.0.0.tgz"))
 	case "/@s/name":
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = io.WriteString(w, g.packument("@s/name", "2.0.0", "name-2.0.0.tgz"))

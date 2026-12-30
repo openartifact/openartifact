@@ -658,6 +658,9 @@ func (p *DockerStore) DeleteDockerManifest(ctx context.Context, repoID, image, d
 
 // Docker tag methods
 
+// UpsertDockerTag creates the tag or moves it to tag.ManifestDigest. With
+// tag.KeepExisting a live tag on another digest is left alone and the write is
+// ErrDuplicate.
 func (p *DockerStore) UpsertDockerTag(ctx context.Context, tag *models.DockerTag) error {
 	// The shared docker lock keeps a tag from appearing between registry GC
 	// judging its manifest and deleting it.
@@ -678,7 +681,12 @@ func (p *DockerStore) UpsertDockerTag(ctx context.Context, tag *models.DockerTag
 		Name:           tag.Name,
 		ManifestDigest: tag.ManifestDigest,
 		CreatedAt:      createdAtOrNil(tag.CreatedAt),
+		KeepExisting:   tag.KeepExisting,
 	})
+	if isNoRows(err) {
+		return ErrDuplicate
+	}
+
 	if err != nil {
 		return fmt.Errorf("failed to upsert docker tag: %w", err)
 	}
