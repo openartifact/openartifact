@@ -69,6 +69,17 @@ describe('useListQuery (page paging)', () => {
     expect(last().req).toMatchObject({ page: 1, filters: { severity: 'low' } })
   })
 
+  it('keeps its page in its own parameter when it has one', async () => {
+    const list = await setup('/?page=3', { pageParam: 'component_page' })
+    expect(calls[0].req.page).toBe(1)
+    calls[0].resolve({ rows: [{ id: 'a' }, { id: 'b' }], total: 4 })
+    await flushPromises()
+    list.setPage(2)
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ page: '3', component_page: '2' })
+    expect(last().req.page).toBe(2)
+  })
+
   it('debounces text: the draft is live, the URL and the fetch follow once', async () => {
     const list = await setup('/')
     calls[0].resolve({ rows: [], total: 0 })
