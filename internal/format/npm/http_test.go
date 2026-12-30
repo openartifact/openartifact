@@ -344,7 +344,7 @@ func TestHandlePackument_ConditionalSkipsVersionLoad(t *testing.T) {
 	router.Route("/repos/{name}", func(r chi.Router) { h.RegisterRepoRoutes(r) })
 
 	// The configured BASE_URL is the origin of the tarball URLs, so it is in the validator.
-	etag := fmt.Sprintf(`"%x-%s"`, updated.UnixNano(), base.OriginTag("http://localhost:8080"))
+	etag := fmt.Sprintf(`"full2-%x-%s"`, updated.UnixNano(), base.OriginTag("http://localhost:8080"))
 	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/repos/myrepo/lodash", nil)
 	req.Header.Set("If-None-Match", etag)
 

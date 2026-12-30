@@ -272,6 +272,21 @@ func (d *npmMemDB) UpsertNPMDistTag(_ context.Context, t *models.NPMDistTag) (*m
 	return t, nil
 }
 
+func (d *npmMemDB) InsertNPMFirstLatestTag(_ context.Context, pkgID, version string) error {
+	if err := d.failure("UpsertNPMDistTag"); err != nil {
+		return err
+	}
+
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	if _, ok := d.tags[pkgID]["latest"]; !ok {
+		d.tags[pkgID]["latest"] = version
+	}
+
+	return nil
+}
+
 // MoveNPMDistTag shares the failure switch of UpsertNPMDistTag.
 func (d *npmMemDB) MoveNPMDistTag(_ context.Context, pkgID, tag, from, version string) error {
 	if err := d.failure("UpsertNPMDistTag"); err != nil {

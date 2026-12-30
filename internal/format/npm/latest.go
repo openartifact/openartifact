@@ -32,7 +32,7 @@ func WithLatest(tags map[string]string, versions []*models.NPMVersion) map[strin
 
 	out[latestTag] = pkgnpm.Latest(func(yield func(string, bool) bool) {
 		for _, v := range versions {
-			if !yield(v.Version, isDeprecated(v.ManifestJSON)) {
+			if !yield(v.Version, IsDeprecated(v.ManifestJSON)) {
 				return
 			}
 		}
@@ -41,8 +41,8 @@ func WithLatest(tags map[string]string, versions []*models.NPMVersion) map[strin
 	return out
 }
 
-// isDeprecated reports whether a manifest carries a deprecation message.
-func isDeprecated(manifest []byte) bool {
+// IsDeprecated reports whether a manifest carries a deprecation message.
+func IsDeprecated(manifest []byte) bool {
 	var m struct {
 		Deprecated any `json:"deprecated"`
 	}

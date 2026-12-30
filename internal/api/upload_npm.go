@@ -66,6 +66,7 @@ type NPMUploadStore interface {
 	UpdateNPMVersionManifest(ctx context.Context, packageID string, version string, manifest []byte) error
 	UpsertBlob(ctx context.Context, sha256 string, blobKey string, sizeBytes int64) (string, error)
 	UpsertNPMDistTag(ctx context.Context, t *models.NPMDistTag) (*models.NPMDistTag, error)
+	InsertNPMFirstLatestTag(ctx context.Context, packageID, version string) error
 }
 
 type NPMUploadHandler struct {
@@ -715,13 +716,15 @@ func (h *NPMUploadHandler) handlePublish(w http.ResponseWriter, r *http.Request)
 func (h *NPMUploadHandler) setFirstLatest(ctx context.Context, pkgID string, published []*npmPreparedVersion) error {
 	version := pkgnpm.Latest(func(yield func(string, bool) bool) {
 		for _, pv := range published {
-			if !yield(pv.version, false) {
+			if !yield(pv.version, formatnpm.IsDeprecated(pv.manifest)) {
 				return
 			}
 		}
 	})
 
-	if _, err := h.db.UpsertNPMDistTag(ctx, &models.NPMDistTag{PackageID: pkgID, Tag: "latest", Version: version}); err != nil {
+	// A package that is entirely in the trash counts as new here; its stored
+	// tag stays for the restore.
+	if err := h.db.InsertNPMFirstLatestTag(ctx, pkgID, version); err != nil {
 		return fmt.Errorf("set latest of a new package: %w", err)
 	}
 
@@ -1023,7 +1026,7 @@ func (h *NPMUploadHandler) handleRevPut(
 		return
 	}
 
-	existing, tags, ok := h.npmStateAt(w, r, pkg, rev)
+	existing, tags, standIn, ok := h.npmStateAt(w, r, pkg, rev)
 	if !ok {
 		return
 	}
@@ -1087,7 +1090,7 @@ func (h *NPMUploadHandler) handleRevPut(
 			return
 		}
 
-		if err := h.moveNPMDistTags(r.Context(), pkg, tags, pub.DistTags); err != nil {
+		if err := h.moveNPMDistTags(r.Context(), pkg, tags, pub.DistTags, standIn); err != nil {
 			h.log.Errorw("failed to move dist-tags", "pkg", pub.Name, "error", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)
 
@@ -1109,19 +1112,20 @@ func (h *NPMUploadHandler) handleRevPut(
 // npmStateAt loads the live versions and dist-tags of pkg for a change based on
 // revision rev. It answers 409 and returns false when the package has another
 // revision by now. Anything but a revision of ours ("undefined") cannot be
-// compared and passes.
+// compared and passes. The tags are the ones the packument shows; standIn
+// reports that their "latest" is not a stored tag.
 func (h *NPMUploadHandler) npmStateAt(
 	w http.ResponseWriter,
 	r *http.Request,
 	pkg *models.NPMPackage,
 	rev string,
-) ([]*models.NPMVersion, map[string]string, bool) {
+) ([]*models.NPMVersion, map[string]string, bool, bool) {
 	versions, err := h.db.GetNPMVersionsByPackage(r.Context(), pkg.ID)
 	if err != nil {
 		h.log.Errorw("failed to get npm versions", "pkg", pkg.FullName, "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 
-		return nil, nil, false
+		return nil, nil, false, false
 	}
 
 	tags, err := h.db.GetNPMDistTags(r.Context(), pkg.ID)
@@ -1129,24 +1133,33 @@ func (h *NPMUploadHandler) npmStateAt(
 		h.log.Errorw("failed to get npm dist-tags", "pkg", pkg.FullName, "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 
-		return nil, nil, false
+		return nil, nil, false, false
 	}
 
 	// The tags the client read in the packument.
+	standIn := tags["latest"] == ""
 	tags = formatnpm.WithLatest(tags, versions)
 
 	if formatnpm.IsPackumentRev(rev) && rev != formatnpm.PackumentRev(versions, tags) {
 		writeNPMRevConflict(w)
-		return nil, nil, false
+		return nil, nil, false, false
 	}
 
-	return versions, tags, true
+	return versions, tags, standIn, true
 }
 
 // moveNPMDistTags sets the tags of want that differ from the ones read before.
-func (h *NPMUploadHandler) moveNPMDistTags(ctx context.Context, pkg *models.NPMPackage, before, want map[string]string) error {
+// npm sends a new "latest" when it removes the version shown as latest; when
+// that one was a stand-in (standInLatest), nothing is written, so that a hidden
+// tag stays for the restore.
+func (h *NPMUploadHandler) moveNPMDistTags(
+	ctx context.Context,
+	pkg *models.NPMPackage,
+	before, want map[string]string,
+	standInLatest bool,
+) error {
 	for tag, version := range want {
-		if before[tag] == version {
+		if before[tag] == version || (standInLatest && tag == "latest") {
 			continue
 		}
 
@@ -1216,7 +1229,7 @@ func (h *NPMUploadHandler) handleUnpublish(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	versions, _, ok := h.npmStateAt(w, r, pkg, rev)
+	versions, _, _, ok := h.npmStateAt(w, r, pkg, rev)
 	if !ok {
 		return
 	}

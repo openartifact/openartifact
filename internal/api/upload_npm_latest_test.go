@@ -86,3 +86,52 @@ func TestNPMDistTagAnswerIncludesLatest(t *testing.T) {
 		t.Errorf("tags = %v, want %v", got, want)
 	}
 }
+
+// The first latest of a publish skips deprecated versions, as the packument's
+// stand-in does.
+func TestNPMFirstLatestSkipsDeprecated(t *testing.T) {
+	e := newNPMEnv(t)
+	h := &NPMUploadHandler{db: e.db}
+	pkg := e.db.addPackage(npmTestRepoID, "demo", time.Hour, nil)
+
+	err := h.setFirstLatest(t.Context(), pkg.ID, []*npmPreparedVersion{
+		{version: "1.0.0", manifest: []byte(`{}`)},
+		{version: "2.0.0", manifest: []byte(`{"deprecated":"broken"}`)},
+	})
+	if err != nil || e.db.tags[pkg.ID]["latest"] != "1.0.0" {
+		t.Errorf("latest = %q, %v, want 1.0.0", e.db.tags[pkg.ID]["latest"], err)
+	}
+}
+
+// A package that is entirely in the trash counts as new to a publish; the latest
+// stored for it stays.
+func TestNPMFirstLatestKeepsAStoredTag(t *testing.T) {
+	e := newNPMEnv(t)
+	h := &NPMUploadHandler{db: e.db}
+	pkg := e.db.addPackage(npmTestRepoID, "demo", time.Hour, map[string]string{"latest": "1.0.0"})
+
+	err := h.setFirstLatest(t.Context(), pkg.ID, []*npmPreparedVersion{{version: "2.0.0", manifest: []byte(`{}`)}})
+	if err != nil || e.db.tags[pkg.ID]["latest"] != "1.0.0" {
+		t.Errorf("latest = %q, %v, want 1.0.0", e.db.tags[pkg.ID]["latest"], err)
+	}
+}
+
+// npm sends a new latest when it unpublishes the version shown as latest. A
+// stand-in is not stored, so a hidden tag keeps its version.
+func TestNPMRevPutKeepsAHiddenLatest(t *testing.T) {
+	e := newNPMEnv(t)
+	pkg := e.db.addPackage(npmTestRepoID, "demo", time.Hour, nil, "1.0.0", "1.1.0")
+	live := e.db.versions[pkg.ID]
+	shown := formatnpm.WithLatest(e.db.tags[pkg.ID], live)
+
+	target := "/repos/myrepo/demo/-rev/" + formatnpm.PackumentRev(live, shown)
+	body := npmRevBody("demo", map[string]string{"latest": "1.0.0"}, "1.0.0")
+
+	if rw := e.do(npmUser(), http.MethodPut, target, body); rw.Code != http.StatusOK && rw.Code != http.StatusCreated {
+		t.Fatalf("status = %d; body = %s", rw.Code, rw.Body.String())
+	}
+
+	if got, ok := e.db.tags[pkg.ID]["latest"]; ok {
+		t.Errorf("the stand-in latest was stored as %q", got)
+	}
+}

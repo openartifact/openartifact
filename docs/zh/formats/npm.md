@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 5c99abc41b4a7482315b443cfa8529149d05e9b5a8232958c795ec159f04adf8 -->
+<!-- English source sha256: 22e56443cbd48f6924cdc095da78388367bf9d6c6dd62268828f019cacaca9f9 -->
 
 # npm
 
@@ -88,7 +88,7 @@ npm config set @myscope:registry HOST/repos/REPO/
 只要软件包还有版本,就一定有 `latest` 标签:
 
 - 软件包首次发布时会设置它,使用 `npm publish --tag beta` 时也一样。
-- 它指向的版本被删除或在回收站中时,客户端得到剩余版本中未弃用的非预发布版本的最高者;没有这样的版本时,得到剩余版本的最高者。恢复该版本后,标签随之恢复。
+- 它指向的版本被删除或在回收站中时,客户端得到剩余版本中未弃用的正式版本的最高者;没有时得到未弃用的预发布版本的最高者;再没有时得到已弃用版本中的最高者,正式版本优先于预发布版本。恢复该版本后,标签随之恢复。
 
 ## 安装与使用
 

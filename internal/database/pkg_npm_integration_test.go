@@ -327,6 +327,11 @@ func TestNPMTrashedVersionHidesTag(t *testing.T) {
 		t.Error("package with only trashed versions is visible")
 	}
 
+	// The first latest of a publish does not replace the hidden tag.
+	if err := pg.InsertNPMFirstLatestTag(ctx, pkg.ID, "2.0.0"); err != nil {
+		t.Fatalf("InsertNPMFirstLatestTag: %v", err)
+	}
+
 	// A republish does not collide with the trashed incarnation and the tag
 	// (kept by the store) names it again.
 	mk("lib-1.0.0-r.tgz")

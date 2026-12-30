@@ -398,6 +398,17 @@ func (p *NPMStore) DeleteNPMVersions(ctx context.Context, packageID string, vers
 	return nil
 }
 
+func (p *NPMStore) InsertNPMFirstLatestTag(ctx context.Context, packageID, version string) error {
+	if err := p.q.InsertNPMFirstLatestTag(ctx, dbsqlc.InsertNPMFirstLatestTagParams{
+		PackageID: packageID,
+		Version:   version,
+	}); err != nil {
+		return fmt.Errorf("failed to set the first latest dist-tag: %w", err)
+	}
+
+	return nil
+}
+
 func (p *NPMStore) UpsertNPMDistTag(ctx context.Context, t *models.NPMDistTag) (*models.NPMDistTag, error) {
 	row, err := p.q.UpsertNPMDistTag(ctx, dbsqlc.UpsertNPMDistTagParams{
 		PackageID: t.PackageID,

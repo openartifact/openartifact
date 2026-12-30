@@ -84,7 +84,7 @@ Limits: the request body is at most 200 MiB (`413 payload too large`) and is hel
 A package that has a version always has a `latest` tag:
 
 - The first publish of a package sets it, also with `npm publish --tag beta`.
-- While the version it points at is deleted or in the trash, clients get the highest remaining non-prerelease version that is not deprecated, or else the highest remaining one. Restoring the version brings the tag back.
+- While the version it points at is deleted or in the trash, clients get the highest remaining stable version that is not deprecated, else the highest prerelease that is not deprecated, else the highest deprecated one, stable before prerelease. Restoring the version brings the tag back.
 
 ## Install and consume
 
