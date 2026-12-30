@@ -588,3 +588,54 @@ func TestNewSumDB(t *testing.T) {
 		}
 	}
 }
+
+// Without the checksum database an expired copy, which was checked when it was
+// stored, is served within max_stale_seconds; a file that does not match the
+// database's record never is.
+func TestGoProxy_StaleCopyWhenTheChecksumDatabaseIsUnavailable(t *testing.T) {
+	path := goEscMod1 + "/@v/" + goVersion1 + ".zip"
+
+	for name, tc := range map[string]struct {
+		maxStale int
+		breakIt  func(t *testing.T, e *goEnv)
+		want     int
+	}{
+		"unreachable": {3600, func(_ *testing.T, e *goEnv) { e.sumdb.Close() }, http.StatusOK},
+		"failing": {3600, func(_ *testing.T, e *goEnv) {
+			e.sumdb.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				http.Error(w, "down", http.StatusServiceUnavailable)
+			})
+		}, http.StatusOK},
+		"unreachable, stale is off": {0, func(_ *testing.T, e *goEnv) { e.sumdb.Close() }, http.StatusBadGateway},
+		"another zip upstream": {3600, func(t *testing.T, e *goEnv) {
+			t.Helper()
+
+			_, evil := goTestModule(t, goMod1, goVersion1, "evil")
+			e.up.set(path, evil)
+		}, http.StatusBadGateway},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newGoEnv(t)
+			e.repo.MaxStaleSeconds = tc.maxStale
+
+			if w := e.get(path); w.Code != http.StatusOK {
+				t.Fatalf("first request: status %d", w.Code)
+			}
+
+			expireEntry(t, e.fixture, path)
+			// A restarted server remembers nothing of the database.
+			e.svc.sumdb.cache, e.svc.sumdb.latest = nil, nil
+
+			tc.breakIt(t, e)
+
+			w := e.get(path)
+			if w.Code != tc.want {
+				t.Fatalf("status %d, want %d", w.Code, tc.want)
+			}
+
+			if tc.want == http.StatusOK && w.Header().Get("Warning") != staleWarning {
+				t.Error("the copy is not marked as stale")
+			}
+		})
+	}
+}

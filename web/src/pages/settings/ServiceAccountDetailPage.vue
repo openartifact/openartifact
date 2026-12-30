@@ -142,17 +142,20 @@ async function load(id: string | undefined): Promise<void> {
 }
 watch(() => route.params.id as string | undefined, load, { immediate: true })
 
-function adopt(updated: ServiceAccountItem): void {
+// `unedited` is the description that is no edit of the user: the stored one, or the one just saved.
+// Anything else in the field is still being typed and stays.
+function adopt(updated: ServiceAccountItem, unedited = account.value?.description ?? ''): void {
+  if (description.value === unedited) description.value = updated.description ?? ''
   account.value = updated
-  description.value = updated.description ?? ''
 }
 
 const saving = ref(false)
 async function saveDescription(): Promise<void> {
   if (!account.value || saving.value) return
   saving.value = true
+  const sent = description.value
   try {
-    adopt(await updateServiceAccount(account.value.id, { description: description.value.trim() }))
+    adopt(await updateServiceAccount(account.value.id, { description: sent.trim() }), sent)
     toasts.success(t('sa.detail.saved'))
   } catch (err) {
     toasts.error(err instanceof Error ? err.message : t('sa.error.failed'))

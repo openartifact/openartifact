@@ -16,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/ocipath"
 	"github.com/openartifact/openartifact/internal/pypisimple"
 )
@@ -614,6 +615,73 @@ func TestGroupGate_TakenLazilyOncePerRequest(t *testing.T) {
 
 	if n := len(f.h.packuments); n != 0 {
 		t.Errorf("%d gate slots still held after the request", n)
+	}
+}
+
+// A proxy member that waits for its upstream holds no slot, although the member
+// before it has delivered its document already.
+func TestGroupGate_NotHeldWhileAProxyIsSlow(t *testing.T) {
+	npmDoc := packument(t, "m", "lib", map[string]string{"1.0.0": "AAAA"}, map[string]string{"latest": "1.0.0"})
+	gem := gemInfo(gemLine("1.0.0", "a"))
+
+	for _, tc := range []struct {
+		format, path, doc string
+	}{
+		{"npm", "lib", npmDoc},
+		{"helm", "index.yaml", "apiVersion: v1\nentries: {}\n"},
+		{"rubygems", "info/x", gem},
+		{"rubygems", "names", "---\nx\n"},
+	} {
+		t.Run(tc.format+" "+tc.path, func(t *testing.T) {
+			f := newFixture(t, tc.format, member("hosted", tc.format, "hosted"), member("mirror", tc.format, "proxy"))
+
+			var refreshed bool
+
+			be := Backend{
+				Authorize: func(*http.Request, *models.Repository, string) bool { return true },
+				ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, _ string) {
+					if m.Name == "mirror" && !refreshed {
+						refreshed = true
+
+						if n := len(f.h.packuments); n != 0 {
+							t.Errorf("%d gate slots held while the proxy asks its upstream", n)
+						}
+					}
+
+					// The hosted member names no validator, so that npm has to
+					// collect the documents.
+					if m.Name == "mirror" && base.Revalidate(w, r, false, `"v1"`, 0) {
+						return
+					}
+
+					_, _ = io.WriteString(w, tc.doc)
+				},
+			}
+
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+			w := httptest.NewRecorder()
+			f.h.Serve(w, r, f.grp, tc.path, be)
+
+			if w.Code != http.StatusOK || !refreshed {
+				t.Fatalf("status %d, proxy asked %v: %s", w.Code, refreshed, w.Body.String())
+			}
+		})
+	}
+}
+
+// A proxy that failed the probe is not asked again while the slot is held.
+func TestGroupGate_FailedProxyIsAskedOnce(t *testing.T) {
+	f := newFixture(t, "helm", member("hosted", "helm", "hosted"), member("mirror", "helm", "proxy"))
+	f.set("hosted", "index.yaml", 200, "apiVersion: v1\nentries: {}\n")
+	f.set("mirror", "index.yaml", 502, "upstream error")
+
+	w := f.get(http.MethodGet, "index.yaml")
+	if w.Code != http.StatusOK || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("partial merge = %d %v", w.Code, w.Header())
+	}
+
+	if want := []string{"mirror", "hosted"}; !slices.Equal(f.asked, want) {
+		t.Errorf("members asked = %v, want %v", f.asked, want)
 	}
 }
 

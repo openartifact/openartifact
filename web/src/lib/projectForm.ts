@@ -46,6 +46,11 @@ export function nonNegativeInt(value: unknown): number {
   return Number.isFinite(n) && n > 0 ? n : 0
 }
 
+/** An empty format list means every format to the server, so "not all, none selected" cannot be saved. */
+export function missingFormats(form: ProjectForm): boolean {
+  return !form.all_formats && form.allowed_formats.length === 0
+}
+
 /** The policy half of the form as the API expects it. */
 export function formPolicy(form: ProjectForm) {
   return {
