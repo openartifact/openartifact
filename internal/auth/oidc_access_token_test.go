@@ -361,3 +361,43 @@ func TestOIDCIssuers_ListErrorPropagates(t *testing.T) {
 		t.Fatalf("expected the database error, got %v", err)
 	}
 }
+
+// Dex has one provider per connector, all with the same issuer: the user is
+// found through whichever of them links it.
+func TestVerifyOIDCAccessToken_ProvidersWithTheSameIssuer(t *testing.T) {
+	alice := &models.User{ID: "user-1", Username: "alice"}
+	disabled := &models.User{ID: "user-2", Username: "bob", Disabled: true}
+
+	tests := []struct {
+		name          string
+		first, second *models.User
+		wantUserID    string
+	}{
+		{"linked through the first", alice, nil, "user-1"},
+		{"linked through the second", nil, alice, "user-1"},
+		{"not linked", nil, nil, ""},
+		{"disabled through the second", nil, disabled, ""},
+		{"disabled through one of them", alice, disabled, ""},
+	}
+
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			idp := newAccessTokenIdP(t)
+			db := &accessTokenDB{users: map[string]*models.User{}}
+
+			for j, user := range []*models.User{tt.first, tt.second} {
+				slug := "oat-same-" + string(rune('a'+i)) + string(rune('0'+j))
+				db.providers = append(db.providers, oidcRow(t, slug, idp.srv.URL, "", true))
+
+				if user != nil {
+					db.users[slug+"|"+accessTokenSubject] = user
+				}
+			}
+
+			raw := mintAccessToken(t, idp.key, idp.srv.URL, []string{accessTokenResource}, time.Hour)
+
+			user, err := VerifyOIDCAccessToken(context.Background(), db, accessTokenBaseURL, raw, accessTokenResource)
+			assertAccessTokenResult(t, tt.wantUserID, user, err)
+		})
+	}
+}
