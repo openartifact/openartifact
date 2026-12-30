@@ -1,0 +1,78 @@
+---
+lockfileVersion: '9.0'
+
+importers:
+
+  .:
+    configDependencies:
+      acme-config:
+        specifier: 1.1.0
+        version: 1.1.0
+    packageManagerDependencies:
+      pnpm:
+        specifier: 12.3.4
+        version: 12.3.4
+
+packages:
+
+  '@pnpm/linux-x64@12.3.4':
+    resolution: {integrity: sha512-c2FtcGxlMQ==}
+    cpu: [x64]
+    os: [linux]
+
+  acme-config@1.1.0:
+    resolution: {integrity: sha512-c2FtcGxlMg==}
+
+  pnpm@12.3.4:
+    resolution: {integrity: sha512-c2FtcGxlMw==}
+
+snapshots:
+
+  '@pnpm/linux-x64@12.3.4':
+    optional: true
+
+  acme-config@1.1.0: {}
+
+  pnpm@12.3.4:
+    optionalDependencies:
+      '@pnpm/linux-x64': 12.3.4
+
+---
+lockfileVersion: '9.0'
+
+settings:
+  autoInstallPeers: true
+  excludeLinksFromLockfile: false
+
+importers:
+
+  .:
+    dependencies:
+      acme-pad:
+        specifier: ^1.3.0
+        version: 1.3.0
+    devDependencies:
+      acme-even:
+        specifier: 1.0.0
+        version: 1.0.0
+
+packages:
+
+  acme-even@1.0.0:
+    resolution: {integrity: sha512-c2FtcGxlNA==}
+
+  acme-pad@1.3.0:
+    resolution: {integrity: sha512-c2FtcGxlNQ==}
+
+  acme-width@4.2.3:
+    resolution: {integrity: sha512-c2FtcGxlNg==}
+
+snapshots:
+
+  acme-even@1.0.0: {}
+
+  acme-pad@1.3.0:
+    dependencies:
+      acme-width: 4.2.3
+
+  acme-width@4.2.3: {}

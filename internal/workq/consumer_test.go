@@ -7,6 +7,8 @@ package workq
 import (
 	"context"
 	"errors"
+	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -28,12 +30,18 @@ type fakeBackend struct {
 	renewed  [][]ref
 	finished []finishCall
 	released []ref
-	claimErr error
+	left     []ref
+	recorded []ref
+	// claimLimit is the limit of the last claim.
+	claimLimit int
+	claimErr   error
 }
 
-func (f *fakeBackend) claim(_ context.Context, kinds []string, _ int, _ time.Duration) ([]Request, error) {
+func (f *fakeBackend) claim(_ context.Context, kinds []string, limit int, _ time.Duration) ([]Request, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	f.claimLimit = limit
 
 	f.kinds = kinds
 
@@ -72,6 +80,24 @@ func (f *fakeBackend) release(_ context.Context, r ref) error {
 	f.released = append(f.released, r)
 
 	return nil
+}
+
+func (f *fakeBackend) put(_ context.Context, r ref, _ []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.left = append(f.left, r)
+
+	return nil
+}
+
+func (f *fakeBackend) record(_ context.Context, r ref, _ []byte, _ time.Duration) (time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.recorded = append(f.recorded, r)
+
+	return time.Unix(int64(len(f.recorded)), 0), nil
 }
 
 func (f *fakeBackend) releasedRefs() []ref {
@@ -383,4 +409,103 @@ func TestConsumerStopWithoutStart(t *testing.T) {
 	c.Stop()
 	c.Start(context.Background())
 	c.Stop()
+}
+
+// Work a process records for itself is deleted once it is settled, and a request
+// recorded while that waits to be applied is not deleted with it.
+func TestConsumerRecordedWorkIsFinishedUpToItsRequest(t *testing.T) {
+	fb := &fakeBackend{}
+	c := newConsumer(fb, testLog(t))
+	ctx := t.Context()
+
+	record := func() time.Time {
+		t.Helper()
+
+		at, ok, err := c.Record(ctx, "regen:rpm", "repo", nil)
+		if err != nil || !ok {
+			t.Fatalf("record = %v, %v", ok, err)
+		}
+
+		c.Hold("regen:rpm", "repo", at)
+
+		return at
+	}
+
+	first := record()
+
+	if !holds(c, "regen:rpm", "repo") {
+		t.Fatal("the recorded request is not held")
+	}
+
+	c.Settle("regen:rpm", "repo", true)
+
+	if holds(c, "regen:rpm", "repo") {
+		t.Fatal("the settled request is still held")
+	}
+
+	record()
+	c.Flush(ctx)
+
+	calls := fb.finishedCalls()
+	if len(calls) != 1 || !calls[0].upTo.Equal(first) {
+		t.Errorf("finished = %+v, want one delete up to %v", calls, first)
+	}
+
+	if !holds(c, "regen:rpm", "repo") {
+		t.Error("the later request is not held any more")
+	}
+
+	// What is not settled when the process stops goes to the next one.
+	c.Release(ctx)
+
+	if got := fb.releasedRefs(); len(got) != 1 {
+		t.Errorf("released = %v, want the held request", got)
+	}
+}
+
+// A bulk operation does not make the process renew a claim per package: what
+// does not fit is stored for a later poll, and a held key is still refreshed.
+func TestConsumerRecordsABoundedNumberOfClaims(t *testing.T) {
+	fb := &fakeBackend{queue: []Request{{Kind: "regen:maven", Key: "queued", RequestedAt: time.Unix(1, 0)}}}
+	c := newConsumer(fb, testLog(t))
+	c.Handle("regen:maven", func(context.Context, Request) Result { return Later })
+
+	for i := range maxRecorded - 1 {
+		c.Hold("regen:maven", strconv.Itoa(i), time.Unix(1, 0))
+	}
+
+	c.tick(t.Context(), []string{"regen:maven"})
+
+	if fb.claimLimit != 1 {
+		t.Errorf("claim limit = %d with room for one", fb.claimLimit)
+	}
+
+	if _, ok, err := c.Record(t.Context(), "regen:maven", "one more", nil); ok || err != nil {
+		t.Errorf("record beyond the limit = %v, %v; want it left to the poll", ok, err)
+	}
+
+	if _, ok, err := c.Record(t.Context(), "regen:maven", "0", nil); !ok || err != nil {
+		t.Errorf("record of a held key = %v, %v; want it refreshed", ok, err)
+	}
+
+	if !slices.Equal(fb.left, []ref{{"regen:maven", "one more"}}) || !slices.Equal(fb.recorded, []ref{{"regen:maven", "0"}}) {
+		t.Errorf("stored unclaimed %v, claimed %v", fb.left, fb.recorded)
+	}
+
+	fb.claimLimit = 0
+
+	c.tick(t.Context(), []string{"regen:maven"})
+
+	if fb.claimLimit != 0 {
+		t.Errorf("claimed up to %d requests with no room left", fb.claimLimit)
+	}
+}
+
+func holds(c *Consumer, kind, key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	_, ok := c.held[ref{kind, key}]
+
+	return ok
 }

@@ -50,16 +50,18 @@ type backend interface {
 	renew(ctx context.Context, held []ref, lease time.Duration) error
 	finish(ctx context.Context, r ref, upTo time.Time) error
 	release(ctx context.Context, r ref) error
+	put(ctx context.Context, r ref, payload []byte) error
+	record(ctx context.Context, r ref, payload []byte, lease time.Duration) (time.Time, error)
 }
 
-// settlement is a Settle call waiting for the poll loop.
-type settlement struct {
-	ref  ref
-	done bool
-}
+// maxRecorded bounds the claims a process holds: beyond it, Record stores work
+// unclaimed and the poll takes no more on. A bulk operation, such as a restore,
+// notifies every package at once: renewing that many claims would load the
+// database for longer than the work takes.
+const maxRecorded = 5000
 
-// finished is a settlement matched with its claim: the work that is over, and
-// the newest request it covers.
+// finished is a Settle call waiting for the poll loop: the work that is over,
+// and the newest request it covers.
 type finished struct {
 	ref  ref
 	upTo time.Time
@@ -82,7 +84,7 @@ type Consumer struct {
 	// held are the claimed requests whose work is not finished, with the latest
 	// RequestedAt claimed: what a finished work covers.
 	held    map[ref]time.Time
-	settled []settlement
+	settled []finished
 	// gaveUp are the claims of work that settled not done: no longer renewed,
 	// so the request is retried once the lease lapses (the retry backoff), or
 	// at once after Release. A set, forgotten when the request is claimed again
@@ -151,14 +153,72 @@ func (c *Consumer) Stop() {
 	<-c.done
 }
 
+// Record stores work that this process is about to do itself, claimed by this
+// consumer, and returns when it was recorded: pass that to Hold once the work is
+// scheduled. It is also called for a key that is held already, so that the
+// stored request is newer than the work any other process may finish.
+//
+// ok is false without an error when too many claims are held to take on another
+// key (see maxRecorded): the request is stored unclaimed, and a later poll, of
+// this process or another, hands it to a Handler.
+func (c *Consumer) Record(ctx context.Context, kind, key string, payload []byte) (time.Time, bool, error) {
+	k := ref{kind, key}
+
+	c.mu.Lock()
+	_, held := c.held[k]
+	full := !held && len(c.held) >= maxRecorded
+	c.mu.Unlock()
+
+	if full {
+		return time.Time{}, false, c.store.put(ctx, k, payload)
+	}
+
+	at, err := c.store.record(ctx, k, payload, c.lease)
+
+	return at, err == nil, err
+}
+
+// Hold makes the request that was recorded at the given time one that Settle
+// finishes. Call it in the critical section that schedules the work, so that no
+// earlier run can settle it.
+func (c *Consumer) Hold(kind, key string, at time.Time) {
+	k := ref{kind, key}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if at.After(c.held[k]) {
+		c.held[k] = at
+	}
+}
+
+// Leave stores work for the next consumer that looks: this process is shutting
+// down and does not take it on.
+func (c *Consumer) Leave(ctx context.Context, kind, key string, payload []byte) error {
+	return c.store.put(ctx, ref{kind, key}, payload)
+}
+
 // Settle tells the consumer that the work of (kind, key) it handed over with
 // Later is finished (done), or gave up and is to be retried by a later claim
 // (not done). It never blocks and is safe to call under a worker's own lock.
 // A key that no claim holds is ignored.
 func (c *Consumer) Settle(kind, key string, done bool) {
+	k := ref{kind, key}
+
 	c.mu.Lock()
-	c.settled = append(c.settled, settlement{ref: ref{kind, key}, done: done})
+
+	upTo, ok := c.held[k]
+	if ok {
+		// Taken out now, not when the loop gets to it: a request recorded in
+		// between is not covered by this work.
+		delete(c.held, k)
+		c.settled = append(c.settled, finished{ref: k, upTo: upTo, done: done})
+	}
 	c.mu.Unlock()
+
+	if !ok {
+		return
+	}
 
 	select {
 	case c.wake <- struct{}{}:
@@ -170,21 +230,8 @@ func (c *Consumer) Settle(kind, key string, done bool) {
 // work that gave up keeps it, claimed until the lease lapses (a retry backoff).
 func (c *Consumer) Flush(ctx context.Context) {
 	c.mu.Lock()
-	pending := c.settled
+	out := c.settled
 	c.settled = nil
-
-	var out []finished
-
-	for _, s := range pending {
-		upTo, ok := c.held[s.ref]
-		if !ok {
-			continue
-		}
-
-		delete(c.held, s.ref)
-
-		out = append(out, finished{ref: s.ref, upTo: upTo, done: s.done})
-	}
 	c.mu.Unlock()
 
 	for _, f := range out {
@@ -316,7 +363,15 @@ func (c *Consumer) claimAndHandle(ctx context.Context, kinds []string) error {
 		return nil
 	}
 
-	reqs, err := c.store.claim(ctx, kinds, c.batch, c.lease)
+	c.mu.Lock()
+	limit := min(c.batch, maxRecorded-len(c.held))
+	c.mu.Unlock()
+
+	if limit <= 0 {
+		return nil
+	}
+
+	reqs, err := c.store.claim(ctx, kinds, limit, c.lease)
 	if err != nil {
 		return err
 	}

@@ -1125,6 +1125,7 @@ type restoreState struct {
 	dockerIDs     map[string]string             // old docker blob, manifest and tag ids -> new
 	heldLicenses  map[string]struct{}           // artifacts restored under a license quarantine
 	failures      int                           // records skipped/failed outside Engine methods
+	rowsRead      map[string]int                // package rows read from the archive, by table
 	// companionIDs are the archived ids of the companion rows (deb distributions
 	// and components) restored per new repository id.
 	companionIDs map[string][]string
@@ -1160,6 +1161,7 @@ func newRestoreState() *restoreState {
 		feedIDMap:     map[string]string{},
 		dockerIDs:     map[string]string{},
 		heldLicenses:  map[string]struct{}{},
+		rowsRead:      map[string]int{},
 		companionIDs:  map[string][]string{},
 		mavenCoords:   map[string]map[[2]string]struct{}{},
 	}
@@ -1318,6 +1320,7 @@ func (e *Engine) RunRestore(ctx context.Context, backupPath string) error {
 	}
 
 	e.indexDockerManifests(ctx, st)
+	e.checkRowCounts(st, &manifest)
 	e.regenerateRestoredMetadata(ctx, st)
 	e.reconcileQuotaUsage(ctx)
 

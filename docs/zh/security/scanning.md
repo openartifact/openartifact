@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: e2fcfe051b760137a01370d2535df27d4504830382c60cfa44864d4fce86522b -->
+<!-- English source sha256: 6d222686d02fc3802570c7dc90e718cb9cb518798590e0427fffce9f795aa7c1 -->
 
 # 扫描、许可证与隔离
 
@@ -216,7 +216,7 @@ curl -sS -X POST -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: applicatio
 | `osv-scanner` | `osv-scanner` 的 JSON 输出 |
 | `oa` | `{"vulnerabilities":[{"id","severity","summary","cvss","fixed_in","package","references","aliases"}]}` |
 
-请求体上限为 32 MiB、50 000 条发现项。某个列表(各 run 的规则或结果、软件包、漏洞)中条目超过 50 000,或 JSON 值超过 4 000 000 个的结果会被拒绝。结果按该摘要的一次已完成扫描存储,扫描器名为 `external:<scanner>`(不带 `scanner` 时为 `external:<format>`),所以门禁、隔离、导出和 Webhook 都把它当作本服务端的一次扫描。无法读取的文档返回 `422 invalid_scan_result`。门禁使用该摘要已运行过的最新一次扫描(任一扫描器)。尚未运行的扫描(仍在进行的首次扫描,或在等待空闲扫描槽位的扫描)仅在该摘要没有其他扫描时才被采用。
+请求体上限为 32 MiB、50 000 条发现项。某个列表(各 run 的规则或结果、软件包、漏洞)中条目超过 50 000,或 JSON 值超过 4 000 000 个的结果会被拒绝。结果按该摘要的一次已完成扫描存储,扫描器名为 `external:<scanner>`(不带 `scanner` 时为 `external:<format>`),所以门禁、隔离、导出和 Webhook 都把它当作本服务端的一次扫描。无法读取的文档返回 `422 invalid_scan_result`;不包含已完成扫描结果的文档也一样:缺少该格式的列表(`vulnerabilities`、`results`,或 `runs` 且每个 run 都有 `results`)、SARIF 的 run 带有 `executionSuccessful: false`,或者发现项没有 ID。没有发现任何问题的扫描应带有空列表。门禁使用该摘要已运行过的最新一次扫描(任一扫描器)。尚未运行的扫描(仍在进行的首次扫描,或在等待空闲扫描槽位的扫描)仅在该摘要没有其他扫描时才被采用。
 
 ### 面向流水线的门禁
 
