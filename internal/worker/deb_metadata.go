@@ -288,18 +288,12 @@ func (w *DebMetadataWorker) generateDistribution(
 
 	sort.Strings(compNames)
 
-	// Architecture "all" packages are listed in every real architecture's
-	// index; a dist that only has "all" keeps a binary-all index.
-	var archNames []string
-
+	// Architecture "all" packages are listed in every real architecture's index
+	// and in binary-all: a host whose architecture has no index of its own finds
+	// them there.
+	archNames := make([]string, 0, len(architectures))
 	for _, a := range architectures {
-		if a.Name != "all" {
-			archNames = append(archNames, a.Name)
-		}
-	}
-
-	if len(archNames) == 0 && len(architectures) > 0 {
-		archNames = []string{"all"}
+		archNames = append(archNames, a.Name)
 	}
 
 	sort.Strings(archNames)

@@ -73,7 +73,7 @@ Clients read the generated layout, relative to `HOST/repos/REPO`:
 | `pool/<comp>/<prefix>/<package>/<file>.deb` | package download |
 
 - A background worker regenerates the indexes 500 ms after an upload or delete. Until it has run, `Release` and `Packages*` are served straight from the database.
-- Architecture `all` packages are listed in every real architecture index. A distribution with only `all` packages gets `binary-all`.
+- Architecture `all` packages are listed in every real architecture index and in `binary-all`, which `Release` lists as the architecture `all`. A host whose architecture has no packages of its own reads them there.
 - Package files are found by file name, honour quarantine and are served with `Content-Disposition`.
 
 ## Signing
