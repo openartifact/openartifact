@@ -147,3 +147,48 @@ func TestKeylessResignIsJudgedAtItsOwnTime(t *testing.T) {
 		}
 	}
 }
+
+// A row without recorded signature times keeps those of the signatures it holds
+// when a new signature moves it to another manifest.
+func TestLegacySignatureTimesSurviveAReplacement(t *testing.T) {
+	const otherSAN = "https://example.com/other"
+
+	ca := newTestCA(t)
+	start := time.Now()
+	later := start.Add(2 * time.Hour)
+
+	keyless := func(san string, at time.Time) layerSpec {
+		key, certPEM := ca.issueKey(t, san, testIssuer, at.Add(-time.Minute))
+		return sigLayer(t, key, map[string]string{annotationCertificate: certPEM, annotationChain: ca.pem})
+	}
+	first, second := keyless(testSAN, start), keyless(otherSAN, later)
+	trust := func(sans ...string) TrustConfig {
+		f := &Fulcio{Roots: []string{ca.pem}}
+		for _, san := range sans {
+			f.Identities = append(f.Identities, Identity{Issuer: testIssuer, Subject: san})
+		}
+
+		return TrustConfig{Fulcio: f}
+	}
+
+	db := newFakeDB()
+	s := newService(t, db)
+	setTrust(t, s, trust(testSAN, otherSAN))
+
+	s.now = func() time.Time { return start }
+	pushSig(t, s, db, first)
+
+	for _, r := range db.rows {
+		r.SignatureSeen, r.CreatedAt = nil, start
+	}
+
+	s.now = func() time.Time { return later }
+	pushSig(t, s, db, second)
+
+	setTrust(t, s, trust(testSAN))
+	pushSig(t, s, db, first)
+
+	if row := onlyRow(t, db); !row.Verified {
+		t.Fatalf("earlier signature not verified: %s", row.VerifyError)
+	}
+}

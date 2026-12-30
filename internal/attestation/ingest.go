@@ -159,6 +159,8 @@ func (s *Service) ingestManifest(
 // indexEnvelope judges the signatures over one envelope that the pushed manifest
 // carries and stores the result. When none verifies, those of the manifest the
 // row points to are judged too: a signature that still verifies keeps the row.
+// On a row without recorded signature times they are judged in any case, which
+// records theirs before the row can move to another manifest.
 func (s *Service) indexEnvelope(
 	ctx context.Context, ev Event, manifestID, subject, digest string, cands []candidate, trust *Trust,
 ) error {
@@ -180,13 +182,14 @@ func (s *Service) indexEnvelope(
 	if state != nil && state.ManifestID != manifestID {
 		replaces = append(replaces, state.ManifestID)
 
-		if !rec.Verified && !state.Trashed {
+		keep := !rec.Verified && !state.Trashed
+		if keep || state.SignatureSeen == nil {
 			prev, err := s.judgeCarrier(ctx, ev.RepositoryID, state.ManifestDigest, subject, digest, trust, seen)
 			if err != nil {
 				return err
 			}
 
-			if prev != nil && prev.Verified {
+			if keep && prev != nil && prev.Verified {
 				prev.ManifestID, rec = state.ManifestID, prev
 			}
 		}

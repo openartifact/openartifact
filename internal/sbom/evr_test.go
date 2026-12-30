@@ -77,3 +77,23 @@ func TestRPMFixedVersionsComparedByRelease(t *testing.T) {
 		})
 	}
 }
+
+func TestFixedByAnyAcrossEpochs(t *testing.T) {
+	tests := []struct {
+		format, version, fixedIn string
+		fixed                    bool
+	}{
+		{"rpm", "1:1.0-1", "1:1.0-2, 0:1.0-1", false},
+		{"pacman", "1:1.0-1", "1:1.0-2, 1.0-1", false},
+		{"deb", "1:1.0-1", "1:1.0-2, 1.0-1", false},
+		{"rpm", "1:7.61.1-30.el8", "7.61.1-25.el8", true},
+		{"rpm", "1:7.61.1-30.el8", "7.61.1-25.el8, 7.61.1-20.el8", true},
+		{"rpm", "1:2.0.1-1", "1:2.1-1, 0:2.0.1-5", true},
+	}
+
+	for _, tc := range tests {
+		if got := fixedByAny(tc.format, tc.version, tc.fixedIn); got != tc.fixed {
+			t.Errorf("fixedByAny(%s, %s, %q) = %v, want %v", tc.format, tc.version, tc.fixedIn, got, tc.fixed)
+		}
+	}
+}
