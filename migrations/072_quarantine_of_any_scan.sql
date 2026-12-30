@@ -6,14 +6,15 @@
 -- quarantined, but the view showed the flag of the latest scan only: after a scan
 -- with other scanners the artifact stayed blocked and no longer looked so.
 -- Same columns as before; quarantined of the vuln branch now holds when any
--- vulnerability scan of the artifact is quarantined. The subquery reads the few
--- superseded results still quarantined (idx_vuln_results_quarantined), once per
--- query.
+-- vulnerability scan of the artifact is quarantined, and a quarantined artifact
+-- is a finding even when its latest scan reports nothing. The subquery reads the
+-- few superseded results still quarantined (idx_vuln_results_quarantined), once
+-- per query.
 CREATE OR REPLACE VIEW public.security_results AS
 SELECT u.kind, u.id, u.repository_id, u.artifact_id, u.package_name::text AS package_name,
        u.package_version::text AS package_version, u.scanner,
        u.scan_status, u.critical, u.high, u.medium, u.low, u.quarantined, u.suppressed, u.vex_rank,
-       u.is_finding, u.scanned_at,
+       (u.is_finding OR u.quarantined) AS is_finding, u.scanned_at,
        CASE WHEN u.critical > 0 THEN 4 WHEN u.high > 0 THEN 3 WHEN u.medium > 0 THEN 2 WHEN u.low > 0 THEN 1 ELSE 0 END AS severity_rank,
        CASE WHEN u.quarantined THEN 'quarantined' WHEN u.suppressed THEN 'suppressed' ELSE 'open' END AS status,
        u.kev_count, u.max_epss, u.metadata_only

@@ -727,8 +727,25 @@ func TestSecurityViewListsTheLatestVulnerabilityJobOnly(t *testing.T) {
 
 // Any quarantined vulnerability scan blocks the download, so a later scan with
 // other scanners must not hide it from the pages: the artifact stays one finding,
-// with the counts of the latest scan, until every scan is released.
+// with the counts of the latest scan, until every scan is released. That holds
+// also when the latest scan reports nothing.
 func TestQuarantineOfASupersededScanIsShown(t *testing.T) {
+	for _, tc := range []struct {
+		name, vulns string
+		medium      int
+	}{
+		{name: "the latest scan has findings", vulns: `[{"id":"CVE-2","severity":"medium"}]`, medium: 1},
+		{name: "the latest scan is clean", vulns: `[]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testQuarantineOfASupersededScan(t, tc.vulns, tc.medium)
+		})
+	}
+}
+
+func testQuarantineOfASupersededScan(t *testing.T, latest string, medium int) {
+	t.Helper()
+
 	f, base := seedCatalog(t)
 	ctx := context.Background()
 	artifact := f.ids["beta@1.0.0"]
@@ -737,7 +754,7 @@ func TestQuarantineOfASupersededScanIsShown(t *testing.T) {
 	seedVulnResult(t, f.db, old, `[{"id":"CVE-1","severity":"low"}]`, 0, 0, 0, 1, true)
 
 	newer := seedScanJob(t, f.db, f.repo, artifact, "vuln", "osv,trivy", "completed", base.Add(4*time.Hour))
-	seedVulnResult(t, f.db, newer, `[{"id":"CVE-2","severity":"medium"}]`, 0, 0, 1, 0, false)
+	seedVulnResult(t, f.db, newer, latest, 0, 0, medium, 0, false)
 
 	check := func(want bool) {
 		t.Helper()
@@ -747,8 +764,9 @@ func TestQuarantineOfASupersededScanIsShown(t *testing.T) {
 			t.Fatalf("IsArtifactQuarantined = %v, %v, want %v", blocked, err, want)
 		}
 
-		rows := countRows(t, f.pg, `SELECT count(*) FROM security_results WHERE artifact_id = $1 AND kind = 'vuln' AND medium = 1
-			AND low = 0 AND quarantined = $2::boolean AND (status = 'quarantined') = $2::boolean`, artifact, want)
+		rows := countRows(t, f.pg, `SELECT count(*) FROM security_results WHERE artifact_id = $1 AND kind = 'vuln' AND medium = $3
+			AND low = 0 AND quarantined = $2::boolean AND (status = 'quarantined') = $2::boolean
+			AND is_finding = ($2::boolean OR $3 > 0)`, artifact, want, medium)
 		all := countRows(t, f.pg, `SELECT count(*) FROM security_results WHERE artifact_id = $1 AND kind = 'vuln'`, artifact)
 
 		if rows != 1 || all != 1 {
