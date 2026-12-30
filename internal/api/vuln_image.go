@@ -561,13 +561,12 @@ func (h *VulnHandler) gateLicenses(
 		return fmt.Errorf("SBOM components: %w", err)
 	}
 
-	// Each component is judged on its own licenses.
-	declared := make([]licensepolicy.Declared, len(comps))
-	for i, c := range comps {
-		declared[i].Licenses = c.Licenses
+	var licenses []string
+	for _, c := range comps {
+		licenses = append(licenses, c.Licenses...)
 	}
 
-	violations, err := licensepolicy.EvaluateEach(ctx, h.db, h.log, repo.ID, declared...)
+	violations, err := licensepolicy.Evaluate(ctx, h.db, h.log, repo.ID, licenses)
 	if err != nil {
 		return fmt.Errorf("license evaluation: %w", err)
 	}
