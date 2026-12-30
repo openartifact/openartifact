@@ -14,6 +14,11 @@ import (
 func allocatedPerParse(t *testing.T, format string, data []byte) int64 {
 	t.Helper()
 
+	// b.Fatal inside testing.Benchmark does not fail t.
+	if _, err := ParseExternal(format, data); err != nil {
+		t.Fatal(err)
+	}
+
 	res := testing.Benchmark(func(b *testing.B) {
 		b.Helper()
 
@@ -106,5 +111,23 @@ func TestParseOSVScannerSharesPackageName(t *testing.T) {
 
 	if got := allocatedPerParse(t, ExternalOSVScanner, data); got > int64(16*len(data)) {
 		t.Fatalf("allocated %d bytes for a %d byte document", got, len(data))
+	}
+}
+
+// TestParseOSVScannerMatchesLongNames: the fixed version is found by the whole
+// package name, while the returned label is bounded.
+func TestParseOSVScannerMatchesLongNames(t *testing.T) {
+	name := strings.Repeat("n", 600)
+	data := []byte(`{"results":[{"packages":[{"package":{"name":"` + name + `","version":"1.0.0","ecosystem":"npm"},` +
+		`"vulnerabilities":[{"id":"X","affected":[{"package":{"name":"` + name + `","ecosystem":"npm"},` +
+		`"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"2.0.0"}]}]}]}]}]}]}`)
+
+	vulns, err := ParseExternal(ExternalOSVScanner, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(vulns) != 1 || vulns[0].FixedIn != "2.0.0" || len(vulns[0].Package) != 512 {
+		t.Fatalf("findings = %+v", vulns)
 	}
 }

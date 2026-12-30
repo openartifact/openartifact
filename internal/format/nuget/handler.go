@@ -226,7 +226,47 @@ func (h *HTTPHandler) storedNuspec(ctx context.Context, blobKey string, size int
 	blob := storage.NewBlobSeeker(ctx, h.BlobStore, blobKey, size)
 	defer func() { _ = blob.Close() }()
 
-	return nuspecFrom(blob, size)
+	data, err := nuspecFrom(rangedOnly{blob}, size)
+	if errors.Is(err, errRangesIgnored) {
+		return h.spooledNuspec(ctx, blobKey)
+	}
+
+	return data, err
+}
+
+// errRangesIgnored stops reading in place a package whose store reads the
+// whole prefix for every ranged read.
+var errRangesIgnored = errors.New("blob store ignores ranges")
+
+// rangedOnly is a BlobSeeker that fails once a range was not honoured.
+type rangedOnly struct{ *storage.BlobSeeker }
+
+// Read implements io.Reader.
+func (r rangedOnly) Read(p []byte) (int, error) {
+	n, err := r.BlobSeeker.Read(p)
+	if r.RangesIgnored() {
+		return 0, errRangesIgnored
+	}
+
+	return n, err //nolint:wrapcheck // io.Reader returns io.EOF unwrapped
+}
+
+// spooledNuspec copies a stored package once, within the upload size limit, and
+// reads the nuspec from the copy.
+func (h *HTTPHandler) spooledNuspec(ctx context.Context, blobKey string) ([]byte, error) {
+	rc, err := h.BlobStore.Get(ctx, blobKey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get package: %w", err)
+	}
+	defer func() { _ = rc.Close() }()
+
+	spool, err := base.SpoolLimited(rc, maxNuGetPackageBytes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read package: %w", err)
+	}
+	defer spool.Close()
+
+	return nuspecFrom(io.NewSectionReader(spool, 0, spool.Size()), spool.Size())
 }
 
 // nuspecFrom extracts the root nuspec of the zip archive of size bytes in r.

@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/osv"
 )
 
 // The formats of an externally produced scan result.
@@ -32,7 +33,9 @@ const (
 	MaxExternalFindings = 50_000
 
 	maxExternalText = 2048
-	maxSARIFRuns    = 16
+	// maxMatchedVersion bounds the package version matched against advisories.
+	maxMatchedVersion = 4096
+	maxSARIFRuns      = 16
 
 	// maxExternalValues bounds the arrays, objects and elements of a scan
 	// result, and so what decoding it can allocate.
@@ -181,12 +184,20 @@ func parseOSVScanner(data []byte) ([]models.Vulnerability, error) {
 
 	for _, res := range doc.Results {
 		for _, p := range res.Packages {
-			// Every finding of the package repeats these: bound them once.
-			name, version := clip(p.Package.Name, 512), clip(p.Package.Version, 256)
-			ecosystem, label := clip(p.Package.Ecosystem, 64), clip(name+"@"+version, 512)
+			// Every finding of the package is matched against these whole:
+			// normalize and bound what is returned once.
+			ecosystem, version := p.Package.Ecosystem, p.Package.Version
+			name := osv.NormalizeName(ecosystem, p.Package.Name)
+			label := clip(clip(p.Package.Name, 512)+"@"+clip(version, 256), 512)
+
+			// Comparing reads the version anew for every advisory; no real one
+			// is this long, and one that is goes unmatched rather than cut.
+			if len(version) > maxMatchedVersion {
+				version = ""
+			}
 
 			for _, v := range p.Vulnerabilities {
-				f := convertOSV(v, ecosystem, name, version)
+				f := convertNormalizedOSV(v, ecosystem, name, version)
 				f.Package = label
 				out = append(out, f)
 
