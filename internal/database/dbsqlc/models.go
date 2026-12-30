@@ -826,6 +826,8 @@ type OciAttestation struct {
 	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
 	// First seen time of each keyless signature of the payload, keyed by sha256 of signature and certificate
 	SignatureSeen []byte `db:"signature_seen" json:"signature_seen"`
+	// Other docker manifests that carried the envelope
+	OtherManifestIds []string `db:"other_manifest_ids" json:"other_manifest_ids"`
 }
 
 // Rules exchanging a CI OIDC ID token for a short-lived token of a service account.

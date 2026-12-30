@@ -55,4 +55,13 @@ type OCIAttestationState struct {
 	ManifestDigest string
 	// Trashed is set when that manifest is in the trash.
 	Trashed bool
+	// Others are the other stored manifests that carried the envelope, newest
+	// first, without those in the trash.
+	Others []OCIAttestationCarrier
+}
+
+// OCIAttestationCarrier is a docker manifest that carries an attachment.
+type OCIAttestationCarrier struct {
+	ManifestID     string
+	ManifestDigest string
 }

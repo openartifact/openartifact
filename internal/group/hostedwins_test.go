@@ -19,6 +19,7 @@ import (
 	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/ocipath"
 	"github.com/openartifact/openartifact/internal/pypisimple"
+	"github.com/openartifact/openartifact/internal/repotype"
 )
 
 // hostedWinsCase is one format's dependency-confusion scenario. The hosted
@@ -699,7 +700,13 @@ func TestGroupGate_CanceledWhileWaitingAbortsTheMember(t *testing.T) {
 
 	be := Backend{
 		Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
-		ServeMember: func(w http.ResponseWriter, _ *http.Request, _ *models.Repository, _ string) {
+		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, _ string) {
+			// The proxy is asked before the gate: it must not have the package.
+			if m.RepoType == repotype.Proxy {
+				http.NotFound(w, r)
+				return
+			}
+
 			w.WriteHeader(http.StatusOK)
 
 			_, writeErr = io.WriteString(w, "{}")
