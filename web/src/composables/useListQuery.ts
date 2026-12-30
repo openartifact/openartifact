@@ -42,6 +42,8 @@ export interface ListQueryOptions<S extends Schema, Row, Meta = undefined> {
   /** `page`: page + limit (page number in the URL). `cursor`: "load more" chunks, nothing but filters in the URL. */
   paging?: 'page' | 'cursor'
   limit?: number
+  /** URL parameter of the page number (default `page`); a second list on the same page needs its own. */
+  pageParam?: string
   /** Filter keys typed as text: the input updates at once, the URL (and the fetch) follow after `debounceMs`. */
   debounce?: (keyof S & string)[]
   debounceMs?: number
@@ -78,7 +80,6 @@ export interface ListQuery<S extends Schema, Row, Meta = undefined> {
   reload(): Promise<void>
 }
 
-const PAGE = 'page'
 const SORT = 'sort'
 const DIR = 'dir'
 
@@ -89,6 +90,7 @@ const DIR = 'dir'
  */
 export function useListQuery<S extends Schema, Row, Meta = undefined>(opts: ListQueryOptions<S, Row, Meta>): ListQuery<S, Row, Meta> {
   const paging = opts.paging ?? 'page'
+  const PAGE = opts.pageParam ?? 'page'
   const limit = opts.limit ?? 25
   const debounceMs = opts.debounceMs ?? 250
   const debounced = new Set<string>(opts.debounce ?? [])
