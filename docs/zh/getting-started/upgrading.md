@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 4fc736a2f7800695e526fa1f1cd4fbe0f46c7f73f3cfb7f5b04eaffb6fd5c862 -->
+<!-- English source sha256: 3584d2f556086ff6c9cdc24f0a5632dfb353e891a22503e06607c88f8a8dfc99 -->
 
 # 升级
 
@@ -236,7 +236,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - 升级后失效的项目令牌需要重新签发:角色高于其创建者当前角色的令牌会被撤销。
 - 升级前存储的机密发现项,其 `line_hint` 为空;新的只指出行号。如有需要请重新扫描。
 - 在依赖 `openartifact rebuild --deep` 之前,先[为现有边车记录签名](../operations/rebuild-from-storage.md#签名):它现在会跳过丢失了元数据且未签名的对象。
-- 检查导入扫描结果的流水线（`POST …/vuln/scans/import`）：与声明格式不符的文档、失败或没有 `results` 的 SARIF run，以及没有 ID 的发现项，现在返回 `422`。以前它们会被存为一次没有发现项的扫描。
+- 检查导入扫描结果的流水线（`POST …/vuln/scans/import`）：与声明格式不符的文档、失败或没有 `results` 的 SARIF run，以及没有 ID 的发现项，现在返回 `422`。以前这样的扫描可能会在缺少这些发现项的情况下被保存，或被存为一次没有发现项的扫描。
 
 ### 0.33.0
 
