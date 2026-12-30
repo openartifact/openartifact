@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/openartifact/openartifact/internal/gpgresolver"
@@ -256,7 +257,25 @@ func parseSpooled(sp *base.Spool) (*pkgrpm.Package, error) {
 		return nil, fmt.Errorf("failed to parse rpm: %w", err)
 	}
 
+	pkg.Arch = rpmArch(pkg)
+
 	return pkg, nil
+}
+
+// rpmArch is the architecture a package is stored and indexed under. The header
+// of a source package holds the architecture of the host that built it; rpm and
+// dnf call it "src", or "nosrc" when it leaves out some of its sources.
+func rpmArch(pkg *pkgrpm.Package) string {
+	if !pkg.IsSource {
+		return pkg.Arch
+	}
+
+	left := func(f pkgrpm.SourceFile) bool { return f.NoSource }
+	if slices.ContainsFunc(pkg.Sources, left) || slices.ContainsFunc(pkg.Patches, left) {
+		return "nosrc"
+	}
+
+	return "src"
 }
 
 // newComponent builds the stored rpm package record for pkg referencing blob blobUUID.
