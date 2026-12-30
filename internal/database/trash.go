@@ -691,6 +691,31 @@ func (p *TrashStore) purgeRepository(ctx context.Context, id string, mode trashL
 		args = append(args, p.trashDefault())
 	}
 
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin purge repository: %w", err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	var locked bool
+
+	err = tx.QueryRowContext(ctx,
+		`SELECT true FROM repositories WHERE id = $1::uuid AND deleted_at IS NOT NULL`+expired+` FOR UPDATE`,
+		args...).Scan(&locked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrTrashNotFound
+	}
+
+	if err != nil {
+		return nil, fmt.Errorf("lock repository to purge: %w", err)
+	}
+
+	dropped, err := dropQuayState(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+
 	// One statement: every sub-statement sees the same snapshot, so the
 	// repository's generated-metadata blobs are read before the cascade removes
 	// their repository_metadata rows. Those blobs have no blobs row and would
@@ -701,7 +726,7 @@ func (p *TrashStore) purgeRepository(ctx context.Context, id string, mode trashL
 		sizes   string
 	)
 
-	if err := p.db.QueryRowContext(ctx,
+	if err := tx.QueryRowContext(ctx,
 		`WITH del AS (DELETE FROM repositories WHERE id = $1::uuid AND deleted_at IS NOT NULL`+expired+` RETURNING id),
 		      m AS (SELECT blob_sha256, max(blob_size) AS blob_size FROM repository_metadata
 		             WHERE repository_id = $1::uuid GROUP BY blob_sha256 ORDER BY blob_sha256)
@@ -714,6 +739,16 @@ func (p *TrashStore) purgeRepository(ctx context.Context, id string, mode trashL
 
 	if deleted == 0 {
 		return nil, ErrTrashNotFound
+	}
+
+	if dropped {
+		if err := revokeExcessProjectTokens(ctx, tx, ""); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit purge repository: %w", err)
 	}
 
 	out := &models.TrashPurgeResult{
