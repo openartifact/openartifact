@@ -229,7 +229,7 @@ Two read-only endpoints answer pass or fail for a pipeline. Both need only **rea
 | Check | Passes when |
 |---|---|
 | `vulnerabilities` | the newest scan of the digest that ran is `completed` and no finding meets the criteria; without `kev`, `epss_min` or `min_priority` the criteria are `min_priority=high` |
-| `license` | no blocking [license policy](#license-scans-and-policies) is violated by the licenses of the SBOM; with a blocking policy and no SBOM the check fails |
+| `license` | no package of the SBOM violates a blocking [license policy](#license-scans-and-policies); each package is checked with its own licenses, and one without a license violates nothing. `detail` names the packages (at most 5). With a blocking policy and no SBOM the check fails |
 | `quarantine` | the image is not [quarantined](#quarantine) |
 | `attestations` | the image has at least one signature or attestation and none failed verification; reported only when attestation indexing is available |
 

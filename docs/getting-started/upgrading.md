@@ -231,6 +231,7 @@ Newest first. Each version starts with **What you must do**; the text below it l
 - Stop expecting `vulnerabilities` from `oa vuln list --format json`. The command and the web UI already page.
 - Check the free space for temporary files if you run proxy repositories: OpenArtifact now downloads up to 32 files from upstreams at once instead of 16, and one repository can use 16 of them. Metadata has 32 places of its own.
 - Set `OPENARTIFACT_PROXY_MAX_CONCURRENT_FETCHES=16` to keep the old limit for files. Metadata then has 16 places too, and one repository can use 8 of each.
+- Expect the image gate (`GET …/gate?digest=`, `oa gate`) to fail for images it passed before, if a blocking license policy has `allowed_licenses`: every package of the SBOM must now have an allowed license. Before, one allowed license anywhere in the image was enough. See [gates for pipelines](../security/scanning.md#gates-for-pipelines).
 
 ### 0.33.0
 

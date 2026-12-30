@@ -89,7 +89,9 @@ func (v Violation) Blocking() bool { return v.Action == ActionBlock }
 // Licenses are normalized (aliases, SPDX spelling) before matching. No licenses
 // means no violations and no database access.
 func Evaluate(ctx context.Context, db PolicyLister, log *logger.Logger, repoID string, licenses []string) ([]Violation, error) {
-	licenses = normalize(log, licenses)
+	detector := license.NewDetector(log)
+
+	licenses = normalize(detector, licenses)
 	if len(licenses) == 0 {
 		return nil, nil
 	}
@@ -99,8 +101,51 @@ func Evaluate(ctx context.Context, db PolicyLister, log *logger.Logger, repoID s
 		return nil, err //nolint:wrapcheck // callers log it and answer with a fixed message
 	}
 
+	return evaluate(detector, policies, licenses), nil
+}
+
+// Package is a package of an SBOM with the licenses it declares.
+type Package struct {
+	Name     string // name@version
+	Licenses []string
+}
+
+// BlockedPackage is a package whose licenses violate a "block" policy.
+type BlockedPackage struct {
+	Package   string // the name of the Package
+	Violation string // the first violation
+}
+
+// BlockedPackages checks the packages of an SBOM one by one against the "block"
+// policies of the repository: each package has to satisfy them with its own
+// licenses, whatever the others declare. Packages without a license violate
+// nothing.
+func BlockedPackages(
+	ctx context.Context, db PolicyLister, log *logger.Logger, repoID string, packages []Package,
+) ([]BlockedPackage, error) {
+	policies, err := db.ListLicensePolicies(ctx, repoID)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // callers log it and answer with a fixed message
+	}
+
 	detector := license.NewDetector(log)
 
+	var out []BlockedPackage
+
+	for _, p := range packages {
+		violations := Blocked(evaluate(detector, policies, normalize(detector, p.Licenses)))
+		if len(violations) == 0 {
+			continue
+		}
+
+		out = append(out, BlockedPackage{Package: p.Name, Violation: violations[0].Violation})
+	}
+
+	return out, nil
+}
+
+// evaluate checks normalized licenses against the enabled policies.
+func evaluate(detector *license.Detector, policies []*models.LicensePolicy, licenses []string) []Violation {
 	var violations []Violation
 
 	for _, policy := range policies {
@@ -123,7 +168,7 @@ func Evaluate(ctx context.Context, db PolicyLister, log *logger.Logger, repoID s
 		}
 	}
 
-	return violations, nil
+	return violations
 }
 
 // Blocked returns the violations that come from "block" policies.
@@ -141,8 +186,7 @@ func Blocked(violations []Violation) []Violation {
 
 // normalize trims the licenses, resolves aliases and drops empties and
 // duplicates.
-func normalize(log *logger.Logger, licenses []string) []string {
-	detector := license.NewDetector(log)
+func normalize(detector *license.Detector, licenses []string) []string {
 	out := make([]string, 0, len(licenses))
 
 	for _, l := range licenses {
@@ -247,7 +291,7 @@ func RefuseUnderivable(w http.ResponseWriter, r *http.Request, db PolicyLister, 
 // after the metadata is parsed and validated and before anything is stored; the
 // caller MUST return without writing when it returns true.
 func Enforce(w http.ResponseWriter, r *http.Request, db PolicyLister, log *logger.Logger, repoID string, licenses ...string) bool {
-	licenses = normalize(log, licenses)
+	licenses = normalize(license.NewDetector(log), licenses)
 	if len(licenses) == 0 {
 		return false
 	}
@@ -313,7 +357,7 @@ func Record(
 	licenses []string,
 	source string,
 ) (*models.LicenseScanResult, []Violation, error) {
-	licenses = normalize(log, licenses)
+	licenses = normalize(license.NewDetector(log), licenses)
 
 	violations, err := Evaluate(ctx, db, log, repoID, licenses)
 	if err != nil {

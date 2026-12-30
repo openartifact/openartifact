@@ -561,18 +561,22 @@ func (h *VulnHandler) gateLicenses(
 		return fmt.Errorf("SBOM components: %w", err)
 	}
 
-	var licenses []string
-	for _, c := range comps {
-		licenses = append(licenses, c.Licenses...)
+	packages := make([]licensepolicy.Package, len(comps))
+
+	for i, c := range comps {
+		packages[i] = licensepolicy.Package{Name: c.Name, Licenses: c.Licenses}
+		if c.Version != "" {
+			packages[i].Name += "@" + c.Version
+		}
 	}
 
-	violations, err := licensepolicy.Evaluate(ctx, h.db, h.log, repo.ID, licenses)
+	blocked, err := licensepolicy.BlockedPackages(ctx, h.db, h.log, repo.ID, packages)
 	if err != nil {
 		return fmt.Errorf("license evaluation: %w", err)
 	}
 
-	if blocked := licensepolicy.Blocked(violations); len(blocked) > 0 {
-		check.Detail = fmt.Sprintf("%d blocking license violation(s), first: %s", len(blocked), blocked[0].Violation)
+	if len(blocked) > 0 {
+		check.Detail = blockedPackagesDetail(blocked)
 	} else {
 		check.Pass, check.Detail = true, fmt.Sprintf("%d package(s) evaluated, no blocking violation", len(comps))
 	}
@@ -580,6 +584,24 @@ func (h *VulnHandler) gateLicenses(
 	resp.Checks = append(resp.Checks, check)
 
 	return nil
+}
+
+// maxGatePackages bounds the packages a failed license check names.
+const maxGatePackages = 5
+
+func blockedPackagesDetail(blocked []licensepolicy.BlockedPackage) string {
+	named := make([]string, 0, maxGatePackages)
+
+	for _, b := range blocked[:min(len(blocked), maxGatePackages)] {
+		named = append(named, b.Package+" ("+b.Violation+")")
+	}
+
+	detail := fmt.Sprintf("%d package(s) violate a blocking license policy: %s", len(blocked), strings.Join(named, ", "))
+	if more := len(blocked) - len(named); more > 0 {
+		detail += fmt.Sprintf(" and %d more", more)
+	}
+
+	return detail
 }
 
 func (h *VulnHandler) gateQuarantine(
