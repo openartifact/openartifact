@@ -171,8 +171,9 @@ func (c *Consumer) Record(ctx context.Context, kind, key string, payload []byte)
 	return at, err == nil, err
 }
 
-// Hold makes the request recorded at at one that Settle finishes. Call it in the
-// critical section that schedules the work, so that no earlier run can settle it.
+// Hold makes the request that was recorded at the given time one that Settle
+// finishes. Call it in the critical section that schedules the work, so that no
+// earlier run can settle it.
 func (c *Consumer) Hold(kind, key string, at time.Time) {
 	k := ref{kind, key}
 
