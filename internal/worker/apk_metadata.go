@@ -77,7 +77,13 @@ func NewApkMetadataWorker(
 func (w *ApkMetadataWorker) ForwardTo(s *workq.Store) { w.q.forwardTo(s) }
 
 // ServeFrom makes the worker regenerate what the requests claimed by c ask for.
-func (w *ApkMetadataWorker) ServeFrom(c *workq.Consumer) { w.q.serveFrom(c, w.NotifyStale) }
+func (w *ApkMetadataWorker) ServeFrom(c *workq.Consumer) {
+	w.q.serveFrom(c, func(repoID string) {
+		if w.onStale != nil {
+			w.onStale(repoID)
+		}
+	})
+}
 
 // WithDebounce sets the quiet period a notification waits for.
 func (w *ApkMetadataWorker) WithDebounce(d time.Duration) *ApkMetadataWorker {

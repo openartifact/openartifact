@@ -825,9 +825,11 @@ func (h *NPMUploadHandler) npmVersionSize(ctx context.Context, v *models.NPMVers
 		return 0
 	}
 
-	id, exists, err := h.blobStore.ExistsBySHA256(ctx, v.BlobSHA256)
-	if err != nil || !exists {
-		return 0
+	// As in the maven blobSize: the key is the digest unless a lookup knows an
+	// alias, and a blob can be readable without the primary store holding it.
+	id := v.BlobSHA256
+	if key, exists, err := h.blobStore.ExistsBySHA256(ctx, v.BlobSHA256); err == nil && exists {
+		id = key
 	}
 
 	size, err := h.blobStore.GetSize(ctx, id)

@@ -69,7 +69,13 @@ func NewPacmanMetadataWorker(
 func (w *PacmanMetadataWorker) ForwardTo(s *workq.Store) { w.q.forwardTo(s) }
 
 // ServeFrom makes the worker regenerate what the requests claimed by c ask for.
-func (w *PacmanMetadataWorker) ServeFrom(c *workq.Consumer) { w.q.serveFrom(c, w.NotifyStale) }
+func (w *PacmanMetadataWorker) ServeFrom(c *workq.Consumer) {
+	w.q.serveFrom(c, func(repoID string) {
+		if w.onStale != nil {
+			w.onStale(repoID)
+		}
+	})
+}
 
 // WithDebounce sets how long a burst of uploads is coalesced.
 func (w *PacmanMetadataWorker) WithDebounce(d time.Duration) *PacmanMetadataWorker {

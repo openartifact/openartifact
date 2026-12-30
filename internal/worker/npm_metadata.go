@@ -44,7 +44,7 @@ func NewNPMMetadataWorker(db NPMMetadataStore, log *logger.Logger, sqlDB *sql.DB
 func (w *NPMMetadataWorker) ForwardTo(s *workq.Store) { w.q.forwardTo(s) }
 
 // ServeFrom makes the worker regenerate what the requests claimed by c ask for.
-func (w *NPMMetadataWorker) ServeFrom(c *workq.Consumer) { w.q.serveFrom(c, w.q.Notify) }
+func (w *NPMMetadataWorker) ServeFrom(c *workq.Consumer) { w.q.serveFrom(c, nil) }
 
 func (w *NPMMetadataWorker) WithDebounce(d time.Duration) *NPMMetadataWorker {
 	w.q.setDebounce(d)

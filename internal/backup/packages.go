@@ -157,11 +157,11 @@ func (x *exporter) writePackageRows(
 // only target the tables the format declares.
 func (e *Engine) restorePackageRows(ctx context.Context, r io.Reader, name string, st *restoreState) error {
 	repo, d, set := e.resolveRowSet(name, st)
-	if set == nil {
-		return nil
-	}
 
-	br := bufio.NewReader(io.LimitReader(ctxReader{ctx: ctx, r: r}, maxTableSize))
+	_, table, _ := strings.Cut(strings.TrimPrefix(name, packageRowsDir), "/")
+	table = strings.TrimSuffix(table, ".jsonl")
+
+	br := bufio.NewReader(ctxReader{ctx: ctx, r: r})
 	batch := make([]json.RawMessage, 0, database.PackageRestoreBatch)
 	flush := func() {
 		if len(batch) > 0 {
@@ -171,26 +171,86 @@ func (e *Engine) restorePackageRows(ctx context.Context, r io.Reader, name strin
 	}
 
 	for {
-		line, err := br.ReadBytes('\n')
-		if line = bytes.TrimSpace(line); len(line) > 0 {
-			batch = append(batch, line)
+		line, err := readRow(br, maxRowSize)
+
+		last := errors.Is(err, io.EOF)
+		if err != nil && !last {
+			return fmt.Errorf("failed to read %s: %w", name, err)
+		}
+
+		if len(line) > 0 {
+			st.rowsRead[table]++
+
+			// The rows of a skipped entry are only counted.
+			if set != nil {
+				batch = append(batch, line)
+			}
+
 			if len(batch) == database.PackageRestoreBatch {
 				flush()
 			}
 		}
 
-		if errors.Is(err, io.EOF) {
+		if last {
 			break
-		}
-
-		if err != nil {
-			return fmt.Errorf("failed to read %s: %w", name, err)
 		}
 	}
 
 	flush()
 
 	return nil
+}
+
+// maxRowSize bounds one line of a package_rows entry held in memory: the most
+// PostgreSQL returns for one value, so no row a backup wrote exceeds it.
+const maxRowSize = 1 << 30
+
+// errRowTooLong reports a package_rows line over the limit.
+var errRowTooLong = errors.New("row is too long")
+
+// readRow reads the next line, without the space around it, of at most limit
+// bytes. The last line comes with io.EOF.
+func readRow(br *bufio.Reader, limit int) ([]byte, error) {
+	var line []byte
+
+	for {
+		part, err := br.ReadSlice('\n')
+		if len(line)+len(part) > limit {
+			return nil, fmt.Errorf("%w: more than %d bytes", errRowTooLong, limit)
+		}
+
+		line = append(line, part...)
+
+		if !errors.Is(err, bufio.ErrBufferFull) {
+			return bytes.TrimSpace(line), err //nolint:wrapcheck // the caller names the entry and tests io.EOF
+		}
+	}
+}
+
+// checkRowCounts compares the package rows read from the archive with the
+// numbers its manifest records, so that an archive with rows missing is not
+// restored as if it were complete.
+func (e *Engine) checkRowCounts(st *restoreState, manifest *BackupManifest) {
+	tables := map[string]struct{}{}
+	for table := range st.rowsRead {
+		tables[table] = struct{}{}
+	}
+
+	// A table missing from the archive has no rows read.
+	for _, repo := range st.restoredRepos {
+		if d, ok := storage.Lookup(repo.Format); ok {
+			for _, set := range packageRowSets(d) {
+				tables[set.Name()] = struct{}{}
+			}
+		}
+	}
+
+	for table := range tables {
+		want, recorded := manifest.TableCounts[table]
+		if got := st.rowsRead[table]; recorded && got != want {
+			e.restoreWarn("the archive does not hold the package rows its manifest records", "table", table, "read", got, "manifest", want)
+		}
+	}
 }
 
 // resolveRowSet maps a package_rows entry to the restored repository, its

@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/storage"
 )
 
@@ -483,4 +484,93 @@ func TestPromoteStagingRacingAMoveLeavesNoStrayCopy(t *testing.T) {
 	r.sweep()
 	r.noStray(sha, testColdBackend)
 	r.mustReadable(sha, data)
+}
+
+// uploadBlob commits data the way an upload does, creating its row.
+func (r *rig) uploadBlob(sha string, data []byte) error {
+	return storage.CommitBlob(context.Background(), r.db, r.store, storage.BytesBlob(sha, data, nil),
+		func(context.Context, string) error {
+			r.db.mu.Lock()
+			defer r.db.mu.Unlock()
+
+			if r.db.blobs[sha] == nil {
+				r.db.blobs[sha] = &models.BlobFacts{SHA256: sha, SizeBytes: int64(len(data))}
+			}
+
+			return nil
+		})
+}
+
+func (r *rig) deleteRow(sha string) {
+	r.db.mu.Lock()
+	defer r.db.mu.Unlock()
+
+	delete(r.db.blobs, sha)
+}
+
+// A blob deleted while it was on the cold tier and uploaded again within the
+// grace period ends up on the primary tier, where its new row places it, and the
+// copy on the cold tier goes away. That holds whether or not the primary tier
+// still has the copy the move left behind.
+func TestUploadOfADeletedColdBlobGoesToThePrimaryTier(t *testing.T) {
+	t.Parallel()
+
+	for name, sweptFirst := range map[string]bool{"primary copy gone": true, "primary copy still there": false} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			data := []byte("deleted on the cold tier and uploaded again")
+			r := newRig(t)
+			sha := r.addBlob(data, 48*time.Hour)
+
+			if sweptFirst {
+				r.moveCold(sha) // and sweeps the primary copy away
+			} else if _, err := r.mover.Move(context.Background(), sha, testColdBackend, "test"); err != nil {
+				t.Fatalf("move to cold: %v", err)
+			}
+
+			// While the blob has a row it stays where it is.
+			if err := r.uploadBlob(sha, data); err != nil {
+				t.Fatalf("upload: %v", err)
+			}
+
+			r.deleteRow(sha)
+
+			if err := r.uploadBlob(sha, data); err != nil {
+				t.Fatalf("upload after the delete: %v", err)
+			}
+
+			r.sweep()
+			r.noStray(sha, "")
+		})
+	}
+}
+
+// An upload that cannot write to the primary tier leaves the cold copy, the only
+// one there is, out of the deletion queue.
+func TestFailedUploadKeepsTheColdCopy(t *testing.T) {
+	t.Parallel()
+
+	data := []byte("the only copy is cold")
+	r := newRig(t)
+	sha := r.addBlob(data, 48*time.Hour)
+	r.moveCold(sha)
+	r.deleteRow(sha)
+	r.replaceTier("", func(t *Tier) { t.Store = &failingPutStore{BlobStore: t.Store} })
+
+	if err := r.uploadBlob(sha, data); err == nil {
+		t.Fatal("upload succeeded without a primary write")
+	}
+
+	r.sweep()
+
+	if ok, err := r.cold.Exists(context.Background(), sha); err != nil || !ok {
+		t.Fatalf("cold copy = %v, %v, want it kept", ok, err)
+	}
+}
+
+type failingPutStore struct{ storage.BlobStore }
+
+func (s *failingPutStore) Put(context.Context, io.Reader, map[string]string) (string, error) {
+	return "", errors.New("primary store is full")
 }
