@@ -70,6 +70,23 @@ describe('StorageBackendsPage', () => {
     wrapper.unmount()
   })
 
+  it('shows a load failure with a retry instead of an empty list', async () => {
+    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async () =>
+      new Response(JSON.stringify({ error: 'database error' }), { status: 500 })) as never)
+    const wrapper = mountPage()
+    await flushPromises()
+    const block = wrapper.get('[data-state="error"]')
+    const before = fetchSpy.mock.calls.length
+
+    stubFetch()
+    await block.get('button').trigger('click')
+    await flushPromises()
+    expect(before).toBeGreaterThan(0)
+    expect(wrapper.find('[data-state="error"]').exists()).toBe(false)
+    expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
   it('shows what each backend stores, and a dash when the server reports nothing', async () => {
     stubFetch()
     const wrapper = mountPage()
