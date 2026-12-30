@@ -247,6 +247,7 @@
   "adm.projects.policy.allFormats": "Autoriser tous les formats",
   "adm.projects.policy.allowedFormats": "Formats autorisés",
   "adm.projects.policy.allowedFormatsHint": "Les dépôts de ce projet ne peuvent utiliser que les formats sélectionnés.",
+  "adm.projects.policy.formatsMissing": "Sélectionnez au moins un format.",
   "adm.projects.policy.allowedRepoTypes": "Types de dépôt autorisés",
   "adm.projects.policy.repoType.hosted": "Hébergé",
   "adm.projects.policy.repoType.proxy": "Proxy",
