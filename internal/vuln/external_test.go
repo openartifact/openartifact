@@ -73,7 +73,8 @@ func TestParseExternalAcceptsCleanScans(t *testing.T) {
 		"osv-scanner": {ExternalOSVScanner, `{"results":[]}`},
 		"osv-scanner package": {ExternalOSVScanner, `{"results":[{"packages":[{"package":{"name":"a","version":"1","ecosystem":"npm"},
 			"licenses":["MIT"]}]}]}`},
-		"sarif": {ExternalSARIF, `{"version":"2.1.0","runs":[{"tool":{"driver":{"rules":[]}},"results":[]}]}`},
+		"sarif":                   {ExternalSARIF, `{"version":"2.1.0","runs":[{"tool":{"driver":{"rules":[]}},"results":[]}]}`},
+		"osv-scanner no packages": {ExternalOSVScanner, `{"results":[{"packages":[]}]}`},
 		"sarif with invocation": {ExternalSARIF, `{"version":"2.1.0","runs":[{"invocations":[{"executionSuccessful":true}],
 			"results":[]}]}`},
 	} {
