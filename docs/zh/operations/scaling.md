@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 466223083a19656b684a92e4ca1e264f2a93625ab6b5b4cde4bf2c3241224feb -->
+<!-- English source sha256: 0bad60e35f809762cb8fbc1138e4628d914b02d805b5a926ecff74fb9df7d31f -->
 
 # 扩缩容与角色
 
@@ -70,7 +70,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 - 工作运行期间再次发出的同一请求会被保留，留待再跑一次。
 - 如果 worker 挂了，租约过期后另一个 worker 会接管该请求。
 - 针对同一目标的请求会合并：每种 kind 和 key 只有一行。
-- worker 每 1 秒轮询一次。角色为 `all` 的进程每 10 秒轮询一次；只有在存在单独的 `web` 进程时它才会有行可取。元数据再生随后仍然要等惯常的防抖。
+- worker 每 1 秒轮询一次。角色为 `all` 的进程每 10 秒轮询一次。它自己的工作会立即执行，并把元数据再生记录在同一张表中，这样被中断或失败的再生会被重新执行。元数据再生随后仍然要等惯常的防抖。
 
 多个副本可以同时领取请求：领取使用 `FOR UPDATE SKIP LOCKED`。
 

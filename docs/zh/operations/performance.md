@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 1f667ccd3b803f6732581401df15261a0ccfb4fe8a930c70c9c4446e32138613 -->
+<!-- English source sha256: 792106adfedd4086bcba00b4e964b93122e92b4a49003af5ed791445ff6ea69d -->
 
 # 性能
 
@@ -198,6 +198,7 @@ APK、Cargo、Conda、Git LFS、Maven、npm、Nix、NuGet、PyPI 和 Terraform �
 - `OPENARTIFACT_METADATA_REGEN_CONCURRENCY` 限制跨所有格式的并发运行数。
 - 同一时间只有一个服务端副本再生某个键。发现另一个副本在做同样工作的副本会带退避重试。
 - 关闭时服务端最多用 10 s 排空待处理的再生。
+- 被中断或失败的再生会重做:其请求保存在 PostgreSQL 中,直到成功为止。下一次尝试大约在 30 s 之后,重启后也是如此;如果一直失败,间隔会增长到 1 h。新的上传会立即触发再生。批量操作(例如恢复)同时最多保存 5,000 个这样的请求。
 
 ### 存储配额
 

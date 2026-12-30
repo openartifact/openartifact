@@ -50,16 +50,18 @@ type backend interface {
 	renew(ctx context.Context, held []ref, lease time.Duration) error
 	finish(ctx context.Context, r ref, upTo time.Time) error
 	release(ctx context.Context, r ref) error
+	put(ctx context.Context, r ref, payload []byte) error
+	record(ctx context.Context, r ref, payload []byte, lease time.Duration) (time.Time, error)
 }
 
-// settlement is a Settle call waiting for the poll loop.
-type settlement struct {
-	ref  ref
-	done bool
-}
+// maxRecorded is how many claims a process may hold and still record its own
+// work (Record). A bulk operation, such as a restore, notifies every package at
+// once: renewing that many claims would load the database for longer than the
+// work takes.
+const maxRecorded = 5000
 
-// finished is a settlement matched with its claim: the work that is over, and
-// the newest request it covers.
+// finished is a Settle call waiting for the poll loop: the work that is over,
+// and the newest request it covers.
 type finished struct {
 	ref  ref
 	upTo time.Time
@@ -82,7 +84,7 @@ type Consumer struct {
 	// held are the claimed requests whose work is not finished, with the latest
 	// RequestedAt claimed: what a finished work covers.
 	held    map[ref]time.Time
-	settled []settlement
+	settled []finished
 	// gaveUp are the claims of work that settled not done: no longer renewed,
 	// so the request is retried once the lease lapses (the retry backoff), or
 	// at once after Release. A set, forgotten when the request is claimed again
@@ -151,14 +153,75 @@ func (c *Consumer) Stop() {
 	<-c.done
 }
 
+// Record stores work that this process is about to do itself, claimed by this
+// consumer, and returns when it was recorded: pass that to Hold once the work is
+// scheduled. ok is false when there is nothing to hold, because too many claims
+// are held already (see maxRecorded).
+func (c *Consumer) Record(ctx context.Context, kind, key string, payload []byte) (time.Time, bool, error) {
+	c.mu.Lock()
+	full := len(c.held) >= maxRecorded
+	c.mu.Unlock()
+
+	if full {
+		return time.Time{}, false, nil
+	}
+
+	at, err := c.store.record(ctx, ref{kind, key}, payload, c.lease)
+
+	return at, err == nil, err
+}
+
+// Hold makes the request recorded at at one that Settle finishes. Call it in the
+// critical section that schedules the work, so that no earlier run can settle it.
+func (c *Consumer) Hold(kind, key string, at time.Time) {
+	k := ref{kind, key}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if at.After(c.held[k]) {
+		c.held[k] = at
+	}
+}
+
+// Holds reports whether a claim on (kind, key) is held: the work of it is not
+// settled, so work added to it needs no request of its own.
+func (c *Consumer) Holds(kind, key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	_, ok := c.held[ref{kind, key}]
+
+	return ok
+}
+
+// Leave stores work for the next consumer that looks: this process is shutting
+// down and does not take it on.
+func (c *Consumer) Leave(ctx context.Context, kind, key string, payload []byte) error {
+	return c.store.put(ctx, ref{kind, key}, payload)
+}
+
 // Settle tells the consumer that the work of (kind, key) it handed over with
 // Later is finished (done), or gave up and is to be retried by a later claim
 // (not done). It never blocks and is safe to call under a worker's own lock.
 // A key that no claim holds is ignored.
 func (c *Consumer) Settle(kind, key string, done bool) {
+	k := ref{kind, key}
+
 	c.mu.Lock()
-	c.settled = append(c.settled, settlement{ref: ref{kind, key}, done: done})
+
+	upTo, ok := c.held[k]
+	if ok {
+		// Taken out now, not when the loop gets to it: a request recorded in
+		// between is not covered by this work.
+		delete(c.held, k)
+		c.settled = append(c.settled, finished{ref: k, upTo: upTo, done: done})
+	}
 	c.mu.Unlock()
+
+	if !ok {
+		return
+	}
 
 	select {
 	case c.wake <- struct{}{}:
@@ -170,21 +233,8 @@ func (c *Consumer) Settle(kind, key string, done bool) {
 // work that gave up keeps it, claimed until the lease lapses (a retry backoff).
 func (c *Consumer) Flush(ctx context.Context) {
 	c.mu.Lock()
-	pending := c.settled
+	out := c.settled
 	c.settled = nil
-
-	var out []finished
-
-	for _, s := range pending {
-		upTo, ok := c.held[s.ref]
-		if !ok {
-			continue
-		}
-
-		delete(c.held, s.ref)
-
-		out = append(out, finished{ref: s.ref, upTo: upTo, done: s.done})
-	}
 	c.mu.Unlock()
 
 	for _, f := range out {

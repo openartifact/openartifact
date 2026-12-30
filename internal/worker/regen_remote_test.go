@@ -6,8 +6,12 @@ package worker
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
+	"time"
+
+	"database/sql"
 
 	"github.com/DATA-DOG/go-sqlmock"
 
@@ -215,5 +219,74 @@ func TestForwardingQueueWritesAnIdleRequestOncePerWindow(t *testing.T) {
 
 	if err := mock.ExpectationsWereMet(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A key that keeps failing is retried at growing intervals; a new request for it
+// is run at once.
+func TestRegenQueueSpacesRetriesOfAFailingKey(t *testing.T) {
+	q := newTestQueue(t, func(context.Context, string) error { return errTestBoom })
+	q.settle = func(string, bool) {}
+
+	fail := func(want time.Duration) {
+		t.Helper()
+
+		q.mu.Lock()
+		defer q.mu.Unlock()
+
+		q.spaceRetryLocked("repo", true)
+
+		if got := time.Until(q.retries["repo"].until); got > want || got < want-time.Minute/6 {
+			t.Errorf("next retry in %v, want about %v", got, want)
+		}
+	}
+
+	at := time.Now()
+
+	fail(regenRetryMin)
+
+	if !q.retryDue("repo", at) {
+		t.Error("the first retry has to wait")
+	}
+
+	fail(2 * regenRetryMin)
+
+	if q.retryDue("repo", at) {
+		t.Error("the same request is retried without a pause")
+	}
+
+	if !q.retryDue("repo", at.Add(time.Second)) {
+		t.Error("a new request has to wait")
+	}
+
+	for range 80 {
+		q.mu.Lock()
+		q.spaceRetryLocked("repo", true)
+		q.mu.Unlock()
+	}
+
+	fail(regenRetryMax)
+
+	q.mu.Lock()
+	q.spaceRetryLocked("repo", false)
+	q.mu.Unlock()
+
+	if !q.retryDue("repo", at) {
+		t.Error("a key that succeeded still waits")
+	}
+}
+
+// Work on a repository that is gone is finished, not retried for ever.
+func TestRegenQueueSettlesAMissingRepositoryAsDone(t *testing.T) {
+	var got settled
+
+	q := newTestQueue(t, func(context.Context, string) error { return fmt.Errorf("loading: %w", sql.ErrNoRows) })
+	q.settle = got.record
+
+	q.Notify("repo")
+	pollUntil(t, "the regeneration to settle", func() bool { return len(got.all()) == 1 })
+
+	if c := got.all()[0]; !c.done {
+		t.Fatalf("settle = %+v, want done", c)
 	}
 }

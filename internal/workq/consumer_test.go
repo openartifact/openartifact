@@ -7,6 +7,7 @@ package workq
 import (
 	"context"
 	"errors"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -28,6 +29,8 @@ type fakeBackend struct {
 	renewed  [][]ref
 	finished []finishCall
 	released []ref
+	left     []ref
+	recorded []ref
 	claimErr error
 }
 
@@ -72,6 +75,24 @@ func (f *fakeBackend) release(_ context.Context, r ref) error {
 	f.released = append(f.released, r)
 
 	return nil
+}
+
+func (f *fakeBackend) put(_ context.Context, r ref, _ []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.left = append(f.left, r)
+
+	return nil
+}
+
+func (f *fakeBackend) record(_ context.Context, r ref, _ []byte, _ time.Duration) (time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.recorded = append(f.recorded, r)
+
+	return time.Unix(int64(len(f.recorded)), 0), nil
 }
 
 func (f *fakeBackend) releasedRefs() []ref {
@@ -383,4 +404,74 @@ func TestConsumerStopWithoutStart(t *testing.T) {
 	c.Stop()
 	c.Start(context.Background())
 	c.Stop()
+}
+
+// Work a process records for itself is deleted once it is settled, and a request
+// recorded while that waits to be applied is not deleted with it.
+func TestConsumerRecordedWorkIsFinishedUpToItsRequest(t *testing.T) {
+	fb := &fakeBackend{}
+	c := newConsumer(fb, testLog(t))
+	ctx := t.Context()
+
+	record := func() time.Time {
+		t.Helper()
+
+		at, ok, err := c.Record(ctx, "regen:rpm", "repo", nil)
+		if err != nil || !ok {
+			t.Fatalf("record = %v, %v", ok, err)
+		}
+
+		c.Hold("regen:rpm", "repo", at)
+
+		return at
+	}
+
+	first := record()
+
+	if !c.Holds("regen:rpm", "repo") {
+		t.Fatal("the recorded request is not held")
+	}
+
+	c.Settle("regen:rpm", "repo", true)
+
+	if c.Holds("regen:rpm", "repo") {
+		t.Fatal("the settled request is still held")
+	}
+
+	record()
+	c.Flush(ctx)
+
+	calls := fb.finishedCalls()
+	if len(calls) != 1 || !calls[0].upTo.Equal(first) {
+		t.Errorf("finished = %+v, want one delete up to %v", calls, first)
+	}
+
+	if !c.Holds("regen:rpm", "repo") {
+		t.Error("the later request is not held any more")
+	}
+
+	// What is not settled when the process stops goes to the next one.
+	c.Release(ctx)
+
+	if got := fb.releasedRefs(); len(got) != 1 {
+		t.Errorf("released = %v, want the held request", got)
+	}
+}
+
+// A bulk operation does not make the process renew a claim per package.
+func TestConsumerRecordsABoundedNumberOfRequests(t *testing.T) {
+	fb := &fakeBackend{}
+	c := newConsumer(fb, testLog(t))
+
+	for i := range maxRecorded {
+		c.Hold("regen:maven", strconv.Itoa(i), time.Unix(1, 0))
+	}
+
+	if _, ok, err := c.Record(t.Context(), "regen:maven", "one more", nil); ok || err != nil {
+		t.Errorf("record beyond the limit = %v, %v; want nothing recorded", ok, err)
+	}
+
+	if len(fb.recorded) != 0 {
+		t.Errorf("stored %v", fb.recorded)
+	}
 }
