@@ -91,7 +91,7 @@ func TestIvySbtGroupHostedWinsAgainstPostgres(t *testing.T) {
 				w := httptest.NewRecorder()
 
 				h.Serve(w, r, grp, relPath, group.Backend{
-					Authorize: func(*http.Request, *models.Repository, string) bool { return true },
+					Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
 					ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, rel string) {
 						if m.RepoType != "proxy" {
 							r = r.Clone(r.Context())
