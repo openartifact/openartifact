@@ -315,6 +315,7 @@ func (a *app) registerRepositoryRoutes() {
 	w := &a.workers
 	repoHandler := api.NewRepositoriesHandler(db, log, evaluator).
 		WithBlobStore(a.store.blobs).
+		WithProxy(w.proxySvc).
 		WithPublisher(w.webhook).
 		WithTrashDefaultDays(a.cfg.Trash.RetentionDays).
 		WithGroupMetadata(w.groupMeta).

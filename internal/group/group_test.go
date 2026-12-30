@@ -28,7 +28,17 @@ type groupDB struct {
 	// condaNames is the package names a hosted conda member (by ID) holds;
 	// condaErr fails the lookups.
 	condaNames map[string][]string
+	rubyGems   map[string][]*models.RubyGem
 	condaErr   error
+	rubyErr    error
+}
+
+func (d *groupDB) HostedNamesHeld(context.Context, []string, []string) ([]models.HeldName, error) {
+	return nil, nil
+}
+
+func (d *groupDB) ListRubyGems(_ context.Context, repoID string) ([]*models.RubyGem, error) {
+	return d.rubyGems[repoID], d.rubyErr
 }
 
 func (d *groupDB) ListGroupMemberRepositories(context.Context, string) ([]*models.Repository, error) {

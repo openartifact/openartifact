@@ -54,7 +54,7 @@ func (h *Handler) ServeOCI(
 		return
 	}
 
-	members, err := h.members(r, grp)
+	members, blocked, err := h.members(r, grp)
 	if err != nil {
 		h.logFailure(r, "failed to load group members", grp, err)
 		ocipath.WriteError(w, http.StatusInternalServerError, "UNKNOWN", "internal error")
@@ -62,7 +62,13 @@ func (h *Handler) ServeOCI(
 		return
 	}
 
-	w, readable, err := authorizeMembers(w, r, members, be, func(*models.Repository) string { return relPath })
+	authPath := func(*models.Repository) string { return relPath }
+
+	w, readable, err := authorizeMembers(w, r, members, be, authPath)
+	if err == nil {
+		blocked, err = readableOf(r, blocked, be, authPath)
+	}
+
 	if err != nil {
 		h.logFailure(r, "failed to authorize group members", grp, err)
 		w.Header().Set("Cache-Control", "no-store")
@@ -71,7 +77,7 @@ func (h *Handler) ServeOCI(
 		return
 	}
 
-	readable, done := h.applyHostedWinsOCI(w, r, grp, readable, req, relPath, be)
+	readable, done := h.applyHostedWinsOCI(w, r, grp, readable, blocked, req, relPath, be)
 	if done {
 		return
 	}

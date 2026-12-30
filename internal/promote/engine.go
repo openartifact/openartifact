@@ -210,6 +210,10 @@ func (e *Engine) sources(ctx context.Context, p Params) (map[string]*models.Repo
 		return nil, fmt.Errorf("%w: target %s", ErrNotHosted, p.Target.Name)
 	}
 
+	if p.Target.Blocked {
+		return nil, fmt.Errorf("%w: target %s", ErrRepoBlocked, p.Target.Name)
+	}
+
 	srcs := map[string]*models.Repository{}
 
 	for _, it := range p.Items {
@@ -232,6 +236,10 @@ func (e *Engine) sources(ctx context.Context, p Params) (map[string]*models.Repo
 
 		if repo.RepoType != models.ProjectRepoTypeHosted {
 			return nil, &ItemError{SHA256: it.SHA256, Path: it.ArtifactPath, Err: fmt.Errorf("%w: source %s", ErrNotHosted, repo.Name)}
+		}
+
+		if repo.Blocked {
+			return nil, &ItemError{SHA256: it.SHA256, Path: it.ArtifactPath, Err: fmt.Errorf("%w: source %s", ErrRepoBlocked, repo.Name)}
 		}
 
 		if repo.Format != p.Target.Format || repo.Format != it.Format {

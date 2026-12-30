@@ -47,9 +47,11 @@ type DispatcherStore interface {
 	GetRepoMetadataByPath(ctx context.Context, repositoryID string, path string) (*models.RepoMetadata, error)
 	GetRepositoryByName(ctx context.Context, name string) (*models.Repository, error)
 	HasCondaPackageName(ctx context.Context, repoID string, name string) (bool, error)
+	HostedNamesHeld(ctx context.Context, repoIDs, names []string) ([]models.HeldName, error)
 	IvyModuleExists(ctx context.Context, repoID string, organisation string, module string) (bool, error)
 	ListCondaPackageNames(ctx context.Context, repoID string) ([]string, error)
 	ListGroupMemberRepositories(ctx context.Context, groupRepoID string) ([]*models.Repository, error)
+	ListRubyGems(ctx context.Context, repoID string) ([]*models.RubyGem, error)
 	SBTModuleExists(ctx context.Context, repoID string, groupID string, artifactID string) (bool, error)
 }
 
