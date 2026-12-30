@@ -1069,6 +1069,13 @@ func (s *Service) store(
 
 		if verr := o.verify(spool); verr != nil {
 			s.log.Warnw("proxy upstream file failed verification, refusing", "repo", repo.Name, "path", key, "error", verr)
+
+			// Nothing to check the file against right now: it is refused, but
+			// an older copy may stand in, unlike for a file that is wrong.
+			if errors.Is(verr, errUpstreamDown) {
+				return nil, errUpstreamDown
+			}
+
 			return nil, errVerify
 		}
 	}
