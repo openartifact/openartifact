@@ -51,10 +51,16 @@ func (p *VulnStore) GetVulnScanResultByID(ctx context.Context, repoID, id string
 // by ID, scoped to repoID. Returns ErrVulnScanNotFound when nothing matched.
 func (p *VulnStore) DeleteVulnScanResult(ctx context.Context, repoID, id string) error {
 	return p.execMatching(ctx, "delete vuln scan result", ErrVulnScanNotFound, `
-		DELETE FROM scan_jobs sj
-		USING vuln_results vr, artifact_refs ref
-		WHERE vr.id = $2 AND vr.scan_job_id = sj.id AND sj.scan_type = 'vuln'
-		  AND ref.id = sj.artifact_ref_id AND ref.repository_id = $1`, repoID, id)
+		WITH held AS MATERIALIZED (
+			-- The artifact is locked before its scan, as the writers of scans do.
+			SELECT sj.id
+			FROM artifact_refs ref
+			JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id AND sj.scan_type = 'vuln'
+			JOIN vuln_results vr ON vr.scan_job_id = sj.id
+			WHERE vr.id = $2 AND ref.repository_id = $1
+			FOR NO KEY UPDATE OF ref
+		)
+		DELETE FROM scan_jobs sj USING held WHERE sj.id = held.id`, repoID, id)
 }
 
 // SetVulnScanQuarantine sets the quarantined flag of exactly one vuln scan

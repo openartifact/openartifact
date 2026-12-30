@@ -247,7 +247,7 @@ func TestIvyRoundTripOnGenericTables(t *testing.T) {
 	art := func(name, ext, sha string) *models.IvyArtifact {
 		return &models.IvyArtifact{
 			RepositoryID: s.repo, Organisation: "org.ex", Module: "mod", Revision: "1.0", ArtifactName: name,
-			ArtifactType: "jar", ArtifactExt: ext, SHA256: sha, BlobKey: "k" + sha, SizeBytes: 4,
+			ArtifactType: "jar", ArtifactExt: ext, SHA256: sha, BlobKey: sha, SizeBytes: 4,
 		}
 	}
 
@@ -357,7 +357,7 @@ func TestSBTRoundTripOnGenericTables(t *testing.T) {
 
 	a := &models.SBTArtifact{
 		RepositoryID: s.repo, GroupID: "org.ex", ArtifactID: "lib_2.13", Version: "1.0", Filename: "lib_2.13-1.0.jar",
-		ScalaVersion: "2.13", SHA256: sha256Of("a"), BlobKey: "ka", SizeBytes: 4,
+		ScalaVersion: "2.13", SHA256: sha256Of("a"), BlobKey: sha256Of("a"), SizeBytes: 4,
 	}
 	if err := pg.CreateSBTArtifact(ctx, a); err != nil {
 		t.Fatalf("CreateSBTArtifact: %v", err)
