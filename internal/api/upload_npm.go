@@ -459,6 +459,12 @@ func (h *NPMUploadHandler) handlePublish(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// `npm deprecate` sends the whole packument back, tags included as it read
+	// them earlier: they would undo a publish that happened since.
+	if len(prepared) == 0 {
+		pub.DistTags = nil
+	}
+
 	// Every dist-tag must target a version in this publish or an existing one.
 	for tag, ver := range pub.DistTags {
 		if _, ok := pub.Versions[ver]; ok {
