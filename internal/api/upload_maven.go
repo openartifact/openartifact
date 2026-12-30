@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -143,6 +144,29 @@ func (h *MavenUploadHandler) resolveRepoID(ctx context.Context, name string) (st
 	return repo.ID, nil
 }
 
+// storedPath returns the path the file of the request is stored under: the
+// decoded path of the URL, or the path as sent when the file exists only there
+// (see the download handler in internal/format/maven).
+func (h *MavenUploadHandler) storedPath(r *http.Request, repoID string) (string, error) {
+	artPath, sent := urlparams.Decoded(r)["*"], urlparams.Vars(r)["*"]
+	if artPath == sent {
+		return artPath, nil
+	}
+
+	for _, p := range []string{artPath, sent} {
+		art, err := h.db.GetMavenArtifactByPath(r.Context(), repoID, p)
+		if err != nil {
+			return artPath, fmt.Errorf("get maven artifact: %w", err)
+		}
+
+		if art != nil {
+			return p, nil
+		}
+	}
+
+	return artPath, nil
+}
+
 //nolint:gocyclo,cyclop // protocol handler: branching mirrors spec state machine
 func (h *MavenUploadHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 	repoName := urlparams.Vars(r)["name"]
@@ -187,7 +211,16 @@ func (h *MavenUploadHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	artPath := chi.URLParam(r, "*")
+	artPath, err := h.storedPath(r, repoID)
+	if err != nil {
+		uploadResult = "error"
+
+		h.log.Errorw("failed to look up artifact", "path", artPath, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return
+	}
+
 	filename := filepath.Base(artPath)
 
 	if !pathseg.Path(artPath) {
@@ -673,7 +706,13 @@ func (h *MavenUploadHandler) handleDelete(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	artPath := chi.URLParam(r, "*")
+	artPath, err := h.storedPath(r, repoID)
+	if err != nil {
+		h.log.Errorw("failed to look up artifact", "path", artPath, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return
+	}
 
 	if strings.HasSuffix(artPath, "/") {
 		w.WriteHeader(http.StatusMethodNotAllowed)

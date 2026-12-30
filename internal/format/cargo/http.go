@@ -140,7 +140,7 @@ const indexMaxAge = 60
 const noIndexVersions = "0:0"
 
 func (h *HTTPHandler) handleSparseIndex(w http.ResponseWriter, r *http.Request) {
-	vars := urlparams.Vars(r)
+	vars := urlparams.Decoded(r)
 	repoName := vars["name"]
 	crateName := vars["crate"]
 
@@ -227,7 +227,7 @@ func (h *HTTPHandler) renderSparseIndex(ctx context.Context, repoID, crateName s
 }
 
 func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
-	vars := urlparams.Vars(r)
+	vars := urlparams.Decoded(r)
 	repoName := vars["name"]
 	crateName := vars["crate"]
 	version := vars["version"]
@@ -556,7 +556,7 @@ func (h *HTTPHandler) handleUnyank(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *HTTPHandler) setYanked(w http.ResponseWriter, r *http.Request, yanked bool) {
-	vars := urlparams.Vars(r)
+	vars := urlparams.Decoded(r)
 	repoName := vars["name"]
 	crateName := vars["crate"]
 	version := vars["version"]

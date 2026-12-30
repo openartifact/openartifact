@@ -119,12 +119,16 @@ func (h *Handler[A, S]) RegisterRoutes(r chi.Router, prefix string) {
 }
 
 func (h *Handler[A, S]) handleRequest(w http.ResponseWriter, r *http.Request) {
-	vars := urlparams.Vars(r)
-	repoName := vars["name"]
-	filePath := vars["*"]
-
-	repoID := h.ResolveRepoIDOrRespond(w, r, repoName)
+	repoID := h.ResolveRepoIDOrRespond(w, r, repoNameOf(r))
 	if repoID == "" {
+		return
+	}
+
+	filePath, err := h.storedPath(r, repoID)
+	if err != nil {
+		h.Log.Errorw("failed to get "+h.spec.Format+" artifact", "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
 		return
 	}
 
@@ -136,6 +140,35 @@ func (h *Handler[A, S]) handleRequest(w http.ResponseWriter, r *http.Request) {
 	case http.MethodDelete:
 		h.handleDelete(w, r, repoID, filePath)
 	}
+}
+
+// storedPath returns the path the file of the request is stored under: the
+// decoded path of the URL. Up to 0.33 a path the client escaped in another way
+// than Go does ("%2B" for "+") was stored as sent; a file that exists only
+// under such a path keeps being read, replaced and deleted there.
+func (h *Handler[A, S]) storedPath(r *http.Request, repoID string) (string, error) {
+	filePath, sent := urlparams.Decoded(r)["*"], urlparams.Vars(r)["*"]
+	if filePath == sent {
+		return filePath, nil
+	}
+
+	for _, p := range []string{filePath, sent} {
+		cur, legacy, ok := artifactpath.Split(p)
+		if !ok {
+			continue
+		}
+
+		artifact, err := h.lookup(r.Context(), repoID, cur, legacy)
+		if err != nil {
+			return "", err
+		}
+
+		if artifact != nil {
+			return p, nil
+		}
+	}
+
+	return filePath, nil
 }
 
 func repoNameOf(r *http.Request) string { return urlparams.Vars(r)["name"] }
