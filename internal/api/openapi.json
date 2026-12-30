@@ -11805,6 +11805,22 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "artifact_id",
+            "in": "query",
+            "description": "Keep the reports of this artifact. Repeat the parameter for several artifacts, at most 100.",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              }
+            }
           }
         ],
         "responses": {
@@ -13342,6 +13358,22 @@
             }
           },
           {
+            "name": "artifact_id",
+            "in": "query",
+            "description": "Keep the scans of this artifact. Repeat the parameter for several artifacts, at most 100.",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              }
+            }
+          },
+          {
             "name": "page",
             "in": "query",
             "schema": {
@@ -13957,6 +13989,22 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "artifact_id",
+            "in": "query",
+            "description": "Keep the scans of this artifact. Repeat the parameter for several artifacts, at most 100.",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "maxItems": 100,
+              "items": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 1024
+              }
             }
           }
         ],
