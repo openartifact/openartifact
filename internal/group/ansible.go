@@ -131,20 +131,25 @@ func ansibleMemberRequest(r *http.Request, offset int) *http.Request {
 
 // collectAnsibleList reads the list at path of member m page by page until its
 // last one. A list that cannot be read completely is failed: a partial list
-// would silently drop entries.
+// would silently drop entries. known holds the first pages that probeProxies got
+// already.
 func collectAnsibleList[T any](
 	h *Handler,
 	sess *mergeSession,
 	r *http.Request,
 	m *models.Repository,
 	path string,
+	known map[string]answer,
 	be Backend,
 	parse func(io.Reader) (ansiblePage[T], error),
 ) ([]T, ansibleListOutcome) {
 	var items []T
 
-	for range ansibleMaxPages {
-		a := h.askMember(sess, ansibleMemberRequest(r, len(items)), m, path, pkgansible.MaxDocBytes, be)
+	for page := range ansibleMaxPages {
+		a, ok := known[m.ID]
+		if !ok || page > 0 {
+			a = h.askMember(sess, ansibleMemberRequest(r, len(items)), m, path, pkgansible.MaxDocBytes, be)
+		}
 
 		switch {
 		case a.failed:
@@ -222,9 +227,11 @@ func (h *Handler) ansibleVersions(
 	)
 
 	path := "api/v3/collections/" + p.Namespace + "/" + p.Name + "/versions/"
+	ask := memberAsk{path: samePath(path), limit: pkgansible.MaxDocBytes}
+	known := h.probeProxies(sess, ansibleMemberRequest(r, 0), members, ask, false, be)
 
 	for _, m := range members {
-		refs, outcome := collectAnsibleList(h, sess, r, m, path, be, parseAnsibleVersionPage)
+		refs, outcome := collectAnsibleList(h, sess, r, m, path, known, be, parseAnsibleVersionPage)
 
 		switch outcome {
 		case ansibleListFailed:
@@ -354,7 +361,7 @@ func (h *Handler) serveAnsibleIndex(
 			continue
 		}
 
-		items, outcome := collectAnsibleList(h, sess, r, m, "api/v3/collections/", be, parseAnsibleIndexPage)
+		items, outcome := collectAnsibleList(h, sess, r, m, "api/v3/collections/", nil, be, parseAnsibleIndexPage)
 
 		switch outcome {
 		case ansibleListFailed:
