@@ -501,12 +501,17 @@ describe('RepoSettings: project move', () => {
     })
     const w = await mountSettings(repo({ project: 'team-a' }), { admin: true })
     await w.find('#rl-project').setValue('')
+    expect(saveDisabled(w)).toBe(false)
+    // Back to the original project: nothing to move, nothing else changed.
+    await w.find('#rl-project').setValue('team-a')
+    expect(saveDisabled(w)).toBe(true)
+
+    await w.find('#rl-project').setValue('')
     await save(w)
     expect(writes(calls)[0].body).toMatchObject({ project: 'system' })
-
+    // The repository is in the system project now, so the first one is a move again.
     await w.find('#rl-project').setValue('team-a')
-    // Back to the original project: nothing to move, nothing else changed.
-    expect(saveDisabled(w)).toBe(true)
+    expect(saveDisabled(w)).toBe(false)
   })
 
   it('does not send a project for non-admins and does not let them pick one', async () => {
