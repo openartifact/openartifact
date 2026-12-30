@@ -466,16 +466,20 @@ func (s *Store) ExistsBySHA256(ctx context.Context, sha string) (string, bool, e
 }
 
 // existsUnplaced reports whether the primary tier holds sha, a blob without a
-// row. A deleted blob whose bytes wait for the end of the grace period can still
-// be on another tier. A new row would not say so, and the tier would look unused:
-// that copy does not count, the upload writes the bytes to the primary tier, and
-// the copy is queued for deletion on its own, because the queued deletion of the
-// whole blob is dropped once the blob has a row again.
+// row. Only the primary tier counts: a deleted blob whose bytes wait for the end
+// of the grace period can still be on another tier, but a new row would not say
+// so and the tier would look unused.
+//
+// Such a copy is queued for deletion on its own, because the queued deletion of
+// the whole blob is dropped once the blob has a row again. It is queued only
+// when the primary tier has the bytes, so never before they are written there:
+// an upload that has to write them asks again afterwards (storage.CommitBlobs).
+// A tier that cannot be asked does not fail the upload.
 func (s *Store) existsUnplaced(ctx context.Context, sha string) (bool, error) {
 	snap := s.reg.Snapshot()
 
 	ok, err := snap.Primary().Store.Exists(ctx, sha)
-	if err != nil || ok {
+	if err != nil || !ok {
 		return ok, err //nolint:wrapcheck // the primary store's own answer
 	}
 
@@ -484,9 +488,17 @@ func (s *Store) existsUnplaced(ctx context.Context, sha string) (bool, error) {
 			continue
 		}
 
-		found, err := t.Store.Exists(ctx, sha)
+		tierCtx, cancel := context.WithTimeout(ctx, s.patience)
+		found, err := t.Store.Exists(tierCtx, sha)
+
+		cancel()
+
 		if err != nil {
-			return false, fmt.Errorf("tier %s: %w", t.Name, err)
+			if s.log != nil {
+				s.log.Warnw("could not look for an old copy of an uploaded blob", "blob", sha, "tier", t.Name, "error", err)
+			}
+
+			continue
 		}
 
 		if !found {
@@ -500,7 +512,7 @@ func (s *Store) existsUnplaced(ctx context.Context, sha string) (bool, error) {
 		}
 	}
 
-	return false, nil
+	return true, nil
 }
 
 // PresignURL implements storage.BlobStore: the URL is signed by the tier that
