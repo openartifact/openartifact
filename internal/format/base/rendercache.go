@@ -49,6 +49,11 @@ type Rendered struct {
 	// cache nor a client can keep serving it once the source recovers.
 	Transient bool
 
+	// Volatile marks a rendering with an input that its key does not cover. It
+	// is served like any other, to the requests sharing this render, and never
+	// cached.
+	Volatile bool
+
 	// Compact lets the cache keep a large (from compactBytes) document only
 	// in its gzip form, 5-10x smaller for JSON metadata, so a multi-megabyte
 	// document costs a fraction of its size in the byte budget and fits at all.
@@ -91,7 +96,7 @@ func gzipBytes(b []byte) []byte {
 // compact returns the form of r the cache keeps: r itself, or for a large
 // Compact document a copy that holds the gzip form only.
 func (r *Rendered) compact() *Rendered {
-	if !r.Compact || r.Opaque || r.Transient || len(r.Body) < compactBytes {
+	if !r.Compact || r.Opaque || r.Transient || r.Volatile || len(r.Body) < compactBytes {
 		return r
 	}
 
@@ -274,7 +279,7 @@ func (c *RenderCache) Do(ctx context.Context, key string, render func(ctx contex
 
 		r = r.compact()
 
-		if !r.Transient {
+		if !r.Transient && !r.Volatile {
 			c.put(key, r)
 		}
 

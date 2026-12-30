@@ -334,10 +334,10 @@ type versionsSource struct {
 	created string
 }
 
-// serveRubyGemsVersions answers versions. The merge is a pure function of the
-// members' versions files (each line carries the MD5 of the info file it stands
-// for) and of the gems their storage hides from the proxies, so it is cached
-// under both: bundler asks for the file on every install, and merging that of
+// serveRubyGemsVersions answers versions. Unless several members hold a gem,
+// whose line is then built from their info files, the merge is a pure function
+// of the members' versions files and of the gems their storage hides from the
+// proxies, and is cached under both: bundler asks for the file on every install, and merging that of
 // rubygems.org again for each 304 would cost most of a second.
 func (h *Handler) serveRubyGemsVersions(
 	w http.ResponseWriter,
@@ -358,7 +358,7 @@ func (h *Handler) serveRubyGemsVersions(
 
 	stamp, validated := memberStamp(r, members, ask, be)
 	if !validated {
-		doc, err := h.mergeRubyGemsVersions(r, grp, members, stored, be)
+		doc, err := h.mergeRubyGemsVersions(r, grp, members, stored, "", be)
 		h.writeRubyGemsVersions(w, r, grp, doc, err)
 
 		return
@@ -374,7 +374,7 @@ func (h *Handler) serveRubyGemsVersions(
 	}
 
 	doc, err := base.MergedRendered(r.Context(), hashFields(fields...), func(ctx context.Context) (*base.Rendered, error) {
-		return h.mergeRubyGemsVersions(r.WithContext(ctx), grp, members, stored, be)
+		return h.mergeRubyGemsVersions(r.WithContext(ctx), grp, members, stored, stamp, be)
 	})
 	h.writeRubyGemsVersions(w, r, grp, doc, err)
 }
@@ -435,12 +435,15 @@ func (h *Handler) writeRubyGemsVersions(
 // mergeRubyGemsVersions builds the versions file of the group. It does not use
 // serveMergedDoc: the merge fetches the info files of the gems several members
 // hold, within the same session. The error is errNoDocument when no member has
-// the file and errMemberFailed when a member failed on the way to that.
+// the file and errMemberFailed when a member failed on the way to that. The
+// result is Volatile when it must not be cached under stamp, the members'
+// validators sampled for its key.
 func (h *Handler) mergeRubyGemsVersions(
 	r *http.Request,
 	grp *models.Repository,
 	members []*models.Repository,
 	stored map[string]struct{},
+	stamp string,
 	be Backend,
 ) (*base.Rendered, error) {
 	sess := h.newSession(r.Context())
@@ -477,7 +480,7 @@ func (h *Handler) mergeRubyGemsVersions(
 		return nil, errNoDocument
 	}
 
-	out, mergeFailed, ok := h.mergeVersions(r, sess, grp, sources, stored, be)
+	out, shared, mergeFailed, ok := h.mergeVersions(r, sess, grp, sources, stored, be)
 	if !ok {
 		return nil, errMemberFailed
 	}
@@ -492,11 +495,16 @@ func (h *Handler) mergeRubyGemsVersions(
 		Compact:     true,
 		// A merge that lacks a member must not stand in for the complete one.
 		Transient: c.partial() || mergeFailed,
+		// A shared gem's line follows the members' info files, which change on
+		// their own (a proxy's with its minimum age and curation rules), and a
+		// member may have changed since its validator was sampled.
+		Volatile: shared > 0 || c.stamp(members) != stamp,
 	}, nil
 }
 
 // mergeVersions combines the members' versions files under the rules of
-// serveRubyGems. ok is false when too many gems are held by several members.
+// serveRubyGems. shared counts the gems whose line comes from several members'
+// info files. ok is false when there are too many of those.
 func (h *Handler) mergeVersions(
 	r *http.Request,
 	sess *mergeSession,
@@ -504,7 +512,7 @@ func (h *Handler) mergeVersions(
 	sources []versionsSource,
 	stored map[string]struct{},
 	be Backend,
-) ([]byte, bool, bool) {
+) ([]byte, int, bool, bool) {
 	names := make(map[string]struct{})
 	hostedHas := make(map[string]struct{})
 
@@ -532,8 +540,8 @@ func (h *Handler) mergeVersions(
 	}
 
 	merged := &compactindex.Versions{CreatedAt: created}
+	shared := 0
 	failed := false
-	sharedGems := 0
 
 	for name := range names {
 		_, hosted := hostedHas[name]
@@ -544,10 +552,10 @@ func (h *Handler) mergeVersions(
 			continue
 		}
 
-		sharedGems++
-		if sharedGems > maxSharedGems {
+		shared++
+		if shared > maxSharedGems {
 			h.log.Warnw("group versions merge has too many gems held by several members", "group", grp.Name, "limit", maxSharedGems)
-			return nil, false, false
+			return nil, shared, false, false
 		}
 
 		entry, ok := h.mergedEntry(r, sess, holders, name, be)
@@ -558,7 +566,7 @@ func (h *Handler) mergeVersions(
 		merged.Entries = append(merged.Entries, entry)
 	}
 
-	return merged.Render(), failed, true
+	return merged.Render(), shared, failed, true
 }
 
 // holdersOf returns the members that contribute to the merge of gem name, in

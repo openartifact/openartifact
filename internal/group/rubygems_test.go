@@ -208,7 +208,7 @@ func TestRubyGemsGroup_VersionsMergedOncePerState(t *testing.T) {
 
 	delivered := 0
 	be := Backend{
-		Authorize: func(*http.Request, *models.Repository, string) bool { return true },
+		Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
 		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, p string) {
 			body := f.replies[m.Name][p].body
 			if base.Revalidate(w, r, false, `"`+gemMD5(body)+`"`, 0) {
@@ -297,6 +297,82 @@ func TestRubyGemsGroup_CachedVersionsFollowStoredGems(t *testing.T) {
 
 			hosted.Blocked = true
 			check("blocked", mergeProxy)
+		})
+	}
+}
+
+// The line of a gem that several members hold follows their info files, which
+// can change while their versions files do not; and a document that changes
+// while the merge reads it must not be kept under the earlier validators.
+func TestRubyGemsGroup_VersionsNotReusedBeyondTheirKey(t *testing.T) {
+	tests := []struct {
+		name string
+		// change is what happens between the two requests.
+		change func(f *fixture)
+		// during makes the mirror's versions file differ from its validator.
+		during bool
+		want   string
+	}{
+		{
+			name:   "info of a shared gem",
+			change: func(f *fixture) { f.set("mirror", "info/internal", 200, gemInfo(gemLine("2.0.0", "b"))) },
+			want:   "1.0.0,2.0.0",
+		},
+		{
+			name:   "published while merging",
+			during: true,
+			want:   "rails 7.0.0 ",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := rubygemsGroup(t, true)
+			f.set("mirror", "info/internal", 200, gemInfo(gemLine("1.0.0", "b")))
+			f.set("hosted", "info/internal", 200, gemInfo(gemLine("1.0.0", "a")))
+
+			if tt.during {
+				f.set("hosted", "versions", 200, gemVersions("2024-01-01T00:00:00Z", "own 1.0.0 "+strings.Repeat("a", 32)))
+			} else {
+				f.set("hosted", "versions", 200, gemVersions("2024-01-01T00:00:00Z", "internal 1.0.0 "+strings.Repeat("a", 32)))
+			}
+
+			before := gemVersions("2024-06-01T00:00:00Z", "internal 0.1.0 "+strings.Repeat("b", 32), "rails 7.0.0 "+strings.Repeat("b", 32))
+			after := gemVersions("2024-06-02T00:00:00Z", "rails 7.0.0,7.1.0 "+strings.Repeat("c", 32))
+			during := tt.during
+			f.set("mirror", "versions", 200, before)
+
+			be := f.backend()
+			be.ServeMember = func(w http.ResponseWriter, r *http.Request, m *models.Repository, p string) {
+				body := f.replies[m.Name][p].body
+				// The mirror refreshes between the sampling of its validator and
+				// the read of the file.
+				if during && m.Name == "mirror" && r.Header.Get("If-None-Match") == "" {
+					body = after
+				}
+
+				if !base.Revalidate(w, r, false, `"`+gemMD5(body)+`"`, 0) {
+					_, _ = io.WriteString(w, body)
+				}
+			}
+			get := func() string {
+				w := httptest.NewRecorder()
+				f.h.Serve(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil), f.grp, "versions", be)
+
+				return w.Body.String()
+			}
+
+			get()
+
+			during = false
+
+			if tt.change != nil {
+				tt.change(f)
+			}
+
+			if got := get(); !strings.Contains(got, tt.want) || tt.during && strings.Contains(got, "7.1.0") {
+				t.Errorf("versions = %q, want %q", got, tt.want)
+			}
 		})
 	}
 }
