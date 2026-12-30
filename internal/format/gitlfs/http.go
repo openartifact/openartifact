@@ -41,6 +41,7 @@ type HTTPStore interface {
 	GetOrCreateStorageQuota(ctx context.Context, repoID string) (*models.StorageQuota, error)
 	GetRawArtifact(ctx context.Context, repoID string, path string) (*models.RawArtifact, error)
 	GetRepositoryByName(ctx context.Context, name string) (*models.Repository, error)
+	QuarantinedKeys(ctx context.Context, repoID string, keys []string) ([]string, error)
 	PutGitLFSObject(ctx context.Context, obj *models.GitLFSObject) error
 	ReserveStorageUsage(ctx context.Context, repoID string, sizeBytes int64, artifactCount int) (bool, error)
 	UpsertRawArtifact(ctx context.Context, artifact *models.RawArtifact) error
