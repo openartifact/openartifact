@@ -8,8 +8,10 @@ package integration_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database"
@@ -138,8 +140,18 @@ func TestProjectTokenAdminPatternSpellings(t *testing.T) {
 				t.Fatalf("evaluator says admin = %v, %v", live, err)
 			}
 
+			// The token is minted while a membership covers it, and the
+			// membership then ends without this replica noticing.
+			if err := f.db.AddProjectMember(ctx, f.project.ID, admin.ID, models.ProjectRoleDeveloper); err != nil {
+				t.Fatal(err)
+			}
+
 			secret, _, err := f.mint(t, admin.ID, "admin-ci", 0)
 			if err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := f.db.GetDB().ExecContext(ctx, `DELETE FROM project_members WHERE user_id = $1`, admin.ID); err != nil {
 				t.Fatal(err)
 			}
 
@@ -301,5 +313,114 @@ func TestMigrationRevokesStaleTokensAndScrubsSecretHints(t *testing.T) {
 
 	if revoked != 1 || !f.alive(t, kept) {
 		t.Fatalf("revoked = %d, owner token alive = %v", revoked, f.alive(t, kept))
+	}
+}
+
+// The creator's role is judged when the token is written, not when the request
+// arrived.
+func TestProjectTokenNeedsTheCreatorsCurrentRole(t *testing.T) {
+	ctx := context.Background()
+
+	for name, lower := range map[string]func(f tokenFixture) error{
+		"removed": func(f tokenFixture) error {
+			return f.db.ChangeProjectMember(ctx, f.project.ID, f.dev.ID, "", nil)
+		},
+		"demoted": func(f tokenFixture) error {
+			return f.db.ChangeProjectMember(ctx, f.project.ID, f.dev.ID, models.ProjectRoleViewer, nil)
+		},
+		"disabled": func(f tokenFixture) error {
+			disabled := true
+			_, err := f.db.PatchUser(ctx, f.dev.ID, database.UserPatch{Disabled: &disabled})
+
+			return err
+		},
+		"deleted": func(f tokenFixture) error {
+			_, err := f.db.DeleteUser(ctx, f.dev.ID)
+
+			return err
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newTokenFixture(t)
+
+			if err := lower(f); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, _, err := f.mint(t, f.dev.ID, "late", 0); !errors.Is(err, database.ErrProjectTokenRole) {
+				t.Fatalf("mint = %v, want ErrProjectTokenRole", err)
+			}
+		})
+	}
+}
+
+// A role change that is still committing is waited for.
+func TestProjectTokenWaitsForGroupRemoval(t *testing.T) {
+	ctx := context.Background()
+	f := newTokenFixture(t)
+
+	group, err := f.db.CreateGroup(ctx, &models.Group{Name: "tk-group"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	user, err := f.db.CreateUser(ctx, &models.User{Username: "tk-member"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.db.AddUserToGroup(ctx, user.ID, group.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.db.ChangeProjectGroup(ctx, f.project.ID, group.ID, models.ProjectRoleDeveloper, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	tx, err := f.db.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	// What a membership removal does, up to its commit.
+	for _, query := range []string{
+		`DELETE FROM auth_user_groups WHERE group_id = '` + group.ID + `'`,
+		`SELECT pg_advisory_xact_lock(hashtext('openartifact.project-token-revocation'))`,
+	} {
+		if _, err := tx.ExecContext(ctx, query); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	minted := make(chan error, 1)
+
+	go func() {
+		_, _, err := f.mint(t, user.ID, "racing", 0)
+		minted <- err
+	}()
+
+	for waiting := false; !waiting; {
+		select {
+		case err := <-minted:
+			t.Fatalf("mint did not wait for the removal: %v", err)
+		case <-time.After(10 * time.Millisecond):
+		}
+
+		if err := f.db.GetDB().QueryRowContext(ctx,
+			`SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND locktype = 'advisory'
+			   AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))`,
+		).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := <-minted; !errors.Is(err, database.ErrProjectTokenRole) {
+		t.Fatalf("mint = %v, want ErrProjectTokenRole", err)
 	}
 }
