@@ -76,11 +76,6 @@ func TestReadFallback(t *testing.T) {
 			return err == nil, err
 		}},
 		{"exists", func(s *Store, id string) (bool, error) { ok, err := s.Exists(context.Background(), id); return ok, err }},
-		{"exists by sha", func(s *Store, id string) (bool, error) {
-			_, ok, err := s.ExistsBySHA256(context.Background(), id)
-
-			return ok, err
-		}},
 	}
 
 	for _, tc := range tests {
@@ -100,12 +95,12 @@ func TestReadFallback(t *testing.T) {
 					t.Fatalf("served = %v (err %v), want %v", served, err, tc.wantServed)
 				}
 
-				if !tc.wantServed && tc.primaryErr == nil && c.name != "exists" && c.name != "exists by sha" && c.name != "metadata" &&
+				if !tc.wantServed && tc.primaryErr == nil && c.name != "exists" && c.name != "metadata" &&
 					!errors.Is(err, storage.ErrBlobNotFound) {
 					t.Fatalf("err = %v, want the primary's not-found", err)
 				}
 
-				if tc.primaryErr != nil && !tc.wantServed && !errors.Is(err, errPrimaryOutage) && c.name != "exists by sha" {
+				if tc.primaryErr != nil && !tc.wantServed && !errors.Is(err, errPrimaryOutage) {
 					t.Fatalf("err = %v, want the primary's outage error", err)
 				}
 
@@ -114,7 +109,7 @@ func TestReadFallback(t *testing.T) {
 					want = 1
 				}
 
-				if got := testutil.ToFloat64(r.m.FallbackReads.WithLabelValues(callLabel(c.name))); got != want {
+				if got := testutil.ToFloat64(r.m.FallbackReads.WithLabelValues(c.name)); got != want {
 					t.Fatalf("fallback_reads_total = %v, want %v", got, want)
 				}
 			})
@@ -122,12 +117,28 @@ func TestReadFallback(t *testing.T) {
 	}
 }
 
-func callLabel(name string) string {
-	if name == "exists by sha" {
-		return "exists"
+// An upload must write the bytes of a blob only the replica holds: after the
+// commit the primary store has them.
+func TestUploadWritesABlobOnlyTheReplicaHolds(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	r := newRig(t, nil)
+	id := lostFromPrimary(t, r, "uploaded again")
+
+	if _, ok, err := r.store.ExistsBySHA256(ctx, id); err != nil || ok {
+		t.Fatalf("upload lookup = %v, %v, want not stored", ok, err)
 	}
 
-	return name
+	err := storage.CommitBlob(ctx, nil, r.store, storage.BytesBlob(id, []byte("uploaded again"), nil),
+		func(context.Context, string) error { return nil })
+	if err != nil {
+		t.Fatalf("upload: %v", err)
+	}
+
+	if got := readAll(t, r.primary, id); got != "uploaded again" {
+		t.Fatalf("primary content = %q", got)
+	}
 }
 
 func TestFallbackReturnsReplicaBytes(t *testing.T) {
