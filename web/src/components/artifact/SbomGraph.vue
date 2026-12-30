@@ -159,6 +159,8 @@ const columns: ListColumn[] = [
 const { list, refresh } = useLocalList({
   filters: { q: strParam() },
   debounce: ['q'],
+  // The list of SBOMs on the same tab pages with `page`.
+  pageParam: 'component_page',
   load: async (): Promise<DependencyRow[]> => dependencyRows(props.packages),
   match: (row, { q }) => !q || row.id.toLowerCase().includes(q.toLowerCase()),
 })
