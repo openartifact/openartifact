@@ -24,8 +24,9 @@ const (
 	// workerPollInterval is how often a worker process looks for requests.
 	workerPollInterval = time.Second
 	// allPollInterval is how often a process serving both roles does: it only
-	// has requests to take when a separate web process exists, so it does not
-	// poll as often as a dedicated worker.
+	// has requests to take when a separate web process exists, or when work of
+	// its own was interrupted or failed, so it does not poll as often as a
+	// dedicated worker.
 	allPollInterval = 10 * time.Second
 	// workerWebhookPoll is how often a worker claims the webhook deliveries
 	// that web processes recorded; the default of 30 s only serves retries.

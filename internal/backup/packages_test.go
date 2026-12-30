@@ -6,11 +6,14 @@ package backup
 
 import (
 	"archive/tar"
+	"bufio"
 	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -79,6 +82,13 @@ func TestRunBackup_FailsForFormatWithoutDescriptor(t *testing.T) {
 func writeArchive(t *testing.T, version string, entries [][2]string) string {
 	t.Helper()
 
+	return writeCountedArchive(t, version, map[string]int{}, entries)
+}
+
+// writeCountedArchive is writeArchive with the table_counts of the manifest.
+func writeCountedArchive(t *testing.T, version string, counts map[string]int, entries [][2]string) string {
+	t.Helper()
+
 	path := t.TempDir() + "/b.tar.gz"
 
 	f, err := os.Create(path)
@@ -89,7 +99,7 @@ func writeArchive(t *testing.T, version string, entries [][2]string) string {
 	gz := gzip.NewWriter(f)
 	tw := tar.NewWriter(gz)
 
-	manifest, _ := json.Marshal(BackupManifest{Version: version, TableCounts: map[string]int{}})
+	manifest, _ := json.Marshal(BackupManifest{Version: version, TableCounts: counts})
 	all := append([][2]string{{"manifest.json", string(manifest)}}, entries...)
 
 	for _, e := range all {
@@ -150,4 +160,71 @@ func TestRunRestore_IgnoresPackageRowsOutsideTheDescriptor(t *testing.T) {
 	if len(dst.restoredRows) != 1 || dst.restoredRows[0].table != "packages" || dst.restoredRows[0].rows[0] != `{"id":"p1"}` {
 		t.Fatalf("restored = %+v, want only old1's packages row", dst.restoredRows)
 	}
+}
+
+// An archive that holds fewer package rows than its manifest records must not
+// restore as complete.
+func TestRunRestore_ComparesPackageRowsWithTheManifest(t *testing.T) {
+	repos, _ := json.Marshal([]*models.Repository{{ID: "old1", Name: "plainrepo", Format: "raw", RepoType: "hosted"}})
+	rows := `{"id":"p1"}` + "\n" + `{"id":"p2"}` + "\n"
+
+	for name, tc := range map[string]struct {
+		counts map[string]int
+		want   error
+	}{
+		"complete":      {map[string]int{"packages": 2, "repositories": 1}, nil},
+		"row missing":   {map[string]int{"packages": 3}, ErrRestoreIncomplete},
+		"table missing": {map[string]int{"packages": 2, "package_files": 1}, ErrRestoreIncomplete},
+		"no counts":     {nil, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dst := newFakeDB("dst")
+			engine, _ := newTestEngine(t, dst)
+
+			err := engine.RunRestore(context.Background(), writeCountedArchive(t, ArchiveVersion, tc.counts, [][2]string{
+				{"repositories.jsonl", string(repos)},
+				{"package_rows/old1/packages.jsonl", rows},
+			}))
+			if !errors.Is(err, tc.want) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+
+			if len(dst.restoredRows) != 1 || len(dst.restoredRows[0].rows) != 2 {
+				t.Fatalf("restored = %+v, want both rows", dst.restoredRows)
+			}
+		})
+	}
+}
+
+func TestReadRow(t *testing.T) {
+	long := strings.Repeat("a", 100)
+
+	t.Run("lines longer than the buffer", func(t *testing.T) {
+		br := bufio.NewReaderSize(strings.NewReader(long+"\n\n b \nlast"), 16)
+
+		var got []string
+
+		for {
+			line, err := readRow(br, 101)
+			got = append(got, string(line))
+
+			if errors.Is(err, io.EOF) {
+				break
+			}
+
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+
+		if want := []string{long, "", "b", "last"}; !slices.Equal(got, want) {
+			t.Fatalf("lines = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("line over the limit", func(t *testing.T) {
+		if _, err := readRow(bufio.NewReaderSize(strings.NewReader(long), 16), 99); !errors.Is(err, errRowTooLong) {
+			t.Fatalf("error = %v, want errRowTooLong", err)
+		}
+	})
 }

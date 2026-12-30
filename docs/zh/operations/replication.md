@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 4faea94f490fa1935e100ec77ca3ec893653d0a206e672939c792635ea9c8b13 -->
+<!-- English source sha256: d4dc49a142e38d0fd14ab1787029e1f26c87d1ecce67793aa7783a90bc38d7ed -->
 
 # Blob 复制
 
@@ -112,6 +112,7 @@ OPENARTIFACT_STORAGE_REPLICA_FORCE_PATH_STYLE=true
 - 服务端绝不会从副本提供一个已排队等待删除的 blob。
 - 由副本提供的 blob 会被**修复**：服务端在后台把它复制回主存储，每个 blob 最多每分钟一次，在 blob 锁下进行并校验哈希。读取一个丢失 blob 的客户端也会把它治好。
 - 写入始终只写主存储。客户端请求永远不会写入副本。
+- 即使副本已经有相同的内容，上传的内容仍会存储到主存储。
 - 开启[预签名下载](storage.md#预签名-url)时，服务端先检查主存储是否仍持有该 blob，这会多花一次 `HEAD`。只有副本持有的 blob 会经过服务端流式传输，而不是被重定向。
 
 ## 删除
