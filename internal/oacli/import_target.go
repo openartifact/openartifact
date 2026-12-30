@@ -254,7 +254,8 @@ type listedPackage struct {
 }
 
 // targetIndex lets the importer recognise what is already present: by the
-// listed file name (Maven, raw: the path is the address), by content digest
+// path (formats where the path is the address: the same bytes may be stored at
+// several paths), by content digest
 // (everything whose file names the server derives from package metadata), or
 // by whatever a format's present function derives from the listing.
 type targetIndex struct {
@@ -358,9 +359,17 @@ func (t *importTarget) findStored(
 func (t *importTarget) loadIndex(ctx context.Context, name string, f importFormat) (*targetIndex, error) {
 	ix := &targetIndex{format: f, byPath: map[string]indexEntry{}, bySHA: map[string]indexEntry{}}
 
+	listedPath := formatDefs[f].listedPath
+
 	err := t.eachListed(ctx, name, f, "", func(p listedPackage) bool {
 		e := indexEntry{ID: p.ID, SHA256: p.SHA256}
-		ix.byPath[p.Filename] = e
+
+		path := p.Filename
+		if listedPath != nil {
+			path = listedPath(p)
+		}
+
+		ix.byPath[path] = e
 		ix.bySHA[p.SHA256] = e
 		ix.all = append(ix.all, p)
 
@@ -371,6 +380,19 @@ func (t *importTarget) loadIndex(ctx context.Context, name string, f importForma
 	}
 
 	return ix, nil
+}
+
+// findPresent looks for the asset in the repository by the format's own
+// presence rule, on a fresh read of the server's state.
+func (t *importTarget) findPresent(ctx context.Context, name string, f importFormat, a sourceAsset) (indexEntry, bool, error) {
+	ix, err := t.loadIndex(ctx, name, f)
+	if err != nil {
+		return indexEntry{}, false, err
+	}
+
+	e, ok := ix.lookup(a)
+
+	return e, ok, nil
 }
 
 // findBySHA looks for a package with the given content digest in the
