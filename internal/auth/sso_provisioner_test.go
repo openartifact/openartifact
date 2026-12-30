@@ -213,8 +213,8 @@ func (m *provMockDB) GetReleaseBundleByID(ctx context.Context, id string) (*mode
 	return nil, nil
 }
 
-func (m *provMockDB) DeleteReleaseBundle(ctx context.Context, id string) error {
-	return nil
+func (m *provMockDB) DeleteReleaseBundle(ctx context.Context, id string) (bool, error) {
+	return true, nil
 }
 
 func (m *provMockDB) ListReleaseBundles(

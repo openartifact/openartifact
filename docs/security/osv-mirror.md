@@ -35,7 +35,7 @@ or `OPENARTIFACT_OSV_MIRROR_ENABLED=true`. The first import downloads every enab
 - **Unchanged exports**: a conditional request means an unchanged export costs one request.
 - **Size limits**: a download larger than `maxArchiveBytes` is aborted, and so is an archive that decompresses to more than 32 times that. An advisory record larger than 16 MiB is skipped. The archive is spooled to `tempDir`, not held in memory.
 - **Integrity**: when the export comes from Google Cloud Storage (the default), its CRC32C checksum is verified and a mismatch fails the import. This catches a corrupted transfer only. OSV does not sign its export, so the check does not prove who produced it. An export served without that header is imported unchecked.
-- **Incremental import**: records not newer than the last import are skipped. An interrupted import resumes where it stopped.
+- **Incremental import**: a record is written only when it is not stored yet or is newer than the stored copy, so an advisory that the export lists late is still imported. An interrupted import resumes where it stopped.
 - **Re-matching**: after an import, every stored package version named by a changed advisory is matched again, together with versions stored since the last re-match. This covers hosted repositories and the proxy cache.
 - **Removed advisories**: an advisory that is no longer in the export was removed at the source. The import deletes it, re-matches the packages it affected and closes the findings it caused. An empty export never clears the mirror.
 - **Withdrawn advisories**: an advisory that is withdrawn but still listed stays stored and stops matching.

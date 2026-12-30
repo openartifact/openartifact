@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 
@@ -93,5 +94,42 @@ func TestClientNeverSendsUndecryptableKey(t *testing.T) {
 				t.Errorf("requests were sent with Authorization %q", auth)
 			}
 		})
+	}
+}
+
+// TestListModelsReadsLargeLists: an aggregator's model list runs to hundreds of
+// kilobytes.
+func TestListModelsReadsLargeLists(t *testing.T) {
+	t.Setenv(netutil.EnvAllowPrivate, "true")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"data":[{"id":"m","description":"` + strings.Repeat("x", 500<<10) + `"}]}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	models, err := NewClient(Config{Provider: "custom", BaseURL: srv.URL}).ListModels(context.Background())
+	if err != nil || len(models) != 1 {
+		t.Fatalf("ListModels = %v, %v", models, err)
+	}
+}
+
+// TestListModelsReadsOnlyTheStartOfAnErrorBody: an error answer is not waited
+// for beyond what goes into the message.
+func TestListModelsReadsOnlyTheStartOfAnErrorBody(t *testing.T) {
+	t.Setenv(netutil.EnvAllowPrivate, "true")
+
+	done := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(strings.Repeat("x", 128<<10)))
+		_ = http.NewResponseController(w).Flush()
+		<-done
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(done) })
+
+	_, err := NewClient(Config{Provider: "custom", BaseURL: srv.URL}).ListModels(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "api error 502") {
+		t.Fatalf("err = %v, want the api error", err)
 	}
 }

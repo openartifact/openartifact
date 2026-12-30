@@ -85,12 +85,50 @@ type Violation struct {
 // Blocking reports whether the violation comes from a "block" policy.
 func (v Violation) Blocking() bool { return v.Action == ActionBlock }
 
-// Evaluate checks the licenses against every enabled policy of the repository.
-// Licenses are normalized (aliases, SPDX spelling) before matching. No licenses
-// means no violations and no database access.
-func Evaluate(ctx context.Context, db PolicyLister, log *logger.Logger, repoID string, licenses []string) ([]Violation, error) {
-	licenses = normalize(log, licenses)
-	if len(licenses) == 0 {
+// Declared are the licenses of one thing judged on its own: a package file, a
+// version or an image component.
+type Declared struct {
+	// Licenses are what it declares.
+	Licenses []string
+	// Added are licenses recorded for it besides that (license properties):
+	// they are matched against deny lists, but count towards an allow list only
+	// when it declares none.
+	Added []string
+	// DenyOnly marks Added that stands beside a declaration judged in another
+	// set: it never counts towards an allow list.
+	DenyOnly bool
+}
+
+// Evaluate checks the licenses of one thing against every enabled policy of the
+// repository; see Declared for licenses and added. Licenses are normalized
+// (aliases, SPDX spelling) before matching. No licenses means no violations and
+// no database access.
+func Evaluate(
+	ctx context.Context, db PolicyLister, log *logger.Logger, repoID string, licenses []string, added ...string,
+) ([]Violation, error) {
+	return EvaluateEach(ctx, db, log, repoID, Declared{Licenses: licenses, Added: added})
+}
+
+// EvaluateEach judges every set on its own, so that the licenses of one never
+// satisfy an allow list for another, and returns all violations without
+// repeats.
+func EvaluateEach(
+	ctx context.Context, db PolicyLister, log *logger.Logger, repoID string, sets ...Declared,
+) ([]Violation, error) {
+	judged := make([]Declared, 0, len(sets))
+
+	for _, set := range sets {
+		set.Licenses, set.Added = normalize(log, set.Licenses), normalize(log, set.Added)
+		if len(set.Licenses) == 0 && !set.DenyOnly {
+			set.Licenses, set.Added = set.Added, nil
+		}
+
+		if len(set.Licenses) > 0 || len(set.Added) > 0 {
+			judged = append(judged, set)
+		}
+	}
+
+	if len(judged) == 0 {
 		return nil, nil
 	}
 
@@ -108,9 +146,24 @@ func Evaluate(ctx context.Context, db PolicyLister, log *logger.Logger, repoID s
 			continue
 		}
 
-		compliant, msgs := detector.EvaluatePolicy(licenses, policy)
-		if compliant {
-			continue
+		denyOnly := *policy
+		denyOnly.AllowedLicenses = nil
+
+		var msgs []string
+
+		for _, set := range judged {
+			var declared []string
+			if len(set.Licenses) > 0 {
+				_, declared = detector.EvaluatePolicy(set.Licenses, policy)
+			}
+
+			_, added := detector.EvaluatePolicy(set.Added, &denyOnly)
+
+			for _, msg := range slices.Concat(declared, added) {
+				if !slices.Contains(msgs, msg) {
+					msgs = append(msgs, msg)
+				}
+			}
 		}
 
 		for _, msg := range msgs {
@@ -300,6 +353,7 @@ func Enforce(w http.ResponseWriter, r *http.Request, db PolicyLister, log *logge
 //     be a way out of quarantine);
 //   - an approval holds only for the licenses it was given for.
 //
+// licenses and added are what Evaluate takes; the stored result lists both.
 // source is models.LicenseSourceArtifact when the licenses include ones read
 // from the package file and models.LicenseSourceClientDeclared when they only
 // come from what a client declared; it is stored with the result.
@@ -312,10 +366,9 @@ func Record(
 	repoID, artifactID string,
 	licenses []string,
 	source string,
+	added ...string,
 ) (*models.LicenseScanResult, []Violation, error) {
-	licenses = normalize(log, licenses)
-
-	violations, err := Evaluate(ctx, db, log, repoID, licenses)
+	violations, err := Evaluate(ctx, db, log, repoID, licenses, added...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -325,6 +378,7 @@ func Record(
 		return nil, nil, err //nolint:wrapcheck // callers log it and answer with a fixed message
 	}
 
+	licenses = normalize(log, slices.Concat(licenses, added))
 	same := existing != nil && sameLicenses(existing.Licenses, licenses)
 	approved := same && existing.QuarantineApproved
 	prior := existing != nil && existing.Quarantined

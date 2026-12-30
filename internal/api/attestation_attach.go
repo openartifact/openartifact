@@ -172,6 +172,10 @@ func (a *AttestationAttacher) attach(ctx context.Context, repo *models.Repositor
 		return nil, errAttachNotDocker
 	}
 
+	if repo.Blocked {
+		return nil, errAttachBlocked
+	}
+
 	subj, err := a.subject(ctx, repo, artifactID)
 	if err != nil {
 		return nil, err
@@ -247,7 +251,10 @@ func (a *AttestationAttacher) AttachSBOM(
 		attest.SHA256Subject("sbom."+sbomFileExtension(report.Format), report.BlobSHA256))
 }
 
-var errAttachNotJSON = errors.New("only JSON SBOMs can be attested")
+var (
+	errAttachNotJSON = errors.New("only JSON SBOMs can be attested")
+	errAttachBlocked = errors.New("repository is blocked")
+)
 
 // AttachVEX builds the VEX document of one artifact and attaches it.
 func (a *AttestationAttacher) AttachVEX(
@@ -423,6 +430,8 @@ func (h *AttestationAttachHandler) handlePutSetting(w http.ResponseWriter, r *ht
 // attachError maps an attach failure to the response.
 func (h *AttestationAttachHandler) attachError(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errAttachBlocked):
+		writeError(w, http.StatusForbidden, "forbidden", err.Error())
 	case errors.Is(err, errAttachNotDocker):
 		writeError(w, http.StatusBadRequest, "validation_failed", "attaching attestations needs a hosted docker repository")
 	case errors.Is(err, errAttachNotJSON):

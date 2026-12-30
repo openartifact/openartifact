@@ -20,8 +20,8 @@ import (
 // upsertPackageFile writes w, which has exactly one file whose blob is the
 // existing blobs row blobID, in one transaction. A live file already at the
 // path is repointed at the blob (its attrs and checksums are replaced, its
-// creation time is kept) instead. after runs in the same transaction with the
-// id of the file that was inserted or repointed.
+// creation time is kept) instead, unless w.KeepExisting. after runs in the
+// same transaction with the id of the file that was inserted or repointed.
 func (p *core) upsertPackageFile(
 	ctx context.Context,
 	w *PackageWrite,
@@ -59,7 +59,13 @@ func (p *core) upsertPackageFile(
 
 	q := p.q.WithTx(tx)
 
+	// overwrite repoints the live file at the path; nil when there is none, or
+	// when it is to be kept (the insert then fails with ErrDuplicate).
 	overwrite := func() (*FileWritten, error) {
+		if w.KeepExisting {
+			return nil, nil //nolint:nilnil // never repointed
+		}
+
 		replaced, err := lockPathContent(ctx, tx, q, w.RepoID, f.Path)
 		if err != nil {
 			return nil, err
@@ -128,6 +134,10 @@ func (p *core) deleteLiveFile(ctx context.Context, id string) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	q := p.q.WithTx(tx)
+
+	if err := lockForFileDelete(ctx, q, []string{id}); err != nil {
+		return err
+	}
 
 	versionID, err := q.DeleteLivePackageFile(ctx, id)
 	if isNoRows(err) {

@@ -15,7 +15,6 @@ package pacman
 import (
 	"encoding/base64"
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -97,18 +96,10 @@ func (h *HTTPHandler) RegisterRepoRoutes(r chi.Router) {
 	r.Delete("/os/{arch}/{filename}", h.handleDelete)
 }
 
-// fileParam returns the file name of the URL. The router hands out the raw
-// path, in which pacman writes the colon of an epoch as %3A; a name that does
-// not decode is returned as is and fails pacman.ClassifyFile.
+// fileParam returns the file name of the URL, in which pacman writes the colon
+// of an epoch as %3A.
 func fileParam(r *http.Request) string {
-	raw := urlparams.Vars(r)["filename"]
-
-	name, err := url.PathUnescape(raw)
-	if err != nil {
-		return raw
-	}
-
-	return name
+	return urlparams.Decoded(r)["filename"]
 }
 
 // archOf returns the architecture directory of the URL, or writes a 400.

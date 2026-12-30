@@ -170,7 +170,6 @@
   "rl.settings.editQuota": "할당량 편집",
   "rl.settings.hideQuota": "할당량 편집기 숨기기",
   "rl.settings.danger": "위험 영역",
-  "rl.settings.deleteHint": "저장소를 삭제하면 패키지도 함께 제거됩니다. 되돌릴 수 없습니다.",
   "rl.settings.delete": "저장소 삭제",
   "rl.federation.off": "페더레이션이 꺼져 있습니다. 이 저장소는 다른 인스턴스와 공유되지 않습니다.",
   "rl.federation.setup": "페더레이션 설정",

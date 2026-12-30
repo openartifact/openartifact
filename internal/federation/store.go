@@ -276,6 +276,8 @@ type RepoInfo struct {
 	ID     string
 	Name   string
 	Format string
+	// Blocked repositories serve nothing to peers and apply nothing from them.
+	Blocked bool
 }
 
 // RepoByID loads the name and format of a repository (live ones only).
@@ -283,8 +285,8 @@ func (s *Store) RepoByID(ctx context.Context, repoID string) (*RepoInfo, error) 
 	r := &RepoInfo{ID: repoID}
 
 	err := s.db.QueryRowContext(ctx,
-		`SELECT name, format FROM repositories WHERE id = $1::uuid AND deleted_at IS NULL`, repoID,
-	).Scan(&r.Name, &r.Format)
+		`SELECT name, format, blocked FROM repositories WHERE id = $1::uuid AND deleted_at IS NULL`, repoID,
+	).Scan(&r.Name, &r.Format, &r.Blocked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}

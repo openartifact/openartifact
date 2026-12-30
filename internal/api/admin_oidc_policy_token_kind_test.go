@@ -188,3 +188,26 @@ func TestOIDCPolicyTokenKindIsAudited(t *testing.T) {
 		t.Errorf("an edit that leaves the kind alone mentions it: %s", rows[2].DetailsJSON)
 	}
 }
+
+// A policy saved before the owner rule can still be disabled, but not have its
+// conditions changed to another unpinned one.
+func TestOIDCPolicyPatchOfUnpinnedPolicy(t *testing.T) {
+	rig := newDiscoveryRig(t)
+	rig.db.policies[policyID] = &models.OIDCTrustPolicy{
+		ID: policyID, Name: "old", Issuer: "https://gitlab.com", Audience: "a", ServiceAccountID: saID,
+		TokenTTLSeconds: 900, Enabled: true,
+		Discovery:  models.OIDCDiscovery{Mode: models.OIDCDiscoveryAnonymous},
+		Conditions: []models.OIDCCondition{{Claim: "sub", Patterns: []string{"project_path:*"}}},
+	}
+
+	path := "/api/v1/oidc-trust-policies/" + policyID
+
+	if rw := rig.do(true, http.MethodPatch, path, `{"enabled":false}`); rw.Code != http.StatusOK {
+		t.Fatalf("disable = %d: %s", rw.Code, rw.Body)
+	}
+
+	body := `{"conditions":[{"claim":"sub","patterns":["project_path:a*"]}]}`
+	if rw := rig.do(true, http.MethodPatch, path, body); rw.Code != http.StatusBadRequest {
+		t.Fatalf("new unpinned conditions = %d, want 400", rw.Code)
+	}
+}

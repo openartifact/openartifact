@@ -6,6 +6,7 @@ package deb
 
 import (
 	"context"
+	"path"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -21,8 +22,8 @@ type poolFilesDB struct {
 	rows map[string]*models.Component
 }
 
-func (d *poolFilesDB) GetComponentByFilename(_ context.Context, _, filename string) (*models.Component, error) {
-	return d.rows[filename], nil
+func (d *poolFilesDB) GetComponentByPath(_ context.Context, _, p string) (*models.Component, error) {
+	return d.rows[path.Base(p)], nil
 }
 
 // TestPoolFileQuarantinedByRowID: a scan keyed by the package's row id (the id

@@ -46,8 +46,23 @@ func OpenAt(ctx context.Context, s BlobStore, id string, offset int64) (io.ReadC
 	return skipTo(rc, offset)
 }
 
-// skipTo discards the first offset bytes of rc and returns rc, or closes it
-// and fails when the blob is shorter.
+// skippedBody is a reader whose position was reached by reading and discarding
+// the bytes before it.
+type skippedBody struct{ io.ReadCloser }
+
+// PrefixDiscarded implements the check of the function of the same name.
+func (skippedBody) PrefixDiscarded() bool { return true }
+
+// PrefixDiscarded reports whether opening rc cost a read of every byte before
+// its position, because the store or its service did not honour the range.
+func PrefixDiscarded(rc io.ReadCloser) bool {
+	d, ok := rc.(interface{ PrefixDiscarded() bool })
+
+	return ok && d.PrefixDiscarded()
+}
+
+// skipTo discards the first offset bytes of rc and returns rc marked as
+// PrefixDiscarded, or closes it and fails when the blob is shorter.
 func skipTo(rc io.ReadCloser, offset int64) (io.ReadCloser, error) {
 	if offset == 0 {
 		return rc, nil
@@ -66,7 +81,7 @@ func skipTo(rc io.ReadCloser, offset int64) (io.ReadCloser, error) {
 		return nil, fmt.Errorf("%w: %d", ErrOffsetOutOfRange, offset)
 	}
 
-	return rc, nil
+	return skippedBody{rc}, nil
 }
 
 // rangedBody turns the answer to a ranged GET of blob id into the reader the

@@ -26,7 +26,7 @@ import (
 const maxPackageBytes = 8 << 30
 
 func (h *HTTPHandler) handlePut(w http.ResponseWriter, r *http.Request) {
-	file := urlparams.Vars(r)["file"]
+	file := urlparams.Decoded(r)["file"]
 
 	kind, name := xbps.ClassifyFile(file)
 	if kind != xbps.FilePackage {
@@ -191,7 +191,7 @@ func (h *HTTPHandler) commitPackage(
 }
 
 func (h *HTTPHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
-	kind, name := xbps.ClassifyFile(urlparams.Vars(r)["file"])
+	kind, name := xbps.ClassifyFile(urlparams.Decoded(r)["file"])
 	if kind != xbps.FilePackage {
 		http.NotFound(w, r)
 		return

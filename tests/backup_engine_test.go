@@ -49,6 +49,9 @@ func (b *backupMockDB) BeginBackupSnapshot(context.Context, time.Duration) (data
 	return &backuptest.LiveSnapshot{SnapshotReads: b}, nil
 }
 
+// ExportConfigRows finds no configuration rows.
+func (*backupMockDB) ExportConfigRows(context.Context, string, func([]byte) error) error { return nil }
+
 func (b *backupMockDB) UpdateBackupJob(ctx context.Context, job *models.BackupJob) error {
 	b.job = job
 	return nil

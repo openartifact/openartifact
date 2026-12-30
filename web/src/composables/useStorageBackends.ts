@@ -20,6 +20,8 @@ export function useStorageBackends() {
   const items = ref<StorageBackend[]>([])
   const primary = ref<StoragePrimary | null>(null)
   const loading = ref(true)
+  /** Why the backends could not be loaded: an empty list would say that none exists. */
+  const loadError = ref('')
   const testingOne = ref<string | null>(null)
   const testingPrimary = ref(false)
   const testingAll = ref(false)
@@ -30,12 +32,13 @@ export function useStorageBackends() {
 
   async function load(): Promise<void> {
     loading.value = true
+    loadError.value = ''
     try {
       const res = await listStorageBackends()
       items.value = (res.items ?? []) as StorageBackend[]
       primary.value = res.primary ?? null
     } catch (err) {
-      toasts.error(err instanceof Error ? err.message : t('adm.storage.loadFailed'))
+      loadError.value = err instanceof Error ? err.message : String(err)
     } finally {
       loading.value = false
     }
@@ -124,6 +127,7 @@ export function useStorageBackends() {
     items,
     primary,
     loading,
+    loadError,
     testingOne,
     testingPrimary,
     testingAll,

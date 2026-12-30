@@ -18,10 +18,9 @@ import (
 	"slices"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/openartifact/openartifact/internal/iocopy"
 	"github.com/openartifact/openartifact/internal/limitio"
+	"github.com/openartifact/openartifact/internal/safeyaml"
 )
 
 // Limits on what Read accepts from an untrusted artifact.
@@ -408,7 +407,7 @@ func requiresAnsible(data []byte) string {
 		RequiresAnsible string `yaml:"requires_ansible"` //nolint:tagliatelle // the key of meta/runtime.yml
 	}
 
-	if err := yaml.Unmarshal(data, &rt); err != nil || len(rt.RequiresAnsible) > MaxRequirementLen {
+	if err := safeyaml.Unmarshal(data, &rt); err != nil || len(rt.RequiresAnsible) > MaxRequirementLen {
 		return ""
 	}
 

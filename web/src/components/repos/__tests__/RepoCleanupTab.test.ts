@@ -81,3 +81,23 @@ describe('RepoCleanupTab warning', () => {
     expect(warning).toContain('trash')
   })
 })
+
+describe('RepoCleanupTab load failure', () => {
+  it('shows the error with a retry instead of "no policies"', async () => {
+    let fail = true
+    spy = spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      fail ? json({ error: 'database error' }, 500) : json({ policies: [{ id: 'c1', name: 'keep-1', enabled: true, created_at: '2026-01-01T00:00:00Z' }] }),
+    )
+    const wrapper = mount(RepoCleanupTab, { props: { repoName: 'r' }, global: { plugins: [createPinia()] }, attachTo: document.body })
+    await flushPromises()
+    const block = wrapper.get('[data-state="error"]')
+    expect(block.attributes('role')).toBe('alert')
+    expect(wrapper.find('table').exists()).toBe(false)
+
+    fail = false
+    await block.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-state="error"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('keep-1')
+  })
+})

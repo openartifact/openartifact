@@ -6,6 +6,7 @@ package recovery
 
 import (
 	"bytes"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/openartifact/openartifact/internal/crypto"
 	"github.com/openartifact/openartifact/migrations"
 )
 
@@ -40,6 +42,13 @@ const (
 
 	// sidecarPrefix is how every sidecar starts: the magic field is first.
 	sidecarPrefix = `{"openartifact_sidecar":`
+
+	// A signed sidecar ends with its "mac" field: the HMAC (crypto.MAC) of
+	// macDomain and of the document without that field, in hex.
+	macField  = `,"mac":"`
+	macEnd    = `"}`
+	macDomain = "openartifact recovery sidecar\n"
+	macSuffix = len(macField) + 2*sha256.Size + len(macEnd)
 )
 
 // Sidecar decoding errors; callers match them with errors.Is.
@@ -95,8 +104,9 @@ func SchemaVersion() int {
 }
 
 // EncodeSidecar serializes a sidecar for table t. row is the compact JSON image
-// of the row (jsonb text minus the excluded columns). It returns the bytes and
-// their sha256 (the blob id).
+// of the row (jsonb text minus the excluded columns). The sidecar is signed when
+// a secret key is configured. It returns the bytes and their sha256 (the blob
+// id).
 func EncodeSidecar(t *Table, key string, schema int, writtenAt time.Time, row []byte) ([]byte, string, error) {
 	sc := Sidecar{Magic: SidecarMagic, Schema: schema, Table: t.Name, Key: key, WrittenAt: writtenAt.UTC(), Row: row}
 
@@ -109,7 +119,7 @@ func EncodeSidecar(t *Table, key string, schema int, writtenAt time.Time, row []
 		return nil, "", fmt.Errorf("encode sidecar: %w", err)
 	}
 
-	data := bytes.TrimSuffix(buf.Bytes(), []byte("\n"))
+	data := sign(bytes.TrimSuffix(buf.Bytes(), []byte("\n")))
 	if len(data) > MaxSidecarBytes {
 		return nil, "", fmt.Errorf("%w: %s %s is %d bytes", ErrSidecarTooLarge, t.Name, key, len(data))
 	}
@@ -117,6 +127,38 @@ func EncodeSidecar(t *Table, key string, schema int, writtenAt time.Time, row []
 	sum := sha256.Sum256(data)
 
 	return data, hex.EncodeToString(sum[:]), nil
+}
+
+// sign appends the mac field to the encoded document doc, when a secret key is
+// configured.
+func sign(doc []byte) []byte {
+	mac, ok := crypto.MAC([]byte(macDomain), doc)
+	if !ok {
+		return doc
+	}
+
+	out := append(doc[:len(doc)-1], macField...)
+	out = hex.AppendEncode(out, mac)
+
+	return append(out, macEnd...)
+}
+
+// SidecarAuthentic reports whether data was signed with the configured secret
+// key, so that only a server holding the key can have written it.
+func SidecarAuthentic(data []byte) bool {
+	n := len(data) - macSuffix
+	if n < 0 || !bytes.HasPrefix(data[n:], []byte(macField)) || !bytes.HasSuffix(data, []byte(macEnd)) {
+		return false
+	}
+
+	got, err := hex.DecodeString(string(data[n+len(macField) : len(data)-len(macEnd)]))
+	if err != nil {
+		return false
+	}
+
+	want, ok := crypto.MAC([]byte(macDomain), data[:n], []byte("}"))
+
+	return ok && hmac.Equal(got, want)
 }
 
 // DecodeSidecar parses and validates sidecar bytes read from blob id: size,
