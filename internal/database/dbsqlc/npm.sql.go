@@ -392,6 +392,28 @@ func (q *Queries) GetNPMVersionsByPackage(ctx context.Context, packageID string)
 	return items, nil
 }
 
+const insertNPMFirstLatestTag = `-- name: InsertNPMFirstLatestTag :exec
+WITH touch AS (
+    UPDATE packages SET updated_at = now() WHERE id = $2
+)
+INSERT INTO package_tags (package_id, tag, version, unit_key)
+SELECT p.id, 'latest', $1::text, p.name || '#latest'
+FROM packages p WHERE p.id = $2
+ON CONFLICT (package_id, tag) DO NOTHING
+`
+
+type InsertNPMFirstLatestTagParams struct {
+	Version   string `db:"version" json:"version"`
+	PackageID string `db:"package_id" json:"package_id"`
+}
+
+// Sets the "latest" tag of a package unless it has one already, hidden tags of
+// trashed versions included.
+func (q *Queries) InsertNPMFirstLatestTag(ctx context.Context, arg InsertNPMFirstLatestTagParams) error {
+	_, err := q.db.Exec(ctx, insertNPMFirstLatestTag, arg.Version, arg.PackageID)
+	return err
+}
+
 const listNPMVersionsByNames = `-- name: ListNPMVersionsByNames :many
 SELECT f.id, v.package_id, v.version, v.version_key,
        COALESCE(v.metadata -> 'manifest_json', '{}'::jsonb)::jsonb AS manifest_json,
