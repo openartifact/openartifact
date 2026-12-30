@@ -279,10 +279,8 @@ func (w *AIAnalysisWorker) fail(a *models.AIAnalysis, req AIAnalysisRequest, msg
 
 // analyze sends the manifest to the model and stores the outcome.
 func (w *AIAnalysisWorker) analyze(client *ai.Client, pending *models.AIAnalysis, req AIAnalysisRequest) {
-	ctx, cancel := context.WithTimeout(w.ctx, 60*time.Second)
-	defer cancel()
-
-	result, usage, err := client.Analyze(ctx, req.ManifestText)
+	// The call is bounded by the client's own timeout (ai.timeoutSecs).
+	result, usage, err := client.Analyze(w.ctx, req.ManifestText)
 	if err != nil {
 		w.log.Errorw("ai worker: analysis failed", "artifact_id", req.ArtifactID, "error", err)
 

@@ -54,7 +54,7 @@ func (h *Handler) ServeOCI(
 		return
 	}
 
-	members, err := h.members(r, grp)
+	members, blocked, err := h.members(r, grp)
 	if err != nil {
 		h.log.Errorw("failed to load group members", "group", grp.Name, "error", err)
 		ocipath.WriteError(w, http.StatusInternalServerError, "UNKNOWN", "internal error")
@@ -72,7 +72,9 @@ func (h *Handler) ServeOCI(
 		}
 	}
 
-	readable, done := h.applyHostedWinsOCI(w, r, grp, readable, req, relPath, be)
+	blocked = slices.DeleteFunc(blocked, func(m *models.Repository) bool { return !be.Authorize(r, m, relPath) })
+
+	readable, done := h.applyHostedWinsOCI(w, r, grp, readable, blocked, req, relPath, be)
 	if done {
 		return
 	}

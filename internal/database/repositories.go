@@ -279,7 +279,14 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 
 	if _, err := tx.ExecContext(
 		ctx,
-		`DELETE FROM proxy_cache_entries WHERE repository_id = $1 AND NOT ($2::boolean AND blob_key IS NOT NULL)`,
+		`WITH held AS (
+			UPDATE proxy_cache_entries e
+			SET blob_key = NULL, content_type = NULL, status_code = 404, size_bytes = 0,
+			    expires_at = 'epoch', updated_at = now()
+			WHERE e.repository_id = $1 AND NOT ($2::boolean AND e.blob_key IS NOT NULL) AND `+ProxyCacheQuarantined+`
+		)
+		DELETE FROM proxy_cache_entries e
+		WHERE e.repository_id = $1 AND NOT ($2::boolean AND e.blob_key IS NOT NULL) AND NOT `+ProxyCacheQuarantined,
 		repo.ID,
 		repo.RetainCachedFiles,
 	); err != nil {

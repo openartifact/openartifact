@@ -42,7 +42,10 @@ type pacmanHosted struct {
 type pacmanContribution struct {
 	member string
 	// proxy is the member when it is a proxy, nil for a hosted one.
-	proxy   *models.Repository
+	proxy *models.Repository
+	// blocked marks a blocked hosted member: its names count, nothing of it is
+	// listed.
+	blocked bool
 	entries []pacman.DBEntry
 }
 
@@ -82,6 +85,10 @@ func mergePacman(contribs []pacmanContribution, mergeVersions bool) []pacmanPick
 	picked := make(map[string]*pacmanPick)
 
 	for _, c := range contribs {
+		if c.blocked {
+			continue
+		}
+
 		for i := range c.entries {
 			e := &c.entries[i]
 
@@ -180,7 +187,7 @@ func (w *GroupMetadataWorker) checkArch(ctx context.Context, arch string, member
 func (j *groupJob) loadHostedPacman(ctx context.Context) (map[string]*pacmanHosted, error) {
 	out := make(map[string]*pacmanHosted)
 
-	for _, m := range j.members {
+	for _, m := range slices.Concat(j.members, j.blocked) {
 		if m.RepoType == repotype.Proxy {
 			continue
 		}
@@ -222,9 +229,11 @@ func (j *groupJob) buildPacman(ctx context.Context, known []string, hint string)
 		archs[hint] = struct{}{}
 	}
 
-	for _, h := range hosted {
-		for _, p := range h.pkgs {
-			archs[p.RepoArch] = struct{}{}
+	for _, m := range j.members {
+		if h := hosted[m.ID]; h != nil {
+			for _, p := range h.pkgs {
+				archs[p.RepoArch] = struct{}{}
+			}
 		}
 	}
 
@@ -301,6 +310,12 @@ func (j *groupJob) buildPacmanArch(ctx context.Context, arch string, hosted map[
 
 		if h := hosted[m.ID]; h != nil {
 			contribs = append(contribs, pacmanContribution{member: m.ID, entries: pacmanEntries(h.pkgs, h.lists, arch)})
+		}
+	}
+
+	for _, m := range j.blocked {
+		if h := hosted[m.ID]; h != nil {
+			contribs = append(contribs, pacmanContribution{member: m.ID, blocked: true, entries: pacmanEntries(h.pkgs, h.lists, arch)})
 		}
 	}
 

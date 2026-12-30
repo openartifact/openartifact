@@ -176,6 +176,10 @@ func (d *trashPurgeDB) purgedRefs() []models.TrashRef {
 // The rest of the TrashOps is not exercised by the worker.
 var errTrashPurgeFake = errors.New("trash purge fake: not implemented")
 
+func (d *trashPurgeDB) TrashDockerTags(context.Context, string, []string, []string, string) (bool, []string, error) {
+	return false, nil, nil
+}
+
 func (d *trashPurgeDB) TrashRows(context.Context, string, models.TrashKind, []string, string) (bool, error) {
 	return false, errTrashPurgeFake
 }
