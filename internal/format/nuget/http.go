@@ -1077,9 +1077,19 @@ func (h *HTTPHandler) handleAutocomplete(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	query := r.URL.Query().Get("q")
+	q := r.URL.Query()
 
-	packages, total, err := h.DB.SearchNuGetPackages(r.Context(), repoID, query, 0, 100)
+	// With an id the client asks for the versions of that package.
+	if id := q.Get("id"); id != "" {
+		h.autocompleteVersions(w, r, repoID, id)
+		return
+	}
+
+	query := q.Get("q")
+	skip := parseIntMin(q.Get("skip"), 0, 0)
+	take := parseIntClamp(q.Get("take"), 20, 1, 100)
+
+	packages, total, err := h.DB.SearchNuGetPackages(r.Context(), repoID, query, skip, take)
 	if err != nil {
 		h.Log.Errorw("failed to search nuget packages", "query", query, "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -1099,6 +1109,32 @@ func (h *HTTPHandler) handleAutocomplete(w http.ResponseWriter, r *http.Request)
 		"totalHits": total,
 		"data":      data,
 	})
+}
+
+// autocompleteVersions answers the versions of one package, oldest first.
+// Prereleases are listed only when the client asks for them. An unknown package
+// has none.
+func (h *HTTPHandler) autocompleteVersions(w http.ResponseWriter, r *http.Request, repoID, id string) {
+	packages, err := h.DB.ListNuGetPackageVersions(r.Context(), repoID, id)
+	if err != nil {
+		h.Log.Errorw("failed to list nuget versions", "id", id, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return
+	}
+
+	prerelease := strings.EqualFold(r.URL.Query().Get("prerelease"), "true")
+	data := make([]string, 0, len(packages))
+
+	for _, p := range sortedVersions(packages) {
+		if v, err := pkgnuget.ParseVersion(p.Version); err == nil && v.IsPrerelease() && !prerelease {
+			continue
+		}
+
+		data = append(data, p.Version)
+	}
+
+	httpx.WriteJSON(w, http.StatusOK, map[string]any{"data": data})
 }
 
 func parseIntMin(s string, defaultVal, minVal int) int {
