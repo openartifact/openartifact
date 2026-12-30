@@ -44,3 +44,25 @@ func TestVersionOrderPreRelease(t *testing.T) {
 		t.Errorf("versionAtLeast(1.0.0-rc, 1.0) = %v, %v, want a known not-fixed", fixed, ok)
 	}
 }
+
+func TestFixedByAnyAcrossEpochs(t *testing.T) {
+	tests := []struct {
+		name, format, version, fixedIn string
+		fixed                          bool
+	}{
+		{"unmet fix of the epoch", "rpm", "1:1.0-1", "1:1.0-2, 0:1.0-1", false},
+		{"unmet fix of the epoch, pacman", "pacman", "1:1.0-1", "1:1.0-2, 1.0-1", false},
+		{"unmet fix of the epoch, deb", "deb", "1:1.0-1", "1:1.0-2, 1.0-1", false},
+		{"unepoched fix of an older epoch", "rpm", "1:7.61.1-30.el8", "7.61.1-25.el8", true},
+		{"two unepoched fixes", "rpm", "1:7.61.1-30.el8", "7.61.1-25.el8, 7.61.1-20.el8", true},
+		{"closer version of another epoch", "rpm", "1:2.0.1-1", "1:2.1-1, 0:2.0.1-5", true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := fixedByAny(tc.format, tc.version, tc.fixedIn); got != tc.fixed {
+				t.Errorf("fixedByAny(%s, %s, %q) = %v, want %v", tc.format, tc.version, tc.fixedIn, got, tc.fixed)
+			}
+		})
+	}
+}

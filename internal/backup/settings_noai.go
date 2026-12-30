@@ -13,19 +13,23 @@ type aiEnvironment struct{}
 // guardAIEndpoint keeps the AI endpoint of this server: a build without AI
 // cannot tell which key a later build would send to an archived one.
 func (e *Engine) guardAIEndpoint(ctx context.Context, settings map[string]string) {
-	for _, key := range []string{"ai.provider", "ai.base_url"} {
+	enabled, enabledErr := e.db.GetSystemSetting(ctx, settingAIEnabled)
+
+	for _, key := range []string{settingAIProvider, settingAIBaseURL} {
 		archived, ok := settings[key]
 		if !ok {
 			continue
 		}
 
-		if stored, err := e.db.GetSystemSetting(ctx, key); err == nil && stored == archived {
+		// A stored endpoint is only in force once ai.enabled is saved.
+		stored, err := e.db.GetSystemSetting(ctx, key)
+		if err == nil && enabledErr == nil && stored == archived && (archived == "" || enabled != "") {
 			continue
 		}
 
-		delete(settings, key)
-		settings["ai.enabled"] = "false"
-
+		e.keepAIEndpoint(ctx, settings)
 		e.log.Warnw("keeping this server's AI endpoint and leaving AI disabled", "setting", key)
+
+		return
 	}
 }

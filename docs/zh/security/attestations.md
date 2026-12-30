@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 978fcb5ddeafe0f48196cfe63fd8f9442e1049136ff3789d27e9857e5420b006 -->
+<!-- English source sha256: 3615b601cbfbed17ff8c658a28a460e7d1eb8296e5bced08d4890719510d4241 -->
 
 # 镜像证明
 
@@ -107,6 +107,8 @@ curl -X POST -H "Authorization: Bearer $OA_TOKEN" \
 当签名能对可信密钥校验通过,或能对某个可信 Fulcio 身份的叶证书校验通过(该证书的链终止于某个已配置的根)时,一个附件即为验证通过。声明还必须在它的 `subject` 中指明镜像摘要,或者被签名的载荷必须指明它,这样一份关于另一个镜像的有效证明就无法被归到这一个镜像下。大于 4 MiB 的信封被索引为未验证。
 
 一个载荷可以带有多个签名,例如 cosign 再次签署某个镜像时。每个签名单独判定,只要其中任何一个来自可信的密钥或身份,附件即为已验证。之后出现的不可信或无效签名不会改变这一点;移除信任则会,在下一次重新校验时生效。
+
+当 `.sig` 或 `.att` 标签已移到更新的清单时,原有签名同样适用:只要仓库仍保存着先前的清单且它不在回收站中,它就继续有效。垃圾回收会删除没有标签的清单,其中的签名也随之删除。
 
 ## 限制
 

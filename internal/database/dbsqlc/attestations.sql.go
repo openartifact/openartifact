@@ -25,7 +25,13 @@ func (q *Queries) DeleteRepositoryAttestationTrust(ctx context.Context, reposito
 
 const getOCIAttestationState = `-- name: GetOCIAttestationState :one
 SELECT a.created_at, a.signature_seen, a.manifest_id, m.digest AS manifest_digest,
-       (m.deleted_at IS NOT NULL)::boolean AS trashed
+       (m.deleted_at IS NOT NULL)::boolean AS trashed,
+       ARRAY(SELECT o.id::text FROM docker_manifests o
+             WHERE o.id = ANY(a.other_manifest_ids) AND o.deleted_at IS NULL
+             ORDER BY o.created_at DESC, o.id)::text[] AS other_ids,
+       ARRAY(SELECT o.digest FROM docker_manifests o
+             WHERE o.id = ANY(a.other_manifest_ids) AND o.deleted_at IS NULL
+             ORDER BY o.created_at DESC, o.id)::text[] AS other_digests
 FROM oci_attestations a
 JOIN docker_manifests m ON m.id = a.manifest_id
 WHERE a.repository_id = $1 AND a.image = $2 AND a.subject_digest = $3 AND a.attestation_digest = $4
@@ -44,6 +50,8 @@ type GetOCIAttestationStateRow struct {
 	ManifestID     string    `db:"manifest_id" json:"manifest_id"`
 	ManifestDigest string    `db:"manifest_digest" json:"manifest_digest"`
 	Trashed        bool      `db:"trashed" json:"trashed"`
+	OtherIds       []string  `db:"other_ids" json:"other_ids"`
+	OtherDigests   []string  `db:"other_digests" json:"other_digests"`
 }
 
 func (q *Queries) GetOCIAttestationState(ctx context.Context, arg GetOCIAttestationStateParams) (GetOCIAttestationStateRow, error) {
@@ -60,6 +68,8 @@ func (q *Queries) GetOCIAttestationState(ctx context.Context, arg GetOCIAttestat
 		&i.ManifestID,
 		&i.ManifestDigest,
 		&i.Trashed,
+		&i.OtherIds,
+		&i.OtherDigests,
 	)
 	return i, err
 }
@@ -104,7 +114,7 @@ func (q *Queries) HasVerifiedOCIAttestation(ctx context.Context, arg HasVerified
 const listOCIAttestations = `-- name: ListOCIAttestations :many
 SELECT a.id, a.repository_id, a.image, a.subject_digest, a.attestation_digest, a.manifest_id, a.predicate_type, a.kind,
        a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at,
-       a.signature_seen
+       a.signature_seen, a.other_manifest_ids
 FROM oci_attestations a
 JOIN docker_manifests m ON m.id = a.manifest_id
 WHERE a.repository_id = $1::uuid AND a.subject_digest = $2::text
@@ -148,6 +158,7 @@ func (q *Queries) ListOCIAttestations(ctx context.Context, arg ListOCIAttestatio
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.SignatureSeen,
+			&i.OtherManifestIds,
 		); err != nil {
 			return nil, err
 		}
@@ -162,7 +173,7 @@ func (q *Queries) ListOCIAttestations(ctx context.Context, arg ListOCIAttestatio
 const listOCIAttestationsByDigest = `-- name: ListOCIAttestationsByDigest :many
 SELECT a.id, a.repository_id, a.image, a.subject_digest, a.attestation_digest, a.manifest_id, a.predicate_type, a.kind,
        a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at,
-       a.signature_seen
+       a.signature_seen, a.other_manifest_ids
 FROM oci_attestations a
 JOIN docker_manifests m ON m.id = a.manifest_id
 WHERE a.repository_id = $1 AND a.attestation_digest = $2 AND m.deleted_at IS NULL
@@ -200,6 +211,7 @@ func (q *Queries) ListOCIAttestationsByDigest(ctx context.Context, arg ListOCIAt
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.SignatureSeen,
+			&i.OtherManifestIds,
 		); err != nil {
 			return nil, err
 		}
@@ -214,7 +226,7 @@ func (q *Queries) ListOCIAttestationsByDigest(ctx context.Context, arg ListOCIAt
 const listOCIAttestationsPage = `-- name: ListOCIAttestationsPage :many
 SELECT a.id, a.repository_id, a.image, a.subject_digest, a.attestation_digest, a.manifest_id, a.predicate_type, a.kind,
        a.signer_identity, a.issuer, a.verified, a.verify_error, a.payload_blob, a.created_at, a.updated_at,
-       a.signature_seen
+       a.signature_seen, a.other_manifest_ids
 FROM oci_attestations a
 JOIN docker_manifests m ON m.id = a.manifest_id
 WHERE a.repository_id = $1::uuid AND a.id > $2::uuid AND m.deleted_at IS NULL
@@ -255,6 +267,7 @@ func (q *Queries) ListOCIAttestationsPage(ctx context.Context, arg ListOCIAttest
 			&i.CreatedAt,
 			&i.UpdatedAt,
 			&i.SignatureSeen,
+			&i.OtherManifestIds,
 		); err != nil {
 			return nil, err
 		}
@@ -304,8 +317,22 @@ ON CONFLICT (repository_id, image, subject_digest, attestation_digest) DO UPDATE
     verified = EXCLUDED.verified,
     verify_error = EXCLUDED.verify_error,
     payload_blob = EXCLUDED.payload_blob,
-    signature_seen = CASE WHEN EXCLUDED.signature_seen IS NULL THEN oci_attestations.signature_seen
-                          ELSE EXCLUDED.signature_seen || COALESCE(oci_attestations.signature_seen, '{}'::jsonb) END,
+    signature_seen = CASE WHEN EXCLUDED.signature_seen IS NULL THEN oci_attestations.signature_seen ELSE (
+        SELECT jsonb_object_agg(e.key, e.value) FROM (
+            SELECT DISTINCT ON (u.key) u.key, u.value FROM (
+                SELECT o.key, o.value FROM jsonb_each(COALESCE(oci_attestations.signature_seen, '{}'::jsonb)) o
+                UNION ALL
+                SELECT n.key, n.value FROM jsonb_each(EXCLUDED.signature_seen) n
+            ) u
+            ORDER BY u.key, (u.value #>> '{}')::timestamptz
+        ) e
+    ) END,
+    other_manifest_ids = ARRAY(
+        SELECT m.id FROM docker_manifests m
+        WHERE m.id = ANY(oci_attestations.other_manifest_ids || oci_attestations.manifest_id || $15::uuid[])
+          AND m.id <> EXCLUDED.manifest_id
+        ORDER BY m.created_at DESC, m.id
+    ),
     updated_at = now()
 WHERE EXCLUDED.verified OR NOT oci_attestations.verified
    OR oci_attestations.manifest_id = ANY($15::uuid[])
@@ -339,7 +366,9 @@ type UpsertOCIAttestationRow struct {
 // created_at (the first time the envelope was seen) and moves it to the manifest
 // that carries it now. A verified row is only replaced by an unverified result
 // when its manifest is one of those the caller judged (replaces); no row is
-// returned when it is kept. signature_seen keeps the earliest entry per key.
+// returned when it is kept. signature_seen keeps the earliest time per key, and
+// other_manifest_ids the stored manifests that carried the envelope before or
+// beside manifest_id.
 func (q *Queries) UpsertOCIAttestation(ctx context.Context, arg UpsertOCIAttestationParams) (UpsertOCIAttestationRow, error) {
 	row := q.db.QueryRow(ctx, upsertOCIAttestation,
 		arg.RepositoryID,

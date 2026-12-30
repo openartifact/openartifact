@@ -55,15 +55,17 @@ func TestRestoreKeepsTheTargetsCredentialsAndBackends(t *testing.T) {
 		e.SetAIEnv(ai.Settings{Config: ai.Config{Provider: "openai", APIKey: "from-env"}})
 	})
 
-	for query, want := range map[string]string{
-		`SELECT count(*)::text FROM system_settings WHERE key = 'ai.base_url'`:              "0",
-		`SELECT value FROM system_settings WHERE key = 'ai.enabled'`:                        "false",
-		`SELECT value FROM system_settings WHERE key = 'dependency_track.global'`:           targetDT,
-		`SELECT base_url || ':' || enabled::text FROM repository_dependency_track`:          ":false",
-		`SELECT b.name FROM storage_tiers t JOIN storage_backends b ON b.id = t.backend_id`: "cold",
+	for _, tc := range []struct{ name, query, want string }{
+		{"AI base URL is not taken over", `SELECT count(*)::text FROM system_settings WHERE key = 'ai.base_url'`, "0"},
+		{"AI is left disabled", `SELECT value FROM system_settings WHERE key = 'ai.enabled'`, "false"},
+		{"Dependency-Track keeps the target settings", `SELECT value FROM system_settings WHERE key = 'dependency_track.global'`, targetDT},
+		{"override loses its endpoint", `SELECT base_url || ':' || enabled::text FROM repository_dependency_track`, ":false"},
+		{"tier follows the existing backend", `SELECT b.name FROM storage_tiers t JOIN storage_backends b ON b.id = t.backend_id`, "cold"},
 	} {
-		if got := dst.one(t, query); got != want {
-			t.Errorf("%s = %q, want %q", query, got, want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			if got := dst.one(t, tc.query); got != tc.want {
+				t.Errorf("%s = %q, want %q", tc.query, got, tc.want)
+			}
+		})
 	}
 }
