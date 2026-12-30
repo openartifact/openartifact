@@ -195,6 +195,7 @@ func (h *RepositoriesHandler) WithFederation(store *federation.Store) *Repositor
 // WithTrashDefaultDays sets the server's default trash retention
 // (trash.retentionDays), reported for repositories without their own.
 func (h *RepositoriesHandler) WithTrashDefaultDays(days int) *RepositoriesHandler {
+	days = database.ClampTrashRetentionDays(days)
 	h.trashDefaultDays = &days
 
 	return h

@@ -23,6 +23,7 @@ func TestRepositoryResponseReportsEffectiveTrashRetention(t *testing.T) {
 	}{
 		"server default":           {nil, 7, 7},
 		"trash off on the server":  {nil, 0, 0},
+		"server default above cap": {nil, 50000, 36500},
 		"own value over default":   {&own, 0, 3},
 		"own zero over the server": {&off, 7, 0},
 	} {

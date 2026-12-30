@@ -262,9 +262,10 @@ async function saveOverride(key?: string): Promise<void> {
   if (saving.value || !repo.value) return
   saving.value = true
   const seq = loadSeq
+  const name = repo.value
   try {
     const typed = key ?? (apiKey.value !== '' ? apiKey.value : undefined)
-    const res = await saveRepoDependencyTrack(repo.value, {
+    const res = await saveRepoDependencyTrack(name, {
       enabled: form.enabled,
       base_url: form.base_url,
       ...(typed !== undefined ? { api_key: typed } : {}),
@@ -278,6 +279,8 @@ async function saveOverride(key?: string): Promise<void> {
     })
     // Another repository may have been selected while saving: the form is its own then.
     if (seq === loadSeq) applyRepo(res)
+    // Selected again meanwhile: what it loaded may predate the save.
+    else if (repo.value === name) void loadRepo()
     toasts.success(t('adm.dt.overrideSaved'))
   } catch (err) {
     toasts.error(err instanceof Error ? err.message : t('adm.dt.overrideSaveFailed'))

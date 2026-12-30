@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: a32336794ba755a95f4bd66647fcfc47c10dcb096f89f8bb238d0d4492014678 -->
+<!-- English source sha256: db6edd4b72e6c5450178bacbcd5d6713615a5ca7969ae46f1873718f0366c6c5 -->
 
 # 从 Nexus 和 Artifactory 迁移
 
@@ -91,7 +91,7 @@ OpenArtifact 托管 29 种格式;以下 13 种没有 Nexus 或 Artifactory 导�
 | `--dry-run` | 打印计划和一个汇总;不创建仓库,也不上传任何内容。源端和目标端仍会被读取。 |
 | `--create-repos` | 把缺失的目标仓库创建为格式匹配的**托管**仓库。不加这个旗标,它们必须已经存在。已存在的目标必须是托管仓库,且与源格式相同。 |
 | `--concurrency N` | 并行传输数(默认 `4`,最小 1)。 |
-| `--state-file F` | 只追加的续传文件(JSON lines,模式 `0600`)。源端 SHA-256 未变时,下次运行会跳过已完成的资产。文件记录源服务器和目标服务器，针对其他服务器的运行会拒绝它；旧版本写出的文件会绑定到下一次写入它的运行所用的服务器。 |
+| `--state-file F` | 只追加的续传文件(JSON lines,模式 `0600`)。源端 SHA-256 未变时,下次运行会跳过已完成的资产。文件记录源服务器和目标服务器，针对其他服务器的运行会拒绝它；旧版本写出的文件会绑定到下一次写入它的运行所用的服务器。只有源和目标都相同时才重用这样的文件：否则文件中列出的资产会被跳过，即使目标上并没有它们。不确定时请使用新文件。 |
 | `--properties` | 要复制的属性:逗号分隔的键,或 `prefix*` 模式。默认 `deb.*,rpm.*,build.name,build.number,vcs.*`;`none` 关闭。 |
 | `--deb-distribution`、`--deb-component` | Debian 归置的回退值,见 [Debian 归置](#debian-归置)。 |
 | `--artifactory-listing aql\|storage` | Artifactory 如何枚举。`aql`(默认)每 1000 个文件用一次 AQL 查询,并带上创建时间和属性;`storage` 使用存储 API,每个文件有额外调用。Artifactory OSS 拒绝 AQL 排序,所以在那里导入器改为不排序地重复查询;存储 API 仅限 Pro。 |
