@@ -186,8 +186,9 @@ func parseOSVScanner(data []byte) ([]models.Vulnerability, error) {
 }
 
 // sarifFixed finds the fixed version trivy and grype write into a rule's help
-// text or a result's message.
-var sarifFixed = regexp.MustCompile(`(?i)fixed\s+version:?\s*([^\s|,;]+)`)
+// text or a result's message. The version is on the same line: trivy leaves the
+// rest of the line empty when there is no fix.
+var sarifFixed = regexp.MustCompile(`(?i)fixed[ \t]+version(?::[ \t]*|[ \t]+)([^\s|,;:][^\s|,;]*)`)
 
 // The sarif types use lower-case tags: Go matches JSON keys case-insensitively,
 // so they read the camelCase keys of SARIF 2.1.
