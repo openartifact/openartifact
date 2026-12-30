@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: d5a815b366d9841e9cd0f203ecd06d48bc77a59777e363da4f1b1f02729e0c25 -->
+<!-- English source sha256: 487bd8354465bf0d2b37175e12c56759459c143215832c0a5a18a7574a0c9dde -->
 
 # Tekton 目录
 

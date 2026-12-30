@@ -106,6 +106,11 @@ func (h *Handler) askMember(sess *mergeSession, mr *http.Request, m *models.Repo
 	cw := sess.capture(limit)
 	be.ServeMember(cw, mr, m, path)
 
+	return h.classify(cw, m, path)
+}
+
+// classify reads the captured answer of member m to a request for path.
+func (h *Handler) classify(cw *captureWriter, m *models.Repository, path string) answer {
 	switch {
 	case cw.code() == http.StatusNotFound:
 		return answer{member: m}
@@ -116,6 +121,62 @@ func (h *Handler) askMember(sess *mergeSession, mr *http.Request, m *models.Repo
 	h.log.Warnw("group member failed to serve a document", "group_member", m.Name, "path", path, "status", cw.code())
 
 	return answer{member: m, failed: true}
+}
+
+// maxProbeBytes bounds what a probed proxy member may deliver outside the merge
+// gate (see probeProxies).
+const maxProbeBytes = 1 << 20
+
+// probeProxies asks the proxy members for ask's document before the request
+// holds a gate slot, so that a slow upstream keeps nobody else waiting: the
+// proxies refresh their cached copies, and the merge then reads those. Like
+// memberStamp it sends If-None-Match: *, which a proxy answers without a body
+// when it has the document.
+//
+// It returns the answers that are known already, by member id: no such document,
+// a failure (asking again would wait again) and a small document the proxy sent
+// regardless. The members that are missing from it have to be asked.
+//
+// The first member is not probed: no slot is held yet when it is asked. With
+// once the probes end at the first proxy that has the document, whatever its
+// place.
+func (h *Handler) probeProxies(
+	sess *mergeSession,
+	mr *http.Request,
+	members []*models.Repository,
+	ask memberAsk,
+	once bool,
+	be Backend,
+) map[string]answer {
+	if sess.held || len(members) < 2 || ask.first == 1 {
+		return nil
+	}
+
+	pr := mr.Clone(mr.Context())
+	pr.Header.Set("If-None-Match", "*")
+
+	known := make(map[string]answer)
+
+	for i, m := range members {
+		if m.RepoType != repotype.Proxy || (i == 0 && !once) {
+			continue
+		}
+
+		cw := newCaptureWriter(min(ask.limit, maxProbeBytes))
+		be.ServeMember(cw, pr, m, ask.path(m))
+
+		switch code := cw.code(); {
+		case code == http.StatusNotModified, code == http.StatusOK && (cw.overflow || !sess.reserve(cw.body.Len())):
+		default:
+			known[m.ID] = h.classify(cw, m, ask.path(m))
+		}
+
+		if a, ok := known[m.ID]; once && (!ok || a.found) {
+			break
+		}
+	}
+
+	return known
 }
 
 // memberStamp identifies the merge of the members' documents by the members'
@@ -192,12 +253,15 @@ func (c *collection) hostedFailed() bool {
 	return false
 }
 
-// collect asks members in order for ask's document.
+// collect asks members in order for ask's document, the proxies among them once
+// before the merge gate is taken (probeProxies).
 func (h *Handler) collect(r *http.Request, sess *mergeSession, members []*models.Repository, ask memberAsk, be Backend) collection {
 	mr := memberGetRequest(r)
 	if ask.prepare != nil {
 		ask.prepare(mr)
 	}
+
+	known := h.probeProxies(sess, mr, members, ask, false, be)
 
 	var c collection
 
@@ -206,7 +270,10 @@ func (h *Handler) collect(r *http.Request, sess *mergeSession, members []*models
 			break
 		}
 
-		a := h.askMember(sess, mr, m, ask.path(m), ask.limit, be)
+		a, ok := known[m.ID]
+		if !ok {
+			a = h.askMember(sess, mr, m, ask.path(m), ask.limit, be)
+		}
 
 		switch {
 		case a.found:
