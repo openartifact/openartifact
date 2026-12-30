@@ -618,6 +618,13 @@ func (h *DependencyTrackHandler) handlePush(w http.ResponseWriter, r *http.Reque
 	}
 
 	if !h.pusher.Enqueue(dtrack.Job{RepoID: repo.ID, ArtifactID: body.ArtifactID, Trigger: dtrack.TriggerManual}) {
+		// No job exists, so the push must not stay listed as queued.
+		rec.State, rec.Detail = models.DTrackPushFailed, "the push queue was full; push the artifact again"
+
+		if err := h.db.UpsertDependencyTrackPush(ctx, rec); err != nil {
+			h.log.Errorw("dependency-track: recording refused push failed", "error", err)
+		}
+
 		writeError(w, http.StatusConflict, "conflict", "the push queue is full; try again shortly")
 		return
 	}

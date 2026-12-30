@@ -24,6 +24,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/openartifact/openartifact/internal/bundlemanifest"
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/base"
@@ -191,6 +192,12 @@ type EngineStore interface {
 	AddUserToGroup(ctx context.Context, userID string, groupID string) error
 	SetGroupDeployTarget(ctx context.Context, groupRepoID string, memberRepoID string) error
 	RestartDownloadTracking(ctx context.Context) error
+	GetSystemSetting(ctx context.Context, key string) (string, error)
+	ListStorageBackends(ctx context.Context) ([]*models.StorageBackend, error)
+	RestoreConfigRow(ctx context.Context, table string, row json.RawMessage) (string, error)
+	RestoredRowExists(ctx context.Context, id string) (bool, error)
+	ListUnindexedDockerManifests(ctx context.Context, repoID string, skipIDs []string, limit int) ([]*models.DockerGCManifest, error)
+	SetDockerManifestRefs(ctx context.Context, repoID string, m *models.DockerGCManifest, refs models.DockerManifestRefs) error
 	BeginBackupSnapshot(ctx context.Context, leaseTTL time.Duration) (database.SnapshotReader, error)
 	CreateBundlePromotion(ctx context.Context, p *models.BundlePromotion) error
 	CreateCleanupPolicy(ctx context.Context, policy *models.CleanupPolicy) error
@@ -244,6 +251,7 @@ type Engine struct {
 	blobStore storage.BlobStore
 	log       *logger.Logger
 	backupDir string
+	ai        aiEnvironment
 
 	// leaseTTL is how long a running backup's blob-retention lease survives
 	// without a heartbeat (SetLeaseTTL; DefaultLeaseTTL when unset).
@@ -597,6 +605,10 @@ func (e *exporter) exportMetadata(ctx context.Context, tw *tar.Writer, manifest 
 		return err
 	}
 
+	if err := e.exportConfig(ctx, tw, manifest, repoConfigTables); err != nil {
+		return err
+	}
+
 	if err := e.exportAccessControl(ctx, tw, manifest); err != nil {
 		return err
 	}
@@ -743,6 +755,8 @@ func (e *exporter) exportDockerTables(ctx context.Context, repo *models.Reposito
 // its format (webhooks, policies, scan results, ...).
 func (e *exporter) exportRepoScopedTables(ctx context.Context, repo *models.Repository, pkg *packageExport) {
 	id := repo.ID
+	sbomFrom, vexFrom, licenseFrom := len(pkg.sbomReports), len(pkg.vexStatements), len(pkg.licenseResults)
+	secretFrom, vulnFrom, aiFrom := len(pkg.secretResults), len(pkg.vulnResults), len(pkg.aiAnalyses)
 
 	webhooks, err := e.db.ListWebhooks(ctx, id)
 	collectRepoList(pkg, &pkg.webhooks, "webhooks", id, webhooks, err)
@@ -769,6 +783,21 @@ func (e *exporter) exportRepoScopedTables(ctx context.Context, repo *models.Repo
 		return e.db.ListAIAnalyses(ctx, id, "", false, listPageSize, (page-1)*listPageSize)
 	})
 	collectRepoList(pkg, &pkg.aiAnalyses, "ai analyses", id, analyses, err)
+
+	if repo.RepoType != "proxy" {
+		return
+	}
+
+	refs := ownRows(nil, pkg.sbomReports[sbomFrom:], func(r *models.SBOMReport) *string { return &r.ArtifactID })
+	refs = ownRows(refs, pkg.vexStatements[vexFrom:], func(r *models.VEXStatement) *string { return &r.ArtifactID })
+	refs = ownRows(refs, pkg.licenseResults[licenseFrom:], func(r *models.LicenseScanResult) *string { return &r.ArtifactID })
+	refs = ownRows(refs, pkg.secretResults[secretFrom:], func(r *models.SecretScanResult) *string { return &r.ArtifactID })
+	refs = ownRows(refs, pkg.vulnResults[vulnFrom:], func(r *models.VulnScanResult) *string { return &r.ArtifactID })
+	refs = ownRows(refs, pkg.aiAnalyses[aiFrom:], func(r *models.AIAnalysis) *string { return &r.ArtifactID })
+
+	if err := e.useCacheKeys(ctx, id, refs); err != nil {
+		pkg.fail("proxy cache keys", "repo "+id, err)
+	}
 }
 
 // maxDockerTagsPerRepo is the most docker tags one repository's export reads:
@@ -891,6 +920,10 @@ func (e *exporter) exportGlobalTables(ctx context.Context, tw *tar.Writer, manif
 		return err
 	}
 
+	if err := e.exportConfig(ctx, tw, manifest, linkedConfigTables); err != nil {
+		return err
+	}
+
 	return e.exportProjects(ctx, tw, manifest)
 }
 
@@ -899,8 +932,8 @@ func (e *exporter) exportBundles(ctx context.Context, tw *tar.Writer, manifest *
 	bundles, err := listAll("release bundles", func(page int) ([]*models.ReleaseBundle, int, error) {
 		return e.db.ListReleaseBundles(ctx, "", "", page, listPageSize)
 	})
-	if err := writeListedTable(e, tw, manifest, "release_bundles", bundles, err); err != nil {
-		return err
+	if err != nil {
+		return fmt.Errorf("failed to list release_bundles: %w", err)
 	}
 
 	var bundleItems []*models.ReleaseBundleItem
@@ -910,7 +943,7 @@ func (e *exporter) exportBundles(ctx context.Context, tw *tar.Writer, manifest *
 	// The documents themselves are archived with the other blobs.
 	var bundleBOMs []*models.BundleBOM
 
-	for _, b := range bundles {
+	for n, b := range bundles {
 		if b.BOM != nil {
 			bundleBOMs = append(bundleBOMs, b.BOM)
 		}
@@ -922,12 +955,20 @@ func (e *exporter) exportBundles(ctx context.Context, tw *tar.Writer, manifest *
 
 		bundleItems = append(bundleItems, items...)
 
+		if bundles[n], err = withSignedManifest(b, items); err != nil {
+			return fmt.Errorf("failed to render the manifest of bundle %s: %w", b.ID, err)
+		}
+
 		proms, err := e.db.ListBundlePromotions(ctx, b.ID)
 		if err != nil {
 			return fmt.Errorf("failed to list promotions of bundle %s: %w", b.ID, err)
 		}
 
 		bundlePromotions = append(bundlePromotions, proms...)
+	}
+
+	if err := e.writeTable(tw, manifest, "release_bundles", bundles, len(bundles)); err != nil {
+		return err
 	}
 
 	if err := e.writeTable(tw, manifest, "release_bundle_items", bundleItems, len(bundleItems)); err != nil {
@@ -939,6 +980,25 @@ func (e *exporter) exportBundles(ctx context.Context, tw *tar.Writer, manifest *
 	}
 
 	return e.writeTable(tw, manifest, "bundle_promotions", bundlePromotions, len(bundlePromotions))
+}
+
+// withSignedManifest is b carrying the bytes its signature covers, which name
+// the source repositories by their ids on this server.
+func withSignedManifest(b *models.ReleaseBundle, items []*models.ReleaseBundleItem) (*models.ReleaseBundle, error) {
+	if b.GPGSignature == nil || b.SignedManifest != nil {
+		return b, nil
+	}
+
+	signed, err := bundlemanifest.Build(b, items)
+	if err != nil {
+		return nil, err //nolint:wrapcheck // the caller names the bundle
+	}
+
+	c := *b
+	text := string(signed)
+	c.SignedManifest = &text
+
+	return &c, nil
 }
 
 // exportProjects backs up projects, their members and their group grants.
@@ -1059,6 +1119,11 @@ type restoreState struct {
 	groupIDMap    map[string]string             // old groups id -> new
 	targetIDMap   map[string]string             // old permission_targets id -> new (or the existing same-named target)
 	restoredRepos map[string]*models.Repository // old repository id -> the restored repository
+	tierIDMap     map[string]string             // old storage_tiers id -> new
+	backendIDMap  map[string]string             // old storage_backends id -> the one here
+	feedIDMap     map[string]string             // old vex_feeds id -> new
+	dockerIDs     map[string]string             // old docker blob, manifest and tag ids -> new
+	heldLicenses  map[string]struct{}           // artifacts restored under a license quarantine
 	failures      int                           // records skipped/failed outside Engine methods
 	// companionIDs are the archived ids of the companion rows (deb distributions
 	// and components) restored per new repository id.
@@ -1090,6 +1155,11 @@ func newRestoreState() *restoreState {
 		groupIDMap:    map[string]string{},
 		targetIDMap:   map[string]string{},
 		restoredRepos: map[string]*models.Repository{},
+		tierIDMap:     map[string]string{},
+		backendIDMap:  map[string]string{},
+		feedIDMap:     map[string]string{},
+		dockerIDs:     map[string]string{},
+		heldLicenses:  map[string]struct{}{},
 		companionIDs:  map[string][]string{},
 		mavenCoords:   map[string]map[[2]string]struct{}{},
 	}
@@ -1247,6 +1317,7 @@ func (e *Engine) RunRestore(ctx context.Context, backupPath string) error {
 		}
 	}
 
+	e.indexDockerManifests(ctx, st)
 	e.regenerateRestoredMetadata(ctx, st)
 	e.reconcileQuotaUsage(ctx)
 
@@ -1312,7 +1383,7 @@ type restoreFunc func(ctx context.Context, r io.Reader, st *restoreState) error
 // Files it does not list are ignored: manifest.json, which is read up front,
 // and files a newer backup wrote that this version cannot restore.
 func (e *Engine) restoreSteps() map[string]restoreFunc {
-	return map[string]restoreFunc{
+	steps := map[string]restoreFunc{
 		"repositories.jsonl":             e.restoreRepositories,
 		"users.jsonl":                    e.restoreUsers,
 		"groups.jsonl":                   e.restoreGroups,
@@ -1322,7 +1393,7 @@ func (e *Engine) restoreSteps() map[string]restoreFunc {
 		"user_groups.jsonl":              e.restoreUserGroups,
 		"storage_quotas.jsonl":           e.restoreStorageQuotas,
 		"docker_blobs.jsonl": repoScoped(e.log, "docker blob",
-			func(c *models.DockerBlob) *string { return &c.RepositoryID }, false, e.db.CreateDockerBlob),
+			func(c *models.DockerBlob) *string { return &c.RepositoryID }, false, e.restoreDockerBlob),
 		"docker_manifests.jsonl": repoScoped(e.log, "docker manifest",
 			func(c *models.DockerManifest) *string { return &c.RepositoryID }, false, e.restoreDockerManifest),
 		// docker_tags.manifest_digest references docker_manifests, restored
@@ -1331,23 +1402,23 @@ func (e *Engine) restoreSteps() map[string]restoreFunc {
 		// still fails its FK check here, logged per-row by repoScoped,
 		// non-fatal to the rest of the restore.
 		"docker_tags.jsonl": repoScoped(e.log, "docker tag",
-			func(c *models.DockerTag) *string { return &c.RepositoryID }, false, e.db.UpsertDockerTag),
+			func(c *models.DockerTag) *string { return &c.RepositoryID }, false, e.restoreDockerTag),
 		"webhooks.jsonl": repoScoped(e.log, "webhook",
-			func(c *models.Webhook) *string { return &c.RepositoryID }, true, e.db.CreateWebhook),
+			func(c *models.Webhook) *string { return &c.RepositoryID }, true, stateless(e.db.CreateWebhook)),
 		"cleanup_policies.jsonl": repoScoped(e.log, "cleanup policy",
-			func(c *models.CleanupPolicy) *string { return &c.RepositoryID }, false, e.db.CreateCleanupPolicy),
+			func(c *models.CleanupPolicy) *string { return &c.RepositoryID }, false, stateless(e.db.CreateCleanupPolicy)),
 		"sbom_reports.jsonl": repoScoped(e.log, "sbom report",
-			func(c *models.SBOMReport) *string { return &c.RepositoryID }, false, e.db.CreateSBOMReport),
+			func(c *models.SBOMReport) *string { return &c.RepositoryID }, false, e.restoreSBOMReport),
 		"vex_statements.jsonl": repoScoped(e.log, "vex statement",
-			func(c *models.VEXStatement) *string { return &c.RepositoryID }, false, e.db.UpsertVEXStatement),
+			func(c *models.VEXStatement) *string { return &c.RepositoryID }, false, e.restoreVEXStatement),
 		"license_scan_results.jsonl": repoScoped(e.log, "license scan result",
-			func(c *models.LicenseScanResult) *string { return &c.RepositoryID }, false, e.db.CreateLicenseScanResult),
+			func(c *models.LicenseScanResult) *string { return &c.RepositoryID }, false, e.restoreLicenseResult),
 		"secret_scan_results.jsonl": repoScoped(e.log, "secret scan result",
-			func(c *models.SecretScanResult) *string { return &c.RepositoryID }, false, e.db.CreateSecretScanResult),
+			func(c *models.SecretScanResult) *string { return &c.RepositoryID }, false, e.restoreSecretResult),
 		"vuln_scan_results.jsonl": repoScoped(e.log, "vuln scan result",
-			func(c *models.VulnScanResult) *string { return &c.RepositoryID }, false, e.db.CreateVulnScanResult),
+			func(c *models.VulnScanResult) *string { return &c.RepositoryID }, false, e.restoreVulnResult),
 		"ai_analyses.jsonl": repoScoped(e.log, "ai analysis",
-			func(c *models.AIAnalysis) *string { return &c.RepositoryID }, false, e.db.UpsertAIAnalysis),
+			func(c *models.AIAnalysis) *string { return &c.RepositoryID }, false, e.restoreAIAnalysis),
 		"sso_providers.jsonl":            e.restoreSSOProviders,
 		"tokens.jsonl":                   e.restoreTokens,
 		"storage_backends.jsonl":         e.restoreStorageBackends,
@@ -1362,6 +1433,19 @@ func (e *Engine) restoreSteps() map[string]restoreFunc {
 		"project_cleanup_policies.jsonl": e.restoreProjectCleanupPolicies,
 		"project_groups.jsonl":           e.restoreProjectGroups,
 	}
+
+	for _, table := range slices.Concat(repoConfigTables, linkedConfigTables) {
+		steps[table+".jsonl"] = e.restoreConfig(table)
+	}
+
+	steps[tableSystemSettings+".jsonl"] = e.restoreSystemSettings
+
+	return steps
+}
+
+// stateless adapts a create call that needs nothing from the restore so far.
+func stateless[T any](create func(context.Context, T) error) func(context.Context, *restoreState, T) error {
+	return func(ctx context.Context, _ *restoreState, item T) error { return create(ctx, item) }
 }
 
 // errNotJSONArray reports a table entry that is not a JSON array.
@@ -1429,7 +1513,7 @@ func repoScoped[T any](
 	label string,
 	repoID func(T) *string,
 	allowGlobal bool,
-	create func(context.Context, T) error,
+	create func(context.Context, *restoreState, T) error,
 ) restoreFunc {
 	return func(ctx context.Context, r io.Reader, st *restoreState) error {
 		for item, decodeErr := range decodeEach[T](r) {
@@ -1440,7 +1524,7 @@ func repoScoped[T any](
 			id := repoID(item)
 
 			if *id == "" && allowGlobal {
-				if err := create(ctx, item); err != nil {
+				if err := create(ctx, st, item); err != nil {
 					st.failures++
 					log.Warnw("failed to restore item", "table", label, "error", err)
 				}
@@ -1457,7 +1541,7 @@ func repoScoped[T any](
 
 			*id = newRepoID
 
-			if err := create(ctx, item); err != nil {
+			if err := create(ctx, st, item); err != nil {
 				st.failures++
 				log.Warnw("failed to restore item", "table", label, "error", err)
 			}
@@ -1661,18 +1745,6 @@ func linkRowBlob(
 	return nil
 }
 
-// restoreDockerManifest re-derives the manifest's blob via EnsureBlob (the
-// blob content itself lands separately via restoreBlob) since
-// CreateDockerManifest expects BlobID to already be a blobs-table id, not a
-// sha256. Used as repoScoped's create callback for docker_manifests.
-func (e *Engine) restoreDockerManifest(ctx context.Context, m *models.DockerManifest) error {
-	if err := linkRowBlob(ctx, "docker manifest", m.BlobSHA256, &m.BlobID, m.MediaType, m.Size, e.db.EnsureBlob); err != nil {
-		return err
-	}
-
-	return e.db.CreateDockerManifest(ctx, m)
-}
-
 func (e *Engine) restoreSSOProviders(ctx context.Context, r io.Reader, _ *restoreState) error {
 	for it, decodeErr := range decodeEach[*models.SSOProvider](r) {
 		if decodeErr != nil {
@@ -1730,25 +1802,51 @@ func (e *Engine) restoreTokens(ctx context.Context, r io.Reader, st *restoreStat
 	return nil
 }
 
-func (e *Engine) restoreStorageBackends(ctx context.Context, r io.Reader, _ *restoreState) error {
+func (e *Engine) restoreStorageBackends(ctx context.Context, r io.Reader, st *restoreState) error {
 	for it, decodeErr := range decodeEach[*models.StorageBackend](r) {
 		if decodeErr != nil {
 			return fmt.Errorf("failed to decode storage backends: %w", decodeErr)
 		}
 
 		if err := e.db.CreateStorageBackend(ctx, it); err != nil {
-			if database.IsUniqueViolation(err) {
-				// The migrations seed a backend (local); a fresh target already
-				// has it, which is not a restore failure.
-				e.log.Infow("storage backend already exists, keeping the existing one", "name", it.Name)
+			if !database.IsUniqueViolation(err) {
+				e.restoreWarn("failed to restore storage backend", "name", it.Name, "error", err)
 				continue
 			}
 
-			e.restoreWarn("failed to restore storage backend", "name", it.Name, "error", err)
+			// The migrations seed a backend (local); a fresh target already
+			// has it, which is not a restore failure.
+			e.log.Infow("storage backend already exists, keeping the existing one", "name", it.Name)
+			e.mapExistingBackend(ctx, st, it)
+
+			continue
 		}
+
+		st.backendIDMap[it.ID] = it.ID
 	}
 
 	return nil
+}
+
+// mapExistingBackend points the archived id at the backend that kept it from
+// being created: the one of the same name, else of the same id.
+func (e *Engine) mapExistingBackend(ctx context.Context, st *restoreState, archived *models.StorageBackend) {
+	backends, err := e.db.ListStorageBackends(ctx)
+	if err != nil {
+		e.restoreWarn("failed to look up the existing storage backend", "name", archived.Name, "error", err)
+		return
+	}
+
+	for _, b := range backends {
+		if b.Name == archived.Name {
+			st.backendIDMap[archived.ID] = b.ID
+			return
+		}
+
+		if b.ID == archived.ID {
+			st.backendIDMap[archived.ID] = b.ID
+		}
+	}
 }
 
 // restorePromotionPipelines remaps each pipeline stage's RepositoryID on a
@@ -1795,6 +1893,17 @@ func (e *Engine) restoreReleaseBundles(ctx context.Context, r io.Reader, st *res
 			}
 		}
 
+		if it.GPGSignature != nil && it.SignedManifest == nil {
+			e.log.Warnw("the signature of a release bundle could not be kept: the archive lacks the signed manifest",
+				"name", it.Name, "version", it.Version)
+
+			it.GPGKeyID, it.GPGSignature = nil, nil
+		}
+
+		if it.SignedManifest != nil {
+			it.RestoreLineage = bundlemanifest.Extend([]byte(*it.SignedManifest), it.RestoreLineage, st.repoIDMap)
+		}
+
 		if err := e.db.CreateReleaseBundle(ctx, it); err != nil {
 			e.restoreWarn("failed to restore release bundle", "name", it.Name, "version", it.Version, "error", err)
 			continue
@@ -1825,6 +1934,12 @@ func (e *Engine) restoreReleaseBundleItems(ctx context.Context, r io.Reader, st 
 		}
 
 		it.BundleID = newBundleID
+
+		// A docker item is found by digest, and its path is part of the signed
+		// manifest.
+		if it.Format != dockerFormat {
+			it.ArtifactPath, _ = e.restoredArtifactID(ctx, st, newRepoID, it.ArtifactPath)
+		}
 		it.SourceRepoID = newRepoID
 
 		if err := e.db.AddBundleItem(ctx, it); err != nil {

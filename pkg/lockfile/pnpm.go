@@ -235,12 +235,14 @@ func pnpmReachable(lock pnpmLock) map[string]bool {
 	var queue []string
 
 	push := func(name, ref string) {
-		if strings.HasPrefix(ref, "link:") || strings.HasPrefix(ref, "file:") {
+		if strings.HasPrefix(ref, "link:") {
 			return
 		}
 
+		// A local directory (file:) is not from the registry, but what it
+		// depends on is installed.
 		snapshot := name + "@" + ref
-		if pnpmAlias(ref) {
+		if !strings.HasPrefix(ref, "file:") && pnpmAlias(ref) {
 			snapshot = ref
 		}
 

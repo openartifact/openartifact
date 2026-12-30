@@ -15,17 +15,20 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <div class="space-y-6">
       <!-- Name -->
       <div>
-        <label class="block text-xs font-semibold text-foreground mb-1.5">
+        <label for="storage-backend-name" class="block text-xs font-semibold text-foreground mb-1.5">
           {{ t('adm.storage.field.name') }} <span class="text-danger ml-0.5">*</span>
         </label>
         <input
+          id="storage-backend-name"
           v-model="form.name"
+          required
+          :aria-describedby="mode === 'edit' ? 'storage-backend-name-hint' : undefined"
           type="text"
           :disabled="mode === 'edit'"
           :placeholder="t('adm.storage.field.namePlaceholder')"
           class="w-full px-3 py-2 rounded-lg border border-border-strong bg-bg text-foreground text-sm font-mono placeholder:text-muted focus:ring-2 focus:ring-primary disabled:opacity-60 disabled:cursor-not-allowed transition-colors"
         />
-        <p v-if="mode === 'edit'" class="text-caption text-muted mt-1 font-mono">
+        <p v-if="mode === 'edit'" id="storage-backend-name-hint" class="text-caption text-muted mt-1 font-mono">
           {{ t('adm.storage.field.nameLocked') }}
         </p>
       </div>
@@ -33,19 +36,20 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <!-- Backend type picker -->
       <div>
         <div class="flex items-baseline gap-2 mb-2">
-          <label class="text-xs font-semibold text-foreground">
+          <div id="storage-backend-type" class="text-xs font-semibold text-foreground">
             {{ t('adm.storage.field.backendType') }} <span class="text-danger ml-0.5">*</span>
-          </label>
+          </div>
           <span v-if="mode === 'edit'" class="text-caption text-muted font-mono">
             {{ t('adm.storage.field.typeLocked') }}
           </span>
         </div>
-        <div class="grid grid-cols-2 gap-2">
+        <div role="group" aria-labelledby="storage-backend-type" class="grid grid-cols-2 gap-2">
           <button
             v-for="(bt, key) in backendTypes()"
             :key="key"
             type="button"
             :disabled="mode === 'edit'"
+            :aria-pressed="form.kind === key"
             class="relative text-left p-3 rounded-lg border overflow-hidden transition-all focus-visible:ring-2 focus-visible:ring-primary"
             :class="[
               form.kind === key
@@ -78,7 +82,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
       <!-- Dynamic config fields -->
       <div v-if="form.kind && backendTypes()[form.kind]">
-        <label class="block text-xs font-semibold text-foreground mb-3">{{ t('storage.configuration') }}</label>
+        <p class="block text-xs font-semibold text-foreground mb-3">{{ t('storage.configuration') }}</p>
         <div class="grid grid-cols-2 gap-x-3 gap-y-4">
           <StorageBackendField
             v-for="field in fields"
@@ -95,13 +99,14 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <!-- Test result alert -->
       <div
         v-if="testResult !== null"
+        :role="testResult.ok ? 'status' : 'alert'"
         class="rounded-lg border p-3 flex items-start gap-2.5"
         :class="testResult.ok
           ? 'border-success/40 bg-success-soft text-success'
           : 'border-danger/40 bg-danger-soft text-danger'"
       >
-        <CheckIcon v-if="testResult.ok" class="w-4 h-4 mt-0.5 shrink-0" />
-        <ExclamationCircleIcon v-else class="w-4 h-4 mt-0.5 shrink-0" />
+        <CheckIcon v-if="testResult.ok" class="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
+        <ExclamationCircleIcon v-else class="w-4 h-4 mt-0.5 shrink-0" aria-hidden="true" />
         <div class="min-w-0">
           <p class="text-xs font-semibold">
             {{ testResult.ok ? t('adm.storage.testOk') : t('adm.storage.testFailed') }}

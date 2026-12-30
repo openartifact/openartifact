@@ -695,6 +695,10 @@ export type Repository = {
      */
     trash_retention_days?: number | null;
     /**
+     * Retention a delete applies: trash_retention_days, or else the server default. 0 = no trash, deletes are permanent.
+     */
+    trash_retention_effective_days?: number;
+    /**
      * When true, deleting or overwriting a released version is refused with 409 (SNAPSHOT/pre-release versions stay mutable). An admin can override with ?force=true.
      */
     immutable_releases?: boolean;

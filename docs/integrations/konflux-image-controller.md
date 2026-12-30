@@ -74,7 +74,7 @@ A create-repository request whose `visibility` differs from the repository's is 
 
 ## Deleting an image
 
-Deleting a repository through the API removes the image record, its tags, its permissions and its notifications. It does not delete manifests or layers: docker [garbage collection](../formats/docker.md#garbage-collection) reclaims them once nothing refers to them and the grace period (`OPENARTIFACT_DOCKER_GC_GRACE_PERIOD`, default `24h`) has passed. Tag deletes go through the trash and respect immutable releases (`409`).
+Deleting a repository through the API deletes each of its tags the way a tag delete does, then removes the image record, its permissions and its notifications. The tags go to the [trash](../operations/trash.md) while the repository keeps one. With [immutable releases](../operations/trash.md#immutable-releases) an image that still has tags is refused with `409` and nothing is removed; an admin can override with `?force=true`. Manifests and layers are not deleted here: docker [garbage collection](../formats/docker.md#garbage-collection) reclaims them once nothing refers to them and the grace period (`OPENARTIFACT_DOCKER_GC_GRACE_PERIOD`, default `24h`) has passed.
 
 ## Limits
 

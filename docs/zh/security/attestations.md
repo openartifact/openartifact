@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: bae2b0914b108c6694deb5991d65fb89c940df4fc797cac3724f282ae4f3b21d -->
+<!-- English source sha256: 978fcb5ddeafe0f48196cfe63fd8f9442e1049136ff3789d27e9857e5420b006 -->
 
 # 镜像证明
 
@@ -106,10 +106,12 @@ curl -X POST -H "Authorization: Bearer $OA_TOKEN" \
 
 当签名能对可信密钥校验通过,或能对某个可信 Fulcio 身份的叶证书校验通过(该证书的链终止于某个已配置的根)时,一个附件即为验证通过。声明还必须在它的 `subject` 中指明镜像摘要,或者被签名的载荷必须指明它,这样一份关于另一个镜像的有效证明就无法被归到这一个镜像下。大于 4 MiB 的信封被索引为未验证。
 
+一个载荷可以带有多个签名,例如 cosign 再次签署某个镜像时。每个签名单独判定,只要其中任何一个来自可信的密钥或身份,附件即为已验证。之后出现的不可信或无效签名不会改变这一点;移除信任则会,在下一次重新校验时生效。
+
 ## 限制
 
 - **没有透明日志。** OpenArtifact 不检查 Rekor,所以签名的日志收录情况无法证明。用 `transparency.enabled: "false"` 运行 Tekton Chains,并用 `ec validate image ... --ignore-rekor` 或 `cosign verify-attestation --insecure-ignore-tlog` 校验。
-- **无密钥签名在首次见到时判定。** Fulcio 证书大约存活十分钟,而没有日志就没有签名时间。OpenArtifact 在它首次索引该信封的那一刻检查证书,并在每次校验时沿用那个时间。一份在生成很久之后才导入,或在证书过期之后才被索引的无密钥签名,显示为未验证。
+- **无密钥签名在首次见到时判定。** Fulcio 证书大约存活十分钟,而没有日志就没有签名时间。OpenArtifact 在它首次索引该信封的那一刻检查证书,并在每次校验时沿用那个时间。同一载荷的新签名有它自己的时间。一份在生成很久之后才导入,或在证书过期之后才被索引的无密钥签名,显示为未验证。
 - **晋级不会在目标仓库中索引。** 一个被晋级的镜像会带上它的签名和证明标签,但在你用带 `subject` 和 `image` 的 `reverify` 之前,目标仓库的索引对它不持有任何东西。来源证明在来源仓库中判定。
 - **消息签名捆绑包不被校验。** 一个签名对象是 blob 而不是证明的 Sigstore 捆绑包,被列为签名,原因在 `verify_error` 中。
 

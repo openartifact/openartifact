@@ -26,6 +26,7 @@ import (
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/presign"
+	"github.com/openartifact/openartifact/internal/quarantine"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
@@ -67,6 +68,10 @@ func testEntryID(key string) string { return "entry-" + key }
 // the memDB with their own.
 func (*memDB) IsArtifactQuarantined(context.Context, string, []string) (bool, error) {
 	return false, nil
+}
+
+func (*memDB) QuarantinedManifestDigests(context.Context, string) ([]quarantine.HeldManifest, error) {
+	return nil, nil
 }
 
 func (d *memDB) GetProxyCacheEntry(_ context.Context, repoID, key string) (*models.ProxyCacheEntry, error) {
@@ -127,6 +132,11 @@ func (d *memDB) UpsertProxyCacheEntry(_ context.Context, e *models.ProxyCacheEnt
 	// Like the database: a live entry keeps the origin of its first fill.
 	if old := d.entries[e.RepositoryID+"|"+e.CacheKey]; old != nil && old.BlobKey != "" {
 		cp.Origin = old.Origin
+	}
+
+	// Like the database: a row keeps its id when it is written again.
+	if old := d.entries[e.RepositoryID+"|"+e.CacheKey]; old != nil {
+		cp.ID, e.ID = old.ID, old.ID
 	}
 
 	d.entries[e.RepositoryID+"|"+e.CacheKey] = &cp

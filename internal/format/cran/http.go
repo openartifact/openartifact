@@ -97,7 +97,7 @@ func docETag(repoID, repoName, doc, stamp string) string {
 }
 
 func (h *HTTPHandler) handleGet(w http.ResponseWriter, r *http.Request) {
-	vars := urlparams.Vars(r)
+	vars := urlparams.Decoded(r)
 	repoName := vars["name"]
 
 	p, ok := cran.ParsePath(vars["*"])

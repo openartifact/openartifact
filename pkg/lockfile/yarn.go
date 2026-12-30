@@ -73,6 +73,10 @@ func parseYarnBerry(data []byte) ([]Dep, error) {
 
 	for _, e := range lock {
 		name, protocol, version := yarnBerryResolution(e.Resolution)
+		// "1.0.0::__archiveUrl=...": the registry serves the tarball under an
+		// unusual URL.
+		version, _, _ = strings.Cut(version, "::")
+
 		if name == "" || protocol != "npm" || !fromRegistry(version, "") {
 			continue
 		}

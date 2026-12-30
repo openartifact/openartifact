@@ -69,7 +69,7 @@ func NewHTTPHandler(log *logger.Logger, db HTTPStore, blobStore storage.BlobStor
 // publish route, so the caller dispatches with IsUploadPath and HandlePut.
 func (h *HTTPHandler) RegisterRepoRoutes(r chi.Router) {
 	r.Get("/*", func(w http.ResponseWriter, r *http.Request) {
-		h.dispatchGet(w, r, urlparams.Vars(r)["*"])
+		h.dispatchGet(w, r, urlparams.Decoded(r)["*"])
 	})
 }
 
@@ -220,7 +220,7 @@ func (h *HTTPHandler) dispatchGet(w http.ResponseWriter, r *http.Request, rawTai
 }
 
 func (h *HTTPHandler) dispatchPut(w http.ResponseWriter, r *http.Request) {
-	tail, ok := splitModuleTail(urlparams.Vars(r)["*"])
+	tail, ok := splitModuleTail(urlparams.Decoded(r)["*"])
 	if !ok || tail.latest {
 		http.NotFound(w, r)
 		return

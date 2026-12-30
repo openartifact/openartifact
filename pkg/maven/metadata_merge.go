@@ -65,10 +65,10 @@ type Plugin struct {
 	ArtifactID string `xml:"artifactId"`
 }
 
-// latin1Reader is the xml.Decoder.CharsetReader of the encodings old documents
+// CharsetReader is the xml.Decoder.CharsetReader of the encodings old documents
 // declare besides UTF-8, which encoding/xml reads alone: ISO-8859-1, whose
 // bytes are the code points, and its subset US-ASCII.
-func latin1Reader(charset string, in io.Reader) (io.Reader, error) {
+func CharsetReader(charset string, in io.Reader) (io.Reader, error) {
 	if !strings.EqualFold(charset, "ISO-8859-1") && !strings.EqualFold(charset, "US-ASCII") {
 		return nil, fmt.Errorf("%w: %s", errCharset, charset)
 	}
@@ -94,7 +94,7 @@ func ParseMetadata(data []byte) (*Metadata, error) {
 	var m Metadata
 
 	dec := xml.NewDecoder(bytes.NewReader(data))
-	dec.CharsetReader = latin1Reader
+	dec.CharsetReader = CharsetReader
 
 	if err := dec.Decode(&m); err != nil {
 		return nil, fmt.Errorf("maven: parsing metadata: %w", err)

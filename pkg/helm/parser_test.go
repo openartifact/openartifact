@@ -12,6 +12,8 @@ import (
 	"io"
 	"strings"
 	"testing"
+
+	"github.com/openartifact/openartifact/internal/safeyaml"
 )
 
 // createChartTarball creates an in-memory gzip+tar containing Chart.yaml at the given path
@@ -149,5 +151,21 @@ func TestParseChart_InvalidGzip(t *testing.T) {
 	_, err := ParseChart(strings.NewReader("not gzip data at all"))
 	if err == nil {
 		t.Fatal("expected error for invalid gzip, got nil")
+	}
+}
+
+func TestParseChart_Aliases(t *testing.T) {
+	modest := minimalChart + "annotations: &a {team: web}\nmaintainers: [*a, *a]\n"
+
+	if _, err := ParseChart(createChartTarball(t, "mychart/Chart.yaml", modest)); err != nil {
+		t.Fatalf("modest anchors: %v", err)
+	}
+
+	repeated := minimalChart + "description: &d " + strings.Repeat("x", 200<<10) +
+		"\nkeywords: [" + strings.Repeat("*d,", 10000) + "]\n"
+
+	_, err := ParseChart(createChartTarball(t, "mychart/Chart.yaml", repeated))
+	if !errors.Is(err, safeyaml.ErrExpansion) {
+		t.Fatalf("repeated alias: err = %v, want safeyaml.ErrExpansion", err)
 	}
 }

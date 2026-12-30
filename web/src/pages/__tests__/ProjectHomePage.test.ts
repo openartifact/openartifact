@@ -53,7 +53,7 @@ function project(my_role: string, extra: Record<string, unknown> = {}) {
 let fetchSpy: Mock<typeof fetch>
 
 /** Answers the project endpoints; `status` makes the project fetch itself fail. */
-async function mountPage(opts: { role?: string; status?: number; query?: string; user?: Partial<User> } = {}) {
+async function mountPage(opts: { role?: string; status?: number; accessFails?: () => boolean; query?: string; user?: Partial<User> } = {}) {
   setActivePinia(createPinia())
   useSessionStore().user = (opts.user ?? { id: 'u', username: 'ann' }) as User
   fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
@@ -62,7 +62,7 @@ async function mountPage(opts: { role?: string; status?: number; query?: string;
       return opts.status ? json({ error: 'nope' }, opts.status) : json(project(opts.role ?? 'viewer'))
     }
     if (path.endsWith('/repositories')) return json(REPOS)
-    if (path.endsWith('/members')) return json(MEMBERS)
+    if (path.endsWith('/members')) return opts.accessFails?.() ? json({ error: 'boom' }, 500) : json(MEMBERS)
     if (path.endsWith('/groups')) return json(GROUPS)
     if (path.endsWith('/activity')) return json(ACTIVITY)
     return json({}, 404)
@@ -96,6 +96,20 @@ describe('ProjectHomePage', () => {
     expect(facts.find('[data-testid="fact-members"]').text()).toBe('2')
     expect(wrapper.text()).toContain('web-deb')
     expect(wrapper.text()).toContain('web-npm')
+  })
+
+  it('does not present a failed access load as an empty project, and retries it', async () => {
+    let failing = true
+    const { wrapper, router } = await mountPage({ accessFails: () => failing })
+    expect(wrapper.find('[data-testid="fact-members"]').text()).toBe('—')
+    failing = false
+    await router.push('/projects/alpha?tab=members')
+    await flushPromises()
+    await wrapper.find('[data-testid="access-retry"]').trigger('click')
+    await flushPromises()
+    await router.push('/projects/alpha')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="fact-members"]').text()).toBe('2')
   })
 
   it('lists every section for a viewer and has no tokens tab', async () => {

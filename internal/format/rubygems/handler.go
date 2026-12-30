@@ -14,8 +14,8 @@ import (
 	"io"
 	"strings"
 
+	"github.com/openartifact/openartifact/internal/safeyaml"
 	"github.com/openartifact/openartifact/pkg/rubymarshal"
-	"go.yaml.in/yaml/v3"
 )
 
 type RubyGemsHandler struct{}
@@ -148,7 +148,7 @@ var ErrMetadataTooLarge = errors.New("gem metadata.gz exceeds maximum decompress
 // gemspecToMetadata. It returns nil when the document has no gem name.
 func parseYAMLGemspec(data []byte) map[string]any {
 	var doc map[string]any
-	if err := yaml.Unmarshal(data, &doc); err != nil {
+	if err := safeyaml.Unmarshal(data, &doc); err != nil {
 		return nil
 	}
 

@@ -68,3 +68,23 @@ func TestListStopsAgainstServerThatIgnoresPage(t *testing.T) {
 		})
 	}
 }
+
+func TestCellKeepsControlCharactersOffTheTerminal(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct {
+		name  string
+		value any
+	}{
+		{"string", "a\x1b]52;c;eA==\x07b\n"},
+		{"list", []any{"a\x1bb"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := cell(tc.value); got != printable(got) {
+				t.Errorf("cell(%q) = %q", tc.value, got)
+			}
+		})
+	}
+}

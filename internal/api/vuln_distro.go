@@ -16,10 +16,10 @@ import (
 
 // scanPlan returns the package a scan looks up and the scanners that run for
 // it. An apk needs its Alpine release and source package from the stored
-// artifact, for every scanner. Only grype and trivy need more than the name and
-// version of a deb or rpm: the distribution release (and an rpm's epoch and
-// release), which are not part of the request. They are read from the stored
-// package the artifact_id names, or from the version itself. When the release
+// artifact, for every scanner, and a deb its source package. Only grype and
+// trivy need the distribution release of a deb or rpm (and an rpm's epoch and
+// release). None of these is part of the request: they are read from the stored
+// package the artifact_id names, the release also from the version. When it
 // stays unknown, grype is replaced by osv (as is trivy), which needs no
 // release, so the scan is neither refused nor reported clean on the strength of
 // a database grype could not use.
@@ -30,8 +30,9 @@ func (h *VulnHandler) scanPlan(
 	pkg vuln.Package,
 	scanners []string,
 ) (vuln.Package, []string, error) {
-	// An apk is matched against one release by every scanner.
-	if !vuln.NeedsDistro(pkg.Ecosystem) || !strings.EqualFold(pkg.Ecosystem, "apk") &&
+	// Every scanner matches an apk against one release, and an apk or deb by its
+	// source package.
+	if !vuln.NeedsDistro(pkg.Ecosystem) || strings.EqualFold(pkg.Ecosystem, "rpm") &&
 		!slices.ContainsFunc(scanners, func(n string) bool { return n == "grype" || n == "trivy" }) {
 		return pkg, scanners, nil
 	}
@@ -62,7 +63,7 @@ func (h *VulnHandler) scanPlan(
 }
 
 // withDistro adds the distribution release of a deb, rpm or apk to pkg, for an
-// rpm its stored epoch and release and for an apk its source package.
+// rpm its stored epoch and release and for a deb or apk its source package.
 func (h *VulnHandler) withDistro(ctx context.Context, repoID, artifactID string, pkg vuln.Package) (vuln.Package, error) {
 	// Artifact ids are free-form; a stored package's id is a UUID.
 	stored := isUUIDString(artifactID)
@@ -76,9 +77,17 @@ func (h *VulnHandler) withDistro(ctx context.Context, repoID, artifactID string,
 		suite := ""
 
 		if stored {
-			var err error
-			if suite, err = h.debSuite(ctx, repoID, artifactID, pkg); err != nil {
+			dp, err := h.storedDeb(ctx, repoID, artifactID, pkg)
+			if err != nil {
 				return pkg, err
+			}
+
+			if dp != nil {
+				if suite, err = h.debSuite(ctx, dp); err != nil {
+					return pkg, err
+				}
+
+				pkg = pkg.WithDebSource(dp.Source)
 			}
 		}
 
@@ -129,20 +138,25 @@ func (h *VulnHandler) withApkSource(ctx context.Context, repoID, artifactID stri
 	return src.Package, nil
 }
 
-// debSuite returns the name of the repository distribution ("jammy",
-// "bookworm") the stored deb package is served from, or "" when the artifact is
-// not a deb package of the repository with the requested name and version.
-func (h *VulnHandler) debSuite(ctx context.Context, repoID, artifactID string, pkg vuln.Package) (string, error) {
+// storedDeb returns the stored deb package artifactID, or nil when it is not a
+// deb package of the repository with the requested name and version.
+func (h *VulnHandler) storedDeb(ctx context.Context, repoID, artifactID string, pkg vuln.Package) (*models.DebPackage, error) {
 	dp, err := h.db.GetDebPackageByID(ctx, artifactID)
 	if err != nil {
-		return "", fmt.Errorf("look up deb package: %w", err)
+		return nil, fmt.Errorf("look up deb package: %w", err)
 	}
 
 	if dp == nil || dp.RepositoryID != repoID || dp.Name != pkg.Name || dp.Version != pkg.Version {
-		return "", nil
+		return nil, nil //nolint:nilnil // no such package is not an error
 	}
 
-	dists, err := h.db.GetDebianDistributionsByRepo(ctx, repoID)
+	return dp, nil
+}
+
+// debSuite returns the name of the repository distribution ("jammy",
+// "bookworm") the stored deb package is served from, or "".
+func (h *VulnHandler) debSuite(ctx context.Context, dp *models.DebPackage) (string, error) {
+	dists, err := h.db.GetDebianDistributionsByRepo(ctx, dp.RepositoryID)
 	if err != nil {
 		return "", fmt.Errorf("list deb distributions: %w", err)
 	}

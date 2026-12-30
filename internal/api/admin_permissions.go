@@ -446,7 +446,7 @@ const maxPermissionNameLength = 128
 
 // validatePermissionTarget checks a fully-populated target (create body or the
 // merged result of a PATCH) and returns a user-facing message, or "" when it is
-// acceptable. Patterns are compiled with auth.CompilePattern so what is
+// acceptable. Patterns are compiled with models.CompilePattern so what is
 // accepted here is exactly what the evaluator enforces; in particular an empty
 // pattern (which would match everything) is refused.
 func validatePermissionTarget(t *models.PermissionTarget) string {
@@ -462,8 +462,8 @@ func validatePermissionTarget(t *models.PermissionTarget) string {
 		{"repository_filter", t.RepositoryFilter},
 		{"path_pattern", t.PathPattern},
 	} {
-		if _, err := auth.CompilePattern(p.value); err != nil {
-			if errors.Is(err, auth.ErrEmptyPattern) {
+		if _, err := models.CompilePattern(p.value); err != nil {
+			if errors.Is(err, models.ErrEmptyPattern) {
 				return p.field + " is required (use '*' to match everything)"
 			}
 

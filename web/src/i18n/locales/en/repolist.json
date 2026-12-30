@@ -176,7 +176,6 @@
   "rl.settings.editQuota": "Edit quota",
   "rl.settings.hideQuota": "Hide quota editor",
   "rl.settings.danger": "Danger zone",
-  "rl.settings.deleteHint": "Deleting a repository removes its packages. This cannot be undone.",
   "rl.settings.delete": "Delete repository",
   "rl.federation.off": "Federation is off: this repository is not shared with other instances.",
   "rl.federation.setup": "Set up federation",

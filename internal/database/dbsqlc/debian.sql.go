@@ -101,6 +101,7 @@ SELECT f.id, f.repository_id, d.distribution_id, d.component_id, f.blob_id,
        COALESCE(v.metadata ->> 'homepage', '')::text AS homepage,
        f.filename,
        COALESCE((f.attrs ->> 'installed_size')::bigint, 0)::bigint AS installed_size,
+       COALESCE(d.control_fields ->> 'Source', '')::text AS source,
        f.created_at, f.updated_at
 FROM package_files f
 JOIN deb_files d ON d.id = f.id
@@ -125,6 +126,7 @@ type GetDebPackageByIDRow struct {
 	Homepage       string    `db:"homepage" json:"homepage"`
 	Filename       string    `db:"filename" json:"filename"`
 	InstalledSize  int64     `db:"installed_size" json:"installed_size"`
+	Source         string    `db:"source" json:"source"`
 	CreatedAt      time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt      time.Time `db:"updated_at" json:"updated_at"`
 }
@@ -148,6 +150,7 @@ func (q *Queries) GetDebPackageByID(ctx context.Context, id string) (GetDebPacka
 		&i.Homepage,
 		&i.Filename,
 		&i.InstalledSize,
+		&i.Source,
 		&i.CreatedAt,
 		&i.UpdatedAt,
 	)
@@ -575,6 +578,7 @@ SELECT f.id, f.repository_id, d.distribution_id, d.component_id, f.blob_id,
        COALESCE(v.metadata ->> 'homepage', '')::text AS homepage,
        f.filename,
        COALESCE((f.attrs ->> 'installed_size')::bigint, 0)::bigint AS installed_size,
+       COALESCE(d.control_fields ->> 'Source', '')::text AS source,
        f.created_at, f.updated_at
 FROM package_files f
 JOIN deb_files d ON d.id = f.id
@@ -599,6 +603,7 @@ type ListDebPackagesByRepoRow struct {
 	Homepage       string    `db:"homepage" json:"homepage"`
 	Filename       string    `db:"filename" json:"filename"`
 	InstalledSize  int64     `db:"installed_size" json:"installed_size"`
+	Source         string    `db:"source" json:"source"`
 	CreatedAt      time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt      time.Time `db:"updated_at" json:"updated_at"`
 }
@@ -628,6 +633,7 @@ func (q *Queries) ListDebPackagesByRepo(ctx context.Context, repositoryID string
 			&i.Homepage,
 			&i.Filename,
 			&i.InstalledSize,
+			&i.Source,
 			&i.CreatedAt,
 			&i.UpdatedAt,
 		); err != nil {
