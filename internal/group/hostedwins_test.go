@@ -638,7 +638,7 @@ func TestGroupGate_NotHeldWhileAProxyIsSlow(t *testing.T) {
 			var refreshed bool
 
 			be := Backend{
-				Authorize: func(*http.Request, *models.Repository, string) bool { return true },
+				Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
 				ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, _ string) {
 					if m.Name == "mirror" && !refreshed {
 						refreshed = true

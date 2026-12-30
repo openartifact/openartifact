@@ -466,6 +466,11 @@ func TestDigestGateAggregation(t *testing.T) {
 	blockGPL := &models.LicensePolicy{ID: "p1", Name: "no-gpl", Action: "block", Enabled: true, DeniedLicenses: []string{"GPL-3.0-only"}}
 	gplImage := fakeImages{comps: []sbom.Component{{Name: "x", Licenses: []string{"GPL-3.0-only"}}}}
 	mitImage := fakeImages{comps: []sbom.Component{{Name: "x", Licenses: []string{"MIT"}}}}
+	allowMIT := &models.LicensePolicy{ID: "p2", Name: "mit only", Action: "block", Enabled: true, AllowedLicenses: []string{"MIT"}}
+	mixedImage := fakeImages{comps: []sbom.Component{
+		{Name: "x", Licenses: []string{"MIT"}},
+		{Name: "y", Licenses: []string{"GPL-3.0-only"}},
+	}}
 
 	tests := []struct {
 		name        string
@@ -521,8 +526,8 @@ func TestDigestGateAggregation(t *testing.T) {
 		{
 			name:        "one allowed component does not admit another",
 			scans:       []*models.VulnScanResult{completedScan("00000000-0000-4000-8000-000000000001")},
-			policies:    []*models.LicensePolicy{{ID: "p2", Name: "mit only", Action: "block", Enabled: true, AllowedLicenses: []string{"MIT"}}},
-			images:      fakeImages{comps: []sbom.Component{{Name: "x", Licenses: []string{"MIT"}}, {Name: "y", Licenses: []string{"GPL-3.0-only"}}}},
+			policies:    []*models.LicensePolicy{allowMIT},
+			images:      mixedImage,
 			wantStatus:  "completed",
 			wantFailing: "license",
 		},
