@@ -60,7 +60,7 @@ func versionAtLeast(format, version, fixed string) (bool, bool) {
 	case name == "deb":
 		return dpkgCompare(version, fixed) >= 0, true
 	case name == "rpm", name == "pacman":
-		return rpmCompare(version, fixed) >= 0, true
+		return rpmAtLeast(version, fixed)
 	case name == "apk":
 		// apk orders "_rc"/"_p" suffixes and "-rN" releases its own way.
 		return apkAtLeast(version, fixed)
@@ -76,12 +76,33 @@ func versionAtLeast(format, version, fixed string) (bool, bool) {
 	return compareTokens(a, b) >= 0, true
 }
 
+// rpmAtLeast is versionAtLeast for rpm and pacman versions. Without the
+// installed release the same upstream version says nothing about a fix made in
+// a release.
+func rpmAtLeast(version, fixed string) (bool, bool) {
+	c := rpmCompare(version, fixed)
+	if c == 0 && !hasRelease(version) && hasRelease(fixed) {
+		return false, false
+	}
+
+	return c >= 0, true
+}
+
+// hasRelease reports whether an rpm or pacman version carries a release.
+func hasRelease(v string) bool {
+	_, v = splitEpoch(v)
+
+	return strings.Contains(v, "-")
+}
+
 // fixedByAny handles scanners that list one fixed version per release line
 // ("5.3.18, 5.2.20"): the artifact is fixed when it is at least the fix of its
 // own line, the one sharing the longest version prefix with it. 5.3.10 is newer
 // than 5.2.20 and still vulnerable. When several fixes are equally close (none
 // is for the artifact's line) it has to be at least all of them, and a fix that
-// does not share the major version says nothing about it.
+// does not share the major version says nothing about it. A fix of the
+// version's epoch that matches its upstream version as well as any other does
+// outranks the fixes of other epochs.
 func fixedByAny(format, version, fixedIn string) bool {
 	var fixes []string
 
@@ -97,6 +118,7 @@ func fixedByAny(format, version, fixedIn string) bool {
 		return ok && ge
 	}
 
+	fixes = sameEpochLine(version, fixes)
 	closest, fixed := 0, false
 
 	for _, f := range fixes {
@@ -117,11 +139,43 @@ func fixedByAny(format, version, fixedIn string) bool {
 	return fixed
 }
 
+// sameEpochLine returns the fixes of the version's epoch (an omitted epoch is 0)
+// when their upstream versions are as close to it as that of any fix, else all.
+func sameEpochLine(version string, fixes []string) []string {
+	epoch, rest := splitEpoch(strings.TrimSpace(version))
+	upstream, _ := splitLast(rest)
+
+	var same []string
+
+	best, bestSame := 0, 0
+
+	for _, f := range fixes {
+		e, r := splitEpoch(f)
+		u, _ := splitLast(r)
+		n := commonPrefix(upstream, u)
+		best = max(best, n)
+
+		if e == epoch {
+			same = append(same, f)
+			bestSame = max(bestSame, n)
+		}
+	}
+
+	if bestSame > 0 && bestSame == best {
+		return same
+	}
+
+	return fixes
+}
+
 // commonPrefix is the number of leading components two versions share, 0 when
 // one of them does not start with a number.
 func commonPrefix(a, b string) int {
-	x, aok := versionTokens(strings.TrimSpace(a))
-	y, bok := versionTokens(strings.TrimSpace(b))
+	// An epoch is not part of the release line; sameEpochLine weighs it.
+	_, a = splitEpoch(strings.TrimSpace(a))
+	_, b = splitEpoch(strings.TrimSpace(b))
+	x, aok := versionTokens(a)
+	y, bok := versionTokens(b)
 
 	if !aok || !bok {
 		return 0

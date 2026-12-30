@@ -824,6 +824,8 @@ type OciAttestation struct {
 	// When the envelope was first seen; the verification time of a short-lived Fulcio certificate
 	CreatedAt time.Time `db:"created_at" json:"created_at"`
 	UpdatedAt time.Time `db:"updated_at" json:"updated_at"`
+	// First seen time of each keyless signature of the payload, keyed by sha256 of signature and certificate
+	SignatureSeen []byte `db:"signature_seen" json:"signature_seen"`
 }
 
 // Rules exchanging a CI OIDC ID token for a short-lived token of a service account.
@@ -1304,7 +1306,9 @@ type ReleaseBundle struct {
 	// FK to auth_users.
 	SealerID *string `db:"sealer_id" json:"sealer_id"`
 	// FK to auth_users.
-	ArchiverID *string `db:"archiver_id" json:"archiver_id"`
+	ArchiverID     *string `db:"archiver_id" json:"archiver_id"`
+	SignedManifest *string `db:"signed_manifest" json:"signed_manifest"`
+	RestoreLineage []byte  `db:"restore_lineage" json:"restore_lineage"`
 }
 
 type ReleaseBundleBom struct {

@@ -19,6 +19,7 @@ import (
 	"encoding/pem"
 	"fmt"
 	"io"
+	"maps"
 	"math/big"
 	"net/url"
 	"slices"
@@ -56,32 +57,61 @@ func rowKey(a *models.OCIAttestation) string {
 	return a.RepositoryID + "|" + a.Image + "|" + a.SubjectDigest + "|" + a.AttestationDigest
 }
 
-func (f *fakeDB) UpsertOCIAttestation(_ context.Context, a *models.OCIAttestation) error {
+func (f *fakeDB) UpsertOCIAttestation(_ context.Context, a *models.OCIAttestation, replaces []string) error {
 	k := rowKey(a)
+	c := *a
+
 	if old, ok := f.rows[k]; ok {
-		a.ID, a.CreatedAt = old.ID, old.CreatedAt
+		if old.Verified && !a.Verified && !slices.Contains(replaces, old.ManifestID) {
+			return nil
+		}
+
+		c.ID, c.CreatedAt = old.ID, old.CreatedAt
+		c.SignatureSeen = maps.Clone(old.SignatureSeen)
+
+		for key, at := range a.SignatureSeen {
+			if c.SignatureSeen == nil {
+				c.SignatureSeen = map[string]time.Time{}
+			}
+
+			if _, ok := c.SignatureSeen[key]; !ok {
+				c.SignatureSeen[key] = at
+			}
+		}
 	} else {
 		f.seq++
-		a.ID = fmt.Sprintf("00000000-0000-0000-0000-%012d", f.seq)
+		c.ID = fmt.Sprintf("00000000-0000-0000-0000-%012d", f.seq)
 
-		if a.CreatedAt.IsZero() {
-			a.CreatedAt = time.Now()
+		if c.CreatedAt.IsZero() {
+			c.CreatedAt = time.Now()
+		}
+
+		if len(c.SignatureSeen) == 0 {
+			c.SignatureSeen = nil
 		}
 	}
 
-	c := *a
+	a.ID, a.CreatedAt = c.ID, c.CreatedAt
 	f.rows[k] = &c
 
 	return nil
 }
 
-func (f *fakeDB) GetOCIAttestationFirstSeen(_ context.Context, repoID, image, subject, digest string) (time.Time, bool, error) {
+func (f *fakeDB) GetOCIAttestationState(_ context.Context, repoID, image, subject, digest string) (*models.OCIAttestationState, error) {
 	r, ok := f.rows[repoID+"|"+image+"|"+subject+"|"+digest]
 	if !ok {
-		return time.Time{}, false, nil
+		return nil, nil
 	}
 
-	return r.CreatedAt, true, nil
+	st := &models.OCIAttestationState{CreatedAt: r.CreatedAt, SignatureSeen: r.SignatureSeen, ManifestID: r.ManifestID}
+
+	for d, m := range f.manifests {
+		if m.ID == r.ManifestID {
+			st.ManifestDigest = d
+		}
+	}
+
+	return st, nil
 }
 
 func (f *fakeDB) sorted() []*models.OCIAttestation {
@@ -352,6 +382,19 @@ func newTestCA(t *testing.T) *testCA {
 func (ca *testCA) issue(t *testing.T, san, issuer string, notBefore time.Time) (*attest.Signer, string) {
 	t.Helper()
 
+	key, certPEM := ca.issueKey(t, san, issuer, notBefore)
+
+	s, err := attest.NewSigner(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return s, certPEM
+}
+
+func (ca *testCA) issueKey(t *testing.T, san, issuer string, notBefore time.Time) (*ecdsa.PrivateKey, string) {
+	t.Helper()
+
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -385,10 +428,5 @@ func (ca *testCA) issue(t *testing.T, san, issuer string, notBefore time.Time) (
 		t.Fatal(err)
 	}
 
-	s, err := attest.NewSigner(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return s, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	return key, string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
 }

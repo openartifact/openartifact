@@ -7,21 +7,18 @@ package api
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
 
 	"github.com/M0Rf30/pkgformat/gpg"
 	"github.com/openartifact/openartifact/internal/auth"
+	"github.com/openartifact/openartifact/internal/bundlemanifest"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/gpgkeys"
 )
-
-// bundleManifestSchema identifies the manifest layout that GPG signatures of
-// sealed bundles cover.
-const bundleManifestSchema = "openartifact.release-bundle/v1"
 
 // BundleKeyResolver finds the signer for a seal request's gpg_key_id (a stored
 // key id, a fingerprint, or "config").
@@ -36,62 +33,6 @@ type BundleKeyResolver interface {
 func (h *BundlesHandler) WithGPGKeys(keys BundleKeyResolver) *BundlesHandler {
 	h.keys = keys
 	return h
-}
-
-type bundleManifest struct {
-	Schema      string               `json:"schema"`
-	Name        string               `json:"name"`
-	Version     string               `json:"version"`
-	Description string               `json:"description"`
-	Items       []bundleManifestItem `json:"items"`
-	// BOMSHA256 is the digest of the attached CycloneDX document, so that the
-	// signature covers it too.
-	BOMSHA256 string `json:"bom_sha256,omitempty"`
-}
-
-type bundleManifestItem struct {
-	SHA256       string `json:"sha256"`
-	ArtifactPath string `json:"artifact_path"`
-	Format       string `json:"format"`
-	SizeBytes    int64  `json:"size_bytes"`
-	SourceRepoID string `json:"source_repo_id"`
-}
-
-// buildBundleManifest renders the deterministic document a bundle signature
-// covers: bundle identity plus its items ordered by digest. Identical items
-// always render identical bytes, so the signature can be checked against a
-// manifest fetched (or rebuilt) later.
-func buildBundleManifest(b *models.ReleaseBundle, items []*models.ReleaseBundleItem) ([]byte, error) {
-	m := bundleManifest{
-		Schema: bundleManifestSchema, Name: b.Name, Version: b.Version, Description: b.Description,
-		Items: make([]bundleManifestItem, 0, len(items)), BOMSHA256: b.BOMSHA256(),
-	}
-
-	for _, i := range items {
-		m.Items = append(m.Items, bundleManifestItem{
-			SHA256: i.SHA256, ArtifactPath: i.ArtifactPath, Format: i.Format, SizeBytes: i.SizeBytes, SourceRepoID: i.SourceRepoID,
-		})
-	}
-
-	sort.Slice(m.Items, func(a, c int) bool {
-		if m.Items[a].SHA256 != m.Items[c].SHA256 {
-			return m.Items[a].SHA256 < m.Items[c].SHA256
-		}
-
-		return m.Items[a].ArtifactPath < m.Items[c].ArtifactPath
-	})
-
-	var buf bytes.Buffer
-
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-
-	if err := enc.Encode(m); err != nil {
-		return nil, err //nolint:wrapcheck // plain marshalling failure
-	}
-
-	return buf.Bytes(), nil
 }
 
 // bundleSignerGrant lets one user seal bundles with one stored GPG key.
@@ -288,7 +229,7 @@ func (h *BundlesHandler) signBundle(
 		return nil, fail
 	}
 
-	manifest, err := buildBundleManifest(b, items)
+	manifest, err := bundlemanifest.Build(b, items)
 	if err != nil {
 		h.log.Errorw("seal bundle: building manifest failed", "error", err)
 		return nil, &apiFailure{http.StatusInternalServerError, "internal_error", "failed to build the bundle manifest"}
@@ -337,12 +278,14 @@ func (h *BundlesHandler) handleGetManifest(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	manifest, err := buildBundleManifest(bundle, items)
-	if err != nil {
-		h.log.Errorw("bundle manifest: render failed", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to build the bundle manifest")
+	manifest, ok := h.keptManifest(r.Context(), bundle, items)
+	if !ok {
+		if manifest, err = bundlemanifest.Build(bundle, items); err != nil {
+			h.log.Errorw("bundle manifest: render failed", "error", err)
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to build the bundle manifest")
 
-		return
+			return
+		}
 	}
 
 	w.Header().Set("Content-Type", "application/json")
@@ -351,6 +294,61 @@ func (h *BundlesHandler) handleGetManifest(w http.ResponseWriter, r *http.Reques
 
 	//nolint:gosec // G705: a JSON document served as an attachment, not HTML
 	_, _ = w.Write(manifest)
+}
+
+// keptManifest returns the signed bytes stored with a restored bundle. The
+// stored text is served only while it describes the bundle's current items and
+// the bundle's signature verifies over it with a key this server holds.
+func (h *BundlesHandler) keptManifest(
+	ctx context.Context,
+	b *models.ReleaseBundle,
+	items []*models.ReleaseBundleItem,
+) ([]byte, bool) {
+	if b.SignedManifest == nil || b.GPGSignature == nil || b.GPGKeyID == nil {
+		return nil, false
+	}
+
+	signed := []byte(*b.SignedManifest)
+	if !bundlemanifest.Matches(signed, b, items) {
+		h.log.Warnw("bundle manifest: the signed manifest does not describe the bundle's items", "bundle_id", b.ID)
+		return nil, false
+	}
+
+	if err := h.verifyBundleSignature(ctx, *b.GPGKeyID, signed, *b.GPGSignature); err != nil {
+		h.log.Warnw("bundle manifest: cannot verify the signed manifest", "bundle_id", b.ID, "key", *b.GPGKeyID, "error", err)
+		return nil, false
+	}
+
+	return signed, true
+}
+
+var errNoBundleKeys = errors.New("GPG signing is not configured on this server")
+
+func (h *BundlesHandler) verifyBundleSignature(ctx context.Context, keyRef string, signed []byte, signature string) error {
+	if h.keys == nil {
+		return errNoBundleKeys
+	}
+
+	signer, _, err := h.keys.SignerByRef(ctx, keyRef)
+	if err != nil {
+		return fmt.Errorf("load signing key: %w", err)
+	}
+
+	public, err := signer.PublicKey()
+	if err != nil {
+		return fmt.Errorf("export public key: %w", err)
+	}
+
+	keyring, err := gpg.ParseKeyring(public)
+	if err != nil {
+		return fmt.Errorf("read public key: %w", err)
+	}
+
+	if _, err := gpg.VerifyDetached(keyring, bytes.NewReader(signed), []byte(signature)); err != nil {
+		return fmt.Errorf("verify signature: %w", err)
+	}
+
+	return nil
 }
 
 // handleGetManifestSignature serves the armored detached signature of the manifest.
