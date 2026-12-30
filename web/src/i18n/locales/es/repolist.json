@@ -176,7 +176,6 @@
   "rl.settings.editQuota": "Editar cuota",
   "rl.settings.hideQuota": "Ocultar el editor de cuota",
   "rl.settings.danger": "Zona de peligro",
-  "rl.settings.deleteHint": "Al eliminar un repositorio se eliminan sus paquetes. Esto no se puede deshacer.",
   "rl.settings.delete": "Eliminar repositorio",
   "rl.federation.off": "La federación está desactivada: este repositorio no se comparte con otras instancias.",
   "rl.federation.setup": "Configurar la federación",

@@ -165,6 +165,9 @@ type npmPublishBody struct {
 	Versions    map[string]json.RawMessage `json:"versions"`
 	Attachments map[string]*npmAttachment  `json:"-"`
 	DistTags    map[string]string          `json:"dist-tags"`
+
+	// attachmentMembers counts the _attachments entries read, repeats included.
+	attachmentMembers int
 }
 
 // attachment returns the tarball attachment of a version. The npm CLI keys
@@ -288,8 +291,8 @@ func (h *NPMUploadHandler) npmLicenses(
 	r *http.Request,
 	repoID string,
 	prepared []*npmPreparedVersion,
-) ([]string, bool) {
-	var declared []string
+) ([][]string, bool) {
+	declared := make([][]string, 0, len(prepared))
 
 	for _, pv := range prepared {
 		res, err := licensemeta.Read(r.Context(), "npm", pv.filename, func() (io.ReadCloser, error) {
@@ -309,11 +312,11 @@ func (h *NPMUploadHandler) npmLicenses(
 				return nil, false
 			}
 		case !res.Empty():
-			declared = append(declared, res.Licenses...)
+			declared = append(declared, res.Licenses)
 			continue
 		}
 
-		declared = append(declared, licensemeta.ParsePackageJSON(pv.manifest)...)
+		declared = append(declared, licensemeta.ParsePackageJSON(pv.manifest))
 	}
 
 	return declared, true
@@ -459,6 +462,12 @@ func (h *NPMUploadHandler) handlePublish(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	// `npm deprecate` sends the whole packument back, tags included as it read
+	// them earlier: they would undo a publish that happened since.
+	if len(prepared) == 0 {
+		pub.DistTags = nil
+	}
+
 	// Every dist-tag must target a version in this publish or an existing one.
 	for tag, ver := range pub.DistTags {
 		if _, ok := pub.Versions[ver]; ok {
@@ -515,9 +524,17 @@ func (h *NPMUploadHandler) handlePublish(w http.ResponseWriter, r *http.Request)
 	}
 
 	declared, ok := h.npmLicenses(w, r, repo.ID, prepared)
-	if !ok || licensepolicy.Enforce(w, r, h.db, h.log, repo.ID, declared...) {
+	if !ok {
 		uploadResult = "error"
 		return
+	}
+
+	// Each version is judged on its own licenses.
+	for _, licenses := range declared {
+		if licensepolicy.Enforce(w, r, h.db, h.log, repo.ID, licenses...) {
+			uploadResult = "error"
+			return
+		}
 	}
 
 	createdPkg := false

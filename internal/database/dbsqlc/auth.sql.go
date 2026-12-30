@@ -226,15 +226,6 @@ func (q *Queries) DeleteGroup(ctx context.Context, id string) error {
 	return err
 }
 
-const deletePermissionTarget = `-- name: DeletePermissionTarget :exec
-DELETE FROM permission_targets WHERE id = $1
-`
-
-func (q *Queries) DeletePermissionTarget(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, deletePermissionTarget, id)
-	return err
-}
-
 const deleteSession = `-- name: DeleteSession :exec
 DELETE FROM auth_sessions WHERE token_hash = $1
 `
@@ -1007,56 +998,6 @@ func (q *Queries) ListUsersByGroup(ctx context.Context, groupID string) ([]ListU
 		return nil, err
 	}
 	return items, nil
-}
-
-const patchPermissionTarget = `-- name: PatchPermissionTarget :one
-UPDATE permission_targets SET
-       name = COALESCE($1, name),
-       repository_filter = COALESCE($2, repository_filter),
-       path_pattern = COALESCE($3, path_pattern),
-       actions = COALESCE($4::text[], actions)
-WHERE id = $5
-RETURNING id, name, repository_filter, path_pattern, actions, created_at, updated_at
-`
-
-type PatchPermissionTargetParams struct {
-	Name             *string  `db:"name" json:"name"`
-	RepositoryFilter *string  `db:"repository_filter" json:"repository_filter"`
-	PathPattern      *string  `db:"path_pattern" json:"path_pattern"`
-	Actions          []string `db:"actions" json:"actions"`
-	ID               string   `db:"id" json:"id"`
-}
-
-type PatchPermissionTargetRow struct {
-	ID               string    `db:"id" json:"id"`
-	Name             string    `db:"name" json:"name"`
-	RepositoryFilter string    `db:"repository_filter" json:"repository_filter"`
-	PathPattern      string    `db:"path_pattern" json:"path_pattern"`
-	Actions          []string  `db:"actions" json:"actions"`
-	CreatedAt        time.Time `db:"created_at" json:"created_at"`
-	UpdatedAt        time.Time `db:"updated_at" json:"updated_at"`
-}
-
-// Column-wise edit: a NULL argument leaves the stored value alone.
-func (q *Queries) PatchPermissionTarget(ctx context.Context, arg PatchPermissionTargetParams) (PatchPermissionTargetRow, error) {
-	row := q.db.QueryRow(ctx, patchPermissionTarget,
-		arg.Name,
-		arg.RepositoryFilter,
-		arg.PathPattern,
-		arg.Actions,
-		arg.ID,
-	)
-	var i PatchPermissionTargetRow
-	err := row.Scan(
-		&i.ID,
-		&i.Name,
-		&i.RepositoryFilter,
-		&i.PathPattern,
-		&i.Actions,
-		&i.CreatedAt,
-		&i.UpdatedAt,
-	)
-	return i, err
 }
 
 const removeUserFromGroup = `-- name: RemoveUserFromGroup :exec

@@ -148,7 +148,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact /app/openartif
 docker compose -f docker/docker-compose.yml run --rm openartifact /app/openartifact rebuild --report /tmp/rebuild-report.json
 ```
 
-`--dry-run` writes no rows (it still applies the migrations) and prints what the real run would insert, and what it cannot recover. The run is idempotent: run it as often as you like. The exit status is `0` when everything found was restored, `1` on failures (invalid sidecars, rows the database rejected), and `2` when it completed but some rows are unrecoverable (their blob bytes are missing from the store, their parent row has no sidecar). Flags (`--deep`, `--prune-superseded`, `--json`, `--concurrency`) are in [rebuild from storage](rebuild-from-storage.md#flags).
+`--dry-run` writes no rows (it still applies the migrations) and prints what the real run would insert, and what it cannot recover. The run is idempotent: run it as often as you like. The exit status is `0` when everything found was restored, `1` on failures (invalid sidecars, rows the database rejected), and `2` when it completed but some rows are unrecoverable (their blob bytes are missing from the store, their parent row has no sidecar) or `--deep` skipped objects without a valid [signature](rebuild-from-storage.md#signatures). Flags (`--deep`, `--accept-unsigned`, `--prune-superseded`, `--json`, `--concurrency`) are in [rebuild from storage](rebuild-from-storage.md#flags).
 
 On Kubernetes, scale the Deployment to zero and run the same command as a Job built from the Deployment's own pod spec, so it gets the same environment, Secret and volumes:
 

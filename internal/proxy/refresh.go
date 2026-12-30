@@ -145,14 +145,17 @@ func fetchedAt(repo *models.Repository, entry *models.ProxyCacheEntry) time.Time
 	return at
 }
 
-// refreshMemo remembers when the refresh of a document failed last. A refresh
-// that succeeds needs no memo: it moves the expiry of the cache entry.
+// refreshMemo remembers when the refresh of a document (or another upstream
+// fetch) failed last. A refresh that succeeds needs no memo: it moves the expiry
+// of the cache entry.
 type refreshMemo struct {
 	mu     sync.Mutex
 	failed map[string]time.Time
 	// swept is when the old entries were dropped last: at most once per
 	// refreshInterval, as a sweep reads them all under mu.
 	swept time.Time
+	// limit caps the entries, dropping any one for a new one; 0 caps nothing.
+	limit int
 }
 
 func (m *refreshMemo) failedAt(key string) time.Time {
@@ -173,6 +176,13 @@ func (m *refreshMemo) fail(key string) {
 	if len(m.failed) >= maxRefreshMemo && time.Since(m.swept) >= refreshInterval {
 		m.swept = time.Now()
 		maps.DeleteFunc(m.failed, func(_ string, at time.Time) bool { return time.Since(at) >= refreshInterval })
+	}
+
+	if _, known := m.failed[key]; !known && m.limit > 0 && len(m.failed) >= m.limit {
+		for old := range m.failed {
+			delete(m.failed, old)
+			break
+		}
 	}
 
 	m.failed[key] = time.Now()

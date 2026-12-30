@@ -764,3 +764,38 @@ func TestStoreDeleteCopyRemovesOnlyThatTiersCopy(t *testing.T) {
 		t.Errorf("DeleteCopy on an unknown backend = %v, want ErrTierUnavailable", err)
 	}
 }
+
+// The same with a tier that could not be opened: it may hold the only copy.
+func TestStoreDeleteReportsUnavailableTierWhenPlacementRowIsGone(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	ctx := context.Background()
+	sha := r.addBlob([]byte("deleted while the cold tier cannot be opened"), 0)
+
+	if out, err := r.mover.Move(ctx, sha, testColdBackend, "test"); err != nil || out != OutcomeMoved {
+		t.Fatalf("Move = %v, %v", out, err)
+	}
+
+	r.db.mu.Lock()
+	delete(r.db.blobs, sha)
+	r.db.mu.Unlock()
+
+	var cold storage.BlobStore
+
+	r.replaceTier(testColdBackend, func(c *Tier) { cold, c.Store, c.Err = c.Store, nil, ErrTierUnavailable })
+
+	if err := r.store.Delete(ctx, sha); !errors.Is(err, ErrTierUnavailable) {
+		t.Fatalf("Delete = %v, want ErrTierUnavailable (nil would drop the sweeper entry and orphan the cold copy)", err)
+	}
+
+	r.replaceTier(testColdBackend, func(c *Tier) { c.Store, c.Err = cold, nil })
+
+	if err := r.store.Delete(ctx, sha); err != nil {
+		t.Fatalf("Delete after the tier is back = %v", err)
+	}
+
+	if ok, err := cold.Exists(ctx, sha); err != nil || ok {
+		t.Errorf("cold copy exists = %v, %v; want it deleted", ok, err)
+	}
+}

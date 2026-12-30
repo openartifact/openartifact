@@ -653,7 +653,7 @@ func selectUnreferencedManifests(manifests []*models.DockerGCManifest) []*models
 	}
 
 	for i, m := range manifests {
-		if m.Tagged || m.Young {
+		if m.Tagged || m.Young || m.Quarantined {
 			mark(i)
 		}
 	}

@@ -184,11 +184,13 @@ func (p *QuotaStore) GetProjectUsage(ctx context.Context, projectID string) (*mo
 // moveRepositoryUsage moves the repository's usage counters from its current
 // project's ceiling to the target's inside the transfer transaction, and fails
 // with ErrProjectQuotaExceeded when the target's ceiling cannot take them.
-// Lock order as for reservations: both project quota rows (id order), then the
-// repository counters.
+// The repository row is locked first, so a second transfer of it waits and then
+// sees the project the first one moved it to. NO KEY UPDATE lets the foreign key
+// checks of a reservation pass, which holds the project rows. Then the order of
+// reservations: both project quota rows (id order), then the repository counters.
 func moveRepositoryUsage(ctx context.Context, tx *sql.Tx, repoID, toProjectID string) error {
 	var fromProjectID sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT project_id FROM repositories WHERE id = $1 AND deleted_at IS NULL`, repoID).
+	if err := tx.QueryRowContext(ctx, `SELECT project_id FROM repositories WHERE id = $1 AND deleted_at IS NULL FOR NO KEY UPDATE`, repoID).
 		Scan(&fromProjectID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrRepositoryNotFound

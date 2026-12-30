@@ -98,6 +98,8 @@ func (h *ProjectsHandler) handleListTokens(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{"tokens": result})
 }
 
+const roleExceededMessage = "token role exceeds your own role"
+
 func (h *ProjectsHandler) handleCreateToken(w http.ResponseWriter, r *http.Request) {
 	access, ok := h.loadAccess(w, r, auth.ProjectActionTokens)
 	if !ok {
@@ -125,7 +127,7 @@ func (h *ProjectsHandler) handleCreateToken(w http.ResponseWriter, r *http.Reque
 	}
 
 	if models.ProjectRoleRank(body.Role) > access.rank() {
-		writeError(w, http.StatusForbidden, "forbidden", "token role exceeds your own role")
+		writeError(w, http.StatusForbidden, "forbidden", roleExceededMessage)
 		return
 	}
 
@@ -140,6 +142,9 @@ func (h *ProjectsHandler) handleCreateToken(w http.ResponseWriter, r *http.Reque
 	})
 
 	switch {
+	case errors.Is(err, database.ErrProjectTokenRole):
+		writeError(w, http.StatusForbidden, "forbidden", roleExceededMessage)
+		return
 	case errors.Is(err, database.ErrProjectTokenLimit):
 		writeError(w, http.StatusConflict, "conflict", "the project has reached its limit of active tokens")
 		return

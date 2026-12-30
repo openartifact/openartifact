@@ -92,6 +92,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </template>
 
 <script setup lang="ts">
+import { effectiveRetention } from '../../lib/trash'
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { Menu, MenuButton, MenuItem, MenuItems } from '@headlessui/vue'
@@ -102,8 +103,8 @@ import ConfirmDialog from '../ConfirmDialog.vue'
 import ArtifactTransferDialog from './ArtifactTransferDialog.vue'
 import type { CopyItem, TransferOperation } from '../../api/transfer'
 import { useSessionStore } from '../../stores/session'
-import { setVersionQuarantine, undoVersionQuarantine, type QuarantineChange } from '../../api/artifact'
-import { deletePackage, downloadPackage } from '../../api/repositories'
+import { deleteVersionFiles, setVersionQuarantine, undoVersionQuarantine, type QuarantineChange } from '../../api/artifact'
+import { downloadPackage } from '../../api/repositories'
 import { useArtifactContext } from '../../composables/useArtifact'
 import { useFloating, type ElementRef } from '../../composables/useFloating'
 import { vTooltip } from '../../lib/tooltip'
@@ -260,9 +261,9 @@ const confirmOpen = ref(false)
 const deleting = ref(false)
 
 const deleteDescription = computed(() => {
-  const days = ctx.repository.value?.trash_retention_days
+  const days = effectiveRetention(ctx.repository.value)
   if (days === 0) return t('artifact.delete.permanent')
-  if (typeof days === 'number') return tp('artifact.delete.trashDays', { repo: ctx.repoName.value, days: days })
+  if (days !== null) return tp('artifact.delete.trashDays', { repo: ctx.repoName.value, days: days })
   return tp('artifact.delete.trash', { repo: ctx.repoName.value })
 })
 
@@ -270,17 +271,18 @@ async function remove(): Promise<void> {
   const current = entry.value
   if (!current) return
   deleting.value = true
-  try {
-    await Promise.all(fileIds.value.map((id) => deletePackage(ctx.repoName.value, id)))
-  } catch (err) {
-    toasts.error(t('artifact.delete.failed'), err instanceof Error ? err.message : undefined)
+  const out = await deleteVersionFiles(ctx.repoName.value, fileIds.value)
+  if (out.failed > 0) {
+    toasts.error(t('artifact.delete.failed'), out.error instanceof Error ? out.error.message : undefined)
+    // Some files may be gone: show what is left of the version, so that a retry deletes only that.
+    await ctx.reload()
     deleting.value = false
     return
   }
   deleting.value = false
   confirmOpen.value = false
   const repo = ctx.repoName.value
-  const keeps = ctx.repository.value?.trash_retention_days !== 0
+  const keeps = effectiveRetention(ctx.repository.value) !== 0
   toasts.push({
     level: 'success',
     title: tp('artifact.delete.done', { name: pkgName.value, version: current.version }),

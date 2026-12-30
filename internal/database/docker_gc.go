@@ -278,6 +278,7 @@ func (p *DockerStore) ListDockerGCManifests(ctx context.Context, repoID string, 
 			BlobSHA256:    r.BlobSha256,
 			Tagged:        r.Tagged,
 			Young:         r.Young,
+			Quarantined:   r.Quarantined,
 		}
 		if r.Children != "" {
 			m.Children = strings.Split(r.Children, ",")

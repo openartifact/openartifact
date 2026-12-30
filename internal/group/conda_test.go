@@ -6,6 +6,7 @@ package group
 
 import (
 	"bytes"
+	"compress/gzip"
 	"context"
 	"encoding/json"
 	"errors"
@@ -77,7 +78,7 @@ func (f *condaFixture) put(member, path string, status int, body []byte, etag st
 
 func (f *condaFixture) backend() Backend {
 	return Backend{
-		Authorize: func(_ *http.Request, m *models.Repository, _ string) bool { return !f.denied[m.Name] },
+		Authorize: func(_ *http.Request, m *models.Repository, _ string) (bool, error) { return !f.denied[m.Name], nil },
 		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, p string) {
 			f.asked[m.Name] = append(f.asked[m.Name], p)
 
@@ -102,6 +103,17 @@ func (f *condaFixture) backend() Backend {
 			}
 
 			f.bodies[m.Name]++
+
+			// Like a hosted member, compress for a client that accepts gzip.
+			if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+				w.Header().Set("Content-Encoding", "gzip")
+
+				zw := gzip.NewWriter(w)
+				_, _ = zw.Write(doc.body)
+				_ = zw.Close()
+
+				return
+			}
 
 			_, _ = w.Write(doc.body)
 		},
@@ -243,6 +255,22 @@ func TestCondaGroup_RepodataMergesHostedWins(t *testing.T) {
 	// The proxy was read through its compressed copy.
 	if !slices.Contains(f.asked["mirror"], "linux-64/repodata.json.zst") || slices.Contains(f.asked["mirror"], "linux-64/repodata.json") {
 		t.Errorf("proxy asked %v", f.asked["mirror"])
+	}
+}
+
+// TestCondaGroup_ClientAcceptEncodingKeepsHostedPackages: the members are
+// asked for the plain document whatever the client accepts.
+func TestCondaGroup_ClientAcceptEncodingKeepsHostedPackages(t *testing.T) {
+	f := condaGroup(t)
+
+	w := f.request(http.MethodGet, "linux-64/repodata.json", map[string]string{"Accept-Encoding": "gzip"})
+	if w.Code != http.StatusOK {
+		t.Fatalf("%d %s", w.Code, w.Body.String())
+	}
+
+	_, conda, _ := cDecode(t, w.Body.Bytes())
+	if got := strings.Join(condaKeys(conda), " "); got != "demo-1.0-0.conda numpy-1.0-0.conda" {
+		t.Errorf("packages.conda = %s", got)
 	}
 }
 

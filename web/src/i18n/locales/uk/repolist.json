@@ -188,7 +188,6 @@
   "rl.settings.editQuota": "Змінити квоту",
   "rl.settings.hideQuota": "Сховати редактор квоти",
   "rl.settings.danger": "Небезпечна зона",
-  "rl.settings.deleteHint": "Видалення репозиторію вилучає його пакети. Це не можна скасувати.",
   "rl.settings.delete": "Видалити репозиторій",
   "rl.federation.off": "Федерацію вимкнено: цим репозиторієм не діляться з іншими інстансами.",
   "rl.federation.setup": "Налаштувати федерацію",

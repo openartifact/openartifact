@@ -141,6 +141,11 @@ func (d *sumDB) lookup(module, version string) ([]string, bool, error) {
 			return nil, false, nil
 		}
 
+		// Not when the client saw a forged answer too: that is no outage.
+		if ops.unavailable.Load() && !ops.forged.Load() {
+			return nil, false, fmt.Errorf("%w: checksum database lookup: %w", errUpstreamDown, err)
+		}
+
 		return nil, false, fmt.Errorf("checksum database lookup: %w", err)
 	}
 
@@ -152,6 +157,9 @@ type sumdbOps struct {
 	db *sumDB
 	// lookupStatus is the HTTP status of a failed "/lookup/" request.
 	lookupStatus atomic.Int32
+	// unavailable: a request found the database unreachable or failing
+	// (errUpstreamDown). forged: an answer was signed or hashed wrongly.
+	unavailable, forged atomic.Bool
 }
 
 func (o *sumdbOps) ReadRemote(path string) ([]byte, error) {
@@ -161,6 +169,10 @@ func (o *sumdbOps) ReadRemote(path string) ([]byte, error) {
 	target := o.db.baseURL + path
 
 	if err := validateOutbound(ctx, target, o.db.envProxy, o.db.proxyHosts); err != nil {
+		if errors.Is(outboundError(err), errUpstreamDown) {
+			o.unavailable.Store(true)
+		}
+
 		return nil, fmt.Errorf("checksum database url rejected: %w", err)
 	}
 
@@ -174,6 +186,7 @@ func (o *sumdbOps) ReadRemote(path string) ([]byte, error) {
 
 	resp, err := o.db.client.Do(req)
 	if err != nil {
+		o.unavailable.Store(true)
 		return nil, fmt.Errorf("fetch %s: %w", path, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
@@ -183,11 +196,16 @@ func (o *sumdbOps) ReadRemote(path string) ([]byte, error) {
 			o.lookupStatus.Store(int32(resp.StatusCode)) //nolint:gosec // an HTTP status
 		}
 
+		if upstreamUnavailable(resp.StatusCode) {
+			o.unavailable.Store(true)
+		}
+
 		return nil, fmt.Errorf("fetch %s: %w: %s", path, errSumdbStatus, resp.Status)
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxSumdbBody+1))
 	if err != nil {
+		o.unavailable.Store(true)
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
 
@@ -266,6 +284,7 @@ func (o *sumdbOps) WriteCache(file string, data []byte) {
 func (o *sumdbOps) Log(msg string) { o.db.log.Debugw("checksum database", "msg", msg) }
 
 func (o *sumdbOps) SecurityError(msg string) {
+	o.forged.Store(true)
 	o.db.log.Errorw("checksum database security error", "msg", msg)
 }
 

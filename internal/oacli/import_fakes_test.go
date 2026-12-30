@@ -42,6 +42,8 @@ type fakeItem struct {
 	size    int
 	created string
 	dist    string
+	arch    string // listed architecture
+	file    string // listed file name when it is not the path
 	comp    string
 	props   map[string]string
 }
@@ -224,7 +226,8 @@ func (f *fakeOA) listPackages(w http.ResponseWriter, r *http.Request) {
 	for i, it := range matching {
 		if i >= (page-1)*limit && i < page*limit {
 			out = append(out, map[string]string{
-				"id": it.id, "sha256": it.sha, "filename": it.path, "name": it.name, "version": it.version,
+				"id": it.id, "sha256": it.sha, "filename": cmp.Or(it.file, it.path), "name": it.name, "version": it.version,
+				"arch": it.arch,
 			})
 		}
 	}

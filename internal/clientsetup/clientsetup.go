@@ -813,13 +813,16 @@ func SBTBuilder(c target) []Snippet {
 		{
 			Client: "sbt",
 			Configure: fmt.Sprintf(
-				"// build.sbt\nresolvers += \"%[1]s\" at \"%[2]s\"\n"+
+				// sbt refuses a plain-http repository unless the resolver allows it.
+				"// build.sbt\nresolvers += {{#http}}({{/http}}\"%[1]s\" at \"%[2]s\"{{#http}}).withAllowInsecureProtocol(true){{/http}}\n"+
 					"credentials += Credentials(\"openartifact\", \"%[3]s\", \"<USERNAME>\", \"<TOKEN>\")",
 				c.repo,
 				c.base,
 				c.name,
 			),
-			Publish: fmt.Sprintf("ThisBuild / publishTo := Some(\"%s\" at \"%s\")\n// then: sbt publish", c.repo, c.base),
+			Publish: fmt.Sprintf(
+				"ThisBuild / publishTo := Some({{#http}}({{/http}}\"%s\" at \"%s\"{{#http}}).withAllowInsecureProtocol(true){{/http}})\n"+
+					"// then: sbt publish", c.repo, c.base),
 		},
 	}
 }

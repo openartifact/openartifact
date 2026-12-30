@@ -338,8 +338,13 @@ func TestRepositoryList(t *testing.T) {
 				t.Errorf("spec =\n%#v\nwant\n%#v", live.Spec, tc.want)
 			}
 
-			if len(live.Secrets) != 0 {
-				t.Errorf("secrets = %v, want none (upstream password presence is not exposed)", live.Secrets)
+			want := map[string]bool{}
+			if tc.want["repo_type"] == "proxy" {
+				want = map[string]bool{"upstream_password": false, "upstream_proxy_password": tc.key == "npm-custom"}
+			}
+
+			if !reflect.DeepEqual(live.Secrets, want) {
+				t.Errorf("secrets = %v, want %v", live.Secrets, want)
 			}
 		})
 	}
@@ -1349,5 +1354,46 @@ func TestRepositoryUpstreamURLsOrder(t *testing.T) {
 		if obs.UpToDate != c.upToDate {
 			t.Errorf("live %v: up to date = %v, want %v (%+v)", c.live, obs.UpToDate, c.upToDate, obs)
 		}
+	}
+}
+
+// A password the manifest names is sent exactly when the server holds none.
+func TestRepositoryUpstreamPasswordIsSentWhenTheServerHasNone(t *testing.T) {
+	t.Parallel()
+
+	secret := SecretRef{Env: "UP"}
+
+	for name, set := range map[string]bool{"unset": false, "set": true} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := &repoAPI{RepoType: repoTypeProxy, UpstreamPasswordSet: set, UpstreamProxyPasswordSet: set}
+			spec := map[string]any{"upstream_password": secret, "upstream_proxy_password": secret}
+			res := diffSpec(NewRepositoryKind().Schema(), spec, r.spec(), r.secrets(), false)
+
+			want := 2
+			if set {
+				want = 0
+			}
+
+			if len(res.Changes) != want {
+				t.Errorf("changes = %+v, want %d", res.Changes, want)
+			}
+		})
+	}
+}
+
+// The flags come from the server's answer.
+func TestRepositoryListReadsPasswordFlags(t *testing.T) {
+	t.Parallel()
+
+	var r repoAPI
+	if err := json.Unmarshal([]byte(`{"repo_type":"proxy","upstream_password_set":true}`), &r); err != nil {
+		t.Fatal(err)
+	}
+
+	want := map[string]bool{"upstream_password": true, "upstream_proxy_password": false}
+	if got := r.secrets(); !reflect.DeepEqual(got, want) {
+		t.Errorf("secrets = %v, want %v", got, want)
 	}
 }

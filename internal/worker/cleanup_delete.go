@@ -77,7 +77,7 @@ func (w *CleanupWorker) DeletePackage(
 
 	run := newCleanupRun()
 
-	outcome, err := w.moveToTrash(ctx, repo.ID, t, rows, actor)
+	outcome, moved, err := w.moveToTrash(ctx, repo.ID, t, rows, actor)
 
 	switch {
 	case errors.Is(err, database.ErrTrashNotFound):
@@ -85,9 +85,14 @@ func (w *CleanupWorker) DeletePackage(
 	case err != nil:
 		return nil, fmt.Errorf("move to trash: %w", err)
 	case outcome == trashMoved:
-		res.Trashed = true
+		// A docker tag pushed again since it was loaded stays.
+		if len(moved) == 0 {
+			return nil, ErrPackageNotFound
+		}
 
-		run.touch(rows)
+		res.Trashed, res.Rows = true, len(moved)
+
+		run.touch(moved)
 	default:
 		if w.hardDelete(ctx, repo.ID, t, rows, run) == 0 {
 			return nil, ErrPackageNotFound
@@ -108,8 +113,8 @@ func (w *CleanupWorker) loadUnit(ctx context.Context, repoID string, t cleanupTa
 	c := t.sql()
 
 	// The same select-list as the candidate query, restricted to the one row.
-	query := fmt.Sprintf(`SELECT %s, %s, %s, %s, %s, %s %s WHERE %s AND %s = $2::uuid`,
-		c.id, c.name, c.version, c.pkg, c.blobs, c.artifacts, c.from, c.where, t.idColumn())
+	query := fmt.Sprintf(`SELECT %s, %s, %s, %s, %s, %s, %s %s WHERE %s AND %s = $2::uuid`,
+		c.id, c.name, c.version, c.pkg, c.blobs, c.artifacts, c.stamp, c.from, c.where, t.idColumn())
 
 	rows, err := w.db.GetDB().QueryContext(ctx, query, repoID, id)
 	if err != nil {

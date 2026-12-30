@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 121c29bb5cf4fa89f4092ce85f31b4e073d6ccc0dd76a335319e3262b2d46d47 -->
+<!-- English source sha256: 0ef3ba17f30c1818b092680dd5c0f35bc49fef9851a270206811205e76a9bd57 -->
 
 # Cargo
 
@@ -55,7 +55,7 @@ cargo publish --registry REPO
 
 声明的长度上限为元数据 1 MiB、crate 128 MiB;更大返回 `413`。比声明更短的请求体返回 `400`。服务端不会预先保留声明的长度。
 
-服务端存储 `description`、`homepage`、`documentation`、`repository`、`license`、`readme`、`keywords`、`categories`、`authors` 以及原始 JSON(`deps`、`features`、`links`)。crate 的 SHA-256 就是索引里的 `cksum`。每条索引行携带 `name`、`vers`、`deps`、`cksum`、`features`、`yanked`、`links`。
+服务端存储 `description`、`homepage`、`documentation`、`repository`、`license`、`readme`、`keywords`、`categories`、`authors` 以及原始 JSON(`deps`、`features`、`links`)。crate 的 SHA-256 就是索引里的 `cksum`。每条索引行携带 `name`、`vers`、`deps`、`cksum`、`features`、`yanked`、`links`、`rust_version`。
 
 发布时适用[存储配额](../repositories/cleanup-and-quotas.md#计入配额的内容)(超出配额返回 `507`)。已被 yank 的 crate 仍会继续计入。
 
