@@ -58,8 +58,9 @@ var spec = filerepo.Spec[models.SBTArtifact, Store]{ //nolint:gochecknoglobals /
 	View: func(a *models.SBTArtifact) filerepo.Row {
 		return filerepo.Row{ID: a.ID, SHA256: a.SHA256, BlobKey: a.BlobKey, SizeBytes: a.SizeBytes}
 	},
-	Stamp: func(a *models.SBTArtifact, blobKey string, createdAt time.Time) {
+	Stamp: func(a *models.SBTArtifact, blobKey string, createdAt time.Time, keepExisting bool) {
 		a.BlobKey = blobKey
+		a.KeepExisting = keepExisting
 		a.CreatedAt = createdAt
 	},
 }

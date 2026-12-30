@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/openartifact/openartifact/internal/httpredirect"
 )
 
 const (
@@ -67,7 +69,7 @@ func (t *importTarget) request(
 
 	req.Header.Set("X-Requested-With", "XMLHttpRequest")
 
-	return t.c.httpClient.Do(req)
+	return httpredirect.Do(t.c.httpClient, req)
 }
 
 // conflictError is errUploadConflict carrying what the server said, so a 409

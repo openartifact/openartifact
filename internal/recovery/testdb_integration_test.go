@@ -9,13 +9,14 @@ package recovery
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
-	"fmt"
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -97,7 +98,7 @@ func newTestDB(tb testing.TB) *sql.DB {
 
 	tb.Cleanup(func() { _ = admin.Close() })
 
-	dbName := fmt.Sprintf("oa_recovery_%d", time.Now().UnixNano())
+	dbName := "oa_recovery_" + strings.ToLower(rand.Text())
 
 	if _, err := admin.ExecContext(context.Background(), `CREATE DATABASE `+dbName); err != nil {
 		tb.Fatalf("create database: %v", err)

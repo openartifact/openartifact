@@ -20,6 +20,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openartifact/openartifact/internal/crypto"
 	"github.com/openartifact/openartifact/internal/storage"
 )
 
@@ -315,7 +316,111 @@ func putSidecar(t *testing.T, store storage.BlobStore, key string, at time.Time,
 	return sha
 }
 
+// useSecretKey configures the key sidecars are signed with.
+func useSecretKey(t *testing.T, key string) {
+	t.Helper()
+
+	if err := crypto.Init(key); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = crypto.Init("") })
+}
+
+// Unmarked objects that the server did not sign are somebody's upload: --deep
+// skips and reports them, never deletes them, and applies them only on request,
+// and even then not over a sidecar of the server's.
+func TestRebuildDeepSkipsUnsignedObjects(t *testing.T) {
+	store := newFSStore(t)
+	src, _, a, b := seedSource(t, store)
+
+	if src == nil || b.artifactID == "" {
+		t.Fatal("source not seeded")
+	}
+
+	const extra = "22222222-2222-4222-8222-222222222222"
+
+	row := func(id, path, ct string) string {
+		return fileRow(a, id, path, `{"content_type":"`+ct+`","metadata":{}}`)
+	}
+
+	// Written without the key, as an upload would be.
+	added := putSidecar(t, store, extra, time.Now(), row(extra, "dir/forged.txt", "forged/type"), false)
+	override := putSidecar(t, store, a.artifactID, time.Now().Add(time.Hour), row(a.artifactID, "dir/a.txt", "forged/type"), false)
+
+	useSecretKey(t, "rebuild-test-secret-key")
+
+	dst := newTestDB(t)
+	rep := runRebuild(t, dst, store, RebuildOptions{Deep: true, PruneSuperseded: true})
+
+	if rep.SidecarsUnverified != 2 || rep.ExitCode() != ExitIncomplete || len(rep.Warnings) == 0 {
+		t.Fatalf("unverified=%d exit=%d warnings=%v", rep.SidecarsUnverified, rep.ExitCode(), rep.Warnings)
+	}
+
+	if n := mustCount(t, dst, `SELECT count(*) FROM package_files WHERE id = $1 OR attrs->>'content_type' = 'forged/type'`, extra); n != 0 {
+		t.Fatal("an unsigned object was applied")
+	}
+
+	opted := newTestDB(t)
+	runRebuild(t, opted, store, RebuildOptions{Deep: true, AcceptUnsigned: true, PruneSuperseded: true})
+
+	if n := mustCount(t, opted, `SELECT count(*) FROM package_files WHERE id = $1`, extra); n != 1 {
+		t.Fatal("--accept-unsigned did not apply the unsigned sidecar")
+	}
+
+	for _, id := range []string{added, override} {
+		if !blobExists(t, store, id) {
+			t.Fatalf("untrusted object %s was deleted", id)
+		}
+	}
+}
+
+// A copy that dropped the metadata is still restored from signed sidecars, and
+// sidecars written without a key are rewritten, signed, by a full resync.
+func TestJournalSignsSidecarsAfterResync(t *testing.T) {
+	store := newFSStore(t)
+	src, j, a, _ := seedSource(t, store)
+
+	current := func() []byte {
+		id := mustString(t, src, `SELECT sidecar_sha256 FROM recovery_sidecars WHERE table_name = 'package_files' AND row_key = $1`,
+			a.artifactID)
+
+		rc, err := store.Get(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = rc.Close() }()
+
+		data, err := io.ReadAll(rc)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return data
+	}
+
+	useSecretKey(t, "rebuild-test-secret-key")
+
+	if SidecarAuthentic(current()) {
+		t.Fatal("sidecar written without a key is authentic")
+	}
+
+	for _, on := range []bool{false, true} {
+		if err := j.SetEnabled(context.Background(), on); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	reconcileAll(t, j)
+
+	if !SidecarAuthentic(current()) {
+		t.Fatal("the resync did not sign the sidecar")
+	}
+}
+
 func TestRebuildSupersededAndDeepAndInvalid(t *testing.T) {
+	useSecretKey(t, "rebuild-test-secret-key")
+
 	store := newFSStore(t)
 	src, _, a, _ := seedSource(t, store)
 	_ = src

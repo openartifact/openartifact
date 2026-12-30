@@ -706,6 +706,22 @@ func TestTags(t *testing.T) {
 	}
 }
 
+func TestRepositoryDeleteHonoursImmutableReleases(t *testing.T) {
+	h := newHarness(t)
+
+	h.do(http.MethodPost, "/repository", map[string]string{"namespace": "locked", "visibility": "private", "repository": "ns/comp"})
+	h.store.tags["org-5/ns/comp"] = []*models.DockerTag{{ID: "t1", Name: "v1", ManifestDigest: "sha256:aaa"}}
+
+	runSteps(t, h, []step{
+		{name: "refused", method: http.MethodDelete, path: "/repository/locked/ns/comp", status: 409},
+		{name: "still there", method: http.MethodGet, path: "/repository/locked/ns/comp", status: 200},
+	})
+
+	if len(h.store.deletedTags) != 0 {
+		t.Errorf("deleted tags = %v, want none", h.store.deletedTags)
+	}
+}
+
 func TestTagDeleteHonoursImmutableReleases(t *testing.T) {
 	h := newHarness(t)
 

@@ -281,7 +281,15 @@ func (rc *repoCall) getRepository() {
 	writeJSON(rc.w, http.StatusOK, repositoryView(rc.org, rc.q))
 }
 
+// deleteRepository deletes the image's tags the way a tag delete does
+// (through the trash, with audit and webhook) and then the image record. On a
+// repository with immutable releases an image that still has tags is refused
+// with 409 and left as it is.
 func (rc *repoCall) deleteRepository() {
+	if !rc.deleteAllTags() {
+		return
+	}
+
 	if err := rc.h.db.DeleteQuayRepository(rc.r.Context(), rc.q); err != nil {
 		rc.internalError("delete repository", err)
 		return

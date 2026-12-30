@@ -70,7 +70,7 @@ type Spec[A, S any] struct {
 	// View exposes the shared fields of a row.
 	View func(a *A) Row
 	// Stamp records the blob key and creation time on a row about to be stored.
-	Stamp func(a *A, blobKey string, createdAt time.Time)
+	Stamp func(a *A, blobKey string, createdAt time.Time, keepExisting bool)
 }
 
 // HandlerStore is the part of the database every Handler needs.
@@ -273,21 +273,19 @@ func (h *Handler[A, S]) handleUpload(w http.ResponseWriter, r *http.Request, rep
 		return
 	}
 
-	if existing != nil {
-		if h.spec.View(existing).SHA256 == sha256Hex {
-			h.writeStored(w, existing)
-			return
-		}
+	if existing != nil && h.spec.View(existing).SHA256 == sha256Hex {
+		h.writeStored(w, existing)
+		return
+	}
 
-		guardVersion := cur.Version
-		if previous == nil {
-			guardVersion = legacy.Version
-		}
+	guardVersion := cur.Version
+	if previous == nil && existing != nil {
+		guardVersion = legacy.Version
+	}
 
-		if guardErr := trash.GuardReleaseByName(r, h.DB, repoNameOf(r), h.spec.Format, guardVersion); guardErr != nil {
-			h.rejectImmutable(w, filePath, guardErr)
-			return
-		}
+	keepExisting, ok := h.guardUpload(w, r, filePath, guardVersion, existing != nil)
+	if !ok {
+		return
 	}
 
 	// Reserve quota before anything is persisted; every failure path below
@@ -314,7 +312,9 @@ func (h *Handler[A, S]) handleUpload(w http.ResponseWriter, r *http.Request, rep
 	})
 
 	if err := storage.CommitBlob(r.Context(), h.DB, h.BlobStore, blob, func(ctx context.Context, blobKey string) error {
-		h.spec.Stamp(artifact, blobKey, importmeta.CreatedAt(ctx))
+		// The lookup above only fails fast: with keepExisting set the write itself
+		// refuses to replace a file that appeared since.
+		h.spec.Stamp(artifact, blobKey, importmeta.CreatedAt(ctx), keepExisting)
 
 		if err := h.spec.Create(ctx, h.DB, artifact); err != nil {
 			return fmt.Errorf("create %s artifact: %w", h.spec.Format, err)
@@ -324,6 +324,11 @@ func (h *Handler[A, S]) handleUpload(w http.ResponseWriter, r *http.Request, rep
 	}); err != nil {
 		if relErr := quota.Release(r.Context(), h.DB, repoID, size); relErr != nil {
 			h.Log.Warnw("failed to release quota", "error", relErr)
+		}
+
+		if errors.Is(err, database.ErrDuplicate) {
+			h.answerRace(w, r, repoID, filePath, cur, sha256Hex)
+			return
 		}
 
 		h.Log.Errorw("failed to store "+h.spec.Format+" artifact", "error", err)
@@ -358,6 +363,55 @@ func (h *Handler[A, S]) handleUpload(w http.ResponseWriter, r *http.Request, rep
 	}))
 
 	h.writeStored(w, artifact)
+}
+
+// guardUpload applies the immutable-release rule to an upload of version, over
+// a stored file when exists. The first result is what the write must be told when
+// nothing is stored yet; the second result is false when the upload was
+// answered.
+func (h *Handler[A, S]) guardUpload(
+	w http.ResponseWriter,
+	r *http.Request,
+	filePath, version string,
+	exists bool,
+) (bool, bool) {
+	err := trash.GuardReleaseByName(r, h.DB, repoNameOf(r), h.spec.Format, version)
+	if err != nil && (exists || !errors.Is(err, trash.ErrImmutableRelease)) {
+		h.rejectImmutable(w, filePath, err)
+		return false, false
+	}
+
+	return err != nil, true
+}
+
+// answerRace answers an upload that lost the path to a concurrent one: a
+// success when that one stored the same content, else the immutable refusal.
+func (h *Handler[A, S]) answerRace(
+	w http.ResponseWriter,
+	r *http.Request,
+	repoID, filePath string,
+	cur artifactpath.Path,
+	sha256Hex string,
+) {
+	// The content this upload stored is unreferenced unless the winner shares it.
+	if delErr := storage.SafeDeleteBlob(r.Context(), h.DB, h.BlobStore, sha256Hex); delErr != nil {
+		h.Log.Warnw("failed to clean up "+h.spec.Format+" blob", "sha256", sha256Hex, "error", delErr)
+	}
+
+	winner, err := h.get(r.Context(), repoID, cur)
+	if err != nil {
+		h.Log.Errorw("failed to look up "+h.spec.Format+" artifact", "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return
+	}
+
+	if winner == nil || h.spec.View(winner).SHA256 != sha256Hex {
+		h.rejectImmutable(w, filePath, trash.ErrImmutableRelease)
+		return
+	}
+
+	h.writeStored(w, winner)
 }
 
 func (h *Handler[A, S]) writeStored(w http.ResponseWriter, a *A) {
