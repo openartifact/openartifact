@@ -9,6 +9,7 @@
 package repodispatch
 
 import (
+	"fmt"
 	"time"
 
 	"context"
@@ -116,7 +117,9 @@ func (d *Dispatcher) serveNPMAudit(w http.ResponseWriter, r *http.Request, repo 
 		return
 	}
 
-	d.audit.Serve(w, r, repo, func(member *models.Repository) bool { return d.authorize(r, member, "") })
+	d.audit.Serve(w, r, repo, func(member *models.Repository) (bool, error) {
+		return d.authorize(r, member, "")
+	})
 }
 
 // WithDeployRouters enables the deploy target of groups: writes sent to a group
@@ -223,7 +226,21 @@ func (d *Dispatcher) Middleware(next http.Handler) http.Handler {
 				return
 			}
 
-			if target := d.deployTarget(r, repo); target != nil {
+			target, err := d.deployTarget(r, repo)
+			if err != nil {
+				logw := d.log.Errorw
+				if r.Context().Err() != nil {
+					logw = d.log.Debugw
+				}
+
+				logw("deploy target lookup failed", "group", repo.Name, "error", err)
+				w.Header().Set("Cache-Control", "no-store")
+				http.Error(w, "deploy target unavailable", http.StatusServiceUnavailable)
+
+				return
+			}
+
+			if target != nil {
 				d.serveDeploy(w, r, repo, target, strings.TrimPrefix(tail, "/"))
 				return
 			}
@@ -262,27 +279,26 @@ func (d *Dispatcher) serveHosted(w http.ResponseWriter, r *http.Request, repo *m
 // for a write). It is the repository RBAC authorized the write against: a
 // request that did not pass through RBAC has no deploy target, so a write can
 // never reach a repository nobody authorized it for.
-func (d *Dispatcher) deployTarget(r *http.Request, grp *models.Repository) *models.Repository {
+func (d *Dispatcher) deployTarget(r *http.Request, grp *models.Repository) (*models.Repository, error) {
 	if r.Method == http.MethodGet || r.Method == http.MethodHead || grp.Blocked {
-		return nil
+		return nil, nil //nolint:nilnil // not a deploy
 	}
 
 	name := middleware.GroupDeployFromContext(r.Context(), grp.Name)
 	if name == "" || d.deploy[grp.Format] == nil {
-		return nil
+		return nil, nil //nolint:nilnil // no deploy target
 	}
 
 	target, err := d.db.GetRepositoryByName(r.Context(), name)
 	if err != nil {
-		d.log.Errorw("deploy target lookup failed", "group", grp.Name, "target", name, "error", err)
-		return nil
+		return nil, fmt.Errorf("look up %s: %w", name, err)
 	}
 
 	if target == nil || target.RepoType != repotype.Hosted || target.Format != grp.Format {
-		return nil
+		return nil, nil //nolint:nilnil // not a deploy target any more
 	}
 
-	return target
+	return target, nil
 }
 
 // serveDeploy serves a write sent to grp as if it had been sent to target:
@@ -410,20 +426,20 @@ func (d *Dispatcher) serveDockerMember(w http.ResponseWriter, r *http.Request, m
 }
 
 // authorize reports whether the caller may read relPath of member. Without an
-// authenticated-or-anonymous principal in the context it fails closed.
-func (d *Dispatcher) authorize(r *http.Request, member *models.Repository, relPath string) bool {
+// authenticated-or-anonymous principal in the context it fails closed. An error
+// means the permissions could not be looked up.
+func (d *Dispatcher) authorize(r *http.Request, member *models.Repository, relPath string) (bool, error) {
 	principal := middleware.PrincipalFromContext(r.Context())
 	if principal == nil {
-		return false
+		return false, nil
 	}
 
 	ok, err := d.authz.Evaluate(r.Context(), *principal, member.Name, relPath, "read")
 	if err != nil {
-		d.log.Errorw("group member authorization failed", "member", member.Name, "error", err)
-		return false
+		return false, fmt.Errorf("authorize read of member %s: %w", member.Name, err)
 	}
 
-	return ok
+	return ok, nil
 }
 
 // serveMember serves relPath from one group member.

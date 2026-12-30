@@ -140,6 +140,40 @@ func (p *QuayStore) DeleteQuayRepository(ctx context.Context, q *models.QuayRepo
 	return nil
 }
 
+// dropQuayState deletes what the Quay API created in a repository outside the
+// tables that cascade from it: permission targets, robot accounts and team
+// groups. It runs in the transaction that deletes the repository and reports
+// whether there was anything, in which case project roles may have dropped.
+func dropQuayState(ctx context.Context, tx *sql.Tx, repositoryID string) (bool, error) {
+	var total int64
+
+	for _, query := range []string{
+		`DELETE FROM permission_targets WHERE id IN (
+			SELECT unnest(ARRAY[read_target_id, write_target_id]) FROM quay_repositories WHERE repository_id = $1)`,
+		`DELETE FROM permission_assignments
+			WHERE principal_type = 'user' AND principal_id IN (SELECT user_id FROM quay_robots WHERE repository_id = $1)`,
+		`DELETE FROM permission_assignments
+			WHERE principal_type = 'group' AND principal_id IN (SELECT group_id FROM quay_teams WHERE repository_id = $1)`,
+		`DELETE FROM auth_users
+			WHERE kind = 'service_account' AND id IN (SELECT user_id FROM quay_robots WHERE repository_id = $1)`,
+		`DELETE FROM auth_groups WHERE id IN (SELECT group_id FROM quay_teams WHERE repository_id = $1)`,
+	} {
+		res, err := tx.ExecContext(ctx, query, repositoryID)
+		if err != nil {
+			return false, fmt.Errorf("delete quay state of repository: %w", err)
+		}
+
+		n, err := res.RowsAffected()
+		if err != nil {
+			return false, fmt.Errorf("count quay state of repository: %w", err)
+		}
+
+		total += n
+	}
+
+	return total > 0, nil
+}
+
 // ListQuayTags returns one page of the live tags of a Quay repository by name
 // (page counts from 1) and whether more follow.
 func (p *QuayStore) ListQuayTags(ctx context.Context, repositoryID, image string, page, limit int) ([]*models.QuayTag, bool, error) {

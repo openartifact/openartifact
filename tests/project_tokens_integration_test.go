@@ -55,7 +55,12 @@ func newTokenFixture(t *testing.T) tokenFixture {
 func (f tokenFixture) mint(t *testing.T, createdBy, name string, maxActive int) (string, *models.Token, error) {
 	t.Helper()
 
-	return auth.CreateProjectToken(context.Background(), f.db, database.ProjectTokenSpec{
+	return f.mintContext(context.Background(), createdBy, name, maxActive)
+}
+
+// mintContext is mint bounded by ctx.
+func (f tokenFixture) mintContext(ctx context.Context, createdBy, name string, maxActive int) (string, *models.Token, error) {
+	return auth.CreateProjectToken(ctx, f.db, database.ProjectTokenSpec{
 		ProjectID: f.project.ID, ProjectSlug: f.project.Slug, Name: name, Role: models.ProjectRoleDeveloper,
 		CreatedBy: createdBy, MaxActive: maxActive,
 	})

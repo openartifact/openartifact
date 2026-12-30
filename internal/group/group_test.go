@@ -97,7 +97,7 @@ func member(name, format, repoType string) *models.Repository {
 
 func (f *fixture) backend() Backend {
 	return Backend{
-		Authorize: func(_ *http.Request, m *models.Repository, _ string) bool { return !f.denied[m.Name] },
+		Authorize: func(_ *http.Request, m *models.Repository, _ string) (bool, error) { return !f.denied[m.Name], nil },
 		ServeMember: func(w http.ResponseWriter, _ *http.Request, m *models.Repository, p string) {
 			f.asked = append(f.asked, m.Name)
 

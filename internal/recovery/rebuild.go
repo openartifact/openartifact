@@ -268,7 +268,7 @@ func (r *Rebuilder) scan(ctx context.Context, rep *Report) (*scanResult, error) 
 
 		rep.ObjectsListed += len(ids)
 
-		if next == "" || len(ids) == 0 {
+		if next == "" {
 			break
 		}
 

@@ -296,13 +296,41 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 	return nil
 }
 
+// DeleteRepository removes a repository, everything it contains and the
+// principals and permission targets the Quay-compatible API created in it.
 func (p *RepositoryStore) DeleteRepository(ctx context.Context, id string) error {
 	// Cached auth lookups must not outlive this write.
 	defer p.authCache.invalidate()
 
-	_, err := p.db.ExecContext(ctx, `DELETE FROM repositories WHERE id = $1`, id)
+	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
+		return fmt.Errorf("begin delete repository: %w", err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	// Blocks a Quay object from being created while the existing ones go.
+	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM repositories WHERE id = $1 FOR UPDATE`, id); err != nil {
+		return fmt.Errorf("lock repository: %w", err)
+	}
+
+	dropped, err := dropQuayState(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM repositories WHERE id = $1`, id); err != nil {
 		return fmt.Errorf("failed to delete repository: %w", err)
+	}
+
+	if dropped {
+		if err := revokeExcessProjectTokens(ctx, tx, ""); err != nil {
+			return err
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit delete repository: %w", err)
 	}
 
 	return nil

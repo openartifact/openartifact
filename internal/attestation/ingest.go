@@ -209,10 +209,6 @@ func (s *Service) indexEnvelope(
 
 			rec, carrierErr = s.judgeCarriers(ctx, ev.RepositoryID, subject, digest, rec, trust, seen)
 			readErr = errors.Join(readErr, carrierErr)
-
-			if rec == nil {
-				return readErr
-			}
 		}
 
 		rec.RepositoryID, rec.Image, rec.SubjectDigest = ev.RepositoryID, ev.Image, subject
@@ -238,15 +234,16 @@ type judgement func(*sightings) (*models.OCIAttestation, error)
 
 // judgeCarriers returns rec, the judgement of the pushed manifest, or when that
 // does not verify the first verified one of the other carriers of the envelope.
-// A carrier that cannot be read is reported and passed over. It returns nil when
-// nothing is to be stored: the row's manifest holds signature times that are not
-// recorded yet, cannot be read, and rec would move the row away from it.
+// A carrier that cannot be read is reported and passed over. While the row's
+// manifest holds signature times that are not recorded yet and cannot be read,
+// the verdict is stored without times and without moving the row away from it.
 func (s *Service) judgeCarriers(
 	ctx context.Context, repoID, subject, digest string, rec *models.OCIAttestation, trust *Trust, seen *sightings,
 ) (*models.OCIAttestation, error) {
 	state, pushed := seen.state, rec.ManifestID
 	current := models.OCIAttestationCarrier{ManifestID: state.ManifestID, ManifestDigest: state.ManifestDigest}
 	legacy := state.SignatureSeen == nil
+	unresolved := legacy && seen.lost
 
 	var errs []error
 
@@ -262,16 +259,7 @@ func (s *Service) judgeCarriers(
 		if err != nil {
 			errs = append(errs, err)
 
-			if record {
-				if rec.Verified {
-					return nil, errors.Join(errs...)
-				}
-
-				// The verdict is stored in place, without times.
-				rec.ManifestID, seen.seen = current.ManifestID, nil
-
-				return rec, errors.Join(errs...)
-			}
+			unresolved = unresolved || record
 
 			continue
 		}
@@ -279,6 +267,10 @@ func (s *Service) judgeCarriers(
 		if !rec.Verified && !skip && prev != nil && prev.Verified {
 			prev.ManifestID, rec = c.ManifestID, prev
 		}
+	}
+
+	if unresolved {
+		rec.ManifestID, seen.seen = current.ManifestID, nil
 	}
 
 	return rec, errors.Join(errs...)
@@ -390,6 +382,7 @@ type sightings struct {
 	state *models.OCIAttestationState // nil when the envelope is not indexed
 	now   time.Time
 	seen  map[string]time.Time // keyless signatures recorded by this judgement
+	lost  bool                 // the row's manifest is known to be unreadable
 }
 
 // at is when the signature was first seen, so that re-pushing a manifest or
@@ -719,9 +712,9 @@ func (s *Service) reingestCarriers(ctx context.Context, repoID, image, subject s
 		order []string
 		only  = map[string]map[string]bool{} // manifest digest -> envelope digests
 		sboms = map[string]bool{}            // envelope digests indexed as SBOM
-		// The verified rows and the id of each carrier, by manifest digest.
-		verified = map[string][]*models.OCIAttestation{}
-		ids      = map[string]string{}
+		// The rows and the id of each carrier, by manifest digest.
+		indexed = map[string][]*models.OCIAttestation{}
+		ids     = map[string]string{}
 	)
 
 	for _, r := range rows {
@@ -743,10 +736,7 @@ func (s *Service) reingestCarriers(ctx context.Context, repoID, image, subject s
 		only[state.ManifestDigest][r.AttestationDigest] = true
 		sboms[r.AttestationDigest] = r.Kind == models.AttestationKindSBOM
 		ids[state.ManifestDigest] = state.ManifestID
-
-		if r.Verified {
-			verified[state.ManifestDigest] = append(verified[state.ManifestDigest], r)
-		}
+		indexed[state.ManifestDigest] = append(indexed[state.ManifestDigest], r)
 	}
 
 	for _, digest := range order {
@@ -759,7 +749,7 @@ func (s *Service) reingestCarriers(ctx context.Context, repoID, image, subject s
 		if err != nil {
 			errs = append(errs, err)
 
-			for _, r := range verified[digest] {
+			for _, r := range indexed[digest] {
 				if err := s.judgeWithout(ctx, ids[digest], r); err != nil {
 					errs = append(errs, fmt.Errorf("layer %s: %w", r.AttestationDigest, err))
 				}
@@ -788,18 +778,26 @@ func (s *Service) reingestCarriers(ctx context.Context, repoID, image, subject s
 }
 
 // judgeWithout judges a row again when the manifest it points to cannot be
-// read: only another carrier of the envelope can keep it verified.
+// read: only another carrier of the envelope can make or keep it verified. A row
+// that was not verified keeps its reason when none does.
 func (s *Service) judgeWithout(ctx context.Context, manifestID string, r *models.OCIAttestation) error {
 	trust, err := s.trust(ctx, r.RepositoryID)
 	if err != nil {
 		return err
 	}
 
-	lost := func(*sightings) (*models.OCIAttestation, error) {
-		return &models.OCIAttestation{
+	lost := func(seen *sightings) (*models.OCIAttestation, error) {
+		seen.lost = true
+
+		rec := &models.OCIAttestation{
 			Kind: r.Kind, PredicateType: r.PredicateType,
 			VerifyError: "the manifest that carries the attachment could not be read",
-		}, nil
+		}
+		if !r.Verified && r.VerifyError != "" {
+			rec.SignerIdentity, rec.Issuer, rec.VerifyError = r.SignerIdentity, r.Issuer, r.VerifyError
+		}
+
+		return rec, nil
 	}
 
 	ev := Event{RepositoryID: r.RepositoryID, Image: r.Image}

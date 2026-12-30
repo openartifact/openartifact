@@ -78,7 +78,7 @@ func (f *condaFixture) put(member, path string, status int, body []byte, etag st
 
 func (f *condaFixture) backend() Backend {
 	return Backend{
-		Authorize: func(_ *http.Request, m *models.Repository, _ string) bool { return !f.denied[m.Name] },
+		Authorize: func(_ *http.Request, m *models.Repository, _ string) (bool, error) { return !f.denied[m.Name], nil },
 		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, p string) {
 			f.asked[m.Name] = append(f.asked[m.Name], p)
 

@@ -150,9 +150,10 @@ type Result struct {
 	Replaced []Artifact
 	// Usage is what Copied adds to the destination's quota.
 	Usage Usage
-	// Licenses are the licenses the copied content declares, checked against
-	// the destination's license policies.
-	Licenses []string
+	// Licenses are the licenses the rows of the copied content declare, one
+	// entry per distinct declaration: each is checked on its own against the
+	// destination's license policies.
+	Licenses [][]string
 	// LicenseFiles are the ids of the source package files whose declared
 	// license the copied content is judged on, for a format that keeps no
 	// license in its rows: the engine reads them through its LicenseSource.
