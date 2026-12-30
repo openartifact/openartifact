@@ -184,6 +184,9 @@ type countingReadCloser struct {
 	count int64
 }
 
+// PrefixDiscarded passes on what the wrapped reader says of its opening.
+func (c *countingReadCloser) PrefixDiscarded() bool { return PrefixDiscarded(c.ReadCloser) }
+
 func (c *countingReadCloser) Read(p []byte) (int, error) {
 	n, err := c.ReadCloser.Read(p)
 

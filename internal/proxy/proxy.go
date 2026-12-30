@@ -123,6 +123,9 @@ const staleWarning = `110 - "Response is Stale"`
 // ServiceStore is the part of the database Service needs.
 type ServiceStore interface {
 	quarantine.Checker
+	// QuarantinedManifestDigests lists the manifests that quarantine
+	// records of the repository point at, directly or through a cached manifest.
+	QuarantinedManifestDigests(ctx context.Context, repoID string) ([]quarantine.HeldManifest, error)
 	DeleteProxyCacheEntry(ctx context.Context, repoID string, cacheKey string) error
 	DeleteProxyCacheEntryByID(ctx context.Context, id string) error
 	EnsureBlob(ctx context.Context, sha256 string, mediaType string, size int64) (string, error)
@@ -184,6 +187,12 @@ type Service struct {
 
 	// curation supplies the curation rules of proxy repositories (WithCuration).
 	curation CurationSource
+	// manifestRefs caches what quarantined docker manifests reference.
+	manifestRefs refsCache
+	// heldFailures remembers the quarantined manifests the upstream did not
+	// deliver; heldTimeout is heldFetchTimeout unless a test lowers it.
+	heldFailures refreshMemo
+	heldTimeout  time.Duration
 
 	// dependencies records the dependencies a cached Maven pom declares
 	// (WithDependencyRecorder); nil records none.
@@ -252,6 +261,10 @@ func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore
 		maxMeta:      DefaultMaxMetadata,
 
 		maxCondaIndex: DefaultMaxCondaIndex,
+
+		manifestRefs: refsCache{limit: maxCachedRefDigests},
+		heldFailures: refreshMemo{limit: maxHeldFailures},
+		heldTimeout:  heldFetchTimeout,
 
 		packuments: base.NewGate(maxConcurrentPackuments),
 		sumdb:      newSumDB(os.Getenv("GOSUMDB"), client, log),
@@ -806,6 +819,9 @@ type fetchOpts struct {
 	// carries more of the answer than the classification does (the upstream's
 	// error code and message). A nil return keeps err.
 	refuse func(resp *http.Response, err error) error
+	// release, when set, is recorded with the cached file (see
+	// models.ProxyCacheEntry.Release); its Blob is filled in by store.
+	release *models.ProxyRelease
 	// keepCached leaves the cache entry of the key alone when the upstream
 	// answers 404, for a fetch made before the entry expired.
 	keepCached bool
@@ -1053,6 +1069,13 @@ func (s *Service) store(
 
 		if verr := o.verify(spool); verr != nil {
 			s.log.Warnw("proxy upstream file failed verification, refusing", "repo", repo.Name, "path", key, "error", verr)
+
+			// Nothing to check the file against right now: it is refused, but
+			// an older copy may stand in, unlike for a file that is wrong.
+			if errors.Is(verr, errUpstreamDown) {
+				return nil, errUpstreamDown
+			}
+
 			return nil, errVerify
 		}
 	}
@@ -1076,6 +1099,12 @@ func (s *Service) store(
 		ExpiresAt:    now.Add(ttlFor(repo, key, o.pinnable(resp))),
 		CreatedAt:    now,
 		UpdatedAt:    now,
+	}
+
+	if o.release != nil {
+		release := *o.release
+		release.Blob = sum
+		entry.Release = &release
 	}
 
 	mediaType := contentType

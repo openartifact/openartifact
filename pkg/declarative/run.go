@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 )
 
@@ -344,7 +345,20 @@ func executeItem(ctx context.Context, opts Options, p *Prepared, it *Item) error
 	return nil
 }
 
+// maxMarkersPerRequest is what the server accepts in one marker PUT.
+const maxMarkersPerRequest = 1000
+
 func putMarkers(ctx context.Context, c API, ms []Marker) error {
+	for chunk := range slices.Chunk(ms, maxMarkersPerRequest) {
+		if err := putMarkerChunk(ctx, c, chunk); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func putMarkerChunk(ctx context.Context, c API, ms []Marker) error {
 	items := make([]map[string]string, len(ms))
 
 	for i, m := range ms {

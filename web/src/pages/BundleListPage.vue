@@ -70,8 +70,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </template>
     </ListTable>
 
-    <BundleCreateDrawer :open="create.on.value" :pipelines="pipelines" @close="create.set(false)" @created="onCreated" />
-    <BundlePipelinesDrawer :open="pipelineOpen" :pipelines="pipelines" @close="pipelineOpen = false" @saved="loadPipelines" />
+    <BundleCreateDrawer :open="create.on.value" :pipelines="pipelines" :pipelines-error="pipelinesError" @close="create.set(false)" @created="onCreated" />
+    <BundlePipelinesDrawer :open="pipelineOpen" :pipelines="pipelines" :load-error="pipelinesError" @close="pipelineOpen = false" @saved="loadPipelines" @retry="loadPipelines" />
   </div>
 </template>
 
@@ -102,6 +102,7 @@ const router = useRouter()
 const create = useUrlFlag('new')
 const pipelineOpen = ref(false)
 const pipelines = ref<Pipeline[]>([])
+const pipelinesError = ref('')
 
 const list = useListQuery({
   filters: { state: enumParam(STATES, 'all'), q: strParam() },
@@ -132,7 +133,12 @@ const columns = computed<ListColumn[]>(() => [
 
 // The pipelines feed the create drawer and the pipelines drawer; a bundle can be made without one.
 async function loadPipelines(): Promise<void> {
-  pipelines.value = await listPipelines().catch(() => [] as Pipeline[])
+  try {
+    pipelines.value = await listPipelines()
+    pipelinesError.value = ''
+  } catch (err) {
+    pipelinesError.value = err instanceof Error ? err.message : String(err)
+  }
 }
 onMounted(loadPipelines)
 

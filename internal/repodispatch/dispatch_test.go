@@ -21,6 +21,7 @@ import (
 	"github.com/openartifact/openartifact/internal/format/nix"
 	"github.com/openartifact/openartifact/internal/middleware"
 	"github.com/openartifact/openartifact/internal/proxy"
+	"github.com/openartifact/openartifact/internal/quarantine"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
@@ -40,6 +41,10 @@ type fakeDB struct {
 	repos   map[string]*models.Repository // by name
 	links   map[string][]*models.RepositoryGroupMember
 	entries map[string]*models.ProxyCacheEntry
+}
+
+func (*fakeDB) QuarantinedManifestDigests(context.Context, string) ([]quarantine.HeldManifest, error) {
+	return nil, nil
 }
 
 // IsArtifactQuarantined: nothing is quarantined in these tests.

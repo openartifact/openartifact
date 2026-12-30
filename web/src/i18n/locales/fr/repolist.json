@@ -176,7 +176,6 @@
   "rl.settings.editQuota": "Modifier le quota",
   "rl.settings.hideQuota": "Masquer l'éditeur de quota",
   "rl.settings.danger": "Zone dangereuse",
-  "rl.settings.deleteHint": "Supprimer un dépôt supprime ses paquets. Cette action est irréversible.",
   "rl.settings.delete": "Supprimer le dépôt",
   "rl.federation.off": "La fédération est désactivée : ce dépôt n'est pas partagé avec d'autres instances.",
   "rl.federation.setup": "Configurer la fédération",

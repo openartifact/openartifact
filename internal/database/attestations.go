@@ -43,13 +43,25 @@ func attestationFromRow(r dbsqlc.OciAttestation) *models.OCIAttestation {
 
 // UpsertOCIAttestation records the attachment, or refreshes the row of the same
 // (repository, image, subject, envelope): its verification outcome and the
-// manifest carrying it. An existing row keeps its created_at, the time the
-// envelope was first seen; a zero a.CreatedAt means now. The stored id and
-// created_at are filled back into a.
-func (p *AttestationStore) UpsertOCIAttestation(ctx context.Context, a *models.OCIAttestation) error {
+// manifest carrying it. A verified row whose manifest is not in replaces keeps
+// its outcome against an unverified one. An existing row keeps its created_at,
+// the time the envelope was first seen; a zero a.CreatedAt means now. The stored
+// id and created_at of a written row are filled back into a.
+func (p *AttestationStore) UpsertOCIAttestation(ctx context.Context, a *models.OCIAttestation, replaces []string) error {
 	created := a.CreatedAt
 	if created.IsZero() {
 		created = time.Now()
+	}
+
+	var seen []byte
+
+	if len(a.SignatureSeen) > 0 {
+		raw, err := json.Marshal(a.SignatureSeen)
+		if err != nil {
+			return fmt.Errorf("failed to encode signature times: %w", err)
+		}
+
+		seen = raw
 	}
 
 	row, err := p.q.UpsertOCIAttestation(ctx, dbsqlc.UpsertOCIAttestationParams{
@@ -66,7 +78,13 @@ func (p *AttestationStore) UpsertOCIAttestation(ctx context.Context, a *models.O
 		VerifyError:       a.VerifyError,
 		PayloadBlob:       a.PayloadBlob,
 		CreatedAt:         created,
+		SignatureSeen:     seen,
+		Replaces:          replaces,
 	})
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil
+	}
+
 	if err != nil {
 		return fmt.Errorf("failed to upsert attestation: %w", err)
 	}
@@ -76,23 +94,33 @@ func (p *AttestationStore) UpsertOCIAttestation(ctx context.Context, a *models.O
 	return nil
 }
 
-// GetOCIAttestationFirstSeen returns when the envelope was first indexed for the
-// subject of the image; false when it never was.
-func (p *AttestationStore) GetOCIAttestationFirstSeen(
+// GetOCIAttestationState returns what is stored about the envelope of the
+// subject of the image; nil when it is not indexed.
+func (p *AttestationStore) GetOCIAttestationState(
 	ctx context.Context, repoID, image, subject, attestationDigest string,
-) (time.Time, bool, error) {
-	t, err := p.q.GetOCIAttestationFirstSeen(ctx, dbsqlc.GetOCIAttestationFirstSeenParams{
+) (*models.OCIAttestationState, error) {
+	row, err := p.q.GetOCIAttestationState(ctx, dbsqlc.GetOCIAttestationStateParams{
 		RepositoryID: repoID, Image: image, SubjectDigest: subject, AttestationDigest: attestationDigest,
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		return time.Time{}, false, nil
+		return nil, nil //nolint:nilnil // not indexed
 	}
 
 	if err != nil {
-		return time.Time{}, false, fmt.Errorf("failed to get attestation first seen time: %w", err)
+		return nil, fmt.Errorf("failed to get attestation state: %w", err)
 	}
 
-	return t, true, nil
+	st := &models.OCIAttestationState{
+		CreatedAt: row.CreatedAt, ManifestID: row.ManifestID, ManifestDigest: row.ManifestDigest, Trashed: row.Trashed,
+	}
+
+	if row.SignatureSeen != nil {
+		if err := json.Unmarshal(row.SignatureSeen, &st.SignatureSeen); err != nil {
+			return nil, fmt.Errorf("failed to decode signature times: %w", err)
+		}
+	}
+
+	return st, nil
 }
 
 // ListOCIAttestations lists the attachments of a subject digest carried by

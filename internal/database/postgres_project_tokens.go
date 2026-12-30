@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -217,9 +218,21 @@ func revokeProjectTokensOf(ctx context.Context, tx *sql.Tx, creatorID, projectID
 // runs in the caller's transaction after any change that can lower a user's
 // project role: demotion, group detachment, group membership removal. An empty
 // projectID checks every project.
+//
+// The advisory lock serialises the check: of two concurrent changes that each
+// leave the other's grant in place, the second one sees the first committed.
 func revokeExcessProjectTokens(ctx context.Context, tx *sql.Tx, projectID string) error {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('openartifact.project-token-revocation'))`); err != nil {
+		return fmt.Errorf("lock project token revocation: %w", err)
+	}
+
+	admins, err := globalAdminIDs(ctx, tx)
+	if err != nil {
+		return err
+	}
+
 	// Role ranks mirror models.ProjectRoleRank (viewer 1 .. owner 4).
-	_, err := tx.ExecContext(ctx,
+	_, err = tx.ExecContext(ctx,
 		`WITH held AS (
 			SELECT p.id AS project_id, p.owner_id AS user_id, 4 AS r
 			FROM projects p WHERE p.owner_id IS NOT NULL
@@ -232,24 +245,9 @@ func revokeExcessProjectTokens(ctx context.Context, tx *sql.Tx, projectID string
 			       CASE pg.role WHEN 'viewer' THEN 1 WHEN 'developer' THEN 2 WHEN 'maintainer' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END
 			FROM project_groups pg JOIN auth_user_groups ug ON ug.group_id = pg.group_id
 			UNION ALL
-			-- A global admin (a permission target granting "manage" on every
-			-- repository and path, held directly or through a group) is an
-			-- implicit owner of every project.
-			SELECT p.id, a.user_id, 4
-			FROM projects p
-			CROSS JOIN (
-				SELECT pa.principal_id AS user_id
-				FROM permission_assignments pa JOIN permission_targets pt ON pt.id = pa.permission_target_id
-				WHERE pa.principal_type = 'user' AND 'manage' = ANY(pt.actions)
-				  AND pt.repository_filter IN ('.*', '*') AND pt.path_pattern IN ('.*', '*')
-				UNION
-				SELECT ug.user_id
-				FROM permission_assignments pa
-				JOIN permission_targets pt ON pt.id = pa.permission_target_id
-				JOIN auth_user_groups ug ON ug.group_id = pa.principal_id
-				WHERE pa.principal_type = 'group' AND 'manage' = ANY(pt.actions)
-				  AND pt.repository_filter IN ('.*', '*') AND pt.path_pattern IN ('.*', '*')
-			) a
+			-- Global admins are implicit owners of every project.
+			SELECT p.id, a.user_id::uuid, 4
+			FROM projects p CROSS JOIN unnest($2::text[]) AS a(user_id)
 		), revoked AS (
 			UPDATE auth_tokens t SET revoked_at = now()
 			WHERE t.project_id IS NOT NULL AND t.revoked_at IS NULL AND t.created_by IS NOT NULL
@@ -258,10 +256,55 @@ func revokeExcessProjectTokens(ctx context.Context, tx *sql.Tx, projectID string
 			      > COALESCE((SELECT max(h.r) FROM held h WHERE h.project_id = t.project_id AND h.user_id = t.created_by), 0)
 			RETURNING user_id)
 		UPDATE auth_users SET disabled = true WHERE id IN (SELECT user_id FROM revoked) AND kind = 'service'`,
-		projectID)
+		projectID, admins)
 	if err != nil {
 		return fmt.Errorf("revoke project tokens above creator role: %w", err)
 	}
 
 	return nil
+}
+
+// globalAdminIDs returns the users who hold, directly or through a group, a
+// target that makes them global admins. The patterns are judged in Go, like the
+// permission evaluator judges them; SQL cannot.
+func globalAdminIDs(ctx context.Context, tx *sql.Tx) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `
+		SELECT a.user_id::text, pt.repository_filter, pt.path_pattern, array_to_string(pt.actions, ',')
+		FROM (
+			SELECT principal_id AS user_id, permission_target_id FROM permission_assignments WHERE principal_type = 'user'
+			UNION
+			SELECT ug.user_id, pa.permission_target_id
+			FROM permission_assignments pa JOIN auth_user_groups ug ON ug.group_id = pa.principal_id
+			WHERE pa.principal_type = 'group'
+		) a
+		JOIN permission_targets pt ON pt.id = a.permission_target_id
+		WHERE 'manage' = ANY(pt.actions)`)
+	if err != nil {
+		return nil, fmt.Errorf("list global admins: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	admins := []string{}
+
+	for rows.Next() {
+		var (
+			id, actions string
+			target      models.PermissionTarget
+		)
+
+		if err := rows.Scan(&id, &target.RepositoryFilter, &target.PathPattern, &actions); err != nil {
+			return nil, fmt.Errorf("scan global admin: %w", err)
+		}
+
+		target.Actions = strings.Split(actions, ",")
+		if target.GrantsGlobalAdmin() {
+			admins = append(admins, id)
+		}
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list global admins: %w", err)
+	}
+
+	return admins, nil
 }

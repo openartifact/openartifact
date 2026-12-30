@@ -559,7 +559,9 @@ type repoAPI struct {
 	UpstreamUsername         string   `json:"upstream_username"`
 	UpstreamProxyMode        string   `json:"upstream_proxy_mode"`
 	UpstreamProxyURL         string   `json:"upstream_proxy_url"`
+	UpstreamPasswordSet      bool     `json:"upstream_password_set"`
 	UpstreamProxyUsername    string   `json:"upstream_proxy_username"`
+	UpstreamProxyPasswordSet bool     `json:"upstream_proxy_password_set"`
 	CacheTTLSeconds          *int     `json:"cache_ttl_seconds"`
 	NegativeCacheTTLSeconds  *int     `json:"negative_cache_ttl_seconds"`
 	MaxStaleSeconds          *int     `json:"max_stale_seconds"`
@@ -671,6 +673,19 @@ func (r *repoAPI) spec() map[string]any {
 	}
 
 	return s
+}
+
+// secrets says which write-only passwords the server holds for a proxy. A value
+// that is set cannot be compared with the manifest's.
+func (r *repoAPI) secrets() map[string]bool {
+	if r.RepoType != repoTypeProxy {
+		return map[string]bool{}
+	}
+
+	return map[string]bool{
+		"upstream_password":       r.UpstreamPasswordSet,
+		"upstream_proxy_password": r.UpstreamProxyPasswordSet,
+	}
 }
 
 // repoList pages through GET /api/v1/repositories.
@@ -930,7 +945,7 @@ func repoLive(ctx context.Context, c API, r *repoAPI) (*Live, error) {
 		spec[repoFieldCuration] = ruleElems
 	}
 
-	return &Live{Kind: KindRepository, Key: r.Name, ID: r.ID, Spec: spec, Secrets: map[string]bool{}}, nil
+	return &Live{Kind: KindRepository, Key: r.Name, ID: r.ID, Spec: spec, Secrets: r.secrets()}, nil
 }
 
 // Create posts the repository and then reconciles its quota, cleanup

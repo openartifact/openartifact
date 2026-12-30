@@ -67,6 +67,25 @@ WHERE v.id = ANY(sqlc.arg(ids)::uuid[])
 ORDER BY v.id
 FOR UPDATE OF v;
 
+-- The same locks for a writer that starts from file ids: taken before the file
+-- rows are changed, so it cannot deadlock with an upload, which locks the
+-- package first too.
+-- name: LockPackagesOfFiles :exec
+SELECT p.id FROM packages p
+WHERE p.id IN (SELECT v.package_id FROM package_files f JOIN package_versions v ON v.id = f.version_id
+               WHERE f.id = ANY(sqlc.arg(file_ids)::uuid[]))
+ORDER BY p.id
+FOR UPDATE OF p;
+
+-- name: LockVersionsOfFiles :exec
+SELECT v.id FROM package_versions v
+WHERE v.id IN (SELECT f.version_id FROM package_files f WHERE f.id = ANY(sqlc.arg(file_ids)::uuid[]))
+ORDER BY v.id
+FOR UPDATE OF v;
+
+-- name: LockPackage :exec
+SELECT id FROM packages WHERE id = $1 FOR UPDATE;
+
 -- name: PruneEmptyVersions :many
 DELETE FROM package_versions v
 WHERE v.id = ANY(sqlc.arg(ids)::uuid[])

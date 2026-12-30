@@ -169,7 +169,7 @@ func TestImportResumesFromStateFile(t *testing.T) {
 	}
 
 	raw, err := os.ReadFile(state)
-	if err != nil || strings.Count(string(raw), "\n") != 2 {
+	if err != nil || strings.Count(string(raw), `"key":`) != 2 {
 		t.Fatalf("state file = %q, %v", raw, err)
 	}
 }

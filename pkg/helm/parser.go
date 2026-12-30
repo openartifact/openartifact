@@ -13,10 +13,9 @@ import (
 	"path"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/openartifact/openartifact/internal/limitio"
 	"github.com/openartifact/openartifact/internal/pathseg"
+	"github.com/openartifact/openartifact/internal/safeyaml"
 )
 
 const maxChartYAMLSize = 1 << 20 // 1 MiB
@@ -83,7 +82,7 @@ func ParseChart(r io.Reader) (map[string]any, error) {
 			}
 
 			metadata = &ChartMetadata{}
-			if err := yaml.Unmarshal(data, metadata); err != nil {
+			if err := safeyaml.Unmarshal(data, metadata); err != nil {
 				return nil, fmt.Errorf("failed to parse Chart.yaml: %w", err)
 			}
 

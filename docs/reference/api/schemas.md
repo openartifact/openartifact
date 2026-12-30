@@ -2122,6 +2122,7 @@ Counts only; no finding ids, titles or other details.
 | `skip_metadata_only_findings` | boolean | no | Proxy repositories only (400 validation_failed otherwise when true). When true, a package version whose cache holds only metadata files (a Maven version with a .pom and no other file) gets no vulnerability finding; an existing finding of such a version is closed. Changing it re-matches the findings of the repository's ecosystem. |
 | `stats` | [RepositoryStats](#repositorystats) | no | - |
 | `trash_retention_days` | integer | no | Days a deleted item (or the repository itself) stays restorable in the trash before the retention purge removes it. null = the server default (TRASH_RETENTION_DAYS); 0 = no trash, deletes are immediate and permanent. Nullable. Minimum: 0. Maximum: 36500. |
+| `trash_retention_effective_days` | integer | no | Retention a delete applies: trash_retention_days, or else the server default. 0 = no trash, deletes are permanent. Minimum: 0. |
 | `updated_at` | string (date-time) | no | Last update timestamp |
 | `upstream_password_set` | boolean | no | Proxy repos: true when an upstream password is stored. The password is write-only (`upstream_password` on create and update) and is never returned. |
 | `upstream_proxy_mode` | string | no | Proxy repos: how upstream requests reach the network (see `upstream_proxy_mode` on create). One of: `inherit`, `direct`, `proxy`, `custom`. |

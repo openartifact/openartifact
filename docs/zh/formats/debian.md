@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: bc81a2d49baff85566c66d3d97e5df11f5893c41fb07b9cedbd5d661ff846905 -->
+<!-- English source sha256: cdd2d693a6648b44f19db729537d361629ed7586f8440a71dc5e5a7c7dfe706b -->
 
 # Debian (APT)
 
@@ -76,7 +76,7 @@ curl -u <USERNAME>:<TOKEN> -F file=@my-package_1.0_amd64.deb -F distribution=sta
 | `dists/<dist>/<comp>/binary-<arch>/Packages`、`.gz` | 每个组件和架构各一份;不构建 `.xz`,apt 使用 gzip 索引 |
 | `pool/<comp>/<prefix>/<package>/<file>.deb` | 软件包下载 |
 
-- 后台 worker 在上传或删除后 500 ms 重新生成索引。在它运行之前,`Release` 和 `Packages*` 直接从数据库提供。
+- 后台 worker 在上传或删除后 500 ms 重新生成索引。在它运行之前,`Release` 和 `Packages*` 直接从数据库提供。仓库没有的发行版,其 `Release` 返回 `404`。
 - 架构为 `all` 的软件包会列在每个真实架构的索引中,也会列在 `binary-all` 中,`Release` 把后者列为架构 `all`。所用架构没有自己软件包的主机从那里读取它们。
 - 软件包文件按文件名查找,遵守隔离规则,并带 `Content-Disposition` 提供。
 

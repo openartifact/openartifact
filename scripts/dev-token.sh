@@ -77,7 +77,7 @@ api() {
 
 errmsg() { jq -r '.code // .error // .message // "unexpected response"' "$body" 2>/dev/null || echo "unexpected response"; }
 
-status="$(jq -n --arg u "$user" --arg p "$OA_PASS" '{username:$u,password:$p}' | api POST /api/v1/auth/login)"
+status="$(jq -n --arg u "$user" '{username:$u,password:$ENV.OA_PASS}' | api POST /api/v1/auth/login)"
 [ "$status" = 200 ] || die "login failed (HTTP $status: $(errmsg))"
 
 csrf() { awk '$6=="oa_csrf"{print $7}' "$jar"; }
@@ -92,7 +92,7 @@ if [ "$status" = 403 ] && [ "$(jq -r '.error // .code // empty' "$body")" = pass
 	[ "$change_pass" = 1 ] || die "password change required: rerun with --change-password and OA_NEW_PASS"
 	[ -n "${OA_NEW_PASS:-}" ] || die "--change-password needs OA_NEW_PASS"
 	export OA_NEW_PASS
-	status="$(jq -n --arg c "$OA_PASS" --arg n "$OA_NEW_PASS" '{current_password:$c,new_password:$n}' |
+	status="$(jq -n '{current_password:$ENV.OA_PASS,new_password:$ENV.OA_NEW_PASS}' |
 		api POST /api/v1/auth/change-password -H "X-CSRF-Token: $(csrf)")"
 	[ "$status" = 204 ] || die "password change failed (HTTP $status: $(errmsg))"
 	status="$(mint)"

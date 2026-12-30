@@ -69,6 +69,33 @@ describe('useListQuery (page paging)', () => {
     expect(last().req).toMatchObject({ page: 1, filters: { severity: 'low' } })
   })
 
+  it('goes to the last page when the page is past it', async () => {
+    const list = await setup('/?severity=high&page=4')
+    calls[0].resolve({ rows: [], total: 3 })
+    await flushPromises()
+    expect(router.currentRoute.value.query).toEqual({ severity: 'high', page: '2' })
+    expect(calls).toHaveLength(2)
+    expect(last().req.page).toBe(2)
+    expect(list.loading.value).toBe(true)
+    last().resolve({ rows: [{ id: 'c' }], total: 3 })
+    await flushPromises()
+    expect(list.rows.value).toEqual([{ id: 'c' }])
+    expect(list.loading.value).toBe(false)
+  })
+
+  it('stays on an empty page when nothing matches or the total does not explain it', async () => {
+    const list = await setup('/?page=2')
+    calls[0].resolve({ rows: [], total: 0 })
+    await flushPromises()
+    expect(calls).toHaveLength(1)
+    void list.reload()
+    last().resolve({ rows: [], total: 4 })
+    await flushPromises()
+    expect(calls).toHaveLength(2)
+    expect(list.page.value).toBe(2)
+    expect(list.loading.value).toBe(false)
+  })
+
   it('debounces text: the draft is live, the URL and the fetch follow once', async () => {
     const list = await setup('/')
     calls[0].resolve({ rows: [], total: 0 })
