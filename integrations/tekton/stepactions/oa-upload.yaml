@@ -79,11 +79,14 @@ spec:
       echo '{"uploaded":[]}' | tee "$OA_RESULT"
       exit 0
     fi
-    flags=""
-    [ -z "$OA_TARGET" ] || flags="$flags --target-path $OA_TARGET"
-    [ -z "$OA_VERSION" ] || flags="$flags --version $OA_VERSION"
-    [ -z "$OA_BUILD_NAME" ] || flags="$flags --build-name $OA_BUILD_NAME"
-    [ -z "$OA_BUILD_NUMBER" ] || flags="$flags --build-number $OA_BUILD_NUMBER"
-    [ -z "$OA_VCS" ] || flags="$flags --vcs-revision $OA_VCS"
-    # shellcheck disable=SC2086
-    oa --format json upload $flags "$OA_REPO" "$@" | tee "$OA_RESULT"
+    set -- "$OA_REPO" "$@"
+    [ -z "$OA_TARGET" ] || set -- --target-path "$OA_TARGET" "$@"
+    [ -z "$OA_VERSION" ] || set -- --version "$OA_VERSION" "$@"
+    [ -z "$OA_BUILD_NAME" ] || set -- --build-name "$OA_BUILD_NAME" "$@"
+    [ -z "$OA_BUILD_NUMBER" ] || set -- --build-number "$OA_BUILD_NUMBER" "$@"
+    [ -z "$OA_VCS" ] || set -- --vcs-revision "$OA_VCS" "$@"
+    # No pipe to tee: sh would take its exit code and hide a failed upload.
+    rc=0
+    oa --format json upload "$@" > "$OA_RESULT" || rc=$?
+    cat "$OA_RESULT"
+    exit "$rc"

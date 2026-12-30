@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: d77dca221a2b0b632d5695c5265421cdcec5ceefe38fe9f711eb44e2c5242fc1 -->
+<!-- English source sha256: db017ddb2fa60b47ae0f6ebfdcf0f1eca2558f83a0579f15c30331d159763723 -->
 
 # npm
 
@@ -75,7 +75,7 @@ npm config set @myscope:registry HOST/repos/REPO/
 - `npm unpublish pkg` 删除所有版本和软件包。
 - 如果 npm 撤回发布期间有人发布版本或移动 dist-tag,请求会以 `409` 被拒绝,不会删除任何内容:再次运行该命令即可。完整版 packument 为此带有 `_rev`,npm 会把它发回。
 - 超过 72 小时的版本无法撤回发布:`403 cannot unpublish after 72h, use npm deprecate instead`。在托管仓库上开启 `allow_full_unpublish` 后,可以撤回任意时间的版本:在仓库“设置”标签页的“策略”行中开启,或使用 `oa repo update <name> --allow-full-unpublish`,或使用 `PATCH /api/v1/repository/{name}`。仅有发布权限还不够:撤回发布仍然需要 `delete`。开启[不可变发布](../operations/trash.md#不可变发布)时,删除正式版本仍返回 `409`。
-- `npm deprecate` 可用。不带 `_attachments`、只携带已有版本的 `PUT` 仅更新它们的 `deprecated` 字段。空消息会移除弃用标记。
+- `npm deprecate` 可用。不带 `_attachments`、只携带已有版本的 `PUT` 仅更新它们的 `deprecated` 字段,其中携带的 `dist-tags` 会被忽略。空消息会移除弃用标记。
 
 ### Dist-tags
 
