@@ -49,6 +49,9 @@ type ticket struct {
 	repoID  string
 	kind    ticketKind
 	a, b, c string
+	// blob, when set, is the only stored archive the ticket is good for: a
+	// version published again under the same coordinates is refused.
+	blob    string
 	expires time.Time
 }
 
@@ -76,9 +79,12 @@ func signTicket(key, payload []byte) []byte {
 
 // encodeTicket renders t as "<payload>.<signature>", both base64url.
 func encodeTicket(key []byte, t ticket) string {
-	payload := []byte(strings.Join([]string{
-		ticketVersion, t.repoID, string(t.kind), t.a, t.b, t.c, strconv.FormatInt(t.expires.Unix(), 10),
-	}, "|"))
+	fields := []string{ticketVersion, t.repoID, string(t.kind), t.a, t.b, t.c, strconv.FormatInt(t.expires.Unix(), 10)}
+	if t.blob != "" {
+		fields = append(fields, t.blob)
+	}
+
+	payload := []byte(strings.Join(fields, "|"))
 
 	enc := base64.RawURLEncoding
 
@@ -111,7 +117,7 @@ func decodeTicket(key []byte, s string, now time.Time) (ticket, error) {
 	}
 
 	fields := strings.Split(string(payload), "|")
-	if len(fields) != 7 || fields[0] != ticketVersion {
+	if (len(fields) != 7 && len(fields) != 8) || fields[0] != ticketVersion {
 		return ticket{}, errBadTicket
 	}
 
@@ -123,6 +129,10 @@ func decodeTicket(key []byte, s string, now time.Time) (ticket, error) {
 	t := ticket{
 		repoID: fields[1], kind: ticketKind(fields[2]), a: fields[3], b: fields[4], c: fields[5], expires: time.Unix(exp, 0),
 	}
+	if len(fields) == 8 {
+		t.blob = fields[7]
+	}
+
 	if !now.Before(t.expires) || !t.valid() {
 		return ticket{}, errBadTicket
 	}

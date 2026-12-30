@@ -6,7 +6,6 @@ package pub
 
 import (
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 
@@ -188,14 +187,7 @@ func (h *HTTPHandler) handleArchive(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// param returns the unescaped URL parameter: the router hands out the raw path.
+// param returns the unescaped URL parameter.
 func param(r *http.Request, key string) string {
-	raw := urlparams.Vars(r)[key]
-
-	v, err := url.PathUnescape(raw)
-	if err != nil {
-		return raw
-	}
-
-	return v
+	return urlparams.Decoded(r)[key]
 }

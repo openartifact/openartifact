@@ -220,7 +220,9 @@ func (f *ciFetcher) get(ctx context.Context, url string) ([]byte, error) {
 // discoverCIIssuer reads the issuer's discovery document and returns a verifier
 // over its key set (fetched lazily, see ciKeySet).
 func discoverCIIssuer(ctx context.Context, f *ciFetcher, issuer string, now func() time.Time) (*gooidc.IDTokenVerifier, error) {
-	ctx, cancel := context.WithTimeout(ctx, ciFetchTimeout)
+	// The outcome is shared by every caller of the issuer, so the request that
+	// happens to trigger the fetch must not be able to cancel it.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ciFetchTimeout)
 	defer cancel()
 
 	body, err := f.get(ctx, strings.TrimSuffix(issuer, "/")+"/.well-known/openid-configuration")
@@ -344,9 +346,13 @@ type ciKeySet struct {
 	fetcher *ciFetcher
 	now     func() time.Time
 
-	mu        sync.Mutex
-	keys      []jose.JSONWebKey
+	// fetch serialises the downloads and guards fetchedAt; mu guards keys and
+	// is never held across one, so held key ids are served while it runs.
+	fetch     sync.Mutex
 	fetchedAt time.Time
+
+	mu   sync.Mutex
+	keys []jose.JSONWebKey
 }
 
 // VerifySignature implements gooidc.KeySet.
@@ -379,10 +385,15 @@ func (k *ciKeySet) VerifySignature(ctx context.Context, raw string) ([]byte, err
 // that names none), fetching the key set when the id is not held and the last
 // fetch is old enough.
 func (k *ciKeySet) keysFor(ctx context.Context, kid string) []jose.JSONWebKey {
-	k.mu.Lock()
-	defer k.mu.Unlock()
+	if keys := k.held(kid); len(keys) > 0 || k.fetcher == nil {
+		return keys
+	}
 
-	if keys := matchingKeys(k.keys, kid); len(keys) > 0 || k.fetcher == nil {
+	k.fetch.Lock()
+	defer k.fetch.Unlock()
+
+	// Another request may have fetched the key while this one waited.
+	if keys := k.held(kid); len(keys) > 0 {
 		return keys
 	}
 
@@ -390,9 +401,19 @@ func (k *ciKeySet) keysFor(ctx context.Context, kid string) []jose.JSONWebKey {
 		k.fetchedAt = at
 
 		if keys, err := k.fetcher.jwks(ctx, k.url); err == nil {
+			k.mu.Lock()
 			k.keys = keys
+			k.mu.Unlock()
 		}
 	}
+
+	return k.held(kid)
+}
+
+// held returns the matching keys already fetched.
+func (k *ciKeySet) held(kid string) []jose.JSONWebKey {
+	k.mu.Lock()
+	defer k.mu.Unlock()
 
 	return matchingKeys(k.keys, kid)
 }
@@ -413,7 +434,8 @@ func matchingKeys(keys []jose.JSONWebKey, kid string) []jose.JSONWebKey {
 
 // jwks downloads a key set, skipping the keys it cannot use.
 func (f *ciFetcher) jwks(ctx context.Context, url string) ([]jose.JSONWebKey, error) {
-	ctx, cancel := context.WithTimeout(ctx, ciFetchTimeout)
+	// As for discovery: a cancelled request must not fail the shared fetch.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), ciFetchTimeout)
 	defer cancel()
 
 	body, err := f.get(ctx, url)

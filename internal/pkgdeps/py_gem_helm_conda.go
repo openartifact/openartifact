@@ -10,9 +10,9 @@ import (
 	"regexp"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/openartifact/openartifact/internal/ai/manifest"
+	"github.com/openartifact/openartifact/internal/headerfold"
+	"github.com/openartifact/openartifact/internal/safeyaml"
 )
 
 var (
@@ -61,34 +61,13 @@ func parsePyPI(parts []manifest.Part) Result {
 // headerValues returns the values of an RFC 822 style header, joining folded
 // continuation lines and stopping at the end of the header block.
 func headerValues(text, key string) []string {
-	var (
-		out []string
-		cur *string
-	)
+	var out []string
 
-	prefix := strings.ToLower(key) + ":"
-
-	for line := range strings.SplitSeq(text, "\n") {
-		line = strings.TrimRight(line, "\r")
-		if line == "" {
-			break
+	headerfold.Each(text, " ", func(name, value string) {
+		if strings.EqualFold(name, key) {
+			out = append(out, value)
 		}
-
-		if line[0] == ' ' || line[0] == '\t' {
-			if cur != nil {
-				*cur += " " + strings.TrimSpace(line)
-			}
-
-			continue
-		}
-
-		cur = nil
-
-		if strings.HasPrefix(strings.ToLower(line), prefix) {
-			out = append(out, strings.TrimSpace(line[len(prefix):]))
-			cur = &out[len(out)-1]
-		}
-	}
+	})
 
 	return out
 }
@@ -112,7 +91,7 @@ func parseGem(parts []manifest.Part) (Result, error) {
 			} `yaml:"dependencies"`
 		}
 
-		if err := yaml.Unmarshal([]byte(p.Body), &doc); err != nil {
+		if err := safeyaml.Unmarshal([]byte(p.Body), &doc); err != nil {
 			return Result{}, fmt.Errorf("gemspec: %w", err)
 		}
 
@@ -186,7 +165,7 @@ func parseHelm(parts []manifest.Part) (Result, error) {
 		}
 
 		var doc helmDeps
-		if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
+		if err := safeyaml.Unmarshal([]byte(body), &doc); err != nil {
 			return Result{}, fmt.Errorf("%s: %w", label, err)
 		}
 
@@ -198,7 +177,7 @@ func parseHelm(parts []manifest.Part) (Result, error) {
 
 	if body, ok := part(parts, "Chart.lock"); ok {
 		var doc helmDeps
-		if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
+		if err := safeyaml.Unmarshal([]byte(body), &doc); err != nil {
 			return Result{}, fmt.Errorf("Chart.lock: %w", err) //nolint:staticcheck // file name
 		}
 

@@ -203,23 +203,22 @@ func (s *Service) fetchList(
 		return nil, nil, nil, false
 	}
 
-	if err := s.packuments.Acquire(r.Context()); err != nil {
-		return nil, nil, nil, false // client went away; nothing to write
-	}
-
-	release := sync.OnceFunc(s.packuments.Release)
-
+	// The body is read under the slot of the upstream request alone: a slow
+	// upstream must not hold a slot of the documents in memory, which every proxy
+	// repository shares.
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxListBody+1))
 	if err != nil || len(body) > maxListBody {
-		release()
-
 		s.log.Warnw("docker proxy upstream listing unreadable", "repo", repo.Name, "error", errors.Join(err, errListTooLarge))
 		ocipath.WriteError(w, http.StatusBadGateway, "UNAVAILABLE", "upstream registry error")
 
 		return nil, nil, nil, false
 	}
 
-	return resp.Header, body, release, true
+	if err := s.packuments.Acquire(r.Context()); err != nil {
+		return nil, nil, nil, false // client went away; nothing to write
+	}
+
+	return resp.Header, body, sync.OnceFunc(s.packuments.Release), true
 }
 
 func (s *Service) writeListError(w http.ResponseWriter, err error) {

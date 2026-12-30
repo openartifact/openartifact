@@ -57,14 +57,15 @@ func (p *SBTStore) CreateSBTArtifact(ctx context.Context, artifact *models.SBTAr
 	}
 
 	written, err := p.upsertPackageFile(ctx, &PackageWrite{
-		RepoID:     artifact.RepositoryID,
-		Format:     "sbt",
-		Name:       sbtPackageName(artifact.GroupID, artifact.ArtifactID),
-		NameKey:    sbtPackageName(artifact.GroupID, artifact.ArtifactID),
-		PkgAttrs:   map[string]any{"group_id": artifact.GroupID, "artifact_id": artifact.ArtifactID},
-		Version:    artifact.Version,
-		VersionKey: artifact.Version,
-		CreatedAt:  artifact.CreatedAt,
+		KeepExisting: artifact.KeepExisting,
+		RepoID:       artifact.RepositoryID,
+		Format:       "sbt",
+		Name:         sbtPackageName(artifact.GroupID, artifact.ArtifactID),
+		NameKey:      sbtPackageName(artifact.GroupID, artifact.ArtifactID),
+		PkgAttrs:     map[string]any{"group_id": artifact.GroupID, "artifact_id": artifact.ArtifactID},
+		Version:      artifact.Version,
+		VersionKey:   artifact.Version,
+		CreatedAt:    artifact.CreatedAt,
 		Files: []FileWrite{{
 			Path:     sbtPath(artifact.GroupID, artifact.ArtifactID, artifact.Version, artifact.Filename),
 			Filename: artifact.Filename,

@@ -84,7 +84,7 @@ func orphanDependentsSQL() string {
 
 	return fmt.Sprintf(`
 		SELECT t.id::text, CASE WHEN t.image = '' THEN r.name ELSE r.name || '/' || t.image END,
-		       t.name, ''::text, %[1]s, 0
+		       t.name, ''::text, %[1]s, 0, t.updated_at::text
 		FROM docker_tags t JOIN repositories r ON r.id = t.repository_id
 		WHERE t.repository_id = $1 AND t.deleted_at IS NULL AND %[2]s
 		  AND (

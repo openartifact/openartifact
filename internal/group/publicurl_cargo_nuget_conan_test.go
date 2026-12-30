@@ -31,7 +31,7 @@ func withINM(mutate func(*http.Request), etag string) func(*http.Request) {
 // the group hands its members a clone of the client's request, context included.
 func originBackend(explicit string, doc func(origin string, m *models.Repository, path string) (string, bool)) Backend {
 	return Backend{
-		Authorize: func(*http.Request, *models.Repository, string) bool { return true },
+		Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
 		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, p string) {
 			body, ok := doc(publicurl.FromContext(r.Context(), explicit), m, p)
 			if !ok {

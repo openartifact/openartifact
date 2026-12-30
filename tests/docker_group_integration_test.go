@@ -87,7 +87,7 @@ func (f *dockerGroupFixture) get(path string) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 
 	f.h.ServeOCI(w, r, f.grp, ocipath.Parse("dgroup/"+path), path, group.Backend{
-		Authorize: func(*http.Request, *models.Repository, string) bool { return true },
+		Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
 		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, relPath string) {
 			if m.RepoType == "proxy" {
 				proxyMember(w, relPath)

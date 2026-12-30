@@ -20,6 +20,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -97,13 +98,16 @@ type cvss struct {
 	Vector *string `json:"vectorString"` //nolint:tagliatelle // npm's field name
 }
 
-var errNoData = errors.New("no advisory data")
+var (
+	errNoData = errors.New("no advisory data")
+	errAccess = errors.New("member authorization unavailable")
+)
 
 // Serve answers the request on the npm repository repo, which the caller may
 // read. readable reports whether the caller may read a member of the group
 // repo; a member it may not read takes no part, exactly like one that does not
-// exist.
-func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, repo *models.Repository, readable func(*models.Repository) bool) {
+// exist. When readable cannot tell, the request is refused with 503.
+func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, repo *models.Repository, readable func(*models.Repository) (bool, error)) {
 	if repo.Blocked {
 		fail(w, http.StatusForbidden, "repository is blocked")
 		return
@@ -118,6 +122,15 @@ func (h *Handler) Serve(w http.ResponseWriter, r *http.Request, repo *models.Rep
 	answer, err := h.answer(r.Context(), repo, packages, readable)
 
 	switch {
+	case errors.Is(err, errAccess):
+		logw := h.log.Errorw
+		if r.Context().Err() != nil {
+			logw = h.log.Debugw
+		}
+
+		logw("npm audit failed", "repo", repo.Name, "error", err)
+		w.Header().Set("Cache-Control", "no-store")
+		fail(w, http.StatusServiceUnavailable, errAccess.Error())
 	case errors.Is(err, errNoData):
 		fail(w, http.StatusServiceUnavailable,
 			"no advisory data is available for npm packages, so the audit cannot be answered")
@@ -139,7 +152,7 @@ func fail(w http.ResponseWriter, status int, message string) {
 // answer returns the advisories of packages per name: a map of advisory values.
 func (h *Handler) answer(
 	ctx context.Context, repo *models.Repository, packages map[string][]string,
-	readable func(*models.Repository) bool,
+	readable func(*models.Repository) (bool, error),
 ) (any, error) {
 	if len(packages) == 0 {
 		return map[string]any{}, nil
@@ -183,7 +196,7 @@ func (h *Handler) fromMirror(ctx context.Context, packages map[string][]string) 
 // may be forwarded to: repo itself, or the members of the group repo the
 // caller may read.
 func (h *Handler) forwarders(
-	ctx context.Context, repo *models.Repository, readable func(*models.Repository) bool,
+	ctx context.Context, repo *models.Repository, readable func(*models.Repository) (bool, error),
 ) ([]*models.Repository, error) {
 	candidates := []*models.Repository{repo}
 
@@ -193,9 +206,22 @@ func (h *Handler) forwarders(
 			return nil, err //nolint:wrapcheck // logged by Serve
 		}
 
-		candidates = slices.DeleteFunc(members, func(m *models.Repository) bool {
-			return m.Format != repo.Format || !readable(m)
-		})
+		candidates = make([]*models.Repository, 0, len(members))
+
+		for _, m := range members {
+			if m.Format != repo.Format {
+				continue
+			}
+
+			ok, err := readable(m)
+			if err != nil {
+				return nil, fmt.Errorf("%w: %w", errAccess, err)
+			}
+
+			if ok {
+				candidates = append(candidates, m)
+			}
+		}
 	}
 
 	return slices.DeleteFunc(candidates, func(m *models.Repository) bool {
@@ -205,7 +231,7 @@ func (h *Handler) forwarders(
 
 func (h *Handler) fromUpstream(
 	ctx context.Context, repo *models.Repository, packages map[string][]string,
-	readable func(*models.Repository) bool,
+	readable func(*models.Repository) (bool, error),
 ) (map[string][]json.RawMessage, error) {
 	targets, err := h.forwarders(ctx, repo, readable)
 	if err != nil {

@@ -220,7 +220,13 @@ func (w *MavenMetadataWorker) regenerate(ctx context.Context, repoID, groupID, a
 
 		baseVersion := strings.TrimSuffix(snapVersion, "-SNAPSHOT")
 		for _, a := range newest {
-			value := baseVersion + "-" + a.Timestamp + "-" + strconv.Itoa(a.BuildNumber)
+			// A file uploaded as app-1.0-SNAPSHOT.jar has no timestamp: it is
+			// fetched under that name.
+			value := snapVersion
+			if a.Timestamp != "" {
+				value = baseVersion + "-" + a.Timestamp + "-" + strconv.Itoa(a.BuildNumber)
+			}
+
 			entries = append(entries, fmtmaven.SnapshotEntry{
 				Extension:  a.Extension,
 				Classifier: a.Classifier,

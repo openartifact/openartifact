@@ -16,10 +16,9 @@ import (
 	"strings"
 	"time"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/openartifact/openartifact/internal/iocopy"
 	"github.com/openartifact/openartifact/internal/limitio"
+	"github.com/openartifact/openartifact/internal/safeyaml"
 )
 
 // Limits on what ReadArchive accepts from an untrusted upload.
@@ -212,7 +211,7 @@ func ParsePubspec(data []byte) (*Package, error) {
 	}
 
 	var doc any
-	if err := yaml.Unmarshal(data, &doc); err != nil {
+	if err := safeyaml.Unmarshal(data, &doc); err != nil {
 		return nil, invalid("%s is not valid YAML: %v", pubspecName, err)
 	}
 

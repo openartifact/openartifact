@@ -542,6 +542,9 @@ type cleanupCandidate struct {
 	version   string
 	packageID string
 	blobIDs   []string
+	// stamp is the last change of a docker tag as selected (see
+	// candidateSQL.stamp).
+	stamp string
 	// bytes is the size of the blobs the row references, filled by eligibleCandidates.
 	bytes int64
 }
@@ -626,7 +629,8 @@ func (w *CleanupWorker) selectCandidates(ctx context.Context, policy *models.Cle
 }
 
 // scanCandidate reads one row of the candidate query: id, name, version,
-// package id, comma-separated blob ids and the artifact count (unused here).
+// package id, comma-separated blob ids, the artifact count (unused here) and
+// the change stamp.
 func scanCandidate(rows interface{ Scan(...any) error }) (cleanupCandidate, error) {
 	var (
 		c         cleanupCandidate
@@ -634,7 +638,7 @@ func scanCandidate(rows interface{ Scan(...any) error }) (cleanupCandidate, erro
 		artifacts int
 	)
 
-	if err := rows.Scan(&c.id, &c.name, &c.version, &c.packageID, &blobs, &artifacts); err != nil {
+	if err := rows.Scan(&c.id, &c.name, &c.version, &c.packageID, &blobs, &artifacts, &c.stamp); err != nil {
 		return c, fmt.Errorf("failed to scan artifact row: %w", err)
 	}
 
@@ -671,11 +675,11 @@ func (w *CleanupWorker) trashCandidates(
 	cs []cleanupCandidate,
 	failed *cleanupFailures,
 ) ([]cleanupCandidate, []cleanupCandidate) {
-	outcome, err := w.moveToTrash(ctx, repoID, t, cs, cleanupActor)
+	outcome, trashed, err := w.moveToTrash(ctx, repoID, t, cs, cleanupActor)
 
 	switch {
 	case err == nil && outcome == trashMoved:
-		return cs, nil
+		return trashed, nil
 	case err == nil && outcome == trashHard:
 		return nil, cs
 	case err == nil, errors.Is(err, database.ErrTrashNotFound):
@@ -701,17 +705,18 @@ func (w *CleanupWorker) trashCandidates(
 
 // moveToTrash is trashCandidates with the failure reported: database.ErrTrashNotFound
 // when concurrent deletes removed every row since they were selected. actor is
-// recorded as the rows' deleted_by.
+// recorded as the rows' deleted_by. The rows returned are the ones moved: a
+// docker tag pushed again since it was selected stays.
 func (w *CleanupWorker) moveToTrash(
 	ctx context.Context,
 	repoID string,
 	t cleanupTable,
 	cs []cleanupCandidate,
 	actor string,
-) (trashOutcome, error) {
+) (trashOutcome, []cleanupCandidate, error) {
 	store, ok := w.db.(database.TrashOps)
 	if !ok {
-		return trashHard, nil
+		return trashHard, nil, nil
 	}
 
 	ids := make([]string, len(cs))
@@ -719,16 +724,38 @@ func (w *CleanupWorker) moveToTrash(
 		ids[i] = c.id
 	}
 
-	soft, err := store.TrashRows(ctx, repoID, t.kind, ids, actor)
+	var (
+		soft  bool
+		err   error
+		moved = cs
+	)
+
+	if t.docker {
+		var trashed []string
+
+		soft, trashed, err = store.TrashDockerTags(ctx, repoID, ids, candidateStamps(cs), actor)
+		moved = slices.DeleteFunc(slices.Clone(cs), func(c cleanupCandidate) bool { return !slices.Contains(trashed, c.id) })
+	} else {
+		soft, err = store.TrashRows(ctx, repoID, t.kind, ids, actor)
+	}
 
 	switch {
 	case err != nil:
-		return trashSkipped, err
+		return trashSkipped, nil, err
 	case soft:
-		return trashMoved, nil
+		return trashMoved, moved, nil
 	default:
-		return trashHard, nil
+		return trashHard, nil, nil
 	}
+}
+
+func candidateStamps(cs []cleanupCandidate) []string {
+	stamps := make([]string, len(cs))
+	for i, c := range cs {
+		stamps[i] = c.stamp
+	}
+
+	return stamps
 }
 
 // cleanupRun is the state of one policy run on one repository: the usage the
@@ -996,7 +1023,7 @@ func (w *CleanupWorker) eligibleCandidates(
 	chunk []cleanupCandidate,
 	facts map[string]blobFacts,
 ) ([]cleanupCandidate, error) {
-	quarantined, err := w.quarantinedIDs(ctx, repo.ID, chunk)
+	quarantined, err := w.quarantinedIDs(ctx, repo, chunk)
 	if err != nil {
 		return nil, fmt.Errorf("look up quarantine state: %w", err)
 	}
@@ -1092,25 +1119,26 @@ func (w *CleanupWorker) downloadedIDs(
 	return used, nil
 }
 
-// quarantinedIDs returns the ids of the rows of chunk whose scan results are
-// flagged quarantined. Scans anchor on the package row id (the id the package
-// listing shows), the same key the download path checks first.
-func (w *CleanupWorker) quarantinedIDs(ctx context.Context, repoID string, chunk []cleanupCandidate) (map[string]struct{}, error) {
+// quarantinedIDs returns the ids of the rows of chunk that are quarantined
+// under any name the format's protocol refuses them by: a scan may be anchored
+// on the row id the package pages record or on the file's path, and a docker
+// image on its manifest as well as on a tag.
+func (w *CleanupWorker) quarantinedIDs(
+	ctx context.Context,
+	repo *models.Repository,
+	chunk []cleanupCandidate,
+) (map[string]struct{}, error) {
 	ids := make([]string, len(chunk))
 	for i, c := range chunk {
 		ids[i] = c.id
 	}
 
-	rows, err := w.db.GetDB().QueryContext(ctx, `
-		SELECT DISTINCT ref.artifact_path
-		FROM artifact_refs ref
-		JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
-		WHERE ref.repository_id = $1
-		  AND ref.artifact_path = ANY($2::text[])
-		  AND (EXISTS (SELECT 1 FROM vuln_results vr WHERE vr.scan_job_id = sj.id AND vr.quarantined)
-		    OR EXISTS (SELECT 1 FROM secret_results sr WHERE sr.scan_job_id = sj.id AND sr.quarantined)
-		    OR EXISTS (SELECT 1 FROM license_results lr WHERE lr.scan_job_id = sj.id AND lr.quarantined))`,
-		repoID, "{"+strings.Join(ids, ",")+"}")
+	query := quarantinedFilesSQL
+	if repo.Format == "docker" {
+		query = quarantinedTagsSQL
+	}
+
+	rows, err := w.db.GetDB().QueryContext(ctx, query, repo.ID, "{"+strings.Join(ids, ",")+"}")
 	if err != nil {
 		return nil, fmt.Errorf("query quarantined artifacts: %w", err)
 	}
@@ -1130,6 +1158,37 @@ func (w *CleanupWorker) quarantinedIDs(ctx context.Context, repoID string, chunk
 
 	return out, rows.Err()
 }
+
+// quarantinedFilesSQL picks, from the package_files ids $2 of repository $1,
+// those quarantined.
+const quarantinedFilesSQL = `
+	SELECT f.id::text
+	FROM package_files f
+	JOIN package_versions v ON v.id = f.version_id
+	JOIN packages p ON p.id = v.package_id
+	JOIN repositories r ON r.id = f.repository_id
+	WHERE f.repository_id = $1 AND f.id = ANY($2::uuid[])
+	  AND EXISTS (
+		SELECT 1
+		FROM artifact_refs ref
+		JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
+		WHERE ref.repository_id = f.repository_id
+		  AND ref.artifact_path = ANY(ARRAY[
+			f.id::text, v.id::text, f.path, '/' || f.path, ltrim(f.path, '/'), f.filename, '/' || f.filename,
+			p.name || '@' || v.version, p.name || '/' || v.version,
+			'repos/' || r.name || '/' || ltrim(f.path, '/'), '/repos/' || r.name || '/' || ltrim(f.path, '/')])
+		  AND (EXISTS (SELECT 1 FROM vuln_results vr WHERE vr.scan_job_id = sj.id AND vr.quarantined)
+		    OR EXISTS (SELECT 1 FROM secret_results sr WHERE sr.scan_job_id = sj.id AND sr.quarantined)
+		    OR EXISTS (SELECT 1 FROM license_results lr WHERE lr.scan_job_id = sj.id AND lr.quarantined)))`
+
+// quarantinedTagsSQL picks, from the docker tag ids $2 of repository $1, those
+// whose image is quarantined.
+const quarantinedTagsSQL = `
+	SELECT t.id::text
+	FROM docker_tags t
+	WHERE t.repository_id = $1 AND t.id = ANY($2::uuid[])
+	  AND repository_has_quarantine($1)
+	  AND docker_manifest_quarantined(t.repository_id, t.image, t.manifest_digest)`
 
 // loadBlobFacts reads the release-bundle pinning of every blob the chunk's rows
 // reference, keyed by blob id, in one query. Blobs that no longer exist are
@@ -1193,7 +1252,7 @@ func (w *CleanupWorker) deleteRows(
 	}
 
 	if t.docker {
-		return w.deleteDockerTags(ctx, repoID, ids, failed)
+		return w.deleteDockerTags(ctx, repoID, ids, candidateStamps(cs), failed)
 	}
 
 	out, err := w.db.HardDeleteFiles(ctx, repoID, ids)
@@ -1221,20 +1280,23 @@ func (w *CleanupWorker) deleteRows(
 }
 
 // deleteDockerTags is deleteRows for docker: tags hold no blobs and no quota
-// (the manifests and layers they leave behind are collected by registry GC).
+// (the manifests and layers they leave behind are collected by registry GC). A
+// tag pushed again since it was selected stays.
 func (w *CleanupWorker) deleteDockerTags(
 	ctx context.Context,
 	repoID string,
-	ids []string,
+	ids, stamps []string,
 	failed *cleanupFailures,
 ) []models.FileDeletion {
+	const query = `DELETE FROM docker_tags t USING unnest($1::uuid[], $2::text[]) AS s(id, stamp)
+		 WHERE t.id = s.id AND t.updated_at = s.stamp::timestamptz AND t.repository_id = $3 AND t.deleted_at IS NULL
+		 RETURNING t.id::text`
+
 	conn := w.db.GetDB()
 
 	var out []models.FileDeletion
 
-	rows, err := conn.QueryContext(ctx,
-		`DELETE FROM docker_tags WHERE id = ANY($1::uuid[]) AND repository_id = $2 AND deleted_at IS NULL RETURNING id::text`,
-		uuidArrayLiteral(ids), repoID)
+	rows, err := conn.QueryContext(ctx, query, ids, stamps, repoID)
 	if err == nil {
 		defer func() { _ = rows.Close() }()
 
@@ -1260,8 +1322,8 @@ func (w *CleanupWorker) deleteDockerTags(
 
 	w.log.Warnw("failed to delete tags in one batch, retrying one by one", "count", len(ids), "error", err)
 
-	for _, id := range ids {
-		res, err := conn.ExecContext(ctx, `DELETE FROM docker_tags WHERE id = $1 AND repository_id = $2 AND deleted_at IS NULL`, id, repoID)
+	for i, id := range ids {
+		res, err := conn.ExecContext(ctx, query, ids[i:i+1], stamps[i:i+1], repoID)
 		if err != nil {
 			w.log.Warnw("failed to delete tag from database", "id", id, "error", err)
 			failed.add(failedDelete, 1)

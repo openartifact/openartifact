@@ -176,7 +176,6 @@
   "rl.settings.editQuota": "Kontingent bearbeiten",
   "rl.settings.hideQuota": "Kontingent-Editor ausblenden",
   "rl.settings.danger": "Gefahrenzone",
-  "rl.settings.deleteHint": "Beim Löschen eines Repositorys werden seine Pakete entfernt. Dies kann nicht rückgängig gemacht werden.",
   "rl.settings.delete": "Repository löschen",
   "rl.federation.off": "Föderation ist aus: Dieses Repository wird nicht mit anderen Instanzen geteilt.",
   "rl.federation.setup": "Föderation einrichten",

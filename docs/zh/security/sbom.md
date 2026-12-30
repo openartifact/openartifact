@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: bcf3123ab7690b8f9736692a73bfb12a610f6e6d4d43c1f33ce2b5221e9d0f28 -->
+<!-- English source sha256: d2ff03c2af156d8770b4b2056c0e74f4bb81fff4d65e4b2858b6bc1e1f258a94 -->
 
 # SBOM 与 VEX
 
@@ -137,8 +137,12 @@ oa vex get REPO --artifact-id my-lib@1.2.3 --output vex.openvex.json
 
 1. **已记录的决策**优先;
 2. 漏洞扫描被**隔离**时是 `affected`(声明里会带一条说明这一点的处置说明);
-3. 扫描的 `fixed_in` 小于或等于制品版本时是 `fixed`。如果扫描器列出多个修复版本(`5.3.18, 5.2.20`),只有制品自己发布线上的那个才算数:`5.3.10` 并没有被 `5.2.20` 修复;
+3. 扫描的 `fixed_in` 小于或等于制品版本时是 `fixed`(见下文);
 4. 否则是 `under_investigation`。
+
+如果扫描器列出多个修复版本(`5.3.18, 5.2.20`),只有制品自己发布线上的那个才算数:`5.3.10` 并没有被 `5.2.20` 修复。
+
+RPM 按完整的 `[epoch:]version-release` 比较。当 `name@version` 匹配多个 release 或一个都不知道时,位于同一版本某个 release 中的修复不算数。不带 release 的 pacman 版本同样如此。
 
 `not_affected` 从不被推断。它只作为显式决策存在,并且必须带一个理由:
 

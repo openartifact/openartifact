@@ -5,10 +5,11 @@
 package secrets
 
 import (
+	"slices"
 	"strings"
 	"testing"
-	"unicode/utf8"
 
+	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
@@ -469,26 +470,6 @@ func TestScanText_GenericAPIKey(t *testing.T) {
 	}
 }
 
-func TestScanText_LineHint(t *testing.T) {
-	scanner := newTestScanner(t)
-
-	text := "some config password = 'mysecretpass123' more text"
-	findings := scanner.ScanText(text)
-
-	if len(findings) == 0 {
-		t.Fatal("expected to find secret")
-	}
-
-	hint := findings[0].LineHint
-	if hint == "" {
-		t.Error("expected non-empty line hint")
-	}
-
-	if len(hint) > 103 { // 100 chars + "..."
-		t.Errorf("expected line hint to be at most 103 chars, got %d", len(hint))
-	}
-}
-
 func TestScanText_GitHubOAuthToken(t *testing.T) {
 	scanner := newTestScanner(t)
 
@@ -604,63 +585,31 @@ b3BlbnNzaC1rZXktdjEAAAAABG5vbmUtbm9uZS1ub25lAAAAAAAAAEcAAAAH
 	}
 }
 
-func TestScanText_LineHintMasksNeighbouringSecretsAndStaysUTF8(t *testing.T) {
-	log, _ := logger.New("error", "json", "stderr")
-	s := NewScanner(log)
-
-	akia := "AKIAIOSFODNN7EXAMPLE"
-	npm := "npm_" + strings.Repeat("a", 36)
-	text := strings.Repeat("é", 30) + akia + " " + npm + strings.Repeat("é", 60)
-
-	findings := s.ScanText(text)
-	if len(findings) < 2 {
-		t.Fatalf("findings = %d, want >=2", len(findings))
-	}
-
-	for _, f := range findings {
-		if strings.Contains(f.LineHint, akia) || strings.Contains(f.LineHint, npm) {
-			t.Errorf("hint leaks a secret: %q", f.LineHint)
-		}
-
-		if !utf8.ValidString(f.LineHint) || !utf8.ValidString(f.RedactedValue) {
-			t.Errorf("invalid UTF-8 in finding: %q / %q", f.LineHint, f.RedactedValue)
-		}
-	}
-}
-
-// TestScanText_HintsNeverKeepTokenTails checks that a token longer than a
-// pattern's nominal length, or containing hyphens, is masked whole in the line
-// hint: no part of it may be stored.
-func TestScanText_HintsNeverKeepTokenTails(t *testing.T) {
+// A hint names the line of its finding and quotes nothing, whatever the rule
+// and however the secret is laid out.
+func TestScanText_LineHintQuotesNothing(t *testing.T) {
 	scanner := newTestScanner(t)
 
-	tests := []struct {
-		name, kind, token string
+	key := "-----BEGIN EC " + "PRIVATE KEY-----\nTAILTAILTAIL\n-----END EC " + "PRIVATE KEY-----"
+	lines := scanner.ScanText("a\nb\n" + key + "\npassword=hunter000000'TAIL\n")
+	embedded := scanner.ScanMetadata(map[string]any{"k": key, "t": "npm_" + strings.Repeat("a", 36) + "TAIL"})
+
+	for _, tt := range []struct {
+		name     string
+		findings []models.SecretFinding
+		want     []string
 	}{
-		{"slack hyphenated", "slack_token", "xoxb-" + strings.Repeat("1", 12) + "-" + strings.Repeat("2", 13) + "-TAILTAILTAIL"},
-		{"github long", "github_token", "ghp_" + strings.Repeat("a", 36) + "TAILTAILTAIL"},
-		{"github fine-grained", "github_fine_grained_token", "github_pat_" + strings.Repeat("a", 22) + "_TAILTAILTAIL"},
-		{"npm long", "npm_token", "npm_" + strings.Repeat("a", 36) + "TAILTAILTAIL"},
-	}
-
-	for _, tt := range tests {
+		{"text", lines, []string{"line 3", "line 6"}},
+		{"metadata", embedded, []string{"line 1", "line 1"}},
+	} {
 		t.Run(tt.name, func(t *testing.T) {
-			findings := scanner.ScanText("token " + tt.token + " end")
-
-			var found bool
-
-			for _, f := range findings {
-				if f.Type == tt.kind {
-					found = true
-				}
-
-				if strings.Contains(f.LineHint, "TAIL") {
-					t.Errorf("hint of %s keeps a token tail: %q", f.Type, f.LineHint)
-				}
+			var got []string
+			for _, f := range tt.findings {
+				got = append(got, f.LineHint)
 			}
 
-			if !found {
-				t.Errorf("no %s finding in %+v", tt.kind, findings)
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("hints = %q, want %q", got, tt.want)
 			}
 		})
 	}

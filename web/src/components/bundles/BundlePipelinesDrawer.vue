@@ -77,7 +77,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
     <div v-else class="space-y-4">
       <p class="text-sm text-muted">{{ t('bundles.pipelines.intro') }}</p>
-      <StateBlock v-if="pipelines.length === 0" :title="t('bundles.pipelines.empty')" :hint="t('bundles.pipelines.emptyHint')" />
+      <StateBlock v-if="loadError" variant="error" :hint="loadError">
+        <template #action>
+          <AppButton variant="secondary" @click="emit('retry')">{{ t('ui.state.retry') }}</AppButton>
+        </template>
+      </StateBlock>
+      <StateBlock v-else-if="pipelines.length === 0" :title="t('bundles.pipelines.empty')" :hint="t('bundles.pipelines.emptyHint')" />
       <ul v-else class="space-y-3" data-testid="pipeline-list">
         <li v-for="p in pipelines" :key="p.id" class="rounded-lg border border-border p-3">
           <div class="flex items-center justify-between gap-2">
@@ -131,8 +136,8 @@ import { INPUT_CLASS } from '../../lib/formClasses'
 import { useToastStore } from '../../stores/toast'
 import { t, tp } from '../../i18n'
 
-const props = defineProps<{ open: boolean; pipelines: Pipeline[] }>()
-const emit = defineEmits<{ close: []; saved: [pipeline: Pipeline] }>()
+const props = defineProps<{ open: boolean; pipelines: Pipeline[]; /** Why the pipelines could not be loaded. */ loadError?: string }>()
+const emit = defineEmits<{ close: []; saved: [pipeline: Pipeline]; retry: [] }>()
 
 const toasts = useToastStore()
 const view = ref<'list' | 'form'>('list')

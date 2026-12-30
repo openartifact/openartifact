@@ -150,6 +150,10 @@ func (p CopyParams) validate() error {
 		if r.RepoType != models.ProjectRepoTypeHosted || r.DeletedAt != nil {
 			return fmt.Errorf("%w: %s", ErrNotHosted, r.Name)
 		}
+
+		if r.Blocked {
+			return fmt.Errorf("%w: %s", ErrRepoBlocked, r.Name)
+		}
 	}
 
 	if p.Source.ID == p.Target.ID {

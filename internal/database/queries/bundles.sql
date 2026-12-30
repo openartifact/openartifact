@@ -62,8 +62,8 @@ SET state = 'archived', archived_at = sqlc.arg(archived_at),
     updated_at = now()
 WHERE rb.id = sqlc.arg(id) AND rb.state = 'sealed';
 
--- name: DeleteReleaseBundle :exec
-DELETE FROM release_bundles WHERE id = $1;
+-- name: DeleteReleaseBundle :execrows
+DELETE FROM release_bundles WHERE id = $1 AND state = 'draft';
 
 -- name: AddBundleItem :exec
 WITH ref AS (

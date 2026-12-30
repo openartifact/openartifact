@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: ad8b5ec5f048fa528380bd5b52c280264ba913ee260a861156a40c2115fd982a -->
+<!-- English source sha256: cae1955aa7c9a64b09df1a89ed7fa76f0ca60a33b2b35fec6c9ed95a7873412d -->
 
 # 回收站:软删除与删除保护
 
@@ -103,8 +103,7 @@ curl -X PATCH HOST/api/v1/repository/ci-scratch -H "Authorization: Bearer <TOKEN
 | `rubygems_gem` | a gem version |
 | `swift_release` | a Swift package release (its source archive) |
 | `xbps_package` | an xbps package file |
-| `terraform_module` | a Terraform/OpenTofu module version |
-| `terraform_provider` | one platform zip of a Terraform/OpenTofu provider version |
+| `terraform_module` | a Terraform/OpenTofu module version, or one platform zip of a provider version |
 
 ## API
 

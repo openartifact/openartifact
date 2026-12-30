@@ -163,7 +163,7 @@ Every `.mod` and `.zip` is checked against the Go checksum database before it is
 |---|---|
 | records the module version | hash must match; otherwise `502`, not cached |
 | answers `404` or `410` (a private or not-yet-recorded module) | structure checks only |
-| unreachable or erroring | refused (`502`), not cached; a copy already cached keeps being served |
+| unreachable or erroring | refused (`502`), not cached; a copy already cached keeps being served, after it expires for up to `max_stale_seconds` |
 
 The database is chosen with the standard `GOSUMDB` environment variable of the server process:
 
