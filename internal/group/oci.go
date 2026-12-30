@@ -56,23 +56,26 @@ func (h *Handler) ServeOCI(
 
 	members, blocked, err := h.members(r, grp)
 	if err != nil {
-		h.log.Errorw("failed to load group members", "group", grp.Name, "error", err)
+		h.logFailure(r, "failed to load group members", grp, err)
 		ocipath.WriteError(w, http.StatusInternalServerError, "UNKNOWN", "internal error")
 
 		return
 	}
 
-	w = challengeHidden(w, r, members, be)
+	authPath := func(*models.Repository) string { return relPath }
 
-	readable := make([]*models.Repository, 0, len(members))
-
-	for _, m := range members {
-		if be.Authorize(r, m, relPath) {
-			readable = append(readable, m)
-		}
+	w, readable, err := authorizeMembers(w, r, members, be, authPath)
+	if err == nil {
+		blocked, err = readableOf(r, blocked, be, authPath)
 	}
 
-	blocked = slices.DeleteFunc(blocked, func(m *models.Repository) bool { return !be.Authorize(r, m, relPath) })
+	if err != nil {
+		h.logFailure(r, "failed to authorize group members", grp, err)
+		w.Header().Set("Cache-Control", "no-store")
+		ocipath.WriteError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "member authorization unavailable")
+
+		return
+	}
 
 	readable, done := h.applyHostedWinsOCI(w, r, grp, readable, blocked, req, relPath, be)
 	if done {

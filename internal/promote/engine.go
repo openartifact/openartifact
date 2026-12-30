@@ -39,7 +39,9 @@ type EngineStore interface {
 // rows. A file that cannot be read safely, or at all while a blocking license
 // policy applies, fails with an error wrapping ErrLicenseUnreadable.
 type LicenseSource interface {
-	Licenses(ctx context.Context, repoID, artifactID string) ([]string, error)
+	Licenses(ctx context.Context, repoID, artifactID string) ([]string, []string, error)
+	// Properties are the licenses of the license properties of artifactID.
+	Properties(ctx context.Context, repoID, artifactID string) ([]string, error)
 }
 
 // Engine promotes a sealed bundle into a repository.
@@ -345,46 +347,103 @@ func (e *Engine) checkPolicies(ctx context.Context, src, dst *models.Repository,
 		return ErrQuarantined
 	}
 
-	licenses, err := e.declaredLicenses(ctx, src, res)
+	declared, err := e.declaredLicenses(ctx, src, res)
 	if err != nil {
 		return err
 	}
 
-	violations, err := licensepolicy.Evaluate(ctx, e.db, e.log, dst.ID, licenses)
+	added, err := e.propertyLicenses(ctx, src, dst, res)
+	if err != nil {
+		return err
+	}
+
+	declared = append(declared, added...)
+
+	violations, err := licensepolicy.EvaluateEach(ctx, e.db, e.log, dst.ID, declared...)
 	if err != nil {
 		return fmt.Errorf("evaluate license policies: %w", err)
 	}
 
 	if blocked := licensepolicy.Blocked(violations); len(blocked) > 0 {
-		return &LicenseBlockedError{Licenses: licenses, Violations: blocked}
+		var licenses []string
+		for _, d := range declared {
+			licenses = append(append(licenses, d.Licenses...), d.Added...)
+		}
+
+		slices.Sort(licenses)
+
+		return &LicenseBlockedError{Licenses: slices.Compact(licenses), Violations: blocked}
 	}
 
 	return nil
 }
 
-// declaredLicenses is what the promoted content declares: the licenses its rows
-// hold plus those its package files declare, read through the LicenseSource.
-func (e *Engine) declaredLicenses(ctx context.Context, src *models.Repository, res *Result) ([]string, error) {
+// declaredLicenses is what the promoted content declares: each declaration its
+// rows hold and each package file read through the LicenseSource, apart.
+func (e *Engine) declaredLicenses(
+	ctx context.Context, src *models.Repository, res *Result,
+) ([]licensepolicy.Declared, error) {
+	declared := make([]licensepolicy.Declared, 0, len(res.Licenses)+len(res.LicenseFiles))
+	for _, licenses := range res.Licenses {
+		declared = append(declared, licensepolicy.Declared{Licenses: licenses})
+	}
+
 	if len(res.LicenseFiles) == 0 {
-		return res.Licenses, nil
+		return declared, nil
 	}
 
 	if e.licenses == nil {
 		return nil, ErrNoLicenseSource
 	}
 
-	licenses := slices.Clone(res.Licenses)
-
 	for _, id := range res.LicenseFiles {
-		declared, err := e.licenses.Licenses(ctx, src.ID, id)
+		licenses, added, err := e.licenses.Licenses(ctx, src.ID, id)
 		if err != nil {
 			return nil, fmt.Errorf("read the license of file %s: %w", id, err)
 		}
 
-		licenses = append(licenses, declared...)
+		declared = append(declared, licensepolicy.Declared{Licenses: licenses, Added: added})
 	}
 
-	return licenses, nil
+	return declared, nil
+}
+
+// propertyLicenses are the license properties of the copied rows whose package
+// file was not read for declaredLicenses, to match against deny lists.
+func (e *Engine) propertyLicenses(
+	ctx context.Context, src, dst *models.Repository, res *Result,
+) ([]licensepolicy.Declared, error) {
+	if e.licenses == nil || len(res.Copies) == 0 {
+		return nil, nil
+	}
+
+	blocking, err := licensepolicy.HasBlocking(ctx, e.db, dst.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read license policies: %w", err)
+	}
+
+	if !blocking {
+		return nil, nil
+	}
+
+	var declared []licensepolicy.Declared
+
+	for _, row := range res.Copies {
+		if slices.Contains(res.LicenseFiles, row.Src) {
+			continue
+		}
+
+		added, err := e.licenses.Properties(ctx, src.ID, row.Src)
+		if err != nil {
+			return nil, fmt.Errorf("read the license properties of %s: %w", row.Src, err)
+		}
+
+		if len(added) > 0 {
+			declared = append(declared, licensepolicy.Declared{Added: added, DenyOnly: true})
+		}
+	}
+
+	return declared, nil
 }
 
 // charge reserves the promotion's usage in the target's quota.

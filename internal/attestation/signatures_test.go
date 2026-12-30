@@ -380,3 +380,121 @@ func TestRejectedAttemptLeavesNoSignatureTime(t *testing.T) {
 	reverify(t, s)
 	wantSigner(t, db, testSAN)
 }
+
+// pushLosing pushes a signature manifest while another cannot be read.
+func pushLosing(t *testing.T, s *Service, db *fakeDB, layers ...layerSpec) {
+	t.Helper()
+
+	digest, body := db.putManifest(t, "", "", layers...)
+	tag := ociref.CosignTag(testSubject, ociref.KindSignature)
+	db.tags[tag] = digest
+
+	if err := s.Ingest(context.Background(), Event{RepositoryID: testRepo, Tag: tag, Digest: digest, Raw: body}); err == nil {
+		t.Fatal("the unreadable manifest is not reported")
+	}
+}
+
+// Another carrier counts while the row's manifest cannot be read, and the times
+// that manifest still has to give are kept.
+func TestUnreadableRowManifestKeepsUnrecordedTimes(t *testing.T) {
+	ca := newTestCA(t)
+	start := time.Now()
+	later := start.Add(2 * time.Hour)
+	keyless := func(san string, at time.Time) layerSpec {
+		key, certPEM := ca.issueKey(t, san, testIssuer, at.Add(-time.Minute))
+		return sigLayer(t, key, map[string]string{annotationCertificate: certPEM, annotationChain: ca.pem})
+	}
+
+	db := newFakeDB()
+	s := newService(t, db)
+	setTrust(t, s, keylessTrust(ca, testSAN, otherSAN))
+
+	s.now = func() time.Time { return start }
+	pushSig(t, s, db, keyless(testSAN, start))
+
+	for _, r := range db.rows {
+		r.SignatureSeen, r.CreatedAt = nil, start
+	}
+
+	current := onlyRow(t, db).ManifestID
+
+	var key string
+
+	for digest, m := range db.manifests {
+		if m.ID == current {
+			key = strings.TrimPrefix(digest, "sha256:")
+		}
+	}
+
+	body := db.blobs[key]
+	delete(db.blobs, key)
+
+	s.now = func() time.Time { return later }
+	pushLosing(t, s, db, keyless(otherSAN, later))
+
+	inPlace := func() {
+		t.Helper()
+		wantSigner(t, db, otherSAN)
+
+		if row := onlyRow(t, db); row.ManifestID != current || row.SignatureSeen != nil {
+			t.Fatalf("manifest = %s, times = %v, want %s and none", row.ManifestID, row.SignatureSeen, current)
+		}
+	}
+	inPlace()
+	reverifyUnreadable(t, s)
+	inPlace()
+
+	db.blobs[key] = body
+
+	setTrust(t, s, keylessTrust(ca, testSAN))
+	reverify(t, s)
+	wantSigner(t, db, testSAN)
+}
+
+// A push of an untrusted manifest does not hide another trusted carrier while
+// the row's manifest cannot be read.
+func TestUnreadableRowManifestLeavesOtherCarriersCounting(t *testing.T) {
+	signerA, keyA := newSigner(t)
+	signerB, keyB := newSigner(t)
+	_, untrusted := newSigner(t)
+	db := newFakeDB()
+	s := newService(t, db)
+	setTrust(t, s, TrustConfig{Keys: []string{pemPublic(t, signerA), pemPublic(t, signerB)}})
+	pushSig(t, s, db, sigLayer(t, keyA, nil))
+	pushSig(t, s, db, sigLayer(t, keyB, nil))
+
+	setTrust(t, s, TrustConfig{Keys: []string{pemPublic(t, signerA)}})
+	loseManifest(t, db, false)
+	pushLosing(t, s, db, sigLayer(t, untrusted, nil))
+
+	if row := onlyRow(t, db); !row.Verified {
+		t.Fatalf("not verified: %s", row.VerifyError)
+	}
+}
+
+// An unverified row whose manifest cannot be read keeps its reason, until
+// another carrier verifies.
+func TestUnreadableUnverifiedRowIsJudgedFromOtherCarriers(t *testing.T) {
+	signerA, keyA := newSigner(t)
+	_, keyB := newSigner(t)
+	db := newFakeDB()
+	s := newService(t, db)
+	setTrust(t, s, TrustConfig{})
+	pushSig(t, s, db, sigLayer(t, keyA, nil))
+	pushSig(t, s, db, sigLayer(t, keyB, nil))
+
+	reason := onlyRow(t, db).VerifyError
+	loseManifest(t, db, false)
+	reverifyUnreadable(t, s)
+
+	if row := onlyRow(t, db); row.Verified || row.VerifyError != reason {
+		t.Fatalf("verified = %v, reason = %q, want %q", row.Verified, row.VerifyError, reason)
+	}
+
+	setTrust(t, s, TrustConfig{Keys: []string{pemPublic(t, signerA)}})
+	reverifyUnreadable(t, s)
+
+	if row := onlyRow(t, db); !row.Verified {
+		t.Fatalf("not verified: %s", row.VerifyError)
+	}
+}

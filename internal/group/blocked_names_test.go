@@ -7,6 +7,7 @@ package group
 import (
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"testing"
@@ -132,5 +133,29 @@ func TestRubyGemsGroup_NamesWithoutAProxySkipsTheBlockedGems(t *testing.T) {
 
 	if w := f.get(http.MethodGet, "names"); w.Code != http.StatusOK || w.Body.String() != "---\nrails\n" {
 		t.Errorf("names = %d %q, want the serving member's", w.Code, w.Body.String())
+	}
+}
+
+// Whether the caller may see the names of a blocked member can be unknown too.
+func TestGroup_UnknownBlockedMemberAccessIs503(t *testing.T) {
+	hosted := member("hosted", "helm", "hosted")
+	hosted.Blocked = true
+	f := newFixture(t, "helm", hosted, member("mirror", "helm", "proxy"))
+	f.set("mirror", "index.yaml", 200, memberIndex("mirror", map[string][]string{"app": {"9.9.9"}}))
+
+	be := f.backend()
+	be.Authorize = func(_ *http.Request, m *models.Repository, _ string) (bool, error) {
+		if m.Name == "hosted" {
+			return false, errors.New("permission store unavailable")
+		}
+
+		return true, nil
+	}
+
+	w := httptest.NewRecorder()
+	f.h.Serve(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil), f.grp, "index.yaml", be)
+
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Cache-Control") != "no-store" {
+		t.Errorf("status %d, Cache-Control %q, want 503 no-store", w.Code, w.Header().Get("Cache-Control"))
 	}
 }

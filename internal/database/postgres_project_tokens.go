@@ -21,6 +21,8 @@ var (
 	ErrProjectTokenLimit = errors.New("project token limit reached")
 	// ErrProjectTokenName: an active token of the project already has the name.
 	ErrProjectTokenName = errors.New("project token name already in use")
+	// ErrProjectTokenRole: the creator does not hold the token's role.
+	ErrProjectTokenRole = errors.New("token role exceeds the creator's role")
 )
 
 // ProjectTokenSpec describes a project token to mint.
@@ -40,8 +42,10 @@ type ProjectTokenSpec struct {
 
 // CreateProjectToken creates, in one transaction that holds the project row
 // lock, the service user, its membership with the token's role and the deploy
-// token. It returns ErrProjectNotFound, ErrProjectTokenLimit or
-// ErrProjectTokenName when the token cannot be minted.
+// token. The creator's role is judged here, under the locks that every write
+// able to lower it also needs. It returns ErrProjectNotFound,
+// ErrProjectTokenRole, ErrProjectTokenLimit or ErrProjectTokenName when the
+// token cannot be minted.
 func (p *ProjectStore) CreateProjectToken(ctx context.Context, spec ProjectTokenSpec) (*models.Token, error) {
 	defer p.authCache.invalidate()
 
@@ -52,7 +56,7 @@ func (p *ProjectStore) CreateProjectToken(ctx context.Context, spec ProjectToken
 
 	defer func() { _ = tx.Rollback() }()
 
-	if _, err := lockProject(ctx, tx, spec.ProjectID); err != nil {
+	if err := checkTokenCreator(ctx, tx, spec); err != nil {
 		return nil, err
 	}
 
@@ -123,6 +127,80 @@ func (p *ProjectStore) CreateProjectToken(ctx context.Context, spec ProjectToken
 
 	return token, nil
 }
+
+// checkTokenCreator locks the creator and the project for the rest of the
+// transaction and reports whether the creator may mint a token of spec.Role.
+//
+// The creator's row is locked first, so that disabling or deleting the user
+// waits for the token or is seen here. The project lock covers its members and
+// groups, and the revocation lock covers group memberships and permission
+// targets.
+func checkTokenCreator(ctx context.Context, tx *sql.Tx, spec ProjectTokenSpec) error {
+	var disabled bool
+
+	err := tx.QueryRowContext(ctx, `SELECT disabled FROM auth_users WHERE id = $1 FOR SHARE`, spec.CreatedBy).Scan(&disabled)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && disabled) {
+		return ErrProjectTokenRole
+	}
+
+	if err != nil {
+		return fmt.Errorf("lock token creator: %w", err)
+	}
+
+	if _, err := lockProject(ctx, tx, spec.ProjectID); err != nil {
+		return err
+	}
+
+	admins, err := lockProjectRoles(ctx, tx)
+	if err != nil {
+		return err
+	}
+
+	var rank int
+
+	if err := tx.QueryRowContext(ctx,
+		heldProjectRolesSQL+` SELECT COALESCE(max(r), 0) FROM held WHERE project_id = $2::uuid AND user_id = $3::uuid`,
+		admins, spec.ProjectID, spec.CreatedBy,
+	).Scan(&rank); err != nil {
+		return fmt.Errorf("read token creator role: %w", err)
+	}
+
+	if models.ProjectRoleRank(spec.Role) > rank {
+		return ErrProjectTokenRole
+	}
+
+	return nil
+}
+
+// lockProjectRoles takes the advisory lock that serialises the checks of
+// project tokens against their creators' roles, and returns the global admins.
+func lockProjectRoles(ctx context.Context, tx *sql.Tx) ([]string, error) {
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('openartifact.project-token-revocation'))`); err != nil {
+		return nil, fmt.Errorf("lock project token revocation: %w", err)
+	}
+
+	return globalAdminIDs(ctx, tx)
+}
+
+// heldProjectRolesSQL defines held(project_id, user_id, r): the project role
+// ranks users hold by recorded ownership, membership, group attachment or as
+// global admins ($1). Ranks mirror models.ProjectRoleRank (viewer 1 .. owner 4).
+const heldProjectRolesSQL = `WITH held AS (
+	SELECT p.id AS project_id, p.owner_id AS user_id, 4 AS r
+	FROM projects p WHERE p.owner_id IS NOT NULL
+	UNION ALL
+	SELECT pm.project_id, pm.user_id,
+	       CASE pm.role WHEN 'viewer' THEN 1 WHEN 'developer' THEN 2 WHEN 'maintainer' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END
+	FROM project_members pm
+	UNION ALL
+	SELECT pg.project_id, ug.user_id,
+	       CASE pg.role WHEN 'viewer' THEN 1 WHEN 'developer' THEN 2 WHEN 'maintainer' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END
+	FROM project_groups pg JOIN auth_user_groups ug ON ug.group_id = pg.group_id
+	UNION ALL
+	-- Global admins are implicit owners of every project.
+	SELECT p.id, a.user_id::uuid, 4
+	FROM projects p CROSS JOIN unnest($1::text[]) AS a(user_id)
+)`
 
 // ListProjectTokens returns the project's tokens that are not revoked, newest
 // first. createdBy limits them to the tokens minted by that user.
@@ -222,41 +300,21 @@ func revokeProjectTokensOf(ctx context.Context, tx *sql.Tx, creatorID, projectID
 // The advisory lock serialises the check: of two concurrent changes that each
 // leave the other's grant in place, the second one sees the first committed.
 func revokeExcessProjectTokens(ctx context.Context, tx *sql.Tx, projectID string) error {
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('openartifact.project-token-revocation'))`); err != nil {
-		return fmt.Errorf("lock project token revocation: %w", err)
-	}
-
-	admins, err := globalAdminIDs(ctx, tx)
+	admins, err := lockProjectRoles(ctx, tx)
 	if err != nil {
 		return err
 	}
 
-	// Role ranks mirror models.ProjectRoleRank (viewer 1 .. owner 4).
 	_, err = tx.ExecContext(ctx,
-		`WITH held AS (
-			SELECT p.id AS project_id, p.owner_id AS user_id, 4 AS r
-			FROM projects p WHERE p.owner_id IS NOT NULL
-			UNION ALL
-			SELECT pm.project_id, pm.user_id,
-			       CASE pm.role WHEN 'viewer' THEN 1 WHEN 'developer' THEN 2 WHEN 'maintainer' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END
-			FROM project_members pm
-			UNION ALL
-			SELECT pg.project_id, ug.user_id,
-			       CASE pg.role WHEN 'viewer' THEN 1 WHEN 'developer' THEN 2 WHEN 'maintainer' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END
-			FROM project_groups pg JOIN auth_user_groups ug ON ug.group_id = pg.group_id
-			UNION ALL
-			-- Global admins are implicit owners of every project.
-			SELECT p.id, a.user_id::uuid, 4
-			FROM projects p CROSS JOIN unnest($2::text[]) AS a(user_id)
-		), revoked AS (
+		heldProjectRolesSQL+`, revoked AS (
 			UPDATE auth_tokens t SET revoked_at = now()
 			WHERE t.project_id IS NOT NULL AND t.revoked_at IS NULL AND t.created_by IS NOT NULL
-			  AND ($1 = '' OR t.project_id = $1::uuid)
+			  AND ($2 = '' OR t.project_id = $2::uuid)
 			  AND CASE t.project_role WHEN 'viewer' THEN 1 WHEN 'developer' THEN 2 WHEN 'maintainer' THEN 3 WHEN 'owner' THEN 4 ELSE 0 END
 			      > COALESCE((SELECT max(h.r) FROM held h WHERE h.project_id = t.project_id AND h.user_id = t.created_by), 0)
 			RETURNING user_id)
 		UPDATE auth_users SET disabled = true WHERE id IN (SELECT user_id FROM revoked) AND kind = 'service'`,
-		projectID, admins)
+		admins, projectID)
 	if err != nil {
 		return fmt.Errorf("revoke project tokens above creator role: %w", err)
 	}
