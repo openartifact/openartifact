@@ -172,7 +172,9 @@ func (e *Engine) restorePackageRows(ctx context.Context, r io.Reader, name strin
 
 	for {
 		line, err := readRow(br, maxRowSize)
-		if err != nil && !errors.Is(err, io.EOF) {
+
+		last := errors.Is(err, io.EOF)
+		if err != nil && !last {
 			return fmt.Errorf("failed to read %s: %w", name, err)
 		}
 
@@ -189,7 +191,7 @@ func (e *Engine) restorePackageRows(ctx context.Context, r io.Reader, name strin
 			}
 		}
 
-		if err != nil {
+		if last {
 			break
 		}
 	}
