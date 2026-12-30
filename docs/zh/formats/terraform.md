@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 7387c69d40b192be75b8e3e60dad4c970d042dcd521699d9aec288dec90981cc -->
+<!-- English source sha256: 9c0bf08baa5a2b64393ca1f433fcd0dbe5ac1b53cf51225d15ff9224ea21591e -->
 
 # Terraform 与 OpenTofu
 

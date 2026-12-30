@@ -18,7 +18,7 @@ func TestQuayImageTargetMigration(t *testing.T) {
 	pg := newQuotaTestDB(t, 5)
 	ctx := context.Background()
 
-	script, err := os.ReadFile("../../migrations/073_quay_image_targets.sql")
+	script, err := os.ReadFile("../../migrations/076_quay_image_targets.sql")
 	if err != nil {
 		t.Fatal(err)
 	}
