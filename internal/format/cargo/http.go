@@ -136,6 +136,10 @@ const configMaxAge = 300
 // index entry before revalidating.
 const indexMaxAge = 60
 
+// indexRevision is part of an index entry's ETag. Raise it when the fields of an
+// entry change, or clients keep the entry they have.
+const indexRevision = "2"
+
 // noIndexVersions is the CargoIndexStamp of a crate with no live version.
 const noIndexVersions = "0:0"
 
@@ -174,7 +178,7 @@ func (h *HTTPHandler) handleSparseIndex(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	sum := sha256.Sum256([]byte(repo.ID + "\x00" + strings.ToLower(crateName) + "\x00" + stamp))
+	sum := sha256.Sum256([]byte(repo.ID + "\x00" + strings.ToLower(crateName) + "\x00" + stamp + "\x00" + indexRevision))
 
 	etag := `"` + hex.EncodeToString(sum[:16]) + `"`
 
@@ -187,9 +191,10 @@ func (h *HTTPHandler) handleSparseIndex(w http.ResponseWriter, r *http.Request) 
 // shows. Decoding into it skips the rest (readme, description, ...) without
 // building maps for it.
 type indexMetadata struct {
-	Deps     any `json:"deps"`
-	Features any `json:"features"`
-	Links    any `json:"links"`
+	Deps        any `json:"deps"`
+	Features    any `json:"features"`
+	Links       any `json:"links"`
+	RustVersion any `json:"rust_version"`
 }
 
 // renderSparseIndex builds the newline-delimited JSON index of one crate.
@@ -218,6 +223,8 @@ func (h *HTTPHandler) renderSparseIndex(ctx context.Context, repoID, crateName s
 			"features": metadata.Features,
 			"yanked":   v.Yanked,
 			"links":    metadata.Links,
+			// Cargo prefers versions that build with the local toolchain.
+			"rust_version": metadata.RustVersion,
 		}); err != nil {
 			return nil, fmt.Errorf("encode index entry %s: %w", v.Version, err)
 		}
