@@ -27,7 +27,14 @@ type BlobSeeker struct {
 	pos    int64         // where the next Read starts
 	cur    io.ReadCloser // open reader, or nil
 	curPos int64         // where cur is positioned
+
+	discarded bool // an open had to read the bytes before its position
 }
+
+// RangesIgnored reports whether the store has read and discarded a prefix of
+// the blob to reach a position: every further discontinuous read costs as much,
+// so a caller that needs random access should copy the blob once instead.
+func (s *BlobSeeker) RangesIgnored() bool { return s.discarded }
 
 // NewBlobSeeker returns a seeker over blob id of the given size. It opens
 // nothing until the first Read.
@@ -49,6 +56,7 @@ func (s *BlobSeeker) Open() error {
 	}
 
 	s.cur, s.curPos = rc, s.pos
+	s.discarded = s.discarded || PrefixDiscarded(rc)
 
 	return nil
 }

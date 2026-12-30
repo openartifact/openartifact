@@ -781,16 +781,17 @@ func (h *HTTPHandler) handleDownloadPackage(w http.ResponseWriter, r *http.Reque
 // serveNuspec answers GET {base}/{id}/{version}/{id}.nuspec with the nuspec
 // extracted from the stored package.
 func (h *HTTPHandler) serveNuspec(w http.ResponseWriter, r *http.Request, packageID string, pkg *models.NuGetPackage) {
-	rc, err := h.BlobStore.Get(r.Context(), pkg.BlobKey)
-	if err != nil {
-		h.Log.Errorw("failed to get blob", "key", pkg.BlobKey, "error", err)
-		http.Error(w, "internal error", http.StatusInternalServerError)
+	// The gate covers the extraction only, never a slow client's download.
+	if err := h.nuspecGate.Acquire(r.Context()); err != nil {
+		http.Error(w, "request canceled", http.StatusServiceUnavailable)
 
 		return
 	}
-	defer func() { _ = rc.Close() }()
 
-	nuspec, err := readNuspec(rc)
+	nuspec, err := h.storedNuspec(r.Context(), pkg.BlobKey, pkg.PackageSize)
+
+	h.nuspecGate.Release()
+
 	if err != nil {
 		h.Log.Errorw("failed to read nuspec", "id", packageID, "version", pkg.Version, "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -802,7 +803,7 @@ func (h *HTTPHandler) serveNuspec(w http.ResponseWriter, r *http.Request, packag
 	w.Header().Set("Content-Length", strconv.Itoa(len(nuspec)))
 	w.WriteHeader(http.StatusOK)
 
-	_, _ = w.Write(nuspec)
+	_, _ = w.Write(nuspec) //nolint:gosec // G705: the package's own nuspec, served as application/xml
 }
 
 // catalogEntry is the registration "catalogEntry" object of one version. The
@@ -1178,8 +1179,8 @@ func (h *HTTPHandler) dependencyGroups(ctx context.Context, packageID string, v 
 
 // nuspecDependencyGroups derives the dependency groups of one package version
 // from its .nupkg blob, cached by blob digest (content-addressed, never stale).
-// A miss reads the package behind nuspecGate, which bounds how many packages
-// are held in memory at once. ok is false when the package could not be read
+// A miss reads the package behind nuspecGate, which bounds how many archive
+// directories and nuspecs are held in memory at once. ok is false when the package could not be read
 // or parsed; the failure is logged and not cached, and the caller degrades to
 // no dependency groups rather than failing the whole response.
 func (h *HTTPHandler) nuspecDependencyGroups(ctx context.Context, packageID string, v *models.NuGetPackage) (json.RawMessage, bool) {
@@ -1210,15 +1211,14 @@ func (h *HTTPHandler) nuspecDependencyGroups(ctx context.Context, packageID stri
 // readDependencyGroups parses the stored package of one version. ok is false
 // when the package could not be read, so the caller does not cache the result.
 func (h *HTTPHandler) readDependencyGroups(ctx context.Context, packageID string, v *models.NuGetPackage) (json.RawMessage, bool) {
-	rc, err := h.BlobStore.Get(ctx, v.BlobKey)
+	data, err := h.storedNuspec(ctx, v.BlobKey, v.PackageSize)
 	if err != nil {
-		h.Log.Warnw("failed to fetch package blob for dependency groups", "id", packageID, "version", v.Version, "error", err)
+		h.Log.Warnw("failed to read nuspec for dependency groups", "id", packageID, "version", v.Version, "error", err)
 
 		return nil, false
 	}
-	defer func() { _ = rc.Close() }()
 
-	nuspec, err := parseNuspec(rc)
+	nuspec, err := unmarshalNuspec(data)
 	if err != nil {
 		h.Log.Warnw("failed to parse nuspec for dependency groups", "id", packageID, "version", v.Version, "error", err)
 

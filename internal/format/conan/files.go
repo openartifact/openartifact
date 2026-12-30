@@ -14,6 +14,7 @@ import (
 	"path"
 	"strconv"
 
+	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/importmeta"
@@ -200,19 +201,22 @@ func (h *HTTPHandler) commit(
 		return
 	}
 
-	if previous != nil {
-		if previous.SHA256 == file.SHA256 {
-			h.keepDigests(r.Context(), previous, file)
-			h.writeStored(w, previous)
+	if previous != nil && previous.SHA256 == file.SHA256 {
+		h.keepDigests(r.Context(), previous, file)
+		h.writeStored(w, previous)
 
-			return
-		}
-
-		if gErr := trash.GuardReleaseByName(r, h.DB, s.repoName, "conan", s.recipe.Version); gErr != nil {
-			h.rejectImmutable(w, s, gErr)
-			return
-		}
+		return
 	}
+
+	gErr := trash.GuardReleaseByName(r, h.DB, s.repoName, "conan", s.recipe.Version)
+	if gErr != nil && (previous != nil || !errors.Is(gErr, trash.ErrImmutableRelease)) {
+		h.rejectImmutable(w, s, gErr)
+		return
+	}
+
+	// The lookup above only fails fast: the write itself refuses to replace a
+	// file that appeared since.
+	file.KeepExisting = gErr != nil
 
 	// Reserve quota before anything is persisted; every failure path below
 	// returns the reservation.
@@ -232,6 +236,11 @@ func (h *HTTPHandler) commit(
 
 		if errors.Is(err, errChecksumMiss) {
 			http.NotFound(w, r)
+			return
+		}
+
+		if errors.Is(err, database.ErrDuplicate) {
+			h.answerRace(w, r, s, file)
 			return
 		}
 
@@ -263,6 +272,28 @@ func (h *HTTPHandler) commit(
 	}))
 
 	h.writeStored(w, file)
+}
+
+// answerRace answers an upload that lost the path to a concurrent one: a
+// success when that one stored the same content, else the immutable refusal.
+func (h *HTTPHandler) answerRace(w http.ResponseWriter, r *http.Request, s *scope, file *models.ConanPackage) {
+	// The content this upload stored is unreferenced unless the winner shares it.
+	if delErr := storage.SafeDeleteBlob(r.Context(), h.DB, h.BlobStore, file.SHA256); delErr != nil {
+		h.Log.Warnw("failed to clean up conan blob", "sha256", file.SHA256, "error", delErr)
+	}
+
+	winner, err := h.DB.GetConanPackage(r.Context(), s.repoID, s.key(s.filename))
+	if err != nil {
+		h.fail(w, "failed to look up conan file", err, "path", s.resource()+"/"+s.filename)
+		return
+	}
+
+	if winner == nil || winner.SHA256 != file.SHA256 {
+		h.rejectImmutable(w, s, trash.ErrImmutableRelease)
+		return
+	}
+
+	h.writeStored(w, winner)
 }
 
 // store writes the blob, then the referencing row under the per-blob lock
