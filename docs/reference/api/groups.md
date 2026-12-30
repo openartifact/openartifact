@@ -127,6 +127,7 @@ Delete a group
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
 | `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
 | `404` | Group not found | - |
+| `409` | The change would leave no enabled admin (error code conflict) | `application/json`: [Error](schemas.md#error) |
 
 ### `GET /api/v1/groups/{id}/members`
 
@@ -183,6 +184,7 @@ Replace all members of a group
 | `400` | Invalid request | `application/json`: [Error](schemas.md#error) |
 | `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
 | `404` | Group not found | - |
+| `409` | The change would leave no enabled admin (error code conflict) | `application/json`: [Error](schemas.md#error) |
 
 ### `POST /api/v1/groups/{id}/members/{userId}`
 
@@ -227,6 +229,7 @@ Remove a user from a group
 | `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
 | `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
 | `404` | Group or user not found | - |
+| `409` | The change would leave no enabled admin (error code conflict) | `application/json`: [Error](schemas.md#error) |
 
 ### `GET /api/v1/users/{id}/groups`
 

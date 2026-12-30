@@ -378,13 +378,8 @@ func (h *AdminPermissionsHandler) handleUnassign(w http.ResponseWriter, r *http.
 	}
 
 	err := h.db.DeletePermissionAssignment(r.Context(), id, principalType, principalID)
-	if errors.Is(err, database.ErrLastAdmin) {
-		writeError(w, http.StatusConflict, "conflict", "cannot remove the last enabled admin")
-		return
-	}
-
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+		writeAdminChangeError(w, err)
 		return
 	}
 

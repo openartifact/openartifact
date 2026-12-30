@@ -5,6 +5,7 @@
 package quayapi
 
 import (
+	"errors"
 	"net/http"
 	"regexp"
 	"strings"
@@ -112,6 +113,17 @@ func (c *call) createTeam(orgName, name string) {
 	writeJSON(c.w, http.StatusOK, map[string]string{"name": name, "role": "member"})
 }
 
+// adminChangeError answers a failed team change: 409 when it would leave no
+// enabled admin, 500 otherwise.
+func (c *call) adminChangeError(op string, err error) {
+	if errors.Is(err, database.ErrLastAdmin) {
+		writeError(c.w, http.StatusConflict, "Cannot remove the last enabled admin")
+		return
+	}
+
+	c.internalError(op, err)
+}
+
 func (c *call) deleteTeam(orgName, name string) {
 	t := c.teamInOrg(orgName, name)
 	if t == nil {
@@ -119,7 +131,7 @@ func (c *call) deleteTeam(orgName, name string) {
 	}
 
 	if err := c.h.db.DeleteGroup(c.r.Context(), t.GroupID); err != nil {
-		c.internalError("delete team", err)
+		c.adminChangeError("delete team", err)
 		return
 	}
 
@@ -190,7 +202,7 @@ func (c *call) removeTeamMember(orgName, teamName, username string) {
 	}
 
 	if err := c.h.db.RemoveUserFromGroup(c.r.Context(), u.ID, t.GroupID); err != nil {
-		c.internalError("remove team member", err)
+		c.adminChangeError("remove team member", err)
 		return
 	}
 
