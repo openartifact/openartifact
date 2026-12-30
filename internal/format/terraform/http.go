@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/openartifact/openartifact/internal/gpgresolver"
@@ -97,7 +98,9 @@ type HTTPHandler struct {
 	proxy     ProxyServer
 	ticketKey []byte
 	now       func() time.Time
-	DB        HTTPStore
+	// wrappers maps a module blob key to its directory inside the archive.
+	wrappers sync.Map
+	DB       HTTPStore
 }
 
 // NewHTTPHandler creates the handler. baseURL is the configured server URL

@@ -9,7 +9,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -85,7 +88,9 @@ func (h *Handler) serveRubyGems(
 	case compactindex.KindVersions, compactindex.KindNames, compactindex.KindInfo:
 	}
 
-	if len(members) <= 1 {
+	// A lone member's files are passed through, unless a blocked member's names
+	// have to be kept from them.
+	if len(members) <= 1 && len(blockedOwners(r)) == 0 {
 		return false
 	}
 
@@ -144,6 +149,9 @@ func (h *Handler) collectGems(
 		return h.collect(r, sess, members, ask, be)
 	}
 
+	mr := memberGetRequest(r)
+	known := h.probeProxies(sess, mr, members, ask, true, be)
+
 	var (
 		c          collection
 		proxyTaken bool
@@ -155,10 +163,18 @@ func (h *Handler) collectGems(
 			continue
 		}
 
-		one := h.collect(r, sess, []*models.Repository{m}, ask, be)
-		c.docs = append(c.docs, one.docs...)
-		c.failed = append(c.failed, one.failed...)
-		proxyTaken = proxyTaken || (isProxy && len(one.docs) > 0)
+		a, ok := known[m.ID]
+		if !ok {
+			a = h.askMember(sess, mr, m, path, limit, be)
+		}
+
+		switch {
+		case a.found:
+			c.docs = append(c.docs, a)
+			proxyTaken = proxyTaken || isProxy
+		case a.failed:
+			c.fail(m)
+		}
 	}
 
 	return c
@@ -222,6 +238,23 @@ func (h *Handler) serveRubyGemsNames(
 	members []*models.Repository,
 	be Backend,
 ) {
+	var (
+		blocked map[string]struct{}
+		err     error
+	)
+
+	// Only proxy members can list a name that has to be left out.
+	if _, hasProxy := splitHosted(members); hasProxy {
+		blocked, err = h.blockedGemNames(r, grp)
+	}
+
+	if err != nil {
+		h.log.Errorw("failed to list hosted gems", "group", grp.Name, "error", err)
+		writeNoDocument(w, r, true)
+
+		return
+	}
+
 	h.serveMergedDoc(w, r, grp, members, be, mergedDoc{
 		ask:         memberAsk{path: samePath("names"), limit: maxRubyGemsVersionsBytes},
 		what:        "rubygems names",
@@ -241,6 +274,13 @@ func (h *Handler) serveRubyGemsNames(
 					continue
 				}
 
+				if d.member.RepoType == repotype.Proxy {
+					list = slices.DeleteFunc(list, func(name string) bool {
+						_, held := blocked[name]
+						return held
+					})
+				}
+
 				names = append(names, list...)
 			}
 
@@ -258,6 +298,29 @@ func (h *Handler) serveRubyGemsNames(
 	})
 }
 
+// blockedGemNames are the gems the blocked hosted members store, which the
+// proxy members' names listing leaves out unless the group merges proxy
+// versions.
+func (h *Handler) blockedGemNames(r *http.Request, grp *models.Repository) (map[string]struct{}, error) {
+	names := make(map[string]struct{})
+	if grp.MergeProxyVersions {
+		return names, nil
+	}
+
+	for _, m := range blockedOwners(r) {
+		gems, err := h.db.ListRubyGems(r.Context(), m.ID)
+		if err != nil {
+			return nil, fmt.Errorf("list gems of %s: %w", m.Name, err)
+		}
+
+		for _, g := range gems {
+			names[g.Name] = struct{}{}
+		}
+	}
+
+	return names, nil
+}
+
 // versionsHolder is a member's versions entry for one gem.
 type versionsHolder struct {
 	member *models.Repository
@@ -273,9 +336,9 @@ type versionsSource struct {
 
 // serveRubyGemsVersions answers versions. The merge is a pure function of the
 // members' versions files (each line carries the MD5 of the info file it stands
-// for), so it is cached under the members' validators: bundler asks for the file
-// on every install, and merging that of rubygems.org again for each 304 would
-// cost most of a second.
+// for) and of the gems their storage hides from the proxies, so it is cached
+// under both: bundler asks for the file on every install, and merging that of
+// rubygems.org again for each 304 would cost most of a second.
 func (h *Handler) serveRubyGemsVersions(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -283,24 +346,65 @@ func (h *Handler) serveRubyGemsVersions(
 	members []*models.Repository,
 	be Backend,
 ) {
+	stored, err := h.storedGemNames(r, grp, members)
+	if err != nil {
+		h.log.Errorw("failed to list hosted gems", "group", grp.Name, "error", err)
+		writeNoDocument(w, r, true)
+
+		return
+	}
+
 	ask := memberAsk{path: samePath("versions"), limit: maxRubyGemsVersionsBytes}
 
 	stamp, validated := memberStamp(r, members, ask, be)
 	if !validated {
-		doc, err := h.mergeRubyGemsVersions(r, grp, members, be)
+		doc, err := h.mergeRubyGemsVersions(r, grp, members, stored, be)
 		h.writeRubyGemsVersions(w, r, grp, doc, err)
 
 		return
 	}
 
-	key := hashFields(
+	fields := [][]byte{
 		[]byte("rubygems versions"), []byte(grp.ID), []byte(strconv.FormatBool(grp.MergeProxyVersions)), []byte(stamp),
-	)
+	}
+	// A gem that is yanked, or whose member is blocked, can leave every member's
+	// versions file as it was, so the stored names are part of the state.
+	for _, name := range slices.Sorted(maps.Keys(stored)) {
+		fields = append(fields, []byte(name))
+	}
 
-	doc, err := base.MergedRendered(r.Context(), key, func(ctx context.Context) (*base.Rendered, error) {
-		return h.mergeRubyGemsVersions(r.WithContext(ctx), grp, members, be)
+	doc, err := base.MergedRendered(r.Context(), hashFields(fields...), func(ctx context.Context) (*base.Rendered, error) {
+		return h.mergeRubyGemsVersions(r.WithContext(ctx), grp, members, stored, be)
 	})
 	h.writeRubyGemsVersions(w, r, grp, doc, err)
+}
+
+// storedGemNames are the gems the hosted members of the group store, blocked
+// ones included, when that keeps proxy versions out of the versions file.
+func (h *Handler) storedGemNames(
+	r *http.Request,
+	grp *models.Repository,
+	members []*models.Repository,
+) (map[string]struct{}, error) {
+	names := make(map[string]struct{})
+
+	hosted, hasProxy := nameOwners(r, members)
+	if grp.MergeProxyVersions || !hasProxy {
+		return names, nil
+	}
+
+	for _, m := range hosted {
+		gems, err := h.db.ListRubyGems(r.Context(), m.ID)
+		if err != nil {
+			return nil, fmt.Errorf("list gems of %s: %w", m.Name, err)
+		}
+
+		for _, g := range gems {
+			names[g.Name] = struct{}{}
+		}
+	}
+
+	return names, nil
 }
 
 // writeRubyGemsVersions answers with the merge doc, or with the error of it.
@@ -336,6 +440,7 @@ func (h *Handler) mergeRubyGemsVersions(
 	r *http.Request,
 	grp *models.Repository,
 	members []*models.Repository,
+	stored map[string]struct{},
 	be Backend,
 ) (*base.Rendered, error) {
 	sess := h.newSession(r.Context())
@@ -372,7 +477,7 @@ func (h *Handler) mergeRubyGemsVersions(
 		return nil, errNoDocument
 	}
 
-	out, mergeFailed, ok := h.mergeVersions(r, sess, grp, sources, be)
+	out, mergeFailed, ok := h.mergeVersions(r, sess, grp, sources, stored, be)
 	if !ok {
 		return nil, errMemberFailed
 	}
@@ -397,6 +502,7 @@ func (h *Handler) mergeVersions(
 	sess *mergeSession,
 	grp *models.Repository,
 	sources []versionsSource,
+	stored map[string]struct{},
 	be Backend,
 ) ([]byte, bool, bool) {
 	names := make(map[string]struct{})
@@ -413,6 +519,15 @@ func (h *Handler) mergeVersions(
 			if s.member.RepoType != repotype.Proxy {
 				hostedHas[name] = struct{}{}
 			}
+		}
+	}
+
+	// A gem a hosted member stores but lists no version of (all yanked, or the
+	// member is blocked) is not taken from a proxy either. stored is empty when
+	// the group merges proxy versions.
+	for name := range stored {
+		if _, listed := hostedHas[name]; !listed {
+			delete(names, name)
 		}
 	}
 
@@ -517,16 +632,17 @@ func rubygemsRef(relPath string) (PkgRef, bool) {
 
 	switch p.Kind {
 	case compactindex.KindInfo:
-		return PkgRef{probe: "info/" + p.Gem}, true
+		return PkgRef{probe: "info/" + p.Gem, storedNames: []string{p.Gem}}, true
 	case compactindex.KindGem, compactindex.KindGemspec:
 		split := compactindex.SplitFile(p.File)
 		if len(split) == 0 {
 			return PkgRef{}, false
 		}
 
-		ref := PkgRef{probe: "info/" + split[0].Name, file: true}
+		ref := PkgRef{probe: "info/" + split[0].Name, storedNames: []string{split[0].Name}, file: true}
 		for _, c := range split[1:] {
 			ref.altProbes = append(ref.altProbes, "info/"+c.Name)
+			ref.storedNames = append(ref.storedNames, c.Name)
 		}
 
 		return ref, true

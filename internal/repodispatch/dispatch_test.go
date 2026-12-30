@@ -21,6 +21,7 @@ import (
 	"github.com/openartifact/openartifact/internal/format/nix"
 	"github.com/openartifact/openartifact/internal/middleware"
 	"github.com/openartifact/openartifact/internal/proxy"
+	"github.com/openartifact/openartifact/internal/quarantine"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
@@ -40,6 +41,10 @@ type fakeDB struct {
 	repos   map[string]*models.Repository // by name
 	links   map[string][]*models.RepositoryGroupMember
 	entries map[string]*models.ProxyCacheEntry
+}
+
+func (*fakeDB) QuarantinedManifestDigests(context.Context, string) ([]quarantine.HeldManifest, error) {
+	return nil, nil
 }
 
 // IsArtifactQuarantined: nothing is quarantined in these tests.
@@ -296,3 +301,10 @@ func TestGroupWithoutPrincipalFailsClosed(t *testing.T) {
 		t.Errorf("status = %d, want 404", w.Code)
 	}
 }
+
+// The fake's hosted members store no packages; goDB answers for Go modules.
+func (d *fakeDB) HostedNamesHeld(context.Context, []string, []string) ([]models.HeldName, error) {
+	return nil, nil
+}
+
+func (d *fakeDB) ListRubyGems(context.Context, string) ([]*models.RubyGem, error) { return nil, nil }

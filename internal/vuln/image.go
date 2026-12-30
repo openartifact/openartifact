@@ -85,6 +85,8 @@ func PackageFromPURL(purl string) (Package, bool) {
 		if e, err := strconv.Atoi(quals.Get("epoch")); err == nil && e > 0 && !strings.Contains(version, ":") {
 			pkg.Version = strconv.Itoa(e) + ":" + version
 		}
+
+		pkg.setSource(purlSource(quals))
 	case "apk":
 		if !apkFromPURL(&pkg, namespace, quals) {
 			return Package{}, false
@@ -117,13 +119,20 @@ func apkFromPURL(pkg *Package, namespace []string, quals url.Values) bool {
 
 	pkg.Distro = AlpineDistro(distro)
 
-	// "upstream" may carry the source version: "openssl@3.3.0-r2".
-	source, _, _ := strings.Cut(cmp.Or(quals.Get("upstream"), quals.Get("origin")), "@")
-	if source != pkg.Name {
-		pkg.Source = source
-	}
+	// A subpackage has the version of its source package.
+	source, _ := purlSource(quals)
+	pkg.setSource(source, "")
 
 	return apkScanRefusal("", *pkg) == nil
+}
+
+// purlSource returns the source package a Package URL names in "upstream" (Syft,
+// and this server for Trivy documents) or "origin", and its version when the
+// qualifier carries one ("openssl@3.0.11-1").
+func purlSource(quals url.Values) (string, string) {
+	name, version, _ := strings.Cut(cmp.Or(quals.Get("upstream"), quals.Get("origin")), "@")
+
+	return name, version
 }
 
 // firstValid returns the first of candidates that is a valid distro, or "".

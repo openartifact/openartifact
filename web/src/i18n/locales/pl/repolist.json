@@ -188,7 +188,6 @@
   "rl.settings.editQuota": "Edytuj limit",
   "rl.settings.hideQuota": "Ukryj edytor limitu",
   "rl.settings.danger": "Strefa zagrożenia",
-  "rl.settings.deleteHint": "Usunięcie repozytorium usuwa jego pakiety. Tej operacji nie można cofnąć.",
   "rl.settings.delete": "Usuń repozytorium",
   "rl.federation.off": "Federacja jest wyłączona: to repozytorium nie jest udostępniane innym instancjom.",
   "rl.federation.setup": "Skonfiguruj federację",

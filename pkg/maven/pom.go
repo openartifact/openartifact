@@ -51,7 +51,11 @@ const MaxPOMBytes = 4 << 20
 
 func ParsePOM(r io.Reader) (*POM, error) {
 	var pom POM
-	if err := xml.NewDecoder(io.LimitReader(r, MaxPOMBytes)).Decode(&pom); err != nil {
+
+	dec := xml.NewDecoder(io.LimitReader(r, MaxPOMBytes))
+	dec.CharsetReader = CharsetReader
+
+	if err := dec.Decode(&pom); err != nil {
 		return nil, err
 	}
 

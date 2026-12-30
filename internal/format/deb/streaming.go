@@ -14,6 +14,7 @@ package deb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -26,6 +27,10 @@ import (
 type StreamPackagesStore interface {
 	ListDebPackageEntries(ctx context.Context, repoID string, dist string, comp string, arch string) ([]models.DebPackageEntry, error)
 }
+
+// errUnknownDistribution is the error of a Release of a distribution the
+// repository does not have.
+var errUnknownDistribution = errors.New("distribution not found")
 
 // StreamPackages writes a Packages file for the given distribution/component/arch
 // directly to w, applying the requested compression. Returns the number of bytes
@@ -83,7 +88,7 @@ func StreamRelease(ctx context.Context, database StreamReleaseStore, repoID, dis
 	}
 
 	if distID == "" {
-		return fmt.Errorf("stream release: distribution %q not found", dist) //nolint:err113 // dynamic error with runtime context
+		return fmt.Errorf("stream release: %w: %q", errUnknownDistribution, dist)
 	}
 
 	components, err := database.GetDebianComponentsByDist(ctx, distID)

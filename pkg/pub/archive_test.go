@@ -13,6 +13,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openartifact/openartifact/internal/safeyaml"
 	"github.com/openartifact/openartifact/pkg/pub/pubtest"
 )
 
@@ -67,6 +68,8 @@ func TestReadArchiveRejects(t *testing.T) {
 		"huge pubspec":    spec("name: a\nversion: 1.0.0\nx: " + strings.Repeat("y", MaxPubspecBytes) + "\n"),
 		"nan":             spec("name: a\nversion: 1.0.0\nx: .nan\n"),
 		"alias expansion": spec(aliasBomb()),
+		"repeated alias": spec("name: a\nversion: 1.0.0\nx: &x " + strings.Repeat("y", 1<<10) +
+			"\ny: [" + strings.Repeat("*x,", 2000) + "]\n"),
 	} {
 		_, err := ReadArchive(bytes.NewReader(pubtest.Tar(t, entries)))
 		if !errors.Is(err, ErrInvalid) {
@@ -129,5 +132,16 @@ func TestParsePubspecKeepsYAMLTypes(t *testing.T) {
 
 	if got["flag"] != true || got["n"] != float64(3) || got["when"] != "2024-01-02T00:00:00Z" || got["1"] != "numeric key" {
 		t.Errorf("pubspec = %s", p.Pubspec)
+	}
+}
+
+// The pubspec is refused while decoding, not after expanding it.
+func TestParsePubspecBoundsAliasExpansion(t *testing.T) {
+	t.Parallel()
+
+	doc := "name: a\nversion: 1.0.0\nx: &x " + strings.Repeat("y", 50<<10) + "\ny: [" + strings.Repeat("*x,", 1000) + "]\n"
+
+	if _, err := ParsePubspec([]byte(doc)); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), safeyaml.ErrExpansion.Error()) {
+		t.Errorf("err = %v, want the alias expansion refusal", err)
 	}
 }

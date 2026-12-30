@@ -137,13 +137,14 @@ func (p *MavenStore) CreateMavenArtifact(ctx context.Context, a *models.MavenArt
 	blobID := a.BlobID
 
 	written, err := p.upsertPackageFile(ctx, &PackageWrite{
-		RepoID:     a.RepositoryID,
-		Format:     "maven",
-		Name:       mavenPackageName(a.GroupID, a.ArtifactCoord),
-		NameKey:    mavenPackageName(a.GroupID, a.ArtifactCoord),
-		PkgAttrs:   map[string]any{"group_id": a.GroupID, "artifact_id": a.ArtifactCoord},
-		Version:    a.Version,
-		VersionKey: mavenVersionKey(a.Version, a.SnapshotTimestamp, a.SnapshotBuildNumber),
+		KeepExisting: a.KeepExisting,
+		RepoID:       a.RepositoryID,
+		Format:       "maven",
+		Name:         mavenPackageName(a.GroupID, a.ArtifactCoord),
+		NameKey:      mavenPackageName(a.GroupID, a.ArtifactCoord),
+		PkgAttrs:     map[string]any{"group_id": a.GroupID, "artifact_id": a.ArtifactCoord},
+		Version:      a.Version,
+		VersionKey:   mavenVersionKey(a.Version, a.SnapshotTimestamp, a.SnapshotBuildNumber),
 		// The version-level copy of the snapshot coordinates is rewritten
 		// only for a new version: every file of it carries the same values.
 		VersionMeta: meta,

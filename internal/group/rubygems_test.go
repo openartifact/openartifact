@@ -5,6 +5,7 @@
 package group
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -255,5 +256,47 @@ func TestRubyGemsGroup_VersionsMergedOncePerState(t *testing.T) {
 
 	if w := get(etag); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "7.1.0") {
 		t.Errorf("after a change = %d %q", w.Code, w.Body.String())
+	}
+}
+
+// Yanking every version of a gem, or blocking its member, can leave the
+// members' versions files as they were: the cached merge still follows.
+func TestRubyGemsGroup_CachedVersionsFollowStoredGems(t *testing.T) {
+	for _, mergeProxy := range []bool{false, true} {
+		t.Run(fmt.Sprintf("merge=%v", mergeProxy), func(t *testing.T) {
+			hosted := member("hosted", "rubygems", "hosted")
+			f := newFixture(t, "rubygems", hosted, member("mirror", "rubygems", "proxy"))
+			f.grp.MergeProxyVersions = mergeProxy
+			md5 := strings.Repeat("a", 32)
+			f.set("hosted", "versions", 200, gemVersions("2024-01-01T00:00:00Z", "own 1.0.0 "+strings.Repeat("a", 32)))
+			f.set("mirror", "versions", 200, gemVersions("2024-06-01T00:00:00Z", "internal 9.9.9 "+md5, "rails 7.0.0 "+md5))
+
+			be := f.backend()
+			be.ServeMember = func(w http.ResponseWriter, r *http.Request, m *models.Repository, p string) {
+				body := f.replies[m.Name][p].body
+				if !base.Revalidate(w, r, false, `"`+gemMD5(body)+`"`, 0) {
+					_, _ = io.WriteString(w, body)
+				}
+			}
+			check := func(state string, internal bool) {
+				t.Helper()
+
+				w := httptest.NewRecorder()
+				f.h.Serve(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil), f.grp, "versions", be)
+
+				got := w.Body.String()
+				if w.Code != http.StatusOK || !strings.Contains(got, "rails") || strings.Contains(got, "internal") != internal {
+					t.Errorf("%s: versions = %d %q, internal listed want %v", state, w.Code, got, internal)
+				}
+			}
+
+			check("unknown gem", true)
+
+			f.h.db.(*groupDB).rubyGems = map[string][]*models.RubyGem{"id-hosted": {{Name: "internal"}}}
+			check("yanked", mergeProxy)
+
+			hosted.Blocked = true
+			check("blocked", mergeProxy)
+		})
 	}
 }

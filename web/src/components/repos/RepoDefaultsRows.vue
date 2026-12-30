@@ -76,6 +76,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <AppButton variant="secondary" size="sm" data-testid="members-retry" @click="emit('retryMembers')">{{ t('rl.members.retry') }}</AppButton>
       </div>
       <RepoMembersEditor v-else v-model="form.members" :candidates="candidates" />
+      <div v-if="catalogError" class="flex flex-wrap items-center gap-3" data-testid="catalog-failed">
+        <p role="alert" class="text-sm text-danger">{{ t('ui.state.error.title') }}: {{ catalogError }}</p>
+        <AppButton variant="secondary" size="sm" @click="emit('retryCatalog')">{{ t('ui.state.retry') }}</AppButton>
+      </div>
       <FormField v-if="deployShown && membersState === 'ready'" :label="t('rl.deploy.label')" id="rl-deploy-target" :hint="t('rl.deploy.hint')">
         <select id="rl-deploy-target" v-model="form.deployTarget" :class="INPUT_CLASS">
           <option value="">{{ t('rl.deploy.none') }}</option>
@@ -208,9 +212,11 @@ const props = withDefaults(defineProps<{
   membersState?: 'ready' | 'loading' | 'failed'
   /** Whether `hosted` comes from a loaded repository catalog; false while it loads or after it failed. */
   catalogReady?: boolean
-}>(), { membersState: 'ready', catalogReady: true })
+  /** Why the catalog the candidates come from could not be loaded; '' when it could. */
+  catalogError?: string
+}>(), { membersState: 'ready', catalogReady: true, catalogError: '' })
 const form = defineModel<RepoForm>({ required: true })
-const emit = defineEmits<{ project: [project: Project | null]; retryMembers: [] }>()
+const emit = defineEmits<{ project: [project: Project | null]; retryMembers: []; retryCatalog: [] }>()
 
 const upstreamOpen = ref(false)
 // A proxy whose format has no default upstream cannot be created without one: put the field in front of the user.

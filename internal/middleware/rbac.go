@@ -238,7 +238,7 @@ func RBACMiddleware(cfg RBACConfig, db RBACMiddlewareStore, evaluator *auth.Eval
 			r = r.WithContext(deployCtx)
 
 			if authorizeRepoScope(w, r, cfg, db, evaluator, log, principal, credential, scope) {
-				next.ServeHTTP(w, r)
+				serveUnlessBlocked(next, w, r, db, log, scope.repoName)
 			}
 		})
 	}

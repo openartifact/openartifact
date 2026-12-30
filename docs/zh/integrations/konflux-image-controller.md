@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: f47fd97017c1dab1c9e23c0da1672412cf1632ccfa4a92c008b7ef5db432698e -->
+<!-- English source sha256: 27154d5c4420471a16176ee20a0cd9a38015297c09cfb56f28147c6870127413 -->
 
 # Konflux image-controller
 
@@ -78,7 +78,7 @@ Quay 按镜像设置可见性。OpenArtifact 按托管仓库设置,通过仓库�
 
 ## 删除镜像
 
-通过 API 删除仓库会移除镜像记录、它的标签、它的权限和它的通知。它不删除清单或层:docker [垃圾回收](../formats/docker.md#垃圾回收)会在没有任何东西引用它们、且宽限期(`OPENARTIFACT_DOCKER_GC_GRACE_PERIOD`,默认 `24h`)过去之后回收它们。删除标签会经过回收站,并尊重不可变发布(`409`)。
+通过 API 删除仓库会先按删除标签的方式删除它的每个标签,然后移除镜像记录、它的权限和它的通知。只要仓库保留[回收站](../operations/trash.md),标签就进入回收站。启用[不可变发布](../operations/trash.md#不可变发布)时,仍带有标签的镜像会以 `409` 拒绝,且不移除任何内容;管理员可以用 `?force=true` 覆盖。清单和层不在这里删除:docker [垃圾回收](../formats/docker.md#垃圾回收)会在没有任何东西引用它们、且宽限期(`OPENARTIFACT_DOCKER_GC_GRACE_PERIOD`,默认 `24h`)过去之后回收它们。
 
 ## 限制
 

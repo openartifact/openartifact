@@ -132,6 +132,7 @@ The server works the release out; the request needs no extra field. It uses thes
 
 For a `deb`:
 
+- Debian files its advisories under the source package, for example those of `libssl3` under `openssl`, so every scanner looks a package up by its source package and the version of that. They come from the `upstream` qualifier of an image (Trivy's source package statement is read too) and from the `Source` field of a package in a hosted repository. Without them, as for a cached file of a proxy, the name and version of the package itself are used, and advisories can be missed.
 - A release tag in the version wins: `+deb12u1` or `~deb12u1` is Debian 12, `~bpo12+1` is Debian 12 backports, `ubuntu0.22.04.1` or `~22.04.1` is Ubuntu 22.04.
 - Otherwise the distribution the package is stored in counts when it is a release codename such as `bookworm` or `jammy-security`. `artifact_id` must be the package's id.
 - A name like `stable` (also the upload default) or one you chose says nothing about the release.
@@ -186,7 +187,7 @@ Each Package URL type of the SBOM is mapped to an ecosystem:
 |---|---|---|
 | `npm`, `pypi`, `maven`, `cargo`, `gem`, `nuget`, `golang` | npm, PyPI, Maven, crates.io, RubyGems, NuGet, Go | answered from the [OSV mirror](osv-mirror.md) when it is enabled, by `api.osv.dev` otherwise |
 | `composer` | Packagist | OSV only |
-| `deb` | Debian | the `distro` qualifier or the release tag of the version selects the release for `grype` and `trivy`; `osv` matches by name and version |
+| `deb` | Debian | the `distro` qualifier or the release tag of the version selects the release for `grype` and `trivy`; `upstream` names the source package; `osv` matches by source package and version |
 | `rpm` | RPM | `distro` qualifier or the `.elN` / `.fcN` / `.amznN` tag of the release; `epoch` qualifier |
 | `apk` | Alpine | the `distro` qualifier selects the release and `upstream` or `origin` names the source package; [Wolfi, Chainguard, `edge`](#alpine-packages) and unknown releases are not scanned |
 | every other type | not scanned | import the result of a scanner that covers it (below) |
@@ -211,7 +212,7 @@ The call needs **write** access to the repository, so a deploy token can make it
 | `osv-scanner` | the JSON output of `osv-scanner` |
 | `oa` | `{"vulnerabilities":[{"id","severity","summary","cvss","fixed_in","package","references","aliases"}]}` |
 
-The body is limited to 32 MiB and 50 000 findings. The result is stored as a completed scan of the digest with the scanner `external:<scanner>` (`external:<format>` without `scanner`), so the gate, quarantine, exports and webhooks treat it like a scan of this server. A document that cannot be read answers `422 invalid_scan_result`. The gate uses the newest scan of a digest that ran, with any scanner. A scan that has not run yet (a first scan still running, or one waiting for a free scan slot) counts only when the digest has no other.
+The body is limited to 32 MiB and 50 000 findings. A result with more than 50 000 entries in one list (runs' rules or results, packages, vulnerabilities) or more than 4 000 000 JSON values is refused. The result is stored as a completed scan of the digest with the scanner `external:<scanner>` (`external:<format>` without `scanner`), so the gate, quarantine, exports and webhooks treat it like a scan of this server. A document that cannot be read answers `422 invalid_scan_result`. The gate uses the newest scan of a digest that ran, with any scanner. A scan that has not run yet (a first scan still running, or one waiting for a free scan slot) counts only when the digest has no other.
 
 ### Gates for pipelines
 
@@ -353,9 +354,9 @@ curl -sS -X POST HOST/api/v1/repositories/REPO/secrets/scan -H 'Authorization: B
 | `GET …/secrets/scans/export[?flagged=true]`, `GET …/secrets/scans/{id}/export` | findings of all (or flagged) scans of the repository, or of one scan, as [SARIF, CSV or JSON](#exporting-findings-sarif-csv-json); never a secret value |
 | `POST …/secrets/scans/{id}/quarantine` | `{"quarantined":true\|false}`; applies to the scan's `artifact_id` |
 
-The result has `scan_status` `clean` or `flagged`, `finding_count` and `findings`. Findings never contain the secret: `type`, `description`, `severity`, `redacted_value` (always `****`: no part of the value and not its length) and a `line_hint` around the match with every detected secret in the window masked (secrets that touch or overlap are masked as one `****`).
+The result has `scan_status` `clean` or `flagged`, `finding_count` and `findings`. Findings never contain the secret: `type`, `description`, `severity`, `redacted_value` (always `****`: no part of the value and not its length) and `line_hint`, which only names the line the match starts on (`line 12`); no surrounding text is kept. Findings stored by earlier releases have an empty `line_hint`.
 
-A text or a metadata object yields at most 1000 findings each: when it holds more matches, the findings of the rules the scanner tries first (`aws_access_key`, `aws_secret_key`, `github_token` and so on, in the built-in order; within a rule, the first matches in text order) are reported, the rest are dropped, still masked in the hints, and the server logs `secret scan findings truncated`. Fix the secrets you are shown and scan again to see the others. The scan itself takes time linear in the size of the text.
+A text or a metadata object yields at most 1000 findings each: when it holds more matches, the findings of the rules the scanner tries first (`aws_access_key`, `aws_secret_key`, `github_token` and so on, in the built-in order; within a rule, the first matches in text order) are reported, the rest are dropped and the server logs `secret scan findings truncated`. Fix the secrets you are shown and scan again to see the others. The scan itself takes time linear in the size of the text.
 
 | Rule (`type`) | Severity |
 |---|---|
@@ -474,4 +475,4 @@ An artifact matches when its scan's `artifact_id` equals an identifier the downl
 | Go | the `.zip`, `.mod` and `.info` of the version |
 | Maven, npm, raw | also the file path, for example `com/acme/lib/1.0/lib-1.0.jar`, `name@version` or `name/-/<tarball>`, or the raw file path |
 
-For Docker, blob `GET` and `HEAD`, cross-repository mount and promotion are blocked. A layer shared with another image is blocked for both while the quarantined image holds it.
+For Docker, blob `GET` and `HEAD`, cross-repository mount and promotion are blocked. A layer shared with another image is blocked for both while the quarantined image holds it. Docker proxy repositories block pulls of the manifest and its blobs the same way, and the images listed by a quarantined image index too. To find them, the proxy fetches manifests it has not cached from the upstream; a manifest the upstream does not have or cannot deliver in time blocks nothing else until it can be read, and a warning is logged. A pull that would need more than 256 such fetches answers `500` until later requests have read them all.

@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -144,7 +143,7 @@ func (h *HTTPHandler) handleMetadataFile(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *HTTPHandler) handlePackageDownload(w http.ResponseWriter, r *http.Request) {
-	vars := urlparams.Vars(r)
+	vars := urlparams.Decoded(r)
 
 	repo, err := h.resolveRepo(r.Context(), vars["name"])
 	if err != nil {
@@ -153,9 +152,9 @@ func (h *HTTPHandler) handlePackageDownload(w http.ResponseWriter, r *http.Reque
 	}
 
 	repoID := repo.ID
-	// chi hands out the raw path; primary.xml hrefs are percent-encoded.
-	filename, err := url.PathUnescape(vars["filename"])
-	if err != nil || !pathseg.Name(filename) {
+
+	filename := vars["filename"]
+	if !pathseg.Name(filename) {
 		http.NotFound(w, r)
 		return
 	}

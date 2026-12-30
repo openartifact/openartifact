@@ -73,12 +73,15 @@ function addRow(): void {
   rows.value.push({ id: nextId++, key: '', value: '' })
 }
 
-// The form restarts from the stored properties every time it opens.
+// The form restarts from the stored properties every time it opens, and saving compares it with that same copy:
+// only what the user changed in the form is written or deleted.
+let opened: ArtifactProperties = {}
 watch(
   () => props.open,
   (open) => {
     if (!open) return
-    rows.value = propertyRows(props.properties).map((r) => ({ ...r, id: nextId++ }))
+    opened = { ...props.properties }
+    rows.value = propertyRows(opened).map((r) => ({ ...r, id: nextId++ }))
     error.value = ''
   },
   { immediate: true },
@@ -90,7 +93,7 @@ async function save(): Promise<void> {
     error.value = tp('artifact.props.duplicate', { name: dup })
     return
   }
-  const { set, remove } = propertyChanges(props.properties, rows.value)
+  const { set, remove } = propertyChanges(opened, rows.value)
   saving.value = true
   error.value = ''
   try {

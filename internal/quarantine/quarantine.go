@@ -82,6 +82,13 @@ func Enforce(w http.ResponseWriter, r *http.Request, db Checker, repoID string, 
 	}, keys...)
 }
 
+// HeldManifest is a quarantined docker manifest of a proxy repository.
+type HeldManifest struct {
+	Sum    string // hex sha256 of its content
+	Reason Reason
+	Image  string // the image a record names it under, "" when none does
+}
+
 // EnforceWith is Enforce with the refusal written by refuse, which is told why
 // the artifact is held. The failure to determine the state is still a 500.
 func EnforceWith(w http.ResponseWriter, r *http.Request, db Checker, repoID string, refuse func(Reason), keys ...string) bool {

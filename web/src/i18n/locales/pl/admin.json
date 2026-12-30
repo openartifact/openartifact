@@ -249,6 +249,7 @@
   "adm.projects.policy.allFormats": "Zezwalaj na każdy format",
   "adm.projects.policy.allowedFormats": "Dozwolone formaty",
   "adm.projects.policy.allowedFormatsHint": "Repozytoria tego projektu mogą używać tylko wybranych formatów.",
+  "adm.projects.policy.formatsMissing": "Wybierz co najmniej jeden format.",
   "adm.projects.policy.allowedRepoTypes": "Dozwolone typy repozytoriów",
   "adm.projects.policy.repoType.hosted": "Hostowane",
   "adm.projects.policy.repoType.proxy": "Proxy",

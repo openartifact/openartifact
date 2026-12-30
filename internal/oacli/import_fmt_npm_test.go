@@ -721,7 +721,7 @@ func TestImportNPMResumesFromStateFile(t *testing.T) {
 	}
 
 	raw, err := os.ReadFile(state)
-	if err != nil || strings.Count(string(raw), "\n") != 5 {
+	if err != nil || strings.Count(string(raw), `"key":`) != 5 {
 		t.Fatalf("state file = %q, %v", raw, err)
 	}
 }

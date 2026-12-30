@@ -117,7 +117,8 @@ func (s *Service) ivyFetchOpts(ctx context.Context, repo *models.Repository, key
 
 // verifyIvyFile compares the spooled body with the first checksum sidecar the
 // upstream has for key. ok is false when it has none (the file is then
-// unverified); a failing sidecar request is an error, a missing one is not.
+// unverified); a failing sidecar request is an error (errUpstreamDown when the
+// upstream was unavailable), a missing one is not.
 func (s *Service) verifyIvyFile(ctx context.Context, repo *models.Repository, key string, spool io.ReadSeeker) (bool, error) {
 	for _, d := range ivyDigests {
 		want, found, err := s.fetchIvyDigest(ctx, repo, key, d)
@@ -164,7 +165,7 @@ func (s *Service) fetchIvyDigest(ctx context.Context, repo *models.Repository, k
 
 	client, verr := s.outbound(ctx, repo, target)
 	if verr != nil {
-		return "", false, fmt.Errorf("checksum url: %w", verr)
+		return "", false, fmt.Errorf("checksum url: %w: %w", outboundError(verr), verr)
 	}
 
 	req, err := s.newUpstreamRequest(ctx, repo, target, fetchOpts{})
@@ -174,20 +175,22 @@ func (s *Service) fetchIvyDigest(ctx context.Context, repo *models.Repository, k
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", false, fmt.Errorf("fetch %s checksum: %w", d.ext, err)
+		return "", false, fmt.Errorf("%w: fetch %s checksum: %w", errUpstreamDown, d.ext, err)
 	}
 	defer func() { base.CloseLog(resp.Body, s.log) }()
 
 	switch {
 	case resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone:
 		return "", false, nil
+	case upstreamUnavailable(resp.StatusCode):
+		return "", false, fmt.Errorf("%w: %s checksum answered %d", errUpstreamDown, d.ext, resp.StatusCode)
 	case resp.StatusCode != http.StatusOK:
 		return "", false, fmt.Errorf("%w: %s checksum answered %d", errUpstream, d.ext, resp.StatusCode)
 	}
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxIvyDigestBytes+1))
 	if err != nil {
-		return "", false, fmt.Errorf("read %s checksum: %w", d.ext, err)
+		return "", false, fmt.Errorf("%w: read %s checksum: %w", errUpstreamDown, d.ext, err)
 	}
 
 	want, ok := parseIvyDigest(body, d.size)
