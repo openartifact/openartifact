@@ -421,6 +421,7 @@ func (a *app) registerWebhooksAndBackup() {
 	backupEngine := backup.NewEngine(db, a.store.blobs, log, a.cfg.Backup.BackupDir)
 	backupEngine.SetLeaseTTL(a.cfg.Backup.LeaseTTL)
 	backupEngine.SetWorkers(w.metadata)
+	a.setupBackupAI(backupEngine)
 	api.NewBackupHandler(db, log, evaluator, backupEngine).WithTasks(a.tasks).RegisterAuthed(authedAPI)
 }
 
