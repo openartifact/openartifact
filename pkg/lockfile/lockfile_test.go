@@ -9,7 +9,10 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/openartifact/openartifact/internal/safeyaml"
 )
 
 // jsDeps is what each JavaScript fixture installs from the registry: the same
@@ -620,5 +623,35 @@ func TestGraphRecorded(t *testing.T) {
 		if got := GraphRecorded(tc.kind, []byte(tc.data)); got != tc.want {
 			t.Errorf("GraphRecorded(%s, %q) = %v, want %v", tc.kind, tc.data, got, tc.want)
 		}
+	}
+}
+
+func TestParsePNPMSkipsAnEmptyLaterDocument(t *testing.T) {
+	const boot = "lockfileVersion: '9.0'\npackages:\n  a@1.0.0: {}\n"
+
+	for _, tc := range []struct{ name, data string }{
+		{"nothing after the marker", boot + "---\n"},
+		{"only a comment", boot + "---\n# nothing\n"},
+		{"null", boot + "---\nnull\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deps, err := Parse(PNPM, []byte(tc.data))
+			if err != nil || len(deps) != 1 || deps[0].Name != "a" {
+				t.Fatalf("deps = %+v, err = %v, want the package of the first document", deps, err)
+			}
+		})
+	}
+}
+
+// The alias allowance is one for the file, not one for each document.
+func TestParsePNPMSharesOneAliasBudget(t *testing.T) {
+	doc := "lockfileVersion: '9.0'\nx: &a \"" + strings.Repeat("x", 100<<10) + "\"\ny: [" + strings.Repeat("*a,", 6) + "]\n"
+
+	if _, err := Parse(PNPM, []byte(doc)); err != nil {
+		t.Fatalf("one document: %v", err)
+	}
+
+	if _, err := Parse(PNPM, []byte(doc+"---\n"+doc)); !errors.Is(err, safeyaml.ErrExpansion) {
+		t.Fatalf("two documents: err = %v, want ErrExpansion", err)
 	}
 }

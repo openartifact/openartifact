@@ -13,6 +13,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/openartifact/openartifact/internal/safeyaml"
 )
 
 // pnpmLock is the part of pnpm-lock.yaml Parse reads. Lockfile version 5 keys
@@ -88,9 +90,12 @@ type pnpmPackage struct {
 // The file holds one YAML document or two: a boot document with the config
 // dependencies and the pnpm version of the project, then the project's own
 // lockfile (https://pnpm.io/lockfile). Each has its own importers, packages and
-// snapshots, so each is read on its own.
+// snapshots, so each is read on its own; the second may be empty.
 func parsePNPM(data []byte) ([]Dep, error) {
-	var deps []Dep
+	var (
+		deps   []Dep
+		budget safeyaml.Budget
+	)
 
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 
@@ -106,8 +111,12 @@ func parsePNPM(data []byte) ([]Dep, error) {
 			return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
 		}
 
+		if n > 0 && emptyDocument(&doc) {
+			continue
+		}
+
 		var lock pnpmLock
-		if err := decodeYAMLMapping(&doc, &lock); err != nil {
+		if err := decodeYAMLMapping(&doc, &budget, &lock); err != nil {
 			return nil, err
 		}
 
@@ -118,6 +127,12 @@ func parsePNPM(data []byte) ([]Dep, error) {
 
 		deps = append(deps, found...)
 	}
+}
+
+// emptyDocument reports whether a YAML document holds nothing: pnpm writes one
+// after the boot document of a project without dependencies of its own.
+func emptyDocument(doc *yaml.Node) bool {
+	return len(doc.Content) == 0 || doc.Content[0].ShortTag() == "!!null"
 }
 
 // pnpmPackages are the registry packages of one document of a pnpm-lock.yaml.
