@@ -876,7 +876,7 @@ func propsSearch(client *Client, repo, key, value, outFmt string) {
 
 	_, _ = fmt.Fprintln(w, "ARTIFACT_ID\tNAME")
 	for _, id := range result.ArtifactIDs {
-		_, _ = fmt.Fprintf(w, "%s\t%s\n", id, names[id])
+		_, _ = fmt.Fprintf(w, "%s\t%s\n", printable(id), printable(names[id]))
 	}
 
 	_ = w.Flush()

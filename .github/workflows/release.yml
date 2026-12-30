@@ -82,6 +82,7 @@ jobs:
     outputs:
       prerelease: ${{ steps.check.outputs.prerelease }}
       latest: ${{ steps.check.outputs.latest }}
+      minor: ${{ steps.check.outputs.minor }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,7 +99,7 @@ jobs:
           fi
           # The Tekton catalog defaults to the oa-tekton image of its own release.
           stale=$(grep -rnoE 'ghcr\.io/openartifact/oa-tekton:[^"[:space:]]+' integrations/tekton scripts/smoke |
-            grep -vF "oa-tekton:$file" || true)
+            grep -vE "oa-tekton:${file//./\\.}\$" || true)
           if [ -n "$stale" ]; then
             echo "::error::Tekton catalog image tags do not match VERSION ($file):"
             echo "$stale"
@@ -108,16 +109,25 @@ jobs:
             *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
             *)   echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
           esac
-          # `latest` moves only when this tag is the highest stable version, so
-          # re-releasing an older tag (workflow_dispatch) never downgrades it.
-          highest=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref | sub("^refs/tags/"; "")' |
-            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          # `latest` moves only when this tag is the highest stable version, and
+          # `X.Y` only when it is the highest of its minor line, so re-releasing
+          # an older tag (workflow_dispatch) never downgrades either.
+          tags=$(gh api --paginate "repos/$GH_REPO/git/matching-refs/tags/v" --jq '.[].ref | sub("^refs/tags/"; "")')
+          stable=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<< "$tags" | sort -V || true)
+          highest=$(tail -n 1 <<< "$stable")
+          highest_minor=$(awk -v line="${REF%.*}." 'index($0, line) == 1' <<< "$stable" | tail -n 1)
+          latest=false
+          minor=false
           case "$tag" in
-            *-*) latest=false ;;
-            *)   if [ "$REF" = "$highest" ]; then latest=true; else latest=false; fi ;;
+            *-*) ;;
+            *)
+              if [ "$REF" = "$highest" ]; then latest=true; fi
+              if [ "$REF" = "$highest_minor" ]; then minor=true; fi
+              ;;
           esac
-          echo "highest stable tag: ${highest:-none}; $REF moves latest: $latest"
+          echo "highest stable tag: ${highest:-none} (of the minor line: ${highest_minor:-none}); $REF moves latest: $latest, X.Y: $minor"
           echo "latest=$latest" >> "$GITHUB_OUTPUT"
+          echo "minor=$minor" >> "$GITHUB_OUTPUT"
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
@@ -208,9 +218,13 @@ jobs:
           ref: ${{ env.REF }}
           persist-credentials: false
 
+      # The commit is the checked-out tag's: github.sha is the dispatching
+      # branch's on a manual run.
       - name: read VERSION
         id: version
-        run: echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -240,7 +254,7 @@ jobs:
             latest=false
           tags: |
             type=semver,pattern={{version}},value=${{ env.REF }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ env.REF }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.REF }},enable=${{ needs.verify.outputs.minor == 'true' }}
             type=raw,value=latest,enable=${{ needs.verify.outputs.latest == 'true' }}
           labels: &oci |
             org.opencontainers.image.title=OpenArtifact
@@ -266,7 +280,7 @@ jobs:
           tags: ${{ env.LOCAL_TAG }}
           build-args: |
             VERSION=${{ steps.version.outputs.version }}
-            COMMIT=${{ github.sha }}
+            COMMIT=${{ steps.version.outputs.commit }}
             BUILD_TIME=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
           cache-to: type=local,dest=${{ env.BUILDX_CACHE }},mode=max
 
@@ -295,7 +309,7 @@ jobs:
           tags: ${{ env.LOCAL_TAG_ARM64 }}
           build-args: |
             VERSION=${{ steps.version.outputs.version }}
-            COMMIT=${{ github.sha }}
+            COMMIT=${{ steps.version.outputs.commit }}
             BUILD_TIME=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
           cache-to: type=local,dest=${{ env.BUILDX_CACHE_ARM64 }},mode=max
 
@@ -319,7 +333,7 @@ jobs:
           push: true
           build-args: |
             VERSION=${{ steps.version.outputs.version }}
-            COMMIT=${{ github.sha }}
+            COMMIT=${{ steps.version.outputs.commit }}
             BUILD_TIME=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}

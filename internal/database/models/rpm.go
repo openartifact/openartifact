@@ -130,8 +130,10 @@ type ComponentBlob struct {
 	MediaType string
 	// Path and AltID are the other names a quarantine may be recorded under:
 	// the stored file's path and version id, or a docker manifest's row id.
-	Path  string
-	AltID string
+	Path    string
+	AltID   string
+	Release string // rpm release ("" for other rows)
+	Epoch   int    // rpm epoch
 }
 
 type Component struct {

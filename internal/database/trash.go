@@ -120,12 +120,11 @@ var _ TrashOps = (*PostgresDB)(nil)
 // SetTrashRetentionDays sets the server-wide default retention, in days, for
 // repositories whose trash_retention_days is NULL.
 func (p *TrashStore) SetTrashRetentionDays(days int) {
-	if days < 0 {
-		days = 0
-	}
-
-	p.trashDefaultDays.Store(int32(min(days, maxTrashRetentionDays)))
+	p.trashDefaultDays.Store(ClampTrashRetentionDays(days))
 }
+
+// ClampTrashRetentionDays returns the retention applied for a configured one.
+func ClampTrashRetentionDays(days int) int32 { return int32(min(max(days, 0), maxTrashRetentionDays)) }
 
 // maxTrashRetentionDays caps retention so interval arithmetic cannot overflow.
 const maxTrashRetentionDays = 36500

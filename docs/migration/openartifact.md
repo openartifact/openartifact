@@ -59,7 +59,7 @@ Syntax: `oa [global flags] import openartifact --source-url URL (--all | --repo 
 | `--formats F,F` | With `--all`: only repositories of these formats, for example `--formats maven,docker`. |
 | `--repo SRC[:DST]` | One repository, repeatable, as in the other sources. Must be hosted. |
 | `--dry-run` | Counts what would be copied, with **no writes** to the destination: per repository and format the number of assets listed and the number that would be uploaded, already present, resumed from the state file or ignored, and their bytes. The source and the destination are read. |
-| `--state-file F` | Resume file, as for the other sources. |
+| `--state-file F` | Resume file, as for the other sources: it belongs to one source and destination server. |
 | `--create-repos` | Create missing destination repositories as hosted repositories of the same format. Not needed after `oa apply` of the [config manifests](#configuration). |
 | `--properties` | Artifact properties to copy. For this source the default is `*` (every property of the artifact, including `deb.*` and `build.*`); `none` disables it. |
 | `--deb-distribution D[,D...]` | Debian distributions to look for the placement of each `.deb` in (default `stable`), see [Debian placement](#debian-placement). |

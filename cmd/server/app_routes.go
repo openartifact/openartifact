@@ -317,6 +317,7 @@ func (a *app) registerRepositoryRoutes() {
 		WithBlobStore(a.store.blobs).
 		WithProxy(w.proxySvc).
 		WithPublisher(w.webhook).
+		WithTrashDefaultDays(a.cfg.Trash.RetentionDays).
 		WithGroupMetadata(w.groupMeta).
 		WithUpstreamEnvProxy(a.cfg.Workers.ProxyUpstreamEnvProxy).
 		WithUpstreamProxyHosts(a.cfg.Workers.ProxyUpstreamProxyHosts).
@@ -421,6 +422,7 @@ func (a *app) registerWebhooksAndBackup() {
 	backupEngine := backup.NewEngine(db, a.store.blobs, log, a.cfg.Backup.BackupDir)
 	backupEngine.SetLeaseTTL(a.cfg.Backup.LeaseTTL)
 	backupEngine.SetWorkers(w.metadata)
+	a.setupBackupAI(backupEngine)
 	api.NewBackupHandler(db, log, evaluator, backupEngine).WithTasks(a.tasks).RegisterAuthed(authedAPI)
 }
 

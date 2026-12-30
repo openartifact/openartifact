@@ -176,7 +176,6 @@
   "rl.settings.editQuota": "Editar cota",
   "rl.settings.hideQuota": "Ocultar editor de cota",
   "rl.settings.danger": "Zona de perigo",
-  "rl.settings.deleteHint": "Excluir um repositório remove seus pacotes. Isso não pode ser desfeito.",
   "rl.settings.delete": "Excluir repositório",
   "rl.federation.off": "A federação está desativada: este repositório não é compartilhado com outras instâncias.",
   "rl.federation.setup": "Configurar federação",

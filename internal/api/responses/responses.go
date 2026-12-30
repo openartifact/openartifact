@@ -108,7 +108,10 @@ type RepositoryResponse struct {
 	// the server default, 0 deletes immediately. ImmutableReleases forbids
 	// deleting or overwriting released versions (an admin can force).
 	TrashRetentionDays *int `json:"trash_retention_days"`
-	ImmutableReleases  bool `json:"immutable_releases"`
+	// TrashRetentionEffectiveDays is the retention a delete applies: the
+	// repository's own value or else the server default; 0 means no trash.
+	TrashRetentionEffectiveDays *int `json:"trash_retention_effective_days,omitempty"`
+	ImmutableReleases           bool `json:"immutable_releases"`
 
 	// MergeProxyVersions (groups only): false means hosted members win a
 	// package name and proxy members' versions of it are hidden; true merges
