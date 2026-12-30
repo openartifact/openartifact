@@ -8,7 +8,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
 
 	pkgdeb "github.com/M0Rf30/pkgformat/deb"
 
@@ -199,12 +198,11 @@ func (h *HTTPHandler) servePackages(
 }
 
 func (h *HTTPHandler) handlePoolFile(w http.ResponseWriter, r *http.Request) {
-	vars := urlparams.Vars(r)
+	vars := urlparams.Decoded(r)
 	name := vars["name"]
 
-	// chi hands out the raw path, so "libstdc%2b%2b6_1.deb" arrives encoded.
-	filename, err := url.PathUnescape(vars["filename"])
-	if err != nil || !pathseg.Name(filename) {
+	filename := vars["filename"]
+	if !pathseg.Name(filename) {
 		http.NotFound(w, r)
 		return
 	}
