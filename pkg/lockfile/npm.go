@@ -24,13 +24,12 @@ type npmPackage struct {
 	OptionalDependencies map[string]string `json:"optionalDependencies"` //nolint:tagliatelle // package-lock.json wire format
 	PeerDependencies     map[string]string `json:"peerDependencies"`     //nolint:tagliatelle // package-lock.json wire format
 
-	Name        string `json:"name"`
-	Version     string `json:"version"`
-	Resolved    string `json:"resolved"`
-	Link        bool   `json:"link"`
-	InBundle    bool   `json:"inBundle"` //nolint:tagliatelle // package-lock.json wire format
-	Dev         bool   `json:"dev"`
-	DevOptional bool   `json:"devOptional"` //nolint:tagliatelle // package-lock.json wire format
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+	Resolved string `json:"resolved"`
+	Link     bool   `json:"link"`
+	InBundle bool   `json:"inBundle"` //nolint:tagliatelle // package-lock.json wire format
+	Dev      bool   `json:"dev"`
 }
 
 type npmV1Dep struct {
@@ -97,7 +96,9 @@ func npmPackages(pkgs map[string]npmPackage) []Dep {
 			requiredBy = append(append([]string{}, requiredBy...), by[folder]...)
 		}
 
-		deps = append(deps, Dep{Name: name, Version: p.Version, Dev: p.Dev || p.DevOptional, RequiredBy: requiredBy})
+		// Not devOptional: npm installs those unless both dev and optional
+		// dependencies are left out.
+		deps = append(deps, Dep{Name: name, Version: p.Version, Dev: p.Dev, RequiredBy: requiredBy})
 	}
 
 	return deps

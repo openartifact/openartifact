@@ -246,6 +246,7 @@
   "adm.projects.policy.allFormats": "すべてのフォーマットを許可",
   "adm.projects.policy.allowedFormats": "許可するフォーマット",
   "adm.projects.policy.allowedFormatsHint": "このプロジェクトのリポジトリは、選択したフォーマットのみ使用できます。",
+  "adm.projects.policy.formatsMissing": "フォーマットを 1 つ以上選択してください。",
   "adm.projects.policy.allowedRepoTypes": "許可するリポジトリの種類",
   "adm.projects.policy.repoType.hosted": "ホスト型",
   "adm.projects.policy.repoType.proxy": "プロキシ",

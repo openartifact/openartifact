@@ -327,13 +327,41 @@ describe('RepoSettings: saving', () => {
     expect(w.emitted('saved')).toHaveLength(1)
   })
 
-  it('re-seeds the form and clears the dirty state when the repository prop changes', async () => {
+  const description = (w: VueWrapper) => (w.find('#rl-description').element as HTMLTextAreaElement).value
+
+  it('takes the new values of a repository the user has not edited', async () => {
+    serve()
+    const w = await mountSettings(repo({ description: 'old' }))
+    await w.setProps({ repo: repo({ description: 'from server' }) })
+    expect(description(w)).toBe('from server')
+    expect(saveDisabled(w)).toBe(true)
+  })
+
+  it('keeps an edit when another section saved the same repository', async () => {
     serve()
     const w = await mountSettings(repo({ description: 'old' }))
     await w.find('#rl-description').setValue('typed')
+    await w.setProps({ repo: repo({ description: 'old', federated: true }) })
+    expect(description(w)).toBe('typed')
     expect(saveDisabled(w)).toBe(false)
-    await w.setProps({ repo: repo({ description: 'from server' }) })
-    expect((w.find('#rl-description').element as HTMLTextAreaElement).value).toBe('from server')
+  })
+
+  it('starts over for another repository', async () => {
+    serve()
+    const w = await mountSettings(repo({ description: 'old' }))
+    await w.find('#rl-description').setValue('typed')
+    await w.setProps({ repo: repo({ id: 'r2', name: 'other', description: 'theirs' }) })
+    expect(description(w)).toBe('theirs')
+    expect(saveDisabled(w)).toBe(true)
+  })
+
+  it('shows the stored value after its own save', async () => {
+    serve((c) => (c.method === 'PATCH' ? json(repo({ description: 'typed' })) : undefined))
+    const w = await mountSettings(repo({ description: 'old' }))
+    await w.find('#rl-description').setValue(' typed ')
+    await save(w)
+    await w.setProps({ repo: w.emitted('saved')![0]![0] as Repository })
+    expect(description(w)).toBe('typed')
     expect(saveDisabled(w)).toBe(true)
   })
 })
@@ -473,12 +501,17 @@ describe('RepoSettings: project move', () => {
     })
     const w = await mountSettings(repo({ project: 'team-a' }), { admin: true })
     await w.find('#rl-project').setValue('')
+    expect(saveDisabled(w)).toBe(false)
+    // Back to the original project: nothing to move, nothing else changed.
+    await w.find('#rl-project').setValue('team-a')
+    expect(saveDisabled(w)).toBe(true)
+
+    await w.find('#rl-project').setValue('')
     await save(w)
     expect(writes(calls)[0].body).toMatchObject({ project: 'system' })
-
+    // The repository is in the system project now, so the first one is a move again.
     await w.find('#rl-project').setValue('team-a')
-    // Back to the original project: nothing to move, nothing else changed.
-    expect(saveDisabled(w)).toBe(true)
+    expect(saveDisabled(w)).toBe(false)
   })
 
   it('does not send a project for non-admins and does not let them pick one', async () => {

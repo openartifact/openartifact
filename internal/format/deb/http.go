@@ -5,10 +5,11 @@
 package deb
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
-	"net/url"
 
 	pkgdeb "github.com/M0Rf30/pkgformat/deb"
 
@@ -120,12 +121,23 @@ func (h *HTTPHandler) handleRelease(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Streaming fallback: generate on-the-fly from DB.
+	var body bytes.Buffer
+
+	switch err := StreamRelease(r.Context(), h.db, repo.ID, dist, &body); {
+	case errors.Is(err, errUnknownDistribution):
+		http.NotFound(w, r)
+		return
+	case err != nil:
+		h.log.Errorw("failed to stream Release", "dist", dist, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return
+	}
+
 	w.Header().Set("Content-Type", "text/plain")
 	w.Header().Set("Cache-Control", "no-cache")
 
-	if err := StreamRelease(r.Context(), h.db, repo.ID, dist, w); err != nil {
-		h.log.Errorw("failed to stream Release", "dist", dist, "error", err)
-	}
+	_, _ = w.Write(body.Bytes())
 }
 
 func (h *HTTPHandler) handleInRelease(w http.ResponseWriter, r *http.Request) {
@@ -193,18 +205,21 @@ func (h *HTTPHandler) servePackages(
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "no-cache")
 
-	if _, err := StreamPackages(r.Context(), h.db, repo.ID, dist, comp, arch, compression, w); err != nil {
+	if n, err := StreamPackages(r.Context(), h.db, repo.ID, dist, comp, arch, compression, w); err != nil {
 		h.log.Errorw("failed to stream "+label, "dist", dist, "comp", comp, "arch", arch, "error", err)
+
+		if n == 0 {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+		}
 	}
 }
 
 func (h *HTTPHandler) handlePoolFile(w http.ResponseWriter, r *http.Request) {
-	vars := urlparams.Vars(r)
+	vars := urlparams.Decoded(r)
 	name := vars["name"]
 
-	// chi hands out the raw path, so "libstdc%2b%2b6_1.deb" arrives encoded.
-	filename, err := url.PathUnescape(vars["filename"])
-	if err != nil || !pathseg.Name(filename) {
+	filename := vars["filename"]
+	if !pathseg.Name(filename) {
 		http.NotFound(w, r)
 		return
 	}

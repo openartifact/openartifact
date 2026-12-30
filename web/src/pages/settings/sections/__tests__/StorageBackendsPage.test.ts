@@ -70,6 +70,23 @@ describe('StorageBackendsPage', () => {
     wrapper.unmount()
   })
 
+  it('shows a load failure with a retry instead of an empty list', async () => {
+    const fetchSpy = spyOn(globalThis, 'fetch').mockImplementation((async () =>
+      new Response(JSON.stringify({ error: 'database error' }), { status: 500 })) as never)
+    const wrapper = mountPage()
+    await flushPromises()
+    const block = wrapper.get('[data-state="error"]')
+    const before = fetchSpy.mock.calls.length
+
+    stubFetch()
+    await block.get('button').trigger('click')
+    await flushPromises()
+    expect(before).toBeGreaterThan(0)
+    expect(wrapper.find('[data-state="error"]').exists()).toBe(false)
+    expect(wrapper.findAll('tbody tr')).toHaveLength(2)
+    wrapper.unmount()
+  })
+
   it('shows what each backend stores, and a dash when the server reports nothing', async () => {
     stubFetch()
     const wrapper = mountPage()
@@ -93,6 +110,10 @@ describe('StorageBackendsPage', () => {
     expect(body.textContent).toContain('Edit · archive')
     const name = body.querySelector<HTMLInputElement>('input[disabled]')
     expect(name?.value).toBe('archive')
+    const nameLabel = [...body.querySelectorAll('label')].find((l) => l.getAttribute('for') === name?.id)
+    expect(nameLabel?.textContent).toContain('Name')
+    const types = [...body.querySelectorAll('[aria-labelledby="storage-backend-type"] button')]
+    expect(types.filter((b) => b.getAttribute('aria-pressed') === 'true')).toHaveLength(1)
     // The field is named by a real <label for>, not an aria-label.
     const secretLabel = [...body.querySelectorAll('label')].find((l) => l.textContent?.includes('Secret access key'))
     const secret = body.querySelector<HTMLInputElement>(`input[id="${secretLabel?.getAttribute('for')}"]`)

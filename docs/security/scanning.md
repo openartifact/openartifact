@@ -132,6 +132,7 @@ The server works the release out; the request needs no extra field. It uses thes
 
 For a `deb`:
 
+- Debian files its advisories under the source package, for example those of `libssl3` under `openssl`, so every scanner looks a package up by its source package and the version of that. They come from the `upstream` qualifier of an image (Trivy's source package statement is read too) and from the `Source` field of a package in a hosted repository. Without them, as for a cached file of a proxy, the name and version of the package itself are used, and advisories can be missed.
 - A release tag in the version wins: `+deb12u1` or `~deb12u1` is Debian 12, `~bpo12+1` is Debian 12 backports, `ubuntu0.22.04.1` or `~22.04.1` is Ubuntu 22.04.
 - Otherwise the distribution the package is stored in counts when it is a release codename such as `bookworm` or `jammy-security`. `artifact_id` must be the package's id.
 - A name like `stable` (also the upload default) or one you chose says nothing about the release.
@@ -186,7 +187,7 @@ Each Package URL type of the SBOM is mapped to an ecosystem:
 |---|---|---|
 | `npm`, `pypi`, `maven`, `cargo`, `gem`, `nuget`, `golang` | npm, PyPI, Maven, crates.io, RubyGems, NuGet, Go | answered from the [OSV mirror](osv-mirror.md) when it is enabled, by `api.osv.dev` otherwise |
 | `composer` | Packagist | OSV only |
-| `deb` | Debian | the `distro` qualifier or the release tag of the version selects the release for `grype` and `trivy`; `osv` matches by name and version |
+| `deb` | Debian | the `distro` qualifier or the release tag of the version selects the release for `grype` and `trivy`; `upstream` names the source package; `osv` matches by source package and version |
 | `rpm` | RPM | `distro` qualifier or the `.elN` / `.fcN` / `.amznN` tag of the release; `epoch` qualifier |
 | `apk` | Alpine | the `distro` qualifier selects the release and `upstream` or `origin` names the source package; [Wolfi, Chainguard, `edge`](#alpine-packages) and unknown releases are not scanned |
 | every other type | not scanned | import the result of a scanner that covers it (below) |
