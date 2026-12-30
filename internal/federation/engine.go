@@ -535,7 +535,8 @@ func (e *Engine) stageBlobs(ctx context.Context, pc *pullCtx, key string, blobs 
 // repository already holds it.
 func (e *Engine) stageBlob(ctx context.Context, pc *pullCtx, key string, ref BlobRef, held map[string]int64) (*stagedBlob, error) {
 	if size, ok := held[ref.SHA256]; ok && size == ref.Size {
-		have, err := e.Blobs.Exists(ctx, ref.SHA256)
+		// A copy that only a fallback can read is not stored: fetch it again.
+		_, have, err := e.Blobs.ExistsBySHA256(ctx, ref.SHA256)
 		if err != nil {
 			return nil, fmt.Errorf("check blob %s: %w", ref.SHA256, err)
 		}

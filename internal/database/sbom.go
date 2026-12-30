@@ -64,27 +64,46 @@ func (p *SBOMStore) CreateSBOMReport(ctx context.Context, report *models.SBOMRep
 
 // ListSBOMReports lists all SBOM reports for a repository.
 func (p *SBOMStore) ListSBOMReports(ctx context.Context, repoID string) ([]*models.SBOMReport, error) {
-	return p.querySBOMReports(ctx, "list SBOM reports", repoID, "")
+	return p.querySBOMReports(ctx, "list SBOM reports", repoID, nil)
+}
+
+// ListArtifactSBOMReports lists the SBOM reports of the given artifacts of a
+// repository.
+func (p *SBOMStore) ListArtifactSBOMReports(ctx context.Context, repoID string, artifactIDs []string) ([]*models.SBOMReport, error) {
+	if len(artifactIDs) == 0 {
+		return nil, nil
+	}
+
+	return p.querySBOMReports(ctx, "list SBOM reports of artifacts", repoID, artifactIDs)
 }
 
 // GetSBOMReportsByArtifact lists the SBOM reports stored for one artifact of a
 // repository (one per SBOM format and spec version), newest first.
 func (p *SBOMStore) GetSBOMReportsByArtifact(ctx context.Context, repoID, artifactID string) ([]*models.SBOMReport, error) {
-	return p.querySBOMReports(ctx, "list SBOM reports of an artifact", repoID, artifactID)
+	return p.querySBOMReports(ctx, "list SBOM reports of an artifact", repoID, []string{artifactID})
 }
 
-// querySBOMReports lists the reports of a repository, of one artifact when
-// artifactID is not empty, newest first.
-func (p *SBOMStore) querySBOMReports(ctx context.Context, what, repoID, artifactID string) ([]*models.SBOMReport, error) {
-	rows, err := p.db.QueryContext(ctx, `
+// querySBOMReports lists the reports of a repository, of some artifacts when
+// artifactIDs is not empty, newest first.
+func (p *SBOMStore) querySBOMReports(ctx context.Context, what, repoID string, artifactIDs []string) ([]*models.SBOMReport, error) {
+	args := []any{repoID}
+	query := `
 		SELECT sr.id, ref.repository_id, ref.artifact_path, sr.sbom_format, sr.spec_version,
 		       sr.component_count, b.sha256, sj.completed_at, sj.created_at, sj.updated_at
 		FROM sbom_results sr
 		JOIN scan_jobs sj ON sj.id = sr.scan_job_id
 		JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
 		LEFT JOIN blobs b ON b.id = sr.blob_id
-		WHERE sj.scan_type = 'sbom' AND ref.repository_id = $1 AND ($2 = '' OR ref.artifact_path = $2)
-		ORDER BY sj.created_at DESC, sr.id`, repoID, artifactID)
+		WHERE sj.scan_type = 'sbom' AND ref.repository_id = $1`
+
+	if len(artifactIDs) > 0 {
+		args = append(args, artifactIDs)
+		query += ` AND ref.artifact_path = ANY($2::text[])`
+	}
+
+	query += ` ORDER BY sj.created_at DESC, sr.id`
+
+	rows, err := p.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to %s: %w", what, err)
 	}
