@@ -2,6 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+import { listByArtifact } from '../lib/artifactFilter'
 import { severityPriority } from '../lib/exploitPriority'
 import { tp } from '../i18n'
 import { request, downloadAttachment, JSON_HEADERS } from './client'
@@ -77,17 +78,9 @@ async function allScans<T>(path: string, params: Array<[string, string]> = []): 
   }
 }
 
-/** Artifact ids per request: a digest takes about 90 characters of the URL. */
-const ARTIFACTS_PER_REQUEST = 50
-
 /** The repository's scans, or only those of `artifactIds`, without their findings (see {@link getVulnScan}). */
-export async function listVulnScans(repo: string, artifactIds?: readonly string[]): Promise<VulnScan[]> {
-  const path = `${repoBase(repo)}/vuln/scans`
-  if (!artifactIds) return allScans<VulnScan>(path)
-  const chunks: string[][] = []
-  for (let i = 0; i < artifactIds.length; i += ARTIFACTS_PER_REQUEST) chunks.push(artifactIds.slice(i, i + ARTIFACTS_PER_REQUEST))
-  const lists = await Promise.all(chunks.map((ids) => allScans<VulnScan>(path, ids.map((id) => ['artifact_id', id]))))
-  return lists.flat()
+export function listVulnScans(repo: string, artifactIds?: readonly string[]): Promise<VulnScan[]> {
+  return listByArtifact(artifactIds, (params) => allScans<VulnScan>(`${repoBase(repo)}/vuln/scans`, params))
 }
 
 export type VulnSeverity = 'critical' | 'high' | 'medium' | 'low'
@@ -196,8 +189,9 @@ export function getVulnGate(repo: string, scanId: string, criteria: GateCriteria
 export type LicenseScan = LicenseScanResult
 export type { LicensePolicyViolation, LicenseScanRunResult }
 
-export function listLicenseScans(repo: string): Promise<LicenseScan[]> {
-  return allScans<LicenseScan>(`${repoBase(repo)}/license/scans`)
+/** The repository's scans, or only those of `artifactIds`. */
+export function listLicenseScans(repo: string, artifactIds?: readonly string[]): Promise<LicenseScan[]> {
+  return listByArtifact(artifactIds, (params) => allScans<LicenseScan>(`${repoBase(repo)}/license/scans`, params))
 }
 
 /** Licenses are derived server-side from the stored package file and the artifact's license properties. */
@@ -234,9 +228,13 @@ export interface SecretScan {
   scan_error?: string | null
 }
 
-export async function listSecretScans(repo: string): Promise<SecretScan[]> {
-  const res = await request<{ scans?: SecretScan[] }>(`${repoBase(repo)}/secrets/scans`)
-  return res.scans ?? []
+/** The repository's scans, or only those of `artifactIds`. */
+export function listSecretScans(repo: string, artifactIds?: readonly string[]): Promise<SecretScan[]> {
+  return listByArtifact(artifactIds, async (params) => {
+    const query = params.length > 0 ? `?${new URLSearchParams(params)}` : ''
+    const res = await request<{ scans?: SecretScan[] }>(`${repoBase(repo)}/secrets/scans${query}`)
+    return res.scans ?? []
+  })
 }
 
 /** Scans the supplied text; the server does not read artifact bytes itself. */
