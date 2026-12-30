@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"context"
+	"errors"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/openartifact/openartifact/internal/api/responses"
@@ -249,7 +250,10 @@ func (h *AdminGroupsHandler) handleSetMembers(w http.ResponseWriter, r *http.Req
 			return
 		}
 
-		h.log.Errorw("set members failed", "error", err, "group", id)
+		if !errors.Is(err, database.ErrLastAdmin) {
+			h.log.Errorw("set members failed", "error", err, "group", id)
+		}
+
 		writeAdminChangeError(w, err)
 
 		return

@@ -329,7 +329,7 @@ func (p *UserGroupStore) SyncSSOGroups(ctx context.Context, userID string, group
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	adminsBefore, err := countEnabledAdmins(ctx, tx)
+	adminsBefore, err := lockAndCountAdmins(ctx, tx)
 	if err != nil {
 		return err
 	}
