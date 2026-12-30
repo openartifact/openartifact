@@ -634,6 +634,16 @@ func (h *NPMUploadHandler) handlePublish(w http.ResponseWriter, r *http.Request)
 		createdVersions = append(createdVersions, pv)
 	}
 
+	// The first publish sets "latest" even with another tag (npm publish --tag
+	// beta), like the npm registry: a package without it cannot be installed by
+	// name.
+	if _, ok := pub.DistTags["latest"]; createdPkg && !ok {
+		if err := h.setFirstLatest(r.Context(), pkg.ID, prepared); err != nil {
+			fail("failed to set the latest dist-tag", err)
+			return
+		}
+	}
+
 	for tag, ver := range pub.DistTags {
 		if _, err := h.db.UpsertNPMDistTag(r.Context(), &models.NPMDistTag{
 			PackageID: pkg.ID,
@@ -681,6 +691,24 @@ func (h *NPMUploadHandler) handlePublish(w http.ResponseWriter, r *http.Request)
 		"id":  pub.Name,
 		"rev": "1-" + time.Now().UTC().Format("20060102150405"),
 	})
+}
+
+// setFirstLatest points the "latest" tag of a new package at the best of the
+// versions it was published with.
+func (h *NPMUploadHandler) setFirstLatest(ctx context.Context, pkgID string, published []*npmPreparedVersion) error {
+	version := pkgnpm.Latest(func(yield func(string, bool) bool) {
+		for _, pv := range published {
+			if !yield(pv.version, false) {
+				return
+			}
+		}
+	})
+
+	if _, err := h.db.UpsertNPMDistTag(ctx, &models.NPMDistTag{PackageID: pkgID, Tag: "latest", Version: version}); err != nil {
+		return fmt.Errorf("set latest of a new package: %w", err)
+	}
+
+	return nil
 }
 
 var errNPMVersionExists = errors.New("npm version already exists")
@@ -1087,6 +1115,9 @@ func (h *NPMUploadHandler) npmStateAt(
 		return nil, nil, false
 	}
 
+	// The tags the client read in the packument.
+	tags = formatnpm.WithLatest(tags, versions)
+
 	if formatnpm.IsPackumentRev(rev) && rev != formatnpm.PackumentRev(versions, tags) {
 		writeNPMRevConflict(w)
 		return nil, nil, false
@@ -1307,7 +1338,7 @@ func (h *NPMUploadHandler) handlePutDistTag(w http.ResponseWriter, r *http.Reque
 
 	h.markStaleAfterTagChange(r.Context(), pkg)
 
-	distTags, err := h.db.GetNPMDistTags(r.Context(), pkg.ID)
+	distTags, err := formatnpm.DistTags(r.Context(), h.db, pkg.ID)
 	if err != nil {
 		h.log.Errorw("failed to get npm dist-tags", "pkg", pkgName, "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -1373,7 +1404,7 @@ func (h *NPMUploadHandler) handleDeleteDistTag(w http.ResponseWriter, r *http.Re
 
 	h.markStaleAfterTagChange(r.Context(), pkg)
 
-	distTags, err := h.db.GetNPMDistTags(r.Context(), pkg.ID)
+	distTags, err := formatnpm.DistTags(r.Context(), h.db, pkg.ID)
 	if err != nil {
 		h.log.Errorw("failed to get npm dist-tags", "pkg", pkgName, "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)

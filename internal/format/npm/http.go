@@ -166,7 +166,7 @@ func (h *HTTPHandler) renderPackument(
 		build = BuildAbbreviatedPackument
 	}
 
-	body, err := build(repoName, pkgName, versions, distTags, origin)
+	body, err := build(repoName, pkgName, versions, WithLatest(distTags, versions), origin)
 	if err != nil {
 		return nil, fmt.Errorf("build packument: %w", err)
 	}
@@ -402,7 +402,7 @@ func (h *HTTPHandler) handleGetDistTags(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	distTags, err := h.DB.GetNPMDistTags(r.Context(), pkg.ID)
+	distTags, err := DistTags(r.Context(), h.DB, pkg.ID)
 	if err != nil {
 		h.Log.Errorw("failed to get npm dist-tags", "pkg", pkgName, "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)

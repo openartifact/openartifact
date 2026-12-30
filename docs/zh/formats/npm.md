@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: d77dca221a2b0b632d5695c5265421cdcec5ceefe38fe9f711eb44e2c5242fc1 -->
+<!-- English source sha256: 5c99abc41b4a7482315b443cfa8529149d05e9b5a8232958c795ec159f04adf8 -->
 
 # npm
 
@@ -84,6 +84,11 @@ npm config set @myscope:registry HOST/repos/REPO/
 | `GET /-/package/<pkg>/dist-tags` | 返回 `{tag: version}` |
 | `PUT /-/package/<pkg>/dist-tags/<tag>` | 请求体是作为 JSON 字符串的版本(最大 1 KiB);版本不存在时返回 `404` |
 | `DELETE /-/package/<pkg>/dist-tags/<tag>` | 删除该标签;`latest` 不能删除(`400`) |
+
+只要软件包还有版本,就一定有 `latest` 标签:
+
+- 软件包首次发布时会设置它,使用 `npm publish --tag beta` 时也一样。
+- 它指向的版本被删除或在回收站中时,客户端得到剩余版本中未弃用的非预发布版本的最高者;没有这样的版本时,得到剩余版本的最高者。恢复该版本后,标签随之恢复。
 
 ## 安装与使用
 
