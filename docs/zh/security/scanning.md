@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: e37bb93341d26a5d8f80f67652e66e959ef0dde71cb44026a86c0ab495a47c4f -->
+<!-- English source sha256: 030e3fdec6d13385a7143d0615189d969d04c069b7a3619ca8dcd40175a74e10 -->
 
 # 扫描、许可证与隔离
 
@@ -458,7 +458,7 @@ HTTP/1.1 403 Forbidden
 
 代理或组合仓库改为返回[阻止原因约定](../repositories/hosted-proxy-group.md#被阻止的下载):`403`,响应头 `X-OA-Block-Reason: quarantine`(只有许可证结果持有该制品时为 `license`),以及响应体里的 `"code":"BLOCKED_BY_POLICY"`。Docker 代理保留仓库的 `DENIED` 错误。
 
-要解除制品的隔离,把 `quarantined` 设回 `false`。对漏洞或机密扫描,你也可以删除结果。许可证结果无法删除;用 `POST …/license/scans/{id}/quarantine` 批准它们(见[上传后隔离](#上传后隔离))。
+要解除制品的隔离,把 `quarantined` 设回 `false`。制品的每组扫描器各有一次漏洞扫描,每个被隔离的扫描都会阻止下载:要全部解除(用 `GET …/vuln/scans?artifact_id=` 列出)。Web UI 的 **解除隔离** 会全部解除。对漏洞或机密扫描,你也可以删除结果。许可证结果无法删除;用 `POST …/license/scans/{id}/quarantine` 批准它们(见[上传后隔离](#上传后隔离))。
 
 - `block` 许可证策略会自动隔离许可证结果。其他扫描类型只有在你设置 `quarantined` 时才被隔离。
 - 如果隔离状态无法读取,请求以 `500` 失败,并视为阻止。

@@ -454,7 +454,7 @@ HTTP/1.1 403 Forbidden
 
 A proxy or group repository answers with the [block-reason contract](../repositories/hosted-proxy-group.md#blocked-downloads) instead: `403`, the header `X-OA-Block-Reason: quarantine` (`license` when only a license result holds the artifact) and `"code":"BLOCKED_BY_POLICY"` in the body. Docker proxies keep the registry `DENIED` error.
 
-To release an artifact, set `quarantined` back to `false`. For a vulnerability or secret scan you can also delete the result. License results cannot be deleted; approve them with `POST …/license/scans/{id}/quarantine` (see [Quarantine after upload](#quarantine-after-upload)).
+To release an artifact, set `quarantined` back to `false`. An artifact has one vulnerability scan per set of scanners, and each quarantined one blocks it: release all of them (`GET …/vuln/scans?artifact_id=` lists them). **Release** in the web UI does. For a vulnerability or secret scan you can also delete the result. License results cannot be deleted; approve them with `POST …/license/scans/{id}/quarantine` (see [Quarantine after upload](#quarantine-after-upload)).
 
 - A `block` license policy quarantines license results automatically. The other scan types are quarantined only when you set `quarantined`.
 - If the quarantine state cannot be read, the request fails closed with `500`.

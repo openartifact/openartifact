@@ -48,7 +48,7 @@ The row's `severity` is its worst non-zero count (`critical`, `high`, `medium`, 
 
 `status` is one of:
 
-- `quarantined`: the result's quarantine flag is set. AI findings are never `quarantined`: an AI recommendation does not quarantine anything.
+- `quarantined`: the result's quarantine flag is set. For a vulnerability finding, that of any scan of the artifact, since each of them blocks the download, also when a newer scan by other scanners is clean. AI findings are never `quarantined`: an AI recommendation does not quarantine anything.
 - `suppressed`: a vulnerability result whose every vulnerability has a [VEX](sbom.md) decision `not_affected` or `fixed`, or a license result an admin approved.
 - `open`: everything else.
 

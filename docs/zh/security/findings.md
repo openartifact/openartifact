@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 34930230f09947e93a8ab9860c3bd067c1657fb605292cf9e349e8bb99e2e81c -->
+<!-- English source sha256: 915cb3fd38a8b04c3f2df389c31d81e5230a968b1ce743e3f2a966b8760b5fb4 -->
 
 # 安全问题汇总
 
@@ -52,7 +52,7 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 
 `status` 是以下之一:
 
-- `quarantined`:结果的隔离标记已置位。AI 发现项永远不会是 `quarantined`:AI 建议不会隔离任何东西。
+- `quarantined`:结果的隔离标记已置位。对漏洞发现项,只要该制品的任意一次扫描被隔离即为此状态,因为每一次都会阻止下载,即使其他扫描器之后的扫描没有问题。AI 发现项永远不会是 `quarantined`:AI 建议不会隔离任何东西。
 - `suppressed`:一个漏洞结果,其每一个漏洞都有 [VEX](sbom.md) 决策 `not_affected` 或 `fixed`;或是管理员批准过的许可证结果。
 - `open`:其他所有情况。
 

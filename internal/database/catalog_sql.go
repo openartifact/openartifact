@@ -10,11 +10,11 @@ import (
 )
 
 // The "flagged" rule of the catalog: an artifact is flagged when its latest scan
-// of any type found a critical or high vulnerability or a secret, or is
-// quarantined. The aggregates of queries/catalog_security.sql apply the same
+// of any type found a critical or high vulnerability or a secret, or when any of
+// its scans is quarantined, as that blocks the download. The aggregates of queries/catalog_security.sql apply the same
 // rule; this is its predicate form, for the filters (flagged=true).
 //
-// Only the latest job of each type counts (scan_jobs is unique per scanner, so
+// Only the findings of the latest job of each type count (scan_jobs is unique per scanner, so
 // a configuration change adds a job); the NOT EXISTS keeps the newest.
 //
 // An image has two places for its scans, the id of its tag and its manifest
@@ -26,9 +26,10 @@ const (
 		LEFT JOIN license_results fl ON fj.scan_type = 'license' AND fl.scan_job_id = fj.id`
 
 	flaggedScanWhere = `fj.artifact_ref_id = fr.id
-		AND NOT EXISTS (SELECT 1 FROM scan_jobs fn WHERE fn.artifact_ref_id = fj.artifact_ref_id AND fn.scan_type = fj.scan_type
-			AND fn.created_at > fj.created_at)
-		AND (fv.critical_count + fv.high_count > 0 OR fv.quarantined OR fs.finding_count > 0 OR fs.quarantined OR fl.quarantined)`
+		AND (fv.quarantined OR fs.quarantined OR fl.quarantined
+			OR ((fv.critical_count + fv.high_count > 0 OR fs.finding_count > 0)
+				AND NOT EXISTS (SELECT 1 FROM scan_jobs fn WHERE fn.artifact_ref_id = fj.artifact_ref_id
+					AND fn.scan_type = fj.scan_type AND fn.created_at > fj.created_at)))`
 )
 
 // FlaggedArtifactPredicate is the SQL predicate "the package row idExpr of the
@@ -44,7 +45,7 @@ func FlaggedArtifactPredicate(repoExpr, idExpr string) string {
 
 // FlaggedTagPredicate is FlaggedArtifactPredicate of the docker_tags row with the
 // alias tag. Its scans are those recorded under its id and under its manifest
-// digest, read as ArtifactSecurityByPath does: a quarantine of the latest job of
+// digest, read as ArtifactSecurityByPath does: a quarantine of any job of
 // either holds, and the findings are those of the newest job of each type over
 // both that has a result. A newer job still without one (pending, running or
 // failed) hides nothing, as the counts the list shows keep the older result.
@@ -52,7 +53,7 @@ func FlaggedTagPredicate(tag string) string {
 	return fmt.Sprintf(`EXISTS (SELECT 1 FROM artifact_refs fr, %[2]s
 		WHERE fr.repository_id = %[1]s.repository_id AND fr.artifact_path IN (%[1]s.id::text, %[1]s.manifest_digest)
 		AND fj.artifact_ref_id = fr.id
-		AND ((fj.is_latest AND (fv.quarantined OR fs.quarantined OR fl.quarantined))
+		AND (fv.quarantined OR fs.quarantined OR fl.quarantined
 			OR ((fv.critical_count + fv.high_count > 0 OR fs.finding_count > 0)
 				AND NOT EXISTS (SELECT 1 FROM artifact_refs nr JOIN scan_jobs nj ON nj.artifact_ref_id = nr.id
 					LEFT JOIN vuln_results nv ON nj.scan_type = 'vuln' AND nv.scan_job_id = nj.id

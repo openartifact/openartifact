@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, it, expect, spyOn, afterEach, type Mock } from 'bun:test'
-import { getSecuritySummary, listArtifactActivity, listPackageDependents, setVersionQuarantine, undoVersionQuarantine } from '../artifact'
+import { getSecuritySummary, listArtifactActivity, listPackageDependents, releaseVulnQuarantine, setVersionQuarantine, undoVersionQuarantine } from '../artifact'
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -102,6 +102,33 @@ describe('setVersionQuarantine', () => {
     expect(out.applied).toBe(1)
     expect(out.failed).toBe(1)
     expect(out.error).toBeInstanceOf(Error)
+  })
+})
+
+describe('releaseVulnQuarantine', () => {
+  const serve = (reject: string | null): string[] => {
+    const released: string[] = []
+    const row = (id: string, artifact_id: string, quarantined: boolean) => ({ id, artifact_id, quarantined, updated_at: 't0' })
+    spy = spyOn(globalThis, 'fetch').mockImplementation((async (input: string, init?: RequestInit) => {
+      const url = String(input)
+      if (init?.method !== 'POST') return json({ scans: [row('old', 'f1', true), row('latest', 'f1', false), row('older', 'f1', true)] })
+      const id = url.split('/').at(-2)!
+      if (id === reject) return json({ error: 'changed', code: 'scan_changed' }, 409)
+      released.push(id)
+      return json(row(id, 'f1', false))
+    }) as never)
+    return released
+  }
+
+  it('releases every quarantined scan of the artifact, not only the latest one', async () => {
+    const released = serve(null)
+    await releaseVulnQuarantine('r', 'f1')
+    expect(released.sort()).toEqual(['old', 'older'])
+  })
+
+  it('fails when a scan stays quarantined', async () => {
+    serve('old')
+    await expect(releaseVulnQuarantine('r', 'f1')).rejects.toThrow('changed')
   })
 })
 

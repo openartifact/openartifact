@@ -67,7 +67,7 @@ LEFT JOIN LATERAL (
 LEFT JOIN LATERAL (
     SELECT bool_or(COALESCE(vr.quarantined, sr.quarantined, lr.quarantined, false)) AS quarantined
     FROM target_refs tr
-    JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id AND sj.is_latest
+    JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id
     LEFT JOIN vuln_results vr ON vr.scan_job_id = sj.id AND sj.scan_type = 'vuln'
     LEFT JOIN secret_results sr ON sr.scan_job_id = sj.id AND sj.scan_type = 'secret'
     LEFT JOIN license_results lr ON lr.scan_job_id = sj.id AND sj.scan_type = 'license'
@@ -105,8 +105,8 @@ type ArtifactSecurityByPathRow struct {
 // The scan state of the artifacts of one repository, by listing row id. Docker
 // scans are keyed by manifest digest, so a live tag maps its listing id to the
 // artifact_ref for that digest. The counts are those of the newest scan over
-// both refs; quarantine holds when the latest scan of either ref has it, so a
-// clean scan of the digest does not hide a quarantined scan of the tag.
+// both refs; quarantine holds when any scan of either ref has it, as for a
+// download: a later clean scan does not lift it.
 func (q *Queries) ArtifactSecurityByPath(ctx context.Context, arg ArtifactSecurityByPathParams) ([]ArtifactSecurityByPathRow, error) {
 	rows, err := q.db.Query(ctx, artifactSecurityByPath, arg.ArtifactPaths, arg.RepoID)
 	if err != nil {
@@ -251,12 +251,17 @@ WITH refs AS MATERIALIZED (
 ), vuln_agg AS (
     SELECT l.repository_id,
            SUM(vr.critical_count)::bigint AS critical, SUM(vr.high_count)::bigint AS high,
-           SUM(vr.medium_count)::bigint AS medium, SUM(vr.low_count)::bigint AS low,
-           COUNT(*) FILTER (WHERE vr.quarantined)::bigint AS quarantined
+           SUM(vr.medium_count)::bigint AS medium, SUM(vr.low_count)::bigint AS low
     FROM latest l
     JOIN vuln_results vr ON vr.scan_job_id = l.job_id
     WHERE l.scan_type = 'vuln'
     GROUP BY l.repository_id
+), vuln_held AS (
+    SELECT live.repository_id, COUNT(DISTINCT live.id)::bigint AS quarantined
+    FROM live
+    JOIN scan_jobs sj ON sj.artifact_ref_id = live.id AND sj.scan_type = 'vuln'
+    JOIN vuln_results vr ON vr.scan_job_id = sj.id AND vr.quarantined
+    GROUP BY live.repository_id
 ), secret_agg AS (
     SELECT l.repository_id,
            SUM(sr.finding_count)::bigint AS secrets,
@@ -288,10 +293,11 @@ SELECT r.id::uuid AS repository_id,
        COALESCE(v.low, 0)::bigint AS low,
        COALESCE(s.secrets, 0)::bigint AS secrets,
        COALESCE(l.quarantined, 0)::bigint AS license_violations,
-       (COALESCE(v.quarantined, 0) + COALESCE(s.quarantined, 0) + COALESCE(l.quarantined, 0))::bigint AS quarantined,
+       (COALESCE(vh.quarantined, 0) + COALESCE(s.quarantined, 0) + COALESCE(l.quarantined, 0))::bigint AS quarantined,
        sc.scanned_at AS scanned_at
 FROM repositories r
 LEFT JOIN vuln_agg v ON v.repository_id = r.id
+LEFT JOIN vuln_held vh ON vh.repository_id = r.id
 LEFT JOIN secret_agg s ON s.repository_id = r.id
 LEFT JOIN license_agg l ON l.repository_id = r.id
 LEFT JOIN scanned sc ON sc.repository_id = r.id
@@ -317,7 +323,8 @@ type RepoSecurityCountsRow struct {
 // A scan of one artifact can exist more than once per type: scan_jobs is unique
 // on (artifact_ref_id, scan_type, scanner) and the scanner column is the
 // configured scanner list, so changing the configuration adds a job. Only the
-// latest job of each type counts, as in the single-artifact scan reads.
+// latest job of each type counts, as in the single-artifact scan reads. Quarantine
+// is the exception: any quarantined job blocks the download, so any one counts.
 //
 // Counts are raw: VEX statements and ignore rules do not suppress anything here.
 // "Flagged" means a critical or high vulnerability, a secret finding, or a
@@ -325,7 +332,8 @@ type RepoSecurityCountsRow struct {
 // FlaggedArtifactPredicate in internal/database/catalog_sql.go.
 // One row per requested repository (all zero for one never scanned): the scan
 // figures the repo stats worker stores in repo_stats. The list endpoint never
-// runs it. Only the latest job of each type counts (scan_jobs.is_latest), and
+// runs it. Only the latest job of each type counts (scan_jobs.is_latest) - for
+// quarantined, every artifact a vulnerability scan of which is quarantined - and
 // only of an artifact that is not trashed, purged or garbage-collected; the scan
 // rows stay for audit.
 //
