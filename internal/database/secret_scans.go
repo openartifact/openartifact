@@ -110,8 +110,14 @@ func (p *SecretScanStore) ListSecretScanResults(ctx context.Context, repoID stri
 // by ID, scoped to repoID. Returns ErrSecretScanNotFound when nothing matched.
 func (p *SecretScanStore) DeleteSecretScanResult(ctx context.Context, repoID, id string) error {
 	return p.execMatching(ctx, "delete secret scan result", ErrSecretScanNotFound, `
-		DELETE FROM scan_jobs sj
-		USING secret_results sr, artifact_refs ref
-		WHERE sr.id = $2 AND sr.scan_job_id = sj.id AND sj.scan_type = 'secret'
-		  AND ref.id = sj.artifact_ref_id AND ref.repository_id = $1`, repoID, id)
+		WITH held AS MATERIALIZED (
+			-- The artifact is locked before its scan, as the writers of scans do.
+			SELECT sj.id
+			FROM artifact_refs ref
+			JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id AND sj.scan_type = 'secret'
+			JOIN secret_results sr ON sr.scan_job_id = sj.id
+			WHERE sr.id = $2 AND ref.repository_id = $1
+			FOR NO KEY UPDATE OF ref
+		)
+		DELETE FROM scan_jobs sj USING held WHERE sj.id = held.id`, repoID, id)
 }

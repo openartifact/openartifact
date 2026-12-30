@@ -7,6 +7,8 @@ package pypi
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"fmt"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -181,6 +183,11 @@ func TestUploadAndDeleteEmitEvents(t *testing.T) {
 
 	if len(db.pkgs) != 1 {
 		t.Fatalf("pkgs = %d", len(db.pkgs))
+	}
+
+	// The blob row is shared with the other formats, which read the object by this key.
+	if want := fmt.Sprintf("%x", sha256.Sum256([]byte("payload"))); db.pkgs[0].BlobKey != want {
+		t.Errorf("blob key = %q, want the content digest %q", db.pkgs[0].BlobKey, want)
 	}
 
 	w = formattest.Do(register(h), formattest.Request(http.MethodDelete, "/repos/myrepo/files/demo_pkg-1.0.tar.gz", nil))

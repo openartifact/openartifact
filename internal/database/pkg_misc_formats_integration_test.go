@@ -130,7 +130,7 @@ func TestHelmStoreRoundTrip(t *testing.T) { //nolint:gocyclo,cyclop // one round
 			RepositoryID: repo, Name: "web", Version: version, AppVersion: "9." + version, Description: "d", Home: "https://h",
 			Keywords: []string{"a", "b"}, Sources: []string{"https://s"}, Icon: "https://i",
 			Maintainers: []map[string]string{{"name": "n", "email": "e@x"}}, APIVersion: "v2", Type: "library",
-			BlobKey: "helm/" + version, Digest: digest("helm" + version), SizeBytes: 7,
+			BlobKey: digest("helm" + version), Digest: digest("helm" + version), SizeBytes: 7,
 		}
 	}
 
@@ -171,7 +171,7 @@ func TestHelmStoreRoundTrip(t *testing.T) { //nolint:gocyclo,cyclop // one round
 	requireEq(t, "Icon", got.Icon, "https://i")
 	requireEq(t, "APIVersion", got.APIVersion, "v2")
 	requireEq(t, "Type", got.Type, "library")
-	requireEq(t, "BlobKey", got.BlobKey, "helm/1.0.0")
+	requireEq(t, "BlobKey", got.BlobKey, digest("helm1.0.0"))
 	requireEq(t, "Digest", got.Digest, digest("helm1.0.0"))
 	requireEq(t, "SizeBytes", got.SizeBytes, int64(7))
 	requireEq(t, "Keywords", fmt.Sprint(got.Keywords), "[a b]")
@@ -197,7 +197,7 @@ func TestHelmStoreRoundTrip(t *testing.T) { //nolint:gocyclo,cyclop // one round
 
 	// A chart without descriptive fields reads the documented defaults.
 	bare := &models.HelmChart{
-		RepositoryID: repo, Name: "bare", Version: "0.1.0", BlobKey: "helm/bare", Digest: digest("bare"), SizeBytes: 1,
+		RepositoryID: repo, Name: "bare", Version: "0.1.0", BlobKey: digest("bare"), Digest: digest("bare"), SizeBytes: 1,
 	}
 	if err := pg.CreateHelmChart(ctx, bare); err != nil {
 		t.Fatal(err)
@@ -384,7 +384,7 @@ func TestAnsibleStoreRoundTrip(t *testing.T) { //nolint:gocyclo,cyclop // one ro
 		return &models.AnsibleCollection{
 			RepositoryID: repo, Namespace: ns, Name: name, Version: version,
 			Filename: fmt.Sprintf("%s-%s-%s.tar.gz", ns, name, version),
-			SHA256:   digest("ans" + ns + name + version), BlobKey: "ansible/" + ns + name + version, SizeBytes: 13,
+			SHA256:   digest("ans" + ns + name + version), BlobKey: digest("ans" + ns + name + version), SizeBytes: 13,
 			Dependencies:    map[string]string{"community.general": ">=1.0.0"},
 			Metadata:        []byte(`{"namespace":"` + ns + `","name":"` + name + `"}`),
 			RequiresAnsible: ">=2.14",
@@ -425,7 +425,7 @@ func TestAnsibleStoreRoundTrip(t *testing.T) { //nolint:gocyclo,cyclop // one ro
 	requireEq(t, "Namespace", got.Namespace, "acme")
 	requireEq(t, "Name", got.Name, "web")
 	requireEq(t, "Filename", got.Filename, "acme-web-1.0.0.tar.gz")
-	requireEq(t, "BlobKey", got.BlobKey, "ansible/acmeweb1.0.0")
+	requireEq(t, "BlobKey", got.BlobKey, digest("ansacmeweb1.0.0"))
 	requireEq(t, "SizeBytes", got.SizeBytes, int64(13))
 	requireEq(t, "SHA256", got.SHA256, digest("ansacmeweb1.0.0"))
 	requireEq(t, "Dependencies", fmt.Sprint(got.Dependencies), "map[community.general:>=1.0.0]")
@@ -506,7 +506,7 @@ func TestTerraformStoreRoundTrip(t *testing.T) { //nolint:gocyclo,cyclop // one 
 	mod := func(version, ext string) *models.TerraformModule {
 		return &models.TerraformModule{
 			RepositoryID: repo, Name: "vpc", System: "aws", Version: version, ArchiveExt: ext,
-			BlobKey: "tf/mod/" + version, Checksum: digest("mod" + version), SizeBytes: 17,
+			BlobKey: digest("mod" + version), Checksum: digest("mod" + version), SizeBytes: 17,
 		}
 	}
 
@@ -529,7 +529,7 @@ func TestTerraformStoreRoundTrip(t *testing.T) { //nolint:gocyclo,cyclop // one 
 	prov := func(version, osName, arch string, protocols []string) *models.TerraformProvider {
 		return &models.TerraformProvider{
 			RepositoryID: repo, Type: "random", Version: version, OS: osName, Arch: arch, Protocols: protocols,
-			BlobKey: "tf/prov/" + version + osName + arch, Checksum: digest("prov" + version + osName + arch), SizeBytes: 19,
+			BlobKey: digest("prov" + version + osName + arch), Checksum: digest("prov" + version + osName + arch), SizeBytes: 19,
 		}
 	}
 
@@ -568,7 +568,7 @@ func TestTerraformStoreRoundTrip(t *testing.T) { //nolint:gocyclo,cyclop // one 
 	requireEq(t, "module System", gm.System, "aws")
 	requireEq(t, "module ArchiveExt", gm.ArchiveExt, "tar.gz")
 	requireEq(t, "module Checksum", gm.Checksum, digest("mod1.1.0"))
-	requireEq(t, "module BlobKey", gm.BlobKey, "tf/mod/1.1.0")
+	requireEq(t, "module BlobKey", gm.BlobKey, digest("mod1.1.0"))
 	requireEq(t, "module SizeBytes", gm.SizeBytes, int64(17))
 
 	mv, err := pg.ListTerraformModuleVersions(ctx, repo, "vpc", "aws")
@@ -727,7 +727,7 @@ func TestNixStoreRoundTrip(t *testing.T) { //nolint:gocyclo,cyclop // one round 
 		return &models.NixPath{
 			RepositoryID: repo, StoreHash: hash(label), Name: name, NarHash: "sha256:abc" + label, NarSize: 100, NarFile: narFile,
 			Compression: "xz", References: []string{hash("ref") + "-glibc"}, Deriver: "x.drv", CA: "fixed:r:sha256:zz",
-			Signatures: []string{"cache-1:sig"}, SHA256: digest("nar" + narFile), BlobKey: "nix/" + narFile, SizeBytes: 23,
+			Signatures: []string{"cache-1:sig"}, SHA256: digest("nar" + narFile), BlobKey: digest("nar" + narFile), SizeBytes: 23,
 		}
 	}
 
@@ -810,7 +810,7 @@ func TestNixStoreRoundTrip(t *testing.T) { //nolint:gocyclo,cyclop // one round 
 	requireEq(t, "Deriver", got.Deriver, "x.drv")
 	requireEq(t, "CA", got.CA, "fixed:r:sha256:zz")
 	requireEq(t, "Signatures", fmt.Sprint(got.Signatures), "[cache-1:sig]")
-	requireEq(t, "BlobKey", got.BlobKey, "nix/aaa.nar.xz")
+	requireEq(t, "BlobKey", got.BlobKey, digest("naraaa.nar.xz"))
 	requireEq(t, "SHA256", got.SHA256, digest("naraaa.nar.xz"))
 	requireEq(t, "SizeBytes", got.SizeBytes, int64(23))
 
