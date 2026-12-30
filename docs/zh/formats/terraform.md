@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 1693d1c5b9d8b7137416bb50d618eb863de1d823c3375518ed80a142b54e8fab -->
+<!-- English source sha256: b52c6d91796b1de4f85a884fe6eb4f79fb268b82cd5cf4dc9bb62f2c62a9dc88 -->
 
 # Terraform 与 OpenTofu
 
@@ -326,7 +326,7 @@ curl -fsS -X POST -H "Authorization: Bearer $OA_TOKEN" -H "Content-Type: applica
 - **下载来自所属成员。** 软件包文档和模块下载由提供该版本的成员应答,票据 URL 属于该成员的仓库。
 - **签名密钥留在成员处。** 托管成员用自己的仓库密钥签名。代理成员提供上游密钥和校验和。组合仓库没有自己的密钥。
 - **详情和 id 会被重写**为组合仓库的命名空间(`id`、`namespace`),因为客户端寻址的是组合仓库。
-- **访问。** 读取组合仓库需要对它拥有读权限。调用者不能读取的成员会被跳过。托管优先规则是失败关闭的:调用者不能读取的托管成员所拥有的名称,对代理仓库也隐藏。
+- **访问。** 读取组合仓库需要对它拥有读权限。调用者不能读取的成员会被跳过。对托管优先规则而言,它视为不存在:只由这样的成员拥有的名称,由代理仓库提供。
 
 ## 限制与行为
 

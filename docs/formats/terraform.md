@@ -322,7 +322,7 @@ The merge works by module name and provider type, not by upstream namespace. A `
 - **Downloads come from the owning member.** The package document and module download are answered by the member that serves the version, and the ticket URLs belong to that member's repository.
 - **Signing keys stay with the member.** A hosted member signs with its repository key. A proxy member serves the upstream key and checksums. A group has no key of its own.
 - **Details and ids are rewritten** to the group's namespace (`id`, `namespace`), because clients address the group.
-- **Access.** Reading the group needs read access to it. A member the caller cannot read is skipped. The hosted-wins rule fails closed: a name held by a hosted member the caller cannot read is hidden from the proxies too.
+- **Access.** Reading the group needs read access to it. A member the caller cannot read is skipped. For the hosted-wins rule it counts as absent: a name only such a member holds is served by the proxies.
 
 ## Limits and behaviour
 
