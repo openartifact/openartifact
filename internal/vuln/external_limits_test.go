@@ -131,3 +131,19 @@ func TestParseOSVScannerMatchesLongNames(t *testing.T) {
 		t.Fatalf("findings = %+v", vulns)
 	}
 }
+
+// The severity word counts wherever it stands in the tags of a rule.
+func TestParseSARIFSeverityBehindManyTags(t *testing.T) {
+	t.Parallel()
+
+	rule := `{"id":"R","properties":{"tags":[1,` + strings.Repeat(`"other",`, 1000) + `"high","LOW"]}}`
+
+	vulns, err := ParseExternal(ExternalSARIF, sarifDoc(rule, `{"ruleId":"R","level":"note","message":{"text":"m"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(vulns) != 1 || vulns[0].Severity != "HIGH" {
+		t.Errorf("findings = %+v, want one of severity HIGH", vulns)
+	}
+}

@@ -42,7 +42,6 @@ const (
 	maxExternalValues = 4_000_000
 	// The parts of a SARIF entry read beyond its first ones are ignored.
 	maxSARIFLocations = 16
-	maxSARIFTags      = 256
 )
 
 // ErrExternalInvalid is returned for a scan result that cannot be read in the
@@ -234,8 +233,30 @@ type sarifRule struct {
 
 // sarifProperties are the members of a property bag that are read.
 type sarifProperties struct {
-	SecuritySeverity any                  `json:"security-severity"` //nolint:tagliatelle // the SARIF property name
-	Tags             head[sarifTag, tags] `json:"tags"`
+	SecuritySeverity any         `json:"security-severity"` //nolint:tagliatelle // the SARIF property name
+	Tags             tagSeverity `json:"tags"`
+}
+
+// tagSeverity is the first severity in a list of tags; the others are not kept.
+type tagSeverity string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (s *tagSeverity) UnmarshalJSON(data []byte) error {
+	*s = ""
+
+	return eachElement(data, func(dec *json.Decoder) (bool, error) {
+		var t sarifTag
+		if err := dec.Decode(&t); err != nil {
+			return false, fmt.Errorf("read tag: %w", err)
+		}
+
+		switch up := strings.ToUpper(string(t)); up {
+		case "CRITICAL", "HIGH", "MEDIUM", "LOW":
+			*s = tagSeverity(up)
+		}
+
+		return *s == "", nil
+	})
 }
 
 // sarifTag is a tag of a rule; a tag that is not a string reads as "".
@@ -294,18 +315,12 @@ func newRuleInfo(rule *sarifRule) ruleInfo {
 		summary: clip(firstNonEmpty(rule.ShortDescription.Text, rule.FullDescription.Text), maxExternalText),
 		helpURI: rule.HelpURI,
 		fixedIn: clip(fixedFrom(rule.Help.Text), 256),
+
+		tagSeverity: string(rule.Properties.Tags),
 	}
 
 	if score, ok := numberProp(rule.Properties.SecuritySeverity); ok && score > 0 {
 		info.score = score
-	}
-
-	for _, t := range rule.Properties.Tags {
-		switch s := strings.ToUpper(string(t)); s {
-		case "CRITICAL", "HIGH", "MEDIUM", "LOW":
-			info.tagSeverity = s
-			return info
-		}
 	}
 
 	return info
