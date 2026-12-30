@@ -127,6 +127,7 @@ import {
   setVulnQuarantine,
   type SecurityFinding,
 } from '../../api/security'
+import { releaseVulnQuarantine } from '../../api/artifact'
 import { formatDateTime, timeAgo } from '../../lib/datetime'
 import { findingArtifact, findingLink, scannerLabels, statusVariant } from '../../lib/securityFindings'
 import { useToastStore } from '../../stores/toast'
@@ -183,6 +184,13 @@ async function toggleQuarantine(): Promise<void> {
   const next = !quarantined.value
   toggling.value = true
   try {
+    if (f.type === 'vuln' && !next) {
+      await releaseVulnQuarantine(f.repository, f.artifact_id)
+      quarantined.value = false
+      toasts.success(t('security.quarantine.released'))
+      emit('changed')
+      return
+    }
     const set = f.type === 'vuln' ? setVulnQuarantine : f.type === 'license' ? setLicenseQuarantine : setSecretQuarantine
     const updated = await set(f.repository, f.id, next)
     quarantined.value = updated.quarantined

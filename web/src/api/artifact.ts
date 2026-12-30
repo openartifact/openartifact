@@ -167,6 +167,17 @@ export async function setVersionQuarantine(repo: string, artifactIds: readonly s
   return { applied: changes.length, failed: rejected.length, error: rejected[0]?.reason, changes }
 }
 
+/**
+ * Releases an artifact from every vulnerability scan that quarantines it. Each set of scanners has a scan of its own and
+ * any of them blocks the download, while a finding stands for the latest one.
+ */
+export async function releaseVulnQuarantine(repo: string, artifactId: string): Promise<void> {
+  const held = (await listVulnScans(repo, [artifactId])).filter((s) => s.artifact_id === artifactId && s.quarantined)
+  const results = await Promise.allSettled(held.map((s) => setVulnQuarantine(repo, s.id, false, s.updated_at)))
+  const rejected = results.find((r) => r.status === 'rejected')
+  if (rejected) throw rejected.reason
+}
+
 /** Outcome of {@link undoVersionQuarantine}; `kept` counts the results that changed since and were left alone. */
 export interface QuarantineUndoOutcome {
   applied: number

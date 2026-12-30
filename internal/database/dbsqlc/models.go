@@ -1568,7 +1568,7 @@ type SecurityResult struct {
 	Quarantined    bool      `db:"quarantined" json:"quarantined"`
 	Suppressed     *bool     `db:"suppressed" json:"suppressed"`
 	VexRank        int32     `db:"vex_rank" json:"vex_rank"`
-	IsFinding      bool      `db:"is_finding" json:"is_finding"`
+	IsFinding      *bool     `db:"is_finding" json:"is_finding"`
 	ScannedAt      time.Time `db:"scanned_at" json:"scanned_at"`
 	SeverityRank   int32     `db:"severity_rank" json:"severity_rank"`
 	Status         string    `db:"status" json:"status"`

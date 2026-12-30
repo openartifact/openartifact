@@ -219,11 +219,11 @@ func TestCatalogArtifactSecurityQuarantineOverTagAndDigest(t *testing.T) {
 			scan(tagID, scanType, "a", 0, 0, false)
 			check(t, tagID, 0, scanType, true)
 		})
-		t.Run(scanType+" superseded job of one ref does not count", func(t *testing.T) {
+		t.Run(scanType+" superseded job of one ref still holds", func(t *testing.T) {
 			tagID, digest := image()
 			scan(digest, scanType, "a", time.Hour, 3, true)
 			scan(digest, scanType, "b", 0, 1, false)
-			check(t, tagID, 1, scanType, false)
+			check(t, tagID, 1, scanType, true)
 		})
 	}
 }

@@ -724,3 +724,75 @@ func TestSecurityViewListsTheLatestVulnerabilityJobOnly(t *testing.T) {
 		t.Fatalf("summary %+v, want the newer job's counts", sum)
 	}
 }
+
+// Any quarantined vulnerability scan blocks the download, so a later scan with
+// other scanners must not hide it from the pages: the artifact stays one finding,
+// with the counts of the latest scan, until every scan is released. That holds
+// also when the latest scan reports nothing.
+func TestQuarantineOfASupersededScanIsShown(t *testing.T) {
+	for _, tc := range []struct {
+		name, vulns string
+		medium      int
+	}{
+		{name: "the latest scan has findings", vulns: `[{"id":"CVE-2","severity":"medium"}]`, medium: 1},
+		{name: "the latest scan is clean", vulns: `[]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			testQuarantineOfASupersededScan(t, tc.vulns, tc.medium)
+		})
+	}
+}
+
+func testQuarantineOfASupersededScan(t *testing.T, latest string, medium int) {
+	t.Helper()
+
+	f, base := seedCatalog(t)
+	ctx := context.Background()
+	artifact := f.ids["beta@1.0.0"]
+
+	old := seedScanJob(t, f.db, f.repo, artifact, "vuln", "osv", "completed", base.Add(3*time.Hour))
+	seedVulnResult(t, f.db, old, `[{"id":"CVE-1","severity":"low"}]`, 0, 0, 0, 1, true)
+
+	newer := seedScanJob(t, f.db, f.repo, artifact, "vuln", "osv,trivy", "completed", base.Add(4*time.Hour))
+	seedVulnResult(t, f.db, newer, latest, 0, 0, medium, 0, false)
+
+	check := func(want bool) {
+		t.Helper()
+
+		blocked, err := f.pg.IsArtifactQuarantined(ctx, f.repo, []string{artifact})
+		if err != nil || blocked != want {
+			t.Fatalf("IsArtifactQuarantined = %v, %v, want %v", blocked, err, want)
+		}
+
+		rows := countRows(t, f.pg, `SELECT count(*) FROM security_results WHERE artifact_id = $1 AND kind = 'vuln' AND medium = $3
+			AND low = 0 AND quarantined = $2::boolean AND (status = 'quarantined') = $2::boolean
+			AND is_finding = ($2::boolean OR $3 > 0)`, artifact, want, medium)
+		all := countRows(t, f.pg, `SELECT count(*) FROM security_results WHERE artifact_id = $1 AND kind = 'vuln'`, artifact)
+
+		if rows != 1 || all != 1 {
+			t.Errorf("view: %d of %d rows with quarantined=%v, want the latest scan's one", rows, all, want)
+		}
+
+		security, err := f.pg.ArtifactSecurity(ctx, f.repo, []string{artifact})
+		if err != nil || security[artifact].Quarantined != want {
+			t.Errorf("ArtifactSecurity = %+v, %v, want quarantined=%v", security[artifact], err, want)
+		}
+
+		reconcileRepoStats(t, f.pg)
+
+		if got := repoStatsOf(t, f.pg, f.repo).Security.Quarantined; (got == 1) != want {
+			t.Errorf("repository counts %d quarantined, want quarantined=%v", got, want)
+		}
+
+		list, _, err := f.pg.ListRepoPackageRollup(ctx, models.PackageRollupOptions{
+			RepoID: f.repo, RepoFormat: "npm", Flagged: true, Query: "beta", Page: 1, Limit: 10,
+		})
+		if err != nil || (len(list) == 1) != want {
+			t.Errorf("flagged packages = %+v, %v, want quarantined=%v", list, err, want)
+		}
+	}
+
+	check(true)
+	mustExec(t, f.db, `UPDATE vuln_results SET quarantined = false WHERE scan_job_id = $1`, old)
+	check(false)
+}
