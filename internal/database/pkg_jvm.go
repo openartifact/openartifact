@@ -129,6 +129,10 @@ func (p *core) deleteLiveFile(ctx context.Context, id string) error {
 
 	q := p.q.WithTx(tx)
 
+	if err := lockForFileDelete(ctx, q, []string{id}); err != nil {
+		return err
+	}
+
 	versionID, err := q.DeleteLivePackageFile(ctx, id)
 	if isNoRows(err) {
 		return nil
