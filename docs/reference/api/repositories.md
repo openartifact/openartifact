@@ -779,6 +779,7 @@ List license scans for a repository. Global administrators and holders of `secur
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `name` | path | string | yes | - |
+| `artifact_id` | query | array of string | no | Keep the scans of this artifact. Repeat the parameter for several artifacts, at most 100. Items: minimum length: 1. Items: maximum length: 1024. |
 | `page` | query | integer | no | Default: `1`. Minimum: 1. |
 | `per_page` | query | integer | no | Default: `50`. Minimum: 1. Maximum: 100. |
 
@@ -1432,6 +1433,7 @@ List SBOM reports for a repository. Global administrators and holders of `securi
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `name` | path | string | yes | - |
+| `artifact_id` | query | array of string | no | Keep the reports of this artifact. Repeat the parameter for several artifacts, at most 100. Items: minimum length: 1. Items: maximum length: 1024. |
 
 **Responses**
 
@@ -1582,6 +1584,7 @@ List secrets scans for a repository. Global administrators and holders of `secur
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `name` | path | string | yes | - |
+| `artifact_id` | query | array of string | no | Keep the scans of this artifact. Repeat the parameter for several artifacts, at most 100. Items: minimum length: 1. Items: maximum length: 1024. |
 
 **Responses**
 
