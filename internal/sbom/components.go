@@ -256,7 +256,12 @@ func trivySourceVersion(epoch, version, release string) string {
 // records the version of its source package, which can be another one.
 func (c *Component) addSource(source, version string) {
 	deb := strings.HasPrefix(c.PURL, "pkg:deb/")
-	if source == "" || source == c.Name || !deb && !strings.HasPrefix(c.PURL, "pkg:apk/") {
+	if source == "" || !deb && !strings.HasPrefix(c.PURL, "pkg:apk/") {
+		return
+	}
+
+	// A rebuilt deb ("1.0-1+b1") has the name of its source but not its version.
+	if source == c.Name && (!deb || version == "" || version == c.Version) {
 		return
 	}
 
