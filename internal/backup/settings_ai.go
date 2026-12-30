@@ -8,6 +8,9 @@ package backup
 
 import (
 	"context"
+	"maps"
+	"slices"
+	"strings"
 
 	"github.com/openartifact/openartifact/internal/ai"
 )
@@ -31,7 +34,8 @@ func (r restoredSettings) GetSystemSetting(ctx context.Context, key string) (str
 		return "true", nil
 	}
 
-	if v := r.archived[key]; v != "" {
+	// An archived empty value is written too.
+	if v, ok := r.archived[key]; ok {
 		return v, nil
 	}
 
@@ -41,6 +45,11 @@ func (r restoredSettings) GetSystemSetting(ctx context.Context, key string) (str
 // guardAIEndpoint keeps the AI provider and base URL of this server, and
 // switches AI off, when the archived ones would send its API key elsewhere.
 func (e *Engine) guardAIEndpoint(ctx context.Context, settings map[string]string) {
+	// Without an AI setting in the archive, the restore changes nothing here.
+	if !slices.ContainsFunc(slices.Collect(maps.Keys(settings)), func(k string) bool { return strings.HasPrefix(k, "ai.") }) {
+		return
+	}
+
 	before, errBefore := ai.LoadSettingsChecked(ctx, e.db, e.ai.env)
 	after, errAfter := ai.LoadSettingsChecked(ctx, restoredSettings{stored: e.db, archived: settings}, e.ai.env)
 
@@ -52,9 +61,7 @@ func (e *Engine) guardAIEndpoint(ctx context.Context, settings map[string]string
 		return
 	}
 
-	delete(settings, ai.SettingProvider)
-	delete(settings, ai.SettingBaseURL)
-	settings[ai.SettingEnabled] = "false"
+	e.keepAIEndpoint(ctx, settings)
 
 	e.log.Warnw("the archived AI endpoint differs from the one this server's API key is for; " +
 		"keeping this server's endpoint and leaving AI disabled")
