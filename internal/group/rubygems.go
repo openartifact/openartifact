@@ -6,10 +6,14 @@ package group
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
+	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/pkg/compactindex"
 )
@@ -267,9 +271,11 @@ type versionsSource struct {
 	created string
 }
 
-// serveRubyGemsVersions answers versions. It does not use serveMergedDoc: the
-// merge fetches the info files of the gems several members hold, within the
-// same session.
+// serveRubyGemsVersions answers versions. The merge is a pure function of the
+// members' versions files (each line carries the MD5 of the info file it stands
+// for), so it is cached under the members' validators: bundler asks for the file
+// on every install, and merging that of rubygems.org again for each 304 would
+// cost most of a second.
 func (h *Handler) serveRubyGemsVersions(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -277,6 +283,61 @@ func (h *Handler) serveRubyGemsVersions(
 	members []*models.Repository,
 	be Backend,
 ) {
+	ask := memberAsk{path: samePath("versions"), limit: maxRubyGemsVersionsBytes}
+
+	stamp, validated := memberStamp(r, members, ask, be)
+	if !validated {
+		doc, err := h.mergeRubyGemsVersions(r, grp, members, be)
+		h.writeRubyGemsVersions(w, r, grp, doc, err)
+
+		return
+	}
+
+	key := hashFields(
+		[]byte("rubygems versions"), []byte(grp.ID), []byte(strconv.FormatBool(grp.MergeProxyVersions)), []byte(stamp),
+	)
+
+	doc, err := base.MergedRendered(r.Context(), key, func(ctx context.Context) (*base.Rendered, error) {
+		return h.mergeRubyGemsVersions(r.WithContext(ctx), grp, members, be)
+	})
+	h.writeRubyGemsVersions(w, r, grp, doc, err)
+}
+
+// writeRubyGemsVersions answers with the merge doc, or with the error of it.
+func (h *Handler) writeRubyGemsVersions(
+	w http.ResponseWriter,
+	r *http.Request,
+	grp *models.Repository,
+	doc *base.Rendered,
+	err error,
+) {
+	if err != nil {
+		writeNoDocument(w, r, !errors.Is(err, errNoDocument))
+		return
+	}
+
+	if revalidateMerged(w, r, grp.Public, doc.ETag, rubygemsMaxAge, doc.Transient) {
+		return
+	}
+
+	if !doc.Transient {
+		w.Header().Set("Digest", doc.Digest)
+		w.Header().Set("Repr-Digest", doc.Digest)
+	}
+
+	doc.Serve(w, r)
+}
+
+// mergeRubyGemsVersions builds the versions file of the group. It does not use
+// serveMergedDoc: the merge fetches the info files of the gems several members
+// hold, within the same session. The error is errNoDocument when no member has
+// the file and errMemberFailed when a member failed on the way to that.
+func (h *Handler) mergeRubyGemsVersions(
+	r *http.Request,
+	grp *models.Repository,
+	members []*models.Repository,
+	be Backend,
+) (*base.Rendered, error) {
 	sess := h.newSession(r.Context())
 	defer sess.release()
 
@@ -304,19 +365,29 @@ func (h *Handler) serveRubyGemsVersions(
 	}
 
 	if len(sources) == 0 {
-		writeNoDocument(w, r, c.partial())
-		return
+		if c.partial() {
+			return nil, errMemberFailed
+		}
+
+		return nil, errNoDocument
 	}
 
 	out, mergeFailed, ok := h.mergeVersions(r, sess, grp, sources, be)
 	if !ok {
-		writeNoDocument(w, r, true)
-		return
+		return nil, errMemberFailed
 	}
 
-	sess.release()
+	sum := sha256.Sum256(out)
 
-	writeGemsDoc(w, r, grp, out, c.partial() || mergeFailed)
+	return &base.Rendered{
+		Body:        out,
+		ContentType: rubygemsContentType,
+		ETag:        gemsETag(out),
+		Digest:      compactindex.DigestValue(sum[:]),
+		Compact:     true,
+		// A merge that lacks a member must not stand in for the complete one.
+		Transient: c.partial() || mergeFailed,
+	}, nil
 }
 
 // mergeVersions combines the members' versions files under the rules of

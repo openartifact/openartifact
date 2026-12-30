@@ -57,6 +57,12 @@ type Rendered struct {
 	// producer never reads Body from the document Do returns: Body is nil there.
 	Compact bool
 
+	// ETag and Digest are what the producer sends as validator and as SHA-256
+	// digest of the identity document, for a producer that derives them from the
+	// body: a compacted document has none to derive them from.
+	ETag   string
+	Digest string
+
 	cache *RenderCache
 	key   string
 
@@ -89,7 +95,7 @@ func (r *Rendered) compact() *Rendered {
 		return r
 	}
 
-	c := &Rendered{ContentType: r.ContentType, bodyLen: len(r.Body), gz: gzipBytes(r.Body)}
+	c := &Rendered{ContentType: r.ContentType, ETag: r.ETag, Digest: r.Digest, bodyLen: len(r.Body), gz: gzipBytes(r.Body)}
 	c.gzOnce.Do(func() {}) // the gzip form exists already
 
 	return c

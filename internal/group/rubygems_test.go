@@ -5,10 +5,14 @@
 package group
 
 import (
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/pkg/compactindex"
 )
 
@@ -191,5 +195,65 @@ func TestRubyGemsGroup_SingleMemberPassesThrough(t *testing.T) {
 
 	if w := f.get(http.MethodGet, "versions"); w.Code != http.StatusOK || w.Body.String() != "raw-bytes" {
 		t.Errorf("= %d %q", w.Code, w.Body.String())
+	}
+}
+
+// The merged versions file is built once for unchanged members: later requests
+// only ask the members for their validators, whether they end in a 200 or a 304.
+func TestRubyGemsGroup_VersionsMergedOncePerState(t *testing.T) {
+	f := rubygemsGroup(t, true)
+	f.set("hosted", "versions", 200, gemVersions("2024-01-01T00:00:00Z", "internal 1.0.0 "+strings.Repeat("a", 32)))
+	f.set("mirror", "versions", 200, gemVersions("2024-06-01T00:00:00Z", "rails 7.0.0 "+strings.Repeat("b", 32)))
+
+	delivered := 0
+	be := Backend{
+		Authorize: func(*http.Request, *models.Repository, string) bool { return true },
+		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, p string) {
+			body := f.replies[m.Name][p].body
+			if base.Revalidate(w, r, false, `"`+gemMD5(body)+`"`, 0) {
+				return
+			}
+
+			delivered++
+
+			_, _ = io.WriteString(w, body)
+		},
+	}
+	get := func(etag string) *httptest.ResponseRecorder {
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+		if etag != "" {
+			r.Header.Set("If-None-Match", etag)
+		}
+
+		w := httptest.NewRecorder()
+		f.h.Serve(w, r, f.grp, "versions", be)
+
+		return w
+	}
+
+	first := get("")
+	etag := first.Header().Get("ETag")
+
+	if first.Code != http.StatusOK || etag != `"`+gemMD5(first.Body.String())+`"` || delivered != 2 {
+		t.Fatalf("first = %d, ETag %s, %d documents read", first.Code, etag, delivered)
+	}
+
+	again := get("")
+	if again.Body.String() != first.Body.String() || again.Header().Get("Repr-Digest") != first.Header().Get("Repr-Digest") {
+		t.Errorf("second answer differs: %q %v", again.Body.String(), again.Header())
+	}
+
+	if w := get(etag); w.Code != http.StatusNotModified {
+		t.Errorf("revalidation = %d, want 304", w.Code)
+	}
+
+	if delivered != 2 {
+		t.Errorf("%d documents read for an unchanged group, want 2", delivered)
+	}
+
+	f.set("mirror", "versions", 200, gemVersions("2024-06-02T00:00:00Z", "rails 7.0.0,7.1.0 "+strings.Repeat("c", 32)))
+
+	if w := get(etag); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "7.1.0") {
+		t.Errorf("after a change = %d %q", w.Code, w.Body.String())
 	}
 }
