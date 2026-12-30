@@ -44,13 +44,16 @@ CREATE OR REPLACE FUNCTION public.docker_manifest_quarantined(p_repo uuid, p_ima
         UNION
         SELECT m.image, t.name
         FROM m JOIN public.docker_tags t ON t.repository_id = p_repo AND t.image = m.image AND t.manifest_digest = m.digest
-    ), names AS (
+    ), ids AS (
         SELECT m.id::text AS k FROM m
         UNION SELECT m.digest FROM m
         UNION SELECT r.digest FROM m JOIN public.docker_manifest_refs r ON r.manifest_id = m.id AND r.kind = 'blob'
         UNION
         SELECT t.id::text
         FROM m JOIN public.docker_tags t ON t.repository_id = p_repo AND t.image = m.image AND t.manifest_digest = m.digest
+    ), names AS (
+        -- A record names an id with or without a leading slash.
+        SELECT slash.p || ids.k AS k FROM ids CROSS JOIN (VALUES (''), ('/')) AS slash(p)
         UNION
         SELECT prefix.p || repo.name || CASE WHEN refs.image = '' THEN '' ELSE '/' || refs.image END || '/manifests/' || refs.ref
         FROM refs

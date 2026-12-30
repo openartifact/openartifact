@@ -48,7 +48,12 @@ func TestModelCallGetsTheConfiguredTimeout(t *testing.T) {
 	w.Notify(AIAnalysisRequest{RepositoryID: testRepo, ArtifactID: "slow", ArtifactFormat: "npm", ManifestText: "x"})
 	db.awaitStatus(t, "slow", "completed")
 
-	if got := <-rec.seen; got < 4*time.Minute {
-		t.Errorf("the model call had %s, want the configured 300s", got)
+	select {
+	case got := <-rec.seen:
+		if got < 4*time.Minute || got > 300*time.Second {
+			t.Errorf("the model call had %s, want the configured 300s", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("the model call had no deadline")
 	}
 }

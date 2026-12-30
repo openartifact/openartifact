@@ -6,7 +6,6 @@ package api
 
 import (
 	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/curation"
@@ -15,10 +14,10 @@ import (
 	"github.com/openartifact/openartifact/internal/repotype"
 )
 
-// ProxyServer answers a GET or HEAD for a path of a proxy repository, applying
-// every gate of the format's protocol (proxy.Service).
+// ProxyServer answers a GET or HEAD for a cached file of a proxy repository,
+// applying every gate of the format's protocol (proxy.Service).
 type ProxyServer interface {
-	Serve(w http.ResponseWriter, r *http.Request, repo *models.Repository, relPath string)
+	ServeCached(w http.ResponseWriter, r *http.Request, repo *models.Repository, key string)
 }
 
 // WithProxy makes package downloads from proxy repositories apply the same
@@ -42,7 +41,9 @@ func (h *RepositoriesHandler) downloadRefused(
 	}
 
 	curates := (repo.CurationMode != "" && repo.CurationMode != curation.ModeOff) || repo.MinAgeHours > 0
-	if repo.RepoType != repotype.Proxy || !curates {
+	// A docker image can be held through a quarantined manifest referencing it,
+	// which only the registry protocol resolves.
+	if repo.RepoType != repotype.Proxy || (!curates && repo.Format != "docker") {
 		return false
 	}
 
@@ -55,12 +56,11 @@ func (h *RepositoriesHandler) downloadRefused(
 	// that request is made (HEAD: no content) and its refusal passed on.
 	probe := r.Clone(r.Context())
 	probe.Method = http.MethodHead
-	probe.URL = &url.URL{Path: "/repos/" + repo.Name + "/" + blob.Filename}
 	probe.RequestURI = ""
 	probe.Header = make(http.Header)
 
 	res := &refusalRecorder{header: make(http.Header)}
-	h.proxy.Serve(res, probe, repo, blob.Filename)
+	h.proxy.ServeCached(res, probe, repo, blob.Filename)
 
 	if res.status < http.StatusBadRequest {
 		return false

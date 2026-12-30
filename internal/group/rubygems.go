@@ -233,7 +233,16 @@ func (h *Handler) serveRubyGemsNames(
 	members []*models.Repository,
 	be Backend,
 ) {
-	blocked, err := h.blockedGemNames(r, grp)
+	var (
+		blocked map[string]struct{}
+		err     error
+	)
+
+	// Only proxy members can list a name that has to be left out.
+	if _, hasProxy := splitHosted(members); hasProxy {
+		blocked, err = h.blockedGemNames(r, grp)
+	}
+
 	if err != nil {
 		h.log.Errorw("failed to list hosted gems", "group", grp.Name, "error", err)
 		writeNoDocument(w, r, true)

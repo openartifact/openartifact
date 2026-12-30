@@ -5,6 +5,7 @@
 package group
 
 import (
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -116,5 +117,20 @@ func TestRubyGemsGroup_BlockedHostedMemberKeepsItsNames(t *testing.T) {
 
 	if w := f.get(http.MethodGet, "names"); w.Code != http.StatusOK || w.Body.String() != "---\nrails\n" {
 		t.Errorf("names = %d %q, want only rails", w.Code, w.Body.String())
+	}
+}
+
+// Without a proxy member no name has to be left out, so the blocked members'
+// gems are not listed.
+func TestRubyGemsGroup_NamesWithoutAProxySkipsTheBlockedGems(t *testing.T) {
+	hosted := member("hosted", "rubygems", "hosted")
+	hosted.Blocked = true
+	f := newFixture(t, "rubygems", hosted, member("own", "rubygems", "hosted"))
+	f.grp.MergeProxyVersions = false
+	f.set("own", "names", 200, "---\nrails\n")
+	f.h.db.(*groupDB).rubyErr = errors.New("database unavailable")
+
+	if w := f.get(http.MethodGet, "names"); w.Code != http.StatusOK || w.Body.String() != "---\nrails\n" {
+		t.Errorf("names = %d %q, want the serving member's", w.Code, w.Body.String())
 	}
 }

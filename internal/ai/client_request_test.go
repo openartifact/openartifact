@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/netutil"
 )
@@ -99,5 +100,14 @@ func TestAnalyzeReportsTruncatedReasoning(t *testing.T) {
 		`{"choices":[{"message":{"content":""},"finish_reason":"length"}]}`)
 	if !errors.Is(err, errTruncated) {
 		t.Fatalf("err = %v, want errTruncated", err)
+	}
+}
+
+// A call is always bounded: a non-positive timeout means the default.
+func TestNewClientBoundsANonPositiveTimeout(t *testing.T) {
+	for _, secs := range []int{0, -1} {
+		if got := NewClient(Config{TimeoutSecs: secs}).httpClient.Timeout; got != 30*time.Second {
+			t.Errorf("timeout %d = %s, want 30s", secs, got)
+		}
 	}
 }

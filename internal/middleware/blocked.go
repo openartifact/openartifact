@@ -79,7 +79,8 @@ func isContentRequest(r *http.Request) bool {
 
 	switch first {
 	case "uploads", "debs", "apks", "comps":
-		return true
+		// Deleting stays possible, to clean the repository up.
+		return r.Method != http.MethodDelete
 	case "packages":
 		if tail == "" {
 			return r.Method == http.MethodPost

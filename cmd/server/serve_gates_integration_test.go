@@ -174,6 +174,30 @@ func TestWebDownloadFromProxyAppliesCuration(t *testing.T) {
 	s.admin(http.StatusForbidden, http.MethodGet, download, nil)
 }
 
+func TestWebDownloadOfProxiedDockerLayerFollowsItsImage(t *testing.T) {
+	s, _ := newGateServer(t)
+	layer := "sha256:" + fmt.Sprintf("%x", sha256.Sum256([]byte("layer")))
+	repo := s.gateRepo(models.Repository{
+		Name: "images", Format: "docker", RepoType: "proxy",
+		UpstreamURL: upstream(t, map[string]string{
+			"/v2/lib/app/manifests/1": `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json",` +
+				`"layers":[{"digest":"` + layer + `"}]}`,
+			"/v2/lib/app/blobs/" + layer: "layer",
+		}),
+	})
+
+	s.admin(http.StatusOK, http.MethodGet, "/v2/images/lib/app/manifests/1", nil)
+	s.admin(http.StatusOK, http.MethodGet, "/v2/images/lib/app/blobs/"+layer, nil)
+
+	download := "/api/v1/repositories/images/packages/" +
+		s.rowID(`SELECT id FROM proxy_cache_entries WHERE repository_id = $1 AND cache_key LIKE '%/blobs/%'`, repo.ID) +
+		"/download"
+	s.admin(http.StatusOK, http.MethodGet, download, nil)
+
+	s.quarantine(repo, "lib/app/manifests/1")
+	s.admin(http.StatusForbidden, http.MethodGet, download, nil)
+}
+
 func TestQuarantinedProxyFileStaysQuarantinedAfterEviction(t *testing.T) {
 	s, _ := newGateServer(t)
 	const file = "/repos/central/com/example/lib/1.0/lib-1.0.jar"

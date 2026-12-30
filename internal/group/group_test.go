@@ -30,6 +30,7 @@ type groupDB struct {
 	condaNames map[string][]string
 	rubyGems   map[string][]*models.RubyGem
 	condaErr   error
+	rubyErr    error
 }
 
 func (d *groupDB) HostedNamesHeld(context.Context, []string, []string) ([]models.HeldName, error) {
@@ -37,7 +38,7 @@ func (d *groupDB) HostedNamesHeld(context.Context, []string, []string) ([]models
 }
 
 func (d *groupDB) ListRubyGems(_ context.Context, repoID string) ([]*models.RubyGem, error) {
-	return d.rubyGems[repoID], nil
+	return d.rubyGems[repoID], d.rubyErr
 }
 
 func (d *groupDB) ListGroupMemberRepositories(context.Context, string) ([]*models.Repository, error) {

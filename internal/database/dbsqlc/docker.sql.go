@@ -627,7 +627,7 @@ SELECT EXISTS (
     LEFT JOIN docker_tags t ON t.repository_id = m.repository_id AND t.image = m.image
         AND t.manifest_digest = m.digest AND t.deleted_at IS NULL
     JOIN artifact_refs ar ON ar.repository_id = r.repository_id
-        AND ar.artifact_path IN (m.id::text, m.digest, t.id::text)
+        AND ar.artifact_path IN (m.id::text, m.digest, t.id::text, '/' || m.id::text, '/' || m.digest, '/' || t.id::text)
     JOIN scan_jobs sj ON sj.artifact_ref_id = ar.id
     WHERE r.repository_id = $1::uuid AND r.kind = 'blob'
       AND r.digest = $2::text
@@ -1181,6 +1181,8 @@ WHERE dm.repository_id = $1
         AND NOT (
             pm.expires_at IS NOT NULL AND pm.expires_at <= now()
             AND NOT EXISTS (SELECT 1 FROM release_bundle_items prbi WHERE prbi.sha256 = pb.sha256)
+            AND NOT (repository_has_quarantine(pm.repository_id)
+                AND docker_manifest_quarantined(pm.repository_id, pm.image, pm.digest))
         )
   )
 ORDER BY dm.created_at
@@ -1234,6 +1236,8 @@ JOIN blobs b ON b.id = m.blob_id
 WHERE doomed.repository_id = $2::uuid
   AND doomed.id = ANY($1::uuid[])
   AND NOT EXISTS (SELECT 1 FROM release_bundle_items rbi WHERE rbi.sha256 = b.sha256)
+  AND NOT (repository_has_quarantine(m.repository_id)
+      AND docker_manifest_quarantined(m.repository_id, m.image, m.digest))
   AND NOT EXISTS (
       SELECT 1 FROM docker_tags own
       WHERE own.repository_id = m.repository_id AND own.image = m.image AND own.manifest_digest = m.digest
@@ -1279,7 +1283,8 @@ type ListDockerExpiryDependentsRow struct {
 // The live manifests that go with the doomed manifests (ids): their referrers, the
 // manifests held only by their dependent tags (dependent_tag_re) and the children
 // of a doomed index that no live manifest outside ids lists. Never one a release
-// bundle pins nor one a tag of its own (trashed included) holds.
+// bundle pins, a quarantined one, nor one a tag of its own (trashed included)
+// holds.
 func (q *Queries) ListDockerExpiryDependents(ctx context.Context, arg ListDockerExpiryDependentsParams) ([]ListDockerExpiryDependentsRow, error) {
 	rows, err := q.db.Query(ctx, listDockerExpiryDependents, arg.Ids, arg.RepositoryID, arg.DependentTagRe)
 	if err != nil {
@@ -1398,6 +1403,8 @@ JOIN docker_manifests s ON s.repository_id = c.repository_id AND s.image = c.ima
 UNION ALL
 SELECT c.id, '00000000-0000-0000-0000-000000000000'::uuid FROM candidates c
 WHERE c.updated_at > now() - make_interval(secs => $4::float8)
+   OR (repository_has_quarantine(c.repository_id)
+       AND docker_manifest_quarantined(c.repository_id, c.image, c.digest))
    OR EXISTS (
        SELECT 1 FROM release_bundle_items rbi
        JOIN blobs mb ON mb.sha256 = rbi.sha256
@@ -1428,8 +1435,8 @@ type ListDockerGCDeleteRequirementsRow struct {
 // that list it, its referrers, its subject and the subjects of its dependent
 // tags (dependent_tag_re); trashed ones count. The nil uuid, which is no
 // manifest, marks a candidate that must stay whatever else goes: pushed within
-// the grace period, pinned by a release bundle or held by a tag (a trashed tag
-// included). Every candidate is listed at least once, needing itself.
+// the grace period, quarantined, pinned by a release bundle or held by a tag (a
+// trashed tag included). Every candidate is listed at least once, needing itself.
 // Must run in a transaction holding the repository's exclusive docker lock so a
 // concurrent push cannot register new references before the delete.
 func (q *Queries) ListDockerGCDeleteRequirements(ctx context.Context, arg ListDockerGCDeleteRequirementsParams) ([]ListDockerGCDeleteRequirementsRow, error) {
