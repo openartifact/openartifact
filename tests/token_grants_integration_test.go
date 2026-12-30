@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/migrations"
@@ -90,6 +91,78 @@ func TestProjectTokenAdminGrantWithdrawn(t *testing.T) {
 	}
 }
 
+// Who counts as a global admin is what the permission evaluator says, however
+// the patterns are spelled.
+func TestProjectTokenAdminPatternSpellings(t *testing.T) {
+	ctx := context.Background()
+
+	for _, tt := range []struct {
+		name, repo, path string
+		admin            bool
+	}{
+		{"dot star", ".*", ".*", true},
+		{"asterisk", "*", "*", true},
+		{"anchored", "^.*$", "^.*$", true},
+		{"grouped", "(.*)", "(?:.*)", true},
+		{"lazy", ".*?", "(?s).*", true},
+		{"optional", "(.+)?", "a*|.*", true},
+		{"non-empty only", ".+", ".+", false},
+		{"one repository", "libs", ".*", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := newTokenFixture(t)
+
+			// A second admin, so the first one is not the last.
+			f.adminGrant(t, "other-admins", "user", f.owner.ID)
+
+			admin, err := f.db.CreateUser(ctx, &models.User{Username: "tk-admin"})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			target, err := f.db.CreatePermissionTarget(ctx, &models.PermissionTarget{
+				Name: "admins", RepositoryFilter: tt.repo, PathPattern: tt.path, Actions: []string{"manage"},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if err := f.db.CreatePermissionAssignment(ctx, &models.PermissionAssignment{
+				PermissionTargetID: target.ID, PrincipalType: "user", PrincipalID: admin.ID,
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			live, err := auth.NewEvaluator(f.db, nil, false).Evaluate(ctx, auth.Principal{UserID: &admin.ID}, "", "", "manage")
+			if err != nil || live != tt.admin {
+				t.Fatalf("evaluator says admin = %v, %v", live, err)
+			}
+
+			secret, _, err := f.mint(t, admin.ID, "admin-ci", 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			// What a start of the server checks.
+			if err := f.db.Migrate(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := f.alive(t, secret); got != tt.admin {
+				t.Fatalf("token alive = %v, want %v", got, tt.admin)
+			}
+
+			if err := f.db.DeletePermissionAssignment(ctx, target.ID, "user", admin.ID); err != nil {
+				t.Fatal(err)
+			}
+
+			if f.alive(t, secret) {
+				t.Fatal("token survived its creator's admin grant")
+			}
+		})
+	}
+}
+
 // A Quay repository's targets are ordinary permission targets, so every Quay
 // write that takes an assignment away checks the tokens too.
 func TestProjectTokenQuayGrantWithdrawn(t *testing.T) {
@@ -155,7 +228,7 @@ func TestProjectTokenQuayGrantWithdrawn(t *testing.T) {
 	}
 }
 
-// The migration revokes tokens already above their creator's role and drops the
+// Upgrading revokes tokens already above their creator's role and drops the
 // stored line hints; reading drops a hint written after it, too.
 func TestMigrationRevokesStaleTokensAndScrubsSecretHints(t *testing.T) {
 	ctx := context.Background()
@@ -207,6 +280,10 @@ func TestMigrationRevokesStaleTokensAndScrubsSecretHints(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	if err := f.db.Migrate(ctx); err != nil {
+		t.Fatal(err)
+	}
+
 	var stored string
 	if err := f.db.GetDB().QueryRowContext(ctx, `SELECT findings::text FROM secret_results`).Scan(&stored); err != nil {
 		t.Fatal(err)
@@ -216,7 +293,6 @@ func TestMigrationRevokesStaleTokensAndScrubsSecretHints(t *testing.T) {
 		t.Fatalf("stored findings = %s", stored)
 	}
 
-	// The rows were changed behind the auth cache's back.
 	var revoked int
 	if err := f.db.GetDB().QueryRowContext(ctx,
 		`SELECT count(*) FROM auth_tokens WHERE name = 'stale' AND revoked_at IS NOT NULL`).Scan(&revoked); err != nil {

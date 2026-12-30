@@ -342,14 +342,19 @@ func TestSidecarAuthentic(t *testing.T) {
 		t.Fatalf("decode a signed sidecar: %v", err)
 	}
 
-	for name, data := range map[string][]byte{
-		"unsigned":  unsigned,
-		"other key": other,
-		"edited":    bytes.Replace(signed, []byte("libs"), []byte("evil"), 1),
-		"empty":     nil,
+	for _, tt := range []struct {
+		name string
+		data []byte
+	}{
+		{"unsigned", unsigned},
+		{"other key", other},
+		{"edited", bytes.Replace(signed, []byte("libs"), []byte("evil"), 1)},
+		{"empty", nil},
 	} {
-		if SidecarAuthentic(data) {
-			t.Errorf("%s: accepted", name)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			if SidecarAuthentic(tt.data) {
+				t.Error("accepted")
+			}
+		})
 	}
 }

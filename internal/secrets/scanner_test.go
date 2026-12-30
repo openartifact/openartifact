@@ -594,21 +594,24 @@ func TestScanText_LineHintQuotesNothing(t *testing.T) {
 	lines := scanner.ScanText("a\nb\n" + key + "\npassword=hunter000000'TAIL\n")
 	embedded := scanner.ScanMetadata(map[string]any{"k": key, "t": "npm_" + strings.Repeat("a", 36) + "TAIL"})
 
-	for name, tt := range map[string]struct {
+	for _, tt := range []struct {
+		name     string
 		findings []models.SecretFinding
 		want     []string
 	}{
-		"text":     {lines, []string{"line 3", "line 6"}},
-		"metadata": {embedded, []string{"line 1", "line 1"}},
+		{"text", lines, []string{"line 3", "line 6"}},
+		{"metadata", embedded, []string{"line 1", "line 1"}},
 	} {
-		var got []string
-		for _, f := range tt.findings {
-			got = append(got, f.LineHint)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			var got []string
+			for _, f := range tt.findings {
+				got = append(got, f.LineHint)
+			}
 
-		if !slices.Equal(got, tt.want) {
-			t.Errorf("%s: hints = %q, want %q", name, got, tt.want)
-		}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("hints = %q, want %q", got, tt.want)
+			}
+		})
 	}
 }
 
