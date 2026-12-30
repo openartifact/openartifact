@@ -27,7 +27,6 @@ import (
 	"github.com/openartifact/openartifact/internal/lazyre"
 	"github.com/openartifact/openartifact/internal/ocipath"
 	"github.com/openartifact/openartifact/internal/presign"
-	"github.com/openartifact/openartifact/internal/quarantine"
 	"github.com/openartifact/openartifact/internal/storage"
 )
 
@@ -66,6 +65,9 @@ type ociSpec struct {
 	// digest is the content digest the body must have ("" for a tag).
 	digest string
 	limit  int64
+	// keepRow leaves a cache row holding a file as it is when the upstream
+	// answers that the content is gone, instead of recording the 404.
+	keepRow bool
 }
 
 // ServeOCI answers a request under /v2/ for the docker proxy repository repo:
@@ -197,10 +199,7 @@ func (s *Service) serveOCIEntry(
 			s.renewDigestEntry(r.Context(), repo, entry)
 		}
 
-		if quarantine.EnforceWith(w, r, s.db, repo.ID, func(reason quarantine.Reason) {
-			_, image := ocipath.SplitName(req.Name)
-			newQuarantineBlock(reason, image, req.Ref).WriteOCI(w)
-		}, quarantine.PathKeys(key, entry.ID, req.Name+"/"+kindSegment(req.Kind)+"/"+req.Ref, req.Ref, r.URL.Path)...) {
+		if s.ociQuarantined(w, r, repo, req, key, entry) {
 			return
 		}
 
@@ -459,6 +458,17 @@ func (s *Service) getOCI(
 	}
 
 	defer func() { base.CloseLog(resp.Body, s.log) }()
+
+	if spec.keepRow && (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone) {
+		cached, cerr := s.db.GetProxyCacheEntry(ctx, repo.ID, key)
+		if cerr != nil {
+			return nil, fmt.Errorf("read proxy cache entry: %w", cerr)
+		}
+
+		if cached != nil && cached.BlobKey != "" {
+			return nil, errNotFound
+		}
+	}
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, s.ociStatusError(ctx, repo, key, resp.StatusCode)

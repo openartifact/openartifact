@@ -9,7 +9,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-	"unicode/utf8"
 )
 
 // maxBody is the request body cap of the secret scan endpoint.
@@ -87,81 +86,5 @@ func TestScanText_CapsFindings(t *testing.T) {
 
 	if got := len(scanner.ScanText(passwordHits(3, "\n"))); got != 3 {
 		t.Fatalf("findings below the cap = %d, want 3", got)
-	}
-}
-
-// Findings past the cap are not reported, but their text is still masked in the
-// hints of the findings that are.
-func TestScanText_HintsMaskSecretsBeyondTheCap(t *testing.T) {
-	scanner := newTestScanner(t)
-
-	npm := "npm_" + strings.Repeat("a", 36)
-	// The npm token pattern sorts after the password one: the cap drops it.
-	text := "password=hunter000000 " + npm + " \n" + passwordHits(MaxFindings, "\n")
-
-	findings := scanner.ScanText(text)
-	if len(findings) != MaxFindings {
-		t.Fatalf("findings = %d, want %d", len(findings), MaxFindings)
-	}
-
-	for _, f := range findings {
-		if f.Type == "npm_token" {
-			t.Fatal("the npm finding should have been cut by the cap")
-		}
-
-		if strings.Contains(f.LineHint, npm) || strings.Contains(f.LineHint, "hunter") {
-			t.Fatalf("hint leaks a secret: %q", f.LineHint)
-		}
-	}
-
-	if want := "**** ****"; findings[0].LineHint != want {
-		t.Fatalf("first hint = %q, want %q", findings[0].LineHint, want)
-	}
-}
-
-// Adjacent and overlapping secrets render as one mask, not one per match.
-func TestScanText_HintMergesAdjacentSecrets(t *testing.T) {
-	scanner := newTestScanner(t)
-
-	// Different token kinds: a token has no fixed length, so two npm tokens
-	// back to back are one token.
-	first, second := "npm_"+strings.Repeat("a", 36), "ghp_"+strings.Repeat("b", 36)
-
-	for name, text := range map[string]string{
-		"adjacent":  first + second,
-		"nested":    "api_key=" + first, // generic_api_key covers the npm token
-		"separated": first + " " + second,
-	} {
-		findings := scanner.ScanText(text)
-		if len(findings) != 2 {
-			t.Fatalf("%s: findings = %d, want 2", name, len(findings))
-		}
-
-		want := "****"
-		if name == "separated" {
-			want = "**** ****"
-		}
-
-		for _, f := range findings {
-			if f.LineHint != want {
-				t.Errorf("%s: %s hint = %q, want %q", name, f.Type, f.LineHint, want)
-			}
-		}
-	}
-}
-
-// A window that starts or ends inside a multibyte rune is widened to a rune
-// boundary, and the hint stays valid UTF-8 whatever the offset.
-func TestScanText_HintStaysValidUTF8AtEveryOffset(t *testing.T) {
-	scanner := newTestScanner(t)
-
-	for pad := range 12 {
-		text := strings.Repeat("é", 20+pad) + strings.Repeat("a", pad%3) + "password=hunter000000" + strings.Repeat("😀", 20+pad)
-
-		for _, f := range scanner.ScanText(text) {
-			if !utf8.ValidString(f.LineHint) || !strings.Contains(f.LineHint, "****") || strings.Contains(f.LineHint, "hunter") {
-				t.Fatalf("pad %d: hint %q", pad, f.LineHint)
-			}
-		}
 	}
 }

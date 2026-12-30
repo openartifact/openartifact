@@ -540,24 +540,24 @@ func TestEvaluator_PatternsAreAnchoredAndEmptyOnesGrantNothing(t *testing.T) {
 }
 
 func TestCompilePattern(t *testing.T) {
-	if _, err := auth.CompilePattern(""); err == nil {
+	if _, err := models.CompilePattern(""); err == nil {
 		t.Error("empty pattern must be rejected")
 	}
 
-	if _, err := auth.CompilePattern("   "); err == nil {
+	if _, err := models.CompilePattern("   "); err == nil {
 		t.Error("blank pattern must be rejected")
 	}
 
-	if _, err := auth.CompilePattern("(unclosed"); err == nil {
+	if _, err := models.CompilePattern("(unclosed"); err == nil {
 		t.Error("invalid regexp must be rejected")
 	}
 
-	star, err := auth.CompilePattern("*")
+	star, err := models.CompilePattern("*")
 	if err != nil || !star.MatchString("anything/at/all") {
 		t.Errorf("\"*\" must act as match-all, err=%v", err)
 	}
 
-	re, err := auth.CompilePattern("npm-.*")
+	re, err := models.CompilePattern("npm-.*")
 	if err != nil {
 		t.Fatalf("CompilePattern: %v", err)
 	}

@@ -176,7 +176,7 @@ func BenchmarkCompilePattern(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
-		if _, err := CompilePattern("team-12-.*"); err != nil {
+		if _, err := models.CompilePattern("team-12-.*"); err != nil {
 			b.Fatal(err)
 		}
 	}

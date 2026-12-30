@@ -178,14 +178,15 @@ func (d *authzMockDB) ArchiveReleaseBundle(_ context.Context, id, _ string, _ ti
 	return false, nil
 }
 
-func (d *authzMockDB) DeleteReleaseBundle(_ context.Context, id string) error {
+func (d *authzMockDB) DeleteReleaseBundle(_ context.Context, id string) (bool, error) {
 	for k, b := range d.bundles {
 		if b.ID == id {
 			delete(d.bundles, k)
+			return true, nil
 		}
 	}
 
-	return nil
+	return false, nil
 }
 
 func (d *authzMockDB) ListReleaseBundles(context.Context, string, string, int, int) ([]*models.ReleaseBundle, int, error) {

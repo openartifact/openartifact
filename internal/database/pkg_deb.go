@@ -139,6 +139,8 @@ func debPackageFromRow[R debPackageRow](in R) *models.DebPackage {
 		CreatedAt:      row.CreatedAt,
 		UpdatedAt:      row.UpdatedAt,
 	}
+	pkg.Source = row.Source
+
 	if row.BlobID != nil {
 		pkg.BlobID = *row.BlobID
 	}

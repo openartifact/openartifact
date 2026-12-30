@@ -13,6 +13,7 @@ import (
 	"os"
 	"testing"
 
+	pkgrpm "github.com/M0Rf30/pkgformat/rpm"
 	"github.com/go-chi/chi/v5"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -24,7 +25,8 @@ import (
 type staleUploadDB struct {
 	RPMUploadStore
 
-	stale []string
+	stale   []string
+	created []*models.Component
 }
 
 // ListLicensePolicies is not exercised by the tests.
@@ -63,6 +65,8 @@ func (d *staleUploadDB) UpsertBlob(_ context.Context, sha256, _ string, _ int64)
 
 func (d *staleUploadDB) CreateRpmPackage(_ context.Context, pkg *models.Component) error {
 	pkg.ID = "p1"
+	d.created = append(d.created, pkg)
+
 	return nil
 }
 
@@ -79,6 +83,22 @@ func (d *staleUploadDB) MarkRepoStale(_ context.Context, repoID string) error {
 // repositories that are not flagged, so without it a second package never
 // reaches primary.xml.
 func TestRPMUploadMarksRepoStale(t *testing.T) {
+	data, err := os.ReadFile("../../testdata/rpm/weakdeps.rpm")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	db := uploadRPM(t, "weakdeps.rpm", data)
+
+	if len(db.stale) != 1 || db.stale[0] != "r1" {
+		t.Errorf("MarkRepoStale calls = %v, want [r1]", db.stale)
+	}
+}
+
+// uploadRPM uploads one package and returns the database it was stored in.
+func uploadRPM(t *testing.T, filename string, data []byte) *staleUploadDB {
+	t.Helper()
+
 	log, err := logger.New("error", "json", "stderr")
 	if err != nil {
 		t.Fatal(err)
@@ -89,16 +109,11 @@ func TestRPMUploadMarksRepoStale(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	data, err := os.ReadFile("../../testdata/rpm/weakdeps.rpm")
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	var body bytes.Buffer
 
 	mw := multipart.NewWriter(&body)
 
-	fw, err := mw.CreateFormFile("file", "weakdeps.rpm")
+	fw, err := mw.CreateFormFile("file", filename)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,8 +140,50 @@ func TestRPMUploadMarksRepoStale(t *testing.T) {
 		t.Fatalf("upload status %d: %s", rw.Code, rw.Body.String())
 	}
 
-	if len(db.stale) != 1 || db.stale[0] != "r1" {
-		t.Errorf("MarkRepoStale calls = %v, want [r1]", db.stale)
+	return db
+}
+
+// A source package is stored as src or nosrc, not as the architecture of the
+// host that built it: it must not take the name of the binary package.
+func TestRPMUploadSourcePackage(t *testing.T) {
+	data, err := os.ReadFile("../../testdata/rpm/hello.rpm")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// The package type in the lead: 0 is binary, 1 is source.
+	data[7] = 1
+
+	db := uploadRPM(t, "hello.src.rpm", data)
+
+	if len(db.created) != 1 {
+		t.Fatalf("stored packages = %d, want 1", len(db.created))
+	}
+
+	c := db.created[0]
+	if want := c.Name + "-" + c.Version + "-" + c.Release + ".src.rpm"; c.Arch != "src" || c.Filename != want {
+		t.Errorf("stored as %q with arch %q, want %q and src", c.Filename, c.Arch, want)
+	}
+}
+
+func TestRPMArch(t *testing.T) {
+	shipped, left := pkgrpm.SourceFile{Name: "a"}, pkgrpm.SourceFile{Name: "b", NoSource: true}
+
+	for name, tc := range map[string]struct {
+		pkg  pkgrpm.Package
+		want string
+	}{
+		"binary":             {pkgrpm.Package{Arch: "x86_64"}, "x86_64"},
+		"source":             {pkgrpm.Package{Arch: "x86_64", IsSource: true, Sources: []pkgrpm.SourceFile{shipped}}, "src"},
+		"source left out":    {pkgrpm.Package{Arch: "noarch", IsSource: true, Sources: []pkgrpm.SourceFile{shipped, left}}, "nosrc"},
+		"patch left out":     {pkgrpm.Package{Arch: "noarch", IsSource: true, Patches: []pkgrpm.SourceFile{left}}, "nosrc"},
+		"source without any": {pkgrpm.Package{Arch: "noarch", IsSource: true}, "src"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got := rpmArch(&tc.pkg); got != tc.want {
+				t.Errorf("arch = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

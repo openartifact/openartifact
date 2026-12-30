@@ -386,3 +386,39 @@ func TestImmutableGuardSeesLegacyRow(t *testing.T) {
 		t.Errorf("rows = %v, want only the legacy row", db.rows)
 	}
 }
+
+// A path is stored decoded, however the client escaped it; a file an older
+// release stored under the path as sent stays reachable there.
+func TestEscapedPath(t *testing.T) {
+	const escaped = "/repos/myrepo/org.example/mod/1.0%2B2/mod-1.0%2B2.jar"
+
+	do := func(h *HTTPHandler, method, path string) int {
+		return formattest.Do(h.RegisterRepoRoutes, formattest.Request(method, path, strings.NewReader("data"))).Code
+	}
+
+	h, db, _, _ := newTestHandler(t)
+
+	c := do(h, http.MethodPut, escaped)
+	if c != http.StatusCreated || db.art.Revision != "1.0+2" || db.art.ArtifactName != "mod-1.0+2.jar" {
+		t.Fatalf("PUT = %d, stored %+v", c, db.art)
+	}
+
+	for _, p := range []string{escaped, strings.ReplaceAll(escaped, "%2B", "+")} {
+		if c := do(h, http.MethodGet, p); c != http.StatusOK {
+			t.Errorf("GET %s = %d", p, c)
+		}
+	}
+
+	h, db, _, _ = newTestHandler(t)
+	db.seed(&models.IvyArtifact{
+		ID: "old", Organisation: "org.example", Module: "mod", Revision: "1.0%2B2", ArtifactName: "mod-1.0%2B2.jar",
+	})
+
+	if c := do(h, http.MethodHead, escaped); c != http.StatusOK {
+		t.Errorf("HEAD of the old file = %d", c)
+	}
+
+	if c := do(h, http.MethodPut, escaped); c != http.StatusCreated || len(db.rows) != 1 {
+		t.Errorf("PUT over the old file = %d, %d rows", c, len(db.rows))
+	}
+}

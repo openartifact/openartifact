@@ -184,6 +184,10 @@ func (d attImagesDB) ListOCIAttestationsByDigest(context.Context, string, string
 	return d.rows, nil
 }
 
+func (d attImagesDB) GetOCIAttestationState(context.Context, string, string, string, string) (*models.OCIAttestationState, error) {
+	return nil, nil
+}
+
 func (d attImagesDB) GetDockerTag(_ context.Context, _, image, _ string) (*models.DockerTag, error) {
 	d.read[image] = true
 	return nil, nil

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"strings"
 )
 
@@ -24,7 +25,8 @@ func init() { //nolint:gochecknoinits // every format registers itself with the 
 	registerFormat(formatDef{
 		format:     formatAPK,
 		importable: importableAPK,
-		match:      matchSHA,
+		match:      matchPath,
+		listedPath: apkListedPath,
 		upload:     apkUpload,
 		remove: func(ctx context.Context, t *importTarget, dst string, a sourceAsset, _ uploadResult) error {
 			return t.deletePath(ctx, apkPath(dst, a.Path))
@@ -37,6 +39,12 @@ func importableAPK(p string) bool {
 	parts := strings.Split(p, "/")
 
 	return len(parts) == 4 && !strings.Contains(p, "..") && strings.HasSuffix(p, ".apk")
+}
+
+// apkListedPath is the path of a listing row: it names the package
+// <branch>/<repo>/<name> and carries the architecture and the file name apart.
+func apkListedPath(p listedPackage) string {
+	return path.Dir(p.Name) + "/" + p.Arch + "/" + p.Filename
 }
 
 func apkPath(dst, assetPath string) string {

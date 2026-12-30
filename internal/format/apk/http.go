@@ -169,7 +169,7 @@ func IsKeyPath(rel string) bool {
 	return rel == "public.key" || (!strings.Contains(rel, "/") && strings.HasSuffix(rel, ".rsa.pub"))
 }
 
-func relPath(r *http.Request) string { return urlparams.Vars(r)["*"] }
+func relPath(r *http.Request) string { return urlparams.Decoded(r)["*"] }
 
 func (h *HTTPHandler) resolveRepo(w http.ResponseWriter, r *http.Request) *models.Repository {
 	repo, err := h.ResolveRepo(r.Context(), urlparams.Vars(r)["name"])

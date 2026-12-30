@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 029513e8ee1399a1bdba3459df9738990ed0e4d03329e66a962f501439ed906a -->
+<!-- English source sha256: e4376fbd19a982c841fe3aaff72b97d5eb3a52d832d355d832d2343b25c67c1b -->
 
 # CI 集成
 
@@ -210,7 +210,7 @@ CI job ◀──access token (deploy, 15 min)───────┘ of the ser
 - GitHub:`sub`、`repository`、`repository_id`、`repository_owner` 或 `repository_owner_id`。
 - GitLab:`sub`、`project_path`、`project_id`、`namespace_path` 或 `namespace_id`。
 
-模式必须以一个字面字符开头:`acme/*` 可以,`*/shop` 不行。自建签发方只属于你,没有这样的规则,但它仍然需要至少一个条件。
+该条件的每个模式都必须在第一个通配符之前写出完整的所有者。在 `repository`(GitHub)或 `project_path`(GitLab)上,`acme/*` 可以,`*/shop` 和 `acme*` 不行。在 `sub` 上,所有者写在前缀之后:`repo:acme/*`(GitHub)和 `project_path:acme/*`(GitLab)可以,`acme/*` 和 `repo:*` 不行。在此规则之前保存的策略仍会签发令牌,服务器日志中会有一条警告,直到你修改其签发方或条件。自建签发方只属于你,没有这样的规则,但它仍然需要至少一个条件。
 
 ### 能管理的令牌
 

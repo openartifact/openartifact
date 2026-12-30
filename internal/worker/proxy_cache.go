@@ -12,6 +12,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
@@ -31,7 +32,7 @@ const evictBatchSize = 2000
 // repository's max_stale_seconds, the window in which it may be served stale
 // while the upstream is failing; negative entries are evicted as soon as grace
 // ends. A cached file of a repository with retain_cached_files is never
-// evicted.
+// evicted. Nor is the row of a quarantined file, which anchors the quarantine.
 //
 // The first expires_at predicate is the sargable lower bound every deletable
 // row satisfies (the CASE only ever subtracts more): it lets the planner walk
@@ -50,6 +51,7 @@ const evictExpiredSQL = `
 		      WHEN e.blob_key IS NOT NULL THEN COALESCE(r.max_stale_seconds, 0) * interval '1 second'
 		      ELSE interval '0'
 		  END
+		  AND NOT ` + database.ProxyCacheQuarantined + `
 		ORDER BY e.expires_at
 		LIMIT $1
 		FOR UPDATE OF e SKIP LOCKED

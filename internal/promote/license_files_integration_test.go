@@ -21,17 +21,26 @@ import (
 type fakeLicenses struct {
 	mu     sync.Mutex
 	byFile map[string][]string
+	added  []string
+	props  map[string][]string
 	err    error
 	asked  []string
 }
 
-func (f *fakeLicenses) Licenses(_ context.Context, _, artifactID string) ([]string, error) {
+func (f *fakeLicenses) Licenses(_ context.Context, _, artifactID string) ([]string, []string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.asked = append(f.asked, artifactID)
 
-	return f.byFile[artifactID], f.err
+	return f.byFile[artifactID], f.added, f.err
+}
+
+func (f *fakeLicenses) Properties(_ context.Context, _, artifactID string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.props[artifactID], nil
 }
 
 // blockGPL gives repo a blocking policy that denies GPL-3.0.
@@ -86,6 +95,61 @@ func TestPromoteJudgesJarsByThePOMBesideThem(t *testing.T) {
 
 	if n := h.count(`SELECT COUNT(*) FROM package_files WHERE repository_id = $1`, dst.ID); n != 0 {
 		t.Errorf("target holds %d rows after a blocked promotion", n)
+	}
+}
+
+// TestPromoteJudgesEachDeclarationOnItsOwn: an allow list is not met for one
+// file or row declaration by the license of another, and a file that declares
+// nothing does not fail beside one that declares an allowed license.
+func TestPromoteJudgesEachDeclarationOnItsOwn(t *testing.T) {
+	h := newHarness(t)
+	src, dst := h.repo("maven", false), h.repo("maven", false)
+
+	policy := &models.LicensePolicy{
+		RepositoryID: &dst.ID, Name: "mit only", Action: "block", AllowedLicenses: []string{"MIT"}, Enabled: true,
+	}
+	if err := h.pg.CreateLicensePolicy(context.Background(), policy); err != nil {
+		t.Fatalf("CreateLicensePolicy: %v", err)
+	}
+
+	engine := NewEngine(h.pg, h.log, nil, &fakeLicenses{
+		byFile: map[string][]string{"mit": {"MIT"}, "gpl": {"GPL-3.0"}},
+		props:  map[string][]string{"tagged": {"MIT"}},
+	})
+
+	for _, tc := range []struct {
+		name    string
+		res     Result
+		blocked bool
+	}{
+		{"files", Result{LicenseFiles: []string{"mit", "gpl"}}, true},
+		{"rows", Result{Licenses: [][]string{{"MIT"}, {"GPL-3.0"}}}, true},
+		{"silent file", Result{LicenseFiles: []string{"mit", "none"}}, false},
+		{"property beside a row", Result{Licenses: [][]string{{"GPL-3.0"}}, Copies: []RowCopy{{Src: "tagged"}}}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := engine.checkPolicies(context.Background(), src, dst, &tc.res)
+			if got := errors.As(err, new(*LicenseBlockedError)); got != tc.blocked || (!got && err != nil) {
+				t.Errorf("err = %v, want blocked %v", err, tc.blocked)
+			}
+		})
+	}
+}
+
+// TestPromoteMatchesPropertiesAgainstDenyLists: the license properties of a
+// row whose declaration comes from its columns are matched against deny lists.
+func TestPromoteMatchesPropertiesAgainstDenyLists(t *testing.T) {
+	h := newHarness(t)
+	src, dst := h.repo("pypi", false), h.repo("pypi", false)
+	blockGPL(t, h, dst)
+
+	blob, sha := h.blob("wheel")
+	id := h.file(src.ID, blob, fileSeed{pkg: "shop", version: "1.0", path: "shop-1.0.whl", versionMeta: `{"license": "MIT"}`})
+	source := &fakeLicenses{props: map[string][]string{id: {"GPL-3.0"}}}
+
+	err := promoteBundleOf(t, h, src, dst, source, sha, "shop-1.0.whl")
+	if !errors.As(err, new(*LicenseBlockedError)) {
+		t.Fatalf("err = %v, want a LicenseBlockedError", err)
 	}
 }
 

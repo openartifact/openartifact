@@ -21,8 +21,13 @@ import (
 // maxEnvelopeBytes bounds how much of one envelope layer is read.
 const maxEnvelopeBytes = 4 << 20
 
-// maxManifestLayers bounds how many layers of one manifest are indexed.
-const maxManifestLayers = 64
+// maxManifestLayers bounds how many envelopes of one manifest are indexed, and
+// maxSignatureLayers how many of its layers are judged: cosign appends a layer
+// with the same payload for every further signature.
+const (
+	maxManifestLayers  = 64
+	maxSignatureLayers = 1024
+)
 
 // reverifyPage is the page size of a repository-wide reverification.
 const reverifyPage = 200
@@ -46,8 +51,8 @@ var (
 // Store is the part of the database the service reads and writes: the index of
 // attachments and the trust configuration. A nil trust document means none is set.
 type Store interface {
-	UpsertOCIAttestation(ctx context.Context, a *models.OCIAttestation) error
-	GetOCIAttestationFirstSeen(ctx context.Context, repoID, image, subject, attestationDigest string) (time.Time, bool, error)
+	UpsertOCIAttestation(ctx context.Context, a *models.OCIAttestation, replaces []string) error
+	GetOCIAttestationState(ctx context.Context, repoID, image, subject, attestationDigest string) (*models.OCIAttestationState, error)
 	ListOCIAttestations(ctx context.Context, repoID, subject string, image *string) ([]*models.OCIAttestation, error)
 	ListOCIAttestationsByDigest(ctx context.Context, repoID, attestationDigest string) ([]*models.OCIAttestation, error)
 	ListOCIAttestationsPage(ctx context.Context, repoID, afterID string, limit int) ([]*models.OCIAttestation, error)

@@ -8,7 +8,6 @@ import (
 	"io"
 	"maps"
 	"net/http"
-	"slices"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/httpx"
@@ -19,12 +18,25 @@ import (
 // writer that turns a 404 into the challenge. Members are judged as a whole (the
 // empty path), never by the requested path, so that which names get the
 // challenge says nothing about what a member holds.
-func challengeHidden(w http.ResponseWriter, r *http.Request, members []*models.Repository, be Backend) http.ResponseWriter {
-	if be.Challenge == nil || !slices.ContainsFunc(members, func(m *models.Repository) bool { return !be.Authorize(r, m, "") }) {
-		return w
+func challengeHidden(
+	w http.ResponseWriter, r *http.Request, members []*models.Repository, be Backend,
+) (http.ResponseWriter, error) {
+	if be.Challenge == nil {
+		return w, nil
 	}
 
-	return &challengeWriter{real: w, header: w.Header().Clone(), r: r, challenge: be.Challenge}
+	for _, m := range members {
+		ok, err := be.Authorize(r, m, "")
+		if err != nil {
+			return nil, err //nolint:wrapcheck // caller logs
+		}
+
+		if !ok {
+			return &challengeWriter{real: w, header: w.Header().Clone(), r: r, challenge: be.Challenge}, nil
+		}
+	}
+
+	return w, nil
 }
 
 // challengeWriter holds the headers of an answer back until its status is known.

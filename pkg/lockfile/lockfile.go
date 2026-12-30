@@ -22,6 +22,8 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 	"go.yaml.in/yaml/v3"
+
+	"github.com/openartifact/openartifact/internal/safeyaml"
 )
 
 // Kind is the lockfile format.
@@ -293,13 +295,20 @@ func decodeYAML(data []byte, v any) error {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 
-	return decodeYAMLMapping(&doc, v)
+	var budget safeyaml.Budget
+
+	return decodeYAMLMapping(&doc, &budget, v)
 }
 
 // decodeYAMLMapping reads a YAML document, which must be a mapping, into v.
-func decodeYAMLMapping(doc *yaml.Node, v any) error {
+// budget is the alias allowance of the whole file.
+func decodeYAMLMapping(doc *yaml.Node, budget *safeyaml.Budget, v any) error {
 	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return fmt.Errorf("%w: not a YAML mapping", ErrInvalid)
+	}
+
+	if err := budget.Check(doc); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 
 	if err := doc.Content[0].Decode(v); err != nil {

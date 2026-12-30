@@ -104,7 +104,7 @@ func (h *Handler) cranHiddenNames(
 	readable []*models.Repository,
 	be Backend,
 ) (map[string]struct{}, bool) {
-	hosted, hasProxy := splitHosted(readable)
+	hosted, hasProxy := nameOwners(r, readable)
 	if grp.MergeProxyVersions || len(hosted) == 0 || !hasProxy {
 		return nil, true
 	}

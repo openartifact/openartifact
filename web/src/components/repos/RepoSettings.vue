@@ -15,7 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <FormField :label="t('repos.settings.description')" id="rl-description">
         <textarea id="rl-description" v-model="form.description" rows="2" :class="INPUT_CLASS" />
       </FormField>
-      <RepoDefaultsRows v-model="form" mode="edit" :is-admin="session.isAdmin" :policy="null" :candidates="candidates" :hosted="hostedNames" :members-state="membersState" :catalog-ready="catalogReady" @retry-members="loadMembers" />
+      <RepoDefaultsRows v-model="form" mode="edit" :is-admin="session.isAdmin" :policy="null" :candidates="candidates" :hosted="hostedNames" :members-state="membersState" :catalog-ready="catalogReady" :catalog-error="catalogError" @retry-members="loadMembers" @retry-catalog="reloadCatalog" />
       <p v-if="saveError" role="alert" class="text-sm text-danger">{{ saveError }}</p>
       <div class="flex justify-end">
         <AppButton type="submit" :disabled="!dirty || !valid" :loading="saving">{{ saving ? t('common.saving') : t('common.save') }}</AppButton>
@@ -62,20 +62,22 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
     <section class="space-y-3 rounded-lg border border-danger/40 bg-surface p-5" :aria-label="t('rl.settings.danger')">
       <h2 class="text-sm font-semibold text-danger">{{ t('rl.settings.danger') }}</h2>
-      <p class="max-w-xl text-sm text-muted">{{ t('rl.settings.deleteHint') }}</p>
+      <p class="max-w-xl text-sm text-muted">{{ repoDeleteHint(effectiveRetention(repo)) }}</p>
       <AppButton variant="danger-outline" data-testid="delete-repo" @click="deleteOpen = true">{{ t('rl.settings.delete') }}</AppButton>
     </section>
 
-    <RepoDeleteDialog :open="deleteOpen" :name="repo.name" :busy="deleting" @close="deleteOpen = false" @confirm="remove" />
+    <RepoDeleteDialog :open="deleteOpen" :name="repo.name" :retention-days="effectiveRetention(repo)" :busy="deleting" @close="deleteOpen = false" @confirm="remove" />
   </div>
 </template>
 
 <script setup lang="ts">
+import { useLoadable } from '../../composables/useLoadable'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import AppButton from '../AppButton.vue'
 import FormField from '../FormField.vue'
 import RepoDeleteDialog from '../RepoDeleteDialog.vue'
+import { effectiveRetention, repoDeleteHint } from '../../lib/trash'
 import ApkKeyPanel from './ApkKeyPanel.vue'
 import NixKeyPanel from './NixKeyPanel.vue'
 import RepoAttestationTrust from './RepoAttestationTrust.vue'
@@ -98,8 +100,9 @@ import {
 } from '../../api/repositories'
 import { showsFederation } from '../../lib/federation'
 import { INPUT_CLASS } from '../../lib/formClasses'
+import { keepEdits } from '../../lib/formMerge'
 import { formatBytes } from '../../lib/quota'
-import { buildUpdateBody, formValid, repoFormFrom } from '../../lib/repoForm'
+import { buildUpdateBody, formValid, repoFormFrom, type RepoForm } from '../../lib/repoForm'
 import { useSessionStore } from '../../stores/session'
 import { useToastStore } from '../../stores/toast'
 import { t, tp } from '../../i18n'
@@ -138,15 +141,18 @@ const saveError = ref('')
 // is dropped instead of overwriting it.
 let membersGeneration = 0
 
-function reset(repo: Repository): void {
+// The same repository comes in again when another section of the page saved it (cleanup, quota, federation):
+// what the user is typing here stays.
+function reset(repo: Repository, previous: Repository): void {
   // A response without member_repos keeps the list already known.
   if (repo.repo_type === 'group' && repo.member_repos) {
     membersGeneration++
     knownMembers.value = [...repo.member_repos]
     membersState.value = 'ready'
   }
-  form.value = repoFormFrom({ ...repo, member_repos: knownMembers.value ?? undefined })
-  initial.value = JSON.stringify(form.value)
+  const next = repoFormFrom({ ...repo, member_repos: knownMembers.value ?? undefined })
+  form.value = repo.id === previous.id ? keepEdits(form.value, JSON.parse(initial.value) as RepoForm, next) : next
+  initial.value = JSON.stringify(next)
 }
 watch(() => props.repo, reset)
 
@@ -166,9 +172,15 @@ async function loadMembers(): Promise<void> {
   }
 }
 
-const others = ref<Repository[]>([])
-// A failed catalog stays not ready: an empty list from a failure must not clear the deploy target.
-const catalogReady = ref(props.repo.repo_type !== 'group')
+// Only a group picks members from the other repositories. A failed catalog stays not ready: an empty list
+// from a failure must not clear the deploy target.
+const {
+  data: others,
+  loading: catalogLoading,
+  error: catalogError,
+  reload: reloadCatalog,
+} = useLoadable<Repository[]>(async () => (props.repo.repo_type === 'group' ? listAllRepositories() : []), [])
+const catalogReady = computed(() => props.repo.repo_type !== 'group' || (!catalogLoading.value && !catalogError.value))
 const candidates = computed(() =>
   others.value.filter((r) => r.format === props.repo.format && r.repo_type !== 'group' && r.name !== props.repo.name).map((r) => r.name),
 )
@@ -191,23 +203,16 @@ async function loadUsage(): Promise<void> {
   }
 }
 
-onMounted(async () => {
+onMounted(() => {
   void loadUsage()
-  if (props.repo.repo_type === 'group') {
-    if (knownMembers.value === null) void loadMembers()
-    try {
-      others.value = await listAllRepositories()
-      catalogReady.value = true
-    } catch {
-      others.value = []
-    }
-  }
+  if (props.repo.repo_type === 'group' && knownMembers.value === null) void loadMembers()
 })
 
 async function save(): Promise<void> {
   if (saving.value || !dirty.value || !valid.value) return
   saving.value = true
   saveError.value = ''
+  const sent = JSON.stringify(form.value)
   try {
     // The members go first: the deploy target sent with the settings must be one of them.
     const before = knownMembers.value
@@ -227,6 +232,8 @@ async function save(): Promise<void> {
       }
     }
     toasts.success(t('rl.settings.saved'))
+    // Only what was typed while the request ran is still an edit.
+    initial.value = sent
     emit('saved', updated)
   } catch (err) {
     saveError.value = err instanceof Error ? err.message : t('repos.settings.saveFailed')

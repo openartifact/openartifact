@@ -17,7 +17,10 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
+	"github.com/openartifact/openartifact/internal/lazyre"
 	"github.com/openartifact/openartifact/internal/limitio"
 )
 
@@ -70,6 +73,9 @@ func semantic(format string, args ...any) error {
 type archiveInfo struct {
 	ext       string
 	protocols []string // provider only: from the registry manifest, nil when absent
+	// wrapper is the module only: the top-level directory that holds the
+	// whole module, "" when the module is at the archive root.
+	wrapper string
 }
 
 // archiveLimits are the bounds one archive kind is validated against.
@@ -190,11 +196,30 @@ func (s *entrySet) add(name string, isDir bool, size int64) (string, error) {
 	return clean, nil
 }
 
-// validateModuleArchive checks an uploaded module archive (zip or tar.gz) of
-// size bytes and returns its kind. Nothing is extracted: the archive is read
-// once, completely, so a corrupt or lying archive is refused here rather than
-// at the first client that installs it.
+// validateModuleArchive checks an uploaded module archive: its layout, and
+// that the directory holding the module has a name a download link can carry.
 func validateModuleArchive(ra io.ReaderAt, size int64) (archiveInfo, error) {
+	info, err := readModuleArchive(ra, size)
+	if err != nil {
+		return archiveInfo{}, err
+	}
+
+	// The download answer names the directory in a URL, which clients take
+	// literally.
+	if info.wrapper != "" && !wrapperRE().MatchString(info.wrapper) {
+		return archiveInfo{}, semantic(
+			"the top-level directory %q cannot be used: rename it with letters, digits and . _ + @ ~ - only", info.wrapper)
+	}
+
+	return info, nil
+}
+
+// readModuleArchive reads a module archive (zip or tar.gz) of size bytes and
+// returns its kind and layout, whatever its directory is called: archives
+// already stored are read with it. Nothing is extracted: the archive is read
+// once, completely, so a corrupt or lying archive is refused at upload rather
+// than at the first client that installs it.
+func readModuleArchive(ra io.ReaderAt, size int64) (archiveInfo, error) {
 	set := newEntrySet(archiveLimits{expanded: maxModuleExpanded}, size)
 
 	var info archiveInfo
@@ -219,7 +244,8 @@ func validateModuleArchive(ra io.ReaderAt, size int64) (archiveInfo, error) {
 		return archiveInfo{}, malformed("the archive has no files")
 	}
 
-	if !hasTerraformFile(set.files, set.names) {
+	info.wrapper = wrapperDir(set.files, set.names)
+	if !hasTerraformFile(set.files, info.wrapper) {
 		return archiveInfo{}, semantic("the archive has no .tf or .tf.json file at its root or in its single top-level directory")
 	}
 
@@ -282,20 +308,26 @@ func isProviderBinary(file, typ, version string) bool {
 	return rest == ""
 }
 
-// hasTerraformFile reports whether the module has a Terraform configuration
-// file at its root, or, when everything lives under one top-level directory
-// (the layout of a source tarball), directly inside that directory.
-func hasTerraformFile(files []string, names map[string]struct{}) bool {
-	isTF := func(f string) bool { return strings.HasSuffix(f, ".tf") || strings.HasSuffix(f, ".tf.json") }
+// wrapperRE is what a top-level directory holding a module may be called in an
+// upload: characters that URL handling leaves as they are.
+var wrapperRE = lazyre.New(`^[A-Za-z0-9._+@~-]{1,100}$`)
 
-	if slices.ContainsFunc(files, func(f string) bool { return !strings.Contains(f, "/") && isTF(f) }) {
-		return true
-	}
+// literalSubdir reports whether an absolute download link can carry dir in its
+// "//DIR" part. Terraform and OpenTofu take that part as written, without
+// percent-decoding or glob expansion, so only what an HTTP header loses or the
+// client reads as the start of a query cannot be named.
+func literalSubdir(dir string) bool {
+	return utf8.ValidString(dir) && !strings.ContainsFunc(dir, func(r rune) bool { return r == '?' || unicode.IsControl(r) }) &&
+		strings.TrimRight(dir, " ") == dir
+}
 
-	// A file outside any directory (README next to the directory) means the
-	// archive root is not the module.
+// wrapperDir is the single top-level directory everything in an archive lives
+// under (the layout of a source tarball), or "" when there is none. A file
+// outside any directory (a README next to it) makes the archive root the
+// module.
+func wrapperDir(files []string, names map[string]struct{}) string {
 	if slices.ContainsFunc(files, func(f string) bool { return !strings.Contains(f, "/") }) {
-		return false
+		return ""
 	}
 
 	top := ""
@@ -303,16 +335,26 @@ func hasTerraformFile(files []string, names map[string]struct{}) bool {
 	for name := range names {
 		first, _, _ := strings.Cut(name, "/")
 		if top != "" && top != first {
-			return false
+			return ""
 		}
 
 		top = first
 	}
 
-	return slices.ContainsFunc(files, func(f string) bool {
-		dir, file, _ := strings.Cut(f, "/")
+	return top
+}
 
-		return dir == top && !strings.Contains(file, "/") && isTF(file)
+// hasTerraformFile reports whether the module has a Terraform configuration
+// file directly inside its directory: wrapper, or the root when wrapper is "".
+func hasTerraformFile(files []string, wrapper string) bool {
+	if wrapper != "" {
+		wrapper += "/"
+	}
+
+	return slices.ContainsFunc(files, func(f string) bool {
+		file, ok := strings.CutPrefix(f, wrapper)
+
+		return ok && !strings.Contains(file, "/") && (strings.HasSuffix(file, ".tf") || strings.HasSuffix(file, ".tf.json"))
 	})
 }
 
