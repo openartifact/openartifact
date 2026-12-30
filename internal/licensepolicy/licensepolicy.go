@@ -85,22 +85,47 @@ type Violation struct {
 // Blocking reports whether the violation comes from a "block" policy.
 func (v Violation) Blocking() bool { return v.Action == ActionBlock }
 
-// Evaluate checks the licenses against every enabled policy of the repository.
-// Licenses are normalized (aliases, SPDX spelling) before matching. No licenses
-// means no violations and no database access.
-//
-// licenses are what the artifact declares. added are licenses recorded for it
-// besides that (license properties): they are matched against deny lists, but
-// count towards an allow list only when the artifact declares none.
+// Declared are the licenses of one thing judged on its own: a package file, a
+// version or an image component.
+type Declared struct {
+	// Licenses are what it declares.
+	Licenses []string
+	// Added are licenses recorded for it besides that (license properties):
+	// they are matched against deny lists, but count towards an allow list only
+	// when it declares none.
+	Added []string
+}
+
+// Evaluate checks the licenses of one thing against every enabled policy of the
+// repository; see Declared for licenses and added. Licenses are normalized
+// (aliases, SPDX spelling) before matching. No licenses means no violations and
+// no database access.
 func Evaluate(
 	ctx context.Context, db PolicyLister, log *logger.Logger, repoID string, licenses []string, added ...string,
 ) ([]Violation, error) {
-	licenses, added = normalize(log, licenses), normalize(log, added)
-	if len(licenses) == 0 {
-		licenses, added = added, nil
+	return EvaluateEach(ctx, db, log, repoID, Declared{Licenses: licenses, Added: added})
+}
+
+// EvaluateEach judges every set on its own, so that the licenses of one never
+// satisfy an allow list for another, and returns all violations without
+// repeats.
+func EvaluateEach(
+	ctx context.Context, db PolicyLister, log *logger.Logger, repoID string, sets ...Declared,
+) ([]Violation, error) {
+	judged := make([]Declared, 0, len(sets))
+
+	for _, set := range sets {
+		set.Licenses, set.Added = normalize(log, set.Licenses), normalize(log, set.Added)
+		if len(set.Licenses) == 0 {
+			set.Licenses, set.Added = set.Added, nil
+		}
+
+		if len(set.Licenses) > 0 {
+			judged = append(judged, set)
+		}
 	}
 
-	if len(licenses) == 0 {
+	if len(judged) == 0 {
 		return nil, nil
 	}
 
@@ -118,15 +143,19 @@ func Evaluate(
 			continue
 		}
 
-		_, msgs := detector.EvaluatePolicy(licenses, policy)
-
 		denyOnly := *policy
 		denyOnly.AllowedLicenses = nil
 
-		_, addedMsgs := detector.EvaluatePolicy(added, &denyOnly)
-		for _, msg := range addedMsgs {
-			if !slices.Contains(msgs, msg) {
-				msgs = append(msgs, msg)
+		var msgs []string
+
+		for _, set := range judged {
+			_, declared := detector.EvaluatePolicy(set.Licenses, policy)
+			_, added := detector.EvaluatePolicy(set.Added, &denyOnly)
+
+			for _, msg := range slices.Concat(declared, added) {
+				if !slices.Contains(msgs, msg) {
+					msgs = append(msgs, msg)
+				}
 			}
 		}
 

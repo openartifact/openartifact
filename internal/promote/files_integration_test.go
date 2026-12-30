@@ -424,7 +424,7 @@ func TestPromoteExtractsLicensesPerFormat(t *testing.T) {
 				t.Fatalf("promote: %v", err)
 			}
 
-			if !slices.Equal(res.Licenses, tc.want) {
+			if !slices.Equal(slices.Concat(res.Licenses...), tc.want) {
 				t.Errorf("licenses = %v, want %v", res.Licenses, tc.want)
 			}
 		})
@@ -457,7 +457,7 @@ func TestPromoteExtractsCondaLicensesFromTheFileRow(t *testing.T) {
 				t.Fatalf("promote: %v", err)
 			}
 
-			if !slices.Equal(res.Licenses, tc.want) {
+			if !slices.Equal(slices.Concat(res.Licenses...), tc.want) {
 				t.Errorf("licenses = %v, want %v", res.Licenses, tc.want)
 			}
 		})

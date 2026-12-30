@@ -519,6 +519,14 @@ func TestDigestGateAggregation(t *testing.T) {
 			wantStatus: "completed",
 		},
 		{
+			name:        "one allowed component does not admit another",
+			scans:       []*models.VulnScanResult{completedScan("00000000-0000-4000-8000-000000000001")},
+			policies:    []*models.LicensePolicy{{ID: "p2", Name: "mit only", Action: "block", Enabled: true, AllowedLicenses: []string{"MIT"}}},
+			images:      fakeImages{comps: []sbom.Component{{Name: "x", Licenses: []string{"MIT"}}, {Name: "y", Licenses: []string{"GPL-3.0-only"}}}},
+			wantStatus:  "completed",
+			wantFailing: "license",
+		},
+		{
 			name:        "a blocking policy without an SBOM fails",
 			scans:       []*models.VulnScanResult{completedScan("00000000-0000-4000-8000-000000000001")},
 			policies:    []*models.LicensePolicy{blockGPL},

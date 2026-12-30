@@ -337,52 +337,58 @@ func (e *Engine) checkPolicies(ctx context.Context, src, dst *models.Repository,
 		return ErrQuarantined
 	}
 
-	licenses, added, err := e.declaredLicenses(ctx, src, res)
+	declared, err := e.declaredLicenses(ctx, src, res)
 	if err != nil {
 		return err
 	}
 
-	violations, err := licensepolicy.Evaluate(ctx, e.db, e.log, dst.ID, licenses, added...)
+	violations, err := licensepolicy.EvaluateEach(ctx, e.db, e.log, dst.ID, declared...)
 	if err != nil {
 		return fmt.Errorf("evaluate license policies: %w", err)
 	}
 
 	if blocked := licensepolicy.Blocked(violations); len(blocked) > 0 {
-		return &LicenseBlockedError{Licenses: slices.Concat(licenses, added), Violations: blocked}
+		var licenses []string
+		for _, d := range declared {
+			licenses = append(append(licenses, d.Licenses...), d.Added...)
+		}
+
+		slices.Sort(licenses)
+
+		return &LicenseBlockedError{Licenses: slices.Compact(licenses), Violations: blocked}
 	}
 
 	return nil
 }
 
-// declaredLicenses is what the promoted content declares: the licenses its rows
-// hold plus those its package files declare, read through the LicenseSource.
-// added are the licenses recorded for those files besides what they declare.
+// declaredLicenses is what the promoted content declares: each declaration its
+// rows hold and each package file read through the LicenseSource, apart.
 func (e *Engine) declaredLicenses(
 	ctx context.Context, src *models.Repository, res *Result,
-) ([]string, []string, error) {
+) ([]licensepolicy.Declared, error) {
+	declared := make([]licensepolicy.Declared, 0, len(res.Licenses)+len(res.LicenseFiles))
+	for _, licenses := range res.Licenses {
+		declared = append(declared, licensepolicy.Declared{Licenses: licenses})
+	}
+
 	if len(res.LicenseFiles) == 0 {
-		return res.Licenses, nil, nil
+		return declared, nil
 	}
 
 	if e.licenses == nil {
-		return nil, nil, ErrNoLicenseSource
+		return nil, ErrNoLicenseSource
 	}
-
-	licenses := slices.Clone(res.Licenses)
-
-	var added []string
 
 	for _, id := range res.LicenseFiles {
-		declared, extra, err := e.licenses.Licenses(ctx, src.ID, id)
+		licenses, added, err := e.licenses.Licenses(ctx, src.ID, id)
 		if err != nil {
-			return nil, nil, fmt.Errorf("read the license of file %s: %w", id, err)
+			return nil, fmt.Errorf("read the license of file %s: %w", id, err)
 		}
 
-		licenses = append(licenses, declared...)
-		added = append(added, extra...)
+		declared = append(declared, licensepolicy.Declared{Licenses: licenses, Added: added})
 	}
 
-	return licenses, added, nil
+	return declared, nil
 }
 
 // charge reserves the promotion's usage in the target's quota.

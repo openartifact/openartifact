@@ -90,6 +90,38 @@ func TestPromoteJudgesJarsByThePOMBesideThem(t *testing.T) {
 	}
 }
 
+// TestPromoteJudgesEachDeclarationOnItsOwn: an allow list is not met for one
+// file or row declaration by the license of another, and a file that declares
+// nothing does not fail beside one that declares an allowed license.
+func TestPromoteJudgesEachDeclarationOnItsOwn(t *testing.T) {
+	h := newHarness(t)
+	src, dst := h.repo("maven", false), h.repo("maven", false)
+
+	policy := &models.LicensePolicy{
+		RepositoryID: &dst.ID, Name: "mit only", Action: "block", AllowedLicenses: []string{"MIT"}, Enabled: true,
+	}
+	if err := h.pg.CreateLicensePolicy(context.Background(), policy); err != nil {
+		t.Fatalf("CreateLicensePolicy: %v", err)
+	}
+
+	engine := NewEngine(h.pg, h.log, nil, &fakeLicenses{byFile: map[string][]string{"mit": {"MIT"}, "gpl": {"GPL-3.0"}}})
+
+	for _, tc := range []struct {
+		name    string
+		res     Result
+		blocked bool
+	}{
+		{"files", Result{LicenseFiles: []string{"mit", "gpl"}}, true},
+		{"rows", Result{Licenses: [][]string{{"MIT"}, {"GPL-3.0"}}}, true},
+		{"silent file", Result{LicenseFiles: []string{"mit", "none"}}, false},
+	} {
+		err := engine.checkPolicies(context.Background(), src, dst, &tc.res)
+		if got := errors.As(err, new(*LicenseBlockedError)); got != tc.blocked || (!got && err != nil) {
+			t.Errorf("%s: err = %v, want blocked %v", tc.name, err, tc.blocked)
+		}
+	}
+}
+
 // TestPromoteAdmitsFilesThatDeclareAllowedLicenses: nuget and helm packages are
 // read from their file and admitted when the license passes.
 func TestPromoteAdmitsFilesThatDeclareAllowedLicenses(t *testing.T) {
