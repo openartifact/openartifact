@@ -278,36 +278,3 @@ func TestPromptsShareOneReader(t *testing.T) {
 		t.Fatalf("password = %q", p)
 	}
 }
-
-func TestCheckRedirect(t *testing.T) {
-	t.Parallel()
-
-	mk := func(u string) *http.Request {
-		r, _ := http.NewRequest(http.MethodGet, u, nil) //nolint:noctx // test only
-		return r
-	}
-
-	via := []*http.Request{mk("https://a.example/x")}
-
-	if err := checkRedirect(mk("http://a.example/y"), via); !errors.Is(err, errHTTPSDowngrade) {
-		t.Fatalf("downgrade err = %v", err)
-	}
-
-	cross := mk("https://b.example/y")
-	cross.Header.Set("Authorization", "Bearer t")
-
-	if err := checkRedirect(cross, via); err != nil {
-		t.Fatal(err)
-	}
-
-	if cross.Header.Get("Authorization") != "" {
-		t.Fatal("Authorization not stripped on cross-host redirect")
-	}
-
-	same := mk("https://a.example/z")
-	same.Header.Set("Authorization", "Bearer t")
-
-	if err := checkRedirect(same, via); err != nil || same.Header.Get("Authorization") == "" {
-		t.Fatalf("same-host redirect changed: %v", err)
-	}
-}

@@ -16,6 +16,7 @@ SELECT id, repository_id, cache_key,
        COALESCE(content_type, '') AS content_type,
        status_code, size_bytes, hit_count, last_hit_at, expires_at, created_at, updated_at,
        filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at,
+       COALESCE(release_identity, '') AS release_identity,
        COALESCE(upstream_gone_expires_at = expires_at, false)::boolean AS upstream_gone
 FROM proxy_cache_entries
 WHERE repository_id = $1 AND cache_key = $2;
@@ -89,8 +90,8 @@ WITH repo AS (
     FOR SHARE OF r
 )
 INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, content_type, status_code, size_bytes, hit_count, last_hit_at, expires_at,
-                                 filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at)
-SELECT repo.id, $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now() FROM repo
+                                 filled_at, filled_actor_type, filled_by, filled_token_id, filled_ip, filled_user_agent, last_downloaded_at, release_identity)
+SELECT repo.id, $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, now(), NULLIF($19::text, '') FROM repo
 ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     blob_key = NULLIF($3, ''),
     content_type = NULLIF($4, ''),
@@ -106,6 +107,7 @@ ON CONFLICT (repository_id, cache_key) DO UPDATE SET
     filled_ip = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_ip ELSE proxy_cache_entries.filled_ip END,
     filled_user_agent = CASE WHEN proxy_cache_entries.blob_key IS NULL THEN EXCLUDED.filled_user_agent ELSE proxy_cache_entries.filled_user_agent END,
     last_downloaded_at = now(),
+    release_identity = NULLIF($19::text, ''),
     updated_at = now()
 RETURNING proxy_cache_entries.id, proxy_cache_entries.created_at, proxy_cache_entries.updated_at;
 

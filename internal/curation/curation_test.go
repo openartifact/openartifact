@@ -436,3 +436,29 @@ func TestComposerVersionSpellings(t *testing.T) {
 		}
 	}
 }
+
+func TestSetCanHide(t *testing.T) {
+	allow := Rule{Action: ActionAllow, Package: "lib"}
+	block := Rule{Action: ActionBlock, Package: "lib", Version: "1.0.0"}
+
+	for name, tc := range map[string]struct {
+		mode             string
+		rules            []Rule
+		any, lib, otherP bool
+	}{
+		"off":                     {mode: ModeOff, rules: []Rule{block}},
+		"denylist without rules":  {mode: ModeDenylist},
+		"denylist of allow rules": {mode: ModeDenylist, rules: []Rule{allow}},
+		"denylist with a block":   {mode: ModeDenylist, rules: []Rule{block}, any: true, lib: true},
+		"allowlist without rules": {mode: ModeAllowlist, any: true, lib: true, otherP: true},
+		"allowlist of all of lib": {mode: ModeAllowlist, rules: []Rule{allow}, any: true, otherP: true},
+		"allowlist, one blocked":  {mode: ModeAllowlist, rules: []Rule{allow, block}, any: true, lib: true, otherP: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := NewSet("npm", tc.mode, tc.rules)
+			if got := [3]bool{s.CanHide(), s.CanHidePackage("lib"), s.CanHidePackage("other")}; got != [3]bool{tc.any, tc.lib, tc.otherP} {
+				t.Errorf("CanHide, CanHidePackage(lib), CanHidePackage(other) = %v", got)
+			}
+		})
+	}
+}

@@ -218,6 +218,17 @@ type ProxyCacheEntry struct {
 	// LastDownloadedAt is when the file was last served, as of the throttled
 	// refresh (nil: never recorded).
 	LastDownloadedAt *time.Time
+	// Release is what the file was fetched as, for formats whose file name does
+	// not say it; nil when not recorded.
+	Release *ProxyRelease
+}
+
+// ProxyRelease is the release a cached package file belongs to. Blob is the
+// content it was recorded for: it says nothing about any other.
+type ProxyRelease struct {
+	Blob    string `json:"blob"`
+	Name    string `json:"name"`
+	Version string `json:"version"`
 }
 
 // ProxyUpstream is the upstream of a proxy repository: where it fetches from and

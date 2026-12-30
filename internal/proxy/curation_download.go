@@ -64,12 +64,13 @@ func (s *Service) curationRefusal(w http.ResponseWriter, r *http.Request, repo *
 }
 
 // checkUnlisted is the curation verdict on a cached package file that the
-// cached upstream metadata does not list, so that only its name says what it
-// is: versions are the readings of the version in it, of package pkg. It is nil
-// when key is not cached (there is nothing to serve). A name that gives no
-// version is refused while the rules can hide one.
+// cached upstream metadata does not list: by the release recorded when it was
+// cached. Without one (cached before releases were recorded), the file is
+// refused when a rule could hide a version of pkg ("" when not even the package
+// is known: any version). It is nil when key is not cached (there is nothing to
+// serve).
 func (s *Service) checkUnlisted(
-	ctx context.Context, repo *models.Repository, g versionGate, key, pkg string, versions ...string,
+	ctx context.Context, repo *models.Repository, g versionGate, key, pkg string,
 ) error {
 	entry, err := s.db.GetProxyCacheEntry(ctx, repo.ID, key)
 	if err != nil {
@@ -81,20 +82,18 @@ func (s *Service) checkUnlisted(
 		return nil
 	}
 
-	if len(versions) == 0 {
-		return &gateError{pkg: pkg, hold: curation.Hold{
-			Source: curation.SourceCuration,
-			Detail: "the version of this file cannot be determined for the repository's curation rules",
-		}}
+	if rel := entry.Release; rel != nil && rel.Blob == entry.BlobKey {
+		return checkGate(g, rel.Name, rel.Version, time.Time{})
 	}
 
-	for _, v := range versions {
-		if err := checkGate(g, pkg, v, time.Time{}); err != nil {
-			return err
-		}
+	if pkg != "" && !g.Set.CanHidePackage(pkg) {
+		return nil
 	}
 
-	return nil
+	return &gateError{pkg: pkg, hold: curation.Hold{
+		Source: curation.SourceCuration,
+		Detail: "the version of this file is not known, so the repository's curation rules cannot be checked",
+	}}
 }
 
 // ociCurationRefusal is curationRefusal for a docker manifest request: the

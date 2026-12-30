@@ -123,9 +123,9 @@ const staleWarning = `110 - "Response is Stale"`
 // ServiceStore is the part of the database Service needs.
 type ServiceStore interface {
 	quarantine.Checker
-	// QuarantinedManifestDigests lists the hex sha256 digests that quarantine
+	// QuarantinedManifestDigests lists the manifests that quarantine
 	// records of the repository point at, directly or through a cached manifest.
-	QuarantinedManifestDigests(ctx context.Context, repoID string) ([]string, error)
+	QuarantinedManifestDigests(ctx context.Context, repoID string) ([]quarantine.HeldManifest, error)
 	DeleteProxyCacheEntry(ctx context.Context, repoID string, cacheKey string) error
 	DeleteProxyCacheEntryByID(ctx context.Context, id string) error
 	EnsureBlob(ctx context.Context, sha256 string, mediaType string, size int64) (string, error)
@@ -813,6 +813,9 @@ type fetchOpts struct {
 	// carries more of the answer than the classification does (the upstream's
 	// error code and message). A nil return keeps err.
 	refuse func(resp *http.Response, err error) error
+	// release, when set, is recorded with the cached file (see
+	// models.ProxyCacheEntry.Release); its Blob is filled in by store.
+	release *models.ProxyRelease
 	// keepCached leaves the cache entry of the key alone when the upstream
 	// answers 404, for a fetch made before the entry expired.
 	keepCached bool
@@ -1083,6 +1086,12 @@ func (s *Service) store(
 		ExpiresAt:    now.Add(ttlFor(repo, key, o.pinnable(resp))),
 		CreatedAt:    now,
 		UpdatedAt:    now,
+	}
+
+	if o.release != nil {
+		release := *o.release
+		release.Blob = sum
+		entry.Release = &release
 	}
 
 	mediaType := contentType

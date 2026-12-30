@@ -21,6 +21,7 @@ import (
 	"github.com/openartifact/openartifact/internal/format/nix"
 	"github.com/openartifact/openartifact/internal/middleware"
 	"github.com/openartifact/openartifact/internal/proxy"
+	"github.com/openartifact/openartifact/internal/quarantine"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
@@ -42,7 +43,7 @@ type fakeDB struct {
 	entries map[string]*models.ProxyCacheEntry
 }
 
-func (*fakeDB) QuarantinedManifestDigests(context.Context, string) ([]string, error) {
+func (*fakeDB) QuarantinedManifestDigests(context.Context, string) ([]quarantine.HeldManifest, error) {
 	return nil, nil
 }
 

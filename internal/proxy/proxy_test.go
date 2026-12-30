@@ -26,6 +26,7 @@ import (
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/presign"
+	"github.com/openartifact/openartifact/internal/quarantine"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
@@ -69,7 +70,7 @@ func (*memDB) IsArtifactQuarantined(context.Context, string, []string) (bool, er
 	return false, nil
 }
 
-func (*memDB) QuarantinedManifestDigests(context.Context, string) ([]string, error) {
+func (*memDB) QuarantinedManifestDigests(context.Context, string) ([]quarantine.HeldManifest, error) {
 	return nil, nil
 }
 
