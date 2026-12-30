@@ -2609,7 +2609,7 @@ A soft-deleted package row or repository. It is hidden everywhere else until res
 | `expires_at` | string (date-time) | yes | When the retention purge removes the item for good: deleted_at plus the repository's effective retention. |
 | `format` | string | yes | - |
 | `id` | string (uuid) | yes | Primary key of the trashed row (the repository id for kind repository). Together with kind it addresses the item. |
-| `kind` | string | yes | One of: `repository`, `maven_artifact`, `ivy_artifact`, `sbt_artifact`, `apk_package`, `terraform_module`, `terraform_provider`, `npm_version`, `pypi_package`, `nuget_package`, `go_module`, `cargo_crate`, `composer`, `rubygems_gem`, `conda_package`, `pacman`, `nix_path`, `ansible`, `pub`, `conan_package`, `helm_chart`, `raw_artifact`, `docker_manifest`, `docker_tag`, `rpm_package`, `deb_package`, `gitlfs_object`, `cran_package`, `swift_release`, `xbps_package`. |
+| `kind` | string | yes | One of: `repository`, `maven_artifact`, `ivy_artifact`, `sbt_artifact`, `apk_package`, `terraform_module`, `npm_version`, `pypi_package`, `nuget_package`, `go_module`, `cargo_crate`, `composer`, `rubygems_gem`, `conda_package`, `pacman`, `nix_path`, `ansible`, `pub`, `conan_package`, `helm_chart`, `raw_artifact`, `docker_manifest`, `docker_tag`, `rpm_package`, `deb_package`, `gitlfs_object`, `cran_package`, `swift_release`, `xbps_package`. |
 | `name` | string | yes | Package name, file path, image:tag or (kind repository) the repository name. |
 | `purge_at` | string (date-time) | yes | Same value as `expires_at`, kept for existing clients. |
 | `repository` | string | yes | Name of the owning repository (the trashed repository itself for kind repository). |

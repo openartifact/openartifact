@@ -44,7 +44,7 @@ type BundlesStore interface {
 	CreateReleaseBundle(ctx context.Context, b *models.ReleaseBundle) error
 	DecrementStorageUsage(ctx context.Context, repoID string, sizeBytes int64, artifactCount int) error
 	DeletePromotionPipeline(ctx context.Context, id string) error
-	DeleteReleaseBundle(ctx context.Context, id string) error
+	DeleteReleaseBundle(ctx context.Context, id string) (bool, error)
 	GetBundleItem(ctx context.Context, bundleID string, sha256 string) (*models.ReleaseBundleItem, error)
 	GetOrCreateStorageQuota(ctx context.Context, repoID string) (*models.StorageQuota, error)
 	GetPromotionPipelineByID(ctx context.Context, id string) (*models.PromotionPipeline, error)
@@ -627,9 +627,16 @@ func (h *BundlesHandler) handleDeleteBundle(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if err := h.db.DeleteReleaseBundle(ctx, bundle.ID); err != nil {
+	deleted, err := h.db.DeleteReleaseBundle(ctx, bundle.ID)
+	if err != nil {
 		h.dbError(w, "delete bundle: db error", err)
 
+		return
+	}
+
+	// Sealed (or deleted) since it was loaded.
+	if !deleted {
+		writeError(w, http.StatusConflict, "conflict", "can only delete draft bundles")
 		return
 	}
 

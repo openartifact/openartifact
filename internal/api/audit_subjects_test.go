@@ -5,9 +5,13 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
+	"os"
 	"sync/atomic"
 	"testing"
+
+	"github.com/openartifact/openartifact/internal/database/models"
 
 	"github.com/openartifact/openartifact/internal/format/storage"
 )
@@ -60,5 +64,42 @@ func TestIsAuditPackageKindFollowsRegister(t *testing.T) {
 
 	if allocs := testing.AllocsPerRun(100, func() { _ = isAuditPackageKind(kind) }); allocs != 0 {
 		t.Errorf("isAuditPackageKind allocates %v times per call, want 0", allocs)
+	}
+}
+
+// Every trash kind the API documents is one the trash knows.
+func TestDocumentedTrashKindsAreKnown(t *testing.T) {
+	var spec struct {
+		Components struct {
+			Schemas map[string]struct {
+				Properties map[string]struct {
+					Enum []string `json:"enum"`
+				} `json:"properties"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+
+	raw, err := os.ReadFile("openapi.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := json.Unmarshal(raw, &spec); err != nil {
+		t.Fatal(err)
+	}
+
+	kinds := spec.Components.Schemas["TrashItem"].Properties["kind"].Enum
+	if len(kinds) == 0 {
+		t.Fatal("TrashItem.kind has no enum")
+	}
+
+	for _, k := range kinds {
+		switch models.TrashKind(k) { //nolint:exhaustive // only the non-descriptor kinds are listed
+		case models.TrashKindRepository, models.TrashKindDockerManifest, models.TrashKindDockerTag:
+		default:
+			if len(storage.TrashFormatsOfKind(k)) == 0 {
+				t.Errorf("documented trash kind %q is unknown", k)
+			}
+		}
 	}
 }

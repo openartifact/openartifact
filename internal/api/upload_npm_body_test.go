@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -175,5 +176,43 @@ func BenchmarkNPMPublishBody(b *testing.B) {
 		}
 
 		cleanup()
+	}
+}
+
+func TestParseNPMPublishBodyTooManyAttachments(t *testing.T) {
+	var body strings.Builder
+
+	body.WriteString(`{"name":"p","_attachments":{`)
+
+	for i := range maxNPMAttachments + 1 {
+		if i > 0 {
+			body.WriteByte(',')
+		}
+
+		body.WriteString(`"a` + strconv.Itoa(i) + `.tgz":{"data":"YQ=="}`)
+	}
+
+	body.WriteString(`}}`)
+
+	_, cleanup, err := parseNPMPublishBody(strings.NewReader(body.String()))
+	cleanup()
+
+	if !errors.Is(err, errNPMBodySyntax) {
+		t.Fatalf("err = %v, want errNPMBodySyntax", err)
+	}
+}
+
+// The cap is for the publish, however many _attachments members carry them.
+func TestParseNPMPublishBodyCountsAttachmentsAcrossMembers(t *testing.T) {
+	var members []string
+	for i := range maxNPMAttachments + 1 {
+		members = append(members, `"_attachments":{"a`+strconv.Itoa(i)+`.tgz":{"data":"YQ=="}}`)
+	}
+
+	_, cleanup, err := parseNPMPublishBody(strings.NewReader("{" + strings.Join(members, ",") + "}"))
+	cleanup()
+
+	if !errors.Is(err, errNPMBodySyntax) {
+		t.Fatalf("err = %v, want errNPMBodySyntax", err)
 	}
 }
