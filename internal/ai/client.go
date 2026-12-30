@@ -144,7 +144,7 @@ func NewClient(cfg Config) *Client {
 	}
 
 	timeout := time.Duration(cfg.TimeoutSecs) * time.Second
-	if timeout == 0 {
+	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
 

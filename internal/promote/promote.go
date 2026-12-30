@@ -67,6 +67,9 @@ var (
 	ErrEmpty = errors.New("promote: bundle has no items")
 )
 
+// ErrRepoBlocked is the refusal to promote from or into a blocked repository.
+var ErrRepoBlocked = errors.New("promote: repository is blocked")
+
 // Tx is the transaction a Promoter writes through (database.Transaction and
 // *sql.Tx both satisfy it).
 type Tx interface {

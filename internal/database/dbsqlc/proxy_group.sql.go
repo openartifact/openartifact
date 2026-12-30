@@ -39,11 +39,24 @@ WHERE r.id = e.repository_id
       WHEN e.blob_key IS NOT NULL THEN COALESCE(r.max_stale_seconds, 0) * interval '1 second'
       ELSE interval '0'
   END
+  AND NOT EXISTS (
+    SELECT 1
+    FROM artifact_refs ref
+    JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
+    WHERE ref.repository_id = e.repository_id
+      AND ref.artifact_path = e.id::text
+      AND (
+        EXISTS (SELECT 1 FROM vuln_results vr WHERE vr.scan_job_id = sj.id AND vr.quarantined)
+        OR EXISTS (SELECT 1 FROM secret_results sr WHERE sr.scan_job_id = sj.id AND sr.quarantined)
+        OR EXISTS (SELECT 1 FROM license_results lr WHERE lr.scan_job_id = sj.id AND lr.quarantined)
+      )
+  )
 `
 
 // Cached files stay past their expiry for the repository's max_stale_seconds so
 // they can still be served when the upstream is down; negative entries do not.
-// A repository with retain_cached_files keeps its cached files for good.
+// A repository with retain_cached_files keeps its cached files for good, and
+// the row of a quarantined file is never evicted (see DeleteProxyCacheEntry).
 // The plain expires_at < now() is the sargable bound every deletable row meets
 // (the CASE only subtracts more): it lets the planner use idx_proxy_cache_expires
 // instead of scanning the whole table.
@@ -56,7 +69,38 @@ func (q *Queries) DeleteExpiredProxyCacheEntries(ctx context.Context) (int64, er
 }
 
 const deleteProxyCacheEntry = `-- name: DeleteProxyCacheEntry :exec
-DELETE FROM proxy_cache_entries WHERE repository_id = $1 AND cache_key = $2
+WITH held AS (
+    UPDATE proxy_cache_entries e
+    SET blob_key = NULL, content_type = NULL, status_code = 404, size_bytes = 0,
+        expires_at = 'epoch', updated_at = now()
+    WHERE e.repository_id = $1 AND e.cache_key = $2
+      AND EXISTS (
+        SELECT 1
+        FROM artifact_refs ref
+        JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
+        WHERE ref.repository_id = e.repository_id
+          AND ref.artifact_path = e.id::text
+          AND (
+            EXISTS (SELECT 1 FROM vuln_results vr WHERE vr.scan_job_id = sj.id AND vr.quarantined)
+            OR EXISTS (SELECT 1 FROM secret_results sr WHERE sr.scan_job_id = sj.id AND sr.quarantined)
+            OR EXISTS (SELECT 1 FROM license_results lr WHERE lr.scan_job_id = sj.id AND lr.quarantined)
+          )
+      )
+)
+DELETE FROM proxy_cache_entries e
+WHERE e.repository_id = $1 AND e.cache_key = $2
+  AND NOT EXISTS (
+    SELECT 1
+    FROM artifact_refs ref
+    JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
+    WHERE ref.repository_id = e.repository_id
+      AND ref.artifact_path = e.id::text
+      AND (
+        EXISTS (SELECT 1 FROM vuln_results vr WHERE vr.scan_job_id = sj.id AND vr.quarantined)
+        OR EXISTS (SELECT 1 FROM secret_results sr WHERE sr.scan_job_id = sj.id AND sr.quarantined)
+        OR EXISTS (SELECT 1 FROM license_results lr WHERE lr.scan_job_id = sj.id AND lr.quarantined)
+      )
+  )
 `
 
 type DeleteProxyCacheEntryParams struct {
@@ -64,13 +108,47 @@ type DeleteProxyCacheEntryParams struct {
 	CacheKey     string `db:"cache_key" json:"cache_key"`
 }
 
+// Dropping a cached file keeps the row of a quarantined one, emptied and
+// expired: the quarantine is anchored on the row id, so the next fetch of the
+// same key fills this row again and stays refused.
 func (q *Queries) DeleteProxyCacheEntry(ctx context.Context, arg DeleteProxyCacheEntryParams) error {
 	_, err := q.db.Exec(ctx, deleteProxyCacheEntry, arg.RepositoryID, arg.CacheKey)
 	return err
 }
 
 const deleteProxyCacheEntryByID = `-- name: DeleteProxyCacheEntryByID :exec
-DELETE FROM proxy_cache_entries WHERE id = $1
+WITH held AS (
+    UPDATE proxy_cache_entries e
+    SET blob_key = NULL, content_type = NULL, status_code = 404, size_bytes = 0,
+        expires_at = 'epoch', updated_at = now()
+    WHERE e.id = $1
+      AND EXISTS (
+        SELECT 1
+        FROM artifact_refs ref
+        JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
+        WHERE ref.repository_id = e.repository_id
+          AND ref.artifact_path = e.id::text
+          AND (
+            EXISTS (SELECT 1 FROM vuln_results vr WHERE vr.scan_job_id = sj.id AND vr.quarantined)
+            OR EXISTS (SELECT 1 FROM secret_results sr WHERE sr.scan_job_id = sj.id AND sr.quarantined)
+            OR EXISTS (SELECT 1 FROM license_results lr WHERE lr.scan_job_id = sj.id AND lr.quarantined)
+          )
+      )
+)
+DELETE FROM proxy_cache_entries e
+WHERE e.id = $1
+  AND NOT EXISTS (
+    SELECT 1
+    FROM artifact_refs ref
+    JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
+    WHERE ref.repository_id = e.repository_id
+      AND ref.artifact_path = e.id::text
+      AND (
+        EXISTS (SELECT 1 FROM vuln_results vr WHERE vr.scan_job_id = sj.id AND vr.quarantined)
+        OR EXISTS (SELECT 1 FROM secret_results sr WHERE sr.scan_job_id = sj.id AND sr.quarantined)
+        OR EXISTS (SELECT 1 FROM license_results lr WHERE lr.scan_job_id = sj.id AND lr.quarantined)
+      )
+  )
 `
 
 func (q *Queries) DeleteProxyCacheEntryByID(ctx context.Context, id string) error {
