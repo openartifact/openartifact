@@ -296,9 +296,11 @@ func TestParseRejects(t *testing.T) {
 		{"Podfile.lock without PODS", CocoaPods, "COCOAPODS: 1.15.2\n"},
 		{"Podfile.lock wrong type", CocoaPods, "PODS: a\n"},
 	} {
-		if _, err := Parse(tc.kind, []byte(tc.data)); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%s: err = %v, want ErrInvalid", tc.name, err)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := Parse(tc.kind, []byte(tc.data)); !errors.Is(err, ErrInvalid) {
+				t.Errorf("err = %v, want ErrInvalid", err)
+			}
+		})
 	}
 
 	if _, err := Parse("gradle", []byte("{}")); !errors.Is(err, ErrUnknownLockfile) {
