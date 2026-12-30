@@ -1361,15 +1361,18 @@ func TestLoadBooleanSpellings(t *testing.T) {
 		"true": true, "True": true, "TRUE": true,
 		"false": false, "False": false, "FALSE": false,
 	} {
-		objs, err := loadYAML(t, NewRegistry(NewRepositoryKind()),
-			manifestOf(KindRepository, "libs", "  format: maven\n  repo_type: hosted\n  immutable_releases: "+spelling+"\n"))
-		if err != nil {
-			t.Errorf("%s: %v", spelling, err)
-			continue
-		}
+		t.Run(spelling, func(t *testing.T) {
+			t.Parallel()
 
-		if got := objs[0].Spec["immutable_releases"]; got != want {
-			t.Errorf("immutable_releases: %s = %v, want %v", spelling, got, want)
-		}
+			objs, err := loadYAML(t, NewRegistry(NewRepositoryKind()),
+				manifestOf(KindRepository, "libs", "  format: maven\n  repo_type: hosted\n  immutable_releases: "+spelling+"\n"))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := objs[0].Spec["immutable_releases"]; got != want {
+				t.Errorf("immutable_releases = %v, want %v", got, want)
+			}
+		})
 	}
 }
