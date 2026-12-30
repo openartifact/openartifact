@@ -24,7 +24,7 @@ func TestSwiftStoreRoundTrip(t *testing.T) { //nolint:gocyclo,cyclop // one roun
 		return &models.SwiftRelease{
 			RepositoryID: repo, Scope: scope, Name: name, Version: version,
 			Filename: name + "-" + version + ".zip",
-			SHA256:   digest("swift" + scope + name + version), BlobKey: "swift/" + scope + name + version, SizeBytes: 21,
+			SHA256:   digest("swift" + scope + name + version), BlobKey: digest("swift" + scope + name + version), SizeBytes: 21,
 			Metadata:       []byte(`{"description":"d"}`),
 			RepositoryURLs: urls,
 			Manifests: []models.SwiftManifest{
@@ -70,7 +70,7 @@ func TestSwiftStoreRoundTrip(t *testing.T) { //nolint:gocyclo,cyclop // one roun
 	requireEq(t, "Scope", got.Scope, "mona")
 	requireEq(t, "Name", got.Name, "LinkedList")
 	requireEq(t, "Filename", got.Filename, "LinkedList-1.0.0.zip")
-	requireEq(t, "BlobKey", got.BlobKey, "swift/monaLinkedList1.0.0")
+	requireEq(t, "BlobKey", got.BlobKey, digest("swiftmonaLinkedList1.0.0"))
 	requireEq(t, "SizeBytes", got.SizeBytes, int64(21))
 	requireEq(t, "SHA256", got.SHA256, digest("swiftmonaLinkedList1.0.0"))
 	requireEq(t, "Metadata", string(got.Metadata), `{"description": "d"}`)

@@ -829,6 +829,14 @@ func (p *OSVStore) SaveOSVScanResult(ctx context.Context, result *models.VulnSca
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// The artifact is locked before its scan, as every writer of scans does.
+	if _, err := tx.ExecContext(ctx,
+		`SELECT 1 FROM artifact_refs WHERE repository_id = $1 AND artifact_path = $2 FOR NO KEY UPDATE`,
+		result.RepositoryID, result.ArtifactID,
+	); err != nil {
+		return OSVSaved, fmt.Errorf("lock the artifact %s: %w", result.ArtifactID, err)
+	}
+
 	// The scan the row holds, locked until the write: whether one waits, whether
 	// it started after the match (its lease start, as abandoned scans count it),
 	// and whether it scans another package than the match (the coordinates of a

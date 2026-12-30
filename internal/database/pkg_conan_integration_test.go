@@ -23,7 +23,7 @@ func conanFile(repo, name, version, rrev, pid, prev, filename, content string) *
 	return &models.ConanPackage{
 		RepositoryID: repo, Name: name, Version: version, UserChannel: "_/_", RecipeRevision: rrev,
 		PackageID: pid, PackageRevision: prev, Filename: filename,
-		SHA256: sha, BlobKey: "blobs/" + sha[:2] + "/" + filename + content, SizeBytes: int64(len(content)),
+		SHA256: sha, BlobKey: sha, SizeBytes: int64(len(content)),
 	}
 }
 
