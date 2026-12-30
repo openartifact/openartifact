@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 3b2f5dc89bf086e30e93a4eae103db3be071ad0ecd8a258b62e577bfedfb600e -->
+<!-- English source sha256: 220c49f0903aa82562b5c315c06316972ba58ae27a458ce26f99a7cbb1d8be56 -->
 
 # 升级
 
@@ -237,6 +237,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - 升级前存储的机密发现项,其 `line_hint` 为空;新的只指出行号。如有需要请重新扫描。
 - 在依赖 `openartifact rebuild --deep` 之前,先[为现有边车记录签名](../operations/rebuild-from-storage.md#签名):它现在会跳过丢失了元数据且未签名的对象。
 - 如果阻止型许可证策略设置了 `allowed_licenses`，以前通过镜像门禁（`GET …/gate?digest=`、`oa gate`）的镜像现在可能不通过：SBOM 中的每个软件包都必须有允许的许可证。以前，镜像中只要有一个允许的许可证就够了。
+- 检查导入扫描结果的流水线（`POST …/vuln/scans/import`）：与声明格式不符的文档、失败或没有 `results` 的 SARIF run，以及没有 ID 的发现项，现在返回 `422`。以前这样的扫描可能会在缺少这些发现项的情况下被保存，或被存为一次没有发现项的扫描。
 
 ### 0.33.0
 

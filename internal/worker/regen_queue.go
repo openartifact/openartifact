@@ -6,6 +6,7 @@ package worker
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"runtime/debug"
@@ -122,6 +123,10 @@ type regenQueue[K comparable] struct {
 	// whose regeneration finished (done) or gave up on a busy lock (not done).
 	// It is called with q.mu held and must not block.
 	settle func(key K, done bool)
+	// record, set together with settle, stores the regeneration of key durably
+	// before it is scheduled here, so that a process that dies, or a run that
+	// fails, does not leave the metadata stale: see recordWork.
+	record func(key K)
 
 	baseCtx context.Context //nolint:containedctx // queue-lifetime context, canceled by Stop
 	cancel  context.CancelFunc
@@ -130,6 +135,8 @@ type regenQueue[K comparable] struct {
 	entries map[K]*regenEntry
 	// failed holds the error of every key whose last run failed; see failure.
 	failed map[K]error
+	// retries spaces the runs of a key that keeps failing; see retryDue.
+	retries map[K]*regenRetry
 	// forwarded is when notifyIfIdle last wrote a request for a key, in
 	// forwarding mode.
 	forwarded map[K]time.Time
@@ -161,6 +168,7 @@ func newRegenQueue[K comparable](format string, log *logger.Logger, run func(ctx
 		cancel:       cancel,
 		entries:      make(map[K]*regenEntry),
 		failed:       make(map[K]error),
+		retries:      make(map[K]*regenRetry),
 		drained:      make(chan struct{}),
 	}
 }
@@ -179,16 +187,23 @@ func (q *regenQueue[K]) setMetrics(reg *metrics.Registry) { q.reg = reg }
 
 // Notify marks key stale. The data is read when the run executes, so a
 // notification that arrives before the run starts is already covered by it.
-// On a forwarding queue (a web process) it writes a worker request instead.
+// On a forwarding queue (a web process) it writes a worker request instead, and
+// on one that serves requests it records its own work as one (recordWork).
 func (q *regenQueue[K]) Notify(key K) {
-	if q.fwd != nil {
+	switch {
+	case q.fwd != nil:
 		q.forward(key, false)
-		return
+	case q.record != nil:
+		q.record(key)
+	default:
+		q.mu.Lock()
+		defer q.mu.Unlock()
+
+		q.notifyLocked(key)
 	}
+}
 
-	q.mu.Lock()
-	defer q.mu.Unlock()
-
+func (q *regenQueue[K]) notifyLocked(key K) {
 	if q.closing {
 		q.log.Warnw("metadata regeneration dropped: worker is shutting down", "format", q.format, "key", fmt.Sprint(key))
 		return
@@ -230,11 +245,11 @@ func (q *regenQueue[K]) notifyIfIdle(key K) {
 	}
 
 	q.mu.Lock()
-	_, busy := q.entries[key]
-	q.mu.Unlock()
+	defer q.mu.Unlock()
 
-	if !busy {
-		q.Notify(key)
+	// Not recorded: the next read triggers it again.
+	if _, busy := q.entries[key]; !busy {
+		q.notifyLocked(key)
 	}
 }
 
@@ -377,6 +392,8 @@ func (q *regenQueue[K]) execute(key K) {
 		delete(q.failed, key)
 	}
 
+	q.spaceRetryLocked(key, err != nil && !busy)
+
 	e.attempts = 0
 
 	if e.dirty {
@@ -391,8 +408,9 @@ func (q *regenQueue[K]) execute(key K) {
 
 	if q.settle != nil {
 		// A key that gave up on a busy lock or failed is not done: its request
-		// stays for a later claim, once the lease lapses.
-		q.settle(key, err == nil)
+		// stays for a later claim, once the lease lapses. One whose repository is
+		// gone has nothing left to do.
+		q.settle(key, err == nil || errors.Is(err, sql.ErrNoRows))
 	}
 
 	q.maybeDrainedLocked()

@@ -161,7 +161,7 @@ func NewGroupMetadataWorker(
 func (w *GroupMetadataWorker) ForwardTo(s *workq.Store) { w.q.forwardTo(s) }
 
 // ServeFrom makes the worker regenerate what the requests claimed by c ask for.
-func (w *GroupMetadataWorker) ServeFrom(c *workq.Consumer) { w.q.serveFrom(c, w.q.Notify) }
+func (w *GroupMetadataWorker) ServeFrom(c *workq.Consumer) { w.q.serveFrom(c, nil) }
 
 // WithApkSigners enables apk groups' signed indexes: signers resolves the key of
 // each group (an apk key, not a GPG one).
