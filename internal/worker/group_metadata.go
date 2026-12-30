@@ -992,15 +992,8 @@ func (w *GroupMetadataWorker) publish(ctx context.Context, j *groupJob, st *mode
 
 	stalePaths, reclaim := supersededMetadata(oldSHA, newSHA)
 
-	for _, path := range stalePaths {
-		if _, err := tx.ExecContext(
-			ctx,
-			`DELETE FROM repository_metadata WHERE repository_id = $1 AND path = $2`,
-			groupID,
-			path,
-		); err != nil {
-			return fmt.Errorf("group worker: deleting superseded repository_metadata %s: %w", path, err)
-		}
+	if err := dropSuperseded(ctx, tx, groupID, stalePaths, newSHA); err != nil {
+		return fmt.Errorf("group worker: %w", err)
 	}
 
 	keep := j.keptPrefixes()
