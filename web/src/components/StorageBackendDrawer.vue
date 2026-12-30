@@ -15,10 +15,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <div class="space-y-6">
       <!-- Name -->
       <div>
-        <label class="block text-xs font-semibold text-foreground mb-1.5">
+        <label :for="nameId" class="block text-xs font-semibold text-foreground mb-1.5">
           {{ t('adm.storage.field.name') }} <span class="text-danger ml-0.5">*</span>
         </label>
         <input
+          :id="nameId"
           v-model="form.name"
           type="text"
           :disabled="mode === 'edit'"
@@ -33,18 +34,19 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <!-- Backend type picker -->
       <div>
         <div class="flex items-baseline gap-2 mb-2">
-          <label class="text-xs font-semibold text-foreground">
+          <div :id="typeId" class="text-xs font-semibold text-foreground">
             {{ t('adm.storage.field.backendType') }} <span class="text-danger ml-0.5">*</span>
-          </label>
+          </div>
           <span v-if="mode === 'edit'" class="text-caption text-muted font-mono">
             {{ t('adm.storage.field.typeLocked') }}
           </span>
         </div>
-        <div class="grid grid-cols-2 gap-2">
+        <div class="grid grid-cols-2 gap-2" role="group" :aria-labelledby="typeId">
           <button
             v-for="(bt, key) in backendTypes()"
             :key="key"
             type="button"
+            :aria-pressed="form.kind === key"
             :disabled="mode === 'edit'"
             class="relative text-left p-3 rounded-lg border overflow-hidden transition-all focus-visible:ring-2 focus-visible:ring-primary"
             :class="[
@@ -95,6 +97,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <!-- Test result alert -->
       <div
         v-if="testResult !== null"
+        :role="testResult.ok ? 'status' : 'alert'"
         class="rounded-lg border p-3 flex items-start gap-2.5"
         :class="testResult.ok
           ? 'border-success/40 bg-success-soft text-success'
@@ -134,7 +137,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 </template>
 
 <script setup lang="ts">
-import { watch } from 'vue'
+import { useId, watch } from 'vue'
 import { BoltIcon, CheckIcon, ExclamationCircleIcon } from '@heroicons/vue/24/outline'
 import AdminDialog from './AdminDialog.vue'
 import AppButton from './AppButton.vue'
@@ -154,6 +157,9 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{ (e: 'close'): void }>()
+
+const nameId = useId()
+const typeId = useId()
 
 const { form, fields, revealedSecrets, testResult, testing, saving, init, selectType, test, save } =
   useStorageBackendForm({
