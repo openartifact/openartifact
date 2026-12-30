@@ -26,7 +26,7 @@ func TestPubStoreRoundTrip(t *testing.T) {
 	release := func(name, version string) *models.PubPackage {
 		return &models.PubPackage{
 			RepositoryID: repo, Name: name, Version: version, Filename: name + "-" + version + ".tar.gz",
-			BlobKey: "pub/" + name + "/" + version, SHA256: digest("pub" + name + version), SizeBytes: 13,
+			BlobKey: digest("pub" + name + version), SHA256: digest("pub" + name + version), SizeBytes: 13,
 			Pubspec: json.RawMessage(`{"name":"` + name + `","version":"` + version + `","description":"d"}`),
 		}
 	}
@@ -59,7 +59,7 @@ func TestPubStoreRoundTrip(t *testing.T) {
 
 	requireEq(t, "ID", got.ID, first.ID)
 	requireEq(t, "Filename", got.Filename, "demo-1.0.0.tar.gz")
-	requireEq(t, "BlobKey", got.BlobKey, "pub/demo/1.0.0")
+	requireEq(t, "BlobKey", got.BlobKey, digest("pubdemo1.0.0"))
 	requireEq(t, "SHA256", got.SHA256, digest("pubdemo1.0.0"))
 	requireEq(t, "SizeBytes", got.SizeBytes, int64(13))
 
