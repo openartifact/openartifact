@@ -86,19 +86,45 @@ func (p *SecretScanStore) CreateSecretScanResult(ctx context.Context, result *mo
 
 // ListSecretScanResults lists all secret scan results for a repository.
 func (p *SecretScanStore) ListSecretScanResults(ctx context.Context, repoID string, flaggedOnly bool) ([]*models.SecretScanResult, error) {
+	return p.querySecretScanResults(ctx, repoID, nil, flaggedOnly)
+}
+
+// ListArtifactSecretScanResults lists the secret scan results of the given
+// artifacts of a repository.
+func (p *SecretScanStore) ListArtifactSecretScanResults(
+	ctx context.Context, repoID string, artifactIDs []string, flaggedOnly bool,
+) ([]*models.SecretScanResult, error) {
+	if len(artifactIDs) == 0 {
+		return nil, nil
+	}
+
+	return p.querySecretScanResults(ctx, repoID, artifactIDs, flaggedOnly)
+}
+
+// querySecretScanResults lists the results of a repository, of some artifacts
+// when artifactIDs is not empty, newest first.
+func (p *SecretScanStore) querySecretScanResults(
+	ctx context.Context, repoID string, artifactIDs []string, flaggedOnly bool,
+) ([]*models.SecretScanResult, error) {
+	args := []any{repoID}
 	query := `
 		SELECT ` + secretResultColumns + `
 		FROM secret_results sr
 		JOIN scan_jobs sj ON sj.id = sr.scan_job_id
 		JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
 		WHERE sj.scan_type = 'secret' AND ref.repository_id = $1`
+	if len(artifactIDs) > 0 {
+		args = append(args, artifactIDs)
+		query += ` AND ref.artifact_path = ANY($2::text[])`
+	}
+
 	if flaggedOnly {
 		query += ` AND sr.quarantined = true`
 	}
 
 	query += ` ORDER BY sj.created_at DESC`
 
-	rows, err := p.db.QueryContext(ctx, query, repoID)
+	rows, err := p.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list secret scan results: %w", err)
 	}

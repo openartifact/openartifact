@@ -106,7 +106,8 @@ const { list, all, refresh: reload } = useLocalList({
     error.value = ''
     try {
       // A docker image's SBOMs (pushed with it or attached later) are kept under its manifest digest.
-      return reportsOfVersion(await listSboms(ctx.repoName.value), [...fileIds.value, ...ctx.imageDigests.value])
+      const ids = [...new Set([...fileIds.value, ...ctx.imageDigests.value])]
+      return reportsOfVersion(await listSboms(ctx.repoName.value, ids), ids)
     } catch (err) {
       error.value = err instanceof Error ? err.message : String(err)
       return []

@@ -39,7 +39,9 @@ type LicenseStore interface {
 	GetRepoComponentBlob(ctx context.Context, repoID string, id string) (*models.ComponentBlob, error)
 	ListGlobalLicensePolicies(ctx context.Context) ([]*models.LicensePolicy, error)
 	ListLicensePolicies(ctx context.Context, repoID string) ([]*models.LicensePolicy, error)
-	ListLicenseScanResultsPage(ctx context.Context, repoID string, limit, offset int) ([]*models.LicenseScanResult, int, error)
+	ListLicenseScanResultsPage(
+		ctx context.Context, repoID string, artifactIDs []string, limit, offset int,
+	) ([]*models.LicenseScanResult, int, error)
 	ListUnresolvedLicenseScanResults(ctx context.Context, repoID string, limit int) ([]*models.LicenseScanResult, error)
 	SearchByProperty(ctx context.Context, repoID string, key string, value string) ([]models.PropertyMatch, error)
 	SetArtifactProperties(ctx context.Context, repoID string, artifactID string, props map[string]string, replace bool) error
@@ -232,9 +234,15 @@ func (h *LicenseHandler) handleQuarantine(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, LicenseScanResultResponse(updated))
 }
 
-// handleListScans lists a page of the license scan results of a repository.
+// handleListScans lists a page of the license scan results of a repository, or
+// of the artifacts named by ?artifact_id (repeatable).
 func (h *LicenseHandler) handleListScans(w http.ResponseWriter, r *http.Request) {
 	repo, ok := h.securityRepo(w, r, "list license scans")
+	if !ok {
+		return
+	}
+
+	artifactIDs, ok := scanArtifactFilter(w, r)
 	if !ok {
 		return
 	}
@@ -242,7 +250,7 @@ func (h *LicenseHandler) handleListScans(w http.ResponseWriter, r *http.Request)
 	page := queryIntParam(r, "page", 1, 1, maxScanPage)
 	perPage := queryIntParam(r, "per_page", 50, 1, 100)
 
-	items, total, err := h.db.ListLicenseScanResultsPage(r.Context(), repo.ID, perPage, (page-1)*perPage)
+	items, total, err := h.db.ListLicenseScanResultsPage(r.Context(), repo.ID, artifactIDs, perPage, (page-1)*perPage)
 	if err != nil {
 		h.dbError(w, "list license scans: db error", err)
 		return
