@@ -19,7 +19,8 @@ const maxRequestBytes = 256 << 20
 // its capture budget. The gate slot is taken lazily, when the first member
 // response starts being captured, not up front: a member (a proxy) may spend a
 // long time on its upstream before it has anything to write, and must not hold
-// a slot meanwhile. At most one slot is held per request; release frees it
+// a slot meanwhile. The proxies that are asked after another member are probed
+// before that, for the same reason (probeProxies). At most one slot is held per request; release frees it
 // (idempotent), so handlers defer it and also call it before streaming the
 // merged answer to a possibly slow client. A session is used by one goroutine.
 type mergeSession struct {

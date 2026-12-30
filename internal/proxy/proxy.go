@@ -1062,21 +1062,8 @@ func (s *Service) store(
 	}
 
 	if o.verify != nil {
-		if _, err := spool.Seek(0, io.SeekStart); err != nil {
-			s.log.Errorw("failed to rewind proxy spool file", "error", err)
-			return nil, errInternal
-		}
-
-		if verr := o.verify(spool); verr != nil {
-			s.log.Warnw("proxy upstream file failed verification, refusing", "repo", repo.Name, "path", key, "error", verr)
-
-			// Nothing to check the file against right now: it is refused, but
-			// an older copy may stand in, unlike for a file that is wrong.
-			if errors.Is(verr, errUpstreamDown) {
-				return nil, errUpstreamDown
-			}
-
-			return nil, errVerify
+		if err := s.verifySpool(repo, key, spool, o.verify); err != nil {
+			return nil, err
 		}
 	}
 
@@ -1120,6 +1107,30 @@ func (s *Service) store(
 	s.recordPOMDependencies(ctx, repo, entry, spool)
 
 	return entry, nil
+}
+
+// verifySpool runs verify on the spooled body from its start and returns the
+// error to answer with when it does not pass.
+func (s *Service) verifySpool(repo *models.Repository, key string, spool io.ReadSeeker, verify func(io.ReadSeeker) error) error {
+	if _, err := spool.Seek(0, io.SeekStart); err != nil {
+		s.log.Errorw("failed to rewind proxy spool file", "error", err)
+		return errInternal
+	}
+
+	err := verify(spool)
+	if err == nil {
+		return nil
+	}
+
+	s.log.Warnw("proxy upstream file failed verification, refusing", "repo", repo.Name, "path", key, "error", err)
+
+	// Nothing to check the file against right now: it is refused, but
+	// an older copy may stand in, unlike for a file that is wrong.
+	if errors.Is(err, errUpstreamDown) {
+		return errUpstreamDown
+	}
+
+	return errVerify
 }
 
 // persist stores the spooled body (hashing to sum) in the blob store and

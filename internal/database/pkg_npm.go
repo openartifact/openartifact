@@ -355,6 +355,11 @@ func (p *NPMStore) DeleteNPMVersions(ctx context.Context, packageID string, vers
 
 	q := p.q.WithTx(tx)
 
+	// Before the files, like an upload: see lockForFileDelete.
+	if err := q.LockPackage(ctx, packageID); err != nil {
+		return fmt.Errorf("failed to lock npm package: %w", err)
+	}
+
 	versionIDs, err := q.DeleteNPMLiveVersionFiles(ctx, dbsqlc.DeleteNPMLiveVersionFilesParams{
 		PackageID:   packageID,
 		VersionKeys: versions,
