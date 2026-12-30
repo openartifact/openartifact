@@ -213,7 +213,9 @@ func (d *mavenRepoDB) CreateLicenseScanResult(_ context.Context, r *models.Licen
 	return nil
 }
 
-func (d *mavenRepoDB) ListLicenseScanResultsPage(_ context.Context, repoID string, _, _ int) ([]*models.LicenseScanResult, int, error) {
+func (d *mavenRepoDB) ListLicenseScanResultsPage(
+	_ context.Context, repoID string, _ []string, _, _ int,
+) ([]*models.LicenseScanResult, int, error) {
 	out, err := d.ListUnresolvedLicenseScanResults(context.Background(), repoID, 0)
 
 	return out, len(out), err
