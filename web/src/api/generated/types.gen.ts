@@ -5866,7 +5866,12 @@ export type GetApiV1RepositoriesByNameSbomData = {
     path: {
         name: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Keep the reports of this artifact. Repeat the parameter for several artifacts, at most 100.
+         */
+        artifact_id?: Array<string>;
+    };
     url: '/api/v1/repositories/{name}/sbom';
 };
 
@@ -6700,6 +6705,10 @@ export type GetApiV1RepositoriesByNameLicenseScansData = {
         name: string;
     };
     query?: {
+        /**
+         * Keep the scans of this artifact. Repeat the parameter for several artifacts, at most 100.
+         */
+        artifact_id?: Array<string>;
         page?: number;
         per_page?: number;
     };
@@ -7042,7 +7051,12 @@ export type GetApiV1RepositoriesByNameSecretsScansData = {
     path: {
         name: string;
     };
-    query?: never;
+    query?: {
+        /**
+         * Keep the scans of this artifact. Repeat the parameter for several artifacts, at most 100.
+         */
+        artifact_id?: Array<string>;
+    };
     url: '/api/v1/repositories/{name}/secrets/scans';
 };
 

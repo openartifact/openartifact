@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"errors"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -353,4 +354,69 @@ func TestUpdateVulnScanResultKeepsTheQuarantine(t *testing.T) {
 		len(got.Vulnerabilities) != 1 {
 		t.Errorf("stored scan = %+v", got)
 	}
+}
+
+// The lists of license scans, secret scans and SBOMs keep to the artifacts asked
+// for, within the repository.
+func TestScanListsOfArtifacts(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	ctx := t.Context()
+	repo, other := seedRepo(t, pg.GetDB(), "scan-lists", "raw"), seedRepo(t, pg.GetDB(), "scan-lists-other", "raw")
+	now := time.Now()
+
+	for _, at := range []struct{ repo, artifact string }{{repo, "a"}, {repo, "b"}, {repo, "c"}, {other, "a"}} {
+		if err := errors.Join(
+			pg.CreateLicenseScanResult(ctx, &models.LicenseScanResult{
+				RepositoryID: at.repo, ArtifactID: at.artifact, ScanStatus: "completed", ScannedAt: &now,
+			}),
+			pg.CreateSecretScanResult(ctx, &models.SecretScanResult{
+				RepositoryID: at.repo, ArtifactID: at.artifact, ScanStatus: "clean", ScannedAt: &now,
+			}),
+			pg.CreateSBOMReport(ctx, &models.SBOMReport{
+				RepositoryID: at.repo, ArtifactID: at.artifact, Format: "cyclonedx", SpecVersion: "1.6",
+				BlobSHA256: strings.Repeat("a", 64), BlobSizeBytes: 1, GeneratedAt: now,
+			}),
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	ids := []string{"a", "c", "none"}
+
+	check := func(what string, got []string, err error) {
+		t.Helper()
+
+		slices.Sort(got)
+
+		if err != nil || !slices.Equal(got, []string{"a", "c"}) {
+			t.Errorf("%s of %v = %v, %v", what, ids, got, err)
+		}
+	}
+
+	licenses, total, err := pg.ListLicenseScanResultsPage(ctx, repo, ids, 1, 1)
+	if err != nil || total != 2 || len(licenses) != 1 {
+		t.Errorf("second page of license scans = %d of %d, %v; want 1 of 2", len(licenses), total, err)
+	}
+
+	licenses, _, err = pg.ListLicenseScanResultsPage(ctx, repo, ids, 10, 0)
+	check("license scans", artifactsOf(licenses, func(r *models.LicenseScanResult) string { return r.ArtifactID }), err)
+
+	secrets, err := pg.ListArtifactSecretScanResults(ctx, repo, ids, false)
+	check("secret scans", artifactsOf(secrets, func(r *models.SecretScanResult) string { return r.ArtifactID }), err)
+
+	sboms, err := pg.ListArtifactSBOMReports(ctx, repo, ids)
+	check("SBOMs", artifactsOf(sboms, func(r *models.SBOMReport) string { return r.ArtifactID }), err)
+
+	if all, err := pg.ListSBOMReports(ctx, repo); err != nil || len(all) != 3 {
+		t.Errorf("SBOMs of the repository = %d, %v; want 3", len(all), err)
+	}
+}
+
+func artifactsOf[T any](results []T, id func(T) string) []string {
+	out := make([]string, 0, len(results))
+	for _, r := range results {
+		out = append(out, id(r))
+	}
+
+	return out
 }
