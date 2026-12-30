@@ -58,9 +58,14 @@ type locations struct{}
 func (locations) max() int { return maxSARIFLocations }
 
 // decodeElements appends the elements of the JSON array data to out, at most
-// n of them: past that it stops when truncate is set and fails otherwise.
+// n of them: past that it stops when truncate is set and fails otherwise. As
+// encoding/json does for a slice, it leaves out nil for null only, so that an
+// empty array differs from one that is not there.
 func decodeElements[T any](data []byte, out *[]T, n int, truncate bool) error {
 	*out = nil
+	if string(data) != "null" {
+		*out = []T{}
+	}
 
 	return eachElement(data, func(dec *json.Decoder) (bool, error) {
 		if len(*out) == n {

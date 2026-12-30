@@ -64,7 +64,13 @@ func NewRPMetadataWorker(
 func (w *RPMetadataWorker) ForwardTo(s *workq.Store) { w.q.forwardTo(s) }
 
 // ServeFrom makes the worker regenerate what the requests claimed by c ask for.
-func (w *RPMetadataWorker) ServeFrom(c *workq.Consumer) { w.q.serveFrom(c, w.NotifyStale) }
+func (w *RPMetadataWorker) ServeFrom(c *workq.Consumer) {
+	w.q.serveFrom(c, func(repoID string) {
+		if w.onStale != nil {
+			w.onStale(repoID)
+		}
+	})
+}
 
 func (w *RPMetadataWorker) WithDebounce(d time.Duration) *RPMetadataWorker {
 	w.q.setDebounce(d)

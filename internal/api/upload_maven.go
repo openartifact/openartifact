@@ -694,11 +694,16 @@ func (h *MavenUploadHandler) blobSize(ctx context.Context, blobID, sha256Hex str
 		}
 	}
 
-	key, ok, err := h.blobStore.ExistsBySHA256(ctx, sha256Hex)
-	if err == nil && ok {
-		if n, sizeErr := h.blobStore.GetSize(ctx, key); sizeErr == nil {
-			return n
-		}
+	// The blob's key is its digest, except for the aliases a lookup knows. The
+	// size is asked either way: a blob can be readable without the primary
+	// store holding it.
+	key := sha256Hex
+	if id, ok, err := h.blobStore.ExistsBySHA256(ctx, sha256Hex); err == nil && ok {
+		key = id
+	}
+
+	if n, err := h.blobStore.GetSize(ctx, key); err == nil {
+		return n
 	}
 
 	h.log.Warnw("failed to determine blob size", "sha256", sha256Hex)
