@@ -19,6 +19,7 @@ import (
 // mavenPathDB looks files and metadata up by path.
 type mavenPathDB struct {
 	mavenMockDB
+
 	path string // of the only artifact
 	meta string // path of the only metadata document
 }

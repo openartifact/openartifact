@@ -18,6 +18,7 @@ import (
 // rawPathDB is a rawDB that keeps the files by path.
 type rawPathDB struct {
 	*rawDB
+
 	files map[string]*models.RawArtifact
 }
 
