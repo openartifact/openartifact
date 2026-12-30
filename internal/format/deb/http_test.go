@@ -67,12 +67,18 @@ func TestPoolFileServedAtItsPathOnly(t *testing.T) {
 	bs.Blobs["abc"] = []byte("deb-bytes")
 	h := NewHTTPHandler(formattest.NewLogger(t), db, bs)
 
-	for _, dir := range []string{"contrib/h/hello", "main/x/hello", "main/h/other"} {
-		req := formattest.Request(http.MethodGet, "/repos/myrepo/pool/"+dir+"/hello_1.0_amd64.deb", nil)
+	for _, tc := range []struct{ name, dir string }{
+		{"other component", "contrib/h/hello"},
+		{"other prefix", "main/x/hello"},
+		{"other package", "main/h/other"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := formattest.Request(http.MethodGet, "/repos/myrepo/pool/"+tc.dir+"/hello_1.0_amd64.deb", nil)
 
-		w := formattest.Do(func(r chi.Router) { h.RegisterRepoRoutes(r) }, req)
-		if w.Code != http.StatusNotFound {
-			t.Errorf("%s: status = %d, want 404", dir, w.Code)
-		}
+			w := formattest.Do(func(r chi.Router) { h.RegisterRepoRoutes(r) }, req)
+			if w.Code != http.StatusNotFound {
+				t.Errorf("status = %d, want 404", w.Code)
+			}
+		})
 	}
 }

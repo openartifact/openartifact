@@ -206,7 +206,7 @@ A service account is a non-human principal. It cannot sign in to the web UI, has
 - GitHub: `sub`, `repository`, `repository_id`, `repository_owner` or `repository_owner_id`.
 - GitLab: `sub`, `project_path`, `project_id`, `namespace_path` or `namespace_id`.
 
-Each pattern of that condition must name a complete owner before its first wildcard: `acme/*` and `repo:acme/*` work, while `*/shop`, `acme*` and `repo:*` do not. A policy saved before this rule keeps issuing tokens, with a warning in the server log, until you change its issuer or conditions. A self-hosted issuer is yours alone and has no such rule, but it still needs at least one condition.
+Each pattern of that condition must name a complete owner before its first wildcard. On `repository` (GitHub) or `project_path` (GitLab), `acme/*` works, while `*/shop` and `acme*` do not. On `sub`, the owner follows the prefix: `repo:acme/*` (GitHub) and `project_path:acme/*` (GitLab) work, while `acme/*` and `repo:*` do not. A policy saved before this rule keeps issuing tokens, with a warning in the server log, until you change its issuer or conditions. A self-hosted issuer is yours alone and has no such rule, but it still needs at least one condition.
 
 ### Tokens that can manage
 

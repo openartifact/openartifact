@@ -401,15 +401,19 @@ func (c *Client) ListModels(ctx context.Context) ([]string, error) {
 
 	defer resp.Body.Close()
 
-	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxModelListBytes+1))
+	// Only a model list is read at length, not an error body.
+	limit := int64(maxModelListBytes + 1)
+	if resp.StatusCode != http.StatusOK {
+		limit = 64 * 1024
+	}
+
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
-		body := respBytes[:min(len(respBytes), 64*1024)]
-
-		return nil, fmt.Errorf("api error %d: %s", resp.StatusCode, string(body)) //nolint:err113 // dynamic error with runtime context
+		return nil, fmt.Errorf("api error %d: %s", resp.StatusCode, string(respBytes)) //nolint:err113 // dynamic error with runtime context
 	}
 
 	if len(respBytes) > maxModelListBytes {

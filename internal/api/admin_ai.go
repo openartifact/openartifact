@@ -119,9 +119,10 @@ const (
 	// aiAPIKeyRequiredCode is the error code of a request that changes the
 	// endpoint (provider or base URL) without supplying the API key: the
 	// stored key only ever goes to the endpoint it was stored for.
-	aiAPIKeyRequiredCode = "api_key_required"
-	aiEndpointChangedMsg = "api_key is required when the provider or base_url changes: the stored key is only used with the stored endpoint"
-	aiTestFailedReason   = "could not list models from the AI provider; check the endpoint, credentials and server logs"
+	aiAPIKeyRequiredCode    = "api_key_required"
+	aiEndpointChangedMsg    = "api_key is required when the provider or base_url changes: the stored key is only used with the stored endpoint"
+	aiTestFailedReason      = "could not list models from the AI provider; check the endpoint, credentials and server logs"
+	aiSettingsUnreadableMsg = "stored AI settings could not be read"
 )
 
 // aiConfigPatch is a partial AI configuration. Every field is a pointer so an
@@ -237,29 +238,61 @@ func (h *AdminAIHandler) patchedTestConfig(ctx context.Context, body *aiConfigPa
 		}
 	}
 
-	// A masked (or empty) key means "use the one in force" (stored, or from
-	// env), but only for its endpoint: testing another one with that key would
-	// hand it to whatever the endpoint is.
 	if cfg.APIKey == aiAPIKeyMask || cfg.APIKey == "" {
-		cur := ai.LoadSettings(ctx, overlayStored{h.db}, h.envAI).Config
+		keyless := body.APIKey != nil && *body.APIKey != aiAPIKeyMask
 
-		switch {
-		case ai.EffectiveBaseURL(cfg.Provider, cfg.BaseURL) == ai.EffectiveBaseURL(cur.Provider, cur.BaseURL):
-			cfg.APIKey = cur.APIKey
-		case cur.APIKey != "" && (body.APIKey == nil || *body.APIKey == aiAPIKeyMask):
-			return ai.Config{}, aiEndpointChangedMsg
-		default:
-			// An explicitly empty key tests a keyless endpoint.
-			cfg.APIKey = ""
+		key, msg := h.keyInForce(ctx, &cfg, keyless)
+		if msg != "" {
+			return ai.Config{}, msg
 		}
+
+		cfg.APIKey = key
 	}
 
 	return cfg, ""
 }
 
-// overlayStored makes ai.LoadSettings lay the stored values over env's even
-// before AI was ever switched on or off: that is what an admin testing a saved
-// but not yet enabled configuration means.
+// keyInForce is the key a test of cfg without one of its own uses: the stored
+// key for the stored endpoint, the running key (env's, until AI is switched on
+// or off) for the running endpoint, and none elsewhere. Unless the request asks
+// for a keyless test, an endpoint of neither is refused while there is a key.
+func (h *AdminAIHandler) keyInForce(ctx context.Context, cfg *ai.Config, keyless bool) (string, string) {
+	running, err := ai.LoadSettingsChecked(ctx, h.db, h.envAI)
+	if err != nil {
+		return "", aiSettingsUnreadableMsg
+	}
+
+	// The stored values over env's even before AI was ever switched on or off.
+	saved, err := ai.LoadSettingsChecked(ctx, overlayStored{h.db}, h.envAI)
+	if err != nil {
+		return "", aiSettingsUnreadableMsg
+	}
+
+	storedKey, err := h.db.GetSystemSetting(ctx, ai.SettingAPIKey)
+	if err != nil {
+		return "", aiSettingsUnreadableMsg
+	}
+
+	endpoint := ai.EffectiveBaseURL(cfg.Provider, cfg.BaseURL)
+	isSaved := endpoint == ai.EffectiveBaseURL(saved.Config.Provider, saved.Config.BaseURL)
+
+	switch {
+	case isSaved && storedKey != "":
+		return storedKey, ""
+	// A running configuration naming neither a key nor an endpoint is none:
+	// its provider default is not an endpoint of this server.
+	case (running.Config.APIKey != "" || running.Config.BaseURL != "") &&
+		endpoint == ai.EffectiveBaseURL(running.Config.Provider, running.Config.BaseURL):
+		return running.Config.APIKey, ""
+	case !isSaved && !keyless && (storedKey != "" || running.Config.APIKey != ""):
+		return "", aiEndpointChangedMsg
+	default:
+		return "", ""
+	}
+}
+
+// overlayStored makes ai.LoadSettings read the stored values even when AI was
+// never switched on or off.
 type overlayStored struct{ ai.SettingReader }
 
 func (s overlayStored) GetSystemSetting(ctx context.Context, key string) (string, error) {
@@ -273,11 +306,23 @@ func (s overlayStored) GetSystemSetting(ctx context.Context, key string) (string
 
 // aiPatchErrorCode is the error code for a message of patchedTestConfig.
 func aiPatchErrorCode(msg string) string {
-	if msg == aiEndpointChangedMsg {
+	switch msg {
+	case aiEndpointChangedMsg:
 		return aiAPIKeyRequiredCode
+	case aiSettingsUnreadableMsg:
+		return "internal_error"
+	default:
+		return "validation_failed"
+	}
+}
+
+// aiPatchStatus is the status for a message of patchedTestConfig.
+func aiPatchStatus(msg string) int {
+	if msg == aiSettingsUnreadableMsg {
+		return http.StatusInternalServerError
 	}
 
-	return "validation_failed"
+	return http.StatusBadRequest
 }
 
 // keyWouldFollowEndpoint reports whether saving p would send a key already in
@@ -462,7 +507,7 @@ func (h *AdminAIHandler) handleTest(w http.ResponseWriter, r *http.Request) {
 
 		cfg, msg = h.patchedTestConfig(r.Context(), body)
 		if msg != "" {
-			writeError(w, http.StatusBadRequest, aiPatchErrorCode(msg), msg)
+			writeError(w, aiPatchStatus(msg), aiPatchErrorCode(msg), msg)
 			return
 		}
 	} else {

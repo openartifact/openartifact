@@ -234,9 +234,9 @@ func (c *call) createRepository() {
 }
 
 // imagePathSuffix follows an image name in the path pattern of its target: the
-// registry resources of that image, and not those of an image nested under its
-// name.
-const imagePathSuffix = `/(manifests|blobs|tags|referrers)(/.*)?`
+// registry resources of that image, each one level deep, and not those of an
+// image nested under its name.
+const imagePathSuffix = `/((manifests|blobs|tags|referrers)(/[^/]*)?|blobs/uploads/[^/]*)`
 
 // imageTarget is the permission target that scopes a principal to one image of
 // the organization: the registry authorizes an image's manifests, tags and

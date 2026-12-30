@@ -15,6 +15,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openartifact/openartifact/internal/ocipath"
+
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/middleware"
@@ -399,7 +401,8 @@ func TestRepositoryTargetsScopeOneImage(t *testing.T) {
 	}
 
 	read, write := byName["read"], byName["write"]
-	if read.RepositoryFilter != "konflux" || read.PathPattern != `a\.b/c-d/(manifests|blobs|tags|referrers)(/.*)?` {
+	if read.RepositoryFilter != "konflux" ||
+		read.PathPattern != `a\.b/c-d/((manifests|blobs|tags|referrers)(/[^/]*)?|blobs/uploads/[^/]*)` {
 		t.Errorf("read target = %+v, want it scoped to konflux and the image path", read)
 	}
 
@@ -981,14 +984,27 @@ func TestRobotBackingAccountNameFitsUsernameLimit(t *testing.T) {
 func TestImageTargetScope(t *testing.T) {
 	re := regexp.MustCompile("^(?:" + imageTarget("org", "app", "id", "read", nil).PathPattern + ")$")
 
+	sub := func(rest string) string { return ocipath.Resource("repo/"+rest, ocipath.Parse("repo/"+rest).Name) }
+
 	for path, want := range map[string]bool{
-		"app/manifests/latest": true,
-		"app/tags/list":        true,
-		"app/blobs/uploads/":   true,
-		"app/sub/manifests/v1": false,
+		"app/manifests/latest":               true,
+		"app/tags/list":                      true,
+		"app/referrers/sha256:abc":           true,
+		"app/blobs/sha256:abc":               true,
+		"app/blobs/uploads":                  true,
+		"app/blobs/uploads/":                 true,
+		"app/blobs/uploads/0b7e":             true,
+		"app/sub/manifests/v1":               false,
+		"app/manifests/sub/manifests/latest": false,
+		"app/blobs/tags/list":                false,
+		"app/blobs/uploads/manifests/latest": false,
+		"app/tags/sub/blobs/uploads/":        false,
 	} {
-		if got := re.MatchString(path); got != want {
-			t.Errorf("%s: match = %v, want %v", path, got, want)
-		}
+		t.Run(path, func(t *testing.T) {
+			// The path RBAC judges for a request of /v2/repo/<path>.
+			if got := re.MatchString(sub(path)); got != want {
+				t.Errorf("match = %v, want %v", got, want)
+			}
+		})
 	}
 }

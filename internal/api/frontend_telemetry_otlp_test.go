@@ -322,8 +322,10 @@ func TestSanitizeOTLPRefusesEmptyEntryFloods(t *testing.T) {
 		"logs":      {"logs", logs},
 		"scopes":    {"traces", scopes},
 	} {
-		if _, err := sanitizeOTLP(tc.signal, mustMarshal(tc.msg)); err == nil {
-			t.Errorf("%s: accepted", name)
-		}
+		t.Run(name, func(t *testing.T) {
+			if _, err := sanitizeOTLP(tc.signal, mustMarshal(tc.msg)); err == nil {
+				t.Error("accepted")
+			}
+		})
 	}
 }

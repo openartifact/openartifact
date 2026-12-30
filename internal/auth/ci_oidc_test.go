@@ -935,26 +935,28 @@ func TestCheckOwnerPinned(t *testing.T) {
 	const github, gitlab = "https://token.actions.githubusercontent.com", "https://gitlab.com"
 
 	for _, tc := range []struct {
-		issuer, claim, pattern string
-		ok                     bool
+		name, issuer, claim, pattern string
+		ok                           bool
 	}{
-		{github, "sub", "repo:acme/*", true},
-		{github, "sub", "repo:acme/shop:ref:refs/heads/*", true},
-		{github, "sub", "repository_owner:acme:*", true},
-		{github, "sub", "repo:*", false},
-		{github, "sub", "repo:*:ref:refs/heads/main", false},
-		{github, "sub", "repo:acme*", false},
-		{github, "sub", "*", false},
-		{github, "repository", "acme*", false},
-		{github, "repository_owner", "acme-*", false},
-		{gitlab, "sub", "project_path:acme/*", true},
-		{gitlab, "sub", "project_path:*", false},
-		{gitlab, "namespace_path", "acme/*", true},
-		{gitlab, "sub", "project_path:acme/shop:ref_type:branch:ref:main", true},
+		{"github sub repo:acme|*", github, "sub", "repo:acme/*", true},
+		{"github sub repo:acme|shop:ref:refs|heads|*", github, "sub", "repo:acme/shop:ref:refs/heads/*", true},
+		{"github sub repository_owner:acme:*", github, "sub", "repository_owner:acme:*", true},
+		{"github sub repo:*", github, "sub", "repo:*", false},
+		{"github sub repo:*:ref:refs|heads|main", github, "sub", "repo:*:ref:refs/heads/main", false},
+		{"github sub repo:acme*", github, "sub", "repo:acme*", false},
+		{"github sub *", github, "sub", "*", false},
+		{"github repository acme*", github, "repository", "acme*", false},
+		{"github repository_owner acme-*", github, "repository_owner", "acme-*", false},
+		{"gitlab sub project_path:acme|*", gitlab, "sub", "project_path:acme/*", true},
+		{"gitlab sub project_path:*", gitlab, "sub", "project_path:*", false},
+		{"gitlab namespace_path acme|*", gitlab, "namespace_path", "acme/*", true},
+		{"gitlab sub project_path:acme|shop:ref_type:branch:ref:main", gitlab, "sub", "project_path:acme/shop:ref_type:branch:ref:main", true},
 	} {
-		err := CheckOwnerPinned(tc.issuer, []models.OIDCCondition{{Claim: tc.claim, Patterns: []string{tc.pattern}}})
-		if (err == nil) != tc.ok || (err != nil && !IsUnpinnedOwner(err)) {
-			t.Errorf("%s %q: err = %v, want ok = %v", tc.claim, tc.pattern, err, tc.ok)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			err := CheckOwnerPinned(tc.issuer, []models.OIDCCondition{{Claim: tc.claim, Patterns: []string{tc.pattern}}})
+			if (err == nil) != tc.ok || (err != nil && !IsUnpinnedOwner(err)) {
+				t.Errorf("%s %q: err = %v, want ok = %v", tc.claim, tc.pattern, err, tc.ok)
+			}
+		})
 	}
 }

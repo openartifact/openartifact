@@ -120,10 +120,8 @@ func readNPMAttachments(br *bufio.Reader, pub *npmPublishBody) error {
 		return err
 	}
 
-	members := 0
-
 	return forEachMember(br, func(name string) error {
-		if members++; members > maxNPMAttachments {
+		if pub.attachmentMembers++; pub.attachmentMembers > maxNPMAttachments {
 			return fmt.Errorf("%w: more than %d attachments", errNPMBodySyntax, maxNPMAttachments)
 		}
 

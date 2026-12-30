@@ -165,6 +165,9 @@ type npmPublishBody struct {
 	Versions    map[string]json.RawMessage `json:"versions"`
 	Attachments map[string]*npmAttachment  `json:"-"`
 	DistTags    map[string]string          `json:"dist-tags"`
+
+	// attachmentMembers counts the _attachments entries read, repeats included.
+	attachmentMembers int
 }
 
 // attachment returns the tarball attachment of a version. The npm CLI keys
