@@ -93,7 +93,8 @@ func (f *rpmFixture) primary() (string, string) {
 
 	var path, sha string
 	if err := f.pg.GetDB().QueryRowContext(context.Background(),
-		`SELECT path, blob_sha256 FROM repository_metadata WHERE repository_id = $1 AND path LIKE 'repodata/%-primary.xml.gz'`, f.repoID).
+		`SELECT path, blob_sha256 FROM repository_metadata
+		WHERE repository_id = $1 AND path LIKE 'repodata/%-primary.xml.gz' AND superseded_at IS NULL`, f.repoID).
 		Scan(&path, &sha); err != nil {
 		f.t.Fatalf("no primary.xml advertised: %v", err)
 	}
@@ -170,7 +171,8 @@ func TestRPMRegenerateHonoursStaleFlagAndLivePackages(t *testing.T) {
 		}
 	}
 
-	// A package leaves: the new index drops it and the old one is freed.
+	// A package leaves: the new index drops it. The old one stays for the clients
+	// that have read the old repomd.xml, and a later run frees it.
 	f.exec(`DELETE FROM package_files WHERE id = $1`, beta)
 	f.markStale()
 	f.regenerate()
@@ -182,6 +184,27 @@ func TestRPMRegenerateHonoursStaleFlagAndLivePackages(t *testing.T) {
 
 	if secondSHA == firstSHA {
 		t.Fatal("primary.xml did not change after a package left")
+	}
+
+	oldPath := "repodata/" + firstSHA + "-primary.xml.gz"
+	rows := `SELECT COUNT(*) FROM repository_metadata WHERE repository_id = $1 AND path = $2`
+
+	if !f.storedBlob(firstSHA) || f.count(rows, f.repoID, oldPath) != 1 {
+		t.Fatal("the primary.xml that clients may still ask for is gone")
+	}
+
+	f.exec(`UPDATE repository_metadata SET superseded_at = superseded_at - interval '16 minutes'
+		WHERE repository_id = $1 AND superseded_at IS NOT NULL`, f.repoID)
+	f.pkg("delta")
+	f.markStale()
+	f.regenerate()
+
+	if f.count(rows, f.repoID, oldPath) != 0 {
+		t.Error("the row of the superseded primary.xml is still there after the grace time")
+	}
+
+	if !f.storedBlob(secondSHA) {
+		t.Error("the primary.xml that was just replaced is gone")
 	}
 
 	if f.storedBlob(firstSHA) || f.blobRowExists(firstSHA) {
@@ -236,5 +259,83 @@ func TestRPMRegenerateStaleRebuildsOnlyStaleRepositories(t *testing.T) {
 
 	if n := f.count(`SELECT COUNT(*) FROM repository_metadata WHERE repository_id = $1`, other.ID); n != 0 {
 		t.Errorf("a clean repository was regenerated at startup (%d rows)", n)
+	}
+}
+
+// An index that becomes the current one again, because a change was undone, is
+// not removed with the superseded ones.
+func TestRPMRegenerateKeepsAnIndexThatIsCurrentAgain(t *testing.T) {
+	f := newRPMFixture(t, "rpm-undone")
+	f.pkg("alpha")
+	beta := f.pkg("beta")
+
+	generate := func() string {
+		f.markStale()
+		f.regenerate()
+
+		_, sha := f.primary()
+
+		return sha
+	}
+
+	first := generate()
+
+	f.exec(`UPDATE package_files SET deleted_at = now() WHERE id = $1`, beta)
+
+	if generate() == first {
+		t.Fatal("primary.xml did not change")
+	}
+
+	f.exec(`UPDATE package_files SET deleted_at = NULL WHERE id = $1`, beta)
+
+	if generate() != first {
+		t.Fatal("the restored package gave another primary.xml")
+	}
+
+	f.exec(`UPDATE repository_metadata SET superseded_at = superseded_at - interval '16 minutes'
+		WHERE repository_id = $1 AND superseded_at IS NOT NULL`, f.repoID)
+
+	if generate() != first || !f.storedBlob(first) {
+		t.Error("the current primary.xml was removed")
+	}
+}
+
+// The grace time of a replaced index counts from when it is marked, not from the
+// start of the generation's transaction, which also covers the blob writes.
+func TestRPMSupersededMarkIsNotBackdated(t *testing.T) {
+	f := newRPMFixture(t, "rpm-mark-time")
+	f.pkg("alpha")
+	f.markStale()
+	f.regenerate()
+
+	_, sum := f.primary()
+	path := "repodata/" + sum + "-primary.xml.gz"
+	ctx := context.Background()
+
+	tx, err := f.pg.BeginTx(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	var started time.Time
+	if err := tx.QueryRowContext(ctx, `SELECT now()`).Scan(&started); err != nil {
+		t.Fatalf("transaction start: %v", err)
+	}
+
+	if err := dropSuperseded(ctx, tx, f.repoID, []string{path}, nil); err != nil {
+		t.Fatalf("drop superseded: %v", err)
+	}
+
+	var marked time.Time
+	if err := tx.QueryRowContext(ctx,
+		`SELECT superseded_at FROM repository_metadata WHERE repository_id = $1 AND path = $2`,
+		f.repoID, path).Scan(&marked); err != nil {
+		t.Fatalf("superseded_at: %v", err)
+	}
+
+	if !marked.After(started) {
+		t.Errorf("superseded_at = %v, the transaction start %v", marked, started)
 	}
 }
