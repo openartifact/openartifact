@@ -18,6 +18,8 @@ import (
 	"strings"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/openartifact/openartifact/internal/safeyaml"
 )
 
 var errNoManifests = errors.New("no manifest files")
@@ -244,6 +246,8 @@ func parseDocuments(reg *Registry, f manifestFile, data []byte) ([]*Object, []er
 	var (
 		objs []*Object
 		errs []error
+		// One allowance for all documents of the file.
+		aliases safeyaml.Budget
 	)
 
 	dec := yaml.NewDecoder(bytes.NewReader(data))
@@ -269,6 +273,11 @@ func parseDocuments(reg *Registry, f manifestFile, data []byte) ([]*Object, []er
 
 		if doc.Kind == 0 || len(doc.Content) == 0 || isNull(doc.Content[0]) {
 			continue
+		}
+
+		if err := aliases.Check(&doc); err != nil {
+			errs = append(errs, &ValidationError{Pos: Pos{File: f.display, Line: doc.Content[0].Line}, Msg: err.Error()})
+			break
 		}
 
 		d := &docLoader{reg: reg, file: f.display, baseDir: baseDir}

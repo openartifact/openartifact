@@ -507,7 +507,7 @@ func TestImportPyPIResumesFromStateFile(t *testing.T) {
 	}
 
 	raw, err := os.ReadFile(state)
-	if err != nil || strings.Count(string(raw), "\n") != 4 {
+	if err != nil || strings.Count(string(raw), `"key":`) != 4 {
 		t.Fatalf("state file = %q, %v", raw, err)
 	}
 }

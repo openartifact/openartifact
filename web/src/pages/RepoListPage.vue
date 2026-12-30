@@ -96,7 +96,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     </ListTable>
 
     <RepoCreateDrawer :open="createOpen" :project="list.filters.value.project" @close="create.set(false)" @created="onCreated" />
-    <RepoDeleteDialog v-if="deleteTarget" :open="true" :name="deleteTarget.name ?? ''" :busy="deleting" @close="deleteTarget = null" @confirm="doDelete" />
+    <RepoDeleteDialog v-if="deleteTarget" :open="true" :name="deleteTarget.name ?? ''" :retention-days="effectiveRetention(deleteTarget)" :busy="deleting" @close="deleteTarget = null" @confirm="doDelete" />
   </div>
 </template>
 
@@ -108,6 +108,7 @@ import AppButton from '../components/AppButton.vue'
 import FormatBadge from '../components/FormatBadge.vue'
 import PageHeader from '../components/PageHeader.vue'
 import RepoDeleteDialog from '../components/RepoDeleteDialog.vue'
+import { effectiveRetention } from '../lib/trash'
 import QuotaBar from '../components/repos/QuotaBar.vue'
 import RepoCreateDrawer from '../components/repos/RepoCreateDrawer.vue'
 import RepoSecurityCell from '../components/repos/RepoSecurityCell.vue'

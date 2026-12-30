@@ -329,6 +329,7 @@ How a rule is applied:
 - A terraform or nix proxy cannot enable curation: `curation_mode` other than `off` on such a repository is `400 validation_failed`, because nothing would enforce the rules.
 - With `curation_mode` `off` no rule has any effect, so a rule list can be prepared and switched on later.
 - A version that is unavailable is dropped from the metadata the proxy renders (the other versions stay, and "latest" style pointers move to the newest one left; a package left without versions behaves like one with no versions, `404`) and its files are refused with `403` and the reason in the body. The refusal also holds for files already in the cache, so a rule added after a file was cached applies at once. Rendered documents change their `ETag` when the mode or the rules change.
+- An npm or Helm proxy also judges a cached file that the upstream no longer lists, by the release it was cached as. A file cached by a version of OpenArtifact that did not record the release is refused when a rule could hide any version of its package.
 - Curation never needs publish dates: nothing is fetched from the upstream just to apply a rule.
 - Groups containing the proxy inherit the rules through that member: a group serves what its proxy members serve.
 - The rules of a repository are cached for `DB_AUTH_CACHE_TTL_MS` (default 2000 ms): a change made through the same server instance applies at once, one made through another replica within that time. If the rules cannot be read the request fails with `500`; it is never served ungated.

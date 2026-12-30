@@ -10,10 +10,9 @@ import (
 	"regexp"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
-
 	"github.com/openartifact/openartifact/internal/ai/manifest"
 	"github.com/openartifact/openartifact/internal/headerfold"
+	"github.com/openartifact/openartifact/internal/safeyaml"
 )
 
 var (
@@ -92,7 +91,7 @@ func parseGem(parts []manifest.Part) (Result, error) {
 			} `yaml:"dependencies"`
 		}
 
-		if err := yaml.Unmarshal([]byte(p.Body), &doc); err != nil {
+		if err := safeyaml.Unmarshal([]byte(p.Body), &doc); err != nil {
 			return Result{}, fmt.Errorf("gemspec: %w", err)
 		}
 
@@ -166,7 +165,7 @@ func parseHelm(parts []manifest.Part) (Result, error) {
 		}
 
 		var doc helmDeps
-		if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
+		if err := safeyaml.Unmarshal([]byte(body), &doc); err != nil {
 			return Result{}, fmt.Errorf("%s: %w", label, err)
 		}
 
@@ -178,7 +177,7 @@ func parseHelm(parts []manifest.Part) (Result, error) {
 
 	if body, ok := part(parts, "Chart.lock"); ok {
 		var doc helmDeps
-		if err := yaml.Unmarshal([]byte(body), &doc); err != nil {
+		if err := safeyaml.Unmarshal([]byte(body), &doc); err != nil {
 			return Result{}, fmt.Errorf("Chart.lock: %w", err) //nolint:staticcheck // file name
 		}
 

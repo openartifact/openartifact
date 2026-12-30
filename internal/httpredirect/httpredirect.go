@@ -133,6 +133,10 @@ func Do(c *http.Client, req *http.Request) (*http.Response, error) {
 			from = resp.Request.URL
 		}
 
+		if target != nil {
+			target = from.ResolveReference(target)
+		}
+
 		return nil, &refusedError{method: req.Method, status: resp.StatusCode, from: from, target: target}
 	}
 

@@ -117,7 +117,9 @@ var (
 	configDocRef   = regexp.MustCompile(`\bdocs/([A-Za-z0-9_./-]+\.md)(#[A-Za-z0-9_-]+)?`)
 	configEnvToken = regexp.MustCompile(`\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+(?:_\*)?(?:=[A-Za-z0-9]+)?|\b[A-Z][A-Z0-9]*_\*`)
 	configEnvLine  = regexp.MustCompile(`^#?\s*([A-Z][A-Z0-9_]*)=`)
-	configYAMLLine = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]*):(?:\s|$)`)
+	// configEnvCommented is a commented-out assignment with its value.
+	configEnvCommented = regexp.MustCompile(`^#\s*([A-Z][A-Z0-9_]*)=(.*)$`)
+	configYAMLLine     = regexp.MustCompile(`^([A-Za-z][A-Za-z0-9]*):(?:\s|$)`)
 )
 
 func init() {
@@ -1121,13 +1123,61 @@ func configCheckExamples(root string, keys []configKey, groups []configGroup, sc
 	found := configYAMLExampleKeys(string(yamlText), segments)
 
 	for _, k := range keys {
-		if !found[k.dotted()] {
+		if _, ok := found[k.dotted()]; !ok {
 			problems = append(problems, fmt.Sprintf("%s does not mention %s (expected `%s:` or `# %s:` nested under %s)",
 				configYAMLExample, k.dotted(), k.path[len(k.path)-1], k.path[len(k.path)-1], strings.Join(k.path[:len(k.path)-1], ".")))
 		}
 	}
 
-	return problems, nil
+	return append(problems, configCheckExampleValues(keys, string(envText), found)...), nil
+}
+
+// configCheckExampleValues reports commented-out numbers and durations that
+// differ from the default: a reader takes such a line for the value in effect.
+// Keys whose default is zero or empty are left alone, their commented values
+// are illustrations, as are those of the other types.
+func configCheckExampleValues(keys []configKey, envText string, yamlKeys map[string]string) []string {
+	envValues := map[string]string{}
+
+	for line := range strings.Lines(envText) {
+		if m := configEnvCommented.FindStringSubmatch(strings.TrimRight(line, "\r\n")); m != nil {
+			envValues[m[1]] = m[2]
+		}
+	}
+
+	var problems []string
+
+	for _, k := range keys {
+		if (k.kind != "int" && k.kind != "duration") || k.def == "0" {
+			continue
+		}
+
+		check := func(file, name, value string) {
+			value = configExampleValue(value)
+			if d, err := time.ParseDuration(value); k.kind == "duration" && err == nil {
+				value = configDuration(d)
+			}
+
+			if value != "" && value != k.def {
+				problems = append(problems, fmt.Sprintf("%s shows %s for %s, whose default is %s", file, value, name, k.def))
+			}
+		}
+
+		check(configYAMLExample, k.dotted(), yamlKeys[k.dotted()])
+
+		for _, name := range k.envs {
+			check(configEnvExample, name, envValues[name])
+		}
+	}
+
+	return problems
+}
+
+// configExampleValue is an example's value without its trailing comment and quotes.
+func configExampleValue(s string) string {
+	s, _, _ = strings.Cut(s, "#")
+
+	return strings.Trim(strings.TrimSpace(s), `"'`)
 }
 
 // configAllEnv lists every variable of the schema, in key order, without duplicates.
@@ -1166,12 +1216,13 @@ func configEnvExampleNames(content string) map[string]bool {
 }
 
 // configYAMLExampleKeys returns the dotted paths of the keys a YAML example
-// mentions, commented out or not. Nesting follows indentation; for a commented
+// mentions, commented out or not, each with the text after its colon when the
+// line is commented out and "" otherwise. Nesting follows indentation; for a commented
 // key the indentation is the column of the `#` plus the spaces after the first
 // one, so both `  # key:` and `#  key:` land at their original column. Comment
 // lines only count when their word is a segment of a real key (segments), so
 // prose such as "Note: ..." cannot disturb the nesting.
-func configYAMLExampleKeys(content string, segments map[string]bool) map[string]bool {
+func configYAMLExampleKeys(content string, segments map[string]bool) map[string]string {
 	type frame struct {
 		indent int
 		name   string
@@ -1179,7 +1230,7 @@ func configYAMLExampleKeys(content string, segments map[string]bool) map[string]
 
 	var stack []frame
 
-	found := map[string]bool{}
+	found := map[string]string{}
 
 	for line := range strings.Lines(content) {
 		indent, text, commented := configYAMLLineParts(strings.TrimRight(line, "\r\n"))
@@ -1200,7 +1251,12 @@ func configYAMLExampleKeys(content string, segments map[string]bool) map[string]
 			names[i] = f.name
 		}
 
-		found[strings.Join(names, ".")] = true
+		path := strings.Join(names, ".")
+		if commented {
+			found[path] = strings.TrimPrefix(text, m[1]+":")
+		} else if _, ok := found[path]; !ok {
+			found[path] = ""
+		}
 	}
 
 	return found
