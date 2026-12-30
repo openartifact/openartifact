@@ -8,6 +8,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -23,7 +24,9 @@ type licensePageDB struct {
 	offset int
 }
 
-func (d *licensePageDB) ListLicenseScanResultsPage(_ context.Context, _ string, _, offset int) ([]*models.LicenseScanResult, int, error) {
+func (d *licensePageDB) ListLicenseScanResultsPage(
+	_ context.Context, _ string, _ []string, _, offset int,
+) ([]*models.LicenseScanResult, int, error) {
 	d.offset = offset
 
 	return nil, 0, nil
@@ -41,5 +44,29 @@ func TestLicenseScanList_PageAbove10000(t *testing.T) {
 
 	if rw.Code != http.StatusOK || db.offset != 1_000_000 {
 		t.Errorf("status = %d, offset = %d; want 200 at offset 1000000", rw.Code, db.offset)
+	}
+}
+
+// The lists of license scans, secret scans and SBOMs take the artifact_id filter
+// of the vulnerability scans, with its limit.
+func TestScanListsRejectTooManyArtifacts(t *testing.T) {
+	db := &emptyListsDB{}
+	log := newFixTestLogger(t)
+	eval := auth.NewEvaluator(db, log, false)
+	r := chi.NewRouter()
+	r.Get("/repos/{name}/license", NewLicenseHandler(db, log, eval, nil, nil).handleListScans)
+	ctx := middleware.WithPrincipal(t.Context(), &auth.Principal{Username: "admin", IsLegacy: true})
+
+	for query, want := range map[string]int{
+		"?artifact_id=a&artifact_id=b":              http.StatusOK,
+		"?" + strings.Repeat("artifact_id=a&", 101): http.StatusBadRequest,
+		"?artifact_id=":                             http.StatusBadRequest,
+	} {
+		rw := httptest.NewRecorder()
+		r.ServeHTTP(rw, httptest.NewRequestWithContext(ctx, http.MethodGet, "/repos/r/license"+query, nil))
+
+		if rw.Code != want {
+			t.Errorf("%d bytes of query = %d, want %d: %s", len(query), rw.Code, want, rw.Body.String())
+		}
 	}
 }

@@ -27,7 +27,7 @@ oa sbom download REPO <ID> sbom.json
 | Endpoint | |
 |---|---|
 | `POST …/sbom/generate` | `artifact_id`, `format`, optional `spec_version`; returns 201 |
-| `GET …/sbom`, `GET …/sbom/{id}` | list / report (format, spec version, content type, component count, timestamps) |
+| `GET …/sbom`, `GET …/sbom/{id}` | list / report (format, spec version, content type, component count, timestamps); in the list, `artifact_id` keeps the reports of one artifact, repeat it for several, at most 100 |
 | `GET …/sbom/{id}/download` | the document, served as attachment `sbom.cdx.json`, `sbom.spdx.json`, `sbom.spdx3.json` or `sbom.spdx`; with `?attest=true` or `?attest=bundle` a [signed attestation](#signed-sbom-and-vex-attestations) of it |
 | `DELETE …/sbom/{id}` | delete |
 

@@ -128,30 +128,33 @@ func (p *LicenseStore) ListLicenseScanResults(ctx context.Context, repoID string
 }
 
 // ListLicenseScanResultsPage lists one page of a repository's license scan
-// results, newest first, with the total number of results.
+// results, of some artifacts when artifactIDs is not empty, newest first, with
+// the total number of results.
 func (p *LicenseStore) ListLicenseScanResultsPage(
-	ctx context.Context, repoID string, limit, offset int,
+	ctx context.Context, repoID string, artifactIDs []string, limit, offset int,
 ) ([]*models.LicenseScanResult, int, error) {
-	var total int
-
-	err := p.db.QueryRowContext(ctx, `
-		SELECT count(*)
+	from := `
 		FROM license_results lr
 		JOIN scan_jobs sj ON sj.id = lr.scan_job_id
 		JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
-		WHERE sj.scan_type = 'license' AND ref.repository_id = $1`, repoID).Scan(&total)
-	if err != nil {
+		WHERE sj.scan_type = 'license' AND ref.repository_id = $1`
+	args := []any{repoID}
+
+	if len(artifactIDs) > 0 {
+		args = append(args, artifactIDs)
+		from += ` AND ref.artifact_path = ANY($2::text[])`
+	}
+
+	var total int
+	if err := p.db.QueryRowContext(ctx, `SELECT count(*)`+from, args...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("failed to count license scan results: %w", err)
 	}
 
-	results, err := p.queryLicenseResults(ctx, `
-		SELECT `+licenseResultColumns+`
-		FROM license_results lr
-		JOIN scan_jobs sj ON sj.id = lr.scan_job_id
-		JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
-		WHERE sj.scan_type = 'license' AND ref.repository_id = $1
-		ORDER BY sj.created_at DESC, lr.id
-		LIMIT $2 OFFSET $3`, repoID, limit, offset)
+	n := len(args)
+	query := `SELECT ` + licenseResultColumns + from +
+		fmt.Sprintf(` ORDER BY sj.created_at DESC, lr.id LIMIT $%d OFFSET $%d`, n+1, n+2)
+
+	results, err := p.queryLicenseResults(ctx, query, append(args, limit, offset)...)
 	if err != nil {
 		return nil, 0, err
 	}

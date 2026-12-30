@@ -100,6 +100,7 @@ List SBOM reports for a repository. Global administrators and holders of `securi
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `name` | path | string | yes | - |
+| `artifact_id` | query | array of string | no | Keep the reports of this artifact. Repeat the parameter for several artifacts, at most 100. Items: minimum length: 1. Items: maximum length: 1024. |
 
 **Responses**
 

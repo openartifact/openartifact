@@ -68,8 +68,10 @@ describe('setVersionQuarantine', () => {
     const writes = calls().filter((c) => c.method !== 'GET')
     expect(changed).toMatchObject({ applied: 3, failed: 0, error: undefined })
     expect(changed.changes).toContainEqual({ kind: 'license', id: 'l1', updatedAt: 'decided' })
-    const listed = calls().map((c) => new URL(c.url, 'http://localhost')).filter((u) => u.pathname.endsWith('/vuln/scans'))
-    expect(listed.map((u) => u.searchParams.getAll('artifact_id'))).toEqual([['f1', 'f2', 'sha256:digest']])
+    // No list is read for the whole repository.
+    const listed = calls().filter((c) => c.method === 'GET').map((c) => new URL(c.url, 'http://localhost'))
+    expect(listed.map((u) => u.pathname.split('/').at(-2)).sort()).toEqual(['license', 'secrets', 'vuln'])
+    for (const u of listed) expect(u.searchParams.getAll('artifact_id')).toEqual(['f1', 'f2', 'sha256:digest'])
     // Each write is bound to the state it was listed in.
     const bodies = spy.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init!.body)))
     expect(bodies).toContainEqual({ quarantined: true, if_updated_at: 'v1-listed' })
