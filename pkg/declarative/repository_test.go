@@ -1351,3 +1351,25 @@ func TestRepositoryUpstreamURLsOrder(t *testing.T) {
 		}
 	}
 }
+
+// TestLoadBooleanSpellings: True and TRUE are YAML booleans too and must not
+// load as false.
+func TestLoadBooleanSpellings(t *testing.T) {
+	t.Parallel()
+
+	for spelling, want := range map[string]bool{
+		"true": true, "True": true, "TRUE": true,
+		"false": false, "False": false, "FALSE": false,
+	} {
+		objs, err := loadYAML(t, NewRegistry(NewRepositoryKind()),
+			manifestOf(KindRepository, "libs", "  format: maven\n  repo_type: hosted\n  immutable_releases: "+spelling+"\n"))
+		if err != nil {
+			t.Errorf("%s: %v", spelling, err)
+			continue
+		}
+
+		if got := objs[0].Spec["immutable_releases"]; got != want {
+			t.Errorf("immutable_releases: %s = %v, want %v", spelling, got, want)
+		}
+	}
+}
