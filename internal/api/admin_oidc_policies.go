@@ -7,6 +7,7 @@ package api
 import (
 	"context"
 	"net/http"
+	"reflect"
 
 	"github.com/go-chi/chi/v5"
 
@@ -156,9 +157,14 @@ func networkSettingOf(p *models.OIDCTrustPolicy) oidcNetworkSetting {
 // flag is new or changed, so an old policy stays editable while its issuer is
 // down), and the target must be a service account. A non-empty message is a
 // validation failure for the administrator; an error is the database's.
-func (h *AdminOIDCPoliciesHandler) validatePolicy(ctx context.Context, p *models.OIDCTrustPolicy, networkChanged bool) (string, error) {
-	if err := auth.ValidateOIDCPolicy(p); err != nil {
-		return err.Error(), nil //nolint:nilerr // the message is the validation failure shown to the administrator
+func (h *AdminOIDCPoliciesHandler) validatePolicy(
+	ctx context.Context, p *models.OIDCTrustPolicy, networkChanged, trustChanged bool,
+) (string, error) {
+	// The owner rule is for whom a policy trusts: an update that leaves the
+	// issuer and conditions alone (disabling it, say) is not held to it. It is
+	// the last check of ValidateOIDCPolicy, so nothing is skipped with it.
+	if err := auth.ValidateOIDCPolicy(p); err != nil && (trustChanged || !auth.IsUnpinnedOwner(err)) {
+		return err.Error(), nil
 	}
 
 	if networkChanged && p.Discovery.Mode != models.OIDCDiscoveryStatic {
@@ -209,7 +215,7 @@ func (h *AdminOIDCPoliciesHandler) handleCreate(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	if !h.checkPolicy(w, r, policy, true) {
+	if !h.checkPolicy(w, r, policy, true, true) {
 		return
 	}
 
@@ -248,9 +254,9 @@ func tokenKindNote(p *models.OIDCTrustPolicy, before string) string {
 
 // checkPolicy runs validatePolicy and writes the refusal.
 func (h *AdminOIDCPoliciesHandler) checkPolicy(
-	w http.ResponseWriter, r *http.Request, p *models.OIDCTrustPolicy, networkChanged bool,
+	w http.ResponseWriter, r *http.Request, p *models.OIDCTrustPolicy, networkChanged, trustChanged bool,
 ) bool {
-	msg, err := h.validatePolicy(r.Context(), p, networkChanged)
+	msg, err := h.validatePolicy(r.Context(), p, networkChanged, trustChanged)
 	if err != nil {
 		h.log.Errorw("oidc policy validation lookup failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
@@ -348,6 +354,7 @@ func (h *AdminOIDCPoliciesHandler) handlePatch(w http.ResponseWriter, r *http.Re
 
 	before := networkSettingOf(policy)
 	kindBefore := policy.EffectiveTokenKind()
+	issuerBefore, conditionsBefore := policy.Issuer, policy.Conditions
 
 	body.apply(policy)
 
@@ -356,7 +363,9 @@ func (h *AdminOIDCPoliciesHandler) handlePatch(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	if !h.checkPolicy(w, r, policy, networkSettingOf(policy) != before) {
+	trustChanged := policy.Issuer != issuerBefore || !reflect.DeepEqual(policy.Conditions, conditionsBefore)
+
+	if !h.checkPolicy(w, r, policy, networkSettingOf(policy) != before, trustChanged) {
 		return
 	}
 

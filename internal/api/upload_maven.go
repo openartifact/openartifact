@@ -10,6 +10,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"path/filepath"
@@ -143,6 +144,29 @@ func (h *MavenUploadHandler) resolveRepoID(ctx context.Context, name string) (st
 	return repo.ID, nil
 }
 
+// storedPath returns the path the file of the request is stored under: the
+// decoded path of the URL, or the path as sent when the file exists only there
+// (see the download handler in internal/format/maven).
+func (h *MavenUploadHandler) storedPath(r *http.Request, repoID string) (string, error) {
+	artPath, sent := urlparams.Decoded(r)["*"], urlparams.Vars(r)["*"]
+	if artPath == sent {
+		return artPath, nil
+	}
+
+	for _, p := range []string{artPath, sent} {
+		art, err := h.db.GetMavenArtifactByPath(r.Context(), repoID, p)
+		if err != nil {
+			return artPath, fmt.Errorf("get maven artifact: %w", err)
+		}
+
+		if art != nil {
+			return p, nil
+		}
+	}
+
+	return artPath, nil
+}
+
 //nolint:gocyclo,cyclop // protocol handler: branching mirrors spec state machine
 func (h *MavenUploadHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 	repoName := urlparams.Vars(r)["name"]
@@ -187,7 +211,16 @@ func (h *MavenUploadHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	artPath := chi.URLParam(r, "*")
+	artPath, err := h.storedPath(r, repoID)
+	if err != nil {
+		uploadResult = "error"
+
+		h.log.Errorw("failed to look up artifact", "path", artPath, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return
+	}
+
 	filename := filepath.Base(artPath)
 
 	if !pathseg.Path(artPath) {
@@ -365,6 +398,7 @@ func (h *MavenUploadHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 		SnapshotTimestamp:   parts.timestamp,
 		SnapshotBuildNumber: parts.build,
 		IsSnapshot:          isSnapshot,
+		KeepExisting:        !isSnapshot,
 		RepoPath:            artPath,
 		SHA256:              sha256Hex,
 		SHA1:                sha1Hex,
@@ -415,7 +449,7 @@ func (h *MavenUploadHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if insertErr != nil && isUniqueViolation(insertErr) {
-			writeMavenConflict(w, "artifact already exists")
+			uploadResult = h.answerMavenRace(w, r, repoID, artPath, sha256Hex)
 
 			return
 		}
@@ -615,6 +649,29 @@ func (h *MavenUploadHandler) reevaluateWaiting(ctx context.Context, repoID strin
 // release artifact of an immutable repository (trash.ErrImmutableRelease).
 const errMavenImmutableRelease = "released versions are immutable in this repository; an admin may override with force"
 
+// answerMavenRace answers an upload that lost the insert of artPath to a
+// concurrent one: a success when that one stored the same content, else a
+// conflict. It returns the upload metric result.
+func (h *MavenUploadHandler) answerMavenRace(w http.ResponseWriter, r *http.Request, repoID, artPath, sha256Hex string) string {
+	winner, err := h.db.GetMavenArtifactByPath(r.Context(), repoID, artPath)
+	if err != nil {
+		h.log.Errorw("failed to check existing artifact", "path", artPath, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return "error"
+	}
+
+	if winner != nil && winner.SHA256 == sha256Hex {
+		w.WriteHeader(http.StatusOK)
+
+		return "success"
+	}
+
+	writeMavenConflict(w, "release artifact already exists with different content")
+
+	return "error"
+}
+
 func writeMavenConflict(w http.ResponseWriter, msg string) {
 	body, err := json.Marshal(map[string]string{"error": msg})
 	if err != nil {
@@ -673,7 +730,13 @@ func (h *MavenUploadHandler) handleDelete(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	artPath := chi.URLParam(r, "*")
+	artPath, err := h.storedPath(r, repoID)
+	if err != nil {
+		h.log.Errorw("failed to look up artifact", "path", artPath, "error", err)
+		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return
+	}
 
 	if strings.HasSuffix(artPath, "/") {
 		w.WriteHeader(http.StatusMethodNotAllowed)

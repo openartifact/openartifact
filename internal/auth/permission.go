@@ -6,10 +6,8 @@ package auth
 
 import (
 	"context"
-	"errors"
 	"regexp"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -27,10 +25,6 @@ const (
 	CredentialRegistryToken = "registry_token"
 	CredentialNone          = "none"
 )
-
-// ErrEmptyPattern is returned for an empty repository filter or path pattern.
-// An empty regular expression matches everything, so it must never be stored.
-var ErrEmptyPattern = errors.New("pattern must not be empty")
 
 type Principal struct {
 	UserID             *string
@@ -89,23 +83,6 @@ func NewEvaluator(db EvaluatorStore, log *logger.Logger, allowAnonymousRead bool
 		allowAnonymousRead: allowAnonymousRead,
 		log:                log,
 	}
-}
-
-// CompilePattern compiles a repository filter or path pattern exactly the way
-// the evaluator matches it: "*" is shorthand for ".*", an empty pattern is
-// rejected, and the expression is anchored so it must match the whole value
-// ("dev" no longer matches "devops"). The API validates with this function so
-// what is accepted at write time is what is enforced at request time.
-func CompilePattern(pattern string) (*regexp.Regexp, error) {
-	if strings.TrimSpace(pattern) == "" {
-		return nil, ErrEmptyPattern
-	}
-
-	if pattern == "*" {
-		pattern = ".*"
-	}
-
-	return regexp.Compile(`^(?:` + pattern + `)$`)
 }
 
 func (e *Evaluator) Evaluate(ctx context.Context, principal Principal, repoName, artifactPath, action string) (bool, error) {
@@ -296,7 +273,7 @@ func (e *Evaluator) getRegexp(pattern string) (*regexp.Regexp, error) {
 		}
 	}
 
-	re, err := CompilePattern(pattern)
+	re, err := models.CompilePattern(pattern)
 	if err != nil {
 		return nil, err
 	}

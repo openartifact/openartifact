@@ -28,6 +28,9 @@ const (
 	placementCacheTTL = time.Minute
 	// placementCacheMax caps the cache; it is cleared when full.
 	placementCacheMax = 20000
+	// cachedTierPatience is how long a read waits for the cached tier before it
+	// checks with the database that the blob is still placed there.
+	cachedTierPatience = time.Second
 	// registryRetryInterval rate-limits on-demand registry reloads triggered by
 	// a placement on a tier this replica does not know yet.
 	registryRetryInterval = 5 * time.Second
@@ -69,6 +72,8 @@ type Store struct {
 
 	reloadMu   sync.Mutex
 	lastReload time.Time
+
+	patience time.Duration // cachedTierPatience, shorter in tests
 }
 
 type placementEntry struct {
@@ -94,6 +99,7 @@ func NewStore(reg *Registry, db placementDB, tracker *AccessTracker, m *metrics.
 		metrics:          m,
 		log:              log,
 		cache:            map[string]placementEntry{},
+		patience:         cachedTierPatience,
 	}
 }
 
@@ -199,10 +205,10 @@ func onTiers[T any](ctx context.Context, s *Store, id string, fn func(st storage
 	tried := map[string]bool{}
 
 	// ask reports done when the search is over: t answered, or err is final.
-	ask := func(t *Tier) (T, bool, error) {
+	ask := func(t *Tier, read func(st storage.BlobStore) (T, error)) (T, bool, error) {
 		tried[t.BackendID] = true
 
-		v, err := fn(t.Store)
+		v, err := read(t.Store)
 
 		switch {
 		case err == nil:
@@ -223,7 +229,7 @@ func onTiers[T any](ctx context.Context, s *Store, id string, fn func(st storage
 	}
 
 	if t := s.cachedTier(snap, id); t != nil {
-		if v, done, err := ask(t); done {
+		if v, done, err := ask(t, unlessMoved(ctx, s, t, id, fn)); done {
 			return v, t, err
 		}
 	}
@@ -236,7 +242,7 @@ func onTiers[T any](ctx context.Context, s *Store, id string, fn func(st storage
 	case err != nil && failed == nil:
 		failed = err
 	case t != nil && !tried[t.BackendID]:
-		if v, done, err := ask(t); done {
+		if v, done, err := ask(t, fn); done {
 			return v, t, err
 		}
 	}
@@ -248,7 +254,7 @@ func onTiers[T any](ctx context.Context, s *Store, id string, fn func(st storage
 			continue
 		}
 
-		if v, done, err := ask(t); done {
+		if v, done, err := ask(t, fn); done {
 			return v, t, err
 		}
 	}
@@ -258,6 +264,73 @@ func onTiers[T any](ctx context.Context, s *Store, id string, fn func(st storage
 	}
 
 	return zero, nil, storage.ErrBlobNotFound
+}
+
+// unlessMoved wraps fn for the cached tier t. When t takes longer than
+// s.patience and the database places id on another tier, the read gives up on t,
+// so a tier that hangs does not hold up a blob that another replica moved off it.
+// Reads that t answers in time cost no placement query.
+func unlessMoved[T any](
+	ctx context.Context, s *Store, t *Tier, id string, fn func(st storage.BlobStore) (T, error),
+) func(st storage.BlobStore) (T, error) {
+	type answer struct {
+		v   T
+		err error
+	}
+
+	return func(st storage.BlobStore) (T, error) {
+		answers := make(chan answer, 1)
+
+		go func() {
+			v, err := fn(st)
+			answers <- answer{v, err}
+		}()
+
+		timer := time.NewTimer(s.patience)
+		defer timer.Stop()
+
+		select {
+		case a := <-answers:
+			return a.v, a.err
+		case <-timer.C:
+		}
+
+		// The lookup runs next to the read, so a slow database does not hold up
+		// an answer of t.
+		lookupCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+
+		moved := make(chan bool, 1)
+
+		go func() {
+			backend, _, found, err := s.db.GetBlobPlacement(lookupCtx, id)
+			moved <- err == nil && found && backend != t.BackendID
+		}()
+
+		select {
+		case a := <-answers:
+			return a.v, a.err
+		case elsewhere := <-moved:
+			if !elsewhere {
+				a := <-answers
+
+				return a.v, a.err
+			}
+		}
+
+		s.forget(id)
+
+		// A late answer is not used, but a reader it opened must be closed.
+		go func() {
+			if c, ok := any((<-answers).v).(io.Closer); ok {
+				_ = c.Close()
+			}
+		}()
+
+		var zero T
+
+		return zero, fmt.Errorf("%w: no answer within %s, and the blob has moved", ErrTierUnavailable, s.patience)
+	}
 }
 
 // cachedTier returns the usable tier id was last found on, nil when unknown.
@@ -572,7 +645,8 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 
 	for _, t := range snap.Tiers {
 		if t.Store == nil {
-			if found && t.BackendID == placed {
+			// Without a row the only copy may be on this tier.
+			if perr != nil || !found || t.BackendID == placed {
 				errs = append(errs, fmt.Errorf("%w: %s", ErrTierUnavailable, t.Name))
 			}
 

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -44,6 +45,18 @@ func (d *goDB) ListGoModuleVersions(_ context.Context, repoID, module string) ([
 
 func (d *goDB) GetGoModule(_ context.Context, repoID, module, version string) (*models.GoModule, error) {
 	return d.mods[repoID+"|"+module+"|"+version], nil
+}
+
+func (d *goDB) HostedNamesHeld(_ context.Context, repoIDs, names []string) ([]models.HeldName, error) {
+	var out []models.HeldName
+
+	for _, m := range d.mods {
+		if i := slices.Index(names, m.ModulePath); i >= 0 && slices.Contains(repoIDs, m.RepositoryID) {
+			out = append(out, models.HeldName{Index: i, RepoID: m.RepositoryID})
+		}
+	}
+
+	return out, nil
 }
 
 // goEnv wires a Go proxy ("mirror"), a hosted Go repository ("local") and a

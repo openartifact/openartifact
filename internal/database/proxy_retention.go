@@ -13,15 +13,10 @@ import (
 	"github.com/openartifact/openartifact/internal/database/models"
 )
 
-// proxyCacheRemovable is the condition on proxy_cache_entries e under which a
-// row is a cached file retention or an administrator may remove: not a negative
-// entry, not an internal sidecar (models.ProxySidecarPrefix, which verifies the
-// refetch of another file), and not held by a quarantine recorded against the
-// row's own id. A refetch gets a new id, so removing such a row would lift the
-// quarantine.
-const proxyCacheRemovable = `e.blob_key IS NOT NULL
-	AND NOT starts_with(e.cache_key, '` + models.ProxySidecarPrefix + `')
-	AND NOT EXISTS (
+// ProxyCacheQuarantined is the condition on proxy_cache_entries e under which
+// its cached file is quarantined. The quarantine is anchored on the row id, so
+// no eviction or cleanup may delete such a row.
+const ProxyCacheQuarantined = `EXISTS (
 		SELECT 1
 		FROM artifact_refs ref
 		JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id
@@ -33,6 +28,16 @@ const proxyCacheRemovable = `e.blob_key IS NOT NULL
 			OR EXISTS (SELECT 1 FROM license_results lr WHERE lr.scan_job_id = sj.id AND lr.quarantined)
 		  )
 	)`
+
+// proxyCacheRemovable is the condition on proxy_cache_entries e under which a
+// row is a cached file retention or an administrator may remove: not a negative
+// entry, not an internal sidecar (models.ProxySidecarPrefix, which verifies the
+// refetch of another file), and not held by a quarantine recorded against the
+// row's own id. A refetch gets a new id, so removing such a row would lift the
+// quarantine.
+const proxyCacheRemovable = `e.blob_key IS NOT NULL
+	AND NOT starts_with(e.cache_key, '` + models.ProxySidecarPrefix + `')
+	AND NOT ` + ProxyCacheQuarantined
 
 // proxyCacheDue is the retention condition on proxy_cache_entries e for the
 // settings maxAge and maxIdle (SQL integer expressions, NULL = off; a NULL

@@ -289,6 +289,13 @@ func (a *app) stopWorkers() {
 		// No new request is taken once the workers are stopping.
 		a.stopWorkRequests()
 
+		// The optional services (federation pull, scanners, AI) go first: they
+		// report changes to the workers below, which drop what arrives once
+		// they are closed.
+		for _, stop := range a.extraStops {
+			stop()
+		}
+
 		for _, stop := range []func(){
 			w.webhook.Stop, w.cleanup.Stop, w.presignedUpload.Stop, w.dockerGC.Stop, w.dockerUploadSweeper.Stop,
 			w.trashPurge.Stop, w.osvMirror.Stop, w.auditRetention.Stop, w.repoStats.Stop, w.exploitFeeds.Stop, w.authPurge.Stop, w.proxyCache.Stop,
@@ -309,10 +316,6 @@ func (a *app) stopWorkers() {
 		}
 
 		drain.Wait()
-
-		for _, stop := range a.extraStops {
-			stop()
-		}
 
 		a.flushWorkRequests()
 	})

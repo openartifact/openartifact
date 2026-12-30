@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"github.com/openartifact/openartifact/internal/api"
+	"github.com/openartifact/openartifact/internal/backup"
 )
 
 // aiBuilt is false in a binary built with -tags noai; the public system info
@@ -35,3 +36,6 @@ func (a *app) registerAIRoutes(authedAPI chi.Router) {
 
 // aiEnabled is nil: AI analysis is never on in this build.
 func (a *app) aiEnabled() func(context.Context) bool { return nil }
+
+// setupBackupAI has no AI configuration to give the restore in this build.
+func (a *app) setupBackupAI(*backup.Engine) {}

@@ -54,6 +54,7 @@ SELECT f.id, f.repository_id, d.distribution_id, d.component_id, f.blob_id,
        COALESCE(v.metadata ->> 'homepage', '')::text AS homepage,
        f.filename,
        COALESCE((f.attrs ->> 'installed_size')::bigint, 0)::bigint AS installed_size,
+       COALESCE(d.control_fields ->> 'Source', '')::text AS source,
        f.created_at, f.updated_at
 FROM package_files f
 JOIN deb_files d ON d.id = f.id
@@ -71,6 +72,7 @@ SELECT f.id, f.repository_id, d.distribution_id, d.component_id, f.blob_id,
        COALESCE(v.metadata ->> 'homepage', '')::text AS homepage,
        f.filename,
        COALESCE((f.attrs ->> 'installed_size')::bigint, 0)::bigint AS installed_size,
+       COALESCE(d.control_fields ->> 'Source', '')::text AS source,
        f.created_at, f.updated_at
 FROM package_files f
 JOIN deb_files d ON d.id = f.id

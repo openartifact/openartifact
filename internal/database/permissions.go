@@ -100,6 +100,32 @@ type PermissionTargetPatch struct {
 	Actions          []string
 }
 
+// withTokenRevocation runs write in a transaction that also revokes the
+// project tokens whose creator no longer holds their role, for writes that can
+// take an admin grant away.
+func withTokenRevocation(ctx context.Context, db *sql.DB, write func(tx *sql.Tx) error) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	if err := write(tx); err != nil {
+		return err
+	}
+
+	if err := revokeExcessProjectTokens(ctx, tx, ""); err != nil {
+		return err
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+
+	return nil
+}
+
 // PatchPermissionTarget writes only the columns in patch, so a concurrent edit
 // of other columns is not reverted by a stale snapshot. It returns the updated
 // row, or nil when the target does not exist.
@@ -109,22 +135,37 @@ func (p *PermissionStore) PatchPermissionTarget(
 	// Cached auth lookups must not outlive this write.
 	defer p.authCache.invalidate()
 
-	row, err := p.q.PatchPermissionTarget(ctx, dbsqlc.PatchPermissionTargetParams{
-		ID:               id,
-		Name:             patch.Name,
-		RepositoryFilter: patch.RepositoryFilter,
-		PathPattern:      patch.PathPattern,
-		Actions:          patch.Actions,
-	})
+	err := withTokenRevocation(ctx, p.db, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			`UPDATE permission_targets SET
+				name = COALESCE($2, name),
+				repository_filter = COALESCE($3, repository_filter),
+				path_pattern = COALESCE($4, path_pattern),
+				actions = COALESCE($5::text[], actions)
+			WHERE id = $1`,
+			id, patch.Name, patch.RepositoryFilter, patch.PathPattern, patch.Actions,
+		); err != nil {
+			return fmt.Errorf("failed to update permission target: %w", err)
+		}
 
-	return mapRow(dbsqlc.GetPermissionTargetByIDRow(row), err, "update permission target", permissionTargetFromRow)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return p.GetPermissionTargetByID(ctx, id)
 }
 
 func (p *PermissionStore) DeletePermissionTarget(ctx context.Context, id string) error {
 	// Cached auth lookups must not outlive this write.
 	defer p.authCache.invalidate()
 
-	err := p.q.DeletePermissionTarget(ctx, id)
+	err := withTokenRevocation(ctx, p.db, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `DELETE FROM permission_targets WHERE id = $1`, id)
+
+		return err //nolint:wrapcheck // wrapped below
+	})
 	if err != nil {
 		return fmt.Errorf("failed to delete permission target: %w", err)
 	}
@@ -197,6 +238,10 @@ func (p *PermissionStore) DeletePermissionAssignment(ctx context.Context, target
 	}
 
 	if err := requireAdminRemains(ctx, tx, before); err != nil {
+		return err
+	}
+
+	if err := revokeExcessProjectTokens(ctx, tx, ""); err != nil {
 		return err
 	}
 

@@ -116,8 +116,12 @@ func TestOSVMirrorRematchApk(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if left, err := s.pg.ListOSVAdvisoryIDs(ctx, "Alpine"); err != nil || !slices.Equal(left, []string{"ALPINE-CVE-2024-6119"}) {
-		t.Fatalf("ListOSVAdvisoryIDs(Alpine) = %v, %v", left, err)
+	if left, err := s.pg.ListOSVAdvisoryModified(
+		ctx,
+		"Alpine",
+	); err != nil ||
+		!slices.Equal(slices.Collect(maps.Keys(left)), []string{"ALPINE-CVE-2024-6119"}) {
+		t.Fatalf("ListOSVAdvisoryModified(Alpine) = %v, %v", left, err)
 	}
 
 	hostedID := ids["v3.20 libssl3 3.3.0-r2"]

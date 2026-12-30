@@ -226,11 +226,15 @@ Newest first. Each version starts with **What you must do**; the text below it l
 
 **What you must do**
 
+- Scan images and hosted repositories with `deb` packages again: scans now look a package up by its Debian source package, so they can report advisories that were missed before (`libssl3` has its advisories under `openssl`).
 - Page through `GET /api/v1/repositories/{name}/vuln/scans` in scripts and API clients: it returns 50 scans per page by default, not all of them (`page`, `per_page` up to 100, `total`, `has_more`).
 - Pass `include_vulnerabilities=true` to that endpoint if you read each scan's `vulnerabilities`: they are left out by default.
 - Stop expecting `vulnerabilities` from `oa vuln list --format json`. The command and the web UI already page.
 - Check the free space for temporary files if you run proxy repositories: OpenArtifact now downloads up to 32 files from upstreams at once instead of 16, and one repository can use 16 of them. Metadata has 32 places of its own.
 - Set `OPENARTIFACT_PROXY_MAX_CONCURRENT_FETCHES=16` to keep the old limit for files. Metadata then has 16 places too, and one repository can use 8 of each.
+- Reissue project tokens that stop working after the upgrade: tokens whose role is above what their creator holds today are revoked.
+- Expect an empty `line_hint` on secret findings stored before the upgrade; new ones only name the line. Scan again if you need it.
+- Before you rely on `openartifact rebuild --deep`, [sign the existing sidecars](../operations/rebuild-from-storage.md#signatures): it now skips unsigned objects that lost their metadata.
 - Expect the image gate (`GET …/gate?digest=`, `oa gate`) to fail for images it passed before, if a blocking license policy has `allowed_licenses`: every package of the SBOM must now have an allowed license. Before, one allowed license anywhere in the image was enough. See [gates for pipelines](../security/scanning.md#gates-for-pipelines).
 
 ### 0.33.0

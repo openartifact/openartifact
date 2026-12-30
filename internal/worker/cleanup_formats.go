@@ -72,6 +72,9 @@ type candidateSQL struct {
 	// expressions of the candidate columns (id text, name text, version text,
 	// package id text, comma-separated blob ids text, artifacts int).
 	id, name, version, pkg, blobs, artifacts string
+	// stamp is the text of the row's last change for rows a later push reuses
+	// (docker tags), '' for the others: only the row as selected is removed.
+	stamp string
 	// aged is the timestamp that ages a row (keep_since_days); ranked the one
 	// that orders versions (keep_last_n).
 	aged, ranked string
@@ -107,11 +110,11 @@ func (c candidateSQL) query(conds []string, since string) string {
 	}
 
 	return fmt.Sprintf(`
-		SELECT id, cname, cver, pid, blobs, artifacts FROM (
-			SELECT id, cname, cver, pid, blobs, artifacts, created_at, used_at, prot,
+		SELECT id, cname, cver, pid, blobs, artifacts, stamp FROM (
+			SELECT id, cname, cver, pid, blobs, artifacts, stamp, created_at, used_at, prot,
 			       DENSE_RANK() OVER (PARTITION BY %[1]s ORDER BY vts DESC, ver DESC) AS rk
 			FROM (
-				SELECT %[2]s AS id, %[3]s AS cname, %[4]s AS cver, %[5]s AS pid, %[6]s AS blobs, %[7]s AS artifacts,
+				SELECT %[2]s AS id, %[3]s AS cname, %[4]s AS cver, %[5]s AS pid, %[6]s AS blobs, %[7]s AS artifacts, %[19]s AS stamp,
 				       %[8]s AS created_at,
 				       %[16]s AS used_at,
 				       (%[9]s) AS prot,
@@ -133,7 +136,7 @@ func (c candidateSQL) query(conds []string, since string) string {
 		strings.Join(c.partition, ", "),
 		c.from,
 		strings.Join(conds, " AND "),
-		used, join, c.where)
+		used, join, c.where, c.stamp)
 }
 
 // downloadedSince lists which of the rows $2 of repository $1 had their version
@@ -217,7 +220,8 @@ func (t cleanupTable) sql() candidateSQL {
 		return candidateSQL{
 			id: "t.id::text", name: "CASE WHEN t.image = '' THEN r.name ELSE r.name || '/' || t.image END",
 			version: "t.name", pkg: "''::text", blobs: dockerManifestBlobSQL, artifacts: "0",
-			aged: "t.updated_at", ranked: "t.updated_at", protect: "false",
+			stamp: "t.updated_at::text",
+			aged:  "t.updated_at", ranked: "t.updated_at", protect: "false",
 			partition: []string{"t.image"}, versionExpr: "t.name",
 			from:    `FROM docker_tags t JOIN repositories r ON r.id = t.repository_id`,
 			where:   `t.repository_id = $1 AND t.deleted_at IS NULL AND NOT (` + dependentTag("t.name") + `)`,
@@ -227,7 +231,7 @@ func (t cleanupTable) sql() candidateSQL {
 
 	return candidateSQL{
 		id: "f.id::text", name: "p.name", version: "v.version", pkg: "p.id::text",
-		blobs: blobIDsSQL(t.scope), artifacts: "(f.role = 'primary')::int",
+		blobs: blobIDsSQL(t.scope), artifacts: "(f.role = 'primary')::int", stamp: "''::text",
 		aged: "f.created_at", ranked: "v.created_at",
 		protect:   t.cleanup.ProtectSQL(),
 		partition: t.cleanup.PartitionExprs(), versionExpr: t.cleanup.VersionSQL(),

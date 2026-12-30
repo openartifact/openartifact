@@ -17,7 +17,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     @close="emit('close')"
   >
     <div class="space-y-3 text-sm">
-      <p class="text-muted">{{ t('repoDelete.trashHint') }}</p>
+      <p class="text-muted">{{ repoDeleteHint(retentionDays) }}</p>
       <label for="repo-delete-confirm" class="block text-foreground">
         {{ tp('repoDelete.typeName', { name: name }) }}
       </label>
@@ -36,10 +36,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import ConfirmDialog from './ConfirmDialog.vue'
-import { confirmNameMatches } from '../lib/trash'
+import { confirmNameMatches, repoDeleteHint } from '../lib/trash'
 import { t, tp } from '../i18n'
 
-const props = defineProps<{ open: boolean; name: string; busy?: boolean }>()
+const props = defineProps<{ open: boolean; name: string; retentionDays: number | null; busy?: boolean }>()
 const emit = defineEmits<{ (e: 'close'): void; (e: 'confirm'): void }>()
 
 const typed = ref('')

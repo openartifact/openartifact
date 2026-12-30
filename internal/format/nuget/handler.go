@@ -6,6 +6,7 @@ package nuget
 
 import (
 	"archive/zip"
+	"bytes"
 	"context"
 	"encoding/xml"
 	"errors"
@@ -16,11 +17,18 @@ import (
 
 	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/pathseg"
+	"github.com/openartifact/openartifact/internal/storage"
 )
 
 const (
 	maxNuGetPackageBytes = 100 << 20
 	maxNuGetNuspecBytes  = 4 << 20
+	// maxNuspecReadBytes bounds the bytes of a package read to find and
+	// extract its nuspec: the zip directory and the compressed nuspec.
+	maxNuspecReadBytes = 8 << 20
+	// smallPackageBytes is the largest stored package fetched whole: one request
+	// to the blob store instead of one per ranged read.
+	smallPackageBytes = 1 << 20
 )
 
 type NuGetHandler struct{}
@@ -166,8 +174,13 @@ func parseNuspec(r io.Reader) (*Nuspec, error) {
 		return nil, err
 	}
 
+	return unmarshalNuspec(nuspecData)
+}
+
+// unmarshalNuspec parses the .nuspec XML.
+func unmarshalNuspec(nuspecData []byte) (*Nuspec, error) {
 	var nuspec Nuspec
-	if err := xml.Unmarshal(nuspecData, &nuspec); err != nil {
+	if err := xml.Unmarshal(nuspecData, &nuspec); err != nil { //nolint:gosec // G709: at most maxNuGetNuspecBytes, into a fixed struct
 		return nil, fmt.Errorf("failed to parse .nuspec XML: %w", err)
 	}
 
@@ -188,6 +201,77 @@ func readNuspec(r io.Reader) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to read package: %w", err)
 	}
+
+	return nuspecFrom(io.NewSectionReader(ra, 0, size), size)
+}
+
+// storedNuspec returns the raw .nuspec XML of a stored package of size bytes,
+// reading only the parts of a large archive that lead to it.
+func (h *HTTPHandler) storedNuspec(ctx context.Context, blobKey string, size int64) ([]byte, error) {
+	if size <= smallPackageBytes {
+		rc, err := h.BlobStore.Get(ctx, blobKey)
+		if err != nil {
+			return nil, fmt.Errorf("failed to get package: %w", err)
+		}
+		defer func() { _ = rc.Close() }()
+
+		data, err := base.ReadAllLimited(rc, smallPackageBytes)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read package: %w", err)
+		}
+
+		return nuspecFrom(bytes.NewReader(data), int64(len(data)))
+	}
+
+	blob := storage.NewBlobSeeker(ctx, h.BlobStore, blobKey, size)
+	defer func() { _ = blob.Close() }()
+
+	data, err := nuspecFrom(rangedOnly{blob}, size)
+	if errors.Is(err, errRangesIgnored) {
+		return h.spooledNuspec(ctx, blobKey)
+	}
+
+	return data, err
+}
+
+// errRangesIgnored stops reading in place a package whose store reads the
+// whole prefix for every ranged read.
+var errRangesIgnored = errors.New("blob store ignores ranges")
+
+// rangedOnly is a BlobSeeker that fails once a range was not honoured.
+type rangedOnly struct{ *storage.BlobSeeker }
+
+// Read implements io.Reader.
+func (r rangedOnly) Read(p []byte) (int, error) {
+	n, err := r.BlobSeeker.Read(p)
+	if r.RangesIgnored() {
+		return 0, errRangesIgnored
+	}
+
+	return n, err //nolint:wrapcheck // io.Reader returns io.EOF unwrapped
+}
+
+// spooledNuspec copies a stored package once, within the upload size limit, and
+// reads the nuspec from the copy.
+func (h *HTTPHandler) spooledNuspec(ctx context.Context, blobKey string) ([]byte, error) {
+	rc, err := h.BlobStore.Get(ctx, blobKey)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get package: %w", err)
+	}
+	defer func() { _ = rc.Close() }()
+
+	spool, err := base.SpoolLimited(rc, maxNuGetPackageBytes)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read package: %w", err)
+	}
+	defer spool.Close()
+
+	return nuspecFrom(io.NewSectionReader(spool, 0, spool.Size()), spool.Size())
+}
+
+// nuspecFrom extracts the root nuspec of the zip archive of size bytes in r.
+func nuspecFrom(r io.ReadSeeker, size int64) ([]byte, error) {
+	ra := base.RandomAccess(r, maxNuspecReadBytes)
 
 	// Open as zip
 	zr, err := zip.NewReader(ra, size)

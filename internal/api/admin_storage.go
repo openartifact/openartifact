@@ -161,6 +161,9 @@ func prepareStorageConfig(ctx context.Context, kind string, raw, existing []byte
 	}
 
 	for _, field := range storageSecretFields {
+		// The has_<field> flags of a response are not part of the config.
+		delete(cfg, "has_"+field)
+
 		v, present := cfg[field]
 		if present && v != nil {
 			s, ok := v.(string)
@@ -633,6 +636,7 @@ func storageLocation(raw []byte) (map[string]any, bool) {
 
 	for _, f := range storageSecretFields {
 		delete(cfg, f)
+		delete(cfg, "has_"+f)
 	}
 
 	delete(cfg, "username")

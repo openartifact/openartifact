@@ -55,7 +55,7 @@ func packageFilePath(rel string) (cran.Path, int, string) {
 // are the DESCRIPTION's and must match the file name; the index is derived from
 // the stored files, so there is nothing else to upload.
 func (h *HTTPHandler) handlePut(w http.ResponseWriter, r *http.Request) {
-	vars := urlparams.Vars(r)
+	vars := urlparams.Decoded(r)
 	repoName := vars["name"]
 
 	p, status, msg := packageFilePath(vars["*"])
@@ -262,7 +262,7 @@ func (h *HTTPHandler) storeFile(ctx context.Context, file *models.CRANFile, body
 // format). The file leaves its tree's PACKAGES; a package whose last file goes
 // leaves the repository.
 func (h *HTTPHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
-	vars := urlparams.Vars(r)
+	vars := urlparams.Decoded(r)
 	repoName := vars["name"]
 
 	p, status, msg := packageFilePath(vars["*"])

@@ -607,8 +607,16 @@ func (h *HTTPHandler) handlePutManifest(w http.ResponseWriter, r *http.Request) 
 			ManifestDigest: digest,
 			CreatedAt:      importmeta.CreatedAt(r.Context()),
 			UpdatedAt:      time.Now(),
+			// tagMoveAllowed only fails fast: the write itself refuses to move
+			// a tag that another push created since.
+			KeepExisting: trash.GuardRelease(r, repo, "docker", reference) != nil,
 		}
 		if err := h.db.UpsertDockerTag(r.Context(), tag); err != nil {
+			if errors.Is(err, database.ErrDuplicate) {
+				h.deleteError(w, "tag", reference, trash.ErrImmutableRelease)
+				return
+			}
+
 			h.log.Errorw("failed to upsert tag", "tag", reference, "error", err)
 			h.errorResponse(w, http.StatusInternalServerError, "UNKNOWN", "internal error")
 
@@ -1398,8 +1406,13 @@ func (h *HTTPHandler) tryMountBlob(w http.ResponseWriter, r *http.Request, repo 
 	return true
 }
 
+// isMountSource reports whether blobs of repo can be mounted elsewhere.
+func isMountSource(repo *models.Repository) bool {
+	return isHostedDocker(repo) && !repo.Blocked
+}
+
 // mountSource returns the blob digest in the `from` image when the caller may
-// read it and it is not quarantined, or nil. `from` may be another image of the
+// read it, the source is not blocked and the blob is not quarantined, or nil. `from` may be another image of the
 // target repository: that is how an image takes a blob it was not pushed.
 func (h *HTTPHandler) mountSource(r *http.Request, target *models.Repository, image, from, digest string) *models.DockerBlob {
 	if from == "" || h.authz == nil {
@@ -1414,7 +1427,7 @@ func (h *HTTPHandler) mountSource(r *http.Request, target *models.Repository, im
 	}
 
 	srcRepo, err := h.resolveRepo(ctx, srcRepoName)
-	if err != nil || !isHostedDocker(srcRepo) || (srcRepo.ID == target.ID && srcImage == image) {
+	if err != nil || !isMountSource(srcRepo) || (srcRepo.ID == target.ID && srcImage == image) {
 		return nil
 	}
 

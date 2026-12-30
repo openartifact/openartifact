@@ -37,6 +37,9 @@ type MavenArtifact struct {
 	// Replaced is set by CreateMavenArtifact to the content a snapshot
 	// overwrite took the path over from (nil for a new path).
 	Replaced *ReplacedBlob
+	// KeepExisting makes the store refuse, with database.ErrDuplicate, to
+	// replace a live file at the same path.
+	KeepExisting bool
 }
 
 // ReplacedBlob is the content of a live file an overwrite replaced: the bytes

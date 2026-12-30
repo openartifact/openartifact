@@ -12,7 +12,9 @@ import (
 	colllogs "go.opentelemetry.io/proto/otlp/collector/logs/v1"
 	colltrace "go.opentelemetry.io/proto/otlp/collector/trace/v1"
 	commonpb "go.opentelemetry.io/proto/otlp/common/v1"
+	logspb "go.opentelemetry.io/proto/otlp/logs/v1"
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
+	tracepb "go.opentelemetry.io/proto/otlp/trace/v1"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -24,6 +26,9 @@ const (
 	// relayMaxRecords caps the spans, or the log records, of one request;
 	// more is refused.
 	relayMaxRecords = 256
+	// relayMaxGroups caps the resource and scope entries of one request, taken
+	// together; more is refused.
+	relayMaxGroups = 64
 	// relayMaxAttrs caps the attributes of a resource, scope, span, event, link
 	// or log record; the excess is dropped.
 	relayMaxAttrs = 32
@@ -93,8 +98,21 @@ func sanitizeOTLP(signal string, body []byte) ([]byte, error) {
 	return out, nil
 }
 
+func tooManyGroups[R, S any](resources []R, scopes func(R) []S) bool {
+	n := len(resources)
+	for _, r := range resources {
+		n += len(scopes(r))
+	}
+
+	return n > relayMaxGroups
+}
+
 func sanitizeTraces(req *colltrace.ExportTraceServiceRequest) error {
 	spans := 0
+
+	if tooManyGroups(req.GetResourceSpans(), (*tracepb.ResourceSpans).GetScopeSpans) {
+		return fmt.Errorf("%w: more than %d resources and scopes", errOTLPInvalid, relayMaxGroups)
+	}
 
 	for _, rs := range req.GetResourceSpans() {
 		rs.Resource = sanitizeResource(rs.GetResource())
@@ -143,6 +161,10 @@ func sanitizeTraces(req *colltrace.ExportTraceServiceRequest) error {
 
 func sanitizeLogs(req *colllogs.ExportLogsServiceRequest) error {
 	records := 0
+
+	if tooManyGroups(req.GetResourceLogs(), (*logspb.ResourceLogs).GetScopeLogs) {
+		return fmt.Errorf("%w: more than %d resources and scopes", errOTLPInvalid, relayMaxGroups)
+	}
 
 	for _, rl := range req.GetResourceLogs() {
 		rl.Resource = sanitizeResource(rl.GetResource())
