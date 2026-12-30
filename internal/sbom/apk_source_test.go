@@ -42,3 +42,39 @@ func TestReadComponentsKeepsApkSourcePackage(t *testing.T) {
 		})
 	}
 }
+
+// Debian advisories name the source package too, and a deb can be versioned
+// apart from its source; Trivy splits that version into parts in CycloneDX.
+func TestReadComponentsKeepsDebSourcePackage(t *testing.T) {
+	const (
+		purl = "pkg:deb/debian/libdevmapper1.02.1@1.02.185-2?arch=amd64&distro=debian-12&epoch=2"
+		want = purl + "&upstream=lvm2%401%3A2.03.16-2"
+	)
+
+	docs := map[string]struct{ format, doc string }{
+		"trivy cyclonedx": {"cyclonedx", `{"bomFormat":"CycloneDX","specVersion":"1.6","components":[
+			{"type":"library","name":"libdevmapper1.02.1","version":"2:1.02.185-2","purl":"` + purl + `",
+			 "properties":[{"name":"aquasecurity:trivy:SrcEpoch","value":"1"},{"name":"aquasecurity:trivy:SrcName","value":"lvm2"},
+			  {"name":"aquasecurity:trivy:SrcRelease","value":"2"},{"name":"aquasecurity:trivy:SrcVersion","value":"2.03.16"}]}]}`},
+		"trivy spdx": {"spdx-json", `{"spdxVersion":"SPDX-2.3","SPDXID":"SPDXRef-DOCUMENT","packages":[
+			{"name":"libdevmapper1.02.1","SPDXID":"SPDXRef-a","versionInfo":"2:1.02.185-2",
+			 "sourceInfo":"built package from: lvm2 1:2.03.16-2",
+			 "externalRefs":[{"referenceCategory":"PACKAGE-MANAGER","referenceType":"purl","referenceLocator":"` + purl + `"}]}]}`},
+		"trivy spdx tag-value": {"spdx", "SPDXVersion: SPDX-2.3\nSPDXID: SPDXRef-DOCUMENT\n\nPackageName: libdevmapper1.02.1\n" +
+			"SPDXID: SPDXRef-a\nPackageVersion: 2:1.02.185-2\nPackageSourceInfo: <text>built package from: lvm2 1:2.03.16-2</text>\n" +
+			"ExternalRef: PACKAGE-MANAGER purl " + purl + "\n"},
+	}
+
+	for name, d := range docs {
+		t.Run(name, func(t *testing.T) {
+			comps, _, err := ReadComponents(strings.NewReader(d.doc), d.format, 10)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(comps) != 1 || comps[0].PURL != want {
+				t.Fatalf("components = %+v, want %s", comps, want)
+			}
+		})
+	}
+}

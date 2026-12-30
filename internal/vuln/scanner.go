@@ -6,6 +6,7 @@ package vuln
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -39,10 +40,43 @@ type Package struct {
 	// them separately; zero values add nothing. Only grype and trivy read them.
 	Release string
 	Epoch   int
-	// Source is the source (origin) package an apk package was built from,
-	// which Alpine advisories name; empty means Name. Distro of an apk package
-	// is "alpine-<release>".
+	// Source is the source (origin) package an apk or deb package was built
+	// from, which Alpine and Debian advisories name; empty means Name. Distro of
+	// an apk package is "alpine-<release>".
 	Source string
+	// SourceVersion is the version of Source when it is not Version, as for a
+	// deb whose source package is versioned on its own.
+	SourceVersion string
+}
+
+// sourcePackage returns the name and version distribution advisories are
+// written against: those of the source package, which its binary packages share
+// (libssl3 of openssl).
+func (p Package) sourcePackage() (string, string) {
+	return cmp.Or(p.Source, p.Name), cmp.Or(p.SourceVersion, p.Version)
+}
+
+// setSource records the source package of p. An empty name means p's own, an
+// empty version p's own; what does not differ from p is left empty, so equal
+// packages compare equal.
+func (p *Package) setSource(name, version string) {
+	if name != p.Name {
+		p.Source = name
+	}
+
+	if version != p.Version {
+		p.SourceVersion = version
+	}
+}
+
+// WithDebSource returns p with the source package of a deb's Source control
+// field: "openssl", or "lvm2 (2.03.16-2)" when it has a version of its own. An
+// empty field means the package is its own source.
+func (p Package) WithDebSource(field string) Package {
+	name, version, _ := strings.Cut(field, "(")
+	p.setSource(strings.TrimSpace(name), strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(version), ")")))
+
+	return p
 }
 
 // ScannerBackend is the interface for vulnerability scanning backends.
@@ -201,16 +235,21 @@ func (s *OSVScanner) Scan(ctx context.Context, pkg Package) ([]models.Vulnerabil
 		return nil, newScanError(s.Name(), FailureUnsupported, fmt.Errorf("%w: %q", errUnsupportedEcosystem, pkg.Ecosystem))
 	}
 
-	// Alpine publishes its advisories by release and source package.
-	if strings.EqualFold(pkg.Ecosystem, ecosystemAPK) {
+	// Alpine publishes its advisories by release and source package, Debian by
+	// source package.
+	switch strings.ToLower(pkg.Ecosystem) {
+	case ecosystemAPK:
 		if refusal := apkScanRefusal(s.Name(), pkg); refusal != nil {
 			return nil, refusal
 		}
 
 		osvEcosystem = AlpineEcosystem(pkg.Distro)
-		packageName = alpineSource(pkg)
-		pkg.Name = packageName
+		packageName, version = pkg.sourcePackage()
+	case ecosystemDeb:
+		packageName, version = pkg.sourcePackage()
 	}
+
+	pkg.Name, pkg.Version = packageName, version
 
 	if vulns, ok := s.scanMirror(ctx, osvEcosystem, pkg); ok {
 		return vulns, nil

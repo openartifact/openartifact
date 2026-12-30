@@ -62,6 +62,7 @@ type DebPackage struct {
 	Maintainer     string
 	Homepage       string
 	Filename       string
+	Source         string // the control field: "name" or "name (version)", empty when it is Name
 	InstalledSize  int64
 	CreatedAt      time.Time
 	UpdatedAt      time.Time

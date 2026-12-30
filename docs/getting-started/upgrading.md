@@ -226,6 +226,7 @@ Newest first. Each version starts with **What you must do**; the text below it l
 
 **What you must do**
 
+- Scan images and hosted repositories with `deb` packages again: scans now look a package up by its Debian source package, so they can report advisories that were missed before (`libssl3` has its advisories under `openssl`).
 - Page through `GET /api/v1/repositories/{name}/vuln/scans` in scripts and API clients: it returns 50 scans per page by default, not all of them (`page`, `per_page` up to 100, `total`, `has_more`).
 - Pass `include_vulnerabilities=true` to that endpoint if you read each scan's `vulnerabilities`: they are left out by default.
 - Stop expecting `vulnerabilities` from `oa vuln list --format json`. The command and the web UI already page.
