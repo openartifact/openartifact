@@ -72,7 +72,7 @@ func (d untaggedDB) GetNPMVersionsByPackage(context.Context, string) ([]*models.
 }
 
 func (untaggedDB) GetNPMVersion(context.Context, string, string) (*models.NPMVersion, error) {
-	return nil, nil //nolint:nilnil // the store's "no such version"
+	return nil, nil
 }
 
 func TestVersionResolver_LatestWithoutAStoredTag(t *testing.T) {
