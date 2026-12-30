@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/osv"
 )
 
 // The formats of an externally produced scan result.
@@ -32,14 +33,15 @@ const (
 	MaxExternalFindings = 50_000
 
 	maxExternalText = 2048
-	maxSARIFRuns    = 16
+	// maxMatchedVersion bounds the package version matched against advisories.
+	maxMatchedVersion = 4096
+	maxSARIFRuns      = 16
 
 	// maxExternalValues bounds the arrays, objects and elements of a scan
 	// result, and so what decoding it can allocate.
 	maxExternalValues = 4_000_000
 	// The parts of a SARIF entry read beyond its first ones are ignored.
 	maxSARIFLocations = 16
-	maxSARIFTags      = 256
 )
 
 // ErrExternalInvalid is returned for a scan result that cannot be read in the
@@ -181,12 +183,22 @@ func parseOSVScanner(data []byte) ([]models.Vulnerability, error) {
 
 	for _, res := range doc.Results {
 		for _, p := range res.Packages {
-			// Every finding of the package repeats these: bound them once.
-			name, version := clip(p.Package.Name, 512), clip(p.Package.Version, 256)
-			ecosystem, label := clip(p.Package.Ecosystem, 64), clip(name+"@"+version, 512)
+			// Every finding of the package is matched against these whole:
+			// normalize and bound what is returned once.
+			ecosystem, version := p.Package.Ecosystem, p.Package.Version
+			name := osv.NormalizeName(ecosystem, p.Package.Name)
+			label := clip(clip(p.Package.Name, 512)+"@"+clip(version, 256), 512)
+
+			// Comparing reads the version anew for every advisory; no real one
+			// is this long, and one that is goes unmatched rather than cut.
+			unmatched := len(version) > maxMatchedVersion
 
 			for _, v := range p.Vulnerabilities {
-				f := convertOSV(v, ecosystem, name, version)
+				if unmatched {
+					v.Affected = nil
+				}
+
+				f := convertNormalizedOSV(v, ecosystem, name, version)
 				f.Package = label
 				out = append(out, f)
 
@@ -223,8 +235,30 @@ type sarifRule struct {
 
 // sarifProperties are the members of a property bag that are read.
 type sarifProperties struct {
-	SecuritySeverity any                  `json:"security-severity"` //nolint:tagliatelle // the SARIF property name
-	Tags             head[sarifTag, tags] `json:"tags"`
+	SecuritySeverity any         `json:"security-severity"` //nolint:tagliatelle // the SARIF property name
+	Tags             tagSeverity `json:"tags"`
+}
+
+// tagSeverity is the first severity in a list of tags; the others are not kept.
+type tagSeverity string
+
+// UnmarshalJSON implements json.Unmarshaler.
+func (s *tagSeverity) UnmarshalJSON(data []byte) error {
+	*s = ""
+
+	return eachElement(data, func(dec *json.Decoder) (bool, error) {
+		var t sarifTag
+		if err := dec.Decode(&t); err != nil {
+			return false, fmt.Errorf("read tag: %w", err)
+		}
+
+		switch up := strings.ToUpper(string(t)); up {
+		case "CRITICAL", "HIGH", "MEDIUM", "LOW":
+			*s = tagSeverity(up)
+		}
+
+		return *s == "", nil
+	})
 }
 
 // sarifTag is a tag of a rule; a tag that is not a string reads as "".
@@ -283,18 +317,12 @@ func newRuleInfo(rule *sarifRule) ruleInfo {
 		summary: clip(firstNonEmpty(rule.ShortDescription.Text, rule.FullDescription.Text), maxExternalText),
 		helpURI: rule.HelpURI,
 		fixedIn: clip(fixedFrom(rule.Help.Text), 256),
+
+		tagSeverity: string(rule.Properties.Tags),
 	}
 
 	if score, ok := numberProp(rule.Properties.SecuritySeverity); ok && score > 0 {
 		info.score = score
-	}
-
-	for _, t := range rule.Properties.Tags {
-		switch s := strings.ToUpper(string(t)); s {
-		case "CRITICAL", "HIGH", "MEDIUM", "LOW":
-			info.tagSeverity = s
-			return info
-		}
 	}
 
 	return info

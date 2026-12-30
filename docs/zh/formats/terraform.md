@@ -79,7 +79,7 @@ export OA_TOKEN=<TOKEN>
 
 ### 发布模块
 
-模块归档是 `.zip` 或 `.tar.gz`。服务端从内容判断类型,而不是从文件名或 `Content-Type`。模块的 `*.tf` 或 `*.tf.json` 文件必须位于归档根目录,或位于单个顶层目录内。模块按名称、系统(它面向的提供商,例如 `aws`)和不带 `v` 前缀的 [semver](https://semver.org) 版本寻址。
+模块归档是 `.zip` 或 `.tar.gz`。服务端从内容判断类型,而不是从文件名或 `Content-Type`。模块的 `*.tf` 或 `*.tf.json` 文件必须位于归档根目录,或位于单个顶层目录内。在后一种情况下,下载响应指向该目录(`…//DIR`),因此 `terraform init` 安装的是它的内容;目录名可以使用字母、数字和 `. _ + @ ~ -`。模块按名称、系统(它面向的提供商,例如 `aws`)和不带 `v` 前缀的 [semver](https://semver.org) 版本寻址。
 
 ```sh
 tar -czf vpc-1.0.0.tar.gz -C ./vpc .
@@ -184,7 +184,7 @@ terraform providers lock -platform=linux_amd64 -platform=darwin_arm64   # or: to
 | 方法与路径 | 用途 |
 |---|---|
 | `GET /MODULE/SYSTEM/versions` | `{"modules": [{"versions": [{"version": "1.0.0"}]}]}`;没有版本时 `404` |
-| `GET /MODULE/SYSTEM/VERSION/download` | `204`,带 `X-Terraform-Get: <ticket URL>` |
+| `GET /MODULE/SYSTEM/VERSION/download` | `204`,带 `X-Terraform-Get: <ticket URL>`,打包在目录中的模块后面跟 `//DIR` |
 | `GET /MODULE/SYSTEM/download` | `302` 到最新稳定版本的下载路径(没有稳定版本时是最新版本) |
 | `GET /MODULE/SYSTEM/VERSION`, `GET /MODULE/SYSTEM` | 详情:`id`、`namespace`、`name`、`provider`、`version`、`published_at`、`downloads`(第二种形式返回最新版) |
 | `GET /TYPE/versions` | `{"versions": [{"version", "protocols", "platforms": [{"os", "arch"}]}]}` |

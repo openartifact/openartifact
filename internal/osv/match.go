@@ -69,9 +69,9 @@ func Affects(aff models.OSVAffected, version string) (bool, string) {
 // FixedVersion returns the lowest fixed version above version among the
 // affected entries that name the package (ecosystem and name, normalized like
 // the mirror), empty when the version is not affected or no range closes.
-func FixedVersion(affected []models.OSVAffected, ecosystem, name, version string) string {
-	nameNorm := NormalizeName(ecosystem, name)
-
+// nameNorm is the package name passed through NormalizeName, once by the caller
+// however many advisories it is matched against.
+func FixedVersion(affected []models.OSVAffected, ecosystem, nameNorm, version string) string {
 	var fixed string
 
 	for _, aff := range affected {

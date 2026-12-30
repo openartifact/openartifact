@@ -86,6 +86,10 @@ func (g *Generator) identify(ctx context.Context, repoID string, in *Input) (*pa
 			in.PURL = generatePURL(in.Format, in.Name, in.Version)
 		}
 
+		if in.Format == "rpm" {
+			in.EVR = rpmEVR(blob.Version, blob.Release, blob.Epoch)
+		}
+
 		in.SHA256 = strings.ToLower(blob.SHA256)
 
 		return &packageFile{Format: blob.Format, Filename: blob.Filename, SHA256: blob.SHA256}, nil

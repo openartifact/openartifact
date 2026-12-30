@@ -173,6 +173,11 @@ type osvVulnerability struct {
 // convertOSV converts an OSV advisory that affects the package version to a
 // finding.
 func convertOSV(osvVuln osvVulnerability, osvEcosystem, name, version string) models.Vulnerability {
+	return convertNormalizedOSV(osvVuln, osvEcosystem, osv.NormalizeName(osvEcosystem, name), version)
+}
+
+// convertNormalizedOSV is convertOSV for a name already normalized.
+func convertNormalizedOSV(osvVuln osvVulnerability, osvEcosystem, nameNorm, version string) models.Vulnerability {
 	aliases := osv.Aliases(osvVuln.ID, osvVuln.Aliases, osvVuln.Upstream)
 	vuln := models.Vulnerability{
 		ID:          osvVuln.ID,
@@ -186,7 +191,7 @@ func convertOSV(osvVuln osvVulnerability, osvEcosystem, name, version string) mo
 	vuln.Severity, vuln.CVSS = parseSeverityFromOSV(osvVuln.Severity, osvVuln.DatabaseSpecific.Severity)
 	rateMalicious(&vuln, aliases)
 
-	vuln.FixedIn = extractFixedVersionFromOSV(osvVuln.Affected, osvEcosystem, name, version)
+	vuln.FixedIn = extractFixedVersionFromOSV(osvVuln.Affected, osvEcosystem, nameNorm, version)
 
 	return vuln
 }
@@ -789,7 +794,7 @@ func extractReferencesFromOSV(refs []struct {
 
 // extractFixedVersionFromOSV returns the lowest fixed version above the queried
 // version among the entries that name the queried package.
-func extractFixedVersionFromOSV(affected []osvAffected, ecosystem, name, version string) string {
+func extractFixedVersionFromOSV(affected []osvAffected, ecosystem, nameNorm, version string) string {
 	entries := make([]models.OSVAffected, 0, len(affected))
 
 	for _, a := range affected {
@@ -801,7 +806,7 @@ func extractFixedVersionFromOSV(affected []osvAffected, ecosystem, name, version
 		})
 	}
 
-	return osv.FixedVersion(entries, ecosystem, name, version)
+	return osv.FixedVersion(entries, ecosystem, nameNorm, version)
 }
 
 var errInvalidPackage = errors.New("package name or version contains unsupported characters")

@@ -282,6 +282,8 @@
   "repoDelete.title": "リポジトリを削除",
   "repoDelete.body": "リポジトリ「{name}」を削除しようとしています。",
   "repoDelete.trashHint": "リポジトリとその内容はゴミ箱に移動され、設定された保持期間のあいだ保管されます。管理者は、完全削除されるまでゴミ箱から復元できます。",
+  "repoDelete.permanentHint": "このリポジトリにはゴミ箱がありません。リポジトリとその内容は完全に削除され、復元できません。",
+  "repoDelete.trashDaysHint_other": "リポジトリとその内容はゴミ箱に移動されます。管理者は {n} 日間復元でき、その後完全に削除されます。",
   "repoDelete.typeName": "確認のため {name} と入力してください:",
   "repos.settings.trashRetention": "ゴミ箱の保持期間(日)",
   "repos.settings.trashRetentionPlaceholder": "サーバーのデフォルト",

@@ -25,7 +25,7 @@ func cranTestFile(repo, name, version, tree, ext, title string) *models.CRANFile
 	return &models.CRANFile{
 		RepositoryID: repo, Package: name, Version: version, Path: tree + "/" + filename, Filename: filename, Tree: tree,
 		Fields: map[string]string{"Depends": "R (>= 4.0)", "License": "MIT"}, MD5: sha[:32],
-		Title: title, License: "MIT", Digest: sha, BlobKey: "blobs/" + sha[:2] + "/" + sha, SizeBytes: int64(len(filename)),
+		Title: title, License: "MIT", Digest: sha, BlobKey: sha, SizeBytes: int64(len(filename)),
 	}
 }
 

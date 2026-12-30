@@ -14,6 +14,11 @@ import (
 func allocatedPerParse(t *testing.T, format string, data []byte) int64 {
 	t.Helper()
 
+	// b.Fatal inside testing.Benchmark does not fail t.
+	if _, err := ParseExternal(format, data); err != nil {
+		t.Fatal(err)
+	}
+
 	res := testing.Benchmark(func(b *testing.B) {
 		b.Helper()
 
@@ -106,5 +111,68 @@ func TestParseOSVScannerSharesPackageName(t *testing.T) {
 
 	if got := allocatedPerParse(t, ExternalOSVScanner, data); got > int64(16*len(data)) {
 		t.Fatalf("allocated %d bytes for a %d byte document", got, len(data))
+	}
+}
+
+// TestParseOSVScannerMatchesLongNames: the fixed version is found by the whole
+// package name, while the returned label is bounded.
+func TestParseOSVScannerMatchesLongNames(t *testing.T) {
+	name := strings.Repeat("n", 600)
+	data := []byte(`{"results":[{"packages":[{"package":{"name":"` + name + `","version":"1.0.0","ecosystem":"npm"},` +
+		`"vulnerabilities":[{"id":"X","affected":[{"package":{"name":"` + name + `","ecosystem":"npm"},` +
+		`"ranges":[{"type":"SEMVER","events":[{"introduced":"0"},{"fixed":"2.0.0"}]}]}]}]}]}]}`)
+
+	vulns, err := ParseExternal(ExternalOSVScanner, data)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(vulns) != 1 || vulns[0].FixedIn != "2.0.0" || len(vulns[0].Package) != 512 {
+		t.Fatalf("findings = %+v", vulns)
+	}
+}
+
+// The severity word counts wherever it stands in the tags of a rule.
+func TestParseSARIFSeverityBehindManyTags(t *testing.T) {
+	t.Parallel()
+
+	rule := `{"id":"R","properties":{"tags":[1,` + strings.Repeat(`"other",`, 1000) + `"high","LOW"]}}`
+
+	vulns, err := ParseExternal(ExternalSARIF, sarifDoc(rule, `{"ruleId":"R","level":"note","message":{"text":"m"}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(vulns) != 1 || vulns[0].Severity != "HIGH" {
+		t.Errorf("findings = %+v, want one of severity HIGH", vulns)
+	}
+}
+
+// A version too long to compare names no fixed version, rather than one matched
+// for another version.
+func TestParseOSVScannerLongVersionHasNoFix(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ name, version, want string }{
+		{"compared", "3.0.1", "4"},
+		{"too long to compare", "3." + strings.Repeat("0.", 2100) + "1", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			doc := `{"results":[{"packages":[{"package":{"name":"g:a","version":"` + tc.version + `","ecosystem":"Maven"},` +
+				`"vulnerabilities":[{"id":"CVE-2024-1","affected":[{"package":{"name":"g:a","ecosystem":"Maven"},"ranges":[` +
+				`{"type":"ECOSYSTEM","events":[{"introduced":"0"},{"fixed":"2"}]},` +
+				`{"type":"ECOSYSTEM","events":[{"introduced":"3"},{"fixed":"4"}]}]}]}]}]}]}`
+
+			vulns, err := ParseExternal(ExternalOSVScanner, []byte(doc))
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if len(vulns) != 1 || vulns[0].FixedIn != tc.want {
+				t.Errorf("findings = %+v, want one fixed in %q", vulns, tc.want)
+			}
+		})
 	}
 }

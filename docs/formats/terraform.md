@@ -75,7 +75,7 @@ export OA_TOKEN=<TOKEN>
 
 ### Publish a module
 
-A module archive is a `.zip` or a `.tar.gz`. The server detects the type from the content, not from the file name or `Content-Type`. The module's `*.tf` or `*.tf.json` files must sit at the archive root or inside one top-level directory. The module is addressed by name, system (the provider it targets, such as `aws`) and a [semver](https://semver.org) version without a `v` prefix.
+A module archive is a `.zip` or a `.tar.gz`. The server detects the type from the content, not from the file name or `Content-Type`. The module's `*.tf` or `*.tf.json` files must sit at the archive root or inside one top-level directory. In the second case the download answer points at that directory (`…//DIR`), so `terraform init` installs its content; the directory name may use letters, digits and `. _ + @ ~ -`. The module is addressed by name, system (the provider it targets, such as `aws`) and a [semver](https://semver.org) version without a `v` prefix.
 
 ```sh
 tar -czf vpc-1.0.0.tar.gz -C ./vpc .
@@ -180,7 +180,7 @@ Paths are relative to `HOST/repos/REPO`. Responses are JSON. Errors are `{"error
 | Method and path | Purpose |
 |---|---|
 | `GET /MODULE/SYSTEM/versions` | `{"modules": [{"versions": [{"version": "1.0.0"}]}]}`; `404` without versions |
-| `GET /MODULE/SYSTEM/VERSION/download` | `204` with `X-Terraform-Get: <ticket URL>` |
+| `GET /MODULE/SYSTEM/VERSION/download` | `204` with `X-Terraform-Get: <ticket URL>`, followed by `//DIR` for a module packed in a directory |
 | `GET /MODULE/SYSTEM/download` | `302` to the download path of the newest stable version (newest version if none is stable) |
 | `GET /MODULE/SYSTEM/VERSION`, `GET /MODULE/SYSTEM` | details: `id`, `namespace`, `name`, `provider`, `version`, `published_at`, `downloads` (latest for the second form) |
 | `GET /TYPE/versions` | `{"versions": [{"version", "protocols", "platforms": [{"os", "arch"}]}]}` |

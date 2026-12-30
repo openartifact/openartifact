@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 6af4d0c56a6e7e251faf0698749533a2d286a4add184d5845f09c33a88a8d1e6 -->
+<!-- English source sha256: a9d820bfb33c453e3e1c1ca73240c3e6f011834765de617b5c36613c25f3a10b -->
 
 # 从 OpenArtifact 0.14 升级（到 0.15 及以后）
 
@@ -63,7 +63,7 @@ oa import openartifact --source-url https://oa014.example.com \
 | `--formats F,F` | 配合 `--all`：只导入这些格式的仓库，例如 `--formats maven,docker`。 |
 | `--repo SRC[:DST]` | 一个仓库，可重复，与其他来源一样。必须是托管仓库。 |
 | `--dry-run` | 统计会被复制的内容，对目标**不写入**：按仓库和格式给出列出的制品数量，以及会上传、已存在、从状态文件续传或忽略的数量和它们的字节数。来源和目标都会被读取。 |
-| `--state-file F` | 续传文件，与其他来源一样。 |
+| `--state-file F` | 续传文件，与其他来源一样：它只属于一对源服务器和目标服务器。 |
 | `--create-repos` | 把缺失的目标仓库创建为同格式的托管仓库。`oa apply` 过[配置清单](#配置)之后就不需要了。 |
 | `--properties` | 要复制的制品属性。对这个来源，默认是 `*`（制品的每个属性，包括 `deb.*` 和 `build.*`）；`none` 会关闭它。 |
 | `--deb-distribution D[,D...]` | 为每个 `.deb` 查找其放置位置所依据的 Debian 发行版（默认 `stable`），见 [Debian 放置](#debian-放置)。 |

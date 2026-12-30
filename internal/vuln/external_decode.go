@@ -53,19 +53,38 @@ func (h *head[T, L]) UnmarshalJSON(data []byte) error {
 
 type limit interface{ max() int }
 
-type (
-	locations struct{}
-	tags      struct{}
-)
+type locations struct{}
 
 func (locations) max() int { return maxSARIFLocations }
-func (tags) max() int      { return maxSARIFTags }
 
 // decodeElements appends the elements of the JSON array data to out, at most
 // n of them: past that it stops when truncate is set and fails otherwise.
 func decodeElements[T any](data []byte, out *[]T, n int, truncate bool) error {
 	*out = nil
 
+	return eachElement(data, func(dec *json.Decoder) (bool, error) {
+		if len(*out) == n {
+			if truncate {
+				return false, nil
+			}
+
+			return false, fmt.Errorf("%w: more than %d elements in an array", ErrExternalInvalid, n)
+		}
+
+		var v T
+		if err := dec.Decode(&v); err != nil {
+			return false, fmt.Errorf("read array element: %w", err)
+		}
+
+		*out = append(*out, v)
+
+		return true, nil
+	})
+}
+
+// eachElement calls next at every element of the JSON array data, which reads
+// the element, until it returns false; null is an empty array.
+func eachElement(data []byte, next func(dec *json.Decoder) (bool, error)) error {
 	if string(data) == "null" {
 		return nil
 	}
@@ -79,20 +98,9 @@ func decodeElements[T any](data []byte, out *[]T, n int, truncate bool) error {
 	}
 
 	for dec.More() {
-		if len(*out) == n {
-			if truncate {
-				return nil
-			}
-
-			return fmt.Errorf("%w: more than %d elements in an array", ErrExternalInvalid, n)
+		if more, err := next(dec); err != nil || !more {
+			return err
 		}
-
-		var v T
-		if err := dec.Decode(&v); err != nil {
-			return fmt.Errorf("read array element: %w", err)
-		}
-
-		*out = append(*out, v)
 	}
 
 	return nil

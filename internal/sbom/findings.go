@@ -118,7 +118,7 @@ func (in *Input) finding(v models.Vulnerability, scanTime time.Time) Finding {
 	case in.Quarantined:
 		f.Status = models.VEXAffected
 		f.Action = defaultAction(v, true)
-	case v.FixedIn != "" && fixedByAny(in.Format, in.Version, v.FixedIn):
+	case v.FixedIn != "" && fixedByAny(in.Format, in.installedVersion(), v.FixedIn):
 		f.Status = models.VEXFixed
 	default:
 		f.Status = models.VEXUnderInvestigation
