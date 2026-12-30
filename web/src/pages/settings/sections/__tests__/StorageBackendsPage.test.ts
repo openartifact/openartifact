@@ -110,6 +110,10 @@ describe('StorageBackendsPage', () => {
     expect(body.textContent).toContain('Edit · archive')
     const name = body.querySelector<HTMLInputElement>('input[disabled]')
     expect(name?.value).toBe('archive')
+    const nameLabel = [...body.querySelectorAll('label')].find((l) => l.getAttribute('for') === name?.id)
+    expect(nameLabel?.textContent).toContain('Name')
+    const types = [...body.querySelectorAll('[aria-labelledby="storage-backend-type"] button')]
+    expect(types.filter((b) => b.getAttribute('aria-pressed') === 'true')).toHaveLength(1)
     // The field is named by a real <label for>, not an aria-label.
     const secretLabel = [...body.querySelectorAll('label')].find((l) => l.textContent?.includes('Secret access key'))
     const secret = body.querySelector<HTMLInputElement>(`input[id="${secretLabel?.getAttribute('for')}"]`)
