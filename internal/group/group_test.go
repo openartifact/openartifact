@@ -6,6 +6,7 @@ package group
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha1"
 	"encoding/hex"
 	"io"
@@ -85,7 +86,7 @@ func newFixture(tb testing.TB, format string, members ...*models.Repository) *fi
 		h: NewHandler(log, db),
 		// The merge tests predate hosted wins and pin the union behavior;
 		// hostedwins_test.go turns it off.
-		grp:     &models.Repository{ID: "grp", Name: "all", Format: format, RepoType: "group", MergeProxyVersions: true},
+		grp:     &models.Repository{ID: rand.Text(), Name: "all", Format: format, RepoType: "group", MergeProxyVersions: true},
 		replies: map[string]map[string]memberReply{},
 		denied:  map[string]bool{},
 	}
