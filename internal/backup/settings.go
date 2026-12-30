@@ -47,54 +47,113 @@ func (e *Engine) restoreSystemSettings(ctx context.Context, r io.Reader, st *res
 	return nil
 }
 
-// dependencyTrackEndpoint is the URL of a stored global Dependency-Track
-// configuration and whether it holds an API key.
-func dependencyTrackEndpoint(value string) (string, bool) {
-	var s dtrack.Settings
-	if value != "" && json.Unmarshal([]byte(value), &s) != nil {
-		return "", true // unreadable: assume there is a key to protect
+// The AI settings the guards judge and write. Builds without AI lack the ai
+// package, which names them too.
+const (
+	settingAIEnabled  = "ai.enabled"
+	settingAIProvider = "ai.provider"
+	settingAIBaseURL  = "ai.base_url"
+)
+
+// keepAIEndpoint rewrites the archived settings so that this server's provider
+// and base URL stay in force, and switches AI off.
+func (e *Engine) keepAIEndpoint(ctx context.Context, settings map[string]string) {
+	enabled, err := e.db.GetSystemSetting(ctx, settingAIEnabled)
+
+	for _, key := range []string{settingAIProvider, settingAIBaseURL} {
+		stored, storedErr := e.db.GetSystemSetting(ctx, key)
+		if err == nil && enabled == "" && storedErr == nil && stored != "" {
+			// A stored field only counts once ai.enabled is saved, which happens
+			// below: emptying it keeps the environment's endpoint in force.
+			settings[key] = ""
+		} else {
+			delete(settings, key)
+		}
 	}
 
-	return strings.TrimRight(s.BaseURL, "/"), s.APIKey != ""
+	settings[settingAIEnabled] = "false"
 }
 
-func (e *Engine) storedDependencyTrack(ctx context.Context) (string, bool) {
+// storedDependencyTrack is this server's global Dependency-Track configuration,
+// its API key still sealed.
+func (e *Engine) storedDependencyTrack(ctx context.Context) (dtrack.Settings, error) {
+	var s dtrack.Settings
+
 	value, err := e.db.GetSystemSetting(ctx, dtrack.SettingGlobal)
 	if err != nil {
-		e.log.Warnw("failed to read the Dependency-Track settings", "error", err)
-		return "", true
+		return s, fmt.Errorf("read the Dependency-Track settings: %w", err)
 	}
 
-	return dependencyTrackEndpoint(value)
+	if value != "" {
+		if err := json.Unmarshal([]byte(value), &s); err != nil {
+			return s, fmt.Errorf("decode the Dependency-Track settings: %w", err)
+		}
+	}
+
+	return s, nil
 }
 
-// guardDependencyTrackEndpoint keeps this server's Dependency-Track
-// configuration when the archived one names another endpoint than the one its
-// API key is for.
+func sameDependencyTrackEndpoint(a, b string) bool {
+	return strings.TrimRight(a, "/") == strings.TrimRight(b, "/")
+}
+
+// guardDependencyTrackEndpoint keeps this server's Dependency-Track API key
+// with the archived configuration when both name the same endpoint, and keeps
+// this server's whole configuration otherwise.
 func (e *Engine) guardDependencyTrackEndpoint(ctx context.Context, settings map[string]string) {
 	archived, ok := settings[dtrack.SettingGlobal]
 	if !ok {
 		return
 	}
 
-	current, hasKey := e.storedDependencyTrack(ctx)
-	if next, _ := dependencyTrackEndpoint(archived); hasKey && next != current {
+	stored, err := e.storedDependencyTrack(ctx)
+	if err != nil {
+		delete(settings, dtrack.SettingGlobal)
+		e.log.Warnw("keeping this server's Dependency-Track settings", "error", err)
+
+		return
+	}
+
+	if stored.APIKey == "" {
+		return
+	}
+
+	var next dtrack.Settings
+	if archived != "" {
+		err = json.Unmarshal([]byte(archived), &next)
+	}
+
+	if err != nil || !sameDependencyTrackEndpoint(next.BaseURL, stored.BaseURL) {
 		delete(settings, dtrack.SettingGlobal)
 		e.log.Warnw("the archived Dependency-Track settings name another endpoint than the one the stored API key is for; " +
 			"keeping this server's settings")
+
+		return
 	}
+
+	// Written from what was compared, with the key this server holds.
+	next.APIKey = stored.APIKey
+	merged, _ := json.Marshal(next) //nolint:errchkjson,gosec // plain struct; APIKey is the sealed value
+	settings[dtrack.SettingGlobal] = string(merged)
 }
 
 // guardDependencyTrackOverride stops a repository override from sending the
 // global API key, which it inherits, to an endpoint of its own.
 func (e *Engine) guardDependencyTrackOverride(ctx context.Context, row map[string]json.RawMessage) {
-	var baseURL string
-	if json.Unmarshal(row["base_url"], &baseURL) != nil || baseURL == "" {
+	raw, ok := row["base_url"]
+	if !ok {
 		return
 	}
 
-	current, hasKey := e.storedDependencyTrack(ctx)
-	if !hasKey || strings.TrimRight(baseURL, "/") == current {
+	var baseURL string
+
+	decodeErr := json.Unmarshal(raw, &baseURL)
+	if decodeErr == nil && baseURL == "" {
+		return
+	}
+
+	stored, err := e.storedDependencyTrack(ctx)
+	if err == nil && (stored.APIKey == "" || (decodeErr == nil && sameDependencyTrackEndpoint(baseURL, stored.BaseURL))) {
 		return
 	}
 

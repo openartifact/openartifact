@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 671cfa3518c6fd7ee8e47ccb082868655ef62e2c5dc640ecfa1504267a4cdf39 -->
+<!-- English source sha256: 7ff1b6c5c48227f6cef23ee6b992c18e41eb052f0f14a5f8c4cd0abbcef1eac9 -->
 
 # 备份与恢复
 
@@ -141,8 +141,7 @@ UI 的恢复对话框做同样的事,并要求输入一句确认短语。清单�
   提供。旧版本制作的归档不含已签名的清单:其中的捆绑包恢复为未签名,并带一条警告。
 - 带 API 密钥的 **Dependency-Track** 设置(全局或按仓库)恢复后是停用的。输入密钥并启用它们。
 - **本服务器已持有的凭据**(存储或环境变量中的 AI 密钥、全局 Dependency-Track 密钥)绝不会与归档中的另一个
-  端点配对。如果 AI 端点不同,服务器保留自己的提供方和 base URL,AI 保持停用。不同的全局
-  Dependency-Track 配置不会恢复;带自己 URL 的仓库覆盖配置恢复后是停用的,且不带该 URL。每种情况都会记录
+  端点配对。如果 AI 端点不同,服务器保留自己的提供方和 base URL,AI 保持停用。Dependency-Track URL 相同时,归档的设置连同已存储的密钥一起生效。URL 不同的全局配置不会恢复;带自己 URL 的仓库覆盖配置恢复后是停用的,且不带该 URL。每种情况都会记录
   一条警告。
 - **VEX 订阅源**在下一次同步时从头重新读取。
 - **更新的版本写入的未知条目**会被忽略。
