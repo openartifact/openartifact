@@ -575,3 +575,30 @@ func TestPresignedGetCountsOnce(t *testing.T) {
 		t.Fatalf("unreadable GET = %d, counted %d, want 500 and 2", w.Code, db.downloads[obj.ID])
 	}
 }
+
+// A batch checks the quarantine of all its objects in one query.
+func TestBatchChecksQuarantineOnce(t *testing.T) {
+	h, db, _, _ := newTestHandler(t)
+
+	for _, content := range []string{"one", "two", "three"} {
+		store(t, h, content)
+	}
+
+	db.Keys["/"+gitlfs.ObjectPath(oidOf("two"))] = true
+	db.Lookups = 0
+
+	_, resp := batch(t, h, `{"operation":"download","objects":[`+pointer("one")+`,`+pointer("two")+`,`+pointer("three")+`]}`)
+	if len(resp.Objects) != 3 {
+		t.Fatalf("objects = %+v, want 3", resp.Objects)
+	}
+
+	for i, held := range []bool{false, true, false} {
+		if got := resp.Objects[i].Error != nil; got != held {
+			t.Errorf("object %d refused = %v, want %v", i, got, held)
+		}
+	}
+
+	if db.Lookups != 1 {
+		t.Errorf("quarantine lookups = %d, want 1", db.Lookups)
+	}
+}
