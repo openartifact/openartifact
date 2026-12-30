@@ -100,25 +100,42 @@ func TestUntrustedSignatureDoesNotHideATrustedOne(t *testing.T) {
 	}
 }
 
+// keylessTrust trusts the identities under the CA.
+func keylessTrust(ca *testCA, sans ...string) TrustConfig {
+	f := &Fulcio{Roots: []string{ca.pem}}
+	for _, san := range sans {
+		f.Identities = append(f.Identities, Identity{Issuer: testIssuer, Subject: san})
+	}
+
+	return TrustConfig{Fulcio: f}
+}
+
+// wantSigner fails unless the one indexed row is verified as signed by san.
+func wantSigner(t *testing.T, db *fakeDB, san string) {
+	t.Helper()
+
+	if row := onlyRow(t, db); !row.Verified || row.SignerIdentity != san {
+		t.Fatalf("verified = %v, signer = %q (%s), want %q", row.Verified, row.SignerIdentity, row.VerifyError, san)
+	}
+}
+
+const otherSAN = "https://example.com/other"
+
 func TestKeylessResignIsJudgedAtItsOwnTime(t *testing.T) {
 	ca := newTestCA(t)
 	start := time.Now()
 	later := start.Add(2 * time.Hour)
 
-	keyless := func(at time.Time) layerSpec {
-		key, certPEM := ca.issueKey(t, testSAN, testIssuer, at.Add(-time.Minute))
+	keyless := func(san string, at time.Time) layerSpec {
+		key, certPEM := ca.issueKey(t, san, testIssuer, at.Add(-time.Minute))
 		return sigLayer(t, key, map[string]string{annotationCertificate: certPEM, annotationChain: ca.pem})
 	}
-	first, second := keyless(start), keyless(later)
+	first, second := keyless(testSAN, start), keyless(otherSAN, later)
 
 	for _, legacy := range []bool{false, true} {
 		db := newFakeDB()
 		s := newService(t, db)
-		setTrust(
-			t,
-			s,
-			TrustConfig{Fulcio: &Fulcio{Roots: []string{ca.pem}, Identities: []Identity{{Issuer: testIssuer, Subject: testSAN}}}},
-		)
+		setTrust(t, s, keylessTrust(ca, testSAN, otherSAN))
 
 		s.now = func() time.Time { return start }
 		pushSig(t, s, db, first)
@@ -133,26 +150,19 @@ func TestKeylessResignIsJudgedAtItsOwnTime(t *testing.T) {
 		s.now = func() time.Time { return later }
 		pushSig(t, s, db, second)
 
-		if row := onlyRow(t, db); !row.Verified {
-			t.Fatalf("legacy=%v: re-signed image not verified: %s", legacy, row.VerifyError)
-		}
-
+		wantSigner(t, db, otherSAN)
 		pushSig(t, s, db, first, second)
 
 		s.now = func() time.Time { return later.Add(2 * time.Hour) }
+		setTrust(t, s, keylessTrust(ca, otherSAN))
 		reverify(t, s)
-
-		if row := onlyRow(t, db); !row.Verified {
-			t.Fatalf("legacy=%v: reverification failed: %s", legacy, row.VerifyError)
-		}
+		wantSigner(t, db, otherSAN)
 	}
 }
 
 // A row without recorded signature times keeps those of the signatures it holds
 // when a new signature moves it to another manifest.
 func TestLegacySignatureTimesSurviveAReplacement(t *testing.T) {
-	const otherSAN = "https://example.com/other"
-
 	ca := newTestCA(t)
 	start := time.Now()
 	later := start.Add(2 * time.Hour)
@@ -162,18 +172,10 @@ func TestLegacySignatureTimesSurviveAReplacement(t *testing.T) {
 		return sigLayer(t, key, map[string]string{annotationCertificate: certPEM, annotationChain: ca.pem})
 	}
 	first, second := keyless(testSAN, start), keyless(otherSAN, later)
-	trust := func(sans ...string) TrustConfig {
-		f := &Fulcio{Roots: []string{ca.pem}}
-		for _, san := range sans {
-			f.Identities = append(f.Identities, Identity{Issuer: testIssuer, Subject: san})
-		}
-
-		return TrustConfig{Fulcio: f}
-	}
 
 	db := newFakeDB()
 	s := newService(t, db)
-	setTrust(t, s, trust(testSAN, otherSAN))
+	setTrust(t, s, keylessTrust(ca, testSAN, otherSAN))
 
 	s.now = func() time.Time { return start }
 	pushSig(t, s, db, first)
@@ -185,10 +187,65 @@ func TestLegacySignatureTimesSurviveAReplacement(t *testing.T) {
 	s.now = func() time.Time { return later }
 	pushSig(t, s, db, second)
 
-	setTrust(t, s, trust(testSAN))
+	wantSigner(t, db, otherSAN)
+	setTrust(t, s, keylessTrust(ca, testSAN))
 	pushSig(t, s, db, first)
 
-	if row := onlyRow(t, db); !row.Verified {
-		t.Fatalf("earlier signature not verified: %s", row.VerifyError)
+	wantSigner(t, db, testSAN)
+}
+
+// A signature that a replaced manifest carries still counts when the trust in
+// the one that replaced it is removed.
+func TestEarlierTrustedCarrierStillCounts(t *testing.T) {
+	signerA, keyA := newSigner(t)
+	signerB, keyB := newSigner(t)
+	db := newFakeDB()
+	s := newService(t, db)
+	setTrust(t, s, TrustConfig{Keys: []string{pemPublic(t, signerA), pemPublic(t, signerB)}})
+
+	pushSig(t, s, db, sigLayer(t, keyA, nil))
+	first := onlyRow(t, db).SignerIdentity
+	pushSig(t, s, db, sigLayer(t, keyB, nil))
+
+	if onlyRow(t, db).SignerIdentity == first {
+		t.Fatal("the replacement signature did not verify")
+	}
+
+	setTrust(t, s, TrustConfig{Keys: []string{pemPublic(t, signerA)}})
+	reverify(t, s)
+	wantSigner(t, db, first)
+
+	setTrust(t, s, TrustConfig{})
+	reverify(t, s)
+
+	if onlyRow(t, db).Verified {
+		t.Fatal("still verified without trust")
+	}
+}
+
+// Reverification of a replaced manifest judges each indexed layer by what it
+// holds, whatever other layers the manifest has.
+func TestReverifyReplacedManifestWithMixedLayers(t *testing.T) {
+	signer, key := newSigner(t)
+	db := newFakeDB()
+	s := newService(t, db)
+	setTrust(t, s, TrustConfig{Keys: []string{pemPublic(t, signer)}})
+
+	envelope := dsseLayer(provenanceEnvelope(t, signer, testSubject), nil)
+	if err := ingestAtt(t, s, db, envelope, sigLayer(t, key, nil)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := ingestAtt(t, s, db, dsseLayer([]byte("{}"), nil)); err != nil {
+		t.Fatal(err)
+	}
+
+	setTrust(t, s, TrustConfig{})
+	reverify(t, s)
+
+	for _, row := range db.sorted() {
+		if row.Verified {
+			t.Fatalf("%s still verified without trust", row.AttestationDigest)
+		}
 	}
 }
