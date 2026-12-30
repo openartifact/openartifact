@@ -653,13 +653,18 @@ func (p *VulnStore) RenewVulnScanAttempt(ctx context.Context, repoID, id, attemp
 // request committed meanwhile is seen.
 func (p *VulnStore) DeleteVulnScanResultForAttempt(ctx context.Context, repoID, id, attemptID string) error {
 	_, err := p.db.ExecContext(ctx, `
-		WITH target AS (
-			SELECT sj.id, sj.rescan_requested
-			FROM scan_jobs sj
+		WITH held AS MATERIALIZED (
+			-- The artifact is locked before its scan, as the writers of scans do.
+			SELECT sj.id
+			FROM artifact_refs ref
+			JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id AND sj.scan_type = 'vuln'
 			JOIN vuln_results vr ON vr.scan_job_id = sj.id
-			JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
-			WHERE vr.id = $1 AND sj.scan_type = 'vuln' AND ref.repository_id = $2
-			  AND sj.scan_attempt_id = $3::uuid
+			WHERE vr.id = $1 AND ref.repository_id = $2
+			FOR NO KEY UPDATE OF ref
+		), target AS (
+			SELECT sj.id, sj.rescan_requested
+			FROM held JOIN scan_jobs sj ON sj.id = held.id
+			WHERE sj.scan_attempt_id = $3::uuid
 			FOR UPDATE OF sj
 		), kept AS (
 			UPDATE scan_jobs sj SET status = 'pending', error_message = NULL, completed_at = NULL,

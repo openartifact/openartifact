@@ -350,7 +350,8 @@ func (s *Set) CanHide() bool {
 }
 
 // CanHidePackage reports whether the Set can hide some version of pkg: a block
-// rule names it, or, in allowlist mode, no allow rule covers all its versions.
+// rule names it, or, in allowlist mode, no allow rule covers all its versions
+// (no version pattern, or one of stars only).
 func (s *Set) CanHidePackage(pkg string) bool {
 	if !s.Active() {
 		return false
@@ -370,7 +371,7 @@ func (s *Set) CanHidePackage(pkg string) bool {
 		case ActionBlock:
 			return true
 		case ActionAllow:
-			allAllowed = allAllowed || c.version == nil
+			allAllowed = allAllowed || strings.Trim(c.rule.Version, "*") == ""
 		}
 	}
 
