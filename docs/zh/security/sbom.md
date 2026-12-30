@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 06704a677bf79db1a626f50f573fb4f596c57d9e9bd2af2d5ad8b6f441f9dbfb -->
+<!-- English source sha256: d2ff03c2af156d8770b4b2056c0e74f4bb81fff4d65e4b2858b6bc1e1f258a94 -->
 
 # SBOM 与 VEX
 
@@ -31,7 +31,7 @@ oa sbom download REPO <ID> sbom.json
 | 端点 | |
 |---|---|
 | `POST …/sbom/generate` | `artifact_id`、`format`,可选的 `spec_version`;返回 201 |
-| `GET …/sbom`、`GET …/sbom/{id}` | 列出 / 报告(格式、规范版本、内容类型、组件数、时间戳) |
+| `GET …/sbom`、`GET …/sbom/{id}` | 列出 / 报告(格式、规范版本、内容类型、组件数、时间戳);在列表中,`artifact_id` 只保留一个制品的报告,多个制品可重复该参数,最多 100 个 |
 | `GET …/sbom/{id}/download` | 该文档,以附件 `sbom.cdx.json`、`sbom.spdx.json`、`sbom.spdx3.json` 或 `sbom.spdx` 提供;带 `?attest=true` 或 `?attest=bundle` 时改为提供它的[已签名证明](#已签名的-sbom-与-vex-证明) |
 | `DELETE …/sbom/{id}` | 删除 |
 

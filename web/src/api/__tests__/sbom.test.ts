@@ -30,6 +30,16 @@ describe('sbom api', () => {
     expect(await listSboms('my repo')).toEqual([])
   })
 
+  it('asks only for the reports of the given artifacts, 50 per request', async () => {
+    stub({ reports: [{ id: 's1' }] })
+    expect(await listSboms('r', Array.from({ length: 51 }, (_, i) => `f${i}`))).toHaveLength(2)
+    const asked = spy.mock.calls.map(([url]) => new URL(String(url), 'http://localhost').searchParams.getAll('artifact_id').length)
+    expect(asked).toEqual([50, 1])
+    spy.mockClear()
+    expect(await listSboms('r', [])).toEqual([])
+    expect(spy).not.toHaveBeenCalled()
+  })
+
   it('downloads one document by encoded id', async () => {
     stub({ components: [{ name: 'a' }] })
     expect(await getSbomDocument('my repo', 's/1')).toEqual({ components: [{ name: 'a' }] })
