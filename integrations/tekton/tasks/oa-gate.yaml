@@ -87,9 +87,14 @@ spec:
         [ -z "$CA_FILE" ] || export SSL_CERT_FILE="$CA_FILE"
         OA_TOKEN="$(cat /oa-auth/docker/token)"
         export OA_SERVER="$SERVER" OA_TOKEN
-        digests=("$@")
+        digests=("$@") snapshot_ok=true
         if [ -n "$SNAPSHOT" ]; then
-          while IFS= read -r d; do digests+=("$d"); done < <(jq -r '.components[].containerImage | split("@")[1]' <<<"$SNAPSHOT")
+          if refs="$(jq -r '.components[] | (.containerImage // "" | split("@")[1]) // error("component \(.name) has no image digest")' <<<"$SNAPSHOT")"; then
+            while IFS= read -r d; do [ -z "$d" ] || digests+=("$d"); done <<<"$refs"
+          else
+            echo "SNAPSHOT cannot be read; not every component was checked" >&2
+            snapshot_ok=false
+          fi
         fi
         ok=0 bad=0 docs='[]'
         for d in "${digests[@]}"; do
@@ -98,7 +103,7 @@ spec:
         done
         result=SUCCESS
         [ "$bad" -eq 0 ] || result=FAILURE
-        [ "${#digests[@]}" -gt 0 ] || result=ERROR
+        [ "${#digests[@]}" -gt 0 ] && "$snapshot_ok" || result=ERROR
         jq -cn --arg r "$result" --argjson s "$ok" --argjson f "$bad" --argjson t "$(date +%s)" \
           '{result: $r, timestamp: ($t | tostring), successes: $s, failures: $f, warnings: 0}' > "$(results.TEST_OUTPUT.path)"
         printf %s "$result" > "$(results.GATE_RESULT.path)"

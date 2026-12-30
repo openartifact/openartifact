@@ -59,6 +59,10 @@ type PackageWrite struct {
 	// Exclusive makes the write fail with ErrDuplicate when the live version
 	// already has a live file (a format whose upload is one file per version).
 	Exclusive bool
+	// KeepExisting makes upsertPackageFile fail with ErrDuplicate instead of
+	// repointing a live file already at the path (a released file). The
+	// decision is the insert itself, so concurrent writers cannot both win.
+	KeepExisting bool
 	// CreatedAt overrides the creation time of the rows (restores and imports).
 	CreatedAt time.Time
 	Files     []FileWrite
@@ -360,6 +364,10 @@ func (p *core) deleteFiles(ctx context.Context, repoID string, ids []string) (in
 
 	q := p.q.WithTx(tx)
 
+	if err := lockForFileDelete(ctx, q, ids); err != nil {
+		return 0, err
+	}
+
 	rows, err := q.DeletePackageFilesByID(ctx, dbsqlc.DeletePackageFilesByIDParams{RepositoryID: repoID, Ids: ids})
 	if err != nil {
 		return 0, fmt.Errorf("delete package files: %w", err)
@@ -390,6 +398,22 @@ func versionIDsOf(rows []dbsqlc.DeletePackageFilesByIDRow) []string {
 	}
 
 	return ids
+}
+
+// lockForFileDelete locks the packages and then the versions of the given files,
+// the order writePackageTx takes them in. A delete calls it before it touches
+// the files: with a file row locked first it could deadlock with an upload to
+// the same path, which holds the package and waits for the file.
+func lockForFileDelete(ctx context.Context, q *dbsqlc.Queries, fileIDs []string) error {
+	if err := q.LockPackagesOfFiles(ctx, fileIDs); err != nil {
+		return fmt.Errorf("lock packages of files: %w", err)
+	}
+
+	if err := q.LockVersionsOfFiles(ctx, fileIDs); err != nil {
+		return fmt.Errorf("lock versions of files: %w", err)
+	}
+
+	return nil
 }
 
 // lockForPrune locks the packages of the given versions and then the versions

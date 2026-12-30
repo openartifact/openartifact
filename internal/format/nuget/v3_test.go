@@ -782,3 +782,38 @@ func TestAutocompleteListsPackagesOnce(t *testing.T) {
 		t.Errorf("autocomplete = %+v", doc)
 	}
 }
+
+func TestAutocompleteParameters(t *testing.T) {
+	h := newHandlerOnly(t)
+
+	for _, p := range [][2]string{
+		{"contoso.a", "1.10.0"}, {"contoso.a", "1.9.0"}, {"contoso.a", "2.0.0-beta"}, {"contoso.b", "1.0.0"}, {"contoso.c", "1.0.0"},
+	} {
+		mustPush(t, h, p[0], p[1])
+	}
+
+	tests := []struct {
+		name, query string
+		want        []string
+	}{
+		{"versions of a package", "id=contoso.a", []string{"1.9.0", "1.10.0"}},
+		{"with prereleases", "id=contoso.a&prerelease=true", []string{"1.9.0", "1.10.0", "2.0.0-beta"}},
+		{"unknown package", "id=Nope", []string{}},
+		{"take", "q=contoso&take=1", []string{"contoso.a"}},
+		{"skip", "q=contoso&skip=1", []string{"contoso.b", "contoso.c"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var body struct {
+				Data []string `json:"data"`
+			}
+
+			decode(t, get(h, "http://localhost/repos/myrepo/v3/autocomplete?"+tt.query), &body)
+
+			if body.Data == nil || !slices.Equal(body.Data, tt.want) {
+				t.Errorf("data = %v, want %v", body.Data, tt.want)
+			}
+		})
+	}
+}

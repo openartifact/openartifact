@@ -1987,6 +1987,7 @@ const upsertDockerTag = `-- name: UpsertDockerTag :one
 INSERT INTO docker_tags (repository_id, image, name, manifest_digest, created_at)
 VALUES ($1, $2, $3, $4, COALESCE($5::timestamptz, NOW()))
 ON CONFLICT (repository_id, image, name) WHERE deleted_at IS NULL DO UPDATE SET manifest_digest = EXCLUDED.manifest_digest, updated_at = now()
+    WHERE NOT $6::boolean OR docker_tags.manifest_digest = EXCLUDED.manifest_digest
 RETURNING id, created_at, updated_at
 `
 
@@ -1996,6 +1997,7 @@ type UpsertDockerTagParams struct {
 	Name           string     `db:"name" json:"name"`
 	ManifestDigest string     `db:"manifest_digest" json:"manifest_digest"`
 	CreatedAt      *time.Time `db:"created_at" json:"created_at"`
+	KeepExisting   bool       `db:"keep_existing" json:"keep_existing"`
 }
 
 type UpsertDockerTagRow struct {
@@ -2011,6 +2013,7 @@ func (q *Queries) UpsertDockerTag(ctx context.Context, arg UpsertDockerTagParams
 		arg.Name,
 		arg.ManifestDigest,
 		arg.CreatedAt,
+		arg.KeepExisting,
 	)
 	var i UpsertDockerTagRow
 	err := row.Scan(&i.ID, &i.CreatedAt, &i.UpdatedAt)

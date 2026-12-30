@@ -607,8 +607,16 @@ func (h *HTTPHandler) handlePutManifest(w http.ResponseWriter, r *http.Request) 
 			ManifestDigest: digest,
 			CreatedAt:      importmeta.CreatedAt(r.Context()),
 			UpdatedAt:      time.Now(),
+			// tagMoveAllowed only fails fast: the write itself refuses to move
+			// a tag that another push created since.
+			KeepExisting: trash.GuardRelease(r, repo, "docker", reference) != nil,
 		}
 		if err := h.db.UpsertDockerTag(r.Context(), tag); err != nil {
+			if errors.Is(err, database.ErrDuplicate) {
+				h.deleteError(w, "tag", reference, trash.ErrImmutableRelease)
+				return
+			}
+
 			h.log.Errorw("failed to upsert tag", "tag", reference, "error", err)
 			h.errorResponse(w, http.StatusInternalServerError, "UNKNOWN", "internal error")
 

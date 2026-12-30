@@ -174,6 +174,14 @@ func scanSecretResult(row rowScanner) (*models.SecretScanResult, error) {
 		}
 	}
 
+	// A stored hint of another form may quote the scanned text (written by an
+	// earlier release, possibly still running during an upgrade).
+	for i := range result.Findings {
+		if !models.IsSecretLineHint(result.Findings[i].LineHint) {
+			result.Findings[i].LineHint = ""
+		}
+	}
+
 	return result, nil
 }
 

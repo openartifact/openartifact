@@ -527,6 +527,47 @@ describe('ArtifactPage', () => {
     wrapper.unmount()
   })
 
+  it('can finish a delete after one of its requests failed', async () => {
+    serve({ write: true, delete: true, manage: true, admin: true })
+    const answer = fetchSpy.getMockImplementation()!
+    const gone = new Set<string>()
+    let failing = true
+    fetchSpy.mockImplementation(async (input, init) => {
+      const url = String(input)
+      if (init?.method === 'DELETE') {
+        const id = url.split('/').at(-1)!
+        if (gone.has(id)) return json({ error: 'not found' }, 404)
+        if (failing && id === 'f-new-arm64') return json({ error: 'boom' }, 500)
+        gone.add(id)
+        return new Response(null, { status: 204 })
+      }
+      if (url.startsWith('/api/v1/repositories/web/packages?')) {
+        const packages = PACKAGES.filter((p) => !gone.has(p.id))
+        return json({ packages, total: packages.length })
+      }
+      return answer(input, init)
+    })
+    const { wrapper } = await mountAt('/repos/web/packages/@acme/widget', true)
+    const removeVersion = async (): Promise<string[]> => {
+      const before = sent().length
+      await wrapper.get('[data-testid=artifact-menu]').trigger('click')
+      await flushPromises()
+      document.body.querySelector<HTMLElement>('[data-testid=action-delete]')!.click()
+      await flushPromises()
+      ;[...document.body.querySelectorAll('button')].filter((b) => b.textContent?.trim() === 'Delete version').pop()!.click()
+      await flushPromises()
+      return sent().slice(before)
+    }
+    const first = await removeVersion()
+    expect(first.filter((c) => c.startsWith('DELETE'))).toHaveLength(2)
+    // The list is read again, so the retry knows what is left.
+    expect(first.some((c) => c.startsWith('GET /api/v1/repositories/web/packages?'))).toBe(true)
+    failing = false
+    const second = await removeVersion()
+    expect(second.filter((c) => c.startsWith('DELETE'))).toEqual(['DELETE /api/v1/repositories/web/packages/f-new-arm64'])
+    wrapper.unmount()
+  })
+
   it('lets a writer edit properties in a drawer and saves only the change', async () => {
     serve({ write: true, delete: false, manage: false, admin: false })
     const { wrapper } = await mountAt('/repos/web/packages/@acme/widget')

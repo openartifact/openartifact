@@ -100,8 +100,9 @@ import {
 } from '../../api/repositories'
 import { showsFederation } from '../../lib/federation'
 import { INPUT_CLASS } from '../../lib/formClasses'
+import { keepEdits } from '../../lib/formMerge'
 import { formatBytes } from '../../lib/quota'
-import { buildUpdateBody, formValid, repoFormFrom } from '../../lib/repoForm'
+import { buildUpdateBody, formValid, repoFormFrom, type RepoForm } from '../../lib/repoForm'
 import { useSessionStore } from '../../stores/session'
 import { useToastStore } from '../../stores/toast'
 import { t, tp } from '../../i18n'
@@ -140,15 +141,18 @@ const saveError = ref('')
 // is dropped instead of overwriting it.
 let membersGeneration = 0
 
-function reset(repo: Repository): void {
+// The same repository comes in again when another section of the page saved it (cleanup, quota, federation):
+// what the user is typing here stays.
+function reset(repo: Repository, previous: Repository): void {
   // A response without member_repos keeps the list already known.
   if (repo.repo_type === 'group' && repo.member_repos) {
     membersGeneration++
     knownMembers.value = [...repo.member_repos]
     membersState.value = 'ready'
   }
-  form.value = repoFormFrom({ ...repo, member_repos: knownMembers.value ?? undefined })
-  initial.value = JSON.stringify(form.value)
+  const next = repoFormFrom({ ...repo, member_repos: knownMembers.value ?? undefined })
+  form.value = repo.id === previous.id ? keepEdits(form.value, JSON.parse(initial.value) as RepoForm, next) : next
+  initial.value = JSON.stringify(next)
 }
 watch(() => props.repo, reset)
 
@@ -208,6 +212,7 @@ async function save(): Promise<void> {
   if (saving.value || !dirty.value || !valid.value) return
   saving.value = true
   saveError.value = ''
+  const sent = JSON.stringify(form.value)
   try {
     // The members go first: the deploy target sent with the settings must be one of them.
     const before = knownMembers.value
@@ -227,6 +232,8 @@ async function save(): Promise<void> {
       }
     }
     toasts.success(t('rl.settings.saved'))
+    // Only what was typed while the request ran is still an edit.
+    initial.value = sent
     emit('saved', updated)
   } catch (err) {
     saveError.value = err instanceof Error ? err.message : t('repos.settings.saveFailed')

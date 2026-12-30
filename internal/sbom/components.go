@@ -156,11 +156,15 @@ func cdxEntry(raw json.RawMessage) (Component, bool, error) {
 
 	c := Component{Name: e.Name, Version: e.Version, PURL: e.PURL, CPE: e.CPE}
 
+	src := map[string]string{}
+
 	for _, p := range e.Properties {
-		if p.Name == "aquasecurity:trivy:SrcName" {
-			c.addAPKSource(p.Value)
+		if key, ok := strings.CutPrefix(p.Name, "aquasecurity:trivy:Src"); ok {
+			src[key] = p.Value
 		}
 	}
+
+	c.addSource(src["Name"], trivySourceVersion(src["Epoch"], src["Version"], src["Release"]))
 
 	for _, l := range e.Licenses {
 		switch {
@@ -205,34 +209,59 @@ func spdxEntry(raw json.RawMessage) (Component, bool, error) {
 		}
 	}
 
-	c.addAPKSource(trivySourceInfo(e.SourceInfo))
+	c.addSource(trivySourceInfo(e.SourceInfo))
 	c.Licenses = spdxLicenses(e.LicenseConcluded, e.LicenseDeclared)
 
 	return c, true, nil
 }
 
 // trivySourceInfo returns the source package of Trivy's SPDX statement "built
-// package from: <name> <version>", "" for any other text.
-func trivySourceInfo(info string) string {
-	info = strings.TrimPrefix(info, "<text>")
+// package from: <name> <version>" and its version, "" for any other text.
+func trivySourceInfo(info string) (string, string) {
+	info = strings.TrimSuffix(strings.TrimPrefix(info, "<text>"), "</text>")
 
 	rest, ok := strings.CutPrefix(info, "built package from: ")
 	if !ok {
+		return "", ""
+	}
+
+	name, version, _ := strings.Cut(rest, " ")
+
+	return name, version
+}
+
+// trivySourceVersion joins the parts Trivy splits the version of a source
+// package into, "" when it states none.
+func trivySourceVersion(epoch, version, release string) string {
+	if version == "" {
 		return ""
 	}
 
-	name, _, _ := strings.Cut(rest, " ")
+	if epoch != "" && epoch != "0" {
+		version = epoch + ":" + version
+	}
 
-	return name
+	if release != "" {
+		version += "-" + release
+	}
+
+	return version
 }
 
-// addAPKSource records in the Package URL of an apk component the source
+// addSource records in the Package URL of an apk or deb component the source
 // package it was built from, when the document states it elsewhere (Trivy) and
-// it is not the package itself. Alpine advisories name the source package, so
-// without it the advisories of a subpackage (libssl3 of openssl) are missed,
-// and the SBOM built from these components keeps it.
-func (c *Component) addAPKSource(source string) {
-	if source == "" || source == c.Name || !strings.HasPrefix(c.PURL, "pkg:apk/") {
+// it is not the package itself. Alpine and Debian advisories name the source
+// package, so without it the advisories of a subpackage (libssl3 of openssl)
+// are missed, and the SBOM built from these components keeps it. A deb also
+// records the version of its source package, which can be another one.
+func (c *Component) addSource(source, version string) {
+	deb := strings.HasPrefix(c.PURL, "pkg:deb/")
+	if source == "" || !deb && !strings.HasPrefix(c.PURL, "pkg:apk/") {
+		return
+	}
+
+	// A rebuilt deb ("1.0-1+b1") has the name of its source but not its version.
+	if source == c.Name && (!deb || version == "" || version == c.Version) {
 		return
 	}
 
@@ -244,6 +273,10 @@ func (c *Component) addAPKSource(source string) {
 		if q, err := url.ParseQuery(query); err != nil || q.Get("upstream") != "" || q.Get("origin") != "" {
 			return
 		}
+	}
+
+	if deb && version != "" {
+		source += "@" + version
 	}
 
 	c.PURL += sep + "upstream=" + url.QueryEscape(source)
@@ -321,17 +354,17 @@ func readTagValue(r io.Reader, limit int) ([]Component, bool, error) {
 	comps := []Component{}
 
 	var (
-		cur                 *Component
-		concluded, declared string
-		source              string
-		flush               = func() {
+		cur                   *Component
+		concluded, declared   string
+		source, sourceVersion string
+		flush                 = func() {
 			if cur != nil {
-				cur.addAPKSource(source)
+				cur.addSource(source, sourceVersion)
 				cur.Licenses = spdxLicenses(concluded, declared)
 				comps = append(comps, *cur)
 			}
 
-			cur, concluded, declared, source = nil, "", "", ""
+			cur, concluded, declared, source, sourceVersion = nil, "", "", "", ""
 		}
 	)
 
@@ -361,7 +394,7 @@ func readTagValue(r io.Reader, limit int) ([]Component, bool, error) {
 		case "PackageLicenseDeclared":
 			declared = value
 		case "PackageSourceInfo":
-			source = trivySourceInfo(value)
+			source, sourceVersion = trivySourceInfo(value)
 		case "ExternalRef":
 			cur.externalRef(strings.Fields(value))
 		}

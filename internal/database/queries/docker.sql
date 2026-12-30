@@ -172,6 +172,7 @@ DELETE FROM docker_manifests WHERE repository_id = $1 AND image = $2 AND digest 
 INSERT INTO docker_tags (repository_id, image, name, manifest_digest, created_at)
 VALUES ($1, $2, $3, $4, COALESCE(sqlc.narg(created_at)::timestamptz, NOW()))
 ON CONFLICT (repository_id, image, name) WHERE deleted_at IS NULL DO UPDATE SET manifest_digest = EXCLUDED.manifest_digest, updated_at = now()
+    WHERE NOT sqlc.arg(keep_existing)::boolean OR docker_tags.manifest_digest = EXCLUDED.manifest_digest
 RETURNING id, created_at, updated_at;
 
 -- name: GetDockerTag :one

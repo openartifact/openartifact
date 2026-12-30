@@ -52,6 +52,7 @@ curl -u <USERNAME>:<TOKEN> -F file=@my-package-1.0.x86_64.rpm HOST/api/v1/reposi
 - An unreadable package is `400 invalid rpm package: ...`. A non-`rpm` repository is `400`. A proxy repository is `405`.
 - The limit is 500 MiB. The [quota](../repositories/cleanup-and-quotas.md) is enforced.
 - The same NEVRA, or the same SHA-256 in the repository, is `409 CONFLICT`. Packages are immutable. The stored name is `name-version-release.arch.rpm`.
+- A source package is stored with the architecture `src`, or `nosrc` when it leaves out some of its sources, so it can be uploaded next to the binary package of the same build. A source package uploaded before this version keeps the architecture of its build host: delete it and upload it again.
 - `DELETE /api/v1/repositories/REPO/packages/<id>` deletes one package by id, only if it belongs to `REPO`.
 - There is no `/repos/REPO/upload` route. `POST` or `PUT` there answers `404` with a message naming the correct endpoint.
 

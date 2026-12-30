@@ -232,7 +232,7 @@ func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filename := urlparams.Vars(r)["filename"]
+	filename := urlparams.Decoded(r)["filename"]
 
 	file, ok := pkgconda.ParseFilename(filename)
 	if !ok {
@@ -476,7 +476,7 @@ func (h *HTTPHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	filename := urlparams.Vars(r)["filename"]
+	filename := urlparams.Decoded(r)["filename"]
 
 	file, ok := pkgconda.ParseFilename(filename)
 	if !ok {

@@ -69,7 +69,8 @@ func conanFilePath(key models.ConanFileKey) string {
 
 // CreateConanPackage stores one Conan file, replacing the blob and digests of
 // the live row with the same (recipe revision, package id, package revision,
-// filename).
+// filename); with pkg.KeepExisting a live row is left alone and the write is
+// ErrDuplicate.
 //
 // package_files.blob_id is nullable; rows restored from a backup that predates
 // the sha256 field carry only the blob key, which then stands in for the digest.
@@ -175,7 +176,13 @@ func (p *ConanStore) CreateConanPackage(ctx context.Context, pkg *models.ConanPa
 		Attrs:     attrsJSON,
 		Checksums: sumsJSON,
 		CreatedAt: createdAtOrNil(pkg.CreatedAt),
+
+		KeepExisting: pkg.KeepExisting,
 	})
+	if isNoRows(err) {
+		return ErrDuplicate
+	}
+
 	if err != nil {
 		return fmt.Errorf("failed to create conan package: upsert file: %w", err)
 	}
@@ -297,6 +304,10 @@ func (p *ConanStore) DeleteConanPackage(ctx context.Context, id string) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	q := p.q.WithTx(tx)
+
+	if err := lockForFileDelete(ctx, q, []string{id}); err != nil {
+		return fmt.Errorf("failed to delete conan package: %w", err)
+	}
 
 	versionID, err := q.DeleteConanFile(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, sql.ErrNoRows) {

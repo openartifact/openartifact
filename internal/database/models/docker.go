@@ -129,6 +129,9 @@ type DockerTag struct {
 	ManifestDigest string    `db:"manifest_digest"`
 	CreatedAt      time.Time `db:"created_at"`
 	UpdatedAt      time.Time `db:"updated_at"`
+	// KeepExisting makes the store refuse, with database.ErrDuplicate, to
+	// move a live tag to another digest.
+	KeepExisting bool `db:"-"`
 }
 
 // DockerCatalogEntry is one name of the registry catalog: an image of a docker
