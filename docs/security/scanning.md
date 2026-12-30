@@ -474,4 +474,4 @@ An artifact matches when its scan's `artifact_id` equals an identifier the downl
 | Go | the `.zip`, `.mod` and `.info` of the version |
 | Maven, npm, raw | also the file path, for example `com/acme/lib/1.0/lib-1.0.jar`, `name@version` or `name/-/<tarball>`, or the raw file path |
 
-For Docker, blob `GET` and `HEAD`, cross-repository mount and promotion are blocked. A layer shared with another image is blocked for both while the quarantined image holds it.
+For Docker, blob `GET` and `HEAD`, cross-repository mount and promotion are blocked. A layer shared with another image is blocked for both while the quarantined image holds it. Docker proxy repositories block pulls of the manifest and its blobs the same way, and the images listed by a quarantined image index too. To find them, the proxy fetches manifests it has not cached from the upstream; a manifest the upstream does not have or cannot deliver in time blocks nothing else until it can be read, and a warning is logged. A pull that would need more than 256 such fetches answers `500` until later requests have read them all.

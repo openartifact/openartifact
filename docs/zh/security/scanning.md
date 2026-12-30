@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: e37bb93341d26a5d8f80f67652e66e959ef0dde71cb44026a86c0ab495a47c4f -->
+<!-- English source sha256: 91a8e77a76968a7272d30053521370b50e4254710a0ae07856b6bbb1abe402eb -->
 
 # 扫描、许可证与隔离
 
@@ -478,4 +478,4 @@ HTTP/1.1 403 Forbidden
 | Go | 该版本的 `.zip`、`.mod` 和 `.info` |
 | Maven、npm、raw | 还包括文件路径,例如 `com/acme/lib/1.0/lib-1.0.jar`、`name@version` 或 `name/-/<tarball>`,或 raw 的文件路径 |
 
-对 Docker,blob 的 `GET` 和 `HEAD`、跨仓库挂载和晋级都会被阻止。与其他镜像共享的层在被隔离的镜像持有它期间对两者都被阻止。
+对 Docker,blob 的 `GET` 和 `HEAD`、跨仓库挂载和晋级都会被阻止。与其他镜像共享的层在被隔离的镜像持有它期间对两者都被阻止。Docker 代理仓库以同样的方式阻止拉取该 manifest 及其 blob,被隔离的镜像索引所列出的镜像也一并阻止。为找出它们,代理会从上游获取尚未缓存的 manifest;上游没有或无法及时提供的 manifest 在能够读取之前不会阻止其他内容,并会记录一条警告。需要超过 256 次此类获取的拉取会返回 `500`,直到后续请求把它们全部读取完毕。
