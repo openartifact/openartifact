@@ -572,7 +572,8 @@ func (s *Store) Delete(ctx context.Context, id string) error {
 
 	for _, t := range snap.Tiers {
 		if t.Store == nil {
-			if found && t.BackendID == placed {
+			// Without a row the only copy may be on this tier.
+			if perr != nil || !found || t.BackendID == placed {
 				errs = append(errs, fmt.Errorf("%w: %s", ErrTierUnavailable, t.Name))
 			}
 
