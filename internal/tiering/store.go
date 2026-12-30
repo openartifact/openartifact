@@ -357,7 +357,10 @@ func (s *Store) Exists(ctx context.Context, id string) (bool, error) {
 	return ok, err
 }
 
-// ExistsBySHA256 implements storage.BlobStore.
+// ExistsBySHA256 implements storage.BlobStore. It is the question of an upload
+// ("must I store these bytes?"), so for a blob without a row only a copy on the
+// primary tier counts, where the row the upload creates will place it; see
+// existsUnplaced.
 func (s *Store) ExistsBySHA256(ctx context.Context, sha string) (string, bool, error) {
 	// The GitHub Actions cache answers an upload lookup from its local copy only;
 	// Exists would download a missing blob from the remote cache. Every other
@@ -367,12 +370,64 @@ func (s *Store) ExistsBySHA256(ctx context.Context, sha string) (string, bool, e
 			return cache.ExistsBySHA256(ctx, sha)
 		}
 	}
-	ok, err := s.Exists(ctx, sha)
+
+	exists := s.Exists
+
+	if s.reg.Snapshot().HasCold() && storage.ValidateBlobID(sha) == nil {
+		_, _, placed, err := s.db.GetBlobPlacement(ctx, sha)
+		if err != nil {
+			return "", false, fmt.Errorf("read blob placement: %w", err)
+		}
+
+		if !placed {
+			exists = s.existsUnplaced
+		}
+	}
+
+	ok, err := exists(ctx, sha)
 	if err != nil || !ok {
 		return "", false, err
 	}
 
 	return sha, true, nil
+}
+
+// existsUnplaced reports whether the primary tier holds sha, a blob without a
+// row. A deleted blob whose bytes wait for the end of the grace period can still
+// be on another tier. A new row would not say so, and the tier would look unused:
+// that copy does not count, the upload writes the bytes to the primary tier, and
+// the copy is queued for deletion on its own, because the queued deletion of the
+// whole blob is dropped once the blob has a row again.
+func (s *Store) existsUnplaced(ctx context.Context, sha string) (bool, error) {
+	snap := s.reg.Snapshot()
+
+	ok, err := snap.Primary().Store.Exists(ctx, sha)
+	if err != nil || ok {
+		return ok, err //nolint:wrapcheck // the primary store's own answer
+	}
+
+	for _, t := range snap.Tiers {
+		if t.Primary() || t.Store == nil {
+			continue
+		}
+
+		found, err := t.Store.Exists(ctx, sha)
+		if err != nil {
+			return false, fmt.Errorf("tier %s: %w", t.Name, err)
+		}
+
+		if !found {
+			continue
+		}
+
+		s.forget(sha)
+
+		if err := s.db.EnqueueBlobDeletion(ctx, sha, t.BackendID); err != nil {
+			return false, fmt.Errorf("queue the old copy of blob %s on tier %s for deletion: %w", sha, t.Name, err)
+		}
+	}
+
+	return false, nil
 }
 
 // PresignURL implements storage.BlobStore: the URL is signed by the tier that

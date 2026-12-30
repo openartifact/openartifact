@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/storage"
 )
 
@@ -483,4 +484,49 @@ func TestPromoteStagingRacingAMoveLeavesNoStrayCopy(t *testing.T) {
 	r.sweep()
 	r.noStray(sha, testColdBackend)
 	r.mustReadable(sha, data)
+}
+
+// A blob deleted while it was on the cold tier and uploaded again within the
+// grace period is written to the primary tier, where its new row places it, and
+// the copy on the cold tier goes away.
+func TestUploadOfADeletedColdBlobGoesToThePrimaryTier(t *testing.T) {
+	t.Parallel()
+
+	ctx := context.Background()
+	data := []byte("deleted on the cold tier and uploaded again")
+
+	r := newRig(t)
+	sha := r.addBlob(data, 48*time.Hour)
+	r.moveCold(sha)
+	r.sweep() // the primary copy of the move
+
+	upload := func() {
+		t.Helper()
+
+		err := storage.CommitBlob(ctx, r.db, r.store, storage.BytesBlob(sha, data, nil), func(context.Context, string) error {
+			r.db.mu.Lock()
+			defer r.db.mu.Unlock()
+
+			if r.db.blobs[sha] == nil {
+				r.db.blobs[sha] = &models.BlobFacts{SHA256: sha, SizeBytes: int64(len(data))}
+			}
+
+			return nil
+		})
+		if err != nil {
+			t.Fatalf("upload: %v", err)
+		}
+	}
+
+	// While the blob has a row it stays where it is.
+	upload()
+	r.noStray(sha, testColdBackend)
+
+	r.db.mu.Lock()
+	delete(r.db.blobs, sha)
+	r.db.mu.Unlock()
+
+	upload()
+	r.sweep()
+	r.noStray(sha, "")
 }
