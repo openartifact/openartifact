@@ -135,11 +135,12 @@ func debPackageFromRow[R debPackageRow](in R) *models.DebPackage {
 		Maintainer:     row.Maintainer,
 		Homepage:       row.Homepage,
 		Filename:       row.Filename,
-		Source:         row.Source,
 		InstalledSize:  row.InstalledSize,
 		CreatedAt:      row.CreatedAt,
 		UpdatedAt:      row.UpdatedAt,
 	}
+	pkg.Source = row.Source
+
 	if row.BlobID != nil {
 		pkg.BlobID = *row.BlobID
 	}
