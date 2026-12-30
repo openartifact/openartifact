@@ -218,17 +218,17 @@ func (h *BundlesHandler) WithLicenseFiles(db LicenseStore, blobs storage.BlobSto
 // license scan reads them.
 type promoteLicenses struct{ src artifactLicenseSource }
 
-func (p promoteLicenses) Licenses(ctx context.Context, repoID, artifactID string) ([]string, error) {
+func (p promoteLicenses) Licenses(ctx context.Context, repoID, artifactID string) ([]string, []string, error) {
 	res, err := p.src.licenses(ctx, repoID, artifactID)
 
 	switch {
 	case errors.Is(err, errUnderivable), licensemeta.Unsafe(err):
-		return nil, fmt.Errorf("%w: %w", promote.ErrLicenseUnreadable, err)
+		return nil, nil, fmt.Errorf("%w: %w", promote.ErrLicenseUnreadable, err)
 	case err != nil:
-		return nil, err
+		return nil, nil, err
 	}
 
-	return res.Licenses, nil
+	return res.Licenses, res.Added, nil
 }
 
 func (h *BundlesHandler) RegisterAuthed(r chi.Router) {

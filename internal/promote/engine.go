@@ -39,7 +39,7 @@ type EngineStore interface {
 // rows. A file that cannot be read safely, or at all while a blocking license
 // policy applies, fails with an error wrapping ErrLicenseUnreadable.
 type LicenseSource interface {
-	Licenses(ctx context.Context, repoID, artifactID string) ([]string, error)
+	Licenses(ctx context.Context, repoID, artifactID string) ([]string, []string, error)
 }
 
 // Engine promotes a sealed bundle into a repository.
@@ -337,18 +337,18 @@ func (e *Engine) checkPolicies(ctx context.Context, src, dst *models.Repository,
 		return ErrQuarantined
 	}
 
-	licenses, err := e.declaredLicenses(ctx, src, res)
+	licenses, added, err := e.declaredLicenses(ctx, src, res)
 	if err != nil {
 		return err
 	}
 
-	violations, err := licensepolicy.Evaluate(ctx, e.db, e.log, dst.ID, licenses)
+	violations, err := licensepolicy.Evaluate(ctx, e.db, e.log, dst.ID, licenses, added...)
 	if err != nil {
 		return fmt.Errorf("evaluate license policies: %w", err)
 	}
 
 	if blocked := licensepolicy.Blocked(violations); len(blocked) > 0 {
-		return &LicenseBlockedError{Licenses: licenses, Violations: blocked}
+		return &LicenseBlockedError{Licenses: slices.Concat(licenses, added), Violations: blocked}
 	}
 
 	return nil
@@ -356,27 +356,33 @@ func (e *Engine) checkPolicies(ctx context.Context, src, dst *models.Repository,
 
 // declaredLicenses is what the promoted content declares: the licenses its rows
 // hold plus those its package files declare, read through the LicenseSource.
-func (e *Engine) declaredLicenses(ctx context.Context, src *models.Repository, res *Result) ([]string, error) {
+// added are the licenses recorded for those files besides what they declare.
+func (e *Engine) declaredLicenses(
+	ctx context.Context, src *models.Repository, res *Result,
+) ([]string, []string, error) {
 	if len(res.LicenseFiles) == 0 {
-		return res.Licenses, nil
+		return res.Licenses, nil, nil
 	}
 
 	if e.licenses == nil {
-		return nil, ErrNoLicenseSource
+		return nil, nil, ErrNoLicenseSource
 	}
 
 	licenses := slices.Clone(res.Licenses)
 
+	var added []string
+
 	for _, id := range res.LicenseFiles {
-		declared, err := e.licenses.Licenses(ctx, src.ID, id)
+		declared, extra, err := e.licenses.Licenses(ctx, src.ID, id)
 		if err != nil {
-			return nil, fmt.Errorf("read the license of file %s: %w", id, err)
+			return nil, nil, fmt.Errorf("read the license of file %s: %w", id, err)
 		}
 
 		licenses = append(licenses, declared...)
+		added = append(added, extra...)
 	}
 
-	return licenses, nil
+	return licenses, added, nil
 }
 
 // charge reserves the promotion's usage in the target's quota.

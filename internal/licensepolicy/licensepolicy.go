@@ -88,8 +88,18 @@ func (v Violation) Blocking() bool { return v.Action == ActionBlock }
 // Evaluate checks the licenses against every enabled policy of the repository.
 // Licenses are normalized (aliases, SPDX spelling) before matching. No licenses
 // means no violations and no database access.
-func Evaluate(ctx context.Context, db PolicyLister, log *logger.Logger, repoID string, licenses []string) ([]Violation, error) {
-	licenses = normalize(log, licenses)
+//
+// licenses are what the artifact declares. added are licenses recorded for it
+// besides that (license properties): they are matched against deny lists, but
+// count towards an allow list only when the artifact declares none.
+func Evaluate(
+	ctx context.Context, db PolicyLister, log *logger.Logger, repoID string, licenses []string, added ...string,
+) ([]Violation, error) {
+	licenses, added = normalize(log, licenses), normalize(log, added)
+	if len(licenses) == 0 {
+		licenses, added = added, nil
+	}
+
 	if len(licenses) == 0 {
 		return nil, nil
 	}
@@ -108,9 +118,16 @@ func Evaluate(ctx context.Context, db PolicyLister, log *logger.Logger, repoID s
 			continue
 		}
 
-		compliant, msgs := detector.EvaluatePolicy(licenses, policy)
-		if compliant {
-			continue
+		_, msgs := detector.EvaluatePolicy(licenses, policy)
+
+		denyOnly := *policy
+		denyOnly.AllowedLicenses = nil
+
+		_, addedMsgs := detector.EvaluatePolicy(added, &denyOnly)
+		for _, msg := range addedMsgs {
+			if !slices.Contains(msgs, msg) {
+				msgs = append(msgs, msg)
+			}
 		}
 
 		for _, msg := range msgs {
@@ -300,6 +317,7 @@ func Enforce(w http.ResponseWriter, r *http.Request, db PolicyLister, log *logge
 //     be a way out of quarantine);
 //   - an approval holds only for the licenses it was given for.
 //
+// licenses and added are what Evaluate takes; the stored result lists both.
 // source is models.LicenseSourceArtifact when the licenses include ones read
 // from the package file and models.LicenseSourceClientDeclared when they only
 // come from what a client declared; it is stored with the result.
@@ -312,10 +330,9 @@ func Record(
 	repoID, artifactID string,
 	licenses []string,
 	source string,
+	added ...string,
 ) (*models.LicenseScanResult, []Violation, error) {
-	licenses = normalize(log, licenses)
-
-	violations, err := Evaluate(ctx, db, log, repoID, licenses)
+	violations, err := Evaluate(ctx, db, log, repoID, licenses, added...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -325,6 +342,7 @@ func Record(
 		return nil, nil, err //nolint:wrapcheck // callers log it and answer with a fixed message
 	}
 
+	licenses = normalize(log, slices.Concat(licenses, added))
 	same := existing != nil && sameLicenses(existing.Licenses, licenses)
 	approved := same && existing.QuarantineApproved
 	prior := existing != nil && existing.Quarantined

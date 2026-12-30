@@ -21,17 +21,18 @@ import (
 type fakeLicenses struct {
 	mu     sync.Mutex
 	byFile map[string][]string
+	added  []string
 	err    error
 	asked  []string
 }
 
-func (f *fakeLicenses) Licenses(_ context.Context, _, artifactID string) ([]string, error) {
+func (f *fakeLicenses) Licenses(_ context.Context, _, artifactID string) ([]string, []string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
 	f.asked = append(f.asked, artifactID)
 
-	return f.byFile[artifactID], f.err
+	return f.byFile[artifactID], f.added, f.err
 }
 
 // blockGPL gives repo a blocking policy that denies GPL-3.0.
