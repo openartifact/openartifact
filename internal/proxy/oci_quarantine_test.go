@@ -8,11 +8,14 @@ import (
 	"context"
 	"crypto/sha512"
 	"encoding/hex"
+	"fmt"
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/blockreason"
 	"github.com/openartifact/openartifact/internal/quarantine"
@@ -113,8 +116,9 @@ func imageManifest(layer string) string {
 	return `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","layers":[{"digest":"` + layer + `"}]}`
 }
 
-func imageIndex(child string) string {
-	return `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"digest":"` + child + `"}]}`
+func imageIndex(children ...string) string {
+	return `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"digest":"` +
+		strings.Join(children, `"},{"digest":"`) + `"}]}`
 }
 
 func TestOCI_HoldsReachWhatIsNotStoredOrNamedBySHA512(t *testing.T) {
@@ -263,6 +267,8 @@ func TestOCI_HoldByCacheEntrySurvivesALostBlob(t *testing.T) {
 				f.reg.set(func() { delete(f.reg.manifests, "library/alpine:"+manifest) })
 				f.do(http.MethodGet, image+"blobs/"+layer)
 				f.reg.set(func() { f.reg.manifests["library/alpine:"+manifest] = body })
+				// The cooldown of the failed download has passed.
+				f.svc.heldFailures = refreshMemo{}
 			}
 
 			for i := range 2 {
@@ -271,6 +277,95 @@ func TestOCI_HoldByCacheEntrySurvivesALostBlob(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOCI_UncachedHeldManifestsBeyondTheFetchLimit(t *testing.T) {
+	const image = "hub/library/alpine/"
+
+	t.Run("refused until the rest are read", func(t *testing.T) {
+		f := newOCIFixture(t)
+		layer := f.reg.addBlob("library/alpine", "layer-bytes")
+		other := f.reg.addBlob("library/alpine", "other-bytes")
+		children := make([]string, 0, maxHeldManifestFetches+1)
+
+		for i := range maxHeldManifestFetches {
+			children = append(children, f.reg.addManifest("library/alpine", strconv.Itoa(i),
+				imageManifest("sha256:"+fmt.Sprintf("%064x", i))))
+		}
+
+		children = append(children, f.reg.addManifest("library/alpine", "last", imageManifest(layer)))
+		index := f.reg.addManifest("library/alpine", "3.20", imageIndex(children...))
+		f.svc.db = &digestHoldDB{memDB: f.db, digest: index}
+
+		// The index and 255 children are read, then the rest.
+		for i, want := range []int{http.StatusInternalServerError, http.StatusForbidden} {
+			if w := f.do(http.MethodGet, image+"blobs/"+layer); w.Code != want {
+				t.Errorf("request %d = %d, want %d", i+1, w.Code, want)
+			}
+		}
+
+		if w := f.do(http.MethodGet, image+"blobs/"+other); w.Code != http.StatusOK {
+			t.Errorf("unrelated blob once all are read = %d, want 200", w.Code)
+		}
+	})
+
+	t.Run("remembered 404s cost nothing", func(t *testing.T) {
+		f := newOCIFixture(t)
+		other := f.reg.addBlob("library/alpine", "other-bytes")
+		children := make([]string, 0, maxHeldManifestFetches+50)
+
+		for i := range cap(children) {
+			children = append(children, "sha256:"+fmt.Sprintf("%064x", i))
+		}
+
+		index := f.reg.addManifest("library/alpine", "3.20", imageIndex(children...))
+		f.svc.db = &digestHoldDB{memDB: f.db, digest: index}
+
+		f.do(http.MethodGet, image+"blobs/"+other)
+
+		if w := f.do(http.MethodGet, image+"blobs/"+other); w.Code != http.StatusOK {
+			t.Errorf("unrelated blob = %d %s, want 200", w.Code, w.Body.String())
+		}
+	})
+}
+
+func TestOCI_HeldManifestOfAHangingUpstream(t *testing.T) {
+	f := newOCIFixture(t)
+	other := f.reg.addBlob("library/alpine", "other-bytes")
+	path := "hub/library/alpine/blobs/" + other
+
+	if w := f.do(http.MethodGet, path); w.Code != http.StatusOK {
+		t.Fatalf("first pull = %d", w.Code)
+	}
+
+	f.svc.db = &digestHoldDB{memDB: f.db, digest: "sha256:" + strings.Repeat("a", 64)}
+	f.svc.heldTimeout = 50 * time.Millisecond
+	f.reg.set(func() { f.reg.hang = true })
+
+	requests := func() int {
+		var n int
+
+		f.reg.set(func() { n = len(f.reg.requests) })
+
+		return n
+	}
+	before := requests()
+
+	for i := range 2 {
+		start := time.Now()
+
+		if w := f.do(http.MethodGet, path); w.Code != http.StatusOK {
+			t.Fatalf("request %d = %d %s, want 200", i+1, w.Code, w.Body.String())
+		}
+
+		if took := time.Since(start); took > 5*time.Second {
+			t.Errorf("request %d took %s", i+1, took)
+		}
+	}
+
+	if got := requests() - before; got != 1 {
+		t.Errorf("upstream requests = %d, want 1", got)
 	}
 }
 

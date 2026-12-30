@@ -189,6 +189,10 @@ type Service struct {
 	curation CurationSource
 	// manifestRefs caches what quarantined docker manifests reference.
 	manifestRefs refsCache
+	// heldFailures remembers the quarantined manifests the upstream did not
+	// deliver; heldTimeout is heldFetchTimeout unless a test lowers it.
+	heldFailures refreshMemo
+	heldTimeout  time.Duration
 
 	// dependencies records the dependencies a cached Maven pom declares
 	// (WithDependencyRecorder); nil records none.
@@ -259,6 +263,8 @@ func NewService(log *logger.Logger, db ServiceStore, blobStore storage.BlobStore
 		maxCondaIndex: DefaultMaxCondaIndex,
 
 		manifestRefs: refsCache{limit: maxCachedRefDigests},
+		heldFailures: refreshMemo{limit: maxHeldFailures},
+		heldTimeout:  heldFetchTimeout,
 
 		packuments: base.NewGate(maxConcurrentPackuments),
 		sumdb:      newSumDB(os.Getenv("GOSUMDB"), client, log),
