@@ -182,9 +182,9 @@ func markStaleAndRegen(t *testing.T, ctx context.Context, repoID string) {
 	runMetadataRegen(t, repoID)
 }
 
-// Regenerating metadata must drop the replaced primary/filelists/other rows and
-// their blobs, keep comps.xml, and never delete a blob another repository's
-// metadata still references.
+// Regenerating metadata must keep the replaced primary/filelists/other files for
+// the grace time, then drop their rows and blobs, keep comps.xml, and never
+// delete a blob another repository's metadata still references.
 func TestRPMMetadataRegeneration_SupersededCleanedUp(t *testing.T) {
 	harness.Reset(t)
 	ctx := context.Background()
@@ -228,6 +228,20 @@ func TestRPMMetadataRegeneration_SupersededCleanedUp(t *testing.T) {
 	}
 
 	markStaleAndRegen(t, ctx, repoX.ID)
+	assertSupersededKept(t, ctx, oldX, regeneratedPaths(t, ctx, repoX.ID))
+
+	// Let the grace time pass; the next generation removes the replaced files.
+	if _, err := harness.DB.ExecContext(ctx,
+		`UPDATE repository_metadata SET superseded_at = superseded_at - interval '16 minutes'
+		WHERE repository_id = $1 AND superseded_at IS NOT NULL`, repoX.ID); err != nil {
+		t.Fatalf("age superseded rows: %v", err)
+	}
+
+	if w := uploadRPM(t, router, CreateTestRPM("cleanpkg3", "3.0.0", "1.el9", "x86_64"), repoX.Name); w.Code != 200 {
+		t.Fatalf("third upload: %d %s", w.Code, w.Body.String())
+	}
+
+	markStaleAndRegen(t, ctx, repoX.ID)
 
 	newX := regeneratedPaths(t, ctx, repoX.ID)
 	if _, ok := newX["comps.xml"]; !ok {
@@ -261,6 +275,24 @@ func containsSHA(rows map[string]string, sum string) bool {
 	}
 
 	return false
+}
+
+// assertSupersededKept checks that a generation leaves every index file it replaced
+// in place, row and blob, for clients that still hold the old repomd.xml.
+func assertSupersededKept(t *testing.T, ctx context.Context, old, rows map[string]string) {
+	t.Helper()
+
+	for path, sum := range old {
+		if path == "comps.xml" || path == "repodata/repomd.xml" {
+			continue
+		}
+
+		if rows[path] != sum {
+			t.Errorf("row %q was removed before the grace time passed", path)
+		}
+	}
+
+	assertRowsHaveBlobs(t, ctx, rows)
 }
 
 // assertSupersededHandled checks every old generated row of repo X: replaced rows

@@ -7,6 +7,7 @@ package database
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -88,6 +89,8 @@ func (p *UserGroupStore) PatchGroup(ctx context.Context, id string, patch GroupP
 	return orNotFound(g, err, "update group")
 }
 
+// DeleteGroup deletes a group with its memberships and assignments. It returns
+// ErrLastAdmin, and deletes nothing, when no enabled admin would remain.
 func (p *UserGroupStore) DeleteGroup(ctx context.Context, id string) error {
 	// Cached auth lookups must not outlive this write.
 	defer p.authCache.invalidate()
@@ -101,6 +104,13 @@ func (p *UserGroupStore) DeleteGroup(ctx context.Context, id string) error {
 
 	defer func() { _ = tx.Rollback() }()
 
+	// The change can remove the last admin: serialise with every other admin
+	// change and verify one remains.
+	adminsBefore, err := lockAndCountAdmins(ctx, tx)
+	if err != nil {
+		return err
+	}
+
 	if _, err := tx.ExecContext(ctx,
 		`DELETE FROM permission_assignments WHERE principal_type = 'group' AND principal_id = $1`, id,
 	); err != nil {
@@ -109,6 +119,10 @@ func (p *UserGroupStore) DeleteGroup(ctx context.Context, id string) error {
 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM auth_groups WHERE id=$1`, id); err != nil {
 		return fmt.Errorf("failed to delete group: %w", err)
+	}
+
+	if err := requireAdminRemains(ctx, tx, adminsBefore); err != nil {
+		return err
 	}
 
 	if err := revokeExcessProjectTokens(ctx, tx, ""); err != nil {
@@ -146,6 +160,8 @@ func (p *UserGroupStore) AddUserToGroup(ctx context.Context, userID, groupID str
 	return nil
 }
 
+// RemoveUserFromGroup ends a membership. It returns ErrLastAdmin, and changes
+// nothing, when no enabled admin would remain.
 func (p *UserGroupStore) RemoveUserFromGroup(ctx context.Context, userID, groupID string) error {
 	// Cached auth lookups must not outlive this write.
 	defer p.authCache.invalidate()
@@ -157,11 +173,22 @@ func (p *UserGroupStore) RemoveUserFromGroup(ctx context.Context, userID, groupI
 
 	defer func() { _ = tx.Rollback() }()
 
+	// The change can remove the last admin: serialise with every other admin
+	// change and verify one remains.
+	adminsBefore, err := lockAndCountAdmins(ctx, tx)
+	if err != nil {
+		return err
+	}
+
 	if _, err := tx.ExecContext(ctx,
 		`DELETE FROM auth_user_groups WHERE user_id=$1 AND group_id=$2`,
 		userID, groupID,
 	); err != nil {
 		return fmt.Errorf("failed to remove user from group: %w", err)
+	}
+
+	if err := requireAdminRemains(ctx, tx, adminsBefore); err != nil {
+		return err
 	}
 
 	// Project roles granted through the group go with the membership.
@@ -178,7 +205,8 @@ func (p *UserGroupStore) RemoveUserFromGroup(ctx context.Context, userID, groupI
 
 // SetGroupMembers replaces the members of a group with userIDs in one
 // transaction: a user id that does not exist fails the insert with a foreign key
-// violation (database.IsForeignKeyViolation) and nothing changes.
+// violation (database.IsForeignKeyViolation), a change that leaves no enabled
+// admin with ErrLastAdmin, and nothing changes.
 func (p *UserGroupStore) SetGroupMembers(ctx context.Context, groupID string, userIDs []string) error {
 	// Cached auth lookups must not outlive this write.
 	defer p.authCache.invalidate()
@@ -195,6 +223,13 @@ func (p *UserGroupStore) SetGroupMembers(ctx context.Context, groupID string, us
 
 	defer func() { _ = tx.Rollback() }()
 
+	// The change can remove the last admin: serialise with every other admin
+	// change and verify one remains.
+	adminsBefore, err := lockAndCountAdmins(ctx, tx)
+	if err != nil {
+		return err
+	}
+
 	if _, err := tx.ExecContext(ctx,
 		`DELETE FROM auth_user_groups WHERE group_id=$1 AND NOT (user_id = ANY($2::uuid[]))`,
 		groupID, userIDs,
@@ -209,6 +244,10 @@ func (p *UserGroupStore) SetGroupMembers(ctx context.Context, groupID string, us
 		); err != nil {
 			return fmt.Errorf("failed to add group member: %w", err)
 		}
+	}
+
+	if err := requireAdminRemains(ctx, tx, adminsBefore); err != nil {
+		return err
 	}
 
 	// Project roles granted through the group go with the membership.
@@ -277,6 +316,9 @@ func (p *UserGroupStore) ListUserGroupMemberships(ctx context.Context) ([]*model
 	)
 }
 
+// SyncSSOGroups replaces the SSO-managed memberships of a user. The identity
+// provider decides who is in a group, so losing the last admin this way is
+// logged and not refused.
 func (p *UserGroupStore) SyncSSOGroups(ctx context.Context, userID string, groupIDs []string) error {
 	// Cached auth lookups must not outlive this write.
 	defer p.authCache.invalidate()
@@ -286,6 +328,11 @@ func (p *UserGroupStore) SyncSSOGroups(ctx context.Context, userID string, group
 		return fmt.Errorf("failed to begin transaction: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	adminsBefore, err := lockAndCountAdmins(ctx, tx)
+	if err != nil {
+		return err
+	}
 
 	_, err = tx.ExecContext(ctx,
 		`DELETE FROM auth_user_groups WHERE user_id=$1 AND is_sso_managed=TRUE`,
@@ -305,12 +352,21 @@ func (p *UserGroupStore) SyncSSOGroups(ctx context.Context, userID string, group
 		}
 	}
 
+	lostAdmin := requireAdminRemains(ctx, tx, adminsBefore)
+	if lostAdmin != nil && !errors.Is(lostAdmin, ErrLastAdmin) {
+		return lostAdmin
+	}
+
 	if err := revokeExcessProjectTokens(ctx, tx, ""); err != nil {
 		return err
 	}
 
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("failed to commit sso group sync: %w", err)
+	}
+
+	if lostAdmin != nil {
+		p.log.Warnw("sso group sync removed the last enabled admin; no account can administer this server now", "user_id", userID)
 	}
 
 	return nil

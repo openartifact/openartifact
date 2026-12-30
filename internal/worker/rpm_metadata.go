@@ -220,15 +220,8 @@ func (w *RPMetadataWorker) Regenerate(ctx context.Context, repoID string) error 
 
 	stalePaths, reclaim := supersededMetadata(oldSHA, newSHA)
 
-	for _, path := range stalePaths {
-		if _, err := tx.ExecContext(
-			ctx,
-			`DELETE FROM repository_metadata WHERE repository_id = $1 AND path = $2`,
-			repoID,
-			path,
-		); err != nil {
-			return fmt.Errorf("rpm worker: deleting superseded repository_metadata %s: %w", path, err)
-		}
+	if err := dropSuperseded(ctx, tx, repoID, stalePaths, newSHA); err != nil {
+		return fmt.Errorf("rpm worker: %w", err)
 	}
 
 	result, err := tx.ExecContext(ctx, `

@@ -223,3 +223,54 @@ func TestPatchGroupWritesOnlyRequestedColumns(t *testing.T) {
 		})
 	}
 }
+
+// lastAdminMockDB refuses every group change as the one that would remove the
+// last admin.
+type lastAdminMockDB struct {
+	groupDeleteMockDB
+}
+
+func (*lastAdminMockDB) DeleteGroup(context.Context, string) error { return database.ErrLastAdmin }
+
+func (*lastAdminMockDB) RemoveUserFromGroup(context.Context, string, string) error {
+	return database.ErrLastAdmin
+}
+
+func (*lastAdminMockDB) SetGroupMembers(context.Context, string, []string) error {
+	return database.ErrLastAdmin
+}
+
+func TestGroupChangeRemovingTheLastAdminIsConflict(t *testing.T) {
+	const (
+		group = "6f1c2f0e-3b52-4c1e-9a8e-0a7d5d3e2b11"
+		user  = "d947c217-221c-3f9d-8a88-2bf7de623c0c"
+	)
+
+	for name, tc := range map[string]struct{ method, path, body string }{
+		"delete group":  {http.MethodDelete, group, ""},
+		"remove member": {http.MethodDelete, group + "/members/" + user, ""},
+		"set members":   {http.MethodPut, group + "/members", `{"members":[]}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rows := recordAudit(t)
+			db := &lastAdminMockDB{groupDeleteMockDB{known: group}}
+			log := newFixTestLogger(t)
+			r := chi.NewRouter()
+			NewAdminGroupsHandler(db, log, auth.NewEvaluator(db, log, false)).Register(r)
+
+			req := httptest.NewRequestWithContext(context.Background(), tc.method, "/api/v1/groups/"+tc.path, strings.NewReader(tc.body))
+			req = req.WithContext(middleware.WithPrincipal(req.Context(), &auth.Principal{Username: "admin", IsLegacy: true}))
+
+			rw := httptest.NewRecorder()
+			r.ServeHTTP(rw, req)
+
+			if rw.Code != http.StatusConflict || !strings.Contains(rw.Body.String(), "last enabled admin") {
+				t.Errorf("%s = %d %s, want 409", tc.method, rw.Code, rw.Body.String())
+			}
+
+			if got := auditActions(rows()); len(got) != 0 {
+				t.Errorf("audited a refused change: %v", got)
+			}
+		})
+	}
+}

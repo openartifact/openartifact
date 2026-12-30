@@ -37,7 +37,7 @@ Two targets are seeded by the first migration:
 **Settings > Permissions** lists every target with the users and groups it is assigned to. Each row has three actions:
 
 - **Edit** changes the name, filters and actions of a target (`PATCH /api/v1/permission-targets/{id}`). `admin-all` and `anonymous-read` have no edit and the server refuses to change them.
-- **Manage assignments** shows the users and groups holding the target and lets you assign it to another user or group or take it away from one (`/api/v1/permission-targets/{id}/assignments`). Removing the assignment that makes the last enabled admin an admin is refused.
+- **Manage assignments** shows the users and groups holding the target and lets you assign it to another user or group or take it away from one (`/api/v1/permission-targets/{id}/assignments`). Removing the assignment that makes the last enabled admin an admin is refused. So is deleting a group or removing its members when no enabled admin would remain (`409 conflict`). Groups an identity provider manages follow the provider: the server only logs a warning.
 - **Revoke** deletes the target.
 
 The **Permission targets** column of **Settings > Groups** shows the targets assigned to each group, and **Direct permissions** on **Settings > Users** the targets assigned to that user themselves. The users list does not resolve group grants: a user also holds everything their groups hold.

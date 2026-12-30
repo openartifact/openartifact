@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"context"
+	"errors"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/openartifact/openartifact/internal/api/responses"
@@ -190,7 +191,7 @@ func (h *AdminGroupsHandler) handleRemoveMember(w http.ResponseWriter, r *http.R
 
 	vars := urlparams.Vars(r)
 	if err := h.db.RemoveUserFromGroup(r.Context(), vars["userId"], vars["id"]); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+		writeAdminChangeError(w, err)
 		return
 	}
 
@@ -249,8 +250,11 @@ func (h *AdminGroupsHandler) handleSetMembers(w http.ResponseWriter, r *http.Req
 			return
 		}
 
-		h.log.Errorw("set members failed", "error", err, "group", id)
-		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+		if !errors.Is(err, database.ErrLastAdmin) {
+			h.log.Errorw("set members failed", "error", err, "group", id)
+		}
+
+		writeAdminChangeError(w, err)
 
 		return
 	}

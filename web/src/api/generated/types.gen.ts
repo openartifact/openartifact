@@ -9737,6 +9737,10 @@ export type DeleteApiV1GroupsByIdErrors = {
      * Group not found
      */
     404: unknown;
+    /**
+     * The change would leave no enabled admin (error code conflict)
+     */
+    409: Error;
 };
 
 export type DeleteApiV1GroupsByIdError = DeleteApiV1GroupsByIdErrors[keyof DeleteApiV1GroupsByIdErrors];
@@ -9888,6 +9892,10 @@ export type PutApiV1GroupsByIdMembersErrors = {
      * Group not found
      */
     404: unknown;
+    /**
+     * The change would leave no enabled admin (error code conflict)
+     */
+    409: Error;
 };
 
 export type PutApiV1GroupsByIdMembersError = PutApiV1GroupsByIdMembersErrors[keyof PutApiV1GroupsByIdMembersErrors];
@@ -9924,6 +9932,10 @@ export type DeleteApiV1GroupsByIdMembersByUserIdErrors = {
      * Group or user not found
      */
     404: unknown;
+    /**
+     * The change would leave no enabled admin (error code conflict)
+     */
+    409: Error;
 };
 
 export type DeleteApiV1GroupsByIdMembersByUserIdError = DeleteApiV1GroupsByIdMembersByUserIdErrors[keyof DeleteApiV1GroupsByIdMembersByUserIdErrors];

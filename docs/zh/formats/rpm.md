@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 6c32e492f643f63ed13d751f33e48dd0bfa4db5116241989de61d6984b456255 -->
+<!-- English source sha256: 4d9957e5cbe77adf2e0d58b3738730d339ab2ac76cf5c6b842acfc50c7797d1d -->
 
 # RPM (YUM/DNF)
 
@@ -80,6 +80,7 @@ curl -u <USERNAME>:<TOKEN> -F file=@my-package-1.0.x86_64.rpm HOST/api/v1/reposi
 | `Packages/<file>.rpm` | 软件包下载(`application/x-rpm`);受隔离约束 |
 
 - 后台工作进程在变更后重新生成元数据。服务端还会在启动时重新生成被标记为陈旧的仓库。
+- 被新一次生成替换的、以校验和命名的 repodata 文件至少还会保留 15 分钟,供仍持有旧 `repomd.xml` 的客户端和缓存使用。此后下一次生成元数据时才会删除它们。
 - 在首次生成完成之前,`repomd.xml` 返回 `503`,带 `Retry-After: 5` 和 `Cache-Control: no-store`。
 - 首次上传会用基准架构 `x86_64` 创建仓库的 RPM 记录。
 - `primary.xml` 列出每个软件包的安装大小和归档大小,dnf 用它们做事务大小检查。由旧版本存储的软件包会通过一次元数据重新生成刷新;见[升级](../getting-started/upgrading.md)。
