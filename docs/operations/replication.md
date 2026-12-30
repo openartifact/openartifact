@@ -108,6 +108,7 @@ The fallback covers downloads, size and existence checks, metadata reads and the
 - The server never serves a blob with a queued delete from the replica.
 - A blob served from the replica is **repaired**: the server copies it back to the primary in the background, at most once a minute per blob, under the blob lock and with its hash checked. A client that reads a lost blob also heals it.
 - Writes always go to the primary only. A client request never writes to the replica.
+- An upload is stored on the primary even when the replica already has the same content.
 - With [presigned downloads](storage.md#presigned-urls) on, the server first checks that the primary still holds the blob, which costs one extra `HEAD`. A blob only the replica has is streamed through the server instead of redirected.
 
 ## Deletes
