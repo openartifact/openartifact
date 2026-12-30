@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 792106adfedd4086bcba00b4e964b93122e92b4a49003af5ed791445ff6ea69d -->
+<!-- English source sha256: 651dcaae82e6c33bdc730dd3f7a520f86bd773d34c0656f7bd69eac8eac380c4 -->
 
 # 性能
 
@@ -198,7 +198,8 @@ APK、Cargo、Conda、Git LFS、Maven、npm、Nix、NuGet、PyPI 和 Terraform �
 - `OPENARTIFACT_METADATA_REGEN_CONCURRENCY` 限制跨所有格式的并发运行数。
 - 同一时间只有一个服务端副本再生某个键。发现另一个副本在做同样工作的副本会带退避重试。
 - 关闭时服务端最多用 10 s 排空待处理的再生。
-- 被中断或失败的再生会重做:其请求保存在 PostgreSQL 中,直到成功为止。下一次尝试大约在 30 s 之后,重启后也是如此;如果一直失败,间隔会增长到 1 h。新的上传会立即触发再生。批量操作(例如恢复)同时最多保存 5,000 个这样的请求。
+- 被中断或失败的再生会重做:其请求保存在 PostgreSQL 中,直到成功为止。进程每次以 30 s 为期认领自己处理的请求。失败或崩溃之后,下一次尝试要等认领过期;正常关闭后认领会被释放,下一个进程在下一次轮询时接手。如果一直失败,间隔会增长到 1 h。发到运行 worker 的进程的新上传会立即触发再生;经由 `web` 进程到达的上传可能要等认领过期。
+- 一个进程最多持有 5,000 个这样的认领。批量操作(例如恢复)超出的部分以未认领状态保存,由之后的轮询取走再生。
 
 ### 存储配额
 

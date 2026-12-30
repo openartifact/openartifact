@@ -158,20 +158,15 @@ func (q *regenQueue[K]) retryDue(key K, requested time.Time) bool {
 // recordWork is Notify on a process that runs its regenerations itself: the
 // request is stored first, claimed by this process, and deleted when the run
 // has succeeded. If the process dies, or the run fails, the request is claimed
-// again once its lease lapses. One row covers every notification until then. If
-// it cannot be stored, the regeneration still runs here.
+// again once its lease lapses. A notification for a key that is held already
+// refreshes the row, so that a run of another process cannot delete it. Beyond
+// the claims a process may hold, the request is left to the poll. If it cannot
+// be stored, the regeneration still runs here.
 func (q *regenQueue[K]) recordWork(c *workq.Consumer, kind string, key K) {
 	id, payload := q.codec.encode(key)
 
 	q.mu.Lock()
 	closing := q.closing
-
-	if !closing && c.Holds(kind, id) {
-		q.notifyLocked(key)
-		q.mu.Unlock()
-
-		return
-	}
 	q.mu.Unlock()
 
 	ctx, cancel := context.WithTimeout(context.Background(), forwardTimeout)
@@ -186,9 +181,13 @@ func (q *regenQueue[K]) recordWork(c *workq.Consumer, kind string, key K) {
 	}
 
 	at, ok, err := c.Record(ctx, kind, id, payload)
-	if err != nil {
+
+	switch {
+	case err != nil:
 		q.log.Warnw("metadata regeneration could not be recorded; it is lost if this process stops before it has run",
 			"format", q.format, "key", fmt.Sprint(key), "error", err)
+	case !ok:
+		return
 	}
 
 	q.mu.Lock()
@@ -214,11 +213,11 @@ func (q *regenQueue[K]) rememberForwardedLocked(key K, now time.Time) {
 }
 
 // serveFrom registers the queue as the handler of its format's requests on c:
-// each claimed request is passed to notify (the worker's NotifyStale, which may
-// do more than queue), and is deleted once the regeneration it scheduled
-// finished. The regenerations this process starts itself are recorded as such
+// each claimed request is scheduled here, passed to also (what else the worker
+// does for a stale key; may be nil), and deleted once the regeneration it
+// scheduled finished. The regenerations this process starts itself are recorded as such
 // requests too (recordWork). Configure before the first Notify.
-func (q *regenQueue[K]) serveFrom(c *workq.Consumer, notify func(K)) {
+func (q *regenQueue[K]) serveFrom(c *workq.Consumer, also func(K)) {
 	kind := regenKindPrefix + q.format
 
 	c.Handle(kind, func(_ context.Context, r workq.Request) workq.Result {
@@ -232,7 +231,14 @@ func (q *regenQueue[K]) serveFrom(c *workq.Consumer, notify func(K)) {
 			return workq.Retry
 		}
 
-		notify(key)
+		// Not through Notify: the request is stored and claimed already.
+		q.mu.Lock()
+		q.notifyLocked(key)
+		q.mu.Unlock()
+
+		if also != nil {
+			also(key)
+		}
 
 		return workq.Later
 	})

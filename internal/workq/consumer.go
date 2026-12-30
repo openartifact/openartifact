@@ -54,10 +54,10 @@ type backend interface {
 	record(ctx context.Context, r ref, payload []byte, lease time.Duration) (time.Time, error)
 }
 
-// maxRecorded is how many claims a process may hold and still record its own
-// work (Record). A bulk operation, such as a restore, notifies every package at
-// once: renewing that many claims would load the database for longer than the
-// work takes.
+// maxRecorded bounds the claims a process holds: beyond it, Record stores work
+// unclaimed and the poll takes no more on. A bulk operation, such as a restore,
+// notifies every package at once: renewing that many claims would load the
+// database for longer than the work takes.
 const maxRecorded = 5000
 
 // finished is a Settle call waiting for the poll loop: the work that is over,
@@ -155,18 +155,25 @@ func (c *Consumer) Stop() {
 
 // Record stores work that this process is about to do itself, claimed by this
 // consumer, and returns when it was recorded: pass that to Hold once the work is
-// scheduled. ok is false when there is nothing to hold, because too many claims
-// are held already (see maxRecorded).
+// scheduled. It is also called for a key that is held already, so that the
+// stored request is newer than the work any other process may finish.
+//
+// ok is false without an error when too many claims are held to take on another
+// key (see maxRecorded): the request is stored unclaimed, and a later poll, of
+// this process or another, hands it to a Handler.
 func (c *Consumer) Record(ctx context.Context, kind, key string, payload []byte) (time.Time, bool, error) {
+	k := ref{kind, key}
+
 	c.mu.Lock()
-	full := len(c.held) >= maxRecorded
+	_, held := c.held[k]
+	full := !held && len(c.held) >= maxRecorded
 	c.mu.Unlock()
 
 	if full {
-		return time.Time{}, false, nil
+		return time.Time{}, false, c.store.put(ctx, k, payload)
 	}
 
-	at, err := c.store.record(ctx, ref{kind, key}, payload, c.lease)
+	at, err := c.store.record(ctx, k, payload, c.lease)
 
 	return at, err == nil, err
 }
@@ -183,17 +190,6 @@ func (c *Consumer) Hold(kind, key string, at time.Time) {
 	if at.After(c.held[k]) {
 		c.held[k] = at
 	}
-}
-
-// Holds reports whether a claim on (kind, key) is held: the work of it is not
-// settled, so work added to it needs no request of its own.
-func (c *Consumer) Holds(kind, key string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	_, ok := c.held[ref{kind, key}]
-
-	return ok
 }
 
 // Leave stores work for the next consumer that looks: this process is shutting
@@ -367,7 +363,15 @@ func (c *Consumer) claimAndHandle(ctx context.Context, kinds []string) error {
 		return nil
 	}
 
-	reqs, err := c.store.claim(ctx, kinds, c.batch, c.lease)
+	c.mu.Lock()
+	limit := min(c.batch, maxRecorded-len(c.held))
+	c.mu.Unlock()
+
+	if limit <= 0 {
+		return nil
+	}
+
+	reqs, err := c.store.claim(ctx, kinds, limit, c.lease)
 	if err != nil {
 		return err
 	}

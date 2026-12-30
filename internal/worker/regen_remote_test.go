@@ -6,12 +6,11 @@ package worker
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"sync"
 	"testing"
 	"time"
-
-	"database/sql"
 
 	"github.com/DATA-DOG/go-sqlmock"
 

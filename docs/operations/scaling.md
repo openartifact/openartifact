@@ -66,7 +66,7 @@ Delivery is at-least-once:
 - A request made again while its work is running is kept for another run.
 - If a worker dies, another one takes the request over once the lease has lapsed.
 - Requests for the same target coalesce: there is one row per kind and key.
-- A worker polls every 1 second. A process with role `all` polls every 10 seconds. It does its own work at once and records metadata regenerations in the same table, so that one that was interrupted or failed is taken up again. Metadata regeneration then still waits for the usual debounce.
+- A worker polls every 1 second. A process with role `all` polls every 10 seconds. It does its own work at once and records metadata regenerations in the same table, so that one that was interrupted or failed is taken up again; beyond 5,000 claimed rows, new ones wait for a later poll. Metadata regeneration then still waits for the usual debounce.
 
 Several replicas can claim requests at once: claims use `FOR UPDATE SKIP LOCKED`.
 

@@ -194,7 +194,8 @@ Uploads mark metadata stale; deb indexes, Maven `maven-metadata.xml`, npm packum
 - `OPENARTIFACT_METADATA_REGEN_CONCURRENCY` caps concurrent runs across all formats.
 - Only one server replica regenerates a key at a time. A replica that finds another one working retries with backoff.
 - On shutdown the server drains pending regenerations for up to 10 s.
-- A regeneration that was interrupted or failed is repeated: its request stays in PostgreSQL until it has succeeded. The next attempt comes after about 30 s, also after a restart; if it keeps failing, the pause grows to 1 h. A new upload starts it at once. A bulk operation, such as a restore, stores at most 5,000 such requests at a time.
+- A regeneration that was interrupted or failed is repeated: its request stays in PostgreSQL until it has succeeded. A process claims the requests it works on for 30 s at a time. After a failure, or a crash, the next attempt waits until the claim has lapsed; after a clean shutdown the claim is released, and the next process takes the request at its next poll. If it keeps failing, the pause grows to 1 h. A new upload to the process that runs the workers starts it at once; one that arrives through a `web` process can wait until the claim has lapsed.
+- One process holds at most 5,000 such claims. What a bulk operation, such as a restore, adds beyond that is stored unclaimed and regenerated as later polls take it.
 
 ### Storage quota
 

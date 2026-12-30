@@ -35,7 +35,7 @@ func newRecordingProcess(
 		c: workq.NewConsumer(workq.NewStore(f.pg.GetDB()), testLogger(t)).WithPollInterval(20 * time.Millisecond),
 	}
 	p.q.setCodec(stringRegenCodec())
-	p.q.serveFrom(p.c, p.q.Notify)
+	p.q.serveFrom(p.c, nil)
 
 	p.c.Start(context.Background())
 	t.Cleanup(p.c.Stop)
@@ -151,4 +151,43 @@ func TestRecordedRegenerationSurvivesTheProcess(t *testing.T) {
 		return nil
 	})
 	pollUntil(t, "the next process to do both", func() bool { return runs.Load() == 2 && f.regenRequests() == 0 })
+}
+
+// Two processes serve the same key: the request a process recorded for work it
+// already had outlives the run another process finishes.
+func TestRecordedRegenerationOfAHeldKeyOutlivesAnotherProcess(t *testing.T) {
+	f := newCleanupSeed(t)
+
+	running, fail := make(chan struct{}), make(chan struct{})
+
+	var runs atomic.Int32
+
+	holder := newRecordingProcess(t, f, func(context.Context, string) error {
+		if runs.Add(1) == 1 {
+			close(running)
+			<-fail
+		}
+
+		return errRecordTest
+	})
+	other := workq.NewConsumer(workq.NewStore(f.pg.GetDB()), testLogger(t))
+
+	holder.q.Notify("repo")
+	<-running
+
+	at, ok, err := other.Record(t.Context(), "regen:test", "repo", nil)
+	if err != nil || !ok {
+		t.Fatalf("record = %v, %v", ok, err)
+	}
+
+	other.Hold("regen:test", "repo", at)
+	holder.q.Notify("repo")
+	other.Settle("regen:test", "repo", true)
+	other.Flush(t.Context())
+
+	if n := f.regenRequests(); n != 1 {
+		t.Errorf("%d requests after the other process finished, want 1", n)
+	}
+
+	close(fail)
 }

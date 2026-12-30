@@ -7,6 +7,7 @@ package workq
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"sync"
 	"testing"
@@ -31,12 +32,16 @@ type fakeBackend struct {
 	released []ref
 	left     []ref
 	recorded []ref
-	claimErr error
+	// claimLimit is the limit of the last claim.
+	claimLimit int
+	claimErr   error
 }
 
-func (f *fakeBackend) claim(_ context.Context, kinds []string, _ int, _ time.Duration) ([]Request, error) {
+func (f *fakeBackend) claim(_ context.Context, kinds []string, limit int, _ time.Duration) ([]Request, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	f.claimLimit = limit
 
 	f.kinds = kinds
 
@@ -428,13 +433,13 @@ func TestConsumerRecordedWorkIsFinishedUpToItsRequest(t *testing.T) {
 
 	first := record()
 
-	if !c.Holds("regen:rpm", "repo") {
+	if !holds(c, "regen:rpm", "repo") {
 		t.Fatal("the recorded request is not held")
 	}
 
 	c.Settle("regen:rpm", "repo", true)
 
-	if c.Holds("regen:rpm", "repo") {
+	if holds(c, "regen:rpm", "repo") {
 		t.Fatal("the settled request is still held")
 	}
 
@@ -446,7 +451,7 @@ func TestConsumerRecordedWorkIsFinishedUpToItsRequest(t *testing.T) {
 		t.Errorf("finished = %+v, want one delete up to %v", calls, first)
 	}
 
-	if !c.Holds("regen:rpm", "repo") {
+	if !holds(c, "regen:rpm", "repo") {
 		t.Error("the later request is not held any more")
 	}
 
@@ -458,20 +463,49 @@ func TestConsumerRecordedWorkIsFinishedUpToItsRequest(t *testing.T) {
 	}
 }
 
-// A bulk operation does not make the process renew a claim per package.
-func TestConsumerRecordsABoundedNumberOfRequests(t *testing.T) {
-	fb := &fakeBackend{}
+// A bulk operation does not make the process renew a claim per package: what
+// does not fit is stored for a later poll, and a held key is still refreshed.
+func TestConsumerRecordsABoundedNumberOfClaims(t *testing.T) {
+	fb := &fakeBackend{queue: []Request{{Kind: "regen:maven", Key: "queued", RequestedAt: time.Unix(1, 0)}}}
 	c := newConsumer(fb, testLog(t))
+	c.Handle("regen:maven", func(context.Context, Request) Result { return Later })
 
-	for i := range maxRecorded {
+	for i := range maxRecorded - 1 {
 		c.Hold("regen:maven", strconv.Itoa(i), time.Unix(1, 0))
 	}
 
-	if _, ok, err := c.Record(t.Context(), "regen:maven", "one more", nil); ok || err != nil {
-		t.Errorf("record beyond the limit = %v, %v; want nothing recorded", ok, err)
+	c.tick(t.Context(), []string{"regen:maven"})
+
+	if fb.claimLimit != 1 {
+		t.Errorf("claim limit = %d with room for one", fb.claimLimit)
 	}
 
-	if len(fb.recorded) != 0 {
-		t.Errorf("stored %v", fb.recorded)
+	if _, ok, err := c.Record(t.Context(), "regen:maven", "one more", nil); ok || err != nil {
+		t.Errorf("record beyond the limit = %v, %v; want it left to the poll", ok, err)
 	}
+
+	if _, ok, err := c.Record(t.Context(), "regen:maven", "0", nil); !ok || err != nil {
+		t.Errorf("record of a held key = %v, %v; want it refreshed", ok, err)
+	}
+
+	if !slices.Equal(fb.left, []ref{{"regen:maven", "one more"}}) || !slices.Equal(fb.recorded, []ref{{"regen:maven", "0"}}) {
+		t.Errorf("stored unclaimed %v, claimed %v", fb.left, fb.recorded)
+	}
+
+	fb.claimLimit = 0
+
+	c.tick(t.Context(), []string{"regen:maven"})
+
+	if fb.claimLimit != 0 {
+		t.Errorf("claimed up to %d requests with no room left", fb.claimLimit)
+	}
+}
+
+func holds(c *Consumer, kind, key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	_, ok := c.held[ref{kind, key}]
+
+	return ok
 }
