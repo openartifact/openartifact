@@ -4,6 +4,7 @@
 
 import { request, downloadAttachment, JSON_HEADERS } from './client'
 import type { SbomReport } from './generated/types.gen'
+import { listByArtifact } from '../lib/artifactFilter'
 
 /** One stored SBOM report; `artifact_id` is the package row (file) it describes. */
 export type SbomItem = Required<Pick<SbomReport, 'id' | 'artifact_id' | 'format'>> &
@@ -24,9 +25,13 @@ const sbomUrl = (repo: string): string => `/api/v1/repositories/${encodeURICompo
 
 const downloadUrl = (repo: string, id: string): string => `${sbomUrl(repo)}/${encodeURIComponent(id)}/download`
 
-export async function listSboms(repo: string): Promise<SbomItem[]> {
-  const res = await request<{ reports?: SbomItem[] }>(sbomUrl(repo))
-  return res?.reports ?? []
+/** The repository's reports, or only those of `artifactIds`. */
+export function listSboms(repo: string, artifactIds?: readonly string[]): Promise<SbomItem[]> {
+  return listByArtifact(artifactIds, async (params) => {
+    const query = params.length > 0 ? `?${new URLSearchParams(params)}` : ''
+    const res = await request<{ reports?: SbomItem[] }>(`${sbomUrl(repo)}${query}`)
+    return res?.reports ?? []
+  })
 }
 
 export function getSbomDocument(repo: string, id: string): Promise<CycloneDxDocument> {
