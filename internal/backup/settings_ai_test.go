@@ -43,6 +43,18 @@ func TestGuardAIEndpoint(t *testing.T) {
 			map[string]string{ai.SettingEnabled: "false", ai.SettingBaseURL: ""},
 		},
 		{
+			"a key not in use yet is cleared when its endpoint is emptied",
+			map[string]string{ai.SettingBaseURL: target, ai.SettingAPIKey: "sealed"},
+			map[string]string{ai.SettingEnabled: "true"},
+			map[string]string{ai.SettingEnabled: "false", ai.SettingBaseURL: "", ai.SettingAPIKey: ""},
+		},
+		{
+			"a key not in use yet is cleared when the archive moves to the environment's endpoint",
+			map[string]string{ai.SettingBaseURL: target, ai.SettingAPIKey: "sealed"},
+			map[string]string{ai.SettingEnabled: "true", ai.SettingBaseURL: ""},
+			map[string]string{ai.SettingEnabled: "true", ai.SettingBaseURL: "", ai.SettingAPIKey: ""},
+		},
+		{
 			"an archive without AI settings changes nothing",
 			map[string]string{ai.SettingBaseURL: target},
 			map[string]string{},
@@ -54,7 +66,7 @@ func TestGuardAIEndpoint(t *testing.T) {
 			engine.SetAIEnv(ai.Settings{Config: ai.Config{APIKey: "from-env"}})
 
 			got := maps.Clone(tc.archived)
-			engine.guardAIEndpoint(context.Background(), got)
+			engine.guardSettings(context.Background(), got)
 
 			if !maps.Equal(got, tc.want) {
 				t.Errorf("settings to write = %v, want %v", got, tc.want)

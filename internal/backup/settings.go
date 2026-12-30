@@ -35,8 +35,7 @@ func (e *Engine) restoreSystemSettings(ctx context.Context, r io.Reader, st *res
 		}
 	}
 
-	e.guardAIEndpoint(ctx, settings)
-	e.guardDependencyTrackEndpoint(ctx, settings)
+	e.guardSettings(ctx, settings)
 
 	for _, key := range slices.Sorted(maps.Keys(settings)) {
 		k, _ := json.Marshal(key)           //nolint:errchkjson // a string always marshals
@@ -47,12 +46,52 @@ func (e *Engine) restoreSystemSettings(ctx context.Context, r io.Reader, st *res
 	return nil
 }
 
+// guardSettings rewrites the archived settings so that no credential this server
+// holds is paired with another endpoint.
+func (e *Engine) guardSettings(ctx context.Context, settings map[string]string) {
+	e.guardAIEndpoint(ctx, settings)
+	e.dropDormantAIKey(ctx, settings)
+	e.guardDependencyTrackEndpoint(ctx, settings)
+}
+
+// dropDormantAIKey clears a stored AI key that is not in use yet when the
+// restore both brings it into use, by saving ai.enabled, and changes the stored
+// endpoint it was saved with.
+func (e *Engine) dropDormantAIKey(ctx context.Context, settings map[string]string) {
+	if _, ok := settings[settingAIEnabled]; !ok {
+		return
+	}
+
+	if enabled, err := e.db.GetSystemSetting(ctx, settingAIEnabled); err != nil || enabled != "" {
+		return
+	}
+
+	if key, err := e.db.GetSystemSetting(ctx, settingAIAPIKey); err != nil || key == "" {
+		return
+	}
+
+	for _, field := range []string{settingAIProvider, settingAIBaseURL} {
+		written, ok := settings[field]
+		if !ok {
+			continue
+		}
+
+		if stored, err := e.db.GetSystemSetting(ctx, field); err != nil || stored != written {
+			settings[settingAIAPIKey] = ""
+			e.log.Warnw("clearing the stored AI key, which was not in use: the restore changes the endpoint it was saved with")
+
+			return
+		}
+	}
+}
+
 // The AI settings the guards judge and write. Builds without AI lack the ai
 // package, which names them too.
 const (
 	settingAIEnabled  = "ai.enabled"
 	settingAIProvider = "ai.provider"
 	settingAIBaseURL  = "ai.base_url"
+	settingAIAPIKey   = "ai.api_key"
 )
 
 // keepAIEndpoint rewrites the archived settings so that this server's provider
