@@ -184,6 +184,96 @@ func TestOCI_HoldsReachWhatIsNotStoredOrNamedBySHA512(t *testing.T) {
 	})
 }
 
+// rowHoldDB holds manifests by what a list of records resolves to at the time
+// of the check, like records naming an image or a cache entry id.
+type rowHoldDB struct {
+	*memDB
+
+	held func() []quarantine.HeldManifest
+}
+
+func (d *rowHoldDB) QuarantinedManifestDigests(context.Context, string) ([]quarantine.HeldManifest, error) {
+	return d.held(), nil
+}
+
+// A record whose image cannot deliver its manifest does not keep another record
+// of the same manifest from being followed.
+func TestOCI_HoldRecordsAreFollowedPastAnUnresolvedOne(t *testing.T) {
+	for _, order := range [][]string{{"library/gone", "library/alpine"}, {"library/alpine", "library/gone"}} {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			t.Run(method+"/"+order[0]+" first", func(t *testing.T) {
+				f := newOCIFixture(t)
+				layer := f.reg.addBlob("library/alpine", "layer-bytes")
+				f.reg.addBlob("library/other", "layer-bytes")
+				manifest := f.reg.addManifest("library/alpine", "3.20", imageManifest(layer))
+				sum := strings.TrimPrefix(manifest, "sha256:")
+
+				f.svc.db = &rowHoldDB{memDB: f.db, held: func() []quarantine.HeldManifest {
+					return []quarantine.HeldManifest{
+						{Sum: sum, Image: order[0], Reason: quarantine.ReasonScan},
+						{Sum: sum, Image: order[1], Reason: quarantine.ReasonScan},
+					}
+				}}
+
+				if w := f.do(method, "hub/library/other/blobs/"+layer); w.Code != http.StatusForbidden {
+					t.Errorf("status = %d, want 403", w.Code)
+				}
+			})
+		}
+	}
+}
+
+// Reading a held manifest again after its blob was lost keeps the cache row the
+// record names.
+func TestOCI_HoldByCacheEntrySurvivesALostBlob(t *testing.T) {
+	const image = "hub/library/alpine/"
+
+	for name, upstreamHasIt := range map[string]bool{"upstream has it": true, "upstream lost it meanwhile": false} {
+		t.Run(name, func(t *testing.T) {
+			f := newOCIFixture(t)
+			layer := f.reg.addBlob("library/alpine", "layer-bytes")
+			body := imageManifest(layer)
+			manifest := f.reg.addManifest("library/alpine", "3.20", body)
+			sum := strings.TrimPrefix(manifest, "sha256:")
+			key := "library/alpine/manifests/" + manifest
+
+			for _, p := range []string{"manifests/" + manifest, "blobs/" + layer} {
+				if w := f.do(http.MethodGet, image+p); w.Code != http.StatusOK {
+					t.Fatalf("GET %s = %d %s", p, w.Code, w.Body.String())
+				}
+			}
+
+			id := f.db.entry(f.repo.ID, key).ID + "-held"
+			f.db.entries[f.repo.ID+"|"+key].ID = id
+			f.svc.db = &rowHoldDB{memDB: f.db, held: func() []quarantine.HeldManifest {
+				for _, e := range f.db.entries {
+					if e.ID == id && e.BlobKey != "" {
+						return []quarantine.HeldManifest{{Sum: e.BlobKey, Image: "library/alpine", Reason: quarantine.ReasonScan}}
+					}
+				}
+
+				return nil
+			}}
+
+			if err := f.svc.blobStore.Delete(context.Background(), sum); err != nil {
+				t.Fatal(err)
+			}
+
+			if !upstreamHasIt {
+				f.reg.set(func() { delete(f.reg.manifests, "library/alpine:"+manifest) })
+				f.do(http.MethodGet, image+"blobs/"+layer)
+				f.reg.set(func() { f.reg.manifests["library/alpine:"+manifest] = body })
+			}
+
+			for i := range 2 {
+				if w := f.do(http.MethodGet, image+"blobs/"+layer); w.Code != http.StatusForbidden {
+					t.Errorf("request %d = %d, want 403", i+1, w.Code)
+				}
+			}
+		})
+	}
+}
+
 func TestOCI_InheritedHoldReportsItsReason(t *testing.T) {
 	for name, tc := range map[string]struct {
 		license bool

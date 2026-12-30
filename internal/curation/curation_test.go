@@ -452,6 +452,9 @@ func TestSetCanHide(t *testing.T) {
 		"denylist with a block":   {mode: ModeDenylist, rules: []Rule{block}, any: true, lib: true},
 		"allowlist without rules": {mode: ModeAllowlist, any: true, lib: true, otherP: true},
 		"allowlist of all of lib": {mode: ModeAllowlist, rules: []Rule{allow}, any: true, otherP: true},
+		"allowlist of lib at *":   {mode: ModeAllowlist, rules: []Rule{{Action: ActionAllow, Package: "lib", Version: "*"}}, any: true, otherP: true},
+		"allowlist of lib at **":  {mode: ModeAllowlist, rules: []Rule{{Action: ActionAllow, Package: "lib", Version: "**"}}, any: true, otherP: true},
+		"allowlist of lib at 1.*": {mode: ModeAllowlist, rules: []Rule{{Action: ActionAllow, Package: "lib", Version: "1.*"}}, any: true, lib: true, otherP: true},
 		"allowlist, one blocked":  {mode: ModeAllowlist, rules: []Rule{allow, block}, any: true, lib: true, otherP: true},
 	} {
 		t.Run(name, func(t *testing.T) {

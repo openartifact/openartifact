@@ -78,7 +78,10 @@ func (s *Service) ociHeldByImage(
 		return "", fmt.Errorf("list quarantined manifests: %w", err)
 	}
 
-	walk := ociWalk{repo: repo, digests: digests, seen: map[string]bool{}, fetches: maxHeldManifestFetches}
+	walk := ociWalk{
+		repo: repo, digests: digests,
+		seen: map[ociVisit]bool{}, asked: map[string]bool{}, fetches: maxHeldManifestFetches,
+	}
 
 	// Scan holds first: what both kinds of hold reach reports the scan.
 	for _, reason := range []quarantine.Reason{quarantine.ReasonScan, quarantine.ReasonLicense} {
@@ -110,9 +113,15 @@ func (s *Service) ociHeldByImage(
 type ociWalk struct {
 	repo    *models.Repository
 	digests []string
-	seen    map[string]bool
+	seen    map[ociVisit]bool
+	// asked are the cache keys already asked of the upstream.
+	asked   map[string]bool
 	fetches int
 }
+
+// ociVisit is a manifest looked up in the images of one held record: another
+// record's image may deliver what this one does not.
+type ociVisit struct{ digest, image string }
 
 // walkHeld reports whether the manifest digest, stored in one of images, is or
 // references one of the digests searched for.
@@ -123,11 +132,12 @@ func (s *Service) walkHeld(ctx context.Context, walk *ociWalk, digest string, im
 		d := queue[0]
 		queue = queue[1:]
 
-		if walk.seen[d] {
+		visit := ociVisit{d, images[0]}
+		if walk.seen[visit] {
 			continue
 		}
 
-		walk.seen[d] = true
+		walk.seen[visit] = true
 
 		if slices.Contains(walk.digests, d) {
 			return true, nil
@@ -233,38 +243,29 @@ func (s *Service) manifestBlob(ctx context.Context, sum string) ([]byte, error) 
 }
 
 // fetchHeldManifest pulls the manifest digest through from the first of images
-// whose upstream repository has it. data is nil when none delivers it.
+// whose upstream repository has it. data is nil when none delivers it. A cache
+// row of the manifest that lost its blob is overwritten, never dropped: a
+// quarantine record may name it by its id.
 func (s *Service) fetchHeldManifest(
 	ctx context.Context, walk *ociWalk, digest string, images []string,
 ) (string, []byte, error) {
 	repo := walk.repo
 
 	for _, image := range images {
-		if walk.fetches == 0 || !ocipath.ValidImage(image) {
+		key := image + "/manifests/" + digest
+
+		if walk.fetches == 0 {
 			break
 		}
 
+		if walk.asked[key] || !ocipath.ValidImage(image) {
+			continue
+		}
+
+		walk.asked[key] = true
 		walk.fetches--
 
-		up, err := ociTarget(repo, image)
-		if err != nil {
-			return "", nil, fmt.Errorf("upstream of a quarantined manifest: %w", err)
-		}
-
-		key := image + "/manifests/" + digest
-		fetch := func(fctx context.Context) (*models.ProxyCacheEntry, error) {
-			return s.fetchOCIManifest(fctx, repo, up, digest, key)
-		}
-
-		res, err := s.resolveEntry(ctx, repo, key, fetch)
-		if err == nil && res.fromCache {
-			// The row outlived its blob: fetch again.
-			if derr := s.db.DeleteProxyCacheEntry(ctx, repo.ID, key); derr != nil {
-				return "", nil, fmt.Errorf("drop cache entry of a quarantined manifest: %w", derr)
-			}
-
-			res, err = s.resolveEntry(ctx, repo, key, fetch)
-		}
+		entry, err := s.refetchManifest(ctx, repo, image, digest, key)
 
 		switch {
 		case errors.Is(err, errNotFound), errors.Is(err, errUpstreamDenied):
@@ -276,12 +277,50 @@ func (s *Service) fetchHeldManifest(
 			return "", nil, fmt.Errorf("fetch quarantined manifest: %w", err)
 		}
 
-		data, err := s.manifestBlob(ctx, res.entry.BlobKey)
+		data, err := s.manifestBlob(ctx, entry.BlobKey)
 
-		return res.entry.BlobKey, data, err
+		return entry.BlobKey, data, err
 	}
 
 	return "", nil, nil
+}
+
+// refetchManifest downloads the manifest digest of image into the cache under
+// key, whatever the row says it holds; a remembered 404 is honored.
+func (s *Service) refetchManifest(
+	ctx context.Context, repo *models.Repository, image, digest, key string,
+) (*models.ProxyCacheEntry, error) {
+	if _, _, err := s.lookup(ctx, repo, key); err != nil {
+		return nil, err
+	}
+
+	up, err := ociTarget(repo, image)
+	if err != nil {
+		return nil, fmt.Errorf("upstream of a quarantined manifest: %w", err)
+	}
+
+	// Not the flight of a client pull, which answers from the row.
+	res, err := s.flights.do(ctx, flightKey(repo, key)+"\x00held", func() (*resolution, error) {
+		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), fetchTimeout)
+		defer cancel()
+
+		entry, ferr := s.getOCI(fctx, repo, up, up.base+"/v2/"+up.name+"/manifests/"+digest, key, ociManifestAccept,
+			ociSpec{manifest: true, digest: digest, limit: min(maxManifestBody, s.maxBody), keepRow: true})
+		if ferr != nil {
+			return nil, ferr
+		}
+
+		return &resolution{entry: entry}, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if res == nil {
+		return nil, errInternal
+	}
+
+	return res.entry, nil
 }
 
 // parseOCIRefs reads the digests a manifest names; content that is not a

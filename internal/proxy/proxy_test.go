@@ -134,6 +134,11 @@ func (d *memDB) UpsertProxyCacheEntry(_ context.Context, e *models.ProxyCacheEnt
 		cp.Origin = old.Origin
 	}
 
+	// Like the database: a row keeps its id when it is written again.
+	if old := d.entries[e.RepositoryID+"|"+e.CacheKey]; old != nil {
+		cp.ID, e.ID = old.ID, old.ID
+	}
+
 	d.entries[e.RepositoryID+"|"+e.CacheKey] = &cp
 
 	return nil
