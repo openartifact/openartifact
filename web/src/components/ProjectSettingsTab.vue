@@ -126,6 +126,7 @@ import ProjectCleanupDefaults from './ProjectCleanupDefaults.vue'
 import ProjectPolicyDrawer from './ProjectPolicyDrawer.vue'
 import ProjectTokensLink from './ProjectTokensLink.vue'
 import { deleteProject, updateProject, PROJECT_REPO_TYPES, type Project } from '../api/projects'
+import { keepEdits } from '../lib/formMerge'
 import { formatLabel } from '../lib/formats'
 import { errorStatus } from '../lib/projectAccess'
 import { useSessionStore } from '../stores/session'
@@ -152,11 +153,27 @@ const displayName = ref('')
 const description = ref('')
 const saving = ref(false)
 
+interface Texts {
+  displayName: string
+  description: string
+}
+const textsOf = (p: Project): Texts => ({ displayName: p.display_name ?? '', description: p.description ?? '' })
+
+// What the fields held before the user changed them.
+let initial = textsOf(props.project)
+
+// The same project comes in again when another section saved it: what the user is typing here stays.
 watch(
   () => props.project,
-  (p) => {
-    displayName.value = p.display_name ?? ''
-    description.value = p.description ?? ''
+  (p, previous) => {
+    const next = textsOf(p)
+    const shown =
+      previous && previous.id === p.id
+        ? keepEdits({ displayName: displayName.value, description: description.value }, initial, next)
+        : next
+    displayName.value = shown.displayName
+    description.value = shown.description
+    initial = next
   },
   { immediate: true },
 )
@@ -170,6 +187,7 @@ const dirty = computed(
 async function save(): Promise<void> {
   if (!props.project.name || saving.value || !dirty.value) return
   saving.value = true
+  const sent: Texts = { displayName: displayName.value, description: description.value }
   try {
     // Empty strings are sent on purpose so a field can be cleared.
     const updated = await updateProject(props.project.name, {
@@ -177,6 +195,8 @@ async function save(): Promise<void> {
       description: description.value.trim(),
     })
     toasts.success(t('projects.settings.saved'))
+    // Only what was typed while the request ran is still an edit.
+    initial = sent
     emit('saved', updated)
   } catch (err) {
     toasts.error(errorStatus(err) === 403 ? t('projects.settings.forbidden') : t('projects.settings.saveFailed'))

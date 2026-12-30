@@ -10,9 +10,12 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openartifact/openartifact/internal/ocipath"
 
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -398,7 +401,8 @@ func TestRepositoryTargetsScopeOneImage(t *testing.T) {
 	}
 
 	read, write := byName["read"], byName["write"]
-	if read.RepositoryFilter != "konflux" || read.PathPattern != `a\.b/c-d/.*` {
+	if read.RepositoryFilter != "konflux" ||
+		read.PathPattern != `a\.b/c-d/((manifests|blobs|tags|referrers)(/[^/]*)?|blobs/uploads/[^/]*)` {
 		t.Errorf("read target = %+v, want it scoped to konflux and the image path", read)
 	}
 
@@ -705,6 +709,22 @@ func TestTags(t *testing.T) {
 	}
 }
 
+func TestRepositoryDeleteHonoursImmutableReleases(t *testing.T) {
+	h := newHarness(t)
+
+	h.do(http.MethodPost, "/repository", map[string]string{"namespace": "locked", "visibility": "private", "repository": "ns/comp"})
+	h.store.tags["org-5/ns/comp"] = []*models.DockerTag{{ID: "t1", Name: "v1", ManifestDigest: "sha256:aaa"}}
+
+	runSteps(t, h, []step{
+		{name: "refused", method: http.MethodDelete, path: "/repository/locked/ns/comp", status: 409},
+		{name: "still there", method: http.MethodGet, path: "/repository/locked/ns/comp", status: 200},
+	})
+
+	if len(h.store.deletedTags) != 0 {
+		t.Errorf("deleted tags = %v, want none", h.store.deletedTags)
+	}
+}
+
 func TestTagDeleteHonoursImmutableReleases(t *testing.T) {
 	h := newHarness(t)
 
@@ -957,5 +977,34 @@ func TestRobotBackingAccountNameFitsUsernameLimit(t *testing.T) {
 		if strings.HasPrefix(username, robotUserPrefix) && len(username) > 64 {
 			t.Errorf("service account username %q exceeds the 64 character limit", username)
 		}
+	}
+}
+
+// An image's target does not reach an image nested under its name.
+func TestImageTargetScope(t *testing.T) {
+	re := regexp.MustCompile("^(?:" + imageTarget("org", "app", "id", "read", nil).PathPattern + ")$")
+
+	sub := func(rest string) string { return ocipath.Resource("repo/"+rest, ocipath.Parse("repo/"+rest).Name) }
+
+	for path, want := range map[string]bool{
+		"app/manifests/latest":               true,
+		"app/tags/list":                      true,
+		"app/referrers/sha256:abc":           true,
+		"app/blobs/sha256:abc":               true,
+		"app/blobs/uploads":                  true,
+		"app/blobs/uploads/":                 true,
+		"app/blobs/uploads/0b7e":             true,
+		"app/sub/manifests/v1":               false,
+		"app/manifests/sub/manifests/latest": false,
+		"app/blobs/tags/list":                false,
+		"app/blobs/uploads/manifests/latest": false,
+		"app/tags/sub/blobs/uploads/":        false,
+	} {
+		t.Run(path, func(t *testing.T) {
+			// The path RBAC judges for a request of /v2/repo/<path>.
+			if got := re.MatchString(sub(path)); got != want {
+				t.Errorf("match = %v, want %v", got, want)
+			}
+		})
 	}
 }

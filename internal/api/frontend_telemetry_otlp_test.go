@@ -299,3 +299,33 @@ func TestFrontendTelemetryRelayRateLimitsPerUser(t *testing.T) {
 		t.Errorf("after the bucket refilled = %d, want 200", rec.Code)
 	}
 }
+
+func TestSanitizeOTLPRefusesEmptyEntryFloods(t *testing.T) {
+	traces := &colltrace.ExportTraceServiceRequest{}
+	logs := &colllogs.ExportLogsServiceRequest{}
+
+	for range relayMaxGroups + 1 {
+		traces.ResourceSpans = append(traces.ResourceSpans, &tracepb.ResourceSpans{})
+		logs.ResourceLogs = append(logs.ResourceLogs, &logspb.ResourceLogs{})
+	}
+
+	scopes := &colltrace.ExportTraceServiceRequest{ResourceSpans: []*tracepb.ResourceSpans{{}}}
+	for range relayMaxGroups {
+		scopes.ResourceSpans[0].ScopeSpans = append(scopes.ResourceSpans[0].ScopeSpans, &tracepb.ScopeSpans{})
+	}
+
+	for name, tc := range map[string]struct {
+		signal string
+		msg    proto.Message
+	}{
+		"resources": {"traces", traces},
+		"logs":      {"logs", logs},
+		"scopes":    {"traces", scopes},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := sanitizeOTLP(tc.signal, mustMarshal(tc.msg)); err == nil {
+				t.Error("accepted")
+			}
+		})
+	}
+}

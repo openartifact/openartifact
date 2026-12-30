@@ -61,6 +61,9 @@ type SnapshotReads interface {
 	// ExportPackageRows streams a repository's rows of one generic package table
 	// (see PackageRowSet), as JSON objects.
 	ExportPackageRows(ctx context.Context, set PackageRowSet, repoID string, fn func(row []byte) error) error
+	// ExportConfigRows streams the rows of one configuration table.
+	ExportConfigRows(ctx context.Context, table string, fn func(row []byte) error) error
+	ProxyCacheKeys(ctx context.Context, repoID string, ids []string) (map[string]string, error)
 	GetProjectQuota(ctx context.Context, projectID string) (*models.ProjectQuota, error)
 	ListAIAnalyses(
 		ctx context.Context,

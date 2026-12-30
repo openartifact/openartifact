@@ -233,6 +233,11 @@ func (c *call) createRepository() {
 	writeJSON(c.w, http.StatusCreated, repositoryView(org, q))
 }
 
+// imagePathSuffix follows an image name in the path pattern of its target: the
+// registry resources of that image, each one level deep, and not those of an
+// image nested under its name.
+const imagePathSuffix = `/((manifests|blobs|tags|referrers)(/[^/]*)?|blobs/uploads/[^/]*)`
+
 // imageTarget is the permission target that scopes a principal to one image of
 // the organization: the registry authorizes an image's manifests, tags and
 // blobs by their path below the image.
@@ -240,7 +245,7 @@ func imageTarget(orgName, image, id, role string, actions []string) models.Permi
 	return models.PermissionTarget{
 		Name:             "quay-" + id + "-" + role,
 		RepositoryFilter: regexp.QuoteMeta(orgName),
-		PathPattern:      regexp.QuoteMeta(image) + "/.*",
+		PathPattern:      regexp.QuoteMeta(image) + imagePathSuffix,
 		Actions:          actions,
 	}
 }
@@ -276,7 +281,15 @@ func (rc *repoCall) getRepository() {
 	writeJSON(rc.w, http.StatusOK, repositoryView(rc.org, rc.q))
 }
 
+// deleteRepository deletes the image's tags the way a tag delete does
+// (through the trash, with audit and webhook) and then the image record. On a
+// repository with immutable releases an image that still has tags is refused
+// with 409 and left as it is.
 func (rc *repoCall) deleteRepository() {
+	if !rc.deleteAllTags() {
+		return
+	}
+
 	if err := rc.h.db.DeleteQuayRepository(rc.r.Context(), rc.q); err != nil {
 		rc.internalError("delete repository", err)
 		return

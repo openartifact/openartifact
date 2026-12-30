@@ -273,15 +273,9 @@ func oaAssetPath(repo sourceRepo, row oaPackage) string {
 
 		return group + "/" + artifact + "/" + row.Version + "/" + row.Filename
 	case formatAPK:
-		return path.Dir(row.Name) + "/" + row.Arch + "/" + row.Filename
+		return apkListedPath(listedPackage{Name: row.Name, Arch: row.Arch, Filename: row.Filename})
 	case formatTerraform:
-		if strings.HasPrefix(row.Name, "providers/") {
-			osName, goArch, _ := strings.Cut(row.Arch, "_")
-
-			return row.Name + "/" + row.Version + "/" + osName + "/" + goArch
-		}
-
-		return row.Name + "/" + row.Version
+		return terraformListedPath(listedPackage{Name: row.Name, Version: row.Version, Arch: row.Arch})
 	case formatDocker:
 		return dockerSourcePath(repo.Name, row.Name, row.Version)
 	}

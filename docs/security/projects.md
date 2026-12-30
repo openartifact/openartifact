@@ -111,6 +111,7 @@ A project token is a CI credential that belongs to one project. Each token is a 
 - A project has at most 100 active tokens, and active names are unique per project (`409` otherwise). A revoked token's name can be reused.
 - Maintainers, owners and admins list and revoke every token of the project; other members only their own. Revocation is immediate on every replica that shares the database (the auth cache is invalidated with the write).
 - When a token's creator is removed from the project, disabled or deleted, all their tokens in that project are revoked in the same transaction. Access a creator holds through a group stays a membership, so remove the group grant too.
+- A token whose role is above what its creator still holds is revoked in the same way, whatever took the role away: a role change, group membership (also through an SSO login), a deleted group, or a global admin grant that was edited or removed.
 - Expired and revoked tokens and their service accounts are purged by the auth purge worker.
 - Project tokens are **not included in backups**: after a restore, mint them again.
 

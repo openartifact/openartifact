@@ -5,6 +5,7 @@
 package tiering
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -247,6 +248,177 @@ func TestStoreCachesPrimaryPlacement(t *testing.T) {
 
 	if n := placementCalls() - before; n != 0 {
 		t.Errorf("the second read asked the database %d times", n)
+	}
+}
+
+// slowStore answers a Get only once release is closed, whatever its context
+// says, and reports the reader it opened then as closed.
+type slowStore struct {
+	storage.BlobStore
+
+	release, closed chan struct{}
+}
+
+func (s slowStore) Get(ctx context.Context, id string) (io.ReadCloser, error) {
+	<-s.release
+
+	rc, err := s.BlobStore.Get(ctx, id)
+
+	return closeSignal{rc, s.closed}, err
+}
+
+type closeSignal struct {
+	io.ReadCloser
+
+	closed chan struct{}
+}
+
+func (c closeSignal) Close() error {
+	close(c.closed)
+
+	return c.ReadCloser.Close()
+}
+
+// Another replica moved the blob, but this one still remembers the primary
+// store, which hangs: the read goes on to the tier the database names.
+func TestStoreLeavesAHangingTierTheBlobMovedOff(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	data := []byte("moved by another replica")
+	sha := r.addBlob(data, 0)
+	hot := slowStore{r.hot, make(chan struct{}), make(chan struct{})}
+
+	r.replaceTier("", func(c *Tier) { c.Store = hot })
+
+	if _, err := r.cold.Put(context.Background(), bytes.NewReader(data), map[string]string{"sha256": sha}); err != nil {
+		t.Fatalf("put on the cold tier: %v", err)
+	}
+
+	r.db.blobs[sha].BackendID = testColdBackend
+	r.store.patience = 10 * time.Millisecond
+	r.store.cachePut(sha, "")
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	done := make(chan error, 1)
+	go func() {
+		rc, err := r.store.Get(ctx, sha)
+		if err == nil {
+			err = rc.Close()
+		}
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Errorf("Get = %v", err)
+		}
+	case <-ctx.Done():
+		t.Error("the read waited for the hanging tier")
+	}
+
+	if backend, ok := r.store.cacheGet(sha); !ok || backend != testColdBackend {
+		t.Errorf("cached placement = %q, %v; want the cold tier", backend, ok)
+	}
+
+	close(hot.release)
+
+	select {
+	case <-hot.closed:
+	case <-time.After(10 * time.Second):
+		t.Error("the reader of the late answer was not closed")
+	}
+}
+
+// blockedPlacementDB does not answer a placement query until its context ends.
+type blockedPlacementDB struct {
+	placementDB
+
+	asked, canceled chan struct{}
+}
+
+func (b blockedPlacementDB) GetBlobPlacement(ctx context.Context, _ string) (string, int64, bool, error) {
+	close(b.asked)
+	<-ctx.Done()
+	close(b.canceled)
+
+	return "", 0, false, ctx.Err()
+}
+
+// The answer of a slow tier does not wait for a database that is slower still.
+func TestStoreSlowTierAnswerDoesNotWaitForTheDatabase(t *testing.T) {
+	t.Parallel()
+
+	r := newRig(t)
+	data := []byte("slow tier, slower database")
+	sha := r.addBlob(data, 0)
+	hot := slowStore{r.hot, make(chan struct{}), make(chan struct{})}
+	db := blockedPlacementDB{r.db, make(chan struct{}), make(chan struct{})}
+
+	r.replaceTier("", func(c *Tier) { c.Store = hot })
+
+	r.store.db = db
+	r.store.patience = time.Millisecond
+	r.store.cachePut(sha, "")
+
+	go func() {
+		<-db.asked
+		close(hot.release)
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	rc, err := r.store.Get(ctx, sha)
+	if err != nil {
+		t.Fatalf("Get = %v", err)
+	}
+
+	defer func() { _ = rc.Close() }()
+
+	if ctx.Err() != nil {
+		t.Error("the read waited for the database")
+	}
+
+	select {
+	case <-db.canceled:
+	case <-ctx.Done():
+		t.Error("the placement query was not canceled")
+	}
+
+	if got, err := io.ReadAll(rc); err != nil || !bytes.Equal(got, data) {
+		t.Errorf("read %q, %v", got, err)
+	}
+}
+
+// A slow tier that still holds the blob is waited for.
+func TestStoreWaitsForASlowTierThatHoldsTheBlob(t *testing.T) {
+	t.Parallel()
+
+	for name, placementErr := range map[string]error{
+		"placed there":  nil,
+		"database down": errors.New("connection refused"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			r := newRig(t)
+			data := []byte("slow but there")
+			sha := r.addBlob(data, 0)
+			hot := slowStore{r.hot, make(chan struct{}), make(chan struct{})}
+
+			r.replaceTier("", func(c *Tier) { c.Store = hot })
+
+			r.db.placementErr = placementErr
+			r.store.patience = time.Millisecond
+			r.store.cachePut(sha, "")
+			time.AfterFunc(50*time.Millisecond, func() { close(hot.release) })
+
+			r.mustReadable(sha, data)
+		})
 	}
 }
 

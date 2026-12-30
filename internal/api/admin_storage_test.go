@@ -414,3 +414,23 @@ func TestStorageGCSCamelCaseHMACSecretsAreSealedAndHidden(t *testing.T) {
 		t.Errorf("response config = %v, want has_hmacKey and has_hmacSecret", resp.Config)
 	}
 }
+
+// A client may send a response's config back with a new secret: the has_ flags
+// are ignored and do not make it a different location.
+func TestPrepareStorageConfigIgnoresHasFlags(t *testing.T) {
+	existing := []byte(`{"bucket":"b","region":"r"}`)
+	raw := []byte(`{"bucket":"b","region":"r","has_secret_key":true}`)
+
+	stored, err := prepareStorageConfig(context.Background(), "s3", raw, existing)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if strings.Contains(string(stored), "has_") || !storageLocationEqual(existing, stored) {
+		t.Errorf("stored config = %s", stored)
+	}
+
+	if !storageLocationEqual([]byte(`{"bucket":"b","has_password":true}`), []byte(`{"bucket":"b"}`)) {
+		t.Error("a stored has_ flag changed the location")
+	}
+}

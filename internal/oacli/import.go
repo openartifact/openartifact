@@ -470,7 +470,8 @@ func (r *importReport) logf(format string, args ...any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	_, _ = fmt.Fprintf(r.progress, format+"\n", args...)
+	// Names and server messages are part of most lines.
+	_, _ = fmt.Fprintln(r.progress, printable(fmt.Sprintf(format, args...)))
 }
 
 func (r *importReport) add(f func(*importReport)) {
@@ -552,7 +553,7 @@ func (r *importReport) print(w io.Writer) {
 	}
 
 	for _, f := range s.Failures {
-		_, _ = fmt.Fprintf(w, "    - %s/%s: %s\n", f.Repo, f.Path, f.Error)
+		_, _ = fmt.Fprintf(w, "    - %s/%s: %s\n", printable(f.Repo), printable(f.Path), printable(f.Error))
 	}
 }
 
@@ -585,9 +586,22 @@ type importer struct {
 }
 
 func newImporter(cfg importConfig, src importSource, tgt *importTarget, progress io.Writer) (*importer, error) {
-	st, err := openImportState(cfg.StateFile)
+	var target stateTarget
+	if cfg.StateFile != "" {
+		target = stateTarget{
+			Source:      strings.TrimRight(cfg.SourceURL.String(), "/"),
+			Destination: strings.TrimRight(tgt.c.baseURL, "/"),
+		}
+	}
+
+	st, err := openImportState(cfg.StateFile, target, cfg.DryRun)
 	if err != nil {
 		return nil, err
+	}
+
+	if st.adopted {
+		_, _ = fmt.Fprintf(progress, "state file %s named no servers; it is now bound to %s -> %s\n",
+			cfg.StateFile, target.Source, target.Destination)
 	}
 
 	im := &importer{
@@ -1037,7 +1051,7 @@ func (im *importer) transfer(ctx context.Context, j importJob, a sourceAsset, ke
 // transient failure. Every attempt re-opens the source stream, so nothing is
 // buffered. A repeated upload is only safe when it overwrites (maven, raw) or
 // when the destination can be shown not to hold the content already (deb, rpm,
-// looked up by SHA-256 before each repeat); otherwise the failure is final.
+// looked up by the format's presence rule before each repeat); otherwise the failure is final.
 func (im *importer) uploadWithRetry(ctx context.Context, j importJob, a sourceAsset, meta uploadMeta) (uploadResult, digests, error) {
 	var (
 		res       uploadResult
@@ -1050,7 +1064,7 @@ func (im *importer) uploadWithRetry(ctx context.Context, j importJob, a sourceAs
 
 	err := im.retry.do(ctx, what, func(int) error {
 		if attempted && !overwritesInPlace(j.repo.Format) {
-			e, present, err := im.tgt.findBySHA(ctx, j.dst, j.repo.Format, a.SHA256)
+			e, present, err := im.tgt.findPresent(ctx, j.dst, j.repo.Format, a)
 			if err != nil {
 				return err
 			}

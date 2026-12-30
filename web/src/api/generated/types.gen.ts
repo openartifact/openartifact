@@ -695,6 +695,10 @@ export type Repository = {
      */
     trash_retention_days?: number | null;
     /**
+     * Retention a delete applies: trash_retention_days, or else the server default. 0 = no trash, deletes are permanent.
+     */
+    trash_retention_effective_days?: number;
+    /**
      * When true, deleting or overwriting a released version is refused with 409 (SNAPSHOT/pre-release versions stay mutable). An admin can override with ?force=true.
      */
     immutable_releases?: boolean;
@@ -3731,7 +3735,7 @@ export type TrashItem = {
      * Primary key of the trashed row (the repository id for kind repository). Together with kind it addresses the item.
      */
     id: string;
-    kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package' | 'swift_release' | 'xbps_package';
+    kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package' | 'swift_release' | 'xbps_package';
     repository_id: string;
     /**
      * Name of the owning repository (the trashed repository itself for kind repository).
@@ -16146,7 +16150,7 @@ export type GetApiV1TrashData = {
         /**
          * Only items of this kind.
          */
-        kind?: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package';
+        kind?: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package';
         /**
          * Only items of the repository with this name (a repository that is itself in the trash is not matched by name; its items are hidden).
          */
@@ -16191,7 +16195,7 @@ export type PostApiV1TrashByKindByIdRestoreData = {
         /**
          * One of the TrashItem kind values.
          */
-        kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package';
+        kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package';
         /**
          * Trash item id.
          */
@@ -16237,7 +16241,7 @@ export type DeleteApiV1TrashByKindByIdData = {
         /**
          * One of the TrashItem kind values.
          */
-        kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package';
+        kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package';
         /**
          * Trash item id.
          */
@@ -16321,7 +16325,7 @@ export type GetApiV1RepositoriesByNameTrashData = {
         /**
          * Only items of this kind.
          */
-        kind?: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package';
+        kind?: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package';
         /**
          * Page number (default 1).
          */
@@ -16367,7 +16371,7 @@ export type PostApiV1RepositoriesByNameTrashByKindByIdRestoreData = {
         /**
          * One of the TrashItem kind values.
          */
-        kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'terraform_provider' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package';
+        kind: 'repository' | 'maven_artifact' | 'ivy_artifact' | 'sbt_artifact' | 'apk_package' | 'terraform_module' | 'npm_version' | 'pypi_package' | 'nuget_package' | 'go_module' | 'cargo_crate' | 'composer' | 'rubygems_gem' | 'conda_package' | 'pacman' | 'nix_path' | 'ansible' | 'pub' | 'conan_package' | 'helm_chart' | 'raw_artifact' | 'docker_manifest' | 'docker_tag' | 'rpm_package' | 'deb_package' | 'gitlfs_object' | 'cran_package';
         /**
          * Trash item id.
          */

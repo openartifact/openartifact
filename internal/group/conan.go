@@ -355,7 +355,7 @@ func (h *Handler) conanHiddenNames(
 	relPath string,
 	be Backend,
 ) (map[string]map[string]struct{}, bool) {
-	hosted, hasProxy := splitHosted(members)
+	hosted, hasProxy := nameOwners(r, members)
 	if grp.MergeProxyVersions || len(hosted) == 0 || !hasProxy {
 		return nil, true
 	}

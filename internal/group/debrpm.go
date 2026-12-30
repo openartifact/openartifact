@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -151,6 +152,19 @@ func (f debRPMFormat) classifyPath(relPath string) debRPMPath {
 	return f.classify(relPath)
 }
 
+// indexMemberIDs are the members a merged index is generated from for this
+// caller: the readable ones and the blocked hosted ones, whose names it hides.
+func indexMemberIDs(r *http.Request, readable []*models.Repository) []string {
+	members := slices.Concat(readable, blockedOwners(r))
+
+	ids := make([]string, len(members))
+	for i, m := range members {
+		ids[i] = m.ID
+	}
+
+	return ids
+}
+
 // serveDebRPM answers a request of a deb, pacman or rpm group: the merged
 // metadata from the group's own generated rows, and package files from the
 // member the merged index lists them for. readable are the members the caller may read.
@@ -184,10 +198,7 @@ func (h *Handler) serveDebRPM(
 	// What a caller is served lists only the members they can read, so each
 	// distinct set of readable members has an index (and signature) of its own;
 	// callers who can read every member share the group's.
-	ids := make([]string, len(readable))
-	for i, m := range readable {
-		ids[i] = m.ID
-	}
+	ids := indexMemberIDs(r, readable)
 
 	scope, ok, err := h.metadata.Scope(r.Context(), grp.ID, ids)
 	if err != nil {

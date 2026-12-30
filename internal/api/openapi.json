@@ -1487,6 +1487,11 @@
             "maximum": 36500,
             "description": "Days a deleted item (or the repository itself) stays restorable in the trash before the retention purge removes it. null = the server default (TRASH_RETENTION_DAYS); 0 = no trash, deletes are immediate and permanent."
           },
+          "trash_retention_effective_days": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Retention a delete applies: trash_retention_days, or else the server default. 0 = no trash, deletes are permanent."
+          },
           "immutable_releases": {
             "type": "boolean",
             "description": "When true, deleting or overwriting a released version is refused with 409 (SNAPSHOT/pre-release versions stay mutable). An admin can override with ?force=true."
@@ -8000,7 +8005,6 @@
               "sbt_artifact",
               "apk_package",
               "terraform_module",
-              "terraform_provider",
               "npm_version",
               "pypi_package",
               "nuget_package",
@@ -29251,7 +29255,6 @@
                 "sbt_artifact",
                 "apk_package",
                 "terraform_module",
-                "terraform_provider",
                 "npm_version",
                 "pypi_package",
                 "nuget_package",
@@ -29374,7 +29377,6 @@
                 "sbt_artifact",
                 "apk_package",
                 "terraform_module",
-                "terraform_provider",
                 "npm_version",
                 "pypi_package",
                 "nuget_package",
@@ -29479,7 +29481,6 @@
                 "sbt_artifact",
                 "apk_package",
                 "terraform_module",
-                "terraform_provider",
                 "npm_version",
                 "pypi_package",
                 "nuget_package",
@@ -29585,7 +29586,6 @@
                 "sbt_artifact",
                 "apk_package",
                 "terraform_module",
-                "terraform_provider",
                 "npm_version",
                 "pypi_package",
                 "nuget_package",
@@ -29734,7 +29734,6 @@
                 "sbt_artifact",
                 "apk_package",
                 "terraform_module",
-                "terraform_provider",
                 "npm_version",
                 "pypi_package",
                 "nuget_package",

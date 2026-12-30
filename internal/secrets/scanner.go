@@ -5,12 +5,10 @@
 package secrets
 
 import (
-	"cmp"
 	"encoding/json"
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/pkg/logger"
@@ -137,33 +135,28 @@ var defaultPatterns = []SecretPattern{
 // findings as the text has matches.
 const MaxFindings = 1000
 
-// span is a half-open byte range [start,end) of a detected secret.
-type span struct{ start, end int }
+// redactedValue is the RedactedValue of every finding: the secret itself and
+// every part of it, including its length, stay out of the stored result. The
+// finding's Type says what kind of secret it is.
+const redactedValue = "****"
 
 // ScanText scans a text string for secrets. It returns at most MaxFindings
 // findings, those of the first patterns in pattern order and, within a
-// pattern, in text order; every match, reported or not, is masked in the line
-// hints.
+// pattern, in text order. A finding quotes nothing of the text: its line hint
+// only names the line the match starts on.
 func (s *Scanner) ScanText(text string) []models.SecretFinding {
 	type hit struct {
 		pattern *SecretPattern
-		sp      span
+		start   int
 	}
 
-	var (
-		hits  []hit
-		spans []span
-	)
+	var hits []hit
 
-	// Collect every match first so each line hint can mask all neighbouring
-	// secrets, not only its own.
 	for i := range s.patterns {
 		pattern := &s.patterns[i]
 
 		for _, match := range pattern.Regex.FindAllStringIndex(text, -1) {
-			sp := span{match[0], match[1]}
-			hits = append(hits, hit{pattern, sp})
-			spans = append(spans, sp)
+			hits = append(hits, hit{pattern, match[0]})
 		}
 	}
 
@@ -177,16 +170,29 @@ func (s *Scanner) ScanText(text string) []models.SecretFinding {
 		hits = hits[:MaxFindings]
 	}
 
-	masked := mergeSpans(spans)
+	var newlines []int
+
+	for i := 0; ; i++ {
+		n := strings.IndexByte(text[i:], '\n')
+		if n < 0 {
+			break
+		}
+
+		i += n
+		newlines = append(newlines, i)
+	}
+
 	findings := make([]models.SecretFinding, 0, len(hits))
 
 	for _, h := range hits {
+		before, _ := slices.BinarySearch(newlines, h.start)
+
 		findings = append(findings, models.SecretFinding{
 			Type:          h.pattern.Name,
 			Description:   h.pattern.Description,
 			Severity:      h.pattern.Severity,
 			RedactedValue: redactedValue,
-			LineHint:      getLineHint(text, h.sp.start, h.sp.end, masked),
+			LineHint:      models.SecretLineHint(before + 1),
 		})
 	}
 
@@ -203,114 +209,4 @@ func (s *Scanner) ScanMetadata(metadata map[string]any) []models.SecretFinding {
 	}
 
 	return s.ScanText(string(metadataJSON))
-}
-
-// redactedValue is the RedactedValue of every finding: the secret itself and
-// every part of it, including its length, stay out of the stored result. The
-// finding's Type says what kind of secret it is.
-const redactedValue = "****"
-
-// hintWindow is the byte range of the text a line hint is built from: the match
-// plus up to 50 bytes either side, cut at the line boundaries and widened to
-// rune boundaries.
-func hintWindow(text string, start, end int) (int, int) {
-	const contextSize = 50
-
-	contextStart := start
-	for contextStart > 0 && start-contextStart < contextSize && text[contextStart-1] != '\n' {
-		contextStart--
-	}
-
-	contextEnd := end
-	for contextEnd < len(text) && contextEnd-end < contextSize && text[contextEnd] != '\n' {
-		contextEnd++
-	}
-
-	// A window edge may land inside a multibyte rune; widen it to a rune
-	// boundary, at most utf8.UTFMax-1 bytes and not across the line.
-	for range utf8.UTFMax - 1 {
-		if contextStart == 0 || text[contextStart-1] == '\n' || utf8.RuneStart(text[contextStart]) {
-			break
-		}
-
-		contextStart--
-	}
-
-	for range utf8.UTFMax - 1 {
-		if contextEnd >= len(text) || text[contextEnd] == '\n' || utf8.RuneStart(text[contextEnd]) {
-			break
-		}
-
-		contextEnd++
-	}
-
-	return contextStart, contextEnd
-}
-
-// getLineHint returns up to 100 chars around the match, within its line, with
-// every detected secret (masked: the merged spans of all matches, which include
-// the match itself) replaced by "****". It reads a bounded window around the
-// match, however long the line is.
-func getLineHint(text string, start, end int, masked []span) string {
-	contextStart, contextEnd := hintWindow(text, start, end)
-
-	var b strings.Builder
-
-	pos := contextStart
-
-	// masked is sorted and disjoint: skip to the first span that reaches into
-	// the window and stop at the first that starts after it.
-	first, _ := slices.BinarySearchFunc(masked, contextStart, func(sp span, at int) int { return cmp.Compare(sp.end, at+1) })
-
-	for _, sp := range masked[first:] {
-		if sp.start >= contextEnd {
-			break
-		}
-
-		if sp.start > pos {
-			b.WriteString(text[pos:sp.start])
-		}
-
-		b.WriteString("****")
-
-		pos = sp.end
-	}
-
-	if pos < contextEnd {
-		b.WriteString(text[pos:contextEnd])
-	}
-
-	hint := strings.TrimSpace(b.String())
-
-	// Limit to 100 bytes without splitting a rune.
-	if len(hint) > 100 {
-		cut := 100
-		for cut > 0 && !utf8.RuneStart(hint[cut]) {
-			cut--
-		}
-
-		hint = hint[:cut] + "..."
-	}
-
-	return strings.ToValidUTF8(hint, "")
-}
-
-// mergeSpans sorts spans by start and joins those that overlap or touch, which
-// gives disjoint spans in increasing order. It reorders spans in place.
-func mergeSpans(spans []span) []span {
-	slices.SortFunc(spans, func(a, b span) int { return cmp.Compare(a.start, b.start) })
-
-	merged := spans[:0]
-
-	for _, sp := range spans {
-		if n := len(merged); n > 0 && sp.start <= merged[n-1].end {
-			merged[n-1].end = max(merged[n-1].end, sp.end)
-
-			continue
-		}
-
-		merged = append(merged, sp)
-	}
-
-	return merged
 }

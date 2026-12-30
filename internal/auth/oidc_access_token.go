@@ -84,7 +84,7 @@ func unverifiedIssuer(raw string) (string, bool) {
 
 // VerifyOIDCAccessTokenStore is the part of the database VerifyOIDCAccessToken needs.
 type VerifyOIDCAccessTokenStore interface {
-	verifyAccessTokenWithStore
+	linkedUserStore
 	ListEnabledSSOProviders(ctx context.Context) ([]*models.SSOProvider, error)
 }
 
@@ -94,7 +94,7 @@ type VerifyOIDCAccessTokenStore interface {
 // The token must be signed by the provider that its iss names, be unexpired and
 // carry audience (the canonical MCP resource URI, RFC 8707) in aud; ID tokens
 // minted for the web login (aud = client ID) therefore never qualify. The
-// subject must already be linked to a local user through that provider
+// subject must already be linked to a local user through a provider of that issuer
 // (ListEnabledSSOProviders/GetUserByExternalID): access tokens never provision
 // users, and disabled users are refused.
 func VerifyOIDCAccessToken(ctx context.Context, db VerifyOIDCAccessTokenStore, baseURL, rawToken, audience string) (*models.User, error) {
@@ -108,37 +108,66 @@ func VerifyOIDCAccessToken(ctx context.Context, db VerifyOIDCAccessTokenStore, b
 		return nil, fmt.Errorf("list sso providers: %w", err)
 	}
 
+	// Several providers can share an issuer: Dex has one per connector.
+	var candidates []*models.SSOProvider
+
 	for _, row := range rows {
-		cfg, ok := oidcRowConfig(row)
-		if !ok || cfg.Issuer != issuer {
-			continue
+		if cfg, ok := oidcRowConfig(row); ok && cfg.Issuer == issuer {
+			candidates = append(candidates, row)
 		}
-
-		user, err := verifyAccessTokenWith(ctx, db, row, baseURL, rawToken, audience)
-		if err != nil {
-			return nil, err
-		}
-
-		return user, nil
 	}
 
-	return nil, ErrAccessTokenNotAccepted
+	if len(candidates) == 0 {
+		return nil, ErrAccessTokenNotAccepted
+	}
+
+	// They share the keys too, so one of them verifies the token for all.
+	subject, err := verifyAccessTokenWith(ctx, candidates[0], baseURL, rawToken, audience)
+	if err != nil {
+		return nil, err
+	}
+
+	return linkedUser(ctx, db, candidates, subject)
 }
 
-// verifyAccessTokenWithStore is the part of the database verifyAccessTokenWith needs.
-type verifyAccessTokenWithStore interface {
+// linkedUser returns the user subject is linked to through one of rows. A
+// disabled user is refused whichever provider links it.
+func linkedUser(ctx context.Context, db linkedUserStore, rows []*models.SSOProvider, subject string) (*models.User, error) {
+	var found *models.User
+
+	for _, row := range rows {
+		user, err := db.GetUserByExternalID(ctx, subject, row.Slug)
+		if err != nil {
+			return nil, fmt.Errorf("get user by external id: %w", err)
+		}
+
+		if user != nil && user.Disabled {
+			return nil, fmt.Errorf("%w: subject", ErrAccessTokenNotAccepted)
+		}
+
+		if found == nil {
+			found = user
+		}
+	}
+
+	if found == nil {
+		return nil, fmt.Errorf("%w: subject", ErrAccessTokenNotAccepted)
+	}
+
+	return found, nil
+}
+
+// linkedUserStore is the part of the database linkedUser needs.
+type linkedUserStore interface {
 	GetUserByExternalID(ctx context.Context, externalID string, providerSlug string) (*models.User, error)
 }
 
-func verifyAccessTokenWith(
-	ctx context.Context,
-	db verifyAccessTokenWithStore,
-	row *models.SSOProvider,
-	baseURL, rawToken, audience string,
-) (*models.User, error) {
+// verifyAccessTokenWith verifies the token with the keys of row's provider and
+// returns its subject.
+func verifyAccessTokenWith(ctx context.Context, row *models.SSOProvider, baseURL, rawToken, audience string) (string, error) {
 	p, err := LoadOIDCProviderRow(ctx, row, baseURL)
 	if err != nil {
-		return nil, fmt.Errorf("load oidc provider: %w", err)
+		return "", fmt.Errorf("load oidc provider: %w", err)
 	}
 
 	token, err := verifyAccessToken(ctx, p, rawToken)
@@ -147,30 +176,21 @@ func verifyAccessTokenWith(
 		oidcCache.CompareAndDelete(row.Slug, p)
 
 		if p, err = LoadOIDCProviderRow(ctx, row, baseURL); err != nil {
-			return nil, fmt.Errorf("reload oidc provider: %w", err)
+			return "", fmt.Errorf("reload oidc provider: %w", err)
 		}
 
 		token, err = verifyAccessToken(ctx, p, rawToken)
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrAccessTokenNotAccepted, err)
+		return "", fmt.Errorf("%w: %w", ErrAccessTokenNotAccepted, err)
 	}
 
 	if !audienceMatches(token.Audience, audience) {
-		return nil, fmt.Errorf("%w: audience", ErrAccessTokenNotAccepted)
+		return "", fmt.Errorf("%w: audience", ErrAccessTokenNotAccepted)
 	}
 
-	user, err := db.GetUserByExternalID(ctx, token.Subject, row.Slug)
-	if err != nil {
-		return nil, fmt.Errorf("get user by external id: %w", err)
-	}
-
-	if user == nil || user.Disabled {
-		return nil, fmt.Errorf("%w: subject", ErrAccessTokenNotAccepted)
-	}
-
-	return user, nil
+	return token.Subject, nil
 }
 
 // verifyAccessToken checks signature, issuer and expiry. The client-ID

@@ -8,6 +8,7 @@ package database
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -147,7 +148,8 @@ func TestOSVRemoveAdvisoriesDropsOneEcosystemAndOrphans(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	ids, err := pg.ListOSVAdvisoryIDs(ctx, "npm")
+	stored, err := pg.ListOSVAdvisoryModified(ctx, "npm")
+	ids := slices.Sorted(maps.Keys(stored))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +160,11 @@ func TestOSVRemoveAdvisoriesDropsOneEcosystemAndOrphans(t *testing.T) {
 		t.Fatalf("npm advisory ids = %v, want %v", ids, want)
 	}
 
-	if ids, err := pg.ListOSVAdvisoryIDs(ctx, "PyPI"); err != nil || !slices.Equal(ids, []string{"GHSA-both"}) {
+	if ids, err := pg.ListOSVAdvisoryModified(
+		ctx,
+		"PyPI",
+	); err != nil ||
+		!slices.Equal(slices.Collect(maps.Keys(ids)), []string{"GHSA-both"}) {
 		t.Fatalf("PyPI advisory ids = %v, %v", ids, err)
 	}
 

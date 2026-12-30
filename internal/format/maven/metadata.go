@@ -5,6 +5,7 @@
 package maven
 
 import (
+	"cmp"
 	"encoding/xml"
 	"fmt"
 	"time"
@@ -46,14 +47,14 @@ type snapshotMetadataXML struct {
 }
 
 type snapshotVersioningXML struct {
-	Snapshot         snapshotXML          `xml:"snapshot"`
+	Snapshot         *snapshotXML         `xml:"snapshot,omitempty"`
 	LastUpdated      string               `xml:"lastUpdated"`
 	SnapshotVersions []snapshotVersionXML `xml:"snapshotVersions>snapshotVersion"`
 }
 
 type snapshotXML struct {
-	Timestamp   string `xml:"timestamp"`
-	BuildNumber int    `xml:"buildNumber"`
+	Timestamp   string `xml:"timestamp,omitempty"`
+	BuildNumber int    `xml:"buildNumber,omitempty"`
 }
 
 type snapshotVersionXML struct {
@@ -95,14 +96,20 @@ func GenerateSnapshotMetadataXML(
 	lastUpdated time.Time,
 	entries []SnapshotEntry,
 ) ([]byte, error) {
+	updatedAt := lastUpdated.UTC().Format("20060102150405")
 	snapshotVersions := make([]snapshotVersionXML, len(entries))
 	for i, e := range entries {
 		snapshotVersions[i] = snapshotVersionXML{
 			Classifier: e.Classifier,
 			Extension:  e.Extension,
 			Value:      e.Value,
-			Updated:    e.Updated,
+			Updated:    cmp.Or(e.Updated, updatedAt),
 		}
+	}
+
+	var current *snapshotXML
+	if snapshotTimestamp != "" {
+		current = &snapshotXML{Timestamp: snapshotTimestamp, BuildNumber: snapshotBuildNumber}
 	}
 
 	metadata := snapshotMetadataXML{
@@ -110,11 +117,8 @@ func GenerateSnapshotMetadataXML(
 		ArtifactID: coord.ArtifactID,
 		Version:    coord.Version,
 		Versioning: snapshotVersioningXML{
-			Snapshot: snapshotXML{
-				Timestamp:   snapshotTimestamp,
-				BuildNumber: snapshotBuildNumber,
-			},
-			LastUpdated:      lastUpdated.UTC().Format("20060102150405"),
+			Snapshot:         current,
+			LastUpdated:      updatedAt,
 			SnapshotVersions: snapshotVersions,
 		},
 	}

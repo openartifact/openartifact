@@ -8,6 +8,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -634,23 +635,13 @@ log:
 	}
 
 	for _, key := range want {
-		if !got[key] {
-			t.Errorf("%s not found in %v", key, slices.Sorted(keysOf(got)))
+		if _, ok := got[key]; !ok {
+			t.Errorf("%s not found in %v", key, slices.Sorted(maps.Keys(got)))
 		}
 	}
 
 	if len(got) != len(want) {
-		t.Errorf("found %d keys %v, want %d", len(got), slices.Sorted(keysOf(got)), len(want))
-	}
-}
-
-func keysOf(m map[string]bool) func(func(string) bool) {
-	return func(yield func(string) bool) {
-		for k := range m {
-			if !yield(k) {
-				return
-			}
-		}
+		t.Errorf("found %d keys %v, want %d", len(got), slices.Sorted(maps.Keys(got)), len(want))
 	}
 }
 
@@ -780,5 +771,25 @@ func TestRunConfigRepository(t *testing.T) {
 
 	if strings.Contains(page, "{{") || strings.Contains(page, "}}") {
 		t.Error("page contains Vue interpolation delimiters")
+	}
+}
+
+func TestConfigCheckExampleValues(t *testing.T) {
+	t.Parallel()
+
+	keys := []configKey{
+		{path: []string{"a", "batch"}, kind: "int", def: "400", envs: []string{"A_BATCH"}},
+		{path: []string{"a", "every"}, kind: "duration", def: "1h", envs: []string{"A_EVERY"}},
+		{path: []string{"a", "limit"}, kind: "int", def: "0", envs: []string{"A_LIMIT"}},
+	}
+	env := "#A_BATCH=200\n#A_EVERY=60m\n#A_LIMIT=100\n"
+	got := configCheckExampleValues(keys, env, map[string]string{"a.batch": " 400  # rows", "a.every": " 2h"})
+
+	want := []string{
+		configEnvExample + " shows 200 for A_BATCH, whose default is 400",
+		configYAMLExample + " shows 2h for a.every, whose default is 1h",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("problems = %q, want %q", got, want)
 	}
 }

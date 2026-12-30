@@ -788,3 +788,24 @@ func TestCountDownloadRequests(t *testing.T) {
 		t.Fatalf("unreadable blob: status %d, files %v, want 500 and no new count", w.Code, db.downloads)
 	}
 }
+
+// pip asks for "%2B" where the index links to the "+" of a local version.
+func TestEscapedFilename(t *testing.T) {
+	h, db, _, _ := newTestHandler(t)
+
+	if c := uploadAs(t, h, "torch", "2.1.0+cu118", "torch-2.1.0+cu118-cp311-cp311-linux_x86_64.whl"); c != http.StatusOK {
+		t.Fatalf("upload = %d", c)
+	}
+
+	const escaped = "/repos/myrepo/files/torch-2.1.0%2Bcu118-cp311-cp311-linux_x86_64.whl"
+
+	for _, m := range []string{http.MethodGet, http.MethodDelete} {
+		if w := formattest.Do(register(h), formattest.Request(m, escaped, nil)); w.Code >= http.StatusBadRequest {
+			t.Errorf("%s = %d: %s", m, w.Code, w.Body)
+		}
+	}
+
+	if len(db.pkgs) != 0 {
+		t.Errorf("DELETE left %d files", len(db.pkgs))
+	}
+}

@@ -219,9 +219,18 @@ func (p *core) inTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	return nil
 }
 
-// Migrate runs database migrations.
+// Migrate runs database migrations, then revokes the project tokens whose role
+// is above what their creator holds. The check runs in Go because it judges
+// permission patterns; repeating it changes nothing.
 func (p *core) Migrate(ctx context.Context) error {
-	return NewMigrator(p.db).Apply(ctx)
+	if err := NewMigrator(p.db).Apply(ctx); err != nil {
+		return err
+	}
+
+	// Cached auth lookups must not outlive a revocation.
+	defer p.authCache.invalidate()
+
+	return withTokenRevocation(ctx, p.db, func(*sql.Tx) error { return nil })
 }
 
 // repoColumns is the column list every repository read selects; repoScanDest

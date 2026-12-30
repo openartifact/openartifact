@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 901332367a4db3fb1227ec356d4f58a7e3c9a6c21919011126812554ececb43d -->
+<!-- English source sha256: 2247ead7b999626389de66aa5d4f2c13871e7f5e7c25cffad853bd0081454913 -->
 
 # NuGet
 
@@ -106,7 +106,7 @@ id 按大小写不敏感匹配。`/v3/package/<id>/<version>/` 下的其他任�
 - 搜索每个软件包返回一条结果。`totalHits`、`skip` 和 `take` 统计的是软件包数。
 - 每条结果携带最新版本的元数据:最高的稳定版本;没有稳定版本时,是最高的预发布版本。
 - 每条结果还有跨所有版本的 `totalDownloads`,以及一个由 `{"@id", "version", "downloads"}` 组成的 `versions` 数组。下载计数分批写入,最多滞后 `DB_DOWNLOAD_COUNT_FLUSH_INTERVAL`(默认 5 秒)。
-- 自动补全每个软件包 id 只列一次。
+- 自动补全每个软件包 id 只列一次,并像搜索一样用 `skip` 和 `take` 分页。带 `id` 时列出该软件包的版本,只有 `prerelease=true` 时才包含预发布版本。
 
 ## 代理
 

@@ -499,3 +499,18 @@ func TestEveryClientNamesWhereItsCredentialGoes(t *testing.T) {
 		}
 	}
 }
+
+// sbt refuses a plain-http repository unless the resolver allows it.
+func TestSBTSnippetPlainHTTP(t *testing.T) {
+	const opt = "withAllowInsecureProtocol(true)"
+
+	s := Snippets("sbt", "http://artifacts.example.com", "repo1", "hosted")[0]
+	if !strings.Contains(s.Configure, opt) || !strings.Contains(s.Publish, opt) {
+		t.Errorf("http snippet lacks %s: %+v", opt, s)
+	}
+
+	s = Snippets("sbt", "https://artifacts.example.com", "repo1", "hosted")[0]
+	if strings.Contains(s.Configure+s.Publish, opt) {
+		t.Errorf("https snippet allows plain http: %+v", s)
+	}
+}

@@ -240,7 +240,7 @@ func (h *PropertiesHandler) applyLicensePolicy(
 	}
 
 	if err == nil {
-		result, _, err = licensepolicy.Record(ctx, h.db, h.log, repo.ID, artifactID, resolved.Licenses, resolved.Source)
+		result, _, err = licensepolicy.Record(ctx, h.db, h.log, repo.ID, artifactID, resolved.Licenses, resolved.Source, resolved.Added...)
 	}
 
 	if err != nil {

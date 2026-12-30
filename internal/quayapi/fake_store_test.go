@@ -124,7 +124,6 @@ func (s *fakeStore) ListQuayRepositories(_ context.Context, repositoryID string)
 
 func (s *fakeStore) DeleteQuayRepository(_ context.Context, q *models.QuayRepository) error {
 	delete(s.repos, q.RepositoryID+"/"+q.Name)
-	delete(s.tags, q.RepositoryID+"/"+q.Name)
 
 	for _, id := range []string{q.ReadTargetID, q.WriteTargetID} {
 		delete(s.targets, id)
