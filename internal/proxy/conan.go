@@ -299,10 +299,15 @@ func (s *Service) getConanDocument(ctx context.Context, repo *models.Repository,
 		return nil, err
 	}
 
-	if aerr := s.packuments.Acquire(ctx); aerr != nil {
-		return nil, aerr //nolint:wrapcheck // caller checks for cancellation
+	// A slot of the upstream metadata requests, of which a repository can use
+	// only its share: the slots of the documents in memory are shared by every
+	// proxy repository, so a slow upstream must not hold one.
+	release, err := s.acquireFetch(ctx, repo, req.URL.Path, true)
+	if err != nil {
+		return nil, err
 	}
-	defer s.packuments.Release()
+
+	defer release()
 
 	resp, err := client.Do(req)
 	if err != nil {

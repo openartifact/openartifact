@@ -19,6 +19,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/pkg/logger"
@@ -27,6 +28,7 @@ import (
 // fakeStore is an in-memory Store: stored holds the advisory ids per ecosystem.
 type fakeStore struct {
 	stored    map[string][]string
+	modified  map[string]time.Time // of stored ids; zero when absent
 	applied   []string
 	removed   [][]string
 	listErr   error
@@ -44,8 +46,13 @@ func (f *fakeStore) ApplyOSVAdvisories(_ context.Context, advisories []models.OS
 	return keys, nil
 }
 
-func (f *fakeStore) ListOSVAdvisoryIDs(_ context.Context, ecosystem string) ([]string, error) {
-	return slices.Clone(f.stored[ecosystem]), f.listErr
+func (f *fakeStore) ListOSVAdvisoryModified(_ context.Context, ecosystem string) (map[string]time.Time, error) {
+	out := map[string]time.Time{}
+	for _, id := range f.stored[ecosystem] {
+		out[id] = f.modified[id]
+	}
+
+	return out, f.listErr
 }
 
 func (f *fakeStore) RemoveOSVAdvisories(_ context.Context, ecosystem string, ids []string) ([]models.OSVPackageKey, error) {
@@ -387,5 +394,39 @@ func TestImportVerifiesTheArchiveChecksum(t *testing.T) {
 				t.Fatalf("the refused archive is left in the temp dir: %v", left)
 			}
 		})
+	}
+}
+
+// The export lists records some time after their modified time and out of order:
+// one older than the newest already imported is still new to the mirror.
+func TestImportAppliesLateAndNewerRecordsOnly(t *testing.T) {
+	old := time.Date(2025, 1, 2, 3, 4, 5, 0, time.UTC)
+	record := func(id, modified string) string {
+		return fmt.Sprintf(`{"id":%q,"modified":%q,"affected":[{"package":{"ecosystem":"npm","name":"p"}}]}`, id, modified)
+	}
+	srv := archiveServer(t, map[string]string{
+		"LATE.json":    record("LATE", "2025-01-01T00:00:00Z"),
+		"SAME.json":    record("SAME", "2025-01-02T03:04:05.0000009Z"),
+		"CHANGED.json": record("CHANGED", "2025-01-02T03:04:06Z"),
+	})
+	store := &fakeStore{
+		stored:   map[string][]string{"npm": {"SAME", "CHANGED"}},
+		modified: map[string]time.Time{"SAME": old, "CHANGED": old},
+	}
+	high := time.Date(2025, 6, 1, 0, 0, 0, 0, time.UTC)
+	st := &models.OSVMirrorState{Ecosystem: "npm", HighWater: &high}
+
+	if _, err := importerWith(t, srv, store, 0).Import(context.Background(), "npm", st); err != nil {
+		t.Fatal(err)
+	}
+
+	slices.Sort(store.applied)
+
+	if !slices.Equal(store.applied, []string{"CHANGED", "LATE"}) {
+		t.Errorf("applied = %v, want CHANGED and LATE", store.applied)
+	}
+
+	if !st.HighWater.Equal(high) {
+		t.Errorf("high water = %v, want it unchanged", st.HighWater)
 	}
 }

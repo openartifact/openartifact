@@ -151,7 +151,7 @@ func newSwiftGroupFixture(t *testing.T, merge bool, members ...*models.Repositor
 
 func (g *swiftGroupFixture) backend() Backend {
 	return Backend{
-		Authorize: func(_ *http.Request, m *models.Repository, _ string) bool { return !g.f.denied[m.Name] },
+		Authorize: func(_ *http.Request, m *models.Repository, _ string) (bool, error) { return !g.f.denied[m.Name], nil },
 		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, p string) {
 			g.f.asked = append(g.f.asked, m.Name)
 

@@ -56,6 +56,7 @@ type deployEnv struct {
 	mu     sync.Mutex
 	stored map[string]string // "<repo>:<path>" -> answer of the write
 	writes int
+	db     *fakeDB
 }
 
 func newDeployEnv(t *testing.T, format string) *deployEnv {
@@ -84,7 +85,7 @@ func newDeployEnv(t *testing.T, format string) *deployEnv {
 		t.Fatal(err)
 	}
 
-	e := &deployEnv{stored: map[string]string{}}
+	e := &deployEnv{stored: map[string]string{}, db: db}
 
 	write := chi.NewRouter()
 	write.HandleFunc("/*", func(w http.ResponseWriter, r *http.Request) {
@@ -211,5 +212,14 @@ func TestGroupDeployWritesGoToTheAuthorizedMemberOnly(t *testing.T) {
 
 	if _, ok := e.stored["h:dir/file.txt"]; ok {
 		t.Error("the write also landed in another member")
+	}
+}
+
+func TestDeployTargetLookupFailureIs503(t *testing.T) {
+	e := newDeployEnv(t, "raw")
+	e.db.broken = "h"
+
+	if w := e.do(http.MethodPut, "/repos/g/files/a.txt", "h"); w.Code != http.StatusServiceUnavailable || e.writes != 0 {
+		t.Errorf("= %d %q, %d writes, want 503 and none", w.Code, w.Body.String(), e.writes)
 	}
 }

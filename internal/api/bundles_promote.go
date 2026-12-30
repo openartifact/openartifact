@@ -274,6 +274,8 @@ func promoteFailure(err error, which, retry string) *TransferError {
 		return transferError(http.StatusConflict, code, conflict.Error()+which)
 	case errors.Is(err, quota.ErrExceeded):
 		return transferError(http.StatusInsufficientStorage, "quota_exceeded", quota.Message)
+	case errors.Is(err, promote.ErrRepoBlocked):
+		return transferError(http.StatusForbidden, "forbidden", "a blocked repository cannot be copied from or into"+which)
 	case errors.Is(err, promote.ErrQuarantined):
 		return transferError(http.StatusForbidden, "ARTIFACT_QUARANTINED", "an item is quarantined in its source repository"+which)
 	case errors.As(err, &blocked):

@@ -5,6 +5,7 @@
 package proxy
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"path"
@@ -60,6 +61,39 @@ func (s *Service) curationRefusal(w http.ResponseWriter, r *http.Request, repo *
 	s.writeResolveError(w, r, err)
 
 	return true
+}
+
+// checkUnlisted is the curation verdict on a cached package file that the
+// cached upstream metadata does not list: by the release recorded when it was
+// cached. Without one (cached before releases were recorded), the file is
+// refused when a rule could hide a version of pkg ("" when not even the package
+// is known: any version). It is nil when key is not cached (there is nothing to
+// serve).
+func (s *Service) checkUnlisted(
+	ctx context.Context, repo *models.Repository, g versionGate, key, pkg string,
+) error {
+	entry, err := s.db.GetProxyCacheEntry(ctx, repo.ID, key)
+	if err != nil {
+		s.log.Errorw("failed to read proxy cache entry", "repo", repo.Name, "path", key, "error", err)
+		return errInternal
+	}
+
+	if entry == nil || entry.BlobKey == "" {
+		return nil
+	}
+
+	if rel := entry.Release; rel != nil && rel.Blob == entry.BlobKey {
+		return checkGate(g, rel.Name, rel.Version, time.Time{})
+	}
+
+	if pkg != "" && !g.Set.CanHidePackage(pkg) {
+		return nil
+	}
+
+	return &gateError{pkg: pkg, hold: curation.Hold{
+		Source: curation.SourceCuration,
+		Detail: "the version of this file is not known, so the repository's curation rules cannot be checked",
+	}}
 }
 
 // ociCurationRefusal is curationRefusal for a docker manifest request: the

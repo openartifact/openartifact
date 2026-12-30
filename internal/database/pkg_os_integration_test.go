@@ -168,7 +168,7 @@ func TestDebStoreRoundTrip(t *testing.T) {
 	}
 	reserveOS(t, pg, repoID, 100)
 
-	control := map[string]string{"Package": "hello", "Section": "utils"}
+	control := map[string]string{"Package": "hello", "Section": "utils", "Source": "greetings (2.10-1)"}
 	ctl := models.DebControl{Maintainer: "Jane <j@x>", Homepage: "https://x", Fields: control}
 
 	if err := pg.CreateDebPackage(ctx, pkg, dist.ID, comp.ID, ctl); err != nil {
@@ -202,7 +202,7 @@ func TestDebStoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	jsonEq(t, "control_fields", storedControl, `{"Package":"hello","Section":"utils"}`)
+	jsonEq(t, "control_fields", storedControl, `{"Package":"hello","Section":"utils","Source":"greetings (2.10-1)"}`)
 
 	requireOSUsage(t, pg, repoID, 100, 1)
 	requireOSPending(t, pg, repoID, 0)
@@ -216,7 +216,8 @@ func TestDebStoreRoundTrip(t *testing.T) {
 	if got.RepositoryID != repoID || got.DistributionID != dist.ID || got.ComponentID != comp.ID || got.Name != "hello" ||
 		got.Version != "1:2.10-1" || got.Arch != "amd64" || got.Summary != "greeter" || got.Description != "says hello" ||
 		got.License != "GPL" || got.Maintainer != "Jane <j@x>" || got.Homepage != "https://x" ||
-		got.Filename != "hello_2.10-1_amd64.deb" || got.InstalledSize != 4096 || got.BlobID != blobID {
+		got.Filename != "hello_2.10-1_amd64.deb" || got.InstalledSize != 4096 || got.BlobID != blobID ||
+		got.Source != "greetings (2.10-1)" {
 		t.Errorf("GetDebPackageByID = %+v", got)
 	}
 
@@ -268,7 +269,7 @@ func TestDebStoreRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	jsonEq(t, "control_fields after a duplicate", storedControl, `{"Package":"hello","Section":"utils"}`)
+	jsonEq(t, "control_fields after a duplicate", storedControl, `{"Package":"hello","Section":"utils","Source":"greetings (2.10-1)"}`)
 
 	// Control data the database refuses (NUL cannot be stored in jsonb) fails the whole
 	// create: the row is written with its control data or not at all.

@@ -36,6 +36,7 @@ const (
 	codeNotFound     = "FEDERATION_NOT_FOUND"
 	codeInvalid      = "FEDERATION_INVALID_REQUEST"
 	codeQuarantined  = "ARTIFACT_QUARANTINED"
+	codeBlocked      = "REPOSITORY_BLOCKED"
 	codeInternal     = "INTERNAL_ERROR"
 	codeUnavailable  = "SERVICE_UNAVAILABLE"
 )
@@ -121,6 +122,12 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 
 		if err != nil {
 			s.authUnavailable(w, r, "federation: load peer token repository", err)
+
+			return
+		}
+
+		if repo.Blocked {
+			httpx.WriteError(w, http.StatusForbidden, codeBlocked, "repository is blocked")
 
 			return
 		}

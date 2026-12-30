@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, it, expect, spyOn, afterEach, type Mock } from 'bun:test'
-import { getSecuritySummary, listArtifactActivity, listPackageDependents, setVersionQuarantine, undoVersionQuarantine } from '../artifact'
+import { deleteVersionFiles, getSecuritySummary, listArtifactActivity, listPackageDependents, setVersionQuarantine, undoVersionQuarantine } from '../artifact'
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -49,6 +49,29 @@ describe('listPackageDependents', () => {
   })
 })
 
+describe('deleteVersionFiles', () => {
+  it('sends a few requests at a time, attempts every file and takes a 404 as deleted', async () => {
+    let inFlight = 0
+    let most = 0
+    spy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      most = Math.max(most, ++inFlight)
+      await new Promise((resolve) => setTimeout(resolve, 1))
+      inFlight--
+      const url = String(input)
+      if (url.endsWith('/f0')) return json({ error: 'boom' }, 500)
+      return url.endsWith('/f1') ? json({ error: 'gone' }, 404) : new Response(null, { status: 204 })
+    })
+    const out = await deleteVersionFiles('r', Array.from({ length: 12 }, (_, i) => `f${i}`))
+    expect(out.failed).toBe(1)
+    expect(out.error).toBeInstanceOf(Error)
+    expect(calls()).toHaveLength(12)
+    expect(most).toBeLessThanOrEqual(4)
+    spy.mockRestore()
+    spy = spyOn(globalThis, 'fetch').mockImplementation(async () => json({ error: 'gone' }, 404))
+    expect(await deleteVersionFiles('r', ['f1'])).toEqual({ failed: 0, error: undefined })
+  })
+})
+
 describe('setVersionQuarantine', () => {
   const scan = (id: string, artifact_id: string, quarantined: boolean) => ({ id, artifact_id, quarantined, updated_at: `${id}-listed` })
 
@@ -68,8 +91,10 @@ describe('setVersionQuarantine', () => {
     const writes = calls().filter((c) => c.method !== 'GET')
     expect(changed).toMatchObject({ applied: 3, failed: 0, error: undefined })
     expect(changed.changes).toContainEqual({ kind: 'license', id: 'l1', updatedAt: 'decided' })
-    const listed = calls().map((c) => new URL(c.url, 'http://localhost')).filter((u) => u.pathname.endsWith('/vuln/scans'))
-    expect(listed.map((u) => u.searchParams.getAll('artifact_id'))).toEqual([['f1', 'f2', 'sha256:digest']])
+    // No list is read for the whole repository.
+    const listed = calls().filter((c) => c.method === 'GET').map((c) => new URL(c.url, 'http://localhost'))
+    expect(listed.map((u) => u.pathname.split('/').at(-2)).sort()).toEqual(['license', 'secrets', 'vuln'])
+    for (const u of listed) expect(u.searchParams.getAll('artifact_id')).toEqual(['f1', 'f2', 'sha256:digest'])
     // Each write is bound to the state it was listed in.
     const bodies = spy.mock.calls.filter(([, init]) => init?.method === 'POST').map(([, init]) => JSON.parse(String(init!.body)))
     expect(bodies).toContainEqual({ quarantined: true, if_updated_at: 'v1-listed' })

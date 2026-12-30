@@ -7,7 +7,6 @@ package oacli
 import (
 	"archive/tar"
 	"archive/zip"
-	"bufio"
 	"compress/bzip2"
 	"compress/gzip"
 	"context"
@@ -21,6 +20,8 @@ import (
 	"path"
 	"regexp"
 	"strings"
+
+	"github.com/openartifact/openartifact/internal/headerfold"
 )
 
 const (
@@ -226,30 +227,16 @@ func (h pypiHeaders) first(key string) string {
 
 // pypiParseHeaders reads the header block at the top of a core metadata file.
 func pypiParseHeaders(r io.Reader) pypiHeaders {
-	br := bufio.NewReader(io.LimitReader(r, pypiMaxHeaderBytes))
+	// A read error leaves the headers read so far, as a cut file does.
+	text, _ := io.ReadAll(io.LimitReader(r, pypiMaxHeaderBytes))
 	headers := pypiHeaders{}
-	last := ""
 
-	for {
-		line, err := br.ReadString('\n')
+	headerfold.Each(string(text), "\n", func(name, value string) {
+		key := strings.ToLower(strings.TrimSpace(name))
+		headers[key] = append(headers[key], value)
+	})
 
-		// A blank line ends the header block; what follows is the long description.
-		if line = strings.TrimRight(line, "\r\n"); line == "" {
-			return headers
-		}
-
-		if (line[0] == ' ' || line[0] == '\t') && last != "" {
-			vs := headers[last]
-			vs[len(vs)-1] += "\n" + strings.TrimSpace(line)
-		} else if key, value, ok := strings.Cut(line, ":"); ok {
-			last = strings.ToLower(strings.TrimSpace(key))
-			headers[last] = append(headers[last], strings.TrimSpace(value))
-		}
-
-		if err != nil {
-			return headers
-		}
-	}
+	return headers
 }
 
 func pypiMetadataFrom(h pypiHeaders) pypiMetadata {

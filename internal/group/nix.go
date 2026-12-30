@@ -119,13 +119,9 @@ func (h *Handler) serveNixNarInfo(
 	relPath string,
 	be Backend,
 ) {
-	// Hosted members are asked for the narinfo itself, always with GET and
-	// without the client's conditional headers: the group answers HEAD and
-	// revalidation from the document it signed.
-	mr := r.Clone(r.Context())
-	mr.Method = http.MethodGet
-	mr.Header.Del("If-None-Match")
-	mr.Header.Del("If-Modified-Since")
+	// Hosted members are asked for the narinfo itself: the group answers HEAD
+	// and revalidation from the document it signed.
+	mr := memberGetRequest(r)
 
 	failed := false
 	sess := h.newSession(r.Context())

@@ -94,7 +94,7 @@ func search(client *Client, query, repoFilter, fmtFilter string, limit int, outF
 	if len(repos) > 0 {
 		_, _ = fmt.Fprintln(w, "REPOSITORY\tFORMAT\tDESCRIPTION")
 		for _, r := range repos {
-			_, _ = fmt.Fprintf(w, "%v\t%v\t%v\n", r["name"], r["format"], r["description"])
+			_, _ = fmt.Fprintf(w, "%s\t%s\t%s\n", cell(r["name"]), cell(r["format"]), cell(r["description"]))
 		}
 
 		_, _ = fmt.Fprintln(w)
@@ -102,7 +102,7 @@ func search(client *Client, query, repoFilter, fmtFilter string, limit int, outF
 
 	_, _ = fmt.Fprintln(w, "NAME\tREPO\tVERSION\tFORMAT")
 	for _, r := range result.Results {
-		_, _ = fmt.Fprintf(w, "%v\t%v\t%v\t%v\n", r["name"], r["repository"], r["version"], r["format"])
+		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", cell(r["name"]), cell(r["repository"]), cell(r["version"]), cell(r["format"]))
 	}
 
 	_ = w.Flush()

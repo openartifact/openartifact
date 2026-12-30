@@ -651,6 +651,35 @@ func TestDeletePackageDropsNPMTags(t *testing.T) {
 	}
 }
 
+// A tag pushed again while it is being deleted stays, and the delete says so.
+func TestDeletePackageKeepsARePushedDockerTag(t *testing.T) {
+	s := newCleanupSeed(t)
+
+	repo := s.formatRepo("docker-repush", "docker")
+	s.exec(`UPDATE repositories SET trash_retention_days = 7 WHERE id = $1`, repo.ID)
+	blobID, _ := s.blob("manifest", time.Hour)
+	s.exec(`INSERT INTO docker_manifests (repository_id, image, digest, media_type, blob_id)
+	        VALUES ($1, 'app', 'sha256:a', 'application/vnd.oci.image.manifest.v1+json', $2)`, repo.ID, blobID)
+
+	var tag string
+	if err := s.pg.GetDB().QueryRowContext(t.Context(), `INSERT INTO docker_tags (repository_id, image, name, manifest_digest)
+	        VALUES ($1, 'app', 'latest', 'sha256:a') RETURNING id`, repo.ID).Scan(&tag); err != nil {
+		t.Fatal(err)
+	}
+
+	_, err := s.w.DeletePackage(t.Context(), repo, tag, func(DeletedPackage) error {
+		s.exec(`UPDATE docker_tags SET updated_at = now() + interval '1 second' WHERE id = $1`, tag)
+		return nil
+	}, "alice")
+	if !errors.Is(err, ErrPackageNotFound) {
+		t.Errorf("DeletePackage = %v, want the tag reported as not deleted", err)
+	}
+
+	if s.count(`SELECT COUNT(*) FROM docker_tags WHERE deleted_at IS NULL`) != 1 {
+		t.Error("the re-pushed tag is gone")
+	}
+}
+
 // Docker is the one special case of the engine: tags of an image rank by their
 // last update, per image, and a tag removal leaves the other images alone.
 func TestCleanupPolicyDockerTags(t *testing.T) {

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/database"
@@ -576,7 +577,6 @@ func (fp *filePromoter) copyFiles(ctx context.Context, tx Tx, req Request, files
 		destPkgs    = map[string]string{}
 		versions    []destVersion
 		versionSeen = map[string]bool{}
-		licensed    = map[string]bool{}
 	)
 
 	for _, f := range files {
@@ -627,10 +627,9 @@ func (fp *filePromoter) copyFiles(ctx context.Context, tx Tx, req Request, files
 			res.Usage.Artifacts++
 		}
 
-		if !licensed[f.versionID] {
-			licensed[f.versionID] = true
-
-			res.Licenses = append(res.Licenses, f.licenses...)
+		declares := func(seen []string) bool { return slices.Equal(seen, f.licenses) }
+		if len(f.licenses) > 0 && !slices.ContainsFunc(res.Licenses, declares) {
+			res.Licenses = append(res.Licenses, f.licenses)
 		}
 	}
 

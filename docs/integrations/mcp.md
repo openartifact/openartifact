@@ -64,7 +64,7 @@ WWW-Authenticate: Bearer realm="openartifact", resource_metadata="<BASE_URL>/.we
 A client that supports OAuth can obtain an access token from your identity provider and send it as a bearer. The server accepts it when:
 
 - it is a JWT signed by an enabled OIDC SSO provider (matched by `iss`), unexpired, and its `aud` contains the canonical resource URI `<BASE_URL><mcp.httpPath>` (for example `https://artifacts.example.com/mcp`; a trailing slash is ignored);
-- its subject is already linked to an **existing** local user through that provider. Access tokens never create users, and disabled users are refused;
+- its subject is already linked to an **existing** local user through that provider, or through another enabled provider with the same issuer (Dex has one per connector). Access tokens never create users, and disabled users are refused;
 - `BASE_URL` is set. Without it OIDC access tokens are not accepted (API tokens still work).
 
 Opaque (non-JWT) access tokens are not supported. The ID token minted for web login is rejected because its `aud` is the client id. Scope claims are ignored: the user's full permissions apply, so use an API token with a [read-only scope](#read-only-token) when the agent must be restricted. SSO setup is in [sso](../security/sso.md).

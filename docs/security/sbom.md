@@ -27,7 +27,7 @@ oa sbom download REPO <ID> sbom.json
 | Endpoint | |
 |---|---|
 | `POST …/sbom/generate` | `artifact_id`, `format`, optional `spec_version`; returns 201 |
-| `GET …/sbom`, `GET …/sbom/{id}` | list / report (format, spec version, content type, component count, timestamps) |
+| `GET …/sbom`, `GET …/sbom/{id}` | list / report (format, spec version, content type, component count, timestamps); in the list, `artifact_id` keeps the reports of one artifact, repeat it for several, at most 100 |
 | `GET …/sbom/{id}/download` | the document, served as attachment `sbom.cdx.json`, `sbom.spdx.json`, `sbom.spdx3.json` or `sbom.spdx`; with `?attest=true` or `?attest=bundle` a [signed attestation](#signed-sbom-and-vex-attestations) of it |
 | `DELETE …/sbom/{id}` | delete |
 
@@ -133,8 +133,12 @@ In order:
 
 1. a **recorded decision** wins;
 2. `affected` when the vulnerability scan is **quarantined** (the statement carries an action statement saying so);
-3. `fixed` when the scan's `fixed_in` is less than or equal to the artifact version. If the scanner lists several fixes (`5.3.18, 5.2.20`), only the one of the artifact's own release line counts: `5.3.10` is not fixed by `5.2.20`;
+3. `fixed` when the scan's `fixed_in` is less than or equal to the artifact version (see below);
 4. otherwise `under_investigation`.
+
+If the scanner lists several fixes (`5.3.18, 5.2.20`), only the one of the artifact's own release line counts: `5.3.10` is not fixed by `5.2.20`.
+
+An RPM is compared by its whole `[epoch:]version-release`. When `name@version` matches several releases, or none is known, a fix in a release of the same version does not count. The same applies to a pacman version without a release.
 
 `not_affected` is never inferred. It exists only as an explicit decision and must carry a justification:
 

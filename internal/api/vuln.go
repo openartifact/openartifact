@@ -25,6 +25,7 @@ import (
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/exploit"
+	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/internal/urlparams"
 	"github.com/openartifact/openartifact/internal/vuln"
@@ -82,6 +83,9 @@ type VulnHandler struct {
 
 	// scanSem bounds the number of concurrently running background scans.
 	scanSem chan struct{}
+
+	// importGate bounds the imported scan results decoded at once.
+	importGate base.Gate
 
 	// rescanOwed is set while owed image scans wait for a scan slot: the next
 	// slot freed (freeScanSlot) wakes the rescan recovery through rescanWake,
@@ -211,6 +215,7 @@ func NewVulnHandler(db VulnStore, log *logger.Logger, evaluator *auth.Evaluator,
 	return &VulnHandler{
 		repoAccess: newRepoAccess(db, log, evaluator),
 		scanSem:    make(chan struct{}, maxConcurrentVulnScans),
+		importGate: base.NewGate(maxConcurrentImportParses),
 		rescanWake: make(chan struct{}, 1),
 		// An owed scan can fail fast (an SBOM that does not read) and be owed
 		// again: the gap keeps freed slots from restarting it in a loop.
@@ -833,6 +838,27 @@ func sortedCopy(s []string) []string {
 // maxScanArtifactFilter bounds the artifact_id values of one scan list request.
 const maxScanArtifactFilter = 100
 
+// scanArtifactFilter reads the artifact_id values that narrow a list of scans or
+// SBOMs. It answers the request and returns false when they are not valid.
+func scanArtifactFilter(w http.ResponseWriter, r *http.Request) ([]string, bool) {
+	ids := r.URL.Query()["artifact_id"]
+	if len(ids) > maxScanArtifactFilter {
+		msg := fmt.Sprintf("at most %d artifact_id values are allowed", maxScanArtifactFilter)
+		writeError(w, http.StatusBadRequest, "validation_failed", msg)
+
+		return nil, false
+	}
+
+	for _, id := range ids {
+		if msg := validateArtifactID(id); msg != "" {
+			writeError(w, http.StatusBadRequest, "validation_failed", msg)
+			return nil, false
+		}
+	}
+
+	return ids, true
+}
+
 // maxScanPage is the highest page of a scan list: every page is served as asked,
 // and the offset of this one still fits an int.
 const maxScanPage = math.MaxInt / 100
@@ -848,19 +874,9 @@ func (h *VulnHandler) handleListScans(w http.ResponseWriter, r *http.Request) {
 
 	q := r.URL.Query()
 
-	artifactIDs := q["artifact_id"]
-	if len(artifactIDs) > maxScanArtifactFilter {
-		msg := fmt.Sprintf("at most %d artifact_id values are allowed", maxScanArtifactFilter)
-		writeError(w, http.StatusBadRequest, "validation_failed", msg)
-
+	artifactIDs, ok := scanArtifactFilter(w, r)
+	if !ok {
 		return
-	}
-
-	for _, id := range artifactIDs {
-		if msg := validateArtifactID(id); msg != "" {
-			writeError(w, http.StatusBadRequest, "validation_failed", msg)
-			return
-		}
 	}
 
 	page := queryIntParam(r, "page", 1, 1, maxScanPage)

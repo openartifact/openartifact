@@ -28,7 +28,7 @@ func init() { //nolint:gochecknoinits // every format registers itself with the 
 	registerFormat(formatDef{
 		format:     formatNix,
 		importable: func(p string) bool { return nixStoreHash(p) != "" },
-		match:      matchSHA,
+		match:      matchPath,
 		upload:     nixUpload,
 		remove: func(ctx context.Context, t *importTarget, dst string, a sourceAsset, _ uploadResult) error {
 			return t.deletePath(ctx, "/repos/"+url.PathEscape(dst)+"/"+url.PathEscape(a.Path))

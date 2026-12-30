@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 93a65049d549e13c8c896e5de29284015410265ed9e8fcbb444339f175ecccae -->
+<!-- English source sha256: 9b4f2a6871cb86dff39eea6c7ba30698ab3ab9d24fc3ef452c44377180edcb8c -->
 
 # CLI (`oa`)
 
@@ -55,7 +55,7 @@ oa help                 # full command list (also: oa --help); oa help COMMAND =
 
 `oa upload` 对 `409` 会原样报告服务端自己的文本(例如 `artifact already exists`);`oa cleanup create` 总是发送 `enabled`(默认 true);`oa vuln|secret quarantine ... --release[=false]` 接受布尔形式;`oa trash list --kind` 遇到未知的 kind 是错误(`400`);`oa audit export -o /dev/null`(或任何设备/管道)直接写入;当服务端只是把扫描排入队列时,`oa vuln scan` 打印 `started; still running`。
 
-输出:`--format json` 打印缩进 JSON,其他情况打印对齐的表格。错误以 `Error (<status>): <message>` 写到 stderr,退出码为 1。把 https 降级为 http 的 HTTP 重定向会被拒绝,重定向离开原始主机时会剥离凭据。
+输出:`--format json` 打印缩进 JSON,其他情况打印对齐的表格。错误以 `Error (<status>): <message>` 写到 stderr,退出码为 1。把 https 降级为 http 的 HTTP 重定向会被拒绝,重定向离开原始主机时会剥离凭据。在服务器上做改动的命令只跟随指向同一主机的 `307` 或 `308`,且仅当它能再次发送请求体时;其他任何重定向都会失败,并指出应当配置的地址。因此请给 `--server`(或 `OA_SERVER`)填写实际访问到服务器的 URL,例如当代理会重定向明文 http 时填 `https://`。
 
 ## 登录
 
