@@ -293,6 +293,11 @@ func decodeYAML(data []byte, v any) error {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 
+	return decodeYAMLMapping(&doc, v)
+}
+
+// decodeYAMLMapping reads a YAML document, which must be a mapping, into v.
+func decodeYAMLMapping(doc *yaml.Node, v any) error {
 	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return fmt.Errorf("%w: not a YAML mapping", ErrInvalid)
 	}

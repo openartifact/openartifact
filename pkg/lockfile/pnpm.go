@@ -5,7 +5,10 @@
 package lockfile
 
 import (
+	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 
@@ -27,11 +30,15 @@ type pnpmLock struct {
 }
 
 // pnpmImporter is one project of the workspace ("." for the root): what it
-// requires, resolved.
+// requires, resolved. The boot document (see parsePNPM) lists what every install
+// fetches first, whichever dependencies are asked for.
 type pnpmImporter struct {
 	Dependencies         map[string]pnpmRef `yaml:"dependencies"`
 	OptionalDependencies map[string]pnpmRef `yaml:"optionalDependencies"`
 	DevDependencies      map[string]pnpmRef `yaml:"devDependencies"`
+
+	ConfigDependencies         map[string]pnpmRef `yaml:"configDependencies"`
+	PackageManagerDependencies map[string]pnpmRef `yaml:"packageManagerDependencies"`
 }
 
 // pnpmRef is the resolved reference of an importer's dependency: a plain string
@@ -77,12 +84,44 @@ type pnpmPackage struct {
 // parsePNPM reads the registry packages of a pnpm-lock.yaml. A git, directory
 // or tarball-URL package (its key holds the URL or path as its version) and a
 // link (only in the importers) are left out.
+//
+// The file holds one YAML document or two: a boot document with the config
+// dependencies and the pnpm version of the project, then the project's own
+// lockfile (https://pnpm.io/lockfile). Each has its own importers, packages and
+// snapshots, so each is read on its own.
 func parsePNPM(data []byte) ([]Dep, error) {
-	var lock pnpmLock
-	if err := decodeYAML(data, &lock); err != nil {
-		return nil, err
-	}
+	var deps []Dep
 
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+
+	for n := 0; ; n++ {
+		var doc yaml.Node
+
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) && n > 0 {
+			return deps, nil
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
+		}
+
+		var lock pnpmLock
+		if err := decodeYAMLMapping(&doc, &lock); err != nil {
+			return nil, err
+		}
+
+		found, err := pnpmPackages(lock)
+		if err != nil {
+			return nil, err
+		}
+
+		deps = append(deps, found...)
+	}
+}
+
+// pnpmPackages are the registry packages of one document of a pnpm-lock.yaml.
+func pnpmPackages(lock pnpmLock) ([]Dep, error) {
 	if lock.LockfileVersion == "" {
 		return nil, fmt.Errorf("%w: no lockfileVersion", ErrInvalid)
 	}
@@ -113,7 +152,8 @@ func parsePNPM(data []byte) ([]Dep, error) {
 	}
 
 	// Without a dev flag (version 9), a package is development-only when the
-	// importers' dependencies and optional dependencies do not reach it.
+	// importers' dependencies, optional dependencies and boot packages do not
+	// reach it.
 	var prod map[string]bool
 	if lock.Snapshots != nil {
 		prod = pnpmReachable(lock)
@@ -225,8 +265,8 @@ func pnpmAlias(ref string) bool {
 }
 
 // pnpmReachable is the set of "name@version" a version 9 lockfile's importers
-// reach through their dependencies and optional dependencies, walking the
-// snapshots (keyed "name@version(peers)").
+// reach through their dependencies, optional dependencies, config dependencies
+// and package manager, walking the snapshots (keyed "name@version(peers)").
 func pnpmReachable(lock pnpmLock) map[string]bool {
 	f := pnpmFormat{}
 	prod := map[string]bool{}
@@ -256,7 +296,9 @@ func pnpmReachable(lock pnpmLock) map[string]bool {
 	}
 
 	for _, imp := range importers {
-		for _, deps := range []map[string]pnpmRef{imp.Dependencies, imp.OptionalDependencies} {
+		for _, deps := range []map[string]pnpmRef{
+			imp.Dependencies, imp.OptionalDependencies, imp.ConfigDependencies, imp.PackageManagerDependencies,
+		} {
 			for name, ref := range deps {
 				push(name, string(ref))
 			}
