@@ -33,13 +33,13 @@ The scope is applied inside the query. The `repo` and `project` filters narrow i
 
 ## What a finding is
 
-A finding is **one row per stored scan result**, that is per package version and type, not per CVE. Open the row's scan (`GET …/vuln/scans/{id}` and the equivalents) for the individual vulnerabilities. A result that reports nothing is not a finding and is not listed or counted.
+A finding is **one row per stored scan result**, that is per package version and type, not per CVE. Open the row's scan (`GET …/vuln/scans/{id}` and the equivalents) for the individual vulnerabilities. A result that reports nothing is not a finding and is not listed or counted, unless its artifact is quarantined.
 
 A finding of an artifact that clients can no longer fetch is not listed or counted either: a package file in the trash, one that was purged, a Docker image whose digest has no live tag or manifest left (retired tag, garbage-collected manifest). The stored scan results stay for audit, and restoring an artifact from the trash brings its findings back. A finding whose artifact is a `name@version` coordinate that cannot be checked against a stored file stays listed.
 
 | Type | It is a finding when | Counts |
 |---|---|---|
-| `vuln` | the scan found at least one vulnerability | the stored critical, high, medium and low counts. Only the newest scan of an artifact counts: an artifact scanned by several scanner sets is one finding |
+| `vuln` | the scan found at least one vulnerability, or any vulnerability scan of the artifact is quarantined | the stored critical, high, medium and low counts. Only the newest scan of an artifact counts: an artifact scanned by several scanner sets is one finding |
 | `license` | a blocking [license policy](scanning.md#blocking-licenses) quarantined it, an admin approved it after such a quarantine, or its licenses are not SPDX expressions | a blocking quarantine is one high; each unresolved license is one low |
 | `secret` | the scan found at least one secret, or it is quarantined | one count per secret at its severity; an unknown severity counts as low |
 | `ai` | the analysis recommended quarantine, or requires a license review | a quarantine recommendation is one high, a license review one medium |
@@ -143,7 +143,7 @@ The origin is returned as `cache_origin` by `GET /api/v1/repositories/{name}/pac
 }
 ```
 
-Per type, `critical`, `high`, `medium` and `low` count findings by their worst severity, so they add up to `total`; `quarantined` counts the findings with the quarantine flag. `untagged` counts the findings of [untagged images](#untagged-images), also when the `untagged` filter leaves them out of the other numbers. Every type is present, also with zeros.
+Per type, `critical`, `high`, `medium` and `low` count findings by their worst severity, so they add up to `total` minus the findings of severity `none`, such as a quarantined artifact whose newest scan is clean. `quarantined` counts the findings with the quarantine flag. `untagged` counts the findings of [untagged images](#untagged-images), also when the `untagged` filter leaves them out of the other numbers. Every type is present, also with zeros.
 
 `total_repositories` counts the repositories in the scope that hold artifacts; group repositories and empty ones are left out. A repository is **scanned** when at least one vulnerability, license, secret or AI scan of one of its artifacts completed (also partially); the others are **unscanned**. `last_scan_at` is when the last such scan finished, or `null`.
 

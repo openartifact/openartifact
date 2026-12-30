@@ -133,11 +133,12 @@ describe('setVersionQuarantine', () => {
 describe('releaseVulnQuarantine', () => {
   const serve = (reject: string | null): string[] => {
     const released: string[] = []
-    const row = (id: string, artifact_id: string, quarantined: boolean) => ({ id, artifact_id, quarantined, updated_at: 't0' })
+    const row = (id: string, artifact_id: string, quarantined: boolean) => ({ id, artifact_id, quarantined, updated_at: `t-${id}` })
     spy = spyOn(globalThis, 'fetch').mockImplementation((async (input: string, init?: RequestInit) => {
       const url = String(input)
       if (init?.method !== 'POST') return json({ scans: [row('old', 'f1', true), row('latest', 'f1', false), row('older', 'f1', true)] })
       const id = url.split('/').at(-2)!
+      expect(JSON.parse(String(init.body))).toEqual({ quarantined: false, if_updated_at: `t-${id}` })
       if (id === reject) return json({ error: 'changed', code: 'scan_changed' }, 409)
       released.push(id)
       return json(row(id, 'f1', false))
