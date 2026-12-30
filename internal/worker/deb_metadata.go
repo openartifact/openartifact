@@ -70,7 +70,13 @@ func NewDebMetadataWorker(
 func (w *DebMetadataWorker) ForwardTo(s *workq.Store) { w.q.forwardTo(s) }
 
 // ServeFrom makes the worker regenerate what the requests claimed by c ask for.
-func (w *DebMetadataWorker) ServeFrom(c *workq.Consumer) { w.q.serveFrom(c, w.NotifyStale) }
+func (w *DebMetadataWorker) ServeFrom(c *workq.Consumer) {
+	w.q.serveFrom(c, func(repoID string) {
+		if w.onStale != nil {
+			w.onStale(repoID)
+		}
+	})
+}
 
 func (w *DebMetadataWorker) WithDebounce(d time.Duration) *DebMetadataWorker {
 	w.q.setDebounce(d)
