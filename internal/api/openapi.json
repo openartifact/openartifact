@@ -18877,6 +18877,16 @@
           },
           "404": {
             "description": "Group not found"
+          },
+          "409": {
+            "description": "The change would leave no enabled admin (error code conflict)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -19008,6 +19018,16 @@
           },
           "404": {
             "description": "Group not found"
+          },
+          "409": {
+            "description": "The change would leave no enabled admin (error code conflict)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -19120,6 +19140,16 @@
           },
           "404": {
             "description": "Group or user not found"
+          },
+          "409": {
+            "description": "The change would leave no enabled admin (error code conflict)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }

@@ -6,9 +6,11 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 
 	"github.com/openartifact/openartifact/internal/auth"
+	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/urlparams"
 )
 
@@ -64,13 +66,24 @@ func deleteAdminObject[T any](
 	}
 
 	if err := del(r.Context(), id); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+		writeAdminChangeError(w, err)
 		return
 	}
 
 	auditAdmin(r, auditAction, resourceType, id, details)
 
 	writeNoContent(w)
+}
+
+// writeAdminChangeError answers a failed change of users, groups or permission
+// assignments: 409 when it would leave no enabled admin, 500 otherwise.
+func writeAdminChangeError(w http.ResponseWriter, err error) {
+	if errors.Is(err, database.ErrLastAdmin) {
+		writeError(w, http.StatusConflict, "conflict", "cannot remove the last enabled admin")
+		return
+	}
+
+	writeError(w, http.StatusInternalServerError, "internal_error", "database error")
 }
 
 // writeAdminObject is the shared body of an admin get-by-{id} endpoint: it

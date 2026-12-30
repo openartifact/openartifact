@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 1e8f42928286dcb129c7796bccda7d9b06ef9e6f31df4ccfbd941323704b3548 -->
+<!-- English source sha256: 4fb4a152eae4a97ae6e5eeead5270785e9813eb199c1fac4a8482dc402a0a885 -->
 
 # RBAC：用户、用户组与权限目标
 
@@ -41,7 +41,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 **设置 > 权限** 列出每个目标以及它所指派给的用户和用户组。每一行有三个操作：
 
 - **编辑**更改目标的名称、过滤和动作（`PATCH /api/v1/permission-targets/{id}`）。`admin-all` 和 `anonymous-read` 没有编辑操作，服务器也会拒绝更改它们。
-- **管理指派**显示持有该目标的用户和用户组，并可以把它指派给另一个用户或用户组，或从某一个上收回（`/api/v1/permission-targets/{id}/assignments`）。移除使最后一个已启用的管理员成为管理员的那条指派会被拒绝。
+- **管理指派**显示持有该目标的用户和用户组，并可以把它指派给另一个用户或用户组，或从某一个上收回（`/api/v1/permission-targets/{id}/assignments`）。移除使最后一个已启用的管理员成为管理员的那条指派会被拒绝。如果删除用户组或移除其成员后不再有已启用的管理员，同样会被拒绝（`409 conflict`）。由身份提供方管理的用户组以提供方为准：服务端只记录一条警告。
 - **撤销**删除该目标。
 
 **设置 > 用户组** 的**权限目标**列显示指派给每个用户组的目标，**设置 > 用户** 的**直接权限**列显示直接指派给该用户本人的目标。用户列表不解析用户组授予的权限：用户还同时持有其所属用户组持有的一切。

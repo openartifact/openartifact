@@ -190,7 +190,7 @@ func (h *AdminGroupsHandler) handleRemoveMember(w http.ResponseWriter, r *http.R
 
 	vars := urlparams.Vars(r)
 	if err := h.db.RemoveUserFromGroup(r.Context(), vars["userId"], vars["id"]); err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+		writeAdminChangeError(w, err)
 		return
 	}
 
@@ -250,7 +250,7 @@ func (h *AdminGroupsHandler) handleSetMembers(w http.ResponseWriter, r *http.Req
 		}
 
 		h.log.Errorw("set members failed", "error", err, "group", id)
-		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+		writeAdminChangeError(w, err)
 
 		return
 	}

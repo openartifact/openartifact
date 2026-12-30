@@ -109,3 +109,66 @@ func TestConcurrentDisableKeepsOneAdmin(t *testing.T) {
 		t.Fatalf("refused = %d, want exactly 1 of two concurrent disables", refused)
 	}
 }
+
+// Group changes that would leave no enabled admin are refused and change
+// nothing; a sync from the identity provider is not refused.
+func TestLastAdminSurvivesGroupChanges(t *testing.T) {
+	ctx := context.Background()
+
+	for name, tc := range map[string]struct {
+		change func(pg *PostgresDB, group, admin, other string) error
+		want   error
+	}{
+		"delete the group": {func(pg *PostgresDB, group, _, _ string) error { return pg.DeleteGroup(ctx, group) }, ErrLastAdmin},
+		"remove the member": {func(pg *PostgresDB, group, admin, _ string) error {
+			return pg.RemoveUserFromGroup(ctx, admin, group)
+		}, ErrLastAdmin},
+		"empty the group": {func(pg *PostgresDB, group, _, _ string) error {
+			return pg.SetGroupMembers(ctx, group, nil)
+		}, ErrLastAdmin},
+		"replace the admin": {func(pg *PostgresDB, group, _, other string) error {
+			return pg.SetGroupMembers(ctx, group, []string{other})
+		}, nil},
+		"SSO sync": {func(pg *PostgresDB, _, admin, _ string) error { return pg.SyncSSOGroups(ctx, admin, nil) }, nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pg := newQuotaTestDB(t, 4)
+			ids, target := seedAdmins(t, pg, 2)
+
+			group, err := pg.CreateGroup(ctx, &models.Group{Name: "admins"})
+			if err != nil {
+				t.Fatalf("CreateGroup: %v", err)
+			}
+
+			// The first user is an admin through the group only, the second none.
+			if err := pg.SyncSSOGroups(ctx, ids[0], []string{group.ID}); err != nil {
+				t.Fatalf("SyncSSOGroups: %v", err)
+			}
+
+			if err := pg.CreatePermissionAssignment(ctx, &models.PermissionAssignment{
+				PermissionTargetID: target, PrincipalType: "group", PrincipalID: group.ID,
+			}); err != nil {
+				t.Fatalf("assign admin-all: %v", err)
+			}
+
+			for _, id := range ids {
+				if err := pg.DeletePermissionAssignment(ctx, target, "user", id); err != nil {
+					t.Fatalf("unassign: %v", err)
+				}
+			}
+
+			if err := tc.change(pg, group.ID, ids[0], ids[1]); !errors.Is(err, tc.want) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+
+			if tc.want == nil {
+				return
+			}
+
+			members, err := pg.ListUsersByGroup(ctx, group.ID)
+			if err != nil || len(members) != 1 || members[0].ID != ids[0] {
+				t.Fatalf("members after the refused change = %+v, %v, want the admin", members, err)
+			}
+		})
+	}
+}
