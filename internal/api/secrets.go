@@ -34,6 +34,9 @@ type SecretsStore interface {
 	ListProjectGrantsByUser(ctx context.Context, userID string) ([]*models.ProjectGrant, error)
 	ListPublicRepositoryNames(ctx context.Context) ([]string, error)
 	ListSecretScanResults(ctx context.Context, repoID string, flaggedOnly bool) ([]*models.SecretScanResult, error)
+	ListArtifactSecretScanResults(
+		ctx context.Context, repoID string, artifactIDs []string, flaggedOnly bool,
+	) ([]*models.SecretScanResult, error)
 	SetSecretScanQuarantine(
 		ctx context.Context,
 		repoID, id string,
@@ -146,9 +149,15 @@ func (h *SecretsHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, secretScanResultToMap(scanResult))
 }
 
-// handleListScans lists all secret scan results for a repository.
+// handleListScans lists the secret scan results of a repository, or of the
+// artifacts named by ?artifact_id (repeatable).
 func (h *SecretsHandler) handleListScans(w http.ResponseWriter, r *http.Request) {
 	repo, ok := h.securityRepo(w, r, "list secret scans")
+	if !ok {
+		return
+	}
+
+	artifactIDs, ok := scanArtifactFilter(w, r)
 	if !ok {
 		return
 	}
@@ -157,6 +166,10 @@ func (h *SecretsHandler) handleListScans(w http.ResponseWriter, r *http.Request)
 
 	writeRepoList(w, r, h.repoAccess, repo, "list secret scans", "scans",
 		func(ctx context.Context, repoID string) ([]*models.SecretScanResult, error) {
+			if len(artifactIDs) > 0 {
+				return h.db.ListArtifactSecretScanResults(ctx, repoID, artifactIDs, flaggedOnly)
+			}
+
 			return h.db.ListSecretScanResults(ctx, repoID, flaggedOnly)
 		}, secretScanResultToMap)
 }

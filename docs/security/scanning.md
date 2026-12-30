@@ -349,7 +349,7 @@ curl -sS -X POST HOST/api/v1/repositories/REPO/secrets/scan -H 'Authorization: B
 | Endpoint | |
 |---|---|
 | `POST …/secrets/scan` | `artifact_id` required; `content` (text) and/or `metadata` (object) are scanned |
-| `GET …/secrets/scans[?flagged=true]` | list |
+| `GET …/secrets/scans[?flagged=true]` | list; `artifact_id` keeps the scans of one artifact, repeat it for several, at most 100 |
 | `GET/DELETE …/secrets/scans/{id}` | read / delete |
 | `GET …/secrets/scans/export[?flagged=true]`, `GET …/secrets/scans/{id}/export` | findings of all (or flagged) scans of the repository, or of one scan, as [SARIF, CSV or JSON](#exporting-findings-sarif-csv-json); never a secret value |
 | `POST …/secrets/scans/{id}/quarantine` | `{"quarantined":true\|false}`; applies to the scan's `artifact_id` |
@@ -378,7 +378,7 @@ A property can add a license; it cannot hide or stand in for the one the package
 | Endpoint | |
 |---|---|
 | `POST …/license/scan` | body `{"artifact_id":"…"}`; returns the licenses, `policy_violations` (always an array), `quarantined` and `quarantine_approved` |
-| `GET …/license/scans`, `GET …/license/scans/{id}` | results (with `quarantined` / `quarantine_approved`; `policy_violations` are only returned by `POST …/license/scan`) |
+| `GET …/license/scans`, `GET …/license/scans/{id}` | results (with `quarantined` / `quarantine_approved`; `policy_violations` are only returned by `POST …/license/scan`); the list takes `artifact_id` as [above](#list-the-results-of-a-repository) |
 | `POST …/license/scans/{id}/quarantine` | body `{"quarantined":true\|false}`; quarantine an artifact by hand or [approve](#quarantine-after-upload) it |
 | `GET/POST …/license/policies`, `PUT/DELETE …/license/policies/{id}` | policies of this repository (the list also shows global ones) |
 | `GET/POST /api/v1/admin/license/policies` | global policies (apply to every repository) |

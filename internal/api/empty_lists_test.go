@@ -59,7 +59,7 @@ func (*emptyListsDB) ListSBOMReports(context.Context, string) ([]*models.SBOMRep
 	return []*models.SBOMReport{}, nil
 }
 
-func (*emptyListsDB) ListLicenseScanResultsPage(context.Context, string, int, int) ([]*models.LicenseScanResult, int, error) {
+func (*emptyListsDB) ListLicenseScanResultsPage(context.Context, string, []string, int, int) ([]*models.LicenseScanResult, int, error) {
 	return []*models.LicenseScanResult{}, 0, nil
 }
 

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 1c445d7c218c22ede983b6361443bd5cc616c22b2d7d17f7e810a2804f0226f7 -->
+<!-- English source sha256: a1af9afd0614ca7053d30e2e354c60930c5a587808f2792e4565cec19c7204a4 -->
 
 # 扫描、许可证与隔离
 
@@ -353,7 +353,7 @@ curl -sS -X POST HOST/api/v1/repositories/REPO/secrets/scan -H 'Authorization: B
 | 端点 | |
 |---|---|
 | `POST …/secrets/scan` | 需要 `artifact_id`;扫描 `content`(文本)和/或 `metadata`(对象) |
-| `GET …/secrets/scans[?flagged=true]` | 列表 |
+| `GET …/secrets/scans[?flagged=true]` | 列表;`artifact_id` 只保留一个制品的扫描,多个制品可重复该参数,最多 100 个 |
 | `GET/DELETE …/secrets/scans/{id}` | 读取 / 删除 |
 | `GET …/secrets/scans/export[?flagged=true]`、`GET …/secrets/scans/{id}/export` | 仓库中全部(或已标记的)扫描、或单次扫描的发现项,格式为 [SARIF、CSV 或 JSON](#导出发现项sarifcsvjson);绝不含机密值 |
 | `POST …/secrets/scans/{id}/quarantine` | `{"quarantined":true\|false}`;作用于该扫描的 `artifact_id` |
@@ -382,7 +382,7 @@ curl -sS -X POST HOST/api/v1/repositories/REPO/secrets/scan -H 'Authorization: B
 | 端点 | |
 |---|---|
 | `POST …/license/scan` | 请求体 `{"artifact_id":"…"}`;返回许可证、`policy_violations`(始终是数组)、`quarantined` 和 `quarantine_approved` |
-| `GET …/license/scans`、`GET …/license/scans/{id}` | 结果(带 `quarantined` / `quarantine_approved`;`policy_violations` 只由 `POST …/license/scan` 返回) |
+| `GET …/license/scans`、`GET …/license/scans/{id}` | 结果(带 `quarantined` / `quarantine_approved`;`policy_violations` 只由 `POST …/license/scan` 返回);列表接受 `artifact_id`,用法见[上文](#列出仓库的结果) |
 | `POST …/license/scans/{id}/quarantine` | 请求体 `{"quarantined":true\|false}`;手工隔离一个制品或[批准](#上传后隔离)它 |
 | `GET/POST …/license/policies`、`PUT/DELETE …/license/policies/{id}` | 此仓库的策略(列表也会显示全局策略) |
 | `GET/POST /api/v1/admin/license/policies` | 全局策略(作用于每个仓库) |
