@@ -299,3 +299,43 @@ func TestRPMRegenerateKeepsAnIndexThatIsCurrentAgain(t *testing.T) {
 		t.Error("the current primary.xml was removed")
 	}
 }
+
+// The grace time of a replaced index counts from when it is marked, not from the
+// start of the generation's transaction, which also covers the blob writes.
+func TestRPMSupersededMarkIsNotBackdated(t *testing.T) {
+	f := newRPMFixture(t, "rpm-mark-time")
+	f.pkg("alpha")
+	f.markStale()
+	f.regenerate()
+
+	_, sum := f.primary()
+	path := "repodata/" + sum + "-primary.xml.gz"
+	ctx := context.Background()
+
+	tx, err := f.pg.BeginTx(ctx)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	var started time.Time
+	if err := tx.QueryRowContext(ctx, `SELECT now()`).Scan(&started); err != nil {
+		t.Fatalf("transaction start: %v", err)
+	}
+
+	if err := dropSuperseded(ctx, tx, f.repoID, []string{path}, nil); err != nil {
+		t.Fatalf("drop superseded: %v", err)
+	}
+
+	var marked time.Time
+	if err := tx.QueryRowContext(ctx,
+		`SELECT superseded_at FROM repository_metadata WHERE repository_id = $1 AND path = $2`,
+		f.repoID, path).Scan(&marked); err != nil {
+		t.Fatalf("superseded_at: %v", err)
+	}
+
+	if !marked.After(started) {
+		t.Errorf("superseded_at = %v, the transaction start %v", marked, started)
+	}
+}

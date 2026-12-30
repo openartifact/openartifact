@@ -197,7 +197,9 @@ func dropSuperseded(ctx context.Context, tx sq.Transaction, repoID string, stale
 			paths: retired, args: []any{supersededGrace.Seconds()},
 		},
 		{
-			query: `UPDATE repository_metadata SET superseded_at = now()
+			// clock_timestamp, not now(): the grace time counts from here, after
+			// the generation has written its blobs, not from the transaction start.
+			query: `UPDATE repository_metadata SET superseded_at = clock_timestamp()
 				WHERE repository_id = $1 AND path = ANY($2::text[]) AND superseded_at IS NULL`,
 			paths: retired,
 		},

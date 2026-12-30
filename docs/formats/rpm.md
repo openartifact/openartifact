@@ -76,7 +76,7 @@ Clients read the generated metadata, relative to `HOST/repos/REPO`:
 | `Packages/<file>.rpm` | package download (`application/x-rpm`); honours quarantine |
 
 - A background worker regenerates metadata after changes. The server also regenerates repositories flagged as stale at startup.
-- The files a new generation replaces stay available for at least 15 minutes, for clients and caches that still have the old `repomd.xml`. They are removed when the metadata is generated the next time after that.
+- Replaced checksum-named repodata files stay available for at least 15 minutes, for clients and caches that still have the old `repomd.xml`. They are removed when the metadata is generated the next time after that.
 - Until the first generation, `repomd.xml` answers `503` with `Retry-After: 5` and `Cache-Control: no-store`.
 - The first upload creates the repository's RPM record with base architecture `x86_64`.
 - `primary.xml` lists each package's installed size and archive size, which dnf uses for its transaction size checks. Packages stored by older releases are refreshed by a metadata regeneration; see [upgrading](../getting-started/upgrading.md).
