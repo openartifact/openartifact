@@ -6,12 +6,16 @@ package proxy
 
 import (
 	"context"
+	"crypto/sha512"
+	"encoding/hex"
 	"io"
 	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/openartifact/openartifact/internal/blockreason"
+	"github.com/openartifact/openartifact/internal/quarantine"
 	"github.com/openartifact/openartifact/internal/storage"
 )
 
@@ -71,19 +75,146 @@ func TestOCI_QuarantinedManifestsAreReadOnceAndReleaseActsAtOnce(t *testing.T) {
 type digestHoldDB struct {
 	*memDB
 
-	digest string
+	digest  string
+	license bool // held by a license result, not a scan
 }
 
 func (d *digestHoldDB) IsArtifactQuarantined(_ context.Context, _ string, keys []string) (bool, error) {
 	return slices.Contains(keys, d.digest), nil
 }
 
-func (d *digestHoldDB) QuarantinedManifestDigests(context.Context, string) ([]string, error) {
+func (d *digestHoldDB) QuarantinedManifestDigests(context.Context, string) ([]quarantine.HeldManifest, error) {
 	if d.digest == "" {
 		return nil, nil
 	}
 
-	return []string{strings.TrimPrefix(d.digest, "sha256:")}, nil
+	reason := quarantine.ReasonScan
+	if d.license {
+		reason = quarantine.ReasonLicense
+	}
+
+	return []quarantine.HeldManifest{{Sum: strings.TrimPrefix(d.digest, "sha256:"), Reason: reason}}, nil
+}
+
+// heldPulls expects GET and HEAD of every path to be refused.
+func heldPulls(t *testing.T, f *ociFixture, paths ...string) {
+	t.Helper()
+
+	for _, p := range paths {
+		for _, method := range []string{http.MethodGet, http.MethodHead} {
+			if w := f.do(method, "hub/library/alpine/"+p); w.Code != http.StatusForbidden {
+				t.Errorf("%s %s = %d, want 403", method, p, w.Code)
+			}
+		}
+	}
+}
+
+func imageManifest(layer string) string {
+	return `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.manifest.v1+json","layers":[{"digest":"` + layer + `"}]}`
+}
+
+func imageIndex(child string) string {
+	return `{"schemaVersion":2,"mediaType":"application/vnd.oci.image.index.v1+json","manifests":[{"digest":"` + child + `"}]}`
+}
+
+func TestOCI_HoldsReachWhatIsNotStoredOrNamedBySHA512(t *testing.T) {
+	const image = "hub/library/alpine/"
+
+	cached := func(t *testing.T, f *ociFixture, path string) {
+		t.Helper()
+
+		if w := f.do(http.MethodGet, image+path); w.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d %s", path, w.Code, w.Body.String())
+		}
+	}
+
+	t.Run("uncached child of a held index", func(t *testing.T) {
+		f := newOCIFixture(t)
+		layer := f.reg.addBlob("library/alpine", "layer-bytes")
+		other := f.reg.addBlob("library/alpine", "other-bytes")
+		child := f.reg.addManifest("library/alpine", "child", imageManifest(layer))
+		index := f.reg.addManifest("library/alpine", "3.20", imageIndex(child))
+
+		cached(t, f, "manifests/3.20")
+		cached(t, f, "blobs/"+layer)
+
+		f.svc.db = &digestHoldDB{memDB: f.db, digest: index}
+
+		heldPulls(t, f, "blobs/"+layer)
+		cached(t, f, "blobs/"+other)
+	})
+
+	t.Run("held manifest evicted from the cache", func(t *testing.T) {
+		f := newOCIFixture(t)
+		layer := f.reg.addBlob("library/alpine", "layer-bytes")
+		manifest := f.reg.addManifest("library/alpine", "3.20", imageManifest(layer))
+
+		cached(t, f, "blobs/"+layer)
+
+		f.svc.db = &digestHoldDB{memDB: f.db, digest: manifest}
+
+		heldPulls(t, f, "blobs/"+layer)
+	})
+
+	t.Run("held manifest the upstream no longer has", func(t *testing.T) {
+		f := newOCIFixture(t)
+		other := f.reg.addBlob("library/alpine", "other-bytes")
+		f.svc.db = &digestHoldDB{memDB: f.db, digest: "sha256:" + strings.Repeat("a", 64)}
+
+		cached(t, f, "blobs/"+other)
+	})
+
+	t.Run("child named by sha512", func(t *testing.T) {
+		f := newOCIFixture(t)
+		layer := f.reg.addBlob("library/alpine", "layer-bytes")
+		body := imageManifest(layer)
+		sum := sha512.Sum512([]byte(body))
+		child := "sha512:" + hex.EncodeToString(sum[:])
+		f.reg.addManifest("library/alpine", "child", body)
+		f.reg.set(func() { f.reg.manifests["library/alpine:"+child] = body })
+		index := f.reg.addManifest("library/alpine", "3.20", imageIndex(child))
+
+		for _, p := range []string{"manifests/3.20", "manifests/child", "manifests/" + child, "blobs/" + layer} {
+			cached(t, f, p)
+		}
+
+		f.svc.db = &digestHoldDB{memDB: f.db, digest: index}
+
+		heldPulls(t, f, "manifests/child", "manifests/"+child, "blobs/"+layer)
+	})
+}
+
+func TestOCI_InheritedHoldReportsItsReason(t *testing.T) {
+	for name, tc := range map[string]struct {
+		license bool
+		want    blockreason.Policy
+	}{
+		"scan":    {want: blockreason.Quarantine},
+		"license": {license: true, want: blockreason.License},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newOCIFixture(t)
+			layer := f.reg.addBlob("library/alpine", "layer-bytes")
+			manifest := f.reg.addManifest("library/alpine", "3.20", imageManifest(layer))
+			f.svc.db = &digestHoldDB{memDB: f.db, digest: manifest, license: tc.license}
+
+			w := f.do(http.MethodGet, "hub/library/alpine/blobs/"+layer)
+			if got := w.Header().Get(blockreason.Header); w.Code != http.StatusForbidden || got != string(tc.want) {
+				t.Errorf("layer = %d %q, want 403 %q", w.Code, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseOCIRefsKeepsOnlyDigests(t *testing.T) {
+	sum := "sha256:" + strings.Repeat("a", 64)
+	long := "sha256:" + strings.Repeat("a", 1<<20)
+
+	refs := parseOCIRefs([]byte(`{"config":{"digest":"` + long + `"},"layers":[{"digest":"` + long + `"},{"digest":"` + sum +
+		`"}],"manifests":[{"digest":"` + long + `"},{}]}`))
+	if !slices.Equal(refs.blobs, []string{sum}) || len(refs.children) != 0 {
+		t.Errorf("retained %d blobs and %d children, want the one digest", len(refs.blobs), len(refs.children))
+	}
 }
 
 func TestOCI_QuarantinedDigestIsRefusedHoweverItIsPulled(t *testing.T) {

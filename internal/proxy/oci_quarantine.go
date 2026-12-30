@@ -46,7 +46,7 @@ func (s *Service) ociQuarantined(
 		return true
 	}
 
-	held, err := s.ociHeldByImage(r.Context(), repo.ID, digest, req.Ref)
+	held, err := s.ociHeldByImage(r.Context(), repo, image, []string{digest, req.Ref})
 	if err != nil {
 		s.log.Errorw("failed to check quarantine of the image holding a digest", "repo", repo.Name, "path", key, "error", err)
 		ocipath.WriteError(w, http.StatusInternalServerError, "UNKNOWN", "unable to verify artifact quarantine state")
@@ -54,89 +54,234 @@ func (s *Service) ociQuarantined(
 		return true
 	}
 
-	if held {
-		refuse(quarantine.ReasonScan)
+	if held != "" {
+		refuse(held)
 	}
 
-	return held
+	return held != ""
 }
 
-// ociHeldByImage reports whether a quarantined manifest of the repository is,
-// or references, one of digests. The proxy records no manifest references, so
-// the quarantined manifests themselves are read; an index is followed into its
-// children.
-func (s *Service) ociHeldByImage(ctx context.Context, repoID string, digests ...string) (bool, error) {
-	queue, err := s.db.QuarantinedManifestDigests(ctx, repoID)
+// maxHeldManifestFetches bounds the missing manifests one request fetches from
+// the upstream; fetched ones are cached, so later requests get further.
+const maxHeldManifestFetches = 256
+
+// ociHeldByImage returns why a quarantined manifest of the repository is, or
+// references, one of digests; "" when none does. The proxy records no manifest
+// references, so the quarantined manifests themselves are read, fetched from
+// the upstream by digest when they are not stored; an index is followed into
+// its children. image is the one the request names.
+func (s *Service) ociHeldByImage(
+	ctx context.Context, repo *models.Repository, image string, digests []string,
+) (quarantine.Reason, error) {
+	held, err := s.db.QuarantinedManifestDigests(ctx, repo.ID)
 	if err != nil {
-		return false, fmt.Errorf("list quarantined manifests: %w", err)
+		return "", fmt.Errorf("list quarantined manifests: %w", err)
 	}
 
-	seen := map[string]bool{}
+	walk := ociWalk{repo: repo, digests: digests, seen: map[string]bool{}, fetches: maxHeldManifestFetches}
+
+	// Scan holds first: what both kinds of hold reach reports the scan.
+	for _, reason := range []quarantine.Reason{quarantine.ReasonScan, quarantine.ReasonLicense} {
+		for _, m := range held {
+			if m.Reason != reason {
+				continue
+			}
+
+			images := []string{image}
+			if m.Image != "" && m.Image != image {
+				images = []string{m.Image, image}
+			}
+
+			found, werr := s.walkHeld(ctx, &walk, "sha256:"+m.Sum, images)
+			if werr != nil {
+				return "", werr
+			}
+
+			if found {
+				return reason, nil
+			}
+		}
+	}
+
+	return "", nil
+}
+
+// ociWalk is the state of one search through the quarantined manifests.
+type ociWalk struct {
+	repo    *models.Repository
+	digests []string
+	seen    map[string]bool
+	fetches int
+}
+
+// walkHeld reports whether the manifest digest, stored in one of images, is or
+// references one of the digests searched for.
+func (s *Service) walkHeld(ctx context.Context, walk *ociWalk, digest string, images []string) (bool, error) {
+	queue := []string{digest}
 
 	for len(queue) > 0 {
-		sum := queue[0]
+		d := queue[0]
 		queue = queue[1:]
 
-		if seen[sum] {
+		if walk.seen[d] {
 			continue
 		}
 
-		seen[sum] = true
+		walk.seen[d] = true
 
-		if slices.Contains(digests, "sha256:"+sum) {
+		if slices.Contains(walk.digests, d) {
 			return true, nil
 		}
 
-		refs, err := s.ociReferences(ctx, sum)
+		refs, err := s.ociReferences(ctx, walk, d, images)
 		if err != nil {
 			return false, err
 		}
 
-		for _, d := range slices.Concat(refs.blobs, refs.children) {
-			if slices.Contains(digests, d) {
+		// A manifest named by a sha512 digest is pulled by its sha256 too.
+		if refs.sum != "" && slices.Contains(walk.digests, "sha256:"+refs.sum) {
+			return true, nil
+		}
+
+		for _, ref := range slices.Concat(refs.blobs, refs.children) {
+			if slices.Contains(walk.digests, ref) {
 				return true, nil
 			}
 		}
 
-		for _, d := range refs.children {
-			if child, ok := strings.CutPrefix(d, "sha256:"); ok {
-				queue = append(queue, child)
-			}
-		}
+		queue = append(queue, refs.children...)
 	}
 
 	return false, nil
 }
 
-// ociReferences is what the stored manifest sum names: its config and layers,
-// and the child manifests of an index. The content of a digest never changes, so
-// it is read once while it stays cached; a blob that is gone or cannot be read is
-// asked for again.
-func (s *Service) ociReferences(ctx context.Context, sum string) (ociRefs, error) {
-	if refs, ok := s.manifestRefs.get(sum); ok {
+// ociReferences is what the manifest digest names: its config and layers, and
+// the child manifests of an index. The content of a digest never changes, so it
+// is read once while it stays cached. A manifest that is not stored is fetched
+// from the upstream; one the upstream does not deliver names nothing for now
+// and is asked for again.
+func (s *Service) ociReferences(ctx context.Context, walk *ociWalk, digest string, images []string) (ociRefs, error) {
+	if refs, ok := s.manifestRefs.get(digest); ok {
 		return refs, nil
 	}
 
+	sum, data, err := s.storedManifest(ctx, walk.repo, digest, images)
+	if err == nil && data == nil {
+		sum, data, err = s.fetchHeldManifest(ctx, walk, digest, images)
+	}
+
+	if err != nil || data == nil {
+		return ociRefs{}, err
+	}
+
+	refs := parseOCIRefs(data)
+	refs.sum = sum
+	s.manifestRefs.put(digest, refs)
+
+	return refs, nil
+}
+
+// storedManifest reads the manifest digest from the blob store: by its sha256,
+// or by the blob of a cache entry naming it. data is nil when it is not stored.
+func (s *Service) storedManifest(
+	ctx context.Context, repo *models.Repository, digest string, images []string,
+) (string, []byte, error) {
+	if sum, ok := strings.CutPrefix(digest, "sha256:"); ok {
+		data, err := s.manifestBlob(ctx, sum)
+
+		return sum, data, err
+	}
+
+	for _, image := range images {
+		entry, err := s.db.GetProxyCacheEntry(ctx, repo.ID, image+"/manifests/"+digest)
+		if err != nil {
+			return "", nil, fmt.Errorf("read cache entry of a quarantined manifest: %w", err)
+		}
+
+		if entry == nil || entry.BlobKey == "" {
+			continue
+		}
+
+		data, err := s.manifestBlob(ctx, entry.BlobKey)
+		if err != nil || data != nil {
+			return entry.BlobKey, data, err
+		}
+	}
+
+	return "", nil, nil
+}
+
+// manifestBlob reads the stored manifest sum; nil when the store has no blob.
+func (s *Service) manifestBlob(ctx context.Context, sum string) ([]byte, error) {
 	rc, err := s.blobStore.Get(ctx, sum)
 	if errors.Is(err, storage.ErrBlobNotFound) {
-		return ociRefs{}, nil
+		return nil, nil
 	}
 
 	if err != nil {
-		return ociRefs{}, fmt.Errorf("open quarantined manifest: %w", err)
+		return nil, fmt.Errorf("open quarantined manifest: %w", err)
 	}
 
 	defer func() { base.CloseLog(rc, s.log) }()
 
 	data, err := io.ReadAll(io.LimitReader(rc, maxManifestBody+1))
 	if err != nil {
-		return ociRefs{}, fmt.Errorf("read quarantined manifest: %w", err)
+		return nil, fmt.Errorf("read quarantined manifest: %w", err)
 	}
 
-	refs := parseOCIRefs(data)
-	s.manifestRefs.put(sum, refs)
+	return data, nil
+}
 
-	return refs, nil
+// fetchHeldManifest pulls the manifest digest through from the first of images
+// whose upstream repository has it. data is nil when none delivers it.
+func (s *Service) fetchHeldManifest(
+	ctx context.Context, walk *ociWalk, digest string, images []string,
+) (string, []byte, error) {
+	repo := walk.repo
+
+	for _, image := range images {
+		if walk.fetches == 0 || !ocipath.ValidImage(image) {
+			break
+		}
+
+		walk.fetches--
+
+		up, err := ociTarget(repo, image)
+		if err != nil {
+			return "", nil, fmt.Errorf("upstream of a quarantined manifest: %w", err)
+		}
+
+		key := image + "/manifests/" + digest
+		fetch := func(fctx context.Context) (*models.ProxyCacheEntry, error) {
+			return s.fetchOCIManifest(fctx, repo, up, digest, key)
+		}
+
+		res, err := s.resolveEntry(ctx, repo, key, fetch)
+		if err == nil && res.fromCache {
+			// The row outlived its blob: fetch again.
+			if derr := s.db.DeleteProxyCacheEntry(ctx, repo.ID, key); derr != nil {
+				return "", nil, fmt.Errorf("drop cache entry of a quarantined manifest: %w", derr)
+			}
+
+			res, err = s.resolveEntry(ctx, repo, key, fetch)
+		}
+
+		switch {
+		case errors.Is(err, errNotFound), errors.Is(err, errUpstreamDenied):
+			continue
+		case errors.Is(err, errUpstream), errors.Is(err, errUpstreamDown):
+			s.log.Warnw("cannot read what a quarantined manifest references", "repo", repo.Name, "path", key, "error", err)
+			continue
+		case err != nil:
+			return "", nil, fmt.Errorf("fetch quarantined manifest: %w", err)
+		}
+
+		data, err := s.manifestBlob(ctx, res.entry.BlobKey)
+
+		return res.entry.BlobKey, data, err
+	}
+
+	return "", nil, nil
 }
 
 // parseOCIRefs reads the digests a manifest names; content that is not a
@@ -158,26 +303,33 @@ func parseOCIRefs(data []byte) ociRefs {
 		return refs
 	}
 
-	if m.Config.Digest != "" {
-		refs.blobs = append(refs.blobs, m.Config.Digest)
+	// Anything else in a digest field names no content, and is not retained.
+	add := func(to *[]string, d descriptor) {
+		if digestRE().MatchString(d.Digest) {
+			*to = append(*to, d.Digest)
+		}
 	}
 
+	add(&refs.blobs, m.Config)
+
 	for _, d := range m.Layers {
-		refs.blobs = append(refs.blobs, d.Digest)
+		add(&refs.blobs, d)
 	}
 
 	for _, d := range m.Manifests {
-		refs.children = append(refs.children, d.Digest)
+		add(&refs.children, d)
 	}
 
 	return refs
 }
 
-// maxCachedRefDigests bounds the digests a refsCache holds (about 16 MiB).
+// maxCachedRefDigests bounds the digests a refsCache holds (at most 135 bytes
+// each, see digestRE: about 20 MiB).
 const maxCachedRefDigests = 1 << 17
 
-// ociRefs are the digests a manifest names.
+// ociRefs are the digests a manifest names, and the sha256 of the manifest.
 type ociRefs struct {
+	sum             string
 	blobs, children []string
 }
 
@@ -185,7 +337,7 @@ type ociRefs struct {
 // every digest it names.
 func (r ociRefs) cost() int { return 1 + len(r.blobs) + len(r.children) }
 
-// refsCache is an LRU of manifest references by manifest sha256, bounded by the
+// refsCache is an LRU of manifest references by manifest digest, bounded by the
 // total number of digests. The zero value holds nothing until limit is set.
 type refsCache struct {
 	mu      sync.Mutex

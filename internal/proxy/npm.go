@@ -251,7 +251,7 @@ func (s *Service) serveNPMTarball(w http.ResponseWriter, r *http.Request, repo *
 
 // checkNPMCurated is the curation verdict on the tarball p.File before the
 // cache is read: by the version the cached packument lists it under, else (the
-// upstream no longer has it) by the version its file name states.
+// upstream no longer has it) by the release recorded with the cached file.
 func (s *Service) checkNPMCurated(
 	ctx context.Context, repo *models.Repository, g versionGate, p pkgnpm.Path, key string,
 ) error {
@@ -264,13 +264,7 @@ func (s *Service) checkNPMCurated(
 		return checkGate(g, p.Package, rel.Version, time.Time{})
 	}
 
-	var versions []string
-
-	if _, version, ok := npmCoordinates(key); ok {
-		versions = []string{version}
-	}
-
-	return s.checkUnlisted(ctx, repo, g, key, p.Package, versions...)
+	return s.checkUnlisted(ctx, repo, g, key, p.Package)
 }
 
 // locateNPMTarball finds p.File in the cached packument: the URL its version's
@@ -303,6 +297,7 @@ func (s *Service) locateNPMTarball(ctx context.Context, repo *models.Repository,
 	var vouched bool
 
 	return download{url: dist.Tarball, opts: fetchOpts{
+		release: &models.ProxyRelease{Name: p.Package, Version: rel.Version},
 		vouched: &vouched,
 		verify: func(spool io.ReadSeeker) error {
 			if _, serr := spool.Seek(0, io.SeekStart); serr != nil {

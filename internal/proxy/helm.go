@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
-	"github.com/openartifact/openartifact/internal/lazyre"
 	"github.com/openartifact/openartifact/internal/pathseg"
 	"github.com/openartifact/openartifact/internal/presign"
 	pkghelm "github.com/openartifact/openartifact/pkg/helm"
@@ -258,13 +257,9 @@ func (s *Service) serveHelmChart(w http.ResponseWriter, r *http.Request, repo *m
 	})
 }
 
-// helmNamerSuffix is what helmFileNamer appends to the version of a second chart
-// of the same file name.
-var helmNamerSuffix = lazyre.New(`-[0-9a-f]{8}$`)
-
 // checkHelmCurated is the curation verdict on charts/<file> before the cache is
 // read: by the versions of the cached index that list it, else (the upstream no
-// longer has it) by the name and version its file name states.
+// longer has it) by the release recorded with the cached file.
 func (s *Service) checkHelmCurated(
 	ctx context.Context, repo *models.Repository, g versionGate, file, key string,
 ) error {
@@ -275,17 +270,12 @@ func (s *Service) checkHelmCurated(
 		return err
 	}
 
-	name, version, ok := helmCoordinates(strings.TrimSuffix(key, helmProvExt))
+	name, _, ok := helmCoordinates(strings.TrimSuffix(key, helmProvExt))
 	if !ok {
-		return s.checkUnlisted(ctx, repo, g, key, file)
+		name = ""
 	}
 
-	versions := []string{version}
-	if plain := helmNamerSuffix().ReplaceAllString(version, ""); plain != version {
-		versions = append(versions, plain)
-	}
-
-	return s.checkUnlisted(ctx, repo, g, key, name, versions...)
+	return s.checkUnlisted(ctx, repo, g, key, name)
 }
 
 // findHelmFile finds file in the cached index. hold is the refusal of a version
@@ -337,13 +327,17 @@ func (s *Service) locateHelmChart(ctx context.Context, repo *models.Repository, 
 		return download{}, errVerify
 	}
 
-	return download{url: f.target.String(), opts: fetchOpts{wantSHA256: want, unverified: want == ""}}, nil
+	return download{url: f.target.String(), opts: fetchOpts{
+		release: &models.ProxyRelease{Name: f.name, Version: f.version}, wantSHA256: want, unverified: want == "",
+	}}, nil
 }
 
 // helmFile is a chart file located in an index.
 type helmFile struct {
 	target *url.URL
 	digest string
+	// name and version are those of the index entry the file was found under.
+	name, version string
 	// hold is set when every version that lists the file is held back: the
 	// refusal of the first of them.
 	hold error
@@ -372,7 +366,7 @@ func locateHelmFile(ix *pkghelm.Index, upstream *url.URL, file string, hold func
 	prov.Path += helmProvExt
 	prov.RawPath = ""
 
-	return helmFile{target: &prov, hold: f.hold}, true
+	return helmFile{target: &prov, name: f.name, version: f.version, hold: f.hold}, true
 }
 
 // findHelmChart returns the URL and digest of the first index entry that lists
@@ -397,11 +391,11 @@ func findHelmChart(ix *pkghelm.Index, upstream *url.URL, file string, hold func(
 
 			herr := hold(cv)
 			if herr == nil {
-				return helmFile{target: target, digest: cv.Digest}, true
+				return helmFile{target: target, digest: cv.Digest, name: cv.Name, version: cv.Version}, true
 			}
 
 			if first == nil {
-				first = &helmFile{target: target, digest: cv.Digest, hold: herr}
+				first = &helmFile{target: target, digest: cv.Digest, name: cv.Name, version: cv.Version, hold: herr}
 			}
 		}
 	}
