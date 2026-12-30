@@ -212,7 +212,7 @@ The call needs **write** access to the repository, so a deploy token can make it
 | `osv-scanner` | the JSON output of `osv-scanner` |
 | `oa` | `{"vulnerabilities":[{"id","severity","summary","cvss","fixed_in","package","references","aliases"}]}` |
 
-The body is limited to 32 MiB and 50 000 findings. A result with more than 50 000 entries in one list (runs' rules or results, packages, vulnerabilities) or more than 4 000 000 JSON values is refused. The result is stored as a completed scan of the digest with the scanner `external:<scanner>` (`external:<format>` without `scanner`), so the gate, quarantine, exports and webhooks treat it like a scan of this server. A document that cannot be read answers `422 invalid_scan_result`. The gate uses the newest scan of a digest that ran, with any scanner. A scan that has not run yet (a first scan still running, or one waiting for a free scan slot) counts only when the digest has no other.
+The body is limited to 32 MiB and 50 000 findings. A result with more than 50 000 entries in one list (runs' rules or results, packages, vulnerabilities) or more than 4 000 000 JSON values is refused. The result is stored as a completed scan of the digest with the scanner `external:<scanner>` (`external:<format>` without `scanner`), so the gate, quarantine, exports and webhooks treat it like a scan of this server. A document that cannot be read answers `422 invalid_scan_result`, and so does one that does not hold the result of a finished scan: a document without the list of its format (`vulnerabilities`, `results`, or `runs` with `results` in every run), a SARIF run with `executionSuccessful: false`, or a finding without an id. A scan that found nothing has an empty list. The gate uses the newest scan of a digest that ran, with any scanner. A scan that has not run yet (a first scan still running, or one waiting for a free scan slot) counts only when the digest has no other.
 
 ### Gates for pipelines
 
@@ -349,7 +349,7 @@ curl -sS -X POST HOST/api/v1/repositories/REPO/secrets/scan -H 'Authorization: B
 | Endpoint | |
 |---|---|
 | `POST …/secrets/scan` | `artifact_id` required; `content` (text) and/or `metadata` (object) are scanned |
-| `GET …/secrets/scans[?flagged=true]` | list |
+| `GET …/secrets/scans[?flagged=true]` | list; `artifact_id` keeps the scans of one artifact, repeat it for several, at most 100 |
 | `GET/DELETE …/secrets/scans/{id}` | read / delete |
 | `GET …/secrets/scans/export[?flagged=true]`, `GET …/secrets/scans/{id}/export` | findings of all (or flagged) scans of the repository, or of one scan, as [SARIF, CSV or JSON](#exporting-findings-sarif-csv-json); never a secret value |
 | `POST …/secrets/scans/{id}/quarantine` | `{"quarantined":true\|false}`; applies to the scan's `artifact_id` |
@@ -378,7 +378,7 @@ A property can add a license; it cannot hide or stand in for the one the package
 | Endpoint | |
 |---|---|
 | `POST …/license/scan` | body `{"artifact_id":"…"}`; returns the licenses, `policy_violations` (always an array), `quarantined` and `quarantine_approved` |
-| `GET …/license/scans`, `GET …/license/scans/{id}` | results (with `quarantined` / `quarantine_approved`; `policy_violations` are only returned by `POST …/license/scan`) |
+| `GET …/license/scans`, `GET …/license/scans/{id}` | results (with `quarantined` / `quarantine_approved`; `policy_violations` are only returned by `POST …/license/scan`); the list takes `artifact_id` as [above](#list-the-results-of-a-repository) |
 | `POST …/license/scans/{id}/quarantine` | body `{"quarantined":true\|false}`; quarantine an artifact by hand or [approve](#quarantine-after-upload) it |
 | `GET/POST …/license/policies`, `PUT/DELETE …/license/policies/{id}` | policies of this repository (the list also shows global ones) |
 | `GET/POST /api/v1/admin/license/policies` | global policies (apply to every repository) |

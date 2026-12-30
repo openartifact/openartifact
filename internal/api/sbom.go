@@ -35,6 +35,7 @@ type SBOMStore interface {
 	DeleteSBOMReportInRepo(ctx context.Context, repoID string, id string) (string, error)
 	GetSBOMReportByID(ctx context.Context, repoID string, id string) (*models.SBOMReport, error)
 	ListSBOMReports(ctx context.Context, repoID string) ([]*models.SBOMReport, error)
+	ListArtifactSBOMReports(ctx context.Context, repoID string, artifactIDs []string) ([]*models.SBOMReport, error)
 }
 
 type SBOMHandler struct {
@@ -250,13 +251,27 @@ func (h *SBOMHandler) handleGenerate(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, reportToMap(report))
 }
 
+// handleList lists the SBOMs of a repository, or of the artifacts named by
+// ?artifact_id (repeatable).
 func (h *SBOMHandler) handleList(w http.ResponseWriter, r *http.Request) {
 	repo, ok := h.securityRepo(w, r, "list SBOMs")
 	if !ok {
 		return
 	}
 
-	writeRepoList(w, r, h.repoAccess, repo, "list SBOMs", "reports", h.db.ListSBOMReports, reportToMap)
+	artifactIDs, ok := scanArtifactFilter(w, r)
+	if !ok {
+		return
+	}
+
+	list := h.db.ListSBOMReports
+	if len(artifactIDs) > 0 {
+		list = func(ctx context.Context, repoID string) ([]*models.SBOMReport, error) {
+			return h.db.ListArtifactSBOMReports(ctx, repoID, artifactIDs)
+		}
+	}
+
+	writeRepoList(w, r, h.repoAccess, repo, "list SBOMs", "reports", list, reportToMap)
 }
 
 func (h *SBOMHandler) handleGet(w http.ResponseWriter, r *http.Request) {

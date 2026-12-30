@@ -295,12 +295,19 @@ func decodeYAML(data []byte, v any) error {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 
+	var budget safeyaml.Budget
+
+	return decodeYAMLMapping(&doc, &budget, v)
+}
+
+// decodeYAMLMapping reads a YAML document, which must be a mapping, into v.
+// budget is the alias allowance of the whole file.
+func decodeYAMLMapping(doc *yaml.Node, budget *safeyaml.Budget, v any) error {
 	if len(doc.Content) != 1 || doc.Content[0].Kind != yaml.MappingNode {
 		return fmt.Errorf("%w: not a YAML mapping", ErrInvalid)
 	}
 
-	var budget safeyaml.Budget
-	if err := budget.Check(&doc); err != nil {
+	if err := budget.Check(doc); err != nil {
 		return fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 4522ad6d4e08bac22c90e7db57f7899924ad053b8762f09c9836fb728d86777f -->
+<!-- English source sha256: 6d222686d02fc3802570c7dc90e718cb9cb518798590e0427fffce9f795aa7c1 -->
 
 # 扫描、许可证与隔离
 
@@ -216,7 +216,7 @@ curl -sS -X POST -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: applicatio
 | `osv-scanner` | `osv-scanner` 的 JSON 输出 |
 | `oa` | `{"vulnerabilities":[{"id","severity","summary","cvss","fixed_in","package","references","aliases"}]}` |
 
-请求体上限为 32 MiB、50 000 条发现项。某个列表(各 run 的规则或结果、软件包、漏洞)中条目超过 50 000,或 JSON 值超过 4 000 000 个的结果会被拒绝。结果按该摘要的一次已完成扫描存储,扫描器名为 `external:<scanner>`(不带 `scanner` 时为 `external:<format>`),所以门禁、隔离、导出和 Webhook 都把它当作本服务端的一次扫描。无法读取的文档返回 `422 invalid_scan_result`。门禁使用该摘要已运行过的最新一次扫描(任一扫描器)。尚未运行的扫描(仍在进行的首次扫描,或在等待空闲扫描槽位的扫描)仅在该摘要没有其他扫描时才被采用。
+请求体上限为 32 MiB、50 000 条发现项。某个列表(各 run 的规则或结果、软件包、漏洞)中条目超过 50 000,或 JSON 值超过 4 000 000 个的结果会被拒绝。结果按该摘要的一次已完成扫描存储,扫描器名为 `external:<scanner>`(不带 `scanner` 时为 `external:<format>`),所以门禁、隔离、导出和 Webhook 都把它当作本服务端的一次扫描。无法读取的文档返回 `422 invalid_scan_result`;不包含已完成扫描结果的文档也一样:缺少该格式的列表(`vulnerabilities`、`results`,或 `runs` 且每个 run 都有 `results`)、SARIF 的 run 带有 `executionSuccessful: false`,或者发现项没有 ID。没有发现任何问题的扫描应带有空列表。门禁使用该摘要已运行过的最新一次扫描(任一扫描器)。尚未运行的扫描(仍在进行的首次扫描,或在等待空闲扫描槽位的扫描)仅在该摘要没有其他扫描时才被采用。
 
 ### 面向流水线的门禁
 
@@ -353,7 +353,7 @@ curl -sS -X POST HOST/api/v1/repositories/REPO/secrets/scan -H 'Authorization: B
 | 端点 | |
 |---|---|
 | `POST …/secrets/scan` | 需要 `artifact_id`;扫描 `content`(文本)和/或 `metadata`(对象) |
-| `GET …/secrets/scans[?flagged=true]` | 列表 |
+| `GET …/secrets/scans[?flagged=true]` | 列表;`artifact_id` 只保留一个制品的扫描,多个制品可重复该参数,最多 100 个 |
 | `GET/DELETE …/secrets/scans/{id}` | 读取 / 删除 |
 | `GET …/secrets/scans/export[?flagged=true]`、`GET …/secrets/scans/{id}/export` | 仓库中全部(或已标记的)扫描、或单次扫描的发现项,格式为 [SARIF、CSV 或 JSON](#导出发现项sarifcsvjson);绝不含机密值 |
 | `POST …/secrets/scans/{id}/quarantine` | `{"quarantined":true\|false}`;作用于该扫描的 `artifact_id` |
@@ -382,7 +382,7 @@ curl -sS -X POST HOST/api/v1/repositories/REPO/secrets/scan -H 'Authorization: B
 | 端点 | |
 |---|---|
 | `POST …/license/scan` | 请求体 `{"artifact_id":"…"}`;返回许可证、`policy_violations`(始终是数组)、`quarantined` 和 `quarantine_approved` |
-| `GET …/license/scans`、`GET …/license/scans/{id}` | 结果(带 `quarantined` / `quarantine_approved`;`policy_violations` 只由 `POST …/license/scan` 返回) |
+| `GET …/license/scans`、`GET …/license/scans/{id}` | 结果(带 `quarantined` / `quarantine_approved`;`policy_violations` 只由 `POST …/license/scan` 返回);列表接受 `artifact_id`,用法见[上文](#列出仓库的结果) |
 | `POST …/license/scans/{id}/quarantine` | 请求体 `{"quarantined":true\|false}`;手工隔离一个制品或[批准](#上传后隔离)它 |
 | `GET/POST …/license/policies`、`PUT/DELETE …/license/policies/{id}` | 此仓库的策略(列表也会显示全局策略) |
 | `GET/POST /api/v1/admin/license/policies` | 全局策略(作用于每个仓库) |
