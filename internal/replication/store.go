@@ -266,10 +266,9 @@ func (s *Store) metadataMissCause(ctx context.Context, id string, err error) err
 	return err
 }
 
-// Exists reports whether the blob is on the primary store or, failing that, on
-// the replica. A hit on the replica queues the primary's repair: callers skip
-// their upload when the blob "exists", so a blob only the replica has would
-// otherwise never be written back.
+// Exists reports whether the blob can be read: from the primary store or,
+// failing that, from the replica, which also queues the primary's repair.
+// Uploads ask ExistsBySHA256 instead.
 func (s *Store) Exists(ctx context.Context, id string) (bool, error) {
 	ok, err := s.inner.Exists(ctx, id)
 	if ok || !s.canFallBack(ctx, err) {
@@ -295,30 +294,41 @@ func (s *Store) Exists(ctx context.Context, id string) (bool, error) {
 	return true, nil
 }
 
-// ExistsBySHA256 looks the blob up on the primary store, then on the replica.
+// ExistsBySHA256 asks the primary store only: it is the question of an upload
+// ("must I store these bytes?"), and a copy on the replica does not make the
+// blob stored, so the upload writes it. Such a copy still queues the primary's
+// repair, for a caller that has no bytes of its own (a storage.Blob without a
+// source) and retries.
 func (s *Store) ExistsBySHA256(ctx context.Context, sha string) (string, bool, error) {
 	id, ok, err := s.inner.ExistsBySHA256(ctx, sha)
-	if ok || !s.canFallBack(ctx, err) {
-		return id, ok, err //nolint:wrapcheck // transparent wrapper
+	if !ok && s.canFallBack(ctx, err) {
+		s.repairFromReplica(ctx, sha, err)
 	}
 
-	serve, repair := s.fallbackOK(ctx, sha)
-	if !serve {
-		return id, ok, err //nolint:wrapcheck // transparent wrapper
+	return id, ok, err //nolint:wrapcheck // transparent wrapper
+}
+
+// repairFromReplica schedules the primary's repair of a blob the replica holds
+// and the primary reported missing.
+func (s *Store) repairFromReplica(ctx context.Context, sha string, primaryErr error) {
+	if primaryErr != nil && !isNotFound(primaryErr) {
+		return
 	}
 
-	rid, rok, rerr := s.replica.ExistsBySHA256(ctx, sha)
-	if rerr != nil || !rok {
-		if rerr != nil {
-			s.logReplicaMiss("exists", sha, rerr)
-		}
-
-		return id, ok, err //nolint:wrapcheck // the primary's answer stands
+	if _, repair := s.fallbackOK(ctx, sha); !repair {
+		return
 	}
 
-	s.served("exists", sha, repair, err)
+	_, ok, err := s.replica.ExistsBySHA256(ctx, sha)
+	if err != nil {
+		s.logReplicaMiss("exists", sha, err)
 
-	return rid, true, nil
+		return
+	}
+
+	if ok {
+		s.repairs.schedule(sha)
+	}
 }
 
 func (s *Store) logReplicaMiss(call, id string, err error) {
