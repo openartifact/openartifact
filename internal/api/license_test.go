@@ -57,16 +57,21 @@ func TestScanListsRejectTooManyArtifacts(t *testing.T) {
 	r.Get("/repos/{name}/license", NewLicenseHandler(db, log, eval, nil, nil).handleListScans)
 	ctx := middleware.WithPrincipal(t.Context(), &auth.Principal{Username: "admin", IsLegacy: true})
 
-	for query, want := range map[string]int{
-		"?artifact_id=a&artifact_id=b":              http.StatusOK,
-		"?" + strings.Repeat("artifact_id=a&", 101): http.StatusBadRequest,
-		"?artifact_id=":                             http.StatusBadRequest,
+	for name, tc := range map[string]struct {
+		query string
+		want  int
+	}{
+		"two ids":  {"artifact_id=a&artifact_id=b", http.StatusOK},
+		"101 ids":  {strings.Repeat("artifact_id=a&", 101), http.StatusBadRequest},
+		"empty id": {"artifact_id=", http.StatusBadRequest},
 	} {
-		rw := httptest.NewRecorder()
-		r.ServeHTTP(rw, httptest.NewRequestWithContext(ctx, http.MethodGet, "/repos/r/license"+query, nil))
+		t.Run(name, func(t *testing.T) {
+			rw := httptest.NewRecorder()
+			r.ServeHTTP(rw, httptest.NewRequestWithContext(ctx, http.MethodGet, "/repos/r/license?"+tc.query, nil))
 
-		if rw.Code != want {
-			t.Errorf("%d bytes of query = %d, want %d: %s", len(query), rw.Code, want, rw.Body.String())
-		}
+			if rw.Code != tc.want {
+				t.Errorf("status = %d, want %d: %s", rw.Code, tc.want, rw.Body.String())
+			}
+		})
 	}
 }
