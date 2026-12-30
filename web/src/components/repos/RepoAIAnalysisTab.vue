@@ -132,7 +132,13 @@ async function load(): Promise<void> {
   try {
     const res = await listAIAnalyses(props.repo, { status: status.value || undefined, limit: LIMIT, offset: (page.value - 1) * LIMIT })
     if (mine !== generation) return
-    analyses.value = res.analyses ?? []
+    const rows = res.analyses ?? []
+    if (rows.length === 0 && page.value > 1) {
+      // The records of this page are gone: the page change loads the first one.
+      page.value = 1
+      return
+    }
+    analyses.value = rows
     total.value = res.total
   } catch (err) {
     if (mine !== generation) return
@@ -143,5 +149,6 @@ async function load(): Promise<void> {
   }
 }
 
+watch(() => props.repo, () => { page.value = 1 })
 watch(() => [props.repo, status.value, page.value], () => void load(), { immediate: true })
 </script>
