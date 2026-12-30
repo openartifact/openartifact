@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 767087b35e18075da6179c5be3eee6f3b318086a65afbe6d518b5668f90931ad -->
+<!-- English source sha256: 95ecc378fc28e7981e84278c3150322eb22b5599eae88ca5ec645a761b1ddb7e -->
 
 # 备份与恢复
 
@@ -123,6 +123,8 @@ UI 的恢复对话框做同样的事,并要求输入一句确认短语。清单�
 - **其他任何被跳过的父行下的行**都作为失败跳过。表里的 JSON `null` 元素会被忽略。
 - **blob** 会按其条目名里的 SHA-256 校验,然后写入配置的 blob 存储。大于 64 GiB 的 blob 条目
   会被拒绝。
+- **软件包行**会被计数,并与清单里的 `table_counts` 比较。不一致会记入日志并计为失败,恢复因此以
+  不完整结束。
 - **组合仓库**会取回它们的成员,并重新映射到新的仓库 ID。
 - **托管 deb、maven 和 rpm 仓库生成的元数据**(`dists/`、`maven-metadata.xml`、repodata)
   连同其他 blob 一起归档。恢复还会把它的重新生成排入队列,所以恢复后立即就能提供,稍后也会
