@@ -151,13 +151,21 @@ func (s *Service) ingestManifest(
 	var errs []error
 
 	for _, digest := range order {
-		if err := s.indexEnvelope(ctx, ev, row.ID, subject, digest, groups[digest], trust); err != nil {
+		pushed := func(seen *sightings) (*models.OCIAttestation, error) {
+			return s.judge(ctx, ev.RepositoryID, subject, digest, groups[digest], trust, seen)
+		}
+		if err := s.indexEnvelope(ctx, ev, row.ID, subject, digest, trust, pushed); err != nil {
 			errs = append(errs, fmt.Errorf("layer %s: %w", digest, err))
 		}
 	}
 
 	return order, errors.Join(errs...)
 }
+
+var (
+	errConcurrentIngest   = errors.New("attestation: concurrent ingests kept replacing the stored result")
+	errManifestUnreadable = errors.New("attestation: the stored manifest is unreadable")
+)
 
 // maxUpsertAttempts bounds how often an envelope is judged again because a
 // concurrent ingest stored a verified result of another manifest.
@@ -168,10 +176,13 @@ const maxUpsertAttempts = 3
 // manifests known to carry it are judged too, the row's own first: a signature
 // that still verifies counts. On a row without recorded signature times its
 // manifest is judged in any case, which records them before the row can move.
+//
+// What cannot be read does not verify: that result is stored, and the read
+// errors are returned after it.
 func (s *Service) indexEnvelope(
-	ctx context.Context, ev Event, manifestID, subject, digest string, cands []candidate, trust *Trust,
+	ctx context.Context, ev Event, manifestID, subject, digest string, trust *Trust, judgePushed judgement,
 ) error {
-	seen := &sightings{now: s.now(), seen: map[string]time.Time{}}
+	seen := &sightings{now: s.now()}
 
 	for range maxUpsertAttempts {
 		state, err := s.db.GetOCIAttestationState(ctx, ev.RepositoryID, ev.Image, subject, digest)
@@ -179,11 +190,13 @@ func (s *Service) indexEnvelope(
 			return fmt.Errorf("look up indexed attachment: %w", err)
 		}
 
-		seen.state = state
+		// Only the times judged against this state are stored.
+		seen.state, seen.seen = state, map[string]time.Time{}
 
-		rec, err := s.judge(ctx, ev.RepositoryID, subject, digest, cands, trust, seen)
-		if err != nil || rec == nil {
-			return err
+		rec, readErr := judgePushed(seen)
+		// An unreadable envelope adds no row; it only withdraws a stored verdict.
+		if rec == nil || (state == nil && readErr != nil) {
+			return readErr
 		}
 
 		rec.ManifestID = manifestID
@@ -192,8 +205,13 @@ func (s *Service) indexEnvelope(
 		if state != nil {
 			replaces = append(replaces, state.ManifestID)
 
-			if rec, err = s.judgeCarriers(ctx, ev.RepositoryID, subject, digest, rec, trust, seen); err != nil {
-				return err
+			var carrierErr error
+
+			rec, carrierErr = s.judgeCarriers(ctx, ev.RepositoryID, subject, digest, rec, trust, seen)
+			readErr = errors.Join(readErr, carrierErr)
+
+			if rec == nil {
+				return readErr
 			}
 		}
 
@@ -203,19 +221,26 @@ func (s *Service) indexEnvelope(
 		rec.SignatureSeen = seen.seen
 
 		if err := s.db.UpsertOCIAttestation(ctx, rec, replaces); err != nil {
-			return fmt.Errorf("store attestation: %w", err)
+			return errors.Join(readErr, fmt.Errorf("store attestation: %w", err))
 		}
 
 		if rec.ID != "" {
-			return nil
+			return readErr
 		}
 	}
 
-	return nil
+	return errConcurrentIngest
 }
+
+// judgement judges what one manifest carries of an envelope. It returns nil when
+// there is nothing to store, and an unverified result beside a read error.
+type judgement func(*sightings) (*models.OCIAttestation, error)
 
 // judgeCarriers returns rec, the judgement of the pushed manifest, or when that
 // does not verify the first verified one of the other carriers of the envelope.
+// A carrier that cannot be read is reported and passed over. It returns nil when
+// nothing is to be stored: the row's manifest holds signature times that are not
+// recorded yet, cannot be read, and rec would move the row away from it.
 func (s *Service) judgeCarriers(
 	ctx context.Context, repoID, subject, digest string, rec *models.OCIAttestation, trust *Trust, seen *sightings,
 ) (*models.OCIAttestation, error) {
@@ -223,17 +248,32 @@ func (s *Service) judgeCarriers(
 	current := models.OCIAttestationCarrier{ManifestID: state.ManifestID, ManifestDigest: state.ManifestDigest}
 	legacy := state.SignatureSeen == nil
 
+	var errs []error
+
 	for i, c := range append([]models.OCIAttestationCarrier{current}, state.Others...) {
 		record := i == 0 && legacy
-		skip := c.ManifestID == pushed || (i == 0 && state.Trashed)
+		skip := i == 0 && state.Trashed
 
-		if !record && (rec.Verified || skip) || c.ManifestID == pushed {
+		if c.ManifestID == pushed || (!record && (rec.Verified || skip)) {
 			continue
 		}
 
 		prev, err := s.judgeCarrier(ctx, repoID, c.ManifestDigest, subject, digest, trust, seen)
 		if err != nil {
-			return nil, err
+			errs = append(errs, err)
+
+			if record {
+				if rec.Verified {
+					return nil, errors.Join(errs...)
+				}
+
+				// The verdict is stored in place, without times.
+				rec.ManifestID, seen.seen = current.ManifestID, nil
+
+				return rec, errors.Join(errs...)
+			}
+
+			continue
 		}
 
 		if !rec.Verified && !skip && prev != nil && prev.Verified {
@@ -241,7 +281,7 @@ func (s *Service) judgeCarriers(
 		}
 	}
 
-	return rec, nil
+	return rec, errors.Join(errs...)
 }
 
 // judgeCarrier judges the signatures over the envelope that a stored manifest
@@ -278,7 +318,8 @@ func layerAttachment(l descriptor) attachment {
 
 // judge decides what the layers of one envelope are and whether any verifies:
 // the first that does wins, else the first. It returns nil when none holds an
-// attachment.
+// attachment, and an unverified result with the error when the envelope cannot
+// be read.
 func (s *Service) judge(
 	ctx context.Context, repoID, subject, digest string, cands []candidate, trust *Trust, seen *sightings,
 ) (*models.OCIAttestation, error) {
@@ -304,7 +345,7 @@ func (s *Service) judge(
 			case errors.Is(loadErr, errTooLarge):
 				rec = &models.OCIAttestation{Kind: kindOf(c.att), VerifyError: errTooLarge.Error()}
 			case loadErr != nil:
-				return nil, loadErr
+				rec = &models.OCIAttestation{Kind: kindOf(c.att), VerifyError: "the attachment could not be read"}
 			case c.att == attachSignature:
 				rec = s.judgeSignature(blob, subject, c.layer, trust, seen)
 			default:
@@ -317,7 +358,11 @@ func (s *Service) judge(
 		}
 	}
 
-	return best, nil
+	if errors.Is(loadErr, errTooLarge) {
+		loadErr = nil
+	}
+
+	return best, loadErr
 }
 
 func kindOf(att attachment) string {
@@ -674,6 +719,9 @@ func (s *Service) reingestCarriers(ctx context.Context, repoID, image, subject s
 		order []string
 		only  = map[string]map[string]bool{} // manifest digest -> envelope digests
 		sboms = map[string]bool{}            // envelope digests indexed as SBOM
+		// The verified rows and the id of each carrier, by manifest digest.
+		verified = map[string][]*models.OCIAttestation{}
+		ids      = map[string]string{}
 	)
 
 	for _, r := range rows {
@@ -694,17 +742,29 @@ func (s *Service) reingestCarriers(ctx context.Context, repoID, image, subject s
 
 		only[state.ManifestDigest][r.AttestationDigest] = true
 		sboms[r.AttestationDigest] = r.Kind == models.AttestationKindSBOM
+		ids[state.ManifestDigest] = state.ManifestID
+
+		if r.Verified {
+			verified[state.ManifestDigest] = append(verified[state.ManifestDigest], r)
+		}
 	}
 
 	for _, digest := range order {
 		raw, err := s.manifestBody(ctx, repoID, digest)
-		if err != nil {
-			errs = append(errs, err)
-			continue
+		m, ok := parseManifest(raw)
+		if err == nil && !ok {
+			err = fmt.Errorf("%w: %s", errManifestUnreadable, digest)
 		}
 
-		m, ok := parseManifest(raw)
-		if !ok {
+		if err != nil {
+			errs = append(errs, err)
+
+			for _, r := range verified[digest] {
+				if err := s.judgeWithout(ctx, ids[digest], r); err != nil {
+					errs = append(errs, fmt.Errorf("layer %s: %w", r.AttestationDigest, err))
+				}
+			}
+
 			continue
 		}
 
@@ -725,6 +785,26 @@ func (s *Service) reingestCarriers(ctx context.Context, repoID, image, subject s
 	}
 
 	return len(order), errors.Join(errs...)
+}
+
+// judgeWithout judges a row again when the manifest it points to cannot be
+// read: only another carrier of the envelope can keep it verified.
+func (s *Service) judgeWithout(ctx context.Context, manifestID string, r *models.OCIAttestation) error {
+	trust, err := s.trust(ctx, r.RepositoryID)
+	if err != nil {
+		return err
+	}
+
+	lost := func(*sightings) (*models.OCIAttestation, error) {
+		return &models.OCIAttestation{
+			Kind: r.Kind, PredicateType: r.PredicateType,
+			VerifyError: "the manifest that carries the attachment could not be read",
+		}, nil
+	}
+
+	ev := Event{RepositoryID: r.RepositoryID, Image: r.Image}
+
+	return s.indexEnvelope(ctx, ev, manifestID, r.SubjectDigest, r.AttestationDigest, trust, lost)
 }
 
 // manifestBody reads a stored manifest: manifests are kept under the hex of their digest.

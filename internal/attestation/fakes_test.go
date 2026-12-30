@@ -42,7 +42,9 @@ type fakeDB struct {
 	rows      map[string]*models.OCIAttestation
 	trust     json.RawMessage
 	seq       int
-	others    map[string][]string // row key -> other carrier ids
+	// beforeUpsert runs once, standing for a concurrent ingest.
+	beforeUpsert func()
+	others       map[string][]string // row key -> other carrier ids
 }
 
 func newFakeDB() *fakeDB {
@@ -60,6 +62,11 @@ func rowKey(a *models.OCIAttestation) string {
 }
 
 func (f *fakeDB) UpsertOCIAttestation(_ context.Context, a *models.OCIAttestation, replaces []string) error {
+	if hook := f.beforeUpsert; hook != nil {
+		f.beforeUpsert = nil
+		hook()
+	}
+
 	k := rowKey(a)
 	c := *a
 

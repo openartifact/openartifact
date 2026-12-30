@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 8b60b35ec959648ff77ff69d7a48dcbe55523643e9aa5732d584b8a3a974ba1e -->
+<!-- English source sha256: 3615b601cbfbed17ff8c658a28a460e7d1eb8296e5bced08d4890719510d4241 -->
 
 # 镜像证明
 
@@ -108,7 +108,7 @@ curl -X POST -H "Authorization: Bearer $OA_TOKEN" \
 
 一个载荷可以带有多个签名,例如 cosign 再次签署某个镜像时。每个签名单独判定,只要其中任何一个来自可信的密钥或身份,附件即为已验证。之后出现的不可信或无效签名不会改变这一点;移除信任则会,在下一次重新校验时生效。
 
-当 `.sig` 或 `.att` 标签已移到更新的清单时,原有签名同样适用:只要仓库仍保存着先前的清单,它就继续有效。垃圾回收会删除没有标签的清单,其中的签名也随之删除。
+当 `.sig` 或 `.att` 标签已移到更新的清单时,原有签名同样适用:只要仓库仍保存着先前的清单且它不在回收站中,它就继续有效。垃圾回收会删除没有标签的清单,其中的签名也随之删除。
 
 ## 限制
 
