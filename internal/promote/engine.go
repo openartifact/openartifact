@@ -40,6 +40,8 @@ type EngineStore interface {
 // policy applies, fails with an error wrapping ErrLicenseUnreadable.
 type LicenseSource interface {
 	Licenses(ctx context.Context, repoID, artifactID string) ([]string, []string, error)
+	// Properties are the licenses of the license properties of artifactID.
+	Properties(ctx context.Context, repoID, artifactID string) ([]string, error)
 }
 
 // Engine promotes a sealed bundle into a repository.
@@ -350,6 +352,13 @@ func (e *Engine) checkPolicies(ctx context.Context, src, dst *models.Repository,
 		return err
 	}
 
+	added, err := e.propertyLicenses(ctx, src, dst, res)
+	if err != nil {
+		return err
+	}
+
+	declared = append(declared, added...)
+
 	violations, err := licensepolicy.EvaluateEach(ctx, e.db, e.log, dst.ID, declared...)
 	if err != nil {
 		return fmt.Errorf("evaluate license policies: %w", err)
@@ -394,6 +403,44 @@ func (e *Engine) declaredLicenses(
 		}
 
 		declared = append(declared, licensepolicy.Declared{Licenses: licenses, Added: added})
+	}
+
+	return declared, nil
+}
+
+// propertyLicenses are the license properties of the copied rows whose package
+// file was not read for declaredLicenses, to match against deny lists.
+func (e *Engine) propertyLicenses(
+	ctx context.Context, src, dst *models.Repository, res *Result,
+) ([]licensepolicy.Declared, error) {
+	if e.licenses == nil || len(res.Copies) == 0 {
+		return nil, nil
+	}
+
+	blocking, err := licensepolicy.HasBlocking(ctx, e.db, dst.ID)
+	if err != nil {
+		return nil, fmt.Errorf("read license policies: %w", err)
+	}
+
+	if !blocking {
+		return nil, nil
+	}
+
+	var declared []licensepolicy.Declared
+
+	for _, row := range res.Copies {
+		if slices.Contains(res.LicenseFiles, row.Src) {
+			continue
+		}
+
+		added, err := e.licenses.Properties(ctx, src.ID, row.Src)
+		if err != nil {
+			return nil, fmt.Errorf("read the license properties of %s: %w", row.Src, err)
+		}
+
+		if len(added) > 0 {
+			declared = append(declared, licensepolicy.Declared{Added: added, DenyOnly: true})
+		}
 	}
 
 	return declared, nil

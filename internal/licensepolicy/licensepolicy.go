@@ -94,6 +94,9 @@ type Declared struct {
 	// they are matched against deny lists, but count towards an allow list only
 	// when it declares none.
 	Added []string
+	// DenyOnly marks Added that stands beside a declaration judged in another
+	// set: it never counts towards an allow list.
+	DenyOnly bool
 }
 
 // Evaluate checks the licenses of one thing against every enabled policy of the
@@ -116,11 +119,11 @@ func EvaluateEach(
 
 	for _, set := range sets {
 		set.Licenses, set.Added = normalize(log, set.Licenses), normalize(log, set.Added)
-		if len(set.Licenses) == 0 {
+		if len(set.Licenses) == 0 && !set.DenyOnly {
 			set.Licenses, set.Added = set.Added, nil
 		}
 
-		if len(set.Licenses) > 0 {
+		if len(set.Licenses) > 0 || len(set.Added) > 0 {
 			judged = append(judged, set)
 		}
 	}
@@ -149,7 +152,11 @@ func EvaluateEach(
 		var msgs []string
 
 		for _, set := range judged {
-			_, declared := detector.EvaluatePolicy(set.Licenses, policy)
+			var declared []string
+			if len(set.Licenses) > 0 {
+				_, declared = detector.EvaluatePolicy(set.Licenses, policy)
+			}
+
 			_, added := detector.EvaluatePolicy(set.Added, &denyOnly)
 
 			for _, msg := range slices.Concat(declared, added) {

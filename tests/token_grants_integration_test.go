@@ -356,7 +356,9 @@ func TestProjectTokenNeedsTheCreatorsCurrentRole(t *testing.T) {
 
 // A role change that is still committing is waited for.
 func TestProjectTokenWaitsForGroupRemoval(t *testing.T) {
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
 	f := newTokenFixture(t)
 
 	group, err := f.db.CreateGroup(ctx, &models.Group{Name: "tk-group"})
@@ -397,7 +399,7 @@ func TestProjectTokenWaitsForGroupRemoval(t *testing.T) {
 	minted := make(chan error, 1)
 
 	go func() {
-		_, _, err := f.mint(t, user.ID, "racing", 0)
+		_, _, err := f.mintContext(ctx, user.ID, "racing", 0)
 		minted <- err
 	}()
 
@@ -405,6 +407,8 @@ func TestProjectTokenWaitsForGroupRemoval(t *testing.T) {
 		select {
 		case err := <-minted:
 			t.Fatalf("mint did not wait for the removal: %v", err)
+		case <-ctx.Done():
+			t.Fatal("mint never waited on the revocation lock")
 		case <-time.After(10 * time.Millisecond):
 		}
 
@@ -420,7 +424,12 @@ func TestProjectTokenWaitsForGroupRemoval(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := <-minted; !errors.Is(err, database.ErrProjectTokenRole) {
-		t.Fatalf("mint = %v, want ErrProjectTokenRole", err)
+	select {
+	case err := <-minted:
+		if !errors.Is(err, database.ErrProjectTokenRole) {
+			t.Fatalf("mint = %v, want ErrProjectTokenRole", err)
+		}
+	case <-ctx.Done():
+		t.Fatal("mint did not return after the removal committed")
 	}
 }

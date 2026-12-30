@@ -231,6 +231,15 @@ func (p promoteLicenses) Licenses(ctx context.Context, repoID, artifactID string
 	return res.Licenses, res.Added, nil
 }
 
+func (p promoteLicenses) Properties(ctx context.Context, repoID, artifactID string) ([]string, error) {
+	metadata, err := storedArtifactMetadata(ctx, p.src.db, repoID, artifactID)
+	if err != nil {
+		return nil, err
+	}
+
+	return p.src.detector.DetectFromMetadata(metadata), nil
+}
+
 func (h *BundlesHandler) RegisterAuthed(r chi.Router) {
 	// Pipelines
 	r.Get("/api/v1/pipelines", h.handleListPipelines)
