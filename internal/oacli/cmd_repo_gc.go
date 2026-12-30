@@ -159,7 +159,7 @@ func printGCReport(repo string, r *gcReport) {
 		_, _ = fmt.Fprintln(w, "IMAGE\tMANIFEST\tSIZE")
 		for _, m := range r.Manifests {
 			// The default image has no name of its own: it is pulled by the repository name.
-			_, _ = fmt.Fprintf(w, "%s\t%s\t%s\n", cmp.Or(m.Image, repo), m.Digest, humanBytes(m.Size))
+			_, _ = fmt.Fprintf(w, "%s\t%s\t%s\n", printable(cmp.Or(m.Image, repo)), printable(m.Digest), humanBytes(m.Size))
 		}
 
 		_, _ = fmt.Fprintln(w)
@@ -169,7 +169,7 @@ func printGCReport(repo string, r *gcReport) {
 	if len(r.Blobs) > 0 {
 		_, _ = fmt.Fprintln(w, "BLOB\tSIZE")
 		for _, b := range r.Blobs {
-			_, _ = fmt.Fprintf(w, "%s\t%s\n", b.Digest, humanBytes(b.Size))
+			_, _ = fmt.Fprintf(w, "%s\t%s\n", printable(b.Digest), humanBytes(b.Size))
 		}
 
 		_, _ = fmt.Fprintln(w)

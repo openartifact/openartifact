@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/ai/manifest"
+	"github.com/openartifact/openartifact/internal/headerfold"
 )
 
 // maxLicenseFieldLen bounds a "License:" value that is treated as a license
@@ -87,32 +88,10 @@ func first(values []string) string {
 func parseHeaders(text string) map[string][]string {
 	headers := make(map[string][]string)
 
-	var key string
-
-	for line := range strings.SplitSeq(text, "\n") {
-		line = strings.TrimRight(line, "\r")
-
-		if line == "" {
-			break
-		}
-
-		if line[0] == ' ' || line[0] == '\t' {
-			if vals := headers[key]; len(vals) > 0 {
-				vals[len(vals)-1] += "\n" + strings.TrimSpace(line)
-			}
-
-			continue
-		}
-
-		name, value, ok := strings.Cut(line, ":")
-		if !ok {
-			key = ""
-			continue
-		}
-
-		key = strings.ToLower(strings.TrimSpace(name))
-		headers[key] = append(headers[key], strings.TrimSpace(value))
-	}
+	headerfold.Each(text, "\n", func(name, value string) {
+		key := strings.ToLower(strings.TrimSpace(name))
+		headers[key] = append(headers[key], value)
+	})
 
 	return headers
 }

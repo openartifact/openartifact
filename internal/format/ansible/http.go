@@ -128,16 +128,9 @@ func (h *HTTPHandler) resolveRepo(w http.ResponseWriter, r *http.Request) *model
 	return repo
 }
 
-// param returns the unescaped URL parameter: the router hands out the raw path.
+// param returns the unescaped URL parameter.
 func param(r *http.Request, key string) string {
-	raw := urlparams.Vars(r)[key]
-
-	v, err := url.PathUnescape(raw)
-	if err != nil {
-		return raw
-	}
-
-	return v
+	return urlparams.Decoded(r)[key]
 }
 
 // apiPath is the absolute URL of the repository's v3 API root below origin (the

@@ -74,12 +74,19 @@ spec:
         [ -z "$CA_FILE" ] || export SSL_CERT_FILE="$CA_FILE"
         export DOCKER_CONFIG=/oa-auth/docker
         : > "$(results.SBOM_DIGEST.path)"
-        if cosign download sbom "$IMAGE_REF" > sbom.json 2>/dev/null; then
+        # cosign fails alike for an image without an SBOM and for one it cannot
+        # read, so read the manifest first. skopeo takes no tag next to a digest.
+        repo="${IMAGE_REF%%@*}" last="${IMAGE_REF%%@*}"
+        last="${last##*/}"
+        ref="$IMAGE_REF"
+        [ "$repo" = "$IMAGE_REF" ] || ref="${repo%"$last"}${last%%:*}@${IMAGE_REF#*@}"
+        skopeo inspect --raw --authfile "$DOCKER_CONFIG/config.json" "docker://$ref" > /dev/null || exit 1
+        if cosign download sbom "$IMAGE_REF" > sbom.json; then
           sha256sum sbom.json | cut -d' ' -f1 | tr -d '\n' > "$(results.SBOM_DIGEST.path)"
         else
           rm -f sbom.json
         fi
-        cosign download attestation "$IMAGE_REF" > attestations.jsonl 2>/dev/null || : > attestations.jsonl
+        cosign download attestation "$IMAGE_REF" > attestations.jsonl || : > attestations.jsonl
         wc -l < attestations.jsonl | tr -d ' \n' > "$(results.ATTESTATIONS.path)"
   volumes:
     - name: oa-token

@@ -23,7 +23,7 @@ func init() { //nolint:gochecknoinits // every format registers itself with the 
 	registerFormat(formatDef{
 		format:     formatComposer,
 		importable: func(p string) bool { return strings.HasSuffix(p, ".zip") }, // only an OpenArtifact source holds composer repositories
-		match:      matchSHA,
+		match:      matchPath,
 		upload:     composerUpload,
 	})
 }

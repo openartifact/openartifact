@@ -142,7 +142,7 @@ func (s *apkGroupStack) proxyIndex(member *models.Repository, dir string, pkgs .
 
 func (s *apkGroupStack) backend() group.Backend {
 	return group.Backend{
-		Authorize: func(_ *http.Request, m *models.Repository, _ string) bool { return !s.denied[m.Name] },
+		Authorize: func(_ *http.Request, m *models.Repository, _ string) (bool, error) { return !s.denied[m.Name], nil },
 		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, relPath string) {
 			s.asked = append(s.asked, m.Name)
 

@@ -709,6 +709,42 @@ func (s *Service) fetchNuGetDocument(ctx context.Context, repo *models.Repositor
 		return nil, err
 	}
 
+	body, err := s.readNuGetDocument(ctx, repo, client, req)
+	if err != nil {
+		return nil, err
+	}
+
+	// Only now: a slow upstream must not hold a slot of the documents in memory,
+	// which every proxy repository shares.
+	if aerr := s.packuments.Acquire(ctx); aerr != nil {
+		return nil, aerr //nolint:wrapcheck // caller checks for cancellation
+	}
+	defer s.packuments.Release()
+
+	doc, err := gunzipDoc(body)
+	if err != nil {
+		s.log.Warnw("proxy upstream document unreadable", "repo", repo.Name, "error", err)
+		return nil, errUpstream
+	}
+
+	return doc, nil
+}
+
+// readNuGetDocument sends req and reads the whole answer, holding one of the
+// upstream metadata slots, of which a repository can use only its share.
+func (s *Service) readNuGetDocument(
+	ctx context.Context,
+	repo *models.Repository,
+	client *http.Client,
+	req *http.Request,
+) ([]byte, error) {
+	release, err := s.acquireFetch(ctx, repo, req.URL.Path, true)
+	if err != nil {
+		return nil, err
+	}
+
+	defer release()
+
 	resp, err := client.Do(req)
 	if err != nil {
 		s.log.Warnw("proxy upstream request failed", "repo", repo.Name, "error", err)
@@ -727,24 +763,13 @@ func (s *Service) fetchNuGetDocument(ctx context.Context, repo *models.Repositor
 		return nil, errUpstream
 	}
 
-	if aerr := s.packuments.Acquire(ctx); aerr != nil {
-		return nil, aerr //nolint:wrapcheck // caller checks for cancellation
-	}
-	defer s.packuments.Release()
-
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxNuGetDocBytes+1))
 	if err != nil || (resp.ContentLength >= 0 && int64(len(body)) != resp.ContentLength) {
 		s.log.Warnw("proxy upstream body read failed", "repo", repo.Name, "error", err)
 		return nil, errUpstreamDown
 	}
 
-	doc, err := gunzipDoc(body)
-	if err != nil {
-		s.log.Warnw("proxy upstream document unreadable", "repo", repo.Name, "error", err)
-		return nil, errUpstream
-	}
-
-	return doc, nil
+	return body, nil
 }
 
 // serveNuGetSearch passes a search or autocomplete query through to the

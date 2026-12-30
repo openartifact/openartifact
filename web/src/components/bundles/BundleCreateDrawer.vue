@@ -36,7 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <FormField
         :label="`${t('bundles.create.pipeline')} (${t('common.optional')})`"
         id="bundle-pipeline"
-        :hint="pipelines.length === 0 ? t('bundles.create.noPipelines') : t('bundles.create.pipelineHint')"
+        :hint="pipelinesError ? `${t('ui.state.error.title')}: ${pipelinesError}` : pipelines.length === 0 ? t('bundles.create.noPipelines') : t('bundles.create.pipelineHint')"
       >
         <select id="bundle-pipeline" v-model="pipelineId" :class="INPUT_CLASS">
           <option value="">{{ t('bundles.create.noPipeline') }}</option>
@@ -65,7 +65,7 @@ import { INPUT_CLASS } from '../../lib/formClasses'
 import { useToastStore } from '../../stores/toast'
 import { t } from '../../i18n'
 
-const props = defineProps<{ open: boolean; pipelines: Pipeline[] }>()
+const props = defineProps<{ open: boolean; pipelines: Pipeline[]; /** Why the pipelines could not be loaded. */ pipelinesError?: string }>()
 const emit = defineEmits<{ close: []; created: [bundle: Bundle] }>()
 
 const toasts = useToastStore()

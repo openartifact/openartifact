@@ -251,7 +251,7 @@ func (r *Rebuilder) prepareChunk(ctx context.Context, rep *Report, t *Table, chu
 	for _, e := range chunk {
 		row := e.row
 		if row == nil {
-			sc, _, err := r.readSidecar(ctx, e.id)
+			sc, _, _, err := r.readSidecar(ctx, candidate{e.id, e.trusted})
 			if err != nil {
 				rep.addFailure(Item{Table: t.Name, Key: e.key, Blob: e.id, Reason: "re-read sidecar: " + err.Error()})
 

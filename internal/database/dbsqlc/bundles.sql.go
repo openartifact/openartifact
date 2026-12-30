@@ -184,13 +184,16 @@ func (q *Queries) DeletePromotionPipeline(ctx context.Context, id string) error 
 	return err
 }
 
-const deleteReleaseBundle = `-- name: DeleteReleaseBundle :exec
-DELETE FROM release_bundles WHERE id = $1
+const deleteReleaseBundle = `-- name: DeleteReleaseBundle :execrows
+DELETE FROM release_bundles WHERE id = $1 AND state = 'draft'
 `
 
-func (q *Queries) DeleteReleaseBundle(ctx context.Context, id string) error {
-	_, err := q.db.Exec(ctx, deleteReleaseBundle, id)
-	return err
+func (q *Queries) DeleteReleaseBundle(ctx context.Context, id string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteReleaseBundle, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const getBundleItem = `-- name: GetBundleItem :one

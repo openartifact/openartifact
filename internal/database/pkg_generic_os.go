@@ -80,6 +80,10 @@ func (p *core) deleteLiveFiles(ctx context.Context, repoID string, formats, ids 
 		formats = []string{}
 	}
 
+	if err := lockForFileDelete(ctx, q, ids); err != nil {
+		return 0, err
+	}
+
 	rows, err := q.DeleteLivePackageFiles(ctx, dbsqlc.DeleteLivePackageFilesParams{
 		Ids:          ids,
 		RepositoryID: strOrNil(repoID),

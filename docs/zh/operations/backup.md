@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 95ecc378fc28e7981e84278c3150322eb22b5599eae88ca5ec645a761b1ddb7e -->
+<!-- English source sha256: a1692572e50343e1d0bf08f8da62e26a880640afb3262412f1a0009f720dcdf8 -->
 
 # 备份与恢复
 
@@ -109,7 +109,9 @@ UI 的恢复对话框做同样的事,并要求输入一句确认短语。清单�
    - `federated`:确认该身份提供商确实是你想把本服务器令牌发给的对象。`federated_source: file` 时,把令牌挂载到同一个
      `federated_token_file` 路径,并让服务器能读取它。`aws_sts` 时,给服务器一个可以申请该令牌的角色。见
      [客户端身份验证](../security/sso.md#客户端身份验证)。
-5. 检查仓库、每种格式下载一次,并核对 blob 数量。
+5. 导入签署过发布捆绑包的 GPG 密钥。在某个捆绑包的密钥出现在服务器上之前,它的清单会用新的仓库 ID
+   渲染,签名无法对其校验通过。
+6. 检查仓库、每种格式下载一次,并核对 blob 数量。
 
 ### 恢复会做什么
 
@@ -135,6 +137,14 @@ UI 的恢复对话框做同样的事,并要求输入一句确认短语。清单�
 - **SSO 管理的成员关系**不会恢复。下次 SSO 登录会推导出来。
 - **存储配额**:限制(大小、制品数量、警告阈值)按仓库恢复,用量计数器则从恢复的软件包重新
   统计。见[配额](../repositories/cleanup-and-quotas.md#保持计数器正确)。
+- **隔离**随其制品转到新的 ID。制品不在恢复数据中的隔离会作为警告记录,并计为失败。代理仓库的缓存
+  不归档;缓存文件上的隔离保留在它的缓存路径下,并在该文件再次被获取时生效。
+- **已签名的发布捆绑包**保留签名,只要清单仍与捆绑包的条目相符(见操作步骤第 5 步),就按签名时的原样
+  提供。旧版本制作的归档不含已签名的清单:其中的捆绑包恢复为未签名,并带一条警告。
+- 带 API 密钥的 **Dependency-Track** 设置(全局或按仓库)恢复后是停用的。输入密钥并启用它们。如果服务器已持有同一 Dependency-Track URL 的全局密钥,该密钥会保留,只需启用集成即可。
+- **本服务器已持有的凭据**(存储或环境变量中的 AI 密钥、全局 Dependency-Track 密钥)绝不会与归档中的另一个
+  端点配对。如果 AI 端点不同,服务器保留自己的提供方和 base URL,AI 保持停用。Dependency-Track URL 相同时,归档的设置连同已存储的密钥一起生效。URL 不同的全局配置不会恢复;带自己 URL 的仓库覆盖配置恢复后是停用的,且不带该 URL。已存储但尚未投入使用的 AI 密钥(保存过 AI 设置,但从未启用或停用过 AI),只有当恢复既更改了保存它时的端点、又同时保存了 AI 启用/停用设置时才会被清除。保留 AI 端点、清除密钥、不恢复全局配置以及恢复覆盖配置时去掉其 URL,都会记录警告;同一 Dependency-Track URL 下保留已存储的密钥则不记录。
+- **VEX 订阅源**在下一次同步时从头重新读取。
 - **更新的版本写入的未知条目**会被忽略。
 - **版本低于 2.0 的归档**,包括带 `organizations` 和 `organization_members` 的,会被拒绝,
   并提示改用 `oa import`。见[升级](../getting-started/upgrading.md#0150)。
@@ -164,13 +174,24 @@ UI 的恢复对话框做同样的事,并要求输入一句确认短语。清单�
 - **按格式**:Alpine(apk 软件包)、Cargo、Conan、Conda、Debian 发行版、组件和架构及 deb
   软件包;Docker(blob、manifest、标签)、Go 模块、Helm、Ivy、Maven、npm(软件包、版本、
   dist-tags)、NuGet、PyPI、raw、rpm、RubyGems、sbt 和 Terraform(模块和 provider)的记录。
-- **按仓库**:清理策略、SBOM、VEX 决策、许可证、密钥和漏洞扫描结果、AI 分析。
+- **按仓库**:清理策略、策展规则、证明的信任和附加设置、Dependency-Track 设置、SBOM、VEX 决策、
+  许可证、密钥和漏洞扫描结果、AI 分析。
+- **策略和服务器设置**:许可证策略、存储层级和分层策略、发布捆绑包检查、VEX 订阅源,以及 AI(不含
+  API 密钥)、项目自助创建、品牌和 Dependency-Track(不含 API 密钥)的服务器设置。
 
 列表按每页 1000 行读取,所以没有哪张表会被单条查询截断。
 
 ### 不包含的内容
 
-- 制品属性、会话、审计日志、Webhook 投递历史、GPG 密钥和 AI 提供方设置。恢复后重新创建它们。
+- 制品属性、会话、审计日志、Webhook 投递历史、GPG 密钥(及其仓库分配)、Alpine、Nix 和 XBPS 签名
+  密钥,以及 AI 提供方的 API 密钥。恢复后重新创建它们。
+- 联邦对等端、它们的令牌和联邦状态,以及从对等端收到的 VEX 建议。重新设置联邦。
+- Quay API 门面的仓库、机器人账号和团队。image-controller 会重新创建它们。
+- 声明式配置的归属记录。重新运行 `oa apply`。
+- 代理缓存,它会按需重新填充。
+- 服务器推导或重新获取的数据:生成的索引、镜像的证明索引(恢复后它是空的:对每个镜像用 `POST /api/v1/repositories/{name}/attestations/reverify?subject=sha256:<DIGEST>&image=<IMAGE>` 重建,见[证明](../security/attestations.md#修改信任后重新校验))、
+  漏洞、EPSS 和 KEV 订阅源、导入的 VEX 订阅源声明、依赖图、统计数据和下载时间。
+- 作业队列和进行中的工作:扫描作业、待处理的上传、复制和层级迁移、Dependency-Track 推送状态。
 - 项目令牌及其服务账号。重新铸造它们。
 - 管理员服务账号,连同它们的令牌、权限分配和项目成员关系。重新创建它们。
 - OIDC 信任策略(工作负载身份联邦)。重新创建它们。
@@ -189,6 +210,8 @@ UI 的恢复对话框做同样的事,并要求输入一句确认短语。清单�
   会被丢掉。重新输入它们。
 - OpenArtifact 为 OIDC `private_key_jwt` 生成的密钥对同样不在归档里:新实例会创建自己的密钥对。使用
   `private_key_jwt` 或 `federated` 的提供商恢复后是停用的;启用之前要检查什么,见[恢复步骤](#恢复)。
+- 持有私钥的服务器设置(会话签名、SAML、OIDC 客户端断言和证明密钥)以及 AI 和 Dependency-Track 的
+  API 密钥不导出。
 - 代理仓库的上游密码不导出,只导出地址和用户名。恢复后重新设置它。确实带上了已存储值的归档
   会在恢复时保留它;这时在目标实例上用同一个 `OPENARTIFACT_SECRET_KEY`(见
   [存储](storage.md#存储的密钥))。

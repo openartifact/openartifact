@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 159c3dd8a6b119ab4e8b1afdcebe7e0b27550e7016346ea47db145da68f1da64 -->
+<!-- English source sha256: 731e7b50b733ac5a9b641203253b80a4bc40240e369ea42d64f42577b8d7b8a4 -->
 
 # MCP 服务器
 
@@ -68,7 +68,7 @@ WWW-Authenticate: Bearer realm="openartifact", resource_metadata="<BASE_URL>/.we
 支持 OAuth 的客户端可以从你的身份提供商获取访问令牌,并作为 bearer 发送。服务端在以下情况接受它:
 
 - 它是由已启用的 OIDC 单点登录提供商签名的 JWT(按 `iss` 匹配)、未过期,且其 `aud` 包含规范资源 URI `<BASE_URL><mcp.httpPath>`(例如 `https://artifacts.example.com/mcp`;结尾的斜杠被忽略);
-- 它的 subject 已经通过该提供商关联到一个**现有**本地用户。访问令牌从不创建用户,已禁用的用户会被拒绝;
+- 它的 subject 已经通过该提供商,或通过另一个 issuer 相同的已启用提供商(Dex 的每个连接器各有一个),关联到一个**现有**本地用户。访问令牌从不创建用户,已禁用的用户会被拒绝;
 - 设置了 `BASE_URL`。没有它,OIDC 访问令牌不被接受(API 令牌仍可用)。
 
 不支持不透明(非 JWT)访问令牌。为 Web 登录签发的 ID 令牌会被拒绝,因为它的 `aud` 是客户端 id。scope 声明被忽略:用户完整的权限生效,所以当智能体必须受到限制时,用带[只读范围](#只读令牌)的 API 令牌。SSO 设置见 [sso](../security/sso.md)。

@@ -175,7 +175,7 @@ func (a *ansibleFixture) get(method, path, query string) *httptest.ResponseRecor
 // backend answers the members from the fakes.
 func (a *ansibleFixture) backend() Backend {
 	return Backend{
-		Authorize: func(_ *http.Request, m *models.Repository, _ string) bool { return !a.f.denied[m.Name] },
+		Authorize: func(_ *http.Request, m *models.Repository, _ string) (bool, error) { return !a.f.denied[m.Name], nil },
 		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, p string) {
 			a.f.asked = append(a.f.asked, m.Name)
 
@@ -536,7 +536,7 @@ func TestAnsibleGroup_ListsAreRevalidatable(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	a.f.h.Serve(rec, req, a.f.grp, "api/v3/collections/acme/lib/versions/", Backend{
-		Authorize: func(*http.Request, *models.Repository, string) bool { return true },
+		Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
 		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, p string) {
 			a.fakes[m.Name].serve(w, r, m, p)
 		},

@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/ai/manifest"
+	pkgmaven "github.com/openartifact/openartifact/pkg/maven"
 )
 
 // xmlLimit bounds the XML read while decoding one descriptor.
@@ -86,6 +87,7 @@ func parseJVM(filename string, parts []manifest.Part) (Result, error) {
 	}
 
 	dec := xml.NewDecoder(io.LimitReader(strings.NewReader(body), xmlLimit))
+	dec.CharsetReader = pkgmaven.CharsetReader
 
 	// The root element tells a pom from an ivy descriptor.
 	for {

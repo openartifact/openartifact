@@ -7,6 +7,7 @@ package auth
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"regexp"
@@ -197,7 +198,7 @@ func validateConditions(issuer string, conditions []models.OIDCCondition) error 
 		}
 	}
 
-	return requireScopingCondition(issuer, conditions)
+	return CheckOwnerPinned(issuer, conditions)
 }
 
 // validatePattern rejects patterns that match everything or nothing useful.
@@ -213,10 +214,20 @@ func validatePattern(pat string) error {
 	return nil
 }
 
-// requireScopingCondition enforces, for the shared CI issuers, a condition on
-// a claim that names the owner or repository, whose patterns do not begin with
-// a wildcard.
-func requireScopingCondition(issuer string, conditions []models.OIDCCondition) error {
+// unpinnedOwnerError is the refusal of CheckOwnerPinned.
+type unpinnedOwnerError struct{ policyError }
+
+// IsUnpinnedOwner reports whether err says that a policy for a shared CI issuer
+// does not pin the owner.
+func IsUnpinnedOwner(err error) bool {
+	_, ok := errors.AsType[unpinnedOwnerError](err)
+	return ok
+}
+
+// CheckOwnerPinned enforces, for the shared CI issuers, a condition on a claim
+// that names the owner or repository, whose patterns all pin one complete
+// owner.
+func CheckOwnerPinned(issuer string, conditions []models.OIDCCondition) error {
 	u, err := url.Parse(issuer)
 	if err != nil {
 		return nil //nolint:nilerr // validateIssuer reported it
@@ -232,19 +243,41 @@ func requireScopingCondition(issuer string, conditions []models.OIDCCondition) e
 			continue
 		}
 
-		if allLiteralPrefix(c.Patterns) {
+		if !slices.ContainsFunc(c.Patterns, func(p string) bool { return !pinsOwner(c.Claim, p) }) {
 			return nil
 		}
 	}
 
-	return policyErrorf(
+	return unpinnedOwnerError{policyError(fmt.Sprintf(
 		"issuer %s is shared by every customer of the CI system: add a condition on one of %s "+
-			"whose patterns start with a literal character, such as an organization or project path",
-		u.Hostname(), strings.Join(claims, ", "))
+			"whose patterns name a complete owner before any wildcard, such as acme/* or repo:acme/*",
+		u.Hostname(), strings.Join(claims, ", ")))}
 }
 
-func allLiteralPrefix(patterns []string) bool {
-	return !slices.ContainsFunc(patterns, func(p string) bool {
-		return strings.HasPrefix(p, "*") || strings.HasPrefix(p, "?")
-	})
+// pinsOwner reports whether pattern, on a scoping claim, names one complete
+// owner: it has no wildcard, or what precedes the first one already ends the
+// owner's name. A sub pattern is read as its leading key:value pair.
+func pinsOwner(claim, pattern string) bool {
+	i := strings.IndexAny(pattern, "*?")
+	if i < 0 {
+		return true
+	}
+
+	literal := pattern[:i]
+	if claim != "sub" {
+		return strings.Index(literal, "/") > 0
+	}
+
+	key, value, _ := strings.Cut(literal, ":")
+
+	switch key {
+	case "repo", "repository", "project_path":
+		return strings.Index(value, "/") > 0
+	case "namespace_path":
+		return strings.IndexAny(value, "/:") > 0
+	case "repository_owner", "repository_owner_id", "repository_id", "project_id", "namespace_id":
+		return strings.Index(value, ":") > 0
+	default:
+		return false
+	}
 }
