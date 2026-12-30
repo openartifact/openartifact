@@ -67,9 +67,18 @@ type GetRepoMetadataByPathParams struct {
 	Path         string `db:"path" json:"path"`
 }
 
-func (q *Queries) GetRepoMetadataByPath(ctx context.Context, arg GetRepoMetadataByPathParams) (RepositoryMetadatum, error) {
+type GetRepoMetadataByPathRow struct {
+	ID            string    `db:"id" json:"id"`
+	RepositoryID  string    `db:"repository_id" json:"repository_id"`
+	Path          string    `db:"path" json:"path"`
+	BlobSha256    string    `db:"blob_sha256" json:"blob_sha256"`
+	BlobSize      int64     `db:"blob_size" json:"blob_size"`
+	LastGenerated time.Time `db:"last_generated" json:"last_generated"`
+}
+
+func (q *Queries) GetRepoMetadataByPath(ctx context.Context, arg GetRepoMetadataByPathParams) (GetRepoMetadataByPathRow, error) {
 	row := q.db.QueryRow(ctx, getRepoMetadataByPath, arg.RepositoryID, arg.Path)
-	var i RepositoryMetadatum
+	var i GetRepoMetadataByPathRow
 	err := row.Scan(
 		&i.ID,
 		&i.RepositoryID,
@@ -87,15 +96,24 @@ FROM repository_metadata
 WHERE repository_id = $1
 `
 
-func (q *Queries) GetRepoMetadataByRepo(ctx context.Context, repositoryID string) ([]RepositoryMetadatum, error) {
+type GetRepoMetadataByRepoRow struct {
+	ID            string    `db:"id" json:"id"`
+	RepositoryID  string    `db:"repository_id" json:"repository_id"`
+	Path          string    `db:"path" json:"path"`
+	BlobSha256    string    `db:"blob_sha256" json:"blob_sha256"`
+	BlobSize      int64     `db:"blob_size" json:"blob_size"`
+	LastGenerated time.Time `db:"last_generated" json:"last_generated"`
+}
+
+func (q *Queries) GetRepoMetadataByRepo(ctx context.Context, repositoryID string) ([]GetRepoMetadataByRepoRow, error) {
 	rows, err := q.db.Query(ctx, getRepoMetadataByRepo, repositoryID)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	items := []RepositoryMetadatum{}
+	items := []GetRepoMetadataByRepoRow{}
 	for rows.Next() {
-		var i RepositoryMetadatum
+		var i GetRepoMetadataByRepoRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.RepositoryID,

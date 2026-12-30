@@ -1480,12 +1480,13 @@ type RepositoryGroupMember struct {
 }
 
 type RepositoryMetadatum struct {
-	ID            string    `db:"id" json:"id"`
-	RepositoryID  string    `db:"repository_id" json:"repository_id"`
-	Path          string    `db:"path" json:"path"`
-	BlobSha256    string    `db:"blob_sha256" json:"blob_sha256"`
-	BlobSize      int64     `db:"blob_size" json:"blob_size"`
-	LastGenerated time.Time `db:"last_generated" json:"last_generated"`
+	ID            string     `db:"id" json:"id"`
+	RepositoryID  string     `db:"repository_id" json:"repository_id"`
+	Path          string     `db:"path" json:"path"`
+	BlobSha256    string     `db:"blob_sha256" json:"blob_sha256"`
+	BlobSize      int64      `db:"blob_size" json:"blob_size"`
+	LastGenerated time.Time  `db:"last_generated" json:"last_generated"`
+	SupersededAt  *time.Time `db:"superseded_at" json:"superseded_at"`
 }
 
 // RPM side of package_files: header byte range and parsed header extras
