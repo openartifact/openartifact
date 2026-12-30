@@ -233,7 +233,7 @@ func selectSpecs(gems []*models.RubyGem, kind specsKind) []*models.RubyGem {
 const maxGemUploadBytes = 200 << 20
 
 func (h *HTTPHandler) handleGemspec(w http.ResponseWriter, r *http.Request) {
-	vars := urlparams.Vars(r)
+	vars := urlparams.Decoded(r)
 	repoName := vars["name"]
 	filename := vars["filename"]
 
@@ -301,7 +301,7 @@ func (h *HTTPHandler) handleGemspec(w http.ResponseWriter, r *http.Request) {
 
 // handleGemDownload serves the .gem file.
 func (h *HTTPHandler) handleGemDownload(w http.ResponseWriter, r *http.Request) {
-	vars := urlparams.Vars(r)
+	vars := urlparams.Decoded(r)
 	repoName := vars["name"]
 	filename := vars["filename"]
 

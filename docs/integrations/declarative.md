@@ -125,7 +125,7 @@ spec:
 - Every secret that is going to be sent is resolved before the first change is made, so a missing variable aborts the run with nothing changed.
 - The server never returns secrets. A secret that the server reports as already set is not compared and not sent again unless you pass `--force-secrets`. To rotate one, change the value and run `oa apply --force-secrets`.
 - Plans, tables and `-o json` output show secrets as `(secret, will be sent)`, never the value.
-- Where the server does not say whether a secret is set (a proxy repository's `upstream_password` and `upstream_proxy_password`), `oa` sends it when the object is created and with `--force-secrets`. Changing `upstream_url` (its origin) or `upstream_username` makes the server drop the stored password, so `oa apply` refuses that update without `--force-secrets` and tells you to pass it.
+- A proxy repository's `upstream_password` and `upstream_proxy_password` follow the same rule: `oa` sends one when the manifest has it and the server holds none. The server says only whether a password is set, so a changed value is not detected. Changing `upstream_url` (its origin) or `upstream_username` makes the server drop the stored password, so `oa apply` refuses that update without `--force-secrets` and tells you to pass it.
 
 ## Reading the plan
 
@@ -187,7 +187,7 @@ oa export --kind Repository --kind Webhook
 oa export --with-members               # include Group members
 ```
 
-Export writes the same manifest format as `apply` reads, so `oa export -o exported/ && oa diff -f exported/ -R` exits 0 (files are written into one subdirectory per kind, hence `-R`). Secrets are replaced with placeholders that name an environment variable, for example `secretRef: {env: OA_WEBHOOK_AUDIT_SINK_SECRET}`. Set the variable before applying the export to a different server. The server does not say whether a proxy repository has an `upstream_password` or `upstream_proxy_password`, so export omits them; add a `secretRef` for each yourself. Repositories are exported with `metadata.project` set to the project they live in (`system` for the default one). Applying an export to a server on which some of these objects already exist adopts them. `User` objects are exported only when you name `--kind User`; service accounts and trust policies are exported by default, so an export that names a service account in a group, project or permission target also holds the account. Tokens are not exported.
+Export writes the same manifest format as `apply` reads, so `oa export -o exported/ && oa diff -f exported/ -R` exits 0 (files are written into one subdirectory per kind, hence `-R`). Secrets are replaced with placeholders that name an environment variable, for example `secretRef: {env: OA_WEBHOOK_AUDIT_SINK_SECRET}`. Set the variable before applying the export to a different server. Repositories are exported with `metadata.project` set to the project they live in (`system` for the default one). Applying an export to a server on which some of these objects already exist adopts them. `User` objects are exported only when you name `--kind User`; service accounts and trust policies are exported by default, so an export that names a service account in a group, project or permission target also holds the account. Tokens are not exported.
 
 ## Web UI
 

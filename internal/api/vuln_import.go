@@ -22,6 +22,9 @@ import (
 // maxImportBytes bounds the body of an imported scan result.
 const maxImportBytes = 32 << 20
 
+// maxConcurrentImportParses bounds the imported scan results decoded at once.
+const maxConcurrentImportParses = 2
+
 // externalScannerPrefix starts the scanner name of an imported scan; what
 // follows is the importer-chosen label (default: the format).
 const externalScannerPrefix = "external:"
@@ -60,7 +63,16 @@ func (h *VulnHandler) handleImportScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Decoding a large result takes several times its size in memory.
+	if err := h.importGate.Acquire(r.Context()); err != nil {
+		writeError(w, http.StatusServiceUnavailable, "unavailable", "request canceled")
+		return
+	}
+
 	vulns, err := vuln.ParseExternal(req.Format, req.Result)
+
+	h.importGate.Release()
+
 	if err != nil {
 		writeError(w, http.StatusUnprocessableEntity, "invalid_scan_result", importErrorMessage(err))
 		return

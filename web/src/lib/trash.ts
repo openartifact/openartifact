@@ -12,6 +12,21 @@ export function confirmNameMatches(typed: string, name: string): boolean {
   return name !== '' && typed === name
 }
 
+/**
+ * The retention a delete in this repository applies, in days: 0 means no trash,
+ * null that the server did not say.
+ */
+export function effectiveRetention(repo: Pick<Repository, 'trash_retention_days' | 'trash_retention_effective_days'> | null | undefined): number | null {
+  return repo?.trash_retention_effective_days ?? repo?.trash_retention_days ?? null
+}
+
+/** What deleting a repository with that effective retention does. */
+export function repoDeleteHint(days: number | null): string {
+  if (days === 0) return t('repoDelete.permanentHint')
+  if (days === null) return t('repoDelete.trashHint')
+  return tpn('repoDelete.trashDaysHint', days)
+}
+
 /** Whole days (rounded up) until `purgeAt`; 0 when due or in the past; null when unscheduled/invalid. */
 export function daysUntilPurge(purgeAt: string | null | undefined, now: number = Date.now()): number | null {
   if (!purgeAt) return null

@@ -13,7 +13,7 @@ import (
 	"slices"
 	"strings"
 
-	"go.yaml.in/yaml/v3"
+	"github.com/openartifact/openartifact/internal/safeyaml"
 )
 
 // ErrDocument is an upstream document that cannot be used.
@@ -42,7 +42,7 @@ func ParseVersionDoc(body []byte) (VersionDoc, error) {
 	}
 
 	var d VersionDoc
-	if err := yaml.Unmarshal(body, &d); err != nil {
+	if err := safeyaml.Unmarshal(body, &d); err != nil {
 		return VersionDoc{}, fmt.Errorf("%w: CocoaPods-version.yml: %w", ErrDocument, err)
 	}
 

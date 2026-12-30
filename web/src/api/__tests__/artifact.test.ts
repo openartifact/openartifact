@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, it, expect, spyOn, afterEach, type Mock } from 'bun:test'
-import { getSecuritySummary, listArtifactActivity, listPackageDependents, setVersionQuarantine, undoVersionQuarantine } from '../artifact'
+import { deleteVersionFiles, getSecuritySummary, listArtifactActivity, listPackageDependents, setVersionQuarantine, undoVersionQuarantine } from '../artifact'
 
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -46,6 +46,29 @@ describe('listPackageDependents', () => {
       '/api/v1/repositories/my%20repo/packages/row%2F1/dependents',
       '/api/v1/repositories/r/packages/p1/dependents?version=1.0.0&page=2&limit=25',
     ])
+  })
+})
+
+describe('deleteVersionFiles', () => {
+  it('sends a few requests at a time, attempts every file and takes a 404 as deleted', async () => {
+    let inFlight = 0
+    let most = 0
+    spy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      most = Math.max(most, ++inFlight)
+      await new Promise((resolve) => setTimeout(resolve, 1))
+      inFlight--
+      const url = String(input)
+      if (url.endsWith('/f0')) return json({ error: 'boom' }, 500)
+      return url.endsWith('/f1') ? json({ error: 'gone' }, 404) : new Response(null, { status: 204 })
+    })
+    const out = await deleteVersionFiles('r', Array.from({ length: 12 }, (_, i) => `f${i}`))
+    expect(out.failed).toBe(1)
+    expect(out.error).toBeInstanceOf(Error)
+    expect(calls()).toHaveLength(12)
+    expect(most).toBeLessThanOrEqual(4)
+    spy.mockRestore()
+    spy = spyOn(globalThis, 'fetch').mockImplementation(async () => json({ error: 'gone' }, 404))
+    expect(await deleteVersionFiles('r', ['f1'])).toEqual({ failed: 0, error: undefined })
   })
 })
 

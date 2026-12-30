@@ -111,7 +111,7 @@ func (h *HTTPHandler) resolveTicketFile(r *http.Request, t ticket) (file, []stri
 			return file{}, nil, fmt.Errorf("get module: %w", err)
 		}
 
-		if m == nil {
+		if m == nil || (t.blob != "" && t.blob != m.BlobKey) {
 			return file{}, nil, errTicketNotFound
 		}
 

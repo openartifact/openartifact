@@ -85,13 +85,16 @@ func buildTrivySBOM(pkg Package) ([]byte, error) {
 		Properties []property `json:"properties,omitempty"`
 	}
 
-	// Trivy matches an apk against the advisories of its source package, which
-	// it reads from these properties and not from the Package URL.
+	// Trivy matches an apk or deb against the advisories of its source package,
+	// which it reads from these properties and not from the Package URL.
 	var props []property
-	if strings.EqualFold(pkg.Ecosystem, ecosystemAPK) {
+
+	switch strings.ToLower(pkg.Ecosystem) {
+	case ecosystemAPK, ecosystemDeb:
+		srcName, srcVersion := pkg.sourcePackage()
 		props = []property{
-			{Name: "aquasecurity:trivy:SrcName", Value: alpineSource(pkg)},
-			{Name: "aquasecurity:trivy:SrcVersion", Value: pkg.Version},
+			{Name: "aquasecurity:trivy:SrcName", Value: srcName},
+			{Name: "aquasecurity:trivy:SrcVersion", Value: srcVersion},
 		}
 	}
 

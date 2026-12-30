@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -337,6 +338,45 @@ func NewSet(format, mode string, rules []Rule) *Set {
 
 // Active reports whether the Set decides anything (mode is not off).
 func (s *Set) Active() bool { return s != nil && s.mode != ModeOff && s.mode != "" }
+
+// CanHide reports whether the Set can hide any version: an allowlist, or a
+// denylist that has a block rule.
+func (s *Set) CanHide() bool {
+	if !s.Active() {
+		return false
+	}
+
+	return s.mode == ModeAllowlist || slices.ContainsFunc(s.rules, func(c compiled) bool { return c.rule.Action == ActionBlock })
+}
+
+// CanHidePackage reports whether the Set can hide some version of pkg: a block
+// rule names it, or, in allowlist mode, no allow rule covers all its versions
+// (no version pattern, or one of stars only).
+func (s *Set) CanHidePackage(pkg string) bool {
+	if !s.Active() {
+		return false
+	}
+
+	name := []rune(NormalizePackage(s.format, pkg))
+	allAllowed := false
+
+	for i := range s.rules {
+		c := &s.rules[i]
+
+		if !globRunes(c.pkg, name) {
+			continue
+		}
+
+		switch c.rule.Action {
+		case ActionBlock:
+			return true
+		case ActionAllow:
+			allAllowed = allAllowed || strings.Trim(c.rule.Version, "*") == ""
+		}
+	}
+
+	return s.mode == ModeAllowlist && !allAllowed
+}
 
 // Mode is the mode the Set was built for.
 func (s *Set) Mode() string {

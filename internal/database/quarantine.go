@@ -246,3 +246,78 @@ func (p *QuarantineStore) PackageVersionHolds(ctx context.Context, repoID, pkg, 
 
 	return holds, nil
 }
+
+// QuarantinedManifestDigests lists the manifests the quarantine records of a
+// proxy repository point at: the digest a record names, or the content of the
+// cached manifest whose cache entry id or path it names, each with why it is
+// held and the image it was recorded under ("" when the record names none).
+func (p *QuarantineStore) QuarantinedManifestDigests(ctx context.Context, repoID string) ([]quarantine.HeldManifest, error) {
+	rows, err := p.db.QueryContext(ctx, `
+		WITH held AS MATERIALIZED (
+			SELECT ltrim(ref.artifact_path, '/') AS path, bool_or(q.scan) AS scan
+			FROM (
+				SELECT scan_job_id, true AS scan FROM vuln_results WHERE quarantined
+				UNION ALL
+				SELECT scan_job_id, true FROM secret_results WHERE quarantined
+				UNION ALL
+				SELECT scan_job_id, false FROM license_results WHERE quarantined
+			) q
+			JOIN scan_jobs sj ON sj.id = q.scan_job_id
+			JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
+			WHERE ref.repository_id = $1
+			GROUP BY 1
+		)
+		SELECT sum, bool_or(scan), image
+		FROM (
+			SELECT substring(h.path FROM 'sha256:([a-f0-9]{64})$') AS sum, h.scan,
+			       COALESCE(substring(regexp_replace(h.path, '^(v2/)?' || r.name || '/', '')
+			                          FROM '^(.+)/manifests/[^/]+$'), '') AS image
+			FROM held h
+			JOIN repositories r ON r.id = $1
+			WHERE h.path ~ 'sha256:[a-f0-9]{64}$'
+			UNION ALL
+			SELECT e.blob_key, h.scan, COALESCE(substring(e.cache_key FROM '^(.+)/manifests/[^/]+$'), '')
+			FROM held h
+			JOIN proxy_cache_entries e
+			  ON e.id = CASE WHEN h.path ~ '^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$' THEN h.path::uuid END
+			WHERE e.repository_id = $1 AND e.cache_key LIKE '%/manifests/%' AND e.blob_key <> ''
+			UNION ALL
+			SELECT e.blob_key, h.scan, COALESCE(substring(e.cache_key FROM '^(.+)/manifests/[^/]+$'), '')
+			FROM held h
+			JOIN repositories r ON r.id = $1
+			JOIN proxy_cache_entries e
+			  ON e.repository_id = r.id
+			 AND e.cache_key = ANY(ARRAY[h.path, regexp_replace(h.path, '^(v2/)?' || r.name || '/', '')])
+			WHERE e.cache_key LIKE '%/manifests/%' AND e.blob_key <> ''
+		) m
+		GROUP BY sum, image`, repoID)
+	if err != nil {
+		return nil, fmt.Errorf("list quarantined manifests: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var held []quarantine.HeldManifest
+
+	for rows.Next() {
+		var (
+			m    = quarantine.HeldManifest{Reason: quarantine.ReasonLicense}
+			scan bool
+		)
+
+		if err := rows.Scan(&m.Sum, &scan, &m.Image); err != nil {
+			return nil, fmt.Errorf("list quarantined manifests: %w", err)
+		}
+
+		if scan {
+			m.Reason = quarantine.ReasonScan
+		}
+
+		held = append(held, m)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list quarantined manifests: %w", err)
+	}
+
+	return held, nil
+}

@@ -85,7 +85,8 @@ smoke_require_repo() {
 smoke_api() {
 	local method="$1" path="$2"
 	shift 2
-	curl -sS -X "$method" "$OA_URL$path" -H "Authorization: Bearer $OA_TOKEN" "$@"
+	# The header comes from a file descriptor, so the token is in no argument list.
+	curl -sS -X "$method" "$OA_URL$path" -H @<(printf 'Authorization: Bearer %s\n' "$OA_TOKEN") "$@"
 }
 
 # smoke_create_repo NAME FORMAT [JSON-OBJECT]: creates a private hosted

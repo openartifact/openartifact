@@ -37,6 +37,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
+	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
@@ -62,14 +63,17 @@ const (
 	// undecryptable, so they must never change.
 	hkdfSalt = "openartifact/secret-key/salt/v2"
 	hkdfInfo = "openartifact enc:v2 AES-256-GCM"
+	// macInfo separates the message authentication key from the encryption key.
+	macInfo = "openartifact HMAC-SHA256"
 
 	aesKeyLen = 32
 )
 
 // ciphers holds the AEAD for each ciphertext generation, derived from one key.
 type ciphers struct {
-	v1 cipher.AEAD // SHA-256 key, decrypt only
-	v2 cipher.AEAD // HKDF-SHA256 key, used for new encryptions
+	v1  cipher.AEAD // SHA-256 key, decrypt only
+	v2  cipher.AEAD // HKDF-SHA256 key, used for new encryptions
+	mac []byte      // HMAC-SHA256 key
 }
 
 var (
@@ -124,8 +128,12 @@ func Init(key string) error {
 	if err != nil {
 		return err
 	}
+	mac, err := hkdf.Key(sha256.New, []byte(key), []byte(hkdfSalt), macInfo, sha256.Size)
+	if err != nil {
+		return fmt.Errorf("crypto: derive key: %w", err)
+	}
 	mu.Lock()
-	cur = &ciphers{v1: v1, v2: v2}
+	cur = &ciphers{v1: v1, v2: v2, mac: mac}
 	mu.Unlock()
 	return nil
 }
@@ -140,6 +148,24 @@ func newGCM(key []byte) (cipher.AEAD, error) {
 
 // InitFromEnv configures the key from OPENARTIFACT_SECRET_KEY.
 func InitFromEnv() error { return Init(os.Getenv(EnvKey)) }
+
+// MAC returns the HMAC-SHA256 of the concatenation of data under a key derived
+// from the configured secret. It reports false when no key is configured.
+func MAC(data ...[]byte) ([]byte, bool) {
+	mu.RLock()
+	defer mu.RUnlock()
+
+	if cur == nil {
+		return nil, false
+	}
+
+	h := hmac.New(sha256.New, cur.mac)
+	for _, d := range data {
+		h.Write(d)
+	}
+
+	return h.Sum(nil), true
+}
 
 // Enabled reports whether a key is configured.
 func Enabled() bool {

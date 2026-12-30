@@ -80,7 +80,7 @@ func newSpec(format string, kind models.TrashKind, groupKey string, s *store) fi
 		View: func(a *fileRow) filerepo.Row {
 			return filerepo.Row{ID: a.ID, SHA256: a.SHA256, BlobKey: a.BlobKey, SizeBytes: a.Size}
 		},
-		Stamp: func(a *fileRow, blobKey string, createdAt time.Time) {
+		Stamp: func(a *fileRow, blobKey string, createdAt time.Time, _ bool) {
 			a.BlobKey, a.CreatedAt = blobKey, createdAt
 		},
 	}

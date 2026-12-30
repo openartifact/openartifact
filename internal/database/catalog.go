@@ -417,5 +417,7 @@ func (p *CatalogStore) GetRepoComponentBlob(ctx context.Context, repoID, id stri
 		SHA256:    row.Sha256,
 		Size:      row.SizeBytes,
 		MediaType: row.MediaType,
+		Release:   row.Release,
+		Epoch:     int(row.Epoch),
 	}, nil
 }

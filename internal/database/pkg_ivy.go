@@ -61,14 +61,15 @@ func (p *IvyStore) CreateIvyArtifact(ctx context.Context, artifact *models.IvyAr
 	filename := ivyFilename(artifact.ArtifactName, artifact.ArtifactExt)
 
 	written, err := p.upsertPackageFile(ctx, &PackageWrite{
-		RepoID:     artifact.RepositoryID,
-		Format:     "ivy",
-		Name:       ivyPackageName(artifact.Organisation, artifact.Module),
-		NameKey:    ivyPackageName(artifact.Organisation, artifact.Module),
-		PkgAttrs:   map[string]any{"organisation": artifact.Organisation, "module": artifact.Module},
-		Version:    artifact.Revision,
-		VersionKey: artifact.Revision,
-		CreatedAt:  artifact.CreatedAt,
+		KeepExisting: artifact.KeepExisting,
+		RepoID:       artifact.RepositoryID,
+		Format:       "ivy",
+		Name:         ivyPackageName(artifact.Organisation, artifact.Module),
+		NameKey:      ivyPackageName(artifact.Organisation, artifact.Module),
+		PkgAttrs:     map[string]any{"organisation": artifact.Organisation, "module": artifact.Module},
+		Version:      artifact.Revision,
+		VersionKey:   artifact.Revision,
+		CreatedAt:    artifact.CreatedAt,
 		Files: []FileWrite{{
 			Path:     ivyPath(artifact.Organisation, artifact.Module, artifact.Revision, filename),
 			Filename: filename,

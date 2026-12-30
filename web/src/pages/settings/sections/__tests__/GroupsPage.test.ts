@@ -31,6 +31,8 @@ interface Server {
    * macrotask so that reads sent together overlap.
    */
   sharedLimit?: number
+  /** Holds the membership reads of a group until its promise settles. */
+  hold?: Record<string, Promise<void>>
   /** Most membership and assignment reads in flight at the same time, and the reads the shared limit refused. */
   maxFanOutInFlight: number
   refusedByLimit: number
@@ -109,6 +111,8 @@ function startServer(init: Partial<Pick<Server, 'groups' | 'members' | 'permissi
       const list = (server.members[gid!] ??= [])
       if (method === 'POST') list.push(uid!)
       else if (method === 'DELETE') server.members[gid!] = list.filter((m) => m !== uid)
+      else if (server.hold?.[gid!])
+        return server.hold[gid!]!.then(() => json({ data: server.members[gid!]!.map((id) => USERS.find((u) => u.id === id)) }))
       else
         return fanOutRead(() =>
           server.rateLimitedOnce.delete(gid!) ? tooMany() : json({ data: (server.members[gid!] ?? []).map((id) => USERS.find((u) => u.id === id)) }),
@@ -435,6 +439,24 @@ describe('GroupsPage delete', () => {
 
     expect(wrapper.toasts.visible.find((x) => x.level === 'error')?.title).toBe('group is referenced by a permission target')
     expect(rowNames(wrapper)).toHaveLength(2)
+    wrapper.unmount()
+  })
+})
+
+describe('GroupsPage members drawer', () => {
+  it('keeps a late answer for a previously opened group out of the drawer', async () => {
+    const server = startServer({ members: { g1: ['u1'], g2: [] } })
+    const wrapper = await mountPage()
+    let release = () => {}
+    server.hold = { g1: new Promise<void>((r) => (release = r)) }
+
+    await wrapper.find('button[aria-label$=": devs"]').trigger('click')
+    await wrapper.find('button[aria-label$=": admins"]').trigger('click')
+    await flushPromises()
+    release()
+    await flushPromises()
+
+    expect(document.body.querySelector('[role="dialog"]')!.textContent).not.toContain('Alice Liddell')
     wrapper.unmount()
   })
 })

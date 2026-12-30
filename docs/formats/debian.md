@@ -72,7 +72,7 @@ Clients read the generated layout, relative to `HOST/repos/REPO`:
 | `dists/<dist>/<comp>/binary-<arch>/Packages`, `.gz` | one per component and architecture; no `.xz` is built, apt uses the gzip index |
 | `pool/<comp>/<prefix>/<package>/<file>.deb` | package download |
 
-- A background worker regenerates the indexes 500 ms after an upload or delete. Until it has run, `Release` and `Packages*` are served straight from the database.
+- A background worker regenerates the indexes 500 ms after an upload or delete. Until it has run, `Release` and `Packages*` are served straight from the database. `Release` of a distribution the repository does not have is `404`.
 - Architecture `all` packages are listed in every real architecture index. A distribution with only `all` packages gets `binary-all`.
 - Package files are found by file name, honour quarantine and are served with `Content-Disposition`.
 

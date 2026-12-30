@@ -51,7 +51,10 @@ func parseIvy(text string) (Result, error) {
 		} `xml:"info"`
 	}
 
-	if err := xml.Unmarshal([]byte(text), &doc); err != nil {
+	dec := xml.NewDecoder(strings.NewReader(text))
+	dec.CharsetReader = pkgmaven.CharsetReader
+
+	if err := dec.Decode(&doc); err != nil {
 		return Result{}, fmt.Errorf("ivy.xml: %w", err)
 	}
 

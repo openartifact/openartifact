@@ -21,7 +21,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </SectionActions>
 
     <!-- ─── Stat Tiles ──────────────────────────────────────────────────────── -->
-    <StatTiles class="grid-cols-2 md:grid-cols-4 mt-5" :tiles="statTiles" />
+    <StatTiles v-if="!loadError" class="grid-cols-2 md:grid-cols-4 mt-5" :tiles="statTiles" />
 
     <!-- ─── Loading Skeleton ────────────────────────────────────────────────── -->
     <SkeletonRows v-if="loading" class="mt-5" header="h-4 w-40" actions>
@@ -32,6 +32,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <div class="flex-1" />
       <div class="h-5 w-16 rounded-full skel" />
     </SkeletonRows>
+
+    <!-- ─── Load failure ────────────────────────────────────────────────────── -->
+    <div v-else-if="loadError" class="mt-5 bg-surface rounded-xl border border-border">
+      <StateBlock variant="error" :title="t('adm.storage.loadFailed')" :hint="loadError">
+        <template #action>
+          <AppButton variant="secondary" @click="load">{{ t('ui.state.retry') }}</AppButton>
+        </template>
+      </StateBlock>
+    </div>
 
     <!-- ─── Table ───────────────────────────────────────────────────────────── -->
     <CardSection v-else class="mt-5" :title="t('adm.storage.stat.configured')">
@@ -93,6 +102,7 @@ import AppButton from '../../../components/AppButton.vue'
 import CardSection from '../../../components/ui/CardSection.vue'
 import IconEmptyState from '../../../components/ui/IconEmptyState.vue'
 import SkeletonRows from '../../../components/ui/SkeletonRows.vue'
+import StateBlock from '../../../components/ui/StateBlock.vue'
 import StatTiles, { type StatTile } from '../../../components/ui/StatTiles.vue'
 import StorageBackendsTable from '../../../components/StorageBackendsTable.vue'
 import StorageBackendDrawer from '../../../components/StorageBackendDrawer.vue'
@@ -106,6 +116,7 @@ const {
   items,
   primary,
   loading,
+  loadError,
   testingOne,
   testingPrimary,
   testingAll,

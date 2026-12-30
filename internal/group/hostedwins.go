@@ -300,16 +300,10 @@ func splitHosted(readable []*models.Repository) ([]*models.Repository, bool) {
 }
 
 // probeRequest is the request hosted members are asked about a package with: a
-// plain GET for the probe document, without the client's conditional or range
-// headers and query.
+// memberGetRequest for the probe document, without the client's query.
 func probeRequest(r *http.Request, ref PkgRef) *http.Request {
-	mr := r.Clone(r.Context())
-	mr.Method = http.MethodGet
+	mr := memberGetRequest(r)
 	mr.URL.RawQuery = ref.query
-
-	for _, hdr := range []string{"If-None-Match", "If-Modified-Since", "If-Match", "If-Unmodified-Since", "If-Range", "Range"} {
-		mr.Header.Del(hdr)
-	}
 
 	if ref.accept != "" {
 		mr.Header.Set("Accept", ref.accept)

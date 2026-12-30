@@ -116,7 +116,7 @@ func TestParse(t *testing.T) {
 		{"package-lock.json v3", NPM, "testdata/package-lock.json", []Dep{
 			{Name: "@acme/shared", Version: "3.4.21", RequiredBy: []string{"acme-bundler"}},
 			{Name: "acme-bundler", Version: "5.1.4", Dev: true},
-			{Name: "acme-minifier", Version: "0.19.12", Dev: true, RequiredBy: []string{"acme-bundler"}},
+			{Name: "acme-minifier", Version: "0.19.12", RequiredBy: []string{"acme-bundler"}},
 			{Name: "acme-pad", Version: "1.3.0"},
 			{Name: "acme-width", Version: "4.2.3", RequiredBy: []string{"acme-pad"}},
 		}},
@@ -381,6 +381,44 @@ func TestParseSources(t *testing.T) {
 		data string
 		want []Dep
 	}{
+		{"npm devOptional is installed without dev", NPM, `{"lockfileVersion": 3, "packages": {
+  "node_modules/a": {"version": "1.0.0", "devOptional": true},
+  "node_modules/b": {"version": "1.0.0", "dev": true}
+}}`, []Dep{{Name: "a", Version: "1.0.0"}, {Name: "b", Version: "1.0.0", Dev: true}}},
+		{"pnpm package behind a local directory", PNPM, `
+lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      '@acme/lib':
+        specifier: file:../@acme/lib
+        version: file:../@acme/lib
+    devDependencies:
+      c:
+        specifier: ^1.0.0
+        version: 1.0.0
+packages:
+  '@acme/lib@file:../@acme/lib':
+    resolution: {directory: ../@acme/lib, type: directory}
+  b@1.0.0:
+    resolution: {integrity: sha512-AA==}
+  c@1.0.0:
+    resolution: {integrity: sha512-AA==}
+snapshots:
+  '@acme/lib@file:../@acme/lib':
+    dependencies:
+      b: 1.0.0
+  b@1.0.0: {}
+  c@1.0.0: {}
+`, []Dep{{Name: "b", Version: "1.0.0", RequiredBy: []string{"@acme/lib"}}, {Name: "c", Version: "1.0.0", Dev: true}}},
+		{"yarn berry archive URL", Yarn, `
+__metadata:
+  version: 8
+
+"a@npm:^1.0.0":
+  version: 1.0.0
+  resolution: "a@npm:1.0.0::__archiveUrl=https%3A%2F%2Fnpm.example.test%2Fa.tgz"
+`, []Dep{{Name: "a", Version: "1.0.0"}}},
 		{"cargo sparse registry, old dependency spelling", Cargo, `
 [[package]]
 name = "a"

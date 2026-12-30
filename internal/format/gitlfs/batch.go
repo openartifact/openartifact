@@ -5,6 +5,7 @@
 package gitlfs
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -55,21 +56,25 @@ func (h *HTTPHandler) handleBatch(w http.ResponseWriter, r *http.Request) {
 		byOID[o.OID] = o
 	}
 
+	var held map[string]bool
+
+	if req.Operation == gitlfs.OperationDownload {
+		held, err = h.quarantinedObjects(r.Context(), repoID, stored)
+		if err != nil {
+			h.Log.Errorw("failed to check git lfs objects", "repo", repoName, "error", err)
+			writeError(w, http.StatusInternalServerError, "internal error")
+
+			return
+		}
+	}
+
 	// PublicBase may add Vary: it runs before the header is written.
 	objectBase := h.PublicBase(w, r) + "/repos/gitlfs/" + repoName
 
 	resp := gitlfs.BatchResponse{Transfer: gitlfs.TransferBasic, Objects: make([]gitlfs.ObjectResult, 0, len(req.Objects))}
 
 	for _, p := range req.Objects {
-		res, err := h.batchObject(r, repoID, objectBase, req.Operation, p, byOID[p.OID])
-		if err != nil {
-			h.Log.Errorw("failed to check git lfs object", "repo", repoName, "oid", p.OID, "error", err)
-			writeError(w, http.StatusInternalServerError, "internal error")
-
-			return
-		}
-
-		resp.Objects = append(resp.Objects, res)
+		resp.Objects = append(resp.Objects, batchObject(objectBase, req.Operation, p, byOID[p.OID], held[p.OID]))
 	}
 
 	writeJSON(w, http.StatusOK, resp)
@@ -115,18 +120,46 @@ func (h *HTTPHandler) readBatch(w http.ResponseWriter, r *http.Request) (*gitlfs
 	return req, true
 }
 
+// quarantineKeys are the artifact paths the scans of an object may be stored under.
+func quarantineKeys(obj *models.GitLFSObject) []string {
+	return quarantine.PathKeys(obj.ID, gitlfs.ObjectPath(obj.OID), obj.OID)
+}
+
+// quarantinedObjects returns the oids of the quarantined objects, in one query
+// for the whole batch.
+func (h *HTTPHandler) quarantinedObjects(
+	ctx context.Context, repoID string, objects []*models.GitLFSObject,
+) (map[string]bool, error) {
+	owner := make(map[string]string, len(objects))
+	keys := make([]string, 0, len(objects))
+
+	for _, obj := range objects {
+		for _, k := range quarantineKeys(obj) {
+			owner[k] = obj.OID
+			keys = append(keys, k)
+		}
+	}
+
+	hits, err := h.DB.QuarantinedKeys(ctx, repoID, keys)
+	if err != nil {
+		return nil, fmt.Errorf("check quarantine: %w", err)
+	}
+
+	held := make(map[string]bool, len(hits))
+	for _, k := range hits {
+		held[owner[k]] = true
+	}
+
+	return held, nil
+}
+
 // batchObject answers one pointer of a batch given the stored object (nil when
-// there is none). The error is only for a failed lookup.
-func (h *HTTPHandler) batchObject(
-	r *http.Request,
-	repoID, objectBase, operation string,
-	p gitlfs.Pointer,
-	obj *models.GitLFSObject,
-) (gitlfs.ObjectResult, error) {
+// there is none) and whether it is quarantined.
+func batchObject(objectBase, operation string, p gitlfs.Pointer, obj *models.GitLFSObject, held bool) gitlfs.ObjectResult {
 	res := gitlfs.ObjectResult{OID: p.OID, Size: p.Size}
-	fail := func(code int, msg string) (gitlfs.ObjectResult, error) {
+	fail := func(code int, msg string) gitlfs.ObjectResult {
 		res.Error = &gitlfs.ObjectError{Code: code, Message: msg}
-		return res, nil
+		return res
 	}
 
 	switch {
@@ -145,28 +178,19 @@ func (h *HTTPHandler) batchObject(
 			return fail(http.StatusNotFound, "object not found")
 		}
 
-		blocked, err := quarantine.IsQuarantined(
-			r.Context(),
-			h.DB,
-			repoID,
-			quarantine.PathKeys(obj.ID, gitlfs.ObjectPath(obj.OID), obj.OID)...)
-		if err != nil {
-			return res, fmt.Errorf("check quarantine: %w", err)
-		}
-
-		if blocked {
+		if held {
 			return fail(http.StatusForbidden, "object is quarantined")
 		}
 
 		res.Actions = map[string]gitlfs.Action{gitlfs.ActionDownload: {Href: objectBase + "/objects/" + p.OID}}
 
-		return res, nil
+		return res
 	}
 
 	// An upload of an object the repository holds has nothing to do: a result
 	// without actions tells the client to skip it.
 	if obj != nil {
-		return res, nil
+		return res
 	}
 
 	res.Actions = map[string]gitlfs.Action{
@@ -174,7 +198,7 @@ func (h *HTTPHandler) batchObject(
 		gitlfs.ActionVerify: {Href: objectBase + "/verify"},
 	}
 
-	return res, nil
+	return res
 }
 
 // handleVerify answers POST verify, which a client sends after uploading an
