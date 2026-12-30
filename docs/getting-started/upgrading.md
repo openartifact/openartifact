@@ -235,6 +235,8 @@ Newest first. Each version starts with **What you must do**; the text below it l
 - Reissue project tokens that stop working after the upgrade: tokens whose role is above what their creator holds today are revoked.
 - Expect an empty `line_hint` on secret findings stored before the upgrade; new ones only name the line. Scan again if you need it.
 - Before you rely on `openartifact rebuild --deep`, [sign the existing sidecars](../operations/rebuild-from-storage.md#signatures): it now skips unsigned objects that lost their metadata.
+- Expect the image gate (`GET …/gate?digest=`, `oa gate`) to fail for images it passed before, if a blocking license policy has `allowed_licenses`: every package of the SBOM must now have an allowed license. Before, one allowed license anywhere in the image was enough. See [gates for pipelines](../security/scanning.md#gates-for-pipelines).
+- Check the pipelines that import scan results (`POST …/vuln/scans/import`): a document of another format than the declared one, a SARIF run that failed or has no `results`, and a finding without an id now answer `422`. Before, such a scan could be stored without these findings, or as a clean one. See [scan imports](../security/scanning.md#container-images).
 
 ### 0.33.0
 

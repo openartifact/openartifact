@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"net/http"
 	"strconv"
 
@@ -58,8 +59,9 @@ type answer struct {
 	// body is the member's complete 200 answer; empty unless found.
 	body        []byte
 	contentType string
-	found       bool // 200 with a complete body
-	failed      bool // anything but 200 and 404
+	etag        string // the validator the document came with
+	found       bool   // 200 with a complete body
+	failed      bool   // anything but 200 and 404
 }
 
 // memberAsk says what every member is asked for.
@@ -115,7 +117,10 @@ func (h *Handler) classify(cw *captureWriter, m *models.Repository, path string)
 	case cw.code() == http.StatusNotFound:
 		return answer{member: m}
 	case cw.code() == http.StatusOK && !cw.overflow:
-		return answer{member: m, body: cw.body.Bytes(), contentType: cw.header.Get("Content-Type"), found: true}
+		return answer{
+			member: m, body: cw.body.Bytes(), found: true,
+			contentType: cw.header.Get("Content-Type"), etag: cw.header.Get("ETag"),
+		}
 	}
 
 	h.log.Warnw("group member failed to serve a document", "group_member", m.Name, "path", path, "status", cw.code())
@@ -221,10 +226,37 @@ func memberStamp(r *http.Request, members []*models.Repository, ask memberAsk, b
 			return "", false
 		}
 
-		sum.Write([]byte(strconv.Itoa(len(m.ID)) + ":" + m.ID + strconv.Itoa(len(etag)) + ":" + etag))
+		stampMember(sum, m, etag)
 	}
 
 	return hex.EncodeToString(sum.Sum(nil)), true
+}
+
+// stampMember adds a member and the validator of its document to a stamp.
+func stampMember(sum io.Writer, m *models.Repository, etag string) {
+	_, _ = io.WriteString(sum, strconv.Itoa(len(m.ID))+":"+m.ID+strconv.Itoa(len(etag))+":"+etag)
+}
+
+// stamp is the memberStamp of the documents c holds, a member without one
+// counting as having none. It differs from the memberStamp taken before the
+// documents were read when a member's document changed in between.
+func (c *collection) stamp(members []*models.Repository) string {
+	sum := sha256.New()
+
+	for _, m := range members {
+		etag := "-"
+
+		for _, d := range c.docs {
+			if d.member.ID == m.ID {
+				etag = d.etag
+				break
+			}
+		}
+
+		stampMember(sum, m, etag)
+	}
+
+	return hex.EncodeToString(sum.Sum(nil))
 }
 
 // collection is what asking the members of a group for one document yielded.

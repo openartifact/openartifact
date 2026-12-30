@@ -9,7 +9,10 @@ import (
 	"os"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
+
+	"github.com/openartifact/openartifact/internal/safeyaml"
 )
 
 // jsDeps is what each JavaScript fixture installs from the registry: the same
@@ -129,6 +132,16 @@ func TestParse(t *testing.T) {
 		{"pnpm-lock.yaml v5.4", PNPM, "testdata/pnpm-lock-v5.yaml", jsDeps(true, true)},
 		{"pnpm-lock.yaml v6.0", PNPM, "testdata/pnpm-lock-v6.yaml", jsDeps(true, true)},
 		{"pnpm-lock.yaml v9.0", PNPM, "testdata/pnpm-lock.yaml", jsDeps(true, true)},
+		// A boot document (config dependencies and pnpm itself, which every
+		// install fetches) before the project's own.
+		{"pnpm-lock.yaml with a boot document", PNPM, "testdata/pnpm-lock-boot.yaml", []Dep{
+			{Name: "@pnpm/linux-x64", Version: "12.3.4", RequiredBy: []string{"pnpm"}},
+			{Name: "acme-config", Version: "1.1.0"},
+			{Name: "acme-even", Version: "1.0.0", Dev: true},
+			{Name: "acme-pad", Version: "1.3.0"},
+			{Name: "acme-width", Version: "4.2.3", RequiredBy: []string{"acme-pad"}},
+			{Name: "pnpm", Version: "12.3.4"},
+		}},
 		{"yarn.lock v1", Yarn, "testdata/yarn-v1.lock", jsDeps(false, false)},
 		{"yarn.lock berry", Yarn, "testdata/yarn.lock", jsDeps(false, true)},
 		{"uv.lock", UV, "testdata/uv.lock", pyDeps(true)},
@@ -250,6 +263,8 @@ func TestParseRejects(t *testing.T) {
 		{"pnpm without lockfileVersion", PNPM, "packages:\n  /a@1.0.0: {}\n"},
 		{"pnpm not YAML", PNPM, "a: [\n"},
 		{"pnpm wrong type", PNPM, "lockfileVersion: '9.0'\npackages: x\n"},
+		{"pnpm second document without lockfileVersion", PNPM, "lockfileVersion: '9.0'\n---\npackages: {}\n"},
+		{"pnpm second document not YAML", PNPM, "lockfileVersion: '9.0'\n---\na: [\n"},
 		{"yarn berry wrong type", Yarn, "__metadata:\n  version: 8\na@npm:1: x\n"},
 		{"yarn classic without a header", Yarn, "  version \"1.0.0\"\n"},
 		{"yarn classic header without a colon", Yarn, "a@^1.0.0\n"},
@@ -284,9 +299,11 @@ func TestParseRejects(t *testing.T) {
 		{"Podfile.lock without PODS", CocoaPods, "COCOAPODS: 1.15.2\n"},
 		{"Podfile.lock wrong type", CocoaPods, "PODS: a\n"},
 	} {
-		if _, err := Parse(tc.kind, []byte(tc.data)); !errors.Is(err, ErrInvalid) {
-			t.Errorf("%s: err = %v, want ErrInvalid", tc.name, err)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			if _, err := Parse(tc.kind, []byte(tc.data)); !errors.Is(err, ErrInvalid) {
+				t.Errorf("err = %v, want ErrInvalid", err)
+			}
+		})
 	}
 
 	if _, err := Parse("gradle", []byte("{}")); !errors.Is(err, ErrUnknownLockfile) {
@@ -606,5 +623,43 @@ func TestGraphRecorded(t *testing.T) {
 		if got := GraphRecorded(tc.kind, []byte(tc.data)); got != tc.want {
 			t.Errorf("GraphRecorded(%s, %q) = %v, want %v", tc.kind, tc.data, got, tc.want)
 		}
+	}
+}
+
+func TestParsePNPMSkipsAnEmptyLaterDocument(t *testing.T) {
+	const boot = "lockfileVersion: '9.0'\npackages:\n  a@1.0.0: {}\n"
+
+	for _, tc := range []struct{ name, data string }{
+		{"nothing after the marker", boot + "---\n"},
+		{"only a comment", boot + "---\n# nothing\n"},
+		{"null", boot + "---\nnull\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			deps, err := Parse(PNPM, []byte(tc.data))
+			if err != nil || len(deps) != 1 || deps[0].Name != "a" {
+				t.Fatalf("deps = %+v, err = %v, want the package of the first document", deps, err)
+			}
+		})
+	}
+}
+
+func TestParsePNPMRefusesALaterDocumentThatIsNoMapping(t *testing.T) {
+	const boot = "lockfileVersion: '9.0'\npackages:\n  a@1.0.0: {}\n"
+
+	if _, err := Parse(PNPM, []byte(boot+"---\n!!null [b]\n")); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("err = %v, want ErrInvalid", err)
+	}
+}
+
+// The alias allowance is one for the file, not one for each document.
+func TestParsePNPMSharesOneAliasBudget(t *testing.T) {
+	doc := "lockfileVersion: '9.0'\nx: &a \"" + strings.Repeat("x", 100<<10) + "\"\ny: [" + strings.Repeat("*a,", 6) + "]\n"
+
+	if _, err := Parse(PNPM, []byte(doc)); err != nil {
+		t.Fatalf("one document: %v", err)
+	}
+
+	if _, err := Parse(PNPM, []byte(doc+"---\n"+doc)); !errors.Is(err, safeyaml.ErrExpansion) {
+		t.Fatalf("two documents: err = %v, want ErrExpansion", err)
 	}
 }

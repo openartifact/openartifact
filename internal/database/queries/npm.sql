@@ -146,6 +146,17 @@ FROM packages p WHERE p.id = sqlc.arg(package_id)
 ON CONFLICT (package_id, tag) DO UPDATE SET version = EXCLUDED.version, updated_at = now()
 RETURNING id, updated_at;
 
+-- name: InsertNPMFirstLatestTag :exec
+-- Sets the "latest" tag of a package unless it has one already, hidden tags of
+-- trashed versions included.
+WITH touch AS (
+    UPDATE packages SET updated_at = now() WHERE id = sqlc.arg(package_id)
+)
+INSERT INTO package_tags (package_id, tag, version, unit_key)
+SELECT p.id, 'latest', sqlc.arg(version)::text, p.name || '#latest'
+FROM packages p WHERE p.id = sqlc.arg(package_id)
+ON CONFLICT (package_id, tag) DO NOTHING;
+
 -- name: MoveNPMDistTag :exec
 -- Points a tag at version unless it moved since it was read as from_version ('' when it
 -- did not exist). A tag of a trashed version is hidden, so it counts as not existing.

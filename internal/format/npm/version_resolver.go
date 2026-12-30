@@ -13,7 +13,7 @@ import (
 
 // VersionResolverStore is the part of the database VersionResolver needs.
 type VersionResolverStore interface {
-	GetNPMDistTags(ctx context.Context, packageID string) (map[string]string, error)
+	distTagsStore
 	GetNPMVersion(ctx context.Context, packageID string, version string) (*models.NPMVersion, error)
 }
 
@@ -33,6 +33,16 @@ func (vr *VersionResolver) Resolve(ctx context.Context, packageID, target string
 
 	if version, ok := tags[target]; ok {
 		return version, nil
+	}
+
+	if target == latestTag {
+		if tags, err = DistTags(ctx, vr.db, packageID); err != nil {
+			return "", err
+		}
+
+		if version, ok := tags[latestTag]; ok {
+			return version, nil
+		}
 	}
 
 	v, err := vr.db.GetNPMVersion(ctx, packageID, target)

@@ -102,7 +102,7 @@ type mavenRequest struct {
 func (w *MavenMetadataWorker) ForwardTo(s *workq.Store) { w.q.forwardTo(s) }
 
 // ServeFrom makes the worker regenerate what the requests claimed by c ask for.
-func (w *MavenMetadataWorker) ServeFrom(c *workq.Consumer) { w.q.serveFrom(c, w.q.Notify) }
+func (w *MavenMetadataWorker) ServeFrom(c *workq.Consumer) { w.q.serveFrom(c, nil) }
 
 func (w *MavenMetadataWorker) WithDebounce(d time.Duration) *MavenMetadataWorker {
 	w.q.setDebounce(d)

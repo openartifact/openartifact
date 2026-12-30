@@ -8,6 +8,10 @@
 // runs the background workers claims it, hands it to the in-process worker that
 // does the job and deletes it when the job is finished.
 //
+// A process that runs the workers itself (server.role=all) records the work it
+// takes on the same way (Consumer.Record), so that it survives the process and a
+// failure.
+//
 // A repeated request for a key not yet finished refreshes the row instead of
 // adding one, so a burst of uploads costs one regeneration, as it does inside a
 // single process.
@@ -45,6 +49,10 @@ func NewStore(db *sql.DB) *Store { return &Store{db: db} }
 // payload is JSON or nil.
 func (s *Store) Put(ctx context.Context, kind, key string, payload []byte) error {
 	return put(ctx, s.db, kind, key, payload)
+}
+
+func (s *Store) put(ctx context.Context, r ref, payload []byte) error {
+	return s.Put(ctx, r.kind, r.key, payload)
 }
 
 // PutTx is Store.Put as part of tx: the request exists only if tx commits.
@@ -92,6 +100,26 @@ func (s *Store) PutIfAbsent(ctx context.Context, kind, key string, payload []byt
 	}
 
 	return nil
+}
+
+// record is Put by a process that does the work itself: the request is claimed
+// for lease from the start, so nobody else takes it while this process lives. It
+// returns when the request was made.
+func (s *Store) record(ctx context.Context, r ref, payload []byte, lease time.Duration) (time.Time, error) {
+	var at time.Time
+
+	err := s.db.QueryRowContext(ctx, `
+		INSERT INTO worker_requests (kind, key, payload, claimed_until)
+		VALUES ($1, $2, $3, clock_timestamp() + make_interval(secs => $4))
+		ON CONFLICT (kind, key) DO UPDATE
+		SET requested_at = clock_timestamp(), payload = EXCLUDED.payload, claimed_until = EXCLUDED.claimed_until
+		RETURNING requested_at`,
+		r.kind, r.key, jsonArg(payload), lease.Seconds()).Scan(&at)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("workq: record %s %s: %w", r.kind, r.key, err)
+	}
+
+	return at, nil
 }
 
 // claim takes up to limit unclaimed requests of the given kinds, oldest first,

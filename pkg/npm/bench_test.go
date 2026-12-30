@@ -109,3 +109,11 @@ func BenchmarkValidatePackageName(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkCompareVersions(b *testing.B) {
+	b.ReportAllocs()
+
+	for b.Loop() {
+		_ = CompareVersions("12.4.17-beta.1+build.7", "12.4.9")
+	}
+}

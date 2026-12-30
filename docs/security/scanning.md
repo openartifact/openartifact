@@ -212,7 +212,7 @@ The call needs **write** access to the repository, so a deploy token can make it
 | `osv-scanner` | the JSON output of `osv-scanner` |
 | `oa` | `{"vulnerabilities":[{"id","severity","summary","cvss","fixed_in","package","references","aliases"}]}` |
 
-The body is limited to 32 MiB and 50 000 findings. A result with more than 50 000 entries in one list (runs' rules or results, packages, vulnerabilities) or more than 4 000 000 JSON values is refused. The result is stored as a completed scan of the digest with the scanner `external:<scanner>` (`external:<format>` without `scanner`), so the gate, quarantine, exports and webhooks treat it like a scan of this server. A document that cannot be read answers `422 invalid_scan_result`. The gate uses the newest scan of a digest that ran, with any scanner. A scan that has not run yet (a first scan still running, or one waiting for a free scan slot) counts only when the digest has no other.
+The body is limited to 32 MiB and 50 000 findings. A result with more than 50 000 entries in one list (runs' rules or results, packages, vulnerabilities) or more than 4 000 000 JSON values is refused. The result is stored as a completed scan of the digest with the scanner `external:<scanner>` (`external:<format>` without `scanner`), so the gate, quarantine, exports and webhooks treat it like a scan of this server. A document that cannot be read answers `422 invalid_scan_result`, and so does one that does not hold the result of a finished scan: a document without the list of its format (`vulnerabilities`, `results`, or `runs` with `results` in every run), a SARIF run with `executionSuccessful: false`, or a finding without an id. A scan that found nothing has an empty list. The gate uses the newest scan of a digest that ran, with any scanner. A scan that has not run yet (a first scan still running, or one waiting for a free scan slot) counts only when the digest has no other.
 
 ### Gates for pipelines
 
@@ -230,7 +230,7 @@ Two read-only endpoints answer pass or fail for a pipeline. Both need only **rea
 | Check | Passes when |
 |---|---|
 | `vulnerabilities` | the newest scan of the digest that ran is `completed` and no finding meets the criteria; without `kev`, `epss_min` or `min_priority` the criteria are `min_priority=high` |
-| `license` | no blocking [license policy](#license-scans-and-policies) is violated by the licenses of the SBOM; with a blocking policy and no SBOM the check fails |
+| `license` | no package of the SBOM violates a blocking [license policy](#license-scans-and-policies); each package is checked with its own licenses, and one without a license violates nothing. `detail` names the packages (at most 5). With a blocking policy and no SBOM the check fails |
 | `quarantine` | the image is not [quarantined](#quarantine) |
 | `attestations` | the image has at least one signature or attestation and none failed verification; reported only when attestation indexing is available |
 
