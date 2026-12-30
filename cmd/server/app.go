@@ -88,9 +88,6 @@ type app struct {
 	stopOnce   sync.Once
 	drainOnce  sync.Once
 	extraStops []func()
-	// feederStops stop what stores packages in the background, before the
-	// metadata workers: a package stored after those has no index.
-	feederStops []func()
 
 	// draining is set when the shutdown delay starts; /ready then answers 503
 	// while /health keeps answering normally.
@@ -292,7 +289,10 @@ func (a *app) stopWorkers() {
 		// No new request is taken once the workers are stopping.
 		a.stopWorkRequests()
 
-		for _, stop := range a.feederStops {
+		// The optional services (federation pull, scanners, AI) go first: they
+		// report changes to the workers below, which drop what arrives once
+		// they are closed.
+		for _, stop := range a.extraStops {
 			stop()
 		}
 
@@ -316,10 +316,6 @@ func (a *app) stopWorkers() {
 		}
 
 		drain.Wait()
-
-		for _, stop := range a.extraStops {
-			stop()
-		}
 
 		a.flushWorkRequests()
 	})

@@ -126,9 +126,16 @@ func (d *dtDB) ListDependencyTrackPushes(context.Context, string, int) ([]*model
 	return out, nil
 }
 
-type fakePusher struct{ jobs []dtrack.Job }
+type fakePusher struct {
+	jobs []dtrack.Job
+	full bool
+}
 
 func (f *fakePusher) Enqueue(j dtrack.Job) bool {
+	if f.full {
+		return false
+	}
+
 	f.jobs = append(f.jobs, j)
 	return true
 }
@@ -403,4 +410,25 @@ func TestDependencyTrackPushWithoutPusherIsNotImplemented(t *testing.T) {
 
 	rw := f.do(t, http.MethodPost, dtRepo+"/push", `{"artifact_id":"lib@1.0.0"}`, true)
 	expectEqual(t, http.StatusNotImplemented, rw.Code)
+}
+
+// A push the queue refuses has no job: it must not stay listed as queued.
+func TestDependencyTrackManualPushQueueFull(t *testing.T) {
+	f := newDTFixture(t)
+	f.do(t, http.MethodPut, dtGlobal, `{"enabled":true,"base_url":"`+f.dt.URL+`","api_key":"`+dtSecretKey+`"}`, true)
+
+	f.pusher.full = true
+
+	rw := f.do(t, http.MethodPost, dtRepo+"/push", `{"artifact_id":"lib@1.0.0"}`, true)
+	expectEqual(t, http.StatusConflict, rw.Code)
+
+	rw = f.do(t, http.MethodGet, dtRepo+"/pushes", "", true)
+	expectContains(t, rw.Body.String(), `"state":"failed"`)
+	expectContains(t, rw.Body.String(), "queue was full")
+
+	f.pusher.full = false
+
+	rw = f.do(t, http.MethodPost, dtRepo+"/push", `{"artifact_id":"lib@1.0.0"}`, true)
+	mustEqual(t, http.StatusAccepted, rw.Code, rw.Body.String())
+	expectContains(t, rw.Body.String(), `"state":"queued"`)
 }

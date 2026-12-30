@@ -66,6 +66,8 @@ The token that drives the API is more powerful. It can create robots and grant t
 
 Deleting a robot removes its service account, tokens and grants.
 
+Deleting the organization's hosted repository removes its robot accounts and their tokens, its teams and the image permissions. While the repository is in the [trash](../operations/trash.md) they are kept, so that a restore brings them back; purging it removes them.
+
 ## Visibility belongs to the organization
 
 Quay sets visibility per image. OpenArtifact sets it per hosted repository, through the repository's `public` setting. The API reports the repository's value as `is_public` for every image.
@@ -74,7 +76,7 @@ A create-repository request whose `visibility` differs from the repository's is 
 
 ## Deleting an image
 
-Deleting a repository through the API removes the image record, its tags, its permissions and its notifications. It does not delete manifests or layers: docker [garbage collection](../formats/docker.md#garbage-collection) reclaims them once nothing refers to them and the grace period (`OPENARTIFACT_DOCKER_GC_GRACE_PERIOD`, default `24h`) has passed. Tag deletes go through the trash and respect immutable releases (`409`).
+Deleting a repository through the API deletes each of its tags the way a tag delete does, then removes the image record, its permissions and its notifications. The tags go to the [trash](../operations/trash.md) while the repository keeps one. With [immutable releases](../operations/trash.md#immutable-releases) an image that still has tags is refused with `409` and nothing is removed; an admin can override with `?force=true`. Manifests and layers are not deleted here: docker [garbage collection](../formats/docker.md#garbage-collection) reclaims them once nothing refers to them and the grace period (`OPENARTIFACT_DOCKER_GC_GRACE_PERIOD`, default `24h`) has passed.
 
 ## Limits
 

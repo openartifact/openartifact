@@ -181,12 +181,18 @@ func verifyServedManifest(t *testing.T, h *BundlesHandler, svc *gpgkeys.Service,
 func checkManifestDocument(t *testing.T, body []byte) {
 	t.Helper()
 
-	var doc bundleManifest
+	var doc struct {
+		Schema, Name, Version string
+		Items                 []struct {
+			SHA256       string `json:"sha256"`
+			ArtifactPath string `json:"artifact_path"`
+		}
+	}
 	if err := json.Unmarshal(body, &doc); err != nil {
 		t.Fatal(err)
 	}
 
-	if doc.Schema != bundleManifestSchema || doc.Name != "rel" || doc.Version != "1.0" || len(doc.Items) != 2 ||
+	if doc.Schema != "openartifact.release-bundle/v1" || doc.Name != "rel" || doc.Version != "1.0" || len(doc.Items) != 2 ||
 		doc.Items[0].SHA256 != strings.Repeat("a", 64) || doc.Items[1].ArtifactPath != "pkg/b.tgz" {
 		t.Errorf("manifest = %+v", doc)
 	}
@@ -299,5 +305,41 @@ func TestBundleSealConflictWhenItemsChanged(t *testing.T) {
 	rw := serveAs(h.RegisterAuthed, http.MethodPost, "/api/v1/bundles/rel/1.0/seal", `{"gpg_key_id":"`+key.ID+`"}`)
 	if rw.Code != http.StatusConflict {
 		t.Errorf("status = %d, want 409 (%s)", rw.Code, rw.Body.String())
+	}
+}
+
+// A restored bundle names its source repositories by new ids: the stored signed
+// manifest is served while it describes the items, and not once they differ.
+func TestBundleManifestServesTheStoredSignedText(t *testing.T) {
+	db, h, svc := signingFixture(t)
+
+	key, err := svc.Generate(context.Background(), gpgkeys.GenerateInput{Name: "release", Algorithm: gpg.AlgorithmED25519})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rw := serveAs(h.RegisterAuthed, http.MethodPost, "/api/v1/bundles/rel/1.0/seal", `{"gpg_key_id":"`+key.ID+`"}`)
+	if rw.Code != http.StatusOK {
+		t.Fatalf("seal: %d %s", rw.Code, rw.Body.String())
+	}
+
+	signed := serveAs(h.RegisterAuthed, http.MethodGet, "/api/v1/bundles/rel/1.0/manifest", "").Body.String()
+	db.bundle.SignedManifest = &signed
+
+	const restoredRepo = "99999999-9999-4999-8999-999999999999"
+
+	db.bundle.RestoreLineage = map[string][]string{testRepoID: {restoredRepo}}
+
+	for _, item := range db.items {
+		item.SourceRepoID = restoredRepo
+	}
+
+	verifyServedManifest(t, h, svc, key.ID)
+
+	db.items[0].SHA256 = strings.Repeat("c", 64)
+
+	got := serveAs(h.RegisterAuthed, http.MethodGet, "/api/v1/bundles/rel/1.0/manifest", "").Body.String()
+	if got == signed || !strings.Contains(got, strings.Repeat("c", 64)) {
+		t.Errorf("manifest of changed items = %s, want it rendered from them", got)
 	}
 }

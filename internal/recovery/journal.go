@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/openartifact/openartifact/internal/crypto"
 	"github.com/openartifact/openartifact/internal/metrics"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/pkg/logger"
@@ -376,6 +377,19 @@ func (j *Journal) processChunk(ctx context.Context, table string, marks []dirtyM
 	return j.finish(ctx, t, items)
 }
 
+// rowHash identifies the row image a sidecar was written from. With a secret
+// key it is keyed, so a sidecar written unsigned or under another key counts as
+// outdated and is rewritten, signed, when its row is next marked.
+func rowHash(row []byte) string {
+	if mac, ok := crypto.MAC([]byte("openartifact recovery row\n"), row); ok {
+		return hex.EncodeToString(mac)
+	}
+
+	sum := sha256.Sum256(row)
+
+	return hex.EncodeToString(sum[:])
+}
+
 // prepare loads the rows and tracking state of marks.
 func (j *Journal) prepare(ctx context.Context, t *Table, marks []dirtyMark) ([]*work, error) {
 	items := make([]*work, len(marks))
@@ -414,8 +428,7 @@ func (j *Journal) prepare(ctx context.Context, t *Table, marks []dirtyMark) ([]*
 
 			w.hasRow = true
 			w.row = buf.Bytes()
-			sum := sha256.Sum256(w.row)
-			w.hash = hex.EncodeToString(sum[:])
+			w.hash = rowHash(w.row)
 		}
 	}
 

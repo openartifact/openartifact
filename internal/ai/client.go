@@ -40,6 +40,12 @@ var ErrAPIKeyUndecryptable = errors.New("ai api key cannot be decrypted")
 // maxManifestBytes bounds the untrusted manifest text sent to the LLM.
 const maxManifestBytes = 64 * 1024
 
+// maxModelListBytes bounds the model list of an endpoint: aggregators list
+// hundreds of models with their pricing and descriptions.
+const maxModelListBytes = 8 << 20
+
+var errModelListTooLarge = errors.New("model list is too large")
+
 func truncateUTF8(s string, limit int) string {
 	if len(s) <= limit {
 		return s
@@ -138,7 +144,7 @@ func NewClient(cfg Config) *Client {
 	}
 
 	timeout := time.Duration(cfg.TimeoutSecs) * time.Second
-	if timeout == 0 {
+	if timeout <= 0 {
 		timeout = 30 * time.Second
 	}
 
@@ -395,13 +401,23 @@ func (c *Client) ListModels(ctx context.Context) ([]string, error) {
 
 	defer resp.Body.Close()
 
-	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	// Only a model list is read at length, not an error body.
+	limit := int64(maxModelListBytes + 1)
+	if resp.StatusCode != http.StatusOK {
+		limit = 64 * 1024
+	}
+
+	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, limit))
 	if err != nil {
 		return nil, fmt.Errorf("read response: %w", err)
 	}
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("api error %d: %s", resp.StatusCode, string(respBytes)) //nolint:err113 // dynamic error with runtime context
+	}
+
+	if len(respBytes) > maxModelListBytes {
+		return nil, fmt.Errorf("%w: more than %d bytes", errModelListTooLarge, maxModelListBytes)
 	}
 
 	type modelsResponse struct {

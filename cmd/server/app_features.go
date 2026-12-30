@@ -35,7 +35,7 @@ func (a *app) setupFederation() error {
 	a.feat.fed = fed
 
 	if fed.stop != nil {
-		a.feederStops = append(a.feederStops, fed.stop)
+		a.extraStops = append(a.extraStops, fed.stop)
 	}
 
 	return nil

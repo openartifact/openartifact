@@ -170,7 +170,6 @@
   "rl.settings.editQuota": "编辑配额",
   "rl.settings.hideQuota": "隐藏配额编辑器",
   "rl.settings.danger": "危险区域",
-  "rl.settings.deleteHint": "删除仓库会移除其中的软件包，且无法撤销。",
   "rl.settings.delete": "删除仓库",
   "rl.federation.off": "联邦已关闭：此仓库未与其他实例共享。",
   "rl.federation.setup": "设置联邦",

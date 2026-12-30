@@ -75,7 +75,7 @@ export OA_TOKEN=<TOKEN>
 
 ### Publish a module
 
-A module archive is a `.zip` or a `.tar.gz`. The server detects the type from the content, not from the file name or `Content-Type`. The module's `*.tf` or `*.tf.json` files must sit at the archive root or inside one top-level directory. The module is addressed by name, system (the provider it targets, such as `aws`) and a [semver](https://semver.org) version without a `v` prefix.
+A module archive is a `.zip` or a `.tar.gz`. The server detects the type from the content, not from the file name or `Content-Type`. The module's `*.tf` or `*.tf.json` files must sit at the archive root or inside one top-level directory. In the second case the download answer points at that directory (`…//DIR`), so `terraform init` installs its content; the directory name may use letters, digits and `. _ + @ ~ -`. The module is addressed by name, system (the provider it targets, such as `aws`) and a [semver](https://semver.org) version without a `v` prefix.
 
 ```sh
 tar -czf vpc-1.0.0.tar.gz -C ./vpc .
@@ -180,7 +180,7 @@ Paths are relative to `HOST/repos/REPO`. Responses are JSON. Errors are `{"error
 | Method and path | Purpose |
 |---|---|
 | `GET /MODULE/SYSTEM/versions` | `{"modules": [{"versions": [{"version": "1.0.0"}]}]}`; `404` without versions |
-| `GET /MODULE/SYSTEM/VERSION/download` | `204` with `X-Terraform-Get: <ticket URL>` |
+| `GET /MODULE/SYSTEM/VERSION/download` | `204` with `X-Terraform-Get: <ticket URL>`, followed by `//DIR` for a module packed in a directory |
 | `GET /MODULE/SYSTEM/download` | `302` to the download path of the newest stable version (newest version if none is stable) |
 | `GET /MODULE/SYSTEM/VERSION`, `GET /MODULE/SYSTEM` | details: `id`, `namespace`, `name`, `provider`, `version`, `published_at`, `downloads` (latest for the second form) |
 | `GET /TYPE/versions` | `{"versions": [{"version", "protocols", "platforms": [{"os", "arch"}]}]}` |
@@ -336,7 +336,7 @@ The merge works by module name and provider type, not by upstream namespace. A `
 - **Quota.** The [storage quota](../repositories/cleanup-and-quotas.md#what-counts) is reserved before the upload is stored and released on every failure. Over quota is `507`. A module version is one artifact; each provider platform is one artifact.
 - **Quarantine and license policy.** A [quarantined](../security/scanning.md#quarantine-after-upload) module or provider platform is not served: the registry call that would mint the ticket answers `403` with code `ARTIFACT_QUARANTINED`. A ticket minted before the quarantine keeps working until it expires, at most 15 minutes. Terraform uploads declare no license, so a `block` license policy does not refuse them at upload. Set a license [property](../repositories/properties.md) to bring the after-upload path into play.
 - **Caching.** The `versions` endpoints answer ETag/304. They send `Cache-Control: public, max-age=N` for anonymous reads of a public repository and `private, no-cache` otherwise. The discovery document is always `public, max-age=300`. Ticket downloads are `private, no-store`.
-- **Trash.** Each module version and each provider platform is its own item (`terraform_module`, `terraform_provider`), listed as `modules/MODULE/SYSTEM` or `providers/TYPE`, with the platform as `OS_ARCH` for providers. Restore every platform to bring a version back. See [trash](../operations/trash.md).
+- **Trash.** Each module version and each provider platform is its own item of kind `terraform_module`, listed as `modules/MODULE/SYSTEM` or `providers/TYPE`, with the platform as `OS_ARCH` for providers. Restore every platform to bring a version back. See [trash](../operations/trash.md).
 - **Cleanup.** A cleanup policy counts versions per module and per provider, with all platforms of a provider version together. See [cleanup policies](../repositories/cleanup-and-quotas.md#supported-formats).
 - **Scanning and SBOM.** Archives are listed and searched like other artifacts. Module `.tf` files are not parsed for dependencies, so no SBOM components or vulnerability findings come from them.
 - **Webhooks and metrics.** `artifact.uploaded` and `artifact.deleted` fire as for other formats. `openartifact_uploads_total{format="terraform"}` counts publish requests.

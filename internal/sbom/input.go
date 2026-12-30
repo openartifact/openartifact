@@ -7,6 +7,8 @@ package sbom
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/database"
@@ -46,9 +48,13 @@ type Input struct {
 	Name       string
 	Version    string
 	PURL       string
-	SHA256     string // "" when the artifact has no unambiguous stored blob
-	Deps       []Dep
-	Licenses   []licenseEntry
+	// EVR is the "[epoch:]version-release" of an rpm, whose Version is the bare
+	// upstream version; "" for other formats and when the artifact names no
+	// single release.
+	EVR      string
+	SHA256   string // "" when the artifact has no unambiguous stored blob
+	Deps     []Dep
+	Licenses []licenseEntry
 
 	// Scan is the latest completed (or partial) vulnerability scan, nil when
 	// the artifact was never scanned successfully.
@@ -230,8 +236,9 @@ func (g *Generator) load(ctx context.Context, repoID string, in *Input) error {
 }
 
 // loadHash resolves the sha256 of the artifact's stored blob from the package
-// listing. A name+version that maps to several distinct blobs (a deb or rpm
-// built for several architectures) has no single hash and leaves it empty.
+// listing, and the EVR of an rpm. A name+version that maps to several distinct
+// blobs (a deb or rpm built for several architectures) has no single hash and
+// leaves it empty; one that maps to several rpm releases has no EVR.
 func (g *Generator) loadHash(ctx context.Context, repoID string, in *Input) error {
 	if in.Version == "unknown" {
 		return nil
@@ -242,17 +249,23 @@ func (g *Generator) loadHash(ctx context.Context, repoID string, in *Input) erro
 		return nil
 	}
 
-	comps, _, err := searcher.SearchComponents(ctx, repoID, database.ComponentListOptions{
+	comps, total, err := searcher.SearchComponents(ctx, repoID, database.ComponentListOptions{
 		Name: in.Name, Query: in.Version, Page: 1, Limit: maxHashLookup,
 	})
 	if err != nil {
 		return fmt.Errorf("resolve artifact hash: %w", err)
 	}
 
+	rows := slices.DeleteFunc(slices.Clone(comps), func(c *models.Component) bool { return c.Version != in.Version })
+
+	if in.EVR == "" && in.Format == "rpm" && total <= len(comps) {
+		in.EVR = commonEVR(rows)
+	}
+
 	sum := ""
 
-	for _, c := range comps {
-		if c.Version != in.Version || c.SHA256 == "" {
+	for _, c := range rows {
+		if c.SHA256 == "" {
 			continue
 		}
 
@@ -268,4 +281,43 @@ func (g *Generator) loadHash(ctx context.Context, repoID string, in *Input) erro
 	}
 
 	return nil
+}
+
+// commonEVR is the EVR all the rpm rows share, "" when they differ.
+func commonEVR(rows []*models.Component) string {
+	evr := ""
+
+	for i, c := range rows {
+		v := rpmEVR(c.Version, c.Release, c.Epoch)
+		if i > 0 && v != evr {
+			return ""
+		}
+
+		evr = v
+	}
+
+	return evr
+}
+
+// rpmEVR joins the parts of an rpm version, "" without a release.
+func rpmEVR(version, release string, epoch int) string {
+	if release == "" {
+		return ""
+	}
+
+	evr := version + "-" + release
+	if epoch != 0 {
+		evr = strconv.Itoa(epoch) + ":" + evr
+	}
+
+	return evr
+}
+
+// installedVersion is the version the scanner's fixed versions compare against.
+func (in *Input) installedVersion() string {
+	if in.EVR != "" {
+		return in.EVR
+	}
+
+	return in.Version
 }

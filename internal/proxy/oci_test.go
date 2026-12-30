@@ -55,6 +55,7 @@ type fakeOCIRegistry struct {
 	realm        string   // token endpoint named by the challenge; the registry itself when empty
 	manifestCT   string   // Content-Type of manifest answers; ociManifestType when empty
 	referrersCT  string   // Content-Type of the referrers answer
+	hang         bool     // authorized requests are never answered
 }
 
 func newFakeOCIRegistry(t *testing.T) *fakeOCIRegistry {
@@ -77,6 +78,15 @@ func newFakeOCIRegistry(t *testing.T) *fakeOCIRegistry {
 
 func (g *fakeOCIRegistry) handle(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
+
+	if g.hang && r.Header.Get("Authorization") != "" {
+		g.requests = append(g.requests, r.Method+" "+r.URL.Path)
+		g.mu.Unlock()
+		<-r.Context().Done()
+
+		return
+	}
+
 	defer g.mu.Unlock()
 
 	if r.URL.Path == "/token" {

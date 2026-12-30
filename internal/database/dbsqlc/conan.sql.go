@@ -315,6 +315,7 @@ ON CONFLICT (repository_id, path) WHERE deleted_at IS NULL DO UPDATE SET
     blob_id = EXCLUDED.blob_id,
     checksums = EXCLUDED.checksums,
     updated_at = now()
+    WHERE NOT $10::boolean
 RETURNING id, created_at, updated_at
 `
 
@@ -328,6 +329,7 @@ type UpsertConanFileParams struct {
 	Attrs        json.RawMessage `db:"attrs" json:"attrs"`
 	Checksums    json.RawMessage `db:"checksums" json:"checksums"`
 	CreatedAt    *time.Time      `db:"created_at" json:"created_at"`
+	KeepExisting bool            `db:"keep_existing" json:"keep_existing"`
 }
 
 type UpsertConanFileRow struct {
@@ -343,6 +345,7 @@ type UpsertConanFileRow struct {
 // Upserts one stored file: re-uploading a file replaces its blob and digests (a
 // Conan client does this for metadata and when a failed upload is retried). The
 // path encodes every coordinate of the file, so a conflict is the same file.
+// With keep_existing a conflict changes nothing and returns no row.
 func (q *Queries) UpsertConanFile(ctx context.Context, arg UpsertConanFileParams) (UpsertConanFileRow, error) {
 	row := q.db.QueryRow(ctx, upsertConanFile,
 		arg.VersionID,
@@ -354,6 +357,7 @@ func (q *Queries) UpsertConanFile(ctx context.Context, arg UpsertConanFileParams
 		arg.Attrs,
 		arg.Checksums,
 		arg.CreatedAt,
+		arg.KeepExisting,
 	)
 	var i UpsertConanFileRow
 	err := row.Scan(&i.ID, &i.CreatedAt, &i.UpdatedAt)

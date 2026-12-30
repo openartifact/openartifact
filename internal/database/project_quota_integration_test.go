@@ -547,3 +547,122 @@ func TestMigration027_CleanupPolicyScope(t *testing.T) {
 		t.Fatalf("idx_cleanup_policies_project valid = %v, err = %v", indexValid, err)
 	}
 }
+
+// openReservation books usage of repo and its project in a transaction left
+// open, the way an upload does, and returns its commit.
+func openReservation(t *testing.T, pg *PostgresDB, repo, project string, size int64) func() {
+	t.Helper()
+
+	ctx := context.Background()
+
+	tx, err := pg.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatalf("begin reservation: %v", err)
+	}
+
+	t.Cleanup(func() { _ = tx.Rollback() })
+
+	for _, stmt := range []struct{ sql, id string }{
+		{`UPDATE project_quotas SET current_size_bytes = current_size_bytes + $2 WHERE project_id = $1`, project},
+		{`UPDATE storage_quotas SET current_size_bytes = current_size_bytes + $2 WHERE repository_id = $1`, repo},
+	} {
+		if _, err := tx.ExecContext(ctx, stmt.sql, stmt.id, size); err != nil {
+			t.Fatalf("reserve: %v", err)
+		}
+	}
+
+	return func() {
+		if err := tx.Commit(); err != nil {
+			t.Fatalf("commit reservation: %v", err)
+		}
+	}
+}
+
+// A reservation that commits while the project reconcile waits for its row is
+// kept: the reconcile corrects the drift it saw and nothing else.
+func TestReconcileProjects_KeepsConcurrentReservation(t *testing.T) {
+	pg := newQuotaTestDB(t, 8)
+	ctx := context.Background()
+	project := newCapProject(t, pg, "recon-race")
+	repo := quotaProjectRepo(t, pg, "recon-race-a", project, 0)
+
+	setProjectLimit(t, pg, project, 1<<40, 0)
+	mustReserve(t, pg, repo, 100)
+
+	if _, err := pg.GetDB().
+		ExecContext(ctx, `UPDATE project_quotas SET current_size_bytes = 70 WHERE project_id = $1`, project); err != nil {
+		t.Fatal(err)
+	}
+
+	commit := openReservation(t, pg, repo, project, 5000)
+	done := make(chan error, 1)
+
+	go func() {
+		_, err := pg.reconcileProjects(ctx, project)
+		done <- err
+	}()
+
+	finished, opErr := settleAgainstUpload(t, pg, done)
+
+	commit()
+
+	if !finished {
+		opErr = <-done
+	}
+
+	if opErr != nil {
+		t.Fatalf("reconcileProjects: %v", opErr)
+	}
+
+	if size, _ := projectCounters(t, pg, project); size != 5100 {
+		t.Errorf("project size = %d, want 5100 (the repository counter)", size)
+	}
+}
+
+// Two transfers of one repository at the same time: the second one takes the
+// usage from the project the first one moved it to.
+func TestMoveRepositoryToProject_ConcurrentMoves(t *testing.T) {
+	pg := newQuotaTestDB(t, 8)
+	ctx := context.Background()
+
+	projects := []string{
+		newCapProject(t, pg, "moves-from"), newCapProject(t, pg, "moves-a"), newCapProject(t, pg, "moves-b"),
+	}
+	repo := quotaProjectRepo(t, pg, "moves-repo", projects[0], 0)
+
+	for _, p := range projects {
+		setProjectLimit(t, pg, p, 1<<40, 0)
+	}
+
+	mustReserve(t, pg, repo, 100)
+
+	for round := range 30 {
+		var wg sync.WaitGroup
+
+		for _, target := range []string{projects[(round+1)%3], projects[(round+2)%3]} {
+			wg.Go(func() {
+				if err := pg.MoveRepositoryToProject(ctx, repo, target, 0); err != nil {
+					t.Errorf("move: %v", err)
+				}
+			})
+		}
+
+		wg.Wait()
+
+		var owner string
+		if err := pg.GetDB().QueryRowContext(ctx, `SELECT project_id FROM repositories WHERE id = $1`, repo).Scan(&owner); err != nil {
+			t.Fatal(err)
+		}
+
+		for _, p := range projects {
+			want := int64(0)
+			if p == owner {
+				want = 100
+			}
+
+			if size, _ := projectCounters(t, pg, p); size != want {
+				t.Fatalf("round %d: project counter = %d, want %d (owner: %v)", round, size, want, p == owner)
+			}
+		}
+	}
+}

@@ -152,6 +152,34 @@ func TestLicenseScan_PropertiesCannotHideTheArtifactLicense(t *testing.T) {
 	}
 }
 
+// Against an allow list only the file's own licenses count when it has some.
+func TestLicenseScan_PropertiesCannotSatisfyAnAllowList(t *testing.T) {
+	db, bs := storedWheel(t, "License-Expression: GPL-3.0-only\n")
+	db.props["license"] = "MIT"
+	db.policies = []*models.LicensePolicy{policytest.Policy("block", []string{"MIT"}, nil)}
+
+	code, out := scanArtifact(t, db, bs)
+	if code != http.StatusOK {
+		t.Fatalf("status = %d: %v", code, out)
+	}
+
+	if out["quarantined"] != true {
+		t.Errorf("a GPL file under an MIT allow list must quarantine: %v", out)
+	}
+}
+
+func TestLicenseScan_PropertiesCanAddADeniedLicense(t *testing.T) {
+	db, bs := storedWheel(t, "License-Expression: MIT\n")
+	db.props["license"] = "GPL-3.0-only"
+	db.policies = []*models.LicensePolicy{policytest.Policy("block", []string{"MIT"}, []string{"GPL-3.0-only"})}
+
+	_, out := scanArtifact(t, db, bs)
+
+	if out["quarantined"] != true {
+		t.Errorf("a denied property license must quarantine: %v", out)
+	}
+}
+
 func TestLicenseScan_BlockPolicyOnRawArtifactLicense(t *testing.T) {
 	db, bs := storedWheel(t, "License: BSD\n")
 	db.policies = []*models.LicensePolicy{policytest.Policy("block", nil, []string{"BSD"})}

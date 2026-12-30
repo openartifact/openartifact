@@ -114,6 +114,10 @@ func trashFilesExec(ctx context.Context, tx sqlTx, repoID string, ids []string, 
 		return err
 	}
 
+	if err := lockVersionsOfFilesTx(ctx, tx, ids); err != nil {
+		return err
+	}
+
 	// One transaction, one now(): the files and the version carry the same stamp,
 	// which is how a restore recognises what was trashed together.
 	rows, err := tx.QueryContext(ctx,
@@ -149,10 +153,6 @@ func trashFilesExec(ctx context.Context, tx sqlTx, repoID string, ids []string, 
 			uuidArray(versionIDs), deletedBy); err != nil {
 			return fmt.Errorf("trash version companions: %w", err)
 		}
-	}
-
-	if err := lockVersionsTx(ctx, tx, versionIDs); err != nil {
-		return err
 	}
 
 	if _, err := tx.ExecContext(ctx,
@@ -238,6 +238,12 @@ func restoreFilesExec(ctx context.Context, tx sqlTx, item *models.TrashItem) err
 		return err
 	}
 
+	// A concurrent trash of another file of the version decides whether the
+	// version still has a live file: one of the two has to wait for the other.
+	if err := lockVersionsOfFilesTx(ctx, tx, []string{item.ID}); err != nil {
+		return err
+	}
+
 	unit, err := loadUnit(ctx, tx, desc.Scope, item.RepositoryID, item.ID)
 	if err != nil {
 		return err
@@ -306,6 +312,29 @@ func restoreFilesExec(ctx context.Context, tx sqlTx, item *models.TrashItem) err
 	}
 
 	return runHooks(ctx, tx, desc.OnRestore, item.ID)
+}
+
+// lockVersionsOfFilesTx is lockForFileDelete for a caller's *sql.Tx: it locks
+// the packages and then the versions of the given files.
+func lockVersionsOfFilesTx(ctx context.Context, tx sqlTx, fileIDs []string) error {
+	ids := uuidArray(fileIDs)
+
+	if _, err := tx.ExecContext(ctx,
+		`SELECT p.id FROM packages p
+		  WHERE p.id IN (SELECT v.package_id FROM package_files f JOIN package_versions v ON v.id = f.version_id
+		                  WHERE f.id = ANY($1::uuid[]))
+		  ORDER BY p.id FOR UPDATE OF p`, ids); err != nil {
+		return fmt.Errorf("lock packages of files: %w", err)
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		`SELECT v.id FROM package_versions v
+		  WHERE v.id IN (SELECT f.version_id FROM package_files f WHERE f.id = ANY($1::uuid[]))
+		  ORDER BY v.id FOR UPDATE OF v`, ids); err != nil {
+		return fmt.Errorf("lock versions of files: %w", err)
+	}
+
+	return nil
 }
 
 // lockVersionsTx locks the packages of the given versions and then the versions
@@ -453,6 +482,10 @@ func purgeFilesExec(ctx context.Context, tx sqlTx, item *models.TrashItem, res *
 		return err
 	}
 
+	if err := lockVersionsOfFilesTx(ctx, tx, []string{item.ID}); err != nil {
+		return err
+	}
+
 	unit, err := deleteUnit(ctx, tx, desc, item.RepositoryID, item.ID)
 	if err != nil {
 		return err
@@ -492,6 +525,10 @@ func (p *TrashStore) HardDeleteFiles(ctx context.Context, repoID string, ids []s
 
 	desc, err := repoFormatDescriptor(ctx, tx, repoID)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := lockVersionsOfFilesTx(ctx, tx, ids); err != nil {
 		return nil, err
 	}
 

@@ -6,6 +6,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -115,6 +116,9 @@ type RepositoriesStore interface {
 }
 
 type RepositoriesHandler struct {
+	// trashDefaultDays is the server default trash retention; nil when unknown.
+	trashDefaultDays *int
+
 	db        RepositoriesStore
 	log       *logger.Logger
 	evaluator *auth.Evaluator
@@ -141,6 +145,9 @@ type RepositoriesHandler struct {
 	// customProxies is the allowlist of the forward proxies a repository may
 	// name (workers.proxyUpstreamCustomProxies).
 	customProxies *netutil.ProxyAllowlist
+
+	// proxy applies the protocol's rules to downloads from proxy repositories.
+	proxy ProxyServer
 }
 
 func NewRepositoriesHandler(db RepositoriesStore, log *logger.Logger, evaluator *auth.Evaluator) *RepositoriesHandler {
@@ -184,6 +191,15 @@ func (h *RepositoriesHandler) WithBlobStore(store storage.BlobStore) *Repositori
 // WithFederation lets repositories be created federated (federation.enabled).
 func (h *RepositoriesHandler) WithFederation(store *federation.Store) *RepositoriesHandler {
 	h.fed = store
+
+	return h
+}
+
+// WithTrashDefaultDays sets the server's default trash retention
+// (trash.retentionDays), reported for repositories without their own.
+func (h *RepositoriesHandler) WithTrashDefaultDays(days int) *RepositoriesHandler {
+	days = int(database.ClampTrashRetentionDays(days))
+	h.trashDefaultDays = &days
 
 	return h
 }
@@ -356,6 +372,7 @@ func (h *RepositoriesHandler) repositoryResponse(
 ) responses.RepositoryResponse {
 	resp := RepositoryToResponse(repo)
 	resp.Project = h.projectName(ctx, repo.ProjectID, projectNames)
+	resp.TrashRetentionEffectiveDays = cmp.Or(repo.TrashRetentionDays, h.trashDefaultDays)
 
 	return resp
 }
@@ -2233,8 +2250,7 @@ func (h *RepositoriesHandler) handleDownloadPackage(w http.ResponseWriter, r *ht
 		return
 	}
 
-	// The UI scans and quarantines packages by their row id.
-	if quarantine.Enforce(w, r, h.db, repo.ID, quarantine.PathKeys(blob.ID, blob.Filename, r.URL.Path)...) {
+	if h.downloadRefused(w, r, repo, blob) {
 		return
 	}
 

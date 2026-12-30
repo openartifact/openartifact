@@ -254,6 +254,31 @@ func (q *Queries) InsertVersion(ctx context.Context, arg InsertVersionParams) (s
 	return id, err
 }
 
+const lockPackage = `-- name: LockPackage :exec
+SELECT id FROM packages WHERE id = $1 FOR UPDATE
+`
+
+func (q *Queries) LockPackage(ctx context.Context, id string) error {
+	_, err := q.db.Exec(ctx, lockPackage, id)
+	return err
+}
+
+const lockPackagesOfFiles = `-- name: LockPackagesOfFiles :exec
+SELECT p.id FROM packages p
+WHERE p.id IN (SELECT v.package_id FROM package_files f JOIN package_versions v ON v.id = f.version_id
+               WHERE f.id = ANY($1::uuid[]))
+ORDER BY p.id
+FOR UPDATE OF p
+`
+
+// The same locks for a writer that starts from file ids: taken before the file
+// rows are changed, so it cannot deadlock with an upload, which locks the
+// package first too.
+func (q *Queries) LockPackagesOfFiles(ctx context.Context, fileIds []string) error {
+	_, err := q.db.Exec(ctx, lockPackagesOfFiles, fileIds)
+	return err
+}
+
 const lockPackagesOfVersions = `-- name: LockPackagesOfVersions :exec
 SELECT p.id FROM packages p
 WHERE p.id IN (SELECT v.package_id FROM package_versions v WHERE v.id = ANY($1::uuid[]))
@@ -280,6 +305,18 @@ FOR UPDATE OF v
 
 func (q *Queries) LockVersions(ctx context.Context, ids []string) error {
 	_, err := q.db.Exec(ctx, lockVersions, ids)
+	return err
+}
+
+const lockVersionsOfFiles = `-- name: LockVersionsOfFiles :exec
+SELECT v.id FROM package_versions v
+WHERE v.id IN (SELECT f.version_id FROM package_files f WHERE f.id = ANY($1::uuid[]))
+ORDER BY v.id
+FOR UPDATE OF v
+`
+
+func (q *Queries) LockVersionsOfFiles(ctx context.Context, fileIds []string) error {
+	_, err := q.db.Exec(ctx, lockVersionsOfFiles, fileIds)
 	return err
 }
 

@@ -42,6 +42,8 @@ export interface ListQueryOptions<S extends Schema, Row, Meta = undefined> {
   /** `page`: page + limit (page number in the URL). `cursor`: "load more" chunks, nothing but filters in the URL. */
   paging?: 'page' | 'cursor'
   limit?: number
+  /** URL parameter of the page number (default `page`); a second list on the same page needs its own. */
+  pageParam?: string
   /** Filter keys typed as text: the input updates at once, the URL (and the fetch) follow after `debounceMs`. */
   debounce?: (keyof S & string)[]
   debounceMs?: number
@@ -78,7 +80,6 @@ export interface ListQuery<S extends Schema, Row, Meta = undefined> {
   reload(): Promise<void>
 }
 
-const PAGE = 'page'
 const SORT = 'sort'
 const DIR = 'dir'
 
@@ -89,6 +90,7 @@ const DIR = 'dir'
  */
 export function useListQuery<S extends Schema, Row, Meta = undefined>(opts: ListQueryOptions<S, Row, Meta>): ListQuery<S, Row, Meta> {
   const paging = opts.paging ?? 'page'
+  const PAGE = opts.pageParam ?? 'page'
   const limit = opts.limit ?? 25
   const debounceMs = opts.debounceMs ?? 250
   const debounced = new Set<string>(opts.debounce ?? [])
@@ -197,8 +199,18 @@ export function useListQuery<S extends Schema, Row, Meta = undefined>(opts: List
     void url.set(patch as Partial<Values<S>>)
   }
 
+  /** Leaves a page behind the last one (its rows were deleted, or an old link); true when the new page is being loaded. */
+  async function leavePagePastEnd(res: ListResponse<Row, Meta>): Promise<boolean> {
+    if (paging !== 'page' || res.rows.length > 0 || page.value <= 1 || !res.total) return false
+    const last = Math.max(1, Math.ceil(res.total / limit))
+    if (last >= page.value) return false
+    await url.set({ [PAGE]: last } as unknown as Partial<Values<S>>)
+    return page.value === last
+  }
+
   async function run(append: boolean): Promise<void> {
     const mine = ++generation
+    let moved = false
     loading.value = true
     error.value = ''
     try {
@@ -211,6 +223,9 @@ export function useListQuery<S extends Schema, Row, Meta = undefined>(opts: List
         dir: dir.value,
       })
       if (mine !== generation) return
+      // The page change starts the next request, which also ends the loading state.
+      moved = await leavePagePastEnd(res)
+      if (moved || mine !== generation) return
       rows.value = append ? [...rows.value, ...res.rows] : res.rows
       meta.value = res.meta
       total.value = res.total ?? rows.value.length
@@ -224,7 +239,7 @@ export function useListQuery<S extends Schema, Row, Meta = undefined>(opts: List
       }
       error.value = err instanceof Error ? err.message : String(err)
     } finally {
-      if (mine === generation) loading.value = false
+      if (mine === generation && !moved) loading.value = false
     }
   }
 

@@ -71,8 +71,8 @@ func (v *validatedMembers) setFailing(name string, failing bool) {
 
 func (v *validatedMembers) backend(denied ...string) Backend {
 	return Backend{
-		Authorize: func(_ *http.Request, m *models.Repository, _ string) bool {
-			return !slices.Contains(denied, m.Name)
+		Authorize: func(_ *http.Request, m *models.Repository, _ string) (bool, error) {
+			return !slices.Contains(denied, m.Name), nil
 		},
 		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, _ string) {
 			v.mu.Lock()
