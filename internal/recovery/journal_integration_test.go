@@ -115,6 +115,103 @@ func TestJournalSkipsUnchangedImage(t *testing.T) {
 	}
 }
 
+// Marking a row looks its queue entry up through the primary key. A scan of the
+// queue per mark made a transaction that changes many rows, such as the delete
+// of a big repository, quadratic: its own marks fill the queue.
+func TestMarkDoesNotScanTheQueue(t *testing.T) {
+	db := newTestDB(t)
+	ctx := context.Background()
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	// These statistics are those of the connection and need no flush; it may
+	// still hold some of the migrations, hence the difference.
+	scans := func() int {
+		t.Helper()
+
+		var n int
+		if err := tx.QueryRowContext(ctx,
+			`SELECT seq_scan FROM pg_stat_xact_user_tables WHERE relname = 'recovery_dirty'`).Scan(&n); err != nil {
+			t.Fatalf("read statistics: %v", err)
+		}
+
+		return n
+	}
+
+	const rows = 200
+
+	before := scans()
+
+	if _, err := tx.ExecContext(ctx, `INSERT INTO blobs (sha256, size_bytes, blob_key)
+		SELECT lpad(to_hex(g), 64, '0'), 1, lpad(to_hex(g), 64, '0') FROM generate_series(1, $1::int) g`, rows); err != nil {
+		t.Fatalf("insert blobs: %v", err)
+	}
+
+	scanned := scans() - before
+
+	var marks int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM recovery_dirty WHERE table_name = 'blobs'`).Scan(&marks); err != nil {
+		t.Fatalf("count marks: %v", err)
+	}
+
+	if marks != rows {
+		t.Fatalf("marks = %d, want %d", marks, rows)
+	}
+
+	if scanned != 0 {
+		t.Errorf("%d marks scanned the queue %d times", marks, scanned)
+	}
+}
+
+// Only the first mark of a row per transaction writes; one of a later
+// transaction moves the entry to the end of the queue again.
+func TestMarkWritesOncePerTransaction(t *testing.T) {
+	db, store := newFSStoreDB(t)
+	s := seedRaw(t, db, store, "raw1", "a.txt", []byte("hello"))
+	ctx := context.Background()
+
+	const seqOf = `SELECT seq FROM recovery_dirty WHERE table_name = 'blobs' AND row_key = $1`
+
+	seeded := mustCount(t, db, seqOf, s.blobID)
+
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	touch := func() int {
+		t.Helper()
+
+		if _, err := tx.ExecContext(ctx, `UPDATE blobs SET last_accessed_at = clock_timestamp() WHERE id = $1`, s.blobID); err != nil {
+			t.Fatalf("update blob: %v", err)
+		}
+
+		var seq int
+		if err := tx.QueryRowContext(ctx, seqOf, s.blobID).Scan(&seq); err != nil {
+			t.Fatalf("read seq: %v", err)
+		}
+
+		return seq
+	}
+
+	first, second := touch(), touch()
+
+	if first <= seeded {
+		t.Errorf("seq after a later transaction = %d, want more than %d", first, seeded)
+	}
+
+	if second != first {
+		t.Errorf("a second mark in one transaction moved seq from %d to %d", first, second)
+	}
+}
+
 func newFSStoreDB(t *testing.T) (*sql.DB, storage.BlobStore) {
 	t.Helper()
 
