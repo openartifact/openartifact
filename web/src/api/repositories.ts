@@ -81,8 +81,8 @@ export function listRepositories(params: RepositoryListParams = {}): Promise<Lis
   return request<ListRepositoriesResult>(`/api/v1/repositories${query}`)
 }
 
-/** Walks the paginated list endpoint (page size is clamped server-side); `filter` narrows by type and format. */
-export async function listAllRepositories(filter: Pick<RepositoryListParams, 'type' | 'format'> = {}): Promise<RepositoryListItem[]> {
+/** Walks the paginated list endpoint (page size is clamped server-side); `filter` narrows by type and format and can specify sorting. */
+export async function listAllRepositories(filter: Pick<RepositoryListParams, 'type' | 'format' | 'sort'> = {}): Promise<RepositoryListItem[]> {
   const all: RepositoryListItem[] = []
   const limit = 100
   for (let page = 1; page <= 50; page++) {

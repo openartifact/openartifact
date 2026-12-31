@@ -12,12 +12,18 @@ const json = (body: unknown): Response => new Response(JSON.stringify(body), { s
 
 const pkg = (name: string, version: string, repository: string) => ({ repository, format: 'npm', name, version, created_at: '2026-01-01T00:00:00Z' })
 
-async function mountPage(recent: unknown[]) {
+async function mountPage(recent: unknown[], repositories: string[] = []) {
   setActivePinia(createPinia())
   spyOn(globalThis, 'fetch').mockImplementation((async (input: unknown) => {
     const url = String(input)
     if (url.includes('/packages/recent')) return json({ packages: recent })
-    if (url.includes('/repositories')) return json({ repositories: [], total: 0 })
+    if (url.includes('/repositories')) {
+      const qs = new URL(url, 'http://x').searchParams
+      const page = Number(qs.get('page') ?? 1)
+      const limit = Number(qs.get('limit') ?? 100)
+      const names = qs.get('sort') === 'name' ? [...repositories].sort() : repositories
+      return json({ repositories: names.slice((page - 1) * limit, page * limit).map((name) => ({ name })), total: repositories.length })
+    }
     return json({})
   }) as never)
   const router = createRouter({ history: createMemoryHistory(), routes: [{ path: '/:rest(.*)*', component: PackagesPage }] })
@@ -34,6 +40,14 @@ describe('PackagesPage start screen', () => {
     const examples = w.findAll('[data-testid="search-example"]')
     expect(examples.map((e) => e.find('code').text())).toEqual(['ui-kit', 'left-pad'])
     expect(w.text()).not.toContain('Nothing here yet')
+    w.unmount()
+  })
+
+  it('offers repositories from later pages in name order', async () => {
+    const names = Array.from({ length: 101 }, (_, i) => `repo-${String(i + 1).padStart(3, '0')}`)
+    const w = await mountPage([], [...names].reverse())
+    const options = w.findAll<HTMLOptionElement>('select[aria-label="Repository"] option')
+    expect(options.map((o) => o.element.value)).toEqual(['', ...names])
     w.unmount()
   })
 
