@@ -185,6 +185,9 @@ curl -sS -X POST -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: applicatio
 
 `artifact_id` 是 manifest 摘要,也是[隔离](#隔离)阻止的东西。不使用 `package_name` 和 `package_version`。没有已接收 SBOM 的镜像返回 `422 no_sbom`。扫描会像扫描单个软件包那样,逐个查询 SBOM 里的每个软件包,并把发现项连同受影响的 `package`(`name@version`)一起存储。它像其他扫描一样结束:结果被存储,Webhook 事件触发(`scan.completed`、`vulnerability.found`),扫描钩子运行。
 
+镜像和安全收件箱中的发现项表格会显示受影响的软件包；存在已保存的 HTTP(S) 公告引用时，ID 可打开该公告。表格支持搜索、严重程度筛选和分页。没有修复版本时保持未知。新的 OSV 查询以及新导入的镜像记录在公告没有摘要时使用长度受限的详情摘录。此变更不会重写已有扫描记录或已导入的镜像记录；已有的公告引用仍可用于打开公告。
+
+
 SBOM 的每个 Package URL 类型都会映射到一个生态系统:
 
 | Package URL 类型 | 扫描为 | 说明 |

@@ -168,18 +168,19 @@ describe('security api', () => {
   it('normalises the exploitation signals of a scan\'s vulnerabilities', () => {
     const scan = {
       vulnerabilities: [
-        { id: 'CVE-1', summary: 's', severity: 'HIGH', cvss: 8, fixed_in: '1.2', cve: 'CVE-1', kev: true, kev_date_added: '2024-01-02', kev_due_date: '2024-01-23', kev_ransomware: true, epss: 0.97, epss_percentile: 0.999, epss_date: '2026-10-27', priority: 'kev' },
+        { id: 'CVE-1', package: 'curl@1.2', references: ['https://example.test/advisory'], summary: 's', severity: 'HIGH', cvss: 8, fixed_in: '1.2', cve: 'CVE-1', kev: true, kev_date_added: '2024-01-02', kev_due_date: '2024-01-23', kev_ransomware: true, epss: 0.97, epss_percentile: 0.999, epss_date: '2026-10-27', priority: 'kev' },
         { id: 'GHSA-x', severity: 'CRITICAL' },
       ],
     }
     const [kev, plain] = vulnFindings(scan as never)
     expect(kev).toMatchObject({
+      package: 'curl@1.2', references: ['https://example.test/advisory'],
       cve: 'CVE-1', kev: true, kev_date_added: '2024-01-02', kev_due_date: '2024-01-23', kev_ransomware: true,
       epss: 0.97, epss_percentile: 0.999, epss_date: '2026-10-27', priority: 'kev',
     })
     // A server without exploitation data sends none of it: the priority falls back to the severity.
     expect(plain).toMatchObject({
-      id: 'GHSA-x', cve: '', kev: false, kev_date_added: '', kev_due_date: '', kev_ransomware: false,
+      id: 'GHSA-x', package: '', references: [], cve: '', kev: false, kev_date_added: '', kev_due_date: '', kev_ransomware: false,
       epss: null, epss_percentile: null, epss_date: null, priority: 'critical',
     })
   })

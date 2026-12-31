@@ -24,6 +24,7 @@ type record struct {
 	Aliases   []string        `json:"aliases"`
 	Upstream  []string        `json:"upstream"`
 	Summary   string          `json:"summary"`
+	Details   string          `json:"details"`
 	Severity  json.RawMessage `json:"severity"`
 	Affected  []struct {
 		Package struct {
@@ -59,6 +60,36 @@ func Aliases(id string, aliases, upstream []string) []string {
 	return slices.Concat(aliases, upstream)
 }
 
+// AdvisorySummary uses the publisher's summary when present. For records such as
+// distro CVE entries that carry only details, keep a bounded, whitespace-normalized
+// excerpt rather than discarding the advisory description. Existing stored scans
+// can still be read via their references; no missing detail is invented.
+func AdvisorySummary(summary, details string) string {
+	if summary = strings.TrimSpace(summary); summary != "" {
+		return summary
+	}
+
+	const maxRunes = 512
+	text := make([]rune, 0, maxRunes)
+	for word := range strings.FieldsSeq(details) {
+		if len(text) > 0 {
+			if len(text) == maxRunes {
+				return strings.TrimSpace(string(text[:maxRunes-1])) + "…"
+			}
+			text = append(text, ' ')
+		}
+
+		for _, r := range word {
+			if len(text) == maxRunes {
+				return strings.TrimSpace(string(text[:maxRunes-1])) + "…"
+			}
+			text = append(text, r)
+		}
+	}
+
+	return string(text)
+}
+
 // ParseRecord decodes one OSV record. Only the affected packages of the wanted
 // ecosystems are kept, with their names normalized for matching. wanted maps
 // an OSV ecosystem name to true; "Alpine" keeps every "Alpine:v<release>".
@@ -79,7 +110,7 @@ func ParseRecord(raw []byte, wanted map[string]bool) (*models.OSVAdvisory, error
 		Modified:   rec.Modified.Truncate(time.Microsecond),
 		Published:  rec.Published,
 		Withdrawn:  rec.Withdrawn,
-		Summary:    rec.Summary,
+		Summary:    AdvisorySummary(rec.Summary, rec.Details),
 		Severity:   rec.Severity,
 		DBSeverity: rec.DatabaseSpecific.Severity,
 		CWEIDs:     rec.DatabaseSpecific.CWEIDs,

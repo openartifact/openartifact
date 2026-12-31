@@ -6,7 +6,9 @@ package osv
 
 import (
 	"errors"
+	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 const sampleRecord = `{
@@ -113,5 +115,36 @@ func TestParseBaseURL(t *testing.T) {
 		if _, err := ParseBaseURL(bad); !errors.Is(err, ErrInvalidBaseURL) {
 			t.Errorf("ParseBaseURL(%q) err = %v, want ErrInvalidBaseURL", bad, err)
 		}
+	}
+}
+
+func TestAdvisorySummary(t *testing.T) {
+	t.Parallel()
+
+	for _, tc := range []struct{ summary, details, want string }{
+		{"Existing title", "longer text", "Existing title"},
+		{"   ", "\n affected package  description\tcontinued ", "affected package description continued"},
+		{"", "   ", ""},
+		{"", strings.Repeat("한", 512), strings.Repeat("한", 512)},
+		{"", strings.Repeat("한", 513), strings.Repeat("한", 511) + "…"},
+	} {
+		got := AdvisorySummary(tc.summary, tc.details)
+		if got != tc.want || !utf8.ValidString(got) {
+			t.Fatalf("unexpected summary length %d, want %d", utf8.RuneCountInString(got), utf8.RuneCountInString(tc.want))
+		}
+	}
+}
+
+func TestParseRecordUsesDetailsWhenSummaryMissing(t *testing.T) {
+	t.Parallel()
+
+	raw := `{
+  "id":"DEBIAN-CVE-test","summary":"",
+  "details":"Description of an affected package. More details.",
+  "references":[{"url":"https://example.test/advisory"}]
+}`
+	adv, err := ParseRecord([]byte(raw), nil)
+	if err != nil || adv.Summary != "Description of an affected package. More details." || len(adv.Refs) != 1 {
+		t.Fatalf("fallback summary/reference lost: %+v, %v", adv, err)
 	}
 }

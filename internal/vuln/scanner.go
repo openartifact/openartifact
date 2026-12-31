@@ -189,6 +189,7 @@ type osvVulnerability struct {
 	// Upstream names the vulnerabilities a distribution record was made from.
 	Upstream []string `json:"upstream"`
 	Summary  string   `json:"summary"`
+	Details  string   `json:"details"`
 	Severity []struct {
 		Type  string `json:"type"`
 		Score string `json:"score"`
@@ -216,7 +217,7 @@ func convertNormalizedOSV(osvVuln osvVulnerability, osvEcosystem, nameNorm, vers
 	vuln := models.Vulnerability{
 		ID:          osvVuln.ID,
 		Aliases:     cleanAliases(osvVuln.ID, aliases),
-		Summary:     osvVuln.Summary,
+		Summary:     osv.AdvisorySummary(osvVuln.Summary, osvVuln.Details),
 		PublishedAt: osvVuln.Published,
 		References:  extractReferencesFromOSV(osvVuln.References),
 		CWEs:        osvVuln.DatabaseSpecific.CWEIDs,
