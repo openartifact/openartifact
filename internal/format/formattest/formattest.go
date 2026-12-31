@@ -427,7 +427,9 @@ type formatStore interface {
 	ReserveStorageUsage(ctx context.Context, repoID string, sizeBytes int64, artifactCount int) (bool, error)
 	RubyGemsSpecsStamp(ctx context.Context, repoID string) (string, error)
 	SearchCargoCrateSummaries(ctx context.Context, repoID string, query string, limit int) ([]*models.CargoCrateSummary, int, error)
-	SearchNuGetPackages(ctx context.Context, repoID string, query string, skip int, take int) ([]*models.NuGetPackage, int, error)
+	SearchNuGetPackages(
+		ctx context.Context, repoID string, query string, skip int, take int, includePrerelease bool,
+	) ([]*models.NuGetPackage, int, error)
 	SearchRubyGems(ctx context.Context, repoID string, query string) ([]*models.RubyGem, error)
 	SetConanPackageDigests(ctx context.Context, id string, md5 string, sha1 string) error
 	SetNuGetDependencyGroups(ctx context.Context, repoID string, packageID string, version string, groups []byte) error

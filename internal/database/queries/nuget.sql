@@ -54,15 +54,20 @@ WHERE p.repository_id = sqlc.arg(repository_id) AND p.name_key = sqlc.arg(name_k
 -- name: SearchNuGetPackagesCount :one
 -- Counts matching packages (not versions). The query is lower-cased and
 -- LIKE-escaped by the caller; name_key is the lower-cased package id.
+-- Prerelease versions contain '-' after normalisation. Unless
+-- include_prerelease is true they are left out, so a package that has only
+-- prereleases is not counted.
 SELECT COUNT(DISTINCT p.id) FROM packages p
 JOIN package_versions v ON v.package_id = p.id AND v.deleted_at IS NULL
 WHERE p.repository_id = sqlc.arg(repository_id)
   AND (p.name_key LIKE sqlc.arg(pattern) OR lower(v.metadata ->> 'title') LIKE sqlc.arg(pattern)
-       OR lower(v.metadata ->> 'description') LIKE sqlc.arg(pattern));
+       OR lower(v.metadata ->> 'description') LIKE sqlc.arg(pattern))
+  AND (sqlc.arg(include_prerelease)::bool OR position('-' IN v.version) = 0);
 
 -- name: SearchNuGetPackages :many
 -- OFFSET/LIMIT page over matching packages, not versions: every live version of
 -- each package on the page is returned so callers can group them per package.
+-- Unless include_prerelease is true, only stable versions take part.
 WITH matched AS (
     SELECT p.id, p.name_key
     FROM packages p
@@ -70,6 +75,7 @@ WITH matched AS (
     WHERE p.repository_id = sqlc.arg(repository_id)
       AND (p.name_key LIKE sqlc.arg(pattern) OR lower(v.metadata ->> 'title') LIKE sqlc.arg(pattern)
            OR lower(v.metadata ->> 'description') LIKE sqlc.arg(pattern))
+      AND (sqlc.arg(include_prerelease)::bool OR position('-' IN v.version) = 0)
     GROUP BY p.id
     ORDER BY p.name_key
     OFFSET sqlc.arg(page_offset) LIMIT sqlc.arg(page_limit)
@@ -81,6 +87,7 @@ JOIN packages p ON p.id = m.id
 JOIN package_versions v ON v.package_id = p.id AND v.deleted_at IS NULL
 JOIN package_files f ON f.version_id = v.id AND f.deleted_at IS NULL
 JOIN blobs b ON b.id = f.blob_id
+WHERE sqlc.arg(include_prerelease)::bool OR position('-' IN v.version) = 0
 ORDER BY m.name_key, v.created_at, v.id;
 
 -- name: SetNuGetDependencyGroups :exec

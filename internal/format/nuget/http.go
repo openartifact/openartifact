@@ -74,7 +74,9 @@ type HTTPStore interface {
 	ListNuGetPackageVersions(ctx context.Context, repoID string, packageID string) ([]*models.NuGetPackage, error)
 	NuGetVersionsStamp(ctx context.Context, repoID string, packageID string) (string, error)
 	ReserveStorageUsage(ctx context.Context, repoID string, sizeBytes int64, artifactCount int) (bool, error)
-	SearchNuGetPackages(ctx context.Context, repoID string, query string, skip int, take int) ([]*models.NuGetPackage, int, error)
+	SearchNuGetPackages(
+		ctx context.Context, repoID string, query string, skip int, take int, includePrerelease bool,
+	) ([]*models.NuGetPackage, int, error)
 	SetNuGetDependencyGroups(ctx context.Context, repoID string, packageID string, version string, groups []byte) error
 	UpsertRawArtifact(ctx context.Context, artifact *models.RawArtifact) error
 }
@@ -611,10 +613,15 @@ func sortedVersions(pkgs []*models.NuGetPackage) []*models.NuGetPackage {
 	return out
 }
 
-// latestVersion returns the highest stable version, or the highest prerelease
-// when there is no stable one.
-func latestVersion(pkgs []*models.NuGetPackage) *models.NuGetPackage {
+// latestVersion returns the highest version the search should show. With
+// includePrerelease that is the highest version of all; otherwise it is the
+// highest stable version, or the highest prerelease when there is no stable one.
+func latestVersion(pkgs []*models.NuGetPackage, includePrerelease bool) *models.NuGetPackage {
 	sorted := sortedVersions(pkgs)
+
+	if includePrerelease {
+		return sorted[len(sorted)-1]
+	}
 
 	for _, p := range slices.Backward(sorted) {
 		if v, err := pkgnuget.ParseVersion(p.Version); err == nil && !v.IsPrerelease() {
@@ -1002,8 +1009,8 @@ func groupByPackage(pkgs []*models.NuGetPackage) [][]*models.NuGetPackage {
 
 // searchEntry is the search result of one package: the latest version's
 // metadata plus every version.
-func searchEntry(baseURL string, versions []*models.NuGetPackage) map[string]any {
-	latest := latestVersion(versions)
+func searchEntry(baseURL string, versions []*models.NuGetPackage, includePrerelease bool) map[string]any {
+	latest := latestVersion(versions, includePrerelease)
 	indexURL := registrationIndexURL(baseURL, latest.PackageID)
 
 	var downloads int
@@ -1048,9 +1055,10 @@ func (h *HTTPHandler) handleSearch(w http.ResponseWriter, r *http.Request) {
 	query := q.Get("q")
 	skip := parseIntMin(q.Get("skip"), 0, 0)
 	take := parseIntClamp(q.Get("take"), 20, 1, 100)
+	prerelease := strings.EqualFold(q.Get("prerelease"), "true")
 
 	// One row per version of every package on the page; totalHits counts packages.
-	packages, total, err := h.DB.SearchNuGetPackages(r.Context(), repoID, query, skip, take)
+	packages, total, err := h.DB.SearchNuGetPackages(r.Context(), repoID, query, skip, take, prerelease)
 	if err != nil {
 		h.Log.Errorw("failed to search nuget packages", "query", query, "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)
@@ -1063,7 +1071,7 @@ func (h *HTTPHandler) handleSearch(w http.ResponseWriter, r *http.Request) {
 	data := make([]map[string]any, len(groups))
 
 	for i, versions := range groups {
-		data[i] = searchEntry(baseURL, versions)
+		data[i] = searchEntry(baseURL, versions, prerelease)
 	}
 
 	httpx.WriteJSON(w, http.StatusOK, map[string]any{
@@ -1089,8 +1097,9 @@ func (h *HTTPHandler) handleAutocomplete(w http.ResponseWriter, r *http.Request)
 	query := q.Get("q")
 	skip := parseIntMin(q.Get("skip"), 0, 0)
 	take := parseIntClamp(q.Get("take"), 20, 1, 100)
+	prerelease := strings.EqualFold(q.Get("prerelease"), "true")
 
-	packages, total, err := h.DB.SearchNuGetPackages(r.Context(), repoID, query, skip, take)
+	packages, total, err := h.DB.SearchNuGetPackages(r.Context(), repoID, query, skip, take, prerelease)
 	if err != nil {
 		h.Log.Errorw("failed to search nuget packages", "query", query, "error", err)
 		http.Error(w, "internal error", http.StatusInternalServerError)

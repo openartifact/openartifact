@@ -310,18 +310,18 @@ func TestNuGetStoreRoundTrip(t *testing.T) { //nolint:gocyclo,cyclop // one roun
 
 	// Search: by id, by title, by description, paged over packages.
 	for _, q := range []string{"dem", "TITLE", "LIBRARY"} {
-		res, total, err := pg.SearchNuGetPackages(ctx, repo, q, 0, 10)
+		res, total, err := pg.SearchNuGetPackages(ctx, repo, q, 0, 10, true)
 		if err != nil || total != 2 || len(res) != 3 {
 			t.Fatalf("Search(%q) = %d versions, total %d, %v; want 3 versions of 2 packages", q, len(res), total, err)
 		}
 	}
 
-	res, total, err := pg.SearchNuGetPackages(ctx, repo, "dem", 0, 1)
+	res, total, err := pg.SearchNuGetPackages(ctx, repo, "dem", 0, 1, true)
 	if err != nil || total != 2 || len(res) != 2 || res[0].PackageID != "demo" {
 		t.Fatalf("Search page 1 = %v, total %d, %v; want the 2 versions of demo", res, total, err)
 	}
 
-	res, _, err = pg.SearchNuGetPackages(ctx, repo, "dem", 1, 1)
+	res, _, err = pg.SearchNuGetPackages(ctx, repo, "dem", 1, 1, true)
 	if err != nil || len(res) != 1 || res[0].PackageID != "other" {
 		t.Fatalf("Search page 2 = %v, %v; want other", res, err)
 	}

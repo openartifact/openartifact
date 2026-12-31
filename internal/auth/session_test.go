@@ -342,7 +342,7 @@ func (m *sessionMockDB) ListNuGetPackages(_ context.Context, _ string) ([]*model
 func (m *sessionMockDB) ListNuGetPackageVersions(_ context.Context, _, _ string) ([]*models.NuGetPackage, error) {
 	return nil, nil
 }
-func (m *sessionMockDB) SearchNuGetPackages(_ context.Context, _, _ string, _, _ int) ([]*models.NuGetPackage, int, error) {
+func (m *sessionMockDB) SearchNuGetPackages(_ context.Context, _, _ string, _, _ int, _ bool) ([]*models.NuGetPackage, int, error) {
 	return nil, 0, nil
 }
 

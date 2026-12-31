@@ -187,22 +187,28 @@ func (p *NuGetStore) NuGetVersionsStamp(ctx context.Context, repoID, packageID s
 // SearchNuGetPackages pages over matching packages: skip/take count packages,
 // the total is the number of matching packages, and every live version of each
 // package on the page is returned (grouped by package id, oldest first).
-func (p *NuGetStore) SearchNuGetPackages(ctx context.Context, repoID, query string, skip, take int) ([]*models.NuGetPackage, int, error) {
+// When includePrerelease is false, prerelease versions are left out and a
+// package that has only prereleases is not a match.
+func (p *NuGetStore) SearchNuGetPackages(
+	ctx context.Context, repoID, query string, skip, take int, includePrerelease bool,
+) ([]*models.NuGetPackage, int, error) {
 	pattern := "%" + escapeLike(strings.ToLower(query)) + "%"
 
 	total, err := p.q.SearchNuGetPackagesCount(ctx, dbsqlc.SearchNuGetPackagesCountParams{
-		RepositoryID: repoID,
-		Pattern:      pattern,
+		RepositoryID:      repoID,
+		Pattern:           pattern,
+		IncludePrerelease: includePrerelease,
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to count nuget packages: %w", err)
 	}
 
 	rows, err := p.q.SearchNuGetPackages(ctx, dbsqlc.SearchNuGetPackagesParams{
-		RepositoryID: repoID,
-		Pattern:      pattern,
-		PageOffset:   toInt32(skip),
-		PageLimit:    toInt32(take),
+		RepositoryID:      repoID,
+		Pattern:           pattern,
+		PageOffset:        toInt32(skip),
+		PageLimit:         toInt32(take),
+		IncludePrerelease: includePrerelease,
 	})
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to search nuget packages: %w", err)
