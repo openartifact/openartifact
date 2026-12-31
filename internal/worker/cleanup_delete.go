@@ -97,7 +97,6 @@ func (w *CleanupWorker) DeletePackage(
 		if w.hardDelete(ctx, repo.ID, t, rows, run) == 0 {
 			return nil, ErrPackageNotFound
 		}
-
 	}
 
 	w.refreshFormatMetadata(ctx, repo, run)

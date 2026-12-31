@@ -600,6 +600,8 @@ func (p *TrashStore) hardDeleteFiles(ctx context.Context, repoID string, ids []s
 	return out, nil
 }
 
+var errReleaseLedgerMismatch = errors.New("cleanup release ledger mismatch")
+
 // releaseDeletedFilesQuota removes only the release-ledger rows inserted by
 // this transaction's direct file deletes. Other pending uploads/deletes
 // (including identical sizes) must never be consumed by a cleanup run.
@@ -622,8 +624,8 @@ func releaseDeletedFilesQuota(ctx context.Context, tx sqlTx, repoID string, out 
 	}
 
 	if sizeBytes != expectedBytes || artifacts != expectedArtifacts {
-		return fmt.Errorf("cleanup release ledger mismatch: got %d/%d, want %d/%d",
-			sizeBytes, artifacts, expectedBytes, expectedArtifacts) //nolint:err113 // dynamic totals
+		return fmt.Errorf("%w: got %d/%d, want %d/%d",
+			errReleaseLedgerMismatch, sizeBytes, artifacts, expectedBytes, expectedArtifacts)
 	}
 
 	if sizeBytes == 0 && artifacts == 0 {
