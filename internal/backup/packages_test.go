@@ -19,6 +19,7 @@ import (
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/storage"
+	"github.com/openartifact/openartifact/internal/repotype"
 )
 
 // TestMain registers the storage descriptors the unit tests need for the
@@ -75,6 +76,63 @@ func TestRunBackup_FailsForFormatWithoutDescriptor(t *testing.T) {
 
 	if src.jobs[job.ID].Status != "failed" {
 		t.Fatalf("job status = %q, want failed", src.jobs[job.ID].Status)
+	}
+}
+
+// TestBackupRestore_FormatsWithoutHostedRepositories: a format that is proxy
+// only keeps no package rows and has no storage descriptor. Its repositories
+// must neither fail the backup nor be missing after a restore.
+func TestBackupRestore_FormatsWithoutHostedRepositories(t *testing.T) {
+	var formats []string
+
+	for _, name := range repotype.Names() {
+		if spec, _ := repotype.Lookup(name); spec.NoHosted {
+			formats = append(formats, spec.Name)
+		}
+	}
+
+	if len(formats) == 0 {
+		t.Fatal("no format without hosted repositories is registered")
+	}
+
+	for _, format := range formats {
+		t.Run(format, func(t *testing.T) {
+			ctx := context.Background()
+			src := newFakeDB("src")
+
+			for _, repo := range []*models.Repository{
+				{Name: "proxied", Format: format, RepoType: "proxy"},
+				{Name: "files", Format: "raw", RepoType: "hosted"},
+			} {
+				if err := src.CreateRepository(ctx, repo); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			engine, _ := newTestEngine(t, src)
+			job := &models.BackupJob{ID: "job1", Status: "pending", Type: "full"}
+			_ = src.CreateBackupJob(ctx, job)
+
+			if err := engine.RunBackup(ctx, job.ID, "full"); err != nil {
+				t.Fatalf("RunBackup: %v", err)
+			}
+
+			dst := newFakeDB("dst")
+			dstEngine, _ := newTestEngine(t, dst)
+
+			if err := dstEngine.RunRestore(ctx, src.jobs[job.ID].StoragePath); err != nil {
+				t.Fatalf("RunRestore: %v", err)
+			}
+
+			got := map[string]string{}
+			for _, repo := range dst.repos {
+				got[repo.Name] = repo.Format + " " + repo.RepoType
+			}
+
+			if len(got) != 2 || got["proxied"] != format+" proxy" || got["files"] != "raw hosted" {
+				t.Fatalf("restored repositories = %v", got)
+			}
+		})
 	}
 }
 
