@@ -557,7 +557,7 @@ func (p *UserStore) GetUserByEmail(ctx context.Context, email string) (*models.U
 	}
 
 	if len(users) == 0 {
-		return nil, nil
+		return nil, nil //nolint:nilnil // Preserve the existing user lookup contract: nil means no matching account.
 	}
 
 	if len(users) != 1 || users[0].Email == nil || *users[0].Email != email {
