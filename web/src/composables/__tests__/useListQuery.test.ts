@@ -145,6 +145,15 @@ describe('useListQuery (page paging)', () => {
     await wait(250)
     expect(router.currentRoute.value.fullPath).toBe('/current?page=4')
     expect(calls).toHaveLength(2)
+
+    // An action of the old view that ends now, such as a delete, does nothing here.
+    void old.reload()
+    old.setPage(2)
+    old.setFilter('q', 'late')
+    old.clear()
+    await wait(250)
+    expect(router.currentRoute.value.fullPath).toBe('/current?page=4')
+    expect(calls).toHaveLength(2)
     wrapper.unmount()
   })
 
