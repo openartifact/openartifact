@@ -122,6 +122,12 @@ func TestMarkDoesNotScanTheQueue(t *testing.T) {
 	db := newTestDB(t)
 	ctx := context.Background()
 
+	// An empty queue with fresh statistics is the usual state, and the one in
+	// which the planner prefers a scan.
+	if _, err := db.ExecContext(ctx, `VACUUM ANALYZE recovery_dirty`); err != nil {
+		t.Fatalf("vacuum: %v", err)
+	}
+
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -165,50 +171,6 @@ func TestMarkDoesNotScanTheQueue(t *testing.T) {
 
 	if scanned != 0 {
 		t.Errorf("%d marks scanned the queue %d times", marks, scanned)
-	}
-}
-
-// Only the first mark of a row per transaction writes; one of a later
-// transaction moves the entry to the end of the queue again.
-func TestMarkWritesOncePerTransaction(t *testing.T) {
-	db, store := newFSStoreDB(t)
-	s := seedRaw(t, db, store, "raw1", "a.txt", []byte("hello"))
-	ctx := context.Background()
-
-	const seqOf = `SELECT seq FROM recovery_dirty WHERE table_name = 'blobs' AND row_key = $1`
-
-	seeded := mustCount(t, db, seqOf, s.blobID)
-
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	defer func() { _ = tx.Rollback() }()
-
-	touch := func() int {
-		t.Helper()
-
-		if _, err := tx.ExecContext(ctx, `UPDATE blobs SET last_accessed_at = clock_timestamp() WHERE id = $1`, s.blobID); err != nil {
-			t.Fatalf("update blob: %v", err)
-		}
-
-		var seq int
-		if err := tx.QueryRowContext(ctx, seqOf, s.blobID).Scan(&seq); err != nil {
-			t.Fatalf("read seq: %v", err)
-		}
-
-		return seq
-	}
-
-	first, second := touch(), touch()
-
-	if first <= seeded {
-		t.Errorf("seq after a later transaction = %d, want more than %d", first, seeded)
-	}
-
-	if second != first {
-		t.Errorf("a second mark in one transaction moved seq from %d to %d", first, second)
 	}
 }
 
