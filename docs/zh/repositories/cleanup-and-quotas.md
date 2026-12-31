@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 9c531c90c72a9cefde2038672f77da144e4689ef6f2e8b2fe56e221c08291203 -->
+<!-- English source sha256: f3496f4f3355f948068ecc4530d6a25d97ec82241a479c0cadac4d6f71d0e093 -->
 
 # 清理策略与存储配额
 

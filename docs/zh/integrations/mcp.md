@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 8a150917de42daf1e61023e0ea88b660d748a18cec86be95436222f6f91a1b4f -->
+<!-- English source sha256: 35e647e756b941c5a85a54da5b33b5abbf51c6d56cbb91bdd7bf0a3dc01deb10 -->
 
 # MCP 服务器
 
@@ -110,7 +110,7 @@ WWW-Authenticate: Bearer realm="openartifact", resource_metadata="<BASE_URL>/.we
 | `get_vulnerabilities`、`get_licenses`、`get_sbom` | 仓库上的 `security_read`,或全局 `manage`(管理员)加 `read`,与 REST 的扫描、许可证和 SBOM 端点一致 |
 | `get_repository_activity` | 仓库上的 `read`;类别 `cleanup`、`settings`、`curation` 和 `federation` 还需要仓库管理员(全局管理员,或其项目的维护者) |
 
-令牌的 `scopes` 处处都起收窄作用。你读不到的仓库表现得就像不存在:工具在两种情况下都返回 `not found or access denied`(对没有上表所列权限的调用者,`get_vulnerabilities`、`get_licenses` 和 `get_sbom` 返回 `admin access required`),`list_repositories` 和 `search_artifacts` 在分页前按 `read` 过滤。拒绝是工具错误(`isError: true`),不是 HTTP 403。内部错误返回通用的 `internal error`,并在服务端记录日志。结果从不包含上游凭据或其他密钥。`deploy` 类型的令牌从不被授予 `manage` 或 `security_read`,所以 `get_vulnerabilities`、`get_licenses` 和 `get_sbom` 对它们不可用([认证](../security/authentication.md#api-令牌))。
+令牌的 `scopes` 处处都起收窄作用。你读不到的仓库表现得就像不存在:工具在两种情况下都返回 `not found or access denied`(对既没有 `security_read` 也没有全局 `manage` 的调用者,`get_vulnerabilities`、`get_licenses` 和 `get_sbom` 返回 `admin access required`;对仓库没有 `read` 的管理员令牌得到 `not found or access denied`),`list_repositories` 和 `search_artifacts` 在分页前按 `read` 过滤。拒绝是工具错误(`isError: true`),不是 HTTP 403。内部错误返回通用的 `internal error`,并在服务端记录日志。结果从不包含上游凭据或其他密钥。`deploy` 类型的令牌从不被授予 `manage` 或 `security_read`,所以 `get_vulnerabilities`、`get_licenses` 和 `get_sbom` 对它们不可用([认证](../security/authentication.md#api-令牌))。
 
 ### 只读令牌
 
