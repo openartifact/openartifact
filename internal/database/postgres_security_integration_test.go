@@ -1048,9 +1048,22 @@ func TestSecurityFindings_HideTrashedRepository(t *testing.T) {
 		t.Fatal("finding of pypi-main is not listed before trash")
 	}
 
-	before := summaryHighCount(t, f, "npm-main")
-	if before == 0 {
-		t.Fatal("npm-main summary high is 0 before trash")
+	// The npm scan contains a critical and a high vulnerability. The summary
+	// counts each finding once, at its highest severity.
+	summaryCritical := func() int {
+		t.Helper()
+
+		s, err := f.pg.SecurityFindingsSummary(context.Background(), models.FindingFilter{Scope: models.FindingScope{All: true}, Repo: "npm-main"})
+		if err != nil {
+			t.Fatalf("summary: %v", err)
+		}
+
+		return s.ByType[models.FindingVuln].Critical
+	}
+
+	before := summaryCritical()
+	if before != 1 {
+		t.Fatalf("npm-main summary critical before trash = %d, want 1", before)
 	}
 
 	mustExec(t, f.db, `UPDATE repositories SET deleted_at = now() WHERE id = $1`, f.repoA)
@@ -1066,13 +1079,17 @@ func TestSecurityFindings_HideTrashedRepository(t *testing.T) {
 		t.Fatal("finding of a live repository disappeared when another repository was trashed")
 	}
 
-	if h := summaryHighCount(t, f, "npm-main"); h != 0 {
-		t.Fatalf("npm-main summary high after trash = %d, want 0", h)
+	if critical := summaryCritical(); critical != 0 {
+		t.Fatalf("npm-main summary critical after trash = %d, want 0", critical)
 	}
 
 	all, err := f.pg.SecurityFindingsSummary(context.Background(), models.FindingFilter{Scope: models.FindingScope{All: true}})
 	if err != nil {
 		t.Fatalf("summary: %v", err)
+	}
+
+	if all.ByType[models.FindingVuln].Critical != 0 {
+		t.Fatalf("inbox vuln critical after trash = %d, want 0", all.ByType[models.FindingVuln].Critical)
 	}
 
 	if all.ByType[models.FindingVuln].High != 1 {
@@ -1088,8 +1105,8 @@ func TestSecurityFindings_HideTrashedRepository(t *testing.T) {
 		}
 	}
 
-	if h := summaryHighCount(t, f, "npm-main"); h != before {
-		t.Fatalf("npm-main summary high after restore = %d, want %d", h, before)
+	if critical := summaryCritical(); critical != before {
+		t.Fatalf("npm-main summary critical after restore = %d, want %d", critical, before)
 	}
 
 	if n := mustScan[int](t, f.db, `SELECT count(*) FROM vuln_results WHERE id = $1`, f.ids["lodash"]); n != 1 {
