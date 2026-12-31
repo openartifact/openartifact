@@ -64,7 +64,7 @@ Paths are relative to `HOST/repos/raw/REPO`.
 | `PUT /<path>` | upload, `201` with JSON |
 | `GET /<path>` | the file, with `Content-Type`, `Content-Length`, `ETag`, `Last-Modified` and `X-Checksum-Sha256`; `Range` and conditional requests are honoured |
 | `HEAD /<path>` | the same headers only |
-| `GET /` or `GET /<prefix>/` | JSON list of files under the prefix: `path`, `size`, `content_type`, `sha256`, `created_at`, `updated_at` |
+| `GET /` or `GET /<prefix>/` | JSON list of files under the prefix: `path`, `size`, `content_type`, `sha256`, `created_at`, `updated_at`. An empty listing is `[]`. |
 | `DELETE /<path>` | delete; the file goes to the [trash](../operations/trash.md), and `GET` is `404` afterwards |
 
 A repository with retention 0 skips the trash on delete.
@@ -87,7 +87,7 @@ Neither applies to a raw proxy. The API accepts `curation_mode` and `min_age_hou
 
 ## Group
 
-A raw group returns the first member, hosted or proxy in member order, that has the path. Versions are not merged, and `merge_proxy_versions` changes nothing for raw. See [hosted members win a package name](../repositories/hosted-proxy-group.md#hosted-members-win-a-package-name) for the setting on other formats.
+A raw group returns the first member, hosted or proxy in member order, that has the path. A listing is answered by the first member that has files under that prefix; a member with none is passed over. Versions are not merged, and `merge_proxy_versions` changes nothing for raw. See [hosted members win a package name](../repositories/hosted-proxy-group.md#hosted-members-win-a-package-name) for the setting on other formats.
 
 Group URLs are the same as hosted ones: `HOST/repos/raw/GROUP/<path>`.
 

@@ -18,9 +18,9 @@ import (
 // the hook always had.
 //
 // Intentionally without a value: docker (its requests go through ServeOCI, which
-// has its own hosted-wins reference) and raw (merges nothing, no versions to
-// hide). Both are plain first-hit groups. ivy and sbt only differ in the
-// hosted-wins reference.
+// has its own hosted-wins reference). ivy and sbt only differ in the
+// hosted-wins reference. raw lists from the first member that has files under
+// the prefix; other raw paths stay first-hit.
 type Hooks struct {
 	// MethodNotAllowed answers a request that is neither GET nor HEAD (the
 	// Allow header is already set), for the formats whose clients expect an

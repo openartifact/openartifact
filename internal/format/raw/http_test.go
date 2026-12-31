@@ -207,6 +207,22 @@ func TestListDirectoryMatchesWholeSegment(t *testing.T) {
 	}
 }
 
+func TestListEmptyDirectoryIsEmptyArray(t *testing.T) {
+	db := &listDB{DB: formattest.NewDB("raw")}
+	h := NewHTTPHandler(formattest.NewLogger(t), db, formattest.NewBlobStore(), "http://localhost")
+
+	for _, path := range []string{"/repos/myrepo/", "/repos/myrepo/nothing/"} {
+		w := formattest.Do(h.RegisterRepoRoutes, formattest.Request(http.MethodGet, path, nil))
+		if w.Code != http.StatusOK {
+			t.Errorf("%s status = %d, want 200", path, w.Code)
+		}
+
+		if got := strings.TrimSpace(w.Body.String()); got != "[]" {
+			t.Errorf("%s body = %q, want []", path, got)
+		}
+	}
+}
+
 func TestHeadQuarantine(t *testing.T) {
 	h, db, _, _ := newTestHandler(t)
 	db.art = &models.RawArtifact{Path: "a/b.txt", BlobKey: "abc", SHA256: "abc", SizeBytes: 3, ContentType: "text/plain"}

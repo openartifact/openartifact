@@ -315,8 +315,8 @@ func (h *HTTPHandler) handleList(w http.ResponseWriter, r *http.Request, repoID,
 		artifacts = []*models.RawArtifact{}
 	}
 
-	// Build response
-	var items []map[string]any
+	// Build response. A nil slice encodes as JSON null; an empty listing is [].
+	items := make([]map[string]any, 0, len(artifacts))
 	for _, a := range artifacts {
 		items = append(items, map[string]any{
 			"path":         a.Path,
