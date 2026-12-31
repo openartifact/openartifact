@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: f7430f4154721561f9eaea4821a7250e38c02eb85e259e74387f8773c9821a9d -->
+<!-- English source sha256: 13e8f3b8e0a2a4ba1a55ca03ca65c1c8776497d3407544cf325575fa16521c72 -->
 
 # CI 集成
 
@@ -125,7 +125,7 @@ curl -sS -H "Authorization: Bearer $OA_TOKEN" \
 你需要 `oa` 0.10.0 或更高版本。从 [GitHub releases](https://github.com/openartifact/openartifact/releases) 下载 runner 对应的压缩包,并用 `SHA256SUMS` 校验它:
 
 ```sh
-V=0.33.0 OS=linux ARCH=amd64
+V=0.34.0 OS=linux ARCH=amd64
 base=https://github.com/openartifact/openartifact/releases/download/v$V
 curl -fsSLO "$base/oa_${V}_${OS}_${ARCH}.tar.gz"
 curl -fsSL  "$base/SHA256SUMS" | grep "oa_${V}_${OS}_${ARCH}.tar.gz" | sha256sum -c -
