@@ -210,6 +210,8 @@ Response fields: `id`, `repository_id`, `max_size_bytes`, `max_artifact_count`, 
 
 Quotas have two levels. Every repository keeps its own limit (above), and a [project](../security/projects.md) can set a **ceiling** over the sum of all repositories it owns: `max_size_bytes` and `max_artifact_count`, `0` meaning unlimited (the default), plus a `warn_threshold_percent` (default 80).
 
+When opening a repository or project quota editor, the web UI preserves the exact byte limit in the size field; it may choose a smaller unit or a fractional value instead of rounding the existing limit.
+
 - **Upload:** an upload must fit the repository's limit **and** the project's. The server reserves the artifact against both counters; if either would be exceeded the upload is refused with `507 Insufficient Storage` (`quota_exceeded`) and nothing is stored. Releases (delete, purge, cleanup, failed upload) give the usage back to both.
 - **Ordering of limits:** only a global admin sets the project ceiling. A repository limit must be less than or equal to the project limit: `PUT /api/v1/repositories/{repo}/quota` with a larger value is `400 validation_failed` (`max_size_bytes must not exceed the project limit (...)`). `0` is always accepted; the project ceiling then bounds the repository.
 - **Counters:** project counters are maintained **only while a project limit is set**. Setting a limit initialises them from the repositories' current usage in the same transaction; clearing it (all limits `0`) zeroes them. Without a limit the usage endpoint still reports the sums of the repositories' own counters.

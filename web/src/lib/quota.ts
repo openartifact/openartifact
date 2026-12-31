@@ -36,11 +36,18 @@ export function formatBytesOrDash(bytes: number | null | undefined): string {
   return bytes ? formatBytes(bytes) : '—'
 }
 
-/** Splits a byte limit into the largest unit that keeps the value >= 1; 0 (unlimited) gives an empty value. */
+/** Prefills editable size fields without changing the byte limit when they are saved. */
 export function splitBytes(bytes: number): { value: number; unit: SizeUnit } {
   if (!(bytes > 0)) return { value: 0, unit: 'GB' }
-  const unit = [...SIZE_UNITS].reverse().find((u) => bytes >= u.bytes) ?? SIZE_UNITS[0]
-  return { value: parseFloat((bytes / unit.bytes).toFixed(2)), unit: unit.label }
+  const units = [...SIZE_UNITS].reverse().filter((u) => bytes >= u.bytes)
+  // Prefer a short value in the largest unit that round-trips exactly.
+  for (const unit of units) {
+    const value = Number((bytes / unit.bytes).toFixed(2))
+    if (toBytes(value, unit.label) === bytes) return { value, unit: unit.label }
+  }
+  // The units are powers of two: keep the exact quotient if a short value would lose bytes.
+  const unit = units[0] ?? SIZE_UNITS[0]
+  return { value: bytes / unit.bytes, unit: unit.label }
 }
 
 /** Inverse of {@link splitBytes}; an empty or non-positive value means unlimited (0). */

@@ -144,8 +144,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
                 id="quota-max-size"
                 v-model.number="formSize"
                 type="number"
-                min="1"
-                step="1"
+                min="0"
+                step="any"
                 :placeholder="t('quota.placeholder')"
                 class="flex-1 min-w-32 h-9 px-3 rounded-lg border border-border-strong bg-bg text-foreground text-sm font-mono placeholder:text-muted focus:ring-2 focus:ring-primary transition-colors"
               />
@@ -195,8 +195,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             id="quota-max-size"
             v-model.number="formSize"
             type="number"
-            min="1"
-            step="1"
+            min="0"
+            step="any"
             :placeholder="t('quota.placeholder')"
             class="flex-1 min-w-32 h-9 px-3 rounded-lg border border-border-strong bg-bg text-foreground text-sm font-mono placeholder:text-muted focus:ring-2 focus:ring-primary transition-colors"
           />

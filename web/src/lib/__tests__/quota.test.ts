@@ -32,9 +32,21 @@ describe('quota helpers', () => {
     expect(toBytes(2, 'TB')).toBe(2 * 1024 ** 4)
   })
 
+  it('round-trips byte limits without losing precision', () => {
+    const MB = 1024 ** 2
+    const GB = 1024 ** 3
+    const TB = 1024 ** 4
+    expect(splitBytes(1537 * MB)).toEqual({ value: 1537, unit: 'MB' })
+    for (const bytes of [1, MB + 123, 1537 * MB, 10 * GB + 123, TB + 1, Number.MAX_SAFE_INTEGER]) {
+      const split = splitBytes(bytes)
+      expect(toBytes(split.value, split.unit)).toBe(bytes)
+    }
+  })
+
   it('treats an empty or non-positive size as unlimited', () => {
     expect(toBytes(0, 'GB')).toBe(0)
     expect(toBytes(undefined, 'GB')).toBe(0)
+    expect(toBytes(null, 'GB')).toBe(0)
     expect(toBytes(-3, 'MB')).toBe(0)
   })
 
