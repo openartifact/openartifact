@@ -345,6 +345,8 @@
   "nixKey.dialog.privateKey": "秘密鍵（任意）",
   "nixKey.dialog.privateKeyHint": "nix-store --generate-binary-cache-key で作成した秘密鍵（name:base64）を貼り付けます。空欄の場合は新しい鍵を生成します。",
   "trash.kind.nix_path": "Nix パス",
+  "trash.kind.swift_release": "Swift リリース",
+  "trash.kind.xbps_package": "XBPS パッケージ",
   "curation.title": "キュレーション",
   "curation.subtitle": "このプロキシが提供してよいアップストリームのパッケージとバージョンを決めます。非表示のバージョンはパッケージのメタデータから除外され、ダウンロードも拒否されます。",
   "curation.add": "ルールを追加",

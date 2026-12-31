@@ -345,6 +345,8 @@
   "nixKey.dialog.privateKey": "私钥（可选）",
   "nixKey.dialog.privateKeyHint": "粘贴由 nix-store --generate-binary-cache-key 生成的密钥（name:base64）。留空则生成新密钥。",
   "trash.kind.nix_path": "Nix 路径",
+  "trash.kind.swift_release": "Swift 发行版",
+  "trash.kind.xbps_package": "XBPS 包",
   "curation.title": "管控",
   "curation.subtitle": "决定此代理可以提供哪些上游软件包和版本。隐藏的版本不会出现在软件包元数据中，下载时会被拒绝。",
   "curation.add": "添加规则",

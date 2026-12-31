@@ -351,6 +351,8 @@
   "nixKey.dialog.privateKey": "Clé secrète (facultatif)",
   "nixKey.dialog.privateKeyHint": "Collez une clé secrète créée avec nix-store --generate-binary-cache-key (name:base64). Laissez vide pour en générer une nouvelle.",
   "trash.kind.nix_path": "Chemin Nix",
+  "trash.kind.swift_release": "Version Swift",
+  "trash.kind.xbps_package": "Paquet XBPS",
   "curation.title": "Curation",
   "curation.subtitle": "Décidez quels paquets et versions amont ce proxy peut servir. Les versions masquées sont exclues des métadonnées du paquet et refusées au téléchargement.",
   "curation.add": "Ajouter une règle",

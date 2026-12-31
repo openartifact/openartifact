@@ -99,6 +99,39 @@ describe('TrashList', () => {
     expect(nonEmpty.text()).not.toContain('Empty trash')
   })
 
+  for (const scoped of [false, true]) {
+    it(`labels and filters Swift and XBPS trash (repository scope: ${scoped})`, async () => {
+      const rows = [
+        { ...item('swift', 'swift_release'), format: 'swift' },
+        { ...item('xbps', 'xbps_package'), format: 'xbps' },
+        { ...item('future', 'future_kind'), format: 'npm' },
+      ]
+      const w = await mountList(scoped ? { repo: 'web' } : {}, true, (url) => {
+        const kind = new URL(url, 'http://localhost').searchParams.get('kind')
+        const items = kind ? rows.filter((r) => r.kind === kind) : rows
+        return json({ items, total: items.length, page: 1, limit: 25 })
+      })
+      expect(w.find('tbody').text()).toContain('Swift release')
+      expect(w.find('tbody').text()).toContain('XBPS package')
+      expect(w.find('tbody').text()).toContain('future_kind')
+      const select = w.find('select[aria-label="Type"]')
+      expect(select.find('option[value="swift_release"]').text()).toBe('Swift release')
+      expect(select.find('option[value="xbps_package"]').text()).toBe('XBPS package')
+      expect(select.find('option[value="repository"]').exists()).toBe(!scoped)
+      const values = select.findAll<HTMLOptionElement>('option').map((o) => o.element.value)
+      expect(values).toHaveLength(scoped ? 29 : 30)
+      expect(new Set(values).size).toBe(values.length)
+      for (const kind of ['swift_release', 'xbps_package']) {
+        await select.setValue(kind)
+        await flushPromises()
+        expect(String(spy.mock.calls.at(-1)![0])).toContain('kind=' + kind)
+        expect(w.findAll('tbody tr')).toHaveLength(1)
+        expect(w.find('tbody').text()).toContain(kind === 'swift_release' ? 'Swift release' : 'XBPS package')
+      }
+      w.unmount()
+    })
+  }
+
   it('says so when the caller may not view the trash', async () => {
     const w = await mountList({ repo: 'web' }, false, () => json({ error: 'forbidden' }, 403))
     expect(w.find('[role=alert]').text()).toContain('permission')

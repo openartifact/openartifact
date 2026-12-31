@@ -351,6 +351,8 @@
   "nixKey.dialog.privateKey": "Geheimer Schlüssel (optional)",
   "nixKey.dialog.privateKeyHint": "Fügen Sie einen mit nix-store --generate-binary-cache-key erzeugten geheimen Schlüssel ein (name:base64). Leer lassen, um einen neuen zu erzeugen.",
   "trash.kind.nix_path": "Nix-Pfad",
+  "trash.kind.swift_release": "Swift-Release",
+  "trash.kind.xbps_package": "XBPS-Paket",
   "curation.title": "Kuratierung",
   "curation.subtitle": "Legen Sie fest, welche Upstream-Pakete und -Versionen dieser Proxy ausliefern darf. Ausgeblendete Versionen fehlen in den Paketmetadaten und werden beim Download abgelehnt.",
   "curation.add": "Regel hinzufügen",

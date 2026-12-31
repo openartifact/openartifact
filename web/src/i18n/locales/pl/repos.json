@@ -363,6 +363,8 @@
   "nixKey.dialog.privateKey": "Klucz tajny (opcjonalnie)",
   "nixKey.dialog.privateKeyHint": "Wklej klucz tajny utworzony przez nix-store --generate-binary-cache-key (nazwa:base64). Pozostaw puste, aby wygenerować nowy klucz.",
   "trash.kind.nix_path": "Ścieżka Nix",
+  "trash.kind.swift_release": "Wydanie Swift",
+  "trash.kind.xbps_package": "Pakiet XBPS",
   "curation.title": "Kuracja",
   "curation.subtitle": "Zdecyduj, które pakiety i wersje upstreamu to proxy może serwować. Ukryte wersje są pomijane w metadanych pakietu i odrzucane przy pobieraniu.",
   "curation.add": "Dodaj regułę",
