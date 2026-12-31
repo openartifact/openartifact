@@ -261,6 +261,11 @@ func (j *groupJob) keepDebOwners(ctx context.Context, q ownerQuerier, oldSHA map
 	return nil
 }
 
+var (
+	errRetainedDebOwnerMissing  = errors.New("has no matching owner")
+	errRetainedDebOwnerConflict = errors.New("conflicts with rebuilt owner")
+)
+
 func (j *groupJob) keepDebIndexOwners(ctx context.Context, path, sum string, current map[string]groupOwner) error {
 	rc, err := j.w.blobStore.Get(ctx, sum)
 	if err != nil {
@@ -278,13 +283,13 @@ func (j *groupJob) keepDebIndexOwners(ctx context.Context, path, sum string, cur
 		old, ok := current[j.scope+file]
 		if !strings.HasPrefix(file, "pool/") || !pathseg.Path(file) || !ok ||
 			(old.sha256 != "" && st.SHA256 != "" && old.sha256 != st.SHA256) {
-			return fmt.Errorf("group worker: retained index %s has no matching owner for %s", path, file) //nolint:err113 // dynamic context
+			return fmt.Errorf("group worker: retained index %s %w for %s", path, errRetainedDebOwnerMissing, file)
 		}
 
 		if next, ok := j.owners[file]; ok &&
 			((old.sha256 != "" && next.sha256 != "" && old.sha256 != next.sha256) ||
 				(old.member != next.member && (old.sha256 == "" || next.sha256 == ""))) {
-			return fmt.Errorf("group worker: retained index %s conflicts with rebuilt owner of %s", path, file) //nolint:err113 // dynamic context
+			return fmt.Errorf("group worker: retained index %s %w of %s", path, errRetainedDebOwnerConflict, file)
 		}
 
 		j.owners[file] = old
