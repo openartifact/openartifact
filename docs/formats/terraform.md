@@ -309,7 +309,7 @@ A blocked repository answers `403`. A quarantined package answers `403` with cod
 
 ### Minimum age and curation
 
-Neither applies to a terraform proxy. The API accepts `curation_mode` and `min_age_hours`, but they have no effect. The protocol's version lists, package documents and module download answers carry no publish time, and curation rules are not evaluated. See [minimum age](../repositories/hosted-proxy-group.md#minimum-age) and [package curation](../repositories/hosted-proxy-group.md#package-curation) for the formats that support them.
+Neither applies to a terraform proxy. The API refuses a `curation_mode` other than `off`. It accepts `min_age_hours`, but it has no effect. The protocol's version lists, package documents and module download answers carry no publish time, and curation rules are not evaluated. See [minimum age](../repositories/hosted-proxy-group.md#minimum-age) and [package curation](../repositories/hosted-proxy-group.md#package-curation) for the formats that support them.
 
 ## Group repositories
 

@@ -804,3 +804,56 @@ func TestPurgeExpiredTrashRepositoryRechecksExpiry(t *testing.T) {
 		t.Fatal("expired repository survived the purge")
 	}
 }
+
+// Restoring a repository locks a trashed version before its files, like every
+// other writer, so it only waits for an item operation in progress.
+func TestRestoreRepositoryLocksVersionsBeforeFiles(t *testing.T) {
+	registerFixtures(t)
+
+	pg := newQuotaTestDB(t, 8)
+	pg.SetTrashRetentionDays(7)
+
+	ctx := context.Background()
+	s := newQuotaSeeder(t, pg, "trash-order", "maven")
+	s.maven(s.blob(10))
+
+	id := mavenArtifactID(t, s, "g/a1/1.0/a-1.0.jar")
+	s.exec(`UPDATE package_versions SET deleted_at = now() WHERE repository_id = $1`, s.repo)
+	s.exec(`UPDATE package_files SET deleted_at = now() WHERE repository_id = $1`, s.repo)
+
+	if soft, err := pg.TrashRepository(ctx, s.repo, "bob"); err != nil || !soft {
+		t.Fatalf("TrashRepository = %v, %v", soft, err)
+	}
+
+	tx, err := pg.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	if err := lockVersionsOfFilesTx(ctx, tx, []string{id}); err != nil {
+		t.Fatal(err)
+	}
+
+	restored := make(chan error, 1)
+
+	go func() {
+		_, err := pg.RestoreTrash(ctx, models.TrashKindRepository, s.repo)
+		restored <- err
+	}()
+
+	waitForLockWaiters(t, pg, 1)
+
+	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM package_files WHERE id = $1 FOR UPDATE NOWAIT`, id); err != nil {
+		t.Fatalf("lock the file while the restore waits: %v", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := <-restored; err != nil {
+		t.Fatal(err)
+	}
+}

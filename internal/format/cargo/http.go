@@ -293,6 +293,7 @@ func (h *HTTPHandler) handleDownload(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("ETag", `"`+crate.Checksum+`"`)
+	w.Header().Set("Content-Length", strconv.FormatInt(crate.SizeBytes, 10))
 	w.WriteHeader(http.StatusOK)
 
 	if _, err := iocopy.Copy(w, rc); err != nil {

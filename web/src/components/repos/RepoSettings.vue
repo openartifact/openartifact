@@ -100,6 +100,7 @@ import {
 } from '../../api/repositories'
 import { showsFederation } from '../../lib/federation'
 import { INPUT_CLASS } from '../../lib/formClasses'
+import { NO_CURATION_FORMATS } from '../../lib/formats.generated'
 import { keepEdits } from '../../lib/formMerge'
 import { formatBytes } from '../../lib/quota'
 import { buildUpdateBody, formValid, repoFormFrom, type RepoForm } from '../../lib/repoForm'
@@ -115,7 +116,7 @@ const toasts = useToastStore()
 const router = useRouter()
 
 // Curation rules decide what a proxy may serve: only the repository's maintainers and global admins manage them.
-const curates = computed(() => props.repo.repo_type === 'proxy' && (session.isAdmin || props.repo.permissions?.admin === true))
+const curates = computed(() => props.repo.repo_type === 'proxy' && !NO_CURATION_FORMATS.some((f) => f === props.repo.format) && (session.isAdmin || props.repo.permissions?.admin === true))
 
 // The attestation trust is read and written by the repository's admins (and global admins), docker repositories only.
 const trusts = computed(() => props.repo.format === 'docker' && (session.isAdmin || props.repo.permissions?.admin === true))

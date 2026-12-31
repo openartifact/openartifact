@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	pkgdeb "github.com/M0Rf30/pkgformat/deb"
@@ -288,6 +289,7 @@ func (h *HTTPHandler) handlePoolFile(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/vnd.debian.binary-package")
 	w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+	w.Header().Set("Content-Length", strconv.FormatInt(comp.PackageSize, 10))
 
 	if _, err := iocopy.Copy(w, reader); err != nil {
 		h.log.Errorw("failed to write pool file response", "filename", filename, "error", err)

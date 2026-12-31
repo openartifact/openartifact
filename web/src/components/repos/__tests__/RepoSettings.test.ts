@@ -155,6 +155,8 @@ describe('RepoSettings: curation', () => {
     expect(shown(await mountSettings(proxy(), { admin: true }))).toBe(true)
     expect(shown(await mountSettings(repo(), { admin: true }))).toBe(false)
     expect(shown(await mountSettings(repo({ repo_type: 'group' }), { admin: true }))).toBe(false)
+    // Curation does not cover the requests of these clients.
+    expect(shown(await mountSettings(proxy({ format: 'terraform' }), { admin: true }))).toBe(false)
   })
 
   it('is offered to the maintainers of the repository and hidden from everyone else', async () => {

@@ -47,21 +47,7 @@ func TestConcurrentReconcileCorrectsUsageOnce(t *testing.T) {
 		})
 	}
 
-	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		var waiting int
-		if err := pg.GetDB().QueryRowContext(ctx, `SELECT count(*) FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-
-		if waiting == 2 {
-			break
-		}
-
-		if time.Now().After(deadline) {
-			t.Fatalf("%d reconciles waiting, want 2", waiting)
-		}
-	}
+	waitForLockWaiters(t, pg, 2)
 
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
@@ -69,6 +55,77 @@ func TestConcurrentReconcileCorrectsUsageOnce(t *testing.T) {
 
 	wg.Wait()
 	requireUsage(t, pg, s.repo, 10, 1)
+}
+
+// The same for the counter of a project.
+func TestConcurrentReconcileCorrectsProjectUsageOnce(t *testing.T) {
+	pg := newQuotaTestDB(t, 10)
+	ctx := context.Background()
+	project := newCapProject(t, pg, "recount-twice")
+	repo := quotaProjectRepo(t, pg, "recount-twice-a", project, 0)
+
+	setProjectLimit(t, pg, project, 1000, 0)
+	mustReserve(t, pg, repo, 100)
+
+	if _, err := pg.GetDB().ExecContext(ctx,
+		`UPDATE project_quotas SET current_size_bytes = 900 WHERE project_id = $1`, project); err != nil {
+		t.Fatal(err)
+	}
+
+	// Holding the project row keeps both recounts in flight together.
+	tx, err := pg.GetDB().BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	if _, err := tx.ExecContext(ctx, `SELECT 1 FROM project_quotas WHERE project_id = $1 FOR UPDATE`, project); err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+
+	for range 2 {
+		wg.Go(func() {
+			if _, err := pg.reconcileProjects(ctx, project); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+
+	waitForLockWaiters(t, pg, 2)
+
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+
+	wg.Wait()
+
+	if size, count := projectCounters(t, pg, project); size != 100 || count != 1 {
+		t.Fatalf("project counters = %d/%d, want 100/1", size, count)
+	}
+}
+
+// waitForLockWaiters waits until n sessions of the test database wait for a lock.
+func waitForLockWaiters(t *testing.T, pg *PostgresDB, n int) {
+	t.Helper()
+
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
+		var waiting int
+		if err := pg.GetDB().QueryRowContext(t.Context(), `SELECT count(*) FROM pg_stat_activity
+			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+
+		if waiting == n {
+			return
+		}
+
+		if time.Now().After(deadline) {
+			t.Fatalf("%d sessions waiting for a lock, want %d", waiting, n)
+		}
+	}
 }
 
 // A pending release that expires while a reconcile waits for its turn no longer

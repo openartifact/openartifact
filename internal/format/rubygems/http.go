@@ -362,6 +362,7 @@ func (h *HTTPHandler) handleGemDownload(w http.ResponseWriter, r *http.Request) 
 
 	w.Header().Set("Content-Type", "application/octet-stream")
 	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": nameVersion + ".gem"}))
+	w.Header().Set("Content-Length", strconv.FormatInt(gem.Size, 10))
 	_, _ = iocopy.Copy(w, blob)
 }
 
