@@ -178,6 +178,26 @@ func (c *idpMetadataCache) metadata(ctx context.Context, cfg models.SAMLConfig, 
 	return nil, errNoIDPMetadata
 }
 
+// freshMetadata is an explicit health check: it never serves stale URL metadata
+// or updates the shared login cache and backoff state.
+func (c *idpMetadataCache) freshMetadata(
+	ctx context.Context, cfg models.SAMLConfig, log *logger.Logger,
+) (*saml.EntityDescriptor, error) {
+	if cfg.IDPMetadataURL == "" {
+		return c.metadata(ctx, cfg, log)
+	}
+
+	fetchCtx, cancel := context.WithTimeout(ctx, idpMetadataFetchTimeout)
+	defer cancel()
+
+	md, err := c.download(fetchCtx, cfg.IDPMetadataURL)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrIDPMetadataUnavailable, err)
+	}
+
+	return md, nil
+}
+
 func (c *idpMetadataCache) fromURL(
 	ctx context.Context,
 	metadataURL string,

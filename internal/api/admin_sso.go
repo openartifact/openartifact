@@ -779,11 +779,11 @@ func (h *AdminSSOHandler) handleTest(w http.ResponseWriter, r *http.Request) {
 
 	switch existing.Kind {
 	case "oidc":
-		_, err := auth.LoadOIDCProviderRow(ctx, existing, h.baseURL)
+		err := auth.TestOIDCProviderRow(ctx, existing, h.baseURL)
 		h.writeTestResult(w, existing, err, auth.ErrOIDCDiscoveryFailed, "oidc_discovery_failed")
 
 	case "saml":
-		_, err := auth.LoadSAMLProviderRow(ctx, h.db, existing, h.baseURL, h.cfg, h.log)
+		err := auth.TestSAMLProviderRow(ctx, h.db, existing, h.baseURL, h.cfg, h.log)
 		h.writeTestResult(w, existing, err, auth.ErrIDPMetadataUnavailable, "idp_metadata_unavailable")
 
 	default:

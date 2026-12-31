@@ -340,3 +340,38 @@ func TestOIDCDiscoveryBlockedForPrivateIssuer(t *testing.T) {
 		t.Fatalf("discovery against loopback issuer must hit the dial guard, got %v", err)
 	}
 }
+
+func TestOIDCProviderRow_AdminTestDoesNotUseOrReplaceLoginCache(t *testing.T) {
+	idp := newFakeIdP(t)
+	row := oidcRow(t, "admin-fresh-oidc", idp.srv.URL, "synthetic", true)
+	t.Cleanup(func() { oidcCache.Delete(row.Slug) })
+	ctx := context.Background()
+
+	cached, err := LoadOIDCProviderRow(ctx, row, "http://localhost")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := TestOIDCProviderRow(ctx, row, "http://localhost"); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := idp.discoveryHits.Load(); got != 2 {
+		t.Fatalf("discovery hits = %d, want 2", got)
+	}
+
+	idp.srv.Close()
+
+	if err := TestOIDCProviderRow(ctx, row, "http://localhost"); !errors.Is(err, ErrOIDCDiscoveryFailed) {
+		t.Fatalf("test with unavailable provider = %v", err)
+	}
+
+	p, err := LoadOIDCProviderRow(ctx, row, "http://localhost")
+	if err != nil || p != cached {
+		t.Fatalf("normal login provider cache was replaced: %v", err)
+	}
+
+	if got := idp.tokenHits.Load(); got != 0 {
+		t.Errorf("test attempted a token request: %d", got)
+	}
+}
