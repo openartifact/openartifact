@@ -79,6 +79,23 @@ func TestRunBackup_FailsForFormatWithoutDescriptor(t *testing.T) {
 	}
 }
 
+func TestKeepsPackageRows(t *testing.T) {
+	for format, want := range map[string]bool{
+		"docker":         false, // dedicated tables
+		"cocoapods":      false, // proxy cache only
+		"huggingface":    false,
+		"p2":             false,
+		"raw":            true,
+		"npm":            true, // hosted and proxy
+		"gitlfs":         true, // hosted only
+		"no-such-format": true, // so that the export refuses it
+	} {
+		if got := keepsPackageRows(format); got != want {
+			t.Errorf("keepsPackageRows(%q) = %v, want %v", format, got, want)
+		}
+	}
+}
+
 // TestBackupRestore_FormatsWithoutHostedRepositories: a format that is proxy
 // only keeps no package rows and has no storage descriptor. Its repositories
 // must neither fail the backup nor be missing after a restore.
