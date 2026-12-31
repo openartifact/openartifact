@@ -21,7 +21,6 @@ import (
 	"github.com/openartifact/openartifact/internal/database/models"
 	formatlifecycle "github.com/openartifact/openartifact/internal/format/lifecycle"
 	"github.com/openartifact/openartifact/internal/pglock"
-	"github.com/openartifact/openartifact/internal/quota"
 	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/internal/trash"
@@ -65,12 +64,11 @@ const (
 // CleanupStore is the part of the database CleanupWorker needs.
 type CleanupStore interface {
 	BlobReferenceCount(ctx context.Context, sha256 string) (int, error)
-	DecrementStorageUsage(ctx context.Context, repoID string, sizeBytes int64, artifactCount int) error
 	DeleteStaleNixPendingNars(ctx context.Context, before time.Time, limit int) ([]models.NixPendingNar, error)
 	GetCleanupPolicy(ctx context.Context, id string) (*models.CleanupPolicy, error)
 	GetDB() *sql.DB
 	GetRepositoryByID(ctx context.Context, id string) (*models.Repository, error)
-	HardDeleteFiles(ctx context.Context, repoID string, ids []string) ([]models.FileDeletion, error)
+	HardDeleteFilesAndReleaseQuota(ctx context.Context, repoID string, ids []string) ([]models.FileDeletion, error)
 	ListEnabledCleanupPolicies(ctx context.Context) ([]*models.CleanupPolicy, error)
 	ListProjectCleanupRepositories(ctx context.Context, projectID string) ([]string, error)
 	MarkPackumentStale(ctx context.Context, packageID string) error
@@ -763,7 +761,6 @@ func candidateStamps(cs []cleanupCandidate) []string {
 // (their generated metadata needs a refresh afterwards) and the rows it failed
 // to remove.
 type cleanupRun struct {
-	released quotaRelease
 	// selected counts the rows handled so far, failed those that an error kept.
 	selected int
 	failed   cleanupFailures
@@ -838,11 +835,6 @@ func (w *CleanupWorker) deleteSelected(
 	t cleanupTable,
 	run *cleanupRun,
 ) (int, error) {
-	// Usage of the rows removed so far is handed back to the repository's quota
-	// in one update when the run ends, however it ends (finished, timed out,
-	// cancelled); a crash in between leaves it to the periodic reconcile.
-	defer func() { w.releaseQuota(ctx, policy.RepositoryID, run.released) }()
-
 	toDelete, err := w.selectCandidates(ctx, policy, t)
 	if err != nil {
 		return 0, err
@@ -992,8 +984,6 @@ func (w *CleanupWorker) hardDelete(
 		run.touch([]cleanupCandidate{byID[d.ID]})
 
 		run.hard++
-		run.released.rows += d.QuotaArtifacts
-		run.released.bytes += d.QuotaBytes
 		shas = append(shas, d.BlobSHA256...)
 	}
 
@@ -1255,7 +1245,7 @@ func (w *CleanupWorker) deleteRows(
 		return w.deleteDockerTags(ctx, repoID, ids, candidateStamps(cs), failed)
 	}
 
-	out, err := w.db.HardDeleteFiles(ctx, repoID, ids)
+	out, err := w.db.HardDeleteFilesAndReleaseQuota(ctx, repoID, ids)
 	if err == nil {
 		return out
 	}
@@ -1265,7 +1255,7 @@ func (w *CleanupWorker) deleteRows(
 	out = nil
 
 	for _, id := range ids {
-		one, err := w.db.HardDeleteFiles(ctx, repoID, []string{id})
+		one, err := w.db.HardDeleteFilesAndReleaseQuota(ctx, repoID, []string{id})
 		if err != nil {
 			w.log.Warnw("failed to delete artifact from database", "id", id, "error", err)
 			failed.add(failedDelete, 1)
@@ -1342,24 +1332,4 @@ func (w *CleanupWorker) deleteDockerTags(
 // uuidArrayLiteral renders ids as a Postgres array literal for ANY($1::uuid[]).
 func uuidArrayLiteral(ids []string) string {
 	return "{" + strings.Join(ids, ",") + "}"
-}
-
-// quotaRelease is the usage a cleanup run took out of a repository: the summed
-// blob sizes and the number of package rows deleted.
-type quotaRelease struct {
-	bytes int64
-	rows  int
-}
-
-// releaseQuota gives r back to the repository's quota counters. It is detached
-// from ctx cancellation: a run that timed out still deleted its rows.
-func (w *CleanupWorker) releaseQuota(ctx context.Context, repoID string, r quotaRelease) {
-	if r.rows == 0 && r.bytes == 0 {
-		return
-	}
-
-	if err := quota.ReleaseN(ctx, w.db, repoID, r.bytes, r.rows); err != nil {
-		w.log.Warnw("failed to release quota for cleaned-up artifacts",
-			"repository_id", repoID, "artifacts", r.rows, "bytes", r.bytes, "error", err)
-	}
 }

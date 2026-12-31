@@ -98,7 +98,6 @@ func (w *CleanupWorker) DeletePackage(
 			return nil, ErrPackageNotFound
 		}
 
-		w.releaseQuota(ctx, repo.ID, run.released)
 	}
 
 	w.refreshFormatMetadata(ctx, repo, run)

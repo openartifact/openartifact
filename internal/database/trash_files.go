@@ -512,6 +512,16 @@ func purgeFilesExec(ctx context.Context, tx sqlTx, item *models.TrashItem, res *
 // versions and packages they leave empty are pruned. The result has one entry
 // per id that was live; the caller frees the blobs and gives the quota back.
 func (p *TrashStore) HardDeleteFiles(ctx context.Context, repoID string, ids []string) ([]models.FileDeletion, error) {
+	return p.hardDeleteFiles(ctx, repoID, ids, false)
+}
+
+// HardDeleteFilesAndReleaseQuota commits removal and its quota give-back in the
+// same transaction. Cleanup may free blob bytes long after this returns.
+func (p *TrashStore) HardDeleteFilesAndReleaseQuota(ctx context.Context, repoID string, ids []string) ([]models.FileDeletion, error) {
+	return p.hardDeleteFiles(ctx, repoID, ids, true)
+}
+
+func (p *TrashStore) hardDeleteFiles(ctx context.Context, repoID string, ids []string, inlineQuota bool) ([]models.FileDeletion, error) {
 	if len(ids) == 0 {
 		return nil, nil
 	}
@@ -522,6 +532,17 @@ func (p *TrashStore) HardDeleteFiles(ctx context.Context, repoID string, ids []s
 	}
 
 	defer func() { _ = tx.Rollback() }()
+
+	if inlineQuota {
+		// Match repository moves: lock the owning repository before giving quota
+		// back to its project, so ownership cannot change mid-transaction.
+		var lockedID string
+		row := tx.QueryRowContext(ctx,
+			"SELECT id::text FROM repositories WHERE id=$1::uuid AND deleted_at IS NULL FOR NO KEY UPDATE", repoID)
+		if err := row.Scan(&lockedID); err != nil {
+			return nil, fmt.Errorf("lock cleanup repository: %w", err)
+		}
+	}
 
 	desc, err := repoFormatDescriptor(ctx, tx, repoID)
 	if err != nil {
@@ -566,9 +587,54 @@ func (p *TrashStore) HardDeleteFiles(ctx context.Context, repoID string, ids []s
 		return nil, err
 	}
 
+	if inlineQuota {
+		if err := releaseDeletedFilesQuota(ctx, tx, repoID, out); err != nil {
+			return nil, err
+		}
+	}
+
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("commit delete transaction: %w", err)
 	}
 
 	return out, nil
+}
+
+// releaseDeletedFilesQuota removes only the release-ledger rows inserted by
+// this transaction's direct file deletes. Other pending uploads/deletes
+// (including identical sizes) must never be consumed by a cleanup run.
+func releaseDeletedFilesQuota(ctx context.Context, tx sqlTx, repoID string, out []models.FileDeletion) error {
+	var expectedBytes, expectedArtifacts int64
+
+	for _, row := range out {
+		expectedBytes += row.QuotaBytes
+		expectedArtifacts += int64(row.QuotaArtifacts)
+	}
+
+	var sizeBytes, artifacts int64
+	if err := tx.QueryRowContext(ctx, `
+		WITH removed AS (
+			DELETE FROM quota_pending WHERE repository_id=$1 AND kind=1 AND xmin=pg_current_xact_id()::xid
+			RETURNING size_bytes, artifact_count
+		) SELECT COALESCE(SUM(size_bytes),0)::bigint, COALESCE(SUM(artifact_count),0)::bigint FROM removed
+	`, repoID).Scan(&sizeBytes, &artifacts); err != nil {
+		return fmt.Errorf("consume cleanup release ledger: %w", err)
+	}
+
+	if sizeBytes != expectedBytes || artifacts != expectedArtifacts {
+		return fmt.Errorf("cleanup release ledger mismatch: got %d/%d, want %d/%d",
+			sizeBytes, artifacts, expectedBytes, expectedArtifacts) //nolint:err113 // dynamic totals
+	}
+
+	if sizeBytes == 0 && artifacts == 0 {
+		return nil
+	}
+
+	for _, stmt := range []string{releaseProjectSQL, releaseStorageSQL} {
+		if _, err := tx.ExecContext(ctx, stmt, sizeBytes, artifacts, repoID); err != nil {
+			return fmt.Errorf("release deleted file quota: %w", err)
+		}
+	}
+
+	return nil
 }
