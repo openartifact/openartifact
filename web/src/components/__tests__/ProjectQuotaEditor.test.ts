@@ -16,9 +16,9 @@ const QUOTA = { project: 'p', max_size_bytes: 10 * GB, max_artifact_count: 0, wa
 let spy: Mock<typeof fetch>
 afterEach(() => spy?.mockRestore())
 
-async function mountEditor(editable: boolean) {
+async function mountEditor(editable: boolean, quota = QUOTA) {
   spy = spyOn(globalThis, 'fetch').mockImplementation(async (_u, init) =>
-    init?.method === 'PUT' ? json({ ...QUOTA, ...JSON.parse(init.body as string) }) : json(QUOTA),
+    init?.method === 'PUT' ? json({ ...quota, ...JSON.parse(init.body as string) }) : json(quota),
   )
   const wrapper = mount(ProjectQuotaEditor, { props: { project: 'p', editable }, global: { plugins: [createPinia()] } })
   await flushPromises()
@@ -52,6 +52,41 @@ describe('ProjectQuotaEditor', () => {
       max_artifact_count: 500,
       warn_threshold_percent: 80,
     })
+  })
+
+  it('does not mark a prefilled byte size as an unsaved change', async () => {
+    const exact = 1537 * 1024 ** 2
+    const wrapper = await mountEditor(true, { ...QUOTA, max_size_bytes: exact })
+    expect(wrapper.find('button[type="submit"]').attributes('disabled')).toBeDefined()
+    wrapper.unmount()
+  })
+
+  it('keeps the exact existing size while changing only the warning threshold', async () => {
+    const exact = 1537 * 1024 ** 2
+    const wrapper = await mountEditor(true, { ...QUOTA, max_size_bytes: exact })
+    await wrapper.find('#pq-warn').setValue('85')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    const put = spy.mock.calls.find(([, init]) => init?.method === 'PUT')!
+    expect(JSON.parse(put[1]!.body as string)).toEqual({
+      max_size_bytes: exact,
+      max_artifact_count: 0,
+      warn_threshold_percent: 85,
+    })
+    wrapper.unmount()
+  })
+
+  it('uses the intentionally selected unit for a changed size', async () => {
+    const wrapper = await mountEditor(true, { ...QUOTA, max_size_bytes: 1537 * 1024 ** 2 })
+    await wrapper.findAll('button').find((button) => button.text() === 'GB')!.trigger('click')
+    await wrapper.find('#pq-size').setValue('2.5')
+    await wrapper.find('form').trigger('submit')
+    await flushPromises()
+
+    const put = spy.mock.calls.find(([, init]) => init?.method === 'PUT')!
+    expect(JSON.parse(put[1]!.body as string).max_size_bytes).toBe(2.5 * GB)
+    wrapper.unmount()
   })
 
   it('rejects a threshold above 100', async () => {
