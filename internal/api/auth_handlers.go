@@ -575,7 +575,7 @@ func (h *AuthHandler) handleMe(w http.ResponseWriter, r *http.Request) {
 		Email:              user.Email,
 		FullName:           user.FullName,
 		Disabled:           user.Disabled,
-		MustChangePassword: user.MustChangePassword,
+		MustChangePassword: user.PasswordChangeRequired(),
 		IsAdmin:            isAdmin,
 		Groups:             groupNames,
 		Projects:           h.projectRoles(ctx, p, user.ID),

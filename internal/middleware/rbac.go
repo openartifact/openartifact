@@ -886,7 +886,7 @@ func sessionPrincipal(ctx context.Context, r *http.Request, db sessionPrincipalS
 		return nil, nil //nolint:nilnil // no longer a user who can sign in
 	}
 
-	p := principalForUser(ctx, db, log, principalUser{id: user.ID, username: user.Username, mustChangePassword: user.MustChangePassword})
+	p := principalForUser(ctx, db, log, principalUser{id: user.ID, username: user.Username, mustChangePassword: user.PasswordChangeRequired()})
 	p.Credential = auth.CredentialSession
 
 	// Sliding expiry: one bounded write per session per minute, never beyond

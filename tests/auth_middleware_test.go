@@ -366,6 +366,7 @@ func TestMiddleware_MustChangePassword_Blocked(t *testing.T) {
 	user := &models.User{
 		ID:                 "must-change-user",
 		Username:           "mustchange",
+		PasswordHash:       new("fixture-hash"),
 		MustChangePassword: true,
 		CreatedAt:          now,
 		UpdatedAt:          now,
@@ -413,6 +414,7 @@ func TestMiddleware_MustChangePassword_BypassChangePasswordRoute(t *testing.T) {
 	user := &models.User{
 		ID:                 "must-change-bypass",
 		Username:           "mustchangebypass",
+		PasswordHash:       new("fixture-hash"),
 		MustChangePassword: true,
 		CreatedAt:          now,
 		UpdatedAt:          now,
@@ -467,5 +469,38 @@ func TestMiddleware_MustChangePassword_BypassChangePasswordRoute(t *testing.T) {
 
 	if !reached {
 		t.Fatalf("expected handler to be reached for change-password bypass (got %d)", rw.Code)
+	}
+}
+
+func TestMiddleware_PasswordlessUserCanUseSessionWithDeferredFlag(t *testing.T) {
+	ctx := context.Background()
+	db := newMockDatabase()
+	now := time.Now()
+	user := &models.User{
+		ID: "sso-passwordless", Username: "sso", ProviderSlug: new("fixture"), ExternalID: new("subject"),
+		MustChangePassword: true, CreatedAt: now, UpdatedAt: now,
+	}
+	if _, err := db.CreateUser(ctx, user); err != nil {
+		t.Fatal(err)
+	}
+
+	cookieValue, _, err := auth.CreateSession(ctx, db, user.ID, "127.0.0.1", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mw := newRBACMiddleware(db, middleware.RBACConfig{AllowAnonymousRead: false}, newMWLogger(t))
+	handler := mw(noopHandler(http.StatusOK))
+	req := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/v1/auth/me", nil)
+	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: cookieValue})
+	rw := httptest.NewRecorder()
+	handler.ServeHTTP(rw, req)
+
+	if rw.Code != http.StatusOK {
+		t.Fatalf("passwordless user with stored flag: %d %s", rw.Code, rw.Body.String())
+	}
+
+	if saved, err := db.GetUserByID(ctx, user.ID); err != nil || saved == nil || !saved.MustChangePassword {
+		t.Fatalf("stored flag was lost: %v", err)
 	}
 }

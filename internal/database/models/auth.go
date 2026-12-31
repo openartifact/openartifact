@@ -32,6 +32,13 @@ type User struct {
 	ProjectID *string
 }
 
+// PasswordChangeRequired reports whether the stored policy can be fulfilled.
+// An SSO-only account has no local password to change; retain the stored flag
+// so it applies if a local password is assigned later.
+func (u *User) PasswordChangeRequired() bool {
+	return u.MustChangePassword && u.PasswordHash != nil
+}
+
 // User kinds.
 const (
 	UserKindHuman          = "human"
