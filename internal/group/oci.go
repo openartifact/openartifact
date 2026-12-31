@@ -27,56 +27,8 @@ const maxMemberTagPages = 1000
 const referrersMediaType = "application/vnd.oci.image.index.v1+json"
 const maxGroupReferrers = 16 << 20
 
-var referrerDigestRE = regexp.MustCompile(`^(?:sha256:[a-f0-9]{64}|sha512:[a-f0-9]{128})// SPDX-FileCopyrightText: The OpenArtifact Authors
-//
-// SPDX-License-Identifier: AGPL-3.0-or-later
-
-package group
-
-import (
-	"encoding/json"
-	"net/http"
-	"net/url"
-	"regexp"
-	"slices"
-	"strconv"
-	"strings"
-
-	"github.com/openartifact/openartifact/internal/database/models"
-	"github.com/openartifact/openartifact/internal/ocipath"
-	"github.com/openartifact/openartifact/internal/publicurl"
-)
-
-// maxMemberTags caps the tag listing read from one member.
-const maxMemberTags = 16 << 20
-
-// maxMemberTagPages bounds the pages followed for one member's tag listing.
-)
-var referrerArtifactRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+/-]{0,254}// SPDX-FileCopyrightText: The OpenArtifact Authors
-//
-// SPDX-License-Identifier: AGPL-3.0-or-later
-
-package group
-
-import (
-	"encoding/json"
-	"net/http"
-	"net/url"
-	"regexp"
-	"slices"
-	"strconv"
-	"strings"
-
-	"github.com/openartifact/openartifact/internal/database/models"
-	"github.com/openartifact/openartifact/internal/ocipath"
-	"github.com/openartifact/openartifact/internal/publicurl"
-)
-
-// maxMemberTags caps the tag listing read from one member.
-const maxMemberTags = 16 << 20
-
-// maxMemberTagPages bounds the pages followed for one member's tag listing.
-)
+var referrerDigestRE = regexp.MustCompile(`^(?:sha256:[a-f0-9]{64}|sha512:[a-f0-9]{128})$`)
+var referrerArtifactRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+/-]{0,254}$`)
 
 // ServeOCI answers a /v2/ request addressed to the docker group grp. req is the
 // parsed path and relPath the part below the group's name ("<image>/manifests/
@@ -171,7 +123,6 @@ func (h *Handler) ServeOCI(
 	code, msg := ocipath.NotFoundCode(req.Kind)
 	ocipath.WriteError(w, http.StatusNotFound, code, msg)
 }
-
 
 type referrerDescriptor struct {
 	Digest       string `json:"digest"`
