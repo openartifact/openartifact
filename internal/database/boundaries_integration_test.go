@@ -791,3 +791,43 @@ func testPresignedConstraintsRejectANegativeSizeAnd(t *testing.T, env presignEnv
 		t.Error("a malformed digest was accepted")
 	}
 }
+
+func TestGetUserByEmailRejectsCaseConflicts(t *testing.T) {
+	ctx := context.Background()
+	pg := newQuotaTestDB(t, 4)
+
+	if u, err := pg.GetUserByEmail(ctx, "missing@example.com"); err != nil || u != nil {
+		t.Fatalf("missing email returned user=%v err=%v", u != nil, err)
+	}
+
+	lower, upper := "alice@example.com", "Alice@example.com"
+	a, err := pg.CreateUser(ctx, &models.User{Username: "alice-low", Email: &lower})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if u, err := pg.GetUserByEmail(ctx, lower); err != nil || u == nil || u.ID != a.ID {
+		t.Fatalf("unique exact match: %v", err)
+	}
+
+	if u, err := pg.GetUserByEmail(ctx, upper); u != nil || !errors.Is(err, ErrEmailCaseConflict) {
+		t.Fatalf("case-only match returned user=%v err=%v", u != nil, err)
+	}
+
+	z, err := pg.CreateUser(ctx, &models.User{Username: "alice-upper", Email: &upper})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, email := range []string{lower, upper} {
+		if u, err := pg.GetUserByEmail(ctx, email); u != nil || !errors.Is(err, ErrEmailCaseConflict) {
+			t.Fatalf("ambiguous match returned user=%v err=%v", u != nil, err)
+		}
+	}
+
+	for username, id := range map[string]string{"alice-low": a.ID, "alice-upper": z.ID} {
+		if u, err := pg.GetUserByUsername(ctx, username); err != nil || u == nil || u.ID != id {
+			t.Fatalf("existing account changed: %v", err)
+		}
+	}
+}

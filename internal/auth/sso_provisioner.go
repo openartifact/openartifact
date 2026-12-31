@@ -86,6 +86,10 @@ func (p *Provisioner) Provision(ctx context.Context, provider *models.SSOProvide
 
 	if user == nil && provider.LinkByEmail && claims.EmailVerified && claims.Email != "" {
 		existing, err := p.db.GetUserByEmail(ctx, claims.Email)
+		if errors.Is(err, database.ErrEmailCaseConflict) {
+			return nil, ErrEmailAlreadyInUse
+		}
+
 		if err != nil {
 			return nil, fmt.Errorf("sso provision get by email: %w", err)
 		}
@@ -119,6 +123,10 @@ func (p *Provisioner) Provision(ctx context.Context, provider *models.SSOProvide
 	// UNIQUE(email) at INSERT.
 	if user == nil && claims.Email != "" && (!provider.LinkByEmail || !claims.EmailVerified) {
 		existing, err := p.db.GetUserByEmail(ctx, claims.Email)
+		if errors.Is(err, database.ErrEmailCaseConflict) {
+			return nil, ErrEmailAlreadyInUse
+		}
+
 		if err != nil {
 			return nil, fmt.Errorf("sso provision email conflict check: %w", err)
 		}
@@ -356,6 +364,13 @@ func (p *Provisioner) verifiedEmailUpdate(ctx context.Context, user *models.User
 	}
 
 	other, err := p.db.GetUserByEmail(ctx, claims.Email)
+	if errors.Is(err, database.ErrEmailCaseConflict) {
+		p.log.Warnw("sso email update skipped: address has conflicting case variants",
+			"user_id", user.ID, "provider_slug", claims.ProviderSlug)
+
+		return nil, nil //nolint:nilnil // nil means "no update"
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("sso provision email ownership check: %w", err)
 	}

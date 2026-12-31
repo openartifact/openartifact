@@ -80,7 +80,25 @@ func (m *provMockDB) GetUserByExternalID(_ context.Context, externalID, provider
 }
 
 func (m *provMockDB) GetUserByEmail(_ context.Context, email string) (*models.User, error) {
-	return m.usersByEmail[email], nil
+	var match *models.User
+
+	for address, u := range m.usersByEmail {
+		if !strings.EqualFold(address, email) {
+			continue
+		}
+
+		if match != nil {
+			return nil, database.ErrEmailCaseConflict
+		}
+
+		match = u
+	}
+
+	if match != nil && (match.Email == nil || *match.Email != email) {
+		return nil, database.ErrEmailCaseConflict
+	}
+
+	return match, nil
 }
 
 func (m *provMockDB) CreateUser(_ context.Context, u *models.User) (*models.User, error) {
@@ -1102,6 +1120,54 @@ func TestProvisioner_LinkByEmailMatch(t *testing.T) {
 
 	if user.ID != "user-alice" {
 		t.Errorf("expected user-alice, got %s", user.ID)
+	}
+}
+
+func TestProvisioner_RefusesConflictingEmailCaseVariants(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		emails         []string
+		claim          string
+		link, verified bool
+	}{
+		{"case-only verified", []string{"alice@example.com"}, "Alice@example.com", true, true},
+		{"case-only unverified", []string{"alice@example.com"}, "Alice@example.com", true, false},
+		{"case-only no-link", []string{"alice@example.com"}, "Alice@example.com", false, true},
+		{"ambiguous exact", []string{"alice@example.com", "Alice@example.com"}, "alice@example.com", true, true},
+		{"ambiguous no-link", []string{"alice@example.com", "Alice@example.com"}, "alice@example.com", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newProvMockDB()
+			for i, email := range tc.emails {
+				id := fmt.Sprintf("fixture-%d", i)
+				db.addUser(&models.User{ID: id, Username: id, Email: &email})
+			}
+
+			claims := testClaims("sub|fixture", tc.claim, "fixture", nil)
+			claims.EmailVerified = tc.verified
+			p := newTestProvisioner(db)
+			user, err := p.Provision(context.Background(), testProvider(true, tc.link, nil), claims)
+			if user != nil || !errors.Is(err, ErrEmailAlreadyInUse) || db.updateSSOCalled || len(db.createdUsers) != 0 {
+				t.Fatalf("ambiguous email selected or provisioned an account: user=%v err=%v", user != nil, err)
+			}
+		})
+	}
+}
+
+func TestProvisioner_BoundIdentityKeepsEmailOnCaseConflict(t *testing.T) {
+	db := newProvMockDB()
+	original, ext, slug, other := "original@example.com", "sub|bound", "okta", "target@example.com"
+	db.addUser(&models.User{ID: "bound", Username: "bound", Email: &original, ExternalID: &ext, ProviderSlug: &slug})
+	db.addUser(&models.User{ID: "other", Username: "other", Email: &other})
+
+	p := newTestProvisioner(db)
+	user, err := p.Provision(context.Background(), testProvider(true, true, nil), testClaims(ext, "Target@example.com", "bound", nil))
+	if err != nil || user == nil || user.ID != "bound" || user.Email == nil || *user.Email != original {
+		t.Fatalf("bound identity/profile changed: err=%v", err)
+	}
+
+	if db.updateSSOCalled || len(db.createdUsers) != 0 {
+		t.Fatal("existing bound identity was rebound")
 	}
 }
 
