@@ -18,6 +18,7 @@ package presign
 import (
 	"context"
 	"errors"
+	"io"
 	"mime"
 	"net/http"
 	"strconv"
@@ -117,7 +118,10 @@ type Store struct {
 	supported bool
 }
 
-var _ Redirector = (*Store)(nil)
+var (
+	_ Redirector          = (*Store)(nil)
+	_ storage.RangeReader = (*Store)(nil)
+)
 
 // WrapStore is the part of the database Wrap needs.
 type WrapStore interface {
@@ -138,6 +142,12 @@ func Wrap(inner storage.BlobStore, db WrapStore, settings Settings, reg *metrics
 	}
 
 	return s
+}
+
+// GetFrom implements storage.RangeReader. The embedded interface does not have
+// it, and without it a ranged download reads the blob from its start.
+func (s *Store) GetFrom(ctx context.Context, id string, offset int64) (io.ReadCloser, error) {
+	return storage.OpenAt(ctx, s.BlobStore, id, offset)
 }
 
 // Supported reports whether the backend can sign download URLs.
