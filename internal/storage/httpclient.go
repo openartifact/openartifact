@@ -40,6 +40,8 @@ func newStreamingHTTPClient(base http.RoundTripper) *http.Client {
 			MaxIdleConnsPerHost: 32,
 			IdleConnTimeout:     90 * time.Second,
 			ForceAttemptHTTP2:   true,
+			// A blob is read as it is stored, whatever Content-Encoding it has.
+			DisableCompression: true,
 		}
 	}
 

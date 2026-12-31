@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 02c74485a7857634643cce06589411caab8b92d3f1868b82f8a0ea63ea16e1fe -->
+<!-- English source sha256: 889bb2153444591303963ea2184dc894a04c4ea4b1423d1c09279fabd76cad54 -->
 
 # 认证
 
@@ -50,7 +50,7 @@ curl -sS -c jar -X POST HOST/api/v1/auth/login \
 | `POST /api/v1/auth/login` | JSON 请求体 `username`、`password`(必须 `Content-Type: application/json`;表单请求体得到 415)。来自另一个来源的浏览器请求(`Origin` / `Sec-Fetch-Site: cross-site`)得到 403,这堵住了登录 CSRF |
 | `POST /api/v1/auth/logout` | 结束会话;跨来源的浏览器请求得到 403 |
 | `GET /api/v1/auth/me` | 当前用户、`is_admin`、`groups`;任何凭据都能用 |
-| `POST /api/v1/auth/change-password` | `{current_password,new_password}`;仅会话(令牌得到 403);吊销该用户的其他会话;猜错会计入登录失败预算 |
+| `POST /api/v1/auth/change-password` | `{current_password,new_password}`,强制修改密码时两者必须不同(否则 `400`);仅会话(令牌得到 403);吊销该用户的其他会话;猜错会计入登录失败预算 |
 
 - 登录会设置两个 cookie:`oa_session`(HttpOnly,SameSite=Lax)和 `oa_csrf`(JS 可读)。
 - 在 TLS 上,或从可信代理收到 `X-Forwarded-Proto: https` 时,或 `BASE_URL` 为 `https://` 时,两者都带 `Secure`。只有设置了 `server.tlsEnabled` 或 `BASE_URL` 为 `https://` 时才发送 HSTS;`X-Forwarded-Proto` 头不会启用它。

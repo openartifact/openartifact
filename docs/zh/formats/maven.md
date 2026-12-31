@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 43a19df1e4a89ad1e58b842cc57e9d80cb727aff06a0de066b74b423effb5270 -->
+<!-- English source sha256: 62b1b76de11a9aa52498f629a447f8a285ac87b5111d0131a6643f874d722482 -->
 
 # Maven
 
@@ -143,7 +143,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 
 组合仓库是一个有序列表,由托管和代理 Maven 成员组成。第一个拥有文件的成员应答。每个成员都按调用者直接请求的方式鉴权。
 
-- `maven-metadata.xml` 及其校验和在可读成员之间合并。版本取并集并排序,`latest`、`release` 和 `lastUpdated` 重新计算。只有一个成员贡献时,其文档原样提供。某个成员出错而有其他成员贡献时,它被忽略。
+- `maven-metadata.xml` 及其校验和在可读成员之间合并。版本取并集并排序,`latest`、`release` 和 `lastUpdated` 重新计算。旧的制品级元数据在顶层写有 `<version>` 时也一样:版本仍取并集。只有 `-SNAPSHOT` 版本的元数据整份取自 `lastUpdated` 最新的成员。只有一个成员贡献时,其文档原样提供。某个成员出错而有其他成员贡献时,它被忽略。
 - 托管成员先赢得软件包名:若某个托管成员持有某条 `group/artifact` 路径,其元数据只由托管成员构建,文件也只来自托管成员。见[托管成员优先赢得软件包名](../repositories/hosted-proxy-group.md#托管成员优先获得软件包名称)。
 
 客户端把 `HOST/repos/maven/GROUP` 用作仓库 URL。组合仓库是只读的。
