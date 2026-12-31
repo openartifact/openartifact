@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { getCurrentScope, onScopeDispose, ref, shallowRef, readonly } from 'vue'
+import { getCurrentScope, onScopeDispose, ref, shallowRef, readonly, watch } from 'vue'
 import { ApiError } from '../api/client'
 import { QUERY_TOO_BROAD, search } from '../api/search'
 import { searchRepositories, searchUsers } from '../api/paletteSearch'
@@ -67,7 +67,7 @@ export function usePaletteSearch(options: PaletteSearchOptions) {
   let controller: AbortController | undefined
   // The projects list has no server-side filter: fetched once per palette
   // session and filtered as the text changes.
-  let projectsLoad: Promise<PaletteItem[]> | undefined
+  let projectsLoad: { all: boolean; items: Promise<PaletteItem[]> } | undefined
 
   function cancel(): void {
     clearTimeout(timer)
@@ -82,8 +82,10 @@ export function usePaletteSearch(options: PaletteSearchOptions) {
   }
 
   function loadProjects(): Promise<PaletteItem[]> {
-    projectsLoad ??= listProjects().then((res) => {
-      canCreateProject.value = res.can_create
+    const all = options.isAdmin()
+    if (projectsLoad?.all === all) return projectsLoad.items
+    const items: Promise<PaletteItem[]> = listProjects({ all }).then((res) => {
+      if (projectsLoad?.items === items && all === options.isAdmin()) canCreateProject.value = res.can_create
       return res.projects.flatMap((p): PaletteItem[] =>
         p.name
           ? [{
@@ -98,10 +100,11 @@ export function usePaletteSearch(options: PaletteSearchOptions) {
           : [],
       )
     })
-    projectsLoad.catch(() => {
-      projectsLoad = undefined
+    projectsLoad = { all, items }
+    items.catch(() => {
+      if (projectsLoad?.items === items) projectsLoad = undefined
     })
-    return projectsLoad
+    return items
   }
 
   async function run(): Promise<void> {
@@ -111,6 +114,7 @@ export function usePaletteSearch(options: PaletteSearchOptions) {
     controller = own
     const { signal } = own
     const q = query
+    const admin = options.isAdmin()
     let failed = false
     let tooBroad = false
 
@@ -150,10 +154,12 @@ export function usePaletteSearch(options: PaletteSearchOptions) {
           if (err instanceof ApiError && err.code === QUERY_TOO_BROAD) tooBroad = true
           else throw err
         }),
-        loadProjects().then((items) => apply(gen, { projects: items })),
+        loadProjects().then((items) => {
+          if (admin === options.isAdmin()) apply(gen, { projects: items })
+        }),
       )
     }
-    if (scope === 'all' && options.isAdmin()) {
+    if (scope === 'all' && admin) {
       sources.push(
         listBundles({ name: q, limit }).then((res) =>
           apply(gen, {
@@ -237,9 +243,17 @@ export function usePaletteSearch(options: PaletteSearchOptions) {
   function reset(): void {
     setQuery('')
     projectsLoad = undefined
+    canCreateProject.value = false
   }
 
-  if (getCurrentScope()) onScopeDispose(cancel)
+  if (getCurrentScope()) {
+    watch(options.isAdmin, () => {
+      projectsLoad = undefined
+      canCreateProject.value = false
+      setQuery(query, scope)
+    }, { flush: 'sync' })
+    onScopeDispose(cancel)
+  }
 
   return { status: readonly(status), entities, canCreateProject: readonly(canCreateProject), setQuery, retry, reset, warm }
 }
