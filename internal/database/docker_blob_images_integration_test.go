@@ -10,10 +10,12 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/openartifact/openartifact/internal/database/dbsqlc"
 	"github.com/openartifact/openartifact/internal/database/models"
 )
 
@@ -574,5 +576,84 @@ func TestDockerUploadIsBoundToItsImage(t *testing.T) {
 		}
 
 		refused(t, pg, up.RepositoryID, image, up.UploadUUID, tokenA)
+	}
+}
+
+func TestDockerManifestBlobLocksFollowDigestOrder(t *testing.T) {
+	pg := newQuotaTestDB(t, 8)
+	s := newQuotaSeeder(t, pg, "docker-lock-order", "docker")
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+
+	low, high := "sha256:"+strings.Repeat("01", 32), "sha256:"+strings.Repeat("ff", 32)
+	// Insert opposite to digest order and force a sequential scan in the waiter.
+	for _, d := range []string{high, low} {
+		if err := pg.CreateDockerBlob(ctx, &models.DockerBlob{
+			RepositoryID: s.repo, Digest: d, BlobSHA256: strings.TrimPrefix(d, "sha256:"), Size: 1,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	db := pg.GetDB()
+	holder, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback() }()
+
+	var pid int
+	if err := holder.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+
+	var id string
+	if err := holder.QueryRowContext(ctx,
+		"SELECT id FROM docker_blobs WHERE repository_id=$1 AND digest=$2 FOR NO KEY UPDATE", s.repo, low).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		tx, err := pg.pool.Begin(ctx)
+		if err != nil {
+			done <- err
+			return
+		}
+		defer func() { _ = tx.Rollback(context.WithoutCancel(ctx)) }()
+
+		for _, setting := range []string{
+			"SET LOCAL enable_indexscan = off", "SET LOCAL enable_indexonlyscan = off", "SET LOCAL enable_bitmapscan = off",
+		} {
+			if _, err = tx.Exec(ctx, setting); err != nil {
+				done <- err
+				return
+			}
+		}
+
+		n, err := pg.q.WithTx(tx).CountDockerBlobsVisibleToImage(ctx, dbsqlc.CountDockerBlobsVisibleToImageParams{
+			RepositoryID: s.repo, Digests: []string{high, low}, Image: "app",
+		})
+		if err == nil && n != 2 {
+			err = fmt.Errorf("visible count = %d, want 2", n)
+		}
+		if err == nil {
+			err = tx.Commit(ctx)
+		}
+		done <- err
+	}()
+
+	waitBlockedBy(t, db, pid)
+
+	if err := holder.QueryRowContext(ctx,
+		"SELECT id FROM docker_blobs WHERE repository_id=$1 AND digest=$2 FOR NO KEY UPDATE NOWAIT", s.repo, high).Scan(&id); err != nil {
+		t.Errorf("worker locked higher digest while waiting for lower digest: %v", err)
+	}
+
+	if err := holder.Rollback(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Errorf("count after holder release: %v", err)
 	}
 }
