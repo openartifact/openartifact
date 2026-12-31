@@ -111,7 +111,7 @@ import { INPUT_CLASS } from '../lib/formClasses'
 import { useToastStore } from '../stores/toast'
 import { t } from '../i18n'
 import { clientSetup } from '../lib/installCommands'
-import { fieldError, initialValues, uploadMode, uploadPlan, type UploadField } from '../lib/uploadPlans'
+import { fieldError, initialValues, uploadMode, uploadPlan, type UploadField, type UploadValues } from '../lib/uploadPlans'
 import { UploadInputError } from '../lib/uploadInput'
 import { publicOrigin } from '../lib/basePath'
 
@@ -180,19 +180,19 @@ function onDrop(ev: DragEvent): void {
 }
 
 async function startAll(files: File[]): Promise<void> {
+  // Every file in a selection uses the inputs at pick/drop time, including ordered batches.
+  const snapshot = { ...values.value }
   const order = plan.value?.order
   if (!order) {
-    for (const f of files) void startFor(f)
+    for (const f of files) void startFor(f, snapshot)
     return
   }
   // One at a time, in the order the format needs (pacman: packages before their signatures).
-  for (const f of order(files)) await startFor(f)
+  for (const f of order(files)) await startFor(f, snapshot)
 }
 
-async function startFor(file: File): Promise<void> {
+async function startFor(file: File, snapshot: UploadValues): Promise<void> {
   const entry = upload.add(file)
-  // The inputs as they were when the file was picked, whatever is typed while it uploads.
-  const snapshot = { ...values.value }
   try {
     const request = await plan.value!.request(props.repo, file, snapshot)
     // Cancelled while the request was being built (npm reads the tarball first).

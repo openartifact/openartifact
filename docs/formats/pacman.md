@@ -69,7 +69,7 @@ The CLI derives the address from the file name:
 oa upload REPO my-package-1.0-1-x86_64.pkg.tar.zst [my-package-1.0-1-x86_64.pkg.tar.zst.sig]
 ```
 
-See [CLI](../integrations/cli.md). The web UI upload zone accepts packages and `.sig` files.
+See [CLI](../integrations/cli.md). The web UI upload zone accepts packages and `.sig` files. Files selected or dropped together use the architecture chosen at selection time; changing the field affects the next selection, not files still queued from the previous one.
 
 Rules:
 

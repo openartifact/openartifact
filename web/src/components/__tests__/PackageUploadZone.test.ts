@@ -422,6 +422,29 @@ describe('PackageUploadZone', () => {
       expect(FakeXHR.all[1].url).toBe('/repos/r/os/x86_64_v3/tool-1-1-any.pkg.tar.zst.sig')
     })
 
+    it('pacman: keeps the chosen architecture for each selection while uploads are queued', async () => {
+      const wrapper = mountZone({ repo: 'r', format: 'pacman' })
+      const arch = wrapper.find('#upload-arch')
+      await arch.setValue('x86_64_v3')
+      await pick(wrapper, new File(['a'], 'first-1-1-any.pkg.tar.zst'), new File(['b'], 'second-1-1-any.pkg.tar.zst'))
+      await sent(1)
+      expect(only().url).toBe('/repos/r/os/x86_64_v3/first-1-1-any.pkg.tar.zst')
+
+      await arch.setValue('x86_64_v4')
+      only().respond(201)
+      await sent(2)
+      expect(FakeXHR.all[1].url).toBe('/repos/r/os/x86_64_v3/second-1-1-any.pkg.tar.zst')
+
+      FakeXHR.all[1].respond(201)
+      await flushPromises()
+      await pick(wrapper, new File(['c'], 'third-1-1-any.pkg.tar.zst'))
+      await sent(3)
+      expect(FakeXHR.all[2].url).toBe('/repos/r/os/x86_64_v4/third-1-1-any.pkg.tar.zst')
+      FakeXHR.all[2].respond(201)
+      await flushPromises()
+      wrapper.unmount()
+    })
+
     it('cancelling while the npm document is still being built sends nothing', async () => {
       const wrapper = mountZone({ repo: 'r', format: 'npm' })
       await pick(wrapper, tgz(tarEntry('package/package.json', JSON.stringify({ name: 'w', version: '1.0.0' }))))
