@@ -618,11 +618,11 @@ func (p *TrashStore) restoreRepository(ctx context.Context, id string) (*models.
 	}
 
 	// Items trashed before the repository keep the window they had left when it
-	// was trashed.
+	// was trashed. Versions before files, the order every other writer locks in.
 	shift := []string{
-		`UPDATE package_files SET deleted_at = deleted_at + $2::interval
-		 WHERE repository_id = $1::uuid AND deleted_at IS NOT NULL`,
 		`UPDATE package_versions SET deleted_at = deleted_at + $2::interval
+		 WHERE repository_id = $1::uuid AND deleted_at IS NOT NULL`,
+		`UPDATE package_files SET deleted_at = deleted_at + $2::interval
 		 WHERE repository_id = $1::uuid AND deleted_at IS NOT NULL`,
 	}
 	for _, s := range dockerSpecs {
