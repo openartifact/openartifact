@@ -27,6 +27,7 @@ import (
 	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/importmeta"
 	"github.com/openartifact/openartifact/internal/iocopy"
+	"github.com/openartifact/openartifact/internal/lazyre"
 	"github.com/openartifact/openartifact/internal/licensepolicy"
 	"github.com/openartifact/openartifact/internal/middleware"
 	"github.com/openartifact/openartifact/internal/ocimanifest"
@@ -46,6 +47,22 @@ import (
 // errMountSourceGone means the blob to mount was removed from the source
 // repository after it was looked up.
 var errMountSourceGone = errors.New("mount source blob no longer exists")
+
+// Tag and digest forms of the distribution spec. A hosted registry stores
+// manifests by sha256, so a push by any other digest algorithm cannot be
+// verified and is refused.
+var (
+	dockerTagRE    = lazyre.New(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
+	dockerDigestRE = lazyre.New(`^sha256:[a-f0-9]{64}$`)
+)
+
+func validManifestReference(reference string) bool {
+	return dockerDigestRE().MatchString(reference) || dockerTagRE().MatchString(reference)
+}
+
+func isManifestDigest(reference string) bool {
+	return dockerDigestRE().MatchString(reference)
+}
 
 // HTTPStore is the part of the database HTTPHandler needs.
 type HTTPStore interface {
@@ -510,6 +527,11 @@ func (h *HTTPHandler) handlePutManifest(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	if !validManifestReference(reference) {
+		h.errorResponse(w, http.StatusBadRequest, "MANIFEST_INVALID", "invalid tag or digest")
+		return
+	}
+
 	body, ok := h.readManifestBody(w, r)
 	if !ok {
 		return
@@ -520,12 +542,7 @@ func (h *HTTPHandler) handlePutManifest(w http.ResponseWriter, r *http.Request) 
 	digestHex := hex.EncodeToString(hash[:])
 	digest := "sha256:" + digestHex
 
-	// When pushed by digest reference, the client's claimed digest MUST
-	// match the content actually received.
-	if strings.HasPrefix(reference, "sha256:") && reference != digest {
-		h.log.Warnw("manifest digest mismatch", "reference", reference, "computed", digest)
-		h.errorResponse(w, http.StatusBadRequest, "MANIFEST_INVALID", "manifest digest does not match reference")
-
+	if !h.manifestDigestMatches(w, reference, digest) {
 		return
 	}
 
@@ -548,7 +565,7 @@ func (h *HTTPHandler) handlePutManifest(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if !strings.HasPrefix(reference, "sha256:") && !h.tagMoveAllowed(w, r, repo, image, reference, digest) {
+	if !isManifestDigest(reference) && !h.tagMoveAllowed(w, r, repo, image, reference, digest) {
 		return
 	}
 
@@ -598,7 +615,7 @@ func (h *HTTPHandler) handlePutManifest(w http.ResponseWriter, r *http.Request) 
 	h.settleQuota(r.Context(), repo.ID, manifest.Size, 1, reserved, manifest.Inserted)
 
 	// If reference is a tag (not a digest), upsert the tag
-	if !strings.HasPrefix(reference, "sha256:") {
+	if !isManifestDigest(reference) {
 		tag := &models.DockerTag{
 			ID:             uuid.New().String(),
 			RepositoryID:   repo.ID,
@@ -633,7 +650,7 @@ func (h *HTTPHandler) handlePutManifest(w http.ResponseWriter, r *http.Request) 
 	repoName, _ := ocipath.SplitName(name)
 
 	tagName := reference
-	if strings.HasPrefix(reference, "sha256:") {
+	if isManifestDigest(reference) {
 		tagName = ""
 	}
 
@@ -659,6 +676,19 @@ func (h *HTTPHandler) handlePutManifest(w http.ResponseWriter, r *http.Request) 
 	w.Header().Set("Docker-Content-Digest", digest)
 	w.Header().Set("Content-Length", "0")
 	w.WriteHeader(http.StatusCreated)
+}
+
+// manifestDigestMatches reports whether a digest reference names the body.
+// A tag reference always matches: the digest is computed from the body.
+func (h *HTTPHandler) manifestDigestMatches(w http.ResponseWriter, reference, digest string) bool {
+	if !isManifestDigest(reference) || reference == digest {
+		return true
+	}
+
+	h.log.Warnw("manifest digest mismatch", "reference", reference, "computed", digest)
+	h.errorResponse(w, http.StatusBadRequest, "MANIFEST_INVALID", "manifest digest does not match reference")
+
+	return false
 }
 
 // readManifestBody reads a pushed manifest, answering the client itself when

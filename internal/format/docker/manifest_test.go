@@ -7,6 +7,8 @@ package docker
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -245,6 +247,52 @@ func TestHandlePutManifest_PersistsBlobAndRoundTrips(t *testing.T) {
 
 	if getRec.Body.String() != string(body) {
 		t.Fatalf("GET body = %q, want %q", getRec.Body.String(), body)
+	}
+}
+
+func TestHandlePutManifest_RejectsInvalidTagAndUnverifiableDigest(t *testing.T) {
+	db := newManifestFakeDB("repo-1")
+	h, store := newTestHandler(t, db)
+
+	body := []byte(`{"schemaVersion":2}`)
+	sha512 := "sha512:" + strings.Repeat("a", 128)
+	longTag := strings.Repeat("a", 300)
+
+	for _, ref := range []string{sha512, ".bad:tag", longTag, "sha256:not-a-digest"} {
+		rec := putManifest(t, h, ref, body)
+		if rec.Code != http.StatusBadRequest {
+			t.Errorf("PUT manifests/%s = %d, want 400; body=%s", ref, rec.Code, rec.Body.String())
+		}
+	}
+
+	if len(db.manifests) != 0 || len(db.tags) != 0 {
+		t.Fatalf("rejected push stored manifests=%d tags=%d", len(db.manifests), len(db.tags))
+	}
+
+	// A tag stored before this check can still be read and deleted.
+	sum := sha256.Sum256(body)
+	digestHex := hex.EncodeToString(sum[:])
+	digest := "sha256:" + digestHex
+	if _, err := store.Put(context.Background(), bytes.NewReader(body), map[string]string{"sha256": digestHex}); err != nil {
+		t.Fatalf("store manifest blob: %v", err)
+	}
+
+	db.tags[scoped("", ".bad:tag")] = &models.DockerTag{
+		RepositoryID: "repo-1", Image: "", Name: ".bad:tag", ManifestDigest: digest,
+	}
+	db.manifests[scoped("", digest)] = &models.DockerManifest{
+		RepositoryID: "repo-1", Digest: digest, MediaType: "application/vnd.oci.image.manifest.v1+json", Size: int64(len(body)),
+	}
+
+	getReq := withChiVars(
+		httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v2/myrepo/manifests/.bad:tag", nil),
+		map[string]string{"name": "myrepo", "reference": ".bad:tag"},
+	)
+	getRec := httptest.NewRecorder()
+	h.handleGetManifest(getRec, getReq)
+
+	if getRec.Code != http.StatusOK {
+		t.Errorf("GET existing invalid tag = %d, want 200; body=%s", getRec.Code, getRec.Body.String())
 	}
 }
 
