@@ -176,10 +176,10 @@ func TestOCIGroup_ReferrersMergeReadableMembers(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		name string
+		name                            string
 		merge, hostedOwns, fail, denied bool
-		filter string
-		want []string
+		filter                          string
+		want                            []string
 	}{
 		{name: "empty hosted with proxy artifacts", want: []string{signature, sbom}},
 		{name: "hosted owns image", hostedOwns: true, want: []string{signature}},
@@ -229,7 +229,8 @@ func TestOCIGroup_ReferrersMergeReadableMembers(t *testing.T) {
 							descriptor(sbom, "application/vnd.example.sbom"))
 					}
 
-					_ = json.NewEncoder(w).Encode(map[string]any{"schemaVersion": 2, "mediaType": referrersMediaType, "manifests": manifests})
+					_ = json.NewEncoder(w).
+						Encode(map[string]any{"schemaVersion": 2, "mediaType": referrersMediaType, "manifests": manifests})
 				},
 			}
 			r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v2/all/"+rel, nil)
@@ -247,37 +248,41 @@ func TestOCIGroup_ReferrersMergeReadableMembers(t *testing.T) {
 				return
 			}
 
-			if w.Code != http.StatusOK {
-				t.Fatalf("listing = %d %s", w.Code, w.Body.String())
-			}
-
-			var doc struct {
-				Manifests []struct {
-					Digest      string            `json:"digest"`
-					Annotations map[string]string `json:"annotations"`
-				} `json:"manifests"`
-			}
-
-			if err := json.Unmarshal(w.Body.Bytes(), &doc); err != nil {
-				t.Fatal(err)
-			}
-
-			if len(doc.Manifests) != len(tc.want) {
-				t.Fatalf("manifest count = %d, want %d", len(doc.Manifests), len(tc.want))
-			}
-
-			for i, got := range doc.Manifests {
-				if got.Digest != tc.want[i] || got.Annotations["title"] != "fixture" {
-					t.Errorf("manifest %d = %+v, want %s", i, got, tc.want[i])
-				}
-			}
+			assertMergedReferrers(t, w, tc.want)
 
 			r.Method = http.MethodHead
 			head := httptest.NewRecorder()
 			f.h.ServeOCI(head, r, f.grp, req, rel, be)
-			if head.Code != http.StatusOK || head.Body.Len() != 0 || head.Header().Get("Content-Length") != w.Header().Get("Content-Length") {
+			if head.Code != http.StatusOK || head.Body.Len() != 0 ||
+				head.Header().Get("Content-Length") != w.Header().Get("Content-Length") {
 				t.Errorf("HEAD = %d %s", head.Code, head.Body.String())
 			}
 		})
+	}
+}
+
+func assertMergedReferrers(t *testing.T, w *httptest.ResponseRecorder, want []string) {
+	t.Helper()
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("listing = %d %s", w.Code, w.Body.String())
+	}
+
+	var doc struct {
+		Manifests []struct {
+			Digest      string            `json:"digest"`
+			Annotations map[string]string `json:"annotations"`
+		} `json:"manifests"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Manifests) != len(want) {
+		t.Fatalf("manifest count = %d, want %d", len(doc.Manifests), len(want))
+	}
+	for i, got := range doc.Manifests {
+		if got.Digest != want[i] || got.Annotations["title"] != "fixture" {
+			t.Errorf("manifest %d = %+v, want %s", i, got, want[i])
+		}
 	}
 }

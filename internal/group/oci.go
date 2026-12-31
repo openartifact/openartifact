@@ -126,9 +126,9 @@ func (h *Handler) ServeOCI(
 
 type referrerDescriptor struct {
 	Digest       string `json:"digest"`
-	MediaType    string `json:"mediaType"`
+	MediaType    string `json:"mediaType"` //nolint:tagliatelle // OCI Image Specification requires this exact camelCase field.
 	Size         *int64 `json:"size"`
-	ArtifactType string `json:"artifactType"`
+	ArtifactType string `json:"artifactType"` //nolint:tagliatelle // OCI Image Specification requires this exact camelCase field.
 }
 
 type referrerUnion struct {
@@ -199,8 +199,8 @@ func (h *Handler) serveReferrers(w http.ResponseWriter, r *http.Request, members
 		}
 
 		var doc struct {
-			SchemaVersion int               `json:"schemaVersion"`
-			MediaType     string            `json:"mediaType"`
+			SchemaVersion int               `json:"schemaVersion"` //nolint:tagliatelle // OCI Image Specification requires this exact camelCase field.
+			MediaType     string            `json:"mediaType"`     //nolint:tagliatelle // OCI Image Specification requires this exact camelCase field.
 			Manifests     []json.RawMessage `json:"manifests"`
 		}
 
