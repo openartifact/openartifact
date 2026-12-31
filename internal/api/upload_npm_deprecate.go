@@ -28,13 +28,14 @@ type npmDeprecation struct {
 // publishes, so they must neither demand an attachment nor conflict with the
 // stored version. The versions that remain in pub.Versions are the real
 // publishes. Only versions whose `deprecated` value changed are returned.
+// The boolean reports a nonempty metadata-only request containing only valid existing versions.
 func (h *NPMUploadHandler) extractNPMDeprecations(
 	ctx context.Context,
 	pkg *models.NPMPackage,
 	pub *npmPublishBody,
-) ([]npmDeprecation, error) {
+) ([]npmDeprecation, bool, error) {
 	if pkg == nil {
-		return nil, nil
+		return nil, false, nil
 	}
 
 	var (
@@ -49,12 +50,14 @@ func (h *NPMUploadHandler) extractNPMDeprecations(
 	}
 
 	if len(names) == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
+
+	metadataOnly := len(names) == len(pub.Versions) && len(pub.Attachments) == 0
 
 	found, err := h.db.ListNPMVersionsByNames(ctx, pkg.ID, names)
 	if err != nil {
-		return nil, fmt.Errorf("list npm versions: %w", err)
+		return nil, false, fmt.Errorf("list npm versions: %w", err)
 	}
 
 	for _, version := range names {
@@ -62,6 +65,8 @@ func (h *NPMUploadHandler) extractNPMDeprecations(
 		existing := found[version]
 
 		if existing == nil {
+			metadataOnly = false
+
 			continue // a new version without attachment: left for validation to reject
 		}
 
@@ -69,7 +74,13 @@ func (h *NPMUploadHandler) extractNPMDeprecations(
 
 		var incoming, stored map[string]json.RawMessage
 		if json.Unmarshal(raw, &incoming) != nil || json.Unmarshal(existing.ManifestJSON, &stored) != nil {
+			metadataOnly = false
+
 			continue
+		}
+
+		if incoming == nil || stored == nil {
+			metadataOnly = false
 		}
 
 		if !bytes.Equal(normalizeDeprecated(incoming["deprecated"]), normalizeDeprecated(stored["deprecated"])) {
@@ -77,7 +88,7 @@ func (h *NPMUploadHandler) extractNPMDeprecations(
 		}
 	}
 
-	return out, nil
+	return out, metadataOnly, nil
 }
 
 // normalizeDeprecated maps absent, null and "" to nil: all three mean "not

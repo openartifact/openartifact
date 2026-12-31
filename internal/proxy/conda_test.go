@@ -248,6 +248,55 @@ func TestConda_PackagesAreVerifiedAgainstRepodata(t *testing.T) {
 	}
 }
 
+func TestConda_AdvertisedPackageRefreshesOlderRepodata(t *testing.T) {
+	for _, alt := range []string{"linux-64/current_repodata.json", "linux-64/repodata.json"} {
+		t.Run(alt, func(t *testing.T) {
+			f, up := condaFixture(t)
+			const full = "linux-64/repodata.json.zst"
+			const file = "linux-64/new-1.0-0.conda"
+			body := []byte("new package")
+
+			if w := f.do(http.MethodGet, "linux-64/"+condaPkg); w.Code != http.StatusOK {
+				t.Fatalf("initial package = %d", w.Code)
+			}
+
+			f.age(full, time.Second) // still within the refresh cooldown
+			next := condaRepodata(`{"subdir":"linux-64"}`, nil, map[string]string{
+				"new-1.0-0.conda": condaEntryJSON("new", sum(string(body)), "", int64(len(body))),
+			})
+			up.set(full, zstdOf(t, next))
+			up.set(alt, next)
+			up.set(file, body)
+
+			if w := f.do(http.MethodGet, alt); w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), next) {
+				t.Fatalf("advertising index = %d", w.Code)
+			}
+
+			if w := f.do(http.MethodGet, file); w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), body) {
+				t.Fatalf("advertised package = %d %q", w.Code, w.Body.String())
+			}
+
+			if up.hitsOf(full) != 2 || up.hitsOf(file) != 1 {
+				t.Fatalf("full index hits = %d; package hits = %d", up.hitsOf(full), up.hitsOf(file))
+			}
+
+			for _, missing := range []string{"linux-64/ghost-1.0-0.conda", "linux-64/ghost-2.0-0.conda"} {
+				if w := f.do(http.MethodGet, missing); w.Code != http.StatusNotFound {
+					t.Fatalf("unlisted package = %d", w.Code)
+				}
+
+				if up.hitsOf(missing) != 0 {
+					t.Fatal("unlisted package requested upstream")
+				}
+			}
+
+			if up.hitsOf(full) != 2 {
+				t.Fatalf("full index was refreshed again: %d", up.hitsOf(full))
+			}
+		})
+	}
+}
+
 func TestConda_RefusesPackagesThatMismatchOrAreNotListed(t *testing.T) {
 	f, up := condaFixture(t)
 

@@ -128,6 +128,8 @@ func (m *Metadata) Marshal() ([]byte, error) {
 //     prefix);
 //   - version (snapshot) level: the document with the newest lastUpdated wins
 //     as a whole, since snapshot builds of different members cannot be mixed.
+//     A snapshot document is one whose version is a SNAPSHOT. Old artifact-level
+//     documents also name a release at the top; that is not a snapshot document.
 func MergeMetadata(docs ...*Metadata) (*Metadata, error) {
 	if len(docs) == 0 {
 		return nil, ErrNoMetadata
@@ -149,14 +151,31 @@ func MergeMetadata(docs ...*Metadata) (*Metadata, error) {
 		}
 	}
 
-	if merged.Version != "" {
+	if snapshotLevel(docs) {
 		return newestSnapshotMetadata(docs), nil
 	}
+
+	// Artifact-level documents list versions; a leftover top-level release from
+	// an old member is not part of the merged document.
+	merged.Version = ""
 
 	merged.Plugins = mergePlugins(docs)
 	merged.Versioning = mergeVersioning(docs)
 
 	return merged, nil
+}
+
+// snapshotLevel reports whether docs are version-level snapshot metadata: the
+// version they name is a SNAPSHOT. A top-level release version on old
+// artifact-level metadata does not count.
+func snapshotLevel(docs []*Metadata) bool {
+	for _, d := range docs {
+		if strings.HasSuffix(strings.TrimSpace(d.Version), "-SNAPSHOT") {
+			return true
+		}
+	}
+
+	return false
 }
 
 func newestSnapshotMetadata(docs []*Metadata) *Metadata {

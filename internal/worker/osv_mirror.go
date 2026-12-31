@@ -56,9 +56,9 @@ type OSVRematchStats struct {
 	Detected int
 	Resolved int
 	Updated  int
-	// Silent is set for the first import of an ecosystem: it creates the
-	// findings without raising events, so enabling the mirror on an instance
-	// full of packages does not flood the webhooks.
+	// Silent is set until the first re-match of an ecosystem has completed: it
+	// creates the findings without raising events, so enabling the mirror on an
+	// instance full of packages does not flood the webhooks.
 	Silent bool
 	// Started is when the re-match began and Took how long it ran.
 	Started time.Time
@@ -263,7 +263,7 @@ type rematchPlan struct {
 	// first import, a pass a crash cut short, or a last re-match by an older
 	// server.
 	full map[string]bool
-	// silent marks the first imports.
+	// silent marks the ecosystems that had no complete re-match yet.
 	silent map[string]bool
 	// since is when the last completed re-match of an ecosystem started: the
 	// package versions stored after it are matched too.
@@ -293,7 +293,9 @@ func (w *OSVMirrorWorker) importAll(ctx context.Context, stats *OSVMirrorStats) 
 			st = &models.OSVMirrorState{Ecosystem: eco}
 		}
 
-		plan.silent[eco] = st.HighWater == nil
+		// The import saves its high-water mark before anything is matched: the
+		// baseline ends with the first re-match that ran to its end.
+		plan.silent[eco] = st.HighWater == nil || st.RematchedAt == nil
 		// The last condition: an older server completed the last re-match.
 		plan.full[eco] = st.RematchPending || st.RematchedAt == nil ||
 			st.RatedRematchAt == nil || !st.RatedRematchAt.Equal(*st.RematchedAt)
