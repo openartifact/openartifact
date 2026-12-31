@@ -157,14 +157,21 @@ func safeRedirectPath(p string) string {
 // requireSameOrigin rejects browser-initiated cross-site requests to the
 // unauthenticated session endpoints (login CSRF). Non-browser clients send
 // neither Sec-Fetch-Site nor Origin and pass.
-func requireSameOrigin(w http.ResponseWriter, r *http.Request) bool {
-	cross := r.Header.Get("Sec-Fetch-Site") == "cross-site"
+func requireSameOrigin(w http.ResponseWriter, r *http.Request, baseURL string, trusted *middleware.TrustedProxies) bool {
+	cross := r.Header.Get("Sec-Fetch-Site") == "cross-site" || len(r.Header.Values("Origin")) > 1
 
-	if origin := r.Header.Get("Origin"); origin != "" && origin != "null" {
-		u, err := url.Parse(origin)
-		cross = cross || err != nil || !strings.EqualFold(u.Host, r.Host)
-	} else if origin == "null" {
-		cross = true
+	if raw := r.Header.Get("Origin"); raw != "" {
+		origin := strings.ToLower(strings.TrimSpace(raw))
+		requestOrigin := publicurl.Origin(r, trusted.TrustsPeer)
+		allowed := requestOrigin != "" && origin == requestOrigin
+		if !allowed {
+			u, err := url.Parse(baseURL)
+			if err == nil && u.Host != "" && u.User == nil && (u.Scheme == "http" || u.Scheme == "https") {
+				allowed = origin == strings.ToLower(u.Scheme+"://"+u.Host)
+			}
+		}
+
+		cross = cross || !allowed
 	}
 
 	if cross {
@@ -177,8 +184,8 @@ func requireSameOrigin(w http.ResponseWriter, r *http.Request) bool {
 
 // requireJSONSameOrigin additionally demands a JSON content type, which a
 // cross-site HTML form cannot produce without a CORS preflight.
-func requireJSONSameOrigin(w http.ResponseWriter, r *http.Request) bool {
-	if !requireSameOrigin(w, r) {
+func requireJSONSameOrigin(w http.ResponseWriter, r *http.Request, baseURL string, trusted *middleware.TrustedProxies) bool {
+	if !requireSameOrigin(w, r, baseURL, trusted) {
 		return false
 	}
 
