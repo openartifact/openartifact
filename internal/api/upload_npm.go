@@ -444,12 +444,20 @@ func (h *NPMUploadHandler) handlePublish(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
-	deprecations, derr := h.extractNPMDeprecations(r.Context(), pkg, &pub)
+	deprecations, metadataOnly, derr := h.extractNPMDeprecations(r.Context(), pkg, &pub)
 	if derr != nil {
 		uploadResult = "error"
 
 		h.log.Errorw("failed to read npm versions for deprecation", "pkg", pub.Name, "error", derr)
 		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return
+	}
+
+	// An unchanged deprecation packument is a successful no-op, not an empty publish.
+	// Do not mark the packument stale, touch tags or emit upload events for it.
+	if metadataOnly && len(deprecations) == 0 {
+		writeNPMPublishResponse(w, pub.Name)
 
 		return
 	}
@@ -704,9 +712,13 @@ func (h *NPMUploadHandler) handlePublish(w http.ResponseWriter, r *http.Request)
 		)
 	}
 
+	writeNPMPublishResponse(w, pub.Name)
+}
+
+func writeNPMPublishResponse(w http.ResponseWriter, name string) {
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"ok":  true,
-		"id":  pub.Name,
+		"id":  name,
 		"rev": "1-" + time.Now().UTC().Format("20060102150405"),
 	})
 }
