@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"mime"
 	"net/http"
 	"net/http/httptest"
@@ -321,9 +322,7 @@ func TestYankPlatformSelection(t *testing.T) {
 				{ID: "new", Name: "demo", Version: "2.0.0", Platform: "ruby"},
 			}
 			form := url.Values{"gem_name": {"demo"}, "version": {"1.0.0"}}
-			for key, values := range tc.body {
-				form[key] = values
-			}
+			maps.Copy(form, tc.body)
 
 			yank := func() int {
 				req := formattest.Request(http.MethodDelete, "/repos/myrepo/api/v1/gems/yank"+tc.query,
