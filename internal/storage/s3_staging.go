@@ -14,7 +14,10 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	awsmiddleware "github.com/aws/aws-sdk-go-v2/aws/middleware"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
+	"github.com/aws/smithy-go/middleware"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 	"github.com/google/uuid"
 )
 
@@ -92,6 +95,10 @@ func (s *S3BlobStore) statObject(ctx context.Context, key string) (StagedObject,
 		return StagedObject{}, fmt.Errorf("s3: head %s: %w", key, err)
 	}
 
+	if servedDecompressed(out.ResultMetadata) {
+		return StagedObject{}, errStoredGzip(key)
+	}
+
 	if out.ContentLength == nil || out.ETag == nil || *out.ETag == "" {
 		return StagedObject{}, fmt.Errorf( //nolint:err113 // dynamic error with runtime context
 			"s3: head %s: missing ContentLength or ETag",
@@ -140,7 +147,26 @@ func (s *S3BlobStore) openVersioned(ctx context.Context, key, version string, op
 		return nil, ErrStagingChanged
 	}
 
+	if servedDecompressed(out.ResultMetadata) {
+		_ = out.Body.Close()
+
+		return nil, errStoredGzip(key)
+	}
+
 	return out.Body, nil
+}
+
+func errStoredGzip(key string) error {
+	return fmt.Errorf("%w: %s is stored with Content-Encoding gzip", ErrStagingChanged, key)
+}
+
+// servedDecompressed reports whether the answer to a HEAD or GET came from an
+// object with Content-Encoding gzip on Google Cloud Storage, which decompresses
+// it for a client that does not accept gzip: the bytes read are not the stored ones.
+func servedDecompressed(md middleware.Metadata) bool {
+	resp, ok := awsmiddleware.GetRawResponse(md).(*smithyhttp.Response)
+
+	return ok && strings.EqualFold(resp.Header.Get("X-Goog-Stored-Content-Encoding"), "gzip")
 }
 
 // sameETag compares two ETags ignoring surrounding quotes.

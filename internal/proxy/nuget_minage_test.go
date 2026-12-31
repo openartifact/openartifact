@@ -357,6 +357,8 @@ func TestNuGetMinAge_YoungFilesAreRefusedAndNeverFetched(t *testing.T) {
 	for _, p := range []string{
 		"v3/package/lib.a/2.0.0/lib.a.2.0.0.nupkg",
 		"v3/package/lib.a/2.0.0/lib.a.nuspec",
+		"v3/package/lib.a/2.1.0/lib.a.2.1.0.nupkg", // not in the registration yet
+		"v3/package/lib.a/2.1.0/lib.a.nuspec",
 	} {
 		if w := f.do(http.MethodGet, p); w.Code != http.StatusForbidden {
 			t.Errorf("GET %s = %d %q, want 403", p, w.Code, w.Body.String())
@@ -375,6 +377,14 @@ func TestNuGetMinAge_YoungFilesAreRefusedAndNeverFetched(t *testing.T) {
 		if w := f.do(http.MethodGet, p); w.Code != http.StatusOK {
 			t.Errorf("GET %s = %d %q, want 200", p, w.Code, w.Body.String())
 		}
+	}
+}
+
+func TestNuGetMinAge_PackageWithoutRegistrationIsServed(t *testing.T) {
+	f, _ := nugetAgeFixture(t, nugetAgeGate)
+
+	if w := f.do(http.MethodGet, "v3/package/undated/1.0.0/undated.nuspec"); w.Code != http.StatusOK {
+		t.Errorf("nuspec of a package the feed cannot date = %d, want 200", w.Code)
 	}
 }
 

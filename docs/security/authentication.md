@@ -46,7 +46,7 @@ curl -sS -c jar -X POST HOST/api/v1/auth/login \
 | `POST /api/v1/auth/login` | JSON body `username`, `password` (`Content-Type: application/json` is required; form bodies get 415). Browser requests from another origin (`Origin` / `Sec-Fetch-Site: cross-site`) get 403, which closes login CSRF |
 | `POST /api/v1/auth/logout` | ends the session; cross-origin browser requests get 403 |
 | `GET /api/v1/auth/me` | current user, `is_admin`, `groups`; works with any credential |
-| `POST /api/v1/auth/change-password` | `{current_password,new_password}`; session only (tokens get 403); revokes the user's other sessions; wrong guesses count against the login failure budget |
+| `POST /api/v1/auth/change-password` | `{current_password,new_password}`, which must differ (`400`) when a change is forced; session only (tokens get 403); revokes the user's other sessions; wrong guesses count against the login failure budget |
 
 - Login sets two cookies: `oa_session` (HttpOnly, SameSite=Lax) and `oa_csrf` (readable by JS).
 - Both are `Secure` over TLS, when `X-Forwarded-Proto: https` arrives from a trusted proxy, or when `BASE_URL` is `https://`. HSTS is sent only when `server.tlsEnabled` is set or `BASE_URL` is `https://`; the `X-Forwarded-Proto` header does not enable it.

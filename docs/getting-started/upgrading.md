@@ -222,6 +222,31 @@ An older binary does not refuse a database with newer migrations, because it onl
 
 Newest first. Each version starts with **What you must do**; the text below it lists the details. When you skip versions, read every section between yours and the target.
 
+### 0.34.1
+
+**What you must do**
+
+Nothing. Upgrading is recommended for every 0.34.0 installation and for older ones. The [migration](#database-migrations) `079` only replaces a database function.
+
+**What changes**
+
+- **Uploads through presigned URLs.** The size and SHA-256 are checked on the bytes as they are stored, whatever `Content-Encoding` the client set. On Google Cloud Storage, `complete` refuses an object stored with `Content-Encoding: gzip`: upload it without that header.
+- **NuGet minimum age.** The `.nupkg` and `.nuspec` of a version that the upstream has not registered yet answer `403`, as the version list already left it out. See [NuGet minimum age](../formats/nuget.md#minimum-age-and-curation).
+- **Password change.** A user who must change the password has to choose a different one: `POST /api/v1/auth/change-password` answers `400` for the current one. Check scripts that set the first password.
+- **Hugging Face proxies.** Slow clients no longer delay requests to other proxy repositories.
+- **Large repositories.** Deleting, purging or restoring a repository with many files is faster.
+- **Downloads.** A ranged download opens the blob at its offset. Presigned downloads stay on with cold storage tiers or a replica.
+- **Terraform proxies.** Removing a cached version removes its files.
+- **Maven groups.** Versions stay listed when an old `maven-metadata.xml` of a member names a release at the top.
+- **npm.** Unpublishing a version keeps a dist-tag that was moved to another version at the same time. `npm deprecate` succeeds when nothing changes.
+- **RubyGems.** `gem yank --platform ruby` yanks only the `ruby` build. Without `--platform` every build of the version is yanked, as before.
+- **CRAN and Conda proxies.** An archived CRAN package no longer answers `404` while the archive is asked. A Conda package missing from the cached index makes the proxy refresh that index, at most once per minute.
+- **Docker.** Pushes that share layers no longer block each other with a database deadlock.
+- **Cleanup and quotas.** Deleted files are given back to the quota once, together with the deletion.
+- **Users.** Editing a user no longer cancels a forced password change.
+- **Error answers.** Failed reads of hosted repositories are sent with `Cache-Control: no-store`.
+- **OSV webhooks.** The first import of an ecosystem stays silent until it has been matched completely, also after a restart.
+
 ### 0.34.0
 
 **What you must do**
