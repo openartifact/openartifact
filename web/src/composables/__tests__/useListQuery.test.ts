@@ -4,7 +4,8 @@
 
 import { describe, it, expect, beforeEach } from 'bun:test'
 import { flushPromises, mount } from '@vue/test-utils'
-import { createMemoryHistory, createRouter, type Router } from 'vue-router'
+import { createMemoryHistory, createRouter, RouterView, type Router } from 'vue-router'
+import { h, onScopeDispose } from 'vue'
 import { useListQuery, type ListQuery, type ListRequest, type ListResponse } from '../useListQuery'
 import { enumParam, strParam } from '../useUrlState'
 
@@ -92,6 +93,68 @@ describe('useListQuery (page paging)', () => {
     await flushPromises()
     expect(list.rows.value).toEqual([{ id: 'c' }])
     expect(list.loading.value).toBe(false)
+  })
+
+  it('does not move another list to a different page after navigation away', async () => {
+    let disposed = false
+    let old!: ListQuery<typeof filters, Row>
+    let current!: ListQuery<typeof filters, Row>
+    router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        {
+          path: '/old',
+          component: {
+            setup() {
+              old = useListQuery({ filters, fetch: fetcher, debounce: ['q'], debounceMs: 200, limit: 2 })
+              onScopeDispose(() => { disposed = true })
+              return () => null
+            },
+          },
+        },
+        {
+          path: '/current',
+          component: {
+            setup() {
+              current = useListQuery({ filters, fetch: fetcher, limit: 2 })
+              return () => null
+            },
+          },
+        },
+      ],
+    })
+    await router.push('/old?page=4')
+    const wrapper = mount({ render: () => h(RouterView) }, { global: { plugins: [router] } })
+    await flushPromises()
+    expect(calls).toHaveLength(1)
+
+    old.setFilter('q', 'abandoned')
+    await router.push('/current?page=4')
+    await flushPromises()
+    expect(disposed).toBe(true)
+    expect(calls).toHaveLength(2)
+    calls[1].resolve({ rows: [{ id: 'current' }], total: 20 })
+    await flushPromises()
+
+    // The old list would have moved to page 2 while it was still mounted.
+    calls[0].resolve({ rows: [], total: 3 })
+    await flushPromises()
+    expect(router.currentRoute.value.fullPath).toBe('/current?page=4')
+    expect(calls).toHaveLength(2)
+    expect(current.rows.value).toEqual([{ id: 'current' }])
+    await wait(250)
+    expect(router.currentRoute.value.fullPath).toBe('/current?page=4')
+    expect(calls).toHaveLength(2)
+
+    // An action of the old view that ends now, such as a delete, does nothing here.
+    void old.reload()
+    old.setPage(2)
+    old.setFilter('q', 'late')
+    old.clear()
+    await wait(250)
+    expect(router.currentRoute.value.fullPath).toBe('/current?page=4')
+    expect(calls).toHaveLength(2)
+    wrapper.unmount()
   })
 
   it('stays on an empty page when nothing matches or the total does not explain it', async () => {

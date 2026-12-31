@@ -6,7 +6,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Web UI
 
-This page is a map of the web UI: the seven areas, the command palette, repository and artifact pages, the security inbox and the settings hub. Every page shows a breadcrumb trail, and every filter, tab and page is part of the URL, so a link copied from the address bar opens the same view.
+This page is a map of the web UI: the seven areas, the command palette, repository and artifact pages, the security inbox and the settings hub. Every page shows a breadcrumb trail, and every filter, tab and page is part of the URL, so a link copied from the address bar opens the same view. When you leave a paginated list, a delayed response from that list does not change the page of the view you have opened.
 
 ## The shell
 

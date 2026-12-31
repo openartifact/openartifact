@@ -128,7 +128,17 @@ export function useListQuery<S extends Schema, Row, Meta = undefined>(opts: List
 
   let timer: ReturnType<typeof setTimeout> | undefined
   let pending: Record<string, unknown> | null = null
-  onScopeDispose(() => clearTimeout(timer))
+  let disposed = false
+  onScopeDispose(() => {
+    disposed = true
+    clearTimeout(timer)
+    generation++
+  })
+
+  // Once the view is left, the URL belongs to the next one.
+  async function setUrl(patch: Record<string, unknown>): Promise<void> {
+    if (!disposed) await url.set(patch as Partial<Values<S>>)
+  }
 
   // Text drafts: what the input shows. Re-synced from the URL on back/forward.
   const text = reactive<Record<string, string>>({})
@@ -143,7 +153,7 @@ export function useListQuery<S extends Schema, Row, Meta = undefined>(opts: List
   function commit(patch: Record<string, unknown>): void {
     // A filter change always returns to the first page and drops any cursor.
     const next = paging === 'page' ? { ...patch, [PAGE]: 1 } : patch
-    void url.set(next as Partial<Values<S>>)
+    void setUrl(next)
   }
 
   function flush(extra: Record<string, unknown> = {}): void {
@@ -179,14 +189,14 @@ export function useListQuery<S extends Schema, Row, Meta = undefined>(opts: List
   }
 
   function setPage(n: number): void {
-    if (paging === 'page') void url.set({ [PAGE]: Math.max(1, n) } as unknown as Partial<Values<S>>)
+    if (paging === 'page') void setUrl({ [PAGE]: Math.max(1, n) })
   }
 
   function setSort(key: string): void {
     if (!sorts.includes(key)) return
     const nextDir = sort.value === key ? (dir.value === 'asc' ? 'desc' : 'asc') : defaultDir
     const patch = { [SORT]: key, [DIR]: nextDir, ...(paging === 'page' ? { [PAGE]: 1 } : {}) }
-    void url.set(patch as unknown as Partial<Values<S>>)
+    void setUrl(patch)
   }
 
   function clear(): void {
@@ -196,7 +206,7 @@ export function useListQuery<S extends Schema, Row, Meta = undefined>(opts: List
     const patch: Record<string, unknown> = {}
     for (const k of filterKeys) patch[k] = opts.filters[k].default
     if (paging === 'page') patch[PAGE] = 1
-    void url.set(patch as Partial<Values<S>>)
+    void setUrl(patch)
   }
 
   /** Leaves a page behind the last one (its rows were deleted, or an old link); true when the new page is being loaded. */
@@ -204,11 +214,12 @@ export function useListQuery<S extends Schema, Row, Meta = undefined>(opts: List
     if (paging !== 'page' || res.rows.length > 0 || page.value <= 1 || !res.total) return false
     const last = Math.max(1, Math.ceil(res.total / limit))
     if (last >= page.value) return false
-    await url.set({ [PAGE]: last } as unknown as Partial<Values<S>>)
+    await setUrl({ [PAGE]: last })
     return page.value === last
   }
 
   async function run(append: boolean): Promise<void> {
+    if (disposed) return
     const mine = ++generation
     let moved = false
     loading.value = true
