@@ -257,7 +257,14 @@ func (w *AIAnalysisWorker) process(req AIAnalysisRequest) {
 
 // save upserts an analysis record, logging a failure.
 func (w *AIAnalysisWorker) save(a *models.AIAnalysis) bool {
-	ctx, cancel := context.WithTimeout(w.ctx, 30*time.Second)
+	parent := w.ctx
+	// A terminal write completes an already-started analysis. Shutdown may
+	// cancel the model call, but must not cancel recording its final status.
+	if a.Status == "failed" || a.Status == "completed" {
+		parent = context.WithoutCancel(parent)
+	}
+
+	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 
 	if err := w.db.UpsertAIAnalysis(ctx, a); err != nil {
@@ -286,6 +293,10 @@ func (w *AIAnalysisWorker) analyze(client *ai.Client, pending *models.AIAnalysis
 
 		pending.Status = "failed"
 		pending.ErrorMessage = "ai analysis failed; see server logs"
+		if w.ctx.Err() != nil {
+			pending.ErrorMessage = "ai analysis interrupted by shutdown; retry the analysis"
+		}
+
 		pending.ModelUsed = client.Model()
 		w.save(pending)
 
