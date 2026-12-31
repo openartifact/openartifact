@@ -15,7 +15,9 @@ import (
 )
 
 // revision is a published recipe or package revision and when it was
-// published (the upload time of its manifest).
+// published (the first store time of its manifest). Later row changes, a
+// restore from the trash included, leave that time alone; an import keeps
+// the time of the source.
 type revision struct {
 	ID   string
 	Time time.Time
@@ -49,7 +51,7 @@ func recipeRevisions(files []*models.ConanPackage) []revision {
 
 	for _, f := range files {
 		if isLive(f) && f.PackageID == "" && f.Filename == manifestFile {
-			revs = append(revs, revision{ID: f.RecipeRevision, Time: f.UpdatedAt})
+			revs = append(revs, revision{ID: f.RecipeRevision, Time: f.CreatedAt})
 		}
 	}
 
@@ -65,7 +67,7 @@ func packageRevisions(files []*models.ConanPackage, rrev, pid string) []revision
 
 	for _, f := range files {
 		if isLive(f) && f.RecipeRevision == rrev && f.PackageID == pid && f.Filename == manifestFile {
-			revs = append(revs, revision{ID: f.PackageRevision, Time: f.UpdatedAt})
+			revs = append(revs, revision{ID: f.PackageRevision, Time: f.CreatedAt})
 		}
 	}
 

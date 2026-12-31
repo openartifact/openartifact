@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/format/formattest"
@@ -301,13 +302,81 @@ func TestLatestIsTheNewestPublishedRevision(t *testing.T) {
 		t.Errorf("revisions = %+v, want newest first", revs)
 	}
 
-	// Re-uploading the manifest of the older revision republishes it.
+	// Replacing the manifest of the older revision keeps its publication time,
+	// so latest stays the newer revision.
 	e.mustDo(http.MethodPut, recipeFileURL(rrev1, "conanmanifest.txt"), "touched", http.StatusCreated)
 
 	latest = decode[struct{ Revision string }](t, e.mustDo(http.MethodGet, recipeURL+"/latest", "", http.StatusOK))
-	if latest.Revision != rrev1 {
-		t.Errorf("latest after republish = %s, want %s", latest.Revision, rrev1)
+	if latest.Revision != rrev2 {
+		t.Errorf("latest after replacing the older manifest = %s, want %s", latest.Revision, rrev2)
 	}
+}
+
+// TestRevisionTimeSurvivesRestoreAndImport: latest and the revision list use
+// the first store time of the manifest. A restore that only moves updated_at
+// must not make an older revision the latest one, and an import must keep the
+// source times even when the newer revision arrives last.
+func TestRevisionTimeSurvivesRestoreAndImport(t *testing.T) {
+	t.Run("restore", func(t *testing.T) {
+		e := newEnv(t)
+		e.publishRecipe(rrev1)
+		e.publishRecipe(rrev2)
+
+		before := decode[struct{ Revision, Time string }](t, e.mustDo(http.MethodGet, recipeURL+"/latest", "", http.StatusOK))
+		if before.Revision != rrev2 {
+			t.Fatalf("latest before restore = %s, want %s", before.Revision, rrev2)
+		}
+
+		e.db.bumpManifestUpdatedAt(rrev1)
+
+		latest := decode[struct{ Revision, Time string }](t, e.mustDo(http.MethodGet, recipeURL+"/latest", "", http.StatusOK))
+		if latest.Revision != rrev2 {
+			t.Errorf("latest after restore = %s, want %s", latest.Revision, rrev2)
+		}
+
+		revs := decode[revisionsResponse](t, e.mustDo(http.MethodGet, recipeURL+"/revisions", "", http.StatusOK))
+		if len(revs.Revisions) != 2 || revs.Revisions[0].Revision != rrev2 || revs.Revisions[1].Revision != rrev1 {
+			t.Errorf("revisions after restore = %+v, want newest first", revs)
+		}
+	})
+
+	t.Run("import", func(t *testing.T) {
+		e := newEnv(t)
+		older := formattest.Origin()
+		newer := older.Add(time.Hour)
+
+		putImported := func(rrev string, at time.Time) {
+			t.Helper()
+
+			register := formattest.AtOrigin(e.h.RegisterRepoRoutes, at)
+			for _, f := range []string{"conan_export.tgz", "conan_sources.tgz", "conanfile.py", "conanmanifest.txt"} {
+				w := formattest.Do(register, formattest.Request(http.MethodPut, recipeFileURL(rrev, f), strings.NewReader(f+"@"+rrev)))
+				if w.Code != http.StatusCreated {
+					t.Fatalf("PUT %s = %d: %s", recipeFileURL(rrev, f), w.Code, w.Body.String())
+				}
+			}
+		}
+
+		// The newer revision is stored first; the older one arrives last.
+		putImported(rrev2, newer)
+		putImported(rrev1, older)
+
+		latest := decode[struct{ Revision, Time string }](t, e.mustDo(http.MethodGet, recipeURL+"/latest", "", http.StatusOK))
+		if latest.Revision != rrev2 {
+			t.Errorf("latest after import = %s, want %s", latest.Revision, rrev2)
+		}
+
+		revs := decode[revisionsResponse](t, e.mustDo(http.MethodGet, recipeURL+"/revisions", "", http.StatusOK))
+		if len(revs.Revisions) != 2 || revs.Revisions[0].Revision != rrev2 || revs.Revisions[1].Revision != rrev1 {
+			t.Fatalf("revisions after import = %+v, want newest first", revs)
+		}
+
+		wantNewer := newer.UTC().Format("2006-01-02T15:04:05.000000+00:00")
+		wantOlder := older.UTC().Format("2006-01-02T15:04:05.000000+00:00")
+		if revs.Revisions[0].Time != wantNewer || revs.Revisions[1].Time != wantOlder {
+			t.Errorf("revision times = %q, %q, want %q, %q", revs.Revisions[0].Time, revs.Revisions[1].Time, wantNewer, wantOlder)
+		}
+	})
 }
 
 func TestPackageRevisionsAndLatest(t *testing.T) {

@@ -583,6 +583,7 @@ func fuzzConanFiles(ops []byte) []*models.ConanPackage {
 			Name: "n", Version: "1", UserChannel: "_/_",
 			RecipeRevision: rrevs[int(ops[0])%len(rrevs)], PackageID: pids[int(ops[1])%len(pids)],
 			PackageRevision: prevs[int(ops[2])%len(prevs)], Filename: names[int(ops[3])%len(names)],
+			CreatedAt: origin.Add(time.Duration(ops[4]%4) * time.Second),
 			UpdatedAt: origin.Add(time.Duration(ops[4]%4) * time.Second),
 		}
 
@@ -608,9 +609,9 @@ func fuzzWantRevisions(files []*models.ConanPackage, rrev, pid string) []revisio
 
 		switch {
 		case pid == "":
-			revs = append(revs, revision{ID: f.RecipeRevision, Time: f.UpdatedAt})
+			revs = append(revs, revision{ID: f.RecipeRevision, Time: f.CreatedAt})
 		case f.RecipeRevision == rrev:
-			revs = append(revs, revision{ID: f.PackageRevision, Time: f.UpdatedAt})
+			revs = append(revs, revision{ID: f.PackageRevision, Time: f.CreatedAt})
 		}
 	}
 
