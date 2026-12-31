@@ -8,6 +8,7 @@ import { QUERY_TOO_BROAD, search } from '../api/search'
 import { searchRepositories, searchUsers } from '../api/paletteSearch'
 import { listProjects } from '../api/projects'
 import { listBundles } from '../api/bundles'
+import { artifactPath } from '../lib/artifactPath'
 import { EMPTY_ENTITIES, type EntityResults, type PaletteItem } from '../lib/palette'
 
 /**
@@ -37,11 +38,6 @@ interface PaletteSearchOptions {
 }
 
 const enc = encodeURIComponent
-
-/** Package names may contain slashes (npm scopes, image paths, Go modules): keep them as path separators. */
-function packagePath(repo: string, name: string): string {
-  return `/repos/${enc(repo)}/packages/${name.split('/').map(enc).join('/')}`
-}
 
 /**
  * Debounced entity search for the command palette. The static results (pages,
@@ -143,7 +139,7 @@ export function usePaletteSearch(options: PaletteSearchOptions) {
               icon: 'packages',
               format: p.format,
               mono: true,
-              to: packagePath(p.repository, p.name),
+              to: artifactPath(p.repository, p.name),
             })),
           }),
         ).catch((err: unknown) => {
