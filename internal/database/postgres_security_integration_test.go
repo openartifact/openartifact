@@ -1053,7 +1053,8 @@ func TestSecurityFindings_HideTrashedRepository(t *testing.T) {
 	summaryCritical := func() int {
 		t.Helper()
 
-		s, err := f.pg.SecurityFindingsSummary(context.Background(), models.FindingFilter{Scope: models.FindingScope{All: true}, Repo: "npm-main"})
+		filter := models.FindingFilter{Scope: models.FindingScope{All: true}, Repo: "npm-main"}
+		s, err := f.pg.SecurityFindingsSummary(context.Background(), filter)
 		if err != nil {
 			t.Fatalf("summary: %v", err)
 		}
