@@ -4,13 +4,13 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 6e1b59207f334422371bfe90f48ec68b168c6e0f0a0b435f4dfb7001b29005b8 -->
+<!-- English source sha256: 0e757296d50920fb652fe9506c5b86f44695ecdd74d0afa1a74b18638a296eb7 -->
 
 # Web UI
 
 > 简体中文 · [English](../../getting-started/web-ui.md)
 
-本页是 Web UI 的地图:七个区域、命令面板、仓库和制品页面、安全收件箱,以及设置中心。每个页面都显示面包屑导航,每个筛选、选项卡和页面都是 URL 的一部分,所以从地址栏复制来的链接会打开同一个视图。
+本页是 Web UI 的地图:七个区域、命令面板、仓库和制品页面、安全收件箱,以及设置中心。每个页面都显示面包屑导航,每个筛选、选项卡和页面都是 URL 的一部分,所以从地址栏复制来的链接会打开同一个视图。离开分页列表后,该列表迟到的响应不会改变你已打开视图的页码。
 
 ## 外壳
 

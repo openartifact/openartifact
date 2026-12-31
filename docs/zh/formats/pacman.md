@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: a7d811385e010e6954fd12f1e0b4a0c3605b18402c2918c4c27a97993d1709db -->
+<!-- English source sha256: 7494e4c93a6068e4a0f0d1bbb67fc0a05d1f9bbde613887904f9d199af469a42 -->
 
 # Arch Linux(pacman)
 
@@ -73,7 +73,7 @@ CLI 从文件名推导地址:
 oa upload REPO my-package-1.0-1-x86_64.pkg.tar.zst [my-package-1.0-1-x86_64.pkg.tar.zst.sig]
 ```
 
-见 [CLI](../integrations/cli.md)。Web UI 的上传区接受软件包和 `.sig` 文件。
+见 [CLI](../integrations/cli.md)。Web UI 的上传区接受软件包和 `.sig` 文件。架构字段决定 `any` 软件包的目录;其他软件包使用文件名中的架构。更改该字段只影响下一次选择,不影响仍在排队的文件。
 
 规则:
 
