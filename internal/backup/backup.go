@@ -274,6 +274,17 @@ type Engine struct {
 
 	// regen schedules metadata regeneration for restored repositories; optional.
 	regen *lifecycle.Workers
+
+	// jobMu guards jobHolds: the backups this process is running, each with
+	// the cluster lock that tells other replicas the job is still alive.
+	jobMu    sync.Mutex
+	jobHolds map[string]*jobHold
+}
+
+// jobHold is one process's claim on a backup job.
+type jobHold struct {
+	n       int
+	release func()
 }
 
 // SetWorkers wires the metadata workers so a restore regenerates the generated
@@ -287,6 +298,7 @@ func NewEngine(db EngineStore, blobStore storage.BlobStore, log *logger.Logger, 
 		blobStore: blobStore,
 		log:       log,
 		backupDir: backupDir,
+		jobHolds:  map[string]*jobHold{},
 	}
 }
 
@@ -336,6 +348,12 @@ func (e *Engine) RunBackup(ctx context.Context, jobID, backupType string) error 
 	if job == nil {
 		return fmt.Errorf("backup job not found: %s", jobID) //nolint:err113 // dynamic error with runtime context
 	}
+
+	release, err := e.HoldJob(ctx, jobID)
+	if err != nil {
+		return err
+	}
+	defer release()
 
 	if !e.opMu.TryRLock() {
 		job.Status = "failed"

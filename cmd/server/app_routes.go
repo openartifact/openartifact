@@ -423,6 +423,11 @@ func (a *app) registerWebhooksAndBackup() {
 	backupEngine.SetLeaseTTL(a.cfg.Backup.LeaseTTL)
 	backupEngine.SetWorkers(w.metadata)
 	a.setupBackupAI(backupEngine)
+	a.tasks.Go(func(ctx context.Context) {
+		if err := backupEngine.RecoverInterrupted(ctx); err != nil {
+			log.Errorw("failed to recover interrupted backups", "error", err)
+		}
+	})
 	api.NewBackupHandler(db, log, evaluator, backupEngine).WithTasks(a.tasks).RegisterAuthed(authedAPI)
 }
 
