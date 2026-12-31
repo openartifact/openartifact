@@ -128,7 +128,11 @@ export function useListQuery<S extends Schema, Row, Meta = undefined>(opts: List
 
   let timer: ReturnType<typeof setTimeout> | undefined
   let pending: Record<string, unknown> | null = null
-  onScopeDispose(() => clearTimeout(timer))
+  onScopeDispose(() => {
+    clearTimeout(timer)
+    // A late page correction must not change the URL of the next view.
+    generation++
+  })
 
   // Text drafts: what the input shows. Re-synced from the URL on back/forward.
   const text = reactive<Record<string, string>>({})
