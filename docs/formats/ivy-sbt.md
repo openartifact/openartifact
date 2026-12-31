@@ -59,7 +59,7 @@ If you published files under a multi-segment group with an older release, see [u
 
 ## Install and consume
 
-Point the resolver at the repository URL as in [client setup](#client-setup). `HEAD` answers like `GET` without a body (status, `Content-Type`, `Content-Length`). Resolvers use it to probe for a file before fetching it.
+Point the resolver at the repository URL as in [client setup](#client-setup). `HEAD` answers like `GET` without a body (status, `Content-Type`, `Content-Length`, `Last-Modified`). Resolvers use it to probe for a file before fetching it. Ivy compares `Last-Modified` of a changing module (`changing="true"`, including `-SNAPSHOT`) and downloads the file again when it is newer.
 
 ### Routes and layout
 

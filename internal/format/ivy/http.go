@@ -67,7 +67,7 @@ var spec = filerepo.Spec[models.IvyArtifact, Store]{ //nolint:gochecknoglobals /
 		return db.DeleteIvyArtifact(ctx, id)
 	},
 	View: func(a *models.IvyArtifact) filerepo.Row {
-		return filerepo.Row{ID: a.ID, SHA256: a.SHA256, BlobKey: a.BlobKey, SizeBytes: a.SizeBytes}
+		return filerepo.Row{ID: a.ID, SHA256: a.SHA256, BlobKey: a.BlobKey, SizeBytes: a.SizeBytes, UpdatedAt: a.UpdatedAt}
 	},
 	Stamp: func(a *models.IvyArtifact, blobKey string, createdAt time.Time, keepExisting bool) {
 		a.BlobKey = blobKey
