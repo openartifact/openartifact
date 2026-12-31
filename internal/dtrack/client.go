@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/openartifact/openartifact/internal/netutil"
 	"github.com/openartifact/openartifact/internal/telemetry"
 )
@@ -216,12 +217,20 @@ func (c *Client) UploadBOM(ctx context.Context, projectName, projectVersion stri
 type Project struct {
 	Name, Version             string
 	ParentName, ParentVersion string
+	ParentUUID                string
 	Tags                      []string
 	Latest                    bool
 }
 
 // UploadProjectBOM is UploadBOM with the project's parent, tags and latest mark.
 func (c *Client) UploadProjectBOM(ctx context.Context, p Project, bom []byte) (string, error) {
+	if p.ParentUUID != "" {
+		id, err := uuid.Parse(p.ParentUUID)
+		if err != nil || id == uuid.Nil || p.ParentName != "" || p.ParentVersion != "" {
+			return "", ErrProjectIdentity
+		}
+	}
+
 	fields := map[string]string{"projectName": p.Name, "autoCreate": "true"}
 
 	set := func(name, value string) {
@@ -231,6 +240,7 @@ func (c *Client) UploadProjectBOM(ctx context.Context, p Project, bom []byte) (s
 	}
 
 	set("projectVersion", p.Version)
+	set("parentUUID", p.ParentUUID)
 	set("parentName", p.ParentName)
 	set("parentVersion", p.ParentVersion)
 	set("projectTags", strings.Join(p.Tags, ","))
