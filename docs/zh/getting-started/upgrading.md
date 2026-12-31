@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 3bcccbfb3ada63c6509fb18c25527b8fe5b7139a34798380211bad68a5e5aae0 -->
+<!-- English source sha256: 49c7c599d9b03c1cf1b40ffd0c19441bb4c0d1ae4f104f18e79eabc9abbc66f5 -->
 
 # 升级
 
@@ -287,7 +287,7 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 - **审计日志。** 删除、创建和撤销条目会写明仓库或令牌，项目活动加载更快，成功的可用性检查不再记录（[#767](https://github.com/openartifact/openartifact/pull/767), [#769](https://github.com/openartifact/openartifact/pull/769), [#768](https://github.com/openartifact/openartifact/pull/768)）。见[审计日志](../operations/monitoring.md#审计日志)。
 - **CLI、清单与 Tekton。** `oa` 遇到会丢掉更改的重定向时报错，并检查更多锁文件条目。`oa import` 按路径匹配文件，`oa apply` 会发送缺少的上游密码（[#796](https://github.com/openartifact/openartifact/pull/796), [#853](https://github.com/openartifact/openartifact/pull/853), [#880](https://github.com/openartifact/openartifact/pull/880), [#852](https://github.com/openartifact/openartifact/pull/852), [#805](https://github.com/openartifact/openartifact/pull/805), [#854](https://github.com/openartifact/openartifact/pull/854)）。见 [CLI](../integrations/cli.md)。
 - **Web UI。** 加载错误会显示出来，而不是空列表；分页和保存会保留你的位置和编辑内容；Docker 镜像可以加入发布捆绑包。配额编辑器保留精确的字节上限，并接受小数大小。一起选择的文件保留选择时的上传字段。韩语翻译已修正（[#756](https://github.com/openartifact/openartifact/pull/756), [#774](https://github.com/openartifact/openartifact/pull/774), [#805](https://github.com/openartifact/openartifact/pull/805), [#875](https://github.com/openartifact/openartifact/pull/875), [#876](https://github.com/openartifact/openartifact/pull/876), [#877](https://github.com/openartifact/openartifact/pull/877), [#878](https://github.com/openartifact/openartifact/pull/878), [#879](https://github.com/openartifact/openartifact/pull/879), [#884](https://github.com/openartifact/openartifact/pull/884), [#895](https://github.com/openartifact/openartifact/pull/895), [#896](https://github.com/openartifact/openartifact/pull/896), [#907](https://github.com/openartifact/openartifact/pull/907), [#909](https://github.com/openartifact/openartifact/pull/909), [#912](https://github.com/openartifact/openartifact/pull/912), [#914](https://github.com/openartifact/openartifact/pull/914), [#910](https://github.com/openartifact/openartifact/pull/910)）。见[存储配额](../repositories/cleanup-and-quotas.md#存储配额)。
-- **依赖更新。** 更新了 Go、Web 和容器基础依赖，镜像附带 Grype 0.124.0（[#785](https://github.com/openartifact/openartifact/pull/785), [#788](https://github.com/openartifact/openartifact/pull/788), [#793](https://github.com/openartifact/openartifact/pull/793), [#795](https://github.com/openartifact/openartifact/pull/795)）。见[容器镜像](../security/scanning.md#容器镜像)。
+- **依赖更新。** 更新了 Go、Web 和容器基础依赖，使用 `SCANNERS=grype` 或 `all` 构建的镜像包含 Grype 0.124.0（[#785](https://github.com/openartifact/openartifact/pull/785), [#788](https://github.com/openartifact/openartifact/pull/788), [#793](https://github.com/openartifact/openartifact/pull/793), [#795](https://github.com/openartifact/openartifact/pull/795)）。见[容器镜像](../security/scanning.md#容器镜像)。
 
 ### 0.33.0
 
