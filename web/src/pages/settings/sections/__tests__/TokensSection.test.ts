@@ -7,6 +7,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import TokensSection from '../TokensSection.vue'
+import appRouter from '../../../../router'
 import { useSessionStore } from '../../../../stores/session'
 import { useToastStore } from '../../../../stores/toast'
 
@@ -81,6 +82,27 @@ describe('TokensSection', () => {
     serve()
     const w = await mountPage('/settings/tokens?type=personal')
     expect(listCalls()[0].url.searchParams.get('type')).toBe('personal')
+    w.unmount()
+  })
+
+  it('shows every type from "All" and from "Show all tokens" with the router guard in place', async () => {
+    serve()
+    await appRouter.push('/settings/tokens?type=personal')
+    const w = mount(TokensSection, { attachTo: document.body, global: { plugins: [appRouter] } })
+    await flushPromises()
+    expect(listCalls().at(-1)!.url.searchParams.get('type')).toBe('personal')
+
+    await w.findAll('[data-testid="type-filter"] button').find((b) => b.text() === 'All')!.trigger('click')
+    await flushPromises()
+    expect(appRouter.currentRoute.value.query.type).toBe('all')
+    expect(listCalls().at(-1)!.url.searchParams.has('type')).toBe(false)
+
+    await appRouter.push('/settings/tokens?type=personal&expiring=30')
+    await flushPromises()
+    await w.find('[data-testid="token-notice"] button').trigger('click')
+    await flushPromises()
+    expect(appRouter.currentRoute.value.query).toEqual({ type: 'all' })
+    expect(listCalls().at(-1)!.url.searchParams.has('type')).toBe(false)
     w.unmount()
   })
 
