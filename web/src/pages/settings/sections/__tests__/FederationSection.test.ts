@@ -64,10 +64,11 @@ describe('FederationSection', () => {
     w.unmount()
   })
 
-  it('links each repository to its Federation tab and to the inbound tokens', async () => {
+  it('links each repository to its Settings tab and to the inbound tokens', async () => {
     serve()
     const w = await mountPage()
-    expect(w.find('tbody a').attributes('href')).toBe('/repos/npm-a?tab=federation')
+    expect(w.find('tbody a').attributes('href')).toBe('/repos/npm-a?tab=settings')
+    expect(w.findAll('tbody tr')[1]!.find('a').attributes('href')).toBe('/repos/raw-b?tab=settings')
     expect(w.find('[data-testid="federation-tokens"] a').attributes('href')).toBe('/settings/tokens?type=federation')
     w.unmount()
   })
