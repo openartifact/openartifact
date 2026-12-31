@@ -37,6 +37,9 @@ export const DOWNLOAD_RECORDING_FORMATS: readonly FormatId[] = ['apk', 'cargo', 
 /** Formats the OSV scanner has an ecosystem for (format id = ecosystem id). */
 export const VULN_ECOSYSTEMS: readonly FormatId[] = ['apk', 'cargo', 'composer', 'cran', 'deb', 'go', 'maven', 'npm', 'nuget', 'pub', 'pypi', 'rpm', 'rubygems']
 
+/** Formats whose proxy repositories package curation does not cover. */
+export const NO_CURATION_FORMATS: readonly FormatId[] = ['nix', 'terraform']
+
 /** Upstream a proxy repository uses when none is given; formats not listed need one. */
 export const DEFAULT_UPSTREAMS: Readonly<Partial<Record<FormatId, string>>> = {
   ansible: 'https://galaxy.ansible.com',

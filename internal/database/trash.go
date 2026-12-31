@@ -482,6 +482,24 @@ func (p *TrashStore) getTrashItem(
 	return it, nil
 }
 
+// lockTrashItem is getTrashItem with the row locked. The package and version of
+// a file are locked before it, the order every other writer takes them in.
+func (p *TrashStore) lockTrashItem(
+	ctx context.Context,
+	tx *sql.Tx,
+	kind models.TrashKind,
+	id string,
+	mode trashLookup,
+) (*models.TrashItem, error) {
+	if len(genericFormats(kind)) > 0 {
+		if err := lockVersionsOfFilesTx(ctx, tx, []string{id}); err != nil {
+			return nil, err
+		}
+	}
+
+	return p.getTrashItem(ctx, tx, kind, id, mode|lookupLock)
+}
+
 // GetTrashItem implements TrashOps.
 func (p *TrashStore) GetTrashItem(ctx context.Context, kind models.TrashKind, id string) (*models.TrashItem, error) {
 	return p.getTrashItem(ctx, p.db, kind, id, 0)
@@ -534,7 +552,7 @@ func (p *TrashStore) RestoreTrash(ctx context.Context, kind models.TrashKind, id
 		}
 	}
 
-	item, err := p.getTrashItem(ctx, tx, kind, id, lookupLock)
+	item, err := p.lockTrashItem(ctx, tx, kind, id, 0)
 	if err != nil {
 		return nil, err
 	}
@@ -649,7 +667,7 @@ func (p *TrashStore) purgeTrash(ctx context.Context, kind models.TrashKind, id s
 
 	defer func() { _ = tx.Rollback() }()
 
-	item, err := p.getTrashItem(ctx, tx, kind, id, mode|lookupLock)
+	item, err := p.lockTrashItem(ctx, tx, kind, id, mode)
 	if err != nil {
 		return nil, err
 	}

@@ -449,9 +449,26 @@ func (p *QuotaStore) reconcileProjects(ctx context.Context, projectID string) (i
 		arg = &projectID
 	}
 
+	tx, err := p.pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("begin project usage reconciliation: %w", err)
+	}
+
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// The correction is a difference against what the statement read, so two
+	// of them must not overlap (see reconcileRepoUsage).
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(`+quotaReconcileLockKey+`)`); err != nil {
+		return 0, fmt.Errorf("lock project usage reconciliation: %w", err)
+	}
+
 	var changed int64
-	if err := p.pool.QueryRow(ctx, reconcileProjectsSQL, arg).Scan(&changed); err != nil {
+	if err := tx.QueryRow(ctx, reconcileProjectsSQL, arg).Scan(&changed); err != nil {
 		return 0, fmt.Errorf("failed to reconcile project storage usage: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("commit project usage reconciliation: %w", err)
 	}
 
 	return changed, nil

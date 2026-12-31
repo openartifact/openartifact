@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { computed, onMounted, reactive, ref } from 'vue'
+import { releaseVulnQuarantine } from '../api/artifact'
 import {
   getExploitFeeds,
   getVulnGate,
@@ -94,7 +95,9 @@ export function useScanGate() {
     if (changing.value.has(f.id)) return false
     changing.value = new Set(changing.value).add(f.id)
     try {
-      await setVulnQuarantine(f.repository, f.id, quarantined)
+      // Any quarantined scan of the artifact blocks it, so a release covers them all.
+      if (quarantined) await setVulnQuarantine(f.repository, f.id, true)
+      else await releaseVulnQuarantine(f.repository, f.artifact_id)
       const name = `${f.package_name}@${f.package_version}`
       toasts.success(tp(quarantined ? 'sx.gate.blocked' : 'sx.gate.released', { name }))
       // A scan moves between the two lists: the candidates lose it, the blocked list gains it, or the reverse.

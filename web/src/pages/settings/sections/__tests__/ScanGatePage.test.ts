@@ -216,11 +216,13 @@ describe('ScanGatePage', () => {
     w.unmount()
   })
 
-  it('releases a blocked scan after confirmation', async () => {
+  it('releases every scan that blocks the artifact after confirmation', async () => {
+    const scan = (id: string, quarantined: boolean) => ({ id, artifact_id: 'evil-1', quarantined, updated_at: `t-${id}` })
     serve({
       'GET /api/v1/security/exploit-feeds': () => json(FEEDS),
-      'GET /api/v1/security/findings': findings([], [finding('q1', { package_name: 'evil' })]),
-      'POST /api/v1/repositories/npm-hosted/vuln/scans/q1/quarantine': () => json({}),
+      'GET /api/v1/security/findings': findings([], [finding('latest', { package_name: 'evil', artifact_id: 'evil-1' })]),
+      'GET /api/v1/repositories/npm-hosted/vuln/scans': () => json({ scans: [scan('latest', false), scan('older', true)] }),
+      'POST /api/v1/repositories/npm-hosted/vuln/scans/older/quarantine': () => json({}),
     })
     const w = await mountPage()
     expect(w.text()).toContain('evil@1.0.0')
@@ -228,9 +230,9 @@ describe('ScanGatePage', () => {
     await flushPromises()
     dialogButton('Release')!.click()
     await flushPromises()
-    const put = calls.find((c) => c.method === 'POST')
-    expect(put?.path).toBe('/api/v1/repositories/npm-hosted/vuln/scans/q1/quarantine')
-    expect(JSON.parse(put!.body!)).toEqual({ quarantined: false })
+    const posts = calls.filter((c) => c.method === 'POST')
+    expect(posts.map((c) => c.path)).toEqual(['/api/v1/repositories/npm-hosted/vuln/scans/older/quarantine'])
+    expect(JSON.parse(posts[0]!.body!)).toEqual({ quarantined: false, if_updated_at: 't-older' })
     w.unmount()
   })
 

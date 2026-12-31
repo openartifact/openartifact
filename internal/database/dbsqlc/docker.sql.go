@@ -1171,7 +1171,7 @@ WHERE dm.repository_id = $1
   AND dm.deleted_at IS NULL
   AND dm.expires_at IS NOT NULL AND dm.expires_at <= now()
   AND NOT EXISTS (SELECT 1 FROM release_bundle_items rbi WHERE rbi.sha256 = b.sha256)
-  AND NOT (repository_has_quarantine(dm.repository_id)
+  AND NOT ((SELECT repository_has_quarantine($1::uuid))
       AND docker_manifest_quarantined(dm.repository_id, dm.image, dm.digest))
   AND NOT EXISTS (
       SELECT 1 FROM docker_manifest_refs r
@@ -1181,7 +1181,7 @@ WHERE dm.repository_id = $1
         AND NOT (
             pm.expires_at IS NOT NULL AND pm.expires_at <= now()
             AND NOT EXISTS (SELECT 1 FROM release_bundle_items prbi WHERE prbi.sha256 = pb.sha256)
-            AND NOT (repository_has_quarantine(pm.repository_id)
+            AND NOT ((SELECT repository_has_quarantine($1::uuid))
                 AND docker_manifest_quarantined(pm.repository_id, pm.image, pm.digest))
         )
   )
@@ -1236,7 +1236,7 @@ JOIN blobs b ON b.id = m.blob_id
 WHERE doomed.repository_id = $2::uuid
   AND doomed.id = ANY($1::uuid[])
   AND NOT EXISTS (SELECT 1 FROM release_bundle_items rbi WHERE rbi.sha256 = b.sha256)
-  AND NOT (repository_has_quarantine(m.repository_id)
+  AND NOT ((SELECT repository_has_quarantine($2::uuid))
       AND docker_manifest_quarantined(m.repository_id, m.image, m.digest))
   AND NOT EXISTS (
       SELECT 1 FROM docker_tags own
@@ -1403,7 +1403,7 @@ JOIN docker_manifests s ON s.repository_id = c.repository_id AND s.image = c.ima
 UNION ALL
 SELECT c.id, '00000000-0000-0000-0000-000000000000'::uuid FROM candidates c
 WHERE c.updated_at > now() - make_interval(secs => $4::float8)
-   OR (repository_has_quarantine(c.repository_id)
+   OR ((SELECT repository_has_quarantine($1::uuid))
        AND docker_manifest_quarantined(c.repository_id, c.image, c.digest))
    OR EXISTS (
        SELECT 1 FROM release_bundle_items rbi
@@ -1492,7 +1492,7 @@ SELECT dm.id, dm.image, dm.digest,
            SELECT string_agg(r.digest, ',') FROM docker_manifest_refs r
            WHERE r.manifest_id = dm.id AND r.kind = 'manifest'
        ), '')::text AS children,
-       (repository_has_quarantine($3::uuid)
+       ((SELECT repository_has_quarantine($3::uuid))
            AND docker_manifest_quarantined(dm.repository_id, dm.image, dm.digest))::boolean AS quarantined
 FROM docker_manifests dm
 JOIN blobs b ON b.id = dm.blob_id

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 396fd2a2354303d647507a836e39d8de31fe93e44bc17950e8bf09c4bb662b16 -->
+<!-- English source sha256: 09d0defff1ed0d60473d9555ffb8e0aa25bf5aa588999228394fcf411e16fa8e -->
 
 # Terraform 与 OpenTofu
 
@@ -313,7 +313,7 @@ curl -fsS -X POST -H "Authorization: Bearer $OA_TOKEN" -H "Content-Type: applica
 
 ### 最小发布时长与策展
 
-两者都不适用于 terraform 代理仓库。API 接受 `curation_mode` 和 `min_age_hours`,但它们不起作用。该协议的版本列表、软件包文档和模块下载响应都不带发布时间,策展规则也不会被评估。支持这两项的格式见[最小发布时长](../repositories/hosted-proxy-group.md#最短发布时长)和[软件包策展](../repositories/hosted-proxy-group.md#软件包策展)。
+两者都不适用于 terraform 代理仓库。API 会拒绝 `off` 以外的 `curation_mode`。它接受 `min_age_hours`,但该设置不起作用。该协议的版本列表、软件包文档和模块下载响应都不带发布时间,策展规则也不会被评估。支持这两项的格式见[最小发布时长](../repositories/hosted-proxy-group.md#最短发布时长)和[软件包策展](../repositories/hosted-proxy-group.md#软件包策展)。
 
 ## 组合仓库
 

@@ -8,6 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -201,6 +202,7 @@ func (h *HTTPHandler) handlePackageDownload(w http.ResponseWriter, r *http.Reque
 	defer func() { _ = reader.Close() }()
 
 	w.Header().Set("Content-Type", "application/x-rpm")
+	w.Header().Set("Content-Length", strconv.FormatInt(comp.PackageSize, 10))
 
 	if _, err := iocopy.Copy(w, reader); err != nil {
 		h.log.Errorw("failed to write package response", "filename", filename, "error", err)
