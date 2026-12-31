@@ -66,13 +66,15 @@ func fileNameVersion(format, key string) (string, string, bool) {
 			return segs[1] + "/" + segs[2], segs[3], true
 		}
 	case "terraform":
-		// providers/<ns>/<type>/<version>/..., modules/<ns>/<name>/<system>/<version>/<file>
-		if len(segs) > 4 && segs[0] == "providers" && segs[3] != "versions" {
-			return segs[1] + "/" + segs[2], segs[3], true
+		// The repository name is the namespace, so the keys carry none:
+		// providers/<type>/<version>/..., modules/<name>/<system>/<version>/<file>.
+		// versions, indexes and other metadata have no version segment.
+		if len(segs) >= 4 && segs[0] == "providers" && segs[1] != "" && segs[2] != "" && segs[2] != "versions" {
+			return segs[1], segs[2], true
 		}
 
-		if len(segs) > 5 && segs[0] == "modules" {
-			return segs[1] + "/" + segs[2] + "/" + segs[3], segs[4], true
+		if len(segs) >= 5 && segs[0] == "modules" && segs[1] != "" && segs[2] != "" && segs[3] != "" && segs[3] != "versions" {
+			return segs[1] + "/" + segs[2], segs[3], true
 		}
 	case "ansible":
 		if file, found := strings.CutPrefix(key, ansibleArtifactDir); found {
