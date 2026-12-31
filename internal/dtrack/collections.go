@@ -30,7 +30,7 @@ type RemoteProject struct {
 	UUID            string `json:"uuid"`
 	Name            string `json:"name"`
 	Version         string `json:"version"`
-	CollectionLogic string `json:"collectionLogic"`
+	CollectionLogic string `json:"collectionLogic"` //nolint:tagliatelle // Dependency-Track uses this exact external API field name.
 	Parent          *struct {
 		UUID string `json:"uuid"`
 	} `json:"parent"`
