@@ -240,7 +240,7 @@ The `vulnerabilities` check fails while no scan of the digest has finished: `sca
 
 ### The overview across repositories
 
-`GET /api/v1/vuln/scans` (admin) lists the scans of every repository. The **Security** inbox filtered to vulnerabilities (`/security?type=vuln`) shows the same data.
+`GET /api/v1/vuln/scans` (admin) lists the scans of every repository that is not in the [trash](../operations/trash.md). The **Security** inbox filtered to vulnerabilities (`/security?type=vuln`) shows the same data. Restoring a repository brings its scans back.
 
 Rows are summaries without the findings: repository name and format, package, counts, status, scanners and quarantine flag. Read the findings with `GET …/vuln/scans/{id}`. The order is fixed: most critical findings first, then high, medium and low, then newest.
 

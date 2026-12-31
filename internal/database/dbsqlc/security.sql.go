@@ -140,6 +140,7 @@ FROM (
     ) k
     WHERE sr.is_finding
       AND artifact_ref_is_live(sr.repository_id, sr.artifact_id)
+      AND r.deleted_at IS NULL
       AND sr.kind = ANY($3::text[])
       AND ($4::boolean OR r.project_id = ANY($5::uuid[]) OR r.id = ANY($6::uuid[]))
       AND ($7::text IS NULL OR r.name = $7::text)
@@ -270,7 +271,8 @@ type ListSecurityFindingsRow struct {
 // for the page rows only.
 //
 // Findings of an artifact that is trashed, purged or garbage-collected are left
-// out (artifact_ref_is_live); the scan rows stay for audit.
+// out (artifact_ref_is_live), and so are findings of a repository in the trash;
+// the scan rows stay for audit. Restoring the repository brings them back.
 //
 // Docker image scan results are keyed by manifest digest; resolve their
 // displayed package name and version after paging: from a live tag, else (the
@@ -476,6 +478,7 @@ CROSS JOIN LATERAL (
 ) c
 WHERE sr.is_finding
   AND artifact_ref_is_live(sr.repository_id, sr.artifact_id)
+  AND r.deleted_at IS NULL
   AND ($2::boolean OR r.project_id = ANY($3::uuid[]) OR r.id = ANY($4::uuid[]))
   AND ($5::text IS NULL OR r.name = $5::text)
   AND ($6::text IS NULL OR pr.name = $6::text)
@@ -521,7 +524,8 @@ type SecurityFindingsSummaryRow struct {
 
 // Findings per type: total, by highest severity and quarantined, narrowed by
 // the untagged filter. The untagged column counts the findings of untagged
-// images whatever that filter is.
+// images whatever that filter is. Findings of a repository in the trash are
+// left out.
 func (q *Queries) SecurityFindingsSummary(ctx context.Context, arg SecurityFindingsSummaryParams) ([]SecurityFindingsSummaryRow, error) {
 	rows, err := q.db.Query(ctx, securityFindingsSummary,
 		arg.Untagged,

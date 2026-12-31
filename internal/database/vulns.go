@@ -31,11 +31,13 @@ var ErrInvalidVulnScanFilter = errors.New("invalid vulnerability scan filter")
 var ErrVulnScanConflict = errors.New("vulnerability scan attempt conflict")
 
 // vulnOverviewFrom joins a scan result to its job, artifact and repository.
+// Scans of a repository in the trash are left out; restoring the repository
+// brings them back. The stored scan rows stay for audit.
 const vulnOverviewFrom = `FROM vuln_results vr
 	JOIN scan_jobs sj ON sj.id = vr.scan_job_id
 	JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
 	JOIN repositories r ON r.id = ref.repository_id
-	WHERE sj.scan_type = 'vuln'`
+	WHERE sj.scan_type = 'vuln' AND r.deleted_at IS NULL`
 
 // vulnOverviewSortAt is the keyset time of a scan: completion, else creation.
 const vulnOverviewSortAt = `COALESCE(sj.completed_at, sj.created_at)`

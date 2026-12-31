@@ -9,7 +9,8 @@
 -- for the page rows only.
 --
 -- Findings of an artifact that is trashed, purged or garbage-collected are left
--- out (artifact_ref_is_live); the scan rows stay for audit.
+-- out (artifact_ref_is_live), and so are findings of a repository in the trash;
+-- the scan rows stay for audit. Restoring the repository brings them back.
 --
 -- Docker image scan results are keyed by manifest digest; resolve their
 -- displayed package name and version after paging: from a live tag, else (the
@@ -132,6 +133,7 @@ FROM (
     ) k
     WHERE sr.is_finding
       AND artifact_ref_is_live(sr.repository_id, sr.artifact_id)
+      AND r.deleted_at IS NULL
       AND sr.kind = ANY(@kinds::text[])
       AND (@scope_all::boolean OR r.project_id = ANY(@scope_projects::uuid[]) OR r.id = ANY(@scope_repos::uuid[]))
       AND (sqlc.narg('repo')::text IS NULL OR r.name = sqlc.narg('repo')::text)
@@ -199,7 +201,8 @@ ORDER BY p.sort_rank DESC, p.scanned_at DESC, p.id;
 -- name: SecurityFindingsSummary :many
 -- Findings per type: total, by highest severity and quarantined, narrowed by
 -- the untagged filter. The untagged column counts the findings of untagged
--- images whatever that filter is.
+-- images whatever that filter is. Findings of a repository in the trash are
+-- left out.
 SELECT sr.kind,
        (count(*) FILTER (WHERE c.counted))::bigint AS total,
        (count(*) FILTER (WHERE c.counted AND sr.severity_rank = 4))::bigint AS critical,
@@ -220,6 +223,7 @@ CROSS JOIN LATERAL (
 ) c
 WHERE sr.is_finding
   AND artifact_ref_is_live(sr.repository_id, sr.artifact_id)
+  AND r.deleted_at IS NULL
   AND (@scope_all::boolean OR r.project_id = ANY(@scope_projects::uuid[]) OR r.id = ANY(@scope_repos::uuid[]))
   AND (sqlc.narg('repo')::text IS NULL OR r.name = sqlc.narg('repo')::text)
   AND (sqlc.narg('project')::text IS NULL OR pr.name = sqlc.narg('project')::text)

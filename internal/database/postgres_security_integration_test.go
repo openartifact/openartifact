@@ -1022,6 +1022,81 @@ func TestSecurityFindings_HideGoneArtifacts(t *testing.T) {
 	}
 }
 
+// Trashing a repository hides its findings from the inbox and the summary
+// until the repository is restored. The scan rows stay.
+func TestSecurityFindings_HideTrashedRepository(t *testing.T) {
+	f := newSecurityFixture(t)
+
+	listed := func() map[string]bool {
+		out := map[string]bool{}
+		for _, fd := range listAll(t, f, models.FindingListParams{}).Findings {
+			out[fd.ID] = true
+		}
+
+		return out
+	}
+	repoAFindings := []string{f.ids["lodash"], f.ids["license"], f.ids["secret"], f.ids["ai"]}
+
+	got := listed()
+	for _, id := range repoAFindings {
+		if !got[id] {
+			t.Fatalf("finding %s of npm-main is not listed before trash", id)
+		}
+	}
+
+	if !got[f.ids["requests"]] {
+		t.Fatal("finding of pypi-main is not listed before trash")
+	}
+
+	before := summaryHighCount(t, f, "npm-main")
+	if before == 0 {
+		t.Fatal("npm-main summary high is 0 before trash")
+	}
+
+	mustExec(t, f.db, `UPDATE repositories SET deleted_at = now() WHERE id = $1`, f.repoA)
+
+	got = listed()
+	for _, id := range repoAFindings {
+		if got[id] {
+			t.Fatalf("finding %s of a trashed repository is listed", id)
+		}
+	}
+
+	if !got[f.ids["requests"]] {
+		t.Fatal("finding of a live repository disappeared when another repository was trashed")
+	}
+
+	if h := summaryHighCount(t, f, "npm-main"); h != 0 {
+		t.Fatalf("npm-main summary high after trash = %d, want 0", h)
+	}
+
+	all, err := f.pg.SecurityFindingsSummary(context.Background(), models.FindingFilter{Scope: models.FindingScope{All: true}})
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+
+	if all.ByType[models.FindingVuln].High != 1 {
+		t.Fatalf("inbox vuln high after trash = %d, want 1 (pypi-main only)", all.ByType[models.FindingVuln].High)
+	}
+
+	mustExec(t, f.db, `UPDATE repositories SET deleted_at = NULL WHERE id = $1`, f.repoA)
+
+	got = listed()
+	for _, id := range repoAFindings {
+		if !got[id] {
+			t.Fatalf("finding %s of a restored repository is not listed", id)
+		}
+	}
+
+	if h := summaryHighCount(t, f, "npm-main"); h != before {
+		t.Fatalf("npm-main summary high after restore = %d, want %d", h, before)
+	}
+
+	if n := mustScan[int](t, f.db, `SELECT count(*) FROM vuln_results WHERE id = $1`, f.ids["lodash"]); n != 1 {
+		t.Fatalf("stored scan of lodash = %d, want 1", n)
+	}
+}
+
 // RepoSecurityCounts has the rule of artifact_ref_is_live written out as joins.
 // Both must agree on every kind of artifact path.
 func TestRepoSecurityCountsMatchArtifactRefIsLive(t *testing.T) {

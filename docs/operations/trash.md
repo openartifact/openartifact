@@ -24,6 +24,7 @@ A trashed item is not copied or renamed: it is the same record with a `deleted_a
 |---|---|
 | Native protocols | `404`, like any missing path or version |
 | Listings, UI, search, counts and statistics | the item is absent |
+| [Security findings](../security/findings.md) | findings of a trashed artifact or repository are not listed or counted; restoring it brings them back |
 | Generated indexes (Debian `Packages`, Helm `index.yaml`, Maven `maven-metadata.xml`, npm packuments, PyPI index, RPM `repodata`, ...) | rebuilt without the item; metadata is regenerated on delete and again on restore |
 | Proxy and group repositories | a trashed hosted item is not served through a group; a trashed repository is not a group member |
 | Uniqueness | the path or version can be published again while the old copy is in the trash (see [restore conflicts](#restore)) |
