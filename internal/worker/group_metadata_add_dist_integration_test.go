@@ -456,3 +456,98 @@ func (f *groupFixture) ownerSHA(groupID, path string) string {
 
 	return sum
 }
+
+type debBookwormDown struct {
+	up fakeUpstream
+}
+
+func (o debBookwormDown) Open(ctx context.Context, repo *models.Repository, relPath string) (io.ReadCloser, error) {
+	if strings.HasPrefix(relPath, "dists/bookworm/") {
+		return (downUpstream{}).Open(ctx, repo, relPath)
+	}
+
+	return o.up.Open(ctx, repo, relPath)
+}
+
+func TestGroupDebUnreadableDistributionKeepsOnlyListedOwners(t *testing.T) {
+	f := newGroupFixture(t)
+	ctx := context.Background()
+	a := f.repo("deb-a", "deb", "proxy")
+	b := f.repo("deb-b", "deb", "proxy")
+	grp := f.repo("deb-group", "deb", "group", a.ID, b.ID)
+
+	const barPath = "pool/main/b/bar/bar_2.0_amd64.deb"
+	const bazPath = "pool/main/b/baz/baz_3.0_amd64.deb"
+
+	generate := func(opener MemberOpener, hints ...string) error {
+		w := NewGroupMetadataWorker(f.pg, f.blobs, opener, nil, fixedResolver{}, testLogger(t))
+		defer w.Stop()
+
+		for _, hint := range hints {
+			if err := w.Generate(ctx, grp.ID, hint, nil); err != nil {
+				return err
+			}
+		}
+
+		return nil
+	}
+
+	before := mergeUpstreams(
+		upstreamDebDist(t, a.ID, "bookworm", "foo 1.0 "+shaA),
+		upstreamDebDist(t, b.ID, "trixie", "bar 2.0 "+shaB),
+	)
+	if err := generate(before, "bookworm", "trixie"); err != nil {
+		t.Fatal(err)
+	}
+
+	old := f.metadata(grp.ID)
+	after := upstreamDebDist(t, b.ID, "trixie", "baz 3.0 "+shaB)
+
+	if err := generate(debBookwormDown{after}, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	md := f.metadata(grp.ID)
+	for p, data := range old {
+		if strings.HasPrefix(p, "dists/bookworm/") && string(md[p]) != string(data) {
+			t.Errorf("retained index %s changed", p)
+		}
+	}
+
+	if got := f.owner(grp.ID, fooPath); got != a.ID {
+		t.Fatalf("retained owner = %s", got)
+	}
+
+	if got := f.ownerSHA(grp.ID, fooPath); got != shaA {
+		t.Fatalf("retained checksum = %s", got)
+	}
+
+	if got := f.owner(grp.ID, bazPath); got != b.ID {
+		t.Fatalf("new owner = %s", got)
+	}
+
+	if _, ok, err := f.pg.GetGroupPackageOwner(ctx, grp.ID, barPath); err != nil || ok {
+		t.Fatalf("removed owner still present: %v %v", ok, err)
+	}
+
+	// A current distribution cannot remap a retained pool path to different bytes.
+	collision := upstreamDebDist(t, b.ID, "trixie", "foo 1.0 "+shaB)
+	if err := generate(debBookwormDown{collision}, ""); err == nil {
+		t.Fatal("conflicting generation published")
+	}
+
+	assertSameMetadata(t, md, f.metadata(grp.ID))
+
+	if got := f.owner(grp.ID, fooPath); got != a.ID {
+		t.Fatalf("conflict changed retained owner to %s", got)
+	}
+
+	// Once bookworm is authoritatively absent (not unreadable), the old owner drops.
+	if err := generate(after, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok, err := f.pg.GetGroupPackageOwner(ctx, grp.ID, fooPath); err != nil || ok {
+		t.Fatalf("obsolete owner = %v %v", ok, err)
+	}
+}

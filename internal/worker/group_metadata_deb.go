@@ -239,6 +239,65 @@ func (j *groupJob) loadHostedDeb(ctx context.Context) (map[string]map[string]*de
 	return out, nil
 }
 
+// keepDebOwners retains only package paths named by the Debian indexes this
+// generation keeps. Their pool/ paths cannot be inferred from dists/ prefixes.
+func (j *groupJob) keepDebOwners(ctx context.Context, q ownerQuerier, oldSHA map[string]string) error {
+	current, err := loadOwners(ctx, q, j.group.ID, j.scope)
+	if err != nil {
+		return err
+	}
+
+	for path, sum := range oldSHA {
+		if !strings.HasPrefix(path, j.scope) ||
+			!hasAnyPrefix(strings.TrimPrefix(path, j.scope), j.keepDirs) || !strings.HasSuffix(path, "/Packages.gz") {
+			continue
+		}
+
+		if err := j.keepDebIndexOwners(ctx, path, sum, current); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (j *groupJob) keepDebIndexOwners(ctx context.Context, path, sum string, current map[string]groupOwner) error {
+	rc, err := j.w.blobStore.Get(ctx, sum)
+	if err != nil {
+		return fmt.Errorf("group worker: reading retained %s: %w", path, err)
+	}
+
+	dec, err := pkgdeb.OpenIndex(rc, path)
+	if err != nil {
+		return fmt.Errorf("group worker: opening retained %s: %w", path, err)
+	}
+	defer func() { _ = dec.Close() }()
+
+	err = pkgdeb.ScanPackages(dec, func(st pkgdeb.Stanza) error {
+		file := st.Filename
+		old, ok := current[j.scope+file]
+		if !strings.HasPrefix(file, "pool/") || !pathseg.Path(file) || !ok ||
+			(old.sha256 != "" && st.SHA256 != "" && old.sha256 != st.SHA256) {
+			return fmt.Errorf("group worker: retained index %s has no matching owner for %s", path, file) //nolint:err113 // dynamic context
+		}
+
+		if next, ok := j.owners[file]; ok &&
+			((old.sha256 != "" && next.sha256 != "" && old.sha256 != next.sha256) ||
+				(old.member != next.member && (old.sha256 == "" || next.sha256 == ""))) {
+			return fmt.Errorf("group worker: retained index %s conflicts with rebuilt owner of %s", path, file) //nolint:err113 // dynamic context
+		}
+
+		j.owners[file] = old
+
+		return nil
+	})
+	if err != nil {
+		return fmt.Errorf("group worker: scanning retained %s: %w", path, err)
+	}
+
+	return nil
+}
+
 // buildDeb generates every distribution of the group: the hosted members' ones
 // and the extra ones (named by an earlier request) that some member has.
 func (j *groupJob) buildDeb(ctx context.Context, extra, known []string) error {

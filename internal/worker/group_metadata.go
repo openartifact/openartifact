@@ -973,6 +973,12 @@ func (w *GroupMetadataWorker) publish(ctx context.Context, j *groupJob, st *mode
 		return err
 	}
 
+	if format == "deb" && len(j.keepDirs) != 0 {
+		if err := j.keepDebOwners(ctx, tx, oldSHA); err != nil {
+			return err
+		}
+	}
+
 	if format == "apk" {
 		if err := j.addEmptyApkIndexes(oldSHA); err != nil {
 			return err
