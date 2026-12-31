@@ -80,7 +80,7 @@ func TestSessionEndpointsUseTrustedPublicOrigin(t *testing.T) {
 
 	for _, tc := range []struct {
 		name, baseURL, peer, host, origin, forwardedHost, forwardedProto, fetchSite string
-		tls, want                                                                  bool
+		tls, want                                                                   bool
 	}{
 		{name: "trusted proxy",
 			peer: "10.1.2.3:4000", host: "backend:8080", origin: "https://oa.example.com",
