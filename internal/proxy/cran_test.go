@@ -280,6 +280,97 @@ func TestCRAN_ArchivedVersionComesFromTheArchiveAndIsNotPinned(t *testing.T) {
 	}
 }
 
+func TestCRAN_ConcurrentArchiveDownloadsShareTheFallback(t *testing.T) {
+	f, up := cranFixture(t)
+	const key = "src/contrib/glue_1.6.0.tar.gz"
+	const archive = "src/contrib/Archive/glue/glue_1.6.0.tar.gz"
+	release := make(chan struct{})
+	up.mu.Lock()
+	up.hold, up.release = archive, release
+	up.mu.Unlock()
+
+	var once sync.Once
+
+	open := func() { once.Do(func() { close(release) }) }
+	t.Cleanup(open)
+	responses := make(chan *httptest.ResponseRecorder, 2)
+	start := func(path string) {
+		go func() {
+			w := httptest.NewRecorder()
+			f.svc.Serve(w, httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/", nil), f.repo, path)
+			responses <- w
+		}()
+	}
+	waitUntil := func(check func() bool, what string) {
+		t.Helper()
+
+		for deadline := time.Now().Add(5 * time.Second); !check(); {
+			if time.Now().After(deadline) {
+				open()
+				t.Fatalf("timed out waiting for %s", what)
+			}
+
+			runtime.Gosched()
+		}
+	}
+	start(key)
+	waitUntil(func() bool { return up.hitsOf(archive) == 1 }, "Archive fetch")
+
+	if e := f.db.entry(f.repo.ID, key); e != nil {
+		open()
+		t.Fatalf("canonical entry written before the fallback completed: %+v", e)
+	}
+
+	start(archive)
+	waitUntil(func() bool {
+		f.svc.flights.mu.Lock()
+		defer f.svc.flights.mu.Unlock()
+
+		fl := f.svc.flights.calls[flightKey(f.repo, key)]
+
+		return fl != nil && fl.waiters == 1
+	}, "shared flight")
+	open()
+
+	for range 2 {
+		w := <-responses
+		if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), cranOldBody) {
+			t.Errorf("download: %d %q", w.Code, w.Body)
+		}
+	}
+
+	if up.hitsOf(key) != 1 || up.hitsOf(archive) != 1 {
+		t.Errorf("upstream hits: current %d, archive %d, want one each", up.hitsOf(key), up.hitsOf(archive))
+	}
+}
+
+func TestCRAN_ArchiveFailurePreservesStalePackage(t *testing.T) {
+	f, up := cranFixture(t)
+	const key = "src/contrib/glue_1.6.0.tar.gz"
+	const archive = "src/contrib/Archive/glue/glue_1.6.0.tar.gz"
+
+	if w := f.do(http.MethodGet, key); w.Code != http.StatusOK {
+		t.Fatalf("initial download: %d", w.Code)
+	}
+
+	expireCRAN(t, f, key)
+	before := f.db.entry(f.repo.ID, key)
+	up.mu.Lock()
+	up.down = archive
+	up.mu.Unlock()
+
+	for range 2 {
+		w := f.do(http.MethodGet, key)
+		if w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), cranOldBody) {
+			t.Fatalf("stale package: %d %q", w.Code, w.Body)
+		}
+
+		if e := f.db.entry(f.repo.ID, key); e == nil || e.BlobKey != before.BlobKey || e.StatusCode == http.StatusNotFound {
+			t.Fatalf("stale cache entry lost: %+v", e)
+		}
+	}
+}
+
 func TestCRAN_UnknownFilesAreNotFound(t *testing.T) {
 	f, up := cranFixture(t)
 
@@ -290,6 +381,18 @@ func TestCRAN_UnknownFilesAreNotFound(t *testing.T) {
 		if w := f.do(http.MethodGet, path); w.Code != http.StatusNotFound {
 			t.Errorf("%s: %d, want 404", path, w.Code)
 		}
+	}
+
+	// Only the final miss is cached; both canonical URL forms share one negative entry.
+	if e := f.db.entry(f.repo.ID, "src/contrib/nothere_1.0.tar.gz"); e == nil || e.StatusCode != http.StatusNotFound {
+		t.Errorf("canonical negative entry = %+v", e)
+	}
+
+	current := up.hitsOf("src/contrib/nothere_1.0.tar.gz")
+	archiveHits := up.hitsOf("src/contrib/Archive/nothere/nothere_1.0.tar.gz")
+
+	if current != 1 || archiveHits != 1 {
+		t.Errorf("missing file upstream hits = %d, %d; want one each", current, archiveHits)
 	}
 
 	// A tree the upstream has no index for.
