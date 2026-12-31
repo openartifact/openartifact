@@ -47,7 +47,7 @@ or `OPENARTIFACT_OSV_MIRROR_ENABLED=true`. The first import downloads every enab
 - The mirror never changes the quarantine flag of a package.
 - When no advisory affects a version any more, its result shows 0 vulnerabilities.
 - The mirror writes the newest `osv` scan of a package, so a mirror result can replace an older manual scan of the same package in the inbox.
-- The first import of an ecosystem is a silent baseline. Findings are created, but no per-finding webhook or audit entry is produced; one summary line is logged.
+- The first import of an ecosystem is a silent baseline. Findings are created, but no per-finding webhook or audit entry is produced; one summary line is logged. If the server stops before all packages are matched, the next pass is still part of the baseline.
 - After that, each package version with new advisories gets one [`vulnerability.new` webhook](../operations/webhooks.md) (up to 50 advisories listed) and a `scan.vuln_detected` audit entry.
 - Advisories that are withdrawn or stop affecting a version are recorded as `scan.vuln_resolved` (audit only, no webhook). See the [audit log](../operations/monitoring.md#audit-log).
 - Finding ids are OSV ids. CVE aliases are kept, and findings carry them as `aliases`. The [KEV and EPSS signals](exploit-signals.md) use them to find the CVE of a finding that stored only a GHSA id.
