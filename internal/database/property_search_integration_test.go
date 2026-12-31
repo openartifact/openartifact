@@ -8,6 +8,7 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"maps"
 	"strings"
 	"testing"
@@ -235,27 +236,7 @@ func TestSetArtifactPropertiesConcurrentSameReference(t *testing.T) {
 				done <- pg.SetArtifactProperties(ctx, first.repo, artifact, map[string]string{"stage": "prod"}, replace)
 			}()
 
-			// Observe the second transaction blocked on the first reference lock,
-			// rather than using a sleep as a concurrency barrier.
-			for {
-				var blocked bool
-				if err := pg.GetDB().QueryRowContext(ctx,
-					"SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))", pid).Scan(&blocked); err != nil {
-					t.Fatal(err)
-				}
-
-				if blocked {
-					break
-				}
-
-				select {
-				case err := <-done:
-					t.Fatalf("second write completed before the reference lock: %v", err)
-				case <-ctx.Done():
-					t.Fatal("second write never blocked")
-				case <-time.After(10 * time.Millisecond):
-				}
-			}
+			waitForPropertyWriterBlocked(t, ctx, pg.GetDB(), pid, done)
 
 			if err := tx.Commit(); err != nil {
 				t.Fatal(err)
@@ -290,5 +271,31 @@ func TestSetArtifactPropertiesConcurrentSameReference(t *testing.T) {
 				t.Fatalf("other repository properties changed: %v %v", other, err)
 			}
 		})
+	}
+}
+
+// Observe the second transaction blocked on the first reference lock, rather
+// than using a sleep as a concurrency barrier.
+func waitForPropertyWriterBlocked(t *testing.T, ctx context.Context, db *sql.DB, pid int, done <-chan error) {
+	t.Helper()
+
+	for {
+		var blocked bool
+		if err := db.QueryRowContext(ctx,
+			"SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))", pid).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+
+		if blocked {
+			return
+		}
+
+		select {
+		case err := <-done:
+			t.Fatalf("second write completed before the reference lock: %v", err)
+		case <-ctx.Done():
+			t.Fatal("second write never blocked")
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 }
