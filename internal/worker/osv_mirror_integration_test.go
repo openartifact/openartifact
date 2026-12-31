@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/osv"
 	"github.com/openartifact/openartifact/internal/vuln"
@@ -279,6 +280,82 @@ func expectWebhooks(t *testing.T, hooks *osvWebhookRecorder, label string, n int
 			t.Fatalf("%s: unexpected event (want %d advisories listed): %v", label, listed, ev)
 		}
 	}
+}
+
+// interruptedOSVStore fails the first re-match, like a server stopped after the
+// import was applied.
+type interruptedOSVStore struct {
+	*database.PostgresDB
+
+	interrupted bool
+}
+
+func (s *interruptedOSVStore) ListStoredPackages(
+	ctx context.Context, format string, after *models.StoredPackage, limit int,
+) ([]models.StoredPackage, error) {
+	if !s.interrupted {
+		s.interrupted = true
+
+		return nil, context.Canceled
+	}
+
+	return s.PostgresDB.ListStoredPackages(ctx, format, after, limit)
+}
+
+// TestOSVMirrorInterruptedBaselineStaysSilent: the import of the first pass is
+// saved before the packages are matched. A pass cut short in between must not
+// make the next one announce every finding of the baseline.
+func TestOSVMirrorInterruptedBaselineStaysSilent(t *testing.T) {
+	s := newOSVSeed(t)
+	ctx := context.Background()
+
+	s.addNPMVersion("4.17.20")
+
+	const everything = `[{"introduced": "0"}]`
+
+	fixture := newOSVFixtureServer(t)
+	fixture.publish("v1", lodashAdvisory("GHSA-0001", "2024-01-01T00:00:00Z", everything, ""))
+
+	importer, err := osv.NewImporter(s.pg, osv.Options{BaseURL: fixture.srv.URL, Ecosystems: []string{"npm"}, Client: fixture.srv.Client()},
+		testLogger(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := NewOSVMirrorWorker(&interruptedOSVStore{PostgresDB: s.pg}, importer, []string{"npm"}, testLogger(t), 0)
+	hooks := &osvWebhookRecorder{}
+	w.SetPublisher(hooks)
+
+	if _, err := w.RunOnce(ctx); err == nil {
+		t.Fatal("the interrupted pass reported success")
+	}
+
+	if st, err := s.pg.GetOSVMirrorState(ctx, "npm"); err != nil || st == nil || st.HighWater == nil || st.RematchedAt != nil {
+		t.Fatalf("mirror state after the interrupted pass = %+v, %v; want an import without a re-match", st, err)
+	}
+
+	stats, err := w.RunOnce(ctx)
+	if err != nil {
+		t.Fatalf("second pass: %v", err)
+	}
+
+	if !stats.Rematch["npm"].Silent {
+		t.Errorf("second pass re-match = %+v, want it silent", stats.Rematch["npm"])
+	}
+
+	s.expectFindings(t, "second pass", map[string][]string{"osv-hosted-npm 4.17.20": {"GHSA-0001"}})
+	expectWebhooks(t, hooks, "second pass", 0, 0)
+
+	// The baseline is complete: what comes after is announced.
+	fixture.publish("v2",
+		lodashAdvisory("GHSA-0001", "2024-01-01T00:00:00Z", everything, ""),
+		lodashAdvisory("GHSA-0002", "2024-02-01T00:00:00Z", everything, ""))
+
+	if _, err := w.RunOnce(ctx); err != nil {
+		t.Fatalf("third pass: %v", err)
+	}
+
+	expectWebhooks(t, hooks, "third pass", 1, 1)
 }
 
 // TestOSVMirrorImportRematchLifecycle drives the mirror through successive
