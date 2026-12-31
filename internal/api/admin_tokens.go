@@ -114,14 +114,42 @@ func (h *AdminTokensHandler) handleList(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	data := make([]any, 0, len(tokens))
+	now := time.Now()
+	visible := make([]*models.Token, 0, len(tokens))
+
 	for _, t := range tokens {
-		if t.RevokedAt == nil {
-			data = append(data, tokenToResponse(t))
+		if t.RevokedAt != nil || expiredOIDCExchangeToken(t, now) {
+			continue
 		}
+
+		visible = append(visible, t)
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{"data": data})
+	page := queryIntParam(r, "page", 1, 1, 10000)
+	perPage := queryIntParam(r, "per_page", 25, 1, 100)
+	total := len(visible)
+	start := min((page-1)*perPage, total)
+	end := min(start+perPage, total)
+
+	data := make([]any, 0, end-start)
+	for _, t := range visible[start:end] {
+		data = append(data, tokenToResponse(t))
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"data":     data,
+		"page":     page,
+		"per_page": perPage,
+		"total":    total,
+	})
+}
+
+// expiredOIDCExchangeToken reports a CI token minted by an OIDC trust-policy
+// exchange that has already expired. Those tokens are named oidc:<policy> and
+// live for minutes; leaving them in the list hides the long-lived tokens an
+// administrator reviews. A token a person created stays listed after it expires.
+func expiredOIDCExchangeToken(t *models.Token, now time.Time) bool {
+	return strings.HasPrefix(t.Name, "oidc:") && t.ExpiresAt != nil && !t.ExpiresAt.After(now)
 }
 
 func (h *AdminTokensHandler) handleRevoke(w http.ResponseWriter, r *http.Request) {

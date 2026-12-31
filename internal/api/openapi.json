@@ -17733,7 +17733,7 @@
     "/api/v1/users/{id}/tokens": {
       "get": {
         "summary": "List user's tokens",
-        "description": "List the active (not revoked) API tokens of a user (owner or admin)",
+        "description": "List the API tokens of a user (owner or admin). Revoked tokens are omitted. Expired tokens minted by an OIDC trust-policy exchange (named oidc:<policy>) are omitted; an expired token a person created stays listed. The list is paged.",
         "tags": [
           "Users",
           "Tokens"
@@ -17746,6 +17746,23 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "per_page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
             }
           }
         ],
@@ -17762,6 +17779,15 @@
                       "items": {
                         "$ref": "#/components/schemas/Token"
                       }
+                    },
+                    "page": {
+                      "type": "integer"
+                    },
+                    "per_page": {
+                      "type": "integer"
+                    },
+                    "total": {
+                      "type": "integer"
                     }
                   }
                 }

@@ -17,12 +17,15 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <ListTable
       :columns="columns"
       :caption="t('sa.token.title')"
-      :rows="tokens.data.value"
+      :rows="tokens.data.value.tokens"
       :loading="tokens.loading.value"
       :error="tokens.error.value"
-      :limit="100"
+      :total="tokens.data.value.total"
+      :page="page"
+      :limit="PAGE_SIZE"
       :empty-title="t('tok.empty.title')"
       :empty-hint="t('sa.token.emptyHint')"
+      @update:page="onPage"
       @retry="tokens.reload"
     >
       <template #cell-name="{ row }"><span class="block truncate font-mono text-sm" :title="row.name">{{ row.name }}</span></template>
@@ -77,8 +80,20 @@ import { t, tp } from '../../i18n'
 
 const props = defineProps<{ accountId: string }>()
 
+const PAGE_SIZE = 25
+const page = ref(1)
 const toasts = useToastStore()
-const tokens = useLoadable(() => listUserTokens(props.accountId), [] as OwnedToken[])
+const tokens = useLoadable(() => listUserTokens(props.accountId, page.value, PAGE_SIZE), {
+  tokens: [] as OwnedToken[],
+  total: 0,
+  page: 1,
+  perPage: PAGE_SIZE,
+})
+
+function onPage(next: number): void {
+  page.value = next
+  void tokens.reload()
+}
 
 const columns: ListColumn[] = [
   { key: 'name', label: t('tok.col.name'), grow: true },

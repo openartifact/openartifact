@@ -289,7 +289,7 @@ The answer is:
 {"id": "6f1c2f0e-3b52-4c1e-9a8e-0a7d5d3e2b11", "access_token": "oa_dep_...", "token_type": "Bearer", "expires_in": 900, "expires_at": "2026-11-01T12:15:00Z", "token_kind": "deploy"}
 ```
 
-Use the access token anywhere a token goes: `Authorization: Bearer`, `OA_TOKEN`, or as the password of a native client. `id` is the id of the token, as the audit log and the token lists show it; [revoke it](#revoke-access) when the job is done.
+Use the access token anywhere a token goes: `Authorization: Bearer`, `OA_TOKEN`, or as the password of a native client. `id` is the id of the token, as the audit log and the token lists show it; [revoke it](#revoke-access) when the job is done. After it expires, the token drops out of `GET /api/v1/users/{id}/tokens`.
 
 ### Kubernetes and Tekton service accounts
 

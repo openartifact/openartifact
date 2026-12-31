@@ -9098,7 +9098,10 @@ export type GetApiV1UsersByIdTokensData = {
     path: {
         id: string;
     };
-    query?: never;
+    query?: {
+        page?: number;
+        per_page?: number;
+    };
     url: '/api/v1/users/{id}/tokens';
 };
 
@@ -9125,6 +9128,9 @@ export type GetApiV1UsersByIdTokensResponses = {
      */
     200: {
         data?: Array<Token>;
+        page?: number;
+        per_page?: number;
+        total?: number;
     };
 };
 

@@ -5,9 +5,9 @@
 package api
 
 import (
-	"net/http"
-
 	"context"
+	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/openartifact/openartifact/internal/audit"
@@ -101,9 +101,11 @@ func (h *SelfTokensHandler) handleList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	now := time.Now()
 	data := make([]any, 0, len(tokens))
+
 	for _, t := range tokens {
-		if t.RevokedAt == nil {
+		if t.RevokedAt == nil && !expiredOIDCExchangeToken(t, now) {
 			data = append(data, tokenToResponse(t))
 		}
 	}

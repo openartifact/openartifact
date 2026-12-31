@@ -114,7 +114,7 @@ Create body for `POST /api/v1/auth/tokens` (HTTP 201, response includes `token`)
 |---|---|
 | `POST/GET /api/v1/auth/tokens`, `DELETE /api/v1/auth/tokens/{id}` | the caller's own tokens |
 | `DELETE /api/v1/auth/tokens/self` | the API token that makes the request: it revokes itself (`204`) and nothing else, and is audited as `auth.token_revoked`. A session gets `400`: it has no token |
-| `POST/GET /api/v1/users/{id}/tokens`, `DELETE /api/v1/users/{id}/tokens/{tokenId}` | the owner, or an admin |
+| `POST/GET /api/v1/users/{id}/tokens`, `DELETE /api/v1/users/{id}/tokens/{tokenId}` | the owner, or an admin. `GET` is paged (`page`, `per_page`). It omits revoked tokens and expired tokens from an OIDC exchange (`oidc:<policy>`). An expired token a person created stays listed |
 | `GET /api/v1/admin/tokens?page=&per_page=`, `DELETE /api/v1/admin/tokens/{tokenId}` | admins, all tokens |
 
 **Minting and revoking require an interactive session** (cookie plus `X-CSRF-Token`). A token, including an admin's, gets 403 (`API tokens cannot create tokens`), so a leaked token cannot spawn replacements. The one thing a token can do is revoke itself with `DELETE /api/v1/auth/tokens/self`; it cannot name, and so cannot revoke, any other token. Scripts that need a token must log in first:

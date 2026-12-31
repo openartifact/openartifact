@@ -30,7 +30,7 @@ beforeEach(() => {
     if (method === 'DELETE') return new Response(null, { status: 204 })
     if (method === 'PATCH') return json({ ...ACCOUNT, ...JSON.parse(String(init!.body)) })
     if (url === '/api/v1/service-accounts/sa1') return missing ? json({ error: 'not found' }, 404) : json(ACCOUNT)
-    if (url.startsWith('/api/v1/users/sa1/tokens')) return json({ data: [{ id: 't1', name: 'deploy-key', kind: 'deploy', created_at: '2026-01-01T00:00:00Z' }] })
+    if (url.startsWith('/api/v1/users/sa1/tokens')) return json({ data: [{ id: 't1', name: 'deploy-key', kind: 'deploy', created_at: '2026-01-01T00:00:00Z' }], total: 1, page: 1, per_page: 25 })
     if (url.startsWith('/api/v1/users/sa1/groups')) return json({ data: [{ id: 'g1', name: 'publishers' }], total: 1 })
     if (url.startsWith('/api/v1/groups')) return json({ data: [{ id: 'g1', name: 'publishers' }, { id: 'g2', name: 'readers' }], total: 2 })
     if (url.startsWith('/api/v1/permission-targets/p1/assignments')) return json({ data: [{ principal_type: 'user', principal_id: 'sa1', principal_name: 'ci-bot' }] })
