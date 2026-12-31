@@ -36,11 +36,17 @@ func TestS3StagingRefusesADecompressedObject(t *testing.T) {
 					w.Header().Set("X-Goog-Stored-Content-Encoding", tc.encoding)
 				}
 
-				if r.Method == http.MethodHead && !tc.refused {
-					w.Header().Set("Content-Length", "7")
+				w.Header().Set("ETag", `"v1"`)
+
+				if r.Method == http.MethodHead {
+					// Without a body net/http adds no Content-Length of its own.
+					if !tc.refused {
+						w.Header().Set("Content-Length", "7")
+					}
+
+					return
 				}
 
-				w.Header().Set("ETag", `"v1"`)
 				_, _ = io.WriteString(w, "content")
 			}))
 			t.Cleanup(srv.Close)
