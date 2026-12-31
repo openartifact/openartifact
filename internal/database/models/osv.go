@@ -72,6 +72,8 @@ type OSVMirrorState struct {
 	// RematchPending is set while advisory changes are applied and not yet
 	// matched against the stored packages.
 	RematchPending bool
+	// FullRematchGeneration increases when repository settings request a full re-match.
+	FullRematchGeneration int64
 	// RematchedAt is when the last completed re-match started; nil before the first.
 	RematchedAt *time.Time
 	// RatedRematchAt equals RematchedAt when that re-match rated MAL- advisories;

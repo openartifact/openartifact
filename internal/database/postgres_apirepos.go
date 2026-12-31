@@ -306,7 +306,9 @@ func (p *RepositoryStore) UpdateRepositorySettings(ctx context.Context, repo *mo
 	}
 
 	if eco, ok := osv.EcosystemOf(repo.Format); ok && change.RematchFindings {
-		if _, err := tx.ExecContext(ctx, `UPDATE osv_mirror_state SET rematch_pending = true WHERE ecosystem = $1`, eco); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO osv_mirror_state (ecosystem, rematch_pending, full_rematch_generation)
+			VALUES ($1, true, 1) ON CONFLICT (ecosystem) DO UPDATE SET rematch_pending = true,
+			full_rematch_generation = osv_mirror_state.full_rematch_generation + 1`, eco); err != nil {
 			return fmt.Errorf("failed to flag the OSV re-match: %w", err)
 		}
 	}

@@ -168,7 +168,7 @@ func TestOSVRemoveAdvisoriesDropsOneEcosystemAndOrphans(t *testing.T) {
 		t.Fatalf("PyPI advisory ids = %v, %v", ids, err)
 	}
 
-	if err := pg.FinishOSVRematch(ctx, "npm", time.Now(), time.Second); err != nil {
+	if err := pg.FinishOSVRematch(ctx, "npm", time.Now(), time.Second, 0); err != nil {
 		t.Fatal(err)
 	}
 
@@ -227,5 +227,61 @@ func checkOSVRemovalAftermath(t *testing.T, pg *PostgresDB) {
 	// Nothing to remove: no keys, no error.
 	if keys, err := pg.RemoveOSVAdvisories(ctx, "npm", []string{"GHSA-npm"}); err != nil || len(keys) != 0 {
 		t.Fatalf("removing nothing = %v, %v", keys, err)
+	}
+}
+
+func TestOSVRematchPreservesNewerRepositoryPolicyRequest(t *testing.T) {
+	ctx := context.Background()
+	pg := newQuotaTestDB(t, 4)
+	s := newQuotaSeeder(t, pg, "osv-policy", "maven")
+	repo, err := pg.GetRepositoryByID(ctx, s.repo)
+	if err != nil || repo == nil {
+		t.Fatalf("get fixture repository: %v", err)
+	}
+
+	request := func() {
+		t.Helper()
+
+		if err := pg.UpdateRepositorySettings(ctx, repo, RepositorySettingsChange{RematchFindings: true}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	read := func() *models.OSVMirrorState {
+		t.Helper()
+
+		st, err := pg.GetOSVMirrorState(ctx, "Maven")
+		if err != nil || st == nil {
+			t.Fatalf("read Maven state: %v", err)
+		}
+
+		return st
+	}
+	request()
+	first := read()
+	if !first.RematchPending || first.FullRematchGeneration != 1 {
+		t.Fatalf("first request = %+v", first)
+	}
+
+	request()
+	if err := pg.SaveOSVMirrorState(ctx, first); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := pg.FinishOSVRematch(ctx, "Maven", time.Now(), time.Second, first.FullRematchGeneration); err != nil {
+		t.Fatal(err)
+	}
+
+	later := read()
+	if !later.RematchPending || later.FullRematchGeneration != 2 {
+		t.Fatalf("newer request was lost: %+v", later)
+	}
+
+	if err := pg.FinishOSVRematch(ctx, "Maven", time.Now(), time.Second, later.FullRematchGeneration); err != nil {
+		t.Fatal(err)
+	}
+
+	if st := read(); st.RematchPending || st.FullRematchGeneration != 2 {
+		t.Fatalf("completed latest request = %+v", st)
 	}
 }

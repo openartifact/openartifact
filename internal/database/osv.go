@@ -60,9 +60,9 @@ type OSVMirror interface {
 	// FinishOSVRematch own.
 	SaveOSVMirrorState(ctx context.Context, st *models.OSVMirrorState) error
 
-	// FinishOSVRematch clears the pending flag of an ecosystem and records when
-	// its re-match started and how long it took.
-	FinishOSVRematch(ctx context.Context, ecosystem string, started time.Time, took time.Duration) error
+	// FinishOSVRematch records completion for the generation observed before
+	// import and does not clear a later explicit request.
+	FinishOSVRematch(ctx context.Context, ecosystem string, started time.Time, took time.Duration, generation int64) error
 
 	// CountOSVAdvisories counts the live (not withdrawn) advisories affecting
 	// an ecosystem.
@@ -483,7 +483,8 @@ func osvTouchedKeys(old []models.OSVPackageKey, changed []models.OSVAdvisory) []
 }
 
 const osvStateColumns = `ecosystem, high_water, etag, archive_modified, source_url, advisories, last_checked_at, last_imported_at,
-	last_import_seconds, last_rematch_seconds, last_error, rematch_pending, rematched_at, rated_rematch_at`
+	last_import_seconds, last_rematch_seconds, last_error, (rematch_pending OR full_rematch_generation > full_rematch_completed),
+	rematched_at, rated_rematch_at, full_rematch_generation`
 
 func scanOSVState(row rowScanner) (*models.OSVMirrorState, error) {
 	var (
@@ -492,7 +493,8 @@ func scanOSVState(row rowScanner) (*models.OSVMirrorState, error) {
 	)
 
 	if err := row.Scan(&st.Ecosystem, &highWater, &st.ETag, &st.ArchiveModified, &st.SourceURL, &st.Advisories, &checkedAt, &importedAt,
-		&st.LastImportSeconds, &st.LastRematchSeconds, &st.LastError, &st.RematchPending, &rematched, &rated); err != nil {
+		&st.LastImportSeconds, &st.LastRematchSeconds, &st.LastError, &st.RematchPending, &rematched, &rated,
+		&st.FullRematchGeneration); err != nil {
 		return nil, err //nolint:wrapcheck // callers wrap and test sql.ErrNoRows
 	}
 
@@ -580,17 +582,29 @@ func (p *OSVStore) SaveOSVMirrorState(ctx context.Context, st *models.OSVMirrorS
 }
 
 // FinishOSVRematch implements OSVMirror.
-func (p *OSVStore) FinishOSVRematch(ctx context.Context, ecosystem string, started time.Time, took time.Duration) error {
-	_, err := p.db.ExecContext(
+func (p *OSVStore) FinishOSVRematch(
+	ctx context.Context, ecosystem string, started time.Time, took time.Duration, generation int64,
+) error {
+	res, err := p.db.ExecContext(
 		ctx,
-		`UPDATE osv_mirror_state SET rematch_pending = false, last_rematch_seconds = $2, rematched_at = $3, rated_rematch_at = $3
-		 WHERE ecosystem = $1`,
+		`UPDATE osv_mirror_state SET
+			rematch_pending = CASE WHEN full_rematch_generation = $4 THEN false ELSE rematch_pending END,
+			full_rematch_completed = GREATEST(full_rematch_completed, $4),
+			last_rematch_seconds = $2, rematched_at = $3, rated_rematch_at = $3
+		 WHERE ecosystem = $1 AND $4 >= full_rematch_completed AND $4 <= full_rematch_generation`,
 		ecosystem,
 		took.Seconds(),
 		started,
+		generation,
 	)
 	if err != nil {
 		return fmt.Errorf("finish osv re-match: %w", err)
+	}
+
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("finish osv re-match row count: %w", err)
+	} else if n != 1 {
+		return fmt.Errorf("finish osv re-match: unexpected row count %d", n) //nolint:err113 // dynamic context
 	}
 
 	return nil
