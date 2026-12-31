@@ -2684,6 +2684,7 @@ Absent fields stay unchanged.
 | `disabled` | boolean | no | - |
 | `email` | string (email) | no | Nullable. |
 | `full_name` | string | no | Nullable. |
+| `has_local_password` | boolean | no | Whether a local password is set. |
 | `id` | string (uuid) | no | - |
 | `last_login_at` | string (date-time) | no | Nullable. |
 | `must_change_password` | boolean | no | - |
@@ -2701,6 +2702,7 @@ Includes all fields of [User](#user).
 | `email` | string (email) | no | Nullable. |
 | `full_name` | string | no | Nullable. |
 | `groups` | array of string | no | Names of the groups the user belongs to. |
+| `has_local_password` | boolean | no | Whether a local password is set. |
 | `id` | string (uuid) | no | - |
 | `is_admin` | boolean | no | - |
 | `last_login_at` | string (date-time) | no | Nullable. |

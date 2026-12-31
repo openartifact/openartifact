@@ -1004,6 +1004,10 @@
           "must_change_password": {
             "type": "boolean"
           },
+          "has_local_password": {
+            "type": "boolean",
+            "description": "Whether a local password is set."
+          },
           "last_login_at": {
             "type": ["string", "null"],
             "format": "date-time"

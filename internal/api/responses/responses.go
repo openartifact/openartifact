@@ -14,6 +14,7 @@ type UserResponse struct {
 	FullName           *string `json:"full_name"`
 	Disabled           bool    `json:"disabled"`
 	MustChangePassword bool    `json:"must_change_password"`
+	HasLocalPassword   bool    `json:"has_local_password"`
 	LastLoginAt        *string `json:"last_login_at"`
 	CreatedAt          string  `json:"created_at"`
 	UpdatedAt          string  `json:"updated_at"`
@@ -27,6 +28,7 @@ type UserMeResponse struct {
 	FullName           *string  `json:"full_name"`
 	Disabled           bool     `json:"disabled"`
 	MustChangePassword bool     `json:"must_change_password"`
+	HasLocalPassword   bool     `json:"has_local_password"`
 	IsAdmin            bool     `json:"is_admin"`
 	Groups             []string `json:"groups"`
 	// Projects are the caller's project roles (global admins are implicit
