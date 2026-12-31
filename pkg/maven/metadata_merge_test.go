@@ -108,6 +108,37 @@ func TestMergeMetadata_UnionsPluginsFirstWins(t *testing.T) {
 	}
 }
 
+func TestMergeMetadata_OldStyleTopLevelVersionUnionsVersions(t *testing.T) {
+	old := mustParse(t, `<metadata>
+		<groupId>g</groupId>
+		<artifactId>a</artifactId>
+		<version>1.0</version>
+		<versioning>
+			<versions><version>1.0</version><version>1.1</version></versions>
+			<lastUpdated>20070101000000</lastUpdated>
+		</versioning>
+	</metadata>`)
+	newer := mustParse(t, artifactMeta("20240101000000", "2.0"))
+
+	merged, err := MergeMetadata(old, newer)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"1.0", "1.1", "2.0"}
+	if !slices.Equal(merged.Versioning.Versions, want) {
+		t.Errorf("versions = %v, want %v", merged.Versioning.Versions, want)
+	}
+
+	if merged.Version != "" {
+		t.Errorf("merged artifact-level version = %q, want empty", merged.Version)
+	}
+
+	if merged.Versioning.Latest != "2.0" || merged.Versioning.Release != "2.0" {
+		t.Errorf("latest/release = %q/%q, want 2.0", merged.Versioning.Latest, merged.Versioning.Release)
+	}
+}
+
 func TestMergeMetadata_SnapshotLevelTakesNewestDocument(t *testing.T) {
 	older := mustParse(t, `<metadata><groupId>g</groupId><artifactId>a</artifactId><version>1.0-SNAPSHOT</version>
 		<versioning><snapshot><timestamp>20240101.000000</timestamp><buildNumber>1</buildNumber></snapshot>
