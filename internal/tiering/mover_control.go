@@ -103,9 +103,9 @@ func (c *MoverControl) Request(ctx context.Context) (MoverReceipt, error) {
 // Status reads the same state on every replica, without inferring worker status.
 func (c *MoverControl) Status(ctx context.Context) (MoverControlState, error) {
 	var (
-		st                    MoverControlState
-		requested, completed  sql.NullTime
-		lastPass, lastManual  []byte
+		st                   MoverControlState
+		requested, completed sql.NullTime
+		lastPass, lastManual []byte
 	)
 
 	err := c.db.QueryRowContext(ctx, `

@@ -1649,6 +1649,16 @@ type StorageTierMove struct {
 	UpdatedAt     time.Time `db:"updated_at" json:"updated_at"`
 }
 
+type StorageTierMoverState struct {
+	ID                  int16      `db:"id" json:"id"`
+	RequestedGeneration int64      `db:"requested_generation" json:"requested_generation"`
+	CompletedGeneration int64      `db:"completed_generation" json:"completed_generation"`
+	RequestedAt         *time.Time `db:"requested_at" json:"requested_at"`
+	CompletedAt         *time.Time `db:"completed_at" json:"completed_at"`
+	LastPass            []byte     `db:"last_pass" json:"last_pass"`
+	LastManualPass      []byte     `db:"last_manual_pass" json:"last_manual_pass"`
+}
+
 type SystemSetting struct {
 	Key       string    `db:"key" json:"key"`
 	Value     string    `db:"value" json:"value"`
