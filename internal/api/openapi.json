@@ -3677,7 +3677,8 @@
             "type": "boolean"
           },
           "running": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "True for local execution or an outstanding manual request, including work waiting for a worker."
           },
           "interval_seconds": {
             "type": "integer",
@@ -21781,7 +21782,7 @@
     "/api/v1/admin/tiering/run": {
       "post": {
         "summary": "Run the tier mover now",
-        "description": "Queues an immediate mover pass on the replica holding the mover lock (admin only)",
+        "description": "Durably requests a manual mover pass, consumed by an enabled worker under the cluster mover lock (admin only)",
         "tags": [
           "Admin",
           "Storage"
@@ -21796,7 +21797,7 @@
                   "properties": {
                     "started": {
                       "type": "boolean",
-                      "description": "False when a pass was already running."
+                      "description": "True when a new manual pass was durably admitted; false when a manual request is already outstanding."
                     }
                   }
                 }
@@ -21815,7 +21816,7 @@
     "/api/v1/admin/tiering/status": {
       "get": {
         "summary": "Tier mover status",
-        "description": "State of the background mover and the moves still in its crash-recovery journal (admin only)",
+        "description": "Local running state, shared outstanding manual request and persisted last pass, and moves still in the crash-recovery journal (admin only)",
         "tags": [
           "Admin",
           "Storage"

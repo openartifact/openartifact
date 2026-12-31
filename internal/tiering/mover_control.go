@@ -149,7 +149,7 @@ func validateMoverPass(st PassStats) error {
 
 func decodeMoverPass(raw []byte) (*PassStats, error) {
 	if raw == nil {
-		return nil, nil
+		return nil, nil //nolint:nilnil // A NULL pass is an absent status, not an error.
 	}
 
 	var st PassStats
@@ -179,7 +179,7 @@ func encodeMoverPass(st PassStats) ([]byte, error) {
 }
 
 // Complete records a finished manual pass only for the pending generation.
-// The future worker must call this under the existing cluster mover lock,
+// The worker calls this under the existing cluster mover lock,
 // before settling its queue request. Stale or future deliveries cannot
 // overwrite the latest state.
 func (c *MoverControl) Complete(ctx context.Context, generation int64, st PassStats) (bool, error) {

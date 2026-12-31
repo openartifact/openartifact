@@ -297,14 +297,14 @@ All endpoints live under `/api/v1/admin/tiering` and need admin (`manage`) right
 | `GET /policies`, `POST /policies` | List and create policies. |
 | `GET`, `PUT`, `DELETE /policies/{id}` | Read, replace and delete a policy. A replace is a full replacement: omitted conditions are cleared. |
 | `POST /dry-run` | Body `{"policy": {...}, "sample_limit": 20}`, both optional. Without `policy` the saved policies are simulated. The response has `scanned`, `truncated`, `would_move {count, bytes}`, `routes`, `policies` and `sample`. |
-| `POST /run` | Ask the mover to start a pass now: `202 {"started": true}`. |
+| `POST /run` | Durably request a manual mover pass: `202 {"started": true}` for a new request, or `false` when one is outstanding. |
 | `GET /status` | `enabled`, `running`, `interval_seconds`, the last pass (`moved`, `promoted`, `recovered`, `failed`, `skipped`, `bytes`, `scanned`, `aborted`) and the pending journal entries. |
 
 Error cases:
 
 - `POST /tiers` answers `400 validation_failed` for an unknown backend or a bad name (1-64 characters: letters, digits, `.`, `_`, `-`). It answers `409 conflict` when the name or backend is already a tier.
 - `DELETE /tiers/{name}` answers `400 cannot_delete_primary` for `hot`. It answers `409 conflict` while blobs are placed on the tier, a policy names it or a move involves it. The check and the delete run in one transaction.
-- `POST /run` answers `409` when the mover is disabled in the configuration. A pass that cannot take the cluster lock, because another server replica is running one, is skipped.
+- `POST /run` answers `409` when the mover is disabled in the configuration. A scheduled pass that cannot take the cluster lock because another replica is running one is skipped; a queued manual request remains pending for retry.
 
 ### Changing storage backends that tiers use
 
@@ -318,7 +318,7 @@ Error cases:
 - **Placement.** One row per tier with its backend, availability, blob count and bytes, and the promote-on-read switch. You add and delete tiers here.
 - **Policies.** Create, edit, enable or disable and delete policies. Conditions are described in plain words: age and idle in days, sizes in units.
 - **Simulation.** Run a dry run on all saved policies, or on the policy you are editing before saving it. It shows counts, bytes, the route totals and a sample of blobs.
-- **Mover.** Status, last pass, pending moves, and a "Run now" button.
+- **Mover.** Status, last pass, pending moves, and a "Run now" button. A manual request is admitted durably in PostgreSQL and executed by an enabled worker (even when the scheduled interval is zero). Duplicate requests coalesce; status includes admitted work waiting for a worker and the last persisted pass.
 
 ## Metrics
 
@@ -348,5 +348,5 @@ The gauges and the pending-moves gauge are published by the server replica that 
 - **Moves are one blob at a time.** Large blobs hold their copy slot for as long as the throttle allows. Raise `tiering.concurrency` and `tiering.maxBytesPerSecond` together when moving many large blobs.
 - **Backups and moves.** A full backup reads the blob records of its database snapshot and fetches each blob through the tiered store. A blob that moves while the backup runs is read from wherever it lives then, and its old copy is not removed until the backup is over. You do not need to pause the mover around a backup.
 - **Old copies live for the deletion grace period.** Until the sweeper removes them, a moved blob's old copy still occupies the source backend ([details](#deferred-removal-of-the-old-copy)).
-- **`POST /run` lands on one server replica.** It is skipped when another replica already runs a pass. Scheduled passes continue as usual.
+- **`POST /run` can land on any API replica.** An enabled worker claims the durable request and runs a pass under the cluster lock. Requests coalesce while outstanding; a busy worker retries later and scheduled passes continue as usual.
 - **Tier changes take up to `tiering.refreshInterval`** to reach the other server replicas.

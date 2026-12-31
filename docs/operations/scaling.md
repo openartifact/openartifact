@@ -57,8 +57,9 @@ A `web` process does not do the background work a request causes. It records the
 | Completion of a scan the OSV mirror finished | `worker_requests`, kind `vuln:completed` | a worker sends the scan events and starts what follows a scan |
 | Dependency-Track push | `worker_requests`, kind `dtrack:push` | a worker |
 | Federation "sync now" | `worker_requests`, kind `federation:kick` | a worker |
+| Storage tier mover "Run now" | `storage_tier_mover_state` and `worker_requests`, kind `tiering:run` | an enabled worker under the cluster mover lock |
 
-The request kinds in `worker_requests` are `regen:<format>` (`npm`, `maven`, `deb`, `rpm`, `pacman`, `apk`, `group`), `vuln:scan`, `vuln:completed`, `dtrack:push` and `federation:kick`. The table has no foreign keys.
+The request kinds in `worker_requests` are `regen:<format>` (`npm`, `maven`, `deb`, `rpm`, `pacman`, `apk`, `group`), `vuln:scan`, `vuln:completed`, `dtrack:push`, `federation:kick` and `tiering:run`. The table has no foreign keys.
 
 Delivery is at-least-once:
 
@@ -74,7 +75,7 @@ Several replicas can claim requests at once: claims use `FOR UPDATE SKIP LOCKED`
 
 Some work is not handed over; it runs in the process that received the request:
 
-- admin "run now" actions (cleanup, docker GC, tier moves, trash purge);
+- admin "run now" actions (cleanup, docker GC, trash purge);
 - asynchronous backup and restore tasks and other long API tasks;
 - AI analysis. Its queue is in memory and only a process that runs workers consumes it, so an analysis requested on a `web` process (a manual trigger, or auto-analysis after an upload) stays `pending`. Run AI analysis on `all` processes until it is handed over through `worker_requests` too;
 - the scanner status the API reports (installed binary, database age): it describes the binary and database cache of the process that answers, so on a `web` process, which installs no scanner, it does not describe the worker that runs the scans;
@@ -200,7 +201,7 @@ Several `worker` replicas may run. Scheduled jobs run on one replica at a time, 
 ## Limits
 
 - `web` needs a worker (a `worker` or an `all` process) for everything in [how work is handed over](#how-work-is-handed-over).
-- Admin "run now" actions, asynchronous backup and restore tasks and other long API tasks run in the process that received the request, not on a worker.
+- Admin "run now" actions other than the storage tier mover, asynchronous backup and restore tasks and other long API tasks run in the process that received the request, not on a worker.
 - Replication read-repair happens only in a process that runs replication; `web` does not, so such reads fall back to the periodic verify pass.
 - A `worker` serves no repository or API routes: point clients and the web UI at `web` (or `all`).
 - Docker chunked uploads work on any replica, with no shared volume, on every storage backend except `oci`. The upload is one object in the blob store and the session (offset, digest state, lease) is in the database, so the requests of one push can land on different replicas. With the `oci` backend the upload stays in `workers.dockerUploadDir` on the replica that took them: run one replica for Docker pushes, or share that directory. See [Docker push behaviour](../formats/docker.md#push-behaviour).

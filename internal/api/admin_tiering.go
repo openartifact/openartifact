@@ -72,9 +72,9 @@ type TierPlanner interface {
 
 // TierRunner is the background mover as the admin API sees it.
 type TierRunner interface {
-	// Trigger asks for an immediate pass; it reports false when one is already running.
-	Trigger() bool
-	Status() tiering.RunnerStatus
+	// Request admits a manual pass; false means an outstanding request already exists.
+	Request(ctx context.Context) (bool, error)
+	SharedStatus(ctx context.Context) (tiering.RunnerStatus, error)
 }
 
 // TierRegistry is the tier registry as the admin API sees it.
@@ -903,14 +903,23 @@ func (h *AdminTieringHandler) handleRun(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	if !h.runner.Status().Enabled {
+	st, err := h.runner.SharedStatus(r.Context())
+	if err != nil {
+		h.internalError(w, "failed to read tier mover status", err)
+		return
+	}
+	if !st.Enabled {
 		writeError(w, http.StatusConflict, "conflict", "the tier mover is disabled in the server configuration")
 		return
 	}
 
 	auditAdmin(r, audit.ActionSystemStorageBackendChanged, "storage_tier", "", "mover run requested")
 
-	started := h.runner.Trigger()
+	started, err := h.runner.Request(r.Context())
+	if err != nil {
+		h.internalError(w, "failed to request tier mover pass", err)
+		return
+	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"started": started})
 }
 
@@ -919,7 +928,11 @@ func (h *AdminTieringHandler) handleStatus(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	st := h.runner.Status()
+	st, err := h.runner.SharedStatus(r.Context())
+	if err != nil {
+		h.internalError(w, "failed to read tier mover status", err)
+		return
+	}
 
 	pendingTotal, err := h.db.CountStorageTierMoves(r.Context())
 	if err != nil {

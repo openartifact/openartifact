@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 4a53e9633a0844186f201a1b6c30f37a344c40811838b6c427698556af3226af -->
+<!-- English source sha256: e9f343662c970b1b33859256e95aae94baed27e899a5fb44ee18197d8e8b9dd1 -->
 
 # 存储层级与生命周期策略
 
@@ -301,14 +301,14 @@ blob 始终可读,因为读取者会先尝试分布所在的层级,再尝试其�
 | `GET /policies`, `POST /policies` | 列出和创建策略。 |
 | `GET`, `PUT`, `DELETE /policies/{id}` | 读取、替换和删除一条策略。替换是完整替换: 省略的条件会被清空。 |
 | `POST /dry-run` | 请求体为 `{"policy": {...}, "sample_limit": 20}`,两者都可选。不带 `policy` 时模拟已保存的策略。响应包含 `scanned`、`truncated`、`would_move {count, bytes}`、`routes`、`policies` 和 `sample`。 |
-| `POST /run` | 请求迁移器立即启动一轮: `202 {"started": true}`。 |
+| `POST /run` | 持久化请求迁移器执行一轮：新请求返回 `202 {"started": true}`，已有待处理请求时返回 `false`。 |
 | `GET /status` | `enabled`、`running`、`interval_seconds`、上一轮(`moved`、`promoted`、`recovered`、`failed`、`skipped`、`bytes`、`scanned`、`aborted`)以及待处理的日志条目。 |
 
 错误情况:
 
 - 后端未知或名称不合法(1-64 个字符: 字母、数字、`.`、`_`、`-`)时,`POST /tiers` 返回 `400 validation_failed`。当名称或后端已经是某个层级时,返回 `409 conflict`。
 - 对 `hot` 调用 `DELETE /tiers/{name}` 返回 `400 cannot_delete_primary`。当该层级上有 blob、有策略以它为名或有一次迁移涉及它时,返回 `409 conflict`。检查和删除在同一个事务里运行。
-- 配置中禁用了迁移器时,`POST /run` 返回 `409`。无法取得集群锁的一轮(因为另一个服务端副本正在运行一轮)会被跳过。
+- 配置中禁用了迁移器时,`POST /run` 返回 `409`。因另一个副本正在运行而无法取得集群锁的计划任务会被跳过；已排队的手动请求仍保留，等待重试。
 
 ### 变更层级所用的存储后端
 
@@ -322,7 +322,7 @@ blob 始终可读,因为读取者会先尝试分布所在的层级,再尝试其�
 - **分布。** 每个层级一行,显示其后端、可用性、blob 数量和字节数,以及读取时提升开关。你在这里添加和删除层级。
 - **策略。** 创建、编辑、启用或停用、删除策略。条件用平实的语言描述: 年龄和空闲以天为单位,大小带单位。
 - **模拟。** 对所有已保存的策略运行模拟,或者在保存之前对你正在编辑的策略运行。它显示数量、字节数、路径合计和 blob 样本。
-- **迁移器。** 状态、上一轮、待处理的迁移,以及一个"立即运行"按钮。
+- **迁移器。** 状态、上一轮、待处理的迁移,以及一个"立即运行"按钮。手动请求持久化存入 PostgreSQL，由启用的 worker 执行（即使计划间隔为零）。重复请求合并；状态包含等待 worker 的已受理任务以及最后一次持久化结果。
 
 ## 指标
 
@@ -352,5 +352,5 @@ gauge 和待处理迁移 gauge 由运行某一轮的服务端副本发布。抓�
 - **迁移一次一个 blob。** 大 blob 会在限流允许的范围内一直占用其复制名额。迁移许多大 blob 时,请同时调高 `tiering.concurrency` 和 `tiering.maxBytesPerSecond`。
 - **备份与迁移。** 完整备份读取其数据库快照的 blob 记录,并通过分层存储获取每个 blob。备份运行期间被迁移的 blob 从它当时所在的位置读取,其旧副本在备份结束之前不会被移除。你不需要在备份前后暂停迁移器。
 - **旧副本会存活到删除宽限期结束。** 在清扫器移除它们之前,被迁移 blob 的旧副本仍然占用源后端([详情](#旧副本的延迟删除))。
-- **`POST /run` 落在一个服务端副本上。** 当另一个副本已经在运行一轮时,它会被跳过。计划轮次照常继续。
+- **`POST /run` 可以落在任意 API 副本上。** 启用的 worker 领取持久化请求，在集群锁下运行一轮。待处理期间的请求合并；worker 忙时稍后重试，计划轮次照常继续。
 - **层级变更最多需要 `tiering.refreshInterval`** 才能到达其他服务端副本。

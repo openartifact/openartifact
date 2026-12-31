@@ -286,6 +286,7 @@ func (a *app) startStorageWorkers() {
 	w.tierEngine = tiering.NewEngine(a.db, s.tiers, tierMover,
 		tiering.EngineConfig{Batch: cfg.Tiering.Batch, Concurrency: cfg.Tiering.Concurrency}, a.reg, a.log)
 	w.tierWorker = worker.NewTierMoverWorker(w.tierEngine, a.db.GetDB(), a.log, cfg.Tiering.Interval, cfg.Tiering.Enabled)
+	w.tierWorker.ServeFrom(w.requests)
 	a.start(w.tierWorker.Start)
 
 	// Blob deletion sweeper: removes the bytes of deleted blobs and retired

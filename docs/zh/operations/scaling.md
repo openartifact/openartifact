@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: d2bced527dfe7ad41ba0afe01cc1adc82678a4569f3a48d7fe7d07fb71da00ff -->
+<!-- English source sha256: da7245a292d95daa4539d090f52a3ac417d498caaccec5baf1fadec2eeb44e40 -->
 
 # 扩缩容与角色
 
@@ -61,8 +61,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | OSV 镜像完成的扫描的后续处理 | `worker_requests`，kind 为 `vuln:completed` | 一个 worker 发送扫描事件，并启动扫描之后的处理 |
 | Dependency-Track 推送 | `worker_requests`，kind 为 `dtrack:push` | 一个 worker |
 | 联邦的「立即同步」 | `worker_requests`，kind 为 `federation:kick` | 一个 worker |
+| 存储分层迁移器的「立即运行」 | `storage_tier_mover_state` 和 `worker_requests`，kind 为 `tiering:run` | 一个启用的 worker，在集群迁移器锁下运行 |
 
-`worker_requests` 里的请求 kind 有 `regen:<format>`（`npm`、`maven`、`deb`、`rpm`、`pacman`、`apk`、`group`）、`vuln:scan`、`vuln:completed`、`dtrack:push` 和 `federation:kick`。这张表没有外键。
+`worker_requests` 里的请求 kind 有 `regen:<format>`（`npm`、`maven`、`deb`、`rpm`、`pacman`、`apk`、`group`）、`vuln:scan`、`vuln:completed`、`dtrack:push`、`federation:kick` 和 `tiering:run`。这张表没有外键。
 
 投递是至少一次的：
 
@@ -78,7 +79,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 有些工作不交接；它在收到请求的那个进程里运行：
 
-- 管理员的「立即运行」操作（清理、Docker GC、分层迁移、回收站清除）；
+- 管理员的「立即运行」操作（清理、Docker GC、回收站清除）；
 - 异步备份与恢复任务，以及其他长时 API 任务；
 - AI 分析。它的队列在内存里，只有跑 worker 的进程才会消费，所以在 `web` 进程上请求的分析（手动触发，或上传后的自动分析）会一直停在 `pending`。在 AI 分析也通过 `worker_requests` 交接之前，请在 `all` 进程上运行它；
 - API 上报的扫描器状态（已安装的二进制、数据库新鲜度）：它描述的是回答的那个进程的二进制和数据库缓存，所以在不安装扫描器的 `web` 进程上，它描述的并不是跑扫描的 worker；
@@ -204,7 +205,7 @@ SELECT kind, count(*), min(requested_at) FROM worker_requests GROUP BY kind;
 ## 限制
 
 - `web` 需要一个 worker（一个 `worker` 或一个 `all` 进程）来完成[工作如何交接](#工作如何交接)里的所有事。
-- 管理员的「立即运行」操作、异步备份与恢复任务，以及其他长时 API 任务，在收到请求的那个进程里运行，不在 worker 上。
+- 除存储分层迁移器外，管理员的「立即运行」操作、异步备份与恢复任务，以及其他长时 API 任务，在收到请求的那个进程里运行，不在 worker 上。
 - 复制读取修复只在跑复制的进程里发生；`web` 不跑，所以这类读取会退回到周期性校验。
 - `worker` 不提供任何仓库或 API 路由：请把客户端和 Web UI 指向 `web`（或 `all`）。
 - Docker 分块上传在任何副本上都能用，不需要共享卷，适用于除 `oci` 之外的每种存储后端。上传是 blob 存储里的一个对象，会话（偏移、摘要状态、租约）在数据库里，所以一次推送的各个请求可以落到不同的副本上。用 `oci` 后端时，上传留在取走它的那个副本的 `workers.dockerUploadDir` 里：要么为 Docker 推送只跑一个副本，要么共享该目录。见 [Docker 推送行为](../formats/docker.md#推送行为)。
