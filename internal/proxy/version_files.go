@@ -66,16 +66,7 @@ func fileNameVersion(format, key string) (string, string, bool) {
 			return segs[1] + "/" + segs[2], segs[3], true
 		}
 	case "terraform":
-		// The repository name is the namespace, so the keys carry none:
-		// providers/<type>/<version>/..., modules/<name>/<system>/<version>/<file>.
-		// versions, indexes and other metadata have no version segment.
-		if len(segs) >= 4 && segs[0] == "providers" && segs[1] != "" && segs[2] != "" && segs[2] != "versions" {
-			return segs[1], segs[2], true
-		}
-
-		if len(segs) >= 5 && segs[0] == "modules" && segs[1] != "" && segs[2] != "" && segs[3] != "" && segs[3] != "versions" {
-			return segs[1] + "/" + segs[2], segs[3], true
-		}
+		return terraformFileVersion(segs)
 	case "ansible":
 		if file, found := strings.CutPrefix(key, ansibleArtifactDir); found {
 			if ns, name, version, ok := pkgansible.ParseFileName(file); ok {
@@ -90,6 +81,22 @@ func fileNameVersion(format, key string) (string, string, bool) {
 		if f, ok := pkgconda.ParseFilename(path.Base(key)); ok {
 			return f.Name, f.Version, true
 		}
+	}
+
+	return "", "", false
+}
+
+// terraformFileVersion reads a Terraform proxy cache key. The repository name
+// is the namespace, so the keys carry none:
+// providers/<type>/<version>/..., modules/<name>/<system>/<version>/<file>.
+// versions, indexes and other metadata have no version segment.
+func terraformFileVersion(segs []string) (string, string, bool) {
+	if len(segs) >= 4 && segs[0] == "providers" && segs[1] != "" && segs[2] != "" && segs[2] != "versions" {
+		return segs[1], segs[2], true
+	}
+
+	if len(segs) >= 5 && segs[0] == "modules" && segs[1] != "" && segs[2] != "" && segs[3] != "" && segs[3] != "versions" {
+		return segs[1] + "/" + segs[2], segs[3], true
 	}
 
 	return "", "", false
