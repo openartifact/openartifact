@@ -21,6 +21,10 @@ const (
 	cachedChartID = "11111111-2222-3333-4444-666666666666"
 	npmFileID     = "11111111-2222-3333-4444-777777777777"
 	cachedIndexID = "11111111-2222-3333-4444-888888888888"
+	renamedID     = "11111111-2222-3333-4444-999999999999"
+	collidingID   = "11111111-2222-3333-4444-aaaaaaaaaaaa"
+	replacedID    = "11111111-2222-3333-4444-bbbbbbbbbbbb"
+	provenanceID  = "11111111-2222-3333-4444-cccccccccccc"
 )
 
 // chartScanDB adds the listing rows a chart scan looks up.
@@ -37,8 +41,28 @@ func (chartScanDB) GetRepoComponentBlob(_ context.Context, repoID, id string) (*
 		hostedChartID: {Format: "helm", Name: "app", Version: "1.0.0", Filename: "app-1.0.0.tgz", SHA256: "hosted"},
 		cachedChartID: {Format: "helm", Name: "charts/app-1.0.0.tgz", Filename: "charts/app-1.0.0.tgz", SHA256: "cached"},
 		cachedIndexID: {Format: "helm", Name: "index.yaml", Filename: "index.yaml", SHA256: "index"},
+		renamedID:     {Format: "helm", Name: "charts/latest.tgz", Filename: "charts/latest.tgz", SHA256: "renamed"},
+		collidingID:   {Format: "helm", Name: "charts/app-1.0.0-0a1b2c3d.tgz", Filename: "charts/app-1.0.0-0a1b2c3d.tgz", SHA256: "colliding"},
+		replacedID:    {Format: "helm", Name: "charts/old.tgz", Filename: "charts/old.tgz", SHA256: "new content"},
+		provenanceID:  {Format: "helm", Name: "charts/app-1.0.0.tgz.prov", Filename: "charts/app-1.0.0.tgz.prov", SHA256: "prov"},
 		npmFileID:     {Format: "npm", Name: "app", Version: "1.0.0", Filename: "app-1.0.0.tgz", SHA256: "npm"},
 	}[id], nil
+}
+
+// GetProxyCacheEntry knows the release of the files whose name does not say it;
+// charts/app-1.0.0.tgz was cached before releases were recorded.
+func (chartScanDB) GetProxyCacheEntry(_ context.Context, repoID, key string) (*models.ProxyCacheEntry, error) {
+	blob, ok := map[string]string{
+		"charts/latest.tgz":             "renamed",
+		"charts/app-1.0.0-0a1b2c3d.tgz": "colliding",
+		"charts/old.tgz":                "old content",
+		"charts/app-1.0.0.tgz.prov":     "prov",
+	}[key]
+	if repoID != testRepoID || !ok {
+		return nil, nil
+	}
+
+	return &models.ProxyCacheEntry{Release: &models.ProxyRelease{Blob: blob, Name: "app", Version: "1.0.0"}}, nil
 }
 
 func TestVulnScan_Chart(t *testing.T) {
@@ -52,6 +76,13 @@ func TestVulnScan_Chart(t *testing.T) {
 		{name: "cached, named as listed", body: scanBody(cachedChartID, "charts/app-1.0.0.tgz", "", "helm", `["trivy"]`), wantFile: "cached"},
 		{name: "another cached file", body: scanBody(cachedChartID, "charts/app-2.0.0.tgz", "", "helm", `["trivy"]`), wantError: "stored chart"},
 		{name: "cached index", body: scanBody(cachedIndexID, "index.yaml", "", "helm", `["trivy"]`), wantError: "stored chart"},
+		{name: "file name without a version", body: scanBody(renamedID, "app", "1.0.0", "helm", `["trivy"]`), wantFile: "renamed"},
+		{name: "file name without a version, as listed", body: scanBody(renamedID, "charts/latest.tgz", "", "helm", `["trivy"]`), wantFile: "renamed"},
+		{name: "file name without a version, another version", body: scanBody(renamedID, "app", "2.0.0", "helm", `["trivy"]`), wantError: "stored chart"},
+		{name: "file name with a hash", body: scanBody(collidingID, "charts/app-1.0.0-0a1b2c3d.tgz", "", "helm", `["trivy"]`), wantFile: "colliding"},
+		{name: "file name with a hash as the version", body: scanBody(collidingID, "app", "1.0.0-0a1b2c3d", "helm", `["trivy"]`), wantError: "stored chart"},
+		{name: "release of other content", body: scanBody(replacedID, "app", "1.0.0", "helm", `["trivy"]`), wantError: "stored chart"},
+		{name: "provenance file", body: scanBody(provenanceID, "charts/app-1.0.0.tgz.prov", "", "helm", `["trivy"]`), wantError: "stored chart"},
 		{name: "hosted without a version", body: scanBody(hostedChartID, "app", "", "helm", `["trivy"]`), wantError: "stored chart"},
 		{name: "other scanners are left out", body: scanBody(hostedChartID, "app", "1.0.0", "helm", `["osv","grype","trivy"]`), wantFile: "hosted"},
 		{name: "no scanner for charts", body: scanBody(hostedChartID, "app", "1.0.0", "helm", `["osv"]`), wantError: "not supported by the requested scanners"},

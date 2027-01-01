@@ -142,10 +142,7 @@ func (h *VulnHandler) writeScanPlanError(w http.ResponseWriter, err error) {
 	writeError(w, http.StatusInternalServerError, "internal_error", "database error")
 }
 
-// withChart adds the stored file of a hosted or cached Helm chart to pkg. A
-// cached file is listed with its path and no version, so its file name tells
-// which chart it is: a request may name the chart, or repeat the listing row, and
-// pkg then gets the name and version of the chart.
+// withChart adds the stored file of a hosted or cached Helm chart to pkg.
 func (h *VulnHandler) withChart(ctx context.Context, repoID, artifactID string, pkg vuln.Package) (vuln.Package, error) {
 	if !isUUIDString(artifactID) {
 		return pkg, errNoStoredChart
@@ -160,18 +157,11 @@ func (h *VulnHandler) withChart(ctx context.Context, repoID, artifactID string, 
 		return pkg, errNoStoredChart
 	}
 
-	if blob.Version == "" && pkg.Version == "" && pkg.Name == blob.Name {
-		name, version, ok := proxy.PackageCoordinates("helm", blob.Filename)
-		if !ok {
-			return pkg, errNoStoredChart
-		}
-
-		pkg.Name, pkg.Version = name, version
-	}
-
 	same := blob.Name == pkg.Name && blob.Version == pkg.Version
 	if blob.Version == "" {
-		same = path.Base(blob.Filename) == pkg.Name+"-"+pkg.Version+".tgz"
+		if pkg, same, err = h.cachedChart(ctx, repoID, blob, pkg); err != nil {
+			return pkg, err
+		}
 	}
 
 	if !same {
@@ -181,6 +171,49 @@ func (h *VulnHandler) withChart(ctx context.Context, repoID, artifactID string, 
 	pkg.File = blob.SHA256
 
 	return pkg, nil
+}
+
+// cachedChart reports whether pkg names the chart a proxy cached as blob. A
+// cached file is listed with its path and no version: a request names the chart,
+// or repeats the listing row and gets the chart's name and version. They are
+// those of the index entry the file was fetched for; only a file cached before
+// that was recorded is known by its file name alone.
+func (h *VulnHandler) cachedChart(
+	ctx context.Context, repoID string, blob *models.ComponentBlob, pkg vuln.Package,
+) (vuln.Package, bool, error) {
+	// A provenance file is recorded with the release of its chart.
+	if strings.HasSuffix(blob.Filename, ".prov") {
+		return pkg, false, nil
+	}
+
+	entry, err := h.db.GetProxyCacheEntry(ctx, repoID, blob.Filename)
+	if err != nil {
+		return pkg, false, fmt.Errorf("look up cached chart: %w", err)
+	}
+
+	listed := pkg.Name == blob.Name && pkg.Version == ""
+
+	if entry != nil && entry.Release != nil && entry.Release.Blob == blob.SHA256 {
+		rel := entry.Release
+		if !listed {
+			return pkg, pkg.Name == rel.Name && pkg.Version == rel.Version, nil
+		}
+
+		pkg.Name, pkg.Version = rel.Name, rel.Version
+
+		return pkg, true, nil
+	}
+
+	if listed {
+		name, version, ok := proxy.PackageCoordinates("helm", blob.Filename)
+		if ok {
+			pkg.Name, pkg.Version = name, version
+		}
+
+		return pkg, ok, nil
+	}
+
+	return pkg, path.Base(blob.Filename) == pkg.Name+"-"+pkg.Version+".tgz", nil
 }
 
 // withApkSource returns the package of the apk artifact of the repository the

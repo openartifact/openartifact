@@ -54,7 +54,7 @@ describe('SecurityScanDrawer', () => {
     await wrapper.get('form').trigger('submit')
     await flushPromises()
 
-    // The server reads the chart's name and version from the listed file name.
+    // The server finds the chart's name and version.
     expect(scans).toEqual([{ artifact_id: 'c-1', package_name: row.name, package_version: '', ecosystem: 'helm', scanners: ['trivy'] }])
     expect(wrapper.emitted('started')).toHaveLength(1)
   })

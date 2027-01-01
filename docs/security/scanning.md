@@ -125,7 +125,7 @@ curl -X POST "$OA_URL/api/v1/repositories/charts/vuln/scan" \
   -d '{"ecosystem":"helm","artifact_id":"<listing id>","package_name":"cert-manager","package_version":"v1.14.2","scanners":["trivy"]}'
 ```
 
-- `artifact_id` is the chart's `id` in the package listing, in a hosted or proxy repository. An id that is not the chart you name is `400 validation_failed`. A cached chart of a proxy lists no version; give the name and version in its file name, or its listed name without `package_version`.
+- `artifact_id` is the chart's `id` in the package listing, in a hosted or proxy repository. An id that is not the chart you name is `400 validation_failed`. A cached chart of a proxy lists no version; give the chart's name and version, or its listed name without `package_version`.
 - The chart is rendered with its default values. Settings that only other values produce are not checked.
 - Each failed check is one finding: its id (`KSV-0017`), severity, how to fix it and the templates it failed in. It has no CVSS score and no fixed version.
 - Findings count like vulnerabilities in the severity counts, the overview, exports and [gates](#gates-for-pipelines). Many charts fail a `HIGH` or `CRITICAL` check, so look at the results before you gate on them.
