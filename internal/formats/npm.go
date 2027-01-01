@@ -107,9 +107,11 @@ func npmStorage() storage.Storage {
 			PackageAttrs: "sp.attrs - 'latest_version' - 'packument_stale'",
 			AfterCopy: []string{
 				// A package left without a latest tag gets one on the copied
-				// version, as a first publish does.
-				`INSERT INTO package_tags (package_id, tag, version)
-	SELECT $2::uuid, 'latest', v.version FROM package_versions v WHERE v.id = $3::uuid AND $1::uuid IS NOT NULL
+				// version, as a first publish does (with the unit_key federation
+				// replicates it under).
+				`INSERT INTO package_tags (package_id, tag, version, unit_key)
+	SELECT p.id, 'latest', v.version, p.name || '#latest' FROM package_versions v JOIN packages p ON p.id = v.package_id
+	 WHERE v.id = $3::uuid AND p.id = $2::uuid AND $1::uuid IS NOT NULL
 	ON CONFLICT (package_id, tag) DO NOTHING`,
 				`UPDATE packages SET updated_at = now(),
 	       attrs = attrs || jsonb_build_object('packument_stale', true, 'latest_version', COALESCE(
