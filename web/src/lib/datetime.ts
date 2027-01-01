@@ -37,8 +37,8 @@ export function formatTimestamp(value: DateInput, fallback = '—'): string {
 }
 
 /**
- * Timestamp in UTC regardless of the viewer's zone ("2026-10-22 14:03:07"), for logs that are
- * compared with server logs and exports, which are always UTC.
+ * Timestamp in UTC regardless of the viewer's zone ("2026-10-22 14:03:07"), for system health
+ * and other readings that are compared with server logs and exports, which are always UTC.
  */
 export function formatUtc(value: DateInput, fallback = '—'): string {
   const d = toDate(value)

@@ -7,6 +7,7 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import AuditLogPage from '../AuditLogPage.vue'
+import { formatTimestamp, formatUtc } from '../../../../lib/datetime'
 
 interface Entry {
   id: string
@@ -54,14 +55,15 @@ beforeEach(() => {
 afterEach(() => spy?.mockRestore())
 
 describe('AuditLogPage', () => {
-  it('shows the actor name, the subject as a link and the time in UTC', async () => {
+  it('shows the actor name, the subject as a link and the time in the local zone', async () => {
+    const timestamp = '2026-03-05T23:30:00+02:00'
     serve({
       '': {
         data: [
           {
             id: 'e1',
             action: 'repository.created',
-            timestamp: '2026-03-05T23:30:00+02:00',
+            timestamp,
             actor: 'u-1',
             actor_name: 'Alice Admin',
             subject: { kind: 'repository', name: 'npm-hosted' },
@@ -75,8 +77,13 @@ describe('AuditLogPage', () => {
     const row = w.find('tbody tr')
     expect(row.text()).toContain('Alice Admin')
     expect(row.text()).not.toContain('u-1')
-    expect(row.find('[data-testid="audit-time"]').text()).toBe('2026-03-05 21:30:00')
-    expect(w.find('thead').text()).toContain('Time (UTC)')
+    expect(row.find('[data-testid="audit-time"]').text()).toBe(formatTimestamp(timestamp))
+    expect(row.find('[data-testid="audit-time"]').attributes('datetime')).toBe(timestamp)
+    if (new Date(timestamp).getTimezoneOffset() !== 0) {
+      expect(row.find('[data-testid="audit-time"]').text()).not.toBe(formatUtc(timestamp))
+    }
+    expect(w.find('thead').text()).toContain('Time')
+    expect(w.find('thead').text()).not.toContain('UTC')
     const link = row.find('a')
     expect(link.text()).toBe('npm-hosted')
     expect(link.attributes('href')).toBe('/repos/npm-hosted')
@@ -149,7 +156,8 @@ describe('AuditLogPage', () => {
   })
 
   it('opens an event in a drawer and can show every event of its actor', async () => {
-    serve({ '': { data: [{ id: 'e1', action: 'auth.login', actor: 'u-1', actor_name: 'Alice', ip: '10.0.0.7' }], has_more: false } })
+    const timestamp = '2026-03-05T23:30:00+02:00'
+    serve({ '': { data: [{ id: 'e1', action: 'auth.login', actor: 'u-1', actor_name: 'Alice', ip: '10.0.0.7', timestamp }], has_more: false } })
     const w = await mountPage()
 
     await w.find('tbody button').trigger('click')
@@ -157,6 +165,8 @@ describe('AuditLogPage', () => {
     const detail = document.body.querySelector('[data-testid="audit-detail"]')!
     expect(detail.textContent).toContain('10.0.0.7')
     expect(detail.textContent).toContain('Alice')
+    expect(detail.textContent).toContain(formatTimestamp(timestamp))
+    expect(detail.textContent).not.toContain('UTC')
 
     ;(document.body.querySelector('[data-testid="audit-by-actor"]') as HTMLButtonElement).click()
     await new Promise((r) => setTimeout(r, 450))
