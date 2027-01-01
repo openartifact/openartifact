@@ -1139,9 +1139,9 @@ export type HeldBackVersion = {
 
 export type UpstreamKeyResponse = {
     /**
-     * valid: a listed key verifies every cached suite. unchecked: the keys are usable but no signed suite is cached yet. unset: upstream_key_urls is empty. revoked: a listed key was revoked. mismatch: a cached suite is signed by none of the keys, see `missing_keys`. Otherwise the first problem of a key file: unsupported (a public key this server cannot use), not_a_key, not_found (404) or unreachable; clients then cannot download public.key, except for unsupported.
+     * valid: a listed key verifies every cached suite. unchecked: the keys are usable but no signed suite is cached yet. incomplete: a listed key verifies every suite in `suites`, but there are more cached suites than were checked. unset: upstream_key_urls is empty. revoked: a listed key was revoked. mismatch: a cached suite is signed by none of the keys, see `missing_keys`. Otherwise the first problem of a key file: unsupported (a public key this server cannot use), not_a_key, not_found (404) or unreachable; clients then cannot download public.key, except for unsupported.
      */
-    status: 'unset' | 'valid' | 'unchecked' | 'expired' | 'revoked' | 'mismatch' | 'unsupported' | 'not_a_key' | 'not_found' | 'unreachable';
+    status: 'unset' | 'valid' | 'unchecked' | 'incomplete' | 'expired' | 'revoked' | 'mismatch' | 'unsupported' | 'not_a_key' | 'not_found' | 'unreachable';
     /**
      * One entry per upstream_key_urls entry.
      */
@@ -1150,6 +1150,10 @@ export type UpstreamKeyResponse = {
      * The cached suites checked with the keys, at most 10.
      */
     suites: Array<UpstreamKeySuite>;
+    /**
+     * True when there are more cached suites than were checked, whatever the status.
+     */
+    incomplete: boolean;
 };
 
 export type UpstreamKeyFile = {

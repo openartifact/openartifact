@@ -209,6 +209,8 @@
   "repoDetail.proxy.key.suite.revoked": "chave revogada",
   "repoDetail.proxy.key.suite.mismatch": "nenhuma chave correspondente",
   "repoDetail.proxy.key.status.unset": "Nenhuma URL de chave de assinatura definida.",
+  "repoDetail.proxy.key.incomplete": "Nem todas as versões em cache foram verificadas: há versões demais.",
+  "repoDetail.proxy.key.status.incomplete": "Cada versão abaixo é assinada por uma destas chaves.",
   "repoDetail.proxy.key.status.valid": "Cada versão em cache é assinada por uma destas chaves.",
   "repoDetail.proxy.key.status.unchecked": "As chaves podem ser usadas. Elas serão comparadas com as assinaturas do upstream após o primeiro apt update.",
   "repoDetail.proxy.key.status.expired": "Aviso: a chave expirou. O apt rejeitará este repositório.",

@@ -7,6 +7,7 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"maps"
 	"net/http"
 	"slices"
@@ -16,6 +17,8 @@ import (
 	"github.com/ProtonMail/go-crypto/openpgp"
 	"github.com/ProtonMail/go-crypto/openpgp/clearsign"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
+
+	"github.com/openartifact/openartifact/internal/database/models"
 )
 
 const suiteText = "Suite: stable\n"
@@ -265,5 +268,76 @@ func TestCheckUpstreamKeysOfSeveralReleases(t *testing.T) {
 
 	if want := []string{fingerprint(b.PrimaryKey.Fingerprint)}; !slices.Equal(got[1].Missing, want) || got[1].SignedBy != nil {
 		t.Errorf("trixie = %+v, want %v missing", got[1], want)
+	}
+}
+
+// A limit that leaves suites out must show: the ones not checked may have
+// another key.
+func TestCheckUpstreamKeysReportsSuitesLeftOut(t *testing.T) {
+	good, goodKey, _ := testKey(t, "good")
+	other, _, _ := testKey(t, "other")
+	signed, foreign := clearSigned(t, good, suiteText), clearSigned(t, other, suiteText)
+
+	for _, tc := range []struct {
+		name       string
+		good       int // suites signed by the key
+		foreign    int // suites after them signed by another
+		index      int // cached index files of the first suite
+		gpgOnly    int // signature files with no Release, before the suites
+		want       KeyStatus
+		suites     int
+		incomplete bool
+	}{
+		{"as many suites as the limit", maxKeyCheckSuites, 0, 0, 0, KeyValid, maxKeyCheckSuites, false},
+		{"one suite more", maxKeyCheckSuites, 1, 0, 0, KeyIncomplete, maxKeyCheckSuites, true},
+		{"a bad suite and more than the limit", 0, maxKeyCheckSuites + 1, 0, 0, KeyMismatch, maxKeyCheckSuites, true},
+		{"index files do not count", 1, 1, maxKeyCheckPaths, 0, KeyMismatch, 2, false},
+		{"too many signature files", 1, 0, 0, maxKeyCheckPaths, KeyIncomplete, 0, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string][]byte{"/key": goodKey}
+
+			for i := range tc.good + tc.foreign {
+				body := signed
+				if i >= tc.good {
+					body = foreign
+				}
+
+				files[fmt.Sprintf("/dists/s%02d/InRelease", i)] = body
+			}
+
+			f := newFixture(t, serveFile(files))
+			f.repo.Format, f.repo.UpstreamURL = "deb", f.upstream.URL
+			f.repo.UpstreamKeyURLs = []string{f.upstream.URL + "/key"}
+
+			for p := range files {
+				if p != "/key" {
+					debGet(f, p[1:])
+				}
+			}
+
+			cached := func(key string) {
+				if err := f.db.UpsertProxyCacheEntry(context.Background(), &models.ProxyCacheEntry{
+					RepositoryID: f.repo.ID, CacheKey: key, StatusCode: http.StatusOK, BlobKey: "x", ExpiresAt: time.Now().Add(time.Hour),
+					Upstream: models.ProxyUpstream{URL: f.repo.UpstreamURL},
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			for i := range tc.index {
+				cached(fmt.Sprintf("dists/s00/main/by-hash/%05d", i))
+			}
+
+			for i := range tc.gpgOnly {
+				cached(fmt.Sprintf("dists/a%05d/Release.gpg", i))
+			}
+
+			got, err := f.svc.CheckUpstreamKeys(context.Background(), f.repo)
+			if err != nil || got.Status != tc.want || len(got.Suites) != tc.suites || got.Incomplete != tc.incomplete {
+				t.Errorf("status %s, %d suites, incomplete %v, error %v; want %s, %d, %v",
+					got.Status, len(got.Suites), got.Incomplete, err, tc.want, tc.suites, tc.incomplete)
+			}
+		})
 	}
 }

@@ -213,6 +213,8 @@
   "repoDetail.proxy.key.suite.revoked": "ключ відкликано",
   "repoDetail.proxy.key.suite.mismatch": "немає відповідного ключа",
   "repoDetail.proxy.key.status.unset": "URL ключа підпису не задано.",
+  "repoDetail.proxy.key.incomplete": "Перевірено не всі кешовані випуски: їх забагато.",
+  "repoDetail.proxy.key.status.incomplete": "Кожен випуск нижче підписано одним із цих ключів.",
   "repoDetail.proxy.key.status.valid": "Кожен кешований випуск підписано одним із цих ключів.",
   "repoDetail.proxy.key.status.unchecked": "Ключі придатні. Їх буде звірено з підписами upstream після першого apt update.",
   "repoDetail.proxy.key.status.expired": "Попередження: термін дії ключа минув. apt відхилить цей репозиторій.",

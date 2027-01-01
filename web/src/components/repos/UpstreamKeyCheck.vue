@@ -36,6 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <template v-else-if="suite.missing_keys?.length"> · {{ tp('repoDetail.proxy.key.missing', { keys: suite.missing_keys.join(', ') }) }}</template>
           </li>
         </ul>
+        <p v-if="check.incomplete" class="text-muted" data-testid="key-incomplete">{{ t('repoDetail.proxy.key.incomplete') }}</p>
         <p v-if="check.files.some((file) => file.keys.length > 0)" class="text-muted">{{ t('repoDetail.proxy.key.compare') }}</p>
       </template>
     </div>
@@ -58,7 +59,7 @@ const TONE = { ok: 'text-muted', warning: 'font-medium text-warning', error: 'fo
 // A revoked key may be in someone else's hands: an error, where the rest only keeps apt from working.
 function severityOf(status: string): keyof typeof TONE {
   if (status === 'revoked') return 'error'
-  return ['valid', 'unchecked', 'unset'].includes(status) ? 'ok' : 'warning'
+  return ['valid', 'unchecked', 'incomplete', 'unset'].includes(status) ? 'ok' : 'warning'
 }
 const severity = computed(() => severityOf(check.value?.status ?? 'unset'))
 const fileOf = (url: string) => (state.value === 'ready' ? check.value?.files.find((file) => file.url === url) : undefined)

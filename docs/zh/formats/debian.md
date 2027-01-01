@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 7ca0bd091b281cab64611b4794dde4ff145d2227834ef4fd531f4ca83b340b2c -->
+<!-- English source sha256: d024f1ad0d26c5a1ca6758016431b06be31483568542ab143b595540fad52853 -->
 
 # Debian (APT)
 
@@ -164,12 +164,15 @@ curl -u <USERNAME>:<TOKEN> -X PATCH -H 'Content-Type: application/json' \
 |---|---|---|
 | `valid` | 正常 | 每个已缓存的发行版都由列出的密钥签署。 |
 | `unchecked` | 正常 | 还没有缓存任何发行版。先在客户端运行 `apt update`。 |
+| `incomplete` | 正常 | 已检查的发行版都由列出的密钥签署,但还缓存了更多发行版。 |
 | `revoked` | 错误 | 所有者吊销了某个列出的密钥。请移除它。 |
 | `mismatch` | 警告 | 某个已缓存的发行版不是由列出的密钥签署的。`missing_keys` 给出它需要的密钥。 |
 | `expired` | 警告 | 列出的密钥已过期。 |
 | `unsupported`、`not_a_key`、`not_found`、`unreachable` | 警告 | 某个地址没有提供可用的公钥。 |
 
 `missing_keys` 中的条目可能是签名子密钥的指纹。`gpg --show-keys --with-subkey-fingerprint FILE` 会列出密钥文件中的子密钥。
+
+检查按名称覆盖前 10 个已缓存的发行版;`bookworm` 和 `bookworm-updates` 算两个。如果还有更多,`incomplete` 为 `true`,与其他 `status` 同时出现时也一样。
 
 检查不会停止代理。没有有效签名的发行版由 apt 自己拒绝。
 

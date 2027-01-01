@@ -311,6 +311,45 @@ func (q *Queries) ListCachedProxyKeys(ctx context.Context, arg ListCachedProxyKe
 	return items, nil
 }
 
+const listCachedReleaseSignatures = `-- name: ListCachedReleaseSignatures :many
+SELECT cache_key
+FROM proxy_cache_entries
+WHERE repository_id = $1::uuid
+  AND status_code = 200
+  AND blob_key IS NOT NULL
+  AND starts_with(cache_key, 'dists/')
+  AND (cache_key LIKE '%/InRelease' OR cache_key LIKE '%/Release.gpg')
+ORDER BY cache_key
+LIMIT $2::int
+`
+
+type ListCachedReleaseSignaturesParams struct {
+	RepoID  string `db:"repo_id" json:"repo_id"`
+	MaxKeys int32  `db:"max_keys" json:"max_keys"`
+}
+
+// The live cached files of a Debian proxy that carry the signature of a suite.
+// The other files of dists/ are left out here, so they do not use up the limit.
+func (q *Queries) ListCachedReleaseSignatures(ctx context.Context, arg ListCachedReleaseSignaturesParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, listCachedReleaseSignatures, arg.RepoID, arg.MaxKeys)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var cache_key string
+		if err := rows.Scan(&cache_key); err != nil {
+			return nil, err
+		}
+		items = append(items, cache_key)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDebPackageStamps = `-- name: ListDebPackageStamps :many
 SELECT f.id, p.name, v.version, f.arch, f.filename,
        d.distribution_id, dd.name AS distribution, dc.name AS component_name,

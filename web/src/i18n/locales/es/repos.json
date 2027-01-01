@@ -209,6 +209,8 @@
   "repoDetail.proxy.key.suite.revoked": "clave revocada",
   "repoDetail.proxy.key.suite.mismatch": "ninguna clave coincide",
   "repoDetail.proxy.key.status.unset": "No hay URL de clave de firma.",
+  "repoDetail.proxy.key.incomplete": "No se comprobaron todas las versiones en caché: hay demasiadas.",
+  "repoDetail.proxy.key.status.incomplete": "Cada versión de abajo está firmada por una de estas claves.",
   "repoDetail.proxy.key.status.valid": "Cada versión en caché está firmada por una de estas claves.",
   "repoDetail.proxy.key.status.unchecked": "Las claves se pueden usar. Se compararán con las firmas del upstream tras el primer apt update.",
   "repoDetail.proxy.key.status.expired": "Advertencia: la clave ha caducado. apt rechazará este repositorio.",

@@ -157,6 +157,20 @@ func (p *ProxyCacheStore) ListCachedProxyKeys(ctx context.Context, repoID, prefi
 	return keys, nil
 }
 
+// ListCachedReleaseSignatures lists the cache keys of the cached InRelease and
+// Release.gpg files of a Debian proxy repository, at most limit of them.
+func (p *ProxyCacheStore) ListCachedReleaseSignatures(ctx context.Context, repoID string, limit int) ([]string, error) {
+	keys, err := p.q.ListCachedReleaseSignatures(ctx, dbsqlc.ListCachedReleaseSignaturesParams{
+		RepoID:  repoID,
+		MaxKeys: int32(limit), //nolint:gosec // G115: the callers' limits are small constants
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list cached release signatures: %w", err)
+	}
+
+	return keys, nil
+}
+
 // maxNegativeProxyEntriesPerRepo bounds the live 404 rows one proxy repository
 // may hold; beyond it new missing paths are simply not negative-cached.
 const maxNegativeProxyEntriesPerRepo = 10000

@@ -1315,6 +1315,8 @@ type UpstreamKeyResponse struct {
 	Files []UpstreamKeyFile `json:"files"`
 	// Suites are the cached suites whose signatures were checked with the keys.
 	Suites []UpstreamKeySuite `json:"suites"`
+	// Incomplete is true when there are more cached suites than were checked.
+	Incomplete bool `json:"incomplete"`
 }
 
 // UpstreamKeyFile is one entry of upstream_key_urls.

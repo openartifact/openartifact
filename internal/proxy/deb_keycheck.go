@@ -35,6 +35,8 @@ const (
 	KeyValid KeyStatus = "valid"
 	// KeyUnchecked: the key is usable, but no signed suite is cached yet.
 	KeyUnchecked KeyStatus = "unchecked"
+	// KeyIncomplete: the key verifies the suites checked, but not all were.
+	KeyIncomplete KeyStatus = "incomplete"
 	// KeyExpired: the key, or the signature made with it, has expired.
 	KeyExpired KeyStatus = "expired"
 	// KeyRevoked: the owner revoked the key.
@@ -54,7 +56,7 @@ const (
 const (
 	// maxKeyCheckSuites bounds the suites one check verifies.
 	maxKeyCheckSuites = 10
-	// maxKeyCheckPaths bounds the cached paths searched for suites.
+	// maxKeyCheckPaths bounds the cached signature files searched for suites.
 	maxKeyCheckPaths = 5000
 	// maxKeyCheckRelease caps a Release file read for a check.
 	maxKeyCheckRelease = 8 << 20
@@ -98,6 +100,8 @@ type UpstreamKeyCheck struct {
 	Status KeyStatus
 	Files  []KeyFileCheck
 	Suites []SuiteCheck
+	// Incomplete is set when a limit kept cached suites out of Suites.
+	Incomplete bool
 }
 
 // CheckUpstreamKeys checks the signing keys a deb proxy repository hands its
@@ -128,7 +132,7 @@ func (s *Service) CheckUpstreamKeys(ctx context.Context, repo *models.Repository
 
 	if len(ring) > 0 {
 		var err error
-		if check.Suites, err = s.checkSuites(ctx, repo, ring, now); err != nil {
+		if check.Suites, check.Incomplete, err = s.checkSuites(ctx, repo, ring, now); err != nil {
 			return UpstreamKeyCheck{}, err
 		}
 	}
@@ -207,6 +211,10 @@ func overallKeyStatus(c UpstreamKeyCheck) KeyStatus {
 		return status
 	}
 
+	if c.Incomplete {
+		return KeyIncomplete
+	}
+
 	if len(c.Suites) > 0 {
 		return KeyValid
 	}
@@ -241,30 +249,28 @@ func describeKeys(ring openpgp.EntityList, now time.Time) []UpstreamKey {
 }
 
 // checkSuites verifies the cached InRelease of each suite, or its Release with
-// Release.gpg when it has no InRelease, as apt does. It reads the cache only.
+// Release.gpg when it has no InRelease, as apt does. It reads the cache only. The
+// result is true when a limit left suites out.
 func (s *Service) checkSuites(
 	ctx context.Context, repo *models.Repository, ring openpgp.EntityList, now time.Time,
-) ([]SuiteCheck, error) {
-	keys, err := s.db.ListCachedProxyKeys(ctx, repo.ID, "dists/", maxKeyCheckPaths)
+) ([]SuiteCheck, bool, error) {
+	keys, err := s.db.ListCachedReleaseSignatures(ctx, repo.ID, maxKeyCheckPaths+1)
 	if err != nil {
-		return nil, fmt.Errorf("check upstream key: list cached suites: %w", err)
+		return nil, false, fmt.Errorf("check upstream key: list cached suites: %w", err)
 	}
+
+	incomplete := len(keys) > maxKeyCheckPaths
+	keys = keys[:min(len(keys), maxKeyCheckPaths)]
 
 	var checks []SuiteCheck
 
 	for _, key := range keys {
 		dir, inline := strings.CutSuffix(key, "/InRelease")
 		if !inline {
-			var detached bool
-
-			dir, detached = strings.CutSuffix(key, "/Release.gpg")
-			if !detached || slices.Contains(keys, dir+"/InRelease") || !slices.Contains(keys, dir+"/Release") {
+			dir = strings.TrimSuffix(key, "/Release.gpg")
+			if slices.Contains(keys, dir+"/InRelease") {
 				continue
 			}
-		}
-
-		if len(checks) == maxKeyCheckSuites {
-			break
 		}
 
 		signed, sig, err := s.cachedSignature(ctx, repo, dir, inline)
@@ -273,7 +279,12 @@ func (s *Service) checkSuites(
 		}
 
 		if err != nil && !errors.Is(err, errNoSignature) {
-			return nil, err
+			return nil, false, err
+		}
+
+		// Only here is it known that there is one more suite to check.
+		if len(checks) == maxKeyCheckSuites {
+			return checks, true, nil
 		}
 
 		check := SuiteCheck{Status: KeyMismatch}
@@ -285,7 +296,7 @@ func (s *Service) checkSuites(
 		checks = append(checks, check)
 	}
 
-	return checks, nil
+	return checks, incomplete, nil
 }
 
 var errCachedGone = errors.New("cached file is gone")

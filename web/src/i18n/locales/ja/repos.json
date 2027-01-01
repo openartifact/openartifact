@@ -207,6 +207,8 @@
   "repoDetail.proxy.key.suite.revoked": "鍵は失効済み",
   "repoDetail.proxy.key.suite.mismatch": "一致する鍵なし",
   "repoDetail.proxy.key.status.unset": "署名鍵の URL が設定されていません。",
+  "repoDetail.proxy.key.incomplete": "キャッシュ済みのリリースが多すぎるため、一部は確認されていません。",
+  "repoDetail.proxy.key.status.incomplete": "以下の各リリースは、これらの鍵のいずれかで署名されています。",
   "repoDetail.proxy.key.status.valid": "キャッシュ済みのすべてのリリースが、これらの鍵のいずれかで署名されています。",
   "repoDetail.proxy.key.status.unchecked": "鍵は使用できます。最初の apt update の後にアップストリームの署名と照合されます。",
   "repoDetail.proxy.key.status.expired": "警告: 鍵の有効期限が切れています。apt はこのリポジトリを拒否します。",

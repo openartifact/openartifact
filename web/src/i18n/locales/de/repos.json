@@ -209,6 +209,8 @@
   "repoDetail.proxy.key.suite.revoked": "Schlüssel widerrufen",
   "repoDetail.proxy.key.suite.mismatch": "kein passender Schlüssel",
   "repoDetail.proxy.key.status.unset": "Keine URL für den Signaturschlüssel festgelegt.",
+  "repoDetail.proxy.key.incomplete": "Nicht jedes gecachte Release wurde geprüft: Es sind zu viele.",
+  "repoDetail.proxy.key.status.incomplete": "Jedes Release unten ist mit einem dieser Schlüssel signiert.",
   "repoDetail.proxy.key.status.valid": "Jedes gecachte Release ist mit einem dieser Schlüssel signiert.",
   "repoDetail.proxy.key.status.unchecked": "Die Schlüssel sind verwendbar. Sie werden nach dem ersten apt update mit den Signaturen des Upstreams abgeglichen.",
   "repoDetail.proxy.key.status.expired": "Warnung: Der Schlüssel ist abgelaufen. apt wird dieses Repository ablehnen.",

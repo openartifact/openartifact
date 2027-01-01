@@ -209,6 +209,8 @@
   "repoDetail.proxy.key.suite.revoked": "key revoked",
   "repoDetail.proxy.key.suite.mismatch": "no matching key",
   "repoDetail.proxy.key.status.unset": "No signing key URL is set.",
+  "repoDetail.proxy.key.incomplete": "Not every cached release was checked: there are too many.",
+  "repoDetail.proxy.key.status.incomplete": "Each release below is signed by one of these keys.",
   "repoDetail.proxy.key.status.valid": "Every cached release is signed by one of these keys.",
   "repoDetail.proxy.key.status.unchecked": "The keys are usable. They are checked against the upstream's signatures after the first apt update.",
   "repoDetail.proxy.key.status.expired": "Warning: the key has expired. apt will reject this repository.",

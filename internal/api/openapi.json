@@ -2339,6 +2339,7 @@
               "unset",
               "valid",
               "unchecked",
+              "incomplete",
               "expired",
               "revoked",
               "mismatch",
@@ -2347,7 +2348,7 @@
               "not_found",
               "unreachable"
             ],
-            "description": "valid: a listed key verifies every cached suite. unchecked: the keys are usable but no signed suite is cached yet. unset: upstream_key_urls is empty. revoked: a listed key was revoked. mismatch: a cached suite is signed by none of the keys, see `missing_keys`. Otherwise the first problem of a key file: unsupported (a public key this server cannot use), not_a_key, not_found (404) or unreachable; clients then cannot download public.key, except for unsupported."
+            "description": "valid: a listed key verifies every cached suite. unchecked: the keys are usable but no signed suite is cached yet. incomplete: a listed key verifies every suite in `suites`, but there are more cached suites than were checked. unset: upstream_key_urls is empty. revoked: a listed key was revoked. mismatch: a cached suite is signed by none of the keys, see `missing_keys`. Otherwise the first problem of a key file: unsupported (a public key this server cannot use), not_a_key, not_found (404) or unreachable; clients then cannot download public.key, except for unsupported."
           },
           "files": {
             "type": "array",
@@ -2362,12 +2363,17 @@
             "items": {
               "$ref": "#/components/schemas/UpstreamKeySuite"
             }
+          },
+          "incomplete": {
+            "type": "boolean",
+            "description": "True when there are more cached suites than were checked, whatever the status."
           }
         },
         "required": [
           "status",
           "files",
-          "suites"
+          "suites",
+          "incomplete"
         ]
       },
       "UpstreamKeyFile": {

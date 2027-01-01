@@ -37,7 +37,8 @@ func TestUpstreamKeyCheck(t *testing.T) {
 			URL: "https://example.org/gpg", Status: proxy.KeyExpired,
 			Keys: []proxy.UpstreamKey{{Fingerprint: "ABCD", UserID: "Vendor", Status: proxy.KeyExpired, ExpiresAt: expires}},
 		}},
-		Suites: []proxy.SuiteCheck{{Suite: "stable", Status: proxy.KeyExpired, Missing: []string{"EF01"}}},
+		Suites:     []proxy.SuiteCheck{{Suite: "stable", Status: proxy.KeyExpired, Missing: []string{"EF01"}}},
+		Incomplete: true,
 	}
 
 	for _, tc := range []struct {
@@ -76,8 +77,10 @@ func TestUpstreamKeyCheck(t *testing.T) {
 			}
 
 			got := decodeResp[responses.UpstreamKeyResponse](t, rw)
-			if got.Status != "expired" || len(got.Files) != 1 || got.Files[0].Keys[0].ExpiresAt != "2026-03-04T05:06:07Z" ||
-				len(got.Suites) != 1 || got.Suites[0].MissingKeys[0] != "EF01" {
+			if got.Status != "expired" || !got.Incomplete || len(got.Files) != 1 ||
+				got.Files[0].Keys[0].ExpiresAt != "2026-03-04T05:06:07Z" ||
+				len(got.Suites) != 1 ||
+				got.Suites[0].MissingKeys[0] != "EF01" {
 				t.Errorf("response = %+v", got)
 			}
 		})

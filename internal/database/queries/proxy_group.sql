@@ -71,6 +71,19 @@ WHERE repository_id = sqlc.arg(repo_id)::uuid
 ORDER BY cache_key
 LIMIT sqlc.arg(max_keys)::int;
 
+-- name: ListCachedReleaseSignatures :many
+-- The live cached files of a Debian proxy that carry the signature of a suite.
+-- The other files of dists/ are left out here, so they do not use up the limit.
+SELECT cache_key
+FROM proxy_cache_entries
+WHERE repository_id = sqlc.arg(repo_id)::uuid
+  AND status_code = 200
+  AND blob_key IS NOT NULL
+  AND starts_with(cache_key, 'dists/')
+  AND (cache_key LIKE '%/InRelease' OR cache_key LIKE '%/Release.gpg')
+ORDER BY cache_key
+LIMIT sqlc.arg(max_keys)::int;
+
 -- name: UpsertProxyCacheEntry :one
 -- $10..$15 are the origin of the request that caused the fill. They are stored
 -- when the row is created, or when it held no file yet (a cached 404): a later

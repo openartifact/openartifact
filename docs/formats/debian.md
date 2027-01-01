@@ -160,12 +160,15 @@ The upstream panel of the repository shows the fingerprints, and for each cached
 |---|---|---|
 | `valid` | normal | Every cached release is signed by a listed key. |
 | `unchecked` | normal | No release is cached yet. Run `apt update` on a client first. |
+| `incomplete` | normal | The listed keys signed every release that was checked, but more releases are cached. |
 | `revoked` | error | The owner revoked a listed key. Remove it. |
 | `mismatch` | warning | A cached release is signed by none of the listed keys. `missing_keys` names the keys it needs. |
 | `expired` | warning | The listed keys have expired. |
 | `unsupported`, `not_a_key`, `not_found`, `unreachable` | warning | One of the addresses does not give a usable public key. |
 
 A `missing_keys` entry can be the fingerprint of a signing subkey. `gpg --show-keys --with-subkey-fingerprint FILE` lists the subkeys of a key file.
+
+The check covers the first 10 cached releases by name; `bookworm` and `bookworm-updates` count as two. `incomplete` is `true` when there are more, also next to another `status`.
 
 The check does not stop the proxy. apt itself refuses a release without a valid signature.
 

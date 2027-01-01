@@ -209,6 +209,8 @@
   "repoDetail.proxy.key.suite.revoked": "clé révoquée",
   "repoDetail.proxy.key.suite.mismatch": "aucune clé correspondante",
   "repoDetail.proxy.key.status.unset": "Aucune URL de clé de signature n'est définie.",
+  "repoDetail.proxy.key.incomplete": "Toutes les versions en cache n'ont pas été vérifiées : il y en a trop.",
+  "repoDetail.proxy.key.status.incomplete": "Chaque version ci-dessous est signée par l'une de ces clés.",
   "repoDetail.proxy.key.status.valid": "Chaque version en cache est signée par l'une de ces clés.",
   "repoDetail.proxy.key.status.unchecked": "Les clés sont utilisables. Elles seront comparées aux signatures de l'amont après le premier apt update.",
   "repoDetail.proxy.key.status.expired": "Attention : la clé a expiré. apt refusera ce dépôt.",

@@ -213,6 +213,8 @@
   "repoDetail.proxy.key.suite.revoked": "klucz unieważniony",
   "repoDetail.proxy.key.suite.mismatch": "brak pasującego klucza",
   "repoDetail.proxy.key.status.unset": "Nie ustawiono adresu URL klucza podpisu.",
+  "repoDetail.proxy.key.incomplete": "Nie sprawdzono wszystkich wydań w pamięci podręcznej: jest ich zbyt wiele.",
+  "repoDetail.proxy.key.status.incomplete": "Każde wydanie poniżej jest podpisane jednym z tych kluczy.",
   "repoDetail.proxy.key.status.valid": "Każde wydanie w pamięci podręcznej jest podpisane jednym z tych kluczy.",
   "repoDetail.proxy.key.status.unchecked": "Klucze nadają się do użycia. Zostaną porównane z podpisami upstreamu po pierwszym apt update.",
   "repoDetail.proxy.key.status.expired": "Ostrzeżenie: klucz wygasł. apt odrzuci to repozytorium.",

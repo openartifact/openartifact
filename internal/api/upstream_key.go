@@ -82,9 +82,10 @@ func (h *UpstreamKeyHandler) handleCheck(w http.ResponseWriter, r *http.Request)
 
 func upstreamKeyResponse(check proxy.UpstreamKeyCheck) responses.UpstreamKeyResponse {
 	resp := responses.UpstreamKeyResponse{
-		Status: string(check.Status),
-		Files:  make([]responses.UpstreamKeyFile, 0, len(check.Files)),
-		Suites: make([]responses.UpstreamKeySuite, 0, len(check.Suites)),
+		Status:     string(check.Status),
+		Files:      make([]responses.UpstreamKeyFile, 0, len(check.Files)),
+		Suites:     make([]responses.UpstreamKeySuite, 0, len(check.Suites)),
+		Incomplete: check.Incomplete,
 	}
 
 	for _, f := range check.Files {

@@ -85,6 +85,13 @@ describe('UpstreamKeyCheck', () => {
     expect(w.findAll('[data-testid="key-suite"]')[0]!.text()).toContain('signed by AB12')
   })
 
+  it.each([['incomplete', 'valid', false], ['mismatch', 'mismatch', true]])('says that releases were left out when the result is %s', async (status, suite, warns) => {
+    const { w } = await check({ status, files: [file(URL_12)], suites: [{ suite: 'bookworm', status: suite }], incomplete: true })
+    expect(w.find('[data-testid="key-incomplete"]').text()).toContain('Not every cached release')
+    expect(w.find('[role="alert"]').exists()).toBe(warns)
+    expect(w.text()).not.toContain('Every cached release')
+  })
+
   it('still lists the URLs when the check itself failed', async () => {
     const { w } = await check({ error: { code: 'internal_error', message: 'x' } }, 500)
     expect(w.text()).toContain('could not be checked')

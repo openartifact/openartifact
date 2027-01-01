@@ -12,11 +12,13 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -104,6 +106,16 @@ func (d *memDB) ListCachedProxyKeys(_ context.Context, repoID, prefix string, li
 	sort.Strings(keys)
 
 	return keys[:min(limit, len(keys))], nil
+}
+
+// ListCachedReleaseSignatures lists the live cached signature files of the suites of a repository, in key order.
+func (d *memDB) ListCachedReleaseSignatures(ctx context.Context, repoID string, limit int) ([]string, error) {
+	keys, err := d.ListCachedProxyKeys(ctx, repoID, "dists/", math.MaxInt)
+	keys = slices.DeleteFunc(keys, func(k string) bool {
+		return !strings.HasSuffix(k, "/InRelease") && !strings.HasSuffix(k, "/Release.gpg")
+	})
+
+	return keys[:min(limit, len(keys))], err
 }
 
 func (d *memDB) UpsertProxyCacheEntry(_ context.Context, e *models.ProxyCacheEntry) error {

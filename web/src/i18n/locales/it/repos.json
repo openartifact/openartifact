@@ -209,6 +209,8 @@
   "repoDetail.proxy.key.suite.revoked": "chiave revocata",
   "repoDetail.proxy.key.suite.mismatch": "nessuna chiave corrispondente",
   "repoDetail.proxy.key.status.unset": "Nessun URL della chiave di firma impostato.",
+  "repoDetail.proxy.key.incomplete": "Non tutte le release in cache sono state controllate: sono troppe.",
+  "repoDetail.proxy.key.status.incomplete": "Ogni release qui sotto è firmata da una di queste chiavi.",
   "repoDetail.proxy.key.status.valid": "Ogni release in cache è firmata da una di queste chiavi.",
   "repoDetail.proxy.key.status.unchecked": "Le chiavi sono utilizzabili. Verranno confrontate con le firme dell'upstream dopo il primo apt update.",
   "repoDetail.proxy.key.status.expired": "Attenzione: la chiave è scaduta. apt rifiuterà questo repository.",

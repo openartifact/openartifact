@@ -207,6 +207,8 @@
   "repoDetail.proxy.key.suite.revoked": "密钥已吊销",
   "repoDetail.proxy.key.suite.mismatch": "没有匹配的密钥",
   "repoDetail.proxy.key.status.unset": "未设置签名密钥 URL。",
+  "repoDetail.proxy.key.incomplete": "已缓存的发行版过多，未全部检查。",
+  "repoDetail.proxy.key.status.incomplete": "下面的每个发行版都由其中一个密钥签署。",
   "repoDetail.proxy.key.status.valid": "每个已缓存的发行版都由其中一个密钥签署。",
   "repoDetail.proxy.key.status.unchecked": "密钥可用。首次 apt update 之后会与上游的签名核对。",
   "repoDetail.proxy.key.status.expired": "警告：密钥已过期。apt 会拒绝此仓库。",
