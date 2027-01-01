@@ -22,6 +22,21 @@ describe('datetime', () => {
   })
 })
 
+describe('formatDate with a plain date', () => {
+  it.each(['America/New_York', 'UTC', 'Pacific/Auckland'])('keeps the calendar day in %s', (zone) => {
+    const orig = process.env.TZ
+    process.env.TZ = zone
+    try {
+      expect(formatDate('2026-12-24')).toBe('Dec 24, 2026')
+      // An instant still reads in the viewer's zone.
+      expect(formatDate('2026-12-24T03:00:00Z')).toBe(zone === 'America/New_York' ? 'Dec 23, 2026' : 'Dec 24, 2026')
+    } finally {
+      if (orig === undefined) delete process.env.TZ
+      else process.env.TZ = orig
+    }
+  })
+})
+
 describe('formatting locale', () => {
   it('stays English when the browser language is it-IT', () => {
     const orig = Object.getOwnPropertyDescriptor(globalThis, 'navigator')
