@@ -385,7 +385,7 @@ openartifact -version    # <version> <commit> <build time> <go>/<os>/<arch>
 Other useful targets:
 
 - `make migrate` runs the database migrations and exits.
-- `make docker-build` builds the image `openartifact:latest`.
+- `make docker-build` builds the image `openartifact:latest` with an SBOM and a provenance attestation ([options](../development/README.md)).
 - `make docker-run` runs that image against an external PostgreSQL from `docker/.env`.
 
 Development targets are in the [development guide](../development/README.md).

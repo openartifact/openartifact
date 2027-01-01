@@ -17,6 +17,10 @@ DOCKER_EXTRA_TAG?=
 RUNTIME?=dhi
 # docker-build vulnerability scanners to bundle: none, trivy, grype or all.
 SCANNERS?=none
+# Additional docker-build parameters. The default loads the image into the local
+# image store with an SBOM and a provenance attestation, which needs BuildKit and
+# the containerd image store; DOCKER_BUILD_FLAGS= (empty) builds without them.
+DOCKER_BUILD_FLAGS?=--load --sbom=true --provenance=true
 DOCKER_CONTAINER=openartifact
 
 # Build version metadata injected via -ldflags at link time.
@@ -69,7 +73,7 @@ help:
 	@echo "  dup-baseline    - Rewrite .github/dup-baseline.json from the current tree"
 	@echo "  deadcode        - Fail on Go code that no main package reaches (deadcode)"
 	@echo "  deps            - Download and tidy dependencies"
-	@echo "  docker-build    - Build Docker image (DOCKER_EXTRA_TAG adds another registry/tag)"
+	@echo "  docker-build    - Build Docker image (DOCKER_EXTRA_TAG adds another registry/tag, DOCKER_BUILD_FLAGS replaces $(DOCKER_BUILD_FLAGS))"
 	@echo "  docker-run      - Run Docker container"
 	@echo "  docker-stop     - Stop Docker container"
 	@echo "  docker-up       - Build and start the compose stack with version/commit/build time stamped"
@@ -212,7 +216,7 @@ deps:
 
 docker-build:
 	@echo "Building Docker image: $(DOCKER_IMAGE) $(DOCKER_EXTRA_TAG)"
-	docker build --build-arg RUNTIME=$(RUNTIME) --build-arg SCANNERS=$(SCANNERS) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t $(DOCKER_IMAGE) $(if $(DOCKER_EXTRA_TAG),-t $(DOCKER_EXTRA_TAG)) -f docker/Dockerfile .
+	docker build $(DOCKER_BUILD_FLAGS) --build-arg RUNTIME=$(RUNTIME) --build-arg SCANNERS=$(SCANNERS) --build-arg VERSION=$(VERSION) --build-arg COMMIT=$(COMMIT) --build-arg BUILD_TIME=$(BUILD_TIME) -t $(DOCKER_IMAGE) $(if $(DOCKER_EXTRA_TAG),-t $(DOCKER_EXTRA_TAG)) -f docker/Dockerfile .
 	@echo "Docker image built: $(DOCKER_IMAGE) $(DOCKER_EXTRA_TAG)"
 
 docker-run: docker-build

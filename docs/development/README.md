@@ -75,7 +75,7 @@ The Go harness in `tests/integration` starts its own database with testcontainer
 | `make deadcode` | Fails when Go code is unreachable from every `main` package; see [dead-code gate](#dead-code-gate) |
 | `make migrate` | `go run ./cmd/server -migrate` (apply migrations and exit) |
 | `make bench`, `make bench-load` | Benchmarks, see [performance](../operations/performance.md) and the note below |
-| `make docker-build` | Builds `openartifact:latest` from `docker/Dockerfile`; set `DOCKER_EXTRA_TAG=registry/image:tag` to add another tag |
+| `make docker-build` | Builds `openartifact:latest` from `docker/Dockerfile`; set `DOCKER_EXTRA_TAG=registry/image:tag` to add another tag, `DOCKER_BUILD_FLAGS` to change the build parameters |
 | `make docker-up` | Starts the full stack with `docker compose -f docker/docker-compose.yml up -d --build` |
 
 Notes on single commands:
@@ -83,6 +83,7 @@ Notes on single commands:
 - **`make fmt`** wraps code, not comments, strings or SQL. Split those by hand; `make lint` flags them (`lll`). It rejects unformatted files.
 - **`make docker-build`** takes the runtime base from `RUNTIME`: `dhi` (default, needs `docker login dhi.io`) or `distroless` (anonymous).
 - **`make docker-build DOCKER_EXTRA_TAG=registry.example.com/openartifact:latest`** also tags the built image with that registry reference, while keeping `openartifact:latest`.
+- **`make docker-build DOCKER_BUILD_FLAGS="..."`** replaces the additional `docker build` parameters. The default, `--load --sbom=true --provenance=true`, loads the image into your local Docker with an SBOM and a provenance attestation. To add a parameter and keep the default, repeat it: `DOCKER_BUILD_FLAGS="--load --sbom=true --provenance=true --no-cache"`. Attestations need BuildKit and Docker's containerd image store; if the build reports that attestations or manifest lists are not supported, build without them: `make docker-build DOCKER_BUILD_FLAGS=`.
 - **`make docker-up`** passes `VERSION`, the short SHA and the RFC 3339 build time as build args. It needs `docker/.env` copied from [`docker/.env.example`](../../docker/.env.example). Without dhi.io access set `OPENARTIFACT_RUNTIME=distroless`.
 - **`make bench`** links every package's benchmark binary under `GOTMPDIR`. Go defaults that to `/tmp`, which on a small tmpfs fails with `link: cannot write /tmp/go-link-...: disk quota exceeded`. The target uses `$GOTMPDIR` when set, otherwise `$XDG_CACHE_HOME/openartifact-bench` (or `~/.cache/openartifact-bench`). Running `go test -bench` by hand on such a machine needs `GOTMPDIR` on a disk with a few GB free.
 
