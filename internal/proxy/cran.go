@@ -444,14 +444,18 @@ func (s *Service) fetchCRANPackage(ctx context.Context, repo *models.Repository,
 
 	opts := cranFileOpts(listed)
 
-	for _, upstreamPath := range paths {
+	for i, upstreamPath := range paths {
 		target, uerr := upstreamURL(repo.UpstreamURL, upstreamPath)
 		if uerr != nil {
 			s.log.Errorw("invalid proxy upstream url", "repo", repo.Name, "error", uerr)
 			return nil, errInternal
 		}
 
-		entry, ferr := s.fetchDownload(ctx, repo, key, download{url: target, opts: opts()})
+		o := opts()
+		// A miss of one location says nothing about the canonical package until the fallback is tried.
+		o.keepCached = i < len(paths)-1
+
+		entry, ferr := s.fetchDownload(ctx, repo, key, download{url: target, opts: o})
 		if !errors.Is(ferr, errNotFound) {
 			return entry, ferr
 		}

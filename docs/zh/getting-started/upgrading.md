@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 49c7c599d9b03c1cf1b40ffd0c19441bb4c0d1ae4f104f18e79eabc9abbc66f5 -->
+<!-- English source sha256: 0ab8e60b4361c427fef4ae3b9a2da01bbc7848498e9eae65da1a07568808ada6 -->
 
 # 升级
 
@@ -222,6 +222,31 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 ## 版本说明
 
 最新的在前。每个版本以 **必须做的事** 开头；其下的文字列出细节。跳过版本时，读你当前版本与目标版本之间的每一节。
+
+### 0.34.1
+
+**必须做的事**
+
+无。建议所有 0.34.0 及更早版本的安装升级。[迁移](#数据库迁移) `079` 只替换一个数据库函数。
+
+**变化**
+
+- **通过预签名 URL 上传。** 大小和 SHA-256 按实际存储的字节检查，与客户端设置的 `Content-Encoding` 无关。在 Google Cloud Storage 上，`complete` 拒绝以 `Content-Encoding: gzip` 存储的对象：上传时不要带该请求头。
+- **NuGet 最小发布时长。** 上游尚未登记的版本，其 `.nupkg` 和 `.nuspec` 返回 `403`，与版本列表一致（列表本来就不包含它）。见 [NuGet 最小发布时长](../formats/nuget.md#最小发布时长与策展)。
+- **修改密码。** 必须修改密码的用户要设置不同的密码：新密码与当前密码相同时，`POST /api/v1/auth/change-password` 返回 `400`。请检查设置首个密码的脚本。
+- **Hugging Face 代理。** 慢速客户端不再拖慢对其他代理仓库的请求。
+- **大型仓库。** 删除、清除或恢复含大量文件的仓库更快。
+- **下载。** 范围下载直接从偏移处打开 blob。使用冷存储层或副本时，预签名下载保持启用。
+- **Terraform 代理。** 移除已缓存的版本会删除它的文件。
+- **Maven 组。** 成员的旧 `maven-metadata.xml` 在顶层写有发布版本时，各版本仍会列出。
+- **npm。** 取消发布某个版本时，保留同时被移到其他版本的 dist-tag。没有变化时，`npm deprecate` 也会成功。
+- **RubyGems。** `gem yank --platform ruby` 只撤回 `ruby` 构建。不带 `--platform` 时，与以前一样撤回该版本的所有构建。
+- **CRAN 和 Conda 代理。** 查询归档期间，已归档的 CRAN 软件包不再返回 `404`。缓存索引中没有的 Conda 软件包会让代理刷新该索引，每分钟最多一次。
+- **Docker。** 共享层的推送不再因数据库死锁而互相阻塞。
+- **清理和配额。** 已删除文件的用量随删除一起归还，且只归还一次。
+- **用户。** 编辑用户不再取消强制修改密码。
+- **错误响应。** 托管仓库读取失败时，响应带 `Cache-Control: no-store`。
+- **OSV webhook。** 某个生态系统的首次导入在完整匹配之前保持静默，重启后也是如此。
 
 ### 0.34.0
 

@@ -324,6 +324,36 @@ func TestWrap_UnsupportedBackend(t *testing.T) {
 	}
 }
 
+// The probe asks for a blob that does not exist: a store that looks a blob up
+// before it signs refuses it and still signs the ones it holds.
+func TestWrap_StoreThatLooksTheBlobUp(t *testing.T) {
+	for name, probeErr := range map[string]error{
+		"blob not found":      storage.ErrBlobNotFound,
+		"backend unavailable": errors.New("cold tier unreachable"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			inner := &fakeStore{signErr: probeErr}
+			s := Wrap(inner, nil, Settings{Downloads: true, TTL: time.Minute}, nil, testLogger(t))
+
+			if !s.Supported() {
+				t.Fatal("presigned downloads are off because the probed blob does not exist")
+			}
+
+			inner.signErr = nil
+
+			if try(t, s, http.MethodGet, Blob{SHA256: testSHA, Size: 10}) == nil {
+				t.Fatal("no redirect for a blob the store signs")
+			}
+
+			inner.signErr = storage.ErrBlobNotFound
+
+			if try(t, s, http.MethodGet, Blob{SHA256: testSHA, Size: 10}) != nil {
+				t.Fatal("redirected to a blob the store does not hold")
+			}
+		})
+	}
+}
+
 // rangeStore counts the bytes read from it.
 type rangeStore struct {
 	storage.BlobStore

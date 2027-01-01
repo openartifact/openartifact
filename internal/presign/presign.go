@@ -129,14 +129,16 @@ type WrapStore interface {
 }
 
 // Wrap decorates inner with redirect support. Whether inner can sign URLs is
-// probed once, here, without any network traffic.
+// probed once, here, with a blob that does not exist. Only
+// ErrPresignNotSupported means that it cannot: a store that looks the blob up
+// before it signs (cold tiers, a replica) answers that the blob is missing, or
+// that a backend could not be asked at this moment.
 func Wrap(inner storage.BlobStore, db WrapStore, settings Settings, reg *metrics.Registry, log *logger.Logger) *Store {
 	s := &Store{BlobStore: inner, db: db, settings: settings, reg: reg, log: log}
 
 	if signer, ok := inner.(storage.Presigner); ok {
-		// A syntactically valid id; signing is a local computation.
 		_, err := signer.PresignGet(context.Background(), probeID, time.Minute, storage.PresignGetOptions{})
-		s.signer, s.supported = signer, err == nil
+		s.signer, s.supported = signer, !errors.Is(err, storage.ErrPresignNotSupported)
 	}
 
 	return s
@@ -207,6 +209,10 @@ func (s *Store) redirect(w http.ResponseWriter, r *http.Request, blob Blob) (str
 		ContentDisposition: contentDisposition(blob.Filename),
 		ContentType:        safeContentType(blob.ContentType),
 	})
+	if errors.Is(err, storage.ErrBlobNotFound) {
+		return reasonMissingObject, false
+	}
+
 	if err != nil {
 		if !errors.Is(err, storage.ErrPresignNotSupported) {
 			// Never log the URL; the error carries none, only the blob id.

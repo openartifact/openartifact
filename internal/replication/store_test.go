@@ -317,8 +317,8 @@ func TestPresignedDownloadsOnlyForBlobsOnThePrimary(t *testing.T) {
 			_, getErr := r.store.PresignGet(context.Background(), id, time.Minute, storage.PresignGetOptions{})
 
 			for _, err := range []error{urlErr, getErr} {
-				if tc.wantErr != errors.Is(err, storage.ErrPresignNotSupported) || (!tc.wantErr && err != nil) {
-					t.Fatalf("presign error = %v, want not-supported=%v", err, tc.wantErr)
+				if tc.wantErr != errors.Is(err, storage.ErrBlobNotFound) || (!tc.wantErr && err != nil) {
+					t.Fatalf("presign error = %v, want not-found=%v", err, tc.wantErr)
 				}
 			}
 		})

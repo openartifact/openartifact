@@ -682,6 +682,12 @@ func (h *AuthHandler) handleChangePassword(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	// A forced change must end with another password.
+	if user.MustChangePassword && body.NewPassword == body.CurrentPassword {
+		writeError(w, http.StatusBadRequest, "invalid_request", "new password must differ from the current one")
+		return
+	}
+
 	newHash, err := passwd.HashPassword(body.NewPassword)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "password hashing failed")
