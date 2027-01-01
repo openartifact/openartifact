@@ -104,11 +104,11 @@ type PassStats struct {
 type RunnerStatus struct {
 	// Enabled is false when the mover is switched off in the configuration.
 	Enabled bool
-	// Running is true while a pass is in progress on this replica.
+	// Running is true for local execution or an outstanding durable manual request.
 	Running bool
 	// IntervalSeconds is the time between scheduled passes.
 	IntervalSeconds int64
-	// LastPass is the most recent pass this replica ran (nil before the first).
+	// LastPass is the most recent persisted pass (nil before the first).
 	LastPass *PassStats
 }
 

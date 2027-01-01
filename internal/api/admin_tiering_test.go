@@ -198,12 +198,12 @@ type fakeTierRunner struct {
 	status    tiering.RunnerStatus
 }
 
-func (f *fakeTierRunner) Trigger() bool { f.triggered++; return true }
-func (f *fakeTierRunner) Status() tiering.RunnerStatus {
+func (f *fakeTierRunner) Request(_ context.Context) (bool, error) { f.triggered++; return true, nil }
+func (f *fakeTierRunner) SharedStatus(_ context.Context) (tiering.RunnerStatus, error) {
 	s := f.status
 	s.Enabled = f.enabled
 
-	return s
+	return s, nil
 }
 
 type fakeTierRegistry struct{ refreshed int }

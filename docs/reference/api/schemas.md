@@ -2561,7 +2561,7 @@ The primary blob store the server is configured with (storage.* settings). Read-
 | `pending[].to` | string | no | - |
 | `pending[].updated_at` | string (date-time) | no | - |
 | `pending_total` | integer (int64) | no | - |
-| `running` | boolean | no | - |
+| `running` | boolean | no | True for local execution or an outstanding manual request, including work waiting for a worker. |
 
 ### Token
 

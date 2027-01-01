@@ -40,7 +40,7 @@ const leftOutTables = `
 	package_dependencies package_dependency_sources presigned_uploads proxy_cache_entries quay_notifications
 	quay_repositories quay_robots quay_teams quota_pending recovery_dirty recovery_reconcile recovery_sidecars
 	recovery_state release_bundle_dependency_track_pushes repo_stats repo_stats_dirty repository_metadata
-	scan_jobs storage_tier_moves vex_feed_statements vex_suggestions webhook_deliveries worker_requests
+	scan_jobs storage_tier_mover_state storage_tier_moves vex_feed_statements vex_suggestions webhook_deliveries worker_requests
 	xbps_signing_keys`
 
 var tableStatement = regexp.MustCompile(

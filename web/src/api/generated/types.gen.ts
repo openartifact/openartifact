@@ -1718,6 +1718,9 @@ export type RecoveryStatus = {
 
 export type TierMoverStatus = {
     enabled?: boolean;
+    /**
+     * True for local execution or an outstanding manual request, including work waiting for a worker.
+     */
     running?: boolean;
     interval_seconds?: number;
     last_pass?: {
@@ -11651,7 +11654,7 @@ export type PostApiV1AdminTieringRunResponses = {
      */
     202: {
         /**
-         * False when a pass was already running.
+         * True when a new manual pass was durably admitted; false when a manual request is already outstanding.
          */
         started?: boolean;
     };

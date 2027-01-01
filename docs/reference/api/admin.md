@@ -953,7 +953,7 @@ Deletes a lifecycle policy; blobs already moved stay where they are (admin only)
 
 Run the tier mover now
 
-Queues an immediate mover pass on the replica holding the mover lock (admin only)
+Durably requests a manual mover pass, consumed by an enabled worker under the cluster mover lock (admin only)
 
 **Responses**
 
@@ -967,13 +967,13 @@ Fields of the `202` response (`application/json`):
 
 | Field | Type | Required | Description |
 |---|---|---|---|
-| `started` | boolean | no | False when a pass was already running. |
+| `started` | boolean | no | True when a new manual pass was durably admitted; false when a manual request is already outstanding. |
 
 ### `GET /api/v1/admin/tiering/status`
 
 Tier mover status
 
-State of the background mover and the moves still in its crash-recovery journal (admin only)
+Local running state, shared outstanding manual request and persisted last pass, and moves still in the crash-recovery journal (admin only)
 
 **Responses**
 

@@ -7,10 +7,13 @@ package worker
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"strconv"
 	"sync/atomic"
 	"time"
 
 	"github.com/openartifact/openartifact/internal/tiering"
+	"github.com/openartifact/openartifact/internal/workq"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
@@ -46,9 +49,12 @@ type TierMoverWorker struct {
 	// simulate another replica holding it.
 	lock func(ctx context.Context) (release func(), acquired bool, err error)
 
-	trigger chan struct{}
-	running atomic.Bool
-	last    atomic.Pointer[tiering.PassStats]
+	control  *tiering.MoverControl
+	consumer *workq.Consumer
+	manual   chan workq.Request
+	trigger  chan struct{}
+	running  atomic.Bool
+	last     atomic.Pointer[tiering.PassStats]
 }
 
 // NewTierMoverWorker creates the worker. sqlDB is the pool the pinned lock
@@ -58,12 +64,71 @@ func NewTierMoverWorker(engine TierPassRunner, sqlDB *sql.DB, log *logger.Logger
 	w := &TierMoverWorker{
 		lifecycle: newLifecycle(),
 		engine:    engine, log: log, interval: interval, enabled: enabled,
-		trigger: make(chan struct{}, 1),
+		trigger: make(chan struct{}, 1), manual: make(chan workq.Request, 1),
+	}
+
+	if sqlDB != nil {
+		w.control = tiering.NewMoverControl(sqlDB)
 	}
 
 	w.lock = func(ctx context.Context) (func(), bool, error) { return tryClusterLock(ctx, sqlDB, tierMoverLockKey) }
 
 	return w
+}
+
+// ServeFrom registers durable manual requests before the shared consumer starts.
+// A disabled replica never claims requests intended for an enabled worker.
+func (w *TierMoverWorker) ServeFrom(c *workq.Consumer) {
+	if c == nil || w.control == nil || !w.enabled {
+		return
+	}
+
+	w.consumer = c
+	c.Handle(tiering.MoverRequestKind, func(_ context.Context, r workq.Request) workq.Result {
+		generation, err := strconv.ParseInt(r.Key, 10, 64)
+		if err != nil || generation <= 0 || strconv.FormatInt(generation, 10) != r.Key {
+			w.log.Warnw("invalid tier mover request generation")
+			return workq.Done
+		}
+
+		select {
+		case w.manual <- r:
+			return workq.Later
+		default:
+			return workq.Retry
+		}
+	})
+}
+
+// Request admits a manual pass durably, including in API-only processes.
+// True means newly queued, not that a worker has already begun execution.
+func (w *TierMoverWorker) Request(ctx context.Context) (bool, error) {
+	if !w.enabled {
+		return false, nil
+	}
+	if w.control == nil {
+		return w.Trigger(), nil
+	}
+
+	r, err := w.control.Request(ctx)
+	return r.Started, err
+}
+
+// SharedStatus combines local running state with durable outstanding manual
+// work and the last stored pass. API-only replicas see the same manual status.
+func (w *TierMoverWorker) SharedStatus(ctx context.Context) (tiering.RunnerStatus, error) {
+	st := w.Status()
+	if w.control == nil {
+		return st, nil
+	}
+
+	state, err := w.control.Status(ctx)
+	if err != nil {
+		return tiering.RunnerStatus{}, err
+	}
+	st.Running = st.Running || (w.enabled && state.RequestedGeneration > state.CompletedGeneration)
+	st.LastPass = state.LastPass
+	return st, nil
 }
 
 // Start begins the schedule. Only the first call counts.
@@ -114,8 +179,20 @@ func (w *TierMoverWorker) loop() {
 		tick = t.C
 	}
 
+	var repair <-chan time.Time
+	if w.consumer != nil {
+		w.repairManualRequests()
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		repair = t.C
+	}
+
 	for {
 		select {
+		case <-repair:
+			w.repairManualRequests()
+		case r := <-w.manual:
+			w.runManual(r)
 		case <-tick:
 			w.runScheduled()
 		case <-w.trigger:
@@ -124,6 +201,64 @@ func (w *TierMoverWorker) loop() {
 			return
 		}
 	}
+}
+
+func (w *TierMoverWorker) repairManualRequests() {
+	ctx, cancel := context.WithTimeout(w.runCtx, 10*time.Second)
+	defer cancel()
+	if err := w.control.RepairOutstanding(ctx); err != nil && ctx.Err() == nil {
+		w.log.Errorw("failed to repair tier mover requests", "error", err)
+	}
+}
+
+func (w *TierMoverWorker) runManual(r workq.Request) {
+	done := false
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			w.log.Errorw("panic in manual tier mover pass", "panic", recovered)
+		}
+		w.consumer.Settle(r.Kind, r.Key, done)
+	}()
+
+	ctx, cancel := context.WithTimeout(w.runCtx, tierMoverRunTimeout)
+	defer cancel()
+	generation, err := strconv.ParseInt(r.Key, 10, 64)
+	if err != nil {
+		return
+	}
+	done, err = w.runManualGeneration(ctx, generation)
+	if err != nil && w.runCtx.Err() == nil {
+		w.log.Errorw("manual tier mover pass failed", "error", err)
+	}
+}
+
+func (w *TierMoverWorker) runManualGeneration(ctx context.Context, generation int64) (bool, error) {
+	release, acquired, err := w.lock(ctx)
+	if err != nil || !acquired {
+		return false, err
+	}
+	defer release()
+
+	state, err := w.control.Status(ctx)
+	if err != nil {
+		return false, err
+	}
+	if generation <= state.CompletedGeneration {
+		return true, nil // stale delivery: already completed
+	}
+	if generation != state.RequestedGeneration {
+		return true, nil // never execute an unrequested generation
+	}
+
+	w.running.Store(true)
+	defer w.running.Store(false)
+	stats, runErr := w.engine.RunPass(ctx)
+	w.last.Store(&stats)
+	if ctx.Err() != nil {
+		return false, ctx.Err() // shutdown/timeout: leave the generation for retry
+	}
+	completed, err := w.control.Complete(ctx, generation, stats)
+	return completed, errors.Join(runErr, err)
 }
 
 // runScheduled runs one pass. A panic ends the pass, not the schedule.
@@ -170,6 +305,9 @@ func (w *TierMoverWorker) RunOnce(ctx context.Context) (tiering.PassStats, bool,
 
 	stats, err := w.engine.RunPass(ctx)
 	w.last.Store(&stats)
+	if w.control != nil && ctx.Err() == nil {
+		err = errors.Join(err, w.control.RecordScheduledPass(ctx, stats))
+	}
 
 	return stats, false, err
 }
