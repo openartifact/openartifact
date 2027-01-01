@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 889bb2153444591303963ea2184dc894a04c4ea4b1423d1c09279fabd76cad54 -->
+<!-- English source sha256: 2e2b8d88ae06ee1bf99823df2205d828cf0635c9b674bd06bc4206ebe6630432 -->
 
 # 认证
 
@@ -118,7 +118,7 @@ curl -sS -c jar -X POST HOST/api/v1/auth/login \
 |---|---|
 | `POST/GET /api/v1/auth/tokens`, `DELETE /api/v1/auth/tokens/{id}` | 调用者自己的令牌 |
 | `DELETE /api/v1/auth/tokens/self` | 发起请求的那个 API 令牌:它会吊销自己(`204`)且不涉及其他任何东西,并记为 `auth.token_revoked`。会话得到 `400`:它没有令牌 |
-| `POST/GET /api/v1/users/{id}/tokens`, `DELETE /api/v1/users/{id}/tokens/{tokenId}` | 持有者,或管理员 |
+| `POST/GET /api/v1/users/{id}/tokens`, `DELETE /api/v1/users/{id}/tokens/{tokenId}` | 持有者,或管理员。`GET` 支持分页(`page`、`per_page`)。它不返回已撤销的令牌,也不返回通过 OIDC 交换(`oidc:<policy>`)获得且已过期的令牌。用户手动创建的令牌过期后仍保留在列表中 |
 | `GET /api/v1/admin/tokens?page=&per_page=`, `DELETE /api/v1/admin/tokens/{tokenId}` | 管理员,所有令牌 |
 
 **签发和吊销需要交互式会话**(cookie 加 `X-CSRF-Token`)。令牌(包括管理员的令牌)得到 403(`API tokens cannot create tokens`),所以泄露的令牌无法生成替代品。令牌唯一能做的事是用 `DELETE /api/v1/auth/tokens/self` 吊销自己;它无法指名、因而也无法吊销任何其他令牌。需要令牌的脚本必须先登录:
