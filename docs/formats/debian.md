@@ -30,13 +30,13 @@ sudo apt update
 A private repository answers `401` to every request without a login, the key download included. apt reads the login from `/etc/apt/auth.conf.d/`; give it to `curl` as well:
 
 ```sh
-echo "machine HOST/repos/REPO login <USERNAME> password <TOKEN>" | sudo tee /etc/apt/auth.conf.d/REPO.conf >/dev/null
+echo "machine HOST/repos/REPO/ login <USERNAME> password <TOKEN>" | sudo tee /etc/apt/auth.conf.d/REPO.conf >/dev/null
 sudo chmod 600 /etc/apt/auth.conf.d/REPO.conf
 curl -fsSL -u <USERNAME>:<TOKEN> HOST/repos/REPO/public.key | sudo gpg --dearmor -o /etc/apt/keyrings/REPO.gpg
 sudo apt update
 ```
 
-- Keep `https://` (or `http://`) and the path in the `machine` line: apt then sends the login to this repository only, and it also works for a server on plain `http`.
+- Keep `https://` (or `http://`) and the path with its final `/` in the `machine` line: apt then sends the login to this repository only, and it also works for a server on plain `http`.
 - Use an API token. An account password works only for the web login.
 - In a container build, pass the login as a build secret, so that the token does not end up in the image.
 - To need no login, make the repository public. Anyone who can reach the server can then read it, and a proxy also fetches from its upstream for them.

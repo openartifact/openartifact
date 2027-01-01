@@ -360,7 +360,7 @@ func DebBuilder(c target) []Snippet {
 // debPrivateNote tells how to fetch the key of a private repository: without a
 // login curl gets a 401 and gpg reports "no valid OpenPGP data found".
 const debPrivateNote = "# private repository: add -u <USERNAME>:<TOKEN> to curl, and for apt put\n" +
-	"# \"machine %[1]s login <USERNAME> password <TOKEN>\" in /etc/apt/auth.conf.d/%[2]s.conf\n"
+	"# \"machine %[1]s/ login <USERNAME> password <TOKEN>\" in /etc/apt/auth.conf.d/%[2]s.conf\n"
 
 // debProxySnippets points apt at a proxy repository. Its indexes keep the
 // upstream's signature, so public.key is the upstream's key and the suite and

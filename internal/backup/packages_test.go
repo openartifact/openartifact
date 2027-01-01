@@ -90,9 +90,11 @@ func TestKeepsPackageRows(t *testing.T) {
 		"gitlfs":         true, // hosted only
 		"no-such-format": true, // so that the export refuses it
 	} {
-		if got := keepsPackageRows(format); got != want {
-			t.Errorf("keepsPackageRows(%q) = %v, want %v", format, got, want)
-		}
+		t.Run(format, func(t *testing.T) {
+			if got := keepsPackageRows(format); got != want {
+				t.Errorf("keepsPackageRows(%q) = %v, want %v", format, got, want)
+			}
+		})
 	}
 }
 

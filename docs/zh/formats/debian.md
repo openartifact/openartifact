@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: d024f1ad0d26c5a1ca6758016431b06be31483568542ab143b595540fad52853 -->
+<!-- English source sha256: e991fa044cf5dedfff1188ee707b908e922555f48cbcf72f3625f04cf5ded97f -->
 
 # Debian (APT)
 
@@ -34,13 +34,13 @@ sudo apt update
 私有仓库对每个未登录的请求都返回 `401`,下载密钥也不例外。apt 从 `/etc/apt/auth.conf.d/` 读取登录信息;`curl` 也需要提供:
 
 ```sh
-echo "machine HOST/repos/REPO login <USERNAME> password <TOKEN>" | sudo tee /etc/apt/auth.conf.d/REPO.conf >/dev/null
+echo "machine HOST/repos/REPO/ login <USERNAME> password <TOKEN>" | sudo tee /etc/apt/auth.conf.d/REPO.conf >/dev/null
 sudo chmod 600 /etc/apt/auth.conf.d/REPO.conf
 curl -fsSL -u <USERNAME>:<TOKEN> HOST/repos/REPO/public.key | sudo gpg --dearmor -o /etc/apt/keyrings/REPO.gpg
 sudo apt update
 ```
 
-- 在 `machine` 行中保留 `https://`(或 `http://`)和路径:这样 apt 只把登录信息发送给该仓库,并且对使用明文 `http` 的服务端同样有效。
+- 在 `machine` 行中保留 `https://`(或 `http://`)和以 `/` 结尾的路径:这样 apt 只把登录信息发送给该仓库,并且对使用明文 `http` 的服务端同样有效。
 - 使用 API 令牌。账户密码只能用于 Web 登录。
 - 在容器构建中,请以构建密钥(build secret)的形式传入登录信息,以免令牌留在镜像里。
 - 如果不想登录,可以把仓库设为公开。这样任何能访问服务端的人都可以读取它,代理仓库还会为他们从上游获取文件。
