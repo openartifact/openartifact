@@ -168,8 +168,11 @@ type Result struct {
 	// the source. Docker leaves it empty.
 	SourceFiles []string
 	// SourceManifests are the ids of the live source docker manifests the item
-	// matched; moving them to the trash takes their tags along.
+	// matched; moving them to the trash takes their tags along. SourceRoots are
+	// the same manifests as artifacts, named like Copied: what was copied along
+	// with them (the children of an index, signatures, referrers) is in neither.
 	SourceManifests []string
+	SourceRoots     []Artifact
 	// Copies pairs the source rows a copy created in the destination with their
 	// new rows: package files, and docker tags (the rows artifact properties hang on).
 	Copies []RowCopy

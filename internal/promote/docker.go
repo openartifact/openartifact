@@ -252,16 +252,18 @@ func (r *dockerRun) addKeys(keys ...string) {
 // before any data is copied), then the manifest with its blobs and children.
 func (r *dockerRun) promoteRoot(ctx context.Context, root dockerManifest) error {
 	r.addKeys(root.quarantineKeys(r.req.Src.Name, true)...)
-	r.res.SourceManifests = append(r.res.SourceManifests, root.id)
-
-	tagged, err := r.copyTags(ctx, root)
-	if err != nil {
-		return err
-	}
 
 	version := ""
 	if len(root.tags) > 0 {
 		version = root.tags[0].Name
+	}
+
+	r.res.SourceManifests = append(r.res.SourceManifests, root.id)
+	r.res.SourceRoots = append(r.res.SourceRoots, r.artifact(root, version))
+
+	tagged, err := r.copyTags(ctx, root)
+	if err != nil {
+		return err
 	}
 
 	return r.copyManifest(ctx, root, version, tagged > 0, true)
@@ -519,14 +521,7 @@ func (r *dockerRun) queryManifests(ctx context.Context, query string, args ...an
 // one artifact, like a manifest push) when its row was created or the promotion
 // changed it, Existing otherwise.
 func (r *dockerRun) account(m dockerManifest, version string, created, changed bool) {
-	name := dockerName(r.req.Dst.Name, m.image)
-	art := Artifact{
-		Name:    name,
-		Version: version,
-		Path:    name + "/manifests/" + m.digest,
-		SHA256:  m.sha,
-		Size:    m.size,
-	}
+	art := r.artifact(m, version)
 
 	if created || changed {
 		r.res.Copied = append(r.res.Copied, art)
@@ -537,6 +532,19 @@ func (r *dockerRun) account(m dockerManifest, version string, created, changed b
 	if created {
 		r.res.Usage.Bytes += m.size
 		r.res.Usage.Artifacts++
+	}
+}
+
+// artifact is manifest m as the destination repository names it.
+func (r *dockerRun) artifact(m dockerManifest, version string) Artifact {
+	name := dockerName(r.req.Dst.Name, m.image)
+
+	return Artifact{
+		Name:    name,
+		Version: version,
+		Path:    name + "/manifests/" + m.digest,
+		SHA256:  m.sha,
+		Size:    m.size,
 	}
 }
 

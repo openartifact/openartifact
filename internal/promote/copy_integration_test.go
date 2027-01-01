@@ -9,9 +9,11 @@ package promote
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/ociref"
 )
 
 // copyEnv is a maven source with the two files of shop 1.0.0 (one carrying a
@@ -183,6 +185,35 @@ func TestMoveTrashesTheSourceAndRestoreKeepsProperties(t *testing.T) {
 
 	if n := env.h.count(`SELECT COUNT(*) FROM artifact_properties WHERE repository_id = $1`, env.src.ID); n != 1 {
 		t.Errorf("source lost its property on the move: %d left", n)
+	}
+}
+
+// TestMoveDockerReportsOnlyWhatLeavesTheSource: a move of a multi-architecture
+// image takes the named index out of the source. Its children and its signature
+// are copied too but stay there, so they are not reported as moved.
+func TestMoveDockerReportsOnlyWhatLeavesTheSource(t *testing.T) {
+	h := newHarness(t)
+	src, dst := h.repo("docker", false), h.repo("docker", false)
+	img := seedDockerIndexImage(h, src.ID)
+	sig := seedDependent(h, src.ID, "sig of index", ociref.CosignTag(img.index.digest, ociref.KindSignature), dockerSpec{})
+
+	rep, err := NewEngine(h.pg, h.log, nil, nil).Copy(context.Background(), CopyParams{
+		Source: src, Target: dst, Items: []CopyItem{{SHA256: img.index.sha}}, Move: true, Actor: "alice",
+	})
+	if err != nil || rep.Copied != 4 {
+		t.Fatalf("move = %+v, %v; want 4 copied", rep, err)
+	}
+
+	want := []string{img.amd.digest, img.arm.digest, sig.digest}
+	slices.Sort(want)
+
+	if got := dockerDigestSet(h, src.ID); !slices.Equal(got, want) {
+		t.Errorf("source manifests = %v, want %v", got, want)
+	}
+
+	name := src.Name + "/" + dockerTestImage
+	if len(rep.Moved) != 1 || rep.Moved[0].Name != name || rep.Moved[0].Path != name+"/manifests/"+img.index.digest {
+		t.Errorf("moved = %+v, want the index of %s alone", rep.Moved, name)
 	}
 }
 
