@@ -221,12 +221,17 @@ const canRun = computed(() => {
 // A scanner without a status (not loaded or failed) stays selectable: the server reports a failed scan with the reason.
 function scannerReady(name: VulnScanner): boolean {
   const status = scannerStatuses.value.find((x) => x.name === name)
-  return !status || status.ready
+  return !status || canScan(status)
+}
+// A configuration scan needs only the scanner's program, not its vulnerability database.
+function canScan(status: VulnScannerStatus): boolean {
+  return configScan.value ? status.available : status.ready
 }
 watch(configScan, (on) => {
-  selectedScanners.value = [on ? 'trivy' : 'osv']
+  const scanner: VulnScanner = on ? 'trivy' : 'osv'
+  selectedScanners.value = scannerReady(scanner) ? [scanner] : []
 })
-const unavailableScanners = computed(() => scannerStatuses.value.filter((x) => !x.ready))
+const unavailableScanners = computed(() => scannerStatuses.value.filter((x) => !canScan(x)))
 
 async function loadScannerStatuses(forRepo: string): Promise<void> {
   scannerStatuses.value = []

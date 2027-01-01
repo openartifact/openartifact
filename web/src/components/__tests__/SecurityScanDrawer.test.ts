@@ -58,4 +58,28 @@ describe('SecurityScanDrawer', () => {
     expect(scans).toEqual([{ artifact_id: 'c-1', package_name: row.name, package_version: '', ecosystem: 'helm', scanners: ['trivy'] }])
     expect(wrapper.emitted('started')).toHaveLength(1)
   })
+
+  it.each([
+    ['without its vulnerability database', true],
+    ['without its program', false],
+  ])('offers Trivy %s for Helm only when the program is there', async (_, available) => {
+    fetchSpy.mockImplementation((async (input: RequestInfo | URL) => {
+      const url = input instanceof Request ? input.url : String(input)
+      const osv = { name: 'osv', available: true, ready: true }
+      return json(url.endsWith('/vuln/scanners') ? { scanners: [osv, { name: 'trivy', available, ready: false }] } : {})
+    }) as typeof fetch)
+    await wrapper.setProps({ open: false })
+    await wrapper.setProps({ open: true, repo: 'charts' })
+    await flushPromises()
+
+    const offered = (): boolean => !(wrapper.get('[data-testid="scanner-trivy"]').element as HTMLInputElement).disabled
+    const noted = (): boolean => wrapper.find('[data-testid="scanner-note-trivy"]').exists()
+
+    await wrapper.get('#scan-eco').setValue('npm')
+    expect([offered(), noted(), checked('trivy')]).toEqual([false, true, false])
+    await wrapper.get('#scan-eco').setValue('helm')
+    expect([offered(), noted(), checked('trivy')]).toEqual([available, !available, available])
+    await wrapper.get('#scan-eco').setValue('npm')
+    expect([offered(), noted(), checked('osv')]).toEqual([false, true, true])
+  })
 })
