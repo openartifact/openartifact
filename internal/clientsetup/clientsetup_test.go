@@ -231,7 +231,7 @@ func TestDebProxySnippetUsesTheUpstreamKeyAndPublishesNothing(t *testing.T) {
 
 	s := snips[0]
 
-	for _, want := range []string{origin + "/repos/mirror/public.key", "signed-by=/etc/apt/keyrings/mirror.gpg", "debian-archive-keyring.gpg"} {
+	for _, want := range []string{origin + "/repos/mirror/public.key", "signed-by=/etc/apt/keyrings/mirror.gpg", "debian-archive-keyring.gpg", "\"machine " + origin + "/repos/mirror login"} {
 		if !strings.Contains(s.Configure, want) {
 			t.Errorf("configure %q lacks %q", s.Configure, want)
 		}

@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 0197aa7ca0a1c74a691d6eb86c94e6e3ed1e9efafb314114887c701e5f4123bd -->
+<!-- English source sha256: 7ca0bd091b281cab64611b4794dde4ff145d2227834ef4fd531f4ca83b340b2c -->
 
 # Debian (APT)
 
@@ -29,11 +29,23 @@ echo "deb [signed-by=/etc/apt/keyrings/REPO.gpg] HOST/repos/REPO stable main" | 
 sudo apt update
 ```
 
-私有仓库需要凭据。把它们按主机放进 `/etc/apt/auth.conf.d/`,登录名是 `<USERNAME>`,令牌作为密码:
+### 私有仓库
 
+私有仓库对每个未登录的请求都返回 `401`,下载密钥也不例外。apt 从 `/etc/apt/auth.conf.d/` 读取登录信息;`curl` 也需要提供:
+
+```sh
+echo "machine HOST/repos/REPO login <USERNAME> password <TOKEN>" | sudo tee /etc/apt/auth.conf.d/REPO.conf >/dev/null
+sudo chmod 600 /etc/apt/auth.conf.d/REPO.conf
+curl -fsSL -u <USERNAME>:<TOKEN> HOST/repos/REPO/public.key | sudo gpg --dearmor -o /etc/apt/keyrings/REPO.gpg
+sudo apt update
 ```
-machine HOST login <USERNAME> password <TOKEN>
-```
+
+- 在 `machine` 行中保留 `https://`(或 `http://`)和路径:这样 apt 只把登录信息发送给该仓库,并且对使用明文 `http` 的服务端同样有效。
+- 使用 API 令牌。账户密码只能用于 Web 登录。
+- 在容器构建中,请以构建密钥(build secret)的形式传入登录信息,以免令牌留在镜像里。
+- 如果不想登录,可以把仓库设为公开。这样任何能访问服务端的人都可以读取它,代理仓库还会为他们从上游获取文件。
+
+### 没有密钥时
 
 `public.key`、`InRelease` 和 `Release.gpg` 仅在有签名密钥适用于该仓库时存在。没有时它们返回 `404`。只在你控制的网络上才把源标记为 `[trusted=yes]`。见[签名](#签名)。
 
@@ -125,9 +137,9 @@ Debian 的每个发行版都用各自的密钥签名,安全归档又使用另外
 
 | 发行版 | 归档(`deb.debian.org/debian`) | 安全(`deb.debian.org/debian-security`) |
 |---|---|---|
-| 11 bullseye | `archive-key-11.asc`、`release-11.asc` | `archive-key-11-security.asc` |
-| 12 bookworm | `archive-key-12.asc`、`release-12.asc` | `archive-key-12-security.asc` |
-| 13 trixie | `archive-key-13.asc`、`release-13.asc` | `archive-key-13-security.asc` |
+| 11 bullseye | [`archive-key-11.asc`](https://ftp-master.debian.org/keys/archive-key-11.asc)、[`release-11.asc`](https://ftp-master.debian.org/keys/release-11.asc) | [`archive-key-11-security.asc`](https://ftp-master.debian.org/keys/archive-key-11-security.asc) |
+| 12 bookworm | [`archive-key-12.asc`](https://ftp-master.debian.org/keys/archive-key-12.asc)、[`release-12.asc`](https://ftp-master.debian.org/keys/release-12.asc) | [`archive-key-12-security.asc`](https://ftp-master.debian.org/keys/archive-key-12-security.asc) |
+| 13 trixie | [`archive-key-13.asc`](https://ftp-master.debian.org/keys/archive-key-13.asc)、[`release-13.asc`](https://ftp-master.debian.org/keys/release-13.asc) | [`archive-key-13-security.asc`](https://ftp-master.debian.org/keys/archive-key-13-security.asc) |
 
 代理 `https://deb.debian.org/debian`,客户端为 Debian 12 和 13:
 
@@ -163,7 +175,7 @@ curl -u <USERNAME>:<TOKEN> -X PATCH -H 'Content-Type: application/json' \
 
 #### 细节
 
-- **使用 `https` 地址。** 谁能在密钥传到服务端的途中更改它,谁就能签署客户端会接受的软件包。请将指纹与上游文档中的指纹进行比对。
+- **使用 `https` 地址。** 谁能在密钥传到服务端的途中更改它,谁就能签署客户端会接受的软件包。请将指纹与上游文档中的指纹进行比对;Debian 的指纹在 [Debian 归档签名密钥](https://ftp-master.debian.org/keys.html)页面上。
 - **其他主机。** 密钥可以位于与 `upstream_url` 不同的主机上。上游凭据只发送给上游自己的主机。允许带查询参数,例如密钥服务器地址。
 - **格式。** ASCII 封装和二进制密钥文件都可以;代理始终提供一个 ASCII 封装的文件。不是公钥的文件,或包含私钥的文件,会以 `502` 拒绝。
 - **全有或全无。** 只要有一个地址失败,`public.key` 就会失败,以免客户端安装不完整的密钥环。请移除上游已停用的地址。
@@ -208,10 +220,11 @@ echo "deb [signed-by=/etc/apt/keyrings/GROUP.gpg] HOST/repos/GROUP bookworm main
 
 | 现象 | 原因和修复 |
 |---|---|
-| `apt update` 报 `NO_PUBKEY` 或 “not signed” | 密钥文件缺失,或仓库没有签名密钥。把 `public.key` 取到 `signed-by` 路径,或配置签名。 |
+| `apt update` 报 `NO_PUBKEY` 或 “not signed” | 密钥文件缺失,或仓库没有签名密钥。把 `public.key` 取到 `signed-by` 路径,或配置签名。对 Debian 代理,[`upstream_key_urls`](#debian每个发行版的密钥) 中可能缺少该发行版的密钥:见 [Debian 归档签名密钥](https://ftp-master.debian.org/keys.html)。 |
 | `public.key`、`InRelease` 或 `Release.gpg` 返回 `404` | 没有签名密钥适用。添加一个,或在可信网络上使用 `[trusted=yes]`。对代理请设置 [`upstream_key_urls`](#上游的签名密钥)。 |
 | 代理的 `public.key` 返回 `502` | `upstream_key_urls` 中的某个地址无法访问,或不是 OpenPGP 公钥。原因见服务端日志。 |
-| `apt update` 返回 `401` | 私有仓库。把该主机加进 `/etc/apt/auth.conf.d/`,令牌作为密码。 |
+| `public.key` 或 `apt update` 返回 `401` | 仓库是私有的。使用令牌登录,见[私有仓库](#私有仓库)。 |
+| `gpg: no valid OpenPGP data found` | 前面的下载失败了,`gpg` 没有读到任何内容。请看 `curl` 的错误:`401` 表示缺少登录,`404` 表示缺少密钥。 |
 | `400 invalid deb package` | `.deb` 控制文件无法读取,或名称、版本、架构无效。 |
 | 上传返回 `409 CONFLICT` | 相同 SHA-256 或 `name_version_arch` 已存在。先删除它,或提升版本。 |
 | 上传返回 `405` | 仓库是代理仓库或组合仓库。上传到托管仓库。 |

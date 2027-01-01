@@ -341,7 +341,8 @@ func DebBuilder(c target) []Snippet {
 		{
 			Client: "apt",
 			Configure: fmt.Sprintf(
-				"curl -fsSL %[1]s/public.key | sudo gpg --dearmor -o /etc/apt/keyrings/%[2]s.gpg\n"+
+				debPrivateNote+
+					"curl -fsSL %[1]s/public.key | sudo gpg --dearmor -o /etc/apt/keyrings/%[2]s.gpg\n"+
 					"echo \"deb [signed-by=/etc/apt/keyrings/%[2]s.gpg] %[1]s stable main\" | "+
 					"sudo tee /etc/apt/sources.list.d/%[2]s.list\nsudo apt update",
 				c.base,
@@ -356,6 +357,11 @@ func DebBuilder(c target) []Snippet {
 	}
 }
 
+// debPrivateNote tells how to fetch the key of a private repository: without a
+// login curl gets a 401 and gpg reports "no valid OpenPGP data found".
+const debPrivateNote = "# private repository: add -u <USERNAME>:<TOKEN> to curl, and for apt put\n" +
+	"# \"machine %[1]s login <USERNAME> password <TOKEN>\" in /etc/apt/auth.conf.d/%[2]s.conf\n"
+
 // debProxySnippets points apt at a proxy repository. Its indexes keep the
 // upstream's signature, so public.key is the upstream's key and the suite and
 // components are the upstream's. There is nothing to publish.
@@ -366,6 +372,7 @@ func debProxySnippets(c target) []Snippet {
 			"# the upstream's signatures are kept: public.key holds the upstream's keys, once the repository has its signing key URLs set\n"+
 				"# a Debian or Ubuntu mirror needs no key download: use signed-by=/usr/share/keyrings/debian-archive-keyring.gpg\n"+
 				"# (or ubuntu-archive-keyring.gpg) below\n"+
+				debPrivateNote+
 				"curl -fsSL %[1]s/public.key | sudo gpg --dearmor -o /etc/apt/keyrings/%[2]s.gpg\n"+
 				"# replace stable and main with the suite and components of the upstream\n"+
 				"echo \"deb [signed-by=/etc/apt/keyrings/%[2]s.gpg] %[1]s stable main\" | "+

@@ -25,11 +25,23 @@ echo "deb [signed-by=/etc/apt/keyrings/REPO.gpg] HOST/repos/REPO stable main" | 
 sudo apt update
 ```
 
-A private repository needs credentials. Put them in `/etc/apt/auth.conf.d/` for the host, with login `<USERNAME>` and the token as password:
+### Private repositories
 
+A private repository answers `401` to every request without a login, the key download included. apt reads the login from `/etc/apt/auth.conf.d/`; give it to `curl` as well:
+
+```sh
+echo "machine HOST/repos/REPO login <USERNAME> password <TOKEN>" | sudo tee /etc/apt/auth.conf.d/REPO.conf >/dev/null
+sudo chmod 600 /etc/apt/auth.conf.d/REPO.conf
+curl -fsSL -u <USERNAME>:<TOKEN> HOST/repos/REPO/public.key | sudo gpg --dearmor -o /etc/apt/keyrings/REPO.gpg
+sudo apt update
 ```
-machine HOST login <USERNAME> password <TOKEN>
-```
+
+- Keep `https://` (or `http://`) and the path in the `machine` line: apt then sends the login to this repository only, and it also works for a server on plain `http`.
+- Use an API token. An account password works only for the web login.
+- In a container build, pass the login as a build secret, so that the token does not end up in the image.
+- To need no login, make the repository public. Anyone who can reach the server can then read it, and a proxy also fetches from its upstream for them.
+
+### When there is no key
 
 `public.key`, `InRelease` and `Release.gpg` exist only when a signing key applies to the repository. Without one they answer `404`. Mark the source `[trusted=yes]` only on networks you control. See [Signing](#signing).
 
@@ -121,9 +133,9 @@ Debian signs each release with its own keys, and the security archive with other
 
 | Release | Archive (`deb.debian.org/debian`) | Security (`deb.debian.org/debian-security`) |
 |---|---|---|
-| 11 bullseye | `archive-key-11.asc`, `release-11.asc` | `archive-key-11-security.asc` |
-| 12 bookworm | `archive-key-12.asc`, `release-12.asc` | `archive-key-12-security.asc` |
-| 13 trixie | `archive-key-13.asc`, `release-13.asc` | `archive-key-13-security.asc` |
+| 11 bullseye | [`archive-key-11.asc`](https://ftp-master.debian.org/keys/archive-key-11.asc), [`release-11.asc`](https://ftp-master.debian.org/keys/release-11.asc) | [`archive-key-11-security.asc`](https://ftp-master.debian.org/keys/archive-key-11-security.asc) |
+| 12 bookworm | [`archive-key-12.asc`](https://ftp-master.debian.org/keys/archive-key-12.asc), [`release-12.asc`](https://ftp-master.debian.org/keys/release-12.asc) | [`archive-key-12-security.asc`](https://ftp-master.debian.org/keys/archive-key-12-security.asc) |
+| 13 trixie | [`archive-key-13.asc`](https://ftp-master.debian.org/keys/archive-key-13.asc), [`release-13.asc`](https://ftp-master.debian.org/keys/release-13.asc) | [`archive-key-13-security.asc`](https://ftp-master.debian.org/keys/archive-key-13-security.asc) |
 
 For a proxy of `https://deb.debian.org/debian` with clients on Debian 12 and 13:
 
@@ -159,7 +171,7 @@ The check does not stop the proxy. apt itself refuses a release without a valid 
 
 #### Details
 
-- **Use `https` addresses.** Whoever can change a key on its way to the server can also sign packages your clients accept. Compare the fingerprints with the ones the upstream documents.
+- **Use `https` addresses.** Whoever can change a key on its way to the server can also sign packages your clients accept. Compare the fingerprints with the ones the upstream documents; for Debian they are on the [Debian archive signing keys](https://ftp-master.debian.org/keys.html) page.
 - **Other hosts.** The keys may be on another host than `upstream_url`. The upstream credentials are sent only to the upstream's own host. A query is allowed, as in a keyserver address.
 - **Format.** Armored and binary key files both work; the proxy always serves one armored file. A file that is not a public key, or that holds a private key, is refused with `502`.
 - **All or nothing.** When one of the addresses fails, `public.key` fails too, so that no client installs an incomplete keyring. Remove an address the upstream has retired.
@@ -204,10 +216,11 @@ Merging rules, regeneration and access control: [Deb, RPM and pacman groups](../
 
 | Symptom | Cause and fix |
 |---|---|
-| `NO_PUBKEY` or "not signed" on `apt update` | The key file is missing or the repository has no signing key. Fetch `public.key` into the `signed-by` path, or configure signing. |
+| `NO_PUBKEY` or "not signed" on `apt update` | The key file is missing or the repository has no signing key. Fetch `public.key` into the `signed-by` path, or configure signing. On a Debian proxy, a key of that release may be missing from [`upstream_key_urls`](#debian-keys-per-release): see the [Debian archive signing keys](https://ftp-master.debian.org/keys.html). |
 | `404` on `public.key`, `InRelease` or `Release.gpg` | No signing key applies. Add one or use `[trusted=yes]` on a trusted network. On a proxy, set [`upstream_key_urls`](#the-upstreams-signing-keys). |
 | `502` on `public.key` of a proxy | An entry of `upstream_key_urls` cannot be reached or is not an OpenPGP public key. The server log has the reason. |
-| `401` on `apt update` | Private repository. Add the host to `/etc/apt/auth.conf.d/` with the token as password. |
+| `401` on `public.key` or `apt update` | The repository is private. Log in with a token, see [private repositories](#private-repositories). |
+| `gpg: no valid OpenPGP data found` | The download before it failed, so `gpg` got nothing to read. Look at the `curl` error: `401` is a missing login, `404` a missing key. |
 | `400 invalid deb package` | The `.deb` control file is unreadable or has an invalid name, version or architecture. |
 | `409 CONFLICT` on upload | The same SHA-256 or `name_version_arch` exists. Delete it first, or bump the version. |
 | `405` on upload | The repository is a proxy or group. Upload to a hosted repository. |
