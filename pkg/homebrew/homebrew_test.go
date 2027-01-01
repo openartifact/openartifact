@@ -35,30 +35,55 @@ func TestParsePath(t *testing.T) {
 
 	sum := strings.Repeat("a1", 32)
 
-	for rel, want := range map[string]Path{
-		"/api/internal/packages.arm64_tahoe.jws.json":             {Kind: KindAPI},
-		"api/formula/gtk+3.json":                                  {Kind: KindAPI},
-		"api/cask.jws.json":                                       {Kind: KindAPI},
-		"v2/homebrew/core/jq/blobs/sha256:" + sum:                 {Kind: KindBlob, Image: "jq", SHA256: sum},
-		"v2/homebrew/core/openssl/3/manifests/sha256:" + sum:      {Kind: KindManifest, Image: "openssl/3", SHA256: sum},
-		"v2/homebrew/core/openssl/3/manifests/3.5.10-1":           {Kind: KindManifest, Image: "openssl/3"},
-		"v2/homebrew/core/portable-ruby/blobs/sha256:" + sum:      {Kind: KindBlob, Image: "portable-ruby", SHA256: sum},
-		"v2/homebrew/command-not-found/x/manifests/sha256:" + sum: {Kind: KindManifest, Image: "x", SHA256: sum},
-	} {
-		if got, ok := ParsePath(rel); !ok || got != want {
-			t.Errorf("ParsePath(%q) = %+v, %v; want %+v", rel, got, ok, want)
-		}
+	tests := []struct {
+		name, rel string
+		want      Path
+		ok        bool
+	}{
+		{"signed index", "/api/internal/packages.arm64_tahoe.jws.json", Path{Kind: KindAPI}, true},
+		{"formula document", "api/formula/gtk+3.json", Path{Kind: KindAPI}, true},
+		{"cask index", "api/cask.jws.json", Path{Kind: KindAPI}, true},
+		{"bottle", "v2/homebrew/core/jq/blobs/sha256:" + sum, Path{Kind: KindBlob, Image: "jq", SHA256: sum}, true},
+		{
+			"manifest by digest", "v2/homebrew/core/openssl/3/manifests/sha256:" + sum,
+			Path{Kind: KindManifest, Image: "openssl/3", SHA256: sum}, true,
+		},
+		{"manifest by tag", "v2/homebrew/core/openssl/3/manifests/3.5.10-1", Path{Kind: KindManifest, Image: "openssl/3"}, true},
+		{
+			"image with a dash", "v2/homebrew/core/portable-ruby/blobs/sha256:" + sum,
+			Path{Kind: KindBlob, Image: "portable-ruby", SHA256: sum}, true,
+		},
+		{
+			"other tap", "v2/homebrew/command-not-found/x/manifests/sha256:" + sum,
+			Path{Kind: KindManifest, Image: "x", SHA256: sum}, true,
+		},
+		{name: "empty", rel: ""},
+		{name: "api without slash", rel: "api"},
+		{name: "api root", rel: "api/"},
+		{name: "api without extension", rel: "api/formula"},
+		{name: "api traversal", rel: "api/../x.json"},
+		{name: "api too deep", rel: "api/a/b/c/d/e.json"},
+		{name: "api prefix only", rel: "apis/x.json"},
+		{name: "other file", rel: "index.html"},
+		{name: "registry root", rel: "v2/"},
+		{name: "other owner", rel: "v2/library/nginx/manifests/latest"},
+		{name: "no image", rel: "v2/homebrew/core/manifests/1"},
+		{name: "image traversal", rel: "v2/homebrew/core/../x/manifests/1"},
+		{name: "blob by tag", rel: "v2/homebrew/core/jq/blobs/1.8.2"},
+		{name: "short digest", rel: "v2/homebrew/core/jq/blobs/sha256:abc"},
+		{name: "tag list", rel: "v2/homebrew/core/jq/tags/list"},
+		{name: "upload", rel: "v2/homebrew/core/jq/blobs/uploads/"},
+		{name: "absolute URL", rel: "https://example.com/x.tar.gz"},
 	}
 
-	for _, rel := range []string{
-		"", "api", "api/", "api/formula", "api/../x.json", "api/a/b/c/d/e.json", "apis/x.json", "index.html",
-		"v2/", "v2/library/nginx/manifests/latest", "v2/homebrew/core/manifests/1", "v2/homebrew/core/../x/manifests/1",
-		"v2/homebrew/core/jq/blobs/1.8.2", "v2/homebrew/core/jq/blobs/sha256:abc", "v2/homebrew/core/jq/tags/list",
-		"v2/homebrew/core/jq/blobs/uploads/", "https://example.com/x.tar.gz",
-	} {
-		if got, ok := ParsePath(rel); ok {
-			t.Errorf("ParsePath(%q) = %+v, want it refused", rel, got)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got, ok := ParsePath(tt.rel); ok != tt.ok || got != tt.want {
+				t.Errorf("ParsePath(%q) = %+v, %v; want %+v, %v", tt.rel, got, ok, tt.want, tt.ok)
+			}
+		})
 	}
 }
 
@@ -84,29 +109,37 @@ func TestVerify(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		if (tt.err == nil) != tt.ok {
-			t.Errorf("%s: err = %v, want ok %v", tt.name, tt.err, tt.ok)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if (tt.err == nil) != tt.ok {
+				t.Errorf("err = %v, want ok %v", tt.err, tt.ok)
+			}
+		})
 	}
 }
 
 func TestBottleRelease(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct{ entry, image, name, version string }{
-		{"jq/1.8.2", "jq", "jq", "1.8.2"},
-		{"./gtk+3/3.24.52_1/", "gtkx3", "gtk+3", "3.24.52_1"},
-		{"openssl@3/3.5.10/.brew/openssl@3.rb", "openssl/3", "openssl@3", "3.5.10"},
-		{"wget/1.25.0", "jq", "", ""}, // another image's
-		{"jq", "jq", "", ""},
-		{"jq/../x", "jq", "", ""},
+	tests := []struct{ name, entry, image, formula, version string }{
+		{"plain", "jq/1.8.2", "jq", "jq", "1.8.2"},
+		{"leading dot and plus", "./gtk+3/3.24.52_1/", "gtkx3", "gtk+3", "3.24.52_1"},
+		{"versioned formula", "openssl@3/3.5.10/.brew/openssl@3.rb", "openssl/3", "openssl@3", "3.5.10"},
+		{"another image", "wget/1.25.0", "jq", "", ""},
+		{"no version", "jq", "jq", "", ""},
+		{"traversal", "jq/../x", "jq", "", ""},
 	}
 
 	for _, tt := range tests {
-		name, version, ok := BottleRelease(bytes.NewReader(bottle(t, tt.entry)), tt.image)
-		if name != tt.name || version != tt.version || ok != (tt.name != "") {
-			t.Errorf("BottleRelease(%q, %q) = %q, %q, %v", tt.entry, tt.image, name, version, ok)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			formula, version, ok := BottleRelease(bytes.NewReader(bottle(t, tt.entry)), tt.image)
+			if formula != tt.formula || version != tt.version || ok != (tt.formula != "") {
+				t.Errorf("BottleRelease(%q, %q) = %q, %q, %v", tt.entry, tt.image, formula, version, ok)
+			}
+		})
 	}
 }
 
@@ -126,17 +159,30 @@ func TestBottleReleaseBoundsExtensionHeaders(t *testing.T) {
 	entry := raw.Bytes()
 	extension := entry[:len(entry)-512]
 
-	for extra, want := range map[int]bool{0: true, maxBottleHead >> 20: false} {
-		var buf bytes.Buffer
+	tests := []struct {
+		name  string
+		extra int
+		ok    bool
+	}{
+		{"one", 0, true},
+		{"chain", maxBottleHead >> 20, false},
+	}
 
-		gz := gzip.NewWriter(&buf)
-		_, _ = gz.Write(bytes.Repeat(extension, extra))
-		_, _ = gz.Write(entry)
-		_ = gz.Close()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		if _, _, ok := BottleRelease(&buf, "jq"); ok != want {
-			t.Errorf("%d more extension headers: ok = %v, want %v", extra, ok, want)
-		}
+			var buf bytes.Buffer
+
+			gz := gzip.NewWriter(&buf)
+			_, _ = gz.Write(bytes.Repeat(extension, tt.extra))
+			_, _ = gz.Write(entry)
+			_ = gz.Close()
+
+			if _, _, ok := BottleRelease(&buf, "jq"); ok != tt.ok {
+				t.Errorf("%d more extension headers: ok = %v, want %v", tt.extra, ok, tt.ok)
+			}
+		})
 	}
 }
 
