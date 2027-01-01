@@ -116,7 +116,9 @@ func publicEndpoint(raw string) string {
 
 // health returns the store's health: the cached probe while it is younger than
 // primaryHealthTTL, else a fresh one. force always probes, with the longer
-// test timeout. Probes are serialized, so concurrent readers share one.
+// test timeout. Probes are serialized, so concurrent readers share one; its
+// result is kept for them all, so it does not end with the request that started
+// it.
 func (p *primaryStore) health(ctx context.Context, force bool) (string, storageTestResult, time.Time) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -130,7 +132,7 @@ func (p *primaryStore) health(ctx context.Context, force bool) (string, storageT
 		timeout = storageTestTimeout
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 	defer cancel()
 
 	p.status, p.result = p.probe(ctx)
