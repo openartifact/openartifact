@@ -129,9 +129,9 @@ export function upstreamUrlError(raw: string): string {
   return ''
 }
 
-/** The URLs of a one-per-line field. */
+/** The URLs of a one-per-line field. A space inside a line stays: the server accepts one in a URL. */
 export function urlLines(raw: string): string[] {
-  return [...new Set(raw.split(/\s+/).filter((line) => line !== ''))]
+  return [...new Set(raw.split(/[\r\n]+/).map((line) => line.trim()).filter((line) => line !== ''))]
 }
 
 /** Why a signing key URL is unacceptable ('' when it is fine). Unlike the upstream URL it may carry a query (a keyserver lookup). */

@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'bun:test'
 import type { Repository } from '../../api/repositories'
-import { buildProxyPatch, dropsStoredPassword, dropsStoredProxyPassword, effectiveSeconds, fieldOfServerError, proxyFormFrom, validateProxyForm } from '../proxySettings'
+import { buildProxyPatch, dropsStoredPassword, dropsStoredProxyPassword, effectiveSeconds, fieldOfServerError, proxyFormFrom, urlLines, validateProxyForm } from '../proxySettings'
 
 const repo = (over: Partial<Repository> = {}): Repository =>
   ({
@@ -114,6 +114,14 @@ describe('the signing key URLs', () => {
     expect(buildProxyPatch(proxyFormFrom(stored), stored, false)).toEqual({})
     expect(buildProxyPatch({ ...proxyFormFrom(stored), upstreamKeyUrls: ' https://example.org/12\n\nhttps://example.org/13\nhttps://example.org/12 ' }, stored, false)).toEqual({ upstream_key_urls: ['https://example.org/12', 'https://example.org/13'] })
     expect(buildProxyPatch({ ...proxyFormFrom(stored), upstreamKeyUrls: '' }, stored, false)).toEqual({ upstream_key_urls: [] })
+  })
+
+  it('are split at line endings only, so a stored URL with a space does not block other edits', () => {
+    const spaced = repo({ format: 'deb', upstream_key_urls: ['https://example.org/my keys/a.gpg', 'https://example.org/b.gpg'] })
+    const form = { ...proxyFormFrom(spaced), cacheTtl: '120' }
+    expect(validateProxyForm(form)).toEqual({})
+    expect(buildProxyPatch(form, spaced, false)).toEqual({ cache_ttl_seconds: 120 })
+    expect(urlLines(' https://example.org/my keys/a.gpg \r\n \t\r\nhttps://example.org/b.gpg\r')).toEqual(spaced.upstream_key_urls)
   })
 
   it('may be empty or carry a query, but no credentials, fragment or other scheme', () => {
