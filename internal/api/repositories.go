@@ -93,6 +93,7 @@ type RepositoriesStore interface {
 	GetRepositoriesByIDs(ctx context.Context, ids []string) (map[string]*models.Repository, error)
 	GetRepositoryByID(ctx context.Context, id string) (*models.Repository, error)
 	GetRepositoryByName(ctx context.Context, name string) (*models.Repository, error)
+	GetRepositoryByNameUncached(ctx context.Context, name string) (*models.Repository, error)
 	ListComponentsByRepo(ctx context.Context, repoID string, formatFilter string, page int, limit int) ([]*models.Component, int, error)
 	ListGroupMemberNames(ctx context.Context, groupRepoIDs []string) (map[string][]string, error)
 	ListGroupMembers(ctx context.Context, groupRepoID string) ([]*models.RepositoryGroupMember, error)
@@ -1473,7 +1474,10 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	repo, err := h.db.GetRepositoryByName(ctx, name)
+	// Not from the auth cache: the settings the request leaves out are written
+	// back from this copy, and a cached one misses what another replica changed
+	// within its TTL.
+	repo, err := h.db.GetRepositoryByNameUncached(ctx, name)
 	if err != nil {
 		h.log.Errorw("update repository: db error getting repo", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "database error")

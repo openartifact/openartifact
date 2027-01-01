@@ -533,6 +533,10 @@ func (db *projectsMockDB) GetRepositoryByName(_ context.Context, name string) (*
 	return nil, nil
 }
 
+func (db *projectsMockDB) GetRepositoryByNameUncached(ctx context.Context, name string) (*models.Repository, error) {
+	return db.GetRepositoryByName(ctx, name)
+}
+
 func (db *projectsMockDB) MoveRepositoryToProject(_ context.Context, _, _ string, _ int) error {
 	return nil
 }

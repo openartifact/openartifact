@@ -23,11 +23,22 @@ type updateCapturingDB struct {
 	repoCreateMockDB
 
 	repo    *models.Repository
+	cached  *models.Repository // what GetRepositoryByName still serves, nil: repo
 	updated *models.Repository
 	change  database.RepositorySettingsChange
 }
 
-func (db *updateCapturingDB) GetRepositoryByName(context.Context, string) (*models.Repository, error) {
+func (db *updateCapturingDB) GetRepositoryByName(ctx context.Context, name string) (*models.Repository, error) {
+	if db.cached != nil {
+		cp := *db.cached
+
+		return &cp, nil
+	}
+
+	return db.GetRepositoryByNameUncached(ctx, name)
+}
+
+func (db *updateCapturingDB) GetRepositoryByNameUncached(context.Context, string) (*models.Repository, error) {
 	cp := *db.repo
 
 	return &cp, nil
@@ -133,6 +144,38 @@ func patchGroupRepo(t *testing.T, repo *models.Repository, body string) (*httpte
 	h.handleUpdate(rw, req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx)))
 
 	return rw, db.updated
+}
+
+// TestPatchKeepsSettingsChangedOnAnotherReplica: the settings a PATCH does not
+// name are written back as the database holds them, not as the auth cache of this
+// replica remembers them.
+func TestPatchKeepsSettingsChangedOnAnotherReplica(t *testing.T) {
+	stale := &models.Repository{ID: "r1", Name: "files", Format: "raw", RepoType: "hosted", Description: "old"}
+	stored := *stale
+	stored.TrashRetentionDays, stored.ImmutableReleases = new(30), true
+
+	db := &updateCapturingDB{repo: &stored, cached: stale}
+	db.targets = adminTargets()
+
+	log := newFixTestLogger(t)
+	h := NewRepositoriesHandler(db, log, auth.NewEvaluator(db, log, false))
+
+	req := adminRequest(&db.repoCreateMockDB, http.MethodPatch, "/api/v1/repository/files", `{"description":"new"}`)
+	rctx := chi.NewRouteContext()
+	rctx.URLParams.Add("name", "files")
+
+	rw := httptest.NewRecorder()
+	h.handleUpdate(rw, req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx)))
+
+	if rw.Code != http.StatusOK || db.updated == nil {
+		t.Fatalf("status %d, body %s", rw.Code, rw.Body.String())
+	}
+
+	if got := db.updated; got.Description != "new" || !got.ImmutableReleases ||
+		got.TrashRetentionDays == nil || *got.TrashRetentionDays != 30 {
+		t.Errorf("saved description %q, immutable releases %v, trash retention %v; want new, true, 30",
+			got.Description, got.ImmutableReleases, got.TrashRetentionDays)
+	}
 }
 
 func TestPatchMergeProxyVersions(t *testing.T) {

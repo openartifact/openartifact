@@ -77,6 +77,10 @@ func (d *prDB) GetRepositoryByName(_ context.Context, name string) (*models.Repo
 	return nil, nil
 }
 
+func (d *prDB) GetRepositoryByNameUncached(ctx context.Context, name string) (*models.Repository, error) {
+	return d.GetRepositoryByName(ctx, name)
+}
+
 func (d *prDB) liveIn(projectID string) int {
 	n := 0
 

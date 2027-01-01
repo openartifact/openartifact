@@ -43,6 +43,10 @@ func (d *repoPresignDB) GetRepositoryByName(context.Context, string) (*models.Re
 	return &cp, nil
 }
 
+func (d *repoPresignDB) GetRepositoryByNameUncached(ctx context.Context, name string) (*models.Repository, error) {
+	return d.GetRepositoryByName(ctx, name)
+}
+
 func (d *repoPresignDB) UpdateRepositorySettings(_ context.Context, r *models.Repository, _ database.RepositorySettingsChange) error {
 	d.repo = r
 	d.updated++
