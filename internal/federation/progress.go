@@ -80,7 +80,8 @@ func (s *Store) MarkFailure(ctx context.Context, id string, cause error, retryIn
 }
 
 // DuePeers lists the enabled peers whose next pull is due: not backing off
-// and, unless a resync is requested, last tried at least poll ago.
+// and, unless a resync is requested, last tried at least poll ago. The peers of
+// a repository in the trash are left out until it is restored.
 func (s *Store) DuePeers(ctx context.Context, poll time.Duration) ([]*Peer, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT `+peerColumns+` FROM federation_peers p
@@ -88,6 +89,7 @@ func (s *Store) DuePeers(ctx context.Context, poll time.Duration) ([]*Peer, erro
 		    AND (p.next_attempt_at IS NULL OR p.next_attempt_at <= now())
 		    AND (p.resync_requested OR p.last_attempt_at IS NULL
 		         OR p.last_attempt_at <= now() - make_interval(secs => $1::float8))
+		    AND EXISTS (SELECT 1 FROM repositories r WHERE r.id = p.repo_id AND r.deleted_at IS NULL)
 		  ORDER BY p.last_attempt_at NULLS FIRST`, poll.Seconds())
 	if err != nil {
 		return nil, fmt.Errorf("list due federation peers: %w", err)
