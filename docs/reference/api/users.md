@@ -206,13 +206,15 @@ Fields of the `200` response (`application/json`):
 
 List user's tokens
 
-List the active (not revoked) API tokens of a user (owner or admin)
+List the API tokens of a user (owner or admin). Revoked tokens are omitted. Expired tokens minted by an OIDC trust-policy exchange (named oidc:`<policy>`) are omitted; an expired token a person created stays listed. The list is paged.
 
 **Parameters**
 
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `id` | path | string (uuid) | yes | - |
+| `page` | query | integer | no | Minimum: 1. |
+| `per_page` | query | integer | no | Minimum: 1. Maximum: 100. |
 
 **Responses**
 
@@ -228,6 +230,9 @@ Fields of the `200` response (`application/json`):
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `data` | array of [Token](schemas.md#token) | no | - |
+| `page` | integer | no | - |
+| `per_page` | integer | no | - |
+| `total` | integer | no | - |
 
 ### `POST /api/v1/users/{id}/tokens`
 

@@ -114,9 +114,9 @@ describe('oidc trust policies api', () => {
 
 describe('apis a service account reuses', () => {
   it('lists, creates and revokes tokens of an account', async () => {
-    stub({ data: [{ id: 't1', name: 'x', kind: 'deploy' }] })
-    expect(await listUserTokens('sa1')).toHaveLength(1)
-    expect(call()).toMatchObject({ url: '/api/v1/users/sa1/tokens', method: 'GET' })
+    stub({ data: [{ id: 't1', name: 'x', kind: 'deploy' }], total: 1, page: 1, per_page: 25 })
+    expect((await listUserTokens('sa1')).tokens).toHaveLength(1)
+    expect(call()).toMatchObject({ url: '/api/v1/users/sa1/tokens?page=1&per_page=25', method: 'GET' })
     stub({ token: 'oa_secret' })
     const created = await createUserToken('sa1', { name: 'ci', kind: 'deploy' })
     expect(created.token).toBe('oa_secret')

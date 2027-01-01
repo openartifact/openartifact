@@ -102,10 +102,26 @@ export async function revokeToken(
 /** A token owned by a user or service account, as `/users/{id}/tokens` lists it. */
 export type OwnedToken = Token & { id: string; name: string }
 
-/** Active (not revoked) tokens of an account; the owner or an admin may list them. */
-export async function listUserTokens(userId: string): Promise<OwnedToken[]> {
-  const res = await request<{ data?: OwnedToken[] }>(`/api/v1/users/${enc(userId)}/tokens`)
-  return res?.data ?? []
+/** One page of an account's tokens; the owner or an admin may list them. */
+export interface OwnedTokenPage {
+  tokens: OwnedToken[]
+  total: number
+  page: number
+  perPage: number
+}
+
+/** Active tokens of an account; expired OIDC-exchange tokens are omitted. The owner or an admin may list them. */
+export async function listUserTokens(userId: string, page = 1, perPage = 25): Promise<OwnedTokenPage> {
+  const q = new URLSearchParams({ page: String(page), per_page: String(perPage) })
+  const res = await request<{ data?: OwnedToken[]; total?: number; page?: number; per_page?: number }>(
+    `/api/v1/users/${enc(userId)}/tokens?${q}`,
+  )
+  return {
+    tokens: res?.data ?? [],
+    total: res?.total ?? res?.data?.length ?? 0,
+    page: res?.page ?? page,
+    perPage: res?.per_page ?? perPage,
+  }
 }
 
 /** Admin: mints a token for another account (a service account), the clear text is in the response once. */

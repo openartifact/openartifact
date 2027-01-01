@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 6472ab70dfecc3ab869cc31c711244ffe9a3ebe6569700acfa75c9dc231a270c -->
+<!-- English source sha256: 05c53862087619990f9fdbe207e9774a182dc27d399d9baa1d7984baf584f8b1 -->
 
 # CI 集成
 
@@ -293,7 +293,7 @@ publish:
 {"id": "6f1c2f0e-3b52-4c1e-9a8e-0a7d5d3e2b11", "access_token": "oa_dep_...", "token_type": "Bearer", "expires_in": 900, "expires_at": "2026-11-01T12:15:00Z", "token_kind": "deploy"}
 ```
 
-把访问令牌用在任何放令牌的地方:`Authorization: Bearer`、`OA_TOKEN`,或作为原生客户端的密码。`id` 是令牌的 id,正如审计日志和令牌列表显示的那样;作业结束后[撤销它](#撤销访问)。
+把访问令牌用在任何放令牌的地方:`Authorization: Bearer`、`OA_TOKEN`,或作为原生客户端的密码。`id` 是令牌的 id,正如审计日志和令牌列表显示的那样;作业结束后[撤销它](#撤销访问)。令牌过期后,`GET /api/v1/users/{id}/tokens` 不再返回该令牌。
 
 ### Kubernetes 与 Tekton 服务账号
 

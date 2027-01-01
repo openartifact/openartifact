@@ -1259,6 +1259,71 @@ func TestAdminTokenListAndRevokeScoping(t *testing.T) {
 		}
 	})
 
+	t.Run("list hides expired OIDC exchange tokens and pages", func(t *testing.T) {
+		t.Parallel()
+
+		h := setup(t)
+		now := time.Now()
+		expired := now.Add(-time.Minute)
+		future := now.Add(time.Hour)
+
+		h.db.tokens["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1"] = &models.Token{
+			ID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1", UserID: idAliceUser, Name: "oidc:publish", Kind: "deploy",
+			CreatedAt: now, ExpiresAt: &expired,
+		}
+		h.db.tokens["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2"] = &models.Token{
+			ID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2", UserID: idAliceUser, Name: "oidc:publish", Kind: "deploy",
+			CreatedAt: now, ExpiresAt: &future,
+		}
+		h.db.tokens["aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3"] = &models.Token{
+			ID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3", UserID: idAliceUser, Name: "laptop", Kind: "access",
+			CreatedAt: now, ExpiresAt: &expired,
+		}
+
+		rw := h.do(authzCall{
+			method: http.MethodGet, path: "/api/v1/users/" + idAliceUser + "/tokens", principal: azUser(idAliceUser),
+		})
+		wantStatus(t, rw, http.StatusOK)
+
+		body := rw.Body.String()
+		if strings.Contains(body, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1") {
+			t.Errorf("expired OIDC exchange token still listed: %s", body)
+		}
+
+		if !strings.Contains(body, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa2") {
+			t.Errorf("live OIDC exchange token missing: %s", body)
+		}
+
+		if !strings.Contains(body, "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3") {
+			t.Errorf("expired person-created token missing: %s", body)
+		}
+
+		if !strings.Contains(body, `"total":3`) {
+			t.Errorf("total = %s, want 3 visible tokens", body)
+		}
+
+		rw = h.do(authzCall{
+			method:    http.MethodGet,
+			path:      "/api/v1/users/" + idAliceUser + "/tokens?page=2&per_page=2",
+			principal: azUser(idAliceUser),
+		})
+		wantStatus(t, rw, http.StatusOK)
+
+		var page struct {
+			Data    []map[string]any `json:"data"`
+			Page    int              `json:"page"`
+			PerPage int              `json:"per_page"`
+			Total   int              `json:"total"`
+		}
+		if err := json.Unmarshal(rw.Body.Bytes(), &page); err != nil {
+			t.Fatalf("decode page: %v", err)
+		}
+
+		if page.Page != 2 || page.PerPage != 2 || page.Total != 3 || len(page.Data) != 1 {
+			t.Errorf("page 2 = %+v, want page 2 per_page 2 total 3 with 1 token", page)
+		}
+	})
+
 	t.Run("list denied for other users and tokens", func(t *testing.T) {
 		t.Parallel()
 
