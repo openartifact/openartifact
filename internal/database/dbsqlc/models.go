@@ -578,6 +578,7 @@ type FederationPeer struct {
 	VexTrust    string     `db:"vex_trust" json:"vex_trust"`
 	VexSyncedAt *time.Time `db:"vex_synced_at" json:"vex_synced_at"`
 	VexError    string     `db:"vex_error" json:"vex_error"`
+	RepairPass  bool       `db:"repair_pass" json:"repair_pass"`
 }
 
 type FederationPeerToken struct {

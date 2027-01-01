@@ -163,8 +163,9 @@ type pullCtx struct {
 	codec  Codec
 	// conflicts counts the local changes the pull superseded.
 	conflicts int64
-	// repair is set on a full pass: units that compare equal also get their
-	// missing local blobs refetched (see repairBlobs).
+	// repair is set on a full pass and for the deferred units it may have left:
+	// units that compare equal also get their missing local blobs refetched (see
+	// repairBlobs).
 	repair bool
 	// pending holds the units whose local state is a local change about to
 	// be superseded (see markConflict).
@@ -380,6 +381,10 @@ func (e *Engine) applyFetched(ctx context.Context, pc *pullCtx, key string, dept
 	}
 
 	if e.superseded(ctx, pc, ur.Entry) {
+		if pc.repair && !ur.Entry.Tombstone {
+			return e.repairBlobs(ctx, pc, ur.Entry)
+		}
+
 		return outcomeSkipped, nil
 	}
 

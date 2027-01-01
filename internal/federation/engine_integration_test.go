@@ -1936,6 +1936,85 @@ func TestEngineFullPassTriggers(t *testing.T) {
 	}
 }
 
+// TestEngineInterruptedResyncStillRefetchesMissingBlobs: a resync that fails
+// midway goes on from its cursor in the next pull, and the units after it get
+// their missing bytes back like the ones before.
+func TestEngineInterruptedResyncStillRefetchesMissingBlobs(t *testing.T) {
+	a, b := newEngSite(t, "site-a", "raw"), newEngSite(t, "site-b", "raw")
+
+	a.put(t, "one", "first")
+	a.put(t, "two", "second")
+
+	peer := b.addPeer(t, a)
+	b.mustPull(t, peer)
+
+	for _, content := range []string{"first", "second"} {
+		if err := b.blobs.Delete(context.Background(), engSHA(content)); err != nil {
+			t.Fatalf("lose the bytes of %q: %v", content, err)
+		}
+	}
+
+	if err := b.store.RequestResync(context.Background(), b.repoID, peer.ID); err != nil {
+		t.Fatalf("request resync: %v", err)
+	}
+
+	a.setIntercept(engFailBlob("two"))
+
+	if err := b.pull(t, peer); err == nil {
+		t.Fatal("the pull succeeded, want it stopped at the blob of unit two")
+	}
+
+	b.mustRead(t, "one", "first")
+
+	a.setIntercept(nil)
+	a.resetRequests()
+	b.mustPull(t, peer)
+
+	b.mustRead(t, "two", "second")
+	engEqual(t, "from-zero log requests of the second pull", a.count(engLogPath, engFromZero), 0)
+
+	// The pass is over: later pulls are ordinary ones.
+	engEqual(t, "repair pass", b.peer(t, peer).RepairPass, false)
+}
+
+// TestEngineDeferredRepairRefetchesTheBlob: a resync sets a unit aside whose
+// bytes the peer lacks too; once the peer has them, the retry stores them here.
+func TestEngineDeferredRepairRefetchesTheBlob(t *testing.T) {
+	ctx := context.Background()
+	a, b := newEngSite(t, "site-a", "raw"), newEngSite(t, "site-b", "raw")
+
+	a.put(t, "one", "first")
+
+	peer := b.addPeer(t, a)
+	b.mustPull(t, peer)
+
+	for _, s := range []*engSite{a, b} {
+		if err := s.blobs.Delete(ctx, engSHA("first")); err != nil {
+			t.Fatalf("%s: lose the bytes: %v", s.name, err)
+		}
+	}
+
+	if err := b.store.RequestResync(ctx, b.repoID, peer.ID); err != nil {
+		t.Fatalf("request resync: %v", err)
+	}
+
+	b.mustPull(t, peer)
+
+	if d := b.deferred(t, peer); len(d) != 1 || d[0].Reason != "blob_missing" {
+		t.Fatalf("deferred = %+v, want unit one as blob_missing", d)
+	}
+
+	if _, err := a.blobs.Put(ctx, strings.NewReader("first"), map[string]string{"sha256": engSHA("first")}); err != nil {
+		t.Fatalf("store the bytes at the peer again: %v", err)
+	}
+
+	b.makeDue(t, peer)
+	b.mustPull(t, peer)
+
+	b.mustRead(t, "one", "first")
+	engEqual(t, "deferred after the retry", len(b.deferred(t, peer)), 0)
+}
+
 func TestEnginePeerLogIdentityChangeDuringAPullFails(t *testing.T) {
 	a, b := newEngSite(t, "site-a", "raw"), newEngSite(t, "site-b", "raw")
 	a.put(t, "one", "first")

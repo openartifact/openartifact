@@ -21,8 +21,10 @@ type Progress struct {
 	// Applied and Conflicts are added to the peer's totals.
 	Applied   int64
 	Conflicts int64
-	// ClearResync drops the resync request, once the full pass completed.
+	// ClearResync drops the resync request, once the full pass started.
 	ClearResync bool
+	// RepairPass says that the full pass has not reached the end of the log.
+	RepairPass bool
 }
 
 // MarkAttempt records that a pull of the peer started.
@@ -40,9 +42,9 @@ func (s *Store) SaveProgress(ctx context.Context, id string, p Progress) error {
 		`UPDATE federation_peers
 		    SET cursor_seq = $2, remote_head_seq = $3, remote_log_id = $4::uuid, oldest_pending_at = $5,
 		        applied_total = applied_total + $6, conflicts_total = conflicts_total + $7,
-		        resync_requested = resync_requested AND NOT $8
+		        resync_requested = resync_requested AND NOT $8, repair_pass = $9
 		  WHERE id = $1::uuid`,
-		id, p.Cursor, p.RemoteHead, p.RemoteLogID.String(), p.OldestPending, p.Applied, p.Conflicts, p.ClearResync)
+		id, p.Cursor, p.RemoteHead, p.RemoteLogID.String(), p.OldestPending, p.Applied, p.Conflicts, p.ClearResync, p.RepairPass)
 	if err != nil {
 		return fmt.Errorf("save federation progress: %w", err)
 	}
