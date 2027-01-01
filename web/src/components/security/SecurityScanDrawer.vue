@@ -40,9 +40,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <label for="scan-pkg" class="mb-1.5 block text-xs font-medium text-muted">{{ t('security.common.package') }}</label>
         <select id="scan-pkg" v-model="artifactId" :disabled="!selectedRepo" :class="SELECT" data-testid="scan-package" @change="onPackageChange">
           <option value="" disabled>{{ t('security.common.selectPackage') }}</option>
-          <option v-for="pkg in packages" :key="pkg.id" :value="pkg.id">{{ pkg.name }}@{{ pkg.version }}</option>
+          <option v-for="pkg in scannablePackages" :key="pkg.id" :value="pkg.id">{{ pkg.name }}@{{ pkg.version }}</option>
         </select>
-        <p v-if="selectedRepo && !packages.length" class="mt-1 text-xs text-muted">{{ t('security.common.noPackages') }}</p>
+        <p v-if="selectedRepo && !scannablePackages.length" class="mt-1 text-xs text-muted">{{ t('security.common.noPackages') }}</p>
       </div>
 
       <template v-if="kind === 'vuln'">
@@ -82,9 +82,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </fieldset>
         <div>
           <label for="scan-eco" class="mb-1.5 block text-xs font-medium text-muted">{{ t('security.vuln.col.ecosystem') }}</label>
-          <select id="scan-eco" v-model="ecosystem" :class="SELECT">
+          <select id="scan-eco" v-model="ecosystem" :class="SELECT" data-testid="scan-ecosystem">
             <option value="" disabled>{{ t('security.vuln.selectEcosystem') }}</option>
-            <option v-for="e in VULN_ECOSYSTEMS" :key="e" :value="e">{{ formatLabel(e) }}</option>
+            <option v-for="e in ecosystems" :key="e" :value="e">{{ formatLabel(e) }}</option>
           </select>
           <p class="mt-1 text-xs text-muted">{{ t('security.vuln.ecosystemHint') }}</p>
         </div>
@@ -154,7 +154,9 @@ import {
   type VulnScanner,
   type VulnScannerStatus,
 } from '../../api/security'
+import type { PackageItem } from '../../api/repositories'
 import { useRepoPackages } from '../../composables/useRepoPackages'
+import { manifestDigest } from '../../lib/attestations'
 import { formatLabel } from '../../lib/formats'
 import { normalizeScannerSelection } from '../../lib/scanStatus'
 import { VULN_SCANNER_OPTIONS, safeDocsUrl, vulnScannerLabel } from '../../lib/vulnScanners'
@@ -163,6 +165,8 @@ import { t, tDynamic } from '../../i18n'
 
 const SELECT =
   'h-9 w-full rounded-lg border border-border-strong bg-surface-hover/40 px-3 text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 max-md:h-11'
+
+const DOCKER = 'docker'
 
 const props = defineProps<{
   open: boolean
@@ -190,6 +194,18 @@ const violations = ref<LicensePolicyViolation[]>([])
 const running = ref(false)
 
 const kinds = computed<FindingType[]>(() => (props.aiEnabled === false ? ['vuln', 'license', 'secret'] : ['vuln', 'license', 'secret', 'ai']))
+
+/** A docker repository holds images only; the packages of an image's SBOM are scanned, not one ecosystem. */
+const isDockerRepo = computed(() => repos.value.find((r) => r.name === selectedRepo.value)?.format === DOCKER)
+const ecosystems = computed<readonly string[]>(() => (isDockerRepo.value ? [DOCKER] : VULN_ECOSYSTEMS))
+
+/** What a vulnerability scan of the package is stored under: the manifest digest of an image, else the file id. */
+function vulnArtifactId(pkg: PackageItem): string | null {
+  if (pkg.format !== DOCKER) return pkg.id
+  // A docker proxy lists the cached layers too; they are not images.
+  return pkg.name.includes('/blobs/') ? null : manifestDigest(pkg)
+}
+const scannablePackages = computed(() => (kind.value === 'vuln' ? packages.value.filter((p) => vulnArtifactId(p) !== null) : packages.value))
 
 const canRun = computed(() => {
   if (running.value || !selectedRepo.value || !artifactId.value) return false
@@ -243,7 +259,7 @@ watch(selectedRepo, (next) => {
 
 function onPackageChange(): void {
   const fmt = findPackage(artifactId.value)?.format?.toLowerCase() ?? ''
-  ecosystem.value = (VULN_ECOSYSTEMS as readonly string[]).includes(fmt) ? fmt : ''
+  ecosystem.value = ecosystems.value.includes(fmt) ? fmt : ''
 }
 
 async function run(): Promise<void> {
@@ -255,7 +271,7 @@ async function run(): Promise<void> {
     switch (kind.value) {
       case 'vuln':
         await startVulnScan(repo, {
-          artifact_id: pkg.id,
+          artifact_id: vulnArtifactId(pkg) ?? pkg.id,
           package_name: pkg.name,
           package_version: pkg.version,
           ecosystem: ecosystem.value,
