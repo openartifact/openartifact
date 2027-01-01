@@ -311,7 +311,8 @@ func (b *availabilityBatch) loadGates(ctx context.Context) error {
 
 // loadHosted reads, in one query each, which names the hosted members hold (only
 // a group that does not merge proxy versions needs it) and which of the queried
-// versions they store, with their holds.
+// versions they store, with their holds. Both ask for the name as a hosted
+// repository stores it (HostedNameKey), which is the same for every member.
 func (b *availabilityBatch) loadHosted(ctx context.Context) error {
 	b.owned, b.stored = map[int]bool{}, map[storedKey]models.VersionHolds{}
 
@@ -324,12 +325,15 @@ func (b *availabilityBatch) loadHosted(ctx context.Context) error {
 		ids[i] = m.ID
 	}
 
-	if b.isGroup() && !b.repo.MergeProxyVersions {
-		names := make([]string, len(b.queries))
-		for i, q := range b.queries {
-			names[i] = q.Name
-		}
+	names := make([]string, len(b.queries))
+	versions := make([]models.NameVersion, len(b.queries))
 
+	for i, q := range b.queries {
+		names[i] = HostedNameKey(b.repo.Format, q.Name)
+		versions[i] = models.NameVersion{Name: names[i], Version: q.Version}
+	}
+
+	if b.isGroup() && !b.repo.MergeProxyVersions {
 		held, err := b.db.HostedNamesHeld(ctx, ids, names)
 		if err != nil {
 			return fmt.Errorf("hosted names held: %w", err)
@@ -340,7 +344,7 @@ func (b *availabilityBatch) loadHosted(ctx context.Context) error {
 		}
 	}
 
-	stored, err := b.db.HostedVersionsStored(ctx, ids, b.queries)
+	stored, err := b.db.HostedVersionsStored(ctx, ids, versions)
 	if err != nil {
 		return fmt.Errorf("hosted versions stored: %w", err)
 	}

@@ -8,12 +8,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/openartifact/openartifact/internal/api/responses"
 	"github.com/openartifact/openartifact/internal/curation"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/proxy"
+	"github.com/openartifact/openartifact/internal/pypisimple"
 	"github.com/openartifact/openartifact/internal/repotype"
 )
 
@@ -257,7 +259,7 @@ func listedSpelling(ctx context.Context, published PublishTimeSource, repo *mode
 func explainHosted(
 	ctx context.Context, db AvailabilityStore, repo *models.Repository, pkg, version string, resp *responses.AvailabilityResponse,
 ) error {
-	holds, err := db.PackageVersionHolds(ctx, repo.ID, pkg, version)
+	holds, err := db.PackageVersionHolds(ctx, repo.ID, HostedNameKey(repo.Format, pkg), version)
 	if err != nil {
 		return fmt.Errorf("package version holds: %w", err)
 	}
@@ -265,4 +267,19 @@ func explainHosted(
 	resp.Reasons = append(resp.Reasons, holdsReasons(holds)...)
 
 	return nil
+}
+
+// HostedNameKey is the identity key (packages.name_key) a hosted repository of
+// format stores the package name under, for the formats whose clients may spell
+// a name in several ways: the PEP 503 form for pypi, lower case for cargo, nuget
+// and swift. Every other format keeps names as published.
+func HostedNameKey(format, name string) string {
+	switch format {
+	case "pypi":
+		return pypisimple.NormalizeName(name)
+	case "cargo", "nuget", "swift":
+		return strings.ToLower(name)
+	default:
+		return name
+	}
 }

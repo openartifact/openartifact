@@ -188,6 +188,13 @@ func TestCheckAvailabilityHostedHoldsAndNotFound(t *testing.T) {
 	if got := sources("left-pad", "1.0.0"); !reflect.DeepEqual(got, []string{"quarantine"}) {
 		t.Errorf("sources = %v", got)
 	}
+
+	// pypi reads "left_pad" as the package stored as "left-pad".
+	st.db.repos[1].Format = "pypi"
+
+	if got := sources("Left_Pad", "1.0.0"); !reflect.DeepEqual(got, []string{"quarantine"}) {
+		t.Errorf("another spelling of the name: sources = %v", got)
+	}
 }
 
 func TestCheckAvailabilityValidationAndGroups(t *testing.T) {
