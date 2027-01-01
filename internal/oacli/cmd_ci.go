@@ -157,7 +157,8 @@ type ciPackage struct {
 func (a *ciAPI) packages(ctx context.Context, repo, q string, fn func(ciPackage) bool) error {
 	for page, seen := 1, 0; ; page++ {
 		var out struct {
-			Total    int         `json:"total"`
+			listPage
+
 			Packages []ciPackage `json:"packages"`
 		}
 
@@ -186,7 +187,7 @@ func (a *ciAPI) packages(ctx context.Context, repo, q string, fn func(ciPackage)
 		}
 
 		seen += len(out.Packages)
-		if len(out.Packages) == 0 || seen >= out.Total {
+		if out.last(len(out.Packages), seen) {
 			return nil
 		}
 	}

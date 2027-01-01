@@ -294,7 +294,8 @@ func (ix *targetIndex) lookup(a sourceAsset) (indexEntry, bool) {
 func (t *importTarget) eachListed(ctx context.Context, name string, f importFormat, q string, fn func(listedPackage) bool) error {
 	for page, seen := 1, 0; ; page++ {
 		var resp struct {
-			Total    int `json:"total"`
+			listPage
+
 			Packages []struct {
 				ID       string `json:"id"`
 				SHA256   string `json:"sha256"`
@@ -321,7 +322,7 @@ func (t *importTarget) eachListed(ctx context.Context, name string, f importForm
 		}
 
 		seen += len(resp.Packages)
-		if len(resp.Packages) == 0 || seen >= resp.Total {
+		if resp.last(len(resp.Packages), seen) {
 			return nil
 		}
 	}
