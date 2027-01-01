@@ -14,7 +14,7 @@ export const USERS: User[] = [
   { username: 'fatima.khan', full_name: 'Fatima Khan', email: 'fatima.khan@acme.example', last_login_at: ago(8), created_at: ago(24 * 120) },
   { username: 'kenji.sato', full_name: 'Kenji Sato', email: 'kenji.sato@acme.example', last_login_at: null, created_at: ago(30), must_change_password: true },
   { username: 'olivia.brown', full_name: 'Olivia Brown', email: 'olivia.brown@acme.example', last_login_at: ago(24 * 95), created_at: ago(24 * 330), disabled: true },
-].map((u, i) => ({ id: uid('user', i + 1), disabled: false, must_change_password: false, updated_at: ago(24), ...u }))
+].map((u, i) => ({ id: uid('user', i + 1), disabled: false, must_change_password: false, has_local_password: true, updated_at: ago(24), ...u }))
 
 export interface DemoGroup extends Group {
   members: string[]

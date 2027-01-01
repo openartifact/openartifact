@@ -38,7 +38,7 @@ function listUsers({ state, query }: DemoRequest): Ok<GetApiV1UsersResponses> {
 }
 
 function createUser({ state, body }: DemoRequest): PostApiV1UsersResponses[201] | Response {
-  const input = (body ?? {}) as User
+  const input = (body ?? {}) as User & { password?: string }
   if (!input.username) return failure(400, 'username is required', 'validation_failed')
   if (state.users.some((u) => u.username === input.username)) return failure(409, 'user already exists', 'conflict')
   const now = new Date().toISOString()
@@ -49,6 +49,7 @@ function createUser({ state, body }: DemoRequest): PostApiV1UsersResponses[201] 
     full_name: input.full_name ?? null,
     disabled: false,
     must_change_password: true,
+    has_local_password: typeof input.password === 'string' && input.password.length > 0,
     last_login_at: null,
     created_at: now,
     updated_at: now,
@@ -65,7 +66,8 @@ function withUser(handler: (req: DemoRequest, user: User) => unknown): (req: Dem
 }
 
 function updateUser(req: DemoRequest, user: User): Ok<PatchApiV1UsersByIdResponses> {
-  const { disabled, must_change_password, email, full_name } = (req.body ?? {}) as User
+  const { disabled, must_change_password, email, full_name, password } = (req.body ?? {}) as User & { password?: string }
+  if (typeof password === 'string' && password.length > 0) user.has_local_password = true
   Object.assign(
     user,
     Object.fromEntries(Object.entries({ disabled, must_change_password, email, full_name }).filter(([, v]) => v !== undefined)),

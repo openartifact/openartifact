@@ -6,6 +6,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -166,6 +167,58 @@ func TestAdminUsersSSOLogin(t *testing.T) {
 
 			if rw.Code != tc.code || !strings.Contains(rw.Body.String(), tc.body) {
 				t.Errorf("GET = %d %s, want %d with %s", rw.Code, rw.Body.String(), tc.code, tc.body)
+			}
+		})
+	}
+}
+
+func TestAdminUserLocalPasswordCapability(t *testing.T) {
+	const id = "6f1c2f0e-3b52-4c1e-9a8e-0a7d5d3e2b11"
+	const fixtureHash = "never-serialize-fixture-hash"
+
+	for _, tc := range []struct {
+		name string
+		hash *string
+	}{
+		{"local password", new(fixtureHash)},
+		{"passwordless", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := &userPatchMockDB{user: models.User{
+				ID: id, Username: "test-user", PasswordHash: tc.hash, MustChangePassword: true,
+			}}
+			log := newFixTestLogger(t)
+			r := chi.NewRouter()
+			NewAdminUsersHandler(db, log, auth.NewEvaluator(db, log, false)).Register(r)
+
+			for _, method := range []string{http.MethodGet, http.MethodPatch} {
+				req := httptest.NewRequestWithContext(t.Context(), method, "/api/v1/users/"+id,
+					strings.NewReader(`{"full_name":"Changed"}`))
+				req.Header.Set("Content-Type", "application/json")
+				req = req.WithContext(middleware.WithPrincipal(req.Context(), &auth.Principal{Username: "admin", IsLegacy: true}))
+				rw := httptest.NewRecorder()
+				r.ServeHTTP(rw, req)
+
+				if rw.Code != http.StatusOK {
+					t.Fatalf("%s = %d: %s", method, rw.Code, rw.Body.String())
+				}
+
+				var resp map[string]any
+				if err := json.Unmarshal(rw.Body.Bytes(), &resp); err != nil {
+					t.Fatal(err)
+				}
+
+				if resp["has_local_password"] != (tc.hash != nil) || resp["must_change_password"] != true {
+					t.Fatalf("incorrect local password capability or stored policy: %v", resp)
+				}
+
+				if _, found := resp["password_hash"]; found || strings.Contains(rw.Body.String(), fixtureHash) {
+					t.Fatal("response exposed hash")
+				}
+			}
+
+			if db.updated == nil || !db.updated.MustChangePassword {
+				t.Fatal("ordinary edit lost stored password-change policy")
 			}
 		})
 	}

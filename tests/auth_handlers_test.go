@@ -249,6 +249,10 @@ func TestHandlerMe_WithSession(t *testing.T) {
 		t.Errorf("expected username=%q, got %v", user.Username, resp["username"])
 	}
 
+	if resp["has_local_password"] != true {
+		t.Error("local user must report local password capability")
+	}
+
 	if _, ok := resp["password_hash"]; ok {
 		t.Error("response must not include password_hash")
 	}

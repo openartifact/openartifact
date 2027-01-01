@@ -87,7 +87,7 @@ func resolveMCPPrincipal(
 				ctx,
 				db,
 				log,
-				principalUser{id: user.ID, username: user.Username, mustChangePassword: user.MustChangePassword},
+				principalUser{id: user.ID, username: user.Username, mustChangePassword: user.PasswordChangeRequired()},
 			)
 			p.Credential = auth.CredentialBearerToken
 

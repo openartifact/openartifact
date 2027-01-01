@@ -78,7 +78,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <label for="user-password" class="mb-1.5 block text-sm font-medium text-foreground">{{ t('auth.password') }}</label>
           <input id="user-password" v-model="form.password" type="password" autocomplete="new-password" :placeholder="t('auth.passwordMin')" :class="inputClass" />
         </div>
-        <label class="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground">
+        <label v-if="!editingUser || canForcePasswordChange(editingUser)" class="flex min-h-11 cursor-pointer items-center gap-2 text-sm text-foreground">
           <input v-model="form.must_change_password" type="checkbox" class="rounded" />
           <span>{{ t('adm.users.field.forceChange') }}</span>
         </label>
@@ -140,13 +140,17 @@ const permissions = shallowRef<PermissionOverview | null>(null)
 const resetting = ref(new Set<string>())
 const inputClass = 'w-full rounded-lg border border-border-strong bg-surface px-3 py-2 text-foreground placeholder:text-muted focus:ring-2 focus:ring-primary/50 max-md:min-h-11'
 
+function canForcePasswordChange(user: UserItem): boolean {
+  return user.has_local_password === true
+}
+
 function rowActions(row: UserItem): RowAction[] {
   return [
     { key: 'edit', label: t('common.edit'), icon: PencilSquareIcon, disabled: resetting.value.has(row.id) },
     row.disabled
       ? { key: 'toggle', label: t('admin.users.enable'), icon: CheckIcon }
       : { key: 'toggle', label: t('admin.users.disable'), icon: NoSymbolIcon },
-    { key: 'reset', label: t('admin.users.forceReset'), icon: KeyIcon, disabled: resetting.value.has(row.id) },
+    { key: 'reset', label: t('admin.users.forceReset'), icon: KeyIcon, hidden: !canForcePasswordChange(row), disabled: resetting.value.has(row.id) },
     { key: 'delete', label: t('adm.users.deleteTitle'), icon: TrashIcon, tone: 'danger' },
   ]
 }
@@ -155,7 +159,7 @@ function onAction(key: string, row: UserItem): void {
   if ((key === 'edit' || key === 'reset') && resetting.value.has(row.id)) return
   if (key === 'edit') openEdit(row)
   else if (key === 'toggle') toggleDisable(row)
-  else if (key === 'reset') forceReset(row)
+  else if (key === 'reset' && canForcePasswordChange(row)) forceReset(row)
   else if (key === 'delete') deleteTarget.value = row
 }
 
@@ -244,8 +248,8 @@ async function submitForm(): Promise<void> {
         // An empty string clears the field on the server; leaving it out keeps it.
         full_name: f.full_name,
         email: f.email,
-        // A name/email edit must not overwrite a password-change state changed elsewhere.
-        ...(f.must_change_password !== originalMustChange.value ? { must_change_password: f.must_change_password } : {}),
+        // Only an explicit change for a local-password account updates the policy.
+        ...(canForcePasswordChange(editingUser.value) && f.must_change_password !== originalMustChange.value ? { must_change_password: f.must_change_password } : {}),
       })
       toasts.success(t('adm.users.updated'))
     } else {
@@ -283,7 +287,7 @@ async function toggleDisable(user: UserItem): Promise<void> {
 }
 
 async function forceReset(user: UserItem): Promise<void> {
-  if (resetting.value.has(user.id)) return
+  if (!canForcePasswordChange(user) || resetting.value.has(user.id)) return
   resetting.value.add(user.id)
   try {
     await forceUserPasswordReset(user.id)
