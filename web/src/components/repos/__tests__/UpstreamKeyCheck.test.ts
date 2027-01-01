@@ -66,6 +66,25 @@ describe('UpstreamKeyCheck', () => {
     expect(w.findAll('[data-testid="key-suite"]')[1]!.text()).toContain('CD34')
   })
 
+  it('labels each release with its own status, also when no signer is known', async () => {
+    const { w } = await check({
+      status: 'revoked',
+      files: [file(URL_12), file(URL_13, 'revoked')],
+      suites: [
+        { suite: 'bookworm', status: 'valid', signed_by: ['AB12'] },
+        { suite: 'bullseye', status: 'expired' },
+        { suite: 'trixie', status: 'mismatch' },
+        { suite: 'buster', status: 'revoked' },
+      ],
+    })
+    const labels = w.findAll('[data-testid="key-suite-status"]')
+    expect(labels.map((l) => l.text())).toEqual(['valid', 'expired', 'no matching key', 'key revoked'])
+    expect(labels.map((l) => l.attributes('data-severity'))).toEqual(['ok', 'warning', 'warning', 'error'])
+    // The row itself takes no colour from the overall result.
+    expect(w.findAll('[data-testid="key-suite"]').map((li) => li.classes('text-muted'))).toEqual([true, true, true, true])
+    expect(w.findAll('[data-testid="key-suite"]')[0]!.text()).toContain('signed by AB12')
+  })
+
   it('still lists the URLs when the check itself failed', async () => {
     const { w } = await check({ error: { code: 'internal_error', message: 'x' } }, 500)
     expect(w.text()).toContain('could not be checked')

@@ -29,8 +29,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <template v-else>
         <p :role="severity === 'ok' ? 'status' : 'alert'" :class="TONE[severity]" :data-severity="severity">{{ statusText(check.status) }}</p>
         <ul v-if="check.suites.length > 0" class="space-y-1">
-          <li v-for="suite in check.suites" :key="suite.suite" :class="suite.status === 'valid' ? 'text-muted' : TONE[severity]" data-testid="key-suite">
-            <span class="font-mono">{{ suite.suite }}</span>
+          <li v-for="suite in check.suites" :key="suite.suite" class="text-muted" data-testid="key-suite">
+            <span class="font-mono">{{ suite.suite }}</span> ·
+            <span :class="TONE[severityOf(suite.status)]" :data-severity="severityOf(suite.status)" data-testid="key-suite-status">{{ suiteStatusText(suite.status) }}</span>
             <template v-if="suite.signed_by?.length"> · {{ tp('repoDetail.proxy.key.signedBy', { keys: suite.signed_by.join(', ') }) }}</template>
             <template v-else-if="suite.missing_keys?.length"> · {{ tp('repoDetail.proxy.key.missing', { keys: suite.missing_keys.join(', ') }) }}</template>
           </li>
@@ -55,13 +56,14 @@ const state = ref<'loading' | 'ready' | 'failed'>('loading')
 const TONE = { ok: 'text-muted', warning: 'font-medium text-warning', error: 'font-medium text-danger' } as const
 
 // A revoked key may be in someone else's hands: an error, where the rest only keeps apt from working.
-const severity = computed<keyof typeof TONE>(() => {
-  const status = check.value?.status ?? 'unset'
+function severityOf(status: string): keyof typeof TONE {
   if (status === 'revoked') return 'error'
   return ['valid', 'unchecked', 'unset'].includes(status) ? 'ok' : 'warning'
-})
+}
+const severity = computed(() => severityOf(check.value?.status ?? 'unset'))
 const fileOf = (url: string) => (state.value === 'ready' ? check.value?.files.find((file) => file.url === url) : undefined)
 const statusText = (status: string) => t(`repoDetail.proxy.key.status.${status}` as 'repoDetail.proxy.key.status.valid')
+const suiteStatusText = (status: string) => t(`repoDetail.proxy.key.suite.${status}` as 'repoDetail.proxy.key.suite.valid')
 
 watch(
   () => [props.repo, ...props.urls],
