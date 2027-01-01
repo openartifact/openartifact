@@ -230,7 +230,7 @@ func TestCheckUpstreamKeysOfSeveralReleases(t *testing.T) {
 		debGet(f, "dists/"+suite+"/InRelease")
 	}
 
-	check := func(files ...string) UpstreamKeyCheck {
+	check := func(t *testing.T, files ...string) UpstreamKeyCheck {
 		t.Helper()
 
 		f.repo.UpstreamKeyURLs = nil
@@ -247,22 +247,25 @@ func TestCheckUpstreamKeysOfSeveralReleases(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
+		name  string
 		files []string
 		want  KeyStatus
 	}{
-		{[]string{"a", "b"}, KeyValid},
-		{[]string{"a"}, KeyMismatch},
-		{[]string{"old", "a", "b"}, KeyValid},
-		{[]string{"a", "b", "page"}, KeyNotAKey},
-		{[]string{"a", "b", "none"}, KeyNotFound},
-		{[]string{"page", "a", "b", "revoked"}, KeyRevoked},
+		{"a key for each release", []string{"a", "b"}, KeyValid},
+		{"one release without its key", []string{"a"}, KeyMismatch},
+		{"an expired key beside the ones in use", []string{"old", "a", "b"}, KeyValid},
+		{"one file is a web page", []string{"a", "b", "page"}, KeyNotAKey},
+		{"one file is missing", []string{"a", "b", "none"}, KeyNotFound},
+		{"revoked outranks a web page", []string{"page", "a", "b", "revoked"}, KeyRevoked},
 	} {
-		if got := check(tc.files...); got.Status != tc.want {
-			t.Errorf("%v: %s, want %s", tc.files, got.Status, tc.want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			if got := check(t, tc.files...); got.Status != tc.want {
+				t.Errorf("%v: %s, want %s", tc.files, got.Status, tc.want)
+			}
+		})
 	}
 
-	got := check("a").Suites
+	got := check(t, "a").Suites
 	if len(got) != 2 || got[0].Status != KeyValid || got[1].Status != KeyMismatch {
 		t.Fatalf("suites = %+v", got)
 	}
