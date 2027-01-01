@@ -197,7 +197,8 @@ func (h *HTTPHandler) servePackageSig(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 
-	if base.Revalidate(w, r, repo.Public, `"`+pkg.SHA256[:32]+`-`+pkg.SignatureSource+`-`+pkg.SignatureKey+`"`, databaseMaxAge) {
+	// An uploaded signature can be replaced while the package stays the same.
+	if base.Revalidate(w, r, repo.Public, base.ContentETag(sig), databaseMaxAge) {
 		return
 	}
 
