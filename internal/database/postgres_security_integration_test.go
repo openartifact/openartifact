@@ -772,6 +772,73 @@ func TestRepoSecuritySummary(t *testing.T) {
 	}
 }
 
+// A scan started from a package page is stored under the row id of the file, the
+// cache entry or the tag: the summary of the package version counts it.
+func TestRepoSecuritySummary_PackageRowIDs(t *testing.T) {
+	f := newSecurityFixture(t)
+	ctx := context.Background()
+
+	blob := mustScan[string](t, f.db,
+		`INSERT INTO blobs (sha256, size_bytes, blob_key) VALUES (repeat('b', 64), 3, repeat('b', 64)) RETURNING id`)
+	pkgID := mustScan[string](t, f.db, `INSERT INTO packages (repository_id, format, name, name_key)
+		VALUES ($1, 'pypi', 'data-pipeline', 'data-pipeline') RETURNING id`, f.repoB)
+
+	version := func(version string) string {
+		id := mustScan[string](t, f.db, `INSERT INTO package_versions (package_id, repository_id, version, version_key)
+			VALUES ($1, $2, $3, $3) RETURNING id`, pkgID, f.repoB, version)
+
+		return mustScan[string](t, f.db, `INSERT INTO package_files (version_id, repository_id, path, filename, blob_id)
+			VALUES ($1, $2, $3, $3, $4) RETURNING id`, id, f.repoB, "data_pipeline-"+version+".tar.gz", blob)
+	}
+
+	scanned, other := version("2.3.1"), version("2.3.2")
+	cached := mustScan[string](t, f.db, `INSERT INTO proxy_cache_entries (repository_id, cache_key, status_code, blob_key, expires_at)
+		VALUES ($1, 'dir/file.txt', 200, repeat('b', 64), now()) RETURNING id`, f.repoB)
+	tag := mustScan[string](t, f.db, `INSERT INTO docker_tags (repository_id, image, name, manifest_digest)
+		VALUES ($1, 'app', '1.0', 'sha256:' || repeat('c', 64)) RETURNING id`, f.repoB)
+
+	for _, id := range []string{scanned, cached, tag} {
+		mustExec(t, f.db, `INSERT INTO license_results (scan_job_id, licenses, quarantined) VALUES ($1, '{AGPL-3.0-only}', true)`,
+			seedScanJob(t, f.db, f.repoB, id, "license", "license", "completed", f.now))
+		mustExec(t, f.db, `INSERT INTO secret_results (scan_job_id, findings, finding_count)
+			VALUES ($1, '[{"type":"aws-key","severity":"high"}]', 1)`,
+			seedScanJob(t, f.db, f.repoB, id, "secret", "secrets", "completed", f.now))
+	}
+
+	image := mustScan[string](t, f.db, `SELECT name || '/app' FROM repositories WHERE id = $1`, f.repoB)
+
+	for _, tc := range []struct {
+		name, version string
+		want          int
+	}{
+		{"data-pipeline", "2.3.1", 1},
+		{"data-pipeline", "", 1},
+		{"data-pipeline", "2.3.2", 0},
+		{"dir/file.txt", "", 1},
+		{"dir/file.txt", "1.0", 0},
+		{image, "1.0", 1},
+		{image, "2.0", 0},
+	} {
+		s, err := f.pg.RepoSecuritySummary(ctx, f.repoB, tc.name, tc.version, nil)
+		if err != nil {
+			t.Fatalf("summary of %s@%s: %v", tc.name, tc.version, err)
+		}
+
+		if s.LicenseViolations != tc.want || s.SecretCount != tc.want || s.Quarantined != tc.want || (s.ScannedAt != nil) != (tc.want > 0) {
+			t.Errorf("summary of %s@%s = %+v, want %d of each", tc.name, tc.version, s, tc.want)
+		}
+	}
+
+	// A file in the trash counts nothing.
+	mustExec(t, f.db, `UPDATE package_files SET deleted_at = now() WHERE id = $1`, scanned)
+	mustExec(t, f.db, `INSERT INTO secret_results (scan_job_id, findings, finding_count) VALUES ($1, '[]', 0)`,
+		seedScanJob(t, f.db, f.repoB, other, "secret", "secrets", "completed", f.now))
+
+	if s, err := f.pg.RepoSecuritySummary(ctx, f.repoB, "data-pipeline", "", nil); err != nil || s.SecretCount != 0 || s.ScannedAt == nil {
+		t.Errorf("summary with a trashed file = %+v, %v", s, err)
+	}
+}
+
 // A docker image is scanned from its SBOM under its manifest digest, not under
 // a package and version: the summary of a version counts the digests it is given.
 func TestRepoSecuritySummary_ImageDigests(t *testing.T) {
