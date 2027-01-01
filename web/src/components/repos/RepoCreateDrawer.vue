@@ -64,7 +64,8 @@ import type { Project } from '../../api/projects'
 import { INPUT_CLASS } from '../../lib/formClasses'
 import { policyAllowsPublic, policyAllowsType, policyFormats, policyPrefix } from '../../lib/projectPolicy'
 import { buildCreateBody, emptyRepoForm, formValid, nameError, quotaBytesOf } from '../../lib/repoForm'
-import { allowedFormats, coerceFormat, upstreamUrlRequired } from '../../lib/repoTypes'
+import { ALL_FORMATS } from '../../lib/formats'
+import { coerceFormat, typeForFormat, upstreamUrlRequired, type RepoType } from '../../lib/repoTypes'
 import { useSessionStore } from '../../stores/session'
 import { useToastStore } from '../../stores/toast'
 import { t } from '../../i18n'
@@ -94,7 +95,10 @@ const selectedProject = ref<Project | null>(null)
 // The project policy narrows what a non-admin can choose; admins bypass it.
 const policy = computed(() => (session.isAdmin ? null : selectedProject.value))
 const prefix = computed(() => policyPrefix(policy.value))
-const formats = computed(() => policyFormats(policy.value, allowedFormats(form.value.type)))
+const types = computed(() => (['hosted', 'proxy', 'group'] as const satisfies RepoType[]).filter((ty) => policyAllowsType(policy.value, ty)))
+// Every format some allowed type supports, not only the ones of the chosen type: a proxy-only format would be hidden
+// behind the type row, which comes later and is closed.
+const formats = computed(() => policyFormats(policy.value, ALL_FORMATS.filter((f) => typeForFormat(f, form.value.type, types.value))))
 const nameErr = computed(() => nameError(form.value.name, prefix.value))
 const candidates = computed(() =>
   existing.value.filter((r) => r.format === form.value.format && r.repo_type !== 'group').map((r) => r.name),
@@ -122,8 +126,9 @@ watch(
 
 watch(
   () => form.value.format,
-  () => {
+  (next) => {
     form.value.members = []
+    form.value.type = typeForFormat(next, form.value.type, types.value) ?? form.value.type
   },
 )
 
@@ -138,7 +143,7 @@ watch(
 // A project change can rule out the chosen format, type or visibility.
 watch(policy, () => {
   if (!policyAllowsType(policy.value, form.value.type)) {
-    form.value.type = (['hosted', 'proxy', 'group'] as const).find((ty) => policyAllowsType(policy.value, ty)) ?? 'hosted'
+    form.value.type = types.value[0] ?? 'hosted'
   }
   if (!formats.value.includes(form.value.format) && formats.value.length > 0) form.value.format = formats.value[0]
   if (!policyAllowsPublic(policy.value)) form.value.isPublic = false

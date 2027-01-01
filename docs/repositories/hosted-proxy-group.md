@@ -55,6 +55,8 @@ All other formats need an explicit `upstream_url` (raw: or `upstream_urls`). A c
 
 Creating, updating and deleting repositories needs an admin principal (`403 forbidden` otherwise).
 
+In the web UI, **New repository** lists every format. Choosing one that the selected type does not support changes the type, for example to **Proxy** for CocoaPods.
+
 Names match `^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$` (the first character is a letter or digit, so dots are allowed only after it; a repository may be named after the registry it proxies, such as `ghcr.io`; existing repositories keep their names) and must not be one of `new`, `settings`, `trash`, `ivy`, `maven`, `raw`, `sbt` (case-insensitive; `400 validation_failed`).
 
 - `new`, `settings` and `trash` collide with web UI pages under `/repos/`.

@@ -62,6 +62,11 @@ export function isFormatAllowed(type: RepoType, format: FormatId): boolean {
   return allowedFormats(type).includes(format)
 }
 
+/** The repository type for `format` among `types`: `current` when it supports the format, else the first that does. */
+export function typeForFormat(format: FormatId, current: RepoType, types: readonly RepoType[]): RepoType | undefined {
+  return [current, ...types].find((ty) => types.includes(ty) && isFormatAllowed(ty, format))
+}
+
 /** Keeps `format` when the type supports it, else falls back to the first allowed one. */
 export function coerceFormat(type: RepoType, format: FormatId): FormatId {
   return isFormatAllowed(type, format) ? format : allowedFormats(type)[0]

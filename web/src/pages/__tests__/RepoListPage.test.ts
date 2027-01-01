@@ -83,4 +83,29 @@ describe('RepoListPage', () => {
     expect(router.currentRoute.value.query.new).toBeUndefined()
     w.unmount()
   })
+
+  it('offers proxy-only formats in the create drawer and switches the type to proxy for them', async () => {
+    const { w } = await mountPage({ repositories: [], total: 0 }, '/repos?new=1')
+    const radio = (text: string) => [...document.querySelectorAll<HTMLButtonElement>('[role=radio]')].find((b) => b.textContent?.trim().startsWith(text))
+    const typeRow = () => [...document.querySelectorAll('button[aria-expanded]')].find((b) => b.textContent?.includes('Type'))
+    expect(typeRow()?.textContent).toContain('Hosted')
+
+    const cocoapods = radio('CocoaPods')
+    expect(cocoapods?.querySelector('svg path')?.getAttribute('d')).toBeTruthy()
+    cocoapods!.click()
+    await flushPromises()
+    expect(radio('CocoaPods')?.getAttribute('aria-checked')).toBe('true')
+    expect(typeRow()?.textContent).toContain('Proxy')
+
+    // A format the type supports keeps it.
+    radio('npm')!.click()
+    await flushPromises()
+    expect(typeRow()?.textContent).toContain('Proxy')
+
+    // Git LFS is hosted only.
+    radio('Git LFS')!.click()
+    await flushPromises()
+    expect(typeRow()?.textContent).toContain('Hosted')
+    w.unmount()
+  })
 })
