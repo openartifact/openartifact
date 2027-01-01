@@ -50,6 +50,27 @@ func TestPlistLayoutMatchesProplib(t *testing.T) {
 	}
 }
 
+// proplib's parser refuses a document with a numeric character reference.
+func TestPlistEscapesLikeProplib(t *testing.T) {
+	const desc = "GNU's \"file\" <utils> & more\n\tline two"
+
+	out := xbps.Encode(xbps.Dict{"it's": desc})
+
+	want := "\t<key>it's</key>\n\t<string>GNU's \"file\" &lt;utils&gt; &amp; more\n\tline two</string>\n"
+	if !strings.Contains(string(out), want) {
+		t.Errorf("got\n%s\nwant it to contain\n%s", out, want)
+	}
+
+	back, err := xbps.Decode(bytes.NewReader(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := back.Str("it's"); got != desc {
+		t.Errorf("read back %q, want %q", got, desc)
+	}
+}
+
 func TestPlistRejectsHostileInput(t *testing.T) {
 	deep := strings.Repeat("<array>", 40) + strings.Repeat("</array>", 40)
 
