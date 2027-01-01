@@ -103,30 +103,37 @@ func TestHomebrew_ServesAndCaches(t *testing.T) {
 		brewIndexPath: []byte(brewIndex), blob: bottle, manifest: []byte(brewManifest), tag: []byte(brewManifest),
 	})
 
-	tests := []struct{ path, body, contentType string }{
-		{brewIndexPath, brewIndex, "application/json"},
-		{blob, string(bottle), "application/octet-stream"},
-		{manifest, brewManifest, "application/vnd.oci.image.manifest.v1+json"},
-		{tag, brewManifest, "application/vnd.oci.image.manifest.v1+json"},
+	tests := []struct{ name, path, body, contentType string }{
+		{"index", brewIndexPath, brewIndex, "application/json"},
+		{"bottle", blob, string(bottle), "application/octet-stream"},
+		{"manifest by digest", manifest, brewManifest, "application/vnd.oci.image.manifest.v1+json"},
+		{"manifest by tag", tag, brewManifest, "application/vnd.oci.image.manifest.v1+json"},
 	}
 
 	for _, tt := range tests {
-		for range 2 {
-			w := f.do(http.MethodGet, tt.path)
-			if w.Code != http.StatusOK || w.Body.String() != tt.body || w.Header().Get("Content-Type") != tt.contentType {
-				t.Fatalf("GET %s = %d %q, want the upstream's bytes as %q", tt.path, w.Code, w.Header().Get("Content-Type"), tt.contentType)
+		t.Run(tt.name, func(t *testing.T) {
+			for range 2 { // fetched, then cached
+				w := f.do(http.MethodGet, tt.path)
+				if w.Code != http.StatusOK || w.Body.String() != tt.body || w.Header().Get("Content-Type") != tt.contentType {
+					t.Fatalf("GET %s = %d %q, want the upstream's bytes as %q",
+						tt.path, w.Code, w.Header().Get("Content-Type"), tt.contentType)
+				}
 			}
-		}
 
-		if n := b.count(tt.path); n != 1 {
-			t.Errorf("%s was fetched %d times, want once", tt.path, n)
-		}
+			if n := b.count(tt.path); n != 1 {
+				t.Errorf("%s was fetched %d times, want once", tt.path, n)
+			}
+		})
 	}
 
-	entry, err := f.db.GetProxyCacheEntry(t.Context(), f.repo.ID, blob)
-	if err != nil || entry == nil || entry.Release == nil || entry.Release.Name != "jq" || entry.Release.Version != "1.8.2" {
-		t.Errorf("cache entry of the bottle = %+v, %v; want the release jq 1.8.2", entry, err)
-	}
+	t.Run("bottle release is recorded", func(t *testing.T) {
+		f.do(http.MethodGet, blob) // cached already, unless this subtest runs alone
+
+		entry, err := f.db.GetProxyCacheEntry(t.Context(), f.repo.ID, blob)
+		if err != nil || entry == nil || entry.Release == nil || entry.Release.Name != "jq" || entry.Release.Version != "1.8.2" {
+			t.Errorf("cache entry of the bottle = %+v, %v; want the release jq 1.8.2", entry, err)
+		}
+	})
 }
 
 func TestHomebrew_Refuses(t *testing.T) {
@@ -139,20 +146,27 @@ func TestHomebrew_Refuses(t *testing.T) {
 		"v2/library/nginx/manifests/latest": []byte(brewManifest),
 	})
 
-	for path, want := range map[string]int{
-		brewIndexPath:                         http.StatusBadGateway,
-		wrong:                                 http.StatusBadGateway,
-		"v2/homebrew/core/jq/manifests/1.8.2": http.StatusBadGateway,
-		"v2/library/nginx/manifests/latest":   http.StatusNotFound,
-		"api/formula/missing.json":            http.StatusNotFound,
-	} {
-		if w := f.do(http.MethodGet, path); w.Code != want {
-			t.Errorf("GET %s = %d, want %d", path, w.Code, want)
-		}
+	tests := []struct {
+		name, path string
+		want       int
+	}{
+		{"login page as index", brewIndexPath, http.StatusBadGateway},
+		{"bottle with another digest", wrong, http.StatusBadGateway},
+		{"login page as manifest", "v2/homebrew/core/jq/manifests/1.8.2", http.StatusBadGateway},
+		{"image of another owner", "v2/library/nginx/manifests/latest", http.StatusNotFound},
+		{"missing upstream", "api/formula/missing.json", http.StatusNotFound},
+	}
 
-		if entry, _ := f.db.GetProxyCacheEntry(t.Context(), f.repo.ID, path); entry != nil && entry.BlobKey != "" {
-			t.Errorf("%s was cached", path)
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if w := f.do(http.MethodGet, tt.path); w.Code != tt.want {
+				t.Errorf("GET %s = %d, want %d", tt.path, w.Code, tt.want)
+			}
+
+			if entry, _ := f.db.GetProxyCacheEntry(t.Context(), f.repo.ID, tt.path); entry != nil && entry.BlobKey != "" {
+				t.Errorf("%s was cached", tt.path)
+			}
+		})
 	}
 
 	if b.count("v2/library/nginx/manifests/latest") != 0 {
@@ -209,21 +223,25 @@ func TestHomebrewTarget(t *testing.T) {
 	const bottle = "v2/homebrew/core/jq/blobs/sha256:00"
 
 	tests := []struct {
-		upstream, key, target string
-		noAuth                bool
-		authorization         string
+		name, upstream, key, target string
+		noAuth                      bool
+		authorization               string
 	}{
-		{"https://formulae.brew.sh", brewIndexPath, "https://formulae.brew.sh/" + brewIndexPath, true, ""},
-		{"https://formulae.brew.sh/", bottle, "https://ghcr.io/" + bottle, false, homebrewAnonymous},
-		{"https://oa.example/repos/brew", brewIndexPath, "https://oa.example/repos/brew/" + brewIndexPath, false, ""},
-		{"https://oa.example/repos/brew", bottle, "https://oa.example/repos/brew/" + bottle, false, ""},
+		{"public index", "https://formulae.brew.sh", brewIndexPath, "https://formulae.brew.sh/" + brewIndexPath, true, ""},
+		{"public bottle", "https://formulae.brew.sh/", bottle, "https://ghcr.io/" + bottle, false, homebrewAnonymous},
+		{"mirror index", "https://oa.example/repos/brew", brewIndexPath, "https://oa.example/repos/brew/" + brewIndexPath, false, ""},
+		{"mirror bottle", "https://oa.example/repos/brew", bottle, "https://oa.example/repos/brew/" + bottle, false, ""},
 	}
 
 	for _, tt := range tests {
-		target, o, err := homebrewTarget(&models.Repository{UpstreamURL: tt.upstream}, tt.key)
-		if err != nil || target != tt.target || o.noAuth != tt.noAuth || o.authorization != tt.authorization {
-			t.Errorf("homebrewTarget(%s, %s) = %s, noAuth %v, %q, %v", tt.upstream, tt.key, target, o.noAuth, o.authorization, err)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			target, o, err := homebrewTarget(&models.Repository{UpstreamURL: tt.upstream}, tt.key)
+			if err != nil || target != tt.target || o.noAuth != tt.noAuth || o.authorization != tt.authorization {
+				t.Errorf("homebrewTarget(%s, %s) = %s, noAuth %v, %q, %v", tt.upstream, tt.key, target, o.noAuth, o.authorization, err)
+			}
+		})
 	}
 }
 
