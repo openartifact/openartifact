@@ -48,6 +48,23 @@ func plain(
 	}
 }
 
+// proxyOnly is the registration of a format with proxy repositories alone, whose
+// files live in the proxy cache: no hosted handler, no groups and no package rows
+// (so no storage descriptor, and nothing for the recovery journal beyond the
+// cache entries).
+func proxyOnly(id string, snippets clientsetup.Builder, mirror proxy.Hooks) plugin.Definition {
+	return plugin.Definition{
+		ID:        id,
+		NewHosted: func(*plugin.Deps) (plugin.Hosted, error) { return noHosted{}, nil },
+		Supply:    plugin.NoAnalysis,
+		Snippets:  snippets,
+		Mirror:    plugin.ProxyOf(mirror),
+		Merge:     plugin.NoGroup,
+		Meta:      lifecycle.None,
+		Store:     plugin.NoStorage,
+	}
+}
+
 // ErrStoreMismatch is returned when the database does not implement the store
 // interface a handler constructor asks for.
 var ErrStoreMismatch = errors.New("formats: database does not implement the handler's store")
