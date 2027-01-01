@@ -59,7 +59,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       :empty-hint="t('sx.audit.emptyHint')"
     >
       <template #cell-time="{ row }">
-        <time :datetime="(row as AuditEntry).timestamp" class="whitespace-nowrap font-mono text-xs text-muted" data-testid="audit-time">{{ formatTimestamp((row as AuditEntry).timestamp) }}</time>
+        <time :datetime="(row as AuditEntry).timestamp" class="font-mono text-xs text-muted" data-testid="audit-time">{{ formatTimestamp((row as AuditEntry).timestamp) }}</time>
       </template>
 
       <template #cell-actor="{ row }">
