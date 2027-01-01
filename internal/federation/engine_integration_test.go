@@ -1437,6 +1437,65 @@ func TestEngineResumesAnInterruptedBlobPull(t *testing.T) {
 	}
 }
 
+// TestEngineKeepsTheFinishedBlobsOfAnInterruptedUnit: a unit with several blobs
+// whose second one fails does not fetch the first one again in the next pull.
+func TestEngineKeepsTheFinishedBlobsOfAnInterruptedUnit(t *testing.T) {
+	a, b := newEngSite(t, "site-a", "raw"), newEngSite(t, "site-b", "raw")
+	first, second := "the first layer", "the second layer"
+	down := atomic.Bool{}
+
+	// The peer serves both blobs for any unit, the second one only while it is up.
+	a.setIntercept(func(w http.ResponseWriter, r *http.Request, next http.Handler) {
+		switch sha := r.URL.Query().Get("sha256"); {
+		case r.URL.Path != engBlobPath:
+			next.ServeHTTP(w, r)
+		case sha == engSHA(first):
+			_, _ = io.WriteString(w, first)
+		case down.Load():
+			http.Error(w, "storage offline", http.StatusInternalServerError)
+		default:
+			_, _ = io.WriteString(w, second)
+		}
+	})
+
+	repo, err := b.store.RepoByID(engCtx(t), b.repoID)
+	if err != nil {
+		t.Fatalf("load repository: %v", err)
+	}
+
+	pc, err := b.eng.newPullCtx(engCtx(t), b.addPeer(t, a), repo)
+	if err != nil {
+		t.Fatalf("pull context: %v", err)
+	}
+
+	blobs := []BlobRef{
+		{SHA256: engSHA(first), Size: int64(len(first))},
+		{SHA256: engSHA(second), Size: int64(len(second))},
+	}
+
+	down.Store(true)
+
+	if _, err := b.eng.stageBlobs(engCtx(t), pc, "image", blobs); err == nil {
+		t.Fatal("staging succeeded, want the failure of the second blob")
+	}
+
+	down.Store(false)
+
+	staged, err := b.eng.stageBlobs(engCtx(t), pc, "image", blobs)
+	if err != nil {
+		t.Fatalf("second attempt: %v", err)
+	}
+
+	engEqual(t, "staged blobs", len(staged), 2)
+	mustEqualFile(t, staged[0].path, []byte(first))
+	mustEqualFile(t, staged[1].path, []byte(second))
+	engEqual(t, "requests for the first blob", a.count(engBlobPath, func(q url.Values) bool { return q.Get("sha256") == engSHA(first) }), 1)
+
+	// Nothing is left behind once the unit is done with its files.
+	cleanupStaged(staged)
+	engEqual(t, "files left in the spool", len(b.eng.spool.list()), 0)
+}
+
 // TestEngineBlobEndpointRanges: a Range request is served from the BlobStore at
 // the offset, and the unit membership check still comes first.
 func TestEngineBlobEndpointRanges(t *testing.T) {

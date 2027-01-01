@@ -31,7 +31,8 @@ const (
 // spool is the directory blobs of peers are downloaded into. A download lives
 // in <sha256>.part until it is complete and verified, so an interrupted pull
 // is resumed by the next one; the verified file is then renamed to a unique
-// *.staged name that the unit's commit consumes. Both kinds are subject to the
+// *.staged name that the unit's commit consumes, and back to <sha256>.part when
+// another blob of the unit could not be fetched. Both kinds are subject to the
 // age and total-size caps of sweep.
 type spool struct {
 	dir      string
@@ -138,6 +139,19 @@ func (sp *spool) promote(sha string) (string, error) {
 	}
 
 	return name, nil
+}
+
+// demote turns a staged file back into the partial file of sha. The file is
+// removed instead while a download of the same blob is running.
+func (sp *spool) demote(path, sha string) {
+	sp.mu.Lock()
+	defer sp.mu.Unlock()
+
+	if _, busy := sp.active[sha]; !busy && os.Rename(path, filepath.Join(sp.dir, sha+partialSuffix)) == nil {
+		return
+	}
+
+	_ = os.Remove(path)
 }
 
 // spoolFile is one entry of the spool directory.
