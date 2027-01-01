@@ -20,6 +20,7 @@ const (
 	hostedChartID = "11111111-2222-3333-4444-555555555555"
 	cachedChartID = "11111111-2222-3333-4444-666666666666"
 	npmFileID     = "11111111-2222-3333-4444-777777777777"
+	cachedIndexID = "11111111-2222-3333-4444-888888888888"
 )
 
 // chartScanDB adds the listing rows a chart scan looks up.
@@ -35,6 +36,7 @@ func (chartScanDB) GetRepoComponentBlob(_ context.Context, repoID, id string) (*
 	return map[string]*models.ComponentBlob{
 		hostedChartID: {Format: "helm", Name: "app", Version: "1.0.0", Filename: "app-1.0.0.tgz", SHA256: "hosted"},
 		cachedChartID: {Format: "helm", Name: "charts/app-1.0.0.tgz", Filename: "charts/app-1.0.0.tgz", SHA256: "cached"},
+		cachedIndexID: {Format: "helm", Name: "index.yaml", Filename: "index.yaml", SHA256: "index"},
 		npmFileID:     {Format: "npm", Name: "app", Version: "1.0.0", Filename: "app-1.0.0.tgz", SHA256: "npm"},
 	}[id], nil
 }
@@ -47,6 +49,10 @@ func TestVulnScan_Chart(t *testing.T) {
 	}{
 		{name: "hosted", body: scanBody(hostedChartID, "app", "1.0.0", "helm", `["trivy"]`), wantFile: "hosted"},
 		{name: "cached by a proxy", body: scanBody(cachedChartID, "app", "1.0.0", "helm", `["trivy"]`), wantFile: "cached"},
+		{name: "cached, named as listed", body: scanBody(cachedChartID, "charts/app-1.0.0.tgz", "", "helm", `["trivy"]`), wantFile: "cached"},
+		{name: "another cached file", body: scanBody(cachedChartID, "charts/app-2.0.0.tgz", "", "helm", `["trivy"]`), wantError: "stored chart"},
+		{name: "cached index", body: scanBody(cachedIndexID, "index.yaml", "", "helm", `["trivy"]`), wantError: "stored chart"},
+		{name: "hosted without a version", body: scanBody(hostedChartID, "app", "", "helm", `["trivy"]`), wantError: "stored chart"},
 		{name: "other scanners are left out", body: scanBody(hostedChartID, "app", "1.0.0", "helm", `["osv","grype","trivy"]`), wantFile: "hosted"},
 		{name: "no scanner for charts", body: scanBody(hostedChartID, "app", "1.0.0", "helm", `["osv"]`), wantError: "not supported by the requested scanners"},
 		{name: "another version", body: scanBody(hostedChartID, "app", "2.0.0", "helm", `["trivy"]`), wantError: "stored chart"},
@@ -75,8 +81,9 @@ func TestVulnScan_Chart(t *testing.T) {
 				t.Fatalf("status = %d (%s)", rw.Code, rw.Body)
 			}
 
-			if stored := waitVulnUpdate(t, db.scanPolicyDB); stored.Scanner != "trivy" || stored.ScanStatus != "completed" {
-				t.Errorf("stored scanner = %q, status = %q", stored.Scanner, stored.ScanStatus)
+			if stored := waitVulnUpdate(t, db.scanPolicyDB); stored.Scanner != "trivy" || stored.ScanStatus != "completed" ||
+				stored.PackageName != "app" || stored.PackageVersion != "1.0.0" {
+				t.Errorf("stored scan = %+v, want app 1.0.0 completed by trivy", stored)
 			}
 
 			if !slices.Equal(rec.ran(), []string{"trivy"}) || rec.calls["trivy"].File != tt.wantFile {

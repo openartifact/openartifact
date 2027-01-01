@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/proxy"
 	"github.com/openartifact/openartifact/internal/vuln"
 )
 
@@ -143,7 +144,8 @@ func (h *VulnHandler) writeScanPlanError(w http.ResponseWriter, err error) {
 
 // withChart adds the stored file of a hosted or cached Helm chart to pkg. A
 // cached file is listed with its path and no version, so its file name tells
-// which chart it is.
+// which chart it is: a request may name the chart, or repeat the listing row, and
+// pkg then gets the name and version of the chart.
 func (h *VulnHandler) withChart(ctx context.Context, repoID, artifactID string, pkg vuln.Package) (vuln.Package, error) {
 	if !isUUIDString(artifactID) {
 		return pkg, errNoStoredChart
@@ -156,6 +158,15 @@ func (h *VulnHandler) withChart(ctx context.Context, repoID, artifactID string, 
 
 	if blob == nil || blob.Format != "helm" || blob.SHA256 == "" {
 		return pkg, errNoStoredChart
+	}
+
+	if blob.Version == "" && pkg.Version == "" && pkg.Name == blob.Name {
+		name, version, ok := proxy.PackageCoordinates("helm", blob.Filename)
+		if !ok {
+			return pkg, errNoStoredChart
+		}
+
+		pkg.Name, pkg.Version = name, version
 	}
 
 	same := blob.Name == pkg.Name && blob.Version == pkg.Version

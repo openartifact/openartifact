@@ -3395,7 +3395,7 @@ export type VulnScanner = {
 };
 
 /**
- * `package_name` and `package_version` are required except for ecosystem `docker`, which scans the packages of an image's SBOM: `artifact_id` is then the manifest digest (`sha256:<hex>`). For ecosystem `helm`, `artifact_id` must be the listing id of the stored chart.
+ * `package_name` and `package_version` are required except for ecosystem `docker`, which scans the packages of an image's SBOM: `artifact_id` is then the manifest digest (`sha256:<hex>`). For ecosystem `helm`, `artifact_id` must be the listing id of the stored chart. A cached chart is listed without a version: send its listed name and leave out `package_version`, and the scan takes both from the file name.
  */
 export type VulnScanRequest = {
     artifact_id: string;

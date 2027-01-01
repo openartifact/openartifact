@@ -289,6 +289,12 @@ func vulnScannerToResponse(s vuln.ScannerStatus) responses.VulnScannerResponse {
 	return resp
 }
 
+// namesPackage reports whether a scan request names its package. A cached chart
+// is listed without a version: withChart reads it from the file name.
+func namesPackage(ecosystem, name, version string) bool {
+	return ecosystem != "" && name != "" && (version != "" || vuln.ConfigScanned(ecosystem))
+}
+
 // handleScan initiates a vulnerability scan for a package.
 func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -319,7 +325,7 @@ func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 	// The scan of an image names no package: it covers the packages of its SBOM.
 	isImage := strings.EqualFold(body.Ecosystem, vuln.ImageEcosystem)
 
-	if body.Ecosystem == "" || !isImage && (body.PackageName == "" || body.PackageVersion == "") {
+	if !isImage && !namesPackage(body.Ecosystem, body.PackageName, body.PackageVersion) {
 		writeError(w, http.StatusBadRequest, "validation_failed", "artifact_id, package_name, package_version, and ecosystem are required")
 		return
 	}
@@ -357,6 +363,10 @@ func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.writeScanPlanError(w, err)
 		return
+	}
+
+	if vuln.ConfigScanned(body.Ecosystem) {
+		body.PackageName, body.PackageVersion = pkg.Name, pkg.Version
 	}
 
 	// Reserve a background-scan slot before creating any state, so a flood of

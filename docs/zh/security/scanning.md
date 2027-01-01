@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 04f61f42738c3770f278e892a9fe786a2961f3e0f979dd6cb33b5c2a132b5f60 -->
+<!-- English source sha256: ec2ad33a4d5a5e9d00357f84eb5cbd9530c954fccb461495567fca8483dc1956 -->
 
 # 扫描、许可证与隔离
 
@@ -129,7 +129,7 @@ curl -X POST "$OA_URL/api/v1/repositories/charts/vuln/scan" \
   -d '{"ecosystem":"helm","artifact_id":"<listing id>","package_name":"cert-manager","package_version":"v1.14.2","scanners":["trivy"]}'
 ```
 
-- `artifact_id` 是该 chart 在软件包列表中的 `id`,托管仓库和代理仓库都可以。id 与你指定的 chart 不符时返回 `400 validation_failed`。代理缓存的 chart 在列表中没有版本;请使用其文件名中的名称和版本。
+- `artifact_id` 是该 chart 在软件包列表中的 `id`,托管仓库和代理仓库都可以。id 与你指定的 chart 不符时返回 `400 validation_failed`。代理缓存的 chart 在列表中没有版本;请使用其文件名中的名称和版本,或只填列表中的名称并省略 `package_version`。
 - chart 用默认值渲染。只有其他值才会产生的设置不会被检查。
 - 每个未通过的检查是一个发现项:检查 id(`KSV-0017`)、严重程度、修复方法以及未通过的模板。它没有 CVSS 分数,也没有修复版本。
 - 在严重程度计数、总览、导出和[门禁](#面向流水线的门禁)中,这些发现项与漏洞同样计数。许多 chart 都有未通过的 `HIGH` 或 `CRITICAL` 检查,因此设置门禁之前请先查看结果。

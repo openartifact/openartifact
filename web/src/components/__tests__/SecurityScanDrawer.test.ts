@@ -37,4 +37,25 @@ describe('SecurityScanDrawer', () => {
     await wrapper.get('#scan-eco').setValue('npm')
     expect([checked('osv'), checked('trivy')]).toEqual([true, false])
   })
+
+  it('starts the scan of a chart a proxy cached, listed by its path and without a version', async () => {
+    const row = { id: 'c-1', name: 'charts/app-1.0.0.tgz', version: '', format: 'helm', filename: 'charts/app-1.0.0.tgz' }
+    const scans: unknown[] = []
+    fetchSpy.mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (url.endsWith('/vuln/scan')) scans.push(JSON.parse(String(init?.body)))
+      return json(url.includes('/packages') ? { packages: [row], total: 1, has_more: false } : {})
+    }) as typeof fetch)
+    await wrapper.setProps({ open: false })
+    await wrapper.setProps({ open: true, repo: 'charts' })
+    await flushPromises()
+
+    await wrapper.get('[data-testid="scan-package"]').setValue(row.id)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+
+    // The server reads the chart's name and version from the listed file name.
+    expect(scans).toEqual([{ artifact_id: 'c-1', package_name: row.name, package_version: '', ecosystem: 'helm', scanners: ['trivy'] }])
+    expect(wrapper.emitted('started')).toHaveLength(1)
+  })
 })
