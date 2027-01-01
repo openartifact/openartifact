@@ -25647,7 +25647,7 @@
             "description": "Repository not found"
           },
           "409": {
-            "description": "The repository is still referenced (for example by a release bundle or promotion); only possible when it is deleted permanently"
+            "description": "The repository is still referenced (for example by a release bundle or promotion), so it is neither moved to the trash nor deleted"
           }
         },
         "requestBody": {

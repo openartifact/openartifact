@@ -1932,6 +1932,11 @@ func (h *RepositoriesHandler) handleDelete(w http.ResponseWriter, r *http.Reques
 			return
 		}
 
+		if errors.Is(err, database.ErrTrashRepoReferenced) {
+			writeRepositoryReferenced(w)
+			return
+		}
+
 		h.log.Errorw("delete repository: move to trash", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
 
@@ -2036,6 +2041,12 @@ func (h *RepositoriesHandler) softDeleteRepository(ctx context.Context, repo *mo
 	return soft, nil
 }
 
+// writeRepositoryReferenced refuses a delete, to the trash or for good, of a
+// repository other records need.
+func writeRepositoryReferenced(w http.ResponseWriter) {
+	writeError(w, http.StatusConflict, "conflict", "repository is still referenced (for example by a release bundle or promotion)")
+}
+
 // hardDeleteRepository permanently deletes the repository (cascading its
 // contents). It writes the error response and returns false on failure.
 func (h *RepositoriesHandler) hardDeleteRepository(ctx context.Context, w http.ResponseWriter, repo *models.Repository) bool {
@@ -2053,7 +2064,7 @@ func (h *RepositoriesHandler) hardDeleteRepository(ctx context.Context, w http.R
 
 	if err := h.db.DeleteRepository(ctx, repo.ID); err != nil {
 		if database.IsForeignKeyViolation(err) {
-			writeError(w, http.StatusConflict, "conflict", "repository is still referenced (for example by a release bundle or promotion)")
+			writeRepositoryReferenced(w)
 			return false
 		}
 

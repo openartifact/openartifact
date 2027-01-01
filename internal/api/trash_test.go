@@ -51,6 +51,7 @@ type fakeTrashDB struct {
 	trashRepoSoft  bool
 	trashRepoCalls int
 	trashRepoBy    string
+	trashRepoErr   error
 	items          map[string]*models.TrashItem
 	restoreErr     error
 	restoreCalls   int
@@ -146,7 +147,7 @@ func (db *fakeTrashDB) TrashRepository(_ context.Context, _, by string) (bool, e
 	db.trashRepoCalls++
 	db.trashRepoBy = by
 
-	return db.trashRepoSoft, nil
+	return db.trashRepoSoft, db.trashRepoErr
 }
 
 func (db *fakeTrashDB) ListTrash(_ context.Context, f models.TrashFilter) ([]*models.TrashItem, int, error) {
@@ -723,6 +724,26 @@ func TestRepositoryDeleteSoftAndHardPaths(t *testing.T) {
 		if got := pub.names(); len(got) != 1 || got[0] != "repository.deleted" {
 			t.Errorf("soft=%v: events = %v, want [repository.deleted]", soft, got)
 		}
+	}
+}
+
+// TestRepositoryDeleteReferencedByBundle: a repository a release bundle needs is
+// refused, it is neither trashed nor deleted for good.
+func TestRepositoryDeleteReferencedByBundle(t *testing.T) {
+	db := &fakeTrashDB{
+		targets:      adminOnlyTargets(),
+		repos:        map[string]*models.Repository{"app": {ID: trashRepoID, Name: "app", Format: "raw", RepoType: "hosted"}},
+		trashRepoErr: database.ErrTrashRepoReferenced,
+	}
+	_, r, pub := newRepoDeleteFixture(t, db)
+
+	rw := serve(r, trashRequest(http.MethodDelete, "/api/v1/repository/app?confirm=app", ""))
+	if rw.Code != http.StatusConflict || errorCode(t, rw) != "conflict" {
+		t.Fatalf("status = %d, want 409 conflict; body = %s", rw.Code, rw.Body.String())
+	}
+
+	if db.deleted || len(pub.names()) != 0 {
+		t.Errorf("deleted = %v, events = %v, want neither", db.deleted, pub.names())
 	}
 }
 

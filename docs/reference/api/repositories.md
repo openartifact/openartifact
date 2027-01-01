@@ -2337,5 +2337,5 @@ Delete a repository (global admin, or maintainer or owner of its project). The r
 | `400` | Missing or mismatched confirmation (error code confirmation_required) | `application/json`: [Error](schemas.md#error) |
 | `403` | Admin access required | - |
 | `404` | Repository not found | - |
-| `409` | The repository is still referenced (for example by a release bundle or promotion); only possible when it is deleted permanently | - |
+| `409` | The repository is still referenced (for example by a release bundle or promotion), so it is neither moved to the trash nor deleted | - |
 

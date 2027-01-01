@@ -40,6 +40,10 @@ var (
 	// manifest it points at is itself in the trash (restore the manifest, which
 	// brings its tags back).
 	ErrTrashManifestInTrash = errors.New("the tag's manifest is in the trash")
+	// ErrTrashRepoReferenced means a repository cannot go to the trash because a
+	// release bundle item or a promotion record references it: the purge could
+	// never remove it.
+	ErrTrashRepoReferenced = errors.New("the repository is referenced by a release bundle or promotion")
 	// ErrTrashUnknownKind means the kind is not a registered trash kind.
 	ErrTrashUnknownKind = errors.New("unknown trash kind")
 )
@@ -75,6 +79,7 @@ type TrashOps interface {
 
 	// TrashRepository soft-deletes a repository (contents stay in place, hidden
 	// with it). It returns false without touching anything when retention is 0.
+	// ErrTrashRepoReferenced means a release bundle or a promotion references it.
 	TrashRepository(ctx context.Context, id, deletedBy string) (bool, error)
 
 	// ListTrash lists trashed items (newest first) and the total count.
@@ -217,19 +222,58 @@ func (p *TrashStore) TrashRepository(ctx context.Context, id, deletedBy string) 
 		return false, nil
 	}
 
-	res, err := p.db.ExecContext(ctx,
-		`UPDATE repositories SET deleted_at = now(), deleted_by = $2 WHERE id = $1::uuid AND deleted_at IS NULL`,
-		id, deletedBy,
-	)
+	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
+		return false, fmt.Errorf("begin trash transaction: %w", err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	if err := lockUnreferencedRepo(ctx, tx, id); err != nil {
+		return false, err
+	}
+
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE repositories SET deleted_at = now(), deleted_by = $2 WHERE id = $1::uuid`, id, deletedBy,
+	); err != nil {
 		return false, fmt.Errorf("trash repository: %w", err)
 	}
 
-	if n, _ := res.RowsAffected(); n == 0 {
-		return false, ErrTrashNotFound
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit trash transaction: %w", err)
 	}
 
 	return true, nil
+}
+
+// lockUnreferencedRepo locks a live repository and fails with
+// ErrTrashRepoReferenced when a release bundle item or a promotion record
+// references it: the two foreign keys that refuse a permanent delete. FOR
+// UPDATE waits for a transaction that is adding such a row, so the check sees it.
+func lockUnreferencedRepo(ctx context.Context, tx *sql.Tx, id string) error {
+	err := tx.QueryRowContext(ctx,
+		`SELECT id FROM repositories WHERE id = $1::uuid AND deleted_at IS NULL FOR UPDATE`, id).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrTrashNotFound
+	}
+
+	if err != nil {
+		return fmt.Errorf("lock repository: %w", err)
+	}
+
+	var referenced bool
+
+	if err := tx.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM release_bundle_items WHERE source_repo_id = $1::uuid)
+		     OR EXISTS (SELECT 1 FROM bundle_promotions WHERE target_repo_id = $1::uuid)`, id).Scan(&referenced); err != nil {
+		return fmt.Errorf("look up release bundles of the repository: %w", err)
+	}
+
+	if referenced {
+		return ErrTrashRepoReferenced
+	}
+
+	return nil
 }
 
 // purgeAtExpr is the instant the purge worker removes a trashed row; $1 is the

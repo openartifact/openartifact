@@ -601,6 +601,43 @@ func TestTrashRepositoryHidesAndRestores(t *testing.T) {
 	}
 }
 
+// TestTrashRepositoryReferencedByBundle: a repository that a bundle item or a
+// promotion record references stays live, because the purge could never remove it.
+func TestTrashRepositoryReferencedByBundle(t *testing.T) {
+	registerFixtures(t)
+
+	pg := newQuotaTestDB(t, 8)
+	pg.SetTrashRetentionDays(7)
+
+	ctx := context.Background()
+
+	for name, reference := range map[string]string{
+		"item": `INSERT INTO release_bundle_items (bundle_id, source_repo_id, sha256, artifact_path, format)
+			VALUES ($1, $2, repeat('a', 64), 'p', 'maven')`,
+		"promotion": `INSERT INTO bundle_promotions (bundle_id, to_stage, target_repo_id) VALUES ($1, 'prod', $2)`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newQuotaSeeder(t, pg, "bundle-"+name, "maven")
+			bundle := s.queryID(`INSERT INTO release_bundles (name, version) VALUES ($1, '1') RETURNING id`, name)
+			s.exec(reference, bundle, s.repo)
+
+			if _, err := pg.TrashRepository(ctx, s.repo, "carol"); !errors.Is(err, ErrTrashRepoReferenced) {
+				t.Fatalf("TrashRepository = %v, want ErrTrashRepoReferenced", err)
+			}
+
+			if n := countRows(t, pg, `SELECT COUNT(*) FROM repositories WHERE id = $1 AND deleted_at IS NULL`, s.repo); n != 1 {
+				t.Fatal("the referenced repository went to the trash")
+			}
+
+			s.exec(`DELETE FROM release_bundles WHERE id = $1`, bundle)
+
+			if soft, err := pg.TrashRepository(ctx, s.repo, "carol"); err != nil || !soft {
+				t.Fatalf("TrashRepository without the bundle = %v, %v", soft, err)
+			}
+		})
+	}
+}
+
 func TestPruneMavenMetadataKeepsNeighbours(t *testing.T) {
 	pg := newQuotaTestDB(t, 8)
 	ctx := context.Background()

@@ -13979,7 +13979,7 @@ export type DeleteApiV1RepositoryByNameErrors = {
      */
     404: unknown;
     /**
-     * The repository is still referenced (for example by a release bundle or promotion); only possible when it is deleted permanently
+     * The repository is still referenced (for example by a release bundle or promotion), so it is neither moved to the trash nor deleted
      */
     409: unknown;
 };
