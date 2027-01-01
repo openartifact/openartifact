@@ -71,11 +71,15 @@ type Client struct {
 	base  *url.URL
 	token string
 	http  *http.Client
+	// timeout bounds a request other than a blob transfer as a whole (0: no
+	// bound); the body of a blob is only held to the stall timeout of http.
+	timeout time.Duration
 }
 
 // NewClient builds an SSRF-guarded client for a peer. The peer's CA (when set)
 // replaces the system roots for this peer only, and its client certificate is
-// presented for mutual TLS.
+// presented for mutual TLS. timeout bounds each request as a whole, except
+// a blob transfer, which goes on for as long as no wait for bytes reaches it.
 func NewClient(ctx context.Context, p *Peer, secrets PeerSecrets, timeout time.Duration) (*Client, error) {
 	if err := ValidatePeerURL(ctx, p.BaseURL); err != nil {
 		return nil, fmt.Errorf("%w: %w", errPeerConfig, err)
@@ -86,25 +90,20 @@ func NewClient(ctx context.Context, p *Peer, secrets PeerSecrets, timeout time.D
 		return nil, fmt.Errorf("%w: %w", errPeerConfig, errPeerURL)
 	}
 
-	hc := netutil.SafeHTTPClient(timeout)
-
-	tr, ok := hc.Transport.(*http.Transport)
-	if !ok {
-		return nil, errUnexpectedTransport
-	}
-
 	tlsCfg, err := peerTLS(p.CAPEM, secrets.ClientCert, secrets.ClientKey)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errPeerConfig, err)
 	}
 
-	tr.TLSClientConfig = tlsCfg
+	hc := netutil.NewUpstreamClient(0, timeout, timeout, netutil.ClientOptions{
+		RootCAs: tlsCfg.RootCAs, Certificates: tlsCfg.Certificates,
+	})
 	// A peer never redirects: following one would carry the token elsewhere.
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 
 	// Traced like the other outbound clients: method, host and status only,
 	// never the path, and no baggage.
-	return &Client{base: base, token: secrets.Token, http: telemetry.WrapClient(hc)}, nil
+	return &Client{base: base, token: secrets.Token, http: telemetry.WrapClient(hc), timeout: timeout}, nil
 }
 
 // ValidatePeerTLS checks the optional TLS settings of a peer: a CA bundle, and
@@ -187,7 +186,20 @@ func (c *Client) fetch(ctx context.Context, path string, query url.Values, from 
 	return nil, &HTTPError{Status: resp.StatusCode, Body: strings.TrimSpace(string(body))}
 }
 
+// bounded limits a request whose answer is read into memory to the client's
+// timeout, the body included.
+func (c *Client) bounded(ctx context.Context) (context.Context, context.CancelFunc) {
+	if c.timeout <= 0 {
+		return context.WithCancel(ctx)
+	}
+
+	return context.WithTimeout(ctx, c.timeout)
+}
+
 func (c *Client) getJSON(ctx context.Context, path string, query url.Values, out any) error {
+	ctx, cancel := c.bounded(ctx)
+	defer cancel()
+
 	resp, err := c.get(ctx, path, query)
 	if err != nil {
 		return err

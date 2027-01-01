@@ -383,8 +383,8 @@ type FederationConfig struct {
 	BatchSize int `yaml:"batchSize"`
 	// MaxBackoff caps the retry delay of an unreachable or failing peer.
 	MaxBackoff time.Duration `yaml:"maxBackoff"`
-	// RequestTimeout bounds one request to a peer (blob transfers are bounded
-	// by it per request, not in total).
+	// RequestTimeout bounds one request to a peer. A blob transfer has no total
+	// limit: it is cut when no bytes arrive for this long.
 	RequestTimeout time.Duration `yaml:"requestTimeout"`
 	// TombstoneRetention is how long the tombstone of a deleted unit is kept
 	// in the log; a member that stays offline longer must be resynced.

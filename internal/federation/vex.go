@@ -140,6 +140,9 @@ func (s *Server) vexDocument(w http.ResponseWriter, r *http.Request) {
 // VEX fetches the VEX document the peer publishes for the repository;
 // ErrNotFound when it publishes none.
 func (c *Client) VEX(ctx context.Context) ([]byte, error) {
+	ctx, cancel := c.bounded(ctx)
+	defer cancel()
+
 	resp, err := c.get(ctx, "vex", nil)
 	if err != nil {
 		return nil, err

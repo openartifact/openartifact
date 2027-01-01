@@ -407,6 +407,8 @@ type ClientOptions struct {
 	AllowPrivate bool
 	// RootCAs, when set, replaces the system roots for the TLS handshakes.
 	RootCAs *x509.CertPool
+	// Certificates are presented to a server that asks for a client certificate.
+	Certificates []tls.Certificate
 	// DisableKeepAlives closes every connection after its request, for clients
 	// that are built often and used rarely.
 	DisableKeepAlives bool
@@ -546,7 +548,7 @@ func newSafeHTTPClientProxy(
 	}
 	tr := &http.Transport{
 		DialContext:           d.DialContext,
-		TLSClientConfig:       tlsConfigFor(opts.RootCAs),
+		TLSClientConfig:       tlsConfigFor(opts),
 		DisableKeepAlives:     opts.DisableKeepAlives,
 		TLSHandshakeTimeout:   10 * time.Second,
 		ResponseHeaderTimeout: responseHeaderTimeout,
@@ -593,12 +595,12 @@ func newSafeHTTPClientProxy(
 	}
 }
 
-func tlsConfigFor(roots *x509.CertPool) *tls.Config {
-	if roots == nil {
+func tlsConfigFor(opts ClientOptions) *tls.Config {
+	if opts.RootCAs == nil && len(opts.Certificates) == 0 {
 		return nil
 	}
 
-	return &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12}
+	return &tls.Config{RootCAs: opts.RootCAs, Certificates: opts.Certificates, MinVersion: tls.VersionTLS12}
 }
 
 // IsLoopbackHost reports whether host (no port) is "localhost" or a loopback

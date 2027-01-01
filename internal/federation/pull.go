@@ -439,7 +439,7 @@ func isPeerWide(err error) bool {
 			he.Status == http.StatusTooManyRequests || he.Status == http.StatusRequestTimeout
 	case errors.As(err, &ne):
 		return true
-	case errors.Is(err, netutil.ErrBlockedAddress):
+	case errors.Is(err, netutil.ErrBlockedAddress), errors.Is(err, netutil.ErrBodyStalled):
 		return true
 	}
 
