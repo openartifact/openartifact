@@ -5,6 +5,7 @@
 package vuln
 
 import (
+	"archive/tar"
 	"bytes"
 	"compress/gzip"
 	"context"
@@ -13,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -22,8 +24,12 @@ import (
 )
 
 // maxChartUnpacked caps the unpacked size of a chart given to trivy, which
-// unpacks it in memory.
+// unpacks it in memory, together with that of every packed subchart in it. Trivy
+// itself does not: helm before 4.3.3 starts a new limit for each subchart.
 const maxChartUnpacked = 256 << 20
+
+// maxChartDepth is how deep packed subcharts may nest, as in helm 4.3.3.
+const maxChartDepth = 30
 
 // maxChartFiles is how many templates the summary of a finding names.
 const maxChartFiles = 3
@@ -31,6 +37,7 @@ const maxChartFiles = 3
 var (
 	errChartUnread   = errors.New("no stored chart to read")
 	errChartTooLarge = errors.New("the unpacked chart exceeds the size limit")
+	errChartTooDeep  = errors.New("the subcharts of the chart nest too deep")
 	errChartNoResult = errors.New("trivy checked no template of the chart")
 )
 
@@ -91,7 +98,7 @@ func (s *TrivyScanner) scanChart(ctx context.Context, pkg Package, dir string) (
 	return s.parseTrivyConfig(stdout)
 }
 
-// writeChart copies the stored chart to path. A file that is no gzip archive,
+// writeChart copies the stored chart to path. A file that is no chart archive,
 // or unpacks to too much, is refused.
 func (s *TrivyScanner) writeChart(ctx context.Context, path, blob string) error {
 	if s.blobs == nil || blob == "" {
@@ -110,18 +117,8 @@ func (s *TrivyScanner) writeChart(ctx context.Context, path, blob string) error 
 	}
 	defer func() { _ = dst.Close() }()
 
-	unpacked, err := gzip.NewReader(io.TeeReader(src, dst))
-	if err != nil {
+	if err := checkChartSize(io.TeeReader(src, dst), maxChartUnpacked); err != nil {
 		return fmt.Errorf("read the stored chart: %w", err)
-	}
-
-	n, err := io.Copy(io.Discard, io.LimitReader(unpacked, maxChartUnpacked+1))
-	if err != nil {
-		return fmt.Errorf("read the stored chart: %w", err)
-	}
-
-	if n > maxChartUnpacked {
-		return errChartTooLarge
 	}
 
 	if err := dst.Close(); err != nil {
@@ -129,6 +126,92 @@ func (s *TrivyScanner) writeChart(ctx context.Context, path, blob string) error 
 	}
 
 	return nil
+}
+
+// chartBudget is what a chart and its packed subcharts may still unpack to.
+type chartBudget struct {
+	stream int64 // bytes out of gzip
+	files  int64 // file sizes, which a sparse entry does not show in the stream
+}
+
+// chartReader charges what it reads from r to the budget.
+type chartReader struct {
+	r      io.Reader
+	budget *chartBudget
+}
+
+func (c chartReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if c.budget.stream -= int64(n); c.budget.stream < 0 {
+		return 0, errChartTooLarge
+	}
+
+	return n, err //nolint:wrapcheck // io.Reader: io.EOF must stay as it is
+}
+
+// checkChartSize reads the chart archive r to its end and refuses it when it
+// and its packed subcharts unpack to more than limit bytes.
+func checkChartSize(r io.Reader, limit int64) error {
+	unpacked, err := walkChart(r, &chartBudget{stream: limit, files: limit}, 0)
+	if err != nil {
+		return err
+	}
+
+	// What follows the end of the tar: the caller copies the whole file.
+	if _, err := io.Copy(io.Discard, unpacked); err != nil {
+		return fmt.Errorf("read the end of the archive: %w", err)
+	}
+
+	return nil
+}
+
+// walkChart reads the entries of a chart archive and of the subcharts packed in
+// it, and returns the unpacked stream after the last entry. An archive it cannot
+// read is refused: trivy might read it.
+func walkChart(r io.Reader, budget *chartBudget, depth int) (io.Reader, error) {
+	if depth > maxChartDepth {
+		return nil, errChartTooDeep
+	}
+
+	gz, err := gzip.NewReader(r)
+	if err != nil {
+		return nil, fmt.Errorf("unpack the archive: %w", err)
+	}
+
+	unpacked := chartReader{r: gz, budget: budget}
+	archive := tar.NewReader(unpacked)
+
+	for {
+		entry, err := archive.Next()
+		if errors.Is(err, io.EOF) {
+			return unpacked, nil
+		}
+
+		if err != nil {
+			return nil, fmt.Errorf("read the archive: %w", err)
+		}
+
+		if budget.files -= entry.Size; budget.files < 0 {
+			return nil, errChartTooLarge
+		}
+
+		if entry.FileInfo().IsDir() || !isPackedSubchart(entry.Name) {
+			continue
+		}
+
+		if _, err := walkChart(archive, budget, depth+1); err != nil {
+			return nil, err
+		}
+	}
+}
+
+// isPackedSubchart reports whether helm unpacks the file of this name in a chart
+// archive: charts/<file>.tgz of the chart or of a subchart directory, unless the
+// file name starts with "_" or ".".
+func isPackedSubchart(name string) bool {
+	dir, file := path.Split(path.Clean(strings.ReplaceAll(name, "\\", "/")))
+
+	return path.Base(dir) == "charts" && path.Ext(file) == ".tgz" && !strings.HasPrefix(file, "_") && !strings.HasPrefix(file, ".")
 }
 
 // parseTrivyConfig returns one finding per failed check, with the templates it

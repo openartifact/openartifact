@@ -119,7 +119,8 @@ func render() []byte {
 			list *[]string
 		}{
 			{!s.NoHosted, &hosted}, {s.Proxy, &proxy}, {s.Group, &group}, {s.GroupDeploy, &deploy}, {s.Federation, &federation},
-			{s.Signing == repotype.SigningGPG, &gpg}, {s.Mount == repotype.MountIsolated, &isolated}, {s.OSVEcosystem != "", &osv}, {s.ConfigScan, &configScan},
+			{s.Signing == repotype.SigningGPG, &gpg}, {s.Mount == repotype.MountIsolated, &isolated}, {s.OSVEcosystem != "", &osv},
+			{s.ConfigScan, &configScan},
 			{s.Downloads != repotype.DownloadsNotRecorded, &downloads}, {s.NoCuration, &noCuration},
 		} {
 			if sel.on {
