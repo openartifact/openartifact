@@ -882,18 +882,18 @@ func (p *OSVStore) SaveOSVScanResult(ctx context.Context, result *models.VulnSca
 			RETURNING id
 		)
 		INSERT INTO vuln_results (scan_job_id, vulnerabilities, vuln_count, critical_count, high_count, medium_count, low_count,
-			package_name, package_version, ecosystem, metadata_only)
-		SELECT job.id, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 FROM job
+			package_name, package_version, ecosystem, metadata_only, kev_count, max_epss)
+		SELECT job.id, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $14, $15 FROM job
 		ON CONFLICT (scan_job_id) DO UPDATE SET
 			vulnerabilities = EXCLUDED.vulnerabilities, vuln_count = EXCLUDED.vuln_count,
 			critical_count = EXCLUDED.critical_count, high_count = EXCLUDED.high_count,
 			medium_count = EXCLUDED.medium_count, low_count = EXCLUDED.low_count,
 			package_name = EXCLUDED.package_name, package_version = EXCLUDED.package_version, ecosystem = EXCLUDED.ecosystem,
-			metadata_only = EXCLUDED.metadata_only
+			metadata_only = EXCLUDED.metadata_only, kev_count = EXCLUDED.kev_count, max_epss = EXCLUDED.max_epss
 		RETURNING id`,
 		result.RepositoryID, result.ArtifactID, vulnsJSON, result.VulnCount, result.CriticalCount, result.HighCount,
 		result.MediumCount, result.LowCount, result.PackageName, result.PackageVersion, result.Ecosystem, result.MetadataOnly,
-		waiting,
+		waiting, toInt32(result.KEVCount), result.MaxEPSS,
 	).Scan(&result.ID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return OSVScanKept, nil

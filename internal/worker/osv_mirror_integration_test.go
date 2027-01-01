@@ -24,6 +24,7 @@ import (
 
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/exploit"
 	"github.com/openartifact/openartifact/internal/osv"
 	"github.com/openartifact/openartifact/internal/vuln"
 )
@@ -300,6 +301,55 @@ func (s *interruptedOSVStore) ListStoredPackages(
 	}
 
 	return s.PostgresDB.ListStoredPackages(ctx, format, after, limit)
+}
+
+// A finding of the mirror is counted by the KEV and EPSS data loaded when it is
+// stored, and a result that lost its findings has no signals left.
+func TestOSVMirrorFindingsHaveExploitSignals(t *testing.T) {
+	s := newOSVSeed(t)
+	ctx := context.Background()
+
+	s.addNPMVersion("4.17.20")
+
+	if err := s.pg.ReplaceKEV(ctx, []models.KEVEntry{{CVE: "CVE-2030-0001", DateAdded: time.Now()}}, models.ExploitFeedState{}); err != nil {
+		t.Fatal(err)
+	}
+
+	const everything = `[{"introduced": "0"}]`
+
+	fixture := newOSVFixtureServer(t)
+
+	importer, err := osv.NewImporter(s.pg, osv.Options{BaseURL: fixture.srv.URL, Ecosystems: []string{"npm"}, Client: fixture.srv.Client()},
+		testLogger(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	w := NewOSVMirrorWorker(s.pg, importer, []string{"npm"}, testLogger(t), 0).
+		WithExploit(exploit.NewEnricher(s.pg, exploit.DefaultEPSSThreshold))
+
+	for _, step := range []struct {
+		etag, modified, withdrawn string
+		want                      int
+	}{
+		{"v1", "2030-01-02T00:00:00Z", "", 1},
+		{"v2", "2030-01-03T00:00:00Z", "2030-01-03T00:00:00Z", 0},
+	} {
+		fixture.publish(step.etag, lodashAdvisory("2030-0001", step.modified, everything, step.withdrawn))
+
+		if _, err := w.RunOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+
+		var findings, kev int
+		if err := s.pg.GetDB().QueryRowContext(ctx, `SELECT vuln_count, kev_count FROM vuln_results`).Scan(&findings, &kev); err != nil {
+			t.Fatal(err)
+		}
+
+		if findings != step.want || kev != step.want {
+			t.Errorf("%s: %d findings with %d in KEV, want %d of each", step.etag, findings, kev, step.want)
+		}
+	}
 }
 
 // TestOSVMirrorInterruptedBaselineStaysSilent: the import of the first pass is

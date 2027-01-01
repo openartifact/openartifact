@@ -98,9 +98,9 @@ func (a *app) setupWorkers() {
 	a.setupSigning()
 	a.setupWorkRequests()
 	a.startMetadataWorkers()
+	a.startExploitFeeds()
 	a.startHousekeepingWorkers()
 	a.startStorageWorkers()
-	a.startExploitFeeds()
 	a.startVEXFeeds()
 	a.startJournal()
 
@@ -460,7 +460,7 @@ func (w *workerSet) buildOSVMirror(
 		}
 	}
 
-	w.osvMirror = worker.NewOSVMirrorWorker(db, importer, cfg.OSVMirror.Ecosystems, log, interval).WithMetrics(reg)
+	w.osvMirror = worker.NewOSVMirrorWorker(db, importer, cfg.OSVMirror.Ecosystems, log, interval).WithMetrics(reg).WithExploit(w.exploit)
 
 	if store, ok := db.(vuln.ApkStore); ok {
 		w.osvMirror.WithApkSources(vuln.NewApkSources(store, blobs))

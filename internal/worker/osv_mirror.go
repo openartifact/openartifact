@@ -22,6 +22,7 @@ import (
 	"github.com/openartifact/openartifact/internal/audit"
 	"github.com/openartifact/openartifact/internal/database"
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/exploit"
 	"github.com/openartifact/openartifact/internal/metrics"
 	"github.com/openartifact/openartifact/internal/osv"
 	"github.com/openartifact/openartifact/internal/proxy"
@@ -112,6 +113,9 @@ type OSVMirrorWorker struct {
 	// apkSources resolves the release and source package of the apk files;
 	// without it the apk packages are not re-matched.
 	apkSources *vuln.ApkSources
+	// exploit computes the KEV and EPSS aggregates stored with a finding;
+	// without it they stay empty until the next import of a feed.
+	exploit *exploit.Enricher
 
 	// lock takes the cluster-wide lock. It is a field so tests can simulate
 	// another replica holding it.
@@ -160,6 +164,14 @@ func (w *OSVMirrorWorker) WithMetrics(reg *metrics.Registry) *OSVMirrorWorker {
 // Alpine release and source package of each. It must be called before Start.
 func (w *OSVMirrorWorker) WithApkSources(s *vuln.ApkSources) *OSVMirrorWorker {
 	w.apkSources = s
+
+	return w
+}
+
+// WithExploit sets the KEV and EPSS signals the stored findings are counted by.
+// It must be called before Start.
+func (w *OSVMirrorWorker) WithExploit(e *exploit.Enricher) *OSVMirrorWorker {
+	w.exploit = e
 
 	return w
 }
@@ -779,6 +791,7 @@ func (w *OSVMirrorWorker) reconcile(
 		ScanStatus: "completed", ScannedAt: &matchedAt,
 	}
 	res.CriticalCount, res.HighCount, res.MediumCount, res.LowCount = vuln.CountSeverities(now)
+	w.countSignals(ctx, res)
 
 	// A requested scan reports the findings the repository opted out of here, so
 	// an empty skipped match does not stand in for it.
@@ -810,6 +823,22 @@ func (w *OSVMirrorWorker) reconcile(
 	w.announce(ctx, run, p, added, removed)
 
 	return nil
+}
+
+// countSignals sets the KEV and EPSS aggregates of res, as a requested scan does
+// for its result. A failed read leaves none, which the next feed import corrects.
+func (w *OSVMirrorWorker) countSignals(ctx context.Context, res *models.VulnScanResult) {
+	if w.exploit == nil || len(res.Vulnerabilities) == 0 {
+		return
+	}
+
+	aggs, err := w.exploit.Aggregates(ctx, res.Vulnerabilities)
+	if err != nil {
+		w.log.Errorw("osv mirror: reading exploit signals", "error", err)
+		return
+	}
+
+	res.KEVCount, res.MaxEPSS = aggs[0].KEVCount, aggs[0].MaxEPSS
 }
 
 func (w *OSVMirrorWorker) countFindings(added, removed int, updated bool) {
