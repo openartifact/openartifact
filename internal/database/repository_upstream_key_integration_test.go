@@ -31,22 +31,30 @@ func TestRepositoryUpstreamKeyURLRoundTrip(t *testing.T) {
 		t.Fatalf("CreateRepository: %v", err)
 	}
 
-	for _, next := range [][]string{{"https://keys.example/new.asc"}, nil} {
+	stored := func(want []string) *models.Repository {
+		t.Helper()
+
 		got, err := pg.GetRepositoryByName(ctx, repo.Name)
 		if err != nil || got == nil {
 			t.Fatalf("GetRepositoryByName: %v, %v", got, err)
 		}
 
-		if !slices.Equal(got.UpstreamKeyURLs, repo.UpstreamKeyURLs) {
-			t.Fatalf("UpstreamKeyURLs = %q, want %q", got.UpstreamKeyURLs, repo.UpstreamKeyURLs)
+		if !slices.Equal(got.UpstreamKeyURLs, want) {
+			t.Fatalf("UpstreamKeyURLs = %q, want %q", got.UpstreamKeyURLs, want)
 		}
 
+		return got
+	}
+
+	got := stored(repo.UpstreamKeyURLs)
+
+	for _, next := range [][]string{{"https://keys.example/new.asc"}, nil} {
 		got.UpstreamKeyURLs = next
 		if err := pg.UpdateRepositorySettings(ctx, got, RepositorySettingsChange{}); err != nil {
 			t.Fatalf("UpdateRepositorySettings: %v", err)
 		}
 
-		repo.UpstreamKeyURLs = next
+		got = stored(next)
 	}
 
 	rpm := &models.Repository{
