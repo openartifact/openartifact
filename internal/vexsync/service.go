@@ -34,6 +34,14 @@ const (
 	// syncTimeout bounds one sync started by StartSync: the fetch of every
 	// changed document, their storage and the materialization.
 	syncTimeout = 30 * time.Minute
+
+	// fetchFor bounds the fetch of a sync, here and in the worker, which gives a
+	// sync as long as syncTimeout: what was read by then is stored, and the next
+	// sync goes on from there.
+	fetchFor = 20 * time.Minute
+
+	// recordTimeout bounds the record of a sync that ran out of time.
+	recordTimeout = 30 * time.Second
 )
 
 // ErrSyncRunning is returned by SyncFeed when a sync of the feed is already
@@ -199,7 +207,7 @@ func (s *Service) syncClaimed(ctx context.Context, feedID string) (models.VEXFee
 
 	res, err := s.fetch(ctx, feed)
 	if err != nil {
-		return res, err
+		return res, errors.Join(err, s.recordTimeout(ctx, feed.ID))
 	}
 
 	if err := s.db.RecordVEXFeedSync(ctx, feed.ID, res); err != nil {
@@ -221,6 +229,24 @@ func (s *Service) syncClaimed(ctx context.Context, feedID string) (models.VEXFee
 	return res, s.applyFeed(ctx, feed, newTargetIndex(targets))
 }
 
+// recordTimeout records the attempt of a sync whose ctx ran out of time, so that
+// the feed shows it and is not due again before its interval. A sync that was
+// cancelled is not recorded: it runs again after the restart.
+func (s *Service) recordTimeout(ctx context.Context, feedID string) error {
+	if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), recordTimeout)
+	defer cancel()
+
+	if err := s.db.RecordVEXFeedSync(ctx, feedID, models.VEXFeedSyncResult{Error: "the sync ran out of time"}); err != nil {
+		return fmt.Errorf("record VEX feed sync: %w", err)
+	}
+
+	return nil
+}
+
 // fetch downloads the changed documents of the feed and stores each one. A
 // failed download is a result without success; only a storage failure is an
 // error. The cursor advances past rejected documents too (they are counted
@@ -229,6 +255,7 @@ func (s *Service) syncClaimed(ctx context.Context, feedID string) (models.VEXFee
 func (s *Service) fetch(ctx context.Context, feed *models.VEXFeed) (models.VEXFeedSyncResult, error) {
 	out, err := s.fetcher.Fetch(ctx, csaf.Source{
 		URL: feed.URL, RequireSignature: feed.RequireSignature, PGPKeys: feed.PGPKeys, Since: feed.CursorAt,
+		FetchFor: fetchFor,
 	})
 	if err != nil {
 		if ctx.Err() != nil {

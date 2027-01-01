@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 70e6a5861004c6ef300cc878d9f5d9ec6c99ffc8361649c27111da029eebdb11 -->
+<!-- English source sha256: 9892559bde847566975e622aeb6a092680a260107b37c16929e96b4cc7647889 -->
 
 # 供应商 VEX 订阅源
 
@@ -57,7 +57,7 @@ URL 必须是 `https`。纯 `http` 只对回环地址接受。和其他出站 UR
 
 ## 文档如何被检查
 
-每次同步只读取自上次成功同步以来变更过的文档。
+每次同步只读取自上次成功同步以来变更过的文档。一次同步最多读取 5000 个文档,20 分钟后不再读取新文档,从最早的变更开始。下一次同步从那里继续,所以大型订阅源需要多次同步。想更快读完时,用 `POST …/sync` 启动下一次同步。
 
 - **哈希。** 当供应商在文档旁边发布 `.sha256` 或 `.sha512` 文件时,文档必须与它匹配。
 - **签名。** 当供应商发布分离的 `.asc` 签名时,它必须校验通过。密钥来自 `pgp_keys`(当你设置了它时)。否则服务端使用供应商 `provider-metadata.json` 中列出、且指纹匹配的密钥。

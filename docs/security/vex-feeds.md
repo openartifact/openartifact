@@ -53,7 +53,7 @@ The URL must be `https`. Plain `http` is accepted only for a loopback address. P
 
 ## How documents are checked
 
-Each sync reads only the documents that changed since the previous successful sync.
+Each sync reads only the documents that changed since the previous successful sync. A sync reads at most 5000 documents, and no new ones after 20 minutes, the oldest changes first. The next sync goes on from there, so a large feed takes several syncs. To read it sooner, start the next one with `POST …/sync`.
 
 - **Hash.** When the vendor publishes a `.sha256` or `.sha512` file next to a document, the document must match it.
 - **Signature.** When the vendor publishes a detached `.asc` signature, it must verify. The keys come from `pgp_keys` when you set it. Otherwise the server uses the keys listed in the vendor's `provider-metadata.json` whose fingerprint matches.

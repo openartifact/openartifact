@@ -235,6 +235,43 @@ func TestApplyFeedsDropsMatchesTheScansNoLongerReport(t *testing.T) {
 	}
 }
 
+// A sync that runs out of time is recorded as a failed attempt: the feed shows it
+// and waits for its interval instead of being due again at once. A cancelled one
+// is not.
+func TestSyncFeedRecordsATimeout(t *testing.T) {
+	for name, tc := range map[string]struct {
+		stop     func() (context.Context, context.CancelFunc)
+		recorded int
+	}{
+		"timeout": {func() (context.Context, context.CancelFunc) {
+			return context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+		}, 1},
+		"cancelled": {func() (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+
+			return ctx, cancel
+		}, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			srv := newVendorServer(t)
+			db := newMemStore(scannedTargets()...)
+			db.addFeed(&models.VEXFeed{ID: feedID, Name: "acme", URL: srv.URL + "/vex.json", Enabled: true})
+
+			ctx, cancel := tc.stop()
+			defer cancel()
+
+			if _, err := newTestService(t, db, srv).SyncFeed(ctx, feedID); err == nil {
+				t.Fatal("the stopped sync reported no error")
+			}
+
+			if len(db.syncs) != tc.recorded || tc.recorded > 0 && (db.syncs[0].Success || db.syncs[0].Error == "") {
+				t.Errorf("recorded syncs = %+v, want %d failed", db.syncs, tc.recorded)
+			}
+		})
+	}
+}
+
 func TestStartSyncRefusesAFeedAlreadySyncing(t *testing.T) {
 	srv := newVendorServer(t)
 	srv.hit, srv.release = make(chan struct{}), make(chan struct{})
