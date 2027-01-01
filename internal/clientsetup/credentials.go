@@ -221,6 +221,12 @@ var credentials = map[string]map[string]Credential{ //nolint:gochecknoglobals //
 			Note:  "A private repository: a ~/.netrc entry (machine HOST login oa password TOKEN, chmod 600).",
 		},
 	},
+	"homebrew": {
+		"Homebrew": {
+			Env:  []string{"HOMEBREW_DOCKER_REGISTRY_TOKEN"},
+			Note: "HOMEBREW_DOCKER_REGISTRY_TOKEN carries the token for the bottles; brew sends no credentials for the package index.",
+		},
+	},
 	"ansible": {
 		"ansible-galaxy": {
 			Env:   []string{"ANSIBLE_GALAXY_SERVER_<ID>_TOKEN"},

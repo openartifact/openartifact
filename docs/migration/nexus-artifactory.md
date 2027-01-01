@@ -74,7 +74,7 @@ Format names on the source side differ from OpenArtifact's:
 
 ### Formats without a Nexus or Artifactory importer
 
-OpenArtifact hosts 29 formats; these 13 have no Nexus or Artifactory importer and are refused with an error for that `--repo`: `ansible`, `apk`, `cocoapods`, `composer`, `cran`, `gitlfs`, `huggingface`, `nix`, `p2`, `pacman`, `pub`, `swift` and `terraform`. Recreate those repositories in OpenArtifact and publish their packages with the native client. The 0.14 importer in [Upgrading from OpenArtifact 0.14](openartifact.md) covers the ones 0.14 already had (not `cocoapods`, `cran`, `gitlfs`, `p2`, `pub` and `swift`), but only for an OpenArtifact source.
+OpenArtifact supports 31 formats; these 14 have no Nexus or Artifactory importer and are refused with an error for that `--repo`: `ansible`, `apk`, `cocoapods`, `composer`, `cran`, `gitlfs`, `homebrew`, `huggingface`, `nix`, `p2`, `pacman`, `pub`, `swift` and `terraform`. Recreate those repositories in OpenArtifact and publish their packages with the native client. The 0.14 importer in [Upgrading from OpenArtifact 0.14](openartifact.md) covers the ones 0.14 already had (not `cocoapods`, `cran`, `gitlfs`, `p2`, `pub` and `swift`), but only for an OpenArtifact source.
 
 ## Flags
 

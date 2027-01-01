@@ -440,6 +440,18 @@ describe('cran', () => {
   })
 })
 
+describe('homebrew', () => {
+  const origin = 'https://oa.example'
+
+  it('points brew at the repository for the index and the bottles', () => {
+    const [brew] = clientSetup('homebrew', origin, 'brew', 'proxy')
+    expect(brew!.configure).toContain('export HOMEBREW_API_DOMAIN=https://oa.example/repos/brew/api\n')
+    expect(brew!.configure).toContain('export HOMEBREW_ARTIFACT_DOMAIN=https://oa.example/repos/brew\n')
+    expect(brew!.publish).toBeUndefined()
+    expect(pullCommand('homebrew', origin, 'brew', 'openssl@3', '3.5.10')).toBe('brew install openssl@3')
+  })
+})
+
 describe('huggingface', () => {
   const origin = 'https://oa.example'
 

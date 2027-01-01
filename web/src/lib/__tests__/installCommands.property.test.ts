@@ -74,6 +74,7 @@ function expectedArgv(format: string, o: { url: string; host: string }, repo: st
     case 'gitlfs': return ['curl', '-fO', `${base}/objects/${pkg}`]
     case 'go': return [`GOPROXY=${base}`, 'go', 'get', `${pkg}@${version}`]
     case 'helm': return ['helm', 'pull', pkg, '--repo', base, '--version', version]
+    case 'homebrew': return ['brew', 'install', pkg]
     case 'huggingface': {
       const m = /^(datasets|spaces)\/(.*)$/s.exec(pkg)
       const kind = m ? ['--repo-type', m[1] === 'datasets' ? 'dataset' : 'space'] : []
@@ -160,8 +161,8 @@ describe('pullCommand (property)', () => {
     }))
   })
 
-  it('points every URL argument under the repository base URL (apk, composer, conan, deb, pacman, rpm and xbps commands carry none)', () => {
-    fc.assert(fc.property(fc.constantFrom(...ALL_FORMATS.filter((f) => f !== 'apk' && f !== 'composer' && f !== 'conan' && f !== 'deb' && f !== 'docker' && f !== 'pacman' && f !== 'rpm' && f !== 'swift' && f !== 'terraform' && f !== 'xbps')), origin, repoName, hostileWord, hostileWord, (format, o, repo, pkg, version) => {
+  it('points every URL argument under the repository base URL (apk, composer, conan, deb, pacman, rpm homebrew and xbps commands carry none)', () => {
+    fc.assert(fc.property(fc.constantFrom(...ALL_FORMATS.filter((f) => f !== 'apk' && f !== 'composer' && f !== 'conan' && f !== 'deb' && f !== 'docker' && f !== 'homebrew' && f !== 'pacman' && f !== 'rpm' && f !== 'swift' && f !== 'terraform' && f !== 'xbps')), origin, repoName, hostileWord, hostileWord, (format, o, repo, pkg, version) => {
       const base = repoBaseUrl(format, o.url, repo)
       const cmd = pullCommand(format, o.url, repo, pkg, version)
       const words = format === 'sbt' || format === 'ivy' || format === 'cocoapods' ? [cmd] : shellWords(cmd)

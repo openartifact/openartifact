@@ -160,6 +160,9 @@ export function pullCommand(
       return `GOPROXY=${q(base)} go get ${q(`${pkg}@${version}`)}`
     case 'helm':
       return `helm pull ${q(pkg)} --repo ${q(base)} --version ${q(version)}`
+    case 'homebrew':
+      // brew installs the version of its index only; the repository is in the environment.
+      return `brew install ${q(pkg)}`
     case 'huggingface': {
       const { id, type } = huggingfaceRepoArgs(pkg)
       const kind = type === 'model' ? '' : ` --repo-type ${type}`

@@ -23,6 +23,7 @@ func init() { //nolint:gochecknoinits // test-only format registry, see above
 		"docker":      DockerHooks,
 		"go":          GoHooks,
 		"helm":        HelmHooks,
+		"homebrew":    HomebrewHooks,
 		"huggingface": HuggingFaceHooks,
 		"ivy":         IvyHooks,
 		"maven":       MavenHooks,

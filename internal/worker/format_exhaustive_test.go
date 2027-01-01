@@ -53,6 +53,7 @@ func TestGroupMetadataCoversEveryFormat(t *testing.T) {
 		"gitlfs",
 		"go",
 		"helm",
+		"homebrew",
 		"huggingface",
 		"ivy",
 		"maven",

@@ -29,7 +29,7 @@ Replace `HOST` with your server (for example `http://localhost:8080`) and `REPO`
 
 ## Format matrix
 
-`Format id` is the `format` value you use when creating a repository. Every format but Git LFS can be a proxy, every format but CocoaPods, Git LFS and Eclipse p2 a group repository, and every format but CocoaPods, Hugging Face and Eclipse p2 a hosted one (see [hosted, proxy, group](../repositories/hosted-proxy-group.md)). The Upload column shows how you publish to a hosted repository.
+`Format id` is the `format` value you use when creating a repository. Every format but Git LFS can be a proxy, every format but CocoaPods, Git LFS, Homebrew and Eclipse p2 a group repository, and every format but CocoaPods, Homebrew, Hugging Face and Eclipse p2 a hosted one (see [hosted, proxy, group](../repositories/hosted-proxy-group.md)). The Upload column shows how you publish to a hosted repository.
 
 | Format | Format id | Client URL | Types | Upload | Page |
 |---|---|---|---|---|---|
@@ -46,6 +46,7 @@ Replace `HOST` with your server (for example `http://localhost:8080`) and `REPO`
 | Git LFS | `gitlfs` | `HOST/repos/gitlfs/REPO` (`lfs.url`) | hosted | `git push` (`PUT /objects/<oid>` after `POST /objects/batch`) | [gitlfs](gitlfs.md) |
 | Go modules | `go` | `GOPROXY=HOST/repos/REPO` | hosted, proxy, group | `PUT <module>/@v/<version>` (module zip) | [go](go.md) |
 | Helm | `helm` | `HOST/repos/REPO/` (`index.yaml`, `charts/`) | hosted, proxy, group | `POST /charts` (raw chart `.tgz`) | [helm](helm.md) |
+| Homebrew | `homebrew` | `HOMEBREW_API_DOMAIN=HOST/repos/REPO/api` and `HOMEBREW_ARTIFACT_DOMAIN=HOST/repos/REPO` | proxy | none (download only) | [homebrew](homebrew.md) |
 | Hugging Face | `huggingface` | `HF_ENDPOINT=HOST/repos/REPO` | proxy, group | none (download only) | [huggingface](huggingface.md) |
 | Ivy | `ivy` | `HOST/repos/ivy/REPO` | hosted, proxy, group | `PUT` per file (`ivy:publish`) | [ivy-sbt](ivy-sbt.md) |
 | Maven | `maven` | `HOST/repos/maven/REPO` | hosted, proxy, group | `PUT` per file (`mvn deploy`) | [maven](maven.md) |
@@ -96,7 +97,7 @@ Debian and RPM have no upload route under `/repos/REPO/`. Upload them through th
 
 ## Proxy and group repositories
 
-Every format in the matrix but Git LFS can be a proxy repository, and every format but CocoaPods, Eclipse p2, Git LFS and xbps a group; Hugging Face exists only as proxy and group, CocoaPods and Eclipse p2 only as proxy, Git LFS only as hosted; xbps has no group. Proxy and group repositories are read-only: writes answer `405`. Each format page has a Proxy and a Group section with the format-specific behaviour.
+Every format in the matrix but Git LFS can be a proxy repository, and every format but CocoaPods, Eclipse p2, Git LFS, Homebrew and xbps a group; Hugging Face exists only as proxy and group, CocoaPods, Eclipse p2 and Homebrew only as proxy, Git LFS only as hosted; xbps has no group. Proxy and group repositories are read-only: writes answer `405`. Each format page has a Proxy and a Group section with the format-specific behaviour.
 
 ## Authentication
 

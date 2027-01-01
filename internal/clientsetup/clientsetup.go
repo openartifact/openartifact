@@ -732,6 +732,22 @@ func CocoaPodsBuilder(c target) []Snippet {
 	}}
 }
 
+// HomebrewBuilder configures brew. HOMEBREW_ARTIFACT_DOMAIN rather than
+// HOMEBREW_BOTTLE_DOMAIN: only the former sends a token for the bottles. brew
+// has no credentials for the index: a private repository serves it the bottles only.
+func HomebrewBuilder(c target) []Snippet {
+	return []Snippet{{
+		Client: "Homebrew",
+		Configure: fmt.Sprintf(
+			"# ~/.zprofile or ~/.bash_profile\nexport HOMEBREW_API_DOMAIN=%[1]s/api\nexport HOMEBREW_ARTIFACT_DOMAIN=%[1]s"+
+				"\n\n# fail instead of downloading bottles from ghcr.io directly\nexport HOMEBREW_ARTIFACT_DOMAIN_NO_FALLBACK=1"+
+				"\n\n# private repository: token for the bottles\nexport HOMEBREW_DOCKER_REGISTRY_TOKEN=<TOKEN>"+
+				"\n\n# install\nbrew update\nbrew install PACKAGE",
+			c.base,
+		),
+	}}
+}
+
 // AnsibleBuilder configures ansible-galaxy against the Galaxy v3 API rooted at
 // the repository's /api/ path. Galaxy sends the API token as `Token <token>`.
 // Proxy and group repositories are read-only, so they carry no publish hint.
