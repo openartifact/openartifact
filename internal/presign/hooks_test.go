@@ -16,6 +16,7 @@ func TestMain(m *testing.M) {
 		"ansible":   AnsibleBlobPath,
 		"cargo":     CargoBlobPath,
 		"cocoapods": CocoaPodsBlobPath,
+		"homebrew":  HomebrewBlobPath,
 		"composer":  ComposerBlobPath,
 		"conan":     ConanBlobPath,
 		"conda":     CondaBlobPath,

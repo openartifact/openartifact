@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 24d3bfad61867e5d186624d643c5addcf574ec666172789ced6d79f20ae80bc9 -->
+<!-- English source sha256: c1b8ecf0f67c013142f2185274b064f5a494658ada77da0404d6b9d96614c49a -->
 
 # 包格式
 
@@ -33,7 +33,7 @@ OpenArtifact 原生支持多种包格式,每种都位于其客户端期望的 UR
 
 ## 格式矩阵
 
-`Format id` 是创建仓库时使用的 `format` 值。除 Git LFS 外,每种格式都能作为代理仓库;除 CocoaPods、Git LFS 和 Eclipse p2 外,每种格式都能作为组合仓库;除 CocoaPods、Hugging Face 和 Eclipse p2 外,每种格式都能作为托管仓库(见[托管、代理与组合](../repositories/hosted-proxy-group.md))。Upload 列展示如何发布到托管仓库。
+`Format id` 是创建仓库时使用的 `format` 值。除 Git LFS 外,每种格式都能作为代理仓库;除 CocoaPods、Git LFS、Homebrew 和 Eclipse p2 外,每种格式都能作为组合仓库;除 CocoaPods、Homebrew、Hugging Face 和 Eclipse p2 外,每种格式都能作为托管仓库(见[托管、代理与组合](../repositories/hosted-proxy-group.md))。Upload 列展示如何发布到托管仓库。
 
 | 格式 | 格式 id | 客户端 URL | 类型 | 上传 | 页面 |
 |---|---|---|---|---|---|
@@ -50,6 +50,7 @@ OpenArtifact 原生支持多种包格式,每种都位于其客户端期望的 UR
 | Git LFS | `gitlfs` | `HOST/repos/gitlfs/REPO`(`lfs.url`) | 托管 | `git push`(在 `POST /objects/batch` 之后 `PUT /objects/<oid>`) | [gitlfs](gitlfs.md) |
 | Go 模块 | `go` | `GOPROXY=HOST/repos/REPO` | 托管、代理、组合 | `PUT <module>/@v/<version>`(模块 zip) | [go](go.md) |
 | Helm | `helm` | `HOST/repos/REPO/`(`index.yaml`、`charts/`) | 托管、代理、组合 | `POST /charts`(原始 chart `.tgz`) | [helm](helm.md) |
+| Homebrew | `homebrew` | `HOMEBREW_API_DOMAIN=HOST/repos/REPO/api` 和 `HOMEBREW_ARTIFACT_DOMAIN=HOST/repos/REPO` | 代理 | 无(仅下载) | [homebrew(英文)](../../formats/homebrew.md) |
 | Hugging Face | `huggingface` | `HF_ENDPOINT=HOST/repos/REPO` | 代理、组合 | 无(仅下载) | [huggingface](huggingface.md) |
 | Ivy | `ivy` | `HOST/repos/ivy/REPO` | 托管、代理、组合 | 逐文件 `PUT`(`ivy:publish`) | [ivy-sbt](ivy-sbt.md) |
 | Maven | `maven` | `HOST/repos/maven/REPO` | 托管、代理、组合 | 逐文件 `PUT`(`mvn deploy`) | [maven](maven.md) |
@@ -100,7 +101,7 @@ Debian 和 RPM 在 `/repos/REPO/` 下没有上传路由。请通过 `/api/v1/rep
 
 ## 代理与组合仓库
 
-矩阵中除 Git LFS 外,每种格式都能作为代理仓库;除 CocoaPods、Eclipse p2、Git LFS 和 xbps 外,每种格式都能作为组合仓库。Hugging Face 只作为代理和组合存在,CocoaPods 和 Eclipse p2 只作为代理,Git LFS 只作为托管;xbps 没有组合。代理和组合仓库是只读的:写入返回 `405`。每个格式页面都有 Proxy 和 Group 小节,说明该格式特有的行为。
+矩阵中除 Git LFS 外,每种格式都能作为代理仓库;除 CocoaPods、Eclipse p2、Git LFS、Homebrew 和 xbps 外,每种格式都能作为组合仓库。Hugging Face 只作为代理和组合存在,CocoaPods、Eclipse p2 和 Homebrew 只作为代理,Git LFS 只作为托管;xbps 没有组合。代理和组合仓库是只读的:写入返回 `405`。每个格式页面都有 Proxy 和 Group 小节,说明该格式特有的行为。
 
 ## 认证
 

@@ -18,9 +18,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           v-for="c in block.commands"
           :key="c.id"
           type="button"
-          :aria-pressed="c.id === current.id"
+          :aria-pressed="c.id === current?.id"
           class="h-7 rounded-md px-3 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary max-md:h-11"
-          :class="c.id === current.id ? 'bg-primary-soft text-primary' : 'text-muted hover:text-foreground'"
+          :class="c.id === current?.id ? 'bg-primary-soft text-primary' : 'text-muted hover:text-foreground'"
           @click="mode = c.id"
         >{{ t(`artifact.install.mode.${c.id}`) }}</button>
       </div>
@@ -39,7 +39,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </span>
       </p>
 
-      <div class="flex items-start gap-1 rounded-md border border-border bg-surface-hover pl-3">
+      <div v-if="current" class="flex items-start gap-1 rounded-md border border-border bg-surface-hover pl-3">
         <code class="min-w-0 flex-1 overflow-x-auto whitespace-pre py-2 font-mono text-xs text-foreground" data-testid="install-command">{{ current.code }}</code>
         <CopyButton :text="current.code" :label="t('artifact.install.copy')" />
       </div>
@@ -92,12 +92,14 @@ const props = defineProps<{
   version: string
   /** Checksum of the primary file; for Docker the manifest digest of the digest-pinned pull. */
   sha256?: string
+  /** The package a proxy recorded for the cached file, when it did. */
+  releaseName?: string
   quarantined: boolean
   critical: number
 }>()
 
 const uid = useId()
-const block = computed(() => installBlock(props.format, publicOrigin(), props.repo, props.pkg, props.version, props.sha256, props.repoType))
+const block = computed(() => installBlock(props.format, publicOrigin(), props.repo, props.pkg, props.version, props.sha256, props.repoType, props.releaseName))
 const mode = ref<'tag' | 'digest'>('tag')
-const current = computed(() => block.value.commands.find((c) => c.id === mode.value) ?? block.value.commands[0]!)
+const current = computed(() => block.value.commands.find((c) => c.id === mode.value) ?? block.value.commands[0])
 </script>

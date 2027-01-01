@@ -82,6 +82,12 @@ func (s *Service) checkUnlisted(
 		return nil
 	}
 
+	return checkRelease(g, entry, pkg)
+}
+
+// checkRelease is the curation verdict on a cached package file by the release
+// recorded with it; pkg is its package as in checkUnlisted.
+func checkRelease(g versionGate, entry *models.ProxyCacheEntry, pkg string) error {
 	if rel := entry.Release; rel != nil && rel.Blob == entry.BlobKey {
 		return checkGate(g, rel.Name, rel.Version, time.Time{})
 	}

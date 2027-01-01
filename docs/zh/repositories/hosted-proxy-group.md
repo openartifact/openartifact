@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 6ff40fb0ee364cf85a53db3ad62b4f3f5743da84f3d670f249d20a42b291a59f -->
+<!-- English source sha256: d1436bc56035e2f8ade1da6ee563a8581156aad0f303e6e6befba292a8e40ab8 -->
 
 # 托管、代理与组合仓库
 
@@ -30,7 +30,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 ## 类型与格式支持
 
-除 gitlfs 外,每种格式都能做代理;除 cocoapods、gitlfs 和 p2 外,每种格式都能做组合;除 cocoapods、huggingface 和 p2 外,每种格式都能做托管(托管的 cocoapods、huggingface 或 p2 仓库,组合的 cocoapods 或 p2 仓库,以及代理或组合的 gitlfs 仓库,都以 `400 validation_failed` 拒绝)。代理仓库是只读的:上传和删除返回 `405`。组合仓库同样如此,除非设置了[部署目标](#通过组合仓库发布部署目标):此时发往组合仓库的发布会存进那个托管成员(删除仍返回 `405`)。
+除 gitlfs 外,每种格式都能做代理;除 cocoapods、gitlfs、homebrew 和 p2 外,每种格式都能做组合;除 cocoapods、homebrew、huggingface 和 p2 外,每种格式都能做托管(托管的 cocoapods、homebrew、huggingface 或 p2 仓库,组合的 cocoapods、homebrew 或 p2 仓库,以及代理或组合的 gitlfs 仓库,都以 `400 validation_failed` 拒绝)。代理仓库是只读的:上传和删除返回 `405`。组合仓库同样如此,除非设置了[部署目标](#通过组合仓库发布部署目标):此时发往组合仓库的发布会存进那个托管成员(删除仍返回 `405`)。
 
 代理需要一个 `upstream_url`;raw 代理也可以改为使用[多个上游](#一个-raw-代理中的多个上游)。下列格式有默认值,可以省略:
 
@@ -44,6 +44,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 | cran | `https://cloud.r-project.org` |
 | docker | `https://registry-1.docker.io` |
 | go | `https://proxy.golang.org` |
+| homebrew | `https://formulae.brew.sh` |
 | huggingface | `https://huggingface.co` |
 | nix | `https://cache.nixos.org` |
 | pub | `https://pub.dev` |
@@ -140,7 +141,7 @@ curl -X PUT HOST/api/v1/repositories/maven-all/members -H "Authorization: Bearer
 - 含空段、`.`、`..`、反斜杠、控制字符或结尾 `/` 的路径返回 `404`。
 - 发往上游的请求要求 `Accept-Encoding: identity`,所以字节被原样镜像。
 
-各格式特有的代理行为在各格式页面:[Ansible](../formats/ansible.md#代理)、[apk](../formats/apk.md#代理)、[Cargo](../formats/cargo.md#代理)、[CocoaPods](../formats/cocoapods.md#缓存了哪些内容)、[Composer](../formats/composer.md#代理)、[Conan](../formats/conan.md#代理)、[Conda](../formats/conda.md#代理)、[CRAN](../formats/cran.md#代理)、[Debian](../formats/debian.md#代理)、[Docker](../formats/docker.md#代理)、[Go](../formats/go.md#代理)、[Helm](../formats/helm.md#代理)、[Hugging Face](../formats/huggingface.md#缓存与版本固定)、[Ivy 与 sbt](../formats/ivy-sbt.md#代理)、[Maven](../formats/maven.md#代理)、[Nix](../formats/nix.md#代理)、[npm](../formats/npm.md#代理)、[NuGet](../formats/nuget.md#代理)、[Eclipse p2](../formats/p2.md#代理会重写什么)、[pacman](../formats/pacman.md#代理)、[Pub](../formats/pub.md#代理)、[PyPI](../formats/pypi.md#代理)、[raw](../formats/raw.md#代理)、[RPM](../formats/rpm.md#代理)、[RubyGems](../formats/rubygems.md#代理)和 [Terraform](../formats/terraform.md#代理仓库)。
+各格式特有的代理行为在各格式页面:[Ansible](../formats/ansible.md#代理)、[apk](../formats/apk.md#代理)、[Cargo](../formats/cargo.md#代理)、[CocoaPods](../formats/cocoapods.md#缓存了哪些内容)、[Composer](../formats/composer.md#代理)、[Conan](../formats/conan.md#代理)、[Conda](../formats/conda.md#代理)、[CRAN](../formats/cran.md#代理)、[Debian](../formats/debian.md#代理)、[Docker](../formats/docker.md#代理)、[Go](../formats/go.md#代理)、[Helm](../formats/helm.md#代理)、[Homebrew](../../formats/homebrew.md#what-is-cached)(英文)、[Hugging Face](../formats/huggingface.md#缓存与版本固定)、[Ivy 与 sbt](../formats/ivy-sbt.md#代理)、[Maven](../formats/maven.md#代理)、[Nix](../formats/nix.md#代理)、[npm](../formats/npm.md#代理)、[NuGet](../formats/nuget.md#代理)、[Eclipse p2](../formats/p2.md#代理会重写什么)、[pacman](../formats/pacman.md#代理)、[Pub](../formats/pub.md#代理)、[PyPI](../formats/pypi.md#代理)、[raw](../formats/raw.md#代理)、[RPM](../formats/rpm.md#代理)、[RubyGems](../formats/rubygems.md#代理)和 [Terraform](../formats/terraform.md#代理仓库)。
 
 ### 在 Web UI 里编辑代理设置
 
@@ -176,6 +177,7 @@ curl -X PUT HOST/api/v1/repositories/maven-all/members -H "Authorization: Bearer
 | deb | `dists/` 元数据;`pool/` 之外的 `.deb` 和 `.udeb` | `pool/` 之下的 `.deb` 和 `.udeb` |
 | go | `@v/list`、`@latest`、分支查询的 `.info` | 规范版本的 `.info`、`.mod`、`.zip` |
 | helm | `index.yaml`、`.prov` | chart 归档 |
+| homebrew | `api/....json`、按版本请求的 manifest | bottle 和按 digest 请求的 manifest |
 | ivy、sbt | `-SNAPSHOT` 文件和元数据 | 通过其已发布校验和的发布文件 |
 | maven | `maven-metadata.xml`、`archetype-catalog.xml`、`-SNAPSHOT` 文件 | 已发布的制品及其校验和与签名文件 |
 | npm | packument | tarball |
@@ -284,7 +286,7 @@ oa repo cache rm npm-proxy --package left-pad --version 1.3.0
 
 上游未说明发布时间的版本不会被隐藏。已在缓存中的文件继续提供。版本一旦足够旧就会自动可见(渲染出的文档最多每几分钟重新校验一次)。包含该代理的组合仓库继承这个过滤器。
 
-该闸门适用于上游元数据为每个版本标注日期的格式:npm、pypi、composer、helm、nuget、rubygems、go、cargo、conda、ansible、pub、huggingface(按提交日期;分支或 tag 移到足够旧的最新提交,见 [Hugging Face](../formats/huggingface.md#最小发布时长与策展))。闸门打开时 conda 代理会重建 `repodata.json` 和 `.zst`(`.bz2` 返回 `404`)。其他代理格式(例如 deb、rpm、apk、pacman、maven、docker、nix、terraform、raw、cocoapods)忽略该设置,因为它们的上游元数据不为任何版本标注日期。
+该闸门适用于上游元数据为每个版本标注日期的格式:npm、pypi、composer、helm、nuget、rubygems、go、cargo、conda、ansible、pub、huggingface(按提交日期;分支或 tag 移到足够旧的最新提交,见 [Hugging Face](../formats/huggingface.md#最小发布时长与策展))。闸门打开时 conda 代理会重建 `repodata.json` 和 `.zst`(`.bz2` 返回 `404`)。其他代理格式(例如 deb、rpm、apk、pacman、maven、docker、nix、terraform、raw、cocoapods、homebrew)忽略该设置,因为它们的上游元数据不为任何版本标注日期。
 
 ### 软件包策展
 
@@ -312,6 +314,7 @@ oa repo cache rm npm-proxy --package left-pad --version 1.3.0
 | cargo | 小写,`_` 视为 `-` | 同索引所显示 |
 | conda | repodata 条目的 `name`,小写 | 该条目的 `version` |
 | ansible | `namespace.name`,小写 | 同 Galaxy 所显示 |
+| homebrew | `brew` 所显示的 formula 名:`jq`、`openssl@3` | 带上 revision:`3.24.52_1` |
 | huggingface | 与 Hub 上一致的仓库 id,小写:`org/model`、`datasets/org/name`、`spaces/org/name` | 完整的提交哈希 |
 | cocoapods | 发布时的 pod 名,保留大小写:`Alamofire` | pod 版本:`5.9.1` |
 | maven、ivy、sbt | `group:artifact` | 同版本目录所显示 |
@@ -350,6 +353,7 @@ Composer 版本同样有很多写法:Composer 把 `1.1.0`、`v1.1.0`、`V1.1.0`�
 | npm、pypi、composer、helm、nuget、rubygems、go、cargo、conda、ansible、pub、maven | 被阻止的版本不出现在代理渲染的内容里 | `403`,已缓存文件同样 |
 | ivy、sbt、deb、rpm、apk、pacman、conan | 按上游的样子提供:客户端仍可能列出被阻止的软件包 | `403`,已缓存文件同样 |
 | docker | tag 列表透传 | manifest:`403 DENIED`;按 digest 寻址的 blob 不受闸门限制 |
+| homebrew | 索引已签名,原样提供 | `403`,已缓存文件同样 |
 | huggingface | 被阻止的 revision 返回 `403` | `403` |
 | cocoapods | 被阻止的版本不出现在 shard 里;podspec 返回 `403` | `403`,已缓存文件同样 |
 | terraform、raw、nix | 不覆盖:规则没有效果 | 不覆盖 |

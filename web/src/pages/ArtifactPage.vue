@@ -82,6 +82,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             :pkg="pkgName"
             :version="entry.version"
             :sha256="detail?.sha256"
+            :release-name="releaseName"
             :quarantined="currentSummary?.quarantined === true"
             :critical="currentSummary?.vuln.critical ?? 0"
           />
@@ -155,6 +156,9 @@ const { repoName, pkgName, versions, entry, detail, summary, currentSummary, mov
 
 // A group repository has no verdict of its own: its members answer.
 const explainable = computed(() => repository.value !== null && repository.value.repo_type !== 'group')
+
+// Recorded by a proxy whose cached files are listed by path (a Homebrew bottle's formula).
+const releaseName = computed(() => detail.value?.metadata.find((m) => m.key === 'release_name')?.value)
 
 const worst = computed(() => worstSeverity(summary.value?.vuln))
 

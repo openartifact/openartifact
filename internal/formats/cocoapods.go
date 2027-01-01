@@ -6,7 +6,6 @@ package formats
 
 import (
 	"github.com/openartifact/openartifact/internal/clientsetup"
-	"github.com/openartifact/openartifact/internal/format/lifecycle"
 	"github.com/openartifact/openartifact/internal/format/plugin"
 	"github.com/openartifact/openartifact/internal/proxy"
 )
@@ -18,14 +17,5 @@ import (
 // would have to merge the shards of its members and relink their podspecs, which
 // the first-hit resolution of the groups does not do.
 func cocoapodsFormat() plugin.Format {
-	return plugin.Definition{
-		ID:        "cocoapods",
-		NewHosted: func(*plugin.Deps) (plugin.Hosted, error) { return noHosted{}, nil },
-		Supply:    plugin.NoAnalysis,
-		Snippets:  clientsetup.CocoaPodsBuilder,
-		Mirror:    plugin.ProxyOf(proxy.CocoaPodsHooks),
-		Merge:     plugin.NoGroup,
-		Meta:      lifecycle.None,
-		Store:     plugin.NoStorage,
-	}
+	return proxyOnly("cocoapods", clientsetup.CocoaPodsBuilder, proxy.CocoaPodsHooks)
 }

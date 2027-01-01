@@ -49,12 +49,14 @@ FROM (
     ) AS sib ON true
     WHERE f.deleted_at IS NULL AND f.listed AND f.repository_id = sqlc.arg(repo_id)::uuid AND f.id = sqlc.arg(id)::uuid
     UNION ALL
-    -- proxy cache: a cached upstream file of a proxy repository
+    -- proxy cache: a cached upstream file of a proxy repository; release_name is the package it was recorded as,
+    -- when that record is about the blob the row holds
     SELECT t.id::uuid, NULL::uuid, r.format::text, t.cache_key::text, ''::text, ''::text,
            t.cache_key::text, t.created_at::timestamptz, t.updated_at::timestamptz,
            NULL::uuid, t.blob_key::text, NULL::bigint, t.size_bytes::bigint,
            NULL::jsonb,
-           jsonb_build_object('content_type', COALESCE(t.content_type, ''), 'hit_count', t.hit_count::text)::jsonb
+           jsonb_build_object('content_type', COALESCE(t.content_type, ''), 'hit_count', t.hit_count::text,
+               'release_name', CASE WHEN t.release_identity::jsonb->>'blob' = t.blob_key THEN t.release_identity::jsonb->>'name' ELSE '' END)::jsonb
     FROM proxy_cache_entries t JOIN repositories r ON r.id = t.repository_id
     WHERE r.deleted_at IS NULL AND t.repository_id = sqlc.arg(repo_id)::uuid AND t.id = sqlc.arg(id)::uuid
       AND t.status_code = 200 AND t.blob_key IS NOT NULL

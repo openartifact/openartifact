@@ -24,4 +24,13 @@ describe('installBlock', () => {
     expect(block.commands[1]!.code).toContain(digest)
     expect(installBlock('docker', origin, 'img', 'img/app', 'latest', undefined).commands).toHaveLength(1)
   })
+
+  it('installs a cached homebrew bottle by its recorded formula, never by its cache path', () => {
+    const path = `v2/homebrew/core/openssl/3/blobs/sha256:${'a'.repeat(64)}`
+    const block = installBlock('homebrew', origin, 'brew', path, '', undefined, 'proxy', 'openssl@3')
+    expect(block.commands).toEqual([{ id: 'tag', code: 'brew install openssl@3' }])
+    const index = installBlock('homebrew', origin, 'brew', 'api/formula.jws.json', '', undefined, 'proxy')
+    expect(index.commands).toEqual([])
+    expect(index.clients.length).toBeGreaterThan(0)
+  })
 })

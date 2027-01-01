@@ -78,7 +78,7 @@ const LIMITS = {
   // The optional frontend telemetry wrapper.
   otelKB: 36,
   // The brand icons of every format (one data file): the one lazy chunk that is large by nature.
-  iconsKB: 40,
+  iconsKB: 42,
 }
 
 // Limit is about 1.3x the current initial bundle (159 KB); raise it only with a reason.

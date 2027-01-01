@@ -161,6 +161,7 @@ func TestRequestPath_EveryProxyFormat(t *testing.T) {
 			tfZipKey("random", "3.5.1", "linux_amd64", "p.zip"), "random/3.5.1/download/linux/amd64",
 		},
 		"huggingface": {hfFileDir + "datasets/squad/" + hfNew + "/a/b", "datasets/squad/resolve/" + hfNew + "/a/b"},
+		"homebrew":    same("v2/homebrew/core/jq/blobs/sha256:00"),
 		// Sharded and checked end to end above.
 		"cocoapods": {},
 		// Served through ServeOCI.

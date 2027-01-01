@@ -24,8 +24,8 @@ describe('allowedFormats', () => {
     expect(allowedFormats('proxy')).toContain('pacman')
     expect(allowedFormats('group')).toContain('pacman')
   })
-  it('offers every format but huggingface and p2 and cocoapods for hosted repositories', () => {
-    expect(allowedFormats('hosted')).toEqual(ALL_FORMATS.filter((f) => f !== 'huggingface' && f !== 'p2' && f !== 'cocoapods'))
+  it('offers every format but huggingface, p2, cocoapods and homebrew for hosted repositories', () => {
+    expect(allowedFormats('hosted')).toEqual(ALL_FORMATS.filter((f) => f !== 'huggingface' && f !== 'p2' && f !== 'cocoapods' && f !== 'homebrew'))
   })
   it('offers gitlfs for hosted repositories only', () => {
     expect(allowedFormats('hosted')).toContain('gitlfs')
@@ -46,8 +46,8 @@ describe('allowedFormats', () => {
     expect(isFormatAllowed('group', 'cocoapods')).toBe(false)
     expect(coerceFormat('group', 'cocoapods')).toBe(allowedFormats('group')[0])
   })
-  it('restricts proxy to ansible, apk, cargo, cocoapods, composer, conan, conda, cran, deb, docker, go, helm, huggingface, ivy, maven, nix, npm, nuget, p2, pacman, pub, pypi, raw, rpm, rubygems, sbt, swift, terraform and xbps in picker order', () => {
-    expect(allowedFormats('proxy')).toEqual(['ansible', 'apk', 'cargo', 'cocoapods', 'composer', 'conan', 'conda', 'cran', 'deb', 'docker', 'go', 'helm', 'huggingface', 'ivy', 'maven', 'nix', 'npm', 'nuget', 'p2', 'pacman', 'pub', 'pypi', 'raw', 'rpm', 'rubygems', 'sbt', 'swift', 'terraform', 'xbps'])
+  it('restricts proxy to ansible, apk, cargo, cocoapods, composer, conan, conda, cran, deb, docker, go, helm, homebrew, huggingface, ivy, maven, nix, npm, nuget, p2, pacman, pub, pypi, raw, rpm, rubygems, sbt, swift, terraform and xbps in picker order', () => {
+    expect(allowedFormats('proxy')).toEqual(['ansible', 'apk', 'cargo', 'cocoapods', 'composer', 'conan', 'conda', 'cran', 'deb', 'docker', 'go', 'helm', 'homebrew', 'huggingface', 'ivy', 'maven', 'nix', 'npm', 'nuget', 'p2', 'pacman', 'pub', 'pypi', 'raw', 'rpm', 'rubygems', 'sbt', 'swift', 'terraform', 'xbps'])
   })
   it('offers p2 for proxy repositories only', () => {
     expect(allowedFormats('proxy')).toContain('p2')
@@ -66,7 +66,7 @@ describe('allowedFormats', () => {
   })
   it('does not leak the shared format list through mutation', () => {
     allowedFormats('hosted').pop()
-    expect(allowedFormats('hosted')).toEqual(ALL_FORMATS.filter((f) => f !== 'huggingface' && f !== 'p2' && f !== 'cocoapods'))
+    expect(allowedFormats('hosted')).toEqual(ALL_FORMATS.filter((f) => f !== 'huggingface' && f !== 'p2' && f !== 'cocoapods' && f !== 'homebrew'))
   })
 })
 
@@ -102,6 +102,7 @@ describe('upstream URL', () => {
     expect(upstreamUrlRequired('rubygems')).toBe(false)
     expect(upstreamUrlRequired('huggingface')).toBe(false)
     expect(upstreamUrlRequired('cocoapods')).toBe(false)
+    expect(upstreamUrlPlaceholder('homebrew')).toBe('https://formulae.brew.sh')
     expect(upstreamUrlPlaceholder('cocoapods')).toBe('https://cdn.cocoapods.org')
     expect(upstreamUrlPlaceholder('huggingface')).toBe('https://huggingface.co')
     expect(upstreamUrlRequired('maven')).toBe(true)

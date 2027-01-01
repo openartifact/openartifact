@@ -820,7 +820,8 @@ type fetchOpts struct {
 	// error code and message). A nil return keeps err.
 	refuse func(resp *http.Response, err error) error
 	// release, when set, is recorded with the cached file (see
-	// models.ProxyCacheEntry.Release); its Blob is filled in by store.
+	// models.ProxyCacheEntry.Release); its Blob is filled in by store. A verify
+	// hook may fill in the rest; a release without a name is not recorded.
 	release *models.ProxyRelease
 	// keepCached leaves the cache entry of the key alone when the upstream
 	// answers 404, for a fetch made before the entry expired.
@@ -1088,7 +1089,7 @@ func (s *Service) store(
 		UpdatedAt:    now,
 	}
 
-	if o.release != nil {
+	if o.release != nil && o.release.Name != "" {
 		release := *o.release
 		release.Blob = sum
 		entry.Release = &release

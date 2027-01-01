@@ -7,7 +7,7 @@
 // package (CC0); `raw` uses a generic heroicons archive-box glyph and `ivy`
 // uses the Apache mark (Ivy is an Apache project with no mark of its own).
 // Ansible uses the Ansible mark, apk the Alpine Linux mark, Cargo the Rust mark,
-// Cocoapods the CocoaPods mark, Composer the Composer mark, pub the Dart mark, CRAN the R mark, Hugging Face the Hugging Face mark, Git LFS the Git LFS mark, Conda the Anaconda mark, nix the NixOS mark, pacman the Arch Linux mark,
+// Cocoapods the CocoaPods mark, Composer the Composer mark, pub the Dart mark, CRAN the R mark, Homebrew the Homebrew mark, Hugging Face the Hugging Face mark, Git LFS the Git LFS mark, Conda the Anaconda mark, nix the NixOS mark, pacman the Arch Linux mark,
 // RPM the Red Hat mark, sbt the Scala mark, Swift the Swift mark, xbps the Void Linux mark and Terraform the Terraform mark (also used for OpenTofu
 // repositories: one `terraform` format serves both clients).
 
@@ -28,6 +28,7 @@ import {
   siGitlfs,
   siGo,
   siHelm,
+  siHomebrew,
   siHuggingface,
   siNixos,
   siNpm,
@@ -84,6 +85,7 @@ export const FORMAT_META: Record<FormatId, FormatMeta> = {
   gitlfs: brand('Git LFS', siGitlfs),
   go: brand('Go', siGo),
   helm: brand('Helm', siHelm),
+  homebrew: brand('Homebrew', siHomebrew),
   huggingface: brand('Hugging Face', siHuggingface),
   ivy: brand('Ivy', siApache),
   maven: brand('Maven', siApachemaven),
