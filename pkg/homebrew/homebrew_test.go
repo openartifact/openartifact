@@ -8,26 +8,28 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"errors"
 	"strings"
 	"testing"
 )
 
-func bottle(tb testing.TB, entry string) []byte {
-	tb.Helper()
-
+// bottle returns its error: the fuzz build replaces testing.F with a type that is
+// no testing.TB.
+func bottle(entry string) ([]byte, error) {
 	var buf bytes.Buffer
 
 	gz := gzip.NewWriter(&buf)
 	tw := tar.NewWriter(gz)
 
 	if err := tw.WriteHeader(&tar.Header{Name: entry, Typeflag: tar.TypeDir, Mode: 0o755}); err != nil {
-		tb.Fatal(err)
+		return nil, err
 	}
 
-	_ = tw.Close()
-	_ = gz.Close()
+	if err := errors.Join(tw.Close(), gz.Close()); err != nil {
+		return nil, err
+	}
 
-	return buf.Bytes()
+	return buf.Bytes(), nil
 }
 
 func TestParsePath(t *testing.T) {
@@ -135,7 +137,12 @@ func TestBottleRelease(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			formula, version, ok := BottleRelease(bytes.NewReader(bottle(t, tt.entry)), tt.image)
+			body, err := bottle(tt.entry)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			formula, version, ok := BottleRelease(bytes.NewReader(body), tt.image)
 			if formula != tt.formula || version != tt.version || ok != (tt.formula != "") {
 				t.Errorf("BottleRelease(%q, %q) = %q, %q, %v", tt.entry, tt.image, formula, version, ok)
 			}
@@ -187,7 +194,12 @@ func TestBottleReleaseBoundsExtensionHeaders(t *testing.T) {
 }
 
 func FuzzBottleRelease(f *testing.F) {
-	f.Add(bottle(f, "jq/1.8.2"), "jq")
+	body, err := bottle("jq/1.8.2")
+	if err != nil {
+		f.Fatal(err)
+	}
+
+	f.Add(body, "jq")
 	f.Add([]byte("<html>"), "jq")
 
 	f.Fuzz(func(t *testing.T, body []byte, image string) {
