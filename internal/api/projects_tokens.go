@@ -21,6 +21,11 @@ import (
 // maxProjectTokens caps the active tokens of one project.
 const maxProjectTokens = 100
 
+// tokenExpirySkew is how far a requested expiry may lie past the project's cap
+// and still be cut to it: the web form offers the cap itself and counts it from
+// the browser's clock, which may be ahead of ours.
+const tokenExpirySkew = 5 * time.Minute
+
 const projectTokenRoleMessage = "role must be viewer or developer" //nolint:gosec // validation message, not a credential
 
 // projectTokenBody is the body of POST /api/v1/projects/{project}/tokens.
@@ -31,7 +36,8 @@ type projectTokenBody struct {
 }
 
 // validate checks the request shape against the project's policy and returns a
-// user-facing message, or "" when the body is acceptable. It normalises Name.
+// user-facing message, or "" when the body is acceptable. It normalises Name
+// and cuts an ExpiresAt that is past the cap by no more than tokenExpirySkew.
 func (b *projectTokenBody) validate(project *models.Project, now time.Time) string {
 	b.Name = strings.TrimSpace(b.Name)
 
@@ -56,8 +62,15 @@ func (b *projectTokenBody) validate(project *models.Project, now time.Time) stri
 		return "expires_at must be in the future"
 	}
 
-	if project.TokenMaxTTLDays > 0 && b.ExpiresAt.After(now.AddDate(0, 0, project.TokenMaxTTLDays)) {
-		return "expires_at exceeds the project's token lifetime limit"
+	if project.TokenMaxTTLDays > 0 {
+		limit := now.UTC().AddDate(0, 0, project.TokenMaxTTLDays)
+		if b.ExpiresAt.After(limit.Add(tokenExpirySkew)) {
+			return "expires_at exceeds the project's token lifetime limit"
+		}
+
+		if b.ExpiresAt.After(limit) {
+			b.ExpiresAt = &limit
+		}
 	}
 
 	return ""

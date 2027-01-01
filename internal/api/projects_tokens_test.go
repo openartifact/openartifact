@@ -171,6 +171,40 @@ func TestProjectTokenCreate(t *testing.T) {
 	}
 }
 
+// The web form sends "now + cap" of the browser's clock, which may run ahead of the server's.
+func TestProjectTokenExpiryAtTheCap(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	limit := now.AddDate(0, 0, 30)
+
+	tests := []struct {
+		name string
+		past time.Duration // requested expiry relative to the cap
+		want time.Time     // zero: refused
+	}{
+		{"browser clock behind", -time.Second, limit.Add(-time.Second)},
+		{"exactly the cap", 0, limit},
+		{"browser clock ahead", 2 * time.Second, limit},
+		{"end of the tolerance", tokenExpirySkew, limit},
+		{"beyond the tolerance", tokenExpirySkew + time.Second, time.Time{}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			expires := limit.Add(tc.past)
+			body := projectTokenBody{Name: "ci", Role: models.ProjectRoleViewer, ExpiresAt: &expires}
+
+			msg := body.validate(&models.Project{TokenMaxTTLDays: 30}, now)
+			if refused := msg != ""; refused != tc.want.IsZero() {
+				t.Fatalf("message = %q, want refused = %v", msg, tc.want.IsZero())
+			}
+
+			if msg == "" && !body.ExpiresAt.Equal(tc.want) {
+				t.Fatalf("expires_at = %s, want %s", body.ExpiresAt, tc.want)
+			}
+		})
+	}
+}
+
 func TestProjectTokenNoExpiryWhenUncapped(t *testing.T) {
 	db := newProjectsMock()
 	db.projects["acme"].TokenMaxTTLDays = 0
