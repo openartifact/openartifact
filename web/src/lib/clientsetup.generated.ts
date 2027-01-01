@@ -231,7 +231,7 @@ export const CLIENT_SETUP: Readonly<Record<string, ClientSetupVariants>> = {
     hosted: [
       {
         client: 'Homebrew',
-        configure: '# ~/.zprofile or ~/.bash_profile\nexport HOMEBREW_API_DOMAIN={{base}}/api\nexport HOMEBREW_ARTIFACT_DOMAIN={{base}}\n\n# fail instead of downloading bottles from ghcr.io directly\nexport HOMEBREW_ARTIFACT_DOMAIN_NO_FALLBACK=1\n\n# private repository: token for the bottles\nexport HOMEBREW_DOCKER_REGISTRY_TOKEN=<TOKEN>\n\n# install\nbrew update\nbrew install PACKAGE',
+        configure: '# ~/.zprofile or ~/.bash_profile\nexport HOMEBREW_API_DOMAIN={{base}}/api\nexport HOMEBREW_ARTIFACT_DOMAIN={{base}}\n\n# fail instead of downloading bottles from ghcr.io directly\nexport HOMEBREW_ARTIFACT_DOMAIN_NO_FALLBACK=1\n\n# private repository: uncomment and set your token for the bottles\n# export HOMEBREW_DOCKER_REGISTRY_TOKEN=<TOKEN>\n\n# install\nbrew update\nbrew install PACKAGE',
       },
     ],
   },
