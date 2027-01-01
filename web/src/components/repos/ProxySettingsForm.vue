@@ -38,7 +38,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </div>
       </template>
       <FormField v-if="repo.format === 'deb'" :label="t('repos.new.upstreamKeyUrls')" id="ps-upstream-key-urls" :error="errorOf('upstream_key_urls')" :hint="t('repos.new.upstreamKeyUrlsHint')">
-        <textarea id="ps-upstream-key-urls" v-model="form.upstreamKeyUrls" rows="4" spellcheck="false" :class="MONO_INPUT_CLASS" :aria-invalid="!!errorOf('upstream_key_urls')" />
+        <textarea id="ps-upstream-key-urls" v-model="form.upstreamKeyUrls" rows="4" spellcheck="false" :class="MONO_INPUT_CLASS" :aria-invalid="!!errorOf('upstream_key_urls')" :aria-describedby="describedBy('upstream_key_urls', 'ps-upstream-key-urls')" />
       </FormField>
       <p v-if="droppingPassword" role="status" class="text-xs text-warning" data-testid="password-drop">{{ t('repoDetail.proxy.password.dropped') }}</p>
     </fieldset>
