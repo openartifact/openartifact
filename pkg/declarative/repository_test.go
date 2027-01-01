@@ -1100,6 +1100,19 @@ func TestRepositoryValidate(t *testing.T) {
 			wantErr: "upstream_key_urls is only valid for deb proxy",
 		},
 		{
+			name: "as many upstream_key_urls as the server takes",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "deb", "repo_type": "proxy", "upstream_key_urls": manyUpstreams(repotype.MaxUpstreamKeyURLs),
+			}},
+		},
+		{
+			name: "too many upstream_key_urls",
+			obj: &Object{Name: "r", Spec: map[string]any{
+				"format": "deb", "repo_type": "proxy", "upstream_key_urls": manyUpstreams(repotype.MaxUpstreamKeyURLs + 1),
+			}},
+			wantErr: "upstream_key_urls holds at most 32 entries",
+		},
+		{
 			name: "cache retention on a proxy",
 			obj: &Object{Name: "r", Spec: map[string]any{
 				"format": "npm", "repo_type": "proxy", "upstream_url": "https://registry.example.org", "cache_max_idle_days": 90,

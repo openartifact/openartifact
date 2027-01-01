@@ -220,6 +220,16 @@ describe('ProxySettingsCard: the upstream password', () => {
 })
 
 describe('ProxySettingsCard: server errors', () => {
+  it('ties the signing key URLs to their error for assistive technology', async () => {
+    serve(() => json({}))
+    const w = mountCard(proxy({ format: 'deb' }), { admin: true })
+    await open(w)
+    const field = input(w, 'ps-upstream-key-urls')
+    expect(field.attributes('aria-describedby')).toBeUndefined()
+    await field.setValue('not a url')
+    expect(w.find(`#${field.attributes('aria-describedby')}`).attributes('role')).toBe('alert')
+  })
+
   it('shows a validation error under the field the API names and keeps the form open', async () => {
     serve(() => json({ error: 'upstream_url is not allowed: host resolves to a private address', code: 'validation_failed' }, 400))
     const w = mountCard(proxy(), { admin: true })

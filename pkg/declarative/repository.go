@@ -257,8 +257,11 @@ func repoValidateHostedFlags(o *Object, repoType, format string) []error {
 		add("npm_audit_upstream is only valid for npm proxy repositories")
 	}
 
-	if len(StrList(o.Spec, "upstream_key_urls")) > 0 && (repoType != repoTypeProxy || format != "deb") {
+	switch n := len(StrList(o.Spec, "upstream_key_urls")); {
+	case n > 0 && (repoType != repoTypeProxy || format != "deb"):
 		add("upstream_key_urls is only valid for deb proxy repositories")
+	case n > repotype.MaxUpstreamKeyURLs:
+		add(fmt.Sprintf("upstream_key_urls holds at most %d entries", repotype.MaxUpstreamKeyURLs))
 	}
 
 	return errs
