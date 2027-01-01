@@ -79,9 +79,13 @@ func (s *TrivyScanner) scanChart(ctx context.Context, pkg Package, dir string) (
 	stdout, stderr, err := runScanner(ctx, nil, bin, "config", "--format", "json", "--quiet",
 		"--misconfig-scanners", "helm", "--skip-check-update", "--skip-version-check", "--cache-dir="+s.tool.cacheDir, dir)
 	if err != nil {
-		s.log.Warnw("trivy config scan failed", "error", err, "stderr", stderr, "package", pkg.Name, "version", pkg.Version)
+		// Run logs the failure: the error carries what trivy printed.
+		failure := runFailure(ctx, s.Name(), err, stderr)
+		if stderr = strings.TrimSpace(stderr); stderr != "" {
+			failure.Err = fmt.Errorf("%w: %s", failure.Err, stderr)
+		}
 
-		return nil, runFailure(ctx, s.Name(), err, stderr)
+		return nil, failure
 	}
 
 	return s.parseTrivyConfig(stdout)

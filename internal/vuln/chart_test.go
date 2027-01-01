@@ -52,7 +52,7 @@ func gzipped(t *testing.T, content string) []byte {
 func scanChartWith(t *testing.T, report string, stored []byte, file string) Outcome {
 	t.Helper()
 	installFakeScanner(t, "trivy", `for dir; do :; done
-[ "$1" = config ] && [ "$(gzip -dc "$dir/chart.tgz")" = "the chart" ] || exit 9
+[ "$1" = config ] && [ "$(gzip -dc "$dir/chart.tgz")" = "the chart" ] || { echo "no such chart" >&2; exit 9; }
 cat <<'END'
 `+report+`
 END`)
@@ -127,6 +127,11 @@ func TestTrivyChart_Failures(t *testing.T) {
 			out := scanChartWith(t, tt.report, tt.stored, tt.file)
 			if out.Status != StatusFailed || len(out.Failures) != 1 || out.Failures[0].Kind != tt.want {
 				t.Errorf("status = %s, failures = %v; want %s", out.Status, out.Failures, tt.want)
+			}
+
+			if tt.want == FailureExecution &&
+				(!strings.Contains(out.Failures[0].Error(), "no such chart") || strings.Contains(out.PublicError(), "no such chart")) {
+				t.Errorf("error = %v, public = %q; want trivy's stderr in the error only", out.Failures[0], out.PublicError())
 			}
 		})
 	}
