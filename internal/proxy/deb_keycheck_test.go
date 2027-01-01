@@ -140,6 +140,11 @@ func TestCheckUpstreamKeys(t *testing.T) {
 			map[string][]byte{"/dists/a/InRelease": inRelease, stable + "InRelease": revokedInRelease}, KeyRevoked, 2,
 		},
 		{"revoked, nothing cached", serialized(t, revoked), nil, KeyRevoked, 0},
+		{
+			"revoked beside the one in use", serialized(t, good, revoked),
+			map[string][]byte{stable + "InRelease": inRelease}, KeyRevoked, 1,
+		},
+		{"revoked after an expired one", serialized(t, old, revoked), nil, KeyRevoked, 0},
 		{"web page", []byte("<html>"), nil, KeyNotAKey, 0},
 		{"broken armor", []byte("-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n!!"), nil, KeyNotAKey, 0},
 		{"missing", nil, nil, KeyNotFound, 0},

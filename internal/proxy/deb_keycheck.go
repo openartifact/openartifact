@@ -185,9 +185,12 @@ func overallKeyStatus(c UpstreamKeyCheck) KeyStatus {
 	var unusable, badSuite, file KeyStatus
 
 	for _, f := range c.Files {
-		switch f.Status {
-		case KeyRevoked:
+		// The status of a file with a good key does not show a revoked one.
+		if slices.ContainsFunc(f.Keys, func(k UpstreamKey) bool { return k.Status == KeyRevoked }) {
 			return KeyRevoked
+		}
+
+		switch f.Status {
 		case KeyValid:
 			file = KeyUnchecked
 		case KeyExpired:
