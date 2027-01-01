@@ -162,8 +162,14 @@ function searchNow(): void {
   void search(q.value.trim())
 }
 
-async function search(text: string): Promise<void> {
+/** Drops the running search: an answer or error that still arrives is no longer the current one. */
+function stopSearch(): void {
   controller?.abort()
+  controller = undefined
+}
+
+async function search(text: string): Promise<void> {
+  stopSearch()
   query.value = text
   searchError.value = ''
   if (text === '') {
@@ -200,7 +206,7 @@ watch(
   (open) => {
     if (!open) return
     clearTimeout(timer)
-    controller?.abort()
+    stopSearch()
     q.value = ''
     query.value = ''
     results.value = []
@@ -213,7 +219,7 @@ watch(
 
 onBeforeUnmount(() => {
   clearTimeout(timer)
-  controller?.abort()
+  stopSearch()
 })
 
 async function add(): Promise<void> {
