@@ -58,8 +58,10 @@ func CargoBlobPath(rel string) bool {
 }
 
 // HomebrewBlobPath accepts the bottles (v2/.../blobs/<digest>) only; the package
-// index and the manifests are metadata.
-func HomebrewBlobPath(rel string) bool { return strings.Contains(rel, "/blobs/") }
+// index and the manifests are metadata, also those of an image named "blobs".
+func HomebrewBlobPath(rel string) bool {
+	return strings.HasPrefix(rel, "v2/") && path.Base(path.Dir(rel)) == "blobs"
+}
 
 // CocoaPodsBlobPath accepts the source archives (dl/...) only; the shards, the
 // version file and the podspecs are generated or small and streamed.
