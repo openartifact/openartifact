@@ -408,7 +408,7 @@ func exportDockerManifest(ctx context.Context, q Querier, repoID, image, digest 
 
 	// A manifest restored from a backup is indexed by registry GC after the
 	// fact; until then its layers are unknown and the unit cannot be served
-	// completely. The peer retries it.
+	// completely. The peer sets it aside and retries it.
 	if !dockerRefsIndexed(refs) {
 		return nil, fmt.Errorf("%w: %s@%s", errDockerNotIndexed, image, digest)
 	}
