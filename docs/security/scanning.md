@@ -127,7 +127,7 @@ curl -X POST "$OA_URL/api/v1/repositories/charts/vuln/scan" \
 
 - `artifact_id` is the chart's `id` in the package listing, in a hosted or proxy repository. An id that is not the chart you name is `400 validation_failed`. A cached chart of a proxy lists no version; give the chart's name and version, or its listed name without `package_version`.
 - The chart is rendered with its default values. Settings that only other values produce are not checked.
-- Each failed check is one finding: its id (`KSV-0017`), severity, how to fix it and the templates it failed in. It has no CVSS score and no fixed version.
+- Each failed check is one finding: its id (`KSV-0017`), severity, how to fix it and the templates it failed in: the first three by name, the others as a count (`and 2 more`). It has no CVSS score and no fixed version.
 - Findings count like vulnerabilities in the severity counts, the overview, exports and [gates](#gates-for-pipelines). Many charts fail a `HIGH` or `CRITICAL` check, so look at the results before you gate on them.
 - The checks are those built into the installed `trivy`. The scan needs neither its vulnerability database nor the network.
 - A chart that cannot be read, or renders nothing with its default values (a library chart, or one with required values), is a failed scan, never a clean one.
