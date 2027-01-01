@@ -71,7 +71,9 @@ func validateScoped(name string) error {
 		return err
 	}
 
-	return validateSegment(pkg, true)
+	// npm compares the whole name with its core module list, so "events" is
+	// refused and "@scope/events" is not.
+	return validateSegment(pkg, false)
 }
 
 func validateSegment(seg string, checkCore bool) error {
