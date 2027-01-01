@@ -1798,3 +1798,48 @@ func TestNPMDeprecateKeepsDistTags(t *testing.T) {
 		t.Errorf("latest = %q, want 2.0.0", got)
 	}
 }
+
+func TestNPMDeprecateUnchanged(t *testing.T) {
+	e := newNPMEnv(t)
+	pkg := e.db.addPackage("repo-1", "demo", time.Hour, map[string]string{"latest": "2.0.0"}, "1.0.0", "2.0.0")
+	e.db.versions[pkg.ID][0].ManifestJSON = []byte(`{"name":"demo","version":"1.0.0","deprecated":"old"}`)
+	e.db.versions[pkg.ID][1].ManifestJSON = []byte(`{"name":"demo","version":"2.0.0"}`)
+
+	body := `{"name":"demo","dist-tags":{"latest":"1.0.0"},` +
+		`"versions":{"1.0.0":{"name":"demo","version":"1.0.0","deprecated":"old"},` +
+		`"2.0.0":{"name":"demo","version":"2.0.0","deprecated":""}}}`
+
+	rw := e.do(npmUser(), http.MethodPut, "/repos/myrepo/demo", body)
+	if rw.Code != http.StatusCreated {
+		t.Fatalf("unchanged deprecate = %d %s", rw.Code, rw.Body.String())
+	}
+
+	if got := e.db.tagsOf(pkg.ID)["latest"]; got != "2.0.0" {
+		t.Errorf("latest = %q, want 2.0.0", got)
+	}
+
+	if n := e.db.staleCount(); n != 0 {
+		t.Errorf("unchanged packument marked stale %d times", n)
+	}
+}
+
+func TestNPMEmptyPublishStillRejected(t *testing.T) {
+	e := newNPMEnv(t)
+	pkg := e.db.addPackage("repo-1", "demo", time.Hour, map[string]string{"latest": "1.0.0"}, "1.0.0")
+	e.db.versions[pkg.ID][0].ManifestJSON = []byte(`{"name":"demo","version":"1.0.0"}`)
+
+	for _, body := range []string{
+		`{"name":"demo","versions":{}}`,
+		`{"name":"demo","versions":{"1.0.0":null}}`,
+		`{"name":"demo","versions":{"2.0.0":{"name":"demo","version":"2.0.0"}}}`,
+	} {
+		rw := e.do(npmUser(), http.MethodPut, "/repos/myrepo/demo", body)
+		if rw.Code != http.StatusBadRequest {
+			t.Errorf("publish %s = %d %s, want 400", body, rw.Code, rw.Body.String())
+		}
+	}
+
+	if n := e.db.staleCount(); n != 0 {
+		t.Errorf("invalid publish marked stale %d times", n)
+	}
+}

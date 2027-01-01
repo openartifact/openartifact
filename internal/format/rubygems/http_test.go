@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"maps"
 	"mime"
 	"net/http"
 	"net/http/httptest"
@@ -120,9 +121,9 @@ func (d *gemsDB) ListRubyGemVersions(_ context.Context, _, name string) ([]*mode
 	return out, nil
 }
 
-func (d *gemsDB) YankRubyGem(_ context.Context, _, name, version, _ string, yanked bool) error {
+func (d *gemsDB) YankRubyGem(_ context.Context, _, name, version, platform string, yanked bool) error {
 	for _, g := range d.gems {
-		if g.Name == name && g.Version == version {
+		if g.Name == name && g.Version == version && (platform == "" || g.Platform == platform) {
 			g.Yanked = yanked
 		}
 	}
@@ -296,6 +297,76 @@ func TestYankHidesGemAndEmitsDeletedOnce(t *testing.T) {
 	w := formattest.Do(h.RegisterRepoRoutes, formattest.Request(http.MethodGet, "/repos/myrepo/gems/demo-1.0.0.gem", nil))
 	if w.Code != http.StatusNotFound {
 		t.Errorf("yanked gem download status = %d, want 404", w.Code)
+	}
+}
+
+func TestYankPlatformSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		body      url.Values
+		query     string
+		platforms []string
+	}{
+		{name: "explicit empty", body: url.Values{"platform": {""}}, platforms: []string{"ruby"}},
+		{name: "explicit ruby", body: url.Values{"platform": {"ruby"}}, platforms: []string{"ruby"}},
+		{name: "native", body: url.Values{"platform": {"x86_64-linux"}}, platforms: []string{"x86_64-linux"}},
+		{name: "query empty", query: "?platform=", platforms: []string{"ruby"}},
+		{name: "omitted", platforms: []string{"ruby", "x86_64-linux", "arm64-darwin"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, db, _, pub := newTestHandler(t)
+			db.gems = []*models.RubyGem{
+				{ID: "ruby", Name: "demo", Version: "1.0.0", Platform: "ruby"},
+				{ID: "linux", Name: "demo", Version: "1.0.0", Platform: "x86_64-linux"},
+				{ID: "darwin", Name: "demo", Version: "1.0.0", Platform: "arm64-darwin"},
+				{ID: "new", Name: "demo", Version: "2.0.0", Platform: "ruby"},
+			}
+			form := url.Values{"gem_name": {"demo"}, "version": {"1.0.0"}}
+			maps.Copy(form, tc.body)
+
+			yank := func() int {
+				req := formattest.Request(http.MethodDelete, "/repos/myrepo/api/v1/gems/yank"+tc.query,
+					strings.NewReader(form.Encode()))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+				return formattest.Do(h.RegisterRepoRoutes, req).Code
+			}
+			if got := yank(); got != http.StatusOK {
+				t.Fatalf("yank status = %d, want 200", got)
+			}
+
+			want := map[string]bool{}
+			for _, platform := range tc.platforms {
+				want[platform] = true
+			}
+
+			paths := map[string]bool{}
+			for _, g := range db.gems {
+				selected := g.Version == "1.0.0" && want[g.Platform]
+				if g.Yanked != selected {
+					t.Errorf("gem %s/%s yanked = %t, want %t", g.Version, g.Platform, g.Yanked, selected)
+				}
+				if selected {
+					paths["gems/"+gemFilename(g)] = true
+				}
+			}
+
+			if got := yank(); got != http.StatusNotFound {
+				t.Errorf("repeated yank = %d, want 404", got)
+			}
+
+			events := pub.Events()
+			if len(events) != len(paths) {
+				t.Fatalf("deleted events = %d, want %d", len(events), len(paths))
+			}
+			for _, ev := range events {
+				path, _ := ev.Artifact()["path"].(string)
+				if ev.Type != webhook.EventArtifactDeleted || !paths[path] {
+					t.Errorf("unexpected deleted event: %+v", ev)
+				}
+				delete(paths, path)
+			}
+		})
 	}
 }
 

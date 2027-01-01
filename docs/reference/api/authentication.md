@@ -16,7 +16,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 Change password
 
-Change the password for the current user
+Change the password for the current user and revoke their other sessions. When the user must change the password, the new one must differ from the current one.
 
 **Request body** (required)
 

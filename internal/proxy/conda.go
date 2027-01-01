@@ -203,6 +203,31 @@ func unlisted(err error) error {
 	return err
 }
 
+// newestCondaIndexFetchedAt is the newest cached alternative repodata of the same subdirectory.
+func (s *Service) newestCondaIndexFetchedAt(ctx context.Context, repo *models.Repository, idx conda.Path) time.Time {
+	var newest time.Time
+
+	for _, current := range []bool{false, true} {
+		for _, comp := range []conda.Compression{conda.CompNone, conda.CompZstd, conda.CompBzip2} {
+			key := idx.Subdir + "/" + conda.RepodataFile(current, comp)
+			if key == idx.Key() {
+				continue
+			}
+
+			entry, err := s.db.GetProxyCacheEntry(ctx, repo.ID, key)
+			if err != nil || entry == nil || entry.StatusCode == http.StatusNotFound || entry.BlobKey == "" {
+				continue
+			}
+
+			if at := fetchedAt(repo, entry); at.After(newest) {
+				newest = at
+			}
+		}
+	}
+
+	return newest
+}
+
 // lookupCondaEntry reads file's entry from the cached (or freshly fetched)
 // repodata idx. A cache row whose blob is gone is dropped and fetched once
 // more; an index that no longer parses is dropped and refused.
@@ -210,16 +235,27 @@ func (s *Service) lookupCondaEntry(ctx context.Context, repo *models.Repository,
 	d := s.condaDoc(idx)
 	key := d.key
 
-	for attempt := 0; ; attempt++ {
+	var refreshed, retriedBlob bool
+
+	for {
 		res, err := s.resolveDoc(ctx, repo, d)
 		if err != nil {
 			return conda.Entry{}, err
 		}
 
 		e, err := s.readCondaEntry(ctx, repo, key, res.entry.BlobKey, file)
-		if err == nil || !errors.Is(err, errBlobMissing) || attempt > 0 {
+		if errors.Is(err, errNotListed) && !refreshed && res.fromCache && !res.stale {
+			refreshed = true
+			if s.refreshDoc(ctx, repo, d, res, s.newestCondaIndexFetchedAt(ctx, repo, idx)) {
+				continue
+			}
+		}
+
+		if !errors.Is(err, errBlobMissing) || retriedBlob {
 			return e, err
 		}
+
+		retriedBlob = true
 
 		s.log.Warnw("proxy cache blob missing, refetching", "repo", repo.Name, "path", key)
 

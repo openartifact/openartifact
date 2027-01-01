@@ -136,7 +136,7 @@ dotnet restore
 The general rules are in [minimum age](../repositories/hosted-proxy-group.md#minimum-age) and [package curation](../repositories/hosted-proxy-group.md#package-curation). The NuGet specifics:
 
 - **Spelling:** rules name the package id (matched lower-cased) and the normalized version (`1.0` is `1.0.0`).
-- **Age source:** the `published` time of the registration entry. Unlisted packages state the year 1900, which is no date, so they are not held back.
+- **Age source:** the `published` time of the registration entry. A version that the upstream lists but its registration does not have yet counts as new, in the version list and for its files. A feed that has no registration for a package gives no dates, so nothing is held back. Unlisted packages state the year 1900, which is no date, so they are not held back.
 - **Hidden version:** it is removed from the registration index, its pages and the flat-container version list. Its registration leaf is `404`.
 - **Files:** its `.nupkg` and `.nuspec` answer `403`. Under minimum age they are served if already cached. Curation blocks cached files too.
 - **No version left:** the package is `404`.

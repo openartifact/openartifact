@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/openartifact/openartifact/internal/crypto"
+	"github.com/openartifact/openartifact/internal/format/base"
 )
 
 const (
@@ -363,5 +364,50 @@ func TestParseHF(t *testing.T) {
 		if ok != tc.ok || (ok && got != tc.want) {
 			t.Errorf("parseHF(%q) = %+v, %v; want %+v, %v", tc.in, got, ok, tc.want, tc.ok)
 		}
+	}
+}
+
+// slotProbe is a client that checks, while it is sent the answer, that the
+// answer holds no document slot.
+type slotProbe struct {
+	*httptest.ResponseRecorder
+
+	svc  *Service
+	held bool
+}
+
+func (p *slotProbe) Write(b []byte) (int, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+
+	if p.svc.packuments.Acquire(ctx) != nil {
+		p.held = true
+	} else {
+		p.svc.packuments.Release()
+	}
+
+	return p.ResponseRecorder.Write(b)
+}
+
+func TestHuggingFace_AnswersHoldNoDocumentSlot(t *testing.T) {
+	f := newHFFake(t)
+	f.svc.packuments = base.NewGate(1)
+
+	for _, tc := range []struct{ name, path string }{
+		{"info", "api/models/acme/m/revision/main"},
+		{"tree", "api/models/acme/m/tree/main"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := &slotProbe{ResponseRecorder: httptest.NewRecorder(), svc: f.svc}
+			f.svc.Serve(w, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/repos/hf/"+tc.path, nil), f.repo, tc.path)
+
+			if w.Code != http.StatusOK || w.Body.Len() == 0 {
+				t.Errorf("status %d, %d bytes", w.Code, w.Body.Len())
+			}
+
+			if w.held {
+				t.Error("a document slot is held while the answer is sent")
+			}
+		})
 	}
 }

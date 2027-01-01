@@ -10137,7 +10137,7 @@
     "/api/v1/auth/change-password": {
       "post": {
         "summary": "Change password",
-        "description": "Change the password for the current user",
+        "description": "Change the password for the current user and revoke their other sessions. When the user must change the password, the new one must differ from the current one.",
         "tags": [
           "Authentication"
         ],

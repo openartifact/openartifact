@@ -7,6 +7,7 @@ package replication
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"time"
 
@@ -339,16 +340,21 @@ func (s *Store) logReplicaMiss(call, id string, err error) {
 
 // presignable reports whether a presigned download of the blob may be handed
 // out: the primary must hold it. A blob only the replica has is streamed
-// through the server instead (Get), where it is served and repaired. The check
-// costs one HEAD per presigned download.
+// through the server instead (Get), where it is served and repaired: it is
+// ErrBlobNotFound here, not ErrPresignNotSupported, which would say that no
+// blob can be presigned. The check costs one HEAD per presigned download.
 func (s *Store) presignable(ctx context.Context, id string) error {
 	if s.opts.ReadFallback == storage.ReadFallbackOff {
 		return nil
 	}
 
 	ok, err := s.inner.Exists(ctx, id)
-	if err != nil || !ok {
-		return storage.ErrPresignNotSupported
+	if err != nil {
+		return fmt.Errorf("check blob before signing: %w", err)
+	}
+
+	if !ok {
+		return storage.ErrBlobNotFound
 	}
 
 	return nil

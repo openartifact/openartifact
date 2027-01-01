@@ -607,7 +607,8 @@ func (c *hfCall) serveInfo(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, r, err, "RevisionNotFound")
 		return
 	}
-	defer done()
+	// A slow client must not hold a document slot.
+	done()
 
 	w.Header().Set("X-Repo-Commit", pin.sha)
 	c.s.serveGeneratedJSON(w, r, c.repo, res, body, 0)
@@ -716,17 +717,20 @@ func (c *hfCall) serveTree(w http.ResponseWriter, r *http.Request) {
 		c.fail(w, r, err, "EntryNotFound")
 		return
 	}
-	defer done()
 
 	var doc hfTreeDoc
-	if json.Unmarshal(body, &doc) != nil {
+
+	perr := json.Unmarshal(body, &doc)
+
+	// A slow client must not hold a document slot.
+	done()
+
+	if perr != nil {
 		c.s.dropUnusable(ctx, c.repo, d, errHFDocument)
 		http.Error(w, "bad upstream document", http.StatusBadGateway)
 
 		return
 	}
-
-	entries := bytes.Clone(doc.Entries)
 
 	if doc.Next != "" {
 		next := url.Values{}
@@ -737,7 +741,7 @@ func (c *hfCall) serveTree(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("X-Repo-Commit", pin.sha)
-	c.s.serveGeneratedJSON(w, r, c.repo, res, entries, 0)
+	c.s.serveGeneratedJSON(w, r, c.repo, res, doc.Entries, 0)
 }
 
 // ---- files ----
