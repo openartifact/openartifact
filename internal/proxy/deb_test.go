@@ -143,11 +143,14 @@ func TestDebProxyPublicKeyFollowsTheSetting(t *testing.T) {
 		{"changed", []string{f.upstream.URL + "/second.asc"}, second},
 		{"cleared", nil, own},
 	} {
-		f.repo.UpstreamKeyURLs = tc.urls
+		// Not parallel: each case starts from the cache the one before it left.
+		t.Run(tc.name, func(t *testing.T) {
+			f.repo.UpstreamKeyURLs = tc.urls
 
-		if rw := debGet(f, "public.key"); rw.Code != http.StatusOK || !bytes.Equal(rw.Body.Bytes(), tc.want) {
-			t.Errorf("%s: status %d, not the expected key", tc.name, rw.Code)
-		}
+			if rw := debGet(f, "public.key"); rw.Code != http.StatusOK || !bytes.Equal(rw.Body.Bytes(), tc.want) {
+				t.Errorf("status %d, not the expected key", rw.Code)
+			}
+		})
 	}
 
 	hits := f.hits.Load()
