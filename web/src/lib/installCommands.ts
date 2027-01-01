@@ -161,7 +161,7 @@ export function pullCommand(
     case 'helm':
       return `helm pull ${q(pkg)} --repo ${q(base)} --version ${q(version)}`
     case 'homebrew':
-      // brew installs the version of its index only; the repository is in the environment.
+      // pkg is the formula name, not the listed cache path (installBlock). brew installs the version of its index only; the repository is in the environment.
       return `brew install ${q(pkg)}`
     case 'huggingface': {
       const { id, type } = huggingfaceRepoArgs(pkg)

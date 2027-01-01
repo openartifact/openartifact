@@ -221,6 +221,26 @@ describe('ArtifactPage', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    ['openssl@3', 'brew install openssl@3'],
+    ['', null],
+  ])('offers the install command of a cached homebrew file only for its recorded formula (%p)', async (formula, command) => {
+    const name = `v2/homebrew/core/openssl/3/blobs/sha256:${SHA}`
+    fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url === '/api/v1/repository/web') return json({ name: 'web', format: 'homebrew', repo_type: 'proxy', permissions: {} })
+      if (url.startsWith('/api/v1/repositories/web/packages?')) return json({ packages: [{ id: 'f-b', name, version: '', format: 'homebrew', filename: name, size: 1, created_at: '2026-01-01T00:00:00Z' }], total: 1 })
+      if (url.startsWith('/api/v1/repositories/web/proxy-versions')) return json({ supported: false, cache_known: false, versions: [] })
+      if (url.includes('/packages/f-')) return json({ id: 'f-b', filename: name, sha256: SHA, files: [], metadata: formula ? [{ key: 'release_name', value: formula }] : [], dependencies: [], version_count: 1, latest_version: '' })
+      return json({}, 404)
+    })
+    const { wrapper } = await mountAt(`/repos/web/packages/${name}`)
+    const shown = wrapper.find('[data-testid=install-command]')
+    expect(shown.exists() ? shown.text() : null).toBe(command)
+    expect(wrapper.find('[data-testid=registry-url]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('hides the activity tab from readers and shows only counts on the security tab', async () => {
     serve({ write: false, delete: false, manage: false, admin: false })
     const { wrapper } = await mountAt('/repos/web/packages/@acme/widget?tab=security')

@@ -207,3 +207,33 @@ func TestArtifactDetailDockerTagFile(t *testing.T) {
 		t.Fatalf("files %+v, want the tag itself", d.Files)
 	}
 }
+
+// A cached proxy file is listed by its path: its detail names the package it was
+// recorded as, unless the record is about another blob.
+func TestArtifactDetailProxyReleaseName(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	s := newQuotaSeeder(t, pg, "detail-homebrew", "homebrew")
+
+	for name, tc := range map[string]struct {
+		release any
+		want    string
+	}{
+		"recorded":     {`{"blob":"b1","name":"openssl@3","version":"3.5.0"}`, "openssl@3"},
+		"other blob":   {`{"blob":"b0","name":"openssl@3","version":"3.5.0"}`, ""},
+		"not recorded": {nil, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			id := s.queryID(`INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, status_code, expires_at, release_identity)
+			        VALUES ($1, $2, 'b1', 200, now(), $3) RETURNING id`, s.repo, name, tc.release)
+
+			d, err := pg.GetRepoComponentDetail(context.Background(), s.repo, id)
+			if err != nil || d == nil {
+				t.Fatalf("detail: %v, %+v", err, d)
+			}
+
+			if got := d.Info["release_name"]; got != tc.want {
+				t.Errorf("release_name = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
