@@ -34,7 +34,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     <template #cell-by="{ row }">{{ row.reported_by }}</template>
     <template #cell-updated="{ row }"><RelativeTime :value="row.updated_at" /></template>
     <template #cell-expires="{ row }">
-      <RelativeTime v-if="row.expires_at" :value="row.expires_at" />
+      <RelativeTime v-if="expired(row)" :value="row.expires_at" />
+      <time v-else-if="row.expires_at" :datetime="row.expires_at" :title="formatDateTime(row.expires_at)" class="tabular-nums">{{ timeUntil(row.expires_at) }}</time>
       <span v-else class="text-muted">—</span>
     </template>
   </ListTable>
@@ -47,6 +48,7 @@ import ListTable, { type ListColumn } from '../ui/ListTable.vue'
 import RelativeTime from '../ui/RelativeTime.vue'
 import type { BundleCheck } from '../../api/bundles'
 import { checkExpired, checkLabel, checkVariant, safeDetailsUrl } from '../../lib/bundles'
+import { formatDateTime, timeUntil } from '../../lib/datetime'
 import { t } from '../../i18n'
 
 withDefaults(defineProps<{ checks: BundleCheck[]; loading?: boolean; error?: string }>(), { loading: false, error: '' })
