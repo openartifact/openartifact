@@ -72,6 +72,33 @@ func ManifestName(swiftVersion string) string {
 	return "Package@swift-" + swiftVersion + ".swift"
 }
 
+// MatchVersion returns the index of the one of versions (the Swift versions in the
+// names of a release's manifests) that a swift-version parameter asks for, -1
+// when there is none: the same spelling, else the same number. SwiftPM always
+// sends three numbers, so 5.9.0 asks for Package@swift-5.9.swift.
+func MatchVersion(versions []string, want string) int {
+	if i := slices.Index(versions, want); i >= 0 {
+		return i
+	}
+
+	want = trimZeros(want)
+
+	return slices.IndexFunc(versions, func(v string) bool { return trimZeros(v) == want })
+}
+
+// trimZeros cuts a zero patch, then a zero minor number: 5.0.0 is 5.
+func trimZeros(version string) string {
+	if strings.Count(version, ".") == 2 {
+		version = strings.TrimSuffix(version, ".0")
+	}
+
+	if strings.Count(version, ".") == 1 {
+		version = strings.TrimSuffix(version, ".0")
+	}
+
+	return version
+}
+
 // ToolsVersion returns the swift-tools-version declared on the first line of a
 // manifest, "" when there is none.
 func ToolsVersion(src string) string {

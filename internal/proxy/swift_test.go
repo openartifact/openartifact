@@ -464,13 +464,16 @@ func TestSwiftProxy_ManifestsAndTheirAlternates(t *testing.T) {
 		t.Errorf("alternates = %v, want %v", alternates, want)
 	}
 
-	w = swiftDo(f, http.MethodGet, "mona/LinkedList/1.0.0/Package.swift?swift-version=5.4", swift.MediaSwift)
-	if w.Code != http.StatusOK || w.Body.String() != swifttest.Manifest("5.4", "LinkedList") {
-		t.Fatalf("alternate manifest = %d %q", w.Code, w.Body.String())
-	}
+	// SwiftPM sends three numbers, whatever the upstream's link has.
+	for _, sv := range []string{"5.4", "5.4.0"} {
+		w = swiftDo(f, http.MethodGet, "mona/LinkedList/1.0.0/Package.swift?swift-version="+sv, swift.MediaSwift)
+		if w.Code != http.StatusOK || w.Body.String() != swifttest.Manifest("5.4", "LinkedList") {
+			t.Fatalf("alternate manifest for %s = %d %q", sv, w.Code, w.Body.String())
+		}
 
-	if cd := w.Header().Get("Content-Disposition"); cd != `attachment; filename="Package@swift-5.4.swift"` {
-		t.Errorf("alternate Content-Disposition = %q", cd)
+		if cd := w.Header().Get("Content-Disposition"); cd != `attachment; filename="Package@swift-5.4.swift"` {
+			t.Errorf("alternate Content-Disposition for %s = %q", sv, cd)
+		}
 	}
 
 	// A Swift version without a manifest of its own is redirected to the plain one.
@@ -480,7 +483,7 @@ func TestSwiftProxy_ManifestsAndTheirAlternates(t *testing.T) {
 	}
 
 	if got := g.count("alternate"); got != 1 {
-		t.Errorf("upstream was asked %d times for alternates, want 1 (4.2 is not one it offered)", got)
+		t.Errorf("upstream was asked %d times for alternates, want 1 (5.4.0 is the cached 5.4, 4.2 is not one it offered)", got)
 	}
 }
 
