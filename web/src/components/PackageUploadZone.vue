@@ -183,16 +183,20 @@ async function startAll(files: File[]): Promise<void> {
   // Every file in a selection uses the inputs at pick/drop time, including ordered batches.
   const snapshot = { ...values.value }
   const order = plan.value?.order
+  // Every file gets its row first, so one that still waits can be cancelled, also by leaving the page.
+  const batch = (order ? order(files) : files).map((f) => upload.add(f))
   if (!order) {
-    for (const f of files) void startFor(f, snapshot)
+    for (const entry of batch) void startFor(entry, snapshot)
     return
   }
   // One at a time, in the order the format needs (pacman: packages before their signatures).
-  for (const f of order(files)) await startFor(f, snapshot)
+  for (const entry of batch) {
+    if (entry.status !== 'cancelled') await startFor(entry, snapshot)
+  }
 }
 
-async function startFor(file: File, snapshot: UploadValues): Promise<void> {
-  const entry = upload.add(file)
+async function startFor(entry: UploadEntry, snapshot: UploadValues): Promise<void> {
+  const { file } = entry
   try {
     const request = await plan.value!.request(props.repo, file, snapshot)
     // Cancelled while the request was being built (npm reads the tarball first).
