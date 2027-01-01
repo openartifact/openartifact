@@ -18,6 +18,11 @@ import (
 	"github.com/openartifact/openartifact/internal/lazyre"
 )
 
+// maxBottleHead bounds what is decompressed to reach the first entry of a bottle.
+// archive/tar limits one extension header to 1 MiB, but not how many precede an
+// entry; an ordinary bottle needs a few KiB.
+const maxBottleHead = 4 << 20
+
 // ErrDocument marks a document that is not what its path says.
 var ErrDocument = errors.New("invalid homebrew document")
 
@@ -130,7 +135,7 @@ func BottleRelease(r io.Reader, image string) (string, string, bool) {
 		return "", "", false
 	}
 
-	head, err := tar.NewReader(gz).Next()
+	head, err := tar.NewReader(io.LimitReader(gz, maxBottleHead)).Next()
 	if err != nil {
 		return "", "", false
 	}

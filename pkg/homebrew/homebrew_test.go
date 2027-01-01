@@ -110,6 +110,36 @@ func TestBottleRelease(t *testing.T) {
 	}
 }
 
+// Extension headers compress to almost nothing and may precede an entry in any
+// number: one large one is read, a chain of them is given up on.
+func TestBottleReleaseBoundsExtensionHeaders(t *testing.T) {
+	t.Parallel()
+
+	var raw bytes.Buffer
+
+	// A name this long is stored as an extension header before the entry's own block.
+	name := "jq/1.8.2/" + strings.Repeat("a", 1<<20-512)
+	if err := tar.NewWriter(&raw).WriteHeader(&tar.Header{Name: name, Mode: 0o644, Format: tar.FormatGNU}); err != nil {
+		t.Fatal(err)
+	}
+
+	entry := raw.Bytes()
+	extension := entry[:len(entry)-512]
+
+	for extra, want := range map[int]bool{0: true, maxBottleHead >> 20: false} {
+		var buf bytes.Buffer
+
+		gz := gzip.NewWriter(&buf)
+		_, _ = gz.Write(bytes.Repeat(extension, extra))
+		_, _ = gz.Write(entry)
+		_ = gz.Close()
+
+		if _, _, ok := BottleRelease(&buf, "jq"); ok != want {
+			t.Errorf("%d more extension headers: ok = %v, want %v", extra, ok, want)
+		}
+	}
+}
+
 func FuzzBottleRelease(f *testing.F) {
 	f.Add(bottle(f, "jq/1.8.2"), "jq")
 	f.Add([]byte("<html>"), "jq")
