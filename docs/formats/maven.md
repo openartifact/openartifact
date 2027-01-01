@@ -139,7 +139,7 @@ Minimum age has no effect on Maven proxies: the upstream metadata dates no versi
 
 A group is an ordered list of hosted and proxy Maven members. The first member holding a file answers. Each member is authorized for the caller as if requested directly.
 
-- `maven-metadata.xml` and its checksums are merged across readable members. Versions are united and ordered, and `latest`, `release` and `lastUpdated` are recomputed. A single contributing member's document is served unchanged. An erroring member is ignored while another contributes.
+- `maven-metadata.xml` and its checksums are merged across readable members. Versions are united and ordered, and `latest`, `release` and `lastUpdated` are recomputed. A top-level `<version>` on old artifact-level metadata does not change that: the versions are still united. Only the metadata of a `-SNAPSHOT` version is taken whole from the member with the newest `lastUpdated`. A single contributing member's document is served unchanged. An erroring member is ignored while another contributes.
 - Hosted members win a package name first: if a hosted member holds a `group/artifact` path, its metadata is built from hosted members only and its files come only from hosted members. See [hosted members win a package name](../repositories/hosted-proxy-group.md#hosted-members-win-a-package-name).
 
 Clients use `HOST/repos/maven/GROUP` as the repository URL. Group repositories are read-only.

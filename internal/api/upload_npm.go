@@ -444,12 +444,20 @@ func (h *NPMUploadHandler) handlePublish(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
-	deprecations, derr := h.extractNPMDeprecations(r.Context(), pkg, &pub)
+	deprecations, metadataOnly, derr := h.extractNPMDeprecations(r.Context(), pkg, &pub)
 	if derr != nil {
 		uploadResult = "error"
 
 		h.log.Errorw("failed to read npm versions for deprecation", "pkg", pub.Name, "error", derr)
 		http.Error(w, "internal error", http.StatusInternalServerError)
+
+		return
+	}
+
+	// An unchanged deprecation packument is a successful no-op, not an empty publish.
+	// Do not mark the packument stale, touch tags or emit upload events for it.
+	if metadataOnly && len(deprecations) == 0 {
+		writeNPMPublishResponse(w, pub.Name)
 
 		return
 	}
@@ -704,9 +712,13 @@ func (h *NPMUploadHandler) handlePublish(w http.ResponseWriter, r *http.Request)
 		)
 	}
 
+	writeNPMPublishResponse(w, pub.Name)
+}
+
+func writeNPMPublishResponse(w http.ResponseWriter, name string) {
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"ok":  true,
-		"id":  pub.Name,
+		"id":  name,
 		"rev": "1-" + time.Now().UTC().Format("20060102150405"),
 	})
 }
@@ -963,22 +975,14 @@ func (h *NPMUploadHandler) hardDeleteNPMVersions(
 	versions []*models.NPMVersion,
 	sizes []int64,
 ) error {
-	removed := make(map[string]bool, len(versions))
-
-	// Read the tags while the versions are still live: GetNPMDistTags only
-	// returns tags of live versions, so after the delete the tags of the
-	// removed ones would be invisible and stay behind.
-	tags, err := h.db.GetNPMDistTags(ctx, pkg.ID)
-	if err != nil {
-		return err
-	}
-
 	names := make([]string, len(versions))
 	for i, v := range versions {
 		names[i] = v.Version
-		removed[v.Version] = true
 	}
 
+	// DeleteNPMVersions drops the dist-tags that still name a removed version
+	// in the same transaction. Deleting those tags again by name afterwards
+	// would also drop a tag a concurrent publish has just moved.
 	if err := h.db.DeleteNPMVersions(ctx, pkg.ID, names); err != nil {
 		return err
 	}
@@ -996,14 +1000,6 @@ func (h *NPMUploadHandler) hardDeleteNPMVersions(
 
 		if delErr := storage.SafeDeleteBlob(ctx, h.db, h.blobStore, v.BlobSHA256); delErr != nil {
 			h.log.Warnw("failed to clean up blob after unpublish", "sha256", v.BlobSHA256, "error", delErr)
-		}
-	}
-
-	for tag, ver := range tags {
-		if removed[ver] {
-			if err := h.db.DeleteNPMDistTag(ctx, pkg.ID, tag); err != nil {
-				return err
-			}
 		}
 	}
 

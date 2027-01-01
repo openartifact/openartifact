@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 220c49f0903aa82562b5c315c06316972ba58ae27a458ce26f99a7cbb1d8be56 -->
+<!-- English source sha256: 0ab8e60b4361c427fef4ae3b9a2da01bbc7848498e9eae65da1a07568808ada6 -->
 
 # 升级
 
@@ -223,21 +223,96 @@ docker compose -f docker/docker-compose.yml run --rm openartifact ./openartifact
 
 最新的在前。每个版本以 **必须做的事** 开头；其下的文字列出细节。跳过版本时，读你当前版本与目标版本之间的每一节。
 
-### 未发布
+### 0.34.1
 
 **必须做的事**
 
-- 重新扫描含有 `deb` 软件包的镜像和托管仓库：扫描现在按 Debian 源软件包查找，因此可能报告以前漏掉的公告（`libssl3` 的公告记在 `openssl` 名下）。
-- 读取 `GET /api/v1/repositories/{name}/vuln/scans` 的脚本和 API 客户端要改为分页读取：它默认每页返回 50 次扫描，而不是全部（`page`、`per_page` 最多 100、`total`、`has_more`）。
-- 如果要读取每次扫描的 `vulnerabilities`，请向该接口传入 `include_vulnerabilities=true`：默认不返回。
-- 不要再从 `oa vuln list --format json` 读取 `vulnerabilities`。该命令和 Web UI 已经分页。
-- 如果你运行代理仓库，检查临时文件的可用空间：OpenArtifact 现在同时从上游最多下载 32 个文件，而不是 16 个，其中一个仓库最多使用 16 个。元数据另有 32 个名额。
-- 设置 `OPENARTIFACT_PROXY_MAX_CONCURRENT_FETCHES=16` 可保留文件的旧上限。此时元数据也是 16 个名额，一个仓库在两者中各最多使用 8 个。
-- 升级后失效的项目令牌需要重新签发:角色高于其创建者当前角色的令牌会被撤销。
-- 升级前存储的机密发现项,其 `line_hint` 为空;新的只指出行号。如有需要请重新扫描。
-- 在依赖 `openartifact rebuild --deep` 之前,先[为现有边车记录签名](../operations/rebuild-from-storage.md#签名):它现在会跳过丢失了元数据且未签名的对象。
-- 如果阻止型许可证策略设置了 `allowed_licenses`，以前通过镜像门禁（`GET …/gate?digest=`、`oa gate`）的镜像现在可能不通过：SBOM 中的每个软件包都必须有允许的许可证。以前，镜像中只要有一个允许的许可证就够了。
-- 检查导入扫描结果的流水线（`POST …/vuln/scans/import`）：与声明格式不符的文档、失败或没有 `results` 的 SARIF run，以及没有 ID 的发现项，现在返回 `422`。以前这样的扫描可能会在缺少这些发现项的情况下被保存，或被存为一次没有发现项的扫描。
+无。建议所有 0.34.0 及更早版本的安装升级。[迁移](#数据库迁移) `079` 只替换一个数据库函数。
+
+**变化**
+
+- **通过预签名 URL 上传。** 大小和 SHA-256 按实际存储的字节检查，与客户端设置的 `Content-Encoding` 无关。在 Google Cloud Storage 上，`complete` 拒绝以 `Content-Encoding: gzip` 存储的对象：上传时不要带该请求头。
+- **NuGet 最小发布时长。** 上游尚未登记的版本，其 `.nupkg` 和 `.nuspec` 返回 `403`，与版本列表一致（列表本来就不包含它）。见 [NuGet 最小发布时长](../formats/nuget.md#最小发布时长与策展)。
+- **修改密码。** 必须修改密码的用户要设置不同的密码：新密码与当前密码相同时，`POST /api/v1/auth/change-password` 返回 `400`。请检查设置首个密码的脚本。
+- **Hugging Face 代理。** 慢速客户端不再拖慢对其他代理仓库的请求。
+- **大型仓库。** 删除、清除或恢复含大量文件的仓库更快。
+- **下载。** 范围下载直接从偏移处打开 blob。使用冷存储层或副本时，预签名下载保持启用。
+- **Terraform 代理。** 移除已缓存的版本会删除它的文件。
+- **Maven 组。** 成员的旧 `maven-metadata.xml` 在顶层写有发布版本时，各版本仍会列出。
+- **npm。** 取消发布某个版本时，保留同时被移到其他版本的 dist-tag。没有变化时，`npm deprecate` 也会成功。
+- **RubyGems。** `gem yank --platform ruby` 只撤回 `ruby` 构建。不带 `--platform` 时，与以前一样撤回该版本的所有构建。
+- **CRAN 和 Conda 代理。** 查询归档期间，已归档的 CRAN 软件包不再返回 `404`。缓存索引中没有的 Conda 软件包会让代理刷新该索引，每分钟最多一次。
+- **Docker。** 共享层的推送不再因数据库死锁而互相阻塞。
+- **清理和配额。** 已删除文件的用量随删除一起归还，且只归还一次。
+- **用户。** 编辑用户不再取消强制修改密码。
+- **错误响应。** 托管仓库读取失败时，响应带 `Cache-Control: no-store`。
+- **OSV webhook。** 某个生态系统的首次导入在完整匹配之前保持静默，重启后也是如此。
+
+### 0.34.0
+
+**必须做的事**
+
+请检查适用于你的条目。除非另有说明，都在升级后进行。[迁移](#数据库迁移)改动过的数据行不会还原，请先备份。
+
+- **制作新备份。** 只有本版本生成的归档才包含策展规则、许可证和存储策略以及隔离记录。
+- **重新扫描 `deb` 软件包。** 扫描含有 `deb` 软件包的镜像和托管仓库：扫描现在按 Debian 源软件包查找，因此可能报告以前漏掉的公告（`libssl3` 的公告记在 `openssl` 名下）。
+- **重新扫描许可证。** 许可证允许列表现在按每个文件或版本、依据软件包声明的许可证判断。请重新运行许可证扫描以更新已存结果。
+- **镜像门禁。** 如果阻止型许可证策略设置了 `allowed_licenses`，`GET …/gate?digest=` 和 `oa gate` 可能会拒绝以前放行的镜像：SBOM 中的每个软件包都必须有允许的许可证。见[面向流水线的门禁](../security/scanning.md#面向流水线的门禁)。
+- **扫描列表。** 脚本和 API 客户端要分页读取 `GET /api/v1/repositories/{name}/vuln/scans`：它默认每页返回 50 次扫描（`page`、`per_page` 最多 100、`total`、`has_more`）。
+- **扫描列表中的漏洞。** 如果要读取每次扫描的 `vulnerabilities`，请向该接口传入 `include_vulnerabilities=true`：默认不返回。也不要再从 `oa vuln list --format json` 读取它。
+- **扫描导入。** 对于与声明格式不符的文档、失败或没有 `results` 的 SARIF run，以及没有 ID 的发现项，`POST …/vuln/scans/import` 返回 `422`。请检查流水线。见[扫描导入](../security/scanning.md#容器镜像)。
+- **代理的磁盘空间与上限。** 检查临时文件的可用空间：服务端同时从上游最多下载 32 个文件，每个仓库最多 16 个，元数据另有 32 个名额。
+- **旧的下载上限。** 设置 `OPENARTIFACT_PROXY_MAX_CONCURRENT_FETCHES=16` 可让文件保持 16 个名额。此时元数据也是 16 个，一个仓库在两者中各最多使用 8 个。
+- **项目令牌。** 重新签发失效的令牌：角色高于其创建者当前角色的令牌会被撤销。
+- **机密发现项。** 升级前存储的发现项，其 `line_hint` 为空。如有需要请重新扫描。
+- **从存储重建。** 在依赖 `openartifact rebuild --deep` 之前，先[为现有边车记录签名](../operations/rebuild-from-storage.md#签名)：它会跳过丢失了元数据且未签名的对象。
+- **封锁仓库。** `blocked` 现在也会拒绝对托管仓库和组仓库的读取和写入。如果仍在使用的仓库设置了它，请先将其设为 `false`。见[封锁仓库](../repositories/hosted-proxy-group.md#封锁仓库)。
+- **`.deb` 文件的链接。** 托管的 `.deb` 只在软件包索引给出的路径上提供。请更新使用其他路径的脚本。
+- **Quay 兼容 API。** 一个权限目标只覆盖一个镜像，不覆盖其名称之下嵌套的镜像。升级会删除不再属于任何仓库的机器人账号、团队和目标。
+- **OIDC 信任策略。** 对于共享签发者，新建策略或修改其签发者或条件时，必须指明完整的所有者。现有策略继续有效，并记录一条警告。见[免令牌 CI](../integrations/ci.md#免令牌-cioidc-令牌交换)。
+- **分层策略。** `path_glob` 现在匹配 Docker 清单和层的镜像名称，而不是 digest。请用模拟运行检查选择 Docker 内容的策略。见[策略](../operations/storage-tiering.md#策略)。
+- **`oa apply` 清单。** `True` 和 `TRUE` 会被读作 `true`。如果清单使用这些写法（例如 `immutable_releases`），请运行 `oa diff`。
+- **`oa` 的服务端 URL。** 会做出更改的命令只跟随指向同一主机的 `307` 或 `308`。请把 `--server` 或 `OA_SERVER` 设为访问服务端实际使用的 URL。
+- **锁文件检查。** `oa check` 会读取 npm、pnpm 和 Yarn 锁文件中更多的条目，以前通过的作业可能失败。
+- **Tekton。** 更新已安装的任务和 StepAction：上传失败或 Snapshot 无法读取时，任务现在会失败。
+- **Alpine 镜像数据。** 如果你自行设置了 OSV 镜像的 `ecosystems`，请添加 `Alpine` 以扫描 `apk` 软件包。
+- **回收站 API 客户端。** Terraform 提供商列在类别 `terraform_module` 下；API 和 CLI 不再有 `terraform_provider` 类别。
+
+**变更。**
+
+- **迁移。** `053` 到 `078` 添加列、表、视图、函数和索引。`062` 要求做一次完整的 OSV 重新匹配，`065` 修复 blob 键，`071` 清空已存机密发现项的 `line_hint`，`076` 收窄 Quay 目标，`077` 删除孤立的 Quay 对象。以前存储的 Maven POM 会在后台重新读取。见[数据库迁移](#数据库迁移)。
+- **耗时的迁移与锁。** `059`、`060` 和 `073` 建索引时不阻塞写入，大表上需要一些时间。`057` 还会检查整个审计日志。部分迁移最多等待 5 或 10 秒获取锁；超时后启动以 `migration failed` 停止。请重新启动服务端；如果再次发生，请选择较空闲的时间。其他迁移会无限期等待，因此不要在数据库备份运行时升级。
+- **所有副本都运行新版本之后再使用新设置。** 旧版本会忽略主机名映射、`security_read`、缓存保留期、`keep_downloaded_since_days` 和 `npm_audit_upstream`，也不记录下载。
+- **独立主机名上的 Docker 仓库。** `docker.hostnames` 在某个主机名的根路径提供一个仓库，因此代理仓库可用作 registry mirror（[#726](https://github.com/openartifact/openartifact/pull/726)）。见[独立主机名上的仓库](../formats/docker.md#独立主机名上的仓库)。
+- **只读安全访问。** `security_read` 权限动作授予发现项、扫描结果、SBOM 和 VEX 文档的读取权限，不含其他（[#727](https://github.com/openartifact/openartifact/pull/727)）。见[读取安全结果](../security/rbac.md#读取安全结果)。
+- **Alpine 漏洞扫描。** 镜像和 `apk` 仓库中的 `apk` 软件包由 OSV、Trivy 和 Grype 扫描，支持 Alpine 3.2 到 3.25（[#728](https://github.com/openartifact/openartifact/pull/728)）。见 [Alpine 软件包](../security/scanning.md#alpine-软件包)。
+- **清理保留有下载的版本。** `keep_downloaded_since_days` 保留近期被下载过的版本。已存储的内容视为在升级时使用过（[#729](https://github.com/openartifact/openartifact/pull/729)）。见[保留有下载的版本](../repositories/cleanup-and-quotas.md#保留有下载的版本)。
+- **代理缓存保留期。** 代理仓库可以删除过旧或未使用的缓存文件，管理员也可以手动移除。两个保留期设置默认关闭（[#730](https://github.com/openartifact/openartifact/pull/730)）。见[缓存保留期](../repositories/hosted-proxy-group.md#缓存保留期)。
+- **Dependency-Track 中的发布捆绑包。** 已封存的捆绑包可以作为一个项目推送，使用附加的 CycloneDX 文档或其条目合并后的 SBOM（[#731](https://github.com/openartifact/openartifact/pull/731)）。见[发布捆绑包](../security/dependency-track.md#发布捆绑包)。
+- **`npm audit`。** npm 仓库根据本地 OSV 镜像数据回答。代理仓库可用 `npm_audit_upstream` 转发，默认关闭（[#732](https://github.com/openartifact/openartifact/pull/732)）。见 [npm audit](../formats/npm.md#npm-audit)。
+- **Maven 依赖方。** 软件包版本会显示哪些已存 POM 声明了它，发现项可按引入它们的托管软件包筛选（[#733](https://github.com/openartifact/openartifact/pull/733)）。见[依赖方](../formats/maven.md#依赖方)。
+- **被封锁的仓库。** `blocked` 拒绝所有内容读写，托管仓库和组合仓库同样适用，包括 Web 上传和下载、联邦和晋级（[#902](https://github.com/openartifact/openartifact/pull/902)）。见[封锁仓库](../repositories/hosted-proxy-group.md#封锁仓库)。
+- **隔离与策展。** 两者同样适用于 Web 下载和缓存的代理文件。Docker 代理还会拦截被隔离镜像的层和子清单。清理和垃圾回收保留被隔离的内容（[#802](https://github.com/openartifact/openartifact/pull/802), [#902](https://github.com/openartifact/openartifact/pull/902), [#904](https://github.com/openartifact/openartifact/pull/904), [#910](https://github.com/openartifact/openartifact/pull/910)）。见[隔离](../security/scanning.md#隔离)。
+- **旧扫描造成的隔离会显示出来。** 仅被较早的扫描拦住的制品显示为已隔离，并列为发现项。扫描门禁页面的“放行”覆盖所有拦住它的扫描（[#861](https://github.com/openartifact/openartifact/pull/861), [#910](https://github.com/openartifact/openartifact/pull/910)）。见[发现项列表](../security/findings.md#发现项列表)。
+- **恶意软件包。** `MAL-` 公告定级为严重，重新匹配后已存发现项也一样（[#760](https://github.com/openartifact/openartifact/pull/760), [#792](https://github.com/openartifact/openartifact/pull/792)）。见[漏洞扫描](../security/scanning.md#漏洞扫描)。
+- **漏洞与 SBOM 准确性。** `deb` 软件包按源软件包匹配，修复版本按发布线和完整的 RPM `epoch:version-release` 判断。没有修复版本的 SARIF 发现项不显示修复版本（[#855](https://github.com/openartifact/openartifact/pull/855), [#761](https://github.com/openartifact/openartifact/pull/761), [#803](https://github.com/openartifact/openartifact/pull/803), [#862](https://github.com/openartifact/openartifact/pull/862)）。见 [SBOM 与 VEX](../security/scanning.md#sbom-与-vex)。
+- **安全数据导入。** 为空或远小于已加载数据的 KEV 或 EPSS 数据源会被拒绝，晚到的 OSV 记录会被导入，过大或格式错误的扫描结果会被拒绝（[#804](https://github.com/openartifact/openartifact/pull/804), [#857](https://github.com/openartifact/openartifact/pull/857), [#903](https://github.com/openartifact/openartifact/pull/903)）。见[数据与导入](../security/exploit-signals.md#数据与导入)。
+- **API、UI 和 Dependency-Track 中的扫描。** 扫描列表分页，制品页面只加载该版本的扫描，被拒绝的 Dependency-Track 推送记为失败（[#776](https://github.com/openartifact/openartifact/pull/776), [#894](https://github.com/openartifact/openartifact/pull/894), [#863](https://github.com/openartifact/openartifact/pull/863)）。见[列出仓库的结果](../security/scanning.md#列出仓库的结果)。
+- **许可证策略。** 每个文件、版本和组件单独判断，允许列表使用声明的许可证（[#858](https://github.com/openartifact/openartifact/pull/858), [#904](https://github.com/openartifact/openartifact/pull/904)）。见[许可证扫描与策略](../security/scanning.md#许可证扫描与策略)。
+- **账号与令牌。** 不能通过组移除最后一名管理员。项目令牌不会超过其创建者的角色。共享 OIDC 签发者的处理更精确，数据库错误返回 `503`，而不是让你登出（[#860](https://github.com/openartifact/openartifact/pull/860), [#804](https://github.com/openartifact/openartifact/pull/804), [#904](https://github.com/openartifact/openartifact/pull/904), [#873](https://github.com/openartifact/openartifact/pull/873), [#766](https://github.com/openartifact/openartifact/pull/766), [#903](https://github.com/openartifact/openartifact/pull/903)）。见[项目令牌](../security/projects.md#项目令牌)。
+- **不可变发布。** 并发写入和通过 Quay 兼容 API 删除时同样生效，返回 `409`（[#804](https://github.com/openartifact/openartifact/pull/804)）。见[不可变发布](../operations/trash.md#不可变发布)。
+- **npm。** 基于过期的软件包元数据撤回发布返回 `409`，`npm deprecate` 保留 dist-tag。精简元数据会标明安装脚本，有版本的软件包总有 `latest` 标签。客户端会重新下载一次每个已缓存的软件包文档（[#770](https://github.com/openartifact/openartifact/pull/770), [#868](https://github.com/openartifact/openartifact/pull/868), [#759](https://github.com/openartifact/openartifact/pull/759), [#881](https://github.com/openartifact/openartifact/pull/881), [#763](https://github.com/openartifact/openartifact/pull/763)）。见 [npm](../formats/npm.md#撤回发布与弃用)。
+- **`deb` 与 `rpm`。** 托管的 `.deb` 只在其 pool 路径上提供。源码 RPM 存为 `src` 或 `nosrc`。被替换的 RPM repodata 文件保留 15 分钟，`deb` 的 `all` 索引和 `Release` 现在正确（[#903](https://github.com/openartifact/openartifact/pull/903), [#886](https://github.com/openartifact/openartifact/pull/886), [#891](https://github.com/openartifact/openartifact/pull/891), [#887](https://github.com/openartifact/openartifact/pull/887), [#869](https://github.com/openartifact/openartifact/pull/869)）。见 [Debian](../formats/debian.md) 和 [RPM](../formats/rpm.md)。
+- **其他格式。** 能找到转义过的文件名，能读取 ISO-8859-1 的 POM 和 Ivy 文件。修复了快照元数据、Cargo 的 `rust_version`、NuGet 自动补全和带外层目录的 Terraform 模块。中途中断的下载现在会失败（[#856](https://github.com/openartifact/openartifact/pull/856), [#864](https://github.com/openartifact/openartifact/pull/864), [#874](https://github.com/openartifact/openartifact/pull/874), [#865](https://github.com/openartifact/openartifact/pull/865), [#866](https://github.com/openartifact/openartifact/pull/866), [#802](https://github.com/openartifact/openartifact/pull/802), [#762](https://github.com/openartifact/openartifact/pull/762), [#771](https://github.com/openartifact/openartifact/pull/771), [#910](https://github.com/openartifact/openartifact/pull/910)）。见[软件包格式](../formats/README.md)。
+- **代理与组合仓库。** 一个仓库的慢速下载不再阻塞其他仓库。存储出错时保留缓存文件，校验和来源不可用时提供陈旧副本。无法检查成员权限的组合仓库返回 `503`（[#775](https://github.com/openartifact/openartifact/pull/775), [#758](https://github.com/openartifact/openartifact/pull/758), [#882](https://github.com/openartifact/openartifact/pull/882), [#883](https://github.com/openartifact/openartifact/pull/883), [#892](https://github.com/openartifact/openartifact/pull/892), [#893](https://github.com/openartifact/openartifact/pull/893), [#904](https://github.com/openartifact/openartifact/pull/904)）。见[代理仓库](../repositories/hosted-proxy-group.md#代理仓库)。
+- **Docker 清理与恢复。** 垃圾回收保留被保留清单所依赖的内容，恢复的镜像会找回其共享层（[#765](https://github.com/openartifact/openartifact/pull/765), [#790](https://github.com/openartifact/openartifact/pull/790), [#799](https://github.com/openartifact/openartifact/pull/799), [#910](https://github.com/openartifact/openartifact/pull/910)）。见[垃圾回收](../formats/docker.md#垃圾回收)。
+- **存储与分层。** 主存储停机时，其他层级上的 blob 仍可读取，此时 `/ready` 保持就绪，因此请对 `/health` 设置告警。删除、重新上传和中断的 S3 连接现在处理正确（[#779](https://github.com/openartifact/openartifact/pull/779), [#781](https://github.com/openartifact/openartifact/pull/781), [#800](https://github.com/openartifact/openartifact/pull/800), [#872](https://github.com/openartifact/openartifact/pull/872), [#885](https://github.com/openartifact/openartifact/pull/885), [#899](https://github.com/openartifact/openartifact/pull/899)）。见[透明读取](../operations/storage-tiering.md#透明读取)。
+- **备份、恢复与重建。** 恢复会保留策略、隔离记录、已存密钥和捆绑包签名，并能处理超过 2 GiB 的软件包表。镜像签名逐个判断（[#803](https://github.com/openartifact/openartifact/pull/803), [#900](https://github.com/openartifact/openartifact/pull/900), [#859](https://github.com/openartifact/openartifact/pull/859), [#755](https://github.com/openartifact/openartifact/pull/755)）。见[恢复会做什么](../operations/backup.md#恢复会做什么)。
+- **后台任务与数据一致性。** 清理会记录失败的删除，慢速 webhook 端点不再拖延其他端点，中断的索引重新生成会再次运行。并发删除、配额重算和扫描不再冲突（[#757](https://github.com/openartifact/openartifact/pull/757), [#764](https://github.com/openartifact/openartifact/pull/764), [#772](https://github.com/openartifact/openartifact/pull/772), [#777](https://github.com/openartifact/openartifact/pull/777), [#801](https://github.com/openartifact/openartifact/pull/801), [#870](https://github.com/openartifact/openartifact/pull/870), [#888](https://github.com/openartifact/openartifact/pull/888), [#889](https://github.com/openartifact/openartifact/pull/889), [#890](https://github.com/openartifact/openartifact/pull/890), [#910](https://github.com/openartifact/openartifact/pull/910)）。见[清理策略](../repositories/cleanup-and-quotas.md#清理策略)。
+- **审计日志。** 删除、创建和撤销条目会写明仓库或令牌，项目活动加载更快，成功的可用性检查不再记录（[#767](https://github.com/openartifact/openartifact/pull/767), [#769](https://github.com/openartifact/openartifact/pull/769), [#768](https://github.com/openartifact/openartifact/pull/768)）。见[审计日志](../operations/monitoring.md#审计日志)。
+- **CLI、清单与 Tekton。** `oa` 遇到会丢掉更改的重定向时报错，并检查更多锁文件条目。`oa import` 按路径匹配文件，`oa apply` 会发送缺少的上游密码（[#796](https://github.com/openartifact/openartifact/pull/796), [#853](https://github.com/openartifact/openartifact/pull/853), [#880](https://github.com/openartifact/openartifact/pull/880), [#852](https://github.com/openartifact/openartifact/pull/852), [#805](https://github.com/openartifact/openartifact/pull/805), [#854](https://github.com/openartifact/openartifact/pull/854)）。见 [CLI](../integrations/cli.md)。
+- **Web UI。** 加载错误会显示出来，而不是空列表；分页和保存会保留你的位置和编辑内容；Docker 镜像可以加入发布捆绑包。配额编辑器保留精确的字节上限，并接受小数大小。一起选择的文件保留选择时的上传字段。韩语翻译已修正（[#756](https://github.com/openartifact/openartifact/pull/756), [#774](https://github.com/openartifact/openartifact/pull/774), [#805](https://github.com/openartifact/openartifact/pull/805), [#875](https://github.com/openartifact/openartifact/pull/875), [#876](https://github.com/openartifact/openartifact/pull/876), [#877](https://github.com/openartifact/openartifact/pull/877), [#878](https://github.com/openartifact/openartifact/pull/878), [#879](https://github.com/openartifact/openartifact/pull/879), [#884](https://github.com/openartifact/openartifact/pull/884), [#895](https://github.com/openartifact/openartifact/pull/895), [#896](https://github.com/openartifact/openartifact/pull/896), [#907](https://github.com/openartifact/openartifact/pull/907), [#909](https://github.com/openartifact/openartifact/pull/909), [#912](https://github.com/openartifact/openartifact/pull/912), [#914](https://github.com/openartifact/openartifact/pull/914), [#910](https://github.com/openartifact/openartifact/pull/910)）。见[存储配额](../repositories/cleanup-and-quotas.md#存储配额)。
+- **依赖更新。** 更新了 Go、Web 和容器基础依赖，使用 `SCANNERS=grype` 或 `all` 构建的镜像包含 Grype 0.124.0（[#785](https://github.com/openartifact/openartifact/pull/785), [#788](https://github.com/openartifact/openartifact/pull/788), [#793](https://github.com/openartifact/openartifact/pull/793), [#795](https://github.com/openartifact/openartifact/pull/795)）。见[容器镜像](../security/scanning.md#容器镜像)。
 
 ### 0.33.0
 

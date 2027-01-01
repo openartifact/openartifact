@@ -50,6 +50,9 @@ type npmMemDB struct {
 	createVerErr error
 	createPkgErr error
 	fail         map[string]error // method name -> error to return
+	// afterDeleteVersions runs after a hard version delete, so a test can
+	// move a dist-tag the way a concurrent publish would.
+	afterDeleteVersions func()
 }
 
 // ListLicensePolicies is not exercised by the tests.
@@ -221,12 +224,24 @@ func (d *npmMemDB) DeleteNPMVersions(_ context.Context, pkgID string, versions [
 	}
 
 	d.mu.Lock()
-	defer d.mu.Unlock()
 
 	d.versions[pkgID] = slices.DeleteFunc(
 		d.versions[pkgID],
 		func(v *models.NPMVersion) bool { return slices.Contains(versions, v.Version) },
 	)
+
+	for tag, ver := range d.tags[pkgID] {
+		if slices.Contains(versions, ver) {
+			delete(d.tags[pkgID], tag)
+		}
+	}
+
+	hook := d.afterDeleteVersions
+	d.mu.Unlock()
+
+	if hook != nil {
+		hook()
+	}
 
 	return nil
 }
@@ -916,6 +931,37 @@ func TestNPMUnpublishVersionDropsItsTagsAndBlob(t *testing.T) {
 	}
 }
 
+// A publish that moves a dist-tag while that version is being unpublished
+// must keep the tag: DeleteNPMVersions already dropped tags of the removed
+// version, and a later delete-by-name would remove the tag from the new one.
+func TestNPMUnpublishLeavesATagMovedToANewVersion(t *testing.T) {
+	e := newNPMEnv(t)
+	demo := e.db.addPackage(
+		npmTestRepoID,
+		"demo",
+		time.Hour,
+		map[string]string{"next": "2.0.0-next.1"},
+		"2.0.0-next.1",
+	)
+
+	e.db.afterDeleteVersions = func() {
+		_, _ = e.db.CreateNPMVersion(context.Background(), &models.NPMVersion{
+			ID: "next2", PackageID: demo.ID, Version: "2.0.0-next.2", CreatedAt: time.Now(),
+		})
+		_, _ = e.db.UpsertNPMDistTag(context.Background(), &models.NPMDistTag{
+			PackageID: demo.ID, Tag: "next", Version: "2.0.0-next.2",
+		})
+	}
+
+	if rw := e.do(npmUser(), http.MethodDelete, "/repos/myrepo/demo/-/demo-2.0.0-next.1.tgz/-rev/1-x", ""); rw.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rw.Code, rw.Body.String())
+	}
+
+	if got, want := e.db.tagsOf(demo.ID), map[string]string{"next": "2.0.0-next.2"}; !mapsEqual(got, want) {
+		t.Errorf("tags = %v, want %v", got, want)
+	}
+}
+
 func npmRevBody(name string, tags map[string]string, versions ...string) string {
 	vs := make([]string, 0, len(versions))
 	for _, v := range versions {
@@ -1529,7 +1575,6 @@ func TestNPMWritesDatabaseFailures(t *testing.T) {
 			"",
 			http.StatusInternalServerError,
 		},
-		{"unpublish: tag listing", "GetNPMDistTags", http.MethodDelete, "/repos/myrepo/demo/-rev/1-x", "", http.StatusInternalServerError},
 		{
 			"unpublish: package delete",
 			"DeleteNPMPackage",
@@ -1751,5 +1796,50 @@ func TestNPMDeprecateKeepsDistTags(t *testing.T) {
 
 	if got := e.db.tagsOf(pkg.ID)["latest"]; got != "2.0.0" {
 		t.Errorf("latest = %q, want 2.0.0", got)
+	}
+}
+
+func TestNPMDeprecateUnchanged(t *testing.T) {
+	e := newNPMEnv(t)
+	pkg := e.db.addPackage("repo-1", "demo", time.Hour, map[string]string{"latest": "2.0.0"}, "1.0.0", "2.0.0")
+	e.db.versions[pkg.ID][0].ManifestJSON = []byte(`{"name":"demo","version":"1.0.0","deprecated":"old"}`)
+	e.db.versions[pkg.ID][1].ManifestJSON = []byte(`{"name":"demo","version":"2.0.0"}`)
+
+	body := `{"name":"demo","dist-tags":{"latest":"1.0.0"},` +
+		`"versions":{"1.0.0":{"name":"demo","version":"1.0.0","deprecated":"old"},` +
+		`"2.0.0":{"name":"demo","version":"2.0.0","deprecated":""}}}`
+
+	rw := e.do(npmUser(), http.MethodPut, "/repos/myrepo/demo", body)
+	if rw.Code != http.StatusCreated {
+		t.Fatalf("unchanged deprecate = %d %s", rw.Code, rw.Body.String())
+	}
+
+	if got := e.db.tagsOf(pkg.ID)["latest"]; got != "2.0.0" {
+		t.Errorf("latest = %q, want 2.0.0", got)
+	}
+
+	if n := e.db.staleCount(); n != 0 {
+		t.Errorf("unchanged packument marked stale %d times", n)
+	}
+}
+
+func TestNPMEmptyPublishStillRejected(t *testing.T) {
+	e := newNPMEnv(t)
+	pkg := e.db.addPackage("repo-1", "demo", time.Hour, map[string]string{"latest": "1.0.0"}, "1.0.0")
+	e.db.versions[pkg.ID][0].ManifestJSON = []byte(`{"name":"demo","version":"1.0.0"}`)
+
+	for _, body := range []string{
+		`{"name":"demo","versions":{}}`,
+		`{"name":"demo","versions":{"1.0.0":null}}`,
+		`{"name":"demo","versions":{"2.0.0":{"name":"demo","version":"2.0.0"}}}`,
+	} {
+		rw := e.do(npmUser(), http.MethodPut, "/repos/myrepo/demo", body)
+		if rw.Code != http.StatusBadRequest {
+			t.Errorf("publish %s = %d %s, want 400", body, rw.Code, rw.Body.String())
+		}
+	}
+
+	if n := e.db.staleCount(); n != 0 {
+		t.Errorf("invalid publish marked stale %d times", n)
 	}
 }

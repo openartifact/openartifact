@@ -37,6 +37,7 @@ func (c StorageConfig) dialGuardedTransport() http.RoundTripper {
 		MaxIdleConns:          100,
 		IdleConnTimeout:       90 * time.Second,
 		ForceAttemptHTTP2:     true,
+		DisableCompression:    true, // see newStreamingHTTPClient
 	}
 	netutil.GuardTransport(tr)
 

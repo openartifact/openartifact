@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 9c531c90c72a9cefde2038672f77da144e4689ef6f2e8b2fe56e221c08291203 -->
+<!-- English source sha256: f3496f4f3355f948068ecc4530d6a25d97ec82241a479c0cadac4d6f71d0e093 -->
 
 # 清理策略与存储配额
 
@@ -213,6 +213,8 @@ curl -X PUT HOST/api/v1/repositories/REPO/quota \
 ## 项目配额
 
 配额有两个层级。每个仓库保留自己的上限(见上文),而[项目](../security/projects.md)可以在它拥有的所有仓库之和上设置一个**总上限**:`max_size_bytes` 和 `max_artifact_count`,`0` 表示无限制(默认值),再加上一个 `warn_threshold_percent`(默认 80)。
+
+在 Web 界面打开仓库或项目的配额编辑器时,大小字段保留精确的字节上限;它可能使用较小的单位或小数,而不会对现有上限取整。
 
 - **上传:** 上传必须同时满足仓库的上限**和**项目的上限。服务端针对两个计数器预留该制品;只要任一会被超出,上传就会被拒绝并返回 `507 Insufficient Storage`(`quota_exceeded`),且不存储任何内容。释放(删除、清除、清理、上传失败)会把用量归还给两者。
 - **上限的先后:** 只有全局管理员可以设置项目总上限。仓库上限必须小于或等于项目上限:用更大的值调用 `PUT /api/v1/repositories/{repo}/quota` 会返回 `400 validation_failed`(`max_size_bytes must not exceed the project limit (...)`)。`0` 始终被接受;此时由项目总上限约束仓库。

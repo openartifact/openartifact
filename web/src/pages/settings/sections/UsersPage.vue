@@ -137,20 +137,22 @@ type UserItem = User & { id: string }
 const toasts = useToastStore()
 // Permission targets assigned to each user directly; group grants are not resolved here.
 const permissions = shallowRef<PermissionOverview | null>(null)
+const resetting = ref(new Set<string>())
 const inputClass = 'w-full rounded-lg border border-border-strong bg-surface px-3 py-2 text-foreground placeholder:text-muted focus:ring-2 focus:ring-primary/50 max-md:min-h-11'
 
 function rowActions(row: UserItem): RowAction[] {
   return [
-    { key: 'edit', label: t('common.edit'), icon: PencilSquareIcon },
+    { key: 'edit', label: t('common.edit'), icon: PencilSquareIcon, disabled: resetting.value.has(row.id) },
     row.disabled
       ? { key: 'toggle', label: t('admin.users.enable'), icon: CheckIcon }
       : { key: 'toggle', label: t('admin.users.disable'), icon: NoSymbolIcon },
-    { key: 'reset', label: t('admin.users.forceReset'), icon: KeyIcon },
+    { key: 'reset', label: t('admin.users.forceReset'), icon: KeyIcon, disabled: resetting.value.has(row.id) },
     { key: 'delete', label: t('adm.users.deleteTitle'), icon: TrashIcon, tone: 'danger' },
   ]
 }
 
 function onAction(key: string, row: UserItem): void {
+  if ((key === 'edit' || key === 'reset') && resetting.value.has(row.id)) return
   if (key === 'edit') openEdit(row)
   else if (key === 'toggle') toggleDisable(row)
   else if (key === 'reset') forceReset(row)
@@ -197,6 +199,7 @@ const editOpen = ref(false)
 const drawerOpen = computed(() => newFlag.on.value || editOpen.value)
 const saving = ref(false)
 const form = ref({ username: '', full_name: '', email: '', password: '', must_change_password: false })
+const originalMustChange = ref(false)
 
 watch(
   newFlag.on,
@@ -208,6 +211,7 @@ watch(
 
 function resetForm(): void {
   editingUser.value = null
+  originalMustChange.value = false
   form.value = { username: '', full_name: '', email: '', password: '', must_change_password: false }
 }
 function openCreate(): void {
@@ -215,6 +219,7 @@ function openCreate(): void {
 }
 function openEdit(user: UserItem): void {
   editingUser.value = user
+  originalMustChange.value = !!user.must_change_password
   form.value = {
     username: user.username || '',
     full_name: user.full_name || '',
@@ -239,7 +244,8 @@ async function submitForm(): Promise<void> {
         // An empty string clears the field on the server; leaving it out keeps it.
         full_name: f.full_name,
         email: f.email,
-        must_change_password: f.must_change_password,
+        // A name/email edit must not overwrite a password-change state changed elsewhere.
+        ...(f.must_change_password !== originalMustChange.value ? { must_change_password: f.must_change_password } : {}),
       })
       toasts.success(t('adm.users.updated'))
     } else {
@@ -277,11 +283,16 @@ async function toggleDisable(user: UserItem): Promise<void> {
 }
 
 async function forceReset(user: UserItem): Promise<void> {
+  if (resetting.value.has(user.id)) return
+  resetting.value.add(user.id)
   try {
     await forceUserPasswordReset(user.id)
     toasts.success(t('adm.users.resetRequired'))
+    await refresh()
   } catch (err) {
     toasts.error(err instanceof Error ? err.message : t('adm.users.operationFailed'))
+  } finally {
+    resetting.value.delete(user.id)
   }
 }
 

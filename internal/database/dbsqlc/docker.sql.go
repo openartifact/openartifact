@@ -114,8 +114,8 @@ func (q *Queries) BlobRowExists(ctx context.Context, sha256 string) (bool, error
 }
 
 const countDockerBlobsVisibleToImage = `-- name: CountDockerBlobsVisibleToImage :one
-WITH visible AS (
-    UPDATE docker_blobs b SET last_used_at = now()
+WITH locked AS MATERIALIZED (
+    SELECT b.id FROM docker_blobs b
     WHERE b.repository_id = $1::uuid AND b.digest = ANY($2::text[])
       AND (
           EXISTS (
@@ -127,6 +127,12 @@ WITH visible AS (
               WHERE i.repository_id = b.repository_id AND i.digest = b.digest
           )
       )
+    ORDER BY b.digest
+    FOR NO KEY UPDATE OF b
+), visible AS (
+    UPDATE docker_blobs b SET last_used_at = now()
+    FROM locked
+    WHERE b.id = locked.id
     RETURNING b.id
 )
 SELECT count(*)::bigint AS n FROM visible
@@ -140,7 +146,8 @@ type CountDockerBlobsVisibleToImageParams struct {
 
 // How many of the digests the repository holds and the image may reference
 // (see DockerBlobVisibleToImage); also marks them as just used, so registry GC
-// keeps them for its grace period.
+// keeps them for its grace period. Lock in digest order before changing
+// rows: concurrent pushes can share layers.
 func (q *Queries) CountDockerBlobsVisibleToImage(ctx context.Context, arg CountDockerBlobsVisibleToImageParams) (int64, error) {
 	row := q.db.QueryRow(ctx, countDockerBlobsVisibleToImage, arg.RepositoryID, arg.Digests, arg.Image)
 	var n int64

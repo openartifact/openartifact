@@ -19,8 +19,9 @@ interface Call {
   body?: unknown
 }
 
-function mockApi(opts: { permissionsStatus?: number } = {}): Call[] {
+function mockApi(opts: { permissionsStatus?: number; passwordState?: { alice: boolean }; resetWait?: Promise<void> } = {}): Call[] {
   const calls: Call[] = []
+  const state = opts.passwordState ?? { alice: false }
   spyOn(globalThis, 'fetch').mockImplementation((async (input: RequestInfo | URL, init?: RequestInit) => {
     const method = init?.method ?? 'GET'
     if (method === 'GET') {
@@ -33,9 +34,14 @@ function mockApi(opts: { permissionsStatus?: number } = {}): Call[] {
       if (url.startsWith('/api/v1/permission-targets/')) {
         return new Response(JSON.stringify({ data: [{ principal_type: 'group', principal_id: 'u1', principal_name: 'a group with the id of alice' }] }), { status: 200 })
       }
-      return new Response(JSON.stringify({ data: USERS, total: USERS.length, page: 1, per_page: 200 }), { status: 200 })
+      return new Response(JSON.stringify({ data: [{ ...USERS[0], must_change_password: state.alice }, USERS[1]], total: USERS.length, page: 1, per_page: 200 }), { status: 200 })
     }
-    calls.push({ method, url: String(input), body: init?.body ? JSON.parse(String(init.body)) : undefined })
+    const body = init?.body ? JSON.parse(String(init.body)) : undefined
+    calls.push({ method, url: String(input), body })
+    if (method === 'PATCH' && String(input) === '/api/v1/users/u1' && typeof body?.must_change_password === 'boolean') {
+      if (body.must_change_password === true && opts.resetWait) await opts.resetWait
+      state.alice = body.must_change_password
+    }
     if (method === 'DELETE') return new Response(null, { status: 204 })
     return new Response(JSON.stringify(USERS[0]), { status: 200 })
   }) as never)
@@ -157,6 +163,84 @@ describe('UsersPage', () => {
     expect(wrapper.find('tbody tr').text()).toContain('bob')
     expect((wrapper.find('input[type="search"]').element as HTMLInputElement).value).toBe('bob')
     expect(document.body.querySelector('#user-form')).not.toBeNull()
+    wrapper.unmount()
+  })
+
+  it('refreshes the password-change checkbox after a force reset and preserves it on a name edit', async () => {
+    const passwordState = { alice: false }
+    const calls = mockApi({ passwordState })
+    const wrapper = await mountPage()
+    await flushPromises()
+    await wrapper.find('button[aria-label="More actions: alice"]').trigger('click')
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('[data-testid="row-actions-menu"] [data-testid="action-reset"]')!.click()
+    await flushPromises()
+    await wrapper.find('button[aria-label="Edit: alice"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector<HTMLInputElement>('#user-form input[type="checkbox"]')!.checked).toBe(true)
+    const name = document.querySelector<HTMLInputElement>('#user-full-name')!
+    name.value = 'Alice Updated'
+    name.dispatchEvent(new Event('input', { bubbles: true }))
+    document.querySelector<HTMLFormElement>('#user-form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+    await flushPromises()
+    expect(calls).toEqual([
+      { method: 'PATCH', url: '/api/v1/users/u1', body: { must_change_password: true } },
+      { method: 'PATCH', url: '/api/v1/users/u1', body: { full_name: 'Alice Updated', email: 'alice@example.com' } },
+    ])
+    expect(passwordState.alice).toBe(true)
+    wrapper.unmount()
+  })
+
+  for (const initial of [false, true]) {
+    it(`omits an unchanged password-change flag even after server state changes (initial ${initial})`, async () => {
+      const passwordState = { alice: initial }
+      const calls = mockApi({ passwordState })
+      const wrapper = await mountPage()
+      await flushPromises()
+      passwordState.alice = !initial
+      await wrapper.find('button[aria-label="Edit: alice"]').trigger('click')
+      await flushPromises()
+      expect(document.querySelector<HTMLInputElement>('#user-form input[type="checkbox"]')!.checked).toBe(initial)
+      document.querySelector<HTMLFormElement>('#user-form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      await flushPromises()
+      expect(calls).toEqual([{ method: 'PATCH', url: '/api/v1/users/u1', body: { full_name: '', email: 'alice@example.com' } }])
+      expect(passwordState.alice).toBe(!initial)
+      wrapper.unmount()
+    })
+
+    it(`sends an explicitly toggled password-change flag (initial ${initial})`, async () => {
+      const passwordState = { alice: initial }
+      const calls = mockApi({ passwordState })
+      const wrapper = await mountPage()
+      await flushPromises()
+      await wrapper.find('button[aria-label="Edit: alice"]').trigger('click')
+      await flushPromises()
+      document.querySelector<HTMLInputElement>('#user-form input[type="checkbox"]')!.click()
+      document.querySelector<HTMLFormElement>('#user-form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
+      await flushPromises()
+      expect(calls).toEqual([{ method: 'PATCH', url: '/api/v1/users/u1', body: { full_name: '', email: 'alice@example.com', must_change_password: !initial } }])
+      expect(passwordState.alice).toBe(!initial)
+      wrapper.unmount()
+    })
+  }
+
+  it('does not allow editing a row while its force reset and refresh are pending', async () => {
+    let release = () => {}
+    const resetWait = new Promise<void>((resolve) => { release = resolve })
+    const passwordState = { alice: false }
+    const calls = mockApi({ passwordState, resetWait })
+    const wrapper = await mountPage()
+    await flushPromises()
+    await wrapper.find('button[aria-label="More actions: alice"]').trigger('click')
+    await flushPromises()
+    document.querySelector<HTMLButtonElement>('[data-testid="row-actions-menu"] [data-testid="action-reset"]')!.click()
+    await flushPromises()
+    expect(wrapper.find('button[aria-label="Edit: alice"]').attributes('disabled')).toBeDefined()
+    release()
+    await flushPromises()
+    expect(wrapper.find('button[aria-label="Edit: alice"]').attributes('disabled')).toBeUndefined()
+    expect(calls).toHaveLength(1)
+    expect(passwordState.alice).toBe(true)
     wrapper.unmount()
   })
 

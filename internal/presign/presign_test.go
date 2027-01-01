@@ -7,6 +7,7 @@ package presign
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -320,6 +321,90 @@ func TestWrap_UnsupportedBackend(t *testing.T) {
 
 	if try(t, s, http.MethodGet, Blob{SHA256: testSHA, Size: 10}) != nil {
 		t.Fatal("redirected on an unsupported backend")
+	}
+}
+
+// The probe asks for a blob that does not exist: a store that looks a blob up
+// before it signs refuses it and still signs the ones it holds.
+func TestWrap_StoreThatLooksTheBlobUp(t *testing.T) {
+	for name, probeErr := range map[string]error{
+		"blob not found":      storage.ErrBlobNotFound,
+		"backend unavailable": errors.New("cold tier unreachable"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			inner := &fakeStore{signErr: probeErr}
+			s := Wrap(inner, nil, Settings{Downloads: true, TTL: time.Minute}, nil, testLogger(t))
+
+			if !s.Supported() {
+				t.Fatal("presigned downloads are off because the probed blob does not exist")
+			}
+
+			inner.signErr = nil
+
+			if try(t, s, http.MethodGet, Blob{SHA256: testSHA, Size: 10}) == nil {
+				t.Fatal("no redirect for a blob the store signs")
+			}
+
+			inner.signErr = storage.ErrBlobNotFound
+
+			if try(t, s, http.MethodGet, Blob{SHA256: testSHA, Size: 10}) != nil {
+				t.Fatal("redirected to a blob the store does not hold")
+			}
+		})
+	}
+}
+
+// rangeStore counts the bytes read from it.
+type rangeStore struct {
+	storage.BlobStore
+
+	content string
+	read    int
+}
+
+func (s *rangeStore) Get(ctx context.Context, id string) (io.ReadCloser, error) {
+	return s.GetFrom(ctx, id, 0)
+}
+
+func (s *rangeStore) GetFrom(_ context.Context, _ string, offset int64) (io.ReadCloser, error) {
+	return io.NopCloser(&countingReader{r: strings.NewReader(s.content[offset:]), n: &s.read}), nil
+}
+
+type countingReader struct {
+	r io.Reader
+	n *int
+}
+
+func (c *countingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	*c.n += n
+
+	return n, err
+}
+
+// A ranged download through the wrapper must not read the bytes before the range.
+func TestStore_ReadsFromAnOffset(t *testing.T) {
+	inner := &rangeStore{content: strings.Repeat("x", 1<<20) + "tail"}
+	s := Wrap(inner, nil, Settings{}, nil, testLogger(t))
+
+	rc, err := storage.OpenAt(context.Background(), s, testSHA, 1<<20)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = rc.Close() }()
+
+	got, err := io.ReadAll(rc)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if string(got) != "tail" {
+		t.Fatalf("read %q, want the bytes from the offset", got)
+	}
+
+	if inner.read != len("tail") {
+		t.Errorf("read %d bytes from the store for a range of %d", inner.read, len("tail"))
 	}
 }
 

@@ -1476,6 +1476,7 @@ func TestChangePassword(t *testing.T) {
 		body      string
 		cookie    string
 		noHash    bool
+		forced    bool // the user must change the password
 		fail      map[string]error
 		want      int
 		changed   bool
@@ -1518,6 +1519,23 @@ func TestChangePassword(t *testing.T) {
 			principal: azUser(idAliceUser),
 			body:      `{"current_password":"` + strings.Repeat("x", maxLoginFieldBytes+1) + `","new_password":"` + fresh + `"}`,
 			want:      http.StatusUnauthorized,
+		},
+		{
+			name:      "forced change to the current password",
+			principal: azUser(idAliceUser),
+			body:      `{"current_password":"` + current + `","new_password":"` + current + `"}`,
+			cookie:    sessionRaw,
+			forced:    true,
+			want:      http.StatusBadRequest,
+		},
+		{
+			name:      "same password again revokes other sessions",
+			principal: azUser(idAliceUser),
+			body:      `{"current_password":"` + current + `","new_password":"` + current + `"}`,
+			cookie:    sessionRaw,
+			want:      http.StatusNoContent,
+			changed:   true,
+			keptHash:  sessionHash,
 		},
 		{
 			name:      "new password too short",
@@ -1588,6 +1606,8 @@ func TestChangePassword(t *testing.T) {
 				if !tt.noHash {
 					u.PasswordHash = &hash
 				}
+
+				u.MustChangePassword = tt.forced
 			})
 
 			maps.Copy(h.db.fail, tt.fail)
@@ -1617,7 +1637,14 @@ func TestChangePassword(t *testing.T) {
 			}
 
 			if updated {
-				if ok, vErr := passwd.VerifyPassword(fresh, h.db.passwordUpdates[idAliceUser]); vErr != nil || !ok {
+				var sent struct {
+					NewPassword string `json:"new_password"`
+				}
+				if err := json.Unmarshal([]byte(tt.body), &sent); err != nil {
+					t.Fatal(err)
+				}
+
+				if ok, vErr := passwd.VerifyPassword(sent.NewPassword, h.db.passwordUpdates[idAliceUser]); vErr != nil || !ok {
 					t.Errorf("stored hash does not verify the new password: %v", vErr)
 				}
 			}

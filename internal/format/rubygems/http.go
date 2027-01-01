@@ -605,6 +605,11 @@ func (h *HTTPHandler) handleYankGem(w http.ResponseWriter, r *http.Request) {
 	gemName := form.Get("gem_name")
 	version := form.Get("version")
 	platform := form.Get("platform")
+	// RubyGems clients encode the explicit ruby platform as an empty form value.
+	// Only an omitted platform keeps the historical all-builds behavior.
+	if platform == "" && form.Has("platform") {
+		platform = "ruby"
+	}
 
 	if gemName == "" || version == "" {
 		http.Error(w, "gem_name and version are required", http.StatusBadRequest)

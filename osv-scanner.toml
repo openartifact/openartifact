@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: The OpenArtifact Authors
+#
+# SPDX-License-Identifier: AGPL-3.0-or-later
+
+# The exporters this module reports are at the fixed v1.48.0. The advisory also
+# lists the base module otlptrace without a fixed version, although by its own
+# text the retry code left that module after v1.2.0. Remove this entry when the
+# advisory gives the base module an upper bound.
+[[IgnoredVulns]]
+id = "GHSA-fjhj-hvgg-j937"
+reason = "otlptrace v1.48.0 has no retry code; the affected exporters are at the fixed version"

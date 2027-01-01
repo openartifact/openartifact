@@ -380,33 +380,3 @@ func TestHandlerChangePassword_TooShort(t *testing.T) {
 		t.Fatalf("expected 400 for too-short new password, got %d", rw.Code)
 	}
 }
-
-func TestHandlerChangePassword_SameAsCurrent(t *testing.T) {
-	db := newMockDatabase()
-	user := createLoginUser(t, db, "cpsameuser", "same-password-123", false)
-
-	log := newHandlerLogger(t)
-	eval := auth.NewEvaluator(db, log, false)
-	authHandler := api.NewAuthHandler(db, log, eval, nil)
-
-	router := chi.NewRouter()
-	authHandler.RegisterAuthed(router)
-
-	uid := user.ID
-	principal := &auth.Principal{UserID: &uid, Username: user.Username}
-
-	body, _ := json.Marshal(map[string]string{
-		"current_password": "same-password-123",
-		"new_password":     "same-password-123",
-	})
-	req := httptest.NewRequestWithContext(context.Background(), "POST", "/api/v1/auth/change-password", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	req = req.WithContext(middleware.WithPrincipal(req.Context(), principal))
-
-	rw := httptest.NewRecorder()
-	router.ServeHTTP(rw, req)
-
-	if rw.Code == http.StatusNoContent {
-		t.Logf("server accepted same password (no strict same-password check in production code); test notes this behavior")
-	}
-}

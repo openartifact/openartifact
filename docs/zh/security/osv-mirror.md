@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: ee6fbca336657ba7a738f9526d4ccb7b76f356b90c4a0021e08066284803aaa5 -->
+<!-- English source sha256: 3d3be7eac645c7b8c877395725138179810d5c5d8fd8437a5368332a28385737 -->
 
 # 本地 OSV 镜像
 
@@ -50,7 +50,7 @@ osvMirror:
 - 镜像从不改变软件包的隔离标志。
 - 当不再有公告影响某个版本时,它的结果显示 0 个漏洞。
 - 镜像写入软件包最新的一次 `osv` 扫描,所以收件箱里镜像结果可以替换同一软件包较早的一次手动扫描。
-- 一个生态的首次导入是静默基线。发现项会被创建,但不产生逐发现项的 Webhook 或审计条目;只记录一行摘要。
+- 一个生态的首次导入是静默基线。发现项会被创建,但不产生逐发现项的 Webhook 或审计条目;只记录一行摘要。如果服务器在所有软件包匹配完之前停止,下一轮仍属于基线。
 - 此后,每个带有新公告的软件包版本会得到一次 [`vulnerability.new` Webhook](../operations/webhooks.md)(最多列出 50 条公告)和一条 `scan.vuln_detected` 审计条目。
 - 被撤回或不再影响某个版本的公告记录为 `scan.vuln_resolved`(仅审计,无 Webhook)。见[审计日志](../operations/monitoring.md#审计日志)。
 - 发现项 id 就是 OSV id。CVE 别名被保留,发现项把它们作为 `aliases` 携带。[KEV 与 EPSS 信号](exploit-signals.md)用它们为只存了 GHSA id 的发现项找出 CVE。

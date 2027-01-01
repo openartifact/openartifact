@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -314,5 +315,60 @@ func TestCleanupPolicyRefreshesMetadata(t *testing.T) {
 				t.Errorf("%s regeneration notifications = %v, want [%s]", format, notified, repoID)
 			}
 		})
+	}
+}
+
+type recountAfterCleanupDelete struct {
+	*database.PostgresDB
+
+	once sync.Once
+	done chan error
+}
+
+func (d *recountAfterCleanupDelete) HardDeleteFilesAndReleaseQuota(
+	ctx context.Context, repoID string, ids []string,
+) ([]models.FileDeletion, error) {
+	out, err := d.PostgresDB.HardDeleteFilesAndReleaseQuota(ctx, repoID, ids)
+	if err == nil && len(out) > 0 {
+		d.once.Do(func() {
+			_, hookErr := d.GetDB().ExecContext(ctx,
+				"UPDATE quota_pending SET created_at=now()-interval '3 minutes' WHERE repository_id=$1 AND kind=1", repoID)
+			if hookErr == nil {
+				_, hookErr = d.ReconcileStorageUsage(ctx, repoID)
+			}
+			d.done <- hookErr
+		})
+	}
+
+	return out, err
+}
+
+func TestCleanupRecountBetweenFileDeletionAndWorkerCompletion(t *testing.T) {
+	e := newCleanupQuotaEnv(t)
+	repoID := e.repo("helm")
+	db := &recountAfterCleanupDelete{PostgresDB: e.pg, done: make(chan error, 1)}
+	e.worker = worker.NewCleanupWorker(db, e.store, newTestLogger(t))
+
+	e.pkg(repoID, "helm", "chart", "1.0.0", 100, 30)
+	e.pkg(repoID, "helm", "chart", "2.0.0", 200, 20)
+	_, newestBytes := e.pkg(repoID, "helm", "chart", "3.0.0", 400, 10)
+	_, otherBytes := e.pkg(repoID, "helm", "other", "1.0.0", 50, 40)
+
+	got := e.runPolicy(repoID, 1)
+	if got.LastRunError != "" || got.LastRunDeleted == nil || *got.LastRunDeleted != 2 {
+		t.Fatalf("cleanup did not delete two versions: %+v", got)
+	}
+
+	select {
+	case err := <-db.done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	default:
+		t.Fatal("recount hook did not run after committed deletion")
+	}
+
+	if size, count := e.usage(repoID); size != newestBytes+otherBytes || count != 2 {
+		t.Fatalf("usage after intervening recount = %d/%d, want %d/2", size, count, newestBytes+otherBytes)
 	}
 }

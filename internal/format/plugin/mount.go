@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/openartifact/openartifact/internal/httpcache"
 	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/internal/webhook"
 )
@@ -44,6 +45,7 @@ func ReadRouters(hosted map[string]Hosted) map[string]http.Handler {
 
 	for name, h := range hosted {
 		r := chi.NewRouter()
+		r.Use(httpcache.NoStoreReadErrors)
 		h.RegisterRepoRoutes(r)
 
 		routers[name] = r
@@ -66,6 +68,7 @@ func WriteRouters(hosted map[string]Hosted) map[string]http.Handler {
 		}
 
 		r := chi.NewRouter()
+		r.Use(httpcache.NoStoreReadErrors)
 		h.RegisterRepoRoutes(r)
 
 		if w, ok := h.(WriteRouted); ok {
@@ -131,6 +134,7 @@ func MountShared(authed chi.Router, hosted map[string]Hosted, dispatch func(http
 
 	authed.Route("/repos/{name}", func(r chi.Router) {
 		r.Use(dispatch)
+		r.Use(httpcache.NoStoreReadErrors)
 
 		for _, f := range All() {
 			if g, ok := hosted[f.Name()].(Guarded); ok && sharedMount(f.Name()) {
@@ -220,6 +224,7 @@ func MountIsolated(authed chi.Router, hosted map[string]Hosted, dispatch func(ht
 
 		authed.Route("/repos/"+f.Name()+"/{name}", func(r chi.Router) {
 			r.Use(dispatch)
+			r.Use(httpcache.NoStoreReadErrors)
 			h.RegisterRepoRoutes(r)
 		})
 	}
@@ -238,6 +243,7 @@ func MountOCI(authed chi.Router, hosted map[string]Hosted, dispatch func(http.Ha
 
 		authed.Group(func(r chi.Router) {
 			r.Use(dispatch)
+			r.Use(httpcache.NoStoreReadErrors)
 			h.RegisterRepoRoutes(r)
 		})
 	}

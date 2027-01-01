@@ -655,7 +655,18 @@ func (s *Service) locateNuGetPackageFile(ctx context.Context, repo *models.Repos
 			return download{}, merr
 		}
 
-		if gerr := checkGate(g, p.id, p.version, meta.published); gerr != nil {
+		published := meta.published
+		if published.IsZero() && g.AgeActive() {
+			// No leaf dates the version: decide like the version list does.
+			dates, derr := s.nugetDatesOf(ctx, repo, idx, p.id)
+			if derr != nil {
+				return download{}, derr
+			}
+
+			published = dates.publishedOf(p.version, g.Now)
+		}
+
+		if gerr := checkGate(g, p.id, p.version, published); gerr != nil {
 			return download{}, gerr
 		}
 

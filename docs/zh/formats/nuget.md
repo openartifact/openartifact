@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 2247ead7b999626389de66aa5d4f2c13871e7f5e7c25cffad853bd0081454913 -->
+<!-- English source sha256: b2d57facbc48d711fb0cfcb8bc72a0a9e941f80cb9e9b50e823d3d6cf9eb2cd0 -->
 
 # NuGet
 
@@ -140,7 +140,7 @@ dotnet restore
 通用规则见[最小发布时长](../repositories/hosted-proxy-group.md#最短发布时长)和[软件包策展](../repositories/hosted-proxy-group.md#软件包策展)。NuGet 特有的部分:
 
 - **写法:** 规则写出软件包 id(按小写匹配)和规范化后的版本(`1.0` 即 `1.0.0`)。
-- **时间来源:** 注册条目的 `published` 时间。未列出的软件包写的是 1900 年,这不是日期,所以它们不会被扣留。
+- **时间来源:** 注册条目的 `published` 时间。未列出的软件包写的是 1900 年,这不是日期,所以它们不会被扣留。上游已列出但尚未登记的版本视为新版本，版本列表和文件都如此。没有该软件包登记信息的源不提供日期，因此不扣留任何版本。
 - **隐藏版本:** 它会从注册索引、其分页和平面容器的版本列表中移除。它的注册叶返回 `404`。
 - **文件:** 它的 `.nupkg` 和 `.nuspec` 返回 `403`。在最小发布时长之下,已缓存的会继续提供。策展也会阻止已缓存的文件。
 - **没有剩余版本:** 该软件包返回 `404`。

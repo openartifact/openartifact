@@ -98,6 +98,18 @@ func TestIsVersionFile(t *testing.T) {
 		{"go", "example.com/m", "v1.0.0", "example.com/m/@v/v1.0.0.mod", true},
 		{"go", "example.com/m", "v1.0.0", "example.com/m/@v/v1.0.0.info", true},
 		{"go", "example.com/m", "v1.0.0", "example.com/m/@v/list", false},
+		{"terraform", "aws", "5.0.0", "providers/aws/5.0.0/linux_amd64/terraform-provider-aws_5.0.0_linux_amd64.zip", true},
+		{"terraform", "aws", "5.0.0", "providers/aws/5.0.0/darwin_arm64/terraform-provider-aws_5.0.0_darwin_arm64.zip", true},
+		{"terraform", "aws", "5.0.0", "providers/aws/5.0.0/terraform-provider-aws_5.0.0_SHA256SUMS", true},
+		{"terraform", "aws", "5.0.0", "providers/aws/5.0.0/terraform-provider-aws_5.0.0_SHA256SUMS.sig", true},
+		{"terraform", "aws", "5.0.0", "providers/aws/5.0.0/download/linux/amd64", true},
+		{"terraform", "aws", "5.0.0", "providers/aws/5.0.1/linux_amd64/terraform-provider-aws_5.0.1_linux_amd64.zip", false},
+		{"terraform", "aws", "5.0.0", "providers/aws/versions", false},
+		{"terraform", "aws/5.0.0", "linux_amd64", "providers/aws/5.0.0/linux_amd64/terraform-provider-aws_5.0.0_linux_amd64.zip", false},
+		{"terraform", "vpc/aws", "1.0.0", "modules/vpc/aws/1.0.0/vpc-aws-1.0.0.zip", true},
+		{"terraform", "vpc/aws", "1.0.0", "modules/vpc/aws/1.0.0/download", true},
+		{"terraform", "vpc/aws", "1.0.0", "modules/vpc/aws/1.0.1/vpc-aws-1.0.1.zip", false},
+		{"terraform", "vpc/aws", "1.0.0", "modules/vpc/aws/versions", false},
 	} {
 		if got := IsVersionFile(tc.format, tc.pkg, tc.version, tc.key); got != tc.want {
 			t.Errorf("IsVersionFile(%s, %s, %s, %s) = %v, want %v", tc.format, tc.pkg, tc.version, tc.key, got, tc.want)
