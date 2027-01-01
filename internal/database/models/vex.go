@@ -118,7 +118,10 @@ type VEXTarget struct {
 	RepositoryID     string
 	RepositoryFormat string
 	ArtifactID       string
-	Vulns            []Vulnerability
+	// PackageName and PackageVersion are what the scan says the artifact is.
+	PackageName    string
+	PackageVersion string
+	Vulns          []Vulnerability
 }
 
 // VEXSuggestion is a federated peer's VEX decision about an artifact of the

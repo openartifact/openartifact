@@ -119,7 +119,10 @@ func (p *VEXStore) ListVEXTargets(ctx context.Context, repoID string) ([]models.
 	out := make([]models.VEXTarget, 0, len(rows))
 
 	for _, r := range rows {
-		t := models.VEXTarget{RepositoryID: r.RepositoryID, RepositoryFormat: r.RepositoryFormat, ArtifactID: r.ArtifactID}
+		t := models.VEXTarget{
+			RepositoryID: r.RepositoryID, RepositoryFormat: r.RepositoryFormat, ArtifactID: r.ArtifactID,
+			PackageName: r.PackageName, PackageVersion: r.PackageVersion,
+		}
 		if err := json.Unmarshal(r.Vulnerabilities, &t.Vulns); err != nil {
 			return nil, fmt.Errorf("decode vulnerabilities of %s: %w", r.ArtifactID, err)
 		}

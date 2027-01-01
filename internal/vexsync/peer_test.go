@@ -6,6 +6,7 @@ package vexsync
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/openartifact/openartifact/internal/database/models"
@@ -65,6 +66,51 @@ func TestPeerVEXDocumentHoldsOnlyLocalDecisions(t *testing.T) {
 
 	if p, _ := sbom.NormalizePURL(got.PURLs[0]); p != want {
 		t.Errorf("product purl = %s, want %s", got.PURLs[0], want)
+	}
+}
+
+// rowStore names one package-listing row.
+type rowStore struct {
+	sbom.GeneratorStore
+
+	id   string
+	blob *models.ComponentBlob
+}
+
+func (r rowStore) GetRepoComponentBlob(_ context.Context, _, id string) (*models.ComponentBlob, error) {
+	if id != r.id {
+		return nil, errors.New("unknown row")
+	}
+
+	return r.blob, nil
+}
+
+// A decision on a scan started in the web UI is kept under the row id of the
+// package, which means nothing to a peer: the document names the package, and a
+// peer that scanned its own copy the same way takes the decision for it.
+func TestPeerVEXOfPackageRowIDs(t *testing.T) {
+	const published, pulled = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
+
+	pub := newMemStore()
+	pub.put(&models.VEXStatement{
+		RepositoryID: "pub", ArtifactID: published, VulnID: vulnID, Status: models.VEXFixed, SourceKind: models.VEXSourceLocal,
+	})
+
+	gen := sbom.NewGenerator(rowStore{id: published, blob: &models.ComponentBlob{Name: "left-pad", Version: "1.3.0"}}, testLogger(t))
+
+	doc, err := NewService(pub, nil, gen, testLogger(t)).PeerVEXDocument(context.Background(), "pub", "npm")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	db := newMemStore(models.VEXTarget{
+		RepositoryID: "pull", RepositoryFormat: "npm", ArtifactID: pulled, PackageName: "left-pad", PackageVersion: "1.3.0",
+		Vulns: []models.Vulnerability{{ID: vulnID}},
+	})
+	receive(t, db, testPeer(federation.VEXTrustApply), doc)
+
+	if st := db.statement("pull", pulled, vulnID); st == nil || st.Status != models.VEXFixed {
+		t.Errorf("statement of the scanned row = %+v, want the peer's decision", st)
 	}
 }
 

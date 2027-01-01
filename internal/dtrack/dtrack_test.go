@@ -5,6 +5,7 @@
 package dtrack
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -153,8 +154,13 @@ type fakeSources struct {
 	vexCount int
 	tags     map[string][]string // tags of an image by the id naming its digest
 	bomErr   error
-	digest   string // the image a tag points to; BOM moves the tag
-	vexOf    string // the digest VEX was asked for
+	digest   string            // the image a tag points to; BOM moves the tag
+	vexOf    string            // the digest VEX was asked for
+	names    map[string]string // "name@version" by package row id
+}
+
+func (f *fakeSources) Coordinates(_ context.Context, _ *models.Repository, id string) (string, error) {
+	return cmp.Or(f.names[id], id), nil
 }
 
 func (f *fakeSources) ImageTags(_ context.Context, _ *models.Repository, id string) ([]string, error) {
@@ -377,6 +383,39 @@ func TestPusherPushesBOMThenVEXWithDependencyTrackIdentities(t *testing.T) {
 	checkNotNil(t, got.BOMPushedAt)
 	checkNotNil(t, got.VEXPushedAt)
 	checkGreaterOrEqual(t, dt.tokenCalls, 3, "the processing token is polled until DT is done")
+}
+
+// A scan started in the web UI names the artifact by its package row id: the
+// filters and the project name go by the package's name and version, so the scan
+// updates the project the upload made.
+func TestPusherNamesAPackageRowID(t *testing.T) {
+	useEncryption(t)
+	allowLoopback(t)
+
+	const rowID, filtered = "00000000-0000-4000-8000-000000000001", "00000000-0000-4000-8000-000000000002"
+
+	st, dt := newFakeStore(), newFakeDT(t)
+	saveFiltered(t, st, dt.srv.URL, Settings{NamePattern: "left-*", VersionPattern: "1.*", ProjectName: "{repo}/{artifact_id}"})
+
+	src := &fakeSources{names: map[string]string{rowID: "left-pad@1.3.0", filtered: "left-pad@2.0.0"}}
+	p := NewPusher(st, src, testLogger(t)).WithTimings(time.Millisecond, 5*time.Second) // no workers
+
+	for _, id := range []string{rowID, filtered} {
+		p.EnqueueIfEnabled(context.Background(), Job{RepoID: "r1", ArtifactID: id, Trigger: TriggerScan})
+	}
+
+	mustEqual(t, 1, len(p.jobs))
+	p.finish(context.Background(), <-p.jobs)
+
+	got := st.push("r1", rowID)
+	if got == nil {
+		t.Fatal("no push recorded for the row id")
+	}
+
+	checkEqual(t, models.DTrackPushDone, got.State, got.Detail)
+	checkEqual(t, "libs/left-pad@1.3.0", got.ProjectName)
+	checkEqual(t, "1.3.0", got.ProjectVersion)
+	checkContains(t, dt.bomBody, rowID, "the documents are built from the id the scan is kept under")
 }
 
 func TestPusherWithoutDecisionsSkipsVEXUpload(t *testing.T) {

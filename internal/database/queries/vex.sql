@@ -72,7 +72,8 @@ DELETE FROM vex_statements WHERE repository_id = $1 AND id = $2;
 -- name: ListVEXTargets :many
 -- The latest vulnerability scan of every artifact (of one repository, or of all
 -- when repository_id is ''), when it finished and found something.
-SELECT ref.repository_id, r.format::text AS repository_format, ref.artifact_path AS artifact_id, vr.vulnerabilities
+SELECT ref.repository_id, r.format::text AS repository_format, ref.artifact_path AS artifact_id,
+       COALESCE(vr.package_name, '')::text AS package_name, COALESCE(vr.package_version, '')::text AS package_version, vr.vulnerabilities
 FROM scan_jobs sj
 JOIN vuln_results vr ON vr.scan_job_id = sj.id
 JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id

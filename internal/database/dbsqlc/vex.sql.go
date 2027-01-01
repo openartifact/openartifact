@@ -336,7 +336,8 @@ func (q *Queries) ListVEXSuggestions(ctx context.Context, arg ListVEXSuggestions
 }
 
 const listVEXTargets = `-- name: ListVEXTargets :many
-SELECT ref.repository_id, r.format::text AS repository_format, ref.artifact_path AS artifact_id, vr.vulnerabilities
+SELECT ref.repository_id, r.format::text AS repository_format, ref.artifact_path AS artifact_id,
+       COALESCE(vr.package_name, '')::text AS package_name, COALESCE(vr.package_version, '')::text AS package_version, vr.vulnerabilities
 FROM scan_jobs sj
 JOIN vuln_results vr ON vr.scan_job_id = sj.id
 JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
@@ -351,6 +352,8 @@ type ListVEXTargetsRow struct {
 	RepositoryID     string          `db:"repository_id" json:"repository_id"`
 	RepositoryFormat string          `db:"repository_format" json:"repository_format"`
 	ArtifactID       string          `db:"artifact_id" json:"artifact_id"`
+	PackageName      string          `db:"package_name" json:"package_name"`
+	PackageVersion   string          `db:"package_version" json:"package_version"`
 	Vulnerabilities  json.RawMessage `db:"vulnerabilities" json:"vulnerabilities"`
 }
 
@@ -369,6 +372,8 @@ func (q *Queries) ListVEXTargets(ctx context.Context, repositoryID string) ([]Li
 			&i.RepositoryID,
 			&i.RepositoryFormat,
 			&i.ArtifactID,
+			&i.PackageName,
+			&i.PackageVersion,
 			&i.Vulnerabilities,
 		); err != nil {
 			return nil, err

@@ -45,10 +45,60 @@ func ValidVEXStatus(s string) bool {
 	return false
 }
 
+// Coordinates returns the "name@version" artifactID stands for. The scans started
+// in the web UI or stored by the OSV mirror, and the decisions on them, are kept
+// under a package-listing row id: the listing names it, or, for the cached file
+// of a proxy, whose row has no version, its vulnerability scan. Any other id, and
+// a row id nothing names, is returned as it is.
+func (g *Generator) Coordinates(ctx context.Context, repoID, artifactID string) (string, error) {
+	if g.db == nil || uuid.Validate(artifactID) != nil {
+		return artifactID, nil
+	}
+
+	blob, err := g.db.GetRepoComponentBlob(ctx, repoID, artifactID)
+	if err != nil {
+		return "", fmt.Errorf("resolve artifact: %w", err)
+	}
+
+	if blob != nil && blob.Name != "" && blob.Version != "" {
+		return blob.Name + "@" + blob.Version, nil
+	}
+
+	vs, err := g.db.GetFinishedVulnScanResult(ctx, repoID, artifactID)
+	if err != nil {
+		return "", fmt.Errorf("resolve artifact: %w", err)
+	}
+
+	if vs != nil && vs.PackageName != "" {
+		return ScanCoordinates(artifactID, vs.PackageName, vs.PackageVersion), nil
+	}
+
+	if blob != nil && blob.Name != "" {
+		return blob.Name, nil
+	}
+
+	return artifactID, nil
+}
+
+// ScanCoordinates is Coordinates of a scanned artifact, without reading anything:
+// a row id is the package name and version its scan recorded.
+func ScanCoordinates(artifactID, packageName, packageVersion string) string {
+	switch {
+	case packageName == "" || uuid.Validate(artifactID) != nil:
+		return artifactID
+	case packageVersion == "":
+		return packageName
+	default:
+		return packageName + "@" + packageVersion
+	}
+}
+
 // VEXInputs returns the inputs of every artifact of a repository that has a
 // completed (or partial) vulnerability scan or a VEX decision, using the
 // latest scan of each. Artifacts with neither are left out: a VEX document
-// only speaks about vulnerabilities.
+// only speaks about vulnerabilities. Scans and decisions of several files of one
+// package version, or kept under its row id and under "name@version", make one
+// input: a document names them all by the same purl.
 func (g *Generator) VEXInputs(ctx context.Context, repoID, format string) ([]*Input, error) {
 	scans, err := g.db.ListVulnScanResults(ctx, repoID, false)
 	if err != nil {
@@ -60,16 +110,17 @@ func (g *Generator) VEXInputs(ctx context.Context, repoID, format string) ([]*In
 		return nil, fmt.Errorf("list vex statements: %w", err)
 	}
 
-	byID := map[string]*Input{}
+	byCoordinates := map[string]*Input{}
 
 	var order []string
 
-	get := func(artifactID string) *Input {
-		in, ok := byID[artifactID]
+	get := func(artifactID, coordinates string) *Input {
+		in, ok := byCoordinates[coordinates]
 		if !ok {
-			in = newInput(format, artifactID, nil)
-			byID[artifactID] = in
-			order = append(order, artifactID)
+			in = newInput(format, coordinates, nil)
+			in.ArtifactID = artifactID
+			byCoordinates[coordinates] = in
+			order = append(order, coordinates)
 		}
 
 		return in
@@ -77,10 +128,14 @@ func (g *Generator) VEXInputs(ctx context.Context, repoID, format string) ([]*In
 
 	// Any scan, of any state, can hold the artifact in quarantine.
 	quarantined := map[string]bool{}
+	coordinatesOf := map[string]string{}
 
 	for _, vs := range scans {
+		coordinates := ScanCoordinates(vs.ArtifactID, vs.PackageName, vs.PackageVersion)
+		coordinatesOf[vs.ArtifactID] = coordinates
+
 		if vs.Quarantined {
-			quarantined[vs.ArtifactID] = true
+			quarantined[coordinates] = true
 		}
 
 		if vs.ScanStatus != "completed" && vs.ScanStatus != "partial" {
@@ -89,20 +144,32 @@ func (g *Generator) VEXInputs(ctx context.Context, repoID, format string) ([]*In
 
 		// The scan that finished last, as GetFinishedVulnScanResult picks it for
 		// one artifact; of two that finished together the list has the newer first.
-		if in := get(vs.ArtifactID); in.Scan == nil || finishedAt(vs).After(finishedAt(in.Scan)) {
+		if in := get(vs.ArtifactID, coordinates); in.Scan == nil || finishedAt(vs).After(finishedAt(in.Scan)) {
 			in.Scan = vs
 		}
 	}
 
 	for _, s := range stmts {
-		get(s.ArtifactID).Decisions[strings.ToUpper(s.VulnID)] = s
+		coordinates, ok := coordinatesOf[s.ArtifactID]
+		if !ok {
+			if coordinates, err = g.Coordinates(ctx, repoID, s.ArtifactID); err != nil {
+				return nil, err
+			}
+
+			coordinatesOf[s.ArtifactID] = coordinates
+		}
+
+		in, vulnID := get(s.ArtifactID, coordinates), strings.ToUpper(s.VulnID)
+		if prev := in.Decisions[vulnID]; prev == nil || s.UpdatedAt.After(prev.UpdatedAt) {
+			in.Decisions[vulnID] = s
+		}
 	}
 
 	out := make([]*Input, 0, len(order))
 
-	for _, id := range order {
-		in := byID[id]
-		in.Quarantined = quarantined[id]
+	for _, coordinates := range order {
+		in := byCoordinates[coordinates]
+		in.Quarantined = quarantined[coordinates]
 
 		if len(in.Findings()) == 0 {
 			continue
@@ -130,7 +197,22 @@ func finishedAt(vs *models.VulnScanResult) time.Time {
 // VEXInput returns the input of one artifact for a VEX document: its
 // properties, latest scans and decisions.
 func (g *Generator) VEXInput(ctx context.Context, repoID, format, artifactID string, metadata map[string]any) (*Input, error) {
-	return g.loadInput(ctx, repoID, format, artifactID, metadata, g.load)
+	return g.loadInput(ctx, repoID, format, artifactID, metadata, g.loadVEX)
+}
+
+// loadVEX is load for an artifact that a package-listing row id may name.
+func (g *Generator) loadVEX(ctx context.Context, repoID string, in *Input) error {
+	coordinates, err := g.Coordinates(ctx, repoID, in.ArtifactID)
+	if err != nil {
+		return err
+	}
+
+	if coordinates != in.ArtifactID {
+		in.Name, in.Version = splitArtifactID(coordinates)
+		in.PURL = generatePURL(in.Format, in.Name, in.Version)
+	}
+
+	return g.load(ctx, repoID, in)
 }
 
 // ---- OpenVEX 0.2.0 --------------------------------------------------------

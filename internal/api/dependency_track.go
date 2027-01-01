@@ -699,6 +699,11 @@ func NewDTrackSources(db DTrackSourcesStore, gen *sbom.Generator, images ImageSB
 	return &DTrackSources{db: db, gen: gen, images: images}
 }
 
+// Coordinates implements dtrack.Sources.
+func (s *DTrackSources) Coordinates(ctx context.Context, repo *models.Repository, artifactID string) (string, error) {
+	return s.gen.Coordinates(ctx, repo.ID, artifactID) //nolint:wrapcheck // wrapped by the pusher
+}
+
 // ImageTags implements dtrack.Sources. The helper tags of cosign are left out.
 func (s *DTrackSources) ImageTags(ctx context.Context, repo *models.Repository, artifactID string) ([]string, error) {
 	name, digest := splitDockerArtifact(artifactID)
