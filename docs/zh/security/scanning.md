@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 9577982df0f6718e258be5fda43f17bad6e002e4c45f692b5d4d08c7516d2dea -->
+<!-- English source sha256: 79fecda8fd310cbe583c83b694e63bc6de36ddd712a6c2a2054a5857b1804884 -->
 
 # 扫描、许可证与隔离
 
@@ -425,7 +425,7 @@ HTTP/1.1 403 Forbidden
 | Docker / OCI | manifest 的 `org.opencontainers.image.licenses` 注解,或该 blob 已存储在仓库中时镜像配置里的同名标签。在 manifest 推送时检查;在此之前推送的层仍作为无引用 blob 保留 |
 | Helm | chart 的 `artifacthub.io/license` 注解 |
 | Ivy / sbt | 上传的 `ivy.xml` 的 `<license name>`,或 `.pom` 的 `<licenses>`;模块的其他文件不检查 |
-| Maven | 上传的 `.pom` 的 `<licenses><license><name>`(许可证没有名称且 URL 是规范 URL 时用 `<url>`);许可证不从父 pom 继承。被拒绝的 `.pom` 还会隔离同一 group、artifact 和版本中已经上传的同级文件(尽力而为),因为 `mvn deploy` 先发送 jar |
+| Maven | 上传的 `.pom` 的 `<licenses><license><name>`(许可证没有名称且 URL 是规范 URL 时用 `<url>`);没有声明许可证的 pom 从其[父 pom](licenses.md#maven-父-pom)继承。被拒绝的 `.pom` 还会隔离同一 group、artifact 和版本中已经上传的同级文件(尽力而为),因为 `mvn deploy` 先发送 jar。对于带时间戳的快照,只隔离同一次构建的文件;更早的构建保持不变 |
 | npm | 发布请求体中每个版本 tarball 内 `package.json` 的 `license`(字符串或 `{"type": …}`),否则是旧的 `licenses` 数组;发布 JSON 里的 manifest 只是回退。取消发布(`-rev`)请求不检查 |
 | NuGet | 根 `.nuspec` 里的 `<license type="expression">`,否则是指明某一个许可证的 `licenseUrl`(`https://licenses.nuget.org/<expression>` 或 apache.org、opensource.org 这类规范 URL)。其他任何 `licenseUrl` 都不带标识符,不检查 |
 | PyPI | wheel 的 `METADATA` 或 sdist 的 `PKG-INFO`(`.tar.gz`、`.zip`):`License-Expression`,否则是一行简短的 `License:`,否则是 `License ::` 分类器。表单字段 `license_expression`、`license` 和 `classifiers` 只对没有声明许可证、或不是 wheel 与 sdist 的文件作为回退 |

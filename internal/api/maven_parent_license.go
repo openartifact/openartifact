@@ -15,6 +15,7 @@ import (
 	"github.com/openartifact/openartifact/internal/licensepolicy"
 	"github.com/openartifact/openartifact/internal/repotype"
 	"github.com/openartifact/openartifact/internal/storage"
+	"github.com/openartifact/openartifact/internal/webhook"
 	"github.com/openartifact/openartifact/pkg/logger"
 	pkgmaven "github.com/openartifact/openartifact/pkg/maven"
 )
@@ -231,25 +232,67 @@ func recordPOMLicenses(
 	return nil
 }
 
+// recordAnnouncedLicenses stores the license scan result of a stored file, as
+// licensepolicy.Record does, and announces it (announceLicenseScan).
+func recordAnnouncedLicenses(
+	ctx context.Context,
+	db recordPOMLicensesStore,
+	log *logger.Logger,
+	p webhook.Publisher,
+	repo *models.Repository,
+	artifactID string,
+	licenses []string,
+	actor string,
+) (*models.LicenseScanResult, []licensepolicy.Violation, error) {
+	prior, err := priorLicenseScan(ctx, db, p, repo.ID, artifactID)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read previous license scan: %w", err)
+	}
+
+	result, violations, err := licensepolicy.Record(ctx, db, log, repo.ID, artifactID, licenses, models.LicenseSourceArtifact)
+	if err != nil {
+		return nil, nil, fmt.Errorf("record license scan: %w", err)
+	}
+
+	announceLicenseScan(ctx, p, repo, prior, result, actor)
+
+	return result, violations, nil
+}
+
 // reevaluateWaitingPOMsStore is the part of the database reevaluateWaitingPOMs needs.
 type reevaluateWaitingPOMsStore interface {
 	pomSourcesStore
+	GetRepositoryByID(ctx context.Context, id string) (*models.Repository, error)
 	reevaluateUnresolvedPOMsStore
 }
 
 // reevaluateWaitingPOMs re-resolves the unresolved poms of the repository that
 // stored a possible parent and of the hosted repositories that share a group
-// with it (their poms may take that parent through the group).
+// with it (their poms may take that parent through the group). p, when set, is
+// told about the results.
 func reevaluateWaitingPOMs(
 	ctx context.Context,
 	db reevaluateWaitingPOMsStore,
 	blobs storage.BlobStore,
 	log *logger.Logger,
+	p webhook.Publisher,
 	repoID string,
 ) (int, error) {
 	sources, err := pomSources(ctx, db, repoID)
 	if err != nil {
 		return 0, err
+	}
+
+	if p != nil {
+		// The events name the repository; pomSources knows its id only.
+		repo, err := db.GetRepositoryByID(ctx, repoID)
+		if err != nil {
+			return 0, fmt.Errorf("get repository: %w", err)
+		}
+
+		if repo != nil {
+			sources[0] = repo
+		}
 	}
 
 	total := 0
@@ -259,7 +302,7 @@ func reevaluateWaitingPOMs(
 			continue
 		}
 
-		n, err := reevaluateUnresolvedPOMs(ctx, db, blobs, log, src.ID)
+		n, err := reevaluateUnresolvedPOMs(ctx, db, blobs, log, p, src)
 		total += n
 
 		if err != nil {
@@ -287,8 +330,11 @@ func reevaluateUnresolvedPOMs(
 	db reevaluateUnresolvedPOMsStore,
 	blobs storage.BlobStore,
 	log *logger.Logger,
-	repoID string,
+	p webhook.Publisher,
+	repo *models.Repository,
 ) (int, error) {
+	repoID := repo.ID
+
 	scans, err := db.ListUnresolvedLicenseScanResults(ctx, repoID, maxParentRescan)
 	if err != nil {
 		return 0, fmt.Errorf("list license scans: %w", err)
@@ -330,9 +376,9 @@ func reevaluateUnresolvedPOMs(
 			continue
 		}
 
-		result, violations, err := licensepolicy.Record(ctx, db, log, repoID, scan.ArtifactID, licenses, models.LicenseSourceArtifact)
+		result, violations, err := recordAnnouncedLicenses(ctx, db, log, p, repo, scan.ArtifactID, licenses, "")
 		if err != nil {
-			return updated, fmt.Errorf("record license scan: %w", err)
+			return updated, err
 		}
 
 		updated++
@@ -349,7 +395,7 @@ func reevaluateUnresolvedPOMs(
 		}
 
 		if art := byID[scan.ArtifactID]; art != nil {
-			quarantineSiblings(ctx, db, log, repoID, art.GroupID, art.ArtifactCoord, art.Version, art.RepoPath, licenses)
+			quarantineSiblings(ctx, db, log, p, repo, art, licenses, "")
 		}
 	}
 
@@ -389,28 +435,33 @@ type quarantineSiblingsStore interface {
 	ListLicensePolicies(ctx context.Context, repoID string) ([]*models.LicensePolicy, error)
 }
 
-// quarantineSiblings records the (blocked) licenses against the other files
-// stored for the same group, artifact and version, best-effort, so the blocked
-// version cannot be downloaded through them.
+// quarantineSiblings records the (blocked) licenses of pom against the other
+// files stored for its group, artifact and version, best-effort, so the blocked
+// version cannot be downloaded through them. The timestamped builds of a
+// snapshot share one version but each has a pom of its own: only the files of
+// the pom's build are its siblings.
 func quarantineSiblings(
 	ctx context.Context,
 	db quarantineSiblingsStore,
 	log *logger.Logger,
-	repoID, groupID, artifactID, version, skipPath string,
+	p webhook.Publisher,
+	repo *models.Repository,
+	pom *models.MavenArtifact,
 	licenses []string,
+	actor string,
 ) {
-	siblings, err := db.GetMavenArtifactsByGAV(ctx, repoID, groupID, artifactID, version)
+	siblings, err := db.GetMavenArtifactsByGAV(ctx, repo.ID, pom.GroupID, pom.ArtifactCoord, pom.Version)
 	if err != nil {
-		log.Warnw("maven license block: failed to list sibling files", "path", skipPath, "error", err)
+		log.Warnw("maven license block: failed to list sibling files", "path", pom.RepoPath, "error", err)
 		return
 	}
 
 	for _, s := range siblings {
-		if s.RepoPath == skipPath {
+		if s.RepoPath == pom.RepoPath || s.SnapshotTimestamp != pom.SnapshotTimestamp || s.SnapshotBuildNumber != pom.SnapshotBuildNumber {
 			continue
 		}
 
-		if _, _, recErr := licensepolicy.Record(ctx, db, log, repoID, s.RepoPath, licenses, models.LicenseSourceArtifact); recErr != nil {
+		if _, _, recErr := recordAnnouncedLicenses(ctx, db, log, p, repo, s.RepoPath, licenses, actor); recErr != nil {
 			log.Warnw("maven license block: failed to quarantine sibling", "path", s.RepoPath, "error", recErr)
 		}
 	}

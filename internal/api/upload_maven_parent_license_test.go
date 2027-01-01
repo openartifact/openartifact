@@ -19,6 +19,7 @@ import (
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/formattest"
+	"github.com/openartifact/openartifact/internal/webhook"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
@@ -73,6 +74,19 @@ func (d *mavenRepoDB) GetRepositoryByName(_ context.Context, name string) (*mode
 	defer d.mu.Unlock()
 
 	return d.repos[name], nil
+}
+
+func (d *mavenRepoDB) GetRepositoryByID(_ context.Context, id string) (*models.Repository, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	for _, r := range d.repos {
+		if r.ID == id {
+			return r, nil
+		}
+	}
+
+	return nil, nil
 }
 
 func (d *mavenRepoDB) ListGroupsOfMember(_ context.Context, memberID string) ([]*models.Repository, error) {
@@ -304,6 +318,34 @@ func (e *mavenParentEnv) putIn(repo, group, artifact, version, body string) *htt
 	e.router.ServeHTTP(rec, httptest.NewRequestWithContext(e.t.Context(), http.MethodPut, path, strings.NewReader(body)))
 
 	return rec
+}
+
+// putFile uploads body to the path below the repository "r".
+func (e *mavenParentEnv) putFile(path, body string) *httptest.ResponseRecorder {
+	e.t.Helper()
+
+	rec := httptest.NewRecorder()
+	e.router.ServeHTTP(rec, httptest.NewRequestWithContext(e.t.Context(), http.MethodPut, "/repos/maven/r/"+path, strings.NewReader(body)))
+
+	return rec
+}
+
+// quarantined lists the artifact ids with a quarantining scan result, sorted.
+func (e *mavenParentEnv) quarantined() []string {
+	e.db.mu.Lock()
+	defer e.db.mu.Unlock()
+
+	var out []string
+
+	for id, r := range e.db.scans {
+		if r.Quarantined {
+			out = append(out, id)
+		}
+	}
+
+	slices.Sort(out)
+
+	return out
 }
 
 // scanLicenses is what the on-demand license scan of the pom resolves to.
@@ -647,4 +689,167 @@ func TestMavenPut_ParentCachedByProxyLaterIsFoundByRescan(t *testing.T) {
 	if got := e.scanLicenses(id); !slices.Equal(got, []string{"Apache-2.0"}) {
 		t.Fatalf("licenses after the proxy cached the parent = %v, want [Apache-2.0]", got)
 	}
+}
+
+// denyGPL is a policy that blocks GPL-3.0-only.
+func denyGPL() []*models.LicensePolicy {
+	return []*models.LicensePolicy{{ID: "p1", Name: "no-gpl", Action: "block", Enabled: true, DeniedLicenses: []string{"GPL-3.0-only"}}}
+}
+
+// snapshotBuild is the path, without extension, of build n of com.acme:lib:1.0-SNAPSHOT.
+func snapshotBuild(n int) string {
+	return "com/acme/lib/1.0-SNAPSHOT/lib-1.0-20270101.12000" + strconv.Itoa(n) + "-" + strconv.Itoa(n)
+}
+
+func TestMavenPut_BlockedSnapshotPomQuarantinesItsOwnBuild(t *testing.T) {
+	e := newMavenParentEnv(t)
+	e.db.policies = denyGPL()
+
+	for n := 1; n <= 2; n++ {
+		for ext, body := range map[string]string{
+			".jar": "jar " + strconv.Itoa(n), ".pom": pomXML("com.acme", "lib", "1.0-SNAPSHOT", "", "", "MIT"),
+		} {
+			if rec := e.putFile(snapshotBuild(n)+ext, body); rec.Code != http.StatusCreated {
+				t.Fatalf("build %d %s = %d: %s", n, ext, rec.Code, rec.Body.String())
+			}
+		}
+	}
+
+	// A snapshot deployed without a timestamp is not part of a build either.
+	e.putFile("com/acme/lib/1.0-SNAPSHOT/lib-1.0-SNAPSHOT.jar", "plain jar")
+	e.putFile(snapshotBuild(3)+".jar", "jar 3")
+	e.putFile(snapshotBuild(3)+"-sources.jar", "sources 3")
+
+	rec := e.putFile(snapshotBuild(3)+".pom", pomXML("com.acme", "lib", "1.0-SNAPSHOT", "", "", "GPL-3.0-only"))
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("blocked pom = %d, want 403: %s", rec.Code, rec.Body.String())
+	}
+
+	if got, want := e.quarantined(), []string{snapshotBuild(3) + "-sources.jar", snapshotBuild(3) + ".jar"}; !slices.Equal(got, want) {
+		t.Fatalf("quarantined = %v, want %v", got, want)
+	}
+}
+
+func TestMavenPut_LaterParentQuarantinesTheBuildOfItsChild(t *testing.T) {
+	e := newMavenParentEnv(t)
+	e.db.policies = denyGPL()
+
+	e.putFile(snapshotBuild(1)+".jar", "jar 1")
+	e.putFile(snapshotBuild(1)+".pom", pomXML("com.acme", "lib", "1.0-SNAPSHOT", "", "", "MIT"))
+	e.putFile(snapshotBuild(2)+".jar", "jar 2")
+
+	rec := e.putFile(snapshotBuild(2)+".pom", pomXML("com.acme", "lib", "1.0-SNAPSHOT", "", parentRef("com.acme", "parent", "1"), ""))
+	id := rec.Header().Get("X-Oa-Artifact-Id")
+
+	e.db.mu.Lock()
+	e.db.freePolicyReads = 1
+	e.db.mu.Unlock()
+
+	e.put("com.acme", "parent", "1", pomXML("com.acme", "parent", "1", "pom", "", "GPL-3.0-only"))
+
+	if got := e.waitForScan(snapshotBuild(2)+".jar", isQuarantined); !isQuarantined(got) {
+		t.Fatalf("scan of the jar beside the pom = %+v, want quarantined", got)
+	}
+
+	e.waitForRescan()
+
+	if got, want := e.quarantined(), []string{id, snapshotBuild(2) + ".jar"}; !slices.Equal(got, want) {
+		t.Fatalf("quarantined = %v, want %v", got, want)
+	}
+}
+
+// waitForRescan waits for the background re-evaluation in progress to end.
+func (e *mavenParentEnv) waitForRescan() {
+	e.t.Helper()
+
+	running := func() bool {
+		e.handler.rescans.mu.Lock()
+		defer e.handler.rescans.mu.Unlock()
+
+		for _, st := range e.handler.rescans.repos {
+			if st.running {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	for deadline := time.Now().Add(5 * time.Second); running(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			e.t.Fatal("the re-evaluation of the waiting poms did not end")
+		}
+	}
+}
+
+// scanEvents lists the scan and quarantine events a publisher saw, in order, as
+// "<event> <artifact id> <repository>".
+func scanEvents(p *recordingPublisher) []string {
+	var out []string
+
+	for _, e := range p.all() {
+		for _, block := range []string{"scan", "quarantine"} {
+			if b, ok := e.payload[block].(map[string]any); ok {
+				id, _ := b["artifact_id"].(string)
+				name, _ := e.payload["repository"].(string)
+				out = append(out, e.event+" "+id+" "+name)
+			}
+		}
+	}
+
+	return out
+}
+
+func TestMavenPut_LicenseQuarantineIsAnnounced(t *testing.T) {
+	const jar = "com/acme/lib/1/lib-1.jar"
+
+	scanned := func(id string) []string {
+		return []string{webhook.EventScanCompleted + " " + id + " r", webhook.EventQuarantineChanged + " " + id + " r"}
+	}
+
+	t.Run("rejected pom", func(t *testing.T) {
+		e, pub := newMavenParentEnv(t), &recordingPublisher{}
+		e.handler.SetPublisher(pub)
+		e.db.policies = denyGPL()
+
+		e.putFile(jar, "jar")
+
+		pom := pomXML("com.acme", "lib", "1", "", "", "GPL-3.0-only")
+		if rec := e.put("com.acme", "lib", "1", pom); rec.Code != http.StatusForbidden {
+			t.Fatalf("blocked pom = %d, want 403: %s", rec.Code, rec.Body.String())
+		}
+
+		if got, want := scanEvents(pub), scanned(jar); !slices.Equal(got, want) {
+			t.Fatalf("events = %v, want %v", got, want)
+		}
+
+		// A retried deploy changes nothing: the jar already is quarantined.
+		e.put("com.acme", "lib", "1", pom)
+
+		if got, want := scanEvents(pub), append(scanned(jar), webhook.EventScanCompleted+" "+jar+" r"); !slices.Equal(got, want) {
+			t.Fatalf("events after a retry = %v, want %v", got, want)
+		}
+	})
+
+	t.Run("later parent", func(t *testing.T) {
+		e, pub := newMavenParentEnv(t), &recordingPublisher{}
+		e.handler.SetPublisher(pub)
+		e.db.policies = denyGPL()
+
+		e.putFile(jar, "jar")
+
+		rec := e.put("com.acme", "lib", "1", pomXML("com.acme", "lib", "1", "", parentRef("com.acme", "parent", "1"), ""))
+
+		e.db.mu.Lock()
+		e.db.freePolicyReads = 1
+		e.db.mu.Unlock()
+
+		e.put("com.acme", "parent", "1", pomXML("com.acme", "parent", "1", "pom", "", "GPL-3.0-only"))
+		e.waitForScan(jar, isQuarantined)
+		e.waitForRescan()
+
+		if got, want := scanEvents(pub), append(scanned(rec.Header().Get("X-Oa-Artifact-Id")), scanned(jar)...); !slices.Equal(got, want) {
+			t.Fatalf("events = %v, want %v", got, want)
+		}
+	})
 }

@@ -347,7 +347,13 @@ func (h *MavenUploadHandler) handlePut(w http.ResponseWriter, r *http.Request) {
 	if parts.ext == "pom" && parts.classifier == "" {
 		var rejected bool
 
-		if rejected, pomInfo = h.enforcePomLicenses(w, r, spool.Reader(), repoID, groupID, artifactIDCoord, version, artPath); rejected {
+		repo := &models.Repository{ID: repoID, Name: repoName, Format: "maven", RepoType: repotype.Hosted}
+		art := &models.MavenArtifact{
+			GroupID: groupID, ArtifactCoord: artifactIDCoord, Version: version,
+			SnapshotTimestamp: parts.timestamp, SnapshotBuildNumber: parts.build, RepoPath: artPath,
+		}
+
+		if rejected, pomInfo = h.enforcePomLicenses(w, r, spool.Reader(), repo, art); rejected {
 			uploadResult = "error"
 			return
 		}
@@ -572,16 +578,20 @@ type pomLicenseInfo struct {
 // licenses unresolved, see afterPOMStored). The jar is stored before the pom,
 // so its siblings are already in the repository. It returns true when it wrote
 // the rejection. On a rejection the sibling files already stored for the same
-// group, artifact and version are quarantined best-effort, so the blocked
-// version cannot be downloaded through them. A pom that cannot be read declares
-// nothing the policy can check: without a blocking policy it is admitted, with
-// one it is refused with 422 LICENSE_METADATA_UNREADABLE.
+// group, artifact and version (of a timestamped snapshot: for the same build)
+// are quarantined best-effort, so the blocked version cannot be downloaded
+// through them. A pom that cannot be read declares nothing the policy can
+// check: without a blocking policy it is admitted, with one it is refused with
+// 422 LICENSE_METADATA_UNREADABLE.
 func (h *MavenUploadHandler) enforcePomLicenses(
 	w http.ResponseWriter,
 	r *http.Request,
 	pomFile io.Reader,
-	repoID, groupID, artifactID, version, artPath string,
+	repo *models.Repository,
+	art *models.MavenArtifact,
 ) (bool, pomLicenseInfo) {
+	repoID := repo.ID
+
 	pom := parseUploadedPOM(pomFile)
 	if pom == nil {
 		return licensepolicy.RefuseUnderivable(w, r, h.db, h.log, repoID), pomLicenseInfo{}
@@ -593,7 +603,7 @@ func (h *MavenUploadHandler) enforcePomLicenses(
 	if parent := licensemeta.POMParent(pom); parent != nil {
 		inherited, _, err := inheritedPOMLicenses(r.Context(), h.db, h.blobStore, repoID, parent)
 		if err != nil {
-			h.log.Warnw("maven upload: parent pom licenses could not be resolved", "path", artPath, "error", err)
+			h.log.Warnw("maven upload: parent pom licenses could not be resolved", "path", art.RepoPath, "error", err)
 
 			if licensepolicy.RefuseUnderivable(w, r, h.db, h.log, repoID) {
 				return true, info
@@ -607,7 +617,7 @@ func (h *MavenUploadHandler) enforcePomLicenses(
 		return false, info
 	}
 
-	quarantineSiblings(context.WithoutCancel(r.Context()), h.db, h.log, repoID, groupID, artifactID, version, artPath, licenses)
+	quarantineSiblings(context.WithoutCancel(r.Context()), h.db, h.log, h.publisher, repo, art, licenses, actorOf(r))
 
 	return true, info
 }
@@ -633,7 +643,7 @@ func (h *MavenUploadHandler) afterPOMStored(ctx context.Context, repoID, artifac
 // reevaluateWaiting is the scheduled re-evaluation of the poms of repoID that
 // wait for a parent.
 func (h *MavenUploadHandler) reevaluateWaiting(ctx context.Context, repoID string) {
-	n, err := reevaluateWaitingPOMs(ctx, h.db, h.blobStore, h.log, repoID)
+	n, err := reevaluateWaitingPOMs(ctx, h.db, h.blobStore, h.log, h.publisher, repoID)
 	if err != nil {
 		h.log.Warnw("maven upload: re-evaluating poms waiting for a parent failed", "repository_id", repoID, "error", err)
 
