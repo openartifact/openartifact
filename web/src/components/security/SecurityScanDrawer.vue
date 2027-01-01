@@ -148,6 +148,7 @@ import {
   startVulnScan,
   triggerLicenseScan,
   triggerSecretScan,
+  CONFIG_SCAN_FORMATS,
   VULN_ECOSYSTEMS,
   type FindingType,
   type LicensePolicyViolation,
@@ -187,6 +188,9 @@ const kind = ref<FindingType>('vuln')
 const artifactId = ref('')
 const ecosystem = ref('')
 const selectedScanners = ref<VulnScanner[]>(['osv'])
+// A chart has no advisories: only Trivy checks it.
+const SCAN_ECOSYSTEMS = [...VULN_ECOSYSTEMS, ...CONFIG_SCAN_FORMATS].sort()
+const configScan = computed(() => (CONFIG_SCAN_FORMATS as readonly string[]).includes(ecosystem.value))
 const scannerStatuses = ref<VulnScannerStatus[]>([])
 const content = ref('')
 const manifest = ref('')
@@ -197,7 +201,7 @@ const kinds = computed<FindingType[]>(() => (props.aiEnabled === false ? ['vuln'
 
 /** A docker repository holds images only; the packages of an image's SBOM are scanned, not one ecosystem. */
 const isDockerRepo = computed(() => repos.value.find((r) => r.name === selectedRepo.value)?.format === DOCKER)
-const ecosystems = computed<readonly string[]>(() => (isDockerRepo.value ? [DOCKER] : VULN_ECOSYSTEMS))
+const ecosystems = computed<readonly string[]>(() => (isDockerRepo.value ? [DOCKER] : SCAN_ECOSYSTEMS))
 
 /** What a vulnerability scan of the package is stored under: the manifest digest of an image, else the file id. */
 function vulnArtifactId(pkg: PackageItem): string | null {
@@ -219,6 +223,9 @@ function scannerReady(name: VulnScanner): boolean {
   const status = scannerStatuses.value.find((x) => x.name === name)
   return !status || status.ready
 }
+watch(configScan, (on) => {
+  selectedScanners.value = [on ? 'trivy' : 'osv']
+})
 const unavailableScanners = computed(() => scannerStatuses.value.filter((x) => !x.ready))
 
 async function loadScannerStatuses(forRepo: string): Promise<void> {

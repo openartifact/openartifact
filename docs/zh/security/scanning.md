@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 9577982df0f6718e258be5fda43f17bad6e002e4c45f692b5d4d08c7516d2dea -->
+<!-- English source sha256: 04f61f42738c3770f278e892a9fe786a2961f3e0f979dd6cb33b5c2a132b5f60 -->
 
 # 扫描、许可证与隔离
 
@@ -99,7 +99,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 | 扫描器 | 生态系统 |
 |---|---|
-| `trivy` | `cargo`、`composer`、`go`、`maven`、`npm`、`nuget`、`pub`、`pypi`、`rubygems`;Debian、Ubuntu、RHEL 和 Amazon Linux 发行版的 `deb` 和 `rpm`;Alpine 发行版的 `apk` |
+| `trivy` | `cargo`、`composer`、`go`、`maven`、`npm`、`nuget`、`pub`、`pypi`、`rubygems`;Debian、Ubuntu、RHEL 和 Amazon Linux 发行版的 `deb` 和 `rpm`;Alpine 发行版的 `apk`;`helm` 用于检查 [chart 的设置](#helm-chart) |
 | `grype` | `cargo`、`composer`、`go`、`maven`、`npm`、`nuget`、`pub`、`pypi`、`rubygems`;发行版已知时的 `deb` 和 `rpm`;Alpine 发行版的 `apk` |
 
 发行版如何确定见 [Debian 与 RPM 软件包](#debian-与-rpm-软件包)。两个扫描器都只检查你指定的那一个软件包,不检查它的依赖。
@@ -118,6 +118,24 @@ Alpine 按发行版和源软件包发布安全公告,因此无论用哪个扫描
 下列软件包不被扫描,也绝不算作干净:发行版未知或不在覆盖范围内(`edge`、`latest-stable`、比上面列表更新的发行版、其他名称的分支)、代理缓存的索引不再列出该文件,或它不是 Alpine 软件包(Wolfi 和 Chainguard 软件包有自己的公告,OpenArtifact 不读取)。镜像扫描里这些软件包计入 `scan_error`;单独扫描这样的软件包会失败并说明原因。软件包只与其自身发行版的公告匹配。
 
 手动扫描已存储的 `apk` 文件时,使用列表给出的 `artifact_id`、`package_name` 和 `package_version`(代理缓存的文件不列版本,请填文件名里的版本)。
+
+### Helm chart
+
+Helm chart 没有安全公告。生态系统为 `helm` 的扫描检查 chart 本身是否有不安全的设置,例如特权容器或权限过大的角色。只有 `trivy` 能做这项检查;请求中的其他扫描器会被忽略。
+
+```bash
+curl -X POST "$OA_URL/api/v1/repositories/charts/vuln/scan" \
+  -H "Authorization: Bearer $OA_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"ecosystem":"helm","artifact_id":"<listing id>","package_name":"cert-manager","package_version":"v1.14.2","scanners":["trivy"]}'
+```
+
+- `artifact_id` 是该 chart 在软件包列表中的 `id`,托管仓库和代理仓库都可以。id 与你指定的 chart 不符时返回 `400 validation_failed`。代理缓存的 chart 在列表中没有版本;请使用其文件名中的名称和版本。
+- chart 用默认值渲染。只有其他值才会产生的设置不会被检查。
+- 每个未通过的检查是一个发现项:检查 id(`KSV-0017`)、严重程度、修复方法以及未通过的模板。它没有 CVSS 分数,也没有修复版本。
+- 在严重程度计数、总览、导出和[门禁](#面向流水线的门禁)中,这些发现项与漏洞同样计数。许多 chart 都有未通过的 `HIGH` 或 `CRITICAL` 检查,因此设置门禁之前请先查看结果。
+- 使用的是已安装的 `trivy` 内置的检查。扫描既不需要它的漏洞数据库,也不需要网络。
+- 无法读取的 chart,或用默认值渲染不出任何内容的 chart(库 chart,或有必填值的 chart),记为扫描失败,绝不会记为干净。
+- chart 部署的镜像不在此扫描范围内。请把它们作为[容器镜像](#容器镜像)扫描。
 
 ### 利用信号
 
@@ -295,6 +313,7 @@ curl -sS -X POST -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: applicatio
 | CLI 或 OSV 打印了不是有效 JSON 的内容 | `scanner output could not be parsed` |
 | CLI 打印超过 32 MiB | `scanner output exceeded the size limit` |
 | 该扫描器不认识的生态系统 | `ecosystem is not supported by this scanner` |
+| Helm chart 无法读取,或渲染不出任何内容 | `not scanned: the chart cannot be read, or renders nothing with its default values` |
 | OSV 无法访问或返回非 200 | `vulnerability database request failed` |
 | 其他任何情况 | `scan failed` |
 

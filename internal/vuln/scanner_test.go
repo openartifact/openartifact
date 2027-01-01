@@ -214,9 +214,12 @@ func TestSupportsEcosystem(t *testing.T) {
 				t.Errorf("grype = %v, want %v", got, want)
 			}
 
-			if NeedsDistro(format) {
+			switch {
+			case NeedsDistro(format):
 				_, err = buildTrivySBOM(pkg)
-			} else {
+			case ConfigScanned(format):
+				err = nil
+			default:
 				err = (&TrivyScanner{}).writeManifest(t.TempDir(), pkg.Name, pkg.Version, pkg.Ecosystem)
 			}
 

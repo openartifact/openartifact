@@ -3395,7 +3395,7 @@ export type VulnScanner = {
 };
 
 /**
- * `package_name` and `package_version` are required except for ecosystem `docker`, which scans the packages of an image's SBOM: `artifact_id` is then the manifest digest (`sha256:<hex>`).
+ * `package_name` and `package_version` are required except for ecosystem `docker`, which scans the packages of an image's SBOM: `artifact_id` is then the manifest digest (`sha256:<hex>`). For ecosystem `helm`, `artifact_id` must be the listing id of the stored chart.
  */
 export type VulnScanRequest = {
     artifact_id: string;
@@ -7837,7 +7837,7 @@ export type PostApiV1RepositoriesByNameVulnScanData = {
 
 export type PostApiV1RepositoriesByNameVulnScanErrors = {
     /**
-     * Invalid body, unknown scanner, or an ecosystem none of the requested scanners supports
+     * Invalid body, unknown scanner, an ecosystem none of the requested scanners supports, or (ecosystem `helm`) an artifact that is not the named chart
      */
     400: unknown;
     /**

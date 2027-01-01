@@ -234,7 +234,7 @@ linters:
       - path: "internal/scanexport/sarif\\.go"
         linters:
           - tagliatelle
-      - path: "internal/vuln/scanner\\.go"
+      - path: "internal/vuln/(scanner|chart)\\.go"
         linters:
           - tagliatelle
       # CycloneDX, SPDX and OpenVEX documents use the camelCase / @-prefixed names of their specs

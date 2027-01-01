@@ -129,6 +129,9 @@ type Registry struct {
 	trivy cliTool
 	grype cliTool
 
+	// blobs holds the stored packages (WithBlobs).
+	blobs BlobReader
+
 	// retryInitial and retryMax bound the pause after a failed database update.
 	retryInitial time.Duration
 	retryMax     time.Duration
@@ -204,6 +207,14 @@ func NewRegistry(log *logger.Logger, opts Options) *Registry {
 	return r
 }
 
+// WithBlobs lets trivy read the stored file of a package whose configuration
+// it checks; without it such a scan fails.
+func (r *Registry) WithBlobs(blobs BlobReader) *Registry {
+	r.blobs = blobs
+
+	return r
+}
+
 // WithMetrics counts install attempts in reg.ScannerInstallAttemptsTotal.
 func (r *Registry) WithMetrics(reg *metrics.Registry) *Registry {
 	r.metrics = reg
@@ -232,7 +243,7 @@ func defaultCacheDir() (string, bool) {
 func (r *Registry) Backend(name string) ScannerBackend {
 	switch strings.ToLower(name) {
 	case scannerTrivy:
-		return &TrivyScanner{log: r.log, tool: &r.trivy}
+		return &TrivyScanner{log: r.log, tool: &r.trivy, blobs: r.blobs}
 	case scannerGrype:
 		return &GrypeScanner{log: r.log, tool: &r.grype}
 	default:

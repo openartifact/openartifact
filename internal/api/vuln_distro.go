@@ -6,7 +6,10 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
+	"path"
 	"slices"
 	"strings"
 
@@ -30,6 +33,12 @@ func (h *VulnHandler) scanPlan(
 	pkg vuln.Package,
 	scanners []string,
 ) (vuln.Package, []string, error) {
+	if vuln.ConfigScanned(pkg.Ecosystem) {
+		pkg, err := h.withChart(ctx, repo.ID, artifactID, pkg)
+
+		return pkg, vuln.ScannersFor(scanners, pkg), err
+	}
+
 	// Every scanner matches an apk against one release, and an apk or deb by its
 	// source package.
 	if !vuln.NeedsDistro(pkg.Ecosystem) || strings.EqualFold(pkg.Ecosystem, "rpm") &&
@@ -111,6 +120,54 @@ func (h *VulnHandler) withDistro(ctx context.Context, repoID, artifactID string,
 	case "apk":
 		return h.withApkSource(ctx, repoID, artifactID, pkg)
 	}
+
+	return pkg, nil
+}
+
+// errNoStoredChart refuses a configuration scan whose artifact is not a stored
+// chart of the repository with the requested name and version.
+var errNoStoredChart = errors.New("no such chart in the repository")
+
+// writeScanPlanError answers a request whose package scanPlan could not resolve.
+func (h *VulnHandler) writeScanPlanError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errNoStoredChart) {
+		writeError(w, http.StatusBadRequest, "validation_failed",
+			"artifact_id must be the id of the stored chart that package_name and package_version name")
+
+		return
+	}
+
+	h.log.Errorw("scan vuln: db error resolving the package", "error", err)
+	writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+}
+
+// withChart adds the stored file of a hosted or cached Helm chart to pkg. A
+// cached file is listed with its path and no version, so its file name tells
+// which chart it is.
+func (h *VulnHandler) withChart(ctx context.Context, repoID, artifactID string, pkg vuln.Package) (vuln.Package, error) {
+	if !isUUIDString(artifactID) {
+		return pkg, errNoStoredChart
+	}
+
+	blob, err := h.db.GetRepoComponentBlob(ctx, repoID, artifactID)
+	if err != nil {
+		return pkg, fmt.Errorf("look up chart: %w", err)
+	}
+
+	if blob == nil || blob.Format != "helm" || blob.SHA256 == "" {
+		return pkg, errNoStoredChart
+	}
+
+	same := blob.Name == pkg.Name && blob.Version == pkg.Version
+	if blob.Version == "" {
+		same = path.Base(blob.Filename) == pkg.Name+"-"+pkg.Version+".tgz"
+	}
+
+	if !same {
+		return pkg, errNoStoredChart
+	}
+
+	pkg.File = blob.SHA256
 
 	return pkg, nil
 }

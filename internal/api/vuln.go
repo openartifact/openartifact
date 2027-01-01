@@ -43,6 +43,7 @@ type VulnStore interface {
 	DeleteVulnScanResultForAttempt(ctx context.Context, repoID, id, attemptID string) error
 	GetComponentByID(ctx context.Context, id string) (*models.Component, error)
 	GetRepositoryByID(ctx context.Context, id string) (*models.Repository, error)
+	GetRepoComponentBlob(ctx context.Context, repoID string, id string) (*models.ComponentBlob, error)
 	GetDebPackageByID(ctx context.Context, id string) (*models.DebPackage, error)
 	GetDebianDistributionsByRepo(ctx context.Context, repoID string) ([]models.DebianDistribution, error)
 	ListDockerTagsByDigest(ctx context.Context, repoID, digest string) ([]*models.DockerTag, error)
@@ -354,9 +355,7 @@ func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 	pkg, scanners, err := h.scanPlan(ctx, repo, body.ArtifactID,
 		vuln.Package{Name: body.PackageName, Version: body.PackageVersion, Ecosystem: body.Ecosystem}, scanners)
 	if err != nil {
-		h.log.Errorw("scan vuln: db error resolving the package distribution", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
-
+		h.writeScanPlanError(w, err)
 		return
 	}
 

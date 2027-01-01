@@ -95,7 +95,7 @@ How a scan runs:
 
 | Scanner | Ecosystems |
 |---|---|
-| `trivy` | `cargo`, `composer`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rubygems`; `deb` and `rpm` for Debian, Ubuntu, RHEL and Amazon Linux releases; `apk` for Alpine releases |
+| `trivy` | `cargo`, `composer`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rubygems`; `deb` and `rpm` for Debian, Ubuntu, RHEL and Amazon Linux releases; `apk` for Alpine releases; `helm` for the [settings of a chart](#helm-charts) |
 | `grype` | `cargo`, `composer`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rubygems`; `deb` and `rpm` once the distribution release is known; `apk` for Alpine releases |
 
 See [Debian and RPM packages](#debian-and-rpm-packages) for how the release is found. Both scanners check the one package you name, not its dependencies.
@@ -114,6 +114,24 @@ Versions are compared as `apk` compares them, `-rN` revisions included.
 A package is not scanned, and never counted as clean, when its release is not known or not covered (`edge`, `latest-stable`, a newer release than the list above, a branch with another name), when a proxy's cached index no longer lists the file, or when it is not an Alpine package: Wolfi and Chainguard packages have their own advisories, which OpenArtifact does not read. In an image scan such packages are counted in `scan_error`; a scan of one such package fails with the reason. Packages are matched against the advisories of their own release only.
 
 A manual scan of a stored `apk` file takes the listing's `artifact_id`, `package_name` and `package_version` (a cached file of a proxy lists no version; give the one in its file name).
+
+### Helm charts
+
+There are no advisories for Helm charts. A scan with ecosystem `helm` checks the chart itself for insecure settings, such as privileged containers or roles with too many permissions. Only `trivy` can do this; other scanners in the request are left out.
+
+```bash
+curl -X POST "$OA_URL/api/v1/repositories/charts/vuln/scan" \
+  -H "Authorization: Bearer $OA_TOKEN" -H 'Content-Type: application/json' \
+  -d '{"ecosystem":"helm","artifact_id":"<listing id>","package_name":"cert-manager","package_version":"v1.14.2","scanners":["trivy"]}'
+```
+
+- `artifact_id` is the chart's `id` in the package listing, in a hosted or proxy repository. An id that is not the chart you name is `400 validation_failed`. A cached chart of a proxy lists no version; give the name and version in its file name.
+- The chart is rendered with its default values. Settings that only other values produce are not checked.
+- Each failed check is one finding: its id (`KSV-0017`), severity, how to fix it and the templates it failed in. It has no CVSS score and no fixed version.
+- Findings count like vulnerabilities in the severity counts, the overview, exports and [gates](#gates-for-pipelines). Many charts fail a `HIGH` or `CRITICAL` check, so look at the results before you gate on them.
+- The checks are those built into the installed `trivy`. The scan needs neither its vulnerability database nor the network.
+- A chart that cannot be read, or renders nothing with its default values (a library chart, or one with required values), is a failed scan, never a clean one.
+- The images a chart deploys are not part of this scan. Scan them as [container images](#container-images).
 
 ### Exploitation signals
 
@@ -291,6 +309,7 @@ For `partial` and `failed` results, `scan_error` lists each failed scanner as `<
 | the CLI or OSV printed something that is not valid JSON | `scanner output could not be parsed` |
 | the CLI printed more than 32 MiB | `scanner output exceeded the size limit` |
 | ecosystem unknown to that scanner | `ecosystem is not supported by this scanner` |
+| the Helm chart cannot be read, or renders nothing | `not scanned: the chart cannot be read, or renders nothing with its default values` |
 | OSV unreachable or answering non-200 | `vulnerability database request failed` |
 | anything else | `scan failed` |
 

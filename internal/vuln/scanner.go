@@ -47,6 +47,9 @@ type Package struct {
 	// SourceVersion is the version of Source when it is not Version, as for a
 	// deb whose source package is versioned on its own.
 	SourceVersion string
+	// File is the blob of the stored package file, which a scan of its
+	// configuration reads (ConfigScanned). The server sets it, never a client.
+	File string
 }
 
 // sourcePackage returns the name and version distribution advisories are
@@ -345,6 +348,8 @@ func (s *OSVScanner) requestFailure(ctx context.Context, err error) *ScanError {
 type TrivyScanner struct {
 	log  *logger.Logger
 	tool *cliTool
+	// blobs reads the chart of a configuration scan.
+	blobs BlobReader
 }
 
 func (s *TrivyScanner) Name() string { return "trivy" }
@@ -386,6 +391,10 @@ func (s *TrivyScanner) Scan(ctx context.Context, pkg Package) ([]models.Vulnerab
 
 	if !validPackageToken(packageName) || !validPackageToken(version) || (pkg.Release != "" && !validPackageToken(pkg.Release)) {
 		return nil, newScanError(s.Name(), FailureInternal, errInvalidPackage)
+	}
+
+	if ConfigScanned(ecosystem) {
+		return s.scanChart(ctx, pkg, tmpDir)
 	}
 
 	if strings.EqualFold(ecosystem, ecosystemAPK) {

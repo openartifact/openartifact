@@ -107,7 +107,7 @@ func render() []byte {
 
 `)
 
-	var hosted, proxy, group, deploy, federation, gpg, isolated, osv, downloads, noCuration []string
+	var hosted, proxy, group, deploy, federation, gpg, isolated, osv, configScan, downloads, noCuration []string
 
 	upstreams := map[string]string{}
 
@@ -119,7 +119,7 @@ func render() []byte {
 			list *[]string
 		}{
 			{!s.NoHosted, &hosted}, {s.Proxy, &proxy}, {s.Group, &group}, {s.GroupDeploy, &deploy}, {s.Federation, &federation},
-			{s.Signing == repotype.SigningGPG, &gpg}, {s.Mount == repotype.MountIsolated, &isolated}, {s.OSVEcosystem != "", &osv},
+			{s.Signing == repotype.SigningGPG, &gpg}, {s.Mount == repotype.MountIsolated, &isolated}, {s.OSVEcosystem != "", &osv}, {s.ConfigScan, &configScan},
 			{s.Downloads != repotype.DownloadsNotRecorded, &downloads}, {s.NoCuration, &noCuration},
 		} {
 			if sel.on {
@@ -149,6 +149,7 @@ func render() []byte {
 		{"ISOLATED_FORMATS", "Formats served under /repos/<format>/{repo} instead of /repos/{repo}.", isolated},
 		{"DOWNLOAD_RECORDING_FORMATS", "Formats whose hosted repositories record downloads (cleanup keep_downloaded_since_days).", downloads},
 		{"VULN_ECOSYSTEMS", "Formats the OSV scanner has an ecosystem for (format id = ecosystem id).", osv},
+		{"CONFIG_SCAN_FORMATS", "Formats without advisories whose own configuration Trivy checks.", configScan},
 		{"NO_CURATION_FORMATS", "Formats whose proxy repositories package curation does not cover.", noCuration},
 	} {
 		b.WriteString("/** " + l.doc + " */\n")

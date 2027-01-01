@@ -39,7 +39,7 @@ const jsonPost = (body: unknown): RequestInit => ({
 })
 
 /** Ecosystems (= format ids) the vulnerability scanners can map to OSV; generated from the Go registry. */
-export { VULN_ECOSYSTEMS } from '../lib/formats.generated'
+export { CONFIG_SCAN_FORMATS, VULN_ECOSYSTEMS } from '../lib/formats.generated'
 
 export type VulnScanner = 'osv' | 'trivy' | 'grype'
 

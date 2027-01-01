@@ -2852,7 +2852,7 @@ A vulnerability scan without its findings (`vulnerabilities`), with the name and
 
 ### VulnScanRequest
 
-`package_name` and `package_version` are required except for ecosystem `docker`, which scans the packages of an image's SBOM: `artifact_id` is then the manifest digest (`sha256:<hex>`).
+`package_name` and `package_version` are required except for ecosystem `docker`, which scans the packages of an image's SBOM: `artifact_id` is then the manifest digest (`sha256:<hex>`). For ecosystem `helm`, `artifact_id` must be the listing id of the stored chart.
 
 | Field | Type | Required | Description |
 |---|---|---|---|

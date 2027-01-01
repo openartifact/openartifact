@@ -118,6 +118,7 @@ A Helm group is an ordered list of hosted and proxy Helm members behind one repo
 - **Delete.** Delete moves the chart to the [trash](../operations/trash.md) by default. It disappears from `index.yaml` and downloads, and the quota is released at purge. With retention `0` it removes the record, releases the quota and frees the blob when nothing else references it.
 - **Immutable releases.** In a repository with `immutable_releases`, deleting a release chart (no semver prerelease) is `409` unless an admin passes `?force=true`.
 - **Quarantine.** Downloads of quarantined charts are refused.
+- **Scanning.** Trivy can check a chart for insecure settings ([Helm charts](../security/scanning.md#helm-charts)).
 - **Signing.** Hosted repositories have no `.prov` provenance file support and no repository signature, so `helm install --verify` is not served by them. A proxy passes through the `.prov` file the upstream publishes next to a chart. You verify it against the upstream's key. GPG signing covers only Debian and RPM ([signing](../security/signing.md)).
 
 ## Troubleshooting

@@ -209,6 +209,9 @@ type Spec struct {
 	// GrypeScan reports whether grype can scan the format's packages through
 	// their Package URL.
 	GrypeScan bool
+	// ConfigScan formats (helm) have no advisories: trivy checks the
+	// configuration in the package file itself.
+	ConfigScan bool
 	// NoCuration marks a proxy format whose requests the curation gate does not
 	// cover (nix, terraform): a curation_mode other than off would promise a
 	// block nothing enforces, so the API refuses it.
@@ -280,7 +283,7 @@ var specs = [...]Spec{
 	{
 		Name: "helm", GroupDeploy: true, Uploads: helmUploads,
 		Proxy: true, Group: true, Federation: true,
-		Versioning: VersionSemver, PURLType: "helm",
+		Versioning: VersionSemver, PURLType: "helm", ConfigScan: true,
 	},
 	{
 		Name: "huggingface", Proxy: true, Group: true, NoHosted: true, DefaultUpstream: "https://huggingface.co",
