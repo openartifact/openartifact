@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -140,6 +141,47 @@ func TestNPMPackageJSONAndShrinkwrap(t *testing.T) {
 			t.Error("dev entry listed")
 		}
 	})
+}
+
+// A lockfile pins one name in several versions: each is installed, so each is
+// listed, once. None takes the range of the manifest, as the list does not tell
+// which one it resolved to.
+func TestLockfileWithSeveralVersionsOfOneName(t *testing.T) {
+	t.Parallel()
+
+	npm := archivetest.TarGz(t,
+		archivetest.File("package/package.json", `{"name":"demo","dependencies":{"lodash":"^4.17.0","left-pad":"^1.0.0"}}`),
+		archivetest.File("package/npm-shrinkwrap.json", `{"lockfileVersion":3,"packages":{
+			"":{"name":"demo","version":"1.0.0"},
+			"node_modules/a":{"version":"1.0.0"},
+			"node_modules/a/node_modules/lodash":{"version":"2.4.2"},
+			"node_modules/b/node_modules/lodash":{"version":"3.10.1"},
+			"node_modules/c/node_modules/lodash":{"version":"2.4.2"},
+			"node_modules/left-pad":{"version":"1.3.0"},
+			"node_modules/lodash":{"version":"4.17.21"}}}`))
+	cargo := archivetest.TarGz(t,
+		archivetest.File("demo-0.1.0/Cargo.toml", "[package]\nname = \"demo\"\n\n[dependencies]\nsyn = \"2\"\n"),
+		archivetest.File("demo-0.1.0/Cargo.lock", "[[package]]\nname = \"syn\"\nversion = \"1.0.109\"\n\n"+
+			"[[package]]\nname = \"syn\"\nversion = \"2.0.48\"\n"))
+
+	for _, tc := range []struct {
+		format, filename string
+		data             []byte
+		want             []Dep
+	}{
+		{"npm", "demo-1.0.0.tgz", npm, []Dep{
+			{Name: "a", Version: "1.0.0"},
+			{Name: "left-pad", Version: "1.3.0", Range: "^1.0.0"},
+			{Name: "lodash", Version: "2.4.2"},
+			{Name: "lodash", Version: "3.10.1"},
+			{Name: "lodash", Version: "4.17.21"},
+		}},
+		{"cargo", "demo-0.1.0.crate", cargo, []Dep{{Name: "syn", Version: "1.0.109"}, {Name: "syn", Version: "2.0.48"}}},
+	} {
+		if got := read(t, tc.format, tc.filename, tc.data).Deps; !slices.Equal(got, tc.want) {
+			t.Errorf("%s: dependencies %+v, want %+v", tc.format, got, tc.want)
+		}
+	}
 }
 
 func TestPyPIRequiresDist(t *testing.T) {

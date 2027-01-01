@@ -153,17 +153,18 @@ func pypiFuzzCheckFinished(t *testing.T, deps []Dep) {
 		t.Fatalf("%d dependencies exceed the cap %d", len(deps), MaxDeps)
 	}
 
-	seen := map[string]bool{}
-
 	for i, d := range deps {
-		if d.Name == "" || seen[d.Name] {
-			t.Fatalf("dependency %d has an empty or duplicate name %q", i, d.Name)
+		if d.Name == "" {
+			t.Fatalf("dependency %d has an empty name", i)
 		}
 
-		seen[d.Name] = true
+		if i > 0 && compareDeps(deps[i-1], d) >= 0 {
+			t.Fatalf("dependencies are not sorted by unique name and version: %+v before %+v", deps[i-1], d)
+		}
 
-		if i > 0 && deps[i-1].Name > d.Name {
-			t.Fatalf("dependencies are not sorted: %q before %q", deps[i-1].Name, d.Name)
+		// A name without a version sorts first and stands alone.
+		if i > 0 && deps[i-1].Name == d.Name && deps[i-1].Version == "" {
+			t.Fatalf("%q is listed with and without a version", d.Name)
 		}
 
 		for _, s := range []string{d.Name, d.Version, d.Range, d.License} {
