@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 877dc7b3123fe346047652958c63eaf0aefd760ce89aa9b39de0f9dc50c1591b -->
+<!-- English source sha256: 57cfc584942581fea3d95d48fd2f13e26963dfa5209eac87735b8b968d3d1c89 -->
 
 # 安全问题汇总
 
@@ -43,7 +43,7 @@ curl -sS -H 'Authorization: Bearer <TOKEN>' \
 
 | 类型 | 什么情况下算发现项 | 计数 |
 |---|---|---|
-| `vuln` | 扫描发现至少一个漏洞,或该制品的任何一次漏洞扫描处于隔离状态 | 已存储的 critical、high、medium 和 low 计数。只有制品最新的一次扫描才计数:一个被多组扫描器扫描过的制品只算一个发现项 |
+| `vuln` | 扫描发现至少一个漏洞,或该制品的任何一次漏洞扫描处于隔离状态 | 已存储的 critical、high、medium 和 low 计数。只有制品最后完成的一次扫描才计数:一个被多组扫描器扫描过的制品只算一个发现项。失败的扫描只有在没有其他扫描时才计数 |
 | `license` | 阻断性的[许可证策略](scanning.md#阻止许可证)隔离了它,或管理员在这种隔离之后批准了它,或它的许可证不是 SPDX 表达式 | 一次阻断性隔离算一个 high;每个未解决的许可证算一个 low |
 | `secret` | 扫描发现至少一个机密,或它被隔离 | 每个机密按其严重程度计一个;未知严重程度按 low 计 |
 | `ai` | 分析建议隔离,或需要许可证审查 | 一条建议隔离算一个 high,一次许可证审查算一个 medium |

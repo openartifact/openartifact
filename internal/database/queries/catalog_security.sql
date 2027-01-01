@@ -185,7 +185,7 @@ LEFT JOIN LATERAL (
     JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id
     JOIN vuln_results vr ON vr.scan_job_id = sj.id
     WHERE tr.artifact_path = target.artifact_path AND sj.scan_type = 'vuln'
-    ORDER BY sj.created_at DESC LIMIT 1
+    ORDER BY (sj.status = 'failed'), sj.completed_at DESC NULLS LAST, sj.created_at DESC LIMIT 1
 ) v ON true
 LEFT JOIN LATERAL (
     SELECT sr.finding_count
@@ -193,7 +193,7 @@ LEFT JOIN LATERAL (
     JOIN scan_jobs sj ON sj.artifact_ref_id = tr.artifact_ref_id
     JOIN secret_results sr ON sr.scan_job_id = sj.id
     WHERE tr.artifact_path = target.artifact_path AND sj.scan_type = 'secret'
-    ORDER BY sj.created_at DESC LIMIT 1
+    ORDER BY (sj.status = 'failed'), sj.completed_at DESC NULLS LAST, sj.created_at DESC LIMIT 1
 ) s ON true
 LEFT JOIN LATERAL (
     SELECT bool_or(COALESCE(vr.quarantined, sr.quarantined, lr.quarantined, false)) AS quarantined

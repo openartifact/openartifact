@@ -130,7 +130,7 @@ func waitForLockWaiter(t *testing.T, f *catalogFixture) {
 	}
 }
 
-// Deleting or replacing a scan locks its artifact before the scan, so that no two
+// Deleting, ending or replacing a scan locks its artifact before the scan, so that no two
 // of these can wait for each other.
 func TestScanWritersLockTheArtifactFirst(t *testing.T) {
 	const attempt = "11111111-1111-1111-1111-111111111111"
@@ -146,6 +146,14 @@ func TestScanWritersLockTheArtifactFirst(t *testing.T) {
 		{"vuln attempt", "vuln", "vuln_results", func(ctx context.Context, pg *PostgresDB, repo, id string) error {
 			return pg.DeleteVulnScanResultForAttempt(ctx, repo, id, attempt)
 		}, 0},
+		{"vuln end", "vuln", "vuln_results", func(ctx context.Context, pg *PostgresDB, _, id string) error {
+			now := time.Now()
+			_, err := pg.UpdateVulnScanResultForAttempt(ctx, &models.VulnScanResult{
+				ID: id, AttemptID: attempt, Scanner: "osv", ScanStatus: "completed", ScannedAt: &now,
+			})
+
+			return err
+		}, 1},
 		{"secret", "secret", "secret_results", func(ctx context.Context, pg *PostgresDB, repo, id string) error {
 			return pg.DeleteSecretScanResult(ctx, repo, id)
 		}, 0},

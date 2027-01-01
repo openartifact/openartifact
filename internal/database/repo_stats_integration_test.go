@@ -699,6 +699,70 @@ func TestScanJobLatestFlag(t *testing.T) {
 	}
 }
 
+// A rescan reuses the row of its scanner, so the latest scan is the one that
+// finished last, not the one whose row was created last: what the first scanner
+// finds later shows everywhere, also after a second scanner found nothing.
+func TestRescanByTheFirstScannerIsTheLatestScan(t *testing.T) {
+	f, base := seedCatalog(t)
+	ctx := context.Background()
+	artifact := f.ids["beta@1.0.0"]
+
+	scan := func(scanner, status string, critical int, at time.Time) {
+		t.Helper()
+
+		vulns := make([]models.Vulnerability, critical)
+		for i := range vulns {
+			vulns[i] = models.Vulnerability{ID: "CVE-1", Severity: "CRITICAL"}
+		}
+
+		if err := f.pg.CreateVulnScanResult(ctx, &models.VulnScanResult{
+			RepositoryID: f.repo, ArtifactID: artifact, PackageName: "beta", PackageVersion: "1.0.0", Ecosystem: "npm",
+			Scanner: scanner, ScanStatus: status, ScannedAt: &at, Vulnerabilities: vulns, VulnCount: critical, CriticalCount: critical,
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	check := func(step string, want int) {
+		t.Helper()
+
+		if got := countRows(t, f.pg, `SELECT COALESCE(sum(critical), 0) FROM security_results
+				WHERE artifact_id = $1 AND kind = 'vuln'`, artifact); got != want {
+			t.Errorf("%s: %d critical in the security view, want %d", step, got, want)
+		}
+
+		sec, err := f.pg.ArtifactSecurity(ctx, f.repo, []string{artifact})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if got := sec[artifact]; got.Critical != int64(want) {
+			t.Errorf("%s: %d critical in the package list, want %d", step, got.Critical, want)
+		}
+
+		// alpha is flagged by seedCatalog.
+		_, flagged, err := f.pg.ListRepoPackageRollup(ctx, models.PackageRollupOptions{
+			RepoID: f.repo, RepoFormat: "npm", Flagged: true, Page: 1, Limit: 10,
+		})
+		if err != nil || flagged != want+1 {
+			t.Errorf("%s: %d flagged packages (%v), want %d", step, flagged, err, want+1)
+		}
+	}
+
+	scan("osv", "completed", 0, base.Add(3*time.Hour))
+	scan("trivy", "completed", 0, base.Add(4*time.Hour))
+	check("both scans clean", 0)
+
+	scan("osv", "completed", 1, base.Add(5*time.Hour))
+	check("rescan by the first scanner", 1)
+
+	scan("trivy", "failed", 0, base.Add(6*time.Hour))
+	check("failed rescan by the second scanner", 1)
+
+	scan("trivy", "completed", 0, base.Add(7*time.Hour))
+	check("clean rescan by the second scanner", 0)
+}
+
 // The security view reads one job per artifact for vulnerabilities, the latest.
 func TestSecurityViewListsTheLatestVulnerabilityJobOnly(t *testing.T) {
 	f := newCatalogFixture(t)

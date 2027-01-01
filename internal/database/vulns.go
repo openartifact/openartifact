@@ -439,17 +439,20 @@ func (p *VulnStore) writeVulnScanResult(
 	// INSERT whose snapshot still showed it would create the scan again. Any
 	// other write inserts, or upserts unless it is a start that read no row.
 	err = p.db.QueryRowContext(ctx, `
-		WITH versioned AS (
+		WITH held AS MATERIALIZED (
+			-- The artifact is locked before its scan, as the writers of scans do.
+			SELECT id FROM artifact_refs
+			WHERE $21::boolean AND $22::timestamptz IS NOT NULL AND repository_id = $1 AND artifact_path = $2
+			FOR NO KEY UPDATE
+		), versioned AS (
 			UPDATE scan_jobs sj SET status = $4, error_message = NULLIF($5, ''), completed_at = $6,
 				scan_attempt_id = NULLIF($20, '')::uuid, updated_at = now(),
 				-- The lease of a new attempt counts from its start (abandoned, ListVulnRescans).
 				attempt_started_at = CASE WHEN NULLIF($20, '') IS NOT NULL THEN now() END,
 				-- A new attempt reads the newest SBOM: an earlier request for a rescan is met.
 				rescan_requested = false
-			FROM artifact_refs ref
-			WHERE $21::boolean AND $22::timestamptz IS NOT NULL
-			  AND ref.id = sj.artifact_ref_id AND ref.repository_id = $1 AND ref.artifact_path = $2
-			  AND sj.scan_type = 'vuln' AND sj.scanner = $3::text AND sj.updated_at = $22
+			FROM held
+			WHERE held.id = sj.artifact_ref_id AND sj.scan_type = 'vuln' AND sj.scanner = $3::text AND sj.updated_at = $22
 			RETURNING sj.id
 		), ref AS (
 			INSERT INTO artifact_refs (repository_id, artifact_path, format)
@@ -683,6 +686,18 @@ func (p *VulnStore) DeleteVulnScanResultForAttempt(ctx context.Context, repoID, 
 	return nil
 }
 
+// lockScanOfResult selects the scan job of the vulnerability result $1 and locks
+// its artifact. A write that ends a scan re-elects the artifact's latest scan
+// (the scan_jobs_latest_finished trigger), so it locks the artifact before the
+// scan, as the other writers of scans do.
+const lockScanOfResult = `
+			SELECT sj.id
+			FROM vuln_results vr
+			JOIN scan_jobs sj ON sj.id = vr.scan_job_id
+			JOIN artifact_refs ref ON ref.id = sj.artifact_ref_id
+			WHERE vr.id = $1
+			FOR NO KEY UPDATE OF ref`
+
 // RestoreVulnScanResultForAttempt restores before only while attemptID still
 // owns the row. A superseding scan makes this a no-op. The quarantine flag is
 // the administrator's and keeps its live value. A rescan request the start of
@@ -700,12 +715,13 @@ func (p *VulnStore) RestoreVulnScanResultForAttempt(ctx context.Context, before 
 	}
 
 	_, err = p.db.ExecContext(ctx, `
-		WITH job AS (
+		WITH held AS MATERIALIZED (`+lockScanOfResult+`
+		), job AS (
 			UPDATE scan_jobs sj SET scanner = $3, status = $4, error_message = NULLIF($5, ''),
 			       completed_at = $6, scan_attempt_id = NULL, updated_at = now(),
 			       rescan_requested = sj.rescan_requested OR $20::boolean
-			WHERE sj.id = (SELECT vr.scan_job_id FROM vuln_results vr WHERE vr.id = $1)
-			  AND sj.scan_attempt_id = $2::uuid
+			FROM held
+			WHERE sj.id = held.id AND sj.scan_attempt_id = $2::uuid
 			RETURNING sj.id
 		)
 		UPDATE vuln_results vr SET vulnerabilities = $7, vuln_count = $8, critical_count = $9,
@@ -785,12 +801,13 @@ func (p *VulnStore) UpdateVulnScanResultForAttempt(ctx context.Context, result *
 	}
 
 	res, err := p.db.ExecContext(ctx, `
-		WITH job AS (
+		WITH held AS MATERIALIZED (`+lockScanOfResult+`
+		), job AS (
 			UPDATE scan_jobs sj SET scanner = $2, status = $3, error_message = NULLIF($4, ''),
 			       completed_at = $5, scan_attempt_id = NULL, updated_at = now(),
 			       rescan_requested = sj.rescan_requested OR $16::boolean
-			WHERE sj.id = (SELECT vr.scan_job_id FROM vuln_results vr WHERE vr.id = $1)
-			  AND sj.scan_attempt_id = $6::uuid
+			FROM held
+			WHERE sj.id = held.id AND sj.scan_attempt_id = $6::uuid
 			RETURNING sj.id
 		)
 		UPDATE vuln_results vr SET vulnerabilities = $7, vuln_count = $8, critical_count = $9,
@@ -895,8 +912,9 @@ func (p *VulnStore) GetVulnScanResultByScanner(
 	return orNotFound(result, err, "get vuln scan result by scanner")
 }
 
-// UpdateVulnScanResult updates a vulnerability scan result. It locks the scan
-// job before the result, like every writer of both (see setVulnQuarantineSQL).
+// UpdateVulnScanResult updates a vulnerability scan result. It locks the artifact
+// before the scan job (see lockScanOfResult) and the job before the result, like
+// every writer of both (see setVulnQuarantineSQL).
 func (p *VulnStore) UpdateVulnScanResult(ctx context.Context, result *models.VulnScanResult) error {
 	vulnsJSON, err := json.Marshal(result.Vulnerabilities)
 	if err != nil {
@@ -910,17 +928,18 @@ func (p *VulnStore) UpdateVulnScanResult(ctx context.Context, result *models.Vul
 	}
 
 	_, err = p.db.ExecContext(ctx, `
-		WITH job AS (
-			UPDATE scan_jobs sj SET scanner = $7, status = $8, error_message = NULLIF($9, ''), completed_at = $11, updated_at = now()
-			FROM vuln_results res WHERE res.id = $10 AND sj.id = res.scan_job_id
+		WITH held AS MATERIALIZED (`+lockScanOfResult+`
+		), job AS (
+			UPDATE scan_jobs sj SET scanner = $8, status = $9, error_message = NULLIF($10, ''), completed_at = $11, updated_at = now()
+			FROM held WHERE sj.id = held.id
 			RETURNING sj.id
 		)
-		UPDATE vuln_results vr SET vulnerabilities = $1, vuln_count = $2, critical_count = $3,
-		       high_count = $4, medium_count = $5, low_count = $6,
+		UPDATE vuln_results vr SET vulnerabilities = $2, vuln_count = $3, critical_count = $4,
+		       high_count = $5, medium_count = $6, low_count = $7,
 		       failed_scanners = $12, kev_count = $13, max_epss = $14
 		FROM job WHERE vr.scan_job_id = job.id`,
-		vulnsJSON, result.VulnCount, result.CriticalCount, result.HighCount, result.MediumCount, result.LowCount,
-		result.Scanner, vulnScanStatusToJob(result.ScanStatus), result.ScanError, result.ID, scannedAt,
+		result.ID, vulnsJSON, result.VulnCount, result.CriticalCount, result.HighCount, result.MediumCount, result.LowCount,
+		result.Scanner, vulnScanStatusToJob(result.ScanStatus), result.ScanError, scannedAt,
 		nonNilStrings(result.FailedScanners), toInt32(result.KEVCount), result.MaxEPSS,
 	)
 	if err != nil {
