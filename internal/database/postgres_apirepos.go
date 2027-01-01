@@ -172,9 +172,10 @@ func (p *RepositoryStore) createRepository(ctx context.Context, repo *models.Rep
 			blocked, project_id, presign_downloads, trash_retention_days, immutable_releases, merge_proxy_versions, sign_packages,
 			honour_quay_expiry, deploy_target_id, retain_cached_files, skip_metadata_only_findings, upstream_proxy_mode, upstream_proxy_url,
 			upstream_proxy_username, upstream_proxy_password_enc, upstream_urls, allow_full_unpublish, login_challenge,
-			cache_max_age_days, cache_max_idle_days, npm_audit_upstream, upstream_key_url) VALUES
+			cache_max_age_days, cache_max_idle_days, npm_audit_upstream, upstream_key_urls) VALUES
 			(gen_random_uuid(), $1, $2, $3, $4, $5, NULLIF($6,''), NULLIF($7,''), NULLIF($8,''), $9, $10, $11, $12, $13, $14, $15,
-			$16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, COALESCE($29::text[], '{}'), $30, $31, $32, $33, $34, $35)
+			$16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, COALESCE($29::text[], '{}'), $30, $31, $32, $33, $34,
+			COALESCE($35::text[], '{}'))
 			RETURNING id, created_at, updated_at`,
 		repo.Name,
 		repo.Format,
@@ -210,7 +211,7 @@ func (p *RepositoryStore) createRepository(ctx context.Context, repo *models.Rep
 		repo.CacheMaxAgeDays,
 		repo.CacheMaxIdleDays,
 		repo.NPMAuditUpstream,
-		repo.UpstreamKeyURL,
+		repo.UpstreamKeyURLs,
 	).Scan(&repo.ID, &repo.CreatedAt, &repo.UpdatedAt)
 	if err != nil {
 		return fmt.Errorf("failed to create repository: %w", err)

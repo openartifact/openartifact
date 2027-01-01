@@ -10,55 +10,67 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/repotype"
 )
 
-const errUpstreamKeyURLDeb = "upstream_key_url is only valid for deb proxy repositories"
+const errUpstreamKeyURLsDeb = "upstream_key_urls is only valid for deb proxy repositories"
 
-var errUpstreamKeyURLShape = errors.New("upstream_key_url must not contain credentials or a fragment")
+var (
+	errUpstreamKeyURLShape = errors.New("must not contain credentials or a fragment")
+	errUpstreamKeyURLTwice = errors.New("is listed twice")
+	errUpstreamKeyURLCount = errors.New("upstream_key_urls holds too many entries")
+)
 
-// servesUpstreamKey reports whether a repository can take upstream_key_url.
+// servesUpstreamKey reports whether a repository can take upstream_key_urls.
 func servesUpstreamKey(repoType, format string) bool {
 	return repoType == repotype.Proxy && format == "deb"
 }
 
-// validateUpstreamKeyURL checks the URL of an upstream's signing key; "" is
-// unset. Unlike upstream_url it is fetched as it is, so a query is fine: a
-// keyserver lookup has one.
-func (h *RepositoriesHandler) validateUpstreamKeyURL(ctx context.Context, raw, proxyMode string) error {
-	if raw == "" {
-		return nil
+// validateUpstreamKeyURLs checks the URLs of an upstream's signing keys. Unlike
+// upstream_url they are fetched as they are, so a query is fine: a keyserver
+// lookup has one.
+func (h *RepositoriesHandler) validateUpstreamKeyURLs(ctx context.Context, urls []string, proxyMode string) error {
+	if len(urls) > repotype.MaxUpstreamKeyURLs {
+		return fmt.Errorf("%w: at most %d", errUpstreamKeyURLCount, repotype.MaxUpstreamKeyURLs)
 	}
 
-	if err := h.checkUpstreamOutbound(ctx, raw, proxyMode); err != nil {
-		return fmt.Errorf("upstream_key_url is not allowed: %w", err)
-	}
+	for i, raw := range urls {
+		if slices.Contains(urls[:i], raw) {
+			return fmt.Errorf("upstream_key_urls[%d] %w", i, errUpstreamKeyURLTwice)
+		}
 
-	if u, err := url.Parse(raw); err != nil || u.User != nil || u.Fragment != "" {
-		return errUpstreamKeyURLShape
+		// The shape first: an entry with credentials must not be echoed.
+		if u, err := url.Parse(raw); err != nil || u.User != nil || u.Fragment != "" {
+			return fmt.Errorf("upstream_key_urls[%d] %w", i, errUpstreamKeyURLShape)
+		}
+
+		if err := h.checkUpstreamOutbound(ctx, raw, proxyMode); err != nil {
+			return fmt.Errorf("upstream_key_urls entry %q is not allowed: %w", raw, err)
+		}
 	}
 
 	return nil
 }
 
-// applyUpstreamKeyURL sets the key URL of repo from an update request. A
+// applyUpstreamKeyURLs sets the key URLs of repo from an update request. A
 // response was written when it returns false.
-func (h *RepositoriesHandler) applyUpstreamKeyURL(
-	ctx context.Context, w http.ResponseWriter, repo *models.Repository, raw string,
+func (h *RepositoriesHandler) applyUpstreamKeyURLs(
+	ctx context.Context, w http.ResponseWriter, repo *models.Repository, urls []string,
 ) bool {
-	if raw != "" && !servesUpstreamKey(repo.RepoType, repo.Format) {
-		writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamKeyURLDeb)
+	if len(urls) > 0 && !servesUpstreamKey(repo.RepoType, repo.Format) {
+		writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamKeyURLsDeb)
 		return false
 	}
 
-	if err := h.validateUpstreamKeyURL(ctx, raw, repo.UpstreamProxyMode); err != nil {
+	if err := h.validateUpstreamKeyURLs(ctx, urls, repo.UpstreamProxyMode); err != nil {
 		writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
 		return false
 	}
 
-	repo.UpstreamKeyURL = raw
+	repo.UpstreamKeyURLs = urls
 
 	return true
 }

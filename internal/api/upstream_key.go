@@ -17,14 +17,14 @@ import (
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
-// UpstreamKeyChecker checks the signing key of a deb proxy repository's
+// UpstreamKeyChecker checks the signing keys of a deb proxy repository's
 // upstream. It is satisfied by *proxy.Service.
 type UpstreamKeyChecker interface {
-	CheckUpstreamKey(ctx context.Context, repo *models.Repository) (proxy.UpstreamKeyCheck, error)
+	CheckUpstreamKeys(ctx context.Context, repo *models.Repository) (proxy.UpstreamKeyCheck, error)
 }
 
-// UpstreamKeyHandler reports whether the signing key a deb proxy repository
-// hands its clients is good.
+// UpstreamKeyHandler reports whether the signing keys a deb proxy
+// repository hands its clients are good.
 type UpstreamKeyHandler struct {
 	repoAccess
 
@@ -69,7 +69,7 @@ func (h *UpstreamKeyHandler) handleCheck(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	check, err := h.checker.CheckUpstreamKey(r.Context(), repo)
+	check, err := h.checker.CheckUpstreamKeys(r.Context(), repo)
 	if err != nil {
 		h.log.Errorw("check upstream key", "repo", repo.Name, "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to check the signing key")
@@ -83,21 +83,31 @@ func (h *UpstreamKeyHandler) handleCheck(w http.ResponseWriter, r *http.Request)
 func upstreamKeyResponse(check proxy.UpstreamKeyCheck) responses.UpstreamKeyResponse {
 	resp := responses.UpstreamKeyResponse{
 		Status: string(check.Status),
-		Keys:   make([]responses.UpstreamKeyInfo, 0, len(check.Keys)),
+		Files:  make([]responses.UpstreamKeyFile, 0, len(check.Files)),
 		Suites: make([]responses.UpstreamKeySuite, 0, len(check.Suites)),
 	}
 
-	for _, k := range check.Keys {
-		info := responses.UpstreamKeyInfo{Fingerprint: k.Fingerprint, UserID: k.UserID, Status: string(k.Status)}
-		if !k.ExpiresAt.IsZero() {
-			info.ExpiresAt = formatTime(k.ExpiresAt.UTC())
+	for _, f := range check.Files {
+		file := responses.UpstreamKeyFile{
+			URL: f.URL, Status: string(f.Status), Keys: make([]responses.UpstreamKeyInfo, 0, len(f.Keys)),
 		}
 
-		resp.Keys = append(resp.Keys, info)
+		for _, k := range f.Keys {
+			info := responses.UpstreamKeyInfo{Fingerprint: k.Fingerprint, UserID: k.UserID, Status: string(k.Status)}
+			if !k.ExpiresAt.IsZero() {
+				info.ExpiresAt = formatTime(k.ExpiresAt.UTC())
+			}
+
+			file.Keys = append(file.Keys, info)
+		}
+
+		resp.Files = append(resp.Files, file)
 	}
 
 	for _, s := range check.Suites {
-		resp.Suites = append(resp.Suites, responses.UpstreamKeySuite{Suite: s.Suite, Status: string(s.Status)})
+		resp.Suites = append(resp.Suites, responses.UpstreamKeySuite{
+			Suite: s.Suite, Status: string(s.Status), SignedBy: s.SignedBy, MissingKeys: s.Missing,
+		})
 	}
 
 	return resp

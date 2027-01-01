@@ -6,6 +6,7 @@ package proxy
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -61,7 +62,7 @@ const (
 
 var errNoSignature = errors.New("no OpenPGP signature")
 
-// UpstreamKey is one public key of the upstream's key file.
+// UpstreamKey is one public key of an upstream's key file.
 type UpstreamKey struct {
 	// Fingerprint is upper-case hex, to compare with the one the vendor documents.
 	Fingerprint string
@@ -72,51 +73,90 @@ type UpstreamKey struct {
 	ExpiresAt time.Time
 }
 
-// SuiteCheck is the check of one suite's signature.
+// KeyFileCheck is the check of one key file.
+type KeyFileCheck struct {
+	URL string
+	// Status is KeyValid as long as one of its keys can sign.
+	Status KeyStatus
+	Keys   []UpstreamKey
+}
+
+// SuiteCheck is the check of the signatures of one suite. An archive signs each
+// release with keys of its own.
 type SuiteCheck struct {
 	Suite  string
 	Status KeyStatus
+	// SignedBy are the fingerprints of the configured keys that signed it.
+	SignedBy []string
+	// Missing are the keys that signed it and are not configured. A subkey is
+	// named by its own fingerprint: the signature does not tell its primary key.
+	Missing []string
 }
 
-// UpstreamKeyCheck is what CheckUpstreamKey found.
+// UpstreamKeyCheck is what CheckUpstreamKeys found.
 type UpstreamKeyCheck struct {
 	Status KeyStatus
-	Keys   []UpstreamKey
+	Files  []KeyFileCheck
 	Suites []SuiteCheck
 }
 
-// CheckUpstreamKey checks the signing key a deb proxy repository hands its
-// clients: that it can be fetched, is usable now, and made the signatures of the
-// suites in the cache. It cannot tell whose key it is: that takes comparing the
-// fingerprint with the vendor's. The error is a failure of this server.
-func (s *Service) CheckUpstreamKey(ctx context.Context, repo *models.Repository) (UpstreamKeyCheck, error) {
-	if repo.UpstreamKeyURL == "" {
+// CheckUpstreamKeys checks the signing keys a deb proxy repository hands its
+// clients: that they can be fetched, are usable now, and made the signatures of
+// the suites in the cache. It cannot tell whose keys they are: that takes
+// comparing the fingerprints with the vendor's. The error is a failure of this
+// server.
+func (s *Service) CheckUpstreamKeys(ctx context.Context, repo *models.Repository) (UpstreamKeyCheck, error) {
+	if len(repo.UpstreamKeyURLs) == 0 {
 		return UpstreamKeyCheck{Status: KeyUnset}, nil
 	}
 
-	armored, _, err := parseDoc(ctx, s, repo, s.debKeyDoc(repo), func(body []byte, _ *resolution) ([]byte, error) {
-		return bytes.Clone(body), nil
-	})
-	if err != nil {
-		status, ferr := keyFetchStatus(err)
-		return UpstreamKeyCheck{Status: status}, ferr
+	var (
+		check UpstreamKeyCheck
+		ring  openpgp.EntityList
+		now   = time.Now()
+	)
+
+	for _, f := range s.debKeyFiles(ctx, repo) {
+		fc, entities, err := checkKeyFile(f, now)
+		if err != nil {
+			return UpstreamKeyCheck{}, err
+		}
+
+		check.Files = append(check.Files, fc)
+		ring = append(ring, entities...)
 	}
 
-	ring, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(armored))
-	if err != nil || len(ring) == 0 {
-		return UpstreamKeyCheck{Status: KeyUnsupported}, nil //nolint:nilerr // the key's defect is the answer
-	}
-
-	now := time.Now()
-	check := UpstreamKeyCheck{Keys: describeKeys(ring, now)}
-
-	if check.Suites, err = s.checkSuites(ctx, repo, ring, now); err != nil {
-		return UpstreamKeyCheck{}, err
+	if len(ring) > 0 {
+		var err error
+		if check.Suites, err = s.checkSuites(ctx, repo, ring, now); err != nil {
+			return UpstreamKeyCheck{}, err
+		}
 	}
 
 	check.Status = overallKeyStatus(check)
 
 	return check, nil
+}
+
+func checkKeyFile(f keyFile, now time.Time) (KeyFileCheck, openpgp.EntityList, error) {
+	if f.err != nil {
+		status, err := keyFetchStatus(f.err)
+		return KeyFileCheck{URL: f.url, Status: status}, nil, err
+	}
+
+	ring, err := openpgp.ReadArmoredKeyRing(bytes.NewReader(f.armored))
+	if err != nil || len(ring) == 0 {
+		return KeyFileCheck{URL: f.url, Status: KeyUnsupported}, nil, nil //nolint:nilerr // the file's defect is the answer
+	}
+
+	keys := describeKeys(ring, now)
+	status := keys[0].Status
+
+	if slices.ContainsFunc(keys, func(k UpstreamKey) bool { return k.Status == KeyValid }) {
+		status = KeyValid
+	}
+
+	return KeyFileCheck{URL: f.url, Status: status, Keys: keys}, ring, nil
 }
 
 // keyFetchStatus maps the error of fetching a key to its status; an error that
@@ -134,35 +174,51 @@ func keyFetchStatus(err error) (KeyStatus, error) {
 	return "", fmt.Errorf("check upstream key: %w", err)
 }
 
-// overallKeyStatus is the first problem of a suite, a revoked key before any
-// other; without suites the key is unchecked as long as one of its keys can sign.
+// overallKeyStatus is the worst finding: a revoked key, then a file that cannot
+// be served, then a suite no key verifies. An expired key next to the ones in use
+// is no problem, as the key of an old release is expected to expire.
 func overallKeyStatus(c UpstreamKeyCheck) KeyStatus {
-	if slices.ContainsFunc(c.Suites, func(s SuiteCheck) bool { return s.Status == KeyRevoked }) {
-		return KeyRevoked
+	var unusable, badSuite, file KeyStatus
+
+	for _, f := range c.Files {
+		switch f.Status {
+		case KeyRevoked:
+			return KeyRevoked
+		case KeyValid:
+			file = KeyUnchecked
+		case KeyExpired:
+			file = cmp.Or(file, KeyExpired)
+		default:
+			unusable = cmp.Or(unusable, f.Status)
+		}
 	}
 
 	for _, suite := range c.Suites {
-		if suite.Status != KeyValid {
-			return suite.Status
+		if suite.Status == KeyRevoked {
+			return KeyRevoked
 		}
+
+		if suite.Status != KeyValid {
+			badSuite = cmp.Or(badSuite, suite.Status)
+		}
+	}
+
+	if status := cmp.Or(unusable, badSuite); status != "" {
+		return status
 	}
 
 	if len(c.Suites) > 0 {
 		return KeyValid
 	}
 
-	if slices.ContainsFunc(c.Keys, func(k UpstreamKey) bool { return k.Status == KeyValid }) {
-		return KeyUnchecked
-	}
-
-	return c.Keys[0].Status
+	return file
 }
 
 func describeKeys(ring openpgp.EntityList, now time.Time) []UpstreamKey {
 	keys := make([]UpstreamKey, 0, len(ring))
 
 	for _, e := range ring {
-		k := UpstreamKey{Fingerprint: strings.ToUpper(hex.EncodeToString(e.PrimaryKey.Fingerprint)), Status: KeyValid}
+		k := UpstreamKey{Fingerprint: fingerprint(e.PrimaryKey.Fingerprint), Status: KeyValid}
 
 		if id := e.PrimaryIdentity(); id != nil {
 			k.UserID = id.Name
@@ -220,12 +276,13 @@ func (s *Service) checkSuites(
 			return nil, err
 		}
 
-		status := KeyMismatch
+		check := SuiteCheck{Status: KeyMismatch}
 		if err == nil {
-			status = signatureStatus(ring, signed, sig, now)
+			check = checkSignatures(ring, signed, sig, now)
 		}
 
-		checks = append(checks, SuiteCheck{Suite: strings.TrimPrefix(dir, "dists/"), Status: status})
+		check.Suite = strings.TrimPrefix(dir, "dists/")
+		checks = append(checks, check)
 	}
 
 	return checks, nil
@@ -305,37 +362,66 @@ func (s *Service) readCached(ctx context.Context, repo *models.Repository, key s
 	return data, nil
 }
 
-// signatureStatus checks signed against the signature packets sigs. An archive
-// signs with several keys while it replaces one, so one good signature is
-// enough; otherwise a known key that is no longer good says more than an unknown
-// one.
-func signatureStatus(ring openpgp.EntityList, signed, sigs []byte, now time.Time) KeyStatus {
-	status := KeyMismatch
+// checkSignatures checks signed against the signature packets sigs. An archive
+// signs a release with several keys, and while it replaces one with both, so one
+// good signature is enough, as it is for apt; otherwise a known key that is no
+// longer good says more than an unknown one.
+func checkSignatures(ring openpgp.EntityList, signed, sigs []byte, now time.Time) SuiteCheck {
+	check := SuiteCheck{Status: KeyMismatch}
 	or := packet.NewOpaqueReader(bytes.NewReader(sigs))
 
 	for {
 		p, err := or.Next()
 		if err != nil {
-			return status
+			return check
 		}
 
 		var one bytes.Buffer
 		if err := p.Serialize(&one); err != nil {
-			return status
+			return check
 		}
 
-		_, err = openpgp.CheckDetachedSignature(ring, bytes.NewReader(signed), &one,
+		signer, err := openpgp.CheckDetachedSignature(ring, bytes.NewReader(signed), &one,
 			&packet.Config{Time: func() time.Time { return now }})
 
 		switch {
 		case err == nil:
-			return KeyValid
-		case errors.Is(err, pgperrors.ErrKeyRevoked):
-			status = KeyRevoked
-		case errors.Is(err, pgperrors.ErrKeyExpired), errors.Is(err, pgperrors.ErrSignatureExpired):
-			if status != KeyRevoked {
-				status = KeyExpired
+			check.Status = KeyValid
+			check.SignedBy = append(check.SignedBy, fingerprint(signer.PrimaryKey.Fingerprint))
+		case errors.Is(err, pgperrors.ErrUnknownIssuer):
+			if id := issuer(p); id != "" {
+				check.Missing = append(check.Missing, id)
 			}
+		case check.Status == KeyValid:
+		case errors.Is(err, pgperrors.ErrKeyRevoked):
+			check.Status = KeyRevoked
+		case check.Status == KeyRevoked:
+		case errors.Is(err, pgperrors.ErrKeyExpired), errors.Is(err, pgperrors.ErrSignatureExpired):
+			check.Status = KeyExpired
 		}
 	}
 }
+
+// issuer is the fingerprint of the key that made the signature p, or its key ID
+// when the signature has no more, or "".
+func issuer(p *packet.OpaquePacket) string {
+	parsed, err := p.Parse()
+	if err != nil {
+		return ""
+	}
+
+	sig, ok := parsed.(*packet.Signature)
+
+	switch {
+	case !ok:
+		return ""
+	case len(sig.IssuerFingerprint) > 0:
+		return fingerprint(sig.IssuerFingerprint)
+	case sig.IssuerKeyId != nil:
+		return fmt.Sprintf("%016X", *sig.IssuerKeyId)
+	}
+
+	return ""
+}
+
+func fingerprint(b []byte) string { return strings.ToUpper(hex.EncodeToString(b)) }

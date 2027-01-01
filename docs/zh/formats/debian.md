@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: f15c6d8250d3648fd01c1205a0bff00ad23e9f5978c468f85907bc5378568cf0 -->
+<!-- English source sha256: 0197aa7ca0a1c74a691d6eb86c94e6e3ed1e9efafb314114887c701e5f4123bd -->
 
 # Debian (APT)
 
@@ -101,15 +101,17 @@ curl -u <USERNAME>:<TOKEN> -F file=@my-package_1.0_amd64.deb -F distribution=sta
 
 ### 上游的签名密钥
 
-客户端需要的是上游的公钥,而不是本服务端的密钥。在代理上把 `upstream_key_url` 设为上游发布公钥的地址,代理就会以 `public.key` 提供该密钥。这样客户端既不需要访问上游,也不需要 `[trusted=yes]`。
+客户端需要的是上游的公钥,而不是本服务端的密钥。在 `upstream_key_urls` 中列出上游发布公钥的地址,代理就会把它们合并为 `public.key` 提供。这样客户端既不需要访问上游,也不需要 `[trusted=yes]`。
+
+许多供应商只用一个密钥:
 
 ```sh
 curl -u <USERNAME>:<TOKEN> -X PATCH -H 'Content-Type: application/json' \
-  -d '{"upstream_key_url": "https://download.docker.com/linux/debian/gpg"}' \
+  -d '{"upstream_key_urls": ["https://download.docker.com/linux/debian/gpg"]}' \
   HOST/api/v1/repository/REPO
 ```
 
-然后用上游的套件和组件设置客户端:
+然后设置客户端,使用上游的套件和组件:
 
 ```sh
 curl -fsSL HOST/repos/REPO/public.key | sudo gpg --dearmor -o /etc/apt/keyrings/REPO.gpg
@@ -117,13 +119,56 @@ echo "deb [signed-by=/etc/apt/keyrings/REPO.gpg] HOST/repos/REPO bookworm stable
 sudo apt update
 ```
 
-- **使用 `https` 地址。** 谁能在密钥传到服务端的途中修改它,谁就能签署你的客户端会接受的软件包。请与上游文档中的指纹比对:`gpg --show-keys /etc/apt/keyrings/REPO.gpg`。
-- **检查密钥。** 密钥被吊销时,仓库的上游面板会显示错误;密钥过期、不是公钥、无法获取,或没有签署缓存中的套件时显示警告。`GET /api/v1/repositories/REPO/upstream-key` 以 `status` 返回同样的结果。签名检查需要已缓存的套件,所以首次 `apt update` 之前状态为 `unchecked`。两者都不会停止代理;apt 自己会拒绝被吊销、过期或错误的密钥。
-- **其他主机。** 密钥可以位于 `upstream_url` 之外的主机。上游凭据只发送给上游自己的主机。允许带查询参数,例如密钥服务器地址。
-- **格式。** ASCII armor 和二进制密钥文件都可以;代理始终提供一个 ASCII armor 文件。不是公钥或包含私钥的文件会被拒绝并返回 `502`。
-- **密钥轮换。** 超过 `cache_ttl_seconds` 后会重新获取密钥。客户端保留已下载的文件,所以上游更换密钥时请重新下载。
-- **Debian 和 Ubuntu 镜像。** 不设置此项,使用系统自带的密钥:`signed-by=/usr/share/keyrings/debian-archive-keyring.gpg` 或 `ubuntu-archive-keyring.gpg`。
-- **不设置时**,`public.key` 是上游自己的同名文件,大多数上游没有它(`404`)。
+#### Debian:每个发行版的密钥
+
+Debian 的每个发行版都用各自的密钥签名,安全归档又使用另外的密钥。请列出客户端使用的每个发行版的密钥。它们在 [Debian 归档签名密钥](https://ftp-master.debian.org/keys.html)页面上:
+
+| 发行版 | 归档(`deb.debian.org/debian`) | 安全(`deb.debian.org/debian-security`) |
+|---|---|---|
+| 11 bullseye | `archive-key-11.asc`、`release-11.asc` | `archive-key-11-security.asc` |
+| 12 bookworm | `archive-key-12.asc`、`release-12.asc` | `archive-key-12-security.asc` |
+| 13 trixie | `archive-key-13.asc`、`release-13.asc` | `archive-key-13-security.asc` |
+
+代理 `https://deb.debian.org/debian`,客户端为 Debian 12 和 13:
+
+```sh
+curl -u <USERNAME>:<TOKEN> -X PATCH -H 'Content-Type: application/json' \
+  -d '{"upstream_key_urls": ["https://ftp-master.debian.org/keys/archive-key-12.asc",
+        "https://ftp-master.debian.org/keys/archive-key-13.asc",
+        "https://ftp-master.debian.org/keys/release-12.asc",
+        "https://ftp-master.debian.org/keys/release-13.asc"]}' \
+  HOST/api/v1/repository/REPO
+```
+
+- 一个发行版通常带有多个签名,apt 只需要其中一个能够验证。testing 和 unstable 只用归档密钥签名。
+- 安全归档是另一个上游,所以它需要单独的代理仓库,并使用安全密钥。
+- Debian 和 Ubuntu 系统已自带本发行版的密钥。在这些系统上可以把该设置留空,使用 `signed-by=/usr/share/keyrings/debian-archive-keyring.gpg` 或 `ubuntu-archive-keyring.gpg`。
+
+#### 检查密钥
+
+仓库的上游面板显示指纹,以及每个已缓存的发行版由哪些密钥签署。`GET /api/v1/repositories/REPO/upstream-key` 返回同样的内容。
+
+| `status` | 显示为 | 含义 |
+|---|---|---|
+| `valid` | 正常 | 每个已缓存的发行版都由列出的密钥签署。 |
+| `unchecked` | 正常 | 还没有缓存任何发行版。先在客户端运行 `apt update`。 |
+| `revoked` | 错误 | 所有者吊销了某个列出的密钥。请移除它。 |
+| `mismatch` | 警告 | 某个已缓存的发行版不是由列出的密钥签署的。`missing_keys` 给出它需要的密钥。 |
+| `expired` | 警告 | 列出的密钥已过期。 |
+| `unsupported`、`not_a_key`、`not_found`、`unreachable` | 警告 | 某个地址没有提供可用的公钥。 |
+
+`missing_keys` 中的条目可能是签名子密钥的指纹。`gpg --show-keys --with-subkey-fingerprint FILE` 会列出密钥文件中的子密钥。
+
+检查不会停止代理。没有有效签名的发行版由 apt 自己拒绝。
+
+#### 细节
+
+- **使用 `https` 地址。** 谁能在密钥传到服务端的途中更改它,谁就能签署客户端会接受的软件包。请将指纹与上游文档中的指纹进行比对。
+- **其他主机。** 密钥可以位于与 `upstream_url` 不同的主机上。上游凭据只发送给上游自己的主机。允许带查询参数,例如密钥服务器地址。
+- **格式。** ASCII 封装和二进制密钥文件都可以;代理始终提供一个 ASCII 封装的文件。不是公钥的文件,或包含私钥的文件,会以 `502` 拒绝。
+- **全有或全无。** 只要有一个地址失败,`public.key` 就会失败,以免客户端安装不完整的密钥环。请移除上游已停用的地址。
+- **密钥轮换。** 密钥在 `cache_ttl_seconds` 之后重新获取。客户端保留已下载的文件,所以当上游更换密钥或你添加发行版时,请重新下载。
+- **没有该设置时**,`public.key` 是上游自己的同名文件,而大多数上游没有该文件(`404`)。
 
 如果想让客户端只信任本服务端的密钥,把代理放进一个[组合仓库](#组合):组合仓库用服务端密钥签署合并后的索引。组合仓库不会先检查上游的签名,所以客户端此时依赖本服务端及其到上游的连接。
 
@@ -164,8 +209,8 @@ echo "deb [signed-by=/etc/apt/keyrings/GROUP.gpg] HOST/repos/GROUP bookworm main
 | 现象 | 原因和修复 |
 |---|---|
 | `apt update` 报 `NO_PUBKEY` 或 “not signed” | 密钥文件缺失,或仓库没有签名密钥。把 `public.key` 取到 `signed-by` 路径,或配置签名。 |
-| `public.key`、`InRelease` 或 `Release.gpg` 返回 `404` | 没有签名密钥适用。添加一个,或在可信网络上使用 `[trusted=yes]`。对代理请设置 [`upstream_key_url`](#上游的签名密钥)。 |
-| 代理的 `public.key` 返回 `502` | `upstream_key_url` 无法访问,或不是 OpenPGP 公钥。原因见服务端日志。 |
+| `public.key`、`InRelease` 或 `Release.gpg` 返回 `404` | 没有签名密钥适用。添加一个,或在可信网络上使用 `[trusted=yes]`。对代理请设置 [`upstream_key_urls`](#上游的签名密钥)。 |
+| 代理的 `public.key` 返回 `502` | `upstream_key_urls` 中的某个地址无法访问,或不是 OpenPGP 公钥。原因见服务端日志。 |
 | `apt update` 返回 `401` | 私有仓库。把该主机加进 `/etc/apt/auth.conf.d/`,令牌作为密码。 |
 | `400 invalid deb package` | `.deb` 控制文件无法读取,或名称、版本、架构无效。 |
 | 上传返回 `409 CONFLICT` | 相同 SHA-256 或 `name_version_arch` 已存在。先删除它,或提升版本。 |

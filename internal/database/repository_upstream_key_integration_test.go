@@ -8,6 +8,7 @@ package database
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
@@ -24,35 +25,35 @@ func TestRepositoryUpstreamKeyURLRoundTrip(t *testing.T) {
 
 	repo := &models.Repository{
 		Name: "deb-key", Format: "deb", RepoType: "proxy", ProjectID: &project,
-		UpstreamURL: "https://deb.example", UpstreamKeyURL: "https://deb.example/gpg",
+		UpstreamURL: "https://deb.example", UpstreamKeyURLs: []string{"https://deb.example/12.asc", "https://deb.example/13.asc"},
 	}
 	if err := pg.CreateRepository(ctx, repo); err != nil {
 		t.Fatalf("CreateRepository: %v", err)
 	}
 
-	for _, next := range []string{"https://keys.example/new.asc", ""} {
+	for _, next := range [][]string{{"https://keys.example/new.asc"}, nil} {
 		got, err := pg.GetRepositoryByName(ctx, repo.Name)
 		if err != nil || got == nil {
 			t.Fatalf("GetRepositoryByName: %v, %v", got, err)
 		}
 
-		if got.UpstreamKeyURL != repo.UpstreamKeyURL {
-			t.Fatalf("UpstreamKeyURL = %q, want %q", got.UpstreamKeyURL, repo.UpstreamKeyURL)
+		if !slices.Equal(got.UpstreamKeyURLs, repo.UpstreamKeyURLs) {
+			t.Fatalf("UpstreamKeyURLs = %q, want %q", got.UpstreamKeyURLs, repo.UpstreamKeyURLs)
 		}
 
-		got.UpstreamKeyURL = next
+		got.UpstreamKeyURLs = next
 		if err := pg.UpdateRepositorySettings(ctx, got, RepositorySettingsChange{}); err != nil {
 			t.Fatalf("UpdateRepositorySettings: %v", err)
 		}
 
-		repo.UpstreamKeyURL = next
+		repo.UpstreamKeyURLs = next
 	}
 
 	rpm := &models.Repository{
 		Name: "rpm-key", Format: "rpm", RepoType: "proxy", ProjectID: &project,
-		UpstreamURL: "https://rpm.example", UpstreamKeyURL: "https://rpm.example/gpg",
+		UpstreamURL: "https://rpm.example", UpstreamKeyURLs: []string{"https://rpm.example/gpg"},
 	}
-	if err := pg.CreateRepository(ctx, rpm); err == nil || !strings.Contains(err.Error(), "repositories_upstream_key_url_check") {
+	if err := pg.CreateRepository(ctx, rpm); err == nil || !strings.Contains(err.Error(), "repositories_upstream_key_urls_check") {
 		t.Errorf("an rpm proxy with a key URL: error %v, want the check constraint", err)
 	}
 }

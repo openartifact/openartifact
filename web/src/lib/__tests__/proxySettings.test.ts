@@ -107,20 +107,23 @@ describe('buildProxyPatch', () => {
   })
 })
 
-describe('the signing key URL', () => {
-  const stored = repo({ format: 'deb', upstream_key_url: 'https://example.org/gpg' })
+describe('the signing key URLs', () => {
+  const stored = repo({ format: 'deb', upstream_key_urls: ['https://example.org/gpg'] })
 
-  it('is sent only when it changed, trimmed, and as an empty string when cleared', () => {
+  it('are sent as a list, only when they changed, and empty when cleared', () => {
     expect(buildProxyPatch(proxyFormFrom(stored), stored, false)).toEqual({})
-    expect(buildProxyPatch({ ...proxyFormFrom(stored), upstreamKeyUrl: ' https://example.org/new ' }, stored, false)).toEqual({ upstream_key_url: 'https://example.org/new' })
-    expect(buildProxyPatch({ ...proxyFormFrom(stored), upstreamKeyUrl: '' }, stored, false)).toEqual({ upstream_key_url: '' })
+    expect(buildProxyPatch({ ...proxyFormFrom(stored), upstreamKeyUrls: ' https://example.org/12\n\nhttps://example.org/13\nhttps://example.org/12 ' }, stored, false)).toEqual({ upstream_key_urls: ['https://example.org/12', 'https://example.org/13'] })
+    expect(buildProxyPatch({ ...proxyFormFrom(stored), upstreamKeyUrls: '' }, stored, false)).toEqual({ upstream_key_urls: [] })
   })
 
   it('may be empty or carry a query, but no credentials, fragment or other scheme', () => {
-    const error = (upstreamKeyUrl: string) => validateProxyForm({ ...proxyFormFrom(stored), upstreamKeyUrl }).upstream_key_url
+    const error = (upstreamKeyUrls: string) => validateProxyForm({ ...proxyFormFrom(stored), upstreamKeyUrls }).upstream_key_urls
     expect(error('')).toBeUndefined()
     expect(error('https://keys.example.org/lookup?op=get&search=0xAB')).toBeUndefined()
-    for (const bad of ['gpg', 'ftp://example.org/gpg', 'https://u:p@example.org/gpg', 'https://example.org/gpg#x']) expect(error(bad)).toBeTruthy()
+    for (const bad of ['gpg', 'ftp://example.org/gpg', 'https://u:p@example.org/gpg', 'https://example.org/gpg#x']) {
+      expect(error(bad)).toBeTruthy()
+      expect(error(`https://example.org/gpg\n${bad}`)).toBeTruthy()
+    }
   })
 })
 

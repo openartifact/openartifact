@@ -64,7 +64,7 @@ var repoProxyOnly = []string{
 	"cache_ttl_seconds", "negative_cache_ttl_seconds", "max_stale_seconds", "min_age_hours",
 	"curation_mode", repoFieldCuration, "retain_cached_files", "skip_metadata_only_findings",
 	"cache_max_age_days", "cache_max_idle_days",
-	"npm_audit_upstream", "upstream_key_url",
+	"npm_audit_upstream", "upstream_key_urls",
 }
 
 // repositoryKind implements the Repository manifest kind.
@@ -149,7 +149,7 @@ func (repositoryKind) Schema() *Field {
 		"cache_max_idle_days":         {Type: TInt, Nullable: true, Min: 1, HasMin: true},
 		"skip_metadata_only_findings": repoBoolField(),
 		"npm_audit_upstream":          repoBoolField(),
-		"upstream_key_url":            repoStrField(),
+		"upstream_key_urls":           {Type: TSet, Elem: repoStrField()},
 		repoFieldQuota: {Type: TObject, Fields: map[string]*Field{
 			"max_size_bytes":         repoIntField(0),
 			"max_artifact_count":     repoIntField(0),
@@ -257,8 +257,8 @@ func repoValidateHostedFlags(o *Object, repoType, format string) []error {
 		add("npm_audit_upstream is only valid for npm proxy repositories")
 	}
 
-	if Str(o.Spec, "upstream_key_url") != "" && (repoType != repoTypeProxy || format != "deb") {
-		add("upstream_key_url is only valid for deb proxy repositories")
+	if len(StrList(o.Spec, "upstream_key_urls")) > 0 && (repoType != repoTypeProxy || format != "deb") {
+		add("upstream_key_urls is only valid for deb proxy repositories")
 	}
 
 	return errs
@@ -559,7 +559,7 @@ type repoAPI struct {
 	CacheMaxIdleDays         *int     `json:"cache_max_idle_days"`
 	SkipMetadataOnlyFindings bool     `json:"skip_metadata_only_findings"`
 	NPMAuditUpstream         bool     `json:"npm_audit_upstream"`
-	UpstreamKeyURL           string   `json:"upstream_key_url"`
+	UpstreamKeyURLs          []string `json:"upstream_key_urls"`
 	UpstreamURL              string   `json:"upstream_url"`
 	UpstreamURLs             []string `json:"upstream_urls"`
 	UpstreamUsername         string   `json:"upstream_username"`
@@ -619,12 +619,7 @@ func (r *repoAPI) spec() map[string]any {
 	case repoTypeProxy:
 		// Only the one in use is live, so that naming the other is a change.
 		if len(r.UpstreamURLs) > 0 {
-			urls := make([]any, len(r.UpstreamURLs))
-			for i, u := range r.UpstreamURLs {
-				urls[i] = u
-			}
-
-			s["upstream_urls"] = urls
+			s["upstream_urls"] = repoAnyList(r.UpstreamURLs)
 		} else {
 			s["upstream_url"] = r.UpstreamURL
 		}
@@ -662,7 +657,7 @@ func (r *repoAPI) spec() map[string]any {
 		}
 
 		if r.Format == "deb" {
-			s["upstream_key_url"] = r.UpstreamKeyURL
+			s["upstream_key_urls"] = repoAnyList(r.UpstreamKeyURLs)
 		}
 	case repoTypeGroup:
 		s["merge_proxy_versions"] = r.MergeProxyVersions
@@ -1273,4 +1268,14 @@ func (repositoryKind) Delete(ctx context.Context, env *Env, live *Live) error {
 	path := "/api/v1/repository/" + PathEscape(live.Key) + "?confirm=" + url.QueryEscape(live.Key)
 
 	return remove(ctx, env.Client, path, "repository", live.Key)
+}
+
+// repoAnyList is list as a decoded manifest holds it.
+func repoAnyList(list []string) []any {
+	out := make([]any, len(list))
+	for i, v := range list {
+		out[i] = v
+	}
+
+	return out
 }

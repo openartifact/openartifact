@@ -9,6 +9,7 @@ import (
 	"context"
 	"maps"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
@@ -74,7 +75,7 @@ func detached(t *testing.T, e *openpgp.Entity, text string) []byte {
 	return out.Bytes()
 }
 
-func TestCheckUpstreamKey(t *testing.T) {
+func TestCheckUpstreamKeys(t *testing.T) {
 	good, goodKey, _ := testKey(t, "good")
 	other, otherKey, _ := testKey(t, "other")
 	old, oldInRelease := expiredKey(t)
@@ -150,7 +151,7 @@ func TestCheckUpstreamKey(t *testing.T) {
 
 			f := newFixture(t, serveFile(files))
 			f.repo.Format, f.repo.UpstreamURL = "deb", f.upstream.URL
-			f.repo.UpstreamKeyURL = f.upstream.URL + "/key"
+			f.repo.UpstreamKeyURLs = []string{f.upstream.URL + "/key"}
 
 			for p := range tc.suites {
 				if rw := debGet(f, p[1:]); rw.Code != http.StatusOK {
@@ -158,7 +159,7 @@ func TestCheckUpstreamKey(t *testing.T) {
 				}
 			}
 
-			got, err := f.svc.CheckUpstreamKey(context.Background(), f.repo)
+			got, err := f.svc.CheckUpstreamKeys(context.Background(), f.repo)
 			if err != nil || got.Status != tc.want || len(got.Suites) != tc.checks {
 				t.Errorf("check = %+v, %v; want %s with %d suites", got, err, tc.want, tc.checks)
 			}
@@ -170,13 +171,13 @@ func TestCheckUpstreamKeyUnsetAndUnreachable(t *testing.T) {
 	f := newFixture(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
 	f.repo.Format = "deb"
 
-	if got, err := f.svc.CheckUpstreamKey(context.Background(), f.repo); err != nil || got.Status != KeyUnset || f.hits.Load() != 0 {
+	if got, err := f.svc.CheckUpstreamKeys(context.Background(), f.repo); err != nil || got.Status != KeyUnset || f.hits.Load() != 0 {
 		t.Errorf("unset: %+v, %v, %d requests", got, err, f.hits.Load())
 	}
 
-	f.repo.UpstreamKeyURL = f.upstream.URL + "/key"
+	f.repo.UpstreamKeyURLs = []string{f.upstream.URL + "/key"}
 
-	if got, err := f.svc.CheckUpstreamKey(context.Background(), f.repo); err != nil || got.Status != KeyUnreachable {
+	if got, err := f.svc.CheckUpstreamKeys(context.Background(), f.repo); err != nil || got.Status != KeyUnreachable {
 		t.Errorf("down: %+v, %v", got, err)
 	}
 }
@@ -185,16 +186,84 @@ func TestCheckUpstreamKeyUnsetAndUnreachable(t *testing.T) {
 func TestCheckUpstreamKeyDescribesTheKeys(t *testing.T) {
 	old, _ := expiredKey(t)
 	f := newFixture(t, serveFile(map[string][]byte{"/key": serialized(t, old)}))
-	f.repo.Format, f.repo.UpstreamKeyURL = "deb", f.upstream.URL+"/key"
+	f.repo.Format, f.repo.UpstreamKeyURLs = "deb", []string{f.upstream.URL + "/key"}
 
-	got, err := f.svc.CheckUpstreamKey(context.Background(), f.repo)
-	if err != nil || len(got.Keys) != 1 {
+	got, err := f.svc.CheckUpstreamKeys(context.Background(), f.repo)
+	if err != nil || len(got.Files) != 1 || len(got.Files[0].Keys) != 1 {
 		t.Fatalf("check = %+v, %v", got, err)
 	}
 
-	k := got.Keys[0]
+	k := got.Files[0].Keys[0]
 	if len(k.Fingerprint) != 40 || k.UserID != "old <old@example.org>" || k.Status != KeyExpired || !k.ExpiresAt.Before(time.Now()) ||
 		k.ExpiresAt.IsZero() {
 		t.Errorf("key = %+v", k)
+	}
+}
+
+// Each release has its own keys: the check names the keys that signed a suite
+// and the ones the repository lacks, and one bad key file of several counts.
+func TestCheckUpstreamKeysOfSeveralReleases(t *testing.T) {
+	a, aKey, _ := testKey(t, "bookworm")
+	b, bKey, _ := testKey(t, "trixie")
+	old, _ := expiredKey(t)
+
+	revoked, _, _ := testKey(t, "revoked")
+	if err := revoked.RevokeKey(packet.KeyCompromised, "", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	f := newFixture(t, serveFile(map[string][]byte{
+		"/a": aKey, "/b": bKey, "/old": serialized(t, old), "/revoked": serialized(t, revoked), "/page": []byte("<html>"),
+		"/dists/bookworm/InRelease": clearSigned(t, a, suiteText), "/dists/trixie/InRelease": clearSigned(t, b, suiteText),
+	}))
+	f.repo.Format, f.repo.UpstreamURL = "deb", f.upstream.URL
+
+	for _, suite := range []string{"bookworm", "trixie"} {
+		debGet(f, "dists/"+suite+"/InRelease")
+	}
+
+	check := func(files ...string) UpstreamKeyCheck {
+		t.Helper()
+
+		f.repo.UpstreamKeyURLs = nil
+		for _, name := range files {
+			f.repo.UpstreamKeyURLs = append(f.repo.UpstreamKeyURLs, f.upstream.URL+"/"+name)
+		}
+
+		got, err := f.svc.CheckUpstreamKeys(context.Background(), f.repo)
+		if err != nil || len(got.Files) != len(files) {
+			t.Fatalf("check = %+v, %v", got, err)
+		}
+
+		return got
+	}
+
+	for _, tc := range []struct {
+		files []string
+		want  KeyStatus
+	}{
+		{[]string{"a", "b"}, KeyValid},
+		{[]string{"a"}, KeyMismatch},
+		{[]string{"old", "a", "b"}, KeyValid},
+		{[]string{"a", "b", "page"}, KeyNotAKey},
+		{[]string{"a", "b", "none"}, KeyNotFound},
+		{[]string{"page", "a", "b", "revoked"}, KeyRevoked},
+	} {
+		if got := check(tc.files...); got.Status != tc.want {
+			t.Errorf("%v: %s, want %s", tc.files, got.Status, tc.want)
+		}
+	}
+
+	got := check("a").Suites
+	if len(got) != 2 || got[0].Status != KeyValid || got[1].Status != KeyMismatch {
+		t.Fatalf("suites = %+v", got)
+	}
+
+	if want := []string{fingerprint(a.PrimaryKey.Fingerprint)}; !slices.Equal(got[0].SignedBy, want) || got[0].Missing != nil {
+		t.Errorf("bookworm = %+v, want signed by %v", got[0], want)
+	}
+
+	if want := []string{fingerprint(b.PrimaryKey.Fingerprint)}; !slices.Equal(got[1].Missing, want) || got[1].SignedBy != nil {
+		t.Errorf("trixie = %+v, want %v missing", got[1], want)
 	}
 }

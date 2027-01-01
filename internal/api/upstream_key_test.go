@@ -25,7 +25,7 @@ type fakeKeyChecker struct {
 	err   error
 }
 
-func (f fakeKeyChecker) CheckUpstreamKey(context.Context, *models.Repository) (proxy.UpstreamKeyCheck, error) {
+func (f fakeKeyChecker) CheckUpstreamKeys(context.Context, *models.Repository) (proxy.UpstreamKeyCheck, error) {
 	return f.check, f.err
 }
 
@@ -33,8 +33,11 @@ func TestUpstreamKeyCheck(t *testing.T) {
 	expires := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
 	expired := proxy.UpstreamKeyCheck{
 		Status: proxy.KeyExpired,
-		Keys:   []proxy.UpstreamKey{{Fingerprint: "ABCD", UserID: "Vendor", Status: proxy.KeyExpired, ExpiresAt: expires}},
-		Suites: []proxy.SuiteCheck{{Suite: "stable", Status: proxy.KeyExpired}},
+		Files: []proxy.KeyFileCheck{{
+			URL: "https://example.org/gpg", Status: proxy.KeyExpired,
+			Keys: []proxy.UpstreamKey{{Fingerprint: "ABCD", UserID: "Vendor", Status: proxy.KeyExpired, ExpiresAt: expires}},
+		}},
+		Suites: []proxy.SuiteCheck{{Suite: "stable", Status: proxy.KeyExpired, Missing: []string{"EF01"}}},
 	}
 
 	for _, tc := range []struct {
@@ -73,8 +76,8 @@ func TestUpstreamKeyCheck(t *testing.T) {
 			}
 
 			got := decodeResp[responses.UpstreamKeyResponse](t, rw)
-			if got.Status != "expired" || len(got.Keys) != 1 || got.Keys[0].ExpiresAt != "2026-03-04T05:06:07Z" ||
-				len(got.Suites) != 1 || got.Suites[0].Suite != "stable" {
+			if got.Status != "expired" || len(got.Files) != 1 || got.Files[0].Keys[0].ExpiresAt != "2026-03-04T05:06:07Z" ||
+				len(got.Suites) != 1 || got.Suites[0].MissingKeys[0] != "EF01" {
 				t.Errorf("response = %+v", got)
 			}
 		})

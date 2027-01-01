@@ -608,9 +608,9 @@ export type Repository = {
      */
     upstream_urls?: Array<string>;
     /**
-     * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing key, armored or binary; a query is allowed, credentials are not. The proxy fetches the key, caches it for cache_ttl_seconds and serves it armored as public.key, so apt can verify the upstream's signatures. Empty (the default) leaves public.key to the upstream's own file of that name.
+     * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing keys, each file armored or binary; the proxy serves them together as `public.key`. An archive such as Debian signs every release with keys of its own: list those of each release clients use. A query is allowed, credentials and fragments are not.
      */
-    upstream_key_url?: string;
+    upstream_key_urls?: Array<string>;
     upstream_username?: string;
     /**
      * Proxy repos: true when an upstream password is stored. The password is write-only (`upstream_password` on create and update) and is never returned.
@@ -1139,17 +1139,29 @@ export type HeldBackVersion = {
 
 export type UpstreamKeyResponse = {
     /**
-     * valid: the key verifies every cached suite. unchecked: the key is usable but no signed suite is cached yet. unset: upstream_key_url is empty. Any other value is a problem clients will run into: expired, revoked, mismatch (the key did not sign what the upstream serves), unsupported (a public key this server cannot use), not_a_key, not_found (404) or unreachable.
+     * valid: a listed key verifies every cached suite. unchecked: the keys are usable but no signed suite is cached yet. unset: upstream_key_urls is empty. revoked: a listed key was revoked. mismatch: a cached suite is signed by none of the keys, see `missing_keys`. Otherwise the first problem of a key file: unsupported (a public key this server cannot use), not_a_key, not_found (404) or unreachable; clients then cannot download public.key, except for unsupported.
      */
     status: 'unset' | 'valid' | 'unchecked' | 'expired' | 'revoked' | 'mismatch' | 'unsupported' | 'not_a_key' | 'not_found' | 'unreachable';
     /**
-     * The public keys of the file; empty when none could be read.
+     * One entry per upstream_key_urls entry.
      */
-    keys: Array<UpstreamKeyInfo>;
+    files: Array<UpstreamKeyFile>;
     /**
      * The cached suites checked with the keys, at most 10.
      */
     suites: Array<UpstreamKeySuite>;
+};
+
+export type UpstreamKeyFile = {
+    url: string;
+    /**
+     * valid as long as one key of the file can sign.
+     */
+    status: 'valid' | 'expired' | 'revoked' | 'unsupported' | 'not_a_key' | 'not_found' | 'unreachable';
+    /**
+     * Empty when none could be read.
+     */
+    keys: Array<UpstreamKeyInfo>;
 };
 
 export type UpstreamKeyInfo = {
@@ -1168,6 +1180,14 @@ export type UpstreamKeyInfo = {
 export type UpstreamKeySuite = {
     suite: string;
     status: 'valid' | 'mismatch' | 'expired' | 'revoked';
+    /**
+     * Fingerprints of the configured keys that signed the suite.
+     */
+    signed_by?: Array<string>;
+    /**
+     * Fingerprints (or key IDs) of signing keys of the suite that are not configured; a signing subkey is named by its own fingerprint. apt needs one good signature, so this is a problem only when status is not valid.
+     */
+    missing_keys?: Array<string>;
 };
 
 export type HeldBackResponse = {
@@ -5317,9 +5337,9 @@ export type PostApiV1RepositoriesData = {
          */
         upstream_urls?: Array<string>;
         /**
-         * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing key, armored or binary; a query is allowed, credentials are not. The proxy fetches the key, caches it for cache_ttl_seconds and serves it armored as public.key, so apt can verify the upstream's signatures. Empty (the default) leaves public.key to the upstream's own file of that name.
+         * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing keys, each file armored or binary; the proxy serves them together as `public.key`. An archive such as Debian signs every release with keys of its own: list those of each release clients use. A query is allowed, credentials and fragments are not.
          */
-        upstream_key_url?: string;
+        upstream_key_urls?: Array<string>;
         /**
          * See upstream_url: credentials need an https upstream.
          */
@@ -12677,9 +12697,9 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
          */
         upstream_urls?: Array<string>;
         /**
-         * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing key, armored or binary; a query is allowed, credentials are not. The proxy fetches the key, caches it for cache_ttl_seconds and serves it armored as public.key, so apt can verify the upstream's signatures. Empty (the default) leaves public.key to the upstream's own file of that name.
+         * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing keys, each file armored or binary; the proxy serves them together as `public.key`. An archive such as Debian signs every release with keys of its own: list those of each release clients use. A query is allowed, credentials and fragments are not.
          */
-        upstream_key_url?: string;
+        upstream_key_urls?: Array<string>;
         /**
          * See upstream_url: credentials need an https upstream.
          */
@@ -14088,9 +14108,9 @@ export type PatchApiV1RepositoryByNameData = {
          */
         upstream_urls?: Array<string>;
         /**
-         * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing key, armored or binary; a query is allowed, credentials are not. The proxy fetches the key, caches it for cache_ttl_seconds and serves it armored as public.key, so apt can verify the upstream's signatures. Empty (the default) leaves public.key to the upstream's own file of that name.
+         * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing keys, each file armored or binary; the proxy serves them together as `public.key`. An archive such as Debian signs every release with keys of its own: list those of each release clients use. A query is allowed, credentials and fragments are not.
          */
-        upstream_key_url?: string;
+        upstream_key_urls?: Array<string>;
         /**
          * See upstream_url: credentials need an https upstream.
          */

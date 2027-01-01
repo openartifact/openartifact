@@ -1448,8 +1448,8 @@ type Repository struct {
 	CacheMaxIdleDays *int32 `db:"cache_max_idle_days" json:"cache_max_idle_days"`
 	// npm proxy repositories only: npm audit is forwarded to the upstream registry while the OSV mirror has no npm data. Names of packages hosted on this server are not sent.
 	NpmAuditUpstream bool `db:"npm_audit_upstream" json:"npm_audit_upstream"`
-	// Debian proxy repositories only: where the upstream publishes its OpenPGP signing key, served as public.key.
-	UpstreamKeyUrl string `db:"upstream_key_url" json:"upstream_key_url"`
+	// Debian proxy repositories only: where the upstream publishes its OpenPGP signing keys, served together as public.key.
+	UpstreamKeyUrls []string `db:"upstream_key_urls" json:"upstream_key_urls"`
 }
 
 type RepositoryAttestationAttach struct {

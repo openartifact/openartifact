@@ -363,7 +363,7 @@ func debProxySnippets(c target) []Snippet {
 	return []Snippet{{
 		Client: "apt",
 		Configure: fmt.Sprintf(
-			"# the upstream's signatures are kept: public.key is the upstream's key, once the repository has its signing key URL set\n"+
+			"# the upstream's signatures are kept: public.key holds the upstream's keys, once the repository has its signing key URLs set\n"+
 				"# a Debian or Ubuntu mirror needs no key download: use signed-by=/usr/share/keyrings/debian-archive-keyring.gpg\n"+
 				"# (or ubuntu-archive-keyring.gpg) below\n"+
 				"curl -fsSL %[1]s/public.key | sudo gpg --dearmor -o /etc/apt/keyrings/%[2]s.gpg\n"+

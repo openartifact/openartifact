@@ -13,19 +13,23 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/ProtonMail/go-crypto/openpgp/armor"
 	"github.com/ProtonMail/go-crypto/openpgp/packet"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/format/base"
 )
 
 // A deb proxy mirrors its upstream path by path, so InRelease and Release.gpg
 // keep the upstream's signature and a client checks them with the upstream's
-// key. That key rarely lives below upstream_url: a repository that names it
-// (upstream_key_url) serves it as public.key, where a hosted repository and a
-// group have theirs. Without the setting public.key is the upstream's own file
+// keys. An archive signs each release with keys of its own, and a release with
+// several, and they rarely live below upstream_url: a repository that names them
+// (upstream_key_urls) serves them together as public.key, where a hosted
+// repository and a group have theirs. Without the setting public.key is the upstream's own file
 // of that name.
 
 const (
@@ -55,22 +59,90 @@ var (
 
 // serveDeb answers a request of a deb proxy repository.
 func (s *Service) serveDeb(w http.ResponseWriter, r *http.Request, repo *models.Repository, rel string) {
-	if repo.UpstreamKeyURL == "" || strings.TrimPrefix(rel, "/") != debPublicKey {
+	if len(repo.UpstreamKeyURLs) == 0 || strings.TrimPrefix(rel, "/") != debPublicKey {
 		s.serveMirrored(w, r, repo, rel)
 		return
 	}
 
-	s.serveVerbatim(w, r, repo, s.debKeyDoc(repo))
+	s.servePublicKeys(w, r, repo)
 }
 
-// debKeyDoc is the signing key of repo's upstream. Its cache key names the URL,
-// so a changed setting never serves the key of the previous one.
-func (s *Service) debKeyDoc(repo *models.Repository) metaDoc {
-	sum := sha256.Sum256([]byte(repo.UpstreamKeyURL))
+// keyFile is the key file of one upstream_key_urls entry.
+type keyFile struct {
+	url     string
+	armored []byte
+	stale   bool
+	err     error
+}
+
+// debKeyFiles resolves the key files of repo, in the order of the setting.
+func (s *Service) debKeyFiles(ctx context.Context, repo *models.Repository) []keyFile {
+	files := make([]keyFile, len(repo.UpstreamKeyURLs))
+
+	var wg sync.WaitGroup
+
+	for i, u := range repo.UpstreamKeyURLs {
+		wg.Go(func() {
+			armored, res, err := parseDoc(ctx, s, repo, s.debKeyDoc(repo, u), func(body []byte, _ *resolution) ([]byte, error) {
+				return bytes.Clone(body), nil
+			})
+			files[i] = keyFile{url: u, armored: armored, stale: err == nil && res.stale, err: err}
+		})
+	}
+
+	wg.Wait()
+
+	return files
+}
+
+// servePublicKeys answers public.key with the keys of every key file as one
+// armored block. One file that cannot be had fails the request: a client keeps
+// the keyring it downloads, and one with a key missing breaks much later, on
+// another release.
+func (s *Service) servePublicKeys(w http.ResponseWriter, r *http.Request, repo *models.Repository) {
+	var all []byte
+
+	for _, f := range s.debKeyFiles(r.Context(), repo) {
+		if f.err != nil {
+			s.log.Warnw("proxy upstream signing key is unavailable", "repo", repo.Name, "error", f.err)
+			s.writeResolveError(w, r, f.err)
+
+			return
+		}
+
+		if f.stale {
+			w.Header().Set("Warning", staleWarning)
+		}
+
+		all = append(all, f.armored...)
+	}
+
+	keys, err := armorPublicKeys(all)
+	if err != nil {
+		s.failWithoutValidators(w, r, err)
+		return
+	}
+
+	sum := sha256.Sum256(keys)
+
+	w.Header().Set("Content-Type", pgpKeysMediaType)
+
+	if base.Revalidate(w, r, repo.Public, `"`+hex.EncodeToString(sum[:])+`"`, 0) {
+		return
+	}
+
+	w.Header().Set("Content-Length", strconv.Itoa(len(keys)))
+	_, _ = w.Write(keys)
+}
+
+// debKeyDoc is the key file at keyURL. Its cache key names the URL, so a changed
+// setting never serves the keys of the previous one.
+func (s *Service) debKeyDoc(repo *models.Repository, keyURL string) metaDoc {
+	sum := sha256.Sum256([]byte(keyURL))
 
 	return metaDoc{
 		key: debKeyPrefix + hex.EncodeToString(sum[:]),
-		url: func(string) (string, error) { return repo.UpstreamKeyURL, nil },
+		url: func(string) (string, error) { return keyURL, nil },
 		opts: func(_ context.Context, target string) fetchOpts {
 			return fetchOpts{
 				// The key may live on another host than the packages.

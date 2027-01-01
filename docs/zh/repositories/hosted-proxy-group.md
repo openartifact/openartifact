@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 0ff24b88704d6d696dd6553344a755e5a8438bf907439e5c36ae8a7374eb0e88 -->
+<!-- English source sha256: 12c3744e94e920569447101d9348caa6ca6045810e0e82de048f2a7e71282c1d -->
 
 # 托管、代理与组合仓库
 
@@ -111,7 +111,7 @@ curl -X POST HOST/api/v1/repositories -H "Authorization: Bearer <TOKEN>" \
 | `honour_quay_expiry` | hosted docker | 默认 `false`。为 `true` 时,带 `quay.expires-after` 的镜像在那之后被删除([Quay 镜像过期](../formats/docker.md#quay-镜像过期))。对其他任何仓库,或与 `immutable_releases` 同时使用,都是 `400`。 |
 | `allow_full_unpublish` | hosted npm | 默认 `false`。为 `true` 时,[任意时间的版本都可以撤回](../formats/npm.md#撤回发布与弃用);`immutable_releases` 仍然优先。其他仓库返回 `400`。 |
 | `npm_audit_upstream` | npm proxy | 默认 `false`。为 `true` 时,在服务器没有 npm 公告数据期间,`npm audit` 转发到上游([npm audit](../formats/npm.md#转发到上游))。其他仓库上是 `400`。 |
-| `upstream_key_url` | deb proxy | 默认为空。上游发布其 OpenPGP 签名密钥的地址;代理以 `public.key` 提供它([签名密钥](../formats/debian.md#上游的签名密钥))。其他仓库返回 `400`。 |
+| `upstream_key_urls` | deb proxy | 默认为空。上游发布其 OpenPGP 签名密钥的地址列表(最多 32 个);代理把它们合并为 `public.key` 提供([签名密钥](../formats/debian.md#上游的签名密钥))。其他仓库返回 `400`。 |
 | `federated` | hosted | 默认 `false`。为 `true` 时,仓库与对等实例复制([联邦](../operations/federation.md))。需要服务端开启 `federation.enabled`、支持联邦的格式以及全局管理员权限;否则 `400`。也可以之后从仓库设置标签页的联邦小节或 `PUT /api/v1/repositories/{name}/federation` 打开。 |
 
 - 对 `cache_ttl_seconds` 和 `negative_cache_ttl_seconds`,`0` 或省略该字段会选择默认值(并不会关闭缓存);负值返回 `400`;超过最大值的会被夹到最大值。对 `max_stale_seconds`,只有省略字段才选择默认值:显式 `0` 表示"从不提供陈旧副本";负数返回 `400`。

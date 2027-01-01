@@ -58,8 +58,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <input id="rl-upstream-pass" v-model="form.upstreamPassword" type="password" autocomplete="new-password" :class="INPUT_CLASS" />
         </FormField>
       </div>
-      <FormField v-if="form.format === 'deb'" :label="t('repos.new.upstreamKeyUrl')" id="rl-upstream-key-url" :hint="t('repos.new.upstreamKeyUrlHint')">
-        <input id="rl-upstream-key-url" v-model="form.upstreamKeyUrl" type="url" :class="INPUT_CLASS" />
+      <FormField v-if="form.format === 'deb'" :label="t('repos.new.upstreamKeyUrls')" id="rl-upstream-key-urls" :hint="t('repos.new.upstreamKeyUrlsHint')">
+        <textarea id="rl-upstream-key-urls" v-model="form.upstreamKeyUrls" rows="3" spellcheck="false" :class="MONO_INPUT_CLASS" />
       </FormField>
       <UpstreamProxyFields
         v-if="isAdmin"
@@ -180,7 +180,7 @@ import ProjectSelect from '../ProjectSelect.vue'
 import FormRow from './FormRow.vue'
 import RepoMembersEditor from './RepoMembersEditor.vue'
 import type { Project } from '../../api/projects'
-import { INPUT_CLASS } from '../../lib/formClasses'
+import { INPUT_CLASS, MONO_INPUT_CLASS } from '../../lib/formClasses'
 import { SIZE_UNITS } from '../../lib/quota'
 import { policyAllowsPublic, policyAllowsType, type RepoPolicy } from '../../lib/projectPolicy'
 import {

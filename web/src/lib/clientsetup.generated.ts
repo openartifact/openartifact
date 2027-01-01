@@ -181,7 +181,7 @@ export const CLIENT_SETUP: Readonly<Record<string, ClientSetupVariants>> = {
     proxy: [
       {
         client: 'apt',
-        configure: '# the upstream\'s signatures are kept: public.key is the upstream\'s key, once the repository has its signing key URL set\n# a Debian or Ubuntu mirror needs no key download: use signed-by=/usr/share/keyrings/debian-archive-keyring.gpg\n# (or ubuntu-archive-keyring.gpg) below\ncurl -fsSL {{base}}/public.key | sudo gpg --dearmor -o /etc/apt/keyrings/{{repo}}.gpg\n# replace stable and main with the suite and components of the upstream\necho "deb [signed-by=/etc/apt/keyrings/{{repo}}.gpg] {{base}} stable main" | sudo tee /etc/apt/sources.list.d/{{repo}}.list\nsudo apt update',
+        configure: '# the upstream\'s signatures are kept: public.key holds the upstream\'s keys, once the repository has its signing key URLs set\n# a Debian or Ubuntu mirror needs no key download: use signed-by=/usr/share/keyrings/debian-archive-keyring.gpg\n# (or ubuntu-archive-keyring.gpg) below\ncurl -fsSL {{base}}/public.key | sudo gpg --dearmor -o /etc/apt/keyrings/{{repo}}.gpg\n# replace stable and main with the suite and components of the upstream\necho "deb [signed-by=/etc/apt/keyrings/{{repo}}.gpg] {{base}} stable main" | sudo tee /etc/apt/sources.list.d/{{repo}}.list\nsudo apt update',
       },
     ],
   },

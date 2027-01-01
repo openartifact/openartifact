@@ -19,10 +19,10 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <span v-if="repo.upstream_username" class="font-sans text-muted">· {{ tp('repoDetail.proxy.authenticatedAs', { user: repo.upstream_username }) }}</span>
       </dd>
       <template v-if="repo.format === 'deb'">
-        <dt class="text-muted">{{ t('repos.new.upstreamKeyUrl') }}</dt>
-        <dd class="min-w-0 break-all font-mono text-foreground" data-testid="upstream-key-url">
-          {{ repo.upstream_key_url || '—' }}
-          <UpstreamKeyCheck v-if="repo.upstream_key_url" :repo="repo.name" :url="repo.upstream_key_url" />
+        <dt class="text-muted">{{ t('repos.new.upstreamKeyUrls') }}</dt>
+        <dd class="min-w-0 break-all font-mono text-foreground" data-testid="upstream-key-urls">
+          <UpstreamKeyCheck v-if="repo.upstream_key_urls?.length" :repo="repo.name" :urls="repo.upstream_key_urls" />
+          <template v-else>—</template>
         </dd>
       </template>
       <dt class="text-muted">{{ t('repos.proxy.mode') }}</dt>

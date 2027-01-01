@@ -92,16 +92,18 @@ Create a proxy with `repo_type: "proxy"` and an `upstream_url`. It mirrors `dist
 
 - **Immutable files.** `.deb` and `.udeb` files below a `pool/` directory are cached as immutable. In a flat layout they are treated like indexes.
 - **Other files.** Indexes and `Release` are served from cache until `cache_ttl_seconds` (default 1 hour), then revalidated.
-- **Signatures.** The upstream's signed `InRelease` and `Release.gpg` pass through unchanged, so apt verifies them with the upstream's key. See [the upstream's signing key](#the-upstreams-signing-key).
+- **Signatures.** The upstream's signed `InRelease` and `Release.gpg` pass through unchanged, so apt verifies them with the upstream's keys. See [the upstream's signing keys](#the-upstreams-signing-keys).
 - **Failures.** Negative caching and serve-stale are described in [hosted, proxy, group](../repositories/hosted-proxy-group.md).
 
-### The upstream's signing key
+### The upstream's signing keys
 
-Clients need the upstream's public key, not a key of this server. Set `upstream_key_url` on the proxy to the address where the upstream publishes it, and the proxy serves that key as `public.key`. Clients then need neither access to the upstream nor `[trusted=yes]`.
+Clients need the upstream's public keys, not a key of this server. List the addresses where the upstream publishes them in `upstream_key_urls`, and the proxy serves all of them together as `public.key`. Clients then need neither access to the upstream nor `[trusted=yes]`.
+
+Many vendors use one key for everything:
 
 ```sh
 curl -u <USERNAME>:<TOKEN> -X PATCH -H 'Content-Type: application/json' \
-  -d '{"upstream_key_url": "https://download.docker.com/linux/debian/gpg"}' \
+  -d '{"upstream_key_urls": ["https://download.docker.com/linux/debian/gpg"]}' \
   HOST/api/v1/repository/REPO
 ```
 
@@ -113,12 +115,55 @@ echo "deb [signed-by=/etc/apt/keyrings/REPO.gpg] HOST/repos/REPO bookworm stable
 sudo apt update
 ```
 
-- **Use an `https` address.** Whoever can change the key on its way to the server can also sign packages your clients accept. Compare the fingerprint with the one the upstream documents: `gpg --show-keys /etc/apt/keyrings/REPO.gpg`.
-- **Check the key.** The upstream panel of the repository shows an error when the key was revoked, and a warning when it has expired, is not a public key, cannot be fetched, or did not sign the suites in the cache. `GET /api/v1/repositories/REPO/upstream-key` returns the same as `status`. The signature check needs a cached suite, so the status is `unchecked` until the first `apt update`. Neither stops the proxy; apt itself refuses a revoked, expired or wrong key.
-- **Other hosts.** The key may be on another host than `upstream_url`. The upstream credentials are sent only to the upstream's own host. A query is allowed, as in a keyserver address.
+#### Debian: keys per release
+
+Debian signs each release with its own keys, and the security archive with others. List the keys of every release your clients use. They are on the [Debian archive signing keys](https://ftp-master.debian.org/keys.html) page:
+
+| Release | Archive (`deb.debian.org/debian`) | Security (`deb.debian.org/debian-security`) |
+|---|---|---|
+| 11 bullseye | `archive-key-11.asc`, `release-11.asc` | `archive-key-11-security.asc` |
+| 12 bookworm | `archive-key-12.asc`, `release-12.asc` | `archive-key-12-security.asc` |
+| 13 trixie | `archive-key-13.asc`, `release-13.asc` | `archive-key-13-security.asc` |
+
+For a proxy of `https://deb.debian.org/debian` with clients on Debian 12 and 13:
+
+```sh
+curl -u <USERNAME>:<TOKEN> -X PATCH -H 'Content-Type: application/json' \
+  -d '{"upstream_key_urls": ["https://ftp-master.debian.org/keys/archive-key-12.asc",
+        "https://ftp-master.debian.org/keys/archive-key-13.asc",
+        "https://ftp-master.debian.org/keys/release-12.asc",
+        "https://ftp-master.debian.org/keys/release-13.asc"]}' \
+  HOST/api/v1/repository/REPO
+```
+
+- A release usually carries several signatures, and apt needs one that it can verify. Testing and unstable are signed with the archive keys only.
+- The security archive is another upstream, so it needs a proxy repository of its own, with the security keys.
+- Debian and Ubuntu systems already have the keys of their own distribution. There you can leave the setting empty and use `signed-by=/usr/share/keyrings/debian-archive-keyring.gpg` or `ubuntu-archive-keyring.gpg`.
+
+#### Check the keys
+
+The upstream panel of the repository shows the fingerprints, and for each cached release the keys that signed it. `GET /api/v1/repositories/REPO/upstream-key` returns the same.
+
+| `status` | Shown as | Meaning |
+|---|---|---|
+| `valid` | normal | Every cached release is signed by a listed key. |
+| `unchecked` | normal | No release is cached yet. Run `apt update` on a client first. |
+| `revoked` | error | The owner revoked a listed key. Remove it. |
+| `mismatch` | warning | A cached release is signed by none of the listed keys. `missing_keys` names the keys it needs. |
+| `expired` | warning | The listed keys have expired. |
+| `unsupported`, `not_a_key`, `not_found`, `unreachable` | warning | One of the addresses does not give a usable public key. |
+
+A `missing_keys` entry can be the fingerprint of a signing subkey. `gpg --show-keys --with-subkey-fingerprint FILE` lists the subkeys of a key file.
+
+The check does not stop the proxy. apt itself refuses a release without a valid signature.
+
+#### Details
+
+- **Use `https` addresses.** Whoever can change a key on its way to the server can also sign packages your clients accept. Compare the fingerprints with the ones the upstream documents.
+- **Other hosts.** The keys may be on another host than `upstream_url`. The upstream credentials are sent only to the upstream's own host. A query is allowed, as in a keyserver address.
 - **Format.** Armored and binary key files both work; the proxy always serves one armored file. A file that is not a public key, or that holds a private key, is refused with `502`.
-- **Key rotation.** The key is fetched again after `cache_ttl_seconds`. Clients keep the file they downloaded, so download it again when the upstream changes its key.
-- **Debian and Ubuntu mirrors.** Leave the setting empty and use the key that ships with the system: `signed-by=/usr/share/keyrings/debian-archive-keyring.gpg` or `ubuntu-archive-keyring.gpg`.
+- **All or nothing.** When one of the addresses fails, `public.key` fails too, so that no client installs an incomplete keyring. Remove an address the upstream has retired.
+- **Key rotation.** The keys are fetched again after `cache_ttl_seconds`. Clients keep the file they downloaded, so download it again when the upstream changes its keys or you add a release.
 - **Without the setting**, `public.key` is the upstream's own file of that name, which most upstreams do not have (`404`).
 
 To have clients trust only this server's key, put the proxy in a [group](#group): the group signs its merged index with the server key. The group does not check the upstream's signature first, so clients then rely on this server and its connection to the upstream.
@@ -160,8 +205,8 @@ Merging rules, regeneration and access control: [Deb, RPM and pacman groups](../
 | Symptom | Cause and fix |
 |---|---|
 | `NO_PUBKEY` or "not signed" on `apt update` | The key file is missing or the repository has no signing key. Fetch `public.key` into the `signed-by` path, or configure signing. |
-| `404` on `public.key`, `InRelease` or `Release.gpg` | No signing key applies. Add one or use `[trusted=yes]` on a trusted network. On a proxy, set [`upstream_key_url`](#the-upstreams-signing-key). |
-| `502` on `public.key` of a proxy | `upstream_key_url` cannot be reached or is not an OpenPGP public key. The server log has the reason. |
+| `404` on `public.key`, `InRelease` or `Release.gpg` | No signing key applies. Add one or use `[trusted=yes]` on a trusted network. On a proxy, set [`upstream_key_urls`](#the-upstreams-signing-keys). |
+| `502` on `public.key` of a proxy | An entry of `upstream_key_urls` cannot be reached or is not an OpenPGP public key. The server log has the reason. |
 | `401` on `apt update` | Private repository. Add the host to `/etc/apt/auth.conf.d/` with the token as password. |
 | `400 invalid deb package` | The `.deb` control file is unreadable or has an invalid name, version or architecture. |
 | `409 CONFLICT` on upload | The same SHA-256 or `name_version_arch` exists. Delete it first, or bump the version. |

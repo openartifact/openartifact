@@ -29,6 +29,7 @@ func (p *RepositoryStore) GetRepositoryByName(ctx context.Context, name string) 
 func cloneRepository(r *models.Repository) *models.Repository {
 	cp := cloneShallow(r)
 	cp.UpstreamURLs = slices.Clone(r.UpstreamURLs)
+	cp.UpstreamKeyURLs = slices.Clone(r.UpstreamKeyURLs)
 
 	return cp
 }
@@ -221,7 +222,7 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 			max_stale_seconds = $9, blocked = $10, project_id = CASE WHEN $20::boolean THEN $11 ELSE project_id END, trash_retention_days = $12,
 			immutable_releases = $13, presign_downloads = $15, merge_proxy_versions = $16, sign_packages = $17, updated_at = now(),
 			min_age_hours = $18, curation_mode = $19, honour_quay_expiry = $21, retain_cached_files = $22,
-			cache_max_age_days = $34, cache_max_idle_days = $35, npm_audit_upstream = $36, upstream_key_url = $37,
+			cache_max_age_days = $34, cache_max_idle_days = $35, npm_audit_upstream = $36, upstream_key_urls = COALESCE($37::text[], '{}'),
 			skip_metadata_only_findings = $23, upstream_urls = COALESCE($29::text[], '{}'),
 			allow_full_unpublish = CASE WHEN $31::boolean THEN $30 ELSE allow_full_unpublish END,
 			login_challenge = CASE WHEN $33::boolean THEN $32 ELSE login_challenge END,
@@ -268,7 +269,7 @@ func updateRepositoryRow(ctx context.Context, tx *sql.Tx, repo *models.Repositor
 		repo.CacheMaxAgeDays,
 		repo.CacheMaxIdleDays,
 		repo.NPMAuditUpstream,
-		repo.UpstreamKeyURL,
+		repo.UpstreamKeyURLs,
 	).Scan(&repo.UpstreamProxyMode, &repo.UpstreamProxyURL, &repo.UpstreamProxyUsername, &repo.UpstreamProxyPasswordEnc,
 		&repo.AllowFullUnpublish, &repo.LoginChallenge); err != nil {
 		return fmt.Errorf("failed to update repository: %w", err)
@@ -353,10 +354,10 @@ func (p *RepositoryStore) CreateRepository(ctx context.Context, repo *models.Rep
 			blocked, project_id, trash_retention_days, immutable_releases, presign_downloads, allow_full_unpublish, merge_proxy_versions,
 			sign_packages, honour_quay_expiry, retain_cached_files, skip_metadata_only_findings, upstream_proxy_mode, upstream_proxy_url,
 			upstream_proxy_username, upstream_proxy_password_enc, upstream_urls, login_challenge, cache_max_age_days,
-			cache_max_idle_days, npm_audit_upstream, upstream_key_url)
+			cache_max_idle_days, npm_audit_upstream, upstream_key_urls)
 			VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, NULLIF($6,''), NULLIF($7,''),
 			NULLIF($8,''), $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24,
-			$25, $26, $27, $28, COALESCE($29::text[], '{}'), $30, $31, $32, $33, $34) RETURNING id, created_at, updated_at`,
+			$25, $26, $27, $28, COALESCE($29::text[], '{}'), $30, $31, $32, $33, COALESCE($34::text[], '{}')) RETURNING id, created_at, updated_at`,
 		repo.Name,
 		repo.Format,
 		repo.Description,
@@ -390,7 +391,7 @@ func (p *RepositoryStore) CreateRepository(ctx context.Context, repo *models.Rep
 		repo.CacheMaxAgeDays,
 		repo.CacheMaxIdleDays,
 		repo.NPMAuditUpstream,
-		repo.UpstreamKeyURL,
+		repo.UpstreamKeyURLs,
 	).Scan(&repo.ID, &repo.CreatedAt, &repo.UpdatedAt)
 }
 

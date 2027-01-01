@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 3b48d9677de0043c13551ce7be43c5e7cd1a43b8e27ab9b133030b5d09ac1c82 -->
+<!-- English source sha256: f0c877d2aafef7aa82594ba41de698c049505ad1290451236495a000e18b728e -->
 
 # 声明式配置(`oa apply`)
 
@@ -52,7 +52,7 @@ spec:
 | `ServiceAccount` | `name` | 账号名(用户名和服务账号名共用一个命名空间) | `description`、`disabled` |
 | `Group` | `name` | 用户组名 | `description`、`members`(用户名或服务账号名) |
 | `Project` | `name` | 项目名 | `display_name`、`description`、`allowed_formats`、`allowed_repo_types`、`repo_name_prefix`、`allow_public_repos`、`max_repositories`、`token_max_ttl_days`、`members`(`username` 或服务账号名、`role`)、`groups`(`group`、`role`) |
-| `Repository` | `name`、`project`(可选) | 仓库名 | `format` 和 `repo_type`(不可变)、`description`、`public`、`presign_downloads`、`trash_retention_days`、`immutable_releases`、`allow_full_unpublish`(托管 npm)、`quota`、`cleanup_policies`;代理:`upstream_url`、`upstream_username`、`upstream_password`、`upstream_proxy_mode`、`upstream_proxy_url`、`upstream_proxy_username`、`upstream_proxy_password`、`cache_ttl_seconds`、`negative_cache_ttl_seconds`、`max_stale_seconds`、`min_age_hours`、`cache_max_age_days`、`cache_max_idle_days`、`curation_mode`、`npm_audit_upstream`(npm proxy)、`upstream_key_url`(deb proxy)、`curation_rules`(`action`、`package_pattern`、`version_pattern`、`reason`);Raw 代理:`upstream_urls`(代替 `upstream_url`;[多个上游](../repositories/hosted-proxy-group.md#一个-raw-代理中的多个上游))、`retain_cached_files`([保留文件](../repositories/hosted-proxy-group.md#保留文件));代理:`skip_metadata_only_findings`([仅元数据的版本](../security/findings.md#仅元数据的版本与缓存来源));组合:`member_repos`、`merge_proxy_versions`、`login_challenge`;托管 rpm:`sign_packages`;托管 docker:`honour_quay_expiry`(不能与 `immutable_releases` 同时使用;见 [Quay 镜像过期](../formats/docker.md#quay-镜像过期)) |
+| `Repository` | `name`、`project`(可选) | 仓库名 | `format` 和 `repo_type`(不可变)、`description`、`public`、`presign_downloads`、`trash_retention_days`、`immutable_releases`、`allow_full_unpublish`(托管 npm)、`quota`、`cleanup_policies`;代理:`upstream_url`、`upstream_username`、`upstream_password`、`upstream_proxy_mode`、`upstream_proxy_url`、`upstream_proxy_username`、`upstream_proxy_password`、`cache_ttl_seconds`、`negative_cache_ttl_seconds`、`max_stale_seconds`、`min_age_hours`、`cache_max_age_days`、`cache_max_idle_days`、`curation_mode`、`npm_audit_upstream`(npm proxy)、`upstream_key_urls`(deb proxy)、`curation_rules`(`action`、`package_pattern`、`version_pattern`、`reason`);Raw 代理:`upstream_urls`(代替 `upstream_url`;[多个上游](../repositories/hosted-proxy-group.md#一个-raw-代理中的多个上游))、`retain_cached_files`([保留文件](../repositories/hosted-proxy-group.md#保留文件));代理:`skip_metadata_only_findings`([仅元数据的版本](../security/findings.md#仅元数据的版本与缓存来源));组合:`member_repos`、`merge_proxy_versions`、`login_challenge`;托管 rpm:`sign_packages`;托管 docker:`honour_quay_expiry`(不能与 `immutable_releases` 同时使用;见 [Quay 镜像过期](../formats/docker.md#quay-镜像过期)) |
 | `PermissionTarget` | `name` | 目标名(全局唯一) | `repository_filter`、`path_pattern`(两者都是正则表达式)、`actions`、`assignments`(`users` 和 `groups` 里的用户名或服务账号名) |
 | `OIDCTrustPolicy` | `name` | 策略名(全局唯一) | `issuer`、`audience`、`service_account`(名称)、`conditions`(`claim`、`patterns`)、`token_ttl_seconds`、`enabled`、`discovery`(`mode`、`jwks`)、`allow_private_issuer`、`token_kind` |
 | `SSOProvider` | `name`(即 slug) | slug | `kind`(不可变)、`display_name`、`icon`、`enabled`、`auto_provision_users`、`link_by_email`、`claim_mapping`、`group_mapping`、`permission_mapping`、`oidc_config`、`saml_config` |
