@@ -109,15 +109,15 @@ function blankForm() {
   }
 }
 const form = ref(blankForm())
-/** Id of the target a previous submit created before its assignment failed; a retry only assigns. */
-let createdTargetId: string | null = null
+/** The target a previous submit created before its assignment failed; a retry updates it instead of creating another. */
+let createdTarget: PermissionItem | null = null
 
 // Every opening starts from the target being edited, or from a blank form.
 watch(
   () => [props.open, props.target] as const,
   ([open, target]) => {
     if (!open) return
-    createdTargetId = null
+    createdTarget = null
     form.value = target
       ? {
           ...blankForm(),
@@ -131,6 +131,14 @@ watch(
   { immediate: true },
 )
 
+// A user's id means nothing among the groups: the picker starts over when the type changes.
+watch(
+  () => form.value.principal_type,
+  () => {
+    form.value.principal_id = ''
+  },
+)
+
 const principalOptions = computed(() =>
   form.value.principal_type === 'user'
     ? props.users.map((u) => ({ id: String(u.id), label: u.username ?? String(u.id) }))
@@ -139,19 +147,13 @@ const principalOptions = computed(() =>
 
 async function create(): Promise<void> {
   const f = form.value
+  const fields = { name: f.name.trim(), repository_filter: f.repository_filter, path_pattern: f.path_pattern, actions: [...f.actions] }
   // Creating a target and binding it to a principal are separate calls; a failed binding keeps the target.
-  if (!createdTargetId) {
-    const created = await createPermissionTarget({
-      name: f.name.trim(),
-      repository_filter: f.repository_filter,
-      path_pattern: f.path_pattern,
-      actions: f.actions,
-    })
-    createdTargetId = created?.id ?? null
-  }
-  if (f.principal_id && createdTargetId) {
-    await assignPermissionTarget(createdTargetId, { principal_type: f.principal_type, principal_id: f.principal_id })
-  }
+  if (createdTarget) await edit(createdTarget)
+  const id = createdTarget?.id ?? (await createPermissionTarget(fields))?.id
+  if (!id) return
+  createdTarget = { id, ...fields }
+  if (f.principal_id) await assignPermissionTarget(id, { principal_type: f.principal_type, principal_id: f.principal_id })
 }
 
 /** Sends only the fields that differ from the stored target. */
@@ -183,7 +185,7 @@ async function submit(): Promise<void> {
   } catch (err) {
     toasts.error(err instanceof Error ? err.message : editing ? t('adm.permissions.updateFailed') : t('adm.permissions.createFailed'))
     // A created target exists even when its assignment failed.
-    if (!editing && createdTargetId) emit('saved')
+    if (!editing && createdTarget) emit('saved')
   } finally {
     saving.value = false
   }
