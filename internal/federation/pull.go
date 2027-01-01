@@ -296,8 +296,12 @@ func (e *Engine) drain(ctx context.Context, pc *pullCtx, prog *Progress) (err er
 		}
 
 		if !lr.More {
+			// The head can be past the last entry, when that was a tombstone that
+			// has been purged since. The peer reads its head before the entries,
+			// so nothing up to it is missing from this page.
+			prog.Cursor = max(prog.Cursor, lr.HeadSeq)
+			prog.RemoteHead = prog.Cursor
 			prog.OldestPending = nil
-			prog.RemoteHead = max(lr.HeadSeq, prog.Cursor)
 
 			return nil
 		}
