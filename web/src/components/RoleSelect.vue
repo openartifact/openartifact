@@ -15,7 +15,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
     :disabled="disabled"
     :aria-label="label"
     class="px-2.5 py-1.5 rounded-md border border-border-strong bg-bg text-foreground text-xs focus:ring-2 focus:ring-primary disabled:opacity-60 disabled:cursor-not-allowed"
-    @change="emit('update:modelValue', ($event.target as HTMLSelectElement).value)"
+    @change="onChange"
   >
     <option
       v-for="role in roles"
@@ -45,4 +45,11 @@ const props = defineProps<{
 const emit = defineEmits<{ (e: 'update:modelValue', value: string): void }>()
 
 const granted = computed(() => new Set(props.grantable ?? props.roles))
+
+function onChange(event: Event): void {
+  const select = event.target as HTMLSelectElement
+  emit('update:modelValue', select.value)
+  // Show the value the parent holds until it changes: after a refused change the prop stays the same, so Vue would not reset the select.
+  select.value = props.modelValue
+}
 </script>
