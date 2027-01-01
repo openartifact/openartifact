@@ -80,6 +80,7 @@ var driftTable = []driftDecision{
 	},
 	{pattern: "repositories/attestations", reason: "signature and provenance records of images; not part of the assistant surface yet"},
 	{pattern: "repositories/attestation-trust", reason: reasonRepoConfig},
+	{pattern: "repositories/upstream-key", reason: reasonRepoConfig},
 	{pattern: "repositories/vuln/scanners", reason: reasonRepoConfig},
 	{pattern: "repositories/secrets/**", reason: "secret-scan findings name leaked credentials; never relayed to an assistant"},
 	{pattern: "repositories/license/policies", reason: reasonRepoConfig},

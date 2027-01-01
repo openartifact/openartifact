@@ -58,6 +58,9 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           <input id="rl-upstream-pass" v-model="form.upstreamPassword" type="password" autocomplete="new-password" :class="INPUT_CLASS" />
         </FormField>
       </div>
+      <FormField v-if="form.format === 'deb'" :label="t('repos.new.upstreamKeyUrl')" id="rl-upstream-key-url" :hint="t('repos.new.upstreamKeyUrlHint')">
+        <input id="rl-upstream-key-url" v-model="form.upstreamKeyUrl" type="url" :class="INPUT_CLASS" />
+      </FormField>
       <UpstreamProxyFields
         v-if="isAdmin"
         v-model:mode="form.proxyMode"

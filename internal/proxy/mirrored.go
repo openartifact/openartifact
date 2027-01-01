@@ -12,7 +12,8 @@ import (
 )
 
 // The formats below mirror an upstream by path (Service.serveMirrored). Only
-// Maven has a Serve hook, for the version list of a curated repository.
+// Maven (the version list of a curated repository) and deb (the upstream's
+// signing key) have a Serve hook.
 
 // mavenSidecarExts are the checksum and signature files published next to a
 // Maven file; each is immutable exactly when the file it belongs to is.
@@ -42,6 +43,7 @@ func inDir(key, dir string) bool {
 
 // DebHooks is the proxy hooks of the deb format.
 var DebHooks = Hooks{ //nolint:gochecknoglobals // format hook table
+	Serve: (*Service).serveDeb,
 	// .deb/.udeb below a pool/ directory (the Debian archive layout, where a
 	// file name is never reused); the same names in a flat repository, where a
 	// publisher may overwrite a package, use the repository TTL.
@@ -50,7 +52,7 @@ var DebHooks = Hooks{ //nolint:gochecknoglobals // format hook table
 
 		return inDir(key, "pool") && (strings.HasSuffix(name, ".deb") || strings.HasSuffix(name, ".udeb"))
 	},
-	IsMetadata:  func(key string) bool { return inDir(key, "dists") },
+	IsMetadata:  func(key string) bool { return inDir(key, "dists") || strings.HasPrefix(key, debKeyPrefix) },
 	PackageExts: []string{".deb", ".udeb"},
 	BlobPath:    presign.DebBlobPath,
 	Coordinates: debCoordinates,

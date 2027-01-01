@@ -223,6 +223,25 @@ func TestApkGroupSnippetFetchesTheGroupKeyAndPublishesNothing(t *testing.T) {
 	}
 }
 
+func TestDebProxySnippetUsesTheUpstreamKeyAndPublishesNothing(t *testing.T) {
+	snips := Snippets("deb", origin, "mirror", "proxy")
+	if len(snips) != 1 {
+		t.Fatalf("snippets = %+v", snips)
+	}
+
+	s := snips[0]
+
+	for _, want := range []string{origin + "/repos/mirror/public.key", "signed-by=/etc/apt/keyrings/mirror.gpg", "debian-archive-keyring.gpg"} {
+		if !strings.Contains(s.Configure, want) {
+			t.Errorf("configure %q lacks %q", s.Configure, want)
+		}
+	}
+
+	if s.Publish != "" {
+		t.Errorf("a proxy has nothing to publish: %q", s.Publish)
+	}
+}
+
 func TestApkProxySnippetHasNoKeyDownloadNorPublish(t *testing.T) {
 	snips := Snippets("apk", origin, "mirror", "proxy")
 	if len(snips) != 1 {

@@ -15,9 +15,10 @@ import type {
   RepositoryStats,
   RepositoryUsage,
   RepoSecuritySummary,
+  UpstreamKeyResponse,
 } from './generated/types.gen'
 
-export type { PackageGroup, QuotaLine, Repository, RepositoryMember, RepositoryStats, RepositoryUsage, RepoSecuritySummary }
+export type { UpstreamKeyResponse, PackageGroup, QuotaLine, Repository, RepositoryMember, RepositoryStats, RepositoryUsage, RepoSecuritySummary }
 
 /** One file of a package listing (the listing's row). */
 export type PackageItem = PackageFile
@@ -126,6 +127,11 @@ export function presignValueOf(mode: PresignMode): boolean | null {
   if (mode === 'always') return true
   if (mode === 'never') return false
   return null
+}
+
+/** Whether the signing key of a Debian proxy's upstream is good; a bad key is an answer, not an error. */
+export function checkUpstreamKey(name: string): Promise<UpstreamKeyResponse> {
+  return request<UpstreamKeyResponse>(`/api/v1/repositories/${encodeURIComponent(name)}/upstream-key`)
 }
 
 export function updateRepository(name: string, body: Partial<Repository>): Promise<Repository> {

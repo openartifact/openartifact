@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Repositories API
 
-84 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+85 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -114,6 +114,7 @@ Create a new repository (admin only)
 | `sign_packages` | boolean | no | Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed. |
 | `skip_metadata_only_findings` | boolean | no | Proxy repositories only (400 validation_failed otherwise when true). When true, a package version whose cache holds only metadata files (a Maven version with a .pom and no other file) gets no vulnerability finding; an existing finding of such a version is closed. Changing it re-matches the findings of the repository's ecosystem. |
 | `trash_retention_days` | integer | no | Days a deleted item (or the repository itself) stays restorable in the trash before the retention purge removes it. null/absent = the server default (TRASH_RETENTION_DAYS); 0 = no trash, deletes are immediate and permanent. Nullable. Minimum: 0. Maximum: 36500. |
+| `upstream_key_url` | string | no | deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing key, armored or binary; a query is allowed, credentials are not. The proxy fetches the key, caches it for cache_ttl_seconds and serves it armored as public.key, so apt can verify the upstream's signatures. Empty (the default) leaves public.key to the upstream's own file of that name. |
 | `upstream_password` | string | no | See upstream_url: credentials need an https upstream. |
 | `upstream_proxy_mode` | string | no | Proxy repositories only, global administrators only (403 forbidden for a project maintainer; 400 validation_failed for another repository type). How upstream requests reach the network: inherit (default: the workers.proxyUpstreamEnvProxy and workers.proxyUpstreamProxyHosts settings), direct (never a forward proxy), proxy (HTTP_PROXY/HTTPS_PROXY/NO_PROXY for every host; needs workers.proxyUpstreamEnvProxy=true) or custom (the proxy named by upstream_proxy_url). A mode other than custom clears the proxy URL, username and password. One of: `inherit`, `direct`, `proxy`, `custom`. |
 | `upstream_proxy_password` | string | no | Mode custom only: the forward proxy password. Write-only: it is stored encrypted and never returned. |
@@ -1790,6 +1791,29 @@ Returns presigned PUT URLs for up to 100 parts of a multipart upload, each for e
 | `410` | The upload expired | `application/json`: [Error](schemas.md#error) |
 | `501` | The storage backend does not support multipart uploads | `application/json`: [Error](schemas.md#error) |
 
+### `GET /api/v1/repositories/{name}/upstream-key`
+
+Check the signing key of a deb proxy's upstream
+
+Checks the key a deb proxy repository serves as public.key (`upstream_key_url`): that it can be fetched, is an OpenPGP public key that is neither expired nor revoked, and made the signatures of the suites in the proxy cache. A bad key is a 200 whose `status` says what is wrong. The key itself is fetched when it is not cached; suites are read from the cache only.
+
+**Security:** `bearerAuth` or `cookieAuth` or .
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | The result of the check | `application/json`: [UpstreamKeyResponse](schemas.md#upstreamkeyresponse) |
+| `400` | Not a deb proxy repository (`validation_failed`) | `application/json`: [Error](schemas.md#error) |
+| `403` | No read access to the repository, or it is blocked | `application/json`: [Error](schemas.md#error) |
+| `404` | Repository not found | `application/json`: [Error](schemas.md#error) |
+
 ### `GET /api/v1/repositories/{name}/usage`
 
 Get repository usage
@@ -2290,6 +2314,7 @@ Update repository configuration. Requires global admin, or the maintainer or own
 | `sign_packages` | boolean | no | Hosted rpm repositories only (400 otherwise when true). When true, uploaded RPMs are signed with the active GPG key; existing packages are not re-signed. |
 | `skip_metadata_only_findings` | boolean | no | Proxy repositories only (400 validation_failed otherwise when true). When true, a package version whose cache holds only metadata files (a Maven version with a .pom and no other file) gets no vulnerability finding; an existing finding of such a version is closed. Changing it re-matches the findings of the repository's ecosystem. |
 | `trash_retention_days` | integer | no | Absent leaves it unchanged; an explicit null resets it to the server default; 0..36500 sets it (0 = no trash). Nullable. Minimum: 0. Maximum: 36500. |
+| `upstream_key_url` | string | no | deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing key, armored or binary; a query is allowed, credentials are not. The proxy fetches the key, caches it for cache_ttl_seconds and serves it armored as public.key, so apt can verify the upstream's signatures. Empty (the default) leaves public.key to the upstream's own file of that name. |
 | `upstream_password` | string | no | See upstream_url: credentials need an https upstream. |
 | `upstream_proxy_mode` | string | no | Proxy repositories only, global administrators only (403 forbidden for a project maintainer; 400 validation_failed for another repository type). How upstream requests reach the network: inherit (default: the workers.proxyUpstreamEnvProxy and workers.proxyUpstreamProxyHosts settings), direct (never a forward proxy), proxy (HTTP_PROXY/HTTPS_PROXY/NO_PROXY for every host; needs workers.proxyUpstreamEnvProxy=true) or custom (the proxy named by upstream_proxy_url). A mode other than custom clears the proxy URL, username and password. One of: `inherit`, `direct`, `proxy`, `custom`. |
 | `upstream_proxy_password` | string | no | Mode custom only: the forward proxy password. Write-only: it is stored encrypted and never returned. |

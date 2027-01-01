@@ -64,7 +64,7 @@ var repoProxyOnly = []string{
 	"cache_ttl_seconds", "negative_cache_ttl_seconds", "max_stale_seconds", "min_age_hours",
 	"curation_mode", repoFieldCuration, "retain_cached_files", "skip_metadata_only_findings",
 	"cache_max_age_days", "cache_max_idle_days",
-	"npm_audit_upstream",
+	"npm_audit_upstream", "upstream_key_url",
 }
 
 // repositoryKind implements the Repository manifest kind.
@@ -149,6 +149,7 @@ func (repositoryKind) Schema() *Field {
 		"cache_max_idle_days":         {Type: TInt, Nullable: true, Min: 1, HasMin: true},
 		"skip_metadata_only_findings": repoBoolField(),
 		"npm_audit_upstream":          repoBoolField(),
+		"upstream_key_url":            repoStrField(),
 		repoFieldQuota: {Type: TObject, Fields: map[string]*Field{
 			"max_size_bytes":         repoIntField(0),
 			"max_artifact_count":     repoIntField(0),
@@ -254,6 +255,10 @@ func repoValidateHostedFlags(o *Object, repoType, format string) []error {
 
 	if Bool(o.Spec, "npm_audit_upstream") && (repoType != repoTypeProxy || format != "npm") {
 		add("npm_audit_upstream is only valid for npm proxy repositories")
+	}
+
+	if Str(o.Spec, "upstream_key_url") != "" && (repoType != repoTypeProxy || format != "deb") {
+		add("upstream_key_url is only valid for deb proxy repositories")
 	}
 
 	return errs
@@ -554,6 +559,7 @@ type repoAPI struct {
 	CacheMaxIdleDays         *int     `json:"cache_max_idle_days"`
 	SkipMetadataOnlyFindings bool     `json:"skip_metadata_only_findings"`
 	NPMAuditUpstream         bool     `json:"npm_audit_upstream"`
+	UpstreamKeyURL           string   `json:"upstream_key_url"`
 	UpstreamURL              string   `json:"upstream_url"`
 	UpstreamURLs             []string `json:"upstream_urls"`
 	UpstreamUsername         string   `json:"upstream_username"`
@@ -653,6 +659,10 @@ func (r *repoAPI) spec() map[string]any {
 
 		if r.Format == "npm" {
 			s["npm_audit_upstream"] = r.NPMAuditUpstream
+		}
+
+		if r.Format == "deb" {
+			s["upstream_key_url"] = r.UpstreamKeyURL
 		}
 	case repoTypeGroup:
 		s["merge_proxy_versions"] = r.MergeProxyVersions

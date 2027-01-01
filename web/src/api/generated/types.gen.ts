@@ -607,6 +607,10 @@ export type Repository = {
      * Raw proxy repos with several upstreams: their origins, picked by the first path segment. Returned instead of `upstream_url`.
      */
     upstream_urls?: Array<string>;
+    /**
+     * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing key, armored or binary; a query is allowed, credentials are not. The proxy fetches the key, caches it for cache_ttl_seconds and serves it armored as public.key, so apt can verify the upstream's signatures. Empty (the default) leaves public.key to the upstream's own file of that name.
+     */
+    upstream_key_url?: string;
     upstream_username?: string;
     /**
      * Proxy repos: true when an upstream password is stored. The password is write-only (`upstream_password` on create and update) and is never returned.
@@ -1131,6 +1135,39 @@ export type HeldBackVersion = {
      * Never empty.
      */
     reasons: Array<AvailabilityReason>;
+};
+
+export type UpstreamKeyResponse = {
+    /**
+     * valid: the key verifies every cached suite. unchecked: the key is usable but no signed suite is cached yet. unset: upstream_key_url is empty. Any other value is a problem clients will run into: expired, revoked, mismatch (the key did not sign what the upstream serves), unsupported (a public key this server cannot use), not_a_key, not_found (404) or unreachable.
+     */
+    status: 'unset' | 'valid' | 'unchecked' | 'expired' | 'revoked' | 'mismatch' | 'unsupported' | 'not_a_key' | 'not_found' | 'unreachable';
+    /**
+     * The public keys of the file; empty when none could be read.
+     */
+    keys: Array<UpstreamKeyInfo>;
+    /**
+     * The cached suites checked with the keys, at most 10.
+     */
+    suites: Array<UpstreamKeySuite>;
+};
+
+export type UpstreamKeyInfo = {
+    /**
+     * Upper-case hex. Compare it with the fingerprint the vendor documents: no check can tell whose key it is.
+     */
+    fingerprint: string;
+    user_id?: string;
+    status: 'valid' | 'expired' | 'revoked';
+    /**
+     * Absent when the key does not expire.
+     */
+    expires_at?: string;
+};
+
+export type UpstreamKeySuite = {
+    suite: string;
+    status: 'valid' | 'mismatch' | 'expired' | 'revoked';
 };
 
 export type HeldBackResponse = {
@@ -5279,6 +5316,10 @@ export type PostApiV1RepositoriesData = {
          * Raw proxy repositories only, instead of upstream_url: several upstreams behind one repository. Each entry is a scheme and host, like https://example.org, without a path, credentials, query or fragment, and no host may appear twice. The first path segment of a request is the host of the upstream: https://example.org/dir/file is served at /repos/raw/{repo}/example.org/dir/file. A host that is not listed is 404. Cannot be combined with upstream_url, upstream_username or upstream_password. Host names are checked against the outbound (SSRF) policy when a file is fetched.
          */
         upstream_urls?: Array<string>;
+        /**
+         * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing key, armored or binary; a query is allowed, credentials are not. The proxy fetches the key, caches it for cache_ttl_seconds and serves it armored as public.key, so apt can verify the upstream's signatures. Empty (the default) leaves public.key to the upstream's own file of that name.
+         */
+        upstream_key_url?: string;
         /**
          * See upstream_url: credentials need an https upstream.
          */
@@ -12636,6 +12677,10 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
          */
         upstream_urls?: Array<string>;
         /**
+         * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing key, armored or binary; a query is allowed, credentials are not. The proxy fetches the key, caches it for cache_ttl_seconds and serves it armored as public.key, so apt can verify the upstream's signatures. Empty (the default) leaves public.key to the upstream's own file of that name.
+         */
+        upstream_key_url?: string;
+        /**
          * See upstream_url: credentials need an https upstream.
          */
         upstream_username?: string;
@@ -14043,6 +14088,10 @@ export type PatchApiV1RepositoryByNameData = {
          */
         upstream_urls?: Array<string>;
         /**
+         * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing key, armored or binary; a query is allowed, credentials are not. The proxy fetches the key, caches it for cache_ttl_seconds and serves it armored as public.key, so apt can verify the upstream's signatures. Empty (the default) leaves public.key to the upstream's own file of that name.
+         */
+        upstream_key_url?: string;
+        /**
          * See upstream_url: credentials need an https upstream.
          */
         upstream_username?: string;
@@ -15083,6 +15132,41 @@ export type PostApiV1RepositoriesByNameAvailabilityResponses = {
 };
 
 export type PostApiV1RepositoriesByNameAvailabilityResponse = PostApiV1RepositoriesByNameAvailabilityResponses[keyof PostApiV1RepositoriesByNameAvailabilityResponses];
+
+export type GetApiV1RepositoriesByNameUpstreamKeyData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{name}/upstream-key';
+};
+
+export type GetApiV1RepositoriesByNameUpstreamKeyErrors = {
+    /**
+     * Not a deb proxy repository (`validation_failed`)
+     */
+    400: Error;
+    /**
+     * No read access to the repository, or it is blocked
+     */
+    403: Error;
+    /**
+     * Repository not found
+     */
+    404: Error;
+};
+
+export type GetApiV1RepositoriesByNameUpstreamKeyError = GetApiV1RepositoriesByNameUpstreamKeyErrors[keyof GetApiV1RepositoriesByNameUpstreamKeyErrors];
+
+export type GetApiV1RepositoriesByNameUpstreamKeyResponses = {
+    /**
+     * The result of the check
+     */
+    200: UpstreamKeyResponse;
+};
+
+export type GetApiV1RepositoriesByNameUpstreamKeyResponse = GetApiV1RepositoriesByNameUpstreamKeyResponses[keyof GetApiV1RepositoriesByNameUpstreamKeyResponses];
 
 export type GetApiV1RepositoriesByNameHeldBackVersionsData = {
     body?: never;

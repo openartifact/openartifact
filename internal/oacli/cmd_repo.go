@@ -182,7 +182,8 @@ func repoShow(client *Client, name, outFmt string) {
 	for _, k := range []string{
 		"name", "format", "repo_type", "description", "public", "upstream_url", "upstream_urls", "trash_retention_days",
 		"immutable_releases", "merge_proxy_versions", "login_challenge", "deploy_target", "sign_packages", "honour_quay_expiry",
-		"allow_full_unpublish", "cache_max_age_days", "cache_max_idle_days", "npm_audit_upstream", "created_at", "updated_at",
+		"allow_full_unpublish", "cache_max_age_days", "cache_max_idle_days", "npm_audit_upstream", "upstream_key_url",
+		"created_at", "updated_at",
 	} {
 		if v, ok := result[k]; ok {
 			_, _ = fmt.Fprintf(w, "%s\t%s\n", k, cell(v))

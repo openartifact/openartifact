@@ -107,6 +107,23 @@ describe('buildProxyPatch', () => {
   })
 })
 
+describe('the signing key URL', () => {
+  const stored = repo({ format: 'deb', upstream_key_url: 'https://example.org/gpg' })
+
+  it('is sent only when it changed, trimmed, and as an empty string when cleared', () => {
+    expect(buildProxyPatch(proxyFormFrom(stored), stored, false)).toEqual({})
+    expect(buildProxyPatch({ ...proxyFormFrom(stored), upstreamKeyUrl: ' https://example.org/new ' }, stored, false)).toEqual({ upstream_key_url: 'https://example.org/new' })
+    expect(buildProxyPatch({ ...proxyFormFrom(stored), upstreamKeyUrl: '' }, stored, false)).toEqual({ upstream_key_url: '' })
+  })
+
+  it('may be empty or carry a query, but no credentials, fragment or other scheme', () => {
+    const error = (upstreamKeyUrl: string) => validateProxyForm({ ...proxyFormFrom(stored), upstreamKeyUrl }).upstream_key_url
+    expect(error('')).toBeUndefined()
+    expect(error('https://keys.example.org/lookup?op=get&search=0xAB')).toBeUndefined()
+    for (const bad of ['gpg', 'ftp://example.org/gpg', 'https://u:p@example.org/gpg', 'https://example.org/gpg#x']) expect(error(bad)).toBeTruthy()
+  })
+})
+
 describe('a repository with several upstreams', () => {
   const several = repo({ upstream_url: undefined, upstream_urls: ['https://a.example.org', 'https://b.example.org'] })
 

@@ -55,6 +55,9 @@ type Repository struct {
 	// NPMAuditUpstream (npm proxy only) forwards "npm audit" to the upstream
 	// registry while the OSV mirror has no npm data.
 	NPMAuditUpstream bool
+	// UpstreamKeyURL (deb proxy only) is where the upstream publishes its
+	// OpenPGP signing key, which the proxy serves as public.key; "" is unset.
+	UpstreamKeyURL string
 	// UpstreamProxyMode is proxy only: "inherit" (the global settings),
 	// "direct", "proxy" (the process-wide HTTP(S)_PROXY) or "custom" (the
 	// repository's own forward proxy below).

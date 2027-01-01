@@ -28,6 +28,8 @@ export interface ProxyForm {
   /** Several upstreams instead of one URL; shown, never edited here. */
   upstreamUrls: string[]
   upstreamUsername: string
+  /** Where the upstream publishes its signing key (deb only); '' is unset. */
+  upstreamKeyUrl: string
   passwordMode: PasswordMode
   /** Write-only; only read while `passwordMode` is 'replace'. */
   upstreamPassword: string
@@ -51,6 +53,7 @@ export type ProxyField =
   | 'upstream_url'
   | 'upstream_username'
   | 'upstream_password'
+  | 'upstream_key_url'
   | 'upstream_proxy_url'
   | 'upstream_proxy_username'
   | 'upstream_proxy_password'
@@ -68,6 +71,7 @@ export function proxyFormFrom(repo: Repository): ProxyForm {
     upstreamUrl: repo.upstream_url ?? '',
     upstreamUrls: repo.upstream_urls ?? [],
     upstreamUsername: repo.upstream_username ?? '',
+    upstreamKeyUrl: repo.upstream_key_url ?? '',
     passwordMode: 'keep',
     upstreamPassword: '',
     proxyMode: modeOf(repo.upstream_proxy_mode),
@@ -125,12 +129,29 @@ export function upstreamUrlError(raw: string): string {
   return ''
 }
 
+/** Why the signing key URL is unacceptable ('' when it is fine or empty). Unlike the upstream URL it may carry a query (a keyserver lookup). */
+export function upstreamKeyUrlError(raw: string): string {
+  const s = raw.trim()
+  if (s === '') return ''
+  let u: URL
+  try {
+    u = new URL(s)
+  } catch {
+    return t('repoDetail.proxy.error.urlInvalid')
+  }
+  if (u.protocol !== 'http:' && u.protocol !== 'https:') return t('repoDetail.proxy.error.urlScheme')
+  if (u.username !== '' || u.password !== '' || u.hash !== '') return t('repoDetail.proxy.error.keyUrlShape')
+  return ''
+}
+
 /** Client-side errors per field; empty when the form can be sent. */
 export function validateProxyForm(form: ProxyForm, canProxy = false): ProxyErrors {
   const errors: ProxyErrors = {}
   if (canProxy && form.proxyMode === 'custom' && form.proxyUrl.trim() === '') errors.upstream_proxy_url = t('repoDetail.proxy.error.urlRequired')
   const url = form.upstreamUrls.length > 0 ? '' : upstreamUrlError(form.upstreamUrl)
   if (url) errors.upstream_url = url
+  const keyUrl = upstreamKeyUrlError(form.upstreamKeyUrl)
+  if (keyUrl) errors.upstream_key_url = keyUrl
   const cache = secondsError(form.cacheTtl, 'cacheTtl')
   if (cache) errors.cache_ttl_seconds = cache
   const negative = secondsError(form.negativeCacheTtl, 'negativeCacheTtl')
@@ -173,7 +194,7 @@ export function dropsStoredProxyPassword(form: ProxyForm, repo: Repository): boo
   return form.proxyUrl.trim().replace(/\/$/, '') !== (repo.upstream_proxy_url ?? '') || form.proxyUsername !== (repo.upstream_proxy_username ?? '')
 }
 
-export type ProxyPatch = Partial<Pick<Repository, 'upstream_url' | 'upstream_username' | 'cache_ttl_seconds' | 'negative_cache_ttl_seconds' | 'max_stale_seconds' | 'min_age_hours' | 'blocked'>> & {
+export type ProxyPatch = Partial<Pick<Repository, 'upstream_url' | 'upstream_username' | 'upstream_key_url' | 'cache_ttl_seconds' | 'negative_cache_ttl_seconds' | 'max_stale_seconds' | 'min_age_hours' | 'blocked'>> & {
   upstream_password?: string
 } & UpstreamProxyFields
 
@@ -188,6 +209,8 @@ export function buildProxyPatch(form: ProxyForm, repo: Repository, canBlock: boo
   const url = form.upstreamUrl.trim()
   if (url !== (repo.upstream_url ?? '')) patch.upstream_url = url
   if (form.upstreamUsername !== (repo.upstream_username ?? '')) patch.upstream_username = form.upstreamUsername
+  const keyUrl = form.upstreamKeyUrl.trim()
+  if (keyUrl !== (repo.upstream_key_url ?? '')) patch.upstream_key_url = keyUrl
 
   const cache = effectiveSeconds(form.cacheTtl, 'cacheTtl') ?? 0
   if (cache !== (repo.cache_ttl_seconds ?? PROXY_LIMITS.cacheTtl.def)) patch.cache_ttl_seconds = cache
@@ -222,6 +245,7 @@ const FIELDS: readonly ProxyField[] = [
   'upstream_url',
   'upstream_username',
   'upstream_password',
+  'upstream_key_url',
   'upstream_proxy_url',
   'upstream_proxy_username',
   'upstream_proxy_password',

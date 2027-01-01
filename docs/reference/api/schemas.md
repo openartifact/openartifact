@@ -2124,6 +2124,7 @@ Counts only; no finding ids, titles or other details.
 | `trash_retention_days` | integer | no | Days a deleted item (or the repository itself) stays restorable in the trash before the retention purge removes it. null = the server default (TRASH_RETENTION_DAYS); 0 = no trash, deletes are immediate and permanent. Nullable. Minimum: 0. Maximum: 36500. |
 | `trash_retention_effective_days` | integer | no | Retention a delete applies: trash_retention_days, or else the server default. 0 = no trash, deletes are permanent. Minimum: 0. |
 | `updated_at` | string (date-time) | no | Last update timestamp |
+| `upstream_key_url` | string | no | deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing key, armored or binary; a query is allowed, credentials are not. The proxy fetches the key, caches it for cache_ttl_seconds and serves it armored as public.key, so apt can verify the upstream's signatures. Empty (the default) leaves public.key to the upstream's own file of that name. |
 | `upstream_password_set` | boolean | no | Proxy repos: true when an upstream password is stored. The password is write-only (`upstream_password` on create and update) and is never returned. |
 | `upstream_proxy_mode` | string | no | Proxy repos: how upstream requests reach the network (see `upstream_proxy_mode` on create). One of: `inherit`, `direct`, `proxy`, `custom`. |
 | `upstream_proxy_password_set` | boolean | no | Proxy repos, mode custom: true when a proxy password is stored. The password is write-only (`upstream_proxy_password`) and is never returned. |
@@ -2675,6 +2676,30 @@ Absent fields stay unchanged.
 |---|---|---|---|
 | `enabled` | boolean | yes | true backfills the log from the existing content; false removes the log and all peers. |
 | `vex_publish` | boolean | no | Serve the repository's local VEX decisions to its peers (GET /federation/v1/vex). Only a federated repository publishes; absent keeps the current setting. |
+
+### UpstreamKeyInfo
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `expires_at` | string (date-time) | no | Absent when the key does not expire. |
+| `fingerprint` | string | yes | Upper-case hex. Compare it with the fingerprint the vendor documents: no check can tell whose key it is. |
+| `status` | string | yes | One of: `valid`, `expired`, `revoked`. |
+| `user_id` | string | no | - |
+
+### UpstreamKeyResponse
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `keys` | array of [UpstreamKeyInfo](#upstreamkeyinfo) | yes | The public keys of the file; empty when none could be read. |
+| `status` | string | yes | valid: the key verifies every cached suite. unchecked: the key is usable but no signed suite is cached yet. unset: upstream_key_url is empty. Any other value is a problem clients will run into: expired, revoked, mismatch (the key did not sign what the upstream serves), unsupported (a public key this server cannot use), not_a_key, not_found (404) or unreachable. One of: `unset`, `valid`, `unchecked`, `expired`, `revoked`, `mismatch`, `unsupported`, `not_a_key`, `not_found`, `unreachable`. |
+| `suites` | array of [UpstreamKeySuite](#upstreamkeysuite) | yes | The cached suites checked with the keys, at most 10. |
+
+### UpstreamKeySuite
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `status` | string | yes | One of: `valid`, `mismatch`, `expired`, `revoked`. |
+| `suite` | string | yes | - |
 
 ### User
 

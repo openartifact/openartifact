@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: cdd2d693a6648b44f19db729537d361629ed7586f8440a71dc5e5a7c7dfe706b -->
+<!-- English source sha256: f15c6d8250d3648fd01c1205a0bff00ad23e9f5978c468f85907bc5378568cf0 -->
 
 # Debian (APT)
 
@@ -96,8 +96,36 @@ curl -u <USERNAME>:<TOKEN> -F file=@my-package_1.0_amd64.deb -F distribution=sta
 
 - **不可变文件。** `pool/` 目录下的 `.deb` 和 `.udeb` 文件作为不可变缓存。扁平布局中它们按索引处理。
 - **其他文件。** 索引和 `Release` 从缓存提供,直到 `cache_ttl_seconds`(默认 1 小时),然后重新验证。
-- **签名。** 上游已签名的 `InRelease` 原样透传,所以客户端必须信任上游的密钥。
+- **签名。** 上游已签名的 `InRelease` 和 `Release.gpg` 原样透传,所以 apt 用上游的密钥验证它们。见[上游的签名密钥](#上游的签名密钥)。
 - **故障。** 负缓存和继续提供陈旧副本见[托管、代理、组合](../repositories/hosted-proxy-group.md)。
+
+### 上游的签名密钥
+
+客户端需要的是上游的公钥,而不是本服务端的密钥。在代理上把 `upstream_key_url` 设为上游发布公钥的地址,代理就会以 `public.key` 提供该密钥。这样客户端既不需要访问上游,也不需要 `[trusted=yes]`。
+
+```sh
+curl -u <USERNAME>:<TOKEN> -X PATCH -H 'Content-Type: application/json' \
+  -d '{"upstream_key_url": "https://download.docker.com/linux/debian/gpg"}' \
+  HOST/api/v1/repository/REPO
+```
+
+然后用上游的套件和组件设置客户端:
+
+```sh
+curl -fsSL HOST/repos/REPO/public.key | sudo gpg --dearmor -o /etc/apt/keyrings/REPO.gpg
+echo "deb [signed-by=/etc/apt/keyrings/REPO.gpg] HOST/repos/REPO bookworm stable" | sudo tee /etc/apt/sources.list.d/REPO.list
+sudo apt update
+```
+
+- **使用 `https` 地址。** 谁能在密钥传到服务端的途中修改它,谁就能签署你的客户端会接受的软件包。请与上游文档中的指纹比对:`gpg --show-keys /etc/apt/keyrings/REPO.gpg`。
+- **检查密钥。** 密钥被吊销时,仓库的上游面板会显示错误;密钥过期、不是公钥、无法获取,或没有签署缓存中的套件时显示警告。`GET /api/v1/repositories/REPO/upstream-key` 以 `status` 返回同样的结果。签名检查需要已缓存的套件,所以首次 `apt update` 之前状态为 `unchecked`。两者都不会停止代理;apt 自己会拒绝被吊销、过期或错误的密钥。
+- **其他主机。** 密钥可以位于 `upstream_url` 之外的主机。上游凭据只发送给上游自己的主机。允许带查询参数,例如密钥服务器地址。
+- **格式。** ASCII armor 和二进制密钥文件都可以;代理始终提供一个 ASCII armor 文件。不是公钥或包含私钥的文件会被拒绝并返回 `502`。
+- **密钥轮换。** 超过 `cache_ttl_seconds` 后会重新获取密钥。客户端保留已下载的文件,所以上游更换密钥时请重新下载。
+- **Debian 和 Ubuntu 镜像。** 不设置此项,使用系统自带的密钥:`signed-by=/usr/share/keyrings/debian-archive-keyring.gpg` 或 `ubuntu-archive-keyring.gpg`。
+- **不设置时**,`public.key` 是上游自己的同名文件,大多数上游没有它(`404`)。
+
+如果想让客户端只信任本服务端的密钥,把代理放进一个[组合仓库](#组合):组合仓库用服务端密钥签署合并后的索引。组合仓库不会先检查上游的签名,所以客户端此时依赖本服务端及其到上游的连接。
 
 ### 最小发布时长与策展
 
@@ -136,7 +164,8 @@ echo "deb [signed-by=/etc/apt/keyrings/GROUP.gpg] HOST/repos/GROUP bookworm main
 | 现象 | 原因和修复 |
 |---|---|
 | `apt update` 报 `NO_PUBKEY` 或 “not signed” | 密钥文件缺失,或仓库没有签名密钥。把 `public.key` 取到 `signed-by` 路径,或配置签名。 |
-| `public.key`、`InRelease` 或 `Release.gpg` 返回 `404` | 没有签名密钥适用。添加一个,或在可信网络上使用 `[trusted=yes]`。 |
+| `public.key`、`InRelease` 或 `Release.gpg` 返回 `404` | 没有签名密钥适用。添加一个,或在可信网络上使用 `[trusted=yes]`。对代理请设置 [`upstream_key_url`](#上游的签名密钥)。 |
+| 代理的 `public.key` 返回 `502` | `upstream_key_url` 无法访问,或不是 OpenPGP 公钥。原因见服务端日志。 |
 | `apt update` 返回 `401` | 私有仓库。把该主机加进 `/etc/apt/auth.conf.d/`,令牌作为密码。 |
 | `400 invalid deb package` | `.deb` 控制文件无法读取,或名称、版本、架构无效。 |
 | 上传返回 `409 CONFLICT` | 相同 SHA-256 或 `name_version_arch` 已存在。先删除它,或提升版本。 |

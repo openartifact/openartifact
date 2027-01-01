@@ -25,6 +25,8 @@ export interface RepoForm {
   project: string
   upstreamUrl: string
   upstreamUsername: string
+  /** Where the upstream publishes its signing key (deb proxy). */
+  upstreamKeyUrl: string
   /** Write-only: empty keeps the stored secret on update. */
   upstreamPassword: string
   /** Upstream forward proxy (global administrators; custom mode carries the URL and credentials). */
@@ -87,6 +89,7 @@ export function emptyRepoForm(overrides: Partial<RepoForm> = {}): RepoForm {
     project: '',
     upstreamUrl: '',
     upstreamUsername: '',
+    upstreamKeyUrl: '',
     upstreamPassword: '',
     proxyMode: 'inherit',
     proxyUrl: '',
@@ -231,6 +234,7 @@ export function buildCreateBody(form: RepoForm, ctx: { isAdmin: boolean }): Crea
           upstream_url: form.upstreamUrl.trim() || undefined,
           upstream_username: form.upstreamUsername || undefined,
           upstream_password: form.upstreamPassword || undefined,
+          ...(form.format === 'deb' && form.upstreamKeyUrl.trim() !== '' ? { upstream_key_url: form.upstreamKeyUrl.trim() } : {}),
         }
       : {}),
     // Global administrators only: a delegated actor sending these gets a 403.

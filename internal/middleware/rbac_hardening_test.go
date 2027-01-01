@@ -295,6 +295,12 @@ func TestClassifyAPIRoute(t *testing.T) {
 		},
 		{
 			http.MethodGet,
+			"/api/v1/repositories/app/upstream-key",
+			routeScope{action: "read", repoName: "app"},
+			"the signing key check needs repo read, like public.key",
+		},
+		{
+			http.MethodGet,
 			"/api/v1/repositories/app/proxy-versions",
 			routeScope{action: "read", repoName: "app"},
 			"the proxy version list needs repo read",

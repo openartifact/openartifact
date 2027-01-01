@@ -18,6 +18,13 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <template v-else>{{ repo.upstream_url || '—' }}</template>
         <span v-if="repo.upstream_username" class="font-sans text-muted">· {{ tp('repoDetail.proxy.authenticatedAs', { user: repo.upstream_username }) }}</span>
       </dd>
+      <template v-if="repo.format === 'deb'">
+        <dt class="text-muted">{{ t('repos.new.upstreamKeyUrl') }}</dt>
+        <dd class="min-w-0 break-all font-mono text-foreground" data-testid="upstream-key-url">
+          {{ repo.upstream_key_url || '—' }}
+          <UpstreamKeyCheck v-if="repo.upstream_key_url" :repo="repo.name" :url="repo.upstream_key_url" />
+        </dd>
+      </template>
       <dt class="text-muted">{{ t('repos.proxy.mode') }}</dt>
       <dd class="text-foreground" data-testid="proxy-mode">{{ t(`repos.proxy.mode.${modeOf(repo.upstream_proxy_mode)}` as 'repos.proxy.mode.inherit') }}</dd>
       <dt class="text-muted">{{ t('repoDetail.proxy.cacheTtl') }}</dt>
@@ -39,6 +46,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 import { computed, nextTick, ref, type ComponentPublicInstance } from 'vue'
 import AppButton from '../AppButton.vue'
 import ProxySettingsForm from './ProxySettingsForm.vue'
+import UpstreamKeyCheck from './UpstreamKeyCheck.vue'
 import { t, tp } from '../../i18n'
 import { modeOf } from '../../lib/upstreamProxy'
 import { formatDuration } from '../../lib/duration'

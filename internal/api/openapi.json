@@ -1375,6 +1375,10 @@
             },
             "description": "Raw proxy repos with several upstreams: their origins, picked by the first path segment. Returned instead of `upstream_url`."
           },
+          "upstream_key_url": {
+            "type": "string",
+            "description": "deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing key, armored or binary; a query is allowed, credentials are not. The proxy fetches the key, caches it for cache_ttl_seconds and serves it armored as public.key, so apt can verify the upstream's signatures. Empty (the default) leaves public.key to the upstream's own file of that name."
+          },
           "upstream_username": {
             "type": "string"
           },
@@ -2320,6 +2324,96 @@
         "required": [
           "version",
           "reasons"
+        ]
+      },
+      "UpstreamKeyResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "unset",
+              "valid",
+              "unchecked",
+              "expired",
+              "revoked",
+              "mismatch",
+              "unsupported",
+              "not_a_key",
+              "not_found",
+              "unreachable"
+            ],
+            "description": "valid: the key verifies every cached suite. unchecked: the key is usable but no signed suite is cached yet. unset: upstream_key_url is empty. Any other value is a problem clients will run into: expired, revoked, mismatch (the key did not sign what the upstream serves), unsupported (a public key this server cannot use), not_a_key, not_found (404) or unreachable."
+          },
+          "keys": {
+            "type": "array",
+            "description": "The public keys of the file; empty when none could be read.",
+            "items": {
+              "$ref": "#/components/schemas/UpstreamKeyInfo"
+            }
+          },
+          "suites": {
+            "type": "array",
+            "description": "The cached suites checked with the keys, at most 10.",
+            "items": {
+              "$ref": "#/components/schemas/UpstreamKeySuite"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "keys",
+          "suites"
+        ]
+      },
+      "UpstreamKeyInfo": {
+        "type": "object",
+        "properties": {
+          "fingerprint": {
+            "type": "string",
+            "description": "Upper-case hex. Compare it with the fingerprint the vendor documents: no check can tell whose key it is."
+          },
+          "user_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "expired",
+              "revoked"
+            ]
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Absent when the key does not expire."
+          }
+        },
+        "required": [
+          "fingerprint",
+          "status"
+        ]
+      },
+      "UpstreamKeySuite": {
+        "type": "object",
+        "properties": {
+          "suite": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "valid",
+              "mismatch",
+              "expired",
+              "revoked"
+            ]
+          }
+        },
+        "required": [
+          "suite",
+          "status"
         ]
       },
       "HeldBackResponse": {
@@ -10720,6 +10814,10 @@
                       "type": "string"
                     },
                     "description": "Raw proxy repositories only, instead of upstream_url: several upstreams behind one repository. Each entry is a scheme and host, like https://example.org, without a path, credentials, query or fragment, and no host may appear twice. The first path segment of a request is the host of the upstream: https://example.org/dir/file is served at /repos/raw/{repo}/example.org/dir/file. A host that is not listed is 404. Cannot be combined with upstream_url, upstream_username or upstream_password. Host names are checked against the outbound (SSRF) policy when a file is fetched."
+                  },
+                  "upstream_key_url": {
+                    "type": "string",
+                    "description": "deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing key, armored or binary; a query is allowed, credentials are not. The proxy fetches the key, caches it for cache_ttl_seconds and serves it armored as public.key, so apt can verify the upstream's signatures. Empty (the default) leaves public.key to the upstream's own file of that name."
                   },
                   "upstream_username": {
                     "type": "string",
@@ -23306,6 +23404,10 @@
                     },
                     "description": "Raw proxy repositories only, instead of upstream_url: several upstreams behind one repository. Each entry is a scheme and host, like https://example.org, without a path, credentials, query or fragment, and no host may appear twice. The first path segment of a request is the host of the upstream: https://example.org/dir/file is served at /repos/raw/{repo}/example.org/dir/file. A host that is not listed is 404. Cannot be combined with upstream_url, upstream_username or upstream_password. Host names are checked against the outbound (SSRF) policy when a file is fetched."
                   },
+                  "upstream_key_url": {
+                    "type": "string",
+                    "description": "deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing key, armored or binary; a query is allowed, credentials are not. The proxy fetches the key, caches it for cache_ttl_seconds and serves it armored as public.key, so apt can verify the upstream's signatures. Empty (the default) leaves public.key to the upstream's own file of that name."
+                  },
                   "upstream_username": {
                     "type": "string",
                     "description": "See upstream_url: credentials need an https upstream."
@@ -25450,6 +25552,10 @@
                     },
                     "description": "Raw proxy repositories only: several upstreams behind one repository, see `upstream_urls` on create. A non-empty list replaces upstream_url, and setting upstream_url replaces the list. A repository with upstream credentials must clear them in the same request."
                   },
+                  "upstream_key_url": {
+                    "type": "string",
+                    "description": "deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing key, armored or binary; a query is allowed, credentials are not. The proxy fetches the key, caches it for cache_ttl_seconds and serves it armored as public.key, so apt can verify the upstream's signatures. Empty (the default) leaves public.key to the upstream's own file of that name."
+                  },
                   "upstream_username": {
                     "type": "string",
                     "description": "See upstream_url: credentials need an https upstream."
@@ -27342,6 +27448,76 @@
           },
           "413": {
             "description": "Body larger than 1 MiB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          },
+          {}
+        ]
+      }
+    },
+    "/api/v1/repositories/{name}/upstream-key": {
+      "get": {
+        "summary": "Check the signing key of a deb proxy's upstream",
+        "description": "Checks the key a deb proxy repository serves as public.key (`upstream_key_url`): that it can be fetched, is an OpenPGP public key that is neither expired nor revoked, and made the signatures of the suites in the proxy cache. A bad key is a 200 whose `status` says what is wrong. The key itself is fetched when it is not cached; suites are read from the cache only.",
+        "tags": [
+          "Repositories"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The result of the check",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpstreamKeyResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a deb proxy repository (`validation_failed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No read access to the repository, or it is blocked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Repository not found",
             "content": {
               "application/json": {
                 "schema": {

@@ -1,0 +1,200 @@
+// SPDX-FileCopyrightText: The OpenArtifact Authors
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package proxy
+
+import (
+	"bytes"
+	"context"
+	"maps"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/ProtonMail/go-crypto/openpgp"
+	"github.com/ProtonMail/go-crypto/openpgp/clearsign"
+	"github.com/ProtonMail/go-crypto/openpgp/packet"
+)
+
+const suiteText = "Suite: stable\n"
+
+func serialized(t *testing.T, entities ...*openpgp.Entity) []byte {
+	t.Helper()
+
+	var out bytes.Buffer
+
+	for _, e := range entities {
+		if err := e.Serialize(&out); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	return out.Bytes()
+}
+
+// expiredKey expired a day ago and signed text while it was good.
+func expiredKey(t *testing.T) (*openpgp.Entity, []byte) {
+	t.Helper()
+
+	made := time.Now().Add(-48 * time.Hour)
+	cfg := &packet.Config{Time: func() time.Time { return made }, KeyLifetimeSecs: 24 * 3600}
+
+	e, err := openpgp.NewEntity("old", "", "old@example.org", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var out bytes.Buffer
+
+	w, err := clearsign.Encode(&out, e.PrivateKey, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := w.Write([]byte(suiteText)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	return e, out.Bytes()
+}
+
+func detached(t *testing.T, e *openpgp.Entity, text string) []byte {
+	t.Helper()
+
+	var out bytes.Buffer
+	if err := openpgp.ArmoredDetachSign(&out, e, bytes.NewReader([]byte(text)), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	return out.Bytes()
+}
+
+func TestCheckUpstreamKey(t *testing.T) {
+	good, goodKey, _ := testKey(t, "good")
+	other, otherKey, _ := testKey(t, "other")
+	old, oldInRelease := expiredKey(t)
+
+	revoked, _, _ := testKey(t, "revoked")
+	revokedInRelease := clearSigned(t, revoked, suiteText)
+
+	if err := revoked.RevokeKey(packet.KeyCompromised, "", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	var both bytes.Buffer
+
+	w, err := clearsign.EncodeMulti(&both, []*packet.PrivateKey{other.PrivateKey, good.PrivateKey}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, _ = w.Write([]byte(suiteText))
+
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	inRelease := clearSigned(t, good, suiteText)
+	changed := bytes.Replace(inRelease, []byte("Suite: stable"), []byte("Suite: tamper"), 1)
+
+	const stable = "/dists/stable/"
+
+	for _, tc := range []struct {
+		name   string
+		key    []byte            // nil: 404
+		suites map[string][]byte // fetched through the proxy before the check
+		want   KeyStatus
+		checks int
+	}{
+		{"signed by the key", goodKey, map[string][]byte{stable + "InRelease": inRelease}, KeyValid, 1},
+		{
+			"detached signature", goodKey,
+			map[string][]byte{stable + "Release": []byte(suiteText), stable + "Release.gpg": detached(t, good, suiteText)},
+			KeyValid, 1,
+		},
+		{"signed by several keys", goodKey, map[string][]byte{stable + "InRelease": both.Bytes()}, KeyValid, 1},
+		{"nothing cached", goodKey, nil, KeyUnchecked, 0},
+		{"another key", otherKey, map[string][]byte{stable + "InRelease": inRelease}, KeyMismatch, 1},
+		{"changed text", goodKey, map[string][]byte{stable + "InRelease": changed}, KeyMismatch, 1},
+		{"unsigned", goodKey, map[string][]byte{stable + "InRelease": []byte(suiteText)}, KeyMismatch, 1},
+		{
+			"one bad suite of two", goodKey,
+			map[string][]byte{stable + "InRelease": inRelease, "/dists/test/InRelease": clearSigned(t, other, suiteText)},
+			KeyMismatch, 2,
+		},
+		{"expired", serialized(t, old), map[string][]byte{stable + "InRelease": oldInRelease}, KeyExpired, 1},
+		{"expired, nothing cached", serialized(t, old), nil, KeyExpired, 0},
+		{"expired beside the one in use", serialized(t, old, good), map[string][]byte{stable + "InRelease": inRelease}, KeyValid, 1},
+		{"revoked", serialized(t, revoked), map[string][]byte{stable + "InRelease": revokedInRelease}, KeyRevoked, 1},
+		{
+			"revoked outranks a mismatch", serialized(t, revoked),
+			map[string][]byte{"/dists/a/InRelease": inRelease, stable + "InRelease": revokedInRelease}, KeyRevoked, 2,
+		},
+		{"revoked, nothing cached", serialized(t, revoked), nil, KeyRevoked, 0},
+		{"web page", []byte("<html>"), nil, KeyNotAKey, 0},
+		{"broken armor", []byte("-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n!!"), nil, KeyNotAKey, 0},
+		{"missing", nil, nil, KeyNotFound, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := map[string][]byte{}
+			if tc.key != nil {
+				files["/key"] = tc.key
+			}
+
+			maps.Copy(files, tc.suites)
+
+			f := newFixture(t, serveFile(files))
+			f.repo.Format, f.repo.UpstreamURL = "deb", f.upstream.URL
+			f.repo.UpstreamKeyURL = f.upstream.URL + "/key"
+
+			for p := range tc.suites {
+				if rw := debGet(f, p[1:]); rw.Code != http.StatusOK {
+					t.Fatalf("%s: status %d", p, rw.Code)
+				}
+			}
+
+			got, err := f.svc.CheckUpstreamKey(context.Background(), f.repo)
+			if err != nil || got.Status != tc.want || len(got.Suites) != tc.checks {
+				t.Errorf("check = %+v, %v; want %s with %d suites", got, err, tc.want, tc.checks)
+			}
+		})
+	}
+}
+
+func TestCheckUpstreamKeyUnsetAndUnreachable(t *testing.T) {
+	f := newFixture(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
+	f.repo.Format = "deb"
+
+	if got, err := f.svc.CheckUpstreamKey(context.Background(), f.repo); err != nil || got.Status != KeyUnset || f.hits.Load() != 0 {
+		t.Errorf("unset: %+v, %v, %d requests", got, err, f.hits.Load())
+	}
+
+	f.repo.UpstreamKeyURL = f.upstream.URL + "/key"
+
+	if got, err := f.svc.CheckUpstreamKey(context.Background(), f.repo); err != nil || got.Status != KeyUnreachable {
+		t.Errorf("down: %+v, %v", got, err)
+	}
+}
+
+// The details let an administrator compare the key with the vendor's.
+func TestCheckUpstreamKeyDescribesTheKeys(t *testing.T) {
+	old, _ := expiredKey(t)
+	f := newFixture(t, serveFile(map[string][]byte{"/key": serialized(t, old)}))
+	f.repo.Format, f.repo.UpstreamKeyURL = "deb", f.upstream.URL+"/key"
+
+	got, err := f.svc.CheckUpstreamKey(context.Background(), f.repo)
+	if err != nil || len(got.Keys) != 1 {
+		t.Fatalf("check = %+v, %v", got, err)
+	}
+
+	k := got.Keys[0]
+	if len(k.Fingerprint) != 40 || k.UserID != "old <old@example.org>" || k.Status != KeyExpired || !k.ExpiresAt.Before(time.Now()) ||
+		k.ExpiresAt.IsZero() {
+		t.Errorf("key = %+v", k)
+	}
+}

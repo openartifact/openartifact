@@ -178,6 +178,12 @@ export const CLIENT_SETUP: Readonly<Record<string, ClientSetupVariants>> = {
         publish: 'curl -u <USERNAME>:<TOKEN> -F file=@my-package_1.0_amd64.deb -F distribution=stable -F component=main {{origin}}/api/v1/repositories/{{esc}}/debs',
       },
     ],
+    proxy: [
+      {
+        client: 'apt',
+        configure: '# the upstream\'s signatures are kept: public.key is the upstream\'s key, once the repository has its signing key URL set\n# a Debian or Ubuntu mirror needs no key download: use signed-by=/usr/share/keyrings/debian-archive-keyring.gpg\n# (or ubuntu-archive-keyring.gpg) below\ncurl -fsSL {{base}}/public.key | sudo gpg --dearmor -o /etc/apt/keyrings/{{repo}}.gpg\n# replace stable and main with the suite and components of the upstream\necho "deb [signed-by=/etc/apt/keyrings/{{repo}}.gpg] {{base}} stable main" | sudo tee /etc/apt/sources.list.d/{{repo}}.list\nsudo apt update',
+      },
+    ],
   },
   docker: {
     hosted: [

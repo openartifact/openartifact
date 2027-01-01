@@ -333,6 +333,10 @@ func HelmBuilder(c target) []Snippet {
 
 // DebBuilder is the snippet builder of the deb format.
 func DebBuilder(c target) []Snippet {
+	if c.repoType == typeProxy {
+		return debProxySnippets(c)
+	}
+
 	return []Snippet{
 		{
 			Client: "apt",
@@ -350,6 +354,26 @@ func DebBuilder(c target) []Snippet {
 			),
 		},
 	}
+}
+
+// debProxySnippets points apt at a proxy repository. Its indexes keep the
+// upstream's signature, so public.key is the upstream's key and the suite and
+// components are the upstream's. There is nothing to publish.
+func debProxySnippets(c target) []Snippet {
+	return []Snippet{{
+		Client: "apt",
+		Configure: fmt.Sprintf(
+			"# the upstream's signatures are kept: public.key is the upstream's key, once the repository has its signing key URL set\n"+
+				"# a Debian or Ubuntu mirror needs no key download: use signed-by=/usr/share/keyrings/debian-archive-keyring.gpg\n"+
+				"# (or ubuntu-archive-keyring.gpg) below\n"+
+				"curl -fsSL %[1]s/public.key | sudo gpg --dearmor -o /etc/apt/keyrings/%[2]s.gpg\n"+
+				"# replace stable and main with the suite and components of the upstream\n"+
+				"echo \"deb [signed-by=/etc/apt/keyrings/%[2]s.gpg] %[1]s stable main\" | "+
+				"sudo tee /etc/apt/sources.list.d/%[2]s.list\nsudo apt update",
+			c.base,
+			c.repo,
+		),
+	}}
 }
 
 // RPMBuilder is the snippet builder of the rpm format.
