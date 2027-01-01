@@ -138,10 +138,19 @@ func TestTrivyChart_Failures(t *testing.T) {
 }
 
 func TestConfigScan_OnlyTrivy(t *testing.T) {
-	for scanner, want := range map[string]bool{"trivy": true, "osv": false, "grype": false} {
-		if got := SupportsEcosystem(scanner, "Helm"); got != want {
-			t.Errorf("%s supports helm = %v, want %v", scanner, got, want)
-		}
+	for _, tt := range []struct {
+		name, scanner string
+		want          bool
+	}{
+		{"trivy checks charts", "trivy", true},
+		{"osv does not", "osv", false},
+		{"grype does not", "grype", false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := SupportsEcosystem(tt.scanner, "Helm"); got != tt.want {
+				t.Errorf("%s supports helm = %v, want %v", tt.scanner, got, tt.want)
+			}
+		})
 	}
 
 	if got := ScannersFor([]string{"grype", "osv", "trivy"}, Package{Ecosystem: "helm"}); !slices.Equal(got, []string{"trivy"}) {
