@@ -67,7 +67,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { listRecentPackages, listRepositoryPage, type RecentPackage } from '../../api/dashboard'
+import { listRecentPackages, type RecentPackage } from '../../api/dashboard'
+import { listAllRepositories } from '../../api/repositories'
 import { listProjects } from '../../api/projects'
 import AppButton from '../../components/AppButton.vue'
 import PageHeader from '../../components/PageHeader.vue'
@@ -93,11 +94,11 @@ const examples = computed(() => [...new Map(recent.value.map((p) => [p.name, p])
 async function loadSupport(): Promise<void> {
   loadError.value = ''
   const [repos, latest, projects] = await Promise.allSettled([
-    listRepositoryPage({ sort: 'name', limit: 100 }),
+    listAllRepositories({ sort: 'name' }),
     listRecentPackages({ mine: false, limit: 5 }),
     listProjects(),
   ])
-  if (repos.status === 'fulfilled') repoNames.value = repos.value.repositories.map((r) => r.name)
+  if (repos.status === 'fulfilled') repoNames.value = repos.value.map((r) => r.name)
   if (latest.status === 'fulfilled') recent.value = latest.value
   // The caller's own projects: the project filter only matches projects the caller holds a role in.
   if (projects.status === 'fulfilled') {
