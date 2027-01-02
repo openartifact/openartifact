@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 69abcd7b060cefeaac185b31c23f252ebb17817ddee443b296cf12352aaecb82 -->
+<!-- English source sha256: f5a1df6f3998cc839314a61601439f280a882edaf9781063529142ba641efcca -->
 
 # Kairos
 
@@ -117,21 +117,37 @@ kairos/packages:repository.yaml
 
 ### 2. 在联网侧保存镜像
 
-这里使用 [crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane)。如果仓库是私有的,先用 `crane auth login HOST` 登录。
+这里使用 [crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane)。如果仓库是私有的,先用 `crane auth login HOST -u NAME --password-stdin` 登录,并向它提供可读取的访问令牌。
 
 ```sh
+rm -rf bundle
 while read -r image; do
   crane pull --format=oci "HOST/quay/$image" "bundle/$image"
 done < images.txt
 ```
 
-Kairos 几乎每天发布新的 luet 索引。请在同一次运行里保存索引和软件包,让它们相互匹配。
+Kairos 几乎每天发布新的 luet 索引。请在同一次运行里保存索引和软件包,让它们相互匹配。每次都从空的 `bundle` 目录开始:`crane pull` 会追加到已有的镜像里,随后 `crane push` 会拒绝它。
+
+节点还需要你自己的系统镜像。选择一种方式,并在循环之后加上对应的命令:
+
+- **复制你构建好的镜像。**对节点要安装或升级到的每个版本重复执行:
+
+  ```sh
+  crane pull --format=oci HOST/os/kairos:1.0.0 bundle/os/kairos:1.0.0
+  ```
+
+- **在隔离侧构建。**保存 Dockerfile 的基础镜像:
+
+  ```sh
+  crane pull --format=oci ubuntu:24.04 bundle/ubuntu:24.04
+  ```
 
 ### 3. 在隔离侧载入
 
-把 `images.txt` 和 `bundle` 目录带过去。创建一个托管的 `docker` 仓库(这里叫 `mirror`),然后推送:
+把 `images.txt` 和 `bundle` 目录带过去。创建两个托管的 `docker` 仓库(这里叫 `mirror` 和 `os`)。用隔离站点服务端上对两者都有写权限的令牌登录,然后推送:
 
 ```sh
+printf '%s' '<AIRGAP_TOKEN>' | crane auth login AIRGAP_HOST -u mirror --password-stdin
 while read -r image; do
   crane push "bundle/$image" "AIRGAP_HOST/mirror/$image"
 done < images.txt
@@ -139,9 +155,18 @@ done < images.txt
 
 摘要保持不变,所以按摘要固定的引用继续有效。不要给 `crane push` 加 `--index`:它会把镜像包进一个摘要不同的新索引。
 
+然后推送你为系统镜像保存的内容:
+
+- **复制的镜像:**`crane push bundle/os/kairos:1.0.0 AIRGAP_HOST/os/kairos:1.0.0`,每个版本执行一次。
+- **基础镜像:**`crane push bundle/ubuntu:24.04 AIRGAP_HOST/mirror/ubuntu:24.04`。完成第 4 步后再构建系统镜像,并推送到 `AIRGAP_HOST/os/kairos`。
+
 ### 4. 使用镜像仓库
 
 在 Dockerfile 和 `luet.yaml` 里把 `HOST/quay` 换成 `AIRGAP_HOST/mirror`。luet 会列出索引里的每个软件包,但只能安装你复制过的那些。
+
+如果在隔离侧构建,还要把 `FROM ubuntu:24.04` 改成 `FROM AIRGAP_HOST/mirror/ubuntu:24.04`。构建仍然需要[基础发行版的软件包](#选择仓库)。
+
+在 cloud-config 里,让 `install.source` 和 `upgrade.system.source` 指向隔离站点的服务端,例如 `oci:AIRGAP_HOST/os/kairos:1.0.0`,并使用该服务端的只读令牌。
 
 不要为这个仓库开启[不可变发布](../operations/trash.md#不可变发布)。下一次复制必须移动索引标签。
 
