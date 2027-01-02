@@ -45,6 +45,7 @@ type Row struct {
 	SHA256    string
 	BlobKey   string
 	SizeBytes int64
+	UpdatedAt time.Time
 }
 
 // Spec holds what differs between the formats served by Handler. A is the
@@ -215,6 +216,13 @@ func (h *Handler[A, S]) handleDownload(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("Content-Length", strconv.FormatInt(row.SizeBytes, 10))
+
+	if !row.UpdatedAt.IsZero() {
+		w.Header().Set("Last-Modified", row.UpdatedAt.UTC().Format(http.TimeFormat))
+	}
+
 	if r.Method != http.MethodHead &&
 		h.TryPresign(
 			w,
@@ -228,9 +236,6 @@ func (h *Handler[A, S]) handleDownload(w http.ResponseWriter, r *http.Request, r
 		) {
 		return
 	}
-
-	w.Header().Set("Content-Type", "application/octet-stream")
-	w.Header().Set("Content-Length", strconv.FormatInt(row.SizeBytes, 10))
 
 	if r.Method == http.MethodHead {
 		w.WriteHeader(http.StatusOK)

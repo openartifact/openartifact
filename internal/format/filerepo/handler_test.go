@@ -27,6 +27,7 @@ type fileRow struct {
 	Size                int64
 	Path                string
 	CreatedAt           time.Time
+	UpdatedAt           time.Time
 }
 
 // store is an in-memory table shared by the spec closures.
@@ -78,10 +79,16 @@ func newSpec(format string, kind models.TrashKind, groupKey string, s *store) fi
 			return nil
 		},
 		View: func(a *fileRow) filerepo.Row {
-			return filerepo.Row{ID: a.ID, SHA256: a.SHA256, BlobKey: a.BlobKey, SizeBytes: a.Size}
+			return filerepo.Row{ID: a.ID, SHA256: a.SHA256, BlobKey: a.BlobKey, SizeBytes: a.Size, UpdatedAt: a.UpdatedAt}
 		},
 		Stamp: func(a *fileRow, blobKey string, createdAt time.Time, _ bool) {
-			a.BlobKey, a.CreatedAt = blobKey, createdAt
+			// Like the real INSERT: a missing origin time becomes now, and
+			// updated_at follows the write so Last-Modified can change.
+			if createdAt.IsZero() {
+				createdAt = time.Now()
+			}
+
+			a.BlobKey, a.CreatedAt, a.UpdatedAt = blobKey, createdAt, createdAt
 		},
 	}
 }
@@ -175,14 +182,34 @@ func TestFormatSpecificsFlowThroughTheSharedHandler(t *testing.T) {
 				t.Errorf("blob metadata[%q] = %q, want org.example (metadata %v)", tt.groupKey, got, r.bs.meta)
 			}
 
-			r.expect(http.StatusOK, http.MethodHead, filePath, "")
+			head := r.do(http.MethodHead, filePath, "")
+			if head.Code != http.StatusOK {
+				t.Fatalf("HEAD = %d, want 200", head.Code)
+			}
+
+			firstModified := head.Header().Get("Last-Modified")
+			if firstModified == "" {
+				t.Fatal("HEAD missing Last-Modified")
+			}
 
 			if rec := r.do(http.MethodGet, filePath, ""); rec.Code != http.StatusOK || rec.Body.String() != "data" {
 				t.Errorf("GET = %d %q, want 200 data", rec.Code, rec.Body.String())
+			} else if rec.Header().Get("Last-Modified") != firstModified {
+				t.Errorf("GET Last-Modified = %q, want %q", rec.Header().Get("Last-Modified"), firstModified)
 			}
 
 			r.expect(http.StatusCreated, http.MethodPut, filePath, "data")  // same bytes: no-op
 			r.expect(http.StatusCreated, http.MethodPut, filePath, "newer") // different bytes replace
+
+			// The store stamps updated_at on overwrite. HTTP dates have one-second
+			// resolution, so move the stamp forward and check Last-Modified follows.
+			for _, row := range r.tbl.rows {
+				row.UpdatedAt = row.UpdatedAt.Add(2 * time.Second)
+			}
+
+			if got := r.do(http.MethodHead, filePath, "").Header().Get("Last-Modified"); got == "" || got == firstModified {
+				t.Errorf("Last-Modified after a newer stamp = %q, want a later time than %q", got, firstModified)
+			}
 
 			if len(r.tbl.rows) != 1 {
 				t.Fatalf("rows after republish = %d, want 1", len(r.tbl.rows))
