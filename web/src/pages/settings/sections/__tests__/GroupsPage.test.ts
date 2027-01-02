@@ -33,6 +33,7 @@ interface Server {
   sharedLimit?: number
   /** Holds the membership reads of a group until its promise settles. */
   hold?: Record<string, Promise<void>>
+  memberReadFailures?: Record<string, { status: number; error: string }>
   /** Most membership and assignment reads in flight at the same time, and the reads the shared limit refused. */
   maxFanOutInFlight: number
   refusedByLimit: number
@@ -111,7 +112,10 @@ function startServer(init: Partial<Pick<Server, 'groups' | 'members' | 'permissi
       const list = (server.members[gid!] ??= [])
       if (method === 'POST') list.push(uid!)
       else if (method === 'DELETE') server.members[gid!] = list.filter((m) => m !== uid)
-      else if (server.hold?.[gid!])
+      else if (server.memberReadFailures?.[gid!]) {
+        const fail = server.memberReadFailures[gid!]!
+        return json({ error: fail.error }, fail.status)
+      } else if (server.hold?.[gid!])
         return server.hold[gid!]!.then(() => json({ data: server.members[gid!]!.map((id) => USERS.find((u) => u.id === id)) }))
       else
         return fanOutRead(() =>
@@ -444,6 +448,103 @@ describe('GroupsPage delete', () => {
 })
 
 describe('GroupsPage members drawer', () => {
+  it('distinguishes an unavailable member list from an empty group and retries', async () => {
+    const server = startServer()
+    const wrapper = await mountPage()
+    server.memberReadFailures = { g1: { status: 500, error: 'members unavailable' } }
+    await wrapper.find('button[aria-label$=": devs"]').trigger('click')
+    await flushPromises()
+    const dialog = () => document.body.querySelector('[role="dialog"]')!
+    const error = () => dialog().querySelector('[data-testid="group-members-error"]')
+    expect(error()?.textContent).toContain('members unavailable')
+    expect(dialog().textContent).not.toContain('This group has no members')
+    expect(byId('group-member-search').disabled).toBe(true)
+    expect(document.querySelectorAll('.max-h-40 button')).toHaveLength(0)
+    delete server.memberReadFailures.g1
+    ;(error()!.querySelector('button') as HTMLButtonElement).click()
+    await flushPromises()
+    expect(error()).toBeNull()
+    expect(dialog().textContent).toContain('Alice Liddell')
+    expect(byId('group-member-search').disabled).toBe(false)
+    await typeInto(byId('group-member-search'), 'alice')
+    expect(document.querySelectorAll('.max-h-40 button')).toHaveLength(0)
+    wrapper.unmount()
+  })
+
+  for (const operation of ['add', 'remove'] as const) {
+    it(`reports a successful ${operation} even if refreshing members fails`, async () => {
+      const server = startServer()
+      const wrapper = await mountPage()
+      const group = operation === 'add' ? 'admins' : 'devs'
+      const gid = operation === 'add' ? 'g2' : 'g1'
+      const uid = operation === 'add' ? 'u2' : 'u1'
+      await wrapper.find(`button[aria-label$=": ${group}"]`).trigger('click')
+      await flushPromises()
+      server.memberReadFailures = { [gid]: { status: 500, error: 'refresh unavailable' } }
+      if (operation === 'add') {
+        await typeInto(byId('group-member-search'), 'bob')
+        ;(Array.from(document.querySelectorAll('.max-h-40 button')).find((b) => b.textContent?.trim() === 'bob') as HTMLButtonElement).click()
+      } else {
+        buttonByLabel('Remove member: alice').click()
+      }
+      await flushPromises()
+      expect(server.calls).toEqual([{ method: operation === 'add' ? 'POST' : 'DELETE', url: `/api/v1/groups/${gid}/members/${uid}`, body: undefined }])
+      expect(server.members[gid]).toEqual(operation === 'add' ? ['u2'] : [])
+      expect(wrapper.toasts.visible.some((x) => x.level === 'success')).toBe(true)
+      expect(wrapper.toasts.visible.some((x) => x.level === 'error')).toBe(false)
+      const error = () => document.body.querySelector('[data-testid="group-members-error"]')
+      expect(error()?.textContent).toContain('refresh unavailable')
+      expect(byId('group-member-search').disabled).toBe(true)
+      expect(wrapper.find(`button[aria-label$=": ${group}"]`).text()).toBe('—')
+      delete server.memberReadFailures[gid]
+      ;(error()!.querySelector('button') as HTMLButtonElement).click()
+      await flushPromises()
+      expect(error()).toBeNull()
+      expect(wrapper.find(`button[aria-label$=": ${group}"]`).text()).toBe(operation === 'add' ? '1' : '0')
+      expect(server.calls).toHaveLength(1)
+      if (operation === 'add') expect(buttonByLabel('Remove member: bob')).not.toBeNull()
+      else expect(buttonByLabel('Remove member: alice')).toBeNull()
+      wrapper.unmount()
+    })
+  }
+
+  it('ignores a late failure after another group is selected', async () => {
+    const server = startServer()
+    const wrapper = await mountPage()
+    let rejectOld = (_: unknown) => {}
+    server.hold = { g1: new Promise<void>((_, reject) => (rejectOld = reject)) }
+    await wrapper.find('button[aria-label$=": devs"]').trigger('click')
+    await wrapper.find('button[aria-label$=": admins"]').trigger('click')
+    await flushPromises()
+    rejectOld(new Error('late failure'))
+    await flushPromises()
+    expect(document.body.querySelector('[data-testid="group-members-error"]')).toBeNull()
+    expect(byId('group-member-search').disabled).toBe(false)
+    expect(wrapper.toasts.visible.some((x) => x.level === 'error')).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('ignores the failed original request after closing and reopening the same group', async () => {
+    const server = startServer()
+    const wrapper = await mountPage()
+    let rejectOld = (_: unknown) => {}
+    server.hold = { g1: new Promise<void>((_, reject) => (rejectOld = reject)) }
+    await wrapper.find('button[aria-label$=": devs"]').trigger('click')
+    await flushPromises()
+    const close = Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent?.trim() === 'Close') as HTMLButtonElement
+    close.click()
+    await flushPromises()
+    delete server.hold.g1
+    await wrapper.find('button[aria-label$=": devs"]').trigger('click')
+    await flushPromises()
+    rejectOld(new Error('late failure'))
+    await flushPromises()
+    expect(document.body.querySelector('[role="dialog"]')?.textContent).toContain('Alice Liddell')
+    expect(document.body.querySelector('[data-testid="group-members-error"]')).toBeNull()
+    expect(byId('group-member-search').disabled).toBe(false)
+    wrapper.unmount()
+  })
+
   it('keeps a late answer for a previously opened group out of the drawer', async () => {
     const server = startServer({ members: { g1: ['u1'], g2: [] } })
     const wrapper = await mountPage()

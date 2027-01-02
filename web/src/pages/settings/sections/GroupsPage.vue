@@ -21,7 +21,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       @update:search="list.setFilter('q', $event)"
       @clear="list.clear()"
     >
-      <template v-if="all.length" #after>
+      <template v-if="all.length && all.every((g) => memberCounts[String(g.id)] !== undefined)" #after>
         <span class="text-xs text-muted" data-testid="group-counts">{{ tp('settings.groups.counts', { groups: all.length, memberships: totalMembers }) }}</span>
       </template>
     </FilterBar>
@@ -95,10 +95,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
               v-model="memberSearch"
               type="search"
               :placeholder="t('adm.groups.searchUsers')"
+              :disabled="membersLoading || membersError !== null || busyMember !== null"
               class="w-full pl-9 pr-3 h-9 text-sm rounded-lg bg-surface-hover/40 border border-border-strong text-foreground placeholder-muted focus:ring-2 focus:ring-primary/50"
             />
           </div>
-          <div v-if="memberSearch" class="mt-2 space-y-1 max-h-40 overflow-y-auto">
+          <div v-if="memberSearch && !membersLoading && membersError === null" class="mt-2 space-y-1 max-h-40 overflow-y-auto">
             <button
               v-for="user in filteredAvailableUsers"
               :key="user.id"
@@ -115,7 +116,11 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
         <div>
           <h3 class="block text-sm font-medium text-foreground mb-1.5">{{ t('adm.groups.currentMembers') }}</h3>
-          <div v-if="membersLoading" class="text-sm text-muted">{{ t('common.loading') }}</div>
+          <div v-if="membersLoading" class="text-sm text-muted" role="status">{{ t('common.loading') }}</div>
+          <div v-else-if="membersError !== null" role="alert" class="space-y-2" data-testid="group-members-error">
+            <p class="text-sm text-danger">{{ membersError }}</p>
+            <AppButton variant="secondary" size="sm" :disabled="busyMember !== null" @click="retryMembers">{{ t('ui.state.retry') }}</AppButton>
+          </div>
           <div v-else-if="currentMembers.length === 0" class="text-sm text-muted">{{ t('adm.groups.noMembers') }}</div>
           <ul v-else class="space-y-1">
             <li
@@ -207,6 +212,7 @@ const allUsers = ref<UserItem[]>([])
 const saving = ref(false)
 const membersDrawerOpen = ref(false)
 const membersLoading = ref(false)
+const membersError = ref<string | null>(null)
 const busyMember = ref<string | null>(null)
 const selectedGroup = ref<GroupItem | null>(null)
 const newGroupName = ref('')
@@ -267,7 +273,7 @@ const { list, all, refresh: load } = useLocalList({
 const totalMembers = computed(() => Object.values(memberCounts.value).reduce((sum, n) => sum + n, 0))
 
 const filteredAvailableUsers = computed(() => {
-  if (!memberSearch.value) return []
+  if (!memberSearch.value || membersLoading.value || membersError.value !== null) return []
   const query = memberSearch.value.toLowerCase()
   const memberIds = new Set(currentMembers.value.map((m) => m.id))
   return allUsers.value.filter(
@@ -315,12 +321,28 @@ async function submitCreate(): Promise<void> {
 
 const nextMembers = latestOnly()
 
-// The list only fills the drawer while its group is still the selected one and no newer load started.
+// Only the latest read of the currently selected group may change the drawer or count.
 async function refreshMembers(group: GroupItem): Promise<void> {
-  const current = selectedGroup.value?.id === group.id ? nextMembers() : () => false
-  const res = await listGroupMembers(String(group.id))
-  if (current() && selectedGroup.value?.id === group.id) currentMembers.value = res.items
-  memberCounts.value = { ...memberCounts.value, [String(group.id)]: res.items.length }
+  if (selectedGroup.value?.id !== group.id) return
+  const current = nextMembers()
+  const active = () => current() && selectedGroup.value?.id === group.id
+  membersLoading.value = true
+  membersError.value = null
+  try {
+    const res = await listGroupMembers(String(group.id))
+    if (!active()) return
+    currentMembers.value = res.items
+    memberCounts.value = { ...memberCounts.value, [String(group.id)]: res.items.length }
+  } catch (err) {
+    if (active()) membersError.value = err instanceof Error && err.message ? err.message : t('adm.groups.loadMembersFailed')
+  } finally {
+    if (active()) membersLoading.value = false
+  }
+}
+
+function retryMembers(): void {
+  const group = selectedGroup.value
+  if (group && !membersLoading.value && busyMember.value === null) void refreshMembers(group)
 }
 
 async function openMembers(group: GroupItem): Promise<void> {
@@ -328,36 +350,44 @@ async function openMembers(group: GroupItem): Promise<void> {
   currentMembers.value = []
   memberSearch.value = ''
   membersDrawerOpen.value = true
-  membersLoading.value = true
-  try {
-    await refreshMembers(group)
-  } catch (err) {
-    toasts.error(err instanceof Error ? err.message : t('adm.groups.loadMembersFailed'))
-  } finally {
-    if (selectedGroup.value?.id === group.id) membersLoading.value = false
-  }
+  await refreshMembers(group)
 }
 
 function closeMembersDrawer(): void {
+  nextMembers()
   membersDrawerOpen.value = false
   selectedGroup.value = null
   currentMembers.value = []
   memberSearch.value = ''
+  membersLoading.value = false
+  membersError.value = null
+}
+
+function invalidateMemberCount(group: GroupItem): void {
+  const counts = { ...memberCounts.value }
+  delete counts[String(group.id)]
+  memberCounts.value = counts
 }
 
 // Membership changes use the single-member endpoints so concurrent edits and
 // members this page has not loaded are never overwritten.
 async function addMember(user: UserItem): Promise<void> {
   const group = selectedGroup.value
-  if (!group || !user.id) return
+  if (!group || !user.id || membersLoading.value || membersError.value !== null || busyMember.value !== null) return
   busyMember.value = user.id
   try {
-    await addGroupMember(String(group.id), user.id)
-    memberSearch.value = ''
-    await refreshMembers(group)
+    try {
+      await addGroupMember(String(group.id), user.id)
+    } catch (err) {
+      toasts.error(err instanceof Error ? err.message : t('adm.groups.memberAddFailed'))
+      return
+    }
     toasts.success(t('adm.groups.memberAdded'))
-  } catch (err) {
-    toasts.error(err instanceof Error ? err.message : t('adm.groups.memberAddFailed'))
+    invalidateMemberCount(group)
+    if (selectedGroup.value?.id === group.id) {
+      memberSearch.value = ''
+      await refreshMembers(group)
+    }
   } finally {
     busyMember.value = null
   }
@@ -365,14 +395,18 @@ async function addMember(user: UserItem): Promise<void> {
 
 async function removeMember(member: UserItem): Promise<void> {
   const group = selectedGroup.value
-  if (!group || !member.id) return
+  if (!group || !member.id || membersLoading.value || membersError.value !== null || busyMember.value !== null) return
   busyMember.value = member.id
   try {
-    await removeGroupMember(String(group.id), member.id)
-    await refreshMembers(group)
+    try {
+      await removeGroupMember(String(group.id), member.id)
+    } catch (err) {
+      toasts.error(err instanceof Error ? err.message : t('adm.groups.memberRemoveFailed'))
+      return
+    }
     toasts.success(t('adm.groups.memberRemoved'))
-  } catch (err) {
-    toasts.error(err instanceof Error ? err.message : t('adm.groups.memberRemoveFailed'))
+    invalidateMemberCount(group)
+    if (selectedGroup.value?.id === group.id) await refreshMembers(group)
   } finally {
     busyMember.value = null
   }
