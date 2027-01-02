@@ -118,8 +118,29 @@ type StorageConfig struct {
 	GCSHMACSecret string `yaml:"gcsHmacSecret"`
 	// AzureAccountName is the Azure storage account name.
 	AzureAccountName string `yaml:"azureAccountName"`
-	// AzureAccountKey is the Azure storage account key.
+	// AzureAuth selects how requests are authenticated: shared_key (default,
+	// needs AzureAccountKey), entra (credential chain: client secret, workload
+	// identity, managed identity), or one of client_secret, workload_identity
+	// and managed_identity to pin a single credential.
+	AzureAuth string `yaml:"azureAuth"`
+	// AzureAccountKey is the Azure storage account key (shared_key only).
 	AzureAccountKey string `yaml:"azureAccountKey"`
+	// AzureTenantID is the Entra tenant (client_secret, workload_identity);
+	// empty falls back to AZURE_TENANT_ID.
+	AzureTenantID string `yaml:"azureTenantId"`
+	// AzureClientID is the app registration or managed identity client id;
+	// empty falls back to AZURE_CLIENT_ID. For managed_identity it selects a
+	// user-assigned identity.
+	AzureClientID string `yaml:"azureClientId"`
+	// AzureClientSecret is the app registration's client secret; empty falls
+	// back to AZURE_CLIENT_SECRET.
+	AzureClientSecret string `yaml:"azureClientSecret"`
+	// AzureFederatedTokenFile is the projected service account token of
+	// workload identity; empty falls back to AZURE_FEDERATED_TOKEN_FILE.
+	AzureFederatedTokenFile string `yaml:"azureFederatedTokenFile"`
+	// AzureAuthorityHost is the Entra authority of a sovereign cloud; empty
+	// falls back to AZURE_AUTHORITY_HOST, then https://login.microsoftonline.com.
+	AzureAuthorityHost string `yaml:"azureAuthorityHost"`
 	// AzureContainerName is the Azure container name.
 	AzureContainerName string `yaml:"azureContainerName"`
 	// AzureEndpoint is the blob service URL, for Azurite or a sovereign cloud;

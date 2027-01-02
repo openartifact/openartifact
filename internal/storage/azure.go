@@ -48,11 +48,17 @@ type AzureBlobStore struct {
 	// uploadBuffers recycles the block buffers of AppendUpload (*[]byte).
 	uploadBuffers *sync.Pool
 	accountName   string
-	accountKey    []byte // decoded
+	accountKey    []byte // decoded; empty with Entra ID authentication
 	containerName string
 	baseURL       string // <endpoint>/<container>, no trailing slash
-	presignTTL    time.Duration
-	client        *http.Client
+	serviceURL    string // <endpoint>, no trailing slash
+	// tokens authenticates with Entra ID bearer tokens; nil means Shared Key.
+	tokens azureTokenSource
+	// delegation caches the user delegation key that signs SAS URLs under
+	// Entra ID authentication.
+	delegation *azureDelegationCache
+	presignTTL time.Duration
+	client     *http.Client
 
 	// now is the clock of request dates and SAS expiries.
 	now func() time.Time
@@ -63,7 +69,9 @@ type AzureBlobStore struct {
 	maxPutBlob int64
 }
 
-// NewAzureBlobStore creates a new Azure Blob Storage backend. The blob service
+// NewAzureBlobStore creates a new Azure Blob Storage backend authenticated with
+// the account key (cfg.AzureAuth shared_key, the default) or Microsoft Entra ID.
+// The blob service
 // is cfg.AzureEndpoint, or https://<account>.blob.core.windows.net when empty.
 func NewAzureBlobStore(cfg StorageConfig) (*AzureBlobStore, error) {
 	if cfg.AzureAccountName == "" {
@@ -74,17 +82,40 @@ func NewAzureBlobStore(cfg StorageConfig) (*AzureBlobStore, error) {
 		return nil, ErrAzureAccountNameInvalid
 	}
 
-	if cfg.AzureAccountKey == "" {
-		return nil, ErrAzureAccountKeyRequired
-	}
-
 	if cfg.AzureContainerName == "" {
 		return nil, ErrAzureContainerNameRequired
 	}
 
-	key, err := base64.StdEncoding.DecodeString(cfg.AzureAccountKey)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %w", ErrAzureAccountKeyInvalid, err)
+	var (
+		key    []byte
+		tokens azureTokenSource
+	)
+
+	switch cfg.AzureAuth {
+	case "", AzureAuthSharedKey:
+		if cfg.AzureAccountKey == "" {
+			return nil, ErrAzureAccountKeyRequired
+		}
+
+		var err error
+
+		key, err = base64.StdEncoding.DecodeString(cfg.AzureAccountKey)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", ErrAzureAccountKeyInvalid, err)
+		}
+	case AzureAuthEntra, AzureAuthClientSecret, AzureAuthWorkloadIdentity, AzureAuthManagedIdentity:
+		if cfg.AzureAccountKey != "" {
+			return nil, ErrAzureAccountKeyForbidden
+		}
+
+		var err error
+
+		tokens, err = newAzureTokenSource(resolveAzureEntra(cfg), time.Now)
+		if err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("%w: %q", ErrAzureAuthInvalid, cfg.AzureAuth)
 	}
 
 	endpoint := strings.TrimRight(strings.TrimSpace(cfg.AzureEndpoint), "/")
@@ -112,7 +143,10 @@ func NewAzureBlobStore(cfg StorageConfig) (*AzureBlobStore, error) {
 		uploadBuffers:    &sync.Pool{},
 		accountName:      cfg.AzureAccountName,
 		accountKey:       key,
+		tokens:           tokens,
+		delegation:       &azureDelegationCache{},
 		containerName:    cfg.AzureContainerName,
+		serviceURL:       endpoint,
 		baseURL:          endpoint + "/" + cfg.AzureContainerName,
 		presignTTL:       ttl,
 		client:           newStreamingHTTPClient(cfg.dialGuardedTransport()),
@@ -160,7 +194,8 @@ func escapeBlobName(name string) string {
 	return strings.Join(parts, "/")
 }
 
-// newRequest builds and Shared Key signs a request.
+// newRequest builds and authorizes a request: Shared Key signed, or carrying an
+// Entra ID bearer token.
 func (a *AzureBlobStore) newRequest(ctx context.Context, c azureCall) (*http.Request, error) {
 	target := a.blobURL(c.blob)
 	if len(c.query) > 0 {
@@ -190,7 +225,7 @@ func (a *AzureBlobStore) newRequest(ctx context.Context, c azureCall) (*http.Req
 	req.Header.Set("X-Ms-Date", a.now().UTC().Format(http.TimeFormat))
 	req.Header.Set("X-Ms-Version", azureAPIVersion)
 
-	if err := a.signRequest(req); err != nil {
+	if err := a.authorize(ctx, req); err != nil {
 		return nil, err
 	}
 
@@ -223,6 +258,22 @@ func azureStatusError(op string, resp *http.Response) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 
 	return fmt.Errorf("%w: %s returned %d: %s", ErrAzureUnexpectedStatus, op, resp.StatusCode, strings.TrimSpace(string(body)))
+}
+
+// authorize sets the Authorization header of req.
+func (a *AzureBlobStore) authorize(ctx context.Context, req *http.Request) error {
+	if a.tokens == nil {
+		return a.signRequest(req)
+	}
+
+	auth, err := azureBearer(ctx, a.tokens)
+	if err != nil {
+		return err
+	}
+
+	req.Header.Set("Authorization", auth)
+
+	return nil
 }
 
 // signRequest adds the Shared Key Authorization header to req. Every x-ms-*
