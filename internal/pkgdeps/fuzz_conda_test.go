@@ -152,8 +152,8 @@ func fuzzCondaCheckFinished(t *testing.T, deps []Dep) {
 			}
 		}
 
-		if i > 0 && deps[i-1].Name >= d.Name {
-			t.Fatalf("dependencies %d and %d are not sorted by unique name: %q, %q", i-1, i, deps[i-1].Name, d.Name)
+		if i > 0 && compareDeps(deps[i-1], d) >= 0 {
+			t.Fatalf("dependencies %d and %d are not sorted by unique name and version: %+v, %+v", i-1, i, deps[i-1], d)
 		}
 	}
 }

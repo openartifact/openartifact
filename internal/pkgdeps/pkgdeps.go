@@ -15,12 +15,13 @@
 package pkgdeps
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/ai/manifest"
@@ -63,7 +64,8 @@ type Dep struct {
 
 // Result is the dependency list of a package.
 type Result struct {
-	// Deps are the dependencies, deduplicated by name, in a stable order.
+	// Deps are the dependencies, deduplicated by name and version, in a stable
+	// order. A lockfile can pin several versions of one name.
 	Deps []Dep
 	// Namespace is the purl namespace of the package and its dependencies for
 	// ecosystems that require one (deb, rpm); "" when it cannot be told.
@@ -179,10 +181,14 @@ func part(parts []manifest.Part, label string) (string, bool) {
 	return "", false
 }
 
-// finish drops unnamed entries, bounds field lengths, deduplicates by name
-// (an entry with an exact version beats one with only a range) and sorts.
+// finish drops unnamed entries, bounds field lengths, deduplicates by name and
+// version (an entry with only a range gives way to one with an exact version)
+// and sorts.
 func finish(in []Dep) []Dep {
-	byName := make(map[string]int, len(in))
+	type key struct{ name, version string }
+
+	index := make(map[key]int, len(in))
+	pinned := make(map[string]bool, len(in))
 	out := make([]Dep, 0, len(in))
 
 	for _, d := range in {
@@ -191,22 +197,24 @@ func finish(in []Dep) []Dep {
 		d.Range = clip(strings.TrimSpace(d.Range))
 		d.License = clip(strings.TrimSpace(d.License))
 
-		if d.Name == "" {
+		if _, dup := index[key{d.Name, d.Version}]; dup || d.Name == "" || (d.Version == "" && pinned[d.Name]) {
 			continue
 		}
 
-		if i, dup := byName[d.Name]; dup {
-			if out[i].Version == "" && d.Version != "" {
-				if d.Range == "" {
-					d.Range = out[i].Range
-				}
+		pinned[d.Name] = pinned[d.Name] || d.Version != ""
 
-				if d.License == "" {
-					d.License = out[i].License
-				}
-
-				out[i] = d
+		if i, ranged := index[key{d.Name, ""}]; ranged {
+			if d.Range == "" {
+				d.Range = out[i].Range
 			}
+
+			if d.License == "" {
+				d.License = out[i].License
+			}
+
+			delete(index, key{d.Name, ""})
+			index[key{d.Name, d.Version}] = i
+			out[i] = d
 
 			continue
 		}
@@ -215,13 +223,18 @@ func finish(in []Dep) []Dep {
 			break
 		}
 
-		byName[d.Name] = len(out)
+		index[key{d.Name, d.Version}] = len(out)
 		out = append(out, d)
 	}
 
-	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	slices.SortFunc(out, compareDeps)
 
 	return out
+}
+
+// compareDeps orders dependencies by name, then version.
+func compareDeps(a, b Dep) int {
+	return cmp.Or(strings.Compare(a.Name, b.Name), strings.Compare(a.Version, b.Version))
 }
 
 func clip(s string) string {
@@ -233,8 +246,9 @@ func clip(s string) string {
 }
 
 // merge combines a manifest list with a lockfile list: a locked package takes
-// the locked (exact) version and keeps the manifest's range; packages only the
-// lockfile knows (transitive dependencies) are appended.
+// the locked (exact) version and keeps the manifest's range, unless the lockfile
+// pins several versions of it: nothing here tells which one the range resolved
+// to. Packages only the lockfile knows (transitive dependencies) are appended.
 func merge(manifestDeps, locked []Dep) []Dep {
 	if len(locked) == 0 {
 		return manifestDeps
@@ -247,20 +261,27 @@ func merge(manifestDeps, locked []Dep) []Dep {
 
 	out := make([]Dep, 0, len(locked)+len(manifestDeps))
 
-	seen := make(map[string]bool, len(locked))
+	versions := make(map[string]string, len(locked))
+	several := make(map[string]bool)
 
 	for _, d := range locked {
-		if r := ranges[d.Name]; r != "" && d.Range == "" {
-			d.Range = r
+		if v, ok := versions[d.Name]; ok && v != d.Version {
+			several[d.Name] = true
 		}
 
-		seen[d.Name] = true
+		versions[d.Name] = d.Version
+	}
+
+	for _, d := range locked {
+		if d.Range == "" && !several[d.Name] {
+			d.Range = ranges[d.Name]
+		}
 
 		out = append(out, d)
 	}
 
 	for _, d := range manifestDeps {
-		if !seen[d.Name] {
+		if _, ok := versions[d.Name]; !ok {
 			out = append(out, d)
 		}
 	}

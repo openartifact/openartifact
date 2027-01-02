@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: d2ff03c2af156d8770b4b2056c0e74f4bb81fff4d65e4b2858b6bc1e1f258a94 -->
+<!-- English source sha256: a5270116f922ea6156782f2131f35209b3178ce3527b974cc02b17d50027bcb2 -->
 
 # SBOM 与 VEX
 
@@ -88,7 +88,7 @@ spdx3-validate --json sbom.spdx3.json -s 3.0.1
 | rpm | 头部的 `Requires` | 跳过 rpmlib 特性、文件路径以及共享库或布尔能力;purl 命名空间由 `Vendor` 或发行版标签推导 |
 | rubygems | gemspec 的运行时依赖 | 只有 `= x.y.z` 钉住版本 |
 
-依赖清单只给出范围而没有版本的依赖没有 `version`,它的 purl 也不带版本;范围保存在 CycloneDX 组件的属性 `openartifact:version_range` 里。读不了的文件(损坏、不是文件名所说的那种归档)只留下属性这一处来源,并记录日志。**无法安全**读取的文件(清单或 lockfile 超过 8 MiB、解压流超过上限,或归档里同一个清单有两个候选)会让请求以 `422 unsafe_artifact` 失败。每个制品最多列出 10 000 条依赖。见[属性](../repositories/properties.md)。
+依赖清单只给出范围而没有版本的依赖没有 `version`,它的 purl 也不带版本;范围保存在 CycloneDX 组件的属性 `openartifact:version_range` 里。lockfile 为同一个软件包钉住多个版本时,每个版本各列出一次,不带范围。读不了的文件(损坏、不是文件名所说的那种归档)只留下属性这一处来源,并记录日志。**无法安全**读取的文件(清单或 lockfile 超过 8 MiB、解压流超过上限,或归档里同一个清单有两个候选)会让请求以 `422 unsafe_artifact` 失败。每个制品最多列出 10 000 条依赖。见[属性](../repositories/properties.md)。
 
 ## 容器镜像 SBOM
 
