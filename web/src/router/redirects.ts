@@ -72,7 +72,8 @@ const LEGACY_ARTIFACT = /^\/repos\/[^/]+\/packages\/([^/]+)\/([^/]+)\/?$/
  * with the package name as ONE encoded segment (`%2F` for slashes) and the version in
  * `?version=`. New links are `/repos/:repo/packages/:pkg` (+ `/versions/:v`).
  * A URL is legacy when its raw path has exactly two segments after `packages` and
- * the first is a format id; a stray `?version=` is moved into the path either way.
+ * the first is a format id as it stands: `artifactPath` escapes a letter of it in the link of a
+ * package that is really named like that. A stray `?version=` is moved into the path either way.
  */
 const legacyArtifactRedirect: NavigationGuard = (to) => {
   if (to.name !== 'artifact') return true
@@ -81,7 +82,7 @@ const legacyArtifactRedirect: NavigationGuard = (to) => {
   let legacy = false
   const m = LEGACY_ARTIFACT.exec(to.path)
   try {
-    if (m && LEGACY_FORMAT_IDS.has(decodeURIComponent(m[1]))) {
+    if (m && LEGACY_FORMAT_IDS.has(m[1])) {
       pkg = decodeURIComponent(m[2])
       legacy = true
     }

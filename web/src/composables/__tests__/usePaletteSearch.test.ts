@@ -42,7 +42,7 @@ describe('usePaletteSearch', () => {
     await wait(40)
     expect(s.status.value).toBe('ready')
     expect(s.entities.value.repositories[0]).toMatchObject({ to: '/repos/web%20npm', format: 'npm' })
-    expect(s.entities.value.packages[0]!.to).toBe('/repos/web-npm/packages/%40acme/ui-kit')
+    expect(s.entities.value.packages[0]!.to).toBe('/repos/web-npm/packages/@acme/ui-kit')
     expect(s.entities.value.projects[0]).toMatchObject({ to: '/projects/storefront', title: 'Storefront' })
     expect(s.entities.value.bundles[0]!.to).toBe('/bundles/shop/2.5.0')
     expect(s.entities.value.users[0]!.to).toBe('/settings/users?q=chen_wei')
