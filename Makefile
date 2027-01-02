@@ -17,11 +17,14 @@ DOCKER_EXTRA_TAG?=
 RUNTIME?=dhi
 # docker-build vulnerability scanners to bundle: none, trivy, grype or all.
 SCANNERS?=none
-# Additional docker-build parameters. The default loads the image into the local
-# image store with an SBOM and a provenance attestation, which needs BuildKit and
-# the containerd image store; mode=max records the base image and its layers too.
-# DOCKER_BUILD_FLAGS= (empty) builds without them.
-DOCKER_BUILD_FLAGS?=--load --sbom=true --provenance=mode=max
+# Additional docker-build parameters. By default the image gets an SBOM and a
+# provenance attestation when Docker can store them (containerd image store and
+# buildx); otherwise this is empty. mode=max records the base image and its layers too.
+# An empty value does not turn attestations off (Docker adds a minimal provenance);
+# DOCKER_BUILD_FLAGS="--sbom=false --provenance=false" does. See "Image build flags"
+# in docs/development/README.md.
+DOCKER_BUILD_FLAGS?=$(shell docker info --format '{{.DriverStatus}}' 2>/dev/null | grep -q io.containerd.snapshotter \
+	&& docker buildx version >/dev/null 2>&1 && echo "--load --sbom=true --provenance=mode=max")
 DOCKER_CONTAINER=openartifact
 
 # Build version metadata injected via -ldflags at link time.
@@ -74,7 +77,7 @@ help:
 	@echo "  dup-baseline    - Rewrite .github/dup-baseline.json from the current tree"
 	@echo "  deadcode        - Fail on Go code that no main package reaches (deadcode)"
 	@echo "  deps            - Download and tidy dependencies"
-	@echo "  docker-build    - Build Docker image (DOCKER_EXTRA_TAG adds another registry/tag, DOCKER_BUILD_FLAGS replaces $(DOCKER_BUILD_FLAGS))"
+	@echo "  docker-build    - Build Docker image (DOCKER_EXTRA_TAG adds another registry/tag, DOCKER_BUILD_FLAGS replaces the detected build flags)"
 	@echo "  docker-run      - Run Docker container"
 	@echo "  docker-stop     - Stop Docker container"
 	@echo "  docker-up       - Build and start the compose stack with version/commit/build time stamped"

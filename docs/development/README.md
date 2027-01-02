@@ -75,7 +75,7 @@ The Go harness in `tests/integration` starts its own database with testcontainer
 | `make deadcode` | Fails when Go code is unreachable from every `main` package; see [dead-code gate](#dead-code-gate) |
 | `make migrate` | `go run ./cmd/server -migrate` (apply migrations and exit) |
 | `make bench`, `make bench-load` | Benchmarks, see [performance](../operations/performance.md) and the note below |
-| `make docker-build` | Builds `openartifact:latest` from `docker/Dockerfile`; set `DOCKER_EXTRA_TAG=registry/image:tag` to add another tag, `DOCKER_BUILD_FLAGS` to change the build parameters |
+| `make docker-build` | Builds `openartifact:latest` from `docker/Dockerfile`; set `DOCKER_EXTRA_TAG=registry/image:tag` to add another tag, `DOCKER_BUILD_FLAGS` to change the [build flags](#image-build-flags) |
 | `make docker-up` | Starts the full stack with `docker compose -f docker/docker-compose.yml up -d --build` |
 
 Notes on single commands:
@@ -83,9 +83,36 @@ Notes on single commands:
 - **`make fmt`** wraps code, not comments, strings or SQL. Split those by hand; `make lint` flags them (`lll`). It rejects unformatted files.
 - **`make docker-build`** takes the runtime base from `RUNTIME`: `dhi` (default, needs `docker login dhi.io`) or `distroless` (anonymous).
 - **`make docker-build DOCKER_EXTRA_TAG=registry.example.com/openartifact:latest`** also tags the built image with that registry reference, while keeping `openartifact:latest`.
-- **`make docker-build DOCKER_BUILD_FLAGS="..."`** replaces the additional `docker build` parameters. The default, `--load --sbom=true --provenance=mode=max`, loads the image into your local Docker with an SBOM and a provenance attestation. `mode=max` also records the base image with its layers and the values of the build arguments, so never pass a secret as a build argument. To add a parameter and keep the default, repeat it: `DOCKER_BUILD_FLAGS="--load --sbom=true --provenance=mode=max --no-cache"`. Attestations need BuildKit and Docker's containerd image store; if the build reports that attestations or manifest lists are not supported, build without them: `make docker-build DOCKER_BUILD_FLAGS=`.
 - **`make docker-up`** passes `VERSION`, the short SHA and the RFC 3339 build time as build args. It needs `docker/.env` copied from [`docker/.env.example`](../../docker/.env.example). Without dhi.io access set `OPENARTIFACT_RUNTIME=distroless`.
 - **`make bench`** links every package's benchmark binary under `GOTMPDIR`. Go defaults that to `/tmp`, which on a small tmpfs fails with `link: cannot write /tmp/go-link-...: disk quota exceeded`. The target uses `$GOTMPDIR` when set, otherwise `$XDG_CACHE_HOME/openartifact-bench` (or `~/.cache/openartifact-bench`). Running `go test -bench` by hand on such a machine needs `GOTMPDIR` on a disk with a few GB free.
+
+### Image build flags
+
+`DOCKER_BUILD_FLAGS` sets the additional `docker build` parameters of `make docker-build` and `make docker-run`:
+
+- **Default:** with Docker's containerd image store and buildx, the flags are `--load --sbom=true --provenance=mode=max`, which add an SBOM and a provenance attestation. Otherwise no flags are passed.
+- **Secrets:** `mode=max` records the base image, its layers and the values of the build arguments. Never pass a secret as a build argument.
+- **Customize:** your value replaces the default. To add a parameter, repeat the default flags with it.
+- **Turn off:** pass `--sbom=false --provenance=false`. An empty value does not turn attestations off: Docker then adds its own minimal provenance (`mode=min`) when the image store supports it.
+- **Docker's documentation:** [build attestations](https://docs.docker.com/build/metadata/attestations/) describes this default and how to disable it, [provenance](https://docs.docker.com/build/metadata/attestations/slsa-provenance/) what `mode=min` and `mode=max` record.
+- **Troubleshooting:** turn attestations off if the build reports that they or manifest lists are not supported, or if it cannot pull `docker/buildkit-syft-scanner`, the SBOM scanner, from Docker Hub.
+
+```sh
+# Keep the default flags and add one
+make docker-build DOCKER_BUILD_FLAGS="--load --sbom=true --provenance=mode=max --no-cache"
+
+# No attestations
+make docker-build DOCKER_BUILD_FLAGS="--sbom=false --provenance=false"
+
+# No additional flags: Docker still adds its minimal provenance
+make docker-build DOCKER_BUILD_FLAGS=
+```
+
+To see whether the built image has attestations, look at its media type. With the containerd image store, a build for one platform is an `image.index` with attestations and an `image.manifest` without them:
+
+```sh
+docker image inspect openartifact:latest --format '{{.Descriptor.mediaType}}'
+```
 
 ## Web UI development
 

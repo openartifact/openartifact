@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: be25b92916b40c0373c73eb048583ee21be97957facb4ff03994700edebc5478 -->
+<!-- English source sha256: b4d2e537822a6593d7b7e05e5b1bf78a3c7fe4912a97ff0bc542883276ae2c8e -->
 
 # 安装
 
@@ -389,7 +389,7 @@ openartifact -version    # <version> <commit> <build time> <go>/<os>/<arch>
 其他有用的 target:
 
 - `make migrate` 运行数据库迁移后退出。
-- `make docker-build` 构建镜像 `openartifact:latest`。
+- `make docker-build` 构建镜像 `openartifact:latest`;如果 Docker 能够存储,还会附带 SBOM 和来源证明([构建参数及关闭方法](../../development/README.md#image-build-flags))。
 - `make docker-run` 用 `docker/.env` 里的外部 PostgreSQL 运行该镜像。
 
 开发用的 target 见[开发指南](../../development/README.md)。
