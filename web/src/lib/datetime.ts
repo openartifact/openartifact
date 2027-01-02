@@ -13,10 +13,16 @@ function toDate(value: DateInput): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
+function timestampMs(value: string | null | undefined): number {
+  if (value === null || value === undefined || value === '') return Number.NEGATIVE_INFINITY
+  const ms = Date.parse(value)
+  return Number.isNaN(ms) ? Number.NEGATIVE_INFINITY : ms
+}
+
 /** Orders two RFC 3339 timestamps (UTC, as the API writes them) oldest first; missing sorts as oldest. */
 export function compareTimestamps(a: string | null | undefined, b: string | null | undefined): number {
-  const x = a ?? ''
-  const y = b ?? ''
+  const x = timestampMs(a)
+  const y = timestampMs(b)
   return x < y ? -1 : x > y ? 1 : 0
 }
 

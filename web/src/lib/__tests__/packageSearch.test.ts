@@ -55,4 +55,14 @@ describe('result mapping', () => {
     expect(rows.map((r) => r.version)).toEqual(['2.0.0', '1.0.0'])
     expect(rows[1]!.created_at).toBe('2026-01-02T00:00:00Z')
   })
+
+  it('orders versions by time when fractional seconds differ in length', () => {
+    const rows = distinctVersions([
+      { id: 'a', version: '1.0.0', created_at: '2027-01-01T00:00:00Z' },
+      { id: 'b', version: '1.0.0', created_at: '2027-01-01T00:00:00.5Z' },
+      { id: 'c', version: '2.0.0', created_at: '2027-01-01T00:00:00.7Z' },
+    ])
+    expect(rows.map((r) => r.version)).toEqual(['2.0.0', '1.0.0'])
+    expect(rows[1]!.created_at).toBe('2027-01-01T00:00:00.5Z')
+  })
 })

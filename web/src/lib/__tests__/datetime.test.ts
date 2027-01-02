@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, expect, it } from 'bun:test'
-import { formatDate, formatDateTime, formatTimestamp, formatUtc, isExpired, timeAgo, timeUntil } from '../datetime'
+import { compareTimestamps, formatDate, formatDateTime, formatTimestamp, formatUtc, isExpired, timeAgo, timeUntil } from '../datetime'
 import { formatDuration } from '../duration'
 
 describe('datetime', () => {
@@ -49,6 +49,14 @@ describe('formatting locale', () => {
       if (orig) Object.defineProperty(globalThis, 'navigator', orig)
       else delete (globalThis as { navigator?: unknown }).navigator
     }
+  })
+})
+
+describe('compareTimestamps', () => {
+  it('orders RFC 3339 values by time when fractional seconds differ in length', () => {
+    expect(compareTimestamps('2027-01-01T00:00:00.5Z', '2027-01-01T00:00:00Z')).toBeGreaterThan(0)
+    expect(compareTimestamps('2027-01-01T00:00:00Z', '2027-01-01T00:00:00.5Z')).toBeLessThan(0)
+    expect(compareTimestamps(undefined, '2027-01-01T00:00:00Z')).toBeLessThan(0)
   })
 })
 
