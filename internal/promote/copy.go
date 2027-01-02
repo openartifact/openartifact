@@ -214,7 +214,8 @@ type copyRun struct {
 	copies      []RowCopy
 	files       []string
 	manifests   []string
-	// moved are the source artifacts a move takes out, with the item each came from.
+	// moved are the source artifacts the items of a move resolved to, with the
+	// item each came from: what the move is refused for.
 	moved []movedArtifact
 }
 
@@ -270,6 +271,10 @@ func (c *copyRun) item(ctx context.Context, tx Tx, it CopyItem) error {
 		for _, a := range sourceArtifacts(res) {
 			c.moved = append(c.moved, movedArtifact{Artifact: c.sourceName(a), item: &item})
 		}
+
+		for _, a := range trashedArtifacts(c.p.Source.Format, res) {
+			c.report.Moved = append(c.report.Moved, c.sourceName(a))
+		}
 	}
 
 	c.report.Copied += len(res.Copied)
@@ -291,6 +296,17 @@ func sourceArtifacts(res *Result) []Artifact {
 	out = append(out, res.Copied...)
 
 	return append(out, res.Existing...)
+}
+
+// trashedArtifacts are the source artifacts a move of the item takes to the
+// trash. For docker that is the selected manifests only: the children of an
+// index and the signatures and referrers copied with it stay in the source.
+func trashedArtifacts(format string, res *Result) []Artifact {
+	if format == dockerFormat {
+		return res.SourceRoots
+	}
+
+	return sourceArtifacts(res)
 }
 
 // sourceName renames a docker artifact, which the promoter names by the target
@@ -347,10 +363,6 @@ func (c *copyRun) moveOut(ctx context.Context, tx Tx) error {
 
 	if held != "" {
 		return fmt.Errorf("%w: %s", ErrSourceHeld, held)
-	}
-
-	for _, m := range c.moved {
-		c.report.Moved = append(c.report.Moved, m.Artifact)
 	}
 
 	if len(c.files) > 0 {
