@@ -1,0 +1,12 @@
+apiVersion: openartifact.io/v1
+kind: PermissionTarget
+metadata:
+  name: release-deploy-3
+spec:
+  actions:
+    - read
+  assignments:
+    groups:
+      - readers
+  path_pattern: com/acme/.*|org/acme/[^/]*\.jar
+  repository_filter: libs-release|libs-release-local

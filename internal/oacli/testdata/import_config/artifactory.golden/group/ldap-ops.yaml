@@ -1,0 +1,7 @@
+apiVersion: openartifact.io/v1
+kind: Group
+metadata:
+  name: ldap-ops
+spec:
+  description: Operations
+  members: []

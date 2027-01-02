@@ -1,0 +1,374 @@
+{
+  "/api/repositories": [
+    {
+      "key": "libs-release-local",
+      "type": "LOCAL",
+      "packageType": "maven",
+      "url": "https://acme.example.com/artifactory/libs-release-local"
+    },
+    {
+      "key": "libs-snapshot-local",
+      "type": "LOCAL",
+      "packageType": "maven",
+      "url": "https://acme.example.com/artifactory/libs-snapshot-local"
+    },
+    {
+      "key": "npm-local",
+      "type": "LOCAL",
+      "packageType": "npm",
+      "url": "https://acme.example.com/artifactory/npm-local"
+    },
+    {
+      "key": "npm-remote",
+      "type": "REMOTE",
+      "packageType": "npm",
+      "url": "https://acme.example.com/artifactory/npm-remote"
+    },
+    {
+      "key": "maven-central",
+      "type": "REMOTE",
+      "packageType": "maven",
+      "url": "https://acme.example.com/artifactory/maven-central"
+    },
+    {
+      "key": "libs-release",
+      "type": "VIRTUAL",
+      "packageType": "maven",
+      "url": "https://acme.example.com/artifactory/libs-release"
+    },
+    {
+      "key": "generic-local",
+      "type": "LOCAL",
+      "packageType": "generic",
+      "url": "https://acme.example.com/artifactory/generic-local"
+    },
+    {
+      "key": "puppet-local",
+      "type": "LOCAL",
+      "packageType": "puppet",
+      "url": "https://acme.example.com/artifactory/puppet-local"
+    },
+    {
+      "key": "deb-fed",
+      "type": "FEDERATED",
+      "packageType": "debian",
+      "url": "https://acme.example.com/artifactory/deb-fed"
+    }
+  ],
+  "/api/repositories/libs-release-local": {
+    "key": "libs-release-local",
+    "rclass": "local",
+    "packageType": "maven",
+    "description": "Released builds",
+    "maxUniqueSnapshots": 0
+  },
+  "/api/repositories/libs-snapshot-local": {
+    "key": "libs-snapshot-local",
+    "rclass": "local",
+    "packageType": "maven",
+    "description": "",
+    "maxUniqueSnapshots": 5
+  },
+  "/api/repositories/npm-local": {
+    "key": "npm-local",
+    "rclass": "local",
+    "packageType": "npm"
+  },
+  "/api/repositories/npm-remote": {
+    "key": "npm-remote",
+    "rclass": "remote",
+    "packageType": "npm",
+    "url": "https://registry.npmjs.org",
+    "username": "",
+    "retrievalCachePeriodSecs": 7200,
+    "missedRetrievalCachePeriodSecs": 1800
+  },
+  "/api/repositories/maven-central": {
+    "key": "maven-central",
+    "rclass": "remote",
+    "packageType": "maven",
+    "url": "https://repo1.maven.org/maven2",
+    "username": "mirror-bot",
+    "password": "",
+    "retrievalCachePeriodSecs": 43200000,
+    "missedRetrievalCachePeriodSecs": 1800
+  },
+  "/api/repositories/libs-release": {
+    "key": "libs-release",
+    "rclass": "virtual",
+    "packageType": "maven",
+    "repositories": [
+      "libs-release-local",
+      "maven-central",
+      "libs-snapshot-local",
+      "does-not-exist"
+    ],
+    "defaultDeploymentRepo": "libs-release-local"
+  },
+  "/api/repositories/generic-local": {
+    "key": "generic-local",
+    "rclass": "local",
+    "packageType": "generic"
+  },
+  "/api/repositories/puppet-local": {
+    "key": "puppet-local",
+    "rclass": "local",
+    "packageType": "puppet"
+  },
+  "/api/repositories/deb-fed": {
+    "key": "deb-fed",
+    "rclass": "federated",
+    "packageType": "debian"
+  },
+  "/api/system/configuration": "<config><security><anonAccessEnabled>true</anonAccessEnabled></security></config>",
+  "/api/security/users": [
+    {
+      "name": "admin",
+      "uri": "x",
+      "realm": "internal"
+    },
+    {
+      "name": "anonymous",
+      "uri": "x",
+      "realm": "internal"
+    },
+    {
+      "name": "alice",
+      "uri": "x",
+      "realm": "internal"
+    },
+    {
+      "name": "bob",
+      "uri": "x",
+      "realm": "internal"
+    },
+    {
+      "name": "saml-sue",
+      "uri": "x",
+      "realm": "saml"
+    },
+    {
+      "name": "root",
+      "uri": "x",
+      "realm": "internal"
+    }
+  ],
+  "/api/security/users/alice": {
+    "name": "alice",
+    "email": "alice@example.com",
+    "admin": false,
+    "groups": [
+      "developers",
+      "readers"
+    ],
+    "realm": "internal"
+  },
+  "/api/security/users/bob": {
+    "name": "bob",
+    "email": "bob@example.com",
+    "admin": false,
+    "groups": [
+      "readers"
+    ],
+    "realm": "internal"
+  },
+  "/api/security/users/saml-sue": {
+    "name": "saml-sue",
+    "email": "sue@example.com",
+    "admin": false,
+    "groups": [
+      "developers"
+    ],
+    "realm": "saml"
+  },
+  "/api/security/users/root": {
+    "name": "root",
+    "email": "root@example.com",
+    "admin": true,
+    "groups": [],
+    "realm": "internal"
+  },
+  "/api/security/groups": [
+    {
+      "name": "readers",
+      "uri": "x"
+    },
+    {
+      "name": "developers",
+      "uri": "x"
+    },
+    {
+      "name": "ldap-ops",
+      "uri": "x"
+    }
+  ],
+  "/api/security/groups/readers": {
+    "name": "readers",
+    "description": "Read access",
+    "autoJoin": false,
+    "realm": "internal",
+    "adminPrivileges": false
+  },
+  "/api/security/groups/developers": {
+    "name": "developers",
+    "description": "",
+    "autoJoin": false,
+    "realm": "internal",
+    "adminPrivileges": false
+  },
+  "/api/security/groups/ldap-ops": {
+    "name": "ldap-ops",
+    "description": "Operations",
+    "realm": "ldap",
+    "adminPrivileges": true
+  },
+  "/api/v2/security/permissions": [
+    {
+      "name": "anything-read",
+      "uri": "x"
+    },
+    {
+      "name": "release-deploy",
+      "uri": "x"
+    },
+    {
+      "name": "npm-team",
+      "uri": "x"
+    },
+    {
+      "name": "locked-down",
+      "uri": "x"
+    },
+    {
+      "name": "builds-only",
+      "uri": "x"
+    }
+  ],
+  "/api/v2/security/permissions/anything-read": {
+    "name": "anything-read",
+    "repo": {
+      "repositories": [
+        "ANY"
+      ],
+      "include-patterns": [
+        "**"
+      ],
+      "exclude-patterns": [],
+      "actions": {
+        "users": {
+          "anonymous": [
+            "read"
+          ]
+        },
+        "groups": {
+          "readers": [
+            "read"
+          ]
+        }
+      }
+    }
+  },
+  "/api/v2/security/permissions/release-deploy": {
+    "name": "release-deploy",
+    "repo": {
+      "repositories": [
+        "libs-release-local",
+        "libs-release"
+      ],
+      "include-patterns": [
+        "com/acme/**",
+        "org/acme/*.jar"
+      ],
+      "exclude-patterns": [],
+      "actions": {
+        "users": {
+          "alice": [
+            "read",
+            "write",
+            "annotate"
+          ]
+        },
+        "groups": {
+          "developers": [
+            "read",
+            "write",
+            "annotate",
+            "delete"
+          ],
+          "readers": [
+            "read"
+          ],
+          "ldap-ops": [
+            "read",
+            "write",
+            "annotate",
+            "delete"
+          ]
+        }
+      }
+    }
+  },
+  "/api/v2/security/permissions/npm-team": {
+    "name": "npm-team",
+    "repo": {
+      "repositories": [
+        "ANY LOCAL"
+      ],
+      "include-patterns": [
+        "**"
+      ],
+      "exclude-patterns": [],
+      "actions": {
+        "users": {},
+        "groups": {
+          "developers": [
+            "read",
+            "manage",
+            "managedXrayMeta"
+          ]
+        }
+      }
+    }
+  },
+  "/api/v2/security/permissions/locked-down": {
+    "name": "locked-down",
+    "repo": {
+      "repositories": [
+        "libs-release-local"
+      ],
+      "include-patterns": [
+        "**"
+      ],
+      "exclude-patterns": [
+        "**/secret/**"
+      ],
+      "actions": {
+        "users": {},
+        "groups": {
+          "developers": [
+            "read"
+          ]
+        }
+      }
+    }
+  },
+  "/api/v2/security/permissions/builds-only": {
+    "name": "builds-only",
+    "repo": {
+      "repositories": [],
+      "include-patterns": [
+        "**"
+      ],
+      "exclude-patterns": [],
+      "actions": {
+        "users": {},
+        "groups": {}
+      }
+    },
+    "build": {
+      "repositories": [
+        "artifactory-build-info"
+      ]
+    }
+  }
+}

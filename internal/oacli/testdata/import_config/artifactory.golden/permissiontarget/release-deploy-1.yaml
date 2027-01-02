@@ -1,0 +1,16 @@
+apiVersion: openartifact.io/v1
+kind: PermissionTarget
+metadata:
+  name: release-deploy-1
+spec:
+  actions:
+    - annotate
+    - delete
+    - read
+    - write
+  assignments:
+    groups:
+      - developers
+      - ldap-ops
+  path_pattern: com/acme/.*|org/acme/[^/]*\.jar
+  repository_filter: libs-release|libs-release-local

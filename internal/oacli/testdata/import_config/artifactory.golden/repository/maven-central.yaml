@@ -1,0 +1,15 @@
+apiVersion: openartifact.io/v1
+kind: Repository
+metadata:
+  name: maven-central
+spec:
+  cache_ttl_seconds: 2592000
+  format: maven
+  negative_cache_ttl_seconds: 1800
+  public: true
+  repo_type: proxy
+  upstream_password:
+    secretRef:
+      env: OA_REPOSITORY_MAVEN_CENTRAL_UPSTREAM_PASSWORD
+  upstream_url: https://repo1.maven.org/maven2
+  upstream_username: mirror-bot

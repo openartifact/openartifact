@@ -295,3 +295,22 @@ func WriteDir(dir string, docs []ExportDoc) ([]string, error) {
 
 	return paths, nil
 }
+
+// NewExportDoc renders a manifest for an object built outside the exporter
+// (the configuration migrations from other systems): spec is canonicalised and
+// SecretRef values become secretRef placeholders.
+func NewExportDoc(kind, name string, spec map[string]any) (ExportDoc, error) {
+	specMap, _ := Canon(spec).(map[string]any)
+	if specMap == nil {
+		specMap = map[string]any{}
+	}
+
+	dropNil(specMap)
+
+	doc, err := renderDoc(kind, name, map[string]string{}, specMap)
+	if err != nil {
+		return ExportDoc{}, err
+	}
+
+	return ExportDoc{Kind: kind, Key: name, YAML: doc}, nil
+}

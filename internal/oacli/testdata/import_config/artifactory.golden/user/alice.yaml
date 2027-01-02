@@ -1,0 +1,8 @@
+apiVersion: openartifact.io/v1
+kind: User
+metadata:
+  name: alice
+spec:
+  disabled: false
+  email: alice@example.com
+  must_change_password: true
