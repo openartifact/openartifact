@@ -112,6 +112,10 @@ export type { ExploitAnnotation, ExploitFeed, ExploitFeedsResponse, ExploitPrior
 export interface VulnFinding {
   id: string
   summary: string
+  /** Affected package in an image scan; empty for older or single-package findings. */
+  package: string
+  /** Stored advisory references. Rendering code must validate the URL scheme. */
+  references: string[]
   severity: string
   cvss: number
   fixed_in: string
@@ -134,6 +138,8 @@ export function vulnFindings(scan: VulnScan): VulnFinding[] {
     return {
       id: String(v.id ?? ''),
       summary: String(v.summary ?? ''),
+      package: String(v.package ?? ''),
+      references: Array.isArray(v.references) ? v.references.filter((r): r is string => typeof r === 'string') : [],
       severity,
       cvss: Number(v.cvss ?? 0),
       fixed_in: String(v.fixed_in ?? ''),

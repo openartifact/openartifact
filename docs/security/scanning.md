@@ -181,6 +181,9 @@ curl -sS -X POST -H 'Authorization: Bearer <TOKEN>' -H 'Content-Type: applicatio
 
 `artifact_id` is the manifest digest, which is also what [quarantine](#quarantine) blocks. `package_name` and `package_version` are not used. An image without an ingested SBOM answers `422 no_sbom`. The scan looks up every package of the SBOM once, like a scan of one package, and stores the findings with the affected `package` (`name@version`). It ends as any other scan does: the result is stored, webhook events fire (`scan.completed`, `vulnerability.found`) and the scan hook runs.
 
+The Findings table on an image or in the Security inbox shows the affected package, links the ID to a stored HTTP(S) advisory reference when available, and supports search, severity filtering and pages. Missing fixed versions stay unknown. New OSV lookups and newly imported mirror records use a bounded excerpt of advisory details when the publisher supplied no summary. Existing scan records and already imported mirror records are not rewritten by this change; their stored references still provide an advisory link.
+
+
 Each Package URL type of the SBOM is mapped to an ecosystem:
 
 | Package URL type | Scanned as | Notes |

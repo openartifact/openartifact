@@ -60,4 +60,37 @@ describe('VulnScanFindingsTable', () => {
     const ids = mountTable(bare).findAll('[data-testid="finding-row"]').map((r) => r.find('td').text())
     expect(ids).toEqual(['B', 'A'])
   })
+
+  it('keeps per-package findings with the same ID and links only safe stored advisory references', () => {
+    const w = mountTable([
+      vuln({ id: 'DEBIAN-CVE-example', package: 'curl@1.2', summary: '', references: ['javascript:alert(1)', 'https://example.test/advisory'] }),
+      vuln({ id: 'DEBIAN-CVE-example', package: 'openssl@3.0', summary: 'Affected package description', references: ['//evil.test', 'https://user@evil.test/path'] }),
+    ])
+    const rows = w.findAll('[data-testid="finding-row"]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].get('[data-testid="finding-package"]').text()).toBe('curl@1.2')
+    expect(rows[1].get('[data-testid="finding-package"]').text()).toBe('openssl@3.0')
+    expect(rows[0].get('[data-testid="finding-advisory"]').attributes('href')).toBe('https://example.test/advisory')
+    expect(rows[0].get('[data-testid="finding-advisory"]').attributes('rel')).toBe('noopener noreferrer')
+    expect(rows[1].find('[data-testid="finding-advisory"]').exists()).toBe(false)
+    expect(rows[0].get('[data-testid="finding-summary"]').text()).toBe('—')
+    expect(rows[1].get('[data-testid="finding-summary"]').text()).toBe('Affected package description')
+    expect(mountTable([vuln({})]).find('[data-testid="finding-package"]').exists()).toBe(false)
+  })
+
+  it('paginates the full scan and filters by package search and severity, including unknown', async () => {
+    const w = mountTable(Array.from({ length: 61 }, (_, i) => vuln({ id: `CVE-${i}`, package: i === 60 ? 'curl@1.2' : 'common@1', severity: i === 60 ? 'UNKNOWN' : 'LOW' })))
+    expect(w.findAll('[data-testid="finding-row"]')).toHaveLength(50)
+    await w.get('button[aria-label="Next"]').trigger('click')
+    expect(w.findAll('[data-testid="finding-row"]')).toHaveLength(11)
+    await w.get('[data-testid="finding-search"]').setValue('curl')
+    expect(w.findAll('[data-testid="finding-row"]')).toHaveLength(1)
+    expect(w.get('[data-testid="finding-package"]').text()).toBe('curl@1.2')
+    await w.get('[data-testid="finding-severity"]').setValue('LOW')
+    expect(w.findAll('[data-testid="finding-row"]')).toHaveLength(0)
+    expect(w.text()).toContain('No results match your filters')
+    await w.get('[data-testid="finding-severity"]').setValue('UNKNOWN')
+    expect(w.findAll('[data-testid="finding-row"]')).toHaveLength(1)
+  })
+
 })

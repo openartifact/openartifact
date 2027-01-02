@@ -289,3 +289,16 @@ func TestRateMaliciousDoesNotAllocate(t *testing.T) {
 		t.Errorf("allocations = %v, want 0", n)
 	}
 }
+
+func TestConvertOSVUsesDetailsForMissingSummary(t *testing.T) {
+	for _, tc := range []struct{ summary, details, want string }{
+		{"Existing title", "Longer detail", "Existing title"},
+		{"", "Affected package description.\nFurther detail.", "Affected package description. Further detail."},
+		{"", "", ""},
+	} {
+		got := convertOSV(osvVulnerability{ID: "DEBIAN-CVE-test", Summary: tc.summary, Details: tc.details}, "Debian:12", "example", "1.0")
+		if got.Summary != tc.want {
+			t.Errorf("summary = %q, want %q", got.Summary, tc.want)
+		}
+	}
+}
