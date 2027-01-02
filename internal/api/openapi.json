@@ -7290,7 +7290,7 @@
             "description": "Scanners to run. Merged with `scanner`; de-duplicated and sorted. Defaults to `osv` when neither is given."
           }
         },
-        "description": "`package_name` and `package_version` are required except for ecosystem `docker`, which scans the packages of an image's SBOM: `artifact_id` is then the manifest digest (`sha256:<hex>`)."
+        "description": "`package_name` and `package_version` are required, with two exceptions. For a file a proxy repository has cached (`artifact_id` is its id in the package listing) leave `package_version` out: the server reads the name and version from the file and ignores `package_name`. Ecosystem `docker` scans the packages of an image's SBOM: `artifact_id` is then the manifest digest (`sha256:<hex>`)."
       },
       "LicensePolicyViolation": {
         "type": "object",
@@ -15446,7 +15446,7 @@
             "description": "`conflict`: a scan with the same scanners is already running for the artifact, or its result changed while the scan was being started"
           },
           "422": {
-            "description": "`no_sbom`: the image has no ingested SBOM"
+            "description": "`no_sbom`: the image has no ingested SBOM. `unreadable_artifact`: the cached package file cannot be read"
           },
           "429": {
             "description": "`too_many_scans`: all scan slots are busy; retry later"

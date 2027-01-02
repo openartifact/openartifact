@@ -97,6 +97,7 @@ func (a *app) buildVulnScanning() *api.VulnHandler {
 		WithPublisher(a.workers.webhook).
 		WithExploit(a.workers.exploit).
 		WithApkSources(vuln.NewApkSources(a.db, a.store.blobs)).
+		WithBlobs(a.store.blobs).
 		WithOSVMirror(a.cfg.OSVMirror).
 		WithImageScanners(a.cfg.Scanners.Image)
 

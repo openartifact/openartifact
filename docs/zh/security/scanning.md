@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 9577982df0f6718e258be5fda43f17bad6e002e4c45f692b5d4d08c7516d2dea -->
+<!-- English source sha256: e2a8ed4d39fb4fd56046aabcb39d6501e43db718d5c6df9b25523f9db2d9796d -->
 
 # 扫描、许可证与隔离
 
@@ -93,6 +93,12 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 - `page` 和 `per_page` 选择页:默认 50 条结果,最多 100 条。
 - `include_vulnerabilities=true` 加上每个结果的 `vulnerabilities`。默认不包含它们,因为单个容器镜像的发现项就可能有数 MB。`GET …/vuln/scans/{id}` 始终返回它们。
 
+### 代理缓存的文件
+
+代理仓库按路径列出缓存的文件,不带版本。要扫描这样的文件,请发送它的 `artifact_id` 和 `ecosystem`,不填 `package_version`。服务器会自己找出软件包:`deb` 和 `rpm` 从文件本身读取(包括 epoch,以及 `deb` 的源软件包),其他格式从路径读取。安全页面的扫描表单也是这样做的。
+
+索引或其他不是软件包的文件返回 `400`。损坏的 `deb` 或 `rpm` 返回 `422`,代码为 `unreadable_artifact`。
+
 ### 生态系统与扫描器
 
 `osv` 接受 `apk`(Alpine)、`cargo`、`composer`、`cran`、`deb`、`go`、`maven`、`npm`、`nuget`、`pub`、`pypi`、`rpm` 和 `rubygems`。`trivy` 和 `grype` 支持的更少:
@@ -117,7 +123,7 @@ Alpine 按发行版和源软件包发布安全公告,因此无论用哪个扫描
 
 下列软件包不被扫描,也绝不算作干净:发行版未知或不在覆盖范围内(`edge`、`latest-stable`、比上面列表更新的发行版、其他名称的分支)、代理缓存的索引不再列出该文件,或它不是 Alpine 软件包(Wolfi 和 Chainguard 软件包有自己的公告,OpenArtifact 不读取)。镜像扫描里这些软件包计入 `scan_error`;单独扫描这样的软件包会失败并说明原因。软件包只与其自身发行版的公告匹配。
 
-手动扫描已存储的 `apk` 文件时,使用列表给出的 `artifact_id`、`package_name` 和 `package_version`(代理缓存的文件不列版本,请填文件名里的版本)。
+手动扫描已存储的 `apk` 文件时,使用列表给出的 `artifact_id`、`package_name` 和 `package_version`。代理缓存的文件请[不填版本](#代理缓存的文件)。
 
 ### 利用信号
 
@@ -136,7 +142,7 @@ Alpine 按发行版和源软件包发布安全公告,因此无论用哪个扫描
 
 对一个 `deb`:
 
-- Debian 的公告记在源软件包名下,例如 `libssl3` 的公告在 `openssl` 名下,因此每个扫描器都按源软件包及其版本查找。它们在镜像里取自 `upstream` 限定符(Trivy 的源软件包声明也会读取),在托管仓库里取自软件包的 `Source` 字段。没有这些信息时(例如代理缓存的文件),使用软件包自身的名称和版本,可能会漏掉公告。
+- Debian 的公告记在源软件包名下,例如 `libssl3` 的公告在 `openssl` 名下,因此每个扫描器都按源软件包及其版本查找。它们在镜像里取自 `upstream` 限定符(Trivy 的源软件包声明也会读取),在托管仓库里取自软件包的 `Source` 字段。对代理缓存的文件,请求不填版本时从文件本身读取。没有这些信息时,使用软件包自身的名称和版本,可能会漏掉公告。
 - 版本里的发行版标记优先:`+deb12u1` 或 `~deb12u1` 是 Debian 12,`~bpo12+1` 是 Debian 12 backports,`ubuntu0.22.04.1` 或 `~22.04.1` 是 Ubuntu 22.04。
 - 否则,当软件包所在的发行版是 `bookworm` 或 `jammy-security` 这类发行版代号时,以它为准。`artifact_id` 必须是该软件包的 id。
 - 像 `stable`(也是上传时的默认值)这种名字,或你自己取的名字,不说明任何发行版信息。

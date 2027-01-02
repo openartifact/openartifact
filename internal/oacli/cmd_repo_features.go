@@ -396,8 +396,8 @@ func vulnScanCmd(a *app) *cobra.Command {
 
 	fl := cmd.Flags()
 	artifactID := fl.String("artifact-id", "", "Artifact (package) id")
-	pkg := fl.String("package", "", "Package name")
-	ver := fl.String("version", "", "Package version")
+	pkg := fl.String("package", "", "Package name (not needed for a file a proxy repository has cached)")
+	ver := fl.String("version", "", "Package version (not needed for a file a proxy repository has cached)")
 	ecosystem := fl.String("ecosystem", "", "Package ecosystem (e.g. npm, pypi, maven, cargo)")
 	scanner := fl.String("scanner", "osv", "Scanner: osv|trivy|grype")
 
@@ -405,8 +405,8 @@ func vulnScanCmd(a *app) *cobra.Command {
 	flagEnum(cmd, "scanner", "osv", "trivy", "grype")
 
 	cmd.Run = func(_ *cobra.Command, args []string) {
-		if *artifactID == "" || *pkg == "" || *ver == "" || *ecosystem == "" {
-			dief("--artifact-id, --package, --version and --ecosystem are required")
+		if *artifactID == "" || *ecosystem == "" {
+			dief("--artifact-id and --ecosystem are required")
 		}
 
 		result := sendJSON(a.client, "POST", repoPath(args[0], "vuln/scan"), map[string]string{

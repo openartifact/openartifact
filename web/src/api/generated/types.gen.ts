@@ -3395,7 +3395,7 @@ export type VulnScanner = {
 };
 
 /**
- * `package_name` and `package_version` are required except for ecosystem `docker`, which scans the packages of an image's SBOM: `artifact_id` is then the manifest digest (`sha256:<hex>`).
+ * `package_name` and `package_version` are required, with two exceptions. For a file a proxy repository has cached (`artifact_id` is its id in the package listing) leave `package_version` out: the server reads the name and version from the file and ignores `package_name`. Ecosystem `docker` scans the packages of an image's SBOM: `artifact_id` is then the manifest digest (`sha256:<hex>`).
  */
 export type VulnScanRequest = {
     artifact_id: string;
@@ -7853,7 +7853,7 @@ export type PostApiV1RepositoriesByNameVulnScanErrors = {
      */
     409: unknown;
     /**
-     * `no_sbom`: the image has no ingested SBOM
+     * `no_sbom`: the image has no ingested SBOM. `unreadable_artifact`: the cached package file cannot be read
      */
     422: unknown;
     /**

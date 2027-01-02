@@ -1251,6 +1251,21 @@ func TestContractScans(t *testing.T) {
 			out:   "4.14.2",
 		},
 		{
+			name: "vuln scan of a file a proxy has cached",
+			args: []string{"vuln", "scan", "r", "--artifact-id", "a1", "--ecosystem", "deb"},
+			replies: map[string]reply{
+				"POST /api/v1/repositories/{name}/vuln/scan": ok(`{"id":"v1","scan_status":"completed","vuln_count":2}`),
+			},
+			calls: []call{{
+				method:  "POST",
+				pattern: "/api/v1/repositories/{name}/vuln/scan",
+				body: m{
+					"artifact_id": "a1", "package_name": "", "package_version": "", "ecosystem": "deb", "scanner": "osv",
+				},
+			}},
+			out: "2 vulnerabilities",
+		},
+		{
 			name: "vuln scan",
 			args: []string{
 				"vuln",

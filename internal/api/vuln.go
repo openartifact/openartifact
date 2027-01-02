@@ -43,6 +43,7 @@ type VulnStore interface {
 	DeleteVulnScanResultForAttempt(ctx context.Context, repoID, id, attemptID string) error
 	GetComponentByID(ctx context.Context, id string) (*models.Component, error)
 	GetRepositoryByID(ctx context.Context, id string) (*models.Repository, error)
+	GetRepoComponentBlob(ctx context.Context, repoID string, id string) (*models.ComponentBlob, error)
 	GetDebPackageByID(ctx context.Context, id string) (*models.DebPackage, error)
 	GetDebianDistributionsByRepo(ctx context.Context, repoID string) ([]models.DebianDistribution, error)
 	ListDockerTagsByDigest(ctx context.Context, repoID, digest string) ([]*models.DockerTag, error)
@@ -108,6 +109,9 @@ type VulnHandler struct {
 
 	// apkSources resolves the release and source package of a scanned apk.
 	apkSources *vuln.ApkSources
+
+	// blobs reads the cached package files of proxy repositories (WithBlobs).
+	blobs vuln.BlobReader
 
 	// publisher, when set, announces scan.completed, vulnerability.found and
 	// quarantine.changed (scan_events.go).
@@ -318,11 +322,6 @@ func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 	// The scan of an image names no package: it covers the packages of its SBOM.
 	isImage := strings.EqualFold(body.Ecosystem, vuln.ImageEcosystem)
 
-	if body.Ecosystem == "" || !isImage && (body.PackageName == "" || body.PackageVersion == "") {
-		writeError(w, http.StatusBadRequest, "validation_failed", "artifact_id, package_name, package_version, and ecosystem are required")
-		return
-	}
-
 	if len(body.PackageName) > maxArtifactIDLen || len(body.PackageVersion) > maxNameLen || len(body.Ecosystem) > maxNameLen {
 		writeError(w, http.StatusBadRequest, "validation_failed", "package_name, package_version or ecosystem is too long")
 		return
@@ -339,6 +338,15 @@ func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	pkg, err := h.scanPackage(ctx, repo, body.ArtifactID,
+		vuln.Package{Name: body.PackageName, Version: body.PackageVersion, Ecosystem: body.Ecosystem})
+	if err != nil {
+		h.writeScanPackageError(w, err)
+		return
+	}
+
+	name, version := pkg.Name, pkg.Version
+
 	// Refused before anything is stored: a scan no scanner can run is not a
 	// failed scan. When only some scanners support the ecosystem the scan runs
 	// and records the others as failed scanners.
@@ -351,8 +359,7 @@ func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 
 	// Grype needs the distribution of a deb or rpm; when it is unknown osv
 	// scans instead, and the stored scan names the scanners that really run.
-	pkg, scanners, err := h.scanPlan(ctx, repo, body.ArtifactID,
-		vuln.Package{Name: body.PackageName, Version: body.PackageVersion, Ecosystem: body.Ecosystem}, scanners)
+	pkg, scanners, err = h.scanPlan(ctx, repo, body.ArtifactID, pkg, scanners)
 	if err != nil {
 		h.log.Errorw("scan vuln: db error resolving the package distribution", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
@@ -375,8 +382,8 @@ func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 	scanResult := &models.VulnScanResult{
 		RepositoryID:    repo.ID,
 		ArtifactID:      body.ArtifactID,
-		PackageName:     body.PackageName,
-		PackageVersion:  body.PackageVersion,
+		PackageName:     name,
+		PackageVersion:  version,
 		Ecosystem:       body.Ecosystem,
 		Scanner:         strings.Join(scanners, ","),
 		ScanStatus:      "scanning",

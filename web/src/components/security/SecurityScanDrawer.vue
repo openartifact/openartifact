@@ -40,7 +40,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <label for="scan-pkg" class="mb-1.5 block text-xs font-medium text-muted">{{ t('security.common.package') }}</label>
         <select id="scan-pkg" v-model="artifactId" :disabled="!selectedRepo" :class="SELECT" data-testid="scan-package" @change="onPackageChange">
           <option value="" disabled>{{ t('security.common.selectPackage') }}</option>
-          <option v-for="pkg in packages" :key="pkg.id" :value="pkg.id">{{ pkg.name }}@{{ pkg.version }}</option>
+          <option v-for="pkg in packages" :key="pkg.id" :value="pkg.id">{{ pkg.version ? `${pkg.name}@${pkg.version}` : pkg.name }}</option>
         </select>
         <p v-if="selectedRepo && !packages.length" class="mt-1 text-xs text-muted">{{ t('security.common.noPackages') }}</p>
       </div>
