@@ -262,6 +262,10 @@ func (m *MockDatabase) GetRepositoryByName(ctx context.Context, name string) (*m
 	return nil, nil
 }
 
+func (m *MockDatabase) GetRepositoryByNameUncached(ctx context.Context, name string) (*models.Repository, error) {
+	return m.GetRepositoryByName(ctx, name)
+}
+
 func (m *MockDatabase) CreateRepository(ctx context.Context, repo *models.Repository) error {
 	if repo.ID == "" {
 		repo.ID = mockID("mock")

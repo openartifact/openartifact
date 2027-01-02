@@ -90,6 +90,10 @@ func (db *fakeTrashDB) GetRepositoryByName(_ context.Context, name string) (*mod
 	return db.repos[name], nil
 }
 
+func (db *fakeTrashDB) GetRepositoryByNameUncached(ctx context.Context, name string) (*models.Repository, error) {
+	return db.GetRepositoryByName(ctx, name)
+}
+
 func (db *fakeTrashDB) GetRepositoryByID(_ context.Context, id string) (*models.Repository, error) {
 	for _, r := range db.repos {
 		if r.ID == id {

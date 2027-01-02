@@ -60,6 +60,10 @@ func (d *repoOpsDB) GetRepositoryByName(_ context.Context, name string) (*models
 	return nil, nil
 }
 
+func (d *repoOpsDB) GetRepositoryByNameUncached(ctx context.Context, name string) (*models.Repository, error) {
+	return d.GetRepositoryByName(ctx, name)
+}
+
 func (d *repoOpsDB) GetRepositoryByID(_ context.Context, id string) (*models.Repository, error) {
 	for _, r := range d.repos {
 		if r.ID == id {
