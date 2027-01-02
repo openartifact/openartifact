@@ -20,6 +20,7 @@ import (
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/format/lifecycle"
 	"github.com/openartifact/openartifact/internal/format/storage"
+	"github.com/openartifact/openartifact/internal/repotype"
 )
 
 // dockerFormat is the one format that keeps dedicated tables instead of the
@@ -61,11 +62,25 @@ func packageRowSets(d storage.Storage) []database.PackageRowSet {
 	return append(sets, database.PackageRowSet{Kind: database.PackageRowsTags})
 }
 
+// keepsPackageRows reports whether repositories of the format have rows in the
+// generic package tables. Docker keeps dedicated tables, and a format without
+// hosted repositories keeps its files in the proxy cache, which is not archived.
+// An unknown format counts as having rows, so that the export fails on it.
+func keepsPackageRows(format string) bool {
+	if format == dockerFormat {
+		return false
+	}
+
+	spec, ok := repotype.Lookup(format)
+
+	return !ok || !spec.NoHosted
+}
+
 // exportPackageRows writes the generic package rows of every repository that
-// has them: every repository but docker's.
+// has them (see keepsPackageRows).
 func (x *exporter) exportPackageRows(ctx context.Context, tw *tar.Writer, manifest *BackupManifest, repos []*models.Repository) error {
 	for _, repo := range repos {
-		if repo.Format == dockerFormat {
+		if !keepsPackageRows(repo.Format) {
 			continue
 		}
 
