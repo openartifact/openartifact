@@ -57,6 +57,10 @@ type VulnScanResult struct {
 	// RescanRequested is set while an SBOM that arrived during a scan of the
 	// image waits for the scan that reads it; the next attempt clears it.
 	RescanRequested bool
+	// Bundled is what the scan found in the dependencies inside the package; nil
+	// when it did not look. It counts in none of the fields above and blocks
+	// nothing.
+	Bundled *BundledScan
 	// AttemptStartedAt is when the running attempt started (nil: a row written
 	// before it was recorded). The lease of a running scan counts from it, not
 	// from UpdatedAt, which every write of the row moves.
@@ -64,6 +68,29 @@ type VulnScanResult struct {
 	ScannedAt        *time.Time
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
+}
+
+// BundledUnsupported is the status of a BundledScan of a package whose contents
+// cannot be looked up: no archive, or a package of a Linux distribution. The
+// other statuses are those of a scan.
+const BundledUnsupported = "unsupported"
+
+// BundledScan is the scan of the dependencies bundled inside a package.
+type BundledScan struct {
+	Status string `json:"status"`
+	// Scanned is the number of distinct dependencies looked up.
+	Scanned int `json:"scanned"`
+	// Truncated says that the package was not read to its end.
+	Truncated       bool                   `json:"truncated"`
+	Vulnerabilities []BundledVulnerability `json:"vulnerabilities"`
+}
+
+// BundledVulnerability is a finding in a bundled dependency (Package).
+type BundledVulnerability struct {
+	Vulnerability
+
+	// Paths are the directories or jars of the package that hold the dependency.
+	Paths []string `json:"paths"`
 }
 
 // VulnRescanTarget names an image scan that the rescan recovery starts again:

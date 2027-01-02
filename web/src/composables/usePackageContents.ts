@@ -25,7 +25,7 @@ export function usePackageContents(source: Source) {
   const scans = shallowRef<VulnScan[]>([])
   const scansLoading = ref(false)
   const scansError = ref('')
-  const findings = computed(() => packageFindings(scans.value, contents.value?.files ?? []))
+  const findings = computed(() => packageFindings(scans.value))
 
   let generation = 0
 

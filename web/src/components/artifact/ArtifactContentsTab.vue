@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- Contents tab of a package: the files inside it and the vulnerabilities its scans found (administrators only), linked when they name a dependency the package bundles. -->
+<!-- Contents tab of a package: the files inside it and the vulnerabilities its scans found (administrators only), linked to the files of the bundled dependency they are in. -->
 <template>
   <section :aria-label="t('artifact.tab.contents')">
     <div class="mb-4 flex flex-wrap items-center gap-3">
@@ -23,7 +23,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <input v-model="fixable" type="checkbox" class="h-4 w-4 rounded border-border-strong" />
         {{ t('artifact.layers.fixable') }}
       </label>
-      <span v-if="view === 'files' && dependency" class="rounded-full border border-info/30 bg-info-soft px-2 py-0.5 text-xs text-info" data-testid="contents-dependency">{{ tp('artifact.contents.filesOf', { name: dependency }) }}</span>
+      <span v-if="view === 'files' && dependency" class="rounded-full border border-info/30 bg-info-soft px-2 py-0.5 text-xs text-info" data-testid="contents-dependency">{{ tp('artifact.contents.filesOf', { name: dependency.package }) }}</span>
     </FilterBar>
 
     <template v-if="view === 'files'">
@@ -64,7 +64,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         :page="page"
         :limit="LIMIT"
         :filtered="filtered && findings.length > 0"
-        :empty-title="t(scanned ? 'artifact.layers.noVulnerabilities' : 'artifact.contents.notScanned')"
+        :empty-title="t(finished.length ? 'artifact.layers.noVulnerabilities' : 'artifact.contents.notScanned')"
         @update:page="page = $event"
         @clear="clear"
         @retry="load"
@@ -76,7 +76,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         <template #cell-package="{ row }"><span class="block truncate font-mono text-xs" :title="row.package || itself">{{ row.package || itself }}</span></template>
         <template #cell-fixed_in="{ row }"><span class="break-all font-mono text-xs">{{ row.fixed_in || '–' }}</span></template>
         <template #cell-inside="{ row }">
-          <button v-if="row.bundled" type="button" class="text-sm text-primary hover:underline" :aria-label="tp('artifact.contents.filesOf', { name: row.package })" @click="showFiles(row.package)">{{ t('artifact.contents.showFiles') }}</button>
+          <button v-if="row.paths.length" type="button" class="text-sm text-primary hover:underline" :aria-label="tp('artifact.contents.filesOf', { name: row.package })" @click="showFiles(row)">{{ t('artifact.contents.showFiles') }}</button>
           <span v-else class="text-muted">–</span>
         </template>
       </ListTable>
@@ -94,7 +94,7 @@ import SeverityBadge, { type Severity } from '../ui/SeverityBadge.vue'
 import { useArtifactContext } from '../../composables/useArtifact'
 import { usePackageContents } from '../../composables/usePackageContents'
 import { severityPriority } from '../../lib/exploitPriority'
-import { bundledBy } from '../../lib/packageContents'
+import { isInside, type PackageFinding } from '../../lib/packageContents'
 import { formatBytes } from '../../lib/quota'
 import { t, tp } from '../../i18n'
 
@@ -137,19 +137,30 @@ const itself = computed(() => `${ctx.pkgName.value}@${ctx.entry.value?.version ?
 const view = ref('files')
 const search = ref('')
 const fixable = ref(false)
-const dependency = ref('')
+const dependency = ref<PackageFinding | null>(null)
 const page = ref(1)
 
 const has = (...texts: string[]): boolean => texts.some((text) => text.toLowerCase().includes(search.value.trim().toLowerCase()))
 const shownFiles = computed(() => {
-  const inDependency = dependency.value ? bundledBy(dependency.value) : null
+  const paths = dependency.value?.paths
   // An archive can hold the same path twice.
-  return (contents.value?.files ?? []).map((f, key) => ({ ...f, key })).filter((f) => (!inDependency || inDependency(f.path)) && has(f.path))
+  return (contents.value?.files ?? []).map((f, key) => ({ ...f, key })).filter((f) => (!paths || isInside(f.path, paths)) && has(f.path))
 })
 const shownFindings = computed(() => findings.value.filter((f) => (!fixable.value || f.fixed_in !== '') && has(f.id, f.cve, f.package || itself.value)))
-const filtered = computed(() => search.value.trim() !== '' || (view.value === 'files' ? dependency.value !== '' : fixable.value))
-const scanned = computed(() => scans.value.some((s) => s.scan_status === 'completed' || s.scan_status === 'partial'))
-const notes = computed(() => scans.value.filter((s) => s.scan_status === 'failed' || s.scan_status === 'partial').map((s) => s.scan_error || t('artifact.security.scanFailed')))
+const filtered = computed(() => search.value.trim() !== '' || (view.value === 'files' ? dependency.value !== null : fixable.value))
+const finished = computed(() => scans.value.filter((s) => s.scan_status === 'completed' || s.scan_status === 'partial'))
+/** What the scans say of the dependencies inside the package, when that is not a full answer. */
+const bundledNote = computed(() => {
+  if (!finished.value.length) return ''
+  const bundled = finished.value.flatMap((s) => s.bundled ?? [])
+  if (!bundled.length) return t('artifact.contents.bundledUnknown')
+  if (bundled.every((b) => b.status === 'unsupported')) return t('artifact.contents.bundledUnsupported')
+  return bundled.some((b) => b.status === 'failed' || b.status === 'partial' || b.truncated) ? t('artifact.contents.bundledIncomplete') : ''
+})
+const notes = computed(() => [
+  ...scans.value.filter((s) => s.scan_status === 'failed' || s.scan_status === 'partial').map((s) => s.scan_error || t('artifact.security.scanFailed')),
+  ...(bundledNote.value ? [bundledNote.value] : []),
+])
 
 const views = computed(() => [
   { value: 'files', label: t('artifact.contents.files'), count: contents.value?.files.length },
@@ -167,12 +178,12 @@ function severityOf(raw: string): Severity {
 function clear(): void {
   search.value = ''
   fixable.value = false
-  dependency.value = ''
+  dependency.value = null
 }
 
-function showFiles(name: string): void {
+function showFiles(finding: PackageFinding): void {
   clear()
-  dependency.value = name
+  dependency.value = finding
   view.value = 'files'
 }
 

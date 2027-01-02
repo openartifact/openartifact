@@ -27,11 +27,11 @@ func nonNilStrings(s []string) []string {
 
 // vulnResultColumns is the column list scanVulnResult reads. Queries select it
 // FROM vuln_results vr JOIN scan_jobs sj JOIN artifact_refs ref.
-const vulnResultColumns = vulnResultHead + `vr.vulnerabilities` + vulnResultTail
+const vulnResultColumns = vulnResultHead + `vr.vulnerabilities, vr.bundled` + vulnResultTail
 
 // vulnResultSummaryColumns is vulnResultColumns with an empty list in place of
 // the findings, which can be megabytes for one container image.
-const vulnResultSummaryColumns = vulnResultHead + `'[]'::jsonb` + vulnResultTail
+const vulnResultSummaryColumns = vulnResultHead + `'[]'::jsonb, NULL::jsonb` + vulnResultTail
 
 const vulnResultHead = `vr.id, ref.repository_id, ref.artifact_path, vr.package_name, vr.package_version, vr.ecosystem,
 	       sj.scanner, sj.status, `
@@ -77,6 +77,7 @@ func scanVulnResult(row rowScanner) (*models.VulnScanResult, error) {
 		scannedAt sql.NullTime
 		errMsg    sql.NullString
 		vulnsRaw  []byte
+		bundled   []byte
 		jobStatus string
 		maxEPSS   sql.NullFloat64
 
@@ -93,6 +94,7 @@ func scanVulnResult(row rowScanner) (*models.VulnScanResult, error) {
 		&result.Scanner,
 		&jobStatus,
 		&vulnsRaw,
+		&bundled,
 		&result.VulnCount,
 		&result.CriticalCount,
 		&result.HighCount,
@@ -112,6 +114,12 @@ func scanVulnResult(row rowScanner) (*models.VulnScanResult, error) {
 		&attemptStartedAt,
 	); err != nil {
 		return nil, err //nolint:wrapcheck // callers wrap with their own context and test sql.ErrNoRows
+	}
+
+	if bundled != nil {
+		if err := json.Unmarshal(bundled, &result.Bundled); err != nil {
+			return nil, fmt.Errorf("decode the bundled findings: %w", err)
+		}
 	}
 
 	if maxEPSS.Valid {

@@ -4,34 +4,31 @@
 
 import { describe, expect, it } from 'bun:test'
 import type { VulnScan } from '../../api/security'
-import { bundledBy, packageFindings } from '../packageContents'
+import { isInside, packageFindings } from '../packageContents'
 
-const file = (path: string) => ({ path, size: 1, link: '' })
-
-describe('bundledBy', () => {
+describe('isInside', () => {
   it.each([
-    ['lodash@4.17.20', 'package/node_modules/lodash/index.js', true],
-    ['lodash@4.17.20', 'package/node_modules/lodash.merge/index.js', false],
-    ['@babel/core@7.0.0', 'package/node_modules/@babel/core/lib/index.js', true],
-    ['org.slf4j:slf4j-api@2.0.1', 'WEB-INF/lib/slf4j-api-2.0.1.jar', true],
-    ['org.slf4j:slf4j-api@2.0.1', 'WEB-INF/lib/slf4j-api-2.0.10.jar', false],
-    ['typing-extensions@4.1.0', 'pip/_vendor/typing_extensions-4.1.0.dist-info/METADATA', true],
-    ['lodash@4.17.20', 'package/src/lodash.js', false],
-  ])('%s in %s: %p', (dependency, path, want) => {
-    expect(bundledBy(dependency)!(path)).toBe(want)
-  })
-
-  it('has nothing to look for without a name', () => {
-    expect(bundledBy('')).toBeNull()
+    ['package/node_modules/lodash/index.js', true],
+    ['package/node_modules/lodash.merge/index.js', false],
+    ['WEB-INF/lib/a-1.jar', true],
+    ['WEB-INF/lib/a-1.jar.sha1', false],
+  ])('%s: %p', (path, want) => {
+    expect(isInside(path, ['package/node_modules/lodash', 'WEB-INF/lib/a-1.jar'])).toBe(want)
   })
 })
 
 describe('packageFindings', () => {
-  it('lists each vulnerability of a dependency once, the most severe first, and says which are bundled', () => {
-    const scan = (...vulnerabilities: Record<string, unknown>[]) => ({ vulnerabilities }) as unknown as VulnScan
-    const low = { id: 'CVE-1', severity: 'LOW', package: 'lodash@4.17.20' }
-    const high = { id: 'CVE-2', severity: 'HIGH', package: 'axios@1.0.0' }
-    const got = packageFindings([scan(low, high), scan(low)], [file('package/node_modules/lodash/index.js')])
-    expect(got.map((f) => [f.id, f.bundled])).toEqual([['CVE-2', false], ['CVE-1', true]])
+  it('lists the findings of the package and of its bundled dependencies once, the most severe first', () => {
+    const low = { id: 'CVE-1', severity: 'LOW' }
+    const high = { id: 'CVE-2', severity: 'HIGH', package: 'lodash@4.17.20', paths: ['package/node_modules/lodash'] }
+    const scan = { vulnerabilities: [low], bundled: { status: 'completed', scanned: 1, truncated: false, vulnerabilities: [high] } } as unknown as VulnScan
+    expect(packageFindings([scan, scan]).map((f) => [f.id, f.package, f.paths])).toEqual([
+      ['CVE-2', 'lodash@4.17.20', ['package/node_modules/lodash']],
+      ['CVE-1', '', []],
+    ])
+  })
+
+  it('reads a scan made before bundled dependencies were looked up', () => {
+    expect(packageFindings([{ vulnerabilities: [] } as unknown as VulnScan])).toEqual([])
   })
 })

@@ -27,6 +27,7 @@ import (
 	"github.com/openartifact/openartifact/internal/exploit"
 	"github.com/openartifact/openartifact/internal/format/base"
 	"github.com/openartifact/openartifact/internal/repotype"
+	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/internal/urlparams"
 	"github.com/openartifact/openartifact/internal/vuln"
 	"github.com/openartifact/openartifact/internal/webhook"
@@ -129,6 +130,11 @@ type VulnHandler struct {
 	// attestations, when set, adds the attestation presence check to the
 	// digest gate.
 	attestations AttestationLookup
+
+	// bundledFiles and bundledBlobs read the scanned package for the
+	// dependencies inside it; nil leaves them out (WithBundled).
+	bundledFiles BundledStore
+	bundledBlobs storage.BlobStore
 
 	// fwd, when set (server.role=web), receives the scans for a worker process
 	// to run (ForwardScansTo).
@@ -682,6 +688,7 @@ func (h *VulnHandler) performScan(ctx context.Context, scanResult *models.VulnSc
 	// A scanner that cannot run is a failed scan, never "no vulnerabilities".
 	// Run logs the failure details; only the sanitized text is stored.
 	outcome, note := h.scanOutcome(ctx, scanResult, pkg)
+	scanResult.Bundled = h.bundledOutcome(ctx, scanResult)
 
 	scanError := joinScanErrors(outcome.PublicError(), note)
 	failedScanners := outcome.FailedScanners()
@@ -942,6 +949,11 @@ func (h *VulnHandler) handleGetScan(w http.ResponseWriter, r *http.Request) {
 
 	resp, err := h.scanResponse(r.Context(), result)
 	if err != nil {
+		h.dbError(w, "get vuln scan: exploit signals", err)
+		return
+	}
+
+	if resp.Bundled, err = h.bundledResponse(r.Context(), result.Bundled); err != nil {
 		h.dbError(w, "get vuln scan: exploit signals", err)
 		return
 	}

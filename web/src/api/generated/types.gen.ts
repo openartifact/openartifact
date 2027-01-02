@@ -3347,6 +3347,35 @@ export type VulnScanSummary = {
 };
 
 /**
+ * What a package scan found in the dependencies bundled inside the package. For information: it counts in none of the scan's totals, and no gate, policy, quarantine or webhook uses it.
+ */
+export type BundledScan = {
+    /**
+     * `unsupported`: the file is no archive, or a package of a Linux distribution. `partial` and `failed`: some or all look-ups failed, or the package could not be read.
+     */
+    status: 'completed' | 'partial' | 'failed' | 'unsupported';
+    /**
+     * Number of distinct bundled dependencies looked up.
+     */
+    scanned: number;
+    /**
+     * True when the package was not read to its end, so dependencies may be missing.
+     */
+    truncated: boolean;
+    vulnerabilities: Array<BundledVulnerability>;
+};
+
+/**
+ * A finding in a bundled dependency, named by `package`.
+ */
+export type BundledVulnerability = AnnotatedVulnerability & {
+    /**
+     * Directories or jars inside the package that hold the dependency, at most 10.
+     */
+    paths: Array<string>;
+};
+
+/**
  * Result of one vulnerability scan of an artifact.
  */
 export type VulnScanResult = {
@@ -3401,6 +3430,10 @@ export type VulnScanResult = {
      * True when the package version is cached by a proxy repository as metadata files only (a Maven version with a .pom and no jar or other file): the finding was matched against a descriptor, and the vulnerable code may never have been downloaded.
      */
     metadata_only: boolean;
+    /**
+     * Only on GET of one scan: the dependencies bundled inside the package. Left out for an image, and for a scan made before they were looked up.
+     */
+    bundled?: BundledScan;
     /**
      * Only on GET of one scan of a proxy repository: who caused the proxy to cache the scanned file.
      */

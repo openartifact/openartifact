@@ -11,22 +11,23 @@ import { useSessionStore } from '../../../stores/session'
 
 const json = (body: unknown, status = 200): Response => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
 const FILES = ['package/index.js', 'package/node_modules/lodash/lodash.js'].map((path) => ({ path, size: 10, link: '' }))
-const FOUND = [
-  { id: 'CVE-1', severity: 'HIGH', summary: '', package: 'lodash@4.17.20', fixed_in: '4.17.21' },
-  { id: 'CVE-2', severity: 'LOW', summary: '', package: 'axios@1.0.0', fixed_in: '' },
-]
+const FOUND = [{ id: 'CVE-2', severity: 'LOW', summary: '', fixed_in: '' }]
+const BUNDLED = {
+  status: 'completed', scanned: 1, truncated: false,
+  vulnerabilities: [{ id: 'CVE-1', severity: 'HIGH', summary: '', package: 'lodash@4.17.20', fixed_in: '4.17.21', paths: ['package/node_modules/lodash'] }],
+}
 
 describe('ArtifactContentsTab', () => {
   let fetchSpy: Mock<typeof fetch>
   let wrapper: VueWrapper
 
-  async function open(options: { admin?: boolean; supported?: boolean } = {}): Promise<void> {
-    const { admin = true, supported = true } = options
+  async function open(options: { admin?: boolean; supported?: boolean; bundled?: unknown } = {}): Promise<void> {
+    const { admin = true, supported = true, bundled = BUNDLED } = options
     fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = decodeURIComponent(String(input))
       if (url === '/api/v1/repository/js') return json({ name: 'js', format: 'npm', repo_type: 'hosted', permissions: {} })
       if (url.endsWith('/packages/f1/contents')) return json({ supported, files: supported ? FILES : [], truncated: false })
-      if (url.includes('/vuln/scans/s1')) return json({ id: 's1', scan_status: 'completed', vulnerabilities: FOUND })
+      if (url.includes('/vuln/scans/s1')) return json({ id: 's1', scan_status: 'completed', vulnerabilities: FOUND, bundled })
       if (url.includes('/vuln/scans')) return json({ scans: [{ id: 's1', scan_status: 'completed' }] })
       if (url.startsWith('/api/v1/repositories/js/packages?')) {
         return json({ packages: [{ id: 'f1', name: 'app', version: '1', format: 'npm', filename: 'app-1.tgz', sha256: '', created_at: '2026-02-01T00:00:00Z' }], total: 1 })
@@ -71,6 +72,17 @@ describe('ArtifactContentsTab', () => {
     expect(rows()).toHaveLength(1)
     expect(rows()[0]).toContain('node_modules/lodash')
     expect(wrapper.get('[data-testid=contents-dependency]').text()).toContain('lodash@4.17.20')
+  })
+
+  it.each([
+    ['a scan that did not look', null, 'Scan this package again'],
+    ['a look-up that failed', { ...BUNDLED, status: 'failed' }, 'Not all dependencies'],
+    ['a package read in part', { ...BUNDLED, truncated: true }, 'Not all dependencies'],
+    ['a distribution package', { ...BUNDLED, status: 'unsupported' }, 'cannot be checked'],
+  ])('says so for %s', async (_, bundled, want) => {
+    await open({ bundled })
+    await button('Vulnerabilities')!.trigger('click')
+    expect(wrapper.findAll('[role=status]').some((p) => p.text().includes(want))).toBe(true)
   })
 
   it('asks for no scans without administrator rights', async () => {

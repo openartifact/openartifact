@@ -430,6 +430,46 @@ A stored GPG key the caller may seal bundles with. Never carries private key mat
 | `name` | string | yes | - |
 | `user_id` | string | yes | - |
 
+### BundledScan
+
+What a package scan found in the dependencies bundled inside the package. For information: it counts in none of the scan's totals, and no gate, policy, quarantine or webhook uses it.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `scanned` | integer | yes | Number of distinct bundled dependencies looked up. |
+| `status` | string | yes | `unsupported`: the file is no archive, or a package of a Linux distribution. `partial` and `failed`: some or all look-ups failed, or the package could not be read. One of: `completed`, `partial`, `failed`, `unsupported`. |
+| `truncated` | boolean | yes | True when the package was not read to its end, so dependencies may be missing. |
+| `vulnerabilities` | array of [BundledVulnerability](#bundledvulnerability) | yes | - |
+
+### BundledVulnerability
+
+A finding in a bundled dependency, named by `package`.
+
+Includes all fields of [AnnotatedVulnerability](#annotatedvulnerability).
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `aliases` | array of string | no | Other ids the scanner knows the vulnerability by. Absent when none. |
+| `cve` | string | no | The CVE id the signals were looked up by: the one in KEV or with the highest EPSS score, else the first CVE id of the finding. Absent when the finding has no CVE id. |
+| `cvss` | number | yes | - |
+| `cwes` | array of string | no | Weakness ids (`CWE-79`) the scanner reported. Absent when it gave none. |
+| `epss` | number | yes | EPSS score: the probability of exploitation activity in the next 30 days. Null when no CVE of the finding is scored. Nullable. Minimum: 0. Maximum: 1. |
+| `epss_date` | string (date) | yes | Day of the EPSS score file the score comes from. Null when unscored. Nullable. |
+| `epss_percentile` | number | yes | Share of scored CVEs with the same or a lower EPSS score. Null when unscored. Nullable. Minimum: 0. Maximum: 1. |
+| `fixed_in` | string | yes | Version that fixes the vulnerability; empty when none. |
+| `id` | string | yes | CVE or advisory id (CVE-2021-1234, GHSA-xxxx-xxxx-xxxx). |
+| `kev` | boolean | yes | True when the CVE is in the CISA Known Exploited Vulnerabilities catalog. |
+| `kev_date_added` | string (date) | no | Day CISA added the CVE to the catalog. Only for a KEV CVE. |
+| `kev_due_date` | string (date) | no | Remediation deadline CISA set. Only for a KEV CVE that has one. |
+| `kev_ransomware` | boolean | no | True when CISA knows the CVE to be used in ransomware campaigns. Absent otherwise. |
+| `package` | string | no | Affected package (`name@version`) in a scan of a container image; absent in the scan of one package. |
+| `paths` | array of string | yes | Directories or jars inside the package that hold the dependency, at most 10. |
+| `priority` | [ExploitPriority](#exploitpriority) | yes | - |
+| `published_at` | string | yes | - |
+| `references` | array of string | no | - |
+| `severity` | string | yes | CRITICAL, HIGH, MEDIUM, LOW or UNKNOWN. |
+| `summary` | string | yes | - |
+
 ### CacheRemoval
 
 | Field | Type | Required | Description |
@@ -2927,6 +2967,7 @@ Result of one vulnerability scan of an artifact.
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `artifact_id` | string | yes | - |
+| `bundled` | [BundledScan](#bundledscan) | no | Only on GET of one scan: the dependencies bundled inside the package. Left out for an image, and for a scan made before they were looked up. |
 | `cache_origin` | [ProxyCacheOrigin](#proxycacheorigin) | no | Only on GET of one scan of a proxy repository: who caused the proxy to cache the scanned file. |
 | `created_at` | string (date-time) | yes | - |
 | `critical_count` | integer | yes | - |

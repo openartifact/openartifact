@@ -55,6 +55,8 @@ type lister struct {
 	Listing
 
 	left int64
+	// visit, when set, sees every file with its content.
+	visit func(name string, r io.Reader) error
 }
 
 // bounded counts what is read of r against the limit of the lister.
@@ -92,9 +94,18 @@ func (l *lister) add(name string, size int64, link string) error {
 // none that is known, such as a single binary or a text file. A package that
 // decompresses to more than the limit is listed as far as it was read.
 func List(ctx context.Context, src Source) (*Listing, error) {
+	out := &lister{Files: []File{}, left: maxListBytes}
+	if err := out.list(ctx, src); err != nil {
+		return nil, err
+	}
+
+	return &out.Listing, nil
+}
+
+func (l *lister) list(ctx context.Context, src Source) error {
 	rc, err := src.Open()
 	if err != nil {
-		return nil, fmt.Errorf("open artifact: %w", err)
+		return fmt.Errorf("open artifact: %w", err)
 	}
 	defer func() { _ = rc.Close() }()
 
@@ -102,35 +113,40 @@ func List(ctx context.Context, src Source) (*Listing, error) {
 
 	head, err := br.Peek(sniffBytes)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("read artifact: %w", err)
+		return fmt.Errorf("read artifact: %w", err)
 	}
-
-	out := &lister{Files: []File{}, left: maxListBytes}
 
 	switch {
 	case bytes.HasPrefix(head, []byte("PK\x03\x04")), bytes.HasPrefix(head, []byte("PK\x05\x06")):
-		err = out.zip(ctx, src)
-	case bytes.HasPrefix(head, []byte("!<arch>\ndebian-binary")):
-		err = out.deb(ctx, src)
-	case bytes.HasPrefix(head, []byte{0xed, 0xab, 0xee, 0xdb}):
-		err = out.rpm(br)
+		err = l.zip(ctx, src)
+	case l.visit != nil && isDistroPackage(head):
+		return errDistroPackage
+	case bytes.HasPrefix(head, debMagic):
+		err = l.deb(ctx, src)
+	case bytes.HasPrefix(head, rpmMagic):
+		err = l.rpm(br)
 	default:
-		err = out.stream(br)
+		err = l.stream(br)
 	}
 
 	if errors.Is(err, errListFull) {
 		err = nil
 	}
 
-	if errors.Is(err, ErrTooLarge) && len(out.Files) > 0 {
-		out.Truncated, err = true, nil
+	if errors.Is(err, ErrTooLarge) && len(l.Files) > 0 {
+		l.Truncated, err = true, nil
 	}
 
-	if err != nil {
-		return nil, err
-	}
+	return err
+}
 
-	return &out.Listing, nil
+var (
+	debMagic = []byte("!<arch>\ndebian-binary") //nolint:gochecknoglobals // constant
+	rpmMagic = []byte{0xed, 0xab, 0xee, 0xdb}   //nolint:gochecknoglobals // constant
+)
+
+func isDistroPackage(head []byte) bool {
+	return bytes.HasPrefix(head, debMagic) || bytes.HasPrefix(head, rpmMagic)
 }
 
 // sniffCompression tells the compression of a stream from its first bytes.
@@ -203,6 +219,12 @@ func (l *lister) tar(tr *tar.Reader) error {
 			if err := l.add(hdr.Name, hdr.Size, hdr.Linkname); err != nil {
 				return err
 			}
+
+			if l.visit != nil && hdr.Typeflag == tar.TypeReg {
+				if err := l.visit(hdr.Name, tr); err != nil {
+					return err
+				}
+			}
 		}
 	}
 }
@@ -236,6 +258,12 @@ func (l *lister) zip(ctx context.Context, src Source) error {
 		if err := l.add(f.Name, int64(min(f.UncompressedSize64, 1<<62)), ""); err != nil {
 			return err
 		}
+
+		if l.visit != nil {
+			if err := l.visitZip(ctx, f); err != nil {
+				return err
+			}
+		}
 	}
 
 	return nil
@@ -249,6 +277,20 @@ func (l *lister) member(ctx context.Context, f *zip.File) error {
 	defer func() { _ = rc.Close() }()
 
 	return l.stream(ctxReader{ctx: ctx, r: rc})
+}
+
+func (l *lister) visitZip(ctx context.Context, f *zip.File) error {
+	if !wantsBundled(f.Name) {
+		return nil
+	}
+
+	rc, err := f.Open()
+	if err != nil {
+		return fmt.Errorf("open zip member: %w", err)
+	}
+	defer func() { _ = rc.Close() }()
+
+	return l.visit(f.Name, bounded{l: l, r: ctxReader{ctx: ctx, r: rc}})
 }
 
 func (l *lister) deb(ctx context.Context, src Source) error {

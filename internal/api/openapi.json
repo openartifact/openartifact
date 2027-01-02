@@ -7127,6 +7127,65 @@
           }
         }
       },
+      "BundledScan": {
+        "type": "object",
+        "description": "What a package scan found in the dependencies bundled inside the package. For information: it counts in none of the scan's totals, and no gate, policy, quarantine or webhook uses it.",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "completed",
+              "partial",
+              "failed",
+              "unsupported"
+            ],
+            "description": "`unsupported`: the file is no archive, or a package of a Linux distribution. `partial` and `failed`: some or all look-ups failed, or the package could not be read."
+          },
+          "scanned": {
+            "type": "integer",
+            "description": "Number of distinct bundled dependencies looked up."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "True when the package was not read to its end, so dependencies may be missing."
+          },
+          "vulnerabilities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BundledVulnerability"
+            }
+          }
+        },
+        "required": [
+          "status",
+          "scanned",
+          "truncated",
+          "vulnerabilities"
+        ]
+      },
+      "BundledVulnerability": {
+        "description": "A finding in a bundled dependency, named by `package`.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AnnotatedVulnerability"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Directories or jars inside the package that hold the dependency, at most 10."
+              }
+            },
+            "required": [
+              "paths"
+            ]
+          }
+        ]
+      },
       "VulnScanResult": {
         "type": "object",
         "description": "Result of one vulnerability scan of an artifact.",
@@ -7240,6 +7299,10 @@
           "metadata_only": {
             "type": "boolean",
             "description": "True when the package version is cached by a proxy repository as metadata files only (a Maven version with a .pom and no jar or other file): the finding was matched against a descriptor, and the vulnerable code may never have been downloaded."
+          },
+          "bundled": {
+            "$ref": "#/components/schemas/BundledScan",
+            "description": "Only on GET of one scan: the dependencies bundled inside the package. Left out for an image, and for a scan made before they were looked up."
           },
           "cache_origin": {
             "$ref": "#/components/schemas/ProxyCacheOrigin",
