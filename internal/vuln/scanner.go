@@ -49,6 +49,9 @@ type Package struct {
 	SourceVersion string
 }
 
+// Label identifies p in the findings of an image scan (models.Vulnerability.Package).
+func (p Package) Label() string { return p.Name + "@" + p.Version }
+
 // sourcePackage returns the name and version distribution advisories are
 // written against: those of the source package, which its binary packages share
 // (libssl3 of openssl).

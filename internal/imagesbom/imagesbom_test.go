@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -260,7 +261,15 @@ func (fakeLocker) WithBlobLock(ctx context.Context, _ string, fn func(context.Co
 }
 
 // fakeReports stores reports like the database does.
-type fakeReports struct{ reports []*models.SBOMReport }
+type fakeReports struct {
+	reports []*models.SBOMReport
+	// foreign lists the digests only other repositories hold.
+	foreign []string
+}
+
+func (f *fakeReports) DockerContentHeld(_ context.Context, _, digest string) (bool, error) {
+	return !slices.Contains(f.foreign, digest), nil
+}
 
 func (f *fakeReports) CreateSBOMReport(_ context.Context, r *models.SBOMReport) error {
 	f.reports = append(f.reports, r)
@@ -358,6 +367,82 @@ func TestIngestThenRead(t *testing.T) {
 				t.Errorf("onIngested = %v", scanned)
 			}
 		})
+	}
+}
+
+// TestIngestBuildKitIndex: "docker build --sbom=true" lists the SBOM of every
+// platform image in the image index, as an attestation manifest beside it.
+func TestIngestBuildKitIndex(t *testing.T) {
+	blobs, reports := newFakeBlobs(), &fakeReports{}
+	layer := "sha256:" + strings.Repeat("1", 64)
+	doc := `{"spdxVersion":"SPDX-2.3","packages":[{"SPDXID":"P","name":"bash","versionInfo":"5"}],
+		"files":[{"SPDXID":"F","comment":"layerID: ` + layer + `"}],
+		"relationships":[{"spdxElementId":"P","relatedSpdxElement":"F","relationshipType":"OTHER","comment":"evident-by: x"}]}`
+
+	attestation := func(predicate, body string) string {
+		sha := blobs.add(statement(predicate, body))
+
+		return "sha256:" + blobs.add(`{"layers":[{"mediaType":"application/vnd.in-toto+json","digest":"sha256:`+sha+`","size":10,
+			"annotations":{"in-toto.io/predicate-type":"`+predicate+`"}}]}`)
+	}
+	entry := func(digest, of string) string {
+		return `{"digest":"` + digest + `","annotations":{"vnd.docker.reference.type":"attestation-manifest","vnd.docker.reference.digest":"` + of + `"}}`
+	}
+	other := "sha256:" + strings.Repeat("b", 64)
+	index := `{"manifests":[{"digest":"` + subject + `"},` + entry(attestation("https://spdx.dev/Document", doc), subject) + `,` +
+		entry(attestation("https://slsa.dev/provenance/v1", `{}`), other) + `,` + entry("sha256:../../etc/passwd", other) + `]}`
+
+	var scanned []string
+
+	ing := NewIngestor(reports, fakeLocker{}, blobs, testLog(t)).
+		OnIngested(func(_ context.Context, _, digest string) { scanned = append(scanned, digest) })
+
+	if err := ing.Handle(t.Context(), Push{RepoID: "r1", RepoName: "img", Tag: "latest", Manifest: []byte(index)}); err != nil {
+		t.Fatalf("Handle: %v", err)
+	}
+
+	if len(scanned) != 1 || scanned[0] != subject {
+		t.Errorf("scanned = %v, want the image with an SBOM only", scanned)
+	}
+
+	rd := NewReader(reports, blobs)
+
+	comps, err := rd.Components(t.Context(), "r1", subject)
+	if err != nil || len(comps) != 1 || comps[0].Name != "bash" {
+		t.Errorf("Components = %v, %v", comps, err)
+	}
+
+	layers, err := rd.Layers(t.Context(), "r1", subject)
+	if err != nil || len(layers["bash@5"]) != 1 || layers["bash@5"][0] != layer {
+		t.Errorf("Layers = %v, %v", layers, err)
+	}
+
+	t.Run("content of another repository is not read", func(t *testing.T) {
+		manifest := attestation("https://spdx.dev/Document", doc)
+
+		var m manifestDoc
+		if err := json.Unmarshal(blobs.data[strings.TrimPrefix(manifest, "sha256:")], &m); err != nil {
+			t.Fatal(err)
+		}
+
+		// The layer alone: a forged manifest can be uploaded as a plain blob.
+		for name, foreign := range map[string]string{"manifest": manifest, "layer": m.Layers[0].Digest} {
+			store := &fakeReports{foreign: []string{foreign}}
+			push := Push{RepoID: "r2", Manifest: []byte(`{"manifests":[` + entry(manifest, subject) + `]}`)}
+
+			if err := NewIngestor(store, fakeLocker{}, blobs, testLog(t)).Handle(t.Context(), push); !errors.Is(err, errNotHeld) {
+				t.Errorf("%s: Handle = %v, want errNotHeld", name, err)
+			}
+
+			if len(store.reports) != 0 {
+				t.Errorf("%s: an SBOM of another repository was stored", name)
+			}
+		}
+	})
+
+	missing := `{"manifests":[` + entry("sha256:"+strings.Repeat("c", 64), subject) + `]}`
+	if err := ing.Handle(t.Context(), Push{RepoID: "r1", Manifest: []byte(missing)}); err == nil {
+		t.Error("an attestation manifest missing from storage is not reported")
 	}
 }
 

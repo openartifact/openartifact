@@ -9,9 +9,10 @@ import { PACKAGE_TABS, packageTabDefs } from '../packageTabs'
 describe('packageTabDefs', () => {
   const tabs = packageTabDefs({ canSeeActivity: true, canSeeSbom: true, versionCount: 12, fileCount: 3, securityFlag: '2 critical' })
 
-  it('lists the tabs with overview first', () => {
+  it('lists every tab and opens the overview, for an image its layers', () => {
     expect(tabs.map((tab) => tab.id)).toEqual([...PACKAGE_TABS])
-    expect(tabs[0]!.id).toBe('overview')
+    expect(resolveTab(tabs, undefined)).toBe('overview')
+    expect(resolveTab(packageTabDefs({ canSeeActivity: true, canSeeSbom: true, canSeeLayers: true }), undefined)).toBe('layers')
   })
 
   it('carries the counts and the security flag on their tabs only', () => {

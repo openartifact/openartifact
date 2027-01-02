@@ -729,3 +729,28 @@ WITH deleted AS (
 SELECT d.id, d.image, d.digest, d.size, b.sha256 AS blob_sha256
 FROM deleted d
 JOIN blobs b ON b.id = d.blob_id;
+
+-- name: DockerIndexesOfManifest :many
+-- The live image indexes of the repository that list the manifest, newest first.
+SELECT dm.digest
+FROM docker_manifest_refs r
+JOIN docker_manifests dm ON dm.id = r.manifest_id AND dm.deleted_at IS NULL
+WHERE r.repository_id = sqlc.arg(repository_id)::uuid AND r.kind = 'manifest' AND r.digest = sqlc.arg(digest)::text
+GROUP BY dm.digest
+ORDER BY max(dm.created_at) DESC, dm.digest
+LIMIT 5;
+
+-- name: DockerContentHeld :one
+-- Whether the repository holds the content with this digest ("sha256:<hex>"): a
+-- live manifest or a blob pushed to it, or a file cached from its upstream.
+SELECT (EXISTS (
+    SELECT 1 FROM docker_manifests m
+    WHERE m.repository_id = sqlc.arg(repository_id)::uuid AND m.digest = sqlc.arg(digest)::text AND m.deleted_at IS NULL
+) OR EXISTS (
+    SELECT 1 FROM docker_blobs b
+    WHERE b.repository_id = sqlc.arg(repository_id)::uuid AND b.digest = sqlc.arg(digest)::text
+) OR EXISTS (
+    SELECT 1 FROM proxy_cache_entries e
+    WHERE e.repository_id = sqlc.arg(repository_id)::uuid AND e.status_code = 200
+      AND e.blob_key = substr(sqlc.arg(digest)::text, 8)
+))::bool AS held;
