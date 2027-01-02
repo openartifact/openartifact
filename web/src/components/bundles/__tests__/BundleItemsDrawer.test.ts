@@ -67,4 +67,36 @@ describe('BundleItemsDrawer', () => {
       items: [{ source_repo_id: 'r1', sha256: WORKER, artifact_path: `sha256:${WORKER}`, format: 'docker', size_bytes: 856 }],
     })
   })
+
+  describe('a search that is dropped while it runs', () => {
+    const input = () => document.querySelector<HTMLInputElement>('#bundle-item-search')!
+    async function search(text: string): Promise<void> {
+      input().value = text
+      input().dispatchEvent(new Event('input'))
+      input().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
+      await flushPromises()
+    }
+
+    beforeEach(async () => {
+      fetchSpy.mockImplementation(((_url: RequestInfo | URL, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason))
+        })) as never)
+      await search('app')
+    })
+
+    it('shows no error after the field is emptied', async () => {
+      await search('')
+      expect(document.body.textContent).not.toContain('abort')
+      expect(rows()).toHaveLength(0)
+    })
+
+    it('shows no error after the drawer is closed and opened again', async () => {
+      await wrapper.setProps({ open: false })
+      await wrapper.setProps({ open: true })
+      await flushPromises()
+      expect(input().value).toBe('')
+      expect(document.body.textContent).not.toContain('abort')
+    })
+  })
 })
