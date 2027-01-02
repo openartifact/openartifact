@@ -528,10 +528,25 @@ type VulnScanResultResponse struct {
 	// MetadataOnly is true when the scanned package version is cached by a proxy
 	// as metadata files only (a Maven .pom), without the artifact itself.
 	MetadataOnly bool `json:"metadata_only"`
+	// Bundled is what the scan found in the dependencies inside the package;
+	// null when it did not look, left out of a list. It counts in no other field.
+	Bundled *BundledScanResponse `json:"bundled,omitempty"`
 	// CacheOrigin says who caused the proxy to cache the scanned file. Present
 	// only on a single scan of a proxy repository, and only when the cache entry
 	// still exists.
 	CacheOrigin *ProxyCacheOriginResponse `json:"cache_origin,omitempty"`
+}
+
+// BundledScanResponse is the scan of the dependencies bundled inside a package.
+type BundledScanResponse struct {
+	// Status is completed, partial, failed or unsupported.
+	Status string `json:"status"`
+	// Scanned is the number of distinct dependencies looked up.
+	Scanned int `json:"scanned"`
+	// Truncated is true when the package was not read to its end.
+	Truncated bool `json:"truncated"`
+	// Vulnerabilities are findings as in the scan, each with the paths of its dependency.
+	Vulnerabilities any `json:"vulnerabilities"`
 }
 
 // VulnScannerResponse reports whether one vulnerability scanner can run on the

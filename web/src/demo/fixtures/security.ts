@@ -72,15 +72,15 @@ function vuln(
   }
 }
 
-const OPENSSL: Advisory = { id: 'CVE-2024-2511', package: 'libssl3', summary: 'Unbounded memory growth with session handling in TLSv1.3', severity: 'medium', cvss: 5.9, fixed_in: '3.0.14-1~deb12u1', published: '2024-04-08' }
-const NCURSES: Advisory = { id: 'CVE-2023-50495', package: 'libncursesw6', summary: 'Segmentation fault via _nc_wrap_entry()', severity: 'medium', cvss: 6.5, fixed_in: '', published: '2023-12-12' }
-const NCURSES_LOW: Advisory = { id: 'CVE-2023-45918', package: 'libtinfo6', summary: 'NULL pointer dereference in tgetstr', severity: 'low', cvss: 3.3, fixed_in: '', published: '2024-02-16' }
+const OPENSSL: Advisory = { id: 'CVE-2024-2511', package: 'libssl3@3.0.13-1~deb12u1', summary: 'Unbounded memory growth with session handling in TLSv1.3', severity: 'medium', cvss: 5.9, fixed_in: '3.0.14-1~deb12u1', published: '2024-04-08' }
+const NCURSES: Advisory = { id: 'CVE-2023-50495', package: 'libncursesw6@6.4-4', summary: 'Segmentation fault via _nc_wrap_entry()', severity: 'medium', cvss: 6.5, fixed_in: '', published: '2023-12-12' }
+const NCURSES_LOW: Advisory = { id: 'CVE-2023-45918', package: 'libtinfo6@6.4-4', summary: 'NULL pointer dereference in tgetstr', severity: 'low', cvss: 3.3, fixed_in: '', published: '2024-02-16' }
 
 export const FINDINGS: DemoFinding[] = [
   vuln({ repository: 'containers', package_name: 'payments/api', package_version: '2.3.0', scanner: 'trivy', status: 'quarantined' }, [
-    { id: 'CVE-2023-44487', package: 'golang.org/x/net', summary: 'HTTP/2 rapid reset can cause excessive work', severity: 'high', cvss: 7.5, fixed_in: '0.17.0', published: '2023-10-10', kev: '2023-10-10', epss: 0.82 },
-    { id: 'CVE-2024-45337', package: 'golang.org/x/crypto', summary: 'Misuse of ServerConfig.PublicKeyCallback may cause authorization bypass', severity: 'critical', cvss: 9.1, fixed_in: '0.31.0', published: '2024-12-12', epss: 0.024 },
-    { id: 'CVE-2023-4863', package: 'libwebp7', summary: 'Heap buffer overflow in WebP lossless decoding', severity: 'high', cvss: 8.8, fixed_in: '1.2.4-0.2+deb12u1', published: '2023-09-12', kev: '2023-09-13', epss: 0.47 },
+    { id: 'CVE-2023-44487', package: 'golang.org/x/net@0.16.0', summary: 'HTTP/2 rapid reset can cause excessive work', severity: 'high', cvss: 7.5, fixed_in: '0.17.0', published: '2023-10-10', kev: '2023-10-10', epss: 0.82 },
+    { id: 'CVE-2024-45337', package: 'golang.org/x/crypto@0.17.0', summary: 'Misuse of ServerConfig.PublicKeyCallback may cause authorization bypass', severity: 'critical', cvss: 9.1, fixed_in: '0.31.0', published: '2024-12-12', epss: 0.024 },
+    { id: 'CVE-2023-4863', package: 'libwebp7@1.2.4-0.2', summary: 'Heap buffer overflow in WebP lossless decoding', severity: 'high', cvss: 8.8, fixed_in: '1.2.4-0.2+deb12u1', published: '2023-09-12', kev: '2023-09-13', epss: 0.47 },
     OPENSSL,
     NCURSES,
     NCURSES_LOW,

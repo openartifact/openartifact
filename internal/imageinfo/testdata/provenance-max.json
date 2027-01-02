@@ -1,0 +1,225 @@
+{
+ "_type": "https://in-toto.io/Statement/v1",
+ "predicateType": "https://slsa.dev/provenance/v1",
+ "predicate": {
+  "buildDefinition": {
+   "buildType": "https://github.com/moby/buildkit/blob/master/docs/attestations/slsa-definitions.md",
+   "resolvedDependencies": [
+    {
+     "uri": "pkg:docker/mirror.gcr.io/docker/buildkit-syft-scanner@stable-1?platform=linux%2Farm64",
+     "digest": {
+      "sha256": "a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430"
+     }
+    },
+    {
+     "uri": "pkg:docker/mirror.gcr.io/library/debian@13-slim?platform=linux%2Farm64",
+     "digest": {
+      "sha256": "faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979"
+     }
+    }
+   ],
+   "externalParameters": {
+    "configSource": {
+     "path": "Dockerfile"
+    },
+    "request": {
+     "frontend": "dockerfile.v0",
+     "locals": [
+      {
+       "name": "context"
+      },
+      {
+       "name": "dockerfile"
+      }
+     ],
+     "compatibilityVersion": 30
+    }
+   },
+   "internalParameters": {
+    "buildConfig": {
+     "digestMapping": {
+      "sha256:51980a2450c668cc82b0a6ae03a04985e9eeb3bf73a0eae1dab8fff8de3c1abc": "step0",
+      "sha256:5dbaa3f67d224cfae745a0b8dc6ce425cd8932f4afa696f90d9b8467c2612ae1": "step3",
+      "sha256:7b820b2dd05417c79bb64f902ee71a1e00510fb53900b32ee59b33871be704a6": "step1",
+      "sha256:938b895e3223d55a5e078f1290cf952c59bfc6fad3c681d541432b92cd832ca0": "step2",
+      "sha256:bb997fe267295b6114427d2ebbae6fa8d9e8a0ab2aa6a5624133ce224bbf71bd": "step4"
+     },
+     "llbDefinition": [
+      {
+       "id": "step0",
+       "op": {
+        "Op": {
+         "source": {
+          "attrs": {
+           "image.resolvemode": "local"
+          },
+          "identifier": "docker-image://mirror.gcr.io/library/debian:13-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979"
+         }
+        },
+        "constraints": {},
+        "platform": {
+         "Architecture": "arm64",
+         "OS": "linux"
+        }
+       }
+      },
+      {
+       "id": "step1",
+       "inputs": [
+        "step0:0"
+       ],
+       "op": {
+        "Op": {
+         "exec": {
+          "meta": {
+           "args": [
+            "/bin/sh",
+            "-c",
+            "apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*"
+           ],
+           "cwd": "/",
+           "env": [
+            "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+           ],
+           "removeMountStubsRecursive": true
+          },
+          "mounts": [
+           {
+            "dest": "/"
+           }
+          ]
+         }
+        },
+        "constraints": {},
+        "platform": {
+         "Architecture": "arm64",
+         "OS": "linux"
+        }
+       }
+      },
+      {
+       "id": "step2",
+       "op": {
+        "Op": {
+         "source": {
+          "attrs": {
+           "local.followpaths": "[\"app.txt\"]",
+           "local.sharedkeyhint": "context"
+          },
+          "identifier": "local://context"
+         }
+        },
+        "constraints": {}
+       }
+      },
+      {
+       "id": "step3",
+       "inputs": [
+        "step1:0",
+        "step2:0"
+       ],
+       "op": {
+        "Op": {
+         "file": {
+          "actions": [
+           {
+            "Action": {
+             "copy": {
+              "allowEmptyWildcard": true,
+              "allowWildcard": true,
+              "createDestPath": true,
+              "dest": "/app/app.txt",
+              "dirCopyContents": true,
+              "followSymlink": true,
+              "mode": -1,
+              "src": "/app.txt",
+              "timestamp": -1
+             }
+            },
+            "input": 0,
+            "output": 0,
+            "secondaryInput": 1
+           }
+          ]
+         }
+        },
+        "constraints": {}
+       }
+      },
+      {
+       "id": "step4",
+       "inputs": [
+        "step3:0"
+       ],
+       "op": {
+        "Op": {}
+       }
+      }
+     ]
+    },
+    "builderPlatform": "linux/arm64",
+    "dockerfileVersion": "1.29.0",
+    "targetPlatform": "linux/arm64"
+   }
+  },
+  "runDetails": {
+   "builder": {
+    "id": ""
+   },
+   "metadata": {
+    "startedOn": "2027-01-02T07:08:21.130063925Z",
+    "finishedOn": "2027-01-02T07:08:29.040351887Z",
+    "buildkit_metadata": {
+     "layers": {
+      "step0:0": [
+       [
+        {
+         "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+         "digest": "sha256:9ecb652be573c707bd41b8b97f2597c2edd52a5ca421b966f5c8fc8a118ba6ed",
+         "size": 30284291
+        }
+       ]
+      ],
+      "step1:0": [
+       [
+        {
+         "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+         "digest": "sha256:9ecb652be573c707bd41b8b97f2597c2edd52a5ca421b966f5c8fc8a118ba6ed",
+         "size": 30284291
+        },
+        {
+         "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+         "digest": "sha256:173e3cc3ac38682787415eeb1a918e4e995ddcc3edfff9bf808b3afc0555152f",
+         "size": 4996398
+        }
+       ]
+      ],
+      "step3:0": [
+       [
+        {
+         "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+         "digest": "sha256:9ecb652be573c707bd41b8b97f2597c2edd52a5ca421b966f5c8fc8a118ba6ed",
+         "size": 30284291
+        },
+        {
+         "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+         "digest": "sha256:173e3cc3ac38682787415eeb1a918e4e995ddcc3edfff9bf808b3afc0555152f",
+         "size": 4996398
+        },
+        {
+         "mediaType": "application/vnd.oci.image.layer.v1.tar+gzip",
+         "digest": "sha256:8faac76d3f2b7071bb2cf8f382bb891bbd0e75d14e80b6ddb422054be6059625",
+         "size": 139
+        }
+       ]
+      ]
+     }
+    },
+    "buildkit_completeness": {
+     "request": true,
+     "resolvedDependencies": false
+    }
+   }
+  }
+ }
+}

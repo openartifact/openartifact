@@ -359,7 +359,7 @@ func combineImage(pkgs []Package, results []Outcome) Outcome {
 
 	for i, res := range results {
 		for _, v := range res.Vulnerabilities {
-			v.Package = pkgs[i].Name + "@" + pkgs[i].Version
+			v.Package = pkgs[i].Label()
 			out.Vulnerabilities = append(out.Vulnerabilities, v)
 		}
 

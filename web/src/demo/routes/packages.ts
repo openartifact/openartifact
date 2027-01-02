@@ -5,6 +5,7 @@
 import type {
   ChecksumHit,
   GetApiV1PackagesRecentResponses,
+  GetApiV1RepositoriesByNamePackagesByIdContentsResponses,
   GetApiV1RepositoriesByNamePackagesByIdResponses,
   GetApiV1RepositoriesByNamePackagesResponses,
   GetApiV1SearchResponses,
@@ -68,6 +69,16 @@ function packageDetail({ state, params }: DemoRequest, repo: DemoRepository): Ok
     files: versionFiles.map((f) => ({ id: f.id, filename: f.filename, arch: f.arch, size: f.size, sha256: f.sha256 })),
     version_count: new Set(all.map((f) => f.version)).size,
     latest_version: all[0]?.version ?? row.version,
+  }
+}
+
+/** The same few files in every demo package. */
+function packageContents({ state, params }: DemoRequest, repo: DemoRepository): Ok<GetApiV1RepositoriesByNamePackagesByIdContentsResponses> | Response {
+  const row = state.files.find((f) => f.id === params.id && f.repository === repo.name)
+  if (!row) return failure(404, 'package not found', 'not_found')
+  return {
+    supported: true, truncated: false,
+    files: ['README.md', 'LICENSE', `src/${row.name.split('/').pop()}`].map((path, i) => ({ path, size: 1024 * (i + 1), link: '' })),
   }
 }
 
@@ -146,6 +157,7 @@ function search({ state, query }: DemoRequest): Ok<GetApiV1SearchResponses> {
 export const packageRoutes: DemoRoute[] = [
   ['GET', '/api/v1/repositories/:name/packages', withRepo(listPackages)],
   ['GET', '/api/v1/repositories/:name/packages/:id', withRepo(packageDetail)],
+  ['GET', '/api/v1/repositories/:name/packages/:id/contents', withRepo(packageContents)],
   ['DELETE', '/api/v1/repositories/:name/packages/:id', withRepo(deletePackage)],
   ['GET', '/api/v1/packages/recent', recent],
   ['GET', '/api/v1/search', search],

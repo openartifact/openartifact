@@ -98,7 +98,25 @@ How a scan runs:
 | `trivy` | `cargo`, `composer`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rubygems`; `deb` and `rpm` for Debian, Ubuntu, RHEL and Amazon Linux releases; `apk` for Alpine releases |
 | `grype` | `cargo`, `composer`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rubygems`; `deb` and `rpm` once the distribution release is known; `apk` for Alpine releases |
 
-See [Debian and RPM packages](#debian-and-rpm-packages) for how the release is found. Both scanners check the one package you name, not its dependencies.
+See [Debian and RPM packages](#debian-and-rpm-packages) for how the release is found. A scan looks up the package you name, and the dependencies bundled inside it.
+
+### Bundled dependencies
+
+Some packages carry copies of other packages. A scan opens the package file and also looks up what it finds inside:
+
+- npm modules below `node_modules`
+- Python distributions vendored in a wheel or archive
+- Maven artifacts in a `.jar` or `.war`, including jars inside it
+
+These findings are for information. They count in none of the totals of the scan, and no quality gate, policy, quarantine or webhook uses them. Administrators see them on the **Contents** tab of the package, with a link to the files of the dependency. In the API they are in `bundled` of `GET …/vuln/scans/{id}`, apart from `vulnerabilities`.
+
+Limits:
+
+- Dependencies a package only declares are not checked.
+- A dependency is recognised by its own metadata file (`package.json`, `METADATA`, `pom.properties`). Code copied without it is not found.
+- Packages of a Linux distribution (`apk`, `deb`, `pacman`, `rpm`) are not opened (`status` is `unsupported`), because distributions fix vulnerabilities without changing the upstream version.
+- At most 500 dependencies of one package are looked up. `truncated` is `true` when some may be missing.
+- Scans made before this was added have no `bundled`. Scan the package again to fill it.
 
 `osv` needs outbound HTTPS to `api.osv.dev` only, unless the [local OSV mirror](osv-mirror.md) is enabled and populated. The release image does not contain `trivy` or `grype`; see [scanner setup](scanner-setup.md). A scan that selects a scanner that is not installed, or has no database yet, is recorded as failed with a `scan_error` that tells you what to do.
 

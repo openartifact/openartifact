@@ -7,6 +7,7 @@ package manifest
 import (
 	"archive/tar"
 	"archive/zip"
+	"bufio"
 	"compress/bzip2"
 	"compress/gzip"
 	"context"
@@ -15,6 +16,7 @@ import (
 	"io"
 	"strings"
 
+	"github.com/M0Rf30/pkgformat/xzlimit"
 	"github.com/klauspost/compress/zstd"
 
 	"github.com/openartifact/openartifact/internal/limitio"
@@ -48,6 +50,7 @@ const (
 	compGzip
 	compBzip2
 	compZstd
+	compXz
 )
 
 // decompress wraps r with the decoder for c. The returned closer must be
@@ -70,6 +73,13 @@ func decompress(r io.Reader, c compression) (io.Reader, func(), error) {
 		}
 
 		return zr, zr.Close, nil
+	case compXz:
+		xr, err := xzlimit.NewReader(bufio.NewReader(r))
+		if err != nil {
+			return nil, nil, fmt.Errorf("xz open: %w", err)
+		}
+
+		return xr, func() {}, nil
 	default:
 		return r, func() {}, nil
 	}

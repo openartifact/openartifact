@@ -86,6 +86,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             :critical="currentSummary?.vuln.critical ?? 0"
           />
           <AppTabs :key="entry.version" :tabs="tabs" :keep="['digest']" :label="t('artifact.tabs')">
+            <template #panel-layers><ArtifactLayersTab /></template>
+            <template #panel-contents><ArtifactContentsTab /></template>
             <template #panel-overview><ArtifactOverviewTab /></template>
             <template #panel-versions><ArtifactVersionsTab /></template>
             <template #panel-files><ArtifactFilesTab /></template>
@@ -127,6 +129,8 @@ import { asyncTab } from '../lib/asyncTab'
 import { packageTabDefs } from '../lib/packageTabs'
 import { t, tp } from '../i18n'
 
+const ArtifactLayersTab = asyncTab(() => import('../components/artifact/ArtifactLayersTab.vue'))
+const ArtifactContentsTab = asyncTab(() => import('../components/artifact/ArtifactContentsTab.vue'))
 const ArtifactVersionsTab = asyncTab(() => import('../components/artifact/ArtifactVersionsTab.vue'))
 const ArtifactFilesTab = asyncTab(() => import('../components/artifact/ArtifactFilesTab.vue'))
 const ArtifactDependenciesTab = asyncTab(() => import('../components/artifact/ArtifactDependenciesTab.vue'))
@@ -168,6 +172,9 @@ const crumbs = computed(() => {
   return requestedVersion.value ? [...trail, { label: requestedVersion.value }] : trail
 })
 
+// A proxy also lists the layers it cached as files (`<image>/blobs/<digest>`): those are no images.
+const cachedBlob = computed(() => repository.value?.repo_type === 'proxy' && /\/blobs\/[a-z0-9]+:[0-9a-f]+$/.test(pkgName.value))
+
 const tabs = computed(() =>
   packageTabDefs({
     versionCount: versions.value.length,
@@ -175,6 +182,8 @@ const tabs = computed(() =>
     securityFlag: securityFlag(summary.value),
     canSeeActivity: caps.value.maintain,
     canSeeSbom: caps.value.admin,
+    canSeeLayers: format.value === 'docker' && explainable.value && !cachedBlob.value,
+    canSeeContents: format.value !== 'docker' && entry.value !== null,
     canSeeAttestations: format.value === 'docker',
     canSeeDependents: format.value === 'maven',
   }),

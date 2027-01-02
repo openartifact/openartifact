@@ -779,6 +779,17 @@ func (p *VulnStore) UpdateVulnScanResultForAttempt(ctx context.Context, result *
 		return false, fmt.Errorf("marshal vulnerabilities for scan update: %w", err)
 	}
 
+	var bundled any // NULL: not looked for
+
+	if result.Bundled != nil {
+		raw, err := json.Marshal(result.Bundled)
+		if err != nil {
+			return false, fmt.Errorf("marshal bundled findings for scan update: %w", err)
+		}
+
+		bundled = raw
+	}
+
 	scannedAt := sql.NullTime{}
 	if result.ScannedAt != nil {
 		scannedAt = sql.NullTime{Time: *result.ScannedAt, Valid: true}
@@ -795,11 +806,11 @@ func (p *VulnStore) UpdateVulnScanResultForAttempt(ctx context.Context, result *
 		)
 		UPDATE vuln_results vr SET vulnerabilities = $7, vuln_count = $8, critical_count = $9,
 		       high_count = $10, medium_count = $11, low_count = $12, failed_scanners = $13,
-		       kev_count = $14, max_epss = $15
+		       kev_count = $14, max_epss = $15, bundled = $17
 		WHERE vr.id = $1 AND vr.scan_job_id IN (SELECT id FROM job)`,
 		result.ID, result.Scanner, vulnScanStatusToJob(result.ScanStatus), result.ScanError, scannedAt, result.AttemptID,
 		vulnsJSON, result.VulnCount, result.CriticalCount, result.HighCount, result.MediumCount, result.LowCount,
-		nonNilStrings(result.FailedScanners), toInt32(result.KEVCount), result.MaxEPSS, result.RescanRequested)
+		nonNilStrings(result.FailedScanners), toInt32(result.KEVCount), result.MaxEPSS, result.RescanRequested, bundled)
 	if err != nil {
 		return false, fmt.Errorf("update vuln scan result for attempt: %w", err)
 	}

@@ -154,7 +154,7 @@ function versionHeads(files: DemoFile[]): DemoFile[] {
 
 function listVulnScans({ state, query }: DemoRequest, repo: DemoRepository): Ok<GetApiV1RepositoriesByNameVulnScansResponses> {
   const ids = query.getAll('artifact_id')
-  const files = versionHeads(repoFiles(state, repo)).filter((f) => ids.length === 0 || ids.includes(f.id))
+  const files = versionHeads(repoFiles(state, repo)).filter((f) => ids.length === 0 || ids.includes(f.id) || ids.includes(`sha256:${f.sha256}`))
   const page = Math.max(Number(query.get('page')) || 1, 1)
   const perPage = Math.min(Math.max(Number(query.get('per_page')) || 50, 1), 100)
   return {
