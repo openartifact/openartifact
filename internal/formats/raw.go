@@ -11,6 +11,7 @@ import (
 	"github.com/openartifact/openartifact/internal/format/plugin"
 	formatraw "github.com/openartifact/openartifact/internal/format/raw"
 	"github.com/openartifact/openartifact/internal/format/storage"
+	"github.com/openartifact/openartifact/internal/group"
 	"github.com/openartifact/openartifact/internal/proxy"
 	"github.com/openartifact/openartifact/internal/sbom"
 )
@@ -27,7 +28,7 @@ func rawFormat() plugin.Format {
 		},
 		Snippets: clientsetup.RawBuilder,
 		Mirror:   plugin.ProxyOf(proxy.RawHooks),
-		Merge:    plugin.FirstHitGroup,
+		Merge:    plugin.GroupOf(&group.RawHooks),
 		Meta:     lifecycle.None,
 		Store:    rawStorage(),
 	}
