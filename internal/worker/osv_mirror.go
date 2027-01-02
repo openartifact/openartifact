@@ -268,15 +268,18 @@ type rematchPlan struct {
 	// since is when the last completed re-match of an ecosystem started: the
 	// package versions stored after it are matched too.
 	since map[string]*time.Time
+	// generation is the full re-match request observed before importing.
+	generation map[string]int64
 }
 
 // importAll imports every configured ecosystem and records their state.
 func (w *OSVMirrorWorker) importAll(ctx context.Context, stats *OSVMirrorStats) (*rematchPlan, error) {
 	plan := &rematchPlan{
-		touched: map[string]map[string]struct{}{},
-		full:    map[string]bool{},
-		silent:  map[string]bool{},
-		since:   map[string]*time.Time{},
+		touched:    map[string]map[string]struct{}{},
+		full:       map[string]bool{},
+		silent:     map[string]bool{},
+		since:      map[string]*time.Time{},
+		generation: map[string]int64{},
 	}
 
 	for _, eco := range w.ecosystems {
@@ -300,6 +303,7 @@ func (w *OSVMirrorWorker) importAll(ctx context.Context, stats *OSVMirrorStats) 
 		plan.full[eco] = st.RematchPending || st.RematchedAt == nil ||
 			st.RatedRematchAt == nil || !st.RatedRematchAt.Equal(*st.RematchedAt)
 		plan.since[eco] = st.RematchedAt
+		plan.generation[eco] = st.FullRematchGeneration
 
 		res, importErr := w.importer.Import(ctx, eco, st)
 		for k := range res.Touched {
@@ -408,7 +412,7 @@ func (w *OSVMirrorWorker) rematchAll(ctx context.Context, plan *rematchPlan, sta
 
 		// Persist with a fresh context: the pass context may be cancelled right after.
 		finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		err = w.store.FinishOSVRematch(finishCtx, eco, rs.Started, rs.Took)
+		err = w.store.FinishOSVRematch(finishCtx, eco, rs.Started, rs.Took, plan.generation[eco])
 
 		cancel()
 

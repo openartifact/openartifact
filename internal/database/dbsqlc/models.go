@@ -882,20 +882,22 @@ type OsvAffected struct {
 }
 
 type OsvMirrorState struct {
-	Ecosystem          string     `db:"ecosystem" json:"ecosystem"`
-	HighWater          *time.Time `db:"high_water" json:"high_water"`
-	Etag               string     `db:"etag" json:"etag"`
-	ArchiveModified    string     `db:"archive_modified" json:"archive_modified"`
-	SourceUrl          string     `db:"source_url" json:"source_url"`
-	Advisories         int32      `db:"advisories" json:"advisories"`
-	LastCheckedAt      *time.Time `db:"last_checked_at" json:"last_checked_at"`
-	LastImportedAt     *time.Time `db:"last_imported_at" json:"last_imported_at"`
-	LastImportSeconds  float64    `db:"last_import_seconds" json:"last_import_seconds"`
-	LastRematchSeconds float64    `db:"last_rematch_seconds" json:"last_rematch_seconds"`
-	LastError          string     `db:"last_error" json:"last_error"`
-	RematchPending     bool       `db:"rematch_pending" json:"rematch_pending"`
-	RematchedAt        *time.Time `db:"rematched_at" json:"rematched_at"`
-	RatedRematchAt     *time.Time `db:"rated_rematch_at" json:"rated_rematch_at"`
+	Ecosystem             string     `db:"ecosystem" json:"ecosystem"`
+	HighWater             *time.Time `db:"high_water" json:"high_water"`
+	Etag                  string     `db:"etag" json:"etag"`
+	ArchiveModified       string     `db:"archive_modified" json:"archive_modified"`
+	SourceUrl             string     `db:"source_url" json:"source_url"`
+	Advisories            int32      `db:"advisories" json:"advisories"`
+	LastCheckedAt         *time.Time `db:"last_checked_at" json:"last_checked_at"`
+	LastImportedAt        *time.Time `db:"last_imported_at" json:"last_imported_at"`
+	LastImportSeconds     float64    `db:"last_import_seconds" json:"last_import_seconds"`
+	LastRematchSeconds    float64    `db:"last_rematch_seconds" json:"last_rematch_seconds"`
+	LastError             string     `db:"last_error" json:"last_error"`
+	RematchPending        bool       `db:"rematch_pending" json:"rematch_pending"`
+	RematchedAt           *time.Time `db:"rematched_at" json:"rematched_at"`
+	RatedRematchAt        *time.Time `db:"rated_rematch_at" json:"rated_rematch_at"`
+	FullRematchGeneration int64      `db:"full_rematch_generation" json:"full_rematch_generation"`
+	FullRematchCompleted  int64      `db:"full_rematch_completed" json:"full_rematch_completed"`
 }
 
 // One logical package of a repository; identity is (repository_id, name_key)
