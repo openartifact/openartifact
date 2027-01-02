@@ -39,7 +39,7 @@ A finding of an artifact that clients can no longer fetch is not listed or count
 
 | Type | It is a finding when | Counts |
 |---|---|---|
-| `vuln` | the scan found at least one vulnerability, or any vulnerability scan of the artifact is quarantined | the stored critical, high, medium and low counts. Only the newest scan of an artifact counts: an artifact scanned by several scanner sets is one finding |
+| `vuln` | the scan found at least one vulnerability, or any vulnerability scan of the artifact is quarantined | the stored critical, high, medium and low counts. Only the scan of an artifact that finished last counts: an artifact scanned by several scanner sets is one finding. A failed scan counts only when there is no other |
 | `license` | a blocking [license policy](scanning.md#blocking-licenses) quarantined it, an admin approved it after such a quarantine, or its licenses are not SPDX expressions | a blocking quarantine is one high; each unresolved license is one low |
 | `secret` | the scan found at least one secret, or it is quarantined | one count per secret at its severity; an unknown severity counts as low |
 | `ai` | the analysis recommended quarantine, or requires a license review | a quarantine recommendation is one high, a license review one medium |

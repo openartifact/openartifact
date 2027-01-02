@@ -1536,7 +1536,7 @@ type ScanJob struct {
 	CompletedAt  *time.Time `db:"completed_at" json:"completed_at"`
 	CreatedAt    time.Time  `db:"created_at" json:"created_at"`
 	UpdatedAt    time.Time  `db:"updated_at" json:"updated_at"`
-	// True for the newest job (created_at DESC, id) of its (artifact_ref_id, scan_type); kept by the scan_jobs_latest trigger.
+	// True for the job of its (artifact_ref_id, scan_type) that finished last (failed last, then completed_at DESC NULLS LAST, created_at DESC, id); kept by the scan_jobs_latest triggers.
 	IsLatest         bool       `db:"is_latest" json:"is_latest"`
 	ScanAttemptID    *string    `db:"scan_attempt_id" json:"scan_attempt_id"`
 	RescanRequested  bool       `db:"rescan_requested" json:"rescan_requested"`

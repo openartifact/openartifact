@@ -15,7 +15,7 @@ import (
 // rule; this is its predicate form, for the filters (flagged=true).
 //
 // Only the findings of the latest job of each type count (scan_jobs is unique per scanner, so
-// a configuration change adds a job); the NOT EXISTS keeps the newest.
+// a configuration change adds a job): the one scan_jobs.is_latest marks.
 //
 // An image has two places for its scans, the id of its tag and its manifest
 // digest, so a docker tag has a predicate of its own (FlaggedTagPredicate).
@@ -27,9 +27,7 @@ const (
 
 	flaggedScanWhere = `fj.artifact_ref_id = fr.id
 		AND (fv.quarantined OR fs.quarantined OR fl.quarantined
-			OR ((fv.critical_count + fv.high_count > 0 OR fs.finding_count > 0)
-				AND NOT EXISTS (SELECT 1 FROM scan_jobs fn WHERE fn.artifact_ref_id = fj.artifact_ref_id
-					AND fn.scan_type = fj.scan_type AND fn.created_at > fj.created_at)))`
+			OR (fj.is_latest AND (fv.critical_count + fv.high_count > 0 OR fs.finding_count > 0)))`
 )
 
 // FlaggedArtifactPredicate is the SQL predicate "the package row idExpr of the
@@ -59,7 +57,9 @@ func FlaggedTagPredicate(tag string) string {
 					LEFT JOIN vuln_results nv ON nj.scan_type = 'vuln' AND nv.scan_job_id = nj.id
 					LEFT JOIN secret_results ns ON nj.scan_type = 'secret' AND ns.scan_job_id = nj.id
 					WHERE nr.repository_id = %[1]s.repository_id AND nr.artifact_path IN (%[1]s.id::text, %[1]s.manifest_digest)
-					AND nj.scan_type = fj.scan_type AND nj.created_at > fj.created_at
+					AND nj.scan_type = fj.scan_type
+					AND (nj.status <> 'failed', COALESCE(nj.completed_at, '-infinity'), nj.created_at)
+						> (fj.status <> 'failed', COALESCE(fj.completed_at, '-infinity'), fj.created_at)
 					AND (nv.scan_job_id IS NOT NULL OR ns.scan_job_id IS NOT NULL)))))`, tag, flaggedScanFrom)
 }
 
