@@ -23,6 +23,8 @@ const message = (err: unknown): string => (err instanceof Error ? err.message : 
 export function useImageLayers(source: Source) {
   const index = shallowRef<ImageDetail | null>(null)
   const image = shallowRef<ImageDetail | null>(null)
+  /** Digest of the platform asked for, also when it could not be loaded (a proxy may have cached only another one). */
+  const platform = ref('')
   const loading = ref(false)
   const error = ref('')
   const packages = shallowRef<ImagePackageList | null>(null)
@@ -56,6 +58,7 @@ export function useImageLayers(source: Source) {
     const mine = ++generation
     if (asIndex) index.value = null
     image.value = null
+    platform.value = asIndex ? '' : (digest ?? '')
     packages.value = null
     scans.value = []
     error.value = ''
@@ -68,7 +71,10 @@ export function useImageLayers(source: Source) {
       if (mine !== generation) return
       if (asIndex) index.value = shown
       const first = pickPlatform(shown.platforms, source.platform?.())
-      if (asIndex && first) shown = await getImage(source.repo(), first.digest)
+      if (asIndex && first) {
+        platform.value = first.digest
+        shown = await getImage(source.repo(), first.digest)
+      }
       if (mine !== generation) return
       image.value = shown
       void loadContents(shown.digest, mine)
@@ -85,5 +91,5 @@ export function useImageLayers(source: Source) {
 
   watch(() => [source.repo(), source.digest(), source.contents()], reload, { immediate: true })
 
-  return { image, platforms, loading, error, packages, scans, findings, counts, numbers, contentsLoading, contentsError, reload, selectPlatform }
+  return { image, platforms, platform, loading, error, packages, scans, findings, counts, numbers, contentsLoading, contentsError, reload, selectPlatform }
 }
