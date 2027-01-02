@@ -7,6 +7,7 @@ package auth
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -198,5 +199,58 @@ func TestLoadSAMLProviderRow_ServiceProviderSetup(t *testing.T) {
 
 	if off.idpInitiatedSP != nil || on.idpInitiatedSP == nil {
 		t.Error("toggling allow_idp_initiated must take effect without waiting for a cache expiry")
+	}
+}
+
+func TestSAMLProviderRow_AdminTestDoesNotServeCachedMetadata(t *testing.T) {
+	cache, clock, stub := newTestMetadataCache()
+	swapSAMLMetadataCache(t, cache)
+	newReplica(t)
+	stub.set(idpDoc("", newTestCert(t, "old")), nil)
+	row := samlProviderRow(t, "admin-fresh-saml", models.SAMLConfig{IDPMetadataURL: testMetadataURL}, clock.now())
+	store := &keySettingsStore{m: map[string]string{}}
+	ctx := context.Background()
+	appCfg := &config.Config{}
+
+	cached, err := LoadSAMLProviderRow(ctx, store, row, "https://oa.example.com", appCfg, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := TestSAMLProviderRow(ctx, store, row, "https://oa.example.com", appCfg, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if got := stub.callCount(); got != 2 {
+		t.Fatalf("metadata requests = %d, want 2", got)
+	}
+
+	stub.set("", errIDPMetadataStatus)
+
+	for range 2 {
+		err := TestSAMLProviderRow(ctx, store, row, "https://oa.example.com", appCfg, nil)
+		if !errors.Is(err, ErrIDPMetadataUnavailable) {
+			t.Fatalf("test with unavailable provider = %v", err)
+		}
+	}
+
+	if got := stub.callCount(); got != 4 {
+		t.Fatalf("metadata requests = %d, want 4", got)
+	}
+
+	p, err := LoadSAMLProviderRow(ctx, store, row, "https://oa.example.com", appCfg, nil)
+	if err != nil || p != cached || stub.callCount() != 4 {
+		t.Fatalf("normal login cache was changed: %v", err)
+	}
+
+	stub.set(idpDoc("", newTestCert(t, "new")), nil)
+
+	if err := TestSAMLProviderRow(ctx, store, row, "https://oa.example.com", appCfg, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	p, err = LoadSAMLProviderRow(ctx, store, row, "https://oa.example.com", appCfg, nil)
+	if err != nil || p != cached || stub.callCount() != 5 {
+		t.Fatalf("successful test replaced normal login cache: %v", err)
 	}
 }

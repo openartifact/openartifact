@@ -119,6 +119,18 @@ func LoadOIDCProvider(ctx context.Context, db LoadOIDCProviderStore, slug, baseU
 // checking Enabled; it exists so admins can test-connect a disabled provider.
 // Public login paths MUST use LoadOIDCProvider.
 func LoadOIDCProviderRow(ctx context.Context, row *models.SSOProvider, baseURL string) (*OIDCProvider, error) {
+	return loadOIDCProviderRow(ctx, row, baseURL, true)
+}
+
+// TestOIDCProviderRow validates the configuration with fresh OIDC discovery,
+// without reading or modifying the login cache. Plain OAuth2 has no discovery.
+func TestOIDCProviderRow(ctx context.Context, row *models.SSOProvider, baseURL string) error {
+	_, err := loadOIDCProviderRow(ctx, row, baseURL, false)
+
+	return err
+}
+
+func loadOIDCProviderRow(ctx context.Context, row *models.SSOProvider, baseURL string, useCache bool) (*OIDCProvider, error) {
 	slug := row.Slug
 
 	if row.Kind != "oidc" {
@@ -138,7 +150,7 @@ func LoadOIDCProviderRow(ctx context.Context, row *models.SSOProvider, baseURL s
 	// the stored configuration, so an edited row never serves a stale provider.
 	cfgRaw := string(row.OIDCConfig)
 
-	if cached, ok := oidcCache.Load(slug); ok {
+	if cached, ok := oidcCache.Load(slug); useCache && ok {
 		if p, ok := cached.(*OIDCProvider); ok && p.UpdatedAt.Equal(row.UpdatedAt) && p.cfgRaw == cfgRaw {
 			return p, nil
 		}
@@ -178,7 +190,9 @@ func LoadOIDCProviderRow(ctx context.Context, row *models.SSOProvider, baseURL s
 
 	p.UpdatedAt = row.UpdatedAt
 	p.cfgRaw = cfgRaw
-	oidcCache.Store(slug, p)
+	if useCache {
+		oidcCache.Store(slug, p)
+	}
 
 	return p, nil
 }

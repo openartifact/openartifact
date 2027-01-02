@@ -115,6 +115,33 @@ func LoadSAMLProviderRow(
 	appCfg *config.Config,
 	log *logger.Logger,
 ) (*SAMLProvider, error) {
+	return loadSAMLProviderRow(ctx, store, row, baseURL, appCfg, log, true)
+}
+
+// TestSAMLProviderRow validates configured metadata without serving or replacing
+// the login cache. URL metadata is fetched live; static XML is not a network test.
+func TestSAMLProviderRow(
+	ctx context.Context,
+	store SettingsStore,
+	row *models.SSOProvider,
+	baseURL string,
+	appCfg *config.Config,
+	log *logger.Logger,
+) error {
+	_, err := loadSAMLProviderRow(ctx, store, row, baseURL, appCfg, log, false)
+
+	return err
+}
+
+func loadSAMLProviderRow(
+	ctx context.Context,
+	store SettingsStore,
+	row *models.SSOProvider,
+	baseURL string,
+	appCfg *config.Config,
+	log *logger.Logger,
+	useCache bool,
+) (*SAMLProvider, error) {
 	slug := row.Slug
 
 	if row.Kind != "saml" {
@@ -133,7 +160,17 @@ func LoadSAMLProviderRow(
 	entityID := SAMLEntityID(baseURL, slug)
 	acsURL := SAMLACSURL(baseURL, slug)
 
-	idpMeta, err := samlMetadata.metadata(ctx, samlCfg, log)
+	var (
+		idpMeta *saml.EntityDescriptor
+		err     error
+	)
+
+	if useCache {
+		idpMeta, err = samlMetadata.metadata(ctx, samlCfg, log)
+	} else {
+		idpMeta, err = samlMetadata.freshMetadata(ctx, samlCfg, log)
+	}
+
 	if err != nil {
 		return nil, err
 	}
@@ -143,7 +180,7 @@ func LoadSAMLProviderRow(
 		return nil, err
 	}
 
-	if cached, ok := samlCache.Load(slug); ok {
+	if cached, ok := samlCache.Load(slug); useCache && ok {
 		if p, ok := cached.(*SAMLProvider); ok && p.fingerprint == fingerprint {
 			return p, nil
 		}
@@ -208,7 +245,9 @@ func LoadSAMLProviderRow(
 		p.idpInitiatedSP = newIDPInitiatedSP(&sp.ServiceProvider)
 	}
 
-	samlCache.Store(slug, p)
+	if useCache {
+		samlCache.Store(slug, p)
+	}
 
 	return p, nil
 }
