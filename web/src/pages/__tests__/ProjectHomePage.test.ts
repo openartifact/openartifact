@@ -53,15 +53,16 @@ function project(my_role: string, extra: Record<string, unknown> = {}) {
 let fetchSpy: Mock<typeof fetch>
 
 /** Answers the project endpoints; `status` makes the project fetch itself fail. */
-async function mountPage(opts: { role?: string; status?: number; accessFails?: () => boolean; query?: string; user?: Partial<User> } = {}) {
+async function mountPage(opts: { role?: string; status?: number; accessFails?: () => boolean; query?: string; user?: Partial<User>; reposReply?: (url: URL) => Response | Promise<Response> } = {}) {
   setActivePinia(createPinia())
   useSessionStore().user = (opts.user ?? { id: 'u', username: 'ann' }) as User
   fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-    const path = new URL(String(input), 'http://localhost').pathname
+    const url = new URL(String(input), 'http://localhost')
+    const path = url.pathname
     if (path === '/api/v1/projects/alpha') {
       return opts.status ? json({ error: 'nope' }, opts.status) : json(project(opts.role ?? 'viewer'))
     }
-    if (path.endsWith('/repositories')) return json(REPOS)
+    if (path.endsWith('/repositories')) return opts.reposReply?.(url) ?? json(REPOS)
     if (path.endsWith('/members')) return opts.accessFails?.() ? json({ error: 'boom' }, 500) : json(MEMBERS)
     if (path.endsWith('/groups')) return json(GROUPS)
     if (path.endsWith('/activity')) return json(ACTIVITY)
@@ -135,6 +136,50 @@ describe('ProjectHomePage', () => {
     expect(rows[1]!.text()).toContain('Public')
     expect(wrapper.text()).toContain('2 of 2')
     expect(fetchSpy.mock.calls.map((c) => String(c[0]))).toContain('/api/v1/projects/alpha/repositories?page=1&limit=20')
+  })
+
+  for (const failSecondPage of [false, true]) {
+    it(`keeps recent repositories independent of page two (failure: ${failSecondPage})`, async () => {
+      const repos = Array.from({ length: 25 }, (_, i) => ({ ...REPOS.repositories[0], id: `r${i}`, name: `repo-${i}` }))
+      const { wrapper, router } = await mountPage({ reposReply: (url) => {
+        const page = Number(url.searchParams.get('page') ?? 1)
+        const limit = Number(url.searchParams.get('limit') ?? 20)
+        if (page === 2 && failSecondPage) return json({ error: 'boom' }, 500)
+        return json({ repositories: repos.slice((page - 1) * limit, page * limit), total: repos.length, page, limit })
+      } })
+      const recent = () => wrapper.findAll('section[aria-label="Recent repositories"] li a').map((a) => a.text())
+      expect(recent()).toEqual(repos.slice(0, 5).map((r) => r.name))
+      await router.push('/projects/alpha?tab=repositories')
+      await flushPromises()
+      await wrapper.findAll('button').find((b) => b.text() === 'Next')!.trigger('click')
+      await flushPromises()
+      if (failSecondPage) expect(wrapper.text()).toContain('Failed to load repositories')
+      else expect(wrapper.text()).toContain('repo-20')
+      await router.push('/projects/alpha')
+      await flushPromises()
+      expect(recent()).toEqual(repos.slice(0, 5).map((r) => r.name))
+      expect(wrapper.get('section[aria-label="Recent repositories"]').text()).not.toContain('Failed to load repositories')
+      wrapper.unmount()
+    })
+  }
+
+  it('retries a failed recent-repositories request independently of the table', async () => {
+    let failRecent = true
+    const { wrapper, router } = await mountPage({ reposReply: (url) =>
+      url.searchParams.get('limit') === '5' && failRecent ? json({ error: 'boom' }, 500) : json(REPOS) })
+    const section = () => wrapper.get('section[aria-label="Recent repositories"]')
+    expect(section().get('[role="alert"]').text()).toBe('Failed to load repositories')
+    await router.push('/projects/alpha?tab=repositories')
+    await flushPromises()
+    expect(wrapper.text()).toContain('web-deb')
+    await router.push('/projects/alpha')
+    await flushPromises()
+    failRecent = false
+    await section().get('button').trigger('click')
+    await flushPromises()
+    expect(section().text()).toContain('web-deb')
+    expect(section().find('[role="alert"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('falls back to the overview for an unknown ?tab=', async () => {
