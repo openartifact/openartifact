@@ -720,6 +720,34 @@ func (q *Queries) DockerBlobVisibleToImage(ctx context.Context, arg DockerBlobVi
 	return visible, err
 }
 
+const dockerContentHeld = `-- name: DockerContentHeld :one
+SELECT (EXISTS (
+    SELECT 1 FROM docker_manifests m
+    WHERE m.repository_id = $1::uuid AND m.digest = $2::text AND m.deleted_at IS NULL
+) OR EXISTS (
+    SELECT 1 FROM docker_blobs b
+    WHERE b.repository_id = $1::uuid AND b.digest = $2::text
+) OR EXISTS (
+    SELECT 1 FROM proxy_cache_entries e
+    WHERE e.repository_id = $1::uuid AND e.status_code = 200
+      AND e.blob_key = substr($2::text, 8)
+))::bool AS held
+`
+
+type DockerContentHeldParams struct {
+	RepositoryID string `db:"repository_id" json:"repository_id"`
+	Digest       string `db:"digest" json:"digest"`
+}
+
+// Whether the repository holds the content with this digest ("sha256:<hex>"): a
+// live manifest or a blob pushed to it, or a file cached from its upstream.
+func (q *Queries) DockerContentHeld(ctx context.Context, arg DockerContentHeldParams) (bool, error) {
+	row := q.db.QueryRow(ctx, dockerContentHeld, arg.RepositoryID, arg.Digest)
+	var held bool
+	err := row.Scan(&held)
+	return held, err
+}
+
 const dockerImageExists = `-- name: DockerImageExists :one
 SELECT EXISTS (
     SELECT 1 FROM docker_manifests
@@ -1622,6 +1650,47 @@ func (q *Queries) ListDockerManifestsByRepo(ctx context.Context, repositoryID st
 			&i.UpdatedAt,
 			&i.ExpiresAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDockerReferrers = `-- name: ListDockerReferrers :many
+SELECT id, digest, created_at
+FROM docker_manifests
+WHERE repository_id = $1::uuid AND subject_digest = $2::text AND deleted_at IS NULL
+ORDER BY created_at, digest
+LIMIT 50
+`
+
+type ListDockerReferrersParams struct {
+	RepositoryID  string `db:"repository_id" json:"repository_id"`
+	SubjectDigest string `db:"subject_digest" json:"subject_digest"`
+}
+
+type ListDockerReferrersRow struct {
+	ID        string    `db:"id" json:"id"`
+	Digest    string    `db:"digest" json:"digest"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
+// The live manifests, of any image of the repository, whose subject is the
+// digest: signatures, SBOMs and attestations attached to it. At most 50.
+func (q *Queries) ListDockerReferrers(ctx context.Context, arg ListDockerReferrersParams) ([]ListDockerReferrersRow, error) {
+	rows, err := q.db.Query(ctx, listDockerReferrers, arg.RepositoryID, arg.SubjectDigest)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDockerReferrersRow{}
+	for rows.Next() {
+		var i ListDockerReferrersRow
+		if err := rows.Scan(&i.ID, &i.Digest, &i.CreatedAt); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

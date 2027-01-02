@@ -10,7 +10,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 REST API of the OpenArtifact artifact repository manager.
 
-This reference is generated from the embedded OpenAPI document `internal/api/openapi.json` and lists 353 endpoints in 32 tags. Authentication, token kinds, CSRF handling and worked examples are in the [REST API guide](../../integrations/api.md).
+This reference is generated from the embedded OpenAPI document `internal/api/openapi.json` and lists 355 endpoints in 32 tags. Authentication, token kinds, CSRF handling and worked examples are in the [REST API guide](../../integrations/api.md).
 
 ## Security
 
@@ -49,8 +49,8 @@ Unless an endpoint says otherwise, a request must satisfy one of: `bearerAuth` o
 | [Packages](packages.md) | 14 | - |
 | [Permissions](permissions.md) | 8 | - |
 | [Projects](projects.md) | 31 | - |
-| [Repositories](repositories.md) | 84 | - |
-| [SBOM](sbom.md) | 24 | - |
+| [Repositories](repositories.md) | 86 | - |
+| [SBOM](sbom.md) | 25 | - |
 | [Scanning](scanning.md) | 37 | - |
 | [Search](search.md) | 1 | - |
 | [Service accounts](service-accounts.md) | 5 | - |
@@ -64,4 +64,4 @@ Unless an endpoint says otherwise, a request must satisfy one of: `bearerAuth` o
 
 ## Schemas
 
-All 214 named request and response objects are on the [schemas page](schemas.md).
+All 217 named request and response objects are on the [schemas page](schemas.md).
