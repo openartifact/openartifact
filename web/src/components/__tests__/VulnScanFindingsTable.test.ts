@@ -2,8 +2,8 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import { describe, it, expect } from 'bun:test'
-import { mount } from '@vue/test-utils'
+import { afterEach, describe, it, expect } from 'bun:test'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import VulnScanFindingsTable from '../VulnScanFindingsTable.vue'
 import type { VulnScan } from '../../api/security'
 
@@ -59,5 +59,50 @@ describe('VulnScanFindingsTable', () => {
     const bare = [{ id: 'A', severity: 'LOW', cvss: 9 }, { id: 'B', severity: 'CRITICAL', cvss: 1 }]
     const ids = mountTable(bare).findAll('[data-testid="finding-row"]').map((r) => r.find('td').text())
     expect(ids).toEqual(['B', 'A'])
+  })
+})
+
+describe('details of a vulnerability', () => {
+  let w: VueWrapper
+  afterEach(() => w.unmount())
+
+  async function open(over: Record<string, unknown>): Promise<HTMLElement> {
+    w = mount(VulnScanFindingsTable, {
+      props: { scan: { ...scan([vuln(over)]), package_name: 'lodash', package_version: '4.17.20' }, vexByVuln: new Map(), canDecide: false },
+      attachTo: document.body,
+    })
+    await w.get('[data-testid="finding-open"]').trigger('click')
+    await import('../security/VulnerabilityDrawer.vue')
+    await flushPromises()
+    await flushPromises()
+    return document.querySelector('[data-testid="vulnerability-drawer"]') as HTMLElement
+  }
+
+  const links = (el: HTMLElement) => [...el.querySelectorAll('a')].map((a) => a.getAttribute('href'))
+
+  it('shows the id with its advisory, other ids, weaknesses and links', async () => {
+    const el = await open({
+      id: 'GHSA-35jh-r3h4-6jhm', cve: 'CVE-2021-23337', aliases: ['CVE-2021-23337'], cwes: ['CWE-94'], fixed_in: '4.17.21', summary: 'Command injection',
+      references: ['https://github.com/advisories/GHSA-35jh-r3h4-6jhm', 'https://nvd.nist.gov/vuln/detail/CVE-2021-23337', 'https://example.com/fix', 'javascript:alert(1)'],
+    })
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('lodash@4.17.20')
+    for (const text of ['GHSA-35jh-r3h4-6jhm', 'Command injection', '4.17.21']) expect(el.textContent).toContain(text)
+    expect(links(el)).toEqual([
+      'https://github.com/advisories/GHSA-35jh-r3h4-6jhm',
+      'https://nvd.nist.gov/vuln/detail/CVE-2021-23337',
+      'https://cwe.mitre.org/data/definitions/94.html',
+      'https://example.com/fix',
+    ])
+  })
+
+  it('links the advisory of another id when the source of the id is unknown', async () => {
+    const el = await open({ id: 'TEMP-1', aliases: ['CVE-2024-2511'] })
+    expect(el.querySelector('[data-testid="vulnerability-upstream"]')?.getAttribute('href')).toBe('https://nvd.nist.gov/vuln/detail/CVE-2024-2511')
+  })
+
+  it('offers no advisory link when no id has a known source', async () => {
+    const el = await open({ id: 'TEMP-1' })
+    expect(el.textContent).toContain('TEMP-1')
+    expect(links(el)).toEqual([])
   })
 })
