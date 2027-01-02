@@ -57,6 +57,9 @@ type Source struct {
 	PGPKeys string
 	// Since skips the documents not changed after it (nil: all).
 	Since *time.Time
+	// FetchFor is how long a run starts new documents (0: no limit). Like
+	// maxDocuments it leaves the newer changes to the next run.
+	FetchFor time.Duration
 }
 
 // Document is an imported CSAF document.
@@ -443,12 +446,26 @@ func plan(cands []candidate) []candidate {
 	return out
 }
 
-// process fetches, checks and parses the planned documents.
+// process fetches, checks and parses the planned documents, oldest change first,
+// until src.FetchFor has passed. It stops between two change times only: the
+// cursor is a change time, and the next run skips every document changed at it.
 func (r *run) process(ctx context.Context, cands []candidate) (*Result, error) {
 	res := &Result{}
+	start := time.Now()
 
 	for i := range cands {
 		c := &cands[i]
+
+		if i > 0 && r.src.FetchFor > 0 && time.Since(start) >= r.src.FetchFor {
+			if last := cands[i-1].changed; !last.IsZero() && c.changed.After(last) {
+				// A release date can be later than the changes that are left.
+				if res.Cursor != nil && res.Cursor.After(last) {
+					res.Cursor = &last
+				}
+
+				return res, nil
+			}
+		}
 
 		doc, err := r.document(ctx, c)
 		if ctx.Err() != nil {

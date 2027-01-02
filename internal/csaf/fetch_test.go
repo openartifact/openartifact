@@ -246,6 +246,46 @@ func TestFetchProviderMetadata(t *testing.T) {
 	}
 }
 
+// A run that is out of time returns what it read, and the runs after it go on
+// from its cursor: no document is skipped, also not one changed at the same time
+// as the last one read.
+func TestFetchContinuesAfterItsTimeLimit(t *testing.T) {
+	p := newProvider(t)
+	doc := readFixture(t)
+
+	p.set("/provider-metadata.json", []byte(`{"metadata_version":"2.0","distributions":[{"directory_url":"`+p.URL+`/dir"}]}`))
+	p.set("/dir/changes.csv", []byte("\"d.json\",\"2024-05-04T00:00:00Z\"\n\"b.json\",\"2024-05-02T00:00:00Z\"\n"+
+		"\"c.json\",\"2024-05-02T00:00:00Z\"\n\"a.json\",\"2024-05-01T00:00:00Z\"\n"))
+
+	for _, name := range []string{"a", "b", "c", "d"} {
+		p.set("/dir/"+name+".json", doc)
+	}
+
+	src := Source{URL: p.URL + "/provider-metadata.json", FetchFor: time.Nanosecond} // over after the first document
+
+	for _, want := range []struct {
+		docs   []string
+		cursor string
+	}{
+		{[]string{"/dir/a.json"}, "2024-05-01T00:00:00Z"},
+		{[]string{"/dir/b.json", "/dir/c.json"}, "2024-05-02T00:00:00Z"},
+		{[]string{"/dir/d.json"}, "2024-05-04T00:00:00Z"},
+	} {
+		res := fetch(t, p, src)
+
+		var got []string
+		for _, d := range res.Documents {
+			got = append(got, strings.TrimPrefix(d.URL, p.URL))
+		}
+
+		if !slices.Equal(got, want.docs) || res.Cursor == nil || !res.Cursor.Equal(*ts(want.cursor)) {
+			t.Fatalf("documents %v with cursor %v, want %v with %s", got, res.Cursor, want.docs, want.cursor)
+		}
+
+		src.Since = res.Cursor
+	}
+}
+
 // TestFetchSingleDocument covers a source URL that is one document: Since,
 // probed hash files, pinned keys and the signature policy.
 func TestFetchSingleDocument(t *testing.T) {
