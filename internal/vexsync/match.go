@@ -42,10 +42,11 @@ func newTargetIndex(targets []models.VEXTarget) *targetIndex {
 
 	for i := range targets {
 		tg := &targets[i]
-		name, version := splitArtifactID(tg.ArtifactID)
+		coordinates := sbom.ScanCoordinates(tg.ArtifactID, tg.PackageName, tg.PackageVersion)
+		name, version := splitArtifactID(coordinates)
 		t := &scanned{repoID: tg.RepositoryID, artifactID: tg.ArtifactID, version: version, vulns: scanVulns(tg.Vulns)}
 
-		if p, ok := sbom.NormalizePURL(sbom.ArtifactPURL(tg.RepositoryFormat, tg.ArtifactID)); ok {
+		if p, ok := sbom.NormalizePURL(sbom.ArtifactPURL(tg.RepositoryFormat, coordinates)); ok {
 			idx.byPURL[p] = append(idx.byPURL[p], t)
 		}
 

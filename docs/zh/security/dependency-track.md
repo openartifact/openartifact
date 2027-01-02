@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 82a480ce8b7c0ab0cc702430f9643c8a14d8693074730288f79111de988d2725 -->
+<!-- English source sha256: 005e89047d63b494b1b85530e3cc7ed18b99c459e5fcd4148c1ccf26e3d41742 -->
 
 # Dependency-Track
 
@@ -118,7 +118,7 @@ curl -sS -X PUT HOST/api/v1/repositories/REPO/dependency-track -H 'Authorization
 
 ### 项目命名
 
-DT 项目是 `project_name` + `project_version`,按制品从占位符 `{repo}`(仓库名)、`{name}` 和 `{version}`(制品 id 在最后一个 `@` 处拆分)、`{artifact_id}` 和 `{format}` 渲染。默认值:`{repo}/{name}` 和 `{version}`,所以 `libs/left-pad`、`1.3.0`。未知占位符在保存时被拒绝;`unknown` 版本渲染为空版本;渲染为空的名称会跳过推送。相同的名称和版本始终指向同一个 DT 项目,所以重复推送会更新它。
+DT 项目是 `project_name` + `project_version`,按制品从占位符 `{repo}`(仓库名)、`{name}` 和 `{version}`(制品 id 在最后一个 `@` 处拆分)、`{artifact_id}` 和 `{format}` 渲染。在 Web 界面启动的扫描用内部 id 指代软件包文件;推送在这里和筛选器中改用该软件包的 `name@version`。默认值:`{repo}/{name}` 和 `{version}`,所以 `libs/left-pad`、`1.3.0`。未知占位符在保存时被拒绝;`unknown` 版本渲染为空版本;渲染为空的名称会跳过推送。相同的名称和版本始终指向同一个 DT 项目,所以重复推送会更新它。
 
 ### 按仓库
 

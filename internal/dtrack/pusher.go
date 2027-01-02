@@ -46,6 +46,10 @@ type Sources interface {
 	// names, "" for any other id. A push resolves it once: a tag that moves
 	// meanwhile must not pair the BOM of one image with the VEX of another.
 	ImageDigest(ctx context.Context, repo *models.Repository, artifactID string) (string, error)
+	// Coordinates returns the "name@version" artifactID stands for: a scan
+	// started in the web UI names the artifact by its package-listing row id.
+	// Any other id is returned as it is.
+	Coordinates(ctx context.Context, repo *models.Repository, artifactID string) (string, error)
 	// ImageTags returns the artifact ids of the tags of a docker image that
 	// artifactID names by its manifest digest; none for any other id.
 	ImageTags(ctx context.Context, repo *models.Repository, artifactID string) ([]string, error)
@@ -251,13 +255,16 @@ func (p *Pusher) passes(ctx context.Context, eff Effective, j Job) bool {
 	}
 
 	repo, tags, err := p.resolve(ctx, j)
+	if err == nil && len(tags) == 0 {
+		var id string
+		if id, err = p.src.Coordinates(ctx, repo, j.ArtifactID); err == nil {
+			tags = []string{id}
+		}
+	}
+
 	if err != nil {
 		p.log.Warnw("dependency-track: filtering failed, not pushing", "repository_id", j.RepoID, "artifact", j.ArtifactID, "error", err)
 		return false
-	}
-
-	if len(tags) == 0 {
-		return eff.allows(repo, j.ArtifactID)
 	}
 
 	return slices.ContainsFunc(tags, func(id string) bool { return eff.allows(repo, id) })
@@ -444,8 +451,13 @@ func (p *Pusher) run(ctx context.Context, repo *models.Repository, j Job, rec *m
 		return err
 	}
 
-	name, version := artifactNameVersion(j.ArtifactID)
-	vars := ProjectVars{Repo: repo.Name, Name: name, Version: version, ArtifactID: j.ArtifactID, Format: repo.Format}
+	id, err := p.src.Coordinates(ctx, repo, j.ArtifactID)
+	if err != nil {
+		return fmt.Errorf("resolve artifact: %w", err)
+	}
+
+	name, version := artifactNameVersion(id)
+	vars := ProjectVars{Repo: repo.Name, Name: name, Version: version, ArtifactID: id, Format: repo.Format}
 	rec.ProjectName = Render(eff.ProjectName, DefaultProjectName, vars)
 	rec.ProjectVersion = Render(eff.ProjectVersion, DefaultProjectVersion, vars)
 

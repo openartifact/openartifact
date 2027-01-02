@@ -163,6 +163,32 @@ func TestSyncFeedMaterializesMatchingScannedVulnerabilities(t *testing.T) {
 	}
 }
 
+// A scan started in the web UI is kept under the row id of the package file: it
+// is matched by the package name and version the scan recorded.
+func TestFeedMatchesAScanKeptUnderARowID(t *testing.T) {
+	const rowID = "00000000-0000-4000-8000-000000000001"
+
+	idx := newTargetIndex([]models.VEXTarget{{
+		RepositoryID: "npm-repo", RepositoryFormat: "npm", ArtifactID: rowID, PackageName: "@acme/server", PackageVersion: "2.0.1",
+		Vulns: []models.Vulnerability{{ID: "CVE-2024-1111"}, {ID: "CVE-2024-2222"}},
+	}})
+
+	got := idx.materialize(&models.VEXFeed{ID: feedID, Name: "acme"}, []models.VEXFeedStatement{
+		{VulnID: "CVE-2024-1111", PURL: "pkg:npm/%40acme/server@2.0.1", Status: models.VEXFixed},
+		{VulnID: "CVE-2024-1111", PURL: "pkg:npm/%40acme/server@2.0.2", Status: models.VEXNotAffected},
+		{VulnID: "CVE-2024-2222", CPE: "cpe:2.3:a:acme:server:2.0.1:*:*:*:*:*:*:*", Status: models.VEXFixed},
+	})
+	if len(got) != 2 {
+		t.Fatalf("%d statements, want the purl and the CPE match", len(got))
+	}
+
+	for _, st := range got {
+		if st.ArtifactID != rowID || st.Status != models.VEXFixed {
+			t.Errorf("statement = %+v, want fixed for the row id", st)
+		}
+	}
+}
+
 func TestSyncFeedNeverReplacesAnotherSource(t *testing.T) {
 	srv := newVendorServer(t)
 	db := newMemStore(scannedTargets()...)

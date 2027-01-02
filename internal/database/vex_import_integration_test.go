@@ -586,7 +586,7 @@ func TestListVEXTargets(t *testing.T) {
 
 		if err := pg.CreateVulnScanResult(ctx, &models.VulnScanResult{
 			RepositoryID: repo, ArtifactID: artifact, Scanner: "osv", ScanStatus: status,
-			Vulnerabilities: vulns, VulnCount: len(vulns),
+			PackageName: "scanned", PackageVersion: "1.0.0", Vulnerabilities: vulns, VulnCount: len(vulns),
 		}); err != nil {
 			t.Fatal(err)
 		}
@@ -609,6 +609,7 @@ func TestListVEXTargets(t *testing.T) {
 
 	got := only[0]
 	if got.RepositoryID != repoA || got.RepositoryFormat != "npm" || got.ArtifactID != "lib@1.0.0" ||
+		got.PackageName != "scanned" || got.PackageVersion != "1.0.0" ||
 		len(got.Vulns) != 1 || got.Vulns[0].ID != "GHSA-xxxx" || !slices.Equal(got.Vulns[0].Aliases, []string{"CVE-2026-1"}) {
 		t.Errorf("target = %+v", got)
 	}

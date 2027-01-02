@@ -25,9 +25,17 @@ func (s *Service) PeerVEXDocument(ctx context.Context, repoID, format string) ([
 	local := make([]*models.VEXStatement, 0, len(stmts))
 
 	for _, st := range stmts {
-		if st.SourceKind == "" || st.SourceKind == models.VEXSourceLocal {
-			local = append(local, st)
+		if st.SourceKind != "" && st.SourceKind != models.VEXSourceLocal {
+			continue
 		}
+
+		// The peer knows the package, not the row id of this server.
+		named := *st
+		if named.ArtifactID, err = s.gen.Coordinates(ctx, repoID, st.ArtifactID); err != nil {
+			return nil, fmt.Errorf("name the artifact of a VEX statement: %w", err)
+		}
+
+		local = append(local, &named)
 	}
 
 	doc, err := s.gen.PeerOpenVEX(format, local)
@@ -128,7 +136,9 @@ func peerSuggestions(repoID, repoFormat string, peer *federation.Peer, stmts []s
 
 	for i := range targets {
 		tg := &targets[i]
-		if p, ok := sbom.NormalizePURL(sbom.ArtifactPURL(repoFormat, tg.ArtifactID)); ok {
+		coordinates := sbom.ScanCoordinates(tg.ArtifactID, tg.PackageName, tg.PackageVersion)
+
+		if p, ok := sbom.NormalizePURL(sbom.ArtifactPURL(repoFormat, coordinates)); ok {
 			byPURL[p] = append(byPURL[p], &scanned{artifactID: tg.ArtifactID, vulns: scanVulns(tg.Vulns)})
 		}
 	}

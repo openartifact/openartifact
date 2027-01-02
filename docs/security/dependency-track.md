@@ -114,7 +114,7 @@ curl -sS -X PUT HOST/api/v1/repositories/REPO/dependency-track -H 'Authorization
 
 ### Project naming
 
-The DT project is `project_name` + `project_version`, rendered per artifact from the placeholders `{repo}` (repository name), `{name}` and `{version}` (the artifact id is split at its last `@`), `{artifact_id}` and `{format}`. Defaults: `{repo}/{name}` and `{version}`, so `libs/left-pad` `1.3.0`. Unknown placeholders are rejected when saving; a version of `unknown` renders as an empty version; a name that renders empty skips the push. The same name and version always address the same DT project, so a repeated push updates it.
+The DT project is `project_name` + `project_version`, rendered per artifact from the placeholders `{repo}` (repository name), `{name}` and `{version}` (the artifact id is split at its last `@`), `{artifact_id}` and `{format}`. A scan started in the web UI names the package file by an internal id; the push uses the `name@version` of that package instead, here and for the filters. Defaults: `{repo}/{name}` and `{version}`, so `libs/left-pad` `1.3.0`. Unknown placeholders are rejected when saving; a version of `unknown` renders as an empty version; a name that renders empty skips the push. The same name and version always address the same DT project, so a repeated push updates it.
 
 ### Per repository
 

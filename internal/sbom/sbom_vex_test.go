@@ -25,7 +25,12 @@ type fakeDB struct {
 	vulns []*models.VulnScanResult
 	stmts []*models.VEXStatement
 	comps []*models.Component
-	held  bool // another scan than vuln holds the artifact
+	held  bool                             // another scan than vuln holds the artifact
+	rows  map[string]*models.ComponentBlob // the package listing by row id
+}
+
+func (f *fakeDB) GetRepoComponentBlob(_ context.Context, _, id string) (*models.ComponentBlob, error) {
+	return f.rows[id], nil
 }
 
 func (f *fakeDB) GetLicenseScanResult(context.Context, string, string) (*models.LicenseScanResult, error) {
@@ -93,6 +98,75 @@ func TestVEXInputsUseTheScanThatFinishedLast(t *testing.T) {
 	all, err := gen.VEXInputs(context.Background(), "r", "npm")
 	if err != nil || len(all) != 1 || all[0].Scan != olderRow {
 		t.Fatalf("inputs = %+v, %v; want the scan that finished last", all, err)
+	}
+}
+
+const (
+	rowWheel = "00000000-0000-4000-8000-000000000001"
+	rowSdist = "00000000-0000-4000-8000-000000000002"
+	rowCache = "00000000-0000-4000-8000-000000000003"
+)
+
+// A row id is named by the package listing, and the cached file of a proxy by
+// its scan: the listing knows no version of it.
+func TestCoordinatesNameARowID(t *testing.T) {
+	db := &fakeDB{rows: map[string]*models.ComponentBlob{
+		rowWheel: {Name: "@acme/lib", Version: "1.0.0"}, rowCache: {Name: "g/a/2/a-2.jar"}, rowSdist: {Name: "dir/file.txt"},
+	}}
+
+	for _, tc := range []struct {
+		id, want string
+		scan     *models.VulnScanResult
+	}{
+		{id: "lib@1.0.0", want: "lib@1.0.0"},
+		{id: rowWheel, want: "@acme/lib@1.0.0", scan: &models.VulnScanResult{PackageName: "other", PackageVersion: "9"}},
+		{id: rowCache, want: "g:a@2", scan: &models.VulnScanResult{PackageName: "g:a", PackageVersion: "2"}},
+		{id: rowSdist, want: "dir/file.txt"},
+		{id: "00000000-0000-4000-8000-000000000009", want: "00000000-0000-4000-8000-000000000009"},
+	} {
+		db.vuln = tc.scan
+		if got, err := newFakeGen(db).Coordinates(context.Background(), "r", tc.id); err != nil || got != tc.want {
+			t.Errorf("Coordinates(%s) = %q, %v, want %q", tc.id, got, err, tc.want)
+		}
+	}
+}
+
+// A scan started in the web UI is kept under the row id of the file: its VEX
+// document names the package, and the files of one version and the decisions of
+// any of them make one product.
+func TestVEXInputsOfPackageRowIDs(t *testing.T) {
+	ctx := context.Background()
+	wheel, sdist := scanned(testVuln), scanned(testVuln)
+	wheel.ArtifactID, wheel.PackageName, wheel.PackageVersion = rowWheel, "lib", "1.0.0"
+	sdist.ArtifactID, sdist.PackageName, sdist.PackageVersion = rowSdist, "lib", "1.0.0"
+
+	decided := func(artifactID, status string, at time.Time) *models.VEXStatement {
+		return &models.VEXStatement{ArtifactID: artifactID, VulnID: testVuln.ID, Status: status, UpdatedAt: at}
+	}
+
+	now := time.Now()
+	gen := newFakeGen(&fakeDB{
+		rows:  map[string]*models.ComponentBlob{rowWheel: {Name: "lib", Version: "1.0.0"}},
+		vuln:  wheel,
+		vulns: []*models.VulnScanResult{wheel, sdist},
+		stmts: []*models.VEXStatement{
+			decided(rowSdist, models.VEXFixed, now), decided(rowWheel, models.VEXAffected, now.Add(-time.Hour)),
+			decided("other@2", models.VEXFixed, now),
+		},
+	})
+
+	one, err := gen.VEXInput(ctx, "r", "pypi", rowWheel, nil)
+	if err != nil || one.PURL != "pkg:pypi/lib@1.0.0" || one.Version != "1.0.0" || one.Scan != wheel || len(one.Decisions) != 1 {
+		t.Errorf("artifact input = %+v, %v; want lib 1.0.0 with its scan and decision", one, err)
+	}
+
+	all, err := gen.VEXInputs(ctx, "r", "pypi")
+	if err != nil || len(all) != 2 || all[0].PURL != "pkg:pypi/lib@1.0.0" || all[1].PURL != "pkg:pypi/other@2" {
+		t.Fatalf("repository inputs = %+v, %v; want lib and other, once each", all, err)
+	}
+
+	if d := all[0].Decisions[testVuln.ID]; d == nil || d.Status != models.VEXFixed {
+		t.Errorf("decision = %+v, want the newest", d)
 	}
 }
 
