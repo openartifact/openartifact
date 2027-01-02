@@ -149,6 +149,9 @@ describe('quarantine', () => {
     const release = await api.post(`/api/v1/repositories/${repo}/license/scans/${scanId}/quarantine`, { data: { quarantined: false } })
     expect(release.ok).toBe(true)
     expect((await nativeDownload()).status).toBe(200)
+    // The page loaded while the version was still quarantined; reload so the
+    // menu offers quarantine again rather than release.
+    await ui.goto(`/repos/${repo}/packages/${pkg}`)
     await ui.getByTestId('artifact-menu').click()
     await ui.getByTestId('action-quarantine').click()
     await expectLoc(ui.getByText(tpVersion('artifact.quarantine.done', VERSION))).toBeVisible()

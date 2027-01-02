@@ -405,6 +405,26 @@ WHERE sr.repository_id = $1::uuid
         (($2::text IS NULL OR sr.package_name = $2::text)
          AND ($3::text IS NULL OR sr.package_version = $3::text))
         OR sr.artifact_id = ANY($4::text[])
+        OR sr.artifact_id = ANY(ARRAY(
+            SELECT f.id::text
+            FROM packages pk
+            JOIN package_versions v ON v.package_id = pk.id AND v.deleted_at IS NULL
+            JOIN package_files f ON f.version_id = v.id AND f.deleted_at IS NULL
+            WHERE pk.repository_id = $1::uuid AND pk.name = $2::text
+              AND ($3::text IS NULL OR v.version = $3::text)
+            UNION ALL
+            SELECT t.id::text
+            FROM proxy_cache_entries t
+            WHERE t.repository_id = $1::uuid AND t.cache_key = $2::text
+              AND COALESCE($3::text, '') = ''
+            UNION ALL
+            SELECT t.id::text
+            FROM docker_tags t
+            JOIN repositories r ON r.id = t.repository_id
+            WHERE t.repository_id = $1::uuid AND t.deleted_at IS NULL
+              AND (CASE WHEN t.image = '' THEN r.name ELSE r.name || '/' || t.image END) = $2::text
+              AND ($3::text IS NULL OR t.name = $3::text)
+        ))
       )
 `
 
@@ -431,7 +451,10 @@ type RepoSecuritySummaryRow struct {
 // Counts only, never finding details: the numbers of one repository, narrowed
 // to a package (and version) when given. The results of the docker manifest
 // digests in artifact_ids (an image's SBOM scans, keyed by digest rather than
-// by package and version) are counted with them.
+// by package and version) are counted with them. A scan started from a package
+// page is stored under the package row id, and only vulnerability and AI results
+// record the name and version next to it: the row ids of the package version are
+// matched too, with the names and versions of the package listing.
 func (q *Queries) RepoSecuritySummary(ctx context.Context, arg RepoSecuritySummaryParams) (RepoSecuritySummaryRow, error) {
 	row := q.db.QueryRow(ctx, repoSecuritySummary,
 		arg.RepositoryID,
