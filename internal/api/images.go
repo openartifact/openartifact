@@ -33,10 +33,17 @@ const (
 	// maxProvenanceBytes bounds a provenance statement, which holds the whole
 	// build definition.
 	maxProvenanceBytes = 16 << 20
+	// maxBaseLookupReads and maxBaseLookupBytes bound all that is read to find the
+	// base of one image: whoever pushed the manifests decides what they list.
+	maxBaseLookupReads = 32
+	maxBaseLookupBytes = 32 << 20
 )
 
 // errNoImage is returned for a digest that names no image of the repository.
 var errNoImage = errors.New("the repository has no image with this digest")
+
+// errBaseLookup is returned when finding the base of an image takes too much reading.
+var errBaseLookup = errors.New("the image lists too many or too large attestations")
 
 type imageStore interface {
 	repoAccessStore
@@ -242,20 +249,22 @@ func (h *ImagesHandler) addBase(ctx context.Context, repoID, digest string, img 
 		return err //nolint:wrapcheck // the store says what it looked up
 	}
 
+	lookup := baseLookup{h: h, repoID: repoID, seen: map[string]struct{}{}}
+
 	for _, index := range indexes {
-		body, err := h.content(ctx, repoID, index, maxImageManifestBytes)
+		body, err := lookup.read(ctx, index, maxImageManifestBytes)
 		if err != nil {
 			return err
 		}
 
 		for _, att := range imageinfo.Attestations(body, digest) {
-			manifest, err := h.content(ctx, repoID, att, maxImageManifestBytes)
+			manifest, err := lookup.read(ctx, att, maxImageManifestBytes)
 			if err != nil {
 				return err
 			}
 
 			for _, statement := range imageinfo.Provenance(manifest) {
-				provenance, err := h.content(ctx, repoID, statement, maxProvenanceBytes)
+				provenance, err := lookup.read(ctx, statement, maxProvenanceBytes)
 				if err != nil {
 					return err
 				}
@@ -268,6 +277,34 @@ func (h *ImagesHandler) addBase(ctx context.Context, repoID, digest string, img 
 	}
 
 	return nil
+}
+
+// baseLookup reads the documents that lead to the base of one image, each once
+// and within a budget.
+type baseLookup struct {
+	h      *ImagesHandler
+	repoID string
+	seen   map[string]struct{}
+	bytes  int64
+}
+
+// read is content, empty for a document that was read before: it held no base.
+func (l *baseLookup) read(ctx context.Context, digest string, limit int64) ([]byte, error) {
+	if _, ok := l.seen[digest]; ok {
+		return nil, nil
+	}
+
+	left := maxBaseLookupBytes - l.bytes
+	if len(l.seen) == maxBaseLookupReads || left <= 0 {
+		return nil, errBaseLookup
+	}
+
+	l.seen[digest] = struct{}{}
+
+	body, err := l.h.content(ctx, l.repoID, digest, min(limit, left))
+	l.bytes += int64(len(body))
+
+	return body, err
 }
 
 // content reads a manifest or blob the repository holds; errNoImage when it

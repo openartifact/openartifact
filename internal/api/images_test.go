@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,6 +20,7 @@ import (
 
 	"github.com/openartifact/openartifact/internal/auth"
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/imageinfo"
 	"github.com/openartifact/openartifact/internal/imagesbom"
 	"github.com/openartifact/openartifact/internal/middleware"
 	"github.com/openartifact/openartifact/internal/sbom"
@@ -31,6 +33,7 @@ type imageContent struct {
 	storage.BlobStore
 
 	data map[string]string
+	gets map[string]int // counts the reads, when set
 }
 
 func (c imageContent) DockerContentHeld(_ context.Context, _, digest string) (bool, error) {
@@ -52,6 +55,10 @@ func (c imageContent) Get(_ context.Context, key string) (io.ReadCloser, error) 
 	body, ok := c.data["sha256:"+key]
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", storage.ErrBlobNotFound, key)
+	}
+
+	if c.gets != nil {
+		c.gets["sha256:"+key]++
 	}
 
 	return io.NopCloser(bytes.NewReader([]byte(body))), nil
@@ -187,6 +194,66 @@ func TestGetImageBase(t *testing.T) {
 		if w := getImage(t, repo, imagePackages{}, false, digest); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
 			t.Errorf("status = %d, body = %s; want %s", w.Code, w.Body, want)
 		}
+	}
+}
+
+// TestAddBaseBoundsItsReads: a pushed manifest can list any number of documents.
+func TestAddBaseBoundsItsReads(t *testing.T) {
+	image, index := testDigest("a"), testDigest("d")
+	numbered := func(n int) string { return fmt.Sprintf("sha256:%064d", n) }
+	attestation := func(digest string) string {
+		return `{"digest":"` + digest + `","annotations":{"vnd.docker.reference.type":"attestation-manifest","vnd.docker.reference.digest":"` + image + `"}}`
+	}
+	statement := func(digest string) string {
+		return `{"digest":"` + digest + `","annotations":{"in-toto.io/predicate-type":"https://slsa.dev/provenance/v1"}}`
+	}
+
+	addBase := func(t *testing.T, data map[string]string) (map[string]int, error) {
+		t.Helper()
+
+		db := imageContent{data: data, gets: map[string]int{}}
+		h := &ImagesHandler{images: db, blobs: db}
+
+		return db.gets, h.addBase(t.Context(), "r", image, &imageinfo.Image{Steps: []imageinfo.Step{{Digest: "l1"}}})
+	}
+
+	t.Run("a repeated document is read once", func(t *testing.T) {
+		gets, err := addBase(t, map[string]string{
+			index:       `{"manifests":[` + strings.Repeat(attestation(numbered(1))+",", 50) + attestation(numbered(2)) + `]}`,
+			numbered(1): `{"layers":[` + strings.Repeat(statement(numbered(3))+",", 50) + statement(numbered(3)) + `]}`,
+			numbered(2): `{"layers":[` + statement(numbered(3)) + `]}`,
+			numbered(3): `{}`,
+		})
+		if want := map[string]int{index: 1, numbered(1): 1, numbered(2): 1, numbered(3): 1}; err != nil || !maps.Equal(gets, want) {
+			t.Errorf("reads = %v, %v; want %v", gets, err, want)
+		}
+	})
+
+	for _, tt := range []struct {
+		name string
+		size int
+		want int // reads
+	}{
+		{"many documents", 2, maxBaseLookupReads},
+		{"large documents", maxProvenanceBytes / 2, 2 + maxBaseLookupBytes/(maxProvenanceBytes/2)},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			body := "{" + strings.Repeat(" ", tt.size-2) + "}"
+			data := map[string]string{index: `{"manifests":[` + attestation(numbered(0)) + `]}`}
+
+			var statements []string
+
+			for n := 1; n <= 2*maxBaseLookupReads; n++ {
+				data[numbered(n)] = body
+				statements = append(statements, statement(numbered(n)))
+			}
+
+			data[numbered(0)] = `{"layers":[` + strings.Join(statements, ",") + `]}`
+
+			if gets, err := addBase(t, data); err == nil || len(gets) != tt.want {
+				t.Errorf("read %d documents, %v; want %d and an error", len(gets), err, tt.want)
+			}
+		})
 	}
 }
 
