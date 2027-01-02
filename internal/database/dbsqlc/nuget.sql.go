@@ -248,12 +248,13 @@ WITH matched AS (
     SELECT p.id, p.name_key
     FROM packages p
     JOIN package_versions v ON v.package_id = p.id AND v.deleted_at IS NULL
-    WHERE p.repository_id = $1
-      AND (p.name_key LIKE $2 OR lower(v.metadata ->> 'title') LIKE $2
-           OR lower(v.metadata ->> 'description') LIKE $2)
+    WHERE p.repository_id = $2
+      AND (p.name_key LIKE $3 OR lower(v.metadata ->> 'title') LIKE $3
+           OR lower(v.metadata ->> 'description') LIKE $3)
+      AND ($1::bool OR position('-' IN v.version) = 0)
     GROUP BY p.id
     ORDER BY p.name_key
-    OFFSET $3 LIMIT $4
+    OFFSET $4 LIMIT $5
 )
 SELECT f.id, f.repository_id, p.name AS package_id, v.version, v.metadata, b.blob_key, b.sha256 AS package_hash, b.size_bytes AS package_size,
        f.download_count, f.created_at, f.updated_at
@@ -262,14 +263,16 @@ JOIN packages p ON p.id = m.id
 JOIN package_versions v ON v.package_id = p.id AND v.deleted_at IS NULL
 JOIN package_files f ON f.version_id = v.id AND f.deleted_at IS NULL
 JOIN blobs b ON b.id = f.blob_id
+WHERE $1::bool OR position('-' IN v.version) = 0
 ORDER BY m.name_key, v.created_at, v.id
 `
 
 type SearchNuGetPackagesParams struct {
-	RepositoryID string `db:"repository_id" json:"repository_id"`
-	Pattern      string `db:"pattern" json:"pattern"`
-	PageOffset   int32  `db:"page_offset" json:"page_offset"`
-	PageLimit    int32  `db:"page_limit" json:"page_limit"`
+	IncludePrerelease bool   `db:"include_prerelease" json:"include_prerelease"`
+	RepositoryID      string `db:"repository_id" json:"repository_id"`
+	Pattern           string `db:"pattern" json:"pattern"`
+	PageOffset        int32  `db:"page_offset" json:"page_offset"`
+	PageLimit         int32  `db:"page_limit" json:"page_limit"`
 }
 
 type SearchNuGetPackagesRow struct {
@@ -288,8 +291,10 @@ type SearchNuGetPackagesRow struct {
 
 // OFFSET/LIMIT page over matching packages, not versions: every live version of
 // each package on the page is returned so callers can group them per package.
+// Unless include_prerelease is true, only stable versions take part.
 func (q *Queries) SearchNuGetPackages(ctx context.Context, arg SearchNuGetPackagesParams) ([]SearchNuGetPackagesRow, error) {
 	rows, err := q.db.Query(ctx, searchNuGetPackages,
+		arg.IncludePrerelease,
 		arg.RepositoryID,
 		arg.Pattern,
 		arg.PageOffset,
@@ -331,17 +336,22 @@ JOIN package_versions v ON v.package_id = p.id AND v.deleted_at IS NULL
 WHERE p.repository_id = $1
   AND (p.name_key LIKE $2 OR lower(v.metadata ->> 'title') LIKE $2
        OR lower(v.metadata ->> 'description') LIKE $2)
+  AND ($3::bool OR position('-' IN v.version) = 0)
 `
 
 type SearchNuGetPackagesCountParams struct {
-	RepositoryID string `db:"repository_id" json:"repository_id"`
-	Pattern      string `db:"pattern" json:"pattern"`
+	RepositoryID      string `db:"repository_id" json:"repository_id"`
+	Pattern           string `db:"pattern" json:"pattern"`
+	IncludePrerelease bool   `db:"include_prerelease" json:"include_prerelease"`
 }
 
 // Counts matching packages (not versions). The query is lower-cased and
 // LIKE-escaped by the caller; name_key is the lower-cased package id.
+// Prerelease versions contain '-' after normalisation. Unless
+// include_prerelease is true they are left out, so a package that has only
+// prereleases is not counted.
 func (q *Queries) SearchNuGetPackagesCount(ctx context.Context, arg SearchNuGetPackagesCountParams) (int64, error) {
-	row := q.db.QueryRow(ctx, searchNuGetPackagesCount, arg.RepositoryID, arg.Pattern)
+	row := q.db.QueryRow(ctx, searchNuGetPackagesCount, arg.RepositoryID, arg.Pattern, arg.IncludePrerelease)
 	var count int64
 	err := row.Scan(&count)
 	return count, err

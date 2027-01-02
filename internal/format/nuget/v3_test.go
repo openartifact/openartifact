@@ -139,10 +139,20 @@ func (d *memDB) BlobReferenceCount(_ context.Context, sha string) (int, error) {
 	return n, nil
 }
 
-func (d *memDB) SearchNuGetPackages(_ context.Context, _, query string, skip, take int) ([]*models.NuGetPackage, int, error) {
+func nugetPrerelease(version string) bool {
+	return strings.Contains(version, "-")
+}
+
+func (d *memDB) SearchNuGetPackages(
+	_ context.Context, _, query string, skip, take int, includePrerelease bool,
+) ([]*models.NuGetPackage, int, error) {
 	var ids []string
 
 	for _, p := range d.pkgs {
+		if !includePrerelease && nugetPrerelease(p.Version) {
+			continue
+		}
+
 		if strings.Contains(strings.ToLower(p.PackageID+" "+p.Title+" "+p.Description+" "+p.Tags), strings.ToLower(query)) &&
 			!slices.Contains(ids, p.PackageID) {
 			ids = append(ids, p.PackageID)
@@ -158,7 +168,7 @@ func (d *memDB) SearchNuGetPackages(_ context.Context, _, query string, skip, ta
 
 	for _, id := range ids {
 		for _, p := range d.pkgs {
-			if p.PackageID == id {
+			if p.PackageID == id && (includePrerelease || !nugetPrerelease(p.Version)) {
 				out = append(out, p)
 			}
 		}
@@ -682,8 +692,8 @@ func checkContosoEntry(t *testing.T, contoso searchHit) {
 		t.Errorf("version = %q, want 1.5.0", contoso.Version)
 	}
 
-	if len(contoso.Versions) != 3 {
-		t.Fatalf("versions = %+v, want 3", contoso.Versions)
+	if len(contoso.Versions) != 2 {
+		t.Fatalf("versions = %+v, want 2", contoso.Versions)
 	}
 
 	var got []string
@@ -691,7 +701,7 @@ func checkContosoEntry(t *testing.T, contoso searchHit) {
 		got = append(got, v.Version)
 	}
 
-	if !slices.Equal(got, []string{"1.0.0", "1.5.0", "2.0.0-beta"}) {
+	if !slices.Equal(got, []string{"1.0.0", "1.5.0"}) {
 		t.Errorf("versions = %v", got)
 	}
 
@@ -750,15 +760,79 @@ func TestSearchGroupsVersionsPerPackage(t *testing.T) {
 		t.Errorf("page 2 = %+v", doc)
 	}
 
-	// A prerelease-only package reports its highest prerelease.
+	// Without prerelease=true a prerelease-only package is left out.
 	mustPush(t, h, "Preview.Only", "0.1.0-alpha")
 	mustPush(t, h, "Preview.Only", "0.2.0-alpha")
 
 	doc = searchDoc{}
 	decode(t, get(h, query+"?q=preview"), &doc)
 
+	if doc.TotalHits != 0 || len(doc.Data) != 0 {
+		t.Errorf("prerelease-only search without prerelease = %+v", doc)
+	}
+
+	doc = searchDoc{}
+	decode(t, get(h, query+"?q=preview&prerelease=true"), &doc)
+
 	if len(doc.Data) != 1 || doc.Data[0].Version != "0.2.0-alpha" {
 		t.Errorf("prerelease-only search = %+v", doc)
+	}
+}
+
+func TestSearchHonoursPrerelease(t *testing.T) {
+	h := newHandlerOnly(t)
+
+	mustPush(t, h, "Foo", "1.0.0")
+	mustPush(t, h, "Foo", "2.0.0-beta")
+	mustPush(t, h, "Bar", "0.1.0-alpha")
+
+	query := resource(t, h, "SearchQueryService")
+
+	var stable searchDoc
+	decode(t, get(h, query+"?q=&prerelease=false"), &stable)
+
+	if stable.TotalHits != 1 || len(stable.Data) != 1 || stable.Data[0].PackageID != "foo" || stable.Data[0].Version != "1.0.0" {
+		t.Fatalf("stable search = %+v", stable)
+	}
+
+	if len(stable.Data[0].Versions) != 1 || stable.Data[0].Versions[0].Version != "1.0.0" {
+		t.Errorf("stable versions = %+v", stable.Data[0].Versions)
+	}
+
+	var all searchDoc
+	decode(t, get(h, query+"?q=&prerelease=true"), &all)
+
+	if all.TotalHits != 2 || len(all.Data) != 2 {
+		t.Fatalf("prerelease search = %+v", all)
+	}
+
+	byID := map[string]searchHit{}
+	for _, hit := range all.Data {
+		byID[hit.PackageID] = hit
+	}
+
+	if byID["foo"].Version != "2.0.0-beta" {
+		t.Errorf("foo latest with prerelease = %q, want 2.0.0-beta", byID["foo"].Version)
+	}
+
+	if byID["bar"].Version != "0.1.0-alpha" {
+		t.Errorf("bar latest with prerelease = %q, want 0.1.0-alpha", byID["bar"].Version)
+	}
+
+	var ids struct {
+		TotalHits int      `json:"totalHits"` //nolint:tagliatelle // NuGet V3 wire format is camelCase
+		Data      []string `json:"data"`
+	}
+	decode(t, get(h, resource(t, h, "SearchAutocompleteService")+"?q="), &ids)
+
+	if ids.TotalHits != 1 || !slices.Equal(ids.Data, []string{"foo"}) {
+		t.Errorf("autocomplete without prerelease = %+v", ids)
+	}
+
+	decode(t, get(h, resource(t, h, "SearchAutocompleteService")+"?q=&prerelease=true"), &ids)
+
+	if ids.TotalHits != 2 || !slices.Equal(ids.Data, []string{"bar", "foo"}) {
+		t.Errorf("autocomplete with prerelease = %+v", ids)
 	}
 }
 

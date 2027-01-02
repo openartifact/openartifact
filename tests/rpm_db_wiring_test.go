@@ -1777,7 +1777,13 @@ func (m *MockDatabase) ListNuGetPackages(ctx context.Context, repoID string) ([]
 func (m *MockDatabase) ListNuGetPackageVersions(ctx context.Context, repoID, packageID string) ([]*models.NuGetPackage, error) {
 	return nil, nil
 }
-func (m *MockDatabase) SearchNuGetPackages(ctx context.Context, repoID, query string, skip, take int) ([]*models.NuGetPackage, int, error) {
+
+func (m *MockDatabase) SearchNuGetPackages(
+	ctx context.Context,
+	repoID, query string,
+	skip, take int,
+	_ bool,
+) ([]*models.NuGetPackage, int, error) {
 	return nil, 0, nil
 }
 

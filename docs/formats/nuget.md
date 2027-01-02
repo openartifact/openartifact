@@ -100,9 +100,10 @@ The registration index lists versions in ascending order, in pages of at most 64
 ### Search
 
 - Search returns one entry per package. `totalHits`, `skip` and `take` count packages.
-- Each entry carries the metadata of the latest version: the highest stable version, or the highest prerelease when there is no stable one.
-- Each entry also has `totalDownloads` over all versions and a `versions` array of `{"@id", "version", "downloads"}`. Download counts are written in batches and lag by up to `DB_DOWNLOAD_COUNT_FLUSH_INTERVAL` (5 seconds by default).
-- Autocomplete lists each package id once and pages with `skip` and `take` like search. With `id` it lists the versions of that package, prereleases only with `prerelease=true`.
+- Prereleases are left out unless the request sends `prerelease=true`. A package that has only prereleases is omitted in that case.
+- Each entry carries the metadata of the latest version: with `prerelease=true`, the highest version of all; otherwise the highest stable version.
+- Each entry also has `totalDownloads` over the listed versions and a `versions` array of `{"@id", "version", "downloads"}`. Download counts are written in batches and lag by up to `DB_DOWNLOAD_COUNT_FLUSH_INTERVAL` (5 seconds by default).
+- Autocomplete lists each package id once and pages with `skip` and `take` like search, with the same `prerelease` rule. With `id` it lists the versions of that package, prereleases only with `prerelease=true`.
 
 ## Proxy
 

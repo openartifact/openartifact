@@ -64,7 +64,7 @@ func TestNuGetCreateDuplicateKeepsFirst(t *testing.T) {
 func searchNuGet(t *testing.T, pg *database.PostgresDB, repoID, query string, skip, take int) ([]string, int) {
 	t.Helper()
 
-	rows, total, err := pg.SearchNuGetPackages(context.Background(), repoID, query, skip, take)
+	rows, total, err := pg.SearchNuGetPackages(context.Background(), repoID, query, skip, take, true)
 	if err != nil {
 		t.Fatalf("search %q: %v", query, err)
 	}
