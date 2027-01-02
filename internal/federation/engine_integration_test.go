@@ -2405,6 +2405,28 @@ func TestEngineWorkerPullsPeersAndCollectsTombstones(t *testing.T) {
 	engEqual(t, "error count", got.ErrorCount, 0)
 }
 
+func TestDuePeersLeavesOutRepositoriesInTheTrash(t *testing.T) {
+	a, b := newEngSite(t, "site-a", "raw"), newEngSite(t, "site-b", "raw")
+	b.addPeer(t, a)
+
+	due := func() int {
+		peers, err := b.store.DuePeers(context.Background(), time.Second)
+		if err != nil {
+			t.Fatalf("due peers: %v", err)
+		}
+
+		return len(peers)
+	}
+
+	engEqual(t, "due peers", due(), 1)
+
+	b.exec(t, `UPDATE repositories SET deleted_at = now() WHERE id = $1`, b.repoID)
+	engEqual(t, "due peers with the repository in the trash", due(), 0)
+
+	b.exec(t, `UPDATE repositories SET deleted_at = NULL WHERE id = $1`, b.repoID)
+	engEqual(t, "due peers after the restore", due(), 1)
+}
+
 // ---------------------------------------------------------------------------
 // Panic recovery
 
