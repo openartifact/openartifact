@@ -118,6 +118,12 @@ func TestPromoteNPMCopiesTagsAndMarksThePackumentStale(t *testing.T) {
 		t.Errorf("destination tags = %q, want beta=2.4.0,latest=2.4.0 (next names a version that was not copied)", got)
 	}
 
+	// Federation replicates a tag under its unit_key and skips one without.
+	if got := h.str(`SELECT t.unit_key FROM package_tags t JOIN packages p ON p.id = t.package_id
+		WHERE p.repository_id = $1 AND t.tag = 'latest'`, dst.ID); got != "@acme/shop#latest" {
+		t.Errorf("unit_key of the new latest tag = %q, want @acme/shop#latest", got)
+	}
+
 	if got := h.str(`SELECT attrs->>'latest_version' || '/' || (attrs->>'packument_stale') || '/' || (attrs->>'scope')
 		FROM packages WHERE repository_id = $1`, dst.ID); got != "2.4.0/true/acme" {
 		t.Errorf("destination attrs = %q, want latest_version 2.4.0, stale, the scope kept", got)

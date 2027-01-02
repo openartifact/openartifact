@@ -165,6 +165,17 @@ func TestNPMStoreRoundTrip(t *testing.T) {
 		t.Error("tag upsert did not move the packument ETag")
 	}
 
+	// A tag without its federation key (an old backup) gets it with the next
+	// write, and a federated repository logs it from then on.
+	for _, q := range []string{
+		`UPDATE package_tags SET unit_key = NULL WHERE package_id = $1`,
+		`INSERT INTO federation_repos (repo_id) SELECT repository_id FROM packages WHERE id = $1`,
+	} {
+		if _, err := pg.GetDB().ExecContext(ctx, q, pkg.ID); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+
 	if _, err := pg.UpsertNPMDistTag(ctx, &models.NPMDistTag{PackageID: pkg.ID, Tag: "latest", Version: "1.0.0"}); err != nil {
 		t.Fatalf("second UpsertNPMDistTag: %v", err)
 	}
@@ -183,6 +194,10 @@ func TestNPMStoreRoundTrip(t *testing.T) {
 		`SELECT unit_key FROM package_tags WHERE package_id = $1 AND tag = 'latest'`, pkg.ID,
 	).Scan(&tagUnit); err != nil || tagUnit != "@acme/lib#latest" {
 		t.Errorf("tag unit_key = %q, %v", tagUnit, err)
+	}
+
+	if n := npmCount(t, pg, `SELECT count(*) FROM federation_units WHERE unit_key = $1 AND NOT tombstone`, "@acme/lib#latest"); n != 1 {
+		t.Errorf("log entries of the latest tag = %d, want 1", n)
 	}
 
 	// Deprecate moves the ETag and the version states.

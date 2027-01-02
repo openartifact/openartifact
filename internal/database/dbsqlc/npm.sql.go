@@ -512,7 +512,7 @@ WITH moved AS (
     INSERT INTO package_tags AS t (package_id, tag, version, unit_key)
     SELECT p.id, $1::text, $2::text, p.name || '#' || $1::text
     FROM packages p WHERE p.id = $3
-    ON CONFLICT (package_id, tag) DO UPDATE SET version = EXCLUDED.version, updated_at = now()
+    ON CONFLICT (package_id, tag) DO UPDATE SET version = EXCLUDED.version, unit_key = EXCLUDED.unit_key, updated_at = now()
     WHERE t.version = $4::text
        OR NOT EXISTS (SELECT 1 FROM package_versions v
                       WHERE v.package_id = t.package_id AND v.version_key = t.version AND v.deleted_at IS NULL)
@@ -585,7 +585,7 @@ WITH touch AS (
 INSERT INTO package_tags (package_id, tag, version, unit_key)
 SELECT p.id, $1::text, $2::text, p.name || '#' || $1::text
 FROM packages p WHERE p.id = $3
-ON CONFLICT (package_id, tag) DO UPDATE SET version = EXCLUDED.version, updated_at = now()
+ON CONFLICT (package_id, tag) DO UPDATE SET version = EXCLUDED.version, unit_key = EXCLUDED.unit_key, updated_at = now()
 RETURNING id, updated_at
 `
 
