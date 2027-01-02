@@ -401,7 +401,7 @@ func signedBy(t *testing.T, name string, pkg []byte) []byte {
 func TestReplacedSignatureHasItsOwnETag(t *testing.T) {
 	const sigURL = "/repos/myrepo/os/x86_64/" + hello + ".sig"
 
-	h, _, _, _, _ := newTestHandler(t)
+	h, _, _, _, _ := newTestHandler(t) //nolint:dogsled // only the handler is needed
 	pkg := buildPackage(t, "hello", "1:2.0-1", "x86_64")
 
 	do(h, http.MethodPut, "/repos/myrepo/os/x86_64/"+hello, pkg)
