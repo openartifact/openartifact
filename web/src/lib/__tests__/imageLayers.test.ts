@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'bun:test'
 import type { ImagePackage, ImageStep } from '../../api/images'
 import type { VulnScan } from '../../api/security'
-import { countByLayer, imageFindings, layerNumbers, stepCommand } from '../imageLayers'
+import { countByLayer, imageFindings, layerNumbers, stepCommand, stepGroups } from '../imageLayers'
 
 const pkg = (name: string, layer: string): ImagePackage => ({ name, version: '1', purl: '', licenses: [], layer })
 const scan = (...vulnerabilities: object[]): VulnScan => ({ vulnerabilities }) as unknown as VulnScan
@@ -37,6 +37,15 @@ describe('image layers', () => {
       L1: { critical: 0, high: 0, medium: 0, low: 1 },
       L2: { critical: 1, high: 0, medium: 0, low: 0 },
     })
+  })
+
+  it('counts a layer that occurs more than once only in the first group that has it', () => {
+    const count = (critical: number) => ({ critical, high: 0, medium: 0, low: 0 })
+    const base = { name: 'alpine', digest: '', steps: 3 }
+    const steps = ['A', 'B', 'A', 'B', 'C', 'C'].map(step)
+    const groups = stepGroups({ steps, base }, new Map([['A', count(1)], ['B', count(2)], ['C', count(4)]]))
+
+    expect(groups.map((g) => [g.start, g.steps.length, g.counts.critical])).toEqual([[0, 3, 3], [3, 3, 4]])
   })
 
   it('numbers a layer by its first step', () => {

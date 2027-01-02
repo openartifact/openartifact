@@ -68,6 +68,8 @@ export interface StepGroup {
 /** The steps of an image, the base image's apart from its own when the base is known. */
 export function stepGroups(image: Pick<ImageDetail, 'steps' | 'base'>, counts: ReadonlyMap<string, SeverityCounts>): StepGroup[] {
   const split = image.base?.steps ?? 0
+  // A layer can occur in both groups: its findings count in the first, the one that brought it in.
+  const seen = new Set<string>()
   return [
     { base: image.base, start: 0, steps: image.steps.slice(0, split) },
     { base: null, start: split, steps: image.steps.slice(split) },
@@ -75,7 +77,9 @@ export function stepGroups(image: Pick<ImageDetail, 'steps' | 'base'>, counts: R
     .filter((g) => g.steps.length > 0)
     .map((g) => {
       const sum: SeverityCounts = { critical: 0, high: 0, medium: 0, low: 0 }
-      for (const digest of new Set(g.steps.map((s) => s.digest))) {
+      for (const { digest } of g.steps) {
+        if (seen.has(digest)) continue
+        seen.add(digest)
         const c = counts.get(digest)
         if (c) for (const s of ['critical', 'high', 'medium', 'low'] as const) sum[s] += c[s]
       }
