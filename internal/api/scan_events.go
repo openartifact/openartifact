@@ -183,12 +183,17 @@ func scanFindingDetails(res *models.VulnScanResult) string {
 		res.VulnCount, noun, res.CriticalCount, res.HighCount, res.MediumCount, res.LowCount)
 }
 
+// priorLicenseScanStore is the part of the database priorLicenseScan needs.
+type priorLicenseScanStore interface {
+	GetLicenseScanResult(ctx context.Context, repoID string, artifactID string) (*models.LicenseScanResult, error)
+}
+
 // priorLicenseScan reads the stored license scan of an artifact before it is
 // re-evaluated, so announceLicenseScan can tell a change of quarantine from a
 // repeat. It reads nothing (nil, nil) without a publisher.
 func priorLicenseScan(
 	ctx context.Context,
-	db LicenseStore,
+	db priorLicenseScanStore,
 	p webhook.Publisher,
 	repoID, artifactID string,
 ) (*models.LicenseScanResult, error) {
