@@ -33,7 +33,7 @@ curl -X POST HOST/api/v1/admin/backup \
 curl -H "Authorization: Bearer <TOKEN>" -o backup.tar.gz HOST/api/v1/admin/backup/<ID>/download
 ```
 
-The job runs in the background (24 h limit). Poll it until `status` is `completed`. The other values are `pending`, `running` and `failed`; a failed job fills `error_message`. Download the archive and keep it off the host. The CLI is documented in [CLI](../integrations/cli.md).
+The job runs in the background (24 h limit). Poll it until `status` is `completed`. The other values are `pending`, `running` and `failed`; a failed job fills `error_message`. If the server stops while a job is `pending` or `running`, the job becomes `failed` with `backup was interrupted` and its partial archive is removed. A backup that is still running on another replica is left alone. Download the archive and keep it off the host. The CLI is documented in [CLI](../integrations/cli.md).
 
 The two types:
 

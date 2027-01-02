@@ -99,8 +99,23 @@ func (h *BackupHandler) handleCreateBackup(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
+	release := func() {}
+
+	if h.backupEngine != nil {
+		held, err := h.backupEngine.HoldJob(r.Context(), job.ID)
+		if err != nil {
+			h.log.Errorw("failed to claim backup job", "job_id", job.ID, "error", err)
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to start backup")
+
+			return
+		}
+
+		release = held
+	}
+
 	// Start backup asynchronously: it outlives the request but not the server.
 	h.tasks.Go(func(ctx context.Context) {
+		defer release()
 		defer func() {
 			if r := recover(); r != nil {
 				h.log.Errorw("panic in goroutine", "panic", r)
@@ -133,6 +148,14 @@ func (h *BackupHandler) handleListBackups(w http.ResponseWriter, r *http.Request
 		h.dbError(w, "failed to list backup jobs", err)
 
 		return
+	}
+
+	if h.backupEngine != nil {
+		for _, job := range jobs {
+			if err := h.backupEngine.RecoverJob(r.Context(), job); err != nil {
+				h.log.Errorw("failed to recover interrupted backup", "job_id", job.ID, "error", err)
+			}
+		}
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -168,6 +191,12 @@ func (h *BackupHandler) handleGetBackup(w http.ResponseWriter, r *http.Request) 
 	job, ok := h.loadJob(w, r, id)
 	if !ok {
 		return
+	}
+
+	if h.backupEngine != nil {
+		if err := h.backupEngine.RecoverJob(r.Context(), job); err != nil {
+			h.log.Errorw("failed to recover interrupted backup", "job_id", job.ID, "error", err)
+		}
 	}
 
 	writeJSON(w, http.StatusOK, backupJobToMap(job))
