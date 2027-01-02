@@ -19,8 +19,9 @@ RUNTIME?=dhi
 SCANNERS?=none
 # Additional docker-build parameters. The default loads the image into the local
 # image store with an SBOM and a provenance attestation, which needs BuildKit and
-# the containerd image store; DOCKER_BUILD_FLAGS= (empty) builds without them.
-DOCKER_BUILD_FLAGS?=--load --sbom=true --provenance=true
+# the containerd image store; mode=max records the base image and its layers too.
+# DOCKER_BUILD_FLAGS= (empty) builds without them.
+DOCKER_BUILD_FLAGS?=--load --sbom=true --provenance=mode=max
 DOCKER_CONTAINER=openartifact
 
 # Build version metadata injected via -ldflags at link time.
