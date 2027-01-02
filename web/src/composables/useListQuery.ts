@@ -144,9 +144,14 @@ export function useListQuery<S extends Schema, Row, Meta = undefined>(opts: List
   const text = reactive<Record<string, string>>({})
   for (const k of debounced) text[k] = String((filters.value as Record<string, unknown>)[k] ?? '')
   watch(filters, (next) => {
+    // Back/forward restored the committed query: drop a draft that has not flushed.
+    if (pending !== null) {
+      clearTimeout(timer)
+      pending = null
+    }
     for (const k of debounced) {
       const committed = String((next as Record<string, unknown>)[k] ?? '')
-      if (pending === null && text[k] !== committed) text[k] = committed
+      if (text[k] !== committed) text[k] = committed
     }
   })
 
