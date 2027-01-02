@@ -8,8 +8,11 @@ import { compareText } from './intl'
 /** Version strings that mark a pre-release; matched anywhere after a separator. */
 const PRERELEASE = /[-.](rc|alpha|beta|snapshot|preview|dev|pre)(?![a-z])/i
 
-function isPrerelease(version: string): boolean {
-  return PRERELEASE.test(version)
+/** PEP 440 compact pre-releases (`1.0a1`, `1.0rc1`) and `.devN`. */
+const PYPI_PRERELEASE = /(?:\d)(?:a|b|c|rc)\d|\.dev\d/i
+
+function isPrerelease(version: string, format: string): boolean {
+  return PRERELEASE.test(version) || (format === 'pypi' && PYPI_PRERELEASE.test(version))
 }
 
 interface SeverityCounts {
@@ -79,7 +82,7 @@ export function groupVersions(rows: readonly PackageItem[]): VersionEntry[] {
       scannedAt: scanned.length ? scanned.reduce((a, b) => (time(a) >= time(b) ? a : b)) : null,
       flagged: files.some((f) => f.flagged === true),
       latest: false,
-      prerelease: isPrerelease(version),
+      prerelease: isPrerelease(version, files[0]?.format ?? ''),
     })
   }
 
