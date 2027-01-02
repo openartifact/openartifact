@@ -340,23 +340,8 @@ func TestSignatureUploadAndDelete(t *testing.T) {
 		t.Errorf("junk signature = %d", w.Code)
 	}
 
-	entity, err := gpg.GenerateEntity("t", "", "t@example.org", gpg.AlgorithmED25519)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	signer, err := gpg.NewLocalSignerFromEntity(entity)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	armored, err := signer.DetachedSign(bytes.NewReader(pkg))
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	// An armored signature is stored, and served, in binary form.
-	if w := do(h, http.MethodPut, "/repos/myrepo/os/x86_64/"+hello+".sig", armored); w.Code != http.StatusCreated {
+	if w := do(h, http.MethodPut, "/repos/myrepo/os/x86_64/"+hello+".sig", signedBy(t, "t", pkg)); w.Code != http.StatusCreated {
 		t.Fatalf("signature upload = %d: %s", w.Code, w.Body.String())
 	}
 
@@ -387,6 +372,53 @@ func TestSignatureUploadAndDelete(t *testing.T) {
 	row.Signature, row.SignatureSource = "AAAA", models.PacmanSigServer
 	if w := do(h, http.MethodDelete, "/repos/myrepo/os/x86_64/"+hello+".sig", nil); w.Code != http.StatusNotFound {
 		t.Errorf("deleting a server signature = %d", w.Code)
+	}
+}
+
+// signedBy returns an armored detached signature of pkg by a new key.
+func signedBy(t *testing.T, name string, pkg []byte) []byte {
+	t.Helper()
+
+	entity, err := gpg.GenerateEntity(name, "", name+"@example.org", gpg.AlgorithmED25519)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	signer, err := gpg.NewLocalSignerFromEntity(entity)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sig, err := signer.DetachedSign(bytes.NewReader(pkg))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return sig
+}
+
+// A cache that holds the first signature must learn of the second.
+func TestReplacedSignatureHasItsOwnETag(t *testing.T) {
+	const sigURL = "/repos/myrepo/os/x86_64/" + hello + ".sig"
+
+	h, _, _, _, _ := newTestHandler(t) //nolint:dogsled // only the handler is needed
+	pkg := buildPackage(t, "hello", "1:2.0-1", "x86_64")
+
+	do(h, http.MethodPut, "/repos/myrepo/os/x86_64/"+hello, pkg)
+	do(h, http.MethodPut, sigURL, signedBy(t, "old", pkg))
+
+	first := do(h, http.MethodGet, sigURL, nil)
+	etag := first.Header().Get("ETag")
+
+	if w := do(h, http.MethodGet, sigURL, nil, "If-None-Match", etag); w.Code != http.StatusNotModified {
+		t.Fatalf("revalidation of the unchanged signature = %d, want 304", w.Code)
+	}
+
+	do(h, http.MethodPut, sigURL, signedBy(t, "new", pkg))
+
+	w := do(h, http.MethodGet, sigURL, nil, "If-None-Match", etag)
+	if w.Code != http.StatusOK || bytes.Equal(w.Body.Bytes(), first.Body.Bytes()) {
+		t.Errorf("revalidation after a new signature = %d, want 200 with the new one", w.Code)
 	}
 }
 
