@@ -54,6 +54,7 @@ func TestDescribeUsesTheFixedVocabulary(t *testing.T) {
 		{"too long", deferred("digest_mismatch", fmt.Errorf("%w: %s", errBlobTooLong, secret)), "blob_rejected"},
 		{"unit invalid", fmt.Errorf("%w: %s", ErrInvalid, secret), "invalid_unit"},
 		{"quarantined", deferred("quarantined", ErrQuarantined), "quarantined"},
+		{"not ready", deferred("not_ready", ErrNotReady), "not_ready"},
 		{"anything else", errors.New(secret), "internal_error"},
 		{"panic", fmt.Errorf("%w in codec: %s", errPullPanic, secret), "internal_error"},
 	}

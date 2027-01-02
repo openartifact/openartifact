@@ -713,6 +713,49 @@ func TestDockerCodecUnindexedManifestIsNotServed(t *testing.T) {
 	}
 }
 
+// TestEngineSetsAnUnindexedManifestAside: a manifest the origin cannot serve yet
+// does not hold up the units behind it, and arrives once it has been indexed.
+func TestEngineSetsAnUnindexedManifestAside(t *testing.T) {
+	a, b := newEngSite(t, "site-a", "docker"), newEngSite(t, "site-b", "docker")
+	src := &dockerRepo{t: t, pg: a.pg, db: a.db, id: a.repoID, name: a.name}
+
+	store := func(body string, indexed bool) string {
+		if _, err := a.blobs.Put(context.Background(), strings.NewReader(body), map[string]string{"sha256": engSHA(body)}); err != nil {
+			t.Fatalf("store manifest: %v", err)
+		}
+
+		src.storeManifest(dockerTestImage, body, "", indexed)
+
+		return manifestKey(dockerTestImage, "sha256:"+engSHA(body))
+	}
+
+	late := store(`{"schemaVersion":2,"layers":[],"late":true}`, false)
+	good := store(`{"schemaVersion":2,"layers":[]}`, true)
+
+	peer := b.addPeer(t, a)
+	b.mustPull(t, peer)
+
+	if !b.hasEntry(t, good) || b.hasEntry(t, late) {
+		t.Fatalf("indexed manifest replicated = %v, unindexed one = %v; want only the first", b.hasEntry(t, good), b.hasEntry(t, late))
+	}
+
+	d := b.deferred(t, peer)
+	if len(d) != 1 || d[0].UnitKey != late || d[0].Reason != "not_ready" || d[0].LastError != ReasonNotReady {
+		t.Fatalf("deferred = %+v, want the unindexed manifest as not_ready", d)
+	}
+
+	// Registry GC has indexed the manifest.
+	a.exec(t, `INSERT INTO docker_manifest_refs (manifest_id, repository_id, image, kind)
+	           SELECT id, repository_id, image, 'indexed' FROM docker_manifests m
+	            WHERE repository_id = $1 AND NOT EXISTS (SELECT 1 FROM docker_manifest_refs r WHERE r.manifest_id = m.id)`, a.repoID)
+	b.makeDue(t, peer)
+	b.mustPull(t, peer)
+
+	if !b.hasEntry(t, late) || len(b.deferred(t, peer)) != 0 {
+		t.Errorf("after indexing: replicated = %v, deferred = %+v", b.hasEntry(t, late), b.deferred(t, peer))
+	}
+}
+
 func TestDockerCodecRejectsMismatchedUnit(t *testing.T) {
 	pg := freshDB(t)
 	a := newDockerRepo(t, pg, "dock-a")

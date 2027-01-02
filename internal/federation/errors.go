@@ -20,6 +20,9 @@ var (
 	ErrStale = errors.New("stale unit")
 	// ErrQuarantined means the origin refuses to serve the unit (HTTP 423).
 	ErrQuarantined = errors.New("unit is quarantined at the origin")
+	// ErrNotReady means the origin holds the unit but cannot serve it yet (HTTP
+	// 409): a docker manifest that registry GC has not indexed.
+	ErrNotReady = errors.New("unit cannot be served by the origin yet")
 	// ErrInvalid means a request failed validation (message is client-safe).
 	ErrInvalid = errors.New("invalid")
 

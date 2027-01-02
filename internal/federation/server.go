@@ -36,6 +36,7 @@ const (
 	codeNotFound     = "FEDERATION_NOT_FOUND"
 	codeInvalid      = "FEDERATION_INVALID_REQUEST"
 	codeQuarantined  = "ARTIFACT_QUARANTINED"
+	codeNotReady     = "FEDERATION_UNIT_NOT_READY"
 	codeBlocked      = "REPOSITORY_BLOCKED"
 	codeInternal     = "INTERNAL_ERROR"
 	codeUnavailable  = "SERVICE_UNAVAILABLE"
@@ -330,6 +331,14 @@ func (s *Server) export(w http.ResponseWriter, r *http.Request, repo *RepoInfo, 
 	}
 
 	content, err := codec.Export(r.Context(), s.store.db, repo.ID, key)
+	if errors.Is(err, errDockerNotIndexed) {
+		// Not a 5xx: that would tell the peer that this instance is failing and
+		// hold up every unit behind this one.
+		httpx.WriteError(w, http.StatusConflict, codeNotReady, "unit cannot be served yet")
+
+		return nil, false
+	}
+
 	if err != nil {
 		s.fail(w, "export federation unit", err)
 

@@ -40,6 +40,7 @@ const (
 	ReasonInvalidResponse  = "invalid_response"
 	ReasonInvalidUnit      = "invalid_unit"
 	ReasonQuarantined      = "quarantined"
+	ReasonNotReady         = "not_ready"
 	ReasonDependency       = "dependency_unavailable"
 	ReasonBlobRejected     = "blob_rejected"
 	ReasonBlobGone         = "blob_gone"
@@ -111,6 +112,7 @@ var classifiers = []classifier{
 	{ReasonClockSkew, func(err error) bool { return errors.Is(err, errStampInvalid) }},
 	{ReasonQuotaExceeded, func(err error) bool { return errors.Is(err, quota.ErrExceeded) }},
 	{ReasonQuarantined, func(err error) bool { return errors.Is(err, ErrQuarantined) }},
+	{ReasonNotReady, func(err error) bool { return errors.Is(err, ErrNotReady) }},
 	{ReasonBlobGone, func(err error) bool { return errors.Is(err, storage.ErrBlobGone) }},
 	{ReasonBlobRejected, isBlobRejected},
 	{ReasonDependency, isDependency},

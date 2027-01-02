@@ -179,6 +179,8 @@ func (c *Client) fetch(ctx context.Context, path string, query url.Values, from 
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, strings.TrimSpace(string(body)))
 	case http.StatusLocked:
 		return nil, ErrQuarantined
+	case http.StatusConflict:
+		return nil, ErrNotReady
 	case http.StatusRequestedRangeNotSatisfiable:
 		return nil, errRangeUnsatisfiable
 	}

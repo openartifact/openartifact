@@ -364,6 +364,10 @@ func (e *Engine) applyFetched(ctx context.Context, pc *pullCtx, key string, dept
 		return outcomeDeferred, deferred("quarantined", err)
 	}
 
+	if errors.Is(err, ErrNotReady) {
+		return outcomeDeferred, deferred("not_ready", err)
+	}
+
 	if err != nil {
 		return 0, err
 	}
