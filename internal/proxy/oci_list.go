@@ -84,7 +84,7 @@ func (s *Service) serveOCITags(w http.ResponseWriter, r *http.Request, repo *mod
 
 	release()
 
-	if next := rewriteNextLink(hdr.Get("Link"), name); next != "" {
+	if next := rewriteNextLink(hdr.Get("Link"), name, "tags/list"); next != "" {
 		w.Header().Set("Link", next)
 	}
 
@@ -120,14 +120,33 @@ func rewriteTagList(body []byte, name string) ([]byte, error) {
 	return out, nil
 }
 
-// serveOCIReferrers passes the referrers listing of a digest through.
+// serveOCIReferrers passes the referrers listing of a digest through, including
+// the pagination parameters and the next-page Link of an upstream that pages.
 func (s *Service) serveOCIReferrers(w http.ResponseWriter, r *http.Request, repo *models.Repository, req ocipath.Request, up ociUpstream) {
 	if !digestRE().MatchString(req.Ref) {
 		ocipath.WriteError(w, http.StatusBadRequest, "DIGEST_INVALID", "invalid digest")
 		return
 	}
 
-	target := up.base + "/v2/" + up.name + "/referrers/" + req.Ref
+	q := url.Values{}
+
+	if n := r.URL.Query().Get("n"); n != "" {
+		if v, err := strconv.Atoi(n); err != nil || v < 0 {
+			ocipath.WriteError(w, http.StatusBadRequest, "PAGINATION_NUMBER_INVALID", "invalid n")
+			return
+		}
+
+		q.Set("n", n)
+	}
+
+	if last := r.URL.Query().Get("last"); last != "" {
+		if !digestRE().MatchString(last) {
+			ocipath.WriteError(w, http.StatusBadRequest, "PAGINATION_NUMBER_INVALID", "invalid last")
+			return
+		}
+
+		q.Set("last", last)
+	}
 
 	if at := r.URL.Query().Get("artifactType"); at != "" {
 		if !artifactRE().MatchString(at) {
@@ -135,7 +154,12 @@ func (s *Service) serveOCIReferrers(w http.ResponseWriter, r *http.Request, repo
 			return
 		}
 
-		target += "?" + url.Values{"artifactType": {at}}.Encode()
+		q.Set("artifactType", at)
+	}
+
+	target := up.base + "/v2/" + up.name + "/referrers/" + req.Ref
+	if len(q) > 0 {
+		target += "?" + q.Encode()
 	}
 
 	hdr, body, release, ok := s.fetchList(w, r, repo, up, target)
@@ -155,9 +179,15 @@ func (s *Service) serveOCIReferrers(w http.ResponseWriter, r *http.Request, repo
 		ct = mt
 	}
 
+	name := publicurl.ClientName(r.Context(), req.Name)
+
 	// The body is not parsed: nothing but the slot-free write remains.
 	out := body
 	release()
+
+	if next := rewriteNextLink(hdr.Get("Link"), name, "referrers/"+req.Ref); next != "" {
+		w.Header().Set("Link", next)
+	}
 
 	writeList(w, r, ct, out)
 }
@@ -245,8 +275,9 @@ func writeList(w http.ResponseWriter, r *http.Request, contentType string, body 
 }
 
 // rewriteNextLink points the upstream's rel="next" Link at the listing the
-// client is paging through ("" when there is no next page).
-func rewriteNextLink(link, name string) string {
+// client is paging through ("" when there is no next page). listing is the
+// path below the repository name, "tags/list" or "referrers/<digest>".
+func rewriteNextLink(link, name, listing string) string {
 	m := linkNextRE().FindStringSubmatch(strings.TrimSpace(link))
 	if m == nil {
 		return ""
@@ -257,5 +288,5 @@ func rewriteNextLink(link, name string) string {
 		return ""
 	}
 
-	return "</v2/" + name + "/tags/list?" + u.RawQuery + `>; rel="next"`
+	return "</v2/" + name + "/" + listing + "?" + u.RawQuery + `>; rel="next"`
 }

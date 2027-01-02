@@ -261,6 +261,77 @@ func TestOCIGroup_ReferrersMergeReadableMembers(t *testing.T) {
 	}
 }
 
+func TestOCIGroup_ReferrersFollowMemberPagination(t *testing.T) {
+	subject := "sha256:" + strings.Repeat("a", 64)
+	first := "sha256:" + strings.Repeat("b", 64)
+	second := "sha256:" + strings.Repeat("c", 64)
+	rel := "img/referrers/" + subject
+	req := ocipath.Request{Kind: ocipath.KindReferrers, Name: "all/img", Ref: subject}
+
+	descriptor := func(digest string) map[string]any {
+		return map[string]any{"digest": digest, "mediaType": "application/vnd.oci.image.manifest.v1+json", "size": 123,
+			"artifactType": "application/vnd.example.signature", "annotations": map[string]string{"title": "fixture"}}
+	}
+
+	f := newFixture(t, "docker", member("hosted", "docker", "hosted"), member("mirror", "docker", "proxy"))
+	be := Backend{
+		Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
+		ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, path string) {
+			if strings.HasSuffix(path, "tags/list") {
+				http.NotFound(w, r)
+				return
+			}
+
+			if m.Name == "hosted" {
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"schemaVersion": 2, "mediaType": referrersMediaType, "manifests": []map[string]any{},
+				})
+				return
+			}
+
+			manifests := []map[string]any{descriptor(first)}
+			if r.URL.Query().Get("last") == "" {
+				w.Header().Set("Link", `</v2/mirror/img/referrers/`+subject+`?last=`+first+`&n=1>; rel="next"`)
+			} else {
+				manifests = []map[string]any{descriptor(second)}
+			}
+
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"schemaVersion": 2, "mediaType": referrersMediaType, "manifests": manifests,
+			})
+		},
+	}
+
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v2/all/"+rel, nil)
+	w := httptest.NewRecorder()
+	f.h.ServeOCI(w, r, f.grp, req, rel, be)
+	assertMergedReferrers(t, w, []string{first, second})
+}
+
+func TestOCIGroup_ReferrersUnfollowableLinkIsAnError(t *testing.T) {
+	subject := "sha256:" + strings.Repeat("a", 64)
+	rel := "img/referrers/" + subject
+	req := ocipath.Request{Kind: ocipath.KindReferrers, Name: "all/img", Ref: subject}
+
+	f := newFixture(t, "docker", member("mirror", "docker", "proxy"))
+	be := Backend{
+		Authorize: func(*http.Request, *models.Repository, string) (bool, error) { return true, nil },
+		ServeMember: func(w http.ResponseWriter, _ *http.Request, _ *models.Repository, _ string) {
+			w.Header().Set("Link", `</v2/mirror/img/referrers/`+subject+`>; rel="next"`)
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"schemaVersion": 2, "mediaType": referrersMediaType, "manifests": []map[string]any{},
+			})
+		},
+	}
+
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v2/all/"+rel, nil)
+	w := httptest.NewRecorder()
+	f.h.ServeOCI(w, r, f.grp, req, rel, be)
+	if w.Code != http.StatusBadGateway {
+		t.Fatalf("unfollowable Link = %d %s, want 502", w.Code, w.Body.String())
+	}
+}
+
 func assertMergedReferrers(t *testing.T, w *httptest.ResponseRecorder, want []string) {
 	t.Helper()
 

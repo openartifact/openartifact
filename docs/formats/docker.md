@@ -147,6 +147,8 @@ Signature, SBOM and attestation manifests that carry a `subject` are listed thro
 
 `GET /v2/<name>/referrers/<digest>?artifactType=<type>` keeps only the referrers of that artifact type (the manifest's `artifactType`, or the media type of its config when it declares none). A response that was filtered carries `OCI-Filters-Applied: artifactType`; an empty list is a valid answer.
 
+A proxy forwards `n` and `last` to the upstream and rewrites a `Link: <...>; rel="next"` header to its own name, the same way it does for `tags/list`. A group reads every page of each member and returns the merged list.
+
 <a id="proxy-and-group-repositories"></a>
 ## Proxy
 

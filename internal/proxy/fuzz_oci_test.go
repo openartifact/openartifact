@@ -221,7 +221,7 @@ func FuzzOCIRewriteNextLink(f *testing.F) {
 	f.Add("", "")
 
 	f.Fuzz(func(t *testing.T, link, name string) {
-		out := rewriteNextLink(link, name)
+		out := rewriteNextLink(link, name, "tags/list")
 		if out == "" {
 			return
 		}

@@ -49,13 +49,14 @@ type fakeOCIRegistry struct {
 	token        string
 	requests     []string // "METHOD path"
 	tokenQueries []url.Values
-	tokenBasic   []string // "user:pass" seen at the token endpoint
-	status       int      // when non-zero, every /v2 request answers it
-	deny         bool     // authenticated requests are answered 401
-	realm        string   // token endpoint named by the challenge; the registry itself when empty
-	manifestCT   string   // Content-Type of manifest answers; ociManifestType when empty
-	referrersCT  string   // Content-Type of the referrers answer
-	hang         bool     // authorized requests are never answered
+	tokenBasic   []string   // "user:pass" seen at the token endpoint
+	status       int        // when non-zero, every /v2 request answers it
+	deny         bool       // authenticated requests are answered 401
+	realm        string     // token endpoint named by the challenge; the registry itself when empty
+	manifestCT   string     // Content-Type of manifest answers; ociManifestType when empty
+	referrersCT  string     // Content-Type of the referrers answer
+	referrersQ   url.Values // last referrers query the upstream saw
+	hang         bool       // authorized requests are never answered
 }
 
 func newFakeOCIRegistry(t *testing.T) *fakeOCIRegistry {
@@ -188,7 +189,14 @@ func (g *fakeOCIRegistry) serveV2(w http.ResponseWriter, r *http.Request) {
 
 		_ = json.NewEncoder(w).Encode(map[string]any{"name": req.Name, "tags": tags})
 	case ocipath.KindReferrers:
+		g.referrersQ = r.URL.Query()
 		w.Header().Set("Content-Type", g.referrersCT)
+		if n := r.URL.Query().Get("n"); n != "" && r.URL.Query().Get("last") == "" {
+			w.Header().Set("Link", fmt.Sprintf(
+				`</v2/%s/referrers/%s?last=%s&n=%s>; rel="next"`, req.Name, req.Ref, digestOf("next-referrer"), n,
+			))
+		}
+
 		_, _ = io.WriteString(w, `{"schemaVersion":2,"manifests":[]}`)
 	case ocipath.KindUnknown, ocipath.KindUploadStart, ocipath.KindUpload:
 		http.NotFound(w, r)
@@ -961,6 +969,57 @@ func TestOCI_UpstreamChosenContentTypeIsNeverEchoed(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOCI_ReferrersPaginationIsPassedThroughWithOwnName(t *testing.T) {
+	f := newOCIFixture(t)
+	dg := digestOf("subject")
+
+	req := httptest.NewRequestWithContext(
+		context.Background(), http.MethodGet, "/v2/hub/alpine/referrers/"+dg+"?n=1&artifactType=application/vnd.example.sbom", nil,
+	)
+	w := httptest.NewRecorder()
+	f.svc.ServeOCI(w, req, f.repo, ocipath.Parse("hub/alpine/referrers/"+dg))
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("= %d %q", w.Code, w.Body.String())
+	}
+
+	if got := f.reg.referrersQ.Get("n"); got != "1" {
+		t.Errorf("upstream n = %q, want 1", got)
+	}
+
+	if got := f.reg.referrersQ.Get("artifactType"); got != "application/vnd.example.sbom" {
+		t.Errorf("upstream artifactType = %q", got)
+	}
+
+	wantLink := `</v2/hub/alpine/referrers/` + dg + `?last=` + digestOf("next-referrer") + `&n=1>; rel="next"`
+	if got := w.Header().Get("Link"); got != wantLink {
+		t.Errorf("Link = %q, want the upstream's next page rewritten to the client's name", got)
+	}
+
+	req = httptest.NewRequestWithContext(
+		context.Background(), http.MethodGet,
+		"/v2/hub/alpine/referrers/"+dg+"?n=1&last="+digestOf("next-referrer"), nil,
+	)
+	w = httptest.NewRecorder()
+	f.svc.ServeOCI(w, req, f.repo, ocipath.Parse("hub/alpine/referrers/"+dg))
+
+	if w.Code != http.StatusOK || w.Header().Get("Link") != "" {
+		t.Fatalf("second page = %d Link %q", w.Code, w.Header().Get("Link"))
+	}
+
+	if got := f.reg.referrersQ.Get("last"); got != digestOf("next-referrer") {
+		t.Errorf("upstream last = %q", got)
+	}
+
+	req = httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v2/hub/alpine/referrers/"+dg+"?n=-1", nil)
+	w = httptest.NewRecorder()
+	f.svc.ServeOCI(w, req, f.repo, ocipath.Parse("hub/alpine/referrers/"+dg))
+
+	if w.Code != http.StatusBadRequest || ociErrorCode(t, w) != "PAGINATION_NUMBER_INVALID" {
+		t.Errorf("invalid n = %d %s", w.Code, w.Body.String())
 	}
 }
 
