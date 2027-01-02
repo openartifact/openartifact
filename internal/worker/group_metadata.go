@@ -954,6 +954,21 @@ func (j *groupJob) carryOver(oldSHA, newSHA map[string]string) error {
 	return nil
 }
 
+// prepareRetainedIndexes handles format-specific state before publishing the
+// new index and owner table in the same transaction.
+func (j *groupJob) prepareRetainedIndexes(ctx context.Context, q ownerQuerier, oldSHA map[string]string) error {
+	switch j.group.Format {
+	case "deb":
+		if len(j.keepDirs) != 0 {
+			return j.keepDebOwners(ctx, q, oldSHA)
+		}
+	case "apk":
+		return j.addEmptyApkIndexes(oldSHA)
+	}
+
+	return nil
+}
+
 // publish stores the generated files and the owner table and clears the stale
 // flag in one transaction, then reconciles the blob store.
 func (w *GroupMetadataWorker) publish(ctx context.Context, j *groupJob, st *models.GroupMetadataState, refresh *time.Time) error {
@@ -973,10 +988,8 @@ func (w *GroupMetadataWorker) publish(ctx context.Context, j *groupJob, st *mode
 		return err
 	}
 
-	if format == "apk" {
-		if err := j.addEmptyApkIndexes(oldSHA); err != nil {
-			return err
-		}
+	if err := j.prepareRetainedIndexes(ctx, tx, oldSHA); err != nil {
+		return err
 	}
 
 	newSHA := make(map[string]string, len(j.blobs))
