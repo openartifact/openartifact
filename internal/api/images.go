@@ -42,6 +42,9 @@ const (
 // errNoImage is returned for a digest that names no image of the repository.
 var errNoImage = errors.New("the repository has no image with this digest")
 
+// errTooLarge is the errNoImage of a document above the limit, which was read up to it.
+var errTooLarge = fmt.Errorf("%w: it is too large", errNoImage)
+
 // errBaseLookup is returned when finding the base of an image takes too much reading.
 var errBaseLookup = errors.New("the image lists too many or too large attestations")
 
@@ -288,7 +291,8 @@ type baseLookup struct {
 	bytes  int64
 }
 
-// read is content, empty for a document that was read before: it held no base.
+// read is content, empty for a document that was read before, as it held no base,
+// and for one the repository does not hold: another may still lead to the base.
 func (l *baseLookup) read(ctx context.Context, digest string, limit int64) ([]byte, error) {
 	if _, ok := l.seen[digest]; ok {
 		return nil, nil
@@ -303,6 +307,14 @@ func (l *baseLookup) read(ctx context.Context, digest string, limit int64) ([]by
 
 	body, err := l.h.content(ctx, l.repoID, digest, min(limit, left))
 	l.bytes += int64(len(body))
+
+	if errors.Is(err, errTooLarge) {
+		l.bytes += min(limit, left)
+	}
+
+	if errors.Is(err, errNoImage) {
+		return nil, nil
+	}
 
 	return body, err
 }
@@ -336,7 +348,7 @@ func (h *ImagesHandler) content(ctx context.Context, repoID, digest string, limi
 	}
 
 	if int64(len(body)) > limit {
-		return nil, errNoImage
+		return nil, errTooLarge
 	}
 
 	return body, nil

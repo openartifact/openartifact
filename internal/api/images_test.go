@@ -34,6 +34,9 @@ type imageContent struct {
 
 	data map[string]string
 	gets map[string]int // counts the reads, when set
+	// indexes replaces the index "d", and broken is a blob the storage fails to read.
+	indexes []string
+	broken  string
 }
 
 func (c imageContent) DockerContentHeld(_ context.Context, _, digest string) (bool, error) {
@@ -48,10 +51,18 @@ func (c imageContent) DockerIndexesOfManifest(_ context.Context, _, digest strin
 		return nil, nil
 	}
 
+	if c.indexes != nil {
+		return c.indexes, nil
+	}
+
 	return []string{testDigest("d")}, nil
 }
 
 func (c imageContent) Get(_ context.Context, key string) (io.ReadCloser, error) {
+	if c.broken == "sha256:"+key {
+		return nil, io.ErrUnexpectedEOF
+	}
+
 	body, ok := c.data["sha256:"+key]
 	if !ok {
 		return nil, fmt.Errorf("%w: %s", storage.ErrBlobNotFound, key)
@@ -236,6 +247,7 @@ func TestAddBaseBoundsItsReads(t *testing.T) {
 	}{
 		{"many documents", 2, maxBaseLookupReads},
 		{"large documents", maxProvenanceBytes / 2, 2 + maxBaseLookupBytes/(maxProvenanceBytes/2)},
+		{"documents above the limit", maxProvenanceBytes + 1, 2 + maxBaseLookupBytes/maxProvenanceBytes},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			body := "{" + strings.Repeat(" ", tt.size-2) + "}"
@@ -252,6 +264,54 @@ func TestAddBaseBoundsItsReads(t *testing.T) {
 
 			if gets, err := addBase(t, data); err == nil || len(gets) != tt.want {
 				t.Errorf("read %d documents, %v; want %d and an error", len(gets), err, tt.want)
+			}
+		})
+	}
+}
+
+// TestAddBaseSkipsMissingContent: a repository need not hold all an index lists,
+// such as a proxy that only cached what a client pulled.
+func TestAddBaseSkipsMissingContent(t *testing.T) {
+	image, newer, older, att, doc := testDigest("a"), testDigest("1"), testDigest("2"), testDigest("3"), testDigest("4")
+	listing := func(digest string) string {
+		return `{"manifests":[{"digest":"` + digest + `","annotations":{
+			"vnd.docker.reference.type":"attestation-manifest","vnd.docker.reference.digest":"` + image + `"}}]}`
+	}
+	manifest := func(digest string) string {
+		return `{"layers":[{"digest":"` + digest + `","annotations":{"in-toto.io/predicate-type":"https://slsa.dev/provenance/v1"}}]}`
+	}
+	data := map[string]string{
+		older: listing(att), att: manifest(doc),
+		doc: `{"predicate":{"buildConfig":{"llbDefinition":[
+			{"id":"step0","op":{"Op":{"source":{"identifier":"docker-image://debian:13"}}}},{"id":"step1","inputs":["step0:0"]}]},
+			"metadata":{"https://mobyproject.org/buildkit@v1#metadata":{"layers":{"step0:0":[[{"digest":"l1"}]]}}}}}`,
+	}
+	other, missing := testDigest("5"), testDigest("6")
+
+	for _, tt := range []struct {
+		name   string
+		newer  map[string]string
+		broken string
+		found  bool
+	}{
+		{"the newer index", nil, "", true},
+		{"its attestation manifest", map[string]string{newer: listing(missing)}, "", true},
+		{"its statement", map[string]string{newer: listing(other), other: manifest(missing)}, "", true},
+		{"a storage failure is no missing content", nil, newer, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			db := imageContent{data: maps.Clone(data), indexes: []string{newer, older}, broken: tt.broken}
+			maps.Copy(db.data, tt.newer)
+
+			if tt.broken != "" {
+				db.data[tt.broken] = "{}"
+			}
+
+			img := &imageinfo.Image{Steps: []imageinfo.Step{{Digest: "l1"}}}
+			h := &ImagesHandler{images: db, blobs: db}
+
+			if err := h.addBase(t.Context(), "r", image, img); (err == nil) != tt.found || (img.Base != nil) != tt.found {
+				t.Errorf("base = %+v, %v; want one: %v", img.Base, err, tt.found)
 			}
 		})
 	}
