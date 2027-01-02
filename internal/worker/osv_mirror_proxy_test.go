@@ -119,6 +119,32 @@ func (s *fakeOSVStore) GetOSVScanResults(_ context.Context, pkgs []models.Stored
 	return out, nil
 }
 
+func (s *fakeOSVStore) MoveOSVScanResult(_ context.Context, repositoryID, fromID, toID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if fromID == "" || toID == "" || fromID == toID {
+		return nil
+	}
+
+	from := database.OSVResultKey(repositoryID, fromID)
+	to := database.OSVResultKey(repositoryID, toID)
+	r, ok := s.results[from]
+	if !ok {
+		return nil
+	}
+
+	if _, exists := s.results[to]; !exists {
+		cp := *r
+		cp.ArtifactID = toID
+		s.results[to] = &cp
+	}
+
+	delete(s.results, from)
+
+	return nil
+}
+
 func (s *fakeOSVStore) SaveOSVScanResult(
 	_ context.Context, r *models.VulnScanResult, takeOver bool,
 ) (database.OSVSaveOutcome, error) {
@@ -241,12 +267,21 @@ func TestRematchProxyFlagFollowsTheJarArrivingLater(t *testing.T) {
 		t.Fatalf("result = %+v, want metadata-only while only the pom is cached", r)
 	}
 
-	// The jar is cached afterwards and has the lower id: the finding stays where it is.
+	// The jar is cached afterwards and has the lower id: the finding moves to it.
 	store.cache("01", libJar)
-	matchProxy(t, store, mavenRepo(false), &webhookCount{})
+	hooks := &webhookCount{}
+	matchProxy(t, store, mavenRepo(false), hooks)
 
 	if r := store.result("01"); r == nil || r.MetadataOnly || r.VulnCount != 1 {
 		t.Fatalf("result = %+v, want the finding no longer metadata-only", r)
+	}
+
+	if store.result("02") != nil {
+		t.Fatal("the metadata-only finding of the pom was left behind")
+	}
+
+	if hooks.n != 0 {
+		t.Errorf("%d webhooks raised, moving the finding is not a new detection", hooks.n)
 	}
 }
 

@@ -612,6 +612,10 @@ func (w *OSVMirrorWorker) matchBatch(ctx context.Context, run *rematchRun, pkgs 
 		if err := w.classifyProxyVersion(ctx, run.format, &pkgs[i]); err != nil {
 			return err
 		}
+
+		if err := w.adoptProxyFinding(ctx, run.format, &pkgs[i]); err != nil {
+			return err
+		}
 	}
 
 	existing, err := w.store.GetOSVScanResults(ctx, pkgs)
