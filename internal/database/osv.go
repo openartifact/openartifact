@@ -94,6 +94,11 @@ type OSVMirror interface {
 	// package versions, keyed by OSVResultKey.
 	GetOSVScanResults(ctx context.Context, pkgs []models.StoredPackage) (map[string]*models.VulnScanResult, error)
 
+	// MoveOSVScanResult retargets the osv scan of fromID to toID, keeping its
+	// findings, quarantine flag and VEX decisions. A result already stored
+	// under toID is left in place and the leftover under fromID is removed.
+	MoveOSVScanResult(ctx context.Context, repositoryID, fromID, toID string) error
+
 	// SaveOSVScanResult stores a result of the osv scanner for its artifact,
 	// matched at result.ScannedAt (now when nil): it creates the result or
 	// replaces the findings of the existing one and leaves its quarantine flag
@@ -804,6 +809,83 @@ func (p *OSVStore) GetOSVScanResults(ctx context.Context, pkgs []models.StoredPa
 	}
 
 	return out, nil
+}
+
+// MoveOSVScanResult implements OSVMirror.
+func (p *OSVStore) MoveOSVScanResult(ctx context.Context, repositoryID, fromID, toID string) error {
+	if fromID == "" || toID == "" || fromID == toID {
+		return nil
+	}
+
+	tx, err := p.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("move osv scan result: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var srcRef, srcJob string
+
+	err = tx.QueryRowContext(ctx, `
+		SELECT ref.id, sj.id
+		FROM artifact_refs ref
+		JOIN scan_jobs sj ON sj.artifact_ref_id = ref.id AND sj.scan_type = 'vuln' AND sj.scanner = 'osv'
+		WHERE ref.repository_id = $1 AND ref.artifact_path = $2
+		FOR UPDATE OF ref, sj`, repositoryID, fromID).Scan(&srcRef, &srcJob)
+	if errors.Is(err, sql.ErrNoRows) {
+		return tx.Commit()
+	}
+
+	if err != nil {
+		return fmt.Errorf("move osv scan result: %w", err)
+	}
+
+	var dstRef string
+
+	err = tx.QueryRowContext(ctx, `
+		SELECT id FROM artifact_refs WHERE repository_id = $1 AND artifact_path = $2 FOR UPDATE`,
+		repositoryID, toID).Scan(&dstRef)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("move osv scan result: %w", err)
+	}
+
+	if dstRef == "" {
+		if _, err := tx.ExecContext(ctx, `UPDATE artifact_refs SET artifact_path = $2 WHERE id = $1`, srcRef, toID); err != nil {
+			return fmt.Errorf("move osv scan result: %w", err)
+		}
+	} else {
+		var dstJob string
+
+		err = tx.QueryRowContext(ctx, `
+			SELECT id FROM scan_jobs
+			WHERE artifact_ref_id = $1 AND scan_type = 'vuln' AND scanner = 'osv'`, dstRef).Scan(&dstJob)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("move osv scan result: %w", err)
+		}
+
+		if dstJob != "" {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM scan_jobs WHERE id = $1`, srcJob); err != nil {
+				return fmt.Errorf("move osv scan result: %w", err)
+			}
+		} else if _, err := tx.ExecContext(ctx, `UPDATE scan_jobs SET artifact_ref_id = $2 WHERE id = $1`, srcJob, dstRef); err != nil {
+			return fmt.Errorf("move osv scan result: %w", err)
+		}
+	}
+
+	if _, err := tx.ExecContext(ctx, `
+		UPDATE vex_statements SET artifact_id = $3
+		WHERE repository_id = $1 AND artifact_id = $2
+		  AND NOT EXISTS (
+			SELECT 1 FROM vex_statements d
+			WHERE d.repository_id = $1 AND d.artifact_id = $3 AND d.vuln_id = vex_statements.vuln_id
+		  )`, repositoryID, fromID, toID); err != nil {
+		return fmt.Errorf("move osv scan result: %w", err)
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("move osv scan result: %w", err)
+	}
+
+	return nil
 }
 
 // SaveOSVScanResult implements OSVMirror.
