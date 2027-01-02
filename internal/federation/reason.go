@@ -143,6 +143,10 @@ func isDependency(err error) bool {
 }
 
 func isTimeout(err error) bool {
+	if errors.Is(err, netutil.ErrBodyStalled) {
+		return true
+	}
+
 	ne, ok := errors.AsType[net.Error](err)
 
 	return ok && ne.Timeout()
