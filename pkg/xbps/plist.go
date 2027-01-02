@@ -122,8 +122,13 @@ func encodeDict(b *bytes.Buffer, d Dict, depth int) {
 	b.WriteString(indent + "</dict>\n")
 }
 
+// plistEscaper escapes what proplib escapes. Its parser knows the named entities
+// only and refuses the whole document at a numeric one such as "&#39;", which is
+// how xml.EscapeText writes quotes, tabs and line breaks.
+var plistEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;") //nolint:gochecknoglobals // immutable
+
 func escapeText(b *bytes.Buffer, s string) {
-	_ = xml.EscapeText(b, []byte(s))
+	_, _ = plistEscaper.WriteString(b, s)
 }
 
 // Decode parses an XML property list whose root is a dictionary.

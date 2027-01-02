@@ -24,7 +24,7 @@ pkgver="$PKG-${VERSION}_1"
   printf '#!/bin/sh\necho %s\n' "$PKG" > "/tmp/root/usr/bin/$PKG"
   chmod 755 "/tmp/root/usr/bin/$PKG"
   cd /tmp
-  xbps-create -A "$arch" -n "$pkgver" -s "smoke test package" -l MIT /tmp/root >/dev/null
+  xbps-create -A "$arch" -n "$pkgver" -s 'smoke "test" package' -l MIT /tmp/root >/dev/null
   f="$pkgver.$arch.xbps"
   [ -f "$f" ] || { echo "xbps-create produced nothing"; ls; exit 1; }
   curl -fsS -T "$f" -H "Authorization: Bearer $OA_TOKEN" "$OA_URL/repos/xbps/$REPO/$f" >/dev/null
