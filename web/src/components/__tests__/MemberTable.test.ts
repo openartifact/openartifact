@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, it, expect, spyOn, type Mock } from 'bun:test'
+import { defineComponent, h, ref } from 'vue'
 import { mount, flushPromises, type DOMWrapper, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import MemberTable from '../MemberTable.vue'
@@ -179,6 +180,28 @@ describe('MemberTable escalation rules', () => {
     await memberRows(wrapper)[3]!.find('select').setValue('viewer')
     await flushPromises()
     expect(wrapper.emitted('changed')).toHaveLength(1)
+  })
+
+  it.each([
+    ['a refused change', 500, 'developer'],
+    ['an accepted change', 200, 'maintainer'],
+  ])('shows the role the server holds after %s', async (_name, status, want) => {
+    let role: ProjectMember['role'] = 'developer'
+    fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async () => {
+      if (status < 400) role = 'maintainer'
+      return status < 400 ? json({}) : json({ error: 'x' }, status)
+    })
+    // Like the project page: every reload hands the table fresh objects.
+    const load = (): ProjectMember[] => [{ user_id: 'u1', username: 'owner-one', role: 'owner' }, { user_id: 'u4', username: 'dev', role }]
+    const members = ref(load())
+    const project: Project = { name: 'p', my_role: 'owner', owner_id: 'u1' }
+    const host = defineComponent(() => () => h(MemberTable, { project, members: members.value, groups: [], onChanged: () => (members.value = load()) }))
+    const wrapper = mount(host, { global: { plugins: [createPinia()] }, attachTo: document.body })
+    const select = memberRows(wrapper)[1]!.find('select')
+    await select.setValue('maintainer')
+    await flushPromises()
+    expect((select.element as HTMLSelectElement).value).toBe(want)
+    wrapper.unmount()
   })
 })
 
