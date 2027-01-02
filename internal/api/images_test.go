@@ -13,6 +13,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -37,6 +38,21 @@ type imageContent struct {
 	// indexes replaces the index "d", and broken is a blob the storage fails to read.
 	indexes []string
 	broken  string
+	// bases are the stored images with the digest of the base, repos their repositories.
+	bases []models.StoredImage
+	repos map[string]*models.Repository
+}
+
+func (c imageContent) DockerImagesByDigest(_ context.Context, repoID, digest, name, tag string) ([]models.StoredImage, error) {
+	if repoID != "r" || digest != testDigest("f") || name != "reg:5000/debian" || tag != "13" {
+		return nil, fmt.Errorf("looked up %s %s:%s", digest, name, tag)
+	}
+
+	return c.bases, nil
+}
+
+func (c imageContent) GetRepositoriesByIDs(context.Context, []string) (map[string]*models.Repository, error) {
+	return c.repos, nil
 }
 
 func (c imageContent) DockerContentHeld(_ context.Context, _, digest string) (bool, error) {
@@ -199,13 +215,66 @@ func TestGetImageBase(t *testing.T) {
 	repo := &models.Repository{ID: "r", Name: "images", Format: "docker", RepoType: "hosted"}
 
 	for _, tt := range []struct{ name, digest, want string }{
-		{"from the provenance", testDigest("a"), `"base":{"name":"debian:13","digest":"sha256:dd","steps":1}`},
+		{"from the provenance", testDigest("a"), `"base":{"name":"debian:13","digest":"sha256:dd","steps":1,"stored":null}`},
 		{"in no index", testDigest("b"), `"base":null`},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			w := getImage(t, repo, imagePackages{}, false, tt.digest)
 			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tt.want) {
 				t.Errorf("status = %d, body = %s; want %s", w.Code, w.Body, tt.want)
+			}
+		})
+	}
+}
+
+// publicRepos are the grants of a server where anyone may read these repositories and nothing else.
+type publicRepos struct {
+	auth.EvaluatorStore
+
+	names []string
+}
+
+func (p publicRepos) ListPublicRepositoryNames(context.Context) ([]string, error) {
+	return p.names, nil
+}
+
+// TestStoredBase: the link goes to the first image the caller may read, and says
+// nothing of the others.
+func TestStoredBase(t *testing.T) {
+	db := imageContent{
+		bases: []models.StoredImage{
+			{RepositoryID: "gone", Package: "gone/debian", Version: "13"},
+			{RepositoryID: "s", Package: "secret/debian", Version: "13"},
+			{RepositoryID: "h", Package: "library/debian/manifests/13"},
+		},
+		repos: map[string]*models.Repository{"s": {ID: "s", Name: "secret"}, "h": {ID: "h", Name: "hub"}},
+	}
+	log := newServerTestLogger(t)
+
+	for _, tt := range []struct {
+		name      string
+		principal *auth.Principal
+		public    []string
+		digest    string
+		want      *storedImage
+	}{
+		{"a caller who may read all", &auth.Principal{IsLegacy: true}, nil, testDigest("f"), &storedImage{"secret", "secret/debian", "13"}},
+		{"only the readable one", &auth.Principal{IsAnonymous: true}, []string{"hub"}, testDigest("f"), &storedImage{"hub", "library/debian/manifests/13", ""}},
+		{"none that is readable", &auth.Principal{IsAnonymous: true}, nil, testDigest("f"), nil},
+		{"a base without a digest", &auth.Principal{IsLegacy: true}, nil, "", nil},
+		{"no principal", nil, nil, testDigest("f"), nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			h := NewImagesHandler(db, log, auth.NewEvaluator(publicRepos{names: tt.public}, log, false), db, imagePackages{})
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
+
+			if tt.principal != nil {
+				r = r.WithContext(middleware.WithPrincipal(r.Context(), tt.principal))
+			}
+
+			got, err := h.storedBase(r, "r", &imageinfo.Base{Name: "reg:5000/debian:13", Digest: tt.digest})
+			if err != nil || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("stored = %+v, %v; want %+v", got, err, tt.want)
 			}
 		})
 	}

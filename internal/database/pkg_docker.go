@@ -791,6 +791,26 @@ func (p *DockerStore) DockerIndexesOfManifest(ctx context.Context, repoID, diges
 	return out, nil
 }
 
+// DockerImagesByDigest returns the images with the manifest digest in any
+// repository, the best match for the reference name:tag first, then those of
+// the repository repoID. The caller filters them by who may read them.
+func (p *DockerStore) DockerImagesByDigest(ctx context.Context, repoID, digest, name, tag string) ([]models.StoredImage, error) {
+	rows, err := p.q.DockerImagesByDigest(
+		ctx,
+		dbsqlc.DockerImagesByDigestParams{RepositoryID: repoID, Digest: digest, Name: name, Tag: tag},
+	)
+	if err != nil {
+		return nil, fmt.Errorf("failed to look up docker images by digest: %w", err)
+	}
+
+	out := make([]models.StoredImage, len(rows))
+	for i, row := range rows {
+		out[i] = models.StoredImage{RepositoryID: row.RepositoryID, Package: row.Package, Version: row.Version}
+	}
+
+	return out, nil
+}
+
 // DockerContentHeld reports whether the repository, hosted or proxy, holds the
 // manifest or blob with this digest ("sha256:<hex>").
 func (p *DockerStore) DockerContentHeld(ctx context.Context, repoID, digest string) (bool, error) {

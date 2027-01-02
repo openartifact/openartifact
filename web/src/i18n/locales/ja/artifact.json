@@ -169,6 +169,7 @@
   "artifact.layers.title": "レイヤー ({count})",
   "artifact.layers.layer": "レイヤー {number}",
   "artifact.layers.base": "ベースイメージ: {name}",
+  "artifact.layers.openBase": "ベースイメージを開く",
   "artifact.layers.own": "このイメージ",
   "artifact.layers.contents": "イメージの内容",
   "artifact.layers.vulnerabilities": "脆弱性",

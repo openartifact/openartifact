@@ -171,6 +171,7 @@
   "artifact.layers.title": "Couches ({count})",
   "artifact.layers.layer": "Couche {number}",
   "artifact.layers.base": "Image de base : {name}",
+  "artifact.layers.openBase": "Ouvrir l'image de base",
   "artifact.layers.own": "Cette image",
   "artifact.layers.contents": "Contenu de l'image",
   "artifact.layers.vulnerabilities": "Vulnérabilités",

@@ -175,6 +175,7 @@
   "artifact.layers.title": "Warstwy ({count})",
   "artifact.layers.layer": "Warstwa {number}",
   "artifact.layers.base": "Obraz bazowy: {name}",
+  "artifact.layers.openBase": "Otwórz obraz bazowy",
   "artifact.layers.own": "Ten obraz",
   "artifact.layers.contents": "Zawartość obrazu",
   "artifact.layers.vulnerabilities": "Podatności",

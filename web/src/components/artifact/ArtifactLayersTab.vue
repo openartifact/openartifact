@@ -65,6 +65,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import AppButton from '../AppButton.vue'
 import CopyButton from '../ui/CopyButton.vue'
 import RelativeTime from '../ui/RelativeTime.vue'
@@ -76,6 +77,7 @@ import { useImageLayers } from '../../composables/useImageLayers'
 import { formatBytes } from '../../lib/quota'
 import { t } from '../../i18n'
 
+const route = useRoute()
 const ctx = useArtifactContext()
 const admin = computed(() => ctx.caps.value.admin)
 
@@ -83,6 +85,7 @@ const { image, platforms, loading, error, packages, scans, findings, counts, num
   repo: () => ctx.repoName.value,
   digest: () => ctx.imageDigests.value[0] ?? null,
   contents: () => admin.value,
+  platform: () => route.query.platform,
 })
 
 const layer = ref('')

@@ -4,6 +4,7 @@
 
 import type { ImageDetail, ImagePackage, ImageStep } from '../api/images'
 import { vulnFindings, type VulnFinding, type VulnScan, type VulnSeverity } from '../api/security'
+import { artifactPath } from './artifactPath'
 import { compareVulns } from './exploitPriority'
 
 /** One vulnerability of one package of an image. */
@@ -24,6 +25,42 @@ export function stepCommand(createdBy: string): string {
   if (nop.test(text)) return text.replace(nop, '')
   const shell = /^(?:RUN )?(?:\|\d+ .*?)?\/bin\/sh -c /
   return shell.test(text) ? text.replace(shell, 'RUN ') : text
+}
+
+/**
+ * A build command as the lines to show it on. A builder joins the lines of a Dockerfile's RUN into one: it is broken
+ * again before each `&&` and `||` and after each `;`, not inside quotes. Line breaks a command still has (a heredoc) are
+ * kept, and so is the text of any other instruction.
+ */
+export function commandLines(command: string): string[] {
+  if (!command.startsWith('RUN ') || command.includes('\n')) return command.split('\n')
+  const lines: string[] = []
+  let line = ''
+  const flush = (): void => {
+    if (line.trim()) lines.push(line.trim())
+    line = ''
+  }
+  // Quoted text and escaped characters whole, then the operators, then runs of blanks, then anything else. `;;` ends a case.
+  for (const [token] of command.matchAll(/"(?:\\[^]|[^"\\])*"|'[^']*'|\\[^]|&&|\|\||;+(?=\s)|\s+|[^]/g)) {
+    if (token === '&&' || token === '||') flush()
+    line += /^\s+$/.test(token) ? ' ' : token
+    if (/^;+$/.test(token) && token.length <= 2) flush()
+  }
+  flush()
+  return lines
+}
+
+/** The page of an image this server has, opened on a platform. A cached image of a proxy has no version. */
+export function storedImagePath(image: NonNullable<NonNullable<ImageDetail['base']>['stored']>, platform: string): string {
+  const path = artifactPath(image.repository, image.package, image.version || undefined)
+  return platform ? `${path}?platform=${encodeURIComponent(platform)}` : path
+}
+
+/** The platform to show first: the wanted one, else one of the same system and architecture ("linux/arm64" is "linux/arm64/v8"), else the first. */
+export function pickPlatform(platforms: ImageDetail['platforms'], wanted: unknown): ImageDetail['platforms'][number] | undefined {
+  const arch = (platform: string): string => platform.split('/', 2).join('/')
+  const same = typeof wanted === 'string' ? (platforms.find((p) => p.platform === wanted) ?? platforms.find((p) => arch(p.platform) === arch(wanted))) : undefined
+  return same ?? platforms[0]
 }
 
 /** The findings of the image's scans, most urgent first, each tied to the layer of its package. */

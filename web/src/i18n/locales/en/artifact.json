@@ -171,6 +171,7 @@
   "artifact.layers.title": "Layers ({count})",
   "artifact.layers.layer": "Layer {number}",
   "artifact.layers.base": "Base image: {name}",
+  "artifact.layers.openBase": "Open base image",
   "artifact.layers.own": "This image",
   "artifact.layers.contents": "Image contents",
   "artifact.layers.vulnerabilities": "Vulnerabilities",

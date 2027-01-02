@@ -171,6 +171,7 @@
   "artifact.layers.title": "Livelli ({count})",
   "artifact.layers.layer": "Livello {number}",
   "artifact.layers.base": "Immagine di base: {name}",
+  "artifact.layers.openBase": "Apri l'immagine di base",
   "artifact.layers.own": "Questa immagine",
   "artifact.layers.contents": "Contenuto dell'immagine",
   "artifact.layers.vulnerabilities": "Vulnerabilità",

@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/openartifact/openartifact/internal/database/models"
 )
 
 // TestDockerContentHeld: a repository holds its live manifests, its blobs and
@@ -78,5 +80,65 @@ func TestDockerIndexesOfManifest(t *testing.T) {
 
 	if got, err := pg.DockerIndexesOfManifest(t.Context(), s.repo, digest("e")); err != nil || len(got) != 0 {
 		t.Errorf("indexes of an unlisted manifest = %v, %v", got, err)
+	}
+}
+
+// TestDockerImagesByDigest: one row per image, hosted by its tag and cached by
+// its key, the image the reference names first.
+func TestDockerImagesByDigest(t *testing.T) {
+	pg := newQuotaTestDB(t, 8)
+	own := newQuotaSeeder(t, pg, "own", "docker")
+	other := newQuotaSeeder(t, pg, "other", "docker")
+	hub := newQuotaSeeder(t, pg, "hub", "docker")
+	gone := newQuotaSeeder(t, pg, "gone", "docker")
+	hex := strings.Repeat("a", 64)
+	digest := "sha256:" + hex
+
+	push := func(s *quotaSeeder, image, digest string, tags ...string) {
+		seedManifest(s, image, digest, false)
+
+		for _, tag := range tags {
+			s.exec(
+				`INSERT INTO docker_tags (repository_id, image, name, manifest_digest) VALUES ($1, $2, $3, $4)`,
+				s.repo,
+				image,
+				tag,
+				digest,
+			)
+		}
+	}
+
+	push(own, "", digest, "latest", "13")
+	push(own, "untagged", digest)
+	push(own, "moved", "sha256:"+strings.Repeat("b", 64), "13")
+	push(other, "team/debian", digest, "13", "trixie")
+	push(gone, "debian", digest, "13")
+	gone.exec(`UPDATE repositories SET deleted_at = now() WHERE id = $1`, gone.repo)
+
+	for key, status := range map[string]int{
+		"library/debian/manifests/" + digest: 200, "library/debian/manifests/trixie": 200, "library/debian/manifests/13": 200,
+		"mirror/debian/manifests/" + digest: 200, "library/debian/blobs/" + digest: 200, "stale/debian/manifests/13": 500,
+	} {
+		hub.exec(`INSERT INTO proxy_cache_entries (repository_id, cache_key, blob_key, status_code, expires_at)
+			VALUES ($1, $2, $3, $4, now() + interval '1 day')`, hub.repo, key, hex, status)
+	}
+
+	var (
+		ownImage   = models.StoredImage{RepositoryID: own.repo, Package: "own", Version: "13"}
+		otherImage = models.StoredImage{RepositoryID: other.repo, Package: "other/team/debian", Version: "13"}
+		tagged     = models.StoredImage{RepositoryID: hub.repo, Package: "library/debian/manifests/13"}
+		untagged   = models.StoredImage{RepositoryID: hub.repo, Package: "mirror/debian/manifests/" + digest}
+	)
+
+	for name, want := range map[string][]models.StoredImage{
+		"docker.io/library/debian":     {ownImage, tagged, untagged, otherImage},
+		"reg:5000/other/team/debian":   {otherImage, ownImage, tagged, untagged},
+		"reg:5000/hub/mirror/debian":   {untagged, ownImage, tagged, otherImage},
+		"reg:5000/another/team/debian": {ownImage, tagged, untagged, otherImage},
+	} {
+		got, err := pg.DockerImagesByDigest(t.Context(), own.repo, digest, name, "13")
+		if err != nil || !slices.Equal(got, want) {
+			t.Errorf("images for %s = %v, %v; want %v", name, got, err, want)
+		}
 	}
 }

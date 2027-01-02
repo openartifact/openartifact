@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'bun:test'
 import type { ImagePackage, ImageStep } from '../../api/images'
 import type { VulnScan } from '../../api/security'
-import { countByLayer, imageFindings, layerNumbers, stepCommand, stepGroups } from '../imageLayers'
+import { commandLines, countByLayer, imageFindings, layerNumbers, pickPlatform, stepCommand, stepGroups, storedImagePath } from '../imageLayers'
 
 const pkg = (name: string, layer: string): ImagePackage => ({ name, version: '1', purl: '', licenses: [], scan_package: '', layer })
 const scan = (...vulnerabilities: object[]): VulnScan => ({ vulnerabilities }) as unknown as VulnScan
@@ -21,6 +21,34 @@ describe('image layers', () => {
     ['', ''],
   ])('shows %p as %p', (raw, shown) => {
     expect(stepCommand(raw)).toBe(shown)
+  })
+
+  it.each([
+    ['RUN apt-get update     && apt-get install -y curl || true', ['RUN apt-get update', '&& apt-get install -y curl', '|| true']],
+    ['RUN set -eux; \tcd /src;  make', ['RUN set -eux;', 'cd /src;', 'make']],
+    [`RUN echo "a && b;  c" 'd || e; f' \\; && x`, [`RUN echo "a && b;  c" 'd || e; f' \\;`, '&& x']],
+    ["RUN echo it's && x", ["RUN echo it's", '&& x']],
+    ['RUN a\n  && b', ['RUN a', '  && b']],
+    ['COPY a && b', ['COPY a && b']],
+    ['', ['']],
+  ])('breaks %p into lines', (command, lines) => {
+    expect(commandLines(command)).toEqual(lines)
+  })
+
+  it('links a tag, and the manifest a proxy cached', () => {
+    expect(storedImagePath({ repository: 'oci', package: 'oci/team/base', version: '1.0' }, 'linux/arm64')).toBe('/repos/oci/packages/oci/team/base/versions/1.0?platform=linux%2Farm64')
+    expect(storedImagePath({ repository: 'hub', package: 'library/debian/manifests/13', version: '' }, '')).toBe('/repos/hub/packages/library/debian/manifests/13')
+  })
+
+  it.each([
+    ['linux/arm64/v8', 'linux/arm64/v8'],
+    ['linux/arm64', 'linux/arm64/v8'],
+    ['linux/arm/v7', 'linux/arm/v7'],
+    ['windows/amd64', 'linux/amd64'],
+    [undefined, 'linux/amd64'],
+  ])('opens %p on %p', (wanted, shown) => {
+    const platforms = ['linux/amd64', 'linux/arm/v6', 'linux/arm/v7', 'linux/arm64/v8'].map((platform) => ({ digest: platform, platform }))
+    expect(pickPlatform(platforms, wanted)?.platform).toBe(shown)
   })
 
   it('ties a finding to the layer of its package, once for several scans', () => {
@@ -56,7 +84,7 @@ describe('image layers', () => {
 
   it('counts a layer that occurs more than once only in the first group that has it', () => {
     const count = (critical: number) => ({ critical, high: 0, medium: 0, low: 0 })
-    const base = { name: 'alpine', digest: '', steps: 3 }
+    const base = { name: 'alpine', digest: '', steps: 3, stored: null }
     const steps = ['A', 'B', 'A', 'B', 'C', 'C'].map(step)
     const groups = stepGroups({ steps, base }, new Map([['A', count(1)], ['B', count(2)], ['C', count(4)]]))
 

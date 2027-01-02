@@ -46,7 +46,7 @@ function getImage(req: DemoRequest, repo: DemoRepository): Ok<GetApiV1Repositori
       created_at: file.created_at,
     }),
   )
-  return { digest: `sha256:${file.sha256}`, platforms: [], platform: 'linux/amd64', created_at: file.created_at, size: file.size, steps, history: true, base: { name: 'docker.io/library/debian:12-slim', digest: `sha256:${'d'.repeat(64)}`, steps: 1 } }
+  return { digest: `sha256:${file.sha256}`, platforms: [], platform: 'linux/amd64', created_at: file.created_at, size: file.size, steps, history: true, base: { name: 'docker.io/library/debian:12-slim', digest: `sha256:${'d'.repeat(64)}`, steps: 1, stored: null } }
 }
 
 function imagePackages(req: DemoRequest, repo: DemoRepository): Ok<GetApiV1RepositoriesByNameImagesByDigestPackagesResponses> | Response {

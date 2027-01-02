@@ -52,6 +52,8 @@ type imageStore interface {
 	repoAccessStore
 	DockerContentHeld(ctx context.Context, repoID, digest string) (bool, error)
 	DockerIndexesOfManifest(ctx context.Context, repoID, digest string) ([]string, error)
+	DockerImagesByDigest(ctx context.Context, repoID, digest, name, tag string) ([]models.StoredImage, error)
+	GetRepositoriesByIDs(ctx context.Context, ids []string) (map[string]*models.Repository, error)
 }
 
 type imagePackageReader interface {
@@ -85,7 +87,23 @@ func (h *ImagesHandler) RegisterAuthed(r chi.Router) {
 type imageResponse struct {
 	*imageinfo.Image
 
-	Digest string `json:"digest"`
+	Digest string     `json:"digest"`
+	Base   *imageBase `json:"base"`
+}
+
+type imageBase struct {
+	*imageinfo.Base
+
+	// Stored is where the base image is in this server, nil when it is in no
+	// repository the caller may read.
+	Stored *storedImage `json:"stored"`
+}
+
+// storedImage names the page of an image; Version is empty for one a proxy cached.
+type storedImage struct {
+	Repository string `json:"repository"`
+	Package    string `json:"package"`
+	Version    string `json:"version"`
 }
 
 // handleGet serves the layers and build steps of an image, or the platforms of
@@ -106,7 +124,65 @@ func (h *ImagesHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 		h.log.Warnw("get image: reading the provenance", "repository", repo.Name, "digest", digest, "error", err)
 	}
 
-	writeJSON(w, http.StatusOK, imageResponse{Digest: digest, Image: img})
+	resp := imageResponse{Digest: digest, Image: img}
+
+	if img.Base != nil {
+		stored, err := h.storedBase(r, repo.ID, img.Base)
+		if err != nil {
+			h.log.Warnw("get image: looking up the base image", "repository", repo.Name, "digest", digest, "error", err)
+		}
+
+		resp.Base = &imageBase{Base: img.Base, Stored: stored}
+	}
+
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// storedBase finds the base image in the repositories the caller may read: the
+// image with its digest, as a tag can have moved since the build.
+func (h *ImagesHandler) storedBase(r *http.Request, repoID string, base *imageinfo.Base) (*storedImage, error) {
+	principal := currentPrincipal(r)
+	if principal == nil || !imageDigestRe.MatchString(base.Digest) {
+		return nil, nil //nolint:nilnil // nothing to look up
+	}
+
+	name, tag := base.Name, ""
+	if i := strings.LastIndexByte(name, ':'); i > strings.LastIndexByte(name, '/') {
+		name, tag = name[:i], name[i+1:]
+	}
+
+	found, err := h.images.DockerImagesByDigest(r.Context(), repoID, base.Digest, name, tag)
+	if err != nil || len(found) == 0 {
+		return nil, err //nolint:wrapcheck // the store says what it looked up
+	}
+
+	ids := make([]string, len(found))
+	for i, img := range found {
+		ids[i] = img.RepositoryID
+	}
+
+	repos, err := h.images.GetRepositoriesByIDs(r.Context(), ids)
+	if err != nil {
+		return nil, fmt.Errorf("load the repositories of the base image: %w", err)
+	}
+
+	canRead, err := h.evaluator.RepoReadFilter(r.Context(), *principal)
+	if err != nil {
+		return nil, fmt.Errorf("load read grants: %w", err)
+	}
+
+	for _, img := range found {
+		repo := repos[img.RepositoryID]
+		if repo == nil {
+			continue
+		}
+
+		if ok, err := canRead(repo); err == nil && ok {
+			return &storedImage{Repository: repo.Name, Package: img.Package, Version: img.Version}, nil
+		}
+	}
+
+	return nil, nil //nolint:nilnil // stored nowhere the caller may see
 }
 
 type imagePackage struct {

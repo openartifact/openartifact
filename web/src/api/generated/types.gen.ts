@@ -17,6 +17,20 @@ export type ImageBase = {
      * How many of the first `steps` come from the base image
      */
     steps: number;
+    /**
+     * Where this server has the base image, found by its digest; null when it is in no repository the caller may read
+     */
+    stored: {
+        repository: string;
+        /**
+         * Package name of the image in the repository
+         */
+        package: string;
+        /**
+         * Tag of the image; empty for one a proxy repository cached
+         */
+        version: string;
+    } | null;
 };
 
 export type ImageDetail = {

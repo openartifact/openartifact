@@ -85,7 +85,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             :quarantined="currentSummary?.quarantined === true"
             :critical="currentSummary?.vuln.critical ?? 0"
           />
-          <AppTabs :key="entry.version" :tabs="tabs" :keep="['digest']" :label="t('artifact.tabs')">
+          <AppTabs :key="entry.version" :tabs="tabs" :keep="['digest', 'platform']" :label="t('artifact.tabs')">
             <template #panel-layers><ArtifactLayersTab /></template>
             <template #panel-overview><ArtifactOverviewTab /></template>
             <template #panel-versions><ArtifactVersionsTab /></template>

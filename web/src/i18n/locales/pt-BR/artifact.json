@@ -171,6 +171,7 @@
   "artifact.layers.title": "Camadas ({count})",
   "artifact.layers.layer": "Camada {number}",
   "artifact.layers.base": "Imagem base: {name}",
+  "artifact.layers.openBase": "Abrir a imagem base",
   "artifact.layers.own": "Esta imagem",
   "artifact.layers.contents": "Conteúdo da imagem",
   "artifact.layers.vulnerabilities": "Vulnerabilidades",

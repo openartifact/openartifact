@@ -169,6 +169,7 @@
   "artifact.layers.title": "레이어 ({count})",
   "artifact.layers.layer": "레이어 {number}",
   "artifact.layers.base": "기본 이미지: {name}",
+  "artifact.layers.openBase": "기본 이미지 열기",
   "artifact.layers.own": "이 이미지",
   "artifact.layers.contents": "이미지 내용",
   "artifact.layers.vulnerabilities": "취약점",

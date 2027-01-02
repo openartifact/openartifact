@@ -171,6 +171,7 @@
   "artifact.layers.title": "Capas ({count})",
   "artifact.layers.layer": "Capa {number}",
   "artifact.layers.base": "Imagen base: {name}",
+  "artifact.layers.openBase": "Abrir la imagen base",
   "artifact.layers.own": "Esta imagen",
   "artifact.layers.contents": "Contenido de la imagen",
   "artifact.layers.vulnerabilities": "Vulnerabilidades",

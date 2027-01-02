@@ -15,10 +15,11 @@ const digest = (c: string): string => `sha256:${c.repeat(64)}`
 const INDEX = digest('a')
 const AMD = digest('b')
 const ARM = digest('c')
+const BASE = { repository: 'hub', package: 'library/debian/manifests/13-slim', version: '' }
 const LAYERS = [digest('1'), digest('2')]
 const step = (d: string, created_by: string) => ({ digest: d, media_type: '', size: d ? 2048 : 0, created_by, created_at: null })
 const image = (d: string, platform: string) => ({
-  digest: d, platforms: [], platform, created_at: null, size: 4096, history: true, base: d === AMD ? { name: 'docker.io/library/debian:13-slim', digest: '', steps: 1 } : null,
+  digest: d, platforms: [], platform, created_at: null, size: 4096, history: true, base: d === AMD ? { name: 'docker.io/library/debian:13-slim', digest: '', steps: 1, stored: BASE } : null,
   steps: [step(LAYERS[0]!, 'base'), step('', 'USER nobody'), step(LAYERS[1]!, 'RUN /bin/sh -c apt-get install curl # buildkit')],
 })
 const PACKAGES = [
@@ -35,8 +36,8 @@ describe('ArtifactLayersTab', () => {
   let wrapper: VueWrapper
   const asked = (part: string): boolean => fetchSpy.mock.calls.some((c) => decodeURIComponent(String(c[0])).includes(part))
 
-  async function open(options: { admin?: boolean; sbom?: boolean; repoType?: string } = {}): Promise<void> {
-    const { admin = true, sbom = true, repoType = 'hosted' } = options
+  async function open(options: { admin?: boolean; sbom?: boolean; repoType?: string; query?: string } = {}): Promise<void> {
+    const { admin = true, sbom = true, repoType = 'hosted', query = '' } = options
     fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = decodeURIComponent(String(input))
       if (url === '/api/v1/repository/oci') return json({ name: 'oci', format: 'docker', repo_type: repoType, permissions: {} })
@@ -62,7 +63,7 @@ describe('ArtifactLayersTab', () => {
         { path: '/:rest(.*)', component: stub },
       ],
     })
-    await router.push('/repos/oci/packages/oci/api/versions/1')
+    await router.push('/repos/oci/packages/oci/api/versions/1' + query)
     wrapper = mount(ArtifactPage, { global: { plugins: [router] }, attachTo: document.body })
     for (let i = 0; i < 50 && !wrapper.find('[data-testid=layer-step]').exists() && repoType !== 'group'; i++) {
       await flushPromises()
@@ -98,6 +99,8 @@ describe('ArtifactLayersTab', () => {
     expect(groups).toHaveLength(2)
     expect(groups[0]!.get('h3').text()).toBe('Base image: debian:13-slim')
     expect(groups[0]!.text()).toContain('1 high')
+    expect(groups[0]!.get('[data-testid=layers-base-link]').attributes('href')).toBe('/repos/hub/packages/library/debian/manifests/13-slim?platform=linux%2Famd64')
+    expect(groups[1]!.find('[data-testid=layers-base-link]').exists()).toBe(false)
     expect(groups[1]!.get('h3').text()).toBe('This image')
     expect(groups[1]!.get('[data-testid=layer-step]').text()).toStartWith('1')
 
@@ -118,6 +121,13 @@ describe('ArtifactLayersTab', () => {
     await wrapper.get('[data-testid=layers-fixable]').setValue(true)
     expect(rows()).toHaveLength(1)
     expect(rows()[0]).toContain('CVE-2')
+  })
+
+  it('opens on the platform the link asks for', async () => {
+    await open({ query: '?platform=linux/arm64' })
+
+    expect(wrapper.get<HTMLSelectElement>('#image-platform').element.value).toBe(ARM)
+    expect(asked(AMD)).toBe(false)
   })
 
   it('switches to another platform', async () => {

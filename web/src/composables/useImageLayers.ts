@@ -5,7 +5,7 @@
 import { computed, ref, shallowRef, watch } from 'vue'
 import { getImage, listImagePackages, type ImageDetail, type ImagePackageList } from '../api/images'
 import { getVulnScan, listVulnScans, type VulnScan } from '../api/security'
-import { countByLayer, imageFindings, layerNumbers } from '../lib/imageLayers'
+import { countByLayer, imageFindings, layerNumbers, pickPlatform } from '../lib/imageLayers'
 
 interface Source {
   repo: () => string
@@ -13,6 +13,8 @@ interface Source {
   digest: () => string | null
   /** Packages and scan results are served to admins only. */
   contents: () => boolean
+  /** Platform to show first (`os/arch`), if the image has it. */
+  platform?: () => unknown
 }
 
 const message = (err: unknown): string => (err instanceof Error ? err.message : String(err))
@@ -65,7 +67,7 @@ export function useImageLayers(source: Source) {
       let shown = await getImage(source.repo(), digest)
       if (mine !== generation) return
       if (asIndex) index.value = shown
-      const first = shown.platforms[0]
+      const first = pickPlatform(shown.platforms, source.platform?.())
       if (asIndex && first) shown = await getImage(source.repo(), first.digest)
       if (mine !== generation) return
       image.value = shown

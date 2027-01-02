@@ -47,7 +47,8 @@
         "required": [
           "name",
           "digest",
-          "steps"
+          "steps",
+          "stored"
         ],
         "properties": {
           "name": {
@@ -61,6 +62,31 @@
           "steps": {
             "type": "integer",
             "description": "How many of the first `steps` come from the base image"
+          },
+          "stored": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Where this server has the base image, found by its digest; null when it is in no repository the caller may read",
+            "required": [
+              "repository",
+              "package",
+              "version"
+            ],
+            "properties": {
+              "repository": {
+                "type": "string"
+              },
+              "package": {
+                "type": "string",
+                "description": "Package name of the image in the repository"
+              },
+              "version": {
+                "type": "string",
+                "description": "Tag of the image; empty for one a proxy repository cached"
+              }
+            }
           }
         }
       },

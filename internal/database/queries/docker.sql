@@ -740,6 +740,36 @@ GROUP BY dm.digest
 ORDER BY max(dm.created_at) DESC, dm.digest
 LIMIT 5;
 
+-- name: DockerImagesByDigest :many
+-- The images of hosted and proxy repositories whose manifest has this digest: one
+-- row per image, under the name and version its page has. Of its tags, the wanted
+-- one wins, then the newest. A hosted image no tag points to has no page; a cached
+-- one is listed under its digest. First the image the reference names
+-- ("host/repo/image"), then those of the given repository.
+SELECT i.repository_id::uuid AS repository_id, i.package::text AS package, i.version::text AS version
+FROM (
+    (SELECT DISTINCT ON (t.repository_id, t.image) t.repository_id, r.name AS repository, t.image,
+            CASE WHEN t.image = '' THEN r.name ELSE r.name || '/' || t.image END AS package, t.name AS version
+     FROM docker_manifests m
+     JOIN docker_tags t ON t.repository_id = m.repository_id AND t.manifest_digest = m.digest AND t.image = m.image AND t.deleted_at IS NULL
+     JOIN repositories r ON r.id = m.repository_id AND r.deleted_at IS NULL
+     WHERE m.digest = sqlc.arg(digest)::text AND m.deleted_at IS NULL
+     ORDER BY t.repository_id, t.image, t.name = sqlc.arg(tag)::text DESC, t.updated_at DESC, t.name)
+    UNION ALL
+    (SELECT DISTINCT ON (e.repository_id, e.image) e.repository_id, r.name AS repository, e.image, e.cache_key AS package, '' AS version
+     FROM (SELECT c.repository_id, c.cache_key, c.updated_at, substring(c.cache_key FROM '^(.+)/manifests/[^/]+$') AS image,
+                  substring(c.cache_key FROM '[^/]+$') AS ref
+           FROM proxy_cache_entries c
+           WHERE c.blob_key = substr(sqlc.arg(digest)::text, 8) AND c.status_code = 200) e
+     JOIN repositories r ON r.id = e.repository_id AND r.deleted_at IS NULL AND r.format = 'docker'
+     WHERE e.image IS NOT NULL
+     ORDER BY e.repository_id, e.image, e.ref = sqlc.arg(tag)::text DESC, e.ref LIKE 'sha256:%', e.updated_at DESC, e.ref)
+) i
+ORDER BY right('/' || sqlc.arg(name)::text, length(i.repository || i.image) + CASE WHEN i.image = '' THEN 1 ELSE 2 END)
+             = '/' || i.repository || CASE WHEN i.image = '' THEN '' ELSE '/' || i.image END DESC,
+         i.repository_id = sqlc.arg(repository_id)::uuid DESC, i.repository, i.image
+LIMIT 100;
+
 -- name: DockerContentHeld :one
 -- Whether the repository holds the content with this digest ("sha256:<hex>"): a
 -- live manifest or a blob pushed to it, or a file cached from its upstream.

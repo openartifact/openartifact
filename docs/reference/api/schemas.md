@@ -1087,6 +1087,10 @@ A signing key. Private key material is never part of the API.
 | `digest` | string | yes | Manifest or index digest the name stood for; empty when not recorded |
 | `name` | string | yes | The reference the build used |
 | `steps` | integer | yes | How many of the first `steps` come from the base image |
+| `stored` | object | yes | Where this server has the base image, found by its digest; null when it is in no repository the caller may read. Nullable. |
+| `stored.package` | string | yes | Package name of the image in the repository |
+| `stored.repository` | string | yes | - |
+| `stored.version` | string | yes | Tag of the image; empty for one a proxy repository cached |
 
 ### ImageDetail
 

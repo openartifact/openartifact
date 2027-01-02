@@ -175,6 +175,7 @@
   "artifact.layers.title": "Шари ({count})",
   "artifact.layers.layer": "Шар {number}",
   "artifact.layers.base": "Базовий образ: {name}",
+  "artifact.layers.openBase": "Відкрити базовий образ",
   "artifact.layers.own": "Цей образ",
   "artifact.layers.contents": "Вміст образу",
   "artifact.layers.vulnerabilities": "Вразливості",
