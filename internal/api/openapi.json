@@ -2493,7 +2493,7 @@
         "properties": {
           "supported": {
             "type": "boolean",
-            "description": "False when the repository's format cannot list the versions of a package or the metadata is not cached yet; versions is then empty."
+            "description": "False when the repository's format cannot list the versions of a package, the metadata is not cached yet, or the name is the path of a cached file; versions is then empty."
           },
           "cache_known": {
             "type": "boolean",
@@ -5878,6 +5878,10 @@
           "artifact_id": {
             "type": "string",
             "description": "The artifact the result belongs to, `name@version`."
+          },
+          "path": {
+            "type": "string",
+            "description": "For a finding of a cached file of a proxy repository: the path the file is listed under, which is its package name in the package listing (the listing has no version for it). Absent otherwise."
           },
           "severity": {
             "type": "string",
@@ -15120,7 +15124,7 @@
           {
             "name": "package_name",
             "in": "query",
-            "description": "Only this package.",
+            "description": "Only this package, at most 1024 bytes. A cached file of a proxy repository is selected by its path, without `version`.",
             "schema": {
               "type": "string"
             }
@@ -15128,7 +15132,7 @@
           {
             "name": "version",
             "in": "query",
-            "description": "Only this version of the package; needs `package_name`.",
+            "description": "Only this version of the package, at most 255 bytes; needs `package_name`.",
             "schema": {
               "type": "string"
             }

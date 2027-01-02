@@ -1883,7 +1883,7 @@ Who caused a proxy repository to fetch a file from its upstream (the first fill 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `cache_known` | boolean | yes | True when the format's cache keys name the version of a file, so cached of each version is real; false when the cache cannot be told apart per version (cached is then false everywhere). |
-| `supported` | boolean | yes | False when the repository's format cannot list the versions of a package or the metadata is not cached yet; versions is then empty. |
+| `supported` | boolean | yes | False when the repository's format cannot list the versions of a package, the metadata is not cached yet, or the name is the path of a cached file; versions is then empty. |
 | `versions` | array of [ProxyVersion](#proxyversion) | yes | Newest first. |
 
 ### PublicSystemInfo
@@ -2297,6 +2297,7 @@ One stored scan result (a package version of one type) that reports something.
 | `metadata_only` | boolean | yes | True when the package version is cached by a proxy repository as metadata files only (a Maven version with a .pom and no jar or other file): the finding was matched against a descriptor, and the vulnerable code may never have been downloaded. Always false for the other finding types. |
 | `package_name` | string | yes | Name of the scanned package. For a docker image: repository/image (the repository alone for the default image). |
 | `package_version` | string | yes | Version of the scanned package. For a docker image: a tag that points to the scanned digest, or the digest itself when no tag does. |
+| `path` | string | no | For a finding of a cached file of a proxy repository: the path the file is listed under, which is its package name in the package listing (the listing has no version for it). Absent otherwise. |
 | `priority` | [ExploitPriority](#exploitpriority) | yes | - |
 | `pulled_in_by` | object | no | One hosted Maven package that declares a chain of dependencies down to the finding's package version, through repositories the caller may read; absent when there is none. |
 | `pulled_in_by.name` | string | yes | group:artifact of the hosted package. |

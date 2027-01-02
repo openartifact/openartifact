@@ -132,14 +132,17 @@ type Finding struct {
 	ArtifactID     string
 	PackageName    string
 	PackageVersion string
-	Scanner        string
-	ScanStatus     string
-	Critical       int
-	High           int
-	Medium         int
-	Low            int
-	Quarantined    bool
-	Status         string
+	// Path is the path a proxy repository lists the cached file under (its name
+	// in the package listing, which has no version); empty for anything else.
+	Path        string
+	Scanner     string
+	ScanStatus  string
+	Critical    int
+	High        int
+	Medium      int
+	Low         int
+	Quarantined bool
+	Status      string
 	// VEXStatus is the least resolved VEX decision on the vulnerabilities of a
 	// vuln finding (affected, under_investigation, fixed, not_affected); empty
 	// when none applies.

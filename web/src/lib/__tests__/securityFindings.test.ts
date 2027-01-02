@@ -135,6 +135,15 @@ describe('securityFindings', () => {
     expect(findingLink(f)).toBe('/repos/raw-assets?tab=security')
   })
 
+  it('links a cached file of a proxy by its path, not by the name and version its scan recorded', () => {
+    const path = 'pool/main/c/curl/curl_7.88.1-10+deb12u5_amd64.deb'
+    const f = { repository: 'debian', package_name: 'curl', package_version: '7.88.1-10+deb12u5', artifact_id: 'f3b1', path }
+    expect(findingArtifact(f)).toBe('curl@7.88.1-10+deb12u5')
+    const url = new URL(findingLink(f), 'http://localhost')
+    expect(decodeURIComponent(url.pathname)).toBe(`/repos/debian/packages/${path}`)
+    expect(url.search).toBe('?tab=security')
+  })
+
   it('carries the digest of an image finding, as its tag can move', () => {
     const digest = `sha256:${'a'.repeat(64)}`
     const f = { repository: 'oci', package_name: 'oci/team/api', package_version: 'stable', artifact_id: digest }

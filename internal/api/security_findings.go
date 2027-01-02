@@ -554,6 +554,7 @@ func (h *SecurityHandler) findingToResponse(f *models.Finding) responses.Securit
 		PackageName:    f.PackageName,
 		PackageVersion: f.PackageVersion,
 		ArtifactID:     f.ArtifactID,
+		Path:           f.Path,
 		Severity:       f.Severity(),
 		Counts:         responses.SecurityFindingCounts{Critical: f.Critical, High: f.High, Medium: f.Medium, Low: f.Low},
 		Title:          f.Title,

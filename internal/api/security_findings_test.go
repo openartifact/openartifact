@@ -725,6 +725,7 @@ func TestSecurityFindings_ResponseShape(t *testing.T) {
 			Status:      "quarantined",
 			Quarantined: true,
 			ScannedAt:   at,
+			Path:        "pool/main/c/curl/curl_7.88.1-10_amd64.deb",
 		},
 	}}}
 
@@ -777,6 +778,11 @@ func TestSecurityFindings_ResponseShape(t *testing.T) {
 	second := got.Findings[1]
 	if _, ok := second["vex_status"]; ok || second["severity"] != "none" {
 		t.Errorf("second = %v", second)
+	}
+
+	// path only for a cached file of a proxy (wantKeys has none)
+	if second["path"] != "pool/main/c/curl/curl_7.88.1-10_amd64.deb" {
+		t.Errorf("path = %v", second["path"])
 	}
 }
 
@@ -1234,7 +1240,8 @@ func TestSecurityRepoSummary_Validation(t *testing.T) {
 		want  int
 	}{
 		"version needs a package":  {"version=1.0.0", http.StatusBadRequest},
-		"package too long":         {"package_name=" + long, http.StatusBadRequest},
+		"package too long":         {"package_name=" + strings.Repeat("x", maxArtifactIDLen+1), http.StatusBadRequest},
+		"long path is allowed":     {"package_name=" + long, http.StatusOK},
 		"version too long":         {"package_name=a&version=" + long, http.StatusBadRequest},
 		"package alone is allowed": {"package_name=a", http.StatusOK},
 		"digest is allowed":        {"package_name=a&version=1&digest=sha256:" + strings.Repeat("ab", 32), http.StatusOK},

@@ -1223,7 +1223,7 @@ export type ClientSetupResponse = {
 
 export type ProxyVersionsResponse = {
     /**
-     * False when the repository's format cannot list the versions of a package or the metadata is not cached yet; versions is then empty.
+     * False when the repository's format cannot list the versions of a package, the metadata is not cached yet, or the name is the path of a cached file; versions is then empty.
      */
     supported: boolean;
     /**
@@ -2743,6 +2743,10 @@ export type SecurityFinding = {
      * The artifact the result belongs to, `name@version`.
      */
     artifact_id: string;
+    /**
+     * For a finding of a cached file of a proxy repository: the path the file is listed under, which is its package name in the package listing (the listing has no version for it). Absent otherwise.
+     */
+    path?: string;
     /**
      * Highest severity of the finding; `none` when it has none.
      */
@@ -7667,11 +7671,11 @@ export type GetApiV1RepositoriesByNameSecuritySummaryData = {
     };
     query?: {
         /**
-         * Only this package.
+         * Only this package, at most 1024 bytes. A cached file of a proxy repository is selected by its path, without `version`.
          */
         package_name?: string;
         /**
-         * Only this version of the package; needs `package_name`.
+         * Only this version of the package, at most 255 bytes; needs `package_name`.
          */
         version?: string;
         /**

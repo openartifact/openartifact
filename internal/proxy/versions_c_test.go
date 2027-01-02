@@ -124,6 +124,41 @@ func TestProxyVersions_FormatWithoutVersionedCacheKeysKnowsNoCache(t *testing.T)
 	}
 }
 
+// A cached file is listed under its path. Helm and conda read the versions from
+// the index of the whole repository, which is cached, but that says nothing
+// about a path: the artifact page would take the file for cached metadata and
+// show nothing.
+func TestProxyVersions_CachedFilePathHasNoVersionList(t *testing.T) {
+	helm, g := helmFixture(t)
+	helmCurationIndex(g)
+
+	conda, _ := condaGateFixture(t)
+
+	for _, tc := range []struct {
+		name, index, pkg, file string
+		f                      *fixture
+	}{
+		{"helm", "index.yaml", "app", "charts/app-1.0.0.tgz", helm},
+		{"conda", "linux-64/repodata.json.zst", "demo", "linux-64/demo-1.0-0.conda", conda},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if w := tc.f.do(http.MethodGet, tc.index); w.Code != http.StatusOK {
+				t.Fatalf("index = %d", w.Code)
+			}
+
+			list, err := tc.f.svc.ListProxyVersions(t.Context(), tc.f.repo, tc.pkg)
+			if err != nil || !list.Supported || len(list.Versions) == 0 {
+				t.Errorf("package = %+v, %v; want its versions", list, err)
+			}
+
+			list, err = tc.f.svc.ListProxyVersions(t.Context(), tc.f.repo, tc.file)
+			if err != nil || list.Supported || len(list.Versions) != 0 {
+				t.Errorf("file = %+v, %v; want unsupported", list, err)
+			}
+		})
+	}
+}
+
 func TestCachedKeyVersion(t *testing.T) {
 	tests := []struct {
 		name, format, pkg, key, want string

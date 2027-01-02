@@ -466,8 +466,8 @@ Counts only: vulnerabilities by severity, license violations, secret findings, A
 | Name | In | Type | Required | Description |
 |---|---|---|---|---|
 | `name` | path | string | yes | - |
-| `package_name` | query | string | no | Only this package. |
-| `version` | query | string | no | Only this version of the package; needs `package_name`. |
+| `package_name` | query | string | no | Only this package, at most 1024 bytes. A cached file of a proxy repository is selected by its path, without `version`. |
+| `version` | query | string | no | Only this version of the package, at most 255 bytes; needs `package_name`. |
 | `digest` | query | array of string | no | Docker manifest digest whose results are counted too (repeatable, at most 32): an image is scanned from its SBOM under its manifest digest, not under a package and version. Items: pattern: `^sha256:[0-9a-f]{64}$`. |
 
 **Responses**

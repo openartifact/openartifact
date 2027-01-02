@@ -24,6 +24,9 @@ type SecurityFindingResponse struct {
 	PackageVersion string `json:"package_version"`
 	// ArtifactID is the artifact the result belongs to, "name@version".
 	ArtifactID string `json:"artifact_id"`
+	// Path is the path a proxy repository lists the scanned file under, which is
+	// its package name in the listing (with no version); absent otherwise.
+	Path string `json:"path,omitempty"`
 	// Severity is the highest severity of the finding: critical, high, medium,
 	// low, or none when it has none.
 	Severity string                `json:"severity"`
