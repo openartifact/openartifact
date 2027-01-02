@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { describe, it, expect, beforeEach, spyOn, type Mock } from 'bun:test'
+import { effectScope, ref } from 'vue'
 import { ApiError } from '../../api/client'
 import * as searchApi from '../../api/search'
 import * as paletteApi from '../../api/paletteSearch'
@@ -42,10 +43,55 @@ describe('usePaletteSearch', () => {
     await wait(40)
     expect(s.status.value).toBe('ready')
     expect(s.entities.value.repositories[0]).toMatchObject({ to: '/repos/web%20npm', format: 'npm' })
-    expect(s.entities.value.packages[0]!.to).toBe('/repos/web-npm/packages/%40acme/ui-kit')
+    expect(s.entities.value.packages[0]!.to).toBe('/repos/web-npm/packages/@acme/ui-kit')
     expect(s.entities.value.projects[0]).toMatchObject({ to: '/projects/storefront', title: 'Storefront' })
     expect(s.entities.value.bundles[0]!.to).toBe('/bundles/shop/2.5.0')
     expect(s.entities.value.users[0]!.to).toBe('/settings/users?q=chen_wei')
+  })
+
+  for (const admin of [false, true]) {
+    it(`uses the correct project visibility scope (administrator: ${admin})`, async () => {
+      projects.mockImplementation(async (opts = {}) => ({
+        projects: opts.all ? [{ name: 'mine' }, { name: 'other-team' }] : [{ name: 'mine' }],
+        can_create: opts.all === true,
+      }))
+      const s = make(admin)
+      s.warm()
+      s.setQuery('other')
+      await wait(40)
+      expect(projects).toHaveBeenCalledTimes(1)
+      expect(projects).toHaveBeenCalledWith({ all: admin })
+      expect(s.entities.value.projects.map((p) => p.to)).toEqual(admin ? ['/projects/mine', '/projects/other-team'] : ['/projects/mine'])
+      s.setQuery('second')
+      await wait(40)
+      expect(projects).toHaveBeenCalledTimes(1)
+      s.reset()
+      s.warm()
+      await wait(10)
+      expect(projects).toHaveBeenCalledTimes(2)
+    })
+  }
+
+  it('drops an administrator project response if privileges change while it is pending', async () => {
+    const admin = ref(true)
+    let release!: (value: Awaited<ReturnType<typeof projectsApi.listProjects>>) => void
+    projects.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
+    projects.mockResolvedValue({ projects: [{ name: 'mine' }], can_create: false })
+    const scope = effectScope()
+    try {
+      const s = scope.run(() => usePaletteSearch({ debounceMs: 5, isAdmin: () => admin.value }))!
+      s.setQuery('first')
+      await wait(20)
+      admin.value = false
+      await wait(40)
+      release({ projects: [{ name: 'other-team' }], can_create: true })
+      await wait(10)
+      expect(projects.mock.calls.map((c) => c[0])).toEqual([{ all: true }, { all: false }])
+      expect(s.entities.value.projects.map((p) => p.to)).toEqual(['/projects/mine'])
+      expect(s.canCreateProject.value).toBe(false)
+    } finally {
+      scope.stop()
+    }
   })
 
   it('carries what repository actions need on every repository result', async () => {

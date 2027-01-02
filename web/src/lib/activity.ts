@@ -84,7 +84,7 @@ export function subjectPath(subject: AuditSubject): string | undefined {
     case 'group':
       return '/settings/groups'
     case 'token':
-      return '/settings/tokens'
+      return '/settings/tokens?type=all'
     default:
       return undefined
   }

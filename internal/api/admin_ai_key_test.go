@@ -384,3 +384,116 @@ func TestAdminAITestKeyStaysWithItsEndpoint(t *testing.T) {
 		})
 	}
 }
+
+// TestAdminAIPutKeepsWaitingKeyWithItsEndpoint: a key saved before AI was ever
+// switched on or off is not in use yet, but the next change of the endpoint must
+// not take it along all the same.
+func TestAdminAIPutKeepsWaitingKeyWithItsEndpoint(t *testing.T) {
+	log, err := logger.New("error", "console", "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	const stored = "https://llm.example.com/v1"
+
+	for _, tc := range []struct {
+		name string
+		body string
+		want int
+	}{
+		{"other endpoint, no key", `{"base_url":"https://other.example.com/v1"}`, http.StatusBadRequest},
+		{"other endpoint, key cleared", `{"base_url":"https://other.example.com/v1","api_key":""}`, http.StatusOK},
+		{"same endpoint", `{"base_url":"` + stored + `","model":"m2"}`, http.StatusOK},
+		{"switched on", `{"enabled":true}`, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := &aiSettingsDB{settings: map[string]string{
+				ai.SettingProvider: "custom", ai.SettingBaseURL: stored, ai.SettingAPIKey: "sk-stored",
+			}}
+
+			r := chi.NewRouter()
+			NewAdminAIHandler(db, log, auth.NewEvaluator(db, log, false)).Register(r)
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/api/v1/admin/ai/config", strings.NewReader(tc.body))
+			req = req.WithContext(middleware.WithPrincipal(req.Context(), &auth.Principal{Username: "admin", IsLegacy: true}))
+
+			rw := httptest.NewRecorder()
+			r.ServeHTTP(rw, req)
+
+			if rw.Code != tc.want {
+				t.Fatalf("status = %d, want %d: %s", rw.Code, tc.want, rw.Body)
+			}
+		})
+	}
+}
+
+// TestAdminAIEnvKeyStaysWithItsEndpoint: the API key from the environment is not
+// sent to an endpoint that was saved without a key, in whatever order the
+// settings were saved.
+func TestAdminAIEnvKeyStaysWithItsEndpoint(t *testing.T) {
+	t.Setenv(netutil.EnvAllowPrivate, "true")
+
+	log, err := logger.New("error", "console", "stderr")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tc := range []struct {
+		name   string
+		stored map[string]string
+		puts   []string // OTHER stands for the address of the other endpoint
+	}{
+		{
+			"ai.enabled is saved",
+			map[string]string{ai.SettingEnabled: "true"},
+			[]string{`{"provider":"custom","base_url":"OTHER","api_key":""}`},
+		},
+		{
+			"ai.enabled is saved later",
+			map[string]string{},
+			[]string{`{"provider":"custom","base_url":"OTHER","api_key":""}`, `{"enabled":true}`},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			configured, other := newRecordingLLM(t), newRecordingLLM(t)
+			db := &aiSettingsDB{settings: tc.stored}
+			env := ai.Settings{Enabled: true, Config: ai.Config{
+				Provider: "custom", BaseURL: configured.srv.URL, APIKey: "sk-env",
+			}}
+
+			r := chi.NewRouter()
+			NewAdminAIHandler(db, log, auth.NewEvaluator(db, log, false)).WithRuntime(nil, env).Register(r)
+
+			do := func(method, path, body string) {
+				t.Helper()
+
+				req := httptest.NewRequestWithContext(t.Context(), method, path, strings.NewReader(body))
+				req = req.WithContext(middleware.WithPrincipal(req.Context(), &auth.Principal{Username: "admin", IsLegacy: true}))
+
+				rw := httptest.NewRecorder()
+				r.ServeHTTP(rw, req)
+
+				if rw.Code != http.StatusOK {
+					t.Fatalf("%s %s: status = %d: %s", method, path, rw.Code, rw.Body)
+				}
+			}
+
+			for _, body := range tc.puts {
+				do(http.MethodPut, "/api/v1/admin/ai/config", strings.ReplaceAll(body, "OTHER", other.srv.URL))
+			}
+
+			do(http.MethodGet, "/api/v1/admin/ai/models", "")
+
+			got := other.seen()
+			if len(got) == 0 {
+				t.Fatal("the saved endpoint was not contacted")
+			}
+
+			for _, a := range got {
+				if a != "" {
+					t.Errorf("the other endpoint got Authorization %q, want none", a)
+				}
+			}
+		})
+	}
+}

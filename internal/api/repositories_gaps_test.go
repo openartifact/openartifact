@@ -83,6 +83,10 @@ func (db *repoLifecycleDB) GetPermissionTargetsForPrincipal(context.Context, str
 	return db.targets, nil
 }
 
+func (*repoLifecycleDB) ListProjectGrantsByUser(context.Context, string) ([]*models.ProjectGrant, error) {
+	return nil, nil
+}
+
 func (*repoLifecycleDB) ListGroupMemberNames(context.Context, []string) (map[string][]string, error) {
 	return nil, nil
 }
@@ -517,6 +521,61 @@ func TestRepositoryDownloadCounts(t *testing.T) {
 			get("", http.StatusInternalServerError)
 			if !slices.Equal(db.downloads, slices.Concat(tc.want, tc.want)) {
 				t.Fatalf("an unreadable blob should not count: %v", db.downloads)
+			}
+		})
+	}
+}
+
+// The download of a docker manifest is authorized on the path the registry uses
+// for it, which has no repository name in front.
+func TestDownloadPackageAuthorizesDockerOnTheRegistryPath(t *testing.T) {
+	sha := strings.Repeat("a", 64)
+	log := newFixTestLogger(t)
+
+	// The rows as GetRepoComponentBlob returns them.
+	tag := func(name string) models.ComponentBlob {
+		return models.ComponentBlob{Name: name, Filename: "sha256:" + sha, Version: "v1"}
+	}
+	cached := func(key string) models.ComponentBlob { return models.ComponentBlob{Name: key, Filename: key} }
+
+	for _, tc := range []struct {
+		pattern string
+		row     models.ComponentBlob
+		want    int
+	}{
+		{"^team/app/.*", tag("pkgs/team/app"), http.StatusOK},
+		{"^team/app/.*", tag("pkgs/team/other"), http.StatusForbidden},
+		{"^team/app/manifests/v1$", tag("pkgs/team/app"), http.StatusOK},
+		{"^pkgs/web/.*", tag("pkgs/pkgs/web"), http.StatusOK},
+		{"^pkgs/web.*", tag("pkgs/web"), http.StatusForbidden},
+		{"^manifests/.*", tag("pkgs"), http.StatusOK},
+		{"^manifests/.*", tag("pkgs/web"), http.StatusForbidden},
+		{"^team/app/.*", cached("team/app/manifests/v1"), http.StatusOK},
+		{"^app/.*", cached("team/app/manifests/v1"), http.StatusForbidden},
+	} {
+		t.Run(tc.pattern+" on "+tc.row.Name, func(t *testing.T) {
+			row := tc.row
+			row.ID, row.Format, row.SHA256, row.Size = "row-1", "docker", sha, 2
+
+			db := &repoLifecycleDB{
+				targets: []*models.PermissionTarget{{RepositoryFilter: "pkgs", PathPattern: tc.pattern, Actions: []string{"read"}}},
+				repo:    &models.Repository{ID: "repo-1", Name: "pkgs", Format: "docker"},
+				blobs:   map[string]*models.ComponentBlob{"row-1": &row},
+			}
+			h := NewRepositoriesHandler(
+				db,
+				log,
+				auth.NewEvaluator(db, log, false),
+			).WithBlobStore(&memBlobs{content: map[string]string{sha: "{}"}})
+
+			router := chi.NewRouter()
+			router.Get("/api/v1/repositories/{name}/packages/{id}/download", h.handleDownloadPackage)
+
+			rw := httptest.NewRecorder()
+			router.ServeHTTP(rw, adminRequest(nil, http.MethodGet, "/api/v1/repositories/pkgs/packages/row-1/download", ""))
+
+			if rw.Code != tc.want {
+				t.Errorf("status = %d, want %d: %s", rw.Code, tc.want, rw.Body)
 			}
 		})
 	}

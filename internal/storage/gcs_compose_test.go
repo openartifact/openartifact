@@ -83,7 +83,7 @@ func newFakeGCSStore(t *testing.T, f *fakeGCS) *S3BlobStore {
 	c := newGCSComposer(gcsTestBucket, credentials.NewStaticCredentialsProvider("HMACKEY", "secret", ""))
 	c.base = srv.URL
 
-	return &S3BlobStore{bucket: gcsTestBucket, gcs: true, gcsCompose: c}
+	return &S3BlobStore{bucket: gcsTestBucket, gcsCompose: c}
 }
 
 // A GCS promotion is a compose of the staged object pinned to the generation

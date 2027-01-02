@@ -59,15 +59,19 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             <div class="flex items-center justify-between gap-2 border-b border-border px-4 py-3">
               <h2 class="text-sm font-semibold text-foreground">{{ t('projects.overview.recent') }}</h2>
               <router-link
-                v-if="repoTotal > 0"
+                v-if="recentRepos.length > 0"
                 :to="{ path: base, query: { tab: 'repositories' } }"
                 class="inline-flex items-center text-xs text-primary hover:underline max-md:min-h-11"
               >{{ t('projects.overview.viewAll') }}</router-link>
             </div>
-            <p v-if="reposError" class="px-4 py-6 text-sm text-danger">{{ reposError }}</p>
-            <p v-else-if="repos.length === 0" class="px-4 py-6 text-sm text-muted">{{ t('projects.overview.noRepos') }}</p>
+            <p v-if="recentLoading" class="px-4 py-6 text-sm text-muted" role="status">{{ t('common.loading') }}</p>
+            <div v-else-if="recentError" class="px-4 py-6 space-y-2">
+              <p class="text-sm text-danger" role="alert">{{ recentError }}</p>
+              <AppButton variant="secondary" size="sm" @click="loadRecent">{{ t('ui.state.retry') }}</AppButton>
+            </div>
+            <p v-else-if="recentRepos.length === 0" class="px-4 py-6 text-sm text-muted">{{ t('projects.overview.noRepos') }}</p>
             <ul v-else class="divide-y divide-border">
-              <li v-for="r in repos.slice(0, RECENT_LIMIT)" :key="r.id" class="flex items-center justify-between gap-3 px-4 py-2.5">
+              <li v-for="r in recentRepos" :key="r.id" class="flex items-center justify-between gap-3 px-4 py-2.5">
                 <router-link :to="`/repos/${encodeURIComponent(r.name)}`" class="truncate font-mono text-sm font-medium text-foreground hover:text-primary max-md:inline-flex max-md:min-h-11 max-md:items-center">{{ r.name }}</router-link>
                 <FormatBadge :format="r.format" size="sm" />
               </li>
@@ -186,6 +190,9 @@ const repos = ref<Repository[]>([])
 const repoTotal = ref(0)
 const repoPage = ref(1)
 const reposError = ref('')
+const recentRepos = ref<Repository[]>([])
+const recentLoading = ref(true)
+const recentError = ref('')
 const members = ref<ProjectMember[]>([])
 const groups = ref<ProjectGroup[]>([])
 const accessError = ref(false)
@@ -218,6 +225,7 @@ const repoColumns = computed<ListColumn[]>(() => [
 
 let reposGeneration = 0
 const nextAccess = latestOnly()
+const nextRecent = latestOnly()
 
 async function loadRepos(): Promise<void> {
   const generation = ++reposGeneration
@@ -231,6 +239,24 @@ async function loadRepos(): Promise<void> {
     if (generation !== reposGeneration) return
     repos.value = []
     reposError.value = t('projects.repos.loadFailed')
+  }
+}
+
+async function loadRecent(): Promise<void> {
+  const current = nextRecent()
+  const name = projectName.value
+  recentLoading.value = true
+  recentError.value = ''
+  try {
+    const res = await listProjectRepositories(name, { page: 1, limit: RECENT_LIMIT })
+    if (!current() || name !== projectName.value) return
+    recentRepos.value = res.repositories
+  } catch {
+    if (!current() || name !== projectName.value) return
+    recentRepos.value = []
+    recentError.value = t('projects.repos.loadFailed')
+  } finally {
+    if (current() && name === projectName.value) recentLoading.value = false
   }
 }
 
@@ -260,7 +286,7 @@ async function load(): Promise<void> {
     const p = await getProject(projectName.value)
     if (generation !== loadGeneration) return
     project.value = p
-    await Promise.all([loadRepos(), loadAccess()])
+    await Promise.all([loadRepos(), loadRecent(), loadAccess()])
   } catch (err) {
     if (generation !== loadGeneration) return
     project.value = null
@@ -291,6 +317,10 @@ watch(
     repoPage.value = 1
     repos.value = []
     repoTotal.value = 0
+    nextRecent()
+    recentRepos.value = []
+    recentLoading.value = true
+    recentError.value = ''
     members.value = []
     groups.value = []
     accessError.value = false

@@ -345,6 +345,8 @@
   "nixKey.dialog.privateKey": "비밀 키 (선택 사항)",
   "nixKey.dialog.privateKeyHint": "nix-store --generate-binary-cache-key로 만든 비밀 키(name:base64)를 붙여넣으세요. 새 키를 생성하려면 비워 두세요.",
   "trash.kind.nix_path": "Nix 경로",
+  "trash.kind.swift_release": "Swift 릴리스",
+  "trash.kind.xbps_package": "XBPS 패키지",
   "curation.title": "큐레이션",
   "curation.subtitle": "이 프록시가 제공할 수 있는 업스트림 패키지와 버전을 결정합니다. 숨겨진 버전은 패키지 메타데이터에서 제외되고 다운로드가 거부됩니다.",
   "curation.add": "규칙 추가",

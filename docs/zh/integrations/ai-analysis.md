@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 26521af87fe37d7966451ba0bf2d932930f317564cac2bad8c5c1882ccfa84b9 -->
+<!-- English source sha256: 90457f9c90925eb009889f0aade63d2187d31e7cf2158017ec8ad9dc0670637a -->
 
 # AI 分析
 
@@ -105,6 +105,7 @@ curl -sS -H "Authorization: Bearer <TOKEN>" "HOST/api/v1/search?q=cryptography"
 已保存的设置如何与环境变量和 YAML 结合：
 
 - 一旦 `ai.enabled` 被保存过，就由数据库决定 `enabled`。其他每个字段在它非空时用存储的值，否则用环境变量或 YAML 的值。
+- 来自环境变量或 YAML 的 API 密钥只会发往环境变量或 YAML 里的端点。保存另一个提供商或基础地址而不带密钥时，发往它的请求不带密钥。
 - 没有已保存的设置时，环境变量和 YAML 生效。
 - `auto_analyze` 存为 `ai.auto_analyze`，只要被保存过就优先于 `AI_AUTO_ANALYZE`，与 `ai.enabled` 无关。
 - `GET /api/v1/admin/ai/config` 返回生效的设置，所以通过环境变量或 YAML 启用的 AI 会显示为已启用。

@@ -11,7 +11,7 @@ import type { OidcCondition, OidcDiscovery, OidcPolicy, OidcPolicyInput, OidcTok
 export const MAX_CONDITIONS = 16
 export const MAX_PATTERNS = 8
 
-/** Exchanged tokens live 60 to 3600 seconds; the form speaks minutes. */
+/** Exchanged tokens live 60 to 3600 seconds; the form speaks minutes, with decimals for a lifetime set through the API. */
 export const MIN_TTL_MINUTES = 1
 export const MAX_TTL_MINUTES = 60
 export const DEFAULT_TTL_MINUTES = 15
@@ -33,6 +33,8 @@ export const TOKEN_KINDS: readonly OidcTokenKind[] = ['deploy', 'access']
 export interface ConditionRow {
   claim: string
   patterns: string
+  /** Patterns of the stored policy: a line that equals one is that pattern, also when it contains a comma. */
+  stored?: readonly string[]
 }
 
 export type PresetId = 'github' | 'gitlab'
@@ -55,25 +57,27 @@ export function presetOfIssuer(issuer: string): Preset | undefined {
   return PRESETS.find((p) => p.issuer === url)
 }
 
-/** Splits a pattern list typed one per line or separated by commas; blanks and repeats go. */
-export function parsePatterns(text: string): string[] {
+/** Splits a pattern list typed one per line or separated by commas; blanks and repeats go. A line that is a `stored` pattern stays whole. */
+export function parsePatterns(text: string, stored: readonly string[] = []): string[] {
   const seen = new Set<string>()
-  for (const part of text.split(/[\n,]/)) {
-    const pattern = part.trim()
-    if (pattern) seen.add(pattern)
+  for (const line of text.split('\n')) {
+    for (const part of stored.includes(line.trim()) ? [line] : line.split(',')) {
+      const pattern = part.trim()
+      if (pattern) seen.add(pattern)
+    }
   }
   return [...seen]
 }
 
-/** Patterns as the editor shows them: comma separated. */
+/** Patterns as the editor shows them: comma separated, or one per line when a pattern contains a comma itself. */
 export function formatPatterns(patterns: readonly string[]): string {
-  return patterns.join(', ')
+  return patterns.join(patterns.some((p) => p.includes(',')) ? '\n' : ', ')
 }
 
 export const emptyRow = (): ConditionRow => ({ claim: '', patterns: '' })
 
 export const rowsOf = (conditions: readonly OidcCondition[]): ConditionRow[] =>
-  conditions.map((c) => ({ claim: c.claim, patterns: formatPatterns(c.patterns) }))
+  conditions.map((c) => ({ claim: c.claim, patterns: formatPatterns(c.patterns), stored: c.patterns }))
 
 /** The row a preset starts with: its identity claim, pattern still to be filled in. */
 export const presetRows = (preset: Preset): ConditionRow[] => [{ claim: preset.claim, patterns: '' }]
@@ -82,7 +86,7 @@ export const presetRows = (preset: Preset): ConditionRow[] => [{ claim: preset.c
 export function conditionsOf(rows: readonly ConditionRow[]): OidcCondition[] {
   return rows
     .filter((r) => r.claim.trim() !== '' || r.patterns.trim() !== '')
-    .map((r) => ({ claim: r.claim.trim(), patterns: parsePatterns(r.patterns) }))
+    .map((r) => ({ claim: r.claim.trim(), patterns: parsePatterns(r.patterns, r.stored) }))
 }
 
 export interface PolicyForm {
@@ -119,13 +123,16 @@ export function presetForm(preset: Preset, serviceAccountId = ''): PolicyForm {
   return { ...blankForm(serviceAccountId), issuer: preset.issuer, rows: presetRows(preset) }
 }
 
+/** Two decimals tell every whole second apart, so an unchanged lifetime is sent back as it was stored. */
+const secondsToMinutes = (seconds: number): number => Math.round((seconds / 60) * 100) / 100
+
 export function formOf(policy: OidcPolicy): PolicyForm {
   return {
     name: policy.name ?? '',
     issuer: policy.issuer ?? '',
     audience: policy.audience ?? '',
     serviceAccountId: policy.service_account_id ?? '',
-    ttlMinutes: Math.round((policy.token_ttl_seconds ?? DEFAULT_TTL_MINUTES * 60) / 60),
+    ttlMinutes: secondsToMinutes(policy.token_ttl_seconds ?? DEFAULT_TTL_MINUTES * 60),
     enabled: policy.enabled ?? true,
     rows: policy.conditions?.length ? rowsOf(policy.conditions) : [emptyRow()],
     discoveryMode: policy.discovery?.mode ?? 'anonymous',
@@ -158,7 +165,7 @@ export function inputOf(form: PolicyForm): OidcPolicyInput {
     audience: form.audience.trim(),
     conditions: conditionsOf(form.rows),
     service_account_id: form.serviceAccountId,
-    token_ttl_seconds: Math.round(form.ttlMinutes) * 60,
+    token_ttl_seconds: Math.round(form.ttlMinutes * 60),
     enabled: form.enabled,
     discovery: discoveryOf(form),
     // The static mode contacts nobody, so the server refuses the switch there.

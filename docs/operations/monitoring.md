@@ -548,7 +548,7 @@ Every record has `service.name=openartifact-web` and `service.version` of the we
 
 ## Audit log
 
-The server records who changed what. Events are stored in the `audit_logs` table and shown under **Settings > Audit log** (`/settings/audit`) in the UI.
+The server records who changed what. Events are stored in the `audit_logs` table and shown under **Settings > Audit log** (`/settings/audit`) in the UI. The page shows each event in the viewer's local time zone, with seconds. The API and the JSONL/CSV export keep RFC 3339 timestamps in UTC.
 
 Members of a project read the slice that concerns them (the project's own events and those of its repositories) without admin rights: see [project activity](../security/projects.md#project-activity).
 

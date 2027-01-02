@@ -52,7 +52,7 @@ describe('deriveAttention', () => {
     const to = Object.fromEntries(items.map((i) => [i.kind, i.to]))
     expect(to['storage-down']).toBe('/settings/backends')
     expect(to['quota']).toBe('/repos/a%20b?tab=settings')
-    expect(to['token-expiring']).toBe('/settings/tokens?expiring=30')
+    expect(to['token-expiring']).toBe('/settings/tokens?type=all&expiring=30')
     expect(to['unscanned']).toBe('/repos?unscanned=1')
     expect(to['flagged-repos']).toBe('/repos?flagged=1')
   })

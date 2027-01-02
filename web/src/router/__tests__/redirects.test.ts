@@ -127,6 +127,15 @@ describe('legacy artifact URLs', () => {
     expect(await land('/repos/demo/packages/left-pad/versions/1.0.0?tab=files')).toBe('/repos/demo/packages/left-pad/versions/1.0.0?tab=files')
   })
 
+  it.each(['docker/dockerfile', 'composer/semver', 'npm/foo.tgz'])('opens %s, whose first segment is a format id', async (name) => {
+    const path = artifactPath('demo', name)
+    expect(await land(path)).toBe(path)
+    expect(router.currentRoute.value.params.pkg).toBe(name)
+
+    expect(await land(`${path}?version=1.0.0`)).toBe(artifactPath('demo', name, '1.0.0'))
+    expect(router.currentRoute.value.params.pkg).toBe(name)
+  })
+
   it('matches the versions route for names with slashes', async () => {
     await router.push('/repos/demo/packages/@scope/left-pad/versions/1.0.0')
     const route = router.currentRoute.value

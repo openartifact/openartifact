@@ -193,7 +193,7 @@ func (p *NixStore) CreateNixPath(ctx context.Context, np *models.NixPath) error 
 		return fmt.Errorf("failed to create nix path: %w", err)
 	}
 
-	if err := q.DeleteNixPendingNar(ctx, dbsqlc.DeleteNixPendingNarParams{RepositoryID: np.RepositoryID, Sha256: np.SHA256}); err != nil {
+	if err := q.CommitNixPendingNar(ctx, dbsqlc.CommitNixPendingNarParams{RepositoryID: np.RepositoryID, Sha256: np.SHA256}); err != nil {
 		return fmt.Errorf("failed to drop nix pending nar: %w", err)
 	}
 
@@ -226,8 +226,9 @@ func (p *NixStore) DeleteNixPath(ctx context.Context, repoID, id string) error {
 }
 
 // DeleteStaleNixPendingNars deletes up to limit staging rows older than before
-// and returns their repository, sha256 and reserved bytes, so the caller can
-// delete the blobs and hand the reservations back.
+// and returns their repository, sha256 and reserved bytes. The caller hands the
+// reservations back at once, then deletes the blobs: until then a recount still
+// counts the bytes, for as long as quotaPendingReleaseTTL.
 func (p *NixStore) DeleteStaleNixPendingNars(ctx context.Context, before time.Time, limit int) ([]models.NixPendingNar, error) {
 	rows, err := p.q.DeleteStaleNixPendingNars(ctx, dbsqlc.DeleteStaleNixPendingNarsParams{
 		Before: before, BatchLimit: int32(limit), //nolint:gosec // a small batch size

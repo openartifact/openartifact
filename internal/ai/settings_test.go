@@ -51,9 +51,21 @@ func TestLoadSettings(t *testing.T) {
 			},
 			func(s Settings) bool {
 				return s.Enabled && s.Config.Model == "db-model" && s.Config.Provider == "custom" &&
-					s.Config.BaseURL == "http://x" && s.Config.MaxTokens == 7 && s.Config.TimeoutSecs == 5 && s.Config.APIKey == "env-key"
+					s.Config.BaseURL == "http://x" && s.Config.MaxTokens == 7 && s.Config.TimeoutSecs == 5
 			},
 		},
+		{"the env key stays with the env endpoint", mapSettings{SettingEnabled: "true", SettingModel: "db-model"},
+			func(s Settings) bool { return s.Config.APIKey == "env-key" }},
+		{"the env endpoint saved explicitly keeps the env key",
+			mapSettings{SettingEnabled: "true", SettingBaseURL: EffectiveBaseURL("openai", "") + "/"},
+			func(s Settings) bool { return s.Config.APIKey == "env-key" }},
+		{"another saved base URL gets no env key", mapSettings{SettingEnabled: "true", SettingBaseURL: "http://x"},
+			func(s Settings) bool { return s.Config.APIKey == "" }},
+		{"another saved provider gets no env key", mapSettings{SettingEnabled: "true", SettingProvider: "ollama"},
+			func(s Settings) bool { return s.Config.APIKey == "" }},
+		{"another saved endpoint keeps its own key",
+			mapSettings{SettingEnabled: "false", SettingBaseURL: "http://x", SettingAPIKey: "db-key"},
+			func(s Settings) bool { return s.Config.APIKey == "db-key" }},
 		{"stored fields are ignored until ai.enabled is saved", mapSettings{SettingModel: "db-model"},
 			func(s Settings) bool { return s.Config.Model == "env-model" }},
 		{"auto_analyze is independent of ai.enabled", mapSettings{SettingAutoAnalyze: "false"},

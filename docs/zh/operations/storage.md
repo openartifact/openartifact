@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: b0e6398829adca76b4ac759b5dde9de176df000eebbdd79b22665373a5e51485 -->
+<!-- English source sha256: 516dad8ddfeec553cd41fea833e52e497d1d01fb5da4f75b960cac8ed8512f7c -->
 
 # 存储
 
@@ -330,7 +330,7 @@ storage:
 
 | 后端 | 上传 URL | 备注 |
 |---|---|---|
-| `s3`、`garage`、`seaweedfs` | 预签名 `PUT`(SigV4) | 通过 S3 `UploadPart` 分片;晋级超过 4 GiB 的对象用 `UploadPartCopy`,因为 `CopyObject` 拒绝大于 5 GiB 的源 |
+| `s3`、`garage`、`seaweedfs` | 预签名 `PUT`(SigV4) | 通过 S3 `UploadPart` 分片;大于 5 MiB 的对象在存储桶内用分片复制(`UploadPartCopy`)晋级,更小的对象由服务端读取并写入 |
 | `gcs` | 通过 S3 兼容 API 的预签名 `PUT` | 与 S3 相同的代码路径;这里的分片无法针对真实服务验证 |
 | `azure` | 服务 SAS `PUT`(块 blob) | Azure 把单次 `PUT` 限制为 5000 MiB,所以更大的文件必须用分片(暂存块,在 `complete` 时提交)。`azureEndpoint` 指向 Azurite 或主权云 |
 | `filesystem` | 由 OpenArtifact 自身提供的短时 HMAC 签名 URL | 该 URL 使用请求来源,所以客户端必须在它调用的地址上访问 OpenArtifact(显式的 `BASE_URL` 会覆盖它);暂存在 `<path>/staging` 下 |
@@ -468,7 +468,7 @@ curl -sS -X POST "https://artifacts.example.com/api/v1/repositories/files/upload
 
 服务端晋级大对象时要留意的对象存储限制:
 
-- **S3 和 Garage** 把复制源限制在 5 GiB。服务端用分段 `UploadPartCopy` 处理。
+- **S3 和 Garage** 把复制源限制在 5 GiB。服务端用 `UploadPartCopy` 分段复制更大的对象。
 - **GCS** 没有 `UploadPartCopy`,而普通复制是一次同步请求,其耗时随对象增大。服务端改为组合暂存对象(一次单组件的 XML API `compose`,固定到校验过的 generation)。没有字节被重写,耗时也不依赖大小。
 
 ### 暂存与清理
@@ -481,7 +481,7 @@ curl -sS -X POST "https://artifacts.example.com/api/v1/repositories/files/upload
 - 在 `expires_at` 之后移除已完成上传的行;
 - 清扫 `staging/` 前缀:比 `presignUploadTtl` 加上 1 小时宽限期更旧、且没有上传行的对象会被删除,例如清理后重新 `PUT`、发生不匹配、或仓库删除级联之后。
 
-清扫和 abort 端点也会中止后端进行中的分片上传。作为纵深防御,再加一条存储桶生命周期规则,在 1 到 2 天后让 `staging/` 前缀过期,并加一条 `AbortIncompleteMultipartUpload` 规则(`DaysAfterInitiation: 2`)。
+清扫和 abort 端点也会中止后端进行中的分片上传。作为纵深防御,再加一条存储桶生命周期规则,在 1 到 2 天后让 `staging/` 前缀过期,并为整个存储桶加一条 `AbortIncompleteMultipartUpload` 规则(`DaysAfterInitiation: 2`)。第二条规则也会清除服务端在晋级途中停止时留下的未完成分片复制。
 
 ### 配额、许可证与机密扫描
 

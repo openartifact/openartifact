@@ -23,6 +23,21 @@ type nixPendingDB struct {
 	limit     int
 	released  int64 // bytes handed back to the quota
 	artifacts int   // artifact slots handed back with them
+	swept     int64 // reserved bytes of the deleted rows
+}
+
+// nixSweepStore records a blob deleted while bytes of its batch are still held.
+type nixSweepStore struct {
+	countingStore
+
+	db    *nixPendingDB
+	early bool
+}
+
+func (s *nixSweepStore) Delete(ctx context.Context, id string) error {
+	s.early = s.early || s.db.released != s.db.swept
+
+	return s.countingStore.Delete(ctx, id)
 }
 
 func (d *nixPendingDB) DecrementStorageUsage(_ context.Context, _ string, size int64, count int) error {
@@ -41,7 +56,12 @@ func (d *nixPendingDB) DeleteStaleNixPendingNars(_ context.Context, before time.
 		return nil, nil
 	}
 
-	return d.batches[d.calls-1], nil
+	batch := d.batches[d.calls-1]
+	for _, nar := range batch {
+		d.swept += nar.ReservedBytes
+	}
+
+	return batch, nil
 }
 
 func (d *nixPendingDB) BlobReferenceCount(context.Context, string) (int, error) { return 0, nil }
@@ -62,7 +82,7 @@ func TestSweepNixPendingNarsIfDue(t *testing.T) {
 	db := &nixPendingDB{
 		batches: [][]models.NixPendingNar{full, {{RepositoryID: "repo", SHA256: strings.Repeat("b", 64), ReservedBytes: 10}}},
 	}
-	store := &countingStore{}
+	store := &nixSweepStore{db: db}
 	w := NewCleanupWorker(db, store, log)
 	now := time.Now()
 
@@ -80,6 +100,11 @@ func TestSweepNixPendingNarsIfDue(t *testing.T) {
 			db.artifacts,
 			want,
 		)
+	}
+
+	// A recount waits only minutes for the release, and deleting blobs can take longer.
+	if store.early {
+		t.Error("a blob was deleted before the quota of its batch was released")
 	}
 
 	if want := now.Add(-nixPendingMaxAge); !db.before.Equal(want) || db.limit != nixPendingBatch {

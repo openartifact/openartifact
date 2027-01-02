@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -948,6 +949,7 @@ func TestAzurePromoteStagingResetsUploaderControlledState(t *testing.T) {
 			// The uploader chooses properties and metadata of the staging blob.
 			put.Headers["x-ms-blob-content-type"] = "text/html"
 			put.Headers["x-ms-blob-content-encoding"] = "gzip"
+			put.Headers["x-ms-blob-content-md5"] = "AAAAAAAAAAAAAAAAAAAAAA=="
 			put.Headers["x-ms-meta-evil"] = "1"
 
 			if r := f.upload(t, put, content); r.status != http.StatusCreated {
@@ -966,8 +968,15 @@ func TestAzurePromoteStagingResetsUploaderControlledState(t *testing.T) {
 			}
 
 			b := f.blob(azureBlobKey(sha))
-			if b.contentType != "application/octet-stream" || b.contentEncoding != "" || !maps.Equal(b.meta, tc.want) {
-				t.Errorf("blob = {%q %q %v}, want {application/octet-stream \"\" %v}", b.contentType, b.contentEncoding, b.meta, tc.want)
+			if b.contentType != "application/octet-stream" || b.contentEncoding != "" || b.contentMD5 != "" ||
+				!maps.Equal(b.meta, tc.want) {
+				t.Errorf("blob = {%q %q %q %v}, want {application/octet-stream \"\" \"\" %v}",
+					b.contentType, b.contentEncoding, b.contentMD5, b.meta, tc.want)
+			}
+
+			// What was dropped once is not written again: the version stays.
+			if again, err := s.StatStaging(ctx, id); err != nil || again.Version != obj.Version {
+				t.Errorf("second StatStaging = %+v, %v; want version %s", again, err, obj.Version)
 			}
 		})
 	}
@@ -976,52 +985,48 @@ func TestAzurePromoteStagingResetsUploaderControlledState(t *testing.T) {
 func TestAzurePromoteStagingAsyncCopy(t *testing.T) {
 	t.Parallel()
 
-	for _, tc := range []struct {
-		name     string
-		fails    bool
-		wantErr  error
-		wantBlob bool
-	}{
-		{"pending copy finishes", false, nil, true},
-		{"failed copy leaves nothing", true, ErrAzureCopyFailed, false},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
+	f, s := newAzureFixture(t, fakeAzureOptions{})
+	ctx := t.Context()
 
-			f, s := newAzureFixture(t, fakeAzureOptions{})
-			ctx := t.Context()
+	content := []byte("copied in the background")
+	sha := sha256Hex(content)
+	id, version := stageObject(t, f, s, content)
+	promote := func() error { return s.PromoteStaging(ctx, id, sha, version, map[string]string{"sha256": sha}) }
 
-			content := []byte("copied in the background")
-			sha := sha256Hex(content)
-			id, version := stageObject(t, f, s, content)
+	f.configure(func(f *fakeAzure) { f.copyPolls, f.copyFails = 3, true })
 
-			f.configure(func(f *fakeAzure) { f.copyPolls, f.copyFails = 3, tc.fails })
+	if err := promote(); !errors.Is(err, ErrAzureCopyFailed) {
+		t.Fatalf("promotion with a failing copy = %v, want ErrAzureCopyFailed", err)
+	}
 
-			err := s.PromoteStaging(ctx, id, sha, version, map[string]string{"sha256": sha})
-			if !errors.Is(err, tc.wantErr) {
-				t.Fatalf("err = %v, want %v", err, tc.wantErr)
-			}
+	// The failed copy stays, but it is not the blob.
+	if ok, err := s.Exists(ctx, sha); err != nil || ok {
+		t.Errorf("Exists of a failed copy = %v, %v; want false", ok, err)
+	}
 
-			b := f.blob(azureBlobKey(sha))
-			if (b != nil) != tc.wantBlob {
-				t.Fatalf("blob present = %v, want %v", b != nil, tc.wantBlob)
-			}
+	f.configure(func(f *fakeAzure) { f.copyFails = false })
 
-			if b != nil && (b.copyStatus != "success" || b.contentType != "application/octet-stream" || !bytes.Equal(b.data, content)) {
-				t.Errorf("blob = %+v", b)
-			}
-		})
+	if err := promote(); err != nil {
+		t.Fatalf("promotion over a failed copy: %v", err)
+	}
+
+	b := f.blob(azureBlobKey(sha))
+	if b == nil || b.copyStatus != "success" || b.contentType != "application/octet-stream" || !bytes.Equal(b.data, content) {
+		t.Errorf("blob = %+v", b)
 	}
 }
 
+// A promotion that fails must not take away the blob that another upload of the
+// same content relies on: here the copy it started and gave up waiting for.
 func TestAzurePromoteStagingCanceledWhileCopying(t *testing.T) {
 	t.Parallel()
 
 	f, s := newAzureFixture(t, fakeAzureOptions{})
 
-	content := []byte("never finishes")
+	content := []byte("shared by two uploads")
 	sha := sha256Hex(content)
-	id, version := stageObject(t, f, s, content)
+	idA, versionA := stageObject(t, f, s, content)
+	idB, versionB := stageObject(t, f, s, content)
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -1029,7 +1034,7 @@ func TestAzurePromoteStagingCanceledWhileCopying(t *testing.T) {
 	polls := 0
 
 	f.configure(func(f *fakeAzure) {
-		f.copyPolls = 1 << 20
+		f.copyPolls = 5
 		f.onPendingHead = func() {
 			if polls++; polls == 2 {
 				cancel()
@@ -1037,51 +1042,195 @@ func TestAzurePromoteStagingCanceledWhileCopying(t *testing.T) {
 		}
 	})
 
-	if err := s.PromoteStaging(ctx, id, sha, version, nil); !errors.Is(err, context.Canceled) {
+	if err := s.PromoteStaging(ctx, idA, sha, versionA, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
 	}
 
-	if f.blob(azureBlobKey(sha)) != nil {
-		t.Error("an abandoned copy was left behind")
+	if ok, err := s.Exists(t.Context(), sha); err != nil || ok {
+		t.Errorf("Exists while the copy is pending = %v, %v; want false", ok, err)
+	}
+
+	if err := s.PromoteStaging(t.Context(), idB, sha, versionB, nil); err != nil {
+		t.Fatalf("promotion of the second upload: %v", err)
+	}
+
+	if ok, err := s.Exists(t.Context(), sha); err != nil || !ok {
+		t.Errorf("Exists = %v, %v; want true", ok, err)
+	}
+
+	if copies, deletes := f.opCount("copy"), f.opCount("delete"); copies != 1 || deletes != 0 {
+		t.Errorf("copies = %d, deletes = %d; want 1 and 0", copies, deletes)
 	}
 }
 
-func TestAzurePromoteStagingWithLeftoverCopy(t *testing.T) {
+// The blob may appear, or change, between the look at it and the copy.
+func TestAzurePromoteStagingTargetChangesMeanwhile(t *testing.T) {
 	t.Parallel()
 
+	content := []byte("stored by someone else")
+	sha := sha256Hex(content)
+	key := azureBlobKey(sha)
+
+	failed := func(b *fakeAzureBlob) { b.copyStatus = "failed" }
+
 	for _, tc := range []struct {
-		name       string
-		leftover   func(*fakeAzureBlob)
-		wantCopies int
+		name     string
+		leftover bool // a failed copy is there to begin with
+		always   bool // the target changes before every copy, not only the first
+		change   func(f *fakeAzure)
+		wantErr  error
 	}{
-		{"a copy still pending is awaited", func(b *fakeAzureBlob) { b.copyStatus, b.copyPolls = "pending", 2 }, 0},
-		{"a failed copy is redone", func(b *fakeAzureBlob) { b.copyStatus, b.copyFailure = "failed", "boom" }, 1},
+		{"another upload stored it", false, false, func(f *fakeAzure) { f.newBlobLocked(key, content) }, nil},
+		{"another upload replaced the failed copy", true, false, func(f *fakeAzure) { f.newBlobLocked(key, content) }, nil},
+		{"another copy is pending", false, false, func(f *fakeAzure) {
+			b := f.newBlobLocked(key, content)
+			b.copyStatus, b.copyPolls = "pending", 2
+		}, nil},
+		{"it never settles", true, true, func(f *fakeAzure) { failed(f.newBlobLocked(key, nil)) }, errAzureCopyCondition},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 
 			f, s := newAzureFixture(t, fakeAzureOptions{})
-
-			content := []byte("the real content")
-			sha := sha256Hex(content)
 			id, version := stageObject(t, f, s, content)
 
-			f.seed(azureBlobKey(sha), content[:3], tc.leftover)
-
-			if err := s.PromoteStaging(t.Context(), id, sha, version, map[string]string{"sha256": sha}); err != nil {
-				t.Fatal(err)
+			if tc.leftover {
+				f.seed(key, nil, failed)
 			}
 
-			if n := f.opCount("copy"); n != tc.wantCopies {
-				t.Errorf("copies = %d, want %d", n, tc.wantCopies)
-			}
+			changes, etag := 0, ""
 
-			if tc.wantCopies > 0 {
-				if b := f.blob(azureBlobKey(sha)); !bytes.Equal(b.data, content) || b.copyStatus != "success" {
-					t.Errorf("blob = %+v", b)
+			f.configure(func(f *fakeAzure) {
+				f.beforeCopy = func() {
+					if changes++; tc.always || changes == 1 {
+						tc.change(f)
+						etag = f.blobs[key].etag
+					}
 				}
+			})
+
+			if err := s.PromoteStaging(t.Context(), id, sha, version, nil); !errors.Is(err, tc.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+
+			if b := f.blob(key); b == nil || b.etag != etag {
+				t.Errorf("the blob of the other upload was replaced: %+v", b)
+			}
+
+			if n := f.opCount("delete"); n != 0 {
+				t.Errorf("deletes = %d, want 0", n)
 			}
 		})
+	}
+}
+
+// A copy accepted on the last attempt is awaited like any other.
+func TestAzurePromoteStagingLastAttemptIsAwaited(t *testing.T) {
+	t.Parallel()
+
+	f, s := newAzureFixture(t, fakeAzureOptions{})
+	content := []byte("accepted at last")
+	sha := sha256Hex(content)
+	key := azureBlobKey(sha)
+	id, version := stageObject(t, f, s, content)
+	tries := 0
+
+	f.seed(key, nil, func(b *fakeAzureBlob) { b.copyStatus = "failed" })
+	f.configure(func(f *fakeAzure) {
+		f.copyPolls = 2
+		f.beforeCopy = func() {
+			if tries++; tries < azureCopyAttempts {
+				f.newBlobLocked(key, nil).copyStatus = "failed"
+			}
+		}
+	})
+
+	if err := s.PromoteStaging(t.Context(), id, sha, version, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if b := f.blob(key); tries != azureCopyAttempts || b.copyStatus != "success" || !bytes.Equal(b.data, content) {
+		t.Errorf("after %d tries the blob is %+v", tries, b)
+	}
+}
+
+// List and Exists agree on a blob that is the target of a copy.
+func TestAzureListSkipsUnfinishedCopies(t *testing.T) {
+	t.Parallel()
+
+	sha := sha256Hex([]byte("copied"))
+
+	for status, want := range map[string]bool{"": true, "success": true, "pending": false, "failed": false, "aborted": false} {
+		t.Run("status "+status, func(t *testing.T) {
+			t.Parallel()
+
+			f, s := newAzureFixture(t, fakeAzureOptions{})
+			f.seed(azureBlobKey(sha), nil, func(b *fakeAzureBlob) { b.copyStatus, b.copyPolls = status, 5 })
+
+			ids, _, err := s.List(t.Context(), "", 10)
+			if err != nil || slices.Contains(ids, sha) != want {
+				t.Errorf("List = %v, %v; want the blob: %v", ids, err, want)
+			}
+
+			if ok, err := s.Exists(t.Context(), sha); err != nil || ok != want {
+				t.Errorf("Exists = %v, %v; want %v", ok, err, want)
+			}
+		})
+	}
+}
+
+func TestAzureLeftoverCopy(t *testing.T) {
+	t.Parallel()
+
+	content := []byte("the real content")
+	sha := sha256Hex(content)
+
+	stores := map[string]func(*testing.T, *fakeAzure, *AzureBlobStore) error{
+		"promote": func(t *testing.T, f *fakeAzure, s *AzureBlobStore) error {
+			t.Helper()
+
+			id, version := stageObject(t, f, s, content)
+
+			return s.PromoteStaging(t.Context(), id, sha, version, map[string]string{"sha256": sha})
+		},
+		"put": func(t *testing.T, _ *fakeAzure, s *AzureBlobStore) error {
+			t.Helper()
+
+			_, err := s.Put(t.Context(), bytes.NewReader(content), map[string]string{"sha256": sha})
+
+			return err
+		},
+	}
+
+	for _, tc := range []struct {
+		name     string
+		leftover func(*fakeAzureBlob)
+		wantData []byte
+	}{
+		{"a copy still pending is awaited", func(b *fakeAzureBlob) { b.copyStatus, b.copyPolls = "pending", 2 }, content[:3]},
+		{"a failed copy is redone", func(b *fakeAzureBlob) { b.copyStatus, b.copyFailure = "failed", "boom" }, content},
+	} {
+		for how, store := range stores {
+			t.Run(tc.name+"/"+how, func(t *testing.T) {
+				t.Parallel()
+
+				f, s := newAzureFixture(t, fakeAzureOptions{})
+				f.seed(azureBlobKey(sha), content[:3], tc.leftover)
+
+				if err := store(t, f, s); err != nil {
+					t.Fatal(err)
+				}
+
+				if ok, err := s.Exists(t.Context(), sha); err != nil || !ok {
+					t.Errorf("Exists = %v, %v; want true", ok, err)
+				}
+
+				// The seeded data tells a copy that was awaited from one that was redone.
+				if b := f.blob(azureBlobKey(sha)); !bytes.Equal(b.data, tc.wantData) {
+					t.Errorf("content = %q, want %q", b.data, tc.wantData)
+				}
+			})
+		}
 	}
 }
 

@@ -445,6 +445,34 @@ describe('PackageUploadZone', () => {
       wrapper.unmount()
     })
 
+    it('pacman: lists the waiting files, and a cancelled one is skipped', async () => {
+      const wrapper = mountZone({ repo: 'r', format: 'pacman' })
+      const names = ['a-1-1-any.pkg.tar.zst', 'b-1-1-any.pkg.tar.zst', 'c-1-1-any.pkg.tar.zst']
+      await pick(wrapper, ...names.map((n) => new File(['x'], n)))
+      await flushPromises()
+      expect(FakeXHR.all).toHaveLength(1)
+      expect(rows(wrapper).map((r) => r.find('p').text())).toEqual(names)
+      await rows(wrapper)[1].get('button').trigger('click')
+      only().respond(201)
+      await sent(2)
+      expect(FakeXHR.all[1].url).toBe('/repos/r/os/x86_64/c-1-1-any.pkg.tar.zst')
+      FakeXHR.all[1].respond(201)
+      await flushPromises()
+      expect(FakeXHR.all).toHaveLength(2)
+      expect(wrapper.emitted('uploaded')).toHaveLength(2)
+    })
+
+    it('pacman: leaving the page stops the files that still wait', async () => {
+      const wrapper = mountZone({ repo: 'r', format: 'pacman' })
+      await pick(wrapper, new File(['a'], 'a-1-1-any.pkg.tar.zst'), new File(['b'], 'b-1-1-any.pkg.tar.zst'), new File(['c'], 'c-1-1-any.pkg.tar.zst'))
+      await flushPromises()
+      wrapper.unmount()
+      await flushPromises()
+      expect(FakeXHR.all).toHaveLength(1)
+      expect(only().aborted).toBe(true)
+      expect(useToastStore().queue).toEqual([])
+    })
+
     it('cancelling while the npm document is still being built sends nothing', async () => {
       const wrapper = mountZone({ repo: 'r', format: 'npm' })
       await pick(wrapper, tgz(tarEntry('package/package.json', JSON.stringify({ name: 'w', version: '1.0.0' }))))

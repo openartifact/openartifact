@@ -21,7 +21,9 @@ export function useTokenList() {
 
   const list = useListQuery({
     filters: {
-      type: enumParam(TOKEN_TYPE_FILTERS, 'all'),
+      // The section opens on the caller's own tokens (see the router guard), so that is the
+      // default; `all` is written to the URL, or the guard would turn it into `personal`.
+      type: enumParam(TOKEN_TYPE_FILTERS, 'personal'),
       q: strParam(),
       expiring: enumParam(EXPIRING_FILTERS, ''),
       project: strParam(),

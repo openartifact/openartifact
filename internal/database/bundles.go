@@ -548,38 +548,37 @@ func manifestStored(
 	return false, rows.Err()
 }
 
-// RemoveBundleItem deletes an item only while the bundle is still a draft. The
-// draft check and the delete are one statement that row-locks the bundle, so a
-// concurrent seal cannot slip between them; a non-draft bundle yields
-// ErrBundleNotDraft. Removing an item that is already gone is a no-op.
+// RemoveBundleItem deletes an item, and with it the bundle's checks, only while
+// the bundle is still a draft. The bundle row is locked first, so a concurrent
+// seal cannot slip in between; a non-draft bundle yields ErrBundleNotDraft.
+// Removing an item that is already gone is a no-op.
 func (p *BundleStore) RemoveBundleItem(ctx context.Context, bundleID, sha256 string) error {
-	res, err := p.db.ExecContext(ctx,
-		`DELETE FROM release_bundle_items
-		 WHERE bundle_id = $1 AND sha256 = $2
-		   AND bundle_id IN (SELECT id FROM release_bundles WHERE id = $1 AND state = 'draft' FOR UPDATE)`,
-		bundleID, sha256,
-	)
+	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
+		return fmt.Errorf("failed to begin transaction: %w", err)
+	}
+
+	defer func() { _ = tx.Rollback() }()
+
+	if err := lockDraftBundle(ctx, tx, bundleID); err != nil {
 		return err
 	}
 
-	if n, _ := res.RowsAffected(); n > 0 {
+	res, err := tx.ExecContext(ctx, `DELETE FROM release_bundle_items WHERE bundle_id = $1 AND sha256 = $2`, bundleID, sha256)
+	if err != nil {
+		return fmt.Errorf("failed to remove bundle item: %w", err)
+	}
+
+	if n, _ := res.RowsAffected(); n == 0 {
 		return nil
 	}
 
-	var notDraft bool
-
-	err = p.db.QueryRowContext(ctx, `SELECT state <> 'draft' FROM release_bundles WHERE id = $1`, bundleID).Scan(&notDraft)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrBundleNotFound
-	}
-
-	if err != nil {
+	if err := dropBundleChecks(ctx, tx, bundleID); err != nil {
 		return err
 	}
 
-	if notDraft {
-		return ErrBundleNotDraft
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("failed to commit bundle item removal: %w", err)
 	}
 
 	return nil
@@ -706,7 +705,8 @@ func lockDraftBundle(ctx context.Context, tx *sql.Tx, bundleID string) error {
 // must be in draft state; otherwise ErrBundleNotDraft / ErrBundleNotFound is
 // returned and nothing is inserted. Items whose (bundle_id, sha256) already
 // exists are skipped. Each item's ID is filled in. A docker item whose manifest
-// is no longer stored yields ErrBundleItemNotStored.
+// is no longer stored yields ErrBundleItemNotStored. A new item drops the
+// bundle's checks.
 func (p *BundleStore) AddBundleItems(ctx context.Context, bundleID string, items []*models.ReleaseBundleItem) error {
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -723,12 +723,16 @@ func (p *BundleStore) AddBundleItems(ctx context.Context, bundleID string, items
 		return err
 	}
 
+	changed := false
+
 	for _, item := range items {
 		if item.Format == "docker" {
 			if err := checkDockerItemStored(ctx, tx, item); err != nil {
 				return fmt.Errorf("failed to add bundle item %q: %w", item.SHA256, err)
 			}
 		}
+
+		var added bool
 
 		err := tx.QueryRowContext(ctx, `
 			WITH ref AS (
@@ -746,14 +750,21 @@ func (p *BundleStore) AddBundleItems(ctx context.Context, bundleID string, items
 			)
 			SELECT COALESCE(
 				(SELECT id FROM ins),
-				(SELECT id FROM release_bundle_items WHERE bundle_id = $1 AND sha256 = $3))`,
+				(SELECT id FROM release_bundle_items WHERE bundle_id = $1 AND sha256 = $3)), EXISTS (SELECT 1 FROM ins)`,
 			bundleID, item.SourceRepoID, item.SHA256, item.ArtifactPath, item.Format, item.SizeBytes, item.AddedBy, orNow(item.AddedAt),
-		).Scan(&item.ID)
+		).Scan(&item.ID, &added)
 		if err != nil {
 			return fmt.Errorf("failed to add bundle item %q: %w", item.SHA256, err)
 		}
 
 		item.BundleID = bundleID
+		changed = changed || added
+	}
+
+	if changed {
+		if err := dropBundleChecks(ctx, tx, bundleID); err != nil {
+			return err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {

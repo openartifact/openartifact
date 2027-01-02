@@ -174,9 +174,9 @@ func sameETag(a, b string) bool {
 	return strings.Trim(a, `"`) == strings.Trim(b, `"`)
 }
 
-// PromoteStaging copies a staging object to the content-addressed key with a
-// server-side CopyObject (the bytes never pass through OpenArtifact). The copy
-// is conditional on the staging object still having the ETag that was
+// PromoteStaging copies a staging object to the content-addressed key (see
+// copyStaging; the bytes of a large object never pass through OpenArtifact). The
+// copy is conditional on the staging object still having the ETag that was
 // verified, so an overwrite through the still-valid upload URL after
 // verification cannot put unverified bytes under a content-addressed key. When
 // the blob already exists the copy is skipped: content-addressed objects with

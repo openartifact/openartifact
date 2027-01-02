@@ -105,12 +105,30 @@ describe('form <-> API body', () => {
       serviceAccountId: 'sa2',
       ttlMinutes: 30,
       enabled: false,
-      rows: [{ claim: 'project_path', patterns: 'g/p, g/q' }],
+      rows: [{ claim: 'project_path', patterns: 'g/p, g/q', stored: ['g/p', 'g/q'] }],
       discoveryMode: 'anonymous',
       jwks: '',
       allowPrivateIssuer: false,
       tokenKind: 'deploy',
     })
+  })
+
+  it('sends values the form did not change back as they are stored', () => {
+    const conditions = [
+      { claim: 'sub', patterns: ['project:a/b:ref:x,y', 'project:a/c:*'] },
+      { claim: 'ref', patterns: ['main', 'v*'] },
+    ]
+    for (const seconds of [60, 90, 100, 3599, 3600]) {
+      const form = { ...formOf({ ...inputOf(valid()), id: 'p1', token_ttl_seconds: seconds, conditions } as OidcPolicy), name: 'renamed' }
+      expect(inputOf(form)).toMatchObject({ name: 'renamed', token_ttl_seconds: seconds, conditions })
+      expect(policyProblem(form)).toBeNull()
+    }
+  })
+
+  it('keeps a stored pattern with a comma when another line of the row is edited', () => {
+    const [row] = formOf({ conditions: [{ claim: 'sub', patterns: ['ref:x,y', 'ref:z'] }] } as OidcPolicy).rows
+    expect(row!.patterns).toBe('ref:x,y\nref:z')
+    expect(conditionsOf([{ ...row!, patterns: 'ref:x,y\nref:a, ref:b' }])).toEqual([{ claim: 'sub', patterns: ['ref:x,y', 'ref:a', 'ref:b'] }])
   })
 
   it('sends the token kind, deploy unless an administrator picked access', () => {

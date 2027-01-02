@@ -20,9 +20,13 @@ export function compareTimestamps(a: string | null | undefined, b: string | null
   return x < y ? -1 : x > y ? 1 : 0
 }
 
+const PLAIN_DATE = /^\d{4}-\d{2}-\d{2}$/
+
+/** A plain date (`2026-12-24`, no time) is a calendar day and reads the same in every zone; `Date` parses it as midnight UTC. */
 export function formatDate(value: DateInput, fallback = '—'): string {
   const d = toDate(value)
-  return d ? d.toLocaleDateString(formatLocale(), { dateStyle: 'medium' }) : fallback
+  const timeZone = typeof value === 'string' && PLAIN_DATE.test(value) ? 'UTC' : undefined
+  return d ? d.toLocaleDateString(formatLocale(), { dateStyle: 'medium', timeZone }) : fallback
 }
 
 export function formatDateTime(value: DateInput, fallback = '—'): string {
@@ -37,8 +41,8 @@ export function formatTimestamp(value: DateInput, fallback = '—'): string {
 }
 
 /**
- * Timestamp in UTC regardless of the viewer's zone ("2026-10-22 14:03:07"), for logs that are
- * compared with server logs and exports, which are always UTC.
+ * Timestamp in UTC regardless of the viewer's zone ("2026-10-22 14:03:07"), for system health
+ * and other readings that are compared with server logs and exports, which are always UTC.
  */
 export function formatUtc(value: DateInput, fallback = '—'): string {
   const d = toDate(value)

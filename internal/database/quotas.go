@@ -297,8 +297,11 @@ func (p *QuotaStore) DecrementStorageUsage(ctx context.Context, repoID string, s
 // without a blob (conan restored from an old backup) still counts as one
 // artifact of size 0 through the LEFT JOIN below. Docker counts a manifest as one
 // artifact and every layer/config blob the repository holds (docker_blobs) as
-// bytes only (n = 0), so an image with many layers is one artifact. Proxy
-// caches are not metered: they have no rows in these tables.
+// bytes only (n = 0), so an image with many layers is one artifact. A Nix NAR
+// waiting for its narinfo holds its bytes from the upload on (n = 0), until the
+// path takes them over or the sweep releases them; one staged without a
+// reservation (reserved_bytes = 0) holds nothing. Proxy caches are not metered:
+// they have no rows in these tables.
 //
 // Soft-deleted rows (deleted_at set) are intentionally NOT filtered out: a
 // trashed package keeps its blob and its quota usage until it is purged, and
@@ -307,7 +310,8 @@ func (p *QuotaStore) DecrementStorageUsage(ctx context.Context, repoID string, s
 const quotaUsageRowsSQL = `
 SELECT repository_id, blob_id, (role = 'primary')::int AS n FROM package_files
 UNION ALL SELECT repository_id, blob_id, 1 FROM docker_manifests
-UNION ALL SELECT repository_id, blob_id, 0 FROM docker_blobs`
+UNION ALL SELECT repository_id, blob_id, 0 FROM docker_blobs
+UNION ALL SELECT repository_id, blob_id, 0 FROM nix_pending_nars WHERE reserved_bytes > 0`
 
 // The reconcile statements rewrite the usage counters to the values computed
 // from the rows and return how many counters changed. Repositories with rows

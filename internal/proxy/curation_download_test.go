@@ -397,13 +397,68 @@ func TestDownloadCoordinates(t *testing.T) {
 		{"maven snapshot", mavenDownloadCoordinates, "g/a/1.0-SNAPSHOT/a-1.0-20240101.120000-3.module", &coord{"g:a", "1.0-SNAPSHOT"}},
 		{"maven checksum", mavenDownloadCoordinates, "g/a/1.0/a-1.0.jar.sha1", nil},
 		{"maven snapshot metadata", mavenDownloadCoordinates, "g/a/1.0-SNAPSHOT/maven-metadata.xml", nil},
-		{"maven foreign file", mavenDownloadCoordinates, "g/a/1.0/b-1.0.jar", nil},
+		{"maven foreign file", mavenDownloadCoordinates, "g/a/1.0/b-1.0.jar", &coord{"g:a", "1.0"}},
+		{"maven no version directory", mavenDownloadCoordinates, "g/a/archetype-catalog.xml", nil},
+		{
+			"maven sbt plugin",
+			mavenDownloadCoordinates,
+			"org/acme/plug_2.12_1.0/2.1/plug_2.12_1.0-2.1.jar",
+			&coord{"org.acme:plug_2.12_1.0", "2.1"},
+		},
+		{
+			"maven old sbt plugin",
+			mavenDownloadCoordinates,
+			"org/acme/plug_2.12_1.0/2.1/plug-2.1.pom",
+			&coord{"org.acme:plug_2.12_1.0", "2.1"},
+		},
+		{"maven old sbt plugin checksum", mavenDownloadCoordinates, "org/acme/plug_2.12_1.0/2.1/plug-2.1.pom.sha1", nil},
+		{
+			"maven sbt ivy layout",
+			mavenDownloadCoordinates,
+			"org.acme/plug/scala_2.12/sbt_1.0/2.1/jars/plug.jar",
+			&coord{"org.acme:plug", "2.1"},
+		},
+		{
+			"maven artifact named like a scala version",
+			mavenDownloadCoordinates,
+			"org/acme/scala_x/1.0/scala_x-1.0.jar",
+			&coord{"org.acme:scala_x", "1.0"},
+		},
+		{
+			"maven artifact named like metadata",
+			mavenDownloadCoordinates,
+			"g/maven-metadata-x/1.0/maven-metadata-x-1.0.jar",
+			&coord{"g:maven-metadata-x", "1.0"},
+		},
+		{"maven nested archetype catalog", mavenDownloadCoordinates, "org/acme/lib/archetype-catalog.xml", nil},
+		{"maven scala_ module", mavenDownloadCoordinates, "org/acme/scala_utils/1.0/utils-1.0.jar", &coord{"org.acme:scala_utils", "1.0"}},
+		{"ivy scala_ revision", ivyDownloadCoordinates, "org.acme/lib/scala_2.12/jars/lib.jar", &coord{"org.acme:lib", "scala_2.12"}},
+		{"ivy sbt_ revision", ivyDownloadCoordinates, "org.acme/lib/sbt_1.0/ivys/ivy.xml", &coord{"org.acme:lib", "sbt_1.0"}},
 		{"maven dot segment", mavenDownloadCoordinates, "g/../1.0/a-1.0.module", nil},
 		{"ivy ivy.xml", ivyDownloadCoordinates, "org/mod/1.0/ivy.xml", &coord{"org:mod", "1.0"}},
 		{"ivy jar", ivyDownloadCoordinates, "org/mod/1.0/jars/mod.jar", &coord{"org:mod", "1.0"}},
 		{"sbt maven layout", ivyDownloadCoordinates, "com/example/lib/1.0/lib-1.0.jar", &coord{"com.example:lib", "1.0"}},
 		{"ivy metadata", ivyDownloadCoordinates, "com/example/lib/maven-metadata.xml", nil},
 		{"ivy checksum", ivyDownloadCoordinates, "org/mod/1.0/ivy.xml.sha1", nil},
+		{"sbt plugin", ivyDownloadCoordinates, "org/acme/plug_2.12_1.0/2.1/plug_2.12_1.0-2.1.jar", &coord{"org.acme:plug_2.12_1.0", "2.1"}},
+		{"sbt old plugin", ivyDownloadCoordinates, "org/acme/plug_2.12_1.0/2.1/plug-2.1.jar", &coord{"org.acme:plug_2.12_1.0", "2.1"}},
+		{
+			"sbt old plugin snapshot",
+			ivyDownloadCoordinates,
+			"org/acme/plug_2.12_1.0/2.1-SNAPSHOT/plug-2.1-20240101.120000-3.jar",
+			&coord{"org.acme:plug_2.12_1.0", "2.1-SNAPSHOT"},
+		},
+		{"sbt old plugin checksum", ivyDownloadCoordinates, "org/acme/plug_2.12_1.0/2.1/plug-2.1.jar.sha1", nil},
+		{"sbt ivy layout", ivyDownloadCoordinates, "org.acme/plug/scala_2.12/sbt_1.0/2.1/jars/plug.jar", &coord{"org.acme:plug", "2.1"}},
+		{
+			"sbt ivy layout ivy.xml",
+			ivyDownloadCoordinates,
+			"org.acme/plug/scala_2.12/sbt_1.0/2.1/ivys/ivy.xml",
+			&coord{"org.acme:plug", "2.1"},
+		},
+		{"sbt ivy layout, sbt only", ivyDownloadCoordinates, "org.acme/plug/sbt_1.0/2.1/jars/plug.jar", &coord{"org.acme:plug", "2.1"}},
+		{"sbt ivy layout checksum", ivyDownloadCoordinates, "org.acme/plug/scala_2.12/sbt_1.0/2.1/jars/plug.jar.sha1", nil},
+		{"ivy underscore in a module", ivyDownloadCoordinates, "org/my_mod/1.0/jars/my_mod.jar", &coord{"org:my_mod", "1.0"}},
 		{"deb", debCoordinates, "pool/main/h/hello/hello_1.0-1_amd64.deb", &coord{"hello", "1.0-1"}},
 		{"deb flat", debCoordinates, "hello_1.0-1_amd64.deb", &coord{"hello", "1.0-1"}},
 		{"deb source", debCoordinates, "pool/main/h/hello/hello_1.0.orig.tar.xz", nil},
@@ -547,3 +602,46 @@ func TestCurationHoldsCachedFilesTheUpstreamNoLongerLists(t *testing.T) {
 }
 
 func forgetRelease(e *models.ProxyCacheEntry) { e.Release = nil }
+
+// The files of an sbt plugin are gated in both layouts sbt publishes them in,
+// and when their names lack the _<scala>_<sbt> suffix of the directory.
+func TestCurationCoversSbtPlugins(t *testing.T) {
+	const (
+		oldName = "com/eed3si9n/sbt-assembly_2.12_1.0/2.1.5/sbt-assembly-2.1.5"
+		newName = "com/eed3si9n/sbt-assembly_2.12_1.0/2.1.5/sbt-assembly_2.12_1.0-2.1.5"
+		ivyPath = "com.eed3si9n/sbt-assembly/scala_2.12/sbt_1.0/2.1.5/jars/sbt-assembly.jar"
+	)
+
+	files := map[string]string{}
+	for _, p := range []string{oldName + ".jar", oldName + ".pom", newName + ".jar", ivyPath} {
+		files[p] = "x"
+	}
+
+	for _, tc := range []struct{ format, mode, path string }{
+		{"maven", curation.ModeDenylist, newName + ".jar"},
+		{"maven", curation.ModeDenylist, oldName + ".jar"},
+		{"maven", curation.ModeDenylist, oldName + ".pom"},
+		{"maven", curation.ModeAllowlist, oldName + ".jar"},
+		{"sbt", curation.ModeDenylist, newName + ".jar"},
+		{"sbt", curation.ModeDenylist, oldName + ".jar"},
+		{"sbt", curation.ModeDenylist, ivyPath},
+		{"ivy", curation.ModeDenylist, oldName + ".jar"},
+		{"ivy", curation.ModeDenylist, ivyPath},
+	} {
+		t.Run(tc.format+"/"+tc.mode+"/"+tc.path, func(t *testing.T) {
+			f := newIvyFixture(t, tc.format, files)
+			f.repo.CurationMode = tc.mode
+
+			rules := &dlRules{} // the allowlist has no rule, so nothing is allowed
+			if tc.mode == curation.ModeDenylist {
+				rules.rules = []curation.Rule{dlRule(curation.ActionBlock, "com.eed3si9n:sbt-assembly*", "2.1.5")}
+			}
+
+			f.svc.WithCuration(rules)
+
+			if w := f.do(http.MethodGet, tc.path); w.Code != http.StatusForbidden {
+				t.Errorf("status = %d, want 403", w.Code)
+			}
+		})
+	}
+}

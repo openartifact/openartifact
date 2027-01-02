@@ -101,6 +101,7 @@ Admins can configure AI in **Settings > AI analysis** (`/settings/ai`) or with `
 How saved settings combine with env and YAML:
 
 - Once `ai.enabled` has been saved, the database decides `enabled`. Every other field uses the stored value when it is not empty, and the env or YAML value otherwise.
+- The API key from env or YAML goes only to the endpoint from env or YAML. When you save another provider or base URL without a key, requests to it carry no key.
 - Without a saved setting, env and YAML apply.
 - `auto_analyze` is stored as `ai.auto_analyze` and wins over `AI_AUTO_ANALYZE` whenever it is saved, independent of `ai.enabled`.
 - `GET /api/v1/admin/ai/config` returns the effective settings, so AI enabled through env or YAML shows as enabled.

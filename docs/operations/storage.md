@@ -325,7 +325,7 @@ Files up to 5 GiB use one `PUT`. Larger files, up to 5 TiB, use a [multipart upl
 
 | Backend | Upload URL | Notes |
 |---|---|---|
-| `s3`, `garage`, `seaweedfs` | presigned `PUT` (SigV4) | multipart through S3 `UploadPart`; promoting an object above 4 GiB uses `UploadPartCopy` because `CopyObject` refuses sources above 5 GiB |
+| `s3`, `garage`, `seaweedfs` | presigned `PUT` (SigV4) | multipart through S3 `UploadPart`; an object above 5 MiB is promoted with a multipart copy (`UploadPartCopy`) inside the bucket, a smaller one is read and written by the server |
 | `gcs` | presigned `PUT` through the S3-compatible API | same code path as S3; parts are not verifiable against the real service here |
 | `azure` | service SAS `PUT` (block blob) | Azure limits a single `PUT` to 5000 MiB, so larger files must use multipart (staged blocks, committed at `complete`). `azureEndpoint` points at Azurite or a sovereign cloud |
 | `filesystem` | short-lived HMAC-signed URL served by OpenArtifact itself | the URL uses the request origin, so the client must reach OpenArtifact at the address it called (an explicit `BASE_URL` overrides it); staging lives in `<path>/staging` |
@@ -463,7 +463,7 @@ curl -sS -X POST "https://artifacts.example.com/api/v1/repositories/files/upload
 
 Object-store limits to keep in mind when the server promotes a large object:
 
-- **S3 and Garage** cap a copy source at 5 GiB. The server handles this with ranged `UploadPartCopy`.
+- **S3 and Garage** cap a copy source at 5 GiB. The server copies larger objects in ranges with `UploadPartCopy`.
 - **GCS** has no `UploadPartCopy`, and a plain copy is one synchronous request whose duration grows with the object. The server composes the staged object instead (a one-component XML API `compose`, pinned to the verified generation). No bytes are rewritten, and the time does not depend on the size.
 
 ### Staging and cleanup
@@ -476,7 +476,7 @@ A cleanup worker runs every 5 minutes. It:
 - removes the rows of completed uploads after `expires_at`;
 - sweeps the `staging/` prefix: objects older than `presignUploadTtl` plus the 1 hour grace period that have no upload row are deleted, for example after a re-`PUT` following cleanup, a mismatch, or a repository delete cascade.
 
-The sweep and the abort endpoint also abort the backend's in-progress multipart upload. As defence in depth, add a bucket lifecycle rule that expires the `staging/` prefix after 1 to 2 days, plus an `AbortIncompleteMultipartUpload` rule (`DaysAfterInitiation: 2`).
+The sweep and the abort endpoint also abort the backend's in-progress multipart upload. As defence in depth, add a bucket lifecycle rule that expires the `staging/` prefix after 1 to 2 days, plus an `AbortIncompleteMultipartUpload` rule (`DaysAfterInitiation: 2`) for the whole bucket. The second rule also removes the multipart copy that a server stopped in the middle of a promotion leaves open.
 
 ### Quota, license and secret scanning
 

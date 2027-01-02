@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: e3b97859e60f256c01a39e049cda404f08f42524e9ad1baccbf0dddd95495368 -->
+<!-- English source sha256: 4aa14aefaf347b170f837018e775d08688b5b362241a0748d0534723f334b98a -->
 
 # 监控与日志
 
@@ -552,7 +552,7 @@ UI 设置 `service.name=openartifact-web`:按它过滤即可把 UI 与服务端�
 
 ## 审计日志
 
-服务端记录谁改了什么。事件存在 `audit_logs` 表中,在 UI 的 **设置 > 审计日志**(`/settings/audit`)下展示。
+服务端记录谁改了什么。事件存在 `audit_logs` 表中,在 UI 的 **设置 > 审计日志**(`/settings/audit`)下展示。该页按查看者的本地时区显示每条事件,精确到秒。API 与 JSONL/CSV 导出仍使用 UTC 的 RFC 3339 时间戳。
 
 项目成员无需管理员权限即可读取与自己有关的那一段(项目自身的事件及其仓库的事件):见[项目动态](../security/projects.md#项目活动)。
 

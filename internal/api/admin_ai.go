@@ -263,7 +263,7 @@ func (h *AdminAIHandler) keyInForce(ctx context.Context, cfg *ai.Config, keyless
 	}
 
 	// The stored values over env's even before AI was ever switched on or off.
-	saved, err := ai.LoadSettingsChecked(ctx, overlayStored{h.db}, h.envAI)
+	saved, err := ai.LoadSettingsChecked(ctx, overlayStored{SettingReader: h.db}, h.envAI)
 	if err != nil {
 		return "", aiSettingsUnreadableMsg
 	}
@@ -292,10 +292,18 @@ func (h *AdminAIHandler) keyInForce(ctx context.Context, cfg *ai.Config, keyless
 }
 
 // overlayStored makes ai.LoadSettings read the stored values even when AI was
-// never switched on or off.
-type overlayStored struct{ ai.SettingReader }
+// never switched on or off, with those in patch in place of the stored ones.
+type overlayStored struct {
+	ai.SettingReader
+
+	patch map[string]string
+}
 
 func (s overlayStored) GetSystemSetting(ctx context.Context, key string) (string, error) {
+	if v, ok := s.patch[key]; ok {
+		return v, nil
+	}
+
 	v, err := s.SettingReader.GetSystemSetting(ctx, key)
 	if key == ai.SettingEnabled && v == "" && err == nil {
 		v = "true"
@@ -325,30 +333,39 @@ func aiPatchStatus(msg string) int {
 	return http.StatusBadRequest
 }
 
-// keyWouldFollowEndpoint reports whether saving p would send a key already in
-// force (stored, or from env) to a different endpoint without the request
-// supplying a key of its own. A new key, or an explicit empty one that clears
-// it, is fine.
-func (h *AdminAIHandler) keyWouldFollowEndpoint(ctx context.Context, p *aiConfigPatch) bool {
-	cur := ai.LoadSettings(ctx, h.db, h.envAI).Config
-	if cur.APIKey == "" || (p.APIKey != nil && *p.APIKey != aiAPIKeyMask) {
-		return false
+// keyWouldFollowEndpoint reports whether saving p changes the endpoint of the
+// saved configuration while it has a key (stored, or env's for its own
+// endpoint) and the request supplies none. A new key, or an explicit empty one
+// that clears it, is fine. The saved values count even before AI was ever
+// switched on or off: a key waiting for that must not follow an endpoint either.
+func (h *AdminAIHandler) keyWouldFollowEndpoint(ctx context.Context, p *aiConfigPatch) (bool, error) {
+	if p.APIKey != nil && *p.APIKey != aiAPIKeyMask {
+		return false, nil
 	}
 
-	provider, baseURL := cur.Provider, cur.BaseURL
+	cur, err := ai.LoadSettingsChecked(ctx, overlayStored{SettingReader: h.db}, h.envAI)
+	if err != nil || cur.Config.APIKey == "" {
+		return false, err //nolint:wrapcheck // the caller answers with a fixed message
+	}
+
+	patch := make(map[string]string, 2)
 	if p.Provider != nil {
-		provider = *p.Provider
+		patch[ai.SettingProvider] = *p.Provider
 	}
 
 	if p.BaseURL != nil {
-		baseURL = *p.BaseURL
+		patch[ai.SettingBaseURL] = *p.BaseURL
 	}
 
-	return ai.EffectiveBaseURL(provider, baseURL) != ai.EffectiveBaseURL(cur.Provider, cur.BaseURL)
+	next, err := ai.LoadSettingsChecked(ctx, overlayStored{SettingReader: h.db, patch: patch}, h.envAI)
+
+	return ai.EffectiveBaseURL(next.Config.Provider, next.Config.BaseURL) !=
+		ai.EffectiveBaseURL(cur.Config.Provider, cur.Config.BaseURL), err //nolint:wrapcheck // as above
 }
 
-// putConfigProblem returns the error code and message of a PUT body that must
-// be refused, or an empty message when it is acceptable.
+// putConfigProblem returns the error code (see aiPatchStatus for the status) and
+// message of a PUT body that must be refused, or an empty message when it is
+// acceptable.
 func (h *AdminAIHandler) putConfigProblem(ctx context.Context, body *aiConfigPatch) (string, string) {
 	if msg := body.validate(); msg != "" {
 		return "validation_failed", msg
@@ -358,7 +375,11 @@ func (h *AdminAIHandler) putConfigProblem(ctx context.Context, body *aiConfigPat
 		return "validation_failed", msg
 	}
 
-	if h.keyWouldFollowEndpoint(ctx, body) {
+	switch follows, err := h.keyWouldFollowEndpoint(ctx, body); {
+	case err != nil:
+		h.log.Errorw("failed to read the stored AI settings", "error", err)
+		return aiPatchErrorCode(aiSettingsUnreadableMsg), aiSettingsUnreadableMsg
+	case follows:
 		return aiAPIKeyRequiredCode, aiEndpointChangedMsg
 	}
 
@@ -378,7 +399,7 @@ func (h *AdminAIHandler) handlePutConfig(w http.ResponseWriter, r *http.Request)
 	}
 
 	if code, msg := h.putConfigProblem(r.Context(), &body); msg != "" {
-		writeError(w, http.StatusBadRequest, code, msg)
+		writeError(w, aiPatchStatus(msg), code, msg)
 		return
 	}
 

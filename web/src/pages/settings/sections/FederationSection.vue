@@ -152,7 +152,7 @@ const columns: ListColumn[] = [
   { key: 'actions', label: t('sx.fed.col.actions'), actions: true },
 ]
 
-const repoPath = (row: FederationRepoRow): string => `/repos/${encodeURIComponent(row.repository)}?tab=federation`
+const repoPath = (row: FederationRepoRow): string => `/repos/${encodeURIComponent(row.repository)}?tab=settings`
 
 function stateLabel(row: FederationRepoRow): string {
   if (row.state === 'attention') return tp('sx.fed.state.attention', { n: row.attention })
