@@ -96,7 +96,8 @@ func getImage(t *testing.T, repo *models.Repository, pkgs imagePackages, admin b
 			"5",
 		) + `","annotations":{"in-toto.io/predicate-type":"https://slsa.dev/provenance/v1"}}]}`,
 		testDigest("5"): `{"predicate":{"buildDefinition":{"internalParameters":{"buildConfig":{"llbDefinition":[
-			{"id":"step0","op":{"Op":{"source":{"identifier":"docker-image://debian:13@sha256:dd"}}}}]}}},
+			{"id":"step0","op":{"Op":{"source":{"identifier":"docker-image://debian:13@sha256:dd"}}}},
+			{"id":"step1","inputs":["step0:0"],"op":{"Op":{}}}]}}},
 			"runDetails":{"metadata":{"buildkit_metadata":{"layers":{"step0:0":[[{"digest":"` + testDigest("1") + `"}]]}}}}}}`,
 	}}
 

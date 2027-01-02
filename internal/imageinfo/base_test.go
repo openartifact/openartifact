@@ -43,19 +43,38 @@ func TestAddBaseFromBuildKit(t *testing.T) {
 	}
 }
 
-// provenance names two sources: a build stage on "a" and the base "b", which
-// has the layers of "a" and one more.
+// provenanceV1 names three images: "a", with the first layer of the others,
+// "same", with the layers of the base, and "more", with those of the whole image.
+// Only the base "b" is what the result, step8, starts from: the command mounts
+// the files of "more", the file operation copies from "a", and the merge lays
+// "same" on top.
 const provenanceV1 = `{"predicate":{"buildDefinition":{"internalParameters":{"buildConfig":{"llbDefinition":[
-	{"id":"step0","op":{"Op":{"source":{"identifier":"docker-image://a:1@sha256:aa"}}}},
-	{"id":"step1","op":{"Op":{"source":{"identifier":"docker-image://b:1"}}}},
-	{"id":"step2","op":{"Op":{"source":{"identifier":"local://context"}}}},
-	{"id":"step3","op":{"Op":{"exec":{}}}}]}}},
+	{"id":"step0","op":{"Op":{"source":{"identifier":"docker-image://more:1"}}}},
+	{"id":"step1","op":{"Op":{"source":{"identifier":"docker-image://same:1"}}}},
+	{"id":"step2","op":{"Op":{"source":{"identifier":"docker-image://a:1@sha256:aa"}}}},
+	{"id":"step3","op":{"Op":{"source":{"identifier":"docker-image://b:1@sha256:bb"}}}},
+	{"id":"step4","inputs":["step0:0","step3:0"],"op":{"Op":{"exec":{"mounts":[
+		{"dest":"/m","output":-1},{"dest":"/c","input":-1,"output":-1},{"dest":"/","input":1}]}}}},
+	{"id":"step5","inputs":["step2:0","step4:0"],"op":{"Op":{"file":{"actions":[
+		{"input":1,"secondaryInput":-1,"output":-1},{"input":2,"secondaryInput":0,"output":0}]}}}},
+	{"id":"step6","inputs":["step5:0","step1:0"],"op":{"Op":{"merge":{"inputs":[{},{"input":1}]}}}},
+	{"id":"step7","inputs":["step6:0"],"op":{"Op":{"exec":{"mounts":[{"dest":"/"}]}}}},
+	{"id":"step8","inputs":["step7:0"],"op":{"Op":{}}}]}}},
 	"runDetails":{"metadata":{"buildkit_metadata":{"layers":{
-	"step0:0":[[{"digest":"l1"}]],"step1:0":[[{"digest":"l1"},{"digest":"l2"}]],"step2:0":[[{"digest":"l1"},{"digest":"l2"},{"digest":"l3"}]]}}}}}}`
+	"step0:0":[[{"digest":"l1"},{"digest":"l2"},{"digest":"l3"}]],"step1:0":[[{"digest":"l1"},{"digest":"l2"}]],
+	"step2:0":[[{"digest":"l1"}]],"step3:0":[[{"digest":"l1"}],[{"digest":"l1"},{"digest":"l2"}]]}}}}}}`
 
 const provenanceV02 = `{"predicate":{"buildConfig":{"llbDefinition":[
-	{"id":"step0","op":{"Op":{"source":{"identifier":"docker-image://a:1@sha256:aa"}}}}]},
+	{"id":"step0","op":{"Op":{"source":{"identifier":"docker-image://a:1@sha256:aa"}}}},
+	{"id":"step1","inputs":["step0:0"],"op":{"Op":{}}}]},
 	"metadata":{"https://mobyproject.org/buildkit@v1#metadata":{"layers":{"step0:0":[[{"digest":"l1"}]]}}}}}`
+
+// provenanceOf is a build of the given steps after an image source step0 with the layer l1.
+func provenanceOf(steps string) string {
+	return `{"predicate":{"buildConfig":{"llbDefinition":[
+	{"id":"step0","op":{"Op":{"source":{"identifier":"docker-image://a:1"}}}},` + steps + `]},
+	"metadata":{"https://mobyproject.org/buildkit@v1#metadata":{"layers":{"step0:0":[[{"digest":"l1"}]]}}}}}`
+}
 
 const provenanceMin = `{"predicate":{"buildDefinition":{"resolvedDependencies":[{"uri":"pkg:docker/a@1","digest":{"sha256":"aa"}}]}}}`
 
@@ -65,11 +84,30 @@ func TestAddBase(t *testing.T) {
 		layers           []string
 		want             string
 	}{
-		{"the source with the most layers of the image", provenanceV1, []string{"l1", "l2", "l3"}, "b:1  2"},
-		{"not a build stage that read more", provenanceV1, []string{"l1", "x"}, "a:1 sha256:aa 1"},
-		{"nothing added to the base", provenanceV1, []string{"l1", "l2"}, "b:1  2"},
+		{"the image the result starts from", provenanceV1, []string{"l1", "l2", "l3"}, "b:1 sha256:bb 2"},
+		{"nothing added to the base", provenanceV1, []string{"l1", "l2"}, "b:1 sha256:bb 2"},
+		{"the chain the image has", provenanceV1, []string{"l1", "x"}, "b:1 sha256:bb 1"},
 		{"SLSA v0.2", provenanceV02, []string{"l1", "l2"}, "a:1 sha256:aa 1"},
-		{"no source shares layers", provenanceV1, []string{"x", "l1"}, ""},
+		{"the base shares no layers", provenanceV1, []string{"x", "l1"}, ""},
+		{
+			"FROM scratch with files of an image",
+			provenanceOf(`{"id":"step1","inputs":["step0:0"],"op":{"Op":{"file":{"actions":[{"input":-1,"secondaryInput":0,"output":0}]}}}},
+				{"id":"step2","inputs":["step1:0"],"op":{"Op":{}}}`),
+			[]string{"l1"}, "",
+		},
+		{
+			"steps that read each other",
+			provenanceOf(`{"id":"step1","inputs":["step1:0"],"op":{"Op":{"exec":{"mounts":[{"dest":"/"}]}}}},
+				{"id":"step2","inputs":["step1:0"],"op":{"Op":{}}}`),
+			[]string{"l1"}, "",
+		},
+		{
+			"file actions that start from each other",
+			provenanceOf(`{"id":"step1","inputs":["step0:0"],"op":{"Op":{"file":{"actions":[{"input":1,"output":0}]}}}},
+				{"id":"step2","inputs":["step1:0"],"op":{"Op":{}}}`),
+			[]string{"l1"}, "",
+		},
+		{"a step that is not there", provenanceOf(`{"id":"step1","inputs":["step9:0"],"op":{"Op":{}}}`), []string{"l1"}, ""},
 		{"mode=min records no layers", provenanceMin, []string{"l1"}, ""},
 		{"damaged", `{"predicate":[]}`, []string{"l1"}, ""},
 	} {

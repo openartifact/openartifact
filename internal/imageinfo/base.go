@@ -7,6 +7,8 @@ package imageinfo
 import (
 	"encoding/json"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -78,18 +80,130 @@ func Provenance(manifest []byte) []string {
 	return out
 }
 
+// buildConfig is the graph of operations of a build: every step names the
+// outputs it reads ("step0:0"), and the last one, without an operation of its
+// own, reads the result.
 type buildConfig struct {
 	//nolint:tagliatelle // BuildKit's wire format
-	Steps []struct {
-		ID string `json:"id"`
+	Steps []buildStep `json:"llbDefinition"`
+}
+
+//nolint:tagliatelle // BuildKit's wire format
+type buildStep struct {
+	ID     string   `json:"id"`
+	Inputs []string `json:"inputs"`
+	Op     struct {
 		Op struct {
-			Op struct {
-				Source *struct {
-					Identifier string `json:"identifier"`
-				} `json:"source"`
-			} `json:"Op"`
-		} `json:"op"`
-	} `json:"llbDefinition"`
+			Source *struct {
+				Identifier string `json:"identifier"`
+			} `json:"source"`
+			Exec *struct {
+				Mounts []opOutput `json:"mounts"`
+			} `json:"exec"`
+			File *struct {
+				Actions []opOutput `json:"actions"`
+			} `json:"file"`
+			Merge *struct {
+				Inputs []opOutput `json:"inputs"`
+			} `json:"merge"`
+		} `json:"Op"`
+	} `json:"op"`
+}
+
+// opOutput is a mount of a command or an action on files: the output it writes,
+// and the index of the input that output starts from. Either is negative for none.
+type opOutput struct {
+	Input  int `json:"input"`
+	Output int `json:"output"`
+}
+
+// base returns the source the result of the build starts from and the reference
+// to its output. It follows the file system each step changes, not what the step
+// only reads: the files of another build stage are no base.
+func (c buildConfig) base() (string, string) {
+	if len(c.Steps) == 0 {
+		return "", ""
+	}
+
+	byID := make(map[string]buildStep, len(c.Steps))
+	for _, s := range c.Steps {
+		byID[s.ID] = s
+	}
+
+	ref := c.Steps[len(c.Steps)-1].input(0)
+
+	// A path visits a step once; the bound ends the walk of a damaged graph.
+	for range c.Steps {
+		id, output, _ := strings.Cut(ref, ":")
+
+		s, ok := byID[id]
+		if !ok {
+			return "", ""
+		}
+
+		if s.Op.Op.Source != nil {
+			return s.Op.Op.Source.Identifier, ref
+		}
+
+		n, err := strconv.Atoi(output)
+		if err != nil {
+			return "", ""
+		}
+
+		ref = s.startsFrom(n)
+	}
+
+	return "", ""
+}
+
+func (s buildStep) input(n int) string {
+	if n < 0 || n >= len(s.Inputs) {
+		return ""
+	}
+
+	return s.Inputs[n]
+}
+
+// startsFrom returns the input the step made an output from, "" when it started
+// empty or the operation has no such input.
+func (s buildStep) startsFrom(output int) string {
+	op := s.Op.Op
+
+	switch {
+	case op.Exec != nil:
+		for _, m := range op.Exec.Mounts {
+			if m.Output == output {
+				return s.input(m.Input)
+			}
+		}
+	case op.File != nil:
+		return s.input(fileInput(op.File.Actions, len(s.Inputs), output))
+	case op.Merge != nil && len(op.Merge.Inputs) > 0:
+		return s.input(op.Merge.Inputs[0].Input) // the others are laid on top of it
+	}
+
+	return ""
+}
+
+// fileInput returns the input an output of a file operation starts from. An
+// input past those of the step is the result of an earlier action.
+func fileInput(actions []opOutput, inputs, output int) int {
+	n := slices.IndexFunc(actions, func(a opOutput) bool { return a.Output == output })
+
+	for range actions {
+		if n < 0 || n >= len(actions) {
+			break
+		}
+
+		in := actions[n].Input
+		if in < inputs {
+			return in
+		}
+
+		n = in - inputs
+	}
+
+	return -1
 }
 
 type buildMetadata struct {
@@ -122,9 +236,10 @@ type statement struct {
 	} `json:"predicate"`
 }
 
-// AddBase sets the base image a provenance statement records: of the images the
-// build read, the one whose layers are the first layers of this image. An image
-// read by another build stage shares no layers with this one and is not taken.
+// AddBase sets the base image a provenance statement records: the image the
+// result of the build starts from, when its layers are the first layers of this
+// image. An image only another build stage started from is not taken, also not
+// one with the same layers.
 func (i *Image) AddBase(provenance []byte) {
 	var st statement
 	if json.Unmarshal(provenance, &st) != nil {
@@ -132,27 +247,26 @@ func (i *Image) AddBase(provenance []byte) {
 	}
 
 	p := st.Predicate
-	steps := append(p.BuildDefinition.InternalParameters.BuildConfig.Steps, p.BuildConfig.Steps...)
+	config, meta := p.BuildDefinition.InternalParameters.BuildConfig, p.RunDetails.Metadata.BuildKit
+
+	if len(config.Steps) == 0 {
+		config, meta = p.BuildConfig, p.Metadata.BuildKit
+	}
+
+	source, output := config.base()
+
+	ref, ok := strings.CutPrefix(source, dockerSourcePrefix)
+	if !ok {
+		return
+	}
+
 	longest := 0
 
-	for _, s := range steps {
-		if s.Op.Op.Source == nil {
-			continue
-		}
-
-		ref, ok := strings.CutPrefix(s.Op.Op.Source.Identifier, dockerSourcePrefix)
-		if !ok {
-			continue
-		}
-
-		for _, meta := range []buildMetadata{p.RunDetails.Metadata.BuildKit, p.Metadata.BuildKit} {
-			for _, chain := range meta.Layers[s.ID+":0"] {
-				if len(chain) > longest && i.startsWith(chain) {
-					longest = len(chain)
-					name, digest, _ := strings.Cut(ref, "@")
-					i.Base = &Base{Name: name, Digest: digest, Steps: i.baseSteps(longest)}
-				}
-			}
+	for _, chain := range meta.Layers[output] {
+		if len(chain) > longest && i.startsWith(chain) {
+			longest = len(chain)
+			name, digest, _ := strings.Cut(ref, "@")
+			i.Base = &Base{Name: name, Digest: digest, Steps: i.baseSteps(longest)}
 		}
 	}
 }
