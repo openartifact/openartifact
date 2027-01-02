@@ -88,7 +88,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
             type="number"
             :min="MIN_TTL_MINUTES"
             :max="MAX_TTL_MINUTES"
-            step="1"
+            step="any"
             :class="[INPUT_CLASS, 'max-w-28']"
             :aria-invalid="fieldError('ttl') ? 'true' : undefined"
           />
