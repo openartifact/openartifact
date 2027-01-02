@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- Settings > System > Audit log: who did what, newest first. Times are UTC; HTTP request rows are hidden unless asked for. -->
+<!-- Settings > System > Audit log: who did what, newest first. Times are the viewer's local zone; HTTP request rows are hidden unless asked for. -->
 <template>
   <div>
     <SectionActions>
@@ -59,7 +59,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       :empty-hint="t('sx.audit.emptyHint')"
     >
       <template #cell-time="{ row }">
-        <time :datetime="(row as AuditEntry).timestamp" class="whitespace-nowrap font-mono text-xs text-muted" data-testid="audit-time">{{ formatUtc((row as AuditEntry).timestamp) }}</time>
+        <time :datetime="(row as AuditEntry).timestamp" class="font-mono text-xs text-muted" data-testid="audit-time">{{ formatTimestamp((row as AuditEntry).timestamp) }}</time>
       </template>
 
       <template #cell-actor="{ row }">
@@ -90,7 +90,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <template #cell-actions="{ row }">
         <RowActions
           :actions="[{ key: 'details', label: t('adm.audit.details'), icon: EyeIcon }]"
-          :subject="`${(row as AuditEntry).action ?? ''}, ${formatUtc((row as AuditEntry).timestamp)} UTC`"
+          :subject="`${(row as AuditEntry).action ?? ''}, ${formatTimestamp((row as AuditEntry).timestamp)}`"
           @action="opened = row as AuditEntry"
         />
       </template>
@@ -100,7 +100,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <dl v-if="opened" class="space-y-4 text-sm" data-testid="audit-detail">
         <div>
           <dt class="text-muted">{{ t('sx.audit.field.time') }}</dt>
-          <dd class="font-mono text-foreground">{{ formatUtc(opened.timestamp) }} · <RelativeTime :value="opened.timestamp" /></dd>
+          <dd class="font-mono text-foreground">{{ formatTimestamp(opened.timestamp) }} · <RelativeTime :value="opened.timestamp" /></dd>
         </div>
         <div>
           <dt class="text-muted">{{ t('sx.audit.field.actor') }}</dt>
@@ -160,7 +160,7 @@ import { downloadAuditExport, listAudit, type AuditEntry, type ExportFormat } fr
 import { useListQuery } from '../../../composables/useListQuery'
 import { boolParam, strParam } from '../../../composables/useUrlState'
 import { auditSubject, auditSubjectView, isHttpNoise } from '../../../lib/auditSubject'
-import { formatUtc } from '../../../lib/datetime'
+import { formatTimestamp } from '../../../lib/datetime'
 import { t, tp } from '../../../i18n'
 
 /** Entries asked of the server per request. */
