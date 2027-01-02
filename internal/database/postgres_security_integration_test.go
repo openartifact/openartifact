@@ -1022,6 +1022,99 @@ func TestSecurityFindings_HideGoneArtifacts(t *testing.T) {
 	}
 }
 
+// Trashing a repository hides its findings from the inbox and the summary
+// until the repository is restored. The scan rows stay.
+func TestSecurityFindings_HideTrashedRepository(t *testing.T) {
+	f := newSecurityFixture(t)
+
+	listed := func() map[string]bool {
+		out := map[string]bool{}
+		for _, fd := range listAll(t, f, models.FindingListParams{}).Findings {
+			out[fd.ID] = true
+		}
+
+		return out
+	}
+	repoAFindings := []string{f.ids["lodash"], f.ids["license"], f.ids["secret"], f.ids["ai"]}
+
+	got := listed()
+	for _, id := range repoAFindings {
+		if !got[id] {
+			t.Fatalf("finding %s of npm-main is not listed before trash", id)
+		}
+	}
+
+	if !got[f.ids["requests"]] {
+		t.Fatal("finding of pypi-main is not listed before trash")
+	}
+
+	// The npm scan contains a critical and a high vulnerability. The summary
+	// counts each finding once, at its highest severity.
+	summaryCritical := func() int {
+		t.Helper()
+
+		filter := models.FindingFilter{Scope: models.FindingScope{All: true}, Repo: "npm-main"}
+		s, err := f.pg.SecurityFindingsSummary(context.Background(), filter)
+		if err != nil {
+			t.Fatalf("summary: %v", err)
+		}
+
+		return s.ByType[models.FindingVuln].Critical
+	}
+
+	before := summaryCritical()
+	if before != 1 {
+		t.Fatalf("npm-main summary critical before trash = %d, want 1", before)
+	}
+
+	mustExec(t, f.db, `UPDATE repositories SET deleted_at = now() WHERE id = $1`, f.repoA)
+
+	got = listed()
+	for _, id := range repoAFindings {
+		if got[id] {
+			t.Fatalf("finding %s of a trashed repository is listed", id)
+		}
+	}
+
+	if !got[f.ids["requests"]] {
+		t.Fatal("finding of a live repository disappeared when another repository was trashed")
+	}
+
+	if critical := summaryCritical(); critical != 0 {
+		t.Fatalf("npm-main summary critical after trash = %d, want 0", critical)
+	}
+
+	all, err := f.pg.SecurityFindingsSummary(context.Background(), models.FindingFilter{Scope: models.FindingScope{All: true}})
+	if err != nil {
+		t.Fatalf("summary: %v", err)
+	}
+
+	if all.ByType[models.FindingVuln].Critical != 0 {
+		t.Fatalf("inbox vuln critical after trash = %d, want 0", all.ByType[models.FindingVuln].Critical)
+	}
+
+	if all.ByType[models.FindingVuln].High != 1 {
+		t.Fatalf("inbox vuln high after trash = %d, want 1 (pypi-main only)", all.ByType[models.FindingVuln].High)
+	}
+
+	mustExec(t, f.db, `UPDATE repositories SET deleted_at = NULL WHERE id = $1`, f.repoA)
+
+	got = listed()
+	for _, id := range repoAFindings {
+		if !got[id] {
+			t.Fatalf("finding %s of a restored repository is not listed", id)
+		}
+	}
+
+	if critical := summaryCritical(); critical != before {
+		t.Fatalf("npm-main summary critical after restore = %d, want %d", critical, before)
+	}
+
+	if n := mustScan[int](t, f.db, `SELECT count(*) FROM vuln_results WHERE id = $1`, f.ids["lodash"]); n != 1 {
+		t.Fatalf("stored scan of lodash = %d, want 1", n)
+	}
+}
+
 // RepoSecurityCounts has the rule of artifact_ref_is_live written out as joins.
 // Both must agree on every kind of artifact path.
 func TestRepoSecurityCountsMatchArtifactRefIsLive(t *testing.T) {

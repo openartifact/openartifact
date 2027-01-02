@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -114,8 +115,8 @@ const (
 
 // overviewFixture is a database with ten scans in two repositories.
 type overviewFixture struct {
-	pg       *PostgresDB
-	pypiRepo string
+	pg                *PostgresDB
+	npmRepo, pypiRepo string
 }
 
 func newOverviewFixture(t *testing.T) *overviewFixture {
@@ -193,7 +194,7 @@ func newOverviewFixture(t *testing.T) *overviewFixture {
 		seedVulnScan(t, db, sd.repo, sd.s)
 	}
 
-	return &overviewFixture{pg: pg, pypiRepo: pypiRepo}
+	return &overviewFixture{pg: pg, npmRepo: npmRepo, pypiRepo: pypiRepo}
 }
 
 func (f *overviewFixture) list(t *testing.T, p models.VulnScanListParams) *models.VulnScanOverviewPage {
@@ -384,6 +385,70 @@ func TestVulnScanOverview_Summary(t *testing.T) {
 		if *got != tt.want {
 			t.Errorf("repo %q: summary = %+v, want %+v", tt.repo, *got, tt.want)
 		}
+	}
+}
+
+// Trashing a repository hides its scans from the overview and its totals until
+// the repository is restored.
+func TestVulnScanOverview_HideTrashedRepository(t *testing.T) {
+	f := newOverviewFixture(t)
+	db := f.pg.GetDB()
+
+	ids := vulnOverviewIDs(f.list(t, models.VulnScanListParams{Repo: "npm-main"}))
+	if len(ids) == 0 {
+		t.Fatal("npm-main has no scans before trash")
+	}
+
+	before, err := f.pg.VulnScanOverviewSummary(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mustExec(t, db, `UPDATE repositories SET deleted_at = now() WHERE id = $1`, f.npmRepo)
+
+	if got := f.list(t, models.VulnScanListParams{Repo: "npm-main"}); len(got.Scans) != 0 {
+		t.Fatalf("trashed repository still lists %d scans", len(got.Scans))
+	}
+
+	all := vulnOverviewIDs(f.list(t, models.VulnScanListParams{}))
+	for _, id := range ids {
+		if slices.Contains(all, id) {
+			t.Fatalf("scan %s of a trashed repository is listed", id)
+		}
+	}
+
+	if pypi := f.list(t, models.VulnScanListParams{Repo: "pypi-main"}); len(pypi.Scans) == 0 {
+		t.Fatal("scans of a live repository disappeared when another repository was trashed")
+	}
+
+	afterTrash, err := f.pg.VulnScanOverviewSummary(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if afterTrash.Total != before.Total-len(ids) {
+		t.Fatalf("overview total after trash = %d, want %d", afterTrash.Total, before.Total-len(ids))
+	}
+
+	if repo, err := f.pg.VulnScanOverviewSummary(context.Background(), "npm-main"); err != nil {
+		t.Fatal(err)
+	} else if repo.Total != 0 {
+		t.Fatalf("npm-main overview total after trash = %d, want 0", repo.Total)
+	}
+
+	mustExec(t, db, `UPDATE repositories SET deleted_at = NULL WHERE id = $1`, f.npmRepo)
+
+	if got := vulnOverviewIDs(f.list(t, models.VulnScanListParams{Repo: "npm-main"})); len(got) != len(ids) {
+		t.Fatalf("restored repository lists %d scans, want %d", len(got), len(ids))
+	}
+
+	restored, err := f.pg.VulnScanOverviewSummary(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if restored.Total != before.Total {
+		t.Fatalf("overview total after restore = %d, want %d", restored.Total, before.Total)
 	}
 }
 
