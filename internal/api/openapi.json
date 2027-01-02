@@ -42,6 +42,48 @@
       }
     },
     "schemas": {
+      "PackageContents": {
+        "type": "object",
+        "required": [
+          "supported",
+          "files",
+          "truncated"
+        ],
+        "properties": {
+          "supported": {
+            "type": "boolean",
+            "description": "False for a file that is no archive, such as a single binary or a Docker manifest"
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "path",
+                "size",
+                "link"
+              ],
+              "properties": {
+                "path": {
+                  "type": "string"
+                },
+                "size": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "link": {
+                  "type": "string",
+                  "description": "Target of a symbolic or hard link, else empty"
+                }
+              }
+            }
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "The package holds more files than are listed (at most 20,000)"
+          }
+        }
+      },
       "ImageBase": {
         "type": "object",
         "required": [
@@ -25377,6 +25419,101 @@
             "description": "Invalid mine"
           }
         }
+      }
+    },
+    "/api/v1/repositories/{name}/packages/{id}/contents": {
+      "get": {
+        "summary": "List the files inside a package",
+        "description": "Lists the files of a package archive (tar, zip, deb, rpm, apk, gem, conda and the formats built on them), read from the stored file. The access and quarantine rules are those of the download; it is not counted as one.",
+        "tags": [
+          "Repositories"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The files of the package",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PackageContents"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request, including a NUL byte in the URL or the body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Package not found in this repository, or the row has no stored file"
+          },
+          "501": {
+            "description": "No blob store configured"
+          },
+          "422": {
+            "description": "The archive is damaged (`unreadable_package`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many packages are being read; try again shortly",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          },
+          {}
+        ]
       }
     },
     "/api/v1/repositories/{name}/packages/{id}/download": {

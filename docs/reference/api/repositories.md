@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Repositories API
 
-86 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+87 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -1198,6 +1198,33 @@ Delete a package row (an id of the package listing) from a hosted repository of 
 | `404` | Repository or package not found | `application/json`: [Error](schemas.md#error) |
 | `405` | Proxy and group repositories are read-only | `application/json`: [Error](schemas.md#error) |
 | `409` | Release versions are immutable in this repository | `application/json`: [Error](schemas.md#error) |
+
+### `GET /api/v1/repositories/{name}/packages/{id}/contents`
+
+List the files inside a package
+
+Lists the files of a package archive (tar, zip, deb, rpm, apk, gem, conda and the formats built on them), read from the stored file. The access and quarantine rules are those of the download; it is not counted as one.
+
+**Security:** `bearerAuth` or `cookieAuth` or .
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+| `id` | path | string (uuid) | yes | - |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | The files of the package | `application/json`: [PackageContents](schemas.md#packagecontents) |
+| `400` | Invalid request, including a NUL byte in the URL or the body | `application/json`: [Error](schemas.md#error) |
+| `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
+| `404` | Package not found in this repository, or the row has no stored file | - |
+| `422` | The archive is damaged (`unreadable_package`) | `application/json`: [Error](schemas.md#error) |
+| `501` | No blob store configured | - |
+| `503` | Too many packages are being read; try again shortly | `application/json`: [Error](schemas.md#error) |
 
 ### `GET /api/v1/repositories/{name}/packages/{id}/delta`
 

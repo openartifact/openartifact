@@ -110,6 +110,7 @@ func TestClassifyAPIRoute(t *testing.T) {
 		},
 		{http.MethodGet, "/api/v1/repositories/app/packages", routeScope{action: "read", repoName: "app"}, "package list"},
 		{http.MethodGet, "/api/v1/repositories/app/packages/123/download", routeScope{action: "read", repoName: "app"}, "download"},
+		{http.MethodGet, "/api/v1/repositories/app/packages/123/contents", routeScope{action: "read", repoName: "app"}, "contents"},
 		{http.MethodPost, "/api/v1/repositories/app/packages", routeScope{action: "write", repoName: "app"}, "rpm upload"},
 		{http.MethodPost, "/api/v1/repositories/app/debs", routeScope{action: "write", repoName: "app"}, "deb upload"},
 		{http.MethodPost, "/api/v1/repositories/app/apks", routeScope{action: "write", repoName: "app"}, "apk upload"},

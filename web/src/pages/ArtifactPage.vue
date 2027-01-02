@@ -87,6 +87,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
           />
           <AppTabs :key="entry.version" :tabs="tabs" :keep="['digest']" :label="t('artifact.tabs')">
             <template #panel-layers><ArtifactLayersTab /></template>
+            <template #panel-contents><ArtifactContentsTab /></template>
             <template #panel-overview><ArtifactOverviewTab /></template>
             <template #panel-versions><ArtifactVersionsTab /></template>
             <template #panel-files><ArtifactFilesTab /></template>
@@ -129,6 +130,7 @@ import { packageTabDefs } from '../lib/packageTabs'
 import { t, tp } from '../i18n'
 
 const ArtifactLayersTab = asyncTab(() => import('../components/artifact/ArtifactLayersTab.vue'))
+const ArtifactContentsTab = asyncTab(() => import('../components/artifact/ArtifactContentsTab.vue'))
 const ArtifactVersionsTab = asyncTab(() => import('../components/artifact/ArtifactVersionsTab.vue'))
 const ArtifactFilesTab = asyncTab(() => import('../components/artifact/ArtifactFilesTab.vue'))
 const ArtifactDependenciesTab = asyncTab(() => import('../components/artifact/ArtifactDependenciesTab.vue'))
@@ -181,6 +183,7 @@ const tabs = computed(() =>
     canSeeActivity: caps.value.maintain,
     canSeeSbom: caps.value.admin,
     canSeeLayers: format.value === 'docker' && explainable.value && !cachedBlob.value,
+    canSeeContents: format.value !== 'docker' && entry.value !== null,
     canSeeAttestations: format.value === 'docker',
     canSeeDependents: format.value === 'maven',
   }),

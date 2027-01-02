@@ -1385,6 +1385,17 @@ Local OSV mirror status.
 | `interval_seconds` | integer | yes | - |
 | `source_url` | string | yes | Configured export location, without credentials. |
 
+### PackageContents
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `files` | array of object | yes | - |
+| `files[].link` | string | yes | Target of a symbolic or hard link, else empty |
+| `files[].path` | string | yes | - |
+| `files[].size` | integer (int64) | yes | - |
+| `supported` | boolean | yes | False for a file that is no archive, such as a single binary or a Docker manifest |
+| `truncated` | boolean | yes | The package holds more files than are listed (at most 20,000) |
+
 ### PackageDeleteResult
 
 | Field | Type | Required | Description |
