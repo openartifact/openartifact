@@ -333,6 +333,55 @@ describe('PermissionsPage create', () => {
     expect(row(wrapper, 'new-target').text()).toContain('ops')
     wrapper.unmount()
   })
+
+  it('a retry after a failed assignment saves what changed in the form before it assigns', async () => {
+    const server = startServer()
+    const wrapper = await mountPage('/settings/permissions?new=1')
+    const principal = () => document.querySelector('select[aria-label="Principal"]') as HTMLSelectElement
+    const pick = async (id: string) => {
+      principal().value = id
+      principal().dispatchEvent(new Event('change'))
+      await flushPromises()
+    }
+
+    await typeInto(byId('perm-name'), 'rel')
+    await pick('u1')
+    server.failNext = { match: /assignments$/, status: 500, error: 'database error' }
+    await submitForm()
+    expect(document.getElementById('permission-form')).not.toBeNull()
+
+    server.calls.length = 0
+    await typeInto(byId('perm-repos'), '^team-a$')
+    ;(document.querySelector('input[type=radio][value=group]') as HTMLInputElement).click()
+    await flushPromises()
+    // The user picked before is not carried over to the groups.
+    expect(principal().value).toBe('')
+    await pick('g1')
+    await submitForm()
+
+    expect(server.calls).toEqual([
+      { method: 'PATCH', url: '/api/v1/permission-targets/t3', body: { repository_filter: '^team-a$' } },
+      { method: 'POST', url: '/api/v1/permission-targets/t3/assignments', body: { principal_type: 'group', principal_id: 'g1' } },
+    ])
+    expect(row(wrapper, 'rel').text()).toContain('devs')
+    wrapper.unmount()
+  })
+
+  it('assigns nobody when the type changed and no principal was picked again', async () => {
+    const server = startServer()
+    const wrapper = await mountPage('/settings/permissions?new=1')
+
+    await typeInto(byId('perm-name'), 'rel')
+    const select = document.querySelector('select[aria-label="Principal"]') as HTMLSelectElement
+    select.value = 'u1'
+    select.dispatchEvent(new Event('change'))
+    ;(document.querySelector('input[type=radio][value=group]') as HTMLInputElement).click()
+    await flushPromises()
+    await submitForm()
+
+    expect(server.calls.map((c) => c.url)).toEqual(['/api/v1/permission-targets'])
+    wrapper.unmount()
+  })
 })
 
 describe('PermissionsPage assignments', () => {
