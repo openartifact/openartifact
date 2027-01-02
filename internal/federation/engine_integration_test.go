@@ -2368,6 +2368,38 @@ func TestEngineTombstoneGCRemovesOnlyExpiredTombstones(t *testing.T) {
 	engEqual(t, "live units", a.live(t), map[string]string{"live-old": engSHA("1"), "live-new": engSHA("2")})
 }
 
+// TestEngineCatchesUpWithALogWhoseNewestEntryWasPurged: the head of a log stays
+// where its purged newest tombstone was; a peer that starts from zero has pulled
+// everything there is and must not look behind.
+func TestEngineCatchesUpWithALogWhoseNewestEntryWasPurged(t *testing.T) {
+	a, b := newEngSite(t, "site-a", "raw"), newEngSite(t, "site-b", "raw")
+
+	a.put(t, "kept", "kept")
+	a.put(t, "gone", "gone")
+	a.trash(t, "gone")
+	a.exec(t, `UPDATE federation_units SET changed_at = now() - interval '40 days' WHERE repo_id = $1 AND unit_key = 'gone'`, a.repoID)
+	a.eng.purgeTombstones(context.Background())
+
+	if a.hasEntry(t, "gone") {
+		t.Fatal("the tombstone was not collected")
+	}
+
+	peer := b.addPeer(t, a)
+	b.mustPull(t, peer)
+
+	got := b.peer(t, peer)
+	if got.State() != PeerOK || got.Backlog() != 0 {
+		t.Errorf("peer = %s with a backlog of %d, want ok with none", got.State(), got.Backlog())
+	}
+
+	engEqual(t, "cursor", got.CursorSeq, a.state(t).HeadSeq)
+
+	// The next change is still pulled.
+	a.put(t, "next", "next")
+	b.mustPull(t, peer)
+	b.mustRead(t, "next", "next")
+}
+
 // ---------------------------------------------------------------------------
 // The worker
 
