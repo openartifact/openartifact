@@ -35,12 +35,13 @@ describe('ArtifactLayersTab', () => {
   let wrapper: VueWrapper
   const asked = (part: string): boolean => fetchSpy.mock.calls.some((c) => decodeURIComponent(String(c[0])).includes(part))
 
-  async function open(options: { admin?: boolean; sbom?: boolean; repoType?: string } = {}): Promise<void> {
-    const { admin = true, sbom = true, repoType = 'hosted' } = options
+  async function open(options: { admin?: boolean; sbom?: boolean; repoType?: string; missing?: string[] } = {}): Promise<void> {
+    const { admin = true, sbom = true, repoType = 'hosted', missing = [] } = options
     fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = decodeURIComponent(String(input))
       if (url === '/api/v1/repository/oci') return json({ name: 'oci', format: 'docker', repo_type: repoType, permissions: {} })
       if (url.endsWith('/packages') && url.includes('/images/')) return json({ sbom, packages: sbom ? PACKAGES : [] })
+      if (missing.some((d) => url.endsWith(`/images/${d}`))) return json({ error: 'no image', code: 'not_found' }, 404)
       if (url.endsWith(`/images/${INDEX}`)) return json({ ...image(INDEX, ''), steps: [], platforms: [{ digest: AMD, platform: 'linux/amd64' }, { digest: ARM, platform: 'linux/arm64' }] })
       if (url.endsWith(`/images/${AMD}`)) return json(image(AMD, 'linux/amd64'))
       if (url.endsWith(`/images/${ARM}`)) return json(image(ARM, 'linux/arm64'))
@@ -128,6 +129,34 @@ describe('ArtifactLayersTab', () => {
     await flushPromises()
     expect(asked(`/images/${ARM}/packages`)).toBe(true)
     expect(wrapper.get<HTMLSelectElement>('#image-platform').element.value).toBe(ARM)
+  })
+
+  it('still offers the other platforms when the first one is not cached', async () => {
+    const missing = [AMD]
+    await open({ admin: false, repoType: 'proxy', missing })
+
+    const platform = () => wrapper.get<HTMLSelectElement>('#image-platform')
+    expect(wrapper.text()).toContain('Could not load the layers')
+    expect(platform().element.value).toBe(AMD)
+
+    await platform().setValue(ARM)
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('Could not load the layers')
+    expect(wrapper.findAll('[data-testid=layer-step]')).toHaveLength(3)
+    expect(platform().element.value).toBe(ARM)
+
+    // Retry asks for the platform that failed, not for the first one.
+    missing.splice(0, 1, ARM)
+    await platform().setValue(AMD)
+    await flushPromises()
+    await platform().setValue(ARM)
+    await flushPromises()
+    expect(wrapper.find('[data-testid=layer-step]').exists()).toBe(false)
+    missing.length = 0
+    await wrapper.get('[data-testid=layers-retry]').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid=layer-step]')).toHaveLength(3)
+    expect(platform().element.value).toBe(ARM)
   })
 
   it('shows a reader the layers and asks for nothing else', async () => {
