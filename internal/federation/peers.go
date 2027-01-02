@@ -45,7 +45,9 @@ type Peer struct {
 	AppliedTotal    int64
 	ConflictsTotal  int64
 	ResyncRequested bool
-	CreatedAt       time.Time
+	// RepairPass is set while a full pass over the peer's log is not finished.
+	RepairPass bool
+	CreatedAt  time.Time
 
 	// VEXTrust is what happens to the peer's VEX decisions (VEXTrustIgnore,
 	// VEXTrustSuggest or VEXTrustApply); VEXSyncedAt and VEXError are the
@@ -143,7 +145,7 @@ type NewPeer struct {
 
 const peerColumns = `p.id::text, p.repo_id::text, p.name, p.base_url, p.enabled, p.token_enc, p.ca_pem, p.client_cert_enc, p.client_key_enc,
 	p.cursor_seq, p.remote_head_seq, p.remote_log_id, p.last_attempt_at, p.last_success_at, p.last_error, p.error_count,
-	p.next_attempt_at, p.oldest_pending_at, p.applied_total, p.conflicts_total, p.resync_requested, p.created_at,
+	p.next_attempt_at, p.oldest_pending_at, p.applied_total, p.conflicts_total, p.resync_requested, p.repair_pass, p.created_at,
 	p.vex_trust, p.vex_synced_at, p.vex_error,
 	(SELECT count(*) FROM federation_deferred d WHERE d.peer_id = p.id)`
 
@@ -152,7 +154,7 @@ func scanPeer(r rowScanner) (*Peer, error) {
 
 	err := r.Scan(&p.ID, &p.RepoID, &p.Name, &p.BaseURL, &p.Enabled, &p.TokenEnc, &p.CAPEM, &p.ClientCertEnc, &p.ClientKeyEnc,
 		&p.CursorSeq, &p.RemoteHeadSeq, &p.RemoteLogID, &p.LastAttemptAt, &p.LastSuccessAt, &p.LastError, &p.ErrorCount,
-		&p.NextAttemptAt, &p.OldestPendingAt, &p.AppliedTotal, &p.ConflictsTotal, &p.ResyncRequested, &p.CreatedAt,
+		&p.NextAttemptAt, &p.OldestPendingAt, &p.AppliedTotal, &p.ConflictsTotal, &p.ResyncRequested, &p.RepairPass, &p.CreatedAt,
 		&p.VEXTrust, &p.VEXSyncedAt, &p.VEXError, &p.DeferredUnits)
 	if err != nil {
 		return nil, err //nolint:wrapcheck // wrapped by callers
