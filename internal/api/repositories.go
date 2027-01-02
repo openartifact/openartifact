@@ -146,12 +146,21 @@ type RepositoriesHandler struct {
 	// name (workers.proxyUpstreamCustomProxies).
 	customProxies *netutil.ProxyAllowlist
 
+	// contentsReads holds a slot per package whose files are being listed.
+	contentsReads chan struct{}
+
 	// proxy applies the protocol's rules to downloads from proxy repositories.
 	proxy ProxyServer
 }
 
 func NewRepositoriesHandler(db RepositoriesStore, log *logger.Logger, evaluator *auth.Evaluator) *RepositoriesHandler {
-	return &RepositoriesHandler{db: db, log: log, evaluator: evaluator, tasks: bgtask.New(context.Background())}
+	return &RepositoriesHandler{
+		db:            db,
+		log:           log,
+		evaluator:     evaluator,
+		tasks:         bgtask.New(context.Background()),
+		contentsReads: make(chan struct{}, maxContentsReads),
+	}
 }
 
 // WithTasks runs the background orphan-blob collections under the server
@@ -261,6 +270,7 @@ func (h *RepositoriesHandler) RegisterAuthed(r chi.Router) {
 	r.Get("/api/v1/repositories/{name}/packages/{id}/dependents", h.handlePackageDependents)
 	r.Get("/api/v1/packages/recent", h.handleRecentPackages)
 	r.Get("/api/v1/repositories/{name}/packages/{id}/download", h.handleDownloadPackage)
+	r.Get("/api/v1/repositories/{name}/packages/{id}/contents", h.handlePackageContents)
 	r.Get("/api/v1/repositories/{name}/members", h.handleGetMembers)
 	r.Put("/api/v1/repositories/{name}/members", h.handleUpdateMembers)
 }
@@ -2199,62 +2209,69 @@ func (h *RepositoriesHandler) listComponents(
 //
 //	GET /api/v1/repositories/{name}/packages/{id}/download
 func (h *RepositoriesHandler) handleDownloadPackage(w http.ResponseWriter, r *http.Request) {
+	if repo, blob, ok := h.packageFile(w, r); ok {
+		h.servePackageDownload(w, r, repo, blob)
+	}
+}
+
+// packageFile resolves the stored file of the package (by component ID) named
+// in the URL and checks that the caller may have its content. It answers the
+// request itself when it returns false.
+func (h *RepositoriesHandler) packageFile(
+	w http.ResponseWriter, r *http.Request,
+) (*models.Repository, *models.ComponentBlob, bool) {
 	vars := urlparams.Vars(r)
 	ctx := r.Context()
 
 	if h.blobStore == nil {
 		writeError(w, http.StatusNotImplemented, "not_implemented", "package download is not available")
-		return
+		return nil, nil, false
 	}
 
 	repo, err := h.db.GetRepositoryByName(ctx, vars["name"])
 	if err != nil {
-		h.log.Errorw("download package: db error getting repo", "error", err)
+		h.log.Errorw("package file: db error getting repo", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
 
-		return
+		return nil, nil, false
 	}
 
 	if repo == nil {
 		writeError(w, http.StatusNotFound, "not_found", "repository not found")
-		return
+		return nil, nil, false
 	}
 
 	blob, err := h.db.GetRepoComponentBlob(ctx, repo.ID, vars["id"])
 	if err != nil {
-		h.log.Errorw("download package: db error getting component", "error", err)
+		h.log.Errorw("package file: db error getting component", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
 
-		return
+		return nil, nil, false
 	}
 
 	if blob == nil {
 		writeError(w, http.StatusNotFound, "not_found", "package not found")
-		return
+		return nil, nil, false
 	}
 
 	if blob.SHA256 == "" {
 		writeError(w, http.StatusNotFound, "not_found", "package has no downloadable file")
-		return
+		return nil, nil, false
 	}
 
 	p := currentPrincipal(r)
 	if p == nil {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
-		return
+		return nil, nil, false
 	}
 
 	ok, err := h.evaluator.Evaluate(ctx, *p, repo.Name, blob.Filename, "read")
 	if err != nil || !ok {
 		writeError(w, http.StatusForbidden, "forbidden", "access denied")
-		return
+		return nil, nil, false
 	}
 
-	if h.downloadRefused(w, r, repo, blob) {
-		return
-	}
-
-	h.servePackageDownload(w, r, repo, blob)
+	return repo, blob, !h.downloadRefused(w, r, repo, blob)
 }
 
 func (h *RepositoriesHandler) servePackageDownload(

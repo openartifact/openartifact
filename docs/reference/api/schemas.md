@@ -1080,6 +1080,52 @@ A signing key. Private key material is never part of the API.
 | `reasons` | array of [AvailabilityReason](#availabilityreason) | yes | Never empty. |
 | `version` | string | yes | - |
 
+### ImageBase
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `digest` | string | yes | Manifest or index digest the name stood for; empty when not recorded |
+| `name` | string | yes | The reference the build used |
+| `steps` | integer | yes | How many of the first `steps` come from the base image |
+
+### ImageDetail
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `base` | any | yes | The image this one was built on, read from the provenance of a `--provenance=mode=max` build; null when unknown |
+| `created_at` | string (date-time) | yes | Nullable. |
+| `digest` | string | yes | - |
+| `history` | boolean | yes | False when the build steps are unknown: `steps` then lists the layers only |
+| `platform` | string | yes | os/arch[/variant]; empty when unknown |
+| `platforms` | array of object | yes | The images of a multi-platform index; empty for a single image |
+| `platforms[].digest` | string | yes | - |
+| `platforms[].platform` | string | yes | os/arch[/variant] |
+| `size` | integer (int64) | yes | Sum of the compressed layers in bytes |
+| `steps` | array of [ImageStep](#imagestep) | yes | - |
+
+### ImagePackages
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `packages` | array of object | yes | - |
+| `packages[].layer` | string | yes | Digest of the layer that brought the package in; empty when the SBOM does not say |
+| `packages[].licenses` | array of string | yes | - |
+| `packages[].name` | string | yes | - |
+| `packages[].purl` | string | yes | - |
+| `packages[].scan_package` | string | yes | What the findings of an image scan call the package (`package`); empty when no scanner covers it |
+| `packages[].version` | string | yes | - |
+| `sbom` | boolean | yes | False when no SBOM of the image is stored: its packages are unknown |
+
+### ImageStep
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `created_at` | string (date-time) | yes | Nullable. |
+| `created_by` | string | yes | The command of the build step |
+| `digest` | string | yes | Digest of the layer the step wrote; empty for a step that only changed the configuration |
+| `media_type` | string | yes | - |
+| `size` | integer (int64) | yes | Compressed size in bytes |
+
 ### InTotoStatement
 
 | Field | Type | Required | Description |
@@ -1338,6 +1384,17 @@ Local OSV mirror status.
 | `enabled` | boolean | yes | - |
 | `interval_seconds` | integer | yes | - |
 | `source_url` | string | yes | Configured export location, without credentials. |
+
+### PackageContents
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `files` | array of object | yes | - |
+| `files[].link` | string | yes | Target of a symbolic or hard link, else empty |
+| `files[].path` | string | yes | - |
+| `files[].size` | integer (int64) | yes | - |
+| `supported` | boolean | yes | False for a file that is no archive, such as a single binary or a Docker manifest |
+| `truncated` | boolean | yes | The package holds more files than are listed (at most 20,000) |
 
 ### PackageDeleteResult
 

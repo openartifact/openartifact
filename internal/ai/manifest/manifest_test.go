@@ -129,7 +129,7 @@ func debBytes(t *testing.T, control string) []byte {
 	out.WriteString("!<arch>\n")
 	out.Write(member("debian-binary", []byte("2.0\n")))
 	out.Write(member("control.tar.gz", tarGz(t, []file{{"./control", control}})))
-	out.Write(member("data.tar.gz", tarGz(t, nil)))
+	out.Write(member("data.tar.gz", tarGz(t, []file{{"./usr/bin/x", "bin"}})))
 
 	return out.Bytes()
 }

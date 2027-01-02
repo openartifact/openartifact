@@ -115,6 +115,7 @@ One page for every format: `/repos/REPO/packages/NAME` for the latest version an
 | Overview | Install command for the format and the version's metadata; [properties](../repositories/properties.md) open in a drawer | Everyone |
 | Versions | All versions with their security status | Everyone |
 | Files | The files of the version, with download and checksums | Everyone |
+| Contents | The files inside the package, and the vulnerabilities its scans found. A package scan checks the package itself, not the dependencies it bundles or declares. Not for Docker images, which have **Layers** | Everyone; vulnerabilities: administrators |
 | Dependencies | The dependencies the package file declares and the dependency graph | Everyone |
 | Security | Vulnerabilities, licenses, secrets, quarantine and [VEX decisions](../security/sbom.md#in-the-web-ui) of the version | Everyone |
 | SBOM | Generate, view and download SBOM documents | Administrators |

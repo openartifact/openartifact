@@ -110,6 +110,7 @@ func TestClassifyAPIRoute(t *testing.T) {
 		},
 		{http.MethodGet, "/api/v1/repositories/app/packages", routeScope{action: "read", repoName: "app"}, "package list"},
 		{http.MethodGet, "/api/v1/repositories/app/packages/123/download", routeScope{action: "read", repoName: "app"}, "download"},
+		{http.MethodGet, "/api/v1/repositories/app/packages/123/contents", routeScope{action: "read", repoName: "app"}, "contents"},
 		{http.MethodPost, "/api/v1/repositories/app/packages", routeScope{action: "write", repoName: "app"}, "rpm upload"},
 		{http.MethodPost, "/api/v1/repositories/app/debs", routeScope{action: "write", repoName: "app"}, "deb upload"},
 		{http.MethodPost, "/api/v1/repositories/app/apks", routeScope{action: "write", repoName: "app"}, "apk upload"},
@@ -326,6 +327,11 @@ func TestClassifyAPIRoute(t *testing.T) {
 			"one attestation needs repo read",
 		},
 		{http.MethodDelete, "/api/v1/repositories/app/attestations", routeScope{action: "manage"}, "attestations are read-only"},
+		{
+			http.MethodGet, "/api/v1/repositories/app/images/sha256:abc", routeScope{action: "read", repoName: "app"},
+			"the layers of an image need repo read",
+		},
+		{http.MethodDelete, "/api/v1/repositories/app/images/sha256:abc", routeScope{action: "manage"}, "image layers are read-only"},
 		{
 			http.MethodPost, "/api/v1/repositories/app/attestations/reverify", routeScope{action: "manage", delegateRepo: "app"},
 			"reverification is delegated to the repository's admins",

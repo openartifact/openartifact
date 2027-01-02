@@ -4,6 +4,110 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type PackageContents = {
+    /**
+     * False for a file that is no archive, such as a single binary or a Docker manifest
+     */
+    supported: boolean;
+    files: Array<{
+        path: string;
+        size: number;
+        /**
+         * Target of a symbolic or hard link, else empty
+         */
+        link: string;
+    }>;
+    /**
+     * The package holds more files than are listed (at most 20,000)
+     */
+    truncated: boolean;
+};
+
+export type ImageBase = {
+    /**
+     * The reference the build used
+     */
+    name: string;
+    /**
+     * Manifest or index digest the name stood for; empty when not recorded
+     */
+    digest: string;
+    /**
+     * How many of the first `steps` come from the base image
+     */
+    steps: number;
+};
+
+export type ImageDetail = {
+    digest: string;
+    /**
+     * The images of a multi-platform index; empty for a single image
+     */
+    platforms: Array<{
+        digest: string;
+        /**
+         * os/arch[/variant]
+         */
+        platform: string;
+    }>;
+    /**
+     * os/arch[/variant]; empty when unknown
+     */
+    platform: string;
+    created_at: string | null;
+    /**
+     * Sum of the compressed layers in bytes
+     */
+    size: number;
+    steps: Array<ImageStep>;
+    /**
+     * False when the build steps are unknown: `steps` then lists the layers only
+     */
+    history: boolean;
+    /**
+     * The image this one was built on, read from the provenance of a `--provenance=mode=max` build; null when unknown
+     */
+    base: ImageBase | null;
+};
+
+export type ImagePackages = {
+    /**
+     * False when no SBOM of the image is stored: its packages are unknown
+     */
+    sbom: boolean;
+    packages: Array<{
+        name: string;
+        version: string;
+        purl: string;
+        licenses: Array<string>;
+        /**
+         * What the findings of an image scan call the package (`package`); empty when no scanner covers it
+         */
+        scan_package: string;
+        /**
+         * Digest of the layer that brought the package in; empty when the SBOM does not say
+         */
+        layer: string;
+    }>;
+};
+
+export type ImageStep = {
+    /**
+     * Digest of the layer the step wrote; empty for a step that only changed the configuration
+     */
+    digest: string;
+    media_type: string;
+    /**
+     * Compressed size in bytes
+     */
+    size: number;
+    /**
+     * The command of the build step
+     */
+    created_by: string;
+    created_at: string | null;
+};
+
 export type CacheRemoval = {
     files: number;
     /**
@@ -5902,6 +6006,88 @@ export type GetApiV1RepositoriesByNameSbomResponses = {
 };
 
 export type GetApiV1RepositoriesByNameSbomResponse = GetApiV1RepositoriesByNameSbomResponses[keyof GetApiV1RepositoriesByNameSbomResponses];
+
+export type GetApiV1RepositoriesByNameImagesByDigestData = {
+    body?: never;
+    path: {
+        name: string;
+        /**
+         * Image manifest digest (sha256:<64 hex>)
+         */
+        digest: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{name}/images/{digest}';
+};
+
+export type GetApiV1RepositoriesByNameImagesByDigestErrors = {
+    /**
+     * Not a manifest digest, or not a hosted or proxy docker repository
+     */
+    400: Error;
+    /**
+     * No access to the repository
+     */
+    403: Error;
+    /**
+     * Repository or image not found
+     */
+    404: Error;
+};
+
+export type GetApiV1RepositoriesByNameImagesByDigestError = GetApiV1RepositoriesByNameImagesByDigestErrors[keyof GetApiV1RepositoriesByNameImagesByDigestErrors];
+
+export type GetApiV1RepositoriesByNameImagesByDigestResponses = {
+    /**
+     * The image
+     */
+    200: ImageDetail;
+};
+
+export type GetApiV1RepositoriesByNameImagesByDigestResponse = GetApiV1RepositoriesByNameImagesByDigestResponses[keyof GetApiV1RepositoriesByNameImagesByDigestResponses];
+
+export type GetApiV1RepositoriesByNameImagesByDigestPackagesData = {
+    body?: never;
+    path: {
+        name: string;
+        /**
+         * Image manifest digest (sha256:<64 hex>)
+         */
+        digest: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{name}/images/{digest}/packages';
+};
+
+export type GetApiV1RepositoriesByNameImagesByDigestPackagesErrors = {
+    /**
+     * Not a manifest digest, or not a hosted or proxy docker repository
+     */
+    400: Error;
+    /**
+     * Needs admin access or `security_read`
+     */
+    403: Error;
+    /**
+     * Repository or image not found
+     */
+    404: Error;
+    /**
+     * An SBOM of the image cannot be read (`invalid_sbom`)
+     */
+    422: Error;
+};
+
+export type GetApiV1RepositoriesByNameImagesByDigestPackagesError = GetApiV1RepositoriesByNameImagesByDigestPackagesErrors[keyof GetApiV1RepositoriesByNameImagesByDigestPackagesErrors];
+
+export type GetApiV1RepositoriesByNameImagesByDigestPackagesResponses = {
+    /**
+     * The packages
+     */
+    200: ImagePackages;
+};
+
+export type GetApiV1RepositoriesByNameImagesByDigestPackagesResponse = GetApiV1RepositoriesByNameImagesByDigestPackagesResponses[keyof GetApiV1RepositoriesByNameImagesByDigestPackagesResponses];
 
 export type DeleteApiV1RepositoriesByNameSbomByIdData = {
     body?: never;
@@ -13778,6 +13964,54 @@ export type GetApiV1PackagesRecentResponses = {
 };
 
 export type GetApiV1PackagesRecentResponse = GetApiV1PackagesRecentResponses[keyof GetApiV1PackagesRecentResponses];
+
+export type GetApiV1RepositoriesByNamePackagesByIdContentsData = {
+    body?: never;
+    path: {
+        name: string;
+        id: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{name}/packages/{id}/contents';
+};
+
+export type GetApiV1RepositoriesByNamePackagesByIdContentsErrors = {
+    /**
+     * Invalid request, including a NUL byte in the URL or the body
+     */
+    400: Error;
+    /**
+     * Forbidden
+     */
+    403: Error;
+    /**
+     * Package not found in this repository, or the row has no stored file
+     */
+    404: unknown;
+    /**
+     * The archive is damaged (`unreadable_package`)
+     */
+    422: Error;
+    /**
+     * No blob store configured
+     */
+    501: unknown;
+    /**
+     * Too many packages are being read; try again shortly
+     */
+    503: Error;
+};
+
+export type GetApiV1RepositoriesByNamePackagesByIdContentsError = GetApiV1RepositoriesByNamePackagesByIdContentsErrors[keyof GetApiV1RepositoriesByNamePackagesByIdContentsErrors];
+
+export type GetApiV1RepositoriesByNamePackagesByIdContentsResponses = {
+    /**
+     * The files of the package
+     */
+    200: PackageContents;
+};
+
+export type GetApiV1RepositoriesByNamePackagesByIdContentsResponse = GetApiV1RepositoriesByNamePackagesByIdContentsResponses[keyof GetApiV1RepositoriesByNamePackagesByIdContentsResponses];
 
 export type GetApiV1RepositoriesByNamePackagesByIdDownloadData = {
     body?: never;

@@ -270,6 +270,24 @@ describe('ArtifactPage', () => {
     wrapper.unmount()
   })
 
+  it.each([
+    ['a hosted image with a blobs path segment', 'hosted', 'oci/blobs/app', 'stable', true],
+    ['a proxied image with a blobs path segment', 'proxy', 'oci/blobs/app', 'stable', true],
+    ['a layer cached by a proxy', 'proxy', `library/alpine/blobs/sha256:${SHA}`, '', false],
+  ])('offers the Layers tab for images only: %s', async (_case, repoType, name, version, shown) => {
+    const row = { id: 'tag-1', name, version, format: 'docker', filename: name, sha256: '', created_at: '2026-02-01T00:00:00Z' }
+    fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input)
+      if (url === '/api/v1/repository/oci') return json({ name: 'oci', format: 'docker', repo_type: repoType, permissions: {} })
+      if (url.startsWith('/api/v1/repositories/oci/packages?')) return json({ packages: [row], total: 1 })
+      return json({}, 404)
+    })
+    const { wrapper } = await mountAt(`/repos/oci/packages/${name}?tab=overview`)
+    expect(tabNames(wrapper)).toContain('Overview')
+    expect(tabNames(wrapper).includes('Layers')).toBe(shown)
+    wrapper.unmount()
+  })
+
   describe('of an image opened from a finding', () => {
     const SCANNED = `sha256:${'c'.repeat(64)}`
     const NOW = `sha256:${'d'.repeat(64)}`

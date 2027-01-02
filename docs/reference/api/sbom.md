@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # SBOM API
 
-24 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+25 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -88,6 +88,29 @@ Admin only; hosted docker repositories only. When on, a generated SBOM and a fin
 | `404` | Repository not found | - |
 | `501` | Attestations are not enabled | - |
 | `default` | Error | `application/json`: [Error](schemas.md#error) |
+
+### `GET /api/v1/repositories/{name}/images/{digest}/packages`
+
+List the packages in an image
+
+Lists the packages the stored SBOMs of an image name, each with the layer that brought it in when the SBOM records layers (BuildKit, Syft and Trivy do). For a multi-platform image request the digest of one platform. Global administrators and holders of `security_read` on the repository.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+| `digest` | path | string | yes | Image manifest digest (sha256:`<64 hex>`). Pattern: `^sha256:[a-f0-9]{64}$`. |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | The packages | `application/json`: [ImagePackages](schemas.md#imagepackages) |
+| `400` | Not a manifest digest, or not a hosted or proxy docker repository | `application/json`: [Error](schemas.md#error) |
+| `403` | Needs admin access or `security_read` | `application/json`: [Error](schemas.md#error) |
+| `404` | Repository or image not found | `application/json`: [Error](schemas.md#error) |
+| `422` | An SBOM of the image cannot be read (`invalid_sbom`) | `application/json`: [Error](schemas.md#error) |
 
 ### `GET /api/v1/repositories/{name}/sbom`
 
