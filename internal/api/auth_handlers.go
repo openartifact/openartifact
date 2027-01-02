@@ -385,7 +385,7 @@ func (h *AuthHandler) revokePreLoginSession(r *http.Request) {
 }
 
 func (h *AuthHandler) handleLogin(w http.ResponseWriter, r *http.Request) {
-	if !requireJSONSameOrigin(w, r) {
+	if !requireJSONSameOrigin(w, r, h.baseURL, h.trustedProxies) {
 		return
 	}
 
@@ -527,7 +527,7 @@ func (h *AuthHandler) passwordExpired(ctx context.Context, userID string) (bool,
 // provider whose IdP supports RP-initiated logout it answers 200 with
 // {"end_session_url"} for the SPA to navigate to, else 204.
 func (h *AuthHandler) handleLogout(w http.ResponseWriter, r *http.Request) {
-	if !requireSameOrigin(w, r) {
+	if !requireSameOrigin(w, r, h.baseURL, h.trustedProxies) {
 		return
 	}
 

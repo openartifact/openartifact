@@ -203,6 +203,29 @@ linters:
         linters:
           - gosec
         text: "G705"
+      # The already-reviewed per-sink gosec directives below are used in the normal
+      # API package, but v2.29.0's taint results differ in the test-package variant.
+      # Keep the original gosec guards and their explanations; exclude ONLY the
+      # unused-directive diagnostic for these exact existing comments. This does
+      # not exclude any additional gosec finding or disable nolintlint globally.
+      - path: '^internal/api/admin_gpg\.go$'
+        linters: [nolintlint]
+        text: 'directive `//nolint:gosec // G705: an armored public key served as an attachment, not HTML` is unused for linter "gosec"'
+      - path: '^internal/api/branding\.go$'
+        linters: [nolintlint]
+        text: 'directive `//nolint:gosec // G705: a sanitised image served with a locked-down CSP and nosniff, not HTML` is unused for linter "gosec"'
+      - path: '^internal/api/(bundles_signing|security_export)\.go$'
+        linters: [nolintlint]
+        text: 'directive `//nolint:gosec // G705: a JSON document served as an attachment, not HTML` is unused for linter "gosec"'
+      - path: '^internal/api/frontend_telemetry\.go$'
+        linters: [nolintlint]
+        text: 'directive `//nolint:gosec // G704: (see above|operator-configured collector URL, see above)` is unused for linter "gosec"'
+      - path: '^internal/api/sso_oidc_handlers\.go$'
+        linters: [nolintlint]
+        text: 'directive `//nolint:gosec // G710: (redirect URL is validated against configured provider URLs|redirect is a same-origin relative path \(safeRedirectPath\))` is unused for linter "gosec"'
+      - path: '^internal/api/sso_saml_handlers\.go$'
+        linters: [nolintlint]
+        text: 'directive `//nolint:gosec // (G705: XML response to SAML SP, not HTML output|G710: redirect is a same-origin relative path \(safeRedirectPath\))` is unused for linter "gosec"'
       # Migration files are SQL strings, not Go
       - path: "migrations/"
         linters:

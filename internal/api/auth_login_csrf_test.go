@@ -5,11 +5,14 @@
 package api
 
 import (
+	"crypto/tls"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/openartifact/openartifact/internal/middleware"
 )
 
 func loginRequest(t *testing.T, contentType string, hdr map[string]string) *http.Request {
@@ -63,12 +66,104 @@ func TestLogoutRejectsCrossSite(t *testing.T) {
 	}
 
 	// Same-origin logout without a session cookie needs no database.
-	r = loginRequest(t, "", map[string]string{"Origin": "https://oa.example.com"})
+	r = loginRequest(t, "", map[string]string{"Origin": "http://oa.example.com"})
 	w = httptest.NewRecorder()
 	h.handleLogout(w, r)
 
 	if w.Code != http.StatusNoContent {
 		t.Fatalf("same-origin logout status %d, want 204", w.Code)
+	}
+}
+
+func TestSessionEndpointsUseTrustedPublicOrigin(t *testing.T) {
+	trusted := middleware.NewTrustedProxies([]string{"10.0.0.0/8"})
+
+	for _, tc := range []struct {
+		name, baseURL, peer, host, origin, forwardedHost, forwardedProto, fetchSite string
+		tls, want                                                                   bool
+	}{
+		{name: "trusted proxy",
+			peer: "10.1.2.3:4000", host: "backend:8080", origin: "https://oa.example.com",
+			forwardedHost: "oa.example.com", forwardedProto: "https", want: true,
+		},
+		{name: "foreign origin",
+			peer: "10.1.2.3:4000", host: "backend:8080", origin: "https://evil.example", forwardedHost: "oa.example.com",
+			forwardedProto: "https",
+		},
+		{name: "wrong scheme",
+			peer: "10.1.2.3:4000", host: "backend:8080", origin: "http://oa.example.com",
+			forwardedHost: "oa.example.com", forwardedProto: "https",
+		},
+		{name: "wrong port",
+			peer: "10.1.2.3:4000", host: "backend:8080", origin: "https://oa.example.com:8443",
+			forwardedHost: "oa.example.com", forwardedProto: "https",
+		},
+		{name: "cross-site signal",
+			peer: "10.1.2.3:4000", host: "backend:8080", origin: "https://oa.example.com",
+			forwardedHost: "oa.example.com", forwardedProto: "https", fetchSite: "cross-site",
+		},
+		{name: "untrusted forwarding",
+			peer: "203.0.113.9:4000", host: "backend:8080", origin: "https://oa.example.com",
+			forwardedHost: "oa.example.com", forwardedProto: "https",
+		},
+		{name: "malformed forwarded host",
+			peer: "10.1.2.3:4000", host: "backend:8080", origin: "https://oa.example.com",
+			forwardedHost: "oa.example.com/path", forwardedProto: "https",
+		},
+		{name: "configured public origin",
+			baseURL: "https://oa.example.com/prefix", host: "backend:8080", origin: "https://oa.example.com", want: true,
+		},
+		{name: "configured wrong port", baseURL: "https://oa.example.com/prefix", host: "backend:8080", origin: "https://oa.example.com:8443"},
+		{name: "null origin", host: "oa.example.com", origin: "null"},
+		{name: "origin with path", host: "oa.example.com", origin: "https://oa.example.com/path", tls: true},
+		{name: "origin userinfo", host: "oa.example.com", origin: "https://oa.example.com@other.test", tls: true},
+		{name: "direct TLS", host: "oa.example.com", origin: "https://oa.example.com", tls: true, want: true},
+		{name: "direct HTTP", host: "oa.example.com", origin: "http://oa.example.com", want: true},
+		{name: "non-browser", host: "oa.example.com", want: true},
+		{name: "whitespace origin", host: "oa.example.com", origin: "  "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewAuthHandler(nil, nil, nil, trusted).WithBaseURL(tc.baseURL)
+			oidc := NewOIDCHandler(nil, nil, nil, nil, tc.baseURL).WithTrustedProxies(trusted)
+
+			for _, endpoint := range []struct {
+				name    string
+				handle  http.HandlerFunc
+				success int
+			}{
+				{"login", h.handleLogin, http.StatusUnsupportedMediaType},
+				{"logout", h.handleLogout, http.StatusNoContent},
+				{"oidc logout", oidc.handleLogout, http.StatusNoContent},
+			} {
+				r := loginRequest(t, "text/plain", nil)
+				r.Host = tc.host
+				r.RemoteAddr = tc.peer
+				if tc.tls {
+					r.TLS = &tls.ConnectionState{}
+				}
+				for key, value := range map[string]string{
+					"Origin": tc.origin, "X-Forwarded-Host": tc.forwardedHost,
+					"X-Forwarded-Proto": tc.forwardedProto, "Sec-Fetch-Site": tc.fetchSite,
+					"X-Forwarded-For": "10.1.2.3",
+				} {
+					if value != "" {
+						r.Header.Set(key, value)
+					}
+				}
+
+				w := httptest.NewRecorder()
+				endpoint.handle(w, r)
+
+				want := http.StatusForbidden
+				if tc.want {
+					want = endpoint.success
+				}
+
+				if w.Code != want {
+					t.Errorf("%s: status %d, want %d: %s", endpoint.name, w.Code, want, w.Body.String())
+				}
+			}
+		})
 	}
 }
 

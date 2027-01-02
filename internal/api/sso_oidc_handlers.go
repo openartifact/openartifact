@@ -341,7 +341,7 @@ func (h *OIDCHandler) handleCallback(w http.ResponseWriter, r *http.Request) {
 // post_logout_redirect_uri is always this server's login page, so a caller can
 // neither inject a hint nor steer the post-logout redirect.
 func (h *OIDCHandler) handleLogout(w http.ResponseWriter, r *http.Request) {
-	if !requireSameOrigin(w, r) {
+	if !requireSameOrigin(w, r, h.baseURL, h.trustedProxies) {
 		return
 	}
 
