@@ -11,6 +11,27 @@ import (
 	"time"
 )
 
+const commitNixPendingNar = `-- name: CommitNixPendingNar :exec
+WITH committed AS (
+    DELETE FROM nix_pending_nars WHERE repository_id = $1 AND sha256 = $2
+    RETURNING repository_id, reserved_bytes
+)
+SELECT quota_pending_take(repository_id, 0, 1, false) FROM committed WHERE reserved_bytes > 0
+`
+
+type CommitNixPendingNarParams struct {
+	RepositoryID string `db:"repository_id" json:"repository_id"`
+	Sha256       string `db:"sha256" json:"sha256"`
+}
+
+// Drops the staging row of a NAR whose path was created. The NAR's bytes were
+// reserved when it was staged, so the path reserved one artifact without bytes:
+// an entry the trigger of its file row, which looks for both, does not find.
+func (q *Queries) CommitNixPendingNar(ctx context.Context, arg CommitNixPendingNarParams) error {
+	_, err := q.db.Exec(ctx, commitNixPendingNar, arg.RepositoryID, arg.Sha256)
+	return err
+}
+
 const createNixSigningKeyIfAbsent = `-- name: CreateNixSigningKeyIfAbsent :execrows
 INSERT INTO nix_signing_keys (repository_id, key_name, public_key, private_key, created_by)
 VALUES ($1, $2, $3, $4, $5)
@@ -39,31 +60,22 @@ func (q *Queries) CreateNixSigningKeyIfAbsent(ctx context.Context, arg CreateNix
 	return result.RowsAffected(), nil
 }
 
-const deleteNixPendingNar = `-- name: DeleteNixPendingNar :exec
-DELETE FROM nix_pending_nars WHERE repository_id = $1 AND sha256 = $2
-`
-
-type DeleteNixPendingNarParams struct {
-	RepositoryID string `db:"repository_id" json:"repository_id"`
-	Sha256       string `db:"sha256" json:"sha256"`
-}
-
-func (q *Queries) DeleteNixPendingNar(ctx context.Context, arg DeleteNixPendingNarParams) error {
-	_, err := q.db.Exec(ctx, deleteNixPendingNar, arg.RepositoryID, arg.Sha256)
-	return err
-}
-
 const deleteStaleNixPendingNars = `-- name: DeleteStaleNixPendingNars :many
 WITH stale AS (
     SELECT s.repository_id, s.sha256 FROM nix_pending_nars s
     WHERE s.created_at < $1::timestamptz
     ORDER BY s.created_at
     LIMIT $2::int
+), deleted AS (
+    DELETE FROM nix_pending_nars pn
+    USING stale
+    WHERE pn.repository_id = stale.repository_id AND pn.sha256 = stale.sha256
+    RETURNING pn.repository_id, pn.sha256, pn.reserved_bytes
+), owed AS (
+    INSERT INTO quota_pending (repository_id, size_bytes, artifact_count, kind)
+    SELECT repository_id, reserved_bytes, 0, 1 FROM deleted WHERE reserved_bytes > 0
 )
-DELETE FROM nix_pending_nars pn
-USING stale
-WHERE pn.repository_id = stale.repository_id AND pn.sha256 = stale.sha256
-RETURNING pn.repository_id, pn.sha256, pn.reserved_bytes
+SELECT repository_id, sha256, reserved_bytes FROM deleted
 `
 
 type DeleteStaleNixPendingNarsParams struct {
@@ -77,6 +89,7 @@ type DeleteStaleNixPendingNarsRow struct {
 	ReservedBytes int64  `db:"reserved_bytes" json:"reserved_bytes"`
 }
 
+// A deleted row leaves a ledger entry until the caller has released its bytes.
 func (q *Queries) DeleteStaleNixPendingNars(ctx context.Context, arg DeleteStaleNixPendingNarsParams) ([]DeleteStaleNixPendingNarsRow, error) {
 	rows, err := q.db.Query(ctx, deleteStaleNixPendingNars, arg.Before, arg.BatchLimit)
 	if err != nil {
@@ -325,9 +338,13 @@ func (q *Queries) ListNixPaths(ctx context.Context, repositoryID string) ([]List
 }
 
 const putNixPendingNar = `-- name: PutNixPendingNar :execrows
-INSERT INTO nix_pending_nars (repository_id, sha256, nar_file, blob_id, reserved_bytes)
-VALUES ($1, $2, $3, $4, $5)
-ON CONFLICT (repository_id, sha256) DO NOTHING
+WITH staged AS (
+    INSERT INTO nix_pending_nars (repository_id, sha256, nar_file, blob_id, reserved_bytes)
+    VALUES ($1, $2, $3, $4, $5)
+    ON CONFLICT (repository_id, sha256) DO NOTHING
+    RETURNING repository_id, reserved_bytes
+)
+SELECT quota_pending_take(repository_id, reserved_bytes, 0, false) FROM staged
 `
 
 type PutNixPendingNarParams struct {
@@ -338,6 +355,8 @@ type PutNixPendingNarParams struct {
 	ReservedBytes int64  `db:"reserved_bytes" json:"reserved_bytes"`
 }
 
+// The recount counts a staged NAR by its row, so the row takes over the ledger
+// entry of its reservation, as the package tables do with a trigger.
 func (q *Queries) PutNixPendingNar(ctx context.Context, arg PutNixPendingNarParams) (int64, error) {
 	result, err := q.db.Exec(ctx, putNixPendingNar,
 		arg.RepositoryID,

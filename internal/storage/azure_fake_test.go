@@ -43,6 +43,7 @@ type fakeAzureBlob struct {
 	meta            map[string]string // lowercased metadata name -> value
 	contentType     string
 	contentEncoding string
+	contentMD5      string
 
 	// copyStatus is "" for a blob written directly, else success, pending or failed.
 	copyStatus  string
@@ -78,6 +79,8 @@ type fakeAzure struct {
 	copyFails bool
 	// onPendingHead runs for every HEAD that finds a copy still pending.
 	onPendingHead func()
+	// beforeCopy runs, with the lock held, before a Copy Blob looks at its target.
+	beforeCopy func()
 }
 
 // fakeAzureOptions tunes newAzureFixture.
@@ -500,7 +503,29 @@ func metaOf(h http.Header) map[string]string {
 	return meta
 }
 
+// targetChanged answers a write to name whose If-Match or If-None-Match header
+// does not hold, or that a pending copy to name refuses.
+func (f *fakeAzure) targetChanged(w http.ResponseWriter, r *http.Request, name, code string) bool {
+	b := f.blobs[name]
+	match := r.Header.Get("If-Match")
+
+	switch {
+	case b != nil && b.copyStatus == "pending":
+		f.fail(w, http.StatusConflict, "PendingCopyOperation", name)
+	case b != nil && r.Header.Get("If-None-Match") == "*", match != "" && (b == nil || match != b.etag):
+		f.fail(w, http.StatusPreconditionFailed, code, name)
+	default:
+		return false
+	}
+
+	return true
+}
+
 func (f *fakeAzure) putBlob(w http.ResponseWriter, r *http.Request, name string) {
+	if f.targetChanged(w, r, name, "ConditionNotMet") {
+		return
+	}
+
 	if r.Header.Get("X-Ms-Blob-Type") != "BlockBlob" {
 		f.fail(w, http.StatusBadRequest, "MissingRequiredHeader", "x-ms-blob-type")
 		return
@@ -510,6 +535,7 @@ func (f *fakeAzure) putBlob(w http.ResponseWriter, r *http.Request, name string)
 	b := f.newBlobLocked(name, body)
 	b.meta = metaOf(r.Header)
 	b.contentEncoding = r.Header.Get("X-Ms-Blob-Content-Encoding")
+	b.contentMD5 = r.Header.Get("X-Ms-Blob-Content-Md5")
 
 	if ct := r.Header.Get("X-Ms-Blob-Content-Type"); ct != "" {
 		b.contentType = ct
@@ -551,6 +577,10 @@ func (f *fakeAzure) putBlock(w http.ResponseWriter, r *http.Request, name string
 }
 
 func (f *fakeAzure) putBlockList(w http.ResponseWriter, r *http.Request, name string) {
+	if f.targetChanged(w, r, name, "ConditionNotMet") {
+		return
+	}
+
 	dec := xml.NewDecoder(r.Body)
 
 	var data []byte
@@ -603,13 +633,19 @@ func (f *fakeAzure) setProps(w http.ResponseWriter, r *http.Request, name string
 		return
 	}
 
+	if f.targetChanged(w, r, name, "ConditionNotMet") {
+		return
+	}
+
 	// Properties not given are cleared.
 	b.contentType = r.Header.Get("X-Ms-Blob-Content-Type")
 	b.contentEncoding = r.Header.Get("X-Ms-Blob-Content-Encoding")
+	b.contentMD5 = r.Header.Get("X-Ms-Blob-Content-Md5")
 
 	f.seq++
 	b.etag = fmt.Sprintf(`"0x8DC%010X"`, f.seq)
 
+	w.Header().Set("ETag", b.etag)
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -620,11 +656,16 @@ func (f *fakeAzure) setMeta(w http.ResponseWriter, r *http.Request, name string)
 		return
 	}
 
+	if f.targetChanged(w, r, name, "ConditionNotMet") {
+		return
+	}
+
 	b.meta = metaOf(r.Header)
 
 	f.seq++
 	b.etag = fmt.Sprintf(`"0x8DC%010X"`, f.seq)
 
+	w.Header().Set("ETag", b.etag)
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -648,13 +689,16 @@ func (f *fakeAzure) copyBlob(w http.ResponseWriter, r *http.Request, dst string)
 		return
 	}
 
-	if old := f.blobs[dst]; old != nil && old.copyStatus == "pending" {
-		f.fail(w, http.StatusConflict, "PendingCopyOperation", dst)
+	if f.beforeCopy != nil {
+		f.beforeCopy()
+	}
+
+	if f.targetChanged(w, r, dst, "TargetConditionNotMet") {
 		return
 	}
 
 	b := f.newBlobLocked(dst, bytes.Clone(src.data))
-	b.contentType, b.contentEncoding = src.contentType, src.contentEncoding
+	b.contentType, b.contentEncoding, b.contentMD5 = src.contentType, src.contentEncoding, src.contentMD5
 
 	// Metadata given in the request replaces the source's, otherwise it is inherited.
 	if b.meta = metaOf(r.Header); len(b.meta) == 0 {
@@ -733,6 +777,10 @@ func (f *fakeAzure) getBlob(w http.ResponseWriter, r *http.Request, name string,
 		h.Set("Content-Encoding", b.contentEncoding)
 	}
 
+	if b.contentMD5 != "" {
+		h.Set("Content-MD5", b.contentMD5)
+	}
+
 	// Response header overrides of a SAS.
 	if v := r.URL.Query().Get("rsct"); v != "" {
 		h.Set("Content-Type", v)
@@ -785,6 +833,7 @@ type fakeAzureListed struct {
 		LastModified  string `xml:"Last-Modified"`
 		ContentLength int    `xml:"Content-Length"`
 		ETag          string `xml:"Etag"`
+		CopyStatus    string `xml:"CopyStatus,omitempty"`
 	} `xml:"Properties"`
 }
 
@@ -826,6 +875,11 @@ func (f *fakeAzure) list(w http.ResponseWriter, r *http.Request) {
 		e.Properties.LastModified = b.modified.UTC().Format(http.TimeFormat)
 		e.Properties.ContentLength = len(b.data)
 		e.Properties.ETag = b.etag
+
+		if q.Get("include") == "copy" {
+			e.Properties.CopyStatus = b.copyStatus
+		}
+
 		res.Blobs = append(res.Blobs, e)
 	}
 

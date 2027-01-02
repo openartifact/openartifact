@@ -92,7 +92,7 @@ For Docker, a move trashes the manifests you named and their tags. The child man
 | Move | The same, plus `delete` on the source |
 | `force` | An administrator |
 
-Permissions are checked for every artifact at its path, and project roles count through each repository's project. A caller who cannot read the source or the target gets `404`. A token with limited scopes is limited the same way. Proxy and group repositories, and a target of another format, are refused with `400`.
+Permissions are checked for every artifact at its path in the source repository. For Docker this is the path the registry uses: `<image>/manifests/<digest>`, without the repository name. Also, project roles count through each repository's project. A caller who cannot read the source or the target gets `404`. A token with limited scopes is limited the same way. Proxy and group repositories, and a target of another format, are refused with `400`.
 
 ## Use the API
 

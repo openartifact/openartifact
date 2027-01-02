@@ -222,7 +222,7 @@ func (a *AzureBlobStore) CompleteUpload(ctx context.Context, id string, at Uploa
 // completedUpload answers CompleteUpload when no block is staged: the blob is
 // there from an earlier call, or the upload is empty and still to be created.
 func (a *AzureBlobStore) completedUpload(ctx context.Context, key string, st azureUploadState, at UploadPosition) (StagedObject, error) {
-	obj, err := a.statBlob(ctx, key)
+	obj, _, err := a.statBlob(ctx, key)
 
 	switch {
 	case err == nil:

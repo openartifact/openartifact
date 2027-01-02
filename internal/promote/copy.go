@@ -56,7 +56,8 @@ type CopyParams struct {
 	// Actor is the username recorded on trashed rows.
 	Actor string
 	// Authorize is asked for every source artifact an item resolves to; it fails
-	// with ErrNotPermitted when the caller may not copy (move) it.
+	// with ErrNotPermitted when the caller may not copy (move) it. The artifact's
+	// Path is the one a request to the repository itself is authorized on.
 	Authorize func(ctx context.Context, a Artifact) error
 }
 
@@ -245,7 +246,7 @@ func (c *copyRun) item(ctx context.Context, tx Tx, it CopyItem) error {
 			break
 		}
 
-		if err := c.p.Authorize(ctx, c.sourceName(a)); err != nil {
+		if err := c.p.Authorize(ctx, c.authorizedName(a)); err != nil {
 			return itemErr(err)
 		}
 	}
@@ -303,6 +304,18 @@ func (c *copyRun) sourceName(a Artifact) Artifact {
 		if rest, ok := strings.CutPrefix(*f, c.p.Target.Name); ok && (rest == "" || rest[0] == '/' || rest[0] == ':' || rest[0] == '@') {
 			*f = c.p.Source.Name + rest
 		}
+	}
+
+	return a
+}
+
+// authorizedName is sourceName with the path permissions are evaluated on. The
+// registry leaves the repository name out of it (ocipath.Resource), so a docker
+// artifact does here too; the other formats' paths never carry it.
+func (c *copyRun) authorizedName(a Artifact) Artifact {
+	a = c.sourceName(a)
+	if c.p.Source.Format == dockerFormat {
+		a.Path = strings.TrimPrefix(a.Path, c.p.Source.Name+"/")
 	}
 
 	return a

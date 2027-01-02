@@ -755,14 +755,16 @@ func TestNixStoreRoundTrip(t *testing.T) { //nolint:gocyclo,cyclop // one round 
 		return n
 	}
 
+	// The bytes are reserved with the NAR, the artifact with its narinfo.
 	a := path("a", "hello-2.12.1", "aaa.nar.xz")
+	reserveN(t, pg, repo, a.SizeBytes, 0)
 	stage(a)
 
 	if pending() != 1 {
 		t.Fatal("NAR not staged")
 	}
 
-	reservedWrite(t, pg, repo, 23, func() {
+	reservedWrite(t, pg, repo, 0, func() {
 		if err := pg.CreateNixPath(ctx, a); err != nil {
 			t.Fatal(err)
 		}

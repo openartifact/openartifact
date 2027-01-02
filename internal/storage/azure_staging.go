@@ -35,19 +35,29 @@ const (
 	// azureCopyMaxWait bounds how long a promotion waits for a copy to finish.
 	azureCopyMaxWait = time.Hour
 
-	// azureCleanupTimeout bounds the best-effort removal of a partial copy.
-	azureCleanupTimeout = 30 * time.Second
+	// azureCopyAttempts bounds how often a promotion looks at the blob again
+	// because another writer changed it in the meantime.
+	azureCopyAttempts = 5
 
 	// azurePartListCap is how many part numbers an incomplete-upload error lists.
 	azurePartListCap = 10
 
-	azureCopySuccess = "success"
-	azureCopyPending = "pending"
+	azureCopyStatusHeader = "X-Ms-Copy-Status"
+	azureCopySuccess      = "success"
+	azureCopyPending      = "pending"
+
+	// azureContentType is the content type of every blob.
+	azureContentType = "application/octet-stream"
 )
 
 // ErrAzureCopyFailed is returned when Azure reports a server-side copy as
 // failed or aborted.
 var ErrAzureCopyFailed = errors.New("azure: server-side copy failed")
+
+// errAzureCopyCondition reports that nothing was copied, because the source or
+// the target of the copy is no longer what it was when it was looked at. Not
+// every server says which of the two.
+var errAzureCopyCondition = errors.New("azure: copy condition not met")
 
 var (
 	_ StagingStore          = (*AzureBlobStore)(nil)
@@ -86,40 +96,50 @@ func (a *AzureBlobStore) PresignStagingPut(_ context.Context, id string, size in
 	}, nil
 }
 
-// StatStaging describes a staging object; its ETag is the version.
+// StatStaging describes a staging object; its ETag is the version. Properties
+// and metadata the uploader gave it are dropped first (resetStaged), so that the
+// version the caller verifies and promotes is free of them.
 func (a *AzureBlobStore) StatStaging(ctx context.Context, id string) (StagedObject, error) {
 	key, err := stagingKey(id)
 	if err != nil {
 		return StagedObject{}, err
 	}
 
-	obj, err := a.statBlob(ctx, key)
+	obj, h, err := a.statBlob(ctx, key)
 	if errors.Is(err, ErrBlobNotFound) {
 		return StagedObject{}, ErrStagingNotFound
 	}
 
-	return obj, err
-}
-
-// statBlob describes the blob key (size and ETag); a missing blob is an error
-// wrapping ErrBlobNotFound.
-func (a *AzureBlobStore) statBlob(ctx context.Context, key string) (StagedObject, error) {
-	h, err := a.headBlob(ctx, key)
 	if err != nil {
 		return StagedObject{}, err
 	}
 
+	if obj.Version, err = a.resetStaged(ctx, key, h); err != nil {
+		return StagedObject{}, err
+	}
+
+	return obj, nil
+}
+
+// statBlob describes the blob key (size and ETag) and returns the headers it
+// was read from; a missing blob is an error wrapping ErrBlobNotFound.
+func (a *AzureBlobStore) statBlob(ctx context.Context, key string) (StagedObject, http.Header, error) {
+	h, err := a.headBlob(ctx, key)
+	if err != nil {
+		return StagedObject{}, nil, err
+	}
+
 	size, err := azureContentLength(h)
 	if err != nil {
-		return StagedObject{}, fmt.Errorf("azure: head %s: %w", key, err)
+		return StagedObject{}, nil, fmt.Errorf("azure: head %s: %w", key, err)
 	}
 
 	etag := h.Get("ETag")
 	if etag == "" {
-		return StagedObject{}, fmt.Errorf("%w: head %s returned no ETag", ErrAzureUnexpectedStatus, key)
+		return StagedObject{}, nil, fmt.Errorf("%w: head %s returned no ETag", ErrAzureUnexpectedStatus, key)
 	}
 
-	return StagedObject{Size: size, Version: etag}, nil
+	return StagedObject{Size: size, Version: etag}, h, nil
 }
 
 // OpenStaging reads a staging object, conditional on its ETag.
@@ -165,11 +185,6 @@ func (a *AzureBlobStore) openBlobIfMatch(ctx context.Context, key, version strin
 // conditional on the staging object still having the ETag that was verified
 // (x-ms-source-if-match), so an overwrite through the still-valid SAS after
 // verification cannot put unverified bytes under a content-addressed name.
-//
-// An existing blob is left alone, unless it is the leftover of a failed copy
-// (removed and copied again) or of a copy still pending (awaited). The copy
-// inherits the staging blob's properties and, when no metadata is given, its
-// metadata, both chosen by the uploader, so they are reset to what Put writes.
 func (a *AzureBlobStore) PromoteStaging(ctx context.Context, id, sha256, version string, metadata map[string]string) error {
 	src, err := stagingKey(id)
 	if err != nil {
@@ -181,6 +196,12 @@ func (a *AzureBlobStore) PromoteStaging(ctx context.Context, id, sha256, version
 
 // promoteBlob is PromoteStaging for the object src (a staging object or a
 // completed upload).
+//
+// The blob belongs to every upload of the same content, and another one may
+// have stored and recorded it at any time. It is therefore never deleted here,
+// and only written while it is absent or the leftover of a copy that failed: a
+// copy still pending is awaited, whoever started it, and a stored blob is left
+// alone. A failed copy stays as it is, Exists does not count it.
 func (a *AzureBlobStore) promoteBlob(ctx context.Context, src, sha256, version string, metadata map[string]string) error {
 	if err := ValidateBlobID(sha256); err != nil {
 		return err
@@ -191,51 +212,82 @@ func (a *AzureBlobStore) promoteBlob(ctx context.Context, src, sha256, version s
 	}
 
 	dst := azureBlobKey(sha256)
-
-	h, err := a.headBlob(ctx, dst)
-
-	switch {
-	case err == nil:
-		switch h.Get("X-Ms-Copy-Status") {
-		case "", azureCopySuccess:
-			return nil
-		case azureCopyPending:
-			return a.awaitCopy(ctx, dst)
-		}
-
-		// A failed or aborted copy left a partial blob behind.
-		if err := a.deleteBlob(ctx, dst); err != nil {
-			return err
-		}
-	case !errors.Is(err, ErrBlobNotFound):
-		return err
-	}
-
 	headers := azureMetaHeaders(metadata)
-	noMetadata := len(headers) == 0
 	headers["x-ms-copy-source"] = a.blobURL(src)
 	headers["x-ms-source-if-match"] = version
 
-	status, err := a.startCopy(ctx, dst, headers)
+	lost := fmt.Errorf("%w: %s keeps changing", ErrAzureCopyFailed, dst)
+
+	for range azureCopyAttempts {
+		h, err := a.settledBlob(ctx, dst)
+
+		switch {
+		case errors.Is(err, ErrBlobNotFound):
+			delete(headers, "If-Match")
+			headers["If-None-Match"] = "*"
+		case err != nil:
+			return err
+		case azureBlobStored(h):
+			return nil
+		default:
+			delete(headers, "If-None-Match")
+			headers["If-Match"] = h.Get("ETag")
+		}
+
+		status, err := a.startCopy(ctx, dst, headers)
+
+		switch {
+		case errors.Is(err, errAzureCopyCondition):
+			if err := a.checkVersion(ctx, src, version); err != nil {
+				return err
+			}
+
+			lost = err // so it was dst: look at it again
+		case err != nil || status == azureCopySuccess:
+			return err
+		default:
+			return a.awaitCopy(ctx, dst)
+		}
+	}
+
+	return lost
+}
+
+// awaitCopy waits for the copy to dst that was accepted and reports whether dst
+// has its content then.
+func (a *AzureBlobStore) awaitCopy(ctx context.Context, dst string) error {
+	h, err := a.settledBlob(ctx, dst)
 	if err != nil {
 		return err
 	}
 
-	if status != azureCopySuccess {
-		if err := a.awaitCopy(ctx, dst); err != nil {
-			return err
-		}
+	if azureBlobStored(h) {
+		return nil
 	}
 
-	if err := a.resetCopiedBlob(ctx, dst, noMetadata); err != nil {
-		a.discardBlob(ctx, dst)
-		return err
-	}
-
-	return nil
+	return fmt.Errorf(
+		"%w: %s to %s: %s", ErrAzureCopyFailed, h.Get(azureCopyStatusHeader), dst, h.Get("X-Ms-Copy-Status-Description"),
+	)
 }
 
-// startCopy sends Copy Blob and returns the copy status of the response.
+// checkVersion reports whether the staging blob key still has the ETag version:
+// nil, ErrStagingChanged or ErrStagingNotFound.
+func (a *AzureBlobStore) checkVersion(ctx context.Context, key, version string) error {
+	h, err := a.headBlob(ctx, key)
+
+	switch {
+	case errors.Is(err, ErrBlobNotFound):
+		return ErrStagingNotFound
+	case err == nil && h.Get("ETag") != version:
+		return ErrStagingChanged
+	}
+
+	return err
+}
+
+// startCopy sends Copy Blob and returns the copy status of the response, or an
+// error wrapping errAzureCopyCondition when a condition in headers does not hold
+// or another copy to dst is pending.
 func (a *AzureBlobStore) startCopy(ctx context.Context, dst string, headers map[string]string) (string, error) {
 	resp, err := a.do(ctx, azureCall{method: http.MethodPut, blob: dst, header: headers})
 	if err != nil {
@@ -246,48 +298,35 @@ func (a *AzureBlobStore) startCopy(ctx context.Context, dst string, headers map[
 	switch {
 	case resp.StatusCode == http.StatusNotFound:
 		return "", ErrStagingNotFound
-	case resp.StatusCode == http.StatusPreconditionFailed:
-		return "", ErrStagingChanged
-	case resp.StatusCode == http.StatusConflict:
-		// Another promotion has a copy to dst pending.
-		return azureCopyPending, nil
+	case resp.StatusCode == http.StatusConflict, resp.StatusCode == http.StatusPreconditionFailed:
+		return "", fmt.Errorf("%w: %w", errAzureCopyCondition, azureStatusError("copy", resp))
 	case !azureOK(resp):
 		return "", azureStatusError("copy", resp)
 	}
 
-	return resp.Header.Get("X-Ms-Copy-Status"), nil
+	return resp.Header.Get(azureCopyStatusHeader), nil
 }
 
-// awaitCopy waits for the copy to blob to finish. A copy that failed, was
-// aborted or could not be awaited (ctx done, timeout) leaves no partial blob.
-func (a *AzureBlobStore) awaitCopy(ctx context.Context, blob string) error {
-	waitCtx, cancel := context.WithTimeout(ctx, azureCopyMaxWait)
+// azureBlobStored reports whether the HEAD response h is of a blob that has its
+// content. The target of a copy exists from the start of the copy on, and keeps
+// existing when the copy fails or is aborted.
+func azureBlobStored(h http.Header) bool { return azureCopyDone(h.Get(azureCopyStatusHeader)) }
+
+// azureCopyDone is azureBlobStored for a copy status, "" for a blob that is not
+// the target of a copy.
+func azureCopyDone(status string) bool { return status == "" || status == azureCopySuccess }
+
+// settledBlob is headBlob once no copy to the blob is pending any more.
+func (a *AzureBlobStore) settledBlob(ctx context.Context, blob string) (http.Header, error) {
+	ctx, cancel := context.WithTimeout(ctx, azureCopyMaxWait)
 	defer cancel()
 
-	if err := a.pollCopy(waitCtx, blob); err != nil {
-		a.discardBlob(ctx, blob)
-		return err
-	}
-
-	return nil
-}
-
-// pollCopy polls the copy status of blob until it is no longer pending.
-func (a *AzureBlobStore) pollCopy(ctx context.Context, blob string) error {
 	interval := a.copyPollInterval
 
 	for {
 		h, err := a.headBlob(ctx, blob)
-		if err != nil {
-			return err
-		}
-
-		switch status := h.Get("X-Ms-Copy-Status"); status {
-		case "", azureCopySuccess:
-			return nil
-		case azureCopyPending:
-		default:
-			return fmt.Errorf("%w: %s to %s: %s", ErrAzureCopyFailed, status, blob, h.Get("X-Ms-Copy-Status-Description"))
+		if err != nil || h.Get(azureCopyStatusHeader) != azureCopyPending {
+			return h, err
 		}
 
 		timer := time.NewTimer(interval)
@@ -295,7 +334,7 @@ func (a *AzureBlobStore) pollCopy(ctx context.Context, blob string) error {
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return fmt.Errorf("azure: waiting for copy to %s: %w", blob, ctx.Err())
+			return nil, fmt.Errorf("azure: waiting for copy to %s: %w", blob, ctx.Err())
 		case <-timer.C:
 		}
 
@@ -303,45 +342,65 @@ func (a *AzureBlobStore) pollCopy(ctx context.Context, blob string) error {
 	}
 }
 
-// discardBlob removes a partial or unwanted blob, best effort and even when ctx
-// is already done: whatever stays behind is dealt with by the next promotion
-// (HEAD shows the copy status) or the cleanup worker.
-func (a *AzureBlobStore) discardBlob(ctx context.Context, blob string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), azureCleanupTimeout)
-	defer cancel()
+// resetStaged gives the staging blob key, as described by the HEAD response h,
+// the properties Put writes (content type application/octet-stream, nothing
+// else) and no metadata. The uploader chose both, and a promotion copies them to
+// the blob. It returns the ETag the blob has then.
+func (a *AzureBlobStore) resetStaged(ctx context.Context, key string, h http.Header) (string, error) {
+	etag := h.Get("ETag")
 
-	_ = a.deleteBlob(ctx, blob)
-}
-
-// resetCopiedBlob gives a copied blob the properties Put writes (content type
-// application/octet-stream, nothing else) and clears the metadata it inherited
-// when the promotion supplied none.
-func (a *AzureBlobStore) resetCopiedBlob(ctx context.Context, blob string, clearMetadata bool) error {
-	if err := a.putBlobComp(ctx, blob, "properties", map[string]string{"x-ms-blob-content-type": "application/octet-stream"}); err != nil {
-		return err
+	plain := h.Get("Content-Type") == azureContentType
+	for _, name := range []string{
+		"Cache-Control", "Content-Disposition", "Content-Encoding", "Content-Language", "Content-MD5",
+	} {
+		plain = plain && h.Get(name) == ""
 	}
 
-	if clearMetadata {
-		return a.putBlobComp(ctx, blob, "metadata", nil)
+	if !plain {
+		var err error
+		if etag, err = a.putBlobComp(
+			ctx,
+			key,
+			"properties",
+			etag,
+			map[string]string{"x-ms-blob-content-type": azureContentType},
+		); err != nil {
+			return "", err
+		}
 	}
 
-	return nil
+	for name := range h {
+		if strings.HasPrefix(name, "X-Ms-Meta-") {
+			return a.putBlobComp(ctx, key, "metadata", etag, nil)
+		}
+	}
+
+	return etag, nil
 }
 
-// putBlobComp sends a body-less PUT <blob>?comp=<comp> (Set Blob Properties,
-// Set Blob Metadata).
-func (a *AzureBlobStore) putBlobComp(ctx context.Context, blob, comp string, headers map[string]string) error {
-	resp, err := a.do(ctx, azureCall{method: http.MethodPut, blob: blob, query: url.Values{"comp": {comp}}, header: headers})
+// putBlobComp sends a body-less PUT <key>?comp=<comp> (Set Blob Properties, Set
+// Blob Metadata) for a staging blob that still has the ETag version, and returns
+// its new ETag.
+func (a *AzureBlobStore) putBlobComp(ctx context.Context, key, comp, version string, headers map[string]string) (string, error) {
+	header := map[string]string{"If-Match": version}
+	maps.Copy(header, headers)
+
+	resp, err := a.do(ctx, azureCall{method: http.MethodPut, blob: key, query: url.Values{"comp": {comp}}, header: header})
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	if !azureOK(resp) {
-		return azureStatusError("set blob "+comp, resp)
+	switch {
+	case resp.StatusCode == http.StatusNotFound:
+		return "", ErrStagingNotFound
+	case resp.StatusCode == http.StatusPreconditionFailed:
+		return "", ErrStagingChanged
+	case !azureOK(resp):
+		return "", azureStatusError("set blob "+comp, resp)
 	}
 
-	return nil
+	return resp.Header.Get("ETag"), nil
 }
 
 // DeleteStaging removes a staging object; a missing object is not an error. A
@@ -600,7 +659,7 @@ func partList(numbers []int) string {
 func (a *AzureBlobStore) putBlockList(ctx context.Context, blob string, blockIDs []string, extra map[string]string) (string, error) {
 	body := azureBlockListBody(blockIDs)
 
-	header := map[string]string{"Content-Type": "application/xml", "x-ms-blob-content-type": "application/octet-stream"}
+	header := map[string]string{"Content-Type": "application/xml", "x-ms-blob-content-type": azureContentType}
 	maps.Copy(header, extra)
 
 	resp, err := a.do(ctx, azureCall{

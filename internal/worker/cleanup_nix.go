@@ -44,12 +44,15 @@ func (w *CleanupWorker) sweepNixPendingNarsIfDue(ctx context.Context, now time.T
 			return
 		}
 
+		// The staged NARs held their size in the repository's quota. All of it goes
+		// back before the blobs, which can take longer than a recount waits for it.
 		for _, nar := range stale {
-			// The staged NAR held its size in the repository's quota.
 			if err := quota.ReleaseN(ctx, w.db, nar.RepositoryID, nar.ReservedBytes, 0); err != nil {
 				w.log.Warnw("failed to release quota of stale nix nar", "sha256", nar.SHA256, "error", err)
 			}
+		}
 
+		for _, nar := range stale {
 			if err := storage.SafeDeleteBlob(ctx, w.db, w.blobStore, nar.SHA256); err != nil {
 				w.log.Warnw("failed to delete stale nix nar blob", "sha256", nar.SHA256, "error", err)
 			}

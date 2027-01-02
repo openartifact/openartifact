@@ -391,14 +391,13 @@ func (a *AzureBlobStore) Put(ctx context.Context, data io.Reader, metadata map[s
 
 	defer release()
 
-	// Verified content already present is never overwritten.
-	exists, err := a.Exists(ctx, sha)
-	if err != nil {
-		return "", err
-	}
-
-	if exists {
+	// Verified content already present is never overwritten, and a copy to the
+	// blob that is still pending would refuse the write.
+	switch h, err := a.settledBlob(ctx, azureBlobKey(sha)); {
+	case err == nil && azureBlobStored(h):
 		return sha, nil
+	case err != nil && !errors.Is(err, ErrBlobNotFound):
+		return "", err
 	}
 
 	if size > a.maxPutBlob {
@@ -584,21 +583,19 @@ func azureContentLength(h http.Header) (int64, error) {
 	return size, nil
 }
 
-// Exists checks whether a blob exists using HEAD.
+// Exists checks whether a blob exists using HEAD. A blob whose server-side copy
+// is pending or failed does not: it may hold none of its content.
 func (a *AzureBlobStore) Exists(ctx context.Context, id string) (bool, error) {
 	if err := ValidateBlobID(id); err != nil {
 		return false, err
 	}
 
-	if _, err := a.headBlob(ctx, azureBlobKey(id)); err != nil {
-		if errors.Is(err, ErrBlobNotFound) {
-			return false, nil
-		}
-
-		return false, err
+	h, err := a.headBlob(ctx, azureBlobKey(id))
+	if errors.Is(err, ErrBlobNotFound) {
+		return false, nil
 	}
 
-	return true, nil
+	return err == nil && azureBlobStored(h), err
 }
 
 // GetSize returns the size of a blob in bytes using HEAD.
@@ -651,6 +648,7 @@ type azureListResult struct {
 		Name       string `xml:"Name"`
 		Properties struct {
 			LastModified string `xml:"Last-Modified"`
+			CopyStatus   string `xml:"CopyStatus"` // only with include=copy
 		} `xml:"Properties"`
 	} `xml:"Blobs>Blob"`
 	NextMarker string `xml:"NextMarker"`
@@ -663,6 +661,7 @@ func (a *AzureBlobStore) listBlobs(ctx context.Context, prefix, marker string, l
 		"restype":    {"container"},
 		"prefix":     {prefix},
 		"maxresults": {strconv.Itoa(limit)},
+		"include":    {"copy"},
 	}
 	if marker != "" {
 		query.Set("marker", marker)
@@ -688,7 +687,8 @@ func (a *AzureBlobStore) listBlobs(ctx context.Context, prefix, marker string, l
 
 // List returns one page of at most limit blob ids after token, an Azure
 // NextMarker. Blobs are returned in name order, which for the ab/cd/<sha>
-// layout is ascending sha order. Entries that are not blob ids are skipped.
+// layout is ascending sha order. Entries that are not blob ids are skipped, and
+// so are those Exists does not count: the targets of unfinished or failed copies.
 func (a *AzureBlobStore) List(ctx context.Context, token string, limit int) ([]string, string, error) {
 	if limit <= 0 || limit > 5000 {
 		limit = 5000
@@ -702,7 +702,7 @@ func (a *AzureBlobStore) List(ctx context.Context, token string, limit int) ([]s
 	ids := make([]string, 0, len(res.Blobs))
 
 	for _, b := range res.Blobs {
-		if id := path.Base(b.Name); ValidateBlobID(id) == nil {
+		if id := path.Base(b.Name); ValidateBlobID(id) == nil && azureCopyDone(b.Properties.CopyStatus) {
 			ids = append(ids, id)
 		}
 	}

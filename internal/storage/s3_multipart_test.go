@@ -5,128 +5,190 @@
 package storage
 
 import (
-	"context"
+	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
 )
 
-// A CopyObject destination ETag describes the destination, not the source. S3
-// makes it differ for a multipart source (the destination is single-part), so
-// the promoter must verify the source instead of rejecting the copy.
-func TestS3CopyStagingVerifiesSourceAfterCopy(t *testing.T) {
-	const (
-		sourceETag      = `"source-multipart-1"`
-		destinationETag = `"destination-singlepart"`
-	)
+// fakeS3Copy answers the requests of one promotion and records them. Nothing but
+// a completed upload or a PUT makes an object visible at the blob key.
+type fakeS3Copy struct {
+	size   int64
+	before string // ETag of the source when the copy starts
+	after  string // ETag of the source afterwards, whatever the condition asks for
+	part   string // ETag of every copied part
+	reread int    // status of every read of the source after the first HEAD; 0 = 200
 
-	tests := []struct {
-		name        string
-		destination string
-		sourceNow   string
-		postHead404 bool
-		postHead500 bool
-		wantAnyErr  bool
-		wantErr     error
-		wantHeads   int
-		wantCopies  int
-		wantDeleted bool
-	}{
-		{
-			name:        "accepts a different destination ETag",
-			destination: destinationETag,
-			sourceNow:   sourceETag,
-			wantHeads:   2,
-			wantCopies:  1,
-		},
-		{
-			name:        "discards the copy when the source changed",
-			destination: destinationETag,
-			sourceNow:   `"source-multipart-2"`,
-			wantErr:     ErrStagingChanged,
-			wantHeads:   2,
-			wantCopies:  1,
-			wantDeleted: true,
-		},
-		{
-			name:        "accepts a matching destination ETag without re-reading",
-			destination: sourceETag,
-			sourceNow:   sourceETag,
-			wantHeads:   1,
-			wantCopies:  1,
-		},
-		{
-			name:        "discards the copy when the source disappears",
-			destination: destinationETag,
-			postHead404: true,
-			wantErr:     ErrStagingChanged,
-			wantHeads:   2,
-			wantCopies:  1,
-			wantDeleted: true,
-		},
-		{
-			name:        "removes the copy when the source cannot be re-read",
-			destination: destinationETag,
-			postHead500: true,
-			wantAnyErr:  true,
-			wantHeads:   4, // the SDK retries a 5xx twice
-			wantCopies:  1,
-			wantDeleted: true,
-		},
+	heads, gets, parts, completed, aborted, deleted int
+	stored                                          [][]byte // bodies put at the blob key
+	conditions                                      []string // of every read of the source
+}
+
+func (f *fakeS3Copy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+
+	w.Header().Set("Content-Type", "application/xml")
+
+	switch {
+	case r.Method == http.MethodHead && strings.Contains(r.URL.Path, "/blobs/"):
+		w.WriteHeader(http.StatusNotFound)
+	case r.Method == http.MethodHead:
+		f.heads++
+		f.read(w, r, f.heads == 1)
+	case r.Method == http.MethodGet:
+		f.gets++
+		f.read(w, r, false)
+	case r.Method == http.MethodPost && q.Has("uploads"):
+		_, _ = fmt.Fprint(w, `<InitiateMultipartUploadResult><UploadId>up-1</UploadId></InitiateMultipartUploadResult>`)
+	case r.Method == http.MethodPut && q.Has("partNumber"):
+		f.parts++
+		f.conditions = append(f.conditions, r.Header.Get("X-Amz-Copy-Source-If-Match"))
+		_, _ = fmt.Fprintf(w, `<CopyPartResult><ETag>%s</ETag></CopyPartResult>`, f.part)
+	case r.Method == http.MethodPut:
+		body, _ := io.ReadAll(r.Body)
+		f.stored = append(f.stored, body)
+	case r.Method == http.MethodPost && q.Has("uploadId"):
+		f.completed++
+		_, _ = fmt.Fprint(w, `<CompleteMultipartUploadResult><ETag>"done-1"</ETag></CompleteMultipartUploadResult>`)
+	case r.Method == http.MethodDelete && q.Has("uploadId"):
+		f.aborted++
+
+		w.WriteHeader(http.StatusNoContent)
+	case r.Method == http.MethodDelete:
+		f.deleted++
+
+		w.WriteHeader(http.StatusNoContent)
+	default:
+		http.Error(w, "unexpected request", http.StatusMethodNotAllowed)
+	}
+}
+
+func (f *fakeS3Copy) content() []byte { return bytes.Repeat([]byte("x"), int(f.size)) }
+
+// read answers a HEAD or GET of the source.
+func (f *fakeS3Copy) read(w http.ResponseWriter, r *http.Request, first bool) {
+	f.conditions = append(f.conditions, r.Header.Get("If-Match"))
+
+	etag := f.before
+	if !first {
+		etag = f.after
+
+		if f.reread != 0 {
+			w.WriteHeader(f.reread)
+			return
+		}
 	}
 
-	for _, tc := range tests {
+	w.Header().Set("ETag", etag)
+	w.Header().Set("Content-Length", strconv.FormatInt(f.size, 10))
+
+	if r.Method == http.MethodGet {
+		_, _ = w.Write(f.content())
+	}
+}
+
+// checkPublished checks what became of the blob key after a promotion: one object
+// when it succeeded, nothing when it failed, and never a delete.
+func (f *fakeS3Copy) checkPublished(t *testing.T, promoted, inParts bool) {
+	t.Helper()
+
+	var wantStored [][]byte
+
+	wantCompleted, wantAborted := 0, 0
+
+	switch {
+	case !inParts && promoted:
+		wantStored = [][]byte{f.content()}
+	case inParts && promoted:
+		wantCompleted = 1
+	case inParts:
+		wantAborted = 1
+	}
+
+	if f.completed != wantCompleted || f.aborted != wantAborted || f.deleted != 0 {
+		t.Errorf("completed %d, aborted %d, deleted %d; want %d, %d, 0", f.completed, f.aborted, f.deleted, wantCompleted, wantAborted)
+	}
+
+	if !slices.EqualFunc(f.stored, wantStored, bytes.Equal) {
+		t.Errorf("%d objects stored, want %d with the content of the source", len(f.stored), len(wantStored))
+	}
+}
+
+// The blob a promotion writes may already be recorded by another upload of the
+// same content. Nothing may become visible there unless it is known to be a copy
+// of the verified object, and nothing may be deleted there.
+func TestS3PromotePublishesOnlyTheVerifiedObject(t *testing.T) {
+	const (
+		version = `"verified-2"`
+		large   = MinPartSize + 1
+	)
+
+	for _, tc := range []struct {
+		name      string
+		srv       fakeS3Copy
+		partSize  int64
+		wantErr   error
+		wantAny   bool // some other error
+		wantHeads int
+		wantGets  int
+		wantParts int
+	}{
+		{
+			name: "uploaded in parts", srv: fakeS3Copy{size: large, after: version, part: `"md5"`},
+			wantHeads: 2, wantParts: 1,
+		},
+		{
+			name: "the part is the verified object", srv: fakeS3Copy{size: large, after: `"not asked"`, part: version},
+			wantHeads: 1, wantParts: 1,
+		},
+		{
+			name: "copied in parts", srv: fakeS3Copy{size: large, after: version, part: version}, partSize: MinPartSize,
+			wantHeads: 2, wantParts: 2,
+		},
+		{
+			name: "changed while it was copied", srv: fakeS3Copy{size: large, after: `"other"`, part: `"md5"`},
+			wantErr: ErrStagingChanged, wantHeads: 2, wantParts: 1,
+		},
+		{
+			name: "gone while it was copied", srv: fakeS3Copy{size: large, reread: http.StatusNotFound, part: `"md5"`},
+			wantErr: ErrStagingChanged, wantHeads: 2, wantParts: 1,
+		},
+		{
+			name: "cannot be read again", srv: fakeS3Copy{size: large, reread: http.StatusForbidden, part: `"md5"`},
+			wantAny: true, wantHeads: 2, wantParts: 1,
+		},
+		{name: "small", srv: fakeS3Copy{size: MinPartSize, after: version}, wantHeads: 1, wantGets: 1},
+		{name: "empty", srv: fakeS3Copy{size: 0, after: version}, wantHeads: 1, wantGets: 1},
+		{
+			name: "small, changed meanwhile", srv: fakeS3Copy{size: 16, after: `"other"`},
+			wantErr: ErrStagingChanged, wantHeads: 1, wantGets: 1,
+		},
+		{
+			name: "small, gone meanwhile", srv: fakeS3Copy{size: 16, reread: http.StatusNotFound},
+			wantErr: ErrStagingNotFound, wantHeads: 1, wantGets: 1,
+		},
+	} {
 		t.Run(tc.name, func(t *testing.T) {
-			heads := 0
-			copies := 0
-			deleted := false
-			copySourceIfMatch := ""
-			headIfMatch := ""
+			f := &tc.srv
+			f.before = version
+
+			var mu sync.Mutex // parts are copied concurrently
 
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				switch r.Method {
-				case http.MethodHead:
-					heads++
-					headIfMatch = r.Header.Get("If-Match")
+				mu.Lock()
+				defer mu.Unlock()
 
-					if tc.postHead500 && heads > 1 {
-						w.WriteHeader(http.StatusInternalServerError)
-						return
-					}
-
-					if tc.postHead404 && heads > 1 {
-						w.WriteHeader(http.StatusNotFound)
-						return
-					}
-
-					etag := sourceETag
-					if heads > 1 {
-						etag = tc.sourceNow
-					}
-
-					w.Header().Set("ETag", etag)
-					w.Header().Set("Content-Length", "16")
-					w.WriteHeader(http.StatusOK)
-				case http.MethodPut:
-					copies++
-					copySourceIfMatch = r.Header.Get("X-Amz-Copy-Source-If-Match")
-					w.Header().Set("Content-Type", "application/xml")
-					_, _ = fmt.Fprintf(
-						w,
-						`<?xml version="1.0"?><CopyObjectResult><ETag>%s</ETag><LastModified>2020-01-01T00:00:00.000Z</LastModified></CopyObjectResult>`,
-						tc.destination,
-					)
-				case http.MethodDelete:
-					deleted = true
-					w.WriteHeader(http.StatusNoContent)
-				default:
-					http.Error(w, "unexpected method", http.StatusMethodNotAllowed)
-				}
+				f.ServeHTTP(w, r)
 			}))
 			defer srv.Close()
 
@@ -139,106 +201,35 @@ func TestS3CopyStagingVerifiesSourceAfterCopy(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			err = s.copyStaging(context.Background(), "staging/upload", "blobs/destination", sourceETag, nil)
-			checkCopyStagingErr(t, err, tc.wantErr, tc.wantAnyErr)
+			s.copyPartSize = tc.partSize
+			sha := strings.Repeat("a", 64)
 
-			if heads != tc.wantHeads || copies != tc.wantCopies {
-				t.Errorf("requests: HEAD=%d CopyObject=%d, want HEAD=%d CopyObject=%d",
-					heads, copies, tc.wantHeads, tc.wantCopies)
+			err = s.PromoteUpload(t.Context(), uuid.NewString(), sha, version, map[string]string{"sha256": sha})
+
+			switch {
+			case tc.wantAny:
+				if err == nil || errors.Is(err, ErrStagingChanged) {
+					t.Errorf("err = %v, want another error than ErrStagingChanged", err)
+				}
+			case !errors.Is(err, tc.wantErr):
+				t.Errorf("err = %v, want %v", err, tc.wantErr)
 			}
 
-			if copySourceIfMatch != sourceETag {
-				t.Errorf("CopySourceIfMatch = %q, want %q", copySourceIfMatch, sourceETag)
+			mu.Lock()
+			defer mu.Unlock()
+
+			f.checkPublished(t, err == nil, tc.wantParts > 0)
+
+			if f.heads != tc.wantHeads || f.gets != tc.wantGets || f.parts != tc.wantParts {
+				t.Errorf("HEAD %d, GET %d, parts %d; want %d, %d, %d",
+					f.heads, f.gets, f.parts, tc.wantHeads, tc.wantGets, tc.wantParts)
 			}
 
-			if headIfMatch != sourceETag {
-				t.Errorf("If-Match = %q, want %q", headIfMatch, sourceETag)
-			}
-
-			if deleted != tc.wantDeleted {
-				t.Errorf("destination deleted = %v, want %v", deleted, tc.wantDeleted)
+			for _, c := range f.conditions {
+				if c != version {
+					t.Errorf("the source was read on the condition %q, want %q", c, version)
+				}
 			}
 		})
-	}
-}
-
-func checkCopyStagingErr(t *testing.T, err, want error, wantAny bool) {
-	t.Helper()
-
-	if wantAny {
-		if err == nil || errors.Is(err, ErrStagingChanged) {
-			t.Fatalf("copyStaging error = %v, want a verification error", err)
-		}
-
-		return
-	}
-
-	if !errors.Is(err, want) {
-		t.Fatalf("copyStaging error = %v, want %v", err, want)
-	}
-}
-
-// PromoteUpload is the Docker path: it upgrades a completed upload whose
-// multipart source ETag differs from the single-part destination ETag.
-func TestS3PromoteUploadAcceptsMultipartSourceETag(t *testing.T) {
-	const (
-		sourceETag      = `"source-multipart-1"`
-		destinationETag = `"destination-singlepart"`
-	)
-
-	sha := strings.Repeat("a", 64)
-	id := uuid.NewString()
-	copies := 0
-	deleted := false
-	copySourceIfMatch := ""
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodHead:
-			if strings.Contains(r.URL.Path, "/blobs/") {
-				w.WriteHeader(http.StatusNotFound)
-				return
-			}
-
-			w.Header().Set("ETag", sourceETag)
-			w.Header().Set("Content-Length", "16")
-			w.WriteHeader(http.StatusOK)
-		case http.MethodPut:
-			copies++
-			copySourceIfMatch = r.Header.Get("X-Amz-Copy-Source-If-Match")
-			w.Header().Set("Content-Type", "application/xml")
-			_, _ = fmt.Fprintf(
-				w,
-				`<?xml version="1.0"?><CopyObjectResult><ETag>%s</ETag><LastModified>2020-01-01T00:00:00.000Z</LastModified></CopyObjectResult>`,
-				destinationETag,
-			)
-		case http.MethodDelete:
-			deleted = true
-			w.WriteHeader(http.StatusNoContent)
-		default:
-			http.Error(w, "unexpected method", http.StatusMethodNotAllowed)
-		}
-	}))
-	defer srv.Close()
-
-	s, err := NewS3BlobStore(StorageConfig{
-		Type: "s3", Endpoint: srv.URL, ForcePathStyle: true,
-		Bucket: "test-bucket", Region: "us-east-1",
-		AccessKey: "test", SecretKey: "test", SpoolPath: t.TempDir(),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if err := s.PromoteUpload(context.Background(), id, sha, sourceETag, map[string]string{"sha256": sha}); err != nil {
-		t.Fatalf("PromoteUpload: %v", err)
-	}
-
-	if copies != 1 || deleted {
-		t.Errorf("requests: CopyObject=%d deleted=%v, want CopyObject=1 deleted=false", copies, deleted)
-	}
-
-	if copySourceIfMatch != sourceETag {
-		t.Errorf("CopySourceIfMatch = %q, want %q", copySourceIfMatch, sourceETag)
 	}
 }

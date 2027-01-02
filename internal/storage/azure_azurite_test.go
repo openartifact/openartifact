@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -208,6 +209,17 @@ func azuritePromote(t *testing.T, s *AzureBlobStore) {
 	for range 2 {
 		if err := s.PromoteStaging(ctx, id, sha, version, metadata); err != nil {
 			t.Fatalf("PromoteStaging: %v", err)
+		}
+	}
+
+	// The blob is there, or no longer what it was: nothing is copied over it.
+	headers := map[string]string{"x-ms-copy-source": s.blobURL(stagingPrefix + id), "x-ms-source-if-match": version}
+	for header, value := range map[string]string{"If-None-Match": "*", "If-Match": `"0x0"`} {
+		h := maps.Clone(headers)
+		h[header] = value
+
+		if _, err := s.startCopy(ctx, azureBlobKey(sha), h); !errors.Is(err, errAzureCopyCondition) {
+			t.Errorf("copy with %s: %s = %v, want errAzureCopyCondition", header, value, err)
 		}
 	}
 

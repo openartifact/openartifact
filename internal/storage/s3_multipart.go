@@ -5,9 +5,12 @@
 package storage
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"net/url"
@@ -23,10 +26,6 @@ import (
 )
 
 const (
-	// defaultSingleCopyLimit is the largest object PromoteStaging copies with
-	// one CopyObject call. S3 refuses CopyObject above 5 GiB; stay below it.
-	defaultSingleCopyLimit int64 = 4 << 30
-
 	// defaultCopyPartSize is the minimum range copied by one UploadPartCopy.
 	defaultCopyPartSize int64 = 1 << 30
 
@@ -336,118 +335,88 @@ func (s *S3BlobStore) multipartIDs(
 	return ids, err
 }
 
-// copyStaging copies the staging object src (exactly version) to dst. Objects
-// that fit one CopyObject call use it; larger ones are copied in ranges with
-// UploadPartCopy, each conditional on the same version, because CopyObject
-// refuses sources above 5 GiB.
+// copyStaging copies the staging object src (exactly version) to the blob dst.
+//
+// The blob belongs to every upload of the same content, and another one may have
+// stored and recorded it at any time. So nothing may become visible there before
+// it is known to be version, and nothing is ever deleted there. CopyObject cannot
+// promise the first: backends that ignore its condition publish whatever src is
+// by then. A small object is read and stored again instead, and a larger one is
+// copied with a multipart upload that is completed after src was checked.
 func (s *S3BlobStore) copyStaging(ctx context.Context, src, dst, version string, md map[string]string) error {
 	if s.gcsCompose != nil {
 		return s.gcsCompose.compose(ctx, src, dst, version, md)
 	}
 
-	size := int64(-1)
-
-	if !s.gcs {
-		head, err := s.client.HeadObject(
-			ctx,
-			&s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(src), IfMatch: aws.String(version)},
-		)
-		if err != nil {
-			return mapCopyError(err, src, dst)
-		}
-
-		if head.ETag != nil && !sameETag(*head.ETag, version) {
-			return ErrStagingChanged
-		}
-
-		if head.ContentLength != nil {
-			size = *head.ContentLength
-		}
+	head, err := s.client.HeadObject(
+		ctx,
+		&s3.HeadObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(src), IfMatch: aws.String(version)},
+	)
+	if err != nil {
+		return mapCopyError(err, src, dst)
 	}
 
-	// An unknown size is only possible on GCS without the compose client (tests).
-	if size < 0 || size <= s.copyLimits().single {
-		out, err := s.client.CopyObject(ctx, &s3.CopyObjectInput{
-			Bucket:            aws.String(s.bucket),
-			Key:               aws.String(dst),
-			CopySource:        aws.String(s.bucket + "/" + url.PathEscape(src)),
-			CopySourceIfMatch: aws.String(version),
-			Metadata:          md,
-			MetadataDirective: types.MetadataDirectiveReplace,
-		})
-		if err != nil {
-			return mapCopyError(err, src, dst)
-		}
-
-		return s.verifyStagingAfterCopy(ctx, src, dst, version, out.CopyObjectResult)
+	if head.ETag != nil && !sameETag(*head.ETag, version) {
+		return ErrStagingChanged
 	}
 
-	if err := s.copyStagingMultipart(ctx, src, dst, version, size, md); err != nil {
-		return err
+	size := aws.ToInt64(head.ContentLength)
+	if size <= MinPartSize {
+		return s.copyStagingSmall(ctx, src, dst, version, size, md)
 	}
 
-	return s.verifyStagingAfterCopy(ctx, src, dst, version, nil)
+	return s.copyStagingMultipart(ctx, src, dst, version, size, md)
 }
 
-// verifyStagingAfterCopy checks that the copy was made from the verified
-// staging version rather than trusting the destination ETag alone.
+// copyStagingSmall reads the size bytes of src (exactly version) and stores them
+// at dst. S3 copies no part from an object of at most MinPartSize bytes.
+func (s *S3BlobStore) copyStagingSmall(ctx context.Context, src, dst, version string, size int64, md map[string]string) error {
+	rc, err := s.openVersioned(ctx, src, version)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rc.Close() }()
+
+	data := make([]byte, size)
+	if _, err := io.ReadFull(rc, data); err != nil {
+		return fmt.Errorf("s3: read %s: %w", src, err)
+	}
+
+	if _, err := s.client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: aws.String(s.bucket), Key: aws.String(dst), Body: bytes.NewReader(data), Metadata: md,
+	}); err != nil {
+		return fmt.Errorf("s3: store %s: %w", dst, err)
+	}
+
+	return nil
+}
+
+// verifyCopySource checks, before the copied parts become an object, that src is
+// still version. Every part was copied on that condition, but some backends
+// ignore x-amz-copy-source-if-match.
 //
-// CopyObjectResult.ETag describes the copied object, not its source. When the
-// source is a multipart object, CopyObject creates a single-part destination
-// whose ETag is the MD5 of the whole object, so it legitimately differs from
-// the source's multipart ETag (checksum of part checksums plus "-N"). A match
-// is therefore sufficient, but a mismatch is not evidence that the staging
-// object changed; re-reading the source distinguishes the two. That re-read
-// also catches backends that ignore x-amz-copy-source-if-match.
-func (s *S3BlobStore) verifyStagingAfterCopy(
-	ctx context.Context,
-	src, dst, version string,
-	result *types.CopyObjectResult,
-) error {
-	if result != nil && result.ETag != nil && sameETag(*result.ETag, version) {
+// A single part with the ETag version is the verified object itself: both are
+// the MD5 of the content. Any other ETag says nothing (that of an object
+// uploaded in parts is a checksum of part checksums), so src is read again.
+func (s *S3BlobStore) verifyCopySource(ctx context.Context, src, version string, parts []types.CompletedPart) error {
+	if len(parts) == 1 && sameETag(*parts[0].ETag, version) {
 		return nil
 	}
 
 	head, err := s.client.HeadObject(ctx, &s3.HeadObjectInput{
 		Bucket: aws.String(s.bucket), Key: aws.String(src), IfMatch: aws.String(version),
 	})
-	if err != nil {
-		return s.failedSourceReread(ctx, src, dst, err)
-	}
 
-	if head.ETag == nil || !sameETag(*head.ETag, version) {
-		return s.discardUnverifiedCopy(ctx, dst)
+	switch {
+	case err != nil && (isNotFound(err) || isPreconditionFailed(err)):
+		return ErrStagingChanged
+	case err != nil:
+		return fmt.Errorf("s3: verify copy source %s: %w", src, err)
+	case head.ETag == nil || !sameETag(*head.ETag, version):
+		return ErrStagingChanged
 	}
 
 	return nil
-}
-
-// failedSourceReread handles a failed re-read of the copy source. A missing or
-// changed source means the staging object changed. Any other error leaves the
-// copy unverified at its content-addressed key, where a later upload of the
-// same digest would take it as present, so it is removed as well.
-func (s *S3BlobStore) failedSourceReread(ctx context.Context, src, dst string, err error) error {
-	if isNotFound(err) || isPreconditionFailed(err) {
-		return s.discardUnverifiedCopy(ctx, dst)
-	}
-
-	_, delErr := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(dst)})
-	if delErr != nil && !isNotFound(delErr) {
-		return fmt.Errorf("s3: verify copy source %s: %w (remove unverified copy %s: %w)", src, err, dst, delErr)
-	}
-
-	return fmt.Errorf("s3: verify copy source %s: %w", src, err)
-}
-
-// discardUnverifiedCopy removes a destination object copied from a staging
-// object whose ETag was not the verified one, and reports ErrStagingChanged.
-func (s *S3BlobStore) discardUnverifiedCopy(ctx context.Context, dst string) error {
-	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(dst)})
-	if err != nil && !isNotFound(err) {
-		return fmt.Errorf("s3: remove unverified copy %s: %w", dst, err)
-	}
-
-	return ErrStagingChanged
 }
 
 // mapCopyError maps a failed copy to the staging sentinel errors.
@@ -462,11 +431,14 @@ func mapCopyError(err error, src, dst string) error {
 	return fmt.Errorf("s3: copy %s to %s: %w", src, dst, err)
 }
 
-// copyStagingMultipart copies size bytes with parallel UploadPartCopy ranges.
-func (s *S3BlobStore) copyStagingMultipart(ctx context.Context, src, dst, version string, size int64, md map[string]string) error {
-	partSize := max(s.copyLimits().part, (size+MaxParts-1)/MaxParts)
-	count := PartCount(size, partSize)
-
+// copyStagingMultipart copies the size bytes of src (exactly version) to dst
+// with a multipart upload, aborted when anything fails before its completion.
+func (s *S3BlobStore) copyStagingMultipart(
+	ctx context.Context,
+	src, dst, version string,
+	size int64,
+	md map[string]string,
+) (err error) {
 	created, err := s.client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
 		Bucket:   aws.String(s.bucket),
 		Key:      aws.String(dst),
@@ -477,21 +449,61 @@ func (s *S3BlobStore) copyStagingMultipart(ctx context.Context, src, dst, versio
 	}
 
 	uploadID := *created.UploadId
-	completed := make([]types.CompletedPart, count)
+
+	defer func() {
+		if err == nil {
+			return
+		}
+
+		// The request context may be the cause of the failure.
+		abortCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+
+		_ = s.abortMultipart(abortCtx, dst, uploadID)
+	}()
+
+	parts, err := s.copyParts(ctx, src, dst, version, uploadID, size)
+	if err != nil {
+		return err
+	}
+
+	if err := s.verifyCopySource(ctx, src, version, parts); err != nil {
+		return err
+	}
+
+	_, err = s.client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{
+		Bucket:          aws.String(s.bucket),
+		Key:             aws.String(dst),
+		UploadId:        aws.String(uploadID),
+		MultipartUpload: &types.CompletedMultipartUpload{Parts: parts},
+	})
+	if err != nil {
+		return fmt.Errorf("s3: complete multipart copy %s: %w", dst, err)
+	}
+
+	return nil
+}
+
+// copyParts copies src into the multipart upload uploadID of dst with parallel
+// UploadPartCopy ranges, each conditional on version.
+func (s *S3BlobStore) copyParts(ctx context.Context, src, dst, version, uploadID string, size int64) ([]types.CompletedPart, error) {
+	partSize := max(cmp.Or(s.copyPartSize, defaultCopyPartSize), (size+MaxParts-1)/MaxParts)
+	parts := make([]types.CompletedPart, PartCount(size, partSize))
 
 	group, gctx := errgroup.WithContext(ctx)
 	group.SetLimit(copyConcurrency)
 
-	for n := 1; n <= count; n++ {
+	for i := range parts {
 		group.Go(func() error {
-			start := int64(n-1) * partSize
-			end := start + PartLength(size, partSize, n) - 1
+			number := i + 1
+			start := int64(i) * partSize
+			end := start + PartLength(size, partSize, number) - 1
 
 			out, err := s.client.UploadPartCopy(gctx, &s3.UploadPartCopyInput{
 				Bucket:            aws.String(s.bucket),
 				Key:               aws.String(dst),
 				UploadId:          aws.String(uploadID),
-				PartNumber:        aws.Int32(partNumber(n)),
+				PartNumber:        aws.Int32(partNumber(number)),
 				CopySource:        aws.String(s.bucket + "/" + url.PathEscape(src)),
 				CopySourceRange:   aws.String(fmt.Sprintf("bytes=%d-%d", start, end)),
 				CopySourceIfMatch: aws.String(version),
@@ -501,41 +513,16 @@ func (s *S3BlobStore) copyStagingMultipart(ctx context.Context, src, dst, versio
 			}
 
 			if out.CopyPartResult == nil || out.CopyPartResult.ETag == nil {
-				return fmt.Errorf("s3: copy part %d of %s: no ETag", n, src) //nolint:err113 // dynamic error with runtime context
+				return fmt.Errorf("s3: copy part %d of %s: no ETag", number, src) //nolint:err113 // dynamic error with runtime context
 			}
 
-			completed[n-1] = types.CompletedPart{ETag: out.CopyPartResult.ETag, PartNumber: aws.Int32(partNumber(n))}
+			parts[i] = types.CompletedPart{ETag: out.CopyPartResult.ETag, PartNumber: aws.Int32(partNumber(number))}
 
 			return nil
 		})
 	}
 
-	if err := group.Wait(); err != nil {
-		// The request context may be the cause of the failure.
-		abortCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-
-		_ = s.abortMultipart(abortCtx, dst, uploadID)
-
-		return err
-	}
-
-	_, err = s.client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{
-		Bucket:          aws.String(s.bucket),
-		Key:             aws.String(dst),
-		UploadId:        aws.String(uploadID),
-		MultipartUpload: &types.CompletedMultipartUpload{Parts: completed},
-	})
-	if err != nil {
-		abortCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-
-		_ = s.abortMultipart(abortCtx, dst, uploadID)
-
-		return fmt.Errorf("s3: complete multipart copy %s: %w", dst, err)
-	}
-
-	return nil
+	return parts, group.Wait() //nolint:wrapcheck // wrapped in the goroutines
 }
 
 // promoteMetadata merges the caller's metadata with the blob digest.
@@ -545,18 +532,6 @@ func promoteMetadata(sha256 string, metadata map[string]string) map[string]strin
 	md["sha256"] = sha256
 
 	return md
-}
-
-// copyLimit holds the thresholds of a promote copy.
-type copyLimit struct{ single, part int64 }
-
-// copyLimits returns the thresholds of a promote copy (tests lower them).
-func (s *S3BlobStore) copyLimits() copyLimit {
-	if s.copyOverride != nil {
-		return *s.copyOverride
-	}
-
-	return copyLimit{single: defaultSingleCopyLimit, part: defaultCopyPartSize}
 }
 
 // partNumber converts a part number to the SDK's int32. Part numbers are

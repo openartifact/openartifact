@@ -42,6 +42,10 @@ type Settings struct {
 // every other field uses the stored value when non-empty, falling back to env
 // otherwise; without a saved ai.enabled the env values apply as they are.
 // ai.auto_analyze is independent: the stored value wins whenever it is set.
+//
+// The env API key is the exception: it belongs to the env endpoint, so without
+// a stored key it is used only while the effective endpoint is that one. An
+// endpoint saved without a key of its own gets none.
 func LoadSettings(ctx context.Context, r SettingReader, env Settings) Settings {
 	get := func(key string) string {
 		v, _ := r.GetSystemSetting(ctx, key)
@@ -85,11 +89,16 @@ func LoadSettings(ctx context.Context, r SettingReader, env Settings) Settings {
 
 	setString(&cfg.Provider, SettingProvider)
 	setString(&cfg.BaseURL, SettingBaseURL)
-	setString(&cfg.APIKey, SettingAPIKey)
 	setString(&cfg.Model, SettingModel)
 	setInt(&cfg.MaxTokens, SettingMaxTokens)
 	setInt(&cfg.TimeoutSecs, SettingTimeoutSecs)
 	setString(&cfg.SystemPrompt, SettingSystemPrompt)
+
+	if key := get(SettingAPIKey); key != "" {
+		cfg.APIKey = key
+	} else if EffectiveBaseURL(cfg.Provider, cfg.BaseURL) != EffectiveBaseURL(env.Config.Provider, env.Config.BaseURL) {
+		cfg.APIKey = ""
+	}
 
 	return out
 }

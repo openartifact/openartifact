@@ -35,6 +35,7 @@ import (
 	"github.com/openartifact/openartifact/internal/iocopy"
 	"github.com/openartifact/openartifact/internal/lazyre"
 	"github.com/openartifact/openartifact/internal/netutil"
+	"github.com/openartifact/openartifact/internal/ocipath"
 	"github.com/openartifact/openartifact/internal/pathseg"
 	"github.com/openartifact/openartifact/internal/quarantine"
 	"github.com/openartifact/openartifact/internal/repotype"
@@ -2244,7 +2245,15 @@ func (h *RepositoriesHandler) handleDownloadPackage(w http.ResponseWriter, r *ht
 		return
 	}
 
-	ok, err := h.evaluator.Evaluate(ctx, *p, repo.Name, blob.Filename, "read")
+	authPath := blob.Filename
+	if repo.Format == "docker" && blob.Version != "" {
+		// A tag: its name is repo[/image] and its filename the digest, while
+		// permissions are evaluated on the path the registry uses. A cached
+		// manifest of a proxy has no version, its filename already is that path.
+		authPath = ocipath.Resource(blob.Name+"/manifests/"+blob.Version, blob.Name)
+	}
+
+	ok, err := h.evaluator.Evaluate(ctx, *p, repo.Name, authPath, "read")
 	if err != nil || !ok {
 		writeError(w, http.StatusForbidden, "forbidden", "access denied")
 		return

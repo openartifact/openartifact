@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 3b7fe15bbea1b65d6827ecde035ddfd2ea8273b62a4df4f44436d1125a3cbc71 -->
+<!-- English source sha256: 12002bdc95fc8dcdd4938c85e3ddd70db0039a946ee145e7ab21cb914f51e378 -->
 
 # Ivy 与 sbt
 
@@ -132,6 +132,7 @@ Ivy 把同样的布局当作 `url` 解析器,配合 `m2compatible="false"` 和�
 
 - **最小发布时长。** `min_age_hours` 没有效果:上游元数据不给任何版本标注日期。
 - **策展。** 规则把模块命名为 `group:module`(group 带点,和 Maven 一样),版本按版本目录所显示的写。
+- **sbt 插件。** 在 Maven 布局中,模块名是带后缀的目录名,例如 `com.example:my-plugin_2.12_1.0`,即使文件名省略了后缀也一样。在 Ivy 布局(`com.example/my-plugin/scala_2.12/sbt_1.0/1.0.0/`)中是 `com.example:my-plugin`。针对 `com.example:my-plugin*` 的规则涵盖两者。
 - 被阻止版本的 jar、POM 和 `ivy.xml` 返回 `403` 并附带原因,即使已被缓存也一样。
 - `maven-metadata.xml`、校验和与签名文件不受管控,所以解析器仍可能列出该版本。
 

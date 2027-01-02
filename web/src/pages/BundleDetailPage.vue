@@ -114,7 +114,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         </template>
 
         <template #panel-sbom>
-          <BundleSupplyPanel :bundle="bundle" :name="name" :version="version" @changed="detail.reload()" />
+          <BundleSupplyPanel :bundle="bundle" :name="name" :version="version" @changed="onBomChanged" />
         </template>
 
         <template #panel-verification>
@@ -330,6 +330,15 @@ function onMenu(id: string): void {
 
 const { downloadManifest, downloadSignature } = useBundleDownloads(() => name.value, () => version.value)
 
+// The server drops the checks of a draft whose items or BOM change.
+async function onContentChanged(): Promise<void> {
+  await Promise.all([items.refresh(), checks.reload()])
+}
+
+async function onBomChanged(): Promise<void> {
+  await Promise.all([detail.reload(), checks.reload()])
+}
+
 // Removing an item from a draft is reversible: the toast offers to put it back.
 async function removeItem(item: BundleItem): Promise<void> {
   // The toast outlives the route: pin the bundle the item came out of.
@@ -347,7 +356,7 @@ async function removeItem(item: BundleItem): Promise<void> {
     description: item.artifact_path,
     action: { label: t('bundles.items.undo'), run: () => void restoreItem(bundleName, bundleVersion, item) },
   })
-  await items.refresh()
+  await onContentChanged()
 }
 
 async function restoreItem(bundleName: string, bundleVersion: string, item: BundleItem): Promise<void> {
@@ -355,7 +364,7 @@ async function restoreItem(bundleName: string, bundleVersion: string, item: Bund
     await addBundleItems(bundleName, bundleVersion, [
       { source_repo_id: item.source_repo_id, sha256: item.sha256, artifact_path: item.artifact_path, format: item.format, size_bytes: item.size_bytes },
     ])
-    if (bundleName === name.value && bundleVersion === version.value) await items.refresh()
+    if (bundleName === name.value && bundleVersion === version.value) await onContentChanged()
   } catch (err) {
     toasts.error(err instanceof Error ? err.message : t('bundles.items.addFailed'))
   }
@@ -363,7 +372,7 @@ async function restoreItem(bundleName: string, bundleVersion: string, item: Bund
 
 async function onItemsAdded(): Promise<void> {
   itemsOpen.value = false
-  await items.refresh()
+  await onContentChanged()
 }
 
 async function onSealed(): Promise<void> {

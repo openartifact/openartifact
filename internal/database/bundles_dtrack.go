@@ -16,7 +16,8 @@ import (
 )
 
 // SetReleaseBundleBOM attaches bom to a draft bundle, replacing the one it had,
-// and returns the digest of the replaced document ("" for none). The blob
+// and returns the digest of the replaced document ("" for none). Another
+// document than the one it had drops the bundle's checks. The blob
 // bom.SHA256 names must have its row (UpsertBlob) under the caller's blob lock.
 func (p *BundleStore) SetReleaseBundleBOM(ctx context.Context, bom *models.BundleBOM) (string, error) {
 	tx, err := p.db.BeginTx(ctx, nil)
@@ -37,6 +38,12 @@ func (p *BundleStore) SetReleaseBundleBOM(ctx context.Context, bom *models.Bundl
 
 	if err := upsertBundleBOM(ctx, tx, bom); err != nil {
 		return "", fmt.Errorf("attach bundle BOM: %w", err)
+	}
+
+	if previous != bom.SHA256 {
+		if err := dropBundleChecks(ctx, tx, bom.BundleID); err != nil {
+			return "", err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -81,8 +88,8 @@ func bundleBOMSHA(ctx context.Context, q rowQuerier, bundleID string) (string, e
 	return sha, err //nolint:wrapcheck // wrapped by the callers
 }
 
-// DeleteReleaseBundleBOM removes the BOM of a draft bundle and returns its
-// digest, "" when it had none.
+// DeleteReleaseBundleBOM removes the BOM of a draft bundle, and with it the
+// bundle's checks, and returns its digest, "" when it had none.
 func (p *BundleStore) DeleteReleaseBundleBOM(ctx context.Context, bundleID string) (string, error) {
 	tx, err := p.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -102,6 +109,12 @@ func (p *BundleStore) DeleteReleaseBundleBOM(ctx context.Context, bundleID strin
 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM release_bundle_boms WHERE bundle_id = $1`, bundleID); err != nil {
 		return "", fmt.Errorf("remove bundle BOM: %w", err)
+	}
+
+	if previous != "" {
+		if err := dropBundleChecks(ctx, tx, bundleID); err != nil {
+			return "", err
+		}
 	}
 
 	if err := tx.Commit(); err != nil {
