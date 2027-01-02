@@ -161,6 +161,15 @@ docker pull HOSTPORT/dockerhub/alpine:3.20            # same image on Docker Hub
 
 `upstream_url` defaults to Docker Hub (`https://registry-1.docker.io`). Only its scheme and host are used. On Docker Hub, a single-segment image such as `alpine` is mapped to `library/alpine`.
 
+### Images in the cache
+
+The page of a docker proxy opens on the **Images** tab: one row per image that was pulled through the proxy and is still cached, with its tags, the size of its cached layers, when it was last pulled, and the findings of the tag pulled last. For a multi-platform image each count is the highest of its platforms. Search finds images by name or tag. Select a tag to open it. The **Cached items** tab lists every cached file, layers included.
+
+- An image leaves the list when the cache evicts it. A tag is evicted once nobody has pulled it for `cache_ttl_seconds` plus `max_stale_seconds` (by default about a week); its content can stay longer, and the image is then listed by digest. Raise `max_stale_seconds` to keep tags listed longer.
+- An image pulled by digest only has no tag: the list shows the digest.
+
+The same list is `GET /api/v1/repositories/{name}/proxy-images`, with `q`, `sort` (`name`, `last_pulled`), `order`, `page` and `limit`. It needs read access to the repository.
+
 ### Upstream authentication
 
 - The proxy answers the upstream's `WWW-Authenticate` challenge itself, for Bearer and Basic.

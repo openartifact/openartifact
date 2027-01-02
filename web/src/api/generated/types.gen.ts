@@ -4,6 +4,52 @@ export type ClientOptions = {
     baseUrl: `${string}://${string}` | (string & {});
 };
 
+export type ProxyImageTag = {
+    name: string;
+    digest: string;
+    last_pulled_at: string;
+};
+
+/**
+ * An image a docker proxy has cached.
+ */
+export type ProxyImage = {
+    /**
+     * Image name below the repository, for example `library/alpine`.
+     */
+    name: string;
+    /**
+     * Manifest digest of the tag pulled last or, without a cached tag, of what was pulled by digest.
+     */
+    digest: string;
+    /**
+     * The cached tags pulled last, newest first, at most ten.
+     */
+    tags: Array<ProxyImageTag>;
+    /**
+     * Number of cached tags; 0 for an image cached by digest only.
+     */
+    tag_count: number;
+    /**
+     * Size of the cached layers and configs of the image. Images can share layers.
+     */
+    size_bytes: number;
+    last_pulled_at: string;
+    security: PackageSecurity;
+    flagged: boolean;
+    /**
+     * Latest completed scan of `digest` or one of its platforms; absent when never scanned.
+     */
+    scanned_at?: string;
+};
+
+export type ProxyImageList = {
+    total: number;
+    page: number;
+    limit: number;
+    images: Array<ProxyImage>;
+};
+
 export type CacheRemoval = {
     files: number;
     /**
@@ -15123,6 +15169,62 @@ export type GetApiV1RepositoriesByNameHeldBackVersionsResponses = {
 };
 
 export type GetApiV1RepositoriesByNameHeldBackVersionsResponse = GetApiV1RepositoriesByNameHeldBackVersionsResponses[keyof GetApiV1RepositoriesByNameHeldBackVersionsResponses];
+
+export type GetApiV1RepositoriesByNameProxyImagesData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Case-insensitive part of the image name or a tag.
+         */
+        q?: string;
+        /**
+         * Sort key.
+         */
+        sort?: 'name' | 'last_pulled';
+        /**
+         * Sort direction.
+         */
+        order?: 'asc' | 'desc';
+        /**
+         * Page number.
+         */
+        page?: number;
+        /**
+         * Images per page.
+         */
+        limit?: number;
+    };
+    url: '/api/v1/repositories/{name}/proxy-images';
+};
+
+export type GetApiV1RepositoriesByNameProxyImagesErrors = {
+    /**
+     * Not a docker proxy repository, or an invalid parameter
+     */
+    400: Error;
+    /**
+     * No read access to the repository
+     */
+    403: Error;
+    /**
+     * Repository not found
+     */
+    404: Error;
+};
+
+export type GetApiV1RepositoriesByNameProxyImagesError = GetApiV1RepositoriesByNameProxyImagesErrors[keyof GetApiV1RepositoriesByNameProxyImagesErrors];
+
+export type GetApiV1RepositoriesByNameProxyImagesResponses = {
+    /**
+     * The cached images
+     */
+    200: ProxyImageList;
+};
+
+export type GetApiV1RepositoriesByNameProxyImagesResponse = GetApiV1RepositoriesByNameProxyImagesResponses[keyof GetApiV1RepositoriesByNameProxyImagesResponses];
 
 export type GetApiV1RepositoriesByNameProxyVersionsData = {
     body?: never;

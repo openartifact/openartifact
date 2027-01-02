@@ -42,6 +42,41 @@
       }
     },
     "schemas": {
+      "ProxyImageTag": {
+        "type": "object",
+        "required": ["name", "digest", "last_pulled_at"],
+        "properties": {
+          "name": {"type": "string"},
+          "digest": {"type": "string"},
+          "last_pulled_at": {"type": "string", "format": "date-time"}
+        }
+      },
+      "ProxyImage": {
+        "type": "object",
+        "description": "An image a docker proxy has cached.",
+        "required": ["name", "digest", "tags", "tag_count", "size_bytes", "last_pulled_at", "security", "flagged"],
+        "properties": {
+          "name": {"type": "string", "description": "Image name below the repository, for example `library/alpine`."},
+          "digest": {"type": "string", "description": "Manifest digest of the tag pulled last or, without a cached tag, of what was pulled by digest."},
+          "tags": {"type": "array", "description": "The cached tags pulled last, newest first, at most ten.", "items": {"$ref": "#/components/schemas/ProxyImageTag"}},
+          "tag_count": {"type": "integer", "format": "int64", "description": "Number of cached tags; 0 for an image cached by digest only."},
+          "size_bytes": {"type": "integer", "format": "int64", "description": "Size of the cached layers and configs of the image. Images can share layers."},
+          "last_pulled_at": {"type": "string", "format": "date-time"},
+          "security": {"$ref": "#/components/schemas/PackageSecurity"},
+          "flagged": {"type": "boolean"},
+          "scanned_at": {"type": "string", "format": "date-time", "description": "Latest completed scan of `digest` or one of its platforms; absent when never scanned."}
+        }
+      },
+      "ProxyImageList": {
+        "type": "object",
+        "required": ["total", "page", "limit", "images"],
+        "properties": {
+          "total": {"type": "integer", "format": "int64"},
+          "page": {"type": "integer"},
+          "limit": {"type": "integer"},
+          "images": {"type": "array", "items": {"$ref": "#/components/schemas/ProxyImage"}}
+        }
+      },
       "CacheRemoval": {
         "type": "object",
         "required": [
@@ -27401,6 +27436,131 @@
           },
           "400": {
             "description": "Missing or oversized `package`, or the repository is not a proxy (`validation_failed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No read access to the repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Repository not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          },
+          {}
+        ]
+      }
+    },
+    "/api/v1/repositories/{name}/proxy-images": {
+      "get": {
+        "summary": "List the images a docker proxy has cached",
+        "description": "One row per image, read from the manifests in the cache: its tags, when it was last pulled and the size of its cached layers. `security`, `flagged` and `scanned_at` are those of the tag pulled last; for a multi-platform image each count is the highest of its platforms. An image or tag leaves the list when the cache evicts it. Needs read access to the repository.",
+        "tags": [
+          "Repositories"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Case-insensitive part of the image name or a tag.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Sort key.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "last_pulled"
+              ],
+              "default": "name"
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "description": "Sort direction.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "default": "asc"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Page number.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Images per page.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cached images",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProxyImageList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a docker proxy repository, or an invalid parameter",
             "content": {
               "application/json": {
                 "schema": {

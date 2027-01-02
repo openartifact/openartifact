@@ -42,6 +42,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
       <AppTabs :key="repoName" :tabs="tabs" :label="t('repoDetail.tabs')">
         <template #panel-members><RepoMembersTab :repo="repo.name" /></template>
+        <template #panel-images><RepoProxyImagesTab :repo="repo" /></template>
         <template #panel-packages><RepoPackagesTab :key="uploads" :repo="repo" :can-upload="canUpload" @upload="openUpload" /></template>
         <template #panel-activity><RepoActivityTab :repo="repo.name" :admin="repoAdmin" /></template>
         <template #panel-security><RepoSecurityTab :repo="repo.name" /></template>
@@ -77,6 +78,7 @@ const session = useSessionStore()
 
 // Loaded when the tab is first shown.
 // Only the Packages tab is open on arrival: the other tabs, the upload zone and the proxy card load when shown.
+const RepoProxyImagesTab = asyncTab(() => import('../components/repos/RepoProxyImagesTab.vue'))
 const RepoActivityTab = asyncTab(() => import('../components/repos/RepoActivityTab.vue'))
 const RepoMembersTab = asyncTab(() => import('../components/repos/RepoMembersTab.vue'))
 const RepoSecurityTab = asyncTab(() => import('../components/repos/RepoSecurityTab.vue'))
@@ -110,6 +112,7 @@ const tabs = computed<TabDef[]>(() => {
   const type = repo.value?.repo_type ?? 'hosted'
   return [
     { id: 'members', label: t('repoDetail.tab.members'), hidden: type !== 'group' || !repoAdmin.value },
+    { id: 'images', label: t('repoDetail.tab.images'), hidden: type !== 'proxy' || repo.value?.format !== 'docker' },
     { id: 'packages', label: type === 'proxy' ? t('repoDetail.tab.cached') : t('repoDetail.tab.packages'), hidden: type === 'group' },
     { id: 'activity', label: t('rl.tab.activity') },
     { id: 'security', label: t('rl.tab.security') },
