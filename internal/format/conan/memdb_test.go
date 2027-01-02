@@ -174,3 +174,18 @@ func (d *conanDB) count() int {
 
 	return len(d.rows)
 }
+
+// bumpManifestUpdatedAt moves the updated_at of a recipe revision's manifest
+// to now, as a restore from the trash does.
+func (d *conanDB) bumpManifestUpdatedAt(rrev string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	d.clock = d.clock.Add(time.Second)
+
+	for _, row := range d.rows {
+		if row.RecipeRevision == rrev && row.PackageID == "" && row.Filename == manifestFile {
+			row.UpdatedAt = d.clock
+		}
+	}
+}

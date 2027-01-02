@@ -56,7 +56,7 @@ Each stored file is its own record, addressed by recipe revision, package id, pa
 
 - A successful upload of a file is `201` with `{id, name, sha256}`.
 - The body limit is 200 MiB per file.
-- A revision is published, and listed by `latest`, `revisions` and search, once its `conanmanifest.txt` is stored. The client uploads that file last. The revision time is the time of that manifest.
+- A revision is published, and listed by `latest`, `revisions` and search, once its `conanmanifest.txt` is stored. The client uploads that file last. The revision time is when that manifest was first stored. Restoring the revision from the trash, or replacing a file of it, does not change that time. An import keeps the time of the source.
 - A package can only be uploaded to a recipe revision that has its manifest. Otherwise the answer is `404`.
 - Uploading the same bytes again is an idempotent `201`. Different bytes replace the stored file, and the server removes the old blob once no other file references it.
 - File names, revisions and package ids are validated: no `..`, no empty segment, bounded length. A malformed address is `400`.
