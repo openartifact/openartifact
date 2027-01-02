@@ -37,7 +37,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       >
         <template #cell-id="{ row }"><span class="font-mono text-xs" :title="row.summary">{{ row.id }}</span></template>
         <template #cell-severity="{ row }">
-          <span class="inline-flex items-center gap-2"><SeverityBadge :severity="severityOf(row.severity)" /><span v-if="row.cvss > 0" class="font-mono text-xs text-muted">{{ row.cvss }}</span></span>
+          <span class="inline-flex items-center gap-2"><SeverityBadge :severity="severityOf(row.severity)" /><span v-if="row.cvss > 0" class="font-mono text-xs text-muted">{{ formatNumber(row.cvss) }}</span></span>
         </template>
         <template #cell-package="{ row }"><span class="block truncate font-mono text-xs" :title="row.package">{{ row.package || '–' }}</span></template>
         <template #cell-fixed_in="{ row }"><span class="break-all font-mono text-xs">{{ row.fixed_in || '–' }}</span></template>
@@ -81,6 +81,7 @@ import type { ImagePackage } from '../../api/images'
 import type { VulnScan } from '../../api/security'
 import { severityPriority } from '../../lib/exploitPriority'
 import type { ImageFinding } from '../../lib/imageLayers'
+import { formatNumber } from '../../lib/intl'
 import { t, tp } from '../../i18n'
 
 const LIMIT = 10
