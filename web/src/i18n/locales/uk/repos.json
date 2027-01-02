@@ -363,6 +363,8 @@
   "nixKey.dialog.privateKey": "Секретний ключ (необов’язково)",
   "nixKey.dialog.privateKeyHint": "Вставте секретний ключ, створений nix-store --generate-binary-cache-key (name:base64). Залиште порожнім, щоб згенерувати новий ключ.",
   "trash.kind.nix_path": "Шлях Nix",
+  "trash.kind.swift_release": "Випуск Swift",
+  "trash.kind.xbps_package": "Пакет XBPS",
   "curation.title": "Курування",
   "curation.subtitle": "Вирішуйте, які пакети та версії з upstream цей проксі може віддавати. Приховані версії виключаються з метаданих пакета й відхиляються під час завантаження.",
   "curation.add": "Додати правило",

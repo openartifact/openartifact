@@ -118,7 +118,7 @@ import { formatBytesOrDash } from '../../lib/quota'
 import { emptyTrashResultText, purgeInText, trashCapabilities, type RepoPermissions } from '../../lib/trash'
 import { useSessionStore } from '../../stores/session'
 import { useToastStore } from '../../stores/toast'
-import { t, tp, tDynamic } from '../../i18n'
+import { t, tp, type TranslationKey } from '../../i18n'
 
 const props = defineProps<{
   /** Repository whose trash to show; omit for the admin-wide trash. */
@@ -131,15 +131,40 @@ const emit = defineEmits<{ changed: [] }>()
 const session = useSessionStore()
 const toasts = useToastStore()
 
-const ALL_KINDS: readonly TrashKind[] = [
-  'repository', 'maven_artifact', 'ivy_artifact', 'sbt_artifact', 'npm_version', 'pypi_package',
-  'nuget_package', 'go_module', 'cargo_crate', 'rubygems_gem', 'conda_package', 'conan_package',
-  'helm_chart', 'raw_artifact', 'docker_manifest', 'docker_tag', 'rpm_package', 'deb_package',
-  'apk_package', 'gitlfs_object', 'cran_package',
-  'terraform_module', 'pacman', 'nix_path', 'ansible', 'pub', 'composer',
-]
+const KIND_LABELS = {
+  repository: 'trash.kind.repository',
+  maven_artifact: 'trash.kind.maven_artifact',
+  ivy_artifact: 'trash.kind.ivy_artifact',
+  sbt_artifact: 'trash.kind.sbt_artifact',
+  npm_version: 'trash.kind.npm_version',
+  pypi_package: 'trash.kind.pypi_package',
+  nuget_package: 'trash.kind.nuget_package',
+  go_module: 'trash.kind.go_module',
+  cargo_crate: 'trash.kind.cargo_crate',
+  rubygems_gem: 'trash.kind.rubygems_gem',
+  conda_package: 'trash.kind.conda_package',
+  conan_package: 'trash.kind.conan_package',
+  helm_chart: 'trash.kind.helm_chart',
+  raw_artifact: 'trash.kind.raw_artifact',
+  docker_manifest: 'trash.kind.docker_manifest',
+  docker_tag: 'trash.kind.docker_tag',
+  rpm_package: 'trash.kind.rpm_package',
+  deb_package: 'trash.kind.deb_package',
+  apk_package: 'trash.kind.apk_package',
+  gitlfs_object: 'trash.kind.gitlfs_object',
+  cran_package: 'trash.kind.cran_package',
+  terraform_module: 'trash.kind.terraform_module',
+  pacman: 'trash.kind.pacman',
+  nix_path: 'trash.kind.nix_path',
+  ansible: 'trash.kind.ansible',
+  pub: 'trash.kind.pub',
+  composer: 'trash.kind.composer',
+  swift_release: 'trash.kind.swift_release',
+  xbps_package: 'trash.kind.xbps_package',
+} satisfies { [K in TrashKind]: `trash.kind.${K}` & TranslationKey }
+const ALL_KINDS = Object.keys(KIND_LABELS) as TrashKind[]
 const kindOptions = computed(() => (props.repo ? ALL_KINDS.filter((k) => k !== 'repository') : ALL_KINDS))
-const kindLabel = (k: string): string => tDynamic(`trash.kind.${k}`)
+const kindLabel = (k: string): string => Object.prototype.hasOwnProperty.call(KIND_LABELS, k) ? t(KIND_LABELS[k as TrashKind]) : k
 const keyOf = (item: TrashItem): string => `${item.kind}:${item.id}`
 
 const forbidden = ref(false)
