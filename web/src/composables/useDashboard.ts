@@ -171,7 +171,7 @@ export function useDashboard() {
       settle(flagged, () => listRepositoryPage({ flagged: true, limit: 1 })),
       settle(tokens, () => listTokens({ expiresBefore: tokenHorizon(now.value) })),
       settle(recent, () => listRecentPackages({ mine: false, limit: FEED_LIMIT })),
-      settle(projectCount, async () => (await listProjects()).projects.length),
+      settle(projectCount, async () => (await listProjects({ all: admin })).projects.length),
       settle(summary, getFindingsSummary),
     ]
     if (admin) {
