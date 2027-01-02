@@ -35,11 +35,12 @@ describe('ArtifactLayersTab', () => {
   let wrapper: VueWrapper
   const asked = (part: string): boolean => fetchSpy.mock.calls.some((c) => decodeURIComponent(String(c[0])).includes(part))
 
-  async function open(options: { admin?: boolean; sbom?: boolean; repoType?: string; missing?: string[] } = {}): Promise<void> {
-    const { admin = true, sbom = true, repoType = 'hosted', missing = [] } = options
+  async function open(options: { admin?: boolean; sbom?: boolean; repoType?: string; missing?: string[]; broken?: string[] } = {}): Promise<void> {
+    const { admin = true, sbom = true, repoType = 'hosted', missing = [], broken = [] } = options
     fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = decodeURIComponent(String(input))
       if (url === '/api/v1/repository/oci') return json({ name: 'oci', format: 'docker', repo_type: repoType, permissions: {} })
+      if (broken.some((d) => url.endsWith(`/images/${d}/packages`))) return json({ error: 'no packages', code: 'internal_error' }, 500)
       if (url.endsWith('/packages') && url.includes('/images/')) return json({ sbom, packages: sbom ? PACKAGES : [] })
       if (missing.some((d) => url.endsWith(`/images/${d}`))) return json({ error: 'no image', code: 'not_found' }, 404)
       if (url.endsWith(`/images/${INDEX}`)) return json({ ...image(INDEX, ''), steps: [], platforms: [{ digest: AMD, platform: 'linux/amd64' }, { digest: ARM, platform: 'linux/arm64' }] })
@@ -65,9 +66,12 @@ describe('ArtifactLayersTab', () => {
     })
     await router.push('/repos/oci/packages/oci/api/versions/1')
     wrapper = mount(ArtifactPage, { global: { plugins: [router] }, attachTo: document.body })
-    for (let i = 0; i < 50 && !wrapper.find('[data-testid=layer-step]').exists() && repoType !== 'group'; i++) {
+    // A group has no layers tab: there the page is ready once it shows its tabs.
+    const ready = repoType === 'group' ? '[role=tab][aria-selected=true]' : '[data-testid=layer-step], [data-testid=layers-retry]'
+    const deadline = Date.now() + 3000
+    while (!wrapper.find(ready).exists()) {
+      if (Date.now() > deadline) throw new Error(`the page shows neither layers nor a load error: ${wrapper.text()}`)
       await flushPromises()
-      await new Promise((r) => setTimeout(r, 2))
     }
     await flushPromises()
   }
@@ -157,6 +161,24 @@ describe('ArtifactLayersTab', () => {
     await flushPromises()
     expect(wrapper.findAll('[data-testid=layer-step]')).toHaveLength(3)
     expect(platform().element.value).toBe(ARM)
+  })
+
+  it('retries the contents of the platform shown', async () => {
+    const broken = [ARM]
+    await open({ broken })
+    await wrapper.get('#image-platform').setValue(ARM)
+    await flushPromises()
+    expect(wrapper.text()).toContain('no packages')
+    expect(rows()).toHaveLength(0)
+
+    broken.length = 0
+    const retry = wrapper.findAll('button').filter((b) => b.text() === 'Retry')
+    expect(retry).toHaveLength(1)
+    await retry[0]!.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('no packages')
+    expect(rows()).toHaveLength(2)
+    expect(wrapper.get<HTMLSelectElement>('#image-platform').element.value).toBe(ARM)
   })
 
   it('shows a reader the layers and asks for nothing else', async () => {

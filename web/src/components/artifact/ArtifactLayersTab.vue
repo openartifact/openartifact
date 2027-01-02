@@ -58,7 +58,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
         :loading="contentsLoading"
         :error="contentsError"
         @clear-layer="layer = ''"
-        @retry="reload"
+        @retry="retry"
       />
       <p v-else class="text-sm text-muted" data-testid="layers-restricted">{{ t('artifact.layers.restricted') }}</p>
     </div>
