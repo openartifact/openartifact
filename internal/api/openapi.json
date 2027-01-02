@@ -2488,6 +2488,134 @@
           "clients"
         ]
       },
+      "ProxyPackage": {
+        "type": "object",
+        "description": "The cached files of one package version, architecture and distribution.",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "arch": {
+            "type": "string",
+            "description": "Architecture or platform; empty when the format or the file names none."
+          },
+          "distro": {
+            "type": "string",
+            "description": "Distribution release, such as `debian-12`, `rhel-9` or `alpine-3.20`; empty when it is not known. Read from the version, the path or the upstream URL, or for a deb from the only release whose index is cached."
+          },
+          "path": {
+            "type": "string",
+            "description": "Cache path of the file, the largest one when there are several."
+          },
+          "file_count": {
+            "type": "integer"
+          },
+          "size_bytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size of the files together."
+          },
+          "cached_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the newest of the files was first cached."
+          },
+          "last_downloaded_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When a client last downloaded one of the files. Absent when not recorded."
+          },
+          "security": {
+            "$ref": "#/components/schemas/PackageSecurity"
+          },
+          "secrets": {
+            "type": "integer",
+            "description": "Secret findings of the files."
+          },
+          "quarantined": {
+            "type": "boolean",
+            "description": "A scan quarantined one of the files."
+          },
+          "flagged": {
+            "type": "boolean",
+            "description": "A critical or high vulnerability, a secret finding or a quarantined scan result."
+          },
+          "scanned_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Latest completed scan. Absent when no file was scanned."
+          }
+        },
+        "required": [
+          "name",
+          "version",
+          "arch",
+          "distro",
+          "path",
+          "file_count",
+          "size_bytes",
+          "cached_at",
+          "security",
+          "secrets",
+          "quarantined",
+          "flagged"
+        ]
+      },
+      "ProxyPackageList": {
+        "type": "object",
+        "properties": {
+          "supported": {
+            "type": "boolean",
+            "description": "`false` when the cached files of the format name no packages; the list is then empty."
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "`true` when the cache holds more files than were read, so packages may be missing."
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "archs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every architecture in the cache, whatever the filters."
+          },
+          "distros": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every distribution release in the cache, whatever the filters."
+          },
+          "packages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProxyPackage"
+            }
+          }
+        },
+        "required": [
+          "supported",
+          "truncated",
+          "total",
+          "page",
+          "limit",
+          "archs",
+          "distros",
+          "packages"
+        ]
+      },
       "ProxyVersionsResponse": {
         "type": "object",
         "properties": {
@@ -27401,6 +27529,130 @@
           },
           "400": {
             "description": "Missing or oversized `package`, or the repository is not a proxy (`validation_failed`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No read access to the repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Repository not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          },
+          {}
+        ]
+      }
+    },
+    "/api/v1/repositories/{name}/proxy-packages": {
+      "get": {
+        "summary": "List the packages in the cache of a proxy repository",
+        "description": "Lists the packages whose files a proxy repository has cached, by name, version and architecture. One entry covers the cached files of one name, version, architecture and distribution. Names and versions are read from the upstream paths of the files; indexes, signatures and other files that are no package are left out. `supported` is `false` when the paths of the format name no packages. Nothing is fetched from the upstream.",
+        "tags": [
+          "Repositories",
+          "Packages"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "description": "Page, from 1.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Entries per page.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 25
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Only packages whose name or version contains this text (case-insensitive).",
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            }
+          },
+          {
+            "name": "arch",
+            "in": "query",
+            "description": "Only packages of this architecture.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "distro",
+            "in": "query",
+            "description": "Only packages of this distribution release, such as `debian-12`.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "flagged",
+            "in": "query",
+            "description": "`true` keeps the packages with a critical or high vulnerability, a secret finding or a quarantined scan result.",
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cached packages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProxyPackageList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid `q` or `flagged`, or the repository is not a proxy",
             "content": {
               "application/json": {
                 "schema": {

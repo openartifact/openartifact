@@ -107,6 +107,16 @@ type ProxyCacheKey struct {
 	CreatedAt    time.Time
 }
 
+// CachedProxyFile is one file in the cache of a proxy repository.
+type CachedProxyFile struct {
+	ID        string
+	CacheKey  string
+	SizeBytes int64
+	CachedAt  time.Time
+	// LastDownloadedAt is when a client last got the file; nil when not recorded.
+	LastDownloadedAt *time.Time
+}
+
 // ProxySidecarPrefix starts the cache keys of the entries a proxy keeps for its
 // own use (what the refetch of another file must look like). A client cannot
 // request them: the backslash is refused in a path.

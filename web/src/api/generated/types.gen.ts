@@ -1221,6 +1221,79 @@ export type ClientSetupResponse = {
     clients: Array<ClientSetupClient>;
 };
 
+/**
+ * The cached files of one package version, architecture and distribution.
+ */
+export type ProxyPackage = {
+    name: string;
+    version: string;
+    /**
+     * Architecture or platform; empty when the format or the file names none.
+     */
+    arch: string;
+    /**
+     * Distribution release, such as `debian-12`, `rhel-9` or `alpine-3.20`; empty when it is not known. Read from the version, the path or the upstream URL, or for a deb from the only release whose index is cached.
+     */
+    distro: string;
+    /**
+     * Cache path of the file, the largest one when there are several.
+     */
+    path: string;
+    file_count: number;
+    /**
+     * Size of the files together.
+     */
+    size_bytes: number;
+    /**
+     * When the newest of the files was first cached.
+     */
+    cached_at: string;
+    /**
+     * When a client last downloaded one of the files. Absent when not recorded.
+     */
+    last_downloaded_at?: string;
+    security: PackageSecurity;
+    /**
+     * Secret findings of the files.
+     */
+    secrets: number;
+    /**
+     * A scan quarantined one of the files.
+     */
+    quarantined: boolean;
+    /**
+     * A critical or high vulnerability, a secret finding or a quarantined scan result.
+     */
+    flagged: boolean;
+    /**
+     * Latest completed scan. Absent when no file was scanned.
+     */
+    scanned_at?: string;
+};
+
+export type ProxyPackageList = {
+    /**
+     * `false` when the cached files of the format name no packages; the list is then empty.
+     */
+    supported: boolean;
+    /**
+     * `true` when the cache holds more files than were read, so packages may be missing.
+     */
+    truncated: boolean;
+    total: number;
+    page: number;
+    limit: number;
+    /**
+     * Every architecture in the cache, whatever the filters.
+     */
+    archs: Array<string>;
+    /**
+     * Every distribution release in the cache, whatever the filters.
+     */
+    distros: Array<string>;
+    packages: Array<ProxyPackage>;
+};
+
 export type ProxyVersionsResponse = {
     /**
      * False when the repository's format cannot list the versions of a package or the metadata is not cached yet; versions is then empty.
@@ -15123,6 +15196,66 @@ export type GetApiV1RepositoriesByNameHeldBackVersionsResponses = {
 };
 
 export type GetApiV1RepositoriesByNameHeldBackVersionsResponse = GetApiV1RepositoriesByNameHeldBackVersionsResponses[keyof GetApiV1RepositoriesByNameHeldBackVersionsResponses];
+
+export type GetApiV1RepositoriesByNameProxyPackagesData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: {
+        /**
+         * Page, from 1.
+         */
+        page?: number;
+        /**
+         * Entries per page.
+         */
+        limit?: number;
+        /**
+         * Only packages whose name or version contains this text (case-insensitive).
+         */
+        q?: string;
+        /**
+         * Only packages of this architecture.
+         */
+        arch?: string;
+        /**
+         * Only packages of this distribution release, such as `debian-12`.
+         */
+        distro?: string;
+        /**
+         * `true` keeps the packages with a critical or high vulnerability, a secret finding or a quarantined scan result.
+         */
+        flagged?: boolean;
+    };
+    url: '/api/v1/repositories/{name}/proxy-packages';
+};
+
+export type GetApiV1RepositoriesByNameProxyPackagesErrors = {
+    /**
+     * Invalid `q` or `flagged`, or the repository is not a proxy
+     */
+    400: Error;
+    /**
+     * No read access to the repository
+     */
+    403: Error;
+    /**
+     * Repository not found
+     */
+    404: Error;
+};
+
+export type GetApiV1RepositoriesByNameProxyPackagesError = GetApiV1RepositoriesByNameProxyPackagesErrors[keyof GetApiV1RepositoriesByNameProxyPackagesErrors];
+
+export type GetApiV1RepositoriesByNameProxyPackagesResponses = {
+    /**
+     * The cached packages
+     */
+    200: ProxyPackageList;
+};
+
+export type GetApiV1RepositoriesByNameProxyPackagesResponse = GetApiV1RepositoriesByNameProxyPackagesResponses[keyof GetApiV1RepositoriesByNameProxyPackagesResponses];
 
 export type GetApiV1RepositoriesByNameProxyVersionsData = {
     body?: never;

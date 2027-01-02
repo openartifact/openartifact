@@ -110,6 +110,46 @@ type PackageGroupListResponse struct {
 	Packages []PackageGroupResponse `json:"packages"`
 }
 
+// ProxyPackageResponse is one package in the cache of a proxy repository: the
+// cached files of one name, version, architecture and distribution.
+type ProxyPackageResponse struct {
+	Name    string `json:"name"`
+	Version string `json:"version"`
+	// Arch is empty when the format, or the file, names none.
+	Arch string `json:"arch"`
+	// Distro is the distribution release, such as "debian-12"; empty when unknown.
+	Distro string `json:"distro"`
+	// Path is the cached file, the largest one when there are several.
+	Path      string `json:"path"`
+	FileCount int    `json:"file_count"`
+	// SizeBytes sums the files.
+	SizeBytes int64 `json:"size_bytes"`
+	// CachedAt is when the newest file was first cached.
+	CachedAt         string          `json:"cached_at"`
+	LastDownloadedAt *string         `json:"last_downloaded_at,omitempty"`
+	Security         PackageSecurity `json:"security"`
+	Secrets          int64           `json:"secrets"`
+	Quarantined      bool            `json:"quarantined"`
+	Flagged          bool            `json:"flagged"`
+	// ScannedAt is the latest completed scan of a file; absent when never scanned.
+	ScannedAt *string `json:"scanned_at,omitempty"`
+}
+
+// ProxyPackageListResponse is a page of ProxyPackageResponse.
+type ProxyPackageListResponse struct {
+	// Supported is false when the cached files of the format name no packages.
+	Supported bool `json:"supported"`
+	// Truncated is true when the cache holds more files than were read.
+	Truncated bool `json:"truncated"`
+	Total     int  `json:"total"`
+	Page      int  `json:"page"`
+	Limit     int  `json:"limit"`
+	// Archs and Distros are the values the packages of the cache have, unfiltered.
+	Archs    []string               `json:"archs"`
+	Distros  []string               `json:"distros"`
+	Packages []ProxyPackageResponse `json:"packages"`
+}
+
 // RecentPackageResponse is a recently published package version.
 type RecentPackageResponse struct {
 	Repository string `json:"repository"`

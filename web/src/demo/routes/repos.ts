@@ -9,6 +9,7 @@ import type {
   GetApiV1RepositoriesByNameAvailabilityResponses,
   GetApiV1RepositoriesByNameCleanupPoliciesResponses,
   GetApiV1RepositoriesByNameCurationRulesResponses,
+  GetApiV1RepositoriesByNameProxyPackagesResponses,
   GetApiV1RepositoriesByNameProxyVersionsResponses,
   GetApiV1RepositoriesByNameMembersResponses,
   GetApiV1RepositoriesByNameSecuritySummaryResponses,
@@ -243,6 +244,28 @@ function proxyVersions({ state, query }: DemoRequest, repo: DemoRepository): Ok<
   }
 }
 
+/** The cached packages of a proxy; the demo's formats have no distributions. */
+function proxyPackages({ state, query }: DemoRequest, repo: DemoRepository): Ok<GetApiV1RepositoriesByNameProxyPackagesResponses> {
+  const q = (query.get('q') ?? '').toLowerCase()
+  const page = Number(query.get('page') ?? 1)
+  const limit = Number(query.get('limit') ?? 25)
+  const all = repoFiles(state, repo).map((f) => {
+    const found = state.findings.filter((x) => x.artifact_id === f.id)
+    const count = (severity: string) => found.filter((x) => x.severity === severity).length
+    const security = { critical: count('critical'), high: count('high'), medium: count('medium'), low: count('low') }
+    const quarantined = found.some((x) => x.quarantined)
+    return {
+      name: f.name, version: f.version, arch: f.arch ?? '', distro: '', path: f.name, file_count: 1, size_bytes: f.size, cached_at: f.created_at,
+      security, secrets: 0, quarantined, flagged: quarantined || security.critical + security.high > 0, scanned_at: f.created_at,
+    }
+  })
+  const rows = all.filter((p) => `${p.name} ${p.version}`.toLowerCase().includes(q) && (query.get('flagged') !== 'true' || p.flagged) && (!query.get('arch') || p.arch === query.get('arch')))
+  return {
+    supported: true, truncated: false, total: rows.length, page, limit,
+    archs: [...new Set(all.map((p) => p.arch).filter(Boolean))].sort(), distros: [], packages: rows.slice((page - 1) * limit, page * limit),
+  }
+}
+
 /** Known-bad npm releases, the usual start of a denylist. */
 function curationRules(_req: DemoRequest, repo: DemoRepository): Ok<GetApiV1RepositoriesByNameCurationRulesResponses> {
   if (!repo.curation_mode || repo.curation_mode === 'off') return { rules: [] }
@@ -293,6 +316,7 @@ export const repoRoutes: DemoRoute[] = [
   ['GET', '/api/v1/repositories/:name/availability', withRepo(availability)],
   ['GET', '/api/v1/repositories/:name/artifacts/:id/properties', withRepo(properties)],
   ['GET', '/api/v1/repositories/:name/cleanup-policies', withRepo(cleanupPolicies)],
+  ['GET', '/api/v1/repositories/:name/proxy-packages', withRepo(proxyPackages)],
   ['GET', '/api/v1/repositories/:name/proxy-versions', withRepo(proxyVersions)],
   ['GET', '/api/v1/repositories/:name/curation-rules', withRepo(curationRules)],
 ]

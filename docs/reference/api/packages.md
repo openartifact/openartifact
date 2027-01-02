@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Packages API
 
-14 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+15 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -285,6 +285,35 @@ The package versions whose Maven poms declare a direct dependency on the package
 | `400` | Not a Maven repository, or a version longer than 256 characters | `application/json`: [Error](schemas.md#error) |
 | `403` | No read access to the repository | - |
 | `404` | Repository or package not found, or the cached file of a proxy repository is not a package file | - |
+
+### `GET /api/v1/repositories/{name}/proxy-packages`
+
+List the packages in the cache of a proxy repository
+
+Lists the packages whose files a proxy repository has cached, by name, version and architecture. One entry covers the cached files of one name, version, architecture and distribution. Names and versions are read from the upstream paths of the files; indexes, signatures and other files that are no package are left out. `supported` is `false` when the paths of the format name no packages. Nothing is fetched from the upstream.
+
+**Security:** `bearerAuth` or `cookieAuth` or .
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+| `page` | query | integer | no | Page, from 1. Minimum: 1. |
+| `limit` | query | integer | no | Entries per page. Default: `25`. Minimum: 1. Maximum: 100. |
+| `q` | query | string | no | Only packages whose name or version contains this text (case-insensitive). Maximum length: 200. |
+| `arch` | query | string | no | Only packages of this architecture. |
+| `distro` | query | string | no | Only packages of this distribution release, such as `debian-12`. |
+| `flagged` | query | boolean | no | `true` keeps the packages with a critical or high vulnerability, a secret finding or a quarantined scan result. |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | The cached packages | `application/json`: [ProxyPackageList](schemas.md#proxypackagelist) |
+| `400` | Invalid `q` or `flagged`, or the repository is not a proxy | `application/json`: [Error](schemas.md#error) |
+| `403` | No read access to the repository | `application/json`: [Error](schemas.md#error) |
+| `404` | Repository not found | `application/json`: [Error](schemas.md#error) |
 
 ### `POST /api/v1/repositories/{name}/uploads`
 

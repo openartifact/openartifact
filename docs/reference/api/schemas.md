@@ -1868,6 +1868,40 @@ Who caused a proxy repository to fetch a file from its upstream (the first fill 
 | `user_agent` | string | yes | The User-Agent header of the request, truncated. |
 | `username` | string | yes | The user, or the owner of the token; empty when anonymous. |
 
+### ProxyPackage
+
+The cached files of one package version, architecture and distribution.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `arch` | string | yes | Architecture or platform; empty when the format or the file names none. |
+| `cached_at` | string (date-time) | yes | When the newest of the files was first cached. |
+| `distro` | string | yes | Distribution release, such as `debian-12`, `rhel-9` or `alpine-3.20`; empty when it is not known. Read from the version, the path or the upstream URL, or for a deb from the only release whose index is cached. |
+| `file_count` | integer | yes | - |
+| `flagged` | boolean | yes | A critical or high vulnerability, a secret finding or a quarantined scan result. |
+| `last_downloaded_at` | string (date-time) | no | When a client last downloaded one of the files. Absent when not recorded. |
+| `name` | string | yes | - |
+| `path` | string | yes | Cache path of the file, the largest one when there are several. |
+| `quarantined` | boolean | yes | A scan quarantined one of the files. |
+| `scanned_at` | string (date-time) | no | Latest completed scan. Absent when no file was scanned. |
+| `secrets` | integer | yes | Secret findings of the files. |
+| `security` | [PackageSecurity](#packagesecurity) | yes | - |
+| `size_bytes` | integer (int64) | yes | Size of the files together. |
+| `version` | string | yes | - |
+
+### ProxyPackageList
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `archs` | array of string | yes | Every architecture in the cache, whatever the filters. |
+| `distros` | array of string | yes | Every distribution release in the cache, whatever the filters. |
+| `limit` | integer | yes | - |
+| `packages` | array of [ProxyPackage](#proxypackage) | yes | - |
+| `page` | integer | yes | - |
+| `supported` | boolean | yes | `false` when the cached files of the format name no packages; the list is then empty. |
+| `total` | integer | yes | - |
+| `truncated` | boolean | yes | `true` when the cache holds more files than were read, so packages may be missing. |
+
 ### ProxyVersion
 
 | Field | Type | Required | Description |
