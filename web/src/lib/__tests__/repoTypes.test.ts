@@ -9,7 +9,7 @@ import {
   coerceFormat,
   federationAvailable,
   isFormatAllowed,
-  upstreamUrlPlaceholder,
+  typeForFormat, upstreamUrlPlaceholder,
   upstreamUrlRequired,
 } from '../repoTypes'
 
@@ -143,5 +143,20 @@ describe('federationAvailable', () => {
       expect(federationAvailable('hosted', f)).toBe(false)
     }
     expect(federationAvailable('hosted', undefined)).toBe(false)
+  })
+})
+
+describe('typeForFormat', () => {
+  const all = ['hosted', 'proxy', 'group'] as const
+
+  it('keeps the current type when it supports the format, else takes the first allowed one that does', () => {
+    expect(typeForFormat('npm', 'group', all)).toBe('group')
+    expect(typeForFormat('cocoapods', 'hosted', all)).toBe('proxy')
+    expect(typeForFormat('gitlfs', 'proxy', all)).toBe('hosted')
+  })
+
+  it('never leaves the types the project policy allows', () => {
+    expect(typeForFormat('cocoapods', 'hosted', ['hosted'])).toBeUndefined()
+    expect(typeForFormat('npm', 'hosted', ['proxy'])).toBe('proxy')
   })
 })
