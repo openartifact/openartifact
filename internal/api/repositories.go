@@ -2246,10 +2246,11 @@ func (h *RepositoriesHandler) handleDownloadPackage(w http.ResponseWriter, r *ht
 	}
 
 	authPath := blob.Filename
-	if repo.Format == "docker" {
-		// The listing names an image with the repository in front; permissions are
-		// evaluated on the path the registry uses, without it.
-		authPath = ocipath.Resource(blob.Filename+"/manifests/"+blob.Version, blob.Filename)
+	if repo.Format == "docker" && blob.Version != "" {
+		// A tag: its name is repo[/image] and its filename the digest, while
+		// permissions are evaluated on the path the registry uses. A cached
+		// manifest of a proxy has no version, its filename already is that path.
+		authPath = ocipath.Resource(blob.Name+"/manifests/"+blob.Version, blob.Name)
 	}
 
 	ok, err := h.evaluator.Evaluate(ctx, *p, repo.Name, authPath, "read")

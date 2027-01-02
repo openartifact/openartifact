@@ -12,6 +12,7 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -1118,6 +1119,61 @@ func TestAzurePromoteStagingTargetChangesMeanwhile(t *testing.T) {
 
 			if n := f.opCount("delete"); n != 0 {
 				t.Errorf("deletes = %d, want 0", n)
+			}
+		})
+	}
+}
+
+// A copy accepted on the last attempt is awaited like any other.
+func TestAzurePromoteStagingLastAttemptIsAwaited(t *testing.T) {
+	t.Parallel()
+
+	f, s := newAzureFixture(t, fakeAzureOptions{})
+	content := []byte("accepted at last")
+	sha := sha256Hex(content)
+	key := azureBlobKey(sha)
+	id, version := stageObject(t, f, s, content)
+	tries := 0
+
+	f.seed(key, nil, func(b *fakeAzureBlob) { b.copyStatus = "failed" })
+	f.configure(func(f *fakeAzure) {
+		f.copyPolls = 2
+		f.beforeCopy = func() {
+			if tries++; tries < azureCopyAttempts {
+				f.newBlobLocked(key, nil).copyStatus = "failed"
+			}
+		}
+	})
+
+	if err := s.PromoteStaging(t.Context(), id, sha, version, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if b := f.blob(key); tries != azureCopyAttempts || b.copyStatus != "success" || !bytes.Equal(b.data, content) {
+		t.Errorf("after %d tries the blob is %+v", tries, b)
+	}
+}
+
+// List and Exists agree on a blob that is the target of a copy.
+func TestAzureListSkipsUnfinishedCopies(t *testing.T) {
+	t.Parallel()
+
+	sha := sha256Hex([]byte("copied"))
+
+	for status, want := range map[string]bool{"": true, "success": true, "pending": false, "failed": false, "aborted": false} {
+		t.Run("status "+status, func(t *testing.T) {
+			t.Parallel()
+
+			f, s := newAzureFixture(t, fakeAzureOptions{})
+			f.seed(azureBlobKey(sha), nil, func(b *fakeAzureBlob) { b.copyStatus, b.copyPolls = status, 5 })
+
+			ids, _, err := s.List(t.Context(), "", 10)
+			if err != nil || slices.Contains(ids, sha) != want {
+				t.Errorf("List = %v, %v; want the blob: %v", ids, err, want)
+			}
+
+			if ok, err := s.Exists(t.Context(), sha); err != nil || ok != want {
+				t.Errorf("Exists = %v, %v; want %v", ok, err, want)
 			}
 		})
 	}

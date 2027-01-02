@@ -216,7 +216,6 @@ func (a *AzureBlobStore) promoteBlob(ctx context.Context, src, sha256, version s
 	headers["x-ms-copy-source"] = a.blobURL(src)
 	headers["x-ms-source-if-match"] = version
 
-	copied := false
 	lost := fmt.Errorf("%w: %s keeps changing", ErrAzureCopyFailed, dst)
 
 	for range azureCopyAttempts {
@@ -230,14 +229,6 @@ func (a *AzureBlobStore) promoteBlob(ctx context.Context, src, sha256, version s
 			return err
 		case azureBlobStored(h):
 			return nil
-		case copied:
-			return fmt.Errorf(
-				"%w: %s to %s: %s",
-				ErrAzureCopyFailed,
-				h.Get(azureCopyStatusHeader),
-				dst,
-				h.Get("X-Ms-Copy-Status-Description"),
-			)
 		default:
 			delete(headers, "If-None-Match")
 			headers["If-Match"] = h.Get("ETag")
@@ -255,11 +246,28 @@ func (a *AzureBlobStore) promoteBlob(ctx context.Context, src, sha256, version s
 		case err != nil || status == azureCopySuccess:
 			return err
 		default:
-			copied = true
+			return a.awaitCopy(ctx, dst)
 		}
 	}
 
 	return lost
+}
+
+// awaitCopy waits for the copy to dst that was accepted and reports whether dst
+// has its content then.
+func (a *AzureBlobStore) awaitCopy(ctx context.Context, dst string) error {
+	h, err := a.settledBlob(ctx, dst)
+	if err != nil {
+		return err
+	}
+
+	if azureBlobStored(h) {
+		return nil
+	}
+
+	return fmt.Errorf(
+		"%w: %s to %s: %s", ErrAzureCopyFailed, h.Get(azureCopyStatusHeader), dst, h.Get("X-Ms-Copy-Status-Description"),
+	)
 }
 
 // checkVersion reports whether the staging blob key still has the ETag version:
@@ -302,11 +310,11 @@ func (a *AzureBlobStore) startCopy(ctx context.Context, dst string, headers map[
 // azureBlobStored reports whether the HEAD response h is of a blob that has its
 // content. The target of a copy exists from the start of the copy on, and keeps
 // existing when the copy fails or is aborted.
-func azureBlobStored(h http.Header) bool {
-	status := h.Get(azureCopyStatusHeader)
+func azureBlobStored(h http.Header) bool { return azureCopyDone(h.Get(azureCopyStatusHeader)) }
 
-	return status == "" || status == azureCopySuccess
-}
+// azureCopyDone is azureBlobStored for a copy status, "" for a blob that is not
+// the target of a copy.
+func azureCopyDone(status string) bool { return status == "" || status == azureCopySuccess }
 
 // settledBlob is headBlob once no copy to the blob is pending any more.
 func (a *AzureBlobStore) settledBlob(ctx context.Context, blob string) (http.Header, error) {

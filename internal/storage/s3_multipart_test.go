@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -181,7 +182,14 @@ func TestS3PromotePublishesOnlyTheVerifiedObject(t *testing.T) {
 			f := &tc.srv
 			f.before = version
 
-			srv := httptest.NewServer(f)
+			var mu sync.Mutex // parts are copied concurrently
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				defer mu.Unlock()
+
+				f.ServeHTTP(w, r)
+			}))
 			defer srv.Close()
 
 			s, err := NewS3BlobStore(StorageConfig{
@@ -206,6 +214,9 @@ func TestS3PromotePublishesOnlyTheVerifiedObject(t *testing.T) {
 			case !errors.Is(err, tc.wantErr):
 				t.Errorf("err = %v, want %v", err, tc.wantErr)
 			}
+
+			mu.Lock()
+			defer mu.Unlock()
 
 			f.checkPublished(t, err == nil, tc.wantParts > 0)
 

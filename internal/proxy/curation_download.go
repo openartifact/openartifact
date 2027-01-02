@@ -184,8 +184,8 @@ func ivyDownloadCoordinates(key string) (string, string, bool) {
 }
 
 // versionFile reports whether the path segs can be a file of a package version:
-// deep enough, without empty or dot segments, and not a checksum, a signature or
-// a maven-metadata*.xml.
+// deep enough, without empty or dot segments, and not a checksum, a signature, a
+// maven-metadata*.xml or an archetype catalog.
 func versionFile(segs []string) bool {
 	if len(segs) < 4 {
 		return false
@@ -199,7 +199,8 @@ func versionFile(segs []string) bool {
 
 	file := segs[len(segs)-1]
 
-	return !isChecksumFile(file) && (!strings.HasPrefix(file, "maven-metadata") || !strings.HasSuffix(file, ".xml"))
+	return !isChecksumFile(file) && file != "archetype-catalog.xml" &&
+		(!strings.HasPrefix(file, "maven-metadata") || !strings.HasSuffix(file, ".xml"))
 }
 
 // mavenDirCoordinates reads <group path>/<artifact>/<version>/<file>.
@@ -234,19 +235,29 @@ func namedAfterVersionDir(segs []string) bool {
 }
 
 // sbtIvyCoordinates reads the Ivy layout sbt publishes plugins in,
-// <org>/<module>/scala_<version>/sbt_<version>/<revision>/<file>; either of the
-// two directories may be missing.
+// <org>/<module>/scala_<version>/sbt_<version>/<revision>/[<type>/]<file>; either
+// of the two directories may be missing. A path that does not fit it as a whole
+// is not read this way: "scala_2.12" may also be a revision, "scala_utils" a module.
 func sbtIvyCoordinates(segs []string) (string, string, bool) {
 	i := 2
 
 	for _, prefix := range [...]string{"scala_", "sbt_"} {
-		if i < len(segs) && strings.HasPrefix(segs[i], prefix) {
+		if i == len(segs) {
+			break
+		}
+
+		if v, ok := strings.CutPrefix(segs[i], prefix); ok && v != "" && v[0] >= '0' && v[0] <= '9' {
 			i++
 		}
 	}
 
-	if i == 2 || i > len(segs)-2 {
+	if below := len(segs) - i; i == 2 || below < 2 || below > 3 {
 		return "", "", false
+	}
+
+	switch segs[i] {
+	case "jars", "ivys", "poms", "srcs", "docs", "bundles":
+		return "", "", false // the directory of a file type: what precedes it is the revision
 	}
 
 	return segs[0] + ":" + segs[1], segs[i], true

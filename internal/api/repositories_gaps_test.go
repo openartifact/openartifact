@@ -532,23 +532,35 @@ func TestDownloadPackageAuthorizesDockerOnTheRegistryPath(t *testing.T) {
 	sha := strings.Repeat("a", 64)
 	log := newFixTestLogger(t)
 
+	// The rows as GetRepoComponentBlob returns them.
+	tag := func(name string) models.ComponentBlob {
+		return models.ComponentBlob{Name: name, Filename: "sha256:" + sha, Version: "v1"}
+	}
+	cached := func(key string) models.ComponentBlob { return models.ComponentBlob{Name: key, Filename: key} }
+
 	for _, tc := range []struct {
-		pattern, image string
-		want           int
+		pattern string
+		row     models.ComponentBlob
+		want    int
 	}{
-		{"team/app/.*", "team/app", http.StatusOK},
-		{"team/app/.*", "team/other", http.StatusForbidden},
-		{"pkgs/web/.*", "pkgs/web", http.StatusOK},
-		{"pkgs/web.*", "web", http.StatusForbidden},
-		{"manifests/.*", "", http.StatusOK},
+		{"^team/app/.*", tag("pkgs/team/app"), http.StatusOK},
+		{"^team/app/.*", tag("pkgs/team/other"), http.StatusForbidden},
+		{"^team/app/manifests/v1$", tag("pkgs/team/app"), http.StatusOK},
+		{"^pkgs/web/.*", tag("pkgs/pkgs/web"), http.StatusOK},
+		{"^pkgs/web.*", tag("pkgs/web"), http.StatusForbidden},
+		{"^manifests/.*", tag("pkgs"), http.StatusOK},
+		{"^manifests/.*", tag("pkgs/web"), http.StatusForbidden},
+		{"^team/app/.*", cached("team/app/manifests/v1"), http.StatusOK},
+		{"^app/.*", cached("team/app/manifests/v1"), http.StatusForbidden},
 	} {
-		t.Run(tc.pattern+" on "+tc.image, func(t *testing.T) {
+		t.Run(tc.pattern+" on "+tc.row.Name, func(t *testing.T) {
+			row := tc.row
+			row.ID, row.Format, row.SHA256, row.Size = "row-1", "docker", sha, 2
+
 			db := &repoLifecycleDB{
 				targets: []*models.PermissionTarget{{RepositoryFilter: "pkgs", PathPattern: tc.pattern, Actions: []string{"read"}}},
 				repo:    &models.Repository{ID: "repo-1", Name: "pkgs", Format: "docker"},
-				blobs: map[string]*models.ComponentBlob{"row-1": {
-					ID: "row-1", Format: "docker", Filename: strings.TrimSuffix("pkgs/"+tc.image, "/"), Version: "v1", SHA256: sha, Size: 2,
-				}},
+				blobs:   map[string]*models.ComponentBlob{"row-1": &row},
 			}
 			h := NewRepositoriesHandler(
 				db,

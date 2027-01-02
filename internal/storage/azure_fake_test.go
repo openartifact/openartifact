@@ -833,6 +833,7 @@ type fakeAzureListed struct {
 		LastModified  string `xml:"Last-Modified"`
 		ContentLength int    `xml:"Content-Length"`
 		ETag          string `xml:"Etag"`
+		CopyStatus    string `xml:"CopyStatus,omitempty"`
 	} `xml:"Properties"`
 }
 
@@ -874,6 +875,11 @@ func (f *fakeAzure) list(w http.ResponseWriter, r *http.Request) {
 		e.Properties.LastModified = b.modified.UTC().Format(http.TimeFormat)
 		e.Properties.ContentLength = len(b.data)
 		e.Properties.ETag = b.etag
+
+		if q.Get("include") == "copy" {
+			e.Properties.CopyStatus = b.copyStatus
+		}
+
 		res.Blobs = append(res.Blobs, e)
 	}
 

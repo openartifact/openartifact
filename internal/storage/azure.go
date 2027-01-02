@@ -648,6 +648,7 @@ type azureListResult struct {
 		Name       string `xml:"Name"`
 		Properties struct {
 			LastModified string `xml:"Last-Modified"`
+			CopyStatus   string `xml:"CopyStatus"` // only with include=copy
 		} `xml:"Properties"`
 	} `xml:"Blobs>Blob"`
 	NextMarker string `xml:"NextMarker"`
@@ -660,6 +661,7 @@ func (a *AzureBlobStore) listBlobs(ctx context.Context, prefix, marker string, l
 		"restype":    {"container"},
 		"prefix":     {prefix},
 		"maxresults": {strconv.Itoa(limit)},
+		"include":    {"copy"},
 	}
 	if marker != "" {
 		query.Set("marker", marker)
@@ -685,7 +687,8 @@ func (a *AzureBlobStore) listBlobs(ctx context.Context, prefix, marker string, l
 
 // List returns one page of at most limit blob ids after token, an Azure
 // NextMarker. Blobs are returned in name order, which for the ab/cd/<sha>
-// layout is ascending sha order. Entries that are not blob ids are skipped.
+// layout is ascending sha order. Entries that are not blob ids are skipped, and
+// so are those Exists does not count: the targets of unfinished or failed copies.
 func (a *AzureBlobStore) List(ctx context.Context, token string, limit int) ([]string, string, error) {
 	if limit <= 0 || limit > 5000 {
 		limit = 5000
@@ -699,7 +702,7 @@ func (a *AzureBlobStore) List(ctx context.Context, token string, limit int) ([]s
 	ids := make([]string, 0, len(res.Blobs))
 
 	for _, b := range res.Blobs {
-		if id := path.Base(b.Name); ValidateBlobID(id) == nil {
+		if id := path.Base(b.Name); ValidateBlobID(id) == nil && azureCopyDone(b.Properties.CopyStatus) {
 			ids = append(ids, id)
 		}
 	}
