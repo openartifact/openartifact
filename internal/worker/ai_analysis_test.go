@@ -63,7 +63,11 @@ func (d *aiFakeDB) GetRepoComponentBlob(_ context.Context, _, id string) (*model
 	return d.blobs[id], nil
 }
 
-func (d *aiFakeDB) UpsertAIAnalysis(_ context.Context, a *models.AIAnalysis) error {
+func (d *aiFakeDB) UpsertAIAnalysis(ctx context.Context, a *models.AIAnalysis) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	d.mu.Lock()
 	cp := *a
 	d.saved[a.ArtifactID] = &cp
@@ -384,6 +388,34 @@ func TestWorkerWithoutBlobStoreAsksForManifestText(t *testing.T) {
 
 	if got := db.awaitStatus(t, "a", "failed"); got.ErrorMessage != aiErrNoStore {
 		t.Errorf("error_message = %q", got.ErrorMessage)
+	}
+}
+
+func TestWorkerRecordsTerminalStatusAfterShutdownCancellation(t *testing.T) {
+	llm := newFakeLLM(t)
+	db := newAIFakeDB()
+	w := NewAIAnalysisWorker(db, nil, testLog(t))
+	defer w.Stop()
+
+	settings := llm.settings("test-model", false)
+	client := settings.NewClient()
+	pending := &models.AIAnalysis{RepositoryID: testRepo, ArtifactID: "interrupted", Status: "processing"}
+	if !w.save(pending) {
+		t.Fatal("processing record was not stored")
+	}
+
+	w.cancel()
+	w.analyze(client, pending, AIAnalysisRequest{
+		RepositoryID: testRepo, ArtifactID: "interrupted", ManifestText: "{}",
+	})
+
+	got := db.awaitStatus(t, "interrupted", "failed")
+	if got.ErrorMessage != "ai analysis interrupted by shutdown; retry the analysis" {
+		t.Errorf("error message = %q", got.ErrorMessage)
+	}
+
+	if w.save(&models.AIAnalysis{RepositoryID: testRepo, ArtifactID: "new", Status: "processing"}) {
+		t.Error("new analysis was started after shutdown")
 	}
 }
 
