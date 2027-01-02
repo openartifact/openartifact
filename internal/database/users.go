@@ -540,6 +540,29 @@ func (p *UserStore) GetUserByExternalID(ctx context.Context, externalID, provide
 	return p.getUserWhere(ctx, "external id", "u.external_id=$1 AND u.provider_slug=$2", externalID, providerSlug)
 }
 
+// ErrEmailCaseConflict means an exact, unique email match cannot safely be selected.
+var ErrEmailCaseConflict = errors.New("email has conflicting case variants")
+
+// GetUserByEmail accepts one exact email only. A case-only spelling or multiple
+// case-insensitive matches is a conflict; never select a row by order.
 func (p *UserStore) GetUserByEmail(ctx context.Context, email string) (*models.User, error) {
-	return p.getUserWhere(ctx, "email", "u.email=$1", email)
+	rows, err := p.db.QueryContext(ctx, `SELECT `+userColumns+` FROM auth_users u WHERE lower(u.email)=lower($1) LIMIT 2`, email)
+	if err != nil {
+		return nil, fmt.Errorf("get user by email: %w", err)
+	}
+
+	users, err := collectRows(rows, "failed to scan email match", "failed to iterate email matches", scanUser)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(users) == 0 {
+		return nil, nil //nolint:nilnil // Preserve the existing user lookup contract: nil means no matching account.
+	}
+
+	if len(users) != 1 || users[0].Email == nil || *users[0].Email != email {
+		return nil, ErrEmailCaseConflict
+	}
+
+	return users[0], nil
 }
