@@ -110,15 +110,43 @@ func readPasswordStdin() string {
 // newHTTPClient builds a client without a whole-request timeout (so long
 // transfers work) but with connect/handshake/response-header timeouts. Requests
 // go through httpredirect.Do, which applies the redirect policy.
+//
+// The server stores an uploaded file before it answers, which takes as long as
+// its storage needs, so a request that carries a file waits for the answer
+// without that timeout.
 func newHTTPClient() *http.Client {
-	return newHTTPClientWithHeaderTimeout(60 * time.Second)
+	return &http.Client{Transport: &uploadTransport{
+		plain:  newTransport(60 * time.Second),
+		upload: newTransport(0),
+	}}
+}
+
+// uploadBodySize is the request body from which on a request counts as a file
+// upload: no JSON document the CLI sends comes near it.
+const uploadBodySize = 1 << 20
+
+// uploadTransport sends the requests with a large body, or one of unknown
+// length, through upload and the others through plain.
+type uploadTransport struct{ plain, upload http.RoundTripper }
+
+func (t *uploadTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	hasBody := req.Body != nil && req.Body != http.NoBody
+	if hasBody && (req.ContentLength <= 0 || req.ContentLength >= uploadBodySize) {
+		return t.upload.RoundTrip(req)
+	}
+
+	return t.plain.RoundTrip(req)
 }
 
 // newHTTPClientWithHeaderTimeout is newHTTPClient with a custom response-header
 // timeout; 0 waits indefinitely for the response (the server is doing work,
 // such as verifying a large upload, before it answers).
 func newHTTPClientWithHeaderTimeout(headerTimeout time.Duration) *http.Client {
-	transport := &http.Transport{
+	return &http.Client{Transport: newTransport(headerTimeout)}
+}
+
+func newTransport(headerTimeout time.Duration) *http.Transport {
+	return &http.Transport{
 		Proxy:                 http.ProxyFromEnvironment,
 		DialContext:           (&net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 		TLSHandshakeTimeout:   10 * time.Second,
@@ -126,8 +154,6 @@ func newHTTPClientWithHeaderTimeout(headerTimeout time.Duration) *http.Client {
 		ExpectContinueTimeout: time.Second,
 		IdleConnTimeout:       90 * time.Second,
 	}
-
-	return &http.Client{Transport: transport}
 }
 
 // writeFileAtomic writes data to path via temp file + rename with fileMode.
