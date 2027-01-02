@@ -311,7 +311,11 @@ func TestOSVMirrorFindingsHaveExploitSignals(t *testing.T) {
 
 	s.addNPMVersion("4.17.20")
 
-	if err := s.pg.ReplaceKEV(ctx, []models.KEVEntry{{CVE: "CVE-2030-0001", DateAdded: time.Now()}}, models.ExploitFeedState{}); err != nil {
+	if err := s.pg.ReplaceKEV(
+		ctx,
+		[]models.KEVEntry{{CVE: "CVE-2030-0001", DateAdded: time.Now()}},
+		models.ExploitFeedState{},
+	); err != nil {
 		t.Fatal(err)
 	}
 
