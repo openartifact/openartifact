@@ -1470,9 +1470,9 @@ oa vuln scan <repo> [flags]
 |---|---|---|
 | `--artifact-id` | `string` | Artifact (package) id |
 | `--ecosystem` | `string` | Package ecosystem (e.g. npm, pypi, maven, cargo) |
-| `--package` | `string` | Package name |
+| `--package` | `string` | Package name (not needed for a file a proxy repository has cached) |
 | `--scanner` | `string` | Scanner: osv\|trivy\|grype (default "osv") |
-| `--version` | `string` | Package version |
+| `--version` | `string` | Package version (not needed for a file a proxy repository has cached) |
 
 #### `oa vuln show`
 

@@ -9,6 +9,8 @@ import (
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/lazyre"
+	"github.com/openartifact/openartifact/pkg/composer"
+	pkgpub "github.com/openartifact/openartifact/pkg/pub"
 	"golang.org/x/mod/module"
 )
 
@@ -55,6 +57,52 @@ func PackageCoordinates(format, cacheKey string) (string, string, bool) {
 	}
 
 	return name, version, true
+}
+
+// fileParsers are the parsers of the formats that are not in coordinateParsers
+// but whose cached package files still name a version.
+var fileParsers = map[string]func(key string) (string, string, bool){ //nolint:gochecknoglobals // constant lookup table
+	"apk":      apkCoordinates,
+	"composer": composerDistCoordinates,
+	"deb":      debCoordinates,
+	"pub":      pubArchiveCoordinates,
+	"rpm":      rpmCoordinates,
+}
+
+// FileCoordinates is PackageCoordinates for every format a cached file can be
+// scanned in: it also reads the apk, composer, deb, pub and rpm files. The
+// version of a deb or rpm is the file name's, which leaves out the epoch.
+func FileCoordinates(format, cacheKey string) (string, string, bool) {
+	if name, version, ok := PackageCoordinates(format, cacheKey); ok {
+		return name, version, true
+	}
+
+	parse, found := fileParsers[format]
+	if !found {
+		return "", "", false
+	}
+
+	return parse(cacheKey)
+}
+
+// composerDistCoordinates parses "dists/<vendor>/<name>/<version>/<ref>.zip".
+func composerDistCoordinates(key string) (string, string, bool) {
+	p, ok := composer.ParsePath(key)
+	if !ok || p.Kind != composer.KindDist {
+		return "", "", false
+	}
+
+	return p.Name, p.Version, true
+}
+
+// pubArchiveCoordinates parses "api/archives/<name>-<version>.tar.gz".
+func pubArchiveCoordinates(key string) (string, string, bool) {
+	file, found := strings.CutPrefix(key, pkgpub.ArchivesDir)
+	if !found {
+		return "", "", false
+	}
+
+	return pkgpub.ParseArchiveName(file)
 }
 
 // IsDescriptorKey reports whether cacheKey is a file that only describes a package

@@ -89,6 +89,12 @@ How a scan runs:
 - `page` and `per_page` select the page: 50 results by default, at most 100.
 - `include_vulnerabilities=true` adds the `vulnerabilities` of every result. They are left out by default because they can be megabytes for one container image. `GET …/vuln/scans/{id}` always returns them.
 
+### Files cached by a proxy
+
+A proxy repository lists a cached file by its path and without a version. To scan one, send its `artifact_id` and the `ecosystem`, and leave out `package_version`. The server finds the package itself: from the file for `deb` and `rpm` (with the epoch, and the source package of a `deb`), from the path for the other formats. The scan form of the Security page does the same.
+
+An index or another file that is not a package answers `400`. A damaged `deb` or `rpm` answers `422` with the code `unreadable_artifact`.
+
 ### Ecosystems and scanners
 
 `osv` accepts `apk` (Alpine), `cargo`, `composer`, `cran`, `deb`, `go`, `maven`, `npm`, `nuget`, `pub`, `pypi`, `rpm` and `rubygems`. `trivy` and `grype` support fewer:
@@ -113,7 +119,7 @@ Versions are compared as `apk` compares them, `-rN` revisions included.
 
 A package is not scanned, and never counted as clean, when its release is not known or not covered (`edge`, `latest-stable`, a newer release than the list above, a branch with another name), when a proxy's cached index no longer lists the file, or when it is not an Alpine package: Wolfi and Chainguard packages have their own advisories, which OpenArtifact does not read. In an image scan such packages are counted in `scan_error`; a scan of one such package fails with the reason. Packages are matched against the advisories of their own release only.
 
-A manual scan of a stored `apk` file takes the listing's `artifact_id`, `package_name` and `package_version` (a cached file of a proxy lists no version; give the one in its file name).
+A manual scan of a stored `apk` file takes the listing's `artifact_id`, `package_name` and `package_version`. For a cached file of a proxy, [leave the version out](#files-cached-by-a-proxy).
 
 ### Exploitation signals
 
@@ -132,7 +138,7 @@ The server works the release out; the request needs no extra field. It uses thes
 
 For a `deb`:
 
-- Debian files its advisories under the source package, for example those of `libssl3` under `openssl`, so every scanner looks a package up by its source package and the version of that. They come from the `upstream` qualifier of an image (Trivy's source package statement is read too) and from the `Source` field of a package in a hosted repository. Without them, as for a cached file of a proxy, the name and version of the package itself are used, and advisories can be missed.
+- Debian files its advisories under the source package, for example those of `libssl3` under `openssl`, so every scanner looks a package up by its source package and the version of that. They come from the `upstream` qualifier of an image (Trivy's source package statement is read too) and from the `Source` field of a package in a hosted repository. For a cached file of a proxy they are read from the file when the request leaves out the version. Without them the name and version of the package itself are used, and advisories can be missed.
 - A release tag in the version wins: `+deb12u1` or `~deb12u1` is Debian 12, `~bpo12+1` is Debian 12 backports, `ubuntu0.22.04.1` or `~22.04.1` is Ubuntu 22.04.
 - Otherwise the distribution the package is stored in counts when it is a release codename such as `bookworm` or `jammy-security`. `artifact_id` must be the package's id.
 - A name like `stable` (also the upload default) or one you chose says nothing about the release.

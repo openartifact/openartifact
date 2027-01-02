@@ -504,7 +504,7 @@ Start a vulnerability scan for an artifact. The scan runs in the background: pol
 | `403` | Admin access required | - |
 | `404` | Repository not found | - |
 | `409` | `conflict`: a scan with the same scanners is already running for the artifact, or its result changed while the scan was being started | - |
-| `422` | `no_sbom`: the image has no ingested SBOM | - |
+| `422` | `no_sbom`: the image has no ingested SBOM. `unreadable_artifact`: the cached package file cannot be read | - |
 | `429` | `too_many_scans`: all scan slots are busy; retry later | - |
 
 ### `GET /api/v1/repositories/{name}/vuln/scanners`
