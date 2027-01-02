@@ -37,6 +37,17 @@ describe('groupVersions', () => {
     expect(entries[0]!.prerelease).toBe(true)
     expect(entries[1]!.prerelease).toBe(false)
   })
+
+  it('marks compact PyPI pre-releases and leaves final and post releases unmarked', () => {
+    const badge = (version: string) =>
+      groupVersions([row({ format: 'pypi', version, created_at: '2025-01-01T00:00:00Z' })])[0]!.prerelease
+    expect(badge('1.0a1')).toBe(true)
+    expect(badge('1.0b2')).toBe(true)
+    expect(badge('1.0rc1')).toBe(true)
+    expect(badge('1.0.dev1')).toBe(true)
+    expect(badge('1.0')).toBe(false)
+    expect(badge('1.0.post1')).toBe(false)
+  })
 })
 
 describe('selectVersion', () => {
