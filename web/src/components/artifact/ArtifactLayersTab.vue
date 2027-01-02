@@ -6,7 +6,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <!-- Layers tab of a docker image: its build steps, and what each layer brought in (administrators only). -->
 <template>
-  <p v-if="loading || (!image && !error)" role="status" class="text-sm text-muted">{{ loading ? t('common.loading') : t('artifact.layers.unknown') }}</p>
+  <MovedTagState v-if="ctx.movedFrom.value" tab="layers" />
+  <p v-else-if="loading || (!image && !error)" role="status" class="text-sm text-muted">{{ loading ? t('common.loading') : t('artifact.layers.unknown') }}</p>
   <div v-else class="space-y-6">
     <dl v-if="image || platforms.length > 1" class="flex flex-wrap items-start gap-x-8 gap-y-3 text-sm">
       <div>
@@ -73,6 +74,7 @@ import RelativeTime from '../ui/RelativeTime.vue'
 import StateBlock from '../ui/StateBlock.vue'
 import ImageContents from './ImageContents.vue'
 import ImageLayerList from './ImageLayerList.vue'
+import MovedTagState from './MovedTagState.vue'
 import { useArtifactContext } from '../../composables/useArtifact'
 import { useImageLayers } from '../../composables/useImageLayers'
 import { formatBytes } from '../../lib/quota'
@@ -83,7 +85,8 @@ const admin = computed(() => ctx.caps.value.admin)
 
 const { image, platforms, platform, loading, error, packages, scans, findings, counts, numbers, contentsLoading, contentsError, reload, selectPlatform } = useImageLayers({
   repo: () => ctx.repoName.value,
-  digest: () => ctx.imageDigests.value[0] ?? null,
+  // The image a moved tag points to now is not the one the page was opened for: nothing of it is loaded.
+  digest: () => (ctx.movedFrom.value ? null : (ctx.imageDigests.value[0] ?? null)),
   contents: () => admin.value,
 })
 

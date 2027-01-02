@@ -5,7 +5,7 @@
 import { afterEach, describe, expect, it, spyOn, type Mock } from 'bun:test'
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
-import { createMemoryHistory, createRouter } from 'vue-router'
+import { createMemoryHistory, createRouter, type Router } from 'vue-router'
 import ArtifactPage from '../../../pages/ArtifactPage.vue'
 import { useSessionStore } from '../../../stores/session'
 
@@ -33,10 +33,11 @@ const FOUND = [
 describe('ArtifactLayersTab', () => {
   let fetchSpy: Mock<typeof fetch>
   let wrapper: VueWrapper
+  let router: Router
   const asked = (part: string): boolean => fetchSpy.mock.calls.some((c) => decodeURIComponent(String(c[0])).includes(part))
 
-  async function open(options: { admin?: boolean; sbom?: boolean; repoType?: string; missing?: string[]; broken?: string[] } = {}): Promise<void> {
-    const { admin = true, sbom = true, repoType = 'hosted', missing = [], broken = [] } = options
+  async function open(options: { admin?: boolean; sbom?: boolean; repoType?: string; missing?: string[]; broken?: string[]; query?: string } = {}): Promise<void> {
+    const { admin = true, sbom = true, repoType = 'hosted', missing = [], broken = [], query = '' } = options
     fetchSpy = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = decodeURIComponent(String(input))
       if (url === '/api/v1/repository/oci') return json({ name: 'oci', format: 'docker', repo_type: repoType, permissions: {} })
@@ -57,20 +58,20 @@ describe('ArtifactLayersTab', () => {
     setActivePinia(createPinia())
     useSessionStore().user = { id: 'u', username: 'jo', is_admin: admin } as never
     const stub = { template: '<div/>' }
-    const router = createRouter({
+    router = createRouter({
       history: createMemoryHistory(),
       routes: [
         { path: '/repos/:repo/packages/:pkg(.+)/versions/:v', component: ArtifactPage },
         { path: '/:rest(.*)', component: stub },
       ],
     })
-    await router.push('/repos/oci/packages/oci/api/versions/1')
+    await router.push(`/repos/oci/packages/oci/api/versions/1${query}`)
     wrapper = mount(ArtifactPage, { global: { plugins: [router] }, attachTo: document.body })
     // A group has no layers tab: there the page is ready once it shows its tabs.
-    const ready = repoType === 'group' ? '[role=tab][aria-selected=true]' : '[data-testid=layer-step], [data-testid=layers-retry]'
+    const ready = repoType === 'group' ? '[role=tab][aria-selected=true]' : '[data-testid=layer-step], [data-testid=layers-retry], [data-testid=sec-tag-moved]'
     const deadline = Date.now() + 3000
     while (!wrapper.find(ready).exists()) {
-      if (Date.now() > deadline) throw new Error(`the page shows neither layers nor a load error: ${wrapper.text()}`)
+      if (Date.now() > deadline) throw new Error(`the page shows neither layers, a load error nor a moved tag: ${wrapper.text()}`)
       await flushPromises()
     }
     await flushPromises()
@@ -202,6 +203,29 @@ describe('ArtifactLayersTab', () => {
 
     expect(wrapper.findAll('[data-testid=layer-step]')).toHaveLength(3)
     expect(wrapper.text()).not.toContain('--sbom=true')
+  })
+
+  it('shows nothing of the image a moved tag points to now', async () => {
+    const old = digest('d')
+    await open({ query: `?tab=layers&digest=${old}` })
+
+    expect(selectedTab()).toStartWith('Layers')
+    expect(wrapper.get('[data-testid=sec-tag-moved]').text()).toContain(old)
+    expect(wrapper.find('[data-testid=layer-step]').exists()).toBe(false)
+    expect(asked('/images/')).toBe(false)
+
+    await router.push(wrapper.get('[data-testid=sec-moved-current]').attributes('href')!)
+    await flushPromises()
+    expect(selectedTab()).toStartWith('Layers')
+    expect(wrapper.find('[data-testid=sec-tag-moved]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid=layer-step]')).toHaveLength(3)
+  })
+
+  it('loads the image when the tag still points to the linked digest', async () => {
+    await open({ query: `?tab=layers&digest=${INDEX}` })
+
+    expect(wrapper.find('[data-testid=sec-tag-moved]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid=layer-step]')).toHaveLength(3)
   })
 
   it('is not offered in a group repository', async () => {
