@@ -1080,10 +1080,19 @@ A signing key. Private key material is never part of the API.
 | `reasons` | array of [AvailabilityReason](#availabilityreason) | yes | Never empty. |
 | `version` | string | yes | - |
 
+### ImageBase
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `digest` | string | yes | Manifest or index digest the name stood for; empty when not recorded |
+| `name` | string | yes | The reference the build used |
+| `steps` | integer | yes | How many of the first `steps` come from the base image |
+
 ### ImageDetail
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `base` | any | yes | The image this one was built on, read from the provenance of a `--provenance=mode=max` build; null when unknown |
 | `created_at` | string (date-time) | yes | Nullable. |
 | `digest` | string | yes | - |
 | `history` | boolean | yes | False when the build steps are unknown: `steps` then lists the layers only |

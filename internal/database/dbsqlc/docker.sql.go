@@ -800,6 +800,42 @@ func (q *Queries) DockerImageReferencesBlob(ctx context.Context, arg DockerImage
 	return referenced, err
 }
 
+const dockerIndexesOfManifest = `-- name: DockerIndexesOfManifest :many
+SELECT dm.digest
+FROM docker_manifest_refs r
+JOIN docker_manifests dm ON dm.id = r.manifest_id AND dm.deleted_at IS NULL
+WHERE r.repository_id = $1::uuid AND r.kind = 'manifest' AND r.digest = $2::text
+GROUP BY dm.digest
+ORDER BY max(dm.created_at) DESC, dm.digest
+LIMIT 5
+`
+
+type DockerIndexesOfManifestParams struct {
+	RepositoryID string `db:"repository_id" json:"repository_id"`
+	Digest       string `db:"digest" json:"digest"`
+}
+
+// The live image indexes of the repository that list the manifest, newest first.
+func (q *Queries) DockerIndexesOfManifest(ctx context.Context, arg DockerIndexesOfManifestParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, dockerIndexesOfManifest, arg.RepositoryID, arg.Digest)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var digest string
+		if err := rows.Scan(&digest); err != nil {
+			return nil, err
+		}
+		items = append(items, digest)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const existingDockerUploadIDs = `-- name: ExistingDockerUploadIDs :many
 SELECT upload_uuid FROM docker_uploads WHERE upload_uuid = ANY($1::text[])
 `

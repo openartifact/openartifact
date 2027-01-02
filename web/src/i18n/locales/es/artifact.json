@@ -170,6 +170,8 @@
   "artifact.dependents.more": "Solo se muestran los primeros {count}.",
   "artifact.layers.title": "Capas ({count})",
   "artifact.layers.layer": "Capa {number}",
+  "artifact.layers.base": "Imagen base: {name}",
+  "artifact.layers.own": "Esta imagen",
   "artifact.layers.contents": "Contenido de la imagen",
   "artifact.layers.vulnerabilities": "Vulnerabilidades",
   "artifact.layers.packages": "Paquetes",

@@ -29,6 +29,9 @@ const (
 	// maxImageManifestBytes and maxImageConfigBytes bound what is read of an image.
 	maxImageManifestBytes = 8 << 20
 	maxImageConfigBytes   = 8 << 20
+	// maxProvenanceBytes bounds a provenance statement, which holds the whole
+	// build definition.
+	maxProvenanceBytes = 16 << 20
 )
 
 // errNoImage is returned for a digest that names no image of the repository.
@@ -37,6 +40,7 @@ var errNoImage = errors.New("the repository has no image with this digest")
 type imageStore interface {
 	repoAccessStore
 	DockerContentHeld(ctx context.Context, repoID, digest string) (bool, error)
+	DockerIndexesOfManifest(ctx context.Context, repoID, digest string) ([]string, error)
 }
 
 type imagePackageReader interface {
@@ -84,6 +88,11 @@ func (h *ImagesHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 	digest, img, ok := h.image(w, r, repo)
 	if !ok {
 		return
+	}
+
+	// The base is an extra: an image is shown without it rather than not at all.
+	if err := h.addBase(r.Context(), repo.ID, digest, img); err != nil {
+		h.log.Warnw("get image: reading the provenance", "repository", repo.Name, "digest", digest, "error", err)
 	}
 
 	writeJSON(w, http.StatusOK, imageResponse{Digest: digest, Image: img})
@@ -211,6 +220,46 @@ func (h *ImagesHandler) describe(ctx context.Context, repoID, digest string) (*i
 	img.AddConfig(config)
 
 	return img, nil
+}
+
+// addBase sets the base image from the provenance BuildKit listed beside the
+// image in an index of the repository.
+func (h *ImagesHandler) addBase(ctx context.Context, repoID, digest string, img *imageinfo.Image) error {
+	if len(img.Steps) == 0 {
+		return nil
+	}
+
+	indexes, err := h.images.DockerIndexesOfManifest(ctx, repoID, digest)
+	if err != nil {
+		return err //nolint:wrapcheck // the store says what it looked up
+	}
+
+	for _, index := range indexes {
+		body, err := h.content(ctx, repoID, index, maxImageManifestBytes)
+		if err != nil {
+			return err
+		}
+
+		for _, att := range imageinfo.Attestations(body, digest) {
+			manifest, err := h.content(ctx, repoID, att, maxImageManifestBytes)
+			if err != nil {
+				return err
+			}
+
+			for _, statement := range imageinfo.Provenance(manifest) {
+				provenance, err := h.content(ctx, repoID, statement, maxProvenanceBytes)
+				if err != nil {
+					return err
+				}
+
+				if img.AddBase(provenance); img.Base != nil {
+					return nil
+				}
+			}
+		}
+	}
+
+	return nil
 }
 
 // content reads a manifest or blob the repository holds; errNoImage when it

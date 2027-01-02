@@ -168,6 +168,8 @@
   "artifact.dependents.more": "仅显示前 {count} 项。",
   "artifact.layers.title": "层 ({count})",
   "artifact.layers.layer": "第 {number} 层",
+  "artifact.layers.base": "基础镜像：{name}",
+  "artifact.layers.own": "此镜像",
   "artifact.layers.contents": "镜像内容",
   "artifact.layers.vulnerabilities": "漏洞",
   "artifact.layers.packages": "软件包",

@@ -18,7 +18,7 @@ const ARM = digest('c')
 const LAYERS = [digest('1'), digest('2')]
 const step = (d: string, created_by: string) => ({ digest: d, media_type: '', size: d ? 2048 : 0, created_by, created_at: null })
 const image = (d: string, platform: string) => ({
-  digest: d, platforms: [], platform, created_at: null, size: 4096, history: true,
+  digest: d, platforms: [], platform, created_at: null, size: 4096, history: true, base: d === AMD ? { name: 'docker.io/library/debian:13-slim', digest: '', steps: 1 } : null,
   steps: [step(LAYERS[0]!, 'base'), step('', 'USER nobody'), step(LAYERS[1]!, 'RUN /bin/sh -c apt-get install curl # buildkit')],
 })
 const PACKAGES = [
@@ -89,6 +89,22 @@ describe('ArtifactLayersTab', () => {
     expect(wrapper.findAll('[data-testid=layer-findings]')).toHaveLength(2)
     expect(rows()).toHaveLength(2)
     expect(rows()[0]).toContain('CVE-2')
+  })
+
+  it('sets the layers of the base image apart', async () => {
+    await open()
+
+    const groups = wrapper.findAll('[data-testid=layer-group]')
+    expect(groups).toHaveLength(2)
+    expect(groups[0]!.get('h3').text()).toBe('Base image: debian:13-slim')
+    expect(groups[0]!.text()).toContain('1 high')
+    expect(groups[1]!.get('h3').text()).toBe('This image')
+    expect(groups[1]!.get('[data-testid=layer-step]').text()).toStartWith('1')
+
+    await wrapper.get('#image-platform').setValue(ARM)
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid=layer-group]')).toHaveLength(1)
+    expect(wrapper.find('[data-testid=layer-group] h3').exists()).toBe(false)
   })
 
   it('filters the contents by layer and by fixable findings', async () => {

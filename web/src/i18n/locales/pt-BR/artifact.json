@@ -170,6 +170,8 @@
   "artifact.dependents.more": "Apenas os primeiros {count} são mostrados.",
   "artifact.layers.title": "Camadas ({count})",
   "artifact.layers.layer": "Camada {number}",
+  "artifact.layers.base": "Imagem base: {name}",
+  "artifact.layers.own": "Esta imagem",
   "artifact.layers.contents": "Conteúdo da imagem",
   "artifact.layers.vulnerabilities": "Vulnerabilidades",
   "artifact.layers.packages": "Pacotes",

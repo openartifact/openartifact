@@ -42,6 +42,28 @@
       }
     },
     "schemas": {
+      "ImageBase": {
+        "type": "object",
+        "required": [
+          "name",
+          "digest",
+          "steps"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "The reference the build used"
+          },
+          "digest": {
+            "type": "string",
+            "description": "Manifest or index digest the name stood for; empty when not recorded"
+          },
+          "steps": {
+            "type": "integer",
+            "description": "How many of the first `steps` come from the base image"
+          }
+        }
+      },
       "ImageDetail": {
         "type": "object",
         "required": [
@@ -51,7 +73,8 @@
           "created_at",
           "size",
           "steps",
-          "history"
+          "history",
+          "base"
         ],
         "properties": {
           "digest": {
@@ -102,6 +125,17 @@
           "history": {
             "type": "boolean",
             "description": "False when the build steps are unknown: `steps` then lists the layers only"
+          },
+          "base": {
+            "description": "The image this one was built on, read from the provenance of a `--provenance=mode=max` build; null when unknown",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ImageBase"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },

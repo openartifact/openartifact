@@ -7,6 +7,7 @@
 package database
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -46,5 +47,36 @@ func TestDockerContentHeld(t *testing.T) {
 				t.Errorf("DockerContentHeld = %v, %v; want %v", got, err, tt.want)
 			}
 		})
+	}
+}
+
+// TestDockerIndexesOfManifest: an index counts once for all its images, and not
+// from the trash or another repository.
+func TestDockerIndexesOfManifest(t *testing.T) {
+	pg := newQuotaTestDB(t, 8)
+	s := newQuotaSeeder(t, pg, "indexes", "docker")
+	other := newQuotaSeeder(t, pg, "indexes-other", "docker")
+	digest := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+
+	index := func(s *quotaSeeder, image, c string) string {
+		id := seedManifest(s, image, digest(c), false)
+		s.exec(`INSERT INTO docker_manifest_refs (manifest_id, repository_id, image, kind, digest) VALUES ($1, $2, $3, 'manifest', $4)`,
+			id, s.repo, image, digest("a"))
+
+		return id
+	}
+
+	index(s, "app", "b")
+	index(s, "copy", "b")
+	index(other, "app", "c")
+	s.exec(`UPDATE docker_manifests SET deleted_at = now() WHERE id = $1`, index(s, "app", "d"))
+
+	got, err := pg.DockerIndexesOfManifest(t.Context(), s.repo, digest("a"))
+	if err != nil || !slices.Equal(got, []string{digest("b")}) {
+		t.Errorf("DockerIndexesOfManifest = %v, %v", got, err)
+	}
+
+	if got, err := pg.DockerIndexesOfManifest(t.Context(), s.repo, digest("e")); err != nil || len(got) != 0 {
+		t.Errorf("indexes of an unlisted manifest = %v, %v", got, err)
 	}
 }

@@ -2,7 +2,7 @@
 //
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-import type { ImagePackage, ImageStep } from '../api/images'
+import type { ImageDetail, ImagePackage, ImageStep } from '../api/images'
 import { vulnFindings, type VulnFinding, type VulnScan, type VulnSeverity } from '../api/security'
 import { compareVulns } from './exploitPriority'
 
@@ -54,6 +54,37 @@ export function countByLayer(findings: readonly ImageFinding[]): Map<string, Sev
   }
   return out
 }
+
+/** A part of an image: what its base image brought in, or what was added to it. */
+export interface StepGroup {
+  /** The base image; null for the image's own steps, and when the base is unknown. */
+  base: ImageDetail['base']
+  /** Number of the group's first step in the image. */
+  start: number
+  steps: ImageStep[]
+  counts: SeverityCounts
+}
+
+/** The steps of an image, the base image's apart from its own when the base is known. */
+export function stepGroups(image: Pick<ImageDetail, 'steps' | 'base'>, counts: ReadonlyMap<string, SeverityCounts>): StepGroup[] {
+  const split = image.base?.steps ?? 0
+  return [
+    { base: image.base, start: 0, steps: image.steps.slice(0, split) },
+    { base: null, start: split, steps: image.steps.slice(split) },
+  ]
+    .filter((g) => g.steps.length > 0)
+    .map((g) => {
+      const sum: SeverityCounts = { critical: 0, high: 0, medium: 0, low: 0 }
+      for (const digest of new Set(g.steps.map((s) => s.digest))) {
+        const c = counts.get(digest)
+        if (c) for (const s of ['critical', 'high', 'medium', 'low'] as const) sum[s] += c[s]
+      }
+      return { ...g, counts: sum }
+    })
+}
+
+/** An image reference as people write it: Docker Hub's host and "library/" left out. */
+export const shortImageName = (name: string): string => name.replace(/^docker\.io\/(library\/)?/, '')
 
 /** The position of each layer in the list of steps, as the page numbers them (from 0). */
 export function layerNumbers(steps: readonly ImageStep[]): Map<string, number> {

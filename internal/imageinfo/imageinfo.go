@@ -50,6 +50,8 @@ type Image struct {
 	// History is false when the build steps are unknown (no config, or one
 	// whose history does not match the layers); Steps then lists the layers only.
 	History bool `json:"history"`
+	// Base is the image this one was built on, nil when the build did not record it.
+	Base *Base `json:"base"`
 
 	// ConfigDigest names the config blob Describe needs as its second argument.
 	ConfigDigest string `json:"-"`

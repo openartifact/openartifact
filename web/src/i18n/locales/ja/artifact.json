@@ -168,6 +168,8 @@
   "artifact.dependents.more": "最初の {count} 件のみを表示しています。",
   "artifact.layers.title": "レイヤー ({count})",
   "artifact.layers.layer": "レイヤー {number}",
+  "artifact.layers.base": "ベースイメージ: {name}",
+  "artifact.layers.own": "このイメージ",
   "artifact.layers.contents": "イメージの内容",
   "artifact.layers.vulnerabilities": "脆弱性",
   "artifact.layers.packages": "パッケージ",

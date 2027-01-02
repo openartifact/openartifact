@@ -170,6 +170,8 @@
   "artifact.dependents.more": "Seuls les {count} premiers sont affichés.",
   "artifact.layers.title": "Couches ({count})",
   "artifact.layers.layer": "Couche {number}",
+  "artifact.layers.base": "Image de base : {name}",
+  "artifact.layers.own": "Cette image",
   "artifact.layers.contents": "Contenu de l'image",
   "artifact.layers.vulnerabilities": "Vulnérabilités",
   "artifact.layers.packages": "Paquets",

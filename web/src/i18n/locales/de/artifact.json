@@ -170,6 +170,8 @@
   "artifact.dependents.more": "Nur die ersten {count} werden angezeigt.",
   "artifact.layers.title": "Schichten ({count})",
   "artifact.layers.layer": "Schicht {number}",
+  "artifact.layers.base": "Basis-Image: {name}",
+  "artifact.layers.own": "Dieses Image",
   "artifact.layers.contents": "Inhalt des Images",
   "artifact.layers.vulnerabilities": "Schwachstellen",
   "artifact.layers.packages": "Pakete",

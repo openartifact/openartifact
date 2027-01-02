@@ -780,6 +780,17 @@ func (p *DockerStore) DockerBlobQuarantined(ctx context.Context, repoID, digest 
 	return quarantined, nil
 }
 
+// DockerIndexesOfManifest returns the digests of the newest image indexes of a
+// hosted repository that list the manifest with this digest.
+func (p *DockerStore) DockerIndexesOfManifest(ctx context.Context, repoID, digest string) ([]string, error) {
+	out, err := p.q.DockerIndexesOfManifest(ctx, dbsqlc.DockerIndexesOfManifestParams{RepositoryID: repoID, Digest: digest})
+	if err != nil {
+		return nil, fmt.Errorf("failed to look up docker indexes: %w", err)
+	}
+
+	return out, nil
+}
+
 // DockerContentHeld reports whether the repository, hosted or proxy, holds the
 // manifest or blob with this digest ("sha256:<hex>").
 func (p *DockerStore) DockerContentHeld(ctx context.Context, repoID, digest string) (bool, error) {

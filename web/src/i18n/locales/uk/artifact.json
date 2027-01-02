@@ -174,6 +174,8 @@
   "artifact.dependents.more": "Показано лише перші {count}.",
   "artifact.layers.title": "Шари ({count})",
   "artifact.layers.layer": "Шар {number}",
+  "artifact.layers.base": "Базовий образ: {name}",
+  "artifact.layers.own": "Цей образ",
   "artifact.layers.contents": "Вміст образу",
   "artifact.layers.vulnerabilities": "Вразливості",
   "artifact.layers.packages": "Пакети",

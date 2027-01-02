@@ -39,6 +39,15 @@ func (c imageContent) DockerContentHeld(_ context.Context, _, digest string) (bo
 	return ok, nil
 }
 
+// DockerIndexesOfManifest: the index "d" lists the image "a".
+func (c imageContent) DockerIndexesOfManifest(_ context.Context, _, digest string) ([]string, error) {
+	if digest != testDigest("a") {
+		return nil, nil
+	}
+
+	return []string{testDigest("d")}, nil
+}
+
 func (c imageContent) Get(_ context.Context, key string) (io.ReadCloser, error) {
 	body, ok := c.data["sha256:"+key]
 	if !ok {
@@ -80,7 +89,15 @@ func getImage(t *testing.T, repo *models.Repository, pkgs imagePackages, admin b
 			"4",
 		) + `"]},
 			"history":[{"created_by":"base"},{"created_by":"USER nobody","empty_layer":true},{"created_by":"RUN x"}]}`,
-		testDigest("d"): `{"manifests":[{"digest":"` + testDigest("a") + `","platform":{"os":"linux","architecture":"amd64"}}]}`,
+		testDigest("d"): `{"manifests":[{"digest":"` + testDigest("a") + `","platform":{"os":"linux","architecture":"amd64"}},
+			{"digest":"` + testDigest("e") + `","annotations":{"vnd.docker.reference.type":"attestation-manifest","vnd.docker.reference.digest":"` +
+			testDigest("a") + `"}}]}`,
+		testDigest("e"): `{"layers":[{"digest":"` + testDigest(
+			"5",
+		) + `","annotations":{"in-toto.io/predicate-type":"https://slsa.dev/provenance/v1"}}]}`,
+		testDigest("5"): `{"predicate":{"buildDefinition":{"internalParameters":{"buildConfig":{"llbDefinition":[
+			{"id":"step0","op":{"Op":{"source":{"identifier":"docker-image://debian:13@sha256:dd"}}}}]}}},
+			"runDetails":{"metadata":{"buildkit_metadata":{"layers":{"step0:0":[[{"digest":"` + testDigest("1") + `"}]]}}}}}}`,
 	}}
 
 	log := newServerTestLogger(t)
@@ -155,6 +172,21 @@ func TestGetImage(t *testing.T) {
 			t.Errorf("image = %+v", img)
 		}
 	})
+}
+
+// TestGetImageBase: the base comes from the provenance the index lists beside
+// the image, and is null for an image no index lists.
+func TestGetImageBase(t *testing.T) {
+	repo := &models.Repository{ID: "r", Name: "images", Format: "docker", RepoType: "hosted"}
+
+	for digest, want := range map[string]string{
+		testDigest("a"): `"base":{"name":"debian:13","digest":"sha256:dd","steps":1}`,
+		testDigest("b"): `"base":null`,
+	} {
+		if w := getImage(t, repo, imagePackages{}, false, digest); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
+			t.Errorf("status = %d, body = %s; want %s", w.Code, w.Body, want)
+		}
+	}
 }
 
 func TestGetImageRefuses(t *testing.T) {

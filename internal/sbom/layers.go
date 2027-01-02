@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -23,6 +24,11 @@ var layerStatementRe = regexp.MustCompile(`^(?:layerID|LayerDiffID|LayerDigest):
 // evidentBy starts the comment of the SPDX relationship between a package and a
 // file that proves it is installed.
 const evidentBy = "evident-by:"
+
+// containsFile is the type of the relationship between a package and a file it
+// installed. The evidence alone is not enough: for an Alpine package it is only
+// the package database, which the last install rewrote.
+const containsFile = "CONTAINS"
 
 // Key identifies a component across documents: its Package URL, else its name
 // and version.
@@ -161,7 +167,8 @@ func cdxLayers(raw json.RawMessage, out map[string][]string) error {
 type spdxLayerDoc struct {
 	layers map[string][]string
 	// keys is the component key of a package and files the layer of a file, by
-	// SPDX id; evidence lists the files that prove a package.
+	// SPDX id; evidence lists the files that prove a package
+	// or that it installed.
 	keys, files map[string]string
 	evidence    map[string][]string
 }
@@ -222,6 +229,7 @@ func (d *spdxLayerDoc) addRelationship(raw json.RawMessage) error {
 	var e struct {
 		From    string `json:"spdxElementId"`
 		To      string `json:"relatedSpdxElement"`
+		Type    string `json:"relationshipType"`
 		Comment string `json:"comment"`
 	}
 
@@ -229,7 +237,7 @@ func (d *spdxLayerDoc) addRelationship(raw json.RawMessage) error {
 		return fmt.Errorf("%w: %w", ErrUnreadable, err)
 	}
 
-	if strings.HasPrefix(e.Comment, evidentBy) {
+	if e.Type == containsFile || strings.HasPrefix(e.Comment, evidentBy) {
 		d.evidence[e.From] = append(d.evidence[e.From], e.To)
 	}
 
@@ -244,7 +252,7 @@ func (d *spdxLayerDoc) join() {
 		}
 
 		for _, f := range files {
-			if layer := d.files[f]; layer != "" {
+			if layer := d.files[f]; layer != "" && !slices.Contains(d.layers[key], layer) {
 				d.layers[key] = append(d.layers[key], layer)
 			}
 		}

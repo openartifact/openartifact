@@ -128,8 +128,10 @@ The page of an image opens on the **Layers** tab. It lists the build steps, olde
 The layers need nothing from you. The packages and vulnerabilities come from the SBOM pushed with the image:
 
 ```sh
-docker buildx build --sbom=true --push -t HOST/REPO/app:1.0 .
+docker buildx build --sbom=true --provenance=mode=max --push -t HOST/REPO/app:1.0 .
 ```
+
+With `--provenance=mode=max` the build also records its base image, and the tab lists the layers of the base apart from the ones your Dockerfile added, each with its own vulnerability counts. Without it the layers are one list. That mode also records the values of build arguments, which anyone who can pull the image can read: pass secrets with `--secret`, never as a build argument.
 
 Pushing an SBOM also starts a vulnerability scan of the image. Other ways to attach one are in [Container image SBOMs](../security/sbom.md#container-image-sboms).
 
@@ -139,7 +141,7 @@ The same data is in the API:
 
 | Request | Answer | Access |
 |---|---|---|
-| `GET /api/v1/repositories/{name}/images/{digest}` | build steps, layers and platforms | read access to the repository |
+| `GET /api/v1/repositories/{name}/images/{digest}` | build steps, layers, base image and platforms | read access to the repository |
 | `GET /api/v1/repositories/{name}/images/{digest}/packages` | packages, each with its layer | administrators and holders of `security_read` |
 
 `{digest}` is the manifest digest (`sha256:<hex>`). For a multi-platform image the first request lists the `platforms`; ask again with the digest of one of them.

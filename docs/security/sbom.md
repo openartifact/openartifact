@@ -109,7 +109,7 @@ On the page of an image version, the **SBOM** and **Security** tabs list the rep
 
 ### Packages by layer
 
-When the SBOM records which layer a package was found in, OpenArtifact ties the package, and the vulnerabilities found in it, to that layer: see [Layers of an image](../formats/docker.md#layers-of-an-image). SBOMs of BuildKit (`--sbom=true`), Syft and Trivy record it. A package found in several layers counts for the oldest one.
+When the SBOM records which layer a package was found in, OpenArtifact ties the package, and the vulnerabilities found in it, to that layer: see [Layers of an image](../formats/docker.md#layers-of-an-image). SBOMs of BuildKit (`--sbom=true`), Syft and Trivy record it. A package found in several layers counts for the oldest one. When an SBOM names only the package database of the image as the place a package was found, as a CycloneDX document does for Alpine packages, the package counts for the last layer that changed that database.
 
 ## VEX
 
