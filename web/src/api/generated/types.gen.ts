@@ -7671,11 +7671,11 @@ export type GetApiV1RepositoriesByNameSecuritySummaryData = {
     };
     query?: {
         /**
-         * Only this package.
+         * Only this package, at most 1024 bytes. A cached file of a proxy repository is selected by its path, without `version`.
          */
         package_name?: string;
         /**
-         * Only this version of the package; needs `package_name`.
+         * Only this version of the package, at most 255 bytes; needs `package_name`.
          */
         version?: string;
         /**

@@ -15124,7 +15124,7 @@
           {
             "name": "package_name",
             "in": "query",
-            "description": "Only this package.",
+            "description": "Only this package, at most 1024 bytes. A cached file of a proxy repository is selected by its path, without `version`.",
             "schema": {
               "type": "string"
             }
@@ -15132,7 +15132,7 @@
           {
             "name": "version",
             "in": "query",
-            "description": "Only this version of the package; needs `package_name`.",
+            "description": "Only this version of the package, at most 255 bytes; needs `package_name`.",
             "schema": {
               "type": "string"
             }

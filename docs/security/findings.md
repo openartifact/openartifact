@@ -75,7 +75,7 @@ Notes on the fields:
 
 - A finding of a Docker image is shown with a tag that points to the scanned digest: `repository/image` and the tag. When no tag points to it any more (for example `latest` was pushed again), `package_version` is the digest, and `package_name` is the image the manifest was pushed to. The inbox shortens the digest and links to the image.
 - A scan started from a package page records the package row id as `artifact_id`. The list resolves it to the package's name and version. If the package no longer exists, both are empty. An id is never returned as a name.
-- A proxy repository lists a cached file by its path (`pool/main/c/curl/curl_7.88.1-10_amd64.deb`) and without a version. `package_name` and `package_version` stay what the scan recorded; `path` names the file, and the inbox links to its page.
+- A proxy repository lists a cached file by its path (`pool/main/c/curl/curl_7.88.1-10_amd64.deb`) and without a version. `path` names the file, and the inbox links to its page. `package_name` and `package_version` stay what the scan recorded. If the scan recorded only the id of the cached file, `package_name` is the path and `package_version` is empty.
 - `title` names what was found: the id of the worst vulnerability, the unresolved licenses (else the licenses), the description of the worst secret, or the first line of the AI notes (at most 160 characters).
 
 | Query | Meaning |
@@ -186,7 +186,7 @@ At most 10000 findings are read for csv and json and at most 500 artifacts for v
 
 ## The repository summary
 
-`GET /api/v1/repositories/{name}/security/summary` needs read permission on the repository, which includes every project role. Optionally `package_name` narrows it to one package and `version` (only valid with `package_name`) to one version. Both are at most 255 characters. An unknown repository is `404`.
+`GET /api/v1/repositories/{name}/security/summary` needs read permission on the repository, which includes every project role. Optionally `package_name` narrows it to one package and `version` (only valid with `package_name`) to one version. `package_name` is at most 1024 bytes and `version` at most 255. For a cached file of a proxy repository, pass its path as `package_name` and leave out `version`. An unknown repository is `404`.
 
 ```json
 {

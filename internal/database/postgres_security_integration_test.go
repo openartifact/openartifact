@@ -931,6 +931,33 @@ func TestSecurityFindings_ResolvesPackageRowIDs(t *testing.T) {
 	}
 }
 
+// Only a canonical UUID can be a row id. PostgreSQL refuses the URN form, which
+// must not fail the list: such a finding keeps the name its scan recorded.
+func TestSecurityFindings_ArtifactIDInURNForm(t *testing.T) {
+	f := newSecurityFixture(t)
+
+	const urn = "urn:uuid:00000000-0000-4000-8000-000000000002"
+
+	named := seedVulnResult(t, f.db, seedScanJob(t, f.db, f.repoA, urn, "vuln", "osv", "completed", f.now),
+		`[{"id":"CVE-1","severity":"HIGH"}]`, 0, 1, 0, 0, false)
+	mustExec(t, f.db, `UPDATE vuln_results SET package_name = 'left-pad', package_version = '1.3.0' WHERE id = $1`, named)
+
+	unnamed := mustScan[string](t, f.db, `INSERT INTO secret_results (scan_job_id, findings, finding_count)
+		VALUES ($1, '[{"type":"aws-key","severity":"high"}]', 1) RETURNING id`,
+		seedScanJob(t, f.db, f.repoA, urn, "secret", "secrets", "completed", f.now))
+
+	got := map[string][3]string{}
+	for _, fd := range listAll(t, f, models.FindingListParams{}).Findings {
+		got[fd.ID] = [3]string{fd.PackageName, fd.PackageVersion, fd.Path}
+	}
+
+	for id, want := range map[string][3]string{named: {"left-pad", "1.3.0", ""}, unnamed: {urn, "", ""}} {
+		if got[id] != want {
+			t.Errorf("finding = %q, want %q", got[id], want)
+		}
+	}
+}
+
 func repoHighCount(t *testing.T, f *securityFixture, repoID string) int64 {
 	t.Helper()
 
