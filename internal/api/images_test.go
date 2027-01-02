@@ -198,13 +198,16 @@ func TestGetImage(t *testing.T) {
 func TestGetImageBase(t *testing.T) {
 	repo := &models.Repository{ID: "r", Name: "images", Format: "docker", RepoType: "hosted"}
 
-	for digest, want := range map[string]string{
-		testDigest("a"): `"base":{"name":"debian:13","digest":"sha256:dd","steps":1}`,
-		testDigest("b"): `"base":null`,
+	for _, tt := range []struct{ name, digest, want string }{
+		{"from the provenance", testDigest("a"), `"base":{"name":"debian:13","digest":"sha256:dd","steps":1}`},
+		{"in no index", testDigest("b"), `"base":null`},
 	} {
-		if w := getImage(t, repo, imagePackages{}, false, digest); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), want) {
-			t.Errorf("status = %d, body = %s; want %s", w.Code, w.Body, want)
-		}
+		t.Run(tt.name, func(t *testing.T) {
+			w := getImage(t, repo, imagePackages{}, false, tt.digest)
+			if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), tt.want) {
+				t.Errorf("status = %d, body = %s; want %s", w.Code, w.Body, tt.want)
+			}
+		})
 	}
 }
 
