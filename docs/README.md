@@ -105,6 +105,7 @@ These pages are also published, one version per release, at <https://openartifac
 | [REST API](integrations/api.md) | OpenAPI spec, interactive API reference, authentication, conventions |
 | [AI analysis](integrations/ai-analysis.md) | Optional LLM analysis of package manifests |
 | [yap](integrations/yap.md) | Build deb/rpm packages with yap, publish them and install from clients |
+| [Kairos](integrations/kairos.md) | Kairos images and luet packages through a `quay.io` proxy, ISOs from GitHub, and a hosted mirror for air-gapped sites |
 | [Konflux image-controller](integrations/konflux-image-controller.md) | Let the unmodified Konflux image-controller create repositories, robot accounts and permissions through a Quay-compatible API |
 
 ## Reference
