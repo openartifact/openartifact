@@ -50,7 +50,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       data-testid="token-notice"
     >
       {{ notice }}
-      <button type="button" class="text-primary hover:underline max-md:min-h-11" @click="list.clear">{{ t('tok.filter.showAll') }}</button>
+      <button type="button" class="text-primary hover:underline max-md:min-h-11" @click="showAll">{{ t('tok.filter.showAll') }}</button>
     </p>
 
     <TokensTable
@@ -137,6 +137,10 @@ const notice = computed(() => {
   if (f.project) return tp('tok.notice.project', { project: f.project })
   return ''
 })
+
+function showAll(): void {
+  list.setFilters({ type: 'all', q: '', expiring: '', project: '' })
+}
 
 function revokeDescription(token: UnifiedToken): string {
   const owner = token.owner === who.value.username ? t('tok.revoke.you') : token.owner

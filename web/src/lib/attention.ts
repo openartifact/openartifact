@@ -105,7 +105,7 @@ export function deriveAttention(input: AttentionInput): AttentionItem[] {
   }
 
   for (const tok of input.tokens ?? []) {
-    const link = `/settings/tokens?expiring=${TOKEN_HORIZON_DAYS}`
+    const link = `/settings/tokens?type=all&expiring=${TOKEN_HORIZON_DAYS}`
     if (tok.expired || (tok.expires_at && Date.parse(tok.expires_at) <= input.now)) {
       add({ id: `token:${tok.id}`, kind: 'token-expired', severity: 'high', params: { name: tok.name }, to: link })
     } else if (tok.expires_at) {
