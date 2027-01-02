@@ -1287,12 +1287,14 @@ func (p *VulnStore) pulledInBy(ctx context.Context, readable []string, findings 
 // a package row id (scans started from a package page use the row id as
 // artifact_id, and the view then has nothing but that id to show) with the
 // row's name and version. An id that no longer resolves (purged package) is
-// blanked: the API never returns a bare id as a package name.
+// blanked: the API never returns a bare id as a package name. A finding of a
+// cached file of a proxy repository also gets the path the file is listed
+// under, whatever name its scan recorded.
 func (p *VulnStore) resolveFindingPackages(ctx context.Context, findings []*models.Finding) error {
 	var ids []string
 
 	for _, f := range findings {
-		if f.PackageName == f.ArtifactID && isUUID(f.ArtifactID) {
+		if isUUID(f.ArtifactID) {
 			ids = append(ids, f.ArtifactID)
 		}
 	}
@@ -1314,11 +1316,13 @@ func (p *VulnStore) resolveFindingPackages(ctx context.Context, findings []*mode
 	}
 
 	for _, f := range findings {
+		r, ok := names[key{f.RepositoryID, f.ArtifactID}]
+		f.Path = r.CachePath
+
 		if f.PackageName != f.ArtifactID || !isUUID(f.ArtifactID) {
 			continue
 		}
 
-		r, ok := names[key{f.RepositoryID, f.ArtifactID}]
 		if !ok {
 			f.PackageName, f.PackageVersion = "", ""
 

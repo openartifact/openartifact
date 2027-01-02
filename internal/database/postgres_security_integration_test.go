@@ -817,6 +817,65 @@ func TestRepoSecuritySummary_ImageDigests(t *testing.T) {
 	}
 }
 
+// A proxy lists a cached file by its path and without a version, while a scan of
+// it records the package's own name and version, or only the row id. Both
+// findings carry the path, and the summary of the listed file counts both.
+func TestSecurityFindings_ProxyFileCarriesItsPath(t *testing.T) {
+	f := newSecurityFixture(t)
+	ctx := context.Background()
+	repo := seedRepo(t, f.db, "debian-proxy", "deb")
+	other := seedRepo(t, f.db, "debian-other", "deb")
+
+	const path = "pool/main/c/curl/curl_7.88.1-10+deb12u5_amd64.deb"
+
+	cached := mustScan[string](t, f.db, `INSERT INTO proxy_cache_entries (repository_id, cache_key, status_code, expires_at)
+		VALUES ($1, $2, 200, now()) RETURNING id`, repo, path)
+
+	vulnID := seedVulnResult(t, f.db, seedScanJob(t, f.db, repo, cached, "vuln", "osv", "completed", f.now),
+		`[{"id":"CVE-1","severity":"HIGH"}]`, 0, 1, 0, 0, false)
+	mustExec(t, f.db, `UPDATE vuln_results SET package_name = 'curl', package_version = '7.88.1-10+deb12u5' WHERE id = $1`, vulnID)
+
+	secretID := mustScan[string](t, f.db, `INSERT INTO secret_results (scan_job_id, findings, finding_count)
+		VALUES ($1, '[{"type":"aws-key","severity":"high"}]', 1) RETURNING id`,
+		seedScanJob(t, f.db, repo, cached, "secret", "secrets", "completed", f.now))
+
+	want := map[string][3]string{
+		vulnID:   {"curl", "7.88.1-10+deb12u5", path},
+		secretID: {path, "", path},
+	}
+
+	for _, fd := range listAll(t, f, models.FindingListParams{}).Findings {
+		w, ok := want[fd.ID]
+		if !ok {
+			if fd.Path != "" {
+				t.Errorf("finding %s of no cached file has path %q", fd.ID, fd.Path)
+			}
+
+			continue
+		}
+
+		if got := [3]string{fd.PackageName, fd.PackageVersion, fd.Path}; got != w {
+			t.Errorf("finding = %q, want %q", got, w)
+		}
+
+		delete(want, fd.ID)
+	}
+
+	if len(want) != 0 {
+		t.Errorf("findings not listed: %v", want)
+	}
+
+	s, err := f.pg.RepoSecuritySummary(ctx, repo, path, "", nil)
+	if err != nil || s.VulnHigh != 1 || s.SecretCount != 1 || s.ScannedAt == nil {
+		t.Errorf("summary of the cached file = %+v, %v", s, err)
+	}
+
+	s, err = f.pg.RepoSecuritySummary(ctx, other, path, "", nil)
+	if err != nil || s.VulnHigh != 0 || s.SecretCount != 0 {
+		t.Errorf("summary of another repository = %+v, %v", s, err)
+	}
+}
+
 // A scan started from a package page records the package row id as artifact_id:
 // the finding must carry the package's name and version, never the id.
 func TestSecurityFindings_ResolvesPackageRowIDs(t *testing.T) {

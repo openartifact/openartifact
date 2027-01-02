@@ -212,8 +212,10 @@ export function findingArtifact(f: Pick<SecurityFinding, 'package_name' | 'packa
  * An image finding is of a manifest digest but is named by a tag, which can move: the link carries the digest, so
  * the tab can tell when the tag points to another image by now. An untagged image has no version page (those are
  * tags), so its finding links to the image's page.
+ * A proxy lists a cached file by its path and without a version, whatever name and version its scan recorded.
  */
-export function findingLink(f: Pick<SecurityFinding, 'repository' | 'package_name' | 'package_version' | 'artifact_id'>): string {
+export function findingLink(f: Pick<SecurityFinding, 'repository' | 'package_name' | 'package_version' | 'artifact_id' | 'path'>): string {
+  if (f.path) return `${artifactPath(f.repository, f.path)}?tab=security`
   if (!f.package_name) return `/repos/${encodeURIComponent(f.repository)}?tab=security`
   const version = isDigestVersion(f) ? undefined : f.package_version
   const link = `${artifactPath(f.repository, f.package_name, version)}?tab=security`

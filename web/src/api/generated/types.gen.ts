@@ -2744,6 +2744,10 @@ export type SecurityFinding = {
      */
     artifact_id: string;
     /**
+     * For a finding of a cached file of a proxy repository: the path the file is listed under, which is its package name in the package listing (the listing has no version for it). Absent otherwise.
+     */
+    path?: string;
+    /**
      * Highest severity of the finding; `none` when it has none.
      */
     severity: 'critical' | 'high' | 'medium' | 'low' | 'none';

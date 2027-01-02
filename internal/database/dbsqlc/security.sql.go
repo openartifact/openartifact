@@ -405,6 +405,9 @@ WHERE sr.repository_id = $1::uuid
         (($2::text IS NULL OR sr.package_name = $2::text)
          AND ($3::text IS NULL OR sr.package_version = $3::text))
         OR sr.artifact_id = ANY($4::text[])
+        OR ($3::text IS NULL AND sr.artifact_id = ANY(ARRAY(
+            SELECT t.id::text FROM proxy_cache_entries t
+            WHERE t.repository_id = $1::uuid AND t.cache_key = $2::text)))
       )
 `
 
@@ -431,7 +434,9 @@ type RepoSecuritySummaryRow struct {
 // Counts only, never finding details: the numbers of one repository, narrowed
 // to a package (and version) when given. The results of the docker manifest
 // digests in artifact_ids (an image's SBOM scans, keyed by digest rather than
-// by package and version) are counted with them.
+// by package and version) are counted with them. A cached file of a proxy
+// repository is listed by its path without a version, while its scans carry the
+// package name and version or only its row id: they are matched by that id.
 func (q *Queries) RepoSecuritySummary(ctx context.Context, arg RepoSecuritySummaryParams) (RepoSecuritySummaryRow, error) {
 	row := q.db.QueryRow(ctx, repoSecuritySummary,
 		arg.RepositoryID,

@@ -239,20 +239,21 @@ LIMIT 1;
 -- Display names of listed package rows by id (the finding lists show a scanned
 -- artifact as name and version, and scans of the package pages record the row
 -- id as artifact_id). Soft-deleted rows resolve too, so a finding of a trashed
--- package keeps its name.
+-- package keeps its name. cache_path is the listed name of a cached file of a
+-- proxy repository, empty for any other row.
 
 -- name: ResolveComponentNames :many
-SELECT repository_id, id, name, version
+SELECT repository_id, id, name, version, cache_path
 FROM (
-    SELECT f.repository_id::uuid AS repository_id, f.id::uuid AS id, pk.name::text AS name, v.version::text AS version
+    SELECT f.repository_id::uuid AS repository_id, f.id::uuid AS id, pk.name::text AS name, v.version::text AS version, ''::text AS cache_path
     FROM package_files f
     JOIN package_versions v ON v.id = f.version_id
     JOIN packages pk ON pk.id = v.package_id
     WHERE f.id = ANY(sqlc.arg(ids)::uuid[])
     UNION ALL
-    SELECT t.repository_id, t.id, t.cache_key::text, ''::text
+    SELECT t.repository_id, t.id, t.cache_key::text, ''::text, t.cache_key::text
     FROM proxy_cache_entries t WHERE t.id = ANY(sqlc.arg(ids)::uuid[])
     UNION ALL
-    SELECT t.repository_id, t.id, (CASE WHEN t.image = '' THEN r.name ELSE r.name || '/' || t.image END)::text, t.name::text
+    SELECT t.repository_id, t.id, (CASE WHEN t.image = '' THEN r.name ELSE r.name || '/' || t.image END)::text, t.name::text, ''::text
     FROM docker_tags t JOIN repositories r ON r.id = t.repository_id WHERE t.id = ANY(sqlc.arg(ids)::uuid[])
 ) AS p;

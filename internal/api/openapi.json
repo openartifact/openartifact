@@ -5879,6 +5879,10 @@
             "type": "string",
             "description": "The artifact the result belongs to, `name@version`."
           },
+          "path": {
+            "type": "string",
+            "description": "For a finding of a cached file of a proxy repository: the path the file is listed under, which is its package name in the package listing (the listing has no version for it). Absent otherwise."
+          },
           "severity": {
             "type": "string",
             "enum": [

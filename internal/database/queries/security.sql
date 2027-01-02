@@ -298,7 +298,9 @@ LIMIT 1;
 -- Counts only, never finding details: the numbers of one repository, narrowed
 -- to a package (and version) when given. The results of the docker manifest
 -- digests in artifact_ids (an image's SBOM scans, keyed by digest rather than
--- by package and version) are counted with them.
+-- by package and version) are counted with them. A cached file of a proxy
+-- repository is listed by its path without a version, while its scans carry the
+-- package name and version or only its row id: they are matched by that id.
 SELECT COALESCE(max(sr.scanned_at) FILTER (WHERE sr.scan_status IN ('completed', 'partial')), 'epoch'::timestamptz)::timestamptz AS scanned_at,
        COALESCE(sum(sr.critical) FILTER (WHERE sr.kind = 'vuln'), 0)::bigint AS vuln_critical,
        COALESCE(sum(sr.high) FILTER (WHERE sr.kind = 'vuln'), 0)::bigint AS vuln_high,
@@ -315,6 +317,9 @@ WHERE sr.repository_id = @repository_id::uuid
         ((sqlc.narg('package_name')::text IS NULL OR sr.package_name = sqlc.narg('package_name')::text)
          AND (sqlc.narg('package_version')::text IS NULL OR sr.package_version = sqlc.narg('package_version')::text))
         OR sr.artifact_id = ANY(sqlc.arg(artifact_ids)::text[])
+        OR (sqlc.narg('package_version')::text IS NULL AND sr.artifact_id = ANY(ARRAY(
+            SELECT t.id::text FROM proxy_cache_entries t
+            WHERE t.repository_id = @repository_id::uuid AND t.cache_key = sqlc.narg('package_name')::text)))
       );
 
 -- name: ListSecurityRepositories :many

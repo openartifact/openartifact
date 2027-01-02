@@ -2297,6 +2297,7 @@ One stored scan result (a package version of one type) that reports something.
 | `metadata_only` | boolean | yes | True when the package version is cached by a proxy repository as metadata files only (a Maven version with a .pom and no jar or other file): the finding was matched against a descriptor, and the vulnerable code may never have been downloaded. Always false for the other finding types. |
 | `package_name` | string | yes | Name of the scanned package. For a docker image: repository/image (the repository alone for the default image). |
 | `package_version` | string | yes | Version of the scanned package. For a docker image: a tag that points to the scanned digest, or the digest itself when no tag does. |
+| `path` | string | no | For a finding of a cached file of a proxy repository: the path the file is listed under, which is its package name in the package listing (the listing has no version for it). Absent otherwise. |
 | `priority` | [ExploitPriority](#exploitpriority) | yes | - |
 | `pulled_in_by` | object | no | One hosted Maven package that declares a chain of dependencies down to the finding's package version, through repositories the caller may read; absent when there is none. |
 | `pulled_in_by.name` | string | yes | group:artifact of the hosted package. |

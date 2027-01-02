@@ -64,6 +64,7 @@ A finding has these fields:
 
 - `id`, `type`, `repository`, `format`, `artifact_id`
 - `package_name` and `package_version`
+- `path`: for a file cached by a proxy repository, the path it is listed under
 - `severity` and `counts` (`critical`, `high`, `medium`, `low`)
 - `title`, `scanner`, `status`, `quarantined`, `scanned_at`
 - `vex_status`, when set
@@ -74,6 +75,7 @@ Notes on the fields:
 
 - A finding of a Docker image is shown with a tag that points to the scanned digest: `repository/image` and the tag. When no tag points to it any more (for example `latest` was pushed again), `package_version` is the digest, and `package_name` is the image the manifest was pushed to. The inbox shortens the digest and links to the image.
 - A scan started from a package page records the package row id as `artifact_id`. The list resolves it to the package's name and version. If the package no longer exists, both are empty. An id is never returned as a name.
+- A proxy repository lists a cached file by its path (`pool/main/c/curl/curl_7.88.1-10_amd64.deb`) and without a version. `package_name` and `package_version` stay what the scan recorded; `path` names the file, and the inbox links to its page.
 - `title` names what was found: the id of the worst vulnerability, the unresolved licenses (else the licenses), the description of the worst secret, or the first line of the AI notes (at most 160 characters).
 
 | Query | Meaning |

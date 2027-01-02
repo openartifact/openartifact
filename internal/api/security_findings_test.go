@@ -725,6 +725,7 @@ func TestSecurityFindings_ResponseShape(t *testing.T) {
 			Status:      "quarantined",
 			Quarantined: true,
 			ScannedAt:   at,
+			Path:        "pool/main/c/curl/curl_7.88.1-10_amd64.deb",
 		},
 	}}}
 
@@ -777,6 +778,11 @@ func TestSecurityFindings_ResponseShape(t *testing.T) {
 	second := got.Findings[1]
 	if _, ok := second["vex_status"]; ok || second["severity"] != "none" {
 		t.Errorf("second = %v", second)
+	}
+
+	// path only for a cached file of a proxy (wantKeys has none)
+	if second["path"] != "pool/main/c/curl/curl_7.88.1-10_amd64.deb" {
+		t.Errorf("path = %v", second["path"])
 	}
 }
 
