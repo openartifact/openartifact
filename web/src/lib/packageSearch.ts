@@ -107,7 +107,7 @@ export function distinctVersions(items: readonly { id: string; version: string; 
   const byVersion = new Map<string, VersionRow>()
   for (const it of items) {
     const seen = byVersion.get(it.version)
-    if (!seen || (it.created_at ?? '') > (seen.created_at ?? '')) {
+    if (!seen || compareTimestamps(it.created_at, seen.created_at) > 0) {
       byVersion.set(it.version, { id: it.version, version: it.version, created_at: it.created_at })
     }
   }
