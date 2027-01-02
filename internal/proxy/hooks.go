@@ -21,7 +21,7 @@ import (
 // has one value (CargoHooks, NPMHooks, ...), defined next to the format's code
 // and registered with Register at startup; nothing is registered implicitly. A
 // nil field is the default documented on it, which is what the formats with
-// nothing to say there (apk, deb, ivy, nix, pacman, raw, rpm, sbt)
+// nothing to say there (apk, ivy, nix, pacman, raw, rpm, sbt)
 // always had.
 //
 // A format that is not registered is served by the path-mirroring default with

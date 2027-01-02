@@ -75,6 +75,44 @@ func TestListCachedProxyKeys(t *testing.T) {
 	}
 }
 
+// TestListCachedReleaseSignatures checks that only the live signature files of
+// suites are listed, in key order, and that the other files do not use up the limit.
+func TestListCachedReleaseSignatures(t *testing.T) {
+	ctx := t.Context()
+	repo := newCurationProxy(t, "release-signatures-px", curation.ModeOff)
+
+	blob := strings.Repeat("cd", 32)
+	if _, err := harness.Database.EnsureBlob(ctx, blob, "text/plain", 4); err != nil {
+		t.Fatalf("EnsureBlob: %v", err)
+	}
+
+	for key, status := range map[string]int{
+		"dists/a/InRelease": http.StatusOK, "dists/a/Release": http.StatusOK, "dists/a/main/binary-amd64/Packages.gz": http.StatusOK,
+		"dists/b/Release.gpg": http.StatusOK, "dists/b/updates/InRelease": http.StatusOK, "dists/c/InRelease": http.StatusNotFound,
+		"pool/InRelease": http.StatusOK,
+	} {
+		entry := &models.ProxyCacheEntry{
+			RepositoryID: repo.ID, CacheKey: key, StatusCode: status, ExpiresAt: time.Now().Add(time.Hour),
+			Upstream: models.ProxyUpstream{URL: repo.UpstreamURL, Username: repo.UpstreamUsername, PasswordEnc: repo.UpstreamPasswordEnc},
+		}
+		if status == http.StatusOK {
+			entry.BlobKey = blob
+		}
+
+		if err := harness.Database.UpsertProxyCacheEntry(ctx, entry); err != nil {
+			t.Fatalf("UpsertProxyCacheEntry %s: %v", key, err)
+		}
+	}
+
+	want := []string{"dists/a/InRelease", "dists/b/Release.gpg", "dists/b/updates/InRelease"}
+	for _, limit := range []int{10, 2} {
+		got, err := harness.Database.ListCachedReleaseSignatures(ctx, repo.ID, limit)
+		if w := want[:min(limit, len(want))]; err != nil || !slices.Equal(got, w) {
+			t.Errorf("limit %d = %v, %v; want %v", limit, got, err, w)
+		}
+	}
+}
+
 // TestProxyCacheDroppedOnUpstreamChange checks that changing the upstream URL
 // (or credentials) of a proxy repository drops its cached rows, negative ones
 // included, and that an unrelated update keeps them.

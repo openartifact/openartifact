@@ -334,6 +334,7 @@ func (a *app) registerRepositoryRoutes() {
 	api.NewCleanupHandler(db, log, evaluator, w.cleanup).RegisterAuthed(authedAPI)
 	api.NewProxyCacheHandler(db, log, evaluator, a.store.blobs).RegisterAuthed(authedAPI)
 
+	api.NewUpstreamKeyHandler(db, log, evaluator, w.proxySvc).RegisterAuthed(authedAPI)
 	curationHandler := api.NewCurationHandler(db, log, evaluator, w.proxySvc)
 	if a.cfg.OSVMirror.Enabled {
 		curationHandler.WithOSVMirror(vuln.NewMirror(db))

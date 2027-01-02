@@ -137,6 +137,9 @@ type ServiceStore interface {
 	// ListCachedProxyKeys lists the cache keys of the cached files of repoID that
 	// start with prefix (at most limit).
 	ListCachedProxyKeys(ctx context.Context, repoID, prefix string, limit int) ([]string, error)
+	// ListCachedReleaseSignatures lists the cache keys of the cached InRelease and
+	// Release.gpg files under dists/ of repoID (at most limit).
+	ListCachedReleaseSignatures(ctx context.Context, repoID string, limit int) ([]string, error)
 	UpsertProxyCacheEntry(ctx context.Context, entry *models.ProxyCacheEntry) error
 	// TouchProxyCacheDownload sets the last download time of the entry to now,
 	// unless it was set less than minAge ago.

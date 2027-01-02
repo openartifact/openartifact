@@ -156,6 +156,9 @@ type RepositoryResponse struct {
 	// UpstreamPasswordSet says a password is stored for the upstream. The
 	// password itself is write-only: no response ever carries it.
 	UpstreamPasswordSet bool `json:"upstream_password_set,omitempty"`
+	// UpstreamKeyURLs (deb only) is where the upstream publishes its signing keys,
+	// served together as public.key.
+	UpstreamKeyURLs []string `json:"upstream_key_urls,omitempty"`
 	// UpstreamProxyMode is how upstream requests reach the network: inherit
 	// (the global settings), direct, proxy (the process-wide HTTP(S)_PROXY) or
 	// custom (the proxy below). The proxy password is write-only too.
@@ -1302,6 +1305,47 @@ type AvailabilityBatchResponse struct {
 	// Vulnerabilities is VulnerabilitiesChecked or VulnerabilitiesUnavailable
 	// when the request asked for vulnerabilities, absent otherwise.
 	Vulnerabilities string `json:"vulnerabilities,omitempty"`
+}
+
+// UpstreamKeyResponse is the check of the signing keys a deb proxy repository
+// serves as public.key (see proxy.KeyStatus for the statuses).
+type UpstreamKeyResponse struct {
+	Status string `json:"status"`
+	// Files are the key files of upstream_key_urls.
+	Files []UpstreamKeyFile `json:"files"`
+	// Suites are the cached suites whose signatures were checked with the keys.
+	Suites []UpstreamKeySuite `json:"suites"`
+	// Incomplete is true when there are more cached suites than were checked.
+	Incomplete bool `json:"incomplete"`
+}
+
+// UpstreamKeyFile is one entry of upstream_key_urls.
+type UpstreamKeyFile struct {
+	URL    string `json:"url"`
+	Status string `json:"status"`
+	// Keys is empty when the file has none to read.
+	Keys []UpstreamKeyInfo `json:"keys"`
+}
+
+// UpstreamKeyInfo is one public key of an upstream.
+type UpstreamKeyInfo struct {
+	Fingerprint string `json:"fingerprint"`
+	UserID      string `json:"user_id,omitempty"`
+	// Status is valid, expired or revoked.
+	Status string `json:"status"`
+	// ExpiresAt is absent for a key that does not expire.
+	ExpiresAt string `json:"expires_at,omitempty"`
+}
+
+// UpstreamKeySuite is the check of the signatures of one suite.
+type UpstreamKeySuite struct {
+	Suite string `json:"suite"`
+	// Status is valid, mismatch, expired or revoked.
+	Status string `json:"status"`
+	// SignedBy are the fingerprints of the configured keys that signed the suite.
+	SignedBy []string `json:"signed_by,omitempty"`
+	// MissingKeys are the signing keys of the suite that are not configured.
+	MissingKeys []string `json:"missing_keys,omitempty"`
 }
 
 // HeldBackVersion is a version of a proxy package its repository keeps from

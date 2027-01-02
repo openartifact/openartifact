@@ -607,6 +607,10 @@ export type Repository = {
      * Raw proxy repos with several upstreams: their origins, picked by the first path segment. Returned instead of `upstream_url`.
      */
     upstream_urls?: Array<string>;
+    /**
+     * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing keys, each file armored or binary; the proxy serves them together as `public.key`. An archive such as Debian signs every release with keys of its own: list those of each release clients use. A query is allowed, credentials and fragments are not.
+     */
+    upstream_key_urls?: Array<string>;
     upstream_username?: string;
     /**
      * Proxy repos: true when an upstream password is stored. The password is write-only (`upstream_password` on create and update) and is never returned.
@@ -1131,6 +1135,63 @@ export type HeldBackVersion = {
      * Never empty.
      */
     reasons: Array<AvailabilityReason>;
+};
+
+export type UpstreamKeyResponse = {
+    /**
+     * valid: a listed key verifies every cached suite. unchecked: the keys are usable but no signed suite is cached yet. incomplete: a listed key verifies every suite in `suites`, but there are more cached suites than were checked. unset: upstream_key_urls is empty. revoked: a listed key was revoked. mismatch: a cached suite is signed by none of the keys, see `missing_keys`. Otherwise the first problem of a key file: unsupported (a public key this server cannot use), not_a_key, not_found (404) or unreachable; clients then cannot download public.key, except for unsupported.
+     */
+    status: 'unset' | 'valid' | 'unchecked' | 'incomplete' | 'expired' | 'revoked' | 'mismatch' | 'unsupported' | 'not_a_key' | 'not_found' | 'unreachable';
+    /**
+     * One entry per upstream_key_urls entry.
+     */
+    files: Array<UpstreamKeyFile>;
+    /**
+     * The cached suites checked with the keys, at most 10.
+     */
+    suites: Array<UpstreamKeySuite>;
+    /**
+     * True when there are more cached suites than were checked, whatever the status.
+     */
+    incomplete: boolean;
+};
+
+export type UpstreamKeyFile = {
+    url: string;
+    /**
+     * valid as long as one key of the file can sign.
+     */
+    status: 'valid' | 'expired' | 'revoked' | 'unsupported' | 'not_a_key' | 'not_found' | 'unreachable';
+    /**
+     * Empty when none could be read.
+     */
+    keys: Array<UpstreamKeyInfo>;
+};
+
+export type UpstreamKeyInfo = {
+    /**
+     * Upper-case hex. Compare it with the fingerprint the vendor documents: no check can tell whose key it is.
+     */
+    fingerprint: string;
+    user_id?: string;
+    status: 'valid' | 'expired' | 'revoked';
+    /**
+     * Absent when the key does not expire.
+     */
+    expires_at?: string;
+};
+
+export type UpstreamKeySuite = {
+    suite: string;
+    status: 'valid' | 'mismatch' | 'expired' | 'revoked';
+    /**
+     * Fingerprints of the configured keys that signed the suite.
+     */
+    signed_by?: Array<string>;
+    /**
+     * Fingerprints (or key IDs) of signing keys of the suite that are not configured; a signing subkey is named by its own fingerprint. apt needs one good signature, so this is a problem only when status is not valid.
+     */
+    missing_keys?: Array<string>;
 };
 
 export type HeldBackResponse = {
@@ -5279,6 +5340,10 @@ export type PostApiV1RepositoriesData = {
          * Raw proxy repositories only, instead of upstream_url: several upstreams behind one repository. Each entry is a scheme and host, like https://example.org, without a path, credentials, query or fragment, and no host may appear twice. The first path segment of a request is the host of the upstream: https://example.org/dir/file is served at /repos/raw/{repo}/example.org/dir/file. A host that is not listed is 404. Cannot be combined with upstream_url, upstream_username or upstream_password. Host names are checked against the outbound (SSRF) policy when a file is fetched.
          */
         upstream_urls?: Array<string>;
+        /**
+         * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing keys, each file armored or binary; the proxy serves them together as `public.key`. An archive such as Debian signs every release with keys of its own: list those of each release clients use. A query is allowed, credentials and fragments are not.
+         */
+        upstream_key_urls?: Array<string>;
         /**
          * See upstream_url: credentials need an https upstream.
          */
@@ -12636,6 +12701,10 @@ export type PostApiV1ProjectsByProjectRepositoriesData = {
          */
         upstream_urls?: Array<string>;
         /**
+         * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing keys, each file armored or binary; the proxy serves them together as `public.key`. An archive such as Debian signs every release with keys of its own: list those of each release clients use. A query is allowed, credentials and fragments are not.
+         */
+        upstream_key_urls?: Array<string>;
+        /**
          * See upstream_url: credentials need an https upstream.
          */
         upstream_username?: string;
@@ -14043,6 +14112,10 @@ export type PatchApiV1RepositoryByNameData = {
          */
         upstream_urls?: Array<string>;
         /**
+         * deb proxy repositories only (400 validation_failed otherwise). Where the upstream publishes its OpenPGP signing keys, each file armored or binary; the proxy serves them together as `public.key`. An archive such as Debian signs every release with keys of its own: list those of each release clients use. A query is allowed, credentials and fragments are not.
+         */
+        upstream_key_urls?: Array<string>;
+        /**
          * See upstream_url: credentials need an https upstream.
          */
         upstream_username?: string;
@@ -15083,6 +15156,41 @@ export type PostApiV1RepositoriesByNameAvailabilityResponses = {
 };
 
 export type PostApiV1RepositoriesByNameAvailabilityResponse = PostApiV1RepositoriesByNameAvailabilityResponses[keyof PostApiV1RepositoriesByNameAvailabilityResponses];
+
+export type GetApiV1RepositoriesByNameUpstreamKeyData = {
+    body?: never;
+    path: {
+        name: string;
+    };
+    query?: never;
+    url: '/api/v1/repositories/{name}/upstream-key';
+};
+
+export type GetApiV1RepositoriesByNameUpstreamKeyErrors = {
+    /**
+     * Not a deb proxy repository (`validation_failed`)
+     */
+    400: Error;
+    /**
+     * No read access to the repository, or it is blocked
+     */
+    403: Error;
+    /**
+     * Repository not found
+     */
+    404: Error;
+};
+
+export type GetApiV1RepositoriesByNameUpstreamKeyError = GetApiV1RepositoriesByNameUpstreamKeyErrors[keyof GetApiV1RepositoriesByNameUpstreamKeyErrors];
+
+export type GetApiV1RepositoriesByNameUpstreamKeyResponses = {
+    /**
+     * The result of the check
+     */
+    200: UpstreamKeyResponse;
+};
+
+export type GetApiV1RepositoriesByNameUpstreamKeyResponse = GetApiV1RepositoriesByNameUpstreamKeyResponses[keyof GetApiV1RepositoriesByNameUpstreamKeyResponses];
 
 export type GetApiV1RepositoriesByNameHeldBackVersionsData = {
     body?: never;

@@ -28,6 +28,8 @@ export interface ProxyForm {
   /** Several upstreams instead of one URL; shown, never edited here. */
   upstreamUrls: string[]
   upstreamUsername: string
+  /** Where the upstream publishes its signing keys (deb only), one URL per line; '' is unset. */
+  upstreamKeyUrls: string
   passwordMode: PasswordMode
   /** Write-only; only read while `passwordMode` is 'replace'. */
   upstreamPassword: string
@@ -51,6 +53,7 @@ export type ProxyField =
   | 'upstream_url'
   | 'upstream_username'
   | 'upstream_password'
+  | 'upstream_key_urls'
   | 'upstream_proxy_url'
   | 'upstream_proxy_username'
   | 'upstream_proxy_password'
@@ -68,6 +71,7 @@ export function proxyFormFrom(repo: Repository): ProxyForm {
     upstreamUrl: repo.upstream_url ?? '',
     upstreamUrls: repo.upstream_urls ?? [],
     upstreamUsername: repo.upstream_username ?? '',
+    upstreamKeyUrls: (repo.upstream_key_urls ?? []).join('\n'),
     passwordMode: 'keep',
     upstreamPassword: '',
     proxyMode: modeOf(repo.upstream_proxy_mode),
@@ -110,18 +114,37 @@ function secondsError(raw: string, field: 'cacheTtl' | 'negativeCacheTtl' | 'max
   return ''
 }
 
-/** Why the upstream URL is unacceptable ('' when it is fine). The server also refuses private and metadata hosts. */
-export function upstreamUrlError(raw: string): string {
-  const s = raw.trim()
-  if (s === '') return t('repoDetail.proxy.error.urlRequired')
+/** The parsed http(s) URL, or the message why it is not one. */
+function parseHttpUrl(s: string): URL | string {
   let u: URL
   try {
     u = new URL(s)
   } catch {
     return t('repoDetail.proxy.error.urlInvalid')
   }
-  if (u.protocol !== 'http:' && u.protocol !== 'https:') return t('repoDetail.proxy.error.urlScheme')
+  return u.protocol === 'http:' || u.protocol === 'https:' ? u : t('repoDetail.proxy.error.urlScheme')
+}
+
+/** Why the upstream URL is unacceptable ('' when it is fine). The server also refuses private and metadata hosts. */
+export function upstreamUrlError(raw: string): string {
+  const s = raw.trim()
+  if (s === '') return t('repoDetail.proxy.error.urlRequired')
+  const u = parseHttpUrl(s)
+  if (typeof u === 'string') return u
   if (u.username !== '' || u.password !== '' || u.search !== '' || u.hash !== '' || /[?#]/.test(s)) return t('repoDetail.proxy.error.urlShape')
+  return ''
+}
+
+/** The URLs of a one-per-line field. A space inside a line stays: the server accepts one in a URL. */
+export function urlLines(raw: string): string[] {
+  return [...new Set(raw.split(/[\r\n]+/).map((line) => line.trim()).filter((line) => line !== ''))]
+}
+
+/** Why a signing key URL is unacceptable ('' when it is fine). Unlike the upstream URL it may carry a query (a keyserver lookup). */
+function upstreamKeyUrlError(s: string): string {
+  const u = parseHttpUrl(s)
+  if (typeof u === 'string') return u
+  if (u.username !== '' || u.password !== '' || u.hash !== '') return t('repoDetail.proxy.error.keyUrlShape')
   return ''
 }
 
@@ -131,6 +154,8 @@ export function validateProxyForm(form: ProxyForm, canProxy = false): ProxyError
   if (canProxy && form.proxyMode === 'custom' && form.proxyUrl.trim() === '') errors.upstream_proxy_url = t('repoDetail.proxy.error.urlRequired')
   const url = form.upstreamUrls.length > 0 ? '' : upstreamUrlError(form.upstreamUrl)
   if (url) errors.upstream_url = url
+  const keyUrl = urlLines(form.upstreamKeyUrls).map(upstreamKeyUrlError).find((error) => error !== '')
+  if (keyUrl) errors.upstream_key_urls = keyUrl
   const cache = secondsError(form.cacheTtl, 'cacheTtl')
   if (cache) errors.cache_ttl_seconds = cache
   const negative = secondsError(form.negativeCacheTtl, 'negativeCacheTtl')
@@ -173,7 +198,7 @@ export function dropsStoredProxyPassword(form: ProxyForm, repo: Repository): boo
   return form.proxyUrl.trim().replace(/\/$/, '') !== (repo.upstream_proxy_url ?? '') || form.proxyUsername !== (repo.upstream_proxy_username ?? '')
 }
 
-export type ProxyPatch = Partial<Pick<Repository, 'upstream_url' | 'upstream_username' | 'cache_ttl_seconds' | 'negative_cache_ttl_seconds' | 'max_stale_seconds' | 'min_age_hours' | 'blocked'>> & {
+export type ProxyPatch = Partial<Pick<Repository, 'upstream_url' | 'upstream_username' | 'upstream_key_urls' | 'cache_ttl_seconds' | 'negative_cache_ttl_seconds' | 'max_stale_seconds' | 'min_age_hours' | 'blocked'>> & {
   upstream_password?: string
 } & UpstreamProxyFields
 
@@ -188,6 +213,8 @@ export function buildProxyPatch(form: ProxyForm, repo: Repository, canBlock: boo
   const url = form.upstreamUrl.trim()
   if (url !== (repo.upstream_url ?? '')) patch.upstream_url = url
   if (form.upstreamUsername !== (repo.upstream_username ?? '')) patch.upstream_username = form.upstreamUsername
+  const keyUrls = urlLines(form.upstreamKeyUrls)
+  if (keyUrls.join('\n') !== (repo.upstream_key_urls ?? []).join('\n')) patch.upstream_key_urls = keyUrls
 
   const cache = effectiveSeconds(form.cacheTtl, 'cacheTtl') ?? 0
   if (cache !== (repo.cache_ttl_seconds ?? PROXY_LIMITS.cacheTtl.def)) patch.cache_ttl_seconds = cache
@@ -222,6 +249,7 @@ const FIELDS: readonly ProxyField[] = [
   'upstream_url',
   'upstream_username',
   'upstream_password',
+  'upstream_key_urls',
   'upstream_proxy_url',
   'upstream_proxy_username',
   'upstream_proxy_password',

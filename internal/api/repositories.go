@@ -473,19 +473,7 @@ func (h *RepositoriesHandler) resolveProject(ctx context.Context, w http.Respons
 // custom modes, and for inherit with proxyUpstreamEnvProxy (for the hosts in
 // proxyUpstreamProxyHosts when set); the direct mode always resolves it.
 func (h *RepositoriesHandler) validateUpstreamURL(ctx context.Context, raw, proxyMode string) error {
-	check := netutil.ValidateOutboundURLContext
-
-	switch proxyMode {
-	case models.UpstreamProxyDirect:
-	case models.UpstreamProxyEnv, models.UpstreamProxyCustom:
-		check = literalOutboundCheck
-	default:
-		if h.upstreamEnvProxy && h.upstreamViaProxy(raw) {
-			check = literalOutboundCheck
-		}
-	}
-
-	if err := check(ctx, raw); err != nil {
+	if err := h.checkUpstreamOutbound(ctx, raw, proxyMode); err != nil {
 		return fmt.Errorf("upstream_url is not allowed: %w", err)
 	}
 
@@ -498,6 +486,24 @@ func (h *RepositoriesHandler) validateUpstreamURL(ctx context.Context, raw, prox
 	}
 
 	return nil
+}
+
+// checkUpstreamOutbound applies the outbound URL policy to raw as proxyMode
+// routes it (see validateUpstreamURL).
+func (h *RepositoriesHandler) checkUpstreamOutbound(ctx context.Context, raw, proxyMode string) error {
+	check := netutil.ValidateOutboundURLContext
+
+	switch proxyMode {
+	case models.UpstreamProxyDirect:
+	case models.UpstreamProxyEnv, models.UpstreamProxyCustom:
+		check = literalOutboundCheck
+	default:
+		if h.upstreamEnvProxy && h.upstreamViaProxy(raw) {
+			check = literalOutboundCheck
+		}
+	}
+
+	return check(ctx, raw)
 }
 
 func literalOutboundCheck(_ context.Context, raw string) error {
@@ -933,6 +939,9 @@ type createRepositoryBody struct {
 	// NPMAuditUpstream (npm proxy only) forwards "npm audit" to the upstream
 	// registry while the OSV mirror has no npm data.
 	NPMAuditUpstream bool `json:"npm_audit_upstream"`
+	// UpstreamKeyURLs (deb proxy only) is where the upstream publishes its
+	// OpenPGP signing keys; the proxy serves them together as public.key.
+	UpstreamKeyURLs []string `json:"upstream_key_urls"`
 	// UpstreamProxyMode (proxy only, administrators only) is how upstream
 	// requests reach the network: inherit (default), direct, proxy or custom.
 	// The URL, username and password name the custom forward proxy.
@@ -1091,6 +1100,11 @@ func (h *RepositoriesHandler) createRepository(
 		return
 	}
 
+	if len(body.UpstreamKeyURLs) > 0 && !servesUpstreamKey(repoType, body.Format) {
+		writeError(w, http.StatusBadRequest, "validation_failed", errUpstreamKeyURLsDeb)
+		return
+	}
+
 	proxyIn := upstreamProxyInput{
 		mode: nonEmptyString(body.UpstreamProxyMode), url: nonEmptyString(body.UpstreamProxyURL),
 		username: nonEmptyString(body.UpstreamProxyUsername), password: nonEmptyString(body.UpstreamProxyPassword),
@@ -1183,6 +1197,13 @@ func (h *RepositoriesHandler) createRepository(
 				return
 			}
 		}
+
+		if err := h.validateUpstreamKeyURLs(r.Context(), body.UpstreamKeyURLs, repo.UpstreamProxyMode); err != nil {
+			writeError(w, http.StatusBadRequest, "validation_failed", err.Error())
+			return
+		}
+
+		repo.UpstreamKeyURLs = body.UpstreamKeyURLs
 
 		ttl, err := normalizeTTL("cache_ttl_seconds", body.CacheTTLSeconds, defaultCacheTTLSeconds, maxCacheTTLSeconds)
 		if err != nil {
@@ -1397,6 +1418,8 @@ type updateRepositoryBody struct {
 	SkipMetadataOnlyFindings *bool `json:"skip_metadata_only_findings"`
 	// NPMAuditUpstream: npm proxy only.
 	NPMAuditUpstream *bool `json:"npm_audit_upstream"`
+	// UpstreamKeyURLs: deb proxy only; an empty list clears it.
+	UpstreamKeyURLs *[]string `json:"upstream_key_urls"`
 	// UpstreamProxyMode, UpstreamProxyURL, UpstreamProxyUsername and
 	// UpstreamProxyPassword (proxy only, administrators only): see
 	// createRepositoryBody.
@@ -1456,6 +1479,7 @@ func (b *updateRepositoryBody) changedFields() []string {
 		{"cache max idle", b.CacheMaxIdleDays.Set},
 		{"skip metadata-only findings", b.SkipMetadataOnlyFindings != nil},
 		{"npm audit forwarding", b.NPMAuditUpstream != nil},
+		{"upstream key URLs", b.UpstreamKeyURLs != nil},
 	} {
 		if f.set {
 			out = append(out, f.name)
@@ -1668,6 +1692,10 @@ func (h *RepositoriesHandler) handleUpdate(w http.ResponseWriter, r *http.Reques
 	proxyModeBefore := repo.UpstreamProxyMode
 
 	if in := body.upstreamProxy(); in.any() && !h.applyUpstreamProxy(w, repo, in, "update repository") {
+		return
+	}
+
+	if body.UpstreamKeyURLs != nil && !h.applyUpstreamKeyURLs(ctx, w, repo, *body.UpstreamKeyURLs) {
 		return
 	}
 
@@ -2526,6 +2554,7 @@ func RepositoryToResponse(r *models.Repository) responses.RepositoryResponse {
 		resp.UpstreamURL = r.UpstreamURL
 		resp.UpstreamURLs = r.UpstreamURLs
 		resp.UpstreamUsername = r.UpstreamUsername
+		resp.UpstreamKeyURLs = r.UpstreamKeyURLs
 		resp.UpstreamPasswordSet = r.UpstreamPasswordEnc != ""
 		resp.UpstreamProxyMode = r.UpstreamProxyMode
 		resp.UpstreamProxyURL = r.UpstreamProxyURL
