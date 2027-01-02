@@ -92,22 +92,38 @@ func (h *ImagesHandler) buildAttachments(
 			return nil, nil, err
 		}
 
-		for _, st := range imageinfo.Statements(body) {
-			a := imageinfo.Attachment{
-				Digest: st.Digest, Subject: ref.Subject, PredicateType: st.PredicateType, Kind: imageinfo.KindOf(st.PredicateType),
-			}
-
-			if a.Kind == imageinfo.KindProvenance {
-				if a.Provenance, err = h.buildProvenance(ctx, repoID, st.Digest); err != nil {
-					return nil, nil, err
-				}
-			}
-
-			out = append(out, a)
+		found, err := h.statements(ctx, repoID, ref.Subject, body)
+		if err != nil {
+			return nil, nil, err
 		}
+
+		out = append(out, found...)
 	}
 
 	return out, listed, nil
+}
+
+// statements lists the in-toto statements of an attestation manifest BuildKit
+// made for the image subject; none for another manifest.
+func (h *ImagesHandler) statements(ctx context.Context, repoID, subject string, manifest []byte) ([]imageinfo.Attachment, error) {
+	var out []imageinfo.Attachment
+
+	for _, st := range imageinfo.Statements(manifest) {
+		a := imageinfo.Attachment{
+			Digest: st.Digest, Subject: subject, PredicateType: st.PredicateType, Kind: imageinfo.KindOf(st.PredicateType),
+		}
+
+		if a.Kind == imageinfo.KindProvenance {
+			var err error
+			if a.Provenance, err = h.buildProvenance(ctx, repoID, st.Digest); err != nil {
+				return nil, err
+			}
+		}
+
+		out = append(out, a)
+	}
+
+	return out, nil
 }
 
 func (h *ImagesHandler) buildProvenance(ctx context.Context, repoID, digest string) (*imageinfo.Provenance, error) {
@@ -131,7 +147,9 @@ func (h *ImagesHandler) buildProvenance(ctx context.Context, repoID, digest stri
 }
 
 // subjectAttachments lists the signed attachments of one manifest, then the
-// manifests that refer to it and are neither among those nor in listed.
+// manifests that refer to it and are neither among those nor in listed. Of an
+// attestation manifest of BuildKit it lists the statements: the image was asked
+// for by the digest of its platform, without the index that lists them.
 func (h *ImagesHandler) subjectAttachments(
 	ctx context.Context, repoID, subject string, listed map[string]bool,
 ) ([]imageinfo.Attachment, error) {
@@ -140,7 +158,8 @@ func (h *ImagesHandler) subjectAttachments(
 		return nil, fmt.Errorf("list referrers: %w", err)
 	}
 
-	others := map[string]imageinfo.Attachment{} // by manifest id
+	// By manifest id.
+	others, built := map[string]imageinfo.Attachment{}, map[string][]imageinfo.Attachment{}
 
 	for _, m := range referrers {
 		body, err := h.content(ctx, repoID, m.Digest, maxImageManifestBytes)
@@ -155,6 +174,12 @@ func (h *ImagesHandler) subjectAttachments(
 		kind, declared := imageinfo.Referrer(body)
 		others[m.ID] = imageinfo.Attachment{
 			Digest: m.Digest, Subject: subject, Kind: kind, PredicateType: declared, CreatedAt: &m.CreatedAt,
+		}
+
+		if kind == imageinfo.KindAttestation && !listed[m.Digest] {
+			if built[m.ID], err = h.statements(ctx, repoID, subject, body); err != nil {
+				return nil, err
+			}
 		}
 	}
 
@@ -178,7 +203,14 @@ func (h *ImagesHandler) subjectAttachments(
 	}
 
 	for _, m := range referrers {
-		if o, readable := others[m.ID]; readable && !indexed[m.ID] && !listed[m.Digest] {
+		o, readable := others[m.ID]
+		if !readable || indexed[m.ID] || listed[m.Digest] {
+			continue
+		}
+
+		if len(built[m.ID]) > 0 {
+			out = append(out, built[m.ID]...)
+		} else {
 			out = append(out, o)
 		}
 	}
