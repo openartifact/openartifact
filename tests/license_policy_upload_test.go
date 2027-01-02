@@ -416,7 +416,15 @@ func TestMavenUpload_LicensePolicy(t *testing.T) {
 			c.AssertResponse(t, rec.Code, rec.Body.Bytes())
 
 			if c.Stopped() {
-				if len(mock.mavenArtifacts) != 1 || len(pub.events) != 1 {
+				// The jar stays; the refused pom is not stored. A blocking policy
+				// quarantines the jar and announces scan.completed and
+				// quarantine.changed. An unreadable policy store does not.
+				wantEvents := 1
+				if c.Want == policytest.Blocked {
+					wantEvents = 3
+				}
+
+				if len(mock.mavenArtifacts) != 1 || len(pub.events) != wantEvents {
 					t.Errorf("rejected pom stored data: artifacts=%d events=%d", len(mock.mavenArtifacts), len(pub.events))
 				}
 
