@@ -185,37 +185,16 @@ func (h *Handler) serveReferrers(w http.ResponseWriter, r *http.Request, members
 	w.Header().Set("Cache-Control", "no-store")
 
 	for _, m := range members {
-		rec := sess.capture(maxMemberTags)
-		be.ServeMember(rec, mr, m, relPath)
+		mfound, mfailed := h.memberReferrers(sess, mr, m, relPath, filter, &u, be)
 		sess.release()
 
-		switch rec.code() {
-		case http.StatusNotFound, http.StatusUnauthorized, http.StatusForbidden:
-			continue
-		case http.StatusOK:
-		default:
+		if mfailed {
 			ocipath.WriteError(w, http.StatusBadGateway, "UNAVAILABLE", "member repository error")
 			return
 		}
 
-		var doc struct {
-			SchemaVersion int               `json:"schemaVersion"` //nolint:tagliatelle // OCI Image Specification requires this exact camelCase field.
-			MediaType     string            `json:"mediaType"`     //nolint:tagliatelle // OCI Image Specification requires this exact camelCase field.
-			Manifests     []json.RawMessage `json:"manifests"`
-		}
-
-		if rec.overflow || nextReferrerPage(rec.header.Get("Link")) || json.Unmarshal(rec.body.Bytes(), &doc) != nil ||
-			doc.SchemaVersion != 2 || (doc.MediaType != "" && doc.MediaType != referrersMediaType) || doc.Manifests == nil {
-			ocipath.WriteError(w, http.StatusBadGateway, "UNAVAILABLE", "member repository error")
-			return
-		}
-
-		found = true
-		for _, raw := range doc.Manifests {
-			if !u.add(raw, filter) {
-				ocipath.WriteError(w, http.StatusBadGateway, "UNAVAILABLE", "member repository error")
-				return
-			}
+		if mfound {
+			found = true
 		}
 	}
 
@@ -244,10 +223,82 @@ func (h *Handler) serveReferrers(w http.ResponseWriter, r *http.Request, members
 	}
 }
 
-// We do not invent a pagination cursor for a member referrers response.
-// Reject any member pagination hint instead of silently reporting an incomplete index.
-func nextReferrerPage(link string) bool {
-	return strings.TrimSpace(link) != ""
+// memberReferrers reads every referrer of one member. A member that paginates
+// (a proxy forwarding a registry's first page) answers with a rel="next" Link;
+// it is followed until exhausted so the merged list is never silently cut.
+func (h *Handler) memberReferrers(
+	sess *mergeSession,
+	mr *http.Request,
+	m *models.Repository,
+	relPath, filter string,
+	u *referrerUnion,
+	be Backend,
+) (bool, bool) {
+	pageReq := mr.Clone(mr.Context())
+	budget := maxMemberTags
+	last := ""
+	found := false
+
+	for range maxMemberTagPages {
+		rec := sess.capture(budget)
+		be.ServeMember(rec, pageReq, m, relPath)
+
+		switch rec.code() {
+		case http.StatusNotFound, http.StatusUnauthorized, http.StatusForbidden:
+			return found, found
+		case http.StatusOK:
+		default:
+			return found, true
+		}
+
+		var doc struct {
+			SchemaVersion int               `json:"schemaVersion"` //nolint:tagliatelle // OCI Image Specification requires this exact camelCase field.
+			MediaType     string            `json:"mediaType"`     //nolint:tagliatelle // OCI Image Specification requires this exact camelCase field.
+			Manifests     []json.RawMessage `json:"manifests"`
+		}
+
+		if rec.overflow || json.Unmarshal(rec.body.Bytes(), &doc) != nil ||
+			doc.SchemaVersion != 2 || (doc.MediaType != "" && doc.MediaType != referrersMediaType) || doc.Manifests == nil {
+			return found, true
+		}
+
+		found = true
+		for _, raw := range doc.Manifests {
+			if !u.add(raw, filter) {
+				return found, true
+			}
+		}
+
+		budget -= rec.body.Len()
+
+		query, more := nextPageQuery(rec.header.Get("Link"))
+		if !more {
+			return found, false
+		}
+
+		next := query.Get("last")
+		if next == "" || next == last || !referrerDigestRE.MatchString(next) {
+			return found, true
+		}
+
+		last = next
+		pageQuery := url.Values{}
+		if filter != "" {
+			pageQuery.Set("artifactType", filter)
+		}
+
+		for _, k := range []string{"n", "last"} {
+			if v := query.Get(k); v != "" {
+				pageQuery.Set(k, v)
+			}
+		}
+
+		pageReq.URL.RawQuery = pageQuery.Encode()
+	}
+
+	h.log.Warnw("group member referrer list has too many pages", "group_member", m.Name)
+
+	return found, true
 }
 
 // serveTags merges the tags of every member that knows the image, paginating
