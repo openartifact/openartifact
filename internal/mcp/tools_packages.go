@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/openartifact/openartifact/internal/api"
 	"github.com/openartifact/openartifact/internal/clientsetup"
 	"github.com/openartifact/openartifact/internal/database/models"
 	"github.com/openartifact/openartifact/internal/exploit"
@@ -197,11 +198,14 @@ func (s *Server) wholeReadableRepos(ctx context.Context, format string) ([]strin
 	}
 }
 
-// findPackageVersions scans the repository listing for components named name.
+// findPackageVersions scans the repository listing for components named name, in
+// any spelling the format reads as the same package (api.HostedNameKey).
 // The listing has no name filter, so the scan is bounded; truncated reports
 // that a bound was hit and results may be incomplete.
 func (s *Server) findPackageVersions(ctx context.Context, repo *models.Repository, name string) ([]*models.Component, bool, error) {
 	var matches []*models.Component
+
+	key := api.HostedNameKey(repo.Format, name)
 
 	for page := 1; page <= maxGetPackageScanPages; page++ {
 		components, total, err := s.db.ListComponentsByRepo(ctx, repo.ID, "", page, getPackageScanPage)
@@ -210,7 +214,7 @@ func (s *Server) findPackageVersions(ctx context.Context, repo *models.Repositor
 		}
 
 		for _, c := range components {
-			if c.Name != name {
+			if api.HostedNameKey(repo.Format, c.Name) != key {
 				continue
 			}
 
