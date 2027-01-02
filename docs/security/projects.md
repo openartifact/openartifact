@@ -107,7 +107,7 @@ A project token is a CI credential that belongs to one project. Each token is a 
 
 - `viewer` tokens read the project's repositories, `developer` tokens also write. Other projects, permission targets and the whole management API (`/api/v1/**`, including `/auth/me`) are unreachable with them: the same token against another project's repository gets `403`.
 - Minting needs a **session** (an API token cannot mint tokens). The role may not exceed the creator's own role and is capped at `developer`; global admins count as owners.
-- The expiry is required when the project limits token lifetime (`token_max_ttl_days`) and may not exceed it.
+- The expiry is required when the project limits token lifetime (`token_max_ttl_days`) and may not exceed it. An expiry up to five minutes past the limit, as a client with a fast clock sends it, is set to the limit.
 - A project has at most 100 active tokens, and active names are unique per project (`409` otherwise). A revoked token's name can be reused.
 - Maintainers, owners and admins list and revoke every token of the project; other members only their own. Revocation is immediate on every replica that shares the database (the auth cache is invalidated with the write).
 - When a token's creator is removed from the project, disabled or deleted, all their tokens in that project are revoked in the same transaction. Access a creator holds through a group stays a membership, so remove the group grant too.
