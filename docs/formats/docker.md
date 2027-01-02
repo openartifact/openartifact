@@ -121,6 +121,47 @@ Pull with `docker pull HOSTPORT/REPO/image:tag`. The endpoints are:
 
 Errors use the registry JSON shape `{"errors":[{"code","message","detail"}]}`. An unsupported method is `405 UNSUPPORTED` with `Allow`.
 
+### Layers of an image
+
+The page of an image opens on the **Layers** tab. It lists the build steps, oldest first, with the command, the compressed size of the layer each step wrote and, for administrators, the vulnerabilities in the packages that layer brought in. Below it, **Vulnerabilities** and **Packages** list what is in the whole image; select a layer to see only what it brought in, search by package or CVE, or tick **Fixable only**. For a multi-platform image, choose the platform first.
+
+The layers need nothing from you. The packages and vulnerabilities come from the SBOM pushed with the image:
+
+```sh
+docker buildx build --sbom=true --push -t HOST/REPO/app:1.0 .
+```
+
+Pushing an SBOM also starts a vulnerability scan of the image. Other ways to attach one are in [Container image SBOMs](../security/sbom.md#container-image-sboms).
+
+A proxy repository shows the layers of the images it has cached; it reads no SBOM, so packages and vulnerabilities stay empty. Until a client has pulled the image, the build commands can be missing and only the layers are listed. A group repository has no **Layers** tab: open the image in the member repository.
+
+### SBOM, provenance and VEX of an image
+
+The **Overview** and **Attestations** tabs of an image list what is attached to it and to each of its platforms, in **SBOM, provenance and VEX**:
+
+- the SBOM and the build provenance that a build pushes with the image. Publish both with:
+
+  ```sh
+  docker buildx build --sbom=true --provenance=true --push -t HOST/REPO/app:1.0 .
+  ```
+
+- signatures, attestations and VEX documents pushed for the image, for example with `cosign attest`;
+- for administrators, the SBOM reports stored for the image and the number of [VEX decisions](../security/sbom.md#vex) recorded for it.
+
+For provenance the list shows the source repository and commit, the builder and the build date, as far as the build recorded them. "Not signed" is normal for what `docker buildx` publishes: it does not sign. "Verified" means that the signature matches the [trust configuration](../security/attestations.md) of the repository.
+
+A proxy repository lists only what it has cached: a normal `docker pull` does not fetch the SBOM and provenance of an image.
+
+### Image data in the API
+
+
+| Request | Answer | Access |
+|---|---|---|
+| `GET /api/v1/repositories/{name}/images/{digest}` | build steps, layers, platforms and `attachments` (SBOM, provenance, VEX, signatures) | read access to the repository |
+| `GET /api/v1/repositories/{name}/images/{digest}/packages` | packages, each with its layer | administrators and holders of `security_read` |
+
+`{digest}` is the manifest digest (`sha256:<hex>`). For a multi-platform image the first request lists the `platforms`; ask again with the digest of one of them.
+
 ### Tag list
 
 - `n` is the page size (default 100, at most 1000). `last` is the last tag of the previous page.

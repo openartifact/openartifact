@@ -66,6 +66,7 @@ import RelativeTime from '../ui/RelativeTime.vue'
 import StateBlock from '../ui/StateBlock.vue'
 import SbomGraph from './SbomGraph.vue'
 import { SBOM_FORMATS, deleteSbom, downloadSbom, generateSbom, getSbomDocument, listSboms, type SbomFormat, type SbomItem } from '../../api/sbom'
+import { getImage } from '../../api/images'
 import { useArtifactContext } from '../../composables/useArtifact'
 import { useLocalList } from '../../composables/useLocalList'
 import { packagesFromCycloneDx, reportsOfVersion, type SbomPackage } from '../../lib/sbomGraph'
@@ -98,7 +99,24 @@ const fileNames = computed(
       }),
     ),
 )
-const fileName = (id: string): string => fileNames.value.get(id) ?? id
+// The SBOM a build pushes with a multi-platform image is kept under the digest of each platform.
+const platforms = ref(new Map<string, string>())
+const fileName = (id: string): string => {
+  const platform = platforms.value.get(id)
+  return platform ? `${ctx.pkgName.value} (${platform})` : (fileNames.value.get(id) ?? id)
+}
+
+async function platformDigests(): Promise<string[]> {
+  const digest = ctx.imageDigests.value[0]
+  if (!digest || ctx.repository.value?.repo_type === 'group') return []
+  try {
+    const image = await getImage(ctx.repoName.value, digest)
+    platforms.value = new Map(image.platforms.map((p) => [p.digest, p.platform]))
+  } catch {
+    platforms.value = new Map() // the reports of the image itself are still listed
+  }
+  return [...platforms.value.keys()]
+}
 
 const { list, all, refresh: reload } = useLocalList({
   filters: {},
@@ -106,7 +124,7 @@ const { list, all, refresh: reload } = useLocalList({
     error.value = ''
     try {
       // A docker image's SBOMs (pushed with it or attached later) are kept under its manifest digest.
-      const ids = [...new Set([...fileIds.value, ...ctx.imageDigests.value])]
+      const ids = [...new Set([...fileIds.value, ...ctx.imageDigests.value, ...(await platformDigests())])]
       return reportsOfVersion(await listSboms(ctx.repoName.value, ids), ids)
     } catch (err) {
       error.value = err instanceof Error ? err.message : String(err)

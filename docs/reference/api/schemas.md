@@ -1080,6 +1080,58 @@ A signing key. Private key material is never part of the API.
 | `reasons` | array of [AvailabilityReason](#availabilityreason) | yes | Never empty. |
 | `version` | string | yes | - |
 
+### ImageDetail
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `attachments` | array of object | yes | What is attached to the image and to each of its platforms |
+| `attachments[].created_at` | string (date-time) | yes | Nullable. |
+| `attachments[].digest` | string | yes | Digest of the document, or of the manifest that carries it |
+| `attachments[].kind` | string | yes | One of: `sbom`, `provenance`, `vex`, `signature`, `attestation`. |
+| `attachments[].platform` | string | yes | os/arch[/variant] of the subject; empty for the requested image |
+| `attachments[].predicate_type` | string | yes | Predicate, artifact or media type |
+| `attachments[].provenance` | object | yes | What an SLSA provenance says of the build; null for another kind, or when it cannot be read. A value the build did not record is empty. Nullable. |
+| `attachments[].provenance.build_type` | string | yes | - |
+| `attachments[].provenance.builder` | string | yes | - |
+| `attachments[].provenance.finished_at` | string (date-time) | yes | Nullable. |
+| `attachments[].provenance.revision` | string | yes | Commit the image was built from |
+| `attachments[].provenance.source` | string | yes | Repository the image was built from, without credentials |
+| `attachments[].provenance.started_at` | string (date-time) | yes | Nullable. |
+| `attachments[].signed` | boolean | yes | False for a document nobody signed, such as the SBOM and provenance of `docker buildx build` |
+| `attachments[].subject` | string | yes | Digest of the image it is about: the requested one or a platform |
+| `attachments[].verified` | boolean | yes | The signature matches the repository's attestation trust |
+| `created_at` | string (date-time) | yes | Nullable. |
+| `digest` | string | yes | - |
+| `history` | boolean | yes | False when the build steps are unknown: `steps` then lists the layers only |
+| `platform` | string | yes | os/arch[/variant]; empty when unknown |
+| `platforms` | array of object | yes | The images of a multi-platform index; empty for a single image |
+| `platforms[].digest` | string | yes | - |
+| `platforms[].platform` | string | yes | os/arch[/variant] |
+| `size` | integer (int64) | yes | Sum of the compressed layers in bytes |
+| `steps` | array of [ImageStep](#imagestep) | yes | - |
+
+### ImagePackages
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `packages` | array of object | yes | - |
+| `packages[].layer` | string | yes | Digest of the layer that brought the package in; empty when the SBOM does not say |
+| `packages[].licenses` | array of string | yes | - |
+| `packages[].name` | string | yes | - |
+| `packages[].purl` | string | yes | - |
+| `packages[].version` | string | yes | - |
+| `sbom` | boolean | yes | False when no SBOM of the image is stored: its packages are unknown |
+
+### ImageStep
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `created_at` | string (date-time) | yes | Nullable. |
+| `created_by` | string | yes | The command of the build step |
+| `digest` | string | yes | Digest of the layer the step wrote; empty for a step that only changed the configuration |
+| `media_type` | string | yes | - |
+| `size` | integer (int64) | yes | Compressed size in bytes |
+
 ### InTotoStatement
 
 | Field | Type | Required | Description |
