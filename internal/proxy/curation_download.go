@@ -288,17 +288,23 @@ func mavenFileVersion(rest, version string) bool {
 // leaves out the epoch. Sources (.dsc, tarballs) and the indexes under dists/
 // are not gated.
 func debCoordinates(key string) (string, string, bool) {
+	if inDir(key, "dists") {
+		return "", "", false
+	}
+
+	return debFileCoordinates(key)
+}
+
+// debFileCoordinates is debCoordinates for a file in any directory: some
+// repositories (Docker's) keep their packages in dists/SUITE/pool/.
+func debFileCoordinates(key string) (string, string, bool) {
 	stem, found := strings.CutSuffix(path.Base(key), ".deb")
 	if !found {
 		stem, found = strings.CutSuffix(path.Base(key), ".udeb")
 	}
 
-	if !found || inDir(key, "dists") {
-		return "", "", false
-	}
-
 	parts := strings.Split(stem, "_")
-	if len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
+	if !found || len(parts) != 3 || parts[0] == "" || parts[1] == "" || parts[2] == "" {
 		return "", "", false
 	}
 

@@ -497,6 +497,23 @@ curl 'HOST/api/v1/repositories/npm-proxy/proxy-versions?package=left-pad' \
 
 Like the held-back list it reads the cache only (the upstream is never asked), is newest first and has the same `supported` rule and format coverage. `status` is `available` (clients can install it) or `held` (the gate keeps it from them; `reasons` says why, empty for an available version). `cached` is `true` when a file of the version is already stored in the proxy cache (for Maven this can be the `.pom` alone, so installing it may still download the `.jar`); it is read from the cache keys, which name the version for npm, PyPI, cargo, Go, Helm, Maven, NuGet and RubyGems. For the other formats `cache_known` is `false` and `cached` is `false` for every version. The package page of a proxy shows this list with Available, Cached and Held badges and an install command for each version that can be installed.
 
+### Packages in the cache
+
+The **Packages** tab of a proxy repository lists the packages it has cached, next to **Cached items**, which lists the raw files. Each row is one version for one architecture and distribution, with its size, scan result, and when it was cached and last downloaded. You can search by name or version and filter by architecture, distribution and findings.
+
+```sh
+curl 'HOST/api/v1/repositories/debian/proxy-packages?q=curl&arch=amd64&distro=debian-12' \
+  -H "Authorization: Bearer <TOKEN>"
+```
+
+It needs read access to the repository. Names and versions come from the paths of the cached files, so:
+
+- Indexes, signatures and checksums are not listed.
+- `docker`, `raw` and other formats whose paths name no package answer `"supported": false`. Use **Cached items** for them.
+- **Clean** means a scan finished and found nothing. A package nobody scanned says **Not scanned**.
+- The distribution of an `rpm` comes from its release tag (`.el9`, `.fc42`), and that of an `apk` from its branch (`v3.20`, `edge`). That of a `deb` comes from the first of these that names it: its version (`+deb12u5`), its path (`dists/bookworm/pool/…`, as in Docker's repository), or the upstream URL (`…/debian/12/prod`, `…/xUbuntu_24.04/`). The main Debian and Ubuntu archives keep the packages of all releases together, so most of their URLs name none: a package then gets the release whose index is cached, if the proxy has cached the indexes of one release only. Otherwise the distribution stays empty.
+- At most 100,000 cached files are read. `truncated` is `true` when there are more.
+
 ### Blocked downloads
 
 Every refusal of a proxy download by a repository policy has the same shape, whatever the format, so a build tool or CI task can tell "blocked on purpose" from a transport failure. The status is `403`, the `X-OA-Block-Reason` header names the policy, and the body is JSON:

@@ -157,6 +157,42 @@ func (p *ProxyCacheStore) ListCachedProxyKeys(ctx context.Context, repoID, prefi
 	return keys, nil
 }
 
+// ListCachedProxyFiles pages the cached files of the repository that sort after
+// the cache key `after`, in cache key order.
+func (p *ProxyCacheStore) ListCachedProxyFiles(
+	ctx context.Context, repoID, after string, limit int,
+) ([]models.CachedProxyFile, error) {
+	//nolint:gosec // G202: the concatenated prefix is a constant
+	rows, err := p.db.QueryContext(ctx, `
+		SELECT e.id::text, e.cache_key, e.size_bytes, e.created_at, e.last_downloaded_at
+		FROM proxy_cache_entries e
+		WHERE e.repository_id = $1 AND e.cache_key > $2 AND e.status_code = 200 AND e.blob_key IS NOT NULL
+		  AND NOT starts_with(e.cache_key, '`+models.ProxySidecarPrefix+`')
+		ORDER BY e.cache_key
+		LIMIT $3`, repoID, after, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list cached proxy files: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var files []models.CachedProxyFile
+
+	for rows.Next() {
+		var f models.CachedProxyFile
+		if err := rows.Scan(&f.ID, &f.CacheKey, &f.SizeBytes, &f.CachedAt, &f.LastDownloadedAt); err != nil {
+			return nil, fmt.Errorf("scan cached proxy file: %w", err)
+		}
+
+		files = append(files, f)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("list cached proxy files: %w", err)
+	}
+
+	return files, nil
+}
+
 // maxNegativeProxyEntriesPerRepo bounds the live 404 rows one proxy repository
 // may hold; beyond it new missing paths are simply not negative-cached.
 const maxNegativeProxyEntriesPerRepo = 10000

@@ -33,6 +33,7 @@ type catalogDB struct {
 	recentRepos []string
 	recentLimit int
 	repo        *models.Repository
+	cachedFiles []models.CachedProxyFile
 }
 
 // ListProjectGrantsByUser is not exercised by the tests.
@@ -87,6 +88,7 @@ func serveCatalog(h *RepositoriesHandler, target string) *httptest.ResponseRecor
 	router := chi.NewRouter()
 	router.Get("/api/v1/repositories", h.handleList)
 	router.Get("/api/v1/packages/recent", h.handleRecentPackages)
+	router.Get("/api/v1/repositories/{name}/proxy-packages", h.handleProxyPackages)
 	router.Get("/api/v1/repositories/{name}/packages", h.handlePackages)
 
 	rw := httptest.NewRecorder()

@@ -8,8 +8,10 @@ package database
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 )
@@ -254,5 +256,53 @@ func TestProxyCacheFilesAreScopedToTheirRepository(t *testing.T) {
 
 	if got := cacheKeys(t, pg, other.ID); len(got) != 1 {
 		t.Fatalf("the other repository lost its file: %v", got)
+	}
+}
+
+// The package list of a proxy reads its cache page by page: files only, neither
+// remembered 404s nor the files of another repository.
+func TestListCachedProxyFilesPagesTheFiles(t *testing.T) {
+	pg := newQuotaTestDB(t, 4)
+	ctx := context.Background()
+	repo, other := seedRepo(t, pg.GetDB(), "deb-list", "deb"), seedRepo(t, pg.GetDB(), "deb-other", "deb")
+
+	for _, key := range []string{"b", "a", "c"} {
+		putProxyEntry(t, pg, repo, key, nil)
+	}
+
+	putProxyEntry(t, pg, repo, models.ProxySidecarPrefix+"x", nil)
+	putProxyEntry(t, pg, other, "other", nil)
+
+	if err := pg.UpsertProxyCacheEntry(ctx, &models.ProxyCacheEntry{
+		RepositoryID: repo, CacheKey: "missing", StatusCode: http.StatusNotFound, ExpiresAt: time.Now().Add(time.Hour),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	var got []string
+
+	for after := ""; ; {
+		files, err := pg.ListCachedProxyFiles(ctx, repo, after, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		for _, f := range files {
+			if f.ID == "" || f.SizeBytes != 3 || f.CachedAt.IsZero() {
+				t.Errorf("file = %+v", f)
+			}
+
+			got = append(got, f.CacheKey)
+		}
+
+		if len(files) < 2 {
+			break
+		}
+
+		after = files[len(files)-1].CacheKey
+	}
+
+	if !slices.Equal(got, []string{"a", "b", "c"}) {
+		t.Errorf("files = %q", got)
 	}
 }

@@ -3,7 +3,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { request, JSON_HEADERS } from './client'
-import type { CacheRemoval } from './generated'
+import type { CacheRemoval, ProxyPackageList } from './generated'
 
 export type { CacheRemoval }
 
@@ -25,4 +25,21 @@ export function removeCachedFile(repo: string, id: string): Promise<CacheRemoval
 export function removeCachedVersion(repo: string, pkg: string, version: string): Promise<CacheRemoval> {
   const query = new URLSearchParams({ package: pkg, version })
   return request<CacheRemoval>(`${baseUrl(repo)}?${query}`, { method: 'DELETE' })
+}
+
+interface ProxyPackageParams {
+  page: number
+  limit: number
+  q: string
+  arch: string
+  distro: string
+  flagged: boolean
+}
+
+/** The packages whose files the proxy has cached. */
+export function listProxyPackages(repo: string, params: ProxyPackageParams): Promise<ProxyPackageList> {
+  const query = new URLSearchParams({ page: String(params.page), limit: String(params.limit) })
+  for (const key of ['q', 'arch', 'distro'] as const) if (params[key]) query.set(key, params[key])
+  if (params.flagged) query.set('flagged', 'true')
+  return request<ProxyPackageList>(`/api/v1/repositories/${encodeURIComponent(repo)}/proxy-packages?${query}`)
 }

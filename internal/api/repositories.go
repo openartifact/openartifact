@@ -81,6 +81,7 @@ type RepositoriesStore interface {
 	reclaimMetadataBlobsStore
 	CountFileDownload(fileID string)
 	VersionDownloadStats(ctx context.Context, repoID, versionID string) (models.VersionDownloads, error)
+	ListCachedProxyFiles(ctx context.Context, repoID, after string, limit int) ([]models.CachedProxyFile, error)
 	ArtifactSecurity(ctx context.Context, repoID string, artifactIDs []string) (map[string]models.ArtifactSecurity, error)
 	CreateProjectRepository(ctx context.Context, repo *models.Repository, memberIDs []string, maxRepositories int) error
 	CreateRepositoryWithMembers(ctx context.Context, repo *models.Repository, memberIDs []string) error
@@ -257,6 +258,7 @@ func (h *RepositoriesHandler) RegisterAuthed(r chi.Router) {
 	r.Post("/api/v1/projects/{project}/repositories", h.handleCreateInProject)
 	r.Post("/api/v1/projects/{project}/repositories/{name}/transfer", h.handleTransfer)
 	r.Get("/api/v1/repositories/{name}/packages", h.handlePackages)
+	r.Get("/api/v1/repositories/{name}/proxy-packages", h.handleProxyPackages)
 	r.Get("/api/v1/repositories/{name}/packages/dependents", h.handleDependentsByName)
 	r.Get("/api/v1/repositories/{name}/packages/{id}", h.handlePackageDetail)
 	r.Get("/api/v1/repositories/{name}/packages/{id}/dependents", h.handlePackageDependents)

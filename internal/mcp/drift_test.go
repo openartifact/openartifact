@@ -65,6 +65,7 @@ var driftTable = []driftDecision{
 	{pattern: "repositories/activity", tools: []string{"get_repository_activity"}},
 
 	// Repository-level capabilities left out.
+	{pattern: "repositories/proxy-packages", reason: "view of a proxy's cache for the web UI; list_packages lists the same files"},
 	{pattern: "repositories/packages/download", reason: reasonBinary},
 	{pattern: "repositories/packages/delta", reason: reasonBinary},
 	{pattern: "repositories/packages/deltas", reason: reasonBinary},

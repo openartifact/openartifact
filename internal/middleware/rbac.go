@@ -1413,11 +1413,12 @@ func isRepoSecuritySummaryRoute(method string, segs []string) bool {
 // repositories/{name}/availability, the explanation of why a package version is
 // or is not available, or repositories/{name}/held-back-versions and
 // repositories/{name}/proxy-versions, the lists of the versions of a proxy
-// package that are held back, or all known (the caller's method is already
-// known to be safe).
+// package that are held back, or all known, or repositories/{name}/proxy-packages,
+// the packages in a proxy's cache (the caller's method is already known to be
+// safe).
 func isRepoAvailabilityRoute(segs []string) bool {
 	return len(segs) == 3 && segs[0] == "repositories" && isPlainName(segs[1]) &&
-		(segs[2] == "availability" || segs[2] == "held-back-versions" || segs[2] == "proxy-versions")
+		(segs[2] == "availability" || segs[2] == "held-back-versions" || segs[2] == "proxy-versions" || segs[2] == "proxy-packages")
 }
 
 // isRepoActivityRoute reports whether segs (of an /api/v1/ path) is

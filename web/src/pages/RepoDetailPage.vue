@@ -43,6 +43,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <AppTabs :key="repoName" :tabs="tabs" :label="t('repoDetail.tabs')">
         <template #panel-members><RepoMembersTab :repo="repo.name" /></template>
         <template #panel-packages><RepoPackagesTab :key="uploads" :repo="repo" :can-upload="canUpload" @upload="openUpload" /></template>
+        <template #panel-cached-packages><ProxyPackagesTab :repo="repo" /></template>
         <template #panel-activity><RepoActivityTab :repo="repo.name" :admin="repoAdmin" /></template>
         <template #panel-security><RepoSecurityTab :repo="repo.name" /></template>
         <template #panel-ai><RepoAIAnalysisTab :repo="repo.name" /></template>
@@ -78,6 +79,7 @@ const session = useSessionStore()
 // Loaded when the tab is first shown.
 // Only the Packages tab is open on arrival: the other tabs, the upload zone and the proxy card load when shown.
 const RepoActivityTab = asyncTab(() => import('../components/repos/RepoActivityTab.vue'))
+const ProxyPackagesTab = asyncTab(() => import('../components/repos/ProxyPackagesTab.vue'))
 const RepoMembersTab = asyncTab(() => import('../components/repos/RepoMembersTab.vue'))
 const RepoSecurityTab = asyncTab(() => import('../components/repos/RepoSecurityTab.vue'))
 const RepoAIAnalysisTab = asyncTab(() => import('../components/repos/RepoAIAnalysisTab.vue'))
@@ -111,6 +113,7 @@ const tabs = computed<TabDef[]>(() => {
   return [
     { id: 'members', label: t('repoDetail.tab.members'), hidden: type !== 'group' || !repoAdmin.value },
     { id: 'packages', label: type === 'proxy' ? t('repoDetail.tab.cached') : t('repoDetail.tab.packages'), hidden: type === 'group' },
+    { id: 'cached-packages', label: t('repoDetail.tab.packages'), hidden: type !== 'proxy' },
     { id: 'activity', label: t('rl.tab.activity') },
     { id: 'security', label: t('rl.tab.security') },
     // The AI analysis endpoints need the global manage permission.
