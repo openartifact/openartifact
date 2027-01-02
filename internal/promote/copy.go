@@ -434,7 +434,7 @@ SELECT $1::uuid, dr.id, ap.key, ap.value
   JOIN artifact_properties ap ON ap.artifact_ref_id = sr.id AND ap.repository_id = $2::uuid
   JOIN artifact_refs dr ON dr.repository_id = $1::uuid AND dr.artifact_path = $3::text
  WHERE sr.repository_id = $2::uuid AND sr.artifact_path = $4::text
-   AND NOT EXISTS (SELECT 1 FROM artifact_properties x WHERE x.artifact_ref_id = dr.id AND x.key = ap.key)`
+ON CONFLICT (repository_id, artifact_ref_id, key) DO NOTHING`
 )
 
 // precheck is the dry run's advisory look at the target's quota.

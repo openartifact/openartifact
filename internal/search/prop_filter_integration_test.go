@@ -215,18 +215,17 @@ func TestPlanPropsPicksTheShape(t *testing.T) {
 	w := newPropWorld(t)
 	ctx := context.Background()
 
-	if _, err := w.db.ExecContext(ctx, `INSERT INTO artifact_properties (repository_id, artifact_ref_id, key, value)
-		SELECT repository_id, id, 'bulk', 'yes' FROM artifact_refs, generate_series(1, $1)`, propByIDLimit); err != nil {
-		t.Fatal(err)
-	}
+	// Use distinct artifact references instead of repeated copies of one property
+	// per reference. The production uniqueness constraint applies to fixtures too.
+	w.fill(t, propByIDLimit+1)
 
-	f, err := NewExecutor(w.db).planProps(ctx, SearchFilter{Props: []string{"status=approved", "bulk=yes"}})
+	f, err := NewExecutor(w.db).planProps(ctx, SearchFilter{Props: []string{"status=approved", "filler=yes"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	if !slices.Equal(f.propByID, []bool{true, false}) {
-		t.Errorf("propByID = %v, want [true false]: status=approved is rare, bulk=yes matches more than %d", f.propByID, propByIDLimit)
+		t.Errorf("propByID = %v, want [true false]: status=approved is rare, filler=yes matches more than %d", f.propByID, propByIDLimit)
 	}
 }
 

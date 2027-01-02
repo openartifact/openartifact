@@ -8,9 +8,11 @@ package database
 
 import (
 	"context"
+	"database/sql"
 	"maps"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/openartifact/openartifact/internal/database/models"
 )
@@ -182,4 +184,118 @@ func TestSearchByPropertyNamesDockerTags(t *testing.T) {
 
 	requireUnresolved(t, byID, "deleted tag", deleted)
 	requireUnresolved(t, byID, "file id of another repository", f.design)
+}
+
+func TestSetArtifactPropertiesConcurrentSameReference(t *testing.T) {
+	for _, replace := range []bool{false, true} {
+		name := "patch"
+		if replace {
+			name = "replace"
+		}
+
+		t.Run(name, func(t *testing.T) {
+			pg := newQuotaTestDB(t, 4)
+			first := newQuotaSeeder(t, pg, "props-first", "raw")
+			second := newQuotaSeeder(t, pg, "props-second", "raw")
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+
+			const artifact = "concurrent-build"
+
+			if err := pg.SetArtifactProperties(ctx, second.repo, artifact, map[string]string{"stage": "other"}, false); err != nil {
+				t.Fatal(err)
+			}
+
+			tx, err := pg.GetDB().BeginTx(ctx, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = tx.Rollback() }()
+
+			var (
+				refID string
+				pid   int
+			)
+
+			if err := tx.QueryRowContext(ctx, "SELECT pg_backend_pid()").Scan(&pid); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := tx.QueryRowContext(ctx, lockArtifactPropertyRefSQL, first.repo, artifact).Scan(&refID); err != nil {
+				t.Fatal(err)
+			}
+
+			for key, value := range map[string]string{"stage": "qa", "obsolete": "yes"} {
+				if _, err := tx.ExecContext(ctx, upsertArtifactPropertySQL, first.repo, refID, key, value); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			done := make(chan error, 1)
+			go func() {
+				done <- pg.SetArtifactProperties(ctx, first.repo, artifact, map[string]string{"stage": "prod"}, replace)
+			}()
+
+			waitForPropertyWriterBlocked(t, ctx, pg.GetDB(), pid, done)
+
+			if err := tx.Commit(); err != nil {
+				t.Fatal(err)
+			}
+			if err := <-done; err != nil {
+				t.Fatal(err)
+			}
+
+			want := map[string]string{"stage": "prod"}
+			if !replace {
+				want["obsolete"] = "yes"
+			}
+
+			got, err := pg.ListArtifactProperties(ctx, first.repo, artifact)
+			if err != nil || !maps.Equal(got, want) {
+				t.Fatalf("properties = %v, err=%v; want %v", got, err, want)
+			}
+
+			var rows int
+			if err := pg.GetDB().QueryRowContext(ctx,
+				"SELECT count(*) FROM artifact_properties WHERE repository_id=$1 AND artifact_ref_id=$2",
+				first.repo, refID).Scan(&rows); err != nil || rows != len(want) {
+				t.Fatalf("property rows = %d, err=%v; want %d", rows, err, len(want))
+			}
+
+			if matches, err := pg.SearchByProperty(ctx, first.repo, "stage", "qa"); err != nil || len(matches) != 0 {
+				t.Fatalf("obsolete value still searchable: %v %v", matches, err)
+			}
+
+			other, err := pg.ListArtifactProperties(ctx, second.repo, artifact)
+			if err != nil || !maps.Equal(other, map[string]string{"stage": "other"}) {
+				t.Fatalf("other repository properties changed: %v %v", other, err)
+			}
+		})
+	}
+}
+
+// Observe the second transaction blocked on the first reference lock, rather
+// than using a sleep as a concurrency barrier.
+func waitForPropertyWriterBlocked(t *testing.T, ctx context.Context, db *sql.DB, pid int, done <-chan error) {
+	t.Helper()
+
+	for {
+		var blocked bool
+		if err := db.QueryRowContext(ctx,
+			"SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))", pid).Scan(&blocked); err != nil {
+			t.Fatal(err)
+		}
+
+		if blocked {
+			return
+		}
+
+		select {
+		case err := <-done:
+			t.Fatalf("second write completed before the reference lock: %v", err)
+		case <-ctx.Done():
+			t.Fatal("second write never blocked")
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 }
