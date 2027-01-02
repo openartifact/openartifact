@@ -187,6 +187,27 @@ describe('useListQuery (page paging)', () => {
     expect(last().req.filters.q).toBe('abc')
   })
 
+  it('cancels a pending draft when Back restores the previous query', async () => {
+    const list = await setup('/?q=first')
+    calls[0].resolve({ rows: [], total: 0 })
+    await flushPromises()
+    await router.push('/?q=second')
+    await flushPromises()
+    last().resolve({ rows: [], total: 0 })
+    await flushPromises()
+    list.setFilter('q', 'draft')
+    expect(list.text.q).toBe('draft')
+    router.back()
+    await flushPromises()
+    expect(router.currentRoute.value.query.q).toBe('first')
+    expect(list.text.q).toBe('first')
+    await wait(40)
+    await flushPromises()
+    expect(router.currentRoute.value.query.q).toBe('first')
+    expect(list.text.q).toBe('first')
+    expect(last().req.filters.q).toBe('first')
+  })
+
   it('a select change carries pending text with it', async () => {
     const list = await setup('/')
     calls[0].resolve({ rows: [], total: 0 })
