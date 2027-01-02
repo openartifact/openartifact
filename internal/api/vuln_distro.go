@@ -6,11 +6,15 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net/http"
+	"path"
 	"slices"
 	"strings"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/proxy"
 	"github.com/openartifact/openartifact/internal/vuln"
 )
 
@@ -30,6 +34,12 @@ func (h *VulnHandler) scanPlan(
 	pkg vuln.Package,
 	scanners []string,
 ) (vuln.Package, []string, error) {
+	if vuln.ConfigScanned(pkg.Ecosystem) {
+		pkg, err := h.withChart(ctx, repo.ID, artifactID, pkg)
+
+		return pkg, vuln.ScannersFor(scanners, pkg), err
+	}
+
 	// Every scanner matches an apk against one release, and an apk or deb by its
 	// source package.
 	if !vuln.NeedsDistro(pkg.Ecosystem) || strings.EqualFold(pkg.Ecosystem, "rpm") &&
@@ -113,6 +123,97 @@ func (h *VulnHandler) withDistro(ctx context.Context, repoID, artifactID string,
 	}
 
 	return pkg, nil
+}
+
+// errNoStoredChart refuses a configuration scan whose artifact is not a stored
+// chart of the repository with the requested name and version.
+var errNoStoredChart = errors.New("no such chart in the repository")
+
+// writeScanPlanError answers a request whose package scanPlan could not resolve.
+func (h *VulnHandler) writeScanPlanError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errNoStoredChart) {
+		writeError(w, http.StatusBadRequest, "validation_failed",
+			"artifact_id must be the id of the stored chart that package_name and package_version name")
+
+		return
+	}
+
+	h.log.Errorw("scan vuln: db error resolving the package", "error", err)
+	writeError(w, http.StatusInternalServerError, "internal_error", "database error")
+}
+
+// withChart adds the stored file of a hosted or cached Helm chart to pkg.
+func (h *VulnHandler) withChart(ctx context.Context, repoID, artifactID string, pkg vuln.Package) (vuln.Package, error) {
+	if !isUUIDString(artifactID) {
+		return pkg, errNoStoredChart
+	}
+
+	blob, err := h.db.GetRepoComponentBlob(ctx, repoID, artifactID)
+	if err != nil {
+		return pkg, fmt.Errorf("look up chart: %w", err)
+	}
+
+	if blob == nil || blob.Format != "helm" || blob.SHA256 == "" {
+		return pkg, errNoStoredChart
+	}
+
+	same := blob.Name == pkg.Name && blob.Version == pkg.Version
+	if blob.Version == "" {
+		if pkg, same, err = h.cachedChart(ctx, repoID, blob, pkg); err != nil {
+			return pkg, err
+		}
+	}
+
+	if !same {
+		return pkg, errNoStoredChart
+	}
+
+	pkg.File = blob.SHA256
+
+	return pkg, nil
+}
+
+// cachedChart reports whether pkg names the chart a proxy cached as blob. A
+// cached file is listed with its path and no version: a request names the chart,
+// or repeats the listing row and gets the chart's name and version. They are
+// those of the index entry the file was fetched for; only a file cached before
+// that was recorded is known by its file name alone.
+func (h *VulnHandler) cachedChart(
+	ctx context.Context, repoID string, blob *models.ComponentBlob, pkg vuln.Package,
+) (vuln.Package, bool, error) {
+	// A provenance file is recorded with the release of its chart.
+	if strings.HasSuffix(blob.Filename, ".prov") {
+		return pkg, false, nil
+	}
+
+	entry, err := h.db.GetProxyCacheEntry(ctx, repoID, blob.Filename)
+	if err != nil {
+		return pkg, false, fmt.Errorf("look up cached chart: %w", err)
+	}
+
+	listed := pkg.Name == blob.Name && pkg.Version == ""
+
+	if entry != nil && entry.Release != nil && entry.Release.Blob == blob.SHA256 {
+		rel := entry.Release
+		if !listed {
+			return pkg, pkg.Name == rel.Name && pkg.Version == rel.Version, nil
+		}
+
+		pkg.Name, pkg.Version = rel.Name, rel.Version
+
+		return pkg, true, nil
+	}
+
+	if listed {
+		name, version, ok := proxy.PackageCoordinates("helm", blob.Filename)
+		if ok {
+			pkg.Name, pkg.Version = name, version
+		}
+
+		return pkg, ok, nil
+	}
+
+	return pkg, path.Base(blob.Filename) == pkg.Name+"-"+pkg.Version+".tgz", nil
 }
 
 // withApkSource returns the package of the apk artifact of the repository the

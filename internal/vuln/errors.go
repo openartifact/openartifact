@@ -48,6 +48,8 @@ const (
 	FailureRelease FailureKind = "unknown_release"
 	// FailureVersion: the version of an apk package cannot be compared.
 	FailureVersion FailureKind = "invalid_version"
+	// FailureChart: the stored Helm chart cannot be read or rendered.
+	FailureChart FailureKind = "unreadable_chart"
 	// FailureInternal: anything else.
 	FailureInternal FailureKind = "internal"
 )
@@ -98,6 +100,8 @@ func (e *ScanError) PublicMessage() string {
 		return "not scanned: the Alpine release of the package is unknown or has no advisories"
 	case FailureVersion:
 		return "not scanned: the version is not an apk version"
+	case FailureChart:
+		return "not scanned: the chart cannot be read, or renders nothing with its default values"
 	case FailureInternal:
 		return "scan failed"
 	}

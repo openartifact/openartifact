@@ -43,9 +43,11 @@ type VulnStore interface {
 	DeleteVulnScanResultForAttempt(ctx context.Context, repoID, id, attemptID string) error
 	GetComponentByID(ctx context.Context, id string) (*models.Component, error)
 	GetRepositoryByID(ctx context.Context, id string) (*models.Repository, error)
+	GetRepoComponentBlob(ctx context.Context, repoID string, id string) (*models.ComponentBlob, error)
 	GetDebPackageByID(ctx context.Context, id string) (*models.DebPackage, error)
 	GetDebianDistributionsByRepo(ctx context.Context, repoID string) ([]models.DebianDistribution, error)
 	ListDockerTagsByDigest(ctx context.Context, repoID, digest string) ([]*models.DockerTag, error)
+	GetProxyCacheEntry(ctx context.Context, repoID, cacheKey string) (*models.ProxyCacheEntry, error)
 	GetProxyCacheProvenance(ctx context.Context, repoID string, id string) (*models.ProxyCacheProvenance, error)
 	GetVulnScanResult(ctx context.Context, repoID string, artifactID string) (*models.VulnScanResult, error)
 	GetVulnScanResultByScanner(ctx context.Context, repoID, artifactID, scanner string) (*models.VulnScanResult, error)
@@ -288,6 +290,12 @@ func vulnScannerToResponse(s vuln.ScannerStatus) responses.VulnScannerResponse {
 	return resp
 }
 
+// namesPackage reports whether a scan request names its package. A cached chart
+// is listed without a version: withChart finds it.
+func namesPackage(ecosystem, name, version string) bool {
+	return ecosystem != "" && name != "" && (version != "" || vuln.ConfigScanned(ecosystem))
+}
+
 // handleScan initiates a vulnerability scan for a package.
 func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -318,7 +326,7 @@ func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 	// The scan of an image names no package: it covers the packages of its SBOM.
 	isImage := strings.EqualFold(body.Ecosystem, vuln.ImageEcosystem)
 
-	if body.Ecosystem == "" || !isImage && (body.PackageName == "" || body.PackageVersion == "") {
+	if !isImage && !namesPackage(body.Ecosystem, body.PackageName, body.PackageVersion) {
 		writeError(w, http.StatusBadRequest, "validation_failed", "artifact_id, package_name, package_version, and ecosystem are required")
 		return
 	}
@@ -354,10 +362,12 @@ func (h *VulnHandler) handleScan(w http.ResponseWriter, r *http.Request) {
 	pkg, scanners, err := h.scanPlan(ctx, repo, body.ArtifactID,
 		vuln.Package{Name: body.PackageName, Version: body.PackageVersion, Ecosystem: body.Ecosystem}, scanners)
 	if err != nil {
-		h.log.Errorw("scan vuln: db error resolving the package distribution", "error", err)
-		writeError(w, http.StatusInternalServerError, "internal_error", "database error")
-
+		h.writeScanPlanError(w, err)
 		return
+	}
+
+	if vuln.ConfigScanned(body.Ecosystem) {
+		body.PackageName, body.PackageVersion = pkg.Name, pkg.Version
 	}
 
 	// Reserve a background-scan slot before creating any state, so a flood of

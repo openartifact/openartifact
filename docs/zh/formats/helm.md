@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 5020127d72faddd41da7fa05bf265a7a6094f2b5c42ac801c9660dbdc8dad21a -->
+<!-- English source sha256: 2f50c4bef9b779c580e87c537e8f0b2b3550c181fbe34158d921dc2b246f0493 -->
 
 # Helm
 
@@ -122,6 +122,7 @@ Helm 组合是一个有序列表,由托管和代理 Helm 成员组成,位于一�
 - **删除。** 默认情况下,删除把 chart 移入[回收站](../operations/trash.md)。它从 `index.yaml` 和下载中消失,配额在清除时释放。保留期为 `0` 时,它移除记录、释放配额,并在没有其他东西引用该 blob 时释放它。
 - **不可变发布。** 在带有 `immutable_releases` 的仓库中,删除发布 chart(没有 semver 预发布)返回 `409`,除非管理员传入 `?force=true`。
 - **隔离。** 被隔离 chart 的下载被拒绝。
+- **扫描。** Trivy 可以检查 chart 是否有不安全的设置([Helm chart](../security/scanning.md#helm-chart))。
 - **签名。** 托管仓库不支持 `.prov` 来源证明文件,也没有仓库签名,所以 `helm install --verify` 不由它们提供。代理会透传上游发布在 chart 旁边的 `.prov` 文件。你拿上游的密钥来校验它。GPG 签名只覆盖 Debian 和 RPM([签名](../security/signing.md))。
 
 ## 排错

@@ -34,7 +34,7 @@ func SupportsEcosystem(scanner, ecosystem string) bool {
 	case scannerTrivy:
 		h, ok := hooks.Lookup(ecosystem)
 
-		return NeedsDistro(ecosystem) || ok && h.TrivyManifest != nil
+		return NeedsDistro(ecosystem) || ConfigScanned(ecosystem) || ok && h.TrivyManifest != nil
 	case scannerGrype:
 		s, _ := repotype.Lookup(ecosystem)
 
@@ -70,9 +70,13 @@ func distroVendor(distro string) string {
 // distribution is unknown (or, for trivy, one it has no advisories for: fedora),
 // and report no match at all instead of an error, so each is replaced by osv,
 // which matches them by name and version alone; every other request runs as
-// asked. The stored scan names the scanners returned here, so the result says
-// what ran.
+// asked, but a configuration scan, which only trivy can do. The stored scan names
+// the scanners returned here, so the result says what ran.
 func ScannersFor(requested []string, pkg Package) []string {
+	if ConfigScanned(pkg.Ecosystem) {
+		return []string{scannerTrivy}
+	}
+
 	// An apk package is never matched without its release, by osv either.
 	if !NeedsDistro(pkg.Ecosystem) || strings.EqualFold(pkg.Ecosystem, ecosystemAPK) {
 		return requested

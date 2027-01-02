@@ -37,6 +37,9 @@ export const DOWNLOAD_RECORDING_FORMATS: readonly FormatId[] = ['apk', 'cargo', 
 /** Formats the OSV scanner has an ecosystem for (format id = ecosystem id). */
 export const VULN_ECOSYSTEMS: readonly FormatId[] = ['apk', 'cargo', 'composer', 'cran', 'deb', 'go', 'maven', 'npm', 'nuget', 'pub', 'pypi', 'rpm', 'rubygems']
 
+/** Formats without advisories whose own configuration Trivy checks. */
+export const CONFIG_SCAN_FORMATS: readonly FormatId[] = ['helm']
+
 /** Formats whose proxy repositories package curation does not cover. */
 export const NO_CURATION_FORMATS: readonly FormatId[] = ['nix', 'terraform']
 

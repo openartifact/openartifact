@@ -84,7 +84,7 @@ func (a *app) buildDependencyTrack() {
 // lifecycle; a scan requested on a process that does not run the workers is
 // handed to one that does.
 func (a *app) buildVulnScanning() *api.VulnHandler {
-	scanners := vuln.NewRegistry(a.log, a.cfg.Scanners.VulnOptions()).WithMetrics(a.reg)
+	scanners := vuln.NewRegistry(a.log, a.cfg.Scanners.VulnOptions()).WithMetrics(a.reg).WithBlobs(a.store.blobs)
 	if a.cfg.OSVMirror.Enabled {
 		scanners = scanners.WithOSVMirror(vuln.NewMirror(a.db))
 	}
