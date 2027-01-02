@@ -51,30 +51,34 @@ func ValidVEXStatus(s string) bool {
 // of a proxy, whose row has no version, its vulnerability scan. Any other id, and
 // a row id nothing names, is returned as it is.
 func (g *Generator) Coordinates(ctx context.Context, repoID, artifactID string) (string, error) {
-	if g.db == nil || uuid.Validate(artifactID) != nil {
+	if g.db == nil {
 		return artifactID, nil
 	}
 
-	blob, err := g.db.GetRepoComponentBlob(ctx, repoID, artifactID)
-	if err != nil {
-		return "", fmt.Errorf("resolve artifact: %w", err)
-	}
+	// A UUID is a package-listing row id. Any other id is already a coordinate
+	// (name@version or a path).
+	if uuid.Validate(artifactID) == nil {
+		blob, err := g.db.GetRepoComponentBlob(ctx, repoID, artifactID)
+		if err != nil {
+			return "", fmt.Errorf("resolve artifact: %w", err)
+		}
 
-	if blob != nil && blob.Name != "" && blob.Version != "" {
-		return blob.Name + "@" + blob.Version, nil
-	}
+		if blob != nil && blob.Name != "" && blob.Version != "" {
+			return blob.Name + "@" + blob.Version, nil
+		}
 
-	vs, err := g.db.GetFinishedVulnScanResult(ctx, repoID, artifactID)
-	if err != nil {
-		return "", fmt.Errorf("resolve artifact: %w", err)
-	}
+		vs, err := g.db.GetFinishedVulnScanResult(ctx, repoID, artifactID)
+		if err != nil {
+			return "", fmt.Errorf("resolve artifact: %w", err)
+		}
 
-	if vs != nil && vs.PackageName != "" {
-		return ScanCoordinates(artifactID, vs.PackageName, vs.PackageVersion), nil
-	}
+		if vs != nil && vs.PackageName != "" {
+			return ScanCoordinates(artifactID, vs.PackageName, vs.PackageVersion), nil
+		}
 
-	if blob != nil && blob.Name != "" {
-		return blob.Name, nil
+		if blob != nil && blob.Name != "" {
+			return blob.Name, nil
+		}
 	}
 
 	return artifactID, nil
