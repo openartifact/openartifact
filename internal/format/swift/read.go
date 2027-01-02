@@ -211,7 +211,7 @@ func (h *HTTPHandler) serveArchive(w http.ResponseWriter, r *http.Request, repo 
 }
 
 // handleManifest serves GET /{scope}/{name}/{version}/Package.swift: the
-// manifest, or with ?swift-version=X.Y the version-specific one. A Swift
+// manifest, or with ?swift-version=X.Y[.Z] the version-specific one. A Swift
 // version without a manifest of its own is redirected to Package.swift.
 func (h *HTTPHandler) handleManifest(w http.ResponseWriter, r *http.Request) {
 	repo := h.resolveRepo(w, r)
@@ -232,10 +232,10 @@ func (h *HTTPHandler) handleManifest(w http.ResponseWriter, r *http.Request) {
 	origin := h.PublicBase(w, r)
 	manifestURL := releaseURL(origin, repo.Name, rel.Scope, rel.Name, rel.Version) + "/" + swift.ManifestFile
 
-	want := swift.ManifestName(r.URL.Query().Get("swift-version"))
+	want := r.URL.Query().Get("swift-version")
 
 	chosen := findManifest(rel.Manifests, want)
-	if chosen == nil && want != swift.ManifestFile {
+	if chosen == nil && want != "" {
 		w.Header().Set("Location", manifestURL)
 		w.WriteHeader(http.StatusSeeOther)
 
@@ -267,15 +267,20 @@ func (h *HTTPHandler) handleManifest(w http.ResponseWriter, r *http.Request) {
 	writeDoc(w, r, repo, origin, swift.ContentTypeManifest, []byte(chosen.Content))
 }
 
-// findManifest returns the manifest with the file name, nil when there is none.
-func findManifest(manifests []models.SwiftManifest, filename string) *models.SwiftManifest {
+// findManifest returns the manifest for a Swift version, Package.swift for "",
+// and nil when there is none.
+func findManifest(manifests []models.SwiftManifest, swiftVersion string) *models.SwiftManifest {
+	versions := make([]string, len(manifests))
 	for i := range manifests {
-		if manifests[i].Filename == filename {
-			return &manifests[i]
-		}
+		versions[i] = manifests[i].SwiftVersion
 	}
 
-	return nil
+	i := swift.MatchVersion(versions, swiftVersion)
+	if i < 0 {
+		return nil
+	}
+
+	return &manifests[i]
 }
 
 // handleIdentifiers serves GET /identifiers?url=: the packages published with

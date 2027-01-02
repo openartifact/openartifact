@@ -674,13 +674,22 @@ func (s *Service) serveSwiftManifest(w http.ResponseWriter, r *http.Request, rep
 	manifestURL := swiftURL(origin, repo, p, p.Version) + "/" + swift.ManifestFile
 	content, filename := env.Content, swift.ManifestFile
 
-	if sv := r.URL.Query().Get("swift-version"); sv != "" {
-		if !slices.ContainsFunc(env.Alternates, func(a swiftAlternate) bool { return a.SwiftVersion == sv }) {
+	if want := r.URL.Query().Get("swift-version"); want != "" {
+		versions := make([]string, len(env.Alternates))
+		for i, a := range env.Alternates {
+			versions[i] = a.SwiftVersion
+		}
+
+		i := swift.MatchVersion(versions, want)
+		if i < 0 {
 			w.Header().Set("Location", manifestURL)
 			w.WriteHeader(http.StatusSeeOther)
 
 			return
 		}
+
+		// The upstream is asked with the spelling of its own link.
+		sv := versions[i]
 
 		if res, content, err = s.swiftAlternateOf(ctx, repo, p, sv); err != nil {
 			s.writeResolveError(w, r, err)

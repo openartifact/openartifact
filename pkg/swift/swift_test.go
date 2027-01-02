@@ -235,6 +235,26 @@ func TestNormalizeURL(t *testing.T) {
 	}
 }
 
+func TestMatchVersion(t *testing.T) {
+	t.Parallel()
+
+	versions := []string{"", "4", "5.9", "5.9.0", "5.10", "6.0"}
+
+	for want, name := range map[string]string{
+		"": "", "4": "4", "4.0": "4", "4.0.0": "4", "5.9": "5.9", "5.9.0": "5.9.0", "5.10.0": "5.10", "6": "6.0", "6.0.0": "6.0",
+		"5.1": "none", "5.9.1": "none", "5": "none", "4.0.0.0": "none", "nonsense": "none",
+	} {
+		got := "none"
+		if i := swift.MatchVersion(versions, want); i >= 0 {
+			got = versions[i]
+		}
+
+		if got != name {
+			t.Errorf("MatchVersion(%q) = %q, want %q", want, got, name)
+		}
+	}
+}
+
 func TestReadArchive(t *testing.T) {
 	t.Parallel()
 

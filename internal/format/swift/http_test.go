@@ -496,6 +496,28 @@ func TestManifests(t *testing.T) {
 	}
 }
 
+// SwiftPM sends a tools version with three numbers, whatever the file name has.
+func TestManifestOfAThreeNumberVersion(t *testing.T) {
+	f := newFixture(t)
+
+	f.published(t, "1.0.0", map[string]string{
+		"Package@swift-5.7.swift":   swifttest.Manifest("5.7", "LinkedList"),
+		"Package@swift-5.8.1.swift": swifttest.Manifest("5.8.1", "LinkedList"),
+		"Package@swift-6.swift":     swifttest.Manifest("6.0", "LinkedList"),
+	}, "")
+
+	for sv, tools := range map[string]string{"5.7": "5.7", "5.7.0": "5.7", "5.8.1": "5.8.1", "6.0.0": "6.0", "5.8.0": "", "5.9.0": ""} {
+		w := f.do(http.MethodGet, root+"/mona/LinkedList/1.0.0/Package.swift?swift-version="+sv, nil)
+
+		switch {
+		case tools == "" && w.Code != http.StatusSeeOther:
+			t.Errorf("?swift-version=%s = %d, want 303 to Package.swift", sv, w.Code)
+		case tools != "" && (w.Code != http.StatusOK || w.Body.String() != swifttest.Manifest(tools, "LinkedList")):
+			t.Errorf("?swift-version=%s = %d %q, want the manifest of %s", sv, w.Code, w.Body.String(), tools)
+		}
+	}
+}
+
 func TestPublishRefusals(t *testing.T) {
 	good := swifttest.Package(t, "", "LinkedList", nil)
 
