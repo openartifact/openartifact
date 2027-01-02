@@ -1883,7 +1883,7 @@ Who caused a proxy repository to fetch a file from its upstream (the first fill 
 | Field | Type | Required | Description |
 |---|---|---|---|
 | `cache_known` | boolean | yes | True when the format's cache keys name the version of a file, so cached of each version is real; false when the cache cannot be told apart per version (cached is then false everywhere). |
-| `supported` | boolean | yes | False when the repository's format cannot list the versions of a package or the metadata is not cached yet; versions is then empty. |
+| `supported` | boolean | yes | False when the repository's format cannot list the versions of a package, the metadata is not cached yet, or the name is the path of a cached file; versions is then empty. |
 | `versions` | array of [ProxyVersion](#proxyversion) | yes | Newest first. |
 
 ### PublicSystemInfo

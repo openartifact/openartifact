@@ -100,7 +100,8 @@ func (h *SecurityHandler) handleRepoSummary(w http.ResponseWriter, r *http.Reque
 	q := r.URL.Query()
 	pkg, version := q.Get("package_name"), q.Get("version")
 
-	if len(pkg) > maxNameLen || len(version) > maxNameLen {
+	// A cached file of a proxy is named by its path, which is longer than a name.
+	if len(pkg) > maxArtifactIDLen || len(version) > maxNameLen {
 		writeError(w, http.StatusBadRequest, "validation_failed", "package_name or version is too long")
 		return
 	}

@@ -398,10 +398,21 @@ func (s *Service) HeldBackVersions(ctx context.Context, repo *models.Repository,
 // repository repo names, newest first, each with the gate's verdict and whether
 // a file of it is already cached. Only the cache is read: it never fetches from
 // the upstream.
+//
+// Formats that read the versions from one index of the whole repository (helm,
+// conda) answer for any pkg, with no version when the index does not name it. A
+// cached file is listed under its path, which is no package: it has no version
+// list, and Supported is false.
 func (s *Service) ListProxyVersions(ctx context.Context, repo *models.Repository, pkg string) (ProxyVersions, error) {
 	versions, ok, err := s.gatedVersions(ctx, repo, pkg)
 	if err != nil || !ok {
 		return ProxyVersions{}, err
+	}
+
+	if len(versions) == 0 {
+		if h, found := hooks.Lookup(repo.Format); found && h.IsMetadata != nil && !h.IsMetadata(pkg) {
+			return ProxyVersions{}, nil
+		}
 	}
 
 	out := ProxyVersions{Supported: true, Versions: versions}

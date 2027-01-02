@@ -1223,7 +1223,7 @@ export type ClientSetupResponse = {
 
 export type ProxyVersionsResponse = {
     /**
-     * False when the repository's format cannot list the versions of a package or the metadata is not cached yet; versions is then empty.
+     * False when the repository's format cannot list the versions of a package, the metadata is not cached yet, or the name is the path of a cached file; versions is then empty.
      */
     supported: boolean;
     /**
