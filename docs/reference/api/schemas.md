@@ -1080,6 +1080,42 @@ A signing key. Private key material is never part of the API.
 | `reasons` | array of [AvailabilityReason](#availabilityreason) | yes | Never empty. |
 | `version` | string | yes | - |
 
+### ImageDetail
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `created_at` | string (date-time) | yes | Nullable. |
+| `digest` | string | yes | - |
+| `history` | boolean | yes | False when the build steps are unknown: `steps` then lists the layers only |
+| `platform` | string | yes | os/arch[/variant]; empty when unknown |
+| `platforms` | array of object | yes | The images of a multi-platform index; empty for a single image |
+| `platforms[].digest` | string | yes | - |
+| `platforms[].platform` | string | yes | os/arch[/variant] |
+| `size` | integer (int64) | yes | Sum of the compressed layers in bytes |
+| `steps` | array of [ImageStep](#imagestep) | yes | - |
+
+### ImagePackages
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `packages` | array of object | yes | - |
+| `packages[].layer` | string | yes | Digest of the layer that brought the package in; empty when the SBOM does not say |
+| `packages[].licenses` | array of string | yes | - |
+| `packages[].name` | string | yes | - |
+| `packages[].purl` | string | yes | - |
+| `packages[].version` | string | yes | - |
+| `sbom` | boolean | yes | False when no SBOM of the image is stored: its packages are unknown |
+
+### ImageStep
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `created_at` | string (date-time) | yes | Nullable. |
+| `created_by` | string | yes | The command of the build step |
+| `digest` | string | yes | Digest of the layer the step wrote; empty for a step that only changed the configuration |
+| `media_type` | string | yes | - |
+| `size` | integer (int64) | yes | Compressed size in bytes |
+
 ### InTotoStatement
 
 | Field | Type | Required | Description |

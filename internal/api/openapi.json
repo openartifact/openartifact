@@ -42,6 +42,151 @@
       }
     },
     "schemas": {
+      "ImageDetail": {
+        "type": "object",
+        "required": [
+          "digest",
+          "platforms",
+          "platform",
+          "created_at",
+          "size",
+          "steps",
+          "history"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "platforms": {
+            "type": "array",
+            "description": "The images of a multi-platform index; empty for a single image",
+            "items": {
+              "type": "object",
+              "required": [
+                "digest",
+                "platform"
+              ],
+              "properties": {
+                "digest": {
+                  "type": "string"
+                },
+                "platform": {
+                  "type": "string",
+                  "description": "os/arch[/variant]"
+                }
+              }
+            }
+          },
+          "platform": {
+            "type": "string",
+            "description": "os/arch[/variant]; empty when unknown"
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Sum of the compressed layers in bytes"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImageStep"
+            }
+          },
+          "history": {
+            "type": "boolean",
+            "description": "False when the build steps are unknown: `steps` then lists the layers only"
+          }
+        }
+      },
+      "ImagePackages": {
+        "type": "object",
+        "required": [
+          "sbom",
+          "packages"
+        ],
+        "properties": {
+          "sbom": {
+            "type": "boolean",
+            "description": "False when no SBOM of the image is stored: its packages are unknown"
+          },
+          "packages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "version",
+                "purl",
+                "licenses",
+                "layer"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "purl": {
+                  "type": "string"
+                },
+                "licenses": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "layer": {
+                  "type": "string",
+                  "description": "Digest of the layer that brought the package in; empty when the SBOM does not say"
+                }
+              }
+            }
+          }
+        }
+      },
+      "ImageStep": {
+        "type": "object",
+        "required": [
+          "digest",
+          "media_type",
+          "size",
+          "created_by",
+          "created_at"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "description": "Digest of the layer the step wrote; empty for a step that only changed the configuration"
+          },
+          "media_type": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Compressed size in bytes"
+          },
+          "created_by": {
+            "type": "string",
+            "description": "The command of the build step"
+          },
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
       "CacheRemoval": {
         "type": "object",
         "required": [
@@ -11864,6 +12009,168 @@
           },
           "404": {
             "description": "Repository or addressed resource not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/{name}/images/{digest}": {
+      "get": {
+        "security": [
+          {
+            "bearerAuth": []
+          },
+          {
+            "cookieAuth": []
+          },
+          {}
+        ],
+        "summary": "Get the layers of an image",
+        "description": "Describes an image of a hosted or proxy docker repository from its manifest and config: the build steps, oldest first, with the layer each one wrote. For a multi-platform image only `platforms` is filled: request the digest of one of them. A proxy describes the images it has cached; until the config is cached too, `history` is false and the steps are the layers alone. Needs read access to the repository.",
+        "tags": [
+          "Repositories"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "digest",
+            "in": "path",
+            "required": true,
+            "description": "Image manifest digest (sha256:<64 hex>)",
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a manifest digest, or not a hosted or proxy docker repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "No access to the repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Repository or image not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/repositories/{name}/images/{digest}/packages": {
+      "get": {
+        "summary": "List the packages in an image",
+        "description": "Lists the packages the stored SBOMs of an image name, each with the layer that brought it in when the SBOM records layers (BuildKit, Syft and Trivy do). For a multi-platform image request the digest of one platform. Global administrators and holders of `security_read` on the repository.",
+        "tags": [
+          "Repositories",
+          "SBOM"
+        ],
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "digest",
+            "in": "path",
+            "required": true,
+            "description": "Image manifest digest (sha256:<64 hex>)",
+            "schema": {
+              "type": "string",
+              "pattern": "^sha256:[a-f0-9]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The packages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImagePackages"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a manifest digest, or not a hosted or proxy docker repository",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Needs admin access or `security_read`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Repository or image not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An SBOM of the image cannot be read (`invalid_sbom`)",
             "content": {
               "application/json": {
                 "schema": {

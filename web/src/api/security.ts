@@ -115,6 +115,8 @@ export interface VulnFinding {
   severity: string
   cvss: number
   fixed_in: string
+  /** The affected package (`name@version`) in the scan of an image; '' in the scan of one package. */
+  package: string
   /** The CVE id the signals were looked up by; '' when the finding has none. */
   cve: string
   kev: boolean
@@ -137,6 +139,7 @@ export function vulnFindings(scan: VulnScan): VulnFinding[] {
       severity,
       cvss: Number(v.cvss ?? 0),
       fixed_in: String(v.fixed_in ?? ''),
+      package: String(v.package ?? ''),
       cve: String(v.cve ?? ''),
       kev: v.kev === true,
       kev_date_added: String(v.kev_date_added ?? ''),

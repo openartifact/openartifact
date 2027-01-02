@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: The OpenArtifact Authors
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { describe, expect, it } from 'bun:test'
+import type { ImagePackage, ImageStep } from '../../api/images'
+import type { VulnScan } from '../../api/security'
+import { countByLayer, imageFindings, layerNumbers, stepCommand } from '../imageLayers'
+
+const pkg = (name: string, layer: string): ImagePackage => ({ name, version: '1', purl: '', licenses: [], layer })
+const scan = (...vulnerabilities: object[]): VulnScan => ({ vulnerabilities }) as unknown as VulnScan
+const step = (digest: string): ImageStep => ({ digest, media_type: '', size: 0, created_by: '', created_at: null })
+
+describe('image layers', () => {
+  it.each([
+    ['RUN /bin/sh -c apt-get update # buildkit', 'RUN apt-get update'],
+    ['RUN |1 VERSION=2 /bin/sh -c make # buildkit', 'RUN make'],
+    ['/bin/sh -c #(nop)  CMD ["bash"]', 'CMD ["bash"]'],
+    ['/bin/sh -c yarn install', 'RUN yarn install'],
+    ['COPY a b # buildkit', 'COPY a b'],
+    ['', ''],
+  ])('shows %p as %p', (raw, shown) => {
+    expect(stepCommand(raw)).toBe(shown)
+  })
+
+  it('ties a finding to the layer of its package, once for several scans', () => {
+    const osv = scan({ id: 'CVE-1', severity: 'LOW', package: 'a@1' }, { id: 'CVE-2', severity: 'CRITICAL', package: 'b@1' })
+    const trivy = scan({ id: 'CVE-1', severity: 'LOW', package: 'a@1' }, { id: 'CVE-1', severity: 'LOW', package: 'c@1' })
+    const findings = imageFindings([osv, trivy], [pkg('a', 'L1'), pkg('b', 'L2')])
+
+    expect(findings.map((f) => [f.id, f.package, f.layer])).toEqual([
+      ['CVE-2', 'b@1', 'L2'],
+      ['CVE-1', 'a@1', 'L1'],
+      ['CVE-1', 'c@1', ''],
+    ])
+    expect(Object.fromEntries(countByLayer(findings))).toEqual({
+      L1: { critical: 0, high: 0, medium: 0, low: 1 },
+      L2: { critical: 1, high: 0, medium: 0, low: 0 },
+    })
+  })
+
+  it('numbers a layer by its first step', () => {
+    expect([...layerNumbers([step('A'), step(''), step('B'), step('A')])]).toEqual([['A', 0], ['B', 2]])
+  })
+})

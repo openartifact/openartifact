@@ -90,11 +90,12 @@ A dependency whose manifest gives only a version range has no `version` and a pu
 
 A container build usually publishes an SBOM next to its image. OpenArtifact reads it when it is pushed to a hosted docker repository, stores it as an SBOM report of the image and uses its packages for [vulnerability scans](scanning.md#container-images) and license evaluation. The image is identified by its manifest digest (`sha256:<hex>`), which is the `artifact_id` of the report and of the scans.
 
-An SBOM is recognised in three forms:
+An SBOM is recognised in four forms:
 
 | Pushed as | How it is found |
 |---|---|
 | a cosign SBOM tag, `sha256-<hex>.sbom` (`cosign attach sbom`) | the layers of the tagged manifest hold the raw SPDX or CycloneDX document |
+| the SBOM of `docker buildx build --sbom=true --push` | the image index lists an attestation manifest for each platform; its in-toto statements with an SPDX or CycloneDX predicate type are read and kept under the digest of that platform's manifest |
 | a cosign attestation tag, `sha256-<hex>.att` (`cosign attest`) | each layer is a DSSE envelope; the in-toto statement must have the predicate type `https://spdx.dev/Document` or `https://cyclonedx.org/bom`, with or without a version suffix (`/v1.5`) |
 | an OCI referrer (`subject` set) | the `artifactType` is `application/spdx+json`, `text/spdx+json`, `application/vnd.cyclonedx+json` or `text/spdx`, or a Sigstore bundle whose `dev.sigstore.bundle.predicateType` annotation is one of the predicates above |
 
@@ -105,6 +106,10 @@ Every ingested document is kept as written (without its envelope). An image hold
 The components' Package URLs and licenses are what the scans use: see the [table of ecosystems](scanning.md#container-images). Components without a Package URL, and `apk` packages [whose Alpine release is unknown](scanning.md#alpine-packages), are listed in the SBOM but not scanned.
 
 On the page of an image version, the **SBOM** and **Security** tabs list the reports and scans of the version's manifest digest next to those of its file, and the security counts of the version include them. For a multi-platform image this is the digest of the image index the tag points at; the reports and scans of each platform's manifest stay under that manifest's digest.
+
+### Packages by layer
+
+When the SBOM records which layer a package was found in, OpenArtifact ties the package, and the vulnerabilities found in it, to that layer: see [Layers of an image](../formats/docker.md#layers-of-an-image). SBOMs of BuildKit (`--sbom=true`), Syft and Trivy record it. A package found in several layers counts for the oldest one.
 
 ## VEX
 

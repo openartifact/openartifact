@@ -121,6 +121,29 @@ Pull with `docker pull HOSTPORT/REPO/image:tag`. The endpoints are:
 
 Errors use the registry JSON shape `{"errors":[{"code","message","detail"}]}`. An unsupported method is `405 UNSUPPORTED` with `Allow`.
 
+### Layers of an image
+
+The page of an image opens on the **Layers** tab. It lists the build steps, oldest first, with the command, the compressed size of the layer each step wrote and, for administrators, the vulnerabilities in the packages that layer brought in. Below it, **Vulnerabilities** and **Packages** list what is in the whole image; select a layer to see only what it brought in, search by package or CVE, or tick **Fixable only**. For a multi-platform image, choose the platform first.
+
+The layers need nothing from you. The packages and vulnerabilities come from the SBOM pushed with the image:
+
+```sh
+docker buildx build --sbom=true --push -t HOST/REPO/app:1.0 .
+```
+
+Pushing an SBOM also starts a vulnerability scan of the image. Other ways to attach one are in [Container image SBOMs](../security/sbom.md#container-image-sboms).
+
+A proxy repository shows the layers of the images it has cached; it reads no SBOM, so packages and vulnerabilities stay empty. Until a client has pulled the image, the build commands can be missing and only the layers are listed. A group repository has no **Layers** tab: open the image in the member repository.
+
+The same data is in the API:
+
+| Request | Answer | Access |
+|---|---|---|
+| `GET /api/v1/repositories/{name}/images/{digest}` | build steps, layers and platforms | read access to the repository |
+| `GET /api/v1/repositories/{name}/images/{digest}/packages` | packages, each with its layer | administrators and holders of `security_read` |
+
+`{digest}` is the manifest digest (`sha256:<hex>`). For a multi-platform image the first request lists the `platforms`; ask again with the digest of one of them.
+
 ### Tag list
 
 - `n` is the page size (default 100, at most 1000). `last` is the last tag of the previous page.

@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Repositories API
 
-84 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+86 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -643,6 +643,53 @@ Delete a package from a hosted repository. Requires delete access.
 | `403` | Forbidden | `application/json`: [Error](schemas.md#error) |
 | `404` | Repository or package not found | `application/json`: [Error](schemas.md#error) |
 | `409` | Release versions are immutable in this repository | `application/json`: [Error](schemas.md#error) |
+
+### `GET /api/v1/repositories/{name}/images/{digest}`
+
+Get the layers of an image
+
+Describes an image of a hosted or proxy docker repository from its manifest and config: the build steps, oldest first, with the layer each one wrote. For a multi-platform image only `platforms` is filled: request the digest of one of them. A proxy describes the images it has cached; until the config is cached too, `history` is false and the steps are the layers alone. Needs read access to the repository.
+
+**Security:** `bearerAuth` or `cookieAuth` or .
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+| `digest` | path | string | yes | Image manifest digest (sha256:`<64 hex>`). Pattern: `^sha256:[a-f0-9]{64}$`. |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | The image | `application/json`: [ImageDetail](schemas.md#imagedetail) |
+| `400` | Not a manifest digest, or not a hosted or proxy docker repository | `application/json`: [Error](schemas.md#error) |
+| `403` | No access to the repository | `application/json`: [Error](schemas.md#error) |
+| `404` | Repository or image not found | `application/json`: [Error](schemas.md#error) |
+
+### `GET /api/v1/repositories/{name}/images/{digest}/packages`
+
+List the packages in an image
+
+Lists the packages the stored SBOMs of an image name, each with the layer that brought it in when the SBOM records layers (BuildKit, Syft and Trivy do). For a multi-platform image request the digest of one platform. Global administrators and holders of `security_read` on the repository.
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+| `digest` | path | string | yes | Image manifest digest (sha256:`<64 hex>`). Pattern: `^sha256:[a-f0-9]{64}$`. |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | The packages | `application/json`: [ImagePackages](schemas.md#imagepackages) |
+| `400` | Not a manifest digest, or not a hosted or proxy docker repository | `application/json`: [Error](schemas.md#error) |
+| `403` | Needs admin access or `security_read` | `application/json`: [Error](schemas.md#error) |
+| `404` | Repository or image not found | `application/json`: [Error](schemas.md#error) |
+| `422` | An SBOM of the image cannot be read (`invalid_sbom`) | `application/json`: [Error](schemas.md#error) |
 
 ### `GET /api/v1/repositories/{name}/license/policies`
 

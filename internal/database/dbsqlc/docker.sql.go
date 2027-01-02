@@ -720,6 +720,34 @@ func (q *Queries) DockerBlobVisibleToImage(ctx context.Context, arg DockerBlobVi
 	return visible, err
 }
 
+const dockerContentHeld = `-- name: DockerContentHeld :one
+SELECT (EXISTS (
+    SELECT 1 FROM docker_manifests m
+    WHERE m.repository_id = $1::uuid AND m.digest = $2::text AND m.deleted_at IS NULL
+) OR EXISTS (
+    SELECT 1 FROM docker_blobs b
+    WHERE b.repository_id = $1::uuid AND b.digest = $2::text
+) OR EXISTS (
+    SELECT 1 FROM proxy_cache_entries e
+    WHERE e.repository_id = $1::uuid AND e.status_code = 200
+      AND e.blob_key = substr($2::text, 8)
+))::bool AS held
+`
+
+type DockerContentHeldParams struct {
+	RepositoryID string `db:"repository_id" json:"repository_id"`
+	Digest       string `db:"digest" json:"digest"`
+}
+
+// Whether the repository holds the content with this digest ("sha256:<hex>"): a
+// live manifest or a blob pushed to it, or a file cached from its upstream.
+func (q *Queries) DockerContentHeld(ctx context.Context, arg DockerContentHeldParams) (bool, error) {
+	row := q.db.QueryRow(ctx, dockerContentHeld, arg.RepositoryID, arg.Digest)
+	var held bool
+	err := row.Scan(&held)
+	return held, err
+}
+
 const dockerImageExists = `-- name: DockerImageExists :one
 SELECT EXISTS (
     SELECT 1 FROM docker_manifests

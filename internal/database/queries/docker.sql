@@ -729,3 +729,18 @@ WITH deleted AS (
 SELECT d.id, d.image, d.digest, d.size, b.sha256 AS blob_sha256
 FROM deleted d
 JOIN blobs b ON b.id = d.blob_id;
+
+-- name: DockerContentHeld :one
+-- Whether the repository holds the content with this digest ("sha256:<hex>"): a
+-- live manifest or a blob pushed to it, or a file cached from its upstream.
+SELECT (EXISTS (
+    SELECT 1 FROM docker_manifests m
+    WHERE m.repository_id = sqlc.arg(repository_id)::uuid AND m.digest = sqlc.arg(digest)::text AND m.deleted_at IS NULL
+) OR EXISTS (
+    SELECT 1 FROM docker_blobs b
+    WHERE b.repository_id = sqlc.arg(repository_id)::uuid AND b.digest = sqlc.arg(digest)::text
+) OR EXISTS (
+    SELECT 1 FROM proxy_cache_entries e
+    WHERE e.repository_id = sqlc.arg(repository_id)::uuid AND e.status_code = 200
+      AND e.blob_key = substr(sqlc.arg(digest)::text, 8)
+))::bool AS held;

@@ -1,0 +1,231 @@
+// SPDX-FileCopyrightText: The OpenArtifact Authors
+//
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+package api
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/go-chi/chi/v5"
+
+	"github.com/openartifact/openartifact/internal/auth"
+	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/imagesbom"
+	"github.com/openartifact/openartifact/internal/middleware"
+	"github.com/openartifact/openartifact/internal/sbom"
+	"github.com/openartifact/openartifact/internal/storage"
+)
+
+// imageContent holds the manifests and blobs of one repository, by digest.
+type imageContent struct {
+	attRepoDB
+	storage.BlobStore
+
+	data map[string]string
+}
+
+func (c imageContent) DockerContentHeld(_ context.Context, _, digest string) (bool, error) {
+	_, ok := c.data[digest]
+
+	return ok, nil
+}
+
+func (c imageContent) Get(_ context.Context, key string) (io.ReadCloser, error) {
+	body, ok := c.data["sha256:"+key]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", storage.ErrBlobNotFound, key)
+	}
+
+	return io.NopCloser(bytes.NewReader([]byte(body))), nil
+}
+
+type imagePackages struct {
+	comps  []sbom.Component
+	layers map[string][]string
+	err    error
+}
+
+func (p imagePackages) Components(context.Context, string, string) ([]sbom.Component, error) {
+	return p.comps, p.err
+}
+
+func (p imagePackages) Layers(context.Context, string, string) (map[string][]string, error) {
+	return p.layers, nil
+}
+
+func testDigest(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+
+// getImage answers a GET below images/{digest} of the repository "images".
+func getImage(t *testing.T, repo *models.Repository, pkgs imagePackages, admin bool, path string) *httptest.ResponseRecorder {
+	t.Helper()
+
+	layer := func(c string) string {
+		return `{"mediaType":"application/vnd.oci.image.layer.v1.tar+gzip","digest":"` + testDigest(c) + `","size":10}`
+	}
+	db := imageContent{repo: repo, data: map[string]string{
+		testDigest("a"): `{"config":{"digest":"` + testDigest("c") + `"},"layers":[` + layer("1") + `,` + layer("2") + `]}`,
+		testDigest("b"): `{"config":{"digest":"` + testDigest("9") + `"},"layers":[` + layer("1") + `]}`, // its config is not cached
+		testDigest("c"): `{"os":"linux","architecture":"amd64","rootfs":{"diff_ids":["` + testDigest(
+			"3",
+		) + `","` + testDigest(
+			"4",
+		) + `"]},
+			"history":[{"created_by":"base"},{"created_by":"USER nobody","empty_layer":true},{"created_by":"RUN x"}]}`,
+		testDigest("d"): `{"manifests":[{"digest":"` + testDigest("a") + `","platform":{"os":"linux","architecture":"amd64"}}]}`,
+	}}
+
+	log := newServerTestLogger(t)
+	r := chi.NewRouter()
+	NewImagesHandler(db, log, auth.NewEvaluator(nil, log, false), db, pkgs).RegisterAuthed(r)
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/repositories/images/images/"+path, nil)
+	if admin {
+		req = req.WithContext(middleware.WithPrincipal(req.Context(), &auth.Principal{Username: "admin", IsLegacy: true}))
+	}
+
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	return w
+}
+
+func TestGetImage(t *testing.T) {
+	repo := &models.Repository{ID: "r", Name: "images", Format: "docker", RepoType: "hosted"}
+
+	type image struct {
+		Digest    string              `json:"digest"`
+		Platform  string              `json:"platform"`
+		Size      int64               `json:"size"`
+		History   bool                `json:"history"`
+		Platforms []map[string]string `json:"platforms"`
+		Steps     []struct {
+			Digest    string `json:"digest"`
+			CreatedBy string `json:"created_by"`
+		} `json:"steps"`
+	}
+
+	get := func(t *testing.T, digest string) image {
+		t.Helper()
+
+		w := getImage(t, repo, imagePackages{}, false, digest)
+
+		var img image
+		if err := json.Unmarshal(w.Body.Bytes(), &img); err != nil || w.Code != http.StatusOK || img.Digest != digest {
+			t.Fatalf("status = %d, body = %s (%v)", w.Code, w.Body, err)
+		}
+
+		return img
+	}
+
+	t.Run("steps and layers", func(t *testing.T) {
+		img := get(t, testDigest("a"))
+		if img.Platform != "linux/amd64" || img.Size != 20 || !img.History || len(img.Steps) != 3 ||
+			img.Steps[1].Digest != "" || img.Steps[2].Digest != testDigest("2") || img.Steps[2].CreatedBy != "RUN x" {
+			t.Errorf("image = %+v", img)
+		}
+	})
+
+	t.Run("an escaped colon", func(t *testing.T) {
+		if w := getImage(t, repo, imagePackages{}, false, strings.Replace(testDigest("a"), ":", "%3A", 1)); w.Code != http.StatusOK {
+			t.Errorf("status = %d: %s", w.Code, w.Body)
+		}
+	})
+
+	t.Run("a config that is not cached leaves the layers", func(t *testing.T) {
+		if img := get(t, testDigest("b")); img.History || len(img.Steps) != 1 || img.Steps[0].Digest != testDigest("1") {
+			t.Errorf("image = %+v", img)
+		}
+	})
+
+	t.Run("an index lists its platforms", func(t *testing.T) {
+		if img := get(
+			t,
+			testDigest("d"),
+		); len(img.Platforms) != 1 || img.Platforms[0]["digest"] != testDigest("a") ||
+			len(img.Steps) != 0 {
+			t.Errorf("image = %+v", img)
+		}
+	})
+}
+
+func TestGetImageRefuses(t *testing.T) {
+	docker := &models.Repository{ID: "r", Name: "images", Format: "docker", RepoType: "hosted"}
+
+	for _, tt := range []struct {
+		name   string
+		repo   *models.Repository
+		digest string
+		want   int
+	}{
+		{"an unknown digest", docker, testDigest("f"), http.StatusNotFound},
+		{"a config blob", docker, testDigest("c"), http.StatusNotFound},
+		{"a tag", docker, "latest", http.StatusBadRequest},
+		{"another format", &models.Repository{Name: "images", Format: "npm"}, testDigest("a"), http.StatusBadRequest},
+		{"a group", &models.Repository{Name: "images", Format: "docker", RepoType: "group"}, testDigest("a"), http.StatusBadRequest},
+		{"an unknown repository", &models.Repository{Name: "other", Format: "docker"}, testDigest("a"), http.StatusNotFound},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if w := getImage(t, tt.repo, imagePackages{}, false, tt.digest); w.Code != tt.want {
+				t.Errorf("status = %d, want %d: %s", w.Code, tt.want, w.Body)
+			}
+		})
+	}
+}
+
+func TestGetImagePackages(t *testing.T) {
+	repo := &models.Repository{ID: "r", Name: "images", Format: "docker", RepoType: "proxy"}
+	path := testDigest("a") + "/packages"
+	pkgs := imagePackages{
+		comps: []sbom.Component{
+			{Name: "bash", Version: "5"},
+			{Name: "curl", Version: "8", PURL: "pkg:deb/debian/curl@8"},
+			{Name: "x", Version: "1"},
+		},
+		// bash is also proven by the package database a later layer wrote.
+		layers: map[string][]string{"bash@5": {testDigest("2"), testDigest("1")}, "pkg:deb/debian/curl@8": {testDigest("4")}},
+	}
+
+	t.Run("each with its layer", func(t *testing.T) {
+		w := getImage(t, repo, pkgs, true, path)
+
+		var got imagePackagesResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || !got.SBOM || len(got.Packages) != 3 {
+			t.Fatalf("status = %d, body = %s (%v)", w.Code, w.Body, err)
+		}
+
+		for n, want := range []string{testDigest("1"), testDigest("2"), ""} {
+			if p := got.Packages[n]; p.Layer != want {
+				t.Errorf("layer of %s = %q, want %q", p.Name, p.Layer, want)
+			}
+		}
+	})
+
+	for _, tt := range []struct {
+		name  string
+		err   error
+		admin bool
+		want  int
+		body  string
+	}{
+		{"without an SBOM", imagesbom.ErrNoSBOM, true, http.StatusOK, `{"sbom":false,"packages":[]}`},
+		{"with a damaged SBOM", sbom.ErrUnreadable, true, http.StatusUnprocessableEntity, "invalid_sbom"},
+		{"when storage fails", io.ErrUnexpectedEOF, true, http.StatusInternalServerError, "internal_error"},
+		{"for a caller without security access", nil, false, http.StatusForbidden, "forbidden"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := getImage(t, repo, imagePackages{err: tt.err}, tt.admin, path)
+			if w.Code != tt.want || !strings.Contains(w.Body.String(), tt.body) {
+				t.Errorf("status = %d, body = %s; want %d %s", w.Code, w.Body, tt.want, tt.body)
+			}
+		})
+	}
+}
