@@ -522,7 +522,7 @@ func (e *Engine) stageBlobs(ctx context.Context, pc *pullCtx, key string, blobs 
 
 		sb, err := e.stageBlob(ctx, pc, key, ref, held)
 		if err != nil {
-			cleanupStaged(staged)
+			e.keepStaged(staged)
 
 			return nil, err
 		}
@@ -563,6 +563,19 @@ func (e *Engine) stageBlob(ctx context.Context, pc *pullCtx, key string, ref Blo
 	}
 
 	return &stagedBlob{ref: ref, path: path, size: st.Size()}, nil
+}
+
+// keepStaged puts the finished downloads of a unit that could not be staged as
+// a whole back among the partials, where the next pull finds them complete and
+// only verifies them.
+func (e *Engine) keepStaged(staged []stagedBlob) {
+	for _, s := range staged {
+		e.spool.demote(s.path, s.ref.SHA256)
+	}
+
+	if len(staged) > 0 {
+		e.spool.sweep(time.Now())
+	}
 }
 
 func cleanupStaged(staged []stagedBlob) {
