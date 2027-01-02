@@ -141,9 +141,11 @@ func NewGroupMetadataWorker(
 		defer cancel()
 
 		err := w.generate(ctx, groupID, "", false, nil)
-		if errors.Is(err, group.ErrNoRepodata) {
-			// Nothing to merge is a property of the members, not a failure;
-			// requests for the index explain it.
+		if errors.Is(err, group.ErrNoRepodata) || errors.Is(err, group.ErrDistNotFound) {
+			// Nothing to merge is a property of the members, not a failure:
+			// an empty or fully blocked group, or members with no rpm
+			// repodata. Requests for the index explain it. The next change of
+			// the members starts a new generation.
 			w.log.Infow("group metadata not generated", "group_id", groupID, "reason", err.Error())
 			return nil
 		}
