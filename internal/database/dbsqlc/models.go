@@ -1759,7 +1759,8 @@ type VulnResult struct {
 	// Highest EPSS score among the findings; NULL when none has one.
 	MaxEpss *float64 `db:"max_epss" json:"max_epss"`
 	// The finding is for a proxy package version whose cache holds only metadata files (a Maven .pom), not the artifact itself.
-	MetadataOnly bool `db:"metadata_only" json:"metadata_only"`
+	MetadataOnly bool   `db:"metadata_only" json:"metadata_only"`
+	Bundled      []byte `db:"bundled" json:"bundled"`
 }
 
 // Webhook subscriptions for artifact lifecycle events
