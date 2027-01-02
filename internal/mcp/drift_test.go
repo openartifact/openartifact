@@ -78,6 +78,8 @@ var driftTable = []driftDecision{
 		pattern: "repositories/gate",
 		reason:  "CI gate verdict for an image digest; get_vulnerabilities reports the findings it is computed from",
 	},
+	{pattern: "repositories/images", reason: "layers and build steps of an image; not part of the assistant surface yet"},
+	{pattern: "repositories/images/packages", reason: "packages of an image by layer; not part of the assistant surface yet"},
 	{pattern: "repositories/attestations", reason: "signature and provenance records of images; not part of the assistant surface yet"},
 	{pattern: "repositories/attestation-trust", reason: reasonRepoConfig},
 	{pattern: "repositories/vuln/scanners", reason: reasonRepoConfig},

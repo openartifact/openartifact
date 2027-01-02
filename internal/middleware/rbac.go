@@ -1285,7 +1285,7 @@ func isFilteredListRoute(method string, segs []string) bool {
 func isReadOnlyRoute(method string, segs []string) bool {
 	return isSafeMethod(method) && (len(segs) == 2 && segs[0] == "repository" && isPlainName(segs[1]) ||
 		isSecurityFindingsRoute(method, segs) || isRepoSecuritySummaryRoute(method, segs) ||
-		isRepoAvailabilityRoute(segs) || isRepoActivityRoute(method, segs) || isRepoAttestationsReadRoute(segs) ||
+		isRepoAvailabilityRoute(segs) || isRepoActivityRoute(method, segs) || isRepoAttestationsReadRoute(segs) || isRepoImageRoute(segs) ||
 		isRepoGateRoute(segs) || isRepoClientSetupRoute(segs)) || isRepoAvailabilityBatchRoute(method, segs)
 }
 
@@ -1323,6 +1323,14 @@ func isRepoAttestationsReadRoute(segs []string) bool {
 		!slices.Contains(segs, "")
 }
 
+// isRepoImageRoute reports whether segs (of an /api/v1/ path) is
+// repositories/{name}/images/{digest} (the caller's method is already known to be
+// safe): the layers of an image, readable by anyone who can pull it. The packages
+// below it are a security result (isSecurityResultRoute).
+func isRepoImageRoute(segs []string) bool {
+	return len(segs) == 4 && segs[0] == "repositories" && isPlainName(segs[1]) && segs[2] == "images" && segs[3] != ""
+}
+
 // isRepoGateRoute reports whether segs (of an /api/v1/ path) is
 // repositories/{name}/gate or repositories/{name}/vuln/scans/{id}/gate (the
 // caller's method is already known to be safe): the pass/fail verdicts a CI
@@ -1358,7 +1366,7 @@ func isSecurityResultRoute(method string, segs []string) bool {
 		"vuln/scans", "vuln/scans/*", "vuln/scans/*/export",
 		"license/scans", "license/scans/*",
 		"secrets/scans", "secrets/scans/*", "secrets/scans/*/export",
-		"sbom", "sbom/*", "sbom/*/download",
+		"sbom", "sbom/*", "sbom/*/download", "images/*/packages",
 		"vex", "vex/statements",
 	} {
 		if ok, err := path.Match(pattern, rest); ok && err == nil {

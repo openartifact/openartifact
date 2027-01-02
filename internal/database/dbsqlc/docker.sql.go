@@ -720,6 +720,34 @@ func (q *Queries) DockerBlobVisibleToImage(ctx context.Context, arg DockerBlobVi
 	return visible, err
 }
 
+const dockerContentHeld = `-- name: DockerContentHeld :one
+SELECT (EXISTS (
+    SELECT 1 FROM docker_manifests m
+    WHERE m.repository_id = $1::uuid AND m.digest = $2::text AND m.deleted_at IS NULL
+) OR EXISTS (
+    SELECT 1 FROM docker_blobs b
+    WHERE b.repository_id = $1::uuid AND b.digest = $2::text
+) OR EXISTS (
+    SELECT 1 FROM proxy_cache_entries e
+    WHERE e.repository_id = $1::uuid AND e.status_code = 200
+      AND e.blob_key = substr($2::text, 8)
+))::bool AS held
+`
+
+type DockerContentHeldParams struct {
+	RepositoryID string `db:"repository_id" json:"repository_id"`
+	Digest       string `db:"digest" json:"digest"`
+}
+
+// Whether the repository holds the content with this digest ("sha256:<hex>"): a
+// live manifest or a blob pushed to it, or a file cached from its upstream.
+func (q *Queries) DockerContentHeld(ctx context.Context, arg DockerContentHeldParams) (bool, error) {
+	row := q.db.QueryRow(ctx, dockerContentHeld, arg.RepositoryID, arg.Digest)
+	var held bool
+	err := row.Scan(&held)
+	return held, err
+}
+
 const dockerImageExists = `-- name: DockerImageExists :one
 SELECT EXISTS (
     SELECT 1 FROM docker_manifests
@@ -770,6 +798,111 @@ func (q *Queries) DockerImageReferencesBlob(ctx context.Context, arg DockerImage
 	var referenced bool
 	err := row.Scan(&referenced)
 	return referenced, err
+}
+
+const dockerImagesByDigest = `-- name: DockerImagesByDigest :many
+SELECT i.repository_id::uuid AS repository_id, i.package::text AS package, i.version::text AS version
+FROM (
+    (SELECT DISTINCT ON (t.repository_id, t.image) t.repository_id, r.name AS repository, t.image,
+            CASE WHEN t.image = '' THEN r.name ELSE r.name || '/' || t.image END AS package, t.name AS version
+     FROM docker_manifests m
+     JOIN docker_tags t ON t.repository_id = m.repository_id AND t.manifest_digest = m.digest AND t.image = m.image AND t.deleted_at IS NULL
+     JOIN repositories r ON r.id = m.repository_id AND r.deleted_at IS NULL
+     WHERE m.digest = $1::text AND m.deleted_at IS NULL
+     ORDER BY t.repository_id, t.image, t.name = $2::text DESC, t.updated_at DESC, t.name)
+    UNION ALL
+    (SELECT DISTINCT ON (e.repository_id, e.image) e.repository_id, r.name AS repository, e.image, e.cache_key AS package, '' AS version
+     FROM (SELECT c.repository_id, c.cache_key, c.updated_at, substring(c.cache_key FROM '^(.+)/manifests/[^/]+$') AS image,
+                  substring(c.cache_key FROM '[^/]+$') AS ref
+           FROM proxy_cache_entries c
+           WHERE c.blob_key = substr($1::text, 8) AND c.status_code = 200) e
+     JOIN repositories r ON r.id = e.repository_id AND r.deleted_at IS NULL AND r.format = 'docker'
+     WHERE e.image IS NOT NULL
+     ORDER BY e.repository_id, e.image, e.ref = $2::text DESC, e.ref LIKE 'sha256:%', e.updated_at DESC, e.ref)
+) i
+ORDER BY right('/' || $3::text, length(i.repository || i.image) + CASE WHEN i.image = '' THEN 1 ELSE 2 END)
+             = '/' || i.repository || CASE WHEN i.image = '' THEN '' ELSE '/' || i.image END DESC,
+         i.repository_id = $4::uuid DESC, i.repository, i.image
+LIMIT 100
+`
+
+type DockerImagesByDigestParams struct {
+	Digest       string `db:"digest" json:"digest"`
+	Tag          string `db:"tag" json:"tag"`
+	Name         string `db:"name" json:"name"`
+	RepositoryID string `db:"repository_id" json:"repository_id"`
+}
+
+type DockerImagesByDigestRow struct {
+	RepositoryID string `db:"repository_id" json:"repository_id"`
+	Package      string `db:"package" json:"package"`
+	Version      string `db:"version" json:"version"`
+}
+
+// The images of hosted and proxy repositories whose manifest has this digest: one
+// row per image, under the name and version its page has. Of its tags, the wanted
+// one wins, then the newest. A hosted image no tag points to has no page; a cached
+// one is listed under its digest. First the image the reference names
+// ("host/repo/image"), then those of the given repository.
+func (q *Queries) DockerImagesByDigest(ctx context.Context, arg DockerImagesByDigestParams) ([]DockerImagesByDigestRow, error) {
+	rows, err := q.db.Query(ctx, dockerImagesByDigest,
+		arg.Digest,
+		arg.Tag,
+		arg.Name,
+		arg.RepositoryID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []DockerImagesByDigestRow{}
+	for rows.Next() {
+		var i DockerImagesByDigestRow
+		if err := rows.Scan(&i.RepositoryID, &i.Package, &i.Version); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const dockerIndexesOfManifest = `-- name: DockerIndexesOfManifest :many
+SELECT dm.digest
+FROM docker_manifest_refs r
+JOIN docker_manifests dm ON dm.id = r.manifest_id AND dm.deleted_at IS NULL
+WHERE r.repository_id = $1::uuid AND r.kind = 'manifest' AND r.digest = $2::text
+GROUP BY dm.digest
+ORDER BY max(dm.created_at) DESC, dm.digest
+LIMIT 5
+`
+
+type DockerIndexesOfManifestParams struct {
+	RepositoryID string `db:"repository_id" json:"repository_id"`
+	Digest       string `db:"digest" json:"digest"`
+}
+
+// The live image indexes of the repository that list the manifest, newest first.
+func (q *Queries) DockerIndexesOfManifest(ctx context.Context, arg DockerIndexesOfManifestParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, dockerIndexesOfManifest, arg.RepositoryID, arg.Digest)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var digest string
+		if err := rows.Scan(&digest); err != nil {
+			return nil, err
+		}
+		items = append(items, digest)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const existingDockerUploadIDs = `-- name: ExistingDockerUploadIDs :many

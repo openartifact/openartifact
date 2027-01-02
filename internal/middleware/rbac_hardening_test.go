@@ -327,6 +327,11 @@ func TestClassifyAPIRoute(t *testing.T) {
 		},
 		{http.MethodDelete, "/api/v1/repositories/app/attestations", routeScope{action: "manage"}, "attestations are read-only"},
 		{
+			http.MethodGet, "/api/v1/repositories/app/images/sha256:abc", routeScope{action: "read", repoName: "app"},
+			"the layers of an image need repo read",
+		},
+		{http.MethodDelete, "/api/v1/repositories/app/images/sha256:abc", routeScope{action: "manage"}, "image layers are read-only"},
+		{
 			http.MethodPost, "/api/v1/repositories/app/attestations/reverify", routeScope{action: "manage", delegateRepo: "app"},
 			"reverification is delegated to the repository's admins",
 		},

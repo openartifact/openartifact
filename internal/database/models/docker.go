@@ -145,3 +145,11 @@ type DockerCatalogEntry struct {
 	Image      string
 	Sources    []*Repository
 }
+
+// StoredImage is an image by the package name and version its page has; an
+// image a proxy cached has no version.
+type StoredImage struct {
+	RepositoryID string
+	Package      string
+	Version      string
+}
