@@ -1112,6 +1112,7 @@ A signing key. Private key material is never part of the API.
 | `packages[].licenses` | array of string | yes | - |
 | `packages[].name` | string | yes | - |
 | `packages[].purl` | string | yes | - |
+| `packages[].scan_package` | string | yes | What the findings of an image scan call the package (`package`); empty when no scanner covers it |
 | `packages[].version` | string | yes | - |
 | `sbom` | boolean | yes | False when no SBOM of the image is stored: its packages are unknown |
 

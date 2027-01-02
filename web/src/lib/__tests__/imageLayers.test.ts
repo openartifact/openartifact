@@ -7,7 +7,7 @@ import type { ImagePackage, ImageStep } from '../../api/images'
 import type { VulnScan } from '../../api/security'
 import { countByLayer, imageFindings, layerNumbers, stepCommand, stepGroups } from '../imageLayers'
 
-const pkg = (name: string, layer: string): ImagePackage => ({ name, version: '1', purl: '', licenses: [], layer })
+const pkg = (name: string, layer: string): ImagePackage => ({ name, version: '1', purl: '', licenses: [], scan_package: '', layer })
 const scan = (...vulnerabilities: object[]): VulnScan => ({ vulnerabilities }) as unknown as VulnScan
 const step = (digest: string): ImageStep => ({ digest, media_type: '', size: 0, created_by: '', created_at: null })
 
@@ -36,6 +36,21 @@ describe('image layers', () => {
     expect(Object.fromEntries(countByLayer(findings))).toEqual({
       L1: { critical: 0, high: 0, medium: 0, low: 1 },
       L2: { critical: 1, high: 0, medium: 0, low: 0 },
+    })
+  })
+
+  it('finds the layer by the name the scanner uses, before the one the SBOM shows', () => {
+    const maven = { ...pkg('log4j-core', 'L1'), scan_package: 'org.apache.logging.log4j:log4j-core@1' }
+    const scoped = { ...pkg('core', 'L2'), scan_package: '@acme/core@1' }
+    const plain = { ...pkg('core', 'L3'), scan_package: 'core@1' }
+    const names = [maven.scan_package, scoped.scan_package, plain.scan_package, 'log4j-core@1']
+    const found = imageFindings([scan(...names.map((name) => ({ id: 'CVE-1', severity: 'LOW', package: name })))], [maven, scoped, plain])
+
+    expect(Object.fromEntries(found.map((f) => [f.package, f.layer]))).toEqual({
+      [maven.scan_package]: 'L1',
+      [scoped.scan_package]: 'L2',
+      [plain.scan_package]: 'L3',
+      'log4j-core@1': 'L1',
     })
   })
 

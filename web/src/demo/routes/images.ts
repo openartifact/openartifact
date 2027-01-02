@@ -28,7 +28,7 @@ const PACKAGES: Ok<GetApiV1RepositoriesByNameImagesByDigestPackagesResponses>['p
   ['libssl3', '3.0.13-1~deb12u1', 'Apache-2.0', 1],
   ['libtinfo6', '6.4-4', 'MIT-open-group', 1],
   ['libwebp7', '1.2.4-0.2', 'BSD-3-Clause', 2],
-].map(([name, version, license, n]) => ({ name: String(name), version: String(version), purl: '', licenses: [String(license)], layer: layer(Number(n)) }))
+].map(([name, version, license, n]) => ({ name: String(name), version: String(version), purl: '', licenses: [String(license)], scan_package: `${name}@${version}`, layer: layer(Number(n)) }))
 
 function findImage({ state, params }: DemoRequest, repo: DemoRepository): DemoFile | undefined {
   return repoFiles(state, repo).find((f) => f.format === 'docker' && params.digest === `sha256:${f.sha256}`)

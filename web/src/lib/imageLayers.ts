@@ -26,12 +26,15 @@ export function stepCommand(createdBy: string): string {
   return shell.test(text) ? text.replace(shell, 'RUN ') : text
 }
 
-const packageKey = (p: Pick<ImagePackage, 'name' | 'version'>): string => `${p.name}@${p.version}`
-
 /** The findings of the image's scans, most urgent first, each tied to the layer of its package. */
 export function imageFindings(scans: readonly VulnScan[], packages: readonly ImagePackage[]): ImageFinding[] {
   const layers = new Map<string, string>()
-  for (const p of packages) if (p.layer && !layers.has(packageKey(p))) layers.set(packageKey(p), p.layer)
+  const add = (key: string, layer: string): void => {
+    if (key && layer && !layers.has(key)) layers.set(key, layer)
+  }
+  for (const p of packages) add(p.scan_package, p.layer)
+  // An imported report names packages its own way, often as the SBOM does.
+  for (const p of packages) add(`${p.name}@${p.version}`, p.layer)
   const found = new Map<string, ImageFinding>()
   for (const scan of scans) {
     for (const f of vulnFindings(scan)) {

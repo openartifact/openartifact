@@ -159,6 +159,7 @@
                 "version",
                 "purl",
                 "licenses",
+                "scan_package",
                 "layer"
               ],
               "properties": {
@@ -176,6 +177,10 @@
                   "items": {
                     "type": "string"
                   }
+                },
+                "scan_package": {
+                  "type": "string",
+                  "description": "What the findings of an image scan call the package (`package`); empty when no scanner covers it"
                 },
                 "layer": {
                   "type": "string",

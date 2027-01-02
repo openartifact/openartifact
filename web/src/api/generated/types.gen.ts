@@ -62,6 +62,10 @@ export type ImagePackages = {
         purl: string;
         licenses: Array<string>;
         /**
+         * What the findings of an image scan call the package (`package`); empty when no scanner covers it
+         */
+        scan_package: string;
+        /**
          * Digest of the layer that brought the package in; empty when the SBOM does not say
          */
         layer: string;

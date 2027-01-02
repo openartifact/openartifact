@@ -221,6 +221,7 @@ func TestGetImagePackages(t *testing.T) {
 			{Name: "bash", Version: "5"},
 			{Name: "curl", Version: "8", PURL: "pkg:deb/debian/curl@8"},
 			{Name: "x", Version: "1"},
+			{Name: "log4j-core", Version: "2.14.1", PURL: "pkg:maven/org.apache.logging.log4j/log4j-core@2.14.1"},
 		},
 		// bash is also proven by the package database a later layer wrote.
 		layers: map[string][]string{"bash@5": {testDigest("2"), testDigest("1")}, "pkg:deb/debian/curl@8": {testDigest("4")}},
@@ -230,13 +231,19 @@ func TestGetImagePackages(t *testing.T) {
 		w := getImage(t, repo, pkgs, true, path)
 
 		var got imagePackagesResponse
-		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || !got.SBOM || len(got.Packages) != 3 {
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || !got.SBOM || len(got.Packages) != 4 {
 			t.Fatalf("status = %d, body = %s (%v)", w.Code, w.Body, err)
 		}
 
 		for n, want := range []string{testDigest("1"), testDigest("2"), ""} {
 			if p := got.Packages[n]; p.Layer != want {
 				t.Errorf("layer of %s = %q, want %q", p.Name, p.Layer, want)
+			}
+		}
+
+		for n, want := range []string{"", "curl@8", "", "org.apache.logging.log4j:log4j-core@2.14.1"} {
+			if p := got.Packages[n]; p.ScanPackage != want {
+				t.Errorf("scan package of %s = %q, want %q", p.Name, p.ScanPackage, want)
 			}
 		}
 	})

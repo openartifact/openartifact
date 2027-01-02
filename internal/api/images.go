@@ -22,6 +22,7 @@ import (
 	"github.com/openartifact/openartifact/internal/sbom"
 	"github.com/openartifact/openartifact/internal/storage"
 	"github.com/openartifact/openartifact/internal/urlparams"
+	"github.com/openartifact/openartifact/internal/vuln"
 	"github.com/openartifact/openartifact/pkg/logger"
 )
 
@@ -103,6 +104,9 @@ type imagePackage struct {
 	Version  string   `json:"version"`
 	PURL     string   `json:"purl"`
 	Licenses []string `json:"licenses"`
+	// ScanPackage is what the findings of an image scan call the package, ""
+	// when no scanner covers it.
+	ScanPackage string `json:"scan_package"`
 	// Layer is the digest of the layer that brought the package in, "" when the
 	// SBOM does not say.
 	Layer string `json:"layer"`
@@ -159,6 +163,10 @@ func (h *ImagesHandler) handlePackages(w http.ResponseWriter, r *http.Request) {
 		}
 		if p.Licenses == nil {
 			p.Licenses = []string{}
+		}
+
+		if scanned, ok := vuln.PackageFromPURL(c.PURL); ok {
+			p.ScanPackage = scanned.Label()
 		}
 
 		resp.Packages = append(resp.Packages, p)
