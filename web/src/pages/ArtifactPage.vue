@@ -170,6 +170,9 @@ const crumbs = computed(() => {
   return requestedVersion.value ? [...trail, { label: requestedVersion.value }] : trail
 })
 
+// A proxy also lists the layers it cached as files (`<image>/blobs/<digest>`): those are no images.
+const cachedBlob = computed(() => repository.value?.repo_type === 'proxy' && /\/blobs\/[a-z0-9]+:[0-9a-f]+$/.test(pkgName.value))
+
 const tabs = computed(() =>
   packageTabDefs({
     versionCount: versions.value.length,
@@ -177,8 +180,7 @@ const tabs = computed(() =>
     securityFlag: securityFlag(summary.value),
     canSeeActivity: caps.value.maintain,
     canSeeSbom: caps.value.admin,
-    // A proxy also lists the layers it cached as files: those are no images.
-    canSeeLayers: format.value === 'docker' && explainable.value && !pkgName.value.includes('/blobs/'),
+    canSeeLayers: format.value === 'docker' && explainable.value && !cachedBlob.value,
     canSeeAttestations: format.value === 'docker',
     canSeeDependents: format.value === 'maven',
   }),
