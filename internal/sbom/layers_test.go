@@ -51,6 +51,18 @@ func TestReadComponentLayers(t *testing.T) {
 				{"SPDXID":"B","name":"b","versionInfo":"1","annotations":[{"comment":"LayerDiffID: ` + l2 + `"}]}],"files":null}`,
 			map[string][]string{"a@1": {l1}, "b@1": {l2}},
 		},
+		{
+			"a layer stated by packages of one component and by their files", "spdx-json",
+			`{"packages":[{"SPDXID":"A","name":"a","versionInfo":"1","attributionTexts":["LayerDiffID: ` + l1 + `"]},
+				{"SPDXID":"B","name":"a","versionInfo":"1"}],
+			"files":[{"SPDXID":"F1","comment":"layerID: ` + l1 + `"},{"SPDXID":"F2","comment":"layerID: ` + l2 + `"}],
+			"relationships":[
+				{"spdxElementId":"A","relatedSpdxElement":"F1","relationshipType":"CONTAINS"},
+				{"spdxElementId":"A","relatedSpdxElement":"F2","relationshipType":"CONTAINS"},
+				{"spdxElementId":"B","relatedSpdxElement":"F1","relationshipType":"CONTAINS"},
+				{"spdxElementId":"B","relatedSpdxElement":"F2","relationshipType":"CONTAINS"}]}`,
+			map[string][]string{"a@1": {l1, l2}},
+		},
 		{"a format without layers", "spdx", "SPDXVersion: SPDX-2.3\nPackageName: zlib\n", map[string][]string{}},
 	}
 

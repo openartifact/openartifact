@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -244,15 +243,36 @@ func (d *spdxLayerDoc) addRelationship(raw json.RawMessage) error {
 	return nil
 }
 
+// join adds the layers of the files that prove a package to those the package
+// states itself, each layer once per component.
 func (d *spdxLayerDoc) join() {
+	// Packages can share a component key, so the sets outlive one package.
+	seen := map[string]map[string]struct{}{}
+
 	for pkg, files := range d.evidence {
 		key, ok := d.keys[pkg]
 		if !ok {
 			continue
 		}
 
+		known := seen[key]
+		if known == nil {
+			known = make(map[string]struct{}, len(d.layers[key]))
+			for _, layer := range d.layers[key] {
+				known[layer] = struct{}{}
+			}
+
+			seen[key] = known
+		}
+
 		for _, f := range files {
-			if layer := d.files[f]; layer != "" && !slices.Contains(d.layers[key], layer) {
+			layer := d.files[f]
+			if layer == "" {
+				continue
+			}
+
+			if _, dup := known[layer]; !dup {
+				known[layer] = struct{}{}
 				d.layers[key] = append(d.layers[key], layer)
 			}
 		}
