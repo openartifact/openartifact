@@ -324,7 +324,8 @@ func fetchList(client *Client, path, listKey string) []map[string]any {
 // and the list under listKey) and returns every item. sizeParam is the page
 // size query parameter ("limit" or "per_page"). A response without "total" is the
 // whole list: a server that does not page the endpoint ignores the page
-// parameters. A page that brings nothing new also ends the walk.
+// parameters. "has_more", where the response has it, decides instead of "total",
+// which can be a lower bound. A page that brings nothing new also ends the walk.
 func fetchAllPages(client *Client, path, listKey, sizeParam string, size int) []map[string]any {
 	sep := "?"
 	if strings.Contains(path, "?") {
@@ -352,7 +353,8 @@ func fetchAllPages(client *Client, path, listKey, sizeParam string, size int) []
 		}
 
 		var meta struct {
-			Total *int `json:"total"`
+			Total   *int  `json:"total"`
+			HasMore *bool `json:"has_more"`
 		}
 		_ = json.Unmarshal(body, &meta)
 
@@ -370,6 +372,14 @@ func fetchAllPages(client *Client, path, listKey, sizeParam string, size int) []
 		}
 
 		all = append(all, items...)
+
+		if meta.HasMore != nil {
+			if !*meta.HasMore {
+				return all
+			}
+
+			continue
+		}
 
 		if meta.Total == nil || len(items) < size || (*meta.Total > 0 && len(all) >= *meta.Total) {
 			return all

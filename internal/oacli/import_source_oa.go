@@ -162,7 +162,8 @@ func (s *openartifactSource) listPackages(ctx context.Context, repo sourceRepo) 
 
 	for page := 1; ; page++ {
 		var resp struct {
-			Total    int         `json:"total"`
+			listPage
+
 			Packages []oaPackage `json:"packages"`
 		}
 
@@ -174,7 +175,7 @@ func (s *openartifactSource) listPackages(ctx context.Context, repo sourceRepo) 
 
 		out = append(out, resp.Packages...)
 
-		if len(resp.Packages) == 0 || len(out) >= resp.Total {
+		if resp.last(len(resp.Packages), len(out)) {
 			return out, nil
 		}
 	}
