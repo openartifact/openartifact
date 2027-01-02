@@ -30,7 +30,27 @@ type imageContent struct {
 	attRepoDB
 	storage.BlobStore
 
-	data map[string]string
+	data      map[string]string
+	referrers map[string][]*models.DockerManifest
+	signed    signedAttachments
+}
+
+// signedAttachments are the indexed attachments, by subject; their predicate is always the same.
+type signedAttachments struct {
+	rows      map[string][]*models.OCIAttestation
+	predicate string
+}
+
+func (c imageContent) ListDockerReferrers(_ context.Context, _, subject string) ([]*models.DockerManifest, error) {
+	return c.referrers[subject], nil
+}
+
+func (s signedAttachments) List(_ context.Context, _, subject string, _ *string) ([]*models.OCIAttestation, error) {
+	return s.rows[subject], nil
+}
+
+func (s signedAttachments) Predicate(context.Context, *models.OCIAttestation) (json.RawMessage, error) {
+	return json.RawMessage(s.predicate), nil
 }
 
 func (c imageContent) DockerContentHeld(_ context.Context, _, digest string) (bool, error) {
@@ -83,9 +103,15 @@ func getImage(t *testing.T, repo *models.Repository, pkgs imagePackages, admin b
 		testDigest("d"): `{"manifests":[{"digest":"` + testDigest("a") + `","platform":{"os":"linux","architecture":"amd64"}}]}`,
 	}}
 
+	return serveImageOf(t, db, pkgs, admin, path)
+}
+
+func serveImageOf(t *testing.T, db imageContent, pkgs imagePackages, admin bool, path string) *httptest.ResponseRecorder {
+	t.Helper()
+
 	log := newServerTestLogger(t)
 	r := chi.NewRouter()
-	NewImagesHandler(db, log, auth.NewEvaluator(nil, log, false), db, pkgs).RegisterAuthed(r)
+	NewImagesHandler(db, log, auth.NewEvaluator(nil, log, false), db, pkgs, db.signed).RegisterAuthed(r)
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/repositories/images/images/"+path, nil)
 	if admin {

@@ -11,6 +11,33 @@ import (
 	"testing"
 )
 
+// TestListDockerReferrers: the live manifests about an image, whatever image of
+// the repository they were pushed to.
+func TestListDockerReferrers(t *testing.T) {
+	pg := newQuotaTestDB(t, 8)
+	s := newQuotaSeeder(t, pg, "referrers", "docker")
+	other := newQuotaSeeder(t, pg, "referrers-other", "docker")
+	digest := func(c string) string { return "sha256:" + strings.Repeat(c, 64) }
+
+	refer := func(s *quotaSeeder, image, c string) string {
+		id := seedManifest(s, image, digest(c), false)
+		s.exec(`UPDATE docker_manifests SET subject_digest = $2 WHERE id = $1`, id, digest("a"))
+
+		return id
+	}
+
+	seedManifest(s, "app", digest("a"), false)
+	refer(s, "app", "b")
+	refer(s, "app/sigs", "c")
+	s.exec(`UPDATE docker_manifests SET deleted_at = now() WHERE id = $1`, refer(s, "app", "d"))
+	refer(other, "app", "e")
+
+	got, err := pg.ListDockerReferrers(t.Context(), s.repo, digest("a"))
+	if err != nil || len(got) != 2 || got[0].Digest != digest("b") || got[1].Digest != digest("c") || got[0].CreatedAt.IsZero() {
+		t.Errorf("ListDockerReferrers = %+v, %v; want b and c", got, err)
+	}
+}
+
 // TestDockerContentHeld: a repository holds its live manifests, its blobs and
 // what it cached, and nothing of another repository.
 func TestDockerContentHeld(t *testing.T) {

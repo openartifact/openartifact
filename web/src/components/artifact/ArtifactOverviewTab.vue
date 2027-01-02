@@ -35,6 +35,8 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       </ul>
     </section>
 
+    <ImageAttachments v-if="ctx.imageDigests.value.length > 0 && ctx.repository.value?.repo_type !== 'group'" />
+
     <section v-if="metadata.length > 0" aria-labelledby="artifact-metadata">
       <h2 id="artifact-metadata" class="mb-2 text-base font-semibold text-foreground">{{ t('artifact.overview.metadata') }}</h2>
       <ListTable :columns="KV_COLUMNS" :rows="metadata" row-key="key" :caption="t('artifact.overview.metadata')" :limit="metadata.length">
@@ -88,6 +90,7 @@ import { PencilIcon } from '@heroicons/vue/24/outline'
 import AppButton from '../AppButton.vue'
 import ListTable, { type ListColumn } from '../ui/ListTable.vue'
 import ArtifactPropertiesDrawer from './ArtifactPropertiesDrawer.vue'
+import ImageAttachments from './ImageAttachments.vue'
 import { getArtifactProperties, type ArtifactProperties } from '../../api/artifactProperties'
 import { ApiError } from '../../api/client'
 import { useArtifactContext } from '../../composables/useArtifact'

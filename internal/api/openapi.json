@@ -51,7 +51,8 @@
           "created_at",
           "size",
           "steps",
-          "history"
+          "history",
+          "attachments"
         ],
         "properties": {
           "digest": {
@@ -102,6 +103,112 @@
           "history": {
             "type": "boolean",
             "description": "False when the build steps are unknown: `steps` then lists the layers only"
+          },
+          "attachments": {
+            "type": "array",
+            "description": "What is attached to the image and to each of its platforms",
+            "items": {
+              "type": "object",
+              "required": [
+                "digest",
+                "subject",
+                "platform",
+                "kind",
+                "predicate_type",
+                "signed",
+                "verified",
+                "created_at",
+                "provenance"
+              ],
+              "properties": {
+                "digest": {
+                  "type": "string",
+                  "description": "Digest of the document, or of the manifest that carries it"
+                },
+                "subject": {
+                  "type": "string",
+                  "description": "Digest of the image it is about: the requested one or a platform"
+                },
+                "platform": {
+                  "type": "string",
+                  "description": "os/arch[/variant] of the subject; empty for the requested image"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "sbom",
+                    "provenance",
+                    "vex",
+                    "signature",
+                    "attestation"
+                  ]
+                },
+                "predicate_type": {
+                  "type": "string",
+                  "description": "Predicate, artifact or media type"
+                },
+                "signed": {
+                  "type": "boolean",
+                  "description": "False for a document nobody signed, such as the SBOM and provenance of `docker buildx build`"
+                },
+                "verified": {
+                  "type": "boolean",
+                  "description": "The signature matches the repository's attestation trust"
+                },
+                "created_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "provenance": {
+                  "type": [
+                    "object",
+                    "null"
+                  ],
+                  "description": "What an SLSA provenance says of the build; null for another kind, or when it cannot be read. A value the build did not record is empty.",
+                  "required": [
+                    "builder",
+                    "build_type",
+                    "source",
+                    "revision",
+                    "started_at",
+                    "finished_at"
+                  ],
+                  "properties": {
+                    "builder": {
+                      "type": "string"
+                    },
+                    "build_type": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "Repository the image was built from, without credentials"
+                    },
+                    "revision": {
+                      "type": "string",
+                      "description": "Commit the image was built from"
+                    },
+                    "started_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    },
+                    "finished_at": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "format": "date-time"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -12032,7 +12139,7 @@
           {}
         ],
         "summary": "Get the layers of an image",
-        "description": "Describes an image of a hosted or proxy docker repository from its manifest and config: the build steps, oldest first, with the layer each one wrote. For a multi-platform image only `platforms` is filled: request the digest of one of them. A proxy describes the images it has cached; until the config is cached too, `history` is false and the steps are the layers alone. Needs read access to the repository.",
+        "description": "Describes an image of a hosted or proxy docker repository from its manifest and config: the build steps, oldest first, with the layer each one wrote. For a multi-platform image only `platforms` is filled: request the digest of one of them. `attachments` lists the SBOMs, build provenance, VEX documents and signatures of the image and its platforms. A proxy describes the images it has cached; until the config is cached too, `history` is false and the steps are the layers alone. Needs read access to the repository.",
         "tags": [
           "Repositories"
         ],

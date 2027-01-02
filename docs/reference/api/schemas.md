@@ -1084,6 +1084,22 @@ A signing key. Private key material is never part of the API.
 
 | Field | Type | Required | Description |
 |---|---|---|---|
+| `attachments` | array of object | yes | What is attached to the image and to each of its platforms |
+| `attachments[].created_at` | string (date-time) | yes | Nullable. |
+| `attachments[].digest` | string | yes | Digest of the document, or of the manifest that carries it |
+| `attachments[].kind` | string | yes | One of: `sbom`, `provenance`, `vex`, `signature`, `attestation`. |
+| `attachments[].platform` | string | yes | os/arch[/variant] of the subject; empty for the requested image |
+| `attachments[].predicate_type` | string | yes | Predicate, artifact or media type |
+| `attachments[].provenance` | object | yes | What an SLSA provenance says of the build; null for another kind, or when it cannot be read. A value the build did not record is empty. Nullable. |
+| `attachments[].provenance.build_type` | string | yes | - |
+| `attachments[].provenance.builder` | string | yes | - |
+| `attachments[].provenance.finished_at` | string (date-time) | yes | Nullable. |
+| `attachments[].provenance.revision` | string | yes | Commit the image was built from |
+| `attachments[].provenance.source` | string | yes | Repository the image was built from, without credentials |
+| `attachments[].provenance.started_at` | string (date-time) | yes | Nullable. |
+| `attachments[].signed` | boolean | yes | False for a document nobody signed, such as the SBOM and provenance of `docker buildx build` |
+| `attachments[].subject` | string | yes | Digest of the image it is about: the requested one or a platform |
+| `attachments[].verified` | boolean | yes | The signature matches the repository's attestation trust |
 | `created_at` | string (date-time) | yes | Nullable. |
 | `digest` | string | yes | - |
 | `history` | boolean | yes | False when the build steps are unknown: `steps` then lists the layers only |

@@ -135,11 +135,29 @@ Pushing an SBOM also starts a vulnerability scan of the image. Other ways to att
 
 A proxy repository shows the layers of the images it has cached; it reads no SBOM, so packages and vulnerabilities stay empty. Until a client has pulled the image, the build commands can be missing and only the layers are listed. A group repository has no **Layers** tab: open the image in the member repository.
 
-The same data is in the API:
+### SBOM, provenance and VEX of an image
+
+The **Overview** and **Attestations** tabs of an image list what is attached to it and to each of its platforms, in **SBOM, provenance and VEX**:
+
+- the SBOM and the build provenance that a build pushes with the image. Publish both with:
+
+  ```sh
+  docker buildx build --sbom=true --provenance=true --push -t HOST/REPO/app:1.0 .
+  ```
+
+- signatures, attestations and VEX documents pushed for the image, for example with `cosign attest`;
+- for administrators, the SBOM reports stored for the image and the number of [VEX decisions](../security/sbom.md#vex) recorded for it.
+
+For provenance the list shows the source repository and commit, the builder and the build date, as far as the build recorded them. "Not signed" is normal for what `docker buildx` publishes: it does not sign. "Verified" means that the signature matches the [trust configuration](../security/attestations.md) of the repository.
+
+A proxy repository lists only what it has cached: a normal `docker pull` does not fetch the SBOM and provenance of an image.
+
+### Image data in the API
+
 
 | Request | Answer | Access |
 |---|---|---|
-| `GET /api/v1/repositories/{name}/images/{digest}` | build steps, layers and platforms | read access to the repository |
+| `GET /api/v1/repositories/{name}/images/{digest}` | build steps, layers, platforms and `attachments` (SBOM, provenance, VEX, signatures) | read access to the repository |
 | `GET /api/v1/repositories/{name}/images/{digest}/packages` | packages, each with its layer | administrators and holders of `security_read` |
 
 `{digest}` is the manifest digest (`sha256:<hex>`). For a multi-platform image the first request lists the `platforms`; ask again with the digest of one of them.

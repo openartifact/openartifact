@@ -30,6 +30,54 @@ export type ImageDetail = {
      * False when the build steps are unknown: `steps` then lists the layers only
      */
     history: boolean;
+    /**
+     * What is attached to the image and to each of its platforms
+     */
+    attachments: Array<{
+        /**
+         * Digest of the document, or of the manifest that carries it
+         */
+        digest: string;
+        /**
+         * Digest of the image it is about: the requested one or a platform
+         */
+        subject: string;
+        /**
+         * os/arch[/variant] of the subject; empty for the requested image
+         */
+        platform: string;
+        kind: 'sbom' | 'provenance' | 'vex' | 'signature' | 'attestation';
+        /**
+         * Predicate, artifact or media type
+         */
+        predicate_type: string;
+        /**
+         * False for a document nobody signed, such as the SBOM and provenance of `docker buildx build`
+         */
+        signed: boolean;
+        /**
+         * The signature matches the repository's attestation trust
+         */
+        verified: boolean;
+        created_at: string | null;
+        /**
+         * What an SLSA provenance says of the build; null for another kind, or when it cannot be read. A value the build did not record is empty.
+         */
+        provenance: {
+            builder: string;
+            build_type: string;
+            /**
+             * Repository the image was built from, without credentials
+             */
+            source: string;
+            /**
+             * Commit the image was built from
+             */
+            revision: string;
+            started_at: string | null;
+            finished_at: string | null;
+        } | null;
+    }>;
 };
 
 export type ImagePackages = {

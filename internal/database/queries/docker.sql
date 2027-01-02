@@ -744,3 +744,12 @@ SELECT (EXISTS (
     WHERE e.repository_id = sqlc.arg(repository_id)::uuid AND e.status_code = 200
       AND e.blob_key = substr(sqlc.arg(digest)::text, 8)
 ))::bool AS held;
+
+-- name: ListDockerReferrers :many
+-- The live manifests, of any image of the repository, whose subject is the
+-- digest: signatures, SBOMs and attestations attached to it. At most 50.
+SELECT id, digest, created_at
+FROM docker_manifests
+WHERE repository_id = sqlc.arg(repository_id)::uuid AND subject_digest = sqlc.arg(subject_digest)::text AND deleted_at IS NULL
+ORDER BY created_at, digest
+LIMIT 50;

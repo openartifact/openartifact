@@ -46,7 +46,21 @@ function getImage(req: DemoRequest, repo: DemoRepository): Ok<GetApiV1Repositori
       created_at: file.created_at,
     }),
   )
-  return { digest: `sha256:${file.sha256}`, platforms: [], platform: 'linux/amd64', created_at: file.created_at, size: file.size, steps, history: true }
+  const digest = `sha256:${file.sha256}`
+  const attached = { subject: digest, platform: '', signed: false, verified: false, created_at: null }
+  return {
+    digest, platforms: [], platform: 'linux/amd64', created_at: file.created_at, size: file.size, steps, history: true,
+    attachments: [
+      { ...attached, digest: layer(8), kind: 'sbom', predicate_type: 'https://spdx.dev/Document', provenance: null },
+      {
+        ...attached, digest: layer(9), kind: 'provenance', predicate_type: 'https://slsa.dev/provenance/v1',
+        provenance: {
+          builder: 'https://ci.example.com/builder', build_type: 'https://github.com/moby/buildkit/blob/master/docs/attestations/slsa-definitions.md',
+          source: 'https://git.example.com/acme/app', revision: '9f1c2d3', started_at: file.created_at, finished_at: file.created_at,
+        },
+      },
+    ],
+  }
 }
 
 function imagePackages(req: DemoRequest, repo: DemoRepository): Ok<GetApiV1RepositoriesByNameImagesByDigestPackagesResponses> | Response {

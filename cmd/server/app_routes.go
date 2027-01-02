@@ -379,8 +379,10 @@ func (a *app) registerSupplyChainRoutes() {
 	sbomHandler.WithAttacher(a.feat.attacher).RegisterAuthed(authedAPI)
 	api.NewAttestationAttachHandler(db, log, evaluator, a.feat.attacher, a.store.blobs).RegisterAuthed(authedAPI)
 	api.NewVEXHandler(db, log, evaluator, sbomGen).WithAttestation(attestSvc).RegisterAuthed(authedAPI)
-	api.NewOCIAttestationsHandler(db, log, evaluator, attestation.NewService(log, db, a.store.blobs)).RegisterAuthed(authedAPI)
-	api.NewImagesHandler(db, log, evaluator, a.store.blobs, imagesbom.NewReader(db, a.store.blobs)).RegisterAuthed(authedAPI)
+	ociAttestations := attestation.NewService(log, db, a.store.blobs)
+	api.NewOCIAttestationsHandler(db, log, evaluator, ociAttestations).RegisterAuthed(authedAPI)
+	api.NewImagesHandler(db, log, evaluator, a.store.blobs, imagesbom.NewReader(db, a.store.blobs), ociAttestations).
+		RegisterAuthed(authedAPI)
 	api.NewVEXFeedHandler(db, log, evaluator, a.feat.vexSync).RegisterAuthed(authedAPI)
 	api.NewVEXSuggestionHandler(db, log, evaluator).RegisterAuthed(authedAPI)
 }

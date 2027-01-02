@@ -198,6 +198,16 @@ func (s *Service) Statement(ctx context.Context, row *models.OCIAttestation) (*a
 	return dec.st, nil
 }
 
+// Predicate returns the predicate of an indexed attachment without verifying it.
+func (s *Service) Predicate(ctx context.Context, row *models.OCIAttestation) (json.RawMessage, error) {
+	st, err := s.Statement(ctx, row)
+	if err != nil {
+		return nil, err
+	}
+
+	return st.Predicate, nil
+}
+
 // wrapDocument presents a raw SBOM or signature payload as the predicate of a
 // statement about the row's subject.
 func wrapDocument(row *models.OCIAttestation, blob []byte) (*attest.Statement, error) {

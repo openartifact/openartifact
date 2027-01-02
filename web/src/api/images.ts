@@ -6,6 +6,7 @@ import { request } from './client'
 import type { ImageDetail, ImagePackages, ImageStep } from './generated/types.gen'
 
 export type { ImageDetail, ImageStep }
+export type ImageAttachment = ImageDetail['attachments'][number]
 export type ImagePackageList = ImagePackages
 export type ImagePackage = ImagePackages['packages'][number]
 

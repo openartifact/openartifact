@@ -37,6 +37,8 @@ var errNoImage = errors.New("the repository has no image with this digest")
 type imageStore interface {
 	repoAccessStore
 	DockerContentHeld(ctx context.Context, repoID, digest string) (bool, error)
+	// ListDockerReferrers returns the live manifests whose subject is the image.
+	ListDockerReferrers(ctx context.Context, repoID, subjectDigest string) ([]*models.DockerManifest, error)
 }
 
 type imagePackageReader interface {
@@ -49,16 +51,20 @@ type imagePackageReader interface {
 type ImagesHandler struct {
 	repoAccess
 
-	images   imageStore
-	blobs    storage.BlobStore
-	packages imagePackageReader
+	images       imageStore
+	blobs        storage.BlobStore
+	packages     imagePackageReader
+	attestations imageAttestations
 }
 
 // NewImagesHandler builds the handler.
 func NewImagesHandler(
 	db imageStore, log *logger.Logger, evaluator *auth.Evaluator, blobs storage.BlobStore, packages imagePackageReader,
+	attestations imageAttestations,
 ) *ImagesHandler {
-	return &ImagesHandler{repoAccess: newRepoAccess(db, log, evaluator), images: db, blobs: blobs, packages: packages}
+	return &ImagesHandler{
+		repoAccess: newRepoAccess(db, log, evaluator), images: db, blobs: blobs, packages: packages, attestations: attestations,
+	}
 }
 
 // RegisterAuthed registers the routes.
@@ -71,10 +77,12 @@ type imageResponse struct {
 	*imageinfo.Image
 
 	Digest string `json:"digest"`
+	// Attachments are those of the image and of its platforms.
+	Attachments []imageinfo.Attachment `json:"attachments"`
 }
 
 // handleGet serves the layers and build steps of an image, or the platforms of
-// a multi-platform one.
+// a multi-platform one, and what is attached to it.
 func (h *ImagesHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 	repo, ok := h.loadRepo(w, r, "get image")
 	if !ok {
@@ -86,7 +94,13 @@ func (h *ImagesHandler) handleGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, http.StatusOK, imageResponse{Digest: digest, Image: img})
+	attachments, err := h.attachments(r.Context(), repo.ID, digest, img.Manifest, img.Platforms)
+	if err != nil {
+		h.dbError(w, "get image: reading its attachments", err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, imageResponse{Digest: digest, Image: img, Attachments: attachments})
 }
 
 type imagePackage struct {
@@ -196,6 +210,8 @@ func (h *ImagesHandler) describe(ctx context.Context, repoID, digest string) (*i
 	if err != nil {
 		return nil, errNoImage // a blob, not a manifest
 	}
+
+	img.Manifest = body
 
 	if !imageDigestRe.MatchString(img.ConfigDigest) {
 		return img, nil

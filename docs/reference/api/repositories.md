@@ -648,7 +648,7 @@ Delete a package from a hosted repository. Requires delete access.
 
 Get the layers of an image
 
-Describes an image of a hosted or proxy docker repository from its manifest and config: the build steps, oldest first, with the layer each one wrote. For a multi-platform image only `platforms` is filled: request the digest of one of them. A proxy describes the images it has cached; until the config is cached too, `history` is false and the steps are the layers alone. Needs read access to the repository.
+Describes an image of a hosted or proxy docker repository from its manifest and config: the build steps, oldest first, with the layer each one wrote. For a multi-platform image only `platforms` is filled: request the digest of one of them. `attachments` lists the SBOMs, build provenance, VEX documents and signatures of the image and its platforms. A proxy describes the images it has cached; until the config is cached too, `history` is false and the steps are the layers alone. Needs read access to the repository.
 
 **Security:** `bearerAuth` or `cookieAuth` or .
 

@@ -637,6 +637,24 @@ func (p *DockerStore) ListDockerManifestsBySubject(
 	return manifests, nil
 }
 
+// ListDockerReferrers returns the live manifests of the repository whose subject
+// is subjectDigest, whatever image they were pushed to, oldest first.
+func (p *DockerStore) ListDockerReferrers(ctx context.Context, repoID, subjectDigest string) ([]*models.DockerManifest, error) {
+	rows, err := p.q.ListDockerReferrers(ctx, dbsqlc.ListDockerReferrersParams{RepositoryID: repoID, SubjectDigest: subjectDigest})
+	if err != nil {
+		return nil, fmt.Errorf("list docker referrers: %w", err)
+	}
+
+	out := make([]*models.DockerManifest, len(rows))
+	for i, r := range rows {
+		out[i] = &models.DockerManifest{
+			ID: r.ID, RepositoryID: repoID, Digest: r.Digest, SubjectDigest: subjectDigest, CreatedAt: r.CreatedAt,
+		}
+	}
+
+	return out, nil
+}
+
 // DeleteDockerManifest permanently removes the live manifest row and returns
 // ErrDockerRowNotFound when there was none.
 func (p *DockerStore) DeleteDockerManifest(ctx context.Context, repoID, image, digest string) error {

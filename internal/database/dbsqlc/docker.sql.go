@@ -1660,6 +1660,47 @@ func (q *Queries) ListDockerManifestsByRepo(ctx context.Context, repositoryID st
 	return items, nil
 }
 
+const listDockerReferrers = `-- name: ListDockerReferrers :many
+SELECT id, digest, created_at
+FROM docker_manifests
+WHERE repository_id = $1::uuid AND subject_digest = $2::text AND deleted_at IS NULL
+ORDER BY created_at, digest
+LIMIT 50
+`
+
+type ListDockerReferrersParams struct {
+	RepositoryID  string `db:"repository_id" json:"repository_id"`
+	SubjectDigest string `db:"subject_digest" json:"subject_digest"`
+}
+
+type ListDockerReferrersRow struct {
+	ID        string    `db:"id" json:"id"`
+	Digest    string    `db:"digest" json:"digest"`
+	CreatedAt time.Time `db:"created_at" json:"created_at"`
+}
+
+// The live manifests, of any image of the repository, whose subject is the
+// digest: signatures, SBOMs and attestations attached to it. At most 50.
+func (q *Queries) ListDockerReferrers(ctx context.Context, arg ListDockerReferrersParams) ([]ListDockerReferrersRow, error) {
+	rows, err := q.db.Query(ctx, listDockerReferrers, arg.RepositoryID, arg.SubjectDigest)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListDockerReferrersRow{}
+	for rows.Next() {
+		var i ListDockerReferrersRow
+		if err := rows.Scan(&i.ID, &i.Digest, &i.CreatedAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDockerTagIDsByDigest = `-- name: ListDockerTagIDsByDigest :many
 SELECT t.id FROM docker_tags t
 WHERE t.repository_id = $1 AND t.image = $2 AND t.manifest_digest = $3 AND t.deleted_at IS NULL

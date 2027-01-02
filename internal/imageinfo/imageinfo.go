@@ -53,6 +53,8 @@ type Image struct {
 
 	// ConfigDigest names the config blob Describe needs as its second argument.
 	ConfigDigest string `json:"-"`
+	// Manifest is the document the image was read from.
+	Manifest []byte `json:"-"`
 }
 
 //nolint:tagliatelle // the OCI image-spec wire format is camelCase
