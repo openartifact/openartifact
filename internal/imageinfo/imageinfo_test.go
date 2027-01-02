@@ -83,10 +83,18 @@ func TestIndexListsPlatforms(t *testing.T) {
 }
 
 func TestParseManifestRefusesOtherDocuments(t *testing.T) {
-	for _, body := range []string{``, `nope`, `[]`, `{}`, `{"os":"linux"}`} {
-		if _, err := ParseManifest([]byte(body)); !errors.Is(err, ErrNotManifest) {
-			t.Errorf("ParseManifest(%q) = %v, want ErrNotManifest", body, err)
-		}
+	for name, body := range map[string]string{
+		"empty":           ``,
+		"not JSON":        `nope`,
+		"an array":        `[]`,
+		"an empty object": `{}`,
+		"an image config": `{"os":"linux"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := ParseManifest([]byte(body)); !errors.Is(err, ErrNotManifest) {
+				t.Errorf("ParseManifest(%q) = %v, want ErrNotManifest", body, err)
+			}
+		})
 	}
 }
 
