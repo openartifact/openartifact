@@ -1868,6 +1868,39 @@ Who caused a proxy repository to fetch a file from its upstream (the first fill 
 | `user_agent` | string | yes | The User-Agent header of the request, truncated. |
 | `username` | string | yes | The user, or the owner of the token; empty when anonymous. |
 
+### ProxyImage
+
+An image a docker proxy has cached.
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `digest` | string | yes | Manifest digest of the tag pulled last or, without a cached tag, of what was pulled by digest. |
+| `flagged` | boolean | yes | - |
+| `last_pulled_at` | string (date-time) | yes | - |
+| `name` | string | yes | Image name below the repository, for example `library/alpine`. |
+| `scanned_at` | string (date-time) | no | Latest completed scan of `digest` or one of its platforms; absent when never scanned. |
+| `security` | [PackageSecurity](#packagesecurity) | yes | - |
+| `size_bytes` | integer (int64) | yes | Size of the cached layers and configs of the image. Images can share layers. |
+| `tag_count` | integer (int64) | yes | Number of cached tags; 0 for an image cached by digest only. |
+| `tags` | array of [ProxyImageTag](#proxyimagetag) | yes | The cached tags pulled last, newest first, at most ten. |
+
+### ProxyImageList
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `images` | array of [ProxyImage](#proxyimage) | yes | - |
+| `limit` | integer | yes | - |
+| `page` | integer | yes | - |
+| `total` | integer (int64) | yes | - |
+
+### ProxyImageTag
+
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `digest` | string | yes | - |
+| `last_pulled_at` | string (date-time) | yes | - |
+| `name` | string | yes | - |
+
 ### ProxyVersion
 
 | Field | Type | Required | Description |

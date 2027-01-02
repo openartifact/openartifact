@@ -1350,6 +1350,39 @@ type HeldBackResponse struct {
 	Versions  []HeldBackVersion `json:"versions"`
 }
 
+// ProxyImageListResponse is a page of the images a docker proxy has cached.
+type ProxyImageListResponse struct {
+	Total  int64                `json:"total"`
+	Page   int                  `json:"page"`
+	Limit  int                  `json:"limit"`
+	Images []ProxyImageResponse `json:"images"`
+}
+
+// ProxyImageResponse is one cached image. Security, Flagged and ScannedAt are
+// those of the image Digest names.
+type ProxyImageResponse struct {
+	Name string `json:"name"`
+	// Digest is the manifest of the tag pulled last, or, without a cached tag, of
+	// what was pulled by digest.
+	Digest string `json:"digest"`
+	// Tags are the tags pulled last, at most ten of TagCount.
+	Tags     []ProxyImageTag `json:"tags"`
+	TagCount int64           `json:"tag_count"`
+	// SizeBytes is the size of the cached layers and configs.
+	SizeBytes    int64           `json:"size_bytes"`
+	LastPulledAt string          `json:"last_pulled_at"`
+	Security     PackageSecurity `json:"security"`
+	Flagged      bool            `json:"flagged"`
+	ScannedAt    *string         `json:"scanned_at,omitempty"`
+}
+
+// ProxyImageTag is a cached tag of an image.
+type ProxyImageTag struct {
+	Name         string `json:"name"`
+	Digest       string `json:"digest"`
+	LastPulledAt string `json:"last_pulled_at"`
+}
+
 // CacheRemovalResponse counts cached files of a proxy repository: those removed,
 // or, for a retention dry run, those that would be.
 type CacheRemovalResponse struct {

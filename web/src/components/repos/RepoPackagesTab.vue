@@ -36,7 +36,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       :query="list"
       :row-key="(r) => `${r.format}:${r.name}`"
       :empty-title="proxy ? t('repoDetail.proxy.emptyTitle') : t('rl.packages.empty')"
-      :empty-hint="proxy ? tp('repoDetail.proxy.emptyFetch', { upstream: repo.upstream_urls?.join(', ') || (repo.upstream_url ?? '') }) : t('rl.packages.emptyHint')"
+      :empty-hint="proxy ? tp('repoDetail.proxy.emptyFetch', { upstream: proxyUpstreamLabel(repo) }) : t('rl.packages.emptyHint')"
       :empty-command="proxy ? emptyCommand : undefined"
     >
       <template v-if="!proxy" #empty>
@@ -50,13 +50,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
       <template #cell-size="{ row }"><span class="tabular-nums">{{ formatBytesOrDash(row.size_bytes) }}</span></template>
       <template #cell-updated="{ row }"><RelativeTime :value="row.updated_at" class="text-xs text-muted" /></template>
       <template #cell-security="{ row }">
-        <span v-if="hasFindings(row)" class="flex flex-wrap items-center gap-x-3 gap-y-0.5">
-          <SeverityBadge v-for="s in SEVERITIES.filter((k) => row.security[k] > 0)" :key="s" :severity="s" :count="row.security[s]" />
-        </span>
-        <span v-else-if="row.scanned_at" class="inline-flex items-center gap-1.5 text-xs font-medium text-success">
-          <CheckCircleIcon class="h-3.5 w-3.5" aria-hidden="true" />{{ t('rl.security.clean') }}
-        </span>
-        <span v-else class="text-xs text-muted">{{ t('rl.security.unscanned') }}</span>
+        <PackageSecurityCell :row="row" />
       </template>
       <template #cell-scanned="{ row }">
         <RelativeTime :value="row.scanned_at" :fallback="t('rl.packages.neverScanned')" class="text-xs text-muted" />
@@ -67,38 +61,25 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { CheckCircleIcon } from '@heroicons/vue/20/solid'
 import FilterBar from '../ui/FilterBar.vue'
 import ListTable, { type ListColumn } from '../ui/ListTable.vue'
 import RelativeTime from '../ui/RelativeTime.vue'
+import PackageSecurityCell from './PackageSecurityCell.vue'
 import RepoEmptyGuide from './RepoEmptyGuide.vue'
-import SeverityBadge from '../ui/SeverityBadge.vue'
-import { listPackageGroups, type PackageGroup, type Repository } from '../../api/repositories'
+import { listPackageGroups, type Repository } from '../../api/repositories'
 import { useListQuery } from '../../composables/useListQuery'
 import { boolParam, strParam } from '../../composables/useUrlState'
 import { artifactPath } from '../../lib/artifactPath'
-import { clientSetup, repoBaseUrl } from '../../lib/installCommands'
+import { proxyEmptyCommand, proxyUpstreamLabel } from '../../lib/proxyEmptyCommand'
 import { formatBytesOrDash } from '../../lib/quota'
 import { t, tp } from '../../i18n'
-import { publicOrigin } from '../../lib/basePath'
 
 const props = defineProps<{ repo: Repository; canUpload?: boolean }>()
 const emit = defineEmits<{ upload: [] }>()
 
-const SEVERITIES = ['critical', 'high', 'medium', 'low'] as const
 const proxy = computed(() => props.repo.repo_type === 'proxy')
 
-// A proxy with nothing cached yet teaches how to use it: the first client's configure line for this repository.
-// With a list of upstreams the path starts with the host of one of them.
-const emptyCommand = computed(() => {
-  const command = clientSetup(props.repo.format, publicOrigin(), props.repo.name, 'proxy')[0]?.configure
-  const first = props.repo.upstream_urls?.[0]
-  if (!first) return command
-  // The host as the server matches it: URL.host would drop a default port.
-  const host = first.split('/')[2]
-  const base = repoBaseUrl(props.repo.format, publicOrigin(), props.repo.name)
-  return command?.replace(`${base}/`, () => `${base}/${host}/`)
-})
+const emptyCommand = computed(() => proxyEmptyCommand(props.repo))
 
 const list = useListQuery({
   filters: { q: strParam(), flagged: boolParam() },
@@ -125,6 +106,4 @@ const columns = computed<ListColumn[]>(() => [
   { key: 'security', label: t('rl.column.security') },
   { key: 'scanned', label: t('rl.packages.lastScanned'), dropOrder: 1 },
 ])
-
-const hasFindings = (p: PackageGroup): boolean => SEVERITIES.some((s) => p.security[s] > 0)
 </script>

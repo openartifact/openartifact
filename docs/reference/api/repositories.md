@@ -8,7 +8,7 @@ SPDX-License-Identifier: AGPL-3.0-or-later
 
 # Repositories API
 
-84 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
+85 endpoints. Request and response schemas are described on the [schemas page](schemas.md); the other tags are listed in the [API index](README.md).
 
 ## Endpoints
 
@@ -1333,6 +1333,34 @@ id is the package id listed by GET /repositories/{name}/packages. The stored con
 | `404` | No such cached file in this repository | `application/json`: [Error](schemas.md#error) |
 | `409` | A quarantine is recorded against the file; release it first | `application/json`: [Error](schemas.md#error) |
 | `default` | Error | `application/json`: [Error](schemas.md#error) |
+
+### `GET /api/v1/repositories/{name}/proxy-images`
+
+List the images a docker proxy has cached
+
+One row per image, read from the manifests in the cache: its tags, when it was last pulled and the size of its cached layers. `security`, `flagged` and `scanned_at` are those of the tag pulled last; for a multi-platform image each count is the highest of its platforms. An image or tag leaves the list when the cache evicts it. Needs read access to the repository.
+
+**Security:** `bearerAuth` or `cookieAuth` or .
+
+**Parameters**
+
+| Name | In | Type | Required | Description |
+|---|---|---|---|---|
+| `name` | path | string | yes | - |
+| `q` | query | string | no | Case-insensitive part of the image name or a tag. |
+| `sort` | query | string | no | Sort key. One of: `name`, `last_pulled`. Default: `name`. |
+| `order` | query | string | no | Sort direction. One of: `asc`, `desc`. Default: `asc`. |
+| `page` | query | integer | no | Page number. Default: `1`. Minimum: 1. |
+| `limit` | query | integer | no | Images per page. Default: `25`. Minimum: 1. Maximum: 100. |
+
+**Responses**
+
+| Status | Description | Body |
+|---|---|---|
+| `200` | The cached images | `application/json`: [ProxyImageList](schemas.md#proxyimagelist) |
+| `400` | Not a docker proxy repository, or an invalid parameter | `application/json`: [Error](schemas.md#error) |
+| `403` | No read access to the repository | `application/json`: [Error](schemas.md#error) |
+| `404` | Repository not found | `application/json`: [Error](schemas.md#error) |
 
 ### `GET /api/v1/repositories/{name}/quota`
 

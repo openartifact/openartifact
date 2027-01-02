@@ -300,10 +300,22 @@ func TestClassifyAPIRoute(t *testing.T) {
 			"the proxy version list needs repo read",
 		},
 		{
+			http.MethodGet,
+			"/api/v1/repositories/app/proxy-images",
+			routeScope{action: "read", repoName: "app"},
+			"the proxy image list needs repo read",
+		},
+		{
 			http.MethodPost,
 			"/api/v1/repositories/app/proxy-versions",
 			routeScope{action: "manage"},
 			"the proxy version list is read-only",
+		},
+		{
+			http.MethodPost,
+			"/api/v1/repositories/app/proxy-images",
+			routeScope{action: "manage"},
+			"the proxy image list is read-only",
 		},
 		{
 			http.MethodGet, "/api/v1/repositories/app/client-setup", routeScope{action: "read", repoName: "app"},

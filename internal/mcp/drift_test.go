@@ -57,6 +57,7 @@ var driftTable = []driftDecision{
 	{pattern: "repositories/availability", tools: []string{"check_availability", "check_dependencies"}},
 	{pattern: "repositories/held-back-versions", tools: []string{"list_held_back_versions"}},
 	{pattern: "repositories/proxy-versions", tools: []string{"list_proxy_versions"}},
+	{pattern: "repositories/proxy-images", reason: "the images a docker proxy has cached; list_packages lists the same cached manifests"},
 	{pattern: "repositories/client-setup", tools: []string{"client_setup"}},
 
 	// Compliance reports and the activity feed.

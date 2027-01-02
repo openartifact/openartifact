@@ -3,9 +3,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { request, JSON_HEADERS } from './client'
-import type { CacheRemoval } from './generated'
+import type { CacheRemoval, ProxyImage, ProxyImageList } from './generated'
 
-export type { CacheRemoval }
+export type { CacheRemoval, ProxyImage }
 
 const baseUrl = (repo: string): string => `/api/v1/repositories/${encodeURIComponent(repo)}/proxy-cache`
 
@@ -25,4 +25,19 @@ export function removeCachedFile(repo: string, id: string): Promise<CacheRemoval
 export function removeCachedVersion(repo: string, pkg: string, version: string): Promise<CacheRemoval> {
   const query = new URLSearchParams({ package: pkg, version })
   return request<CacheRemoval>(`${baseUrl(repo)}?${query}`, { method: 'DELETE' })
+}
+
+export interface ListProxyImagesParams {
+  q?: string
+  sort?: 'name' | 'last_pulled'
+  order?: 'asc' | 'desc'
+  page?: number
+  limit?: number
+}
+
+/** The images a docker proxy has cached, one row per image. */
+export function listProxyImages(repo: string, params: ListProxyImagesParams = {}): Promise<ProxyImageList> {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) if (value) query.set(key, String(value))
+  return request<ProxyImageList>(`/api/v1/repositories/${encodeURIComponent(repo)}/proxy-images?${query}`)
 }
