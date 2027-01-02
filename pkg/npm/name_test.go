@@ -72,6 +72,15 @@ func TestValidatePackageName_RejectCoreModule(t *testing.T) {
 	}
 }
 
+// npm's own check compares the whole name, scope included.
+func TestValidatePackageName_AcceptScopedCoreModule(t *testing.T) {
+	for _, name := range []string{"@acme/events", "@acme/crypto", "@types/assert"} {
+		if err := ValidatePackageName(name); err != nil {
+			t.Errorf("unexpected error for %q: %v", name, err)
+		}
+	}
+}
+
 func TestValidatePackageName_RejectOverlong(t *testing.T) {
 	name := strings.Repeat("a", 215)
 
