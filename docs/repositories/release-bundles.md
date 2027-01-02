@@ -165,6 +165,8 @@ A deploy token that has `write` on the build repositories is enough, including a
 
 A promotion into a stage with `required_checks` is refused with `422` and code `CHECKS_REQUIRED` unless every required check is `success` and has not expired. The message lists the names that are missing (never reported), failed (`failure` or `error`), pending or expired. Nothing is copied; report the check and retry. Checks that the stage does not require never block it, and a failing optional check is shown but ignored. The check is evaluated for each promotion, so a check that expires between two stages must be reported again before the next one. `force` does not override it.
 
+A check counts only for the content it was reported on. When you add or remove an item of a draft, or attach, replace or remove its SBOM, the checks of the draft are deleted and have to be reported again. A check that was already running at that moment can still report its result afterwards. Seal the bundle first and check the sealed bundle: its content can no longer change.
+
 ## Promoting a bundle
 
 `POST /api/v1/bundles/{name}/{version}/promote` with `{"to_stage","target_repo","notes"}` copies every item of a sealed bundle into `target_repo`.

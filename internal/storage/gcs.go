@@ -46,7 +46,6 @@ func NewGCSBlobStore(cfg StorageConfig) (*S3BlobStore, error) {
 		return nil, err
 	}
 
-	store.gcs = true
 	store.gcsCompose = newGCSComposer(cfg.GCSBucket, credentials.NewStaticCredentialsProvider(cfg.GCSHMACKey, cfg.GCSHMACSecret, ""))
 
 	return store, nil

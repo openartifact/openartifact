@@ -128,6 +128,7 @@ The general rules are in [minimum age](../repositories/hosted-proxy-group.md#min
 
 - **Minimum age.** `min_age_hours` has no effect: the upstream metadata dates no version.
 - **Curation.** Rules name a module as `group:module` (the group dotted, as for Maven) and a version as the version directory shows it.
+- **sbt plugins.** In the Maven layout the module is the directory name with its suffix, such as `com.example:my-plugin_2.12_1.0`, also when the file names leave the suffix out. In the Ivy layout (`com.example/my-plugin/scala_2.12/sbt_1.0/1.0.0/`) it is `com.example:my-plugin`. A rule for `com.example:my-plugin*` covers both.
 - The jar, POM and `ivy.xml` of a blocked version answer `403` with the reason, even when cached.
 - `maven-metadata.xml`, checksum and signature files are not gated, so a resolver may still list the version.
 

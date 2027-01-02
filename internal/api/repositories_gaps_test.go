@@ -83,6 +83,10 @@ func (db *repoLifecycleDB) GetPermissionTargetsForPrincipal(context.Context, str
 	return db.targets, nil
 }
 
+func (*repoLifecycleDB) ListProjectGrantsByUser(context.Context, string) ([]*models.ProjectGrant, error) {
+	return nil, nil
+}
+
 func (*repoLifecycleDB) ListGroupMemberNames(context.Context, []string) (map[string][]string, error) {
 	return nil, nil
 }
@@ -517,6 +521,49 @@ func TestRepositoryDownloadCounts(t *testing.T) {
 			get("", http.StatusInternalServerError)
 			if !slices.Equal(db.downloads, slices.Concat(tc.want, tc.want)) {
 				t.Fatalf("an unreadable blob should not count: %v", db.downloads)
+			}
+		})
+	}
+}
+
+// The download of a docker manifest is authorized on the path the registry uses
+// for it, which has no repository name in front.
+func TestDownloadPackageAuthorizesDockerOnTheRegistryPath(t *testing.T) {
+	sha := strings.Repeat("a", 64)
+	log := newFixTestLogger(t)
+
+	for _, tc := range []struct {
+		pattern, image string
+		want           int
+	}{
+		{"team/app/.*", "team/app", http.StatusOK},
+		{"team/app/.*", "team/other", http.StatusForbidden},
+		{"pkgs/web/.*", "pkgs/web", http.StatusOK},
+		{"pkgs/web.*", "web", http.StatusForbidden},
+		{"manifests/.*", "", http.StatusOK},
+	} {
+		t.Run(tc.pattern+" on "+tc.image, func(t *testing.T) {
+			db := &repoLifecycleDB{
+				targets: []*models.PermissionTarget{{RepositoryFilter: "pkgs", PathPattern: tc.pattern, Actions: []string{"read"}}},
+				repo:    &models.Repository{ID: "repo-1", Name: "pkgs", Format: "docker"},
+				blobs: map[string]*models.ComponentBlob{"row-1": {
+					ID: "row-1", Format: "docker", Filename: strings.TrimSuffix("pkgs/"+tc.image, "/"), Version: "v1", SHA256: sha, Size: 2,
+				}},
+			}
+			h := NewRepositoriesHandler(
+				db,
+				log,
+				auth.NewEvaluator(db, log, false),
+			).WithBlobStore(&memBlobs{content: map[string]string{sha: "{}"}})
+
+			router := chi.NewRouter()
+			router.Get("/api/v1/repositories/{name}/packages/{id}/download", h.handleDownloadPackage)
+
+			rw := httptest.NewRecorder()
+			router.ServeHTTP(rw, adminRequest(nil, http.MethodGet, "/api/v1/repositories/pkgs/packages/row-1/download", ""))
+
+			if rw.Code != tc.want {
+				t.Errorf("status = %d, want %d: %s", rw.Code, tc.want, rw.Body)
 			}
 		})
 	}

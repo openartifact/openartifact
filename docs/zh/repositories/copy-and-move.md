@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: a4f7dc38cf5c11ef40241993f2304c0a546b58fe835e654da0747d5fa21588b5 -->
+<!-- English source sha256: 5d08bc9c991d137807aa3f9f7fa778300b5c7ea653b487e9102f574fd81ac9bc -->
 
 # 在仓库之间复制和移动制品
 
@@ -96,7 +96,7 @@ oa cp staging releases --sha256 <HEX_DIGEST> --path com/acme/core/1.4.0/core-1.4
 | 移动 | 相同,加上源上的 `delete` |
 | `force` | 管理员 |
 
-权限按每个制品在它的路径上检查,项目角色通过每个仓库的项目生效。无法读取源或目标的调用方得到 `404`。带受限范围的令牌也受到同样的限制。代理仓库和组合仓库,以及其他格式的目标,都以 `400` 被拒绝。
+权限按每个制品在源仓库中的路径检查。对 Docker,这就是注册表使用的路径:`<image>/manifests/<digest>`,不带仓库名称。项目角色也通过每个仓库的项目生效。无法读取源或目标的调用方得到 `404`。带受限范围的令牌也受到同样的限制。代理仓库和组合仓库,以及其他格式的目标,都以 `400` 被拒绝。
 
 ## 使用 API
 

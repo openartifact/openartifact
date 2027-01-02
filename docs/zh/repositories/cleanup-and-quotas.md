@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: f3496f4f3355f948068ecc4530d6a25d97ec82241a479c0cadac4d6f71d0e093 -->
+<!-- English source sha256: 82602880a1063a61356249140158b5cf6788b678fd71343c5d871e1a978fcdff -->
 
 # 清理策略与存储配额
 
@@ -172,6 +172,8 @@ Docker 推送会记入仓库配额(见[计入配额的内容](#计入配额的�
 | Terraform | 每个模块版本算一个制品,每个 provider 平台也算一个(每个 zip 都计数,携带各自的大小)。 |
 
 Docker 字节在 blob 上传完成时(或挂载创建了仓库的 blob 记录时)以及 manifest 首次存储时预留;从未完成的上传会话不预留任何东西。它们在 manifest 被彻底删除时(保留期 `0`,或[回收站](#回收站与配额)清除)、通过 blob API 删除 blob 时,以及[仓库垃圾回收](#docker-仓库垃圾回收)移除未打标签的 manifest 和无引用的 blob 时释放。移入回收站的 manifest 与其他所有格式一样,保留其用量。
+
+Nix NAR 从上传起计入其字节数,narinfo 到达时再计入一个制品。24 小时内没有收到 narinfo 的 NAR 会被移除,其字节数随之释放。
 
 不计量的:**代理**仓库(其缓存的上游内容只是缓存,由它自己的策略驱逐)和**组合**仓库(它们不持有任何内容)。只有托管仓库有计数器。代理缓存的大小仍会显示:仓库列表和用量视图把已缓存的文件作为该仓库的大小报告,与配额用量分开。被 yank 的 RubyGems 版本或 Cargo crate 会继续计数:yank 隐藏了它,但文件会一直存储,直到仓库被删除。通过[预签名上传](../operations/storage.md#预签名上传)上传的 raw 文件在上传完成时计数,也就是在字节到达存储桶之后;超配额完成会被拒绝(`507`),不记录任何内容,并让该上传保持待处理状态直到过期。
 

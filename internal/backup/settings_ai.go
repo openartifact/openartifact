@@ -43,7 +43,8 @@ func (r restoredSettings) GetSystemSetting(ctx context.Context, key string) (str
 }
 
 // guardAIEndpoint keeps the AI provider and base URL of this server, and
-// switches AI off, when the archived ones would send its API key elsewhere.
+// switches AI off, when it has an API key and the archived ones are another
+// endpoint than the key is for.
 func (e *Engine) guardAIEndpoint(ctx context.Context, settings map[string]string) {
 	// Without an AI setting in the archive, the restore changes nothing here.
 	if !slices.ContainsFunc(slices.Collect(maps.Keys(settings)), func(k string) bool { return strings.HasPrefix(k, "ai.") }) {
@@ -57,7 +58,9 @@ func (e *Engine) guardAIEndpoint(ctx context.Context, settings map[string]string
 	moved := ai.EffectiveBaseURL(after.Config.Provider, after.Config.BaseURL) !=
 		ai.EffectiveBaseURL(before.Config.Provider, before.Config.BaseURL)
 
-	if !unreadable && (after.Config.APIKey == "" || !moved) {
+	hasKey := before.Config.APIKey != "" || after.Config.APIKey != ""
+
+	if !unreadable && (!hasKey || !moved) {
 		return
 	}
 

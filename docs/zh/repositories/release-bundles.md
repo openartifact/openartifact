@@ -4,7 +4,7 @@ SPDX-FileCopyrightText: The OpenArtifact Authors
 SPDX-License-Identifier: AGPL-3.0-or-later
 -->
 
-<!-- English source sha256: 60ae5a30a24f6aa4b0b2c86631971b92f4c0b2f2c9eb9c7a7377207fa8964c3a -->
+<!-- English source sha256: ee910ed1d1a88bb91326d33560ff594c935ba43869d719b9b6c76c0484126359 -->
 
 # 发布捆绑包与晋升流水线
 
@@ -168,6 +168,8 @@ curl -X POST HOST/api/v1/bundles/shop/2.4.0/checks -H "Authorization: Bearer <TO
 只要部署令牌对构建仓库有 `write` 就够了,包括来自流水线运行的 [OIDC 交换](../integrations/ci.md#免令牌-cioidc-令牌交换)的令牌,因此构建制品的流水线无需管理员权限就能为它们上报。上报是审计事件(`bundle.check_reported`),并触发 [`bundle.check_updated` Webhook 事件](../operations/webhooks.md)。
 
 晋升进入带 `required_checks` 的阶段时,除非每项必需检查都是 `success` 且未过期,否则会被拒绝并返回 `422` 和错误码 `CHECKS_REQUIRED`。消息会列出缺失(从未上报)、失败(`failure` 或 `error`)、待处理或已过期的名称。不会复制任何内容;上报该检查后重试。阶段未要求的检查从不阻止晋升,可选的失败检查会显示但被忽略。检查在每次晋升时都重新评估,因此在两个阶段之间过期的检查必须在下一次之前重新上报。`force` 不能覆盖它。
+
+检查只对上报时的内容有效。对草稿添加或移除条目,或者附加、替换或移除它的 SBOM 时,该草稿的检查会被删除,必须重新上报。当时已经在运行的检查仍可能在之后上报结果。请先封存捆绑包,再检查已封存的捆绑包:它的内容不能再改变。
 
 ## 晋升捆绑包
 

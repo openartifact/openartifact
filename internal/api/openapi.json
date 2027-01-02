@@ -33181,7 +33181,7 @@
       },
       "post": {
         "summary": "Report a bundle check",
-        "description": "Creates or replaces the check of that name (one row per bundle and name). Requires administrator, or `write` on the source repository of every item of the bundle (a deploy token or OIDC-exchanged CI token). Emits the `bundle.check_updated` webhook event and an audit event. A stage whose `required_checks` lists the name refuses promotion until the check is `success` and unexpired.",
+        "description": "Creates or replaces the check of that name (one row per bundle and name). The checks of a draft are deleted when its items or its BOM change. Requires administrator, or `write` on the source repository of every item of the bundle (a deploy token or OIDC-exchanged CI token). Emits the `bundle.check_updated` webhook event and an audit event. A stage whose `required_checks` lists the name refuses promotion until the check is `success` and unexpired.",
         "tags": [
           "Bundles"
         ],

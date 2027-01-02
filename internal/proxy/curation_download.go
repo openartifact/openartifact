@@ -133,36 +133,123 @@ func isChecksumFile(name string) bool {
 	return false
 }
 
-// mavenDownloadCoordinates is the Maven coordinates ("group:artifact" and the
-// version directory) of every file of a version directory named
-// "<artifact>-<version>...", whatever its extension (.jar, .pom, .module,
-// -bin.tar.gz, ...). Checksums, signatures and maven-metadata*.xml are not
-// files of a version and pass.
+// mavenDownloadCoordinates is the coordinates ("group:artifact" and the version
+// directory) of every file of a Maven version directory, whatever it is called:
+// a file whose name does not follow the directory (an sbt plugin published
+// without its _<scala>_<sbt> suffix) belongs to that version all the same. The
+// Ivy layout of an sbt plugin is read as such. Checksums, signatures and
+// maven-metadata*.xml are not files of a version and pass.
 func mavenDownloadCoordinates(key string) (string, string, bool) {
-	if pkg, version, ok := mavenCoordinates(key); ok {
-		return pkg, version, true
-	}
-
 	segs := strings.Split(key, "/")
-	if len(segs) < 4 {
+	if !versionFile(segs) {
 		return "", "", false
 	}
 
-	n := len(segs)
-	file, version, artifact := segs[n-1], segs[n-2], segs[n-3]
-
-	for _, seg := range segs {
-		if seg == "" || seg == "." || seg == ".." {
-			return "", "", false
+	if !namedAfterVersionDir(segs) {
+		if pkg, version, ok := sbtIvyCoordinates(segs); ok {
+			return pkg, version, true
 		}
 	}
 
-	rest, found := strings.CutPrefix(file, artifact+"-")
-	if !found || isChecksumFile(file) || strings.HasPrefix(file, "maven-metadata") || !mavenFileVersion(rest, version) {
+	pkg, version := mavenDirCoordinates(segs)
+
+	return pkg, version, true
+}
+
+// ivyDownloadCoordinates reads key like the hosted ivy and sbt repositories do
+// (artifactpath.Split) and names the package "group:module", as for Maven. On
+// top of those layouts it knows the two an sbt plugin may have upstream: a Maven
+// directory whose file names lack the _<scala>_<sbt> suffix, and
+// scala_<version>/sbt_<version> directories before the revision. Every file of
+// the version except checksums, signatures and maven-metadata*.xml is gated,
+// ivy.xml and the POM included.
+func ivyDownloadCoordinates(key string) (string, string, bool) {
+	segs := strings.Split(key, "/")
+	if !versionFile(segs) {
 		return "", "", false
 	}
 
-	return strings.Join(segs[:n-3], ".") + ":" + artifact, version, true
+	if namedAfterVersionDir(segs) {
+		pkg, version := mavenDirCoordinates(segs)
+		return pkg, version, true
+	}
+
+	if pkg, version, ok := sbtIvyCoordinates(segs); ok {
+		return pkg, version, true
+	}
+
+	cur, _, ok := artifactpath.Split(key)
+
+	return cur.Group + ":" + cur.Module, cur.Version, ok
+}
+
+// versionFile reports whether the path segs can be a file of a package version:
+// deep enough, without empty or dot segments, and not a checksum, a signature or
+// a maven-metadata*.xml.
+func versionFile(segs []string) bool {
+	if len(segs) < 4 {
+		return false
+	}
+
+	for _, seg := range segs {
+		if seg == "" || seg == "." || seg == ".." {
+			return false
+		}
+	}
+
+	file := segs[len(segs)-1]
+
+	return !isChecksumFile(file) && (!strings.HasPrefix(file, "maven-metadata") || !strings.HasSuffix(file, ".xml"))
+}
+
+// mavenDirCoordinates reads <group path>/<artifact>/<version>/<file>.
+func mavenDirCoordinates(segs []string) (string, string) {
+	n := len(segs)
+
+	return strings.Join(segs[:n-3], ".") + ":" + segs[n-3], segs[n-2]
+}
+
+// namedAfterVersionDir reports whether the file is named
+// "<artifact>-<version>..." after the two directories it is in. The artifact
+// directory of an sbt plugin ends in _<scala>_<sbt>, which older plugins leave
+// out of the file name.
+func namedAfterVersionDir(segs []string) bool {
+	n := len(segs)
+	file, version, artifact := segs[n-1], segs[n-2], segs[n-3]
+
+	for range 3 {
+		if rest, ok := strings.CutPrefix(file, artifact+"-"); ok && mavenFileVersion(rest, version) {
+			return true
+		}
+
+		i := strings.LastIndexByte(artifact, '_')
+		if i < 1 {
+			return false
+		}
+
+		artifact = artifact[:i]
+	}
+
+	return false
+}
+
+// sbtIvyCoordinates reads the Ivy layout sbt publishes plugins in,
+// <org>/<module>/scala_<version>/sbt_<version>/<revision>/<file>; either of the
+// two directories may be missing.
+func sbtIvyCoordinates(segs []string) (string, string, bool) {
+	i := 2
+
+	for _, prefix := range [...]string{"scala_", "sbt_"} {
+		if i < len(segs) && strings.HasPrefix(segs[i], prefix) {
+			i++
+		}
+	}
+
+	if i == 2 || i > len(segs)-2 {
+		return "", "", false
+	}
+
+	return segs[0] + ":" + segs[1], segs[i], true
 }
 
 var mavenSnapshotPrefix = lazyre.New(`^\d{8}\.\d{6}-\d+[-.]`)
@@ -183,19 +270,6 @@ func mavenFileVersion(rest, version string) bool {
 	tail, ok := strings.CutPrefix(rest, base+"-")
 
 	return ok && mavenSnapshotPrefix().MatchString(tail)
-}
-
-// ivyDownloadCoordinates reads key like the hosted ivy and sbt repositories do
-// (artifactpath.Split) and names the package "group:module", as for Maven. Every
-// file of the version except checksums, signatures and maven-metadata*.xml is
-// gated, ivy.xml and the POM included.
-func ivyDownloadCoordinates(key string) (string, string, bool) {
-	cur, _, ok := artifactpath.Split(key)
-	if !ok || isIvySidecar(key) || isIvyMetadata(key) {
-		return "", "", false
-	}
-
-	return cur.Group + ":" + cur.Module, cur.Version, true
 }
 
 // debCoordinates parses the "<name>_<version>_<arch>.deb" (or .udeb) file of a

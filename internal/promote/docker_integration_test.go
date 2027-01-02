@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/openartifact/openartifact/internal/database/models"
+	"github.com/openartifact/openartifact/internal/ocipath"
 )
 
 // dockerIndexImage is a multi-arch image seeded into a repository: an index
@@ -476,5 +477,40 @@ func TestDockerPromotionRefusesBlobOfQuarantinedImage(t *testing.T) {
 
 	if _, err := h.promoteOnce(p, Request{Src: src, Dst: dst, SHA256: cleanImg.sha, Path: "clean:v1"}); err != nil {
 		t.Fatalf("promoting an unrelated image: %v", err)
+	}
+}
+
+// A copy or move is authorized on the path the registry authorizes a request
+// for the manifest on, so one permission pattern means the same in both.
+func TestCopyAuthorizesDockerOnTheRegistryPath(t *testing.T) {
+	h := newHarness(t)
+	engine := NewEngine(h.pg, h.log, (&fakeRegen{}).workers(), &fakeLicenses{byFile: map[string][]string{}})
+	src, dst := h.repo("docker", false), h.repo("docker", false)
+
+	for _, image := range []string{"", "web", "team/app"} {
+		t.Run("image "+image, func(t *testing.T) {
+			blobID, sha := h.blob("manifest of " + image)
+			seedDockerManifest(h, src.ID, blobID, dockerSpec{image: image, blobs: []string{"layer"}, tags: []string{"v1"}})
+
+			rest := strings.TrimSuffix(src.Name+"/"+image, "/") + "/manifests/sha256:" + sha
+			want := ocipath.Resource(rest, ocipath.Parse(rest).Name)
+
+			var paths []string
+
+			_, err := engine.Copy(context.Background(), CopyParams{
+				Source: src, Target: dst, Items: []CopyItem{{SHA256: sha}}, DryRun: true, Actor: "alice",
+				Authorize: func(_ context.Context, a Artifact) error {
+					paths = append(paths, a.Path)
+					return nil
+				},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if !slices.Contains(paths, want) {
+				t.Errorf("authorized on %v, want %q", paths, want)
+			}
+		})
 	}
 }

@@ -35,6 +35,7 @@ import (
 	"github.com/openartifact/openartifact/internal/iocopy"
 	"github.com/openartifact/openartifact/internal/lazyre"
 	"github.com/openartifact/openartifact/internal/netutil"
+	"github.com/openartifact/openartifact/internal/ocipath"
 	"github.com/openartifact/openartifact/internal/pathseg"
 	"github.com/openartifact/openartifact/internal/quarantine"
 	"github.com/openartifact/openartifact/internal/repotype"
@@ -2244,7 +2245,14 @@ func (h *RepositoriesHandler) handleDownloadPackage(w http.ResponseWriter, r *ht
 		return
 	}
 
-	ok, err := h.evaluator.Evaluate(ctx, *p, repo.Name, blob.Filename, "read")
+	authPath := blob.Filename
+	if repo.Format == "docker" {
+		// The listing names an image with the repository in front; permissions are
+		// evaluated on the path the registry uses, without it.
+		authPath = ocipath.Resource(blob.Filename+"/manifests/"+blob.Version, blob.Filename)
+	}
+
+	ok, err := h.evaluator.Evaluate(ctx, *p, repo.Name, authPath, "read")
 	if err != nil || !ok {
 		writeError(w, http.StatusForbidden, "forbidden", "access denied")
 		return

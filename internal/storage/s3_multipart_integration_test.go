@@ -80,11 +80,10 @@ func putPresigned(t *testing.T, put PresignedPut, body []byte) {
 }
 
 // A multipart upload assembles into the staging object, which verifies and is
-// promoted to its content-addressed key; the promote copy is forced through
-// UploadPartCopy by lowering the single-copy threshold.
+// promoted to its content-addressed key, in several parts.
 func TestS3MultipartUploadAssemblesAndPromotes(t *testing.T) {
 	s := integrationS3(t)
-	s.copyOverride = &copyLimit{single: MinPartSize, part: MinPartSize}
+	s.copyPartSize = MinPartSize
 
 	ctx := context.Background()
 	id := uuid.NewString()
@@ -166,11 +165,10 @@ func TestS3MultipartUploadAssemblesAndPromotes(t *testing.T) {
 	}
 }
 
-// A multipart-uploaded source promoted with one CopyObject becomes a
-// single-part destination, whose ETag is the plain MD5 of the object. Promotion
-// must accept that different destination ETag: it describes the copy, not the
-// source version.
-func TestS3MultipartSourceSingleCopyPromotes(t *testing.T) {
+// A source uploaded in several parts is promoted in one, whose ETag is the plain
+// MD5 of the object. Promotion must accept that it differs from the ETag of the
+// source: it describes the part, not the source version.
+func TestS3MultipartSourcePromotesInOnePart(t *testing.T) {
 	s := integrationS3(t)
 
 	ctx := context.Background()
@@ -214,8 +212,7 @@ func TestS3MultipartSourceSingleCopyPromotes(t *testing.T) {
 		t.Fatalf("staging ETag = %q, want a multipart ETag with a part count", obj.Version)
 	}
 
-	// The default single-copy limit is above this object, so promotion uses one
-	// CopyObject rather than UploadPartCopy.
+	// The default part size is above the size of this object.
 	if err := s.PromoteStaging(ctx, id, digest, obj.Version, map[string]string{"sha256": digest}); err != nil {
 		t.Fatalf("PromoteStaging: %v", err)
 	}

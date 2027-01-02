@@ -424,9 +424,13 @@ describe('BundleDetailPage', () => {
 
   it('removes an item at once and offers to put it back', async () => {
     const { wrapper } = await mountPage()
+    const checksRead = () => sent().filter((r) => r.startsWith('GET ') && r.endsWith('/checks')).length
+    const before = checksRead()
     await wrapper.get('[data-testid="action-remove"]').trigger('click')
     await flushPromises()
     expect(sent()).toContain(`DELETE /api/v1/bundles/shop/1.0.0/items/${SHA}`)
+    // The server dropped the draft's checks with the change, so they are read again.
+    expect(checksRead()).toBe(before + 1)
     const toast = useToastStore().queue.find((x) => x.title === 'Item removed')!
     expect(toast.action?.label).toBe('Undo')
 
@@ -435,6 +439,7 @@ describe('BundleDetailPage', () => {
     expect(bodyOf('/items')).toEqual({
       items: [{ source_repo_id: 'r1', sha256: SHA, artifact_path: 'com/acme/shop-1.jar', format: 'maven', size_bytes: 2048 }],
     })
+    expect(checksRead()).toBe(before + 2)
     wrapper.unmount()
   })
 

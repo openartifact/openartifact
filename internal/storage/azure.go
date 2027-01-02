@@ -391,14 +391,13 @@ func (a *AzureBlobStore) Put(ctx context.Context, data io.Reader, metadata map[s
 
 	defer release()
 
-	// Verified content already present is never overwritten.
-	exists, err := a.Exists(ctx, sha)
-	if err != nil {
-		return "", err
-	}
-
-	if exists {
+	// Verified content already present is never overwritten, and a copy to the
+	// blob that is still pending would refuse the write.
+	switch h, err := a.settledBlob(ctx, azureBlobKey(sha)); {
+	case err == nil && azureBlobStored(h):
 		return sha, nil
+	case err != nil && !errors.Is(err, ErrBlobNotFound):
+		return "", err
 	}
 
 	if size > a.maxPutBlob {
@@ -584,21 +583,19 @@ func azureContentLength(h http.Header) (int64, error) {
 	return size, nil
 }
 
-// Exists checks whether a blob exists using HEAD.
+// Exists checks whether a blob exists using HEAD. A blob whose server-side copy
+// is pending or failed does not: it may hold none of its content.
 func (a *AzureBlobStore) Exists(ctx context.Context, id string) (bool, error) {
 	if err := ValidateBlobID(id); err != nil {
 		return false, err
 	}
 
-	if _, err := a.headBlob(ctx, azureBlobKey(id)); err != nil {
-		if errors.Is(err, ErrBlobNotFound) {
-			return false, nil
-		}
-
-		return false, err
+	h, err := a.headBlob(ctx, azureBlobKey(id))
+	if errors.Is(err, ErrBlobNotFound) {
+		return false, nil
 	}
 
-	return true, nil
+	return err == nil && azureBlobStored(h), err
 }
 
 // GetSize returns the size of a blob in bytes using HEAD.

@@ -17,8 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/google/uuid"
 )
 
@@ -374,33 +372,45 @@ func TestS3PromoteStagingFailuresPublishNothing(t *testing.T) {
 	}
 }
 
-// discardUnverifiedCopy removes whatever was copied and always reports the
-// staging object as changed, also when the copy is already gone.
-func TestS3DiscardUnverifiedCopy(t *testing.T) {
+// An empty object promotes like any other.
+func TestS3PromoteEmptyObject(t *testing.T) {
 	s := integrationS3(t)
 	ctx := context.Background()
-	data, sha := randomBlob(t, 64)
-	key := objectKey(sha)
+	id := uuid.NewString()
+	sha := sha256Hex(nil)
 
-	t.Cleanup(func() { _ = s.Delete(ctx, sha) })
+	t.Cleanup(func() {
+		_ = s.DeleteStaging(ctx, id)
+		_ = s.Delete(ctx, sha)
+	})
 
-	if _, err := s.client.PutObject(
-		ctx,
-		&s3.PutObjectInput{Bucket: aws.String(s.bucket), Key: aws.String(key), Body: bytes.NewReader(data)},
-	); err != nil {
+	if err := s.Delete(ctx, sha); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := s.discardUnverifiedCopy(ctx, key); !errors.Is(err, ErrStagingChanged) {
-		t.Fatalf("discardUnverifiedCopy = %v, want ErrStagingChanged", err)
+	put, err := s.PresignStagingPut(ctx, id, 0, time.Minute)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	if ok, _ := s.Exists(ctx, sha); ok {
-		t.Fatal("the unverified copy was not removed")
+	putPresigned(t, put, nil)
+
+	obj, err := s.StatStaging(ctx, id)
+	if err != nil {
+		t.Fatal(err)
 	}
 
-	if err := s.discardUnverifiedCopy(ctx, key); !errors.Is(err, ErrStagingChanged) {
-		t.Fatalf("discardUnverifiedCopy of a missing object = %v, want ErrStagingChanged", err)
+	if err := s.PromoteStaging(ctx, id, sha, obj.Version, map[string]string{"format": "generic"}); err != nil {
+		t.Fatalf("PromoteStaging: %v", err)
+	}
+
+	size, err := s.GetSize(ctx, sha)
+	if err != nil || size != 0 {
+		t.Errorf("GetSize = %d, %v; want 0", size, err)
+	}
+
+	if md, err := s.GetMetadata(ctx, sha); err != nil || md["sha256"] != sha || md["format"] != "generic" {
+		t.Errorf("metadata = %v, %v", md, err)
 	}
 }
 

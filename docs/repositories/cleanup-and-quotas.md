@@ -169,6 +169,8 @@ Quotas are enforced on the upload paths of every **hosted** format. The unit is 
 
 Docker bytes are reserved when a blob upload completes (or a mount creates the repository's blob record) and when a manifest is first stored; an upload session that never completes reserves nothing. They are released when a manifest is deleted for good (retention `0`, or the [trash](#trash-and-quotas) purge), when a blob is deleted through the blob API, and when [registry garbage collection](#docker-registry-garbage-collection) removes untagged manifests and unreferenced blobs. A manifest moved to the trash keeps its usage, like every other format.
 
+A Nix NAR counts its bytes from its upload on, and its artifact when the narinfo arrives. A NAR that gets no narinfo within 24 hours is removed and its bytes are released.
+
 Not metered: **proxy** repositories (their cached upstream content is a cache, evicted by its own policies) and **group** repositories (they hold nothing). Only hosted repositories have counters. The size of a proxy's cache is still shown: the repository list and the usage views report the cached files as the repository's size, apart from its quota use. A yanked RubyGems version or Cargo crate keeps counting: yanking hides it but the file is stored until the repository is deleted. Raw files uploaded with [presigned uploads](../operations/storage.md#presigned-uploads) are counted when the upload is completed, i.e. after the bytes reached the bucket; an over-quota completion is refused (`507`), records nothing and leaves the upload pending until it expires.
 
 ### Trash and quotas
