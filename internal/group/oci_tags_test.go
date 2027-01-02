@@ -162,3 +162,127 @@ func TestOCIGroup_DeniedMemberIsNeverServed(t *testing.T) {
 		}
 	}
 }
+
+func TestOCIGroup_ReferrersMergeReadableMembers(t *testing.T) {
+	subject := "sha256:" + strings.Repeat("a", 64)
+	signature := "sha256:" + strings.Repeat("b", 64)
+	sbom := "sha256:" + strings.Repeat("c", 64)
+	rel := "img/referrers/" + subject
+	req := ocipath.Request{Kind: ocipath.KindReferrers, Name: "all/img", Ref: subject}
+
+	descriptor := func(digest, kind string) map[string]any {
+		return map[string]any{"digest": digest, "mediaType": "application/vnd.oci.image.manifest.v1+json", "size": 123,
+			"artifactType": kind, "annotations": map[string]string{"title": "fixture"}}
+	}
+
+	for _, tc := range []struct {
+		name                            string
+		merge, hostedOwns, fail, denied bool
+		filter                          string
+		want                            []string
+	}{
+		{name: "empty hosted with proxy artifacts", want: []string{signature, sbom}},
+		{name: "hosted owns image", hostedOwns: true, want: []string{signature}},
+		{name: "explicit merge", merge: true, hostedOwns: true, want: []string{signature, sbom}},
+		{name: "filter", merge: true, filter: "application/vnd.example.sbom", want: []string{sbom}},
+		{name: "unreadable member", merge: true, fail: true},
+		{name: "denied proxy", merge: true, hostedOwns: true, denied: true, want: []string{signature}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t, "docker", member("hosted", "docker", "hosted"), member("mirror", "docker", "proxy"))
+			f.grp.MergeProxyVersions = tc.merge
+			be := Backend{
+				Authorize: func(_ *http.Request, m *models.Repository, _ string) (bool, error) {
+					return !tc.denied || m.Name != "mirror", nil
+				},
+				ServeMember: func(w http.ResponseWriter, r *http.Request, m *models.Repository, path string) {
+					if r.Method != http.MethodGet {
+						t.Errorf("member request = %s, want GET", r.Method)
+					}
+
+					if m.Name == "mirror" && tc.denied {
+						t.Error("denied member was asked")
+					}
+
+					if strings.HasSuffix(path, "tags/list") {
+						if m.Name == "hosted" && tc.hostedOwns {
+							_, _ = w.Write([]byte(`{"name":"img","tags":["v1"]}`))
+						} else {
+							http.NotFound(w, r)
+						}
+
+						return
+					}
+
+					manifests := []map[string]any{}
+					if m.Name == "hosted" && tc.hostedOwns {
+						manifests = append(manifests, descriptor(signature, "application/vnd.example.signature"))
+					}
+
+					if m.Name == "mirror" {
+						if tc.fail {
+							http.Error(w, "synthetic unavailable", http.StatusServiceUnavailable)
+							return
+						}
+
+						manifests = append(manifests, descriptor(signature, "application/vnd.example.signature"),
+							descriptor(sbom, "application/vnd.example.sbom"))
+					}
+
+					_ = json.NewEncoder(w).
+						Encode(map[string]any{"schemaVersion": 2, "mediaType": referrersMediaType, "manifests": manifests})
+				},
+			}
+			r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "/v2/all/"+rel, nil)
+			if tc.filter != "" {
+				r.URL.RawQuery = "artifactType=application%2Fvnd.example.sbom"
+			}
+
+			w := httptest.NewRecorder()
+			f.h.ServeOCI(w, r, f.grp, req, rel, be)
+
+			if tc.fail {
+				if w.Code != http.StatusBadGateway || w.Header().Get("Cache-Control") != "no-store" {
+					t.Fatalf("incomplete listing = %d %s", w.Code, w.Body.String())
+				}
+				return
+			}
+
+			assertMergedReferrers(t, w, tc.want)
+
+			r.Method = http.MethodHead
+			head := httptest.NewRecorder()
+			f.h.ServeOCI(head, r, f.grp, req, rel, be)
+			if head.Code != http.StatusOK || head.Body.Len() != 0 ||
+				head.Header().Get("Content-Length") != w.Header().Get("Content-Length") {
+				t.Errorf("HEAD = %d %s", head.Code, head.Body.String())
+			}
+		})
+	}
+}
+
+func assertMergedReferrers(t *testing.T, w *httptest.ResponseRecorder, want []string) {
+	t.Helper()
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("listing = %d %s", w.Code, w.Body.String())
+	}
+
+	var doc struct {
+		Manifests []struct {
+			Digest      string            `json:"digest"`
+			Annotations map[string]string `json:"annotations"`
+		} `json:"manifests"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Manifests) != len(want) {
+		t.Fatalf("manifest count = %d, want %d", len(doc.Manifests), len(want))
+	}
+	for i, got := range doc.Manifests {
+		if got.Digest != want[i] || got.Annotations["title"] != "fixture" {
+			t.Errorf("manifest %d = %+v, want %s", i, got, want[i])
+		}
+	}
+}

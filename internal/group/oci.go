@@ -24,6 +24,12 @@ const maxMemberTags = 16 << 20
 // maxMemberTagPages bounds the pages followed for one member's tag listing.
 const maxMemberTagPages = 1000
 
+const referrersMediaType = "application/vnd.oci.image.index.v1+json"
+const maxGroupReferrers = 16 << 20
+
+var referrerDigestRE = regexp.MustCompile(`^(?:sha256:[a-f0-9]{64}|sha512:[a-f0-9]{128})$`)
+var referrerArtifactRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._+/-]{0,254}$`)
+
 // ServeOCI answers a /v2/ request addressed to the docker group grp. req is the
 // parsed path and relPath the part below the group's name ("<image>/manifests/
 // <ref>"): the group is a read-only view, so only pulls are served. A manifest
@@ -52,6 +58,18 @@ func (h *Handler) ServeOCI(
 	if grp.Blocked {
 		ocipath.WriteError(w, http.StatusForbidden, "DENIED", "repository is blocked")
 		return
+	}
+
+	if req.Kind == ocipath.KindReferrers {
+		if !referrerDigestRE.MatchString(req.Ref) {
+			ocipath.WriteError(w, http.StatusBadRequest, "DIGEST_INVALID", "invalid digest")
+			return
+		}
+
+		if at := r.URL.Query().Get("artifactType"); at != "" && !referrerArtifactRE.MatchString(at) {
+			ocipath.WriteError(w, http.StatusBadRequest, "UNSUPPORTED", "invalid artifactType")
+			return
+		}
 	}
 
 	members, blocked, err := h.members(r, grp)
@@ -87,6 +105,11 @@ func (h *Handler) ServeOCI(
 		return
 	}
 
+	if req.Kind == ocipath.KindReferrers {
+		h.serveReferrers(w, r, readable, relPath, be)
+		return
+	}
+
 	served, memberFailed := firstHit(w, r, readable, func(*models.Repository) string { return relPath }, be)
 	if served {
 		return
@@ -99,6 +122,132 @@ func (h *Handler) ServeOCI(
 
 	code, msg := ocipath.NotFoundCode(req.Kind)
 	ocipath.WriteError(w, http.StatusNotFound, code, msg)
+}
+
+type referrerDescriptor struct {
+	Digest       string `json:"digest"`
+	MediaType    string `json:"mediaType"` //nolint:tagliatelle // OCI Image Specification requires this exact camelCase field.
+	Size         *int64 `json:"size"`
+	ArtifactType string `json:"artifactType"` //nolint:tagliatelle // OCI Image Specification requires this exact camelCase field.
+}
+
+type referrerUnion struct {
+	all    []json.RawMessage
+	seen   map[string]referrerDescriptor
+	budget int
+}
+
+func (u *referrerUnion) add(raw json.RawMessage, filter string) bool {
+	var d referrerDescriptor
+	if json.Unmarshal(raw, &d) != nil || !referrerDigestRE.MatchString(d.Digest) ||
+		d.MediaType == "" || d.Size == nil || *d.Size < 0 {
+		return false
+	}
+
+	if filter != "" && d.ArtifactType != filter {
+		return true
+	}
+
+	if prev, ok := u.seen[d.Digest]; ok {
+		return prev.MediaType == d.MediaType && *prev.Size == *d.Size
+	}
+
+	// Bound the accumulated copy even though the per-member capture slot is
+	// released between upstream reads.
+	u.budget -= len(raw) + 1
+	if u.budget < 0 {
+		return false
+	}
+
+	u.seen[d.Digest] = d
+	u.all = append(u.all, raw)
+
+	return true
+}
+
+// serveReferrers merges the readable members selected by the hosted-wins
+// policy. An incomplete listing is an error, not evidence of absent signatures.
+func (h *Handler) serveReferrers(w http.ResponseWriter, r *http.Request, members []*models.Repository, relPath string, be Backend) {
+	mr := memberGetRequest(r)
+	filter := r.URL.Query().Get("artifactType")
+	mr.URL.RawQuery = ""
+	if filter != "" {
+		mr.URL.RawQuery = url.Values{"artifactType": {filter}}.Encode()
+	}
+
+	sess := h.newSession(r.Context())
+	defer sess.release()
+
+	u := referrerUnion{
+		all: make([]json.RawMessage, 0), seen: make(map[string]referrerDescriptor), budget: maxGroupReferrers,
+	}
+	found := false
+	w.Header().Set("Cache-Control", "no-store")
+
+	for _, m := range members {
+		rec := sess.capture(maxMemberTags)
+		be.ServeMember(rec, mr, m, relPath)
+		sess.release()
+
+		switch rec.code() {
+		case http.StatusNotFound, http.StatusUnauthorized, http.StatusForbidden:
+			continue
+		case http.StatusOK:
+		default:
+			ocipath.WriteError(w, http.StatusBadGateway, "UNAVAILABLE", "member repository error")
+			return
+		}
+
+		var doc struct {
+			SchemaVersion int               `json:"schemaVersion"` //nolint:tagliatelle // OCI Image Specification requires this exact camelCase field.
+			MediaType     string            `json:"mediaType"`     //nolint:tagliatelle // OCI Image Specification requires this exact camelCase field.
+			Manifests     []json.RawMessage `json:"manifests"`
+		}
+
+		if rec.overflow || nextReferrerPage(rec.header.Get("Link")) || json.Unmarshal(rec.body.Bytes(), &doc) != nil ||
+			doc.SchemaVersion != 2 || (doc.MediaType != "" && doc.MediaType != referrersMediaType) || doc.Manifests == nil {
+			ocipath.WriteError(w, http.StatusBadGateway, "UNAVAILABLE", "member repository error")
+			return
+		}
+
+		found = true
+		for _, raw := range doc.Manifests {
+			if !u.add(raw, filter) {
+				ocipath.WriteError(w, http.StatusBadGateway, "UNAVAILABLE", "member repository error")
+				return
+			}
+		}
+	}
+
+	if !found {
+		code, msg := ocipath.NotFoundCode(ocipath.KindReferrers)
+		ocipath.WriteError(w, http.StatusNotFound, code, msg)
+
+		return
+	}
+
+	body, err := json.Marshal(map[string]any{"schemaVersion": 2, "mediaType": referrersMediaType, "manifests": u.all})
+	if err != nil {
+		ocipath.WriteError(w, http.StatusInternalServerError, "UNKNOWN", "internal error")
+		return
+	}
+
+	if filter != "" {
+		w.Header().Set("Oci-Filters-Applied", "artifactType")
+	}
+
+	w.Header().Set("Content-Type", referrersMediaType)
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(http.StatusOK)
+	if r.Method != http.MethodHead {
+		_, _ = w.Write(body)
+	}
+}
+
+// We do not invent a pagination cursor for a member referrers response.
+// Reject any member pagination hint instead of silently reporting an incomplete index.
+func nextReferrerPage(link string) bool {
+	return strings.TrimSpace(link) != ""
 }
 
 // serveTags merges the tags of every member that knows the image, paginating

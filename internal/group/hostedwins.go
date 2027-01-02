@@ -122,15 +122,14 @@ type PkgRef struct {
 	modules []fileModule
 }
 
-// ociRef is the image a docker request names. Referrers are files of the image
-// like manifests and blobs.
+// ociRef is the image a docker request names. Like tags, referrers are merged listings.
 func ociRef(req ocipath.Request, relPath string) (PkgRef, bool) {
 	var file bool
 
 	switch req.Kind { //nolint:exhaustive // uploads are refused before this point
-	case ocipath.KindManifest, ocipath.KindBlob, ocipath.KindReferrers:
+	case ocipath.KindManifest, ocipath.KindBlob:
 		file = true
-	case ocipath.KindTags:
+	case ocipath.KindTags, ocipath.KindReferrers:
 	default:
 		return PkgRef{}, false
 	}
